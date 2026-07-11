@@ -15,7 +15,9 @@
       "Bash(node _shot.mjs /c/Users/felip/AppData/Local/Temp/claude/c--Users-felip-Documents-app-financ/372c108c-d9b5-4b74-b15b-d19a6ae781d6/scratchpad)",
       "Bash(rm -f \"/c/Users/felip/Documents/app financ/app/_shot.mjs\")",
       "Bash(pkill -f \"vite\")",
-      "Bash(pkill -f \"npm run dev\")"
+      "Bash(pkill -f \"npm run dev\")",
+      "Bash(sleep 1; cat /tmp/vite.log)",
+      "Read(//tmp/**)"
     ]
   }
 }

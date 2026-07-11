@@ -9,6 +9,8 @@ export const paths = {
   showcase: '/__showcase',
   /** Rota temporária de DEV: preview da aba Gastos com dados mock, sem auth/realtime. */
   previewGastos: '/__preview/gastos',
+  /** Rota temporária de DEV: preview da aba Carteira com dados mock, sem auth/realtime. */
+  previewCarteira: '/__preview/carteira',
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];

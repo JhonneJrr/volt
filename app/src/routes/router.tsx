@@ -34,6 +34,15 @@ export const router = createBrowserRouter([
       </AppShell>
     ),
   },
+  // Preview de DEV: aba Carteira com dados mock, na casca visual, sem auth/realtime.
+  {
+    path: paths.previewCarteira,
+    element: (
+      <AppShell>
+        <CarteiraPage />
+      </AppShell>
+    ),
+  },
   {
     element: <ProtectedRoute />,
     children: [

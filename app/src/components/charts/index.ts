@@ -27,4 +27,7 @@ export type { StatTileProps, StatDelta, DeltaTom } from './StatTile';
 export { BarraProgressoOrcamento } from './BarraProgressoOrcamento';
 export type { BarraProgressoOrcamentoProps } from './BarraProgressoOrcamento';
 
+export { FluxoMensal } from './FluxoMensal';
+export type { FluxoMensalProps, PontoFluxoMensal } from './FluxoMensal';
+
 export { ChartTooltipShell, ChartTooltipRow } from './ChartTooltip';
