@@ -43,6 +43,7 @@ PC + Android                           Android
 | Gráficos | Recharts |
 | Backend/Nuvem | Supabase (Auth, Postgres, Realtime, RLS) |
 | Companheiro | Kotlin nativo (Android Studio), NotificationListenerService |
+| IA (Consultor) | GitHub Models API, via Supabase Edge Function como proxy seguro |
 
 ## Navegação principal (abas)
 
@@ -52,6 +53,7 @@ PC + Android                           Android
 | 💰 **Carteira** | Dinheiro total: saldo geral, saldo por conta (banco/carteira/cartão), entradas e saídas do mês, movimentações |
 | 🎯 **Metas** | Criar/gerenciar metas, registrar aportes, progresso, prazo, quanto falta |
 | 📈 **Análises** | Entrada vs. saída ao longo do tempo, pizza por categoria, ritmo de aportes por meta (projeção de conclusão), comparativos mensais, tendências |
+| 🤖 **Consultor IA** *(v1.5, após backend)* | Chat livre sobre dados reais, lançamento por linguagem natural (com confirmação), insights proativos, planejamento/simulação com salário e metas reais. Ver detalhes na seção dedicada abaixo. |
 
 ## Modelo de dados (esboço)
 
@@ -80,6 +82,31 @@ quanto falta por mês pra bater o prazo) derivam de `meta` + `aporte`.
 - **Boleto via compartilhamento** (Web Share Target no Android)
 - **Captura automática por notificação** (app companheiro Android)
 
+### v1.5 (após Supabase estar funcional) — Consultor IA
+5ª aba: um consultor financeiro com acesso real e seguro aos dados do usuário via
+**tool-calling** (não context-dumping — o modelo chama ferramentas como
+`consultar_transacoes`, `consultar_metas`, `calcular_projecao_meta` sob demanda, sempre
+com dados reais e atuais).
+
+- **Chat livre**: perguntas em linguagem natural sobre os próprios dados.
+- **Lançamento por linguagem natural** ("gastei 50 no mercado hoje") — a IA propõe, o
+  usuário **sempre confirma** antes de qualquer escrita no banco.
+- **Insights proativos**: ao abrir a aba, uma checagem rápida (comparação com mês
+  anterior, orçamento perto do limite, ritmo de meta). v1: computado on-demand, sem job
+  agendado.
+- **Consultor/planejador**: cruza salário informado + metas + padrão de gasto real para
+  recomendar planos com números verificáveis, não "achismo" do modelo.
+
+**Arquitetura (não negociável):** a chave da API do GitHub Models nunca entra no código
+do app (PWA = código visível no navegador). Toda chamada passa por uma **Supabase Edge
+Function**, autenticada com o **JWT do próprio usuário** (não `service_role`) — assim o
+RLS do backend protege os dados mesmo dentro da IA. Detalhes completos em
+`.claude/agents/ia-financeira.md`.
+
+**Por que esperar o Supabase:** a feature só é testável de verdade com dados reais e auth
+funcionando; construir agora seria contra dados mock sem sentido prático, e a Edge
+Function já nasce dependente do schema/RLS que o `backend` vai criar.
+
 ### v2 (futuro)
 - Investimentos / carteira
 
@@ -88,7 +115,7 @@ quanto falta por mês pra bater o prazo) derivam de `meta` + `aporte`.
 
 ## Time de agents
 
-Ver `.claude/agents/`. Sete agents especializados:
+Ver `.claude/agents/`. Oito agents especializados:
 
 1. `design-system` — identidade visual glass
 2. `dataviz` — visualização financeira
@@ -97,3 +124,4 @@ Ver `.claude/agents/`. Sete agents especializados:
 5. `backend` — Supabase (auth, dados, sync, segurança)
 6. `mobile-android` — app companheiro nativo (notificações)
 7. `quality-a11y` — qualidade, acessibilidade e revisão
+8. `ia-financeira` — consultor IA (5ª aba, v1.5, construído após o backend)
