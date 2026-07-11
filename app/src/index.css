@@ -1,111 +1,203 @@
+/* ==========================================================================
+   Design System — App de Controle de Gastos
+   Glassmorphism · Light + Dark · tokens via CSS variables + Tailwind v4 @theme
+   Mantido por: agent design-system
+   ========================================================================== */
+
+@import "tailwindcss";
+
+/* Dark mode acionado por classe `.dark` na <html>, controlado via JS
+   (localStorage) pelo componente ThemeToggle — não depende só de
+   prefers-color-scheme, para o usuário poder escolher manualmente. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* --------------------------------------------------------------------------
+   1. TOKENS BRUTOS (valores que mudam entre light/dark)
+   Ficam fora do @theme para permitir a troca de valor via cascata (.dark).
+   O @theme abaixo só faz a "ponte" pros nomes de utilitário do Tailwind.
+   -------------------------------------------------------------------------- */
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  color-scheme: light;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  /* Fundo da aplicação (base sólida + blobs de gradiente decorativos).
+     O glass precisa de algo variado por trás pra não ficar "sem graça". */
+  --bg-base: #eef1f7;
+  --bg-canvas:
+    radial-gradient(at 14% 20%, rgb(109 94 252 / 0.14) 0, transparent 55%),
+    radial-gradient(at 88% 12%, rgb(16 185 129 / 0.10) 0, transparent 50%),
+    radial-gradient(at 50% 100%, rgb(244 63 94 / 0.06) 0, transparent 55%),
+    var(--bg-base);
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  /* Superfícies de vidro */
+  --glass-bg: rgb(255 255 255 / 0.55);
+  --glass-bg-strong: rgb(255 255 255 / 0.74);
+  --glass-bg-hover: rgb(255 255 255 / 0.68);
+  --glass-border: rgb(255 255 255 / 0.65);
+  --glass-border-strong: rgb(255 255 255 / 0.9);
 
-  @media (max-width: 1024px) {
-    font-size: 16px;
+  --glass-shadow-sm: 0 1px 2px rgb(23 26 45 / 0.06), 0 1px 1px rgb(23 26 45 / 0.04);
+  --glass-shadow: 0 8px 32px -8px rgb(23 26 45 / 0.18), 0 1px 0 rgb(255 255 255 / 0.5) inset;
+  --glass-shadow-lg: 0 24px 60px -12px rgb(23 26 45 / 0.22), 0 1px 0 rgb(255 255 255 / 0.5) inset;
+
+  /* Texto */
+  --text-primary: #12131c;
+  --text-secondary: #565a72;
+  --text-muted: #7d8098;
+
+  /* Cor de ação/destaque (violeta elétrico) */
+  --accent: #6d5efc;
+  --accent-strong: #584bec;
+  --accent-soft: rgb(109 94 252 / 0.14);
+  --accent-contrast: #ffffff;
+  --accent-glow: 0 8px 24px -6px rgb(109 94 252 / 0.5);
+
+  /* Semânticas financeiras */
+  --positive: #047857; /* entrada / saldo positivo */
+  --positive-soft: rgb(16 185 129 / 0.14);
+  --negative: #be123c; /* saída / gasto — vermelho suave, não estridente */
+  --negative-soft: rgb(244 63 94 / 0.12);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --bg-base: #0b0e17;
+  --bg-canvas:
+    radial-gradient(at 14% 18%, rgb(167 156 255 / 0.22) 0, transparent 55%),
+    radial-gradient(at 88% 10%, rgb(52 211 153 / 0.14) 0, transparent 50%),
+    radial-gradient(at 50% 100%, rgb(251 113 133 / 0.10) 0, transparent 55%),
+    var(--bg-base);
+
+  --glass-bg: rgb(255 255 255 / 0.06);
+  --glass-bg-strong: rgb(255 255 255 / 0.1);
+  --glass-bg-hover: rgb(255 255 255 / 0.09);
+  --glass-border: rgb(255 255 255 / 0.14);
+  --glass-border-strong: rgb(255 255 255 / 0.24);
+
+  --glass-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --glass-shadow: 0 8px 32px -8px rgb(0 0 0 / 0.55), 0 1px 0 rgb(255 255 255 / 0.06) inset;
+  --glass-shadow-lg: 0 24px 64px -12px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.08) inset;
+
+  --text-primary: #f4f5fb;
+  --text-secondary: #aeb2c9;
+  --text-muted: #7d84a3;
+
+  --accent: #a79cff;
+  --accent-strong: #a79cff;
+  --accent-soft: rgb(167 156 255 / 0.18);
+  --accent-contrast: #14111f;
+  --accent-glow: 0 8px 28px -6px rgb(167 156 255 / 0.55);
+
+  --positive: #34d399;
+  --positive-soft: rgb(52 211 153 / 0.16);
+  --negative: #fb7185;
+  --negative-soft: rgb(251 113 133 / 0.16);
+}
+
+/* --------------------------------------------------------------------------
+   2. PONTE PRO TAILWIND (gera as classes utilitárias)
+   -------------------------------------------------------------------------- */
+
+@theme {
+  /* Tipografia */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    Helvetica, Arial, sans-serif;
+
+  --text-display-lg: 2.75rem;
+  --text-display-lg--line-height: 1.1;
+  --text-display-lg--font-weight: 700;
+  --text-display: 2rem;
+  --text-display--line-height: 1.15;
+  --text-display--font-weight: 700;
+
+  /* Raios — vidro é sempre mais arredondado que UI "de sistema" */
+  --radius-control: 0.75rem; /* 12px — inputs, botões */
+  --radius-glass-sm: 1rem; /* 16px — badges, chips, cards pequenos */
+  --radius-glass: 1.5rem; /* 24px — GlassCard padrão */
+  --radius-glass-lg: 2rem; /* 32px — modais, heros */
+  --radius-pill: 999px; /* botões pill, toggle, avatar */
+
+  /* Sombras (o valor completo já muda entre light/dark via var()) */
+  --shadow-glass-sm: var(--glass-shadow-sm);
+  --shadow-glass: var(--glass-shadow);
+  --shadow-glass-lg: var(--glass-shadow-lg);
+  --shadow-accent-glow: var(--accent-glow);
+
+  /* Easing de microinterações (duração fica em var() cru, ver seção 3) */
+  --ease-glass: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Cores semânticas — cada uma aponta pro token bruto correspondente */
+  --color-canvas: var(--bg-base);
+
+  --color-surface: var(--glass-bg);
+  --color-surface-strong: var(--glass-bg-strong);
+  --color-surface-hover: var(--glass-bg-hover);
+  --color-border-glass: var(--glass-border);
+  --color-border-glass-strong: var(--glass-border-strong);
+
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-contrast: var(--accent-contrast);
+
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
+}
+
+/* --------------------------------------------------------------------------
+   3. Durações de microinteração (não existe namespace --duration-* no
+   Tailwind v4, então ficam como variável crua e são usadas via
+   `duration-[var(--duration-base)]` nos componentes).
+   -------------------------------------------------------------------------- */
+:root {
+  --duration-fast: 120ms; /* toques, hover de ícone */
+  --duration-base: 180ms; /* padrão — botões, inputs, cards */
+  --duration-slow: 240ms; /* modais, transições de tela, toggle de tema */
+}
+
+/* --------------------------------------------------------------------------
+   4. Estilos base
+   -------------------------------------------------------------------------- */
+
+@layer base {
+  * {
+    border-color: var(--color-border-glass);
   }
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  html {
+    color-scheme: light;
   }
 
-  #social .button-icon {
-    filter: invert(1) brightness(2);
+  body {
+    min-height: 100svh;
+    background: var(--bg-canvas);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    background-size: cover;
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    transition:
+      background-color var(--duration-slow) var(--ease-glass),
+      color var(--duration-slow) var(--ease-glass);
   }
-}
 
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-}
-
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
+  ::selection {
+    background: var(--color-accent-soft);
+    color: var(--color-text-primary);
   }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
 }

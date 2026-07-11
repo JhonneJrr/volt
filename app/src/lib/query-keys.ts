@@ -1,0 +1,33 @@
+import type { FiltroOrcamentos, FiltroTransacoes } from './services';
+
+/**
+ * Fábrica única de chaves de query do React Query. Centralizar aqui evita chaves
+ * "mágicas" espalhadas pelas telas e garante que invalidação/realtime peguem o
+ * conjunto certo de queries.
+ */
+export const queryKeys = {
+  contas: {
+    all: ['contas'] as const,
+    lista: () => [...queryKeys.contas.all, 'lista'] as const,
+  },
+  categorias: {
+    all: ['categorias'] as const,
+    lista: () => [...queryKeys.categorias.all, 'lista'] as const,
+  },
+  transacoes: {
+    all: ['transacoes'] as const,
+    lista: (filtro: FiltroTransacoes = {}) => [...queryKeys.transacoes.all, 'lista', filtro] as const,
+  },
+  orcamentos: {
+    all: ['orcamentos'] as const,
+    lista: (filtro: FiltroOrcamentos = {}) => [...queryKeys.orcamentos.all, 'lista', filtro] as const,
+  },
+  metas: {
+    all: ['metas'] as const,
+    lista: () => [...queryKeys.metas.all, 'lista'] as const,
+  },
+  aportes: {
+    all: ['aportes'] as const,
+    lista: (metaId?: string) => [...queryKeys.aportes.all, 'lista', metaId ?? null] as const,
+  },
+} as const;

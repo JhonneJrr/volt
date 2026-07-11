@@ -1,0 +1,40 @@
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { AppLayout } from './AppLayout';
+import { ProtectedRoute } from './ProtectedRoute';
+import { paths } from './paths';
+import { GastosPage } from '../features/gastos';
+import { CarteiraPage } from '../features/carteira';
+import { MetasPage } from '../features/metas';
+import { AnalisesPage } from '../features/analises';
+import { LoginPage } from '../features/auth';
+import App from '../App';
+
+/**
+ * Árvore de rotas do app.
+ *
+ * - `/login` é pública.
+ * - As 4 abas ficam sob `ProtectedRoute` (exige sessão) + `AppLayout` (sync realtime).
+ * - `/` redireciona para a aba Gastos; rotas desconhecidas idem.
+ * - `/__showcase` expõe o showcase do design-system durante o desenvolvimento
+ *   paralelo; é uma ponte temporária a ser removida na integração final.
+ */
+export const router = createBrowserRouter([
+  { path: paths.login, element: <LoginPage /> },
+  { path: paths.showcase, element: <App /> },
+  {
+    element: <ProtectedRoute />,
+    children: [
+      {
+        element: <AppLayout />,
+        children: [
+          { index: true, element: <Navigate to={paths.gastos} replace /> },
+          { path: paths.gastos, element: <GastosPage /> },
+          { path: paths.carteira, element: <CarteiraPage /> },
+          { path: paths.metas, element: <MetasPage /> },
+          { path: paths.analises, element: <AnalisesPage /> },
+        ],
+      },
+    ],
+  },
+  { path: '*', element: <Navigate to={paths.gastos} replace /> },
+]);

@@ -1,0 +1,76 @@
+import type { AtualizarAporte, Aporte, NovoAporte } from './aporte';
+import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
+import type { AtualizarConta, Conta, NovaConta } from './conta';
+import type { AtualizarMeta, Meta, NovaMeta } from './meta';
+import type { AtualizarOrcamento, NovoOrcamento, Orcamento } from './orcamento';
+import type { AtualizarPerfil, Perfil } from './perfil';
+import type { AtualizarTransacao, NovaTransacao, Transacao } from './transacao';
+
+/**
+ * Descrição do schema `public` do Supabase, escrita à mão como fundação para
+ * `createClient<Database>(...)`.
+ *
+ * Este arquivo é a fonte da verdade do lado do app; o agent `backend` deve manter
+ * as tabelas/colunas do Postgres alinhadas com estes nomes e tipos. Assim que o schema
+ * estiver criado no Supabase, o ideal é substituir este arquivo pela versão gerada via
+ * `supabase gen types typescript --project-id <id> > src/types/database.ts` — a forma
+ * das entidades em `types/*.ts` deve permanecer compatível.
+ */
+export interface Database {
+  public: {
+    Tables: {
+      perfis: {
+        Row: Perfil;
+        Insert: Partial<Perfil> & Pick<Perfil, 'id'>;
+        Update: AtualizarPerfil;
+        Relationships: [];
+      };
+      contas: {
+        Row: Conta;
+        Insert: NovaConta;
+        Update: AtualizarConta;
+        Relationships: [];
+      };
+      categorias: {
+        Row: Categoria;
+        Insert: NovaCategoria;
+        Update: AtualizarCategoria;
+        Relationships: [];
+      };
+      transacoes: {
+        Row: Transacao;
+        Insert: NovaTransacao;
+        Update: AtualizarTransacao;
+        Relationships: [];
+      };
+      orcamentos: {
+        Row: Orcamento;
+        Insert: NovoOrcamento;
+        Update: AtualizarOrcamento;
+        Relationships: [];
+      };
+      metas: {
+        Row: Meta;
+        Insert: NovaMeta;
+        Update: AtualizarMeta;
+        Relationships: [];
+      };
+      aportes: {
+        Row: Aporte;
+        Insert: NovoAporte;
+        Update: AtualizarAporte;
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: {
+      tipo_conta: Conta['tipo'];
+      tipo_categoria: Categoria['tipo'];
+      tipo_transacao: Transacao['tipo'];
+      origem_transacao: Transacao['origem'];
+      status_meta: Meta['status'];
+    };
+    CompositeTypes: Record<string, never>;
+  };
+}

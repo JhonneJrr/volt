@@ -1,0 +1,75 @@
+import { useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Session } from '@supabase/supabase-js';
+import { supabase } from '../supabase';
+
+const CHAVE_SESSAO = ['auth', 'sessao'] as const;
+
+/** Credenciais de e-mail/senha para entrar e cadastrar. */
+export interface CredenciaisEmail {
+  email: string;
+  senha: string;
+}
+
+/**
+ * Fonte da verdade da sessão autenticada. Faz o fetch inicial via `getSession`
+ * e mantém o cache sincronizado com o `onAuthStateChange` do Supabase (login,
+ * logout e refresh de token). Guardas de rota e o `AppLayout` consomem isto.
+ */
+export function useSessao() {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_evento, sessao) => {
+      queryClient.setQueryData(CHAVE_SESSAO, sessao);
+    });
+
+    return () => subscription.unsubscribe();
+  }, [queryClient]);
+
+  return useQuery({
+    queryKey: CHAVE_SESSAO,
+    queryFn: async (): Promise<Session | null> => {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      return data.session;
+    },
+    staleTime: Infinity,
+  });
+}
+
+/** Login por e-mail/senha (Supabase Auth). */
+export function useEntrarComEmail() {
+  return useMutation({
+    mutationFn: async ({ email, senha }: CredenciaisEmail) => {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password: senha });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** Cadastro por e-mail/senha (Supabase Auth). */
+export function useCadastrarComEmail() {
+  return useMutation({
+    mutationFn: async ({ email, senha }: CredenciaisEmail) => {
+      const { data, error } = await supabase.auth.signUp({ email, password: senha });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** Logout: encerra a sessão e limpa todo o cache de dados do usuário. */
+export function useSair() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.clear(),
+  });
+}
