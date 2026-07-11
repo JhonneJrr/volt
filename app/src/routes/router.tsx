@@ -43,6 +43,15 @@ export const router = createBrowserRouter([
       </AppShell>
     ),
   },
+  // Preview de DEV: aba Metas com dados mock, na casca visual, sem auth/realtime.
+  {
+    path: paths.previewMetas,
+    element: (
+      <AppShell>
+        <MetasPage />
+      </AppShell>
+    ),
+  },
   {
     element: <ProtectedRoute />,
     children: [

@@ -30,4 +30,10 @@ export type { BarraProgressoOrcamentoProps } from './BarraProgressoOrcamento';
 export { FluxoMensal } from './FluxoMensal';
 export type { FluxoMensalProps, PontoFluxoMensal } from './FluxoMensal';
 
+export { AnelProgressoMeta } from './AnelProgressoMeta';
+export type { AnelProgressoMetaProps } from './AnelProgressoMeta';
+
+export { ProjecaoMeta } from './ProjecaoMeta';
+export type { ProjecaoMetaProps, PontoProjecaoMeta } from './ProjecaoMeta';
+
 export { ChartTooltipShell, ChartTooltipRow } from './ChartTooltip';
