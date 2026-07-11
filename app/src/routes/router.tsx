@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
+import { AppShell } from './AppShell';
 import { ProtectedRoute } from './ProtectedRoute';
 import { paths } from './paths';
 import { GastosPage } from '../features/gastos';
@@ -17,10 +18,22 @@ import App from '../App';
  * - `/` redireciona para a aba Gastos; rotas desconhecidas idem.
  * - `/__showcase` expõe o showcase do design-system durante o desenvolvimento
  *   paralelo; é uma ponte temporária a ser removida na integração final.
+ * - `/__preview/gastos` renderiza a aba Gastos (dados mock) dentro da casca
+ *   visual `AppShell`, FORA do `ProtectedRoute` e sem realtime — atalho de dev
+ *   para ver a tela sem Supabase configurado. Também temporária.
  */
 export const router = createBrowserRouter([
   { path: paths.login, element: <LoginPage /> },
   { path: paths.showcase, element: <App /> },
+  // Preview de DEV: aba Gastos com dados mock, na casca visual, sem auth/realtime.
+  {
+    path: paths.previewGastos,
+    element: (
+      <AppShell>
+        <GastosPage />
+      </AppShell>
+    ),
+  },
   {
     element: <ProtectedRoute />,
     children: [

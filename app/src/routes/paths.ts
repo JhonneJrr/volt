@@ -7,6 +7,8 @@ export const paths = {
   analises: '/analises',
   /** Rota temporária: showcase do design-system (removível na integração final). */
   showcase: '/__showcase',
+  /** Rota temporária de DEV: preview da aba Gastos com dados mock, sem auth/realtime. */
+  previewGastos: '/__preview/gastos',
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];

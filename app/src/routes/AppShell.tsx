@@ -1,0 +1,132 @@
+import type { ReactNode } from 'react';
+import { NavLink } from 'react-router-dom';
+import { ThemeToggle } from '../components/ui';
+import { cn } from '../components/ui/utils';
+import { paths } from './paths';
+
+type NavItem = {
+  to: string;
+  label: string;
+  emoji: string;
+};
+
+const NAV_ITEMS: NavItem[] = [
+  { to: paths.gastos, label: 'Gastos', emoji: '💸' },
+  { to: paths.carteira, label: 'Carteira', emoji: '💰' },
+  { to: paths.metas, label: 'Metas', emoji: '🎯' },
+  { to: paths.analises, label: 'Análises', emoji: '📈' },
+];
+
+function Brand() {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span
+        aria-hidden
+        className="flex size-9 items-center justify-center rounded-glass-sm bg-accent-soft text-lg shadow-glass-sm"
+      >
+        💠
+      </span>
+      <span className="text-base font-bold tracking-tight text-text-primary">
+        Meus Gastos
+      </span>
+    </div>
+  );
+}
+
+/**
+ * AppShell — casca visual de navegação (apresentacional, sem lógica de dados).
+ *
+ * Mobile-first: navegação inferior (bottom nav) glass fixa no Android/telas
+ * pequenas; em telas grandes, uma barra lateral. O estado ativo é destacado e
+ * exposto por `aria-current` (via NavLink). Recebe o conteúdo por `children`
+ * para poder ser reusada tanto pelo `AppLayout` (rota real) quanto pela rota de
+ * preview de desenvolvimento.
+ */
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-svh lg:flex">
+      {/* Sidebar — desktop */}
+      <aside className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col gap-8 border-r border-border-glass bg-surface p-5 backdrop-blur-xl lg:flex">
+        <Brand />
+        <nav aria-label="Navegação principal" className="flex flex-col gap-1.5">
+          {NAV_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-3 rounded-glass-sm px-3.5 py-2.5 text-sm font-medium',
+                  'transition-[background-color,color] duration-[var(--duration-base)] ease-glass',
+                  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                  isActive
+                    ? 'bg-accent-soft text-accent-strong'
+                    : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+                )
+              }
+            >
+              <span aria-hidden className="text-lg leading-none">
+                {item.emoji}
+              </span>
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="mt-auto flex items-center justify-between">
+          <span className="text-xs text-text-muted">Tema</span>
+          <ThemeToggle />
+        </div>
+      </aside>
+
+      {/* Top bar — mobile */}
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border-glass bg-surface px-4 py-3 backdrop-blur-xl lg:hidden">
+        <Brand />
+        <ThemeToggle />
+      </header>
+
+      {/* Conteúdo */}
+      <main className="flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-10 lg:pb-10 lg:pt-8">
+        <div className="mx-auto w-full max-w-5xl">{children}</div>
+      </main>
+
+      {/* Bottom nav — mobile */}
+      <nav
+        aria-label="Navegação principal"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border-glass bg-surface-strong px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
+      >
+        <ul className="mx-auto flex max-w-md items-stretch justify-around">
+          {NAV_ITEMS.map((item) => (
+            <li key={item.to} className="flex-1">
+              <NavLink
+                to={item.to}
+                className={({ isActive }) =>
+                  cn(
+                    'flex flex-col items-center gap-0.5 rounded-glass-sm px-1 py-2 text-[0.7rem] font-medium',
+                    'transition-colors duration-[var(--duration-base)] ease-glass',
+                    'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                    isActive ? 'text-accent-strong' : 'text-text-muted',
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'flex h-8 w-12 items-center justify-center rounded-pill text-lg leading-none',
+                        'transition-colors duration-[var(--duration-base)] ease-glass',
+                        isActive && 'bg-accent-soft',
+                      )}
+                    >
+                      {item.emoji}
+                    </span>
+                    {item.label}
+                  </>
+                )}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </div>
+  );
+}

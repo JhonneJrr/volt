@@ -6,7 +6,16 @@
       "Bash(npm install *)",
       "Bash(npm run *)",
       "Bash(node -e \"console.log\\(require\\('@supabase/supabase-js/package.json'\\).version\\)\")",
-      "Bash(node -e \"console.log\\('postgrest:', require\\('@supabase/postgrest-js/package.json'\\).version\\)\")"
+      "Bash(node -e \"console.log\\('postgrest:', require\\('@supabase/postgrest-js/package.json'\\).version\\)\")",
+      "Skill(run)",
+      "Skill(run:*)",
+      "Bash(npm i *)",
+      "Bash(npx playwright *)",
+      "Bash(cp /c/Users/felip/AppData/Local/Temp/claude/c--Users-felip-Documents-app-financ/372c108c-d9b5-4b74-b15b-d19a6ae781d6/scratchpad/shot.mjs '/c/Users/felip/Documents/app financ/app/_shot.mjs')",
+      "Bash(node _shot.mjs /c/Users/felip/AppData/Local/Temp/claude/c--Users-felip-Documents-app-financ/372c108c-d9b5-4b74-b15b-d19a6ae781d6/scratchpad)",
+      "Bash(rm -f \"/c/Users/felip/Documents/app financ/app/_shot.mjs\")",
+      "Bash(pkill -f \"vite\")",
+      "Bash(pkill -f \"npm run dev\")"
     ]
   }
 }
