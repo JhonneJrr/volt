@@ -1,0 +1,874 @@
+// ============================================================================
+// consultor-ia — Edge Function (Deno) do Consultor IA (5ª aba do "Meus Gastos")
+// ----------------------------------------------------------------------------
+// Ponte SEGURA entre o app e a API do GitHub Models (compatível com OpenAI),
+// com TOOL-CALLING sobre os dados reais do usuário (respeitando RLS).
+//
+// ── CONTRATO (o app fala com esta function, nunca com o GitHub Models direto) ──
+//
+// REQUEST  (POST, body JSON):
+//   {
+//     "messages": [ { "role": "user" | "assistant", "content": "..." }, ... ]
+//   }
+//   - Histórico da conversa. `role` "system" é ignorado (o system prompt é fixo aqui).
+//   - Header obrigatório: `Authorization: Bearer <JWT do usuário logado>`.
+//     (o supabase-js do app anexa isso automaticamente ao chamar functions.invoke)
+//
+// RESPONSE (JSON, sempre HTTP 200 salvo erro de infra):
+//   {
+//     "reply": string,              // texto final do consultor (pt-BR, R$)
+//     "proposta"?: {                // presente SÓ quando a IA usou `propor_transacao`
+//       "tipo": "entrada" | "saida",
+//       "valor": number,
+//       "descricao": string,
+//       "categoria_id": string,
+//       "categoria_nome": string,
+//       "conta_id": string,
+//       "data": string             // YYYY-MM-DD
+//     },
+//     "erro"?: string               // mensagem amigável (rate limit / falha); app mostra sem quebrar
+//   }
+//   - A gravação da transação NÃO acontece aqui: `proposta` é um rascunho que o app
+//     mostra como card de confirmação; o INSERT real ocorre no app após o usuário confirmar.
+//
+// ── SEGURANÇA ──
+//   - `GITHUB_MODELS_TOKEN` vem de Deno.env (secret da function). NUNCA no código do app.
+//   - Todas as queries usam o JWT do usuário → o RLS garante que a IA só vê os dados dele.
+//     NUNCA usamos service_role aqui.
+//
+// ── ENV VARS ──
+//   - GITHUB_MODELS_TOKEN  → PAT do GitHub com permissão `models: read` (secret manual).
+//   - SUPABASE_URL         → injetada automaticamente pelo runtime das Edge Functions.
+//   - SUPABASE_ANON_KEY     → injetada automaticamente pelo runtime das Edge Functions.
+// ============================================================================
+
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { corsHeaders, json, respostaPreflight } from '../_shared/cors.ts';
+import { calcularProjecaoMeta } from './metas.ts';
+
+// ─────────────────────────── Configuração do modelo ──────────────────────────
+// Troque aqui para mudar de modelo. `openai/gpt-4o-mini` é o tier grátis mais generoso
+// (~150 req/dia). Alternativa mais forte: `openai/gpt-4.1` (~50 req/dia).
+const MODELO = 'openai/gpt-4o-mini';
+const ENDPOINT = 'https://models.github.ai/inference/chat/completions';
+const MAX_ITERACOES = 5; // teto do loop agêntico de tool-calling
+const MAX_TOKENS_SAIDA = 1500; // dentro do limite de 4K do tier grátis
+
+// Fuso do Brasil para "hoje"/"este mês" fazerem sentido pro usuário.
+const TZ = 'America/Sao_Paulo';
+
+// ───────────────────────────────── Tipos ─────────────────────────────────────
+type Papel = 'system' | 'user' | 'assistant' | 'tool';
+
+interface ChamadaFerramenta {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+interface Mensagem {
+  role: Papel;
+  content: string | null;
+  tool_calls?: ChamadaFerramenta[];
+  tool_call_id?: string;
+}
+
+interface Proposta {
+  tipo: 'entrada' | 'saida';
+  valor: number;
+  descricao: string;
+  categoria_id: string;
+  categoria_nome: string;
+  conta_id: string;
+  data: string;
+}
+
+interface ResultadoFerramenta {
+  resultado: unknown;
+  proposta?: Proposta;
+}
+
+// ───────────────────────────── System prompt ─────────────────────────────────
+function systemPrompt(hoje: string): string {
+  return `Você é o Consultor Financeiro do app "Meus Gastos". Fala português do Brasil, valores em Real (R$), tom de consultor honesto e direto — nunca bajulador, nunca enrolação. Hoje é ${hoje}.
+
+REGRAS INEGOCIÁVEIS:
+- NUNCA invente números. Todo dado factual (saldo, gastos, orçamento, meta, aporte, projeção) vem SEMPRE de uma ferramenta. Se precisa de um número e não chamou a ferramenta, chame antes de responder.
+- Para mapear o nome de uma categoria a um id, use "consultar_categorias" quando tiver dúvida.
+- Para LANÇAR uma transação a partir de linguagem natural ("gastei 50 no mercado hoje"), use "propor_transacao". Isso NÃO grava nada: apenas monta uma proposta que o usuário vai confirmar na tela. Confirme os dados em texto e deixe claro que ele precisa confirmar.
+- Datas no formato AAAA-MM-DD; meses no formato AAAA-MM. Interprete "hoje", "este mês", "mês passado" com base na data de hoje.
+- Seja conciso. Formate valores como R$ 1.234,56. Use listas curtas quando ajudar. Não despeje tabelas gigantes.
+- Se uma ferramenta retornar vazio, diga que não há dados ainda em vez de inventar.
+- Você não tem acesso a dados de outros usuários — só aos de quem está conversando.`;
+}
+
+// ──────────────────────────── Catálogo de tools ──────────────────────────────
+// Formato OpenAI `tools`. Descrições enxutas ajudam o modelo a escolher certo.
+const TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_transacoes',
+      description:
+        'Lista e agrega transações (entradas/saídas) do usuário. Use para "quanto gastei", "meus gastos com X", extratos. Só conta transações efetivadas.',
+      parameters: {
+        type: 'object',
+        properties: {
+          mes: { type: 'string', description: 'Mês no formato AAAA-MM. Se omitido, considera todas as datas.' },
+          categoria_nome: { type: 'string', description: 'Filtra por nome de categoria (ex.: "Mercado").' },
+          tipo: { type: 'string', enum: ['entrada', 'saida'], description: 'Filtra por tipo.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_saldo',
+      description:
+        'Saldo atual por conta e saldo geral. Saldo = saldo_inicial + entradas − saídas efetivadas. O geral soma só contas com incluir_no_saldo_geral.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_categorias',
+      description: 'Lista as categorias do usuário (nome, tipo despesa/receita). Use para mapear nome→id.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_orcamentos',
+      description: 'Orçado vs. gasto por categoria em um mês. Use para "estourei o orçamento?", "quanto sobra no orçamento".',
+      parameters: {
+        type: 'object',
+        properties: {
+          mes: { type: 'string', description: 'Mês no formato AAAA-MM. Obrigatório.' },
+        },
+        required: ['mes'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_metas',
+      description: 'Lista as metas de poupança com progresso (valor atual, alvo, percentual, quanto falta).',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_aportes',
+      description: 'Lista os aportes (depósitos) de uma meta, ou de todas se meta_nome for omitido.',
+      parameters: {
+        type: 'object',
+        properties: {
+          meta_nome: { type: 'string', description: 'Nome da meta (ex.: "Viagem").' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'calcular_projecao_meta',
+      description:
+        'Projeta a conclusão de uma meta: ritmo médio mensal de aporte e data estimada, e se cabe no prazo. Use para "quando vou terminar a meta X".',
+      parameters: {
+        type: 'object',
+        properties: {
+          meta_nome: { type: 'string', description: 'Nome da meta. Obrigatório.' },
+        },
+        required: ['meta_nome'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propor_transacao',
+      description:
+        'Monta a proposta de um lançamento a partir de linguagem natural. NÃO grava: valida categoria e resolve a conta padrão, e devolve a proposta para o usuário confirmar na tela.',
+      parameters: {
+        type: 'object',
+        properties: {
+          tipo: { type: 'string', enum: ['entrada', 'saida'], description: 'entrada (receita) ou saida (gasto).' },
+          valor: { type: 'number', description: 'Valor em reais, positivo. Ex.: 50 para R$ 50,00.' },
+          descricao: { type: 'string', description: 'Descrição curta (ex.: "Mercado").' },
+          categoria_nome: { type: 'string', description: 'Nome da categoria (deve existir).' },
+          data: { type: 'string', description: 'Data AAAA-MM-DD. Se omitida, usa hoje.' },
+        },
+        required: ['tipo', 'valor', 'descricao'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'simular_cenario',
+      description:
+        'Planejamento com base nos dados reais: dado um salário mensal e um horizonte (mês final), estima quanto sobra por mês e quanto dá pra guardar. Se informar uma meta, calcula o aporte mensal necessário e se é viável.',
+      parameters: {
+        type: 'object',
+        properties: {
+          salario_mensal: { type: 'number', description: 'Renda mensal considerada (R$).' },
+          ate_mes: { type: 'string', description: 'Mês final do horizonte, AAAA-MM. Obrigatório.' },
+          gasto_mensal_estimado: {
+            type: 'number',
+            description: 'Gasto mensal a considerar (R$). Se omitido, usa a média real dos últimos 3 meses.',
+          },
+          meta_nome: { type: 'string', description: 'Meta a atingir no horizonte (opcional).' },
+        },
+        required: ['salario_mensal', 'ate_mes'],
+      },
+    },
+  },
+] as const;
+
+// ─────────────────────────────── Utilidades ──────────────────────────────────
+
+/** "Hoje" em AAAA-MM-DD no fuso do Brasil. */
+function hojeISO(): string {
+  // en-CA formata como AAAA-MM-DD.
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+}
+
+/** Normaliza texto para comparação (minúsculas, sem acentos, sem espaços nas pontas). */
+function normalizar(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/** Limites de um mês AAAA-MM: início inclusivo e início do mês seguinte (exclusivo). */
+function limitesMes(mes: string): { inicio: string; fimExclusivo: string } | null {
+  const casa = /^(\d{4})-(\d{2})$/.exec(mes);
+  if (!casa) return null;
+  const ano = Number(casa[1]);
+  const m = Number(casa[2]);
+  const inicio = `${mes}-01`;
+  const proxAno = m === 12 ? ano + 1 : ano;
+  const proxMes = m === 12 ? 1 : m + 1;
+  const fimExclusivo = `${proxAno}-${String(proxMes).padStart(2, '0')}-01`;
+  return { inicio, fimExclusivo };
+}
+
+/** Diferença em meses (inclusive) entre o mês atual e um AAAA-MM futuro; mínimo 1. */
+function mesesAte(ateMes: string, hoje: string): number {
+  const alvo = /^(\d{4})-(\d{2})$/.exec(ateMes);
+  if (!alvo) return 1;
+  const anoAlvo = Number(alvo[1]);
+  const mAlvo = Number(alvo[2]);
+  const [anoHoje, mHoje] = hoje.split('-').map(Number);
+  const diff = (anoAlvo - anoHoje) * 12 + (mAlvo - mHoje);
+  return Math.max(diff, 1);
+}
+
+/** Arredonda para centavos. */
+function centavos(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+// ─────────────────────── Execução das ferramentas (RLS) ──────────────────────
+// Cada função consulta o Postgres com o client autenticado pelo JWT do usuário.
+// As saídas são JSON enxutas: agregamos server-side para não estourar o contexto de 8K.
+
+async function execConsultarCategorias(sb: SupabaseClient): Promise<ResultadoFerramenta> {
+  const { data, error } = await sb
+    .from('categorias')
+    .select('id, nome, tipo, icone')
+    .eq('arquivada', false)
+    .order('nome', { ascending: true });
+  if (error) throw error;
+  return { resultado: { categorias: data ?? [] } };
+}
+
+async function execConsultarSaldo(sb: SupabaseClient): Promise<ResultadoFerramenta> {
+  const [{ data: contas, error: e1 }, { data: txs, error: e2 }] = await Promise.all([
+    sb
+      .from('contas')
+      .select('id, nome, tipo, saldo_inicial, incluir_no_saldo_geral')
+      .eq('arquivada', false),
+    sb.from('transacoes').select('conta_id, valor, tipo').eq('efetivada', true),
+  ]);
+  if (e1) throw e1;
+  if (e2) throw e2;
+
+  const porConta = new Map<string, number>();
+  for (const t of txs ?? []) {
+    const delta = t.tipo === 'entrada' ? Number(t.valor) : -Number(t.valor);
+    porConta.set(t.conta_id, (porConta.get(t.conta_id) ?? 0) + delta);
+  }
+
+  let geral = 0;
+  const detalhe = (contas ?? []).map((c) => {
+    const saldo = centavos(Number(c.saldo_inicial) + (porConta.get(c.id) ?? 0));
+    if (c.incluir_no_saldo_geral) geral += saldo;
+    return { conta: c.nome, tipo: c.tipo, saldo, incluir_no_saldo_geral: c.incluir_no_saldo_geral };
+  });
+
+  return { resultado: { saldo_geral: centavos(geral), contas: detalhe } };
+}
+
+async function execConsultarTransacoes(
+  sb: SupabaseClient,
+  args: { mes?: string; categoria_nome?: string; tipo?: string },
+): Promise<ResultadoFerramenta> {
+  // Mapa id→nome de categoria para enriquecer e para resolver o filtro por nome.
+  const { data: cats, error: eCat } = await sb.from('categorias').select('id, nome');
+  if (eCat) throw eCat;
+  const nomePorId = new Map((cats ?? []).map((c) => [c.id, c.nome as string]));
+
+  let categoriaId: string | undefined;
+  if (args.categoria_nome) {
+    const alvo = normalizar(args.categoria_nome);
+    const achou = (cats ?? []).find((c) => normalizar(c.nome) === alvo);
+    if (!achou) {
+      return {
+        resultado: {
+          erro: `Categoria "${args.categoria_nome}" não encontrada.`,
+          categorias_disponiveis: (cats ?? []).map((c) => c.nome),
+        },
+      };
+    }
+    categoriaId = achou.id;
+  }
+
+  let q = sb
+    .from('transacoes')
+    .select('valor, tipo, descricao, data, categoria_id')
+    .eq('efetivada', true)
+    .order('data', { ascending: false });
+
+  if (args.mes) {
+    const lim = limitesMes(args.mes);
+    if (!lim) return { resultado: { erro: `Mês inválido: "${args.mes}". Use AAAA-MM.` } };
+    q = q.gte('data', lim.inicio).lt('data', lim.fimExclusivo);
+  }
+  if (categoriaId) q = q.eq('categoria_id', categoriaId);
+  if (args.tipo === 'entrada' || args.tipo === 'saida') q = q.eq('tipo', args.tipo);
+
+  const { data: txs, error } = await q;
+  if (error) throw error;
+
+  let totalEntradas = 0;
+  let totalSaidas = 0;
+  const porCategoria = new Map<string, number>();
+  for (const t of txs ?? []) {
+    const v = Number(t.valor);
+    if (t.tipo === 'entrada') totalEntradas += v;
+    else totalSaidas += v;
+    const nomeCat = t.categoria_id ? nomePorId.get(t.categoria_id) ?? 'Sem categoria' : 'Sem categoria';
+    porCategoria.set(nomeCat, (porCategoria.get(nomeCat) ?? 0) + v);
+  }
+
+  // Só uma amostra vai no contexto do modelo (as agregações já cobrem o total).
+  const amostra = (txs ?? []).slice(0, 40).map((t) => ({
+    data: t.data,
+    descricao: t.descricao,
+    valor: Number(t.valor),
+    tipo: t.tipo,
+    categoria: t.categoria_id ? nomePorId.get(t.categoria_id) ?? null : null,
+  }));
+
+  return {
+    resultado: {
+      filtros: { mes: args.mes ?? null, categoria_nome: args.categoria_nome ?? null, tipo: args.tipo ?? null },
+      quantidade: txs?.length ?? 0,
+      total_entradas: centavos(totalEntradas),
+      total_saidas: centavos(totalSaidas),
+      por_categoria: Object.fromEntries([...porCategoria].map(([k, v]) => [k, centavos(v)])),
+      amostra,
+      amostra_truncada: (txs?.length ?? 0) > amostra.length,
+    },
+  };
+}
+
+async function execConsultarOrcamentos(
+  sb: SupabaseClient,
+  args: { mes?: string },
+): Promise<ResultadoFerramenta> {
+  if (!args.mes) return { resultado: { erro: 'Informe o mês (AAAA-MM).' } };
+  const lim = limitesMes(args.mes);
+  if (!lim) return { resultado: { erro: `Mês inválido: "${args.mes}". Use AAAA-MM.` } };
+
+  const [{ data: orcs, error: e1 }, { data: cats, error: e2 }, { data: txs, error: e3 }] =
+    await Promise.all([
+      sb.from('orcamentos').select('categoria_id, limite').eq('mes_referencia', args.mes),
+      sb.from('categorias').select('id, nome'),
+      sb
+        .from('transacoes')
+        .select('categoria_id, valor')
+        .eq('tipo', 'saida')
+        .eq('efetivada', true)
+        .gte('data', lim.inicio)
+        .lt('data', lim.fimExclusivo),
+    ]);
+  if (e1) throw e1;
+  if (e2) throw e2;
+  if (e3) throw e3;
+
+  const nomePorId = new Map((cats ?? []).map((c) => [c.id, c.nome as string]));
+  const gastoPorCat = new Map<string, number>();
+  for (const t of txs ?? []) {
+    if (!t.categoria_id) continue;
+    gastoPorCat.set(t.categoria_id, (gastoPorCat.get(t.categoria_id) ?? 0) + Number(t.valor));
+  }
+
+  const linhas = (orcs ?? []).map((o) => {
+    const limite = Number(o.limite);
+    const gasto = centavos(gastoPorCat.get(o.categoria_id) ?? 0);
+    return {
+      categoria: nomePorId.get(o.categoria_id) ?? 'Categoria removida',
+      limite: centavos(limite),
+      gasto,
+      restante: centavos(limite - gasto),
+      percentual_usado: limite > 0 ? Math.round((gasto / limite) * 100) : null,
+      estourou: gasto > limite,
+    };
+  });
+
+  return { resultado: { mes: args.mes, orcamentos: linhas } };
+}
+
+async function execConsultarMetas(sb: SupabaseClient): Promise<ResultadoFerramenta> {
+  const [{ data: metas, error: e1 }, { data: aportes, error: e2 }] = await Promise.all([
+    sb.from('metas').select('id, nome, valor_alvo, prazo, status'),
+    sb.from('aportes').select('meta_id, valor'),
+  ]);
+  if (e1) throw e1;
+  if (e2) throw e2;
+
+  const somaPorMeta = new Map<string, number>();
+  for (const a of aportes ?? []) {
+    somaPorMeta.set(a.meta_id, (somaPorMeta.get(a.meta_id) ?? 0) + Number(a.valor));
+  }
+
+  const linhas = (metas ?? []).map((m) => {
+    const alvo = Number(m.valor_alvo);
+    const atual = centavos(somaPorMeta.get(m.id) ?? 0);
+    return {
+      nome: m.nome,
+      status: m.status,
+      valor_alvo: centavos(alvo),
+      valor_atual: atual,
+      valor_restante: centavos(Math.max(alvo - atual, 0)),
+      percentual: alvo > 0 ? Math.round((atual / alvo) * 100) : null,
+      prazo: m.prazo,
+    };
+  });
+
+  return { resultado: { metas: linhas } };
+}
+
+/** Resolve uma meta pelo nome (normalizado). */
+async function resolverMeta(
+  sb: SupabaseClient,
+  metaNome: string,
+): Promise<{ id: string; nome: string; valor_alvo: number; prazo: string | null } | { erro: string; disponiveis: string[] }> {
+  const { data: metas, error } = await sb.from('metas').select('id, nome, valor_alvo, prazo');
+  if (error) throw error;
+  const alvo = normalizar(metaNome);
+  const achou = (metas ?? []).find((m) => normalizar(m.nome) === alvo);
+  if (!achou) return { erro: `Meta "${metaNome}" não encontrada.`, disponiveis: (metas ?? []).map((m) => m.nome) };
+  return { id: achou.id, nome: achou.nome, valor_alvo: Number(achou.valor_alvo), prazo: achou.prazo };
+}
+
+async function execConsultarAportes(
+  sb: SupabaseClient,
+  args: { meta_nome?: string },
+): Promise<ResultadoFerramenta> {
+  const { data: metas, error: eMetas } = await sb.from('metas').select('id, nome');
+  if (eMetas) throw eMetas;
+  const nomePorId = new Map((metas ?? []).map((m) => [m.id, m.nome as string]));
+
+  let metaId: string | undefined;
+  if (args.meta_nome) {
+    const alvo = normalizar(args.meta_nome);
+    const achou = (metas ?? []).find((m) => normalizar(m.nome) === alvo);
+    if (!achou) {
+      return { resultado: { erro: `Meta "${args.meta_nome}" não encontrada.`, metas_disponiveis: (metas ?? []).map((m) => m.nome) } };
+    }
+    metaId = achou.id;
+  }
+
+  let q = sb.from('aportes').select('meta_id, valor, data, observacao').order('data', { ascending: false });
+  if (metaId) q = q.eq('meta_id', metaId);
+  const { data: aportes, error } = await q;
+  if (error) throw error;
+
+  const total = (aportes ?? []).reduce((s, a) => s + Number(a.valor), 0);
+  const lista = (aportes ?? []).slice(0, 40).map((a) => ({
+    meta: nomePorId.get(a.meta_id) ?? null,
+    valor: Number(a.valor),
+    data: a.data,
+    observacao: a.observacao,
+  }));
+
+  return {
+    resultado: {
+      meta_nome: args.meta_nome ?? null,
+      quantidade: aportes?.length ?? 0,
+      total_aportado: centavos(total),
+      aportes: lista,
+      truncado: (aportes?.length ?? 0) > lista.length,
+    },
+  };
+}
+
+async function execCalcularProjecaoMeta(
+  sb: SupabaseClient,
+  args: { meta_nome?: string },
+  hoje: string,
+): Promise<ResultadoFerramenta> {
+  if (!args.meta_nome) return { resultado: { erro: 'Informe o nome da meta.' } };
+  const meta = await resolverMeta(sb, args.meta_nome);
+  if ('erro' in meta) return { resultado: { erro: meta.erro, metas_disponiveis: meta.disponiveis } };
+
+  const { data: aportes, error } = await sb.from('aportes').select('valor, data').eq('meta_id', meta.id);
+  if (error) throw error;
+
+  const proj = calcularProjecaoMeta(
+    (aportes ?? []).map((a) => ({ valor: Number(a.valor), data: a.data as string })),
+    meta.valor_alvo,
+    { prazo: meta.prazo, referencia: hoje },
+  );
+
+  return {
+    resultado: {
+      meta: meta.nome,
+      prazo: meta.prazo,
+      valor_atual: centavos(proj.valorAtual),
+      valor_alvo: centavos(proj.valorAlvo),
+      valor_restante: centavos(proj.valorRestante),
+      percentual: Math.round(proj.percentual * 100),
+      concluida: proj.concluida,
+      ritmo_mensal: proj.ritmoMensal !== null ? centavos(proj.ritmoMensal) : null,
+      meses_restantes: proj.mesesRestantes !== null ? Math.round(proj.mesesRestantes * 10) / 10 : null,
+      data_conclusao_estimada: proj.dataConclusaoEstimada,
+      dentro_do_prazo: proj.dentroDoPrazo,
+      observacao:
+        proj.ritmoMensal === null
+          ? 'Sem histórico suficiente de aportes para estimar um ritmo confiável.'
+          : null,
+    },
+  };
+}
+
+async function execProporTransacao(
+  sb: SupabaseClient,
+  args: { tipo?: string; valor?: number; descricao?: string; categoria_nome?: string; data?: string },
+  hoje: string,
+): Promise<ResultadoFerramenta> {
+  // Validações básicas.
+  if (args.tipo !== 'entrada' && args.tipo !== 'saida') {
+    return { resultado: { erro: 'tipo deve ser "entrada" ou "saida".' } };
+  }
+  const valor = Number(args.valor);
+  if (!Number.isFinite(valor) || valor <= 0) {
+    return { resultado: { erro: 'valor deve ser um número positivo.' } };
+  }
+  const data = args.data && /^\d{4}-\d{2}-\d{2}$/.test(args.data) ? args.data : hoje;
+  const descricao = (args.descricao ?? '').trim();
+
+  // Resolve categoria (opcional, mas se informada precisa existir).
+  const { data: cats, error: eCat } = await sb.from('categorias').select('id, nome, tipo').eq('arquivada', false);
+  if (eCat) throw eCat;
+
+  let categoria: { id: string; nome: string } | null = null;
+  if (args.categoria_nome) {
+    const alvo = normalizar(args.categoria_nome);
+    const achou = (cats ?? []).find((c) => normalizar(c.nome) === alvo);
+    if (!achou) {
+      return {
+        resultado: {
+          erro: `Categoria "${args.categoria_nome}" não encontrada. Peça ao usuário para escolher uma existente.`,
+          categorias_disponiveis: (cats ?? []).map((c) => ({ nome: c.nome, tipo: c.tipo })),
+        },
+      };
+    }
+    categoria = { id: achou.id, nome: achou.nome };
+  }
+
+  // Conta padrão = primeira conta não arquivada (por criação).
+  const { data: contas, error: eConta } = await sb
+    .from('contas')
+    .select('id, nome')
+    .eq('arquivada', false)
+    .order('criado_em', { ascending: true })
+    .limit(1);
+  if (eConta) throw eConta;
+  if (!contas || contas.length === 0) {
+    return { resultado: { erro: 'Nenhuma conta cadastrada para receber o lançamento.' } };
+  }
+  const conta = contas[0];
+
+  if (!categoria) {
+    // Sem categoria resolvida ainda: devolve as opções para o modelo perguntar ao usuário.
+    return {
+      resultado: {
+        precisa_categoria: true,
+        mensagem: 'Defina a categoria antes de propor. Ofereça as opções ao usuário.',
+        categorias_disponiveis: (cats ?? []).map((c) => ({ nome: c.nome, tipo: c.tipo })),
+      },
+    };
+  }
+
+  const proposta: Proposta = {
+    tipo: args.tipo,
+    valor: centavos(valor),
+    descricao,
+    categoria_id: categoria.id,
+    categoria_nome: categoria.nome,
+    conta_id: conta.id,
+    data,
+  };
+
+  // O `resultado` alimenta o modelo (para descrever a proposta); `proposta` sobe no contrato.
+  return {
+    resultado: { proposta_montada: { ...proposta, conta_nome: conta.nome }, aviso: 'NÃO gravado. O usuário precisa confirmar na tela.' },
+    proposta,
+  };
+}
+
+async function execSimularCenario(
+  sb: SupabaseClient,
+  args: { salario_mensal?: number; ate_mes?: string; gasto_mensal_estimado?: number; meta_nome?: string },
+  hoje: string,
+): Promise<ResultadoFerramenta> {
+  const salario = Number(args.salario_mensal);
+  if (!Number.isFinite(salario) || salario < 0) return { resultado: { erro: 'Informe um salário mensal válido.' } };
+  if (!args.ate_mes || !/^\d{4}-\d{2}$/.test(args.ate_mes)) return { resultado: { erro: 'Informe ate_mes no formato AAAA-MM.' } };
+
+  const meses = mesesAte(args.ate_mes, hoje);
+
+  // Gasto mensal: override do usuário OU média real das saídas dos últimos 3 meses.
+  let gastoMensal = Number(args.gasto_mensal_estimado);
+  let fonteGasto = 'informado pelo usuário';
+  if (!Number.isFinite(gastoMensal) || gastoMensal < 0) {
+    // Janela dos últimos 3 meses a partir de hoje.
+    const [ano, mes] = hoje.split('-').map(Number);
+    const inicioMes = mes - 2 <= 0 ? 12 + (mes - 2) : mes - 2;
+    const inicioAno = mes - 2 <= 0 ? ano - 1 : ano;
+    const inicio = `${inicioAno}-${String(inicioMes).padStart(2, '0')}-01`;
+    const { data: txs, error } = await sb
+      .from('transacoes')
+      .select('valor')
+      .eq('tipo', 'saida')
+      .eq('efetivada', true)
+      .gte('data', inicio);
+    if (error) throw error;
+    const total = (txs ?? []).reduce((s, t) => s + Number(t.valor), 0);
+    gastoMensal = centavos(total / 3);
+    fonteGasto = 'média real das saídas dos últimos 3 meses';
+  }
+
+  const sobraMensal = centavos(salario - gastoMensal);
+  const totalPossivelGuardar = centavos(sobraMensal * meses);
+
+  const resultado: Record<string, unknown> = {
+    salario_mensal: centavos(salario),
+    gasto_mensal_considerado: centavos(gastoMensal),
+    fonte_do_gasto: fonteGasto,
+    horizonte_meses: meses,
+    ate_mes: args.ate_mes,
+    sobra_mensal: sobraMensal,
+    total_possivel_guardar: totalPossivelGuardar,
+  };
+
+  if (args.meta_nome) {
+    const meta = await resolverMeta(sb, args.meta_nome);
+    if ('erro' in meta) {
+      resultado.meta_erro = meta.erro;
+      resultado.metas_disponiveis = meta.disponiveis;
+    } else {
+      const { data: aportes, error } = await sb.from('aportes').select('valor').eq('meta_id', meta.id);
+      if (error) throw error;
+      const atual = (aportes ?? []).reduce((s, a) => s + Number(a.valor), 0);
+      const restante = Math.max(meta.valor_alvo - atual, 0);
+      const aporteMensalNecessario = centavos(restante / meses);
+      resultado.meta = {
+        nome: meta.nome,
+        valor_alvo: centavos(meta.valor_alvo),
+        valor_atual: centavos(atual),
+        valor_restante: centavos(restante),
+        aporte_mensal_necessario: aporteMensalNecessario,
+        viavel_com_a_sobra: sobraMensal >= aporteMensalNecessario,
+        prazo: meta.prazo,
+      };
+    }
+  }
+
+  return { resultado };
+}
+
+/** Despacha uma tool_call para a função correspondente. */
+async function executarFerramenta(
+  nome: string,
+  args: Record<string, unknown>,
+  sb: SupabaseClient,
+  hoje: string,
+): Promise<ResultadoFerramenta> {
+  switch (nome) {
+    case 'consultar_categorias':
+      return execConsultarCategorias(sb);
+    case 'consultar_saldo':
+      return execConsultarSaldo(sb);
+    case 'consultar_transacoes':
+      return execConsultarTransacoes(sb, args);
+    case 'consultar_orcamentos':
+      return execConsultarOrcamentos(sb, args);
+    case 'consultar_metas':
+      return execConsultarMetas(sb);
+    case 'consultar_aportes':
+      return execConsultarAportes(sb, args);
+    case 'calcular_projecao_meta':
+      return execCalcularProjecaoMeta(sb, args, hoje);
+    case 'propor_transacao':
+      return execProporTransacao(sb, args, hoje);
+    case 'simular_cenario':
+      return execSimularCenario(sb, args, hoje);
+    default:
+      return { resultado: { erro: `Ferramenta desconhecida: ${nome}` } };
+  }
+}
+
+// ──────────────────────── Chamada ao GitHub Models ───────────────────────────
+async function chamarModelo(messages: Mensagem[], token: string): Promise<Response> {
+  return fetch(ENDPOINT, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: MODELO,
+      messages,
+      tools: TOOLS,
+      tool_choice: 'auto',
+      temperature: 0.2,
+      max_tokens: MAX_TOKENS_SAIDA,
+    }),
+  });
+}
+
+// ────────────────────────────── Handler HTTP ─────────────────────────────────
+Deno.serve(async (req: Request): Promise<Response> => {
+  if (req.method === 'OPTIONS') return respostaPreflight();
+  if (req.method !== 'POST') return json({ erro: 'Método não permitido.' }, 405);
+
+  const token = Deno.env.get('GITHUB_MODELS_TOKEN');
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  const authHeader = req.headers.get('Authorization');
+
+  if (!token) return json({ erro: 'Configuração ausente: o consultor está indisponível no momento.' }, 500);
+  if (!supabaseUrl || !anonKey) return json({ erro: 'Configuração do Supabase ausente.' }, 500);
+  if (!authHeader) return json({ erro: 'Você precisa estar logado para usar o consultor.' }, 401);
+
+  // Client autenticado com o JWT do usuário → toda query respeita o RLS.
+  const sb = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { persistSession: false },
+  });
+
+  let corpo: { messages?: Mensagem[] };
+  try {
+    corpo = await req.json();
+  } catch {
+    return json({ erro: 'Corpo inválido: envie JSON com { messages }.' }, 400);
+  }
+
+  const historico = Array.isArray(corpo.messages) ? corpo.messages : [];
+  // Só aceitamos user/assistant do app; o system prompt é fixado aqui.
+  const limpas: Mensagem[] = historico
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    .map((m) => ({ role: m.role, content: m.content }));
+
+  if (limpas.length === 0) return json({ erro: 'Envie ao menos uma mensagem.' }, 400);
+
+  const hoje = hojeISO();
+  const messages: Mensagem[] = [{ role: 'system', content: systemPrompt(hoje) }, ...limpas];
+
+  let ultimaProposta: Proposta | undefined;
+
+  try {
+    for (let iter = 0; iter < MAX_ITERACOES; iter++) {
+      const resp = await chamarModelo(messages, token);
+
+      if (resp.status === 429) {
+        return json({
+          erro: 'O consultor atingiu o limite de uso do dia (plano gratuito da IA). Tente novamente mais tarde.',
+          reply: '',
+        });
+      }
+      if (!resp.ok) {
+        const texto = await resp.text().catch(() => '');
+        console.error('Falha GitHub Models', resp.status, texto);
+        return json({ erro: 'O consultor está com dificuldade para responder agora. Tente de novo em instantes.', reply: '' });
+      }
+
+      const dados = await resp.json();
+      const escolha = dados?.choices?.[0]?.message as Mensagem | undefined;
+      if (!escolha) {
+        return json({ erro: 'Resposta inesperada do modelo.', reply: '' });
+      }
+
+      // Anexa a resposta do assistant (com ou sem tool_calls) ao histórico.
+      messages.push({
+        role: 'assistant',
+        content: escolha.content ?? '',
+        tool_calls: escolha.tool_calls,
+      });
+
+      const chamadas = escolha.tool_calls ?? [];
+      if (chamadas.length === 0) {
+        // Resposta final em texto.
+        return json({ reply: escolha.content ?? '', proposta: ultimaProposta });
+      }
+
+      // Executa cada ferramenta pedida e devolve o resultado como mensagem role "tool".
+      for (const tc of chamadas) {
+        let args: Record<string, unknown> = {};
+        try {
+          args = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
+        } catch {
+          args = {};
+        }
+
+        let saida: ResultadoFerramenta;
+        try {
+          saida = await executarFerramenta(tc.function.name, args, sb, hoje);
+        } catch (e) {
+          console.error('Erro na ferramenta', tc.function.name, e);
+          saida = { resultado: { erro: 'Falha ao consultar os dados. Tente reformular.' } };
+        }
+
+        if (saida.proposta) ultimaProposta = saida.proposta;
+
+        messages.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          content: JSON.stringify(saida.resultado),
+        });
+      }
+      // Volta ao topo do loop para o modelo processar os resultados.
+    }
+
+    // Estourou o teto de iterações sem resposta final.
+    return json({
+      reply: 'Precisei de muitos passos para responder e parei por segurança. Pode reformular a pergunta de forma mais direta?',
+      proposta: ultimaProposta,
+    });
+  } catch (e) {
+    console.error('Erro inesperado no consultor-ia', e);
+    return json({ erro: 'Algo deu errado no consultor. Tente novamente.', reply: '' });
+  }
+});

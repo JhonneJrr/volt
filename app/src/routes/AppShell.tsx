@@ -15,6 +15,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: paths.carteira, label: 'Carteira', emoji: '💰' },
   { to: paths.metas, label: 'Metas', emoji: '🎯' },
   { to: paths.analises, label: 'Análises', emoji: '📈' },
+  { to: paths.consultor, label: 'Consultor', emoji: '🤖' },
 ];
 
 function Brand() {

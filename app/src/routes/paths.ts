@@ -5,6 +5,7 @@ export const paths = {
   carteira: '/carteira',
   metas: '/metas',
   analises: '/analises',
+  consultor: '/consultor',
   /** Ajustes: gerenciar contas e categorias. Rota protegida, fora da bottom nav. */
   ajustes: '/ajustes',
   /** Rota temporária: showcase do design-system (removível na integração final). */

@@ -1,0 +1,55 @@
+/** Perguntas prontas — tocar num chip envia direto (não dispara nada ao abrir). */
+export const SUGESTOES = [
+  'Como estão minhas finanças este mês?',
+  'Quanto gastei com Alimentação?',
+  'Consigo bater a meta da viagem no prazo?',
+  'Onde posso economizar?',
+] as const;
+
+type TelaInicialProps = {
+  onSugestao: (texto: string) => void;
+  desabilitado: boolean;
+};
+
+/**
+ * Estado inicial/vazio da aba: cabeçalho simpático + chips de sugestão. NÃO faz
+ * nenhuma chamada automática — a primeira só acontece quando o usuário toca um
+ * chip ou envia algo (preserva o rate limit do tier grátis).
+ */
+export function TelaInicial({ onSugestao, desabilitado }: TelaInicialProps) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 px-2 py-8 text-center">
+      <span
+        aria-hidden
+        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-3xl shadow-glass-sm"
+      >
+        🤖
+      </span>
+      <div className="flex flex-col gap-1.5">
+        <h2 className="text-xl font-bold tracking-tight text-text-primary">
+          Seu consultor financeiro
+        </h2>
+        <p className="mx-auto max-w-sm text-sm text-text-secondary">
+          Pergunte sobre seus gastos, metas e orçamentos — as respostas usam seus
+          dados reais. Você também pode pedir para lançar algo: "gastei 30 no
+          almoço".
+        </p>
+      </div>
+
+      <ul className="flex w-full max-w-md flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:justify-center">
+        {SUGESTOES.map((sugestao) => (
+          <li key={sugestao} className="sm:w-auto">
+            <button
+              type="button"
+              onClick={() => onSugestao(sugestao)}
+              disabled={desabilitado}
+              className="w-full rounded-pill border border-border-glass bg-surface px-4 py-2.5 text-left text-sm text-text-primary backdrop-blur-xl transition-[background-color,border-color,transform] duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:border-border-glass-strong active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 disabled:pointer-events-none sm:w-auto"
+            >
+              {sugestao}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

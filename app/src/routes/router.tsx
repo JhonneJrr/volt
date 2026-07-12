@@ -7,6 +7,7 @@ import { GastosPage } from '../features/gastos';
 import { CarteiraPage } from '../features/carteira';
 import { MetasPage } from '../features/metas';
 import { AnalisesPage } from '../features/analises';
+import { ConsultorPage } from '../features/consultor';
 import { AjustesPage } from '../features/ajustes';
 import { LoginPage } from '../features/auth';
 import App from '../App';
@@ -15,7 +16,7 @@ import App from '../App';
  * Árvore de rotas do app.
  *
  * - `/login` é pública.
- * - As 4 abas ficam sob `ProtectedRoute` (exige sessão) + `AppLayout` (sync realtime).
+ * - As 5 abas ficam sob `ProtectedRoute` (exige sessão) + `AppLayout` (sync realtime).
  * - `/` redireciona para a aba Gastos; rotas desconhecidas idem.
  * - `/__showcase` expõe o showcase do design-system durante o desenvolvimento
  *   paralelo; é uma ponte temporária a ser removida na integração final.
@@ -73,6 +74,7 @@ export const router = createBrowserRouter([
           { path: paths.carteira, element: <CarteiraPage /> },
           { path: paths.metas, element: <MetasPage /> },
           { path: paths.analises, element: <AnalisesPage /> },
+          { path: paths.consultor, element: <ConsultorPage /> },
           { path: paths.ajustes, element: <AjustesPage /> },
         ],
       },
