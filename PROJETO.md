@@ -15,34 +15,51 @@ orçamento vs. real). Visual **leve, bonito e interativo**, estilo **glassmorphi
 - **Desktop:** PC via web.
 - Sem Expo / Expo Go.
 
-## Arquitetura — Híbrida
+## Arquitetura
 
-Duas peças que conversam pela mesma nuvem:
+**Decisão revista em 2026-07-12** (era "híbrida com 2 apps"; ver histórico no git). Motivo
+da mudança: `NotificationListenerService` é permissão sensível no Android — o Google Play
+escrutina fortemente e o Play Protect pode alertar/bloquear instalação. Ter um **segundo
+app** ("companheiro") instalado à parte pareceria suspeito a um usuário real e dificulta
+uma eventual publicação na Play Store. O precedente real (**Organizze**, app popular de
+finanças no Brasil, aprovado na Play Store) mostra que o padrão aceito é a leitura de
+notificação viver dentro de **um único app**, com consentimento explícito e claro.
 
 ```
-APP PRINCIPAL (Web / PWA)              COMPANHEIRO ANDROID (nativo)
-PC + Android                           Android
-- UI glass                             - Única função: escutar
-- Dashboards, gráficos                   notificações do banco (PIX/cartão),
-- Lançamento manual                      ler valor/tipo e gravar na nuvem
-- Boleto via Web Share Target          - Serviço em segundo plano
-        \\                                      /
-         \\____________  ☁️ SUPABASE  _________/
-                    (auth + Postgres + realtime, sync automático)
+                    ☁️ SUPABASE (auth + Postgres + realtime, RLS)
+                              ▲              ▲
+                              │              │
+                    ┌─────────┘              └─────────┐
+              WEB (PWA, PC)              APP ANDROID (Capacitor, nativo único)
+              - Mesmo código React        - MESMO código React (UI idêntica)
+              - Dashboards, gráficos      - + plugin nativo: NotificationListenerService
+              - Lançamento manual           (captura PIX/cartão, com consentimento
+              - Boleto via Web Share         explícito na primeira execução)
+                Target                     - Um só app na Play Store, sem instalação
+                                              separada
 ```
 
-- O companheiro é **instalação separada** (APK), acionada por um botão no app principal.
-- Transação capturada pelo companheiro **aparece sozinha** no app (sync em tempo real).
+- **Capacitor** (Ionic) embrulha o MESMO código React num app Android nativo real —
+  diferente de Expo (vetado pelo usuário): gera projeto Android de verdade (Android
+  Studio), permite plugin nativo próprio em Kotlin para o `NotificationListenerService`.
+  Sem "Expo Go", sem caixa-preta.
+- **Um app Android só.** PC continua sendo a versão web/PWA (não precisa do plugin nativo,
+  já que navegador não acessa notificação — segue como sempre foi).
+- Consentimento da leitura de notificação é **opt-in explícito**, explicado na tela, nunca
+  ativado silenciosamente — requisito de política do Google e de confiança do usuário.
+- Transação capturada por notificação **aparece sozinha** no app (sync em tempo real via
+  Supabase Realtime), com `origem = 'notificacao'`.
 
 ## Stack
 
 | Camada | Tecnologia |
 |---|---|
 | App principal | React + Vite + TypeScript + Tailwind CSS |
-| PWA | vite-plugin-pwa (instalável, offline, share target) |
+| PWA (PC) | vite-plugin-pwa (instalável, offline, share target) |
 | Gráficos | Recharts |
 | Backend/Nuvem | Supabase (Auth, Postgres, Realtime, RLS) |
-| Companheiro | Kotlin nativo (Android Studio), NotificationListenerService |
+| App Android | **Capacitor** (Ionic) embrulhando o MESMO código React num app nativo único |
+| Plugin nativo | Kotlin — `NotificationListenerService` dentro do app Capacitor (não é app separado) |
 | IA (Consultor) | GitHub Models API, via Supabase Edge Function como proxy seguro |
 
 ## Navegação principal (abas)
@@ -80,7 +97,8 @@ quanto falta por mês pra bater o prazo) derivam de `meta` + `aporte`.
 - Aba **Análises**: gráficos de entrada/saída, pizza por categoria, ritmo e projeção de aportes
 - Config: dark mode, gerenciar categorias
 - **Boleto via compartilhamento** (Web Share Target no Android)
-- **Captura automática por notificação** (app companheiro Android)
+- **Captura automática por notificação** (dentro do app Android único via Capacitor,
+  com consentimento explícito — não é mais app companheiro separado)
 
 ### v1.5 (após Supabase estar funcional) — Consultor IA
 5ª aba: um consultor financeiro com acesso real e seguro aos dados do usuário via
@@ -110,8 +128,15 @@ Function já nasce dependente do schema/RLS que o `backend` vai criar.
 ### v2 (futuro)
 - Investimentos / carteira
 
-### v3 (futuro)
-- Importação automática via Open Finance (agregador tipo Pluggy/Belvo)
+### Open Finance — DESCARTADO por ora (decisão 2026-07-12)
+Importação automática direto dos bancos exigiria um agregador (Pluggy, Belvo, Tecnospeed).
+Pesquisa de 2026: preços são de escala empresarial — **Pluggy ~R$ 2.500/mês, Belvo
+~R$ 6.000/mês, Tecnospeed R$ 1.500 entrada + R$ 540/mês**. Inviável para um app pessoal.
+O caminho oficial direto (sem agregador) exige ser instituição homologada pelo BC
+(certificados, FAPI, mTLS) — fora de cogitação. **Substituído pela captura por
+notificação** (grátis, dentro do próprio app Android). Reavaliar só se o app virar produto
+com receita que justifique a mensalidade. O campo `transacao.origem = 'banco'` fica
+reservado caso um dia se integre.
 
 ## Time de agents
 
