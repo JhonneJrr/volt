@@ -136,6 +136,16 @@ create table if not exists public.aportes (
 );
 comment on table public.aportes is 'Depósitos vinculados a uma meta.';
 
+-- ───────────────── DEFAULT usuario_id = auth.uid() (dono da sessão) ──────────
+-- O app omite `usuario_id` no insert (campo gerado). O RLS só verifica, não
+-- preenche — sem este default, todo insert violaria a policy (42501).
+alter table public.contas     alter column usuario_id set default auth.uid();
+alter table public.categorias alter column usuario_id set default auth.uid();
+alter table public.transacoes alter column usuario_id set default auth.uid();
+alter table public.orcamentos alter column usuario_id set default auth.uid();
+alter table public.metas      alter column usuario_id set default auth.uid();
+alter table public.aportes    alter column usuario_id set default auth.uid();
+
 -- ──────────────────────────────── ÍNDICES ───────────────────────────────────
 create index if not exists idx_contas_usuario         on public.contas (usuario_id);
 create index if not exists idx_categorias_usuario      on public.categorias (usuario_id);
@@ -227,25 +237,26 @@ begin
   )
   on conflict (id) do nothing;
 
+  -- Ícones são EMOJIS (a UI renderiza o campo `icone` diretamente como texto/emoji).
   insert into public.categorias (usuario_id, nome, icone, cor, tipo)
   values
-    (new.id, 'Alimentação', 'utensils',      '#f97316', 'despesa'),
-    (new.id, 'Mercado',     'shopping-cart', '#22c55e', 'despesa'),
-    (new.id, 'Transporte',  'car',           '#3b82f6', 'despesa'),
-    (new.id, 'Moradia',     'house',         '#8b5cf6', 'despesa'),
-    (new.id, 'Lazer',       'party-popper',  '#ec4899', 'despesa'),
-    (new.id, 'Saúde',       'heart-pulse',   '#ef4444', 'despesa'),
-    (new.id, 'Contas',      'receipt',       '#eab308', 'despesa'),
-    (new.id, 'Assinaturas', 'repeat',        '#06b6d4', 'despesa'),
-    (new.id, 'Compras',     'shopping-bag',  '#a855f7', 'despesa'),
-    (new.id, 'Salário',     'wallet',        '#16a34a', 'receita'),
-    (new.id, 'Freela',      'briefcase',     '#0ea5e9', 'receita'),
-    (new.id, 'Rendimentos', 'trending-up',   '#14b8a6', 'receita');
+    (new.id, 'Alimentação', '🍔', '#f97316', 'despesa'),
+    (new.id, 'Mercado',     '🛒', '#22c55e', 'despesa'),
+    (new.id, 'Transporte',  '🚗', '#3b82f6', 'despesa'),
+    (new.id, 'Moradia',     '🏠', '#8b5cf6', 'despesa'),
+    (new.id, 'Lazer',       '🎉', '#ec4899', 'despesa'),
+    (new.id, 'Saúde',       '💊', '#ef4444', 'despesa'),
+    (new.id, 'Contas',      '🧾', '#eab308', 'despesa'),
+    (new.id, 'Assinaturas', '📺', '#06b6d4', 'despesa'),
+    (new.id, 'Compras',     '🛍️', '#a855f7', 'despesa'),
+    (new.id, 'Salário',     '💰', '#16a34a', 'receita'),
+    (new.id, 'Freela',      '💼', '#0ea5e9', 'receita'),
+    (new.id, 'Rendimentos', '📈', '#14b8a6', 'receita');
 
   -- Conta padrão para o usuário já conseguir lançar de imediato.
   if not exists (select 1 from public.contas where usuario_id = new.id) then
     insert into public.contas (usuario_id, nome, tipo, icone, cor, saldo_inicial, incluir_no_saldo_geral)
-    values (new.id, 'Carteira', 'carteira', 'wallet', '#6d5efc', 0, true);
+    values (new.id, 'Carteira', 'carteira', '👛', '#6d5efc', 0, true);
   end if;
 
   return new;
