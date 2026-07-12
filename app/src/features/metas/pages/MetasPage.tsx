@@ -8,6 +8,7 @@ import { CardMeta } from '../components/CardMeta';
 import { AddMetaDialog } from '../components/AddMetaDialog';
 import { AddAporteDialog } from '../components/AddAporteDialog';
 import { DetalheMetaDialog } from '../components/DetalheMetaDialog';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 
 function LoadingSkeleton() {
   return (
@@ -49,11 +50,29 @@ function EmptyState({ onCriar }: { onCriar: () => void }) {
 }
 
 export function MetasPage() {
-  const { loading, metas, aportes, adicionarAporte, criarMeta } = useMetasData();
+  const {
+    loading,
+    metas,
+    aportes,
+    adicionarAporte,
+    criarMeta,
+    editarMeta,
+    removerMeta,
+    editarAporte,
+    removerAporte,
+  } = useMetasData();
 
   const [novaMetaAberta, setNovaMetaAberta] = useState(false);
   const [aporteMeta, setAporteMeta] = useState<Meta | null>(null);
   const [detalheMeta, setDetalheMeta] = useState<Meta | null>(null);
+  const [metaEmEdicao, setMetaEmEdicao] = useState<Meta | null>(null);
+  const [metaParaExcluir, setMetaParaExcluir] = useState<Meta | null>(null);
+  const [aporteEmEdicao, setAporteEmEdicao] = useState<{ meta: Meta; aporte: Aporte } | null>(
+    null,
+  );
+  const [aporteParaExcluir, setAporteParaExcluir] = useState<{ meta: Meta; aporte: Aporte } | null>(
+    null,
+  );
 
   // Aportes agrupados por meta, para não filtrar a lista inteira em cada card.
   const aportesPorMeta = useMemo(() => {
@@ -202,22 +221,46 @@ export function MetasPage() {
       </button>
 
       <AddMetaDialog
-        open={novaMetaAberta}
-        onClose={() => setNovaMetaAberta(false)}
-        onSalvar={(input) => {
-          criarMeta(input);
+        open={novaMetaAberta || metaEmEdicao !== null}
+        onClose={() => {
           setNovaMetaAberta(false);
+          setMetaEmEdicao(null);
+        }}
+        registroEmEdicao={metaEmEdicao}
+        onSalvar={(input) => {
+          if (metaEmEdicao) editarMeta(metaEmEdicao.id, input);
+          else criarMeta(input);
+          setNovaMetaAberta(false);
+          setMetaEmEdicao(null);
+        }}
+        onExcluir={() => {
+          if (metaEmEdicao) {
+            setMetaParaExcluir(metaEmEdicao);
+            setMetaEmEdicao(null);
+          }
         }}
       />
 
       <AddAporteDialog
-        open={aporteMeta !== null}
-        onClose={() => setAporteMeta(null)}
-        meta={aporteMeta}
+        open={aporteMeta !== null || aporteEmEdicao !== null}
+        onClose={() => {
+          setAporteMeta(null);
+          setAporteEmEdicao(null);
+        }}
+        meta={aporteEmEdicao?.meta ?? aporteMeta}
+        registroEmEdicao={aporteEmEdicao?.aporte ?? null}
         dataPadrao={hojeIso}
         onSalvar={(input) => {
-          if (aporteMeta) adicionarAporte({ meta_id: aporteMeta.id, ...input });
+          if (aporteEmEdicao) editarAporte(aporteEmEdicao.aporte.id, input);
+          else if (aporteMeta) adicionarAporte({ meta_id: aporteMeta.id, ...input });
           setAporteMeta(null);
+          setAporteEmEdicao(null);
+        }}
+        onExcluir={() => {
+          if (aporteEmEdicao) {
+            setAporteParaExcluir(aporteEmEdicao);
+            setAporteEmEdicao(null);
+          }
         }}
       />
 
@@ -231,6 +274,52 @@ export function MetasPage() {
             setDetalheMeta(null);
             abrirAporte(detalheAtual);
           }
+        }}
+        onEditarMeta={() => {
+          if (detalheAtual) {
+            setDetalheMeta(null);
+            setMetaEmEdicao(detalheAtual);
+          }
+        }}
+        onEditarAporte={(aporte) => {
+          if (detalheAtual) {
+            setDetalheMeta(null);
+            setAporteEmEdicao({ meta: detalheAtual, aporte });
+          }
+        }}
+        onExcluirAporte={(aporte) => {
+          if (detalheAtual) {
+            setDetalheMeta(null);
+            setAporteParaExcluir({ meta: detalheAtual, aporte });
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={metaParaExcluir !== null}
+        onClose={() => setMetaParaExcluir(null)}
+        titulo="Excluir meta?"
+        descricao={
+          metaParaExcluir
+            ? `“${metaParaExcluir.nome}” e todos os aportes vinculados serão removidos. Esta ação não pode ser desfeita.`
+            : 'Esta ação não pode ser desfeita.'
+        }
+        confirmLabel="Excluir meta"
+        onConfirm={() => {
+          if (metaParaExcluir) removerMeta(metaParaExcluir.id);
+          setMetaParaExcluir(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={aporteParaExcluir !== null}
+        onClose={() => setAporteParaExcluir(null)}
+        titulo="Excluir aporte?"
+        descricao="O progresso da meta será recalculado. Esta ação não pode ser desfeita."
+        confirmLabel="Excluir aporte"
+        onConfirm={() => {
+          if (aporteParaExcluir) removerAporte(aporteParaExcluir.aporte.id);
+          setAporteParaExcluir(null);
         }}
       />
     </div>

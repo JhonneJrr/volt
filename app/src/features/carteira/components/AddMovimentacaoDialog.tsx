@@ -1,10 +1,11 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { SelectHTMLAttributes } from 'react';
 import { Button, Input } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
-import type { Categoria, Conta, TipoTransacao } from '../../../types';
+import type { Categoria, Conta, TipoTransacao, Transacao } from '../../../types';
 import type { NovaMovimentacaoInput } from '../useCarteiraData';
 import { Dialog } from '../../gastos/components/Dialog';
+import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
 
 type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
@@ -52,6 +53,11 @@ function parseValor(texto: string): number {
   return Number(normalizado);
 }
 
+/** Número → string editável em pt-BR ("1234.5" → "1234,5"). */
+function valorParaInput(valor: number): string {
+  return String(valor).replace('.', ',');
+}
+
 export type AddMovimentacaoDialogProps = {
   open: boolean;
   onClose: () => void;
@@ -59,8 +65,12 @@ export type AddMovimentacaoDialogProps = {
   /** Todas as categorias (receita + despesa); filtradas pelo tipo escolhido. */
   categorias: Categoria[];
   contas: Conta[];
-  /** Data pré-preenchida (YYYY-MM-DD). */
+  /** Data pré-preenchida (YYYY-MM-DD) no modo criação. */
   dataPadrao: string;
+  /** Quando presente, o diálogo abre em modo edição pré-preenchido. */
+  registroEmEdicao?: Transacao | null;
+  /** Aciona o fluxo de exclusão (com confirmação) — só no modo edição. */
+  onExcluir?: () => void;
 };
 
 type Erros = Partial<Record<'valor' | 'descricao' | 'categoria' | 'conta' | 'data', string>>;
@@ -107,8 +117,11 @@ export function AddMovimentacaoDialog({
   categorias,
   contas,
   dataPadrao,
+  registroEmEdicao = null,
+  onExcluir,
 }: AddMovimentacaoDialogProps) {
   const formId = useId();
+  const editando = registroEmEdicao !== null;
   const [tipo, setTipo] = useState<TipoTransacao>('saida');
   const [valor, setValor] = useState('');
   const [descricao, setDescricao] = useState('');
@@ -132,6 +145,23 @@ export function AddMovimentacaoDialog({
     setData(dataPadrao);
     setErros({});
   }
+
+  // Sincroniza os campos ao abrir: pré-preenche em edição, limpa em criação.
+  useEffect(() => {
+    if (!open) return;
+    if (registroEmEdicao) {
+      setTipo(registroEmEdicao.tipo);
+      setValor(valorParaInput(registroEmEdicao.valor));
+      setDescricao(registroEmEdicao.descricao);
+      setCategoriaId(registroEmEdicao.categoria_id ?? '');
+      setContaId(registroEmEdicao.conta_id);
+      setData(registroEmEdicao.data);
+      setErros({});
+    } else {
+      reset();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, registroEmEdicao?.id]);
 
   function fechar() {
     reset();
@@ -179,16 +209,29 @@ export function AddMovimentacaoDialog({
     <Dialog
       open={open}
       onClose={fechar}
-      titulo="Adicionar movimentação"
-      descricao="Lance uma entrada ou uma saída rapidamente."
+      titulo={editando ? 'Editar movimentação' : 'Adicionar movimentação'}
+      descricao={
+        editando
+          ? 'Atualize os dados deste lançamento.'
+          : 'Lance uma entrada ou uma saída rapidamente.'
+      }
       footer={
-        <div className="flex gap-3">
-          <Button variant="secondary" fullWidth onClick={fechar}>
-            Cancelar
-          </Button>
-          <Button type="submit" form={formId} fullWidth>
-            {ehEntrada ? 'Salvar entrada' : 'Salvar saída'}
-          </Button>
+        <div className="flex flex-col gap-3">
+          <div className="flex gap-3">
+            <Button variant="secondary" fullWidth onClick={fechar}>
+              Cancelar
+            </Button>
+            <Button type="submit" form={formId} fullWidth>
+              {editando
+                ? 'Salvar alterações'
+                : ehEntrada
+                  ? 'Salvar entrada'
+                  : 'Salvar saída'}
+            </Button>
+          </div>
+          {editando && onExcluir ? (
+            <BotaoDestrutivo onClick={onExcluir}>Excluir movimentação</BotaoDestrutivo>
+          ) : null}
         </div>
       }
     >

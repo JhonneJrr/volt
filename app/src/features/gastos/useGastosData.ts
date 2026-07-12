@@ -11,10 +11,12 @@
 import { useCallback, useMemo } from 'react';
 import type { Categoria, Conta, Orcamento, Transacao } from '../../types';
 import {
+  useAtualizarTransacao,
   useCategorias,
   useContas,
   useCriarTransacao,
   useOrcamentos,
+  useRemoverTransacao,
   useTransacoes,
 } from '../../lib/hooks';
 
@@ -35,6 +37,10 @@ export type GastosData = {
   transacoes: Transacao[];
   /** Cria uma saída no Supabase (otimista via React Query). */
   adicionarGasto: (input: NovoGastoInput) => void;
+  /** Atualiza uma saída existente (otimista via React Query). */
+  editarGasto: (id: string, input: NovoGastoInput) => void;
+  /** Remove uma saída (otimista via React Query). */
+  removerGasto: (id: string) => void;
 };
 
 export function useGastosData(): GastosData {
@@ -45,6 +51,8 @@ export function useGastosData(): GastosData {
   const orcamentosQuery = useOrcamentos();
 
   const criar = useCriarTransacao();
+  const atualizar = useAtualizarTransacao();
+  const remover = useRemoverTransacao();
 
   const transacoes = transacoesQuery.data ?? [];
   const contas = contasQuery.data ?? [];
@@ -81,6 +89,29 @@ export function useGastosData(): GastosData {
     [criar],
   );
 
+  const editarGasto = useCallback(
+    (id: string, input: NovoGastoInput) => {
+      atualizar.mutate({
+        id,
+        alteracoes: {
+          conta_id: input.conta_id,
+          categoria_id: input.categoria_id,
+          valor: input.valor,
+          descricao: input.descricao,
+          data: input.data,
+        },
+      });
+    },
+    [atualizar],
+  );
+
+  const removerGasto = useCallback(
+    (id: string) => {
+      remover.mutate(id);
+    },
+    [remover],
+  );
+
   return useMemo(
     () => ({
       loading,
@@ -89,7 +120,18 @@ export function useGastosData(): GastosData {
       orcamentos,
       transacoes,
       adicionarGasto,
+      editarGasto,
+      removerGasto,
     }),
-    [loading, categorias, contas, orcamentos, transacoes, adicionarGasto],
+    [
+      loading,
+      categorias,
+      contas,
+      orcamentos,
+      transacoes,
+      adicionarGasto,
+      editarGasto,
+      removerGasto,
+    ],
   );
 }

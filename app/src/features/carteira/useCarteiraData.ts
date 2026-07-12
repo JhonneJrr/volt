@@ -17,9 +17,11 @@ import { useCallback, useMemo } from 'react';
 import type { Categoria, Conta, TipoTransacao, Transacao } from '../../types';
 import type { PontoFluxoMensal } from '../../components/charts';
 import {
+  useAtualizarTransacao,
   useCategorias,
   useContas,
   useCriarTransacao,
+  useRemoverTransacao,
   useTransacoes,
 } from '../../lib/hooks';
 
@@ -46,6 +48,10 @@ export type CarteiraData = {
   historicoMensal: Record<string, Pick<PontoFluxoMensal, 'entradas' | 'saidas'>>;
   /** Cria uma entrada ou saída no Supabase (otimista via React Query). */
   adicionarMovimentacao: (input: NovaMovimentacaoInput) => void;
+  /** Atualiza uma movimentação existente (otimista via React Query). */
+  editarMovimentacao: (id: string, input: NovaMovimentacaoInput) => void;
+  /** Remove uma movimentação (otimista via React Query). */
+  removerMovimentacao: (id: string) => void;
 };
 
 const HISTORICO_VAZIO: Record<
@@ -60,6 +66,8 @@ export function useCarteiraData(): CarteiraData {
   const contasQuery = useContas();
 
   const criar = useCriarTransacao();
+  const atualizar = useAtualizarTransacao();
+  const remover = useRemoverTransacao();
 
   const transacoes = transacoesQuery.data ?? [];
   const contas = contasQuery.data ?? [];
@@ -86,6 +94,30 @@ export function useCarteiraData(): CarteiraData {
     [criar],
   );
 
+  const editarMovimentacao = useCallback(
+    (id: string, input: NovaMovimentacaoInput) => {
+      atualizar.mutate({
+        id,
+        alteracoes: {
+          conta_id: input.conta_id,
+          categoria_id: input.categoria_id,
+          valor: input.valor,
+          tipo: input.tipo,
+          descricao: input.descricao,
+          data: input.data,
+        },
+      });
+    },
+    [atualizar],
+  );
+
+  const removerMovimentacao = useCallback(
+    (id: string) => {
+      remover.mutate(id);
+    },
+    [remover],
+  );
+
   return useMemo(
     () => ({
       loading,
@@ -94,7 +126,17 @@ export function useCarteiraData(): CarteiraData {
       transacoes,
       historicoMensal: HISTORICO_VAZIO,
       adicionarMovimentacao,
+      editarMovimentacao,
+      removerMovimentacao,
     }),
-    [loading, categorias, contas, transacoes, adicionarMovimentacao],
+    [
+      loading,
+      categorias,
+      contas,
+      transacoes,
+      adicionarMovimentacao,
+      editarMovimentacao,
+      removerMovimentacao,
+    ],
   );
 }

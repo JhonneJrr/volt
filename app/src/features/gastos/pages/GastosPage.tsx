@@ -10,6 +10,7 @@ import { formatBRL, formatPercent } from '../../../lib/format';
 import type { Categoria, Conta, Transacao } from '../../../types';
 import { useGastosData } from '../useGastosData';
 import { AddGastoDialog } from '../components/AddGastoDialog';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FiltrosGastos } from '../components/FiltrosGastos';
 import type { Periodo } from '../components/FiltrosGastos';
 import { ListaGastos } from '../components/ListaGastos';
@@ -102,8 +103,16 @@ function EmptyState({ onAdicionar }: { onAdicionar: () => void }) {
 }
 
 export function GastosPage() {
-  const { loading, categorias, contas, orcamentos, transacoes, adicionarGasto } =
-    useGastosData();
+  const {
+    loading,
+    categorias,
+    contas,
+    orcamentos,
+    transacoes,
+    adicionarGasto,
+    editarGasto,
+    removerGasto,
+  } = useGastosData();
 
   const [cursor, setCursor] = useState<Date>(() => {
     const hoje = new Date();
@@ -112,6 +121,8 @@ export function GastosPage() {
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
   const [dialogAberto, setDialogAberto] = useState(false);
+  const [gastoEmEdicao, setGastoEmEdicao] = useState<Transacao | null>(null);
+  const [gastoParaExcluir, setGastoParaExcluir] = useState<Transacao | null>(null);
 
   const mesRef = mesRefDe(cursor);
   const cursorAnterior = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1);
@@ -368,6 +379,7 @@ export function GastosPage() {
                 transacoes={listaFiltrada}
                 categoriaPorId={categoriaPorId}
                 contaPorId={contaPorId}
+                onEditar={setGastoEmEdicao}
               />
             )}
           </GlassCard>
@@ -387,15 +399,43 @@ export function GastosPage() {
       </button>
 
       <AddGastoDialog
-        open={dialogAberto}
-        onClose={() => setDialogAberto(false)}
-        onSalvar={(input) => {
-          adicionarGasto(input);
+        open={dialogAberto || gastoEmEdicao !== null}
+        onClose={() => {
           setDialogAberto(false);
+          setGastoEmEdicao(null);
+        }}
+        registroEmEdicao={gastoEmEdicao}
+        onSalvar={(input) => {
+          if (gastoEmEdicao) editarGasto(gastoEmEdicao.id, input);
+          else adicionarGasto(input);
+          setDialogAberto(false);
+          setGastoEmEdicao(null);
+        }}
+        onExcluir={() => {
+          if (gastoEmEdicao) {
+            setGastoParaExcluir(gastoEmEdicao);
+            setGastoEmEdicao(null);
+          }
         }}
         categorias={categorias}
         contas={contas}
         dataPadrao={dataPadrao}
+      />
+
+      <ConfirmDialog
+        open={gastoParaExcluir !== null}
+        onClose={() => setGastoParaExcluir(null)}
+        titulo="Excluir gasto?"
+        descricao={
+          gastoParaExcluir
+            ? `“${gastoParaExcluir.descricao}” será removido. Esta ação não pode ser desfeita.`
+            : 'Esta ação não pode ser desfeita.'
+        }
+        confirmLabel="Excluir gasto"
+        onConfirm={() => {
+          if (gastoParaExcluir) removerGasto(gastoParaExcluir.id);
+          setGastoParaExcluir(null);
+        }}
       />
     </div>
   );

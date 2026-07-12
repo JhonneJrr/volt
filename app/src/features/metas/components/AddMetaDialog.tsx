@@ -2,8 +2,10 @@ import { useEffect, useId, useState } from 'react';
 import { Button, Input } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { CATEGORICAL_PALETTE } from '../../../components/charts';
+import type { Meta } from '../../../types';
 import type { NovaMetaInput } from '../useMetasData';
 import { Dialog } from '../../gastos/components/Dialog';
+import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
 
 /** Converte "1.234,56" / "1234,56" / "1234.56" em número. */
 function parseValor(texto: string): number {
@@ -21,25 +23,49 @@ const ICONES = [
 
 const CORES = [...CATEGORICAL_PALETTE];
 
+/** Número → string editável em pt-BR ("1234.5" → "1234,5"). */
+function valorParaInput(valor: number): string {
+  return String(valor).replace('.', ',');
+}
+
 export type AddMetaDialogProps = {
   open: boolean;
   onClose: () => void;
   onSalvar: (input: NovaMetaInput) => void;
+  /** Quando presente, o diálogo abre em modo edição pré-preenchido. */
+  registroEmEdicao?: Meta | null;
+  /** Aciona o fluxo de exclusão (com confirmação) — só no modo edição. */
+  onExcluir?: () => void;
 };
 
 type Erros = Partial<Record<'nome' | 'valor_alvo', string>>;
 
-export function AddMetaDialog({ open, onClose, onSalvar }: AddMetaDialogProps) {
+export function AddMetaDialog({
+  open,
+  onClose,
+  onSalvar,
+  registroEmEdicao = null,
+  onExcluir,
+}: AddMetaDialogProps) {
   const formId = useId();
+  const editando = registroEmEdicao !== null;
   const [nome, setNome] = useState('');
   const [valorAlvo, setValorAlvo] = useState('');
   const [prazo, setPrazo] = useState('');
-  const [icone, setIcone] = useState(ICONES[0]);
-  const [cor, setCor] = useState(CORES[0]);
+  const [icone, setIcone] = useState<string>(ICONES[0]);
+  const [cor, setCor] = useState<string>(CORES[0]);
   const [erros, setErros] = useState<Erros>({});
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    if (registroEmEdicao) {
+      setNome(registroEmEdicao.nome);
+      setValorAlvo(valorParaInput(registroEmEdicao.valor_alvo));
+      setPrazo(registroEmEdicao.prazo ?? '');
+      setIcone(registroEmEdicao.icone ?? ICONES[0]);
+      setCor(registroEmEdicao.cor ?? CORES[0]);
+      setErros({});
+    } else {
       setNome('');
       setValorAlvo('');
       setPrazo('');
@@ -47,7 +73,8 @@ export function AddMetaDialog({ open, onClose, onSalvar }: AddMetaDialogProps) {
       setCor(CORES[0]);
       setErros({});
     }
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, registroEmEdicao?.id]);
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -75,16 +102,25 @@ export function AddMetaDialog({ open, onClose, onSalvar }: AddMetaDialogProps) {
     <Dialog
       open={open}
       onClose={onClose}
-      titulo="Nova meta"
-      descricao="Defina um objetivo e acompanhe o progresso rumo a ele."
+      titulo={editando ? 'Editar meta' : 'Nova meta'}
+      descricao={
+        editando
+          ? 'Ajuste o objetivo e o progresso continua sendo calculado pelos aportes.'
+          : 'Defina um objetivo e acompanhe o progresso rumo a ele.'
+      }
       footer={
-        <div className="flex gap-3">
-          <Button variant="secondary" fullWidth onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button type="submit" form={formId} fullWidth>
-            Criar meta
-          </Button>
+        <div className="flex flex-col gap-3">
+          <div className="flex gap-3">
+            <Button variant="secondary" fullWidth onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" form={formId} fullWidth>
+              {editando ? 'Salvar alterações' : 'Criar meta'}
+            </Button>
+          </div>
+          {editando && onExcluir ? (
+            <BotaoDestrutivo onClick={onExcluir}>Excluir meta</BotaoDestrutivo>
+          ) : null}
         </div>
       }
     >

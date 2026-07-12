@@ -21,10 +21,13 @@ import { useCallback, useMemo } from 'react';
 import type { Aporte, Meta } from '../../types';
 import {
   useAportes,
+  useAtualizarAporte,
   useAtualizarMeta,
   useCriarAporte,
   useCriarMeta,
   useMetas,
+  useRemoverAporte,
+  useRemoverMeta,
 } from '../../lib/hooks';
 
 /** Campos que o formulário "Registrar aporte" fornece. */
@@ -52,6 +55,14 @@ export type MetasData = {
   adicionarAporte: (input: NovoAporteInput) => void;
   /** Cria uma nova meta ativa (otimista). */
   criarMeta: (input: NovaMetaInput) => void;
+  /** Atualiza os dados de uma meta (otimista). */
+  editarMeta: (id: string, input: NovaMetaInput) => void;
+  /** Remove uma meta — o banco faz cascade dos aportes vinculados. */
+  removerMeta: (id: string) => void;
+  /** Atualiza um aporte; o progresso é recalculado pelo refetch/realtime. */
+  editarAporte: (id: string, input: Omit<NovoAporteInput, 'meta_id'>) => void;
+  /** Remove um aporte; o progresso é recalculado pelo refetch/realtime. */
+  removerAporte: (id: string) => void;
 };
 
 export function useMetasData(): MetasData {
@@ -63,6 +74,9 @@ export function useMetasData(): MetasData {
   const criarMetaMut = useCriarMeta();
   const criarAporteMut = useCriarAporte();
   const atualizarMetaMut = useAtualizarMeta();
+  const removerMetaMut = useRemoverMeta();
+  const atualizarAporteMut = useAtualizarAporte();
+  const removerAporteMut = useRemoverAporte();
 
   const metas = metasQuery.data ?? [];
   const aportes = aportesQuery.data ?? [];
@@ -107,8 +121,69 @@ export function useMetasData(): MetasData {
     [criarMetaMut],
   );
 
+  const editarMeta = useCallback(
+    (id: string, input: NovaMetaInput) => {
+      atualizarMetaMut.mutate({
+        id,
+        alteracoes: {
+          nome: input.nome,
+          valor_alvo: input.valor_alvo,
+          prazo: input.prazo,
+          icone: input.icone,
+          cor: input.cor,
+        },
+      });
+    },
+    [atualizarMetaMut],
+  );
+
+  const removerMeta = useCallback(
+    (id: string) => {
+      removerMetaMut.mutate(id);
+    },
+    [removerMetaMut],
+  );
+
+  const editarAporte = useCallback(
+    (id: string, input: Omit<NovoAporteInput, 'meta_id'>) => {
+      const observacao = input.observacao?.trim() ? input.observacao.trim() : null;
+      atualizarAporteMut.mutate({
+        id,
+        alteracoes: { valor: input.valor, data: input.data, observacao },
+      });
+    },
+    [atualizarAporteMut],
+  );
+
+  const removerAporte = useCallback(
+    (id: string) => {
+      removerAporteMut.mutate(id);
+    },
+    [removerAporteMut],
+  );
+
   return useMemo(
-    () => ({ loading, metas, aportes, adicionarAporte, criarMeta }),
-    [loading, metas, aportes, adicionarAporte, criarMeta],
+    () => ({
+      loading,
+      metas,
+      aportes,
+      adicionarAporte,
+      criarMeta,
+      editarMeta,
+      removerMeta,
+      editarAporte,
+      removerAporte,
+    }),
+    [
+      loading,
+      metas,
+      aportes,
+      adicionarAporte,
+      criarMeta,
+      editarMeta,
+      removerMeta,
+      editarAporte,
+      removerAporte,
+    ],
   );
 }

@@ -8,6 +8,7 @@ import { useCarteiraData } from '../useCarteiraData';
 import { CartaoConta } from '../components/CartaoConta';
 import { ListaMovimentacoes } from '../components/ListaMovimentacoes';
 import { AddMovimentacaoDialog } from '../components/AddMovimentacaoDialog';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { FiltroMovimentacoes } from '../components/FiltroMovimentacoes';
 import type { FiltroTipo } from '../components/FiltroMovimentacoes';
 
@@ -94,8 +95,16 @@ function EmptyState({ onAdicionar }: { onAdicionar: () => void }) {
 }
 
 export function CarteiraPage() {
-  const { loading, categorias, contas, transacoes, historicoMensal, adicionarMovimentacao } =
-    useCarteiraData();
+  const {
+    loading,
+    categorias,
+    contas,
+    transacoes,
+    historicoMensal,
+    adicionarMovimentacao,
+    editarMovimentacao,
+    removerMovimentacao,
+  } = useCarteiraData();
 
   const [cursor, setCursor] = useState<Date>(() => {
     const hoje = new Date();
@@ -103,6 +112,8 @@ export function CarteiraPage() {
   });
   const [filtro, setFiltro] = useState<FiltroTipo>('todas');
   const [dialogAberto, setDialogAberto] = useState(false);
+  const [movEmEdicao, setMovEmEdicao] = useState<Transacao | null>(null);
+  const [movParaExcluir, setMovParaExcluir] = useState<Transacao | null>(null);
 
   const mesRef = mesRefDe(cursor);
 
@@ -315,6 +326,7 @@ export function CarteiraPage() {
                 transacoes={listaFiltrada}
                 categoriaPorId={categoriaPorId}
                 contaPorId={contaPorId}
+                onEditar={setMovEmEdicao}
               />
             )}
           </GlassCard>
@@ -334,15 +346,43 @@ export function CarteiraPage() {
       </button>
 
       <AddMovimentacaoDialog
-        open={dialogAberto}
-        onClose={() => setDialogAberto(false)}
-        onSalvar={(input) => {
-          adicionarMovimentacao(input);
+        open={dialogAberto || movEmEdicao !== null}
+        onClose={() => {
           setDialogAberto(false);
+          setMovEmEdicao(null);
+        }}
+        registroEmEdicao={movEmEdicao}
+        onSalvar={(input) => {
+          if (movEmEdicao) editarMovimentacao(movEmEdicao.id, input);
+          else adicionarMovimentacao(input);
+          setDialogAberto(false);
+          setMovEmEdicao(null);
+        }}
+        onExcluir={() => {
+          if (movEmEdicao) {
+            setMovParaExcluir(movEmEdicao);
+            setMovEmEdicao(null);
+          }
         }}
         categorias={categorias}
         contas={contas}
         dataPadrao={dataPadrao}
+      />
+
+      <ConfirmDialog
+        open={movParaExcluir !== null}
+        onClose={() => setMovParaExcluir(null)}
+        titulo="Excluir movimentação?"
+        descricao={
+          movParaExcluir
+            ? `“${movParaExcluir.descricao}” será removida. Esta ação não pode ser desfeita.`
+            : 'Esta ação não pode ser desfeita.'
+        }
+        confirmLabel="Excluir movimentação"
+        onConfirm={() => {
+          if (movParaExcluir) removerMovimentacao(movParaExcluir.id);
+          setMovParaExcluir(null);
+        }}
       />
     </div>
   );

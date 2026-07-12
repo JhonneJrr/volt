@@ -1,4 +1,5 @@
 import { Badge } from '../../../components/ui';
+import { cn } from '../../../components/ui/utils';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
 import type { Categoria, Conta, OrigemTransacao, Transacao } from '../../../types';
 
@@ -37,16 +38,20 @@ export type ListaMovimentacoesProps = {
   transacoes: Transacao[];
   categoriaPorId: Map<string, Categoria>;
   contaPorId: Map<string, Conta>;
+  /** Ao acionar um item, abre o diálogo em modo edição daquele lançamento. */
+  onEditar?: (transacao: Transacao) => void;
 };
 
 function ItemMovimentacao({
   transacao,
   categoria,
   conta,
+  onEditar,
 }: {
   transacao: Transacao;
   categoria?: Categoria;
   conta?: Conta;
+  onEditar?: (transacao: Transacao) => void;
 }) {
   const entrada = transacao.tipo === 'entrada';
   const cor = categoria?.cor ?? '#8A90A6';
@@ -54,8 +59,8 @@ function ItemMovimentacao({
     .filter(Boolean)
     .join(' · ');
 
-  return (
-    <li className="flex items-center gap-3 py-3">
+  const conteudo = (
+    <>
       <span
         aria-hidden
         className="flex size-10 shrink-0 items-center justify-center rounded-glass-sm text-lg"
@@ -64,7 +69,7 @@ function ItemMovimentacao({
         {categoria?.icone ?? (entrada ? '💵' : '🏷️')}
       </span>
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 text-left">
         <p className="truncate font-medium text-text-primary">{transacao.descricao}</p>
         <p className="truncate text-xs text-text-muted">{legenda}</p>
       </div>
@@ -84,6 +89,31 @@ function ItemMovimentacao({
           </Badge>
         ) : null}
       </div>
+    </>
+  );
+
+  if (!onEditar) {
+    return <li className="flex items-center gap-3 py-3">{conteudo}</li>;
+  }
+
+  const rotulo = `Editar ${entrada ? 'entrada' : 'saída'} ${transacao.descricao}, ${formatBRL(
+    transacao.valor,
+  )}`;
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onEditar(transacao)}
+        aria-label={rotulo}
+        className={cn(
+          'flex w-full items-center gap-3 rounded-glass-sm px-1 py-3 text-left',
+          'transition-colors duration-[var(--duration-fast)] ease-glass',
+          'hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+        )}
+      >
+        {conteudo}
+      </button>
     </li>
   );
 }
@@ -92,6 +122,7 @@ export function ListaMovimentacoes({
   transacoes,
   categoriaPorId,
   contaPorId,
+  onEditar,
 }: ListaMovimentacoesProps) {
   const grupos = agruparPorDia(transacoes);
 
@@ -123,6 +154,7 @@ export function ListaMovimentacoes({
                 transacao={t}
                 categoria={t.categoria_id ? categoriaPorId.get(t.categoria_id) : undefined}
                 conta={contaPorId.get(t.conta_id)}
+                onEditar={onEditar}
               />
             ))}
           </ul>

@@ -1,10 +1,11 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { SelectHTMLAttributes } from 'react';
 import { Button, Input } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
-import type { Categoria, Conta } from '../../../types';
+import type { Categoria, Conta, Transacao } from '../../../types';
 import type { NovoGastoInput } from '../useGastosData';
 import { Dialog } from './Dialog';
+import { BotaoDestrutivo } from './ConfirmDialog';
 
 type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
@@ -52,14 +53,23 @@ function parseValor(texto: string): number {
   return Number(normalizado);
 }
 
+/** Número → string editável em pt-BR ("1234.5" → "1234,5"). */
+function valorParaInput(valor: number): string {
+  return String(valor).replace('.', ',');
+}
+
 export type AddGastoDialogProps = {
   open: boolean;
   onClose: () => void;
   onSalvar: (input: NovoGastoInput) => void;
   categorias: Categoria[];
   contas: Conta[];
-  /** Data pré-preenchida (YYYY-MM-DD). */
+  /** Data pré-preenchida (YYYY-MM-DD) no modo criação. */
   dataPadrao: string;
+  /** Quando presente, o diálogo abre em modo edição pré-preenchido. */
+  registroEmEdicao?: Transacao | null;
+  /** Aciona o fluxo de exclusão (com confirmação) — só no modo edição. */
+  onExcluir?: () => void;
 };
 
 type Erros = Partial<Record<'valor' | 'descricao' | 'categoria' | 'conta' | 'data', string>>;
@@ -71,8 +81,11 @@ export function AddGastoDialog({
   categorias,
   contas,
   dataPadrao,
+  registroEmEdicao = null,
+  onExcluir,
 }: AddGastoDialogProps) {
   const formId = useId();
+  const editando = registroEmEdicao !== null;
   const [valor, setValor] = useState('');
   const [descricao, setDescricao] = useState('');
   const [categoriaId, setCategoriaId] = useState('');
@@ -88,6 +101,22 @@ export function AddGastoDialog({
     setData(dataPadrao);
     setErros({});
   }
+
+  // Sincroniza os campos ao abrir: pré-preenche em edição, limpa em criação.
+  useEffect(() => {
+    if (!open) return;
+    if (registroEmEdicao) {
+      setValor(valorParaInput(registroEmEdicao.valor));
+      setDescricao(registroEmEdicao.descricao);
+      setCategoriaId(registroEmEdicao.categoria_id ?? '');
+      setContaId(registroEmEdicao.conta_id);
+      setData(registroEmEdicao.data);
+      setErros({});
+    } else {
+      reset();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, registroEmEdicao?.id]);
 
   function fechar() {
     reset();
@@ -124,16 +153,23 @@ export function AddGastoDialog({
     <Dialog
       open={open}
       onClose={fechar}
-      titulo="Adicionar gasto"
-      descricao="Registre uma despesa rapidamente."
+      titulo={editando ? 'Editar gasto' : 'Adicionar gasto'}
+      descricao={
+        editando ? 'Atualize os dados desta despesa.' : 'Registre uma despesa rapidamente.'
+      }
       footer={
-        <div className="flex gap-3">
-          <Button variant="secondary" fullWidth onClick={fechar}>
-            Cancelar
-          </Button>
-          <Button type="submit" form={formId} fullWidth>
-            Salvar gasto
-          </Button>
+        <div className="flex flex-col gap-3">
+          <div className="flex gap-3">
+            <Button variant="secondary" fullWidth onClick={fechar}>
+              Cancelar
+            </Button>
+            <Button type="submit" form={formId} fullWidth>
+              {editando ? 'Salvar alterações' : 'Salvar gasto'}
+            </Button>
+          </div>
+          {editando && onExcluir ? (
+            <BotaoDestrutivo onClick={onExcluir}>Excluir gasto</BotaoDestrutivo>
+          ) : null}
         </div>
       }
     >
