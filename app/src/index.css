@@ -43,7 +43,10 @@
   /* Texto */
   --text-primary: #12131c;
   --text-secondary: #565a72;
-  --text-muted: #7d8098;
+  /* Escurecido de #7d8098 para passar WCAG AA (~3.7:1 → ~5:1) em textos
+     pequenos (legendas, ticks de gráfico, hints) sobre o vidro claro, sem
+     perder a hierarquia: continua nitidamente mais claro que --text-secondary. */
+  --text-muted: #666a82;
 
   /* Cor de ação/destaque (violeta elétrico) */
   --accent: #6d5efc;

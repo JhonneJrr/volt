@@ -66,8 +66,23 @@ export function formatPercent(
   return texto;
 }
 
-/** Aceita `Date`, timestamp (número) ou string ISO e devolve um `Date` válido. */
+/** Aceita `Date`, timestamp (número) ou string ISO e devolve um `Date` válido.
+ *
+ * Strings só-data (`YYYY-MM-DD` das transações ou `YYYY-MM` dos rótulos de mês)
+ * são interpretadas no fuso LOCAL, não em UTC. Sem isto, `new Date("2026-07-10")`
+ * vira meia-noite UTC e, no fuso do Brasil (UTC-3), a exibição "volta" um dia
+ * (mostra 09/07); `new Date("2026-07")` volta para o mês anterior ("jun."). */
 function paraData(valor: Date | string | number): Date {
+  if (typeof valor === 'string') {
+    const soData = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(valor);
+    if (soData) {
+      return new Date(
+        Number(soData[1]),
+        Number(soData[2]) - 1,
+        soData[3] ? Number(soData[3]) : 1,
+      );
+    }
+  }
   return valor instanceof Date ? valor : new Date(valor);
 }
 
