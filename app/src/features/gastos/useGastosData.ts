@@ -1,21 +1,22 @@
 /**
  * Seam de dados da aba Gastos.
  *
- * Hoje devolve os MOCKS em memória (com um pequeno atraso para exercitar os
- * estados de loading da UI) e mantém as novas despesas num `useState`. Quando o
- * Supabase entrar, basta reimplementar este hook por dentro usando
- * `useTransacoes`, `useCategorias`, `useContas`, `useOrcamentos` e
- * `useCriarTransacao` de `lib/hooks` — a assinatura pública abaixo não muda, e a
- * `GastosPage` continua igual.
+ * Reimplementado sobre o Supabase (via React Query): consome os hooks reais de
+ * `lib/hooks` (`useTransacoes`, `useCategorias`, `useContas`, `useOrcamentos` e
+ * `useCriarTransacao`). A assinatura pública (`GastosData`) NÃO muda — a
+ * `GastosPage` e seus componentes continuam iguais. Toda a lógica derivada
+ * (agrupar por dia, totais, comparativo com o mês anterior, donut, barras de
+ * orçamento) vive na página; aqui só entregamos as fontes de dados reais.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { Categoria, Conta, Orcamento, Transacao } from '../../types';
 import {
-  categoriasMock,
-  contasMock,
-  orcamentosMock,
-  transacoesMock,
-} from './mock';
+  useCategorias,
+  useContas,
+  useCriarTransacao,
+  useOrcamentos,
+  useTransacoes,
+} from '../../lib/hooks';
 
 /** Campos que o formulário "Adicionar gasto" fornece. */
 export type NovoGastoInput = {
@@ -32,56 +33,63 @@ export type GastosData = {
   contas: Conta[];
   orcamentos: Orcamento[];
   transacoes: Transacao[];
-  /** Adiciona um gasto à lista em memória (otimista). */
+  /** Cria uma saída no Supabase (otimista via React Query). */
   adicionarGasto: (input: NovoGastoInput) => void;
 };
 
-let contadorId = 0;
-function novoIdMock(): string {
-  contadorId += 1;
-  return `tx-nova-${Date.now()}-${contadorId}`;
-}
-
 export function useGastosData(): GastosData {
-  const [loading, setLoading] = useState(true);
-  const [transacoes, setTransacoes] = useState<Transacao[]>(transacoesMock);
+  // Só saídas: o filtro reduz o payload e a página já assume `tipo === 'saida'`.
+  const transacoesQuery = useTransacoes({ tipo: 'saida' });
+  const categoriasQuery = useCategorias();
+  const contasQuery = useContas();
+  const orcamentosQuery = useOrcamentos();
 
-  // Simula a primeira carga assíncrona (troca por react-query no futuro).
-  useEffect(() => {
-    const timer = setTimeout(() => setLoading(false), 450);
-    return () => clearTimeout(timer);
-  }, []);
+  const criar = useCriarTransacao();
 
-  const adicionarGasto = (input: NovoGastoInput) => {
-    const agora = new Date().toISOString();
-    const nova: Transacao = {
-      id: novoIdMock(),
-      usuario_id: 'usuario-mock',
-      criado_em: agora,
-      atualizado_em: agora,
-      conta_id: input.conta_id,
-      categoria_id: input.categoria_id,
-      valor: input.valor,
-      tipo: 'saida',
-      descricao: input.descricao,
-      data: input.data,
-      origem: 'manual',
-      origem_metadata: null,
-      boleto_url: null,
-      efetivada: true,
-    };
-    setTransacoes((atual) => [nova, ...atual]);
-  };
+  const transacoes = transacoesQuery.data ?? [];
+  const contas = contasQuery.data ?? [];
+  const orcamentos = orcamentosQuery.data ?? [];
+
+  // Gastos lida apenas com despesas; expõe só as categorias de despesa para o
+  // seletor do formulário e para o donut.
+  const categorias = useMemo(
+    () => (categoriasQuery.data ?? []).filter((c) => c.tipo === 'despesa'),
+    [categoriasQuery.data],
+  );
+
+  const loading =
+    transacoesQuery.isLoading ||
+    categoriasQuery.isLoading ||
+    contasQuery.isLoading ||
+    orcamentosQuery.isLoading;
+
+  const adicionarGasto = useCallback(
+    (input: NovoGastoInput) => {
+      criar.mutate({
+        conta_id: input.conta_id,
+        categoria_id: input.categoria_id,
+        valor: input.valor,
+        tipo: 'saida',
+        descricao: input.descricao,
+        data: input.data,
+        origem: 'manual',
+        origem_metadata: null,
+        boleto_url: null,
+        efetivada: true,
+      });
+    },
+    [criar],
+  );
 
   return useMemo(
     () => ({
       loading,
-      categorias: categoriasMock,
-      contas: contasMock,
-      orcamentos: orcamentosMock,
+      categorias,
+      contas,
+      orcamentos,
       transacoes,
       adicionarGasto,
     }),
-    [loading, transacoes],
+    [loading, categorias, contas, orcamentos, transacoes, adicionarGasto],
   );
 }

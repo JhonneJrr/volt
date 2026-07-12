@@ -1,0 +1,278 @@
+-- ============================================================================
+-- schema.sql — Schema consolidado do app "Meus Gastos" (Supabase / Postgres)
+-- ----------------------------------------------------------------------------
+-- Cole este arquivo INTEIRO no SQL Editor do dashboard do Supabase e execute.
+-- É idempotente na medida do possível: pode ser reaplicado sem quebrar.
+--
+-- Ordem: extensões → enums → tabelas → índices → trigger de atualizado_em →
+--        RLS + policies → trigger de signup/seed → realtime.
+--
+-- Nomes de tabela/coluna batem 1:1 com app/src/types/database.ts e types/*.ts.
+-- ============================================================================
+
+-- ─────────────────────────────── EXTENSÕES ──────────────────────────────────
+create extension if not exists pgcrypto;
+
+-- ───────────────────────────────── ENUMS ────────────────────────────────────
+do $$ begin
+  create type public.tipo_conta as enum ('carteira', 'banco', 'cartao');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.tipo_categoria as enum ('despesa', 'receita');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.tipo_transacao as enum ('entrada', 'saida');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.origem_transacao as enum ('manual', 'notificacao', 'boleto', 'banco');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.status_meta as enum ('ativa', 'concluida', 'arquivada');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.tema_perfil as enum ('claro', 'escuro', 'sistema');
+exception when duplicate_object then null; end $$;
+
+-- ──────────────────────────────── TABELAS ───────────────────────────────────
+create table if not exists public.perfis (
+  id            uuid primary key references auth.users (id) on delete cascade,
+  nome          text,
+  avatar_url    text,
+  moeda         text not null default 'BRL',
+  tema          public.tema_perfil not null default 'sistema',
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.perfis is 'Perfil de exibição do usuário; id = auth.users.id.';
+
+create table if not exists public.contas (
+  id                     uuid primary key default gen_random_uuid(),
+  usuario_id             uuid not null references auth.users (id) on delete cascade,
+  nome                   text not null,
+  tipo                   public.tipo_conta not null,
+  instituicao            text,
+  cor                    text,
+  icone                  text,
+  saldo_inicial          numeric(14, 2) not null default 0,
+  incluir_no_saldo_geral boolean not null default true,
+  arquivada              boolean not null default false,
+  criado_em              timestamptz not null default now(),
+  atualizado_em          timestamptz not null default now()
+);
+comment on table public.contas is 'Contas financeiras (carteira/banco/cartão). Saldo atual é derivado das transações.';
+
+create table if not exists public.categorias (
+  id            uuid primary key default gen_random_uuid(),
+  usuario_id    uuid not null references auth.users (id) on delete cascade,
+  nome          text not null,
+  icone         text not null,
+  cor           text not null,
+  tipo          public.tipo_categoria not null,
+  arquivada     boolean not null default false,
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.categorias is 'Categorias de despesa/receita. Semeadas no signup via handle_new_user().';
+
+create table if not exists public.transacoes (
+  id              uuid primary key default gen_random_uuid(),
+  usuario_id      uuid not null references auth.users (id) on delete cascade,
+  conta_id        uuid not null references public.contas (id) on delete cascade,
+  categoria_id    uuid references public.categorias (id) on delete set null,
+  valor           numeric(14, 2) not null check (valor >= 0),
+  tipo            public.tipo_transacao not null,
+  descricao       text not null default '',
+  data            date not null,
+  origem          public.origem_transacao not null default 'manual',
+  origem_metadata jsonb,
+  boleto_url      text,
+  efetivada       boolean not null default true,
+  criado_em       timestamptz not null default now(),
+  atualizado_em   timestamptz not null default now()
+);
+comment on table public.transacoes is 'Movimentações (entrada/saida). `origem` habilita captura automática (notificacao/boleto/banco).';
+comment on column public.transacoes.origem_metadata is 'Payload bruto da origem automática. Chave `dedupe_key` é usada pelo índice de idempotência da ingestão.';
+
+create table if not exists public.orcamentos (
+  id             uuid primary key default gen_random_uuid(),
+  usuario_id     uuid not null references auth.users (id) on delete cascade,
+  categoria_id   uuid not null references public.categorias (id) on delete cascade,
+  mes_referencia text not null check (mes_referencia ~ '^\d{4}-\d{2}$'),
+  limite         numeric(14, 2) not null check (limite >= 0),
+  criado_em      timestamptz not null default now(),
+  atualizado_em  timestamptz not null default now(),
+  unique (usuario_id, categoria_id, mes_referencia)
+);
+comment on table public.orcamentos is 'Limite de gasto planejado por categoria/mês (YYYY-MM).';
+
+create table if not exists public.metas (
+  id            uuid primary key default gen_random_uuid(),
+  usuario_id    uuid not null references auth.users (id) on delete cascade,
+  nome          text not null,
+  valor_alvo    numeric(14, 2) not null check (valor_alvo >= 0),
+  prazo         date,
+  icone         text,
+  cor           text,
+  status        public.status_meta not null default 'ativa',
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.metas is 'Metas de poupança. Progresso derivado dos aportes.';
+
+create table if not exists public.aportes (
+  id            uuid primary key default gen_random_uuid(),
+  usuario_id    uuid not null references auth.users (id) on delete cascade,
+  meta_id       uuid not null references public.metas (id) on delete cascade,
+  valor         numeric(14, 2) not null check (valor >= 0),
+  data          date not null,
+  observacao    text,
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.aportes is 'Depósitos vinculados a uma meta.';
+
+-- ──────────────────────────────── ÍNDICES ───────────────────────────────────
+create index if not exists idx_contas_usuario         on public.contas (usuario_id);
+create index if not exists idx_categorias_usuario      on public.categorias (usuario_id);
+create index if not exists idx_metas_usuario           on public.metas (usuario_id);
+create index if not exists idx_transacoes_usuario_data on public.transacoes (usuario_id, data desc);
+create index if not exists idx_transacoes_conta        on public.transacoes (conta_id);
+create index if not exists idx_transacoes_categoria    on public.transacoes (categoria_id);
+create index if not exists idx_orcamentos_usuario_mes  on public.orcamentos (usuario_id, mes_referencia);
+create index if not exists idx_aportes_meta            on public.aportes (meta_id);
+create index if not exists idx_aportes_usuario         on public.aportes (usuario_id);
+
+-- Idempotência da ingestão automática: uma notificação nunca vira duas transações.
+create unique index if not exists uq_transacoes_dedupe_key
+  on public.transacoes (usuario_id, (origem_metadata->>'dedupe_key'))
+  where origem_metadata ? 'dedupe_key';
+
+-- ─────────────────────── TRIGGER: atualizado_em = now() ──────────────────────
+create or replace function public.set_atualizado_em()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.atualizado_em := now();
+  return new;
+end;
+$$;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['perfis', 'contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes']
+  loop
+    execute format('drop trigger if exists trg_atualizado_em on public.%I;', t);
+    execute format(
+      'create trigger trg_atualizado_em before update on public.%I
+         for each row execute function public.set_atualizado_em();', t);
+  end loop;
+end $$;
+
+-- ───────────────────────────── RLS + POLICIES ───────────────────────────────
+alter table public.perfis     enable row level security;
+alter table public.contas     enable row level security;
+alter table public.categorias enable row level security;
+alter table public.transacoes enable row level security;
+alter table public.orcamentos enable row level security;
+alter table public.metas      enable row level security;
+alter table public.aportes    enable row level security;
+
+-- perfis (id = auth.uid())
+drop policy if exists perfis_select on public.perfis;
+create policy perfis_select on public.perfis for select using (id = auth.uid());
+drop policy if exists perfis_insert on public.perfis;
+create policy perfis_insert on public.perfis for insert with check (id = auth.uid());
+drop policy if exists perfis_update on public.perfis;
+create policy perfis_update on public.perfis for update using (id = auth.uid()) with check (id = auth.uid());
+
+-- demais tabelas (usuario_id = auth.uid())
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes']
+  loop
+    execute format('drop policy if exists %I_select on public.%I;', t, t);
+    execute format('create policy %I_select on public.%I for select using (usuario_id = auth.uid());', t, t);
+    execute format('drop policy if exists %I_insert on public.%I;', t, t);
+    execute format('create policy %I_insert on public.%I for insert with check (usuario_id = auth.uid());', t, t);
+    execute format('drop policy if exists %I_update on public.%I;', t, t);
+    execute format('create policy %I_update on public.%I for update using (usuario_id = auth.uid()) with check (usuario_id = auth.uid());', t, t);
+    execute format('drop policy if exists %I_delete on public.%I;', t, t);
+    execute format('create policy %I_delete on public.%I for delete using (usuario_id = auth.uid());', t, t);
+  end loop;
+end $$;
+
+-- ─────────────────── TRIGGER: onboarding no signup + seed ────────────────────
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.perfis (id, nome, avatar_url)
+  values (
+    new.id,
+    nullif(new.raw_user_meta_data ->> 'nome', ''),
+    nullif(new.raw_user_meta_data ->> 'avatar_url', '')
+  )
+  on conflict (id) do nothing;
+
+  insert into public.categorias (usuario_id, nome, icone, cor, tipo)
+  values
+    (new.id, 'Alimentação', 'utensils',      '#f97316', 'despesa'),
+    (new.id, 'Mercado',     'shopping-cart', '#22c55e', 'despesa'),
+    (new.id, 'Transporte',  'car',           '#3b82f6', 'despesa'),
+    (new.id, 'Moradia',     'house',         '#8b5cf6', 'despesa'),
+    (new.id, 'Lazer',       'party-popper',  '#ec4899', 'despesa'),
+    (new.id, 'Saúde',       'heart-pulse',   '#ef4444', 'despesa'),
+    (new.id, 'Contas',      'receipt',       '#eab308', 'despesa'),
+    (new.id, 'Assinaturas', 'repeat',        '#06b6d4', 'despesa'),
+    (new.id, 'Compras',     'shopping-bag',  '#a855f7', 'despesa'),
+    (new.id, 'Salário',     'wallet',        '#16a34a', 'receita'),
+    (new.id, 'Freela',      'briefcase',     '#0ea5e9', 'receita'),
+    (new.id, 'Rendimentos', 'trending-up',   '#14b8a6', 'receita');
+
+  -- Conta padrão para o usuário já conseguir lançar de imediato.
+  if not exists (select 1 from public.contas where usuario_id = new.id) then
+    insert into public.contas (usuario_id, nome, tipo, icone, cor, saldo_inicial, incluir_no_saldo_geral)
+    values (new.id, 'Carteira', 'carteira', 'wallet', '#6d5efc', 0, true);
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ──────────────────────────────── REALTIME ──────────────────────────────────
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes']
+  loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I;', t);
+    end if;
+  end loop;
+end $$;
+
+-- ============================================================================
+-- Fim do schema.
+-- ============================================================================

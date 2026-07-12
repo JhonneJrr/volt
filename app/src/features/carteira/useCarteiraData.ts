@@ -1,25 +1,27 @@
 /**
  * Seam de dados da aba Carteira.
  *
- * Espelha `useGastosData`: hoje devolve os MOCKS em memória (com um pequeno
- * atraso para exercitar os estados de loading) e mantém as novas movimentações
- * num `useState`. Quando o Supabase entrar, basta reimplementar este hook por
- * dentro usando `useContas`, `useCategorias`, `useTransacoes` e
- * `useCriarTransacao` de `lib/hooks` — a assinatura pública abaixo NÃO muda e a
- * `CarteiraPage` continua igual.
+ * Reimplementado sobre o Supabase (via React Query): consome os hooks reais de
+ * `lib/hooks` (`useContas`, `useCategorias`, `useTransacoes` e
+ * `useCriarTransacao`). A assinatura pública (`CarteiraData`) NÃO muda e a
+ * `CarteiraPage` continua igual. Diferente da Gastos, a Carteira expõe entradas
+ * E saídas; toda a lógica derivada (saldo geral, saldo por conta, indicadores do
+ * mês, fluxo mensal, lista de movimentações) continua na página.
  *
- * Diferente da Gastos, a Carteira expõe entradas E saídas e o fluxo agregado
- * dos meses antigos (`historicoMensal`) para alimentar o gráfico `FluxoMensal`.
+ * Sem dados: usuário novo não tem contas nem transações. Devolvemos arrays
+ * vazios e a página cai nos seus empty states. O `historicoMensal` (que no mock
+ * agregava meses antigos) agora é vazio — o gráfico de fluxo é derivado 100% das
+ * transações reais.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { Categoria, Conta, TipoTransacao, Transacao } from '../../types';
 import type { PontoFluxoMensal } from '../../components/charts';
 import {
-  categoriasMock,
-  contasMock,
-  historicoMensalMock,
-  transacoesMock,
-} from './mock';
+  useCategorias,
+  useContas,
+  useCriarTransacao,
+  useTransacoes,
+} from '../../lib/hooks';
 
 /** Campos que o formulário "Adicionar movimentação" fornece. */
 export type NovaMovimentacaoInput = {
@@ -36,58 +38,63 @@ export type CarteiraData = {
   categorias: Categoria[];
   contas: Conta[];
   transacoes: Transacao[];
-  /** Fluxo agregado dos meses sem histórico detalhado (fev–mai/2026). */
+  /**
+   * Fluxo agregado de meses sem transações detalhadas. Com o Supabase, todo o
+   * histórico está nas transações reais, então este mapa fica vazio (a página o
+   * usa apenas como fallback por mês).
+   */
   historicoMensal: Record<string, Pick<PontoFluxoMensal, 'entradas' | 'saidas'>>;
-  /** Adiciona uma entrada ou saída à lista em memória (otimista). */
+  /** Cria uma entrada ou saída no Supabase (otimista via React Query). */
   adicionarMovimentacao: (input: NovaMovimentacaoInput) => void;
 };
 
-let contadorId = 0;
-function novoIdMock(): string {
-  contadorId += 1;
-  return `mov-nova-${Date.now()}-${contadorId}`;
-}
+const HISTORICO_VAZIO: Record<
+  string,
+  Pick<PontoFluxoMensal, 'entradas' | 'saidas'>
+> = {};
 
 export function useCarteiraData(): CarteiraData {
-  const [loading, setLoading] = useState(true);
-  const [transacoes, setTransacoes] = useState<Transacao[]>(transacoesMock);
+  // Carteira precisa de entradas E saídas: sem filtro de tipo.
+  const transacoesQuery = useTransacoes();
+  const categoriasQuery = useCategorias();
+  const contasQuery = useContas();
 
-  // Simula a primeira carga assíncrona (troca por react-query no futuro).
-  useEffect(() => {
-    const timer = setTimeout(() => setLoading(false), 450);
-    return () => clearTimeout(timer);
-  }, []);
+  const criar = useCriarTransacao();
 
-  const adicionarMovimentacao = (input: NovaMovimentacaoInput) => {
-    const agora = new Date().toISOString();
-    const nova: Transacao = {
-      id: novoIdMock(),
-      usuario_id: 'usuario-mock',
-      criado_em: agora,
-      atualizado_em: agora,
-      conta_id: input.conta_id,
-      categoria_id: input.categoria_id,
-      valor: input.valor,
-      tipo: input.tipo,
-      descricao: input.descricao,
-      data: input.data,
-      origem: 'manual',
-      origem_metadata: null,
-      boleto_url: null,
-      efetivada: true,
-    };
-    setTransacoes((atual) => [nova, ...atual]);
-  };
+  const transacoes = transacoesQuery.data ?? [];
+  const contas = contasQuery.data ?? [];
+  const categorias = categoriasQuery.data ?? [];
+
+  const loading =
+    transacoesQuery.isLoading || categoriasQuery.isLoading || contasQuery.isLoading;
+
+  const adicionarMovimentacao = useCallback(
+    (input: NovaMovimentacaoInput) => {
+      criar.mutate({
+        conta_id: input.conta_id,
+        categoria_id: input.categoria_id,
+        valor: input.valor,
+        tipo: input.tipo,
+        descricao: input.descricao,
+        data: input.data,
+        origem: 'manual',
+        origem_metadata: null,
+        boleto_url: null,
+        efetivada: true,
+      });
+    },
+    [criar],
+  );
 
   return useMemo(
     () => ({
       loading,
-      categorias: categoriasMock,
-      contas: contasMock,
+      categorias,
+      contas,
       transacoes,
-      historicoMensal: historicoMensalMock,
+      historicoMensal: HISTORICO_VAZIO,
       adicionarMovimentacao,
     }),
-    [loading, transacoes],
+    [loading, categorias, contas, transacoes, adicionarMovimentacao],
   );
 }
