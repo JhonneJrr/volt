@@ -71,16 +71,54 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto flex items-center justify-between">
-          <span className="text-xs text-text-muted">Tema</span>
-          <ThemeToggle />
+        <div className="mt-auto flex flex-col gap-3">
+          <NavLink
+            to={paths.ajustes}
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-3 rounded-glass-sm px-3.5 py-2.5 text-sm font-medium',
+                'transition-[background-color,color] duration-[var(--duration-base)] ease-glass',
+                'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                isActive
+                  ? 'bg-accent-soft text-accent-strong'
+                  : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+              )
+            }
+          >
+            <span aria-hidden className="text-lg leading-none">
+              ⚙️
+            </span>
+            Ajustes
+          </NavLink>
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-text-muted">Tema</span>
+            <ThemeToggle />
+          </div>
         </div>
       </aside>
 
       {/* Top bar — mobile */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border-glass bg-surface px-4 py-3 backdrop-blur-xl lg:hidden">
         <Brand />
-        <ThemeToggle />
+        <div className="flex items-center gap-1">
+          <NavLink
+            to={paths.ajustes}
+            aria-label="Ajustes"
+            className={({ isActive }) =>
+              cn(
+                'flex size-9 items-center justify-center rounded-pill text-lg leading-none',
+                'transition-colors duration-[var(--duration-fast)] ease-glass',
+                'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                isActive
+                  ? 'bg-accent-soft text-accent-strong'
+                  : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+              )
+            }
+          >
+            <span aria-hidden>⚙️</span>
+          </NavLink>
+          <ThemeToggle />
+        </div>
       </header>
 
       {/* Conteúdo */}

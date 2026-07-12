@@ -7,6 +7,7 @@ import { GastosPage } from '../features/gastos';
 import { CarteiraPage } from '../features/carteira';
 import { MetasPage } from '../features/metas';
 import { AnalisesPage } from '../features/analises';
+import { AjustesPage } from '../features/ajustes';
 import { LoginPage } from '../features/auth';
 import App from '../App';
 
@@ -72,6 +73,7 @@ export const router = createBrowserRouter([
           { path: paths.carteira, element: <CarteiraPage /> },
           { path: paths.metas, element: <MetasPage /> },
           { path: paths.analises, element: <AnalisesPage /> },
+          { path: paths.ajustes, element: <AjustesPage /> },
         ],
       },
     ],
