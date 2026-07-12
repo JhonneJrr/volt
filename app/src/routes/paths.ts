@@ -13,6 +13,8 @@ export const paths = {
   previewCarteira: '/__preview/carteira',
   /** Rota temporária de DEV: preview da aba Metas com dados mock, sem auth/realtime. */
   previewMetas: '/__preview/metas',
+  /** Rota temporária de DEV: preview da aba Análises com dados mock, sem auth/realtime. */
+  previewAnalises: '/__preview/analises',
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];

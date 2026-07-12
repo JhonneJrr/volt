@@ -36,4 +36,13 @@ export type { AnelProgressoMetaProps } from './AnelProgressoMeta';
 export { ProjecaoMeta } from './ProjecaoMeta';
 export type { ProjecaoMetaProps, PontoProjecaoMeta } from './ProjecaoMeta';
 
+export { EvolucaoPatrimonio } from './EvolucaoPatrimonio';
+export type { EvolucaoPatrimonioProps, PontoPatrimonio } from './EvolucaoPatrimonio';
+
+export { ComparativoCategorias } from './ComparativoCategorias';
+export type {
+  ComparativoCategoriasProps,
+  ComparativoCategoriaItem,
+} from './ComparativoCategorias';
+
 export { ChartTooltipShell, ChartTooltipRow } from './ChartTooltip';

@@ -52,6 +52,15 @@ export const router = createBrowserRouter([
       </AppShell>
     ),
   },
+  // Preview de DEV: aba Análises com dados mock, na casca visual, sem auth/realtime.
+  {
+    path: paths.previewAnalises,
+    element: (
+      <AppShell>
+        <AnalisesPage />
+      </AppShell>
+    ),
+  },
   {
     element: <ProtectedRoute />,
     children: [
