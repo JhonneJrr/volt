@@ -11,11 +11,14 @@
 import { useCallback, useMemo } from 'react';
 import type { Categoria, Conta, Orcamento, Transacao } from '../../types';
 import {
+  useAtualizarOrcamento,
   useAtualizarTransacao,
   useCategorias,
   useContas,
+  useCriarOrcamento,
   useCriarTransacao,
   useOrcamentos,
+  useRemoverOrcamento,
   useRemoverTransacao,
   useTransacoes,
 } from '../../lib/hooks';
@@ -27,6 +30,13 @@ export type NovoGastoInput = {
   categoria_id: string;
   conta_id: string;
   data: string;
+};
+
+/** Campos que o formulário "Definir orçamento" fornece na criação. */
+export type NovoOrcamentoInput = {
+  categoria_id: string;
+  limite: number;
+  mes_referencia: string;
 };
 
 export type GastosData = {
@@ -41,6 +51,12 @@ export type GastosData = {
   editarGasto: (id: string, input: NovoGastoInput) => void;
   /** Remove uma saída (otimista via React Query). */
   removerGasto: (id: string) => void;
+  /** Cria um orçamento por categoria/mês (otimista via React Query). */
+  criarOrcamento: (input: NovoOrcamentoInput) => void;
+  /** Atualiza o limite de um orçamento existente (otimista via React Query). */
+  editarOrcamento: (id: string, limite: number) => void;
+  /** Remove um orçamento (otimista via React Query). */
+  removerOrcamento: (id: string) => void;
 };
 
 export function useGastosData(): GastosData {
@@ -53,6 +69,10 @@ export function useGastosData(): GastosData {
   const criar = useCriarTransacao();
   const atualizar = useAtualizarTransacao();
   const remover = useRemoverTransacao();
+
+  const criarOrc = useCriarOrcamento();
+  const atualizarOrc = useAtualizarOrcamento();
+  const removerOrc = useRemoverOrcamento();
 
   const transacoes = transacoesQuery.data ?? [];
   const contas = contasQuery.data ?? [];
@@ -112,6 +132,31 @@ export function useGastosData(): GastosData {
     [remover],
   );
 
+  const criarOrcamento = useCallback(
+    (input: NovoOrcamentoInput) => {
+      criarOrc.mutate({
+        categoria_id: input.categoria_id,
+        limite: input.limite,
+        mes_referencia: input.mes_referencia,
+      });
+    },
+    [criarOrc],
+  );
+
+  const editarOrcamento = useCallback(
+    (id: string, limite: number) => {
+      atualizarOrc.mutate({ id, alteracoes: { limite } });
+    },
+    [atualizarOrc],
+  );
+
+  const removerOrcamento = useCallback(
+    (id: string) => {
+      removerOrc.mutate(id);
+    },
+    [removerOrc],
+  );
+
   return useMemo(
     () => ({
       loading,
@@ -122,6 +167,9 @@ export function useGastosData(): GastosData {
       adicionarGasto,
       editarGasto,
       removerGasto,
+      criarOrcamento,
+      editarOrcamento,
+      removerOrcamento,
     }),
     [
       loading,
@@ -132,6 +180,9 @@ export function useGastosData(): GastosData {
       adicionarGasto,
       editarGasto,
       removerGasto,
+      criarOrcamento,
+      editarOrcamento,
+      removerOrcamento,
     ],
   );
 }

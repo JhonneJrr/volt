@@ -7,9 +7,10 @@ import {
 } from '../../../components/charts';
 import type { FatiaCategoria } from '../../../components/charts';
 import { formatBRL, formatPercent } from '../../../lib/format';
-import type { Categoria, Conta, Transacao } from '../../../types';
+import type { Categoria, Conta, Orcamento, Transacao } from '../../../types';
 import { useGastosData } from '../useGastosData';
 import { AddGastoDialog } from '../components/AddGastoDialog';
+import { AddOrcamentoDialog } from '../components/AddOrcamentoDialog';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FiltrosGastos } from '../components/FiltrosGastos';
 import type { Periodo } from '../components/FiltrosGastos';
@@ -112,6 +113,9 @@ export function GastosPage() {
     adicionarGasto,
     editarGasto,
     removerGasto,
+    criarOrcamento,
+    editarOrcamento,
+    removerOrcamento,
   } = useGastosData();
 
   const [cursor, setCursor] = useState<Date>(() => {
@@ -123,6 +127,9 @@ export function GastosPage() {
   const [dialogAberto, setDialogAberto] = useState(false);
   const [gastoEmEdicao, setGastoEmEdicao] = useState<Transacao | null>(null);
   const [gastoParaExcluir, setGastoParaExcluir] = useState<Transacao | null>(null);
+  const [orcamentoDialogAberto, setOrcamentoDialogAberto] = useState(false);
+  const [orcamentoEmEdicao, setOrcamentoEmEdicao] = useState<Orcamento | null>(null);
+  const [orcamentoParaExcluir, setOrcamentoParaExcluir] = useState<Orcamento | null>(null);
 
   const mesRef = mesRefDe(cursor);
   const cursorAnterior = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1);
@@ -211,6 +218,13 @@ export function GastosPage() {
     () => orcamentos.filter((o) => o.mes_referencia === mesRef),
     [orcamentos, mesRef],
   );
+
+  // Categorias de despesa ainda SEM orçamento no mês visível: só essas podem ser
+  // orçadas (respeita o UNIQUE usuario_id+categoria_id+mes_referencia).
+  const categoriasSemOrcamento = useMemo(() => {
+    const jaOrcadas = new Set(orcamentosDoMes.map((o) => o.categoria_id));
+    return categorias.filter((c) => !jaOrcadas.has(c.id));
+  }, [categorias, orcamentosDoMes]);
 
   // Delta vs. mês anterior. Gastar mais = tom negativo (mesmo com seta pra cima).
   const delta = useMemo(() => {
@@ -331,30 +345,67 @@ export function GastosPage() {
             <GlassCard className="flex flex-col gap-4">
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold text-text-primary">Orçamentos</h2>
-                <span className="text-xs text-text-muted">{rotuloMes(cursor)}</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-text-muted">{rotuloMes(cursor)}</span>
+                  {orcamentosDoMes.length > 0 && categoriasSemOrcamento.length > 0 ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setOrcamentoDialogAberto(true)}
+                    >
+                      <span aria-hidden className="text-base leading-none">
+                        +
+                      </span>
+                      Definir
+                    </Button>
+                  ) : null}
+                </div>
               </div>
               {orcamentosDoMes.length > 0 ? (
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-2">
                   {orcamentosDoMes.map((orc) => {
                     const cat = categoriaPorId.get(orc.categoria_id);
                     const gasto = somar(
                       baseMes.filter((t) => t.categoria_id === orc.categoria_id),
                     );
+                    const nomeCat = cat ? cat.nome : 'Categoria';
                     return (
-                      <BarraProgressoOrcamento
+                      <button
                         key={orc.id}
-                        label={cat ? `${cat.icone} ${cat.nome}` : 'Categoria'}
-                        gasto={gasto}
-                        limite={orc.limite}
-                        cor={cat?.cor}
-                      />
+                        type="button"
+                        onClick={() => setOrcamentoEmEdicao(orc)}
+                        aria-label={`Editar orçamento de ${nomeCat}`}
+                        className="-mx-2 rounded-glass px-2 py-1.5 text-left transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                      >
+                        <BarraProgressoOrcamento
+                          label={cat ? `${cat.icone} ${cat.nome}` : 'Categoria'}
+                          gasto={gasto}
+                          limite={orc.limite}
+                          cor={cat?.cor}
+                        />
+                      </button>
                     );
                   })}
                 </div>
               ) : (
-                <p className="py-8 text-center text-sm text-text-muted">
-                  Nenhum orçamento definido para este mês.
-                </p>
+                <div className="flex flex-col items-center gap-4 py-8 text-center">
+                  <p className="max-w-xs text-sm text-text-muted">
+                    Nenhum orçamento definido para este mês. Defina tetos por categoria para
+                    acompanhar quanto ainda pode gastar.
+                  </p>
+                  {categoriasSemOrcamento.length > 0 ? (
+                    <Button onClick={() => setOrcamentoDialogAberto(true)}>
+                      <span aria-hidden className="text-base leading-none">
+                        +
+                      </span>
+                      Definir orçamento
+                    </Button>
+                  ) : (
+                    <p className="text-xs text-text-muted">
+                      Crie uma categoria de despesa para poder orçá-la.
+                    </p>
+                  )}
+                </div>
               )}
             </GlassCard>
           </div>
@@ -435,6 +486,50 @@ export function GastosPage() {
         onConfirm={() => {
           if (gastoParaExcluir) removerGasto(gastoParaExcluir.id);
           setGastoParaExcluir(null);
+        }}
+      />
+
+      <AddOrcamentoDialog
+        open={orcamentoDialogAberto || orcamentoEmEdicao !== null}
+        onClose={() => {
+          setOrcamentoDialogAberto(false);
+          setOrcamentoEmEdicao(null);
+        }}
+        registroEmEdicao={orcamentoEmEdicao}
+        categoriaEmEdicao={
+          orcamentoEmEdicao ? categoriaPorId.get(orcamentoEmEdicao.categoria_id) ?? null : null
+        }
+        categoriasDisponiveis={categoriasSemOrcamento}
+        mesLabel={rotuloMes(cursor)}
+        onSalvar={(input) => {
+          if (orcamentoEmEdicao) editarOrcamento(orcamentoEmEdicao.id, input.limite);
+          else criarOrcamento({ ...input, mes_referencia: mesRef });
+          setOrcamentoDialogAberto(false);
+          setOrcamentoEmEdicao(null);
+        }}
+        onExcluir={() => {
+          if (orcamentoEmEdicao) {
+            setOrcamentoParaExcluir(orcamentoEmEdicao);
+            setOrcamentoEmEdicao(null);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={orcamentoParaExcluir !== null}
+        onClose={() => setOrcamentoParaExcluir(null)}
+        titulo="Excluir orçamento?"
+        descricao={
+          orcamentoParaExcluir
+            ? `O orçamento de ${
+                categoriaPorId.get(orcamentoParaExcluir.categoria_id)?.nome ?? 'categoria'
+              } será removido. Esta ação não pode ser desfeita.`
+            : 'Esta ação não pode ser desfeita.'
+        }
+        confirmLabel="Excluir orçamento"
+        onConfirm={() => {
+          if (orcamentoParaExcluir) removerOrcamento(orcamentoParaExcluir.id);
+          setOrcamentoParaExcluir(null);
         }}
       />
     </div>
