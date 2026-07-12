@@ -7,3 +7,6 @@ dist/
 # Segredos — NUNCA versionar
 *.secret.txt
 credenciais*.txt
+
+# Supabase CLI
+supabase/.temp/
