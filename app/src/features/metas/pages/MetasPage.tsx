@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button, GlassCard, Icone } from '../../../components/ui';
 import { StatTile } from '../../../components/charts';
-import { formatBRL, formatPercent } from '../../../lib/format';
+import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
 import type { Aporte, Meta } from '../../../types';
 import { useMetasData } from '../useMetasData';
 import { CardMeta } from '../components/CardMeta';
@@ -118,7 +118,7 @@ export function MetasPage() {
     return [...naoArquivadas].sort((a, b) => peso(a) - peso(b));
   }, [naoArquivadas]);
 
-  const hojeIso = new Date().toISOString().slice(0, 10);
+  const hojeIso = hojeLocalISO();
   const semMetas = naoArquivadas.length === 0;
 
   // Reflete os aportes recém-criados no diálogo aberto (detalhe/aporte).

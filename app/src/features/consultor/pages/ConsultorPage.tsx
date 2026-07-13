@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, History, Trash2 } from 'lucide-react';
 import { cn } from '../../../components/ui';
+import { hojeLocalISO } from '../../../lib/format';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { useConsultor } from '../useConsultor';
 import { conversaParaMarkdown, baixarArquivo } from '../exportar';
@@ -78,8 +79,7 @@ export function ConsultorPage() {
   }, [messages, enviando]);
 
   function exportar() {
-    const data = new Date().toISOString().slice(0, 10);
-    baixarArquivo(`consultor-${data}.md`, conversaParaMarkdown(messages));
+    baixarArquivo(`consultor-${hojeLocalISO()}.md`, conversaParaMarkdown(messages));
   }
 
   return (

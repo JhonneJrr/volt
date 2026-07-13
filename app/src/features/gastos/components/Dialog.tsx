@@ -26,6 +26,13 @@ export function Dialog({ open, onClose, titulo, descricao, children, footer }: D
   const tituloId = `dialog-titulo-${titulo.replace(/\s+/g, '-').toLowerCase()}`;
   const descricaoId = descricao ? `${tituloId}-desc` : undefined;
 
+  // `onClose` costuma mudar de identidade a cada render do modal (é redefinido no
+  // pai). Guardá-lo num ref permite que o effect de foco dependa SÓ de `open` — sem
+  // isso, o effect re-rodava a cada tecla e roubava o foco do campo para o botão X
+  // (bug do "só dá pra digitar letra por letra").
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
 
@@ -42,7 +49,7 @@ export function Dialog({ open, onClose, titulo, descricao, children, footer }: D
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !painel) return;
@@ -71,7 +78,7 @@ export function Dialog({ open, onClose, titulo, descricao, children, footer }: D
       body.style.overflow = overflowAnterior;
       anteriormenteFocado?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

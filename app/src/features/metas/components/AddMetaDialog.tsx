@@ -6,24 +6,12 @@ import type { Meta } from '../../../types';
 import type { NovaMetaInput } from '../useMetasData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
-
-/** Converte "1.234,56" / "1234,56" / "1234.56" em número. */
-function parseValor(texto: string): number {
-  const t = texto.trim();
-  if (!t) return Number.NaN;
-  const normalizado = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  return Number(normalizado);
-}
+import { parseValorBRL, valorParaInput } from '../../../lib/format';
 
 /** Ícones (Lucide) sugeridos para uma meta. */
 const ICONES = ICONES_META;
 
 const CORES = [...CATEGORICAL_PALETTE];
-
-/** Número → string editável em pt-BR ("1234.5" → "1234,5"). */
-function valorParaInput(valor: number): string {
-  return String(valor).replace('.', ',');
-}
 
 export type AddMetaDialogProps = {
   open: boolean;
@@ -75,7 +63,7 @@ export function AddMetaDialog({
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const valorNum = parseValor(valorAlvo);
+    const valorNum = parseValorBRL(valorAlvo);
     const novosErros: Erros = {};
     if (!nome.trim()) novosErros.nome = 'Dê um nome à meta.';
     if (!Number.isFinite(valorNum) || valorNum <= 0)

@@ -6,6 +6,7 @@ import type { Conta, TipoConta } from '../../../types';
 import type { ContaInput } from '../useAjustesData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
+import { parseValorBRL, valorParaInput } from '../../../lib/format';
 
 /** Ícones (Lucide) sugeridos para contas (carteira, bancos, cartões). */
 const ICONES = ICONES_CONTA;
@@ -17,19 +18,6 @@ const TIPOS: { valor: TipoConta; rotulo: string }[] = [
   { valor: 'banco', rotulo: 'Conta bancária' },
   { valor: 'cartao', rotulo: 'Cartão de crédito' },
 ];
-
-/** Converte "1.234,56" / "1234,56" / "1234.56" / "-50" em número. */
-function parseValor(texto: string): number {
-  const t = texto.trim();
-  if (!t) return 0;
-  const normalizado = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  return Number(normalizado);
-}
-
-/** Número → string editável em pt-BR ("1234.5" → "1234,5"). */
-function valorParaInput(valor: number): string {
-  return String(valor).replace('.', ',');
-}
 
 export type AddContaDialogProps = {
   open: boolean;
@@ -94,7 +82,8 @@ export function AddContaDialog({
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const saldoNum = parseValor(saldoInicial);
+    // Saldo em branco = R$ 0,00 (conta nova costuma começar zerada).
+    const saldoNum = saldoInicial.trim() === '' ? 0 : parseValorBRL(saldoInicial);
     const novosErros: Erros = {};
     if (!nome.trim()) novosErros.nome = 'Dê um nome à conta.';
     if (!Number.isFinite(saldoNum)) novosErros.saldo_inicial = 'Informe um valor válido.';

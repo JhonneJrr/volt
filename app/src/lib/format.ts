@@ -66,6 +66,51 @@ export function formatPercent(
   return texto;
 }
 
+/**
+ * Converte um valor digitado em pt-BR para número, tratando milhar/decimal de
+ * forma robusta e arredondando a 2 casas (centavos). Fonte única — antes cada
+ * modal tinha sua cópia frágil que quebrava com ponto de milhar.
+ *
+ * Regras:
+ * - Remove "R$" e espaços.
+ * - Com vírgula: a vírgula é o decimal; os pontos são milhar. "1.234,56" → 1234.56
+ * - Sem vírgula e com vários pontos: todos são milhar. "1.234.567" → 1234567
+ * - Sem vírgula e um único ponto: é milhar SÓ se separar exatamente 3 dígitos no
+ *   fim ("1.500" → 1500, "12.000" → 12000); senão é decimal ("1.5" → 1.5, "15.90" → 15.9).
+ * Retorna `NaN` para entrada inválida/vazia.
+ */
+export function parseValorBRL(texto: string): number {
+  const t = texto.replace(/r\$|\s/gi, '').trim();
+  if (!t) return Number.NaN;
+
+  let normalizado: string;
+  if (t.includes(',')) {
+    normalizado = t.replace(/\./g, '').replace(',', '.');
+  } else if ((t.match(/\./g) ?? []).length > 1) {
+    normalizado = t.replace(/\./g, '');
+  } else {
+    normalizado = /^-?\d+\.\d{3}$/.test(t) ? t.replace('.', '') : t;
+  }
+
+  const n = Number(normalizado);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : Number.NaN;
+}
+
+/** Número → string editável em pt-BR: `valorParaInput(1234.5)` → "1234,5". */
+export function valorParaInput(valor: number): string {
+  return String(valor).replace('.', ',');
+}
+
+/**
+ * Data de HOJE em `YYYY-MM-DD` no fuso LOCAL. Use no lugar de
+ * `new Date().toISOString().slice(0,10)`, que devolve UTC e, à noite no Brasil,
+ * "adianta" a data para amanhã.
+ */
+export function hojeLocalISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** Aceita `Date`, timestamp (número) ou string ISO e devolve um `Date` válido.
  *
  * Strings só-data (`YYYY-MM-DD` das transações ou `YYYY-MM` dos rótulos de mês)

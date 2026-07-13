@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { GlassCard, Button, Icone } from '../../../components/ui';
 import { FluxoMensal, StatTile } from '../../../components/charts';
 import type { PontoFluxoMensal } from '../../../components/charts';
-import { formatBRL } from '../../../lib/format';
+import { formatBRL, hojeLocalISO } from '../../../lib/format';
 import type { Categoria, Conta, Transacao } from '../../../types';
 import { useCarteiraData } from '../useCarteiraData';
 import { CartaoConta } from '../components/CartaoConta';
@@ -185,7 +185,7 @@ export function CarteiraPage() {
     return pontos;
   }, [transacoes, cursor, historicoMensal]);
 
-  const hojeIso = new Date().toISOString().slice(0, 10);
+  const hojeIso = hojeLocalISO();
   const dataPadrao = mesRef === mesRefDe(new Date()) ? hojeIso : `${mesRef}-01`;
 
   const semMovimentacoes = doMes.length === 0;

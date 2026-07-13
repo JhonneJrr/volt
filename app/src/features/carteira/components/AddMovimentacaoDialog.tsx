@@ -5,19 +5,7 @@ import type { Categoria, Conta, TipoTransacao, Transacao } from '../../../types'
 import type { NovaMovimentacaoInput } from '../useCarteiraData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
-
-/** Converte "1.234,56" / "1234,56" / "1234.56" em número. */
-function parseValor(texto: string): number {
-  const t = texto.trim();
-  if (!t) return Number.NaN;
-  const normalizado = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  return Number(normalizado);
-}
-
-/** Número → string editável em pt-BR ("1234.5" → "1234,5"). */
-function valorParaInput(valor: number): string {
-  return String(valor).replace('.', ',');
-}
+import { parseValorBRL, valorParaInput } from '../../../lib/format';
 
 export type AddMovimentacaoDialogProps = {
   open: boolean;
@@ -139,7 +127,7 @@ export function AddMovimentacaoDialog({
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const valorNum = parseValor(valor);
+    const valorNum = parseValorBRL(valor);
     const novosErros: Erros = {};
     if (!Number.isFinite(valorNum) || valorNum <= 0)
       novosErros.valor = 'Informe um valor maior que zero.';

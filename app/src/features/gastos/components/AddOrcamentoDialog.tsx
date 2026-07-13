@@ -3,19 +3,7 @@ import { Button, Input, Icone, IconeSelect } from '../../../components/ui';
 import type { Categoria, Orcamento } from '../../../types';
 import { Dialog } from './Dialog';
 import { BotaoDestrutivo } from './ConfirmDialog';
-
-/** Converte "1.234,56" / "1234,56" / "1234.56" em número. */
-function parseValor(texto: string): number {
-  const t = texto.trim();
-  if (!t) return Number.NaN;
-  const normalizado = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  return Number(normalizado);
-}
-
-/** Número → string editável em pt-BR ("1234.5" → "1234,5"). */
-function valorParaInput(valor: number): string {
-  return String(valor).replace('.', ',');
-}
+import { parseValorBRL, valorParaInput } from '../../../lib/format';
 
 /** Payload que o formulário devolve. O `mes_referencia` é resolvido na página. */
 export type OrcamentoFormValue = {
@@ -76,7 +64,7 @@ export function AddOrcamentoDialog({
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const limiteNum = parseValor(limite);
+    const limiteNum = parseValorBRL(limite);
     const novosErros: Erros = {};
     if (!editando && !categoriaId) novosErros.categoria = 'Escolha uma categoria.';
     if (!Number.isFinite(limiteNum) || limiteNum <= 0)

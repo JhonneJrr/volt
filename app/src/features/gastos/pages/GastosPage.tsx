@@ -7,7 +7,7 @@ import {
   StatTile,
 } from '../../../components/charts';
 import type { FatiaCategoria } from '../../../components/charts';
-import { formatBRL, formatPercent } from '../../../lib/format';
+import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
 import type { Categoria, Conta, Orcamento, Transacao } from '../../../types';
 import { useGastosData } from '../useGastosData';
 import { AddGastoDialog } from '../components/AddGastoDialog';
@@ -247,7 +247,7 @@ export function GastosPage() {
     };
   }, [totalMes, totalAnterior]);
 
-  const hojeIso = new Date().toISOString().slice(0, 10);
+  const hojeIso = hojeLocalISO();
   const dataPadrao = mesRef === mesRefDe(new Date()) ? hojeIso : `${mesRef}-01`;
 
   const semGastosNoPeriodo = basePeriodo.length === 0;
