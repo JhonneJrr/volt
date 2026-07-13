@@ -1,4 +1,4 @@
-import { Badge } from '../../../components/ui';
+import { Badge, Icone } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
 import type { Categoria, Conta, OrigemTransacao, Transacao } from '../../../types';
@@ -57,7 +57,7 @@ function ItemGasto({
         className="flex size-10 shrink-0 items-center justify-center rounded-glass-sm text-lg"
         style={{ backgroundColor: `${cor}24`, boxShadow: `inset 0 0 0 1px ${cor}40` }}
       >
-        {categoria?.icone ?? '🏷️'}
+        <Icone nome={categoria?.icone ?? 'tag'} size={20} style={{ color: cor }} />
       </span>
 
       <div className="min-w-0 flex-1 text-left">

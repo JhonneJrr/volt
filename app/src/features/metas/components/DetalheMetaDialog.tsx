@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { Badge, Button } from '../../../components/ui';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Badge, Button, Icone } from '../../../components/ui';
 import { ProjecaoMeta } from '../../../components/charts';
 import { formatBRL, formatBRLSemCentavos, formatData } from '../../../lib/format';
 import { acumularAportes, calcularProjecaoMeta } from '../../../lib/metas';
@@ -28,34 +29,6 @@ export type DetalheMetaDialogProps = {
   /** Aciona a exclusão (com confirmação) de um aporte. */
   onExcluirAporte?: (aporte: Aporte) => void;
 };
-
-function IconeEditar() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden>
-      <path
-        d="M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3ZM13.5 6.5l3 3"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconeExcluir() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden>
-      <path
-        d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 /**
  * Visão detalhada de uma meta: gráfico `ProjecaoMeta` (acumulado vs. alvo, com
@@ -108,7 +81,7 @@ export function DetalheMetaDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      titulo={`${meta.icone ?? '🎯'} ${meta.nome}`}
+      titulo={meta.nome}
       descricao={
         meta.prazo
           ? `Alvo de ${formatBRL(meta.valor_alvo)} até ${formatData(meta.prazo)}.`
@@ -117,9 +90,7 @@ export function DetalheMetaDialog({
       footer={
         <div className="flex flex-col gap-3">
           <Button fullWidth onClick={onAportar}>
-            <span aria-hidden className="text-base leading-none">
-              +
-            </span>
+            <Plus size={18} strokeWidth={2.5} aria-hidden />
             Registrar aporte
           </Button>
           {onEditarMeta ? (
@@ -132,14 +103,23 @@ export function DetalheMetaDialog({
     >
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-2xl font-bold tabular-nums leading-tight text-text-primary">
-              {formatBRL(proj.valorAtual)}
-            </p>
-            <p className="text-sm text-text-muted">
-              de {formatBRL(meta.valor_alvo)}
-              {!concluida ? ` · faltam ${formatBRLSemCentavos(proj.valorRestante)}` : ''}
-            </p>
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden
+              className="flex size-11 shrink-0 items-center justify-center rounded-glass-sm"
+              style={{ backgroundColor: `${cor}24`, boxShadow: `inset 0 0 0 1px ${cor}40` }}
+            >
+              <Icone nome={meta.icone ?? 'target'} size={22} style={{ color: cor }} />
+            </span>
+            <div>
+              <p className="text-2xl font-bold tabular-nums leading-tight text-text-primary">
+                {formatBRL(proj.valorAtual)}
+              </p>
+              <p className="text-sm text-text-muted">
+                de {formatBRL(meta.valor_alvo)}
+                {!concluida ? ` · faltam ${formatBRLSemCentavos(proj.valorRestante)}` : ''}
+              </p>
+            </div>
           </div>
           {concluida ? (
             <Badge variant="positive">
@@ -191,7 +171,7 @@ export function DetalheMetaDialog({
                           aria-label={`Editar aporte de ${formatData(a.data)}, ${formatBRL(a.valor)}`}
                           className="flex size-8 items-center justify-center rounded-glass-sm text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
                         >
-                          <IconeEditar />
+                          <Pencil size={16} strokeWidth={2} aria-hidden />
                         </button>
                       ) : null}
                       {onExcluirAporte ? (
@@ -201,7 +181,7 @@ export function DetalheMetaDialog({
                           aria-label={`Excluir aporte de ${formatData(a.data)}, ${formatBRL(a.valor)}`}
                           className="flex size-8 items-center justify-center rounded-glass-sm text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-negative-soft hover:text-negative focus-visible:outline-2 focus-visible:outline-negative focus-visible:outline-offset-2"
                         >
-                          <IconeExcluir />
+                          <Trash2 size={16} strokeWidth={2} aria-hidden />
                         </button>
                       ) : null}
                     </div>

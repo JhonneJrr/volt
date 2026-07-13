@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
+import type { LucideIcon } from 'lucide-react';
+import { Receipt, Wallet, Target, ChartLine, Sparkles, Settings, Zap } from 'lucide-react';
 import { ThemeToggle } from '../components/ui';
 import { cn } from '../components/ui/utils';
 import { paths } from './paths';
@@ -7,15 +9,15 @@ import { paths } from './paths';
 type NavItem = {
   to: string;
   label: string;
-  emoji: string;
+  Icone: LucideIcon;
 };
 
 const NAV_ITEMS: NavItem[] = [
-  { to: paths.gastos, label: 'Gastos', emoji: '💸' },
-  { to: paths.carteira, label: 'Carteira', emoji: '💰' },
-  { to: paths.metas, label: 'Metas', emoji: '🎯' },
-  { to: paths.analises, label: 'Análises', emoji: '📈' },
-  { to: paths.consultor, label: 'Consultor', emoji: '🤖' },
+  { to: paths.gastos, label: 'Gastos', Icone: Receipt },
+  { to: paths.carteira, label: 'Carteira', Icone: Wallet },
+  { to: paths.metas, label: 'Metas', Icone: Target },
+  { to: paths.analises, label: 'Análises', Icone: ChartLine },
+  { to: paths.consultor, label: 'Consultor', Icone: Sparkles },
 ];
 
 function Brand() {
@@ -23,9 +25,9 @@ function Brand() {
     <div className="flex items-center gap-2.5">
       <span
         aria-hidden
-        className="flex size-9 items-center justify-center rounded-glass-sm bg-accent-soft text-lg shadow-glass-sm"
+        className="flex size-9 items-center justify-center rounded-glass-sm bg-accent-soft text-accent-strong shadow-glass-sm"
       >
-        💠
+        <Zap size={20} strokeWidth={2.25} />
       </span>
       <span className="text-base font-bold tracking-tight text-text-primary">
         Meus Gastos
@@ -65,9 +67,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )
               }
             >
-              <span aria-hidden className="text-lg leading-none">
-                {item.emoji}
-              </span>
+              <item.Icone size={20} strokeWidth={2} aria-hidden />
               {item.label}
             </NavLink>
           ))}
@@ -86,9 +86,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               )
             }
           >
-            <span aria-hidden className="text-lg leading-none">
-              ⚙️
-            </span>
+            <Settings size={20} strokeWidth={2} aria-hidden />
             Ajustes
           </NavLink>
           <div className="flex items-center justify-between">
@@ -116,7 +114,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               )
             }
           >
-            <span aria-hidden>⚙️</span>
+            <Settings size={20} strokeWidth={2} aria-hidden />
           </NavLink>
           <ThemeToggle />
         </div>
@@ -151,12 +149,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <span
                       aria-hidden
                       className={cn(
-                        'flex h-8 w-12 items-center justify-center rounded-pill text-lg leading-none',
+                        'flex h-8 w-12 items-center justify-center rounded-pill',
                         'transition-colors duration-[var(--duration-base)] ease-glass',
                         isActive && 'bg-accent-soft',
                       )}
                     >
-                      {item.emoji}
+                      <item.Icone size={20} strokeWidth={2} />
                     </span>
                     {item.label}
                   </>

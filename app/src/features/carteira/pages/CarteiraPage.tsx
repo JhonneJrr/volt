@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { GlassCard, Button } from '../../../components/ui';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { GlassCard, Button, Icone } from '../../../components/ui';
 import { FluxoMensal, StatTile } from '../../../components/charts';
 import type { PontoFluxoMensal } from '../../../components/charts';
 import { formatBRL } from '../../../lib/format';
@@ -25,20 +26,6 @@ function somaPorTipo(itens: Transacao[], tipo: Transacao['tipo']): number {
   return itens.reduce((acc, t) => (t.tipo === tipo ? acc + t.valor : acc), 0);
 }
 
-function IconeSeta({ direcao }: { direcao: 'anterior' | 'proximo' }) {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden>
-      <path
-        d={direcao === 'anterior' ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'}
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function BotaoMes({
   direcao,
   onClick,
@@ -53,7 +40,11 @@ function BotaoMes({
       aria-label={direcao === 'anterior' ? 'Mês anterior' : 'Próximo mês'}
       className="flex size-10 items-center justify-center rounded-pill border border-border-glass bg-surface text-text-secondary backdrop-blur-xl transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
     >
-      <IconeSeta direcao={direcao} />
+      {direcao === 'anterior' ? (
+        <ChevronLeft size={20} strokeWidth={2} aria-hidden />
+      ) : (
+        <ChevronRight size={20} strokeWidth={2} aria-hidden />
+      )}
     </button>
   );
 }
@@ -79,9 +70,9 @@ function EmptyState({ onAdicionar }: { onAdicionar: () => void }) {
     <GlassCard className="flex flex-col items-center gap-4 py-14 text-center">
       <span
         aria-hidden
-        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-3xl"
+        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-accent-strong"
       >
-        👛
+        <Icone nome="wallet" size={32} />
       </span>
       <div>
         <p className="text-lg font-semibold text-text-primary">Nenhuma movimentação por aqui</p>
@@ -230,9 +221,7 @@ export function CarteiraPage() {
         </div>
 
         <Button className="hidden sm:inline-flex" onClick={() => setDialogAberto(true)}>
-          <span aria-hidden className="text-base leading-none">
-            +
-          </span>
+          <Plus size={18} strokeWidth={2.5} aria-hidden />
           Adicionar movimentação
         </Button>
       </header>
@@ -340,9 +329,7 @@ export function CarteiraPage() {
         aria-label="Adicionar movimentação"
         className="fixed bottom-[calc(6rem_+_env(safe-area-inset-bottom))] right-4 z-40 flex size-14 items-center justify-center rounded-pill bg-accent-strong text-accent-contrast shadow-accent-glow transition-[transform,filter] duration-[var(--duration-fast)] ease-glass hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:hidden"
       >
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" aria-hidden>
-          <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
+        <Plus size={26} strokeWidth={2.5} aria-hidden />
       </button>
 
       <AddMovimentacaoDialog

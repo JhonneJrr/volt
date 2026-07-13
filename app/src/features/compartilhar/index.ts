@@ -1,0 +1,1 @@
+export { CompartilharPage } from './CompartilharPage';

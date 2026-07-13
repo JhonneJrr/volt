@@ -1,4 +1,4 @@
-import { Badge } from '../../../components/ui';
+import { Badge, Icone } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
 import type { Categoria, Conta, OrigemTransacao, Transacao } from '../../../types';
@@ -63,10 +63,14 @@ function ItemMovimentacao({
     <>
       <span
         aria-hidden
-        className="flex size-10 shrink-0 items-center justify-center rounded-glass-sm text-lg"
+        className="flex size-10 shrink-0 items-center justify-center rounded-glass-sm"
         style={{ backgroundColor: `${cor}24`, boxShadow: `inset 0 0 0 1px ${cor}40` }}
       >
-        {categoria?.icone ?? (entrada ? '💵' : '🏷️')}
+        <Icone
+          nome={categoria?.icone ?? (entrada ? 'banknote' : 'tag')}
+          size={20}
+          style={{ color: categoria?.cor ?? undefined }}
+        />
       </span>
 
       <div className="min-w-0 flex-1 text-left">

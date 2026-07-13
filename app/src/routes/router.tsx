@@ -9,6 +9,7 @@ import { MetasPage } from '../features/metas';
 import { AnalisesPage } from '../features/analises';
 import { ConsultorPage } from '../features/consultor';
 import { AjustesPage } from '../features/ajustes';
+import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage } from '../features/auth';
 import App from '../App';
 
@@ -66,6 +67,8 @@ export const router = createBrowserRouter([
   {
     element: <ProtectedRoute />,
     children: [
+      // Web Share Target: tela focada, fora da casca de navegação.
+      { path: paths.compartilhar, element: <CompartilharPage /> },
       {
         element: <AppLayout />,
         children: [

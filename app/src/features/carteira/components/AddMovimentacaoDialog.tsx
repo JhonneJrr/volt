@@ -1,49 +1,10 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import type { SelectHTMLAttributes } from 'react';
-import { Button, Input } from '../../../components/ui';
+import { Button, Input, IconeSelect } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import type { Categoria, Conta, TipoTransacao, Transacao } from '../../../types';
 import type { NovaMovimentacaoInput } from '../useCarteiraData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
-
-type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & {
-  label: string;
-  error?: string;
-};
-
-function SelectField({ label, error, id, className, children, ...props }: SelectFieldProps) {
-  const gerado = useId();
-  const selectId = id ?? gerado;
-  const errorId = error ? `${selectId}-error` : undefined;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={selectId} className="text-sm font-medium text-text-secondary">
-        {label}
-      </label>
-      <select
-        id={selectId}
-        aria-invalid={Boolean(error) || undefined}
-        aria-describedby={errorId}
-        className={cn(
-          'h-11 w-full rounded-control border bg-surface px-3.5 text-text-primary backdrop-blur-xl',
-          'transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass',
-          'outline-none focus:bg-surface-strong focus:ring-2 focus:ring-accent/40',
-          error ? 'border-negative focus:border-negative' : 'border-border-glass focus:border-accent',
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </select>
-      {error ? (
-        <span id={errorId} className="text-sm text-negative">
-          {error}
-        </span>
-      ) : null}
-    </div>
-  );
-}
 
 /** Converte "1.234,56" / "1234,56" / "1234.56" em número. */
 function parseValor(texto: string): number {
@@ -267,37 +228,31 @@ export function AddMovimentacaoDialog({
           onChange={(e) => setDescricao(e.target.value)}
           error={erros.descricao}
         />
-        <SelectField
+        <IconeSelect
           label="Categoria"
           value={categoriaId}
-          onChange={(e) => setCategoriaId(e.target.value)}
+          onChange={setCategoriaId}
           error={erros.categoria}
-        >
-          <option value="" disabled>
-            Selecione…
-          </option>
-          {categoriasDoTipo.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.icone} {c.nome}
-            </option>
-          ))}
-        </SelectField>
+          options={categoriasDoTipo.map((c) => ({
+            value: c.id,
+            label: c.nome,
+            icone: c.icone,
+            cor: c.cor,
+          }))}
+        />
         <div className="grid grid-cols-2 gap-4">
-          <SelectField
+          <IconeSelect
             label="Conta"
             value={contaId}
-            onChange={(e) => setContaId(e.target.value)}
+            onChange={setContaId}
             error={erros.conta}
-          >
-            <option value="" disabled>
-              Selecione…
-            </option>
-            {contas.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nome}
-              </option>
-            ))}
-          </SelectField>
+            options={contas.map((c) => ({
+              value: c.id,
+              label: c.nome,
+              icone: c.icone,
+              cor: c.cor,
+            }))}
+          />
           <Input
             label="Data"
             type="date"

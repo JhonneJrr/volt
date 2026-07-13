@@ -1,25 +1,12 @@
 import { useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { Send } from 'lucide-react';
 import { Button } from '../../../components/ui';
 
 type ComposerProps = {
   onEnviar: (texto: string) => void;
   desabilitado: boolean;
 };
-
-function IconeEnviar() {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden>
-      <path
-        d="M4 12l16-8-6 16-3-7-7-1z"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 /**
  * Campo de composição: textarea que cresce até um limite. Enter envia;
@@ -75,7 +62,7 @@ export function Composer({ onEnviar, desabilitado }: ComposerProps) {
         aria-label="Enviar mensagem"
         className="size-11 shrink-0 px-0"
       >
-        <IconeEnviar />
+        <Send size={20} strokeWidth={2} aria-hidden />
       </Button>
     </form>
   );

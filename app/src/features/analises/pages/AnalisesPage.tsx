@@ -1,4 +1,15 @@
 import { useMemo, useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import {
+  ChartColumn,
+  PartyPopper,
+  PiggyBank,
+  Rocket,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  TriangleAlert,
+} from 'lucide-react';
 import { GlassCard } from '../../../components/ui';
 import {
   ComparativoCategorias,
@@ -79,17 +90,28 @@ const tomInsightClasses: Record<TomInsight, string> = {
   neutral: 'bg-accent-soft text-accent-strong',
 };
 
+/** Nomes Lucide usados pelos insights → componente. Alguns não estão no MAPA_ICONES. */
+const ICONE_INSIGHT: Record<string, LucideIcon> = {
+  'trending-up': TrendingUp,
+  'trending-down': TrendingDown,
+  'party-popper': PartyPopper,
+  'piggy-bank': PiggyBank,
+  rocket: Rocket,
+  'triangle-alert': TriangleAlert,
+};
+
 function ItemDestaque({ insight }: { insight: Insight }) {
+  const IconeComp = ICONE_INSIGHT[insight.icone] ?? TrendingUp;
   return (
     <li className="flex items-start gap-3">
       <span
         aria-hidden
         className={
-          'flex size-9 shrink-0 items-center justify-center rounded-glass-sm text-lg ' +
+          'flex size-9 shrink-0 items-center justify-center rounded-glass-sm ' +
           tomInsightClasses[insight.tom]
         }
       >
-        {insight.icone}
+        <IconeComp size={20} strokeWidth={2} aria-hidden />
       </span>
       <p className="pt-1 text-sm leading-snug text-text-secondary">{insight.texto}</p>
     </li>
@@ -120,9 +142,9 @@ function EmptyState() {
     <GlassCard className="flex flex-col items-center gap-4 py-16 text-center">
       <span
         aria-hidden
-        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-3xl"
+        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-accent-strong"
       >
-        📊
+        <ChartColumn size={32} strokeWidth={2} aria-hidden />
       </span>
       <div>
         <p className="text-lg font-semibold text-text-primary">Ainda não há o que analisar</p>
@@ -278,7 +300,7 @@ export function AnalisesPage() {
             <StatTile
               label="Guardado em metas"
               valor={formatBRL(totalGuardadoMetas)}
-              icone="🎯"
+              icone={<Target size={18} strokeWidth={2} aria-hidden />}
               cor="var(--color-accent)"
               delta={{
                 valor: String(metasAtivas),

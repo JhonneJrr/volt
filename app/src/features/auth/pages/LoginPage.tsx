@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
+import { Zap } from 'lucide-react';
 import { Button, GlassCard, Input } from '../../../components/ui';
 import { useCadastrarComEmail, useEntrarComEmail, useSessao } from '../../../lib/hooks';
 import { paths } from '../../../routes/paths';
@@ -106,19 +107,7 @@ export function LoginPage() {
         {/* Branding */}
         <div className="mb-8 flex flex-col items-center text-center">
           <span className="flex h-14 w-14 items-center justify-center rounded-glass border border-border-glass bg-surface shadow-accent-glow">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.75}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-7 w-7 text-accent"
-              aria-hidden
-            >
-              <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2" />
-              <path d="M3 7h16a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2h-3a2 2 0 0 1 0-4" />
-            </svg>
+            <Zap className="h-7 w-7 text-accent" strokeWidth={2} aria-hidden />
           </span>
           <h1 className="mt-4 text-2xl font-semibold text-text-primary">Meus Gastos</h1>
           <p className="mt-1 text-sm text-text-secondary">

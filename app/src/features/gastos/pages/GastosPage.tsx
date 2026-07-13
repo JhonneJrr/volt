@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { GlassCard, Button } from '../../../components/ui';
+import { Plus } from 'lucide-react';
+import { GlassCard, Button, Icone } from '../../../components/ui';
 import {
   BarraProgressoOrcamento,
   DonutGastosPorCategoria,
@@ -88,9 +89,9 @@ function EmptyState({ onAdicionar }: { onAdicionar: () => void }) {
     <GlassCard className="flex flex-col items-center gap-4 py-14 text-center">
       <span
         aria-hidden
-        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-3xl"
+        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-accent-strong"
       >
-        🧾
+        <Icone nome="receipt" size={30} />
       </span>
       <div>
         <p className="text-lg font-semibold text-text-primary">Nenhum gasto por aqui</p>
@@ -184,7 +185,7 @@ export function GastosPage() {
       return {
         id,
         nome: cat?.nome ?? 'Outros',
-        icone: cat?.icone ?? '🏷️',
+        icone: cat?.icone ?? 'tag',
         valor,
         cor: cat?.cor,
       };
@@ -282,9 +283,7 @@ export function GastosPage() {
         </div>
 
         <Button className="hidden sm:inline-flex" onClick={() => setDialogAberto(true)}>
-          <span aria-hidden className="text-base leading-none">
-            +
-          </span>
+          <Plus size={18} strokeWidth={2.5} aria-hidden />
           Adicionar gasto
         </Button>
       </header>
@@ -318,7 +317,7 @@ export function GastosPage() {
             <StatTile
               label="Maior categoria"
               valor={maiorCategoria ? maiorCategoria.nome : '—'}
-              icone={maiorCategoria ? maiorCategoria.icone : undefined}
+              icone={maiorCategoria ? <Icone nome={maiorCategoria.icone} size={18} /> : undefined}
               cor={maiorCategoria?.cor ?? 'var(--color-accent)'}
               delta={
                 maiorCategoria
@@ -353,9 +352,7 @@ export function GastosPage() {
                       size="sm"
                       onClick={() => setOrcamentoDialogAberto(true)}
                     >
-                      <span aria-hidden className="text-base leading-none">
-                        +
-                      </span>
+                      <Plus size={16} strokeWidth={2.5} aria-hidden />
                       Definir
                     </Button>
                   ) : null}
@@ -378,7 +375,7 @@ export function GastosPage() {
                         className="-mx-2 rounded-glass px-2 py-1.5 text-left transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
                       >
                         <BarraProgressoOrcamento
-                          label={cat ? `${cat.icone} ${cat.nome}` : 'Categoria'}
+                          label={cat ? cat.nome : 'Categoria'}
                           gasto={gasto}
                           limite={orc.limite}
                           cor={cat?.cor}
@@ -395,9 +392,7 @@ export function GastosPage() {
                   </p>
                   {categoriasSemOrcamento.length > 0 ? (
                     <Button onClick={() => setOrcamentoDialogAberto(true)}>
-                      <span aria-hidden className="text-base leading-none">
-                        +
-                      </span>
+                      <Plus size={16} strokeWidth={2.5} aria-hidden />
                       Definir orçamento
                     </Button>
                   ) : (
@@ -444,9 +439,7 @@ export function GastosPage() {
         aria-label="Adicionar gasto"
         className="fixed bottom-[calc(6rem_+_env(safe-area-inset-bottom))] right-4 z-40 flex size-14 items-center justify-center rounded-pill bg-accent-strong text-accent-contrast shadow-accent-glow transition-[transform,filter] duration-[var(--duration-fast)] ease-glass hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:hidden"
       >
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" aria-hidden>
-          <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
+        <Plus size={26} strokeWidth={2.5} aria-hidden />
       </button>
 
       <AddGastoDialog

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { Badge, Button, GlassCard } from '../../../components/ui';
+import { Plus } from 'lucide-react';
+import { Badge, Button, GlassCard, Icone } from '../../../components/ui';
 import { AnelProgressoMeta } from '../../../components/charts';
 import { formatBRLSemCentavos, formatData } from '../../../lib/format';
 import { calcularProjecaoMeta } from '../../../lib/metas';
@@ -74,7 +75,7 @@ export function CardMeta({ meta, aportes, onAportar, onDetalhes }: CardMetaProps
             className="flex size-11 shrink-0 items-center justify-center rounded-glass-sm text-xl"
             style={{ backgroundColor: `${cor}24`, boxShadow: `inset 0 0 0 1px ${cor}40` }}
           >
-            {meta.icone ?? '🎯'}
+            <Icone nome={meta.icone ?? 'target'} size={22} style={{ color: cor }} />
           </span>
           <div className="min-w-0">
             <h3 className="truncate text-base font-semibold text-text-primary">{meta.nome}</h3>
@@ -119,9 +120,7 @@ export function CardMeta({ meta, aportes, onAportar, onDetalhes }: CardMetaProps
 
       <div className="mt-auto flex gap-2 pt-1">
         <Button size="sm" fullWidth onClick={onAportar} aria-label={tituloAportar}>
-          <span aria-hidden className="text-base leading-none">
-            +
-          </span>
+          <Plus size={16} strokeWidth={2.5} aria-hidden />
           Aportar
         </Button>
         <Button

@@ -8,6 +8,8 @@ export const paths = {
   consultor: '/consultor',
   /** Ajustes: gerenciar contas e categorias. Rota protegida, fora da bottom nav. */
   ajustes: '/ajustes',
+  /** Aterrissagem do Web Share Target (boleto compartilhado). Protegida, sem nav. */
+  compartilhar: '/compartilhar',
   /** Rota temporária: showcase do design-system (removível na integração final). */
   showcase: '/__showcase',
   /** Rota temporária de DEV: preview da aba Gastos com dados mock, sem auth/realtime. */

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Badge, Button, GlassCard } from '../../../components/ui';
+import { Pencil, Archive, ArchiveRestore, Trash2, Plus } from 'lucide-react';
+import { Badge, Button, GlassCard, Icone } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { formatBRL } from '../../../lib/format';
 import type { Categoria, Conta, TipoCategoria } from '../../../types';
@@ -48,7 +49,7 @@ function AcaoIcone({
   );
 }
 
-function IconeEntidade({ emoji, cor }: { emoji: string; cor: string | null }) {
+function IconeEntidade({ nome, cor }: { nome: string; cor: string | null }) {
   const c = cor ?? '#8A90A6';
   return (
     <span
@@ -56,7 +57,7 @@ function IconeEntidade({ emoji, cor }: { emoji: string; cor: string | null }) {
       className="flex size-10 shrink-0 items-center justify-center rounded-glass-sm text-lg"
       style={{ backgroundColor: `${c}24`, boxShadow: `inset 0 0 0 1px ${c}40` }}
     >
-      {emoji}
+      <Icone nome={nome} size={20} style={{ color: c }} />
     </span>
   );
 }
@@ -90,7 +91,7 @@ function LinhaConta({
         conta.arquivada && 'opacity-60',
       )}
     >
-      <IconeEntidade emoji={conta.icone ?? '💰'} cor={conta.cor} />
+      <IconeEntidade nome={conta.icone ?? 'wallet'} cor={conta.cor} />
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -109,16 +110,16 @@ function LinhaConta({
 
       <div className="flex items-center gap-0.5">
         <AcaoIcone label={`Editar conta ${conta.nome}`} onClick={onEditar}>
-          ✏️
+          <Pencil size={17} />
         </AcaoIcone>
         <AcaoIcone
           label={conta.arquivada ? `Desarquivar conta ${conta.nome}` : `Arquivar conta ${conta.nome}`}
           onClick={onArquivar}
         >
-          {conta.arquivada ? '📤' : '📦'}
+          {conta.arquivada ? <ArchiveRestore size={17} /> : <Archive size={17} />}
         </AcaoIcone>
         <AcaoIcone label={`Excluir conta ${conta.nome}`} onClick={onExcluir} tom="negativo">
-          🗑️
+          <Trash2 size={17} />
         </AcaoIcone>
       </div>
     </li>
@@ -143,7 +144,7 @@ function LinhaCategoria({
         categoria.arquivada && 'opacity-60',
       )}
     >
-      <IconeEntidade emoji={categoria.icone} cor={categoria.cor} />
+      <IconeEntidade nome={categoria.icone} cor={categoria.cor} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate font-medium text-text-primary">{categoria.nome}</p>
@@ -152,7 +153,7 @@ function LinhaCategoria({
       </div>
       <div className="flex items-center gap-0.5">
         <AcaoIcone label={`Editar categoria ${categoria.nome}`} onClick={onEditar}>
-          ✏️
+          <Pencil size={17} />
         </AcaoIcone>
         <AcaoIcone
           label={
@@ -162,10 +163,10 @@ function LinhaCategoria({
           }
           onClick={onArquivar}
         >
-          {categoria.arquivada ? '📤' : '📦'}
+          {categoria.arquivada ? <ArchiveRestore size={17} /> : <Archive size={17} />}
         </AcaoIcone>
         <AcaoIcone label={`Excluir categoria ${categoria.nome}`} onClick={onExcluir} tom="negativo">
-          🗑️
+          <Trash2 size={17} />
         </AcaoIcone>
       </div>
     </li>
@@ -285,7 +286,7 @@ export function AjustesPage() {
               </p>
             </div>
             <Button size="sm" onClick={abrirNovaConta}>
-              <span aria-hidden>+</span>
+              <Plus size={16} strokeWidth={2.5} aria-hidden />
               Nova conta
             </Button>
           </div>
@@ -330,7 +331,7 @@ export function AjustesPage() {
                 <p className="text-xs text-text-muted">Para organizar seus gastos.</p>
               </div>
               <Button size="sm" variant="secondary" onClick={() => abrirNovaCategoria('despesa')}>
-                <span aria-hidden>+</span>
+                <Plus size={16} strokeWidth={2.5} aria-hidden />
                 Nova
               </Button>
             </div>
@@ -366,7 +367,7 @@ export function AjustesPage() {
                 <p className="text-xs text-text-muted">Para organizar suas entradas.</p>
               </div>
               <Button size="sm" variant="secondary" onClick={() => abrirNovaCategoria('receita')}>
-                <span aria-hidden>+</span>
+                <Plus size={16} strokeWidth={2.5} aria-hidden />
                 Nova
               </Button>
             </div>

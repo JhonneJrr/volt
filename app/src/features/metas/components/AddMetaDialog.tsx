@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, Input } from '../../../components/ui';
+import { Button, Input, Icone, ICONES_META, nomeIconeInicial } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { CATEGORICAL_PALETTE } from '../../../components/charts';
 import type { Meta } from '../../../types';
@@ -15,11 +15,8 @@ function parseValor(texto: string): number {
   return Number(normalizado);
 }
 
-/** Ícones sugeridos para uma meta (emoji; o design-system troca por lucide no futuro). */
-const ICONES = [
-  '🎯', '🛟', '✈️', '🏠', '🚗', '💻', '📱', '🎓',
-  '💍', '🏖️', '🎮', '👶', '🐶', '🚀', '💰', '🎸',
-];
+/** Ícones (Lucide) sugeridos para uma meta. */
+const ICONES = ICONES_META;
 
 const CORES = [...CATEGORICAL_PALETTE];
 
@@ -62,7 +59,7 @@ export function AddMetaDialog({
       setNome(registroEmEdicao.nome);
       setValorAlvo(valorParaInput(registroEmEdicao.valor_alvo));
       setPrazo(registroEmEdicao.prazo ?? '');
-      setIcone(registroEmEdicao.icone ?? ICONES[0]);
+      setIcone(nomeIconeInicial(registroEmEdicao.icone, ICONES[0]));
       setCor(registroEmEdicao.cor ?? CORES[0]);
       setErros({});
     } else {
@@ -155,26 +152,26 @@ export function AddMetaDialog({
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium text-text-secondary">Ícone</legend>
           <div className="grid grid-cols-8 gap-2" role="radiogroup" aria-label="Ícone da meta">
-            {ICONES.map((emoji) => {
-              const ativo = emoji === icone;
+            {ICONES.map((nome) => {
+              const ativo = nome === icone;
               return (
                 <button
-                  key={emoji}
+                  key={nome}
                   type="button"
                   role="radio"
                   aria-checked={ativo}
-                  aria-label={`Ícone ${emoji}`}
-                  onClick={() => setIcone(emoji)}
+                  aria-label={`Ícone ${nome}`}
+                  onClick={() => setIcone(nome)}
                   className={cn(
-                    'flex aspect-square items-center justify-center rounded-glass-sm border text-lg',
+                    'flex aspect-square items-center justify-center rounded-glass-sm border',
                     'transition-colors duration-[var(--duration-fast)] ease-glass',
                     'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
                     ativo
-                      ? 'border-accent bg-accent-soft'
-                      : 'border-border-glass bg-surface hover:bg-surface-hover',
+                      ? 'border-accent bg-accent-soft text-accent-strong'
+                      : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
                   )}
                 >
-                  {emoji}
+                  <Icone nome={nome} size={20} style={ativo ? { color: cor } : undefined} />
                 </button>
               );
             })}

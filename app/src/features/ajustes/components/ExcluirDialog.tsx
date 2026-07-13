@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Archive } from 'lucide-react';
 import { Button } from '../../../components/ui';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
@@ -43,7 +44,7 @@ export function ExcluirDialog({
         <div className="flex flex-col gap-3">
           {mostrarArquivar ? (
             <Button fullWidth onClick={onArquivar}>
-              <span aria-hidden>📦</span>
+              <Archive size={17} strokeWidth={2} aria-hidden />
               Arquivar (recomendado)
             </Button>
           ) : null}

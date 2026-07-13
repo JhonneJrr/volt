@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react';
 import { cn } from '../../../components/ui';
 import type { ChatMessage } from '../types';
 import { PropostaCard } from './PropostaCard';
@@ -23,10 +24,8 @@ export function MensagemBolha({
   if (mensagem.role === 'aviso') {
     return (
       <div className="flex justify-center px-2" role="status">
-        <p className="max-w-[90%] rounded-glass border border-border-glass bg-surface px-3.5 py-2 text-center text-xs text-text-secondary backdrop-blur-xl">
-          <span aria-hidden className="mr-1">
-            ⚠️
-          </span>
+        <p className="flex max-w-[90%] items-center justify-center gap-1.5 rounded-glass border border-border-glass bg-surface px-3.5 py-2 text-center text-xs text-text-secondary backdrop-blur-xl">
+          <TriangleAlert size={14} strokeWidth={2} aria-hidden className="shrink-0" />
           {mensagem.content}
         </p>
       </div>

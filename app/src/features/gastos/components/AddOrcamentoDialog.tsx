@@ -1,48 +1,8 @@
 import { useEffect, useId, useState } from 'react';
-import type { SelectHTMLAttributes } from 'react';
-import { Button, Input } from '../../../components/ui';
-import { cn } from '../../../components/ui/utils';
+import { Button, Input, Icone, IconeSelect } from '../../../components/ui';
 import type { Categoria, Orcamento } from '../../../types';
 import { Dialog } from './Dialog';
 import { BotaoDestrutivo } from './ConfirmDialog';
-
-type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & {
-  label: string;
-  error?: string;
-};
-
-function SelectField({ label, error, id, className, children, ...props }: SelectFieldProps) {
-  const gerado = useId();
-  const selectId = id ?? gerado;
-  const errorId = error ? `${selectId}-error` : undefined;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={selectId} className="text-sm font-medium text-text-secondary">
-        {label}
-      </label>
-      <select
-        id={selectId}
-        aria-invalid={Boolean(error) || undefined}
-        aria-describedby={errorId}
-        className={cn(
-          'h-11 w-full rounded-control border bg-surface px-3.5 text-text-primary backdrop-blur-xl',
-          'transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass',
-          'outline-none focus:bg-surface-strong focus:ring-2 focus:ring-accent/40',
-          error ? 'border-negative focus:border-negative' : 'border-border-glass focus:border-accent',
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </select>
-      {error ? (
-        <span id={errorId} className="text-sm text-negative">
-          {error}
-        </span>
-      ) : null}
-    </div>
-  );
-}
 
 /** Converte "1.234,56" / "1234,56" / "1234.56" em número. */
 function parseValor(texto: string): number {
@@ -173,7 +133,11 @@ export function AddOrcamentoDialog({
               <div className="flex h-11 items-center gap-2 rounded-control border border-border-glass bg-surface px-3.5 text-text-primary">
                 {categoriaEmEdicao ? (
                   <>
-                    <span aria-hidden>{categoriaEmEdicao.icone}</span>
+                    <Icone
+                      nome={categoriaEmEdicao.icone}
+                      size={18}
+                      style={{ color: categoriaEmEdicao.cor ?? undefined }}
+                    />
                     <span className="font-medium">{categoriaEmEdicao.nome}</span>
                   </>
                 ) : (
@@ -182,21 +146,18 @@ export function AddOrcamentoDialog({
               </div>
             </div>
           ) : (
-            <SelectField
+            <IconeSelect
               label="Categoria"
               value={categoriaId}
-              onChange={(e) => setCategoriaId(e.target.value)}
+              onChange={setCategoriaId}
               error={erros.categoria}
-            >
-              <option value="" disabled>
-                Selecione…
-              </option>
-              {categoriasDisponiveis.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.icone} {c.nome}
-                </option>
-              ))}
-            </SelectField>
+              options={categoriasDisponiveis.map((c) => ({
+                value: c.id,
+                label: c.nome,
+                icone: c.icone,
+                cor: c.cor,
+              }))}
+            />
           )}
 
           <Input

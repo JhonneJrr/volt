@@ -13,4 +13,21 @@ export type { BadgeProps, BadgeVariant } from './Badge';
 export { ThemeToggle, useTheme } from './ThemeToggle';
 export type { Theme, ThemeToggleProps } from './ThemeToggle';
 
+export {
+  Icone,
+  resolverIcone,
+  nomeIconeInicial,
+  MAPA_ICONES,
+  EMOJI_PARA_LUCIDE,
+  ICONES_CATEGORIA,
+  ICONES_CONTA,
+  ICONES_META,
+} from './Icone';
+export type { IconeProps, NomeIcone } from './Icone';
+
+export { IconeSelect } from './IconeSelect';
+export type { IconeSelectProps, OpcaoIconeSelect } from './IconeSelect';
+
+export { InstallPrompt } from './InstallPrompt';
+
 export { cn } from './utils';

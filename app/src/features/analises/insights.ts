@@ -49,7 +49,7 @@ export function derivarInsights({ meses, categorias }: Entrada): Insight[] {
     const maior = comAumento[0];
     insights.push({
       id: 'maior-aumento',
-      icone: '📈',
+      icone: 'trending-up',
       tom: 'negative',
       texto: `Seu maior aumento foi em ${maior.categoria} (${formatPercent(maior.pct, {
         sinal: true,
@@ -66,7 +66,7 @@ export function derivarInsights({ meses, categorias }: Entrada): Insight[] {
     const maior = comQueda[0];
     insights.push({
       id: 'maior-economia',
-      icone: '🎉',
+      icone: 'party-popper',
       tom: 'positive',
       texto: `Você economizou ${formatBRL(maior.economia)} em ${maior.categoria} em relação ao mês passado.`,
     });
@@ -80,7 +80,7 @@ export function derivarInsights({ meses, categorias }: Entrada): Insight[] {
       const subiu = tpAtual > tpAnterior;
       insights.push({
         id: 'taxa-poupanca',
-        icone: subiu ? '💪' : '⚠️',
+        icone: subiu ? 'trending-up' : 'triangle-alert',
         tom: subiu ? 'positive' : 'negative',
         texto: `Sua taxa de poupança ${subiu ? 'subiu' : 'caiu'} para ${formatPercent(
           tpAtual,
@@ -89,7 +89,7 @@ export function derivarInsights({ meses, categorias }: Entrada): Insight[] {
     } else {
       insights.push({
         id: 'taxa-poupanca',
-        icone: '💰',
+        icone: 'piggy-bank',
         tom: tpAtual >= 0.1 ? 'positive' : 'neutral',
         texto: `Você guardou ${formatPercent(tpAtual)} do que entrou neste mês.`,
       });
@@ -105,7 +105,7 @@ export function derivarInsights({ meses, categorias }: Entrada): Insight[] {
       const cresceu = delta >= 0;
       insights.push({
         id: 'patrimonio',
-        icone: cresceu ? '🚀' : '📉',
+        icone: cresceu ? 'rocket' : 'trending-down',
         tom: cresceu ? 'positive' : 'negative',
         texto: `Seu patrimônio ${cresceu ? 'cresceu' : 'recuou'} ${formatBRL(
           Math.abs(delta),

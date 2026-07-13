@@ -1,4 +1,5 @@
 import { cn } from '../../../components/ui/utils';
+import { Icone } from '../../../components/ui';
 import type { Categoria } from '../../../types';
 
 export type Periodo = 'mes' | 'primeira' | 'segunda';
@@ -95,7 +96,7 @@ export function FiltrosGastos({
               onClick={() => onCategoria(ativo ? null : c.id)}
               className={chipClasses(ativo)}
             >
-              <span aria-hidden>{c.icone}</span>
+              <Icone nome={c.icone} size={16} />
               {c.nome}
             </button>
           );

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
 import { cn } from './utils';
 
 export type Theme = 'light' | 'dark';
@@ -31,25 +32,6 @@ export function useTheme() {
   const toggleTheme = () => setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
 
   return { theme, setTheme, toggleTheme };
-}
-
-function SunIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true">
-      <circle cx="12" cy="12" r="4.2" fill="currentColor" />
-      <g stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-        <path d="M12 2.5v2.4M12 19.1v2.4M4.2 4.2l1.7 1.7M18.1 18.1l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.2 19.8l1.7-1.7M18.1 5.9l1.7-1.7" />
-      </g>
-    </svg>
-  );
-}
-
-function MoonIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-      <path d="M20.5 14.7A8.5 8.5 0 1 1 9.3 3.5a7 7 0 0 0 11.2 11.2Z" />
-    </svg>
-  );
 }
 
 export type ThemeToggleProps = {
@@ -87,7 +69,7 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
           isDark ? 'translate-x-[26px]' : 'translate-x-0',
         )}
       >
-        {isDark ? <MoonIcon /> : <SunIcon />}
+        {isDark ? <Moon size={15} strokeWidth={2} aria-hidden /> : <Sun size={15} strokeWidth={2} aria-hidden />}
       </span>
     </button>
   );

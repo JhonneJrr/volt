@@ -1,5 +1,6 @@
 import { Outlet } from 'react-router-dom';
 import { useRealtimeSync } from '../lib/hooks';
+import { InstallPrompt } from '../components/ui';
 import { AppShell } from './AppShell';
 
 /**
@@ -14,6 +15,7 @@ export function AppLayout() {
   return (
     <AppShell>
       <Outlet />
+      <InstallPrompt />
     </AppShell>
   );
 }

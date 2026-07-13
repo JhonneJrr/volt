@@ -1,3 +1,5 @@
+import { Sparkles } from 'lucide-react';
+
 /** Perguntas prontas — tocar num chip envia direto (não dispara nada ao abrir). */
 export const SUGESTOES = [
   'Como estão minhas finanças este mês?',
@@ -21,9 +23,9 @@ export function TelaInicial({ onSugestao, desabilitado }: TelaInicialProps) {
     <div className="flex flex-1 flex-col items-center justify-center gap-6 px-2 py-8 text-center">
       <span
         aria-hidden
-        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-3xl shadow-glass-sm"
+        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-accent-strong shadow-glass-sm"
       >
-        🤖
+        <Sparkles size={30} strokeWidth={2} />
       </span>
       <div className="flex flex-col gap-1.5">
         <h2 className="text-xl font-bold tracking-tight text-text-primary">

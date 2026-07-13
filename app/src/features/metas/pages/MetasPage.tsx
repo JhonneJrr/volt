@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Button, GlassCard } from '../../../components/ui';
+import { Plus } from 'lucide-react';
+import { Button, GlassCard, Icone } from '../../../components/ui';
 import { StatTile } from '../../../components/charts';
 import { formatBRL, formatPercent } from '../../../lib/format';
 import type { Aporte, Meta } from '../../../types';
@@ -33,9 +34,9 @@ function EmptyState({ onCriar }: { onCriar: () => void }) {
     <GlassCard className="flex flex-col items-center gap-4 py-16 text-center">
       <span
         aria-hidden
-        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-3xl"
+        className="flex size-16 items-center justify-center rounded-glass-lg bg-accent-soft text-accent-strong"
       >
-        🎯
+        <Icone nome="target" size={32} />
       </span>
       <div>
         <p className="text-lg font-semibold text-text-primary">Nenhuma meta ainda</p>
@@ -143,9 +144,7 @@ export function MetasPage() {
         </div>
 
         <Button className="hidden sm:inline-flex" onClick={() => setNovaMetaAberta(true)}>
-          <span aria-hidden className="text-base leading-none">
-            +
-          </span>
+          <Plus size={18} strokeWidth={2.5} aria-hidden />
           Nova meta
         </Button>
       </header>
@@ -184,7 +183,7 @@ export function MetasPage() {
             <StatTile
               label="Metas ativas"
               valor={String(resumo.ativas)}
-              icone="🎯"
+              icone={<Icone nome="target" size={18} />}
               delta={{
                 valor: `${resumo.concluidas}`,
                 tom: resumo.concluidas > 0 ? 'positive' : 'neutral',
@@ -215,9 +214,7 @@ export function MetasPage() {
         aria-label="Nova meta"
         className="fixed bottom-[calc(6rem_+_env(safe-area-inset-bottom))] right-4 z-40 flex size-14 items-center justify-center rounded-pill bg-accent-strong text-accent-contrast shadow-accent-glow transition-[transform,filter] duration-[var(--duration-fast)] ease-glass hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:hidden"
       >
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" aria-hidden>
-          <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
+        <Plus size={26} strokeWidth={2.5} aria-hidden />
       </button>
 
       <AddMetaDialog

@@ -1,11 +1,11 @@
-import { GlassCard } from '../../../components/ui';
+import { GlassCard, Icone } from '../../../components/ui';
 import { formatBRL } from '../../../lib/format';
 import type { Conta } from '../../../types';
 
 const ICONE_PADRAO: Record<Conta['tipo'], string> = {
-  carteira: '👛',
-  banco: '🏦',
-  cartao: '💳',
+  carteira: 'wallet',
+  banco: 'landmark',
+  cartao: 'credit-card',
 };
 
 const ROTULO_TIPO: Record<Conta['tipo'], string> = {
@@ -43,10 +43,10 @@ export function CartaoConta({ conta, saldo }: SaldoConta) {
     >
       <span
         aria-hidden
-        className="flex size-11 shrink-0 items-center justify-center rounded-glass-sm text-xl"
+        className="flex size-11 shrink-0 items-center justify-center rounded-glass-sm"
         style={{ backgroundColor: `${cor}24`, boxShadow: `inset 0 0 0 1px ${cor}45` }}
       >
-        {icone}
+        <Icone nome={icone} size={22} style={{ color: cor }} />
       </span>
 
       <div className="min-w-0 flex-1">
