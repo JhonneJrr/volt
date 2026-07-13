@@ -22,6 +22,8 @@ export type ChatMessage = {
   content: string;
   /** Presente quando o assistente sugere um lançamento a confirmar. */
   proposta?: PropostaLancamento;
+  /** Id da proposta persistida (item do array `mensagens.propostas`). */
+  propostaId?: string;
   /** Status da proposta depois da decisão do usuário (some os botões). */
   propostaStatus?: 'confirmada' | 'descartada';
 };

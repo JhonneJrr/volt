@@ -4,6 +4,8 @@ export * as servicoTransacoes from './transacoes';
 export * as servicoOrcamentos from './orcamentos';
 export * as servicoMetas from './metas';
 export * as servicoAportes from './aportes';
+export * as servicoConversas from './conversas';
+export * as servicoMensagens from './mensagens';
 
 export type { FiltroTransacoes } from './transacoes';
 export type { FiltroOrcamentos } from './orcamentos';

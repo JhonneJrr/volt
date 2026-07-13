@@ -30,4 +30,12 @@ export const queryKeys = {
     all: ['aportes'] as const,
     lista: (metaId?: string) => [...queryKeys.aportes.all, 'lista', metaId ?? null] as const,
   },
+  conversas: {
+    all: ['conversas'] as const,
+    ativa: () => [...queryKeys.conversas.all, 'ativa'] as const,
+  },
+  mensagens: {
+    all: ['mensagens'] as const,
+    lista: (conversaId: string) => [...queryKeys.mensagens.all, 'lista', conversaId] as const,
+  },
 } as const;

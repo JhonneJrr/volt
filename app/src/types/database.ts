@@ -1,6 +1,8 @@
 import type { AtualizarAporte, Aporte, NovoAporte } from './aporte';
 import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
 import type { AtualizarConta, Conta, NovaConta } from './conta';
+import type { AtualizarConversa, Conversa, NovaConversa } from './conversa';
+import type { AtualizarMensagem, Mensagem, NovaMensagem } from './mensagem';
 import type { AtualizarMeta, Meta, NovaMeta } from './meta';
 import type { AtualizarOrcamento, NovoOrcamento, Orcamento } from './orcamento';
 import type { AtualizarPerfil, Perfil } from './perfil';
@@ -61,6 +63,19 @@ export interface Database {
         Update: AtualizarAporte;
         Relationships: [];
       };
+      conversas: {
+        Row: Conversa;
+        // Inserção usa só defaults do banco (id/usuario_id/flags) — tudo opcional.
+        Insert: Partial<NovaConversa>;
+        Update: AtualizarConversa;
+        Relationships: [];
+      };
+      mensagens: {
+        Row: Mensagem;
+        Insert: NovaMensagem;
+        Update: AtualizarMensagem;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -70,6 +85,7 @@ export interface Database {
       tipo_transacao: Transacao['tipo'];
       origem_transacao: Transacao['origem'];
       status_meta: Meta['status'];
+      papel_mensagem: Mensagem['papel'];
     };
     CompositeTypes: Record<string, never>;
   };

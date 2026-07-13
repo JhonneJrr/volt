@@ -1,37 +1,153 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, History, Trash2 } from 'lucide-react';
+import { cn } from '../../../components/ui';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { useConsultor } from '../useConsultor';
+import { conversaParaMarkdown, baixarArquivo } from '../exportar';
 import { Composer } from '../components/Composer';
 import { Digitando } from '../components/Digitando';
 import { MensagemBolha } from '../components/MensagemBolha';
 import { TelaInicial } from '../components/TelaInicial';
 
+/** Botão de ícone do cabeçalho (exportar/apagar). */
+function BotaoIcone({
+  label,
+  onClick,
+  disabled,
+  tom = 'neutro',
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  tom?: 'neutro' | 'negativo';
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className={cn(
+        'flex size-9 shrink-0 items-center justify-center rounded-pill',
+        'transition-colors duration-[var(--duration-fast)] ease-glass',
+        'focus-visible:outline-2 focus-visible:outline-offset-2',
+        'disabled:pointer-events-none disabled:opacity-40',
+        tom === 'negativo'
+          ? 'text-text-secondary hover:bg-negative-soft hover:text-negative focus-visible:outline-negative'
+          : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-accent',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 /**
- * Aba Consultor IA — chat com um consultor financeiro que responde sobre os
- * dados reais do usuário. Conversa em memória (sem persistir nesta v1). A
- * primeira chamada à Edge Function só acontece quando o usuário envia algo ou
- * toca um chip — nunca automaticamente ao abrir a aba.
+ * Aba Consultor IA — chat com um consultor financeiro sobre os dados reais do
+ * usuário. A conversa é PERSISTIDA (sobrevive a reload/troca de aba). O
+ * cabeçalho traz: toggle de histórico antigo, exportar em .md, apagar conversa
+ * e um indicador de uso de contexto. A primeira chamada à IA só acontece quando
+ * o usuário envia algo — nunca automaticamente ao abrir a aba.
  */
 export function ConsultorPage() {
-  const { messages, enviando, enviar, confirmarProposta, descartarProposta } =
-    useConsultor();
+  const {
+    messages,
+    enviando,
+    usoContexto,
+    permiteHistorico,
+    temConversa,
+    enviar,
+    confirmarProposta,
+    descartarProposta,
+    apagarConversaAtual,
+    alternarHistorico,
+  } = useConsultor();
 
   const fimRef = useRef<HTMLDivElement>(null);
+  const [confirmarApagar, setConfirmarApagar] = useState(false);
   const vazio = messages.length === 0;
+  const contextoPct = Math.round(usoContexto * 100);
+  const contextoCheio = usoContexto >= 1;
 
   // Auto-scroll para o fim a cada nova mensagem / indicador de digitação.
   useEffect(() => {
     fimRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, enviando]);
 
+  function exportar() {
+    const data = new Date().toISOString().slice(0, 10);
+    baixarArquivo(`consultor-${data}.md`, conversaParaMarkdown(messages));
+  }
+
   return (
-    <div className="flex h-[calc(100svh-11rem)] flex-col gap-4 lg:h-[calc(100svh-6rem)]">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
-          Consultor
-        </h1>
-        <p className="text-xs text-text-muted">
-          Uso pessoal e esporádico — há um limite diário de perguntas.
-        </p>
+    <div className="flex h-[calc(100svh-11rem)] flex-col gap-3 lg:h-[calc(100svh-6rem)]">
+      <header className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
+            Consultor
+          </h1>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={permiteHistorico}
+              onClick={() => alternarHistorico(!permiteHistorico)}
+              title={
+                permiteHistorico
+                  ? 'A IA pode consultar o histórico antigo desta conversa'
+                  : 'A IA NÃO vai consultar o histórico antigo'
+              }
+              className={cn(
+                'flex h-9 items-center gap-1.5 rounded-pill border px-3 text-xs font-medium',
+                'transition-colors duration-[var(--duration-fast)] ease-glass',
+                'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                permiteHistorico
+                  ? 'border-accent bg-accent-soft text-accent-strong'
+                  : 'border-border-glass bg-surface text-text-muted hover:bg-surface-hover',
+              )}
+            >
+              <History size={15} strokeWidth={2} aria-hidden />
+              Histórico
+            </button>
+            <BotaoIcone label="Exportar conversa (.md)" onClick={exportar} disabled={vazio}>
+              <Download size={18} strokeWidth={2} aria-hidden />
+            </BotaoIcone>
+            <BotaoIcone
+              label="Apagar conversa"
+              onClick={() => setConfirmarApagar(true)}
+              disabled={!temConversa}
+              tom="negativo"
+            >
+              <Trash2 size={18} strokeWidth={2} aria-hidden />
+            </BotaoIcone>
+          </div>
+        </div>
+
+        {!vazio ? (
+          <div className="flex items-center gap-2 text-[0.7rem] text-text-muted">
+            <div className="h-1.5 w-24 overflow-hidden rounded-pill bg-surface">
+              <div
+                className={cn(
+                  'h-full rounded-pill transition-[width,background-color] duration-[var(--duration-base)]',
+                  contextoCheio ? 'bg-negative' : 'bg-accent',
+                )}
+                style={{ width: `${Math.max(contextoPct, 4)}%` }}
+              />
+            </div>
+            <span>
+              {contextoCheio
+                ? 'Contexto cheio — mensagens antigas ficam salvas, mas a IA usa a tool de histórico pra alcançá-las.'
+                : `Contexto ${contextoPct}%`}
+            </span>
+          </div>
+        ) : (
+          <p className="text-xs text-text-muted">
+            Uso pessoal e esporádico — há um limite diário de perguntas.
+          </p>
+        )}
       </header>
 
       {/* Área de mensagens (rolável) */}
@@ -64,6 +180,18 @@ export function ConsultorPage() {
       <div className="shrink-0 pt-1">
         <Composer onEnviar={enviar} desabilitado={enviando} />
       </div>
+
+      <ConfirmDialog
+        open={confirmarApagar}
+        onClose={() => setConfirmarApagar(false)}
+        onConfirm={() => {
+          setConfirmarApagar(false);
+          void apagarConversaAtual();
+        }}
+        titulo="Apagar esta conversa?"
+        descricao="Isso remove permanentemente todo o histórico desta conversa com o consultor. Não dá para desfazer."
+        confirmLabel="Apagar conversa"
+      />
     </div>
   );
 }

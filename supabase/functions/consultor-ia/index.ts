@@ -100,6 +100,7 @@ REGRAS INEGOCIÁVEIS:
 - Seja conciso. Formate valores como R$ 1.234,56. Não despeje tabelas gigantes.
 - Responda em TEXTO SIMPLES, SEM markdown: não use #, ##, ### (títulos), nem ** (negrito), nem \`crase\`. Para separar pontos, use quebras de linha e, se precisar de lista, travessões "– " no início da linha. A tela exibe o texto cru, então qualquer símbolo de markdown apareceria como lixo na resposta.
 - Se uma ferramenta retornar vazio, diga que não há dados ainda em vez de inventar.
+- Você vê apenas as mensagens recentes da conversa. Se o usuário se referir a algo dito antes que você não tem no contexto, use "buscar_no_historico_antigo" antes de dizer que não lembra. Se ela vier bloqueada, avise que o histórico antigo está desativado e pode ser religado no topo da conversa.
 - Você não tem acesso a dados de outros usuários — só aos de quem está conversando.`;
 }
 
@@ -226,6 +227,21 @@ const TOOLS = [
           meta_nome: { type: 'string', description: 'Meta a atingir no horizonte (opcional).' },
         },
         required: ['salario_mensal', 'ate_mes'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'buscar_no_historico_antigo',
+      description:
+        'Busca mensagens ANTIGAS desta conversa que já saíram da janela recente (o que você vê nas mensagens). Use quando o usuário se referir a algo dito "antes"/"lá atrás" e você não tem no contexto atual. Retorna trechos com papel e data.',
+      parameters: {
+        type: 'object',
+        properties: {
+          termo: { type: 'string', description: 'Palavra/assunto a procurar no conteúdo (opcional; sem ele, traz as mais recentes fora da janela).' },
+          limite: { type: 'number', description: 'Máximo de mensagens a retornar (padrão 10).' },
+        },
       },
     },
   },
@@ -710,12 +726,62 @@ async function execSimularCenario(
   return { resultado };
 }
 
+async function execBuscarHistorico(
+  sb: SupabaseClient,
+  args: { termo?: string; limite?: number },
+  conversaId: string | null,
+): Promise<ResultadoFerramenta> {
+  if (!conversaId) {
+    return { resultado: { erro: 'Não há uma conversa em andamento para consultar.' } };
+  }
+
+  // Respeita o toggle do usuário: a checagem é feita no banco (RLS garante que
+  // só a conversa do próprio usuário seja lida), nunca confiando no front.
+  const { data: conversa, error: eConv } = await sb
+    .from('conversas')
+    .select('permite_historico_antigo')
+    .eq('id', conversaId)
+    .maybeSingle();
+  if (eConv) throw eConv;
+  if (!conversa) return { resultado: { erro: 'Conversa não encontrada.' } };
+  if (!conversa.permite_historico_antigo) {
+    return {
+      resultado: {
+        bloqueado: true,
+        mensagem:
+          'O usuário desativou a consulta ao histórico antigo. Explique que dá pra reativar no botão de histórico, no topo da conversa.',
+      },
+    };
+  }
+
+  const limite = Math.min(Math.max(Number(args.limite) || 10, 1), 30);
+  let q = sb
+    .from('mensagens')
+    .select('papel, conteudo, criado_em')
+    .eq('conversa_id', conversaId)
+    .order('criado_em', { ascending: false })
+    .limit(limite);
+  if (args.termo && args.termo.trim()) {
+    q = q.ilike('conteudo', `%${args.termo.trim()}%`);
+  }
+  const { data, error } = await q;
+  if (error) throw error;
+
+  const encontrados = (data ?? []).map((m) => ({
+    papel: m.papel,
+    data: m.criado_em,
+    conteudo: m.conteudo,
+  }));
+  return { resultado: { termo: args.termo ?? null, quantidade: encontrados.length, encontrados } };
+}
+
 /** Despacha uma tool_call para a função correspondente. */
 async function executarFerramenta(
   nome: string,
   args: Record<string, unknown>,
   sb: SupabaseClient,
   hoje: string,
+  conversaId: string | null,
 ): Promise<ResultadoFerramenta> {
   switch (nome) {
     case 'consultar_categorias':
@@ -736,6 +802,8 @@ async function executarFerramenta(
       return execProporTransacao(sb, args, hoje);
     case 'simular_cenario':
       return execSimularCenario(sb, args, hoje);
+    case 'buscar_no_historico_antigo':
+      return execBuscarHistorico(sb, args, conversaId);
     default:
       return { resultado: { erro: `Ferramenta desconhecida: ${nome}` } };
   }
@@ -780,13 +848,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
     auth: { persistSession: false },
   });
 
-  let corpo: { messages?: Mensagem[] };
+  let corpo: { messages?: Mensagem[]; conversa_id?: string };
   try {
     corpo = await req.json();
   } catch {
     return json({ erro: 'Corpo inválido: envie JSON com { messages }.' }, 400);
   }
 
+  const conversaId = typeof corpo.conversa_id === 'string' ? corpo.conversa_id : null;
   const historico = Array.isArray(corpo.messages) ? corpo.messages : [];
   // Só aceitamos user/assistant do app; o system prompt é fixado aqui.
   const limpas: Mensagem[] = historico
@@ -846,7 +915,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
         let saida: ResultadoFerramenta;
         try {
-          saida = await executarFerramenta(tc.function.name, args, sb, hoje);
+          saida = await executarFerramenta(tc.function.name, args, sb, hoje, conversaId);
         } catch (e) {
           console.error('Erro na ferramenta', tc.function.name, e);
           saida = { resultado: { erro: 'Falha ao consultar os dados. Tente reformular.' } };

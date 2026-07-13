@@ -38,6 +38,10 @@ do $$ begin
   create type public.tema_perfil as enum ('claro', 'escuro', 'sistema');
 exception when duplicate_object then null; end $$;
 
+do $$ begin
+  create type public.papel_mensagem as enum ('user', 'assistant');
+exception when duplicate_object then null; end $$;
+
 -- ──────────────────────────────── TABELAS ───────────────────────────────────
 create table if not exists public.perfis (
   id            uuid primary key references auth.users (id) on delete cascade,
@@ -136,6 +140,35 @@ create table if not exists public.aportes (
 );
 comment on table public.aportes is 'Depósitos vinculados a uma meta.';
 
+-- Consultor IA: histórico de conversas persistido (migração 0013).
+create table if not exists public.conversas (
+  id                       uuid primary key default gen_random_uuid(),
+  usuario_id               uuid not null references auth.users (id) on delete cascade,
+  titulo                   text,
+  arquivada                boolean not null default false,
+  -- Toggle do usuário: a tool "buscar_no_historico_antigo" só consulta mensagens
+  -- fora da janela recente se isto estiver ligado. Padrão ligado.
+  permite_historico_antigo boolean not null default true,
+  ultima_mensagem_em       timestamptz,
+  criado_em                timestamptz not null default now(),
+  atualizado_em            timestamptz not null default now()
+);
+comment on table public.conversas is
+  'Conversa do Consultor IA. v1: 1 conversa ativa por usuário (uq_conversas_usuario_ativa).';
+
+create table if not exists public.mensagens (
+  id            uuid primary key default gen_random_uuid(),
+  usuario_id    uuid not null references auth.users (id) on delete cascade,
+  conversa_id   uuid not null references public.conversas (id) on delete cascade,
+  papel         public.papel_mensagem not null,
+  conteudo      text not null default '',
+  propostas     jsonb not null default '[]'::jsonb,
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on column public.mensagens.propostas is
+  'Array de propostas desta mensagem (0..N). Cada item: {id, tipo, dados, status}.';
+
 -- ───────────────── DEFAULT usuario_id = auth.uid() (dono da sessão) ──────────
 -- O app omite `usuario_id` no insert (campo gerado). O RLS só verifica, não
 -- preenche — sem este default, todo insert violaria a policy (42501).
@@ -145,6 +178,8 @@ alter table public.transacoes alter column usuario_id set default auth.uid();
 alter table public.orcamentos alter column usuario_id set default auth.uid();
 alter table public.metas      alter column usuario_id set default auth.uid();
 alter table public.aportes    alter column usuario_id set default auth.uid();
+alter table public.conversas  alter column usuario_id set default auth.uid();
+alter table public.mensagens  alter column usuario_id set default auth.uid();
 
 -- ──────────────────────────────── ÍNDICES ───────────────────────────────────
 create index if not exists idx_contas_usuario         on public.contas (usuario_id);
@@ -162,6 +197,12 @@ create unique index if not exists uq_transacoes_dedupe_key
   on public.transacoes (usuario_id, (origem_metadata->>'dedupe_key'))
   where origem_metadata ? 'dedupe_key';
 
+-- Consultor IA: 1 conversa ativa por usuário + acesso rápido às mensagens.
+create unique index if not exists uq_conversas_usuario_ativa
+  on public.conversas (usuario_id) where not arquivada;
+create index if not exists idx_mensagens_conversa on public.mensagens (conversa_id, criado_em);
+create index if not exists idx_conversas_usuario  on public.conversas (usuario_id, ultima_mensagem_em desc);
+
 -- ─────────────────────── TRIGGER: atualizado_em = now() ──────────────────────
 create or replace function public.set_atualizado_em()
 returns trigger
@@ -177,7 +218,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['perfis', 'contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes']
+  foreach t in array array['perfis', 'contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens']
   loop
     execute format('drop trigger if exists trg_atualizado_em on public.%I;', t);
     execute format(
@@ -194,6 +235,8 @@ alter table public.transacoes enable row level security;
 alter table public.orcamentos enable row level security;
 alter table public.metas      enable row level security;
 alter table public.aportes    enable row level security;
+alter table public.conversas  enable row level security;
+alter table public.mensagens  enable row level security;
 
 -- perfis (id = auth.uid())
 drop policy if exists perfis_select on public.perfis;
@@ -208,7 +251,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes']
+  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens']
   loop
     execute format('drop policy if exists %I_select on public.%I;', t, t);
     execute format('create policy %I_select on public.%I for select using (usuario_id = auth.uid());', t, t);
@@ -284,6 +327,23 @@ begin
     end if;
   end loop;
 end $$;
+
+-- `conversas`/`mensagens` NÃO entram no realtime de propósito: o chat só é
+-- escrito pela própria aba que conversa; não há um segundo ator gravando por trás.
+
+-- ─────────────── CONSULTOR IA: toca ultima_mensagem_em da conversa ───────────
+create or replace function public.tocar_conversa()
+returns trigger
+language plpgsql
+as $$
+begin
+  update public.conversas set ultima_mensagem_em = new.criado_em where id = new.conversa_id;
+  return new;
+end;
+$$;
+drop trigger if exists trg_tocar_conversa on public.mensagens;
+create trigger trg_tocar_conversa after insert on public.mensagens
+  for each row execute function public.tocar_conversa();
 
 -- ============================================================================
 -- Fim do schema.
