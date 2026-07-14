@@ -111,6 +111,16 @@ export function hojeLocalISO(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/**
+ * Data de HOJE em `YYYY-MM-DD` no fuso do BRASIL (America/Sao_Paulo),
+ * independentemente do fuso do dispositivo. Use quando o "dia" precisa casar com
+ * um valor calculado no servidor em horário de Brasília (ex.: cadência do insight
+ * proativo, cujo default de coluna é `America/Sao_Paulo`). `en-CA` formata AAAA-MM-DD.
+ */
+export function hojeBrasilISO(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+}
+
 /** Aceita `Date`, timestamp (número) ou string ISO e devolve um `Date` válido.
  *
  * Strings só-data (`YYYY-MM-DD` das transações ou `YYYY-MM` dos rótulos de mês)

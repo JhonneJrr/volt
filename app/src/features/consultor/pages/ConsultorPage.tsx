@@ -4,9 +4,11 @@ import { cn } from '../../../components/ui';
 import { hojeLocalISO } from '../../../lib/format';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { useConsultor } from '../useConsultor';
+import { useInsightProativo } from '../useInsightProativo';
 import { conversaParaMarkdown, baixarArquivo } from '../exportar';
 import { Composer } from '../components/Composer';
 import { Digitando } from '../components/Digitando';
+import { InsightProativo } from '../components/InsightProativo';
 import { MemoriasDialog } from '../components/MemoriasDialog';
 import { MensagemBolha } from '../components/MensagemBolha';
 import { TelaInicial } from '../components/TelaInicial';
@@ -50,9 +52,13 @@ function BotaoIcone({
 /**
  * Aba Consultor IA — chat com um consultor financeiro sobre os dados reais do
  * usuário. A conversa é PERSISTIDA (sobrevive a reload/troca de aba). O
- * cabeçalho traz: toggle de histórico antigo, exportar em .md, apagar conversa
- * e um indicador de uso de contexto. A primeira chamada à IA só acontece quando
- * o usuário envia algo — nunca automaticamente ao abrir a aba.
+ * cabeçalho traz: toggle de histórico antigo, memórias, exportar em .md, apagar
+ * conversa e um indicador de uso de contexto.
+ *
+ * PROATIVIDADE (Fase 5): ao abrir a aba, um insight DETERMINÍSTICO pode aparecer
+ * acima da conversa (`useInsightProativo`) — ele é montado com os dados reais e
+ * NÃO chama o modelo. A primeira chamada à IA continua só acontecendo quando o
+ * usuário envia algo (ou toca "Perguntar sobre isso") — nunca sozinha ao abrir.
  */
 export function ConsultorPage() {
   const {
@@ -67,6 +73,8 @@ export function ConsultorPage() {
     apagarConversaAtual,
     alternarHistorico,
   } = useConsultor();
+
+  const { insight, dispensar } = useInsightProativo();
 
   const fimRef = useRef<HTMLDivElement>(null);
   const [confirmarApagar, setConfirmarApagar] = useState(false);
@@ -154,6 +162,18 @@ export function ConsultorPage() {
           </p>
         )}
       </header>
+
+      {/* Insight proativo (Fase 5): determinístico, aparece acima da conversa ao abrir. */}
+      {insight ? (
+        <InsightProativo
+          texto={insight.texto}
+          icone={insight.dados.icone}
+          tom={insight.dados.tom}
+          acaoChat={insight.acaoChat}
+          onDispensar={dispensar}
+          onPerguntar={(texto) => void enviar(texto)}
+        />
+      ) : null}
 
       {/* Área de mensagens (rolável) */}
       <div

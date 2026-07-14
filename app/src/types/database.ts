@@ -3,6 +3,11 @@ import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
 import type { AtualizarConta, Conta, NovaConta } from './conta';
 import type { AtualizarConversa, Conversa, NovaConversa } from './conversa';
 import type { AtualizarFato, Fato, NovoFato } from './fato';
+import type {
+  AtualizarInsightProativo,
+  InsightProativoRow,
+  NovoInsightProativo,
+} from './insightProativo';
 import type { AtualizarMensagem, Mensagem, NovaMensagem } from './mensagem';
 import type { AtualizarMeta, Meta, NovaMeta } from './meta';
 import type { AtualizarOrcamento, NovoOrcamento, Orcamento } from './orcamento';
@@ -81,6 +86,12 @@ export interface Database {
         Row: Fato;
         Insert: NovoFato;
         Update: AtualizarFato;
+        Relationships: [];
+      };
+      consultor_insights: {
+        Row: InsightProativoRow;
+        Insert: NovoInsightProativo;
+        Update: AtualizarInsightProativo;
         Relationships: [];
       };
     };

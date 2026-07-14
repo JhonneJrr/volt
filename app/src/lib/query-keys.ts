@@ -42,4 +42,8 @@ export const queryKeys = {
     all: ['fatos'] as const,
     lista: () => [...queryKeys.fatos.all, 'lista'] as const,
   },
+  insights: {
+    all: ['insights'] as const,
+    doDia: (dia: string) => [...queryKeys.insights.all, 'doDia', dia] as const,
+  },
 } as const;

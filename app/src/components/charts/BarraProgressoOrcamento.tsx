@@ -1,5 +1,6 @@
 import { cn } from '../ui/utils';
 import { formatBRL, formatPercent } from '../../lib/format';
+import { classificarOrcamento } from '../../lib/orcamento';
 
 export type BarraProgressoOrcamentoProps = {
   /** Rótulo/categoria do orçamento, ex.: "Alimentação". */
@@ -28,16 +29,11 @@ export function BarraProgressoOrcamento({
   cor = 'var(--color-accent)',
   className,
 }: BarraProgressoOrcamentoProps) {
-  const temLimite = limite > 0;
-  const razao = temLimite ? gasto / limite : 0;
-  const excedeu = temLimite && gasto > limite;
-  const quaseNoLimite = !excedeu && razao >= 0.85;
+  const { temLimite, razao, excedeu, quaseNoLimite, percentualUsado, restante, excedente } =
+    classificarOrcamento(gasto, limite);
 
-  const percentualUsado = Math.round(razao * 100);
   const larguraBarra = Math.min(razao, 1) * 100;
   const corBarra = excedeu ? 'var(--color-negative)' : cor;
-
-  const excedente = excedeu ? gasto - limite : 0;
   const valueText = temLimite
     ? `${formatBRL(gasto)} de ${formatBRL(limite)} (${percentualUsado}%${excedeu ? ', excedido' : ''})`
     : `${formatBRL(gasto)} gasto, sem limite definido`;
@@ -82,11 +78,11 @@ export function BarraProgressoOrcamento({
           </span>
         ) : quaseNoLimite ? (
           <span className="text-text-muted">
-            Restam {formatBRL(Math.max(limite - gasto, 0))}
+            Restam {formatBRL(restante)}
           </span>
         ) : temLimite ? (
           <span className="text-text-muted">
-            Restam {formatBRL(Math.max(limite - gasto, 0))}
+            Restam {formatBRL(restante)}
           </span>
         ) : null}
       </div>

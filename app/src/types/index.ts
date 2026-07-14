@@ -9,3 +9,4 @@ export * from './perfil';
 export * from './conversa';
 export * from './mensagem';
 export * from './fato';
+export * from './insightProativo';

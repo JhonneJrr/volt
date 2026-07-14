@@ -7,6 +7,7 @@ export * as servicoAportes from './aportes';
 export * as servicoConversas from './conversas';
 export * as servicoMensagens from './mensagens';
 export * as servicoFatos from './fatos';
+export * as servicoConsultorInsights from './consultorInsights';
 
 export type { FiltroTransacoes } from './transacoes';
 export type { FiltroOrcamentos } from './orcamentos';
