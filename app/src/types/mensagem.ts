@@ -3,7 +3,14 @@ import type { Atualizacao, Criacao, RegistroBase, UUID } from './common';
 export type PapelMensagem = 'user' | 'assistant';
 
 /** Tipos de proposta que a IA pode emitir. Fases seguintes acrescentam literais. */
-export type TipoProposta = 'transacao' | 'aporte' | 'meta' | 'ajuste_meta';
+export type TipoProposta =
+  | 'transacao'
+  | 'aporte'
+  | 'meta'
+  | 'ajuste_meta'
+  | 'edicao_transacao'
+  | 'exclusao_transacao'
+  | 'orcamento';
 
 export type StatusProposta = 'pendente' | 'confirmada' | 'descartada';
 

@@ -37,6 +37,29 @@ function resumoProposta(p: Proposta): string {
       });
       return `Ajustar meta ${d.meta_nome}: ${mudancas.join(', ')}`;
     }
+    case 'edicao_transacao': {
+      const d = p.dados;
+      const mudancas = (Object.keys(d.alteracoes) as (keyof typeof d.alteracoes)[])
+        .filter((c) => c !== 'categoria_id' && c !== 'conta_id')
+        .map((campo) => {
+          const valor = d.alteracoes[campo];
+          if (campo === 'valor') return `valor → ${formatBRL(Number(valor))}`;
+          if (campo === 'tipo') return `tipo → ${valor === 'saida' ? 'saída' : 'entrada'}`;
+          if (campo === 'categoria_nome') return `categoria → ${String(valor ?? '')}`;
+          if (campo === 'conta_nome') return `conta → ${String(valor ?? '')}`;
+          return `${campo} → ${String(valor ?? '')}`;
+        });
+      return `Editar transação "${d.descricao_atual}": ${mudancas.join(', ')}`;
+    }
+    case 'exclusao_transacao': {
+      const d = p.dados;
+      return `Excluir transação ${d.descricao} — ${formatBRL(d.valor)} (${d.data})`;
+    }
+    case 'orcamento': {
+      const d = p.dados;
+      const acao = d.orcamento_id ? 'Ajustar' : 'Criar';
+      return `${acao} orçamento de ${d.categoria_nome} (${d.mes_referencia}) → ${formatBRL(d.limite)}`;
+    }
   }
 }
 
@@ -46,9 +69,9 @@ export function conversaParaMarkdown(messages: ChatMessage[]): string {
   for (const m of messages) {
     if (m.role === 'aviso') continue;
     linhas.push(`## ${m.role === 'user' ? 'Você' : 'Consultor'}`, '', m.content, '');
-    if (m.proposta) {
-      const status = m.propostaStatus ? ` — ${m.propostaStatus}` : '';
-      linhas.push(`> Proposta: ${resumoProposta(m.proposta)}${status}`, '');
+    for (const p of m.propostas ?? []) {
+      const status = p.status !== 'pendente' ? ` — ${p.status}` : '';
+      linhas.push(`> Proposta: ${resumoProposta(p.proposta)}${status}`, '');
     }
   }
   return linhas.join('\n');

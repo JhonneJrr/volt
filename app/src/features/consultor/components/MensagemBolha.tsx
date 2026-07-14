@@ -5,8 +5,8 @@ import { PropostaCard } from './PropostaCard';
 
 type MensagemBolhaProps = {
   mensagem: ChatMessage;
-  onConfirmarProposta: (id: string) => void;
-  onDescartarProposta: (id: string) => void;
+  onConfirmarProposta: (mensagemId: string, propostaId: string) => void;
+  onDescartarProposta: (mensagemId: string, propostaId: string) => void;
   ocupado: boolean;
 };
 
@@ -47,15 +47,18 @@ export function MensagemBolha({
         {mensagem.content}
       </div>
 
-      {mensagem.proposta && !ehUsuario ? (
-        <div className="w-full max-w-[85%] sm:max-w-[75%]">
-          <PropostaCard
-            proposta={mensagem.proposta}
-            status={mensagem.propostaStatus}
-            ocupado={ocupado}
-            onConfirmar={() => onConfirmarProposta(mensagem.id)}
-            onDescartar={() => onDescartarProposta(mensagem.id)}
-          />
+      {!ehUsuario && mensagem.propostas?.length ? (
+        <div className="flex w-full max-w-[85%] flex-col gap-2 sm:max-w-[75%]">
+          {mensagem.propostas.map((p) => (
+            <PropostaCard
+              key={p.id}
+              proposta={p.proposta}
+              status={p.status === 'pendente' ? undefined : p.status}
+              ocupado={ocupado}
+              onConfirmar={() => onConfirmarProposta(mensagem.id, p.id)}
+              onDescartar={() => onDescartarProposta(mensagem.id, p.id)}
+            />
+          ))}
         </div>
       ) : null}
     </div>

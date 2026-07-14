@@ -17,17 +17,18 @@
 // RESPONSE (JSON, sempre HTTP 200 salvo erro de infra):
 //   {
 //     "reply": string,              // texto final do consultor (pt-BR, R$)
-//     "acao"?: {                    // presente SÓ quando a IA propôs uma ação; etiquetada por tipo:
-//       "tipo": "transacao" | "aporte" | "meta" | "ajuste_meta",
+//     "acoes"?: [ {                 // 0..N ações propostas pela IA; cada uma etiquetada por tipo:
+//       "tipo": "transacao" | "aporte" | "meta" | "ajuste_meta"
+//              | "edicao_transacao" | "exclusao_transacao" | "orcamento",
 //       "dados": { ... }            // formato depende do tipo (ver PropostaEtiquetada abaixo)
-//     },
-//     "proposta"?: { ... },         // LEGADO: só transação, formato plano. Mantido por compat com o
-//                                   // frontend antigo durante o rollout da Fase 2 (o front novo lê `acao`).
-//                                   // Remover quando o frontend novo estiver 100% em produção.
+//     } ],
+//     "acao"?: { ... },             // COMPAT Fase 2: = acoes[0] (o front da Fase 2 lê 1 ação só).
+//     "proposta"?: { ... },         // LEGADO pré-Fase-2: 1ª transação em formato plano.
+//                                   // Remover `acao`+`proposta` quando o front da Fase 3 estiver 100% em produção.
 //     "erro"?: string               // mensagem amigável (rate limit / falha); app mostra sem quebrar
 //   }
-//   - A gravação NÃO acontece aqui: `acao` é um rascunho que o app mostra como card de
-//     confirmação; o INSERT/UPDATE real ocorre no app após o usuário confirmar.
+//   - A gravação NÃO acontece aqui: cada item de `acoes` é um rascunho que o app mostra como
+//     card de confirmação; o INSERT/UPDATE/DELETE real ocorre no app após o usuário confirmar.
 //
 // ── SEGURANÇA ──
 //   - `GITHUB_MODELS_TOKEN` vem de Deno.env (secret da function). NUNCA no código do app.
@@ -115,11 +116,59 @@ interface PropostaAjusteMeta {
   atual: CamposMeta;
 }
 
+type TipoTx = 'entrada' | 'saida';
+
+interface CamposEdicaoTx {
+  valor: number;
+  descricao: string;
+  data: string;
+  tipo: TipoTx;
+  categoria_id: string | null;
+  categoria_nome: string | null;
+  conta_id: string;
+  conta_nome: string;
+}
+
+interface PropostaEdicaoTransacao {
+  transacao_id: string;
+  descricao_atual: string;
+  alteracoes: Partial<CamposEdicaoTx>;
+  atual: {
+    valor: number;
+    descricao: string;
+    data: string;
+    tipo: TipoTx;
+    categoria_nome: string | null;
+    conta_nome: string;
+  };
+}
+
+interface PropostaExclusaoTransacao {
+  transacao_id: string;
+  descricao: string;
+  valor: number;
+  data: string;
+  tipo: TipoTx;
+  categoria_nome: string | null;
+}
+
+interface PropostaOrcamento {
+  categoria_id: string;
+  categoria_nome: string;
+  mes_referencia: string;
+  limite: number;
+  orcamento_id?: string;
+  limite_anterior?: number;
+}
+
 type PropostaEtiquetada =
   | { tipo: 'transacao'; dados: PropostaTransacao }
   | { tipo: 'aporte'; dados: PropostaAporte }
   | { tipo: 'meta'; dados: PropostaMeta }
-  | { tipo: 'ajuste_meta'; dados: PropostaAjusteMeta };
+  | { tipo: 'ajuste_meta'; dados: PropostaAjusteMeta }
+  | { tipo: 'edicao_transacao'; dados: PropostaEdicaoTransacao }
+  | { tipo: 'exclusao_transacao'; dados: PropostaExclusaoTransacao }
+  | { tipo: 'orcamento'; dados: PropostaOrcamento };
 
 interface ResultadoFerramenta {
   resultado: unknown;
@@ -135,6 +184,9 @@ REGRAS INEGOCIÁVEIS:
 - Para mapear o nome de uma categoria a um id, use "consultar_categorias" quando tiver dúvida.
 - Para LANÇAR uma transação a partir de linguagem natural ("gastei 50 no mercado hoje"), use "propor_transacao". Isso NÃO grava nada: apenas monta uma proposta que o usuário vai confirmar na tela. Confirme os dados em texto e deixe claro que ele precisa confirmar.
 - Para AGIR sobre metas por linguagem natural, use: "propor_aporte" (guardar/depositar numa meta: "guarda 200 na viagem"), "propor_meta" (criar meta: "cria uma meta reserva de 5000 até dezembro") e "propor_ajuste_meta" (mudar valor-alvo, prazo, nome, ou concluir/arquivar/reativar: "muda o alvo da reserva pra 6000", "marca a viagem como concluída"). Em "propor_ajuste_meta", informe SÓ os campos que mudam. Todas essas ações são iguais à transação: NÃO gravam nada — montam uma proposta que o usuário confirma na tela. Confirme os dados em texto e peça a confirmação. Se estiver em dúvida sobre qual meta é, chame "consultar_metas" antes.
+- Para EDITAR ou EXCLUIR uma transação já lançada ("muda o valor do almoço pra 45", "apaga o gasto de 50 no mercado"), PRIMEIRO chame "buscar_transacao_candidata" para achar a transação pelo id. Se houver mais de uma candidata, mostre as opções e peça ao usuário para escolher — não adivinhe. DEPOIS use "propor_edicao_transacao" (informe só os campos que mudam) ou "propor_exclusao_transacao" com o transacao_id. NÃO grava/apaga nada até o usuário confirmar na tela.
+- Para criar ou ajustar um ORÇAMENTO mensal de uma categoria ("põe um teto de 800 em Mercado esse mês"), use "propor_orcamento". Se já existir orçamento pra aquela categoria no mês, ele vira um ajuste. NÃO grava até confirmar na tela.
+- Você PODE propor VÁRIAS ações numa resposta só: se o usuário pedir vários lançamentos/edições de uma vez ("lança 10 de café e 20 de uber"), chame a ferramenta de propor uma vez para cada item — cada uma vira um card separado que o usuário confirma individualmente.
 - Datas no formato AAAA-MM-DD; meses no formato AAAA-MM. Interprete "hoje", "este mês", "mês passado" com base na data de hoje.
 - Seja conciso. Formate valores como R$ 1.234,56. Não despeje tabelas gigantes.
 - Responda em TEXTO SIMPLES, SEM markdown: não use #, ##, ### (títulos), nem ** (negrito), nem \`crase\`. Para separar pontos, use quebras de linha e, se precisar de lista, travessões "– " no início da linha. A tela exibe o texto cru, então qualquer símbolo de markdown apareceria como lixo na resposta.
@@ -303,6 +355,77 @@ const TOOLS = [
           },
         },
         required: ['meta_nome'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'buscar_transacao_candidata',
+      description:
+        'Encontra transações já lançadas que casam com uma descrição/valor/mês, para EDITAR ou EXCLUIR. Use ANTES de propor_edicao_transacao/propor_exclusao_transacao para pegar o transacao_id certo. Se vier mais de uma candidata, peça ao usuário para desambiguar.',
+      parameters: {
+        type: 'object',
+        properties: {
+          termo: { type: 'string', description: 'Trecho da descrição a procurar (ex.: "almoço", "mercado").' },
+          valor: { type: 'number', description: 'Valor exato da transação, se souber.' },
+          mes: { type: 'string', description: 'Mês AAAA-MM para restringir a busca.' },
+          tipo: { type: 'string', enum: ['entrada', 'saida'], description: 'Filtra por tipo.' },
+          limite: { type: 'number', description: 'Máximo de candidatas (padrão 8).' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propor_edicao_transacao',
+      description:
+        'Monta a proposta de EDITAR uma transação existente (identificada por transacao_id, vindo de buscar_transacao_candidata). Informe SÓ os campos que mudam. NÃO grava: devolve a proposta para o usuário confirmar na tela.',
+      parameters: {
+        type: 'object',
+        properties: {
+          transacao_id: { type: 'string', description: 'Id da transação a editar (de buscar_transacao_candidata).' },
+          novo_valor: { type: 'number', description: 'Novo valor em reais, positivo (opcional).' },
+          nova_descricao: { type: 'string', description: 'Nova descrição (opcional).' },
+          nova_categoria_nome: { type: 'string', description: 'Nome da nova categoria (deve existir) (opcional).' },
+          nova_data: { type: 'string', description: 'Nova data AAAA-MM-DD (opcional).' },
+          novo_tipo: { type: 'string', enum: ['entrada', 'saida'], description: 'Novo tipo (opcional).' },
+          nova_conta_nome: { type: 'string', description: 'Nome da nova conta (deve existir) (opcional).' },
+        },
+        required: ['transacao_id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propor_exclusao_transacao',
+      description:
+        'Monta a proposta de EXCLUIR uma transação existente (identificada por transacao_id, vindo de buscar_transacao_candidata). NÃO apaga: devolve a proposta para o usuário confirmar na tela.',
+      parameters: {
+        type: 'object',
+        properties: {
+          transacao_id: { type: 'string', description: 'Id da transação a excluir (de buscar_transacao_candidata).' },
+        },
+        required: ['transacao_id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propor_orcamento',
+      description:
+        'Monta a proposta de criar (ou ajustar, se já existir) um orçamento mensal para uma categoria ("põe um teto de 800 em Mercado esse mês"). NÃO grava: devolve a proposta para o usuário confirmar na tela.',
+      parameters: {
+        type: 'object',
+        properties: {
+          categoria_nome: { type: 'string', description: 'Nome da categoria (deve existir).' },
+          limite: { type: 'number', description: 'Limite de gasto em reais, positivo.' },
+          mes: { type: 'string', description: 'Mês AAAA-MM. Se omitido, usa o mês atual.' },
+        },
+        required: ['categoria_nome', 'limite'],
       },
     },
   },
@@ -873,6 +996,235 @@ async function execProporAjusteMeta(
   };
 }
 
+/** Resolve uma conta (não arquivada) pelo nome normalizado. */
+async function resolverConta(
+  sb: SupabaseClient,
+  contaNome: string,
+): Promise<{ id: string; nome: string } | { erro: string; disponiveis: string[] }> {
+  const { data: contas, error } = await sb.from('contas').select('id, nome').eq('arquivada', false);
+  if (error) throw error;
+  const alvo = normalizar(contaNome);
+  const achou = (contas ?? []).find((c) => normalizar(c.nome) === alvo);
+  if (!achou) return { erro: `Conta "${contaNome}" não encontrada.`, disponiveis: (contas ?? []).map((c) => c.nome) };
+  return { id: achou.id, nome: achou.nome };
+}
+
+/** Resolve uma categoria (não arquivada) pelo nome normalizado. */
+async function resolverCategoria(
+  sb: SupabaseClient,
+  categoriaNome: string,
+): Promise<{ id: string; nome: string } | { erro: string; disponiveis: string[] }> {
+  const { data: cats, error } = await sb.from('categorias').select('id, nome').eq('arquivada', false);
+  if (error) throw error;
+  const alvo = normalizar(categoriaNome);
+  const achou = (cats ?? []).find((c) => normalizar(c.nome) === alvo);
+  if (!achou) return { erro: `Categoria "${categoriaNome}" não encontrada.`, disponiveis: (cats ?? []).map((c) => c.nome) };
+  return { id: achou.id, nome: achou.nome };
+}
+
+async function execBuscarTransacaoCandidata(
+  sb: SupabaseClient,
+  args: { termo?: string; valor?: number; mes?: string; tipo?: string; limite?: number },
+): Promise<ResultadoFerramenta> {
+  const { data: cats, error: eCat } = await sb.from('categorias').select('id, nome');
+  if (eCat) throw eCat;
+  const nomePorId = new Map((cats ?? []).map((c) => [c.id, c.nome as string]));
+
+  let q = sb
+    .from('transacoes')
+    .select('id, descricao, valor, tipo, data, categoria_id')
+    .order('data', { ascending: false });
+
+  if (args.mes) {
+    const lim = limitesMes(args.mes);
+    if (!lim) return { resultado: { erro: `Mês inválido: "${args.mes}". Use AAAA-MM.` } };
+    q = q.gte('data', lim.inicio).lt('data', lim.fimExclusivo);
+  }
+  if (args.tipo === 'entrada' || args.tipo === 'saida') q = q.eq('tipo', args.tipo);
+  if (Number.isFinite(Number(args.valor))) q = q.eq('valor', centavos(Number(args.valor)));
+  if (args.termo && args.termo.trim()) q = q.ilike('descricao', `%${args.termo.trim()}%`);
+
+  const limite = Math.min(Math.max(Number(args.limite) || 8, 1), 20);
+  const { data: txs, error } = await q.limit(limite);
+  if (error) throw error;
+
+  const candidatas = (txs ?? []).map((t) => ({
+    id: t.id,
+    data: t.data,
+    descricao: t.descricao,
+    valor: Number(t.valor),
+    tipo: t.tipo,
+    categoria_nome: t.categoria_id ? nomePorId.get(t.categoria_id) ?? null : null,
+  }));
+  return { resultado: { quantidade: candidatas.length, candidatas } };
+}
+
+/** Carrega uma transação por id, com nomes de categoria/conta para exibição. */
+async function carregarTransacao(sb: SupabaseClient, id: string) {
+  const { data: tx, error } = await sb
+    .from('transacoes')
+    .select('id, valor, tipo, descricao, data, categoria_id, conta_id')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!tx) return null;
+  const [{ data: cat }, { data: conta }] = await Promise.all([
+    tx.categoria_id
+      ? sb.from('categorias').select('nome').eq('id', tx.categoria_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    sb.from('contas').select('nome').eq('id', tx.conta_id).maybeSingle(),
+  ]);
+  return {
+    ...tx,
+    valor: Number(tx.valor),
+    categoria_nome: (cat?.nome as string) ?? null,
+    conta_nome: (conta?.nome as string) ?? 'Conta removida',
+  };
+}
+
+async function execProporEdicaoTransacao(
+  sb: SupabaseClient,
+  args: {
+    transacao_id?: string;
+    novo_valor?: number;
+    nova_descricao?: string;
+    nova_categoria_nome?: string;
+    nova_data?: string;
+    novo_tipo?: string;
+    nova_conta_nome?: string;
+  },
+): Promise<ResultadoFerramenta> {
+  if (!args.transacao_id) return { resultado: { erro: 'Informe o transacao_id (use buscar_transacao_candidata).' } };
+  const tx = await carregarTransacao(sb, args.transacao_id);
+  if (!tx) return { resultado: { erro: 'Transação não encontrada. Busque de novo com buscar_transacao_candidata.' } };
+
+  const alteracoes: Partial<CamposEdicaoTx> = {};
+
+  if (args.novo_valor !== undefined) {
+    const v = Number(args.novo_valor);
+    if (!Number.isFinite(v) || v <= 0) return { resultado: { erro: 'novo_valor deve ser um número positivo.' } };
+    if (centavos(v) !== centavos(tx.valor)) alteracoes.valor = centavos(v);
+  }
+  if (typeof args.nova_descricao === 'string' && args.nova_descricao.trim() && args.nova_descricao.trim() !== tx.descricao) {
+    alteracoes.descricao = args.nova_descricao.trim();
+  }
+  if (args.nova_data !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(args.nova_data)) return { resultado: { erro: 'nova_data deve ser AAAA-MM-DD.' } };
+    if (args.nova_data !== tx.data) alteracoes.data = args.nova_data;
+  }
+  if (args.novo_tipo !== undefined) {
+    if (args.novo_tipo !== 'entrada' && args.novo_tipo !== 'saida') {
+      return { resultado: { erro: 'novo_tipo deve ser entrada ou saida.' } };
+    }
+    if (args.novo_tipo !== tx.tipo) alteracoes.tipo = args.novo_tipo;
+  }
+  if (args.nova_categoria_nome !== undefined && args.nova_categoria_nome.trim()) {
+    const cat = await resolverCategoria(sb, args.nova_categoria_nome);
+    if ('erro' in cat) return { resultado: { erro: cat.erro, categorias_disponiveis: cat.disponiveis } };
+    if (cat.id !== tx.categoria_id) {
+      alteracoes.categoria_id = cat.id;
+      alteracoes.categoria_nome = cat.nome;
+    }
+  }
+  if (args.nova_conta_nome !== undefined && args.nova_conta_nome.trim()) {
+    const conta = await resolverConta(sb, args.nova_conta_nome);
+    if ('erro' in conta) return { resultado: { erro: conta.erro, contas_disponiveis: conta.disponiveis } };
+    if (conta.id !== tx.conta_id) {
+      alteracoes.conta_id = conta.id;
+      alteracoes.conta_nome = conta.nome;
+    }
+  }
+
+  if (Object.keys(alteracoes).length === 0) {
+    return {
+      resultado: {
+        nada_a_mudar: true,
+        mensagem: 'Nenhuma mudança em relação aos valores atuais. Confirme com o usuário o que ele quer alterar.',
+        transacao_atual: { descricao: tx.descricao, valor: tx.valor, data: tx.data, tipo: tx.tipo, categoria: tx.categoria_nome, conta: tx.conta_nome },
+      },
+    };
+  }
+
+  const dados: PropostaEdicaoTransacao = {
+    transacao_id: tx.id,
+    descricao_atual: tx.descricao,
+    alteracoes,
+    atual: {
+      valor: tx.valor,
+      descricao: tx.descricao,
+      data: tx.data,
+      tipo: tx.tipo as TipoTx,
+      categoria_nome: tx.categoria_nome,
+      conta_nome: tx.conta_nome,
+    },
+  };
+  return {
+    resultado: { proposta_montada: dados, aviso: 'NÃO gravado. O usuário precisa confirmar na tela.' },
+    proposta: { tipo: 'edicao_transacao', dados },
+  };
+}
+
+async function execProporExclusaoTransacao(
+  sb: SupabaseClient,
+  args: { transacao_id?: string },
+): Promise<ResultadoFerramenta> {
+  if (!args.transacao_id) return { resultado: { erro: 'Informe o transacao_id (use buscar_transacao_candidata).' } };
+  const tx = await carregarTransacao(sb, args.transacao_id);
+  if (!tx) return { resultado: { erro: 'Transação não encontrada. Busque de novo com buscar_transacao_candidata.' } };
+
+  const dados: PropostaExclusaoTransacao = {
+    transacao_id: tx.id,
+    descricao: tx.descricao,
+    valor: tx.valor,
+    data: tx.data,
+    tipo: tx.tipo as TipoTx,
+    categoria_nome: tx.categoria_nome,
+  };
+  return {
+    resultado: { proposta_montada: dados, aviso: 'NÃO apagado. O usuário precisa confirmar na tela.' },
+    proposta: { tipo: 'exclusao_transacao', dados },
+  };
+}
+
+async function execProporOrcamento(
+  sb: SupabaseClient,
+  args: { categoria_nome?: string; limite?: number; mes?: string },
+  hoje: string,
+): Promise<ResultadoFerramenta> {
+  if (!args.categoria_nome) return { resultado: { erro: 'Informe o nome da categoria.' } };
+  const limite = Number(args.limite);
+  if (!Number.isFinite(limite) || limite <= 0) return { resultado: { erro: 'limite deve ser um número positivo.' } };
+  const mes = args.mes && /^\d{4}-\d{2}$/.test(args.mes) ? args.mes : hoje.slice(0, 7);
+
+  const cat = await resolverCategoria(sb, args.categoria_nome);
+  if ('erro' in cat) return { resultado: { erro: cat.erro, categorias_disponiveis: cat.disponiveis } };
+
+  // Detecta orçamento existente (categoria + mês) → ajuste em vez de criação.
+  const { data: existente, error } = await sb
+    .from('orcamentos')
+    .select('id, limite')
+    .eq('categoria_id', cat.id)
+    .eq('mes_referencia', mes)
+    .maybeSingle();
+  if (error) throw error;
+
+  const dados: PropostaOrcamento = {
+    categoria_id: cat.id,
+    categoria_nome: cat.nome,
+    mes_referencia: mes,
+    limite: centavos(limite),
+    ...(existente ? { orcamento_id: existente.id, limite_anterior: centavos(Number(existente.limite)) } : {}),
+  };
+  return {
+    resultado: {
+      proposta_montada: dados,
+      ja_existia: Boolean(existente),
+      aviso: 'NÃO gravado. O usuário precisa confirmar na tela.',
+    },
+    proposta: { tipo: 'orcamento', dados },
+  };
+}
+
 async function execSimularCenario(
   sb: SupabaseClient,
   args: { salario_mensal?: number; ate_mes?: string; gasto_mensal_estimado?: number; meta_nome?: string },
@@ -1024,6 +1376,14 @@ async function executarFerramenta(
       return execProporMeta(sb, args);
     case 'propor_ajuste_meta':
       return execProporAjusteMeta(sb, args);
+    case 'buscar_transacao_candidata':
+      return execBuscarTransacaoCandidata(sb, args);
+    case 'propor_edicao_transacao':
+      return execProporEdicaoTransacao(sb, args);
+    case 'propor_exclusao_transacao':
+      return execProporExclusaoTransacao(sb, args);
+    case 'propor_orcamento':
+      return execProporOrcamento(sb, args, hoje);
     case 'simular_cenario':
       return execSimularCenario(sb, args, hoje);
     case 'buscar_no_historico_antigo':
@@ -1033,14 +1393,16 @@ async function executarFerramenta(
   }
 }
 
-// ─────────────────────── Contrato de resposta (dual field) ───────────────────
-// `acao` é o formato novo (etiquetado por tipo) que o frontend da Fase 2 lê.
-// `proposta` fica no formato ANTIGO (plano, só transação) por compat com o frontend
-// ainda em produção durante o rollout — evita janela quebrada se a function for
-// deployada antes do push do frontend. Remover `proposta` daqui depois do rollout.
-function contratoResposta(reply: string, acao: PropostaEtiquetada | undefined) {
-  const proposta = acao?.tipo === 'transacao' ? acao.dados : undefined;
-  return { reply, acao, proposta };
+// ─────────────────────── Contrato de resposta (triplo field) ─────────────────
+// `acoes` (array) é o formato da Fase 3: N propostas por resposta. `acao` (única =
+// acoes[0]) mantém compat com o frontend da Fase 2 já em produção; `proposta` (plano,
+// só transação) mantém compat com o frontend pré-Fase-2. Isso deixa o deploy da
+// function seguro em qualquer ordem. Remover `acao`+`proposta` depois do rollout da Fase 3.
+function contratoResposta(reply: string, acoes: PropostaEtiquetada[]) {
+  const acao = acoes[0];
+  const primeiraTransacao = acoes.find((a) => a.tipo === 'transacao');
+  const proposta = primeiraTransacao?.tipo === 'transacao' ? primeiraTransacao.dados : undefined;
+  return { reply, acoes, acao, proposta };
 }
 
 // ──────────────────────── Chamada ao GitHub Models ───────────────────────────
@@ -1101,7 +1463,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const hoje = hojeISO();
   const messages: Mensagem[] = [{ role: 'system', content: systemPrompt(hoje) }, ...limpas];
 
-  let ultimaProposta: PropostaEtiquetada | undefined;
+  const acoes: PropostaEtiquetada[] = [];
 
   try {
     for (let iter = 0; iter < MAX_ITERACOES; iter++) {
@@ -1135,7 +1497,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const chamadas = escolha.tool_calls ?? [];
       if (chamadas.length === 0) {
         // Resposta final em texto.
-        return json(contratoResposta(escolha.content ?? '', ultimaProposta));
+        return json(contratoResposta(escolha.content ?? '', acoes));
       }
 
       // Executa cada ferramenta pedida e devolve o resultado como mensagem role "tool".
@@ -1155,7 +1517,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           saida = { resultado: { erro: 'Falha ao consultar os dados. Tente reformular.' } };
         }
 
-        if (saida.proposta) ultimaProposta = saida.proposta;
+        if (saida.proposta) acoes.push(saida.proposta);
 
         messages.push({
           role: 'tool',
@@ -1170,7 +1532,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json(
       contratoResposta(
         'Precisei de muitos passos para responder e parei por segurança. Pode reformular a pergunta de forma mais direta?',
-        ultimaProposta,
+        acoes,
       ),
     );
   } catch (e) {

@@ -1,4 +1,4 @@
-import type { StatusMeta, TipoTransacao } from '../../types';
+import type { StatusMeta, StatusProposta, TipoTransacao } from '../../types';
 
 /** Proposta de lançamento sugerida pela IA (linguagem natural → transação). */
 export type PropostaLancamento = {
@@ -43,6 +43,54 @@ export type PropostaAjusteMeta = {
   atual: CamposMeta;
 };
 
+/** Campos editáveis de uma transação (usados em `alteracoes`/`atual` da edição). */
+export type CamposEdicaoTransacao = {
+  valor: number;
+  descricao: string;
+  data: string;
+  tipo: TipoTransacao;
+  categoria_id: string | null;
+  categoria_nome: string | null;
+  conta_id: string;
+  conta_nome: string;
+};
+
+/** Proposta de edição de uma transação existente (só os campos alterados em `alteracoes`). */
+export type PropostaEdicaoTransacao = {
+  transacao_id: string;
+  descricao_atual: string;
+  alteracoes: Partial<CamposEdicaoTransacao>;
+  atual: {
+    valor: number;
+    descricao: string;
+    data: string;
+    tipo: TipoTransacao;
+    categoria_nome: string | null;
+    conta_nome: string;
+  };
+};
+
+/** Proposta de exclusão de uma transação existente (snapshot para o card). */
+export type PropostaExclusaoTransacao = {
+  transacao_id: string;
+  descricao: string;
+  valor: number;
+  data: string;
+  tipo: TipoTransacao;
+  categoria_nome: string | null;
+};
+
+/** Proposta de criar/ajustar orçamento mensal de uma categoria. */
+export type PropostaOrcamento = {
+  categoria_id: string;
+  categoria_nome: string;
+  mes_referencia: string;
+  limite: number;
+  /** Presente quando já existe orçamento p/ a categoria+mês → é um ajuste, não criação. */
+  orcamento_id?: string;
+  limite_anterior?: number;
+};
+
 /**
  * Proposta etiquetada por tipo — casa 1:1 com `mensagens.propostas` no banco
  * (`{ id, tipo, dados, status }`). Cada ação que a IA sugere vira uma destas.
@@ -51,7 +99,17 @@ export type Proposta =
   | { tipo: 'transacao'; dados: PropostaLancamento }
   | { tipo: 'aporte'; dados: PropostaAporte }
   | { tipo: 'meta'; dados: PropostaCriarMeta }
-  | { tipo: 'ajuste_meta'; dados: PropostaAjusteMeta };
+  | { tipo: 'ajuste_meta'; dados: PropostaAjusteMeta }
+  | { tipo: 'edicao_transacao'; dados: PropostaEdicaoTransacao }
+  | { tipo: 'exclusao_transacao'; dados: PropostaExclusaoTransacao }
+  | { tipo: 'orcamento'; dados: PropostaOrcamento };
+
+/** Uma proposta dentro de uma bolha do chat, com id estável e status de decisão. */
+export type PropostaChat = {
+  id: string;
+  proposta: Proposta;
+  status: StatusProposta;
+};
 
 /**
  * Uma bolha na conversa. Além dos papéis user/assistant (enviados ao backend),
@@ -62,12 +120,8 @@ export type ChatMessage = {
   id: string;
   role: 'user' | 'assistant' | 'aviso';
   content: string;
-  /** Presente quando o assistente sugere uma ação a confirmar (etiquetada por tipo). */
-  proposta?: Proposta;
-  /** Id da proposta persistida (item do array `mensagens.propostas`). */
-  propostaId?: string;
-  /** Status da proposta depois da decisão do usuário (some os botões). */
-  propostaStatus?: 'confirmada' | 'descartada';
+  /** Ações propostas nesta bolha (0..N), cada uma com seu id e status próprios. */
+  propostas?: PropostaChat[];
 };
 
 /** Só o histórico user/assistant vai ao backend (o system prompt é fixo lá). */
@@ -79,7 +133,7 @@ export type MensagemBackend = {
 /** Contrato da resposta da Edge Function `consultor-ia`. */
 export type RespostaConsultor = {
   reply?: string;
-  /** Ação proposta pela IA (etiquetada por tipo). O campo legado `proposta` é ignorado. */
-  acao?: Proposta;
+  /** Ações propostas pela IA (0..N, etiquetadas por tipo). Campos `acao`/`proposta` são legados. */
+  acoes?: Proposta[];
   erro?: string;
 };

@@ -15,9 +15,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import {
   useAtualizarMeta,
+  useAtualizarOrcamento,
+  useAtualizarTransacao,
   useCriarAporte,
   useCriarMeta,
+  useCriarOrcamento,
   useCriarTransacao,
+  useRemoverTransacao,
 } from '../../lib/hooks';
 import { queryKeys } from '../../lib/query-keys';
 import {
@@ -27,12 +31,13 @@ import {
   obterConversaAtiva,
 } from '../../lib/services/conversas';
 import { atualizarPropostas, inserirMensagem, listarMensagens } from '../../lib/services/mensagens';
-import type { Mensagem, PropostaArmazenada, TipoProposta } from '../../types';
+import type { AtualizarTransacao, Mensagem, PropostaArmazenada, TipoProposta } from '../../types';
 import { cortarPorOrcamento, usoContexto } from './contexto';
 import type {
   ChatMessage,
   MensagemBackend,
   Proposta,
+  PropostaChat,
   RespostaConsultor,
 } from './types';
 
@@ -48,39 +53,39 @@ const TIPOS_PROPOSTA: ReadonlySet<TipoProposta> = new Set([
   'aporte',
   'meta',
   'ajuste_meta',
+  'edicao_transacao',
+  'exclusao_transacao',
+  'orcamento',
 ]);
 
-/** Item persistido do array `mensagens.propostas` → proposta etiquetada da UI. */
-function propostaArmazenadaParaProposta(prop: PropostaArmazenada | undefined): Proposta | undefined {
-  if (!prop || !TIPOS_PROPOSTA.has(prop.tipo)) return undefined;
+/** Item persistido do array `mensagens.propostas` → PropostaChat da UI (ou null se tipo desconhecido). */
+function propostaArmazenadaParaChat(prop: PropostaArmazenada): PropostaChat | null {
+  if (!TIPOS_PROPOSTA.has(prop.tipo)) return null;
   // `dados` é validado no backend por tipo; aqui reconstruímos a união etiquetada.
-  return { tipo: prop.tipo, dados: prop.dados } as Proposta;
+  return { id: prop.id, proposta: { tipo: prop.tipo, dados: prop.dados } as Proposta, status: prop.status };
 }
 
-/** Linha do banco → bolha da UI (a proposta persistida vira `proposta`/`propostaStatus`). */
+/** Linha do banco → bolha da UI (as propostas persistidas viram `propostas[]`). */
 function mensagemParaChat(m: Mensagem): ChatMessage {
-  const prop = m.propostas?.[0];
+  const propostas = (m.propostas ?? [])
+    .map(propostaArmazenadaParaChat)
+    .filter((p): p is PropostaChat => p !== null);
   return {
     id: m.id,
     role: m.papel,
     content: m.conteudo,
-    proposta: propostaArmazenadaParaProposta(prop),
-    propostaId: prop?.id,
-    propostaStatus: prop && prop.status !== 'pendente' ? prop.status : undefined,
+    propostas: propostas.length > 0 ? propostas : undefined,
   };
 }
 
 /** Monta o array `propostas` (JSONB) a persistir para uma bolha do assistente. */
 function propostasDe(msg: ChatMessage): PropostaArmazenada[] {
-  if (!msg.proposta) return [];
-  return [
-    {
-      id: msg.propostaId ?? novoId(),
-      tipo: msg.proposta.tipo,
-      dados: msg.proposta.dados,
-      status: msg.propostaStatus ?? 'pendente',
-    },
-  ];
+  return (msg.propostas ?? []).map((p) => ({
+    id: p.id,
+    tipo: p.proposta.tipo,
+    dados: p.proposta.dados,
+    status: p.status,
+  }));
 }
 
 /** Extrai o histórico user/assistant (ignora avisos locais) para o backend. */
@@ -102,8 +107,8 @@ export type UseConsultor = {
   /** Há conversa em andamento (para habilitar apagar/exportar). */
   temConversa: boolean;
   enviar: (texto: string) => Promise<void>;
-  confirmarProposta: (mensagemId: string) => Promise<void>;
-  descartarProposta: (mensagemId: string) => void;
+  confirmarProposta: (mensagemId: string, propostaId: string) => Promise<void>;
+  descartarProposta: (mensagemId: string, propostaId: string) => void;
   /** Apaga a conversa atual (cascade apaga as mensagens) e recomeça do zero. */
   apagarConversaAtual: () => Promise<void>;
   /** Liga/desliga a permissão da IA de consultar o histórico antigo. */
@@ -116,9 +121,13 @@ export function useConsultor(): UseConsultor {
   const [enviando, setEnviando] = useState(false);
   const [permiteHistorico, setPermiteHistorico] = useState(true);
   const criarTransacao = useCriarTransacao();
+  const atualizarTransacao = useAtualizarTransacao();
+  const removerTransacao = useRemoverTransacao();
   const criarAporte = useCriarAporte();
   const criarMeta = useCriarMeta();
   const atualizarMeta = useAtualizarMeta();
+  const criarOrcamento = useCriarOrcamento();
+  const atualizarOrcamento = useAtualizarOrcamento();
 
   const messagesRef = useRef<ChatMessage[]>(messages);
   const conversaIdRef = useRef<string | null>(null);
@@ -235,12 +244,16 @@ export function useConsultor(): UseConsultor {
           return;
         }
 
+        const propostas: PropostaChat[] = (data.acoes ?? []).map((proposta) => ({
+          id: novoId(),
+          proposta,
+          status: 'pendente' as const,
+        }));
         const msgAssistente: ChatMessage = {
           id: novoId(),
           role: 'assistant',
           content: data.reply?.trim() || 'Certo!',
-          proposta: data.acao,
-          propostaId: data.acao ? novoId() : undefined,
+          propostas: propostas.length > 0 ? propostas : undefined,
         };
         aplicar((a) => [...a, msgAssistente]);
         persistir(msgAssistente);
@@ -300,9 +313,49 @@ export function useConsultor(): UseConsultor {
           await atualizarMeta.mutateAsync({ id: d.meta_id, alteracoes: d.alteracoes });
           return;
         }
+        case 'edicao_transacao': {
+          const d = proposta.dados;
+          const a = d.alteracoes;
+          // Só os campos de escrita (os *_nome são apenas para exibição no card).
+          const alteracoes: AtualizarTransacao = {};
+          if (a.valor !== undefined) alteracoes.valor = a.valor;
+          if (a.descricao !== undefined) alteracoes.descricao = a.descricao;
+          if (a.data !== undefined) alteracoes.data = a.data;
+          if (a.tipo !== undefined) alteracoes.tipo = a.tipo;
+          if (a.categoria_id !== undefined) alteracoes.categoria_id = a.categoria_id;
+          if (a.conta_id !== undefined) alteracoes.conta_id = a.conta_id;
+          await atualizarTransacao.mutateAsync({ id: d.transacao_id, alteracoes });
+          return;
+        }
+        case 'exclusao_transacao': {
+          await removerTransacao.mutateAsync(proposta.dados.transacao_id);
+          return;
+        }
+        case 'orcamento': {
+          const d = proposta.dados;
+          if (d.orcamento_id) {
+            await atualizarOrcamento.mutateAsync({ id: d.orcamento_id, alteracoes: { limite: d.limite } });
+          } else {
+            await criarOrcamento.mutateAsync({
+              categoria_id: d.categoria_id,
+              mes_referencia: d.mes_referencia,
+              limite: d.limite,
+            });
+          }
+          return;
+        }
       }
     },
-    [criarTransacao, criarAporte, criarMeta, atualizarMeta],
+    [
+      criarTransacao,
+      atualizarTransacao,
+      removerTransacao,
+      criarAporte,
+      criarMeta,
+      atualizarMeta,
+      criarOrcamento,
+      atualizarOrcamento,
+    ],
   );
 
   /** Texto do selo/bolha de confirmação por tipo de proposta. */
@@ -316,29 +369,46 @@ export function useConsultor(): UseConsultor {
         return 'Meta criada ✅';
       case 'ajuste_meta':
         return 'Meta atualizada ✅';
+      case 'edicao_transacao':
+        return 'Transação atualizada ✅';
+      case 'exclusao_transacao':
+        return 'Transação excluída ✅';
+      case 'orcamento':
+        return 'Orçamento salvo ✅';
     }
   }, []);
 
-  /** Regrava o status da proposta da mensagem no banco (best-effort). */
-  const persistirStatusProposta = useCallback(
-    (msg: ChatMessage, status: 'confirmada' | 'descartada') => {
-      if (!conversaIdRef.current || !msg.proposta) return;
-      void atualizarPropostas(msg.id, [
-        { id: msg.propostaId ?? novoId(), tipo: msg.proposta.tipo, dados: msg.proposta.dados, status },
-      ]).catch(() => undefined);
+  /**
+   * Atualiza o status de UMA proposta (dentro do array da mensagem) no estado e
+   * regrava o array inteiro no banco (best-effort).
+   */
+  const atualizarStatusProposta = useCallback(
+    (mensagemId: string, propostaId: string, status: 'confirmada' | 'descartada') => {
+      let msgAtualizada: ChatMessage | undefined;
+      aplicar((a) =>
+        a.map((m) => {
+          if (m.id !== mensagemId || !m.propostas) return m;
+          const propostas = m.propostas.map((p) => (p.id === propostaId ? { ...p, status } : p));
+          msgAtualizada = { ...m, propostas };
+          return msgAtualizada;
+        }),
+      );
+      if (conversaIdRef.current && msgAtualizada) {
+        void atualizarPropostas(mensagemId, propostasDe(msgAtualizada)).catch(() => undefined);
+      }
     },
-    [],
+    [aplicar],
   );
 
   const confirmarProposta = useCallback(
-    async (mensagemId: string) => {
-      const alvo = messagesRef.current.find((m) => m.id === mensagemId);
-      if (!alvo?.proposta || alvo.propostaStatus) return;
+    async (mensagemId: string, propostaId: string) => {
+      const msg = messagesRef.current.find((m) => m.id === mensagemId);
+      const alvo = msg?.propostas?.find((p) => p.id === propostaId);
+      if (!alvo || alvo.status !== 'pendente') return;
 
       try {
         await gravar(alvo.proposta);
-        aplicar((a) => a.map((m) => (m.id === mensagemId ? { ...m, propostaStatus: 'confirmada' } : m)));
-        persistirStatusProposta(alvo, 'confirmada');
+        atualizarStatusProposta(mensagemId, propostaId, 'confirmada');
         const confirmacao: ChatMessage = {
           id: novoId(),
           role: 'assistant',
@@ -353,19 +423,17 @@ export function useConsultor(): UseConsultor {
         ]);
       }
     },
-    [aplicar, gravar, persistir, persistirStatusProposta, textoConfirmacao],
+    [aplicar, gravar, persistir, atualizarStatusProposta, textoConfirmacao],
   );
 
   const descartarProposta = useCallback(
-    (mensagemId: string) => {
-      const alvo = messagesRef.current.find((m) => m.id === mensagemId);
-      if (!alvo || alvo.propostaStatus) return;
-      aplicar((a) =>
-        a.map((m) => (m.id === mensagemId && !m.propostaStatus ? { ...m, propostaStatus: 'descartada' } : m)),
-      );
-      persistirStatusProposta(alvo, 'descartada');
+    (mensagemId: string, propostaId: string) => {
+      const msg = messagesRef.current.find((m) => m.id === mensagemId);
+      const alvo = msg?.propostas?.find((p) => p.id === propostaId);
+      if (!alvo || alvo.status !== 'pendente') return;
+      atualizarStatusProposta(mensagemId, propostaId, 'descartada');
     },
-    [aplicar, persistirStatusProposta],
+    [atualizarStatusProposta],
   );
 
   const apagarConversaAtual = useCallback(async () => {
