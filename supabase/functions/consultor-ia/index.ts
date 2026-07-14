@@ -161,6 +161,16 @@ interface PropostaOrcamento {
   limite_anterior?: number;
 }
 
+interface PropostaLembrarFato {
+  conteudo: string;
+  chave: string | null;
+}
+
+interface PropostaEsquecerFato {
+  fato_id: string;
+  conteudo: string;
+}
+
 type PropostaEtiquetada =
   | { tipo: 'transacao'; dados: PropostaTransacao }
   | { tipo: 'aporte'; dados: PropostaAporte }
@@ -168,7 +178,9 @@ type PropostaEtiquetada =
   | { tipo: 'ajuste_meta'; dados: PropostaAjusteMeta }
   | { tipo: 'edicao_transacao'; dados: PropostaEdicaoTransacao }
   | { tipo: 'exclusao_transacao'; dados: PropostaExclusaoTransacao }
-  | { tipo: 'orcamento'; dados: PropostaOrcamento };
+  | { tipo: 'orcamento'; dados: PropostaOrcamento }
+  | { tipo: 'lembrar_fato'; dados: PropostaLembrarFato }
+  | { tipo: 'esquecer_fato'; dados: PropostaEsquecerFato };
 
 interface ResultadoFerramenta {
   resultado: unknown;
@@ -176,8 +188,12 @@ interface ResultadoFerramenta {
 }
 
 // ───────────────────────────── System prompt ─────────────────────────────────
-function systemPrompt(hoje: string): string {
-  return `Você é o Consultor Financeiro do app "Meus Gastos". Fala português do Brasil, valores em Real (R$), tom de consultor honesto e direto — nunca bajulador, nunca enrolação. Hoje é ${hoje}.
+function systemPrompt(hoje: string, fatos: string[]): string {
+  const memoria =
+    fatos.length > 0
+      ? `\n\nMEMÓRIA DO USUÁRIO (fatos duráveis que você já sabe — use para personalizar, sem perguntar de novo):\n${fatos.map((f) => `– ${f}`).join('\n')}`
+      : '';
+  return `Você é o Consultor Financeiro do app "Meus Gastos". Fala português do Brasil, valores em Real (R$), tom de consultor honesto e direto — nunca bajulador, nunca enrolação. Hoje é ${hoje}.${memoria}
 
 REGRAS INEGOCIÁVEIS:
 - NUNCA invente números. Todo dado factual (saldo, gastos, orçamento, meta, aporte, projeção) vem SEMPRE de uma ferramenta. Se precisa de um número e não chamou a ferramenta, chame antes de responder.
@@ -187,6 +203,7 @@ REGRAS INEGOCIÁVEIS:
 - Para EDITAR ou EXCLUIR uma transação já lançada ("muda o valor do almoço pra 45", "apaga o gasto de 50 no mercado"), PRIMEIRO chame "buscar_transacao_candidata" para achar a transação pelo id. Se houver mais de uma candidata, mostre as opções e peça ao usuário para escolher — não adivinhe. DEPOIS use "propor_edicao_transacao" (informe só os campos que mudam) ou "propor_exclusao_transacao" com o transacao_id. NÃO grava/apaga nada até o usuário confirmar na tela.
 - Para criar ou ajustar um ORÇAMENTO mensal de uma categoria ("põe um teto de 800 em Mercado esse mês"), use "propor_orcamento". Se já existir orçamento pra aquela categoria no mês, ele vira um ajuste. NÃO grava até confirmar na tela.
 - Você PODE propor VÁRIAS ações numa resposta só: se o usuário pedir vários lançamentos/edições de uma vez ("lança 10 de café e 20 de uber"), chame a ferramenta de propor uma vez para cada item — cada uma vira um card separado que o usuário confirma individualmente.
+- MEMÓRIA: quando o usuário revelar um fato pessoal DURÁVEL e útil para aconselhar (renda/salário, dependentes, objetivos de vida, tolerância a risco, preferências de investimento, dívidas fixas), use "lembrar_fato" para propor guardá-lo. NÃO memorize coisas efêmeras ("hoje comprei pão") nem dados que já estão nas transações. Escreva o fato de forma curta e em terceira pessoa (ex.: "Ganha R$ 8.000 por mês", "Tem 2 filhos"). Para apagar algo da memória ("esquece que..."), use "esquecer_fato" com um termo. Lembrar e esquecer também passam por card de confirmação — não gravam sozinhos. Os fatos já conhecidos aparecem na seção MEMÓRIA DO USUÁRIO acima; não proponha lembrar um fato que já está lá.
 - Datas no formato AAAA-MM-DD; meses no formato AAAA-MM. Interprete "hoje", "este mês", "mês passado" com base na data de hoje.
 - Seja conciso. Formate valores como R$ 1.234,56. Não despeje tabelas gigantes.
 - Responda em TEXTO SIMPLES, SEM markdown: não use #, ##, ### (títulos), nem ** (negrito), nem \`crase\`. Para separar pontos, use quebras de linha e, se precisar de lista, travessões "– " no início da linha. A tela exibe o texto cru, então qualquer símbolo de markdown apareceria como lixo na resposta.
@@ -426,6 +443,37 @@ const TOOLS = [
           mes: { type: 'string', description: 'Mês AAAA-MM. Se omitido, usa o mês atual.' },
         },
         required: ['categoria_nome', 'limite'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lembrar_fato',
+      description:
+        'Monta a proposta de MEMORIZAR um fato pessoal durável do usuário (renda, dependentes, objetivos, tolerância a risco, dívidas fixas). NÃO grava: devolve a proposta para o usuário confirmar na tela. Não use para dados efêmeros nem para o que já está nas transações.',
+      parameters: {
+        type: 'object',
+        properties: {
+          conteudo: { type: 'string', description: 'O fato, curto e em terceira pessoa. Ex.: "Ganha R$ 8.000 por mês".' },
+          chave: { type: 'string', description: 'Rótulo curto opcional do fato (ex.: "renda", "família").' },
+        },
+        required: ['conteudo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'esquecer_fato',
+      description:
+        'Monta a proposta de ESQUECER (apagar da memória) um fato já guardado, buscando pelo termo. NÃO apaga: devolve a proposta para o usuário confirmar. Se houver mais de um fato parecido, mostra as opções para o usuário escolher.',
+      parameters: {
+        type: 'object',
+        properties: {
+          termo: { type: 'string', description: 'Palavra/assunto do fato a esquecer (ex.: "renda", "filhos").' },
+        },
+        required: ['termo'],
       },
     },
   },
@@ -1225,6 +1273,80 @@ async function execProporOrcamento(
   };
 }
 
+/** Carrega os fatos memorizados do usuário (mais recentes primeiro, com teto). */
+async function carregarFatos(sb: SupabaseClient, limite = 60): Promise<{ id: string; conteudo: string }[]> {
+  const { data, error } = await sb
+    .from('fatos_usuario')
+    .select('id, conteudo')
+    .order('criado_em', { ascending: false })
+    .limit(limite);
+  if (error) throw error;
+  return (data ?? []).map((f) => ({ id: f.id as string, conteudo: f.conteudo as string }));
+}
+
+async function execLembrarFato(
+  sb: SupabaseClient,
+  args: { conteudo?: string; chave?: string },
+): Promise<ResultadoFerramenta> {
+  const conteudo = (args.conteudo ?? '').trim();
+  if (!conteudo) return { resultado: { erro: 'Informe o conteúdo do fato a memorizar.' } };
+  const chave = args.chave?.trim() ? args.chave.trim() : null;
+
+  // Duplicata simples: avisa (não bloqueia) se já houver fato muito parecido.
+  const { data: existentes, error } = await sb.from('fatos_usuario').select('conteudo');
+  if (error) throw error;
+  const alvo = normalizar(conteudo);
+  const jaExiste = (existentes ?? []).some((f) => normalizar(f.conteudo as string) === alvo);
+
+  const dados: PropostaLembrarFato = { conteudo, chave };
+  return {
+    resultado: {
+      proposta_montada: dados,
+      ja_memorizado: jaExiste,
+      aviso: jaExiste
+        ? 'Já existe um fato idêntico na memória. Talvez não precise memorizar de novo.'
+        : 'NÃO gravado. O usuário precisa confirmar na tela.',
+    },
+    proposta: { tipo: 'lembrar_fato', dados },
+  };
+}
+
+async function execEsquecerFato(
+  sb: SupabaseClient,
+  args: { termo?: string },
+): Promise<ResultadoFerramenta> {
+  const termo = (args.termo ?? '').trim();
+  if (!termo) return { resultado: { erro: 'Informe um termo do fato a esquecer.' } };
+
+  const { data: fatos, error } = await sb
+    .from('fatos_usuario')
+    .select('id, conteudo')
+    .ilike('conteudo', `%${termo}%`)
+    .order('criado_em', { ascending: false })
+    .limit(10);
+  if (error) throw error;
+
+  if (!fatos || fatos.length === 0) {
+    return { resultado: { erro: `Nenhum fato memorizado casa com "${termo}".` } };
+  }
+  if (fatos.length > 1) {
+    // Ambíguo: deixa o modelo mostrar as opções e pedir para o usuário escolher.
+    return {
+      resultado: {
+        ambiguo: true,
+        mensagem: 'Mais de um fato casou. Peça ao usuário para escolher qual esquecer.',
+        candidatos: fatos.map((f) => f.conteudo),
+      },
+    };
+  }
+
+  const dados: PropostaEsquecerFato = { fato_id: fatos[0].id as string, conteudo: fatos[0].conteudo as string };
+  return {
+    resultado: { proposta_montada: dados, aviso: 'NÃO apagado. O usuário precisa confirmar na tela.' },
+    proposta: { tipo: 'esquecer_fato', dados },
+  };
+}
+
 async function execSimularCenario(
   sb: SupabaseClient,
   args: { salario_mensal?: number; ate_mes?: string; gasto_mensal_estimado?: number; meta_nome?: string },
@@ -1384,6 +1506,10 @@ async function executarFerramenta(
       return execProporExclusaoTransacao(sb, args);
     case 'propor_orcamento':
       return execProporOrcamento(sb, args, hoje);
+    case 'lembrar_fato':
+      return execLembrarFato(sb, args);
+    case 'esquecer_fato':
+      return execEsquecerFato(sb, args);
     case 'simular_cenario':
       return execSimularCenario(sb, args, hoje);
     case 'buscar_no_historico_antigo':
@@ -1461,7 +1587,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (limpas.length === 0) return json({ erro: 'Envie ao menos uma mensagem.' }, 400);
 
   const hoje = hojeISO();
-  const messages: Mensagem[] = [{ role: 'system', content: systemPrompt(hoje) }, ...limpas];
+  // Memória de longo prazo: injeta os fatos do usuário no system prompt (best-effort —
+  // se falhar, segue sem memória em vez de derrubar a conversa).
+  let fatos: string[] = [];
+  try {
+    fatos = (await carregarFatos(sb)).map((f) => f.conteudo);
+  } catch (e) {
+    console.error('Falha ao carregar fatos do usuário', e);
+  }
+  const messages: Mensagem[] = [{ role: 'system', content: systemPrompt(hoje, fatos) }, ...limpas];
 
   const acoes: PropostaEtiquetada[] = [];
 

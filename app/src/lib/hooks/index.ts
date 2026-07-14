@@ -6,4 +6,5 @@ export * from './useTransacoes';
 export * from './useOrcamentos';
 export * from './useMetas';
 export * from './useAportes';
+export * from './useFatos';
 export * from './useAuth';

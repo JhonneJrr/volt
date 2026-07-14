@@ -169,6 +169,19 @@ create table if not exists public.mensagens (
 comment on column public.mensagens.propostas is
   'Array de propostas desta mensagem (0..N). Cada item: {id, tipo, dados, status}.';
 
+-- Consultor IA — memória de longo prazo (fatos pessoais duráveis do usuário).
+create table if not exists public.fatos_usuario (
+  id            uuid primary key default gen_random_uuid(),
+  usuario_id    uuid not null references auth.users (id) on delete cascade,
+  conteudo      text not null,
+  chave         text,               -- rótulo curto opcional (ex.: "renda", "família")
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.fatos_usuario is
+  'Memória de longo prazo do Consultor IA: fatos pessoais duráveis, injetados no '
+  'system prompt a cada conversa. Escrita passa por confirmação.';
+
 -- ───────────────── DEFAULT usuario_id = auth.uid() (dono da sessão) ──────────
 -- O app omite `usuario_id` no insert (campo gerado). O RLS só verifica, não
 -- preenche — sem este default, todo insert violaria a policy (42501).
@@ -180,6 +193,7 @@ alter table public.metas      alter column usuario_id set default auth.uid();
 alter table public.aportes    alter column usuario_id set default auth.uid();
 alter table public.conversas  alter column usuario_id set default auth.uid();
 alter table public.mensagens  alter column usuario_id set default auth.uid();
+alter table public.fatos_usuario alter column usuario_id set default auth.uid();
 
 -- ──────────────────────────────── ÍNDICES ───────────────────────────────────
 create index if not exists idx_contas_usuario         on public.contas (usuario_id);
@@ -202,6 +216,7 @@ create unique index if not exists uq_conversas_usuario_ativa
   on public.conversas (usuario_id) where not arquivada;
 create index if not exists idx_mensagens_conversa on public.mensagens (conversa_id, criado_em);
 create index if not exists idx_conversas_usuario  on public.conversas (usuario_id, ultima_mensagem_em desc);
+create index if not exists idx_fatos_usuario      on public.fatos_usuario (usuario_id, criado_em desc);
 
 -- ─────────────────────── TRIGGER: atualizado_em = now() ──────────────────────
 create or replace function public.set_atualizado_em()
@@ -218,7 +233,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['perfis', 'contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens']
+  foreach t in array array['perfis', 'contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens', 'fatos_usuario']
   loop
     execute format('drop trigger if exists trg_atualizado_em on public.%I;', t);
     execute format(
@@ -237,6 +252,7 @@ alter table public.metas      enable row level security;
 alter table public.aportes    enable row level security;
 alter table public.conversas  enable row level security;
 alter table public.mensagens  enable row level security;
+alter table public.fatos_usuario enable row level security;
 
 -- perfis (id = auth.uid())
 drop policy if exists perfis_select on public.perfis;
@@ -251,7 +267,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens']
+  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens', 'fatos_usuario']
   loop
     execute format('drop policy if exists %I_select on public.%I;', t, t);
     execute format('create policy %I_select on public.%I for select using (usuario_id = auth.uid());', t, t);

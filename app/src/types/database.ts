@@ -2,6 +2,7 @@ import type { AtualizarAporte, Aporte, NovoAporte } from './aporte';
 import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
 import type { AtualizarConta, Conta, NovaConta } from './conta';
 import type { AtualizarConversa, Conversa, NovaConversa } from './conversa';
+import type { AtualizarFato, Fato, NovoFato } from './fato';
 import type { AtualizarMensagem, Mensagem, NovaMensagem } from './mensagem';
 import type { AtualizarMeta, Meta, NovaMeta } from './meta';
 import type { AtualizarOrcamento, NovoOrcamento, Orcamento } from './orcamento';
@@ -74,6 +75,12 @@ export interface Database {
         Row: Mensagem;
         Insert: NovaMensagem;
         Update: AtualizarMensagem;
+        Relationships: [];
+      };
+      fatos_usuario: {
+        Row: Fato;
+        Insert: NovoFato;
+        Update: AtualizarFato;
         Relationships: [];
       };
     };

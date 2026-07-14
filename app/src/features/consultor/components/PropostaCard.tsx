@@ -8,8 +8,10 @@ import type {
   PropostaAporte,
   PropostaCriarMeta,
   PropostaEdicaoTransacao,
+  PropostaEsquecerFato,
   PropostaExclusaoTransacao,
   PropostaLancamento,
+  PropostaLembrarFato,
   PropostaOrcamento,
 } from '../types';
 
@@ -43,6 +45,8 @@ const TITULO: Record<Proposta['tipo'], string> = {
   edicao_transacao: 'Confirmar edição?',
   exclusao_transacao: 'Confirmar exclusão?',
   orcamento: 'Confirmar orçamento?',
+  lembrar_fato: 'Memorizar isto?',
+  esquecer_fato: 'Esquecer isto?',
 };
 
 /** Texto do selo verde após confirmar, por tipo. */
@@ -54,6 +58,8 @@ const SELO_CONFIRMADA: Record<Proposta['tipo'], string> = {
   edicao_transacao: 'Transação atualizada ✅',
   exclusao_transacao: 'Transação excluída ✅',
   orcamento: 'Orçamento salvo ✅',
+  lembrar_fato: 'Memória salva 🧠',
+  esquecer_fato: 'Memória removida 🗑️',
 };
 
 /** Um "chip" do corpo do card: rótulo acessível + valor. */
@@ -270,6 +276,28 @@ function CorpoOrcamento({ dados }: { dados: PropostaOrcamento }) {
   );
 }
 
+function CorpoLembrarFato({ dados }: { dados: PropostaLembrarFato }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-sm font-medium text-text-primary">{dados.conteudo}</p>
+      {dados.chave ? (
+        <span className="w-fit rounded-pill bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-strong">
+          {dados.chave}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function CorpoEsquecerFato({ dados }: { dados: PropostaEsquecerFato }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-sm font-medium text-text-primary">{dados.conteudo}</p>
+      <p className="text-xs text-negative">A IA vai apagar isto da memória e não poderá desfazer.</p>
+    </div>
+  );
+}
+
 function CorpoProposta({ proposta }: { proposta: Proposta }) {
   switch (proposta.tipo) {
     case 'transacao':
@@ -286,6 +314,10 @@ function CorpoProposta({ proposta }: { proposta: Proposta }) {
       return <CorpoExclusaoTransacao dados={proposta.dados} />;
     case 'orcamento':
       return <CorpoOrcamento dados={proposta.dados} />;
+    case 'lembrar_fato':
+      return <CorpoLembrarFato dados={proposta.dados} />;
+    case 'esquecer_fato':
+      return <CorpoEsquecerFato dados={proposta.dados} />;
   }
 }
 
@@ -304,7 +336,8 @@ export function PropostaCard({
   ocupado,
 }: PropostaCardProps) {
   const decidido = status !== undefined;
-  const destrutivo = proposta.tipo === 'exclusao_transacao';
+  const destrutivo = proposta.tipo === 'exclusao_transacao' || proposta.tipo === 'esquecer_fato';
+  const rotuloDestrutivo = proposta.tipo === 'esquecer_fato' ? 'Esquecer' : 'Excluir';
 
   return (
     <GlassCard strong padding="sm" className="mt-2 flex flex-col gap-3" aria-label="Proposta de ação">
@@ -339,7 +372,7 @@ export function PropostaCard({
                 'disabled:pointer-events-none disabled:opacity-50',
               )}
             >
-              Excluir
+              {rotuloDestrutivo}
             </button>
           ) : (
             <Button size="sm" onClick={onConfirmar} disabled={ocupado}>

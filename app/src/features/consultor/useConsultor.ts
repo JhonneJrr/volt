@@ -18,9 +18,11 @@ import {
   useAtualizarOrcamento,
   useAtualizarTransacao,
   useCriarAporte,
+  useCriarFato,
   useCriarMeta,
   useCriarOrcamento,
   useCriarTransacao,
+  useRemoverFato,
   useRemoverTransacao,
 } from '../../lib/hooks';
 import { queryKeys } from '../../lib/query-keys';
@@ -128,6 +130,8 @@ export function useConsultor(): UseConsultor {
   const atualizarMeta = useAtualizarMeta();
   const criarOrcamento = useCriarOrcamento();
   const atualizarOrcamento = useAtualizarOrcamento();
+  const criarFato = useCriarFato();
+  const removerFato = useRemoverFato();
 
   const messagesRef = useRef<ChatMessage[]>(messages);
   const conversaIdRef = useRef<string | null>(null);
@@ -344,6 +348,15 @@ export function useConsultor(): UseConsultor {
           }
           return;
         }
+        case 'lembrar_fato': {
+          const d = proposta.dados;
+          await criarFato.mutateAsync({ conteudo: d.conteudo, chave: d.chave });
+          return;
+        }
+        case 'esquecer_fato': {
+          await removerFato.mutateAsync(proposta.dados.fato_id);
+          return;
+        }
       }
     },
     [
@@ -355,6 +368,8 @@ export function useConsultor(): UseConsultor {
       atualizarMeta,
       criarOrcamento,
       atualizarOrcamento,
+      criarFato,
+      removerFato,
     ],
   );
 
@@ -375,6 +390,10 @@ export function useConsultor(): UseConsultor {
         return 'Transação excluída ✅';
       case 'orcamento':
         return 'Orçamento salvo ✅';
+      case 'lembrar_fato':
+        return 'Memória salva 🧠';
+      case 'esquecer_fato':
+        return 'Memória removida 🗑️';
     }
   }, []);
 

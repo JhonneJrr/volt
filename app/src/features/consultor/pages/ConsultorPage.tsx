@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, History, Trash2 } from 'lucide-react';
+import { Brain, Download, History, Trash2 } from 'lucide-react';
 import { cn } from '../../../components/ui';
 import { hojeLocalISO } from '../../../lib/format';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
@@ -7,6 +7,7 @@ import { useConsultor } from '../useConsultor';
 import { conversaParaMarkdown, baixarArquivo } from '../exportar';
 import { Composer } from '../components/Composer';
 import { Digitando } from '../components/Digitando';
+import { MemoriasDialog } from '../components/MemoriasDialog';
 import { MensagemBolha } from '../components/MensagemBolha';
 import { TelaInicial } from '../components/TelaInicial';
 
@@ -69,6 +70,7 @@ export function ConsultorPage() {
 
   const fimRef = useRef<HTMLDivElement>(null);
   const [confirmarApagar, setConfirmarApagar] = useState(false);
+  const [memoriasAberto, setMemoriasAberto] = useState(false);
   const vazio = messages.length === 0;
   const contextoPct = Math.round(usoContexto * 100);
   const contextoCheio = usoContexto >= 1;
@@ -112,6 +114,9 @@ export function ConsultorPage() {
               <History size={15} strokeWidth={2} aria-hidden />
               Histórico
             </button>
+            <BotaoIcone label="Memórias do consultor" onClick={() => setMemoriasAberto(true)}>
+              <Brain size={18} strokeWidth={2} aria-hidden />
+            </BotaoIcone>
             <BotaoIcone label="Exportar conversa (.md)" onClick={exportar} disabled={vazio}>
               <Download size={18} strokeWidth={2} aria-hidden />
             </BotaoIcone>
@@ -180,6 +185,8 @@ export function ConsultorPage() {
       <div className="shrink-0 pt-1">
         <Composer onEnviar={enviar} desabilitado={enviando} />
       </div>
+
+      <MemoriasDialog open={memoriasAberto} onClose={() => setMemoriasAberto(false)} />
 
       <ConfirmDialog
         open={confirmarApagar}

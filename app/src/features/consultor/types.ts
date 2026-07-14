@@ -91,6 +91,18 @@ export type PropostaOrcamento = {
   limite_anterior?: number;
 };
 
+/** Proposta de memorizar um fato pessoal durável (memória de longo prazo). */
+export type PropostaLembrarFato = {
+  conteudo: string;
+  chave: string | null;
+};
+
+/** Proposta de esquecer (apagar) um fato já memorizado. */
+export type PropostaEsquecerFato = {
+  fato_id: string;
+  conteudo: string;
+};
+
 /**
  * Proposta etiquetada por tipo — casa 1:1 com `mensagens.propostas` no banco
  * (`{ id, tipo, dados, status }`). Cada ação que a IA sugere vira uma destas.
@@ -102,7 +114,9 @@ export type Proposta =
   | { tipo: 'ajuste_meta'; dados: PropostaAjusteMeta }
   | { tipo: 'edicao_transacao'; dados: PropostaEdicaoTransacao }
   | { tipo: 'exclusao_transacao'; dados: PropostaExclusaoTransacao }
-  | { tipo: 'orcamento'; dados: PropostaOrcamento };
+  | { tipo: 'orcamento'; dados: PropostaOrcamento }
+  | { tipo: 'lembrar_fato'; dados: PropostaLembrarFato }
+  | { tipo: 'esquecer_fato'; dados: PropostaEsquecerFato };
 
 /** Uma proposta dentro de uma bolha do chat, com id estável e status de decisão. */
 export type PropostaChat = {

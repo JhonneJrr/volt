@@ -10,7 +10,9 @@ export type TipoProposta =
   | 'ajuste_meta'
   | 'edicao_transacao'
   | 'exclusao_transacao'
-  | 'orcamento';
+  | 'orcamento'
+  | 'lembrar_fato'
+  | 'esquecer_fato';
 
 export type StatusProposta = 'pendente' | 'confirmada' | 'descartada';
 

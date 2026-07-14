@@ -60,6 +60,10 @@ function resumoProposta(p: Proposta): string {
       const acao = d.orcamento_id ? 'Ajustar' : 'Criar';
       return `${acao} orçamento de ${d.categoria_nome} (${d.mes_referencia}) → ${formatBRL(d.limite)}`;
     }
+    case 'lembrar_fato':
+      return `Memorizar: ${p.dados.conteudo}`;
+    case 'esquecer_fato':
+      return `Esquecer: ${p.dados.conteudo}`;
   }
 }
 

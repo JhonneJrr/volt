@@ -38,4 +38,8 @@ export const queryKeys = {
     all: ['mensagens'] as const,
     lista: (conversaId: string) => [...queryKeys.mensagens.all, 'lista', conversaId] as const,
   },
+  fatos: {
+    all: ['fatos'] as const,
+    lista: () => [...queryKeys.fatos.all, 'lista'] as const,
+  },
 } as const;
