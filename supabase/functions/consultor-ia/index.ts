@@ -17,19 +17,17 @@
 // RESPONSE (JSON, sempre HTTP 200 salvo erro de infra):
 //   {
 //     "reply": string,              // texto final do consultor (pt-BR, R$)
-//     "proposta"?: {                // presente SÓ quando a IA usou `propor_transacao`
-//       "tipo": "entrada" | "saida",
-//       "valor": number,
-//       "descricao": string,
-//       "categoria_id": string,
-//       "categoria_nome": string,
-//       "conta_id": string,
-//       "data": string             // YYYY-MM-DD
+//     "acao"?: {                    // presente SÓ quando a IA propôs uma ação; etiquetada por tipo:
+//       "tipo": "transacao" | "aporte" | "meta" | "ajuste_meta",
+//       "dados": { ... }            // formato depende do tipo (ver PropostaEtiquetada abaixo)
 //     },
+//     "proposta"?: { ... },         // LEGADO: só transação, formato plano. Mantido por compat com o
+//                                   // frontend antigo durante o rollout da Fase 2 (o front novo lê `acao`).
+//                                   // Remover quando o frontend novo estiver 100% em produção.
 //     "erro"?: string               // mensagem amigável (rate limit / falha); app mostra sem quebrar
 //   }
-//   - A gravação da transação NÃO acontece aqui: `proposta` é um rascunho que o app
-//     mostra como card de confirmação; o INSERT real ocorre no app após o usuário confirmar.
+//   - A gravação NÃO acontece aqui: `acao` é um rascunho que o app mostra como card de
+//     confirmação; o INSERT/UPDATE real ocorre no app após o usuário confirmar.
 //
 // ── SEGURANÇA ──
 //   - `GITHUB_MODELS_TOKEN` vem de Deno.env (secret da function). NUNCA no código do app.
@@ -73,7 +71,11 @@ interface Mensagem {
   tool_call_id?: string;
 }
 
-interface Proposta {
+// ── Propostas etiquetadas por tipo ────────────────────────────────────────────
+// Toda ação da IA (nunca gravada aqui) vira uma proposta { tipo, dados } que o app
+// mostra num card de confirmação. O formato casa 1:1 com `mensagens.propostas` no
+// banco (array JSONB de { id, tipo, dados, status }), então persiste sem conversão.
+interface PropostaTransacao {
   tipo: 'entrada' | 'saida';
   valor: number;
   descricao: string;
@@ -83,9 +85,45 @@ interface Proposta {
   data: string;
 }
 
+interface PropostaAporte {
+  meta_id: string;
+  meta_nome: string;
+  valor: number;
+  data: string;
+  observacao: string | null;
+}
+
+interface PropostaMeta {
+  nome: string;
+  valor_alvo: number;
+  prazo: string | null;
+}
+
+type StatusMeta = 'ativa' | 'concluida' | 'arquivada';
+
+interface CamposMeta {
+  nome: string;
+  valor_alvo: number;
+  prazo: string | null;
+  status: StatusMeta;
+}
+
+interface PropostaAjusteMeta {
+  meta_id: string;
+  meta_nome: string;
+  alteracoes: Partial<CamposMeta>;
+  atual: CamposMeta;
+}
+
+type PropostaEtiquetada =
+  | { tipo: 'transacao'; dados: PropostaTransacao }
+  | { tipo: 'aporte'; dados: PropostaAporte }
+  | { tipo: 'meta'; dados: PropostaMeta }
+  | { tipo: 'ajuste_meta'; dados: PropostaAjusteMeta };
+
 interface ResultadoFerramenta {
   resultado: unknown;
-  proposta?: Proposta;
+  proposta?: PropostaEtiquetada;
 }
 
 // ───────────────────────────── System prompt ─────────────────────────────────
@@ -96,6 +134,7 @@ REGRAS INEGOCIÁVEIS:
 - NUNCA invente números. Todo dado factual (saldo, gastos, orçamento, meta, aporte, projeção) vem SEMPRE de uma ferramenta. Se precisa de um número e não chamou a ferramenta, chame antes de responder.
 - Para mapear o nome de uma categoria a um id, use "consultar_categorias" quando tiver dúvida.
 - Para LANÇAR uma transação a partir de linguagem natural ("gastei 50 no mercado hoje"), use "propor_transacao". Isso NÃO grava nada: apenas monta uma proposta que o usuário vai confirmar na tela. Confirme os dados em texto e deixe claro que ele precisa confirmar.
+- Para AGIR sobre metas por linguagem natural, use: "propor_aporte" (guardar/depositar numa meta: "guarda 200 na viagem"), "propor_meta" (criar meta: "cria uma meta reserva de 5000 até dezembro") e "propor_ajuste_meta" (mudar valor-alvo, prazo, nome, ou concluir/arquivar/reativar: "muda o alvo da reserva pra 6000", "marca a viagem como concluída"). Em "propor_ajuste_meta", informe SÓ os campos que mudam. Todas essas ações são iguais à transação: NÃO gravam nada — montam uma proposta que o usuário confirma na tela. Confirme os dados em texto e peça a confirmação. Se estiver em dúvida sobre qual meta é, chame "consultar_metas" antes.
 - Datas no formato AAAA-MM-DD; meses no formato AAAA-MM. Interprete "hoje", "este mês", "mês passado" com base na data de hoje.
 - Seja conciso. Formate valores como R$ 1.234,56. Não despeje tabelas gigantes.
 - Responda em TEXTO SIMPLES, SEM markdown: não use #, ##, ### (títulos), nem ** (negrito), nem \`crase\`. Para separar pontos, use quebras de linha e, se precisar de lista, travessões "– " no início da linha. A tela exibe o texto cru, então qualquer símbolo de markdown apareceria como lixo na resposta.
@@ -206,6 +245,64 @@ const TOOLS = [
           data: { type: 'string', description: 'Data AAAA-MM-DD. Se omitida, usa hoje.' },
         },
         required: ['tipo', 'valor', 'descricao'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propor_aporte',
+      description:
+        'Monta a proposta de um APORTE (depósito) numa meta existente a partir de linguagem natural ("guarda 200 na viagem"). NÃO grava: resolve a meta pelo nome e devolve a proposta para o usuário confirmar na tela.',
+      parameters: {
+        type: 'object',
+        properties: {
+          meta_nome: { type: 'string', description: 'Nome da meta que vai receber o aporte (deve existir).' },
+          valor: { type: 'number', description: 'Valor do aporte em reais, positivo. Ex.: 200 para R$ 200,00.' },
+          data: { type: 'string', description: 'Data AAAA-MM-DD. Se omitida, usa hoje.' },
+          observacao: { type: 'string', description: 'Observação curta do aporte (opcional).' },
+        },
+        required: ['meta_nome', 'valor'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propor_meta',
+      description:
+        'Monta a proposta de CRIAR uma nova meta de poupança a partir de linguagem natural ("cria uma meta reserva de 5000 até dezembro"). NÃO grava: devolve a proposta para o usuário confirmar na tela.',
+      parameters: {
+        type: 'object',
+        properties: {
+          nome: { type: 'string', description: 'Nome da meta (ex.: "Reserva de emergência").' },
+          valor_alvo: { type: 'number', description: 'Valor-alvo em reais, positivo.' },
+          prazo: { type: 'string', description: 'Prazo AAAA-MM-DD (opcional). Interprete "até dezembro" como o último dia do mês.' },
+        },
+        required: ['nome', 'valor_alvo'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propor_ajuste_meta',
+      description:
+        'Monta a proposta de AJUSTAR uma meta existente: renomear, mudar valor-alvo, mudar prazo, ou mudar status (concluir/arquivar/reativar). Informe SÓ os campos que mudam. NÃO grava: devolve a proposta para o usuário confirmar na tela.',
+      parameters: {
+        type: 'object',
+        properties: {
+          meta_nome: { type: 'string', description: 'Nome atual da meta a ajustar (deve existir).' },
+          novo_nome: { type: 'string', description: 'Novo nome (opcional).' },
+          novo_valor_alvo: { type: 'number', description: 'Novo valor-alvo em reais, positivo (opcional).' },
+          novo_prazo: { type: 'string', description: 'Novo prazo AAAA-MM-DD, ou string vazia para remover o prazo (opcional).' },
+          novo_status: {
+            type: 'string',
+            enum: ['ativa', 'concluida', 'arquivada'],
+            description: 'Novo status. "concluida" = concluir a meta; "arquivada" = arquivar; "ativa" = reativar.',
+          },
+        },
+        required: ['meta_nome'],
       },
     },
   },
@@ -489,13 +586,22 @@ async function execConsultarMetas(sb: SupabaseClient): Promise<ResultadoFerramen
 async function resolverMeta(
   sb: SupabaseClient,
   metaNome: string,
-): Promise<{ id: string; nome: string; valor_alvo: number; prazo: string | null } | { erro: string; disponiveis: string[] }> {
-  const { data: metas, error } = await sb.from('metas').select('id, nome, valor_alvo, prazo');
+): Promise<
+  | { id: string; nome: string; valor_alvo: number; prazo: string | null; status: StatusMeta }
+  | { erro: string; disponiveis: string[] }
+> {
+  const { data: metas, error } = await sb.from('metas').select('id, nome, valor_alvo, prazo, status');
   if (error) throw error;
   const alvo = normalizar(metaNome);
   const achou = (metas ?? []).find((m) => normalizar(m.nome) === alvo);
   if (!achou) return { erro: `Meta "${metaNome}" não encontrada.`, disponiveis: (metas ?? []).map((m) => m.nome) };
-  return { id: achou.id, nome: achou.nome, valor_alvo: Number(achou.valor_alvo), prazo: achou.prazo };
+  return {
+    id: achou.id,
+    nome: achou.nome,
+    valor_alvo: Number(achou.valor_alvo),
+    prazo: achou.prazo,
+    status: achou.status as StatusMeta,
+  };
 }
 
 async function execConsultarAportes(
@@ -638,7 +744,7 @@ async function execProporTransacao(
     };
   }
 
-  const proposta: Proposta = {
+  const dados: PropostaTransacao = {
     tipo: args.tipo,
     valor: centavos(valor),
     descricao,
@@ -650,8 +756,120 @@ async function execProporTransacao(
 
   // O `resultado` alimenta o modelo (para descrever a proposta); `proposta` sobe no contrato.
   return {
-    resultado: { proposta_montada: { ...proposta, conta_nome: conta.nome }, aviso: 'NÃO gravado. O usuário precisa confirmar na tela.' },
-    proposta,
+    resultado: { proposta_montada: { ...dados, conta_nome: conta.nome }, aviso: 'NÃO gravado. O usuário precisa confirmar na tela.' },
+    proposta: { tipo: 'transacao', dados },
+  };
+}
+
+async function execProporAporte(
+  sb: SupabaseClient,
+  args: { meta_nome?: string; valor?: number; data?: string; observacao?: string },
+  hoje: string,
+): Promise<ResultadoFerramenta> {
+  if (!args.meta_nome) return { resultado: { erro: 'Informe o nome da meta que vai receber o aporte.' } };
+  const valor = Number(args.valor);
+  if (!Number.isFinite(valor) || valor <= 0) return { resultado: { erro: 'valor deve ser um número positivo.' } };
+
+  const meta = await resolverMeta(sb, args.meta_nome);
+  if ('erro' in meta) return { resultado: { erro: meta.erro, metas_disponiveis: meta.disponiveis } };
+
+  const data = args.data && /^\d{4}-\d{2}-\d{2}$/.test(args.data) ? args.data : hoje;
+  const observacao = args.observacao?.trim() ? args.observacao.trim() : null;
+
+  const dados: PropostaAporte = { meta_id: meta.id, meta_nome: meta.nome, valor: centavos(valor), data, observacao };
+  return {
+    resultado: { proposta_montada: dados, aviso: 'NÃO gravado. O usuário precisa confirmar na tela.' },
+    proposta: { tipo: 'aporte', dados },
+  };
+}
+
+async function execProporMeta(
+  sb: SupabaseClient,
+  args: { nome?: string; valor_alvo?: number; prazo?: string },
+): Promise<ResultadoFerramenta> {
+  const nome = (args.nome ?? '').trim();
+  if (!nome) return { resultado: { erro: 'Informe o nome da meta.' } };
+  const alvo = Number(args.valor_alvo);
+  if (!Number.isFinite(alvo) || alvo <= 0) return { resultado: { erro: 'valor_alvo deve ser um número positivo.' } };
+  const prazo = args.prazo && /^\d{4}-\d{2}-\d{2}$/.test(args.prazo) ? args.prazo : null;
+
+  // Avisa (sem bloquear) se já existe meta com o mesmo nome — o usuário decide.
+  const { data: metas, error } = await sb.from('metas').select('nome');
+  if (error) throw error;
+  const jaExiste = (metas ?? []).some((m) => normalizar(m.nome) === normalizar(nome));
+
+  const dados: PropostaMeta = { nome, valor_alvo: centavos(alvo), prazo };
+  return {
+    resultado: {
+      proposta_montada: dados,
+      ja_existe_meta_com_esse_nome: jaExiste,
+      aviso: jaExiste
+        ? 'Já existe uma meta com esse nome. Confirme com o usuário se quer mesmo criar outra. NÃO gravado até ele confirmar na tela.'
+        : 'NÃO gravado. O usuário precisa confirmar na tela.',
+    },
+    proposta: { tipo: 'meta', dados },
+  };
+}
+
+async function execProporAjusteMeta(
+  sb: SupabaseClient,
+  args: {
+    meta_nome?: string;
+    novo_nome?: string;
+    novo_valor_alvo?: number;
+    novo_prazo?: string;
+    novo_status?: string;
+  },
+): Promise<ResultadoFerramenta> {
+  if (!args.meta_nome) return { resultado: { erro: 'Informe o nome da meta a ajustar.' } };
+  const meta = await resolverMeta(sb, args.meta_nome);
+  if ('erro' in meta) return { resultado: { erro: meta.erro, metas_disponiveis: meta.disponiveis } };
+
+  const alteracoes: Partial<CamposMeta> = {};
+
+  if (typeof args.novo_nome === 'string' && args.novo_nome.trim() && args.novo_nome.trim() !== meta.nome) {
+    alteracoes.nome = args.novo_nome.trim();
+  }
+  if (args.novo_valor_alvo !== undefined) {
+    const alvo = Number(args.novo_valor_alvo);
+    if (!Number.isFinite(alvo) || alvo <= 0) return { resultado: { erro: 'novo_valor_alvo deve ser um número positivo.' } };
+    if (centavos(alvo) !== centavos(meta.valor_alvo)) alteracoes.valor_alvo = centavos(alvo);
+  }
+  if (args.novo_prazo !== undefined) {
+    // String vazia = remover o prazo; caso contrário precisa ser AAAA-MM-DD.
+    const prazo = args.novo_prazo.trim() === '' ? null : args.novo_prazo.trim();
+    if (prazo !== null && !/^\d{4}-\d{2}-\d{2}$/.test(prazo)) {
+      return { resultado: { erro: 'novo_prazo deve ser AAAA-MM-DD (ou vazio para remover).' } };
+    }
+    if (prazo !== meta.prazo) alteracoes.prazo = prazo;
+  }
+  if (args.novo_status !== undefined) {
+    if (!['ativa', 'concluida', 'arquivada'].includes(args.novo_status)) {
+      return { resultado: { erro: 'novo_status deve ser ativa, concluida ou arquivada.' } };
+    }
+    const status = args.novo_status as StatusMeta;
+    if (status !== meta.status) alteracoes.status = status;
+  }
+
+  if (Object.keys(alteracoes).length === 0) {
+    return {
+      resultado: {
+        nada_a_mudar: true,
+        mensagem: 'Nenhuma mudança em relação aos valores atuais da meta. Confirme com o usuário o que ele quer alterar.',
+        meta_atual: { nome: meta.nome, valor_alvo: centavos(meta.valor_alvo), prazo: meta.prazo, status: meta.status },
+      },
+    };
+  }
+
+  const dados: PropostaAjusteMeta = {
+    meta_id: meta.id,
+    meta_nome: meta.nome,
+    alteracoes,
+    atual: { nome: meta.nome, valor_alvo: centavos(meta.valor_alvo), prazo: meta.prazo, status: meta.status },
+  };
+  return {
+    resultado: { proposta_montada: dados, aviso: 'NÃO gravado. O usuário precisa confirmar na tela.' },
+    proposta: { tipo: 'ajuste_meta', dados },
   };
 }
 
@@ -800,6 +1018,12 @@ async function executarFerramenta(
       return execCalcularProjecaoMeta(sb, args, hoje);
     case 'propor_transacao':
       return execProporTransacao(sb, args, hoje);
+    case 'propor_aporte':
+      return execProporAporte(sb, args, hoje);
+    case 'propor_meta':
+      return execProporMeta(sb, args);
+    case 'propor_ajuste_meta':
+      return execProporAjusteMeta(sb, args);
     case 'simular_cenario':
       return execSimularCenario(sb, args, hoje);
     case 'buscar_no_historico_antigo':
@@ -807,6 +1031,16 @@ async function executarFerramenta(
     default:
       return { resultado: { erro: `Ferramenta desconhecida: ${nome}` } };
   }
+}
+
+// ─────────────────────── Contrato de resposta (dual field) ───────────────────
+// `acao` é o formato novo (etiquetado por tipo) que o frontend da Fase 2 lê.
+// `proposta` fica no formato ANTIGO (plano, só transação) por compat com o frontend
+// ainda em produção durante o rollout — evita janela quebrada se a function for
+// deployada antes do push do frontend. Remover `proposta` daqui depois do rollout.
+function contratoResposta(reply: string, acao: PropostaEtiquetada | undefined) {
+  const proposta = acao?.tipo === 'transacao' ? acao.dados : undefined;
+  return { reply, acao, proposta };
 }
 
 // ──────────────────────── Chamada ao GitHub Models ───────────────────────────
@@ -867,7 +1101,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const hoje = hojeISO();
   const messages: Mensagem[] = [{ role: 'system', content: systemPrompt(hoje) }, ...limpas];
 
-  let ultimaProposta: Proposta | undefined;
+  let ultimaProposta: PropostaEtiquetada | undefined;
 
   try {
     for (let iter = 0; iter < MAX_ITERACOES; iter++) {
@@ -901,7 +1135,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const chamadas = escolha.tool_calls ?? [];
       if (chamadas.length === 0) {
         // Resposta final em texto.
-        return json({ reply: escolha.content ?? '', proposta: ultimaProposta });
+        return json(contratoResposta(escolha.content ?? '', ultimaProposta));
       }
 
       // Executa cada ferramenta pedida e devolve o resultado como mensagem role "tool".
@@ -933,10 +1167,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // Estourou o teto de iterações sem resposta final.
-    return json({
-      reply: 'Precisei de muitos passos para responder e parei por segurança. Pode reformular a pergunta de forma mais direta?',
-      proposta: ultimaProposta,
-    });
+    return json(
+      contratoResposta(
+        'Precisei de muitos passos para responder e parei por segurança. Pode reformular a pergunta de forma mais direta?',
+        ultimaProposta,
+      ),
+    );
   } catch (e) {
     console.error('Erro inesperado no consultor-ia', e);
     return json({ erro: 'Algo deu errado no consultor. Tente novamente.', reply: '' });

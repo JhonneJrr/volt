@@ -13,7 +13,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
-import { useCriarTransacao } from '../../lib/hooks';
+import {
+  useAtualizarMeta,
+  useCriarAporte,
+  useCriarMeta,
+  useCriarTransacao,
+} from '../../lib/hooks';
 import { queryKeys } from '../../lib/query-keys';
 import {
   apagarConversa,
@@ -22,12 +27,12 @@ import {
   obterConversaAtiva,
 } from '../../lib/services/conversas';
 import { atualizarPropostas, inserirMensagem, listarMensagens } from '../../lib/services/mensagens';
-import type { Mensagem, PropostaArmazenada } from '../../types';
+import type { Mensagem, PropostaArmazenada, TipoProposta } from '../../types';
 import { cortarPorOrcamento, usoContexto } from './contexto';
 import type {
   ChatMessage,
   MensagemBackend,
-  PropostaLancamento,
+  Proposta,
   RespostaConsultor,
 } from './types';
 
@@ -38,6 +43,20 @@ function novoId(): string {
   return crypto.randomUUID();
 }
 
+const TIPOS_PROPOSTA: ReadonlySet<TipoProposta> = new Set([
+  'transacao',
+  'aporte',
+  'meta',
+  'ajuste_meta',
+]);
+
+/** Item persistido do array `mensagens.propostas` → proposta etiquetada da UI. */
+function propostaArmazenadaParaProposta(prop: PropostaArmazenada | undefined): Proposta | undefined {
+  if (!prop || !TIPOS_PROPOSTA.has(prop.tipo)) return undefined;
+  // `dados` é validado no backend por tipo; aqui reconstruímos a união etiquetada.
+  return { tipo: prop.tipo, dados: prop.dados } as Proposta;
+}
+
 /** Linha do banco → bolha da UI (a proposta persistida vira `proposta`/`propostaStatus`). */
 function mensagemParaChat(m: Mensagem): ChatMessage {
   const prop = m.propostas?.[0];
@@ -45,7 +64,7 @@ function mensagemParaChat(m: Mensagem): ChatMessage {
     id: m.id,
     role: m.papel,
     content: m.conteudo,
-    proposta: prop && prop.tipo === 'transacao' ? (prop.dados as PropostaLancamento) : undefined,
+    proposta: propostaArmazenadaParaProposta(prop),
     propostaId: prop?.id,
     propostaStatus: prop && prop.status !== 'pendente' ? prop.status : undefined,
   };
@@ -57,8 +76,8 @@ function propostasDe(msg: ChatMessage): PropostaArmazenada[] {
   return [
     {
       id: msg.propostaId ?? novoId(),
-      tipo: 'transacao',
-      dados: msg.proposta,
+      tipo: msg.proposta.tipo,
+      dados: msg.proposta.dados,
       status: msg.propostaStatus ?? 'pendente',
     },
   ];
@@ -97,6 +116,9 @@ export function useConsultor(): UseConsultor {
   const [enviando, setEnviando] = useState(false);
   const [permiteHistorico, setPermiteHistorico] = useState(true);
   const criarTransacao = useCriarTransacao();
+  const criarAporte = useCriarAporte();
+  const criarMeta = useCriarMeta();
+  const atualizarMeta = useAtualizarMeta();
 
   const messagesRef = useRef<ChatMessage[]>(messages);
   const conversaIdRef = useRef<string | null>(null);
@@ -217,8 +239,8 @@ export function useConsultor(): UseConsultor {
           id: novoId(),
           role: 'assistant',
           content: data.reply?.trim() || 'Certo!',
-          proposta: data.proposta,
-          propostaId: data.proposta ? novoId() : undefined,
+          proposta: data.acao,
+          propostaId: data.acao ? novoId() : undefined,
         };
         aplicar((a) => [...a, msgAssistente]);
         persistir(msgAssistente);
@@ -231,29 +253,78 @@ export function useConsultor(): UseConsultor {
     [aplicar, enviando, garantirConversa, persistir],
   );
 
+  /** Grava a ação da proposta no banco, despachando pelo tipo. */
   const gravar = useCallback(
-    (proposta: PropostaLancamento) =>
-      criarTransacao.mutateAsync({
-        conta_id: proposta.conta_id,
-        categoria_id: proposta.categoria_id,
-        valor: proposta.valor,
-        tipo: proposta.tipo,
-        descricao: proposta.descricao,
-        data: proposta.data,
-        origem: 'manual',
-        origem_metadata: null,
-        boleto_url: null,
-        efetivada: true,
-      }),
-    [criarTransacao],
+    async (proposta: Proposta): Promise<void> => {
+      switch (proposta.tipo) {
+        case 'transacao': {
+          const d = proposta.dados;
+          await criarTransacao.mutateAsync({
+            conta_id: d.conta_id,
+            categoria_id: d.categoria_id,
+            valor: d.valor,
+            tipo: d.tipo,
+            descricao: d.descricao,
+            data: d.data,
+            origem: 'manual',
+            origem_metadata: null,
+            boleto_url: null,
+            efetivada: true,
+          });
+          return;
+        }
+        case 'aporte': {
+          const d = proposta.dados;
+          await criarAporte.mutateAsync({
+            meta_id: d.meta_id,
+            valor: d.valor,
+            data: d.data,
+            observacao: d.observacao,
+          });
+          return;
+        }
+        case 'meta': {
+          const d = proposta.dados;
+          await criarMeta.mutateAsync({
+            nome: d.nome,
+            valor_alvo: d.valor_alvo,
+            prazo: d.prazo,
+            icone: null,
+            cor: null,
+            status: 'ativa',
+          });
+          return;
+        }
+        case 'ajuste_meta': {
+          const d = proposta.dados;
+          await atualizarMeta.mutateAsync({ id: d.meta_id, alteracoes: d.alteracoes });
+          return;
+        }
+      }
+    },
+    [criarTransacao, criarAporte, criarMeta, atualizarMeta],
   );
+
+  /** Texto do selo/bolha de confirmação por tipo de proposta. */
+  const textoConfirmacao = useCallback((proposta: Proposta): string => {
+    switch (proposta.tipo) {
+      case 'transacao':
+        return 'Lançamento registrado ✅';
+      case 'aporte':
+        return 'Aporte registrado ✅';
+      case 'meta':
+        return 'Meta criada ✅';
+      case 'ajuste_meta':
+        return 'Meta atualizada ✅';
+    }
+  }, []);
 
   /** Regrava o status da proposta da mensagem no banco (best-effort). */
   const persistirStatusProposta = useCallback(
     (msg: ChatMessage, status: 'confirmada' | 'descartada') => {
       if (!conversaIdRef.current || !msg.proposta) return;
       void atualizarPropostas(msg.id, [
-        { id: msg.propostaId ?? novoId(), tipo: 'transacao', dados: msg.proposta, status },
+        { id: msg.propostaId ?? novoId(), tipo: msg.proposta.tipo, dados: msg.proposta.dados, status },
       ]).catch(() => undefined);
     },
     [],
@@ -271,18 +342,18 @@ export function useConsultor(): UseConsultor {
         const confirmacao: ChatMessage = {
           id: novoId(),
           role: 'assistant',
-          content: 'Lançamento registrado ✅',
+          content: textoConfirmacao(alvo.proposta),
         };
         aplicar((a) => [...a, confirmacao]);
         persistir(confirmacao);
       } catch {
         aplicar((a) => [
           ...a,
-          { id: novoId(), role: 'aviso', content: 'Não consegui gravar o lançamento. Tente novamente.' },
+          { id: novoId(), role: 'aviso', content: 'Não consegui gravar a ação. Tente novamente.' },
         ]);
       }
     },
-    [aplicar, gravar, persistir, persistirStatusProposta],
+    [aplicar, gravar, persistir, persistirStatusProposta, textoConfirmacao],
   );
 
   const descartarProposta = useCallback(
