@@ -24,6 +24,10 @@ export function useSessao() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_evento, sessao) => {
       queryClient.setQueryData(CHAVE_SESSAO, sessao);
+      // Login/logout/refresh e a verificação do 2º fator mudam o nível de MFA (AAL)
+      // e a lista de fatores — revalida para o gate reagir na hora.
+      void queryClient.invalidateQueries({ queryKey: ['auth', 'aal'] });
+      void queryClient.invalidateQueries({ queryKey: ['auth', 'fatores'] });
     });
 
     return () => subscription.unsubscribe();

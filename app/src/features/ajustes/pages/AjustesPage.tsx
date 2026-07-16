@@ -8,6 +8,7 @@ import { useAjustesData } from '../useAjustesData';
 import { AddContaDialog } from '../components/AddContaDialog';
 import { AddCategoriaDialog } from '../components/AddCategoriaDialog';
 import { ExcluirDialog } from '../components/ExcluirDialog';
+import { SegurancaCard } from '../components/SegurancaCard';
 
 const TIPO_CONTA_LABEL: Record<Conta['tipo'], string> = {
   carteira: 'Carteira',
@@ -15,7 +16,7 @@ const TIPO_CONTA_LABEL: Record<Conta['tipo'], string> = {
   cartao: 'Cartão',
 };
 
-type Aba = 'contas' | 'categorias';
+type Aba = 'contas' | 'categorias' | 'seguranca';
 
 /** Ícone de ação reutilizável (editar / arquivar / excluir). */
 function AcaoIcone({
@@ -240,7 +241,7 @@ export function AjustesPage() {
           Ajustes
         </h1>
         <p className="mt-1 text-sm text-text-secondary">
-          Gerencie suas contas e categorias.
+          Gerencie suas contas, categorias e a segurança da conta.
         </p>
       </header>
 
@@ -250,7 +251,11 @@ export function AjustesPage() {
         aria-label="Seções de ajustes"
         className="flex gap-1 rounded-glass border border-border-glass bg-surface p-1"
       >
-        {(['contas', 'categorias'] as const).map((valor) => {
+        {([
+          ['contas', 'Contas'],
+          ['categorias', 'Categorias'],
+          ['seguranca', 'Segurança'],
+        ] as const).map(([valor, rotulo]) => {
           const ativo = aba === valor;
           return (
             <button
@@ -268,13 +273,15 @@ export function AjustesPage() {
                   : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
               )}
             >
-              {valor === 'contas' ? 'Contas' : 'Categorias'}
+              {rotulo}
             </button>
           );
         })}
       </div>
 
-      {loading ? (
+      {aba === 'seguranca' ? (
+        <SegurancaCard />
+      ) : loading ? (
         <LoadingSkeleton />
       ) : aba === 'contas' ? (
         <GlassCard className="flex flex-col gap-2">

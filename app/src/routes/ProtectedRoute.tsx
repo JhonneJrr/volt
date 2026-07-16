@@ -1,16 +1,24 @@
 import { Navigate, Outlet } from 'react-router-dom';
-import { useSessao } from '../lib/hooks';
+import { useNivelMfa, useSessao } from '../lib/hooks';
+import { DesafioMfa } from '../features/auth';
 import { paths } from './paths';
 
 /**
- * Guarda de rota: exige sessão autenticada. Sem sessão, redireciona para o Login.
- * A tela de carregamento/splash é território do agent `frontend`; aqui só o esqueleto.
+ * Guarda de rota: exige sessão autenticada E o 2º fator (MFA), quando o usuário o
+ * tem ativado. Sem sessão → Login. Com sessão mas em AAL1 quando AAL2 é exigido
+ * (tem fator verificado, ainda não passou o código nesta sessão) → tela de
+ * desafio. Vale tanto no login novo quanto num reload com sessão AAL1 persistida.
  */
 export function ProtectedRoute() {
   const { data: sessao, isLoading } = useSessao();
+  const { data: nivel, isLoading: carregandoNivel } = useNivelMfa();
 
   if (isLoading) return null;
   if (!sessao) return <Navigate to={paths.login} replace />;
+
+  // Sessão existe: só libera após resolver o nível de MFA (evita flash do app antes do desafio).
+  if (carregandoNivel) return null;
+  if (nivel?.currentLevel === 'aal1' && nivel?.nextLevel === 'aal2') return <DesafioMfa />;
 
   return <Outlet />;
 }
