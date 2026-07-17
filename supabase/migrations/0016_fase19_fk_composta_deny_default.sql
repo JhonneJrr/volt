@@ -1,0 +1,69 @@
+-- ============================================================================
+-- 0016_fase19_fk_composta_deny_default.sql
+-- Fase 19 — Banco/RLS. Fecha "propriedade de FK não verificada": um usuário
+-- autenticado não pode mais referenciar conta/categoria/meta/conversa de OUTRO
+-- dono. Desenhada pensando na Fase 16 (conta compartilhada): a exceção de
+-- compartilhamento futura será ADITIVA (tabela de convite), sem desmontar isto.
+--
+-- Idempotente: pode ser reaplicada. PG 17.6.
+-- ============================================================================
+
+-- ── Bloco A: UNIQUE(usuario_id, id) nas tabelas-mãe ──────────────────────────
+-- Pré-requisito da FK composta: o alvo precisa de uma unicidade que cubra
+-- exatamente (usuario_id, id). `id` já é PK; esta UNIQUE é o que a FK referencia.
+do $$ begin
+  alter table public.contas     add constraint uq_contas_usuario_id     unique (usuario_id, id);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.categorias add constraint uq_categorias_usuario_id unique (usuario_id, id);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.metas      add constraint uq_metas_usuario_id      unique (usuario_id, id);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.conversas  add constraint uq_conversas_usuario_id  unique (usuario_id, id);
+exception when duplicate_object then null; end $$;
+
+-- ── Bloco B: FKs compostas (usuario_id, <fk>) → mãe(usuario_id, id) ──────────
+-- Força "mesmo dono" no banco. `drop ... if exists` torna reaplicável.
+
+-- transacoes.conta_id  (NOT NULL, cascade ao apagar a conta)
+alter table public.transacoes drop constraint if exists transacoes_conta_id_fkey;
+alter table public.transacoes drop constraint if exists transacoes_conta_fkey;
+alter table public.transacoes
+  add constraint transacoes_conta_fkey
+  foreign key (usuario_id, conta_id) references public.contas (usuario_id, id)
+  on delete cascade;
+
+-- transacoes.categoria_id  (NULLABLE: ao apagar a categoria, anula SÓ categoria_id,
+-- preservando usuario_id — usa a forma de lista de colunas do SET NULL, PG 15+)
+alter table public.transacoes drop constraint if exists transacoes_categoria_id_fkey;
+alter table public.transacoes drop constraint if exists transacoes_categoria_fkey;
+alter table public.transacoes
+  add constraint transacoes_categoria_fkey
+  foreign key (usuario_id, categoria_id) references public.categorias (usuario_id, id)
+  on delete set null (categoria_id);
+
+-- orcamentos.categoria_id  (NOT NULL, cascade)
+alter table public.orcamentos drop constraint if exists orcamentos_categoria_id_fkey;
+alter table public.orcamentos drop constraint if exists orcamentos_categoria_fkey;
+alter table public.orcamentos
+  add constraint orcamentos_categoria_fkey
+  foreign key (usuario_id, categoria_id) references public.categorias (usuario_id, id)
+  on delete cascade;
+
+-- aportes.meta_id  (NOT NULL, cascade)
+alter table public.aportes drop constraint if exists aportes_meta_id_fkey;
+alter table public.aportes drop constraint if exists aportes_meta_fkey;
+alter table public.aportes
+  add constraint aportes_meta_fkey
+  foreign key (usuario_id, meta_id) references public.metas (usuario_id, id)
+  on delete cascade;
+
+-- mensagens.conversa_id  (NOT NULL, cascade)
+alter table public.mensagens drop constraint if exists mensagens_conversa_id_fkey;
+alter table public.mensagens drop constraint if exists mensagens_conversa_fkey;
+alter table public.mensagens
+  add constraint mensagens_conversa_fkey
+  foreign key (usuario_id, conversa_id) references public.conversas (usuario_id, id)
+  on delete cascade;
