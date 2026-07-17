@@ -11,18 +11,21 @@
 -- ── Bloco A: UNIQUE(usuario_id, id) nas tabelas-mãe ──────────────────────────
 -- Pré-requisito da FK composta: o alvo precisa de uma unicidade que cubra
 -- exatamente (usuario_id, id). `id` já é PK; esta UNIQUE é o que a FK referencia.
+-- Reaplicação: a UNIQUE cria um índice implícito de mesmo nome, então a 2ª vez
+-- lança 42P07 (duplicate_table) ANTES do 42710 (duplicate_object) da constraint;
+-- capturamos os dois para a migration ser idempotente.
 do $$ begin
   alter table public.contas     add constraint uq_contas_usuario_id     unique (usuario_id, id);
-exception when duplicate_object then null; end $$;
+exception when duplicate_object or duplicate_table then null; end $$;
 do $$ begin
   alter table public.categorias add constraint uq_categorias_usuario_id unique (usuario_id, id);
-exception when duplicate_object then null; end $$;
+exception when duplicate_object or duplicate_table then null; end $$;
 do $$ begin
   alter table public.metas      add constraint uq_metas_usuario_id      unique (usuario_id, id);
-exception when duplicate_object then null; end $$;
+exception when duplicate_object or duplicate_table then null; end $$;
 do $$ begin
   alter table public.conversas  add constraint uq_conversas_usuario_id  unique (usuario_id, id);
-exception when duplicate_object then null; end $$;
+exception when duplicate_object or duplicate_table then null; end $$;
 
 -- ── Bloco B: FKs compostas (usuario_id, <fk>) → mãe(usuario_id, id) ──────────
 -- Força "mesmo dono" no banco. `drop ... if exists` torna reaplicável.
