@@ -59,6 +59,13 @@ export function CompartilharPage() {
           objectUrl = URL.createObjectURL(blob);
           arquivoUrl = objectUrl;
         }
+
+        // Consumir-e-apagar: o payload (boleto de banco) não deve ficar residente
+        // no cache do SW após ser lido. O objectUrl em memória mantém a prévia viva;
+        // Salvar/Fechar não dependem mais do cache. Um reload perde o compartilhado
+        // de propósito (privacidade — o fluxo é de uso único).
+        await Promise.all([cache.delete('shared-file'), cache.delete('shared-text')]);
+
         setCompartilhado({ texto, arquivoUrl, arquivoNome, ehImagem });
       } catch {
         setCompartilhado({ texto: '', ehImagem: false });
