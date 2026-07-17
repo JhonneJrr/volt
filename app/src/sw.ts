@@ -36,10 +36,22 @@ registerRoute(
 // POST, guardamos o payload (arquivo do boleto + texto) num cache e redirecionamos
 // para GET /compartilhar?compartilhado=1, que a SPA abre em "Adicionar gasto".
 const SHARE_CACHE = 'share-target-v1';
+const SHARE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB — boletos são pequenos.
+
+/** Só imagem ou PDF, como o manifest anuncia (accept: image/*, application/pdf). */
+function arquivoCompartilhadoOk(arquivo: File): boolean {
+  const tipo = arquivo.type || '';
+  const tipoOk = tipo.startsWith('image/') || tipo === 'application/pdf';
+  return arquivo.size > 0 && arquivo.size <= SHARE_MAX_BYTES && tipoOk;
+}
 
 self.addEventListener('fetch', (event: FetchEvent) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'POST' || url.pathname !== '/compartilhar') return;
+  // Só o Web Share Target do SO gera uma navegação (mode 'navigate'). Um POST de
+  // script na mesma origem (mode 'cors'/'same-origin') é ignorado — evita injeção
+  // de payload forjado no cache do share.
+  if (event.request.mode !== 'navigate') return;
 
   event.respondWith(
     (async () => {
@@ -52,7 +64,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
           .join(' ');
 
         const cache = await caches.open(SHARE_CACHE);
-        if (arquivo instanceof File && arquivo.size > 0) {
+        if (arquivo instanceof File && arquivoCompartilhadoOk(arquivo)) {
           await cache.put(
             'shared-file',
             new Response(arquivo, {
@@ -63,6 +75,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
             }),
           );
         } else {
+          // Sem arquivo, ou tipo/tamanho inválido: não guarda arquivo (só o texto).
           await cache.delete('shared-file');
         }
         await cache.put('shared-text', new Response(texto));
