@@ -73,7 +73,7 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 | 17 | Auth + MFA/2FA (TOTP) + política de senha + confirmação de e-mail | ✅ |
 | 18 | Edge hardening: `getUser`→401, limites de mensagens, escape de ilike | ✅ |
 | 19 | Banco/RLS: propriedade de FK (UNIQUE + FK composta) + deny-by-default (REVOKE) — co-desenhar com a Fase 16 | ✅ |
-| 20 | Frontend/PWA: CSP/headers no `vercel.json`, boleto consumir-e-apagar do cache, SW validar origem/tipo | ⏳ |
+| 20 | Frontend/PWA: CSP/headers no `vercel.json`, boleto consumir-e-apagar do cache, SW validar origem/tipo | ✅ |
 | 21 | Bugs de produto: meta concluída não volta a ativa; propostas de memória somem no reload | ⏳ |
 | 22 | Qualidade: TypeScript strict, Vitest, code-splitting do bundle, lote de a11y, CI | ⏳ |
 
@@ -100,11 +100,17 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 6. Consultor IA v2 — Fase 5 (proatividade)
 7. Segurança — Fase 17 (Auth + MFA)
 8. Segurança — Fase 18 (Edge hardening)
-9. Segurança — Fase 19 (Banco/RLS: FK composta + deny-by-default) ← **última entrega (2026-07-17)**
+9. Segurança — Fase 19 (Banco/RLS: FK composta + deny-by-default)
+10. Segurança — Fase 20 (Frontend/PWA: CSP/headers no `vercel.json`, boleto
+    consumir-e-apagar do cache, SW validar origem/tipo — verificado ponta a
+    ponta sob a CSP real: login + 5 abas + Realtime + Consultor sem violação
+    de `script-src`/`connect-src`; guarda do SW contra POST não-navigate
+    confirmada) ← **última entrega (2026-07-17)**
 
-**Próxima da fila (aguardando sinal do dono):** Segurança Fase 20 (Frontend/PWA:
-CSP/headers, boleto consumir-e-apagar, SW validar origem), ou pular pra Consultor
-Fase 6/7, ou uma feature da Trilha B — a decisão é do dono a cada fase.
+**Próxima da fila (aguardando sinal do dono):** Segurança Fase 21 (bugs de
+produto: meta concluída não volta a ativa; propostas de memória somem no
+reload), ou Consultor Fase 6 (diagnóstico de saúde financeira) — a decisão é
+do dono a cada fase.
 
 ---
 
