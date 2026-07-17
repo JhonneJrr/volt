@@ -1,0 +1,112 @@
+# Roadmap — Meus Gastos
+
+Ordem completa das fases do projeto, da fundação até o que ainda falta.
+Status: ✅ feito · ⏳ pendente · 🔮 ideia (não priorizada).
+
+> O projeto roda em **três trilhas paralelas** (Consultor IA, Features novas,
+> Segurança/Qualidade). A numeração indica prioridade **dentro de cada trilha**,
+> não a ordem cronológica em que foram/serão feitas — elas se intercalam conforme
+> o dono dá o sinal. A seção final ("Linha do tempo real") mostra a ordem de fato.
+
+---
+
+## Fundação (pré-numeração)
+
+Blocos sequenciais entregues antes de o projeto adotar numeração por fases.
+
+| # | Entrega | Status |
+|---|---------|--------|
+| F0 | App base: 5 abas + Ajustes com dados reais (auth + RLS + CRUD + realtime) — 💸 Gastos, 💰 Carteira, 🎯 Metas, 📈 Análises, ⚙️ Ajustes | ✅ |
+| F1 | Consultor IA v1 — chat sobre dados reais + lançamento por linguagem natural (propõe → confirma → grava), via Edge Function na API do GitHub Models | ✅ |
+| F2 | Migração de ícones emoji → Lucide em todo o app (migração 0012) | ✅ |
+| F3 | PWA instalável + Boleto via Web Share Target (service worker, offline, A2HS) | ✅ |
+| F4 | Deploy — GitHub privado `JhonneJrr/meus-gastos` + Vercel com auto-deploy | ✅ |
+| F5 | Correção de bugs de usabilidade nos formulários (foco, parsing de valor pt-BR) | ✅ |
+
+---
+
+## Trilha A — Consultor IA v2 (Fases 1–7)
+
+Plano detalhado em `.claude/plans/logical-singing-eich.md`.
+
+| Fase | Entrega | Schema novo | Tools novas | Status |
+|------|---------|-------------|-------------|--------|
+| 1 | Histórico de conversas persistido (sobrevive a reload; toggle de histórico, export .md, indicador de contexto) | `conversas`, `mensagens` | — | ✅ |
+| 2 | Metas ativas via chat (aportar/criar/ajustar) | — | `propor_aporte`, `propor_meta`, `propor_ajuste_meta` | ✅ |
+| 3 | Editar/excluir transação, criar orçamento, múltiplas propostas por resposta | — | `buscar_transacao_candidata`, `propor_edicao_transacao`, `propor_exclusao_transacao`, `propor_orcamento` | ✅ |
+| 4 | Memória de longo prazo (fatos do usuário) | `fatos_usuario` | `lembrar_fato`, `esquecer_fato` | ✅ |
+| 5 | Proatividade (insight determinístico ao abrir a aba, sem gastar cota) | `consultor_insights` | — | ✅ |
+| 6 | Diagnóstico de saúde financeira (nota + parecer) | — | `calcular_saude_financeira` | ⏳ |
+| 7a | Contexto macro (IPCA/CDI via **API do Banco Central**) | — (cache opcional) | `consultar_indice_economico` | ⏳ |
+| 7b | **Carteira de investimentos** (começa só somando o valor investido) | `ativos`, `movimentos_investimento` | `consultar_investimentos`, `propor_movimento_investimento` | ⏳ |
+
+**Extensões opcionais (mesmo schema, sem compromisso):**
+- 5B — redação do insight proativo por LLM (≤1/dia).
+- Ligar as 3 famílias de insight de "segunda leva" (patrimônio, categoria sem orçamento, meta quase concluída).
+- Cotação de investimento ao vivo (via **brapi.dev** p/ ações/FIIs e **CoinGecko** p/ cripto — grátis). 🔮
+
+---
+
+## Trilha B — Features novas (Fases 8–16)
+
+Do brainstorm de jul/2026. Todas pendentes. Só ferramentas **grátis** (sem API paga).
+
+| Fase | Entrega | Status |
+|------|---------|--------|
+| 8 | Atalhos PWA | ⏳ |
+| 9 | Webhooks de saída (Database Webhooks nativo) | ⏳ |
+| 10–11 | Auto-categorização (dicionário → aprende) | ⏳ |
+| 12 | OCR de recibo (IA multimodal) | ⏳ |
+| 13 | Importador OFX/CSV | ⏳ |
+| 14 | **API de entrada (chave pessoal)** — receber transações de fora; fundação da captura automática | ⏳ |
+| 15 | Push real (Web Push + cron) | ⏳ |
+| 16 | Conta compartilhada/família (alto esforço; co-desenhar com o fix de FK da Fase 19) | ⏳ |
+
+---
+
+## Trilha C — Segurança / Qualidade (Fases 17–22)
+
+Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memória de auditoria.
+
+| Fase | Entrega | Status |
+|------|---------|--------|
+| 17 | Auth + MFA/2FA (TOTP) + política de senha + confirmação de e-mail | ✅ |
+| 18 | Edge hardening: `getUser`→401, limites de mensagens, escape de ilike | ✅ |
+| 19 | Banco/RLS: propriedade de FK (UNIQUE + FK composta) + deny-by-default (REVOKE) — co-desenhar com a Fase 16 | ✅ |
+| 20 | Frontend/PWA: CSP/headers no `vercel.json`, boleto consumir-e-apagar do cache, SW validar origem/tipo | ⏳ |
+| 21 | Bugs de produto: meta concluída não volta a ativa; propostas de memória somem no reload | ⏳ |
+| 22 | Qualidade: TypeScript strict, Vitest, code-splitting do bundle, lote de a11y, CI | ⏳ |
+
+---
+
+## Fora da numeração
+
+| Item | Descrição | Status |
+|------|-----------|--------|
+| App Android | Capacitor (Ionic, não Expo) + plugin Kotlin de `NotificationListenerService` p/ captura de PIX/cartão. Mesmo código React empacotado num app único. É o grande passo pra virar nativo. | ⏳ (adiado) |
+| Open Finance | **DESCARTADO** (2026-07-12): agregadores custam R$2,5k–6k/mês. Substituído pela captura por notificação. | ❌ |
+| Voz no Consultor | Botão de microfone no Composer (começar pela Web Speech API do navegador, grátis) | 🔮 |
+| Consultor via WhatsApp | Conversar/receber lembretes no WhatsApp; sobrepõe à Fase 5. Exige app Meta Business + templates aprovados p/ msgs proativas | 🔮 |
+
+---
+
+## Linha do tempo real (ordem cronológica do que foi entregue)
+
+1. Fundação F0–F5 (app base → Consultor v1 → ícones Lucide → PWA → deploy → fix de forms)
+2. Consultor IA v2 — Fase 1 (histórico)
+3. Consultor IA v2 — Fase 2 (metas via chat)
+4. Consultor IA v2 — Fase 3 (editar/excluir + múltiplas propostas)
+5. Consultor IA v2 — Fase 4 (memória de longo prazo)
+6. Consultor IA v2 — Fase 5 (proatividade)
+7. Segurança — Fase 17 (Auth + MFA)
+8. Segurança — Fase 18 (Edge hardening)
+9. Segurança — Fase 19 (Banco/RLS: FK composta + deny-by-default) ← **última entrega (2026-07-17)**
+
+**Próxima da fila (aguardando sinal do dono):** Segurança Fase 20 (Frontend/PWA:
+CSP/headers, boleto consumir-e-apagar, SW validar origem), ou pular pra Consultor
+Fase 6/7, ou uma feature da Trilha B — a decisão é do dono a cada fase.
+
+---
+
+*Convenções do projeto: nunca avançar de fase sem sinal explícito; sempre verificar
+ponta a ponta com Playwright antes de dar por pronto; só ferramentas grátis.*
