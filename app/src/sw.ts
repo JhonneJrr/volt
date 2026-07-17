@@ -36,7 +36,7 @@ registerRoute(
 // POST, guardamos o payload (arquivo do boleto + texto) num cache e redirecionamos
 // para GET /compartilhar?compartilhado=1, que a SPA abre em "Adicionar gasto".
 const SHARE_CACHE = 'share-target-v1';
-const SHARE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB — boletos são pequenos.
+const SHARE_MAX_BYTES = 20 * 1024 * 1024; // 20 MB — cobre foto de boleto em alta resolução.
 
 /** Só imagem ou PDF, como o manifest anuncia (accept: image/*, application/pdf). */
 function arquivoCompartilhadoOk(arquivo: File): boolean {

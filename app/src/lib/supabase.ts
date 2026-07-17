@@ -1,6 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '../types/database';
 
+// LOCKSTEP: o host desta URL também está fixo no `connect-src` do CSP em
+// app/vercel.json. Se trocar o project ref aqui, atualize o CSP lá — senão o
+// connect-src bloqueia REST/Auth/Realtime e o app quebra em silêncio. O script
+// scripts/check-csp-host.mjs roda no `build` e falha se os dois divergirem.
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
