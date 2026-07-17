@@ -67,3 +67,20 @@ alter table public.mensagens
   add constraint mensagens_conversa_fkey
   foreign key (usuario_id, conversa_id) references public.conversas (usuario_id, id)
   on delete cascade;
+
+-- ── Bloco C: deny-by-default de privilégios ──────────────────────────────────
+-- O RLS já barra linha a linha; isto é defesa em profundidade no nível de GRANT.
+-- `anon` (pré-login) não toca nenhuma tabela de dados — o app só usa auth.* antes
+-- do login (todas as telas de dados estão sob ProtectedRoute). `authenticated`
+-- mantém DML, sempre filtrado pelo RLS (usuario_id = auth.uid()).
+-- `service_role` é deixado intocado de propósito.
+revoke all on all tables in schema public from anon;
+revoke all on all tables in schema public from authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+
+-- Tabelas FUTURAS (criadas pelo papel `postgres`, como as migrations) nascem
+-- fechadas ao `anon`; `authenticated` recebe DML por padrão para o app seguir
+-- funcionando sem reconceder a cada nova tabela (o RLS continua sendo o portão).
+alter default privileges for role postgres in schema public revoke all on tables from anon;
+alter default privileges for role postgres in schema public
+  grant select, insert, update, delete on tables to authenticated;
