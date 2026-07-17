@@ -52,6 +52,8 @@ const MODELO = 'openai/gpt-4o-mini';
 const ENDPOINT = 'https://models.github.ai/inference/chat/completions';
 const MAX_ITERACOES = 5; // teto do loop agêntico de tool-calling
 const MAX_TOKENS_SAIDA = 1500; // dentro do limite de 4K do tier grátis
+const MAX_MENSAGENS = 40; // teto de mensagens por requisição (anti-abuso de cota)
+const MAX_CHARS_MENSAGEM = 8_000; // teto de tamanho por mensagem
 
 // Fuso do Brasil para "hoje"/"este mês" fazerem sentido pro usuário.
 const TZ = 'America/Sao_Paulo';
@@ -559,6 +561,11 @@ function mesesAte(ateMes: string, hoje: string): number {
 /** Arredonda para centavos. */
 function centavos(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+/** Escapa %, _ e \ para uso literal em padrões LIKE/ILIKE. */
+function escapeLike(termo: string): string {
+  return termo.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 // ─────────────────────── Execução das ferramentas (RLS) ──────────────────────
@@ -1090,7 +1097,7 @@ async function execBuscarTransacaoCandidata(
   }
   if (args.tipo === 'entrada' || args.tipo === 'saida') q = q.eq('tipo', args.tipo);
   if (Number.isFinite(Number(args.valor))) q = q.eq('valor', centavos(Number(args.valor)));
-  if (args.termo && args.termo.trim()) q = q.ilike('descricao', `%${args.termo.trim()}%`);
+  if (args.termo && args.termo.trim()) q = q.ilike('descricao', `%${escapeLike(args.termo.trim())}%`);
 
   const limite = Math.min(Math.max(Number(args.limite) || 8, 1), 20);
   const { data: txs, error } = await q.limit(limite);
@@ -1321,7 +1328,7 @@ async function execEsquecerFato(
   const { data: fatos, error } = await sb
     .from('fatos_usuario')
     .select('id, conteudo')
-    .ilike('conteudo', `%${termo}%`)
+    .ilike('conteudo', `%${escapeLike(termo)}%`)
     .order('criado_em', { ascending: false })
     .limit(10);
   if (error) throw error;
@@ -1454,7 +1461,7 @@ async function execBuscarHistorico(
     .order('criado_em', { ascending: false })
     .limit(limite);
   if (args.termo && args.termo.trim()) {
-    q = q.ilike('conteudo', `%${args.termo.trim()}%`);
+    q = q.ilike('conteudo', `%${escapeLike(args.termo.trim())}%`);
   }
   const { data, error } = await q;
   if (error) throw error;
@@ -1570,6 +1577,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
     auth: { persistSession: false },
   });
 
+  // Valida a identidade de verdade: o Bearer precisa ser o JWT de um usuário real
+  // (a anon key pública sozinha passa no gateway, mas não tem `sub` → 401 aqui).
+  {
+    const jwt = authHeader.replace(/^Bearer\s+/i, '');
+    const { data: auth, error: authErro } = await sb.auth.getUser(jwt);
+    if (authErro || !auth?.user) {
+      return json({ erro: 'Sessão inválida ou expirada. Faça login novamente.' }, 401);
+    }
+  }
+
   let corpo: { messages?: Mensagem[]; conversa_id?: string };
   try {
     corpo = await req.json();
@@ -1585,6 +1602,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     .map((m) => ({ role: m.role, content: m.content }));
 
   if (limpas.length === 0) return json({ erro: 'Envie ao menos uma mensagem.' }, 400);
+  if (limpas.some((m) => m.content.length > MAX_CHARS_MENSAGEM)) {
+    return json({ erro: 'Mensagem longa demais. Encurte e tente de novo.' }, 400);
+  }
+  // Anti-abuso de cota: só as N mensagens mais recentes seguem para o modelo
+  // (o app já poda o contexto por orçamento de tokens muito antes disso).
+  const recentes = limpas.length > MAX_MENSAGENS ? limpas.slice(-MAX_MENSAGENS) : limpas;
 
   const hoje = hojeISO();
   // Memória de longo prazo: injeta os fatos do usuário no system prompt (best-effort —
@@ -1595,7 +1618,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   } catch (e) {
     console.error('Falha ao carregar fatos do usuário', e);
   }
-  const messages: Mensagem[] = [{ role: 'system', content: systemPrompt(hoje, fatos) }, ...limpas];
+  const messages: Mensagem[] = [{ role: 'system', content: systemPrompt(hoje, fatos) }, ...recentes];
 
   const acoes: PropostaEtiquetada[] = [];
 
