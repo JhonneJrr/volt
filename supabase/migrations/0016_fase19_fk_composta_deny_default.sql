@@ -2,8 +2,13 @@
 -- 0016_fase19_fk_composta_deny_default.sql
 -- Fase 19 — Banco/RLS. Fecha "propriedade de FK não verificada": um usuário
 -- autenticado não pode mais referenciar conta/categoria/meta/conversa de OUTRO
--- dono. Desenhada pensando na Fase 16 (conta compartilhada): a exceção de
--- compartilhamento futura será ADITIVA (tabela de convite), sem desmontar isto.
+-- dono. A FK composta amarra dono-da-linha = dono-do-pai — é a invariante certa
+-- para o modelo de HOJE (um dono por recurso).
+-- Nota p/ Fase 16 (conta compartilhada): NÃO é "só adicionar tabela de convite".
+-- Compartilhar significa B lançar na conta de A (usuario_id=B, conta_id=conta de
+-- A), o que ESTA FK rejeita por construção. A Fase 16 terá de revisitar a
+-- semântica de propriedade (ex.: re-chavear em grupo/household), não apenas somar
+-- uma tabela. Esta FK protege o invariante single-owner; não pré-cozinha multi-dono.
 --
 -- Idempotente: pode ser reaplicada. PG 17.6.
 -- ============================================================================

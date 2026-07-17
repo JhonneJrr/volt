@@ -4,8 +4,16 @@
 -- Cole este arquivo INTEIRO no SQL Editor do dashboard do Supabase e execute.
 -- É idempotente na medida do possível: pode ser reaplicado sem quebrar.
 --
+-- ATENÇÃO — este arquivo é o build DO ZERO. As constraints (UNIQUE, FKs
+-- compostas) vivem INLINE dentro de `create table if not exists`, então numa
+-- base que JÁ tem as tabelas o `create table` é no-op e essas constraints NÃO
+-- são (re)aplicadas. Para evoluir um banco existente use SEMPRE as migrations
+-- numeradas em supabase/migrations/ (ex.: a 0016 aplica a FK composta +
+-- deny-by-default de forma auto-corretiva). Reaplicar este schema num banco já
+-- migrado só reexecuta o que roda incondicionalmente (Bloco C, grants).
+--
 -- Ordem: extensões → enums → tabelas → índices → trigger de atualizado_em →
---        RLS + policies → trigger de signup/seed → realtime.
+--        RLS + policies → trigger de signup/seed → realtime → deny-by-default.
 --
 -- Nomes de tabela/coluna batem 1:1 com app/src/types/database.ts e types/*.ts.
 -- ============================================================================

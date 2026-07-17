@@ -60,7 +60,7 @@ Do brainstorm de jul/2026. Todas pendentes. Só ferramentas **grátis** (sem API
 | 13 | Importador OFX/CSV | ⏳ |
 | 14 | **API de entrada (chave pessoal)** — receber transações de fora; fundação da captura automática | ⏳ |
 | 15 | Push real (Web Push + cron) | ⏳ |
-| 16 | Conta compartilhada/família (alto esforço; co-desenhar com o fix de FK da Fase 19) | ⏳ |
+| 16 | Conta compartilhada/família (alto esforço). ⚠️ A FK composta da Fase 19 protege o modelo single-owner — compartilhar exigirá **revisitar a semântica de propriedade** (re-chavear em grupo/household), não só somar uma tabela de convite | ⏳ |
 
 ---
 
