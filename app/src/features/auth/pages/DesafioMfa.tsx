@@ -11,7 +11,7 @@ import { useFatoresMfa, useSair, useVerificarMfa } from '../../../lib/hooks';
  * o app. Fora da casca de navegação, no mesmo clima glass do Login.
  */
 export function DesafioMfa() {
-  const { data: fatores } = useFatoresMfa();
+  const { data: fatores, isLoading: carregandoFatores, isError: erroFatores, refetch } = useFatoresMfa();
   const verificar = useVerificarMfa();
   const sair = useSair();
   const [codigo, setCodigo] = useState('');
@@ -55,33 +55,49 @@ export function DesafioMfa() {
           </p>
         </div>
 
-        <form className="flex flex-col gap-4" onSubmit={aoEnviar}>
-          <Input
-            label="Código de verificação"
-            type="text"
-            name="mfa-code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            autoFocus
-            maxLength={6}
-            placeholder="000000"
-            value={codigo}
-            onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          />
-
-          {erro && (
-            <p
-              role="alert"
-              className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative"
-            >
-              {erro}
+        {erroFatores ? (
+          <div className="flex flex-col gap-3 text-center">
+            <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+              Não foi possível carregar seu fator de segurança. Verifique a conexão.
             </p>
-          )}
+            <Button variant="secondary" fullWidth onClick={() => void refetch()}>
+              Tentar novamente
+            </Button>
+          </div>
+        ) : (
+          <form className="flex flex-col gap-4" onSubmit={aoEnviar}>
+            <Input
+              label="Código de verificação"
+              type="text"
+              name="mfa-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              maxLength={6}
+              placeholder="000000"
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
 
-          <Button type="submit" fullWidth size="lg" disabled={codigo.length !== 6 || verificar.isPending}>
-            {verificar.isPending ? 'Verificando…' : 'Verificar'}
-          </Button>
-        </form>
+            {erro && (
+              <p
+                role="alert"
+                className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative"
+              >
+                {erro}
+              </p>
+            )}
+
+            <Button
+              type="submit"
+              fullWidth
+              size="lg"
+              disabled={codigo.length !== 6 || !fator || carregandoFatores || verificar.isPending}
+            >
+              {verificar.isPending ? 'Verificando…' : carregandoFatores ? 'Carregando…' : 'Verificar'}
+            </Button>
+          </form>
+        )}
 
         <div className="mt-6 text-center text-sm text-text-secondary">
           <button

@@ -18,7 +18,10 @@ export function ProtectedRoute() {
 
   // Sessão existe: só libera após resolver o nível de MFA (evita flash do app antes do desafio).
   if (carregandoNivel) return null;
-  if (nivel?.currentLevel === 'aal1' && nivel?.nextLevel === 'aal2') return <DesafioMfa />;
+  // FAIL-CLOSED: só libera quando o nível foi determinado E não há 2º fator pendente.
+  // Se o AAL não pôde ser lido (erro → `nivel` undefined), NÃO libera — mostra o desafio.
+  const liberado = nivel != null && !(nivel.currentLevel === 'aal1' && nivel.nextLevel === 'aal2');
+  if (!liberado) return <DesafioMfa />;
 
   return <Outlet />;
 }
