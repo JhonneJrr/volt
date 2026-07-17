@@ -66,7 +66,8 @@ create table if not exists public.contas (
   incluir_no_saldo_geral boolean not null default true,
   arquivada              boolean not null default false,
   criado_em              timestamptz not null default now(),
-  atualizado_em          timestamptz not null default now()
+  atualizado_em          timestamptz not null default now(),
+  constraint uq_contas_usuario_id unique (usuario_id, id)
 );
 comment on table public.contas is 'Contas financeiras (carteira/banco/cartão). Saldo atual é derivado das transações.';
 
@@ -79,15 +80,16 @@ create table if not exists public.categorias (
   tipo          public.tipo_categoria not null,
   arquivada     boolean not null default false,
   criado_em     timestamptz not null default now(),
-  atualizado_em timestamptz not null default now()
+  atualizado_em timestamptz not null default now(),
+  constraint uq_categorias_usuario_id unique (usuario_id, id)
 );
 comment on table public.categorias is 'Categorias de despesa/receita. Semeadas no signup via handle_new_user().';
 
 create table if not exists public.transacoes (
   id              uuid primary key default gen_random_uuid(),
   usuario_id      uuid not null references auth.users (id) on delete cascade,
-  conta_id        uuid not null references public.contas (id) on delete cascade,
-  categoria_id    uuid references public.categorias (id) on delete set null,
+  conta_id        uuid not null,
+  categoria_id    uuid,
   valor           numeric(14, 2) not null check (valor >= 0),
   tipo            public.tipo_transacao not null,
   descricao       text not null default '',
@@ -97,7 +99,9 @@ create table if not exists public.transacoes (
   boleto_url      text,
   efetivada       boolean not null default true,
   criado_em       timestamptz not null default now(),
-  atualizado_em   timestamptz not null default now()
+  atualizado_em   timestamptz not null default now(),
+  constraint transacoes_conta_fkey foreign key (usuario_id, conta_id) references public.contas (usuario_id, id) on delete cascade,
+  constraint transacoes_categoria_fkey foreign key (usuario_id, categoria_id) references public.categorias (usuario_id, id) on delete set null (categoria_id)
 );
 comment on table public.transacoes is 'Movimentações (entrada/saida). `origem` habilita captura automática (notificacao/boleto/banco).';
 comment on column public.transacoes.origem_metadata is 'Payload bruto da origem automática. Chave `dedupe_key` é usada pelo índice de idempotência da ingestão.';
@@ -105,12 +109,13 @@ comment on column public.transacoes.origem_metadata is 'Payload bruto da origem 
 create table if not exists public.orcamentos (
   id             uuid primary key default gen_random_uuid(),
   usuario_id     uuid not null references auth.users (id) on delete cascade,
-  categoria_id   uuid not null references public.categorias (id) on delete cascade,
+  categoria_id   uuid not null,
   mes_referencia text not null check (mes_referencia ~ '^\d{4}-\d{2}$'),
   limite         numeric(14, 2) not null check (limite >= 0),
   criado_em      timestamptz not null default now(),
   atualizado_em  timestamptz not null default now(),
-  unique (usuario_id, categoria_id, mes_referencia)
+  unique (usuario_id, categoria_id, mes_referencia),
+  constraint orcamentos_categoria_fkey foreign key (usuario_id, categoria_id) references public.categorias (usuario_id, id) on delete cascade
 );
 comment on table public.orcamentos is 'Limite de gasto planejado por categoria/mês (YYYY-MM).';
 
@@ -124,19 +129,21 @@ create table if not exists public.metas (
   cor           text,
   status        public.status_meta not null default 'ativa',
   criado_em     timestamptz not null default now(),
-  atualizado_em timestamptz not null default now()
+  atualizado_em timestamptz not null default now(),
+  constraint uq_metas_usuario_id unique (usuario_id, id)
 );
 comment on table public.metas is 'Metas de poupança. Progresso derivado dos aportes.';
 
 create table if not exists public.aportes (
   id            uuid primary key default gen_random_uuid(),
   usuario_id    uuid not null references auth.users (id) on delete cascade,
-  meta_id       uuid not null references public.metas (id) on delete cascade,
+  meta_id       uuid not null,
   valor         numeric(14, 2) not null check (valor >= 0),
   data          date not null,
   observacao    text,
   criado_em     timestamptz not null default now(),
-  atualizado_em timestamptz not null default now()
+  atualizado_em timestamptz not null default now(),
+  constraint aportes_meta_fkey foreign key (usuario_id, meta_id) references public.metas (usuario_id, id) on delete cascade
 );
 comment on table public.aportes is 'Depósitos vinculados a uma meta.';
 
@@ -151,7 +158,8 @@ create table if not exists public.conversas (
   permite_historico_antigo boolean not null default true,
   ultima_mensagem_em       timestamptz,
   criado_em                timestamptz not null default now(),
-  atualizado_em            timestamptz not null default now()
+  atualizado_em            timestamptz not null default now(),
+  constraint uq_conversas_usuario_id unique (usuario_id, id)
 );
 comment on table public.conversas is
   'Conversa do Consultor IA. v1: 1 conversa ativa por usuário (uq_conversas_usuario_ativa).';
@@ -159,12 +167,13 @@ comment on table public.conversas is
 create table if not exists public.mensagens (
   id            uuid primary key default gen_random_uuid(),
   usuario_id    uuid not null references auth.users (id) on delete cascade,
-  conversa_id   uuid not null references public.conversas (id) on delete cascade,
+  conversa_id   uuid not null,
   papel         public.papel_mensagem not null,
   conteudo      text not null default '',
   propostas     jsonb not null default '[]'::jsonb,
   criado_em     timestamptz not null default now(),
-  atualizado_em timestamptz not null default now()
+  atualizado_em timestamptz not null default now(),
+  constraint mensagens_conversa_fkey foreign key (usuario_id, conversa_id) references public.conversas (usuario_id, id) on delete cascade
 );
 comment on column public.mensagens.propostas is
   'Array de propostas desta mensagem (0..N). Cada item: {id, tipo, dados, status}.';
@@ -383,6 +392,25 @@ $$;
 drop trigger if exists trg_tocar_conversa on public.mensagens;
 create trigger trg_tocar_conversa after insert on public.mensagens
   for each row execute function public.tocar_conversa();
+
+-- ─────────────────── Bloco C: deny-by-default de privilégios ────────────────
+-- O RLS já barra linha a linha; isto é defesa em profundidade no nível de GRANT.
+-- `anon` (pré-login) não toca nenhuma tabela de dados — o app só usa auth.* antes
+-- do login (todas as telas de dados estão sob ProtectedRoute). `authenticated`
+-- mantém DML, sempre filtrado pelo RLS (usuario_id = auth.uid()).
+-- `service_role` é deixado intocado de propósito.
+revoke all on all tables in schema public from anon;
+revoke all on all tables in schema public from authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+
+-- Tabelas FUTURAS (criadas pelo papel `postgres`, como as migrations) nascem
+-- fechadas ao `anon`; `authenticated` recebe EXATAMENTE DML por padrão (revoga o
+-- ACL amplo de bootstrap do Supabase antes de conceder) para o app seguir
+-- funcionando sem reconceder a cada nova tabela (o RLS continua sendo o portão).
+alter default privileges for role postgres in schema public revoke all on tables from anon;
+alter default privileges for role postgres in schema public revoke all on tables from authenticated;
+alter default privileges for role postgres in schema public
+  grant select, insert, update, delete on tables to authenticated;
 
 -- ============================================================================
 -- Fim do schema.
