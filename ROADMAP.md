@@ -105,12 +105,24 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     consumir-e-apagar do cache, SW validar origem/tipo — verificado ponta a
     ponta sob a CSP real: login + 5 abas + Realtime + Consultor sem violação
     de `script-src`/`connect-src`; guarda do SW contra POST não-navigate
-    confirmada) ← **última entrega (2026-07-17)**
+    confirmada. Fast-follow da revisão: guardrail `app/scripts/check-csp-host.mjs`
+    no `build` (falha se o host do `VITE_SUPABASE_URL` divergir do `connect-src`),
+    limite do boleto 10→20 MB, CSRF-ish residual documentado)
+    ← **última entrega (2026-07-17); push feito (origin/master `f5a7a63`), deploy Vercel automático**
 
 **Próxima da fila (aguardando sinal do dono):** Segurança Fase 21 (bugs de
 produto: meta concluída não volta a ativa; propostas de memória somem no
 reload), ou Consultor Fase 6 (diagnóstico de saúde financeira) — a decisão é
 do dono a cada fase.
+
+### Decisões/pendências do dono (fora do código)
+- **HSTS `preload`** (`app/vercel.json`): ideal em domínio próprio, mas é tiro no pé
+  se o app roda num subdomínio `*.vercel.app` (que o dono não controla). Se for
+  vercel.app, remover `preload` do header `Strict-Transport-Security`. **Decisão pendente.**
+- Conferir no deploy publicado: build da Vercel passa (o `check:csp` roda lá) e o
+  console do app sem violação de CSP.
+- Pendências antigas da Fase 17 (ações do dono): revogar o token `sbp_` no dashboard,
+  trocar a própria senha (a política nova só vale p/ senhas novas) e ativar o 2FA.
 
 ---
 
