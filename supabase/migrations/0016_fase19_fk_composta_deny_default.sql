@@ -82,8 +82,10 @@ revoke all on all tables in schema public from authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 
 -- Tabelas FUTURAS (criadas pelo papel `postgres`, como as migrations) nascem
--- fechadas ao `anon`; `authenticated` recebe DML por padrão para o app seguir
+-- fechadas ao `anon`; `authenticated` recebe EXATAMENTE DML por padrão (revoga o
+-- ACL amplo de bootstrap do Supabase antes de conceder) para o app seguir
 -- funcionando sem reconceder a cada nova tabela (o RLS continua sendo o portão).
 alter default privileges for role postgres in schema public revoke all on tables from anon;
+alter default privileges for role postgres in schema public revoke all on tables from authenticated;
 alter default privileges for role postgres in schema public
   grant select, insert, update, delete on tables to authenticated;
