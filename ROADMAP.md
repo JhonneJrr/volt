@@ -108,7 +108,16 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     confirmada. Fast-follow da revisão: guardrail `app/scripts/check-csp-host.mjs`
     no `build` (falha se o host do `VITE_SUPABASE_URL` divergir do `connect-src`),
     limite do boleto 10→20 MB, CSRF-ish residual documentado)
-    ← **última entrega (2026-07-17); push feito (origin/master `f5a7a63`), deploy Vercel automático**
+11. **Fix urgente:** cadastro de usuários novos bloqueado — a política de senha
+    da Fase 17 (mín. 12 caracteres + minúscula/maiúscula/dígito, aplicada via
+    Management API) nunca foi refletida na UI: `LoginPage` anunciava "6
+    caracteres" e a tradução de erro escondia a exigência real atrás de uma
+    mensagem genérica ou errada. Corrigido: validação client-side com a mesma
+    regra do servidor + `isAuthWeakPasswordError` pra mostrar a exigência
+    certa. Verificado com Playwright (senha fraca bloqueada no cliente sem
+    round-trip; senha válida chega intacta à chamada de rede — sem criar
+    usuário real em produção).
+    ← **última entrega (2026-07-25)**
 
 **Próxima da fila (aguardando sinal do dono):** Segurança Fase 21 (bugs de
 produto: meta concluída não volta a ativa; propostas de memória somem no
@@ -116,6 +125,16 @@ reload), ou Consultor Fase 6 (diagnóstico de saúde financeira) — a decisão 
 do dono a cada fase.
 
 ### Decisões/pendências do dono (fora do código)
+- **⚠️ Confirmação de e-mail pode bloquear usuários novos** (descoberto em 2026-07-25,
+  ao corrigir o bug de senha): `/auth/v1/settings` do projeto retorna
+  `mailer_autoconfirm: false` — todo cadastro novo exige confirmar o e-mail antes de
+  entrar. O SMTP embutido do Supabase no plano free é fortemente limitado (poucos
+  e-mails por hora e, em projetos novos, entrega restrita a membros do projeto), então
+  quem for testar o app pode criar a conta e nunca receber o link. **Ação do dono:**
+  conferir no dashboard (Authentication → Emails/SMTP) se um SMTP próprio está
+  configurado e se o e-mail de confirmação chega a um endereço externo. Se não chegar,
+  as saídas são configurar um SMTP grátis (ex.: Resend) ou desligar a confirmação
+  temporariamente para os testes. Fora do escopo do fix de senha por decisão do dono.
 - **HSTS `preload`** (`app/vercel.json`): ideal em domínio próprio, mas é tiro no pé
   se o app roda num subdomínio `*.vercel.app` (que o dono não controla). Se for
   vercel.app, remover `preload` do header `Strict-Transport-Security`. **Decisão pendente.**
