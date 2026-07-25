@@ -64,18 +64,19 @@ Do brainstorm de jul/2026. Todas pendentes. Só ferramentas **grátis** (sem API
 
 ---
 
-## Trilha C — Segurança / Qualidade (Fases 17–22)
+## Trilha C — Segurança / Qualidade (Fases 17–23)
 
 Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memória de auditoria.
 
 | Fase | Entrega | Status |
 |------|---------|--------|
-| 17 | Auth + MFA/2FA (TOTP) + política de senha + confirmação de e-mail | ✅ |
+| 17 | Auth + MFA/2FA (TOTP) + política de senha + confirmação de e-mail (⚠️ a confirmação foi ativada, mas a configuração de URL/SMTP ficou pendente e hoje **impede** qualquer usuário novo de entrar — ver pendências do dono) | ✅ |
 | 18 | Edge hardening: `getUser`→401, limites de mensagens, escape de ilike | ✅ |
 | 19 | Banco/RLS: propriedade de FK (UNIQUE + FK composta) + deny-by-default (REVOKE) — co-desenhar com a Fase 16 | ✅ |
 | 20 | Frontend/PWA: CSP/headers no `vercel.json`, boleto consumir-e-apagar do cache, SW validar origem/tipo | ✅ |
 | 21 | Bugs de produto: meta concluída não volta a ativa; propostas de memória somem no reload | ⏳ |
 | 22 | Qualidade: TypeScript strict, Vitest, code-splitting do bundle, lote de a11y, CI | ⏳ |
+| 23 | Recuperação e troca de senha: `resetPasswordForEmail` + tela de redefinir + trocar senha no `SegurancaCard` de Ajustes. Hoje não existe nada disso no app — quem esquecer a senha de 12 caracteres fica sem saída a não ser o dashboard | ⏳ |
 
 ---
 
@@ -121,7 +122,15 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     virou `ehErroDeSenhaFraca` em `lib/hooks/useAuth`, respeitando a regra de
     só o `lib/` falar com o Supabase; e o cadastro repetido, que o Supabase
     esconde por anti-enumeração (sucesso sem sessão e `identities` vazio),
-    parou de mentir "Conta criada!" e agora avisa que a conta já existe.
+    parou de mentir "Conta criada!" e agora avisa que a conta já existe
+    (`cb36baf`). Entrou junto uma melhoria de acessibilidade (`72b3aa1`): o
+    foco vai para o campo Senha quando a validação falha, para o leitor de
+    tela anunciar o erro — e o mesmo commit corrigiu um `aria-describedby`
+    órfão em `app/src/components/ui/Input.tsx`.
+    ⚠️ **Ressalva honesta:** isso derrubou a barreira da *senha*, não fez o
+    cadastro funcionar ponta a ponta. Quem se cadastrar agora esbarra na
+    confirmação de e-mail (Site URL apontando para `localhost:3000`, sem SMTP
+    próprio, 2 e-mails/hora) — ver a pendência do dono logo abaixo.
     ← **última entrega (2026-07-25)**
 
 **Próxima da fila (aguardando sinal do dono):** Segurança Fase 21 (bugs de
@@ -130,23 +139,48 @@ reload), ou Consultor Fase 6 (diagnóstico de saúde financeira) — a decisão 
 do dono a cada fase.
 
 ### Decisões/pendências do dono (fora do código)
-- **⚠️ Confirmação de e-mail pode bloquear usuários novos** (descoberto em 2026-07-25,
-  ao corrigir o bug de senha): `/auth/v1/settings` do projeto retorna
-  `mailer_autoconfirm: false` — todo cadastro novo exige confirmar o e-mail antes de
-  entrar. O SMTP embutido do Supabase no plano free é fortemente limitado (poucos
-  e-mails por hora e, em projetos novos, entrega restrita a membros do projeto), então
-  quem for testar o app pode criar a conta e nunca receber o link. **Ação do dono:**
-  conferir no dashboard (Authentication → Emails/SMTP) se um SMTP próprio está
-  configurado e se o e-mail de confirmação chega a um endereço externo. Se não chegar,
-  as saídas são configurar um SMTP grátis (ex.: Resend) ou desligar a confirmação
-  temporariamente para os testes. Fora do escopo do fix de senha por decisão do dono.
+- **🚨 URGENTE — revogar o token de acesso `sbp_67de…426f`** (descoberto em
+  2026-07-25). Esse token estava em texto puro em
+  `docs/superpowers/plans/2026-07-16-fase19-banco-rls.md` (7 comandos curl). O arquivo é
+  versionado e foi pushado pro GitHub desde o commit `77be5ad`. Na descoberta ele
+  respondia **HTTP 200** na Management API — ou seja, controle total do projeto para
+  quem tivesse o arquivo. Já feito: as ocorrências viraram `$SUPABASE_ACCESS_TOKEN` e o
+  `.gitignore` ganhou um aviso de que ele não protege segredos colados dentro de arquivos
+  versionados. **Falta, e só o dono pode fazer:** revogar em
+  https://supabase.com/dashboard/account/tokens. Trocar o texto no arquivo **não apaga o
+  token do histórico do git** — ele continua recuperável em qualquer clone; revogar é a
+  única remediação real. (O token antigo `sbp_2e1106…`, de
+  `credenciais-supabase.secret.txt`, **já está revogado** — a API responde 401. Essa
+  pendência está cumprida.)
+- **⚠️ Confirmação de e-mail bloqueia usuários novos** (verificado na Management API em
+  2026-07-25, ao corrigir o bug de senha — essa config vive só no dashboard, não há
+  migration SQL dela). Fatos, não suposições:
+  - `mailer_autoconfirm: false` → todo cadastro novo exige confirmar o e-mail antes de entrar;
+  - `smtp_host` e `smtp_admin_email` **null** → não há SMTP próprio, usa o embutido do Supabase;
+  - `rate_limit_email_sent`: **2 e-mails por hora** no projeto inteiro;
+  - `site_url` = **`http://localhost:3000`** e `uri_allow_list` **vazia** → mesmo quando o
+    e-mail chega, o link de confirmação aponta para uma máquina que o testador não tem.
+    Pior: o `signUp` em `app/src/lib/hooks/useAuth.ts` não passa `emailRedirectTo`, então
+    o link depende inteiramente do Site URL do dashboard.
+
+  Resultado prático: um testador novo **não consegue entrar**, mesmo com o bug de senha
+  corrigido. **Saídas:** (a) ajustar Site URL e Redirect URLs no dashboard para a URL da
+  Vercel e/ou passar `emailRedirectTo` no `signUp`; (b) configurar um SMTP grátis (ex.:
+  Resend) ou desligar a confirmação temporariamente para os testes. Fora do escopo do fix
+  de senha por decisão do dono.
 - **HSTS `preload`** (`app/vercel.json`): ideal em domínio próprio, mas é tiro no pé
   se o app roda num subdomínio `*.vercel.app` (que o dono não controla). Se for
   vercel.app, remover `preload` do header `Strict-Transport-Security`. **Decisão pendente.**
 - Conferir no deploy publicado: build da Vercel passa (o `check:csp` roda lá) e o
   console do app sem violação de CSP.
-- Pendências antigas da Fase 17 (ações do dono): revogar o token `sbp_` no dashboard,
-  trocar a própria senha (a política nova só vale p/ senhas novas) e ativar o 2FA.
+- **URL de produção do app não está registrada** em nenhum documento do projeto.
+  **Ação do dono:** anotar no `DEPLOY.md` a URL publicada pela Vercel — ela é
+  necessária para resolver o item da confirmação de e-mail (Site URL / Redirect URLs).
+- Pendências antigas da Fase 17 que continuam válidas (ações do dono): **trocar a
+  própria senha** (a política nova só vale p/ senhas novas) e **ativar o 2FA**.
+  ⚠️ Atenção: **não existe tela de trocar senha no app** — `features/auth/` só tem
+  `LoginPage`, `DesafioMfa` e `senhaPolitica`, e o `SegurancaCard` de Ajustes só oferece
+  2FA. Hoje a troca só dá pelo dashboard do Supabase; a tela vem na Fase 23.
 
 ---
 

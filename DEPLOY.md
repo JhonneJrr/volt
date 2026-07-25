@@ -1,8 +1,11 @@
 # Deploy do PWA (Vercel)
 
-O app web/PWA fica em **`app/`**. O `app/vercel.json` já configura o fallback SPA
-(rotas do React Router funcionam em deep-link, ex.: `/compartilhar`) e o cache curto
-do service worker.
+> **URL de produção:** _(preencher — a URL publicada pela Vercel)_
+
+O app web/PWA fica em **`app/`**. O `app/vercel.json` configura o fallback SPA
+(rotas do React Router funcionam em deep-link, ex.: `/compartilhar`), o cache curto
+do service worker e, desde a Fase 20, o **CSP e os demais cabeçalhos de segurança**
+(HSTS, `X-Content-Type-Options`, etc.).
 
 > ⚠️ O `share_target` (compartilhar boleto) e a instalação só funcionam em **HTTPS**
 > — por isso o deploy é o que destrava o uso real no celular.
@@ -17,6 +20,13 @@ pública/segura — nunca use a `service_role` aqui):
 |---|---|
 | `VITE_SUPABASE_URL` | `https://ngqebrprfnxbkrcbptns.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | (a anon key — está em `credenciais-supabase.secret.txt`) |
+
+> ⚠️ **Trocou de projeto Supabase? Atualize o CSP no mesmo passo.** O `connect-src`
+> do CSP em `app/vercel.json` lista o host do Supabase duas vezes — em `https://` e em
+> `wss://` (realtime). O `npm run build` roda antes de tudo o `scripts/check-csp-host.mjs`,
+> que **falha o build** se o host do `VITE_SUPABASE_URL` não bater com o do `connect-src`.
+> Como a Vercel usa esse mesmo `npm run build`, a divergência derruba o deploy — melhor
+> mudar os dois em lockstep do que descobrir no log da Vercel.
 
 ## Caminho A — Vercel CLI (mais rápido, sem GitHub)
 
@@ -37,10 +47,35 @@ vercel --prod     # publica em produção
 4. Framework: **Vite** (autodetectado). Build: `npm run build`. Output: `dist`.
 5. Adicione as env vars da tabela acima. **Deploy**.
 
+## Depois do deploy — configurar o Supabase (obrigatório)
+
+Faça isto **antes** de sair testando cadastro, no dashboard do Supabase em
+**Authentication → URL Configuration**:
+
+1. **Site URL** = a URL de produção da Vercel (a mesma do topo deste arquivo).
+2. **Redirect URLs** = adicione as URLs de preview da Vercel (ex.:
+   `https://<projeto>-*.vercel.app/**`) — hoje a lista está **vazia**.
+
+Sem isso o cadastro parece funcionar e não funciona: o Site URL do projeto ainda é
+`http://localhost:3000`, então o link de confirmação que chega no e-mail do usuário
+aponta para a máquina **dele**, onde não há nada rodando. O `signUp` em
+`app/src/lib/hooks/useAuth.ts` não passa `emailRedirectTo`, ou seja, o link depende
+inteiramente desse campo do dashboard.
+
 ## Depois do deploy — checklist
 
 - Abrir a URL no **Chrome do Android** → menu → **Instalar app** (ou o banner interno).
-- Login/cadastro deve funcionar (Supabase Auth por HTTPS).
+- **Cadastro** (conta nova): a senha precisa ter **12+ caracteres, com maiúscula,
+  minúscula e número** — é a política do servidor, o app valida antes de enviar e
+  recusa senhas menores. Depois de criar, o app avisa que **enviou um link de
+  confirmação**; a conta só entra depois de abrir esse link no e-mail. Não receber a
+  tela de "logado" na hora é o comportamento esperado, não bug.
+- **Login** com uma conta **já confirmada**: aí sim deve entrar direto e cair no app
+  (Supabase Auth por HTTPS).
+- Se o e-mail de confirmação **não chegar**: não é o deploy. O projeto não tem SMTP
+  próprio configurado (`smtp_host` null) e usa o embutido do Supabase, com limite de
+  **2 e-mails por hora** — veja a pendência "Confirmação de e-mail bloqueia usuários
+  novos" em `ROADMAP.md`.
 - Compartilhar um **boleto** (imagem/PDF) de outro app → escolher **Meus Gastos** →
   cai em "Adicionar gasto" pré-preenchido.
 - Testar offline: abrir instalado sem rede → o app abre (shell em cache).

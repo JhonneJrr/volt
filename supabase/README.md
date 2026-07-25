@@ -15,8 +15,11 @@ O jeito mais direto (sem CLI): **SQL Editor do dashboard**.
 1. Abra o projeto no dashboard do Supabase → **SQL Editor** → **New query**.
 2. Cole o conteúdo INTEIRO de [`schema.sql`](./schema.sql).
 3. **Run**. O script é idempotente na medida do possível — pode reaplicar sem quebrar.
-4. Confira em **Table Editor** que as 7 tabelas apareceram e em
-   **Authentication → Policies** que o RLS está `Enabled` em todas.
+4. Confira em **Table Editor** que as tabelas do `schema.sql` apareceram
+   (hoje 11: `perfis`, `contas`, `categorias`, `transacoes`, `orcamentos`,
+   `metas`, `aportes`, `conversas`, `mensagens`, `fatos_usuario`,
+   `consultor_insights`) e em **Authentication → Policies** que o RLS está
+   `Enabled` em todas.
 
 > `schema.sql` é a consolidação das migrations de [`migrations/`](./migrations).
 > Se preferir aplicar passo a passo (ou usar a Supabase CLI), rode os arquivos de
@@ -27,7 +30,15 @@ O jeito mais direto (sem CLI): **SQL Editor do dashboard**.
 Crie um usuário (via tela de login do app, ou **Authentication → Add user**). O
 gatilho `on_auth_user_created` deve criar automaticamente:
 - 1 linha em `perfis` (mesmo `id` do usuário);
-- 12 categorias padrão (9 despesa + 3 receita) em `categorias`.
+- 12 categorias padrão (9 despesa + 3 receita) em `categorias`;
+- 1 conta padrão "Carteira" em `contas` (desde a `0009` — sem conta o usuário não
+  consegue lançar transação, o formulário exige escolher uma).
+
+> **Na prática:** pela tela do app a senha precisa ter **12+ caracteres com
+> maiúscula, minúscula e número**, e o e-mail precisa ser **confirmado** antes do
+> primeiro login (ver [Configuração de Auth](#configuração-de-auth-não-versionada-em-sql)).
+> Para teste rápido, o caminho mais direto é **Authentication → Add user** com
+> **"Auto Confirm User"** marcado.
 
 ## Migrations
 
@@ -35,12 +46,46 @@ gatilho `on_auth_user_created` deve criar automaticamente:
 |---|---|
 | `0001_extensions.sql`       | `pgcrypto` (para `gen_random_uuid()`). |
 | `0002_enums.sql`            | Enums do domínio: `tipo_conta`, `tipo_categoria`, `tipo_transacao`, `origem_transacao`, `status_meta`, `tema_perfil`. Batem 1:1 com os literais de `types/*.ts`. |
-| `0003_tables.sql`           | As 7 tabelas: `perfis`, `contas`, `categorias`, `transacoes`, `orcamentos`, `metas`, `aportes`. |
+| `0003_tables.sql`           | As 7 tabelas do núcleo financeiro: `perfis`, `contas`, `categorias`, `transacoes`, `orcamentos`, `metas`, `aportes`. (As 4 do Consultor IA vêm nas `0013`–`0015`.) |
 | `0004_indexes.sql`          | Índices de performance + **índice único parcial de idempotência** da ingestão automática. |
 | `0005_updated_at_trigger.sql` | Função + trigger que mantêm `atualizado_em = now()` em cada UPDATE. |
 | `0006_rls_policies.sql`     | Habilita RLS e cria policies `select/insert/update/delete` por dono. |
 | `0007_signup_trigger.sql`   | `handle_new_user()` (SECURITY DEFINER): cria perfil + semeia categorias no signup. |
 | `0008_realtime.sql`         | Adiciona as tabelas de dados à publicação `supabase_realtime`. |
+| `0009_seed_conta_signup.sql` | `handle_new_user()` passa a semear também uma **conta padrão** ("Carteira") — sem conta o usuário novo não consegue lançar transação. Só cria se ele ainda não tiver nenhuma. |
+| `0010_usuario_id_default.sql` | `alter column usuario_id set default auth.uid()` nas 6 tabelas de dados: o app omite `usuario_id` no insert e o RLS só **verifica**, não preenche — sem o default todo insert dava 42501. |
+| `0011_icones_emoji.sql`     | Troca os ícones semeados no signup de nomes estilo Lucide para **emoji**, que era o que a UI renderizava na época. |
+| `0012_icones_lucide.sql`    | Reverte a decisão: migra `icone` para **nomes do Lucide** (kebab-case) — no seed do signup e nas linhas já existentes de `categorias`, `contas` e `metas`, via mapa emoji→Lucide temporário. |
+| `0013_consultor_historico.sql` | Consultor IA: enum `papel_mensagem` + tabelas `conversas` e `mensagens` (propostas em JSONB), com RLS, triggers de `atualizado_em`, índice único de **1 conversa ativa por usuário** e trigger que "toca" `ultima_mensagem_em`. |
+| `0014_fatos_usuario.sql`    | Tabela `fatos_usuario`: memória de longo prazo do Consultor (fatos pessoais duráveis injetados no contexto do modelo), com RLS e trigger de `atualizado_em`. |
+| `0015_consultor_proatividade.sql` | Tabela `consultor_insights`: log dos insights proativos mostrados, com índice único `(usuario_id, mostrado_dia)` que trava a cadência de **1/dia** e índice de cooldown por `chave`. Fora do realtime. |
+| `0016_fase19_fk_composta_deny_default.sql` | **Fase 19**: `UNIQUE (usuario_id, id)` nas tabelas-mãe + **FKs compostas** `(usuario_id, fk) → mãe(usuario_id, id)` (impede referenciar conta/categoria/meta/conversa de outro dono) e **deny-by-default** de privilégios — `REVOKE ALL` de `anon` e `authenticated`, regrant só de DML ao `authenticated`, inclusive via `alter default privileges` para tabelas futuras. |
+
+## Configuração de Auth (não versionada em SQL)
+
+⚠️ Parte da configuração do Auth **não está em migration nenhuma** — ela vive só
+no dashboard/Management API. Quem recriar o projeto rodando só o `schema.sql`
+acaba com a política padrão de 6 caracteres e um **app quebrado**: o cliente
+valida 12 e o servidor aceita 6 (ou vice-versa, dependendo de quem mudar antes).
+
+Valores em produção hoje (**Authentication → Providers → Email** no dashboard; os
+três primeiros foram lidos em 2026-07-25 via Management API,
+`GET /v1/projects/{ref}/config/auth`):
+
+| Configuração | Valor |
+|---|---|
+| `password_min_length`           | **12** |
+| `password_required_characters`  | minúsculas **+** maiúsculas **+** dígitos (**sem** símbolos) |
+| `mailer_autoconfirm`            | **false** — confirmação de e-mail obrigatória em todo cadastro novo |
+| MFA TOTP                        | **habilitado** — inferido do app (`lib/hooks/useMfa.ts` faz enroll/challenge TOTP), não lido da API |
+
+> **A política de senha está DUPLICADA no front:**
+> [`app/src/features/auth/senhaPolitica.ts`](../app/src/features/auth/senhaPolitica.ts)
+> é um espelho manual da regra do servidor (12 + minúscula + maiúscula + dígito).
+> Os dois precisam mudar **em lockstep** — foi exatamente essa dessincronia
+> (servidor em 12, front sem validação e mensagem de erro errada) que quebrou o
+> cadastro em julho de 2026. Ao mexer na política, mude nos dois lugares no mesmo
+> commit.
 
 ## Segurança (RLS)
 

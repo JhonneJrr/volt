@@ -1,5 +1,25 @@
 # Fix — Cadastro bloqueado (política de senha da Fase 17 não refletida na UI) Implementation Plan
 
+---
+
+## ⚠️ Nota de fechamento (2026-07-25) — plano EXECUTADO, com divergências
+
+Este plano foi executado e entregue em 7 commits (`87e8bdd`..`38f8c79`, já pushados). Ele fica aqui como **registro histórico** e **não** foi corrigido depois do fato — o que está escrito abaixo desta nota é o plano como foi escrito ANTES da implementação, e diverge da entrega nos pontos a seguir. Leia esta nota antes de copiar qualquer trecho do corpo.
+
+**1. NÃO copie os trechos que importam `isAuthWeakPasswordError` de `@supabase/supabase-js` dentro do `LoginPage.tsx`.** O plano manda fazer isso em vários lugares (Task 2, Steps 1 e 2; seção "Interfaces" da Task 2; "Notas de design"). **Isso não foi feito assim, de propósito:** import direto do `supabase-js` numa tela viola a regra escrita em `app/src/lib/supabase.ts` de que nenhuma tela importa o `supabase-js` diretamente. A revisão final pegou a violação e a entrega (commit `cb36baf`) encapsulou a checagem em `ehErroDeSenhaFraca`, exportada de `app/src/lib/hooks/useAuth.ts` — é essa função que o `LoginPage` consome. Copiar os trechos do plano reintroduz um problema já corrigido.
+
+**2. A seção "File Structure" está incompleta.** Ela lista 3 arquivos; o trabalho tocou **5**. Além de `app/src/features/auth/senhaPolitica.ts`, `app/src/features/auth/pages/LoginPage.tsx` e `ROADMAP.md`, também foram modificados:
+- `app/src/lib/hooks/useAuth.ts` — passa a exportar `ehErroDeSenhaFraca` (ver ponto 1) e trata o recadastro (ver ponto 3);
+- `app/src/components/ui/Input.tsx` — correção de um `aria-describedby` órfão.
+
+**3. Duas coisas entregues não estavam no plano:**
+- **Foco no campo Senha quando a validação falha** (commit `72b3aa1`) — acessibilidade: sem mover o foco, o erro inline não é anunciado a leitor de tela.
+- **Aviso de conta já existente no recadastro** (commit `cb36baf`) — com confirmação de e-mail ligada, o Supabase esconde a existência do usuário e devolve **sucesso com `identities` vazio**; o app antes mentia "Conta criada!". Agora o caso é detectado e avisado.
+
+**4. A política foi confirmada contra a Management API depois da entrega:** `password_min_length: 12` e classes exigidas minúscula / maiúscula / dígito, **sem símbolos** — ou seja, o espelho no cliente (`senhaPolitica.ts`) está exato, sem apertar nem afrouxar a regra do servidor.
+
+---
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Corrigir o cadastro de usuários novos, que hoje é rejeitado com qualquer senha. Causa raiz confirmada (reproduzida ao vivo contra o Supabase Auth): a Fase 17 mudou a política de senha do projeto via Management API para **mínimo 12 caracteres + minúscula + maiúscula + dígito**, mas `LoginPage.tsx` nunca foi atualizado — ainda anuncia "pelo menos 6 caracteres" e, pior, a tradução de erro (`mensagemDeErro`) tinha um `if` que devolvia "pelo menos 6 caracteres" também para o erro do servidor, escondendo do usuário qual é a exigência real.
