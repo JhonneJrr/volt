@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
@@ -54,6 +54,7 @@ export function LoginPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [erroSenha, setErroSenha] = useState<string | null>(null);
+  const senhaRef = useRef<HTMLInputElement>(null);
 
   const entrar = useEntrarComEmail();
   const cadastrar = useCadastrarComEmail();
@@ -77,6 +78,7 @@ export function LoginPage() {
 
     if (modo === 'cadastrar' && !senhaAtendePolitica(senha)) {
       setErroSenha(DICA_POLITICA_SENHA);
+      senhaRef.current?.focus();
       return;
     }
 
@@ -172,6 +174,7 @@ export function LoginPage() {
           />
 
           <Input
+            ref={senhaRef}
             label="Senha"
             type="password"
             name="senha"

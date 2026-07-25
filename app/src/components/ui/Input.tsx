@@ -21,8 +21,11 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, hint, error, leadingSlot, id, className, ...props }, ref) => {
     const generatedId = useId();
     const inputId = id ?? generatedId;
-    const hintId = hint ? `${inputId}-hint` : undefined;
     const errorId = error ? `${inputId}-error` : undefined;
+    // O hint só é renderizado quando não há erro (ver ternário abaixo) — o id
+    // precisa acompanhar essa mesma condição, senão aria-describedby aponta
+    // para um elemento que não existe no DOM.
+    const hintId = hint && !error ? `${inputId}-hint` : undefined;
 
     return (
       <div className="flex flex-col gap-1.5">
