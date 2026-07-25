@@ -2,26 +2,31 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
+import { isAuthWeakPasswordError } from '@supabase/supabase-js';
 import { Button, GlassCard, Input } from '../../../components/ui';
 import { useCadastrarComEmail, useEntrarComEmail, useSessao } from '../../../lib/hooks';
 import { paths } from '../../../routes/paths';
+import { DICA_POLITICA_SENHA, SENHA_MIN_CARACTERES, senhaAtendePolitica } from '../senhaPolitica';
 
 type Modo = 'entrar' | 'cadastrar';
 
 /**
  * Traduz os erros do Supabase Auth (em inglês) para mensagens amigáveis em pt-BR.
  * Casa por trechos estáveis da mensagem — o Supabase não expõe códigos de erro
- * consistentes o suficiente para depender só deles.
+ * consistentes o suficiente para depender só deles (exceto senha fraca, que tem
+ * um tipo de erro dedicado — `isAuthWeakPasswordError` — mais robusto que string).
  */
 function mensagemDeErro(erro: unknown, modo: Modo): string {
+  if (isAuthWeakPasswordError(erro)) {
+    return `A senha não atende aos requisitos do servidor: ${DICA_POLITICA_SENHA.toLowerCase()}`;
+  }
+
   const bruta = erro instanceof Error ? erro.message.toLowerCase() : '';
 
   if (bruta.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
   if (bruta.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar.';
   if (bruta.includes('user already registered') || bruta.includes('already been registered'))
     return 'Já existe uma conta com este e-mail. Tente entrar.';
-  if (bruta.includes('password should be at least'))
-    return 'A senha precisa ter pelo menos 6 caracteres.';
   if (bruta.includes('unable to validate email') || bruta.includes('invalid email'))
     return 'E-mail inválido.';
   if (bruta.includes('rate limit') || bruta.includes('too many'))
@@ -48,6 +53,7 @@ export function LoginPage() {
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [erroSenha, setErroSenha] = useState<string | null>(null);
 
   const entrar = useEntrarComEmail();
   const cadastrar = useCadastrarComEmail();
@@ -60,12 +66,19 @@ export function LoginPage() {
     setModo(proximo);
     setErro(null);
     setAviso(null);
+    setErroSenha(null);
   }
 
   async function aoEnviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     setErro(null);
     setAviso(null);
+    setErroSenha(null);
+
+    if (modo === 'cadastrar' && !senhaAtendePolitica(senha)) {
+      setErroSenha(DICA_POLITICA_SENHA);
+      return;
+    }
 
     const credenciais = { email: email.trim(), senha };
 
@@ -165,10 +178,14 @@ export function LoginPage() {
             autoComplete={ehEntrar ? 'current-password' : 'new-password'}
             placeholder="••••••••"
             required
-            minLength={6}
+            minLength={ehEntrar ? undefined : SENHA_MIN_CARACTERES}
             value={senha}
-            onChange={(e) => setSenha(e.target.value)}
-            hint={ehEntrar ? undefined : 'Pelo menos 6 caracteres.'}
+            onChange={(e) => {
+              setSenha(e.target.value);
+              if (erroSenha) setErroSenha(null);
+            }}
+            hint={ehEntrar ? undefined : DICA_POLITICA_SENHA}
+            error={erroSenha ?? undefined}
           />
 
           {erro && (
