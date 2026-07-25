@@ -2,9 +2,8 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
-import { isAuthWeakPasswordError } from '@supabase/supabase-js';
 import { Button, GlassCard, Input } from '../../../components/ui';
-import { useCadastrarComEmail, useEntrarComEmail, useSessao } from '../../../lib/hooks';
+import { ehErroDeSenhaFraca, useCadastrarComEmail, useEntrarComEmail, useSessao } from '../../../lib/hooks';
 import { paths } from '../../../routes/paths';
 import { DICA_POLITICA_SENHA, SENHA_MIN_CARACTERES, senhaAtendePolitica } from '../senhaPolitica';
 
@@ -14,10 +13,10 @@ type Modo = 'entrar' | 'cadastrar';
  * Traduz os erros do Supabase Auth (em inglês) para mensagens amigáveis em pt-BR.
  * Casa por trechos estáveis da mensagem — o Supabase não expõe códigos de erro
  * consistentes o suficiente para depender só deles (exceto senha fraca, que tem
- * um tipo de erro dedicado — `isAuthWeakPasswordError` — mais robusto que string).
+ * um tipo de erro dedicado — `ehErroDeSenhaFraca` — mais robusto que string).
  */
 function mensagemDeErro(erro: unknown, modo: Modo): string {
-  if (isAuthWeakPasswordError(erro)) {
+  if (ehErroDeSenhaFraca(erro)) {
     return `A senha não atende aos requisitos do servidor: ${DICA_POLITICA_SENHA.toLowerCase()}`;
   }
 
@@ -92,6 +91,15 @@ export function LoginPage() {
       }
 
       const resultado = await cadastrar.mutateAsync(credenciais);
+
+      // O Supabase esconde usuário existente (proteção anti-enumeração): devolve
+      // "sucesso" sem sessão e com identities vazio.
+      if (resultado.user && !resultado.session && resultado.user.identities?.length === 0) {
+        setErro('Já existe uma conta com este e-mail. Tente entrar.');
+        setModo('entrar');
+        return;
+      }
+
       // Se a confirmação de e-mail estiver ativa, não há sessão ainda.
       if (resultado.session) {
         navigate(paths.gastos, { replace: true });

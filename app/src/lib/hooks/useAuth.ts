@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Session } from '@supabase/supabase-js';
+import { isAuthWeakPasswordError } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 
 const CHAVE_SESSAO = ['auth', 'sessao'] as const;
@@ -64,6 +65,11 @@ export function useCadastrarComEmail() {
       return data;
     },
   });
+}
+
+/** Erro de senha fraca segundo a política do Supabase Auth. */
+export function ehErroDeSenhaFraca(erro: unknown): boolean {
+  return isAuthWeakPasswordError(erro);
 }
 
 /** Logout: encerra a sessão e limpa todo o cache de dados do usuário. */
