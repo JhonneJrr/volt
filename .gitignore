@@ -8,5 +8,11 @@ dist/
 *.secret.txt
 credenciais*.txt
 
+# ⚠️ O .gitignore NÃO protege segredos colados dentro de arquivos versionados.
+# Em 2026-07-25 um token de Management API (`sbp_...`) vazou assim: foi colado
+# num comando curl dentro de um plano em docs/, que é versionado. Ao escrever
+# doc/plano com comando autenticado, use SEMPRE o placeholder
+# `$SUPABASE_ACCESS_TOKEN` — nunca o valor real.
+
 # Supabase CLI
 supabase/.temp/

@@ -121,7 +121,7 @@ Run (Bash):
 ```bash
 Q=$(node -e "console.log(JSON.stringify({query:require('fs').readFileSync('supabase/migrations/0016_fase19_fk_composta_deny_default.sql','utf8')}))")
 curl -s -X POST "https://api.supabase.com/v1/projects/ngqebrprfnxbkrcbptns/database/query" \
-  -H "Authorization: Bearer ***TOKEN-REMOVIDO-DO-HISTORICO***" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   -H "Content-Type: application/json" -d "$Q"
 ```
 Expected: `[]` (sucesso, sem linhas retornadas) e HTTP 200.
@@ -131,7 +131,7 @@ Expected: `[]` (sucesso, sem linhas retornadas) e HTTP 200.
 Run (Bash):
 ```bash
 curl -s -X POST "https://api.supabase.com/v1/projects/ngqebrprfnxbkrcbptns/database/query" \
-  -H "Authorization: Bearer ***TOKEN-REMOVIDO-DO-HISTORICO***" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"select conname, pg_get_constraintdef(oid) as def from pg_constraint where contype=$$f$$ and connamespace=$$public$$::regnamespace and conname in ($$transacoes_conta_fkey$$,$$transacoes_categoria_fkey$$,$$orcamentos_categoria_fkey$$,$$aportes_meta_fkey$$,$$mensagens_conversa_fkey$$) order by 1;"}'
 ```
@@ -160,7 +160,7 @@ git commit -m "Fase 19 (1/3): FK composta (mesmo dono) — UNIQUE nas mães + FK
 Run (Bash) — cria user A e B, uma conta de A, e tenta uma transação de B apontando pra conta de A:
 ```bash
 curl -s -X POST "https://api.supabase.com/v1/projects/ngqebrprfnxbkrcbptns/database/query" \
-  -H "Authorization: Bearer ***TOKEN-REMOVIDO-DO-HISTORICO***" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"do $$ declare ua uuid; ub uuid; ca uuid; begin insert into auth.users (id,email) values (gen_random_uuid(),$$fase19_a@test.local$$) returning id into ua; insert into auth.users (id,email) values (gen_random_uuid(),$$fase19_b@test.local$$) returning id into ub; insert into public.contas (usuario_id,nome,tipo) values (ua,$$Conta A$$,$$banco$$) returning id into ca; begin insert into public.transacoes (usuario_id,conta_id,valor,tipo,data) values (ub, ca, 10, $$saida$$, current_date); raise exception $$FALHA_DE_SEGURANCA: insert cross-owner foi aceito$$; exception when foreign_key_violation then raise notice $$OK: cross-owner rejeitado (23503)$$; end; end $$;"}'
 ```
@@ -171,7 +171,7 @@ Expected: HTTP 200, sem erro `FALHA_DE_SEGURANCA` (o `NOTICE` "OK: cross-owner r
 Run (Bash) — insert same-owner deve passar; depois apaga os 2 users de teste (cascade limpa contas/transações):
 ```bash
 curl -s -X POST "https://api.supabase.com/v1/projects/ngqebrprfnxbkrcbptns/database/query" \
-  -H "Authorization: Bearer ***TOKEN-REMOVIDO-DO-HISTORICO***" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"do $$ declare uc uuid; cc uuid; begin insert into auth.users (id,email) values (gen_random_uuid(),$$fase19_c@test.local$$) returning id into uc; insert into public.contas (usuario_id,nome,tipo) values (uc,$$Conta C$$,$$banco$$) returning id into cc; insert into public.transacoes (usuario_id,conta_id,valor,tipo,data) values (uc, cc, 10, $$saida$$, current_date); raise notice $$OK: same-owner aceito$$; end $$; delete from auth.users where email like $$fase19_%@test.local$$;"}'
 ```
@@ -182,7 +182,7 @@ Expected: HTTP 200, sem erro. `NOTICE` "OK: same-owner aceito".
 Run (Bash):
 ```bash
 curl -s -X POST "https://api.supabase.com/v1/projects/ngqebrprfnxbkrcbptns/database/query" \
-  -H "Authorization: Bearer ***TOKEN-REMOVIDO-DO-HISTORICO***" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"select count(*) as restantes from auth.users where email like $$fase19_%@test.local$$;"}'
 ```
@@ -230,7 +230,7 @@ Expected: `[]`, HTTP 200 (sem erro, mesmo já tendo rodado A+B antes).
 Run (Bash):
 ```bash
 curl -s -X POST "https://api.supabase.com/v1/projects/ngqebrprfnxbkrcbptns/database/query" \
-  -H "Authorization: Bearer ***TOKEN-REMOVIDO-DO-HISTORICO***" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"query":"select grantee, string_agg(distinct privilege_type, $$,$$ order by privilege_type) as privs from information_schema.role_table_grants where table_schema=$$public$$ and grantee in ($$anon$$,$$authenticated$$) group by grantee order by grantee;"}'
 ```
@@ -266,7 +266,7 @@ Run (Bash):
 ```bash
 Q=$(node -e "console.log(JSON.stringify({query:require('fs').readFileSync('supabase/schema.sql','utf8')}))")
 curl -s -o /dev/null -w "HTTP %{http_code}\n" -X POST "https://api.supabase.com/v1/projects/ngqebrprfnxbkrcbptns/database/query" \
-  -H "Authorization: Bearer ***TOKEN-REMOVIDO-DO-HISTORICO***" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   -H "Content-Type: application/json" -d "$Q"
 ```
 Expected: `HTTP 200`.
