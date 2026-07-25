@@ -116,7 +116,12 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     regra do servidor + `isAuthWeakPasswordError` pra mostrar a exigência
     certa. Verificado com Playwright (senha fraca bloqueada no cliente sem
     round-trip; senha válida chega intacta à chamada de rede — sem criar
-    usuário real em produção).
+    usuário real em produção). Revisão final do branch corrigiu mais dois
+    pontos: o import direto de `@supabase/supabase-js` na tela saiu de lá e
+    virou `ehErroDeSenhaFraca` em `lib/hooks/useAuth`, respeitando a regra de
+    só o `lib/` falar com o Supabase; e o cadastro repetido, que o Supabase
+    esconde por anti-enumeração (sucesso sem sessão e `identities` vazio),
+    parou de mentir "Conta criada!" e agora avisa que a conta já existe.
     ← **última entrega (2026-07-25)**
 
 **Próxima da fila (aguardando sinal do dono):** Segurança Fase 21 (bugs de
