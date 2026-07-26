@@ -16,3 +16,7 @@ credenciais*.txt
 
 # Supabase CLI
 supabase/.temp/
+
+# graphify — grafo de conhecimento gerado (1,3 MB de JSON + 976 KB de HTML que
+# mudariam a cada commit). Reconstrua com `graphify extract . --code-only`.
+graphify-out/

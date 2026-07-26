@@ -1,0 +1,15 @@
+# Nunca indexar no grafo — o graphify grava trechos dos arquivos em graph.json,
+# e o que entra lá vaza para o contexto do assistente e (se versionado) para o Git.
+# Estes já estão no .gitignore, mas repetimos aqui porque o graphify pode ser
+# rodado com --no-gitignore, e aí só este arquivo protege.
+credenciais*.txt
+*.secret.txt
+.env
+.env.*
+*.local
+
+# Ruído / gerado
+node_modules/
+dist/
+graphify-out/
+supabase/.temp/
