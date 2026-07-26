@@ -1,6 +1,6 @@
 # Deploy do PWA (Vercel)
 
-> **URL de produção:** _(preencher — a URL publicada pela Vercel)_
+> **URL de produção:** <https://gastoss-pi.vercel.app>
 
 O app web/PWA fica em **`app/`**. O `app/vercel.json` configura o fallback SPA
 (rotas do React Router funcionam em deep-link, ex.: `/compartilhar`), o cache curto
@@ -50,11 +50,27 @@ vercel --prod     # publica em produção
 ## Depois do deploy — configurar o Supabase (obrigatório)
 
 Faça isto **antes** de sair testando cadastro, no dashboard do Supabase em
-**Authentication → URL Configuration**:
+**Authentication → URL Configuration**
+(<https://supabase.com/dashboard/project/ngqebrprfnxbkrcbptns/auth/url-configuration>):
 
-1. **Site URL** = a URL de produção da Vercel (a mesma do topo deste arquivo).
-2. **Redirect URLs** = adicione as URLs de preview da Vercel (ex.:
-   `https://<projeto>-*.vercel.app/**`) — hoje a lista está **vazia**.
+1. **Site URL** — troque o `http://localhost:3000` por:
+
+   ```
+   https://gastoss-pi.vercel.app
+   ```
+
+2. **Redirect URLs** — hoje a lista está **vazia**. Adicione uma por uma (**Add URL**):
+
+   ```
+   https://gastoss-pi.vercel.app/**
+   https://gastoss-pi-*.vercel.app/**
+   http://localhost:5173/**
+   ```
+
+   A segunda cobre os deploys de *preview* da Vercel; a terceira, o `npm run dev`
+   local (a porta padrão do Vite é **5173**, não 3000).
+
+3. **Save**.
 
 Sem isso o cadastro parece funcionar e não funciona: o Site URL do projeto ainda é
 `http://localhost:3000`, então o link de confirmação que chega no e-mail do usuário

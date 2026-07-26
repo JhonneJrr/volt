@@ -168,14 +168,21 @@ do dono a cada fase.
   Vercel e/ou passar `emailRedirectTo` no `signUp`; (b) configurar um SMTP grátis (ex.:
   Resend) ou desligar a confirmação temporariamente para os testes. Fora do escopo do fix
   de senha por decisão do dono.
+
+  **Ação do dono (a URL já é conhecida — passo a passo em `DEPLOY.md`):** em
+  Authentication → URL Configuration, Site URL = `https://gastoss-pi.vercel.app` e
+  Redirect URLs = `https://gastoss-pi.vercel.app/**`, `https://gastoss-pi-*.vercel.app/**`,
+  `http://localhost:5173/**`. Isso resolve só o link quebrado; o limite de 2 e-mails/hora
+  continua de pé.
 - **HSTS `preload`** (`app/vercel.json`): ideal em domínio próprio, mas é tiro no pé
-  se o app roda num subdomínio `*.vercel.app` (que o dono não controla). Se for
-  vercel.app, remover `preload` do header `Strict-Transport-Security`. **Decisão pendente.**
+  num subdomínio `*.vercel.app` (que o dono não controla). Com a URL confirmada
+  (`https://gastoss-pi.vercel.app`, subdomínio da Vercel), **a condição se cumpriu**:
+  remover `preload` do header `Strict-Transport-Security`. Fica para a Fase 21.
 - Conferir no deploy publicado: build da Vercel passa (o `check:csp` roda lá) e o
   console do app sem violação de CSP.
-- **URL de produção do app não está registrada** em nenhum documento do projeto.
-  **Ação do dono:** anotar no `DEPLOY.md` a URL publicada pela Vercel — ela é
-  necessária para resolver o item da confirmação de e-mail (Site URL / Redirect URLs).
+- ~~**URL de produção do app não está registrada**~~ — resolvido em 2026-07-26: o dono
+  informou `https://gastoss-pi.vercel.app`, agora registrada no topo do `DEPLOY.md`
+  junto com os valores exatos de Site URL e Redirect URLs a colar no dashboard.
 - Pendências antigas da Fase 17 que continuam válidas (ações do dono): **trocar a
   própria senha** (a política nova só vale p/ senhas novas) e **ativar o 2FA**.
   ⚠️ Atenção: **não existe tela de trocar senha no app** — `features/auth/` só tem
