@@ -128,9 +128,11 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     tela anunciar o erro — e o mesmo commit corrigiu um `aria-describedby`
     órfão em `app/src/components/ui/Input.tsx`.
     ⚠️ **Ressalva honesta:** isso derrubou a barreira da *senha*, não fez o
-    cadastro funcionar ponta a ponta. Quem se cadastrar agora esbarra na
-    confirmação de e-mail (Site URL apontando para `localhost:3000`, sem SMTP
-    próprio, 2 e-mails/hora) — ver a pendência do dono logo abaixo.
+    cadastro funcionar ponta a ponta — quem se cadastrasse ainda esbarrava na
+    confirmação de e-mail. Em **2026-07-26** o dono corrigiu o Site URL no
+    dashboard (`localhost:3000` → `https://gastoss-pi.vercel.app`), o que
+    destravou o link de confirmação. Restou só o teto de 2 e-mails/hora do SMTP
+    embutido — ver a pendência logo abaixo.
     ← **última entrega (2026-07-25)**
 
 **Próxima da fila (aguardando sinal do dono):** Segurança Fase 21 (bugs de
@@ -152,28 +154,25 @@ do dono a cada fase.
   única remediação real. (O token antigo `sbp_2e1106…`, de
   `credenciais-supabase.secret.txt`, **já está revogado** — a API responde 401. Essa
   pendência está cumprida.)
-- **⚠️ Confirmação de e-mail bloqueia usuários novos** (verificado na Management API em
-  2026-07-25, ao corrigir o bug de senha — essa config vive só no dashboard, não há
-  migration SQL dela). Fatos, não suposições:
+- **Confirmação de e-mail — limite de envio** (era "bloqueia usuários novos"; verificado
+  na Management API em 2026-07-25, ao corrigir o bug de senha — essa config vive só no
+  dashboard, não há migration SQL dela). Fatos, não suposições:
   - `mailer_autoconfirm: false` → todo cadastro novo exige confirmar o e-mail antes de entrar;
   - `smtp_host` e `smtp_admin_email` **null** → não há SMTP próprio, usa o embutido do Supabase;
   - `rate_limit_email_sent`: **2 e-mails por hora** no projeto inteiro;
-  - `site_url` = **`http://localhost:3000`** e `uri_allow_list` **vazia** → mesmo quando o
-    e-mail chega, o link de confirmação aponta para uma máquina que o testador não tem.
-    Pior: o `signUp` em `app/src/lib/hooks/useAuth.ts` não passa `emailRedirectTo`, então
-    o link depende inteiramente do Site URL do dashboard.
+  - ~~`site_url` = `http://localhost:3000`~~ → **corrigido pelo dono em 2026-07-26** para
+    `https://gastoss-pi.vercel.app`. Era o pior dos três: o link de confirmação apontava
+    para uma máquina que o testador não tem. Como o `signUp` em
+    `app/src/lib/hooks/useAuth.ts` não passa `emailRedirectTo`, o link depende
+    inteiramente desse campo — com ele certo, o link agora abre o app publicado.
 
-  Resultado prático: um testador novo **não consegue entrar**, mesmo com o bug de senha
-  corrigido. **Saídas:** (a) ajustar Site URL e Redirect URLs no dashboard para a URL da
-  Vercel e/ou passar `emailRedirectTo` no `signUp`; (b) configurar um SMTP grátis (ex.:
-  Resend) ou desligar a confirmação temporariamente para os testes. Fora do escopo do fix
-  de senha por decisão do dono.
-
-  **Ação do dono (a URL já é conhecida — passo a passo em `DEPLOY.md`):** em
-  Authentication → URL Configuration, Site URL = `https://gastoss-pi.vercel.app` e
-  Redirect URLs = `https://gastoss-pi.vercel.app/**`, `https://gastoss-pi-*.vercel.app/**`,
-  `http://localhost:5173/**`. Isso resolve só o link quebrado; o limite de 2 e-mails/hora
-  continua de pé.
+  **Estado em 2026-07-26:** com o Site URL corrigido, o link de confirmação passou a
+  funcionar — o caminho do testador está desbloqueado. **O que sobrou:** o limite de
+  **2 e-mails/hora** do SMTP embutido, que é do projeto inteiro, não por usuário. Com
+  poucos testadores dá para conviver; a partir do terceiro cadastro na mesma hora o
+  e-mail simplesmente não sai. **Saídas quando incomodar:** (a) configurar um SMTP
+  grátis (ex.: Resend); (b) desligar `mailer_autoconfirm` durante a rodada de testes.
+  Nenhuma das duas é urgente — reavaliar depois do primeiro teste real.
 - **HSTS `preload`** (`app/vercel.json`): ideal em domínio próprio, mas é tiro no pé
   num subdomínio `*.vercel.app` (que o dono não controla). Com a URL confirmada
   (`https://gastoss-pi.vercel.app`, subdomínio da Vercel), **a condição se cumpriu**:

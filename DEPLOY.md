@@ -53,13 +53,15 @@ Faça isto **antes** de sair testando cadastro, no dashboard do Supabase em
 **Authentication → URL Configuration**
 (<https://supabase.com/dashboard/project/ngqebrprfnxbkrcbptns/auth/url-configuration>):
 
-1. **Site URL** — troque o `http://localhost:3000` por:
+1. **Site URL** — ✅ **já configurado** pelo dono em 2026-07-26:
 
    ```
    https://gastoss-pi.vercel.app
    ```
 
-2. **Redirect URLs** — hoje a lista está **vazia**. Adicione uma por uma (**Add URL**):
+   Era `http://localhost:3000`, o que quebrava todo link de confirmação.
+
+2. **Redirect URLs** — recomendadas (adicione uma por uma em **Add URL**):
 
    ```
    https://gastoss-pi.vercel.app/**
@@ -68,15 +70,18 @@ Faça isto **antes** de sair testando cadastro, no dashboard do Supabase em
    ```
 
    A segunda cobre os deploys de *preview* da Vercel; a terceira, o `npm run dev`
-   local (a porta padrão do Vite é **5173**, não 3000).
+   local (a porta padrão do Vite é **5173**, não 3000). Não são obrigatórias para o
+   cadastro em produção — o `signUp` em `app/src/lib/hooks/useAuth.ts` **não** passa
+   `emailRedirectTo`, então o link de confirmação usa o Site URL puro. Elas só passam
+   a importar quando alguém testar cadastro fora do domínio de produção ou quando o
+   código começar a mandar `emailRedirectTo`.
 
 3. **Save**.
 
-Sem isso o cadastro parece funcionar e não funciona: o Site URL do projeto ainda é
-`http://localhost:3000`, então o link de confirmação que chega no e-mail do usuário
-aponta para a máquina **dele**, onde não há nada rodando. O `signUp` em
-`app/src/lib/hooks/useAuth.ts` não passa `emailRedirectTo`, ou seja, o link depende
-inteiramente desse campo do dashboard.
+Sem o Site URL correto o cadastro parece funcionar e não funciona: o link de
+confirmação que chega no e-mail aponta para a máquina do **usuário**, onde não há nada
+rodando. Como o `signUp` não passa `emailRedirectTo`, o link depende inteiramente
+desse campo do dashboard.
 
 ## Depois do deploy — checklist
 
