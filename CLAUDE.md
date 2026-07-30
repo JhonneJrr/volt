@@ -9,6 +9,23 @@
 3. **Commits vão direto no `master`**, sem branch — é a convenção do projeto, já
    consentida. A Vercel faz auto-deploy de `origin/master`, então todo push publica.
 
+## Teto deste arquivo: 280 linhas
+
+Este arquivo é lido **em toda sessão, antes de qualquer coisa** — cada linha aqui
+é imposto permanente de contexto. Por isso ele tem teto.
+
+**Sempre que for escrever aqui, confira o tamanho antes** (`wc -l CLAUDE.md`).
+Passando de 280 linhas, arquive antes de acrescentar:
+
+1. Mova o conteúdo que envelheceu (armadilha de uma fase encerrada, decisão que
+   virou consenso) para `docs/superpowers/aprendizados/AAAA-MM-arquivo.md`.
+2. Deixe aqui só o que muda o comportamento de quem vai codar **hoje**.
+3. Linke o arquivo arquivado com `[[wikilink]]`, para continuar navegável no
+   vault sem custar contexto.
+
+Regra de corte: se um item não mudaria nenhuma decisão nas próximas 3 sessões,
+ele pertence ao arquivo, não a este documento.
+
 ## Regras duras de segurança
 
 - **Nenhum teste pode criar usuário real** no Supabase de produção
