@@ -75,7 +75,7 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 | 19 | Banco/RLS: propriedade de FK (UNIQUE + FK composta) + deny-by-default (REVOKE) — co-desenhar com a Fase 16 | ✅ |
 | 20 | Frontend/PWA: CSP/headers no `vercel.json`, boleto consumir-e-apagar do cache, SW validar origem/tipo | ✅ |
 | 21 | Bugs de produto: meta concluída não volta a ativa (status reconciliado por gatilho, migration 0017 + `status_manual`); propostas de memória somem no reload (e eram APAGADAS do banco na regravação — corrigido); soma de progresso em centavos; primeira suíte de testes (PGlite); HSTS sem preload | ✅ |
-| 22 | Qualidade: TypeScript strict, Vitest, code-splitting do bundle, lote de a11y, CI | ⏳ |
+| 22 | Qualidade: TypeScript strict, code-splitting do bundle, lote de a11y, CI (item "Vitest" removido em 2026-07-30 — a Fase 21 já deixou o projeto com testes reais via `playwright/test` + PGlite; um segundo runner seria redundância) | ⏳ |
 | 23 | Recuperação e troca de senha: `resetPasswordForEmail` + tela de redefinir + trocar senha no `SegurancaCard` de Ajustes. Hoje não existe nada disso no app — quem esquecer a senha de 12 caracteres fica sem saída a não ser o dashboard | ⏳ |
 
 ---
