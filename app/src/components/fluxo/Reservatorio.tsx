@@ -44,7 +44,7 @@ export function Reservatorio({
 
   return (
     <div
-      className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-10"
+      className="sticky z-20 top-[57px] lg:top-0 -mx-4 sm:-mx-6 lg:-mx-10"
       style={{ padding: `${10 - p * 10}px ${16 - p * 16}px ${6 - p * 6}px` }}
     >
       <div
@@ -88,7 +88,7 @@ export function Reservatorio({
 
         {/* Estado compacto */}
         <div
-          className="absolute inset-0 z-[4] flex items-center gap-2 px-4"
+          className="pointer-events-none absolute inset-0 z-[4] flex items-center gap-2 px-4"
           style={{
             opacity: Math.max(0, p * 1.8 - 0.8),
             color: 'var(--agua-rotulo)',
