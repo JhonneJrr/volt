@@ -10,6 +10,13 @@ export type AnelProgressoMetaProps = {
   cor?: string;
   /** Diâmetro do anel em px. Padrão: 160. */
   tamanho?: number;
+  /**
+   * Sobrepõe o cálculo interno de "concluída" (valorAtual >= valorAlvo). Uma
+   * meta REABERTA pelo dono está acima do alvo e mesmo assim não é concluída —
+   * sem este override o anel ficaria verde escrito "Concluída" e o botão
+   * Reabrir pareceria quebrado.
+   */
+  concluida?: boolean;
   className?: string;
 };
 
@@ -33,10 +40,11 @@ export function AnelProgressoMeta({
   valorAlvo,
   cor = 'var(--color-accent)',
   tamanho = 160,
+  concluida: concluidaProp,
   className,
 }: AnelProgressoMetaProps) {
   const fracao = valorAlvo > 0 ? valorAtual / valorAlvo : 0;
-  const concluida = valorAlvo > 0 && valorAtual >= valorAlvo;
+  const concluida = concluidaProp ?? (valorAlvo > 0 && valorAtual >= valorAlvo);
   const preenchimento = Math.max(0, Math.min(fracao, 1));
   const percentInteiro = Math.round(fracao * 100);
 

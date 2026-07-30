@@ -35,6 +35,7 @@ function meta(
     icone,
     cor,
     status,
+    status_manual: null,
   };
 }
 

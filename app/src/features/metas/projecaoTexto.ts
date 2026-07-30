@@ -15,9 +15,21 @@ export type ProjecaoTexto = {
   tom: TomProjecao;
 };
 
-export function textoProjecao(proj: ProjecaoMetaResultado): ProjecaoTexto {
-  if (proj.concluida) {
+/**
+ * @param concluida sobrepõe `proj.concluida` quando o chamador já resolveu o
+ * critério unificado (`metaEstaConcluida`): uma meta REABERTA está acima do
+ * alvo (`proj.concluida` true) e não pode ganhar o "parabéns". OPCIONAL para
+ * não quebrar chamadores de 1 argumento (ex.: detectarInsights).
+ */
+export function textoProjecao(proj: ProjecaoMetaResultado, concluida?: boolean): ProjecaoTexto {
+  if (concluida ?? proj.concluida) {
     return { texto: 'Meta concluída — parabéns!', tom: 'positive' };
+  }
+
+  // Reaberta acima do alvo: o derivado diz "concluída", a decisão humana diz
+  // que não — sem esta frase cairíamos no "registre alguns aportes", sem sentido.
+  if (proj.concluida) {
+    return { texto: 'Alvo atingido — a meta segue ativa por sua decisão.', tom: 'neutral' };
   }
 
   if (!proj.dataConclusaoEstimada) {

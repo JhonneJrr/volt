@@ -48,6 +48,27 @@ export type ProjecaoMetaResultado = {
   dentroDoPrazo: boolean | null;
 };
 
+/** Estados possíveis de uma meta (espelha o enum `status_meta` do banco). */
+type StatusDeMeta = 'ativa' | 'concluida' | 'arquivada';
+
+/**
+ * Critério ÚNICO de "concluída" na UI (Fase 21) — cards, resumo, ordenação,
+ * análises e insights usam esta função, nunca `status === 'concluida' || ...`
+ * espalhado.
+ *
+ * Com decisão humana registrada (`status_manual`, migração 0017), o `status`
+ * do banco é a verdade absoluta: uma meta REABERTA pelo dono está acima do
+ * alvo e mesmo assim NÃO é concluída. Sem decisão, vale o derivado local
+ * (feedback imediato antes do refetch) OU o `status` que o gatilho já gravou.
+ */
+export function metaEstaConcluida(
+  meta: { status: StatusDeMeta; status_manual: StatusDeMeta | null },
+  concluidaDerivada: boolean,
+): boolean {
+  if (meta.status_manual !== null) return meta.status === 'concluida';
+  return concluidaDerivada || meta.status === 'concluida';
+}
+
 const MS_DIA = 86_400_000;
 /** Dias médios por mês (ano trópico / 12), para converter ritmo e prazos. */
 const DIAS_POR_MES = 365.25 / 12;

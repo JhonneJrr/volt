@@ -17,7 +17,8 @@
  *   último mês da série) vs. o mês anterior (`anterior`, o penúltimo mês
  *   calendário). Só categorias com algum gasto entram (donut/comparativo).
  * - `totalGuardadoMetas`: soma dos aportes das metas não arquivadas.
- * - `metasAtivas`: nº de metas com status `ativa`.
+ * - `metasAtivas`: nº de metas não arquivadas e não concluídas — mesmo critério
+ *   dos cards da aba Metas (`metaEstaConcluida`).
  *
  * POUCO/NENHUM DADO: usuário novo pode ter só o mês atual (ou nada). Tudo é
  * tratado sem NaN nem divisão por zero — a página cai no empty state quando
@@ -25,6 +26,7 @@
  */
 import { useMemo } from 'react';
 import { useAportes, useCategorias, useMetas, useTransacoes } from '../../lib/hooks';
+import { metaEstaConcluida } from '../../lib/metas';
 import type { Categoria, Transacao } from '../../types';
 import type { GastoCategoriaAnalise, PontoMesAnalise } from './mock';
 
@@ -166,10 +168,19 @@ export function useAnalisesData(): AnalisesData {
     return aportes.reduce((soma, a) => (validas.has(a.meta_id) ? soma + a.valor : soma), 0);
   }, [metas, aportes]);
 
-  const metasAtivas = useMemo(
-    () => metas.filter((m) => m.status === 'ativa').length,
-    [metas],
-  );
+  const metasAtivas = useMemo(() => {
+    // Soma por meta em centavos inteiros (mesma aritmética do banco), para o
+    // derivado concordar com o gatilho — critério único via metaEstaConcluida.
+    const centavosPorMeta = new Map<string, number>();
+    for (const a of aportes) {
+      centavosPorMeta.set(a.meta_id, (centavosPorMeta.get(a.meta_id) ?? 0) + Math.round(a.valor * 100));
+    }
+    return metas.filter((m) => {
+      if (m.status === 'arquivada') return false;
+      const guardado = (centavosPorMeta.get(m.id) ?? 0) / 100;
+      return !metaEstaConcluida(m, m.valor_alvo > 0 && guardado >= m.valor_alvo);
+    }).length;
+  }, [metas, aportes]);
 
   return useMemo(
     () => ({

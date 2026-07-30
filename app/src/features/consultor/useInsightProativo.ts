@@ -122,6 +122,7 @@ export function useInsightProativo(): UseInsightProativo {
         valor_alvo: m.valor_alvo,
         prazo: m.prazo,
         status: m.status,
+        status_manual: m.status_manual,
       })),
       aportes: aportes.map((a) => ({ meta_id: a.meta_id, valor: a.valor, data: a.data })),
     };

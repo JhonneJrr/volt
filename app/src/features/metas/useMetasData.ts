@@ -10,9 +10,10 @@
  * de dados reais e as mutações.
  *
  * `valor_atual` de uma meta é sempre DERIVADO da soma dos seus aportes (não é
- * coluna). Ao registrar um aporte que fecha o alvo, marcamos a meta como
- * `concluida` com uma mutação real (`useAtualizarMeta`), replicando o
- * comportamento otimista que o mock tinha — mas persistindo no banco.
+ * coluna). Desde a migração 0017, `metas.status` é propriedade do BANCO: o
+ * gatilho o deriva da soma dos aportes vs. alvo — o cliente NÃO escreve status
+ * ao aportar. O único canal humano é `status_manual` (reabrir / concluir agora
+ * / voltar ao automático), via `definirStatusManual`.
  *
  * Sem dados: usuário novo não tem metas nem aportes. Devolvemos arrays vazios e
  * a página cai no seu empty state ("Nenhuma meta ainda").
@@ -51,8 +52,14 @@ export type MetasData = {
   loading: boolean;
   metas: Meta[];
   aportes: Aporte[];
-  /** Registra um aporte numa meta (otimista); conclui a meta se fechar o alvo. */
+  /** Registra um aporte numa meta (otimista); o banco reconcilia o status. */
   adicionarAporte: (input: NovoAporteInput) => void;
+  /**
+   * Registra a decisão humana sobre o status: 'ativa' (reabrir), 'concluida'
+   * (concluir agora), 'arquivada', ou null (voltar ao automático). Escreve SÓ
+   * `status_manual` — `status` é do gatilho.
+   */
+  definirStatusManual: (id: string, status: Meta['status_manual']) => void;
   /** Cria uma nova meta ativa (otimista). */
   criarMeta: (input: NovaMetaInput) => void;
   /** Atualiza os dados de uma meta (otimista). */
@@ -86,25 +93,23 @@ export function useMetasData(): MetasData {
   const adicionarAporte = useCallback(
     (input: NovoAporteInput) => {
       const observacao = input.observacao?.trim() ? input.observacao.trim() : null;
+      // Só o aporte: o gatilho do banco (0017) reconcilia o status da meta —
+      // escrever `status` daqui recriaria a corrida que a migração matou.
       criarAporteMut.mutate({
         meta_id: input.meta_id,
         valor: input.valor,
         data: input.data,
         observacao,
       });
-
-      // Conclui a meta se a soma dos aportes (incluindo este) atingir o alvo.
-      const meta = metas.find((m) => m.id === input.meta_id);
-      if (!meta || meta.status !== 'ativa') return;
-      const totalAtual = aportes.reduce(
-        (soma, a) => (a.meta_id === meta.id ? soma + a.valor : soma),
-        0,
-      );
-      if (totalAtual + input.valor >= meta.valor_alvo) {
-        atualizarMetaMut.mutate({ id: meta.id, alteracoes: { status: 'concluida' } });
-      }
     },
-    [aportes, metas, criarAporteMut, atualizarMetaMut],
+    [criarAporteMut],
+  );
+
+  const definirStatusManual = useCallback(
+    (id: string, status: Meta['status_manual']) => {
+      atualizarMetaMut.mutate({ id, alteracoes: { status_manual: status } });
+    },
+    [atualizarMetaMut],
   );
 
   const criarMeta = useCallback(
@@ -116,6 +121,7 @@ export function useMetasData(): MetasData {
         icone: input.icone,
         cor: input.cor,
         status: 'ativa',
+        status_manual: null,
       });
     },
     [criarMetaMut],
@@ -168,6 +174,7 @@ export function useMetasData(): MetasData {
       metas,
       aportes,
       adicionarAporte,
+      definirStatusManual,
       criarMeta,
       editarMeta,
       removerMeta,
@@ -179,6 +186,7 @@ export function useMetasData(): MetasData {
       metas,
       aportes,
       adicionarAporte,
+      definirStatusManual,
       criarMeta,
       editarMeta,
       removerMeta,

@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { Badge, Button, GlassCard, Icone } from '../../../components/ui';
 import { AnelProgressoMeta } from '../../../components/charts';
 import { formatBRLSemCentavos, formatData } from '../../../lib/format';
-import { calcularProjecaoMeta } from '../../../lib/metas';
+import { calcularProjecaoMeta, metaEstaConcluida } from '../../../lib/metas';
 import type { Aporte, Meta } from '../../../types';
 import { textoProjecao, type TomProjecao } from '../projecaoTexto';
 
@@ -55,8 +55,8 @@ export function CardMeta({ meta, aportes, onAportar, onDetalhes }: CardMetaProps
     [aportes, meta.valor_alvo, meta.prazo],
   );
 
-  const concluida = meta.status === 'concluida' || proj.concluida;
-  const projFrase = textoProjecao(proj);
+  const concluida = metaEstaConcluida(meta, proj.concluida);
+  const projFrase = textoProjecao(proj, concluida);
 
   const tituloDetalhes = `Ver detalhes da meta ${meta.nome}`;
   const tituloAportar = `Registrar aporte em ${meta.nome}`;
@@ -102,6 +102,7 @@ export function CardMeta({ meta, aportes, onAportar, onDetalhes }: CardMetaProps
           valorAlvo={meta.valor_alvo}
           cor={cor}
           tamanho={150}
+          concluida={concluida}
         />
       </div>
 
@@ -109,7 +110,7 @@ export function CardMeta({ meta, aportes, onAportar, onDetalhes }: CardMetaProps
         <span className="text-text-secondary">
           {aportes.length} {aportes.length === 1 ? 'aporte' : 'aportes'}
         </span>
-        {!concluida ? (
+        {!concluida && proj.valorRestante > 0 ? (
           <span className="tabular-nums text-text-muted">
             faltam {formatBRLSemCentavos(proj.valorRestante)}
           </span>

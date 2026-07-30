@@ -12,6 +12,12 @@ export type Meta = RegistroBase & {
   /** Cor de identificação (hex), usada em gráficos por design-system/dataviz. */
   cor: string | null;
   status: StatusMeta;
+  /**
+   * Override humano do status (migração 0017). NULL = `status` é derivado da
+   * soma dos aportes vs. alvo pelo gatilho do banco. É o ÚNICO canal de escrita
+   * de status do cliente — escrever em `status` direto é sobrescrito pelo gatilho.
+   */
+  status_manual: StatusMeta | null;
 };
 
 export type NovaMeta = Criacao<Meta>;

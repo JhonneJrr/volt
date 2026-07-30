@@ -3,7 +3,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Icone } from '../../../components/ui';
 import { ProjecaoMeta } from '../../../components/charts';
 import { formatBRL, formatBRLSemCentavos, formatData } from '../../../lib/format';
-import { acumularAportes, calcularProjecaoMeta } from '../../../lib/metas';
+import { acumularAportes, calcularProjecaoMeta, metaEstaConcluida } from '../../../lib/metas';
 import type { Aporte, Meta } from '../../../types';
 import { Dialog } from '../../gastos/components/Dialog';
 import { textoProjecao, type TomProjecao } from '../projecaoTexto';
@@ -74,8 +74,8 @@ export function DetalheMetaDialog({
 
   if (!meta || !proj) return null;
 
-  const projFrase = textoProjecao(proj);
-  const concluida = meta.status === 'concluida' || proj.concluida;
+  const concluida = metaEstaConcluida(meta, proj.concluida);
+  const projFrase = textoProjecao(proj, concluida);
 
   return (
     <Dialog
@@ -117,7 +117,9 @@ export function DetalheMetaDialog({
               </p>
               <p className="text-sm text-text-muted">
                 de {formatBRL(meta.valor_alvo)}
-                {!concluida ? ` · faltam ${formatBRLSemCentavos(proj.valorRestante)}` : ''}
+                {!concluida && proj.valorRestante > 0
+                  ? ` · faltam ${formatBRLSemCentavos(proj.valorRestante)}`
+                  : ''}
               </p>
             </div>
           </div>

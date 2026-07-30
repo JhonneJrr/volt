@@ -13,7 +13,7 @@
  */
 import { formatBRL } from '../../lib/format';
 import { classificarOrcamento, diasNoMes, projetarGastoMes } from '../../lib/orcamento';
-import { calcularProjecaoMeta, type AporteBase } from '../../lib/metas';
+import { calcularProjecaoMeta, metaEstaConcluida, type AporteBase } from '../../lib/metas';
 import { derivarInsights } from '../analises/insights';
 import type { GastoCategoriaAnalise, PontoMesAnalise } from '../analises/mock';
 import { textoProjecao } from '../metas/projecaoTexto';
@@ -36,7 +36,8 @@ export type MetaInsight = {
   nome: string;
   valor_alvo: number;
   prazo: string | null;
-  status: string;
+  status: 'ativa' | 'concluida' | 'arquivada';
+  status_manual: 'ativa' | 'concluida' | 'arquivada' | null;
 };
 
 /** Entrada da detecção (tudo já agregado pelo hook; nada de React aqui). */
@@ -153,11 +154,13 @@ function insightsMeta(entrada: EntradaDeteccao): InsightCandidato[] {
   }
 
   for (const m of entrada.metas) {
-    if (m.status !== 'ativa' || !m.prazo) continue;
+    if (m.status === 'arquivada' || !m.prazo) continue;
     const proj = calcularProjecaoMeta(aportesPorMeta.get(m.id) ?? [], m.valor_alvo, {
       prazo: m.prazo,
       referencia: entrada.hoje,
     });
+    // Mesmo critério de "concluída" dos cards — meta concluída não atrasa.
+    if (metaEstaConcluida(m, proj.concluida)) continue;
     if (proj.dentroDoPrazo !== false) continue; // só o que está fora do prazo
     out.push({
       tipo: 'meta_atrasada',

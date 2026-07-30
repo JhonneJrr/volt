@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { Button, GlassCard, Icone } from '../../../components/ui';
 import { StatTile } from '../../../components/charts';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
+import { metaEstaConcluida } from '../../../lib/metas';
 import type { Aporte, Meta } from '../../../types';
 import { useMetasData } from '../useMetasData';
 import { CardMeta } from '../components/CardMeta';
@@ -86,10 +87,15 @@ export function MetasPage() {
     return mapa;
   }, [aportes]);
 
-  // Valor guardado por meta = soma dos seus aportes.
+  // Valor guardado por meta = soma dos seus aportes, em centavos inteiros —
+  // mesma aritmética exata do banco e de calcularProjecaoMeta (Fase 21).
   const guardadoPorMeta = useMemo(() => {
+    const centavos = new Map<string, number>();
+    for (const a of aportes) {
+      centavos.set(a.meta_id, (centavos.get(a.meta_id) ?? 0) + Math.round(a.valor * 100));
+    }
     const mapa = new Map<string, number>();
-    for (const a of aportes) mapa.set(a.meta_id, (mapa.get(a.meta_id) ?? 0) + a.valor);
+    for (const [id, c] of centavos) mapa.set(id, c / 100);
     return mapa;
   }, [aportes]);
 
@@ -97,6 +103,16 @@ export function MetasPage() {
     () => metas.filter((m) => m.status !== 'arquivada'),
     [metas],
   );
+
+  // Critério ÚNICO de "concluída" — o mesmo dos cards (metaEstaConcluida).
+  const concluidaPorMeta = useMemo(() => {
+    const mapa = new Map<string, boolean>();
+    for (const m of naoArquivadas) {
+      const derivada = m.valor_alvo > 0 && (guardadoPorMeta.get(m.id) ?? 0) >= m.valor_alvo;
+      mapa.set(m.id, metaEstaConcluida(m, derivada));
+    }
+    return mapa;
+  }, [naoArquivadas, guardadoPorMeta]);
 
   const resumo = useMemo(() => {
     let guardado = 0;
@@ -106,17 +122,17 @@ export function MetasPage() {
     for (const m of naoArquivadas) {
       guardado += guardadoPorMeta.get(m.id) ?? 0;
       alvos += m.valor_alvo;
-      if (m.status === 'concluida') concluidas += 1;
+      if (concluidaPorMeta.get(m.id)) concluidas += 1;
       else ativas += 1;
     }
     return { guardado, alvos, ativas, concluidas };
-  }, [naoArquivadas, guardadoPorMeta]);
+  }, [naoArquivadas, guardadoPorMeta, concluidaPorMeta]);
 
   // Ativas primeiro, concluídas por último (mantém o brilho de progresso no topo).
   const metasOrdenadas = useMemo(() => {
-    const peso = (m: Meta) => (m.status === 'concluida' ? 1 : 0);
+    const peso = (m: Meta) => (concluidaPorMeta.get(m.id) ? 1 : 0);
     return [...naoArquivadas].sort((a, b) => peso(a) - peso(b));
-  }, [naoArquivadas]);
+  }, [naoArquivadas, concluidaPorMeta]);
 
   const hojeIso = hojeLocalISO();
   const semMetas = naoArquivadas.length === 0;

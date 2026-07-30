@@ -270,6 +270,7 @@ export function useConsultor(): UseConsultor {
             icone: null,
             cor: null,
             status: 'ativa',
+            status_manual: null,
           });
           return;
         }
