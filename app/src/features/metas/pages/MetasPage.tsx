@@ -168,7 +168,9 @@ export function MetasPage() {
           </p>
         </div>
 
-        <Button className="hidden sm:inline-flex" onClick={() => setNovaMetaAberta(true)}>
+        {/* Visível em TODAS as larguras de propósito: no mobile, o FAB assume
+            quando este botão rola pra fora da vista. */}
+        <Button onClick={() => setNovaMetaAberta(true)}>
           <Plus size={18} strokeWidth={2.5} aria-hidden />
           Nova meta
         </Button>

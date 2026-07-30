@@ -182,10 +182,14 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       `table-layout: fixed` nas 4 tabelas `sr-only` dos gráficos, que estufavam
       o scroll em telas estreitas; (3) alvo de toque dos seletores de ícone
       pequeno demais no mobile (`grid-cols-6` até 640px).
-    - **FAB novo**: `BotaoCriarFlutuante` + `useFabAoRolar` (some enquanto o
-      cabeçalho está visível, aparece só quando ele sai da vista ao rolar —
-      decisão do dono) substituiu o FAB fixo duplicado que existia em
-      Gastos/Carteira/Metas.
+    - **FAB novo**: `BotaoCriarFlutuante` + `useFabAoRolar` (aparece só quando
+      o cabeçalho sai da vista ao rolar — decisão do dono) substituiu o FAB
+      fixo duplicado que existia em Gastos/Carteira/Metas. O botão "criar" do
+      cabeçalho é visível em TODAS as larguras (o `hidden sm:inline-flex`
+      original não escondia nada — `cn()` não usa tailwind-merge e o
+      `inline-flex` incondicional do `Button` sempre vence — corrigido na
+      revisão final da fase para refletir isso de propósito); no mobile, o
+      FAB assume quando o botão do cabeçalho rola pra fora da vista.
     - **Infra de teste visual**: projetos `unit` e `visual` no
       `playwright.config`, 31 testes no total (27 unit + 4 visuais de
       regressão de layout, cobrindo só os 3 bugs acima).

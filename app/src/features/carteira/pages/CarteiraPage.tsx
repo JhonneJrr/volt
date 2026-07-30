@@ -228,7 +228,9 @@ export function CarteiraPage() {
           </div>
         </div>
 
-        <Button className="hidden sm:inline-flex" onClick={() => setDialogAberto(true)}>
+        {/* Visível em TODAS as larguras de propósito: no mobile, o FAB assume
+            quando este botão rola pra fora da vista. */}
+        <Button onClick={() => setDialogAberto(true)}>
           <Plus size={18} strokeWidth={2.5} aria-hidden />
           Adicionar movimentação
         </Button>
