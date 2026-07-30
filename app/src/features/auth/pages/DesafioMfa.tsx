@@ -72,6 +72,8 @@ export function DesafioMfa() {
               name="mfa-code"
               inputMode="numeric"
               autoComplete="one-time-code"
+              /* autoFocus intencional: tela de passo único, aberta por ação do próprio usuário — não é autofocus de carregamento de página. */
+              // oxlint-disable-next-line jsx-a11y/no-autofocus
               autoFocus
               maxLength={6}
               placeholder="000000"

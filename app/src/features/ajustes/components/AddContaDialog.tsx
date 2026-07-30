@@ -240,6 +240,7 @@ export function AddContaDialog({
         </fieldset>
 
         <label
+          aria-label="Incluir no saldo geral"
           className={cn(
             'flex cursor-pointer items-start gap-3 rounded-glass-sm border border-border-glass',
             'bg-surface p-3.5 transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',

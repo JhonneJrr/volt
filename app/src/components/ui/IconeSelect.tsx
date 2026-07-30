@@ -46,6 +46,7 @@ export function IconeSelect({
   const baseId = id ?? gerado;
   const labelId = `${baseId}-label`;
   const listaId = `${baseId}-lista`;
+  const erroId = `${baseId}-erro`;
   const optId = (i: number) => `${baseId}-opt-${i}`;
 
   const [aberto, setAberto] = useState(false);
@@ -160,7 +161,7 @@ export function IconeSelect({
           aria-expanded={aberto}
           aria-labelledby={ariaLabel ? undefined : `${labelId} ${baseId}`}
           aria-label={ariaLabel}
-          aria-invalid={Boolean(error) || undefined}
+          aria-describedby={error ? erroId : undefined}
           onClick={() => setAberto((v) => !v)}
           onKeyDown={onKeyDownBotao}
           className={cn(
@@ -196,9 +197,11 @@ export function IconeSelect({
         </button>
 
         {aberto ? (
+          /* padrão ARIA APG "listbox" com aria-activedescendant — ul/li com role é o correto aqui */
           <ul
             ref={listaRef}
             id={listaId}
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role
             role="listbox"
             tabIndex={-1}
             aria-labelledby={ariaLabel ? undefined : labelId}
@@ -214,9 +217,11 @@ export function IconeSelect({
               const escolhido = opt.value === value;
               const focado = i === ativo;
               return (
+                // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- navegação por teclado é no <ul> pai (aria-activedescendant)
                 <li
                   key={opt.value}
                   id={optId(i)}
+                  // eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role
                   role="option"
                   aria-selected={escolhido}
                   onClick={() => escolher(i)}
@@ -244,7 +249,7 @@ export function IconeSelect({
         ) : null}
       </div>
       {error ? (
-        <span className="text-sm text-negative">{error}</span>
+        <span id={erroId} className="text-sm text-negative">{error}</span>
       ) : null}
     </div>
   );
