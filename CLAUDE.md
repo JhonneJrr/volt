@@ -69,6 +69,14 @@ Rodar de dentro de `app/`:
   vazio). Para QA visual, intercepte a rede como fazem os testes em
   `app/tests/visual/`.
 
+## Comandos deste projeto
+
+| Comando | Quando |
+|---|---|
+| `/conselho "<decisão>"` | Antes de uma decisão difícil (o que construir antes, se um desenho se sustenta). Convoca Crítico Metodológico + Advogado do Diabo + Sintetizador, com evidência obrigatória. Se a resposta é óbvia, responda direto e diga que não precisava. |
+| `/dossie "<assunto>"` | Antes de mexer numa área desconhecida ou ao retomar depois de limpar contexto. Junta código (graphify) + decisões (specs/planos) + memória num retrato só. |
+| `/sessao` | Antes de limpar o contexto. Registra o **raciocínio** da sessão (alternativas descartadas, becos sem saída) como nota no vault do Obsidian. |
+
 ## Skills — qual usar e quando
 
 As skills não são opcionais quando se aplicam: elas trazem o processo que este
