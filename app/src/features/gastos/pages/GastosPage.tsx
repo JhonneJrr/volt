@@ -1,18 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
-import {
-  GlassCard,
-  Button,
-  Icone,
-  BotaoCriarFlutuante,
-  useFabAoRolar,
-} from '../../../components/ui';
-import {
-  BarraProgressoOrcamento,
-  DonutGastosPorCategoria,
-  StatTile,
-} from '../../../components/charts';
+import { useNavigate } from 'react-router-dom';
+import { GlassCard, Button, Icone } from '../../../components/ui';
+import { DonutGastosPorCategoria, StatTile } from '../../../components/charts';
 import type { FatiaCategoria } from '../../../components/charts';
+import {
+  Eclusa,
+  GotaCriacao,
+  LequeMagnetico,
+  Reservatorio,
+  acaoLocal,
+  acaoRemota,
+  useAberturaPorRota,
+} from '../../../components/fluxo';
+import { nivelDeOrcamento } from '../../../lib/fluxo';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
 import type { Categoria, Conta, Orcamento, Transacao } from '../../../types';
 import { useGastosData } from '../useGastosData';
@@ -125,7 +126,8 @@ export function GastosPage() {
     removerOrcamento,
   } = useGastosData();
 
-  const { sentinelaRef, visivel: fabVisivel } = useFabAoRolar<HTMLElement>();
+  const navegar = useNavigate();
+  const [gotaAtiva, setGotaAtiva] = useState(false);
 
   const [cursor, setCursor] = useState<Date>(() => {
     const hoje = new Date();
@@ -228,6 +230,27 @@ export function GastosPage() {
     [orcamentos, mesRef],
   );
 
+  // Nível da água do Reservatório: quanto do orçamento TOTAL do mês já foi usado.
+  const nivelAgua = useMemo(() => {
+    const limiteTotal = orcamentosDoMes.reduce((s, o) => s + o.limite, 0);
+    return nivelDeOrcamento(totalMes, limiteTotal);
+  }, [orcamentosDoMes, totalMes]);
+
+  // A gota só faz sentido com o Reservatório à vista: sobe a página antes de
+  // soltá-la (spec, Parte 3). `useCallback` é obrigatório — `GotaCriacao` tem
+  // `aoTerminar` nas deps do efeito e uma arrow inline reiniciaria o timer.
+  const encerrarGota = useCallback(() => setGotaAtiva(false), []);
+  const dispararGota = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setGotaAtiva(true);
+  }, []);
+
+  // Outra aba pode ter mandado abrir um diálogo daqui (leque cross-tab).
+  useAberturaPorRota((id) => {
+    if (id === 'gasto') setDialogAberto(true);
+    else if (id === 'orcamento') setOrcamentoDialogAberto(true);
+  });
+
   // Categorias de despesa ainda SEM orçamento no mês visível: só essas podem ser
   // orçadas (respeita o UNIQUE usuario_id+categoria_id+mes_referencia).
   const categoriasSemOrcamento = useMemo(() => {
@@ -262,41 +285,35 @@ export function GastosPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Cabeçalho */}
-      <header ref={sentinelaRef} className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
-            Gastos
-          </h1>
-          <div className="mt-1 flex items-center gap-2">
+      <Reservatorio
+        titulo="GASTOS"
+        periodo={
+          <span className="flex items-center gap-1.5">
             <BotaoMes
               direcao="anterior"
-              onClick={() =>
-                setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))
-              }
+              onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
             />
-            <span
-              className="min-w-[9.5rem] text-center text-sm font-semibold text-text-primary"
-              aria-live="polite"
-            >
+            <span className="min-w-[5.5rem] text-center" aria-live="polite">
               {rotuloMes(cursor)}
             </span>
             <BotaoMes
               direcao="proximo"
-              onClick={() =>
-                setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))
-              }
+              onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
             />
-          </div>
-        </div>
-
-        {/* Visível em TODAS as larguras de propósito: no mobile, o FAB assume
-            quando este botão rola pra fora da vista. */}
-        <Button onClick={() => setDialogAberto(true)}>
-          <Plus size={18} strokeWidth={2.5} aria-hidden />
-          Adicionar gasto
-        </Button>
-      </header>
+          </span>
+        }
+        valor={formatBRL(totalMes)}
+        delta={
+          delta ? (
+            <span className={delta.tom === 'negative' ? 'text-negative' : 'text-positive'}>
+              {delta.valor} {delta.descricao}
+            </span>
+          ) : null
+        }
+        nivel={nivelAgua}
+        rotuloBotao="Adicionar"
+        onAdicionar={() => setDialogAberto(true)}
+      />
 
       {loading ? (
         <LoadingSkeleton />
@@ -384,7 +401,7 @@ export function GastosPage() {
                         aria-label={`Editar orçamento de ${nomeCat}`}
                         className="-mx-2 rounded-glass px-2 py-1.5 text-left transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
                       >
-                        <BarraProgressoOrcamento
+                        <Eclusa
                           label={cat ? cat.nome : 'Categoria'}
                           gasto={gasto}
                           limite={orc.limite}
@@ -442,11 +459,18 @@ export function GastosPage() {
         </>
       )}
 
-      <BotaoCriarFlutuante
-        label="Adicionar gasto"
-        onClick={() => setDialogAberto(true)}
-        visivel={fabVisivel}
+      <LequeMagnetico
+        acoes={[
+          acaoLocal('gasto', () => setDialogAberto(true)),
+          acaoLocal('orcamento', () => setOrcamentoDialogAberto(true)),
+          acaoRemota(navegar, 'movimentacao'),
+          acaoRemota(navegar, 'meta'),
+          acaoRemota(navegar, 'aporte'),
+        ]}
+        acoesSecundarias={[acaoRemota(navegar, 'conta'), acaoRemota(navegar, 'categoria')]}
       />
+
+      <GotaCriacao ativa={gotaAtiva} aoTerminar={encerrarGota} />
 
       <AddGastoDialog
         open={dialogAberto || gastoEmEdicao !== null}
@@ -456,8 +480,12 @@ export function GastosPage() {
         }}
         registroEmEdicao={gastoEmEdicao}
         onSalvar={(input) => {
-          if (gastoEmEdicao) editarGasto(gastoEmEdicao.id, input);
-          else adicionarGasto(input);
+          if (gastoEmEdicao) {
+            editarGasto(gastoEmEdicao.id, input);
+          } else {
+            adicionarGasto(input);
+            dispararGota();
+          }
           setDialogAberto(false);
           setGastoEmEdicao(null);
         }}

@@ -140,7 +140,9 @@ export function DonutGastosPorCategoria({
               paddingAngle={fatias.length > 1 ? 2 : 0}
               stroke="var(--color-surface-strong)"
               strokeWidth={2}
-              isAnimationActive={false}
+              isAnimationActive={!window.matchMedia('(prefers-reduced-motion: reduce)').matches}
+              animationDuration={900}
+              animationBegin={120}
             >
               {fatias.map((f) => (
                 <Cell key={f.categoria} fill={f.cor} />
