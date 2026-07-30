@@ -8,6 +8,7 @@
     "build": "node scripts/check-csp-host.mjs && tsc -b && vite build",
     "check:csp": "node scripts/check-csp-host.mjs",
     "lint": "oxlint",
+    "test": "playwright test",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -20,6 +21,7 @@
     "recharts": "^3.9.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.4",
     "@tailwindcss/vite": "^4.3.2",
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.17",
