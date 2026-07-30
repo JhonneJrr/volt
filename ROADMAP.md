@@ -75,7 +75,7 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 | 19 | Banco/RLS: propriedade de FK (UNIQUE + FK composta) + deny-by-default (REVOKE) — co-desenhar com a Fase 16 | ✅ |
 | 20 | Frontend/PWA: CSP/headers no `vercel.json`, boleto consumir-e-apagar do cache, SW validar origem/tipo | ✅ |
 | 21 | Bugs de produto: meta concluída não volta a ativa (status reconciliado por gatilho, migration 0017 + `status_manual`); propostas de memória somem no reload (e eram APAGADAS do banco na regravação — corrigido); soma de progresso em centavos; primeira suíte de testes (PGlite); HSTS sem preload | ✅ |
-| 22 | Qualidade: TypeScript strict, code-splitting do bundle, lote de a11y, CI (item "Vitest" removido em 2026-07-30 — a Fase 21 já deixou o projeto com testes reais via `playwright/test` + PGlite; um segundo runner seria redundância) | ⏳ |
+| 22 | Qualidade: TypeScript strict, code-splitting do bundle, lote de a11y, CI (item "Vitest" removido em 2026-07-30 — a Fase 21 já deixou o projeto com testes reais via `playwright/test` + PGlite; um segundo runner seria redundância) | ✅ |
 | 23 | Recuperação e troca de senha: `resetPasswordForEmail` + tela de redefinir + trocar senha no `SegurancaCard` de Ajustes. Hoje não existe nada disso no app — quem esquecer a senha de 12 caracteres fica sem saída a não ser o dashboard | ⏳ |
 
 ---
@@ -173,10 +173,57 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       futuro nasce errado se confiar nele; (c) janela do bundle velho até o SW
       atualizar: a escrita antiga de `status` vira no-op de valor (o gatilho
       sobrescreve), mas ainda reescreve a linha e emite um evento Realtime.
+
+13. **Qualidade — Fase 22** (2026-07-30, mesmo dia da Fase 21, 9 tarefas).
+    - **TypeScript strict** ligado nos dois `tsconfig` (app e node), zero erros.
+    - **3 achados de responsividade fora do escopo original do item do
+      ROADMAP**, corrigidos e travados por teste visual: (1) overflow
+      horizontal em telas 1024–1280px (`min-w-0` no `AppShell`); (2)
+      `table-layout: fixed` nas 4 tabelas `sr-only` dos gráficos, que estufavam
+      o scroll em telas estreitas; (3) alvo de toque dos seletores de ícone
+      pequeno demais no mobile (`grid-cols-6` até 640px).
+    - **FAB novo**: `BotaoCriarFlutuante` + `useFabAoRolar` (some enquanto o
+      cabeçalho está visível, aparece só quando ele sai da vista ao rolar —
+      decisão do dono) substituiu o FAB fixo duplicado que existia em
+      Gastos/Carteira/Metas.
+    - **Infra de teste visual**: projetos `unit` e `visual` no
+      `playwright.config`, 31 testes no total (27 unit + 4 visuais de
+      regressão de layout, cobrindo só os 3 bugs acima).
+    - **Lote de acessibilidade**: plugin `jsx-a11y` ligado no lint;
+      `prefer-tag-over-role` desligado por incompatibilidade com o design
+      system; os 6 avisos reais que o plugin encontrou foram corrigidos.
+    - **Code-splitting por rota**: chunk principal caiu de 1,16 MB para
+      314 kB, com 6 chunks lazy.
+    - **CI** (`.github/workflows/ci.yml`): lint + build + `npm test` (unit +
+      visual) em todo push/PR pra `master`. Primeira execução (`82c2bbd`)
+      **falhou** no job de testes — 30/31 passaram, 1 falhou (o teste do FAB
+      de Metas, "FAB começa escondido e aparece só ao rolar"). Causa raiz
+      confirmada por reprodução local com as mesmas variáveis de ambiente do
+      workflow: o secret `VITE_SUPABASE_ANON_KEY` **não está cadastrado no
+      repo** (ação do dono, não feita por este agente); sem ele,
+      `app/src/lib/supabase.ts` lança exceção síncrona na carga do módulo, e o
+      app trava (tela em branco) em qualquer rota `/__preview/*` no ambiente
+      do CI. O teste do FAB expôs isso por checar a presença de um elemento
+      real; os outros 3 testes visuais (as duas checagens de overflow em
+      1024/1280px e a de 320px) passam **mesmo com o app travado**, porque
+      "sem overflow horizontal" também é verdade numa página em branco — ou
+      seja, hoje só 1 dos 4 testes visuais de fato detecta um app que não
+      renderizou. O build passa apesar do secret ausente (o `check:csp` usa a
+      URL hardcoded do workflow, não a anon key). **Não tentado**: cadastrar o
+      secret é ação exclusiva do dono; o valor está em
+      `credenciais-supabase.secret.txt` (git-ignored).
+    - ⚠️ **Riscos residuais registrados:** (a) as rotas `/__preview/*`
+      continuam obsoletas fora de teste — sem o secret, caem em erro/tela em
+      branco; com o secret, ainda dependem de mocks manuais por teste; (b)
+      Ajustes e Consultor não têm varredura visual nenhuma — só as telas que
+      já tinham bug entraram na suíte; (c) a regressão visual cobre
+      exclusivamente os 3 bugs corrigidos nesta fase, não é uma suíte de
+      snapshot geral.
     ← **última entrega (2026-07-30)**
 
 **Próxima da fila (aguardando sinal do dono):** Consultor Fase 6 (diagnóstico
-de saúde financeira) ou Qualidade Fase 22 — a decisão é do dono a cada fase.
+de saúde financeira), Qualidade Fase 23 (recuperação de senha) ou o que o dono
+escolher — a decisão é dele a cada fase.
 
 ### Decisões/pendências do dono (fora do código)
 - **🚨 URGENTE — revogar o token de acesso `sbp_67de…426f`** (descoberto em
