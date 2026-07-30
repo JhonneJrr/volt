@@ -2,9 +2,12 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> ⚠️ **ESTADO EM 2026-07-29: PLANO ESCRITO, NADA IMPLEMENTADO.** Nenhuma linha entrou no
-> app. O trabalho feito até aqui foi investigação de causa raiz e validação do SQL — descrito
-> em "O que já foi feito" abaixo. A implementação começa na Tarefa 1.
+> ✅ **ESTADO EM 2026-07-30: ENTREGUE.** As 8 tarefas foram implementadas e commitadas
+> (commits `0d9ae63`..`da7f284` + fechamento), a suíte (27 testes) está verde e a migration
+> 0017 foi **aplicada em produção** em 2026-07-30 via conexão direta ao Postgres (pooler
+> `sa-east-1`), com smoke test ao vivo: aporte apagado reabre a meta; meta reaberta não
+> refecha. Backfill em produção: 2 metas arquivadas viraram override, zero reaberturas
+> (`metas_reabertas_0017` vazia). Este arquivo permanece como registro do desenho.
 
 **Goal:** Corrigir os dois bugs de produto da Fase 21 (meta concluída que não volta a ativa;
 propostas de memória que somem no reload e são apagadas do banco), remover o `preload` do HSTS,

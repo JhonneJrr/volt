@@ -74,7 +74,7 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 | 18 | Edge hardening: `getUser`→401, limites de mensagens, escape de ilike | ✅ |
 | 19 | Banco/RLS: propriedade de FK (UNIQUE + FK composta) + deny-by-default (REVOKE) — co-desenhar com a Fase 16 | ✅ |
 | 20 | Frontend/PWA: CSP/headers no `vercel.json`, boleto consumir-e-apagar do cache, SW validar origem/tipo | ✅ |
-| 21 | Bugs de produto: meta concluída não volta a ativa; propostas de memória somem no reload | ⏳ |
+| 21 | Bugs de produto: meta concluída não volta a ativa (status reconciliado por gatilho, migration 0017 + `status_manual`); propostas de memória somem no reload (e eram APAGADAS do banco na regravação — corrigido); soma de progresso em centavos; primeira suíte de testes (PGlite); HSTS sem preload | ✅ |
 | 22 | Qualidade: TypeScript strict, Vitest, code-splitting do bundle, lote de a11y, CI | ⏳ |
 | 23 | Recuperação e troca de senha: `resetPasswordForEmail` + tela de redefinir + trocar senha no `SegurancaCard` de Ajustes. Hoje não existe nada disso no app — quem esquecer a senha de 12 caracteres fica sem saída a não ser o dashboard | ⏳ |
 
@@ -133,46 +133,50 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     dashboard (`localhost:3000` → `https://gastoss-pi.vercel.app`), o que
     destravou o link de confirmação. Restou só o teto de 2 e-mails/hora do SMTP
     embutido — ver a pendência logo abaixo.
-    ← **última entrega (2026-07-25)**
 
-**Em andamento: Fase 21** — escolhida pelo dono em 2026-07-29, entrega única
-(não fatiada). **Plano escrito e SQL validado; nenhuma linha de código entrou
-no app ainda.** Ver `docs/superpowers/plans/2026-07-29-fase21-bugs-produto.md`,
-que tem o passo a passo, e `docs/superpowers/plans/fase21-artefatos/` com a
-migration 0017 e os scripts de teste.
+12. **Qualidade — Fase 21** (2026-07-30, entrega única em 8 commits, escolhida
+    pelo dono em 2026-07-29). Plano em
+    `docs/superpowers/plans/2026-07-29-fase21-bugs-produto.md`; artefatos da
+    investigação em `docs/superpowers/plans/fase21-artefatos/`.
+    - **Bug 2 (propostas de memória)** — era pior que "o card some": a releitura
+      descartava tipos fora da allowlist (7 de 9; faltavam
+      `lembrar_fato`/`esquecer_fato`) e a regravação do array inteiro **apagava
+      do banco** a proposta descartada. Agora a releitura nunca perde nada
+      (`propostas.ts`, allowlist exaustiva por construção + flag `desconhecida`).
+      **O que já foi perdido antes do fix não volta** — não há backfill possível.
+    - **Bug 1 (meta travada em "concluída")** — `metas.status` virou propriedade
+      do banco: a **migration 0017** (aplicada em produção em 2026-07-30 via
+      conexão direta, verificada com smoke test ao vivo) deriva o status da soma
+      dos aportes por gatilho, e a coluna nova `status_manual` é o único canal
+      de decisão humana (Reabrir / Concluir agora / Voltar ao automático, no
+      detalhe da meta e via chat). Apagar aporte reabre; meta reaberta não
+      refecha. Backfill auditado em `metas_reabertas_0017` (em produção: 2
+      arquivadas viraram override, zero reaberturas). A 0017 levou 10 patches da
+      verificação adversarial (overflow de `numeric(14,2)` na soma, NaN,
+      backfill que fecharia metas reabertas, ordem do rastro por `criado_em`,
+      TRUNCATE, auditoria) — todos provados em `app/tests/migration-0017.spec.ts`.
+    - **Soma em centavos** — banco (`numeric` exato) e front (float IEEE-754)
+      discordavam com dado comum (10 × R$ 0,10 ≠ R$ 1,00 em float). Toda soma de
+      progresso agora é em centavos inteiros, e o critério de "concluída" está
+      unificado em `metaEstaConcluida` (cards, resumo, Análises, insights).
+    - **Primeira suíte de testes do projeto** — `npm test` (em `app/`) roda o
+      runner do `playwright` sem browser + `@electric-sql/pglite` (PostgreSQL
+      18.3 real em WASM, offline). 27 testes. Foi o que permitiu validar a 0017
+      antes de produção; as 16 migrations anteriores foram aplicadas às cegas.
+    - **HSTS sem `preload`** (compromisso quase irreversível que ninguém
+      assumiu de propósito).
+    - ⚠️ **Riscos residuais registrados:** (a) clobber entre abas em
+      `mensagens.propostas` continua — duas abas decidindo propostas da mesma
+      mensagem sofrem last-write-wins (pré-existente, ortogonal ao bug 2);
+      (b) `metas.atualizado_em` deixou de significar "o usuário editou" (o
+      gatilho reescreve a linha); nada lê esse campo hoje, mas sync incremental
+      futuro nasce errado se confiar nele; (c) janela do bundle velho até o SW
+      atualizar: a escrita antiga de `status` vira no-op de valor (o gatilho
+      sobrescreve), mas ainda reescreve a linha e emite um evento Realtime.
+    ← **última entrega (2026-07-30)**
 
-Decisões do dono nesta fase:
-1. O bug das metas tem os **dois** lados no escopo: a meta que trava em
-   "concluída" depois de apagar aporte/subir o alvo, **e** a ausência de um
-   controle para reabrir uma meta que bateu o alvo.
-2. `metas.status` continua **materializado, reconciliado por trigger no banco**
-   (migration 0017, coluna nova `status_manual` para decisão humana).
-3. O bug das propostas de memória corrige **também a perda de dado**.
-
-⚠️ **O bug das propostas de memória é pior do que "o card some":** ele apaga
-dado no banco. `atualizarStatusProposta` (`useConsultor.ts:416`) regrava o array
-`mensagens.propostas` inteiro a partir da versão em memória — que a releitura já
-mutilou — e `services/mensagens.ts:32` faz `update({ propostas })` sem merge.
-Numa mensagem com `[transacao, lembrar_fato]`, basta recarregar a página e
-**confirmar ou descartar** a proposta vizinha para a de memória sumir do banco
-em definitivo. Descartar também dispara. **O que já foi perdido não volta** —
-não há backfill possível.
-
-🔴 **Achado que muda o escopo:** o banco e o front discordam com dados comuns.
-O gatilho soma em `numeric` exato; `lib/metas.ts` soma em float do JavaScript.
-Medido: 10 aportes de R$ 0,10 num alvo de R$ 1,00 → banco conclui, front não
-(`0.9999999999999999`). O front precisa somar em centavos inteiros, senão a
-Fase 21 entrega a mesma classe de bug que veio matar.
-
-**Infra nova:** o projeto ganha sua primeira suíte de testes. Não precisa de
-Docker nem do CLI do Supabase — `@electric-sql/pglite` roda PostgreSQL 18.3 real
-em WASM (plpgsql, triggers, enums), offline, e o runner do `playwright` que já
-está instalado roda teste unitário sem subir browser. Isso é o que torna a 0017
-testável antes de ir para a produção; até aqui, todas as 16 migrations foram
-aplicadas direto lá.
-
-**Depois da 21, a fila volta a ser:** Consultor Fase 6 (diagnóstico de saúde
-financeira) ou Qualidade Fase 22 — a decisão é do dono a cada fase.
+**Próxima da fila (aguardando sinal do dono):** Consultor Fase 6 (diagnóstico
+de saúde financeira) ou Qualidade Fase 22 — a decisão é do dono a cada fase.
 
 ### Decisões/pendências do dono (fora do código)
 - **🚨 URGENTE — revogar o token de acesso `sbp_67de…426f`** (descoberto em
