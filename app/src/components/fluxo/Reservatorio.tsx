@@ -61,6 +61,7 @@ export function Reservatorio({
           className="relative z-[3] p-3.5"
           style={{ opacity: 1 - Math.min(1, p * 1.6) }}
           aria-hidden={p > 0.6}
+          inert={p > 0.6}
         >
           <div className="flex items-center justify-between text-[0.6rem] font-extrabold tracking-[0.14em] text-text-muted">
             <span>{titulo}</span>
@@ -80,6 +81,7 @@ export function Reservatorio({
             textShadow: 'var(--agua-rotulo-sombra)',
             opacity: 1 - Math.min(1, p * 1.6),
           }}
+          aria-hidden={p > 0.6}
         >
           {nivel.rotulo}
         </p>
@@ -95,7 +97,8 @@ export function Reservatorio({
           aria-hidden={p <= 0.6}
         >
           <span className="text-[0.625rem] font-extrabold tracking-[0.08em]">{titulo}</span>
-          <span className="ml-auto mr-11 font-display text-sm font-bold tabular-nums">{valor}</span>
+          <span className="min-w-0 flex-1 truncate text-[0.62rem] font-bold opacity-90">{nivel.rotulo}</span>
+          <span className="ml-auto font-display text-sm font-bold tabular-nums">{valor}</span>
         </div>
 
         {/* Botão com RÓTULO ESCRITO — encolhe para círculo, nome acessível estável */}
@@ -130,6 +133,7 @@ export function Reservatorio({
             marginTop: `${10 - p * 10}px`,
             pointerEvents: p > 0.5 ? 'none' : 'auto',
           }}
+          inert={p > 0.5}
         >
           {children}
         </div>
