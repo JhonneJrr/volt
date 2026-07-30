@@ -68,10 +68,14 @@ test('a navegação de mês continua clicável com a página no topo', async ({ 
 
 test('as eclusas anunciam o orçamento por texto, não só por cor', async ({ page }) => {
   await prepararGastos(page, 390);
-  const eclusa = page.getByRole('progressbar', { name: /Orçamento de/ }).first();
-  await expect(eclusa).toBeVisible();
-  await expect(eclusa).toHaveAttribute('aria-valuetext', /R\$/);
-  // Gasto e limite continuam ESCRITOS, não só no aria-valuetext.
+  // O `role="progressbar"` vive na água (decorativa, sem texto próprio) —
+  // não na raiz da eclusa — para não podar o texto visível da árvore de
+  // acessibilidade (ARIA: progressbar tem "Children Presentational: True").
+  const progressbar = page.getByRole('progressbar', { name: /Orçamento de/ }).first();
+  await expect(progressbar).toBeVisible();
+  await expect(progressbar).toHaveAttribute('aria-valuetext', /R\$/);
+  // Gasto e limite continuam ESCRITOS na eclusa (raiz), não só no aria-valuetext.
+  const eclusa = progressbar.locator('xpath=..');
   await expect(eclusa).toContainText(/R\$.* de R\$/);
 });
 

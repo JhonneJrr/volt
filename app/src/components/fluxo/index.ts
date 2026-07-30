@@ -7,6 +7,6 @@ export { useRespiro } from './useRespiro';
 export { LequeMagnetico } from './LequeMagnetico';
 export type { AcaoLeque } from './LequeMagnetico';
 export { GotaCriacao } from './GotaCriacao';
-export { acaoLocal, acaoRemota } from './acoesCriacao';
+export { acaoLocal, acaoRemota, comportamentoDeScroll } from './acoesCriacao';
 export type { EstadoAbertura, IdCriacao } from './acoesCriacao';
 export { useAberturaPorRota } from './useAberturaPorRota';

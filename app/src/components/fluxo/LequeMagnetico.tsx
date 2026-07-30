@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -118,6 +119,16 @@ export function LequeMagnetico({
   const timerSecundario = useRef<number | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
 
+  // O cross-tab desmonta esta página a qualquer momento (é o próprio botão
+  // que navega); sem isto, um gesto em andamento deixa um timeout pendente
+  // tentando `setState` num componente já desmontado.
+  useEffect(
+    () => () => {
+      if (timerSecundario.current !== null) window.clearTimeout(timerSecundario.current);
+    },
+    [],
+  );
+
   function limpar() {
     if (timerSecundario.current !== null) {
       window.clearTimeout(timerSecundario.current);
@@ -228,7 +239,7 @@ export function LequeMagnetico({
         onClick={aoClicar}
         aria-label={acoes[0]?.rotulo ?? 'Adicionar'}
         className={cn(
-          'fixed bottom-[calc(6rem_+_env(safe-area-inset-bottom))] right-4 z-50 flex size-14',
+          'fixed bottom-[calc(6rem_+_env(safe-area-inset-bottom))] right-4 z-50 flex size-14 touch-none',
           'items-center justify-center rounded-pill bg-accent-strong text-accent-contrast shadow-accent-glow',
           'transition-transform duration-[var(--duration-fast)] ease-glass active:scale-95',
           'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:hidden',

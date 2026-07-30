@@ -57,6 +57,15 @@ export function Reservatorio({
       >
         <OndasAgua nivel={nivel} />
 
+        {/*
+          O único h1 da página não pode viver dentro de um bloco que vira
+          `inert`/`aria-hidden` ao rolar (ver abaixo) — senão a página fica
+          sem heading na árvore de acessibilidade assim que o Respiro encolhe.
+          Este é IRMÃO dos blocos expandido/compacto: sempre presente,
+          visualmente oculto (`sr-only`), nome acessível estável.
+        */}
+        <h1 className="sr-only">{titulo}</h1>
+
         {/* Estado expandido */}
         <div
           className="relative z-[3] p-3.5"
@@ -65,9 +74,12 @@ export function Reservatorio({
           inert={p > 0.6}
         >
           <div className="flex items-center justify-between text-[0.6rem] font-extrabold tracking-[0.14em] text-text-muted">
-            <h1 className="text-[0.6rem] font-extrabold tracking-[0.14em] text-text-muted">
+            {/* Rebaixado de h1 a span: o heading real, sempre acessível, é o
+                sr-only acima — dois h1 fariam `getByRole('heading')` falhar
+                em modo estrito. */}
+            <span className="text-[0.6rem] font-extrabold tracking-[0.14em] text-text-muted">
               {titulo}
-            </h1>
+            </span>
             {periodo}
           </div>
           <p className="mt-1 font-display text-[1.75rem] font-bold tabular-nums leading-none tracking-tight text-text-primary">

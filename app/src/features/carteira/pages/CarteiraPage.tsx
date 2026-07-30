@@ -10,6 +10,7 @@ import {
   Reservatorio,
   acaoLocal,
   acaoRemota,
+  comportamentoDeScroll,
   useAberturaPorRota,
 } from '../../../components/fluxo';
 import { nivelDeProporcao } from '../../../lib/fluxo';
@@ -181,7 +182,7 @@ export function CarteiraPage() {
 
   const encerrarGota = useCallback(() => setGotaAtiva(false), []);
   const dispararGota = useCallback(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: comportamentoDeScroll() });
     setGotaAtiva(true);
   }, []);
 

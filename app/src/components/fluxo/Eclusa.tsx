@@ -56,31 +56,50 @@ export function Eclusa({
       ? 'var(--agua-alerta)'
       : cor;
   const valueText = temLimite
-    ? `${formatBRL(gasto)} de ${formatBRL(limite)} (${percentualUsado}%${excedeu ? ', excedido' : ''})`
+    ? `${formatBRL(gasto)} de ${formatBRL(limite)} (${percentualUsado}%${
+        excedeu ? ', excedido' : quaseNoLimite ? ', quase no limite' : ''
+      })`
     : `${formatBRL(gasto)} gasto, sem limite definido`;
 
   return (
     <div
       ref={raiz}
-      role="progressbar"
-      aria-label={`Orçamento de ${label}`}
-      aria-valuenow={percentualUsado}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuetext={valueText}
       className={cn(
         'relative h-16 overflow-hidden rounded-glass-sm border border-border-glass bg-surface',
         className,
       )}
     >
+      {/*
+        O `role="progressbar"` vive AQUI, na área da água — não na raiz.
+        Progressbar tem "Children Presentational: True" no ARIA: se ficasse na
+        raiz, o rótulo e os números escritos logo abaixo (irmãos deste bloco)
+        virariam texto inalcançável para leitor de tela, que só ouviria o
+        `aria-valuetext`. Este WRAPPER (não a água em si) carrega o role: ele
+        ocupa a canaleta inteira (`inset-0`, tamanho estável), então continua
+        com bounding box não-vazio mesmo antes da água encher (que começa em
+        0% de largura até o `IntersectionObserver` disparar) — um progressbar
+        de largura zero seria invisível para leitor de tela e para teste
+        automatizado. A água em si (o gradiente que anima) é puramente
+        decorativa dentro dele.
+      */}
       <div
-        aria-hidden
-        className="absolute inset-y-0 left-0 transition-[width] duration-[1200ms] ease-glass motion-reduce:transition-none"
-        style={{
-          width: encheu ? `${Math.min(razao, 1) * 100}%` : '0%',
-          background: `linear-gradient(90deg, var(--color-accent-soft), ${corAgua})`,
-        }}
-      />
+        role="progressbar"
+        aria-label={`Orçamento de ${label}`}
+        aria-valuenow={percentualUsado}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuetext={valueText}
+        className="absolute inset-0"
+      >
+        <div
+          aria-hidden
+          className="absolute inset-y-0 left-0 transition-[width] duration-[1200ms] ease-glass motion-reduce:transition-none"
+          style={{
+            width: encheu ? `${Math.min(razao, 1) * 100}%` : '0%',
+            background: `linear-gradient(90deg, var(--color-accent-soft), ${corAgua})`,
+          }}
+        />
+      </div>
       <div className="relative z-[2] flex h-full items-center justify-between gap-2 px-3">
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-xs font-bold text-text-primary">{label}</span>

@@ -431,6 +431,7 @@ export function AjustesPage() {
           acaoLocal('categoria', () => abrirNovaCategoria('despesa')),
           acaoRemota(navegar, 'gasto'),
           acaoRemota(navegar, 'movimentacao'),
+          acaoRemota(navegar, 'aporte'),
         ]}
       />
 

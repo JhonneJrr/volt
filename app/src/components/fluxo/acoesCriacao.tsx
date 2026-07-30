@@ -68,3 +68,12 @@ export function acaoRemota(navegar: NavigateFunction, id: IdCriacao): AcaoLeque 
     onExecutar: () => navegar(ROTA_DE[id], { state: { abrirCriacao: id } }),
   };
 }
+
+/**
+ * `behavior` para o `window.scrollTo` que antecede a gota (`dispararGota`,
+ * nas três páginas de lançamento). Sob `prefers-reduced-motion`, o scroll
+ * `smooth` do navegador ignora a preferência — só a opção JS respeita.
+ */
+export function comportamentoDeScroll(): ScrollBehavior {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}

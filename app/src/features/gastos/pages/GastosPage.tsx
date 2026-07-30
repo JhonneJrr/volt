@@ -11,6 +11,7 @@ import {
   Reservatorio,
   acaoLocal,
   acaoRemota,
+  comportamentoDeScroll,
   useAberturaPorRota,
 } from '../../../components/fluxo';
 import { nivelDeOrcamento } from '../../../lib/fluxo';
@@ -241,7 +242,7 @@ export function GastosPage() {
   // `aoTerminar` nas deps do efeito e uma arrow inline reiniciaria o timer.
   const encerrarGota = useCallback(() => setGotaAtiva(false), []);
   const dispararGota = useCallback(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: comportamentoDeScroll() });
     setGotaAtiva(true);
   }, []);
 

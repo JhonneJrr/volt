@@ -8,6 +8,7 @@ import {
   Reservatorio,
   acaoLocal,
   acaoRemota,
+  comportamentoDeScroll,
   useAberturaPorRota,
 } from '../../../components/fluxo';
 import { nivelDeProporcao } from '../../../lib/fluxo';
@@ -180,7 +181,7 @@ export function MetasPage() {
 
   const encerrarGota = useCallback(() => setGotaAtiva(false), []);
   const dispararGota = useCallback(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: comportamentoDeScroll() });
     setGotaAtiva(true);
   }, []);
 
@@ -206,6 +207,11 @@ export function MetasPage() {
       <Reservatorio
         titulo="METAS"
         valor={formatBRL(resumo.guardado)}
+        delta={
+          <span className="text-text-muted">
+            Seus objetivos e o quanto falta para cada um.
+          </span>
+        }
         nivel={nivelAgua}
         rotuloBotao="Adicionar"
         onAdicionar={() => setNovaMetaAberta(true)}
