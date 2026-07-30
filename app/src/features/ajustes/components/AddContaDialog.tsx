@@ -185,7 +185,7 @@ export function AddContaDialog({
 
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium text-text-secondary">Ícone</legend>
-          <div className="grid grid-cols-8 gap-2" role="radiogroup" aria-label="Ícone da conta">
+          <div className="grid grid-cols-6 gap-2 sm:grid-cols-8" role="radiogroup" aria-label="Ícone da conta">
             {ICONES.map((nome) => {
               const ativo = nome === icone;
               return (
