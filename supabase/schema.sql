@@ -13,7 +13,8 @@
 -- migrado só reexecuta o que roda incondicionalmente (Bloco C, grants).
 --
 -- Ordem: extensões → enums → tabelas → índices → trigger de atualizado_em →
---        RLS + policies → trigger de signup/seed → realtime → deny-by-default.
+--        status de metas (0017) → RLS + policies → trigger de signup/seed →
+--        realtime → deny-by-default.
 --
 -- Nomes de tabela/coluna batem 1:1 com app/src/types/database.ts e types/*.ts.
 -- ============================================================================
@@ -136,9 +137,15 @@ create table if not exists public.metas (
   icone         text,
   cor           text,
   status        public.status_meta not null default 'ativa',
+  -- 0017: override humano; NULL = status derivado pelo gatilho trg_metas_status
+  status_manual public.status_meta,
   criado_em     timestamptz not null default now(),
   atualizado_em timestamptz not null default now(),
-  constraint uq_metas_usuario_id unique (usuario_id, id)
+  constraint uq_metas_usuario_id unique (usuario_id, id),
+  -- 0017: em numeric, NaN > tudo e `>= 0` não o barra — fecharia a meta sozinho
+  constraint metas_valor_alvo_nao_nan check (valor_alvo <> 'NaN'::numeric),
+  -- 0017: rede para o dia em que alguém derrubar o gatilho
+  constraint metas_status_manual_coerente check (status_manual is null or status = status_manual)
 );
 comment on table public.metas is 'Metas de poupança. Progresso derivado dos aportes.';
 
@@ -151,7 +158,9 @@ create table if not exists public.aportes (
   observacao    text,
   criado_em     timestamptz not null default now(),
   atualizado_em timestamptz not null default now(),
-  constraint aportes_meta_fkey foreign key (usuario_id, meta_id) references public.metas (usuario_id, id) on delete cascade
+  constraint aportes_meta_fkey foreign key (usuario_id, meta_id) references public.metas (usuario_id, id) on delete cascade,
+  -- 0017: um aporte NaN plantaria um 'concluida' fantasma (NaN >= alvo é true)
+  constraint aportes_valor_nao_nan check (valor <> 'NaN'::numeric)
 );
 comment on table public.aportes is 'Depósitos vinculados a uma meta.';
 
@@ -280,6 +289,143 @@ begin
          for each row execute function public.set_atualizado_em();', t);
   end loop;
 end $$;
+
+-- ──────────── STATUS DE METAS: reconciliado por gatilho (migração 0017) ──────
+-- `metas.status` é propriedade EXCLUSIVA do gatilho: derivado da soma dos
+-- aportes vs. valor_alvo, exceto quando `status_manual` registra decisão
+-- humana. Escrita de cliente em `status` é sobrescrita. SEM estes blocos um
+-- banco novo nasceria sem gatilho E sem escritor de status — nenhuma meta
+-- jamais concluiria, em silêncio. Comentários completos na migration 0017.
+create or replace function public.metas_reconciliar_status()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_total numeric;  -- sem typmod: a soma de N parcelas não cabe em numeric(14,2)
+begin
+  if new.status_manual is not null then
+    new.status := new.status_manual;
+    return new;
+  end if;
+
+  select coalesce(sum(a.valor) filter (where a.valor <> 'NaN'::numeric), 0)
+    into v_total
+  from public.aportes a
+  where a.meta_id = new.id;
+
+  -- Mesma regra de calcularProjecaoMeta (app/src/lib/metas.ts) — alvo 0 nunca conclui.
+  if new.valor_alvo > 0 and v_total >= new.valor_alvo then
+    new.status := 'concluida';
+  else
+    new.status := 'ativa';
+  end if;
+
+  return new;
+end;
+$$;
+
+create or replace function public.aportes_reconciliar_status_meta()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_metas  uuid[];
+  v_meta   uuid;
+  v_alvo   numeric;
+  v_status public.status_meta;
+  v_manual public.status_meta;
+  v_total  numeric;
+  v_novo   public.status_meta;
+begin
+  if tg_op = 'DELETE' then
+    v_metas := array[old.meta_id];
+  elsif tg_op = 'INSERT' then
+    v_metas := array[new.meta_id];
+  else
+    v_metas := array[new.meta_id];
+    if old.meta_id is distinct from new.meta_id then
+      v_metas := v_metas || old.meta_id;
+    end if;
+  end if;
+
+  select array_agg(x order by x) into v_metas from unnest(v_metas) as x;
+
+  foreach v_meta in array v_metas loop
+    if v_meta is null then
+      continue;
+    end if;
+
+    -- FOR NO KEY UPDATE (não FOR UPDATE): não conflita com o FOR KEY SHARE da
+    -- FK composta aportes_meta_fkey, e ainda serializa gatilhos na mesma meta.
+    select m.valor_alvo, m.status, m.status_manual
+      into v_alvo, v_status, v_manual
+    from public.metas m
+    where m.id = v_meta
+    for no key update;
+
+    if not found then
+      continue;
+    end if;
+
+    if v_manual is not null then
+      v_novo := v_manual;
+    else
+      select coalesce(sum(a.valor) filter (where a.valor <> 'NaN'::numeric), 0)
+        into v_total
+      from public.aportes a
+      where a.meta_id = v_meta;
+
+      v_novo := case
+                  when v_alvo > 0 and v_total >= v_alvo then 'concluida'::public.status_meta
+                  else 'ativa'::public.status_meta
+                end;
+    end if;
+
+    if v_novo is distinct from v_status then
+      update public.metas set status = v_novo where id = v_meta;
+    end if;
+  end loop;
+
+  return null;
+end;
+$$;
+
+create or replace function public.aportes_reconciliar_apos_truncate()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  -- TRUNCATE não dispara gatilho FOR EACH ROW; com a tabela vazia o derivado
+  -- é 'ativa' para toda meta sem override.
+  update public.metas m
+     set status = 'ativa'
+   where m.status_manual is null
+     and m.status <> 'ativa';
+  return null;
+end;
+$$;
+
+drop trigger if exists trg_metas_status on public.metas;
+create trigger trg_metas_status
+  before insert or update on public.metas
+  for each row execute function public.metas_reconciliar_status();
+
+drop trigger if exists trg_aportes_status_meta on public.aportes;
+create trigger trg_aportes_status_meta
+  after insert or update or delete on public.aportes
+  for each row execute function public.aportes_reconciliar_status_meta();
+
+drop trigger if exists trg_aportes_status_meta_truncate on public.aportes;
+create trigger trg_aportes_status_meta_truncate
+  after truncate on public.aportes
+  for each statement execute function public.aportes_reconciliar_apos_truncate();
+
+revoke all on function public.metas_reconciliar_status() from public, anon, authenticated;
+revoke all on function public.aportes_reconciliar_status_meta() from public, anon, authenticated;
+revoke all on function public.aportes_reconciliar_apos_truncate() from public, anon, authenticated;
 
 -- ───────────────────────────── RLS + POLICIES ───────────────────────────────
 alter table public.perfis     enable row level security;
