@@ -33,8 +33,9 @@ import {
   obterConversaAtiva,
 } from '../../lib/services/conversas';
 import { atualizarPropostas, inserirMensagem, listarMensagens } from '../../lib/services/mensagens';
-import type { AtualizarTransacao, Mensagem, PropostaArmazenada, TipoProposta } from '../../types';
+import type { AtualizarTransacao } from '../../types';
 import { cortarPorOrcamento, usoContexto } from './contexto';
+import { mensagemParaChat, propostasDe } from './propostas';
 import type {
   ChatMessage,
   MensagemBackend,
@@ -48,46 +49,6 @@ const ERRO_GENERICO =
 
 function novoId(): string {
   return crypto.randomUUID();
-}
-
-const TIPOS_PROPOSTA: ReadonlySet<TipoProposta> = new Set([
-  'transacao',
-  'aporte',
-  'meta',
-  'ajuste_meta',
-  'edicao_transacao',
-  'exclusao_transacao',
-  'orcamento',
-]);
-
-/** Item persistido do array `mensagens.propostas` → PropostaChat da UI (ou null se tipo desconhecido). */
-function propostaArmazenadaParaChat(prop: PropostaArmazenada): PropostaChat | null {
-  if (!TIPOS_PROPOSTA.has(prop.tipo)) return null;
-  // `dados` é validado no backend por tipo; aqui reconstruímos a união etiquetada.
-  return { id: prop.id, proposta: { tipo: prop.tipo, dados: prop.dados } as Proposta, status: prop.status };
-}
-
-/** Linha do banco → bolha da UI (as propostas persistidas viram `propostas[]`). */
-function mensagemParaChat(m: Mensagem): ChatMessage {
-  const propostas = (m.propostas ?? [])
-    .map(propostaArmazenadaParaChat)
-    .filter((p): p is PropostaChat => p !== null);
-  return {
-    id: m.id,
-    role: m.papel,
-    content: m.conteudo,
-    propostas: propostas.length > 0 ? propostas : undefined,
-  };
-}
-
-/** Monta o array `propostas` (JSONB) a persistir para uma bolha do assistente. */
-function propostasDe(msg: ChatMessage): PropostaArmazenada[] {
-  return (msg.propostas ?? []).map((p) => ({
-    id: p.id,
-    tipo: p.proposta.tipo,
-    dados: p.proposta.dados,
-    status: p.status,
-  }));
 }
 
 /** Extrai o histórico user/assistant (ignora avisos locais) para o backend. */
@@ -423,7 +384,7 @@ export function useConsultor(): UseConsultor {
     async (mensagemId: string, propostaId: string) => {
       const msg = messagesRef.current.find((m) => m.id === mensagemId);
       const alvo = msg?.propostas?.find((p) => p.id === propostaId);
-      if (!alvo || alvo.status !== 'pendente') return;
+      if (!alvo || alvo.status !== 'pendente' || alvo.desconhecida) return;
 
       try {
         await gravar(alvo.proposta);
@@ -449,7 +410,7 @@ export function useConsultor(): UseConsultor {
     (mensagemId: string, propostaId: string) => {
       const msg = messagesRef.current.find((m) => m.id === mensagemId);
       const alvo = msg?.propostas?.find((p) => p.id === propostaId);
-      if (!alvo || alvo.status !== 'pendente') return;
+      if (!alvo || alvo.status !== 'pendente' || alvo.desconhecida) return;
       atualizarStatusProposta(mensagemId, propostaId, 'descartada');
     },
     [atualizarStatusProposta],

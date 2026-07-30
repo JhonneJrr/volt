@@ -33,6 +33,9 @@ export function MensagemBolha({
   }
 
   const ehUsuario = mensagem.role === 'user';
+  // Propostas de tipo que esta versão não conhece ficam no array (para a
+  // regravação não apagá-las do banco), mas não têm card para renderizar.
+  const visiveis = (mensagem.propostas ?? []).filter((p) => !p.desconhecida);
 
   return (
     <div className={cn('flex flex-col', ehUsuario ? 'items-end' : 'items-start')}>
@@ -47,9 +50,9 @@ export function MensagemBolha({
         {mensagem.content}
       </div>
 
-      {!ehUsuario && mensagem.propostas?.length ? (
+      {!ehUsuario && visiveis.length ? (
         <div className="flex w-full max-w-[85%] flex-col gap-2 sm:max-w-[75%]">
-          {mensagem.propostas.map((p) => (
+          {visiveis.map((p) => (
             <PropostaCard
               key={p.id}
               proposta={p.proposta}

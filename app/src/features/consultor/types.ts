@@ -123,6 +123,11 @@ export type PropostaChat = {
   id: string;
   proposta: Proposta;
   status: StatusProposta;
+  /**
+   * true quando esta versão do app não sabe renderizar `proposta.tipo`. O item
+   * continua no array (e é regravado intacto), só não vira card.
+   */
+  desconhecida?: boolean;
 };
 
 /**
