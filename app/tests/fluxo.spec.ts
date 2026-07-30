@@ -17,9 +17,9 @@ test('uso normal do orçamento', () => {
   expect(n.rotulo).toBe('58% do orçamento do mês');
 });
 
-test('a partir de 80% entra em alerta', () => {
-  expect(nivelDeOrcamento(800, 1000).estado).toBe('alerta');
-  expect(nivelDeOrcamento(799, 1000).estado).toBe('normal');
+test('a partir de 85% entra em alerta', () => {
+  expect(nivelDeOrcamento(850, 1000).estado).toBe('alerta');
+  expect(nivelDeOrcamento(849, 1000).estado).toBe('normal');
 });
 
 test('acima do limite: excedido, e a água não passa de 100%', () => {

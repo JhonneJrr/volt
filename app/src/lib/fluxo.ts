@@ -5,6 +5,8 @@
  * Sem React, sem acesso a rede — testável em Node puro.
  */
 
+import { LIMIAR_QUASE_ORCAMENTO } from './orcamento';
+
 /** Estado da água. `neutro` = não há base de comparação (nenhum orçamento/alvo). */
 export type EstadoAgua = 'neutro' | 'normal' | 'alerta' | 'excedido';
 
@@ -18,8 +20,6 @@ export type NivelAgua = {
   temBase: boolean;
 };
 
-/** A partir de 80% do orçamento a água entra em alerta (mesmo limiar de lib/orcamento.ts). */
-const LIMIAR_ALERTA = 0.8;
 /** Altura de repouso quando não há base: meio-copo, sem prometer medição. */
 const FRACAO_NEUTRA = 0.35;
 
@@ -48,7 +48,7 @@ export function nivelDeOrcamento(gastoTotal: number, limiteTotal: number): Nivel
   }
   return {
     fracao: razao,
-    estado: razao >= LIMIAR_ALERTA ? 'alerta' : 'normal',
+    estado: razao >= LIMIAR_QUASE_ORCAMENTO ? 'alerta' : 'normal',
     rotulo: `${Math.round(razao * 100)}% do orçamento do mês`,
     temBase: true,
   };
