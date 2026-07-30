@@ -60,6 +60,16 @@
   --positive-soft: rgb(16 185 129 / 0.14);
   --negative: #be123c; /* saída / gasto — vermelho suave, não estridente */
   --negative-soft: rgb(244 63 94 / 0.12);
+
+  /* FLUXO — água do Reservatório/Eclusa. No claro é TINTA: opaca o bastante
+     para ler sobre o vidro branco. */
+  --agua-1: rgb(109 94 252 / 0.62);
+  --agua-2: rgb(16 185 129 / 0.44);
+  --agua-alerta: rgb(180 83 9 / 0.42);
+  --agua-excedida: rgb(190 18 60 / 0.42);
+  --agua-rotulo: #ffffff;
+  --agua-rotulo-sombra: 0 1px 6px rgb(23 26 45 / 0.5);
+  --agua-brilho: none;
 }
 
 .dark {
@@ -96,6 +106,16 @@
   --positive-soft: rgb(52 211 153 / 0.16);
   --negative: #fb7185;
   --negative-soft: rgb(251 113 133 / 0.16);
+
+  /* FLUXO — no escuro a água vira LUZ: bem mais translúcida (senão vira um
+     bloco chapado) e com brilho difuso, para parecer líquido iluminado. */
+  --agua-1: rgb(167 156 255 / 0.30);
+  --agua-2: rgb(52 211 153 / 0.22);
+  --agua-alerta: rgb(251 191 36 / 0.30);
+  --agua-excedida: rgb(251 113 133 / 0.30);
+  --agua-rotulo: #f4f5fb;
+  --agua-rotulo-sombra: 0 1px 8px rgb(0 0 0 / 0.75);
+  --agua-brilho: drop-shadow(0 0 14px rgb(167 156 255 / 0.35));
 }
 
 /* --------------------------------------------------------------------------
@@ -106,6 +126,10 @@
   /* Tipografia */
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
     Helvetica, Arial, sans-serif;
+
+  /* Face display: só para NÚMEROS (valores monetários). Dá personalidade sem
+     custo de leitura — o corpo do app continua em Inter. */
+  --font-display: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
 
   --text-display-lg: 2.75rem;
   --text-display-lg--line-height: 1.1;
