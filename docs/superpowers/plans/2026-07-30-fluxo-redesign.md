@@ -1,3 +1,14 @@
+---
+tipo: plano
+fase: FLUXO
+status: em-andamento
+data: 2026-07-30
+projeto: meus-gastos
+tags: [meus-gastos, plano]
+---
+
+> Relacionado: [[2026-07-30-fluxo-design-design]] (o spec que originou este plano)
+
 # FLUXO — Redesenho da interface: Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

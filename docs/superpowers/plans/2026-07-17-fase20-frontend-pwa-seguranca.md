@@ -1,3 +1,14 @@
+---
+tipo: plano
+fase: Fase 20
+status: concluida
+data: 2026-07-17
+projeto: meus-gastos
+tags: [meus-gastos, plano]
+---
+
+> Relacionado: [[ROADMAP]] · CSP e PWA
+
 # Fase 20 — Frontend/PWA (Segurança) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

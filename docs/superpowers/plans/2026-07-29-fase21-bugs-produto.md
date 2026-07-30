@@ -1,3 +1,14 @@
+---
+tipo: plano
+fase: Fase 21
+status: concluida
+data: 2026-07-29
+projeto: meus-gastos
+tags: [meus-gastos, plano]
+---
+
+> Relacionado: [[ROADMAP]] · bugs de produto
+
 # Fase 21 — Bugs de produto: Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

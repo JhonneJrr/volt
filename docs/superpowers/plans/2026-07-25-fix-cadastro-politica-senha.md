@@ -1,3 +1,14 @@
+---
+tipo: plano
+fase: Fix urgente
+status: concluida
+data: 2026-07-25
+projeto: meus-gastos
+tags: [meus-gastos, plano]
+---
+
+> Relacionado: [[ROADMAP]] · política de senha
+
 # Fix — Cadastro bloqueado (política de senha da Fase 17 não refletida na UI) Implementation Plan
 
 ---

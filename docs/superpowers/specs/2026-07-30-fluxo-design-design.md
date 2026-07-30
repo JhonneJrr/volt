@@ -1,3 +1,14 @@
+---
+tipo: spec
+fase: FLUXO
+status: aprovado
+data: 2026-07-30
+projeto: meus-gastos
+tags: [meus-gastos, spec]
+---
+
+> Relacionado: [[2026-07-30-fluxo-redesign]] (o plano derivado deste spec)
+
 # FLUXO — redesenho da interface do Meus Gastos
 
 **Data:** 2026-07-30

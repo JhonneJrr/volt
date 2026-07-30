@@ -135,9 +135,8 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     embutido — ver a pendência logo abaixo.
 
 12. **Qualidade — Fase 21** (2026-07-30, entrega única em 8 commits, escolhida
-    pelo dono em 2026-07-29). Plano em
-    `docs/superpowers/plans/2026-07-29-fase21-bugs-produto.md`; artefatos da
-    investigação em `docs/superpowers/plans/fase21-artefatos/`.
+    pelo dono em 2026-07-29). Plano em [[2026-07-29-fase21-bugs-produto]];
+    artefatos da investigação em `docs/superpowers/plans/fase21-artefatos/`.
     - **Bug 2 (propostas de memória)** — era pior que "o card some": a releitura
       descartava tipos fora da allowlist (7 de 9; faltavam
       `lembrar_fato`/`esquecer_fato`) e a regravação do array inteiro **apagava
@@ -227,8 +226,8 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 
 **Em andamento: FLUXO — redesenho da interface** (escolhido pelo dono em
 2026-07-30, fora da numeração das trilhas). Spec aprovado em
-`docs/superpowers/specs/2026-07-30-fluxo-design-design.md`; plano de 11 tarefas
-em `docs/superpowers/plans/2026-07-30-fluxo-redesign.md`.
+[[2026-07-30-fluxo-design-design]]; plano de 11 tarefas em
+[[2026-07-30-fluxo-redesign]].
 **Nenhuma linha do app mudou ainda** — a próxima ação é a Tarefa 1 do plano.
 
 O que é: o app ganha identidade própria sobre a metáfora **"dinheiro é água"**.
@@ -255,7 +254,7 @@ a decisão é dele a cada fase.
 ### Decisões/pendências do dono (fora do código)
 - **🚨 URGENTE — revogar o token de acesso `sbp_67de…426f`** (descoberto em
   2026-07-25). Esse token estava em texto puro em
-  `docs/superpowers/plans/2026-07-16-fase19-banco-rls.md` (7 comandos curl). O arquivo é
+  [[2026-07-16-fase19-banco-rls]] (7 comandos curl). O arquivo é
   versionado e foi pushado pro GitHub desde o commit `77be5ad`. Na descoberta ele
   respondia **HTTP 200** na Management API — ou seja, controle total do projeto para
   quem tivesse o arquivo. Já feito: as ocorrências viraram `$SUPABASE_ACCESS_TOKEN` e o

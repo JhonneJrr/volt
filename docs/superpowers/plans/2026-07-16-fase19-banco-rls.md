@@ -1,3 +1,14 @@
+---
+tipo: plano
+fase: Fase 19
+status: concluida
+data: 2026-07-16
+projeto: meus-gastos
+tags: [meus-gastos, plano]
+---
+
+> Relacionado: [[ROADMAP]] · segurança de banco
+
 # Fase 19 — Banco/RLS (FK composta + deny-by-default) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
