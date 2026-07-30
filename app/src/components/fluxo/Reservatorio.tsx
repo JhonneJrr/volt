@@ -48,6 +48,7 @@ export function Reservatorio({
       style={{ padding: `${10 - p * 10}px ${16 - p * 16}px ${6 - p * 6}px` }}
     >
       <div
+        data-testid="reservatorio"
         className="relative overflow-hidden border border-border-glass bg-surface-strong shadow-glass backdrop-blur-xl"
         style={{
           height: `${148 - p * 100}px`,
@@ -64,7 +65,9 @@ export function Reservatorio({
           inert={p > 0.6}
         >
           <div className="flex items-center justify-between text-[0.6rem] font-extrabold tracking-[0.14em] text-text-muted">
-            <span>{titulo}</span>
+            <h1 className="text-[0.6rem] font-extrabold tracking-[0.14em] text-text-muted">
+              {titulo}
+            </h1>
             {periodo}
           </div>
           <p className="mt-1 font-display text-[1.75rem] font-bold tabular-nums leading-none tracking-tight text-text-primary">

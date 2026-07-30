@@ -24,7 +24,7 @@ export function OndasAgua({ nivel }: { nivel: NivelAgua }) {
   return (
     <div
       aria-hidden
-      className="absolute inset-x-0 bottom-0 transition-[height] duration-[900ms] ease-glass"
+      className="absolute inset-x-0 bottom-0 transition-[height] duration-[900ms] ease-glass motion-reduce:transition-none"
       style={{ height: `${nivel.fracao * 100}%`, filter: 'var(--agua-brilho)' }}
     >
       <div className="absolute left-0 h-full w-[200%] animate-[ondular_7s_linear_infinite] motion-reduce:animate-none">
