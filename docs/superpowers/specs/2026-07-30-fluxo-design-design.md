@@ -9,6 +9,11 @@ tags: [meus-gastos, spec]
 
 > Relacionado: [[2026-07-30-fluxo-redesign]] (o plano derivado deste spec)
 
+> ⚠️ Atualizações pós-aprovação (2026-07-30): limiar de alerta unificado em
+> **85%** (não 80% — ver `LIMIAR_QUASE_ORCAMENTO`); ação padrão de Metas é
+> sempre **Nova meta** (decisão do dono na auditoria, não a condicional do
+> §2.3).
+
 # FLUXO — redesenho da interface do Meus Gastos
 
 **Data:** 2026-07-30

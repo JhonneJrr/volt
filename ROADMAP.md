@@ -243,11 +243,17 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     - **Leque Magnético** substituiu o FAB da Fase 22. Toque seco dispara a ação
       da aba; arrastar seleciona por ângulo num arco de 90°; segurar ~350 ms abre
       um segundo anel, por fora, com as ações de configuração. **Cross-tab de
-      verdade:** de qualquer aba dá para criar gasto, movimentação, meta, aporte,
-      conta ou categoria — a navegação leva `location.state.abrirCriacao` e a aba
-      de destino abre o diálogo ao montar e limpa o estado. Todo destino tem
-      caminho sem gesto: o botão do Reservatório, o teclado (o FAB responde a
-      `click` com `detail === 0`) e a tela de origem de cada ação.
+      verdade:** a navegação leva `location.state.abrirCriacao` e a aba de destino
+      abre o diálogo ao montar e limpa o estado. De Gastos, Carteira e Metas dá
+      para criar as seis ações (gasto, movimentação, meta, aporte, conta,
+      categoria — as duas últimas no anel secundário, revelado ao segurar). De
+      **Ajustes** só cinco: conta, categoria, gasto, movimentação e aporte — sem
+      anel secundário. Falta "meta" ali de propósito: seria a 6ª posição no
+      mesmo anel principal, e o teto ergonômico do leque é 4–5 fatias; quem está
+      em Ajustes e quer uma meta *nova* (não só aportar numa existente) precisa
+      ir até a aba Metas. Todo destino tem caminho sem gesto: o botão do
+      Reservatório, o teclado (o FAB responde a `click` com `detail === 0`) e a
+      tela de origem de cada ação.
     - **Gota:** ao criar um lançamento a página sobe e uma gota viaja até o
       Reservatório. Suprimida sob `prefers-reduced-motion`.
     - **Tipografia:** face display (Space Grotesk) só nos números, com
@@ -284,13 +290,49 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       depois; (b) a marola e a contagem animada do número (spec Parte 3, passo
       3) também não — a gota entrega o feedback, o resto era enfeite; (c) as
       ações cross-tab não são testáveis em `/__preview/*`, que vive fora do
-      `ProtectedRoute`.
+      `ProtectedRoute`; (d) os **chips de período no Respiro** (spec §1.2) não
+      foram construídos — a prop `children` do `Reservatorio` existe desde a
+      Tarefa 4 e nunca foi usada por nenhuma das três páginas; (e) o **feixe
+      direcional** do leque (spec §2.2, a trilha visual que acompanha o dedo do
+      centro até a bolha mirada) não foi implementado — a mira muda de bolha
+      ativa, mas sem o traço entre elas; (f) o **destaque temporário do
+      lançamento novo na lista** (spec Parte 3, passo 4 — o item recém-criado
+      deveria piscar/realçar por um instante) também não — a gota entrega o
+      feedback no Reservatório, a lista não reage.
     - ⚠️ **Riscos residuais:** teto de 4–5 fatias por anel no leque (ações
-      novas vão para o secundário, não para o principal); as ondas animam
+      novas vão para o secundário, não para o principal — Ajustes já está no
+      teto do anel principal, sem secundário disponível); as ondas animam
       enquanto o Reservatório está visível — se aparecer queixa de bateria,
       pausar via `IntersectionObserver`; ninguém está medindo se o gesto do
       leque é descoberto; o Respiro depende de `window.scrollY` e precisa ser
-      reapontado se o app passar a rolar num container próprio.
+      reapontado se o app passar a rolar num container próprio; **nenhuma
+      cobertura de gesto touch na suíte** — todos os testes do leque
+      (`leque.spec.ts`, `fluxo-visual.spec.ts`) usam ponteiro mouse. O fix do
+      `touch-action: none` no FAB (fast-follow de 2026-07-30) foi por análise
+      de código, não por teste automatizado de gesto touch real.
+    - **Fast-follows da revisão final** (2026-07-30, mesmo dia, antes de
+      qualquer nova fase): `touch-none` no FAB do leque (sem ele, `pointercancel`
+      matava o arrasto em touch real); `role="progressbar"` das eclusas movido
+      da raiz para a água (a raiz tinha filhos podados da árvore de
+      acessibilidade — "Children Presentational" do ARIA); `aria-valuetext`
+      das eclusas ganhou o estado "quase no limite" entre 85–100%; subtítulo de
+      Metas ("Seus objetivos e o quanto falta para cada um.") reposto via
+      `delta` do Reservatório; cleanup do timeout do anel secundário no
+      unmount; `scrollTo` da gota respeita `prefers-reduced-motion`; cross-tab
+      de Ajustes ganhou "aporte" (ver acima). **Sobre o `h1` do Reservatório ao
+      rolar:** a raiz do problema é a mesma dos avisos anteriores — o bloco
+      expandido vira `inert`/`aria-hidden` ao encolher, e o único `h1` da
+      página vivia lá dentro. Corrigido com um `<h1 className="sr-only">`
+      sempre presente, IRMÃO do bloco expandido/compacto (o `h1` visível virou
+      `<span>`). **Decisão pragmática mantida:** as setas de navegação de mês
+      (`periodo`) continuam dentro do bloco `inert` quando compacto — com o
+      header compacto (rolado), a navegação de mês fica temporariamente
+      inacessível por teclado/leitor de tela; é preciso rolar de volta ao topo
+      para trocar de mês. Mover `periodo` para fora do `inert` foi avaliado e
+      descartado: sem mudar o layout compacto (que não tem espaço para as
+      setas), a única forma de mantê-lo interativo ali é deixá-lo focável
+      enquanto visualmente oculto por opacidade — "foco fantasma" para quem
+      usa teclado com visão, pior troca que a limitação atual.
     ← **última entrega (2026-07-30)**
 
 **Depois do FLUXO, a fila volta a ser:** Consultor Fase 6 (diagnóstico de saúde
