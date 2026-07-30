@@ -116,7 +116,11 @@ export function calcularProjecaoMeta(
   const referencia = opcoes.referencia ? paraDataLocal(opcoes.referencia) : new Date();
   const validos = aportes.filter((a) => Number.isFinite(a.valor));
 
-  const valorAtual = validos.reduce((soma, a) => soma + a.valor, 0);
+  // Soma em centavos inteiros: o banco (gatilho da migration 0017) soma em
+  // `numeric` exato e é a autoridade sobre "concluída". Somar em float diverge
+  // com dado comum — 10 aportes de 0,10 dão 0.9999999999999999 e a meta nunca
+  // fecharia na tela apesar de fechar no banco.
+  const valorAtual = validos.reduce((soma, a) => soma + Math.round(a.valor * 100), 0) / 100;
   const valorAlvoSaneado = valorAlvo > 0 ? valorAlvo : 0;
   const valorRestante = Math.max(valorAlvoSaneado - valorAtual, 0);
   const percentual = valorAlvoSaneado > 0 ? valorAtual / valorAlvoSaneado : 0;
