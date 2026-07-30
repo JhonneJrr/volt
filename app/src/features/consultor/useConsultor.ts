@@ -276,7 +276,14 @@ export function useConsultor(): UseConsultor {
         }
         case 'ajuste_meta': {
           const d = proposta.dados;
-          await atualizarMeta.mutateAsync({ id: d.meta_id, alteracoes: d.alteracoes });
+          // Status decidido no chat é DECISÃO HUMANA: vai para `status_manual`
+          // (o gatilho da 0017 é o dono de `status` — escrevê-lo direto seria
+          // sobrescrito e a decisão se perderia).
+          const { status, ...resto } = d.alteracoes;
+          await atualizarMeta.mutateAsync({
+            id: d.meta_id,
+            alteracoes: status !== undefined ? { ...resto, status_manual: status } : resto,
+          });
           return;
         }
         case 'edicao_transacao': {

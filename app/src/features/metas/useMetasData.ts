@@ -107,7 +107,14 @@ export function useMetasData(): MetasData {
 
   const definirStatusManual = useCallback(
     (id: string, status: Meta['status_manual']) => {
-      atualizarMetaMut.mutate({ id, alteracoes: { status_manual: status } });
+      // O espelho em `status` existe pelo update OTIMISTA do cache (sem ele a
+      // decisão só apareceria no refetch); no servidor o gatilho recalcula e é
+      // a autoridade. Ao voltar ao automático (null) não há o que espelhar —
+      // o critério unificado (metaEstaConcluida) cai no derivado na hora.
+      atualizarMetaMut.mutate({
+        id,
+        alteracoes: status !== null ? { status_manual: status, status } : { status_manual: null },
+      });
     },
     [atualizarMetaMut],
   );

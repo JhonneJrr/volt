@@ -57,6 +57,7 @@ export function MetasPage() {
     metas,
     aportes,
     adicionarAporte,
+    definirStatusManual,
     criarMeta,
     editarMeta,
     removerMeta,
@@ -293,6 +294,9 @@ export function MetasPage() {
             setDetalheMeta(null);
             setMetaEmEdicao(detalheAtual);
           }
+        }}
+        onDefinirStatusManual={(status) => {
+          if (detalheAtual) definirStatusManual(detalheAtual.id, status);
         }}
         onEditarAporte={(aporte) => {
           if (detalheAtual) {

@@ -24,6 +24,11 @@ export type DetalheMetaDialogProps = {
   onAportar: () => void;
   /** Abre a edição da meta (o diálogo de detalhe fecha antes). */
   onEditarMeta?: () => void;
+  /**
+   * Registra a decisão humana de status: 'ativa' (Reabrir), 'concluida'
+   * (Concluir agora) ou null (Voltar ao automático). Escreve só `status_manual`.
+   */
+  onDefinirStatusManual?: (status: Meta['status_manual']) => void;
   /** Abre a edição de um aporte específico. */
   onEditarAporte?: (aporte: Aporte) => void;
   /** Aciona a exclusão (com confirmação) de um aporte. */
@@ -41,6 +46,7 @@ export function DetalheMetaDialog({
   aportes,
   onAportar,
   onEditarMeta,
+  onDefinirStatusManual,
   onEditarAporte,
   onExcluirAporte,
 }: DetalheMetaDialogProps) {
@@ -93,6 +99,38 @@ export function DetalheMetaDialog({
             <Plus size={18} strokeWidth={2.5} aria-hidden />
             Registrar aporte
           </Button>
+          {onDefinirStatusManual ? (
+            // Decisão humana sobre o status (0017): o par Reabrir/Concluir agora
+            // evita a via de mão única, e "Voltar ao automático" desfaz o override.
+            <div className="flex gap-3">
+              {concluida ? (
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => onDefinirStatusManual('ativa')}
+                >
+                  Reabrir meta
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => onDefinirStatusManual('concluida')}
+                >
+                  Concluir agora
+                </Button>
+              )}
+              {meta.status_manual !== null ? (
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => onDefinirStatusManual(null)}
+                >
+                  Voltar ao automático
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {onEditarMeta ? (
             <Button variant="secondary" fullWidth onClick={onEditarMeta}>
               Editar meta
