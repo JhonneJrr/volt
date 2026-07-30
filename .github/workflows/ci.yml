@@ -12,6 +12,12 @@ jobs:
     defaults:
       run:
         working-directory: app
+    env:
+      # No nível do job para cobrir tanto o Build quanto os Testes: o projeto
+      # `visual` do Playwright sobe o dev server do Vite, e supabase.ts lança
+      # na carga do módulo se essas envs faltarem.
+      VITE_SUPABASE_URL: https://ngqebrprfnxbkrcbptns.supabase.co
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -29,9 +35,6 @@ jobs:
 
       - name: Build (inclui check:csp e tsc -b)
         run: npm run build
-        env:
-          VITE_SUPABASE_URL: https://ngqebrprfnxbkrcbptns.supabase.co
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Instalar Chromium (Playwright)
         run: npx playwright install --with-deps chromium
