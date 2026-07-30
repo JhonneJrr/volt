@@ -91,11 +91,16 @@ export function Reservatorio({
 
         {/* Estado compacto */}
         <div
-          className="pointer-events-none absolute inset-0 z-[4] flex items-center gap-2 px-4"
+          className="pointer-events-none absolute inset-0 z-[4] flex items-center gap-2 pl-4"
           style={{
             opacity: Math.max(0, p * 1.8 - 0.8),
             color: 'var(--agua-rotulo)',
             textShadow: 'var(--agua-rotulo-sombra)',
+            // Reserva o espaço do botão encolhido (right-2.5 = 10px + largura
+            // dinâmica dele + respiro de 8px) — sem isso, o VALOR (à direita,
+            // por `ml-auto`) fica por baixo do botão no fim da transição
+            // (achado da Tarefa 11, pendência deixada pela Tarefa 4).
+            paddingRight: `${10 + (108 - p * 78) + 8}px`,
           }}
           aria-hidden={p <= 0.6}
         >

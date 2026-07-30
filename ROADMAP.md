@@ -223,30 +223,75 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       já tinham bug entraram na suíte; (c) a regressão visual cobre
       exclusivamente os 3 bugs corrigidos nesta fase, não é uma suíte de
       snapshot geral.
+
+14. **FLUXO — redesenho da interface** (2026-07-30, fora da numeração das
+    trilhas, 11 tarefas). Spec em [[2026-07-30-fluxo-design-design]], plano em
+    [[2026-07-30-fluxo-redesign]].
+    - **Identidade "dinheiro é água".** O cabeçalho de cada aba de lançamento
+      virou um *Reservatório*: cartão de vidro com água cujo NÍVEL é dado real
+      (% do orçamento do mês usado em Gastos; saídas/entradas em Carteira;
+      guardado/alvos em Metas). Sem orçamento definido a água fica num nível
+      neutro e o rótulo convida a definir — um medidor sem denominador mentiria.
+    - **Respiro:** ao rolar, o Reservatório se estica até as bordas e vira a
+      barra do topo, interpolado pixel a pixel por `window.scrollY` (0→110px).
+      A água continua visível na barra compacta.
+    - **Eclusas:** as barras de orçamento viraram canaletas com água, que enchem
+      quando entram na viewport. Mantêm `role="progressbar"`, `aria-valuetext` e
+      **todos** os números escritos (gasto, limite, restante, percentual).
+      O limiar de alerta é o único do projeto: `LIMIAR_QUASE_ORCAMENTO` = **85%**
+      em `lib/orcamento.ts` (o spec cita 80% num texto antigo — o código manda).
+    - **Leque Magnético** substituiu o FAB da Fase 22. Toque seco dispara a ação
+      da aba; arrastar seleciona por ângulo num arco de 90°; segurar ~350 ms abre
+      um segundo anel, por fora, com as ações de configuração. **Cross-tab de
+      verdade:** de qualquer aba dá para criar gasto, movimentação, meta, aporte,
+      conta ou categoria — a navegação leva `location.state.abrirCriacao` e a aba
+      de destino abre o diálogo ao montar e limpa o estado. Todo destino tem
+      caminho sem gesto: o botão do Reservatório, o teclado (o FAB responde a
+      `click` com `detail === 0`) e a tela de origem de cada ação.
+    - **Gota:** ao criar um lançamento a página sobe e uma gota viaja até o
+      Reservatório. Suprimida sob `prefers-reduced-motion`.
+    - **Tipografia:** face display (Space Grotesk) só nos números, com
+      `tabular-nums`; o corpo continua em Inter, na mesma requisição de fonte
+      (`index.html`, junto com Inter — sem `@font-face` próprio).
+    - **Testes:** 31 → **53 verdes** (27 unit + 4 visuais → 42 unit + 11
+      visuais). Os 22 novos: `fluxo.spec.ts` (7, a lógica pura da metáfora da
+      água), `leque.spec.ts` (8, a geometria pura do leque) e
+      `fluxo-visual.spec.ts` (7, regressão visual — Respiro, botão nos dois
+      estados, navegação de mês com a página no topo, texto das eclusas, leque
+      por toque, leque por teclado, ausência de overflow em 320/390/1024px). O
+      relógio do navegador é congelado em julho/2026 nos testes visuais porque
+      os mocks de Gastos têm mês fixo.
+    - **Tarefa 11 (fechamento):** verificação de acessibilidade por script
+      Playwright (`chromium.launch()` contra `/__preview/gastos` mockado, nos
+      moldes de `tests/visual/helpers/mock-rest.ts`) confirmou: (a) sob
+      `prefers-reduced-motion`, ondas e transições de altura da água/eclusa
+      param (`transition-property: none`), o donut nasce sem animação
+      (`isAnimationActive={!matchMedia(reduce)}`) e a gota não aparece ao
+      salvar; o Respiro (gesto de scroll) continua funcionando; (b) o rótulo
+      "X% do orçamento do mês" é legível sobre a água nos dois temas; (c) sem
+      erro de carregamento de fonte, números confirmados em Space Grotesk via
+      `getComputedStyle`; (d) `oxlint --jsx-a11y-plugin` zero avisos. A
+      verificação **encontrou um bug real** nessa rodada: no estado compacto do
+      Reservatório, o VALOR (`ml-auto`) ficava por baixo do botão encolhido —
+      a pendência que a Tarefa 4 tinha deixado em aberto. Corrigido em
+      `Reservatorio.tsx` com um `paddingRight` dinâmico que reserva o espaço do
+      botão (`10px de right-2.5` + a largura interpolada dele + 8px de
+      respiro), preso à mesma variável `p` que já governa toda a geometria do
+      componente.
+    - ⚠️ **Pendências assumidas:** (a) o *fio* de correnteza da lista de
+      lançamentos (spec §1.5) **não foi implementado** — nenhuma das 11
+      tarefas do plano previa construí-lo; é decoração estrutural, ficou para
+      depois; (b) a marola e a contagem animada do número (spec Parte 3, passo
+      3) também não — a gota entrega o feedback, o resto era enfeite; (c) as
+      ações cross-tab não são testáveis em `/__preview/*`, que vive fora do
+      `ProtectedRoute`.
+    - ⚠️ **Riscos residuais:** teto de 4–5 fatias por anel no leque (ações
+      novas vão para o secundário, não para o principal); as ondas animam
+      enquanto o Reservatório está visível — se aparecer queixa de bateria,
+      pausar via `IntersectionObserver`; ninguém está medindo se o gesto do
+      leque é descoberto; o Respiro depende de `window.scrollY` e precisa ser
+      reapontado se o app passar a rolar num container próprio.
     ← **última entrega (2026-07-30)**
-
-**Em andamento: FLUXO — redesenho da interface** (escolhido pelo dono em
-2026-07-30, fora da numeração das trilhas). Spec aprovado em
-[[2026-07-30-fluxo-design-design]]; plano de 11 tarefas em
-[[2026-07-30-fluxo-redesign]].
-**Nenhuma linha do app mudou ainda** — a próxima ação é a Tarefa 1 do plano.
-
-O que é: o app ganha identidade própria sobre a metáfora **"dinheiro é água"**.
-O cabeçalho de cada aba vira um *reservatório* cujo nível é dado real (% do
-orçamento do mês usado, em Gastos); as barras de orçamento viram *eclusas* com
-água; a lista ganha um *fio* de correnteza; e criar um lançamento é uma *gota*
-que cai e faz o nível subir. Ao rolar, o reservatório se estica até as bordas e
-vira a barra do topo (o "Respiro").
-
-O FAB da Fase 22 é substituído pelo **Leque Magnético**: toque seco dispara a
-ação da aba, arrastar abre um arco com as ações de todas as abas de lançamento
-(seleção por ângulo, não por distância), e segurar parado revela um anel
-secundário. Sem temporizador no caminho comum — o toque duplo foi avaliado e
-descartado porque atrasaria o toque simples em ~250 ms.
-
-Decisões registradas no spec: o botão do cabeçalho **fica** (com rótulo escrito,
-por acessibilidade — todo gesto tem equivalente por toque); nada de vidro fosco
-no header compacto; e **nenhum gráfico ou dado atual é removido**, só re-vestido.
 
 **Depois do FLUXO, a fila volta a ser:** Consultor Fase 6 (diagnóstico de saúde
 financeira), Qualidade Fase 23 (recuperação de senha) ou o que o dono escolher —
