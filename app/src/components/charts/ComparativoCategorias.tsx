@@ -380,7 +380,11 @@ export function ComparativoCategorias({
       </div>
 
       {/* Resumo acessível: leitores de tela leem a tabela, não as barras. */}
-      <table className="sr-only" aria-label="Comparativo de gasto por categoria entre períodos">
+      <table
+        className="sr-only"
+        style={{ tableLayout: 'fixed' }}
+        aria-label="Comparativo de gasto por categoria entre períodos"
+      >
         <thead>
           <tr>
             <th>Categoria</th>

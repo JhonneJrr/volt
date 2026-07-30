@@ -239,7 +239,11 @@ export function FluxoMensal({
       </div>
 
       {/* Resumo acessível: leitores de tela leem a tabela, não as barras. */}
-      <table className="sr-only" aria-label="Fluxo mensal de entradas e saídas">
+      <table
+        className="sr-only"
+        style={{ tableLayout: 'fixed' }}
+        aria-label="Fluxo mensal de entradas e saídas"
+      >
         <thead>
           <tr>
             <th>Mês</th>

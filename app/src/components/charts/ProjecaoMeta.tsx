@@ -334,7 +334,11 @@ export function ProjecaoMeta({
       </div>
 
       {/* Resumo acessível: leitores de tela leem a tabela, não a linha. */}
-      <table className="sr-only" aria-label="Evolução do acumulado de aportes da meta">
+      <table
+        className="sr-only"
+        style={{ tableLayout: 'fixed' }}
+        aria-label="Evolução do acumulado de aportes da meta"
+      >
         <thead>
           <tr>
             <th>Data</th>

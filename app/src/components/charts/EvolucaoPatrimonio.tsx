@@ -294,7 +294,11 @@ export function EvolucaoPatrimonio({
       </div>
 
       {/* Resumo acessível: leitores de tela leem a tabela, não a linha. */}
-      <table className="sr-only" aria-label="Evolução do saldo/patrimônio mês a mês">
+      <table
+        className="sr-only"
+        style={{ tableLayout: 'fixed' }}
+        aria-label="Evolução do saldo/patrimônio mês a mês"
+      >
         <thead>
           <tr>
             <th>Mês</th>
