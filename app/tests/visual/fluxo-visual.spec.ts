@@ -68,7 +68,7 @@ test('a navegação de mês continua clicável com a página no topo', async ({ 
 
 test('as eclusas anunciam o orçamento por texto, não só por cor', async ({ page }) => {
   await prepararGastos(page, 390);
-  // O `role="progressbar"` vive na água (decorativa, sem texto próprio) —
+  // O `role="progressbar"` vive num wrapper interno estável, sem texto próprio —
   // não na raiz da eclusa — para não podar o texto visível da árvore de
   // acessibilidade (ARIA: progressbar tem "Children Presentational: True").
   const progressbar = page.getByRole('progressbar', { name: /Orçamento de/ }).first();

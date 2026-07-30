@@ -313,8 +313,9 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     - **Fast-follows da revisão final** (2026-07-30, mesmo dia, antes de
       qualquer nova fase): `touch-none` no FAB do leque (sem ele, `pointercancel`
       matava o arrasto em touch real); `role="progressbar"` das eclusas movido
-      da raiz para a água (a raiz tinha filhos podados da árvore de
-      acessibilidade — "Children Presentational" do ARIA); `aria-valuetext`
+      da raiz para um wrapper interno de tamanho estável, sem texto próprio
+      (a água segue decorativa/`aria-hidden`; a raiz tinha filhos podados da
+      árvore de acessibilidade — "Children Presentational" do ARIA); `aria-valuetext`
       das eclusas ganhou o estado "quase no limite" entre 85–100%; subtítulo de
       Metas ("Seus objetivos e o quanto falta para cada um.") reposto via
       `delta` do Reservatório; cleanup do timeout do anel secundário no
