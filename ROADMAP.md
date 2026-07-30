@@ -212,9 +212,10 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       "sem overflow horizontal" também é verdade numa página em branco — ou
       seja, hoje só 1 dos 4 testes visuais de fato detecta um app que não
       renderizou. O build passa apesar do secret ausente (o `check:csp` usa a
-      URL hardcoded do workflow, não a anon key). **Não tentado**: cadastrar o
-      secret é ação exclusiva do dono; o valor está em
-      `credenciais-supabase.secret.txt` (git-ignored).
+      URL hardcoded do workflow, não a anon key). **Resolvido em 2026-07-30
+      17:02 UTC:** o dono cadastrou o secret `VITE_SUPABASE_ANON_KEY` no repo;
+      as execuções seguintes do CI (a partir de `82c2bbd`+1) voltaram a passar
+      100%.
     - ⚠️ **Riscos residuais registrados:** (a) as rotas `/__preview/*`
       continuam obsoletas fora de teste — sem o secret, caem em erro/tela em
       branco; com o secret, ainda dependem de mocks manuais por teste; (b)
