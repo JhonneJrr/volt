@@ -1,6 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { Button, GlassCard, Icone } from '../../../components/ui';
+import {
+  Button,
+  GlassCard,
+  Icone,
+  BotaoCriarFlutuante,
+  useFabAoRolar,
+} from '../../../components/ui';
 import { StatTile } from '../../../components/charts';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
 import { metaEstaConcluida } from '../../../lib/metas';
@@ -64,6 +70,8 @@ export function MetasPage() {
     editarAporte,
     removerAporte,
   } = useMetasData();
+
+  const { sentinelaRef, visivel: fabVisivel } = useFabAoRolar<HTMLElement>();
 
   const [novaMetaAberta, setNovaMetaAberta] = useState(false);
   const [aporteMeta, setAporteMeta] = useState<Meta | null>(null);
@@ -150,7 +158,7 @@ export function MetasPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* Cabeçalho */}
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header ref={sentinelaRef} className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
             Metas
@@ -224,15 +232,11 @@ export function MetasPage() {
         </>
       )}
 
-      {/* FAB — mobile */}
-      <button
-        type="button"
+      <BotaoCriarFlutuante
+        label="Nova meta"
         onClick={() => setNovaMetaAberta(true)}
-        aria-label="Nova meta"
-        className="fixed bottom-[calc(6rem_+_env(safe-area-inset-bottom))] right-4 z-40 flex size-14 items-center justify-center rounded-pill bg-accent-strong text-accent-contrast shadow-accent-glow transition-[transform,filter] duration-[var(--duration-fast)] ease-glass hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:hidden"
-      >
-        <Plus size={26} strokeWidth={2.5} aria-hidden />
-      </button>
+        visivel={fabVisivel}
+      />
 
       <AddMetaDialog
         open={novaMetaAberta || metaEmEdicao !== null}

@@ -1,6 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { GlassCard, Button, Icone } from '../../../components/ui';
+import {
+  GlassCard,
+  Button,
+  Icone,
+  BotaoCriarFlutuante,
+  useFabAoRolar,
+} from '../../../components/ui';
 import { FluxoMensal, StatTile } from '../../../components/charts';
 import type { PontoFluxoMensal } from '../../../components/charts';
 import { formatBRL, hojeLocalISO } from '../../../lib/format';
@@ -96,6 +102,8 @@ export function CarteiraPage() {
     editarMovimentacao,
     removerMovimentacao,
   } = useCarteiraData();
+
+  const { sentinelaRef, visivel: fabVisivel } = useFabAoRolar<HTMLElement>();
 
   const [cursor, setCursor] = useState<Date>(() => {
     const hoje = new Date();
@@ -193,7 +201,7 @@ export function CarteiraPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* Cabeçalho */}
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header ref={sentinelaRef} className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
             Carteira
@@ -322,15 +330,11 @@ export function CarteiraPage() {
         </>
       )}
 
-      {/* FAB — mobile */}
-      <button
-        type="button"
+      <BotaoCriarFlutuante
+        label="Adicionar movimentação"
         onClick={() => setDialogAberto(true)}
-        aria-label="Adicionar movimentação"
-        className="fixed bottom-[calc(6rem_+_env(safe-area-inset-bottom))] right-4 z-40 flex size-14 items-center justify-center rounded-pill bg-accent-strong text-accent-contrast shadow-accent-glow transition-[transform,filter] duration-[var(--duration-fast)] ease-glass hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:hidden"
-      >
-        <Plus size={26} strokeWidth={2.5} aria-hidden />
-      </button>
+        visivel={fabVisivel}
+      />
 
       <AddMovimentacaoDialog
         open={dialogAberto || movEmEdicao !== null}
