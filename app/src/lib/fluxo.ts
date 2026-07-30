@@ -55,13 +55,24 @@ export function nivelDeOrcamento(gastoTotal: number, limiteTotal: number): Nivel
 }
 
 /**
- * Nível genérico por proporção (Metas: guardado/alvos; Carteira: entradas/saídas).
+ * Nível genérico por proporção (Metas: guardado/alvos — chamada como
+ * `nivelDeProporcao(guardado, alvos, ...)`; Carteira: saídas/entradas —
+ * chamada como `nivelDeProporcao(saidasMes, entradasMes, ...)`).
  * Não tem noção de "estourar": passar de 100% aqui é bom, então satura em 1
  * e permanece `normal`.
+ *
+ * Sem base (`total <= 0`), devolve `rotuloNeutro` — uma frase completa, não o
+ * sufixo cru: um número sem denominador ("do total das metas" sozinho, sem o
+ * "% de X" antes) lê como fragmento quebrado sobre a água do Reservatório.
  */
-export function nivelDeProporcao(parte: number, total: number, rotuloSufixo: string): NivelAgua {
+export function nivelDeProporcao(
+  parte: number,
+  total: number,
+  rotuloSufixo: string,
+  rotuloNeutro: string,
+): NivelAgua {
   if (!(total > 0)) {
-    return { fracao: FRACAO_NEUTRA, estado: 'neutro', rotulo: rotuloSufixo, temBase: false };
+    return { fracao: FRACAO_NEUTRA, estado: 'neutro', rotulo: rotuloNeutro, temBase: false };
   }
   const razao = razaoExata(parte, total);
   return {

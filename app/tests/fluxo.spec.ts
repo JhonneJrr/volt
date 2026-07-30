@@ -35,14 +35,25 @@ test('soma em centavos inteiros — 10 lançamentos de 0,10 num limite de 1,00',
 });
 
 test('proporção genérica (Metas/Carteira)', () => {
-  const n = nivelDeProporcao(23800, 35500, 'do total das metas');
+  const n = nivelDeProporcao(
+    23800,
+    35500,
+    'do total das metas',
+    'Crie uma meta para acompanhar o nível',
+  );
   expect(n.fracao).toBeCloseTo(0.6704, 3);
   expect(n.rotulo).toBe('67% do total das metas');
   expect(n.estado).toBe('normal');
 });
 
 test('proporção sem base: neutro', () => {
-  const n = nivelDeProporcao(0, 0, 'do total das metas');
+  const n = nivelDeProporcao(
+    0,
+    0,
+    'do total das metas',
+    'Crie uma meta para acompanhar o nível',
+  );
   expect(n.temBase).toBe(false);
   expect(n.estado).toBe('neutro');
+  expect(n.rotulo).toBe('Crie uma meta para acompanhar o nível');
 });

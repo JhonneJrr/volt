@@ -168,7 +168,13 @@ export function MetasPage() {
   }, [metasAtivas]);
 
   const nivelAgua = useMemo(
-    () => nivelDeProporcao(resumo.guardado, resumo.alvos, 'do total das metas'),
+    () =>
+      nivelDeProporcao(
+        resumo.guardado,
+        resumo.alvos,
+        'do total das metas',
+        'Crie uma meta para acompanhar o nível',
+      ),
     [resumo.guardado, resumo.alvos],
   );
 

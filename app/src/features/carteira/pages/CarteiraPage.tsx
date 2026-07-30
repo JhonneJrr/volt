@@ -169,7 +169,13 @@ export function CarteiraPage() {
 
   // Nível: quanto das entradas do mês já foi consumido pelas saídas.
   const nivelAgua = useMemo(
-    () => nivelDeProporcao(saidasMes, entradasMes, 'das entradas do mês usadas'),
+    () =>
+      nivelDeProporcao(
+        saidasMes,
+        entradasMes,
+        'das entradas do mês usadas',
+        'Registre entradas para acompanhar o nível',
+      ),
     [saidasMes, entradasMes],
   );
 
