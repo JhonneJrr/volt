@@ -52,15 +52,59 @@ Rodar de dentro de `app/`:
   vazio). Para QA visual, intercepte a rede como fazem os testes em
   `app/tests/visual/`.
 
+## Skills — qual usar e quando
+
+As skills não são opcionais quando se aplicam: elas trazem o processo que este
+projeto já validou nas Fases 21 e 22. Invoque **antes** de agir, não depois.
+
+**Processo (vêm primeiro, definem o approach):**
+
+| Situação | Skill |
+|---|---|
+| "vamos construir/mudar X", ideia ainda aberta | `superpowers:brainstorming` → termina num spec em `docs/superpowers/specs/` |
+| spec pronto, falta o passo a passo | `superpowers:writing-plans` → plano em `docs/superpowers/plans/` |
+| plano pronto, hora de executar | `superpowers:subagent-driven-development` (um subagente por tarefa + revisão entre elas) |
+| "está com bug", "não funciona" | `superpowers:systematic-debugging` — causa raiz **antes** de qualquer fix |
+| revisar código próprio ou de terceiros | `superpowers:requesting-code-review` |
+
+**Implementação (vêm depois do processo):**
+
+- `frontend-design` — **sempre** que for criar ou reformular UI. Ela impõe:
+  comprometer-se com uma direção estética antes de codar, concentrar a ousadia
+  num único elemento memorável, fugir dos clichês de "design gerado por IA", e
+  um piso de qualidade (responsivo, foco visível, `prefers-reduced-motion`).
+
+**O companheiro visual do brainstorming** (mockups num navegador) vale a pena
+quando a pergunta é visual — o dono decide design **sentindo** a interação, não
+lendo descrição. Foi assim que o conceito FLUXO foi aprovado. Ofereça só quando
+surgir a primeira pergunta genuinamente visual, nunca de saída.
+
 ## graphify
 
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+Grafo de conhecimento em `graphify-out/` (código + SQL): god nodes, comunidades e
+relações entre arquivos. **Use antes de sair procurando com grep.**
 
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+```bash
+# MELHOR: comece por um símbolo concreto — resposta precisa, sem truncar
+graphify explain "metaEstaConcluida"        # onde vive + quem importa + grau
+graphify path "MetasPage.tsx" "useMetas.ts" # o caminho mais curto entre A e B
+
+# Para exploração ampla (cuidado: trunca)
+graphify query "onde o status da meta é decidido"
+graphify update .                           # antes de commitar, se precisar do grafo fresco
+```
+
+Regras (medidas neste projeto, não teoria):
+- **`explain <símbolo>` é o mais útil.** Devolve arquivo, linha, comunidade e a
+  lista de quem importa — em ~15 linhas. É o atalho pra "quem usa isso?".
+- **`path A B`** responde "como A chega em B" em uma linha.
+- **`query` com pergunta ampla trunca** (uma consulta genérica devolveu 60 de 226
+  nós, com o alvo possivelmente entre os cortados). Use quando você ainda não
+  sabe o nome do símbolo; assim que souber, troque por `explain`.
+- `GRAPH_REPORT.md` só para revisão de arquitetura ou quando os três acima não
+  bastarem.
+- O hook `post-commit` reconstrói o grafo sozinho — rode `graphify update .` à
+  mão só se precisar dele atualizado **antes** de commitar.
 
 ### Notas deste projeto
 

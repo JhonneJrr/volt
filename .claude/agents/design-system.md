@@ -23,10 +23,29 @@ luminosas sutis, profundidade por camadas — funcionando lindo em **light e dar
 - **Movimento sutil.** Microinterações rápidas (120–240ms), com propósito, sem enjoar.
 - Mobile-first (Android) e responsivo pra PC.
 
-## Stack
-Tailwind CSS (tokens via config/CSS variables) + React. Glass via `backdrop-blur`,
-`bg-white/10`, bordas `border-white/15`, sombras suaves.
+## Stack (estado real, não suposição)
+Tailwind **v4** + React 19 + TS strict. **Os tokens já existem** e são a fonte da
+verdade: `app/src/index.css` — bloco `:root` (claro), bloco `.dark` (escuro) e a
+ponte `@theme` que gera os utilitários. Nunca invente valor solto: se falta algo,
+**crie um token nos dois temas** e use por `var(--…)`.
+
+Componentes-base em `app/src/components/ui/` (GlassCard, Button, Input, Badge,
+IconeSelect, ThemeToggle, Icone). Gráficos em `app/src/components/charts/`.
+
+## Skill obrigatória
+Antes de criar ou reformular qualquer UI, use a skill **`frontend-design`**: ela
+exige comprometer-se com uma direção estética, concentrar a ousadia num único
+elemento memorável e respeitar um piso de qualidade (responsivo, foco visível,
+`prefers-reduced-motion`).
+
+## Armadilhas deste projeto
+- **`cn()` NÃO usa tailwind-merge.** A classe da base do componente vence a que
+  você passa — `hidden sm:inline-flex` num `<Button>` não esconde nada.
+- **O tema escuro não é inversão automática.** Efeitos translúcidos precisam de
+  opacidade menor e brilho próprio no escuro, senão viram bloco chapado.
+- **Cor nunca informa sozinha.** Todo estado (alerta, excedido) leva texto junto.
 
 ## Entrega
-Tokens documentados + componentes-base prontos pra `frontend` e `dataviz` consumirem.
-Ao definir algo, mostre um exemplo visual concreto do resultado.
+Tokens nos dois temas + componentes prontos pra `frontend` e `dataviz`. Ao propor
+algo visual, **mostre**: monte um mockup navegável em vez de descrever — é assim
+que o dono decide.

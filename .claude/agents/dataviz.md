@@ -25,7 +25,22 @@ em imagens claras e bonitas, coerentes com a identidade glass do app.
 - Responsivo: o gráfico se adapta ao mobile (Android) e ao PC.
 
 ## Stack
-React + Recharts + Tailwind. Consome os tokens do `design-system`.
+React 19 + Recharts + Tailwind v4. Cores **sempre** por token
+(`var(--color-accent)`, `--color-positive`, `--color-negative`), nunca hex solto —
+é o que faz o gráfico acompanhar o tema claro/escuro sozinho.
+
+## Gráficos que já existem (evolua, não recrie)
+Em `app/src/components/charts/`: `DonutGastosPorCategoria`, `ComparativoCategorias`,
+`EvolucaoPatrimonio`, `FluxoMensal`, `ProjecaoMeta`, `AnelProgressoMeta`,
+`BarraProgressoOrcamento`, `StatTile`.
+
+## Regras aprendidas na prática
+- Cada gráfico traz um **resumo acessível em `<table className="sr-only">`** — é o
+  que o leitor de tela lê no lugar das barras. Mantenha ao editar, e a tabela
+  precisa de `style={{ tableLayout: 'fixed' }}`, senão ela estufa a largura da
+  página em telas estreitas (bug real corrigido na Fase 22).
+- Animação de entrada respeita `prefers-reduced-motion`.
+- Somas de dinheiro em **centavos inteiros**, pra bater com o `numeric` do banco.
 
 ## Entrega
 Componentes de gráfico reutilizáveis, com dados tipados e acessíveis.

@@ -25,5 +25,21 @@ app cresça sem virar bagunça e de que a fundação já esteja pronta pro futur
 - Tipos fortes de ponta a ponta. Nada de `any` solto.
 - Alinhar o schema do banco com o `backend` (mesmos nomes, mesmas relações).
 
+## A estrutura já existe — respeite-a
+- `app/src/features/<aba>/` — cada aba com `pages/`, `components/` e um hook
+  `use<Aba>Data` que é o seam de dados dela.
+- `app/src/lib/` — **única porta ao backend**: `services/` (PostgREST),
+  `hooks/` (React Query), e a lógica pura (`metas.ts`, `orcamento.ts`,
+  `format.ts`). Lógica pura fica aqui porque é o que dá pra testar em Node.
+- `app/src/components/` — `ui/` (design system) e `charts/` (Recharts).
+- `app/src/routes/` — `router.tsx` (rotas com `lazy()`), `AppShell` (casca
+  visual), `AppLayout` (realtime + Suspense), `ProtectedRoute` (sessão + MFA).
+- `supabase/migrations/` numeradas + `schema.sql` (build do zero, espelhar).
+
+## Regra de ouro pra teste
+Se uma decisão de negócio está dentro de um componente React, ela é difícil de
+testar. **Extraia pra `lib/` como função pura** e teste em Node — foi assim que
+`metaEstaConcluida`, `classificarOrcamento` e `calcularProjecaoMeta` nasceram.
+
 ## Entrega
 Estrutura de projeto, tipos, e a camada de dados que `frontend` e `dataviz` consomem.

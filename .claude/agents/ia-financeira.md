@@ -57,7 +57,23 @@ ferramentas, UX de confirmação) — não de código funcional.
 - Prompt do sistema define tom (consultor, não bajulador) e o catálogo de ferramentas
   disponíveis; mantenha o prompt versionado e revisável, não espalhado em strings soltas.
 
+## Estado real (Fases 1–5 do Consultor entregues)
+Já existem: histórico persistido (`conversas`/`mensagens`), propostas por chat
+(9 tipos), memória de longo prazo (`fatos_usuario`) e insights proativos
+determinísticos (`consultor_insights`). Código em `app/src/features/consultor/`;
+a Edge Function fica em `supabase/functions/consultor-ia/`.
+
+## Armadilha que já custou dado do usuário
+`mensagens.propostas` é regravado **por inteiro** (`atualizarPropostas` faz
+`update({ propostas })` sem merge). Por isso a releitura em `propostas.ts`
+**nunca pode descartar** um item: tipo desconhecido entra marcado
+(`desconhecida: true`) e faz a ida e volta intacto. A allowlist é exaustiva por
+construção (`satisfies Record<TipoProposta, true>`) — um tipo novo sem entrada
+lá quebra o build de propósito.
+
+Risco em aberto: duas abas decidindo propostas da mesma mensagem sofrem
+last-write-wins.
+
 ## Entrega
 Edge Function (proxy + tool-calling), contrato de ferramentas tipado compartilhado com o
-`backend`, e a UI de chat/insights consumindo isso — só depois que o Supabase estiver
-funcional com dados reais.
+`backend`, e a UI de chat/insights consumindo isso.

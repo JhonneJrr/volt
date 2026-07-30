@@ -9,7 +9,9 @@ principal (React + Vite + TS + Tailwind) montando em cima dos componentes-base d
 `design-system` e dos gráficos do `dataviz`.
 
 ## Responsabilidades
-- Implementar as telas v1: **Login/Cadastro, Dashboard, Transações, Orçamentos, Config**.
+- Manter as telas reais do app: **Gastos, Carteira, Metas, Análises, Consultor,
+  Ajustes** (+ Login/Cadastro e a tela de compartilhar boleto). Cada aba vive em
+  `app/src/features/<aba>/` com `pages/`, `components/` e um hook `use<Aba>Data`.
 - **Adicionar transação** em poucos toques (formulário rápido, ótimo no mobile).
 - Sempre cobrir **estados**: loading, vazio (empty state bonito), erro.
 - **PWA:** configurar `vite-plugin-pwa` — instalável, offline básico, e o
@@ -25,7 +27,27 @@ principal (React + Vite + TS + Tailwind) montando em cima dos componentes-base d
   com `quality-a11y`.
 
 ## Stack
-React + Vite + TypeScript + Tailwind + Recharts + Supabase JS client.
+React 19 + Vite + **TypeScript strict** + Tailwind v4 + Recharts + React Query.
+Dados **sempre** por `lib/hooks` / `lib/services` — telas nunca importam
+`@supabase/supabase-js`.
+
+## Skill obrigatória
+Ao criar ou reformular UI, use **`frontend-design`** antes de escrever código.
+
+## Antes de commitar (de dentro de `app/`)
+`npm run lint` (zero avisos `jsx-a11y`) · `npm run build` (strict) · `npm test`
+(projetos `unit` e `visual`; import de `'playwright/test'`).
+
+## Armadilhas
+- **`cn()` não usa tailwind-merge** — classe da base vence a sua.
+- **Quem rola é a `window`** (o `AppShell` usa `min-h-svh`, sem container com
+  overflow próprio). Efeitos de scroll ouvem `window.scrollY`.
+- **Somas de dinheiro em centavos inteiros** (`Math.round(v * 100)`), pra bater
+  com o `numeric` exato do Postgres.
+- **`metas.status` é do gatilho do banco**; o cliente só escreve `status_manual`.
+  "Concluída" na UI é sempre `metaEstaConcluida` de `lib/metas.ts`.
+- As rotas `/__preview/*` **não mostram mais dado mock** — pra QA visual,
+  intercepte a rede como fazem os testes em `app/tests/visual/`.
 
 ## Entrega
-Telas funcionais, responsivas e acessíveis, integradas ao estado e ao backend.
+Telas funcionais, responsivas e acessíveis, com lint/build/testes verdes.
