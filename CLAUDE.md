@@ -22,6 +22,36 @@
 - `lib/` é a **única porta** para o backend. Telas não importam
   `@supabase/supabase-js` direto.
 
+## Qualidade — o que roda antes de cada commit
+
+Rodar de dentro de `app/`:
+
+- `npm run lint` — oxlint (com o plugin `jsx-a11y` ligado; **zero avisos
+  `jsx-a11y` é o padrão desde a Fase 22**, não reintroduza).
+- `npm run build` — `check:csp && tsc -b && vite build`. **TypeScript strict
+  está ligado.**
+- `npm test` — dois projetos do runner do `playwright`: `unit` (Node puro,
+  inclui PGlite pra testar SQL) e `visual` (Chromium real, regressão de
+  layout). O import é `from 'playwright/test'` — **`@playwright/test` NÃO
+  está instalado.**
+- O CI (`.github/workflows/ci.yml`) roda os três a cada push.
+
+## Armadilhas conhecidas deste projeto
+
+- **`cn()` não usa tailwind-merge.** Classe da base do componente vence a que
+  você passa: `hidden sm:inline-flex` num `<Button>` NÃO esconde nada, porque
+  o `inline-flex` da base ganha na cascata. Descoberto na revisão da Fase 22.
+- **Quem rola é a `window`**, não um container com `overflow` próprio — o
+  `AppShell` usa `min-h-svh`. Efeitos de scroll devem ouvir `window.scrollY`.
+- **Somas de dinheiro vão em centavos inteiros** (`Math.round(v * 100)`), para
+  bater com o `numeric` exato do Postgres. Float diverge com dado comum.
+- **`metas.status` é do gatilho do banco** (migration 0017): o cliente só
+  escreve `status_manual`. O critério de "concluída" na UI é sempre
+  `metaEstaConcluida` de `lib/metas.ts`.
+- As rotas `/__preview/*` **não mostram mais dado mock** (caem em 401 + estado
+  vazio). Para QA visual, intercepte a rede como fazem os testes em
+  `app/tests/visual/`.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

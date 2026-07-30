@@ -225,9 +225,32 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       snapshot geral.
     ← **última entrega (2026-07-30)**
 
-**Próxima da fila (aguardando sinal do dono):** Consultor Fase 6 (diagnóstico
-de saúde financeira), Qualidade Fase 23 (recuperação de senha) ou o que o dono
-escolher — a decisão é dele a cada fase.
+**Em andamento: FLUXO — redesenho da interface** (escolhido pelo dono em
+2026-07-30, fora da numeração das trilhas). Spec aprovado em
+`docs/superpowers/specs/2026-07-30-fluxo-design-design.md`; plano de 11 tarefas
+em `docs/superpowers/plans/2026-07-30-fluxo-redesign.md`.
+**Nenhuma linha do app mudou ainda** — a próxima ação é a Tarefa 1 do plano.
+
+O que é: o app ganha identidade própria sobre a metáfora **"dinheiro é água"**.
+O cabeçalho de cada aba vira um *reservatório* cujo nível é dado real (% do
+orçamento do mês usado, em Gastos); as barras de orçamento viram *eclusas* com
+água; a lista ganha um *fio* de correnteza; e criar um lançamento é uma *gota*
+que cai e faz o nível subir. Ao rolar, o reservatório se estica até as bordas e
+vira a barra do topo (o "Respiro").
+
+O FAB da Fase 22 é substituído pelo **Leque Magnético**: toque seco dispara a
+ação da aba, arrastar abre um arco com as ações de todas as abas de lançamento
+(seleção por ângulo, não por distância), e segurar parado revela um anel
+secundário. Sem temporizador no caminho comum — o toque duplo foi avaliado e
+descartado porque atrasaria o toque simples em ~250 ms.
+
+Decisões registradas no spec: o botão do cabeçalho **fica** (com rótulo escrito,
+por acessibilidade — todo gesto tem equivalente por toque); nada de vidro fosco
+no header compacto; e **nenhum gráfico ou dado atual é removido**, só re-vestido.
+
+**Depois do FLUXO, a fila volta a ser:** Consultor Fase 6 (diagnóstico de saúde
+financeira), Qualidade Fase 23 (recuperação de senha) ou o que o dono escolher —
+a decisão é dele a cada fase.
 
 ### Decisões/pendências do dono (fora do código)
 - **🚨 URGENTE — revogar o token de acesso `sbp_67de…426f`** (descoberto em
