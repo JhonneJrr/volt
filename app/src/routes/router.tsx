@@ -1,17 +1,20 @@
+import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
 import { AppShell } from './AppShell';
 import { ProtectedRoute } from './ProtectedRoute';
+import { RouteFallback } from './RouteFallback';
 import { paths } from './paths';
-import { GastosPage } from '../features/gastos';
-import { CarteiraPage } from '../features/carteira';
-import { MetasPage } from '../features/metas';
-import { AnalisesPage } from '../features/analises';
-import { ConsultorPage } from '../features/consultor';
-import { AjustesPage } from '../features/ajustes';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage } from '../features/auth';
 import App from '../App';
+
+const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
+const CarteiraPage = lazy(() => import('../features/carteira').then((m) => ({ default: m.CarteiraPage })));
+const MetasPage = lazy(() => import('../features/metas').then((m) => ({ default: m.MetasPage })));
+const AnalisesPage = lazy(() => import('../features/analises').then((m) => ({ default: m.AnalisesPage })));
+const ConsultorPage = lazy(() => import('../features/consultor').then((m) => ({ default: m.ConsultorPage })));
+const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ default: m.AjustesPage })));
 
 /**
  * Árvore de rotas do app.
@@ -24,6 +27,10 @@ import App from '../App';
  * - `/__preview/gastos` renderiza a aba Gastos (dados mock) dentro da casca
  *   visual `AppShell`, FORA do `ProtectedRoute` e sem realtime — atalho de dev
  *   para ver a tela sem Supabase configurado. Também temporária.
+ * - As 6 telas protegidas (+ as 4 de preview) são `lazy()` — cada uma vira seu
+ *   próprio chunk JS, carregado só na primeira visita. Como as rotas de
+ *   preview renderizam essas páginas fora do `AppLayout`, cada uma precisa do
+ *   próprio `<Suspense>` (o `AppLayout` cobre as protegidas com um único).
  */
 export const router = createBrowserRouter([
   { path: paths.login, element: <LoginPage /> },
@@ -33,7 +40,9 @@ export const router = createBrowserRouter([
     path: paths.previewGastos,
     element: (
       <AppShell>
-        <GastosPage />
+        <Suspense fallback={<RouteFallback />}>
+          <GastosPage />
+        </Suspense>
       </AppShell>
     ),
   },
@@ -42,7 +51,9 @@ export const router = createBrowserRouter([
     path: paths.previewCarteira,
     element: (
       <AppShell>
-        <CarteiraPage />
+        <Suspense fallback={<RouteFallback />}>
+          <CarteiraPage />
+        </Suspense>
       </AppShell>
     ),
   },
@@ -51,7 +62,9 @@ export const router = createBrowserRouter([
     path: paths.previewMetas,
     element: (
       <AppShell>
-        <MetasPage />
+        <Suspense fallback={<RouteFallback />}>
+          <MetasPage />
+        </Suspense>
       </AppShell>
     ),
   },
@@ -60,7 +73,9 @@ export const router = createBrowserRouter([
     path: paths.previewAnalises,
     element: (
       <AppShell>
-        <AnalisesPage />
+        <Suspense fallback={<RouteFallback />}>
+          <AnalisesPage />
+        </Suspense>
       </AppShell>
     ),
   },
