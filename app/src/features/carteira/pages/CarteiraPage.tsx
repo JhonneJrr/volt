@@ -1,14 +1,18 @@
-import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import {
-  GlassCard,
-  Button,
-  Icone,
-  BotaoCriarFlutuante,
-  useFabAoRolar,
-} from '../../../components/ui';
+import { useCallback, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { GlassCard, Button, Icone } from '../../../components/ui';
 import { FluxoMensal, StatTile } from '../../../components/charts';
 import type { PontoFluxoMensal } from '../../../components/charts';
+import {
+  GotaCriacao,
+  LequeMagnetico,
+  Reservatorio,
+  acaoLocal,
+  acaoRemota,
+  useAberturaPorRota,
+} from '../../../components/fluxo';
+import { nivelDeProporcao } from '../../../lib/fluxo';
 import { formatBRL, hojeLocalISO } from '../../../lib/format';
 import type { Categoria, Conta, Transacao } from '../../../types';
 import { useCarteiraData } from '../useCarteiraData';
@@ -103,7 +107,8 @@ export function CarteiraPage() {
     removerMovimentacao,
   } = useCarteiraData();
 
-  const { sentinelaRef, visivel: fabVisivel } = useFabAoRolar<HTMLElement>();
+  const navegar = useNavigate();
+  const [gotaAtiva, setGotaAtiva] = useState(false);
 
   const [cursor, setCursor] = useState<Date>(() => {
     const hoje = new Date();
@@ -162,6 +167,22 @@ export function CarteiraPage() {
   const saidasMes = useMemo(() => somaPorTipo(doMes, 'saida'), [doMes]);
   const resultadoMes = entradasMes - saidasMes;
 
+  // Nível: quanto das entradas do mês já foi consumido pelas saídas.
+  const nivelAgua = useMemo(
+    () => nivelDeProporcao(saidasMes, entradasMes, 'das entradas do mês usadas'),
+    [saidasMes, entradasMes],
+  );
+
+  const encerrarGota = useCallback(() => setGotaAtiva(false), []);
+  const dispararGota = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setGotaAtiva(true);
+  }, []);
+
+  useAberturaPorRota((id) => {
+    if (id === 'movimentacao') setDialogAberto(true);
+  });
+
   // Lista filtrada e ordenada (desc. por data e criação).
   const listaFiltrada = useMemo(() => {
     const arr = doMes.filter((t) => filtro === 'todas' || t.tipo === filtro);
@@ -200,41 +221,28 @@ export function CarteiraPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Cabeçalho */}
-      <header ref={sentinelaRef} className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
-            Carteira
-          </h1>
-          <div className="mt-1 flex items-center gap-2">
+      <Reservatorio
+        titulo="CARTEIRA"
+        periodo={
+          <span className="flex items-center gap-1.5">
             <BotaoMes
               direcao="anterior"
-              onClick={() =>
-                setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))
-              }
+              onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
             />
-            <span
-              className="min-w-[9.5rem] text-center text-sm font-semibold text-text-primary"
-              aria-live="polite"
-            >
+            <span className="min-w-[5.5rem] text-center" aria-live="polite">
               {rotuloMes(cursor)}
             </span>
             <BotaoMes
               direcao="proximo"
-              onClick={() =>
-                setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))
-              }
+              onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
             />
-          </div>
-        </div>
-
-        {/* Visível em TODAS as larguras de propósito: no mobile, o FAB assume
-            quando este botão rola pra fora da vista. */}
-        <Button onClick={() => setDialogAberto(true)}>
-          <Plus size={18} strokeWidth={2.5} aria-hidden />
-          Adicionar movimentação
-        </Button>
-      </header>
+          </span>
+        }
+        valor={formatBRL(saldoGeral)}
+        nivel={nivelAgua}
+        rotuloBotao="Adicionar"
+        onAdicionar={() => setDialogAberto(true)}
+      />
 
       {loading ? (
         <LoadingSkeleton />
@@ -332,11 +340,17 @@ export function CarteiraPage() {
         </>
       )}
 
-      <BotaoCriarFlutuante
-        label="Adicionar movimentação"
-        onClick={() => setDialogAberto(true)}
-        visivel={fabVisivel}
+      <LequeMagnetico
+        acoes={[
+          acaoLocal('movimentacao', () => setDialogAberto(true)),
+          acaoRemota(navegar, 'gasto'),
+          acaoRemota(navegar, 'meta'),
+          acaoRemota(navegar, 'aporte'),
+        ]}
+        acoesSecundarias={[acaoRemota(navegar, 'conta'), acaoRemota(navegar, 'categoria')]}
       />
+
+      <GotaCriacao ativa={gotaAtiva} aoTerminar={encerrarGota} />
 
       <AddMovimentacaoDialog
         open={dialogAberto || movEmEdicao !== null}
@@ -346,8 +360,12 @@ export function CarteiraPage() {
         }}
         registroEmEdicao={movEmEdicao}
         onSalvar={(input) => {
-          if (movEmEdicao) editarMovimentacao(movEmEdicao.id, input);
-          else adicionarMovimentacao(input);
+          if (movEmEdicao) {
+            editarMovimentacao(movEmEdicao.id, input);
+          } else {
+            adicionarMovimentacao(input);
+            dispararGota();
+          }
           setDialogAberto(false);
           setMovEmEdicao(null);
         }}

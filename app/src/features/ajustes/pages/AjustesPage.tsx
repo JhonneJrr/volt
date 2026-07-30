@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Pencil, Archive, ArchiveRestore, Trash2, Plus } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { Badge, Button, GlassCard, Icone } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
+import {
+  LequeMagnetico,
+  acaoLocal,
+  acaoRemota,
+  useAberturaPorRota,
+} from '../../../components/fluxo';
 import { formatBRL } from '../../../lib/format';
 import type { Categoria, Conta, TipoCategoria } from '../../../types';
 import { useAjustesData } from '../useAjustesData';
@@ -190,6 +197,7 @@ export function AjustesPage() {
   } = useAjustesData();
 
   const [aba, setAba] = useState<Aba>('contas');
+  const navegar = useNavigate();
 
   // Conta: criar/editar/excluir
   const [contaDialogAberto, setContaDialogAberto] = useState(false);
@@ -233,6 +241,19 @@ export function AjustesPage() {
     setCategoriaEmEdicao(null);
     setCategoriaDialogAberto(true);
   }
+
+  // Outra aba pode ter pedido "nova conta"/"nova categoria": além de abrir o
+  // diálogo, troca a aba interna, senão o usuário fecha o diálogo e cai numa
+  // seção que não é a que ele pediu.
+  useAberturaPorRota((id) => {
+    if (id === 'conta') {
+      setAba('contas');
+      abrirNovaConta();
+    } else if (id === 'categoria') {
+      setAba('categorias');
+      abrirNovaCategoria('despesa');
+    }
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -403,6 +424,15 @@ export function AjustesPage() {
           </section>
         </GlassCard>
       )}
+
+      <LequeMagnetico
+        acoes={[
+          acaoLocal('conta', abrirNovaConta),
+          acaoLocal('categoria', () => abrirNovaCategoria('despesa')),
+          acaoRemota(navegar, 'gasto'),
+          acaoRemota(navegar, 'movimentacao'),
+        ]}
+      />
 
       {/* Dialog criar/editar conta */}
       <AddContaDialog

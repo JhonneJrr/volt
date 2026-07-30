@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
-import {
-  Button,
-  GlassCard,
-  Icone,
-  BotaoCriarFlutuante,
-  useFabAoRolar,
-} from '../../../components/ui';
+import { useCallback, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Button, GlassCard, Icone } from '../../../components/ui';
 import { StatTile } from '../../../components/charts';
+import {
+  GotaCriacao,
+  LequeMagnetico,
+  Reservatorio,
+  acaoLocal,
+  acaoRemota,
+  useAberturaPorRota,
+} from '../../../components/fluxo';
+import { nivelDeProporcao } from '../../../lib/fluxo';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
 import { metaEstaConcluida } from '../../../lib/metas';
 import type { Aporte, Meta } from '../../../types';
@@ -71,7 +74,8 @@ export function MetasPage() {
     removerAporte,
   } = useMetasData();
 
-  const { sentinelaRef, visivel: fabVisivel } = useFabAoRolar<HTMLElement>();
+  const navegar = useNavigate();
+  const [gotaAtiva, setGotaAtiva] = useState(false);
 
   const [novaMetaAberta, setNovaMetaAberta] = useState(false);
   const [aporteMeta, setAporteMeta] = useState<Meta | null>(null);
@@ -143,6 +147,42 @@ export function MetasPage() {
     return [...naoArquivadas].sort((a, b) => peso(a) - peso(b));
   }, [naoArquivadas, concluidaPorMeta]);
 
+  const metasAtivas = useMemo(
+    () => naoArquivadas.filter((m) => !concluidaPorMeta.get(m.id)),
+    [naoArquivadas, concluidaPorMeta],
+  );
+
+  // Aportar exige escolher a meta. Com UMA ativa, escolhe sozinho; com várias,
+  // abre o detalhe da primeira (de onde aportar é um toque); sem nenhuma, cai
+  // para criar meta — aportar no vazio não existe.
+  // Usa os setters de estado direto (estáveis) em vez de `abrirAporte`, para
+  // não brigar com o exhaustive-deps do hook.
+  const aportarPeloLeque = useCallback(() => {
+    const alvo = metasAtivas[0];
+    if (!alvo) {
+      setNovaMetaAberta(true);
+      return;
+    }
+    if (metasAtivas.length === 1) setAporteMeta(alvo);
+    else setDetalheMeta(alvo);
+  }, [metasAtivas]);
+
+  const nivelAgua = useMemo(
+    () => nivelDeProporcao(resumo.guardado, resumo.alvos, 'do total das metas'),
+    [resumo.guardado, resumo.alvos],
+  );
+
+  const encerrarGota = useCallback(() => setGotaAtiva(false), []);
+  const dispararGota = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setGotaAtiva(true);
+  }, []);
+
+  useAberturaPorRota((id) => {
+    if (id === 'meta') setNovaMetaAberta(true);
+    else if (id === 'aporte') aportarPeloLeque();
+  });
+
   const hojeIso = hojeLocalISO();
   const semMetas = naoArquivadas.length === 0;
 
@@ -157,24 +197,13 @@ export function MetasPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Cabeçalho */}
-      <header ref={sentinelaRef} className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
-            Metas
-          </h1>
-          <p className="mt-1 text-sm text-text-secondary">
-            Seus objetivos e o quanto falta para cada um.
-          </p>
-        </div>
-
-        {/* Visível em TODAS as larguras de propósito: no mobile, o FAB assume
-            quando este botão rola pra fora da vista. */}
-        <Button onClick={() => setNovaMetaAberta(true)}>
-          <Plus size={18} strokeWidth={2.5} aria-hidden />
-          Nova meta
-        </Button>
-      </header>
+      <Reservatorio
+        titulo="METAS"
+        valor={formatBRL(resumo.guardado)}
+        nivel={nivelAgua}
+        rotuloBotao="Adicionar"
+        onAdicionar={() => setNovaMetaAberta(true)}
+      />
 
       {loading ? (
         <LoadingSkeleton />
@@ -234,11 +263,21 @@ export function MetasPage() {
         </>
       )}
 
-      <BotaoCriarFlutuante
-        label="Nova meta"
-        onClick={() => setNovaMetaAberta(true)}
-        visivel={fabVisivel}
+      <LequeMagnetico
+        acoes={[
+          acaoLocal('meta', () => setNovaMetaAberta(true)),
+          acaoLocal(
+            'aporte',
+            aportarPeloLeque,
+            metasAtivas.length === 1 ? `Aportar em ${metasAtivas[0].nome}` : undefined,
+          ),
+          acaoRemota(navegar, 'gasto'),
+          acaoRemota(navegar, 'movimentacao'),
+        ]}
+        acoesSecundarias={[acaoRemota(navegar, 'conta'), acaoRemota(navegar, 'categoria')]}
       />
+
+      <GotaCriacao ativa={gotaAtiva} aoTerminar={encerrarGota} />
 
       <AddMetaDialog
         open={novaMetaAberta || metaEmEdicao !== null}
@@ -271,8 +310,12 @@ export function MetasPage() {
         registroEmEdicao={aporteEmEdicao?.aporte ?? null}
         dataPadrao={hojeIso}
         onSalvar={(input) => {
-          if (aporteEmEdicao) editarAporte(aporteEmEdicao.aporte.id, input);
-          else if (aporteMeta) adicionarAporte({ meta_id: aporteMeta.id, ...input });
+          if (aporteEmEdicao) {
+            editarAporte(aporteEmEdicao.aporte.id, input);
+          } else if (aporteMeta) {
+            adicionarAporte({ meta_id: aporteMeta.id, ...input });
+            dispararGota();
+          }
           setAporteMeta(null);
           setAporteEmEdicao(null);
         }}

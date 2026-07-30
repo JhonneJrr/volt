@@ -46,8 +46,8 @@ test.describe('tabela sr-only não estufa o scroll em telas estreitas (Tarefa 3)
   });
 });
 
-test.describe('FAB não sobrepõe conteúdo em repouso (Tarefa 4)', () => {
-  test('metas: FAB começa escondido e aparece só ao rolar', async ({ page }) => {
+test.describe('FAB do leque: sempre disponível e ativável (FLUXO)', () => {
+  test('metas: o FAB dispara a ação padrão da aba', async ({ page }) => {
     await page.goto('/__preview/metas');
     const mock = await importarMock<{ metasMock: unknown[]; aportesMock: unknown[] }>(
       page,
@@ -58,20 +58,19 @@ test.describe('FAB não sobrepõe conteúdo em repouso (Tarefa 4)', () => {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.reload({ waitUntil: 'networkidle' });
 
-    // Asserção positiva de renderização, por consistência com os testes de
-    // overflow acima (aqui já há a asserção de atributo do FAB abaixo, mas
-    // essa não garante que a página em si renderizou de verdade).
+    // Asserção positiva de renderização (o heading agora é o título do
+    // Reservatório — "METAS" casa com 'Metas', o match é case-insensitive).
     await expect(page.getByRole('heading', { name: 'Metas' })).toBeVisible();
 
-    // Seletor por atributo, não por role: `getByRole` exclui elementos
-    // `aria-hidden="true"` da árvore de acessibilidade, então não acharia o FAB
-    // no estado escondido para checar o próprio atributo. `aria-label` é único
-    // pro FAB — o botão do cabeçalho usa texto visível, não aria-label.
-    const fab = page.locator('button[aria-label="Nova meta"]');
-    await expect(fab).toHaveAttribute('aria-hidden', 'true');
-
+    // O leque não some mais ao rolar: não há `useFabAoRolar`, e o nome
+    // acessível é estável em qualquer posição de scroll.
+    const fab = page.getByRole('button', { name: 'Nova meta', exact: true });
+    await expect(fab).toBeVisible();
     await page.mouse.wheel(0, 400);
     await page.waitForTimeout(200);
-    await expect(fab).toHaveAttribute('aria-hidden', 'false');
+    await expect(fab).toBeVisible();
+
+    await fab.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
   });
 });
