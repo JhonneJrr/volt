@@ -228,3 +228,10 @@
     outline-offset: 2px;
   }
 }
+
+/* FLUXO — deslocamento horizontal contínuo das ondas (só transform: composto
+   pela GPU, sem repintura de layout). */
+@keyframes ondular {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
