@@ -1,7 +1,7 @@
 /**
  * Lógica pura de orçamento — classificação (dentro / quase no limite / excedido)
  * e projeção de ritmo. Fonte ÚNICA dos thresholds, para o card da aba Gastos
- * (`BarraProgressoOrcamento`) e a detecção de insights proativos do Consultor
+ * (`Eclusa`) e a detecção de insights proativos do Consultor
  * (`features/consultor/detectarInsights`) falarem os mesmos números.
  */
 

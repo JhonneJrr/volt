@@ -30,7 +30,4 @@ export type { IconeSelectProps, OpcaoIconeSelect } from './IconeSelect';
 
 export { InstallPrompt } from './InstallPrompt';
 
-export { BotaoCriarFlutuante, useFabAoRolar } from './BotaoCriarFlutuante';
-export type { BotaoCriarFlutuanteProps } from './BotaoCriarFlutuante';
-
 export { cn } from './utils';
