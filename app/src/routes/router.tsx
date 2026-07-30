@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
 import { AppShell } from './AppShell';
 import { ProtectedRoute } from './ProtectedRoute';
+import { RouteErro } from './RouteErro';
 import { RouteFallback } from './RouteFallback';
 import { paths } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
@@ -45,6 +46,7 @@ export const router = createBrowserRouter([
         </Suspense>
       </AppShell>
     ),
+    errorElement: <RouteErro />,
   },
   // Preview de DEV: aba Carteira com dados mock, na casca visual, sem auth/realtime.
   {
@@ -56,6 +58,7 @@ export const router = createBrowserRouter([
         </Suspense>
       </AppShell>
     ),
+    errorElement: <RouteErro />,
   },
   // Preview de DEV: aba Metas com dados mock, na casca visual, sem auth/realtime.
   {
@@ -67,6 +70,7 @@ export const router = createBrowserRouter([
         </Suspense>
       </AppShell>
     ),
+    errorElement: <RouteErro />,
   },
   // Preview de DEV: aba Análises com dados mock, na casca visual, sem auth/realtime.
   {
@@ -78,9 +82,17 @@ export const router = createBrowserRouter([
         </Suspense>
       </AppShell>
     ),
+    errorElement: <RouteErro />,
   },
   {
     element: <ProtectedRoute />,
+    // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
+    // abaixo) falhar — hash antigo invalidado por um deploy novo —, o
+    // `errorElement` aqui evita tela branca permanente e oferece um jeito de
+    // recarregar. Fica neste nível (em vez do `AppLayout`) porque
+    // `errorElement` sobe na árvore de rotas até achar um, então cobre todas
+    // as abas de uma vez.
+    errorElement: <RouteErro />,
     children: [
       // Web Share Target: tela focada, fora da casca de navegação.
       { path: paths.compartilhar, element: <CompartilharPage /> },
