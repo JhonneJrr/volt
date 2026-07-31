@@ -370,16 +370,23 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       FAB intocados.
     - **Contraste medido em pixel real** (Tarefa 13): helper de amostragem
       (screenshot 1×1 → canvas → `getImageData`, porque `getComputedStyle`
-      devolve transparente para todas as camadas translúcidas da Maré). Os 4
-      pares críticos, nos 2 temas, todos ≥ 4,5:1 (AA) **sem precisar de
-      ajuste**: `--text-secondary` sobre o canvas com mergulho saturado
-      4,97:1 (claro) / 9,13:1 (escuro); `--text-muted` sobre a boia 5,19:1 /
-      4,51:1; rótulo do nível sobre a água do Reservatório (placa
-      `rgb(23 26 45 / 0.55)`) 7,21:1 / 9,77:1; pílula do total do dia
-      13,98:1 / 11,08:1. ⚠️ O par `--text-muted` sobre boia no escuro passa
-      por **0,005** (4,505:1) — qualquer mexida futura em
-      `--glass-bg`/`--text-muted` escuros derruba o AA (o teste committado
-      acusa, inclusive no estado de mergulho em repouso).
+      devolve transparente para todas as camadas translúcidas da Maré). A
+      medição **encontrou uma reprovação AA real em produção**: no escuro o
+      véu do mergulho escurece o fundo e AJUDA o texto claro, então o pior
+      caso do escuro é SEM véu — e a descrição do delta do `StatTile`
+      (`--text-muted` sobre boia, acima da dobra, tela recém-aberta) media
+      **4,03:1**. Alavanca escolhida pelo dono: clarear o `--text-muted` do
+      tema **escuro** (`#7d84a3` → `#8a91b0`); o do claro ficou intocado —
+      no claro, clarear texto derruba contraste. Números finais, todos
+      ≥ 4,5:1 (AA), claro / escuro: `--text-secondary` sobre canvas com
+      mergulho saturado 4,97 / 9,13; `--text-muted` sobre boia na lista
+      5,19 / 5,34; idem acima da dobra com véu zero 5,44 / **4,78**; rótulo
+      do nível sobre a água (placa `rgb(23 26 45 / 0.55)`) 7,21 / 9,77;
+      pílula do total do dia 13,98 / 11,08. O teste committado mede os dois
+      estados do véu (zero, com `scrollY` asserido em 0, e saturado) e acusa
+      regressão. ⚠️ A margem real do escuro agora é 0,28 no pior par (o
+      `StatTile`); medido também `--text-muted` sobre a superfície strong do
+      diálogo no escuro: 4,98 após a mudança.
     - **Movimento reduzido:** toda animação ambiente desliga (faixas do mar,
       bolhas nem renderizam, balanço das boias, micro-bolhas, molas do Leme)
       e o listener do mergulho **nem é registrado** — com `will-change: auto`

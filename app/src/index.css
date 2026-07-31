@@ -121,7 +121,16 @@
 
   --text-primary: #f4f5fb;
   --text-secondary: #aeb2c9;
-  --text-muted: #7d84a3;
+  /* Clareado de #7d84a3 para #8a91b0 (fechamento da MARÉ, decisão do dono).
+     Medido em pixel real: a descrição do delta do StatTile — muted sobre a
+     boia, acima da dobra, véu do mergulho em zero — dava 4,03:1 no escuro
+     (reprova AA); com este valor vai a ~4,78:1. A proibição "nunca clarear o
+     token de texto" NÃO se aplica aqui: ela foi escrita para o tema CLARO,
+     onde clarear o texto o aproxima do fundo claro e derruba a razão. No
+     escuro a direção é a oposta — fundo escuro, texto claro: clarear AUMENTA
+     o contraste. O que transfere é a razão da regra (não compensar às cegas),
+     e esta mudança veio de medição, não de compensação. */
+  --text-muted: #8a91b0;
 
   --accent: #a79cff;
   --accent-strong: #a79cff;

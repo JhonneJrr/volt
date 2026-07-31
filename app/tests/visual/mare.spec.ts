@@ -305,6 +305,26 @@ test('contraste AA nos dois temas, com o mergulho saturado', async ({ page }) =>
       `(${tema}) rótulo do nível sobre a água do Reservatório`,
     ).toBeGreaterThanOrEqual(4.5);
 
+    // (e) --text-muted sobre a boia ACIMA DA DOBRA, com o véu em ZERO: a
+    // descrição do delta do primeiro StatTile. Foi o achado da revisão da
+    // fase: no escuro o véu do mergulho escurece o fundo e AJUDA o texto
+    // claro, então o pior caso do escuro é SEM véu — e com o --text-muted
+    // escuro antigo (#7d84a3) este elemento media 4,03:1, reprovando AA em
+    // repouso, o estado em que a tela abre. A asserção do scrollY garante que
+    // a amostra foi mesmo com o véu em zero: sem ela, o scrollIntoViewIfNeeded
+    // do helper poderia mover a página em silêncio e medir outro estado.
+    const tile = '.boia-balanco span.text-xs.text-text-muted';
+    const fundoTile = await corDeFundoDe(page, tile);
+    const mutedTile = await corDoTextoDe(page, tile);
+    expect(
+      await page.evaluate(() => window.scrollY),
+      'o tile saiu do topo — a amostra deixou de exercitar o véu em zero',
+    ).toBe(0);
+    expect(
+      razaoDeContraste(mutedTile, fundoTile),
+      `(${tema}) --text-muted sobre a boia acima da dobra, véu em zero`,
+    ).toBeGreaterThanOrEqual(4.5);
+
     // (a) --text-secondary sobre o CANVAS NU, com o mergulho SATURADO: é o pior
     // caso do tema claro, onde o véu escurece um fundo que já era claro. A calha
     // esquerda do <main> (px-4 = 16px) não tem boia nenhuma por cima, só o Mar.
@@ -354,6 +374,17 @@ test('contraste AA nos dois temas, com o mergulho saturado', async ({ page }) =>
       await page.waitForTimeout(400);
       const fundoRepouso = await corDeFundoDe(page, legenda);
       const mutedRepouso = await corDoTextoDe(page, legenda);
+      // HOJE esta amostra é guarda futura, não cobertura nova: o primeiro item
+      // da lista só entra na viewport em scrollY ≈ 1991, além dos 700px de
+      // saturação — o menor véu alcançável para a legenda é o véu opaco, e o
+      // pixel medido é o mesmo do par (b). Quem exercita véu-zero de verdade é
+      // o par (e) acima. A asserção do scrollY existe para o dia em que a
+      // lista subir para dentro dos 700px: aí este teste MUDA de significado
+      // (passa a medir véu < 1) e precisa ser reavaliado em vez de só passar.
+      expect(
+        await page.evaluate(() => window.scrollY),
+        'a legenda agora fica visível dentro do curso do mergulho — este teste mudou de significado (véu < 1); reavalie o comentário acima',
+      ).toBeGreaterThanOrEqual(700);
       expect(
         razaoDeContraste(mutedRepouso, fundoRepouso),
         `(${tema}) --text-muted sobre a boia com o mergulho em repouso — se reprovar, PARE: a causa é de composição de camadas e precisa ser encontrada, não compensada`,
