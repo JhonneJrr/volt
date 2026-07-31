@@ -20,6 +20,9 @@ export const paths = {
   previewMetas: '/__preview/metas',
   /** Rota temporária de DEV: preview da aba Análises com dados mock, sem auth/realtime. */
   previewAnalises: '/__preview/analises',
+  /** Rota temporária de DEV: preview da aba Consultor, sem auth/realtime. Existe
+   *  para o teste do ditado por voz alcançar o Composer sem sessão. */
+  previewConsultor: '/__preview/consultor',
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];

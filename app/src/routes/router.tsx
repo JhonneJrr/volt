@@ -28,7 +28,7 @@ const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ defa
  * - `/__preview/gastos` renderiza a aba Gastos (dados mock) dentro da casca
  *   visual `AppShell`, FORA do `ProtectedRoute` e sem realtime — atalho de dev
  *   para ver a tela sem Supabase configurado. Também temporária.
- * - As 6 telas protegidas (+ as 4 de preview) são `lazy()` — cada uma vira seu
+ * - As 6 telas protegidas (+ as 5 de preview) são `lazy()` — cada uma vira seu
  *   próprio chunk JS, carregado só na primeira visita. Como as rotas de
  *   preview renderizam essas páginas fora do `AppLayout`, cada uma precisa do
  *   próprio `<Suspense>` (o `AppLayout` cobre as protegidas com um único).
@@ -79,6 +79,20 @@ export const router = createBrowserRouter([
       <AppShell>
         <Suspense fallback={<RouteFallback />}>
           <AnalisesPage />
+        </Suspense>
+      </AppShell>
+    ),
+    errorElement: <RouteErro />,
+  },
+  // Preview de DEV: aba Consultor na casca visual, sem auth/realtime. Sem sessão
+  // as consultas caem em 401 e a tela fica no estado vazio — que já basta para o
+  // Composer (e o ditado por voz) existirem na página.
+  {
+    path: paths.previewConsultor,
+    element: (
+      <AppShell>
+        <Suspense fallback={<RouteFallback />}>
+          <ConsultorPage />
         </Suspense>
       </AppShell>
     ),

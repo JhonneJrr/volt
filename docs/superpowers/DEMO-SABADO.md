@@ -60,7 +60,55 @@ vez por mount. Se o usuário voltar à aba na fração de segundo em que a respo
 chega, ainda pode ver o snapshot velho. Mitigação de custo zero na demo: **não trocar
 de aba enquanto o "Digitando" estiver na tela.**
 
-### B. VOZ no Consultor — ⏳ NÃO INICIADO
+### B. VOZ no Consultor — 🟡 IMPLEMENTADO NA BRANCH `voz-consultor`, FALTA TESTAR NO CELULAR
+
+> Escrito em 2026-07-31 à noite, ao pausar a sessão. **Nada disso foi para o
+> `master`.** A branch `voz-consultor` está no remoto.
+
+**O que existe:**
+
+- `app/src/features/consultor/useDitado.ts` — Web Speech API (`pt-BR`,
+  `continuous`, resultados parciais), teto de 45s com o microfone aberto,
+  `abort()` no unmount, erro traduzido para o que a pessoa pode fazer. Sem a API
+  no navegador **o botão nem é renderizado**. Contexto inseguro (o dev server
+  HTTP da rede local) tem aviso próprio, em vez de deixar falhar como "bloqueado".
+- `Composer.tsx` — botão de microfone entre o campo e o enviar. A fala entra
+  **depois** do que já estava escrito; quem envia continua sendo o usuário.
+- `index.css` — a onda que sai do botão enquanto escuta (único elemento animado
+  do Consultor, que é calmaria por desenho). Sob movimento reduzido o halo fica
+  parado, sem perder a informação.
+- **`app/vercel.json`: `microphone=()` → `microphone=(self)`.** O header da Fase
+  20 bloqueava a Web Speech API na origem inteira — sem isso o recurso não
+  funciona nem no preview. `(self)` libera só a própria origem; iframe de
+  terceiro continua barrado (e `frame-ancestors 'none'` segue de pé).
+- `/__preview/consultor` (rota de DEV, no padrão das outras 4) + **5 testes**
+  em `app/tests/visual/ditado-voz.spec.ts`: botão ausente sem a API, transcrição
+  colada sem duplicar, parar não apaga, erro vira frase acionável, `aborted` não
+  vira erro, movimento reduzido. **Os 5 passaram.**
+
+**Estado dos portões — leia com atenção:**
+
+| Portão | Quando rodou | Resultado |
+|---|---|---|
+| lint / build / 92 testes | **antes** da rota de preview e dos testes novos | ✅ (lint 34 = baseline) |
+| os 5 testes novos, isolados | depois | ✅ |
+| suíte completa **depois** da rota de preview | **não terminou** (sessão pausada) | ❓ |
+
+**Primeira coisa a fazer ao retomar:** `npm test` inteiro na branch. Só depois
+promover para `master`.
+
+**Ainda por fazer:**
+
+1. Pegar a URL do preview da Vercel (`gh api
+   repos/JhonneJrr/meus-gastos/commits/voz-consultor/status` ou o dashboard) e
+   **testar no Galaxy A57, no Chrome** — é o único jeito de saber se funciona.
+2. ⚠️ **Conferir se as env vars da Vercel valem para o ambiente _Preview_**, não
+   só para Production. Se `VITE_SUPABASE_ANON_KEY`/`VITE_SUPABASE_URL` não
+   estiverem no Preview, o preview sobe mas não conecta no Supabase.
+3. Se o dono for demonstrar a partir de **produção**, a voz precisa ir para o
+   `master` — aí a suíte verde é obrigatória (regra dele: sem teste, não promove).
+
+### B (original). VOZ no Consultor — o combinado
 
 Web Speech API (`webkitSpeechRecognition`, `lang: 'pt-BR'`) no composer do
 Consultor. Fala → vira texto no campo que já existe. **Sem backend, sem custo, sem
