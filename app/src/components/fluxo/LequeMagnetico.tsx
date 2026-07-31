@@ -310,16 +310,18 @@ export function LequeMagnetico({
   }
 
   // O letreiro nasce já preenchido com a ação padrão no instante em que o leque
-  // abre — nunca vazio. Mas `mira === null` tem DOIS significados: antes do
-  // limiar de arrasto é "ainda não arrastou" (soltar dispara a ação padrão, e o
-  // letreiro a promete); depois dele é zona morta ou fora do arco, onde soltar
-  // CANCELA — e o letreiro diz isso, em vez de prometer o que não vai disparar.
+  // abre — nunca vazio. Mas `mira === null` promete a ação padrão SÓ enquanto
+  // soltar de fato a dispararia: depois do limiar de arrasto (zona morta ou
+  // fora do arco) e também com o anel secundário aberto sem arrasto (o caminho
+  // `desistiu` de `aoSoltar`), soltar CANCELA — e o letreiro diz isso, em vez
+  // de prometer o que não vai disparar. `mostrarSecundario` já é estado, então
+  // a troca do letreiro na abertura do anel não custa nenhum setState novo.
   // O tipo é explícito porque o acesso indexado mente sem
   // `noUncheckedIndexedAccess`: com `acoes` vazio (o FAB já se defende disso no
   // `aria-label`), `acaoMirada` é `undefined` e o letreiro simplesmente não abre.
   const listaMirada = mira?.anel === 'secundario' ? acoesSecundarias : acoes;
   const acaoMirada: AcaoLeque | undefined = mira === null ? acoes[0] : listaMirada[mira.indice];
-  const cancelando = arrastando && mira === null;
+  const cancelando = (arrastando || mostrarSecundario) && mira === null;
   const letreiro = cancelando
     ? { rotulo: 'Solte para cancelar', dica: 'nenhuma ação será disparada' }
     : acaoMirada !== undefined

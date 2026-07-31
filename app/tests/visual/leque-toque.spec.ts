@@ -222,10 +222,25 @@ test('o Leme é decoração: sem alvo de ponteiro, sem foco, e o FAB mantém tou
   const centro = { x: caixa!.x + caixa!.width / 2, y: caixa!.y + caixa!.height / 2 };
 
   // Abre o leque com o ponteiro apertado. Ainda sem sair do centro: o letreiro
-  // tem de NASCER preenchido com a ação padrão.
+  // tem de NASCER preenchido com a ação padrão. Esta asserção é a PRIMEIRA
+  // após o down de propósito: com o dedo parado, aos 350ms o anel secundário
+  // abre e o letreiro passa (corretamente) a "Solte para cancelar" — qualquer
+  // asserção lenta antes desta estouraria a janela e viraria flake.
   await page.mouse.move(centro.x, centro.y);
   await page.mouse.down();
+  await expect(page.locator('[data-leme-letreiro]')).toContainText('Novo gasto');
 
+  // Agora mira o CENTRO do setor 1 de 5 (27°), a 104px — dentro do anel
+  // principal (64..170) e acima da zona morta. O letreiro tem de renomear.
+  const rad = (27 * Math.PI) / 180;
+  await page.mouse.move(centro.x - 20, centro.y - 24);
+  await page.mouse.move(centro.x - Math.sin(rad) * 104, centro.y - Math.cos(rad) * 104);
+  await expect(page.locator('[data-leme-letreiro]')).toContainText('Definir orçamento');
+  await expect(page.locator('[data-leme-letreiro]')).toContainText('teto por categoria no mês');
+
+  // As asserções de decoração vêm num estado ESTÁVEL (mira numa fatia: o timer
+  // do anel já não muda nada, porque `arrastou` barra a abertura) — podem ser
+  // lentas sem corrida contra relógio nenhum.
   const leme = page.locator('[data-leme]');
   await expect(leme).toBeVisible();
   expect(await leme.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
@@ -239,15 +254,6 @@ test('o Leme é decoração: sem alvo de ponteiro, sem foco, e o FAB mantém tou
   // Qualquer descendente (path, g, svg…) com tabindex/role reabriria o caminho.
   expect(await page.locator('[data-leme] [tabindex]').count()).toBe(0);
   expect(await page.locator('[data-leme] [role]').count()).toBe(0);
-  await expect(page.locator('[data-leme-letreiro]')).toContainText('Novo gasto');
-
-  // Agora mira o CENTRO do setor 1 de 5 (27°), a 104px — dentro do anel
-  // principal (64..170) e acima da zona morta. O letreiro tem de renomear.
-  const rad = (27 * Math.PI) / 180;
-  await page.mouse.move(centro.x - 20, centro.y - 24);
-  await page.mouse.move(centro.x - Math.sin(rad) * 104, centro.y - Math.cos(rad) * 104);
-  await expect(page.locator('[data-leme-letreiro]')).toContainText('Definir orçamento');
-  await expect(page.locator('[data-leme-letreiro]')).toContainText('teto por categoria no mês');
 
   await page.mouse.up();
   await expect(page.getByRole('dialog')).toBeVisible();
@@ -274,6 +280,40 @@ test('arrasto até a zona morta cancela: o letreiro avisa e soltar não abre nad
   // primeiro ~31px, depois ~50px do centro — dentro da zona morta.
   await page.mouse.move(centro.x - 20, centro.y - 24);
   await page.mouse.move(centro.x - 30, centro.y - 40);
+
+  const letreiro = page.locator('[data-leme-letreiro]');
+  await expect(letreiro).toContainText('Solte para cancelar');
+  await expect(letreiro).not.toContainText('Novo gasto');
+
+  await page.mouse.up();
+  // Folga para qualquer diálogo que fosse abrir por engano já ter montado.
+  await page.waitForTimeout(400);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('segurar parado abre o anel secundário e o letreiro avisa que soltar cancela', async ({
+  page,
+}) => {
+  // Permanência de 350ms sem arrastar abre o anel de fora — e soltar SEM ter
+  // arrastado, com o anel aberto, é desistência (`desistiu` em aoSoltar):
+  // quem segurou estava explorando opções, não pedindo a ação padrão. O
+  // letreiro tem de dizer isso, pela mesma regra do teste da zona morta.
+  await prepararGastos(page, 390);
+
+  const fab = page.getByRole('button', { name: 'Novo gasto', exact: true });
+  const caixa = await fab.boundingBox();
+  expect(caixa).not.toBeNull();
+  const centro = { x: caixa!.x + caixa!.width / 2, y: caixa!.y + caixa!.height / 2 };
+
+  await page.mouse.move(centro.x, centro.y);
+  await page.mouse.down();
+
+  // Espera DETERMINÍSTICA pelo timer de MS_ANEL_SECUNDARIO: quando o anel
+  // abre, as 2 fatias secundárias montam no SVG (5 principais + 2 = 7). Cada
+  // fatia é um <g> filho direto do svg (contar <path> pegaria também os de
+  // dentro dos ícones Lucide). O `expect` re-tenta sozinho — nada de dormir um
+  // número mágico de ms.
+  await expect(page.locator('[data-leme] > svg > g')).toHaveCount(7);
 
   const letreiro = page.locator('[data-leme-letreiro]');
   await expect(letreiro).toContainText('Solte para cancelar');

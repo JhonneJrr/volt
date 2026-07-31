@@ -423,6 +423,18 @@ test('movimento reduzido desliga TODA animação ambiente e o mergulho', async (
   expect(
     (await page.getByTestId('reservatorio').boundingBox())?.height ?? 0,
   ).toBeLessThan(70);
+
+  // O Leme e o letreiro — as duas regras sem camada mais novas do @media do
+  // index.css — só existem com o leque aberto: abre com o ponteiro apertado.
+  const fab = page.getByRole('button', { name: 'Novo gasto', exact: true });
+  const caixaFab = await fab.boundingBox();
+  expect(caixaFab).not.toBeNull();
+  await page.mouse.move(caixaFab!.x + caixaFab!.width / 2, caixaFab!.y + caixaFab!.height / 2);
+  await page.mouse.down();
+  await expect(page.locator('[data-leme]')).toBeVisible();
+  expect(await nomeDaAnimacao('[data-leme]')).toBe('none');
+  expect(await nomeDaAnimacao('[data-leme-letreiro]')).toBe('none');
+  await page.mouse.up();
 });
 
 test('sem overflow horizontal em 320, 390 e 1024 — inclusive com o Leme aberto', async ({
