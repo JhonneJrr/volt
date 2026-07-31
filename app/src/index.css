@@ -43,10 +43,11 @@
   /* Texto */
   --text-primary: #12131c;
   --text-secondary: #565a72;
-  /* Escurecido de #7d8098 para passar WCAG AA (~3.7:1 → ~5:1) em textos
-     pequenos (legendas, ticks de gráfico, hints) sobre o vidro claro, sem
-     perder a hierarquia: continua nitidamente mais claro que --text-secondary. */
-  --text-muted: #666a82;
+  /* Escurecido duas vezes: de #7d8098 para #666a82 (Fase FLUXO) e agora para
+     #5f637b. Sobre o canvas, #666a82 dava 4,70:1 — margem zero, e o véu do
+     mergulho da Maré quebraria o AA. Continua nitidamente mais claro que
+     --text-secondary, então a hierarquia não muda. */
+  --text-muted: #5f637b;
 
   /* Cor de ação/destaque (violeta elétrico) */
   --accent: #6d5efc;
@@ -70,6 +71,32 @@
   --agua-rotulo: #ffffff;
   --agua-rotulo-sombra: 0 1px 6px rgb(23 26 45 / 0.5);
   --agua-brilho: none;
+
+  /* MARÉ — a água ambiente é TINTA BEM DILUÍDA no claro: a leitura vem primeiro */
+  --mare-ceu: linear-gradient(180deg, #f2f4fa 0%, #edf0f8 100%);
+  --mare-agua: linear-gradient(180deg,
+    rgb(109 94 252 / 0.07) 0%, rgb(16 185 129 / 0.06) 34%, rgb(109 94 252 / 0.10) 100%);
+  --mare-agua-alerta: linear-gradient(180deg,
+    rgb(180 83 9 / 0.06) 0%, rgb(180 83 9 / 0.09) 100%);
+  --mare-agua-excedida: linear-gradient(180deg,
+    rgb(190 18 60 / 0.06) 0%, rgb(190 18 60 / 0.09) 100%);
+  /* ALTERADO frente ao mockup (que usa 0.14/0.16): no claro o mergulho escurece
+     um fundo CLARO, ou seja, empurra o contraste na direção errada. 0.07/0.08 é
+     o teto que mantém --text-secondary sobre o canvas acima de 4,5:1. */
+  --mare-agua-funda: linear-gradient(180deg,
+    rgb(87 74 214 / 0.07) 0%, rgb(23 26 45 / 0.08) 100%);
+  --mare-onda-a: rgb(109 94 252 / 0.12);
+  --mare-onda-b: rgb(16 185 129 / 0.09);
+  --mare-bolha: rgb(109 94 252 / 0.20);
+  --boia-reflexo: 0 18px 26px -18px rgb(109 94 252 / 0.38);
+  --num-brilho: none;
+
+  /* Corredores proibidos das bolhas: elas não podem cruzar por baixo de uma
+     superfície com backdrop-filter (o compositor refiltraria a cada quadro).
+     Sem variante escura — é geometria, não cor. */
+  --mare-faixa-topo: 210px; /* top bar 57px + Reservatório expandido 148px */
+  --mare-faixa-base: 76px; /* bottom nav */
+  --mare-faixa-lateral: 0px; /* vira 256px a partir de 1024px (a sidebar) */
 }
 
 .dark {
@@ -116,6 +143,23 @@
   --agua-rotulo: #f4f5fb;
   --agua-rotulo-sombra: 0 1px 8px rgb(0 0 0 / 0.75);
   --agua-brilho: drop-shadow(0 0 14px rgb(167 156 255 / 0.35));
+
+  /* MARÉ — no escuro a água ambiente vira LUZ SUBMERSA. O mergulho aqui
+     ESCURECE o fundo, o que só aumenta o contraste do texto claro: por isso
+     mantém o valor forte do mockup (chega a #070912 opaco no pé). */
+  --mare-ceu: linear-gradient(180deg, #0d1120 0%, #0b0e17 100%);
+  --mare-agua: linear-gradient(180deg,
+    rgb(167 156 255 / 0.10) 0%, rgb(52 211 153 / 0.07) 34%, rgb(167 156 255 / 0.05) 100%);
+  --mare-agua-alerta: linear-gradient(180deg,
+    rgb(251 191 36 / 0.10) 0%, rgb(251 191 36 / 0.06) 100%);
+  --mare-agua-excedida: linear-gradient(180deg,
+    rgb(251 113 133 / 0.10) 0%, rgb(251 113 133 / 0.06) 100%);
+  --mare-agua-funda: linear-gradient(180deg, rgb(13 16 32 / 0.4) 0%, #070912 100%);
+  --mare-onda-a: rgb(167 156 255 / 0.16);
+  --mare-onda-b: rgb(52 211 153 / 0.12);
+  --mare-bolha: rgb(167 156 255 / 0.35);
+  --boia-reflexo: 0 18px 30px -16px rgb(167 156 255 / 0.28);
+  --num-brilho: 0 0 18px rgb(167 156 255 / 0.30);
 }
 
 /* --------------------------------------------------------------------------
@@ -150,6 +194,10 @@
   --shadow-glass: var(--glass-shadow);
   --shadow-glass-lg: var(--glass-shadow-lg);
   --shadow-accent-glow: var(--accent-glow);
+  /* A boia: sombra rasa + o reflexo de refração por baixo do cartão. Única
+     adição ao @theme porque é a única que precisa virar utilitária reusada em
+     muitos componentes (GlassCard, tiles, tablist de Ajustes). */
+  --shadow-boia: var(--glass-shadow-sm), var(--boia-reflexo);
 
   /* Easing de microinterações (duração fica em var() cru, ver seção 3) */
   --ease-glass: cubic-bezier(0.16, 1, 0.3, 1);
@@ -204,7 +252,13 @@
 
   body {
     min-height: 100svh;
-    background: var(--bg-canvas);
+    /* O céu do mar (camada <Mar>, opaca, fixed inset-0) cobre a viewport inteira
+       dentro do AppShell, então os blobs radiais de --bg-canvas ficariam pintados
+       e invisíveis. As três telas FORA do AppShell (LoginPage, DesafioMfa,
+       CompartilharPage) não perdem nada: o <main> delas já pinta `bg-canvas`
+       opaco por cima do body, e os brilhos que elas mostram são divs próprias
+       com `blur-[120px]`, não este gradiente. */
+    background: var(--bg-base);
     background-attachment: fixed;
     background-repeat: no-repeat;
     background-size: cover;
@@ -242,4 +296,121 @@
   0% { opacity: 0; transform: translate(0, 0) scale(0.6); }
   12% { opacity: 1; transform: translate(0, 6px) scale(1); }
   100% { opacity: 0; transform: translate(-45vw, -60vh) scale(0.85); }
+}
+
+/* --------------------------------------------------------------------------
+   5. MARÉ — regras SEM camada.
+   Atenção: `@import "tailwindcss"` põe as utilitárias em `@layer utilities`, e
+   CSS sem camada VENCE qualquer camada. Logo, o que estiver aqui não pode ser
+   desligado por variante do Tailwind (`motion-reduce:animate-none` perderia) —
+   o desligamento de movimento vive no bloco @media do fim desta seção.
+   -------------------------------------------------------------------------- */
+
+/* Números: face display + tabular + o halo submerso (none no claro). */
+.num {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--num-brilho);
+}
+
+/* O véu do mergulho. A opacidade é escrita por `ref` a cada quadro de rolagem;
+   por isso ela nasce AQUI e não numa prop `style` do React — se o React
+   gerenciasse `opacity`, um re-render devolveria o véu a zero no meio do curso. */
+[data-mare-fundo] {
+  position: absolute;
+  inset: 0;
+  background-image: var(--mare-agua-funda);
+  opacity: 0;
+  will-change: opacity;
+}
+
+/* Balanço das boias — só nos StatTile, no máximo 3 por tela. */
+.boia-balanco {
+  animation: flutuar 6s var(--ease-glass) infinite alternate;
+}
+.boia-balanco-2 {
+  animation-duration: 7.5s;
+  animation-delay: -2s;
+}
+.boia-balanco-3 {
+  animation-duration: 8.5s;
+  animation-delay: -4s;
+}
+
+/* Nó da categoria no Fio. A micro-bolha é um ::after, então precisa de CSS —
+   mas o TETO é dado por prop (`data-bolha` só existe nos 3 primeiros itens do
+   primeiro grupo de dia), nunca por seletor global de lista. */
+.no-categoria {
+  position: absolute;
+  left: -19px;
+  top: 50%;
+  margin-top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+}
+.no-categoria[data-bolha]::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0;
+  animation: micro-bolha 3.2s ease-in infinite;
+}
+.no-categoria[data-bolha="1"]::after { animation-delay: 1.1s; }
+.no-categoria[data-bolha="2"]::after { animation-delay: 2.2s; }
+
+/* Entrada do Leme e do letreiro. O `transform` fica no PRÓPRIO elemento fixo
+   (nunca num ancestral do <Mar>, que perderia a viewport como referência). */
+[data-leme] {
+  transform-origin: calc(100% - 44px) calc(100% - 44px);
+  animation: leme-entrar var(--duration-slow) var(--ease-glass) both;
+}
+[data-leme-letreiro] {
+  animation: letreiro-entrar var(--duration-slow) var(--ease-glass) both;
+}
+
+@keyframes subir-bolha {
+  0%   { transform: translateY(0);      opacity: 0; }
+  8%   { opacity: 1; }
+  85%  { opacity: 0.35; }
+  100% { transform: translateY(-60svh); opacity: 0; }
+}
+@keyframes flutuar {
+  from { transform: translateY(0); }
+  to   { transform: translateY(-2px); }
+}
+@keyframes micro-bolha {
+  0%   { transform: translateY(0);     opacity: 0; }
+  15%  { opacity: 0.9; }
+  70%  { opacity: 0.5; }
+  100% { transform: translateY(-18px); opacity: 0; }
+}
+@keyframes leme-entrar {
+  from { transform: scale(0.4); opacity: 0; }
+  to   { transform: scale(1);   opacity: 1; }
+}
+@keyframes letreiro-entrar {
+  from { transform: translateY(8px); opacity: 0; }
+  to   { transform: translateY(0);   opacity: 1; }
+}
+
+/* A partir da sidebar, as bolhas também não passam por baixo dela. */
+@media (min-width: 1024px) {
+  :root { --mare-faixa-lateral: 256px; }
+}
+
+/* Movimento reduzido para o que está SEM camada (o resto usa `motion-reduce:`
+   no próprio elemento). Nada funcional se perde: níveis continuam corretos. */
+@media (prefers-reduced-motion: reduce) {
+  .boia-balanco,
+  .no-categoria[data-bolha]::after,
+  [data-leme],
+  [data-leme-letreiro] {
+    animation: none;
+  }
 }
