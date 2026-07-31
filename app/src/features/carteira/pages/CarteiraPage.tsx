@@ -12,7 +12,6 @@ import {
   acaoRemota,
   comportamentoDeScroll,
   useAberturaPorRota,
-  useMar,
 } from '../../../components/fluxo';
 import { nivelDeProporcao } from '../../../lib/fluxo';
 import { formatBRL, hojeLocalISO } from '../../../lib/format';
@@ -181,10 +180,9 @@ export function CarteiraPage() {
     [saidasMes, entradasMes],
   );
 
-  // O mesmo nível que o Reservatório já mostra. Em Carteira o estado é sempre
-  // `normal` (nivelDeProporcao satura em 1), então o mar não ganha tinta de
-  // alerta — quem qualifica é o rótulo escrito.
-  useMar(nivelAgua);
+  // O nível NÃO é publicado para o Mar: o dono pediu a água de fundo fora
+  // (2026-07-31) — a água que ele gostou é a de dentro do cartão. O Mar fica em
+  // CALMARIA. Para trazer de volta, basta `useMar(nivelAgua)` aqui.
 
   const encerrarGota = useCallback(() => setGotaAtiva(false), []);
   const dispararGota = useCallback(() => {

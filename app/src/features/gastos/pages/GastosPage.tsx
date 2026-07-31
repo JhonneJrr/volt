@@ -13,7 +13,6 @@ import {
   acaoRemota,
   comportamentoDeScroll,
   useAberturaPorRota,
-  useMar,
 } from '../../../components/fluxo';
 import { nivelDeOrcamento } from '../../../lib/fluxo';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
@@ -238,9 +237,11 @@ export function GastosPage() {
     return nivelDeOrcamento(totalMes, limiteTotal);
   }, [orcamentosDoMes, totalMes]);
 
-  // O mesmo NivelAgua que o Reservatório já desenha, publicado para o Mar do
-  // AppShell. Nenhum dado novo, nenhuma consulta nova.
-  useMar(nivelAgua);
+  // O nível NÃO é publicado para o Mar do AppShell: o dono avaliou a água de
+  // fundo em aparelho real (2026-07-31) e pediu para tirá-la — gostou da água
+  // dentro do cartão (o Reservatório, fase FLUXO), não da do fundo. O Mar fica em
+  // CALMARIA, que é o estado padrão do contexto. Para trazer de volta, basta
+  // `useMar(nivelAgua)` aqui; o mecanismo continua inteiro e testado.
 
   // A gota só faz sentido com o Reservatório à vista: sobe a página antes de
   // soltá-la (spec, Parte 3). `useCallback` é obrigatório — `GotaCriacao` tem

@@ -68,7 +68,18 @@ test('o mergulho é opacidade escrita direto no DOM, e satura em 700px', async (
   expect(await fundo.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
 });
 
-test('o nível do mar é transform, nunca height', async ({ page }) => {
+/*
+ * PAUSADO EM 2026-07-31 — a água de FUNDO foi desligada a pedido do dono, que
+ * avaliou em aparelho real e gostou da água de dentro do cartão (o Reservatório,
+ * fase FLUXO), não da do fundo. Nenhuma página chama `useMar`, então o Mar fica
+ * em calmaria e `[data-mare-agua]` não existe.
+ *
+ * Este teste e o dos três estados abaixo NÃO foram apagados de propósito: são a
+ * rede da água de fundo, e o mecanismo (`Mar.tsx`, `marContexto`, tokens) segue
+ * inteiro e compilado. Para religar: `useMar(nivelAgua)` nas páginas e trocar
+ * `test.skip` por `test` aqui.
+ */
+test.skip('o nível do mar é transform, nunca height', async ({ page }) => {
   await prepararGastos(page, 390);
   const agua = page.locator('[data-mare-agua]');
   await expect(agua).toHaveCount(1);
@@ -195,7 +206,9 @@ test('o total do dia é uma pílula de água com texto de alto contraste', async
   expect(fundo).toContain('--positive-soft');
 });
 
-test('o corpo d’água muda de tinta com o estado do orçamento, e o rótulo escrito acompanha', async ({
+// PAUSADO EM 2026-07-31 junto com o teste do `transform` acima — mesma razão,
+// mesmo caminho de volta. Ver o comentário lá.
+test.skip('o corpo d’água muda de tinta com o estado do orçamento, e o rótulo escrito acompanha', async ({
   page,
 }) => {
   // Estado por estado, com o denominador vindo da rede: os mocks reais somam
@@ -400,17 +413,15 @@ test('movimento reduzido desliga TODA animação ambiente e o mergulho', async (
   const nomeDaAnimacao = (seletor: string) =>
     page.locator(seletor).first().evaluate((el) => getComputedStyle(el).animationName);
 
-  // Faixas da superfície do mar, ondas do Reservatório e balanço das boias.
-  expect(await nomeDaAnimacao('[data-mare-superficie] > div')).toBe('none');
+  // Ondas do Reservatório e balanço das boias.
+  //
+  // As faixas da superfície do mar e as bolhas saíram daqui em 2026-07-31: com o
+  // Mar em calmaria (nenhuma página publica nível), `[data-mare-superficie]` e
+  // `[data-mare-bolha]` não são renderizados, e `nomeDaAnimacao` lança em seletor
+  // sem casamento. Se a água de fundo voltar, reponha as duas asserções —
+  // o desligamento delas segue escrito no @media do index.css.
   expect(await nomeDaAnimacao('[data-testid="reservatorio"] div[class*="animate-"]')).toBe('none');
   expect(await nomeDaAnimacao('.boia-balanco')).toBe('none');
-
-  // As bolhas não são renderizadas.
-  const bolhas = page.locator('[data-mare-bolha]');
-  expect(await bolhas.count()).toBeGreaterThan(0);
-  for (let i = 0; i < (await bolhas.count()); i += 1) {
-    expect(await bolhas.nth(i).evaluate((el) => getComputedStyle(el).display)).toBe('none');
-  }
 
   // O listener do mergulho nem foi registrado: rolar não acende o véu.
   await page.evaluate(() => window.scrollTo(0, 900));
