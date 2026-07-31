@@ -16,6 +16,7 @@ import { AddContaDialog } from '../components/AddContaDialog';
 import { AddCategoriaDialog } from '../components/AddCategoriaDialog';
 import { ExcluirDialog } from '../components/ExcluirDialog';
 import { SegurancaCard } from '../components/SegurancaCard';
+import { SessaoCard } from '../components/SessaoCard';
 
 const TIPO_CONTA_LABEL: Record<Conta['tipo'], string> = {
   carteira: 'Carteira',
@@ -303,7 +304,10 @@ export function AjustesPage() {
       </div>
 
       {aba === 'seguranca' ? (
-        <SegurancaCard />
+        <div className="flex flex-col gap-6">
+          <SegurancaCard />
+          <SessaoCard />
+        </div>
       ) : loading ? (
         <LoadingSkeleton />
       ) : aba === 'contas' ? (
