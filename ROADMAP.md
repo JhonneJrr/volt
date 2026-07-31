@@ -411,13 +411,55 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       o header compacto (limitação herdada do FLUXO). O **feixe direcional do
       Leme** entra como **cancelado**, não adiado: com fatias sólidas que se
       pintam inteiras, ele perdeu a razão de existir.
-    - ⚠️ **Pendente do dono antes de publicar:** conferir no celular real
-      (mira do Leme = disparo; toque seco sem abrir o calendário sozinho;
-      Reservatório sem tremor ao rolar devagar; mergulho sem engasgo) e
-      aprovar o push — os commits da fase estão locais em `master`, e todo
-      push publica. `docs/superpowers/CONTINUAR-AQUI.md` segue como handoff
-      até essa aprovação.
+    - ✅ **PUBLICADA em 2026-07-31** (`f7721fe..64a0e18`, 31 commits, CI verde).
+      O dono conferiu em aparelho real (Galaxy A57) **antes** do push, e o teste
+      dele achou dois defeitos que o emulado não pegou — ambos corrigidos e
+      publicados junto:
+        - o rótulo do nível passava **por baixo** do botão "Adicionar" no
+          Reservatório (`absolute` sem teto de largura, contra um botão `z-[6]`).
+          Regressão da placa de contraste da Tarefa 4; a revisão mediu o rótulo
+          contra a largura do cartão, sem descontar o botão, e classificou como
+          risco teórico. Agora tem `max-w-[calc(100%-140px)]` e **teste** a 320 e
+          390px — não havia nenhum cobrindo colisão DENTRO de um cartão (o de
+          overflow só mede a página estourando para os lados).
+        - em Ajustes, "Nova conta"/"Nova" sobrepunham o título em tela estreita:
+          linha `justify-between` sem `flex-wrap` e bloco de texto sem `min-w-0`.
+    - 🐛 **Achado fora do escopo, corrigido e aplicado:** as categorias semeadas
+      no cadastro estavam com os acentos corrompidos no banco ("Alimenta__o",
+      "Sa_de", "Sal_rio" com U+FFFD). O Postgres é UTF-8 e não aceitaria bytes
+      inválidos — o que estava gravado era o próprio caractere de substituição,
+      ou seja, o SQL foi decodificado errado **antes** do insert quando a
+      migration original foi aplicada. Migration **0018** reescreve o gatilho com
+      escape Unicode (`U&'Alimenta\00E7\00E3o'`, ASCII no arquivo) e repara as
+      linhas existentes; 6 testes em Postgres real (PGlite). Aplicada em produção:
+      3 linhas reparadas, 0 categorias restantes com U+FFFD.
     ← **última entrega (2026-07-31)**
+
+**Higiene sugerida pela revisão final, nenhuma bloqueante** (em ordem de retorno
+por linha escrita):
+  1. **Tripwire de "nível é dado ou não existe"** — teste `unit` (Node puro, sem
+     browser, sem sessão) que lê `AjustesPage`/`AnalisesPage`/`ConsultorPage` e
+     afirma que nenhuma casa `/\buseMar\b|\bReservatorio\b|nivelDe/`. Hoje isso é
+     só um grep de relatório: se alguém puser `useMar` em Ajustes, nada fica
+     vermelho. ~15 linhas. É tripwire de texto — um alias passaria.
+  2. **Fio da Carteira sem cobertura** — o pedaço com valor é asserir a AUSÊNCIA
+     de `[data-pilula-dia]` e o nó de entrada igual ao `--positive` computado.
+  3. **Flake possível** em `leque-toque.spec.ts`: a asserção do letreiro inicial
+     vive na janela de 350ms do anel secundário. Falha de forma ruidosa (nunca
+     falso verde). Conserto: usar a página de Ajustes, que monta o leque **sem**
+     `acoesSecundarias` — sem timer —, ou `page.clock`.
+  4. Nomes/comentários desatualizados e o token órfão `--bg-canvas` (a utilitária
+     `bg-canvas` aponta para `--bg-base`, não para ele — armadilha de nome).
+
+**Em aberto para decisão do dono, sem urgência:**
+  - O **céu em gradiente e o escurecer ao rolar** continuam (só a água de fundo
+    saiu). Se incomodarem, o passo é desmontar o `<Mar>` do `AppShell` e devolver
+    o `body` a `--bg-canvas` — mais invasivo, e **muda as medições de contraste**.
+  - **Carteira: o mar ficaria igual a 30% e a 100%** — `nivelDeProporcao` satura
+    em 1. Hoje é inócuo (a água de fundo está desligada), mas volta se ela voltar.
+  - **Margem AA de 0,28** no pior par do escuro, com `text-muted` em 80 usos.
+  - **`/ajustes` sem rota de preview** segue como buraco estrutural de QA visual —
+    a tela só foi vista por olho humano/MCP, nunca pela suíte.
 
 **Depois da MARÉ, a fila volta a ser:** Consultor Fase 6 (diagnóstico de saúde
 financeira), Qualidade Fase 23 (recuperação de senha) ou o que o dono escolher —
