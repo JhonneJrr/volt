@@ -66,8 +66,12 @@ function mesmoNivel(a: NivelAgua | null, b: NivelAgua | null): boolean {
 export function MarProvider({ children }: { children: ReactNode }) {
   const [nivel, definirEstado] = useState<NivelAgua | null>(null);
 
-  // Ignora publicação equivalente: sem isto, uma página que recalcula o nível a
-  // cada render poderia realimentar o provider indefinidamente.
+  // Ignora publicação EQUIVALENTE: republicar um nível numericamente igual não
+  // troca o estado, então não re-renderiza ninguém. Este guarda sozinho NÃO
+  // impede realimentação — ele compara contra o estado atual, e a sequência
+  // `null` (do cleanup) → objeto novo escapa dele nas duas comparações. Quem
+  // fecha o laço é a lista de dependências por campo do `useMar`; ver o
+  // comentário em `marContexto.ts`.
   const definirNivel = useCallback((proximo: NivelAgua | null) => {
     definirEstado((atual) => (mesmoNivel(atual, proximo) ? atual : proximo));
   }, []);
@@ -93,21 +97,25 @@ export function Mar() {
     // Movimento reduzido: o listener nem é registrado, e o véu fica em 0 para
     // sempre (a opacidade inicial vem do CSS, não de prop do React).
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let aguardandoQuadro = false;
+    let quadro = 0;
     const aoRolar = () => {
-      if (aguardandoQuadro) return;
-      aguardandoQuadro = true;
-      window.requestAnimationFrame(() => {
+      if (quadro !== 0) return;
+      quadro = window.requestAnimationFrame(() => {
         // NUNCA setState aqui: este componente vive no AppShell, e um setState
         // por quadro de rolagem re-renderizaria a árvore inteira a 60 Hz.
         const el = fundo.current;
         if (el) el.style.opacity = String(Math.min(1, window.scrollY / CURSO_MERGULHO));
-        aguardandoQuadro = false;
+        quadro = 0;
       });
     };
     aoRolar();
     window.addEventListener('scroll', aoRolar, { passive: true });
-    return () => window.removeEventListener('scroll', aoRolar);
+    return () => {
+      window.removeEventListener('scroll', aoRolar);
+      // Sem isto, um quadro já agendado ainda rodaria depois do desmonte e
+      // escreveria num elemento órfão.
+      if (quadro !== 0) window.cancelAnimationFrame(quadro);
+    };
   }, []);
 
   // Calmaria: sem denominador real não há linha d'água nenhuma. Não é um mar em

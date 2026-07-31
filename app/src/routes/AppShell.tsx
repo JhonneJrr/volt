@@ -130,7 +130,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         {/* Conteúdo */}
-        <main className="relative z-10 min-w-0 flex-1 px-4 pb-[calc(7rem_+_env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:pb-10 lg:pt-8">
+        {/*
+          `relative` SEM z-index: basta para pintar acima do Mar (que é
+          `fixed z-0`), porque ambos caem no mesmo grupo de pintura e o <main>
+          vem depois em ordem de árvore. Um z-index numérico aqui criaria
+          CONTEXTO DE EMPILHAMENTO e clamparia tudo que é filho do <main> —
+          inclusive o diálogo `fixed z-50` e o véu do leque `z-40`, que ficariam
+          por baixo da bottom nav `fixed z-30`, irmã do <main>. Ver o teste
+          "a barra de navegação não sobe por cima do diálogo aberto".
+        */}
+        <main className="relative min-w-0 flex-1 px-4 pb-[calc(7rem_+_env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:pb-10 lg:pt-8">
           <div className="mx-auto w-full max-w-5xl">{children}</div>
         </main>
 

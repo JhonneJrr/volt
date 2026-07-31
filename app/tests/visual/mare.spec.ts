@@ -9,6 +9,12 @@ test('o Mar não contribui um pixel para a altura do documento', async ({ page }
   // `scrollY` — a própria entrada do `useRespiro` — e o header oscila para sempre.
   await prepararGastos(page, 390);
   await expect(page.locator('[data-mare]')).toHaveCount(1);
+  // A variação de altura medida abaixo é necessária, mas não suficiente: um Mar
+  // NO fluxo com altura constante passaria nela. É `fixed` que garante os 0px
+  // de contribuição, então isso é asserido diretamente.
+  expect(
+    await page.locator('[data-mare]').evaluate((el) => getComputedStyle(el).position),
+  ).toBe('fixed');
 
   const alturas: number[] = [];
   for (const y of [0, 60, 120, 400]) {
@@ -82,4 +88,47 @@ test('o Mar não captura ponteiro nenhum', async ({ page }) => {
   expect(
     await page.locator('[data-mare]').evaluate((el) => getComputedStyle(el).pointerEvents),
   ).toBe('none');
+});
+
+test('a barra de navegação não sobe por cima do diálogo aberto', async ({ page }) => {
+  // Regressão do `z-10` no <main>. `position: relative` + `z-index` numérico
+  // cria CONTEXTO DE EMPILHAMENTO: tudo dentro do <main> passa a ser clampado
+  // nesse nível, e os irmãos do <main> no contexto raiz — a bottom nav `fixed
+  // z-30` — pintam por cima do diálogo `fixed z-50`, que é filho do <main>.
+  // Como o hit-testing segue a ordem de pintura, um toque na faixa da nav com o
+  // diálogo aberto NAVEGA de aba em vez de agir no diálogo. O <main> precisa
+  // pintar acima do Mar sem criar contexto — ou seja, `relative` sem z-index.
+  await prepararGastos(page, 390);
+
+  // Caminho de teclado: determinístico, sem gesto e sem depender do escudo.
+  await page.getByRole('button', { name: 'Novo gasto', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+
+  // A bottom nav é `lg:hidden`; a da sidebar fica dentro de um <aside> `hidden`.
+  const nav = page.locator('nav[aria-label="Navegação principal"]:visible');
+  await expect(nav).toHaveCount(1);
+  const alvo = nav.getByRole('link', { name: 'Metas' });
+  const caixa = await alvo.boundingBox();
+  expect(caixa, 'a bottom nav sumiu — o teste perdeu o alvo').not.toBeNull();
+
+  const quem = await page.evaluate(
+    ({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      if (!el) return { achou: false, naNav: false, noDialogo: false, desc: '(nada)' };
+      return {
+        achou: true,
+        naNav: Boolean(el.closest('nav[aria-label="Navegação principal"]')),
+        noDialogo: Boolean(el.closest('[role="presentation"]')),
+        desc: `${el.tagName.toLowerCase()}[${el.getAttribute('class') ?? ''}]`,
+      };
+    },
+    { x: caixa!.x + caixa!.width / 2, y: caixa!.y + caixa!.height / 2 },
+  );
+
+  expect(quem.achou).toBe(true);
+  expect(quem.naNav, `a nav está por cima do diálogo — quem respondeu: ${quem.desc}`).toBe(false);
+  // Âncora positiva: sem ela, "não é a nav" também passaria se o ponto caísse no
+  // vazio e o teste deixaria de exercitar o empilhamento.
+  expect(quem.noDialogo, `o ponto não caiu no diálogo — quem respondeu: ${quem.desc}`).toBe(true);
 });
