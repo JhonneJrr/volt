@@ -229,8 +229,16 @@ test('o Leme é decoração: sem alvo de ponteiro, sem foco, e o FAB mantém tou
   const leme = page.locator('[data-leme]');
   await expect(leme).toBeVisible();
   expect(await leme.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
-  expect(await page.locator('[data-leme] path[tabindex]').count()).toBe(0);
-  expect(await page.locator('[data-leme] path[role]').count()).toBe(0);
+  // `pointer-events` é herdado: aferir também num setor, não só no contêiner.
+  expect(
+    await page
+      .locator('[data-leme] path')
+      .first()
+      .evaluate((el) => getComputedStyle(el).pointerEvents),
+  ).toBe('none');
+  // Qualquer descendente (path, g, svg…) com tabindex/role reabriria o caminho.
+  expect(await page.locator('[data-leme] [tabindex]').count()).toBe(0);
+  expect(await page.locator('[data-leme] [role]').count()).toBe(0);
   await expect(page.locator('[data-leme-letreiro]')).toContainText('Novo gasto');
 
   // Agora mira o CENTRO do setor 1 de 5 (27°), a 104px — dentro do anel
@@ -243,4 +251,36 @@ test('o Leme é decoração: sem alvo de ponteiro, sem foco, e o FAB mantém tou
 
   await page.mouse.up();
   await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('arrasto até a zona morta cancela: o letreiro avisa e soltar não abre nada', async ({
+  page,
+}) => {
+  // A faixa 12..64px (entre LIMIAR_ARRASTO e DISTANCIA_MINIMA) virou
+  // cancelamento quando a zona morta cresceu para casar com o buraco do disco
+  // (Tarefa 1) — e não tinha nenhum teste. O letreiro tem de dizer a verdade
+  // nesse estado: prometer a ação padrão aqui seria mentira, porque soltar
+  // não dispara nada.
+  await prepararGastos(page, 390);
+
+  const fab = page.getByRole('button', { name: 'Novo gasto', exact: true });
+  const caixa = await fab.boundingBox();
+  expect(caixa).not.toBeNull();
+  const centro = { x: caixa!.x + caixa!.width / 2, y: caixa!.y + caixa!.height / 2 };
+
+  await page.mouse.move(centro.x, centro.y);
+  await page.mouse.down();
+  // Passa do limiar de arrasto (12px) mas fica aquém da zona viva (64px):
+  // primeiro ~31px, depois ~50px do centro — dentro da zona morta.
+  await page.mouse.move(centro.x - 20, centro.y - 24);
+  await page.mouse.move(centro.x - 30, centro.y - 40);
+
+  const letreiro = page.locator('[data-leme-letreiro]');
+  await expect(letreiro).toContainText('Solte para cancelar');
+  await expect(letreiro).not.toContainText('Novo gasto');
+
+  await page.mouse.up();
+  // Folga para qualquer diálogo que fosse abrir por engano já ter montado.
+  await page.waitForTimeout(400);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

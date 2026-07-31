@@ -201,6 +201,12 @@ export function LequeMagnetico({
   const [aberto, definirAberto] = useState(false);
   const [mostrarSecundario, definirMostrarSecundario] = useState(false);
   const [mira, definirMira] = useState<Mira | null>(null);
+  // Espelho de EXIBIÇÃO de `arrastou.current`, só para o letreiro: o ref não
+  // re-renderiza, e o letreiro precisa distinguir "ainda não arrastou" (promete
+  // a ação padrão) de "arrastou para a zona morta / fora do arco" (soltar
+  // cancela). A decisão de disparo em `aoSoltar` continua no ref — depender do
+  // estado criaria uma corrida entre o `pointerup` e o commit do React.
+  const [arrastando, definirArrastando] = useState(false);
   const arrastou = useRef(false);
   const origem = useRef({ x: 0, y: 0 });
   const centro = useRef({ x: 0, y: 0 });
@@ -227,6 +233,7 @@ export function LequeMagnetico({
     definirAberto(false);
     definirMostrarSecundario(false);
     definirMira(null);
+    definirArrastando(false);
     arrastou.current = false;
   }
 
@@ -249,7 +256,12 @@ export function LequeMagnetico({
     if (!aberto) return;
     const dx = e.clientX - origem.current.x;
     const dy = e.clientY - origem.current.y;
-    if (!arrastou.current && Math.hypot(dx, dy) > LIMIAR_ARRASTO) arrastou.current = true;
+    if (!arrastou.current && Math.hypot(dx, dy) > LIMIAR_ARRASTO) {
+      arrastou.current = true;
+      // Um ÚNICO setState por gesto, aqui na travessia do limiar — nunca por
+      // quadro de `pointermove` (seria re-render a 60 Hz).
+      definirArrastando(true);
+    }
     if (!arrastou.current) return;
     const vx = e.clientX - centro.current.x;
     const vy = e.clientY - centro.current.y;
@@ -298,12 +310,21 @@ export function LequeMagnetico({
   }
 
   // O letreiro nasce já preenchido com a ação padrão no instante em que o leque
-  // abre — nunca vazio. `mira === null` é o estado "ainda não arrastou".
+  // abre — nunca vazio. Mas `mira === null` tem DOIS significados: antes do
+  // limiar de arrasto é "ainda não arrastou" (soltar dispara a ação padrão, e o
+  // letreiro a promete); depois dele é zona morta ou fora do arco, onde soltar
+  // CANCELA — e o letreiro diz isso, em vez de prometer o que não vai disparar.
   // O tipo é explícito porque o acesso indexado mente sem
   // `noUncheckedIndexedAccess`: com `acoes` vazio (o FAB já se defende disso no
   // `aria-label`), `acaoMirada` é `undefined` e o letreiro simplesmente não abre.
   const listaMirada = mira?.anel === 'secundario' ? acoesSecundarias : acoes;
   const acaoMirada: AcaoLeque | undefined = mira === null ? acoes[0] : listaMirada[mira.indice];
+  const cancelando = arrastando && mira === null;
+  const letreiro = cancelando
+    ? { rotulo: 'Solte para cancelar', dica: 'nenhuma ação será disparada' }
+    : acaoMirada !== undefined
+      ? { rotulo: acaoMirada.rotulo, dica: acaoMirada.dica }
+      : null;
 
   return (
     <>
@@ -314,7 +335,7 @@ export function LequeMagnetico({
         />
       ) : null}
 
-      {aberto && acaoMirada !== undefined ? (
+      {aberto && letreiro !== null ? (
         <div
           aria-hidden
           data-leme-letreiro
@@ -333,10 +354,10 @@ export function LequeMagnetico({
             `aria-label` do FAB e pelas telas de origem.
           */}
           <p className="num text-xl font-bold leading-tight tracking-tight text-text-primary">
-            {acaoMirada.rotulo}
+            {letreiro.rotulo}
           </p>
           <p className="mt-0.5 text-[0.72rem] font-semibold text-text-secondary">
-            {acaoMirada.dica}
+            {letreiro.dica}
           </p>
         </div>
       ) : null}
