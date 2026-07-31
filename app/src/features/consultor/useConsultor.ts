@@ -151,17 +151,46 @@ export function useConsultor(): UseConsultor {
   ]);
 
   // ── Persistência (best-effort, não bloqueia a UI) ────────────────────────
-  const persistir = useCallback((msg: ChatMessage) => {
-    const convId = conversaIdRef.current;
-    if (!convId || msg.role === 'aviso') return;
-    void inserirMensagem({
-      id: msg.id,
-      conversa_id: convId,
-      papel: msg.role,
-      conteudo: msg.content,
-      propostas: propostasDe(msg),
-    }).catch(() => undefined);
-  }, []);
+  const persistir = useCallback(
+    (msg: ChatMessage) => {
+      const convId = conversaIdRef.current;
+      if (!convId || msg.role === 'aviso') return;
+      void inserirMensagem({
+        id: msg.id,
+        conversa_id: convId,
+        papel: msg.role,
+        conteudo: msg.content,
+        propostas: propostasDe(msg),
+      })
+        .then(() => {
+          /*
+           * A RESPOSTA SUMIA ATÉ FECHAR E REABRIR O APP (medido em 2026-07-31).
+           *
+           * As abas são rotas irmãs sob o mesmo `<Outlet/>`: trocar de aba
+           * DESMONTA o ConsultorPage e mata esta instância do hook. Como
+           * `enviar()` não tem AbortController, a requisição continua órfã — e
+           * o loop agêntico chega a 5 idas ao modelo, sem streaming, então
+           * passar de 30s é comum. Quando a resposta chega, este `persistir`
+           * ainda roda (refs sobrevivem ao unmount) e a mensagem VAI para o
+           * banco, mas os `setState` batem num componente que não existe mais.
+           *
+           * E nada avisava a UI depois: `useRealtimeSync` assina contas,
+           * categorias, transações, orçamentos, metas e aportes — `mensagens`
+           * não está na lista. O `carregadoRef` então fazia o mount seguinte
+           * aplicar o snapshot velho UMA vez e travar. Só um fechar/reabrir de
+           * verdade destruía o QueryClient em memória e forçava busca fria.
+           *
+           * Esta invalidação é o que faltava: ela dispara já no closure órfão,
+           * então o refetch começa antes de o usuário voltar para a aba.
+           */
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.mensagens.lista(convId),
+          });
+        })
+        .catch(() => undefined);
+    },
+    [queryClient],
+  );
 
   /** Garante uma conversa ativa (cria lazy no 1º envio) e devolve o id. */
   const garantirConversa = useCallback(async (): Promise<string | null> => {
