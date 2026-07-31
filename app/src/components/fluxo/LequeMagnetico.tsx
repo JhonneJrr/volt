@@ -45,6 +45,65 @@ const MS_ESCUDO_CLIQUE = 400;
 type Mira = { anel: 'principal' | 'secundario'; indice: number };
 
 /**
+ * Escudo contra o "clique fantasma" — estado de MÓDULO, de propósito.
+ *
+ * `preventDefault()` no `pointerdown` suprime os eventos de mouse de
+ * compatibilidade, mas a spec de Pointer Events EXCLUI `click` dessa supressão.
+ * O `click` do ponteiro é despachado depois do `pointerup` e seu alvo é
+ * decidido por hit-test na posição do dedo NO MOMENTO do despacho — quando o
+ * diálogo que acabamos de abrir já montou debaixo do dedo. Medido: um toque no
+ * FAB dispara `click detail=1` com alvo `<input type=date>`, e o Android abre o
+ * calendário. O escudo intercepta esse clique na fase de CAPTURA do `document`,
+ * antes da delegação do React (que escuta no container da raiz, mais abaixo na
+ * árvore), e o descarta.
+ *
+ * Por que fora do componente: toda `acaoRemota` NAVEGA, e a navegação desmonta
+ * o leque de origem. Enquanto este estado morava em `useRef`, o cleanup de
+ * desmontagem removia o ouvinte — e o fantasma chegava desprotegido na página
+ * de destino, que acabara de montar um diálogo por `useAberturaPorRota`. Ou
+ * seja: a proteção dependia de o `click` vencer uma corrida contra o commit do
+ * React. Medido no Chromium: escudo armado em t=230ms, desmonte em t=287ms,
+ * clique em t=382ms passando direto. No escopo do módulo o escudo sobrevive ao
+ * desmonte, e quem garante a limpeza é o próprio timeout de
+ * `MS_ESCUDO_CLIQUE` — que não depende de componente nenhum estar montado.
+ *
+ * É seguro haver um só par por documento: existe no máximo um gesto de leque
+ * em andamento (o `pointerup` de um gesto sempre precede o `pointerdown` do
+ * seguinte), e `armarEscudo` desarma antes de armar.
+ */
+let escudoAtivo: ((evento: MouseEvent) => void) | null = null;
+let timerEscudo: number | null = null;
+
+function desarmarEscudo() {
+  if (escudoAtivo !== null) {
+    document.removeEventListener('click', escudoAtivo, true);
+    escudoAtivo = null;
+  }
+  if (timerEscudo !== null) {
+    window.clearTimeout(timerEscudo);
+    timerEscudo = null;
+  }
+}
+
+/**
+ * Arma o escudo para o próximo `click`.
+ *
+ * Só é chamado no caminho de PONTEIRO: teclado e leitor de tela ativam via
+ * `click` com `detail === 0` sem nenhum `pointerup`, então nunca encostam nele.
+ */
+function armarEscudo() {
+  desarmarEscudo();
+  const engolir = (evento: MouseEvent) => {
+    evento.preventDefault();
+    evento.stopPropagation();
+    desarmarEscudo();
+  };
+  escudoAtivo = engolir;
+  document.addEventListener('click', engolir, { capture: true, once: true });
+  timerEscudo = window.setTimeout(desarmarEscudo, MS_ESCUDO_CLIQUE);
+}
+
+/**
  * Uma bolha do leque.
  *
  * A âncora é derivada do CENTRO REAL do FAB — que é o mesmo ponto que
@@ -125,61 +184,18 @@ export function LequeMagnetico({
   const centro = useRef({ x: 0, y: 0 });
   const timerSecundario = useRef<number | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
-  const escudo = useRef<((evento: MouseEvent) => void) | null>(null);
-  const timerEscudo = useRef<number | null>(null);
 
   // O cross-tab desmonta esta página a qualquer momento (é o próprio botão
   // que navega); sem isto, um gesto em andamento deixa um timeout pendente
-  // tentando `setState` num componente já desmontado — ou, pior, um escudo
-  // de clique pendurado no `document` depois que o leque já foi embora.
+  // tentando `setState` num componente já desmontado. O escudo de clique NÃO
+  // entra aqui de propósito — ele precisa justamente sobreviver ao desmonte
+  // (ver o bloco no escopo do módulo); quem o limpa é o timeout dele.
   useEffect(
     () => () => {
       if (timerSecundario.current !== null) window.clearTimeout(timerSecundario.current);
-      if (timerEscudo.current !== null) window.clearTimeout(timerEscudo.current);
-      if (escudo.current !== null) document.removeEventListener('click', escudo.current, true);
     },
     [],
   );
-
-  function desarmarEscudo() {
-    if (escudo.current !== null) {
-      document.removeEventListener('click', escudo.current, true);
-      escudo.current = null;
-    }
-    if (timerEscudo.current !== null) {
-      window.clearTimeout(timerEscudo.current);
-      timerEscudo.current = null;
-    }
-  }
-
-  /**
-   * Escudo contra o "clique fantasma".
-   *
-   * `preventDefault()` no `pointerdown` suprime os eventos de mouse de
-   * compatibilidade — mas a spec de Pointer Events EXCLUI `click` dessa
-   * supressão. O `click` do toque é despachado depois do `pointerup` e seu
-   * alvo é decidido por hit-test na posição do dedo NO MOMENTO do despacho —
-   * quando o diálogo que acabamos de abrir já montou debaixo do dedo. Medido:
-   * um toque no FAB dispara `click detail=1` com alvo `<input type=date>`, e o
-   * Android abre o calendário.
-   *
-   * O escudo intercepta esse clique na fase de CAPTURA do `document`, antes da
-   * delegação do React (que escuta no container da raiz, mais abaixo na
-   * árvore), e o descarta. Ele só se arma no caminho de PONTEIRO: teclado e
-   * leitor de tela ativam via `click` com `detail === 0` sem nenhum
-   * `pointerup`, então nunca encostam nele.
-   */
-  function armarEscudo() {
-    desarmarEscudo();
-    const engolir = (evento: MouseEvent) => {
-      evento.preventDefault();
-      evento.stopPropagation();
-      desarmarEscudo();
-    };
-    escudo.current = engolir;
-    document.addEventListener('click', engolir, { capture: true, once: true });
-    timerEscudo.current = window.setTimeout(desarmarEscudo, MS_ESCUDO_CLIQUE);
-  }
 
   function limpar() {
     if (timerSecundario.current !== null) {

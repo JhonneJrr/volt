@@ -106,31 +106,27 @@ test('o caminho de teclado continua imune ao escudo', async ({ page }) => {
 
 test('seleção por arrasto no leque também não deixa clique fantasma', async ({ page }) => {
   // O arrasto termina no mesmo `pointerup` do toque seco, então depende do
-  // mesmo escudo — e aqui o dedo solta LONGE do FAB, sobre o conteúdo da
+  // mesmo escudo — e aqui o ponteiro solta LONGE do FAB, sobre o conteúdo da
   // lista, onde um clique fantasma editaria um gasto qualquer.
   //
-  // `page.touchscreen` só sabe dar `tap`, e `dispatchEvent` cria eventos
-  // sintéticos (que o navegador não acompanha com o `click` de
-  // compatibilidade — justamente o que queremos observar). Por isso o gesto
-  // vai por CDP: são eventos de toque de verdade, com a síntese de clique do
-  // Chromium no fim.
+  // Por que MOUSE e não toque: medido no Chromium, um arrasto de TOQUE não
+  // gera clique de compatibilidade nenhum (a síntese é suprimida quando o
+  // dedo passa da folga de toque), então um teste de arrasto por toque
+  // passaria vazio, sem exercitar o escudo. O arrasto de mouse gera o clique
+  // de verdade — `click detail=1` — e é o instrumento certo para este caminho.
   await prepararGastos(page, 390);
   await espionarCliques(page);
 
   const fab = await centroDo(page, 'Novo gasto');
-  const cdp = await page.context().newCDPSession(page);
-  const toque = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
-    });
-
-  // Sobe na vertical a partir do FAB: é a fatia da ação padrão no arco.
-  const alvo = { x: fab.x, y: fab.y - 104 };
-  await toque('touchStart', fab.x, fab.y);
-  await toque('touchMove', fab.x, fab.y - 40);
-  await toque('touchMove', alvo.x, alvo.y);
-  await toque('touchEnd', alvo.x, alvo.y);
+  // Fatia 1 de 5 (22,5°) = "Definir orçamento", ação LOCAL: abre diálogo aqui
+  // mesmo, sem navegar, que é o cenário deste teste.
+  const rad = (22.5 * Math.PI) / 180;
+  const alvo = { x: fab.x - Math.sin(rad) * 104, y: fab.y - Math.cos(rad) * 104 };
+  await page.mouse.move(fab.x, fab.y);
+  await page.mouse.down();
+  await page.mouse.move(fab.x - 8, fab.y - 20);
+  await page.mouse.move(alvo.x, alvo.y);
+  await page.mouse.up();
 
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.waitForTimeout(600);
@@ -138,4 +134,72 @@ test('seleção por arrasto no leque também não deixa clique fantasma', async 
     await cliquesEntregues(page),
     'clique fantasma entregue a algum alvo depois do arrasto',
   ).toEqual([]);
+});
+
+test('o escudo sobrevive ao desmonte do cross-tab (ação remota)', async ({ page }) => {
+  // Regressão da rodada 2. Toda `acaoRemota` NAVEGA, e a navegação desmonta o
+  // leque de origem. Enquanto o escudo morava num `useRef`, o cleanup de
+  // desmontagem o removia — e o clique fantasma chegava desprotegido na página
+  // de destino, que acabara de montar um diálogo por `useAberturaPorRota`.
+  //
+  // O clique-sonda é disparado DE DENTRO da página, por `setTimeout` ancorado
+  // no próprio `pointerup`: assim a janela testada não depende da latência de
+  // ida e volta do Playwright. 250ms cai depois do desmonte (medido em ~57 a
+  // ~111ms) e antes dos 400ms em que o escudo expira sozinho.
+  await prepararGastos(page, 390);
+
+  await page.evaluate(() => {
+    const janela = window as unknown as { __sonda: { desmontou: boolean; chegou: boolean } };
+    janela.__sonda = { desmontou: false, chegou: false };
+    document.addEventListener('click', () => {
+      janela.__sonda.chegou = true;
+    });
+    const obs = new MutationObserver(() => {
+      if (!document.querySelector('button[aria-label="Novo gasto"]')) {
+        janela.__sonda.desmontou = true;
+        obs.disconnect();
+      }
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+
+    document.addEventListener(
+      'pointerup',
+      () => {
+        window.setTimeout(() => {
+          const alvo = document.elementFromPoint(200, 400) ?? document.body;
+          alvo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        }, 250);
+      },
+      { capture: true, once: true },
+    );
+  });
+
+  // Arrasto de toque até a fatia 2 de 5 (45°) = "Nova movimentação", REMOTA.
+  const fab = await centroDo(page, 'Novo gasto');
+  const cdp = await page.context().newCDPSession(page);
+  const toque = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    });
+  const rad = (45 * Math.PI) / 180;
+  const alvo = { x: fab.x - Math.sin(rad) * 104, y: fab.y - Math.cos(rad) * 104 };
+  await toque('touchStart', fab.x, fab.y);
+  await toque('touchMove', fab.x - 20, fab.y - 20);
+  await toque('touchMove', alvo.x, alvo.y);
+  await toque('touchEnd', alvo.x, alvo.y);
+
+  await page.waitForTimeout(1000);
+  const sonda = await page.evaluate(
+    () => (window as unknown as { __sonda: { desmontou: boolean; chegou: boolean } }).__sonda,
+  );
+
+  // A ação remota de fato navegou (o preview é sem sessão, então a rota
+  // protegida de destino redireciona para o login — o que importa aqui é que a
+  // navegação aconteceu e desmontou o leque).
+  expect(page.url(), 'a ação remota não navegou — o arrasto errou a fatia').not.toContain(
+    '__preview',
+  );
+  expect(sonda.desmontou, 'o leque não desmontou; o teste não exercitou o cross-tab').toBe(true);
+  expect(sonda.chegou, 'o clique fantasma passou depois do desmonte').toBe(false);
 });

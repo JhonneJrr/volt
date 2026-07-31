@@ -30,8 +30,12 @@ export type ReservatorioProps = {
  */
 const ALTURA_RESERVADA = 164;
 
-/** Reserva do slot `children`: 10px de `margin-top` + 44px de altura fixa. */
-const ALTURA_RESERVADA_CHILDREN = 54;
+/** Altura fixa do slot `children` quando expandido. */
+const ALTURA_CHILDREN = 44;
+/** Espaço entre o cartão e o slot `children`. */
+const MARGEM_CHILDREN = 10;
+/** Reserva total do slot `children` — derivada das partes, nunca um literal. */
+const ALTURA_RESERVADA_CHILDREN = ALTURA_CHILDREN + MARGEM_CHILDREN;
 
 /**
  * O Reservatório: cabeçalho-cartão contendo água cujo NÍVEL é dado real.
@@ -192,9 +196,9 @@ export function Reservatorio({
             opacity: 1 - Math.min(1, p * 1.8),
             // Altura FIXA (não `max-height`): é o que torna
             // `ALTURA_RESERVADA_CHILDREN` uma constante exata — com um teto
-            // elástico, um filho mais baixo que 44px faria a reserva sobrar.
-            height: `${44 - p * 44}px`,
-            marginTop: `${10 - p * 10}px`,
+            // elástico, um filho mais baixo faria a reserva sobrar.
+            height: `${ALTURA_CHILDREN - p * ALTURA_CHILDREN}px`,
+            marginTop: `${MARGEM_CHILDREN - p * MARGEM_CHILDREN}px`,
             pointerEvents: p > 0.5 ? 'none' : 'auto',
           }}
           inert={p > 0.5}

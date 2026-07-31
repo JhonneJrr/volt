@@ -6,7 +6,7 @@ import { importarMock, interceptarRest } from './mock-rest';
  * relógio do navegador para que `orcamentosDoMes` continue casando com eles
  * depois que a data real passar — senão o teste apodrece sozinho.
  */
-export const MOMENTO_DOS_MOCKS = new Date('2026-07-15T12:00:00');
+const MOMENTO_DOS_MOCKS = new Date('2026-07-15T12:00:00');
 
 /**
  * Abre a aba Gastos com a rede interceptada, no tamanho pedido.
