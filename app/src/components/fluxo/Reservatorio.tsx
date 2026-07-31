@@ -23,12 +23,47 @@ export type ReservatorioProps = {
 };
 
 /**
+ * Altura que o Reservatório ocupa NO FLUXO do documento. É uma CONSTANTE, e
+ * isso não é detalhe de estilo — é o que impede o cartão de tremer.
+ *
+ * 10px (padding-top) + 148px (cartão expandido) + 6px (padding-bottom).
+ */
+const ALTURA_RESERVADA = 164;
+
+/** Reserva do slot `children`: 10px de `margin-top` + 44px de altura fixa. */
+const ALTURA_RESERVADA_CHILDREN = 54;
+
+/**
  * O Reservatório: cabeçalho-cartão contendo água cujo NÍVEL é dado real.
  *
  * Ao rolar, ele não some — se transforma: o próprio cartão se estica até as
  * bordas da tela e vira a barra do topo (sem nenhuma camada de vidro fosco
  * atrás; é o cartão que cobre a faixa inteira). A água continua visível na
  * barra compacta, então o nível nunca deixa de ser legível.
+ *
+ * ## Por que o wrapper tem altura FIXA (e o cartão, não)
+ *
+ * O Respiro é um laço de realimentação em potencial: o wrapper é `sticky`, ou
+ * seja, continua ocupando espaço no fluxo. Se a altura desse espaço variasse
+ * com `p`, encolher o cartão encurtaria o DOCUMENTO — e o `overflow-anchor`
+ * do Chrome (ligado por padrão) devolve toda variação de altura acima da
+ * âncora como variação de `window.scrollY`, que é justamente a entrada de
+ * `useRespiro`. O ganho do laço era 116px de documento por 110px de rolagem
+ * (`CURSO`): 1,055 — maior que 1 e com sinal invertido, ou seja, um ciclo
+ * limite que nunca amortece. Media-se, no Chromium, oscilação perpétua entre
+ * `scrollY` 55↔113 com o cartão pulando 48↔98px.
+ *
+ * Travar a altura do wrapper zera a derivada `∂documento/∂p` e, com ela, o
+ * ganho do laço: o cartão compacta VISUALMENTE dentro de uma caixa que o
+ * documento enxerga como imóvel. Reduzir o encolhimento para menos de 110px
+ * também tiraria o ganho de 1, mas só trocaria a oscilação eterna por uma
+ * oscilação amortecida — continuaria tremendo, só que menos. Por isso a
+ * altura é constante, não "menor".
+ *
+ * Consequência: quando compacto, a parte de baixo do wrapper fica transparente
+ * sobre o conteúdo. Daí o `pointer-events-none` no wrapper (e `auto` no cartão
+ * e no slot `children`) — sem isso a faixa invisível engoliria os cliques da
+ * lista.
  */
 export function Reservatorio({
   titulo,
@@ -44,12 +79,18 @@ export function Reservatorio({
 
   return (
     <div
-      className="sticky z-20 top-[57px] lg:top-0 -mx-4 sm:-mx-6 lg:-mx-10"
-      style={{ padding: `${10 - p * 10}px ${16 - p * 16}px ${6 - p * 6}px` }}
+      className="pointer-events-none sticky z-20 top-[57px] lg:top-0 -mx-4 sm:-mx-6 lg:-mx-10"
+      style={{
+        // `box-sizing: border-box` (preflight do Tailwind) garante que o
+        // padding animado abaixo caiba DENTRO desta altura: o total no fluxo
+        // não se mexe, por mais que `p` ande.
+        height: `${ALTURA_RESERVADA + (children ? ALTURA_RESERVADA_CHILDREN : 0)}px`,
+        padding: `${10 - p * 10}px ${16 - p * 16}px ${6 - p * 6}px`,
+      }}
     >
       <div
         data-testid="reservatorio"
-        className="relative overflow-hidden border border-border-glass bg-surface-strong shadow-glass backdrop-blur-xl"
+        className="pointer-events-auto relative overflow-hidden border border-border-glass bg-surface-strong shadow-glass backdrop-blur-xl"
         style={{
           height: `${148 - p * 100}px`,
           borderRadius: `${20 - p * 20}px ${20 - p * 20}px ${20 - p * 2}px ${20 - p * 2}px`,
@@ -149,7 +190,10 @@ export function Reservatorio({
           className="overflow-hidden"
           style={{
             opacity: 1 - Math.min(1, p * 1.8),
-            maxHeight: `${44 - p * 44}px`,
+            // Altura FIXA (não `max-height`): é o que torna
+            // `ALTURA_RESERVADA_CHILDREN` uma constante exata — com um teto
+            // elástico, um filho mais baixo que 44px faria a reserva sobrar.
+            height: `${44 - p * 44}px`,
             marginTop: `${10 - p * 10}px`,
             pointerEvents: p > 0.5 ? 'none' : 'auto',
           }}
