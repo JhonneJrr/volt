@@ -477,6 +477,11 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       está atrás do Vercel Authentication e logar no celular custava mais que o
       risco. Se o ditado não funcionar no aparelho, o conserto é reverter
       `83b53ce`.
+      **Desfecho (mesma noite, após o fix da duplicação):** o dono testou no
+      Galaxy — funciona, mas a qualidade "não ficou tão boa; pra amanhã basta".
+      Refino fica para depois da demo (candidatos: voltar ao modo contínuo com
+      dedup correto para Android, feedback visual de parcial no campo,
+      auto-envio opcional). 🔮
     - ⚠️ **Flake observado, sem causa raiz:** na primeira rodada da suíte
       completa depois de `/__preview/consultor`, o teste
       `mare.spec.ts:279` (calmaria) falhou **uma vez** e passou nas duas rodadas
@@ -531,6 +536,9 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       (passei `--no-verify-jwt` por engano); foi religado por PATCH na Management
       API no mesmo minuto. Um `deploy` sem esse flag mantém a config; com ele,
       derruba. Não repetir.
+    - ✅ **Confirmado pelo dono no aparelho real (2026-07-31, noite):** o
+      Consultor respondendo em produção via Gemini — "funcionou perfeitamente".
+      O elo que faltava (teste logado) está fechado.
     ← **última entrega (2026-07-31)**
 
 **Higiene sugerida pela revisão final, nenhuma bloqueante** (em ordem de retorno

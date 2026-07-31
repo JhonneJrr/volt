@@ -26,11 +26,9 @@ card de confirmação) e **JÁ FOI PUBLICADO EM PRODUÇÃO** em 2026-07-31:
 - Verificado: sem sessão a function responde `401` (a barreira de JWT está de pé
   e o código novo está rodando).
 
-**FALTA UMA COISA, e só você consegue:** abrir o app **logado**, ir no Consultor
-e fazer uma pergunta (ex.: "quanto gastei com mercado em julho?"). Eu não pude
-testar isso porque exige um usuário real e a regra é não criar usuário em
-produção. A primeira pergunta paga o cold start (item C2) — faça esse teste
-**antes** da entrevista.
+✅ **Teste logado FEITO pelo dono (2026-07-31, noite): Consultor e voz
+funcionando em produção.** Nada mais pendente de código para a demo. O
+pré-aquecimento do item C2 continua valendo no dia (a function esfria de novo).
 
 🔴 **DÍVIDA DE SEGURANÇA QUE VOCÊ PRECISA QUITAR:** para publicar sem o CLI eu usei
 o Access Token `sbp_67de…`, o que **vazou no commit `77be5ad`** — ele ainda está
