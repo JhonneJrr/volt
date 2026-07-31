@@ -260,3 +260,29 @@ test('o corpo d’água muda de tinta com o estado do orçamento, e o rótulo es
     await page.unroute('**/rest/v1/orcamentos*');
   }
 });
+
+test('uma tela sem número-síntese fica em calmaria: céu e mergulho, sem linha d’água', async ({
+  page,
+}) => {
+  // Análises é a única tela de calmaria com rota de preview. Vale para Ajustes e
+  // Consultor pela mesma razão: nenhuma delas chama `useMar`, e a calmaria é o
+  // estado PADRÃO do contexto — a ausência da linha é a mensagem.
+  await page.goto('/__preview/analises');
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  await expect(page.locator('[data-mare]')).toHaveCount(1);
+  await expect(page.locator('[data-mare-fundo]')).toHaveCount(1);
+  expect(await page.locator('[data-mare-agua]').count()).toBe(0);
+  expect(await page.locator('[data-mare-superficie]').count()).toBe(0);
+  expect(await page.locator('[data-mare-bolha]').count()).toBe(0);
+  expect(await page.locator('[data-testid="reservatorio"]').count()).toBe(0);
+
+  // E o mergulho continua funcionando: é o mesmo mundo, sem nada para medir.
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await page.waitForTimeout(400);
+  const opacidade = Number(
+    await page.locator('[data-mare-fundo]').evaluate((el) => getComputedStyle(el).opacity),
+  );
+  expect(opacidade).toBeGreaterThan(0);
+});

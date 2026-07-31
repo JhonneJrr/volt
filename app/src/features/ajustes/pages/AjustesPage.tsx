@@ -257,7 +257,9 @@ export function AjustesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
+      {/* O cabeçalho passa a ser uma boia: sobre o mar, texto solto some. Mesmo
+          h1, mesmo subtítulo — só a superfície é nova. */}
+      <header className="rounded-glass border border-border-glass bg-surface p-5 shadow-boia">
         <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
           Ajustes
         </h1>
@@ -270,7 +272,7 @@ export function AjustesPage() {
       <div
         role="tablist"
         aria-label="Seções de ajustes"
-        className="flex gap-1 rounded-glass border border-border-glass bg-surface p-1"
+        className="flex gap-1 rounded-glass border border-border-glass bg-surface p-1 shadow-boia"
       >
         {([
           ['contas', 'Contas'],
