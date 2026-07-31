@@ -342,6 +342,23 @@ test('contraste AA nos dois temas, com o mergulho saturado', async ({ page }) =>
       razaoDeContraste(corPilula, fundoPilula),
       `(${tema}) pílula do total do dia`,
     ).toBeGreaterThanOrEqual(4.5);
+
+    // (b′) o mesmo par (b), com o mergulho EM REPOUSO — só no escuro. No claro
+    // o véu escurece um fundo claro, então o pior caso é o saturado, já medido
+    // acima. No escuro a direção INVERTE: o véu escurece o fundo e só AJUDA o
+    // texto claro — o valor saturado é teto, não piso. Partindo do topo, o
+    // scrollIntoViewIfNeeded do helper traz a legenda com o scroll MÍNIMO em
+    // que ela fica visível: o menor véu fisicamente alcançável para ela.
+    if (tema === 'escuro') {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(400);
+      const fundoRepouso = await corDeFundoDe(page, legenda);
+      const mutedRepouso = await corDoTextoDe(page, legenda);
+      expect(
+        razaoDeContraste(mutedRepouso, fundoRepouso),
+        `(${tema}) --text-muted sobre a boia com o mergulho em repouso — se reprovar, PARE: a causa é de composição de camadas e precisa ser encontrada, não compensada`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   }
 });
 

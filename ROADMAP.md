@@ -377,14 +377,15 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       4,51:1; rótulo do nível sobre a água do Reservatório (placa
       `rgb(23 26 45 / 0.55)`) 7,21:1 / 9,77:1; pílula do total do dia
       13,98:1 / 11,08:1. ⚠️ O par `--text-muted` sobre boia no escuro passa
-      por 0,01 — qualquer mexida futura em `--glass-bg`/`--text-muted`
-      escuros derruba o AA (o teste committado acusa).
+      por **0,005** (4,505:1) — qualquer mexida futura em
+      `--glass-bg`/`--text-muted` escuros derruba o AA (o teste committado
+      acusa, inclusive no estado de mergulho em repouso).
     - **Movimento reduzido:** toda animação ambiente desliga (faixas do mar,
       bolhas nem renderizam, balanço das boias, micro-bolhas, molas do Leme)
       e o listener do mergulho **nem é registrado** — com `will-change: auto`
       no véu para não deixar camada promovida à toa. Respiro, níveis
       corretos e estáticos, seleção do leque e diálogos continuam.
-    - **Testes: 61 → 82 verdes** (14 de regressão em `mare.spec.ts`, 3 novos
+    - **Testes: 61 → 82 verdes** (15 de regressão em `mare.spec.ts`, 3 novos
       em `leque.spec.ts`, 1 touch novo em `leque-toque.spec.ts`, mais
       asserções extras autorizadas na Tarefa 1 e regressões das Tarefas 3, 7
       e 12), cobrindo: altura do documento imune ao Mar, mergulho saturando
