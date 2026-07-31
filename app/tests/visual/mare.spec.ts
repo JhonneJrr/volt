@@ -138,11 +138,24 @@ test('o Fio não muda a árvore de acessibilidade da lista', async ({ page }) =>
   const secao = page.getByRole('region', { name: /^Gastos de / }).first();
   await expect(secao).toBeVisible();
 
-  // Todo elemento do Fio é decorativo: nenhum entra na árvore, nenhum é focável.
-  const decorativos = secao.locator('[aria-hidden="true"], .no-categoria');
-  expect(await decorativos.count()).toBeGreaterThan(0);
+  // Âncora positiva: o que esta tarefa acrescentou são os nós da categoria. Contar
+  // `[aria-hidden]` genérico seria vácuo — o quadrado do ícone já era aria-hidden
+  // antes do Fio, então a asserção passaria mesmo sem nó nenhum na tela.
   expect(
-    await secao.locator('[aria-hidden="true"] :is(a, button, input, [tabindex])').count(),
+    await secao.locator('.no-categoria').count(),
+    'o Fio não chegou a renderizar — o teste perdeu o alvo',
+  ).toBeGreaterThan(0);
+
+  // Todo elemento do Fio é decorativo: nenhum entra na árvore, nenhum é focável.
+  // O `:is(...)` externo cobre o PRÓPRIO elemento oculto e seus descendentes: os
+  // elementos do Fio são <span> FOLHA que carregam o próprio aria-hidden, então um
+  // combinador descendente sozinho (`[aria-hidden="true"] *`) nunca os alcançaria.
+  expect(
+    await secao
+      .locator(
+        ':is([aria-hidden="true"], [aria-hidden="true"] *):is(a, button, input, [tabindex], [contenteditable])',
+      )
+      .count(),
     'o Fio introduziu um elemento focável dentro de um bloco aria-hidden',
   ).toBe(0);
 
