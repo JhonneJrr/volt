@@ -60,10 +60,21 @@ vez por mount. Se o usuário voltar à aba na fração de segundo em que a respo
 chega, ainda pode ver o snapshot velho. Mitigação de custo zero na demo: **não trocar
 de aba enquanto o "Digitando" estiver na tela.**
 
-### B. VOZ no Consultor — 🟡 IMPLEMENTADO NA BRANCH `voz-consultor`, FALTA TESTAR NO CELULAR
+### B. VOZ no Consultor — ✅ EM PRODUÇÃO (2026-07-31, `83b53ce`)
 
-> Escrito em 2026-07-31 à noite, ao pausar a sessão. **Nada disso foi para o
-> `master`.** A branch `voz-consultor` está no remoto.
+> A branch `voz-consultor` foi promovida para o `master` por decisão do dono, com
+> os portões verdes (lint 34 = baseline, build, **97 testes**). O preview da
+> Vercel estava atrás do Vercel Authentication e logar no celular custava mais
+> que o risco.
+>
+> ⚠️ **Não foi testado no Galaxy antes de publicar** — a regra do plano era essa
+> e o dono abriu mão dela conscientemente. **Primeira coisa a fazer:** abrir
+> `https://gastoss-pi.vercel.app` no celular, ir no Consultor e tocar no
+> microfone. Se não funcionar, o conserto é `git revert 83b53ce`.
+>
+> **Detalhe que importa no dia:** o navegador vai **pedir permissão de microfone**
+> na primeira vez. Conceda **antes** da entrevista — um diálogo de permissão no
+> meio da demonstração custa o ritmo.
 
 **O que existe:**
 

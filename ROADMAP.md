@@ -86,7 +86,7 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 |------|-----------|--------|
 | App Android | Capacitor (Ionic, não Expo) + plugin Kotlin de `NotificationListenerService` p/ captura de PIX/cartão. Mesmo código React empacotado num app único. É o grande passo pra virar nativo. | ⏳ (adiado) |
 | Open Finance | **DESCARTADO** (2026-07-12): agregadores custam R$2,5k–6k/mês. Substituído pela captura por notificação. | ❌ |
-| Voz no Consultor | Botão de microfone no Composer (começar pela Web Speech API do navegador, grátis) | 🔮 |
+| Voz no Consultor | Botão de microfone no Composer, Web Speech API do navegador | ✅ 2026-07-31 (item 16 da linha do tempo) |
 | Consultor via WhatsApp | Conversar/receber lembretes no WhatsApp; sobrepõe à Fase 5. Exige app Meta Business + templates aprovados p/ msgs proativas | 🔮 |
 
 ---
@@ -433,6 +433,57 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       escape Unicode (`U&'Alimenta\00E7\00E3o'`, ASCII no arquivo) e repara as
       linhas existentes; 6 testes em Postgres real (PGlite). Aplicada em produção:
       3 linhas reparadas, 0 categorias restantes com U+FFFD.
+16. **Voz no Consultor — ditado no Composer** (2026-07-31, noite; saiu de 🔮 para
+    entregue). Pedido para a demonstração de sábado 2026-08-01: a fala vira texto
+    no campo que já existe, sem backend, sem custo e sem schema.
+    - `features/consultor/useDitado.ts` — Web Speech API (`pt-BR`, `continuous`,
+      resultados parciais). Teto de **45s** com o microfone aberto, `abort()` no
+      unmount (sair da aba não deixa o indicador do navegador aceso) e erro
+      traduzido para o que a pessoa pode fazer ("Microfone bloqueado. Libere o
+      acesso…", "Não ouvi nada", "precisa de internet"). `aborted` **não** vira
+      erro: foi o usuário que parou. Sem a API no navegador, o botão nem é
+      renderizado — nada de controle morto.
+    - **Contexto inseguro tem aviso próprio.** No dev server da rede local
+      (`http://192.168.1.10:5173`) o objeto existe mas o navegador nega o
+      microfone; em vez de deixar falhar como "bloqueado", o app diz que o ditado
+      só funciona em HTTPS.
+    - `Composer.tsx` — microfone entre o campo e o enviar. A transcrição é colada
+      **depois** do que já estava escrito, e quem envia continua sendo o usuário
+      (mesma disciplina do "a IA propõe, o humano confirma"): dá para corrigir o
+      que o reconhecedor errou antes de mandar.
+    - **A onda de escuta** (`.onda-escuta` em `index.css`) é o único elemento
+      animado do Consultor — que é **calmaria** por decisão da MARÉ ("fundo
+      animado atrás de uma conversa é ruído"). Só existe enquanto o microfone
+      está aberto. Sob `prefers-reduced-motion` o halo **fica parado em vez de
+      sumir**: a informação "o microfone está aberto" não pode depender de
+      movimento.
+    - 🔓 **`vercel.json`: `microphone=()` → `microphone=(self)`.** O
+      `Permissions-Policy` da Fase 20 bloqueava a Web Speech API **na origem
+      inteira** — o recurso não funcionaria nem em produção nem em preview.
+      `(self)` libera só a própria origem; iframe de terceiro continua barrado, e
+      `frame-ancestors 'none'` segue de pé. Foi a descoberta cara desta entrega:
+      o código estava certo e o header o desligava em silêncio.
+    - **Testes: 92 → 97.** `tests/visual/ditado-voz.spec.ts` prova o **contrato**
+      com a API (o microfone real não entra: o Chromium não tem serviço de
+      reconhecimento e pedir permissão de áudio deixaria o teste dependente do
+      ambiente). Cobre: botão ausente sem a API; transcrição colada sem duplicar
+      quando a API reenvia a sessão inteira; parar não apaga texto; erro vira
+      frase acionável; `aborted` silencioso; movimento reduzido congela a onda
+      sem perder o halo. Entra junto `/__preview/consultor`, no padrão das outras
+      4 rotas de DEV — é como o teste alcança o Composer sem sessão.
+    - ⚠️ **Ressalva honesta: não foi testado em aparelho real antes de publicar.**
+      A regra do próprio plano era "só promover se funcionar no Galaxy A57" — o
+      dono decidiu promover assim mesmo (2026-07-31), porque o preview da Vercel
+      está atrás do Vercel Authentication e logar no celular custava mais que o
+      risco. Se o ditado não funcionar no aparelho, o conserto é reverter
+      `83b53ce`.
+    - ⚠️ **Flake observado, sem causa raiz:** na primeira rodada da suíte
+      completa depois de `/__preview/consultor`, o teste
+      `mare.spec.ts:279` (calmaria) falhou **uma vez** e passou nas duas rodadas
+      seguintes, inclusive isolado. O contexto do erro já tinha sido limpo pelo
+      Playwright, então **qual asserção caiu é desconhecido** — não foi
+      "consertado no escuro". Se voltar, o suspeito é a espera fixa de 400ms
+      depois do scroll, sob concorrência com os testes de PGlite.
     ← **última entrega (2026-07-31)**
 
 **Higiene sugerida pela revisão final, nenhuma bloqueante** (em ordem de retorno
