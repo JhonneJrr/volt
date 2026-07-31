@@ -10,6 +10,7 @@ import {
   acaoRemota,
   comportamentoDeScroll,
   useAberturaPorRota,
+  useMar,
 } from '../../../components/fluxo';
 import { nivelDeProporcao } from '../../../lib/fluxo';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
@@ -179,6 +180,9 @@ export function MetasPage() {
     [resumo.guardado, resumo.alvos],
   );
 
+  // Guardado sobre a soma dos alvos — o mesmo nível do Reservatório desta aba.
+  useMar(nivelAgua);
+
   const encerrarGota = useCallback(() => setGotaAtiva(false), []);
   const dispararGota = useCallback(() => {
     window.scrollTo({ top: 0, behavior: comportamentoDeScroll() });
@@ -226,6 +230,7 @@ export function MetasPage() {
           {/* Resumo geral */}
           <div className="grid gap-4 sm:grid-cols-3">
             <StatTile
+              balanco={0}
               label="Total guardado"
               valor={formatBRL(resumo.guardado)}
               cor="var(--color-positive)"
@@ -240,6 +245,7 @@ export function MetasPage() {
               }
             />
             <StatTile
+              balanco={1}
               label="Soma dos alvos"
               valor={formatBRL(resumo.alvos)}
               delta={{
@@ -249,6 +255,7 @@ export function MetasPage() {
               }}
             />
             <StatTile
+              balanco={2}
               label="Metas ativas"
               valor={String(resumo.ativas)}
               icone={<Icone nome="target" size={18} />}
