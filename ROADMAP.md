@@ -334,9 +334,79 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       setas), a única forma de mantê-lo interativo ali é deixá-lo focável
       enquanto visualmente oculto por opacidade — "foco fantasma" para quem
       usa teclado com visão, pior troca que a limitação atual.
-    ← **última entrega (2026-07-30)**
 
-**Depois do FLUXO, a fila volta a ser:** Consultor Fase 6 (diagnóstico de saúde
+15. **MARÉ — a identidade visual do FLUXO** (2026-07-31, fora da numeração das
+    trilhas, 13 tarefas). Spec em [[2026-07-31-mare-identidade]], plano em
+    [[2026-07-31-mare-implementacao]].
+    - **A viewport virou o reservatório.** Camada de ambiente `Mar` +
+      `marContexto`, montada uma vez pelo `AppShell`: céu opaco, corpo d'água
+      com linha real deslocada por `translateY` (nunca `height`), superfície
+      ondulando na fronteira, 5 bolhas recortadas dos corredores com
+      `backdrop-filter`, e o véu do mergulho que escurece o fundo ao rolar
+      (opacidade escrita por `ref` em `requestAnimationFrame` coalescido —
+      zero `setState` por quadro). O nível é o mesmo `NivelAgua` que cada
+      página já calcula com `lib/fluxo.ts`, publicado por contexto — nenhuma
+      consulta nova. Tela sem número-síntese (Análises, Ajustes, Consultor)
+      fica em **calmaria**: céu e mergulho, sem linha d'água — a ausência é a
+      mensagem. Tudo `fixed`/`absolute`: contribuição de 0px para o fluxo do
+      documento em todos os estados (a invariante que protege o `useRespiro`
+      do ciclo-limite já pago com uma sessão).
+    - **Cartões viraram boias:** `GlassCard` perdeu o `backdrop-blur-xl` (com
+      o fundo mudando a cada quadro, refiltrar 5–8 regiões por tela seria
+      custo permanente) e ganhou `shadow-boia` (sombra rasa + reflexo de
+      refração por baixo); os `StatTile` balançam (`boia-balanco`, teto de 3
+      por tela). Números em face display com `tabular-nums` (`.num`) e halo
+      submerso no escuro.
+    - **O Fio:** as listas de Gastos e Carteira viraram linha do tempo — uma
+      prumada por dia com nó de cabeçalho e nós por item na cor da categoria,
+      micro-bolhas só nos 3 primeiros itens do primeiro grupo (teto por prop,
+      nunca seletor global), e a pílula do total do dia em água soft com o
+      texto do `--text-primary`. Tudo decorativo é `aria-hidden` e a árvore
+      de acessibilidade da lista não mudou.
+    - **O Leque virou Leme:** quarto-de-disco de setores ladrilhados (SVG,
+      geometria pura em `lib/leque.ts`, testável em Node) com letreiro que
+      nomeia a fatia mirada — cor nunca é o único portador. Zona morta
+      `DISTANCIA_MINIMA` 42→64px. Escudo de clique fantasma e `touch-none` do
+      FAB intocados.
+    - **Contraste medido em pixel real** (Tarefa 13): helper de amostragem
+      (screenshot 1×1 → canvas → `getImageData`, porque `getComputedStyle`
+      devolve transparente para todas as camadas translúcidas da Maré). Os 4
+      pares críticos, nos 2 temas, todos ≥ 4,5:1 (AA) **sem precisar de
+      ajuste**: `--text-secondary` sobre o canvas com mergulho saturado
+      4,97:1 (claro) / 9,13:1 (escuro); `--text-muted` sobre a boia 5,19:1 /
+      4,51:1; rótulo do nível sobre a água do Reservatório (placa
+      `rgb(23 26 45 / 0.55)`) 7,21:1 / 9,77:1; pílula do total do dia
+      13,98:1 / 11,08:1. ⚠️ O par `--text-muted` sobre boia no escuro passa
+      por 0,01 — qualquer mexida futura em `--glass-bg`/`--text-muted`
+      escuros derruba o AA (o teste committado acusa).
+    - **Movimento reduzido:** toda animação ambiente desliga (faixas do mar,
+      bolhas nem renderizam, balanço das boias, micro-bolhas, molas do Leme)
+      e o listener do mergulho **nem é registrado** — com `will-change: auto`
+      no véu para não deixar camada promovida à toa. Respiro, níveis
+      corretos e estáticos, seleção do leque e diálogos continuam.
+    - **Testes: 61 → 82 verdes** (14 de regressão em `mare.spec.ts`, 3 novos
+      em `leque.spec.ts`, 1 touch novo em `leque-toque.spec.ts`, mais
+      asserções extras autorizadas na Tarefa 1 e regressões das Tarefas 3, 7
+      e 12), cobrindo: altura do documento imune ao Mar, mergulho saturando
+      em 700px, nível por `transform`, empilhamento nav × diálogo, os três
+      estados da água com rótulo escrito, calmaria, contraste, movimento
+      reduzido, overflow com o Leme aberto e nenhuma informação removida.
+    - ⚠️ **Pendências deixadas abertas de propósito:** refração real;
+      cáusticas; marola/contagem animada na gota; destaque do lançamento novo
+      na lista (o Fio abre caminho: o nó do item novo pulsando uma vez);
+      chips de período dentro do Respiro; Fio em Metas; navegação de mês com
+      o header compacto (limitação herdada do FLUXO). O **feixe direcional do
+      Leme** entra como **cancelado**, não adiado: com fatias sólidas que se
+      pintam inteiras, ele perdeu a razão de existir.
+    - ⚠️ **Pendente do dono antes de publicar:** conferir no celular real
+      (mira do Leme = disparo; toque seco sem abrir o calendário sozinho;
+      Reservatório sem tremor ao rolar devagar; mergulho sem engasgo) e
+      aprovar o push — os commits da fase estão locais em `master`, e todo
+      push publica. `docs/superpowers/CONTINUAR-AQUI.md` segue como handoff
+      até essa aprovação.
+    ← **última entrega (2026-07-31)**
+
+**Depois da MARÉ, a fila volta a ser:** Consultor Fase 6 (diagnóstico de saúde
 financeira), Qualidade Fase 23 (recuperação de senha) ou o que o dono escolher —
 a decisão é dele a cada fase.
 
