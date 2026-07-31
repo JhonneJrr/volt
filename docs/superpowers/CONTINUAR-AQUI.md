@@ -55,9 +55,11 @@ direções e o `index.html` estão no mesmo diretório)
 1. "Só o header tem água — ficou sem combinar com o resto do app."
 2. "O leque ficou horrível, tudo muito junto, mal dá pra ler."
 
-**PRÓXIMA AÇÃO:** escrever o spec `docs/superpowers/specs/2026-07-31-mare-identidade.md`
-a partir do mockup. Um agente Opus estava fazendo isso e **foi cortado pelo limite de sessão
-antes de escrever o arquivo** — o trabalho precisa ser refeito do zero. O prompt pedia:
+**SPEC PRONTO E VALIDADO:** `docs/superpowers/specs/2026-07-31-mare-identidade.md` (859 linhas).
+Escrito por um agente Opus (que salvou o arquivo pouco antes de o limite de sessão cortá-lo —
+este handoff dizia o contrário, e estava errado) e depois **validado linha a linha por um agente
+Fable**, que re-derivou a geometria do Leme, conferiu os 8 testes de `leque.spec.ts` um a um e
+recalculou os contrastes. **Próxima ação: plano de tarefas + implementação.** O spec cobre:
 tese estética, tokens exatos (claro+escuro) do mar de fundo completo, componentes (Mar de
 fundo na viewport, cartão-boia, **Fio + nós na lista** — o §1.5 nunca implementado, e o
 **Leme**: quarto-de-disco com fatias grandes só de ícone + letreiro único da fatia ativa),
