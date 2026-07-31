@@ -502,3 +502,39 @@ test('nada de informação existente saiu da tela de Gastos', async ({ page }) =
   await expect(reservatorio).toContainText('R$');
   await expect(reservatorio).toContainText('% do orçamento do mês');
 });
+
+test('o rótulo do nível não passa por baixo do botão Adicionar', async ({ page }) => {
+  // Regressão medida em aparelho real (Galaxy A57, 2026-07-31): o botão é
+  // `absolute right-2.5 z-[6]` e o rótulo `absolute left-3.5 z-[3]`, sem teto de
+  // largura — o texto sumia cortado sob o botão ("…acompanhar o níve|").
+  //
+  // O pior caso é o rótulo NEUTRO, que é o mais longo e só aparece sem orçamento
+  // definido: por isso a interceptação devolve lista vazia. O teste de overflow
+  // a 320px não pegava isto, porque a PÁGINA não estoura — quem transborda é um
+  // elemento dentro do cartão.
+  for (const largura of [320, 390]) {
+    await prepararGastos(page, largura);
+    await page.route('**/rest/v1/orcamentos*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+    await page.reload({ waitUntil: 'networkidle' });
+
+    const rotulo = page.locator('[data-rotulo-nivel]');
+    await expect(rotulo, `largura ${largura}`).toContainText('Defina orçamentos');
+
+    const botao = page.getByRole('button', { name: /Adicionar/ }).first();
+    const cr = await rotulo.boundingBox();
+    const cb = await botao.boundingBox();
+    expect(cr, `largura ${largura}: rótulo sem caixa`).not.toBeNull();
+    expect(cb, `largura ${largura}: botão sem caixa`).not.toBeNull();
+
+    const cruzaNaHorizontal = cr!.x + cr!.width > cb!.x;
+    const cruzaNaVertical = cr!.y + cr!.height > cb!.y && cr!.y < cb!.y + cb!.height;
+    expect(
+      cruzaNaHorizontal && cruzaNaVertical,
+      `largura ${largura}: o rótulo (até x=${Math.round(cr!.x + cr!.width)}) invade o botão (de x=${Math.round(cb!.x)})`,
+    ).toBe(false);
+
+    await page.unroute('**/rest/v1/orcamentos*');
+  }
+});

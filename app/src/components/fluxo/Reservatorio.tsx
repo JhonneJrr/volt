@@ -143,9 +143,20 @@ export function Reservatorio({
           preservando o branco sobre água que o mockup mostra. É o mesmo remédio
           que o spec §4.3 já escolheu para a pílula do total do dia.
         */}
+        {/*
+          `max-w-[calc(100%-140px)]`: o botão "Adicionar" é `absolute right-2.5`
+          com `z-[6]`, MAIOR que o `z-[3]` daqui — então, sem teto de largura, o
+          rótulo passa por baixo dele e o texto some cortado. Foi o que aconteceu
+          em aparelho real (Galaxy A57, 2026-07-31): "Defina orçamentos para
+          acompanhar o níve|". Os 140px reservam os ~10px da borda direita mais a
+          largura do botão expandido; o texto quebra em duas linhas quando não
+          couber, e a pílula continua se ajustando ao conteúdo nos rótulos curtos.
+          Duas linhas não ameaçam a invariante de altura: este `<p>` é `absolute`,
+          logo não contribui para o fluxo.
+        */}
         <p
           data-rotulo-nivel
-          className="absolute bottom-2 left-3.5 z-[3] rounded-pill px-2 py-0.5 text-[0.625rem] font-extrabold"
+          className="absolute bottom-2 left-3.5 z-[3] max-w-[calc(100%-140px)] rounded-pill px-2 py-0.5 text-[0.625rem] font-extrabold leading-tight"
           style={{
             color: 'var(--agua-rotulo)',
             textShadow: 'var(--agua-rotulo-sombra)',
