@@ -87,6 +87,23 @@ test('as fatias ladrilham o arco sem se sobrepor', () => {
   expect(p.y).toBeCloseTo(-Math.cos(rad) * 100, 5);
 });
 
+test('o setor desenhado está inteiro dentro do setor selecionável', () => {
+  // O invariante que faz o Leme ser honesto: quem mira no que vê dispara o que vê.
+  // `limitesDaFatia` (desenho) e `fatiaSelecionada` (seleção) usam partições
+  // DIFERENTES de propósito — a de desenho desconta a folga visual, a de seleção
+  // não — e nenhum outro teste amarra uma à outra. Sem este, um deslocamento de
+  // poucos graus só na seleção (`Math.floor((angulo - 7) / passo)`, por exemplo)
+  // passa verde em todos os outros e mesmo assim faz 39% da largura de cada fatia
+  // disparar a vizinha: o usuário mira numa fatia e dispara outra.
+  for (const total of [2, 4, 5]) {
+    for (let i = 0; i < total; i += 1) {
+      const { inicio, fim } = limitesDaFatia(i, total);
+      expect(fatiaSelecionada(inicio, 80, total)).toBe(i);
+      expect(fatiaSelecionada(fim, 80, total)).toBe(i);
+    }
+  }
+});
+
 test('o caminho do setor tem dois arcos, fecha, e começa no ponto certo', () => {
   const d = caminhoDoSetor(64, 170, 0, 90, 216, 216);
   expect(d.startsWith('M ')).toBe(true);
@@ -97,4 +114,18 @@ test('o caminho do setor tem dois arcos, fecha, e começa no ponto certo', () =>
   const numeros = d.match(/-?\d+(\.\d+)?/g) ?? [];
   expect(Number(numeros[0])).toBeCloseTo(216, 5);
   expect(Number(numeros[1])).toBeCloseTo(46, 5);
+
+  // O primeiro ponto NÃO distingue a convenção: em a1 = 0, θ = 270 − 0 e θ = 270 + 0
+  // dão o mesmo ponto, então a convenção ERRADA passaria em tudo que está acima.
+  // Quem separa as duas é o SEGUNDO vértice, em a2 = 90: com θ = 270 − A ele cai em
+  // (46, 216); com θ = 270 + A daria θ = 360 → (386, 216), um setor espelhado para
+  // fora do viewBox de 260×260. A serialização emite 216.00000000000003 aqui, daí o
+  // `toBeCloseTo` em vez de casar a string.
+  expect(Number(numeros[7])).toBeCloseTo(46, 5);
+  expect(Number(numeros[8])).toBeCloseTo(216, 5);
+
+  // Os sweep-flags também não apareciam em asserção nenhuma: invertê-los mantém o
+  // `M`, o `Z` e a contagem de arcos, e desenha o COMPLEMENTO do setor.
+  expect(d).toContain('A 170 170 0 0 0'); // arco externo, sentido negativo
+  expect(d).toContain('A 64 64 0 0 1'); // arco de volta, sentido positivo
 });
