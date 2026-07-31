@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Plus } from 'lucide-react';
-import { anguloDoPonteiro, fatiaSelecionada, posicaoNoArco } from '../../lib/leque';
+import { anguloDoPonteiro, centroDaFatia, fatiaSelecionada } from '../../lib/leque';
 import { cn } from '../ui/utils';
 
 export type AcaoLeque = {
@@ -289,7 +289,7 @@ export function LequeMagnetico({
             <BolhaLeque
               key={acao.id}
               acao={acao}
-              pos={posicaoNoArco(i, acoes.length, RAIO)}
+              pos={centroDaFatia(i, acoes.length, RAIO)}
               ativa={mira?.anel === 'principal' && mira.indice === i}
             />
           ))
@@ -300,7 +300,7 @@ export function LequeMagnetico({
             <BolhaLeque
               key={acao.id}
               acao={acao}
-              pos={posicaoNoArco(i, acoesSecundarias.length, RAIO_SECUNDARIO)}
+              pos={centroDaFatia(i, acoesSecundarias.length, RAIO_SECUNDARIO)}
               ativa={mira?.anel === 'secundario' && mira.indice === i}
             />
           ))

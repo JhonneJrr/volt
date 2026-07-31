@@ -1,16 +1,30 @@
 import { test, expect } from 'playwright/test';
-import { anguloDoPonteiro, fatiaSelecionada, posicaoNoArco } from '../src/lib/leque';
+import {
+  anguloDoPonteiro,
+  caminhoDoSetor,
+  centroDaFatia,
+  fatiaSelecionada,
+  limitesDaFatia,
+} from '../src/lib/leque';
 
-test('a primeira bolha nasce acima do botão', () => {
-  const p = posicaoNoArco(0, 4, 100);
-  expect(p.x).toBeCloseTo(0, 5);
-  expect(p.y).toBeCloseTo(-100, 5);
+test('o centro da primeira fatia fica dentro do arco, não em cima da borda', () => {
+  // Ladrilhamento: com N=4 o passo é 22,5° e os centros são 11,25 / 33,75 / 56,25 / 78,75.
+  // O centro NÃO é mais 0° (senão metade da fatia sairia da tela).
+  const p = centroDaFatia(0, 4, 100);
+  const rad = (11.25 * Math.PI) / 180;
+  expect(p.x).toBeCloseTo(-Math.sin(rad) * 100, 5);
+  expect(p.y).toBeCloseTo(-Math.cos(rad) * 100, 5);
+  expect(p.x).toBeLessThan(0);
+  expect(p.y).toBeLessThan(-90);
 });
 
-test('a última bolha do arco de 90 graus fica à esquerda', () => {
-  const p = posicaoNoArco(3, 4, 100);
-  expect(p.x).toBeCloseTo(-100, 5);
-  expect(p.y).toBeCloseTo(0, 5);
+test('o centro da última fatia fica dentro do arco, não em cima da borda', () => {
+  const p = centroDaFatia(3, 4, 100);
+  const rad = (78.75 * Math.PI) / 180;
+  expect(p.x).toBeCloseTo(-Math.sin(rad) * 100, 5);
+  expect(p.y).toBeCloseTo(-Math.cos(rad) * 100, 5);
+  expect(p.x).toBeLessThan(-90);
+  expect(p.y).toBeLessThan(0);
 });
 
 test('ângulo: para cima é 0, para a esquerda é 90', () => {
@@ -40,4 +54,47 @@ test('fora do arco não seleciona (cancelar soltando longe)', () => {
 test('com 2 ações o arco se divide igualmente', () => {
   expect(fatiaSelecionada(0, 80, 2)).toBe(0);
   expect(fatiaSelecionada(90, 80, 2)).toBe(1);
+});
+
+test('a zona morta cresceu até o raio interno do disco', () => {
+  // 50px cai entre a antiga DISTANCIA_MINIMA (42) e o novo raio interno (64):
+  // é o buraco que o usuário ENXERGA no meio do Leme, e ali não se seleciona nada.
+  expect(fatiaSelecionada(45, 50, 5)).toBeNull();
+  expect(fatiaSelecionada(45, 64, 5)).toBe(2);
+});
+
+test('as fatias ladrilham o arco sem se sobrepor', () => {
+  const total = 5;
+  const limites = [0, 1, 2, 3, 4].map((i) => limitesDaFatia(i, total));
+
+  expect(limites[0].inicio).toBeCloseTo(0.4, 5);
+  expect(limites[0].fim).toBeCloseTo(17.6, 5);
+  expect(limites[4].inicio).toBeCloseTo(72.4, 5);
+  expect(limites[4].fim).toBeCloseTo(89.6, 5);
+
+  for (let i = 0; i < total - 1; i += 1) {
+    expect(limites[i].fim).toBeLessThan(limites[i + 1].inicio);
+  }
+  // Soma das larguras = 90 − N·g, com g = 0,8° de folga visual por fatia.
+  const soma = limites.reduce((acc, l) => acc + (l.fim - l.inicio), 0);
+  expect(soma).toBeCloseTo(90 - total * 0.8, 5);
+
+  // E o centro cai exatamente no meio do setor desenhado.
+  const meio = (limites[2].inicio + limites[2].fim) / 2;
+  const p = centroDaFatia(2, total, 100);
+  const rad = (meio * Math.PI) / 180;
+  expect(p.x).toBeCloseTo(-Math.sin(rad) * 100, 5);
+  expect(p.y).toBeCloseTo(-Math.cos(rad) * 100, 5);
+});
+
+test('o caminho do setor tem dois arcos, fecha, e começa no ponto certo', () => {
+  const d = caminhoDoSetor(64, 170, 0, 90, 216, 216);
+  expect(d.startsWith('M ')).toBe(true);
+  expect(d.trim().endsWith('Z')).toBe(true);
+  expect(d.match(/ A /g)?.length).toBe(2);
+
+  // A = 0 (para cima) → θ = 270 → (cx, cy − r). O primeiro ponto é no raio EXTERNO.
+  const numeros = d.match(/-?\d+(\.\d+)?/g) ?? [];
+  expect(Number(numeros[0])).toBeCloseTo(216, 5);
+  expect(Number(numeros[1])).toBeCloseTo(46, 5);
 });
