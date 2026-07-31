@@ -38,6 +38,14 @@ ele pertence ao arquivo, não a este documento.
   dentro de um plano em `docs/` — e continua no histórico do Git.
 - `lib/` é a **única porta** para o backend. Telas não importam
   `@supabase/supabase-js` direto.
+- **MCP do Chrome (`chrome`) — só leitura, e só em perfil dedicado.** Ele se conecta ao
+  Chrome **já logado**, então `chrome_click_element` e `chrome_fill_or_select` podem
+  **criar, editar e apagar lançamentos reais** — coisa que o Playwright (rede mockada)
+  nunca alcança. Permitido: navegar, `chrome_screenshot`, `chrome_console`, ler DOM.
+  **Proibido sem pedido explícito do dono na conversa:** clicar, preencher, submeter
+  formulário, ou usar `chrome_inject_script` para mutar estado. É ferramenta de
+  **ver durante o desenvolvimento**, nunca de portão — a rede de regressão é a suíte
+  commitada, que roda no CI. Um screenshot que um agente olhou não protege ninguém amanhã.
 
 ## Qualidade — o que roda antes de cada commit
 
