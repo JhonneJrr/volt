@@ -211,9 +211,13 @@ test('o corpo d’água muda de tinta com o estado do orçamento, e o rótulo es
     },
   ];
 
+  // Os percentuais são EXATOS, nunca `/% do orçamento do mês/` genérico:
+  // `lib/fluxo.ts` gera a MESMA frase para `normal` e para `alerta`, então um
+  // regex frouxo no caso 3900 passaria igual com a página pintando alerta — e a
+  // asserção deixaria de distinguir os dois estados que ela existe para separar.
   const casos = [
-    { limite: 3900, token: '--mare-agua', rotulo: /% do orçamento do mês/ },
-    { limite: 3600, token: '--mare-agua-alerta', rotulo: /% do orçamento do mês/ },
+    { limite: 3900, token: '--mare-agua', rotulo: /83% do orçamento do mês/ },
+    { limite: 3600, token: '--mare-agua-alerta', rotulo: /89% do orçamento do mês/ },
     { limite: 3000, token: '--mare-agua-excedida', rotulo: /Orçamento do mês estourado/ },
   ];
 
@@ -240,10 +244,19 @@ test('o corpo d’água muda de tinta com o estado do orçamento, e o rótulo es
       .locator('[data-mare-agua] > div')
       .first()
       .evaluate((el) => (el as HTMLElement).style.backgroundImage);
-    expect(aplicado, `limite ${caso.limite}`).toContain(caso.token);
+    // O `var(` e o `)` fazem parte da asserção de propósito: `--mare-agua` é
+    // PREFIXO de `--mare-agua-alerta` e `--mare-agua-excedida`, então procurar o
+    // token cru daria positivo no caso 3900 mesmo com a página pintando alerta.
+    // O parêntese de fechamento é o que quebra o prefixo.
+    expect(aplicado, `limite ${caso.limite}`).toContain(`var(${caso.token})`);
 
     // Cor nunca é o único portador: o estado vem ESCRITO no rótulo do nível.
-    await expect(page.locator('[data-testid="reservatorio"]')).toContainText(caso.rotulo);
+    await expect(
+      page.locator('[data-testid="reservatorio"]'),
+      `limite ${caso.limite}: o percentual esperado depende de os mocks de julho/2026 somarem ` +
+        'R$ 3.221,94. Se a lista de mocks mudou de tamanho, o rótulo mudou junto e o defeito ' +
+        'está NESTE teste, não no código de produção — refaça a conta antes de caçar bug.',
+    ).toContainText(caso.rotulo);
     await page.unroute('**/rest/v1/orcamentos*');
   }
 });
