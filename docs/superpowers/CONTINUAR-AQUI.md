@@ -22,6 +22,31 @@ tags: [meus-gastos, handoff]
 
 Plano executado: [[2026-07-31-mare-implementacao]] · spec: [[2026-07-31-mare-identidade]]
 
+## O que mudou DEPOIS da revisão final (2026-07-31, tarde)
+
+O dono testou no celular e pediu duas coisas. Ambas commitadas, portões verdes.
+
+1. **`5da14bc` — botão de sair da conta.** Não existia saída no app: `useSair` estava em
+   `lib/hooks` e era consumido **só** pela tela de desafio 2FA. Quem entrasse pelo fluxo
+   normal só saía apagando os dados do site — num aparelho compartilhado ou perdido, os
+   dados financeiros ficavam acessíveis. Card `SessaoCard` novo na aba **Segurança** de
+   Ajustes, usando o hook que já existia.
+   ⚠️ **Não passou pelo ciclo de revisão** (portões sim, segundo par de olhos não), e
+   **não tem teste** — `/ajustes` continua sem rota de preview.
+2. **`7e5491f` — a água de FUNDO foi desligada.** O dono gostou da água **de dentro do
+   cartão** (o Reservatório, fase FLUXO) e não da do fundo. As duas são componentes
+   separados e sem acoplamento: `OndasAgua.tsx` (cartão) vs. `Mar.tsx` (fundo).
+   As 3 páginas pararam de chamar `useMar` → **app inteiro em calmaria**.
+   **Nada foi apagado nem comentado.** O mecanismo segue compilado e tipado; 2 testes
+   viraram `test.skip` com o motivo escrito, e 2 trechos saíram do teste de movimento
+   reduzido (superfície e bolhas, que não existem mais no DOM).
+   **Para religar:** `useMar(nivelAgua)` nas 3 páginas + trocar `test.skip` por `test`.
+   Suíte: **81 passando, 2 skipped**.
+   **Ainda em aberto:** o céu em gradiente e o escurecer ao rolar **continuam**. O dono
+   ia avaliar se incomodam. Se sim, o próximo passo é desmontar o `<Mar>` do `AppShell` e
+   devolver o `body` a `--bg-canvas` — mais invasivo, e **muda as medições de contraste**,
+   que hoje amostram o fundo composto.
+
 ## ⛔ PRÓXIMA AÇÃO: O DONO PRECISA TESTAR NO CELULAR
 
 É o passo que a suíte não substitui — foi assim que os 2 bugs do FLUXO apareceram.

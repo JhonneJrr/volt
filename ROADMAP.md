@@ -338,19 +338,24 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 15. **MARÉ — a identidade visual do FLUXO** (2026-07-31, fora da numeração das
     trilhas, 13 tarefas). Spec em [[2026-07-31-mare-identidade]], plano em
     [[2026-07-31-mare-implementacao]].
-    - **A viewport virou o reservatório.** Camada de ambiente `Mar` +
-      `marContexto`, montada uma vez pelo `AppShell`: céu opaco, corpo d'água
-      com linha real deslocada por `translateY` (nunca `height`), superfície
-      ondulando na fronteira, 5 bolhas recortadas dos corredores com
-      `backdrop-filter`, e o véu do mergulho que escurece o fundo ao rolar
-      (opacidade escrita por `ref` em `requestAnimationFrame` coalescido —
-      zero `setState` por quadro). O nível é o mesmo `NivelAgua` que cada
-      página já calcula com `lib/fluxo.ts`, publicado por contexto — nenhuma
-      consulta nova. Tela sem número-síntese (Análises, Ajustes, Consultor)
-      fica em **calmaria**: céu e mergulho, sem linha d'água — a ausência é a
-      mensagem. Tudo `fixed`/`absolute`: contribuição de 0px para o fluxo do
-      documento em todos os estados (a invariante que protege o `useRespiro`
-      do ciclo-limite já pago com uma sessão).
+    - **A viewport virou o reservatório — e o dono desligou a água depois de
+      ver no celular.** A camada `Mar` + `marContexto` é montada uma vez pelo
+      `AppShell` e entrega céu opaco, corpo d'água com linha real deslocada por
+      `translateY` (nunca `height`), superfície ondulando, 5 bolhas recortadas
+      dos corredores com `backdrop-filter`, e o véu do mergulho que escurece o
+      fundo ao rolar (opacidade por `ref` em `requestAnimationFrame` coalescido
+      — zero `setState` por quadro). Tudo `fixed`/`absolute`: 0px de fluxo em
+      todos os estados (a invariante que protege o `useRespiro` do ciclo-limite
+      já pago com uma sessão).
+      **⚠️ EM 2026-07-31 o dono avaliou em aparelho real e pediu a água de
+      FUNDO fora:** gostou da água de dentro do cartão (o Reservatório, fase
+      FLUXO — intocado), não da do fundo. Nenhuma página chama `useMar`, então
+      **o app inteiro fica em calmaria**: céu e mergulho, sem linha d'água,
+      sem ondas, sem bolhas. **Nada foi apagado** — `Mar.tsx`, `marContexto` e
+      os tokens seguem compilados e testados; religar é `useMar(nivelAgua)` nas
+      3 páginas e trocar 2 `test.skip` por `test` em `mare.spec.ts`. A calmaria
+      já era o estado padrão do contexto (era como Análises/Ajustes/Consultor
+      se comportavam), então o desligamento não inventou caminho novo.
     - **Cartões viraram boias:** `GlassCard` perdeu o `backdrop-blur-xl` (com
       o fundo mudando a cada quadro, refiltrar 5–8 regiões por tela seria
       custo permanente) e ganhou `shadow-boia` (sombra rasa + reflexo de
