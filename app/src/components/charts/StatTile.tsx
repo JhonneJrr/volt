@@ -33,6 +33,12 @@ export type StatTileProps = {
   cor?: string;
   /** Série para a mini tendência no rodapé do card. */
   sparkline?: number[];
+  /**
+   * Índice do balanço da boia (0, 1 ou 2). Cada índice tem duração e atraso
+   * diferentes, para os tiles não pulsarem em uníssono. Omitir = tile parado —
+   * é o padrão, e o teto é de 3 tiles balançando por tela.
+   */
+  balanco?: 0 | 1 | 2;
   className?: string;
 };
 
@@ -40,6 +46,12 @@ const setaPorDirecao: Record<NonNullable<StatDelta['direcao']>, string> = {
   subiu: '▲',
   desceu: '▼',
   estavel: '—',
+};
+
+const classeDoBalanco: Record<0 | 1 | 2, string> = {
+  0: 'boia-balanco',
+  1: 'boia-balanco boia-balanco-2',
+  2: 'boia-balanco boia-balanco-3',
 };
 
 const tomClasses: Record<DeltaTom, string> = {
@@ -62,10 +74,18 @@ export function StatTile({
   icone,
   cor = 'var(--color-accent)',
   sparkline,
+  balanco,
   className,
 }: StatTileProps) {
   return (
-    <GlassCard padding="none" className={cn('flex flex-col gap-3 p-5', className)}>
+    <GlassCard
+      padding="none"
+      className={cn(
+        'flex flex-col gap-3 p-5',
+        balanco === undefined ? undefined : classeDoBalanco[balanco],
+        className,
+      )}
+    >
       <div className="flex items-start justify-between gap-2">
         <span className="text-sm font-medium text-text-secondary">{label}</span>
         {icone ? (
@@ -79,7 +99,7 @@ export function StatTile({
         ) : null}
       </div>
 
-      <p className="text-2xl font-bold tabular-nums leading-tight text-text-primary">{valor}</p>
+      <p className="num text-2xl font-bold leading-tight text-text-primary">{valor}</p>
 
       {delta ? (
         <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm">

@@ -156,7 +156,7 @@ export function DonutGastosPorCategoria({
           <span className="text-[0.65rem] font-medium uppercase tracking-wide text-text-muted">
             {labelTotal}
           </span>
-          <span className="text-lg font-bold tabular-nums text-text-primary sm:text-xl">
+          <span className="num text-lg font-bold text-text-primary sm:text-xl">
             {formatBRL(totalExibido)}
           </span>
         </div>
