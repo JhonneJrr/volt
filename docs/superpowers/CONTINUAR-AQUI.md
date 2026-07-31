@@ -1,128 +1,121 @@
 ---
 tipo: handoff
-data: 2026-07-30
+data: 2026-07-31
 projeto: meus-gastos
 tags: [meus-gastos, handoff]
 ---
 
-# Continuar aqui — estado em 2026-07-30 ~23h
+# Continuar aqui — estado em 2026-07-31
 
 > Handoff de sessão. Leia junto com o `ROADMAP.md` (fonte da verdade do progresso).
-> Apagar este arquivo quando a identidade MARÉ estiver entregue.
+> **Apagar este arquivo quando a MARÉ estiver publicada e verificada no celular.**
 
-## O que foi concluído nesta sessão
+## Onde estamos
 
-**FLUXO (redesenho de interface) — ENTREGUE E EM PRODUÇÃO.** As 11 tarefas do plano
-[[2026-07-30-fluxo-redesign]], mais a onda de fast-follows da revisão final, mais 2 bugs
-reportados pelo dono em aparelho real. Registrado no `ROADMAP.md` item 14.
-Último commit publicado: `5944789`.
+**A fase MARÉ está implementada, revisada e aprovada — e NÃO publicada.**
 
-**Auditoria do plano (pedido do dono).** O plano do FLUXO tinha sido escrito por um modelo
-fraco; uma auditoria em modelo forte achou **7 críticos + ~14 importantes** antes de serem
-transcritos. Os briefs das Tarefas 5–11 foram reescritos com as correções. Sem isso, o gesto
-de arrastar do leque teria ido a produção morto (faltava `touch-action`).
+- **23 commits locais**, `master` à frente de `origin/master`. Árvore limpa.
+- Suíte **61 → 83 testes**, todos verdes. Lint no baseline (34 avisos, zero `jsx-a11y`).
+- A revisão final do ramo inteiro deu **"Sim, pode ser publicado"**.
+- **Nada foi empurrado de propósito:** os dois `git push` que o plano mandava fazer na
+  Tarefa 13 foram bloqueados. Todo push publica (auto-deploy da Vercel).
 
-**Política de modelos — hook instalado.** `~/.claude/hooks/politica-modelos.json`, ligado no
-`SessionStart` de `~/.claude/settings.json`: brainstorm/spec/plano exige Opus+; no Sonnet,
-delegar planejamento a subagente Opus ou avisar o dono; **Fable nunca sem confirmação
-explícita**. Memória: [[politica-de-modelos]].
+Plano executado: [[2026-07-31-mare-implementacao]] · spec: [[2026-07-31-mare-identidade]]
 
-**2 bugs de interação corrigidos** (causa-raiz medida em navegador, não por tentativa):
-- **Tremor do Reservatório** (`d0d8ff6`): ciclo-limite entre a altura do card e o
-  `overflow-anchor` do Chrome (ganho 1,055, oscilação perpétua). Fix: wrapper de altura
-  **constante** no fluxo (`ALTURA_RESERVADA`), cartão compacta visualmente por dentro.
-  ⚠️ **Invariante dura:** nenhum elemento novo pode ter altura-no-fluxo dependente do
-  progresso de scroll, ou o loop volta.
-- **Clique fantasma do FAB** (`0ee0087` + `5944789`): o `click` de compatibilidade sobrevive
-  ao `preventDefault` e é hit-testado quando o diálogo já montou sob o dedo. Fix: escudo de
-  click em captura no `document`, em escopo de **módulo** para sobreviver ao desmonte do
-  cross-tab. Preservar junto com o `touch-none` do FAB.
-- **Novo:** cobertura de **toque real** na suíte (`test.use({ hasTouch: true })` local +
-  helper `app/tests/visual/helpers/gastos.ts`). Suíte em **61 testes**.
+## ⛔ PRÓXIMA AÇÃO: O DONO PRECISA TESTAR NO CELULAR
 
-## O que vem a seguir — identidade MARÉ
+É o passo que a suíte não substitui — foi assim que os 2 bugs do FLUXO apareceram.
+**Não publique antes disso.**
 
-O dono viu 3 mockups navegáveis e **escolheu a direção 3 (Maré)**, com uma alteração:
-> "gostei da maré, mas acho que o fundo pode ser completo mesmo"
+Como testar sem publicar: subir o dev server exposto na rede local
+(`npm run dev -- --host` de dentro de `app/`) e abrir pelo IP da máquina, no mesmo Wi-Fi.
 
-Ou seja: a imersão vai até o fundo da viewport de verdade, não só atrás dos cartões.
+**A ordem que a revisão final recomendou:**
 
-**Mockup aprovado (fonte da verdade visual, 1001 linhas):**
-`.superpowers/brainstorm/fluxo-identidade/direcao-3-mare.html` (git-ignored; as outras 2
-direções e o `index.html` estão no mesmo diretório)
+1. **Arrastar do FAB com o leque aberto.** Candidato nº 1 a engasgo: o véu (`z-40`,
+   `backdrop-blur-[3px]`, viewport inteira) agora fica sobre um fundo **animado** —
+   combinação que nenhuma tarefa isolada criou. A mira acompanha o dedo sem atraso? O
+   letreiro renomeia sem soluço?
+2. **Toque seco no FAB** — abre só o gasto, **sem** o calendário do campo de data abrir
+   sozinho (o bug do clique fantasma).
+3. **Mês com orçamento quase estourado** (`fracao ≈ 1`) — é o único estado em que as duas
+   ondas animadas ficam sob o `backdrop-blur` de 20px do Reservatório.
+4. **Rolar devagar entrando pela metade do curso** — o tremor do Reservatório (ciclo-limite
+   histórico). Os testes cobrem o mecanismo; só o aparelho cobre a sensação.
+5. **Tema escuro** — o letreiro do Leme e os tooltips. Só um ponto de amostra foi medido.
+6. **`/ajustes` nos dois temas** — **ninguém nunca viu essa tela** (rota protegida, sem
+   preview). Contraste das duas boias novas, respiro do `p-5`.
+7. **Arrasto curto (3–4 mm)** — agora **cancela**, avisando "Solte para cancelar" no
+   letreiro. Confirmar que o polegar médio não cai ali por acidente ao mirar a 1ª fatia.
 
-**Motivo do redesenho** (feedback do dono sobre o FLUXO entregue):
-1. "Só o header tem água — ficou sem combinar com o resto do app."
-2. "O leque ficou horrível, tudo muito junto, mal dá pra ler."
+Depois: `git push` (publica), e só então marcar a fase como entregue no `ROADMAP.md`.
 
-**SPEC PRONTO E VALIDADO:** `docs/superpowers/specs/2026-07-31-mare-identidade.md` (859 linhas).
-Escrito por um agente Opus (que salvou o arquivo pouco antes de o limite de sessão cortá-lo —
-este handoff dizia o contrário, e estava errado) e depois **validado linha a linha por um agente
-Fable**, que re-derivou a geometria do Leme, conferiu os 8 testes de `leque.spec.ts` um a um e
-recalculou os contrastes. **Próxima ação: plano de tarefas + implementação.** O spec cobre:
-tese estética, tokens exatos (claro+escuro) do mar de fundo completo, componentes (Mar de
-fundo na viewport, cartão-boia, **Fio + nós na lista** — o §1.5 nunca implementado, e o
-**Leme**: quarto-de-disco com fatias grandes só de ícone + letreiro único da fatia ativa),
-aplicação por tela (Gastos/Carteira/Metas/Ajustes), restrições duras (incluindo a invariante
-de altura acima), riscos, e critérios de aceitação.
+## Decisões do dono nesta fase (não re-litigar)
 
-**PLANO PRONTO E AUTO-AUDITADO:** `docs/superpowers/plans/2026-07-31-mare-implementacao.md`
-— **13 tarefas**, suíte prevista de 61 → 79 testes. Escrito por agente Opus com auto-auditoria
-obrigatória. Ordem: geometria pura do Leme (TDD) → tokens/keyframes → o Mar no AppShell →
-boia/Reservatório → StatTile → o Leme → fio e nós (Gastos, Carteira) → as 4 telas publicam o
-nível → Ajustes em calmaria → contraste/movimento/overflow e fechamento.
+- Fatias do Leme **não são clicáveis** — seleção só por gesto.
+- Placa `rgb(23 26 45 / 0.55)` atrás do rótulo do nível (corrigiu **2,4:1 → 7,21:1**, um
+  defeito que **já estava em produção**).
+- Testes da Tarefa 1 ganharam 2 asserções extras (invariante da mira + convenção do setor).
+- `<main>` sem `z-index` (o `z-10` do plano enterrava diálogos sob a bottom nav).
+- `useMar` depende dos **campos**, não da identidade do objeto (fecha laço de re-render).
+- Letreiro diz a verdade nos 3 estados, incluindo "Solte para cancelar".
+- **`--text-muted` do tema escuro clareado** `#7d84a3` → `#8a91b0`, porque medimos
+  **4,03:1 — reprovava AA**. A proibição "nunca clarear o token" do plano foi escrita para
+  o tema **claro**, onde clarear reduz o contraste; no escuro a direção é oposta.
 
-## ⛔ PRÓXIMA AÇÃO: PERGUNTAR ANTES DE IMPLEMENTAR
+## Higiene recomendada DEPOIS do push (nenhuma bloqueia)
 
-O dono pediu explicitamente para **não começar a desenvolver sem o sinal dele**. O plano foi
-apresentado; ele precisou desligar o computador antes de autorizar. **Pergunte primeiro.**
+Em ordem de retorno por linha escrita:
 
-### Decisões do dono já tomadas (não re-litigar)
+1. **Tripwire de "nível é dado ou não existe"** — teste `unit` (Node puro, sem browser,
+   sem sessão) que faz `readFileSync` em `AjustesPage`/`AnalisesPage`/`ConsultorPage` e
+   afirma que nenhum casa `/\buseMar\b|\bReservatorio\b|nivelDe/`. Hoje isso é só um grep
+   de relatório: **se alguém puser `useMar` em Ajustes amanhã, nada fica vermelho.**
+   ~15 linhas. Ressalva: é tripwire de texto — `import { useMar as useNivel }` passaria.
+2. **Fio da Carteira sem cobertura** — o pedaço com valor real é asserir a **ausência** de
+   `[data-pilula-dia]` e o `backgroundColor` do nó de entrada igual ao `--positive`
+   computado. O resto duplicaria Gastos.
+3. **Flake possível** em `leque-toque.spec.ts`: a asserção do letreiro inicial vive dentro
+   da janela de 350ms do anel secundário. Falha de forma **ruidosa** (nunca falso verde).
+   Conserto determinista: `AjustesPage` monta o leque **sem** `acoesSecundarias` — sem
+   timer nenhum —, então a asserção cabe lá; ou `page.clock` para congelar os 350ms.
+4. **Limpeza de nomes/comentários** desatualizados e o token órfão `--bg-canvas`
+   (armadilha de nome: a utilitária `bg-canvas` aponta para `--bg-base`, não para ele).
 
-- **Fatias do Leme NÃO são clicáveis** — seleção só pelo gesto (arrastar do FAB). O mockup
-  diverge e o mockup perde: um clique direto na fatia seria um segundo caminho que o escudo
-  anti-clique-fantasma (armado no `pointerup` do FAB) não cobre.
-- **Corrigir junto o contraste do rótulo do nível.** Achado sobre o app que JÁ ESTÁ NO AR: o
-  rótulo branco sobre a água do Reservatório dá **≈2,4:1 no tema claro** (reprova AA). Remédio
-  aprovado: placa `rgb(23 26 45 / 0.55)` atrás do rótulo (≈6,8:1) — aditivo, uma linha,
-  preserva o branco-sobre-água do mockup.
+## Pendências que a fase deixa abertas de propósito
 
-### O que a auto-auditoria do plano pegou (vale ler antes de confiar em qualquer plano futuro)
+Registradas no `ROADMAP.md`. Em aberto para decisão do dono, sem urgência:
 
-No próprio plano: um teste com "primeira versão quebrada, substitua por…" (formato que um
-implementador barato transcreveria); um teste que movia o ponteiro dentro da nova zona morta;
-outro fixando cor do tema claro; e a armadilha de CSSOM (`element.style.background` serializa
-`""` quando contém `var()`). No spec: 3 afirmações que não conferiam com o código e uma ordem
-de camadas que pintaria o gradiente sobre as ondas. E a armadilha de `@layer` do Tailwind:
-regras sem camada venceriam `motion-reduce:animate-none` — o balanço ignoraria movimento
-reduzido.
+- **Carteira: o mar fica igual a 30% e a 100%.** `nivelDeProporcao` satura em 1 e nunca
+  devolve alerta/excedido — quem gastou tudo vê a mesma água de quem gastou um terço. A
+  distinção existe só no rótulo escrito. Se for corrigir, o lugar é `lib/fluxo.ts`.
+- **Valência invertida entre abas:** em Metas subir é bom, em Gastos é consumo. A regra
+  "cor nunca é o único portador" **não cobre** este caso — aqui o portador é a **forma**.
+- **Margem AA de 0,28** no pior par do escuro, com `text-muted` em 80 usos: qualquer
+  escurecimento futuro de fundo re-quebra, e o teste guarda só 2 pontos de amostra.
+- **Convenções não impostas por tipo:** teto de 3 balanços por tela, "Análises não passa
+  `balanco`", "tela com número-síntese deve chamar `useMar`". Tudo em disciplina, não em CI.
+- **`/ajustes` sem rota de preview** continua sendo o buraco estrutural de QA visual.
 
-### Pontos do spec inexequíveis, já resolvidos no plano
+## A lição desta fase (o dono corrigiu a anterior, e tinha razão)
 
-1. §4.4.3 "passo 17,2°/largura 16,4°" contradiz a própria fórmula do spec → vale a fórmula
-   (`P = 90/N`); os números do mockup ladrilhavam só 86° de 90°.
-2. Critério 4(c) (rótulo ≥4,5:1) impossível sem a placa acima → resolvido pela decisão do dono.
-3. Critério 10 (`/ajustes`) não é testável (rota protegida, e criar sessão em teste é regra dura
-   proibida) → calmaria verificada em `/__preview/analises` + asserção estática por grep.
-4. Critérios 1 e 9 pedem 20/40 lançamentos; o mock tem 17 → testes escritos sobre o fixture
-   real, com guarda explícita se a lista encolher.
-5. Folga `g` na seleção criaria zona morta entre fatias → partição de desenho com folga,
-   partição de seleção contígua.
+A memória antiga dizia "modelo **barato** transcreve o defeito do plano junto". Aqui o
+dono mandou usar **só Opus e Fable** — e os defeitos do plano foram transcritos com a
+**mesma fidelidade**: 1 crítico, 4 importantes e ~20 menores, **todos do plano**, nenhum
+dos implementadores. Modelo forte executa *melhor*, inclusive o que está errado.
 
-Implementação prevista: **workflow multi-agente** (o dono autorizou modo ultra e alternar
-Opus/Fable), no mesmo ciclo que funcionou 11× no FLUXO — implementa → revisa → corrige → fecha.
+**A variável que salva não é a capacidade de quem coda — é existir um segundo par de olhos
+com mandato de discordar.** Ver [[auditar-plano-antes-de-transcrever]].
 
-## Combinados com o dono (válidos para as próximas sessões)
+Corolário caro, 4 ocorrências nesta fase: o defeito mais comum de plano é **teste que
+passaria com o app quebrado** — asserção por prefixo, seletor com combinador descendente,
+regex idêntico entre dois estados, e medição feita no estado que **favorece** o resultado.
+Exija RED provado por mutação, não por raciocínio.
 
-- **Cota:** janela de 5h; ele avisa a % de uso. Perto do reset, escalar o uso ao máximo —
-  cota não usada se perde. (Nesta sessão o limite estourou 2×; o reset foi para 23:50.)
-- **Verificação que nenhum agente pode fazer:** testar no celular real. Foi assim que os 2
-  bugs apareceram, e é o passo que a suíte não substitui.
-- Commits vão direto no `master`; **todo push publica** (Vercel).
+## Ferramenta nova no harness
 
-## Pendências do FLUXO ainda abertas (do `ROADMAP.md` item 14)
-
-Chips de período no Respiro (a prop `children` do `Reservatorio` existe e nunca é usada),
-feixe direcional do leque, destaque temporário do lançamento novo na lista, e a limitação
-assumida: com o header compacto, as setas de mês saem do alcance de teclado/leitor de tela.
-O **fio** vira protagonista na Maré — sai da lista de pendências ao ser implementado.
+MCP do Chrome (`hangwin/mcp-chrome`) instalado e conectado, apontando para o **Edge**
+(não há Chrome nesta máquina). Extensão em `~/.claude/tools/mcp-chrome/extension`.
+**A regra de uso está nas regras duras de segurança do `CLAUDE.md`** — leitura e
+screenshot liberados; clicar, preencher e injetar script **proibidos** sem pedido
+explícito, porque ele se conecta ao navegador **logado em produção**.
