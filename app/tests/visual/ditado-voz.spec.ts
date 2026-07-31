@@ -116,6 +116,26 @@ test('a fala entra no campo depois do que já estava escrito, e parar não apaga
   await expect(campo).toHaveAttribute('placeholder', /Pergunte algo/);
 });
 
+test('no Android, hipóteses sobrepostas não viram texto duplicado', async ({ page }) => {
+  await abrirConsultor(page, DUBLE_RECONHECEDOR);
+
+  const campo = page.getByRole('textbox', { name: /mensagem para o consultor/i });
+  await page.getByRole('button', { name: 'Ditar mensagem' }).click();
+
+  // Reprodução do que o dono viu no Galaxy A57 em 2026-07-31: dizer "adicionar
+  // gasto 10 reais" devolveu "adicionaraadcionaraadcionara gasto r$ 10
+  // adicionargasto 10". O reconhecedor do Android NÃO devolve pedaços disjuntos
+  // que se emendam — cada entrada nova repete a frase inteira reconhecida até
+  // ali. Somar as entradas (que é o que a especificação sugere) duplica tudo.
+  await transcrever(page, [
+    { texto: 'adicionar', final: true },
+    { texto: 'adicionar gasto', final: true },
+    { texto: 'adicionar gasto 10 reais', final: true },
+  ]);
+
+  await expect(campo).toHaveValue('adicionar gasto 10 reais');
+});
+
 test('o erro do reconhecedor vira uma frase que diz o que fazer, e o ditado se fecha', async ({
   page,
 }) => {

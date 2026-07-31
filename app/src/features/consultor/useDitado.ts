@@ -118,16 +118,21 @@ export function useDitado(aoTranscrever: (trecho: string) => void): Ditado {
 
     const reconhecedor = new Reconhecimento();
     reconhecedor.lang = 'pt-BR';
-    reconhecedor.continuous = true;
+    // `continuous = false`: uma fala por toque. Com `true`, o reconhecedor do
+    // Android emite uma sequência de resultados em que cada entrada nova REPETE
+    // a frase inteira reconhecida até ali, em vez de trazer só o pedaço novo.
+    reconhecedor.continuous = false;
     reconhecedor.interimResults = true;
     reconhecedor.maxAlternatives = 1;
 
     reconhecedor.onresult = (evento) => {
-      let trecho = '';
-      for (let i = 0; i < evento.results.length; i += 1) {
-        trecho += evento.results[i][0].transcript;
-      }
-      aoTranscreverRef.current(trecho.trim());
+      // A transcrição é a ÚLTIMA hipótese, nunca a soma das entradas. Somar
+      // duplica no Android (medido em 2026-07-31: "adicionar gasto 10 reais"
+      // virou "adicionaradicionar gastoadicionar gasto 10 reais"), porque as
+      // entradas se sobrepõem em vez de se emendarem. Com uma fala por sessão,
+      // a última hipótese é a frase inteira nos dois sistemas.
+      const ultima = evento.results[evento.results.length - 1];
+      aoTranscreverRef.current(ultima ? ultima[0].transcript.trim() : '');
     };
 
     reconhecedor.onerror = (evento) => {
