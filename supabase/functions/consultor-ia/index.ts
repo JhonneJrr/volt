@@ -1,10 +1,10 @@
 // ============================================================================
 // consultor-ia — Edge Function (Deno) do Consultor IA (5ª aba do "Meus Gastos")
 // ----------------------------------------------------------------------------
-// Ponte SEGURA entre o app e a API do GitHub Models (compatível com OpenAI),
-// com TOOL-CALLING sobre os dados reais do usuário (respeitando RLS).
+// Ponte SEGURA entre o app e a API do modelo (Gemini, endpoint compatível com
+// OpenAI), com TOOL-CALLING sobre os dados reais do usuário (respeitando RLS).
 //
-// ── CONTRATO (o app fala com esta function, nunca com o GitHub Models direto) ──
+// ── CONTRATO (o app fala com esta function, nunca com o modelo direto) ──
 //
 // REQUEST  (POST, body JSON):
 //   {
@@ -31,12 +31,13 @@
 //     card de confirmação; o INSERT/UPDATE/DELETE real ocorre no app após o usuário confirmar.
 //
 // ── SEGURANÇA ──
-//   - `GITHUB_MODELS_TOKEN` vem de Deno.env (secret da function). NUNCA no código do app.
+//   - `GEMINI_API_KEY` vem de Deno.env (secret da function). NUNCA no código do app.
 //   - Todas as queries usam o JWT do usuário → o RLS garante que a IA só vê os dados dele.
 //     NUNCA usamos service_role aqui.
 //
 // ── ENV VARS ──
-//   - GITHUB_MODELS_TOKEN  → PAT do GitHub com permissão `models: read` (secret manual).
+//   - GEMINI_API_KEY       → chave do Google AI Studio (secret manual). O antigo
+//     GITHUB_MODELS_TOKEN ainda é lido como reserva; o GitHub Models morreu em 2026-07-30.
 //   - SUPABASE_URL         → injetada automaticamente pelo runtime das Edge Functions.
 //   - SUPABASE_ANON_KEY     → injetada automaticamente pelo runtime das Edge Functions.
 // ============================================================================
@@ -46,12 +47,21 @@ import { corsHeaders, json, respostaPreflight } from '../_shared/cors.ts';
 import { calcularProjecaoMeta } from './metas.ts';
 
 // ─────────────────────────── Configuração do modelo ──────────────────────────
-// Troque aqui para mudar de modelo. `openai/gpt-4o-mini` é o tier grátis mais generoso
-// (~150 req/dia). Alternativa mais forte: `openai/gpt-4.1` (~50 req/dia).
-const MODELO = 'openai/gpt-4o-mini';
-const ENDPOINT = 'https://models.github.ai/inference/chat/completions';
+// O GitHub Models foi APOSENTADO em 2026-07-30 (o endpoint passou a responder 410
+// `github_models_retirement_brownout`). Desde 2026-07-31 o consultor fala com o
+// Gemini pelo endpoint COMPATÍVEL COM OPENAI — mesmo corpo de requisição, mesmas
+// `tools`, mesmo `tool_calls`, então o loop agêntico abaixo não muda em nada.
+//
+// Medido nesta chave (tier grátis, 2026-07-31), com as 19 tools reais:
+//   - `gemini-3.5-flash-lite` → ~15 requisições/minuto
+//   - `gemini-3.6-flash`      → ~7 requisições/minuto, respostas melhores
+// Uma resposta agêntica gasta 3–5 requisições (uma por volta do loop), então o
+// limite que aperta é o de MINUTO, não o de dia. Por isso o `lite`.
+// `reasoning_effort` NÃO é aceito por este endpoint — não adicione ao corpo.
+const MODELO = 'gemini-3.5-flash-lite';
+const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const MAX_ITERACOES = 5; // teto do loop agêntico de tool-calling
-const MAX_TOKENS_SAIDA = 1500; // dentro do limite de 4K do tier grátis
+const MAX_TOKENS_SAIDA = 1500; // cabe a resposta + os tokens de raciocínio do Gemini 3.x
 const MAX_MENSAGENS = 40; // teto de mensagens por requisição (anti-abuso de cota)
 const MAX_CHARS_MENSAGEM = 8_000; // teto de tamanho por mensagem
 
@@ -1538,7 +1548,7 @@ function contratoResposta(reply: string, acoes: PropostaEtiquetada[]) {
   return { reply, acoes, acao, proposta };
 }
 
-// ──────────────────────── Chamada ao GitHub Models ───────────────────────────
+// ─────────────────── Chamada ao modelo (Gemini, API compatível OpenAI) ───────
 async function chamarModelo(messages: Mensagem[], token: string): Promise<Response> {
   return fetch(ENDPOINT, {
     method: 'POST',
@@ -1562,7 +1572,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') return respostaPreflight();
   if (req.method !== 'POST') return json({ erro: 'Método não permitido.' }, 405);
 
-  const token = Deno.env.get('GITHUB_MODELS_TOKEN');
+  // `GITHUB_MODELS_TOKEN` continua sendo lido como reserva para o caso de o
+  // secret novo não ter sido cadastrado ainda — o provedor mudou, o nome do
+  // secret pode demorar um deploy para acompanhar.
+  const token = Deno.env.get('GEMINI_API_KEY') ?? Deno.env.get('GITHUB_MODELS_TOKEN');
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const authHeader = req.headers.get('Authorization');
@@ -1627,14 +1640,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const resp = await chamarModelo(messages, token);
 
       if (resp.status === 429) {
+        // O limite do tier grátis do Gemini é por MINUTO (medido: ~15 req/min no
+        // `flash-lite`), e uma resposta agêntica gasta 3–5. Dizer "limite do dia"
+        // seria mentira e faria a pessoa desistir de uma espera de 30 segundos.
         return json({
-          erro: 'O consultor atingiu o limite de uso do dia (plano gratuito da IA). Tente novamente mais tarde.',
+          erro: 'Muitas perguntas em pouco tempo. Espere alguns segundos e pergunte de novo.',
           reply: '',
         });
       }
       if (!resp.ok) {
         const texto = await resp.text().catch(() => '');
-        console.error('Falha GitHub Models', resp.status, texto);
+        console.error('Falha na API do modelo', resp.status, texto);
         return json({ erro: 'O consultor está com dificuldade para responder agora. Tente de novo em instantes.', reply: '' });
       }
 

@@ -484,6 +484,44 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       Playwright, então **qual asserção caiu é desconhecido** — não foi
       "consertado no escuro". Se voltar, o suspeito é a espera fixa de 400ms
       depois do scroll, sob concorrência com os testes de PGlite.
+17. **O GitHub Models morreu — Consultor migrado para o Gemini** (2026-07-31,
+    noite). Não foi escolha: **o GitHub Models foi aposentado em 30/07/2026** e o
+    endpoint passou a responder **`410 github_models_retirement_brownout`**. Como
+    410 não é 429, caía no ramo genérico e o app dizia "o consultor está com
+    dificuldade para responder".
+    - **Como foi diagnosticado:** o mesmo 410 aconteceu com um token de outra
+      conta, o que descartou o PAT do dono na primeira medição. A busca confirmou
+      a data de desligamento.
+      ([changelog do GitHub](https://github.blog/changelog/2026-07-01-github-models-is-being-fully-retired-on-july-30-2026/))
+    - **Migração:** endpoint compatível com OpenAI do Gemini
+      (`generativelanguage.googleapis.com/v1beta/openai/chat/completions`). Mesmo
+      corpo, mesmas `tools`, mesmo `tool_calls` — o loop agêntico, as 19
+      ferramentas, o RLS e o contrato de propostas ficaram **intactos**. Diff
+      funcional: 4 linhas (modelo, endpoint, secret, mensagem de 429).
+    - **Provado contra a API real ANTES de qualquer deploy**, com um simulador do
+      loop em `scratchpad` que carrega as 19 tools direto do `index.ts`:
+      "quanto gastei com mercado" (2 voltas), "adicionar gasto de 10 reais"
+      (`consultar_categorias → propor_transacao`, chega no card de confirmação) e
+      "como está meu orçamento" (3 voltas). Todas com `finish=stop` e resposta
+      cheia.
+    - **Modelo: `gemini-3.5-flash-lite`, escolhido por medição, não por fama.**
+      `gemini-3.6-flash` dá respostas melhores mas rende ~7 req/min e gasta 4–5
+      voltas por resposta; o `lite` rende ~15 req/min e fecha em 2–3. Como cada
+      volta do loop é uma requisição, **o limite que aperta é o de minuto**.
+      Modelos antigos (`gemini-2.0-flash`, `gemini-2.5-flash`) estão fora do tier
+      grátis (`limit: 0`) ou indisponíveis para chaves novas.
+    - **`reasoning_effort` não é aceito** por esse endpoint (devolve corpo vazio).
+      Não adicione. O Gemini 3.x gasta tokens de raciocínio dentro do
+      `max_tokens`, mas 1500 sobra para as respostas do consultor (medido: 28 a
+      141 tokens de saída).
+    - A mensagem de 429 deixou de dizer "limite do **dia**" — era mentira com um
+      limite por minuto, e faria a pessoa desistir de uma espera de 30 segundos.
+    - ⏳ **Pendente do dono (a function NÃO está publicada):** cadastrar o secret
+      `GEMINI_API_KEY` e publicar a Edge Function. O Access Token do Supabase
+      está revogado, então `supabase functions deploy` exige um token novo — o
+      outro caminho é colar o código pelo dashboard. Passo a passo em
+      `docs/superpowers/DEMO-SABADO.md`. **Até isso acontecer, o Consultor
+      continua fora do ar em produção.**
     ← **última entrega (2026-07-31)**
 
 **Higiene sugerida pela revisão final, nenhuma bloqueante** (em ordem de retorno

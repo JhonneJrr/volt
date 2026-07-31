@@ -10,6 +10,39 @@ tags: [meus-gastos, handoff, demo]
 > Handoff escrito antes de limpar o contexto. Leia junto com o `ROADMAP.md`.
 > **Apagar depois da entrevista.**
 
+## 🚨 FAÇA ISTO ANTES DE QUALQUER COISA (2026-07-31, noite)
+
+**O GitHub Models foi aposentado em 30/07/2026** — o endpoint responde `410
+github_models_retirement_brownout`. Não é o seu PAT: acontece com qualquer token.
+É por isso que o Consultor responde "está com dificuldade para responder".
+
+O código já foi migrado para o **Gemini** (commit no `master`), e a migração foi
+**provada contra a API real** antes de qualquer deploy: as 19 ferramentas passam,
+o loop agêntico fecha em 2–3 voltas, e "adicionar gasto de 10 reais" percorre
+`consultar_categorias → propor_transacao` e chega no card de confirmação.
+
+**Falta o que só você pode fazer — dois passos, ~5 minutos:**
+
+1. **Cadastrar o secret.** Dashboard do Supabase → projeto → *Edge Functions* →
+   *Secrets* → `GEMINI_API_KEY` = a chave do AI Studio (está no
+   `credenciais-supabase.secret.txt`). *Atalho:* a function também lê o
+   `GITHUB_MODELS_TOKEN` como reserva, então **colar a chave do Gemini por cima
+   do valor do secret antigo funciona igual** e economiza um passo.
+2. **Publicar a function.** O Access Token do Supabase está revogado, então
+   `supabase functions deploy` não funciona sem um token novo. Dois caminhos:
+   - **Dashboard** → *Edge Functions* → `consultor-ia` → colar o conteúdo de
+     `supabase/functions/consultor-ia/index.ts` e publicar; ou
+   - gerar um Access Token novo em `supabase.com/dashboard/account/tokens` e
+     rodar `supabase functions deploy consultor-ia`.
+
+**Depois de publicar, teste uma pergunta** — e lembre do pré-aquecimento (item C2):
+a primeira chamada paga o cold start.
+
+⚠️ **Limite do tier grátis é por MINUTO, não por dia** (medido: ~15 req/min no
+`gemini-3.5-flash-lite`; cada resposta agêntica gasta 3–5). Na entrevista, **dê
+uns segundos entre uma pergunta e outra**. Se aparecer "Muitas perguntas em pouco
+tempo", é isso — espere e repita, não está quebrado.
+
 ## A situação
 
 O dono vai **mostrar** o app numa entrevista no sábado 2026-08-01. Não é venda de
