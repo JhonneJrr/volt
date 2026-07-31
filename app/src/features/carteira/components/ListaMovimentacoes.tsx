@@ -47,14 +47,21 @@ function ItemMovimentacao({
   categoria,
   conta,
   onEditar,
+  microBolha,
+  indiceNoGrupo,
 }: {
   transacao: Transacao;
   categoria?: Categoria;
   conta?: Conta;
   onEditar?: (transacao: Transacao) => void;
+  /** Teto de custo: só os 3 primeiros itens do PRIMEIRO grupo de dia. */
+  microBolha: boolean;
+  indiceNoGrupo: number;
 }) {
   const entrada = transacao.tipo === 'entrada';
   const cor = categoria?.cor ?? '#8A90A6';
+  // Entrada é dinheiro subindo: o nó dela é sempre positivo, mesmo sem categoria.
+  const corDoNo = entrada ? 'var(--positive)' : cor;
   const legenda = [categoria?.nome ?? 'Sem categoria', conta?.nome]
     .filter(Boolean)
     .join(' · ');
@@ -79,11 +86,7 @@ function ItemMovimentacao({
       </div>
 
       <div className="flex flex-col items-end gap-1">
-        <span
-          className={
-            'font-semibold tabular-nums ' + (entrada ? 'text-positive' : 'text-negative')
-          }
-        >
+        <span className={'num font-semibold ' + (entrada ? 'text-positive' : 'text-negative')}>
           {entrada ? '+ ' : '− '}
           {formatBRL(transacao.valor)}
         </span>
@@ -96,8 +99,25 @@ function ItemMovimentacao({
     </>
   );
 
+  // O nó que amarra o item ao Fio. Decorativo: o tipo do lançamento continua
+  // escrito no sinal do valor e no rótulo do botão, então a cor nunca informa
+  // sozinha.
+  const no = (
+    <span
+      aria-hidden
+      className="no-categoria"
+      data-bolha={microBolha ? String(indiceNoGrupo) : undefined}
+      style={{ backgroundColor: corDoNo, color: corDoNo }}
+    />
+  );
+
   if (!onEditar) {
-    return <li className="flex items-center gap-3 py-3">{conteudo}</li>;
+    return (
+      <li className="relative flex items-center gap-3 py-3">
+        {no}
+        {conteudo}
+      </li>
+    );
   }
 
   const rotulo = `Editar ${entrada ? 'entrada' : 'saída'} ${transacao.descricao}, ${formatBRL(
@@ -105,7 +125,8 @@ function ItemMovimentacao({
   )}`;
 
   return (
-    <li>
+    <li className="relative">
+      {no}
       <button
         type="button"
         onClick={() => onEditar(transacao)}
@@ -132,15 +153,37 @@ export function ListaMovimentacoes({
 
   return (
     <div className="flex flex-col gap-5">
-      {grupos.map((grupo) => (
-        <section key={grupo.data} aria-label={`Movimentações de ${formatDiaMes(grupo.data)}`}>
-          <div className="mb-1 flex items-baseline justify-between gap-2">
+      {grupos.map((grupo, indiceGrupo) => (
+        <section
+          key={grupo.data}
+          aria-label={`Movimentações de ${formatDiaMes(grupo.data)}`}
+          className="relative pl-[22px]"
+        >
+          {/* O Fio: a prumada que costura o dia. Absoluto, logo zero altura no
+              fluxo; a única medida nova no fluxo é o pl-[22px] CONSTANTE. */}
+          <span
+            aria-hidden
+            className="absolute bottom-[4px] left-[7px] top-[26px] w-0.5 rounded-full opacity-50"
+            style={{ backgroundImage: 'linear-gradient(180deg, var(--accent), var(--positive))' }}
+          />
+          <div className="-ml-[22px] mb-2 flex items-center gap-2">
+            <span
+              aria-hidden
+              className="size-4 shrink-0 rounded-full"
+              style={{
+                backgroundImage:
+                  'radial-gradient(circle at 35% 30%, var(--accent), var(--positive))',
+                boxShadow: '0 0 0 3px var(--accent-soft)',
+              }}
+            />
             <h3 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
               {formatDiaMes(grupo.data)}
             </h3>
+            {/* O líquido do dia mantém sinal E cor: aqui a cor carrega
+                informação que a pílula de água apagaria. */}
             <span
               className={
-                'text-xs tabular-nums ' +
+                'num ml-auto text-xs ' +
                 (grupo.saldo > 0
                   ? 'text-positive'
                   : grupo.saldo < 0
@@ -152,13 +195,15 @@ export function ListaMovimentacoes({
             </span>
           </div>
           <ul className="divide-y divide-border-glass">
-            {grupo.itens.map((t) => (
+            {grupo.itens.map((t, indice) => (
               <ItemMovimentacao
                 key={t.id}
                 transacao={t}
                 categoria={t.categoria_id ? categoriaPorId.get(t.categoria_id) : undefined}
                 conta={contaPorId.get(t.conta_id)}
                 onEditar={onEditar}
+                microBolha={indiceGrupo === 0 && indice < 3}
+                indiceNoGrupo={indice}
               />
             ))}
           </ul>
