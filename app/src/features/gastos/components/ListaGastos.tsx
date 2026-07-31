@@ -41,11 +41,20 @@ function ItemGasto({
   categoria,
   conta,
   onEditar,
+  microBolha,
+  indiceNoGrupo,
 }: {
   transacao: Transacao;
   categoria?: Categoria;
   conta?: Conta;
   onEditar?: (transacao: Transacao) => void;
+  /**
+   * Teto de custo: só os 3 primeiros itens do PRIMEIRO grupo de dia soltam
+   * micro-bolha. Vem por prop, nunca por seletor global — uma lista de 60
+   * lançamentos não pode virar 60 animações infinitas.
+   */
+  microBolha: boolean;
+  indiceNoGrupo: number;
 }) {
   const cor = categoria?.cor ?? '#8A90A6';
   const legenda = [categoria?.nome ?? 'Sem categoria', conta?.nome].filter(Boolean).join(' · ');
@@ -66,7 +75,7 @@ function ItemGasto({
       </div>
 
       <div className="flex flex-col items-end gap-1">
-        <span className="font-semibold tabular-nums text-negative">
+        <span className="num font-semibold text-negative">
           − {formatBRL(transacao.valor)}
         </span>
         {transacao.origem !== 'manual' ? (
@@ -78,12 +87,30 @@ function ItemGasto({
     </>
   );
 
+  // O nó da categoria: a bolha que amarra o item ao Fio, na cor que já colore o
+  // ícone do lançamento. Decorativo — o nome da categoria continua escrito na
+  // legenda do item, então a cor nunca informa sozinha.
+  const no = (
+    <span
+      aria-hidden
+      className="no-categoria"
+      data-bolha={microBolha ? String(indiceNoGrupo) : undefined}
+      style={{ backgroundColor: cor, color: cor }}
+    />
+  );
+
   if (!onEditar) {
-    return <li className="flex items-center gap-3 py-3">{conteudo}</li>;
+    return (
+      <li className="relative flex items-center gap-3 py-3">
+        {no}
+        {conteudo}
+      </li>
+    );
   }
 
   return (
-    <li>
+    <li className="relative">
+      {no}
       <button
         type="button"
         onClick={() => onEditar(transacao)}
@@ -105,24 +132,65 @@ export function ListaGastos({ transacoes, categoriaPorId, contaPorId, onEditar }
 
   return (
     <div className="flex flex-col gap-5">
-      {grupos.map((grupo) => (
-        <section key={grupo.data} aria-label={`Gastos de ${formatDiaMes(grupo.data)}`}>
-          <div className="mb-1 flex items-baseline justify-between gap-2">
+      {grupos.map((grupo, indiceGrupo) => (
+        <section
+          key={grupo.data}
+          aria-label={`Gastos de ${formatDiaMes(grupo.data)}`}
+          className="relative pl-[22px]"
+        >
+          {/* O Fio: a prumada de correnteza que costura o dia. Absoluto, logo
+              zero altura no fluxo; a única medida nova no fluxo é o pl-[22px]
+              CONSTANTE desta seção. */}
+          <span
+            aria-hidden
+            className="absolute bottom-[4px] left-[7px] top-[26px] w-0.5 rounded-full opacity-50"
+            style={{ backgroundImage: 'linear-gradient(180deg, var(--accent), var(--positive))' }}
+          />
+          <div className="-ml-[22px] mb-2 flex items-center gap-2">
+            <span
+              aria-hidden
+              className="size-4 shrink-0 rounded-full"
+              style={{
+                backgroundImage:
+                  'radial-gradient(circle at 35% 30%, var(--accent), var(--positive))',
+                boxShadow: '0 0 0 3px var(--accent-soft)',
+              }}
+            />
             <h3 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
               {formatDiaMes(grupo.data)}
             </h3>
-            <span className="text-xs tabular-nums text-text-muted">
+            {/*
+              Desvio consciente do mockup: ele pinta a pílula com
+              `linear-gradient(90deg, var(--agua-1), var(--agua-2))` e texto
+              branco — medido, ≈2,5:1 no tema claro, e `text-shadow` não
+              conserta. Aqui a água é a versão SOFT dos mesmos tokens e o texto é
+              `--text-primary`: mesma ideia (o total do dia vira um selo de
+              água), contraste de sobra.
+
+              `backgroundImage` e não `background`: o CSSOM serializa
+              atalho-com-`var()` como string vazia, e o teste lê este valor.
+            */}
+            <span
+              data-pilula-dia
+              className="num ml-auto rounded-pill px-2.5 py-[3px] text-[0.7rem] font-bold text-text-primary"
+              style={{
+                backgroundImage:
+                  'linear-gradient(90deg, var(--accent-soft), var(--positive-soft))',
+              }}
+            >
               {formatBRL(grupo.total)}
             </span>
           </div>
           <ul className="divide-y divide-border-glass">
-            {grupo.itens.map((t) => (
+            {grupo.itens.map((t, indice) => (
               <ItemGasto
                 key={t.id}
                 transacao={t}
                 categoria={t.categoria_id ? categoriaPorId.get(t.categoria_id) : undefined}
                 conta={contaPorId.get(t.conta_id)}
                 onEditar={onEditar}
+                microBolha={indiceGrupo === 0 && indice < 3}
+                indiceNoGrupo={indice}
               />
             ))}
           </ul>

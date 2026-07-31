@@ -132,3 +132,51 @@ test('a barra de navegação não sobe por cima do diálogo aberto', async ({ pa
   // vazio e o teste deixaria de exercitar o empilhamento.
   expect(quem.noDialogo, `o ponto não caiu no diálogo — quem respondeu: ${quem.desc}`).toBe(true);
 });
+
+test('o Fio não muda a árvore de acessibilidade da lista', async ({ page }) => {
+  await prepararGastos(page, 390);
+  const secao = page.getByRole('region', { name: /^Gastos de / }).first();
+  await expect(secao).toBeVisible();
+
+  // Todo elemento do Fio é decorativo: nenhum entra na árvore, nenhum é focável.
+  const decorativos = secao.locator('[aria-hidden="true"], .no-categoria');
+  expect(await decorativos.count()).toBeGreaterThan(0);
+  expect(
+    await secao.locator('[aria-hidden="true"] :is(a, button, input, [tabindex])').count(),
+    'o Fio introduziu um elemento focável dentro de um bloco aria-hidden',
+  ).toBe(0);
+
+  // O primeiro item continua sendo um botão com o mesmo nome acessível de hoje.
+  await expect(
+    secao.getByRole('button', { name: /^Editar gasto .+, R\$/ }).first(),
+  ).toBeVisible();
+});
+
+test('o teto de micro-bolhas é 3, mesmo com a lista inteira na tela', async ({ page }) => {
+  await prepararGastos(page, 390);
+  const itens = await page.locator('.no-categoria').count();
+  expect(itens, 'a lista de mocks encolheu — o teste perdeu o alvo').toBeGreaterThanOrEqual(10);
+  expect(await page.locator('.no-categoria[data-bolha]').count()).toBeLessThanOrEqual(3);
+});
+
+test('o total do dia é uma pílula de água com texto de alto contraste', async ({ page }) => {
+  await prepararGastos(page, 390);
+  const pilula = page.locator('[data-pilula-dia]').first();
+  await expect(pilula).toContainText('R$');
+
+  // Desvio consciente do mockup: ele usa branco sobre a água (≈2,5:1 no claro).
+  // Aqui a pílula tem de usar EXATAMENTE a mesma cor de texto do valor principal
+  // do Reservatório — que é `--text-primary`. Comparar computados, e não um hex
+  // literal, mantém a asserção estrita e válida nos dois temas.
+  const corPilula = await pilula.evaluate((el) => getComputedStyle(el).color);
+  const corPrimaria = await page
+    .locator('[data-testid="reservatorio"] p.num')
+    .first()
+    .evaluate((el) => getComputedStyle(el).color);
+  expect(corPilula).toBe(corPrimaria);
+
+  // E a água da pílula é a versão SOFT dos tokens, nunca --agua-1/--agua-2.
+  const fundo = await pilula.evaluate((el) => (el as HTMLElement).style.backgroundImage);
+  expect(fundo).toContain('--accent-soft');
+  expect(fundo).toContain('--positive-soft');
+});
