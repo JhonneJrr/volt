@@ -1,4 +1,6 @@
 import { test, expect } from 'playwright/test';
+import { corDeFundoDe, corDeToken, corDoTextoDe, corNoPonto, razaoDeContraste } from './helpers/contraste';
+import { temOverflowHorizontal } from './helpers/mock-rest';
 import { prepararGastos } from './helpers/gastos';
 
 test.use({ viewport: { width: 390, height: 780 } });
@@ -285,4 +287,147 @@ test('uma tela sem número-síntese fica em calmaria: céu e mergulho, sem linha
     await page.locator('[data-mare-fundo]').evaluate((el) => getComputedStyle(el).opacity),
   );
   expect(opacidade).toBeGreaterThan(0);
+});
+
+test('contraste AA nos dois temas, com o mergulho saturado', async ({ page }) => {
+  for (const tema of ['claro', 'escuro'] as const) {
+    await prepararGastos(page, 390, tema);
+
+    // (c) primeiro, no TOPO: o rótulo do nível só existe com o Reservatório
+    // expandido, e ali o mergulho ainda está em zero — é a condição real de uso.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(400);
+    const rotulo = '[data-rotulo-nivel]';
+    const fundoRotulo = await corDeFundoDe(page, rotulo);
+    const corRotulo = await corDoTextoDe(page, rotulo);
+    expect(
+      razaoDeContraste(corRotulo, fundoRotulo),
+      `(${tema}) rótulo do nível sobre a água do Reservatório`,
+    ).toBeGreaterThanOrEqual(4.5);
+
+    // (a) --text-secondary sobre o CANVAS NU, com o mergulho SATURADO: é o pior
+    // caso do tema claro, onde o véu escurece um fundo que já era claro. A calha
+    // esquerda do <main> (px-4 = 16px) não tem boia nenhuma por cima, só o Mar.
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await page.waitForTimeout(400);
+    expect(
+      await page.evaluate(() => window.scrollY),
+      'a página não tem curso para saturar o mergulho — o teste perdeu o pior caso',
+    ).toBeGreaterThanOrEqual(700);
+    const canvas = await corNoPonto(page, 6, 400);
+    const secundario = await corDeToken(page, '--text-secondary');
+    expect(
+      razaoDeContraste(secundario, canvas),
+      `(${tema}) --text-secondary sobre o canvas — se reprovar, a alavanca é o alfa de --mare-agua-funda, NUNCA clarear o token de texto`,
+    ).toBeGreaterThanOrEqual(4.5);
+
+    // (b) --text-muted sobre a BOIA — é o único lugar onde ele tem permissão de
+    // existir no tema claro (§5.5). A legenda "categoria · conta" do item.
+    const legenda = '[aria-label^="Editar gasto"] p.text-text-muted';
+    const fundoBoia = await corDeFundoDe(page, legenda);
+    const muted = await corDoTextoDe(page, legenda);
+    expect(
+      await page.evaluate(() => window.scrollY),
+      'a lista subiu para fora do curso do mergulho',
+    ).toBeGreaterThanOrEqual(700);
+    expect(
+      razaoDeContraste(muted, fundoBoia),
+      `(${tema}) --text-muted sobre a boia`,
+    ).toBeGreaterThanOrEqual(4.5);
+
+    // (d) o texto da pílula do total do dia.
+    const fundoPilula = await corDeFundoDe(page, '[data-pilula-dia]');
+    const corPilula = await corDoTextoDe(page, '[data-pilula-dia]');
+    expect(
+      razaoDeContraste(corPilula, fundoPilula),
+      `(${tema}) pílula do total do dia`,
+    ).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test('movimento reduzido desliga TODA animação ambiente e o mergulho', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await prepararGastos(page, 390);
+
+  const nomeDaAnimacao = (seletor: string) =>
+    page.locator(seletor).first().evaluate((el) => getComputedStyle(el).animationName);
+
+  // Faixas da superfície do mar, ondas do Reservatório e balanço das boias.
+  expect(await nomeDaAnimacao('[data-mare-superficie] > div')).toBe('none');
+  expect(await nomeDaAnimacao('[data-testid="reservatorio"] div[class*="animate-"]')).toBe('none');
+  expect(await nomeDaAnimacao('.boia-balanco')).toBe('none');
+
+  // As bolhas não são renderizadas.
+  const bolhas = page.locator('[data-mare-bolha]');
+  expect(await bolhas.count()).toBeGreaterThan(0);
+  for (let i = 0; i < (await bolhas.count()); i += 1) {
+    expect(await bolhas.nth(i).evaluate((el) => getComputedStyle(el).display)).toBe('none');
+  }
+
+  // O listener do mergulho nem foi registrado: rolar não acende o véu.
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await page.waitForTimeout(400);
+  expect(
+    await page.locator('[data-mare-fundo]').evaluate((el) => getComputedStyle(el).opacity),
+  ).toBe('0');
+
+  // Mas o Respiro CONTINUA funcionando: é gesto do usuário, não animação.
+  expect(
+    (await page.getByTestId('reservatorio').boundingBox())?.height ?? 0,
+  ).toBeLessThan(70);
+});
+
+test('sem overflow horizontal em 320, 390 e 1024 — inclusive com o Leme aberto', async ({
+  page,
+}) => {
+  for (const largura of [320, 390, 1024]) {
+    await prepararGastos(page, largura);
+    expect(await temOverflowHorizontal(page), `largura ${largura}, leque fechado`).toBe(false);
+
+    // A partir de `sm` (640px) o Leme não existe (`sm:hidden`), então o FAB nem
+    // entra na árvore de acessibilidade e `getByRole` não o encontra.
+    const fab = page.getByRole('button', { name: 'Novo gasto', exact: true });
+    if ((await fab.count()) === 0) continue;
+    const caixa = await fab.boundingBox();
+    if (caixa === null) continue;
+    const cx = caixa.x + caixa.width / 2;
+    const cy = caixa.y + caixa.height / 2;
+
+    // Abre o Leme e mede com ele na tela. O ponteiro sai do centro só 31px:
+    // passa do LIMIAR_ARRASTO (12) mas fica DENTRO da zona morta (64), então a
+    // mira é `null` e soltar não dispara ação nenhuma.
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx - 20, cy - 24);
+    await expect(page.locator('[data-leme]')).toBeVisible();
+    expect(await temOverflowHorizontal(page), `largura ${largura}, Leme aberto`).toBe(false);
+
+    await page.mouse.up();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+});
+
+test('nada de informação existente saiu da tela de Gastos', async ({ page }) => {
+  await prepararGastos(page, 390);
+  const textos = [
+    'Lançamentos',
+    'Por categoria',
+    'Orçamentos',
+    'Gasto no período',
+    'Mês anterior',
+    'Maior categoria',
+  ];
+  for (const t of textos) {
+    await expect(page.getByText(t, { exact: false }).first(), t).toBeVisible();
+  }
+  // As eclusas mantêm dado, semântica e texto de estado.
+  const progressbar = page.getByRole('progressbar', { name: /Orçamento de/ }).first();
+  await expect(progressbar).toBeVisible();
+  await expect(progressbar).toHaveAttribute('aria-valuetext', /R\$/);
+  await expect(progressbar.locator('xpath=..')).toContainText(/R\$.* de R\$/);
+  // O Reservatório mantém overline, número, delta e rótulo do nível.
+  const reservatorio = page.getByTestId('reservatorio');
+  await expect(reservatorio).toContainText('GASTOS');
+  await expect(reservatorio).toContainText('R$');
+  await expect(reservatorio).toContainText('% do orçamento do mês');
 });

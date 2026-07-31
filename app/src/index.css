@@ -413,4 +413,11 @@
   [data-leme-letreiro] {
     animation: none;
   }
+
+  /* Sob movimento reduzido o listener do mergulho nem é registrado e a
+     opacidade do véu nunca muda — manter `will-change: opacity` deixaria uma
+     camada do tamanho da viewport promovida para sempre, à toa. */
+  [data-mare-fundo] {
+    will-change: auto;
+  }
 }
