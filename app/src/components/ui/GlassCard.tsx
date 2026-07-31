@@ -21,9 +21,14 @@ const paddingMap: Record<NonNullable<GlassCardProps['padding']>, string> = {
 };
 
 /**
- * GlassCard — a superfície de vidro fundamental do design system.
- * `backdrop-blur` + fundo translúcido + borda luminosa sutil + sombra suave.
- * Base de qualquer bloco de conteúdo no app (listas, resumos, formulários).
+ * GlassCard — a BOIA: a superfície fundamental do design system, que na Maré
+ * flutua sobre a água em vez de repousar num fundo neutro.
+ *
+ * Fundo translúcido + borda luminosa + `shadow-boia` (sombra rasa + o reflexo
+ * colorido de refração por baixo). **Sem `backdrop-filter`, de propósito:** com
+ * a Maré o fundo passa a mudar a cada quadro, e refiltrar 5–8 regiões por tela
+ * seria um custo permanente. Visualmente não faz falta porque o mar por trás é
+ * difuso e de baixíssimo contraste por construção.
  */
 export const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
   ({ strong = false, padding = 'md', interactive = false, className, children, ...props }, ref) => {
@@ -31,8 +36,8 @@ export const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
       <div
         ref={ref}
         className={cn(
-          'relative rounded-glass border border-border-glass backdrop-blur-xl',
-          'text-text-primary shadow-glass',
+          'relative rounded-glass border border-border-glass',
+          'text-text-primary shadow-boia',
           strong ? 'bg-surface-strong' : 'bg-surface',
           paddingMap[padding],
           'transition-[transform,box-shadow,background-color,border-color]',

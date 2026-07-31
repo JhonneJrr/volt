@@ -94,7 +94,7 @@ export function Reservatorio({
     >
       <div
         data-testid="reservatorio"
-        className="pointer-events-auto relative overflow-hidden border border-border-glass bg-surface-strong shadow-glass backdrop-blur-xl"
+        className="pointer-events-auto relative overflow-hidden border border-border-glass bg-surface-strong shadow-glass backdrop-blur-[20px]"
         style={{
           height: `${148 - p * 100}px`,
           borderRadius: `${20 - p * 20}px ${20 - p * 20}px ${20 - p * 2}px ${20 - p * 2}px`,
@@ -127,18 +127,29 @@ export function Reservatorio({
             </span>
             {periodo}
           </div>
-          <p className="mt-1 font-display text-[1.75rem] font-bold tabular-nums leading-none tracking-tight text-text-primary">
+          <p className="num mt-1 text-[1.75rem] font-bold leading-none tracking-tight text-text-primary">
             {valor}
           </p>
           {delta ? <div className="mt-1 text-[0.6rem] font-extrabold">{delta}</div> : null}
         </div>
 
-        {/* Rótulo do nível — sobre a água, sempre escrito (cor não informa sozinha) */}
+        {/*
+          Rótulo do nível — sobre a água, sempre escrito (cor não informa sozinha).
+
+          A PLACA por trás não é enfeite: medido no tema claro, branco sobre a
+          água do Reservatório (`--agua-1` 0.62 sobre o vidro forte sobre o céu
+          da Maré) dá ≈2,4:1 e `text-shadow` não conserta — reprova AA por larga
+          margem. Com esta placa de `rgb(23 26 45 / 0.55)` o par vai a ≈6,8:1,
+          preservando o branco sobre água que o mockup mostra. É o mesmo remédio
+          que o spec §4.3 já escolheu para a pílula do total do dia.
+        */}
         <p
-          className="absolute bottom-2 left-3.5 z-[3] text-[0.625rem] font-extrabold"
+          data-rotulo-nivel
+          className="absolute bottom-2 left-3.5 z-[3] rounded-pill px-2 py-0.5 text-[0.625rem] font-extrabold"
           style={{
             color: 'var(--agua-rotulo)',
             textShadow: 'var(--agua-rotulo-sombra)',
+            backgroundColor: 'rgb(23 26 45 / 0.55)',
             opacity: 1 - Math.min(1, p * 1.6),
           }}
           aria-hidden={p > 0.6}
