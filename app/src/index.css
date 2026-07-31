@@ -383,6 +383,24 @@
   animation: letreiro-entrar var(--duration-slow) var(--ease-glass) both;
 }
 
+/* Ditado por voz no Consultor: a onda que sai do microfone enquanto ele escuta.
+   O Consultor é calmaria por decisão de desenho (fundo animado atrás de conversa
+   é ruído), então este é o ÚNICO elemento animado da tela — e só existe enquanto
+   o microfone está aberto. */
+.onda-escuta {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-control);
+  border: 2px solid var(--color-accent);
+  pointer-events: none;
+  animation: onda-escuta 1.6s var(--ease-glass) infinite;
+}
+
+@keyframes onda-escuta {
+  from { transform: scale(1);    opacity: 0.55; }
+  to   { transform: scale(1.75); opacity: 0; }
+}
+
 @keyframes subir-bolha {
   0%   { transform: translateY(0);      opacity: 0; }
   8%   { opacity: 1; }
@@ -421,6 +439,14 @@
   [data-leme],
   [data-leme-letreiro] {
     animation: none;
+  }
+
+  /* A onda do ditado para de pulsar, mas o halo FICA: ele é o que diz que o
+     microfone está aberto. Sem movimento, sem perder a informação. */
+  .onda-escuta {
+    animation: none;
+    transform: scale(1.35);
+    opacity: 0.4;
   }
 
   /* Sob movimento reduzido o listener do mergulho nem é registrado e a
