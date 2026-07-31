@@ -4,32 +4,57 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from 'react';
 import { Plus } from 'lucide-react';
-import { anguloDoPonteiro, centroDaFatia, fatiaSelecionada } from '../../lib/leque';
+import type { LucideIcon } from 'lucide-react';
+import {
+  anguloDoPonteiro,
+  caminhoDoSetor,
+  centroDaFatia,
+  fatiaSelecionada,
+  limitesDaFatia,
+} from '../../lib/leque';
 import { cn } from '../ui/utils';
 
 export type AcaoLeque = {
   id: string;
-  /** Texto lido e exibido. É o nome acessível do destino. */
+  /** Texto lido e exibido. É o nome acessível do destino, e o título do letreiro. */
   rotulo: string;
-  icone: ReactNode;
+  /** Segunda linha do letreiro ("abre o formulário de gasto"). */
+  dica: string;
+  /** Componente do ícone: o Leme o desenha em 22px (anel principal) e 16px (secundário). */
+  Icone: LucideIcon;
   onExecutar: () => void;
 };
 
-/** Raio do anel principal, em px — alcance confortável do polegar. */
-const RAIO = 104;
-/** Raio do anel secundário: por FORA do principal, como pede o spec §2.2. */
-const RAIO_SECUNDARIO = 168;
-/** A partir desta distância a mira passa a valer para o anel de fora. */
-const LIMITE_ENTRE_ANEIS = 140;
-/** Metade do lado da bolha (`size-11` = 44px). */
-const RAIO_BOLHA = 22;
-/** Centro do FAB medido da DIREITA: `right-4` (16px) + metade do `size-14` (28px). */
-const CENTRO_DIREITA = 44;
-/** Parte em px do centro do FAB medido da BASE (o resto é `6rem` + safe-area). */
-const CENTRO_BASE_PX = 28;
+/**
+ * ÂNCORA DO DISCO — a conta que não pode divergir da conta da detecção.
+ *
+ * O SVG é 260×260 com o centro em (216, 216). Posicionado com `right: 0` e
+ * `bottom: calc(5rem + env(safe-area-inset-bottom))`:
+ *   centro, da direita = 260 − 216 = 44px  → e o FAB: right-4 (16) + 28 = 44px ✓
+ *   centro, da base    = 5rem + safe + (260 − 216) = 80 + 44 = 124px + safe
+ *                        e o FAB: 6rem + safe + 28 = 96 + 28 = 124px + safe ✓
+ * Se as duas contas divergirem, o usuário mira numa fatia e dispara outra.
+ */
+const LADO_LEME = 260;
+const CENTRO_LEME = 216;
+
+/** Anel principal: fatias grandes, só de ícone. */
+const R1_PRINCIPAL = 64;
+const R2_PRINCIPAL = 170;
+const R_ICONE_PRINCIPAL = 118;
+const TAMANHO_ICONE_PRINCIPAL = 22;
+
+/** Anel secundário: faixa externa fina, revelada por permanência. */
+const R1_SECUNDARIO = 176;
+const R2_SECUNDARIO = 204;
+const R_ICONE_SECUNDARIO = 190;
+const TAMANHO_ICONE_SECUNDARIO = 16;
+
+/** Meio do vão entre os anéis (170 e 176): daqui para fora a mira é do externo. */
+const LIMITE_ENTRE_ANEIS = 173;
+
 /** Deslocamento mínimo para o gesto virar "arrastar" em vez de "tocar". */
 const LIMIAR_ARRASTO = 12;
 /** Permanência (ms) que revela o anel secundário. Só afeta quem procura mais opções. */
@@ -104,53 +129,49 @@ function armarEscudo() {
 }
 
 /**
- * Uma bolha do leque.
+ * Uma fatia do Leme: o setor sólido + o ícone no meio dele.
  *
- * A âncora é derivada do CENTRO REAL do FAB — que é o mesmo ponto que
- * `getBoundingClientRect()` devolve para a detecção por ângulo. Se as duas
- * contas divergirem, o usuário mira numa bolha e seleciona outra.
- *
- * centro do FAB, da direita = 16px (right-4) + 28px (metade do size-14) = 44px
- * centro do FAB, da base    = 6rem + env(safe-area-inset-bottom) + 28px
- * borda da bolha = centro do FAB + deslocamento − 22px (metade do size-11)
+ * Nada aqui é interativo (`pointer-events: none` vem do contêiner): o setor
+ * DESENHADO é exatamente o setor que `fatiaSelecionada` escolhe, e a seleção é
+ * só por ÂNGULO a partir do centro do FAB. Ver §4.4.2 do spec.
  */
-function BolhaLeque({
+function FatiaLeme({
   acao,
-  pos,
+  indice,
+  total,
+  r1,
+  r2,
+  raioIcone,
+  tamanhoIcone,
   ativa,
 }: {
   acao: AcaoLeque;
-  pos: { x: number; y: number };
+  indice: number;
+  total: number;
+  r1: number;
+  r2: number;
+  raioIcone: number;
+  tamanhoIcone: number;
   ativa: boolean;
 }) {
+  const { inicio, fim } = limitesDaFatia(indice, total);
+  const centro = centroDaFatia(indice, total, raioIcone);
+  const meio = tamanhoIcone / 2;
   return (
-    <div
-      aria-hidden
-      className={cn(
-        'fixed z-[45] flex size-11 items-center justify-center rounded-pill border sm:hidden',
-        'transition-transform duration-[var(--duration-base)] ease-glass motion-reduce:transition-none',
-        ativa
-          ? 'border-transparent bg-accent-strong text-accent-contrast'
-          : 'border-border-glass bg-surface-strong text-text-primary',
-      )}
-      style={{
-        right: `calc(${CENTRO_DIREITA - RAIO_BOLHA}px + ${-pos.x}px)`,
-        bottom: `calc(6rem + env(safe-area-inset-bottom) + ${CENTRO_BASE_PX - RAIO_BOLHA}px + ${-pos.y}px)`,
-        transform: ativa ? 'scale(1.3)' : 'scale(1)',
-        boxShadow: ativa ? 'var(--accent-glow)' : 'var(--glass-shadow-sm)',
-      }}
-    >
-      {acao.icone}
-      <span
-        className={cn(
-          'pointer-events-none absolute bottom-full mb-1.5 whitespace-nowrap rounded-pill px-2 py-1',
-          'bg-[rgb(30_28_52/0.94)] text-[0.62rem] font-bold text-white',
-        )}
-        style={{ fontSize: ativa ? '0.72rem' : '0.62rem' }}
+    <g style={{ color: ativa ? 'var(--accent-contrast)' : 'var(--text-primary)' }}>
+      <path
+        d={caminhoDoSetor(r1, r2, inicio, fim, CENTRO_LEME, CENTRO_LEME)}
+        fill={ativa ? 'var(--accent-strong)' : 'var(--glass-bg-strong)'}
+        stroke="var(--glass-border-strong)"
+        strokeWidth={1}
+        className="transition-[fill] duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none"
+      />
+      <g
+        transform={`translate(${CENTRO_LEME + centro.x - meio} ${CENTRO_LEME + centro.y - meio})`}
       >
-        {acao.rotulo}
-      </span>
-    </div>
+        <acao.Icone size={tamanhoIcone} strokeWidth={2} aria-hidden />
+      </g>
+    </g>
   );
 }
 
@@ -158,7 +179,8 @@ function BolhaLeque({
  * O Leque Magnético: um controle, três gestos, sem temporizador no caminho comum.
  *
  * - Toque seco → dispara a ação padrão (a primeira de `acoes`).
- * - Arrastar → seleciona pelo ÂNGULO (não pela distância dentro do anel) e
+ * - Arrastar → seleciona pelo ÂNGULO do setor sob o polegar (não pela distância
+ *   dentro do anel; a distância só escolhe QUAL anel) e
  *   dispara ao soltar; soltar fora do arco cancela.
  * - Segurar parado → revela `acoesSecundarias` num anel externo. Soltar sem ter
  *   arrastado, com o anel aberto, CANCELA — quem segurou estava explorando
@@ -275,6 +297,14 @@ export function LequeMagnetico({
     acoes[0]?.onExecutar();
   }
 
+  // O letreiro nasce já preenchido com a ação padrão no instante em que o leque
+  // abre — nunca vazio. `mira === null` é o estado "ainda não arrastou".
+  // O tipo é explícito porque o acesso indexado mente sem
+  // `noUncheckedIndexedAccess`: com `acoes` vazio (o FAB já se defende disso no
+  // `aria-label`), `acaoMirada` é `undefined` e o letreiro simplesmente não abre.
+  const listaMirada = mira?.anel === 'secundario' ? acoesSecundarias : acoes;
+  const acaoMirada: AcaoLeque | undefined = mira === null ? acoes[0] : listaMirada[mira.indice];
+
   return (
     <>
       {aberto ? (
@@ -284,27 +314,76 @@ export function LequeMagnetico({
         />
       ) : null}
 
-      {aberto
-        ? acoes.map((acao, i) => (
-            <BolhaLeque
-              key={acao.id}
-              acao={acao}
-              pos={centroDaFatia(i, acoes.length, RAIO)}
-              ativa={mira?.anel === 'principal' && mira.indice === i}
-            />
-          ))
-        : null}
+      {aberto && acaoMirada !== undefined ? (
+        <div
+          aria-hidden
+          data-leme-letreiro
+          className={cn(
+            'fixed right-4 z-[46] max-w-[min(320px,calc(100vw_-_32px))] sm:hidden',
+            'rounded-glass-sm border border-border-glass-strong bg-surface-strong px-4 py-3',
+            'text-right shadow-glass backdrop-blur-[16px]',
+          )}
+          style={{ bottom: 'calc(21.5rem + env(safe-area-inset-bottom))' }}
+        >
+          {/*
+            `aria-hidden` e SEM `aria-live` (o mockup usa `aria-live="polite"`):
+            o Leme inteiro é uma camada de ponteiro que leitor de tela não
+            alcança, e uma região viva aqui só produziria tempestade de anúncios
+            durante o arrasto. O nome de cada ação continua exposto pelo
+            `aria-label` do FAB e pelas telas de origem.
+          */}
+          <p className="num text-xl font-bold leading-tight tracking-tight text-text-primary">
+            {acaoMirada.rotulo}
+          </p>
+          <p className="mt-0.5 text-[0.72rem] font-semibold text-text-secondary">
+            {acaoMirada.dica}
+          </p>
+        </div>
+      ) : null}
 
-      {aberto && mostrarSecundario
-        ? acoesSecundarias.map((acao, i) => (
-            <BolhaLeque
-              key={acao.id}
-              acao={acao}
-              pos={centroDaFatia(i, acoesSecundarias.length, RAIO_SECUNDARIO)}
-              ativa={mira?.anel === 'secundario' && mira.indice === i}
-            />
-          ))
-        : null}
+      {aberto ? (
+        <div
+          aria-hidden
+          data-leme
+          className="pointer-events-none fixed right-0 z-[45] sm:hidden"
+          style={{
+            width: `${LADO_LEME}px`,
+            height: `${LADO_LEME}px`,
+            bottom: 'calc(5rem + env(safe-area-inset-bottom))',
+          }}
+        >
+          <svg viewBox={`0 0 ${LADO_LEME} ${LADO_LEME}`} className="block h-full w-full">
+            {acoes.map((acao, i) => (
+              <FatiaLeme
+                key={acao.id}
+                acao={acao}
+                indice={i}
+                total={acoes.length}
+                r1={R1_PRINCIPAL}
+                r2={R2_PRINCIPAL}
+                raioIcone={R_ICONE_PRINCIPAL}
+                tamanhoIcone={TAMANHO_ICONE_PRINCIPAL}
+                ativa={mira?.anel === 'principal' && mira.indice === i}
+              />
+            ))}
+            {mostrarSecundario
+              ? acoesSecundarias.map((acao, i) => (
+                  <FatiaLeme
+                    key={acao.id}
+                    acao={acao}
+                    indice={i}
+                    total={acoesSecundarias.length}
+                    r1={R1_SECUNDARIO}
+                    r2={R2_SECUNDARIO}
+                    raioIcone={R_ICONE_SECUNDARIO}
+                    tamanhoIcone={TAMANHO_ICONE_SECUNDARIO}
+                    ativa={mira?.anel === 'secundario' && mira.indice === i}
+                  />
+                ))
+              : null}
+          </svg>
+        </div>
+      ) : null}
 
       <button
         ref={botao}

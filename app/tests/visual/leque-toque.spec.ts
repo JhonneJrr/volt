@@ -118,8 +118,10 @@ test('seleção por arrasto no leque também não deixa clique fantasma', async 
   await espionarCliques(page);
 
   const fab = await centroDo(page, 'Novo gasto');
-  // Fatia 1 de 5 (22,5°) = "Definir orçamento", ação LOCAL: abre diálogo aqui
-  // mesmo, sem navegar, que é o cenário deste teste.
+  // 22,5° cai no setor 1 de 5 (passo 18°, setor 1 = [18°, 36°)) = "Definir
+  // orçamento", ação LOCAL: abre diálogo aqui mesmo, sem navegar, que é o
+  // cenário deste teste. O raio 104 fica confortavelmente dentro do anel
+  // principal (64..170).
   const rad = (22.5 * Math.PI) / 180;
   const alvo = { x: fab.x - Math.sin(rad) * 104, y: fab.y - Math.cos(rad) * 104 };
   await page.mouse.move(fab.x, fab.y);
@@ -174,7 +176,8 @@ test('o escudo sobrevive ao desmonte do cross-tab (ação remota)', async ({ pag
     );
   });
 
-  // Arrasto de toque até a fatia 2 de 5 (45°) = "Nova movimentação", REMOTA.
+  // Arrasto de toque até o setor 2 de 5 (45° cai em [36°, 54°)) = "Nova
+  // movimentação", REMOTA.
   const fab = await centroDo(page, 'Novo gasto');
   const cdp = await page.context().newCDPSession(page);
   const toque = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
@@ -202,4 +205,42 @@ test('o escudo sobrevive ao desmonte do cross-tab (ação remota)', async ({ pag
   );
   expect(sonda.desmontou, 'o leque não desmontou; o teste não exercitou o cross-tab').toBe(true);
   expect(sonda.chegou, 'o clique fantasma passou depois do desmonte').toBe(false);
+});
+
+test('o Leme é decoração: sem alvo de ponteiro, sem foco, e o FAB mantém touch-action none', async ({
+  page,
+}) => {
+  // Critério 7 do spec. As três asserções cobrem a decisão do dono ("as fatias
+  // NÃO são clicáveis") e a invariante do gesto que já quebrou em toque real.
+  await prepararGastos(page, 390);
+
+  const fab = page.getByRole('button', { name: 'Novo gasto', exact: true });
+  expect(await fab.evaluate((el) => getComputedStyle(el).touchAction)).toBe('none');
+
+  const caixa = await fab.boundingBox();
+  expect(caixa).not.toBeNull();
+  const centro = { x: caixa!.x + caixa!.width / 2, y: caixa!.y + caixa!.height / 2 };
+
+  // Abre o leque com o ponteiro apertado. Ainda sem sair do centro: o letreiro
+  // tem de NASCER preenchido com a ação padrão.
+  await page.mouse.move(centro.x, centro.y);
+  await page.mouse.down();
+
+  const leme = page.locator('[data-leme]');
+  await expect(leme).toBeVisible();
+  expect(await leme.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+  expect(await page.locator('[data-leme] path[tabindex]').count()).toBe(0);
+  expect(await page.locator('[data-leme] path[role]').count()).toBe(0);
+  await expect(page.locator('[data-leme-letreiro]')).toContainText('Novo gasto');
+
+  // Agora mira o CENTRO do setor 1 de 5 (27°), a 104px — dentro do anel
+  // principal (64..170) e acima da zona morta. O letreiro tem de renomear.
+  const rad = (27 * Math.PI) / 180;
+  await page.mouse.move(centro.x - 20, centro.y - 24);
+  await page.mouse.move(centro.x - Math.sin(rad) * 104, centro.y - Math.cos(rad) * 104);
+  await expect(page.locator('[data-leme-letreiro]')).toContainText('Definir orçamento');
+  await expect(page.locator('[data-leme-letreiro]')).toContainText('teto por categoria no mês');
+
+  await page.mouse.up();
+  await expect(page.getByRole('dialog')).toBeVisible();
 });

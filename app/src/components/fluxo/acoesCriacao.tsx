@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { Coins, Flag, Landmark, Receipt, Tag, Target, Wallet } from 'lucide-react';
 import type { NavigateFunction } from 'react-router-dom';
 import { paths } from '../../routes/paths';
@@ -41,19 +41,45 @@ const ROTULO_DE: Record<IdCriacao, string> = {
   categoria: 'Nova categoria',
 };
 
-const ICONE_DE: Record<IdCriacao, ReactNode> = {
-  gasto: <Receipt size={19} aria-hidden />,
-  orcamento: <Target size={19} aria-hidden />,
-  movimentacao: <Wallet size={19} aria-hidden />,
-  meta: <Flag size={19} aria-hidden />,
-  aporte: <Coins size={19} aria-hidden />,
-  conta: <Landmark size={19} aria-hidden />,
-  categoria: <Tag size={19} aria-hidden />,
+/**
+ * O COMPONENTE do ícone, não o elemento pronto: o Leme desenha a mesma ação em
+ * 22px no anel principal e em 16px no secundário, então quem escolhe o tamanho
+ * é quem renderiza.
+ */
+const ICONE_DE: Record<IdCriacao, LucideIcon> = {
+  gasto: Receipt,
+  orcamento: Target,
+  movimentacao: Wallet,
+  meta: Flag,
+  aporte: Coins,
+  conta: Landmark,
+  categoria: Tag,
+};
+
+/**
+ * A segunda linha do letreiro do Leme. Textos do mockup aprovado — são a única
+ * informação NOVA da direção, e existem porque o Leme nomeia uma fatia por vez
+ * (contra as 5 etiquetas simultâneas das bolhas antigas).
+ */
+const DICA_DE: Record<IdCriacao, string> = {
+  gasto: 'abre o formulário de gasto',
+  orcamento: 'teto por categoria no mês',
+  movimentacao: 'entrada ou saída na carteira',
+  meta: 'objetivo de poupança',
+  aporte: 'guardar dinheiro numa meta',
+  conta: 'banco ou carteira física',
+  categoria: 'organize seus lançamentos',
 };
 
 /** Ação que já vive NESTA aba: executa direto, sem navegar. */
 export function acaoLocal(id: IdCriacao, onExecutar: () => void, rotulo?: string): AcaoLeque {
-  return { id, rotulo: rotulo ?? ROTULO_DE[id], icone: ICONE_DE[id], onExecutar };
+  return {
+    id,
+    rotulo: rotulo ?? ROTULO_DE[id],
+    dica: DICA_DE[id],
+    Icone: ICONE_DE[id],
+    onExecutar,
+  };
 }
 
 /**
@@ -64,7 +90,8 @@ export function acaoRemota(navegar: NavigateFunction, id: IdCriacao): AcaoLeque 
   return {
     id,
     rotulo: ROTULO_DE[id],
-    icone: ICONE_DE[id],
+    dica: DICA_DE[id],
+    Icone: ICONE_DE[id],
     onExecutar: () => navegar(ROTA_DE[id], { state: { abrirCriacao: id } }),
   };
 }
