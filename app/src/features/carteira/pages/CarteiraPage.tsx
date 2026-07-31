@@ -12,6 +12,7 @@ import {
   acaoRemota,
   comportamentoDeScroll,
   useAberturaPorRota,
+  useMar,
 } from '../../../components/fluxo';
 import { nivelDeProporcao } from '../../../lib/fluxo';
 import { formatBRL, hojeLocalISO } from '../../../lib/format';
@@ -180,6 +181,11 @@ export function CarteiraPage() {
     [saidasMes, entradasMes],
   );
 
+  // O mesmo nível que o Reservatório já mostra. Em Carteira o estado é sempre
+  // `normal` (nivelDeProporcao satura em 1), então o mar não ganha tinta de
+  // alerta — quem qualifica é o rótulo escrito.
+  useMar(nivelAgua);
+
   const encerrarGota = useCallback(() => setGotaAtiva(false), []);
   const dispararGota = useCallback(() => {
     window.scrollTo({ top: 0, behavior: comportamentoDeScroll() });
@@ -281,18 +287,21 @@ export function CarteiraPage() {
           {/* Indicadores do mês */}
           <div className="grid gap-4 sm:grid-cols-3">
             <StatTile
+              balanco={0}
               label="Entradas no mês"
               valor={formatBRL(entradasMes)}
               cor="var(--color-positive)"
               delta={{ valor: '+', tom: 'positive', descricao: 'recebido no período' }}
             />
             <StatTile
+              balanco={1}
               label="Saídas no mês"
               valor={formatBRL(saidasMes)}
               cor="var(--color-negative)"
               delta={{ valor: '−', tom: 'negative', descricao: 'gasto no período' }}
             />
             <StatTile
+              balanco={2}
               label="Resultado do mês"
               valor={formatBRL(resultadoMes)}
               cor={resultadoMes >= 0 ? 'var(--color-positive)' : 'var(--color-negative)'}
