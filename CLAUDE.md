@@ -63,6 +63,21 @@ Rodar de dentro de `app/`:
 
 ## Armadilhas conhecidas deste projeto
 
+- **Aplicar migration pelo pooler: NUNCA mande o arquivo inteiro numa query só.**
+  Em 2026-07-31 a 0018 foi enviada assim, o Postgres respondeu **COMMIT ok** e
+  **nada mudou** — nem a função, nem as linhas. Envie **instrução por instrução**
+  e confira o `rowCount` de cada uma; depois releia o banco. Um commit bem-sucedido
+  **não** é prova de que algo mudou.
+- **Acentos em migration: use escape Unicode, não o caractere.** Foi assim que
+  "Alimentação" virou `Alimenta<FFFD><FFFD>o` no banco: o arquivo estava em UTF-8
+  correto, mas a aplicação decodificou errado e gravou o caractere de substituição
+  (que é UTF-8 válido, então o Postgres aceitou). Escreva `U&'Alimenta\00E7\00E3o'`
+  — ASCII puro no arquivo, caractere certo no servidor. Ver `0018`.
+- **Conexão ao banco:** o "Host do banco" do arquivo de credenciais (`db.<ref>`)
+  **não resolve mais**. Use o pooler em `aws-1-sa-east-1.pooler.supabase.com:5432`,
+  usuário `postgres.<ref>`. O Supabase **Access Token está revogado**, então
+  `supabase link`/`db push` não funcionam — o caminho é conexão direta via `pg`.
+
 - **`cn()` não usa tailwind-merge.** Classe da base do componente vence a que
   você passa: `hidden sm:inline-flex` num `<Button>` NÃO esconde nada, porque
   o `inline-flex` da base ganha na cascata. Descoberto na revisão da Fase 22.

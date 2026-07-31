@@ -27,6 +27,13 @@
 -- Duas partes, ambas idempotentes:
 --   1) Reescreve handle_new_user() com os literais em ASCII.
 --   2) Repara as linhas JÁ existentes de quem se cadastrou antes deste conserto.
+--
+-- ⚠️ COMO APLICAR: instrução por instrução, conferindo o `rowCount` de cada uma.
+-- Mandar este arquivo inteiro numa query só pelo pooler do Supabase devolve
+-- COMMIT com sucesso e NÃO altera nada — aconteceu na primeira tentativa, em
+-- 2026-07-31. Aplicada em produção nesse dia: 3 linhas reparadas (1 de cada
+-- nome) e a função reescrita; verificado depois que sobraram 0 categorias com
+-- U+FFFD e que o corpo do gatilho está limpo.
 -- ============================================================================
 
 -- 1) Seed do signup com acentos à prova de codificação -----------------------
