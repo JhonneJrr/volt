@@ -13,6 +13,7 @@ import {
   acaoRemota,
   comportamentoDeScroll,
   useAberturaPorRota,
+  useMar,
 } from '../../../components/fluxo';
 import { nivelDeOrcamento } from '../../../lib/fluxo';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
@@ -237,6 +238,10 @@ export function GastosPage() {
     return nivelDeOrcamento(totalMes, limiteTotal);
   }, [orcamentosDoMes, totalMes]);
 
+  // O mesmo NivelAgua que o Reservatório já desenha, publicado para o Mar do
+  // AppShell. Nenhum dado novo, nenhuma consulta nova.
+  useMar(nivelAgua);
+
   // A gota só faz sentido com o Reservatório à vista: sobe a página antes de
   // soltá-la (spec, Parte 3). `useCallback` é obrigatório — `GotaCriacao` tem
   // `aoTerminar` nas deps do efeito e uma arrow inline reiniciaria o timer.
@@ -331,6 +336,7 @@ export function GastosPage() {
           {/* Indicadores */}
           <div className="grid gap-4 sm:grid-cols-3">
             <StatTile
+              balanco={0}
               label="Gasto no período"
               valor={formatBRL(totalPeriodo)}
               delta={periodo === 'mes' ? delta : undefined}
@@ -338,11 +344,13 @@ export function GastosPage() {
               cor="var(--color-negative)"
             />
             <StatTile
+              balanco={1}
               label="Mês anterior"
               valor={formatBRL(totalAnterior)}
               delta={{ valor: rotuloMes(cursorAnterior), tom: 'neutral', descricao: 'total gasto' }}
             />
             <StatTile
+              balanco={2}
               label="Maior categoria"
               valor={maiorCategoria ? maiorCategoria.nome : '—'}
               icone={maiorCategoria ? <Icone nome={maiorCategoria.icone} size={18} /> : undefined}

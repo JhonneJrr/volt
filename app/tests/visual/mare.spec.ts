@@ -66,8 +66,7 @@ test('o mergulho é opacidade escrita direto no DOM, e satura em 700px', async (
   expect(await fundo.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
 });
 
-// Reativado na Tarefa 9, quando a aba Gastos passa a publicar o nível.
-test.fixme('o nível do mar é transform, nunca height', async ({ page }) => {
+test('o nível do mar é transform, nunca height', async ({ page }) => {
   await prepararGastos(page, 390);
   const agua = page.locator('[data-mare-agua]');
   await expect(agua).toHaveCount(1);
@@ -192,4 +191,59 @@ test('o total do dia é uma pílula de água com texto de alto contraste', async
   const fundo = await pilula.evaluate((el) => (el as HTMLElement).style.backgroundImage);
   expect(fundo).toContain('--accent-soft');
   expect(fundo).toContain('--positive-soft');
+});
+
+test('o corpo d’água muda de tinta com o estado do orçamento, e o rótulo escrito acompanha', async ({
+  page,
+}) => {
+  // Estado por estado, com o denominador vindo da rede: os mocks reais somam
+  // R$ 3.221,94 em julho/2026. Limites 3900 → 83% (normal), 3600 → 89% (alerta,
+  // LIMIAR_QUASE_ORCAMENTO = 0.85), 3000 → 107% (excedido).
+  const orcamentoUnico = (limite: number) => [
+    {
+      id: 'orc-teste',
+      usuario_id: 'usuario-mock',
+      criado_em: '2026-07-10T12:00:00.000Z',
+      atualizado_em: '2026-07-10T12:00:00.000Z',
+      categoria_id: 'cat-mercado',
+      mes_referencia: '2026-07',
+      limite,
+    },
+  ];
+
+  const casos = [
+    { limite: 3900, token: '--mare-agua', rotulo: /% do orçamento do mês/ },
+    { limite: 3600, token: '--mare-agua-alerta', rotulo: /% do orçamento do mês/ },
+    { limite: 3000, token: '--mare-agua-excedida', rotulo: /Orçamento do mês estourado/ },
+  ];
+
+  for (const caso of casos) {
+    await prepararGastos(page, 390);
+    await page.route('**/rest/v1/orcamentos*', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(orcamentoUnico(caso.limite)),
+      }),
+    );
+    await page.reload({ waitUntil: 'networkidle' });
+
+    const esperado = await page.evaluate(
+      (nome) => getComputedStyle(document.documentElement).getPropertyValue(nome).trim(),
+      caso.token,
+    );
+    expect(esperado, `token ${caso.token} não existe`).not.toBe('');
+
+    // `style.backgroundImage` (longhand) e não `style.background`: o CSSOM
+    // serializa atalho-com-`var()` como string vazia.
+    const aplicado = await page
+      .locator('[data-mare-agua] > div')
+      .first()
+      .evaluate((el) => (el as HTMLElement).style.backgroundImage);
+    expect(aplicado, `limite ${caso.limite}`).toContain(caso.token);
+
+    // Cor nunca é o único portador: o estado vem ESCRITO no rótulo do nível.
+    await expect(page.locator('[data-testid="reservatorio"]')).toContainText(caso.rotulo);
+    await page.unroute('**/rest/v1/orcamentos*');
+  }
 });
