@@ -66,9 +66,51 @@ fundo na viewport, cartão-boia, **Fio + nós na lista** — o §1.5 nunca imple
 aplicação por tela (Gastos/Carteira/Metas/Ajustes), restrições duras (incluindo a invariante
 de altura acima), riscos, e critérios de aceitação.
 
-Depois do spec: plano, e implementação por **workflow multi-agente** (o dono autorizou modo
-ultra e alternar Opus/Fable) — camada compartilhada primeiro, 4 telas em paralelo, revisão
-adversarial de coerência no fim.
+**PLANO PRONTO E AUTO-AUDITADO:** `docs/superpowers/plans/2026-07-31-mare-implementacao.md`
+— **13 tarefas**, suíte prevista de 61 → 79 testes. Escrito por agente Opus com auto-auditoria
+obrigatória. Ordem: geometria pura do Leme (TDD) → tokens/keyframes → o Mar no AppShell →
+boia/Reservatório → StatTile → o Leme → fio e nós (Gastos, Carteira) → as 4 telas publicam o
+nível → Ajustes em calmaria → contraste/movimento/overflow e fechamento.
+
+## ⛔ PRÓXIMA AÇÃO: PERGUNTAR ANTES DE IMPLEMENTAR
+
+O dono pediu explicitamente para **não começar a desenvolver sem o sinal dele**. O plano foi
+apresentado; ele precisou desligar o computador antes de autorizar. **Pergunte primeiro.**
+
+### Decisões do dono já tomadas (não re-litigar)
+
+- **Fatias do Leme NÃO são clicáveis** — seleção só pelo gesto (arrastar do FAB). O mockup
+  diverge e o mockup perde: um clique direto na fatia seria um segundo caminho que o escudo
+  anti-clique-fantasma (armado no `pointerup` do FAB) não cobre.
+- **Corrigir junto o contraste do rótulo do nível.** Achado sobre o app que JÁ ESTÁ NO AR: o
+  rótulo branco sobre a água do Reservatório dá **≈2,4:1 no tema claro** (reprova AA). Remédio
+  aprovado: placa `rgb(23 26 45 / 0.55)` atrás do rótulo (≈6,8:1) — aditivo, uma linha,
+  preserva o branco-sobre-água do mockup.
+
+### O que a auto-auditoria do plano pegou (vale ler antes de confiar em qualquer plano futuro)
+
+No próprio plano: um teste com "primeira versão quebrada, substitua por…" (formato que um
+implementador barato transcreveria); um teste que movia o ponteiro dentro da nova zona morta;
+outro fixando cor do tema claro; e a armadilha de CSSOM (`element.style.background` serializa
+`""` quando contém `var()`). No spec: 3 afirmações que não conferiam com o código e uma ordem
+de camadas que pintaria o gradiente sobre as ondas. E a armadilha de `@layer` do Tailwind:
+regras sem camada venceriam `motion-reduce:animate-none` — o balanço ignoraria movimento
+reduzido.
+
+### Pontos do spec inexequíveis, já resolvidos no plano
+
+1. §4.4.3 "passo 17,2°/largura 16,4°" contradiz a própria fórmula do spec → vale a fórmula
+   (`P = 90/N`); os números do mockup ladrilhavam só 86° de 90°.
+2. Critério 4(c) (rótulo ≥4,5:1) impossível sem a placa acima → resolvido pela decisão do dono.
+3. Critério 10 (`/ajustes`) não é testável (rota protegida, e criar sessão em teste é regra dura
+   proibida) → calmaria verificada em `/__preview/analises` + asserção estática por grep.
+4. Critérios 1 e 9 pedem 20/40 lançamentos; o mock tem 17 → testes escritos sobre o fixture
+   real, com guarda explícita se a lista encolher.
+5. Folga `g` na seleção criaria zona morta entre fatias → partição de desenho com folga,
+   partição de seleção contígua.
+
+Implementação prevista: **workflow multi-agente** (o dono autorizou modo ultra e alternar
+Opus/Fable), no mesmo ciclo que funcionou 11× no FLUXO — implementa → revisa → corrige → fecha.
 
 ## Combinados com o dono (válidos para as próximas sessões)
 
