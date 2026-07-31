@@ -10,3 +10,6 @@ export { GotaCriacao } from './GotaCriacao';
 export { acaoLocal, acaoRemota, comportamentoDeScroll } from './acoesCriacao';
 export type { EstadoAbertura, IdCriacao } from './acoesCriacao';
 export { useAberturaPorRota } from './useAberturaPorRota';
+export { Mar, MarProvider } from './Mar';
+export { useMar, useNivelDoMar } from './marContexto';
+export type { ValorMar } from './marContexto';

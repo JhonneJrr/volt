@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { Receipt, Wallet, Target, ChartLine, Sparkles, Settings, Zap } from 'lucide-react';
+import { Mar, MarProvider } from '../components/fluxo/Mar';
 import { ThemeToggle } from '../components/ui';
 import { cn } from '../components/ui/utils';
 import { paths } from './paths';
@@ -47,15 +48,42 @@ function Brand() {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-svh lg:flex">
-      {/* Sidebar — desktop */}
-      <aside className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col gap-8 border-r border-border-glass bg-surface p-5 backdrop-blur-xl lg:flex">
-        <Brand />
-        <nav aria-label="Navegação principal" className="flex flex-col gap-1.5">
-          {NAV_ITEMS.map((item) => (
+    <MarProvider>
+      <div className="min-h-svh lg:flex">
+        {/*
+          A camada de ambiente, montada UMA vez para o app inteiro: trocar de aba
+          não a remonta. É `fixed`, logo 0px de altura no fluxo — e nenhum
+          ancestral dela pode ganhar `transform`, `filter` ou
+          `will-change: transform`, ou o `fixed` deixa de valer pela viewport.
+        */}
+        <Mar />
+        {/* Sidebar — desktop */}
+        <aside className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col gap-8 border-r border-border-glass bg-surface p-5 backdrop-blur-xl lg:flex">
+          <Brand />
+          <nav aria-label="Navegação principal" className="flex flex-col gap-1.5">
+            {NAV_ITEMS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  cn(
+                    'flex items-center gap-3 rounded-glass-sm px-3.5 py-2.5 text-sm font-medium',
+                    'transition-[background-color,color] duration-[var(--duration-base)] ease-glass',
+                    'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                    isActive
+                      ? 'bg-accent-soft text-accent-strong'
+                      : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+                  )
+                }
+              >
+                <item.Icone size={20} strokeWidth={2} aria-hidden />
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="mt-auto flex flex-col gap-3">
             <NavLink
-              key={item.to}
-              to={item.to}
+              to={paths.ajustes}
               className={({ isActive }) =>
                 cn(
                   'flex items-center gap-3 rounded-glass-sm px-3.5 py-2.5 text-sm font-medium',
@@ -67,103 +95,85 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )
               }
             >
-              <item.Icone size={20} strokeWidth={2} aria-hidden />
-              {item.label}
+              <Settings size={20} strokeWidth={2} aria-hidden />
+              Ajustes
             </NavLink>
-          ))}
-        </nav>
-        <div className="mt-auto flex flex-col gap-3">
-          <NavLink
-            to={paths.ajustes}
-            className={({ isActive }) =>
-              cn(
-                'flex items-center gap-3 rounded-glass-sm px-3.5 py-2.5 text-sm font-medium',
-                'transition-[background-color,color] duration-[var(--duration-base)] ease-glass',
-                'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-                isActive
-                  ? 'bg-accent-soft text-accent-strong'
-                  : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
-              )
-            }
-          >
-            <Settings size={20} strokeWidth={2} aria-hidden />
-            Ajustes
-          </NavLink>
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-text-muted">Tema</span>
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-text-muted">Tema</span>
+              <ThemeToggle />
+            </div>
+          </div>
+        </aside>
+
+        {/* Top bar — mobile */}
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border-glass bg-surface px-4 py-3 backdrop-blur-xl lg:hidden">
+          <Brand />
+          <div className="flex items-center gap-1">
+            <NavLink
+              to={paths.ajustes}
+              aria-label="Ajustes"
+              className={({ isActive }) =>
+                cn(
+                  'flex size-9 items-center justify-center rounded-pill text-lg leading-none',
+                  'transition-colors duration-[var(--duration-fast)] ease-glass',
+                  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                  isActive
+                    ? 'bg-accent-soft text-accent-strong'
+                    : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+                )
+              }
+            >
+              <Settings size={20} strokeWidth={2} aria-hidden />
+            </NavLink>
             <ThemeToggle />
           </div>
-        </div>
-      </aside>
+        </header>
 
-      {/* Top bar — mobile */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border-glass bg-surface px-4 py-3 backdrop-blur-xl lg:hidden">
-        <Brand />
-        <div className="flex items-center gap-1">
-          <NavLink
-            to={paths.ajustes}
-            aria-label="Ajustes"
-            className={({ isActive }) =>
-              cn(
-                'flex size-9 items-center justify-center rounded-pill text-lg leading-none',
-                'transition-colors duration-[var(--duration-fast)] ease-glass',
-                'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-                isActive
-                  ? 'bg-accent-soft text-accent-strong'
-                  : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
-              )
-            }
-          >
-            <Settings size={20} strokeWidth={2} aria-hidden />
-          </NavLink>
-          <ThemeToggle />
-        </div>
-      </header>
+        {/* Conteúdo */}
+        <main className="relative z-10 min-w-0 flex-1 px-4 pb-[calc(7rem_+_env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:pb-10 lg:pt-8">
+          <div className="mx-auto w-full max-w-5xl">{children}</div>
+        </main>
 
-      {/* Conteúdo */}
-      <main className="min-w-0 flex-1 px-4 pb-[calc(7rem_+_env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:pb-10 lg:pt-8">
-        <div className="mx-auto w-full max-w-5xl">{children}</div>
-      </main>
-
-      {/* Bottom nav — mobile */}
-      <nav
-        aria-label="Navegação principal"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border-glass bg-surface-strong px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
-      >
-        <ul className="mx-auto flex max-w-md items-stretch justify-around">
-          {NAV_ITEMS.map((item) => (
-            <li key={item.to} className="flex-1">
-              <NavLink
-                to={item.to}
-                className={({ isActive }) =>
-                  cn(
-                    'flex flex-col items-center gap-0.5 rounded-glass-sm px-1 py-2 text-[0.7rem] font-medium',
-                    'transition-colors duration-[var(--duration-base)] ease-glass',
-                    'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-                    isActive ? 'text-accent-strong' : 'text-text-muted',
-                  )
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <span
-                      aria-hidden
-                      className={cn(
-                        'flex h-8 w-12 items-center justify-center rounded-pill',
-                        'transition-colors duration-[var(--duration-base)] ease-glass',
-                        isActive && 'bg-accent-soft',
-                      )}
-                    >
-                      <item.Icone size={20} strokeWidth={2} />
-                    </span>
-                    {item.label}
-                  </>
-                )}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
-    </div>
+        {/* Bottom nav — mobile */}
+        <nav
+          aria-label="Navegação principal"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border-glass bg-surface-strong px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
+        >
+          <ul className="mx-auto flex max-w-md items-stretch justify-around">
+            {NAV_ITEMS.map((item) => (
+              <li key={item.to} className="flex-1">
+                <NavLink
+                  to={item.to}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex flex-col items-center gap-0.5 rounded-glass-sm px-1 py-2 text-[0.7rem] font-medium',
+                      'transition-colors duration-[var(--duration-base)] ease-glass',
+                      'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                      isActive ? 'text-accent-strong' : 'text-text-muted',
+                    )
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'flex h-8 w-12 items-center justify-center rounded-pill',
+                          'transition-colors duration-[var(--duration-base)] ease-glass',
+                          isActive && 'bg-accent-soft',
+                        )}
+                      >
+                        <item.Icone size={20} strokeWidth={2} />
+                      </span>
+                      {item.label}
+                    </>
+                  )}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    </MarProvider>
   );
 }

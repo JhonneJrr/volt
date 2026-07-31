@@ -16,7 +16,18 @@ const MOMENTO_DOS_MOCKS = new Date('2026-07-15T12:00:00');
  * `leque-toque` com `hasTouch`), e um spec não pode importar de outro sem que o
  * runner colete os testes duas vezes.
  */
-export async function prepararGastos(page: Page, largura: number): Promise<void> {
+export async function prepararGastos(
+  page: Page,
+  largura: number,
+  tema: 'claro' | 'escuro' = 'claro',
+): Promise<void> {
+  // O tema é escolhido ANTES do primeiro paint: `index.html` tem um script
+  // anti-flash que lê a chave "theme" do localStorage, a mesma do ThemeToggle.
+  // Sem fixar aqui, o resultado dependeria do tema do SO da máquina que roda —
+  // e a Tarefa 13 mede contraste nos DOIS temas.
+  await page.addInitScript((valor) => {
+    window.localStorage.setItem('theme', valor);
+  }, tema === 'escuro' ? 'dark' : 'light');
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await page.goto('/__preview/gastos');
   const mock = await importarMock<{
