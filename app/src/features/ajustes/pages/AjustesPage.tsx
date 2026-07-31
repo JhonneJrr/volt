@@ -312,8 +312,16 @@ export function AjustesPage() {
         <LoadingSkeleton />
       ) : aba === 'contas' ? (
         <GlassCard className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-3">
-            <div>
+          {/*
+            `flex-wrap` + `min-w-0`: sem os dois, num aparelho estreito (Galaxy
+            A57 reporta 360px, e a escala de fonte do Android aperta mais) o
+            bloco de texto não encolhe — o padrão do flex é `min-width: auto` —
+            e o rótulo do botão, que é `whitespace-nowrap`, transborda POR CIMA
+            do texto. Com `flex-wrap` o botão desce para a linha de baixo, que é
+            o mesmo padrão já usado no SegurancaCard.
+          */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
               <h2 className="text-lg font-semibold text-text-primary">Contas</h2>
               <p className="text-xs text-text-muted">
                 Bancos, cartões e carteiras onde você lança transações.
@@ -359,8 +367,8 @@ export function AjustesPage() {
         <GlassCard className="flex flex-col gap-6">
           {/* Despesas */}
           <section className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-3">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-text-primary">Categorias de despesa</h2>
                 <p className="text-xs text-text-muted">Para organizar seus gastos.</p>
               </div>
@@ -395,8 +403,8 @@ export function AjustesPage() {
 
           {/* Receitas */}
           <section className="flex flex-col gap-2 border-t border-border-glass pt-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-text-primary">Categorias de receita</h2>
                 <p className="text-xs text-text-muted">Para organizar suas entradas.</p>
               </div>
