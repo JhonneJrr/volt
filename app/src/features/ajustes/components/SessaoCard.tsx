@@ -31,7 +31,14 @@ export function SessaoCard() {
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold text-text-primary">Sessão</h2>
-          <p className="mt-0.5 truncate text-xs text-text-muted">
+          {/*
+            `break-words` e NÃO `truncate`: em 390px o `truncate` cortava o
+            e-mail em "felipefelipejulio242@g…", escondendo justamente a
+            informação que este card existe para dar — em qual conta você está.
+            E-mail é uma palavra sem espaços, então precisa de quebra forçada
+            para caber em vez de estourar a boia.
+          */}
+          <p className="mt-0.5 break-words text-xs text-text-muted">
             {email ? `Conectado como ${email}.` : 'Conectado neste aparelho.'}
           </p>
         </div>
