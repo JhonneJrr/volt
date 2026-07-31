@@ -34,6 +34,13 @@ const CENTRO_BASE_PX = 28;
 const LIMIAR_ARRASTO = 12;
 /** Permanência (ms) que revela o anel secundário. Só afeta quem procura mais opções. */
 const MS_ANEL_SECUNDARIO = 350;
+/**
+ * Janela (ms) em que o `click` de compatibilidade do toque ainda pode chegar.
+ * No Chrome do Android ele vem quase junto do `pointerup`; a folga é para o
+ * caso de o navegador atrasar, e o escudo se desarma sozinho ao expirar para
+ * nunca engolir um clique legítimo posterior.
+ */
+const MS_ESCUDO_CLIQUE = 400;
 
 type Mira = { anel: 'principal' | 'secundario'; indice: number };
 
@@ -118,16 +125,61 @@ export function LequeMagnetico({
   const centro = useRef({ x: 0, y: 0 });
   const timerSecundario = useRef<number | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
+  const escudo = useRef<((evento: MouseEvent) => void) | null>(null);
+  const timerEscudo = useRef<number | null>(null);
 
   // O cross-tab desmonta esta página a qualquer momento (é o próprio botão
   // que navega); sem isto, um gesto em andamento deixa um timeout pendente
-  // tentando `setState` num componente já desmontado.
+  // tentando `setState` num componente já desmontado — ou, pior, um escudo
+  // de clique pendurado no `document` depois que o leque já foi embora.
   useEffect(
     () => () => {
       if (timerSecundario.current !== null) window.clearTimeout(timerSecundario.current);
+      if (timerEscudo.current !== null) window.clearTimeout(timerEscudo.current);
+      if (escudo.current !== null) document.removeEventListener('click', escudo.current, true);
     },
     [],
   );
+
+  function desarmarEscudo() {
+    if (escudo.current !== null) {
+      document.removeEventListener('click', escudo.current, true);
+      escudo.current = null;
+    }
+    if (timerEscudo.current !== null) {
+      window.clearTimeout(timerEscudo.current);
+      timerEscudo.current = null;
+    }
+  }
+
+  /**
+   * Escudo contra o "clique fantasma".
+   *
+   * `preventDefault()` no `pointerdown` suprime os eventos de mouse de
+   * compatibilidade — mas a spec de Pointer Events EXCLUI `click` dessa
+   * supressão. O `click` do toque é despachado depois do `pointerup` e seu
+   * alvo é decidido por hit-test na posição do dedo NO MOMENTO do despacho —
+   * quando o diálogo que acabamos de abrir já montou debaixo do dedo. Medido:
+   * um toque no FAB dispara `click detail=1` com alvo `<input type=date>`, e o
+   * Android abre o calendário.
+   *
+   * O escudo intercepta esse clique na fase de CAPTURA do `document`, antes da
+   * delegação do React (que escuta no container da raiz, mais abaixo na
+   * árvore), e o descarta. Ele só se arma no caminho de PONTEIRO: teclado e
+   * leitor de tela ativam via `click` com `detail === 0` sem nenhum
+   * `pointerup`, então nunca encostam nele.
+   */
+  function armarEscudo() {
+    desarmarEscudo();
+    const engolir = (evento: MouseEvent) => {
+      evento.preventDefault();
+      evento.stopPropagation();
+      desarmarEscudo();
+    };
+    escudo.current = engolir;
+    document.addEventListener('click', engolir, { capture: true, once: true });
+    timerEscudo.current = window.setTimeout(desarmarEscudo, MS_ESCUDO_CLIQUE);
+  }
 
   function limpar() {
     if (timerSecundario.current !== null) {
@@ -175,6 +227,13 @@ export function LequeMagnetico({
 
   function aoSoltar() {
     if (!aberto) return;
+    // Antes de QUALQUER coisa: todo fim de gesto por ponteiro gera um `click`
+    // de compatibilidade que será hit-testado num layout que este mesmo
+    // `pointerup` está prestes a mudar (o diálogo que monta sob o dedo, ou o
+    // véu do leque que some). Vale para toque seco e para seleção por
+    // arrasto, e também quando o gesto é cancelado — em todos os casos o
+    // clique cairia num alvo que o usuário nunca mirou.
+    armarEscudo();
     // Segurar parado abriu o anel secundário: soltar SEM ter arrastado é
     // desistência, nunca a ação padrão — senão explorar as opções cria coisa.
     const desistiu = !arrastou.current && mostrarSecundario;
@@ -193,7 +252,9 @@ export function LequeMagnetico({
     // Teclado (Enter/Espaço) e leitores de tela ativam o botão SEM eventos de
     // ponteiro: o navegador dispara `click` com `detail === 0`. Esse é o único
     // caso tratado aqui — no caminho de ponteiro quem dispara é `aoSoltar`, e
-    // o `click` que vem depois dele tem `detail >= 1` e é ignorado.
+    // o `click` que viria depois dele nem chega até aqui (o escudo o descarta
+    // na captura do `document`). A guarda continua como segunda linha: se o
+    // escudo expirar antes de o clique chegar, `detail >= 1` o barra.
     if (e.detail !== 0) return;
     acoes[0]?.onExecutar();
   }
