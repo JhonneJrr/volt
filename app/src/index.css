@@ -383,6 +383,19 @@
   animation: letreiro-entrar var(--duration-slow) var(--ease-glass) both;
 }
 
+/* A luz de standby da assinatura do estúdio, no header. O app se chama Volt —
+   a ênfase da marca vem de um LED pulsando, vocabulário elétrico, e NÃO do
+   texto piscando: oscilar a opacidade da frase quebraria o contraste AA no meio
+   do ciclo (§5.5 da MARÉ). Só `opacity` e `transform`, um elemento, aria-hidden. */
+.led-novra {
+  animation: pulso-led 2.8s ease-in-out infinite;
+}
+
+@keyframes pulso-led {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  50%      { opacity: 1;    transform: scale(1); }
+}
+
 /* Ditado por voz no Consultor: a onda que sai do microfone enquanto ele escuta.
    O Consultor é calmaria por decisão de desenho (fundo animado atrás de conversa
    é ruído), então este é o ÚNICO elemento animado da tela — e só existe enquanto
@@ -447,6 +460,13 @@
     animation: none;
     transform: scale(1.35);
     opacity: 0.4;
+  }
+
+  /* O LED da assinatura para aceso e estável — é decoração de marca, então
+     parar não tira informação nenhuma da tela. */
+  .led-novra {
+    animation: none;
+    opacity: 0.8;
   }
 
   /* Sob movimento reduzido o listener do mergulho nem é registrado e a

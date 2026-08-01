@@ -31,11 +31,19 @@ function Brand() {
         <Zap size={20} strokeWidth={2.25} />
       </span>
       <div className="flex flex-col">
-        <span className="text-base font-bold tracking-tight text-text-primary">
+        {/* O wordmark carrega a face display (Space Grotesk), não a de texto —
+            era o inverso: a assinatura levava a display e o nome do produto não. */}
+        <span className="font-display text-[1.0625rem] leading-none font-bold tracking-[-0.035em] text-text-primary">
           Volt
         </span>
-        <span className="font-display text-[0.6rem] leading-tight text-text-muted">
-          desenvolvido por Novra
+        <span className="mt-1 flex items-center gap-1.5 text-[0.55rem] leading-none text-text-muted">
+          {/* A ênfase é uma luz de standby, não o texto piscando: oscilar a
+              opacidade da frase derrubaria o contraste AA no meio do ciclo. */}
+          <span aria-hidden className="led-novra size-[5px] shrink-0 rounded-full bg-accent" />
+          <span>
+            desenvolvido por{' '}
+            <span className="font-semibold tracking-[0.1em] text-text-secondary">NOVRA</span>
+          </span>
         </span>
       </div>
     </div>
