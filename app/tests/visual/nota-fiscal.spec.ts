@@ -1,4 +1,4 @@
-import { expect, test } from 'playwright/test';
+import { expect, test, type Page } from 'playwright/test';
 import { prepararGastos } from './helpers/gastos';
 
 // PNG 1×1 real: decodifica no createImageBitmap e o comprimir() gera JPEG ~1KB.
@@ -13,6 +13,36 @@ const NOTA = {
   data: '2026-07-15', categoria_sugerida: 'Mercado',
   itens: [{ nome: 'ARROZ 5KG', preco_centavos: 2490 }],
 };
+
+/**
+ * Registra o mock do POST de criação (`rest/v1/transacoes`) e devolve um
+ * getter para o corpo capturado. Requisições que NÃO são POST caem em
+ * `route.fallback()` — quem responde é o mock de LISTAGEM que `prepararGastos`
+ * já registrou antes (React Query refaz o GET ao invalidar a query após a
+ * mutação). Registrado DEPOIS de `prepararGastos`, então corre primeiro (LIFO).
+ */
+async function interceptarInsercaoTransacao(page: Page): Promise<() => unknown> {
+  let corpo: unknown = null;
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fallback();
+      return;
+    }
+    corpo = route.request().postDataJSON();
+    await route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'tx-teste',
+        usuario_id: 'usuario-mock',
+        criado_em: '2026-07-15T09:00:00.000Z',
+        atualizado_em: '2026-07-15T09:00:00.000Z',
+        ...(corpo as Record<string, unknown>),
+      }),
+    });
+  });
+  return () => corpo;
+}
 
 test('foto lida vira AddGastoDialog pré-preenchido', async ({ page }) => {
   await prepararGastos(page, 390);
@@ -35,4 +65,43 @@ test('a mensagem de erro do SERVIDOR chega ao usuário (error.context lido)', as
   // "Imagem grande demais" ≠ fallback: só passa se o corpo do erro for lido.
   await expect(page.getByRole('status')).toContainText('Imagem grande demais');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('gasto salvo a partir da nota lida grava origem_metadata da fonte', async ({ page }) => {
+  await prepararGastos(page, 390);
+  await page.route('**/functions/v1/ler-nota', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NOTA) }));
+  const corpoEnviado = await interceptarInsercaoTransacao(page);
+
+  await page.locator('input[type=file][accept="image/*"]').setInputFiles(FOTO);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  // Categoria e valor já vêm da nota; só a conta não tem como a IA sugerir.
+  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
+  await page.getByRole('option', { name: 'Nubank' }).click();
+  await dialog.getByRole('button', { name: 'Salvar gasto' }).click();
+
+  await expect.poll(corpoEnviado).not.toBeNull();
+  expect((corpoEnviado() as { origem_metadata: unknown }).origem_metadata).toEqual({
+    fonte: 'nota',
+  });
+});
+
+test('gasto lançado manualmente (Novo gasto) grava origem_metadata nulo', async ({ page }) => {
+  await prepararGastos(page, 390);
+  const corpoEnviado = await interceptarInsercaoTransacao(page);
+
+  await page.getByRole('button', { name: 'Novo gasto', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/valor/i).fill('42');
+  await dialog.getByLabel(/descri/i).fill('Gasto manual de teste');
+  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
+  await page.getByRole('option', { name: 'Mercado' }).click();
+  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
+  await page.getByRole('option', { name: 'Nubank' }).click();
+  await dialog.getByRole('button', { name: 'Salvar gasto' }).click();
+
+  await expect.poll(corpoEnviado).not.toBeNull();
+  expect((corpoEnviado() as { origem_metadata: unknown }).origem_metadata).toBeNull();
 });

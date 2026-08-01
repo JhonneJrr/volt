@@ -20,6 +20,24 @@ async function comprimir(arquivo: Blob): Promise<{ base64: string; mime: string 
 }
 
 /**
+ * Envelope de `comprimir()` com mensagem própria em PT.
+ *
+ * REVISÃO: `DOMException` (o que `createImageBitmap` rejeita com, ex. para um
+ * HEIC da galeria ou uma foto corrompida) também É `instanceof Error` — sem
+ * este catch dedicado, `e.message` do catch de `processar` vencia e o inglês
+ * do navegador ("The source image could not be decoded.") vazava pro
+ * usuário. Aqui o erro já nasce traduzido; `processar` só precisa deixar
+ * `e.message` passar para o erro (já traduzido na origem) de `lerNotaFiscal`.
+ */
+async function comprimirOuFalhar(arquivo: Blob): Promise<{ base64: string; mime: string }> {
+  try {
+    return await comprimir(arquivo);
+  } catch {
+    throw new Error('Não consegui abrir esta imagem. Tente fotografar de novo.');
+  }
+}
+
+/**
  * O miolo comum das duas portas da foto de nota: abre a câmera (ou recebe um
  * blob já compartilhado), comprime, chama a Edge Function e entrega a NotaLida
  * a quem decide o que abrir. Estados de UI (pill "Lendo…"/erro) ficam aqui.
@@ -43,7 +61,7 @@ export function useFotoNota({ categorias, aoLer }: {
     setErro(null);
     setLendo(true);
     try {
-      const { base64, mime } = await comprimir(arquivo);
+      const { base64, mime } = await comprimirOuFalhar(arquivo);
       const nomes = categorias.filter((c) => c.tipo === 'despesa').map((c) => c.nome);
       aoLer(await lerNotaFiscal(base64, mime, nomes));
     } catch (e) {
