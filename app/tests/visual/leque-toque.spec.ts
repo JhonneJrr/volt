@@ -118,11 +118,12 @@ test('seleção por arrasto no leque também não deixa clique fantasma', async 
   await espionarCliques(page);
 
   const fab = await centroDo(page, 'Novo gasto');
-  // 22,5° cai no setor 1 de 5 (passo 18°, setor 1 = [18°, 36°)) = "Definir
+  // AUDITORIA: a 6ª fatia ('Fotografar nota') mudou o passo de 18°→15°. 37,5°
+  // cai no setor 2 de 6 (passo 15°, setor 2 = [30°, 45°)) = "Definir
   // orçamento", ação LOCAL: abre diálogo aqui mesmo, sem navegar, que é o
   // cenário deste teste. O raio 104 fica confortavelmente dentro do anel
   // principal (64..170).
-  const rad = (22.5 * Math.PI) / 180;
+  const rad = (37.5 * Math.PI) / 180;
   const alvo = { x: fab.x - Math.sin(rad) * 104, y: fab.y - Math.cos(rad) * 104 };
   await page.mouse.move(fab.x, fab.y);
   await page.mouse.down();
@@ -176,8 +177,13 @@ test('o escudo sobrevive ao desmonte do cross-tab (ação remota)', async ({ pag
     );
   });
 
-  // Arrasto de toque até o setor 2 de 5 (45° cai em [36°, 54°)) = "Nova
-  // movimentação", REMOTA.
+  // AUDITORIA: a 6ª fatia ('Fotografar nota') mudou o passo de 18°→15° e
+  // deslocou "Nova movimentação" para o setor 3 de 6 ([45°, 60°)). 45° era
+  // seguro como o MEIO do setor antigo (2 de 5, [36°,54°)) — agora é a borda
+  // exata do novo setor, e o vaivém de ponto-flutuante (grau→rad→sin/cos no
+  // teste, rad→grau via atan2 no app) pode cair 1e-13° para o lado errado e
+  // selecionar 'Definir orçamento' (LOCAL) em vez de navegar. Mira o CENTRO
+  // do novo setor: 52,5°.
   const fab = await centroDo(page, 'Novo gasto');
   const cdp = await page.context().newCDPSession(page);
   const toque = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
@@ -185,7 +191,7 @@ test('o escudo sobrevive ao desmonte do cross-tab (ação remota)', async ({ pag
       type,
       touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
     });
-  const rad = (45 * Math.PI) / 180;
+  const rad = (52.5 * Math.PI) / 180;
   const alvo = { x: fab.x - Math.sin(rad) * 104, y: fab.y - Math.cos(rad) * 104 };
   await toque('touchStart', fab.x, fab.y);
   await toque('touchMove', fab.x - 20, fab.y - 20);
@@ -230,9 +236,13 @@ test('o Leme é decoração: sem alvo de ponteiro, sem foco, e o FAB mantém tou
   await page.mouse.down();
   await expect(page.locator('[data-leme-letreiro]')).toContainText('Novo gasto');
 
-  // Agora mira o CENTRO do setor 1 de 5 (27°), a 104px — dentro do anel
-  // principal (64..170) e acima da zona morta. O letreiro tem de renomear.
-  const rad = (27 * Math.PI) / 180;
+  // AUDITORIA: a 6ª fatia ('Fotografar nota') mudou o passo de 18°→15° e, a
+  // 27°, o dedo agora miraria 'Fotografar nota' (índice 1) — que não abre
+  // `role="dialog"` nenhum (abre o seletor de arquivo escondido), quebrando a
+  // asserção final deste teste. Mira o CENTRO do setor 2 de 6 (37,5°) =
+  // "Definir orçamento", a 104px — dentro do anel principal (64..170) e
+  // acima da zona morta. O letreiro tem de renomear.
+  const rad = (37.5 * Math.PI) / 180;
   await page.mouse.move(centro.x - 20, centro.y - 24);
   await page.mouse.move(centro.x - Math.sin(rad) * 104, centro.y - Math.cos(rad) * 104);
   await expect(page.locator('[data-leme-letreiro]')).toContainText('Definir orçamento');
@@ -309,11 +319,12 @@ test('segurar parado abre o anel secundário e o letreiro avisa que soltar cance
   await page.mouse.down();
 
   // Espera DETERMINÍSTICA pelo timer de MS_ANEL_SECUNDARIO: quando o anel
-  // abre, as 2 fatias secundárias montam no SVG (5 principais + 2 = 7). Cada
-  // fatia é um <g> filho direto do svg (contar <path> pegaria também os de
-  // dentro dos ícones Lucide). O `expect` re-tenta sozinho — nada de dormir um
-  // número mágico de ms.
-  await expect(page.locator('[data-leme] > svg > g')).toHaveCount(7);
+  // abre, as 2 fatias secundárias montam no SVG (6 principais + 2 = 8, desde
+  // que 'Fotografar nota' entrou no anel principal). Cada fatia é um <g>
+  // filho direto do svg (contar <path> pegaria também os de dentro dos
+  // ícones Lucide). O `expect` re-tenta sozinho — nada de dormir um número
+  // mágico de ms.
+  await expect(page.locator('[data-leme] > svg > g')).toHaveCount(8);
 
   const letreiro = page.locator('[data-leme-letreiro]');
   await expect(letreiro).toContainText('Solte para cancelar');

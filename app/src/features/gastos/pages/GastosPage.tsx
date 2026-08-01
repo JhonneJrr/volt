@@ -16,7 +16,9 @@ import {
 } from '../../../components/fluxo';
 import { nivelDeOrcamento } from '../../../lib/fluxo';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
+import type { NotaLida } from '../../../lib/services/lerNota';
 import type { Categoria, Conta, Orcamento, Transacao } from '../../../types';
+import { useFotoNota } from '../useFotoNota';
 import { useGastosData } from '../useGastosData';
 import { AddGastoDialog } from '../components/AddGastoDialog';
 import { AddOrcamentoDialog } from '../components/AddOrcamentoDialog';
@@ -42,6 +44,15 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
 
 function somar(itens: Transacao[]): number {
   return itens.reduce((acc, t) => acc + t.valor, 0);
+}
+
+/** Acha o id da categoria de despesa cujo NOME bate com a sugestão da leitura da nota. */
+function idDaCategoriaPorNome(
+  categorias: Categoria[],
+  nome: string | null | undefined,
+): string | undefined {
+  if (!nome) return undefined;
+  return categorias.find((c) => c.nome === nome)?.id;
 }
 
 function IconeSeta({ direcao }: { direcao: 'anterior' | 'proximo' }) {
@@ -142,6 +153,15 @@ export function GastosPage() {
   const [orcamentoDialogAberto, setOrcamentoDialogAberto] = useState(false);
   const [orcamentoEmEdicao, setOrcamentoEmEdicao] = useState<Orcamento | null>(null);
   const [orcamentoParaExcluir, setOrcamentoParaExcluir] = useState<Orcamento | null>(null);
+  const [notaLida, setNotaLida] = useState<NotaLida | null>(null);
+
+  const fotoNota = useFotoNota({
+    categorias,
+    aoLer: (nota) => {
+      setNotaLida(nota);
+      setDialogAberto(true);
+    },
+  });
 
   const mesRef = mesRefDe(cursor);
   const cursorAnterior = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1);
@@ -472,6 +492,7 @@ export function GastosPage() {
       <LequeMagnetico
         acoes={[
           acaoLocal('gasto', () => setDialogAberto(true)),
+          acaoLocal('nota', fotoNota.abrirCamera),
           acaoLocal('orcamento', () => setOrcamentoDialogAberto(true)),
           acaoRemota(navegar, 'movimentacao'),
           acaoRemota(navegar, 'meta'),
@@ -480,6 +501,21 @@ export function GastosPage() {
         acoesSecundarias={[acaoRemota(navegar, 'conta'), acaoRemota(navegar, 'categoria')]}
       />
 
+      <input {...fotoNota.inputProps} />
+
+      {fotoNota.lendo || fotoNota.erro ? (
+        <div
+          role="status"
+          className="fixed inset-x-4 bottom-[calc(6rem_+_env(safe-area-inset-bottom))] z-40 mx-auto max-w-sm rounded-glass-sm border border-border-glass-strong bg-surface-strong px-4 py-2.5 text-center text-sm font-medium shadow-glass backdrop-blur-xl sm:hidden"
+        >
+          {fotoNota.erro ? (
+            <span className="text-negative">{fotoNota.erro}</span>
+          ) : (
+            <span className="text-text-secondary">Lendo a nota…</span>
+          )}
+        </div>
+      ) : null}
+
       <GotaCriacao ativa={gotaAtiva} aoTerminar={encerrarGota} />
 
       <AddGastoDialog
@@ -487,17 +523,22 @@ export function GastosPage() {
         onClose={() => {
           setDialogAberto(false);
           setGastoEmEdicao(null);
+          setNotaLida(null);
         }}
         registroEmEdicao={gastoEmEdicao}
         onSalvar={(input) => {
           if (gastoEmEdicao) {
             editarGasto(gastoEmEdicao.id, input);
           } else {
-            adicionarGasto(input);
+            adicionarGasto({
+              ...input,
+              origem_metadata: notaLida ? { fonte: 'nota' } : undefined,
+            });
             dispararGota();
           }
           setDialogAberto(false);
           setGastoEmEdicao(null);
+          setNotaLida(null);
         }}
         onExcluir={() => {
           if (gastoEmEdicao) {
@@ -507,7 +548,10 @@ export function GastosPage() {
         }}
         categorias={categorias}
         contas={contas}
-        dataPadrao={dataPadrao}
+        dataPadrao={notaLida?.data ?? dataPadrao}
+        descricaoInicial={notaLida?.estabelecimento}
+        valorInicial={notaLida ? notaLida.total_centavos / 100 : undefined}
+        categoriaInicial={idDaCategoriaPorNome(categorias, notaLida?.categoria_sugerida)}
       />
 
       <ConfirmDialog

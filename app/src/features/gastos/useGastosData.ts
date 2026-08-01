@@ -30,6 +30,8 @@ export type NovoGastoInput = {
   categoria_id: string;
   conta_id: string;
   data: string;
+  /** Payload de auditoria da origem automática (ex.: `{ fonte: 'nota' }`). */
+  origem_metadata?: Record<string, unknown>;
 };
 
 /** Campos que o formulário "Definir orçamento" fornece na criação. */
@@ -101,7 +103,7 @@ export function useGastosData(): GastosData {
         descricao: input.descricao,
         data: input.data,
         origem: 'manual',
-        origem_metadata: null,
+        origem_metadata: input.origem_metadata ?? null,
         boleto_url: null,
         efetivada: true,
       });

@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Coins, Flag, Landmark, Receipt, Tag, Target, Wallet } from 'lucide-react';
+import { Camera, Coins, Flag, Landmark, Receipt, Tag, Target, Wallet } from 'lucide-react';
 import type { NavigateFunction } from 'react-router-dom';
 import { paths } from '../../routes/paths';
 import type { AcaoLeque } from './LequeMagnetico';
@@ -7,6 +7,7 @@ import type { AcaoLeque } from './LequeMagnetico';
 /** Toda ação de criação que existe em alguma aba do app. */
 export type IdCriacao =
   | 'gasto'
+  | 'nota'
   | 'orcamento'
   | 'movimentacao'
   | 'meta'
@@ -22,6 +23,7 @@ export type EstadoAbertura = { abrirCriacao?: IdCriacao };
 
 const ROTA_DE: Record<IdCriacao, string> = {
   gasto: paths.gastos,
+  nota: paths.gastos,
   orcamento: paths.gastos,
   movimentacao: paths.carteira,
   meta: paths.metas,
@@ -33,6 +35,7 @@ const ROTA_DE: Record<IdCriacao, string> = {
 /** Rótulo padrão. É o nome acessível do FAB quando a ação é a primeira do arco. */
 const ROTULO_DE: Record<IdCriacao, string> = {
   gasto: 'Novo gasto',
+  nota: 'Fotografar nota',
   orcamento: 'Definir orçamento',
   movimentacao: 'Nova movimentação',
   meta: 'Nova meta',
@@ -48,6 +51,7 @@ const ROTULO_DE: Record<IdCriacao, string> = {
  */
 const ICONE_DE: Record<IdCriacao, LucideIcon> = {
   gasto: Receipt,
+  nota: Camera,
   orcamento: Target,
   movimentacao: Wallet,
   meta: Flag,
@@ -63,6 +67,7 @@ const ICONE_DE: Record<IdCriacao, LucideIcon> = {
  */
 const DICA_DE: Record<IdCriacao, string> = {
   gasto: 'abre o formulário de gasto',
+  nota: 'a IA lê a nota e preenche o gasto',
   orcamento: 'teto por categoria no mês',
   movimentacao: 'entrada ou saída na carteira',
   meta: 'objetivo de poupança',
