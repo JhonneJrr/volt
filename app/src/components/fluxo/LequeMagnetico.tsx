@@ -127,14 +127,25 @@ function armarEscudo() {
   const engolir = (evento: MouseEvent) => {
     // Cliques sintéticos (input.click() da câmera da nota) não são o clique
     // fantasma que este escudo existe para matar — o fantasma do navegador é
-    // isTrusted; o programático nunca é. Deixar passar.
+    // isTrusted; o programático nunca é. Deixar passar SEM desarmar.
+    //
+    // SEM `once` aqui, de propósito: `once: true` remove o listener ANTES de
+    // invocar o callback, então o `return` da guarda acima NÃO impede o
+    // consumo — o clique sintético da câmera "queimaria" o escudo mesmo sem
+    // ser o fantasma, e o clique fantasma CONFIÁVEL do mesmo gesto (que ainda
+    // está por vir, ex.: o do segundo toque no toque duplo, depois do
+    // `.click()` síncrono que abre a câmera) passaria desprotegido. Quem faz
+    // o papel do `once` agora é a chamada explícita a `desarmarEscudo()`
+    // abaixo — só roda quando o clique É de fato o fantasma (isTrusted), e é
+    // exatamente por isso que o desarme fica condicionado à confiança do
+    // evento, e não automático.
     if (!evento.isTrusted) return;
     evento.preventDefault();
     evento.stopPropagation();
     desarmarEscudo();
   };
   escudoAtivo = engolir;
-  document.addEventListener('click', engolir, { capture: true, once: true });
+  document.addEventListener('click', engolir, { capture: true });
   timerEscudo = window.setTimeout(desarmarEscudo, MS_ESCUDO_CLIQUE);
 }
 

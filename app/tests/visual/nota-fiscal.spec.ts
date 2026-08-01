@@ -148,6 +148,31 @@ test('toque duplo no FAB abre a câmera, e o timer do 1º toque não dispara "No
   await prepararGastos(page, 390);
 
   const fab = await centroDoFab(page);
+
+  // Sonda PASSIVA de BOLHA no `document`, registrada ANTES do gesto — não
+  // compete por tempo com nada, só REGISTRA os cliques que de fato chegam
+  // lá. Bolha só acontece se a captura não tiver sido interrompida por
+  // `stopPropagation()` — e é exatamente isso que o escudo faz ao
+  // interceptar um clique CONFIÁVEL. Medido (diagnóstico à parte, com
+  // timestamps): o duplo toque dispara TRÊS cliques — o fantasma
+  // (confiável) do 1º toque a ~127ms, o sintético (`.click()` da câmera,
+  // NÃO confiável) a ~255ms, e o fantasma (confiável) do 2º toque só 6ms
+  // depois, a ~261ms — rápido demais para qualquer sonda injetada via
+  // Playwright competir (é por isso que a sonda aqui é PASSIVA, registrada
+  // de antemão, e não um clique disparado depois). Só o do MEIO (o
+  // sintético) pode chegar à bolha: os dois fantasmas confiáveis têm de ser
+  // engolidos na captura — inclusive o do 2º toque, que só sobrevive se o
+  // escudo armado por ESSE toque não tiver sido destruído pelo `.click()`
+  // sintético que veio ANTES dele na mesma sequência. É exatamente o que
+  // `once: true` quebrava (a correção do Critical 1 da revisão).
+  await page.evaluate(() => {
+    const j = window as unknown as { __bolha: Array<{ trusted: boolean }> };
+    j.__bolha = [];
+    document.addEventListener('click', (e) => {
+      j.__bolha.push({ trusted: e.isTrusted });
+    });
+  });
+
   // Os dois taps vão numa ÚNICA sessão CDP, start/end/start/end colados: dois
   // `page.touchscreen.tap()` separados têm cada um seu próprio roundtrip, e
   // sob carga o intervalo entre eles pode passar dos 300ms da janela — o
@@ -167,9 +192,23 @@ test('toque duplo no FAB abre a câmera, e o timer do 1º toque não dispara "No
     await page.evaluate(() => (window as unknown as { __cameraAberta?: boolean }).__cameraAberta),
   ).toBe(true);
   // Deixa a janela do PRIMEIRO toque expirar: o timer tem de ter sido
-  // cancelado pelo segundo toque, senão "Novo gasto" abriria também.
+  // cancelado pelo segundo toque, senão "Novo gasto" abriria também. Sobra
+  // de tempo para os três cliques medidos acima (o mais tardio, ~261ms)
+  // também já terem chegado.
   await page.waitForTimeout(450);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  const bolha = await page.evaluate(
+    () => (window as unknown as { __bolha: Array<{ trusted: boolean }> }).__bolha,
+  );
+  expect(
+    bolha.filter((c) => c.trusted),
+    'um clique fantasma CONFIÁVEL escapou do escudo (chegou à bolha do document)',
+  ).toEqual([]);
+  expect(
+    bolha.some((c) => !c.trusted),
+    'nem o clique sintético da câmera chegou à bolha — a sonda não viu nada, não prova nada',
+  ).toBe(true);
 });
 
 test('toque único no FAB espera a janela e abre "Novo gasto" sem abrir a câmera', async ({
@@ -230,34 +269,100 @@ test('arrasto até o setor 0 abre "Novo gasto" na hora, sem esperar a janela do 
   );
 });
 
-test('o escudo armado por um arrasto não engole um clique sintético legítimo', async ({
+test('o escudo armado por um arrasto de TOQUE não engole um clique sintético legítimo', async ({
   page,
 }) => {
-  // Depois de um arrasto que seleciona fatia, `armarEscudo()` já correu no
-  // topo de `aoSoltar`. Um `click` SINTÉTICO em outro botão qualquer (o
-  // `.click()` da câmera é só um caso deste) não pode ser engolido — é
-  // exatamente a correção do Step 1 (`if (!evento.isTrusted) return;`).
+  // Reescrito pós-revisão: a versão anterior deste teste era vazia — prova
+  // por mutação, revertendo a guarda `!isTrusted`, os 17 testes continuavam
+  // verdes. Duas causas, as duas corrigidas aqui:
+  //
+  // (a) armar o escudo com ARRASTO DE MOUSE gera, ao soltar, um `click` de
+  //     compatibilidade DE VERDADE (confiável) — que o próprio escudo engole
+  //     e desarma ANTES de o probe rodar (`page.evaluate` só executa depois
+  //     que `mouse.up()` resolve, e o navegador já despachou esse clique
+  //     nesse meio-tempo). Um arrasto de TOQUE não gera clique de
+  //     compatibilidade nenhum (a síntese é suprimida quando o dedo passa da
+  //     folga de toque — mesma razão de `leque-toque.spec.ts:107`), então o
+  //     escudo continua armado até o probe rodar.
+  // (b) o probe antigo usava um botão-sonda À PARTE: se o escudo
+  //     interceptasse (mundo quebrado), o `stopPropagation()` no `document`
+  //     impedia o clique de sequer CHEGAR ao botão — o listener do botão
+  //     nunca rodava, e `prevented` ficava em `false` só porque nunca foi
+  //     reatribuído, não porque o clique passou. A sonda agora vai no
+  //     PRÓPRIO `document`, em CAPTURA, registrada DEPOIS de o escudo armar:
+  //     mesmo nó, mesma fase — a ordem de registro garante que ela SEMPRE
+  //     roda (`stopPropagation()` não cala um vizinho do mesmo nó; só
+  //     `stopImmediatePropagation()` faria isso), e observa o
+  //     `defaultPrevented` que o escudo (que roda primeiro) já tiver
+  //     decidido. `visto` prova que a sonda de fato rodou.
+  //
+  // Depois do clique sintético, um SEGUNDO clique — este CONFIÁVEL de
+  // verdade (`page.mouse.click`) — prova o Critical 1 (sem `once`): o
+  // escudo tem de continuar armado e engolir ESTE. Como o arrasto foi de
+  // TOQUE (sem fantasma nenhum a caminho), os dois cliques daqui são os
+  // ÚNICOS que acontecem — sem corrida contra nada do navegador (ao
+  // contrário do teste do toque duplo, onde o fantasma do 2º toque chega
+  // só 6ms depois do sintético, rápido demais para uma sonda injetada
+  // competir — por isso aquele teste usa uma sonda passiva de bolha).
   await prepararGastos(page, 390);
 
   const fab = await centroDoFab(page);
+  const cdp = await page.context().newCDPSession(page);
+  const toque = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    });
   const rad = (9 * Math.PI) / 180;
   const alvo = { x: fab.x - Math.sin(rad) * 104, y: fab.y - Math.cos(rad) * 104 };
-  await page.mouse.move(fab.x, fab.y);
-  await page.mouse.down();
-  await page.mouse.move(fab.x - 8, fab.y - 20);
-  await page.mouse.move(alvo.x, alvo.y);
-  await page.mouse.up();
+  await toque('touchStart', fab.x, fab.y);
+  await toque('touchMove', fab.x - 8, fab.y - 20);
+  await toque('touchMove', alvo.x, alvo.y);
+  await toque('touchEnd', alvo.x, alvo.y);
 
-  const prevented = await page.evaluate(() => {
+  // Sonda registrada DEPOIS do arrasto: o escudo já armou no `touchEnd`
+  // acima, dentro de `aoSoltar`, e (sem clique de compatibilidade de toque)
+  // continua vivo neste ponto.
+  await page.evaluate(() => {
+    const j = window as unknown as { __sondaVisto?: boolean; __sondaPrevented?: boolean };
+    document.addEventListener(
+      'click',
+      (e) => {
+        j.__sondaVisto = true;
+        j.__sondaPrevented = e.defaultPrevented;
+      },
+      { capture: true },
+    );
+  });
+
+  // 1) O clique SINTÉTICO que o probe simula (o `.click()` da câmera é só
+  //    um caso deste: qualquer `.click()` de script é sempre
+  //    `isTrusted: false`) — tem de passar batido (Critical 2 / Step 1).
+  const sintetico = await page.evaluate(() => {
     const b = document.createElement('button');
     document.body.append(b);
-    let prevented = false;
-    b.addEventListener('click', (e) => {
-      prevented = e.defaultPrevented;
-    });
     b.click();
     b.remove();
-    return prevented;
+    const j = window as unknown as { __sondaVisto?: boolean; __sondaPrevented?: boolean };
+    const resultado = { visto: j.__sondaVisto, prevented: j.__sondaPrevented };
+    j.__sondaVisto = false;
+    j.__sondaPrevented = false;
+    return resultado;
   });
-  expect(prevented).toBe(false);
+  expect(sintetico.visto, 'a sonda nunca rodou — não prova nada').toBe(true);
+  expect(sintetico.prevented, 'o escudo engoliu um clique sintético (!isTrusted)').toBe(false);
+
+  // 2) Logo em seguida, um clique CONFIÁVEL de verdade: o escudo tem de ter
+  //    sobrevivido ao clique sintético acima (Critical 1 / sem `once`) e
+  //    engolir ESTE.
+  await page.mouse.click(200, 400);
+  const confiavel = await page.evaluate(() => {
+    const j = window as unknown as { __sondaVisto?: boolean; __sondaPrevented?: boolean };
+    return { visto: j.__sondaVisto, prevented: j.__sondaPrevented };
+  });
+  expect(confiavel.visto, 'a sonda nunca rodou no clique confiável').toBe(true);
+  expect(
+    confiavel.prevented,
+    'o escudo não sobreviveu ao clique sintético anterior (suspeita: once:true de volta)',
+  ).toBe(true);
 });
