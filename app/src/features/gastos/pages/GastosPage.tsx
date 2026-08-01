@@ -310,6 +310,17 @@ export function GastosPage() {
 
   const semGastosNoPeriodo = basePeriodo.length === 0;
 
+  // Espelha a guarda da CompartilharPage (`aguardandoLeitura`): enquanto a foto
+  // está sendo LIDA, o dialog de CRIAÇÃO não abre. A `notaLida` ainda vai chegar
+  // e, por `aoLer`, abrir o dialog já pré-preenchido. Sem isto, tocar
+  // "Adicionar"/FAB e digitar durante os 2-5s da leitura faria o `reset()` do
+  // AddGastoDialog (efeito de sincronização ao abrir, AddGastoDialog.tsx) apagar
+  // o texto no instante em que a nota chegasse. `lendo` volta a `false` tanto no
+  // sucesso quanto no erro (o `finally` de `useFotoNota`), então após uma falha
+  // o "Novo gasto" manual volta a abrir normalmente. A EDIÇÃO (`gastoEmEdicao`)
+  // não depende da leitura e segue abrindo — não é bloqueada por esta guarda.
+  const aguardandoLeitura = fotoNota.lendo;
+
   return (
     <div className="flex flex-col gap-6">
       <Reservatorio
@@ -520,7 +531,7 @@ export function GastosPage() {
       <GotaCriacao ativa={gotaAtiva} aoTerminar={encerrarGota} />
 
       <AddGastoDialog
-        open={dialogAberto || gastoEmEdicao !== null}
+        open={(dialogAberto && !aguardandoLeitura) || gastoEmEdicao !== null}
         onClose={() => {
           setDialogAberto(false);
           setGastoEmEdicao(null);

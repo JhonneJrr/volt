@@ -208,9 +208,11 @@ function FatiaLeme({
  *   opções, não pedindo a ação padrão.
  *
  * Acessibilidade: o botão também responde a teclado e leitor de tela, que
- * ativam sem nenhum evento de ponteiro (ver `aoClicar`). Além disso, toda ação
- * daqui é alcançável sem gesto — pelo botão do Reservatório ou pela tela de
- * origem. O gesto é atalho, nunca requisito.
+ * ativam sem nenhum evento de ponteiro (ver `aoClicar`) — e por esse caminho
+ * disparam SEMPRE a ação padrão, `acoes[0]`. Ou seja: só a ação padrão (índice
+ * 0) é alcançável sem gesto por aqui. As demais fatias — inclusive 'Fotografar
+ * nota' — são atalhos de GESTO de toque, e o Leme inteiro é `sm:hidden`, então
+ * existem só no mobile: o gesto é o ÚNICO caminho para elas por este componente.
  */
 export function LequeMagnetico({
   acoes,

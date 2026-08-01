@@ -30,9 +30,14 @@ function Brand() {
       >
         <Zap size={20} strokeWidth={2.25} />
       </span>
-      <span className="text-base font-bold tracking-tight text-text-primary">
-        Meus Gastos
-      </span>
+      <div className="flex flex-col">
+        <span className="text-base font-bold tracking-tight text-text-primary">
+          Meus Gastos
+        </span>
+        <span className="font-display text-[0.6rem] leading-tight text-text-muted">
+          desenvolvido por Novra
+        </span>
+      </div>
     </div>
   );
 }
@@ -102,9 +107,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="text-xs text-text-muted">Tema</span>
               <ThemeToggle />
             </div>
-            <p className="text-center font-display text-[0.7rem] text-text-muted">
-              desenvolvido por Novra
-            </p>
           </div>
         </aside>
 

@@ -142,6 +142,48 @@ test('gasto lançado manualmente (Novo gasto) grava origem_metadata nulo', async
   expect((corpoEnviado() as { origem_metadata: unknown }).origem_metadata).toBeNull();
 });
 
+test('guarda de leitura: tocar "Novo gasto" enquanto lê a nota NÃO abre o dialog; ele abre pré-preenchido só quando a leitura resolve', async ({
+  page,
+}) => {
+  await prepararGastos(page, 390);
+
+  // Segura a rota de leitura até liberarmos — assim o estado "Lendo a nota…"
+  // fica observável, em vez de o mock resolver rápido demais para o teste
+  // flagrar a corrida (mesma técnica do teste de Share Target abaixo, mas com
+  // um portão que ABRIMOS no momento certo, não um sleep fixo).
+  let liberar: () => void = () => {};
+  const portao = new Promise<void>((resolve) => {
+    liberar = resolve;
+  });
+  await page.route('**/functions/v1/ler-nota', async (r) => {
+    await portao;
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NOTA) });
+  });
+
+  // Dispara a leitura injetando a "foto" no input escondido (a câmera não
+  // existe no CI). A rota presa mantém `fotoNota.lendo === true`.
+  await page.locator('input[type=file][accept="image/*"]').setInputFiles(FOTO);
+  await expect(page.getByText('Lendo a nota…')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Durante a leitura, tocar o FAB "Novo gasto" NÃO pode abrir o dialog — a
+  // `notaLida` ainda vai chegar e abri-lo pré-preenchido. O toque seco no FAB
+  // passa pela janela do toque duplo (MS_TOQUE_DUPLO); o waitForTimeout a deixa
+  // expirar, provando que mesmo depois de `setDialogAberto(true)` a guarda
+  // `!fotoNota.lendo` mantém o dialog fechado enquanto lê.
+  await page.getByRole('button', { name: 'Novo gasto', exact: true }).click();
+  await page.waitForTimeout(450);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Lendo a nota…')).toBeVisible();
+
+  // Libera a leitura → o dialog abre, e já pré-preenchido pela nota (não vazio).
+  liberar();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel(/descri/i)).toHaveValue('MERCADO BOM PRECO LTDA');
+  await expect(dialog.getByLabel(/valor/i)).toHaveValue('54,45');
+});
+
 test('toque duplo no FAB abre a câmera, e o timer do 1º toque não dispara "Novo gasto"', async ({
   page,
 }) => {

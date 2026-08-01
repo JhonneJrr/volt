@@ -95,7 +95,7 @@ test('o setor desenhado está inteiro dentro do setor selecionável', () => {
   // poucos graus só na seleção (`Math.floor((angulo - 7) / passo)`, por exemplo)
   // passa verde em todos os outros e mesmo assim faz 39% da largura de cada fatia
   // disparar a vizinha: o usuário mira numa fatia e dispara outra.
-  for (const total of [2, 4, 5]) {
+  for (const total of [2, 4, 5, 6]) {
     for (let i = 0; i < total; i += 1) {
       const { inicio, fim } = limitesDaFatia(i, total);
       expect(fatiaSelecionada(inicio, 80, total)).toBe(i);
