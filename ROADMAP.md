@@ -36,7 +36,7 @@ Plano detalhado em `.claude/plans/logical-singing-eich.md`.
 | 3 | Editar/excluir transação, criar orçamento, múltiplas propostas por resposta | — | `buscar_transacao_candidata`, `propor_edicao_transacao`, `propor_exclusao_transacao`, `propor_orcamento` | ✅ |
 | 4 | Memória de longo prazo (fatos do usuário) | `fatos_usuario` | `lembrar_fato`, `esquecer_fato` | ✅ |
 | 5 | Proatividade (insight determinístico ao abrir a aba, sem gastar cota) | `consultor_insights` | — | ✅ |
-| 6 | Diagnóstico de saúde financeira (nota + parecer) | — | `calcular_saude_financeira` | ⏳ |
+| 6 | Diagnóstico de saúde financeira (nota + parecer) | — | `calcular_saude_financeira` | ✅ 2026-08-01 (item 18) |
 | 7a | Contexto macro (IPCA/CDI via **API do Banco Central**) | — (cache opcional) | `consultar_indice_economico` | ⏳ |
 | 7b | **Carteira de investimentos** (começa só somando o valor investido) | `ativos`, `movimentos_investimento` | `consultar_investimentos`, `propor_movimento_investimento` | ⏳ |
 
@@ -56,7 +56,7 @@ Do brainstorm de jul/2026. Todas pendentes. Só ferramentas **grátis** (sem API
 | 8 | Atalhos PWA | ⏳ |
 | 9 | Webhooks de saída (Database Webhooks nativo) | ⏳ |
 | 10–11 | Auto-categorização (dicionário → aprende) | ⏳ |
-| 12 | OCR de recibo (IA multimodal) | ⏳ |
+| 12 | OCR de recibo (IA multimodal) | ✅ 2026-08-01 — foto de nota fiscal (item 18 da linha do tempo) |
 | 13 | Importador OFX/CSV | ⏳ |
 | 14 | **API de entrada (chave pessoal)** — receber transações de fora; fundação da captura automática | ⏳ |
 | 15 | Push real (Web Push + cron) | ⏳ |
@@ -539,7 +539,44 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     - ✅ **Confirmado pelo dono no aparelho real (2026-07-31, noite):** o
       Consultor respondendo em produção via Gemini — "funcionou perfeitamente".
       O elo que faltava (teste logado) está fechado.
-    ← **última entrega (2026-07-31)**
+18. **Foto de nota fiscal + Fase 6 (saúde financeira) + rebranding para Volt**
+    (2026-08-01, madrugada; entregue em produção horas antes da demo). Spec em
+    `docs/superpowers/specs/2026-07-31-nota-fiscal-e-saude-design.md`, plano em
+    `docs/superpowers/plans/2026-07-31-nota-fiscal-e-saude.md` (8 tarefas via
+    subagent-driven-development). **Auditoria adversarial do plano ANTES de
+    executar** (3 lentes, 24 achados, 5 críticos que iriam quietos para produção
+    — o escudo de clique engolindo o `input.click()` sintético da câmera, entre
+    outros). Cada tarefa: implementador + revisão independente; provas por mutação
+    onde o teste guardava uma proteção.
+    - **Foto de nota fiscal** (antecipa a Fase 12/Trilha B): Edge Function NOVA
+      `ler-nota` (Gemini `gemini-3.6-flash` com visão, 1 chamada, sem loop, sem
+      gravar nada — a imagem é analisada e descartada). Três portas: ação
+      "Fotografar nota" no Leme de Gastos, **toque duplo no FAB** (abre a câmera
+      direto), e Share Target (imagem compartilhada passa pela leitura). A IA lê
+      estabelecimento/itens/total/data e **propõe** o gasto pré-preenchido no
+      `AddGastoDialog` — o humano confirma. Provado 5/5 contra o Gemini real com
+      nota sintética antes de codar. `origem_metadata: { fonte: 'nota' }`.
+    - **Fase 6 — `calcular_saude_financeira`**: nota 0–10 determinística em
+      `saude.ts` puro (poupança 30% + orçamentos 25% + reserva 25% + metas 20%,
+      renormalizando quem não tem dado); o modelo só escreve o parecer. Diff
+      **aditivo** no `consultor-ia` (1 tool + 1 case + 1 linha de systemPrompt),
+      nenhum caminho existente tocado. Correção da janela de 3 meses que inflaria
+      a nota exatamente na virada 31/jul→01/ago.
+    - **Rebranding: "Meus Gastos" → Volt** (estúdio Novra). Nome escolhido para
+      casar com o logo (o raio ⚡). Trocadas as superfícies visíveis (header com
+      "desenvolvido por Novra", login, compartilhar, manifest PWA, título).
+      Ver [[volt-identidade]]. **Rename completo (repo, pasta, docs) adiado para
+      pós-demo de propósito.**
+    - **Deploy:** `ler-nota` (nova) e `consultor-ia` (Fase 6) publicadas com
+      `verify_jwt: true` (desta vez SEM `--no-verify-jwt`), smoke 401; frontend
+      publicado (`baf20b4`), Vercel success, `<title>Volt` e manifest confirmados
+      em produção. Token `sbp_67de…` (vazado, ainda vivo) usado no deploy —
+      **revogar após a demo**.
+    - **Testes:** 98 → **116 passed / 2 skip**. Portões verdes.
+    - ⏳ **Falta só o teste do dono no aparelho:** abrir o Volt no Galaxy e
+      fotografar uma nota de verdade (a demo é no celular). Se o OCR/câmera não
+      funcionar no aparelho, o formulário é editável — nada grava sem confirmação.
+    ← **última entrega (2026-08-01)**
 
 **Higiene sugerida pela revisão final, nenhuma bloqueante** (em ordem de retorno
 por linha escrita):

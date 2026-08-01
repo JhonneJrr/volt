@@ -10,6 +10,39 @@ tags: [meus-gastos, handoff, demo]
 > Handoff escrito antes de limpar o contexto. Leia junto com o `ROADMAP.md`.
 > **Apagar depois da entrevista.**
 
+## ✅ ESTADO NA MADRUGADA DE 01/08 — leia isto primeiro
+
+Tudo o que foi construído esta noite **já está em produção** (`baf20b4`, Vercel
+success). O app agora se chama **Volt** (estúdio Novra) — o header, o login, a
+aba e o PWA já dizem Volt. Publicado nesta virada de noite:
+
+1. **Foto de nota fiscal** — 3 portas: "Fotografar nota" no Leme de Gastos,
+   **toque duplo no FAB**, e compartilhar imagem com o app. A IA lê a nota e
+   propõe o gasto pré-preenchido; você confirma.
+2. **Saúde financeira no Consultor** — pergunte "como está minha saúde
+   financeira?" e ele dá uma nota 0–10 com parecer.
+3. **Voz e o Consultor via Gemini** — já validados por você ontem.
+
+**O ÚNICO passo que falta é seu, no aparelho:** abrir o Volt no Galaxy e
+**fotografar uma nota de verdade** — a demo é no celular e o OCR só se prova ali.
+Faça de manhã, com calma. Se a câmera/leitura falhar, o formulário abre editável
+e nada é gravado sem seu toque — então não trava a demo, no pior caso você digita.
+
+⚠️ **Ao instalar/atualizar:** o PWA que você já tem no Galaxy pode continuar com
+o ícone "Meus Gastos" na home até reinstalar (o manifest não retro-renomeia). Ao
+ABRIR, o header mostra Volt. Se quiser o ícone certo, reinstale pelo Chrome.
+
+🔴 **Dívida de segurança pendente (só você):** revogar o Access Token `sbp_67de…`
+(vazado no commit `77be5ad`, ainda vivo — foi o usado nos deploys) em
+`supabase.com/dashboard/account/tokens`. Pode fazer a qualquer momento; o app
+rodando não depende dele.
+
+⚠️ **Cota do Gemini é por MINUTO:** não fotografe uma nota E pergunte ao consultor
+no mesmo segundo — dê uns segundos entre chamadas de IA.
+
+---
+### Registro histórico abaixo (o que levou até aqui) ↓
+
 ## 🚨 FAÇA ISTO ANTES DE QUALQUER COISA (2026-07-31, noite)
 
 **O GitHub Models foi aposentado em 30/07/2026** — o endpoint responde `410
