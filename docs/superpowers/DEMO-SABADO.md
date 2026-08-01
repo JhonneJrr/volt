@@ -44,6 +44,21 @@ foto PARA o Volt" funciona.
 momento — mostra que é um PWA de verdade, não um site com atalho. Se quiser
 fazer isso, deixe desinstalado até lá.
 
+### 📈 Carteira de investimentos — subiu na madrugada (decisão sua)
+
+Está em produção: **Carteira → card "Investimentos"** leva à tela nova. Ações,
+FIIs e cripto, com **cotação ao vivo** (PETR4, HGLG11, bitcoin…). A água do
+Reservatório sobe quando a carteira valoriza.
+
+⚠️ **Você ainda não usou isso com dado real.** Foi construído e revisado sem
+nenhum humano tocar — decisão consciente sua, com o trade-off na mesa. **Antes
+da entrevista, cadastre um ativo de verdade e veja.** Se algo estiver estranho,
+o caminho de recuo é não abrir essa tela na demonstração: as outras 5 abas não
+dependem dela em nada.
+
+Se um ticker não tiver cotação, a tela **diz por escrito** que a posição está
+pelo preço médio — ela não inventa número.
+
 ### Mudanças da madrugada que valem mostrar
 
 - **Campos de valor com máscara de centavos**: digite `1000` → vira `10,00`

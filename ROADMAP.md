@@ -38,7 +38,7 @@ Plano detalhado em `.claude/plans/logical-singing-eich.md`.
 | 5 | Proatividade (insight determinístico ao abrir a aba, sem gastar cota) | `consultor_insights` | — | ✅ |
 | 6 | Diagnóstico de saúde financeira (nota + parecer) | — | `calcular_saude_financeira` | ✅ 2026-08-01 (item 18) |
 | 7a | Contexto macro (IPCA/CDI via **API do Banco Central**) | — (cache opcional) | `consultar_indice_economico` | ⏳ |
-| 7b | **Carteira de investimentos** (começa só somando o valor investido) | `ativos`, `movimentos_investimento` | `consultar_investimentos`, `propor_movimento_investimento` | ⏳ |
+| 7b | **Carteira de investimentos** (v1: posição, com cotação ao vivo) | `ativos` | `consultar_investimentos` | ✅ 2026-08-01 (item 20) |
 
 **Extensões opcionais (mesmo schema, sem compromisso):**
 - 5B — redação do insight proativo por LLM (≤1/dia).
@@ -605,6 +605,53 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
       variações nos 2 temas — ele decide design **sentindo**, não lendo.
     - Verificado em screenshot do header real, temas claro e escuro, 320 e 390px,
       sem overflow. **Suíte: 123 passed / 2 skip.** Em produção (`34dfefb`).
+20. **Fase 7b — Carteira de investimentos** (2026-08-01, madrugada; construída
+    FORA do `master` por decisão do dono, para blindar a demo, e promovida
+    depois que tudo ficou verde). Spec em
+    `docs/superpowers/specs/2026-08-01-investimentos-design.md`.
+    - **Como foi feita:** worktree isolado + branch `investimentos`, 4 frentes em
+      paralelo contra um contrato escrito antes (migration · Edge Function ·
+      camada `lib/` · tela), depois 2 revisões independentes e uma fix-wave. O
+      `master` só foi tocado no fim.
+    - **v1 é POSIÇÃO, não histórico** (fiel ao roadmap: "começa só somando o que
+      foi investido"): tabela `ativos` com `quantidade` e `preco_medio` editáveis.
+      `movimentos_investimento` fica para a v2.
+    - **Cotação ao vivo:** Edge Function nova `cotacoes` — brapi.dev (ações/FIIs)
+      + CoinGecko (cripto) em paralelo, `Promise.allSettled` (uma fonte fora do ar
+      não derruba a outra). Chamada do SERVIDOR, nunca do navegador: a CSP tem
+      `connect-src` restrito ao Supabase, e assim o token não encosta no app.
+    - 🔑 **brapi.dev tem DUAS restrições no plano grátis, ambas medidas.** Sem
+      token, só 4 papéis de amostra (PETR4, MGLU3, VALE3, ITUB4) — daí `HGLG11`
+      dar 401. **Com** token (secret `BRAPI_TOKEN`), o catálogo abre, **mas o
+      LOTE continua barrado**: 3 tickers numa requisição respondem "seu plano
+      permite no máximo 1 ativo(s) por requisição". Uma versão do código assumia
+      o contrário e pulava o caminho individual **justamente quando havia
+      token** — carteira com 2+ ações ficaria sem cotação nenhuma. Só apareceu
+      porque a chave real foi testada em vez de acreditar no relatório. Hoje a
+      busca é sempre ticker a ticker (6 cotações em 1,6s).
+    - 🚫 **A 6ª aba não coube — e quem decidiu foi a régua.** O spec previa a aba
+      "Investir" com portão de 320px. Medido: o último item termina 28,3px fora
+      da tela e o alvo tocável visível cai para ~32px (piso é 44px). Pior: o
+      teste de overflow do documento é **cego** para isso (a barra é `fixed`), e
+      o teste novo tinha sido escrito **pulando exatamente essa largura**
+      (`if (largura < 360) continue`) — passava verde com o defeito vivo. Plano B
+      aplicado: a barra fica com 5 abas e a porta de entrada é um **card dentro
+      da Carteira**. O teste agora mede item a item e foi **provado por mutação**
+      (repor a 6ª aba → falha na régua, `348,28 > 320,5`).
+    - **Migration 0019 aplicada em produção instrução por instrução** (24/24,
+      pelo pooler), com **releitura do banco** como prova: tabela, enum com as 3
+      classes, RLS ligada, 4 policies, trigger, publicação de realtime, 13
+      tabelas. É a disciplina que a 0018 ensinou — commit ok não é prova.
+      ⚠️ **Armadilha nova, do lado do aplicador:** o primeiro separador de
+      instruções descartava em silêncio os comandos precedidos por comentário
+      (14 "instruções" em vez de 24). Foi pego por ensaio a seco antes de tocar o
+      banco. **Sempre liste as instruções antes de aplicar.**
+    - **Portões:** lint 34 (baseline exato), build, 99 unit, 10/10 na tela nova.
+      Suíte visual flakeia em paralelo — provado **pré-existente** (o agente
+      guardou as mudanças no stash e o mesmo teste falhou com o código antigo).
+    - ⏳ **Pendente do dono:** usar a tela com dado real no celular. Nada foi
+      usado por humano antes de subir — foi decisão consciente dele, com o
+      trade-off na mesa.
     ← **última entrega (2026-08-01)**
 
 > **Sugestão registrada para depois da entrevista** (a escolha da próxima fase é
