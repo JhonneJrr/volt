@@ -28,6 +28,16 @@ test('numeroParaMascara semeia edição/pré-preenchimento', () => {
   expect(numeroParaMascara(Number.NaN)).toBe('');
 });
 
+test('o sinal negativo sobrevive (saldo inicial de cartão/cheque especial)', () => {
+  // Regressão: contas.saldo_inicial é numeric SEM restrição de sinal. Sem isto,
+  // editar uma conta negativa mostrava campo vazio e salvava ZERO em silêncio.
+  expect(numeroParaMascara(-500)).toBe('-500,00');
+  expect(numeroParaMascara(-12.34)).toBe('-12,34');
+  expect(mascaraCentavos('-1050')).toBe('-10,50');
+  expect(mascaraCentavos('-')).toBe('-'); // estado intermediário ao digitar
+  expect(parseValorBRL(numeroParaMascara(-1234.5))).toBeCloseTo(-1234.5, 2);
+});
+
 test('o resultado da máscara sempre volta a número por parseValorBRL', () => {
   for (const digitos of ['1', '1050', '123456', '999999999']) {
     const mascarado = mascaraCentavos(digitos);

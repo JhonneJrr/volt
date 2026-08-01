@@ -7,7 +7,7 @@ Concluído. Todos os checks verdes: `unit`, `visual`, `lint` (baseline 34, zero
 
 ## Hash do commit
 
-(preencher após o commit — ver mensagem final da sessão)
+`70ffdc4fdd588e7e46ea1272c1bc18bdf69a92dc`
 
 ## Testes
 

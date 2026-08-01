@@ -110,17 +110,22 @@ export function valorParaInput(valor: number): string {
  * de volta por `parseValorBRL` (vírgula decimal + ponto de milhar).
  */
 export function mascaraCentavos(texto: string): string {
+  // O sinal sobrevive à máscara: `contas.saldo_inicial` é numeric SEM restrição
+  // de sinal (cartão/cheque especial nascem negativos). Descartar o "-" faria a
+  // edição de uma conta negativa salvar zero em silêncio.
+  const negativo = texto.trimStart().startsWith('-');
   const digitos = texto.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
-  if (!digitos) return '';
+  if (!digitos) return negativo ? '-' : '';
   const centavos = digitos.padStart(3, '0');
   const reais = centavos.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${reais},${centavos.slice(-2)}`;
+  return `${negativo ? '-' : ''}${reais},${centavos.slice(-2)}`;
 }
 
 /** Número → máscara de centavos, para semear edição/pré-preenchimento. */
 export function numeroParaMascara(valor: number): string {
-  if (!Number.isFinite(valor) || valor <= 0) return '';
-  return mascaraCentavos(String(Math.round(valor * 100)));
+  if (!Number.isFinite(valor) || valor === 0) return '';
+  const sinal = valor < 0 ? '-' : '';
+  return `${sinal}${mascaraCentavos(String(Math.round(Math.abs(valor) * 100)))}`;
 }
 
 /**
