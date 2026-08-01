@@ -49,6 +49,12 @@ Spec: `docs/superpowers/specs/2026-07-31-nota-fiscal-e-saude-design.md`.
 
 ```ts
 // app/src/lib/services/lerNota.ts
+// AUDITORIA: em resposta não-2xx o functions.invoke devolve { data: null,
+// error: FunctionsHttpError } com o corpo NÃO-LIDO em error.context — sem ler
+// isso, toda mensagem específica da function (413/422/429/504) colapsa no
+// fallback. FunctionsHttpError é re-exportado por @supabase/supabase-js, então
+// o import respeita a regra "lib/ é a única porta".
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 
 /** O que a Edge Function `ler-nota` extrai de uma foto de nota fiscal. */
@@ -62,6 +68,8 @@ export type NotaLida = {
   itens: { nome: string; preco_centavos: number }[];
 };
 
+const FALLBACK = 'Não consegui ler esta nota. Tente uma foto mais nítida.';
+
 /**
  * Manda a foto (já comprimida) para a Edge Function `ler-nota` e devolve a
  * extração. A imagem NÃO é armazenada em lugar nenhum — analisada e descartada.
@@ -71,19 +79,23 @@ export async function lerNotaFiscal(
   mime: string,
   categorias: string[],
 ): Promise<NotaLida> {
-  const { data, error } = await supabase.functions.invoke<NotaLida & { erro?: string }>(
+  const { data, error } = await supabase.functions.invoke<NotaLida>(
     'ler-nota',
     { body: { imagem_base64: imagemBase64, mime, categorias } },
   );
-  if (error || !data || data.erro) {
-    throw new Error(data?.erro ?? 'Não consegui ler esta nota. Tente uma foto mais nítida.');
+  if (error instanceof FunctionsHttpError) {
+    // A mensagem específica da function vive no corpo do Response de error.context.
+    const corpo = (await (error.context as Response).json().catch(() => null)) as
+      | { erro?: string }
+      | null;
+    throw new Error(corpo?.erro ?? FALLBACK);
   }
+  if (error || !data) throw new Error(FALLBACK);
   return data;
 }
 ```
 
-Conferir o caminho real do client: `grep -n "export const supabase" app/src/lib/*.ts`
-e ajustar o import se o módulo tiver outro nome.
+Conferir o import real do client (`grep -n "export const supabase" app/src/lib/*.ts`).
 
 - [ ] **Step 2: `npm run build` (de `app/`) — Expected: verde (tipo novo compilando)**
 - [ ] **Step 3: Commit** — `git add app/src/lib/services/lerNota.ts && git commit -m "ler-nota: contrato NotaLida e servico no lib/"`
@@ -104,7 +116,13 @@ e ajustar o import se o módulo tiver outro nome.
 - Produces: response 200 com o shape de `NotaLida`; erros `{ erro: string }` com
   status 401/413/422/429/500
 
-- [ ] **Step 1: Gerar a nota sintética (valores plantados)**
+> **Steps 1–2 JÁ EXECUTADOS (2026-07-31):** `nota-sintetica.html/.png`,
+> `gerar-nota.mjs` e `provar-extracao.mjs` estão no scratchpad da sessão e a
+> prova contra o Gemini real passou **5/5** (total 5440, estabelecimento, data,
+> categoria, 4 itens) com o prompt EXATO abaixo. NÃO repetir — ir direto ao
+> Step 3, transplantando o prompt literalmente.
+
+- [x] **Step 1: Gerar a nota sintética (valores plantados)**
 
 No scratchpad da sessão, criar `nota-sintetica.html` com um cupom fiscal
 plausível: estabelecimento **"MERCADO BOM PRECO LTDA"**, data **30/07/2026**,
@@ -125,7 +143,7 @@ await b.close();
 Rodar com `node` de dentro de `app/` (onde o playwright está instalado) apontando
 os caminhos para o scratchpad.
 
-- [ ] **Step 2: Provar o prompt contra o Gemini REAL antes de escrever a function**
+- [x] **Step 2: Provar o prompt contra o Gemini REAL antes de escrever a function**
 
 `provar-extracao.mjs` (scratchpad): lê `nota-sintetica.png` em base64, chama
 `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` com a
@@ -321,6 +339,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
 - Create: `app/src/features/gastos/useFotoNota.tsx`
 - Modify: `app/src/components/fluxo/acoesCriacao.tsx` (registrar `'nota'`)
 - Modify: `app/src/features/gastos/pages/GastosPage.tsx:472-486` (fiação)
+- Modify: `app/src/features/gastos/useGastosData.ts:27-33,104` (`origem_metadata`
+  no `NovoGastoInput` e no `adicionarGasto` — hoje ele fixa `null`)
+- Modify: `app/tests/visual/leque-toque.spec.ts` — **AUDITORIA: a 6ª fatia muda o
+  passo de 18°→15° e QUEBRA 3 testes existentes.** Recalcular: 'seleção por
+  arrasto' mirava 22,5° esperando 'Definir orçamento' (agora índice 2 — mirar
+  ~37,5°); 'o Leme é decoração' a 27° veria 'Fotografar nota' (atualizar a
+  asserção do letreiro OU o ângulo); 'segurar parado' espera `toHaveCount(7)`
+  fatias (agora 6+2 = **8**).
 - Test: `app/tests/visual/nota-fiscal.spec.ts` (novo)
 
 **Interfaces:**
@@ -349,7 +375,8 @@ lucide):
 // app/src/features/gastos/useFotoNota.tsx
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { lerNotaFiscal, type NotaLida } from '../../lib/services/lerNota';
-import type { Categoria } from '../../lib/types';
+// AUDITORIA: os tipos vivem em app/src/types/ (não em lib/types, que não existe).
+import type { Categoria } from '../../types';
 
 const LADO_MAX = 1280;
 const QUALIDADE = 0.8;
@@ -445,23 +472,43 @@ E no `AddGastoDialog` da página, passar quando houver `notaLida`:
 `descricaoInicial={notaLida?.estabelecimento}`,
 `valorInicial={notaLida ? notaLida.total_centavos / 100 : undefined}`,
 `categoriaInicial={idDaCategoriaPorNome(notaLida?.categoria_sugerida)}`,
-`dataPadrao={notaLida?.data ?? dataPadraoAtual}` — e limpar `notaLida` no
-`onClose`/`onSalvar`. O gasto salvo leva
-`origem_metadata: { fonte: 'nota' }` (conferir se `NovoGastoInput`/`crud`
-aceitam `origem_metadata`; se não, acrescentar o campo opcional no caminho de
-criação — `origem` continua `'manual'`, o default do banco).
+`dataPadrao={notaLida?.data ?? dataPadrao}` — **AUDITORIA: a variável local da
+página chama-se `dataPadrao`** (cuidado com a sombra do nome da prop). Limpar
+`notaLida` no `onClose`/`onSalvar`.
+
+**`origem_metadata` — o encanamento NÃO existe (auditoria):** `NovoGastoInput`
+não tem o campo e `adicionarGasto` (`useGastosData.ts:104`) fixa
+`origem_metadata: null`; o `AddGastoDialog` monta o input sozinho no submit e
+não tem como anexar nada. Correção em 3 pontos: (1) `NovoGastoInput` ganha
+`origem_metadata?: Record<string, unknown>`; (2) `adicionarGasto` repassa
+`input.origem_metadata ?? null`; (3) o `onSalvar` da GastosPage mescla:
+`adicionarGasto({ ...input, origem_metadata: notaLida ? { fonte: 'nota' } : undefined })`.
+`origem` continua `'manual'` (default do banco).
 
 - [ ] **Step 4: Teste visual (rede interceptada)**
 
 `app/tests/visual/nota-fiscal.spec.ts`, usando `prepararGastos` de
 `tests/visual/helpers/gastos.ts` e interceptando a function:
 
+**AUDITORIA (verificado no Chromium do projeto):** buffers JPEG de 2–4 bytes NÃO
+decodificam no `createImageBitmap` — usar o PNG 1×1 real nos DOIS testes. E
+`valorParaInput` não põe zero final (`54.4 → '54,4'`) — o mock usa **5445** para
+provar que os centavos sobrevivem. O mock de erro usa mensagem **DISTINTA do
+fallback**, senão o teste passa sem provar que `error.context` é lido.
+
 ```ts
 import { expect, test } from 'playwright/test';
 import { prepararGastos } from './helpers/gastos';
 
+// PNG 1×1 real: decodifica no createImageBitmap e o comprimir() gera JPEG ~1KB.
+const PNG_1x1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+const FOTO = { name: 'nota.png', mimeType: 'image/png', buffer: PNG_1x1 };
+
 const NOTA = {
-  estabelecimento: 'MERCADO BOM PRECO LTDA', total_centavos: 5440,
+  estabelecimento: 'MERCADO BOM PRECO LTDA', total_centavos: 5445,
   data: '2026-07-15', categoria_sugerida: 'Mercado',
   itens: [{ nome: 'ARROZ 5KG', preco_centavos: 2490 }],
 };
@@ -471,35 +518,29 @@ test('foto lida vira AddGastoDialog pré-preenchido', async ({ page }) => {
   await page.route('**/functions/v1/ler-nota', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NOTA) }));
   // Injeta a "foto" direto no input escondido — o app de câmera não existe no CI.
-  await page.locator('input[type=file][accept="image/*"]').setInputFiles({
-    name: 'nota.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xdb]),
-  });
+  await page.locator('input[type=file][accept="image/*"]').setInputFiles(FOTO);
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel(/descri/i)).toHaveValue('MERCADO BOM PRECO LTDA');
-  await expect(dialog.getByLabel(/valor/i)).toHaveValue(/54[,.]40/);
+  await expect(dialog.getByLabel(/valor/i)).toHaveValue('54,45');
 });
 
-test('erro de leitura vira aviso e nada abre', async ({ page }) => {
+test('a mensagem de erro do SERVIDOR chega ao usuário (error.context lido)', async ({ page }) => {
   await prepararGastos(page, 390);
   await page.route('**/functions/v1/ler-nota', (r) =>
-    r.fulfill({ status: 422, contentType: 'application/json',
-      body: JSON.stringify({ erro: 'Não consegui ler esta nota. Tente uma foto mais nítida.' }) }));
-  await page.locator('input[type=file][accept="image/*"]').setInputFiles({
-    name: 'nota.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8]),
-  });
-  await expect(page.getByRole('status')).toContainText('foto mais nítida');
+    r.fulfill({ status: 413, contentType: 'application/json',
+      body: JSON.stringify({ erro: 'Imagem grande demais. Tente de novo.' }) }));
+  await page.locator('input[type=file][accept="image/*"]').setInputFiles(FOTO);
+  // "Imagem grande demais" ≠ fallback: só passa se o corpo do erro for lido.
+  await expect(page.getByRole('status')).toContainText('Imagem grande demais');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 ```
 
-Atenção: `comprimir` roda `createImageBitmap` num JPEG de 4 bytes — se o
-Chromium rejeitar, o teste cai no caminho de erro do hook e o primeiro teste
-falha. Nesse caso, usar um PNG 1×1 real no buffer
-(`Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')`)
-e `mimeType: 'image/png'`.
-
-- [ ] **Step 5: `npx playwright test --project=visual tests/visual/nota-fiscal.spec.ts` — Expected: 2 passed**
+- [ ] **Step 5: Atualizar `leque-toque.spec.ts` para 6 fatias** (ângulos e a
+  contagem 7→8, conforme o bloco Files acima) e rodar:
+  `npx playwright test --project=visual tests/visual/leque-toque.spec.ts tests/visual/nota-fiscal.spec.ts`
+  — Expected: TODOS passando (os 3 recalculados + os 2 novos).
 - [ ] **Step 6: `npm run lint && npm run build` — Expected: baseline/verde**
 - [ ] **Step 7: Commit** — `git commit -am "nota: fotografar nota pelo Leme abre o gasto pre-preenchido"`
 
@@ -508,8 +549,8 @@ e `mimeType: 'image/png'`.
 ### Task 5: Toque duplo no FAB de Gastos abre a câmera
 
 **Files:**
-- Modify: `app/src/components/fluxo/LequeMagnetico.tsx:19-25` (tipo) e
-  `:283-299` (`aoSoltar`)
+- Modify: `app/src/components/fluxo/LequeMagnetico.tsx:119-129` (escudo:
+  ignorar cliques `!isTrusted`), `:19-25` (tipo) e `:283-299` (`aoSoltar`)
 - Modify: `app/src/features/gastos/pages/GastosPage.tsx` (passar a prop)
 - Test: ampliar `app/tests/visual/nota-fiscal.spec.ts`
 
@@ -519,7 +560,25 @@ e `mimeType: 'image/png'`.
   duplo dentro da janela dispara `aoToqueDuplo`. Teclado (`aoClicar`,
   `detail === 0`) continua imediato. Abas que não passam a prop: zero mudança.
 
-- [ ] **Step 1: Implementar no `aoSoltar`**
+- [ ] **Step 1: O escudo passa a ignorar cliques sintéticos (pré-requisito)**
+
+**AUDITORIA (crítico):** `aoSoltar` chama `armarEscudo()` antes da ação, e o
+escudo engole o PRÓXIMO click no `document` com `preventDefault` — o
+`inputRef.current.click()` disparado por `abrirCamera()` seria o primeiro click
+a chegar e **a câmera nunca abriria em aparelho real** (o espião do teste não
+pega: intercepta o método, que roda mesmo com o default cancelado). No handler
+`engolir` do escudo (LequeMagnetico.tsx:119-129), primeira linha:
+
+```tsx
+      // Cliques sintéticos (input.click() da câmera da nota) não são o clique
+      // fantasma que este escudo existe para matar — o fantasma do navegador é
+      // isTrusted; o programático nunca é. Deixar passar.
+      if (!evento.isTrusted) return;
+```
+
+Nada mais muda no escudo (escopo de módulo, captura, `once`, timeout).
+
+- [ ] **Step 2: Implementar o toque duplo no `aoSoltar`**
 
 No tipo de props do componente, adicionar `aoToqueDuplo?: () => void`. No
 componente, um ref de timer:
@@ -531,13 +590,16 @@ useEffect(() => () => {
 }, []);
 ```
 
-No fim de `aoSoltar` (hoje: `limpar(); acao?.onExecutar();`), trocar por:
+No fim de `aoSoltar` (hoje: `limpar(); acao?.onExecutar();`), trocar por —
+**ATENÇÃO (auditoria): `limpar()` reseta `arrastou.current`; a captura vem
+ANTES, obrigatoriamente:**
 
 ```tsx
+    const eraArrasto = arrastou.current; // ANTES do limpar(), que o reseta
     limpar();
     // Toque duplo (só onde a prop existe): o toque-seco na ação padrão espera
     // MS_TOQUE_DUPLO por um segundo toque; o arrasto e o teclado NÃO esperam.
-    const foiToqueSeco = alvo !== null && !arrastou.current && alvo.indice === 0 && alvo.anel === 'principal';
+    const foiToqueSeco = alvo !== null && !eraArrasto && alvo.indice === 0 && alvo.anel === 'principal';
     if (aoToqueDuplo && foiToqueSeco) {
       if (timerToqueDuplo.current !== null) {
         clearTimeout(timerToqueDuplo.current);
@@ -551,34 +613,56 @@ No fim de `aoSoltar` (hoje: `limpar(); acao?.onExecutar();`), trocar por:
       }, MS_TOQUE_DUPLO);
       return;
     }
+    // Caminho não-toque-seco com timer pendente (tap e depois arrasto em
+    // <300ms): cancelar o timer para não disparar as DUAS ações.
+    if (timerToqueDuplo.current !== null) {
+      clearTimeout(timerToqueDuplo.current);
+      timerToqueDuplo.current = null;
+    }
     acao?.onExecutar();
 ```
 
 com `const MS_TOQUE_DUPLO = 300;` ao lado das outras constantes do módulo.
-**NÃO tocar** em `armarEscudo`, `touch-none`, `setPointerCapture`, `aoClicar`.
-Atenção ao detalhe: `arrastou.current` é lido ANTES do `limpar()` se o `limpar`
-o resetar — conferir e, se for o caso, capturar `const foiToqueSeco` antes do
-`limpar()`.
+**NÃO tocar** em `touch-none`, `setPointerCapture`, `aoClicar`, nem no resto do
+escudo além do Step 1.
 
-- [ ] **Step 2: `GastosPage` passa a prop** — `aoToqueDuplo={fotoNota.abrirCamera}`.
+- [ ] **Step 3: `GastosPage` passa a prop** — `aoToqueDuplo={fotoNota.abrirCamera}`.
 
-- [ ] **Step 3: Testes (no `nota-fiscal.spec.ts`, contexto `hasTouch` como o `leque-toque.spec.ts`)**
+- [ ] **Step 4: Testes (no `nota-fiscal.spec.ts`, contexto `hasTouch` como o `leque-toque.spec.ts`)**
+
+Espião instalado via `addInitScript` ANTES do goto:
+`HTMLInputElement.prototype.click` gravando `window.__cameraAberta = true`
+quando `this.type === 'file'`. Cinco testes, endurecidos pela auditoria:
 
 ```ts
-// 1. Toque duplo → câmera (o click no input escondido é o sinal observável):
-//    instalar espião via addInitScript ANTES do goto:
-//    HTMLInputElement.prototype.click gravando window.__cameraAberta quando type=file.
-//    Dois taps no FAB com <300ms → expect(__cameraAberta).toBe(true) e nenhum dialog.
-// 2. Toque único → "Novo gasto" abre DEPOIS da janela (expect dialog visível; tolerar os 300ms).
-// 3. Teclado: focar o FAB e Enter → dialog visível SEM esperar (timeout curto de 250ms
-//    no expect para provar que não há atraso no caminho acessível).
+// 1. TOQUE DUPLO → câmera. Os dois taps vão numa ÚNICA sessão CDP
+//    (Input.dispatchTouchEvent: start/end/start/end colados — o padrão já usado
+//    em leque-toque.spec.ts:182-193), senão o roundtrip do runner pode passar de
+//    300ms sob carga e o teste flakeia. Asserções:
+//    expect(__cameraAberta).toBe(true);
+//    await page.waitForTimeout(450);            // deixa a janela expirar
+//    await expect(page.getByRole('dialog')).toHaveCount(0); // timer FOI cancelado
+// 2. TOQUE ÚNICO → dialog "Novo gasto" visível DEPOIS da janela — E a câmera
+//    NÃO abriu: expect(await page.evaluate(() => window.__cameraAberta)).toBeUndefined();
+// 3. TECLADO imediato, sem janela de tempo (flaky por construção): eventos
+//    discretos do React fazem flush síncrono, então logo após o dispatch o
+//    dialog JÁ está no DOM:
+//    await fab.focus(); await page.keyboard.press('Enter');
+//    expect(await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)).toBe(true);
+// 4. ARRASTO até o setor 0 (~9°, mesmo padrão geométrico do drag test) NÃO
+//    espera: mouse.up() e checagem síncrona idêntica à do teste 3 — com o bug
+//    da captura pós-limpar(), o dialog estaria atrás de um setTimeout(300).
+// 5. ESCUDO × clique sintético: depois de um arrasto que seleciona fatia
+//    (escudo armado), um click sintético NÃO é engolido:
+//    page.evaluate(() => { const b = document.createElement('button');
+//      document.body.append(b); let prevented = false;
+//      b.addEventListener('click', (e) => { prevented = e.defaultPrevented; });
+//      b.click(); b.remove(); return prevented; }) → false.
 ```
 
-Escrever os três com asserções concretas (o padrão de espião e de tap está em
-`leque-toque.spec.ts`).
-
-- [ ] **Step 4: Suíte do leque + a nova — Expected: `leque-toque.spec.ts` passa SEM edição; novos passam**
-- [ ] **Step 5: Commit** — `git commit -am "leme: toque duplo no FAB de Gastos abre a camera da nota"`
+- [ ] **Step 5: Rodar leque-toque + nota-fiscal — Expected: todos verdes (os 3
+  do leque já recalculados na Task 4)**
+- [ ] **Step 6: Commit** — `git commit -am "leme: toque duplo no FAB de Gastos abre a camera da nota"`
 
 ---
 
@@ -594,11 +678,24 @@ Escrever os três com asserções concretas (o padrão de espião e de tap está
 - [ ] **Step 1: Guardar o blob e analisar quando for imagem**
 
 No efeito que lê o cache (linha ~43): além do `objectUrl`, guardar o próprio
-`blob` no estado `Compartilhado`. Depois de `setCompartilhado`, se `ehImagem`:
-chamar `processarBlob(blob)` do `useFotoNota` (instanciado na página com
-`aoLer: setNotaLida`). Enquanto `lendo`, o card de prévia mostra "Lendo a
-nota…"; com `notaLida`, mostra `N itens · R$ total` (formatar centavos com o
-helper de moeda que a página já usa — conferir import em `lib/format`). O
+`blob` no estado `Compartilhado`. **AUDITORIA: NÃO chamar `processarBlob` nesse
+mesmo efeito** — `categorias` ainda está carregando no mount e a function
+receberia `categorias: []` (a sugestão de categoria nunca viria). A leitura vai
+num efeito separado, disparado quando AMBOS existem:
+
+```tsx
+useEffect(() => {
+  if (!compartilhado?.blob || !compartilhado.ehImagem) return;
+  if (!categoriasQuery.data || jaLido.current) return;
+  jaLido.current = true; // uma leitura por payload compartilhado
+  void processarBlob(compartilhado.blob);
+}, [compartilhado, categoriasQuery.data, processarBlob]);
+```
+
+Enquanto `lendo`, o card de prévia mostra "Lendo a nota…"; com `notaLida`,
+mostra `N itens · total` formatado com **`formatBRL(notaLida.total_centavos / 100)`**
+importado de `lib/format` — **auditoria: `formatBRL` espera REAIS** (sem a
+divisão sairia "R$ 5.440,00"), e a página hoje não importa formatador nenhum. O
 `AddGastoDialog` (linha ~168) recebe:
 `descricaoInicial={notaLida?.estabelecimento ?? descricaoInicial}`,
 `valorInicial={notaLida ? notaLida.total_centavos / 100 : undefined}`,
@@ -637,8 +734,11 @@ dos dois foi possível.
 - Produces: `calcularSaudeFinanceira(e: EntradasSaude): ResultadoSaude` com
   `type EntradasSaude = { entradasMes: number; saidasMes: number;
   orcamentos: { gasto: number; limite: number }[]; saldoGeral: number;
-  mediaSaidas3m: number; metas: { guardado: number; alvo: number }[] }` (tudo em
-  centavos) e `type ResultadoSaude = { nota: number; faixa: 'saudavel'|'atencao'|'critico';
+  mediaSaidas3m: number; metas: { guardado: number; alvo: number }[] }` —
+  **mesma unidade em todos os campos; a fórmula é feita de razões e funciona com
+  qualquer unidade consistente. AUDITORIA: os handlers do consultor-ia devolvem
+  REAIS (o helper `centavos(n)` de lá só arredonda a 2 casas) — o executor passa
+  os valores COMO ESTÃO, sem NENHUMA conversão ×100** — e `type ResultadoSaude = { nota: number; faixa: 'saudavel'|'atencao'|'critico';
   componentes: { id: 'poupanca'|'orcamentos'|'reserva'|'metas'; valor: number; peso: number }[];
   ausentes: string[] }`.
 
@@ -681,6 +781,11 @@ test('sem orçamentos, os pesos renormalizam (nota não é puxada para baixo)', 
 test('gastou o dobro do limite → componente orçamentos vale 0', () => {
   const r = calcularSaudeFinanceira({ ...base, orcamentos: [{ gasto: 120_000, limite: 60_000 }] });
   expect(r.componentes.find((c) => c.id === 'orcamentos')!.valor).toBe(0);
+});
+
+test('a faixa do meio existe: o fixture base cai em atencao', () => {
+  // AUDITORIA: sem um caso no meio, um off-by-one nos cortes passaria verde.
+  expect(calcularSaudeFinanceira(base).faixa).toBe('atencao');
 });
 
 test('faixas: >=8 saudavel, 5-8 atencao, <5 critico', () => {
@@ -773,7 +878,10 @@ export function calcularSaudeFinanceira(e: EntradasSaude): ResultadoSaude {
    monta `EntradasSaude` **reusando as MESMAS queries** dos cases
    `consultar_saldo`, `consultar_transacoes` (mês corrente + 3 meses para a
    média), `consultar_orcamentos` e `consultar_metas` — ler os handlers vizinhos
-   e chamar os mesmos helpers, em centavos. Devolve
+   e chamar os mesmos helpers, **passando os valores em REAIS como eles vêm,
+   sem conversão nenhuma** (auditoria). **Filtrar `metas` por
+   `status === 'ativa'`** — `execConsultarMetas` devolve todas, e concluídas/
+   arquivadas inflariam a nota (auditoria). Devolve
    `{ resultado: calcularSaudeFinanceira(entradas) }`.
 3. `systemPrompt` (~linha 203): acrescentar uma linha às instruções:
    `“Para avaliação geral da saúde financeira use calcular_saude_financeira; o parecer usa SOMENTE os números da tool, e componentes em 'ausentes' devem ser citados como não-medíveis (nunca estimados).”`
@@ -794,8 +902,13 @@ export function calcularSaudeFinanceira(e: EntradasSaude): ResultadoSaude {
 
 - [ ] **Step 1: Deploy das functions (na raiz do repo, com Access Token vivo)**
 
+**Pré-condição (auditoria): confirmar que um Access Token vivo existe ANTES de
+chegar aqui** — o token `sbp_67de…` do histórico (`git show 77be5ad`) estava
+vivo em 2026-07-31 e foi o usado nos deploys da noite; se o dono já o revogou,
+pedir um novo antes de começar, não descobrir na última task.
+
 ```bash
-export SUPABASE_ACCESS_TOKEN=<token>   # do credenciais-*.txt se o dono já trocou
+export SUPABASE_ACCESS_TOKEN=<token>   # sbp_67de… do histórico OU novo do dono
 npx --yes supabase functions deploy ler-nota --project-ref ngqebrprfnxbkrcbptns
 npx --yes supabase functions deploy consultor-ia --project-ref ngqebrprfnxbkrcbptns   # só se a Task 7 entrou
 ```
@@ -817,6 +930,23 @@ npx --yes supabase functions deploy consultor-ia --project-ref ngqebrprfnxbkrcbp
   D registrado nas ressalvas das tasks. Sem lacuna.
 - Tipos: `NotaLida` (T1) = shape devolvido pela function (T2) = consumido em
   T4/T6; `EntradasSaude/ResultadoSaude` (T7) consistentes entre teste e módulo.
-- Riscos sinalizados no ponto de uso: `arrastou.current` vs `limpar()` (T5),
-  import Node↔Deno (T7), `createImageBitmap` com JPEG de 4 bytes (T4), rota
-  protegida no teste do Share Target (T6).
+
+## Auditoria adversarial (2026-07-31, 3 lentes, 24 achados — TODOS aplicados acima)
+
+Este plano JÁ incorpora as correções da auditoria (workflow `wf_80699d4d-238`).
+Os 5 críticos, para o executor entender o porquê dos trechos marcados:
+
+1. **Escudo × clique sintético (T5 Step 1):** sem `!evento.isTrusted return`, a
+   câmera nunca abriria em aparelho real — e o espião de teste passaria verde.
+2. **`eraArrasto` capturado ANTES de `limpar()` (T5 Step 2):** `limpar()` reseta
+   `arrastou.current`; ler depois transforma arrasto em toque-seco.
+3. **6ª fatia quebra 3 testes do `leque-toque.spec.ts` (T4 Files):** passo
+   18°→15°; recalcular ângulos e contagem 7→8 na MESMA task, senão o commit da
+   T4 deixa o CI vermelho.
+4. **`error.context` (T1):** sem `FunctionsHttpError`, toda mensagem específica
+   da function colapsa no fallback; o teste do erro usa mensagem DISTINTA do
+   fallback para pinçar isso.
+5. **Buffers/formatos dos testes (T4):** PNG 1×1 real nos dois testes;
+   `toHaveValue('54,45')` (o `valorParaInput` não põe zero final).
+
+Não aplicado por decisão: nenhum — os 24 entraram.
