@@ -121,3 +121,32 @@ create policy ativos_delete on public.ativos for delete using (usuario_id = auth
 revoke all on table public.ativos from anon;
 revoke all on table public.ativos from authenticated;
 grant select, insert, update, delete on table public.ativos to authenticated;
+
+-- ── Bloco G: realtime ───────────────────────────────────────────────────────
+-- `ativos` ENTRA na publicacao `supabase_realtime`, igual as outras seis
+-- tabelas de dados do dono (0008: contas, categorias, transacoes, orcamentos,
+-- metas, aportes).
+--
+-- POR QUE (a revisao de 2026-08-01 apontou que `useRealtimeSync` assinava uma
+-- tabela fora da publicacao — assinatura que nao entrega evento nenhum, um
+-- no-op silencioso). Havia duas saidas: somar a tabela aqui, ou tirar `ativos`
+-- do hook. Somar, porque o segundo ator EXISTE: e o mesmo dono no outro
+-- dispositivo. O app e um PWA usado no celular e no desktop, e foi exatamente
+-- para isso que a 0008 existe. O raciocinio de `conversas`/`mensagens` ("so a
+-- propria aba escreve") nao se aplica: editar a posicao de PETR4 no celular tem
+-- de aparecer no desktop aberto, como ja acontece com uma conta ou uma meta.
+--
+-- Mesmo bloco idempotente da 0008: so adiciona se ainda nao estiver la. RLS
+-- continua valendo no stream — cada cliente so recebe eventos das PROPRIAS
+-- linhas (Bloco E).
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'ativos'
+  ) then
+    alter publication supabase_realtime add table public.ativos;
+  end if;
+end $$;

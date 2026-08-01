@@ -11,6 +11,12 @@ const TABELAS: ReadonlyArray<{ tabela: string; chave: readonly unknown[] }> = [
   { tabela: 'orcamentos', chave: queryKeys.orcamentos.all },
   { tabela: 'metas', chave: queryKeys.metas.all },
   { tabela: 'aportes', chave: queryKeys.aportes.all },
+  // `ativos` (Fase 7b). ATENÇÃO: assinar aqui só entrega evento se a tabela
+  // estiver na publicação `supabase_realtime` — fora dela, o `.on(...)` é
+  // aceito sem erro e nunca dispara (no-op silencioso, apontado na revisão de
+  // 2026-08-01). O Bloco G da migration 0019 soma `ativos` à publicação pelo
+  // mesmo bloco idempotente da 0008, então esta linha só vale depois que a 0019
+  // for aplicada. Se um dia `ativos` sair da publicação, TIRE daqui também.
   { tabela: 'ativos', chave: queryKeys.ativos.all },
 ];
 

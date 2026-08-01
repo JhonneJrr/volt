@@ -554,7 +554,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes']
+  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'ativos']
   loop
     if not exists (
       select 1 from pg_publication_tables

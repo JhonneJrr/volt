@@ -1,6 +1,12 @@
 import { test, expect } from 'playwright/test';
 import { temOverflowHorizontal } from './helpers/mock-rest';
-import { ativosMock, cotacoesMock, prepararInvestir } from './helpers/investir';
+import {
+  PORTA_INVESTIR,
+  ativosMock,
+  cotacoesMock,
+  prepararCarteira,
+  prepararInvestir,
+} from './helpers/investir';
 
 test.use({ viewport: { width: 390, height: 780 } });
 
@@ -89,19 +95,32 @@ test('carteira vazia convida em vez de mostrar um painel de zeros', async ({ pag
   await expect(page.locator('[data-aviso-cotacao]')).toHaveCount(0);
 });
 
-test('sem overflow horizontal em 320, 390 e 1024 — com as SEIS abas na barra', async ({ page }) => {
-  // O portão da Fase 7b: a navegação passou de 5 para 6 itens.
+/** A barra depois do plano B: cinco abas, na ordem, sem "Investir". */
+const ABAS = ['Gastos', 'Carteira', 'Metas', 'Análises', 'Consultor'];
+
+test('nenhum item da barra sai da tela a 320, 390 e 1024 — e são CINCO abas', async ({ page }) => {
+  // O PORTÃO da Fase 7b, agora medindo de verdade nos 320px.
   //
-  // ACHADO DE 2026-08-01, medido (ver docs/superpowers/rel-tela.md): o critério
-  // de `temOverflowHorizontal` (scrollWidth do documento) é CEGO para a barra,
-  // porque ela é `position: fixed` e elemento fixo não entra no overflow
-  // rolável do documento no Chrome. A barra em si:
-  //   320px → precisa de 340px e tem 304  ⇒ "Consultor" termina em x=348 (28px fora)
-  //   360px → 344 em 344  ⇒ couberam na régua, no limite
-  //   390px → 374 em 374  ⇒ folga
-  // Por isso o cheque geométrico por item roda de 360px para cima, e os 320px
-  // ficam com o critério do projeto + a nota acima. Não é esquecimento: é a
-  // decisão do dono (manter 6 abas ou cair no plano B) esperando para ser tomada.
+  // O spec (premissa 3) amarrou a 6ª aba a este teste: "sem overflow horizontal
+  // a 320px; se estourar, o plano B é uma seção dentro de Carteira — decisão
+  // tomada pelo TESTE, não por opinião". A primeira versão deste arquivo tinha
+  // um `if (largura < 360) continue;` que DESLIGAVA a medição exatamente nos
+  // 320px — o teste ficava verde justamente onde o layout estourava. Foi
+  // removido, e a remoção foi PROVADA POR MUTAÇÃO em 2026-08-01: repondo a 6ª
+  // aba em `NAV_ITEMS`, a medição abaixo reprova a 320px com
+  // "item 5: termina fora da tela — recebido 348.28125, esperado <= 320.5"
+  // (28,3px fora; sobram ~32px tocáveis dos 44 exigidos). Tirando a aba de novo,
+  // volta a passar.
+  //
+  // Duas coisas importam na ORDEM das asserções:
+  //   1. A MEDIÇÃO vem antes da contagem. Se a contagem viesse primeiro, repor a
+  //      6ª aba faria o teste falhar em "esperava 5, achou 6" — e nunca provaria
+  //      que a régua enxerga o vazamento.
+  //   2. `temOverflowHorizontal` (scrollWidth do documento) fica por último e
+  //      NÃO é o portão: a barra é `position: fixed`, e elemento fixo não entra
+  //      no overflow rolável do Chrome. Esse critério é cego para a barra —
+  //      exatamente o defeito que deixou o problema passar.
+  //
   // UM carregamento só, e as outras larguras por redimensionamento: os pontos de
   // quebra são CSS (a barra vira sidebar em `lg`), então recarregar não mediria
   // nada a mais — e três reloads a mais neste arquivo pressionam o servidor de
@@ -113,29 +132,121 @@ test('sem overflow horizontal em 320, 390 e 1024 — com as SEIS abas na barra',
 
     const nav = page.locator('nav[aria-label="Navegação principal"]:visible');
     await expect(nav, `largura ${largura}`).toHaveCount(1);
-    // Âncora positiva: sem contar os itens, a medição passaria igual numa barra
-    // que tivesse voltado a ter 5 — e o teste deixaria de guardar o portão.
-    await expect(nav.getByRole('link'), `largura ${largura}`).toHaveCount(6);
-    await expect(nav.getByRole('link', { name: 'Investir' })).toBeVisible();
+    const itens = nav.getByRole('link');
+    // Âncora positiva mínima antes de medir: numa barra vazia, "nenhum item
+    // fora da tela" seria verdade à toa.
+    await expect(itens.first(), `largura ${largura}`).toBeVisible();
 
-    expect(await temOverflowHorizontal(page), `largura ${largura}`).toBe(false);
-
-    if (largura < 360) continue;
-
-    // Nenhum item da barra pode vazar pela borda da tela: o documento pode não
-    // rolar e ainda assim o rótulo sair cortado (foi exatamente o que os 320px
-    // revelaram).
-    const caixas = await nav.getByRole('link').evaluateAll((els) =>
+    const caixas = await itens.evaluateAll((els) =>
       els.map((el) => {
         const r = el.getBoundingClientRect();
         return { esquerda: r.left, direita: r.right };
       }),
     );
+    expect(caixas.length, `largura ${largura}: a barra não tem item nenhum`).toBeGreaterThan(0);
+
     for (const [i, caixa] of caixas.entries()) {
-      expect(caixa.esquerda, `largura ${largura}, item ${i}`).toBeGreaterThanOrEqual(-0.5);
-      expect(caixa.direita, `largura ${largura}, item ${i}`).toBeLessThanOrEqual(largura + 0.5);
+      const onde = `largura ${largura}, item ${i} (${ABAS[i] ?? '?'})`;
+      expect(caixa.esquerda, `${onde}: começa fora da tela`).toBeGreaterThanOrEqual(-0.5);
+      expect(caixa.direita, `${onde}: termina fora da tela`).toBeLessThanOrEqual(largura + 0.5);
+      // Não basta o item existir: a parte DENTRO da tela é o alvo que o dedo
+      // acerta. Um item meio para fora encolhe o alvo abaixo dos 44px do piso
+      // de toque — foi o que aconteceu com o 6º item a 320px.
+      const visivel = Math.min(caixa.direita, largura) - Math.max(caixa.esquerda, 0);
+      expect(visivel, `${onde}: alvo tocável visível (px)`).toBeGreaterThanOrEqual(44);
     }
+
+    // Só agora o contrato do plano B: cinco abas, na ordem, e "Investir" fora.
+    await expect(itens, `largura ${largura}`).toHaveText(ABAS);
+    await expect(nav.getByRole('link', { name: 'Investir' }), `largura ${largura}`).toHaveCount(0);
+
+    expect(await temOverflowHorizontal(page), `largura ${largura}`).toBe(false);
   }
+});
+
+test('a rota /investir continua existindo, fora da barra', async ({ page }) => {
+  // O plano B tirou a ABA, não a tela. Este teste é a âncora contra "resolver" o
+  // portão apagando a feature: a página `/investir` continua montando inteira.
+  await prepararInvestir(page, 390);
+  await expect(page.getByRole('heading', { name: 'Investir' })).toBeVisible();
+  await expect(page.locator('[data-ativo]')).toHaveCount(ativosMock.length);
+});
+
+test('a Carteira leva aos investimentos: card com o total, e alcançável por teclado', async ({
+  page,
+}) => {
+  await prepararCarteira(page, 390);
+
+  // O nome acessível é o contrato do plano B: sendo a ÚNICA porta para
+  // `/investir`, o link tem de ser encontrável pelo nome, não pela aparência.
+  const card = page.getByRole('link', { name: /^Investimentos:/ });
+  await expect(card).toBeVisible();
+  // Link de VERDADE (`<a href>`), não um div com onClick: abre em nova aba,
+  // aparece na lista de links do leitor de tela e responde ao Enter.
+  await expect(card).toHaveAttribute('href', PORTA_INVESTIR);
+
+  await expect(card).toContainText('Investimentos');
+  await expect(card).toContainText(/3\s*ativos na carteira/);
+  await expect(card).toContainText('Valor atual');
+  await expect(card).toContainText('R$ 9.536,83');
+  // Rótulo ESCRITO junto da cor — a mesma regra da tela cheia.
+  await expect(card).toContainText('Lucro');
+  await expect(card).toContainText('R$ 578,19');
+  // HGLG11 ficou sem cotação: o card nomeia quem faltou e diz que é parcial.
+  await expect(card).toContainText('HGLG11');
+  await expect(card).toContainText('parcial');
+
+  // TECLADO: alcançável só com Tab, a partir do topo da página.
+  let focado = false;
+  for (let i = 0; i < 40 && !focado; i += 1) {
+    await page.keyboard.press('Tab');
+    focado = await card.evaluate((el) => el === document.activeElement);
+  }
+  expect(focado, 'o card não foi alcançado por Tab').toBe(true);
+
+  // Foco VISÍVEL: `:focus-visible` tem de pintar contorno de verdade.
+  const contorno = await card.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { largura: Number.parseFloat(s.outlineWidth), estilo: s.outlineStyle };
+  });
+  expect(contorno.estilo).not.toBe('none');
+  expect(contorno.largura).toBeGreaterThanOrEqual(2);
+
+  // E ativa com Enter. Sem sessão o `ProtectedRoute` desvia para /login — o que
+  // importa é ter SAÍDO da carteira por comando de teclado.
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/(investir|login)/);
+});
+
+test('sem ativos, o card da Carteira convida em vez de mostrar zeros', async ({ page }) => {
+  await prepararCarteira(page, 320, { ativos: [] });
+
+  const card = page.getByRole('link', { name: /^Investimentos:/ });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Acompanhe seus investimentos');
+  // Nada de painel de zeros: sem posição não há valor nem percentual.
+  await expect(card).not.toContainText('R$');
+  await expect(card).not.toContainText('%');
+
+  // E o card novo não estoura a tela estreita (o portão do plano B vale para
+  // ele também — é ele que ocupa o lugar da aba que saiu).
+  expect(await temOverflowHorizontal(page)).toBe(false);
+});
+
+test('sem cotação nenhuma, o card mostra o INVESTIDO e diz a razão por escrito', async ({
+  page,
+}) => {
+  await prepararCarteira(page, 390, { cotacoes: null });
+
+  const card = page.getByRole('link', { name: /^Investimentos:/ });
+  await expect(card).toContainText('Investido');
+  await expect(card).toContainText('R$ 8.958,64');
+  await expect(card).toContainText('Cotação indisponível');
+  // Sem preço de mercado NÃO se anuncia resultado: "no zero a zero" ou "+0,0%"
+  // aqui seria um fato de mercado inventado.
+  await expect(card).not.toContainText('%');
+  await expect(card).not.toContainText('Lucro');
+  await expect(card).not.toContainText('Prejuízo');
 });
 
 test('o diálogo de ativo abre pelo Reservatório e valida a quantidade fracionária', async ({

@@ -53,6 +53,12 @@ arredonda. O teste prova por contraste que `parseValorBRL('0,00123456')` devolve
 
 ## PORTÃO: a barra com 6 abas
 
+> **RESOLVIDO em 2026-08-01 — o plano B foi executado.** A medição abaixo
+> continua valendo, e é ela que reprovou a 6ª aba. A barra voltou a ter 5 itens
+> e `/investir` passou a ser alcançada por um card dentro da Carteira. Ver
+> [`rel-fixwave.md`](rel-fixwave.md). Nada aqui deve ser lido como "pendente de
+> decisão".
+
 **O teste nomeado passa:**
 `npx playwright test --project=visual mare.spec.ts -g "overflow"` → **1 passed**
 (320, 390 e 1024, inclusive com o Leme aberto).

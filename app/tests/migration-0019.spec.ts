@@ -93,6 +93,12 @@ test.beforeAll(async () => {
     language plpgsql as $fn$
     begin new.atualizado_em := now(); return new; end;
     $fn$;
+
+    -- A publicação que o Supabase cria sozinho e que a 0008 popula. O Bloco G
+    -- da 0019 faz "alter publication supabase_realtime add table" SEM guardar a
+    -- existência dela (igual à 0008), então ela precisa existir aqui — é a
+    -- mesma "réplica mínima" de auth.uid() e dos papéis acima.
+    create publication supabase_realtime;
   `);
   await db.query('insert into auth.users (id) values ($1), ($2) on conflict do nothing', [
     USUARIO,
@@ -110,6 +116,13 @@ test('antes da migration não existe tabela ativos nem enum classe_ativo', async
   );
   expect(r.tabela).toBeNull();
   expect(r.tipo).toBeNull();
+
+  // Âncora negativa do Bloco G: a publicação existe e está VAZIA. Sem isto, a
+  // asserção de depois passaria mesmo que a migration não fizesse nada.
+  const pub = await db.query<{ tablename: string }>(
+    `select tablename from pg_publication_tables where pubname = 'supabase_realtime'`,
+  );
+  expect(pub.rows.map((x) => x.tablename)).not.toContain('ativos');
 });
 
 test('a migration aplica sem erro', async () => {
@@ -369,6 +382,20 @@ test('os índices de listagem e de agrupamento por classe existem', async () => 
   expect(idx).toContain('uq_ativos_usuario_ticker');
 });
 
+test('a tabela entra na publicação supabase_realtime (Bloco G)', async () => {
+  // O hook `useRealtimeSync` assina `ativos`. Assinar uma tabela FORA da
+  // publicação é aceito pelo servidor e nunca dispara evento — um no-op
+  // silencioso (revisão de 2026-08-01). Esta asserção é o que impede a
+  // assinatura de voltar a mentir: se o Bloco G sumir da migration, falha aqui.
+  const pub = (
+    await db.query<{ tablename: string }>(
+      `select tablename from pg_publication_tables
+        where pubname = 'supabase_realtime' and schemaname = 'public'`,
+    )
+  ).rows.map((r) => r.tablename);
+  expect(pub).toContain('ativos');
+});
+
 test('os COMMENTs materializam os acentos (prova do escape Unicode)', async () => {
   // Mesma prova da 0018: a migration é ASCII puro (`U&'Posi\00E7\00E3o...'`), e
   // isso só vale se o servidor produzir o caractere certo. A comparação é com o
@@ -433,4 +460,13 @@ test('rodar a migration de novo não muda nada (idempotente)', async () => {
     )
   ).rows;
   expect(rotulos).toHaveLength(3);
+
+  // e a publicação não ganhou `ativos` duas vezes (o guard do Bloco G segurou).
+  const naPub = (
+    await db.query<{ tablename: string }>(
+      `select tablename from pg_publication_tables
+        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ativos'`,
+    )
+  ).rows;
+  expect(naPub).toHaveLength(1);
 });

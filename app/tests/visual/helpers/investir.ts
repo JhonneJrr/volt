@@ -1,5 +1,5 @@
 import { expect, type Page } from 'playwright/test';
-import { interceptarRest } from './mock-rest';
+import { importarMock, interceptarRest } from './mock-rest';
 
 const USUARIO = 'usuario-mock';
 const AGORA = '2026-08-01T12:00:00.000Z';
@@ -99,4 +99,53 @@ export async function prepararInvestir(
   await page.setViewportSize({ width: largura, height: 780 });
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.getByRole('heading', { name: 'Investir' })).toBeVisible();
+}
+
+/** Rota do card de investimentos dentro da Carteira (plano B da Fase 7b). */
+export const PORTA_INVESTIR = '/investir';
+
+/**
+ * Abre a aba CARTEIRA com a mesma rede interceptada da Investir MAIS os mocks
+ * de contas/categorias/transações que a tela precisa.
+ *
+ * Existe porque, no plano B, a Carteira passou a ser o ÚNICO caminho para
+ * `/investir`: o card entra na tela de outra feature e por isso precisa das
+ * duas redes de mock ao mesmo tempo.
+ */
+export async function prepararCarteira(
+  page: Page,
+  largura: number,
+  opcoes: OpcoesInvestir = {},
+): Promise<void> {
+  const { ativos = ativosMock, cotacoes = cotacoesMock } = opcoes;
+
+  await page.addInitScript(() => {
+    window.localStorage.setItem('theme', 'light');
+  });
+  await page.goto('/__preview/carteira');
+  const mock = await importarMock<{
+    categoriasMock: unknown[];
+    contasMock: unknown[];
+    transacoesMock: unknown[];
+  }>(page, '/src/features/carteira/mock.ts');
+  await interceptarRest(page, 'categorias', mock.categoriasMock);
+  await interceptarRest(page, 'contas', mock.contasMock);
+  await interceptarRest(page, 'transacoes', mock.transacoesMock);
+  await interceptarRest(page, 'ativos', ativos as unknown[]);
+  await page.route('**/functions/v1/cotacoes', (route) =>
+    cotacoes === null
+      ? route.fulfill({
+          status: 502,
+          contentType: 'application/json',
+          body: JSON.stringify({ erro: 'Não consegui buscar as cotações agora.' }),
+        })
+      : route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(cotacoes),
+        }),
+  );
+  await page.setViewportSize({ width: largura, height: 780 });
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByRole('heading', { name: 'Carteira' })).toBeVisible();
 }

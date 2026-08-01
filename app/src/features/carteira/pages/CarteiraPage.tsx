@@ -17,6 +17,7 @@ import { nivelDeProporcao } from '../../../lib/fluxo';
 import { formatBRL, hojeLocalISO } from '../../../lib/format';
 import type { Categoria, Conta, Transacao } from '../../../types';
 import { useCarteiraData } from '../useCarteiraData';
+import { CardInvestimentos } from '../components/CardInvestimentos';
 import { CartaoConta } from '../components/CartaoConta';
 import { ListaMovimentacoes } from '../components/ListaMovimentacoes';
 import { AddMovimentacaoDialog } from '../components/AddMovimentacaoDialog';
@@ -274,6 +275,14 @@ export function CarteiraPage() {
               Soma das contas incluídas no total (cartão de crédito não entra).
             </span>
           </GlassCard>
+
+          {/*
+            Porta para `/investir` (plano B da Fase 7b — a 6ª aba reprovou no
+            portão de 320px). Fica logo abaixo do saldo geral de propósito: é a
+            ÚNICA entrada para a tela de investimentos, então precisa ser
+            alcançável sem rolar a lista de contas.
+          */}
+          <CardInvestimentos />
 
           {/* Cartões de conta */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

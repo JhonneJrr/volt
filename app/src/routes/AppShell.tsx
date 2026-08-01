@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
-import { Receipt, Wallet, Target, ChartLine, Sparkles, Settings, TrendingUp, Zap } from 'lucide-react';
+import { Receipt, Wallet, Target, ChartLine, Sparkles, Settings, Zap } from 'lucide-react';
 import { Mar, MarProvider } from '../components/fluxo/Mar';
 import { ThemeToggle } from '../components/ui';
 import { cn } from '../components/ui/utils';
@@ -14,20 +14,29 @@ type NavItem = {
 };
 
 /**
- * As abas da barra. SEIS desde a Fase 7b (Investir).
+ * As abas da barra. CINCO — e continuam cinco depois da Fase 7b.
  *
- * MEDIDO em 2026-08-01 (`tests/visual/investir.spec.ts`): com seis itens a barra
- * precisa de 340px e a partir de ~356px de tela ela cabe inteira. A 320px o
- * último rótulo termina em x=348 — 28px fora da tela. O cheque de overflow do
- * documento NÃO enxerga isso: a barra é `fixed`, e elemento fixo não entra no
- * overflow rolável. Se o dono decidir pelo plano B (investimentos como seção
- * dentro de Carteira), a reversão é apagar UMA linha aqui — a rota `/investir`
- * e a tela continuam existindo.
+ * PLANO B, EXECUTADO EM 2026-08-01. O spec da 7b (premissa 3) previa uma sexta
+ * aba "Investir" com um portão: sem overflow horizontal a 320px, "decisão tomada
+ * pelo TESTE, não por opinião". O teste mediu e REPROVOU:
+ *
+ *   320px → a barra precisa de 340px e tem 304 ⇒ o 6º item termina em
+ *           x = 348,28: 28,3px fora da tela. "Consultor" sai cortado e a parte
+ *           VISÍVEL do alvo tocável cai para ~32px, abaixo do piso de 44px.
+ *   360px → couberam na régua, no limite.  390px → folga.
+ *
+ * O cheque de overflow do documento é CEGO para isso: a barra é `position: fixed`
+ * e elemento fixo não entra no overflow rolável do Chrome. Por isso o portão de
+ * verdade mede item a item com `getBoundingClientRect` — ver
+ * `tests/visual/investir.spec.ts`, que falha se a 6ª aba voltar para cá.
+ *
+ * A rota `/investir`, a tela, os hooks e a Edge Function CONTINUAM existindo: o
+ * ponto de entrada mudou para um card dentro da Carteira
+ * (`features/carteira/components/CardInvestimentos.tsx`).
  */
 const NAV_ITEMS: NavItem[] = [
   { to: paths.gastos, label: 'Gastos', Icone: Receipt },
   { to: paths.carteira, label: 'Carteira', Icone: Wallet },
-  { to: paths.investir, label: 'Investir', Icone: TrendingUp },
   { to: paths.metas, label: 'Metas', Icone: Target },
   { to: paths.analises, label: 'Análises', Icone: ChartLine },
   { to: paths.consultor, label: 'Consultor', Icone: Sparkles },

@@ -8,12 +8,14 @@ import { RouteFallback } from './RouteFallback';
 import { paths } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage } from '../features/auth';
+// A única página lazy declarada FORA daqui — a razão está escrita no arquivo:
+// declarar a 7ª neste módulo custaria um aviso novo de lint (baseline 34).
+import { InvestirPage } from '../features/investir/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
 const CarteiraPage = lazy(() => import('../features/carteira').then((m) => ({ default: m.CarteiraPage })));
 const MetasPage = lazy(() => import('../features/metas').then((m) => ({ default: m.MetasPage })));
-const InvestirPage = lazy(() => import('../features/investir').then((m) => ({ default: m.InvestirPage })));
 const AnalisesPage = lazy(() => import('../features/analises').then((m) => ({ default: m.AnalisesPage })));
 const ConsultorPage = lazy(() => import('../features/consultor').then((m) => ({ default: m.ConsultorPage })));
 const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ default: m.AjustesPage })));
@@ -22,7 +24,9 @@ const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ defa
  * Árvore de rotas do app.
  *
  * - `/login` é pública.
- * - As 6 abas ficam sob `ProtectedRoute` (exige sessão) + `AppLayout` (sync realtime).
+ * - As 5 abas ficam sob `ProtectedRoute` (exige sessão) + `AppLayout` (sync realtime).
+ *   `/investir` também mora aí, mas NÃO é aba: entrou pelo plano B da Fase 7b e é
+ *   alcançada pelo card de investimentos da Carteira (ver `routes/AppShell.tsx`).
  * - `/` redireciona para a aba Gastos; rotas desconhecidas idem.
  * - `/__showcase` expõe o showcase do design-system durante o desenvolvimento
  *   paralelo; é uma ponte temporária a ser removida na integração final.
