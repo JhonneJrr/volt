@@ -104,6 +104,64 @@ e é o diferencial real.
 
 ---
 
+## 4.5. Mapa de telas dos concorrentes
+
+Lido das centrais de ajuda e páginas de produto. Comparativo visual publicado como
+artifact em <https://claude.ai/code/artifact/c12d7d7a-a0d6-49a9-a23f-5adc5d56fd9d>.
+
+**Granatum** (financeiro puro — o gêmeo do Volt)
+Gestão: fluxo de caixa · contas a pagar · contas a receber · conciliação bancária ·
+cobranças automatizadas · clientes e fornecedores · importação de dados · notas
+fiscais · API. Relatórios: fluxo de caixa · categorias · centros de custo ·
+despesas × receitas · DRE. Planejamento: orçamentário · metas por categoria · metas
+por centro de custo. Config: minha empresa · categorias · centro de custos · formas
+de pagamento · tags · documentos fiscais · **perfis de acesso**.
+
+**Conta Azul** — Financeiro: visão de competência · contas a pagar · contas a
+receber · extrato · fluxo de caixa diário e mensal · posição de contas ·
+conciliação bancária · **histórico de alterações**. Comercial/fiscal: vendas ·
+orçamentos e pedidos · compras · frente de caixa · estoque · notas fiscais. IA:
+*Conta AI Captura*.
+
+**Nibo** — fluxo de caixa projetado · contas a pagar/receber · rateio por múltiplos
+centros de custo · relatórios gerenciais · painel de acompanhamento. Cobrança:
+boleto · notificação por e-mail e WhatsApp · lembretes · desconto por antecipação ·
+juros e multa. IA: importa extrato em PDF · sugere categoria · preenche agendamento
+· conciliação inteligente.
+
+**Omie** — 32 áreas na central de ajuda, das quais **apenas 3 são financeiras**
+(Finanças, Serviços Financeiros, Omie.CASH). As outras 29: 8 fiscais, 7
+comerciais/operação (CRM, estoque, produção, 3 PDVs) e 14 de plataforma. É a
+origem material da queixa de complexidade e implantação longa.
+
+## 4.6. Anatomia do lançamento financeiro (o formulário que decide tudo)
+
+Campos do formulário da Conta Azul — o padrão que os quatro seguem:
+
+| Campo | Papel | Volt hoje |
+|---|---|---|
+| Descrição, Categoria, Valor | obrigatórios | ✅ tem |
+| **Data de competência** | quando o fato gerador aconteceu | ❌ falta |
+| **Data de vencimento** | quando precisa ser pago/recebido | ❌ falta (tem uma data só, que significa "aconteceu") |
+| Cliente ou fornecedor | opcional | ❌ falta |
+| Centro de custo e rateio | opcional, divisível | ❌ falta |
+| Forma de pagamento e conta | opcional | ⚠️ tem conta, não tem forma |
+| Observações | opcional | ✅ tem |
+| Até 3 anexos | opcional | ❌ falta (é onde a foto da nota deveria ficar) |
+| Parcelamento | frequência (dia/semana/mês/ano) + ocorrências | ❌ falta |
+| Recorrência | gera lançamentos futuros | ❌ falta |
+| Sugestão por histórico | ao escolher o fornecedor, preenche categoria e centro de custo do último lançamento daquele contato | ❌ falta |
+| Baixa (previsto → realizado) | separa "vou pagar" de "paguei" | ❌ falta |
+
+**A leitura:** não são doze features soltas. São **duas decisões de modelo de dados**
+— duas datas em vez de uma, e um status previsto/realizado — das quais quase todo o
+resto decorre. O relatório "Fluxo de caixa mensal" da Conta Azul é literalmente a
+mesma tabela lida duas vezes: uma pela data de previsão, outra pela de efetivação.
+Suas colunas: saldo do mês anterior (previsto e realizado) · recebimentos por
+categoria · pagamentos (fornecedores, pessoal, encargos, tributos, materiais) ·
+transferências · saldo final. Indicadores: geração de caixa do período e saldo final
+de caixa. Filtros: categoria, período, previsão e centro de custo.
+
 ## 5. O que o Volt aproveita, readapta e precisa construir
 
 ### Aproveita como está
