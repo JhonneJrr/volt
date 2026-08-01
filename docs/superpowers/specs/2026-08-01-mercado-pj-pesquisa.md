@@ -221,6 +221,80 @@ conversa. Não um ERP.
 
 ---
 
+## 8. Fluxo de dados e caminhos possíveis
+
+**Nada decidido** — é o levantamento das trilhas, para escolher qual estudar a
+fundo primeiro. Mapa visual:
+<https://claude.ai/code/artifact/406991cf-8869-460d-9b59-ed0c3709a16c>
+
+### A assimetria
+
+Todo app financeiro é a mesma máquina: **um fato entra → vira registro → sai como
+decisão.** Comparando porta a porta, o Volt **ganha de todos na entrada e perde de
+todos na saída** — e as duas pontas estão separadas por três campos no meio.
+
+| Entrada | Quem tem |
+|---|---|
+| Formulário manual · foto de nota (OCR) | os dois |
+| Ditado por voz | **só nós** |
+| Recorrência e parcelamento · OFX/CSV/PDF · Open Finance · API de entrada | **só eles** |
+| Notificação de PIX no Android | **ninguém** — a única porta que ninguém disputa |
+
+| Saída | Quem tem |
+|---|---|
+| Saldo, extrato, gráficos | os dois |
+| Consultor que conversa · insight proativo | **só nós** |
+| Posição (quem me deve / a quem devo) · fluxo projetado · DRE · margem por centro de custo · export p/ contador | **só eles** |
+
+A saída mais valiosa que as duas datas liberam **não é o DRE** — é o Consultor
+deixar de comentar o passado e passar a avisar o futuro. Hoje ele só olha para
+trás porque o registro só guarda passado.
+
+### Ataques mapeados (falha deles → nosso ângulo)
+
+- **Contas a pagar/receber** — preso ao desktop (a Conta Azul nem deixa excluir
+  lançamento pelo app) → registrar de qualquer lugar e dar baixa num gesto.
+  *Estudar:* baixa parcial, juros, multa, desconto, vencido.
+- **Fluxo projetado** — é relatório que o dono precisa saber ler → o Consultor
+  **conta**: *"dia 14 você fica R$ 3.200 negativo se o cliente X não pagar"*.
+  *Estudar:* como projetar (saldo + parcelas em aberto + recorrências + histórico
+  de atraso por cliente).
+- **Competência** — obriga leigo a entender contabilidade → na maioria dos casos
+  as duas datas são iguais: mostrar **uma só** e revelar a segunda no "vou pagar
+  depois". *Estudar:* para qual das duas a coluna `data` atual migra.
+- **Cliente/fornecedor** — cadastro burocrático antes de lançar → o fornecedor
+  **nasce da nota fotografada** (lê CNPJ → consulta base pública → preenche).
+  *Estudar:* consulta de CNPJ grátis e sem chave; PF e fornecedor sem nota.
+- **Centro de custo** — mais um campo que na prática fica vazio → a IA sugere pelo
+  fornecedor e pela descrição. O Nibo já sugere categoria; sugerir **as duas
+  juntas** passa por cima. *Estudar:* se a v1 tem rateio ou um centro só.
+- **Conciliação** — cara (agregador) ou conferência linha a linha → OFX custa R$ 0.
+  O índice de idempotência da ingestão automática **já existe** desde a 0004.
+  *Estudar:* casamento por valor+data em janela, divergência, e não duplicar o que
+  veio por foto.
+- **DRE** — demonstrativo contábil entregue a quem não é contador → DRE explicada
+  em português pelo Consultor. *Estudar:* estrutura mínima aceitável; se exige
+  plano de contas hierárquico.
+- **Usuários e papéis** — matriz que ninguém configura (todos viram admin) →
+  poucos papéis; o colaborador lança e **não vê o caixa**. *Estudar:* **o maior
+  risco técnico do projeto** — re-chavear 13 tabelas de dono-pessoa para espaço
+  sem quebrar a FK composta da Fase 19 nem o desempenho do RLS.
+
+### As quatro trilhas
+
+O critério que as separa: **continua valendo se o negócio com a empresa não sair?**
+
+| # | Trilha | Vale sem a empresa? | Desbloqueia |
+|---|---|---|---|
+| 1 | **As duas datas** (competência, vencimento, status) | ✅ **sim** — PF também quer saber o que vence, parcelar e cadastrar aluguel uma vez | contas a pagar/receber, fluxo projetado, parcelamento, recorrência, DRE, Consultor preditivo |
+| 2 | **As dimensões** (contato, centro de custo) | ⚠️ mais fraco em PF (*onde comprei*) | quem me deve, faturamento por cliente, margem por projeto, cadastro por CNPJ |
+| 3 | **A ponte com o banco** (OFX + conciliação) | ✅ **sim** — já é a Fase 13 | conciliação, importação em lote, saldo que bate |
+| 4 | **O espaço compartilhado** (multiusuário, papéis, auditoria) | ❌ **não** — e é a mais invasiva | convite e papéis, conta de família (Fase 16), auditoria |
+
+**Ordem que se sustenta sozinha: 1 → 2 → 3, com a 4 esperando a call.** As três
+primeiras melhoram o Volt mesmo que a conversa não dê em nada, e chegam prontas se
+der. A quarta é aposta pura em informação que ainda não temos.
+
 ## Fontes
 
 - Reclame Aqui — [Conta Azul](https://www.reclameaqui.com.br/empresa/contaazul/) ·
