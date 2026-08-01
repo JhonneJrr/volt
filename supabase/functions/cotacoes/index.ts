@@ -27,14 +27,17 @@
 //        502 só quando as DUAS fontes falham.
 //
 // ── ARMADILHA MEDIDA (2026-08-01, `docs/superpowers/provar-cotacoes.mjs`) ──
-// A brapi SEM token não atende a carteira inteira: ela tem uma ALLOWLIST de
-// tickers no tier keyless. Medido: PETR4, VALE3, ITUB4, MGLU3 respondem 200;
-// HGLG11, KNRI11 e BBAS3 respondem 401 MISSING_TOKEN. Pior: um ticker de fora
-// da lista derruba o LOTE INTEIRO com 401 — um FII na carteira zeraria todas as
-// cotações de ações. Por isso, quando não há `BRAPI_TOKEN` e o lote falha, a
-// gente refaz a busca ticker a ticker (barato: 6 em paralelo levaram 466ms) e
-// só os bloqueados caem em `falhas`. Com `BRAPI_TOKEN` configurado o lote passa
-// direto e esse caminho nunca roda.
+// A brapi tem DUAS restrições no plano grátis, e as duas foram medidas:
+//   1. SEM token, só uma ALLOWLIST de amostra responde — PETR4, VALE3, ITUB4 e
+//      MGLU3 dão 200; HGLG11, KNRI11 e BBAS3 dão 401 MISSING_TOKEN.
+//   2. COM token, o catálogo inteiro abre (HGLG11 = R$ 147,42 em 2026-08-01),
+//      mas o LOTE continua barrado: 3 tickers numa requisição respondem
+//      "Seu plano permite no máximo 1 ativo(s) por requisição".
+// Conclusão: a busca é SEMPRE ticker a ticker quando há mais de um papel (é
+// barato — 6 em paralelo levaram 466ms). Uma versão anterior deste arquivo
+// achava que o token liberava o lote e, por isso, pulava o caminho individual
+// justamente quando havia token: carteira com 2+ ações ficava sem cotação
+// nenhuma. Ver `buscarAcoes`.
 //
 // ── ENV VARS ──
 //   - SUPABASE_URL / SUPABASE_ANON_KEY → injetadas pelo runtime das functions.
@@ -170,34 +173,45 @@ function lerRespostaBrapi(dados: unknown, tickers: string[]): Precos {
 }
 
 /**
- * Ações e FIIs pela brapi (um lote só). Se o lote falhar e não houver token,
- * refaz ticker a ticker: no tier keyless um ticker fora da allowlist derruba o
- * lote inteiro, e sem esse plano B uma carteira com FII ficaria sem NENHUMA
- * cotação. Só lança se não sobrar nada — aí a fonte conta como caída.
+ * Ações e FIIs pela brapi — SEMPRE ticker a ticker quando há mais de um.
+ *
+ * MEDIDO em 2026-08-01, com o token real do plano grátis: um lote de 3 papéis
+ * responde `"Seu plano permite no máximo 1 ativo(s) por requisição"`. Ou seja,
+ * **o lote não passa nem autenticado** — a versão anterior deste arquivo
+ * assumia o contrário e, com token, pulava o caminho individual: uma carteira
+ * com 2+ ações ficaria sem NENHUMA cotação.
+ *
+ * Sem token é ainda mais restrito: só existem 4 papéis de amostra
+ * (PETR4, MGLU3, VALE3, ITUB4) — daí `HGLG11` dar 401 antes do token.
+ *
+ * O que passar de `LIMITE_INDIVIDUAL` não vira erro: sai de `precos` e o
+ * handler o coloca em `falhas`, então a tela mostra a posição pelo preço médio.
+ * Só lança se NADA vier — aí a fonte conta como caída.
  */
 async function buscarAcoes(tickers: string[], prazoFinal: number): Promise<Precos> {
   const token = Deno.env.get('BRAPI_TOKEN');
   const cabecalhos: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const url = (alvos: string[]) => `${BRAPI_BASE}${alvos.map(encodeURIComponent).join(',')}`;
 
-  try {
+  // Um ticker só: a requisição individual JÁ é o caso ótimo.
+  if (tickers.length === 1) {
     return lerRespostaBrapi(await buscarJson(url(tickers), prazoFinal, cabecalhos), tickers);
-  } catch (erro) {
-    const semPlanoB = token || tickers.length < 2
-      || tickers.length > LIMITE_INDIVIDUAL || Date.now() >= prazoFinal;
-    if (semPlanoB) throw erro;
-
-    console.warn('brapi: lote falhou, tentando ticker a ticker', String(erro).slice(0, 200));
-    const individuais = await Promise.allSettled(
-      tickers.map((t) =>
-        buscarJson(url([t]), prazoFinal, cabecalhos).then((d) => lerRespostaBrapi(d, [t]))
-      ),
-    );
-    const precos: Precos = {};
-    for (const r of individuais) if (r.status === 'fulfilled') Object.assign(precos, r.value);
-    if (Object.keys(precos).length === 0) throw erro; // a fonte não deu nada
-    return precos;
   }
+
+  const alvos = tickers.slice(0, LIMITE_INDIVIDUAL);
+  const individuais = await Promise.allSettled(
+    alvos.map((t) => buscarJson(url([t]), prazoFinal, cabecalhos).then((d) => lerRespostaBrapi(d, [t]))),
+  );
+  const precos: Precos = {};
+  let ultimoErro: unknown;
+  for (const r of individuais) {
+    if (r.status === 'fulfilled') Object.assign(precos, r.value);
+    else ultimoErro = r.reason;
+  }
+  if (Object.keys(precos).length === 0) {
+    throw ultimoErro ?? new Error('brapi não devolveu nenhuma cotação');
+  }
+  return precos;
 }
 
 /** Cripto pela CoinGecko (um lote só): `{ id: { brl, brl_24h_change } }`. */
