@@ -387,13 +387,21 @@ test('o escudo armado por um arrasto de TOQUE não engole um clique sintético l
 // `localStorage` (a mesma chave que `@supabase/auth-js` usa —
 // `sb-<ref>-auth-token`) para satisfazer `getSession()` (que só lê
 // localStorage, sem rede, se o token não estiver perto de expirar) e
-// `getAuthenticatorAssuranceLevel()` (decodifica o AAL do próprio JWT, sem
-// verificar assinatura — `@supabase/auth-js` não confere isso no cliente).
-// `**/auth/v1/**` é SEMPRE respondido localmente (nunca `route.fallback()`),
-// porque o AAL TAMBÉM chama `getUser(jwt)`, que É uma chamada de rede real —
-// sem essa interceptação ela iria para o Supabase de PRODUÇÃO (ref
-// `ngqebrprfnxbkrcbptns`, o mesmo do `.env` deste repo — ver a regra dura de
-// segurança do CLAUDE.md sobre esse ref).
+// `getAuthenticatorAssuranceLevel()` — que `useMfa.ts:25` chama SEM
+// argumento. Conferido lendo `GoTrueClient._getAuthenticatorAssuranceLevel`
+// (auth-js 2.110.2): o ramo SEM `jwt` (o que este app usa) é 100% local —
+// pega os fatores MFA de `session.user.factors` (já dentro da sessão) e
+// decodifica o AAL do próprio JWT sem verificar assinatura; NENHUMA chamada
+// de rede. (Só o OUTRO ramo da mesma função — chamada COM um `jwt` explícito,
+// que este app não usa — chamaria `getUser(jwt)` de verdade.)
+// Mesmo assim, `**/auth/v1/**` (e `**/rest/v1/**`, e o WebSocket do Realtime
+// — ver `prepararCompartilhado`) são SEMPRE respondidos/bloqueados
+// localmente aqui (nunca `route.fallback()`), como defesa em profundidade —
+// não por necessidade do caminho atual, mas para que uma mudança futura (ex.:
+// alguém passar a chamar `getAuthenticatorAssuranceLevel(jwt)`, ou uma
+// atualização do SDK mudar esse comportamento) não escape sem aviso para o
+// Supabase de PRODUÇÃO (ref `ngqebrprfnxbkrcbptns`, o mesmo do `.env` deste
+// repo — ver a regra dura de segurança do CLAUDE.md sobre esse ref).
 function base64url(valor: unknown): string {
   const json = typeof valor === 'string' ? valor : JSON.stringify(valor);
   return Buffer.from(json).toString('base64url');
@@ -469,6 +477,30 @@ async function prepararCompartilhado(
     });
   });
 
+  // Rede de contenção: qualquer rota REST não mockada explicitamente cai
+  // aqui, com 500 local — nunca na produção real. Registrado ANTES dos mocks
+  // específicos abaixo (categorias/contas aqui; `ler-nota`/transações em cada
+  // teste): como o Playwright resolve rotas em LIFO, os mocks específicos
+  // (registrados DEPOIS) têm precedência; isto só pega o que sobrar — hoje,
+  // sobretudo, um "Salvar" que ainda não tivesse seu próprio intercept de
+  // `transacoes` (o JWT é fake; um POST de verdade iria para produção).
+  await page.route('**/rest/v1/**', (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ msg: 'bloqueado no teste' }),
+    }),
+  );
+
+  // Mesma rede de contenção para o WebSocket do Realtime: `useRealtimeSync`
+  // (montado pelo `AppLayout`, que `salvar()`/`fechar()` alcançam ao navegar
+  // de volta para `/gastos`) abre `supabase.channel(...).subscribe()` de
+  // verdade. Sem isto, um teste que clica em "Salvar" ou "Fechar" discaria
+  // para o Supabase de PRODUÇÃO com o JWT fake. Nunca chamamos
+  // `ws.connectToServer()` — o socket fica inteiramente mockado, sem tráfego
+  // algum saindo desta página.
+  await page.routeWebSocket('**/realtime/v1/**', () => {});
+
   // Página pública (fora do ProtectedRoute) só para termos um documento
   // same-origin onde popular o Cache Storage e o localStorage da sessão
   // ANTES do mount real de CompartilharPage.
@@ -526,7 +558,16 @@ test('Share Target: imagem compartilhada passa pela leitura da nota antes do for
 
   await abrirCompartilhar(page);
 
+  // Enquanto lê: só o card de prévia — o dialog (fixed, z-50, com backdrop)
+  // NEM EXISTE ainda. Se já estivesse montado, (a) cobriria esta mensagem
+  // por completo (a revisão: `toBeVisible` não detecta oclusão por outro
+  // elemento, só existência + CSS "visível") e (b) o próprio efeito de
+  // sincronização do AddGastoDialog reagiria à troca de
+  // `descricaoInicial`/`valorInicial`/`categoriaInicial` quando a leitura
+  // terminasse e chamaria `reset()`, apagando o que o usuário tivesse
+  // digitado nesses 2-5s de espera.
   await expect(page.getByText('Lendo a nota…')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -559,4 +600,36 @@ test('Share Target — regressão: boleto compartilhado por TEXTO abre "Boleto" 
   // Caminho de TEXTO não é imagem — o efeito separado da leitura (guardado
   // por `compartilhado.ehImagem`) nunca deveria chamar `processarBlob`.
   expect(lerNotaChamada).toBe(false);
+});
+
+test('Share Target: gasto salvo a partir da imagem lida grava origem_metadata com texto do share E fonte "nota"', async ({
+  page,
+}) => {
+  // Requisito do spec A.2 (o brief original omitiu): um share pode trazer
+  // título/texto E o arquivo da nota juntos — as duas coisas devem coexistir
+  // em `origem_metadata`, sem que uma apague a outra.
+  const textoDoShare = 'Compra no mercado';
+  await prepararCompartilhado(page, {
+    texto: textoDoShare,
+    arquivo: { base64: PNG_1x1.toString('base64'), nome: 'nota.png', mime: 'image/png' },
+  });
+  await page.route('**/functions/v1/ler-nota', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NOTA) }));
+  const corpoEnviado = await interceptarInsercaoTransacao(page);
+
+  await abrirCompartilhar(page);
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel(/descri/i)).toHaveValue('MERCADO BOM PRECO LTDA');
+  // Categoria e valor já vêm da nota; só a conta não tem como a IA sugerir.
+  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
+  await page.getByRole('option', { name: 'Nubank' }).click();
+  await dialog.getByRole('button', { name: 'Salvar gasto' }).click();
+
+  await expect.poll(corpoEnviado).not.toBeNull();
+  expect((corpoEnviado() as { origem_metadata: unknown }).origem_metadata).toEqual({
+    texto: textoDoShare,
+    fonte: 'nota',
+  });
 });

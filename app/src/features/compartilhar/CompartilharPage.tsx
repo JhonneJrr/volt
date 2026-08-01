@@ -54,6 +54,11 @@ export function CompartilharPage() {
   const [compartilhado, setCompartilhado] = useState<Compartilhado | null>(null);
   const [lido, setLido] = useState(false);
   const [notaLida, setNotaLida] = useState<NotaLida | null>(null);
+  // Fica `true` para sempre assim que a leitura da imagem TERMINA (sucesso OU
+  // erro) — ao contrário de `erro` do hook (que se auto-apaga em 6s), este não
+  // pode reverter: ele decide se o dialog já pode abrir (ver `aguardandoLeitura`
+  // abaixo), e um "des-resolver" o reabriria escondido atrás de si mesmo.
+  const [leituraTerminou, setLeituraTerminou] = useState(false);
   const jaLido = useRef(false);
 
   // Lê (uma vez) o payload compartilhado do cache do SW.
@@ -105,7 +110,10 @@ export function CompartilharPage() {
 
   const { processarBlob, lendo, erro: erroLeitura } = useFotoNota({
     categorias,
-    aoLer: setNotaLida,
+    aoLer: (nota) => {
+      setNotaLida(nota);
+      setLeituraTerminou(true);
+    },
   });
 
   // Lê a nota fiscal quando o payload compartilhado é uma imagem — SEPARADO do
@@ -119,6 +127,15 @@ export function CompartilharPage() {
     jaLido.current = true;
     void processarBlob(compartilhado.blob);
   }, [compartilhado, categoriasQuery.data, processarBlob]);
+
+  // Espelha a FALHA da leitura em `leituraTerminou` (o sucesso já é marcado
+  // acima, dentro de `aoLer`). Não dá para usar `erroLeitura` diretamente como
+  // sinal de "terminou": o hook o zera sozinho depois de 6s (não há toast no
+  // app), e nesse instante `aguardandoLeitura` voltaria a `true` e esconderia
+  // de novo um dialog que já estava aberto.
+  useEffect(() => {
+    if (erroLeitura) setLeituraTerminou(true);
+  }, [erroLeitura]);
 
   // Linha digitável de boleto é um número longo — não vira boa descrição.
   const descricaoInicial = useMemo(() => {
@@ -141,6 +158,13 @@ export function CompartilharPage() {
   }
 
   function salvar(input: NovoGastoInput) {
+    // Preserva o texto original do boleto (linha digitável) E sinaliza a
+    // origem "nota" quando a imagem foi lida — as duas coisas podem coexistir
+    // (um share pode trazer título/texto E o arquivo da nota juntos).
+    const meta = {
+      ...(compartilhado?.texto ? { texto: compartilhado.texto } : {}),
+      ...(notaLida ? { fonte: 'nota' as const } : {}),
+    };
     criar.mutate({
       conta_id: input.conta_id,
       categoria_id: input.categoria_id,
@@ -149,7 +173,7 @@ export function CompartilharPage() {
       descricao: input.descricao,
       data: input.data,
       origem: 'boleto',
-      origem_metadata: compartilhado?.texto ? { texto: compartilhado.texto } : null,
+      origem_metadata: Object.keys(meta).length > 0 ? meta : null,
       boleto_url: null,
       efetivada: true,
     });
@@ -157,7 +181,22 @@ export function CompartilharPage() {
     navigate(paths.gastos, { replace: true });
   }
 
-  const carregando = !lido || categoriasQuery.isLoading || contasQuery.isLoading;
+  // Enquanto a imagem compartilhada ainda está sendo lida (ou nem começou —
+  // ver o efeito acima), o dialog fica FORA da árvore: ele é `fixed z-50` com
+  // backdrop e cobriria por completo o card de prévia ("Lendo a nota…", o
+  // erro, ou o resumo "N itens · total") atrás de si. E, pior, se já tivesse
+  // aberto cedo, o próprio `useEffect` de sincronização do `AddGastoDialog`
+  // reagiria à MUDANÇA de `descricaoInicial`/`valorInicial`/`categoriaInicial`
+  // quando a leitura terminasse e chamaria `reset()`, apagando o que o
+  // usuário já tivesse digitado durante os 2-5s de espera. Só espera quando
+  // sabemos que uma leitura VAI mesmo acontecer (`categoriasQuery.data`
+  // presente — é a mesma condição do efeito da leitura): se a busca de
+  // categorias falhar, `leituraTerminou` nunca viraria `true` e o dialog
+  // ficaria escondido para sempre.
+  const aguardandoLeitura =
+    compartilhado?.ehImagem === true && !!categoriasQuery.data && !leituraTerminou;
+  const carregando =
+    !lido || categoriasQuery.isLoading || contasQuery.isLoading || aguardandoLeitura;
 
   return (
     <main className="min-h-svh bg-canvas px-4 py-8">
