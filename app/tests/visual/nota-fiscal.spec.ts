@@ -1,5 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 import { prepararGastos } from './helpers/gastos';
+import { importarMock, interceptarRest } from './helpers/mock-rest';
 
 // `hasTouch` é opção de CONTEXTO (não dá para ligar por teste isolado), e os
 // testes de toque duplo abaixo precisam dela — mesmo padrão de
@@ -370,4 +371,192 @@ test('o escudo armado por um arrasto de TOQUE não engole um clique sintético l
   // (nem o sintético passou — Step 1 quebrado) ou com os dois (o confiável
   // também passou — Critical 1/`once` quebrado), a comparação denuncia qual.
   expect(bolha, JSON.stringify(bolha)).toEqual([{ trusted: false }]);
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// Task 6 — Share Target: a imagem compartilhada passa pela leitura da nota
+// ANTES do formulário abrir preenchido.
+//
+// `/compartilhar` é uma rota PROTEGIDA (`ProtectedRoute` exige `useSessao` +
+// `useNivelMfa`) — e nenhum teste visual existente até aqui autentica: os
+// outros 5 arquivos deste diretório usam as rotas `/__preview/*` (fora do
+// `ProtectedRoute`, sem sessão) exatamente para NUNCA precisar tocar
+// Supabase Auth num browser real. Não existe `/__preview/compartilhar`.
+//
+// Os helpers abaixo constroem uma sessão FALSA e a injetam via
+// `localStorage` (a mesma chave que `@supabase/auth-js` usa —
+// `sb-<ref>-auth-token`) para satisfazer `getSession()` (que só lê
+// localStorage, sem rede, se o token não estiver perto de expirar) e
+// `getAuthenticatorAssuranceLevel()` (decodifica o AAL do próprio JWT, sem
+// verificar assinatura — `@supabase/auth-js` não confere isso no cliente).
+// `**/auth/v1/**` é SEMPRE respondido localmente (nunca `route.fallback()`),
+// porque o AAL TAMBÉM chama `getUser(jwt)`, que É uma chamada de rede real —
+// sem essa interceptação ela iria para o Supabase de PRODUÇÃO (ref
+// `ngqebrprfnxbkrcbptns`, o mesmo do `.env` deste repo — ver a regra dura de
+// segurança do CLAUDE.md sobre esse ref).
+function base64url(valor: unknown): string {
+  const json = typeof valor === 'string' ? valor : JSON.stringify(valor);
+  return Buffer.from(json).toString('base64url');
+}
+
+const STORAGE_KEY_SESSAO = 'sb-ngqebrprfnxbkrcbptns-auth-token';
+
+/** Sessão + usuário fake, com AAL1 e nenhum fator MFA (o gate libera direto). */
+function sessaoFake(): { session: unknown; user: unknown } {
+  const agora = Math.floor(Date.now() / 1000);
+  const expira = agora + 60 * 60 * 24 * 365 * 10; // 10 anos: nunca cai na janela de refresh do teste.
+  const usuarioId = 'usuario-teste-compartilhar';
+  const accessToken = [
+    base64url({ alg: 'HS256', typ: 'JWT' }),
+    base64url({
+      sub: usuarioId,
+      aud: 'authenticated',
+      role: 'authenticated',
+      aal: 'aal1',
+      exp: expira,
+      iat: agora,
+    }),
+    base64url('assinatura-fake-de-teste'), // nunca verificada no cliente — só precisa ser base64url válida.
+  ].join('.');
+  const user = {
+    id: usuarioId,
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: 'teste@exemplo.com',
+    app_metadata: {},
+    user_metadata: {},
+    identities: [],
+    factors: [], // sem fator verificado → AAL fica em aal1, o gate não pede o desafio.
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+  };
+  const session = {
+    access_token: accessToken,
+    refresh_token: 'refresh-fake-de-teste',
+    expires_in: expira - agora,
+    expires_at: expira,
+    token_type: 'bearer',
+    user,
+  };
+  return { session, user };
+}
+
+/**
+ * Sobe a sessão fake + os mocks de categorias/contas + (opcionalmente) o
+ * payload no cache do SW (`share-target-v1`, via `page.evaluate`, do mesmo
+ * jeito que o `sw.ts` real grava) — TUDO isso ANTES da navegação final para
+ * `/compartilhar`, que fica por conta de quem chama (dá tempo de registrar
+ * mocks extras, como `ler-nota` ou a inserção da transação, antes do mount
+ * real da página).
+ */
+async function prepararCompartilhado(
+  page: Page,
+  payload: { texto?: string; arquivo?: { base64: string; nome: string; mime: string } },
+): Promise<void> {
+  const { session, user } = sessaoFake();
+
+  await page.route('**/auth/v1/**', (route) => {
+    const url = route.request().url();
+    if (url.includes('/auth/v1/user')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(user) });
+    }
+    // Qualquer OUTRA chamada de auth (ex.: refresh de token) é bloqueada
+    // localmente — nunca repassada para a rede real.
+    return route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ msg: 'bloqueado no teste' }),
+    });
+  });
+
+  // Página pública (fora do ProtectedRoute) só para termos um documento
+  // same-origin onde popular o Cache Storage e o localStorage da sessão
+  // ANTES do mount real de CompartilharPage.
+  await page.goto('/login');
+  const mock = await importarMock<{ categoriasMock: unknown[]; contasMock: unknown[] }>(
+    page,
+    '/src/features/gastos/mock.ts',
+  );
+  await interceptarRest(page, 'categorias', mock.categoriasMock);
+  await interceptarRest(page, 'contas', mock.contasMock);
+
+  await page.evaluate(
+    async ({ storageKey, session, payload }) => {
+      window.localStorage.setItem(storageKey, JSON.stringify(session));
+      const cache = await caches.open('share-target-v1');
+      if (payload.texto !== undefined) {
+        await cache.put('shared-text', new Response(payload.texto));
+      }
+      if (payload.arquivo) {
+        const bin = atob(payload.arquivo.base64);
+        const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+        await cache.put(
+          'shared-file',
+          new Response(bytes, {
+            headers: {
+              'x-filename': encodeURIComponent(payload.arquivo.nome),
+              'content-type': payload.arquivo.mime,
+            },
+          }),
+        );
+      }
+    },
+    { storageKey: STORAGE_KEY_SESSAO, session, payload },
+  );
+}
+
+/** Navegação final (GET), como o `sw.ts` real redireciona após o POST do compartilhamento. */
+async function abrirCompartilhar(page: Page): Promise<void> {
+  await page.goto('/compartilhar?compartilhado=1');
+}
+
+test('Share Target: imagem compartilhada passa pela leitura da nota antes do formulário abrir preenchido', async ({
+  page,
+}) => {
+  await prepararCompartilhado(page, {
+    arquivo: { base64: PNG_1x1.toString('base64'), nome: 'nota.png', mime: 'image/png' },
+  });
+  // Atraso proposital: torna observável o estado "Lendo a nota…" do card de
+  // prévia (Step 1 do brief), em vez de o mock resolver rápido demais para o
+  // teste flagrar essa transição.
+  await page.route('**/functions/v1/ler-nota', async (r) => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NOTA) });
+  });
+
+  await abrirCompartilhar(page);
+
+  await expect(page.getByText('Lendo a nota…')).toBeVisible();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel(/descri/i)).toHaveValue('MERCADO BOM PRECO LTDA');
+  // formatBRL espera REAIS: total_centavos (5445) / 100 → "R$ 54,45" (a
+  // AUDITORIA do brief: sem a divisão sairia "R$ 5.440,00" no card).
+  await expect(page.getByText('1 item · R$ 54,45')).toBeVisible();
+});
+
+test('Share Target — regressão: boleto compartilhado por TEXTO abre "Boleto" sem passar pela leitura', async ({
+  page,
+}) => {
+  // Linha digitável de boleto de verdade tem ~47 dígitos — bem acima do
+  // limite de 20 que `descricaoInicial` usa para decidir "não vira boa
+  // descrição" (mesma regra de hoje, que este teste protege).
+  const linhaDigitavel = '34191.79001 01043.510047 91020.150008 1 96380000010000';
+  await prepararCompartilhado(page, { texto: linhaDigitavel });
+
+  let lerNotaChamada = false;
+  await page.route('**/functions/v1/ler-nota', (r) => {
+    lerNotaChamada = true;
+    return r.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+  });
+
+  await abrirCompartilhar(page);
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel(/descri/i)).toHaveValue('Boleto');
+  // Caminho de TEXTO não é imagem — o efeito separado da leitura (guardado
+  // por `compartilhado.ehImagem`) nunca deveria chamar `processarBlob`.
+  expect(lerNotaChamada).toBe(false);
 });

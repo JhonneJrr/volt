@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, Zap } from 'lucide-react';
 import { GlassCard } from '../../components/ui';
 import { useCategorias, useContas, useCriarTransacao } from '../../lib/hooks';
+import { formatBRL } from '../../lib/format';
+import type { NotaLida } from '../../lib/services/lerNota';
+import type { Categoria } from '../../types';
 import { AddGastoDialog } from '../gastos/components/AddGastoDialog';
+import { useFotoNota } from '../gastos/useFotoNota';
 import type { NovoGastoInput } from '../gastos/useGastosData';
 import { paths } from '../../routes/paths';
 
@@ -21,7 +25,18 @@ type Compartilhado = {
   arquivoUrl?: string;
   arquivoNome?: string;
   ehImagem: boolean;
+  /** O blob original do arquivo compartilhado (quando houver), para a leitura da nota. */
+  blob?: Blob;
 };
+
+/** Acha o id da categoria de despesa cujo NOME bate com a sugestão da leitura da nota. */
+function idDaCategoriaPorNome(
+  categorias: Categoria[],
+  nome: string | null | undefined,
+): string | undefined {
+  if (!nome) return undefined;
+  return categorias.find((c) => c.nome === nome)?.id;
+}
 
 /**
  * Aterrissagem do **Web Share Target**: o usuário compartilhou um boleto (imagem/
@@ -38,6 +53,8 @@ export function CompartilharPage() {
 
   const [compartilhado, setCompartilhado] = useState<Compartilhado | null>(null);
   const [lido, setLido] = useState(false);
+  const [notaLida, setNotaLida] = useState<NotaLida | null>(null);
+  const jaLido = useRef(false);
 
   // Lê (uma vez) o payload compartilhado do cache do SW.
   useEffect(() => {
@@ -52,12 +69,14 @@ export function CompartilharPage() {
         let arquivoUrl: string | undefined;
         let arquivoNome: string | undefined;
         let ehImagem = false;
+        let blobArquivo: Blob | undefined;
         if (respArquivo) {
           const blob = await respArquivo.blob();
           arquivoNome = decodeURIComponent(respArquivo.headers.get('x-filename') || 'boleto');
           ehImagem = (blob.type || '').startsWith('image/');
           objectUrl = URL.createObjectURL(blob);
           arquivoUrl = objectUrl;
+          blobArquivo = blob;
         }
 
         // Consumir-e-apagar: o payload (boleto de banco) não deve ficar residente
@@ -66,7 +85,7 @@ export function CompartilharPage() {
         // de propósito (privacidade — o fluxo é de uso único).
         await Promise.all([cache.delete('shared-file'), cache.delete('shared-text')]);
 
-        setCompartilhado({ texto, arquivoUrl, arquivoNome, ehImagem });
+        setCompartilhado({ texto, arquivoUrl, arquivoNome, ehImagem, blob: blobArquivo });
       } catch {
         setCompartilhado({ texto: '', ehImagem: false });
       } finally {
@@ -83,6 +102,23 @@ export function CompartilharPage() {
     [categoriasQuery.data],
   );
   const contas = contasQuery.data ?? [];
+
+  const { processarBlob, lendo, erro: erroLeitura } = useFotoNota({
+    categorias,
+    aoLer: setNotaLida,
+  });
+
+  // Lê a nota fiscal quando o payload compartilhado é uma imagem — SEPARADO do
+  // efeito que lê o cache do SW (acima): no mount, `categoriasQuery.data` ainda
+  // está vazio (`categorias: []` faria a sugestão de categoria nunca vir), então
+  // este efeito só dispara quando AMBOS — o blob compartilhado e as categorias —
+  // já chegaram. `jaLido` garante uma única leitura por payload compartilhado.
+  useEffect(() => {
+    if (!compartilhado?.blob || !compartilhado.ehImagem) return;
+    if (!categoriasQuery.data || jaLido.current) return;
+    jaLido.current = true;
+    void processarBlob(compartilhado.blob);
+  }, [compartilhado, categoriasQuery.data, processarBlob]);
 
   // Linha digitável de boleto é um número longo — não vira boa descrição.
   const descricaoInicial = useMemo(() => {
@@ -161,6 +197,20 @@ export function CompartilharPage() {
               Preencha os dados abaixo para registrar este gasto.
             </p>
           ) : null}
+          {lendo ? (
+            <p role="status" className="text-sm text-text-secondary">
+              Lendo a nota…
+            </p>
+          ) : erroLeitura ? (
+            <p role="status" className="text-sm text-negative">
+              {erroLeitura}
+            </p>
+          ) : notaLida ? (
+            <p className="text-sm text-text-secondary">
+              {notaLida.itens.length} {notaLida.itens.length === 1 ? 'item' : 'itens'} ·{' '}
+              {formatBRL(notaLida.total_centavos / 100)}
+            </p>
+          ) : null}
         </GlassCard>
       </div>
 
@@ -172,8 +222,10 @@ export function CompartilharPage() {
           onSalvar={salvar}
           categorias={categorias}
           contas={contas}
-          dataPadrao={hojeLocal()}
-          descricaoInicial={descricaoInicial}
+          dataPadrao={notaLida?.data ?? hojeLocal()}
+          descricaoInicial={notaLida?.estabelecimento ?? descricaoInicial}
+          valorInicial={notaLida ? notaLida.total_centavos / 100 : undefined}
+          categoriaInicial={idDaCategoriaPorNome(categorias, notaLida?.categoria_sugerida)}
         />
       )}
     </main>
