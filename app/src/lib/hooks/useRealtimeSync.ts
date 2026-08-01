@@ -11,6 +11,7 @@ const TABELAS: ReadonlyArray<{ tabela: string; chave: readonly unknown[] }> = [
   { tabela: 'orcamentos', chave: queryKeys.orcamentos.all },
   { tabela: 'metas', chave: queryKeys.metas.all },
   { tabela: 'aportes', chave: queryKeys.aportes.all },
+  { tabela: 'ativos', chave: queryKeys.ativos.all },
 ];
 
 /**

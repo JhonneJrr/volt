@@ -1,4 +1,5 @@
 import type { AtualizarAporte, Aporte, NovoAporte } from './aporte';
+import type { AtualizarAtivo, Ativo, NovoAtivo } from './ativo';
 import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
 import type { AtualizarConta, Conta, NovaConta } from './conta';
 import type { AtualizarConversa, Conversa, NovaConversa } from './conversa';
@@ -94,6 +95,12 @@ export interface Database {
         Update: AtualizarInsightProativo;
         Relationships: [];
       };
+      ativos: {
+        Row: Ativo;
+        Insert: NovoAtivo;
+        Update: AtualizarAtivo;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -104,6 +111,7 @@ export interface Database {
       origem_transacao: Transacao['origem'];
       status_meta: Meta['status'];
       papel_mensagem: Mensagem['papel'];
+      classe_ativo: Ativo['classe'];
     };
     CompositeTypes: Record<string, never>;
   };

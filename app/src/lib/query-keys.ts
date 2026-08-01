@@ -46,4 +46,14 @@ export const queryKeys = {
     all: ['insights'] as const,
     doDia: (dia: string) => [...queryKeys.insights.all, 'doDia', dia] as const,
   },
+  ativos: {
+    all: ['ativos'] as const,
+    lista: () => [...queryKeys.ativos.all, 'lista'] as const,
+  },
+  cotacoes: {
+    all: ['cotacoes'] as const,
+    /** Tickers já normalizados/ordenados pelo hook, para a chave ser estável. */
+    lista: (acoes: readonly string[], cripto: readonly string[]) =>
+      [...queryKeys.cotacoes.all, 'lista', acoes, cripto] as const,
+  },
 } as const;
