@@ -102,6 +102,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="text-xs text-text-muted">Tema</span>
               <ThemeToggle />
             </div>
+            <p className="text-center font-display text-[0.7rem] text-text-muted">
+              desenvolvido por Novra
+            </p>
           </div>
         </aside>
 
