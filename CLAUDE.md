@@ -68,6 +68,12 @@ Rodar de dentro de `app/`:
   **nada mudou** — nem a função, nem as linhas. Envie **instrução por instrução**
   e confira o `rowCount` de cada uma; depois releia o banco. Um commit bem-sucedido
   **não** é prova de que algo mudou.
+- **E LISTE as instruções antes de aplicar (ensaio a seco).** Em 2026-08-01, ao
+  aplicar a 0019, o separador de instruções **descartou em silêncio** todo
+  comando precedido por comentário — reportou 14 instruções quando eram 24. Se
+  tivesse rodado, criaria a tabela **sem RLS, sem policies e sem trigger**, com
+  o log dizendo "sucesso". O ensaio a seco (imprimir a lista e conferir contra o
+  arquivo) é o que pega isso. Mesma família da 0018, do lado do aplicador.
 - **Acentos em migration: use escape Unicode, não o caractere.** Foi assim que
   "Alimentação" virou `Alimenta<FFFD><FFFD>o` no banco: o arquivo estava em UTF-8
   correto, mas a aplicação decodificou errado e gravou o caractere de substituição

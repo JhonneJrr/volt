@@ -67,7 +67,8 @@ notificação viver dentro de **um único app**, com consentimento explícito e 
 | Aba | Conteúdo |
 |---|---|
 | 💸 **Gastos** | Só saídas: lista de despesas, adicionar rápido, filtros por categoria/período, orçamento por categoria |
-| 💰 **Carteira** | Dinheiro total: saldo geral, saldo por conta (banco/carteira/cartão), entradas e saídas do mês, movimentações |
+| 💰 **Carteira** | Dinheiro total: saldo geral, saldo por conta (banco/carteira/cartão), entradas e saídas do mês, movimentações. Também abriga o **card de Investimentos**, que leva à tela abaixo |
+| 📈 **Investimentos** *(não é aba — entra pela Carteira)* | Carteira de ações, FIIs e cripto com **cotação ao vivo** (brapi.dev + CoinGecko, via Edge Function). v1 guarda a POSIÇÃO (quantidade + preço médio), não o histórico de compras. Mostra investido, valor atual e resultado; sem cotação, exibe a posição pelo preço médio e diz isso por escrito. **Não virou aba** porque a barra não comporta 6 itens a 320px — medido, não opinado |
 | 🎯 **Metas** | Criar/gerenciar metas, registrar aportes, progresso, prazo, quanto falta |
 | 📈 **Análises** | Entrada vs. saída ao longo do tempo, pizza por categoria, ritmo de aportes por meta (projeção de conclusão), comparativos mensais, tendências |
 | 🤖 **Consultor IA** *(v1.5, após backend)* | Chat livre sobre dados reais, lançamento por linguagem natural (com confirmação), insights proativos, planejamento/simulação com salário e metas reais. Ver detalhes na seção dedicada abaixo. |
