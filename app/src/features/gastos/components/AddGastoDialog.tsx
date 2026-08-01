@@ -16,6 +16,10 @@ export type AddGastoDialogProps = {
   dataPadrao: string;
   /** Descrição pré-preenchida no modo criação (ex.: boleto compartilhado). */
   descricaoInicial?: string;
+  /** Valor pré-preenchido em REAIS no modo criação (ex.: total lido da nota). */
+  valorInicial?: number;
+  /** Categoria pré-selecionada (id) no modo criação. */
+  categoriaInicial?: string;
   /** Quando presente, o diálogo abre em modo edição pré-preenchido. */
   registroEmEdicao?: Transacao | null;
   /** Aciona o fluxo de exclusão (com confirmação) — só no modo edição. */
@@ -32,6 +36,8 @@ export function AddGastoDialog({
   contas,
   dataPadrao,
   descricaoInicial,
+  valorInicial,
+  categoriaInicial,
   registroEmEdicao = null,
   onExcluir,
 }: AddGastoDialogProps) {
@@ -66,9 +72,11 @@ export function AddGastoDialog({
     } else {
       reset();
       if (descricaoInicial) setDescricao(descricaoInicial);
+      if (valorInicial !== undefined && valorInicial > 0) setValor(valorParaInput(valorInicial));
+      if (categoriaInicial) setCategoriaId(categoriaInicial);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, registroEmEdicao?.id, descricaoInicial]);
+  }, [open, registroEmEdicao?.id, descricaoInicial, valorInicial, categoriaInicial]);
 
   function fechar() {
     reset();
