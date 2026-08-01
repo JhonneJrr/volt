@@ -66,6 +66,12 @@ const MS_ANEL_SECUNDARIO = 350;
  * nunca engolir um clique legítimo posterior.
  */
 const MS_ESCUDO_CLIQUE = 400;
+/**
+ * Janela (ms) do toque duplo na ação padrão: o toque-seco espera por um
+ * segundo toque antes de disparar `acao.onExecutar()`; dentro da janela,
+ * dispara `aoToqueDuplo` em vez disso. Arrasto e teclado nunca esperam.
+ */
+const MS_TOQUE_DUPLO = 300;
 
 type Mira = { anel: 'principal' | 'secundario'; indice: number };
 
@@ -119,6 +125,10 @@ function desarmarEscudo() {
 function armarEscudo() {
   desarmarEscudo();
   const engolir = (evento: MouseEvent) => {
+    // Cliques sintéticos (input.click() da câmera da nota) não são o clique
+    // fantasma que este escudo existe para matar — o fantasma do navegador é
+    // isTrusted; o programático nunca é. Deixar passar.
+    if (!evento.isTrusted) return;
     evento.preventDefault();
     evento.stopPropagation();
     desarmarEscudo();
@@ -194,9 +204,11 @@ function FatiaLeme({
 export function LequeMagnetico({
   acoes,
   acoesSecundarias = [],
+  aoToqueDuplo,
 }: {
   acoes: AcaoLeque[];
   acoesSecundarias?: AcaoLeque[];
+  aoToqueDuplo?: () => void;
 }) {
   const [aberto, definirAberto] = useState(false);
   const [mostrarSecundario, definirMostrarSecundario] = useState(false);
@@ -211,6 +223,7 @@ export function LequeMagnetico({
   const origem = useRef({ x: 0, y: 0 });
   const centro = useRef({ x: 0, y: 0 });
   const timerSecundario = useRef<number | null>(null);
+  const timerToqueDuplo = useRef<ReturnType<typeof setTimeout> | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
 
   // O cross-tab desmonta esta página a qualquer momento (é o próprio botão
@@ -221,6 +234,12 @@ export function LequeMagnetico({
   useEffect(
     () => () => {
       if (timerSecundario.current !== null) window.clearTimeout(timerSecundario.current);
+    },
+    [],
+  );
+  useEffect(
+    () => () => {
+      if (timerToqueDuplo.current !== null) clearTimeout(timerToqueDuplo.current);
     },
     [],
   );
@@ -294,7 +313,30 @@ export function LequeMagnetico({
         : { anel: 'principal', indice: 0 };
     const lista = alvo?.anel === 'secundario' ? acoesSecundarias : acoes;
     const acao = alvo === null ? null : lista[alvo.indice];
+    const eraArrasto = arrastou.current; // ANTES do limpar(), que o reseta
     limpar();
+    // Toque duplo (só onde a prop existe): o toque-seco na ação padrão espera
+    // MS_TOQUE_DUPLO por um segundo toque; o arrasto e o teclado NÃO esperam.
+    const foiToqueSeco = alvo !== null && !eraArrasto && alvo.indice === 0 && alvo.anel === 'principal';
+    if (aoToqueDuplo && foiToqueSeco) {
+      if (timerToqueDuplo.current !== null) {
+        clearTimeout(timerToqueDuplo.current);
+        timerToqueDuplo.current = null;
+        aoToqueDuplo();
+        return;
+      }
+      timerToqueDuplo.current = setTimeout(() => {
+        timerToqueDuplo.current = null;
+        acao?.onExecutar();
+      }, MS_TOQUE_DUPLO);
+      return;
+    }
+    // Caminho não-toque-seco com timer pendente (tap e depois arrasto em
+    // <300ms): cancelar o timer para não disparar as DUAS ações.
+    if (timerToqueDuplo.current !== null) {
+      clearTimeout(timerToqueDuplo.current);
+      timerToqueDuplo.current = null;
+    }
     acao?.onExecutar();
   }
 

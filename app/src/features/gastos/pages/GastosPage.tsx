@@ -499,6 +499,7 @@ export function GastosPage() {
           acaoRemota(navegar, 'aporte'),
         ]}
         acoesSecundarias={[acaoRemota(navegar, 'conta'), acaoRemota(navegar, 'categoria')]}
+        aoToqueDuplo={fotoNota.abrirCamera}
       />
 
       <input {...fotoNota.inputProps} />

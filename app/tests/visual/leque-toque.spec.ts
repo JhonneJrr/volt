@@ -145,10 +145,17 @@ test('o escudo sobrevive ao desmonte do cross-tab (ação remota)', async ({ pag
   // desmontagem o removia — e o clique fantasma chegava desprotegido na página
   // de destino, que acabara de montar um diálogo por `useAberturaPorRota`.
   //
-  // O clique-sonda é disparado DE DENTRO da página, por `setTimeout` ancorado
-  // no próprio `pointerup`: assim a janela testada não depende da latência de
-  // ida e volta do Playwright. 250ms cai depois do desmonte (medido em ~57 a
-  // ~111ms) e antes dos 400ms em que o escudo expira sozinho.
+  // AUDITORIA (Tarefa 5, Step 1): o escudo passou a ignorar clique
+  // NÃO-`isTrusted` (é assim que o `.click()` sintético da câmera da nota
+  // escapa dele). Um clique-sonda disparado DE DENTRO da página via
+  // `dispatchEvent(new MouseEvent(...))` é SEMPRE `isTrusted: false` —
+  // deixaria de ser engolido mesmo com o escudo funcionando perfeitamente, e
+  // o teste flakearia por um motivo que nada tem a ver com o que ele audita.
+  // Por isso o clique-sonda agora é um clique de VERDADE (`page.mouse.click`,
+  // via CDP, `isTrusted`), disparado do lado do Playwright assim que
+  // `desmontou` apontar que a navegação já aconteceu — não mais um
+  // `setTimeout` de número mágico ancorado no `pointerup` de dentro da
+  // página.
   await prepararGastos(page, 390);
 
   await page.evaluate(() => {
@@ -164,17 +171,6 @@ test('o escudo sobrevive ao desmonte do cross-tab (ação remota)', async ({ pag
       }
     });
     obs.observe(document.body, { childList: true, subtree: true });
-
-    document.addEventListener(
-      'pointerup',
-      () => {
-        window.setTimeout(() => {
-          const alvo = document.elementFromPoint(200, 400) ?? document.body;
-          alvo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        }, 250);
-      },
-      { capture: true, once: true },
-    );
   });
 
   // AUDITORIA: a 6ª fatia ('Fotografar nota') mudou o passo de 18°→15° e
@@ -198,7 +194,16 @@ test('o escudo sobrevive ao desmonte do cross-tab (ação remota)', async ({ pag
   await toque('touchMove', alvo.x, alvo.y);
   await toque('touchEnd', alvo.x, alvo.y);
 
-  await page.waitForTimeout(1000);
+  // O escudo expira sozinho aos 400ms (armado quase junto do `pointerup` do
+  // toque acima); o desmonte mede ~57 a ~111ms. `waitForFunction` (poll por
+  // rAF) detecta o desmonte com latência mínima, e o clique de verdade que
+  // segue tem folga de sobra para chegar antes dos 400ms.
+  await page.waitForFunction(
+    () => (window as unknown as { __sonda: { desmontou: boolean } }).__sonda.desmontou,
+  );
+  await page.mouse.click(200, 400);
+
+  await page.waitForTimeout(300);
   const sonda = await page.evaluate(
     () => (window as unknown as { __sonda: { desmontou: boolean; chegou: boolean } }).__sonda,
   );
