@@ -32,7 +32,7 @@ function Brand() {
       </span>
       <div className="flex flex-col">
         <span className="text-base font-bold tracking-tight text-text-primary">
-          Meus Gastos
+          Volt
         </span>
         <span className="font-display text-[0.6rem] leading-tight text-text-muted">
           desenvolvido por Novra

@@ -19,8 +19,8 @@ export default defineConfig({
       injectRegister: false, // registramos manualmente em main.tsx (virtual:pwa-register)
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
-        name: 'Meus Gastos',
-        short_name: 'Gastos',
+        name: 'Volt',
+        short_name: 'Volt',
         description: 'Controle seus gastos, metas e orçamentos — com um consultor financeiro por IA.',
         lang: 'pt-BR',
         dir: 'ltr',

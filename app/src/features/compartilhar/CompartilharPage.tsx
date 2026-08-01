@@ -206,7 +206,7 @@ export function CompartilharPage() {
             <Zap size={20} strokeWidth={2.25} aria-hidden />
           </span>
           <div>
-            <h1 className="text-base font-bold tracking-tight text-text-primary">Meus Gastos</h1>
+            <h1 className="text-base font-bold tracking-tight text-text-primary">Volt</h1>
             <p className="text-xs text-text-muted">Boleto compartilhado</p>
           </div>
         </header>

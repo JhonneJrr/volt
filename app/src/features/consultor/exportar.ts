@@ -69,7 +69,7 @@ function resumoProposta(p: Proposta): string {
 
 /** Converte a conversa em Markdown legível, para o usuário baixar/consultar fora do app. */
 export function conversaParaMarkdown(messages: ChatMessage[]): string {
-  const linhas: string[] = ['# Conversa com o Consultor IA — Meus Gastos', ''];
+  const linhas: string[] = ['# Conversa com o Consultor IA — Volt', ''];
   for (const m of messages) {
     if (m.role === 'aviso') continue;
     linhas.push(`## ${m.role === 'user' ? 'Você' : 'Consultor'}`, '', m.content, '');

@@ -132,7 +132,7 @@ export function LoginPage() {
           <span className="flex h-14 w-14 items-center justify-center rounded-glass border border-border-glass bg-surface shadow-accent-glow">
             <Zap className="h-7 w-7 text-accent" strokeWidth={2} aria-hidden />
           </span>
-          <h1 className="mt-4 text-2xl font-semibold text-text-primary">Meus Gastos</h1>
+          <h1 className="mt-4 text-2xl font-semibold text-text-primary">Volt</h1>
           <p className="mt-1 text-sm text-text-secondary">
             {ehEntrar ? 'Entre para acompanhar suas finanças.' : 'Crie sua conta e comece agora.'}
           </p>
