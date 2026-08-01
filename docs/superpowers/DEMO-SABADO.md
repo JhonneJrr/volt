@@ -28,6 +28,29 @@ aba e o PWA já dizem Volt. Publicado nesta virada de noite:
 Faça de manhã, com calma. Se a câmera/leitura falhar, o formulário abre editável
 e nada é gravado sem seu toque — então não trava a demo, no pior caso você digita.
 
+### Instalar o Volt como app (faça antes da demo)
+
+O Volt **já é um PWA instalável** — verificado em produção (manifest, service
+worker e ícones servidos corretos). Instalado, ele abre em **tela cheia, sem
+barra de navegador**, com splash violeta — e é só assim que "compartilhar uma
+foto PARA o Volt" funciona.
+
+1. **Desinstale o "Meus Gastos"** que já está na tela inicial (o manifest não
+   renomeia o que já está instalado — ficaria ícone duplicado com o nome velho).
+2. Chrome → `https://gastoss-pi.vercel.app` → menu **⋮ → Instalar aplicativo**.
+3. Aparece como **Volt**, com o ícone do raio violeta.
+
+💡 **Ideia de demonstração:** instalar na frente do entrevistador é um bom
+momento — mostra que é um PWA de verdade, não um site com atalho. Se quiser
+fazer isso, deixe desinstalado até lá.
+
+### Mudanças da madrugada que valem mostrar
+
+- **Campos de valor com máscara de centavos**: digite `1000` → vira `10,00`
+  sozinho. Sem pontuação manual.
+- **Header**: "Volt" na fonte display + "desenvolvido por **NOVRA**" com um LED
+  pulsando.
+
 ⚠️ **Ao instalar/atualizar:** o PWA que você já tem no Galaxy pode continuar com
 o ícone "Meus Gastos" na home até reinstalar (o manifest não retro-renomeia). Ao
 ABRIR, o header mostra Volt. Se quiser o ícone certo, reinstale pelo Chrome.

@@ -576,7 +576,45 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
     - ⏳ **Falta só o teste do dono no aparelho:** abrir o Volt no Galaxy e
       fotografar uma nota de verdade (a demo é no celular). Se o OCR/câmera não
       funcionar no aparelho, o formulário é editável — nada grava sem confirmação.
+19. **Máscara de centavos nos campos de valor + wordmark Volt** (2026-08-01,
+    madrugada; pedidos do dono depois de usar o app). Duas coisas pequenas de
+    código e grandes de percepção.
+    - **Máscara de centavos** (`mascaraCentavos`/`numeroParaMascara` em
+      `lib/format.ts`, componente `ui/InputMoeda.tsx`): o usuário digita só
+      dígitos e a vírgula/pontos crescem da direita, como nos apps de banco —
+      `1050` → `10,50`, `123456` → `1.234,56`. Aplicada nos **6** formulários de
+      dinheiro (gasto, orçamento, movimentação, aporte, meta, conta). O contrato
+      de submit não mudou: o texto exibido continua sendo lido por
+      `parseValorBRL`. Queixa do dono que originou: "as vírgulas e os pontos não
+      aparecem automaticamente, atrapalha a fluidez".
+    - 🐛 **Regressão achada e corrigida na mesma noite:** a máscara descartava o
+      sinal `-`, e `contas.saldo_inicial` é `numeric(14,2)` **sem restrição de
+      sinal** (cartão/cheque especial nascem negativos). Editar uma conta
+      negativa mostrava campo vazio e salvaria **zero em silêncio**. O sinal
+      passou a sobreviver à máscara, com teste dos dois caminhos.
+    - **Wordmark**: "Volt" passou a usar a face display (Space Grotesk, tracking
+      fechado) — antes o nome do produto usava a fonte de TEXTO e a assinatura
+      usava a DISPLAY, invertido. A assinatura virou "desenvolvido por **NOVRA**"
+      (frase discreta, empresa em destaque) com um **LED violeta pulsando**
+      (2,8s, só `opacity`/`transform`, `aria-hidden`).
+    - **Por que o LED e não o texto piscando** (o dono pediu "piscando"): oscilar
+      a opacidade da frase derruba o contraste AA no meio do ciclo, contra §5.5
+      da MARÉ. O LED dá a mesma ênfase, é vocabulário elétrico (o app se chama
+      Volt) e mantém o texto sempre legível. Sob `prefers-reduced-motion` ele
+      fica aceso e estático. Decidido pelo dono vendo um mockup HTML com 5
+      variações nos 2 temas — ele decide design **sentindo**, não lendo.
+    - Verificado em screenshot do header real, temas claro e escuro, 320 e 390px,
+      sem overflow. **Suíte: 123 passed / 2 skip.** Em produção (`34dfefb`).
     ← **última entrega (2026-08-01)**
+
+> **Sugestão registrada para depois da entrevista** (a escolha da próxima fase é
+> do dono, como sempre): **Fase 8 — Atalhos PWA**. Segurar o ícone do Volt na
+> tela inicial abriria um menu rápido ("Novo gasto", "Fotografar nota",
+> "Consultor"). O manifest já é sólido (standalone, portrait, ícones any +
+> maskable, share target), então falta só o `shortcuts` + tratar os deep links
+> nas rotas. Levantado em 2026-08-01, quando o dono perguntou sobre "gerar um
+> webapp" — e a resposta foi que o Volt **já é** instalável; ele optou por
+> congelar antes da demo em vez de somar features.
 
 **Higiene sugerida pela revisão final, nenhuma bloqueante** (em ordem de retorno
 por linha escrita):
