@@ -102,6 +102,28 @@ export function valorParaInput(valor: number): string {
 }
 
 /**
+ * Máscara de centavos: recebe qualquer texto digitado, considera SÓ os dígitos
+ * como centavos inteiros e devolve a string formatada em pt-BR — a vírgula e os
+ * pontos de milhar crescem da direita conforme se digita, como nos apps de banco.
+ * `mascaraCentavos("1050")` → "10,50"; `mascaraCentavos("123456")` → "1.234,56".
+ * Sem dígito → "" (o placeholder "0,00" assume). O resultado é sempre parseável
+ * de volta por `parseValorBRL` (vírgula decimal + ponto de milhar).
+ */
+export function mascaraCentavos(texto: string): string {
+  const digitos = texto.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  if (!digitos) return '';
+  const centavos = digitos.padStart(3, '0');
+  const reais = centavos.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${reais},${centavos.slice(-2)}`;
+}
+
+/** Número → máscara de centavos, para semear edição/pré-preenchimento. */
+export function numeroParaMascara(valor: number): string {
+  if (!Number.isFinite(valor) || valor <= 0) return '';
+  return mascaraCentavos(String(Math.round(valor * 100)));
+}
+
+/**
  * Data de HOJE em `YYYY-MM-DD` no fuso LOCAL. Use no lugar de
  * `new Date().toISOString().slice(0,10)`, que devolve UTC e, à noite no Brasil,
  * "adianta" a data para amanhã.

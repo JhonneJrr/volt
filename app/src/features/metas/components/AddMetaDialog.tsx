@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, Input, Icone, ICONES_META, nomeIconeInicial } from '../../../components/ui';
+import { Button, Input, InputMoeda, Icone, ICONES_META, nomeIconeInicial } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { CATEGORICAL_PALETTE } from '../../../components/charts';
 import type { Meta } from '../../../types';
 import type { NovaMetaInput } from '../useMetasData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
-import { parseValorBRL, valorParaInput } from '../../../lib/format';
+import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
 
 /** Ícones (Lucide) sugeridos para uma meta. */
 const ICONES = ICONES_META;
@@ -45,7 +45,7 @@ export function AddMetaDialog({
     if (!open) return;
     if (registroEmEdicao) {
       setNome(registroEmEdicao.nome);
-      setValorAlvo(valorParaInput(registroEmEdicao.valor_alvo));
+      setValorAlvo(numeroParaMascara(registroEmEdicao.valor_alvo));
       setPrazo(registroEmEdicao.prazo ?? '');
       setIcone(nomeIconeInicial(registroEmEdicao.icone, ICONES[0]));
       setCor(registroEmEdicao.cor ?? CORES[0]);
@@ -119,14 +119,12 @@ export function AddMetaDialog({
           error={erros.nome}
         />
         <div className="grid grid-cols-2 gap-4">
-          <Input
+          <InputMoeda
             label="Valor-alvo"
             leadingSlot="R$"
-            inputMode="decimal"
             placeholder="0,00"
-            autoComplete="off"
             value={valorAlvo}
-            onChange={(e) => setValorAlvo(e.target.value)}
+            onChange={setValorAlvo}
             error={erros.valor_alvo}
           />
           <Input

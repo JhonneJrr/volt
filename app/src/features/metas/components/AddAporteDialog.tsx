@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, Input } from '../../../components/ui';
+import { Button, Input, InputMoeda } from '../../../components/ui';
 import type { Aporte, Meta } from '../../../types';
 import type { NovoAporteInput } from '../useMetasData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
-import { parseValorBRL, valorParaInput } from '../../../lib/format';
+import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
 
 export type AddAporteDialogProps = {
   open: boolean;
@@ -42,7 +42,7 @@ export function AddAporteDialog({
   useEffect(() => {
     if (!open) return;
     if (registroEmEdicao) {
-      setValor(valorParaInput(registroEmEdicao.valor));
+      setValor(numeroParaMascara(registroEmEdicao.valor));
       setData(registroEmEdicao.data);
       setObservacao(registroEmEdicao.observacao ?? '');
       setErros({});
@@ -98,14 +98,12 @@ export function AddAporteDialog({
       }
     >
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-        <Input
+        <InputMoeda
           label="Valor"
           leadingSlot="R$"
-          inputMode="decimal"
           placeholder="0,00"
-          autoComplete="off"
           value={valor}
-          onChange={(e) => setValor(e.target.value)}
+          onChange={setValor}
           error={erros.valor}
         />
         <Input

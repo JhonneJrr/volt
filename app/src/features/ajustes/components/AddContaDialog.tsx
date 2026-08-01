@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, Input, Icone, ICONES_CONTA, nomeIconeInicial } from '../../../components/ui';
+import { Button, Input, InputMoeda, Icone, ICONES_CONTA, nomeIconeInicial } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { CATEGORICAL_PALETTE } from '../../../components/charts';
 import type { Conta, TipoConta } from '../../../types';
 import type { ContaInput } from '../useAjustesData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
-import { parseValorBRL, valorParaInput } from '../../../lib/format';
+import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
 
 /** Ícones (Lucide) sugeridos para contas (carteira, bancos, cartões). */
 const ICONES = ICONES_CONTA;
@@ -55,7 +55,7 @@ export function AddContaDialog({
       setNome(registroEmEdicao.nome);
       setTipo(registroEmEdicao.tipo);
       setInstituicao(registroEmEdicao.instituicao ?? '');
-      setSaldoInicial(valorParaInput(registroEmEdicao.saldo_inicial));
+      setSaldoInicial(numeroParaMascara(registroEmEdicao.saldo_inicial));
       setIcone(nomeIconeInicial(registroEmEdicao.icone, ICONES[0]));
       setCor(registroEmEdicao.cor ?? CORES[0]);
       setIncluirNoSaldo(registroEmEdicao.incluir_no_saldo_geral);
@@ -171,14 +171,12 @@ export function AddContaDialog({
             value={instituicao}
             onChange={(e) => setInstituicao(e.target.value)}
           />
-          <Input
+          <InputMoeda
             label="Saldo inicial"
             leadingSlot="R$"
-            inputMode="decimal"
             placeholder="0,00"
-            autoComplete="off"
             value={saldoInicial}
-            onChange={(e) => setSaldoInicial(e.target.value)}
+            onChange={setSaldoInicial}
             error={erros.saldo_inicial}
           />
         </div>

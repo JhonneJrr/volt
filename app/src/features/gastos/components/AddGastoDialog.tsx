@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, Input, IconeSelect } from '../../../components/ui';
+import { Button, Input, InputMoeda, IconeSelect } from '../../../components/ui';
 import type { Categoria, Conta, Transacao } from '../../../types';
 import type { NovoGastoInput } from '../useGastosData';
 import { Dialog } from './Dialog';
 import { BotaoDestrutivo } from './ConfirmDialog';
-import { parseValorBRL, valorParaInput } from '../../../lib/format';
+import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
 
 export type AddGastoDialogProps = {
   open: boolean;
@@ -63,7 +63,7 @@ export function AddGastoDialog({
   useEffect(() => {
     if (!open) return;
     if (registroEmEdicao) {
-      setValor(valorParaInput(registroEmEdicao.valor));
+      setValor(numeroParaMascara(registroEmEdicao.valor));
       setDescricao(registroEmEdicao.descricao);
       setCategoriaId(registroEmEdicao.categoria_id ?? '');
       setContaId(registroEmEdicao.conta_id);
@@ -72,7 +72,7 @@ export function AddGastoDialog({
     } else {
       reset();
       if (descricaoInicial) setDescricao(descricaoInicial);
-      if (valorInicial !== undefined && valorInicial > 0) setValor(valorParaInput(valorInicial));
+      if (valorInicial !== undefined && valorInicial > 0) setValor(numeroParaMascara(valorInicial));
       if (categoriaInicial) setCategoriaId(categoriaInicial);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -134,14 +134,12 @@ export function AddGastoDialog({
       }
     >
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-        <Input
+        <InputMoeda
           label="Valor"
           leadingSlot="R$"
-          inputMode="decimal"
           placeholder="0,00"
-          autoComplete="off"
           value={valor}
-          onChange={(e) => setValor(e.target.value)}
+          onChange={setValor}
           error={erros.valor}
         />
         <Input

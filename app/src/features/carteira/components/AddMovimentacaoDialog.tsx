@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Button, Input, IconeSelect } from '../../../components/ui';
+import { Button, Input, InputMoeda, IconeSelect } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import type { Categoria, Conta, TipoTransacao, Transacao } from '../../../types';
 import type { NovaMovimentacaoInput } from '../useCarteiraData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
-import { parseValorBRL, valorParaInput } from '../../../lib/format';
+import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
 
 export type AddMovimentacaoDialogProps = {
   open: boolean;
@@ -100,7 +100,7 @@ export function AddMovimentacaoDialog({
     if (!open) return;
     if (registroEmEdicao) {
       setTipo(registroEmEdicao.tipo);
-      setValor(valorParaInput(registroEmEdicao.valor));
+      setValor(numeroParaMascara(registroEmEdicao.valor));
       setDescricao(registroEmEdicao.descricao);
       setCategoriaId(registroEmEdicao.categoria_id ?? '');
       setContaId(registroEmEdicao.conta_id);
@@ -198,14 +198,12 @@ export function AddMovimentacaoDialog({
           </TipoOpcao>
         </div>
 
-        <Input
+        <InputMoeda
           label="Valor"
           leadingSlot="R$"
-          inputMode="decimal"
           placeholder="0,00"
-          autoComplete="off"
           value={valor}
-          onChange={(e) => setValor(e.target.value)}
+          onChange={setValor}
           error={erros.valor}
         />
         <Input

@@ -1,9 +1,9 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, Input, Icone, IconeSelect } from '../../../components/ui';
+import { Button, InputMoeda, Icone, IconeSelect } from '../../../components/ui';
 import type { Categoria, Orcamento } from '../../../types';
 import { Dialog } from './Dialog';
 import { BotaoDestrutivo } from './ConfirmDialog';
-import { parseValorBRL, valorParaInput } from '../../../lib/format';
+import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
 
 /** Payload que o formulário devolve. O `mes_referencia` é resolvido na página. */
 export type OrcamentoFormValue = {
@@ -53,7 +53,7 @@ export function AddOrcamentoDialog({
     if (!open) return;
     if (registroEmEdicao) {
       setCategoriaId(registroEmEdicao.categoria_id);
-      setLimite(valorParaInput(registroEmEdicao.limite));
+      setLimite(numeroParaMascara(registroEmEdicao.limite));
     } else {
       setCategoriaId('');
       setLimite('');
@@ -148,14 +148,12 @@ export function AddOrcamentoDialog({
             />
           )}
 
-          <Input
+          <InputMoeda
             label="Limite mensal"
             leadingSlot="R$"
-            inputMode="decimal"
             placeholder="0,00"
-            autoComplete="off"
             value={limite}
-            onChange={(e) => setLimite(e.target.value)}
+            onChange={setLimite}
             error={erros.limite}
           />
         </form>

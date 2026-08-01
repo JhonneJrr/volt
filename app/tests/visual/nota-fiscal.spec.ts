@@ -130,7 +130,8 @@ test('gasto lançado manualmente (Novo gasto) grava origem_metadata nulo', async
   await page.getByRole('button', { name: 'Novo gasto', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel(/valor/i).fill('42');
+  // Máscara de centavos: dígitos digitados = centavos. '4200' → R$ 42,00.
+  await dialog.getByLabel(/valor/i).fill('4200');
   await dialog.getByLabel(/descri/i).fill('Gasto manual de teste');
   await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
   await page.getByRole('option', { name: 'Mercado' }).click();
