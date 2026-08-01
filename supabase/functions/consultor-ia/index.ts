@@ -223,7 +223,7 @@ REGRAS INEGOCIÁVEIS:
 - Se uma ferramenta retornar vazio, diga que não há dados ainda em vez de inventar.
 - Você vê apenas as mensagens recentes da conversa. Se o usuário se referir a algo dito antes que você não tem no contexto, use "buscar_no_historico_antigo" antes de dizer que não lembra. Se ela vier bloqueada, avise que o histórico antigo está desativado e pode ser religado no topo da conversa.
 - Você não tem acesso a dados de outros usuários — só aos de quem está conversando.
-- Para avaliação geral da saúde financeira use calcular_saude_financeira; o parecer usa SOMENTE os números da tool, e componentes em 'ausentes' devem ser citados como não-medíveis (nunca estimados).`;
+- Para avaliação geral da saúde financeira use calcular_saude_financeira; o parecer usa SOMENTE os números da tool, e componentes em 'ausentes' devem ser citados como não-medíveis (nunca estimados). Se hoje for cedo no mês corrente (poucos dias desde o dia 1), diga isso explicitamente no parecer e cite o mês anterior como referência mais confiável.`;
 }
 
 // ──────────────────────────── Catálogo de tools ──────────────────────────────
@@ -1497,30 +1497,49 @@ async function execBuscarHistorico(
 
 /**
  * Monta as entradas de `calcularSaudeFinanceira` reusando os MESMOS handlers de
- * consultar_saldo, consultar_transacoes (mês corrente) e consultar_orcamentos —
- * a janela de 3 meses para a média de saídas segue o mesmo cálculo de
- * `execSimularCenario`, que não existe como helper separado.
+ * consultar_saldo, consultar_transacoes (mês corrente) e consultar_orcamentos.
+ *
+ * A janela dos "últimos 3 meses" para `mediaSaidas3m` é DELIBERADAMENTE
+ * DIFERENTE da de `execSimularCenario` (não mexa lá): aqui são os 3 MESES
+ * COMPLETOS anteriores ao corrente (`[mesCorrente-3, mesCorrente)`), sem o mês
+ * em andamento. Incluir o mês corrente (como `execSimularCenario` faz, com um
+ * `gte` solto e divisor fixo 3) infla a reserva logo no início do mês: no dia
+ * 1º a soma cobria só ~2 meses completos e ainda dividia por 3, o que fazia a
+ * nota subir de forma artificial de um dia pro outro por pura virada de
+ * calendário (medido pelo revisor: nota 5.0 em 31/jul → 7.1 em 01/ago, mesmo
+ * usuário, dado real igual).
  *
  * AUDITORIA: esses handlers já devolvem valores em REAIS (`centavos()` só
  * arredonda a 2 casas) — nenhuma conversão ×100 acontece aqui. As metas de
  * `execConsultarMetas` vêm todas (ativa/concluída/arquivada); só as `ativa`
- * entram na nota, senão metas encerradas inflariam o componente.
+ * entram na nota, senão metas encerradas inflariam o componente. Antes de
+ * calcular, valida com `Number.isFinite` — se um campo renomeado num handler
+ * vizinho no futuro virar `undefined`, isso vira erro explícito aqui em vez de
+ * um `NaN` que a fórmula transformaria silenciosamente em "nota crítica".
  */
 async function execCalcularSaudeFinanceira(sb: SupabaseClient, hoje: string): Promise<ResultadoFerramenta> {
   const mesCorrente = hoje.slice(0, 7);
 
-  // Mesma janela dos últimos 3 meses usada em execSimularCenario.
+  // 3 meses COMPLETOS anteriores ao corrente: gte (mesCorrente-3)-01, lt mesCorrente-01.
+  // Ex.: hoje = 2026-08-01 → mesCorrente = '2026-08' → gte 2026-05-01, lt 2026-08-01.
   const [ano, mes] = hoje.split('-').map(Number);
-  const inicioMes3 = mes - 2 <= 0 ? 12 + (mes - 2) : mes - 2;
-  const inicioAno3 = mes - 2 <= 0 ? ano - 1 : ano;
+  const inicioMes3 = mes - 3 <= 0 ? 12 + (mes - 3) : mes - 3;
+  const inicioAno3 = mes - 3 <= 0 ? ano - 1 : ano;
   const inicio3m = `${inicioAno3}-${String(inicioMes3).padStart(2, '0')}-01`;
+  const fim3m = `${mesCorrente}-01`;
 
   const [saldoR, mesR, orcR, metasR, txs3m] = await Promise.all([
     execConsultarSaldo(sb),
     execConsultarTransacoes(sb, { mes: mesCorrente }),
     execConsultarOrcamentos(sb, { mes: mesCorrente }),
     execConsultarMetas(sb),
-    sb.from('transacoes').select('valor').eq('tipo', 'saida').eq('efetivada', true).gte('data', inicio3m),
+    sb
+      .from('transacoes')
+      .select('valor')
+      .eq('tipo', 'saida')
+      .eq('efetivada', true)
+      .gte('data', inicio3m)
+      .lt('data', fim3m),
   ]);
   if (txs3m.error) throw txs3m.error;
 
@@ -1542,10 +1561,26 @@ async function execCalcularSaudeFinanceira(sb: SupabaseClient, hoje: string): Pr
     .filter((m) => m.status === 'ativa')
     .map((m) => ({ guardado: m.valor_atual, alvo: m.valor_alvo }));
 
+  const orcamentosSaneados = orcamentos.map((o) => ({ gasto: o.gasto, limite: o.limite }));
+
+  // Borda de segurança: se um campo vier ausente/renomeado num handler vizinho,
+  // falha em erro explícito em vez de deixar a fórmula virar NaN em "crítico".
+  const numeros = [
+    entradasMes,
+    saidasMes,
+    saldoGeral,
+    mediaSaidas3m,
+    ...orcamentosSaneados.flatMap((o) => [o.gasto, o.limite]),
+    ...metasAtivas.flatMap((m) => [m.guardado, m.alvo]),
+  ];
+  if (!numeros.every((n) => Number.isFinite(n))) {
+    return { resultado: { erro: 'Dados insuficientes para calcular a saúde financeira.' } };
+  }
+
   const entradas: EntradasSaude = {
     entradasMes,
     saidasMes,
-    orcamentos: orcamentos.map((o) => ({ gasto: o.gasto, limite: o.limite })),
+    orcamentos: orcamentosSaneados,
     saldoGeral,
     mediaSaidas3m,
     metas: metasAtivas,
