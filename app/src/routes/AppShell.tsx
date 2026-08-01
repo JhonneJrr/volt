@@ -41,7 +41,7 @@ function Brand() {
               opacidade da frase derrubaria o contraste AA no meio do ciclo. */}
           <span aria-hidden className="led-novra size-[5px] shrink-0 rounded-full bg-accent" />
           <span>
-            desenvolvido por{' '}
+            Desenvolvido por{' '}
             <span className="font-semibold tracking-[0.1em] text-text-secondary">NOVRA</span>
           </span>
         </span>
