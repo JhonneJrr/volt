@@ -13,6 +13,7 @@ import App from '../App';
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
 const CarteiraPage = lazy(() => import('../features/carteira').then((m) => ({ default: m.CarteiraPage })));
 const MetasPage = lazy(() => import('../features/metas').then((m) => ({ default: m.MetasPage })));
+const InvestirPage = lazy(() => import('../features/investir').then((m) => ({ default: m.InvestirPage })));
 const AnalisesPage = lazy(() => import('../features/analises').then((m) => ({ default: m.AnalisesPage })));
 const ConsultorPage = lazy(() => import('../features/consultor').then((m) => ({ default: m.ConsultorPage })));
 const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ default: m.AjustesPage })));
@@ -21,14 +22,14 @@ const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ defa
  * Árvore de rotas do app.
  *
  * - `/login` é pública.
- * - As 5 abas ficam sob `ProtectedRoute` (exige sessão) + `AppLayout` (sync realtime).
+ * - As 6 abas ficam sob `ProtectedRoute` (exige sessão) + `AppLayout` (sync realtime).
  * - `/` redireciona para a aba Gastos; rotas desconhecidas idem.
  * - `/__showcase` expõe o showcase do design-system durante o desenvolvimento
  *   paralelo; é uma ponte temporária a ser removida na integração final.
  * - `/__preview/gastos` renderiza a aba Gastos (dados mock) dentro da casca
  *   visual `AppShell`, FORA do `ProtectedRoute` e sem realtime — atalho de dev
  *   para ver a tela sem Supabase configurado. Também temporária.
- * - As 6 telas protegidas (+ as 5 de preview) são `lazy()` — cada uma vira seu
+ * - As 7 telas protegidas (+ as 6 de preview) são `lazy()` — cada uma vira seu
  *   próprio chunk JS, carregado só na primeira visita. Como as rotas de
  *   preview renderizam essas páginas fora do `AppLayout`, cada uma precisa do
  *   próprio `<Suspense>` (o `AppLayout` cobre as protegidas com um único).
@@ -67,6 +68,18 @@ export const router = createBrowserRouter([
       <AppShell>
         <Suspense fallback={<RouteFallback />}>
           <MetasPage />
+        </Suspense>
+      </AppShell>
+    ),
+    errorElement: <RouteErro />,
+  },
+  // Preview de DEV: aba Investir com dados mock, na casca visual, sem auth/realtime.
+  {
+    path: paths.previewInvestir,
+    element: (
+      <AppShell>
+        <Suspense fallback={<RouteFallback />}>
+          <InvestirPage />
         </Suspense>
       </AppShell>
     ),
@@ -116,6 +129,7 @@ export const router = createBrowserRouter([
           { index: true, element: <Navigate to={paths.gastos} replace /> },
           { path: paths.gastos, element: <GastosPage /> },
           { path: paths.carteira, element: <CarteiraPage /> },
+          { path: paths.investir, element: <InvestirPage /> },
           { path: paths.metas, element: <MetasPage /> },
           { path: paths.analises, element: <AnalisesPage /> },
           { path: paths.consultor, element: <ConsultorPage /> },

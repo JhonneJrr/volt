@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
-import { Receipt, Wallet, Target, ChartLine, Sparkles, Settings, Zap } from 'lucide-react';
+import { Receipt, Wallet, Target, ChartLine, Sparkles, Settings, TrendingUp, Zap } from 'lucide-react';
 import { Mar, MarProvider } from '../components/fluxo/Mar';
 import { ThemeToggle } from '../components/ui';
 import { cn } from '../components/ui/utils';
@@ -13,9 +13,21 @@ type NavItem = {
   Icone: LucideIcon;
 };
 
+/**
+ * As abas da barra. SEIS desde a Fase 7b (Investir).
+ *
+ * MEDIDO em 2026-08-01 (`tests/visual/investir.spec.ts`): com seis itens a barra
+ * precisa de 340px e a partir de ~356px de tela ela cabe inteira. A 320px o
+ * último rótulo termina em x=348 — 28px fora da tela. O cheque de overflow do
+ * documento NÃO enxerga isso: a barra é `fixed`, e elemento fixo não entra no
+ * overflow rolável. Se o dono decidir pelo plano B (investimentos como seção
+ * dentro de Carteira), a reversão é apagar UMA linha aqui — a rota `/investir`
+ * e a tela continuam existindo.
+ */
 const NAV_ITEMS: NavItem[] = [
   { to: paths.gastos, label: 'Gastos', Icone: Receipt },
   { to: paths.carteira, label: 'Carteira', Icone: Wallet },
+  { to: paths.investir, label: 'Investir', Icone: TrendingUp },
   { to: paths.metas, label: 'Metas', Icone: Target },
   { to: paths.analises, label: 'Análises', Icone: ChartLine },
   { to: paths.consultor, label: 'Consultor', Icone: Sparkles },

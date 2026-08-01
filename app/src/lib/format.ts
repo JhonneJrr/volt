@@ -96,6 +96,40 @@ export function parseValorBRL(texto: string): number {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : Number.NaN;
 }
 
+/**
+ * Converte QUANTIDADE de ativo digitada em pt-BR para número — **sem
+ * arredondar**. Existe separada de {@link parseValorBRL} porque aquela fecha em
+ * centavos (`Math.round(n * 100) / 100`), o que transformaria 0,00123456 BTC em
+ * 0 em silêncio. Só DINHEIRO é inteiro em centavos; quantidade é fracionária
+ * (numeric(18,8) na tabela `ativos`).
+ *
+ * Separador decimal: a vírgula (pt-BR) **ou** um ponto único ("0.5" é meio
+ * bitcoin, não cinco décimos de milhar). Vários pontos são sempre milhar
+ * ("1.234.567" → 1234567). Retorna `NaN` para entrada inválida/vazia.
+ */
+export function parseQuantidade(texto: string): number {
+  const t = texto.replace(/\s/g, '').trim();
+  if (!t) return Number.NaN;
+
+  let normalizado: string;
+  if (t.includes(',')) normalizado = t.replace(/\./g, '').replace(',', '.');
+  else if ((t.match(/\./g) ?? []).length > 1) normalizado = t.replace(/\./g, '');
+  else normalizado = t;
+
+  const n = Number(normalizado);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+/**
+ * Quantidade de ativo para exibição: até 8 casas decimais, sem zeros à direita
+ * ("10", "0,00123456"). Nunca arredonda para inteiro — ver {@link parseQuantidade}.
+ */
+export function formatQuantidade(valor: number): string {
+  return new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 8 }).format(
+    Number.isFinite(valor) ? valor : 0,
+  );
+}
+
 /** Número → string editável em pt-BR: `valorParaInput(1234.5)` → "1234,5". */
 export function valorParaInput(valor: number): string {
   return String(valor).replace('.', ',');

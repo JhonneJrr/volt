@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Camera, Coins, Flag, Landmark, Receipt, Tag, Target, Wallet } from 'lucide-react';
+import { Camera, Coins, Flag, Landmark, Receipt, Tag, Target, TrendingUp, Wallet } from 'lucide-react';
 import type { NavigateFunction } from 'react-router-dom';
 import { paths } from '../../routes/paths';
 import type { AcaoLeque } from './LequeMagnetico';
@@ -12,6 +12,7 @@ export type IdCriacao =
   | 'movimentacao'
   | 'meta'
   | 'aporte'
+  | 'ativo'
   | 'conta'
   | 'categoria';
 
@@ -28,6 +29,7 @@ const ROTA_DE: Record<IdCriacao, string> = {
   movimentacao: paths.carteira,
   meta: paths.metas,
   aporte: paths.metas,
+  ativo: paths.investir,
   conta: paths.ajustes,
   categoria: paths.ajustes,
 };
@@ -40,6 +42,7 @@ const ROTULO_DE: Record<IdCriacao, string> = {
   movimentacao: 'Nova movimentação',
   meta: 'Nova meta',
   aporte: 'Aportar em meta',
+  ativo: 'Novo ativo',
   conta: 'Nova conta',
   categoria: 'Nova categoria',
 };
@@ -56,6 +59,7 @@ const ICONE_DE: Record<IdCriacao, LucideIcon> = {
   movimentacao: Wallet,
   meta: Flag,
   aporte: Coins,
+  ativo: TrendingUp,
   conta: Landmark,
   categoria: Tag,
 };
@@ -72,6 +76,7 @@ const DICA_DE: Record<IdCriacao, string> = {
   movimentacao: 'entrada ou saída na carteira',
   meta: 'objetivo de poupança',
   aporte: 'guardar dinheiro numa meta',
+  ativo: 'ação, FII ou cripto na carteira',
   conta: 'banco ou carteira física',
   categoria: 'organize seus lançamentos',
 };

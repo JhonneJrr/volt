@@ -4,6 +4,8 @@ export const paths = {
   gastos: '/gastos',
   carteira: '/carteira',
   metas: '/metas',
+  /** Carteira de investimentos (Fase 7b): posições, cotação e resultado. */
+  investir: '/investir',
   analises: '/analises',
   consultor: '/consultor',
   /** Ajustes: gerenciar contas e categorias. Rota protegida, fora da bottom nav. */
@@ -18,6 +20,8 @@ export const paths = {
   previewCarteira: '/__preview/carteira',
   /** Rota temporária de DEV: preview da aba Metas com dados mock, sem auth/realtime. */
   previewMetas: '/__preview/metas',
+  /** Rota temporária de DEV: preview da aba Investir com dados mock, sem auth/realtime. */
+  previewInvestir: '/__preview/investir',
   /** Rota temporária de DEV: preview da aba Análises com dados mock, sem auth/realtime. */
   previewAnalises: '/__preview/analises',
   /** Rota temporária de DEV: preview da aba Consultor, sem auth/realtime. Existe
