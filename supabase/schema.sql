@@ -51,6 +51,11 @@ do $$ begin
   create type public.papel_mensagem as enum ('user', 'assistant');
 exception when duplicate_object then null; end $$;
 
+-- Ativo['classe'] — Fase 7b. Renda fixa fica FORA da v1 (não tem cotação por API).
+do $$ begin
+  create type public.classe_ativo as enum ('acao', 'fii', 'cripto');
+exception when duplicate_object then null; end $$;
+
 -- ──────────────────────────────── TABELAS ───────────────────────────────────
 create table if not exists public.perfis (
   id            uuid primary key references auth.users (id) on delete cascade,
@@ -227,6 +232,29 @@ comment on table public.consultor_insights is
   'Log de insights proativos do Consultor (Fase 5). 1/dia por usuário; gating deriva daqui. '
   'Insight é determinístico (sem IA). Fora do realtime.';
 
+-- Carteira de investimentos (Fase 7b). v1 é POSIÇÃO, não histórico: `quantidade`
+-- e `preco_medio` são editados direto (comprar mais = editar a linha).
+-- UNIDADES: `preco_medio` em REAIS (14,2), como todo dinheiro do app;
+-- `quantidade` é FRACIONÁRIA (18,8) por causa de cripto — nunca arredonde.
+create table if not exists public.ativos (
+  id            uuid primary key default gen_random_uuid(),
+  usuario_id    uuid not null references auth.users (id) on delete cascade,
+  ticker        text not null,      -- 'PETR4', 'HGLG11', 'bitcoin' (id da CoinGecko)
+  nome          text not null,      -- rótulo do usuário: 'Petrobras PN'
+  classe        public.classe_ativo not null,
+  quantidade    numeric(18, 8) not null check (quantidade > 0),
+  preco_medio   numeric(14, 2) not null check (preco_medio >= 0),
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  constraint uq_ativos_usuario_ticker unique (usuario_id, ticker),
+  constraint uq_ativos_usuario_id unique (usuario_id, id)
+);
+-- Acentos em escape Unicode (regra da 0018): estes textos vão para o BANCO.
+comment on table public.ativos is U&'Posi\00E7\00E3o de investimento por ativo (Fase 7b). v1 \00E9 posi\00E7\00E3o, n\00E3o hist\00F3rico: quantidade e preco_medio s\00E3o editados direto. Um ativo por (usu\00E1rio, ticker).';
+comment on column public.ativos.ticker is U&'C\00F3digo da fonte de cota\00E7\00E3o: brapi para a\00E7\00E3o/fii (PETR4, HGLG11); id da CoinGecko para cripto (bitcoin). \00C9 a chave usada na chamada em lote.';
+comment on column public.ativos.quantidade is U&'FRACION\00C1RIA (cripto): numeric(18,8). Nunca arredondar para inteiro; 0.00042100 BTC \00E9 uma posi\00E7\00E3o v\00E1lida.';
+comment on column public.ativos.preco_medio is U&'Pre\00E7o m\00E9dio de compra em REAIS (n\00E3o em centavos), como o resto do app.';
+
 -- ───────────────── DEFAULT usuario_id = auth.uid() (dono da sessão) ──────────
 -- O app omite `usuario_id` no insert (campo gerado). O RLS só verifica, não
 -- preenche — sem este default, todo insert violaria a policy (42501).
@@ -240,6 +268,7 @@ alter table public.conversas  alter column usuario_id set default auth.uid();
 alter table public.mensagens  alter column usuario_id set default auth.uid();
 alter table public.fatos_usuario alter column usuario_id set default auth.uid();
 alter table public.consultor_insights alter column usuario_id set default auth.uid();
+alter table public.ativos     alter column usuario_id set default auth.uid();
 
 -- ──────────────────────────────── ÍNDICES ───────────────────────────────────
 create index if not exists idx_contas_usuario         on public.contas (usuario_id);
@@ -266,6 +295,11 @@ create index if not exists idx_fatos_usuario      on public.fatos_usuario (usuar
 create unique index if not exists uq_consultor_insights_usuario_dia on public.consultor_insights (usuario_id, mostrado_dia);
 create index if not exists idx_consultor_insights_chave on public.consultor_insights (usuario_id, chave, mostrado_dia desc);
 
+-- Investimentos: listagem do dono na ordem de entrada + agrupamento por classe
+-- (a cotação é buscada em lote, brapi p/ acao+fii e CoinGecko p/ cripto).
+create index if not exists idx_ativos_usuario        on public.ativos (usuario_id, criado_em);
+create index if not exists idx_ativos_usuario_classe on public.ativos (usuario_id, classe);
+
 -- ─────────────────────── TRIGGER: atualizado_em = now() ──────────────────────
 create or replace function public.set_atualizado_em()
 returns trigger
@@ -281,7 +315,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['perfis', 'contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens', 'fatos_usuario', 'consultor_insights']
+  foreach t in array array['perfis', 'contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens', 'fatos_usuario', 'consultor_insights', 'ativos']
   loop
     execute format('drop trigger if exists trg_atualizado_em on public.%I;', t);
     execute format(
@@ -439,6 +473,7 @@ alter table public.conversas  enable row level security;
 alter table public.mensagens  enable row level security;
 alter table public.fatos_usuario enable row level security;
 alter table public.consultor_insights enable row level security;
+alter table public.ativos     enable row level security;
 
 -- perfis (id = auth.uid())
 drop policy if exists perfis_select on public.perfis;
@@ -453,7 +488,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens', 'fatos_usuario', 'consultor_insights']
+  foreach t in array array['contas', 'categorias', 'transacoes', 'orcamentos', 'metas', 'aportes', 'conversas', 'mensagens', 'fatos_usuario', 'consultor_insights', 'ativos']
   loop
     execute format('drop policy if exists %I_select on public.%I;', t, t);
     execute format('create policy %I_select on public.%I for select using (usuario_id = auth.uid());', t, t);

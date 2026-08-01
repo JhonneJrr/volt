@@ -16,9 +16,9 @@ O jeito mais direto (sem CLI): **SQL Editor do dashboard**.
 2. Cole o conteúdo INTEIRO de [`schema.sql`](./schema.sql).
 3. **Run**. O script é idempotente na medida do possível — pode reaplicar sem quebrar.
 4. Confira em **Table Editor** que as tabelas do `schema.sql` apareceram
-   (hoje 11: `perfis`, `contas`, `categorias`, `transacoes`, `orcamentos`,
+   (hoje 12: `perfis`, `contas`, `categorias`, `transacoes`, `orcamentos`,
    `metas`, `aportes`, `conversas`, `mensagens`, `fatos_usuario`,
-   `consultor_insights`) e em **Authentication → Policies** que o RLS está
+   `consultor_insights`, `ativos`) e em **Authentication → Policies** que o RLS está
    `Enabled` em todas.
 
 > `schema.sql` é a consolidação das migrations de [`migrations/`](./migrations).
@@ -60,6 +60,9 @@ gatilho `on_auth_user_created` deve criar automaticamente:
 | `0014_fatos_usuario.sql`    | Tabela `fatos_usuario`: memória de longo prazo do Consultor (fatos pessoais duráveis injetados no contexto do modelo), com RLS e trigger de `atualizado_em`. |
 | `0015_consultor_proatividade.sql` | Tabela `consultor_insights`: log dos insights proativos mostrados, com índice único `(usuario_id, mostrado_dia)` que trava a cadência de **1/dia** e índice de cooldown por `chave`. Fora do realtime. |
 | `0016_fase19_fk_composta_deny_default.sql` | **Fase 19**: `UNIQUE (usuario_id, id)` nas tabelas-mãe + **FKs compostas** `(usuario_id, fk) → mãe(usuario_id, id)` (impede referenciar conta/categoria/meta/conversa de outro dono) e **deny-by-default** de privilégios — `REVOKE ALL` de `anon` e `authenticated`, regrant só de DML ao `authenticated`, inclusive via `alter default privileges` para tabelas futuras. |
+| `0017_status_meta_reconciliado.sql` | `metas.status` passa a ser **derivado por gatilho** (o cliente só escreve `status_manual`), com backfill e guardas de NaN/overflow. Provada no PGlite por `app/tests/migration-0017.spec.ts`. |
+| `0018_acentos_seed_signup.sql` | Conserta os **acentos** das categorias semeadas: `handle_new_user()` reescrita com escape Unicode (`U&'Alimenta\00E7\00E3o'`) + reparo das linhas já existentes. Provada por `app/tests/migration-0018.spec.ts`. |
+| `0019_investimentos.sql` | **Fase 7b**: enum `classe_ativo` (`acao`/`fii`/`cripto`) + tabela `ativos` (posição, não histórico: `quantidade` fracionária `numeric(18,8)` para cripto, `preco_medio` em reais). `unique (usuario_id, ticker)`, `UNIQUE (usuario_id, id)` da Fase 19, índices, RLS deny-by-default com as 4 policies e trigger de `atualizado_em`. Provada por `app/tests/migration-0019.spec.ts`. |
 
 ## Configuração de Auth (não versionada em SQL)
 
