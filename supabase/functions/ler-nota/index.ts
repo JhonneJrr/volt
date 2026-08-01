@@ -4,10 +4,28 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders, json, respostaPreflight } from '../_shared/cors.ts';
 
-const MODELO = 'gemini-3.6-flash'; // visão melhor que o lite; 1 req por foto
+// `gemini-3.5-flash-lite`: lê nota fiscal com a MESMA precisão do 3.6-flash
+// (provado com nota sintética: total, itens e data corretos), e tem cota grátis
+// bem maior. O 3.6-flash tem free_tier_requests limit=20 e estourava com
+// "Muitas leituras" já no 1º envio quando a cota do minuto estava depletada.
+const MODELO = 'gemini-3.5-flash-lite';
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const MAX_BASE64 = 1_500_000; // ~1,1 MB de imagem — o cliente comprime antes
 const TIMEOUT_MS = 25_000;
+const MAX_TENTATIVAS = 3; // o 429 do tier grátis se recupera em <1s (RetryInfo)
+
+const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Extrai o atraso sugerido pelo servidor no corpo do 429; senão, backoff fixo. */
+function atrasoDoRetry(corpo: string, tentativa: number): number {
+  const m = corpo.match(/retry(?:Delay)?["\s:]*(?:in\s*)?([\d.]+)\s*(ms|s)?/i);
+  if (m) {
+    const n = parseFloat(m[1]);
+    const ms = m[2] === 's' ? n * 1000 : m[2] === 'ms' ? n : n < 100 ? n * 1000 : n;
+    return Math.min(Math.max(ms, 300), 4000);
+  }
+  return Math.min(800 * 2 ** (tentativa - 1), 4000); // 800ms, 1,6s, 3,2s
+}
 
 function prompt(categorias: string[]): string {
   const lista = categorias.slice(0, 40).join(', ') || '(nenhuma)';
@@ -52,33 +70,48 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ erro: 'Imagem grande demais. Tente de novo.' }, 413);
   const categorias = (corpo.categorias ?? []).filter((c) => typeof c === 'string');
 
+  const requisicao = JSON.stringify({
+    model: MODELO,
+    max_tokens: 1200,
+    temperature: 0,
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: prompt(categorias) },
+        { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } },
+      ],
+    }],
+  });
+
+  // O tier grátis do Gemini estoura por rajada e se recupera em <1s (o próprio
+  // 429 traz o RetryInfo). Em vez de devolver "Muitas leituras" no 1º tropeço,
+  // esperamos o atraso sugerido e tentamos de novo — o usuário só sente ~1s a
+  // mais. O teto total (3 tentativas) cabe folgado no TIMEOUT_MS da plataforma.
   let resp: Response;
-  try {
-    resp = await fetch(ENDPOINT, {
-      method: 'POST',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: MODELO,
-        max_tokens: 1200,
-        temperature: 0,
-        messages: [{
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt(categorias) },
-            { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } },
-          ],
-        }],
-      }),
-    });
-  } catch {
-    return json({ erro: 'A leitura demorou demais. Tente de novo.' }, 504);
-  }
-  if (resp.status === 429)
-    return json({ erro: 'Muitas leituras em pouco tempo. Espere alguns segundos.' }, 429);
-  if (!resp.ok) {
-    console.error('Falha na API do modelo (ler-nota)', resp.status, await resp.text().catch(() => ''));
-    return json({ erro: 'Não consegui ler agora. Tente de novo em instantes.' }, 502);
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      resp = await fetch(ENDPOINT, {
+        method: 'POST',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: requisicao,
+      });
+    } catch {
+      return json({ erro: 'A leitura demorou demais. Tente de novo.' }, 504);
+    }
+
+    if (resp.status === 429 && tentativa < MAX_TENTATIVAS) {
+      const corpo = await resp.text().catch(() => '');
+      await dormir(atrasoDoRetry(corpo, tentativa));
+      continue;
+    }
+    if (resp.status === 429)
+      return json({ erro: 'Muitas leituras em pouco tempo. Espere alguns segundos.' }, 429);
+    if (!resp.ok) {
+      console.error('Falha na API do modelo (ler-nota)', resp.status, await resp.text().catch(() => ''));
+      return json({ erro: 'Não consegui ler agora. Tente de novo em instantes.' }, 502);
+    }
+    break;
   }
 
   const dados = await resp.json();
