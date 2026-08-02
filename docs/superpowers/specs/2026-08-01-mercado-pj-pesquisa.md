@@ -96,11 +96,36 @@ Ou seja: **o OCR de nota do Volt não é um diferencial — é paridade.** Em 20
 é o que o líder de mercado entrega. Isso não é má notícia (valida a direção e
 mostra que o Volt não está atrasado), mas não sustenta uma proposta sozinho.
 
-O que **não** apareceu em nenhum concorrente: um **consultor conversacional sobre
-os próprios dados, com tool-calling** — que responde *"posso pagar o 13º sem
-apertar o caixa de janeiro?"* consultando o banco de verdade. A IA deles é de
-**captura e automação**; a do Volt é de **conselho**. Essa distinção segue aberta,
-e é o diferencial real.
+**CORREÇÃO (01/08/2026, noite).** A primeira versão desta seção afirmava que
+nenhum concorrente tinha consultor conversacional. **Isso era falso.** A pesquisa
+a fundo da área encontrou dois:
+
+- **Omie** — anunciou em 05/06/2025 operar o ERP pelo WhatsApp, respondendo
+  perguntas como *"qual o fluxo de caixa de hoje?"*.
+- **Bling** — lançou em julho/2026 um assistente que a própria central de ajuda
+  chama de *"chat conversacional poderoso que utiliza uma LLM"*.
+
+Fora do Brasil, chat sobre os próprios dados virou padrão em 2025–2026 (Xero,
+Sage, Digits, Mercury, Brex, Intuit). **Conta Azul, Nibo e Granatum seguem só na
+captura** — essa parte se confirma.
+
+O que resta genuinamente em aberto é mais estreito e mais defensável:
+
+1. **O portão de confirmação.** A documentação do assistente do Bling descreve
+   até emissão de NF-e e **não menciona etapa de aprovação**. O padrão observado:
+   o portão está correlacionado com o *público* (quem vende para contador
+   documenta; quem vende para o dono sozinho, não), não com o risco.
+2. **A metade de trás do portão.** "Propõe → confirma" já é marca registrada do
+   Xero (*Accountable Intelligence™*). Ninguém **persiste a proposta recusada**
+   com a ferramenta que a gerou e o dado que ela leu.
+3. **O isolamento estrutural.** A Sage tirou o Copilot do ar em jan/2025 por
+   vazar faturas entre clientes, e o incidente do Supabase MCP (jul/2025) vazou
+   dados apesar do RLS porque o agente rodava com `service_role`. O Volt chama
+   com o **JWT do usuário**, nunca `service_role` — a defesa é estrutural, não
+   política de prompt. Falta cortar a terceira perna: o balão de chat não pode
+   renderizar imagem remota nem link arbitrário.
+
+Detalhes em [[11-ia-financeira-para-empresa]] no vault.
 
 ---
 
@@ -243,7 +268,8 @@ todos na saída** — e as duas pontas estão separadas por três campos no meio
 | Saída | Quem tem |
 |---|---|
 | Saldo, extrato, gráficos | os dois |
-| Consultor que conversa · insight proativo | **só nós** |
+| Insight proativo diário | **só nós** |
+| Consultor que conversa | ~~só nós~~ — **Omie e Bling também têm** (ver correção na seção 4). O que resta nosso é o **portão de confirmação** e o isolamento por JWT |
 | Posição (quem me deve / a quem devo) · fluxo projetado · DRE · margem por centro de custo · export p/ contador | **só eles** |
 
 A saída mais valiosa que as duas datas liberam **não é o DRE** — é o Consultor
