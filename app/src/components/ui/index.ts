@@ -9,6 +9,8 @@ export type { InputProps } from './Input';
 export { InputMoeda } from './InputMoeda';
 export type { InputMoedaProps } from './InputMoeda';
 
+export { LinhaDagua } from './LinhaDagua';
+
 export { Badge } from './Badge';
 export type { BadgeProps, BadgeVariant } from './Badge';
 

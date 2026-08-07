@@ -2,7 +2,7 @@
 tipo: plano
 fase: "Empresa 1 — login novo, cadastro PF/PJ e tenancy"
 spec: docs/superpowers/specs/2026-08-06-login-empresa-design.md
-status: PAUSADO pelo dono em 2026-08-06 (noite) — ponto de parada seguro; ver "Estado da execução" abaixo
+status: CÓDIGO COMPLETO em 2026-08-07 — falta publicar (bloqueado por token); ver "Estado da execução"
 auditoria: 34 achados (6 críticos) incorporados em 2026-08-06 antes de T0 — v2 deste plano
 data: 2026-08-06
 projeto: volt
@@ -11,7 +11,28 @@ tags: [volt, plano, empresa, login, tenancy]
 
 # Plano — Empresa 1 (v2, pós-auditoria adversarial)
 
-## Estado da execução em 2026-08-06 (ponto de parada)
+## Estado da execução em 2026-08-07 (atual)
+
+**Todas as tarefas T0–T10 estão implementadas e verdes** (406 passed / 2 skipped,
+lint com o baseline exato de 34 warnings e zero `jsx-a11y`, build strict).
+
+**Em produção:** migrations **0020–0025 aplicadas e verificadas**, cada uma com
+backup, ensaio a seco, transação e releitura em conexão nova
+(`Documents\volt-backups\2026-08-06\` e `2026-08-07-pre-0024\`). Frontend da T6
+publicado no commit `154b439` (já em `origin/master`).
+
+**Pronto e NÃO publicado** (commit local, sem push): T6b (`consultor-ia` por
+espaço), T7 (onboarding), T8 (espaços/convite/membros), T9 (Edge Functions),
+T10 (docs + `schema.sql` regenerado do catálogo de produção).
+
+**Por que não publicar ainda:** o token de Management API está revogado (401),
+então as 3 Edge Functions não subiram — inclusive a `consultor-ia` corrigida.
+Publicar a UI de empresa antes dela abriria exatamente a janela que a auditoria
+mandou fechar (Consultor somando caixa de empresa ao dinheiro pessoal de quem
+tiver 2+ espaços). **Ordem de retomada:** token novo → deploy das 3 functions →
+push → smoke.
+
+## Estado da execução em 2026-08-06 (histórico do ponto de parada)
 
 **Feito e verde (suíte: 282 passed / 2 skipped · lint zero jsx-a11y · build strict):**
 - Auditoria (34 achados, 6 críticos) · T0 (PGlite como `authenticated`) ·

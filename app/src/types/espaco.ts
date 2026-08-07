@@ -27,6 +27,40 @@ export type Espaco = {
 };
 
 /**
+ * Uma linha de `public.espaco_membros` (0022) — quem está dentro de um espaço.
+ *
+ * O app só faz DELETE nesta tabela (remover membro), e só o dono consegue:
+ * a policy `espaco_membros_delete` exige `espaco_id in (espacos_meus_como_dono())`
+ * **e** `papel <> 'dono'`, então ninguém remove o dono — nem ele a si mesmo.
+ * INSERT não existe pela tabela: quem cria membro é `aceitar_convite`.
+ */
+export type EspacoMembro = {
+  espaco_id: UUID;
+  usuario_id: UUID;
+  papel: PapelEspaco;
+  criado_em: DataHoraISO;
+};
+
+/**
+ * O que a RPC `membros_do_espaco(p_espaco)` devolve — EXATAMENTE quatro colunas.
+ *
+ * Esta forma não é um recorte de conveniência: é a superfície inteira que o
+ * banco expõe de propósito. A alternativa óbvia (uma policy em `perfis` deixando
+ * colegas lerem a linha uns dos outros) exporia `cpf`, `data_nascimento` e
+ * `email_login` de todo mundo do espaço — o vazamento que a emenda #15 da
+ * auditoria barrou. Por isso a tela de membros NUNCA consulta `perfis`.
+ *
+ * `nome` é nulável e isso acontece de verdade: informar o nome é opcional no
+ * onboarding, e todo perfil criado pelo app nasce com `nome` NULL.
+ */
+export type MembroDoEspaco = {
+  usuario_id: UUID;
+  nome: string | null;
+  avatar_url: string | null;
+  papel: PapelEspaco;
+};
+
+/**
  * Atualização de espaço pela tela: só `nome` e `razao_social`. Não é
  * documentação — é o grant por COLUNA da 0022 (`grant update (nome,
  * razao_social)`), que existe para o dono não conseguir virar `pessoal` para

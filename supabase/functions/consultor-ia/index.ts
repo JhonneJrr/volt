@@ -8,11 +8,15 @@
 //
 // REQUEST  (POST, body JSON):
 //   {
-//     "messages": [ { "role": "user" | "assistant", "content": "..." }, ... ]
+//     "messages": [ { "role": "user" | "assistant", "content": "..." }, ... ],
+//     "espaco_id": "uuid",          // OBRIGATÓRIO (ver "ESPAÇO" abaixo)
+//     "conversa_id": "uuid"         // opcional
 //   }
 //   - Histórico da conversa. `role` "system" é ignorado (o system prompt é fixo aqui).
 //   - Header obrigatório: `Authorization: Bearer <JWT do usuário logado>`.
 //     (o supabase-js do app anexa isso automaticamente ao chamar functions.invoke)
+//   - `espaco_id` ausente ou malformado → 400. Chamador que não é membro do
+//     espaço → 403.
 //
 // RESPONSE (JSON, sempre HTTP 200 salvo erro de infra):
 //   {
@@ -35,6 +39,22 @@
 //   - Todas as queries usam o JWT do usuário → o RLS garante que a IA só vê os dados dele.
 //     NUNCA usamos service_role aqui.
 //
+// ── ESPAÇO (migration 0024) ──
+//   Depois da re-chave `usuario_id → espaco_id`, o RLS das SEIS tabelas
+//   financeiras (`contas`, `categorias`, `transacoes`, `orcamentos`, `metas`,
+//   `aportes`) passou a significar "TODOS os meus espaços" — deixou de ser o
+//   `where` e virou só o teto. Sem `.eq('espaco_id', ...)` explícito, o consultor
+//   SOMARIA o caixa da empresa ao bolso pessoal do dono, e um funcionário
+//   convidado receberia o total de tudo que ele alcança. Por isso:
+//     1) `espaco_id` é OBRIGATÓRIO no corpo (400 se faltar/malformado);
+//     2) a associação é validada em `espaco_membros` ANTES de qualquer query de
+//        dado (403 se o chamador não for membro);
+//     3) TODA query às seis tabelas leva `.eq('espaco_id', espacoId)` — o
+//        tripwire `app/tests/consultor-espaco.spec.ts` falha se alguma escapar.
+//   `conversas`, `mensagens`, `fatos_usuario` e `consultor_insights` NÃO foram
+//   re-chaveadas: continuam por `usuario_id` e são PESSOAIS por decisão da spec.
+//   Adicionar `espaco_id` nelas quebra em runtime (Postgres 42703).
+//
 // ── ENV VARS ──
 //   - GEMINI_API_KEY       → chave do Google AI Studio (secret manual). O antigo
 //     GITHUB_MODELS_TOKEN ainda é lido como reserva; o GitHub Models morreu em 2026-07-30.
@@ -44,6 +64,7 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders, json, respostaPreflight } from '../_shared/cors.ts';
+import { ERRO_ESPACO_INVALIDO, ERRO_ESPACO_SEM_ACESSO, lerEspacoId } from './espaco.ts';
 import { calcularProjecaoMeta } from './metas.ts';
 import { calcularSaudeFinanceira, type EntradasSaude } from './saude.ts';
 
@@ -222,7 +243,7 @@ REGRAS INEGOCIÁVEIS:
 - Responda em TEXTO SIMPLES, SEM markdown: não use #, ##, ### (títulos), nem ** (negrito), nem \`crase\`. Para separar pontos, use quebras de linha e, se precisar de lista, travessões "– " no início da linha. A tela exibe o texto cru, então qualquer símbolo de markdown apareceria como lixo na resposta.
 - Se uma ferramenta retornar vazio, diga que não há dados ainda em vez de inventar.
 - Você vê apenas as mensagens recentes da conversa. Se o usuário se referir a algo dito antes que você não tem no contexto, use "buscar_no_historico_antigo" antes de dizer que não lembra. Se ela vier bloqueada, avise que o histórico antigo está desativado e pode ser religado no topo da conversa.
-- Você não tem acesso a dados de outros usuários — só aos de quem está conversando.
+- Você não tem acesso a dados de outros usuários. E enxerga UM espaço por vez: o que a pessoa abriu agora (o bolso pessoal dela ou uma empresa de que ela participa). Se pedirem um total somando outro espaço, diga que só consegue responder sobre o espaço aberto no momento.
 - Para avaliação geral da saúde financeira use calcular_saude_financeira; o parecer usa SOMENTE os números da tool, e componentes em 'ausentes' devem ser citados como não-medíveis (nunca estimados). Se hoje for cedo no mês corrente (poucos dias desde o dia 1), diga isso explicitamente no parecer e cite o mês anterior como referência mais confiável.`;
 }
 
@@ -592,24 +613,35 @@ function escapeLike(termo: string): string {
 // ─────────────────────── Execução das ferramentas (RLS) ──────────────────────
 // Cada função consulta o Postgres com o client autenticado pelo JWT do usuário.
 // As saídas são JSON enxutas: agregamos server-side para não estourar o contexto de 8K.
+//
+// TODAS recebem `espacoId` e o aplicam nas seis tabelas re-chaveadas pela 0024
+// (ver o bloco "ESPAÇO" no topo do arquivo). O RLS é o teto, não o `where`.
 
-async function execConsultarCategorias(sb: SupabaseClient): Promise<ResultadoFerramenta> {
+async function execConsultarCategorias(
+  sb: SupabaseClient,
+  espacoId: string,
+): Promise<ResultadoFerramenta> {
   const { data, error } = await sb
     .from('categorias')
     .select('id, nome, tipo, icone')
+    .eq('espaco_id', espacoId)
     .eq('arquivada', false)
     .order('nome', { ascending: true });
   if (error) throw error;
   return { resultado: { categorias: data ?? [] } };
 }
 
-async function execConsultarSaldo(sb: SupabaseClient): Promise<ResultadoFerramenta> {
+async function execConsultarSaldo(
+  sb: SupabaseClient,
+  espacoId: string,
+): Promise<ResultadoFerramenta> {
   const [{ data: contas, error: e1 }, { data: txs, error: e2 }] = await Promise.all([
     sb
       .from('contas')
       .select('id, nome, tipo, saldo_inicial, incluir_no_saldo_geral')
+      .eq('espaco_id', espacoId)
       .eq('arquivada', false),
-    sb.from('transacoes').select('conta_id, valor, tipo').eq('efetivada', true),
+    sb.from('transacoes').select('conta_id, valor, tipo').eq('espaco_id', espacoId).eq('efetivada', true),
   ]);
   if (e1) throw e1;
   if (e2) throw e2;
@@ -632,10 +664,11 @@ async function execConsultarSaldo(sb: SupabaseClient): Promise<ResultadoFerramen
 
 async function execConsultarTransacoes(
   sb: SupabaseClient,
+  espacoId: string,
   args: { mes?: string; categoria_nome?: string; tipo?: string },
 ): Promise<ResultadoFerramenta> {
   // Mapa id→nome de categoria para enriquecer e para resolver o filtro por nome.
-  const { data: cats, error: eCat } = await sb.from('categorias').select('id, nome');
+  const { data: cats, error: eCat } = await sb.from('categorias').select('id, nome').eq('espaco_id', espacoId);
   if (eCat) throw eCat;
   const nomePorId = new Map((cats ?? []).map((c) => [c.id, c.nome as string]));
 
@@ -657,6 +690,7 @@ async function execConsultarTransacoes(
   let q = sb
     .from('transacoes')
     .select('valor, tipo, descricao, data, categoria_id')
+    .eq('espaco_id', espacoId)
     .eq('efetivada', true)
     .order('data', { ascending: false });
 
@@ -706,6 +740,7 @@ async function execConsultarTransacoes(
 
 async function execConsultarOrcamentos(
   sb: SupabaseClient,
+  espacoId: string,
   args: { mes?: string },
 ): Promise<ResultadoFerramenta> {
   if (!args.mes) return { resultado: { erro: 'Informe o mês (AAAA-MM).' } };
@@ -714,11 +749,16 @@ async function execConsultarOrcamentos(
 
   const [{ data: orcs, error: e1 }, { data: cats, error: e2 }, { data: txs, error: e3 }] =
     await Promise.all([
-      sb.from('orcamentos').select('categoria_id, limite').eq('mes_referencia', args.mes),
-      sb.from('categorias').select('id, nome'),
+      sb
+        .from('orcamentos')
+        .select('categoria_id, limite')
+        .eq('espaco_id', espacoId)
+        .eq('mes_referencia', args.mes),
+      sb.from('categorias').select('id, nome').eq('espaco_id', espacoId),
       sb
         .from('transacoes')
         .select('categoria_id, valor')
+        .eq('espaco_id', espacoId)
         .eq('tipo', 'saida')
         .eq('efetivada', true)
         .gte('data', lim.inicio)
@@ -751,10 +791,13 @@ async function execConsultarOrcamentos(
   return { resultado: { mes: args.mes, orcamentos: linhas } };
 }
 
-async function execConsultarMetas(sb: SupabaseClient): Promise<ResultadoFerramenta> {
+async function execConsultarMetas(
+  sb: SupabaseClient,
+  espacoId: string,
+): Promise<ResultadoFerramenta> {
   const [{ data: metas, error: e1 }, { data: aportes, error: e2 }] = await Promise.all([
-    sb.from('metas').select('id, nome, valor_alvo, prazo, status'),
-    sb.from('aportes').select('meta_id, valor'),
+    sb.from('metas').select('id, nome, valor_alvo, prazo, status').eq('espaco_id', espacoId),
+    sb.from('aportes').select('meta_id, valor').eq('espaco_id', espacoId),
   ]);
   if (e1) throw e1;
   if (e2) throw e2;
@@ -784,12 +827,16 @@ async function execConsultarMetas(sb: SupabaseClient): Promise<ResultadoFerramen
 /** Resolve uma meta pelo nome (normalizado). */
 async function resolverMeta(
   sb: SupabaseClient,
+  espacoId: string,
   metaNome: string,
 ): Promise<
   | { id: string; nome: string; valor_alvo: number; prazo: string | null; status: StatusMeta }
   | { erro: string; disponiveis: string[] }
 > {
-  const { data: metas, error } = await sb.from('metas').select('id, nome, valor_alvo, prazo, status');
+  const { data: metas, error } = await sb
+    .from('metas')
+    .select('id, nome, valor_alvo, prazo, status')
+    .eq('espaco_id', espacoId);
   if (error) throw error;
   const alvo = normalizar(metaNome);
   const achou = (metas ?? []).find((m) => normalizar(m.nome) === alvo);
@@ -805,9 +852,10 @@ async function resolverMeta(
 
 async function execConsultarAportes(
   sb: SupabaseClient,
+  espacoId: string,
   args: { meta_nome?: string },
 ): Promise<ResultadoFerramenta> {
-  const { data: metas, error: eMetas } = await sb.from('metas').select('id, nome');
+  const { data: metas, error: eMetas } = await sb.from('metas').select('id, nome').eq('espaco_id', espacoId);
   if (eMetas) throw eMetas;
   const nomePorId = new Map((metas ?? []).map((m) => [m.id, m.nome as string]));
 
@@ -821,7 +869,11 @@ async function execConsultarAportes(
     metaId = achou.id;
   }
 
-  let q = sb.from('aportes').select('meta_id, valor, data, observacao').order('data', { ascending: false });
+  let q = sb
+    .from('aportes')
+    .select('meta_id, valor, data, observacao')
+    .eq('espaco_id', espacoId)
+    .order('data', { ascending: false });
   if (metaId) q = q.eq('meta_id', metaId);
   const { data: aportes, error } = await q;
   if (error) throw error;
@@ -847,14 +899,19 @@ async function execConsultarAportes(
 
 async function execCalcularProjecaoMeta(
   sb: SupabaseClient,
+  espacoId: string,
   args: { meta_nome?: string },
   hoje: string,
 ): Promise<ResultadoFerramenta> {
   if (!args.meta_nome) return { resultado: { erro: 'Informe o nome da meta.' } };
-  const meta = await resolverMeta(sb, args.meta_nome);
+  const meta = await resolverMeta(sb, espacoId, args.meta_nome);
   if ('erro' in meta) return { resultado: { erro: meta.erro, metas_disponiveis: meta.disponiveis } };
 
-  const { data: aportes, error } = await sb.from('aportes').select('valor, data').eq('meta_id', meta.id);
+  const { data: aportes, error } = await sb
+    .from('aportes')
+    .select('valor, data')
+    .eq('espaco_id', espacoId)
+    .eq('meta_id', meta.id);
   if (error) throw error;
 
   const proj = calcularProjecaoMeta(
@@ -886,6 +943,7 @@ async function execCalcularProjecaoMeta(
 
 async function execProporTransacao(
   sb: SupabaseClient,
+  espacoId: string,
   args: { tipo?: string; valor?: number; descricao?: string; categoria_nome?: string; data?: string },
   hoje: string,
 ): Promise<ResultadoFerramenta> {
@@ -901,7 +959,11 @@ async function execProporTransacao(
   const descricao = (args.descricao ?? '').trim();
 
   // Resolve categoria (opcional, mas se informada precisa existir).
-  const { data: cats, error: eCat } = await sb.from('categorias').select('id, nome, tipo').eq('arquivada', false);
+  const { data: cats, error: eCat } = await sb
+    .from('categorias')
+    .select('id, nome, tipo')
+    .eq('espaco_id', espacoId)
+    .eq('arquivada', false);
   if (eCat) throw eCat;
 
   let categoria: { id: string; nome: string } | null = null;
@@ -923,6 +985,7 @@ async function execProporTransacao(
   const { data: contas, error: eConta } = await sb
     .from('contas')
     .select('id, nome')
+    .eq('espaco_id', espacoId)
     .eq('arquivada', false)
     .order('criado_em', { ascending: true })
     .limit(1);
@@ -962,6 +1025,7 @@ async function execProporTransacao(
 
 async function execProporAporte(
   sb: SupabaseClient,
+  espacoId: string,
   args: { meta_nome?: string; valor?: number; data?: string; observacao?: string },
   hoje: string,
 ): Promise<ResultadoFerramenta> {
@@ -969,7 +1033,7 @@ async function execProporAporte(
   const valor = Number(args.valor);
   if (!Number.isFinite(valor) || valor <= 0) return { resultado: { erro: 'valor deve ser um número positivo.' } };
 
-  const meta = await resolverMeta(sb, args.meta_nome);
+  const meta = await resolverMeta(sb, espacoId, args.meta_nome);
   if ('erro' in meta) return { resultado: { erro: meta.erro, metas_disponiveis: meta.disponiveis } };
 
   const data = args.data && /^\d{4}-\d{2}-\d{2}$/.test(args.data) ? args.data : hoje;
@@ -984,6 +1048,7 @@ async function execProporAporte(
 
 async function execProporMeta(
   sb: SupabaseClient,
+  espacoId: string,
   args: { nome?: string; valor_alvo?: number; prazo?: string },
 ): Promise<ResultadoFerramenta> {
   const nome = (args.nome ?? '').trim();
@@ -993,7 +1058,7 @@ async function execProporMeta(
   const prazo = args.prazo && /^\d{4}-\d{2}-\d{2}$/.test(args.prazo) ? args.prazo : null;
 
   // Avisa (sem bloquear) se já existe meta com o mesmo nome — o usuário decide.
-  const { data: metas, error } = await sb.from('metas').select('nome');
+  const { data: metas, error } = await sb.from('metas').select('nome').eq('espaco_id', espacoId);
   if (error) throw error;
   const jaExiste = (metas ?? []).some((m) => normalizar(m.nome) === normalizar(nome));
 
@@ -1012,6 +1077,7 @@ async function execProporMeta(
 
 async function execProporAjusteMeta(
   sb: SupabaseClient,
+  espacoId: string,
   args: {
     meta_nome?: string;
     novo_nome?: string;
@@ -1021,7 +1087,7 @@ async function execProporAjusteMeta(
   },
 ): Promise<ResultadoFerramenta> {
   if (!args.meta_nome) return { resultado: { erro: 'Informe o nome da meta a ajustar.' } };
-  const meta = await resolverMeta(sb, args.meta_nome);
+  const meta = await resolverMeta(sb, espacoId, args.meta_nome);
   if ('erro' in meta) return { resultado: { erro: meta.erro, metas_disponiveis: meta.disponiveis } };
 
   const alteracoes: Partial<CamposMeta> = {};
@@ -1075,9 +1141,14 @@ async function execProporAjusteMeta(
 /** Resolve uma conta (não arquivada) pelo nome normalizado. */
 async function resolverConta(
   sb: SupabaseClient,
+  espacoId: string,
   contaNome: string,
 ): Promise<{ id: string; nome: string } | { erro: string; disponiveis: string[] }> {
-  const { data: contas, error } = await sb.from('contas').select('id, nome').eq('arquivada', false);
+  const { data: contas, error } = await sb
+    .from('contas')
+    .select('id, nome')
+    .eq('espaco_id', espacoId)
+    .eq('arquivada', false);
   if (error) throw error;
   const alvo = normalizar(contaNome);
   const achou = (contas ?? []).find((c) => normalizar(c.nome) === alvo);
@@ -1088,9 +1159,14 @@ async function resolverConta(
 /** Resolve uma categoria (não arquivada) pelo nome normalizado. */
 async function resolverCategoria(
   sb: SupabaseClient,
+  espacoId: string,
   categoriaNome: string,
 ): Promise<{ id: string; nome: string } | { erro: string; disponiveis: string[] }> {
-  const { data: cats, error } = await sb.from('categorias').select('id, nome').eq('arquivada', false);
+  const { data: cats, error } = await sb
+    .from('categorias')
+    .select('id, nome')
+    .eq('espaco_id', espacoId)
+    .eq('arquivada', false);
   if (error) throw error;
   const alvo = normalizar(categoriaNome);
   const achou = (cats ?? []).find((c) => normalizar(c.nome) === alvo);
@@ -1100,15 +1176,17 @@ async function resolverCategoria(
 
 async function execBuscarTransacaoCandidata(
   sb: SupabaseClient,
+  espacoId: string,
   args: { termo?: string; valor?: number; mes?: string; tipo?: string; limite?: number },
 ): Promise<ResultadoFerramenta> {
-  const { data: cats, error: eCat } = await sb.from('categorias').select('id, nome');
+  const { data: cats, error: eCat } = await sb.from('categorias').select('id, nome').eq('espaco_id', espacoId);
   if (eCat) throw eCat;
   const nomePorId = new Map((cats ?? []).map((c) => [c.id, c.nome as string]));
 
   let q = sb
     .from('transacoes')
     .select('id, descricao, valor, tipo, data, categoria_id')
+    .eq('espaco_id', espacoId)
     .order('data', { ascending: false });
 
   if (args.mes) {
@@ -1136,19 +1214,20 @@ async function execBuscarTransacaoCandidata(
 }
 
 /** Carrega uma transação por id, com nomes de categoria/conta para exibição. */
-async function carregarTransacao(sb: SupabaseClient, id: string) {
+async function carregarTransacao(sb: SupabaseClient, espacoId: string, id: string) {
   const { data: tx, error } = await sb
     .from('transacoes')
     .select('id, valor, tipo, descricao, data, categoria_id, conta_id')
+    .eq('espaco_id', espacoId)
     .eq('id', id)
     .maybeSingle();
   if (error) throw error;
   if (!tx) return null;
   const [{ data: cat }, { data: conta }] = await Promise.all([
     tx.categoria_id
-      ? sb.from('categorias').select('nome').eq('id', tx.categoria_id).maybeSingle()
+      ? sb.from('categorias').select('nome').eq('espaco_id', espacoId).eq('id', tx.categoria_id).maybeSingle()
       : Promise.resolve({ data: null }),
-    sb.from('contas').select('nome').eq('id', tx.conta_id).maybeSingle(),
+    sb.from('contas').select('nome').eq('espaco_id', espacoId).eq('id', tx.conta_id).maybeSingle(),
   ]);
   return {
     ...tx,
@@ -1160,6 +1239,7 @@ async function carregarTransacao(sb: SupabaseClient, id: string) {
 
 async function execProporEdicaoTransacao(
   sb: SupabaseClient,
+  espacoId: string,
   args: {
     transacao_id?: string;
     novo_valor?: number;
@@ -1171,7 +1251,7 @@ async function execProporEdicaoTransacao(
   },
 ): Promise<ResultadoFerramenta> {
   if (!args.transacao_id) return { resultado: { erro: 'Informe o transacao_id (use buscar_transacao_candidata).' } };
-  const tx = await carregarTransacao(sb, args.transacao_id);
+  const tx = await carregarTransacao(sb, espacoId, args.transacao_id);
   if (!tx) return { resultado: { erro: 'Transação não encontrada. Busque de novo com buscar_transacao_candidata.' } };
 
   const alteracoes: Partial<CamposEdicaoTx> = {};
@@ -1195,7 +1275,7 @@ async function execProporEdicaoTransacao(
     if (args.novo_tipo !== tx.tipo) alteracoes.tipo = args.novo_tipo;
   }
   if (args.nova_categoria_nome !== undefined && args.nova_categoria_nome.trim()) {
-    const cat = await resolverCategoria(sb, args.nova_categoria_nome);
+    const cat = await resolverCategoria(sb, espacoId, args.nova_categoria_nome);
     if ('erro' in cat) return { resultado: { erro: cat.erro, categorias_disponiveis: cat.disponiveis } };
     if (cat.id !== tx.categoria_id) {
       alteracoes.categoria_id = cat.id;
@@ -1203,7 +1283,7 @@ async function execProporEdicaoTransacao(
     }
   }
   if (args.nova_conta_nome !== undefined && args.nova_conta_nome.trim()) {
-    const conta = await resolverConta(sb, args.nova_conta_nome);
+    const conta = await resolverConta(sb, espacoId, args.nova_conta_nome);
     if ('erro' in conta) return { resultado: { erro: conta.erro, contas_disponiveis: conta.disponiveis } };
     if (conta.id !== tx.conta_id) {
       alteracoes.conta_id = conta.id;
@@ -1242,10 +1322,11 @@ async function execProporEdicaoTransacao(
 
 async function execProporExclusaoTransacao(
   sb: SupabaseClient,
+  espacoId: string,
   args: { transacao_id?: string },
 ): Promise<ResultadoFerramenta> {
   if (!args.transacao_id) return { resultado: { erro: 'Informe o transacao_id (use buscar_transacao_candidata).' } };
-  const tx = await carregarTransacao(sb, args.transacao_id);
+  const tx = await carregarTransacao(sb, espacoId, args.transacao_id);
   if (!tx) return { resultado: { erro: 'Transação não encontrada. Busque de novo com buscar_transacao_candidata.' } };
 
   const dados: PropostaExclusaoTransacao = {
@@ -1264,6 +1345,7 @@ async function execProporExclusaoTransacao(
 
 async function execProporOrcamento(
   sb: SupabaseClient,
+  espacoId: string,
   args: { categoria_nome?: string; limite?: number; mes?: string },
   hoje: string,
 ): Promise<ResultadoFerramenta> {
@@ -1272,13 +1354,14 @@ async function execProporOrcamento(
   if (!Number.isFinite(limite) || limite <= 0) return { resultado: { erro: 'limite deve ser um número positivo.' } };
   const mes = args.mes && /^\d{4}-\d{2}$/.test(args.mes) ? args.mes : hoje.slice(0, 7);
 
-  const cat = await resolverCategoria(sb, args.categoria_nome);
+  const cat = await resolverCategoria(sb, espacoId, args.categoria_nome);
   if ('erro' in cat) return { resultado: { erro: cat.erro, categorias_disponiveis: cat.disponiveis } };
 
   // Detecta orçamento existente (categoria + mês) → ajuste em vez de criação.
   const { data: existente, error } = await sb
     .from('orcamentos')
     .select('id, limite')
+    .eq('espaco_id', espacoId)
     .eq('categoria_id', cat.id)
     .eq('mes_referencia', mes)
     .maybeSingle();
@@ -1377,6 +1460,7 @@ async function execEsquecerFato(
 
 async function execSimularCenario(
   sb: SupabaseClient,
+  espacoId: string,
   args: { salario_mensal?: number; ate_mes?: string; gasto_mensal_estimado?: number; meta_nome?: string },
   hoje: string,
 ): Promise<ResultadoFerramenta> {
@@ -1398,6 +1482,7 @@ async function execSimularCenario(
     const { data: txs, error } = await sb
       .from('transacoes')
       .select('valor')
+      .eq('espaco_id', espacoId)
       .eq('tipo', 'saida')
       .eq('efetivada', true)
       .gte('data', inicio);
@@ -1421,12 +1506,16 @@ async function execSimularCenario(
   };
 
   if (args.meta_nome) {
-    const meta = await resolverMeta(sb, args.meta_nome);
+    const meta = await resolverMeta(sb, espacoId, args.meta_nome);
     if ('erro' in meta) {
       resultado.meta_erro = meta.erro;
       resultado.metas_disponiveis = meta.disponiveis;
     } else {
-      const { data: aportes, error } = await sb.from('aportes').select('valor').eq('meta_id', meta.id);
+      const { data: aportes, error } = await sb
+        .from('aportes')
+        .select('valor')
+        .eq('espaco_id', espacoId)
+        .eq('meta_id', meta.id);
       if (error) throw error;
       const atual = (aportes ?? []).reduce((s, a) => s + Number(a.valor), 0);
       const restante = Math.max(meta.valor_alvo - atual, 0);
@@ -1517,7 +1606,11 @@ async function execBuscarHistorico(
  * vizinho no futuro virar `undefined`, isso vira erro explícito aqui em vez de
  * um `NaN` que a fórmula transformaria silenciosamente em "nota crítica".
  */
-async function execCalcularSaudeFinanceira(sb: SupabaseClient, hoje: string): Promise<ResultadoFerramenta> {
+async function execCalcularSaudeFinanceira(
+  sb: SupabaseClient,
+  espacoId: string,
+  hoje: string,
+): Promise<ResultadoFerramenta> {
   const mesCorrente = hoje.slice(0, 7);
 
   // 3 meses COMPLETOS anteriores ao corrente: gte (mesCorrente-3)-01, lt mesCorrente-01.
@@ -1529,13 +1622,14 @@ async function execCalcularSaudeFinanceira(sb: SupabaseClient, hoje: string): Pr
   const fim3m = `${mesCorrente}-01`;
 
   const [saldoR, mesR, orcR, metasR, txs3m] = await Promise.all([
-    execConsultarSaldo(sb),
-    execConsultarTransacoes(sb, { mes: mesCorrente }),
-    execConsultarOrcamentos(sb, { mes: mesCorrente }),
-    execConsultarMetas(sb),
+    execConsultarSaldo(sb, espacoId),
+    execConsultarTransacoes(sb, espacoId, { mes: mesCorrente }),
+    execConsultarOrcamentos(sb, espacoId, { mes: mesCorrente }),
+    execConsultarMetas(sb, espacoId),
     sb
       .from('transacoes')
       .select('valor')
+      .eq('espaco_id', espacoId)
       .eq('tipo', 'saida')
       .eq('efetivada', true)
       .gte('data', inicio3m)
@@ -1594,50 +1688,54 @@ async function executarFerramenta(
   nome: string,
   args: Record<string, unknown>,
   sb: SupabaseClient,
+  espacoId: string,
   hoje: string,
   conversaId: string | null,
 ): Promise<ResultadoFerramenta> {
   switch (nome) {
     case 'consultar_categorias':
-      return execConsultarCategorias(sb);
+      return execConsultarCategorias(sb, espacoId);
     case 'consultar_saldo':
-      return execConsultarSaldo(sb);
+      return execConsultarSaldo(sb, espacoId);
     case 'consultar_transacoes':
-      return execConsultarTransacoes(sb, args);
+      return execConsultarTransacoes(sb, espacoId, args);
     case 'consultar_orcamentos':
-      return execConsultarOrcamentos(sb, args);
+      return execConsultarOrcamentos(sb, espacoId, args);
     case 'consultar_metas':
-      return execConsultarMetas(sb);
+      return execConsultarMetas(sb, espacoId);
     case 'consultar_aportes':
-      return execConsultarAportes(sb, args);
+      return execConsultarAportes(sb, espacoId, args);
     case 'calcular_projecao_meta':
-      return execCalcularProjecaoMeta(sb, args, hoje);
+      return execCalcularProjecaoMeta(sb, espacoId, args, hoje);
     case 'propor_transacao':
-      return execProporTransacao(sb, args, hoje);
+      return execProporTransacao(sb, espacoId, args, hoje);
     case 'propor_aporte':
-      return execProporAporte(sb, args, hoje);
+      return execProporAporte(sb, espacoId, args, hoje);
     case 'propor_meta':
-      return execProporMeta(sb, args);
+      return execProporMeta(sb, espacoId, args);
     case 'propor_ajuste_meta':
-      return execProporAjusteMeta(sb, args);
+      return execProporAjusteMeta(sb, espacoId, args);
     case 'buscar_transacao_candidata':
-      return execBuscarTransacaoCandidata(sb, args);
+      return execBuscarTransacaoCandidata(sb, espacoId, args);
     case 'propor_edicao_transacao':
-      return execProporEdicaoTransacao(sb, args);
+      return execProporEdicaoTransacao(sb, espacoId, args);
     case 'propor_exclusao_transacao':
-      return execProporExclusaoTransacao(sb, args);
+      return execProporExclusaoTransacao(sb, espacoId, args);
     case 'propor_orcamento':
-      return execProporOrcamento(sb, args, hoje);
+      return execProporOrcamento(sb, espacoId, args, hoje);
+    // `lembrar_fato`, `esquecer_fato` e `buscar_no_historico_antigo` NÃO
+    // recebem `espacoId`: `fatos_usuario`, `conversas` e `mensagens` continuam
+    // por `usuario_id` (não foram re-chaveadas pela 0024) e são PESSOAIS.
     case 'lembrar_fato':
       return execLembrarFato(sb, args);
     case 'esquecer_fato':
       return execEsquecerFato(sb, args);
     case 'simular_cenario':
-      return execSimularCenario(sb, args, hoje);
+      return execSimularCenario(sb, espacoId, args, hoje);
     case 'buscar_no_historico_antigo':
       return execBuscarHistorico(sb, args, conversaId);
     case 'calcular_saude_financeira':
-      return execCalcularSaudeFinanceira(sb, hoje);
+      return execCalcularSaudeFinanceira(sb, espacoId, hoje);
     default:
       return { resultado: { erro: `Ferramenta desconhecida: ${nome}` } };
   }
@@ -1699,20 +1797,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // Valida a identidade de verdade: o Bearer precisa ser o JWT de um usuário real
   // (a anon key pública sozinha passa no gateway, mas não tem `sub` → 401 aqui).
-  {
-    const jwt = authHeader.replace(/^Bearer\s+/i, '');
-    const { data: auth, error: authErro } = await sb.auth.getUser(jwt);
-    if (authErro || !auth?.user) {
-      return json({ erro: 'Sessão inválida ou expirada. Faça login novamente.' }, 401);
-    }
+  const jwt = authHeader.replace(/^Bearer\s+/i, '');
+  const { data: auth, error: authErro } = await sb.auth.getUser(jwt);
+  if (authErro || !auth?.user) {
+    return json({ erro: 'Sessão inválida ou expirada. Faça login novamente.' }, 401);
   }
+  const usuarioId = auth.user.id;
 
-  let corpo: { messages?: Mensagem[]; conversa_id?: string };
+  let corpo: { messages?: Mensagem[]; conversa_id?: string; espaco_id?: string };
   try {
     corpo = await req.json();
   } catch {
-    return json({ erro: 'Corpo inválido: envie JSON com { messages }.' }, 400);
+    return json({ erro: 'Corpo inválido: envie JSON com { messages, espaco_id }.' }, 400);
   }
+
+  // OBRIGATÓRIO desde a 0024 (ver o bloco "ESPAÇO" no topo). Sem espaço não há
+  // resposta possível: o RLS sozinho somaria empresa + pessoal.
+  const espacoId = lerEspacoId(corpo);
+  if (espacoId === null) return json({ erro: ERRO_ESPACO_INVALIDO }, 400);
 
   const conversaId = typeof corpo.conversa_id === 'string' ? corpo.conversa_id : null;
   const historico = Array.isArray(corpo.messages) ? corpo.messages : [];
@@ -1728,6 +1830,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // Anti-abuso de cota: só as N mensagens mais recentes seguem para o modelo
   // (o app já poda o contexto por orçamento de tokens muito antes disso).
   const recentes = limpas.length > MAX_MENSAGENS ? limpas.slice(-MAX_MENSAGENS) : limpas;
+
+  // ── Associação ao espaço, ANTES de qualquer query de dado ──────────────────
+  // O client roda com o JWT do usuário, então o RLS de `espaco_membros` já
+  // esconde espaços de que ele não participa (`espaco_id in espacos_meus()`).
+  // O `usuario_id` explícito não é redundância decorativa: a policy libera a
+  // linha de TODOS os membros do espaço, então sem ele "voltou linha" provaria
+  // apenas que o espaço tem algum membro visível — e um dia, se a policy
+  // afrouxar, o filtro daqui continua sendo a resposta certa à pergunta
+  // "EU sou membro?".
+  const { data: vinculo, error: eVinculo } = await sb
+    .from('espaco_membros')
+    .select('papel')
+    .eq('espaco_id', espacoId)
+    .eq('usuario_id', usuarioId)
+    .maybeSingle();
+  if (eVinculo) {
+    console.error('Falha ao validar o vínculo com o espaço', eVinculo);
+    return json({ erro: 'Não consegui validar seu acesso a este espaço. Tente de novo.' }, 500);
+  }
+  // Mensagem genérica de propósito: não distingue "espaço não existe" de "existe
+  // e você não entra" — a diferença é um oráculo de enumeração.
+  if (!vinculo) return json({ erro: ERRO_ESPACO_SEM_ACESSO }, 403);
 
   const hoje = hojeISO();
   // Memória de longo prazo: injeta os fatos do usuário no system prompt (best-effort —
@@ -1791,7 +1915,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
         let saida: ResultadoFerramenta;
         try {
-          saida = await executarFerramenta(tc.function.name, args, sb, hoje, conversaId);
+          saida = await executarFerramenta(tc.function.name, args, sb, espacoId, hoje, conversaId);
         } catch (e) {
           console.error('Erro na ferramenta', tc.function.name, e);
           saida = { resultado: { erro: 'Falha ao consultar os dados. Tente reformular.' } };

@@ -82,7 +82,28 @@ Rodar de dentro de `app/`:
 - **Conexão ao banco:** o "Host do banco" do arquivo de credenciais (`db.<ref>`)
   **não resolve mais**. Use o pooler em `aws-1-sa-east-1.pooler.supabase.com:5432`,
   usuário `postgres.<ref>`. O Supabase **Access Token está revogado**, então
-  `supabase link`/`db push` não funcionam — o caminho é conexão direta via `pg`.
+  `supabase link`/`db push` **e o deploy de Edge Function pela Management API**
+  não funcionam — o caminho pro banco é conexão direta via `pg`.
+- **O pooler 5432 é session mode: `BEGIN/COMMIT` funciona.** A regra "instrução
+  por instrução" acima é sobre o *separador* que engole comandos (0019), não
+  contra atomicidade. Migration destrutiva vai **dentro** de transação.
+- **Corpo de função plpgsql NÃO acompanha `rename column`** — ele referencia as
+  colunas por texto. A 0024 teve de republicar `handle_new_user()` na MESMA
+  transação do rename; sem isso todo signup morre com 42703 → 500 do GoTrue.
+- **`revoke update on table` é desfeito pelo grant em massa da 0016**
+  (`grant ... on all tables ... to authenticated`). A proteção de coluna da 0021
+  — a que impede o usuário trocar o próprio CPF — evapora sem erro nenhum se a
+  0016 (ou o bloco de grants do `schema.sql`) rodar de novo. Grant fino sempre
+  **depois** do martelo, no mesmo bloco.
+- **pgcrypto vive em `extensions` na produção e em `public` no PGlite.** Função
+  com `set search_path = ''` tem de chamar `extensions.gen_random_bytes`; o
+  teste local passa verde e o 42883 só aparece em produção.
+- **Policy de UPDATE sem `WITH CHECK` não é buraco**: o Postgres aplica o
+  `USING` à linha nova quando o `WITH CHECK` é omitido. Escrever o `with check`
+  explícito é blindagem para quando o `USING` mudar, não conserto.
+- **RLS é por LINHA, não por coluna.** Liberar a linha de um colega em `perfis`
+  exporia CPF e data de nascimento junto; por isso a lista de membros é a RPC
+  `security definer` `membros_do_espaco`, que devolve só nome/avatar/papel.
 
 - **`cn()` não usa tailwind-merge.** Classe da base do componente vence a que
   você passa: `hidden sm:inline-flex` num `<Button>` NÃO esconde nada, porque

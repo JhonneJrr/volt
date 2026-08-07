@@ -3,7 +3,13 @@ import type { AtualizarAtivo, Ativo, NovoAtivo } from './ativo';
 import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
 import type { AtualizarConta, Conta, NovaConta } from './conta';
 import type { AtualizarConversa, Conversa, NovaConversa } from './conversa';
-import type { AtualizarEspaco, Espaco, PapelEspaco } from './espaco';
+import type {
+  AtualizarEspaco,
+  Espaco,
+  EspacoMembro,
+  MembroDoEspaco,
+  PapelEspaco,
+} from './espaco';
 import type { AtualizarFato, Fato, NovoFato } from './fato';
 import type {
   AtualizarInsightProativo,
@@ -85,6 +91,18 @@ export interface Database {
         Update: AtualizarEspaco;
         Relationships: [];
       };
+      // A ÚNICA escrita que o app faz aqui é DELETE (o dono removendo alguém) —
+      // e mesmo ela passa pela policy `espaco_membros_delete`, que recusa o
+      // dono. INSERT é privilégio de `aceitar_convite`; UPDATE (trocar o papel
+      // de alguém) não existe nesta fase, porque papel ainda não muda
+      // comportamento. Por isso os dois são `never`: escrever daqui não
+      // compila.
+      espaco_membros: {
+        Row: EspacoMembro;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       conversas: {
         Row: Conversa;
         // Inserção usa só defaults do banco (id/usuario_id/flags) — tudo opcional.
@@ -118,7 +136,44 @@ export interface Database {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    // As RPCs `security definer` que a UI chama. Só entram aqui as que o
+    // cliente EXECUTA — as funções de policy (`espacos_meus()` etc.) não têm
+    // grant para `authenticated` chamar por PostgREST e não pertencem a esta
+    // lista. Datas viajam como string ISO (`YYYY-MM-DD`), uuid como string.
+    Functions: {
+      /** 0021 — único caminho de escrita de `perfis.cpf`. Devolve o CPF normalizado. */
+      definir_cpf: {
+        Args: { p_cpf: string; p_data_nascimento?: string | null };
+        Returns: string;
+      };
+      /** 0022 + v2 na 0024 (com seed de categorias PJ). Devolve o id do espaço criado. */
+      criar_espaco_empresa: {
+        Args: { p_nome: string; p_cnpj?: string | null };
+        Returns: string;
+      };
+      /** 0022 — consome o convite de uso único. Devolve o id do espaço. */
+      aceitar_convite: {
+        Args: { p_token: string };
+        Returns: string;
+      };
+      /**
+       * 0022 — gera o convite de uso único (32 hex, 7 dias). Só o dono chama;
+       * `p_papel = 'dono'` é recusado pelo banco e o espaço PESSOAL nunca
+       * aceita convite. Devolve o token.
+       */
+      criar_convite: {
+        Args: { p_espaco: string; p_papel?: PapelEspaco };
+        Returns: string;
+      };
+      /**
+       * 0022 — lista de membros com EXATAMENTE quatro colunas. É a razão de
+       * não existir policy de leitura cruzada em `perfis`; ver `MembroDoEspaco`.
+       */
+      membros_do_espaco: {
+        Args: { p_espaco: string };
+        Returns: MembroDoEspaco[];
+      };
+    };
     Enums: {
       tipo_conta: Conta['tipo'];
       tipo_categoria: Categoria['tipo'];

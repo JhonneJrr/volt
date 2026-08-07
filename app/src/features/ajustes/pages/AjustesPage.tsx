@@ -17,6 +17,7 @@ import { AddCategoriaDialog } from '../components/AddCategoriaDialog';
 import { ExcluirDialog } from '../components/ExcluirDialog';
 import { SegurancaCard } from '../components/SegurancaCard';
 import { SessaoCard } from '../components/SessaoCard';
+import { EspacosCard } from '../../espacos';
 
 const TIPO_CONTA_LABEL: Record<Conta['tipo'], string> = {
   carteira: 'Carteira',
@@ -268,6 +269,16 @@ export function AjustesPage() {
           Gerencie suas contas, categorias e a segurança da conta.
         </p>
       </header>
+
+      {/*
+        O SELETOR DE ESPAÇO vem ANTES das abas, e fora delas, por dois motivos.
+        Um é de leitura: contas, categorias e segurança abaixo pertencem ao
+        espaço escolhido aqui — a ordem na tela é a ordem da dependência. O
+        outro é medido: a barra de abas com TRÊS itens já ocupa os 288px
+        disponíveis a 320px de viewport; um quarto item ("Espaços") estouraria a
+        largura, o mesmo teste que barrou a 6ª aba na Fase 7b.
+      */}
+      <EspacosCard />
 
       {/* Abas internas */}
       <div

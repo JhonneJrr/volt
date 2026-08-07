@@ -66,7 +66,7 @@
 -- (supabase/migrations/rollback/0024_down.sql).
 --
 -- Aplicar em producao instrucao por instrucao, dentro de BEGIN/COMMIT, com
--- ensaio a seco (armadilhas 0018/0019). NAO aplicada ainda.
+-- ensaio a seco (armadilhas 0018/0019). APLICADA EM PRODUCAO em 2026-08-07.
 -- ============================================================================
 
 

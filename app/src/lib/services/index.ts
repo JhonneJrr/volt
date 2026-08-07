@@ -8,9 +8,13 @@ export * as servicoConversas from './conversas';
 export * as servicoMensagens from './mensagens';
 export * as servicoFatos from './fatos';
 export * as servicoConsultorInsights from './consultorInsights';
+export * as servicoConsultor from './consultor';
 export * as servicoAtivos from './ativos';
+export * as servicoIdentidade from './identidade';
+export * as servicoEspacos from './espacos';
 export * as servicoCotacoes from './cotacoes';
 
 export type { FiltroTransacoes } from './transacoes';
 export type { FiltroOrcamentos } from './orcamentos';
 export type { Cotacoes, CotacaoDoTicker } from './cotacoes';
+export type { ResultadoCnpj, ResultadoCpf, SituacaoCnpj } from './identidade';

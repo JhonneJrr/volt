@@ -23,12 +23,29 @@ sozinho em `functions.invoke`). Body JSON:
     { "role": "user", "content": "quanto gastei com mercado esse mês?" },
     { "role": "assistant", "content": "..." },
     { "role": "user", "content": "e o saldo?" }
-  ]
+  ],
+  "espaco_id": "uuid-do-espaco-ativo",   // OBRIGATÓRIO
+  "conversa_id": "uuid-da-conversa"      // opcional (habilita a busca no histórico antigo)
 }
 ```
 
 - Só `role` `user` e `assistant` são aceitos (histórico da conversa). O **system prompt é
   fixo dentro da function** — não mande `system` do app.
+- **`espaco_id` é obrigatório** (migration 0024). Ausente ou fora do formato uuid → **400**
+  com `{ "erro": "Corpo inválido: envie `espaco_id` (uuid do espaço ativo)." }`. Chamador que
+  não é membro do espaço → **403**, com mensagem genérica (não distingue "não existe" de
+  "existe e você não entra"). No app, quem monta o corpo é
+  `app/src/lib/services/consultor.ts`, que lê o espaço ativo de `useEspacoAtivo()`.
+
+> **Por que o espaço vem no corpo.** Depois da 0024, `contas`, `categorias`, `transacoes`,
+> `orcamentos`, `metas` e `aportes` são chaveadas por `espaco_id`, e o RLS delas significa
+> "TODOS os meus espaços" — deixou de ser o `where` e virou o teto. Sem `espaco_id` a
+> function somaria o caixa da empresa ao bolso pessoal do dono e responderia a um
+> funcionário convidado o total de tudo que ele alcança. Toda query às seis tabelas leva
+> `.eq('espaco_id', espacoId)`; o tripwire `app/tests/consultor-espaco.spec.ts` quebra se
+> alguma escapar. Já `conversas`, `mensagens`, `fatos_usuario` e `consultor_insights`
+> **não** foram re-chaveadas: continuam por `usuario_id` e são pessoais por decisão da spec
+> (um `espaco_id` ali quebraria em runtime com 42703).
 
 ### Response — sempre JSON
 
@@ -132,16 +149,20 @@ Pré-requisito: [Supabase CLI](https://supabase.com/docs/guides/cli) instalada e
      -H "Authorization: Bearer <JWT_DO_USUARIO>" \
      -H "apikey: <ANON_KEY>" \
      -H "Content-Type: application/json" \
-     -d '{"messages":[{"role":"user","content":"qual meu saldo?"}]}'
+     -d '{"messages":[{"role":"user","content":"qual meu saldo?"}],"espaco_id":"<UUID_DO_ESPACO>"}'
    ```
+   Sem `espaco_id` a resposta é **400** — é o smoke mais barato de que a versão nova subiu.
 
-No app, a chamada será:
+No app, a chamada passa por `lib/services/consultor.ts` (regra dura: `lib/` é a única porta
+para o backend):
 
 ```ts
-const { data, error } = await supabase.functions.invoke('consultor-ia', {
-  body: { messages },
+const { data, error } = await conversarComConsultor<RespostaConsultor>({
+  messages,
+  conversaId,
+  espacoId, // de `useEspacoAtivo()`
 });
-// data = { reply, proposta?, erro? }
+// data = { reply, acoes?, erro? }
 ```
 
 ---
@@ -153,3 +174,5 @@ const { data, error } = await supabase.functions.invoke('consultor-ia', {
 - [x] Nada de `service_role` nesta function.
 - [x] CORS: responde `OPTIONS` e libera `authorization`, `apikey`, `content-type`.
 - [x] `propor_transacao` **não grava** — a escrita real exige confirmação do usuário no app.
+- [x] `espaco_id` obrigatório + associação validada em `espaco_membros` **antes** de qualquer
+      query de dado; as seis tabelas financeiras filtram por `espaco_id` explicitamente.

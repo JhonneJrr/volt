@@ -6,7 +6,8 @@ import { ProtectedRoute } from './ProtectedRoute';
 import { RouteErro } from './RouteErro';
 import { paths } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
-import { LoginPage } from '../features/auth';
+import { LoginPage, OnboardingPage } from '../features/auth';
+import { CapturaConvite, ConvitePage } from '../features/espacos';
 // A única página lazy declarada FORA daqui — a razão está escrita no arquivo:
 // declarar a 7ª neste módulo custaria um aviso novo de lint (baseline 34).
 import { InvestirPage } from '../features/investir/lazy';
@@ -42,6 +43,10 @@ const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ defa
  */
 export const router = createBrowserRouter([
   { path: paths.login, element: <LoginPage /> },
+  // O link do convite (WhatsApp). PÚBLICA e sem rede: guarda o token e sai —
+  // dentro do guard, o desvio para o login levaria a URL, e o token, embora.
+  // O consumo mora em `/convite`, protegido. Ver `paths.conviteToken`.
+  { path: paths.conviteToken, element: <CapturaConvite /> },
   { path: paths.showcase, element: <App /> },
   // Preview de DEV: aba Gastos com dados mock, na casca visual, sem auth/realtime.
   {
@@ -117,6 +122,13 @@ export const router = createBrowserRouter([
     children: [
       // Web Share Target: tela focada, fora da casca de navegação.
       { path: paths.compartilhar, element: <CompartilharPage /> },
+      // Onboarding pós-cadastro: tela focada, fora da casca de navegação, mas
+      // DENTRO do `ProtectedRoute` — precisa de sessão (o documento nunca passa
+      // pelo signUp) e fica atrás do gate de MFA.
+      { path: paths.onboarding, element: <OnboardingPage /> },
+      // Consumo do convite: precisa de sessão (a RPC exige `auth.uid()`) e fica
+      // atrás do gate de MFA, como o onboarding.
+      { path: paths.convite, element: <ConvitePage /> },
       {
         element: <AppLayout />,
         children: [

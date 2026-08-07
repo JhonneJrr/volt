@@ -10,3 +10,5 @@ export * from './useFatos';
 export * from './useAtivos';
 export * from './useAuth';
 export * from './useMfa';
+export * from './useOnboarding';
+export * from './useEspacoGestao';

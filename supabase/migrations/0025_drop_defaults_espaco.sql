@@ -31,7 +31,8 @@
 -- que ja nao tem default e no-op.
 --
 -- Aplicar em producao instrucao por instrucao, dentro de BEGIN/COMMIT, com
--- ensaio a seco (armadilhas 0018/0019). NAO aplicada ainda.
+-- ensaio a seco (armadilhas 0018/0019). APLICADA EM PRODUCAO em 2026-08-07,
+-- DEPOIS do push do frontend da T6 (a ordem da emenda #12 foi respeitada).
 -- ============================================================================
 
 

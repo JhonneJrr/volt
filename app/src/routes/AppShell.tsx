@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { Receipt, Wallet, Target, ChartLine, Sparkles, Settings, Zap } from 'lucide-react';
 import { Mar, MarProvider } from '../components/fluxo/Mar';
 import { ThemeToggle } from '../components/ui';
 import { cn } from '../components/ui/utils';
+import { useNomeDoEspacoAtivo } from '../features/espacos/useNomeDoEspacoAtivo';
 import { paths } from './paths';
 
 type NavItem = {
@@ -42,30 +43,65 @@ const NAV_ITEMS: NavItem[] = [
   { to: paths.consultor, label: 'Consultor', Icone: Sparkles },
 ];
 
+/**
+ * O INDICADOR DE ESPAÇO — o único sinal da fase Empresa dentro da casca.
+ *
+ * Ele ocupa a SEGUNDA LINHA da marca, a mesma da assinatura NOVRA, e só quando
+ * há empresa ativa. Escolha deliberada: a 320px o cabeçalho não tem 100px
+ * sobrando para um seletor com nome de empresa, e empurrar um controle novo para
+ * lá repetiria o erro que a 6ª aba da Fase 7b cometeu na bottom nav. Reaproveitar
+ * a linha custa zero pixel de largura e zero de altura — e, no momento em que o
+ * app está mostrando o caixa de OUTRA pessoa jurídica, dizer de quem é o dinheiro
+ * vale mais do que repetir quem fez o app.
+ *
+ * Quem é pessoa física nunca vê isto: `useNomeDoEspacoAtivo()` devolve `null` no
+ * espaço pessoal e a assinatura fica exatamente como sempre foi.
+ *
+ * A troca de espaço não acontece aqui — acontece em Ajustes, que é para onde
+ * este atalho leva.
+ */
 function Brand() {
+  const nomeEspaco = useNomeDoEspacoAtivo();
+
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex min-w-0 items-center gap-2.5">
       <span
         aria-hidden
-        className="flex size-9 items-center justify-center rounded-glass-sm bg-accent-soft text-accent-strong shadow-glass-sm"
+        className="flex size-9 shrink-0 items-center justify-center rounded-glass-sm bg-accent-soft text-accent-strong shadow-glass-sm"
       >
         <Zap size={20} strokeWidth={2.25} />
       </span>
-      <div className="flex flex-col">
+      <div className="flex min-w-0 flex-col">
         {/* O wordmark carrega a face display (Space Grotesk), não a de texto —
             era o inverso: a assinatura levava a display e o nome do produto não. */}
         <span className="font-display text-[1.0625rem] leading-none font-bold tracking-[-0.035em] text-text-primary">
           Volt
         </span>
-        <span className="mt-1 flex items-center gap-1.5 text-[0.55rem] leading-none text-text-muted">
-          {/* A ênfase é uma luz de standby, não o texto piscando: oscilar a
-              opacidade da frase derrubaria o contraste AA no meio do ciclo. */}
-          <span aria-hidden className="led-novra size-[5px] shrink-0 rounded-full bg-accent" />
-          <span>
-            Desenvolvido por{' '}
-            <span className="font-semibold tracking-[0.1em] text-text-secondary">NOVRA</span>
+        {nomeEspaco === null ? (
+          <span className="mt-1 flex items-center gap-1.5 text-[0.55rem] leading-none text-text-muted">
+            {/* A ênfase é uma luz de standby, não o texto piscando: oscilar a
+                opacidade da frase derrubaria o contraste AA no meio do ciclo. */}
+            <span aria-hidden className="led-novra size-[5px] shrink-0 rounded-full bg-accent" />
+            <span>
+              Desenvolvido por{' '}
+              <span className="font-semibold tracking-[0.1em] text-text-secondary">NOVRA</span>
+            </span>
           </span>
-        </span>
+        ) : (
+          <Link
+            to={paths.ajustes}
+            className={cn(
+              'mt-1 -mb-0.5 flex min-w-0 items-center gap-1.5 rounded-pill py-0.5 pr-1',
+              'text-[0.625rem] leading-none text-text-secondary',
+              'transition-colors duration-[var(--duration-fast)] ease-glass hover:text-text-primary',
+              'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+            )}
+          >
+            <span aria-hidden className="size-[5px] shrink-0 rounded-full bg-accent" />
+            <span className="sr-only">Espaço ativo:</span>
+            <span className="max-w-[8rem] truncate font-medium">{nomeEspaco}</span>
+          </Link>
+        )}
       </div>
     </div>
   );

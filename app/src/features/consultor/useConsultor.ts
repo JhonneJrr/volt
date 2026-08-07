@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../../lib/supabase';
+import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 import {
   useAtualizarMeta,
   useAtualizarOrcamento,
@@ -26,6 +26,7 @@ import {
   useRemoverTransacao,
 } from '../../lib/hooks';
 import { queryKeys } from '../../lib/query-keys';
+import { conversarComConsultor } from '../../lib/services/consultor';
 import {
   apagarConversa,
   criarConversa,
@@ -46,6 +47,14 @@ import type {
 
 const ERRO_GENERICO =
   'Não consegui falar com o consultor agora. Verifique sua conexão e tente novamente em instantes.';
+
+/**
+ * Sem espaço ativo não há pergunta a fazer: desde a migration 0024 a function
+ * EXIGE `espaco_id` (400 sem ele) — o RLS das seis tabelas virou "todos os meus
+ * espaços" e responder sem espaço somaria empresa + pessoal. Na prática só
+ * acontece antes de a sessão chegar (a tela vive dentro do `ProtectedRoute`).
+ */
+const SEM_ESPACO = 'Ainda estou carregando seu espaço. Tente de novo em instantes.';
 
 function novoId(): string {
   return crypto.randomUUID();
@@ -80,6 +89,7 @@ export type UseConsultor = {
 
 export function useConsultor(): UseConsultor {
   const queryClient = useQueryClient();
+  const { espacoId } = useEspacoAtivo();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [permiteHistorico, setPermiteHistorico] = useState(true);
@@ -214,6 +224,10 @@ export function useConsultor(): UseConsultor {
     async (texto: string) => {
       const conteudo = texto.trim();
       if (!conteudo || enviando) return;
+      if (!espacoId) {
+        aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: SEM_ESPACO }]);
+        return;
+      }
 
       await garantirConversa();
 
@@ -224,8 +238,10 @@ export function useConsultor(): UseConsultor {
 
       try {
         const recorte = cortarPorOrcamento(historicoParaBackend(messagesRef.current));
-        const { data, error } = await supabase.functions.invoke<RespostaConsultor>('consultor-ia', {
-          body: { messages: recorte, conversa_id: conversaIdRef.current },
+        const { data, error } = await conversarComConsultor<RespostaConsultor>({
+          messages: recorte,
+          conversaId: conversaIdRef.current,
+          espacoId,
         });
 
         const erroAmigavel = data?.erro;
@@ -257,7 +273,7 @@ export function useConsultor(): UseConsultor {
         setEnviando(false);
       }
     },
-    [aplicar, enviando, garantirConversa, persistir],
+    [aplicar, enviando, espacoId, garantirConversa, persistir],
   );
 
   /** Grava a ação da proposta no banco, despachando pelo tipo. */

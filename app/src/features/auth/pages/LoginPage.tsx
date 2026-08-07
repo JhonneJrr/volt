@@ -4,8 +4,12 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
 import { Button, GlassCard, Input } from '../../../components/ui';
 import { ehErroDeSenhaFraca, useCadastrarComEmail, useEntrarComEmail, useSessao } from '../../../lib/hooks';
+import { lerConvite } from '../../../lib/convite';
+import { marcarOnboarding } from '../../../lib/onboarding';
+import type { CaminhoCadastro } from '../../../lib/onboarding';
 import { paths } from '../../../routes/paths';
 import { DICA_POLITICA_SENHA, SENHA_MIN_CARACTERES, senhaAtendePolitica } from '../senhaPolitica';
+import { EscolhaCaminho } from '../components/EscolhaCaminho';
 
 type Modo = 'entrar' | 'cadastrar';
 
@@ -48,12 +52,21 @@ export function LoginPage() {
   const navigate = useNavigate();
 
   const [modo, setModo] = useState<Modo>('entrar');
+  // O caminho do cadastro. NÃO entra no `signUp` (que continua sendo só e-mail
+  // e senha nos três) — ele viaja até o onboarding pela marca do localStorage.
+  const [caminho, setCaminho] = useState<CaminhoCadastro>('pessoal');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [erroSenha, setErroSenha] = useState<string | null>(null);
   const senhaRef = useRef<HTMLInputElement>(null);
+
+  // Quem chegou por um link de convite não tem sessão e foi desviado para cá.
+  // O token ficou guardado (`lib/convite.ts`) e será usado assim que houver
+  // sessão — mas ninguém adivinha isso olhando uma tela de login igual a todas.
+  // Só é LIDO aqui: quem consome é a `/convite`, uma vez só.
+  const [temConvite] = useState(() => lerConvite() !== null);
 
   const entrar = useEntrarComEmail();
   const cadastrar = useCadastrarComEmail();
@@ -100,9 +113,16 @@ export function LoginPage() {
         return;
       }
 
+      // A conta nasceu. A marca é o que leva o caminho escolhido até o
+      // onboarding: com confirmação de e-mail ativa (o caso de produção) a
+      // pessoa é devolvida ao modo "entrar" e só volta depois de clicar no link
+      // — possivelmente em outra aba. Estado de React não sobreviveria a isso;
+      // o localStorage sobrevive.
+      marcarOnboarding(caminho);
+
       // Se a confirmação de e-mail estiver ativa, não há sessão ainda.
       if (resultado.session) {
-        navigate(paths.gastos, { replace: true });
+        navigate(`${paths.onboarding}?caminho=${caminho}`, { replace: true });
       } else {
         setAviso('Conta criada! Enviamos um link de confirmação para o seu e-mail.');
         setModo('entrar');
@@ -138,6 +158,16 @@ export function LoginPage() {
           </p>
         </div>
 
+        {temConvite && (
+          <p
+            role="status"
+            className="mb-6 rounded-control border border-accent/40 bg-accent-soft px-3 py-2 text-sm text-text-primary"
+          >
+            Seu convite está guardado. Entre — ou crie sua conta — e a gente usa o código na
+            sequência.
+          </p>
+        )}
+
         {/* Alternância Entrar / Criar conta */}
         <div
           role="tablist"
@@ -169,6 +199,22 @@ export function LoginPage() {
         </div>
 
         <form onSubmit={aoEnviar} className="flex flex-col gap-4" noValidate>
+          {/* O caminho do cadastro é um RADIOGROUP, não uma terceira aba: o
+              tablist acima é o eixo AÇÃO (entrar × criar conta) e este é o eixo
+              TIPO. Vem antes dos campos porque decide o que a pessoa vai ver na
+              tela seguinte — não é um campo, é uma escolha. */}
+          {!ehEntrar && (
+            <div className="mb-2">
+              <EscolhaCaminho
+                nome="caminho-cadastro"
+                titulo="Como você vai usar o Volt"
+                valor={caminho}
+                aoEscolher={setCaminho}
+                disabled={enviando}
+              />
+            </div>
+          )}
+
           <Input
             label="E-mail"
             type="email"

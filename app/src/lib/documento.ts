@@ -79,6 +79,38 @@ export function formatarCNPJ(cnpj: string): string {
   return `${doc.slice(0, 2)}.${doc.slice(2, 5)}.${doc.slice(5, 8)}/${doc.slice(8, 12)}-${doc.slice(12, 14)}`;
 }
 
+/**
+ * Máscara PARCIAL de CPF, para digitação: mascara o que já foi digitado e
+ * ignora o resto. `formatarCPF` só serve ao documento COMPLETO (devolve cru
+ * quando o tamanho não é 11), o que faria o campo "piscar" sem pontuação até a
+ * última tecla. Aqui os separadores crescem junto com o número.
+ * Descarta tudo que não for dígito e corta em 11.
+ */
+export function formatarCPFParcial(entrada: string): string {
+  const d = entrada.replace(/[^0-9]/g, '').slice(0, 11);
+  if (d.length <= 3) return d;
+  if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
+  if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+  return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+}
+
+/**
+ * Máscara PARCIAL de CNPJ, para digitação. Aceita LETRAS nas 12 primeiras
+ * posições (IN RFB 2.229/2024, em vigor desde 31/07/2026) e só dígitos nos dois
+ * verificadores — por isso o campo é `inputMode="text"`, nunca numérico.
+ * Maiúscula o que entra e corta em 14.
+ */
+export function formatarCNPJParcial(entrada: string): string {
+  const bruto = entrada.replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 14);
+  // Os dois DVs são sempre numéricos: uma letra digitada ali é ruído, não dado.
+  const d = bruto.slice(0, 12) + bruto.slice(12).replace(/[^0-9]/g, '');
+  if (d.length <= 2) return d;
+  if (d.length <= 5) return `${d.slice(0, 2)}.${d.slice(2)}`;
+  if (d.length <= 8) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5)}`;
+  if (d.length <= 12) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8)}`;
+  return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
+}
+
 /** Identifica o tipo pelo tamanho normalizado (11 → CPF, 14 → CNPJ). Não valida — só classifica. */
 export function tipoDoDocumento(doc: string): 'cpf' | 'cnpj' | null {
   const tamanho = normalizarDocumento(doc).length;

@@ -88,7 +88,7 @@ fundamento em `Obsidian-MeusGastos/Volt-Empresa/` (12 notas + síntese).
 
 | Fase | Entrega | Status |
 |------|---------|--------|
-| E1 | **Login novo + cadastro PF/PJ + tenancy** — login segue e-mail+senha; documento só no onboarding pós-signup; CNPJ é do espaço, CPF de cada pessoa; `espacos`+`espaco_membros`+convite por token (uso único, 7 dias); re-chave `usuario_id→espaco_id` em 6 tabelas; verificação de CNPJ (APIs públicas) e CPF (API de terceiro — risco aceito, revisar na Fase 24). Hierarquia de papéis adiada (call). Spec: `docs/superpowers/specs/2026-08-06-login-empresa-design.md` · Plano (com estado de execução e roteiro de retomada): `docs/superpowers/plans/2026-08-06-login-empresa.md` | ⏳ **PAUSADA em 2026-08-06**: migrations 0020–0023 **aplicadas em produção** (aditivas, app inalterado, backup em `Documents\volt-backups\2026-08-06\`); 0024/0025 + provider de espaço + 6 services prontos **localmente** (282 testes verdes), **sem commit e sem push**; T6b/T7/T8/T9/T10 pendentes |
+| E1 | **Login novo + cadastro PF/PJ + tenancy** — login segue e-mail+senha; documento só no onboarding pós-signup; CNPJ é do espaço, CPF de cada pessoa; `espacos`+`espaco_membros`+convite por token (uso único, 7 dias); re-chave `usuario_id→espaco_id` em 6 tabelas; verificação de CNPJ (APIs públicas) e CPF (API de terceiro — risco aceito, revisar na Fase 24). Hierarquia de papéis adiada (call). Spec: `docs/superpowers/specs/2026-08-06-login-empresa-design.md` · Plano (com estado de execução e roteiro de retomada): `docs/superpowers/plans/2026-08-06-login-empresa.md` | ⏳ **QUASE COMPLETA em 2026-08-07 — falta publicar.** **Em produção:** migrations **0020–0025 aplicadas e verificadas** (backup em `Documents\volt-backups\`) + o frontend da T6 (provider `EspacoAtivo`, 6 services por espaço) commitado e pushado (`154b439`). **Pronto e NÃO publicado** (vive só no working tree): T6b (`consultor-ia` filtrando por `espaco_id`), T7 (onboarding pós-cadastro com os 3 caminhos), T8 (seletor de espaço, convite, membros via RPC) e T9 (Edge Functions `consultar-cnpj` e `verificar-cpf`). **Bloqueio:** o token de Management API do arquivo de credenciais **está revogado (401)** — as 3 Edge Functions não puderam ser publicadas, e sem o deploy da `consultor-ia` corrigida a janela do T6b segue aberta (o Consultor soma caixa de empresa ao pessoal de quem tiver 2+ espaços — hoje, só o dono). `supabase/schema.sql` regenerado do catálogo de produção (reflete até a 0025) |
 | E2+ | Papéis diferenciados, e o resto das 12 notas — o dono escolhe, fase a fase, após as respostas da call | 🔮 |
 
 ---
@@ -665,7 +665,80 @@ fundamento em `Obsidian-MeusGastos/Volt-Empresa/` (12 notas + síntese).
     - ⏳ **Pendente do dono:** usar a tela com dado real no celular. Nada foi
       usado por humano antes de subir — foi decisão consciente dele, com o
       trade-off na mesa.
-    ← **última entrega (2026-08-01)**
+21. **Fase Empresa 1 — login novo, cadastro PF/PJ e tenancy** (2026-08-06 e 07,
+    duas sessões, com uma pausa do dono no meio). Spec em
+    `docs/superpowers/specs/2026-08-06-login-empresa-design.md`, plano em
+    `docs/superpowers/plans/2026-08-06-login-empresa.md`.
+    - **Antes de escrever uma linha de código, o plano foi auditado
+      adversarialmente: 34 achados, 6 críticos.** Os seis mudaram o desenho, não
+      o texto. Os dois que teriam custado mais caro: (a) o seed de categorias da
+      RPC de empresa violaria a FK antiga (`usuario_id → auth.users`), então
+      `criar_espaco_empresa` **nasceu sem seed** e só ganhou a v2 na 0024, depois
+      das FKs re-apontarem para `espacos`; (b) a lista de membros **não pode**
+      ser policy em `perfis` — RLS é por LINHA, e liberar a linha do colega
+      exporia CPF e data de nascimento dele. Virou a RPC `membros_do_espaco`,
+      que devolve quatro campos e nada mais. **A auditoria pagou o próprio
+      custo** — nenhum dos dois apareceria em teste, os dois apareceriam em
+      cliente.
+    - **Seis migrations em produção (0020→0025)**, aplicadas pelo pooler, cada
+      uma dentro de `BEGIN/COMMIT`, com ensaio a seco impresso e releitura do
+      catálogo antes do COMMIT. **Backup das 13 tabelas em
+      `Documents\volt-backups\` antes de cada passo destrutivo.** 0020 (policies
+      canônicas) · 0021 (identidade em `perfis` + RPC `definir_cpf` com rate
+      limit e erro genérico em colisão) · 0022 (`espacos`/`espaco_membros`/
+      `convites` + backfill do espaço pessoal de todos os 9 usuários) · 0023
+      (`transacoes.criado_por`) · **0024, a única não aditiva: `usuario_id →
+      espaco_id` nas 6 tabelas financeiras** · 0025 (drop dos defaults, só depois
+      do frontend confirmado em produção).
+    - **A armadilha que quase derrubou o signup inteiro:** o corpo de uma função
+      plpgsql **não acompanha `rename column`** — ele referencia as colunas por
+      texto. Sem republicar `handle_new_user()` na MESMA transação do rename,
+      todo cadastro novo morreria com 42703 e o GoTrue devolveria 500. Foi
+      pego no PGlite antes de produção. Foi para o `CLAUDE.md`, com mais cinco
+      irmãs (o pooler 5432 aceita transação; `revoke update` de coluna é desfeito
+      por um `grant on all tables`; pgcrypto mora em `extensions` na produção e
+      em `public` no PGlite; policy de UPDATE sem `WITH CHECK` **não** é buraco).
+    - **A rede de teste foi refeita antes do resto (T0).** O helper antigo
+      montava 4 tabelas à mão e rodava como superusuário — e **superusuário
+      bypassa RLS**, ou seja, nenhum teste da suíte provava policy nenhuma. O
+      novo aplica as migrations REAIS e roda sob `set role authenticated`. **A
+      suíte saiu de 191 para 406 testes** (406 passed / 2 skipped), e a maior
+      parte do crescimento é isolamento provado por comportamento, não por forma.
+    - **Frontend:** provider `EspacoAtivo` (persistido, default = espaço
+      pessoal), 6 services por espaço, onboarding pós-cadastro com os três
+      caminhos (pessoa física, criar empresa, entrar por convite) e o gate por
+      **fluxo de navegação, nunca por `cpf is null`** — usuário antigo não vê
+      tela nova nenhuma. Seletor de espaço, diálogo de convite e tela de membros.
+    - ⚠️ **O QUE NÃO FOI PUBLICADO, e por quê.** Só a T6 (banco + camada de
+      dados) está no ar. **T6b, T7, T8 e T9 estão prontos e verdes no working
+      tree, sem commit.** O bloqueio é concreto: **o token de Management API do
+      arquivo de credenciais responde 401 — está revogado** —, e sem ele as três
+      Edge Functions (`consultar-cnpj`, `verificar-cpf` e a `consultor-ia`
+      corrigida) não sobem. A regra do plano era "se o token estiver revogado,
+      **parar e reportar, não improvisar**"; foi o que se fez.
+    - ⚠️ **Riscos residuais registrados, sem varrer para baixo do tapete:**
+      (a) enquanto a `consultor-ia` velha estiver no ar, ela soma o caixa da
+      empresa ao bolso pessoal de quem tiver 2+ espaços — hoje isso é só o dono,
+      e a janela está aceita e datada; (b) o **ponta-a-ponta do convite** (dois
+      usuários reais + e-mail) **não tem prova automatizada** — o SQL é provado
+      no PGlite e a UI com rede interceptada, mas o E2E de verdade depende do
+      SMTP próprio; (c) `espaco_membros ... on delete cascade` deixa a empresa
+      **sem dono** se o dono apagar a própria conta — dívida conhecida, não
+      resolvida nesta fase; (d) a empresa **nasce com caixa vazio** (o histórico
+      fica no espaço Pessoal, e mover transação entre espaços não existe nesta
+      fase) — é expectativa de produto, precisa ser dita ao cliente.
+    - **Fechamento (T10):** `supabase/schema.sql` **regenerado a partir do
+      catálogo de produção** (estava mentiroso: descrevia `usuario_id` nas 6
+      tabelas e não conhecia nada de 0020–0025), e provado equivalente a aplicar
+      0001→0025 do zero. **Portões: lint sem avisos · build strict · 406 passed
+      / 2 skipped.**
+    - ⏳ **Pendente do dono (bloqueia o resto):** (1) **gerar um token novo de
+      Management API e revogar o vazado** — sem isso as 3 functions não sobem;
+      (2) **SMTP próprio** — com o embutido do Supabase (2 e-mails/hora no
+      projeto inteiro) **nenhum funcionário consegue confirmar cadastro**, então
+      o piloto com uma empresa real está bloqueado por isto, não por código;
+      (3) **conta na API de verificação de CPF** + o secret correspondente.
+    ← **última entrega (2026-08-07)**
 
 > **Sugestão registrada para depois da entrevista** (a escolha da próxima fase é
 > do dono, como sempre): **Fase 8 — Atalhos PWA**. Segurar o ícone do Volt na
@@ -707,8 +780,16 @@ financeira), Qualidade Fase 23 (recuperação de senha) ou o que o dono escolher
 a decisão é dele a cada fase.
 
 ### Decisões/pendências do dono (fora do código)
-- **🚨 URGENTE — revogar o token de acesso `sbp_67de…426f`** (descoberto em
-  2026-07-25). Esse token estava em texto puro em
+- **🚨 URGENTE — revogar o token de acesso `sbp_67de…426f` E gerar um novo**
+  (descoberto em 2026-07-25). **Atualização de 2026-08-07: esta pendência agora
+  bloqueia entrega.** O token do arquivo de credenciais responde **401** na
+  Management API — está revogado —, e é por ele que se publica Edge Function.
+  Resultado: `consultar-cnpj`, `verificar-cpf` e a `consultor-ia` corrigida da
+  Fase Empresa 1 estão prontas e **não subiram**. São **duas ações, não uma:**
+  (a) gerar um token novo em
+  https://supabase.com/dashboard/account/tokens e guardá-lo **só** em
+  `credenciais-supabase.secret.txt`; (b) revogar o `sbp_67de…426f`, que continua
+  no histórico do Git. Esse token estava em texto puro em
   [[2026-07-16-fase19-banco-rls]] (7 comandos curl). O arquivo é
   versionado e foi pushado pro GitHub desde o commit `77be5ad`. Na descoberta ele
   respondia **HTTP 200** na Management API — ou seja, controle total do projeto para
@@ -738,7 +819,12 @@ a decisão é dele a cada fase.
   poucos testadores dá para conviver; a partir do terceiro cadastro na mesma hora o
   e-mail simplesmente não sai. **Saídas quando incomodar:** (a) configurar um SMTP
   grátis (ex.: Resend); (b) desligar `mailer_autoconfirm` durante a rodada de testes.
-  Nenhuma das duas é urgente — reavaliar depois do primeiro teste real.
+  ~~Nenhuma das duas é urgente~~ — **virou urgente em 2026-08-07, com a Fase
+  Empresa 1.** Convidar funcionários significa vários cadastros na mesma hora:
+  com 2 e-mails/hora no projeto inteiro, **do terceiro em diante ninguém
+  confirma a conta**, e o convite morre antes de ser aceito. **O SMTP próprio
+  passou a ser pré-requisito do piloto com uma empresa real** — e também do
+  único teste ponta-a-ponta do convite, que hoje não tem prova automatizada.
 - **HSTS `preload`** (`app/vercel.json`): ideal em domínio próprio, mas é tiro no pé
   num subdomínio `*.vercel.app` (que o dono não controla). Com a URL confirmada
   (`https://gastoss-pi.vercel.app`, subdomínio da Vercel), **a condição se cumpriu**:
