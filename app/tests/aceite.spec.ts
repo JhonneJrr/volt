@@ -23,25 +23,35 @@
 import { expect, test } from 'playwright/test';
 
 import { mascaraCentavos, numeroParaMascara, parseValorBRL } from '../src/lib/format';
-import { metaEstaConcluida } from '../src/lib/metas';
+import { calcularProjecaoMeta, metaEstaConcluida } from '../src/lib/metas';
 import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
 
 // ===========================================================================
 // DINHEIRO — o app é sobre isso; se o número mentir, nada mais importa.
 // ===========================================================================
 
-test('ACEITE: dez lançamentos de R$ 0,10 somam exatamente R$ 1,00', () => {
-  // ORIGEM: bug real da Fase 21. O banco somava em `numeric` exato e o front em
-  // float IEEE-754; 10 × 0.1 dá 0.9999999999999999 em float. Uma meta de R$ 1,00
-  // com dez aportes de dez centavos NÃO concluía.
-  const valores = Array.from({ length: 10 }, () => 0.1);
+test('ACEITE: meta de R$ 1,00 com dez aportes de R$ 0,10 conclui', () => {
+  // ORIGEM: bug real da Fase 21. O banco soma em `numeric` exato e o front
+  // somava em float IEEE-754; 10 × 0.1 dá 0.9999999999999999. A meta fechava no
+  // banco e continuava "ativa" na tela.
+  //
+  // NOTA DE HISTÓRIA: a primeira versão desta asserção fazia a soma DENTRO do
+  // teste e nunca chamava o código de produção — passava verde com o bug
+  // reintroduzido. Foi o eval 02 que expôs isso, no primeiro uso. Agora ela
+  // exercita `calcularProjecaoMeta`, que é o caminho real.
+  const aportes = Array.from({ length: 10 }, (_, i) => ({
+    valor: 0.1,
+    data: `2026-01-${String(i + 1).padStart(2, '0')}`,
+  }));
 
-  const emCentavos = valores.reduce((soma, v) => soma + Math.round(v * 100), 0);
-  expect(emCentavos).toBe(100);
+  const projecao = calcularProjecaoMeta(aportes, 1, { referencia: '2026-02-01' });
+
+  expect(projecao.concluida).toBe(true);
+  expect(projecao.valorRestante).toBe(0);
 
   // E a prova de que o jeito ingênuo realmente falha — se algum dia esta linha
   // passar a dar exatamente 1, o motivo do teste sumiu e ele pode ser revisto.
-  const emFloat = valores.reduce((soma, v) => soma + v, 0);
+  const emFloat = aportes.reduce((soma, a) => soma + a.valor, 0);
   expect(emFloat).not.toBe(1);
 });
 
