@@ -20,7 +20,7 @@ Blocos sequenciais entregues antes de o projeto adotar numeração por fases.
 | F1 | Consultor IA v1 — chat sobre dados reais + lançamento por linguagem natural (propõe → confirma → grava), via Edge Function na API do GitHub Models | ✅ |
 | F2 | Migração de ícones emoji → Lucide em todo o app (migração 0012) | ✅ |
 | F3 | PWA instalável + Boleto via Web Share Target (service worker, offline, A2HS) | ✅ |
-| F4 | Deploy — GitHub privado `JhonneJrr/meus-gastos` + Vercel com auto-deploy | ✅ |
+| F4 | Deploy — GitHub privado + Vercel com auto-deploy. ⚠️ **Em 2026-08-07 o repositório mudou para `JhonneJrr/volt`**: o `meus-gastos` foi abandonado porque o histórico dele guardava o Access Token vazado (`sbp_67de…`) em commits órfãos que sobrevivem à reescrita de histórico. O `volt` nasceu vazio e recebeu só o histórico já limpo, então não tem objeto órfão nenhum | ✅ |
 | F5 | Correção de bugs de usabilidade nos formulários (foco, parsing de valor pt-BR) | ✅ |
 
 ---
