@@ -47,6 +47,56 @@ if [ -n "$encontrados" ]; then
 fi
 
 
+# ---------------------------------------------------------------------------
+# INVARIANTES DO PROJETO — o que era so texto no CLAUDE.md e agora e garantia.
+#
+# Por que existe: instrucao em markdown e PEDIDO, nao garantia. A aderencia a
+# regra escrita decai ao longo da sessao (estudo fatorial com 1.650 sessoes de
+# Claude Code: ~5,6% menos conformidade por funcao gerada). Regra que NAO PODE
+# ser quebrada tem de ser deterministica.
+#
+# Pular num caso legitimo: git commit --no-verify
+# ---------------------------------------------------------------------------
+
+violacoes=""
+
+# (A) lib/ e a unica porta para o backend.
+#     Tela que importa supabase-js direto contorna services, hooks, tipos e a
+#     disciplina toda de query. Ja aconteceu uma vez (fix da politica de senha).
+for arq in $(git diff --cached --name-only --diff-filter=ACM | grep '^app/src/' | grep -v '^app/src/lib/'); do
+  [ -f "$arq" ] || continue
+  if git show ":$arq" 2>/dev/null | grep -qE "(from|require\()[[:space:]]*['\"]@supabase/supabase-js['\"]"; then
+    violacoes="$violacoes\n  $arq importa @supabase/supabase-js fora de lib/"
+  fi
+done
+
+# (B) Nenhum teste cria usuario real em producao.
+#     Um signUp de verdade dispara handle_new_user() e escreve em perfis,
+#     categorias, contas e espacos do banco REAL. Se o teste chama .signUp(),
+#     tem de interceptar a rota.
+for arq in $(git diff --cached --name-only --diff-filter=ACM | grep '^app/tests/'); do
+  [ -f "$arq" ] || continue
+  conteudo=$(git show ":$arq" 2>/dev/null)
+  chama=$(printf '%s' "$conteudo" | grep -nE '\.signUp[[:space:]]*\(' | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | head -1)
+  if [ -n "$chama" ]; then
+    if ! printf '%s' "$conteudo" | grep -q 'auth/v1/signup'; then
+      violacoes="$violacoes\n  $arq chama .signUp() sem interceptar '**/auth/v1/signup'"
+    fi
+  fi
+done
+
+if [ -n "$violacoes" ]; then
+  echo ""
+  echo "[pre-commit] INVARIANTE VIOLADA — commit bloqueado."
+  printf "%b\n" "$violacoes"
+  echo ""
+  echo "  (A) Telas falam com o backend so por lib/services ou lib/hooks."
+  echo "  (B) Teste de browser: page.route('**/auth/v1/signup', r => r.fulfill(...))"
+  echo ""
+  echo "  Se for caso legitimo: git commit --no-verify"
+  exit 1
+fi
+
 mudou_app=$(git diff --cached --name-only | grep -c '^app/' || true)
 
 if [ "$mudou_app" -eq 0 ]; then
