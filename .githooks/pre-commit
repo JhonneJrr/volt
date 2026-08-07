@@ -1,0 +1,82 @@
+#!/bin/sh
+# pre-commit — trava commit que quebraria a produção.
+#
+# Por que existe: o push é auto-deploy na Vercel. Antes, o CI só reprovava
+# DEPOIS do push — ou seja, código quebrado já estava no ar quando o vermelho
+# aparecia. Este hook antecipa a mesma checagem para antes do commit.
+#
+# É seletivo de propósito: commit que só mexe em documentação não paga o preço
+# de rodar build. Só roda quando `app/` foi tocado.
+#
+# Para pular num caso legítimo (ex.: commit de WIP): git commit --no-verify
+
+
+# ---------------------------------------------------------------------------
+# VARREDURA DE SEGREDO — roda SEMPRE, inclusive em commit so de documentacao.
+#
+# Por que existe: em 2026-07-25 um Access Token do Supabase foi colado dentro
+# de um `curl` de exemplo, num documento em docs/, e foi para o GitHub. O
+# .gitignore nao pega isso — ele protege arquivos, e o segredo estava DENTRO
+# de um arquivo legitimo. Custou abandonar o repositorio inteiro (2026-08-07),
+# porque commit orfao sobrevive a reescrita de historico no GitHub.
+#
+# Para pular num caso legitimo: git commit --no-verify
+# ---------------------------------------------------------------------------
+
+encontrados=""
+for arq in $(git diff --cached --name-only --diff-filter=ACM); do
+  [ -f "$arq" ] || continue
+  achado=$(git show ":$arq" 2>/dev/null | grep -nEo \
+    'sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}|postgres\.[a-z0-9]+:[^@[:space:]]{8,}@' \
+    | head -3)
+  if [ -n "$achado" ]; then
+    encontrados="$encontrados\n  $arq:\n$(echo "$achado" | sed 's/^/    linha /' | cut -c1-90)"
+  fi
+done
+
+if [ -n "$encontrados" ]; then
+  echo ""
+  echo "[pre-commit] SEGREDO DETECTADO — commit bloqueado."
+  printf "%b\n" "$encontrados"
+  echo ""
+  echo "  Valor real so em credenciais-supabase.secret.txt (git-ignored)."
+  echo "  No arquivo versionado, use o placeholder: \$SUPABASE_ACCESS_TOKEN"
+  echo ""
+  echo "  Se for falso positivo: git commit --no-verify"
+  exit 1
+fi
+
+
+mudou_app=$(git diff --cached --name-only | grep -c '^app/' || true)
+
+if [ "$mudou_app" -eq 0 ]; then
+  exit 0
+fi
+
+echo "[pre-commit] app/ mudou — rodando lint e build antes de deixar commitar."
+cd app || exit 1
+
+if ! npm run lint --silent > /tmp/pre-commit-lint.log 2>&1; then
+  echo ""
+  echo "[pre-commit] ✖ LINT FALHOU — commit bloqueado."
+  tail -20 /tmp/pre-commit-lint.log
+  echo ""
+  echo "Corrija, ou use 'git commit --no-verify' se souber o que está fazendo."
+  exit 1
+fi
+echo "[pre-commit] ✓ lint"
+
+if ! npm run build --silent > /tmp/pre-commit-build.log 2>&1; then
+  echo ""
+  echo "[pre-commit] ✖ BUILD FALHOU — commit bloqueado (isso iria pro ar)."
+  tail -25 /tmp/pre-commit-build.log
+  echo ""
+  echo "Corrija, ou use 'git commit --no-verify' se souber o que está fazendo."
+  exit 1
+fi
+echo "[pre-commit] ✓ build"
+
+# Os testes NÃO rodam aqui de propósito: os visuais sobem um servidor Vite e
+# levam ~30s, o que tornaria cada commit insuportável. Eles rodam no CI, a cada
+# push, e à mão com `npm test` antes de entregas grandes.
+exit 0
