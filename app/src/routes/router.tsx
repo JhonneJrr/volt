@@ -1,10 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
-import { AppShell } from './AppShell';
+import { PreviewShell } from './PreviewShell';
 import { ProtectedRoute } from './ProtectedRoute';
 import { RouteErro } from './RouteErro';
-import { RouteFallback } from './RouteFallback';
 import { paths } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage } from '../features/auth';
@@ -36,7 +35,10 @@ const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ defa
  * - As 7 telas protegidas (+ as 6 de preview) são `lazy()` — cada uma vira seu
  *   próprio chunk JS, carregado só na primeira visita. Como as rotas de
  *   preview renderizam essas páginas fora do `AppLayout`, cada uma precisa do
- *   próprio `<Suspense>` (o `AppLayout` cobre as protegidas com um único).
+ *   próprio `<Suspense>` — que, desde a migration 0024, vem junto com o espaço
+ *   ativo de preview dentro de `<PreviewShell>` (o `AppLayout` cobre as
+ *   protegidas com um único Suspense, e o espaço delas vem do
+ *   `ProtectedRoute`).
  */
 export const router = createBrowserRouter([
   { path: paths.login, element: <LoginPage /> },
@@ -45,11 +47,9 @@ export const router = createBrowserRouter([
   {
     path: paths.previewGastos,
     element: (
-      <AppShell>
-        <Suspense fallback={<RouteFallback />}>
-          <GastosPage />
-        </Suspense>
-      </AppShell>
+      <PreviewShell>
+        <GastosPage />
+      </PreviewShell>
     ),
     errorElement: <RouteErro />,
   },
@@ -57,11 +57,9 @@ export const router = createBrowserRouter([
   {
     path: paths.previewCarteira,
     element: (
-      <AppShell>
-        <Suspense fallback={<RouteFallback />}>
-          <CarteiraPage />
-        </Suspense>
-      </AppShell>
+      <PreviewShell>
+        <CarteiraPage />
+      </PreviewShell>
     ),
     errorElement: <RouteErro />,
   },
@@ -69,11 +67,9 @@ export const router = createBrowserRouter([
   {
     path: paths.previewMetas,
     element: (
-      <AppShell>
-        <Suspense fallback={<RouteFallback />}>
-          <MetasPage />
-        </Suspense>
-      </AppShell>
+      <PreviewShell>
+        <MetasPage />
+      </PreviewShell>
     ),
     errorElement: <RouteErro />,
   },
@@ -81,11 +77,9 @@ export const router = createBrowserRouter([
   {
     path: paths.previewInvestir,
     element: (
-      <AppShell>
-        <Suspense fallback={<RouteFallback />}>
-          <InvestirPage />
-        </Suspense>
-      </AppShell>
+      <PreviewShell>
+        <InvestirPage />
+      </PreviewShell>
     ),
     errorElement: <RouteErro />,
   },
@@ -93,11 +87,9 @@ export const router = createBrowserRouter([
   {
     path: paths.previewAnalises,
     element: (
-      <AppShell>
-        <Suspense fallback={<RouteFallback />}>
-          <AnalisesPage />
-        </Suspense>
-      </AppShell>
+      <PreviewShell>
+        <AnalisesPage />
+      </PreviewShell>
     ),
     errorElement: <RouteErro />,
   },
@@ -107,11 +99,9 @@ export const router = createBrowserRouter([
   {
     path: paths.previewConsultor,
     element: (
-      <AppShell>
-        <Suspense fallback={<RouteFallback />}>
-          <ConsultorPage />
-        </Suspense>
-      </AppShell>
+      <PreviewShell>
+        <ConsultorPage />
+      </PreviewShell>
     ),
     errorElement: <RouteErro />,
   },

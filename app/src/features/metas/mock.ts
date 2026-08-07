@@ -13,6 +13,8 @@
 import type { Aporte, Meta } from '../../types';
 
 const USUARIO_MOCK = 'usuario-mock';
+/** Espaço pessoal reusa o uuid do usuário (migration 0022/0024). */
+const ESPACO_MOCK = USUARIO_MOCK;
 const AGORA = '2026-07-11T12:00:00.000Z';
 
 function meta(
@@ -26,7 +28,7 @@ function meta(
 ): Meta {
   return {
     id,
-    usuario_id: USUARIO_MOCK,
+    espaco_id: ESPACO_MOCK,
     criado_em: AGORA,
     atualizado_em: AGORA,
     nome,
@@ -63,7 +65,7 @@ function aporte(seed: AporteSeed): Aporte {
   seq += 1;
   return {
     id: `aporte-${String(seq).padStart(3, '0')}`,
-    usuario_id: USUARIO_MOCK,
+    espaco_id: ESPACO_MOCK,
     criado_em: `${seed.data}T09:00:00.000Z`,
     atualizado_em: `${seed.data}T09:00:00.000Z`,
     meta_id: seed.meta_id,

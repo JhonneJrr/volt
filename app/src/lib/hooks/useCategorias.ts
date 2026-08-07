@@ -1,25 +1,42 @@
 import { useQuery } from '@tanstack/react-query';
 import { atualizarCategoria, criarCategoria, listarCategorias, removerCategoria } from '../services/categorias';
 import { queryKeys } from '../query-keys';
-import { baseOtimista, criarHooksCrud } from './crud';
+import { baseOtimistaEspaco, criarHooksCrud, exigirEspaco } from './crud';
+import { useEspacoAtivo } from '../espacoAtivoContexto';
 import type { AtualizarCategoria, Categoria, NovaCategoria } from '../../types';
 
 /** Lista as categorias (usadas em Gastos, Carteira e nos gráficos de Análises). */
 export function useCategorias() {
+  const { espacoId } = useEspacoAtivo();
   return useQuery({
-    queryKey: queryKeys.categorias.lista(),
-    queryFn: () => listarCategorias(),
+    queryKey: queryKeys.categorias.lista(espacoId),
+    enabled: espacoId !== null,
+    queryFn: () => listarCategorias(exigirEspaco(espacoId)),
   });
 }
 
-const crud = criarHooksCrud<Categoria, NovaCategoria, AtualizarCategoria>({
-  baseKey: queryKeys.categorias.all,
-  criar: criarCategoria,
-  atualizar: atualizarCategoria,
-  remover: removerCategoria,
-  montarOtimista: (novo) => ({ ...baseOtimista(), ...novo }),
-});
+/** Ver o comentário equivalente em `useContas.ts`. */
+function crudDoEspaco(espacoId: string | null) {
+  return criarHooksCrud<Categoria, NovaCategoria, AtualizarCategoria>({
+    baseKey: queryKeys.categorias.porEspaco(espacoId),
+    criar: (novo) => criarCategoria(novo, exigirEspaco(espacoId)),
+    atualizar: (id, alteracoes) => atualizarCategoria(id, alteracoes, exigirEspaco(espacoId)),
+    remover: (id) => removerCategoria(id, exigirEspaco(espacoId)),
+    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), ...novo }),
+  });
+}
 
-export const useCriarCategoria = crud.useCriar;
-export const useAtualizarCategoria = crud.useAtualizar;
-export const useRemoverCategoria = crud.useRemover;
+export function useCriarCategoria() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useCriar();
+}
+
+export function useAtualizarCategoria() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useAtualizar();
+}
+
+export function useRemoverCategoria() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useRemover();
+}

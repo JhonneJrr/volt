@@ -77,6 +77,19 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 | 21 | Bugs de produto: meta concluída não volta a ativa (status reconciliado por gatilho, migration 0017 + `status_manual`); propostas de memória somem no reload (e eram APAGADAS do banco na regravação — corrigido); soma de progresso em centavos; primeira suíte de testes (PGlite); HSTS sem preload | ✅ |
 | 22 | Qualidade: TypeScript strict, code-splitting do bundle, lote de a11y, CI (item "Vitest" removido em 2026-07-30 — a Fase 21 já deixou o projeto com testes reais via `playwright/test` + PGlite; um segundo runner seria redundância) | ✅ |
 | 23 | Recuperação e troca de senha: `resetPasswordForEmail` + tela de redefinir + trocar senha no `SegurancaCard` de Ajustes. Hoje não existe nada disso no app — quem esquecer a senha de 12 caracteres fica sem saída a não ser o dashboard | ⏳ |
+| 24 | **Polimento e segurança final** (fim do projeto, não antes). Passada única de revisão/endurecimento sobre tudo que foi construído rápido demais para esperar essa análise — inclusive decisões conscientes do modo empresa que trocaram rigor por velocidade (ex.: verificação de CPF hoje cogitada via API de terceiro de origem não declarada, ver pesquisa em `Volt-Empresa/`). Lembrete, não escopo — o que entra aqui só se decide quando o projeto estiver completo. | 🔮 |
+
+---
+
+## Trilha D — Modo Empresa
+
+Nasceu da entrevista de 2026-08-01 (interesse real de uma empresa). Pesquisa de
+fundamento em `Obsidian-MeusGastos/Volt-Empresa/` (12 notas + síntese).
+
+| Fase | Entrega | Status |
+|------|---------|--------|
+| E1 | **Login novo + cadastro PF/PJ + tenancy** — login segue e-mail+senha; documento só no onboarding pós-signup; CNPJ é do espaço, CPF de cada pessoa; `espacos`+`espaco_membros`+convite por token (uso único, 7 dias); re-chave `usuario_id→espaco_id` em 6 tabelas; verificação de CNPJ (APIs públicas) e CPF (API de terceiro — risco aceito, revisar na Fase 24). Hierarquia de papéis adiada (call). Spec: `docs/superpowers/specs/2026-08-06-login-empresa-design.md` · Plano (com estado de execução e roteiro de retomada): `docs/superpowers/plans/2026-08-06-login-empresa.md` | ⏳ **PAUSADA em 2026-08-06**: migrations 0020–0023 **aplicadas em produção** (aditivas, app inalterado, backup em `Documents\volt-backups\2026-08-06\`); 0024/0025 + provider de espaço + 6 services prontos **localmente** (282 testes verdes), **sem commit e sem push**; T6b/T7/T8/T9/T10 pendentes |
+| E2+ | Papéis diferenciados, e o resto das 12 notas — o dono escolhe, fase a fase, após as respostas da call | 🔮 |
 
 ---
 

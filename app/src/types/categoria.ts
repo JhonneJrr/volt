@@ -1,9 +1,9 @@
-import type { Atualizacao, Criacao, RegistroBase } from './common';
+import type { AtualizacaoEspaco, CriacaoEspaco, RegistroEspaco } from './common';
 
 /** Categorias servem tanto despesas (aba Gastos) quanto receitas (aba Carteira). */
 export type TipoCategoria = 'despesa' | 'receita';
 
-export type Categoria = RegistroBase & {
+export type Categoria = RegistroEspaco & {
   nome: string;
   /** Nome/chave do ícone (ex.: nome de um ícone lucide), definido por design-system. */
   icone: string;
@@ -14,5 +14,5 @@ export type Categoria = RegistroBase & {
   arquivada: boolean;
 };
 
-export type NovaCategoria = Criacao<Categoria>;
-export type AtualizarCategoria = Atualizacao<Categoria>;
+export type NovaCategoria = CriacaoEspaco<Categoria>;
+export type AtualizarCategoria = AtualizacaoEspaco<Categoria>;

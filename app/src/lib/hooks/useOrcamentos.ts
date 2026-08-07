@@ -2,25 +2,42 @@ import { useQuery } from '@tanstack/react-query';
 import { atualizarOrcamento, criarOrcamento, listarOrcamentos, removerOrcamento } from '../services/orcamentos';
 import type { FiltroOrcamentos } from '../services/orcamentos';
 import { queryKeys } from '../query-keys';
-import { baseOtimista, criarHooksCrud } from './crud';
+import { baseOtimistaEspaco, criarHooksCrud, exigirEspaco } from './crud';
+import { useEspacoAtivo } from '../espacoAtivoContexto';
 import type { AtualizarOrcamento, NovoOrcamento, Orcamento } from '../../types';
 
 /** Lista os orçamentos por categoria/mês (aba Gastos: orçamento vs. real). */
 export function useOrcamentos(filtro: FiltroOrcamentos = {}) {
+  const { espacoId } = useEspacoAtivo();
   return useQuery({
-    queryKey: queryKeys.orcamentos.lista(filtro),
-    queryFn: () => listarOrcamentos(filtro),
+    queryKey: queryKeys.orcamentos.lista(espacoId, filtro),
+    enabled: espacoId !== null,
+    queryFn: () => listarOrcamentos(exigirEspaco(espacoId), filtro),
   });
 }
 
-const crud = criarHooksCrud<Orcamento, NovoOrcamento, AtualizarOrcamento>({
-  baseKey: queryKeys.orcamentos.all,
-  criar: criarOrcamento,
-  atualizar: atualizarOrcamento,
-  remover: removerOrcamento,
-  montarOtimista: (novo) => ({ ...baseOtimista(), ...novo }),
-});
+/** Ver o comentário equivalente em `useContas.ts`. */
+function crudDoEspaco(espacoId: string | null) {
+  return criarHooksCrud<Orcamento, NovoOrcamento, AtualizarOrcamento>({
+    baseKey: queryKeys.orcamentos.porEspaco(espacoId),
+    criar: (novo) => criarOrcamento(novo, exigirEspaco(espacoId)),
+    atualizar: (id, alteracoes) => atualizarOrcamento(id, alteracoes, exigirEspaco(espacoId)),
+    remover: (id) => removerOrcamento(id, exigirEspaco(espacoId)),
+    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), ...novo }),
+  });
+}
 
-export const useCriarOrcamento = crud.useCriar;
-export const useAtualizarOrcamento = crud.useAtualizar;
-export const useRemoverOrcamento = crud.useRemover;
+export function useCriarOrcamento() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useCriar();
+}
+
+export function useAtualizarOrcamento() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useAtualizar();
+}
+
+export function useRemoverOrcamento() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useRemover();
+}

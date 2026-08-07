@@ -3,6 +3,7 @@ import type { AtualizarAtivo, Ativo, NovoAtivo } from './ativo';
 import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
 import type { AtualizarConta, Conta, NovaConta } from './conta';
 import type { AtualizarConversa, Conversa, NovaConversa } from './conversa';
+import type { AtualizarEspaco, Espaco, PapelEspaco } from './espaco';
 import type { AtualizarFato, Fato, NovoFato } from './fato';
 import type {
   AtualizarInsightProativo,
@@ -34,6 +35,11 @@ export interface Database {
         Update: AtualizarPerfil;
         Relationships: [];
       };
+      // ── As SEIS re-chaveadas pela migration 0024 ──────────────────────────
+      // `Row` tem `espaco_id` (não mais `usuario_id`) e o `Insert` aceita
+      // `espaco_id` OPCIONAL: entre a 0024 e a 0025 a coluna ainda tem
+      // `default auth.uid()`, e é isso que mantém o bundle antigo funcionando
+      // durante o deploy. Quem envia o espaço são os services de `lib/`.
       contas: {
         Row: Conta;
         Insert: NovaConta;
@@ -68,6 +74,15 @@ export interface Database {
         Row: Aporte;
         Insert: NovoAporte;
         Update: AtualizarAporte;
+        Relationships: [];
+      };
+      // ── Tenancy (0022) ────────────────────────────────────────────────────
+      // Sem INSERT nem DELETE por desenho: espaço nasce pela RPC
+      // `criar_espaco_empresa` e não se apaga nesta fase (grants da 0022).
+      espacos: {
+        Row: Espaco;
+        Insert: never;
+        Update: AtualizarEspaco;
         Relationships: [];
       };
       conversas: {
@@ -112,6 +127,7 @@ export interface Database {
       status_meta: Meta['status'];
       papel_mensagem: Mensagem['papel'];
       classe_ativo: Ativo['classe'];
+      papel_espaco: PapelEspaco;
     };
     CompositeTypes: Record<string, never>;
   };

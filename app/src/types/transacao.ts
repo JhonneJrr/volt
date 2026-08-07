@@ -1,4 +1,4 @@
-import type { Atualizacao, Criacao, DataISO, RegistroBase, UUID } from './common';
+import type { AtualizacaoEspaco, CriacaoEspaco, DataISO, RegistroEspaco, UUID } from './common';
 
 export type TipoTransacao = 'entrada' | 'saida';
 
@@ -11,7 +11,7 @@ export type TipoTransacao = 'entrada' | 'saida';
  */
 export type OrigemTransacao = 'manual' | 'notificacao' | 'boleto' | 'banco';
 
-export type Transacao = RegistroBase & {
+export type Transacao = RegistroEspaco & {
   conta_id: UUID;
   /** Nulo permitido para transações ainda não categorizadas (ex.: capturadas automaticamente). */
   categoria_id: UUID | null;
@@ -34,7 +34,16 @@ export type Transacao = RegistroBase & {
    * antes do usuário confirmar valor/categoria/conta. Lançamentos manuais nascem `true`.
    */
   efetivada: boolean;
+  /**
+   * Quem lançou esta transação dentro do espaço (migration 0023) — diverge de
+   * `espaco_id` (o DONO da linha) sempre que quem lança não é o dono do espaço.
+   * Preenchido pelo banco via `default auth.uid()` (0023), que é o que satisfaz o
+   * `with check` da policy de INSERT da 0024 (`criado_por = auth.uid()`);
+   * `null` quando quem lançou apagou a própria conta (`on delete set null`, nunca
+   * cascade — apagar a conta não pode apagar o histórico do espaço).
+   */
+  criado_por: UUID | null;
 };
 
-export type NovaTransacao = Criacao<Transacao>;
-export type AtualizarTransacao = Atualizacao<Transacao>;
+export type NovaTransacao = CriacaoEspaco<Transacao>;
+export type AtualizarTransacao = AtualizacaoEspaco<Transacao>;

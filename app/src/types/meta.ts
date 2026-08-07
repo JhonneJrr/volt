@@ -1,8 +1,8 @@
-import type { Atualizacao, Criacao, DataISO, RegistroBase } from './common';
+import type { AtualizacaoEspaco, CriacaoEspaco, DataISO, RegistroEspaco } from './common';
 
 export type StatusMeta = 'ativa' | 'concluida' | 'arquivada';
 
-export type Meta = RegistroBase & {
+export type Meta = RegistroEspaco & {
   nome: string;
   valor_alvo: number;
   /** Prazo opcional para concluir a meta; usado pela aba Análises para projeção de conclusão. */
@@ -20,5 +20,5 @@ export type Meta = RegistroBase & {
   status_manual: StatusMeta | null;
 };
 
-export type NovaMeta = Criacao<Meta>;
-export type AtualizarMeta = Atualizacao<Meta>;
+export type NovaMeta = CriacaoEspaco<Meta>;
+export type AtualizarMeta = AtualizacaoEspaco<Meta>;

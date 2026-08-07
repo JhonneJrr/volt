@@ -27,11 +27,77 @@ export type RegistroBase = {
   atualizado_em: DataHoraISO;
 };
 
-/** Campos que o banco preenche sozinho e que nunca vêm do cliente na criação. */
-export type CamposGerados = 'id' | 'usuario_id' | 'criado_em' | 'atualizado_em';
+/**
+ * Campos que o banco preenche sozinho e que nunca vêm do cliente na criação.
+ * `criado_por` (só em `transacoes`, migration 0023) segue o mesmo caminho de
+ * `usuario_id`: default `auth.uid()` no banco, nunca enviado pelo cliente —
+ * por isso entra nesta lista em vez de só documentado por convenção (como
+ * `metas.status`, que o gatilho sobrescreve mas o tipo não protege).
+ */
+export type CamposGerados = 'id' | 'usuario_id' | 'criado_em' | 'atualizado_em' | 'criado_por';
 
 /** Deriva o formato de "payload de criação" a partir de uma entidade completa. */
 export type Criacao<T extends RegistroBase> = Omit<T, CamposGerados>;
 
 /** Deriva o formato de "payload de atualização" (parcial) a partir de uma entidade. */
 export type Atualizacao<T extends RegistroBase> = Partial<Criacao<T>>;
+
+/**
+ * Campos presentes em toda linha de uma tabela RE-CHAVEADA POR ESPAÇO
+ * (migration 0024): `contas`, `categorias`, `transacoes`, `orcamentos`, `metas`
+ * e `aportes`. A coluna `usuario_id` dessas seis virou `espaco_id`.
+ *
+ * `RegistroBase` continua existindo e continua correto para as SETE tabelas que
+ * seguem pessoais (`perfis`, `conversas`, `mensagens`, `fatos_usuario`,
+ * `consultor_insights`, `ativos` e `metas_reabertas_0017`) — trocá-las para
+ * espaço é bug, não zelo ("Fatos verificados" do plano da fase Empresa 1).
+ *
+ * O espaço PESSOAL reusa o uuid do usuário (`espacos.id = auth.users.id`), então
+ * para quem nunca criou empresa `espaco_id` tem exatamente o valor que
+ * `usuario_id` tinha antes — nenhuma linha se moveu.
+ */
+export type RegistroEspaco = {
+  id: UUID;
+  espaco_id: UUID;
+  criado_em: DataHoraISO;
+  atualizado_em: DataHoraISO;
+};
+
+/**
+ * Campos que o banco preenche sozinho nas seis tabelas por espaço.
+ *
+ * `espaco_id` está aqui — e o `Criacao` das seis o devolve como OPCIONAL logo
+ * abaixo. Os dois fatos convivem de propósito: entre a migration 0024 e a 0025 a
+ * coluna ainda tem `default auth.uid()`, então omiti-la continua funcionando
+ * (é o que mantém o bundle antigo no ar durante o deploy); depois da 0025 o
+ * default some e quem não mandar o espaço é RECUSADO pelo RLS. O app manda
+ * sempre — omitir é o caminho legado, não o caminho normal.
+ *
+ * `criado_por` (só em `transacoes`, 0023) nunca vem do cliente: o default
+ * `auth.uid()` é o que satisfaz o `with check` da policy de INSERT da 0024
+ * (`criado_por = auth.uid()`), que existe para impedir lançador-fantasma.
+ */
+export type CamposGeradosEspaco = 'id' | 'espaco_id' | 'criado_em' | 'atualizado_em' | 'criado_por';
+
+/**
+ * "Payload de criação" das seis entidades por espaço: tudo o que o banco NÃO
+ * preenche, mais `espaco_id` opcional.
+ *
+ * Por que opcional e não obrigatório: o tipo descreve o que o PostgREST aceita,
+ * e o banco aceita as duas formas na janela 0024→0025. Tornar obrigatório aqui
+ * quebraria a compilação de qualquer chamador que ainda não conhece espaço
+ * (inclusive os mocks das telas de preview) sem ganhar segurança nenhuma — a
+ * garantia de que o espaço certo é enviado está no SERVICE, que recebe
+ * `espacoId` por parâmetro e o injeta em todo insert.
+ */
+export type CriacaoEspaco<T extends RegistroEspaco> = Omit<T, CamposGeradosEspaco> & {
+  espaco_id?: UUID;
+};
+
+/**
+ * "Payload de atualização" das seis. `espaco_id` fica DE FORA: mover uma linha
+ * de espaço não existe nesta fase — e a FK composta da 0016 (agora
+ * `(espaco_id, conta_id) → contas(espaco_id, id)`) impediria mover uma linha
+ * avulsa de qualquer jeito.
+ */
+export type AtualizacaoEspaco<T extends RegistroEspaco> = Partial<Omit<T, CamposGeradosEspaco>>;

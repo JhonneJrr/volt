@@ -279,7 +279,8 @@ export function GastosPage() {
   });
 
   // Categorias de despesa ainda SEM orçamento no mês visível: só essas podem ser
-  // orçadas (respeita o UNIQUE usuario_id+categoria_id+mes_referencia).
+  // orçadas (respeita o UNIQUE espaco_id+categoria_id+mes_referencia — a coluna
+  // se chamava `usuario_id` até a migration 0024 re-escopar a unique pelo rename).
   const categoriasSemOrcamento = useMemo(() => {
     const jaOrcadas = new Set(orcamentosDoMes.map((o) => o.categoria_id));
     return categorias.filter((c) => !jaOrcadas.has(c.id));

@@ -5,6 +5,7 @@ export * from './transacao';
 export * from './orcamento';
 export * from './meta';
 export * from './aporte';
+export * from './espaco';
 export * from './perfil';
 export * from './conversa';
 export * from './mensagem';

@@ -8,8 +8,13 @@ export interface FiltroOrcamentos {
   categoriaId?: UUID;
 }
 
-export async function listarOrcamentos(filtro: FiltroOrcamentos = {}): Promise<Orcamento[]> {
-  let consulta = supabase.from(TABELA).select('*').order('mes_referencia', { ascending: false });
+/** `espacoId` obrigatório: ver o comentário em `services/contas.ts` (0024). */
+export async function listarOrcamentos(espacoId: UUID, filtro: FiltroOrcamentos = {}): Promise<Orcamento[]> {
+  let consulta = supabase
+    .from(TABELA)
+    .select('*')
+    .eq('espaco_id', espacoId)
+    .order('mes_referencia', { ascending: false });
 
   if (filtro.mesReferencia) consulta = consulta.eq('mes_referencia', filtro.mesReferencia);
   if (filtro.categoriaId) consulta = consulta.eq('categoria_id', filtro.categoriaId);
@@ -19,21 +24,35 @@ export async function listarOrcamentos(filtro: FiltroOrcamentos = {}): Promise<O
   return data ?? [];
 }
 
-export async function criarOrcamento(orcamento: NovoOrcamento): Promise<Orcamento> {
-  const { data, error } = await supabase.from(TABELA).insert(orcamento).select().single();
+export async function criarOrcamento(orcamento: NovoOrcamento, espacoId: UUID): Promise<Orcamento> {
+  const { data, error } = await supabase
+    .from(TABELA)
+    .insert({ ...orcamento, espaco_id: espacoId })
+    .select()
+    .single();
 
   if (error) throw error;
   return data;
 }
 
-export async function atualizarOrcamento(id: string, alteracoes: AtualizarOrcamento): Promise<Orcamento> {
-  const { data, error } = await supabase.from(TABELA).update(alteracoes).eq('id', id).select().single();
+export async function atualizarOrcamento(
+  id: string,
+  alteracoes: AtualizarOrcamento,
+  espacoId: UUID,
+): Promise<Orcamento> {
+  const { data, error } = await supabase
+    .from(TABELA)
+    .update(alteracoes)
+    .eq('id', id)
+    .eq('espaco_id', espacoId)
+    .select()
+    .single();
 
   if (error) throw error;
   return data;
 }
 
-export async function removerOrcamento(id: string): Promise<void> {
-  const { error } = await supabase.from(TABELA).delete().eq('id', id);
+export async function removerOrcamento(id: string, espacoId: UUID): Promise<void> {
+  const { error } = await supabase.from(TABELA).delete().eq('id', id).eq('espaco_id', espacoId);
   if (error) throw error;
 }

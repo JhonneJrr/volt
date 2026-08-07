@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { atualizarTransacao, criarTransacao, listarTransacoes, removerTransacao } from '../services/transacoes';
 import type { FiltroTransacoes } from '../services/transacoes';
 import { queryKeys } from '../query-keys';
-import { baseOtimista, criarHooksCrud } from './crud';
+import { baseOtimistaEspaco, criarHooksCrud, exigirEspaco } from './crud';
+import { useEspacoAtivo } from '../espacoAtivoContexto';
 import type { AtualizarTransacao, NovaTransacao, Transacao } from '../../types';
 
 /**
@@ -10,20 +11,45 @@ import type { AtualizarTransacao, NovaTransacao, Transacao } from '../../types';
  * O sync em tempo real é registrado uma vez no `AppLayout`, não aqui.
  */
 export function useTransacoes(filtro: FiltroTransacoes = {}) {
+  const { espacoId } = useEspacoAtivo();
   return useQuery({
-    queryKey: queryKeys.transacoes.lista(filtro),
-    queryFn: () => listarTransacoes(filtro),
+    queryKey: queryKeys.transacoes.lista(espacoId, filtro),
+    enabled: espacoId !== null,
+    queryFn: () => listarTransacoes(exigirEspaco(espacoId), filtro),
   });
 }
 
-const crud = criarHooksCrud<Transacao, NovaTransacao, AtualizarTransacao>({
-  baseKey: queryKeys.transacoes.all,
-  criar: criarTransacao,
-  atualizar: atualizarTransacao,
-  remover: removerTransacao,
-  montarOtimista: (novo) => ({ ...baseOtimista(), ...novo }),
-});
+/** Ver o comentário equivalente em `useContas.ts`. */
+function crudDoEspaco(espacoId: string | null, usuarioId: string | null) {
+  return criarHooksCrud<Transacao, NovaTransacao, AtualizarTransacao>({
+    baseKey: queryKeys.transacoes.porEspaco(espacoId),
+    criar: (novo) => criarTransacao(novo, exigirEspaco(espacoId)),
+    atualizar: (id, alteracoes) => atualizarTransacao(id, alteracoes, exigirEspaco(espacoId)),
+    remover: (id) => removerTransacao(id, exigirEspaco(espacoId)),
+    // `criado_por` não está em `CamposEspacoOtimistas` (é específico de
+    // `transacoes`): o valor otimista é o uid da sessão, que é EXATAMENTE o que
+    // o `default auth.uid()` vai gravar. Com o placeholder `null` de antes, uma
+    // lista filtrada por autor esconderia a própria linha recém-criada até o
+    // `onSettled` revalidar.
+    montarOtimista: (novo) => ({
+      ...baseOtimistaEspaco(espacoId ?? ''),
+      criado_por: usuarioId,
+      ...novo,
+    }),
+  });
+}
 
-export const useCriarTransacao = crud.useCriar;
-export const useAtualizarTransacao = crud.useAtualizar;
-export const useRemoverTransacao = crud.useRemover;
+export function useCriarTransacao() {
+  const { espacoId, usuarioId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId, usuarioId).useCriar();
+}
+
+export function useAtualizarTransacao() {
+  const { espacoId, usuarioId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId, usuarioId).useAtualizar();
+}
+
+export function useRemoverTransacao() {
+  const { espacoId, usuarioId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId, usuarioId).useRemover();
+}

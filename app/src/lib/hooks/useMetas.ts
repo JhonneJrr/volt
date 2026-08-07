@@ -1,25 +1,42 @@
 import { useQuery } from '@tanstack/react-query';
 import { atualizarMeta, criarMeta, listarMetas, removerMeta } from '../services/metas';
 import { queryKeys } from '../query-keys';
-import { baseOtimista, criarHooksCrud } from './crud';
+import { baseOtimistaEspaco, criarHooksCrud, exigirEspaco } from './crud';
+import { useEspacoAtivo } from '../espacoAtivoContexto';
 import type { AtualizarMeta, Meta, NovaMeta } from '../../types';
 
 /** Lista as metas (progresso, prazo e projeção de conclusão derivam de meta + aportes). */
 export function useMetas() {
+  const { espacoId } = useEspacoAtivo();
   return useQuery({
-    queryKey: queryKeys.metas.lista(),
-    queryFn: () => listarMetas(),
+    queryKey: queryKeys.metas.lista(espacoId),
+    enabled: espacoId !== null,
+    queryFn: () => listarMetas(exigirEspaco(espacoId)),
   });
 }
 
-const crud = criarHooksCrud<Meta, NovaMeta, AtualizarMeta>({
-  baseKey: queryKeys.metas.all,
-  criar: criarMeta,
-  atualizar: atualizarMeta,
-  remover: removerMeta,
-  montarOtimista: (novo) => ({ ...baseOtimista(), ...novo }),
-});
+/** Ver o comentário equivalente em `useContas.ts`. */
+function crudDoEspaco(espacoId: string | null) {
+  return criarHooksCrud<Meta, NovaMeta, AtualizarMeta>({
+    baseKey: queryKeys.metas.porEspaco(espacoId),
+    criar: (novo) => criarMeta(novo, exigirEspaco(espacoId)),
+    atualizar: (id, alteracoes) => atualizarMeta(id, alteracoes, exigirEspaco(espacoId)),
+    remover: (id) => removerMeta(id, exigirEspaco(espacoId)),
+    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), ...novo }),
+  });
+}
 
-export const useCriarMeta = crud.useCriar;
-export const useAtualizarMeta = crud.useAtualizar;
-export const useRemoverMeta = crud.useRemover;
+export function useCriarMeta() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useCriar();
+}
+
+export function useAtualizarMeta() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useAtualizar();
+}
+
+export function useRemoverMeta() {
+  const { espacoId } = useEspacoAtivo();
+  return crudDoEspaco(espacoId).useRemover();
+}

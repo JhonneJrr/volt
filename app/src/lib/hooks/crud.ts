@@ -28,6 +28,51 @@ export function baseOtimista(): CamposBaseOtimistas {
   };
 }
 
+interface CamposEspacoOtimistas {
+  id: string;
+  espaco_id: string;
+  criado_em: DataHoraISO;
+  atualizado_em: DataHoraISO;
+}
+
+/**
+ * Variante de `baseOtimista` para as SEIS entidades re-chaveadas pela migration
+ * 0024 (`contas`, `categorias`, `transacoes`, `orcamentos`, `metas`, `aportes`).
+ *
+ * `espaco_id` recebe o valor REAL (não o placeholder `'otimista'` de
+ * `usuario_id`): a lista otimista fica cacheada sob uma chave que carrega o
+ * espaço, e um valor falso ali faria a linha temporária parecer de outro espaço
+ * para qualquer filtro que venha a olhar o campo.
+ *
+ * `useAtivos` e `useFatos` continuam em `baseOtimista` — `ativos` e
+ * `fatos_usuario` NÃO foram re-chaveadas.
+ */
+export function baseOtimistaEspaco(espacoId: string): CamposEspacoOtimistas {
+  const agora = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    espaco_id: espacoId,
+    criado_em: agora,
+    atualizado_em: agora,
+  };
+}
+
+/**
+ * O espaço ativo é `null` até a sessão carregar. Ler é seguro (a query fica
+ * `enabled: false`), ESCREVER não: um insert sem espaço cairia no `default
+ * auth.uid()` do banco entre a 0024 e a 0025 — e, depois da 0025, seria
+ * recusado pelo RLS com um erro que não diz nada ao usuário. Esta função
+ * transforma isso num erro claro, e só é chamada NO MOMENTO da mutação (nunca
+ * na montagem do hook), onde a sessão já existe: as telas de dados moram todas
+ * dentro do `ProtectedRoute`.
+ */
+export function exigirEspaco(espacoId: string | null): string {
+  if (espacoId === null) {
+    throw new Error('Nenhum espaco ativo: a sessao ainda nao carregou.');
+  }
+  return espacoId;
+}
+
 export interface ServicoCrud<T extends ComId, TNovo, TAtualizar> {
   /** Base de chaves da entidade (ex.: `queryKeys.transacoes.all`). */
   baseKey: readonly unknown[];

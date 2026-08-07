@@ -3,8 +3,13 @@ import type { Aporte, AtualizarAporte, NovoAporte, UUID } from '../../types';
 
 const TABELA = 'aportes';
 
-export async function listarAportes(metaId?: UUID): Promise<Aporte[]> {
-  let consulta = supabase.from(TABELA).select('*').order('data', { ascending: false });
+/** `espacoId` obrigatório: ver o comentário em `services/contas.ts` (0024). */
+export async function listarAportes(espacoId: UUID, metaId?: UUID): Promise<Aporte[]> {
+  let consulta = supabase
+    .from(TABELA)
+    .select('*')
+    .eq('espaco_id', espacoId)
+    .order('data', { ascending: false });
 
   if (metaId) consulta = consulta.eq('meta_id', metaId);
 
@@ -13,21 +18,35 @@ export async function listarAportes(metaId?: UUID): Promise<Aporte[]> {
   return data ?? [];
 }
 
-export async function criarAporte(aporte: NovoAporte): Promise<Aporte> {
-  const { data, error } = await supabase.from(TABELA).insert(aporte).select().single();
+export async function criarAporte(aporte: NovoAporte, espacoId: UUID): Promise<Aporte> {
+  const { data, error } = await supabase
+    .from(TABELA)
+    .insert({ ...aporte, espaco_id: espacoId })
+    .select()
+    .single();
 
   if (error) throw error;
   return data;
 }
 
-export async function atualizarAporte(id: string, alteracoes: AtualizarAporte): Promise<Aporte> {
-  const { data, error } = await supabase.from(TABELA).update(alteracoes).eq('id', id).select().single();
+export async function atualizarAporte(
+  id: string,
+  alteracoes: AtualizarAporte,
+  espacoId: UUID,
+): Promise<Aporte> {
+  const { data, error } = await supabase
+    .from(TABELA)
+    .update(alteracoes)
+    .eq('id', id)
+    .eq('espaco_id', espacoId)
+    .select()
+    .single();
 
   if (error) throw error;
   return data;
 }
 
-export async function removerAporte(id: string): Promise<void> {
-  const { error } = await supabase.from(TABELA).delete().eq('id', id);
+export async function removerAporte(id: string, espacoId: UUID): Promise<void> {
+  const { error } = await supabase.from(TABELA).delete().eq('id', id).eq('espaco_id', espacoId);
   if (error) throw error;
 }

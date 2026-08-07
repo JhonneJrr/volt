@@ -9,6 +9,8 @@
 import type { Categoria, Conta, Orcamento, Transacao } from '../../types';
 
 const USUARIO_MOCK = 'usuario-mock';
+/** Espaço pessoal reusa o uuid do usuário (migration 0022/0024). */
+const ESPACO_MOCK = USUARIO_MOCK;
 const AGORA = '2026-07-10T12:00:00.000Z';
 
 /** Ícone (emoji) por categoria — o design-system usa nomes de ícone lucide no
@@ -28,7 +30,7 @@ export const ICONE_CATEGORIA: Record<string, string> = {
 function categoria(id: string, nome: string, cor: string): Categoria {
   return {
     id,
-    usuario_id: USUARIO_MOCK,
+    espaco_id: ESPACO_MOCK,
     criado_em: AGORA,
     atualizado_em: AGORA,
     nome,
@@ -59,7 +61,7 @@ function conta(
 ): Conta {
   return {
     id,
-    usuario_id: USUARIO_MOCK,
+    espaco_id: ESPACO_MOCK,
     criado_em: AGORA,
     atualizado_em: AGORA,
     nome,
@@ -82,7 +84,7 @@ export const contasMock: Conta[] = [
 function orcamento(categoria_id: string, limite: number): Orcamento {
   return {
     id: `orc-${categoria_id}`,
-    usuario_id: USUARIO_MOCK,
+    espaco_id: ESPACO_MOCK,
     criado_em: AGORA,
     atualizado_em: AGORA,
     categoria_id,
@@ -115,7 +117,8 @@ function gasto(seed: GastoSeed): Transacao {
   seq += 1;
   return {
     id: `tx-${String(seq).padStart(3, '0')}`,
-    usuario_id: USUARIO_MOCK,
+    espaco_id: ESPACO_MOCK,
+    criado_por: USUARIO_MOCK,
     criado_em: `${seed.data}T09:00:00.000Z`,
     atualizado_em: `${seed.data}T09:00:00.000Z`,
     conta_id: seed.conta_id,

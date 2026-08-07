@@ -25,6 +25,20 @@ const TABELAS: ReadonlyArray<{ tabela: string; chave: readonly unknown[] }> = [
  * revalida o cache do React Query quando o backend muda. Deve ser chamado UMA vez,
  * no layout autenticado (ver `routes/AppLayout.tsx`), e não em cada tela — assim
  * evitamos assinaturas duplicadas e mantemos "uma porta de entrada" para o sync.
+ *
+ * ── SEM `filter: espaco_id=eq.<ativo>` — e isso é decisão, não esquecimento ──
+ * A spec da fase Empresa pedia assinar com filtro por espaço; o plano REVOGOU
+ * (o plano manda onde contradiz a spec). Motivo concreto: a `replica identity`
+ * das tabelas é a padrão (só a PK), então o payload de um DELETE traz APENAS
+ * `id` — sem `espaco_id`. Um filtro por `espaco_id` descartaria 100% dos eventos
+ * de DELETE, e a lista ficaria com linhas que já não existem até o próximo
+ * refetch. Quem autoriza o assinante continua sendo o RLS (por espaço, desde a
+ * 0024); as chaves invalidadas aqui são as BASES (`['contas']`, …), que cobrem
+ * todos os espaços de uma vez — e é por isso que o `espacoId` entra na chave
+ * DEPOIS da base, em `query-keys.ts`.
+ *
+ * A revalidação ao TROCAR de espaço não é feita aqui: é o `ProvedorEspacoAtivo`
+ * (`lib/espacoAtivo.tsx`) que invalida as seis bases quando `espacoId` muda.
  */
 export function useRealtimeSync(): void {
   const queryClient = useQueryClient();

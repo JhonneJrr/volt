@@ -1,9 +1,9 @@
-import type { Atualizacao, Criacao, RegistroBase } from './common';
+import type { AtualizacaoEspaco, CriacaoEspaco, RegistroEspaco } from './common';
 
 /** Tipo de conta financeira que compõe a Carteira. */
 export type TipoConta = 'carteira' | 'banco' | 'cartao';
 
-export type Conta = RegistroBase & {
+export type Conta = RegistroEspaco & {
   nome: string;
   tipo: TipoConta;
   /** Nome livre da instituição (ex.: "Nubank", "Caixa"). Opcional. */
@@ -20,5 +20,5 @@ export type Conta = RegistroBase & {
   arquivada: boolean;
 };
 
-export type NovaConta = Criacao<Conta>;
-export type AtualizarConta = Atualizacao<Conta>;
+export type NovaConta = CriacaoEspaco<Conta>;
+export type AtualizarConta = AtualizacaoEspaco<Conta>;

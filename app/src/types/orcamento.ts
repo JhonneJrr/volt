@@ -1,6 +1,6 @@
-import type { Atualizacao, Criacao, MesReferencia, RegistroBase, UUID } from './common';
+import type { AtualizacaoEspaco, CriacaoEspaco, MesReferencia, RegistroEspaco, UUID } from './common';
 
-export type Orcamento = RegistroBase & {
+export type Orcamento = RegistroEspaco & {
   categoria_id: UUID;
   /** Mês a que o orçamento se refere, formato `YYYY-MM`. */
   mes_referencia: MesReferencia;
@@ -8,5 +8,5 @@ export type Orcamento = RegistroBase & {
   limite: number;
 };
 
-export type NovoOrcamento = Criacao<Orcamento>;
-export type AtualizarOrcamento = Atualizacao<Orcamento>;
+export type NovoOrcamento = CriacaoEspaco<Orcamento>;
+export type AtualizarOrcamento = AtualizacaoEspaco<Orcamento>;
