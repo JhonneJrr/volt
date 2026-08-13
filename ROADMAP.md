@@ -738,6 +738,47 @@ fundamento em `Obsidian-MeusGastos/Volt-Empresa/` (12 notas + síntese).
       projeto inteiro) **nenhum funcionário consegue confirmar cadastro**, então
       o piloto com uma empresa real está bloqueado por isto, não por código;
       (3) **conta na API de verificação de CPF** + o secret correspondente.
+22. **O harness virou objeto de engenharia** (2026-08-07, noite). O dono pediu
+    uma nota para o harness "baseada em estudos"; a pesquisa mudou o trabalho.
+    Sessão em `Obsidian-MeusGastos/Sessoes/2026-08-07-harness-de-7-para-9.md`.
+    - **O achado que reorganiza tudo:** harness é variável de primeira ordem.
+      Trocar o modelo com harness fixo move até 29 pontos percentuais de acerto;
+      trocar o harness com modelo fixo move até 27 (Claw-SWE-Bench, 350
+      instâncias). Corolário interno: **mudar harness e modelo na mesma semana
+      não ensina nada** — o ganho fica atribuído à coisa errada.
+    - **Nota: 7/10.** Forte em processo e rastreabilidade; fraco na dimensão de
+      maior peso (verificação independente do gerador) e com lacuna total em
+      medir o próprio harness. Mirar **9, não 10** — o último ponto exigiria
+      tirar credencial de produção do alcance do agente, o que destruiria a
+      velocidade que fez a E1 sair em um dia. Trade-off recusado por escolha.
+    - 🔻 **O que a evidência DESMENTIU, e vale desaprender:** `CLAUDE.md` **não
+      melhora correção** — três estudos independentes (ETH Zurich; um fatorial
+      com 1.650 sessões de Claude Code; ablação de 288 runs) convergem para
+      efeito nulo com **+20% de custo**. O que decai não é o arquivo, é a
+      **sessão**: ~5,6% menos conformidade por função gerada. Ou seja, regra
+      crítica pertence a hook, não a markdown. E a alegação de marketing
+      "AGENTS.md reduz 35–55% dos bugs" não tem fonte primária.
+    - **Entregue:** oráculo de aceite (`app/tests/aceite.spec.ts`, 6 asserções
+      de origem externa, protegido por hook contra edição silenciosa do agente);
+      três invariantes que eram texto viraram bloqueio no `pre-commit` (import
+      de supabase-js fora de `lib/`, teste que criaria usuário real, escrita no
+      oráculo); comando **`/refutar`** (crítico que recebe o artefato e o
+      contrato, nunca a justificativa de quem produziu); e
+      **`docs/harness/evals/`** com 5 tarefas de defeito real para medir mudança
+      de harness. Suíte: 408 → **414 testes**.
+    - 🐛 **O eval achou um defeito no próprio oráculo, no primeiro uso.** A
+      asserção do centavo somava **dentro do teste** e nunca chamava
+      `calcularProjecaoMeta` — passava verde com o bug reintroduzido. Parecia
+      guardar e não guardava. Corrigida e provada por mutação. Sem o eval,
+      ficaria verde para sempre dando proteção inexistente.
+    - ⏳ **Falta para os 9, e não dá para terceirizar:** as asserções do DONO na
+      seção vazia do oráculo — o que já irritou, o que voltou depois de
+      consertado, e sobretudo **o que ele confere na mão porque não confia**.
+    - ⚠️ **Ressalvas:** o crítico de outra família de modelo não foi feito (a
+      `GEMINI_API_KEY` vive só como secret da Edge Function e a Management API
+      devolve secrets em hash); o hook do oráculo foi adicionado no meio da
+      sessão e pode só valer na próxima (verificar); e as tarefas de eval 03, 04
+      e 05 nunca foram rodadas ponta a ponta.
     ← **última entrega (2026-08-07)**
 
 > **Sugestão registrada para depois da entrevista** (a escolha da próxima fase é
