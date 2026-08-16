@@ -165,6 +165,13 @@ const MSG_CPF_OBRIGATORIO = 'Informe seu CPF.';
 const MSG_EMPRESA_OBRIGATORIA = 'Informe o nome da empresa.';
 const MSG_NASCIMENTO_INVALIDO = 'Data de nascimento inválida.';
 const MSG_NASCIMENTO_FUTURO = 'A data de nascimento não pode estar no futuro.';
+/**
+ * Literal IDÊNTICO ao que `criar_espaco_empresa` (0029) devolve para CNPJ
+ * ausente — não por acaso: o cliente bloqueia ANTES da rede (achado da
+ * re-revisão da T6b, CRÍTICO), então quem vê esta mensagem no formulário e
+ * quem eventualmente veria a mensagem crua do banco leem o mesmo texto.
+ */
+export const MSG_CNPJ_OBRIGATORIO = 'Informe o CNPJ da empresa.';
 
 /** Limite estático do CHECK da 0021 — o mesmo número, para o erro chegar antes do servidor. */
 const NASCIMENTO_MINIMO = '1900-01-01';
@@ -215,8 +222,13 @@ export function validarOnboarding(
 
   if (caminho === 'criar-empresa') {
     if (campos.empresa.trim() === '') erros.empresa = MSG_EMPRESA_OBRIGATORIA;
-    // CNPJ é OPCIONAL (MEI sem CNPJ, empresa em abertura) — mas se veio, o DV vale.
-    if (cnpj !== '' && !validarCNPJ(cnpj)) erros.cnpj = MSG_DV_INVALIDO;
+    // CNPJ agora é OBRIGATÓRIO (decisão do dono, task 6b / migration 0029):
+    // MEI sem CNPJ e empresa em abertura ficam fora por ora. Bloquear AQUI,
+    // antes da rede, é o que a re-revisão da T6b cobrou (CRÍTICO) — sem
+    // isso, a tela convidava a deixar em branco e o banco recusava DEPOIS de
+    // o CPF já ter sido gravado.
+    if (cnpj === '') erros.cnpj = MSG_CNPJ_OBRIGATORIO;
+    else if (!validarCNPJ(cnpj)) erros.cnpj = MSG_DV_INVALIDO;
   }
 
   return erros;

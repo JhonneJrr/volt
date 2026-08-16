@@ -82,12 +82,13 @@ Os três módulos puros não importam nada de Deno-específico e são testados
 pela suíte normal do projeto, fora do Deno runtime:
 `app/tests/criar-funcionario.spec.ts` (autorização e validação) e
 `app/tests/senha-provisoria.spec.ts` (gerador de senha). O mesmo arquivo
-também tem sete **tripwires de texto** (leem `index.ts` como string, não o
+também tem oito **tripwires de texto** (leem `index.ts` como string, não o
 executam — mesmo padrão de `app/tests/sem-convite.spec.ts`): a consulta a
 `espaco_membros` está pendurada em `sbUsuario`, não `sbAdmin`; o embed
 `espacos!inner(pessoal)` está presente nessa consulta; `SUPABASE_SERVICE_ROLE_KEY`
 só é lido depois do retorno 403; o teto de contas é checado antes de
-`auth.admin.createUser`; `status === 422` do GoTrue nunca aparece sozinho
+`auth.admin.createUser`; o 429 do teto só sai com o código `54000` (não
+qualquer erro da RPC); `status === 422` do GoTrue nunca aparece sozinho
 (só em conjunto com o regex); `novoId` é zerado depois de uma compensação
 bem-sucedida; e o `catch` externo captura o erro e loga `name`/`code`. A
 orquestração real (`index.ts`: `Deno.serve`, chamadas reais ao Supabase, a
@@ -250,6 +251,12 @@ não ter rate limit dedicado, porque um admin sondando CPF esbarra no teto de
 - [x] **Teto de 20 contas por espaço, por hora** (migration `0029`), checado
       **antes** de `auth.admin.createUser` — ver "Teto de contas" acima.
       Travado por tripwire de ordem em `app/tests/criar-funcionario.spec.ts`.
+- [x] **O 429 do teto só sai quando o erro da RPC tem código `54000`** —
+      qualquer outro erro (função inexistente depois de um rollback sem a
+      Edge Function revertida junto, rede, RLS) cai no 500 genérico, nunca
+      no 429 (que mentiria "muitas contas criadas"). Mesma classe do achado
+      do 422. Travado por tripwire de ordem em
+      `app/tests/criar-funcionario.spec.ts`.
 - [x] `status === 422` do GoTrue **não basta sozinho** para "e-mail já
       existe" — só conta em conjunto com o regex de mensagem (achado da
       re-revisão da T6). O GoTrue também usa 422 para senha fraca e e-mail

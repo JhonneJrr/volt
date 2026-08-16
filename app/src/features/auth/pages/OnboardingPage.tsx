@@ -243,10 +243,9 @@ export function OnboardingPage() {
                   tipo="cnpj"
                   id={ID.cnpj}
                   name="cnpj"
-                  label="CNPJ (opcional)"
+                  label="CNPJ"
                   value={campos.cnpj}
                   onChange={(v) => editar('cnpj', v)}
-                  hint="Sem CNPJ ainda? Pode deixar em branco e informar depois."
                   error={erros.cnpj}
                 />
               </Secao>

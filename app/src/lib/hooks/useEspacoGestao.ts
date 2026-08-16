@@ -59,7 +59,7 @@ export function useRemoverMembro() {
 export function useCriarEmpresa() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ nome, cnpj }: { nome: string; cnpj: string | null }): Promise<UUID> =>
+    mutationFn: ({ nome, cnpj }: { nome: string; cnpj: string }): Promise<UUID> =>
       servicoIdentidade.criarEspacoEmpresa(nome, cnpj),
     onSuccess: async () => {
       await queryClient.refetchQueries({ queryKey: CHAVE_ESPACOS_MEUS });

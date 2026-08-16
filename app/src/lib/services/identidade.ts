@@ -37,13 +37,17 @@ export async function definirCpf(cpf: string, dataNascimento: string | null): Pr
 
 /**
  * Cria o espaço de empresa e torna quem chama o `dono` (RPC `criar_espaco_empresa`).
- * O `cnpj` é opcional — MEI sem CNPJ e empresa em abertura são casos reais.
+ *
+ * O `cnpj` é OBRIGATÓRIO (decisão do dono, task 6b / migration `0029`): MEI
+ * sem CNPJ e empresa em abertura ficam fora por ora. O servidor recusa nulo
+ * ou vazio — mas quem chama nunca deveria depender disso: `lib/onboarding.ts`
+ * (`validarOnboarding`) e `CriarEmpresaDialog` bloqueiam ANTES da rede.
  *
  * @param nome nome da empresa; pode ser informal ("Padaria do João").
- * @param cnpj CNPJ NORMALIZADO (14 alfanuméricos maiúsculos) ou `null`.
+ * @param cnpj CNPJ NORMALIZADO (14 alfanuméricos maiúsculos), sem máscara.
  * @returns o id do espaço criado.
  */
-export async function criarEspacoEmpresa(nome: string, cnpj: string | null): Promise<UUID> {
+export async function criarEspacoEmpresa(nome: string, cnpj: string): Promise<UUID> {
   const { data, error } = await supabase.rpc('criar_espaco_empresa', {
     p_nome: nome,
     p_cnpj: cnpj,

@@ -14,6 +14,7 @@
 import { test, expect } from 'playwright/test';
 import {
   CAMPOS_VAZIOS,
+  MSG_CNPJ_OBRIGATORIO,
   MSG_DV_INVALIDO,
   VALIDADE_MARCA_MS,
   dadosParaEnvio,
@@ -100,14 +101,36 @@ test('Pessoal: tudo em branco é válido (o caminho é pulável por desenho)', (
   expect(validarOnboarding('pessoal', CAMPOS_VAZIOS)).toEqual({});
 });
 
-test('Criar empresa: CPF e nome da empresa são obrigatórios; CNPJ não é', () => {
+test('Criar empresa: CPF, nome da empresa e CNPJ são todos obrigatórios (task 6b)', () => {
+  // ANTES da task 6b, CNPJ era opcional aqui — a migration 0029 fechou essa
+  // porta no banco (RPC recusa CNPJ ausente), e a re-revisão da T6b (CRÍTICO)
+  // cobrou o bloqueio já no cliente: a tela não pode mais convidar quem
+  // preenche a valer o que o banco recusaria depois.
   const erros = validarOnboarding('criar-empresa', CAMPOS_VAZIOS);
   expect(erros.cpf).toBeTruthy();
   expect(erros.empresa).toBeTruthy();
-  expect(erros.cnpj).toBeUndefined();
+  expect(erros.cnpj).toBe(MSG_CNPJ_OBRIGATORIO);
 
-  const ok = validarOnboarding('criar-empresa', campos({ cpf: CPF_OK, empresa: 'Padaria do João' }));
+  const semCnpj = validarOnboarding(
+    'criar-empresa',
+    campos({ cpf: CPF_OK, empresa: 'Padaria do João' }),
+  );
+  expect(semCnpj.cnpj).toBe(MSG_CNPJ_OBRIGATORIO);
+
+  const ok = validarOnboarding(
+    'criar-empresa',
+    campos({ cpf: CPF_OK, empresa: 'Padaria do João', cnpj: CNPJ_OK }),
+  );
   expect(ok).toEqual({});
+});
+
+test('a mensagem de CNPJ ausente é a mesma literal que o banco usa (0029)', () => {
+  // Não é coincidência: `app/src/lib/onboarding.ts` copia o texto exato de
+  // `c_cnpj_obrigatorio` na migration 0029, para quem eventualmente vir a
+  // mensagem crua do servidor (um caminho que não deveria mais existir, mas
+  // pode existir por um bug futuro) ler o mesmo texto que o formulário já
+  // mostrava.
+  expect(MSG_CNPJ_OBRIGATORIO).toBe('Informe o CNPJ da empresa.');
 });
 
 // ── Validação: o dígito verificador BLOQUEIA ────────────────────────────────

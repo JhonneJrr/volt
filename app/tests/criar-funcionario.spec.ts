@@ -276,6 +276,32 @@ test('tripwire: novoId é zerado depois de uma compensação bem-sucedida (sem r
   ).toBeGreaterThanOrEqual(2);
 });
 
+test('tripwire: o 429 do teto de contas só sai quando o código da RPC é 54000', () => {
+  // Achado da re-revisão da T6b (Importante 1): a primeira versão tratava
+  // QUALQUER erro de `registrar_provisionamento_funcionario` como "teto
+  // estourado" e sempre devolvia 429 -- mesma classe do achado do 422 (Parte
+  // 3.1). Função inexistente depois de um rollback sem a Edge Function
+  // revertida junto (ver `rollback/0029_down.sql`), erro de rede, RLS
+  // quebrado: nenhum desses é "muitas contas criadas", e o 429 mentiria.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ondeChamaRpc = codigo.indexOf("sbAdmin.rpc('registrar_provisionamento_funcionario'");
+  // O STATUS de verdade (não uma menção em comentário, que também contém
+  // "429" ao explicar o achado): o literal do `json(..., tetoEstourado ?
+  // 429 : 500)`.
+  const onde429 = codigo.indexOf('tetoEstourado ? 429 : 500', ondeChamaRpc);
+  const onde54000 = codigo.indexOf("'54000'", ondeChamaRpc);
+
+  expect(ondeChamaRpc, 'a chamada ao RPC de teto sumiu do index.ts').toBeGreaterThan(-1);
+  expect(onde429, 'o retorno condicional 429/500 sumiu ou mudou de forma no index.ts').toBeGreaterThan(-1);
+  expect(
+    onde54000,
+    'nenhuma checagem de errcode 54000 entre a chamada da RPC e o 429 -- qualquer erro viraria 429',
+  ).toBeGreaterThan(-1);
+  expect(onde54000, 'a checagem do código 54000 deveria vir ANTES do retorno 429').toBeLessThan(onde429);
+});
+
 test('tripwire: o catch externo captura o erro e registra discriminantes sem PII', () => {
   // Achado da re-revisão da T6 (Parte 3.3): antes, `catch { ... }` descartava
   // o erro por completo -- um 500 aqui era mudo no log. Agora `catch (err)`

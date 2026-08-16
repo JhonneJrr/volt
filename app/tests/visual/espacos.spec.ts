@@ -350,7 +350,7 @@ test('criar empresa em Ajustes: o documento vai CRU e o app troca para o espaço
 
   await page.getByRole('button', { name: 'Criar empresa' }).click();
   await page.getByLabel('Nome da empresa').fill('Padaria do João');
-  await page.getByLabel('CNPJ (opcional)').pressSequentially(CNPJ_ALFA_OK);
+  await page.getByLabel('CNPJ').pressSequentially(CNPJ_ALFA_OK);
   await page.getByRole('button', { name: 'Criar empresa', exact: true }).last().click();
 
   await expect.poll(() => rede.rpc.filter((c) => c.nome === 'criar_espaco_empresa').length).toBe(1);
@@ -371,10 +371,26 @@ test('CNPJ com dígito verificador errado bloqueia antes de sair da tela', async
 
   await page.getByRole('button', { name: 'Criar empresa' }).click();
   await page.getByLabel('Nome da empresa').fill('Padaria do João');
-  await page.getByLabel('CNPJ (opcional)').pressSequentially('11222333000182');
+  await page.getByLabel('CNPJ').pressSequentially('11222333000182');
   await page.getByRole('button', { name: 'Criar empresa', exact: true }).last().click();
 
   await expect(page.getByText(/Esse número não confere/)).toBeVisible();
+  expect(rede.rpc.filter((c) => c.nome === 'criar_espaco_empresa')).toHaveLength(0);
+});
+
+test('CNPJ em branco BLOQUEIA o envio antes de qualquer rede (task 6b, CRÍTICO da re-revisão)', async ({
+  page,
+}) => {
+  // Mesmo achado do onboarding: a tela convidava a deixar o CNPJ em branco e
+  // o banco (migration 0029) já recusava — agora bloqueia ANTES da rede.
+  const rede = await preparar(page, { espacoAtivo: null });
+
+  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await page.getByLabel('Nome da empresa').fill('Padaria do João');
+  // CNPJ fica vazio de propósito.
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).last().click();
+
+  await expect(page.getByText('Informe o CNPJ da empresa.')).toBeVisible();
   expect(rede.rpc.filter((c) => c.nome === 'criar_espaco_empresa')).toHaveLength(0);
 });
 

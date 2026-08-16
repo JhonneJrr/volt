@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Button, Input } from '../../../components/ui';
 import { useCriarEmpresa } from '../../../lib/hooks';
 import { normalizarDocumento, validarCNPJ } from '../../../lib/documento';
-import { MSG_DV_INVALIDO, mensagemDoBanco } from '../../../lib/onboarding';
+import { MSG_CNPJ_OBRIGATORIO, MSG_DV_INVALIDO, mensagemDoBanco } from '../../../lib/onboarding';
 import type { UUID } from '../../../types';
 import { Dialog } from '../../gastos/components/Dialog';
 import { CampoDocumento } from '../../auth/components/CampoDocumento';
@@ -22,11 +22,14 @@ export interface CriarEmpresaDialogProps {
 /**
  * Criar empresa DEPOIS do onboarding — a porta de quem já tem conta pessoal.
  *
- * Os mesmos dois campos do onboarding (nome da empresa, CNPJ opcional), com a
- * mesma validação: DV inválido BLOQUEIA (é erro de digitação), CNPJ em branco
- * passa (MEI sem CNPJ e empresa em abertura são casos reais), e o documento vai
- * ao servidor CRU — com máscara, "A1.B2C.3D4/E5F6-68" e "A1B2C3D4E5F668" seriam
- * duas empresas diferentes no índice único.
+ * Os mesmos dois campos do onboarding (nome da empresa, CNPJ). CNPJ agora é
+ * OBRIGATÓRIO (decisão do dono, task 6b / migration `0029`): MEI sem CNPJ e
+ * empresa em abertura ficam fora por ora. Em branco BLOQUEIA (mensagem
+ * própria), DV inválido BLOQUEIA (é erro de digitação) — os dois ANTES da
+ * rede, para o formulário nunca convidar quem preenche a valer o que o banco
+ * recusaria depois. O documento vai ao servidor CRU — com máscara,
+ * "A1.B2C.3D4/E5F6-68" e "A1B2C3D4E5F668" seriam duas empresas diferentes no
+ * índice único.
  *
  * CPF não é pedido aqui; a razão está em `useCriarEmpresa`.
  */
@@ -56,7 +59,11 @@ export function CriarEmpresaDialog({ open, onClose, aoCriar }: CriarEmpresaDialo
     const nomeLimpo = nome.trim();
     const cnpjCru = normalizarDocumento(cnpj);
     const problemaNome = nomeLimpo === '' ? MSG_NOME_OBRIGATORIO : null;
-    const problemaCnpj = cnpjCru !== '' && !validarCNPJ(cnpj) ? MSG_DV_INVALIDO : null;
+    // CNPJ obrigatório (task 6b): vazio bloqueia com mensagem própria — a
+    // mesma que o banco usaria, mas nunca chega a sair daqui. DV só é
+    // conferido quando há algo digitado.
+    const problemaCnpj =
+      cnpjCru === '' ? MSG_CNPJ_OBRIGATORIO : !validarCNPJ(cnpj) ? MSG_DV_INVALIDO : null;
 
     setErroNome(problemaNome);
     setErroCnpj(problemaCnpj);
@@ -70,10 +77,8 @@ export function CriarEmpresaDialog({ open, onClose, aoCriar }: CriarEmpresaDialo
     }
 
     try {
-      const espacoId = await criar.mutateAsync({
-        nome: nomeLimpo,
-        cnpj: cnpjCru === '' ? null : cnpjCru,
-      });
+      // Depois das checagens acima, `cnpjCru` é garantidamente não-vazio.
+      const espacoId = await criar.mutateAsync({ nome: nomeLimpo, cnpj: cnpjCru });
       aoCriar(espacoId);
     } catch (e) {
       // A colisão de CNPJ tem mensagem própria no banco, escrita para o
@@ -109,13 +114,12 @@ export function CriarEmpresaDialog({ open, onClose, aoCriar }: CriarEmpresaDialo
           tipo="cnpj"
           id={ID.cnpj}
           name="cnpj"
-          label="CNPJ (opcional)"
+          label="CNPJ"
           value={cnpj}
           onChange={(v) => {
             setCnpj(v);
             if (erroCnpj) setErroCnpj(null);
           }}
-          hint="Sem CNPJ ainda? Pode deixar em branco e informar depois."
           error={erroCnpj ?? undefined}
         />
 

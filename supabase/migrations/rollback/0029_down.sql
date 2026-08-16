@@ -3,9 +3,25 @@
 --
 -- Desfaz `0029_cnpj_obrigatorio_e_teto.sql`: republica `criar_espaco_empresa`
 -- na v3 (a mesma que estava EM VIGOR desde a 0028) -- CNPJ volta a ser
--- OPCIONAL e o teto de 3 espacos/dia some -- e derruba as duas tabelas
--- seladas e a RPC novas (`espacos_empresa_criados`,
--- `funcionarios_provisionados`, `registrar_provisionamento_funcionario`).
+-- OPCIONAL, o teto de 3 espacos/dia some, e o FECHO DE SEGURANCA (recusar
+-- quem ja e membro de espaco nao-pessoal, rodada de correcao 1) some junto
+-- -- e derruba as duas tabelas seladas e a RPC novas
+-- (`espacos_empresa_criados`, `funcionarios_provisionados`,
+-- `registrar_provisionamento_funcionario`).
+--
+-- ATENCAO: A EDGE FUNCTION IMPLANTADA PRECISA VOLTAR JUNTO (rodada de
+-- correcao 1, Importante 1). Depois deste rollback, `registrar_provisionamento_funcionario`
+-- NAO EXISTE MAIS no catalogo. Se a versao de `criar-funcionario/index.ts`
+-- que chama essa RPC continuar publicada, TODA chamada de
+-- `sbAdmin.rpc('registrar_provisionamento_funcionario', ...)` volta erro
+-- (funcao inexistente) -- e o `index.ts` (pos rodada de correcao 1) distingue
+-- esse erro do teto de verdade pelo `errcode`: como "funcao inexistente" NAO
+-- e `54000`, ele cai no ramo generico (500), NAO no 429 que mentiria "muitas
+-- contas criadas". Ainda assim, o efeito pratico e que NINGUEM consegue
+-- criar funcionario ate a function tambem ser revertida para a versao
+-- anterior a este teto (ou redeployada sem a chamada). Aplicar este rollback
+-- em producao SEM reverter a Edge Function junto quebra a criacao de
+-- funcionario ate a correcao manual.
 --
 -- Corpo da funcao IDENTICO ao publicado pela 0028 -- byte a byte (ver o
 -- relatorio da task 6b para o comando de comparacao). Acentos em texto que

@@ -54,7 +54,12 @@ export function useConcluirOnboarding() {
         cpfGravado.current = envio.cpf;
       }
 
-      if (caminho === 'criar-empresa' && envio.empresa !== null) {
+      // `envio.cnpj !== null` é sempre verdade aqui na prática: o CNPJ é
+      // OBRIGATÓRIO no caminho 'criar-empresa' desde a task 6b
+      // (`validarOnboarding` barra o envio antes de chegar até aqui). A
+      // checagem existe para o TypeScript estreitar o tipo — `criarEspacoEmpresa`
+      // não aceita mais `null`.
+      if (caminho === 'criar-empresa' && envio.empresa !== null && envio.cnpj !== null) {
         const espacoId = await servicoIdentidade.criarEspacoEmpresa(envio.empresa, envio.cnpj);
         return { espacoId };
       }

@@ -146,9 +146,13 @@ export interface Database {
         Args: { p_cpf: string; p_data_nascimento?: string | null };
         Returns: string;
       };
-      /** 0022 + v2 na 0024 (com seed de categorias PJ). Devolve o id do espaço criado. */
+      /**
+       * 0022 + v2 na 0024 (com seed de categorias PJ). v4 na 0029: CNPJ passa a
+       * ser OBRIGATÓRIO (o app nunca deveria mandar `null`/vazio — o tipo aqui
+       * reflete isso). Devolve o id do espaço criado.
+       */
       criar_espaco_empresa: {
-        Args: { p_nome: string; p_cnpj?: string | null };
+        Args: { p_nome: string; p_cnpj: string };
         Returns: string;
       };
       /**

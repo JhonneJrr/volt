@@ -200,12 +200,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
       p_espaco_id: espacoId,
     });
     if (erroTeto) {
+      // `54000` (program_limit_exceeded) é o código que a RPC usa SÓ para o
+      // teto de verdade (`c_limite`, migration 0029). Achado da re-revisão da
+      // T6b (Importante 1, mesma classe do achado do 422 na Parte 3.1): tratar
+      // QUALQUER erro desta chamada como "teto estourado" é ativamente errado
+      // — função inexistente depois de um rollback sem a Edge Function
+      // revertida junto (ver o cabeçalho de `rollback/0029_down.sql`), erro de
+      // rede, RLS quebrado — nenhum desses é "muitas contas criadas", e a
+      // mensagem do teto mentiria. O código é o critério; nunca "deu erro,
+      // deve ser o teto". A causa é logada (só o código do PostgREST, sem PII —
+      // mesmo padrão de `erroConsultaVinculo` acima) quando NÃO é o teto, para
+      // um "function does not exist" não virar um 500 mudo.
+      const tetoEstourado = erroTeto.code === '54000';
+      if (!tetoEstourado) {
+        console.warn(
+          `criar-funcionario: falha ao checar teto de contas codigo=${erroTeto.code ?? 'desconhecido'}`,
+        );
+      }
       return json(
         {
-          erro:
-            'Muitas contas criadas para este espaço na última hora. Tente novamente daqui a pouco.',
+          erro: tetoEstourado
+            ? 'Muitas contas criadas para este espaço na última hora. Tente novamente daqui a pouco.'
+            : 'Não foi possível concluir o cadastro. Tente de novo.',
         },
-        429,
+        tetoEstourado ? 429 : 500,
       );
     }
 

@@ -26,6 +26,8 @@ const CNPJ_ALFA_OK = 'A1B2C3D4E5F668';
 
 const MSG_DV_INVALIDO =
   'Esse número não confere. Confira se digitou certo — a gente valida pelo cálculo do próprio documento, não consulta nenhum órgão.';
+/** Literal idêntico ao que a RPC `criar_espaco_empresa` (migration 0029) devolve. */
+const MSG_CNPJ_OBRIGATORIO = 'Informe o CNPJ da empresa.';
 
 function base64url(valor: unknown): string {
   const json = typeof valor === 'string' ? valor : JSON.stringify(valor);
@@ -218,7 +220,7 @@ test('cada caminho pede exatamente os campos da spec', async ({ page }) => {
   await page.getByRole('radio', { name: /Criar empresa/ }).check();
   await expect(page.getByLabel('Seu CPF')).toBeVisible();
   await expect(page.getByLabel('Nome da empresa')).toBeVisible();
-  await expect(page.getByLabel('CNPJ (opcional)')).toBeVisible();
+  await expect(page.getByLabel('CNPJ')).toBeVisible();
   // O texto fixo que mata a confusão do "ou" (literal da spec).
   await expect(
     page.getByText('Cada pessoa da empresa tem o próprio CPF. O CNPJ é da empresa, informado uma vez só.'),
@@ -249,7 +251,7 @@ test('CPF é numérico; CNPJ é ALFANUMÉRICO (IN RFB 2.229/2024) e aceita letra
   // Letra em campo de CPF é ruído: não entra, e a máscara cresce sozinha.
   await expect(cpf).toHaveValue('111.444.777-35');
 
-  const cnpj = page.getByLabel('CNPJ (opcional)');
+  const cnpj = page.getByLabel('CNPJ');
   // Teclado numérico aqui seria um BUG: desde 31/07/2026 as 12 primeiras
   // posições do CNPJ aceitam letras.
   await expect(cnpj).toHaveAttribute('inputmode', 'text');
@@ -282,6 +284,28 @@ test('campo obrigatório vazio bloqueia, e a mensagem diz o que fazer', async ({
   expect(chamadas).toHaveLength(0);
 });
 
+test('CNPJ em branco BLOQUEIA o envio antes de qualquer rede (task 6b, CRÍTICO da re-revisão)', async ({
+  page,
+}) => {
+  // Achado da re-revisão da T6b: a tela convidava a deixar o CNPJ em branco
+  // ("Sem CNPJ ainda? Pode deixar em branco...") e o banco (migration 0029)
+  // já recusava isso — quem seguisse a instrução da tela recebia a mensagem
+  // crua do servidor DEPOIS de o CPF já ter sido gravado. Agora bloqueia
+  // ANTES da rede, com foco no campo e nenhuma RPC.
+  const chamadas = await preparar(page, { marca: 'criar-empresa' });
+
+  await page.getByLabel('Seu nome').fill('Ana Lima');
+  await page.getByLabel('Seu CPF').pressSequentially(CPF_OK);
+  await page.getByLabel('Nome da empresa').fill('Padaria do João');
+  // CNPJ fica vazio de propósito.
+  await page.getByRole('button', { name: 'Criar empresa' }).click();
+
+  await expect(page.getByText(MSG_CNPJ_OBRIGATORIO)).toBeVisible();
+  expect(chamadas).toHaveLength(0);
+  await expect(page).toHaveURL(/\/onboarding/);
+  await expect(page.getByLabel('CNPJ')).toBeFocused();
+});
+
 // ── Caminho feliz ───────────────────────────────────────────────────────────
 
 test('criar empresa: CPF antes do espaço, documento normalizado, e some do onboarding', async ({ page }) => {
@@ -290,7 +314,7 @@ test('criar empresa: CPF antes do espaço, documento normalizado, e some do onbo
   await page.getByLabel('Seu nome').fill('Ana Lima');
   await page.getByLabel('Seu CPF').pressSequentially(CPF_OK);
   await page.getByLabel('Nome da empresa').fill('Padaria do João');
-  await page.getByLabel('CNPJ (opcional)').pressSequentially(CNPJ_ALFA_OK);
+  await page.getByLabel('CNPJ').pressSequentially(CNPJ_ALFA_OK);
   await page.getByRole('button', { name: 'Criar empresa' }).click();
 
   await expect(page).toHaveURL(/\/gastos$/);
@@ -319,6 +343,10 @@ test('a mensagem do banco é exibida como veio, e o formulário longo NÃO é ap
   await page.getByLabel('Seu nome').fill('Ana Lima');
   await page.getByLabel('Seu CPF').pressSequentially(CPF_OK);
   await page.getByLabel('Nome da empresa').fill('Padaria do João');
+  // CNPJ é obrigatório desde a task 6b — sem preencher, o bloqueio seria o do
+  // CLIENTE ("Informe o CNPJ da empresa."), e a RPC nunca sairia, mascarando
+  // exatamente o que este teste quer provar (a mensagem do SERVIDOR).
+  await page.getByLabel('CNPJ').pressSequentially(CNPJ_ALFA_OK);
   await page.getByRole('button', { name: 'Criar empresa' }).click();
 
   await expect(page.getByRole('alert')).toHaveText(colisao);
@@ -328,6 +356,7 @@ test('a mensagem do banco é exibida como veio, e o formulário longo NÃO é ap
   await expect(page.getByLabel('Seu nome')).toHaveValue('Ana Lima');
   await expect(page.getByLabel('Seu CPF')).toHaveValue('111.444.777-35');
   await expect(page.getByLabel('Nome da empresa')).toHaveValue('Padaria do João');
+  await expect(page.getByLabel('CNPJ')).toHaveValue('A1.B2C.3D4/E5F6-68');
 });
 
 test('trocar de caminho preserva o que já foi digitado', async ({ page }) => {
