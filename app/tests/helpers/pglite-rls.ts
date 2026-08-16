@@ -21,10 +21,12 @@
  * junto ou o teste vira teatro.
  *
  * ── O que é stub, e por quê (nada além disto é simulado) ─────────────────────
- *  · schema `auth` + `auth.users` (id, email, raw_user_meta_data): o GoTrue não
+ *  · schema `auth` + `auth.users` (id, email, raw_user_meta_data, raw_app_meta_data, encrypted_password): o GoTrue não
  *    existe aqui, mas 6 tabelas têm FK para ela e o gatilho de signup
  *    (0007/0009/0018) lê `raw_user_meta_data ->> 'nome'` e `-> 'avatar_url'`.
  *    `email` entra porque é a coluna que a T2 (`email_login`) vai ler.
+ *    `raw_app_meta_data` é o canal que o service_role escreve (Empresa 2A).
+ *    `encrypted_password` é lido pelo gatilho de troca de senha (0026).
  *  · papéis `anon` e `authenticated`: a 0016 (Bloco C) e a 0017 (Bloco E)
  *    revogam/concedem privilégio neles. Sem os papéis, as duas quebram.
  *  · publicação `supabase_realtime` VAZIA: o Supabase a cria sozinho no projeto;
@@ -116,7 +118,9 @@ export async function bancoComMigrationsReais(ate?: number): Promise<PGlite> {
     create table if not exists auth.users (
       id                 uuid primary key default gen_random_uuid(),
       email              text,
-      raw_user_meta_data jsonb not null default '{}'::jsonb
+      raw_user_meta_data jsonb not null default '{}'::jsonb,
+      raw_app_meta_data  jsonb not null default '{}'::jsonb,
+      encrypted_password text
     );
     create or replace function auth.uid() returns uuid
       language sql stable as $fn$
@@ -166,7 +170,16 @@ export async function bancoComMigrationsReais(ate?: number): Promise<PGlite> {
  */
 export async function criarUsuario(
   db: PGlite,
-  opts: { id?: string; email?: string; nome?: string; avatarUrl?: string } = {},
+  opts: {
+    id?: string;
+    email?: string;
+    nome?: string;
+    avatarUrl?: string;
+    /** Vai para `raw_app_meta_data` — o canal do servidor. */
+    appMeta?: Record<string, unknown>;
+    /** Vai para `encrypted_password`. Valor opaco: nada aqui hasheia de verdade. */
+    senhaHash?: string;
+  } = {},
 ): Promise<string> {
   const id = opts.id ?? randomUUID();
   const meta: Record<string, string> = {};
@@ -174,8 +187,15 @@ export async function criarUsuario(
   if (opts.avatarUrl !== undefined) meta.avatar_url = opts.avatarUrl;
 
   await db.query(
-    `insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3::jsonb)`,
-    [id, opts.email ?? `${id}@teste.local`, JSON.stringify(meta)],
+    `insert into auth.users (id, email, raw_user_meta_data, raw_app_meta_data, encrypted_password)
+     values ($1, $2, $3::jsonb, $4::jsonb, $5)`,
+    [
+      id,
+      opts.email ?? `${id}@teste.local`,
+      JSON.stringify(meta),
+      JSON.stringify(opts.appMeta ?? {}),
+      opts.senhaHash ?? null,
+    ],
   );
   return id;
 }
