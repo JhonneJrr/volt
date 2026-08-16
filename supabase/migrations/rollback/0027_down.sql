@@ -1,0 +1,4 @@
+-- Desfaz a 0027 recriando a estrutura a partir da 0022. NAO restaura dados --
+-- a 0027 so roda com a tabela vazia, entao nao ha dado a restaurar.
+-- Copie os blocos de `convites`, `criar_convite` e `aceitar_convite` da
+-- 0022_tenancy.sql e cole aqui antes de usar.
