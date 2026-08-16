@@ -214,7 +214,6 @@ test('cada caminho pede exatamente os campos da spec', async ({ page }) => {
   await expect(page.getByLabel('CPF (opcional)')).toBeVisible();
   await expect(page.getByLabel('Data de nascimento (opcional)')).toBeVisible();
   await expect(page.getByLabel('Nome da empresa')).toHaveCount(0);
-  await expect(page.getByLabel('Código do convite')).toHaveCount(0);
 
   await page.getByRole('radio', { name: /Criar empresa/ }).check();
   await expect(page.getByLabel('Seu CPF')).toBeVisible();
@@ -226,7 +225,7 @@ test('cada caminho pede exatamente os campos da spec', async ({ page }) => {
   ).toBeVisible();
 });
 
-test('o caminho é um RADIOGROUP, não uma segunda aba — e o tablist do login não foi tocado', async ({
+test('o caminho é um RADIOGROUP, não uma terceira aba — e o tablist do login não foi tocado', async ({
   page,
 }) => {
   await preparar(page, { marca: 'pessoal' });
@@ -314,7 +313,7 @@ test('"Pular por agora" leva ao app sem chamar RPC nenhuma', async ({ page }) =>
 // ── Erro do servidor ────────────────────────────────────────────────────────
 
 test('a mensagem do banco é exibida como veio, e o formulário longo NÃO é apagado', async ({ page }) => {
-  const colisao = 'Essa empresa já está no Volt — peça o código de convite a quem a cadastrou.';
+  const colisao = 'Essa empresa já está cadastrada no Volt.';
   await preparar(page, { marca: 'criar-empresa', falha: { criar_espaco_empresa: colisao } });
 
   await page.getByLabel('Seu nome').fill('Ana Lima');

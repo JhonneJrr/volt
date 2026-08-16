@@ -93,10 +93,10 @@ export interface Database {
       };
       // A ÚNICA escrita que o app faz aqui é DELETE (o dono removendo alguém) —
       // e mesmo ela passa pela policy `espaco_membros_delete`, que recusa o
-      // dono. INSERT é privilégio de `aceitar_convite`; UPDATE (trocar o papel
-      // de alguém) não existe nesta fase, porque papel ainda não muda
-      // comportamento. Por isso os dois são `never`: escrever daqui não
-      // compila.
+      // dono. INSERT é privilégio de uma RPC própria do banco (não do app);
+      // UPDATE (trocar o papel de alguém) não existe nesta fase, porque papel
+      // ainda não muda comportamento. Por isso os dois são `never`: escrever
+      // daqui não compila.
       espaco_membros: {
         Row: EspacoMembro;
         Insert: never;

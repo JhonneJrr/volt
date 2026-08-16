@@ -88,7 +88,8 @@ export function SecaoMembros({ espacoId, usuarioId }: SecaoMembrosProps) {
           <h3 className="text-base font-semibold text-text-primary">Quem tem acesso</h3>
           <p className="text-xs text-text-muted">
             Nesta fase, todo membro vê, edita e apaga o caixa inteiro da empresa. Só você, como
-            dono, remove.
+            dono, remove — e é definitivo: hoje não existe nenhum jeito de trazer a pessoa de
+            volta pela interface.
           </p>
         </div>
       </div>
@@ -171,7 +172,7 @@ export function SecaoMembros({ espacoId, usuarioId }: SecaoMembrosProps) {
         open={paraRemover !== null}
         onClose={() => setParaRemover(null)}
         titulo={paraRemover ? `Remover ${nomeVisivel(paraRemover, usuarioId)}?` : 'Remover membro?'}
-        descricao="Essa pessoa perde o acesso ao caixa da empresa. Os lançamentos que ela criou FICAM — a linha é do espaço, não de quem digitou. Para voltar, alguém precisa dar acesso a ela de novo."
+        descricao="Essa pessoa perde o acesso ao caixa da empresa. Os lançamentos que ela criou FICAM — a linha é do espaço, não de quem digitou. Esta remoção é definitiva: hoje não existe nenhum jeito de trazê-la de volta pela interface."
         confirmLabel="Remover"
         onConfirm={() => void confirmarRemocao()}
       />

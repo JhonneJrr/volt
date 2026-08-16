@@ -94,6 +94,8 @@ interface Rede {
 }
 
 interface Preparo {
+  /** `false` = sem sessão (o caso de quem chega numa rota protegida deslogado). */
+  comSessao?: boolean;
   /** Espaço gravado em `volt.espacoAtivo`. `null` = pessoal (o padrão). */
   espacoAtivo?: string | null;
   membros?: unknown[];
@@ -107,6 +109,7 @@ interface Preparo {
 
 async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
   const {
+    comSessao = true,
     espacoAtivo = null,
     membros = MEMBROS_COMO_DONO,
     tema = 'claro',
@@ -189,9 +192,10 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
   await page.routeWebSocket('**/realtime/v1/**', () => {});
 
   await page.addInitScript(
-    ({ storageKey, session: sessao, temaValor, chaveEspaco, espacoValor }) => {
+    ({ storageKey, session: sessao, temaValor, comSessaoValor, chaveEspaco, espacoValor }) => {
       window.localStorage.setItem('theme', temaValor);
-      window.localStorage.setItem(storageKey, JSON.stringify(sessao));
+      if (comSessaoValor) window.localStorage.setItem(storageKey, JSON.stringify(sessao));
+      else window.localStorage.removeItem(storageKey);
 
       // O espaço ativo é semeado UMA VEZ, como na vida real. O `addInitScript`
       // roda a cada navegação: reescrevê-lo aqui apagaria, no `goto` seguinte,
@@ -206,6 +210,7 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
       storageKey: STORAGE_KEY_SESSAO,
       session,
       temaValor: tema === 'escuro' ? 'dark' : 'light',
+      comSessaoValor: comSessao,
       chaveEspaco: CHAVE_ESPACO,
       espacoValor: espacoAtivo,
     },
@@ -215,6 +220,13 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
   await page.goto(ir, { waitUntil: 'networkidle' });
   return rede;
 }
+
+// ── Sessão ──────────────────────────────────────────────────────────────────
+
+test('sem sessão: rota protegida manda para o login', async ({ page }) => {
+  await preparar(page, { comSessao: false, ir: '/ajustes' });
+  await expect(page).toHaveURL(/\/login$/);
+});
 
 // ── O seletor ───────────────────────────────────────────────────────────────
 

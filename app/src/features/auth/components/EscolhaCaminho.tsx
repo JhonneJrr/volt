@@ -23,7 +23,7 @@ export interface EscolhaCaminhoProps {
 }
 
 /**
- * Os dois caminhos do cadastro, como RADIOGROUP — não como uma segunda aba.
+ * Os dois caminhos do cadastro, como RADIOGROUP — não como uma terceira aba.
  *
  * A tela já tem um `tablist` para o eixo AÇÃO (entrar × criar conta); o caminho
  * é o eixo TIPO. Somar "Criar empresa" àquele tablist misturaria os dois eixos,

@@ -52,7 +52,7 @@ export function LoginPage() {
 
   const [modo, setModo] = useState<Modo>('entrar');
   // O caminho do cadastro. NÃO entra no `signUp` (que continua sendo só e-mail
-  // e senha nos três) — ele viaja até o onboarding pela marca do localStorage.
+  // e senha nos dois) — ele viaja até o onboarding pela marca do localStorage.
   const [caminho, setCaminho] = useState<CaminhoCadastro>('pessoal');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');

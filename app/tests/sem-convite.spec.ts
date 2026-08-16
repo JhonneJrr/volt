@@ -12,6 +12,6 @@ function arquivosDe(dir: string): string[] {
 
 test('nenhum código do app menciona convite — a 0027 tirou o caminho do banco', () => {
   const suspeitos = arquivosDe(join(process.cwd(), 'src'))
-    .filter((f) => /\bconvite/i.test(readFileSync(f, 'utf8')));
+    .filter((f) => /convite/i.test(readFileSync(f, 'utf8')));
   expect(suspeitos, `ainda citam convite:\n${suspeitos.join('\n')}`).toHaveLength(0);
 });
