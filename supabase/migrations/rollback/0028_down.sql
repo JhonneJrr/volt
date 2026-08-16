@@ -109,7 +109,7 @@ revoke all on function public.criar_espaco_empresa(text, text) from anon;
 grant execute on function public.criar_espaco_empresa(text, text) to authenticated;
 
 
--- === Bloco B: comentário de catálogo de espacos.pessoal volta a citar convite
+-- === Bloco B: comentario de catalogo de espacos.pessoal volta a citar convite
 comment on column public.espacos.pessoal is
   'Imutavel pelo cliente: `authenticated` so tem UPDATE nas colunas nome e '
   'razao_social (bloco E). Espaco pessoal NUNCA aceita convite.';

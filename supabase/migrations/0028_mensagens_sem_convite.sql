@@ -1,51 +1,54 @@
 -- ============================================================================
--- 0028 — mensagens do banco param de citar o convite
--- Fase Empresa 2A · dívida acrescentada durante a revisão da T4 (task 4b)
+-- 0028 -- mensagens do banco param de citar o convite
+-- Fase Empresa 2A - divida acrescentada durante a revisao da T4 (task 4b)
 -- ----------------------------------------------------------------------------
 -- ADITIVA-DE-TEXTO: nenhuma tabela, coluna ou policy muda. Duas strings do
--- catálogo trocam de conteúdo. O app em produção continua funcionando sem
--- nenhuma mudança de comportamento -- só a REDAÇÃO muda.
+-- catalogo trocam de conteudo. O app em producao continua funcionando sem
+-- nenhuma mudanca de comportamento -- so a REDACAO muda.
 --
 -- ## Por que esta migration existe
 -- O convite por token saiu do produto (0027 apagou `convites`,
--- `criar_convite` e `aceitar_convite` do banco; o frontend já foi limpo antes
+-- `criar_convite` e `aceitar_convite` do banco; o frontend ja foi limpo antes
 -- disso). Mas `public.criar_espaco_empresa` -- que NENHUMA migration entre a
--- 0024 e a 0027 redefine -- ainda manda o usuário, na colisão de CNPJ, "pedir
--- o código de convite a quem cadastrou". Não existe mais código de convite: a
--- mensagem manda fazer o impossível. E o comentário de catálogo em
--- `espacos.pessoal` (0022) também cita convite.
+-- 0024 e a 0027 redefine -- ainda manda o usuario, na colisao de CNPJ, "pedir
+-- o codigo de convite a quem cadastrou". Nao existe mais codigo de convite: a
+-- mensagem manda fazer o impossivel. E o comentario de catalogo em
+-- `espacos.pessoal` (0022) tambem cita convite.
 --
 -- ## A ARMADILHA: `create or replace function` substitui o corpo INTEIRO
--- Não existe "alter function só a mensagem". Para trocar UMA constante de
--- texto é preciso republicar a função inteira -- e cada linha que faltar
--- nessa cópia é dado que desaparece de produção sem erro nenhum. O corpo
--- abaixo (bloco A) foi conferido lado a lado, campo a campo, contra a versão
+-- Nao existe "alter function so a mensagem". Para trocar UMA constante de
+-- texto e preciso republicar a funcao inteira -- e cada linha que faltar
+-- nessa copia e dado que desaparece de producao sem erro nenhum. O corpo
+-- abaixo (bloco A) foi conferido lado a lado, campo a campo, contra a versao
 -- EM VIGOR (`0024_rechave_espacos.sql`, bloco F, linhas ~494-579 -- nem a
 -- 0025, nem a 0026, nem a 0027 a tocam): mesma assinatura
 -- `(p_nome text, p_cnpj text default null)`, mesmo `security definer`, mesmo
--- `set search_path = ''`, mesmas quatro constantes de erro, mesma validação
+-- `set search_path = ''`, mesmas quatro constantes de erro, mesma validacao
 -- de nome/CNPJ, mesmo bloco `exception when unique_violation`, mesmo insert
 -- em `espaco_membros`, e o seed PJ inteiro (7 categorias + conta "Caixa") --
--- byte a byte, com UMA diferença deliberada: `c_colisao`.
+-- byte a byte, com UMA diferenca deliberada: `c_colisao`.
 --
--- Texto antigo (mente para o usuário -- não existe mais código de convite):
---   "Essa empresa já está no Volt -- peça o código de convite a quem a
+-- Texto antigo (mente para o usuario -- nao existe mais codigo de convite):
+--   "Essa empresa ja esta no Volt -- peca o codigo de convite a quem a
 --   cadastrou."
--- Texto novo (o caminho real, hoje: só o admin master cria conta de
--- funcionário -- Edge Function `criar-funcionario`, T7):
---   "Essa empresa já está cadastrada no Volt. Peça a quem administra a conta
---   para criar um acesso para você."
+-- Texto novo (verdadeiro hoje e depois: nao promete NENHUMA tela especifica --
+-- "receber acesso" descreve o resultado, nao o mecanismo. Ver M4 no relatorio
+-- da task 4b: o texto anterior citava a tela do admin master, que so nasce
+-- numa tarefa posterior, e prometer isso dentro de uma funcao de producao e
+-- divida que so uma nova migration desfaz):
+--   "Essa empresa ja esta cadastrada no Volt. Fale com quem administra a
+--   conta para receber acesso."
 --
 -- Acentos em texto que vai para o banco usam escape Unicode (`U&'...\00E7...'`)
--- -- releia o cabeçalho da 0018 antes de "consertar" isso. Os comentários
--- (`comment on ...`) seguem o padrão já usado nas migrations anteriores:
--- português SEM acento (ASCII puro), porque são documentação de catálogo, não
--- texto mostrado ao usuário.
+-- -- releia o cabecalho da 0018 antes de "consertar" isso. Os comentarios
+-- (`comment on ...`) seguem o padrao ja usado nas migrations anteriores:
+-- portugues SEM acento (ASCII puro), porque sao documentacao de catalogo, nao
+-- texto mostrado ao usuario.
 --
--- ## O que esta migration NÃO faz
--- Não toca `supabase/schema.sql` (retrato de outra época, ver o brief da
+-- ## O que esta migration NAO faz
+-- Nao toca `supabase/schema.sql` (retrato de outra epoca, ver o brief da
 -- task 4b) nem mexe em `public.convites`/`criar_convite`/`aceitar_convite`
--- (já não existem desde a 0027).
+-- (ja nao existem desde a 0027).
 --
 -- Idempotente: `create or replace function` e `comment on column` sobrescrevem
 -- sem exigir guarda `if exists`. PG 17.6 (Supabase); verificada em PGlite
@@ -54,10 +57,10 @@
 -- ============================================================================
 
 
--- === Bloco A: criar_espaco_empresa v3 (só a mensagem de colisão muda) =======
--- Corpo IDÊNTICO ao v2 (0024, bloco F) -- comparado lado a lado antes de
--- commitar (ver o relatório da task 4b para o método). ÚNICA mudança:
--- `c_colisao` deixa de citar "código de convite".
+-- === Bloco A: criar_espaco_empresa v3 (so a mensagem de colisao muda) =======
+-- Corpo IDENTICO ao v2 (0024, bloco F) -- comparado lado a lado antes de
+-- commitar (ver o relatorio da task 4b para o metodo). UNICA mudanca:
+-- `c_colisao` deixa de citar "codigo de convite".
 create or replace function public.criar_espaco_empresa(
   p_nome text,
   p_cnpj text default null
@@ -72,8 +75,8 @@ declare
   c_nome     constant text := U&'Informe o nome da empresa.';
   c_cnpj     constant text := U&'CNPJ inv\00E1lido.';
   c_colisao  constant text :=
-    U&'Essa empresa j\00E1 est\00E1 cadastrada no Volt. Pe\00E7a a quem administra '
-    || U&'a conta para criar um acesso para voc\00EA.';
+    U&'Essa empresa j\00E1 est\00E1 cadastrada no Volt. Fale com quem '
+    || U&'administra a conta para receber acesso.';
 
   v_uid  uuid;
   v_nome text;
@@ -138,8 +141,8 @@ $$;
 comment on function public.criar_espaco_empresa(text, text) is
   'Cria um espaco de empresa (pessoal = false), torna o chamador dono e semeia '
   'o plano de contas MINIMO e PROVISORIO de PJ (7 categorias + conta Caixa) no '
-  'espaco novo. v3 (0028): mensagem de colisao de CNPJ nao cita mais convite '
-  '-- o caminho real e o admin master criar o acesso (Edge Function '
+  'espaco novo. v3 (0028): mensagem de colisao de CNPJ nao cita mais o fluxo '
+  'removido -- o caminho real e o admin master criar o acesso (Edge Function '
   'criar-funcionario, T7). v2 (0024): a v1 nascera sem seed porque a FK de '
   'categorias ainda apontava para auth.users.';
 
@@ -148,9 +151,9 @@ revoke all on function public.criar_espaco_empresa(text, text) from anon;
 grant execute on function public.criar_espaco_empresa(text, text) to authenticated;
 
 
--- === Bloco B: comentário de catálogo de espacos.pessoal, sem convite ========
--- Mesmo texto da 0022, trocando só a frase final. `comment on column`
--- sobrescreve o anterior sozinho -- não existe "append" de comentário no
+-- === Bloco B: comentario de catalogo de espacos.pessoal, sem convite ========
+-- Mesmo texto da 0022, trocando so a frase final. `comment on column`
+-- sobrescreve o anterior sozinho -- nao existe "append" de comentario no
 -- Postgres.
 comment on column public.espacos.pessoal is
   'Imutavel pelo cliente: `authenticated` so tem UPDATE nas colunas nome e '
