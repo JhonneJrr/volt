@@ -7,6 +7,7 @@ import { RouteErro } from './RouteErro';
 import { paths } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage } from '../features/auth';
+import { AppShellEmpresa } from '../features/empresa';
 // A única página lazy declarada FORA daqui — a razão está escrita no arquivo:
 // declarar a 7ª neste módulo custaria um aviso novo de lint (baseline 34).
 import { InvestirPage } from '../features/investir/lazy';
@@ -105,6 +106,16 @@ export const router = createBrowserRouter([
     ),
     errorElement: <RouteErro />,
   },
+  // Preview de DEV: casca do Volt Empresa (navegação lateral), sem auth/realtime.
+  // Diferente das outras rotas de preview, `AppShellEmpresa` é ela mesma uma rota
+  // pai com `<Outlet />` (como o `AppLayout`), não um wrapper que recebe children —
+  // por isso o placeholder entra como rota filha `index`, e não como children prop.
+  {
+    path: paths.previewEmpresa,
+    element: <AppShellEmpresa />,
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <div>Painel</div> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -132,6 +143,22 @@ export const router = createBrowserRouter([
           { path: paths.analises, element: <AnalisesPage /> },
           { path: paths.consultor, element: <ConsultorPage /> },
           { path: paths.ajustes, element: <AjustesPage /> },
+        ],
+      },
+      // Volt Empresa (spec 2026-08-15): mesma guarda de sessão/MFA acima, casca
+      // de navegação diferente. `empresaPessoas` (Hierarquia) ganha conteúdo real
+      // na T7 — as demais são placeholders até as fases seguintes escreverem as
+      // telas.
+      {
+        element: <AppShellEmpresa />,
+        children: [
+          { path: paths.empresaPainel, element: <div>Painel</div> },
+          { path: paths.empresaPagar, element: <div>A pagar</div> },
+          { path: paths.empresaReceber, element: <div>A receber</div> },
+          { path: paths.empresaConciliacao, element: <div>Conciliação</div> },
+          { path: paths.empresaDre, element: <div>DRE</div> },
+          { path: paths.empresaConsultor, element: <div>Consultor</div> },
+          { path: paths.empresaPessoas, element: <div>Hierarquia</div> },
         ],
       },
     ],

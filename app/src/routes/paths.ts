@@ -33,6 +33,16 @@ export const paths = {
   /** Rota temporária de DEV: preview da aba Consultor, sem auth/realtime. Existe
    *  para o teste do ditado por voz alcançar o Composer sem sessão. */
   previewConsultor: '/__preview/consultor',
+  /** Volt Empresa (spec 2026-08-15). Só alcançáveis pela porta de empresa. */
+  empresaPainel: '/empresa',
+  empresaPagar: '/empresa/pagar',
+  empresaReceber: '/empresa/receber',
+  empresaConciliacao: '/empresa/conciliacao',
+  empresaDre: '/empresa/dre',
+  empresaConsultor: '/empresa/consultor',
+  empresaPessoas: '/empresa/pessoas',
+  /** Preview de DEV da casca de empresa, sem sessão. Igual às outras `__preview`. */
+  previewEmpresa: '/__preview/empresa',
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];
