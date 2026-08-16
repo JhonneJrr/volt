@@ -1,0 +1,161 @@
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import { Badge, Button, GlassCard } from '../../../components/ui';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { useMembros } from '../../../lib/hooks';
+import { mensagemDoBanco } from '../../../lib/onboarding';
+import type { MembroDoEspaco, UUID } from '../../../types';
+import { DialogoCriarFuncionario } from '../components/DialogoCriarFuncionario';
+
+/** Nome nulo NÃO é caso raro: informar o nome é opcional, e o perfil nasce NULL
+ *  (mesmo raciocínio de `features/espacos/components/SecaoMembros.tsx`). */
+const SEM_NOME = 'Sem nome ainda';
+
+function nomeVisivel(membro: MembroDoEspaco, usuarioId: UUID | null): string {
+  if (membro.nome !== null && membro.nome.trim() !== '') return membro.nome;
+  return membro.usuario_id === usuarioId ? 'Você' : SEM_NOME;
+}
+
+function Avatar({ nome }: { nome: string }) {
+  const letra = nome.trim().charAt(0).toUpperCase() || '?';
+  return (
+    <span
+      aria-hidden
+      className="flex size-8 shrink-0 items-center justify-center rounded-pill bg-accent-soft text-xs font-bold text-accent-strong"
+    >
+      {letra}
+    </span>
+  );
+}
+
+/**
+ * Aba Pessoas da Hierarquia (mockup `aba-hierarquia.html`) — quem tem conta no
+ * espaço de empresa, e o botão que cria uma nova sem mandar e-mail nenhum.
+ *
+ * ── Setor, Cargo e Vê mostram "—" nesta fase ────────────────────────────────
+ * Decisão do brief da T7, não esquecimento: esses três só ganham dado real no
+ * Plano 2 (cargos com permissão granular, setores). A tabela já nasce com as
+ * cinco colunas do mockup para não precisar de outra migração de layout depois.
+ *
+ * ── "Situação" mostra sempre "Ativa" ────────────────────────────────────────
+ * Diferente das três acima, isto NÃO é placeholder — é o dado real que existe
+ * hoje: `espaco_membros` não tem coluna de status, e "desligar sem apagar"
+ * (mockup, pill "Desligada") é funcionalidade do Plano 2. Enquanto ela não
+ * existe, toda linha do vínculo É, por definição, um acesso ativo — mostrar
+ * "Ativa" é honesto, não é inventar dado. Registrado como divergência do
+ * mockup no relatório da T7 (lá o pill também assume "Senha provisória", que a
+ * RPC `membros_do_espaco` — de propósito, ver `lib/services/espacos.ts` —
+ * também não expõe).
+ */
+export function PessoasPage() {
+  const { espacoId, usuarioId } = useEspacoAtivo();
+  const { data: membros, isLoading, error } = useMembros(espacoId);
+  const [dialogoAberto, setDialogoAberto] = useState(false);
+
+  const lista = membros ?? [];
+
+  return (
+    <div className="flex flex-col gap-6 p-6 lg:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-text-primary">Pessoas</h1>
+          <p className="text-sm text-text-secondary">
+            {lista.length} {lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso a este espaço.
+          </p>
+        </div>
+
+        {espacoId && (
+          <Button
+            onClick={() => setDialogoAberto(true)}
+            // Enquanto o diálogo está aberto este botão some da árvore de
+            // acessibilidade (e do tab order) — sem isso, "Criar conta de
+            // funcionário" (o gatilho) e "Criar conta" (o envio, dentro do
+            // diálogo) ficariam os dois visíveis a leitor de tela/teste ao
+            // mesmo tempo, ambíguos por nome. Continua MONTADO (não
+            // desmontado) de propósito: é o mesmo nó que o `Dialog`
+            // compartilhado devolve o foco ao fechar — desmontá-lo quebraria
+            // essa devolução.
+            aria-hidden={dialogoAberto || undefined}
+            tabIndex={dialogoAberto ? -1 : undefined}
+          >
+            <Plus size={16} aria-hidden />
+            Criar conta de funcionário
+          </Button>
+        )}
+      </div>
+
+      <GlassCard padding="none" className="overflow-x-auto">
+        {error ? (
+          <p role="alert" className="p-5 text-sm text-negative">
+            {mensagemDoBanco(error)}
+          </p>
+        ) : isLoading ? (
+          <div className="h-24 animate-pulse" role="status" aria-live="polite">
+            <span className="sr-only">Carregando pessoas…</span>
+          </div>
+        ) : lista.length === 0 ? (
+          <p className="p-5 text-sm text-text-secondary">
+            Ainda não há ninguém aqui além de você. Crie a primeira conta de funcionário para começar.
+          </p>
+        ) : (
+          <table className="w-full min-w-[640px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border-glass text-left text-xs tracking-wide text-text-muted uppercase">
+                <th scope="col" className="px-5 py-3 font-semibold">
+                  Pessoa
+                </th>
+                <th scope="col" className="px-5 py-3 font-semibold">
+                  Setor
+                </th>
+                <th scope="col" className="px-5 py-3 font-semibold">
+                  Cargo
+                </th>
+                <th scope="col" className="px-5 py-3 font-semibold">
+                  Vê
+                </th>
+                <th scope="col" className="px-5 py-3 font-semibold">
+                  Situação
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map((membro) => {
+                const nome = nomeVisivel(membro, usuarioId);
+                return (
+                  <tr key={membro.usuario_id} className="border-b border-border-glass last:border-b-0">
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <Avatar nome={nome} />
+                        <span
+                          className={
+                            nome === SEM_NOME ? 'text-text-secondary italic' : 'font-medium text-text-primary'
+                          }
+                        >
+                          {nome}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-5 py-3 text-text-secondary">—</td>
+                    <td className="px-5 py-3 text-text-secondary">—</td>
+                    <td className="px-5 py-3 text-text-secondary">—</td>
+                    <td className="px-5 py-3">
+                      <Badge variant="positive">Ativa</Badge>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </GlassCard>
+
+      {espacoId && (
+        <DialogoCriarFuncionario
+          open={dialogoAberto}
+          onClose={() => setDialogoAberto(false)}
+          espacoId={espacoId}
+        />
+      )}
+    </div>
+  );
+}

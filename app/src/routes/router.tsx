@@ -7,7 +7,8 @@ import { RouteErro } from './RouteErro';
 import { paths } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage } from '../features/auth';
-import { AppShellEmpresa } from '../features/empresa';
+import { AppShellEmpresa, PessoasPage } from '../features/empresa';
+import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
 // A única página lazy declarada FORA daqui — a razão está escrita no arquivo:
 // declarar a 7ª neste módulo custaria um aviso novo de lint (baseline 34).
 import { InvestirPage } from '../features/investir/lazy';
@@ -116,6 +117,34 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <div>Painel</div> }],
   },
+  // Preview de DEV: tela de Pessoas (Volt Empresa) com dados mock, sem auth/
+  // realtime. Diferente do `previewEmpresa` acima — cujo placeholder `<div>`
+  // não consulta nada —, `PessoasPage` chama `useMembros`/`useEspacoAtivo` de
+  // verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
+  // (o padrão inerte de `espacoAtivoContexto.ts`) e nunca chegaria a mostrar o
+  // botão de criar conta. Mesmo raciocínio do `PreviewShell` (ver o arquivo),
+  // só que envolvendo `AppShellEmpresa` em vez do `AppShell` da Maré — por
+  // isso não reaproveita o `PreviewShell` pronto.
+  {
+    path: paths.previewEmpresaPessoas,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          // Mesmo id mock que `PreviewShell` usa — nunca chega ao Supabase de
+          // verdade (estas rotas não têm sessão; quem responde é a
+          // interceptação de rede dos testes).
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <PessoasPage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -146,9 +175,9 @@ export const router = createBrowserRouter([
         ],
       },
       // Volt Empresa (spec 2026-08-15): mesma guarda de sessão/MFA acima, casca
-      // de navegação diferente. `empresaPessoas` (Hierarquia) ganha conteúdo real
-      // na T7 — as demais são placeholders até as fases seguintes escreverem as
-      // telas.
+      // de navegação diferente. `empresaPessoas` (Hierarquia) ganhou conteúdo
+      // real na T7 (`PessoasPage`) — as demais continuam placeholders até as
+      // fases seguintes escreverem as telas.
       {
         element: <AppShellEmpresa />,
         children: [
@@ -158,7 +187,7 @@ export const router = createBrowserRouter([
           { path: paths.empresaConciliacao, element: <div>Conciliação</div> },
           { path: paths.empresaDre, element: <div>DRE</div> },
           { path: paths.empresaConsultor, element: <div>Consultor</div> },
-          { path: paths.empresaPessoas, element: <div>Hierarquia</div> },
+          { path: paths.empresaPessoas, element: <PessoasPage /> },
         ],
       },
     ],

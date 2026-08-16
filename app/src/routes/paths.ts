@@ -43,6 +43,8 @@ export const paths = {
   empresaPessoas: '/empresa/pessoas',
   /** Preview de DEV da casca de empresa, sem sessão. Igual às outras `__preview`. */
   previewEmpresa: '/__preview/empresa',
+  /** Preview de DEV da tela de Pessoas (Volt Empresa), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaPessoas: '/__preview/empresa-pessoas',
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];

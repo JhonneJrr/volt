@@ -1,0 +1,184 @@
+import { expect, test } from 'playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/auth/v1/**', (rota) => rota.fulfill({ status: 200, body: '{}' }));
+  await page.route('**/rest/v1/**', (rota) => rota.fulfill({ status: 200, body: '[]' }));
+  await page.route('**/functions/v1/criar-funcionario', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ usuario_id: 'uid-teste', senha_provisoria: 't7Kq-9wvR-2Lmz' }),
+    }),
+  );
+});
+
+async function preencherFormulario(page: import('playwright/test').Page) {
+  await page.getByRole('button', { name: /criar conta de funcion/i }).click();
+  await page.getByLabel('Nome completo').fill('Carla Souza');
+  await page.getByLabel('E-mail').fill('carla@empresa.com.br');
+  await page.getByLabel('CPF').fill('11144477735');
+  await page.getByLabel('Nascimento').fill('1994-03-14');
+}
+
+test('a senha aparece depois de criar, e é copiável', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+
+  await page.getByRole('button', { name: /criar conta de funcion/i }).click();
+  await page.getByLabel('Nome completo').fill('Carla Souza');
+  await page.getByLabel('E-mail').fill('carla@empresa.com.br');
+  await page.getByLabel('CPF').fill('11144477735');
+  await page.getByLabel('Nascimento').fill('1994-03-14');
+  await page.getByRole('button', { name: /criar conta/i }).click();
+
+  await expect(page.getByText('t7Kq-9wvR-2Lmz')).toBeVisible();
+  await expect(page.getByRole('button', { name: /copiar/i })).toBeVisible();
+});
+
+test('a senha NÃO aparece antes de a conta existir', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await page.getByRole('button', { name: /criar conta de funcion/i }).click();
+
+  await expect(page.getByText(/senha provis/i)).toHaveCount(0);
+});
+
+test('CPF com dígito verificador errado é barrado antes da rede', async ({ page }) => {
+  let chamou = false;
+  await page.route('**/functions/v1/criar-funcionario', (rota) => {
+    chamou = true;
+    return rota.fulfill({ status: 200, body: '{}' });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await page.getByRole('button', { name: /criar conta de funcion/i }).click();
+  await page.getByLabel('Nome completo').fill('Carla Souza');
+  await page.getByLabel('E-mail').fill('carla@empresa.com.br');
+  await page.getByLabel('CPF').fill('11111111111');
+  await page.getByLabel('Nascimento').fill('1994-03-14');
+  await page.getByRole('button', { name: /criar conta/i }).click();
+
+  await expect(page.getByText(/cpf/i)).toBeVisible();
+  expect(chamou, 'não deveria ter ido à rede com CPF inválido').toBe(false);
+});
+
+// ── Foco: piso de acessibilidade da T7 ──────────────────────────────────────
+// O `Dialog` compartilhado foca o primeiro elemento FOCÁVEL DO PAINEL INTEIRO
+// (o botão "Fechar" do cabeçalho, que vem antes do formulário no DOM) — sem a
+// correção específica deste diálogo, o requisito "foco no primeiro campo"
+// falharia mesmo com o teste genérico do `Dialog` passando em outro lugar.
+
+test('o foco vai para o primeiro campo ao abrir, e volta para o botão ao fechar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+
+  const botaoAbrir = page.getByRole('button', { name: /criar conta de funcion/i });
+  await botaoAbrir.click();
+  await expect(page.getByLabel('Nome completo')).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(botaoAbrir).toBeFocused();
+});
+
+// ── Erros que a Edge Function devolve de verdade, cada um com mensagem própria ──
+// Ver supabase/functions/criar-funcionario/index.ts — as quatro mensagens
+// abaixo são exatamente as que a function escreve, propagadas por
+// `lib/services/funcionarios.ts` (padrão de `lerNota.ts`/`cotacoes.ts`: ler o
+// corpo do `Response` em `error.context`, senão elas colapsam num genérico).
+
+test('409 de e-mail já existente mostra a mensagem específica', async ({ page }) => {
+  await page.route('**/functions/v1/criar-funcionario', (rota) =>
+    rota.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ erro: 'Já existe uma conta com este e-mail.' }),
+    }),
+  );
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await preencherFormulario(page);
+  await page.getByRole('button', { name: /criar conta/i }).click();
+
+  await expect(page.getByText('Já existe uma conta com este e-mail.')).toBeVisible();
+});
+
+test('409 de CPF já cadastrado mostra a mensagem específica', async ({ page }) => {
+  await page.route('**/functions/v1/criar-funcionario', (rota) =>
+    rota.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ erro: 'Este CPF já está cadastrado no Volt. Confira o número ou fale com o suporte.' }),
+    }),
+  );
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await preencherFormulario(page);
+  await page.getByRole('button', { name: /criar conta/i }).click();
+
+  await expect(
+    page.getByText('Este CPF já está cadastrado no Volt. Confira o número ou fale com o suporte.'),
+  ).toBeVisible();
+});
+
+test('429 de teto por hora avisa para tentar mais tarde', async ({ page }) => {
+  await page.route('**/functions/v1/criar-funcionario', (rota) =>
+    rota.fulfill({
+      status: 429,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        erro: 'Muitas contas criadas para este espaço na última hora. Tente novamente daqui a pouco.',
+      }),
+    }),
+  );
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await preencherFormulario(page);
+  await page.getByRole('button', { name: /criar conta/i }).click();
+
+  await expect(
+    page.getByText('Muitas contas criadas para este espaço na última hora. Tente novamente daqui a pouco.'),
+  ).toBeVisible();
+});
+
+test('403 de quem não é administrador mostra a mensagem específica', async ({ page }) => {
+  await page.route('**/functions/v1/criar-funcionario', (rota) =>
+    rota.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ erro: 'Só o administrador da empresa pode criar contas.' }),
+    }),
+  );
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await preencherFormulario(page);
+  await page.getByRole('button', { name: /criar conta/i }).click();
+
+  await expect(page.getByText('Só o administrador da empresa pode criar contas.')).toBeVisible();
+});
+
+// ── A senha nunca é persistida ──────────────────────────────────────────────
+// Prova por evidência, não por promessa: depois de criada a conta, o valor da
+// senha não pode estar em NENHUMA chave de localStorage nem sessionStorage.
+
+test('a senha não fica em localStorage nem em sessionStorage', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await preencherFormulario(page);
+  await page.getByRole('button', { name: /criar conta/i }).click();
+  await expect(page.getByText('t7Kq-9wvR-2Lmz')).toBeVisible();
+
+  const achadaEmLocalStorage = await page.evaluate(() =>
+    Object.values(localStorage).some((v) => v.includes('t7Kq-9wvR-2Lmz')),
+  );
+  const achadaEmSessionStorage = await page.evaluate(() =>
+    Object.values(sessionStorage).some((v) => v.includes('t7Kq-9wvR-2Lmz')),
+  );
+
+  expect(achadaEmLocalStorage, 'a senha não deveria estar em localStorage').toBe(false);
+  expect(achadaEmSessionStorage, 'a senha não deveria estar em sessionStorage').toBe(false);
+});
