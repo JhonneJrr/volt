@@ -1,0 +1,151 @@
+<h2>A entrevista e a criação de contas</h2>
+<p class="subtitle">Sem preset nosso: a empresa nasce vazia e o admin master a preenche com o vocabulário dele. Três telas — a entrevista do primeiro login, criar funcionário com cargo feito na hora, e a entrega da senha.</p>
+
+<style>
+  .ev { font-family:'Segoe UI',system-ui,sans-serif; color:#141726; }
+  .ev-frame { border:1px solid #e2e6f0; border-radius:10px; box-shadow:0 20px 44px -22px rgba(20,23,38,.4); background:#fff; overflow:hidden; }
+  .ev-in { height:38px; border:1px solid #d8dde9; border-radius:8px; background:#fff; display:flex; align-items:center; padding:0 11px; font-size:12.5px; color:#9aa0b4; }
+  .ev-in.filled { color:#141726; }
+  .ev-in.focus { border-color:#6d5efc; box-shadow:0 0 0 3px rgba(109,94,252,.16); }
+  .ev-lbl { font-size:10px; letter-spacing:.07em; text-transform:uppercase; color:#5f637b; margin-bottom:5px; font-weight:600; }
+  .ev-btn { height:40px; border-radius:8px; background:#6d5efc; color:#fff; font-size:13px; font-weight:650; display:flex; align-items:center; justify-content:center; padding:0 20px; }
+  .ev-ghost { height:40px; border-radius:8px; border:1px solid #d8dde9; color:#3f455e; font-size:13px; font-weight:600; display:flex; align-items:center; justify-content:center; padding:0 18px; }
+  .chip { display:inline-flex; align-items:center; gap:7px; background:#f4f2ff; border:1px solid #ddd7ff; color:#4c3fd6; border-radius:99px; padding:6px 12px; font-size:12px; font-weight:600; }
+  .tgl { width:32px; height:18px; border-radius:99px; position:relative; flex:none; }
+  .tgl i { position:absolute; top:2px; width:14px; height:14px; border-radius:50%; background:#fff; }
+  .tgl.on { background:#6d5efc; } .tgl.on i { right:2px; }
+  .tgl.off { background:#d5dae6; } .tgl.off i { left:2px; }
+  .perm { display:flex; align-items:center; gap:9px; padding:6px 0; font-size:12px; }
+  .radio { width:15px; height:15px; border-radius:50%; border:1.5px solid #c3c9da; flex:none; position:relative; }
+  .radio.on { border-color:#6d5efc; } .radio.on::after { content:''; position:absolute; inset:3px; border-radius:50%; background:#6d5efc; }
+</style>
+
+<div class="section">
+  <div class="label">1 · A entrevista — primeiro login do admin master</div>
+  <div class="ev ev-frame" style="margin-top:9px; display:flex; height:340px;">
+    <div style="width:34%; background:linear-gradient(165deg,#1a1636,#2a2260 55%,#3f33a0); color:#fff; padding:24px 20px; display:flex; flex-direction:column; gap:22px; position:relative; overflow:hidden;">
+      <div style="position:absolute; right:-40px; bottom:-30px; font-size:150px; line-height:1; opacity:.10;">⚡</div>
+      <div style="position:relative;">
+        <div style="font-size:21px; font-weight:800; letter-spacing:.14em;">VOLT</div>
+        <div style="font-size:9.5px; letter-spacing:.2em; opacity:.6; margin-top:3px;">EMPRESA</div>
+      </div>
+      <div style="position:relative; font-size:13px; line-height:1.55; font-weight:300;">
+        Antes de começar, três perguntas.<br>Elas montam a estrutura da<br><strong style="font-weight:650;">sua</strong> empresa — não a nossa.
+      </div>
+      <div style="position:relative; margin-top:auto; display:flex; gap:6px;">
+        <div style="height:3px; flex:1; background:#a79cff; border-radius:2px;"></div>
+        <div style="height:3px; flex:1; background:rgba(255,255,255,.22); border-radius:2px;"></div>
+        <div style="height:3px; flex:1; background:rgba(255,255,255,.22); border-radius:2px;"></div>
+      </div>
+    </div>
+    <div style="flex:1; padding:26px 28px; display:flex; flex-direction:column;">
+      <div style="font-size:11px; color:#6d5efc; font-weight:700; letter-spacing:.06em;">PASSO 1 DE 3</div>
+      <div style="font-size:19px; font-weight:700; margin-top:5px;">Quais áreas existem na sua empresa?</div>
+      <div style="font-size:12.5px; color:#5f637b; margin-top:4px; line-height:1.5;">Use os nomes que vocês já usam no dia a dia. Dá para mudar depois.</div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 12px;">
+        <span class="chip">Financeiro <span style="opacity:.5;">✕</span></span>
+        <span class="chip">Comercial <span style="opacity:.5;">✕</span></span>
+        <span class="chip">Operações <span style="opacity:.5;">✕</span></span>
+      </div>
+      <div style="display:flex; gap:9px;">
+        <div class="ev-in focus" style="flex:1;">Digite uma área e tecle Enter…</div>
+      </div>
+      <div style="font-size:11.5px; color:#767b92; margin-top:9px; line-height:1.5;">
+        As áreas viram o recorte do que cada pessoa enxerga. Se a sua empresa não separa por área, pule — todo mundo vê tudo.
+      </div>
+      <div style="display:flex; gap:9px; margin-top:auto; justify-content:flex-end;">
+        <div class="ev-ghost">Pular</div>
+        <div class="ev-btn">Continuar →</div>
+      </div>
+    </div>
+  </div>
+  <p style="font-size:12.5px; color:#5f637b; margin-top:9px; line-height:1.6;">
+    Passo 2 seria <strong>quem vai usar</strong> (criar os primeiros cargos, também pulável) e passo 3, <strong>o primeiro funcionário</strong>. Nenhum é obrigatório: pular deixa a empresa com um setor só e o admin sozinho, o que funciona.
+  </p>
+</div>
+
+<div class="section" style="margin-top:30px;">
+  <div class="label">2 · Criar conta de funcionário — com o cargo nascendo ali</div>
+  <div class="ev ev-frame" style="margin-top:9px; padding:24px 26px; display:flex; gap:26px; height:400px;">
+    <div style="width:47%; display:flex; flex-direction:column; gap:11px;">
+      <div>
+        <div style="font-size:17px; font-weight:700;">Criar conta de funcionário</div>
+        <div style="font-size:12px; color:#5f637b; margin-top:3px;">Nenhum e-mail é enviado. Você recebe a senha para entregar.</div>
+      </div>
+      <div><div class="ev-lbl">Nome completo</div><div class="ev-in filled">Carla Souza</div></div>
+      <div><div class="ev-lbl">E-mail</div><div class="ev-in filled">carla@torresconsultoria.com.br</div></div>
+      <div style="display:flex; gap:11px;">
+        <div style="flex:1.3;"><div class="ev-lbl">CPF</div><div class="ev-in filled">123.456.789-00</div></div>
+        <div style="flex:1;"><div class="ev-lbl">Nascimento</div><div class="ev-in filled">14/03/1994</div></div>
+      </div>
+      <div><div class="ev-lbl">Setor</div><div class="ev-in filled" style="justify-content:space-between;">Comercial <span style="color:#9aa0b4;">▾</span></div></div>
+      <div>
+        <div class="ev-lbl">Cargo</div>
+        <div class="ev-in focus" style="justify-content:space-between; color:#4c3fd6; font-weight:600;">+ Criar cargo novo… <span style="color:#9aa0b4;">▾</span></div>
+      </div>
+      <div style="font-size:11px; color:#767b92; line-height:1.5; margin-top:2px;">
+        A lista de cargos começa vazia. O primeiro nasce aqui; do segundo funcionário em diante, você só escolhe.
+      </div>
+    </div>
+
+    <div style="flex:1; border-left:1px solid #eaedf5; padding-left:24px; display:flex; flex-direction:column;">
+      <div style="font-size:9.5px; letter-spacing:.08em; color:#767b92; font-weight:650;">CARGO NOVO</div>
+      <div class="ev-in filled focus" style="margin-top:6px; font-weight:600;">Analista de contas</div>
+
+      <div style="font-size:9.5px; letter-spacing:.08em; color:#767b92; font-weight:650; margin:15px 0 6px;">O QUE ELE VÊ</div>
+      <div style="display:flex; flex-direction:column; gap:7px; font-size:12px;">
+        <div style="display:flex; align-items:center; gap:7px;"><span class="radio"></span> O caixa inteiro</div>
+        <div style="display:flex; align-items:center; gap:7px;"><span class="radio on"></span> Só o setor dele <span style="color:#767b92; font-size:11px;">(Comercial)</span></div>
+        <div style="display:flex; align-items:center; gap:7px;"><span class="radio"></span> Só o que ele lançou</div>
+      </div>
+
+      <div style="font-size:9.5px; letter-spacing:.08em; color:#767b92; font-weight:650; margin:15px 0 2px;">O QUE ELE PODE FAZER</div>
+      <div>
+        <div class="perm"><span class="tgl on"><i></i></span> Lançar despesa e receita</div>
+        <div class="perm"><span class="tgl on"><i></i></span> Anexar nota fiscal</div>
+        <div class="perm"><span class="tgl on"><i></i></span> Editar o que ele lançou</div>
+        <div class="perm"><span class="tgl off"><i></i></span> Apagar lançamento</div>
+        <div class="perm"><span class="tgl off"><i></i></span> Aprovar pagamento</div>
+        <div class="perm"><span class="tgl off"><i></i></span> Ver a DRE</div>
+        <div class="perm"><span class="tgl off"><i></i></span> Conciliar banco</div>
+        <div class="perm"><span class="tgl off"><i></i></span> Gerir pessoas e cargos</div>
+      </div>
+      <div style="display:flex; gap:9px; margin-top:auto; justify-content:flex-end;">
+        <div class="ev-ghost">Cancelar</div>
+        <div class="ev-btn">Criar conta</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top:30px;">
+  <div class="label">3 · A senha — mostrada uma vez, e só</div>
+  <div class="ev ev-frame" style="margin-top:9px; padding:30px 34px; max-width:560px;">
+    <div style="display:flex; align-items:center; gap:11px;">
+      <div style="width:34px; height:34px; border-radius:50%; background:#eaf7f0; color:#047857; display:flex; align-items:center; justify-content:center; font-size:17px;">✓</div>
+      <div>
+        <div style="font-size:17px; font-weight:700;">Conta da Carla criada</div>
+        <div style="font-size:12px; color:#5f637b;">Analista de contas · Comercial</div>
+      </div>
+    </div>
+    <div style="margin-top:20px; font-size:10px; letter-spacing:.07em; text-transform:uppercase; color:#5f637b; font-weight:600;">Senha provisória</div>
+    <div style="display:flex; gap:9px; margin-top:6px; align-items:center;">
+      <div style="flex:1; font-family:'Cascadia Mono',Consolas,monospace; font-size:19px; letter-spacing:.12em; background:#f7f8fc; border:1px dashed #c3c9da; border-radius:8px; padding:12px 15px;">t7Kq-9wvR-2Lmz</div>
+      <div class="ev-btn" style="padding:0 15px;">Copiar</div>
+    </div>
+    <div style="margin-top:14px; background:#fff7ed; border-left:3px solid #f59e0b; padding:11px 14px; font-size:12.5px; line-height:1.6;">
+      <strong>Anote agora.</strong> Esta senha não é mostrada de novo e não vai por e-mail — entregue à Carla pessoalmente ou por mensagem. No primeiro acesso, ela é obrigada a trocar, e a partir daí nem você conhece a senha dela.
+    </div>
+    <div style="margin-top:13px; font-size:12px; color:#767b92;">Perdeu? Você pode gerar outra na lista de pessoas — a anterior deixa de valer na hora.</div>
+  </div>
+</div>
+
+<div class="section" style="margin-top:26px;">
+  <div class="label">O que eu decidi por você aí — derrube o que não gostar</div>
+  <ul style="font-size:13px; line-height:1.75; padding-left:18px;">
+    <li><strong>Todo passo da entrevista é pulável.</strong> Quem pula fica com um setor só e vê tudo — estado que funciona. Entrevista obrigatória é onde o cliente desiste antes de ver valor.</li>
+    <li><strong>A lista de setores começa vazia mesmo</strong>, sem sugestão nossa. As três "áreas" na tela são o que o admin já digitou, não chips que oferecemos.</li>
+    <li><strong>O cargo novo abre com quase tudo desligado</strong> — só lançar, anexar e editar o próprio. Isso é padrão de estado inicial seguro, não cargo pronto: menor privilégio, e o admin liga o que quiser.</li>
+    <li><strong>A senha aparece uma vez e é copiável</strong>, com regeneração disponível depois. Mostrar de novo significaria guardá-la recuperável, e aí ela deixa de ser provisória de verdade.</li>
+  </ul>
+</div>

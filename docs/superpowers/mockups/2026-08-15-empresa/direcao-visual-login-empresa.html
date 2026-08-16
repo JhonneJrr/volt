@@ -1,0 +1,119 @@
+<h2>Volt Empresa — a porta de entrada</h2>
+<p class="subtitle">Três direções para a tela de entrar. Não é escolha de cor: cada uma diz uma coisa diferente sobre o produto para quem chega. Clique na que te parecer certa — e me diga no terminal o que te fez escolher.</p>
+
+<style>
+  .mk { --ink:#0b0e17; --violet:#6d5efc; --violet-lt:#a79cff; font-family:'Segoe UI',system-ui,sans-serif; }
+  .mk-frame { border-radius:12px; overflow:hidden; box-shadow:0 18px 40px -18px rgba(0,0,0,.55); }
+  .mk-field { border-radius:8px; font-size:11px; display:flex; align-items:center; padding:0 10px; height:34px; }
+  .mk-btn { border-radius:8px; height:36px; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; letter-spacing:.01em; }
+  .mk-lbl { font-size:9px; letter-spacing:.09em; text-transform:uppercase; opacity:.62; margin-bottom:4px; }
+  .cards .card-image { background:transparent; padding:0; }
+</style>
+
+<div class="cards">
+
+  <!-- ─────────── A · RECEPÇÃO ─────────── -->
+  <div class="card" data-choice="recepcao" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mk mk-frame" style="display:flex; height:290px; background:#fff;">
+        <div style="width:44%; background:linear-gradient(160deg,#1a1636,#2a2260 60%,#3b2f8a); color:#fff; padding:20px 16px; display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div style="font-size:20px; font-weight:800; letter-spacing:.14em;">VOLT</div>
+            <div style="font-size:9px; letter-spacing:.16em; opacity:.66; margin-top:3px;">EMPRESA</div>
+          </div>
+          <div style="font-size:12px; line-height:1.5; opacity:.9;">
+            O caixa da empresa,<br>com nome e dono<br>em cada lançamento.
+          </div>
+          <div style="font-size:8.5px; opacity:.45;">Torres Consultoria</div>
+        </div>
+        <div style="flex:1; padding:22px 18px; display:flex; flex-direction:column; gap:9px; background:#f7f8fc; color:#0b0e17;">
+          <div style="font-size:14px; font-weight:700; margin-bottom:2px;">Entrar</div>
+          <div>
+            <div class="mk-lbl">E-mail corporativo</div>
+            <div class="mk-field" style="background:#fff; border:1px solid #dfe3ee; color:#8c92a8;">voce@empresa.com.br</div>
+          </div>
+          <div>
+            <div class="mk-lbl">Senha</div>
+            <div class="mk-field" style="background:#fff; border:1px solid #dfe3ee; color:#c3c8d8;">••••••••••••</div>
+          </div>
+          <div class="mk-btn" style="background:#6d5efc; color:#fff; margin-top:5px;">Entrar</div>
+          <div style="font-size:10px; color:#6d5efc; text-align:center; margin-top:2px;">Cadastrar minha empresa</div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A · Recepção</h3>
+      <p>Painel de marca à esquerda, formulário à direita. É a gramática que todo software de empresa fala — quem chega reconhece na hora e não pensa duas vezes. <strong>Diz: somos sérios.</strong> O risco é parecer com todo mundo.</p>
+    </div>
+  </div>
+
+  <!-- ─────────── B · CRACHÁ ─────────── -->
+  <div class="card" data-choice="cracha" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mk mk-frame" style="height:290px; background:#0b0e17; display:flex; align-items:center; justify-content:center; padding:16px;">
+        <div style="width:230px; background:#141829; border:1px solid #262c45; border-radius:14px; overflow:hidden;">
+          <div style="height:5px; background:linear-gradient(90deg,#6d5efc,#a79cff);"></div>
+          <div style="padding:14px 15px 16px; color:#e8eaf4;">
+            <div style="display:flex; align-items:center; gap:7px; margin-bottom:12px;">
+              <div style="width:22px; height:22px; border-radius:6px; background:#6d5efc; display:flex; align-items:center; justify-content:center; font-size:12px;">⚡</div>
+              <div>
+                <div style="font-size:11px; font-weight:700; letter-spacing:.02em;">Volt Empresa</div>
+                <div style="font-size:8px; opacity:.5; letter-spacing:.05em;">ACESSO DO FUNCIONÁRIO</div>
+              </div>
+            </div>
+            <div style="border-top:1px dashed #2c3350; padding-top:11px; display:flex; flex-direction:column; gap:8px;">
+              <div>
+                <div class="mk-lbl" style="color:#8a91b0;">CNPJ da empresa</div>
+                <div class="mk-field" style="background:#0e1220; border:1px solid #2a3150; color:#6f779b; letter-spacing:.04em;">00.000.000/0001-00</div>
+              </div>
+              <div>
+                <div class="mk-lbl" style="color:#8a91b0;">E-mail</div>
+                <div class="mk-field" style="background:#0e1220; border:1px solid #2a3150; color:#6f779b;">voce@empresa.com.br</div>
+              </div>
+              <div>
+                <div class="mk-lbl" style="color:#8a91b0;">Senha</div>
+                <div class="mk-field" style="background:#0e1220; border:1px solid #2a3150; color:#454c6c;">••••••••</div>
+              </div>
+              <div class="mk-btn" style="background:#a79cff; color:#14111f; margin-top:3px;">Entrar</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B · Crachá</h3>
+      <p>Um cartão de acesso, com a faixa de cor no topo e o CNPJ como primeira linha. <strong>Diz: você está entrando no lugar da SUA empresa</strong> — e deixa óbvio, na porta, que esta não é a URL pessoal. O CNPJ aqui é identificação visual, não campo obrigatório.</p>
+    </div>
+  </div>
+
+  <!-- ─────────── C · PAINEL ─────────── -->
+  <div class="card" data-choice="painel" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mk mk-frame" style="height:290px; background:radial-gradient(120% 90% at 12% 0%, #1a1440 0%, #0a0c14 55%); position:relative; overflow:hidden; padding:24px 22px; display:flex; flex-direction:column; justify-content:center;">
+        <div style="position:absolute; left:0; top:0; bottom:0; width:3px; background:linear-gradient(180deg,transparent,#a79cff 35%,#6d5efc 62%,transparent);"></div>
+        <div style="position:absolute; right:-30px; top:24px; font-size:150px; line-height:1; color:#6d5efc; opacity:.11;">⚡</div>
+        <div style="color:#fff; position:relative;">
+          <div style="font-size:9px; letter-spacing:.24em; color:#a79cff; margin-bottom:8px;">VOLT · EMPRESA</div>
+          <div style="font-size:23px; font-weight:250; line-height:1.18; letter-spacing:-.015em; margin-bottom:18px;">
+            O dinheiro da<br><span style="font-weight:700;">empresa</span> começa aqui.
+          </div>
+          <div style="display:flex; flex-direction:column; gap:9px; max-width:215px;">
+            <div class="mk-field" style="background:transparent; border:0; border-bottom:1px solid #37406b; border-radius:0; color:#7f87ad; padding-left:0;">voce@empresa.com.br</div>
+            <div class="mk-field" style="background:transparent; border:0; border-bottom:1px solid #37406b; border-radius:0; color:#4d5479; padding-left:0;">senha</div>
+            <div class="mk-btn" style="background:#a79cff; color:#14111f; margin-top:7px; width:120px;">Entrar →</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>C · Painel</h3>
+      <p>Escuro, tipografia grande, e <strong>o raio como o único elemento ousado</strong> — enorme e quase apagado no canto. Sem caixas: os campos são linhas. <strong>Diz: isto é produto, não planilha.</strong> É a mais memorável e a que mais destoa de Conta Azul e Omie — bom se você quer ser lembrado, arriscado se o cliente equipara escuro a "não é sério".</p>
+    </div>
+  </div>
+
+</div>
+
+<div class="section" style="margin-top:26px;">
+  <div class="label">O que é igual nas três</div>
+  <p style="font-size:13px; line-height:1.65;">Nenhuma pede CNPJ para <em>entrar</em> — entrar é sempre e-mail e senha, como o Supabase exige. O CNPJ aparece no <strong>cadastro da empresa</strong>, que é outra tela e vem depois desta escolha. E as três respeitam o piso do projeto: foco visível, alvo de toque de 44px, contraste AA nos dois temas.</p>
+</div>

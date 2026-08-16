@@ -1,0 +1,112 @@
+<h2>A · Recepção — em claro, no desktop</h2>
+<p class="subtitle">A direção que você escolheu, agora com o tema claro como padrão e proporção de tela grande. Duas telas: entrar e cadastrar a empresa. O cadastro é o que você chamou de feio — olhe com atenção para ele.</p>
+
+<style>
+  .rc { font-family:'Segoe UI',system-ui,sans-serif; color:#141726; }
+  .rc-frame { border-radius:10px; overflow:hidden; box-shadow:0 20px 44px -20px rgba(20,23,38,.42); border:1px solid #e2e6f0; display:flex; height:360px; background:#fff; }
+  .rc-panel { width:38%; background:linear-gradient(165deg,#1a1636 0%,#2a2260 55%,#3f33a0 100%); color:#fff; padding:26px 22px; display:flex; flex-direction:column; justify-content:space-between; position:relative; overflow:hidden; }
+  .rc-panel .bolt { position:absolute; right:-38px; bottom:-26px; font-size:158px; line-height:1; opacity:.10; }
+  .rc-form { flex:1; padding:28px 30px; display:flex; flex-direction:column; }
+  .rc-lbl { font-size:10px; letter-spacing:.07em; text-transform:uppercase; color:#5f637b; margin-bottom:5px; font-weight:600; }
+  .rc-in { height:38px; border:1px solid #d8dde9; border-radius:8px; background:#fff; display:flex; align-items:center; padding:0 11px; font-size:12.5px; color:#9aa0b4; }
+  .rc-in.filled { color:#141726; }
+  .rc-in.focus { border-color:#6d5efc; box-shadow:0 0 0 3px rgba(109,94,252,.16); }
+  .rc-btn { height:40px; border-radius:8px; background:#6d5efc; color:#fff; font-size:13px; font-weight:650; display:flex; align-items:center; justify-content:center; }
+  .rc-row { display:flex; gap:12px; }
+  .rc-row > div { flex:1; }
+  .rc-step { display:flex; align-items:center; gap:7px; font-size:10.5px; font-weight:600; }
+  .rc-dot { width:19px; height:19px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:10px; }
+  .rc-chip { display:inline-flex; align-items:center; gap:5px; background:#eaf7f0; color:#047857; border:1px solid #bce5d1; border-radius:99px; padding:3px 9px; font-size:10.5px; font-weight:600; }
+</style>
+
+<div class="section">
+  <div class="label">Tela 1 — entrar</div>
+  <div class="rc rc-frame" style="margin-top:9px;">
+    <div class="rc-panel">
+      <div class="bolt">⚡</div>
+      <div style="position:relative;">
+        <div style="font-size:24px; font-weight:800; letter-spacing:.15em;">VOLT</div>
+        <div style="font-size:10px; letter-spacing:.22em; opacity:.6; margin-top:4px;">EMPRESA</div>
+      </div>
+      <div style="position:relative; font-size:15px; line-height:1.5; font-weight:300;">
+        O caixa da empresa,<br>com <strong style="font-weight:650;">nome e dono</strong><br>em cada lançamento.
+      </div>
+      <div style="position:relative; font-size:10px; opacity:.42;">Precisa de acesso? Fale com o administrador da sua empresa.</div>
+    </div>
+    <div class="rc-form" style="justify-content:center; gap:14px;">
+      <div>
+        <div style="font-size:19px; font-weight:700; letter-spacing:-.01em;">Entrar</div>
+        <div style="font-size:12.5px; color:#5f637b; margin-top:3px;">Use o e-mail que a sua empresa cadastrou.</div>
+      </div>
+      <div>
+        <div class="rc-lbl">E-mail</div>
+        <div class="rc-in filled focus">joana@torresconsultoria.com.br</div>
+      </div>
+      <div>
+        <div class="rc-lbl">Senha</div>
+        <div class="rc-in">••••••••••••</div>
+      </div>
+      <div class="rc-btn">Entrar</div>
+      <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:2px;">
+        <span style="color:#6d5efc; font-weight:600;">Esqueci minha senha</span>
+        <span style="color:#5f637b;">Cadastrar minha empresa</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top:30px;">
+  <div class="label">Tela 2 — cadastrar a empresa (dois passos, não um paredão)</div>
+  <div class="rc rc-frame" style="margin-top:9px;">
+    <div class="rc-panel" style="justify-content:flex-start; gap:26px;">
+      <div class="bolt">⚡</div>
+      <div style="position:relative;">
+        <div style="font-size:24px; font-weight:800; letter-spacing:.15em;">VOLT</div>
+        <div style="font-size:10px; letter-spacing:.22em; opacity:.6; margin-top:4px;">EMPRESA</div>
+      </div>
+      <div style="position:relative; display:flex; flex-direction:column; gap:14px;">
+        <div class="rc-step"><div class="rc-dot" style="background:#fff; color:#2a2260;">1</div> A empresa</div>
+        <div style="width:1px; height:14px; background:rgba(255,255,255,.28); margin-left:9px;"></div>
+        <div class="rc-step" style="opacity:.5;"><div class="rc-dot" style="border:1px solid rgba(255,255,255,.55);">2</div> Você, o administrador</div>
+      </div>
+      <div style="position:relative; margin-top:auto; font-size:10px; opacity:.42; line-height:1.55;">
+        Quem cadastra a empresa vira o administrador master — é quem cria as contas dos funcionários.
+      </div>
+    </div>
+    <div class="rc-form" style="gap:13px;">
+      <div>
+        <div style="font-size:19px; font-weight:700; letter-spacing:-.01em;">A empresa</div>
+        <div style="font-size:12.5px; color:#5f637b; margin-top:3px;">Digite o CNPJ — o resto a gente busca.</div>
+      </div>
+      <div>
+        <div class="rc-lbl">CNPJ</div>
+        <div class="rc-in filled focus" style="letter-spacing:.03em;">12.345.678/0001-90</div>
+        <div style="margin-top:7px;"><span class="rc-chip">✓ Encontrado na Receita</span></div>
+      </div>
+      <div>
+        <div class="rc-lbl">Razão social</div>
+        <div class="rc-in filled" style="background:#f5f6fa; border-style:dashed;">TORRES CONSULTORIA EM GESTAO LTDA</div>
+      </div>
+      <div class="rc-row">
+        <div>
+          <div class="rc-lbl">Nome que aparece no app</div>
+          <div class="rc-in filled">Torres Consultoria</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; margin-top:auto;">
+        <div class="rc-btn" style="flex:1;">Continuar →</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top:24px;">
+  <div class="label">O que mudou de propósito</div>
+  <ul style="font-size:13px; line-height:1.75; padding-left:18px;">
+    <li><strong>O painel escuro ficou.</strong> Num app claro, ele é o único bloco de cor forte — é o elemento memorável, e some a chance de "mais um formulário branco".</li>
+    <li><strong>O cadastro virou dois passos:</strong> a empresa, depois você. Seis campos numa tela só é o paredão que te incomodou.</li>
+    <li><strong>O CNPJ preenche a razão social sozinho.</strong> A Edge Function <code>consultar-cnpj</code> já existe, pronta desde a E1 — nunca subiu porque o token está revogado. Aqui ela vira o momento em que o app parece esperto: você digita 14 dígitos e ele já sabe quem você é.</li>
+    <li><strong>A razão social vem travada</strong> (fundo cinza, borda tracejada): é dado da Receita, não campo de digitação. O nome editável é o apelido que aparece no app.</li>
+    <li><strong>"Precisa de acesso? Fale com o administrador"</strong> no painel — porque agora funcionário não se cadastra sozinho, e a tela precisa dizer isso antes que ele tente.</li>
+  </ul>
+</div>
