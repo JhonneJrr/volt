@@ -56,6 +56,7 @@ Header obrigatório: `Authorization: Bearer <JWT do admin>`.
 | `405` | `{ erro }` | Método diferente de `POST`/`OPTIONS`. |
 | `409` | `{ erro: "Já existe uma conta com este e-mail." }` | E-mail já existe (e-mail é único no projeto). |
 | `409` | `{ erro: "Este CPF já está cadastrado no Volt. ..." }` | Colisão em `perfis.cpf` (índice único parcial `uq_perfis_cpf`, 0021) — mensagem específica, ver "Dívidas conhecidas" abaixo. |
+| `429` | `{ erro: "Muitas contas criadas para este espaço na última hora. ..." }` | Teto de **20 contas por espaço, por hora** estourado (migration `0029`) — ver "Teto de contas" abaixo. |
 | `500` | `{ erro }` | Falha ao gravar perfil/vínculo por outro motivo, ou exceção inesperada — o usuário criado foi **apagado** (compensação). |
 
 A senha provisória é o **único** meio de entrega — não existe reenvio por
@@ -81,15 +82,21 @@ Os três módulos puros não importam nada de Deno-específico e são testados
 pela suíte normal do projeto, fora do Deno runtime:
 `app/tests/criar-funcionario.spec.ts` (autorização e validação) e
 `app/tests/senha-provisoria.spec.ts` (gerador de senha). O mesmo arquivo
-também tem dois **tripwires de texto** (leem `index.ts` como string, não o
-executam — mesmo padrão de `app/tests/sem-convite.spec.ts`): um confirma que
-a consulta a `espaco_membros` está pendurada em `sbUsuario`, não `sbAdmin`;
-outro confirma que `SUPABASE_SERVICE_ROLE_KEY` só é lido depois do retorno
-403. A orquestração real (`index.ts`: `Deno.serve`, chamadas reais ao
-Supabase, a compensação que apaga o usuário, o retorno de `deleteUser` sendo
-conferido) **não tem teste automatizado** — exige o runtime Deno e uma
-instância Supabase de verdade. Ver `task-6-report.md` da spec (seção "Rodada
-de correção 1") para a lista explícita do que ficou sem cobertura.
+também tem sete **tripwires de texto** (leem `index.ts` como string, não o
+executam — mesmo padrão de `app/tests/sem-convite.spec.ts`): a consulta a
+`espaco_membros` está pendurada em `sbUsuario`, não `sbAdmin`; o embed
+`espacos!inner(pessoal)` está presente nessa consulta; `SUPABASE_SERVICE_ROLE_KEY`
+só é lido depois do retorno 403; o teto de contas é checado antes de
+`auth.admin.createUser`; `status === 422` do GoTrue nunca aparece sozinho
+(só em conjunto com o regex); `novoId` é zerado depois de uma compensação
+bem-sucedida; e o `catch` externo captura o erro e loga `name`/`code`. A
+orquestração real (`index.ts`: `Deno.serve`, chamadas reais ao Supabase, a
+compensação que apaga o usuário, o retorno de `deleteUser` sendo conferido, o
+próprio teto de contas rodando de ponta a ponta) **não tem teste
+automatizado** — exige o runtime Deno e uma instância Supabase de verdade.
+Ver `task-6-report.md` da spec (seção "Rodada de correção 1") e
+`task-6b-report.md` (task 6b) para a lista explícita do que ficou sem
+cobertura.
 
 ---
 
@@ -146,19 +153,56 @@ também deve responder `403` — é o smoke do achado da rodada de correção 1.
 
 ---
 
+## Teto de contas (migration `0029`)
+
+No máximo **20 contas de funcionário por espaço, por hora**. Checado e
+incrementado pela RPC `security definer` `public.registrar_provisionamento_funcionario`
+(tabela selada `public.funcionarios_provisionados`, mesmo desenho de
+`tentativas_cpf` — `0021_perfis_identidade.sql`, Bloco I). A function chama
+essa RPC com `sbAdmin` **antes** de `auth.admin.createUser` — se o teto já
+estourou, a function nem tenta criar o usuário. A mensagem de erro diz que o
+limite estourou e para tentar de novo mais tarde; **não expõe quantas contas
+já foram criadas**.
+
+Existe um segundo teto, separado deste: **3 espaços de empresa por usuário,
+por dia**, dentro da própria RPC `criar_espaco_empresa` (também `0029`,
+`supabase/migrations/0029_cnpj_obrigatorio_e_teto.sql`) — fora do escopo
+desta function, mas do mesmo pacote de mudanças (fecha a amplificação de
+"criar muitos espaços para contornar o teto por espaço").
+
+**Diferença deliberada de comportamento entre os dois tetos.** O de espaços
+roda dentro da transação de `criar_espaco_empresa` — se qualquer coisa depois
+do incremento lançar (nome vazio, CNPJ inválido, colisão), a transação
+inteira reverte e o incremento junto, então **só conta tentativa
+bem-sucedida** (mesmo limite documentado no bloco J da `0021` para
+`tentativas_cpf`). Já o de contas é uma chamada RPC separada que **commita
+antes** de esta function tentar criar o usuário, então **conta toda
+tentativa autorizada**, sucesso ou falha do passo seguinte — efeito colateral
+bem-vindo: isso estreita (não elimina) a dívida abaixo sobre a colisão de CPF
+não ter rate limit dedicado, porque um admin sondando CPF esbarra no teto de
+20/hora depois de 20 tentativas.
+
 ## Dívidas conhecidas (registradas de propósito, não corrigidas nesta rodada)
 
-- **Sem limite de tentativas na colisão de CPF.** O 409 de CPF duplicado
-  devolve uma mensagem honesta e específica (decisão consciente: depois da
-  correção do "quem pode chamar", quem chama é um admin de empresa
+- **Sem limite de tentativas DEDICADO na colisão de CPF** (parcialmente
+  estreitado pelo teto de contas acima, não eliminado). O 409 de CPF
+  duplicado devolve uma mensagem honesta e específica (decisão consciente:
+  depois da correção do "quem pode chamar", quem chama é um admin de empresa
   cadastrando um funcionário real cujo CPF ele legitimamente possui —
-  esconder a causa tornaria o cadastro legítimo indiagnosticável). Mas isso
-  significa que um admin **identificado** pode usar esta function como
-  oráculo de "este CPF já está no Volt?" sem limite de tentativas. Compare
-  com a RPC `definir_cpf` (`0021_perfis_identidade.sql`, Bloco I/J), que tem
-  rate limit de **5 tentativas por hora** numa tabela selada
-  (`tentativas_cpf`). Esta function precisa do mesmo antes de o produto ter
-  muitos clientes.
+  esconder a causa tornaria o cadastro legítimo indiagnosticável). Isso
+  significa que um admin **identificado** ainda pode usar esta function como
+  oráculo de "este CPF já está no Volt?" — só que agora limitado a 20
+  tentativas por hora pelo teto de contas (migration `0029`), que não foi
+  desenhado para isto e é bem mais frouxo que os 5/hora de `definir_cpf`
+  (`0021_perfis_identidade.sql`, Bloco I/J, tabela `tentativas_cpf`). Esta
+  function ainda se beneficiaria de um limite dedicado, mais apertado, antes
+  de o produto ter muitos clientes.
+- **A situação cadastral do CNPJ (baixada/inapta/nula) não é checada aqui.**
+  Isso é bloqueio do fluxo de CADASTRO DE EMPRESA (`criar_espaco_empresa` +
+  a função pura `decidirPorSituacaoCnpj`, `app/src/lib/situacaoCnpj.ts`,
+  migration `0029`), não da criação de FUNCIONÁRIO — o admin master que já
+  tem uma empresa cadastrada continua podendo criar contas de funcionário
+  independente da situação cadastral atual do CNPJ dela.
 - **O 409 de e-mail duplicado depende, em parte, de texto em inglês.**
   `erroCriar.code` (`'email_exists'`/`'user_already_exists'`) e
   `erroCriar.status` (`422`) são o critério PRIMÁRIO; o regex
@@ -203,3 +247,23 @@ também deve responder `403` — é o smoke do achado da rodada de correção 1.
       `content-type` (`_shared/cors.ts`).
 - [x] DV do CPF e formato de e-mail rodam **antes** de qualquer chamada ao
       Supabase (`validacao.ts`) — barato e recusa lixo cedo.
+- [x] **Teto de 20 contas por espaço, por hora** (migration `0029`), checado
+      **antes** de `auth.admin.createUser` — ver "Teto de contas" acima.
+      Travado por tripwire de ordem em `app/tests/criar-funcionario.spec.ts`.
+- [x] `status === 422` do GoTrue **não basta sozinho** para "e-mail já
+      existe" — só conta em conjunto com o regex de mensagem (achado da
+      re-revisão da T6). O GoTrue também usa 422 para senha fraca e e-mail
+      malformado; sem essa correção esses dois casos mostravam "já existe
+      uma conta" — ativamente errado. Travado por tripwire de texto.
+- [x] `novoId` é **zerado** depois de uma compensação bem-sucedida — sem
+      isso, um throw posterior faria o `catch` externo tentar apagar de novo
+      um usuário que já não existe, e registrar "ficou ÓRFÃO" para ninguém.
+      Travado por tripwire de texto.
+- [x] O `catch` externo captura o erro (`catch (err)`, não `catch { }`) e
+      registra `name`/`code` — nunca `message` (pode carregar CPF/e-mail).
+      Antes, um 500 aqui era completamente mudo no log. Travado por tripwire
+      de texto.
+- [x] O embed `espacos!inner(pessoal)` no `select` de `espaco_membros` está
+      **coberto por tripwire dedicado** — sem ele, todos os testes de
+      `ehDonoDoEspaco` continuam verdes (a função pura só decide a partir do
+      que a consulta devolve) e a function vira 403 para todo mundo.

@@ -202,3 +202,93 @@ test('tripwire: SUPABASE_SERVICE_ROLE_KEY só é lida DEPOIS do retorno 403', ()
       'que facilita um próximo refactor usar service_role cedo demais por engano',
   ).toBeGreaterThan(ondeRetorna403);
 });
+
+// ── Tripwires da re-revisão da T6 (Parte 3) e do teto de contas (0029) ─────
+//
+// Mesmo limite honesto dos dois tripwires acima: leem o `index.ts` como
+// texto, não executam a function. Pegam o refactor mais provável de
+// reintroduzir cada achado, não qualquer forma possível de regressão.
+
+test('tripwire: o embed espacos!inner(pessoal) está presente no select de espaco_membros', () => {
+  // Achado da re-revisão da T6 (Parte 3.4): remover o embed deixa TODOS os
+  // testes de `ehDonoDoEspaco` verdes (ela só decide a partir do que a
+  // consulta devolve) e a function vira 403 para todo mundo — `vinculo.espaco`
+  // some e `espaco?.pessoal === false` nunca bate. Só um tripwire de texto
+  // pega isto, porque a função pura não tem como saber que o embed sumiu da
+  // consulta que a alimenta.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+  expect(
+    codigo,
+    'o embed espacos!inner(pessoal) sumiu do select -- sem ele, ehDonoDoEspaco recebe ' +
+      'espaco sempre ausente/incompleto e a function vira 403 para todo mundo',
+  ).toContain('espaco:espacos!inner(pessoal)');
+});
+
+test('tripwire: o teto de contas (registrar_provisionamento_funcionario) é checado ANTES de criar o usuário', () => {
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ondeTeto = codigo.indexOf('registrar_provisionamento_funcionario');
+  const ondeCreateUser = codigo.indexOf('auth.admin.createUser');
+  expect(ondeTeto, 'a chamada ao RPC de teto de contas (0029) sumiu do index.ts').toBeGreaterThan(-1);
+  expect(ondeCreateUser, 'a criação do usuário (auth.admin.createUser) sumiu do index.ts').toBeGreaterThan(-1);
+  expect(
+    ondeTeto,
+    'o teto de contas precisa ser checado ANTES de criar o usuário -- senão o teto de ' +
+      '20/hora não impede nada',
+  ).toBeLessThan(ondeCreateUser);
+});
+
+test('tripwire: status 422 sozinho não basta para "já existe" -- precisa do regex também', () => {
+  // Achado da re-revisão da T6 (Parte 3.1): o GoTrue usa 422 também para
+  // senha fraca e e-mail malformado. `status === 422` SOZINHO (com `||` logo
+  // depois) aprovava "já existe" para qualquer um desses -- ativamente
+  // errado. Agora só conta quando 422 aparece em CONJUNTO (`&&`) com o regex.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  expect(codigo, 'a checagem de status 422 sumiu do index.ts').toContain('status === 422');
+  expect(
+    codigo,
+    '422 não pode aparecer sozinho seguido de `||` -- isso reintroduziria o achado da ' +
+      'Parte 3.1 (422 de senha fraca / e-mail malformado virando "já existe")',
+  ).not.toMatch(/status === 422\s*\|\|/);
+  expect(
+    codigo,
+    '422 precisa estar em conjunto (&&) com o regex de mensagem',
+  ).toMatch(/status === 422\s*&&/);
+});
+
+test('tripwire: novoId é zerado depois de uma compensação bem-sucedida (sem risco de dupla compensação)', () => {
+  // Achado da re-revisão da T6 (Parte 3.2): sem zerar `novoId`, um throw
+  // DEPOIS de uma compensação bem-sucedida faria o catch externo tentar
+  // apagar de novo um usuário que já não existe, e registrar "ficou ÓRFÃO"
+  // para ninguém. O padrão certo aparece nos DOIS pontos que chamam
+  // `compensar()`: o branch de erro do passo 5 e o catch externo.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ocorrencias = codigo.match(/if \(compensou\) novoId = null;/g) ?? [];
+  expect(
+    ocorrencias.length,
+    'esperava "if (compensou) novoId = null;" nos dois pontos que chamam compensar()',
+  ).toBeGreaterThanOrEqual(2);
+});
+
+test('tripwire: o catch externo captura o erro e registra discriminantes sem PII', () => {
+  // Achado da re-revisão da T6 (Parte 3.3): antes, `catch { ... }` descartava
+  // o erro por completo -- um 500 aqui era mudo no log. Agora `catch (err)`
+  // captura e `discriminantesDeErro(err)` extrai só name/code (nunca a
+  // `message`, que pode carregar CPF/e-mail).
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  expect(codigo, 'o catch externo deveria capturar o erro (catch (err)) para poder logar discriminantes').toContain(
+    'catch (err)',
+  );
+  expect(codigo, 'discriminantesDeErro(err) sumiu do index.ts').toContain('discriminantesDeErro(err)');
+  expect(codigo, 'o log de exceção não tratada deveria incluir name= e code=').toMatch(
+    /name=\$\{erroNome\}\s*code=\$\{erroCodigo\}/,
+  );
+});

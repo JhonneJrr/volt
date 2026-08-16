@@ -11,6 +11,7 @@
 // 401 sem sessão · 403 não é dono de um espaço de EMPRESA
 // 409 e-mail já existe OU CPF já cadastrado (mensagens distintas)
 // 400 corpo inválido / e-mail malformado / DV de CPF errado · 405 método errado
+// 429 teto de 20 contas por espaço, por hora, estourado (migration 0029)
 //
 // ⚠️ ESTA É A FUNCTION MAIS PERIGOSA DO PLANO. Ela usa `service_role` e
 // portanto IGNORA RLS POR CONSTRUÇÃO — toda política por espaço que as
@@ -44,9 +45,31 @@
 // projeto inteiro): o admin veria "e-mail já existe" para alguém que nunca
 // entrou, sem jeito de consertar pela interface.
 //
+// `compensar()` devolve se a apagada teve sucesso. Depois de um sucesso,
+// `novoId` é ZERADO — achado da re-revisão da T6 (Parte 3.2): sem isso, se
+// qualquer coisa lançar DEPOIS da compensação bem-sucedida (mesmo algo tão
+// bobo quanto o `json()` da resposta), o `catch` externo via `novoId` ainda
+// preenchido, tentaria apagar de novo um usuário que já não existe, e
+// registraria "ficou ÓRFÃO" para ninguém — um falso alarme no log.
+//
 // A senha NUNCA vai para log — nem em erro, nem em depuração. Nenhuma das
 // branches abaixo loga `senha`, nem `corpo`, nem a exceção crua (que pode
-// carregar CPF/e-mail dentro da mensagem).
+// carregar CPF/e-mail dentro da mensagem) — mas o `catch` externo agora loga
+// `err?.name`/`err?.code` (Parte 3.3): nenhum dos dois carrega PII, e sem
+// eles um 500 aqui era mudo por completo.
+//
+// ── TETO DE CONTAS (passo 2.5, migration 0029) ──
+// No máximo 20 contas por espaço, por hora — checado e incrementado pela RPC
+// `security definer` `registrar_provisionamento_funcionario` (tabela selada
+// `funcionarios_provisionados`, mesmo desenho de `tentativas_cpf` da 0021).
+// Roda com `sbAdmin` (só possível depois da autorização) ANTES de
+// `auth.admin.createUser`: diferente do teto de ESPAÇOS (dentro da própria
+// `criar_espaco_empresa`, que só conta tentativa bem-sucedida porque tudo
+// roda numa transação só), esta chamada é uma transação PRÓPRIA que COMMITA
+// antes de a function tentar criar o usuário — por isso ela conta toda
+// tentativa autorizada, sucesso ou falha do passo seguinte. Efeito colateral
+// bem-vindo: isso também estreita (não elimina) a dívida já registrada no
+// README sobre a colisão de CPF não ter rate limit dedicado.
 // ============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -60,11 +83,14 @@ import { gerarSenhaProvisoria } from './senha.ts';
  * log, um órfão fica indetectável — ninguém audita "sobrou um `auth.users` a
  * mais" por conta própria. Só `usuario_id` (uuid) e o código do erro vão para
  * o log: nunca senha, nunca e-mail, nunca CPF.
+ *
+ * @returns `true` se a apagada teve sucesso (quem chama zera `novoId` nesse
+ * caso — ver "COMPENSAÇÃO" no topo do arquivo); `false` se falhou ou lançou.
  */
 async function compensar(
   sbAdmin: ReturnType<typeof createClient>,
   usuarioId: string,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const { error } = await sbAdmin.auth.admin.deleteUser(usuarioId);
     if (error) {
@@ -72,12 +98,27 @@ async function compensar(
         `criar-funcionario: compensação FALHOU — usuario_id=${usuarioId} ficou ÓRFÃO, ` +
           `codigo=${error.code ?? error.status ?? 'desconhecido'}`,
       );
+      return false;
     }
+    return true;
   } catch {
     console.error(
       `criar-funcionario: compensação lançou exceção — usuario_id=${usuarioId} ficou ÓRFÃO`,
     );
+    return false;
   }
+}
+
+/**
+ * Extrai `name`/`code` de um erro desconhecido, sem lançar e sem tocar em
+ * `message` (que pode carregar CPF/e-mail — ver "COMPENSAÇÃO" no topo do
+ * arquivo). `'desconhecido'` quando o campo não existe ou não é string/number.
+ */
+function discriminantesDeErro(err: unknown): { nome: string; codigo: string | number } {
+  const obj = typeof err === 'object' && err !== null ? (err as Record<string, unknown>) : {};
+  const nome = typeof obj.name === 'string' ? obj.name : 'desconhecido';
+  const codigo = typeof obj.code === 'string' || typeof obj.code === 'number' ? obj.code : 'desconhecido';
+  return { nome, codigo };
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -143,11 +184,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ erro: 'Só o administrador da empresa pode criar contas.' }, 403);
     }
 
-    // 3) Criar o usuário — sem e-mail nenhum (`email_confirm: true`).
+    // 3) O cliente admin (`service_role`) só nasce AGORA, depois da
+    //    autorização — tripwire dedicado em `app/tests/criar-funcionario.spec.ts`
+    //    confere que a leitura de `SUPABASE_SERVICE_ROLE_KEY` vem depois do
+    //    retorno 403.
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     if (!serviceRoleKey) return json({ erro: 'Configuração ausente.' }, 500);
     sbAdmin = createClient(supabaseUrl, serviceRoleKey);
 
+    // 3.5) TETO de contas: no máximo 20 por espaço, por hora (migration
+    //      0029). ANTES de criar o usuário — ver "TETO DE CONTAS" no topo do
+    //      arquivo. Sem expor contagem alheia: a mensagem só diz que passou
+    //      do limite e para tentar depois.
+    const { error: erroTeto } = await sbAdmin.rpc('registrar_provisionamento_funcionario', {
+      p_espaco_id: espacoId,
+    });
+    if (erroTeto) {
+      return json(
+        {
+          erro:
+            'Muitas contas criadas para este espaço na última hora. Tente novamente daqui a pouco.',
+        },
+        429,
+      );
+    }
+
+    // 4) Criar o usuário — sem e-mail nenhum (`email_confirm: true`).
     const senha = gerarSenhaProvisoria();
 
     const { data: criado, error: erroCriar } = await sbAdmin.auth.admin.createUser({
@@ -163,11 +225,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // critério. Documentado no README: se a redação da mensagem mudar numa
       // atualização do GoTrue, o regex sozinho degradaria o 409 em silêncio
       // para 400 genérico — o código/status não depende de texto.
+      //
+      // `status === 422` SOZINHO é largo demais (achado da re-revisão da T6,
+      // Parte 3.1): o GoTrue usa 422 também para senha fraca e e-mail
+      // malformado, e sem o regex junto um e-mail recusado por outro motivo
+      // mostrava "Já existe uma conta com este e-mail" — ativamente errado.
+      // Por isso o 422 só conta EM CONJUNTO com o regex; os dois `code`
+      // continuam bastando sozinhos, porque são específicos por construção.
       const jaExiste =
         erroCriar?.code === 'email_exists' ||
         erroCriar?.code === 'user_already_exists' ||
-        erroCriar?.status === 422 ||
-        /already|registered|exists/i.test(erroCriar?.message ?? '');
+        (erroCriar?.status === 422 && /already|registered|exists/i.test(erroCriar?.message ?? ''));
       return json(
         { erro: jaExiste ? 'Já existe uma conta com este e-mail.' : 'Não foi possível criar a conta.' },
         jaExiste ? 409 : 400,
@@ -176,7 +244,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     novoId = criado.user.id;
 
-    // 4) Perfil e vínculo. Qualquer falha aqui APAGA o usuário recém-criado —
+    // 5) Perfil e vínculo. Qualquer falha aqui APAGA o usuário recém-criado —
     //    ver "COMPENSAÇÃO" no topo do arquivo.
     const { error: erroPerfil } = await sbAdmin
       .from('perfis')
@@ -190,7 +258,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .insert({ espaco_id: espacoId, usuario_id: novoId, papel: 'membro' });
 
     if (erroPerfil || erroVinculo) {
-      await compensar(sbAdmin, novoId);
+      const compensou = await compensar(sbAdmin, novoId);
+      // Zera novoId só quando a compensação teve sucesso — do contrário o
+      // catch externo (se algo lançar daqui até o fim deste bloco) apagaria
+      // de novo um usuário que já não existe, e registraria "ficou ÓRFÃO"
+      // para ninguém (Parte 3.2 da re-revisão da T6).
+      if (compensou) novoId = null;
 
       // 23505 em `perfis.cpf` (índice único parcial `uq_perfis_cpf`, 0021) é
       // o ÚNICO caso com mensagem específica. Depois da correção do Crítico
@@ -209,15 +282,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     return json({ usuario_id: novoId, senha_provisoria: senha }, 200);
-  } catch {
+  } catch (err) {
     // Exceção entre a criação do usuário e o vínculo (rede, driver, o que
-    // for): compensa se `novoId` já existir. A exceção em si NUNCA é logada
-    // crua — pode carregar o corpo da requisição (CPF, e-mail) na mensagem.
+    // for): compensa se `novoId` já existir (e ainda não tiver sido zerado
+    // por uma compensação anterior bem-sucedida — ver "COMPENSAÇÃO" no topo
+    // do arquivo). A exceção em si NUNCA é logada crua — pode carregar o
+    // corpo da requisição (CPF, e-mail) na mensagem.
     if (novoId && sbAdmin) {
-      await compensar(sbAdmin, novoId);
+      const compensou = await compensar(sbAdmin, novoId);
+      if (compensou) novoId = null;
     }
+    // `name`/`code` são discriminantes SEM PII (Parte 3.3 da re-revisão da
+    // T6): antes disto um 500 aqui era completamente mudo no log — nenhuma
+    // pista do que lançou. Continua sem registrar senha, e-mail ou CPF.
+    // Nomeado `erroNome`/`erroCodigo` (não `nome`/`codigo`) para não
+    // sombrear o `nome` da pessoa desestruturado do corpo, lá em cima.
+    const { nome: erroNome, codigo: erroCodigo } = discriminantesDeErro(err);
     console.error(
-      `criar-funcionario: exceção não tratada${novoId ? ` (usuario_id=${novoId})` : ''}`,
+      `criar-funcionario: exceção não tratada${novoId ? ` (usuario_id=${novoId})` : ''} ` +
+        `name=${erroNome} code=${erroCodigo}`,
     );
     return json({ erro: 'Não foi possível concluir o cadastro. Tente de novo.' }, 500);
   }
