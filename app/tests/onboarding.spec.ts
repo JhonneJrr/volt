@@ -213,7 +213,10 @@ test('a mensagem do banco é EXIBIDA como veio quando é mensagem de usuário', 
   // "código de convite" da mensagem que o banco devolve na colisão de CNPJ).
   const colisao = 'Essa empresa já está cadastrada no Volt.';
   expect(mensagemDoBanco({ message: colisao })).toBe(colisao);
-  expect(mensagemDoBanco({ message: 'Convite inválido ou expirado.' })).toBe('Convite inválido ou expirado.');
+  // Outro exemplo de mensagem GENÉRICA de usuário, real e ainda viva (a de
+  // `definir_cpf`, 0021) — não "Convite inválido ou expirado.", que era a de
+  // `aceitar_convite`, removida pela 0027.
+  expect(mensagemDoBanco({ message: 'CPF inválido.' })).toBe('CPF inválido.');
   expect(mensagemDoBanco({ message: 'Muitas tentativas. Tente novamente em uma hora.' })).toBe(
     'Muitas tentativas. Tente novamente em uma hora.',
   );
