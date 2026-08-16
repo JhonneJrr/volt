@@ -13,6 +13,13 @@
  */
 import { normalizarDocumento, validarCPF } from '../_shared/documento.ts';
 
+/**
+ * Checagem de formato BARATA — não confirma que a caixa existe, só recusa o
+ * que obviamente não é um e-mail (`"fulano@"`, sem `@`, etc.) antes de gastar
+ * um `auth.admin.createUser`.
+ */
+const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /** Formato bruto do `req.json()` — todo campo é `unknown` até ser validado. */
 export type CorpoCriarFuncionario = {
   espaco_id?: unknown;
@@ -65,6 +72,10 @@ export function validarCorpo(corpo: unknown): ResultadoValidacao {
 
   if (!espacoId || !nome || !email || !cpfBruto || !dataNascimento) {
     return { ok: false, erro: 'Preencha todos os campos.' };
+  }
+
+  if (!RE_EMAIL.test(email)) {
+    return { ok: false, erro: 'E-mail inválido.' };
   }
 
   const cpfLimpo = normalizarDocumento(cpfBruto);

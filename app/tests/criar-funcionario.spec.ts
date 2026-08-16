@@ -9,11 +9,21 @@
  * ── O QUE ESTE ARQUIVO NÃO PROVA ────────────────────────────────────────────
  * A orquestração real com o Supabase (a consulta a `espaco_membros` rodar de
  * fato sob RLS do usuário, a criação do usuário, a compensação que apaga a
- * conta se o vínculo falhar) não roda aqui — isso exige o runtime Deno e uma
- * instância Supabase de verdade. Ver task-6-report.md para a lista explícita
- * do que ficou sem cobertura.
+ * conta se o vínculo falhar, o retorno de `deleteUser` sendo conferido) não
+ * roda aqui — isso exige o runtime Deno e uma instância Supabase de verdade.
+ * Ver `task-6-report.md` (seção "Rodada de correção 1") para a lista
+ * explícita do que ficou sem cobertura.
+ *
+ * ── ACHADO DA REVISÃO ADVERSARIAL (rodada de correção 1) ───────────────────
+ * A primeira versão de `ehDonoDoEspaco` perguntava só "é dono DESTE espaço?".
+ * Isso é a pergunta ERRADA: todo usuário do Volt pessoal é `dono` do PRÓPRIO
+ * espaço pessoal (`handle_new_user()` v5 + backfill da 0022). Um usuário
+ * comum passando `espaco_id: <o próprio uid>` seria aprovado de verdade. A
+ * pergunta certa — testada abaixo — é "é dono de um espaço de EMPRESA?".
  */
 import { test, expect } from 'playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ehDonoDoEspaco } from '../../supabase/functions/criar-funcionario/autorizacao';
 import { validarCorpo } from '../../supabase/functions/criar-funcionario/validacao';
 
@@ -30,12 +40,19 @@ const CORPO_VALIDO = {
 
 // ── ehDonoDoEspaco ───────────────────────────────────────────────────────────
 
-test('ehDonoDoEspaco: aceita só quem tem papel "dono"', () => {
-  expect(ehDonoDoEspaco({ papel: 'dono' })).toBe(true);
+test('ehDonoDoEspaco: aceita dono de um espaço de EMPRESA', () => {
+  expect(ehDonoDoEspaco({ papel: 'dono', espaco: { pessoal: false } })).toBe(true);
 });
 
-test('ehDonoDoEspaco: recusa um não-dono (papel "membro")', () => {
-  expect(ehDonoDoEspaco({ papel: 'membro' })).toBe(false);
+test('ehDonoDoEspaco: RECUSA dono de um espaço PESSOAL (o achado da revisão)', () => {
+  // Todo usuário do Volt pessoal é 'dono' do próprio espaço pessoal
+  // (handle_new_user v5 + backfill da 0022). Sem esta checagem, qualquer
+  // usuário comum passaria o próprio uid como espaco_id e seria aprovado.
+  expect(ehDonoDoEspaco({ papel: 'dono', espaco: { pessoal: true } })).toBe(false);
+});
+
+test('ehDonoDoEspaco: recusa um não-dono (papel "membro") de um espaço de empresa', () => {
+  expect(ehDonoDoEspaco({ papel: 'membro', espaco: { pessoal: false } })).toBe(false);
 });
 
 test('ehDonoDoEspaco: recusa vínculo ausente (null ou undefined)', () => {
@@ -45,9 +62,19 @@ test('ehDonoDoEspaco: recusa vínculo ausente (null ou undefined)', () => {
   expect(ehDonoDoEspaco(undefined)).toBe(false);
 });
 
-test('ehDonoDoEspaco: recusa qualquer papel que não seja "dono"', () => {
+test('ehDonoDoEspaco: recusa quando o dado do espaço vem ausente/incompleto', () => {
+  expect(ehDonoDoEspaco({ papel: 'dono', espaco: null })).toBe(false);
+  // Simula falha de embed (chave nem presente na linha, não só `null`).
+  const semEspaco = { papel: 'dono' } as unknown as Parameters<typeof ehDonoDoEspaco>[0];
+  expect(ehDonoDoEspaco(semEspaco)).toBe(false);
+});
+
+test('ehDonoDoEspaco: recusa qualquer papel que não seja "dono", mesmo em espaço de empresa', () => {
   for (const papel of ['membro', 'convidado', 'admin', '', 'DONO', 'dono ']) {
-    expect(ehDonoDoEspaco({ papel }), `deveria recusar papel="${papel}"`).toBe(false);
+    expect(
+      ehDonoDoEspaco({ papel, espaco: { pessoal: false } }),
+      `deveria recusar papel="${papel}"`,
+    ).toBe(false);
   }
 });
 
@@ -77,6 +104,12 @@ test('validarCorpo: recusa campo em branco (só espaços)', () => {
   expect(resultado.ok).toBe(false);
 });
 
+test('validarCorpo: nome sai com trim (espaços nas pontas cortados)', () => {
+  const resultado = validarCorpo({ ...CORPO_VALIDO, nome: '  Fulano de Tal  ' });
+  expect(resultado.ok).toBe(true);
+  if (resultado.ok) expect(resultado.valor.nome).toBe('Fulano de Tal');
+});
+
 test('validarCorpo: recusa CPF com dígito verificador errado', () => {
   // Último dígito trocado — mesmo formato, DV inválido.
   const resultado = validarCorpo({ ...CORPO_VALIDO, cpf: '529.982.247-26' });
@@ -94,4 +127,78 @@ test('validarCorpo: email é normalizado para minúsculas', () => {
   const resultado = validarCorpo({ ...CORPO_VALIDO, email: 'Fulano@Empresa.COM' });
   expect(resultado.ok).toBe(true);
   if (resultado.ok) expect(resultado.valor.email).toBe('fulano@empresa.com');
+});
+
+test('validarCorpo: recusa e-mail malformado', () => {
+  for (const email of ['fulano@', 'fulano', '@empresa.com', 'fulano@empresa', 'fulano @empresa.com']) {
+    const resultado = validarCorpo({ ...CORPO_VALIDO, email });
+    expect(resultado.ok, `deveria recusar e-mail="${email}"`).toBe(false);
+  }
+});
+
+test('validarCorpo: recusa campo com tipo errado (não-string), não só ausente', () => {
+  // O endurecimento que vai além do brief: `123` e `{}` não são "ausentes" no
+  // sentido de `undefined`, mas também não servem — `textoNaoVazio` trata
+  // qualquer não-string como ausente, e é isso que este teste trava.
+  expect(validarCorpo({ ...CORPO_VALIDO, espaco_id: 123 }).ok).toBe(false);
+  expect(validarCorpo({ ...CORPO_VALIDO, nome: {} }).ok).toBe(false);
+  expect(validarCorpo({ ...CORPO_VALIDO, email: ['fulano@empresa.com'] }).ok).toBe(false);
+  expect(validarCorpo({ ...CORPO_VALIDO, cpf: 52998224725 }).ok).toBe(false);
+  expect(validarCorpo({ ...CORPO_VALIDO, data_nascimento: null }).ok).toBe(false);
+});
+
+// ── Tripwire de texto: a consulta de autorização NUNCA usa sbAdmin ─────────
+//
+// LIMITE HONESTO: isto é um tripwire de TEXTO — mesmo padrão de
+// `app/tests/sem-convite.spec.ts` e `app/tests/sem-medidor-inventado.spec.ts`
+// — não uma prova de comportamento. Não roda a function, não fala com o
+// Supabase. Um refactor deliberadamente hostil (renomear a variável, ou
+// indireção via alias) passaria batido. Ainda assim pega o erro mais caro
+// possível e mais realista: alguém trocando `sbUsuario` por `sbAdmin` na
+// consulta a `espaco_membros`, o que tornaria a checagem de dono inútil —
+// `service_role` enxerga TODAS as linhas de TODOS os espaços.
+
+function raizDoRepo(): string {
+  let dir = process.cwd();
+  for (let i = 0; i < 5; i += 1) {
+    if (existsSync(join(dir, 'supabase', 'functions', 'criar-funcionario', 'index.ts'))) return dir;
+    dir = join(dir, '..');
+  }
+  throw new Error('não achei a raiz do repo subindo a partir de ' + process.cwd());
+}
+
+test('tripwire: a consulta a espaco_membros está pendurada em sbUsuario, não em sbAdmin', () => {
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ondeConsulta = codigo.indexOf(".from('espaco_membros')");
+  expect(ondeConsulta, "a consulta a 'espaco_membros' sumiu do index.ts").toBeGreaterThan(0);
+
+  // A ocorrência de `sbUsuario` mais próxima ANTES da consulta tem de estar
+  // mais perto do que a ocorrência de `sbAdmin` mais próxima antes dela — ou
+  // seja, é `sbUsuario` quem inicia a cadeia `.from(...)`.
+  const posSbUsuario = codigo.lastIndexOf('sbUsuario', ondeConsulta);
+  const posSbAdmin = codigo.lastIndexOf('sbAdmin', ondeConsulta);
+  expect(posSbUsuario, 'nenhuma menção a sbUsuario antes da consulta a espaco_membros').toBeGreaterThan(-1);
+  expect(
+    posSbUsuario,
+    'a consulta a espaco_membros parece pendurada em sbAdmin, não em sbUsuario — ' +
+      'isso tornaria a checagem de dono inútil (service_role ignora RLS)',
+  ).toBeGreaterThan(posSbAdmin);
+});
+
+test('tripwire: SUPABASE_SERVICE_ROLE_KEY só é lida DEPOIS do retorno 403', () => {
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ondeRetorna403 = codigo.indexOf("'Só o administrador da empresa pode criar contas.' }, 403)");
+  const ondeServiceRole = codigo.indexOf("Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')");
+  expect(ondeRetorna403, 'o retorno 403 sumiu ou mudou de texto no index.ts').toBeGreaterThan(-1);
+  expect(ondeServiceRole, 'SUPABASE_SERVICE_ROLE_KEY sumiu do index.ts').toBeGreaterThan(-1);
+  expect(
+    ondeServiceRole,
+    'service_role está sendo lido ANTES da checagem de dono — na prática isso não ' +
+      'muda o comportamento (a chave só é usada depois), mas é o tipo de proximidade ' +
+      'que facilita um próximo refactor usar service_role cedo demais por engano',
+  ).toBeGreaterThan(ondeRetorna403);
 });

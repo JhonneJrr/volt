@@ -10,11 +10,22 @@ entrega só **2 e-mails/hora** — do caminho do piloto.
 > Ela roda com `service_role`, a credencial que ignora Row Level Security por
 > construção — toda política por espaço e todo isolamento entre empresas que
 > as migrations construíram não valem nada dentro dela. A autorização de
-> "só o dono do espaço pode chamar isto" é feita à mão, lendo `espaco_membros`
-> com o **cliente do usuário** (JWT dele, RLS valendo — nunca `service_role`).
-> Se essa checagem estiver ausente, errada, ou puder ser contornada, qualquer
-> usuário logado cria conta de funcionário em empresa alheia e recebe a senha
-> dela de volta na resposta.
+> "só o dono de um espaço de EMPRESA pode chamar isto" é feita à mão, lendo
+> `espaco_membros` (com `espacos.pessoal` junto) com o **cliente do usuário**
+> (JWT dele, RLS valendo — nunca `service_role`). Se essa checagem estiver
+> ausente, errada, ou puder ser contornada, qualquer usuário logado cria conta
+> de funcionário em empresa alheia (ou na própria conta pessoal — ver abaixo)
+> e recebe a senha dela de volta na resposta.
+>
+> **Não basta checar "é dono DESTE espaço".** Achado de uma revisão
+> adversarial (rodada de correção 1): todo usuário do Volt pessoal é `dono`
+> do PRÓPRIO espaço pessoal (`handle_new_user()` v5 em `0026_tipo_conta.sql` +
+> o backfill de `0022_tenancy.sql`, Bloco G, inserem
+> `espaco_membros(uid, uid, 'dono')` para toda conta 'pessoal'). Sem checar
+> `espacos.pessoal = false`, qualquer usuário comum passaria
+> `espaco_id: <o próprio uid>` e seria aprovado de verdade. A query e
+> `ehDonoDoEspaco()` (`autorizacao.ts`) exigem as duas coisas: `papel === 'dono'`
+> **e** `espaco.pessoal === false`.
 
 ---
 
@@ -39,12 +50,13 @@ Header obrigatório: `Authorization: Bearer <JWT do admin>`.
 | Status | Corpo | Quando |
 |---|---|---|
 | `200` | `{ usuario_id, senha_provisoria }` | Conta criada e vinculada ao espaço com `papel: 'membro'`. |
-| `400` | `{ erro }` | Corpo inválido (campo faltando) ou dígito verificador do CPF errado. |
+| `400` | `{ erro }` | Corpo inválido (campo faltando), e-mail malformado, ou dígito verificador do CPF errado. |
 | `401` | `{ erro }` | Sem `Authorization`, ou sessão inválida/expirada. |
-| `403` | `{ erro }` | Quem chamou não é `dono` daquele `espaco_id`. |
+| `403` | `{ erro }` | Quem chamou não é `dono` de um espaço de **empresa** — inclui ser dono do próprio espaço pessoal. |
 | `405` | `{ erro }` | Método diferente de `POST`/`OPTIONS`. |
-| `409` | `{ erro }` | Já existe uma conta com este e-mail (e-mail é único no projeto). |
-| `500` | `{ erro }` | Falha ao gravar perfil/vínculo — o usuário criado foi **apagado** (compensação). |
+| `409` | `{ erro: "Já existe uma conta com este e-mail." }` | E-mail já existe (e-mail é único no projeto). |
+| `409` | `{ erro: "Este CPF já está cadastrado no Volt. ..." }` | Colisão em `perfis.cpf` (índice único parcial `uq_perfis_cpf`, 0021) — mensagem específica, ver "Dívidas conhecidas" abaixo. |
+| `500` | `{ erro }` | Falha ao gravar perfil/vínculo por outro motivo, ou exceção inesperada — o usuário criado foi **apagado** (compensação). |
 
 A senha provisória é o **único** meio de entrega — não existe reenvio por
 e-mail. Se o admin perder a senha antes de repassá-la, a única saída hoje é
@@ -68,11 +80,16 @@ v1).
 Os três módulos puros não importam nada de Deno-específico e são testados
 pela suíte normal do projeto, fora do Deno runtime:
 `app/tests/criar-funcionario.spec.ts` (autorização e validação) e
-`app/tests/senha-provisoria.spec.ts` (gerador de senha). A orquestração em si
-(`index.ts`: `Deno.serve`, chamadas reais ao Supabase, a compensação que
-apaga o usuário) **não tem teste automatizado** — exige o runtime Deno e uma
-instância Supabase de verdade. Ver `task-6-report.md` da spec para o detalhe
-do que ficou sem cobertura.
+`app/tests/senha-provisoria.spec.ts` (gerador de senha). O mesmo arquivo
+também tem dois **tripwires de texto** (leem `index.ts` como string, não o
+executam — mesmo padrão de `app/tests/sem-convite.spec.ts`): um confirma que
+a consulta a `espaco_membros` está pendurada em `sbUsuario`, não `sbAdmin`;
+outro confirma que `SUPABASE_SERVICE_ROLE_KEY` só é lido depois do retorno
+403. A orquestração real (`index.ts`: `Deno.serve`, chamadas reais ao
+Supabase, a compensação que apaga o usuário, o retorno de `deleteUser` sendo
+conferido) **não tem teste automatizado** — exige o runtime Deno e uma
+instância Supabase de verdade. Ver `task-6-report.md` da spec (seção "Rodada
+de correção 1") para a lista explícita do que ficou sem cobertura.
 
 ---
 
@@ -123,23 +140,66 @@ curl -i -X POST \
 ```
 
 Chamar com o JWT de alguém que **não** é dono do espaço deve responder `403`
-— é o smoke mais barato de que a autorização está de pé.
+— é o smoke mais barato de que a autorização está de pé. Chamar com o JWT do
+dono do PRÓPRIO espaço pessoal, passando o próprio uid como `espaco_id`,
+também deve responder `403` — é o smoke do achado da rodada de correção 1.
+
+---
+
+## Dívidas conhecidas (registradas de propósito, não corrigidas nesta rodada)
+
+- **Sem limite de tentativas na colisão de CPF.** O 409 de CPF duplicado
+  devolve uma mensagem honesta e específica (decisão consciente: depois da
+  correção do "quem pode chamar", quem chama é um admin de empresa
+  cadastrando um funcionário real cujo CPF ele legitimamente possui —
+  esconder a causa tornaria o cadastro legítimo indiagnosticável). Mas isso
+  significa que um admin **identificado** pode usar esta function como
+  oráculo de "este CPF já está no Volt?" sem limite de tentativas. Compare
+  com a RPC `definir_cpf` (`0021_perfis_identidade.sql`, Bloco I/J), que tem
+  rate limit de **5 tentativas por hora** numa tabela selada
+  (`tentativas_cpf`). Esta function precisa do mesmo antes de o produto ter
+  muitos clientes.
+- **O 409 de e-mail duplicado depende, em parte, de texto em inglês.**
+  `erroCriar.code` (`'email_exists'`/`'user_already_exists'`) e
+  `erroCriar.status` (`422`) são o critério PRIMÁRIO; o regex
+  `/already|registered|exists/i` sobre `erroCriar.message` é só o critério
+  SECUNDÁRIO — mas ele ainda existe, porque nem toda versão do GoTrue garante
+  `code`/`status` preenchidos em todo caminho de erro. Se o `code`/`status`
+  mudarem de forma incompatível numa atualização do GoTrue e o texto da
+  mensagem também mudar, o 409 pode degradar em silêncio para um 400
+  genérico. Sinal de alerta: um admin reportando "recebi 'não foi possível
+  criar a conta' para um e-mail que juro que já existe".
+- **Sem endpoint de "gerar nova senha".** Ver nota na seção Contrato acima.
 
 ---
 
 ## Segurança — checklist
 
 - [x] `service_role` só é usado **depois** da checagem de dono passar (passo
-      3 em diante do `index.ts`).
+      3 em diante do `index.ts`) — travado por tripwire de texto em
+      `app/tests/criar-funcionario.spec.ts`.
 - [x] A checagem de dono (`espaco_membros`) usa o cliente do **usuário** (JWT
-      dele, RLS valendo) — nunca `service_role`. Ver `autorizacao.ts`.
+      dele, RLS valendo) — nunca `service_role`. Ver `autorizacao.ts`, também
+      travado por tripwire de texto.
+- [x] A checagem de dono exige **`espaco.pessoal === false`**, não só
+      `papel === 'dono'` — sem isso, o dono do próprio espaço pessoal (que é
+      todo usuário do Volt) se autorizaria. Ver `autorizacao.ts`.
 - [x] Compensação: se o vínculo (`perfis`/`espaco_membros`) falhar depois do
-      usuário criado, o usuário é apagado (`auth.admin.deleteUser`). Sem
-      isso, o e-mail fica queimado para sempre (e-mail é único no projeto) e
-      o admin veria "já existe" para alguém que nunca entrou.
+      usuário criado — por `error` de retorno OU por exceção lançada — o
+      usuário é apagado (`auth.admin.deleteUser`), dentro de um `try/catch`
+      que cobre todo o trecho entre a criação e a resposta. Sem isso, o
+      e-mail fica queimado para sempre (e-mail é único no projeto) e o admin
+      veria "já existe" para alguém que nunca entrou.
+- [x] O **retorno da compensação é conferido**: se o próprio `deleteUser`
+      falhar (ou lançar), isso vai para o log (`usuario_id` + código do erro).
+      Sem esse log, um órfão é indetectável.
 - [x] A senha **nunca** vai para log — nem em erro, nem em depuração. Nenhuma
-      branch do `index.ts` loga `senha` nem o corpo da requisição.
+      branch do `index.ts` loga `senha`, o corpo da requisição, nem a exceção
+      crua (que pode carregar CPF/e-mail na mensagem).
+- [x] A falha da PRÓPRIA consulta de autorização é logada (só o código do
+      PostgREST, sem PII) — sem isso, um GRANT quebrado vira "403 para todo
+      mundo" sem diagnóstico nenhum.
 - [x] CORS: responde `OPTIONS` e libera `authorization`, `apikey`,
       `content-type` (`_shared/cors.ts`).
-- [x] DV do CPF roda **antes** de qualquer chamada ao Supabase
-      (`validacao.ts`) — barato e recusa lixo cedo.
+- [x] DV do CPF e formato de e-mail rodam **antes** de qualquer chamada ao
+      Supabase (`validacao.ts`) — barato e recusa lixo cedo.
