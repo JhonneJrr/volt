@@ -13,7 +13,8 @@ import { paths } from '../../routes/paths';
  * Aqui é trabalho de mesa — navegação LATERAL (sem o teto de 6 abas que a barra
  * inferior impõe), tabela em vez de cartão, densidade em vez de gesto.
  *
- * Abaixo de 900px a lateral vira faixa horizontal rolável: o celular continua
+ * Abaixo do breakpoint `lg:` do Tailwind (1024px — não há override de `screens`
+ * neste projeto) a lateral vira faixa horizontal rolável: o celular continua
  * servindo para lançar, que é onde o Volt ganha dos concorrentes.
  */
 const ITENS = [
@@ -41,11 +42,22 @@ export function AppShellEmpresa() {
           <NavLink
             key={para}
             to={para}
+            // Só o Painel precisa de `end`: `/empresa` é PREFIXO de toda outra
+            // rota da seção (`/empresa/pagar`, `/empresa/dre`...), então sem
+            // isto o NavLink do Painel ficaria "ativo" em qualquer aba —
+            // dois itens com `aria-current` ao mesmo tempo. As demais rotas
+            // são folhas que não prefixam nenhuma irmã, então não precisam.
+            end={para === paths.empresaPainel}
             className={({ isActive }) =>
               [
                 'flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-[13px]',
                 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a79cff]',
-                isActive ? 'bg-[#a79cff]/16 font-semibold text-white' : 'hover:bg-white/5',
+                // A régua vertical roxa do mockup (`.hq-nav.on` em aba-hierarquia.html):
+                // `box-shadow: inset 3px 0 0 #a79cff`. É o único lugar onde o
+                // violeta do Volt aparece nesta casca — não é decoração opcional.
+                isActive
+                  ? 'bg-[#a79cff]/16 font-semibold text-white shadow-[inset_3px_0_0_#a79cff]'
+                  : 'hover:bg-white/5',
               ].join(' ')
             }
           >
