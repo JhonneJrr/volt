@@ -1,9 +1,11 @@
+import { Suspense } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, BarChart3,
   MessageSquare, PieChart, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
+import { RouteFallback } from '../../routes/RouteFallback';
 
 /**
  * Casca do Volt Empresa — desktop primeiro (spec D10).
@@ -67,7 +69,16 @@ export function AppShellEmpresa() {
         ))}
       </nav>
       <main className="min-w-0 flex-1 bg-canvas">
-        <Outlet />
+        {/* Suspense próprio — mesmo padrão de `AppLayout` (app pessoal): as
+            telas desta seção passaram a ter página `lazy()` de verdade
+            (`PessoasPage`, achado da revisão da T7 — Importante 3, o pacote
+            principal não pode carregar a tela de empresa para quem nunca
+            visita `/empresa/*`), então o `<Outlet />` precisa de um limite de
+            Suspense acima dele. Cobre as duas rotas que renderizam esta
+            casca (a protegida e a `__preview`), num lugar só. */}
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

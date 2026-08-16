@@ -47,9 +47,16 @@ export interface DialogoCriarFuncionarioProps {
  * não há cache do React Query (a chamada não usa `useMutation` guardando
  * `data` — é `await` direto, e só a lista de membros é invalidada) e nenhum
  * `console.*` a toca. O `Dialog` compartilhado desmonta o PAINEL ao fechar,
- * mas este componente (o dono do estado) continua vivo entre aberturas — por
- * isso o efeito abaixo zera tudo, senha incluída, toda vez que `open` volta a
- * `true`: reabrir para criar outra conta nunca herda a senha da anterior.
+ * mas este componente (o dono do estado) continua vivo entre aberturas.
+ *
+ * Achado da revisão da T7 (Importante 1): o efeito que zera o estado rodava
+ * SÓ ao abrir (`if (!open) return;`) — então criar a conta da Carla, fechar
+ * e reabrir para o Pedro deixava `criado` (com a senha da Carla) vivo até o
+ * efeito de abertura rodar, DEPOIS da primeira pintura: um quadro em que a
+ * senha errada podia aparecer. O efeito abaixo agora zera tudo — senha
+ * incluída — nas DUAS transições de `open`, então o estado já está limpo ao
+ * FECHAR, bem antes de o usuário conseguir reabrir (que exige um clique novo,
+ * sempre posterior a este efeito já ter rodado).
  *
  * ── Setor, Cargo e as permissões do mockup NÃO estão aqui ──────────────────
  * O mockup mostra um painel lateral de "cargo novo" (visibilidade + verbos).
@@ -76,10 +83,11 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
   const [criado, setCriado] = useState<{ nome: string; senhaProvisoria: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
 
-  // Fechar e reabrir começa limpo — inclusive a senha de uma criação anterior,
-  // que NUNCA deve sobreviver a um novo ciclo (ver o comentário da senha acima).
+  // Zera TUDO — inclusive a senha de uma criação anterior — tanto ao ABRIR
+  // quanto ao FECHAR (ver o comentário da senha acima). SEM guarda de `open`
+  // de propósito: rodar nas duas transições é o que garante que o estado já
+  // está limpo antes de o usuário conseguir reabrir o diálogo.
   useEffect(() => {
-    if (!open) return;
     setNome('');
     setEmail('');
     setCpf('');
@@ -218,16 +226,27 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
           {/* Sem token de "warning" no design system (só accent/positive/negative
               existem hoje — ver index.css). Âmbar do próprio Tailwind, só aqui,
               para reproduzir o aviso laranja do mockup sem inventar um token
-              novo fora do escopo desta task. */}
+              novo fora do escopo desta task.
+
+              "obrigada a trocar" é uma promessa de SEGURANÇA que o CLIENTE
+              ainda não cumpre — o gate da troca obrigatória é a Task 8, que
+              ainda não foi escrita (achado da revisão da T7, Importante 2).
+              Mantida aqui de propósito (é verdade no BANCO, ver
+              `perfis.senha_provisoria`/migration 0026) e amarrada a um
+              tripwire vermelho — `app/tests/promessa-troca-senha.spec.ts` —
+              que só fica verde quando a T8 registrar o gate em `paths.ts`.
+              NÃO apague esta frase sem também resolver (ou apagar) o
+              tripwire: é para isso que ele existe. */}
           <div className="border-l-[3px] border-amber-500 bg-amber-50 px-3.5 py-2.5 text-sm leading-relaxed text-amber-900 dark:border-amber-400 dark:bg-amber-500/10 dark:text-amber-200">
             <strong>Anote agora.</strong> Esta senha não é mostrada de novo e não vai por e-mail —
             entregue a {primeiroNome} pessoalmente ou por mensagem. No primeiro acesso, ela é
             obrigada a trocar, e a partir daí nem você conhece a senha dela.
           </div>
 
-          <p className="text-xs text-text-muted">
-            Perdeu? Você pode gerar outra na lista de Pessoas — a anterior deixa de valer na hora.
-          </p>
+          {/* "Perdeu? Gere outra na lista de Pessoas" foi removido daqui
+              (achado da revisão da T7, Menor): a regeneração de senha ainda
+              não existe — nem endpoint, nem botão na tabela. Volta junto com
+              a ação, quando ela existir. */}
 
           <Button type="button" fullWidth onClick={onClose}>
             Concluir

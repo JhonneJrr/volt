@@ -182,3 +182,37 @@ test('a senha não fica em localStorage nem em sessionStorage', async ({ page })
   expect(achadaEmLocalStorage, 'a senha não deveria estar em localStorage').toBe(false);
   expect(achadaEmSessionStorage, 'a senha não deveria estar em sessionStorage').toBe(false);
 });
+
+// ── Fechar e reabrir não pode deixar a senha anterior sobreviver ───────────
+// Achado da revisão da T7 (Importante 1): o efeito que zera o estado rodava
+// SÓ ao abrir (`if (!open) return;`). Criar a conta da Carla, fechar e
+// reabrir para cadastrar o Pedro deixava `criado` (com a senha da Carla)
+// vivo até o efeito de ABERTURA rodar — depois da primeira pintura da
+// reabertura. Corrigido zerando o estado nas DUAS transições de `open`. Este
+// teste prova o ciclo inteiro, não só a abertura isolada.
+
+test('fechar e reabrir limpa o formulário e a senha da criação anterior', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+
+  // Cria a conta da Carla e vê a senha dela.
+  await preencherFormulario(page);
+  await page.getByRole('button', { name: /criar conta/i }).click();
+  await expect(page.getByText('t7Kq-9wvR-2Lmz')).toBeVisible();
+
+  // Fecha o diálogo pelo botão "Concluir".
+  await page.getByRole('button', { name: /concluir/i }).click();
+
+  // Reabre para cadastrar outra pessoa.
+  await page.getByRole('button', { name: /criar conta de funcion/i }).click();
+
+  // O formulário volta em branco...
+  await expect(page.getByLabel('Nome completo')).toHaveValue('');
+  await expect(page.getByLabel('E-mail')).toHaveValue('');
+  await expect(page.getByLabel('CPF')).toHaveValue('');
+  await expect(page.getByLabel('Nascimento')).toHaveValue('');
+
+  // ...e a senha da Carla não está em lugar nenhum do DOM — nem escondida,
+  // ausente de verdade.
+  await expect(page.getByText('t7Kq-9wvR-2Lmz')).toHaveCount(0);
+});

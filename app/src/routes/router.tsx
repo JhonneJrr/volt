@@ -7,11 +7,14 @@ import { RouteErro } from './RouteErro';
 import { paths } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage } from '../features/auth';
-import { AppShellEmpresa, PessoasPage } from '../features/empresa';
+import { AppShellEmpresa } from '../features/empresa';
 import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
-// A única página lazy declarada FORA daqui — a razão está escrita no arquivo:
-// declarar a 7ª neste módulo custaria um aviso novo de lint (baseline 34).
+// Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
+// arquivo: declarar mais uma `lazy()` diretamente neste módulo custaria um
+// aviso novo de `react(only-export-components)` (baseline 34), e o barril
+// estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
+import { PessoasPage } from '../features/empresa/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
