@@ -30,6 +30,16 @@ const ESPACOS = [
   { id: EMPRESA, nome: 'Padaria do João', pessoal: false },
 ];
 
+/**
+ * Só o espaço pessoal — a precondição REAL de quem ainda não tem empresa.
+ * Rodada de correção 2: depois que `EspacosCard` passou a desabilitar
+ * "Criar empresa" quando `espacos.some((e) => !e.pessoal)`, os testes do
+ * fluxo de criação (que clicam nesse botão) não podem mais usar `ESPACOS`
+ * (que já vem com `Padaria do João`) — o botão estaria desabilitado, e o
+ * teste estaria clicando em algo que a produção nunca deixaria acontecer.
+ */
+const SO_PESSOAL = [{ id: UID, nome: 'Pessoal', pessoal: true }];
+
 /** Ana é dona; o colega ainda NÃO preencheu o nome — o caso que sempre acontece. */
 const MEMBROS_COMO_DONO = [
   { usuario_id: UID, nome: 'Ana Lima', avatar_url: null, papel: 'dono' },
@@ -105,6 +115,12 @@ interface Preparo {
   falha?: Record<string, string>;
   /** Rota inicial. */
   ir?: string;
+  /**
+   * Lista base de `rest/v1/espacos*`, ANTES de qualquer criação durante o
+   * teste. Default `ESPACOS` (Pessoal + Padaria do João). Use `SO_PESSOAL`
+   * para os testes do fluxo de criação — ver o comentário de `SO_PESSOAL`.
+   */
+  espacosLista?: unknown[];
 }
 
 async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
@@ -116,6 +132,7 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
     largura = 390,
     falha = {},
     ir = '/ajustes',
+    espacosLista = ESPACOS,
   } = opcoes;
   const { session, user } = sessaoFake();
   const rede: Rede = { rpc: [], rest: [] };
@@ -141,8 +158,8 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
   await page.route('**/rest/v1/espacos*', (route: Route) => {
     rede.rest.push(route.request().url());
     const lista = criouEmpresa
-      ? [...ESPACOS, { id: EMPRESA_NOVA, nome: 'Padaria do João', pessoal: false }]
-      : ESPACOS;
+      ? [...espacosLista, { id: EMPRESA_NOVA, nome: 'Padaria do João', pessoal: false }]
+      : espacosLista;
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -346,7 +363,7 @@ test('quem NÃO é dono não vê remover', async ({ page }) => {
 test('criar empresa em Ajustes: o documento vai CRU e o app troca para o espaço novo', async ({
   page,
 }) => {
-  const rede = await preparar(page, { espacoAtivo: null });
+  const rede = await preparar(page, { espacoAtivo: null, espacosLista: SO_PESSOAL });
 
   await page.getByRole('button', { name: 'Criar empresa' }).click();
   await page.getByLabel('Nome da empresa').fill('Padaria do João');
@@ -367,7 +384,7 @@ test('criar empresa em Ajustes: o documento vai CRU e o app troca para o espaço
 });
 
 test('CNPJ com dígito verificador errado bloqueia antes de sair da tela', async ({ page }) => {
-  const rede = await preparar(page, { espacoAtivo: null });
+  const rede = await preparar(page, { espacoAtivo: null, espacosLista: SO_PESSOAL });
 
   await page.getByRole('button', { name: 'Criar empresa' }).click();
   await page.getByLabel('Nome da empresa').fill('Padaria do João');
@@ -383,7 +400,7 @@ test('CNPJ em branco BLOQUEIA o envio antes de qualquer rede (task 6b, CRÍTICO 
 }) => {
   // Mesmo achado do onboarding: a tela convidava a deixar o CNPJ em branco e
   // o banco (migration 0029) já recusava — agora bloqueia ANTES da rede.
-  const rede = await preparar(page, { espacoAtivo: null });
+  const rede = await preparar(page, { espacoAtivo: null, espacosLista: SO_PESSOAL });
 
   await page.getByRole('button', { name: 'Criar empresa' }).click();
   await page.getByLabel('Nome da empresa').fill('Padaria do João');
@@ -392,6 +409,30 @@ test('CNPJ em branco BLOQUEIA o envio antes de qualquer rede (task 6b, CRÍTICO 
 
   await expect(page.getByText('Informe o CNPJ da empresa.')).toBeVisible();
   expect(rede.rpc.filter((c) => c.nome === 'criar_espaco_empresa')).toHaveLength(0);
+});
+
+// ── Fecho de segurança na tela: o botão não convida (task 6b, rodada 2) ────
+
+test('quem já tem empresa NÃO vê o botão "Criar empresa" convidando — fica desabilitado e explica por quê', async ({
+  page,
+}) => {
+  // Achado do revisor (Importante 2): `criar_espaco_empresa` (0029) recusa
+  // quem já é membro de espaço não-pessoal, mas o botão aparecia sempre —
+  // mesma classe do CRÍTICO já corrigido no onboarding. `ESPACOS` (fixture
+  // padrão) já inclui "Padaria do João": é exatamente o caso que desabilita.
+  await preparar(page, { espacoAtivo: EMPRESA });
+
+  const botao = page.getByRole('button', { name: 'Criar empresa' });
+  await expect(botao).toBeVisible();
+  await expect(botao).toBeDisabled();
+  await expect(
+    page.getByText('Sua conta já participa de uma empresa. Não é possível criar outra pela mesma conta.'),
+  ).toBeVisible();
+
+  // Não convida nem por acidente: clicar num botão desabilitado não abre o
+  // diálogo (e portanto não há como uma RPC sair daqui).
+  await botao.click({ force: true });
+  await expect(page.getByRole('dialog', { name: 'Criar empresa' })).toHaveCount(0);
 });
 
 test.describe('movimento reduzido', () => {

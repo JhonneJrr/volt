@@ -61,12 +61,15 @@
 --
 --  1) `espacos_empresa_criados` -- 3 espacos de empresa por USUARIO, por DIA.
 --     Escrita DENTRO de `criar_espaco_empresa` (ela ja roda como o dono da
---     tabela). Fecha a amplificacao de criar muitos espacos para contornar o
---     teto por espaco -- e agora e defesa em PROFUNDIDADE atras do FECHO DE
---     SEGURANCA abaixo, nao a unica barreira: na pratica, depois do fecho,
---     uma conta so consegue criar UM espaco de empresa (nunca chega a
---     tentar o 2o, 3o ou 4o no mesmo dia) -- mas o teto continua aqui para o
---     dia em que o fecho for contornado por um bug futuro.
+--     tabela). Encarece criar muitos espacos para contornar o teto por
+--     espaco. NAO e peso morto depois do FECHO DE SEGURANCA abaixo (rodada
+--     de correcao 1) -- continua sendo alcancado de verdade: o fecho barra
+--     criar uma SEGUNDA empresa enquanto a conta segue membro da primeira,
+--     mas o admin pode REMOVER o funcionario do espaco (zera o vinculo
+--     dele) e a conta volta a poder tentar de novo -- e e justamente esse
+--     ciclo remover-e-recriar, na MESMA conta, no MESMO dia, que este teto
+--     continua interceptando. Ver "HONESTIDADE SOBRE O ALCANCE" abaixo
+--     (rodada de correcao 2).
 --  2) `funcionarios_provisionados` -- 20 contas por ESPACO, por HORA. Escrita
 --     por `registrar_provisionamento_funcionario`, chamada pela Edge Function
 --     `criar-funcionario` ANTES de criar o usuario (ela roda com
@@ -94,12 +97,14 @@
 -- linhas fora da janela relevante ANTES de gravar a atual, para as tabelas
 -- nao crescerem para sempre.
 --
--- ## FECHO DE SEGURANCA -- a amplificacao (rodada de correcao 1)
--- Achado do revisor: os tetos acima sao por PRINCIPAL (usuario/espaco), e a
--- propria feature entrega principais NOVOS a quem abusa -- cada conta criada
--- ganha cota PROPRIA de espacos e de contas, entao o crescimento e
--- GEOMETRICO (crie um espaco, esbarre no teto dele, crie outro espaco com
--- outra conta, repita).
+-- ## FECHO DE SEGURANCA -- ENCARECE a amplificacao, nao a elimina (rodada de
+-- correcao 1; texto corrigido na rodada de correcao 2 -- ver "HONESTIDADE
+-- SOBRE O ALCANCE" abaixo)
+-- Achado do revisor (rodada 1): os tetos acima sao por PRINCIPAL
+-- (usuario/espaco), e a propria feature entrega principais NOVOS a quem
+-- abusa -- cada conta criada ganha cota PROPRIA de espacos e de contas,
+-- entao o crescimento e GEOMETRICO (crie um espaco, esbarre no teto dele,
+-- crie outro espaco com outra conta, repita).
 --
 -- O fecho: `criar_espaco_empresa` RECUSA um chamador que ja seja MEMBRO de
 -- algum espaco NAO-PESSOAL (dono OU funcionario, qualquer papel). Um admin
@@ -111,11 +116,30 @@
 --
 -- Efeito colateral ACEITO (decisao do dono): quem ja administra ou participa
 -- de uma empresa nao cria uma segunda pela mesma conta. E coerente com o
--- modelo "conta de trabalho e so trabalho" e fecha a amplificacao. Na
--- pratica isso torna o teto de "3 espacos/dia" quase sempre inalcancavel
--- pelo fluxo normal (a 2a tentativa ja esbarra no fecho, nunca chega na 3a
--- ou 4a) -- o teto continua existindo como defesa em profundidade, nao como
--- a barreira principal.
+-- modelo "conta de trabalho e so trabalho".
+--
+-- HONESTIDADE SOBRE O ALCANCE (achado do revisor, rodada de correcao 2) --
+-- NAO reescreva isto de volta para "fecha a amplificacao": o fecho ENCARECE,
+-- nao elimina. Caminho residual que continua aberto: o admin pode REMOVER o
+-- funcionario do espaco (feature existente, `useEspacoGestao`); como conta
+-- de trabalho nao tem espaco pessoal, a conta removida fica com ZERO
+-- vinculos e volta a poder criar a propria empresa, com cota propria -- a
+-- amplificacao retorna, com um passo a mais (remover, depois recriar). E
+-- exatamente esse ciclo que o teto de "3 espacos/dia" (item 1 acima)
+-- continua interceptando -- por isso ele NAO e peso morto e nao deve ser
+-- removido.
+--
+-- O CONSERTO PRECISO, quando valer a pena: marcar em `perfis` as contas
+-- nascidas por `app_metadata` (canal exclusivo do servidor, que o cliente
+-- nao alcanca) e recusa-las aqui -- distingue funcionario provisionado de
+-- admin master sem quebrar o fluxo principal. ATENCAO: o admin master
+-- TAMBEM e conta de trabalho (se cadastra na URL de empresa declarando
+-- `tipo_conta: 'trabalho'` para nao ganhar espaco pessoal) -- bloquear
+-- `tipo_conta <> 'trabalho'` (sugestao descartada nesta rodada) impediria
+-- QUALQUER empresa de nascer. O conserto certo precisa de um marcador NOVO
+-- (a origem `app_metadata`), nao do `tipo_conta` que ja existe. Exige
+-- `handle_new_user` v6. Fora do escopo desta rodada -- registrado, nao
+-- esquecido.
 --
 -- A SITUACAO CADASTRAL nao muda nada disto: o fecho olha `espaco_membros` +
 -- `espacos.pessoal`, nunca `espacos.cnpj`.
@@ -232,16 +256,19 @@ begin
     raise exception '%', c_nao_auth using errcode = '28000';
   end if;
 
-  -- FECHO DE SEGURANCA (rodada de correcao 1) -- fecha a amplificacao: cada
-  -- conta criada ganha cota PROPRIA de espacos/contas, entao um atacante que
-  -- crie N espacos de empresa multiplica a superficie por N. Quem JA e
-  -- membro de algum espaco NAO-PESSOAL (dono OU funcionario) nao passa
-  -- daqui. Um admin master recem-cadastrado NAO e membro de espaco nenhum
-  -- neste momento -- e esta propria chamada que cria o primeiro vinculo
-  -- dele; so o espaco PESSOAL (que todo usuario ja tem, via
-  -- `handle_new_user`) nao entra no `exists` abaixo (`e.pessoal = false`).
-  -- Cedo de proposito: antes do teto, para nao gastar linha da tabela de
-  -- contagem com um chamador que ja seria recusado de qualquer jeito.
+  -- FECHO DE SEGURANCA (rodada de correcao 1) -- ENCARECE a amplificacao,
+  -- NAO a elimina (texto corrigido na rodada de correcao 2 -- ver
+  -- "HONESTIDADE SOBRE O ALCANCE" no cabecalho do arquivo: remover o
+  -- funcionario do espaco zera o vinculo dele e reabre a porta). Cada conta
+  -- criada ganha cota PROPRIA de espacos/contas, entao um atacante que crie
+  -- N espacos de empresa multiplica a superficie por N. Quem JA e membro de
+  -- algum espaco NAO-PESSOAL (dono OU funcionario) nao passa daqui. Um
+  -- admin master recem-cadastrado NAO e membro de espaco nenhum neste
+  -- momento -- e esta propria chamada que cria o primeiro vinculo dele; so
+  -- o espaco PESSOAL (que todo usuario ja tem, via `handle_new_user`) nao
+  -- entra no `exists` abaixo (`e.pessoal = false`). Cedo de proposito: antes
+  -- do teto, para nao gastar linha da tabela de contagem com um chamador
+  -- que ja seria recusado de qualquer jeito.
   if exists (
     select 1
       from public.espaco_membros m
@@ -255,9 +282,10 @@ begin
   -- Teto de espacos de empresa por usuario, por dia (Parte 2 da 0029). No
   -- mesmo lugar em que `definir_cpf` (0021, bloco J) faz o rate limit dela
   -- -- antes de qualquer validacao de nome/CNPJ. A mensagem diz QUANDO
-  -- tentar de novo ("amanha") e NAO expoe a contagem alheia. Defesa em
-  -- PROFUNDIDADE atras do fecho acima -- ver a nota no cabecalho do arquivo
-  -- sobre por que, na pratica, isto raramente chega a barrar alguem agora.
+  -- tentar de novo ("amanha") e NAO expoe a contagem alheia. NAO e peso
+  -- morto atras do fecho acima -- o ciclo "admin remove o funcionario, a
+  -- conta tenta de novo" alcanca este teto de verdade; ver "HONESTIDADE
+  -- SOBRE O ALCANCE" no cabecalho do arquivo.
   v_janela_dia := current_date;
 
   delete from public.espacos_empresa_criados
@@ -335,10 +363,12 @@ comment on function public.criar_espaco_empresa(text, text) is
   'espaco novo. v4 (0029): CNPJ passa a ser OBRIGATORIO (DV valido -- situacao '
   'cadastral e checagem do app, nao daqui), o chamador esbarra num teto de 3 '
   'espacos de empresa por dia, e (rodada de correcao 1) quem ja e membro de '
-  'algum espaco nao-pessoal e recusado de saida -- fecha a amplificacao. v3 '
-  '(0028): mensagem de colisao atualizada apos a remocao do fluxo antigo de '
-  'acesso por codigo de terceiro (0027). v2 (0024): a v1 nascera sem seed '
-  'porque a FK de categorias ainda apontava para auth.users.';
+  'algum espaco nao-pessoal e recusado de saida -- ENCARECE a amplificacao, '
+  'nao a elimina (remover o funcionario do espaco reabre a porta -- ver o '
+  'cabecalho do arquivo). v3 (0028): mensagem de colisao atualizada apos a '
+  'remocao do fluxo antigo de acesso por codigo de terceiro (0027). v2 '
+  '(0024): a v1 nascera sem seed porque a FK de categorias ainda apontava '
+  'para auth.users.';
 
 revoke all on function public.criar_espaco_empresa(text, text) from public;
 revoke all on function public.criar_espaco_empresa(text, text) from anon;

@@ -28,7 +28,20 @@ import { SecaoMembros } from './SecaoMembros';
  * A mesma do onboarding (T7), com o mesmo sentido: separa dois lados que existem
  * de verdade — "onde você está" e "quem mais está aqui". Por isso ela só é
  * desenhada quando há empresa ativa; no espaço pessoal não há segundo lado.
+ *
+ * ── Por que "Criar empresa" pode ficar desabilitado (task 6b, rodada de
+ *    correção 2) ──────────────────────────────────────────────────────────
+ * `criar_espaco_empresa` (migration `0029`) recusa quem já é membro de
+ * algum espaço NÃO-pessoal — mesma classe do CRÍTICO já corrigido no
+ * onboarding: uma tela não pode convidar o que o banco vai recusar. O dado
+ * já está em `useEspacos()`: `jaTemEmpresa` é a mesma pergunta que a RPC
+ * faz (`some((e) => !e.pessoal)`). Desabilitar (em vez de esconder) deixa a
+ * explicação visível — "não deixe o usuário descobrir clicando" também vale
+ * para "descobrir que a opção sumiu".
  */
+const MSG_JA_TEM_EMPRESA =
+  'Sua conta já participa de uma empresa. Não é possível criar outra pela mesma conta.';
+
 export function EspacosCard() {
   const { espacoId, setEspacoId, ehPessoal, usuarioId } = useEspacoAtivo();
   const { data: espacos, isLoading } = useEspacos();
@@ -39,6 +52,7 @@ export function EspacosCard() {
   const pessoalPadrao: EspacoResumo[] =
     usuarioId === null ? [] : [{ id: usuarioId, nome: 'Pessoal', pessoal: true }];
   const lista: EspacoResumo[] = espacos !== undefined && espacos.length > 0 ? espacos : pessoalPadrao;
+  const jaTemEmpresa = lista.some((espaco) => !espaco.pessoal);
 
   return (
     <GlassCard className="flex flex-col gap-4">
@@ -49,11 +63,18 @@ export function EspacosCard() {
             Onde seus lançamentos entram. Cada espaço tem contas, categorias e histórico próprios.
           </p>
         </div>
-        <Button size="sm" variant="secondary" onClick={() => setCriando(true)}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => setCriando(true)}
+          disabled={jaTemEmpresa}
+        >
           <Plus size={16} strokeWidth={2.5} aria-hidden />
           Criar empresa
         </Button>
       </div>
+
+      {jaTemEmpresa ? <p className="text-xs text-text-muted">{MSG_JA_TEM_EMPRESA}</p> : null}
 
       <ul className="flex flex-col gap-2" aria-busy={isLoading || undefined}>
         {lista.map((espaco) => {

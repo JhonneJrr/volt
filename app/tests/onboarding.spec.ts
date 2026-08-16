@@ -124,6 +124,29 @@ test('Criar empresa: CPF, nome da empresa e CNPJ são todos obrigatórios (task 
   expect(ok).toEqual({});
 });
 
+test('CNPJ só de pontuação conta como AUSENTE, não como DV inválido (rodada de correção 2)', () => {
+  // Achado do revisor: `campos.cnpj.trim()` deixava sobreviver uma entrada
+  // só de pontuação ("..", "--") — não é whitespace, então `.trim()` não a
+  // esvazia, e ela caía na mensagem de DV inválido em vez da de "obrigatório".
+  // `normalizarDocumento` (mesma função que `CriarEmpresaDialog` já usava)
+  // remove tudo que não é alfanumérico, então essa entrada vira `''` de
+  // verdade e recebe a mensagem certa.
+  const base = { cpf: CPF_OK, empresa: 'Padaria do João' };
+  for (const cnpjSoPontuacao of ['..', '--', '  . .  ', '/-.']) {
+    const erros = validarOnboarding('criar-empresa', campos({ ...base, cnpj: cnpjSoPontuacao }));
+    expect(erros.cnpj, `cnpj="${cnpjSoPontuacao}" deveria contar como ausente`).toBe(
+      MSG_CNPJ_OBRIGATORIO,
+    );
+  }
+
+  // O mesmo vale para CPF (mesma função, mesmo bug em potencial).
+  const cpfSoPontuacao = validarOnboarding(
+    'criar-empresa',
+    campos({ cpf: '..', empresa: 'Padaria do João', cnpj: CNPJ_OK }),
+  );
+  expect(cpfSoPontuacao.cpf).toBe('Informe seu CPF.');
+});
+
 test('a mensagem de CNPJ ausente é a mesma literal que o banco usa (0029)', () => {
   // Não é coincidência: `app/src/lib/onboarding.ts` copia o texto exato de
   // `c_cnpj_obrigatorio` na migration 0029, para quem eventualmente vir a

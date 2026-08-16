@@ -206,8 +206,13 @@ export function validarOnboarding(
   hoje: string = hojeISO(),
 ): ErrosOnboarding {
   const erros: ErrosOnboarding = {};
-  const cpf = campos.cpf.trim();
-  const cnpj = campos.cnpj.trim();
+  // `normalizarDocumento`, não `.trim()` — mesma checagem que `CriarEmpresaDialog`
+  // usa (rodada de correção 2, achado do revisor): uma entrada só de pontuação
+  // ("..", "--") sobrevive ao `.trim()` (não é whitespace) e cairia na mensagem
+  // de DV inválido em vez da de "obrigatório". `normalizarDocumento` remove
+  // tudo que não for alfanumérico, então essa entrada vira `''` de verdade.
+  const cpf = normalizarDocumento(campos.cpf);
+  const cnpj = normalizarDocumento(campos.cnpj);
 
   const exigeCpf = caminho !== 'pessoal';
 
