@@ -30,7 +30,7 @@ function razaoExata(parte: number, total: number): number {
 
 /**
  * Nível da aba Gastos: quanto do orçamento total do mês já foi consumido.
- * Sem nenhum orçamento definido, devolve estado neutro com convite a definir —
+ * Sem nenhum orçamento definido, devolve estado neutro convidando a definir —
  * um medidor sem denominador mentiria.
  */
 export function nivelDeOrcamento(gastoTotal: number, limiteTotal: number): NivelAgua {

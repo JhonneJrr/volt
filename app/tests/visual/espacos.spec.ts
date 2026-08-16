@@ -1,6 +1,5 @@
 /**
- * T8 — seletor de espaço, membros, convite e a rota `/convite/:token` num
- * browser real.
+ * T8 — seletor de espaço e membros num browser real.
  *
  * REGRA DURA DO PROJETO: nenhum teste cria usuário real. A sessão aqui é FALSA,
  * injetada em `localStorage` na mesma chave do `@supabase/auth-js`, e TODA a
@@ -9,8 +8,8 @@
  * arquivo). O ref do `.env` deste repo é o de PRODUÇÃO.
  *
  * O servidor de desenvolvimento roda com `<StrictMode>`, então os efeitos
- * disparam DUAS vezes aqui — é de propósito que os testes de convite contem
- * quantas vezes cada RPC saiu.
+ * disparam DUAS vezes aqui — é de propósito que os testes contam quantas vezes
+ * cada RPC saiu.
  */
 import { test, expect } from 'playwright/test';
 import type { Page, Route } from 'playwright/test';
@@ -18,13 +17,11 @@ import { temOverflowHorizontal } from './helpers/mock-rest';
 
 const STORAGE_KEY_SESSAO = 'sb-ngqebrprfnxbkrcbptns-auth-token';
 const CHAVE_ESPACO = 'volt.espacoAtivo';
-const CHAVE_CONVITE = 'volt.convite';
 
 const UID = '00000000-0000-4000-8000-000000000001';
 const COLEGA = '00000000-0000-4000-8000-000000000002';
 const EMPRESA = '00000000-0000-4000-8000-0000000000e1';
 const EMPRESA_NOVA = '00000000-0000-4000-8000-0000000000e2';
-const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 const CNPJ_ALFA_OK = 'A1B2C3D4E5F668';
 
@@ -97,8 +94,6 @@ interface Rede {
 }
 
 interface Preparo {
-  /** `null` = sem sessão (o caso de quem clica no convite antes de ter conta). */
-  comSessao?: boolean;
   /** Espaço gravado em `volt.espacoAtivo`. `null` = pessoal (o padrão). */
   espacoAtivo?: string | null;
   membros?: unknown[];
@@ -112,7 +107,6 @@ interface Preparo {
 
 async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
   const {
-    comSessao = true,
     espacoAtivo = null,
     membros = MEMBROS_COMO_DONO,
     tema = 'claro',
@@ -186,31 +180,25 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
     const retorno =
       nome === 'membros_do_espaco'
         ? JSON.stringify(membros)
-        : nome === 'criar_convite'
-          ? JSON.stringify(TOKEN)
-          : nome === 'criar_espaco_empresa'
-            ? JSON.stringify(EMPRESA_NOVA)
-            : JSON.stringify(EMPRESA);
+        : nome === 'criar_espaco_empresa'
+          ? JSON.stringify(EMPRESA_NOVA)
+          : JSON.stringify(EMPRESA);
     return route.fulfill({ status: 200, contentType: 'application/json', body: retorno });
   });
 
   await page.routeWebSocket('**/realtime/v1/**', () => {});
 
   await page.addInitScript(
-    ({ storageKey, session: sessao, temaValor, comSessaoValor, chaveEspaco, espacoValor, chaveConvite }) => {
+    ({ storageKey, session: sessao, temaValor, chaveEspaco, espacoValor }) => {
       window.localStorage.setItem('theme', temaValor);
-      if (comSessaoValor) window.localStorage.setItem(storageKey, JSON.stringify(sessao));
-      else window.localStorage.removeItem(storageKey);
+      window.localStorage.setItem(storageKey, JSON.stringify(sessao));
 
-      // O espaço ativo e o convite são semeados UMA VEZ, como na vida real. O
-      // `addInitScript` roda a cada navegação: reescrevê-los aqui apagaria, no
-      // `goto` seguinte, justamente a escolha que o teste acabou de fazer.
+      // O espaço ativo é semeado UMA VEZ, como na vida real. O `addInitScript`
+      // roda a cada navegação: reescrevê-lo aqui apagaria, no `goto` seguinte,
+      // justamente a escolha que o teste acabou de fazer.
       if (window.sessionStorage.getItem('espaco-semeado') === null) {
         if (espacoValor !== null) window.localStorage.setItem(chaveEspaco, espacoValor);
         else window.localStorage.removeItem(chaveEspaco);
-        // Nenhum teste começa com convite pendente sem pedir: senão o gate do
-        // `ProtectedRoute` desviaria toda navegação para `/convite`.
-        window.localStorage.removeItem(chaveConvite);
         window.sessionStorage.setItem('espaco-semeado', '1');
       }
     },
@@ -218,10 +206,8 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
       storageKey: STORAGE_KEY_SESSAO,
       session,
       temaValor: tema === 'escuro' ? 'dark' : 'light',
-      comSessaoValor: comSessao,
       chaveEspaco: CHAVE_ESPACO,
       espacoValor: espacoAtivo,
-      chaveConvite: CHAVE_CONVITE,
     },
   );
 
@@ -336,53 +322,11 @@ test('o dono remove membro — mas ninguém remove o dono', async ({ page }) => 
     .toBeGreaterThan(0);
 });
 
-test('quem NÃO é dono não vê convidar nem remover', async ({ page }) => {
+test('quem NÃO é dono não vê remover', async ({ page }) => {
   await preparar(page, { espacoAtivo: EMPRESA, membros: MEMBROS_COMO_MEMBRO });
 
   await expect(page.getByText('João Souza')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Convidar' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Remover / })).toHaveCount(0);
-});
-
-// ── O convite ───────────────────────────────────────────────────────────────
-
-test('gerar convite chama a RPC UMA vez e mostra o código, o uso único e os 7 dias', async ({
-  page,
-}) => {
-  const rede = await preparar(page, { espacoAtivo: EMPRESA });
-
-  await page.getByRole('button', { name: 'Convidar' }).click();
-  await expect(page.getByText(TOKEN)).toBeVisible();
-
-  // StrictMode dispara todo efeito duas vezes: sem a trava, cada abertura
-  // criaria um convite órfão, válido por sete dias, sem ninguém sabendo.
-  expect(rede.rpc.filter((c) => c.nome === 'criar_convite')).toHaveLength(1);
-  expect(rede.rpc.find((c) => c.nome === 'criar_convite')?.corpo.p_espaco).toBe(EMPRESA);
-
-  await expect(page.getByText(/Uso único e válido por 7 dias/)).toBeVisible();
-  await expect(page.getByText(/envie o link por WhatsApp/)).toBeVisible();
-});
-
-test.describe('com área de transferência', () => {
-  test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
-
-  test('o link copiado leva ao /convite com o token', async ({ page }) => {
-    await preparar(page, { espacoAtivo: EMPRESA });
-    await page.getByRole('button', { name: 'Convidar' }).click();
-    await page.getByRole('button', { name: 'Copiar link do convite' }).click();
-
-    await expect(page.getByRole('button', { name: 'Link copiado' })).toBeVisible();
-    const copiado = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copiado).toContain(`/convite/${TOKEN}`);
-    expect(copiado).toContain('Padaria do João');
-  });
-});
-
-test('o diálogo do convite cabe em 320px, no escuro', async ({ page }) => {
-  await preparar(page, { espacoAtivo: EMPRESA, largura: 320, tema: 'escuro' });
-  await page.getByRole('button', { name: 'Convidar' }).click();
-  await expect(page.getByText(TOKEN)).toBeVisible();
-  expect(await temOverflowHorizontal(page)).toBe(false);
 });
 
 // ── Criar empresa depois do onboarding ──────────────────────────────────────
@@ -420,71 +364,6 @@ test('CNPJ com dígito verificador errado bloqueia antes de sair da tela', async
 
   await expect(page.getByText(/Esse número não confere/)).toBeVisible();
   expect(rede.rpc.filter((c) => c.nome === 'criar_espaco_empresa')).toHaveLength(0);
-});
-
-// ── A rota do convite ───────────────────────────────────────────────────────
-
-test('com sessão: `/convite/:token` consome UMA vez e leva ao espaço novo', async ({ page }) => {
-  const rede = await preparar(page, { ir: `/convite/${TOKEN}` });
-
-  await expect(page.getByRole('heading', { name: 'Você entrou' })).toBeVisible();
-  await expect(page.getByText(/Padaria do João/)).toBeVisible();
-
-  // O ponto do teste: USO ÚNICO. O StrictMode monta, desmonta e remonta a
-  // página; a chave é lida-e-apagada antes da chamada, então a RPC sai uma vez.
-  expect(rede.rpc.filter((c) => c.nome === 'aceitar_convite')).toHaveLength(1);
-  expect(rede.rpc.find((c) => c.nome === 'aceitar_convite')?.corpo.p_token).toBe(TOKEN);
-  // A chave morreu junto: recarregar não tenta de novo.
-  expect(await page.evaluate((k) => window.localStorage.getItem(k), CHAVE_CONVITE)).toBeNull();
-  expect(await page.evaluate((k) => window.localStorage.getItem(k), CHAVE_ESPACO)).toBe(EMPRESA);
-
-  await page.getByRole('button', { name: 'Ver o caixa da empresa' }).click();
-  await expect(page).toHaveURL(/\/gastos$/);
-});
-
-test('sem sessão: o token é GUARDADO e a pessoa é mandada ao login sabendo disso', async ({
-  page,
-}) => {
-  const rede = await preparar(page, { comSessao: false, ir: `/convite/${TOKEN}` });
-
-  await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByText(/Seu convite está guardado/)).toBeVisible();
-  // Nada foi ao banco: `aceitar_convite` exige `auth.uid()`.
-  expect(rede.rpc).toHaveLength(0);
-  // E o token sobreviveu ao desvio — é ele que atravessa o cadastro e a
-  // confirmação de e-mail, que devolvem a pessoa para outra URL.
-  const guardado = await page.evaluate((k) => window.localStorage.getItem(k), CHAVE_CONVITE);
-  expect(guardado).toContain(TOKEN);
-});
-
-test('token queimado: a mensagem do banco aparece como veio, com saída e nova tentativa', async ({
-  page,
-}) => {
-  const invalido = 'Convite inválido ou expirado.';
-  const rede = await preparar(page, {
-    ir: `/convite/${TOKEN}`,
-    falha: { aceitar_convite: invalido },
-  });
-
-  await expect(page.getByRole('alert')).toHaveText(invalido);
-  await expect(page.getByText(/Peça um código novo a quem te convidou/)).toBeVisible();
-  expect(rede.rpc.filter((c) => c.nome === 'aceitar_convite')).toHaveLength(1);
-
-  // "Tentar de novo" existe para a falha de REDE (em que a RPC nem rodou) e é
-  // sempre um ato do usuário — nunca um retry automático em cima de uso único.
-  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
-  await page.getByRole('button', { name: 'Ir para o app' }).click();
-  await expect(page).toHaveURL(/\/gastos$/);
-});
-
-test('a tela de convite cabe em 320px e em 390px, nos dois temas', async ({ page }) => {
-  for (const largura of [320, 390]) {
-    for (const tema of ['claro', 'escuro'] as const) {
-      await preparar(page, { ir: `/convite/${TOKEN}`, largura, tema });
-      await expect(page.getByRole('heading', { name: 'Você entrou' })).toBeVisible();
-      expect(await temOverflowHorizontal(page)).toBe(false);
-    }
-  }
 });
 
 test.describe('movimento reduzido', () => {

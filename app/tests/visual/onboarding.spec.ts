@@ -73,7 +73,7 @@ interface ChamadaRpc {
 
 interface Preparo {
   /** Caminho gravado na marca `volt.onboarding`. `null` = usuário ANTIGO. */
-  marca?: 'pessoal' | 'criar-empresa' | 'entrar-empresa' | null;
+  marca?: 'pessoal' | 'criar-empresa' | null;
   tema?: 'claro' | 'escuro';
   largura?: number;
   /** RPCs que devem falhar, com a mensagem que o banco devolveria. */
@@ -184,12 +184,11 @@ test('a marca é consumida: fechar a aba no meio do onboarding não prende ningu
   await expect(page.getByRole('heading', { name: 'Gastos' })).toBeVisible();
 });
 
-// ── Os três caminhos, nos dois tamanhos e nos dois temas ────────────────────
+// ── Os dois caminhos, nos dois tamanhos e nos dois temas ────────────────────
 
 const CAMINHOS = [
   { marca: 'pessoal', titulo: 'Quase lá', acao: 'Continuar' },
   { marca: 'criar-empresa', titulo: 'Vamos abrir sua empresa', acao: 'Criar empresa' },
-  { marca: 'entrar-empresa', titulo: 'Entrar numa empresa', acao: 'Entrar na empresa' },
 ] as const;
 
 for (const caminho of CAMINHOS) {
@@ -225,20 +224,15 @@ test('cada caminho pede exatamente os campos da spec', async ({ page }) => {
   await expect(
     page.getByText('Cada pessoa da empresa tem o próprio CPF. O CNPJ é da empresa, informado uma vez só.'),
   ).toBeVisible();
-
-  await page.getByRole('radio', { name: /Entrar numa empresa/ }).check();
-  await expect(page.getByLabel('Código do convite')).toBeVisible();
-  await expect(page.getByLabel('Seu CPF')).toBeVisible();
-  await expect(page.getByLabel('CNPJ (opcional)')).toHaveCount(0);
 });
 
-test('o caminho é um RADIOGROUP, não uma terceira aba — e o tablist do login não foi tocado', async ({
+test('o caminho é um RADIOGROUP, não uma segunda aba — e o tablist do login não foi tocado', async ({
   page,
 }) => {
   await preparar(page, { marca: 'pessoal' });
   const grupo = page.getByRole('radiogroup');
   await expect(grupo).toHaveCount(1);
-  await expect(grupo.getByRole('radio')).toHaveCount(3);
+  await expect(grupo.getByRole('radio')).toHaveCount(2);
   // Aninhar tablist dentro de tablist quebraria a semântica de abas: no
   // onboarding não existe tablist nenhum.
   await expect(page.getByRole('tablist')).toHaveCount(0);
@@ -283,9 +277,9 @@ test('DV inválido BLOQUEIA o envio e mostra a mensagem literal da spec', async 
 });
 
 test('campo obrigatório vazio bloqueia, e a mensagem diz o que fazer', async ({ page }) => {
-  const chamadas = await preparar(page, { marca: 'entrar-empresa' });
-  await page.getByRole('button', { name: 'Entrar na empresa' }).click();
-  await expect(page.getByText('Informe o código do convite.')).toBeVisible();
+  const chamadas = await preparar(page, { marca: 'criar-empresa' });
+  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await expect(page.getByText('Informe o nome da empresa.')).toBeVisible();
   expect(chamadas).toHaveLength(0);
 });
 
@@ -308,20 +302,6 @@ test('criar empresa: CPF antes do espaço, documento normalizado, e some do onbo
   expect(chamadas[0].corpo.p_cpf).toBe(CPF_OK);
   expect(chamadas[1].corpo.p_nome).toBe('Padaria do João');
   expect(chamadas[1].corpo.p_cnpj).toBe(CNPJ_ALFA_OK);
-});
-
-test('entrar por convite: o CPF é resolvido ANTES do convite de uso único', async ({ page }) => {
-  const chamadas = await preparar(page, { marca: 'entrar-empresa' });
-
-  await page.getByLabel('Código do convite').fill('convite-abc123');
-  await page.getByLabel('Seu CPF').pressSequentially(CPF_OK);
-  await page.getByRole('button', { name: 'Entrar na empresa' }).click();
-
-  await expect(page).toHaveURL(/\/gastos$/);
-  // Se a ordem se invertesse, um CPF recusado queimaria um convite que só pode
-  // ser usado uma vez — e a pessoa ficaria sem como entrar.
-  expect(chamadas.map((c) => c.nome)).toEqual(['definir_cpf', 'aceitar_convite']);
-  expect(chamadas[1].corpo.p_token).toBe('convite-abc123');
 });
 
 test('"Pular por agora" leva ao app sem chamar RPC nenhuma', async ({ page }) => {
@@ -358,9 +338,9 @@ test('trocar de caminho preserva o que já foi digitado', async ({ page }) => {
   await page.getByLabel('Seu CPF').pressSequentially(CPF_OK);
   await page.getByLabel('Nome da empresa').fill('Padaria do João');
 
-  await page.getByRole('radio', { name: /Entrar numa empresa/ }).check();
+  await page.getByRole('radio', { name: /^Pessoal/ }).check();
   await expect(page.getByLabel('Seu nome')).toHaveValue('Ana Lima');
-  await expect(page.getByLabel('Seu CPF')).toHaveValue('111.444.777-35');
+  await expect(page.getByLabel('CPF (opcional)')).toHaveValue('111.444.777-35');
 
   await page.getByRole('radio', { name: /Criar empresa/ }).check();
   await expect(page.getByLabel('Nome da empresa')).toHaveValue('Padaria do João');

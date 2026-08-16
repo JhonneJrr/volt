@@ -13,23 +13,11 @@ export const paths = {
   /** Aterrissagem do Web Share Target (boleto compartilhado). Protegida, sem nav. */
   compartilhar: '/compartilhar',
   /**
-   * Onboarding pós-cadastro (nome, CPF, empresa ou convite). Protegida — atrás
+   * Onboarding pós-cadastro (nome, CPF, empresa). Protegida — atrás
    * do gate de MFA — e fora da casca de navegação. Só aparece para quem acabou
    * de criar conta; ver o gate em `lib/onboarding.ts`.
    */
   onboarding: '/onboarding',
-  /**
-   * Onde o convite VIRA acesso: consome o token guardado e vincula a pessoa ao
-   * espaço. Protegida (a RPC exige sessão) e fora da casca de navegação.
-   */
-  convite: '/convite',
-  /**
-   * O link que circula por WhatsApp. PÚBLICA de propósito: quem recebe um
-   * convite quase nunca tem sessão, e dentro do guard a URL — com o token —
-   * evaporaria no desvio para o login. Esta rota só guarda o token e manda para
-   * `/convite`, que é quem chama o banco. Ver `features/espacos/pages/CapturaConvite`.
-   */
-  conviteToken: '/convite/:token',
   /** Rota temporária: showcase do design-system (removível na integração final). */
   showcase: '/__showcase',
   /** Rota temporária de DEV: preview da aba Gastos com dados mock, sem auth/realtime. */

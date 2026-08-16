@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { UserMinus, UserPlus } from 'lucide-react';
-import { Badge, Button } from '../../../components/ui';
+import { UserMinus } from 'lucide-react';
+import { Badge } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { useMembros, useRemoverMembro } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import type { MembroDoEspaco, PapelEspaco, UUID } from '../../../types';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
-import { ConviteDialog } from './ConviteDialog';
 
 /**
  * O papel em português. O enum nasceu completo na 0022, mas nesta fase só
@@ -45,7 +44,6 @@ function Inicial({ nome }: { nome: string }) {
 
 export interface SecaoMembrosProps {
   espacoId: UUID;
-  nomeEspaco: string;
   usuarioId: UUID | null;
 }
 
@@ -60,12 +58,11 @@ export interface SecaoMembrosProps {
  * ── O aviso do topo não é enfeite ───────────────────────────────────────────
  * Até os papéis diferenciados existirem, quem entra vê, edita e apaga o caixa
  * inteiro da empresa. A spec pediu isso "sem meias palavras", e o lugar certo de
- * dizê-lo é bem em cima do botão que convida alguém.
+ * dizê-lo é bem em cima da lista de quem tem acesso.
  */
-export function SecaoMembros({ espacoId, nomeEspaco, usuarioId }: SecaoMembrosProps) {
+export function SecaoMembros({ espacoId, usuarioId }: SecaoMembrosProps) {
   const { data: membros, isLoading, error } = useMembros(espacoId);
   const remover = useRemoverMembro();
-  const [convidando, setConvidando] = useState(false);
   const [paraRemover, setParaRemover] = useState<MembroDoEspaco | null>(null);
   const [erroRemocao, setErroRemocao] = useState<string | null>(null);
 
@@ -91,15 +88,9 @@ export function SecaoMembros({ espacoId, nomeEspaco, usuarioId }: SecaoMembrosPr
           <h3 className="text-base font-semibold text-text-primary">Quem tem acesso</h3>
           <p className="text-xs text-text-muted">
             Nesta fase, todo membro vê, edita e apaga o caixa inteiro da empresa. Só você, como
-            dono, convida e remove.
+            dono, remove.
           </p>
         </div>
-        {souDono && (
-          <Button size="sm" variant="secondary" onClick={() => setConvidando(true)}>
-            <UserPlus size={16} strokeWidth={2.5} aria-hidden />
-            Convidar
-          </Button>
-        )}
       </div>
 
       {error ? (
@@ -176,18 +167,11 @@ export function SecaoMembros({ espacoId, nomeEspaco, usuarioId }: SecaoMembrosPr
         </p>
       )}
 
-      <ConviteDialog
-        open={convidando}
-        onClose={() => setConvidando(false)}
-        espacoId={espacoId}
-        nomeEspaco={nomeEspaco}
-      />
-
       <ConfirmDialog
         open={paraRemover !== null}
         onClose={() => setParaRemover(null)}
         titulo={paraRemover ? `Remover ${nomeVisivel(paraRemover, usuarioId)}?` : 'Remover membro?'}
-        descricao="Essa pessoa perde o acesso ao caixa da empresa. Os lançamentos que ela criou FICAM — a linha é do espaço, não de quem digitou. Para voltar, ela precisa de um convite novo."
+        descricao="Essa pessoa perde o acesso ao caixa da empresa. Os lançamentos que ela criou FICAM — a linha é do espaço, não de quem digitou. Para voltar, alguém precisa dar acesso a ela de novo."
         confirmLabel="Remover"
         onConfirm={() => void confirmarRemocao()}
       />

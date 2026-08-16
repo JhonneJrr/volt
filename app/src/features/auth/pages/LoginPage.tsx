@@ -4,7 +4,6 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
 import { Button, GlassCard, Input } from '../../../components/ui';
 import { ehErroDeSenhaFraca, useCadastrarComEmail, useEntrarComEmail, useSessao } from '../../../lib/hooks';
-import { lerConvite } from '../../../lib/convite';
 import { marcarOnboarding } from '../../../lib/onboarding';
 import type { CaminhoCadastro } from '../../../lib/onboarding';
 import { paths } from '../../../routes/paths';
@@ -61,12 +60,6 @@ export function LoginPage() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [erroSenha, setErroSenha] = useState<string | null>(null);
   const senhaRef = useRef<HTMLInputElement>(null);
-
-  // Quem chegou por um link de convite não tem sessão e foi desviado para cá.
-  // O token ficou guardado (`lib/convite.ts`) e será usado assim que houver
-  // sessão — mas ninguém adivinha isso olhando uma tela de login igual a todas.
-  // Só é LIDO aqui: quem consome é a `/convite`, uma vez só.
-  const [temConvite] = useState(() => lerConvite() !== null);
 
   const entrar = useEntrarComEmail();
   const cadastrar = useCadastrarComEmail();
@@ -157,16 +150,6 @@ export function LoginPage() {
             {ehEntrar ? 'Entre para acompanhar suas finanças.' : 'Crie sua conta e comece agora.'}
           </p>
         </div>
-
-        {temConvite && (
-          <p
-            role="status"
-            className="mb-6 rounded-control border border-accent/40 bg-accent-soft px-3 py-2 text-sm text-text-primary"
-          >
-            Seu convite está guardado. Entre — ou crie sua conta — e a gente usa o código na
-            sequência.
-          </p>
-        )}
 
         {/* Alternância Entrar / Criar conta */}
         <div

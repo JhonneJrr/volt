@@ -25,14 +25,12 @@ const ID = {
   nascimento: 'onb-nascimento',
   empresa: 'onb-empresa',
   cnpj: 'onb-cnpj',
-  codigo: 'onb-codigo',
 } as const;
 
 /** Ordem de foco por caminho — a mesma ordem em que os campos aparecem na tela. */
 const ORDEM: Record<CaminhoCadastro, ReadonlyArray<keyof typeof ID>> = {
   pessoal: ['nome', 'cpf', 'nascimento'],
   'criar-empresa': ['nome', 'cpf', 'nascimento', 'empresa', 'cnpj'],
-  'entrar-empresa': ['codigo', 'nome', 'cpf', 'nascimento'],
 };
 
 const TITULO: Record<CaminhoCadastro, { titulo: string; sub: string; acao: string }> = {
@@ -45,11 +43,6 @@ const TITULO: Record<CaminhoCadastro, { titulo: string; sub: string; acao: strin
     titulo: 'Vamos abrir sua empresa',
     sub: 'Primeiro você, depois a empresa.',
     acao: 'Criar empresa',
-  },
-  'entrar-empresa': {
-    titulo: 'Entrar numa empresa',
-    sub: 'Use o código que te mandaram.',
-    acao: 'Entrar na empresa',
   },
 };
 
@@ -72,10 +65,10 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
  * Onboarding pós-cadastro (rota AUTENTICADA, dentro do `ProtectedRoute` e
  * portanto atrás do gate de MFA).
  *
- * Coleta identidade e — nos dois caminhos de empresa — cria o espaço ou consome
- * o convite. Nenhum documento passou pelo `signUp`: colisão de índice único
- * dentro do cadastro seria oráculo de enumeração para quem nem confirmou o
- * e-mail (decisão 2 da spec). Aqui a sessão já existe.
+ * Coleta identidade e — no caminho de empresa — cria o espaço. Nenhum documento
+ * passou pelo `signUp`: colisão de índice único dentro do cadastro seria
+ * oráculo de enumeração para quem nem confirmou o e-mail (decisão 2 da spec).
+ * Aqui a sessão já existe.
  *
  * ── O gate ─────────────────────────────────────────────────────────────────
  * Quem manda esta tela aparecer é o `ProtectedRoute`, lendo a marca
@@ -157,7 +150,6 @@ export function OnboardingPage() {
   const enviando = concluir.isPending;
   const { titulo, sub, acao } = TITULO[caminho];
   const ehEmpresa = caminho === 'criar-empresa';
-  const ehConvite = caminho === 'entrar-empresa';
 
   const blocoVoce = (
     <Secao titulo="Você">
@@ -229,28 +221,6 @@ export function OnboardingPage() {
         </div>
 
         <form onSubmit={aoEnviar} className="flex flex-col gap-4" noValidate>
-          {ehConvite && (
-            <>
-              <Secao titulo="O convite">
-                <Input
-                  id={ID.codigo}
-                  label="Código do convite"
-                  name="codigo"
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  className="font-display tracking-[0.06em]"
-                  placeholder="Cole aqui o código"
-                  value={campos.codigo}
-                  onChange={(e) => editar('codigo', e.target.value)}
-                  hint="Quem te convidou consegue gerar um novo se este não funcionar."
-                  error={erros.codigo}
-                />
-              </Secao>
-              <LinhaDagua />
-            </>
-          )}
-
           {blocoVoce}
 
           {ehEmpresa && (

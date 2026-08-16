@@ -76,9 +76,8 @@ export function CriarEmpresaDialog({ open, onClose, aoCriar }: CriarEmpresaDialo
       });
       aoCriar(espacoId);
     } catch (e) {
-      // A colisão de CNPJ tem mensagem própria no banco ("Essa empresa já está
-      // no Volt — peça o código de convite a quem a cadastrou") e é exibida
-      // como veio: ela foi escrita para o usuário.
+      // A colisão de CNPJ tem mensagem própria no banco, escrita para o
+      // usuário, e é exibida como veio.
       setErroServidor(mensagemDoBanco(e));
     }
   }

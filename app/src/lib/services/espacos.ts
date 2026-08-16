@@ -18,28 +18,7 @@
  */
 
 import { supabase } from '../supabase';
-import type { MembroDoEspaco, PapelEspaco, UUID } from '../../types';
-
-/**
- * Gera um convite de USO ÚNICO (32 hex, 7 dias) para um espaço de empresa.
- *
- * Não há e-mail de produto: o token volta para a tela, que o mostra copiável
- * para circular por WhatsApp. Só o dono consegue chamar — e o banco recusa
- * `p_papel = 'dono'` e recusa espaço pessoal, então não há como convidar
- * estranho para dentro do próprio bolso.
- *
- * O `papel` é enviado EXPLÍCITO em vez de deixar o default do banco resolver:
- * quando os papéis diferenciados chegarem, a tela vai escolher, e o ponto de
- * escolha já existe aqui.
- */
-export async function criarConvite(espacoId: UUID, papel: PapelEspaco = 'financeiro'): Promise<string> {
-  const { data, error } = await supabase.rpc('criar_convite', {
-    p_espaco: espacoId,
-    p_papel: papel,
-  });
-  if (error) throw error;
-  return data;
-}
+import type { MembroDoEspaco, UUID } from '../../types';
 
 /**
  * Membros de um espaço, pela RPC `membros_do_espaco`.

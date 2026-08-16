@@ -24,16 +24,15 @@
  * não quando ele é concluído: se a pessoa fechar a aba no meio, o próximo login
  * entra direto no app. O preço é que o onboarding não se repete sozinho — e
  * esse é o preço certo, porque nenhum campo dele é obrigatório para usar o
- * Volt (criar empresa e aceitar convite ganham entrada própria em Ajustes na
- * T8).
+ * Volt (criar empresa ganha entrada própria em Ajustes na T8).
  */
 
 import { normalizarDocumento, validarCNPJ, validarCPF } from './documento';
 
-/** Os três caminhos do cadastro (spec "Fluxos"). */
-export type CaminhoCadastro = 'pessoal' | 'criar-empresa' | 'entrar-empresa';
+/** Os dois caminhos do cadastro (spec "Fluxos"). */
+export type CaminhoCadastro = 'pessoal' | 'criar-empresa';
 
-export const CAMINHOS: readonly CaminhoCadastro[] = ['pessoal', 'criar-empresa', 'entrar-empresa'];
+export const CAMINHOS: readonly CaminhoCadastro[] = ['pessoal', 'criar-empresa'];
 
 /** Chave do localStorage. Prefixo `volt.` como em `volt.espacoAtivo`. */
 export const CHAVE_ONBOARDING = 'volt.onboarding';
@@ -137,8 +136,6 @@ export interface CamposOnboarding {
   empresa: string;
   /** CNPJ da empresa, como digitado. Alfanumérico desde 31/07/2026. */
   cnpj: string;
-  /** Código do convite. */
-  codigo: string;
 }
 
 export const CAMPOS_VAZIOS: CamposOnboarding = {
@@ -147,7 +144,6 @@ export const CAMPOS_VAZIOS: CamposOnboarding = {
   nascimento: '',
   empresa: '',
   cnpj: '',
-  codigo: '',
 };
 
 export type CampoOnboarding = keyof CamposOnboarding;
@@ -167,7 +163,6 @@ export const AJUDA_CPF_EMPRESA =
 
 const MSG_CPF_OBRIGATORIO = 'Informe seu CPF.';
 const MSG_EMPRESA_OBRIGATORIA = 'Informe o nome da empresa.';
-const MSG_CODIGO_OBRIGATORIO = 'Informe o código do convite.';
 const MSG_NASCIMENTO_INVALIDO = 'Data de nascimento inválida.';
 const MSG_NASCIMENTO_FUTURO = 'A data de nascimento não pode estar no futuro.';
 
@@ -224,10 +219,6 @@ export function validarOnboarding(
     if (cnpj !== '' && !validarCNPJ(cnpj)) erros.cnpj = MSG_DV_INVALIDO;
   }
 
-  if (caminho === 'entrar-empresa' && campos.codigo.trim() === '') {
-    erros.codigo = MSG_CODIGO_OBRIGATORIO;
-  }
-
   return erros;
 }
 
@@ -238,7 +229,6 @@ export interface EnvioOnboarding {
   dataNascimento: string | null;
   empresa: string | null;
   cnpj: string | null;
-  codigo: string | null;
 }
 
 /**
@@ -262,7 +252,6 @@ export function dadosParaEnvio(caminho: CaminhoCadastro, campos: CamposOnboardin
     dataNascimento: nascimento === '' ? null : nascimento,
     empresa: caminho === 'criar-empresa' && campos.empresa.trim() !== '' ? campos.empresa.trim() : null,
     cnpj: caminho === 'criar-empresa' && cnpj !== '' ? cnpj : null,
-    codigo: caminho === 'entrar-empresa' && campos.codigo.trim() !== '' ? campos.codigo.trim() : null,
   };
 }
 

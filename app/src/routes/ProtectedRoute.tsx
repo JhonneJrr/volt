@@ -2,7 +2,6 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useNivelMfa, useSessao } from '../lib/hooks';
 import { ProvedorEspacoAtivo } from '../lib/espacoAtivo';
 import { decidirOnboarding, lerMarcaOnboarding } from '../lib/onboarding';
-import { lerConvite } from '../lib/convite';
 import { DesafioMfa } from '../features/auth';
 import { paths } from './paths';
 
@@ -50,22 +49,6 @@ export function ProtectedRoute() {
       : decidirOnboarding(lerMarcaOnboarding());
   if (caminho !== null) {
     return <Navigate to={`${paths.onboarding}?caminho=${caminho}`} replace />;
-  }
-
-  // GATE DO CONVITE (T8), na mesma forma do gate acima e DEPOIS dele: quem
-  // clicou num convite e ainda estava criando a conta termina primeiro de dizer
-  // quem é. O token pode ter sido guardado minutos antes, noutra aba, antes do
-  // login ou antes da confirmação de e-mail — é justamente por isso que a
-  // decisão vem do `localStorage` e não da URL. Aqui só se LÊ: quem consome (e
-  // apaga) é a `/convite`, uma vez só. Sem convite pendente, `lerConvite()`
-  // devolve `null` e ninguém é desviado — usuário antigo continua sem ver nada
-  // novo.
-  const conviteEmEspera =
-    pathname === paths.convite || pathname === paths.onboarding || pathname === paths.compartilhar
-      ? null
-      : lerConvite();
-  if (conviteEmEspera !== null) {
-    return <Navigate to={paths.convite} replace />;
   }
 
   return (

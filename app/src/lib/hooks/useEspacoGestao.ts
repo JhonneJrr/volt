@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { servicoEspacos, servicoIdentidade } from '../services';
-import type { MembroDoEspaco, PapelEspaco, UUID } from '../../types';
+import type { MembroDoEspaco, UUID } from '../../types';
 
 /**
- * Gestão do espaço: membros, convite e criação de empresa depois do onboarding.
+ * Gestão do espaço: membros e criação de empresa depois do onboarding.
  *
  * A chave `['espacos', 'meus']` é a mesma que `useEspacos()` (em
  * `lib/espacoAtivoContexto.ts`) usa. Toda mutação que muda a LISTA de espaços
@@ -29,14 +29,6 @@ export function useMembros(espacoId: UUID | null) {
     queryKey: [...CHAVE_MEMBROS, espacoId],
     enabled: espacoId !== null,
     queryFn: async (): Promise<MembroDoEspaco[]> => servicoEspacos.membrosDoEspaco(espacoId as UUID),
-  });
-}
-
-/** Gera o convite de uso único. Devolve o token para a tela mostrar copiável. */
-export function useCriarConvite() {
-  return useMutation({
-    mutationFn: ({ espacoId, papel }: { espacoId: UUID; papel?: PapelEspaco }): Promise<string> =>
-      servicoEspacos.criarConvite(espacoId, papel),
   });
 }
 
@@ -69,21 +61,6 @@ export function useCriarEmpresa() {
   return useMutation({
     mutationFn: ({ nome, cnpj }: { nome: string; cnpj: string | null }): Promise<UUID> =>
       servicoIdentidade.criarEspacoEmpresa(nome, cnpj),
-    onSuccess: async () => {
-      await queryClient.refetchQueries({ queryKey: CHAVE_ESPACOS_MEUS });
-    },
-  });
-}
-
-/**
- * Consome um convite pendente. USO ÚNICO — quem garante que ele é chamado uma
- * vez só é `consumirConvite()` de `lib/convite.ts` (lê e apaga a chave), não
- * este hook.
- */
-export function useAceitarConvite() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (token: string): Promise<UUID> => servicoIdentidade.aceitarConvite(token),
     onSuccess: async () => {
       await queryClient.refetchQueries({ queryKey: CHAVE_ESPACOS_MEUS });
     },

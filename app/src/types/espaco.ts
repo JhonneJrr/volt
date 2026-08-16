@@ -32,7 +32,7 @@ export type Espaco = {
  * O app só faz DELETE nesta tabela (remover membro), e só o dono consegue:
  * a policy `espaco_membros_delete` exige `espaco_id in (espacos_meus_como_dono())`
  * **e** `papel <> 'dono'`, então ninguém remove o dono — nem ele a si mesmo.
- * INSERT não existe pela tabela: quem cria membro é `aceitar_convite`.
+ * INSERT não existe pela tabela: quem cria membro é uma RPC própria do banco.
  */
 export type EspacoMembro = {
   espaco_id: UUID;

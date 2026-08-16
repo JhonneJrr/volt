@@ -151,20 +151,6 @@ export interface Database {
         Args: { p_nome: string; p_cnpj?: string | null };
         Returns: string;
       };
-      /** 0022 — consome o convite de uso único. Devolve o id do espaço. */
-      aceitar_convite: {
-        Args: { p_token: string };
-        Returns: string;
-      };
-      /**
-       * 0022 — gera o convite de uso único (32 hex, 7 dias). Só o dono chama;
-       * `p_papel = 'dono'` é recusado pelo banco e o espaço PESSOAL nunca
-       * aceita convite. Devolve o token.
-       */
-      criar_convite: {
-        Args: { p_espaco: string; p_papel?: PapelEspaco };
-        Returns: string;
-      };
       /**
        * 0022 — lista de membros com EXATAMENTE quatro colunas. É a razão de
        * não existir policy de leitura cruzada em `perfis`; ver `MembroDoEspaco`.

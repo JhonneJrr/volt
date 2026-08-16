@@ -39,7 +39,6 @@ export function EspacosCard() {
   const pessoalPadrao: EspacoResumo[] =
     usuarioId === null ? [] : [{ id: usuarioId, nome: 'Pessoal', pessoal: true }];
   const lista: EspacoResumo[] = espacos !== undefined && espacos.length > 0 ? espacos : pessoalPadrao;
-  const ativo = lista.find((e) => e.id === espacoId) ?? null;
 
   return (
     <GlassCard className="flex flex-col gap-4">
@@ -99,11 +98,7 @@ export function EspacosCard() {
       {!ehPessoal && espacoId !== null ? (
         <>
           <LinhaDagua />
-          <SecaoMembros
-            espacoId={espacoId}
-            nomeEspaco={ativo?.nome ?? 'empresa'}
-            usuarioId={usuarioId}
-          />
+          <SecaoMembros espacoId={espacoId} usuarioId={usuarioId} />
         </>
       ) : null}
 

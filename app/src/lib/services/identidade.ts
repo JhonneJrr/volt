@@ -2,7 +2,7 @@
  * Identidade e tenancy — a porta para as RPCs da fase Empresa.
  *
  * `lib/` é a única porta ao backend: nenhuma tela importa `@supabase/supabase-js`.
- * Estas quatro funções são tudo o que o onboarding (T7) e as telas de espaço
+ * Estas três funções são tudo o que o onboarding (T7) e as telas de espaço
  * (T8) precisam do banco.
  *
  * As mensagens de erro das RPCs (0021/0022/0024) já foram escritas para o
@@ -48,18 +48,6 @@ export async function criarEspacoEmpresa(nome: string, cnpj: string | null): Pro
     p_nome: nome,
     p_cnpj: cnpj,
   });
-  if (error) throw error;
-  return data;
-}
-
-/**
- * Consome um convite de uso único e vincula quem chama ao espaço.
- * Inexistente, expirado e já usado devolvem a MESMA mensagem, de propósito.
- *
- * @returns o id do espaço em que a pessoa entrou.
- */
-export async function aceitarConvite(token: string): Promise<UUID> {
-  const { data, error } = await supabase.rpc('aceitar_convite', { p_token: token });
   if (error) throw error;
   return data;
 }

@@ -1,4 +1,4 @@
-import { Building2, Ticket, User } from 'lucide-react';
+import { Building2, User } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { CaminhoCadastro } from '../../../lib/onboarding';
 import { CAMINHOS } from '../../../lib/onboarding';
@@ -10,7 +10,6 @@ import { CAMINHOS } from '../../../lib/onboarding';
 const DESCRICAO_CAMINHO: Record<CaminhoCadastro, { rotulo: string; ajuda: string; icone: LucideIcon }> = {
   pessoal: { rotulo: 'Pessoal', ajuda: 'Só o seu dinheiro.', icone: User },
   'criar-empresa': { rotulo: 'Criar empresa', ajuda: 'Você vira dono do caixa da empresa.', icone: Building2 },
-  'entrar-empresa': { rotulo: 'Entrar numa empresa', ajuda: 'Você recebeu um código de convite.', icone: Ticket },
 };
 
 export interface EscolhaCaminhoProps {
@@ -24,13 +23,13 @@ export interface EscolhaCaminhoProps {
 }
 
 /**
- * Os três caminhos do cadastro, como RADIOGROUP — não como uma terceira aba.
+ * Os dois caminhos do cadastro, como RADIOGROUP — não como uma segunda aba.
  *
  * A tela já tem um `tablist` para o eixo AÇÃO (entrar × criar conta); o caminho
  * é o eixo TIPO. Somar "Criar empresa" àquele tablist misturaria os dois eixos,
  * e aninhar um tablist dentro do outro quebraria a semântica de abas. Radios
  * NATIVOS (e não `role="radio"` à mão) trazem de graça o que um radiogroup
- * precisa: seleção única, navegação por setas, foco e anúncio "1 de 3".
+ * precisa: seleção única, navegação por setas, foco e anúncio "1 de 2".
  *
  * O input é transparente e COBRE a caixa inteira (`absolute inset-0 opacity-0`)
  * em vez de ficar em `sr-only`: assim o alvo de toque é o cartão todo, não um

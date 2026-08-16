@@ -58,7 +58,7 @@ test('o gate não tem NENHUMA entrada além da marca — não existe caminho por
   expect(decidirOnboarding(JSON.stringify({ cpf: null }), AGORA)).toBeNull();
 });
 
-for (const caminho of ['pessoal', 'criar-empresa', 'entrar-empresa'] as const) {
+for (const caminho of ['pessoal', 'criar-empresa'] as const) {
   test(`marca recém-escrita dispara o caminho "${caminho}"`, () => {
     expect(decidirOnboarding(serializarMarca(caminho, AGORA), AGORA)).toBe(caminho);
   });
@@ -85,10 +85,10 @@ test('marca corrompida, de outro formato ou com caminho desconhecido não dispar
   expect(decidirOnboarding(JSON.stringify({ caminho: 'pessoal', em: 'ontem' }), AGORA)).toBeNull();
 });
 
-test('ehCaminho aceita só os três valores do cadastro', () => {
+test('ehCaminho aceita só os dois valores do cadastro — a 0027 tirou "entrar-empresa"', () => {
   expect(ehCaminho('pessoal')).toBe(true);
   expect(ehCaminho('criar-empresa')).toBe(true);
-  expect(ehCaminho('entrar-empresa')).toBe(true);
+  expect(ehCaminho('entrar-empresa')).toBe(false);
   expect(ehCaminho('dono')).toBe(false);
   expect(ehCaminho(null)).toBe(false);
   expect(ehCaminho(3)).toBe(false);
@@ -107,16 +107,6 @@ test('Criar empresa: CPF e nome da empresa são obrigatórios; CNPJ não é', ()
   expect(erros.cnpj).toBeUndefined();
 
   const ok = validarOnboarding('criar-empresa', campos({ cpf: CPF_OK, empresa: 'Padaria do João' }));
-  expect(ok).toEqual({});
-});
-
-test('Entrar numa empresa: código do convite e CPF são obrigatórios', () => {
-  const erros = validarOnboarding('entrar-empresa', CAMPOS_VAZIOS);
-  expect(erros.codigo).toBeTruthy();
-  expect(erros.cpf).toBeTruthy();
-  expect(erros.empresa).toBeUndefined();
-
-  const ok = validarOnboarding('entrar-empresa', campos({ cpf: CPF_OK, codigo: 'abc123' }));
   expect(ok).toEqual({});
 });
 
@@ -174,7 +164,6 @@ test('campos de outro caminho não vazam para a RPC', () => {
     cpf: CPF_OK,
     empresa: 'Padaria',
     cnpj: CNPJ_OK,
-    codigo: 'convite-xyz',
   });
 
   // O estado é UM só (é o que preserva os valores ao alternar de caminho), mas
@@ -182,16 +171,9 @@ test('campos de outro caminho não vazam para a RPC', () => {
   const pessoal = dadosParaEnvio('pessoal', preenchido);
   expect(pessoal.empresa).toBeNull();
   expect(pessoal.cnpj).toBeNull();
-  expect(pessoal.codigo).toBeNull();
 
   const empresa = dadosParaEnvio('criar-empresa', preenchido);
   expect(empresa.empresa).toBe('Padaria');
-  expect(empresa.codigo).toBeNull();
-
-  const convite = dadosParaEnvio('entrar-empresa', preenchido);
-  expect(convite.codigo).toBe('convite-xyz');
-  expect(convite.empresa).toBeNull();
-  expect(convite.cnpj).toBeNull();
 });
 
 test('vazio vira null, não string vazia (a RPC trata null, não "")', () => {
