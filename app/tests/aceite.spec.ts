@@ -118,8 +118,12 @@ test('ACEITE: a empresa nasce com caixa vazio, sem herdar nada do pessoal', asyn
          where c.espaco_id = $1 and cat.espaco_id = $1 limit 1`,
         [ana],
       );
+      // O CNPJ aqui é CENÁRIO, não o objeto da prova — desde a 0029 ele é
+      // obrigatório (fecha o abuso de mintar espaço de empresa vazio). A
+      // asserção continua sendo a mesma: o caixa da empresa nasce vazio.
+      // Troca aprovada pelo dono em 2026-08-16.
       const r = await db.query<{ criar_espaco_empresa: string }>(
-        `select public.criar_espaco_empresa('Padaria do Aceite', null)`,
+        `select public.criar_espaco_empresa('Padaria do Aceite', '33000167000101')`,
       );
       return r.rows[0].criar_espaco_empresa;
     });
