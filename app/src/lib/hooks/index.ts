@@ -8,6 +8,7 @@ export * from './useMetas';
 export * from './useAportes';
 export * from './useFatos';
 export * from './useAtivos';
+export * from './useModo';
 export * from './useAuth';
 export * from './useMfa';
 export * from './useOnboarding';
