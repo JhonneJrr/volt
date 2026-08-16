@@ -1,0 +1,115 @@
+-- ============================================================================
+-- ROLLBACK DA 0028 -- ESTE ARQUIVO NAO E UMA MIGRATION.
+--
+-- Desfaz `0028_mensagens_sem_convite.sql`: republica `criar_espaco_empresa` na
+-- v2 (a mesma que estava EM VIGOR desde a 0024, bloco F) -- com a mensagem de
+-- colisao voltando a citar "codigo de convite" -- e devolve o comentario
+-- antigo de `espacos.pessoal` (0022), que tambem citava convite.
+--
+-- Corpo da funcao IDENTICO ao publicado pela 0024 -- byte a byte, so a
+-- constante `c_colisao` muda em relacao ao que a 0028 deixou. Acentos em texto
+-- que vai para o banco continuam em escape Unicode (licao da 0018); os
+-- `comment on` seguem o padrao ja usado nas migrations anteriores (ASCII puro,
+-- sao documentacao de catalogo, nao texto de usuario).
+--
+-- Nao ha dado a restaurar: nenhuma tabela ou linha muda na 0028 nem aqui, so
+-- as duas strings de catalogo.
+--
+-- Idempotente. PG 17.6 (Supabase); mesmo par migration/rollback provado no
+-- PGlite (app/tests/migration-0028.spec.ts, com a mutacao do Step 5 do brief
+-- da task 4b confirmando que o teste pega a diferenca).
+-- ============================================================================
+
+-- === Bloco A: criar_espaco_empresa volta para a v2 (0024, bloco F) ==========
+create or replace function public.criar_espaco_empresa(
+  p_nome text,
+  p_cnpj text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_nao_auth constant text := U&'n\00E3o autenticado';
+  c_nome     constant text := U&'Informe o nome da empresa.';
+  c_cnpj     constant text := U&'CNPJ inv\00E1lido.';
+  c_colisao  constant text :=
+    U&'Essa empresa j\00E1 est\00E1 no Volt \2014 pe\00E7a o c\00F3digo de convite '
+    || U&'a quem a cadastrou.';
+
+  v_uid  uuid;
+  v_nome text;
+  v_cnpj text;
+  v_id   uuid;
+begin
+  v_uid := auth.uid();
+  if v_uid is null then
+    raise exception '%', c_nao_auth using errcode = '28000';
+  end if;
+
+  v_nome := btrim(coalesce(p_nome, ''));
+  if v_nome = '' then
+    raise exception '%', c_nome using errcode = '22023';
+  end if;
+
+  -- Normalizacao identica a `normalizarDocumento` do bundle: fora tudo que nao
+  -- for alfanumerico, e MAIUSCULO. Gravar cru e normalizado e o que faz o indice
+  -- unico funcionar (com mascara, "11.222.333/0001-81" e "11222333000181"
+  -- seriam duas empresas).
+  if p_cnpj is null or btrim(p_cnpj) = '' then
+    v_cnpj := null;
+  else
+    v_cnpj := upper(regexp_replace(p_cnpj, '[^0-9A-Za-z]', '', 'g'));
+    if not coalesce(public.cnpj_dv_valido(v_cnpj), false) then
+      raise exception '%', c_cnpj using errcode = '22023';
+    end if;
+  end if;
+
+  begin
+    insert into public.espacos (nome, pessoal, cnpj, razao_social)
+    values (v_nome, false, v_cnpj, null)
+    returning id into v_id;
+  exception when unique_violation then
+    -- SEM `using errcode`: cai em P0001, o mesmo balde de qualquer falha
+    -- generica. Ver o cabecalho deste bloco.
+    raise exception '%', c_colisao;
+  end;
+
+  insert into public.espaco_membros (espaco_id, usuario_id, papel)
+  values (v_id, v_uid, 'dono'::public.papel_espaco);
+
+  -- ── Seed PJ, PROVISORIO (v2, 0024) ─────────────────────────────────────────
+  -- No espaco NOVO (`v_id`), nunca no pessoal do criador.
+  insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+  values
+    (v_id, 'Vendas',                          'shopping-cart', '#16a34a', 'receita'),
+    (v_id, U&'Servi\00E7os prestados',        'briefcase',     '#0ea5e9', 'receita'),
+    (v_id, 'Fornecedores',                    'shopping-bag',  '#f97316', 'despesa'),
+    (v_id, U&'Sal\00E1rios e pr\00F3-labore', 'hand-coins',    '#8b5cf6', 'despesa'),
+    (v_id, 'Impostos e taxas',                'landmark',      '#ef4444', 'despesa'),
+    (v_id, 'Aluguel e contas',                'building-2',    '#eab308', 'despesa'),
+    (v_id, U&'Opera\00E7\00E3o',              'wrench',        '#06b6d4', 'despesa');
+
+  insert into public.contas (espaco_id, nome, tipo, icone, cor, saldo_inicial, incluir_no_saldo_geral)
+  values (v_id, 'Caixa', 'carteira', 'wallet', '#6d5efc', 0, true);
+
+  return v_id;
+end;
+$$;
+
+comment on function public.criar_espaco_empresa(text, text) is
+  'Cria um espaco de empresa (pessoal = false), torna o chamador dono e semeia '
+  'o plano de contas MINIMO e PROVISORIO de PJ (7 categorias + conta Caixa) no '
+  'espaco novo. v2 (0024): a v1 nascera sem seed porque a FK de categorias '
+  'ainda apontava para auth.users.';
+
+revoke all on function public.criar_espaco_empresa(text, text) from public;
+revoke all on function public.criar_espaco_empresa(text, text) from anon;
+grant execute on function public.criar_espaco_empresa(text, text) to authenticated;
+
+
+-- === Bloco B: comentário de catálogo de espacos.pessoal volta a citar convite
+comment on column public.espacos.pessoal is
+  'Imutavel pelo cliente: `authenticated` so tem UPDATE nas colunas nome e '
+  'razao_social (bloco E). Espaco pessoal NUNCA aceita convite.';

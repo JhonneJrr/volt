@@ -209,7 +209,9 @@ test('máscara de CNPJ aceita LETRAS nas 12 primeiras posições e só dígitos 
 
 test('a mensagem do banco é EXIBIDA como veio quando é mensagem de usuário', () => {
   // Genérica de propósito (mata o oráculo de enumeração): não reescrever.
-  const colisao = 'Essa empresa já está no Volt — peça o código de convite a quem a cadastrou.';
+  // Mesma redação de `app/tests/visual/onboarding.spec.ts` (a 0028 tirou o
+  // "código de convite" da mensagem que o banco devolve na colisão de CNPJ).
+  const colisao = 'Essa empresa já está cadastrada no Volt.';
   expect(mensagemDoBanco({ message: colisao })).toBe(colisao);
   expect(mensagemDoBanco({ message: 'Convite inválido ou expirado.' })).toBe('Convite inválido ou expirado.');
   expect(mensagemDoBanco({ message: 'Muitas tentativas. Tente novamente em uma hora.' })).toBe(
