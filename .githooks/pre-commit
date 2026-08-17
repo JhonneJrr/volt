@@ -125,6 +125,12 @@ if [ "$1" = "--autoteste" ]; then
   _cabeca='-----BEGIN'; _corpo='RSA PRIVATE KEY-----'
   _z='0000000000000000000000000000000000000000'   # 40 caracteres
 
+  # _zeros_n <n> — devolve exatamente <n> zeros (ate 80).
+  # Quase-acerto precisa de comprimento EXATO, um caractere abaixo do que o
+  # padrao exige; contar zero a olho num literal e como o comprimento errado
+  # entra sem ninguem ver.
+  _zeros_n() { printf '%s' "$_z$_z" | cut -c1-"$1"; }
+
   # Cada um destes DEVE ser detectado — um por padrao da expressao.
   for _s in \
     "const t = \"${_sb}_${_z}\"" \
@@ -144,8 +150,16 @@ if [ "$1" = "--autoteste" ]; then
 
   # E nenhum destes pode ser detectado — falso positivo derruba commit
   # legitimo, e guarda que grita a toa acaba desligada. Sao QUASE-ACERTOS de
-  # proposito: cada um fica a um passo de casar, para que afrouxar o
+  # proposito: cada um fica a UM CARACTERE de casar, para que afrouxar o
   # quantificador do padrao correspondente apareca aqui como vermelho.
+  #
+  # A REGRA: todo quantificador do PADRAO_SEGREDO precisa de um quase-acerto
+  # seu. Medido em 2026-08-17 afrouxando cada um dos oito, um por vez: quatro
+  # (`sbp_`, `vcp_`, `github_pat_` e o PRIMEIRO segmento do JWT) podiam ser
+  # afrouxados com o autoteste saindo `exit=0` — silencio. Sem quase-acerto,
+  # o lado positivo sozinho so prova que o padrao nao esta APERTADO demais;
+  # nada impede que ele afrouxe ate casar com codigo legitimo. Se acrescentar
+  # padrao novo, acrescente o quase-acerto dele aqui na mesma edicao.
   for _s in \
     'const nome = "supabase_publico";' \
     'curl -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" https://api' \
@@ -153,7 +167,11 @@ if [ "$1" = "--autoteste" ]; then
     "${_gh}_curtoDemaisParaSerToken" \
     "psql ${_pg}.abcdefgh:curto12@host" \
     "psql ${_pg}.abcdefgh:\$SENHA@host" \
-    "Bearer ${_jwt}${_z}.${_z}.0123456789"
+    "Bearer ${_jwt}${_z}.${_z}.0123456789" \
+    "const t = \"${_sb}_$(_zeros_n 39)\"" \
+    "VERCEL_TOKEN=${_vcp}_$(_zeros_n 39)" \
+    "PAT=${_gp1}${_gp2}$(_zeros_n 49)" \
+    "Bearer ${_jwt}$(_zeros_n 29).${_z}.${_z}"
   do
     printf '%s\n' "$_s" > "$_t"
     if detectar_segredo "$_t" >/dev/null 2>&1; then
