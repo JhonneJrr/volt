@@ -66,6 +66,42 @@ export async function salvarNome(usuarioId: UUID, nome: string): Promise<void> {
   if (error) throw error;
 }
 
+// ── O gate da porta e da senha provisória (Task 8, migration 0026) ──────────
+
+/** O que `ProtectedRoute` precisa de cada perfil para decidir a porta e o gate de senha. */
+export interface PerfilAcesso {
+  tipoConta: 'pessoal' | 'trabalho';
+  senhaProvisoria: boolean;
+}
+
+/**
+ * Lê `tipo_conta` e `senha_provisoria` do PRÓPRIO perfil (RLS `perfis_select`:
+ * `id = auth.uid()`, ver 0020).
+ *
+ * DEFENSIVO de propósito: qualquer resposta que não seja o objeto esperado —
+ * corpo vazio, ou o array `[]` que os mocks genéricos de `rest/v1/**` dos
+ * testes visuais de outras tarefas devolvem — cai no default seguro
+ * ('pessoal', não provisória), o MESMO default do banco (migration 0026).
+ * Isso não é atalho: o gate que consome isto (`podeEntrar`, em `lib/modo.ts`)
+ * é MENSAGEM, não segurança — errar para o lado de MENOS restrição aqui custa,
+ * no pior caso, uma tela extra, nunca um vazamento. Quem protege de verdade é
+ * o banco.
+ */
+export async function obterPerfilAcesso(usuarioId: UUID): Promise<PerfilAcesso> {
+  const { data, error } = await supabase
+    .from('perfis')
+    .select('tipo_conta, senha_provisoria')
+    .eq('id', usuarioId)
+    .maybeSingle();
+  if (error) throw error;
+
+  const bruto = data as { tipo_conta?: unknown; senha_provisoria?: unknown } | null;
+  return {
+    tipoConta: bruto?.tipo_conta === 'trabalho' ? 'trabalho' : 'pessoal',
+    senhaProvisoria: bruto?.senha_provisoria === true,
+  };
+}
+
 // ── Verificação de documento — as duas Edge Functions da T9 ─────────────────
 //
 // As duas funções abaixo compartilham um invariante que vale a pena dizer em

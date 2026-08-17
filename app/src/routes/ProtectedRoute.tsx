@@ -1,9 +1,34 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { useNivelMfa, useSessao } from '../lib/hooks';
+import { useEffect, useRef } from 'react';
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useModo, useNivelMfa, usePerfilAcesso, useSair, useSessao } from '../lib/hooks';
 import { ProvedorEspacoAtivo } from '../lib/espacoAtivo';
 import { decidirOnboarding, lerMarcaOnboarding } from '../lib/onboarding';
+import { mensagemPortaErrada, podeEntrar } from '../lib/modo';
 import { DesafioMfa } from '../features/auth';
 import { paths } from './paths';
+
+/**
+ * Porta errada (Task 8): MENSAGEM, não segurança — ver o cabeçalho de
+ * `podeEntrar` em `lib/modo.ts`. Navega para o login com a explicação e
+ * dispara o `signOut` — o pai (`ProtectedRoute`) é quem garante que este
+ * componente continua sendo o que renderiza até o `navigate` assentar de
+ * verdade (ver o comentário sobre `mensagemExpulsao` lá).
+ */
+function PortaErrada({ mensagem }: { mensagem: string }) {
+  const navigate = useNavigate();
+  const sair = useSair();
+  const disparado = useRef(false);
+
+  useEffect(() => {
+    if (disparado.current) return;
+    disparado.current = true;
+    navigate(paths.login, { replace: true, state: { mensagem } });
+    void sair.mutateAsync();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return null;
+}
 
 /**
  * Guarda de rota: exige sessão autenticada E o 2º fator (MFA), quando o usuário o
@@ -18,6 +43,25 @@ import { paths } from './paths';
  * Fora do provider, `useEspacoAtivo()` devolve o padrão inerte — que é o que as
  * rotas de preview (`/__preview/*`, sem sessão) precisam para renderizar.
  *
+ * É também o GATE DA PORTA E DA SENHA PROVISÓRIA (Task 8, spec D1/D5). Mora
+ * aqui, DEPOIS do gate de MFA e ANTES do onboarding, NESTA ORDEM — trocar a
+ * senha estando na porta errada não pode ser possível:
+ *   1. porta errada (`!podeEntrar`) → `signOut` + volta para o login com a
+ *      mensagem. MENSAGEM, não segurança: quem protege é o vazio do outro
+ *      lado (conta de trabalho não tem espaço pessoal, 0026).
+ *   2. senha provisória → `paths.trocarSenha`, sem deixar passar para NENHUMA
+ *      outra rota (nem onboarding, nem as abas) enquanto a marca não cair.
+ * A checagem de porta vem PRIMEIRO: se ela barrasse depois da de senha, uma
+ * conta de trabalho com senha provisória entrando pela porta pessoal
+ * trocaria a senha antes de ser expulsa — a ordem existe para isso não
+ * acontecer.
+ *
+ * `usePerfilAcesso` é DEFENSIVO no default (ver `obterPerfilAcesso` em
+ * `lib/services/identidade.ts`): uma resposta inesperada cai em
+ * `{ tipoConta: 'pessoal', senhaProvisoria: false }`, o mesmo default do
+ * banco. Por isso, ao contrário do gate de MFA, este NÃO é fail-closed — e não
+ * precisa ser: nenhuma garantia de dado depende dele.
+ *
  * É também o GATE DO ONBOARDING (T7). Ele mora aqui, DEPOIS do gate de MFA, e
  * a decisão vem de `decidirOnboarding` — uma marca deixada pelo cadastro, nunca
  * `perfis.cpf is null`. Usuário antigo não tem a marca e não vê nada novo (ver
@@ -26,7 +70,24 @@ import { paths } from './paths';
 export function ProtectedRoute() {
   const { data: sessao, isLoading } = useSessao();
   const { data: nivel, isLoading: carregandoNivel } = useNivelMfa();
+  const modo = useModo();
+  const { data: perfilAcesso, isLoading: carregandoPerfilAcesso } = usePerfilAcesso();
   const { pathname } = useLocation();
+
+  // Uma vez decidido "porta errada", este `ProtectedRoute` PRECISA continuar
+  // devolvendo o MESMO `<PortaErrada>` em qualquer re-render seguinte — MESMO
+  // que `sessao`/`perfilAcesso` mudem no meio do caminho. E mudam: o `signOut`
+  // que a própria `PortaErrada` dispara faz `queryClient.clear()`, e este
+  // componente (que continua montado até o `navigate` de `PortaErrada`
+  // assentar de verdade) volta a renderizar vendo `sessao` null. SEM este
+  // `ref`, o `if (!sessao)` logo abaixo dispararia um SEGUNDO
+  // `<Navigate to={paths.login} replace />` — SEM `state` — atropelando a
+  // mensagem que o primeiro já tinha ido entregar (medido: sem o `ref`, a
+  // mensagem chegava a aparecer e sumia num piscar, sempre nos mesmos testes).
+  const mensagemExpulsao = useRef<string | null>(null);
+  if (mensagemExpulsao.current !== null) {
+    return <PortaErrada mensagem={mensagemExpulsao.current} />;
+  }
 
   if (isLoading) return null;
   if (!sessao) return <Navigate to={paths.login} replace />;
@@ -37,6 +98,16 @@ export function ProtectedRoute() {
   // Se o AAL não pôde ser lido (erro → `nivel` undefined), NÃO libera — mostra o desafio.
   const liberado = nivel != null && !(nivel.currentLevel === 'aal1' && nivel.nextLevel === 'aal2');
   if (!liberado) return <DesafioMfa />;
+
+  // Porta e senha provisória (Task 8) — NESTA ORDEM. Ver o cabeçalho acima.
+  if (carregandoPerfilAcesso) return null;
+  if (perfilAcesso && !podeEntrar(modo, perfilAcesso.tipoConta)) {
+    mensagemExpulsao.current = mensagemPortaErrada(modo);
+    return <PortaErrada mensagem={mensagemExpulsao.current} />;
+  }
+  if (perfilAcesso?.senhaProvisoria && pathname !== paths.trocarSenha) {
+    return <Navigate to={paths.trocarSenha} replace />;
+  }
 
   // A marca é lida A CADA RENDER, de propósito: a `OnboardingPage` a apaga no
   // primeiro render dela, e é isso que impede o desvio de se repetir para

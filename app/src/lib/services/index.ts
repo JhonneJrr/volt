@@ -17,4 +17,4 @@ export * as servicoCotacoes from './cotacoes';
 export type { FiltroTransacoes } from './transacoes';
 export type { FiltroOrcamentos } from './orcamentos';
 export type { Cotacoes, CotacaoDoTicker } from './cotacoes';
-export type { ResultadoCnpj, ResultadoCpf, SituacaoCnpj } from './identidade';
+export type { ResultadoCnpj, ResultadoCpf, SituacaoCnpj, PerfilAcesso } from './identidade';

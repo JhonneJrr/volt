@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
 import { Button, GlassCard, Input } from '../../../components/ui';
 import { ehErroDeSenhaFraca, useCadastrarComEmail, useEntrarComEmail, useSessao } from '../../../lib/hooks';
@@ -49,6 +49,7 @@ function mensagemDeErro(erro: unknown, modo: Modo): string {
 export function LoginPage() {
   const { data: sessao, isLoading: carregandoSessao } = useSessao();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [modo, setModo] = useState<Modo>('entrar');
   // O caminho do cadastro. NÃO entra no `signUp` (que continua sendo só e-mail
@@ -61,12 +62,25 @@ export function LoginPage() {
   const [erroSenha, setErroSenha] = useState<string | null>(null);
   const senhaRef = useRef<HTMLInputElement>(null);
 
+  // A porta errada (Task 8, `routes/ProtectedRoute.tsx`): quem chega aqui
+  // expulso da porta errada traz a explicação no `state` da navegação, não em
+  // query string — some assim que a pessoa navega para outro lugar (o próximo
+  // `navigate`/link não carrega este `state` adiante).
+  const mensagemPorta = (location.state as { mensagem?: string } | null)?.mensagem ?? null;
+
   const entrar = useEntrarComEmail();
   const cadastrar = useCadastrarComEmail();
   const enviando = entrar.isPending || cadastrar.isPending;
 
   // Já autenticado (ou acabou de logar): sai da tela pública de login.
-  if (!carregandoSessao && sessao) return <Navigate to={paths.gastos} replace />;
+  //
+  // EXCETO com `mensagemPorta`: a porta errada (Task 8) navega para cá ANTES
+  // de o `signOut` (assíncrono) terminar de limpar a sessão — de propósito,
+  // ver o cabeçalho de `PortaErrada` em `ProtectedRoute.tsx`. Sem esta
+  // exceção, `sessao` ainda estaria (momentaneamente) preenchida quando esta
+  // tela monta, e esta guarda mandaria de volta para `/gastos` NUMA SEGUNDA
+  // navegação sem `state`, perdendo a mensagem no caminho.
+  if (!carregandoSessao && sessao && !mensagemPorta) return <Navigate to={paths.gastos} replace />;
 
   function trocarModo(proximo: Modo) {
     setModo(proximo);
@@ -227,6 +241,15 @@ export function LoginPage() {
             hint={ehEntrar ? undefined : DICA_POLITICA_SENHA}
             error={erroSenha ?? undefined}
           />
+
+          {mensagemPorta && (
+            <p
+              role="alert"
+              className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative"
+            >
+              {mensagemPorta}
+            </p>
+          )}
 
           {erro && (
             <p

@@ -36,3 +36,30 @@ export function modoAtual(): Modo {
   const forcado = (import.meta?.env as Record<string, any> | undefined)?.VITE_MODO as string | undefined;
   return modoPorHostname(hostname, forcado);
 }
+
+/**
+ * A conta pode entrar por esta porta? (Task 8, spec D2)
+ *
+ * Isto é MENSAGEM, não segurança. Quem protege de verdade é o banco: conta de
+ * trabalho não tem espaço pessoal (0026), então mesmo se este gate falhasse ela
+ * encontraria o vazio. Nenhuma garantia depende desta função — ver o
+ * cabeçalho de `ProtectedRoute.tsx` para onde ela entra no guard.
+ */
+export function podeEntrar(modo: Modo, tipoConta: 'pessoal' | 'trabalho'): boolean {
+  return modo === 'empresa' ? tipoConta === 'trabalho' : tipoConta === 'pessoal';
+}
+
+/** URL de cada porta — só para a mensagem abaixo. Mesmos domínios de `modoPorHostname`. */
+const URL_PESSOAL = 'https://gastoss-pi.vercel.app';
+const URL_EMPRESA = 'https://empresa.volt.app.br';
+
+/**
+ * A frase que a porta errada mostra no login, depois do `signOut` (Task 8).
+ * Recebe o modo ERRADO (a porta em que a pessoa está agora) e aponta para a
+ * outra. Mesma ressalva de `podeEntrar`: é só texto, não é o que protege.
+ */
+export function mensagemPortaErrada(modo: Modo): string {
+  return modo === 'empresa'
+    ? `Esta conta é pessoal. Entre em ${URL_PESSOAL}.`
+    : `Esta conta é de empresa. Entre em ${URL_EMPRESA}.`;
+}

@@ -317,15 +317,25 @@ for (const largura of [320, 390]) {
 
 // ── Membros ─────────────────────────────────────────────────────────────────
 
-test('a lista de membros vem da RPC — `perfis` NÃO é consultada', async ({ page }) => {
+test('a lista de membros vem da RPC — `perfis` não é consultada sobre OUTRA pessoa', async ({ page }) => {
   const rede = await preparar(page, { espacoAtivo: EMPRESA });
 
   await expect(page.getByText('Ana Lima')).toBeVisible();
   expect(rede.rpc.map((c) => c.nome)).toContain('membros_do_espaco');
   expect(rede.rpc.find((c) => c.nome === 'membros_do_espaco')?.corpo.p_espaco).toBe(EMPRESA);
+
   // Uma policy de leitura cruzada em `perfis` exporia CPF e data de nascimento
-  // de todo colega — é por isso que a RPC existe.
-  expect(rede.rest.filter((url) => url.includes('/rest/v1/perfis'))).toHaveLength(0);
+  // de todo colega — é por isso que a RPC existe. Desde a Task 8, `perfis` PODE
+  // ser consultada — mas só pelo gate da porta/senha provisória
+  // (`usePerfilAcesso`), sempre sobre a PRÓPRIA linha (`id=eq.<uid>`) e só as
+  // duas colunas neutras do gate (`tipo_conta`, `senha_provisoria`). O que este
+  // teste continua provando: NUNCA sobre o colega, NUNCA uma coluna sensível.
+  const chamadasPerfis = rede.rest.filter((url) => url.includes('/rest/v1/perfis'));
+  for (const url of chamadasPerfis) {
+    expect(url, `perfis consultada fora do próprio id: ${url}`).toContain(`id=eq.${UID}`);
+    expect(url, `perfis consultada com coluna sensível: ${url}`).not.toMatch(/cpf|nascimento|nome|email/i);
+  }
+  expect(chamadasPerfis.some((url) => url.includes(COLEGA)), 'perfis consultada com o id do colega').toBe(false);
 });
 
 test('quem não preencheu o nome aparece com um rótulo digno, não como UUID', async ({ page }) => {

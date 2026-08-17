@@ -18,6 +18,14 @@ export const paths = {
    * de criar conta; ver o gate em `lib/onboarding.ts`.
    */
   onboarding: '/onboarding',
+  /**
+   * Gate da troca obrigatória de senha (Task 8). Só é alcançada pelo redirect
+   * do `ProtectedRoute` quando `perfis.senha_provisoria` é verdadeiro — DEPOIS
+   * do gate de sessão, MFA e porta (ver o cabeçalho de `ProtectedRoute.tsx`).
+   * `DialogoCriarFuncionario.tsx` promete essa troca ao admin; o tripwire em
+   * `tests/promessa-troca-senha.spec.ts` amarra a promessa a esta chave.
+   */
+  trocarSenha: '/trocar-senha',
   /** Rota temporária: showcase do design-system (removível na integração final). */
   showcase: '/__showcase',
   /** Rota temporária de DEV: preview da aba Gastos com dados mock, sem auth/realtime. */

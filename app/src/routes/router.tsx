@@ -6,7 +6,7 @@ import { ProtectedRoute } from './ProtectedRoute';
 import { RouteErro } from './RouteErro';
 import { paths } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
-import { LoginPage, OnboardingPage } from '../features/auth';
+import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
 import { AppShellEmpresa } from '../features/empresa';
 import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
 // Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
@@ -164,6 +164,10 @@ export const router = createBrowserRouter([
       // DENTRO do `ProtectedRoute` — precisa de sessão (o documento nunca passa
       // pelo signUp) e fica atrás do gate de MFA.
       { path: paths.onboarding, element: <OnboardingPage /> },
+      // Gate da troca obrigatória de senha (Task 8): tela focada, fora da casca
+      // de navegação, atrás dos gates de MFA, porta e senha provisória — é para
+      // ONDE esse último gate redireciona, não algo que se navegue por escolha.
+      { path: paths.trocarSenha, element: <TrocarSenhaPage /> },
       {
         element: <AppLayout />,
         children: [
