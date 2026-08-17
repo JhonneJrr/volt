@@ -1,4 +1,5 @@
 import { expect, test } from 'playwright/test';
+import { interceptarPerfilAcesso } from './helpers/mock-rest';
 
 test.beforeEach(async ({ page }) => {
   // Nenhuma chamada real ao Supabase: a rede morre aqui (regra dura do projeto).
@@ -126,6 +127,12 @@ test.describe('item ativo', () => {
     await page.route('**/rest/v1/**', (rota) =>
       rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
+    // `perfis`: o gate da T8 a lê em toda rota protegida, e desde a unificação
+    // do achado N2 o `[]` acima significa "não confirmei" — fecharia o portão
+    // e estes testes nunca chegariam a `/empresa/pagar`. `pessoal` (o default)
+    // e não `trabalho`: os testes rodam em `localhost`, onde `useModo()`
+    // resolve 'pessoal', e uma conta de trabalho seria expulsa pela PORTA.
+    await interceptarPerfilAcesso(page);
     await page.addInitScript(
       ({ storageKey, sessaoValor }) => window.localStorage.setItem(storageKey, JSON.stringify(sessaoValor)),
       { storageKey: STORAGE_KEY_SESSAO, sessaoValor: session },

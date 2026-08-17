@@ -1,6 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 import { prepararGastos } from './helpers/gastos';
-import { importarMock, interceptarRest } from './helpers/mock-rest';
+import { importarMock, interceptarPerfilAcesso, interceptarRest } from './helpers/mock-rest';
 
 // `hasTouch` é opção de CONTEXTO (não dá para ligar por teste isolado), e os
 // testes de toque duplo abaixo precisam dela — mesmo padrão de
@@ -560,15 +560,8 @@ async function prepararCompartilhado(
   // acima (500) e ainda tenta de novo (`retry: 1`), atrasando o mount de
   // `CompartilharPage` o bastante para desarrumar a ordem que estes testes
   // medem. Em produção a leitura resolve como qualquer outra query — este
-  // mock é o que reproduz esse caso, não uma conveniência. Objeto (não
-  // array): `obterPerfilAcesso` usa `.maybeSingle()`.
-  await page.route('**/rest/v1/perfis*', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ tipo_conta: 'pessoal', senha_provisoria: false }),
-    }),
-  );
+  // mock é o que reproduz esse caso, não uma conveniência.
+  await interceptarPerfilAcesso(page);
 
   await page.evaluate(
     async ({ storageKey, session, payload }) => {

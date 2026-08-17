@@ -272,51 +272,118 @@ test('porta certa + senha provisória FALSA: entra normalmente, sem passar por /
   await expect(page.getByRole('heading', { name: 'Gastos' })).toBeVisible();
 });
 
-// ── Os dois erros de leitura de `perfis`, e por que reagem diferente ───────
-// Achado da revisão (Importantes 2 e 3, rodada de correção 1): ver o
-// cabeçalho de `PerfilAcesso.tipoConta`/`obterPerfilAcesso`
-// (`lib/services/identidade.ts`) e o de `ProtectedRoute.tsx`.
+// ── "Não confirmei o perfil": UM sinal, dois portões ───────────────────────
+// Achado N2 (rodada 2). Antes, a mesma pergunta tinha duas respostas conforme
+// o MODO de falhar: `isError` fechava o portão, mas um `200` com corpo
+// inesperado ou SEM LINHA abria tudo. Hoje `tipoConta === null` é o sinal
+// único, e os três testes abaixo cobrem os três caminhos que chegam nele —
+// enum desconhecido, linha ausente (`[]`) e falha de rede — exigindo dos três
+// a MESMA resposta: porta fail-OPEN (não expulsa), senha fail-CLOSED.
 
-test('tipo_conta não reconhecido não expulsa ninguém (fail-open na porta — é só mensagem)', async ({ page }) => {
-  await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
-
-  // Sobrepõe (LIFO, registrada DEPOIS de `preparar`): um `tipo_conta` que
-  // `obterPerfilAcesso` não reconhece — o caso real seria um enum novo no
-  // banco que este cliente ainda não conhece, não um erro de rede.
+/** Faz `perfis` responder `corpo` com o status dado, por cima do `preparar`. */
+async function perfilResponde(page: Page, status: number, corpo: unknown): Promise<void> {
   await page.route('**/rest/v1/perfis*', (route: Route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ tipo_conta: 'um-valor-que-o-cliente-nao-conhece', senha_provisoria: false }),
-    }),
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(corpo) }),
   );
+}
 
-  await page.goto('/gastos', { waitUntil: 'networkidle' });
+const CAMINHOS_NAO_CONFIRMADOS: { nome: string; status: number; corpo: unknown }[] = [
+  {
+    nome: 'enum que este cliente não conhece',
+    status: 200,
+    corpo: { tipo_conta: 'um-valor-que-o-cliente-nao-conhece', senha_provisoria: false },
+  },
+  // O caso do N2: `maybeSingle` com zero linhas (RLS filtrando, perfil
+  // ausente, ou o `[]` das redes de contenção) NÃO é erro — antes devolvia
+  // `senhaProvisoria: false` e abria o app inteiro.
+  { nome: 'linha ausente (`[]`, sem erro nenhum)', status: 200, corpo: [] },
+  { nome: 'a leitura inteira falha (500)', status: 500, corpo: { message: 'erro simulado no teste' } },
+];
 
-  // Sem certeza do tipo de conta, a porta não expulsa em NENHUM lado.
-  await expect(page).toHaveURL(/\/gastos$/);
-  await expect(page.getByRole('heading', { name: 'Gastos' })).toBeVisible();
-});
+for (const caminho of CAMINHOS_NAO_CONFIRMADOS) {
+  test(`perfil não confirmado — ${caminho.nome}: porta não expulsa, mas o gate de senha FECHA`, async ({
+    page,
+  }) => {
+    await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+    await perfilResponde(page, caminho.status, caminho.corpo);
 
-test('erro ao ler o perfil manda para /trocar-senha (fail-closed — é o único backstop da promessa ao admin)', async ({
+    await page.goto('/gastos', { waitUntil: 'networkidle' });
+
+    // PORTA fail-OPEN: sem saber o tipo da conta, não expulsa — não foi parar
+    // no login com a mensagem de porta errada (que seria uma afirmação falsa).
+    await expect(page).not.toHaveURL(/\/login$/);
+    // SENHA fail-CLOSED: no escuro, o portão fecha.
+    await expect(page).toHaveURL(/\/trocar-senha$/);
+  });
+}
+
+// ── O que a pessoa VÊ quando o perfil não foi confirmado (achados N1 e 3) ──
+
+test('perfil não confirmado: a tela NÃO afirma senha provisória e NÃO oferece o formulário', async ({
   page,
 }) => {
   await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
-
-  // Sobrepõe com uma falha de verdade (não um corpo inesperado) — a leitura
-  // INTEIRA falha, `usePerfilAcesso().isError` vira `true`.
-  await page.route('**/rest/v1/perfis*', (route: Route) =>
-    route.fulfill({
-      status: 500,
-      contentType: 'application/json',
-      body: JSON.stringify({ message: 'erro simulado no teste' }),
-    }),
-  );
+  await perfilResponde(page, 500, { message: 'erro simulado no teste' });
 
   await page.goto('/gastos', { waitUntil: 'networkidle' });
-
   await expect(page).toHaveURL(/\/trocar-senha$/);
-  await expect(page.getByRole('heading', { name: 'Crie sua senha' })).toBeVisible();
+
+  // Achado 3: não afirmar o que o código não sabe. A frase do estado
+  // CONFIRMADO não pode aparecer aqui.
+  await expect(page.getByRole('heading', { name: 'Não foi possível verificar sua conta' })).toBeVisible();
+  await expect(page.getByText(/Você entrou com a senha provisória/i)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Crie sua senha' })).toHaveCount(0);
+
+  // Achado N1: sem formulário, porque trocar a senha não conserta a leitura —
+  // o refetch falharia igual e a pessoa voltaria para cá tendo trocado à toa.
+  await expect(page.getByLabel('Nova senha')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /trocar senha/i })).toHaveCount(0);
+
+  // As duas saídas que ela TEM.
+  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sair' })).toBeVisible();
+});
+
+test('perfil não confirmado: "Tentar de novo" tira a pessoa do laço quando a leitura volta', async ({
+  page,
+}) => {
+  const rede = await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+
+  // Falha só ENQUANTO `quebrado` for verdadeiro — é o que simula a
+  // instabilidade momentânea passar.
+  let quebrado = true;
+  await page.route('**/rest/v1/perfis*', (route: Route) => {
+    if (quebrado) {
+      return route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'erro simulado no teste' }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tipo_conta: 'pessoal', senha_provisoria: false }),
+    });
+  });
+
+  await page.goto('/gastos', { waitUntil: 'networkidle' });
+  await expect(page).toHaveURL(/\/trocar-senha$/);
+
+  // Espera o estado NÃO-CONFIRMADO assentar antes de agir. Não é cosmético:
+  // ao aterrissar aqui a tela passa por "Verificando sua conta" (o observador
+  // novo da `TrocarSenhaPage` dispara um refetch, e cada tentativa ainda tem o
+  // backoff do `retry: 1`), o que leva alguns segundos. Clicar antes disso
+  // testaria a tela errada.
+  await expect(page.getByRole('heading', { name: 'Não foi possível verificar sua conta' })).toBeVisible();
+
+  quebrado = false;
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+
+  // O LAÇO do N1 se fecha aqui: a pessoa volta ao app SEM ter trocado a senha.
+  await expect(page).toHaveURL(/\/gastos$/);
+  await expect(page.getByRole('heading', { name: 'Gastos' })).toBeVisible();
+  expect(rede.trocasDeSenha, 'não deveria ter trocado senha nenhuma no caminho').toHaveLength(0);
 });
 
 // ── `/compartilhar`: os dois ramos do gate de senha, e por que diferem ─────

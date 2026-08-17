@@ -76,36 +76,52 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
  * (teste "ORDEM") prova — e o motivo de manter a porta primeiro mesmo assim:
  * um histórico mais limpo, sem a navegação extra.
  *
- * `usePerfilAcesso` é ASSIMÉTRICO nos dois erros possíveis (achado da revisão,
- * Importantes 2 e 3 — ver o cabeçalho de `PerfilAcesso.tipoConta` e de
- * `obterPerfilAcesso`, em `lib/services/identidade.ts`, para o porquê):
- *   · `tipoConta` não reconhecido (`null`) → fail-OPEN na porta: sem certeza
- *     do tipo de conta, não expulsa em nenhuma porta. Correto porque a porta é
- *     só mensagem — quem protege de verdade é o banco.
- *   · a leitura INTEIRA falha (`isError`) → fail-CLOSED na senha: manda para
- *     `/trocar-senha` do mesmo jeito que `senhaProvisoria: true` mandaria.
- *     Correto porque o gate de senha NÃO tem o mesmo backstop da porta — é o
- *     ÚNICO mecanismo que cumpre a promessa que `DialogoCriarFuncionario` faz
- *     ao admin ("no primeiro acesso, ela é obrigada a trocar"). Se a leitura
- *     falhar e o gate deixasse passar, essa promessa vira mentira em silêncio.
+ * UMA leitura de `perfis`, UM sinal de incerteza — `tipoConta === null`
+ * (achado N2, rodada de correção 2). Antes a MESMA pergunta ("consegui
+ * confirmar a marca?") tinha duas respostas opostas conforme o MODO de falhar:
+ * `isError` fechava, mas um `200` com corpo inesperado ou sem linha abria tudo.
+ * As duas colunas vêm da mesma linha; não dá para confiar em uma e não na
+ * outra. Hoje o sinal é um só e rege os dois portões — de formas diferentes,
+ * porque os portões TÊM naturezas diferentes:
+ *   · PORTA → fail-OPEN. Sem saber o tipo, não expulsa em porta nenhuma. A
+ *     porta é só MENSAGEM (quem protege é o banco: conta de trabalho não tem
+ *     espaço pessoal, 0026), e expulsar no escuro afirmaria algo FALSO sobre a
+ *     conta da pessoa (achado I2).
+ *   · SENHA → fail-CLOSED. Manda para `/trocar-senha` igual a
+ *     `senhaProvisoria: true`. Aqui não há backstop nenhum: é o ÚNICO
+ *     mecanismo que cumpre a promessa que `DialogoCriarFuncionario` faz ao
+ *     admin ("no primeiro acesso, ela é obrigada a trocar"). Deixar passar no
+ *     escuro transforma essa promessa em mentira silenciosa.
+ * Quem chega a `/trocar-senha` SEM a marca confirmada não vê o formulário —
+ * `TrocarSenhaPage` distingue os dois estados (ver o cabeçalho de lá): trocar
+ * a senha não conserta uma leitura de `perfis` que falhou, e mandar a pessoa
+ * trocá-la seria pedir um gesto inútil e prendê-la num laço (achado N1).
  *
  * `/compartilhar` fica de fora do gate de ONBOARDING (ver o comentário mais
- * abaixo). No gate de SENHA ela fica de fora de UM ramo só — e a assimetria é
- * a mesma de cima, pelo mesmo motivo (o que se SABE):
- *   · `senhaProvisoria: true` (marca CONFIRMADA) → redireciona `/compartilhar`
+ * abaixo). No gate de SENHA ela fica de fora de UM ramo só:
+ *   · marca CONFIRMADA (`senhaProvisoria: true`) → redireciona `/compartilhar`
  *     como qualquer outra rota, e o payload que o service worker guardou se
  *     perde. Deliberado: a senha provisória é sempre de uma conta ACABADA de
  *     provisionar (`registrar_provisionamento_funcionario`, 0029) e o Share
  *     Target exige um PWA já instalado e registrado — coincidir os dois no
  *     mesmo instante é desprezível. Não vale a exceção extra que o onboarding
  *     precisou (ali o custo de perder o payload é diário, não raríssimo).
- *   · `isError` (NADA confirmado) → NÃO redireciona `/compartilhar`. Aqui o
- *     custo é certo (um boleto real, já capturado, descartado para sempre) e
- *     o benefício é um palpite sobre uma conta que provavelmente nem tem
- *     senha provisória. Continua barrada em toda outra rota, e o gate a pega
- *     na navegação seguinte. Fixado por teste em `visual/troca-senha.spec.ts`
- *     ("/compartilhar"), e é o que mantém os Share Target de
- *     `visual/nota-fiscal.spec.ts` verdes.
+ *   · NÃO CONFIRMADO → NÃO redireciona `/compartilhar`, porque ali o custo é
+ *     certo (um boleto real, já capturado, descartado para sempre) contra um
+ *     palpite sobre uma conta que provavelmente nem tem senha provisória.
+ *
+ * ⚠️ O QUE ESSA EXCEÇÃO DEIXA PASSAR — dito com precisão, porque "adiamento de
+ * uma navegação" subestima o caso (achado 4, rodada 2): entre o adiamento cabe
+ * uma ESCRITA. `CompartilharPage` chama `criar.mutate(...)` e GRAVA uma
+ * transação. Ou seja, alguém com senha provisória cuja leitura de `perfis`
+ * falhe consegue lançar um gasto antes de trocar a senha. E não há rede
+ * embaixo: **nenhuma policy usa `senha_provisoria`** — a 0026 só cria a coluna
+ * e o gatilho que a limpa, e nada no banco consulta essa marca para autorizar
+ * coisa alguma. Neste caminho o CLIENTE é a única barreira, e aqui ela está
+ * deliberadamente aberta. Trocar isto por fail-closed total é uma linha
+ * (remover `&& pathname !== paths.compartilhar`); o que se paga é o boleto
+ * descartado. Fixado por teste em `visual/troca-senha.spec.ts`
+ * ("/compartilhar"), nos dois ramos.
  *
  * É também o GATE DO ONBOARDING (T7). Ele mora aqui, DEPOIS do gate de MFA, e
  * a decisão vem de `decidirOnboarding` — uma marca deixada pelo cadastro, nunca
@@ -148,29 +164,51 @@ export function ProtectedRoute() {
   const liberado = nivel != null && !(nivel.currentLevel === 'aal1' && nivel.nextLevel === 'aal2');
   if (!liberado) return <DesafioMfa />;
 
-  // Porta e senha provisória (Task 8) — ver o cabeçalho acima para a ORDEM e
-  // a assimetria fail-open/fail-closed entre os dois.
-  if (carregandoPerfilAcesso) return null;
-  if (perfilAcesso && perfilAcesso.tipoConta !== null && !podeEntrar(modo, perfilAcesso.tipoConta)) {
+  // Porta e senha provisória (Task 8) — ver o cabeçalho acima.
+  //
+  // A espera NÃO vale para `/trocar-senha`, e isso não é detalhe: aquela tela
+  // TAMBÉM consulta `usePerfilAcesso` (precisa distinguir "marca confirmada"
+  // de "não confirmei" — ver o cabeçalho de lá). Se o guard a desmontasse a
+  // cada `isLoading`, o ciclo seria: a tela monta → o observador novo dispara
+  // um refetch → `isLoading` volta a `true` → o guard devolve `null` e a
+  // desmonta → o observador some → ... Medido: 8 chamadas a `perfis` e a tela
+  // NUNCA renderizando (corpo vazio). Quem espera pela leitura aqui é a
+  // própria `TrocarSenhaPage`, que tem estado de carregamento próprio.
+  if (carregandoPerfilAcesso && pathname !== paths.trocarSenha) return null;
+
+  // UM ÚNICO SINAL de "não consegui confirmar o perfil" (achado N2, rodada 2).
+  // Antes havia dois caminhos para a MESMA pergunta, respondidos de formas
+  // opostas: `isError` fechava o portão, mas um `200` com corpo inesperado ou
+  // SEM LINHA (`maybeSingle` com RLS filtrando, perfil ausente, `[]`) devolvia
+  // `senhaProvisoria: false` e ABRIA tudo. `tipoConta === null` já é, desde o
+  // conserto do I2, o sinal de "a leitura não veio confiável" — e as duas
+  // colunas vêm da MESMA linha, então não dá para confiar em uma e não na
+  // outra. Agora ele rege os DOIS portões.
+  const tipoConta = erroPerfilAcesso ? null : (perfilAcesso?.tipoConta ?? null);
+  const perfilNaoConfirmado = tipoConta === null;
+
+  // PORTA — fail-OPEN: sem saber o tipo da conta, não expulsa em porta nenhuma.
+  // Correto porque a porta é só MENSAGEM (quem protege é o banco), e expulsar
+  // no escuro afirmaria algo falso sobre a conta da pessoa (achado I2).
+  if (tipoConta !== null && !podeEntrar(modo, tipoConta)) {
     mensagemExpulsao.current = mensagemPortaErrada(modo);
     return <PortaErrada mensagem={mensagemExpulsao.current} />;
   }
-  // FAIL-CLOSED: não conseguir LER `perfis` barra o app do mesmo jeito que
-  // `senhaProvisoria: true` — o gate de senha é o único mecanismo que cumpre a
-  // promessa feita ao admin, e não tem backstop no banco (ver o cabeçalho).
+
+  // SENHA — fail-CLOSED: "não confirmei a marca" responde igual a "a marca está
+  // lá". É o único mecanismo que cumpre a promessa feita ao admin e não tem
+  // backstop no banco (ver o cabeçalho), então no escuro ele fecha.
   //
-  // Com UMA exceção, e SÓ no ramo do erro: `/compartilhar`. O que separa os
-  // dois ramos é o que se SABE. Com `senhaProvisoria: true` a marca está lá, e
-  // barrar `/compartilhar` custa um payload que quase nunca existe (ver o
-  // cabeçalho). Com `isError` não se sabe NADA sobre esta conta — é uma falha
-  // de leitura que atinge qualquer usuário a qualquer momento, e barrar aqui
-  // troca um payload REAL E JÁ CAPTURADO por um palpite: o service worker
-  // guardou o boleto no cache e esta é a única passagem que o consome, então
-  // redirecionar o descarta para sempre. A pessoa continua barrada em TODA
-  // outra rota e cai no gate assim que `CompartilharPage` navegar adiante —
-  // é o adiamento de uma navegação, não uma isenção.
-  const senhaNaoConfirmada = erroPerfilAcesso && pathname !== paths.compartilhar;
-  if ((senhaNaoConfirmada || perfilAcesso?.senhaProvisoria) && pathname !== paths.trocarSenha) {
+  // Com UMA exceção, e SÓ no ramo do NÃO-CONFIRMADO: `/compartilhar`. Com a
+  // marca CONFIRMADA o custo é um payload que quase nunca existe; no escuro o
+  // custo é certo (um boleto real, já capturado pelo service worker, e esta é
+  // a única passagem que o consome) contra um palpite sobre uma conta que
+  // provavelmente nem tem senha provisória. Ver o cabeçalho para o que essa
+  // exceção deixa passar — inclusive uma ESCRITA.
+  const precisaTrocarSenha =
+    (perfilNaoConfirmado && pathname !== paths.compartilhar) ||
+    perfilAcesso?.senhaProvisoria === true;
+  if (precisaTrocarSenha && pathname !== paths.trocarSenha) {
     return <Navigate to={paths.trocarSenha} replace />;
   }
 

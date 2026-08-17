@@ -12,7 +12,7 @@
  */
 import { test, expect } from 'playwright/test';
 import type { Page, Route } from 'playwright/test';
-import { temOverflowHorizontal } from './helpers/mock-rest';
+import { interceptarPerfilAcesso, temOverflowHorizontal } from './helpers/mock-rest';
 
 const STORAGE_KEY_SESSAO = 'sb-ngqebrprfnxbkrcbptns-auth-token';
 const CHAVE_ONBOARDING = 'volt.onboarding';
@@ -103,6 +103,12 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<ChamadaRpc[]>
   await page.route('**/rest/v1/**', (route: Route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+
+  // `perfis`: o gate da T8 a lê em toda rota protegida, e desde a unificação do
+  // achado N2 o `[]` da contenção acima significa "não confirmei" — fecharia o
+  // portão e sequestraria o onboarding para `/trocar-senha`. Conta pessoal, sem
+  // senha provisória: é o perfil de quem chega ao onboarding de verdade.
+  await interceptarPerfilAcesso(page);
 
   // As RPCs da fase Empresa. Registrada DEPOIS (o Playwright resolve em LIFO),
   // então tem precedência sobre a rede de contenção acima.

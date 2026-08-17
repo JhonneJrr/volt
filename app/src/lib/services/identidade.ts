@@ -71,18 +71,29 @@ export async function salvarNome(usuarioId: UUID, nome: string): Promise<void> {
 /** O que `ProtectedRoute` precisa de cada perfil para decidir a porta e o gate de senha. */
 export interface PerfilAcesso {
   /**
-   * `null` quando a leitura NÃO devolveu um valor reconhecido (corpo vazio, o
-   * array `[]` que mocks genéricos de outras tarefas devolvem, ou um enum
-   * novo que este cliente ainda não conhece). Achado da revisão (Importante
-   * 2, rodada de correção 1): um default fixo em `'pessoal'` erra para o lado
-   * de menos restrição SÓ na porta pessoal — na porta de EMPRESA ele faz o
-   * oposto, expulsando com uma frase FALSA ("esta conta é pessoal") sobre uma
-   * conta que pode muito bem ser de trabalho. `null` deixa o gate (em
-   * `ProtectedRoute.tsx`) sem opinião: sem certeza, ele não expulsa em
-   * NENHUMA porta — e loga, porque um valor não reconhecido é sempre uma
-   * pista de bug ou de enum novo, nunca esperado em regime normal.
+   * `null` = **a leitura não veio confiável**. Cobre corpo vazio, linha
+   * AUSENTE (`maybeSingle` devolve `null` quando a RLS filtra ou o perfil não
+   * existe), o array `[]` de mocks genéricos, e um enum novo que este cliente
+   * ainda não conhece.
+   *
+   * Nasceu no achado I2 (rodada 1) como conserto da PORTA: um default fixo em
+   * `'pessoal'` erra para o lado de menos restrição só na porta pessoal — na
+   * de EMPRESA ele expulsa com uma frase FALSA ("esta conta é pessoal") sobre
+   * uma conta que pode muito bem ser de trabalho.
+   *
+   * Desde o achado N2 (rodada 2) ele é o sinal de incerteza de TODO o gate,
+   * não só da porta: `senhaProvisoria` vem da MESMA linha, então uma leitura
+   * que não confirmou `tipo_conta` também não confirmou a marca de senha. Ver
+   * `ProtectedRoute.tsx` para o que cada portão faz com esse sinal (porta
+   * abre, senha fecha) e por que eles diferem.
    */
   tipoConta: 'pessoal' | 'trabalho' | null;
+  /**
+   * SÓ é digna de fé quando `tipoConta !== null`. Ela é `false` por default,
+   * então sozinha ela não distingue "confirmei que não é provisória" de "não
+   * consegui ler nada" — quem faz essa distinção é `tipoConta`, e é por isso
+   * que o gate consulta os dois. Nunca decida por este campo isolado.
+   */
   senhaProvisoria: boolean;
 }
 
@@ -90,19 +101,17 @@ export interface PerfilAcesso {
  * Lê `tipo_conta` e `senha_provisoria` do PRÓPRIO perfil (RLS `perfis_select`:
  * `id = auth.uid()`, ver 0020).
  *
- * DEFENSIVO de propósito, mas SEM default fixo de `tipoConta` (ver o
- * comentário de `PerfilAcesso.tipoConta` acima — corrigido na revisão): um
- * corpo que não bate com o esperado vira `tipoConta: null`, não `'pessoal'`.
- * `senhaProvisoria` continua defensiva para o lado de MENOS restrição
- * (`false` por default) de propósito — é assimétrico com `tipoConta` porque
- * os dois gates que consomem isto são assimétricos: a porta (`podeEntrar`,
- * `lib/modo.ts`) é só MENSAGEM (quem protege é o banco — conta de trabalho
- * não tem espaço pessoal, 0026), mas o gate de senha provisória NÃO tem esse
- * backstop — é o único mecanismo que cumpre a promessa que
- * `DialogoCriarFuncionario` faz ao admin. Por isso `ProtectedRoute` trata os
- * dois erros de leitura de formas diferentes: sem `tipoConta` reconhecido,
- * fail-OPEN (deixa passar); com a leitura inteira falhando (`isError`),
- * fail-CLOSED (manda para `/trocar-senha`) — ver o cabeçalho de lá.
+ * DEFENSIVO de propósito, e SEM default fixo de `tipoConta`: um corpo que não
+ * bate com o esperado — ou a AUSÊNCIA de linha — vira `tipoConta: null`, o
+ * sinal de "não confirmei" que rege o gate inteiro (ver os dois campos de
+ * `PerfilAcesso` acima e o cabeçalho de `ProtectedRoute.tsx`).
+ *
+ * Note que esta função **não lança** quando a linha não vem: `maybeSingle`
+ * trata "zero linhas" como sucesso com `data: null`. Isso é de propósito — o
+ * caso "não achei o perfil" não é um erro de rede, e quem decide o que fazer
+ * com a incerteza é o gate, não o service. O que o service garante é que os
+ * dois casos chegam lá com a MESMA cara (`tipoConta: null`), justamente para
+ * que ninguém possa tratá-los de formas opostas outra vez (achado N2).
  */
 export async function obterPerfilAcesso(usuarioId: UUID): Promise<PerfilAcesso> {
   const { data, error } = await supabase
@@ -118,8 +127,19 @@ export async function obterPerfilAcesso(usuarioId: UUID): Promise<PerfilAcesso> 
   else if (bruto?.tipo_conta === 'pessoal') tipoConta = 'pessoal';
   else {
     tipoConta = null;
+    // Vale um `error`, não um `warn`: desde a unificação do N2 isto FECHA o
+    // portão de senha (a pessoa vai parar em `/trocar-senha` sem conseguir
+    // sair de lá até a leitura voltar), então é um evento que alguém precisa
+    // ver. Em regime normal não acontece: um usuário autenticado sempre tem
+    // linha em `perfis` (o trigger `handle_new_user` a cria no cadastro).
     // eslint-disable-next-line no-console
-    console.error('[obterPerfilAcesso] tipo_conta não reconhecido:', bruto?.tipo_conta, '— usuário', usuarioId);
+    console.error(
+      '[obterPerfilAcesso] perfil não confirmado (tipo_conta:',
+      bruto?.tipo_conta,
+      ') — usuário',
+      usuarioId,
+      '— o gate de senha vai fechar até isto resolver',
+    );
   }
 
   return {

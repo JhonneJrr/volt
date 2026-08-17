@@ -13,7 +13,7 @@
  */
 import { test, expect } from 'playwright/test';
 import type { Page, Route } from 'playwright/test';
-import { temOverflowHorizontal } from './helpers/mock-rest';
+import { interceptarPerfilAcesso, temOverflowHorizontal } from './helpers/mock-rest';
 
 const STORAGE_KEY_SESSAO = 'sb-ngqebrprfnxbkrcbptns-auth-token';
 const CHAVE_ESPACO = 'volt.espacoAtivo';
@@ -153,6 +153,14 @@ async function preparar(page: Page, opcoes: Preparo = {}): Promise<Rede> {
     rede.rest.push(route.request().url());
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
+
+  // `perfis`: o gate da T8 a lê em toda rota protegida, e o `[]` da contenção
+  // acima significa "não confirmei" desde a unificação do achado N2 — o que
+  // fecharia o portão e mandaria estes testes para `/trocar-senha`. O
+  // `aoChamar` mantém as chamadas no registro `rede.rest`, senão a auditoria
+  // de privacidade lá embaixo ("nunca sobre o colega, nunca coluna sensível")
+  // passaria a rodar sobre uma lista vazia — verde por não ter o que olhar.
+  await interceptarPerfilAcesso(page, { aoChamar: (url) => rede.rest.push(url) });
 
   // As registradas DEPOIS têm precedência (o Playwright resolve em LIFO).
   await page.route('**/rest/v1/espacos*', (route: Route) => {
