@@ -28,6 +28,20 @@ if [ "$1" = "--autoteste" ]; then
     *"Ultimo commit: nenhum"*|*"Último commit: nenhum"*)
       echo "sessao-inicio: rodou fora do repositorio (relatorio vazio)" >&2; exit 1 ;;
   esac
+  # Ancora em dado real, obtido de forma INDEPENDENTE do hook (nao reusa a
+  # mesma chamada de git que ele faz): o hash curto do commit atual. Sem
+  # isto, uma implementacao que so cuspisse texto generico plausivel (ex.:
+  # "Ultimo commit: (verifique com git log)") passaria nos dois testes
+  # acima -- produz additionalContext e nao contem a string do bug antigo.
+  # O hash real e algo que so quem realmente rodou `git log`/`git rev-parse`
+  # nesta raiz consegue acertar.
+  _hash=$(git rev-parse --short HEAD 2>/dev/null)
+  if [ -n "$_hash" ]; then
+    case "$_r" in
+      *"$_hash"*) : ;;
+      *) echo "sessao-inicio: relatorio nao cita o commit atual ($_hash) -- pode ser texto generico" >&2; exit 1 ;;
+    esac
+  fi
   exit 0
 fi
 

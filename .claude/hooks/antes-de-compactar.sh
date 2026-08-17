@@ -37,6 +37,29 @@ if [ "$1" = "--autoteste" ]; then
     *'"additionalContext"'*) : ;;
     *) echo "antes-de-compactar: CLAUDE_PROJECT_DIR alterou o resultado" >&2; exit 1 ;;
   esac
+  # Ancora em fato real, verificado de forma INDEPENDENTE (nao reusa a mesma
+  # checagem que o hook faz): existe nota de sessao de HOJE no vault? A
+  # resposta e binaria e o hook tem que bater com ela -- um texto generico
+  # fixo (sempre a mesma mensagem, ignorando o vault) acerta a metade das
+  # vezes por sorte e falha na outra. As duas mensagens sao mutuamente
+  # exclusivas por desenho: "compactado AGORA" so na ausencia de nota,
+  # "existe nota" so na presenca.
+  _vault="$HOME/Documents/Obsidian-MeusGastos/Sessoes"
+  _hoje=$(date +%Y-%m-%d)
+  _tem_nota=$(ls "$_vault" 2>/dev/null | grep -c "^$_hoje")
+  [ -n "$_tem_nota" ] || _tem_nota=0
+  _r=$(printf '{}' | sh "$0")
+  if [ "$_tem_nota" -gt 0 ] 2>/dev/null; then
+    case "$_r" in
+      *"existe nota"*) : ;;
+      *) echo "antes-de-compactar: ha nota de hoje no vault ($_tem_nota) mas o relatorio nao disse isso" >&2; exit 1 ;;
+    esac
+  else
+    case "$_r" in
+      *"compactado AGORA"*) : ;;
+      *) echo "antes-de-compactar: NAO ha nota de hoje no vault mas o relatorio nao pediu para escrever uma" >&2; exit 1 ;;
+    esac
+  fi
   exit 0
 fi
 
