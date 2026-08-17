@@ -54,9 +54,49 @@ detectar_segredo() {
   return 0
 }
 
+# Lista os arquivos em stage, UM POR LINHA.
+#
+# POR QUE `-z` E NAO `for arq in $(git diff --cached --name-only ...)`:
+# medido em 2026-08-17 — um segredo em `docs/nome com espaco.md` fazia o hook
+# sair com exit 0 e SILENCIO TOTAL. O word splitting partia o nome em dois, e
+# nenhum dos pedacos existia como arquivo, entao os dois caiam no `continue`.
+# A raiz deste repositorio se chama "app financ": nome com espaco nao e
+# hipotese exotica aqui.
+#
+# O `-z` conserta duas coisas de uma vez. A segunda e menos obvia: sem ele o
+# git aplica `core.quotePath` e devolve `"docs/nota\303\247ao.md"` — com aspas
+# e escape octal — para qualquer nome acentuado. Essa string tambem nao existe
+# como arquivo, e o segredo escapava do mesmo jeito, tambem em silencio.
+_arquivos_em_stage() {
+  git diff --cached --name-only --diff-filter=ACM -z | tr '\0' '\n'
+}
+
+# Le a lista NUL do git em stdin. Sai 0 se ALGUM nome tem caractere de
+# controle — quebra de linha ou tab partiriam a lista acima no lugar errado e
+# o arquivo seria pulado em silencio, que e o bypass que esta guarda nao pode
+# ter. Funcao propria para que o fluxo e o --autoteste usem a MESMA expressao.
+#
+# A troca de ordem no `tr` nao e enfeite: `grep` NUNCA enxerga uma quebra de
+# linha DENTRO de uma linha — ela e o separador. A primeira versao desta
+# funcao fazia `tr -d '\0' | grep '[[:cntrl:]]'` e deixava passar exatamente o
+# caso que existe para pegar; quem pegou foi o proprio autoteste. Trocando
+# `\n` por `\001` ANTES de o NUL virar `\n`, cada registro vira uma linha e a
+# quebra embutida vira um caractere de controle visivel ao grep.
+_nome_com_controle() {
+  tr '\n\0' '\001\n' | grep -q '[[:cntrl:]]'
+}
+
 if [ "$1" = "--autoteste" ]; then
-  _t=$(mktemp) || { echo "pre-commit: mktemp falhou" >&2; exit 1; }
   falhou=0
+
+  # `mktemp` ausente ou /tmp estranho NAO pode matar a guarda: ela e `critico`,
+  # entao o portao de PreToolUse recusaria escrita por defeito de AMBIENTE, e
+  # nao por defeito de deteccao. Dai o fallback.
+  _t=$(mktemp 2>/dev/null) || _t="${TMPDIR:-/tmp}/pre-commit-autoteste.$$"
+  if ! : > "$_t" 2>/dev/null; then
+    echo "pre-commit: sem lugar para escrever temporario (tentei mktemp e ${TMPDIR:-/tmp})" >&2
+    exit 1
+  fi
 
   # ⚠️ AS FIXTURES SAO MONTADAS EM TEMPO DE EXECUCAO, DE PROPOSITO.
   #
@@ -103,12 +143,17 @@ if [ "$1" = "--autoteste" ]; then
   done
 
   # E nenhum destes pode ser detectado — falso positivo derruba commit
-  # legitimo, e guarda que grita a toa acaba desligada.
+  # legitimo, e guarda que grita a toa acaba desligada. Sao QUASE-ACERTOS de
+  # proposito: cada um fica a um passo de casar, para que afrouxar o
+  # quantificador do padrao correspondente apareca aqui como vermelho.
   for _s in \
     'const nome = "supabase_publico";' \
     'curl -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" https://api' \
     "${_cabeca} CERTIFICATE-----" \
-    "${_gh}_curtoDemaisParaSerToken"
+    "${_gh}_curtoDemaisParaSerToken" \
+    "psql ${_pg}.abcdefgh:curto12@host" \
+    "psql ${_pg}.abcdefgh:\$SENHA@host" \
+    "Bearer ${_jwt}${_z}.${_z}.0123456789"
   do
     printf '%s\n' "$_s" > "$_t"
     if detectar_segredo "$_t" >/dev/null 2>&1; then
@@ -117,18 +162,118 @@ if [ "$1" = "--autoteste" ]; then
     fi
   done
 
+  # O relatorio para em 3 ocorrencias (`head -3`): um arquivo com 200 linhas
+  # sujas nao pode despejar 200 segredos no terminal.
+  : > "$_t"
+  _i=0
+  while [ "$_i" -lt 5 ]; do
+    printf 'linha %s: %s_%s\n' "$_i" "$_sb" "$_z" >> "$_t"
+    _i=$((_i + 1))
+  done
+  _n=$(detectar_segredo "$_t" | wc -l | tr -d ' ')
+  if [ "$_n" != "3" ]; then
+    echo "pre-commit: relatorio nao parou em 3 ocorrencias (veio $_n)" >&2
+    falhou=1
+  fi
+
   rm -f "$_t"
+
+  # -------------------------------------------------------------------------
+  # COBERTURA DO FLUXO, nao so da funcao de deteccao.
+  #
+  # POR QUE: o bypass de nome com espaco (medido em 2026-08-17) passou
+  # despercebido justamente porque o autoteste exercitava `detectar_segredo` e
+  # nunca `git diff --cached`. Detector perfeito com iteracao furada e uma
+  # guarda que nao guarda. Estes casos rodam o hook INTEIRO, num repositorio
+  # descartavel — nunca o do dono.
+  # -------------------------------------------------------------------------
+  case "$0" in
+    /* | [A-Za-z]:*) _self=$0 ;;
+    *) _self="$PWD/$0" ;;
+  esac
+
+  _repo=$(mktemp -d 2>/dev/null) || _repo="${TMPDIR:-/tmp}/pre-commit-autoteste-repo.$$"
+  if ! mkdir -p "$_repo/docs" 2>/dev/null; then
+    echo "pre-commit: nao consegui criar repositorio descartavel em [$_repo]" >&2
+    exit 1
+  fi
+  ( cd "$_repo" && git init -q . ) >/dev/null 2>&1
+
+  # Nome ACENTUADO escrito em ASCII puro no fonte e UTF-8 em disco — a mesma
+  # disciplina de escape Unicode que as migrations deste projeto usam.
+  _ac='nota\303\247ao.md'
+  _acentuado=$(printf "docs/$_ac")
+  _ac_lit=$(printf "$_ac")
+
+  # Caso 1: os dois nomes hostis numa invocacao so. Conferir apenas o exit
+  # NAO discriminaria — um arquivo bloqueando mascara o outro passando —,
+  # entao o teste exige que o RELATORIO cite os dois nomes.
+  printf '%s\n' "token: ${_sb}_${_z}" > "$_repo/docs/nome com espaco.md"
+  printf '%s\n' "token: ${_sb}_${_z}" > "$_repo/$_acentuado"
+  ( cd "$_repo" && git add -- 'docs/nome com espaco.md' "$_acentuado" ) >/dev/null 2>&1
+  _ec=0
+  _out=$( cd "$_repo" && sh "$_self" 2>&1 ) || _ec=$?
+  [ "$_ec" = "1" ] || {
+    echo "pre-commit: FLUXO nao bloqueou segredo em nome hostil (exit=$_ec)" >&2; falhou=1; }
+  case "$_out" in
+    *"nome com espaco"*) : ;;
+    *) echo "pre-commit: FLUXO pulou o nome com espaco" >&2; falhou=1 ;;
+  esac
+  case "$_out" in
+    *"$_ac_lit"*) : ;;
+    *) echo "pre-commit: FLUXO pulou o nome acentuado" >&2; falhou=1 ;;
+  esac
+
+  # Caso 2: o mesmo nome hostil, limpo, tem de PASSAR. Guarda que fecha demais
+  # e desligada pelo dono no primeiro commit legitimo travado.
+  ( cd "$_repo" && git rm -rq --cached . ) >/dev/null 2>&1
+  rm -f "$_repo"/docs/* 2>/dev/null
+  printf 'nota comum, sem segredo nenhum\n' > "$_repo/docs/nome com espaco.md"
+  ( cd "$_repo" && git add -- 'docs/nome com espaco.md' ) >/dev/null 2>&1
+  _ec=0
+  ( cd "$_repo" && sh "$_self" ) >/dev/null 2>&1 || _ec=$?
+  [ "$_ec" = "0" ] || {
+    echo "pre-commit: FLUXO barrou arquivo LIMPO de nome com espaco (exit=$_ec)" >&2; falhou=1; }
+
+  rm -rf "$_repo"
+
+  # A peneira de caractere de controle nao da para exercitar com arquivo de
+  # verdade: o Windows nao deixa criar nome com quebra de linha. Entao ela e
+  # alimentada com a lista sintetica, na MESMA funcao que o fluxo chama.
+  if ! printf 'docs/a.md\0docs/b\nc.md\0' | _nome_com_controle; then
+    echo "pre-commit: peneira de controle deixou passar quebra de linha no nome" >&2
+    falhou=1
+  fi
+  if printf 'docs/a.md\0docs/nome com espaco.md\0' | _nome_com_controle; then
+    echo "pre-commit: peneira de controle acusou nome comum" >&2
+    falhou=1
+  fi
+
   exit $falhou
 fi
 
-encontrados=""
-for arq in $(git diff --cached --name-only --diff-filter=ACM); do
-  [ -f "$arq" ] || continue
-  achado=$(git show ":$arq" 2>/dev/null | _varrer_segredo)
-  if [ -n "$achado" ]; then
-    encontrados="$encontrados\n  $arq:\n$(echo "$achado" | sed 's/^/    linha /' | cut -c1-90)"
-  fi
-done
+# Fail-closed: nome com caractere de controle bloqueia e explica, em vez de
+# ser varrido errado. Ver `_nome_com_controle`.
+if git diff --cached --name-only --diff-filter=ACM -z | _nome_com_controle; then
+  echo ""
+  echo "[pre-commit] NOME DE ARQUIVO COM CARACTERE DE CONTROLE — commit bloqueado."
+  echo ""
+  echo "  A varredura de segredo nao percorre essa lista com seguranca."
+  echo "  Renomeie o arquivo (sem quebra de linha nem tab no nome)."
+  echo ""
+  exit 1
+fi
+
+# O `while` roda em subshell (esta num pipeline), entao a acumulacao sai por
+# stdout e e capturada aqui — variavel atribuida la dentro se perderia.
+encontrados=$(
+  _arquivos_em_stage | while IFS= read -r arq; do
+    [ -f "$arq" ] || continue
+    achado=$(git show ":$arq" 2>/dev/null | _varrer_segredo)
+    [ -n "$achado" ] || continue
+    printf "\\\\n  %s:\\\\n%s" "$arq" "$(echo "$achado" | sed 's/^/    linha /' | cut -c1-90)"
+  done
+)
 
 if [ -n "$encontrados" ]; then
   echo ""
@@ -154,32 +299,32 @@ fi
 # Pular num caso legitimo: git commit --no-verify
 # ---------------------------------------------------------------------------
 
-violacoes=""
-
-# (A) lib/ e a unica porta para o backend.
-#     Tela que importa supabase-js direto contorna services, hooks, tipos e a
-#     disciplina toda de query. Ja aconteceu uma vez (fix da politica de senha).
-for arq in $(git diff --cached --name-only --diff-filter=ACM | grep '^app/src/' | grep -v '^app/src/lib/'); do
-  [ -f "$arq" ] || continue
-  if git show ":$arq" 2>/dev/null | grep -qE "(from|require\()[[:space:]]*['\"]@supabase/supabase-js['\"]"; then
-    violacoes="$violacoes\n  $arq importa @supabase/supabase-js fora de lib/"
-  fi
-done
-
-# (B) Nenhum teste cria usuario real em producao.
-#     Um signUp de verdade dispara handle_new_user() e escreve em perfis,
-#     categorias, contas e espacos do banco REAL. Se o teste chama .signUp(),
-#     tem de interceptar a rota.
-for arq in $(git diff --cached --name-only --diff-filter=ACM | grep '^app/tests/'); do
-  [ -f "$arq" ] || continue
-  conteudo=$(git show ":$arq" 2>/dev/null)
-  chama=$(printf '%s' "$conteudo" | grep -nE '\.signUp[[:space:]]*\(' | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | head -1)
-  if [ -n "$chama" ]; then
-    if ! printf '%s' "$conteudo" | grep -q 'auth/v1/signup'; then
-      violacoes="$violacoes\n  $arq chama .signUp() sem interceptar '**/auth/v1/signup'"
+violacoes=$(
+  # (A) lib/ e a unica porta para o backend.
+  #     Tela que importa supabase-js direto contorna services, hooks, tipos e a
+  #     disciplina toda de query. Ja aconteceu uma vez (fix da politica de senha).
+  _arquivos_em_stage | grep '^app/src/' | grep -v '^app/src/lib/' | while IFS= read -r arq; do
+    [ -f "$arq" ] || continue
+    if git show ":$arq" 2>/dev/null | grep -qE "(from|require\()[[:space:]]*['\"]@supabase/supabase-js['\"]"; then
+      printf "\\\\n  %s importa @supabase/supabase-js fora de lib/" "$arq"
     fi
-  fi
-done
+  done
+
+  # (B) Nenhum teste cria usuario real em producao.
+  #     Um signUp de verdade dispara handle_new_user() e escreve em perfis,
+  #     categorias, contas e espacos do banco REAL. Se o teste chama .signUp(),
+  #     tem de interceptar a rota.
+  _arquivos_em_stage | grep '^app/tests/' | while IFS= read -r arq; do
+    [ -f "$arq" ] || continue
+    conteudo=$(git show ":$arq" 2>/dev/null)
+    chama=$(printf '%s' "$conteudo" | grep -nE '\.signUp[[:space:]]*\(' | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | head -1)
+    if [ -n "$chama" ]; then
+      if ! printf '%s' "$conteudo" | grep -q 'auth/v1/signup'; then
+        printf "\\\\n  %s chama .signUp() sem interceptar '**/auth/v1/signup'" "$arq"
+      fi
+    fi
+  done
+)
 
 if [ -n "$violacoes" ]; then
   echo ""
