@@ -12,6 +12,15 @@
 #
 # NÃO bloqueia a compactação: apenas injeta contexto. Bloquear seria pior que o
 # problema (travaria a sessão quando ela está cheia, que é o pior momento).
+#
+# Usa raiz_do_repo em vez de $CLAUDE_PROJECT_DIR de forma PREVENTIVA: hoje
+# nada depois do cd depende do cwd (o caminho do vault é absoluto por $HOME),
+# então um $CLAUDE_PROJECT_DIR poluído apontando pra um diretório EXISTENTE
+# não muda a saída deste hook — medido em 2026-08-17. Mas um valor apontando
+# pra diretório INEXISTENTE derrubava o "cd" antigo e calava o hook (mesma
+# forma do defeito do sessao-inicio.sh, só que sem log de commit errado pra
+# denunciar). A troca fecha essa janela e evita que a próxima pessoa que
+# acrescente algo dependente do cwd herde o defeito sem saber.
 
 if [ "$1" = "--autoteste" ]; then
   _r=$(printf '{}' | sh "$0")
@@ -19,10 +28,21 @@ if [ "$1" = "--autoteste" ]; then
     *'"additionalContext"'*) : ;;
     *) echo "antes-de-compactar: nao produziu contexto" >&2; exit 1 ;;
   esac
+  # O CLAUDE_PROJECT_DIR nao pode influenciar o resultado. Um diretorio
+  # inexistente e o caso que DE FATO discrimina cd vs raiz_do_repo (o "cd"
+  # antigo falhava e calava o hook; um diretorio existente mas errado nao
+  # discrimina, porque nada aqui depende do cwd).
+  _r=$(CLAUDE_PROJECT_DIR=/proposital/nao/existe sh "$0")
+  case "$_r" in
+    *'"additionalContext"'*) : ;;
+    *) echo "antes-de-compactar: CLAUDE_PROJECT_DIR alterou o resultado" >&2; exit 1 ;;
+  esac
   exit 0
 fi
 
-cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || exit 0
+. "$HOME/.claude/hooks/raiz.sh"
+_raiz=$(raiz_do_repo) || exit 0
+cd "$_raiz" || exit 0
 
 vault="$HOME/Documents/Obsidian-MeusGastos/Sessoes"
 hoje=$(date +%Y-%m-%d)
