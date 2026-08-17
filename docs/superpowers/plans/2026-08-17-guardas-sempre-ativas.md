@@ -973,6 +973,76 @@ falha silenciosa desta fase, de novo.
 `--autoteste`. Sem isso ela continua executando script de repositório
 desconhecido no `SessionStart`, que é o pior caso: antes do primeiro tool call.
 
+- [ ] **Step 3c: Normalizar o cabeçalho — e travar o CRLF por teste**
+
+Acrescentado depois da Task 4, com medição. Estado real da árvore de trabalho
+hoje: os quatro `.claude/hooks/*.sh` do Volt e os `.githooks/{post-commit,
+post-checkout}` estão em **CRLF**. O `.gitattributes` da Task 3 garante LF em
+toda restauração futura, mas **não reescreve o que já está no disco**.
+
+Consequência para você: `sed -n 's/^# GUARDA:[[:space:]]*//p'` devolve
+`critico\r`. Se a comparação for `[ "$crit" = "critico" ]`, ela **falha** — e uma
+guarda crítica é classificada como **normal**, em silêncio. O portão da Task 6
+então não barra nada, e a vistoria reporta tudo verde.
+
+⚠️ **O despachante hoje escapa disso por acidente**, não por desenho: o
+`_aparar()` dele foi escrito para espaço sobrando e usa `[[:space:]]`, que em
+POSIX inclui `\r`. Verificado ao vivo — o `guarda-oraculo` dispara normalmente
+com os arquivos em CRLF. Mas nenhum teste cobre `\r`, então a propriedade não
+está travada e o próximo editor pode trocar por `tr -d ' '` sem saber.
+
+Requisitos:
+- a vistoria normaliza os cabeçalhos que lê com a **mesma** regra do despachante;
+- **acrescente um caso de CRLF** ao `tests/caso-despachante.sh` (uma guarda de
+  mentira com terminadores CRLF, que deve ser despachada normalmente) — hoje ele
+  passa por coincidência e nada o trava;
+- e um caso equivalente para a leitura de `# GUARDA:` da vistoria, provando que
+  `critico\r` continua sendo classificado como crítico.
+
+Prove por mutação: troque a normalização por uma que não lide com `\r`, veja
+esses casos ficarem vermelhos, desfaça.
+
+- [ ] **Step 3d: O CUSTO — decisão de desenho, com número medido**
+
+Acrescentado depois da Task 4. A revisão dela **mediu** o custo de rodar
+`--autoteste`, no Windows, com `sh -c 'exit 0'` = 103 ms como linha de base:
+
+| guarda | tempo |
+|---|---|
+| `guarda-oraculo` | 2850 ms |
+| `guarda-git` | 1456 ms |
+| `sessao-inicio` | 1044 ms |
+| `antes-de-compactar` | 2649 ms |
+| `pre-commit` | 1665 ms |
+| `gate-frontend-design` | 2478 ms |
+| **agregado** | **≈ 10,5 s por `SessionStart`** |
+
+Dez segundos e meio antes de a primeira pergunta ser respondida, em **toda**
+sessão. Isso não é detalhe: é a diferença entre uma vistoria que o dono mantém e
+uma que ele desliga.
+
+**Esta é uma decisão de desenho que o implementador NÃO deve tomar sozinho — leve
+ao controlador.** As opções e as tensões, para a conversa não recomeçar do zero:
+
+- **Cache por hash do script.** Rerroda só quando a guarda muda. Barato e
+  óbvio — mas **inseguro sozinho**: nesta sessão as guardas quebraram por
+  AMBIENTE, não por conteúdo (`node` ausente, `mktemp` ausente,
+  `core.hooksPath` errado). Conteúdo idêntico com ambiente quebrado daria verde
+  falso, que é a doença que a vistoria existe para curar.
+- **Cache com prazo** (rerrodar no máximo 1× por período). Mantém detecção de
+  quebra de ambiente, com atraso limitado e conhecido.
+- **Crítica sempre, normal com cache.** As três críticas são as que importam;
+  ainda custa ~6 s.
+- **Paralelizar.** Reduz para o tempo da mais lenta (~2,9 s) sem perder
+  detecção. Mais complexo em `sh` puro, e a ordem do relatório deixa de ser
+  determinística.
+- **Assíncrono** (`async: true` no registro). Não bloqueia o início da sessão —
+  mas o portão da Task 6 pode ler veredito ausente na primeira chamada de
+  ferramenta, o que precisa de tratamento explícito.
+
+Registre a escolha e a razão no cabeçalho do `vistoria.sh`, e **meça de novo
+depois** — o número acima é de teste, o real aparece no disparo ao vivo da T7.
+
 - [ ] **Step 4: Escrever o `vistoria.sh`**
 
 Estrutura obrigatória, nesta ordem:
