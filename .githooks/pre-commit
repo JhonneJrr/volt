@@ -1,4 +1,7 @@
 #!/bin/sh
+# GUARDA: critico
+# EVENTO: nenhum
+#
 # pre-commit — trava commit que quebraria a produção.
 #
 # Por que existe: o push é auto-deploy na Vercel. Antes, o CI só reprovava
@@ -9,6 +12,10 @@
 # de rodar build. Só roda quando `app/` foi tocado.
 #
 # Para pular num caso legítimo (ex.: commit de WIP): git commit --no-verify
+#
+# `EVENTO: nenhum` porque esta guarda é do git, não do Claude Code: ela nunca
+# é despachada por evento de sessão. O cabeçalho existe para a vistoria de
+# `SessionStart` saber que ela é `critico` e rodar o `--autoteste` abaixo.
 
 
 # ---------------------------------------------------------------------------
@@ -23,12 +30,101 @@
 # Para pular num caso legitimo: git commit --no-verify
 # ---------------------------------------------------------------------------
 
+# O padrao vive numa variavel unica para que o fluxo de commit e o --autoteste
+# exercitem EXATAMENTE a mesma expressao. Se cada um tivesse a sua copia, o
+# autoteste passaria a provar uma expressao que ninguem usa.
+PADRAO_SEGREDO='sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}|postgres\.[a-z0-9]+:[^@[:space:]]{8,}@'
+
+# Varre stdin. Imprime ate 3 ocorrencias com numero de linha, ou nada.
+# O fluxo de commit chama esta forma porque o que ele varre e o conteudo
+# EM STAGE (`git show ":$arq"`), que nao e o arquivo em disco.
+_varrer_segredo() {
+  grep -nEo "$PADRAO_SEGREDO" | head -3
+}
+
+# detectar_segredo <arquivo> — varre um arquivo em disco.
+#
+# CONVENCAO DE RETORNO: 0 = ACHOU segredo, 1 = limpo. E a convencao do proprio
+# `grep`, que e quem faz o trabalho aqui, e a mesma leitura do fluxo abaixo
+# (`if [ -n "$achado" ]` = achou = bloqueia).
+detectar_segredo() {
+  _achado=$(_varrer_segredo < "$1") || _achado=""
+  [ -n "$_achado" ] || return 1
+  printf '%s\n' "$_achado"
+  return 0
+}
+
+if [ "$1" = "--autoteste" ]; then
+  _t=$(mktemp) || { echo "pre-commit: mktemp falhou" >&2; exit 1; }
+  falhou=0
+
+  # ⚠️ AS FIXTURES SAO MONTADAS EM TEMPO DE EXECUCAO, DE PROPOSITO.
+  #
+  # Duas licoes pagas ao escrever este autoteste:
+  #
+  # 1. A primeira versao trazia o valor REAL do token que vazou em 2026-07-25
+  #    e custou abandonar o repositorio. O proprio pre-commit barrou o commit —
+  #    a guarda pegou quem a estava escrevendo. E a melhor prova possivel de
+  #    que ela funciona.
+  #
+  # 2. Trocar por um valor sintetico NAO resolveu: o detector nao distingue
+  #    token falso de real (e nao deve mesmo), entao ele barrou de novo. Aqui
+  #    esta o problema de fundo: este autoteste precisa de strings que ACIONEM
+  #    o detector, e ele mora dentro do arquivo que o detector varre. O
+  #    pre-commit bloquearia a si mesmo.
+  #
+  # Por isso o literal nunca aparece no arquivo: ele e composto em tempo de
+  # execucao. O detector nao casa com o codigo-fonte, e casa com a string que
+  # existe so na memoria, durante o autoteste.
+  #
+  # 🚫 NUNCA resolva isto com `--no-verify` nem isentando este arquivo da
+  # varredura. As duas saidas desarmam a unica guarda que separa este projeto
+  # do incidente de 2026-07-25.
+  _sb='sbp'; _vcp='vcp'; _gh='ghp'; _gp1='github'; _gp2='_pat_'
+  _jwt='eyJ'; _pg='postgres'
+  _cabeca='-----BEGIN'; _corpo='RSA PRIVATE KEY-----'
+  _z='0000000000000000000000000000000000000000'   # 40 caracteres
+
+  # Cada um destes DEVE ser detectado — um por padrao da expressao.
+  for _s in \
+    "const t = \"${_sb}_${_z}\"" \
+    "VERCEL_TOKEN=${_vcp}_${_z}" \
+    "GITHUB_TOKEN=${_gh}_${_z}" \
+    "PAT=${_gp1}${_gp2}${_z}${_z}" \
+    "${_cabeca} ${_corpo}" \
+    "Authorization: Bearer ${_jwt}${_z}.${_z}.${_z}" \
+    "psql ${_pg}.abcdefgh:senhasenha@aws-1-sa-east-1.pooler.supabase.com"
+  do
+    printf '%s\n' "$_s" > "$_t"
+    if ! detectar_segredo "$_t" >/dev/null 2>&1; then
+      echo "pre-commit: NAO detectou [$_s]" >&2
+      falhou=1
+    fi
+  done
+
+  # E nenhum destes pode ser detectado — falso positivo derruba commit
+  # legitimo, e guarda que grita a toa acaba desligada.
+  for _s in \
+    'const nome = "supabase_publico";' \
+    'curl -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" https://api' \
+    "${_cabeca} CERTIFICATE-----" \
+    "${_gh}_curtoDemaisParaSerToken"
+  do
+    printf '%s\n' "$_s" > "$_t"
+    if detectar_segredo "$_t" >/dev/null 2>&1; then
+      echo "pre-commit: falso positivo em [$_s]" >&2
+      falhou=1
+    fi
+  done
+
+  rm -f "$_t"
+  exit $falhou
+fi
+
 encontrados=""
 for arq in $(git diff --cached --name-only --diff-filter=ACM); do
   [ -f "$arq" ] || continue
-  achado=$(git show ":$arq" 2>/dev/null | grep -nEo \
-    'sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}|postgres\.[a-z0-9]+:[^@[:space:]]{8,}@' \
-    | head -3)
+  achado=$(git show ":$arq" 2>/dev/null | _varrer_segredo)
   if [ -n "$achado" ]; then
     encontrados="$encontrados\n  $arq:\n$(echo "$achado" | sed 's/^/    linha /' | cut -c1-90)"
   fi
