@@ -98,7 +98,7 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
  * trocá-la seria pedir um gesto inútil e prendê-la num laço (achado N1).
  *
  * `/compartilhar` fica de fora do gate de ONBOARDING (ver o comentário mais
- * abaixo). No gate de SENHA ela fica de fora de UM ramo só:
+ * abaixo). No gate de SENHA a isenção é ESTREITA — só o caso TRANSITÓRIO:
  *   · marca CONFIRMADA (`senhaProvisoria: true`) → redireciona `/compartilhar`
  *     como qualquer outra rota, e o payload que o service worker guardou se
  *     perde. Deliberado: a senha provisória é sempre de uma conta ACABADA de
@@ -106,22 +106,31 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
  *     Target exige um PWA já instalado e registrado — coincidir os dois no
  *     mesmo instante é desprezível. Não vale a exceção extra que o onboarding
  *     precisou (ali o custo de perder o payload é diário, não raríssimo).
- *   · NÃO CONFIRMADO → NÃO redireciona `/compartilhar`, porque ali o custo é
- *     certo (um boleto real, já capturado, descartado para sempre) contra um
- *     palpite sobre uma conta que provavelmente nem tem senha provisória.
+ *   · leitura FALHOU (`erroPerfilAcesso`) → NÃO redireciona. O custo de barrar
+ *     é certo (um boleto real, já capturado, descartado para sempre) contra um
+ *     palpite sobre uma conta que provavelmente nem tem senha provisória — e a
+ *     próxima leitura pode dar certo, então a incerteza tende a passar sozinha.
+ *   · linha AUSENTE sob RLS, ou enum de `tipo_conta` DESCONHECIDO → redireciona
+ *     (achado 3, rodada 3). Também são "não confirmei", mas NÃO são
+ *     transitórios: um enum novo no banco isentaria uma classe inteira de
+ *     contas, permanentemente, até este cliente ser atualizado. Isentar isso
+ *     seria deixar um caminho de escrita aberto de forma estável, repetível
+ *     digitando a URL — coisa diferente de uma janela de instabilidade.
  *
- * ⚠️ O QUE ESSA EXCEÇÃO DEIXA PASSAR — dito com precisão, porque "adiamento de
- * uma navegação" subestima o caso (achado 4, rodada 2): entre o adiamento cabe
- * uma ESCRITA. `CompartilharPage` chama `criar.mutate(...)` e GRAVA uma
- * transação. Ou seja, alguém com senha provisória cuja leitura de `perfis`
- * falhe consegue lançar um gasto antes de trocar a senha. E não há rede
- * embaixo: **nenhuma policy usa `senha_provisoria`** — a 0026 só cria a coluna
- * e o gatilho que a limpa, e nada no banco consulta essa marca para autorizar
- * coisa alguma. Neste caminho o CLIENTE é a única barreira, e aqui ela está
- * deliberadamente aberta. Trocar isto por fail-closed total é uma linha
- * (remover `&& pathname !== paths.compartilhar`); o que se paga é o boleto
+ * ⚠️ O QUE ESSA EXCEÇÃO DEIXA PASSAR, mesmo estreita — dito com precisão,
+ * porque "adiamento de uma navegação" subestima o caso: entre o adiamento cabe
+ * uma ESCRITA. `CompartilharPage` não exige payload nenhum (sem `shared-text`
+ * /`shared-file` no cache ela abre o `AddGastoDialog` completo assim mesmo), e
+ * `salvar()` chama `criar.mutate(...)`, gravando transação com
+ * `efetivada: true`. Ou seja, alguém com senha provisória cuja leitura de
+ * `perfis` esteja falhando consegue lançar um gasto antes de trocar a senha. E
+ * não há rede embaixo: **nenhuma policy usa `senha_provisoria`** — a 0026 só
+ * cria a coluna e o gatilho que a limpa, e nada no banco consulta essa marca
+ * para autorizar coisa alguma. Neste caminho o CLIENTE é a única barreira, e
+ * aqui ela está deliberadamente aberta enquanto a falha durar. Fechar de vez é
+ * uma linha (remover `isentaCompartilhar`); o que se paga é o boleto
  * descartado. Fixado por teste em `visual/troca-senha.spec.ts`
- * ("/compartilhar"), nos dois ramos.
+ * ("/compartilhar"), nos três ramos.
  *
  * É também o GATE DO ONBOARDING (T7). Ele mora aqui, DEPOIS do gate de MFA, e
  * a decisão vem de `decidirOnboarding` — uma marca deixada pelo cadastro, nunca
@@ -184,8 +193,18 @@ export function ProtectedRoute() {
   // conserto do I2, o sinal de "a leitura não veio confiável" — e as duas
   // colunas vêm da MESMA linha, então não dá para confiar em uma e não na
   // outra. Agora ele rege os DOIS portões.
-  const tipoConta = erroPerfilAcesso ? null : (perfilAcesso?.tipoConta ?? null);
-  const perfilNaoConfirmado = tipoConta === null;
+  // ⚠️ `erroPerfilAcesso` NÃO basta para ignorar `perfilAcesso`: o React Query
+  // MANTÉM o último dado bom em `data` quando um refetch falha. Em erro, então,
+  // `perfilAcesso` pode estar cheio — de dado VELHO, que não diz nada sobre
+  // agora (achado 2, rodada 3). Tudo o que o gate usa sai DESTE ponto único, e
+  // nada abaixo pode voltar a espiar `perfilAcesso` direto.
+  const leituraConfiavel = !erroPerfilAcesso && (perfilAcesso?.tipoConta ?? null) !== null;
+  const tipoConta = leituraConfiavel ? (perfilAcesso?.tipoConta ?? null) : null;
+  // A marca só EXISTE quando a leitura é confiável. Lê-la do cache velho foi
+  // exatamente o que derrubava a unificação: o guard tratava a pessoa como
+  // "tem a marca" enquanto a tela a tratava como "não confirmei".
+  const marcaProvisoria = leituraConfiavel && perfilAcesso?.senhaProvisoria === true;
+  const perfilNaoConfirmado = !leituraConfiavel;
 
   // PORTA — fail-OPEN: sem saber o tipo da conta, não expulsa em porta nenhuma.
   // Correto porque a porta é só MENSAGEM (quem protege é o banco), e expulsar
@@ -199,15 +218,17 @@ export function ProtectedRoute() {
   // lá". É o único mecanismo que cumpre a promessa feita ao admin e não tem
   // backstop no banco (ver o cabeçalho), então no escuro ele fecha.
   //
-  // Com UMA exceção, e SÓ no ramo do NÃO-CONFIRMADO: `/compartilhar`. Com a
-  // marca CONFIRMADA o custo é um payload que quase nunca existe; no escuro o
-  // custo é certo (um boleto real, já capturado pelo service worker, e esta é
-  // a única passagem que o consome) contra um palpite sobre uma conta que
-  // provavelmente nem tem senha provisória. Ver o cabeçalho para o que essa
-  // exceção deixa passar — inclusive uma ESCRITA.
-  const precisaTrocarSenha =
-    (perfilNaoConfirmado && pathname !== paths.compartilhar) ||
-    perfilAcesso?.senhaProvisoria === true;
+  // Com UMA exceção, ESTREITA: `/compartilhar`, e só quando a incerteza é
+  // TRANSITÓRIA (`erroPerfilAcesso` — a leitura falhou e a próxima pode dar
+  // certo). Ver o cabeçalho para o tamanho real do que ela deixa passar.
+  //
+  // Repare que a exceção NÃO acompanha `perfilNaoConfirmado`: linha ausente sob
+  // RLS e enum de `tipo_conta` desconhecido também são "não confirmei", mas não
+  // são transitórios — um enum novo no banco isentaria uma classe inteira de
+  // contas até o cliente ser atualizado, e `/compartilhar` é um caminho de
+  // ESCRITA (achado 3, rodada 3). Esses dois voltam a ser barrados.
+  const isentaCompartilhar = erroPerfilAcesso && pathname === paths.compartilhar;
+  const precisaTrocarSenha = (perfilNaoConfirmado && !isentaCompartilhar) || marcaProvisoria;
   if (precisaTrocarSenha && pathname !== paths.trocarSenha) {
     return <Navigate to={paths.trocarSenha} replace />;
   }
@@ -215,10 +236,25 @@ export function ProtectedRoute() {
   // A marca é lida A CADA RENDER, de propósito: a `OnboardingPage` a apaga no
   // primeiro render dela, e é isso que impede o desvio de se repetir para
   // sempre. Memoizar aqui devolveria a pessoa ao onboarding em toda navegação.
-  // `/compartilhar` fica de fora: sequestrar um boleto compartilhado para o
-  // onboarding perderia o payload guardado pelo service worker.
+  //
+  // TRÊS rotas ficam de fora, e as razões são diferentes:
+  //   · `/onboarding` — é o destino; incluí-la seria o desvio apontando para si.
+  //   · `/compartilhar` — sequestrar um boleto compartilhado para o onboarding
+  //     perderia o payload guardado pelo service worker.
+  //   · `/trocar-senha` — SEM ISTO OS DOIS PORTÕES SE ENGALFINHAM (achado 1,
+  //     rodada 3). Com marca de onboarding fresca E perfil não confirmado, o
+  //     gate de senha (acima) manda para `/trocar-senha`, este manda de volta
+  //     para `/onboarding`, e aquele manda para cá outra vez: laço infinito,
+  //     `document.body` vazio, e — o pior — o "Tentar de novo" da
+  //     `TrocarSenhaPage`, que é a ÚNICA saída manual da incerteza, fica
+  //     inalcançável porque a tela nunca monta. Medido antes do conserto em
+  //     ~1.900 navegações em 6s, sem `pageerror` nenhum para denunciar.
+  //     A precedência certa é esta: primeiro a pessoa recupera o acesso, só
+  //     depois o produto pede dados de cadastro.
   const caminho =
-    pathname === paths.onboarding || pathname === paths.compartilhar
+    pathname === paths.onboarding ||
+    pathname === paths.compartilhar ||
+    pathname === paths.trocarSenha
       ? null
       : decidirOnboarding(lerMarcaOnboarding());
   if (caminho !== null) {

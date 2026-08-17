@@ -386,15 +386,84 @@ test('perfil não confirmado: "Tentar de novo" tira a pessoa do laço quando a l
   expect(rede.trocasDeSenha, 'não deveria ter trocado senha nenhuma no caminho').toHaveLength(0);
 });
 
-// ── `/compartilhar`: os dois ramos do gate de senha, e por que diferem ─────
-// Achado desta rodada: o ramo fail-closed (`isError`, I3) foi escrito para
-// entrar na MESMA condição de `senhaProvisoria` — e isso reprovou três testes
-// de Share Target em `visual/nota-fiscal.spec.ts`, cuja rede de contenção
-// responde 500 a toda REST não mockada (inclusive `perfis`). Não era ruído de
-// mock: era o gate DESCARTANDO um boleto real por causa de uma leitura que
-// falhou. Os dois testes abaixo fixam a assimetria que resolveu isso (ver o
-// cabeçalho de `ProtectedRoute.tsx`): marca CONFIRMADA barra `/compartilhar`;
-// leitura que FALHOU, não.
+// ── Os dois portões não podem se engalfinhar (achado 1, rodada 3) ──────────
+// O gate de ONBOARDING não isentava `/trocar-senha`: com marca de onboarding
+// fresca E perfil não confirmado, o de senha mandava para `/trocar-senha`, o
+// de onboarding mandava de volta para `/onboarding`, e assim por diante —
+// ~1.900 navegações em 6s, `document.body` vazio, e NENHUM `pageerror` para
+// denunciar. Pior: o "Tentar de novo" (a única saída manual da incerteza)
+// ficava inalcançável, porque a tela nunca chegava a montar.
+
+test('marca de onboarding + perfil não confirmado NÃO entram em laço — a saída continua alcançável', async ({
+  page,
+}) => {
+  await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+  await perfilResponde(page, 500, { message: 'erro simulado no teste' });
+
+  // A marca FRESCA (<24h) é o que arma o outro portão. Sem ela o laço não
+  // existe — é a conjunção dos dois que quebrava.
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'volt.onboarding',
+      JSON.stringify({ caminho: 'pessoal', em: Date.now() }),
+    );
+  });
+
+  const caminhos: string[] = [];
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) caminhos.push(new URL(frame.url()).pathname);
+  });
+
+  await page.goto('/gastos');
+
+  // Janela curta e FIXA de propósito: o defeito é uma TAXA (o laço media ~300
+  // navegações por segundo), não um estado final. Sem medir num intervalo, a
+  // única manifestação seria um timeout genérico mais adiante — que é
+  // justamente como ele atravessou duas rodadas sem ser visto.
+  await page.waitForTimeout(1500);
+  expect(
+    caminhos.length,
+    `laço entre /onboarding e /trocar-senha: ${caminhos.length} navegações em 1,5s — ` +
+      `início da sequência: ${caminhos.slice(0, 8).join(' -> ')}`,
+  ).toBeLessThan(20);
+
+  // E o desfecho tem de ser o certo: a tela de recuperação MONTA, com a saída
+  // do achado N1 clicável. No laço, nada disto existia.
+  await expect(page).toHaveURL(/\/trocar-senha$/);
+  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+});
+
+test('marca de onboarding + perfil CONFIRMADO continua indo para o onboarding (o desvio não morreu)', async ({
+  page,
+}) => {
+  await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'volt.onboarding',
+      JSON.stringify({ caminho: 'pessoal', em: Date.now() }),
+    );
+  });
+
+  await page.goto('/gastos', { waitUntil: 'networkidle' });
+
+  // A isenção do achado 1 vale SÓ para `/trocar-senha`. Quem está com o perfil
+  // em ordem continua sendo levado ao onboarding como antes — senão o conserto
+  // do laço teria desligado o desvio inteiro.
+  await expect(page).toHaveURL(/\/onboarding\?caminho=pessoal$/);
+});
+
+// ── `/compartilhar`: os três ramos do gate de senha, e por que diferem ─────
+// Achado da rodada 1: o ramo fail-closed foi escrito para entrar na MESMA
+// condição de `senhaProvisoria` — e isso reprovou três testes de Share Target
+// em `visual/nota-fiscal.spec.ts`, cuja rede de contenção responde 500 a toda
+// REST não mockada (inclusive `perfis`). Não era ruído de mock: era o gate
+// DESCARTANDO um boleto real por causa de uma leitura que falhou.
+//
+// Achado 3 da rodada 3: a isenção é ESTREITA — vale só para a incerteza
+// TRANSITÓRIA (a leitura falhou). Linha ausente sob RLS e enum desconhecido
+// também são "não confirmei", mas são estáveis: isentá-los deixaria um caminho
+// de ESCRITA (`CompartilharPage` grava transação, e nem exige payload) aberto
+// de forma permanente e repetível. Os TRÊS ramos abaixo fixam esse recorte.
 
 /** Semeia o payload do Share Target no cache do SW, como `sw.ts` faria. */
 async function semearCompartilhado(page: Page, texto: string): Promise<void> {
@@ -451,10 +520,97 @@ test('/compartilhar É redirecionado quando a marca de senha provisória está C
   await page.goto('/compartilhar?compartilhado=1', { waitUntil: 'networkidle' });
 
   // Aqui o payload SE PERDE, e é aceito: ver o cabeçalho de
-  // `ProtectedRoute.tsx` para o porquê (convite recém-criado x PWA já
+  // `ProtectedRoute.tsx` para o porquê (conta recém-provisionada x PWA já
   // instalado como Share Target praticamente não coincidem).
   await expect(page).toHaveURL(/\/trocar-senha$/);
   await expect(page.getByRole('heading', { name: 'Crie sua senha' })).toBeVisible();
+});
+
+// Achado 2 da rodada 3: o React Query MANTÉM o último dado bom em `data`
+// quando um refetch falha. Se o guard consultar `senhaProvisoria` nesse estado,
+// ele decide por dado VELHO — a unificação cai, a isenção de `/compartilhar`
+// deixa de valer, e o cabeçalho que promete "leitura falhou → não redireciona"
+// passa a mentir. Este é o único caminho que produz o estado de verdade
+// (cache quente + erro + `/compartilhar`), porque uma carga nova de página
+// começa com cache vazio e nunca tem dado velho.
+test('dado VELHO em cache não derruba a isenção de `/compartilhar` quando a leitura falha', async ({
+  page,
+}) => {
+  const rede = await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+
+  let leituraQuebrada = false;
+  await page.route('**/rest/v1/perfis*', (route: Route) => {
+    if (leituraQuebrada) {
+      return route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'erro simulado no teste' }),
+      });
+    }
+    // Primeira leitura: BOA, e com a marca LIGADA. É este valor que vai ficar
+    // velho no cache e tentar decidir por conta própria lá na frente.
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tipo_conta: 'pessoal', senha_provisoria: true }),
+    });
+  });
+
+  const LINHA_DIGITAVEL = '34191790010104351004791020150008291070026000';
+  await semearCompartilhado(page, LINHA_DIGITAVEL);
+
+  // 1) Entra com a marca CONFIRMADA: cai em `/trocar-senha`, com formulário.
+  await page.goto('/gastos', { waitUntil: 'networkidle' });
+  await expect(page).toHaveURL(/\/trocar-senha$/);
+  await expect(page.getByRole('heading', { name: 'Crie sua senha' })).toBeVisible();
+
+  // 2) A leitura passa a falhar, e a troca de senha força um refetch (o
+  //    `onSuccess` de `useTrocarSenha`). Resultado: `isError` COM `data` antiga
+  //    ainda em memória, dizendo `senha_provisoria: true`.
+  leituraQuebrada = true;
+  await page.getByLabel('Nova senha').fill(SENHA_VALIDA);
+  await page.getByRole('button', { name: /trocar senha/i }).click();
+  expect(rede.trocasDeSenha, 'a troca precisa ter acontecido para forçar o refetch').toHaveLength(1);
+
+  // 3) Espera o estado ALVO assentar — `isError` COM dado velho em memória. É
+  //    o que esta tela mostrando "não foi possível verificar" comprova: ela só
+  //    entra nesse estado por `isError`. Sem esta espera o refetch ainda está
+  //    no ar, a marca antiga ainda vale como FRESCA, e o teste mediria outra
+  //    coisa (medido: sem ela, o guard redireciona por marca confirmada).
+  await expect(page.getByRole('heading', { name: 'Não foi possível verificar sua conta' })).toBeVisible();
+
+  // 4) Navegação DENTRO da SPA (o cache em memória sobrevive; um `goto` o
+  //    zeraria e o dado velho deixaria de existir — por isso não dá para
+  //    reproduzir isto com `page.goto`).
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/compartilhar?compartilhado=1');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+  });
+
+  // A isenção vale: a incerteza é transitória (a leitura FALHOU), e o dado
+  // velho não tem voto. Com o bug, `senhaProvisoria: true` do cache vencia e
+  // o boleto era descartado.
+  await expect(page.getByText('Boleto compartilhado')).toBeVisible();
+  await expect(page.getByText(LINHA_DIGITAVEL)).toBeVisible();
+  await expect(page).toHaveURL(/\/compartilhar/);
+});
+
+test('/compartilhar É barrado quando a incerteza NÃO é transitória (linha ausente sob RLS)', async ({
+  page,
+}) => {
+  await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+  // `[]` = `maybeSingle` sem linha. NÃO é erro, e não passa sozinho: enquanto
+  // o banco responder assim, responderá amanhã também. Isentar isto deixaria
+  // `CompartilharPage` — que GRAVA transação — alcançável de forma estável só
+  // digitando a URL (achado 3, rodada 3).
+  await perfilResponde(page, 200, []);
+  await semearCompartilhado(page, '34191790010104351004791020150008291070026000');
+
+  await page.goto('/compartilhar?compartilhado=1', { waitUntil: 'networkidle' });
+
+  await expect(page).toHaveURL(/\/trocar-senha$/);
+  // E a tela é a honesta: não afirma senha provisória, porque não se sabe.
+  await expect(page.getByRole('heading', { name: 'Não foi possível verificar sua conta' })).toBeVisible();
 });
 
 // ── O ciclo completo: expulsão não prende a aba ─────────────────────────────

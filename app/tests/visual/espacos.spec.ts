@@ -339,6 +339,18 @@ test('a lista de membros vem da RPC — `perfis` não é consultada sobre OUTRA 
   // duas colunas neutras do gate (`tipo_conta`, `senha_provisoria`). O que este
   // teste continua provando: NUNCA sobre o colega, NUNCA uma coluna sensível.
   const chamadasPerfis = rede.rest.filter((url) => url.includes('/rest/v1/perfis'));
+  // NÃO-VACUIDADE, primeiro: o laço abaixo é vazio se `chamadasPerfis` for
+  // vazio, e um teste vazio passa. Isso não é hipotético — o mock de `perfis`
+  // (helper `interceptarPerfilAcesso`) só devolve as chamadas a `rede.rest`
+  // porque recebe `aoChamar`; quem remover esse argumento amanhã apagaria esta
+  // auditoria inteira SEM nenhum teste ficar vermelho. Esta linha é o que
+  // transforma isso numa falha barulhenta.
+  expect(
+    chamadasPerfis.length,
+    'a auditoria de privacidade de `perfis` não viu chamada nenhuma — ou o gate parou de consultar ' +
+      '`perfis`, ou o mock deixou de registrar as chamadas (ver `aoChamar` em `interceptarPerfilAcesso`). ' +
+      'Sem chamadas, as asserções abaixo passam por vacuidade e não protegem mais nada.',
+  ).toBeGreaterThan(0);
   for (const url of chamadasPerfis) {
     expect(url, `perfis consultada fora do próprio id: ${url}`).toContain(`id=eq.${UID}`);
     expect(url, `perfis consultada com coluna sensível: ${url}`).not.toMatch(/cpf|nascimento|nome|email/i);
