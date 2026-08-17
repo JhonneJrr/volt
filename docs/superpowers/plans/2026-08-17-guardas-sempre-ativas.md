@@ -1021,8 +1021,38 @@ Dez segundos e meio antes de a primeira pergunta ser respondida, em **toda**
 sessão. Isso não é detalhe: é a diferença entre uma vistoria que o dono mantém e
 uma que ele desliga.
 
-**Esta é uma decisão de desenho que o implementador NÃO deve tomar sozinho — leve
-ao controlador.** As opções e as tensões, para a conversa não recomeçar do zero:
+### ✅ DECIDIDO em 2026-08-17: PARALELIZAR. Sem cache.
+
+O dono delegou a escolha. A decisão e a razão, para poder ser contestada com base:
+
+**Cache está descartado como solução principal, em qualquer forma.** O motivo é
+medido, não teórico: nesta sessão as guardas quebraram por **ambiente** — `node`
+ausente, `mktemp` ausente, `core.hooksPath` errado — e **não por conteúdo**.
+Qualquer cache com chave no conteúdo do script daria verde falso exatamente nos
+casos que de fato aconteceram. Seria construir o detector com o defeito que ele
+existe para achar, pela terceira vez nesta fase.
+
+**Paralelizar ataca a causa real.** O custo é *spawn de processo no Windows*, não
+trabalho: o tempo de parede cai do somatório para a guarda mais lenta (~2,9 s),
+sem abrir mão de detectar nada. Nenhuma troca de segurança por velocidade.
+
+**Assíncrono fica para depois.** É atraente, mas depende de comportamento do
+harness que NINGUÉM MEDIU: se o `additionalContext` de um hook assíncrono chega
+ou se perde. Presumir comportamento de ferramenta produziu metade dos defeitos
+desta fase. Se um dia for medido, reabre.
+
+⚠️ **CONDIÇÃO OBRIGATÓRIA: meça o ganho real.** Concorrência no Windows não
+escala linearmente — contenção de processo pode comer o ganho. Se paralelizar
+entregar **menos que 2× de melhora**, **PARE e reporte** em vez de aceitar
+complexidade que não paga. O número decide, não a expectativa.
+
+E a ordem do relatório precisa continuar determinística: colete a saída de cada
+guarda em separado e ordene no fim, em vez de deixar a ordem de chegada mandar.
+
+---
+
+As opções e tensões consideradas ficam registradas abaixo, para o caso de a
+decisão precisar ser revisitada:
 
 - **Cache por hash do script.** Rerroda só quando a guarda muda. Barato e
   óbvio — mas **inseguro sozinho**: nesta sessão as guardas quebraram por
