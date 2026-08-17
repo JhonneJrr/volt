@@ -1,2 +1,7 @@
 graphify-out/graph.json merge=graphify
 *.sh text eol=lf
+# Git hooks em .githooks/ nao tem extensao .sh, mas sao scripts POSIX sh
+# igual (pre-commit, post-commit, post-checkout, e qualquer futuro). Cobrir
+# o diretorio inteiro (o LEIA-ME.md junto e inofensivo com eol=lf) evita
+# esquecer um hook novo linha por linha.
+.githooks/* text eol=lf
