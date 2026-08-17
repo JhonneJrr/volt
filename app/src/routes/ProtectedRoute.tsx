@@ -90,14 +90,22 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
  *     falhar e o gate deixasse passar, essa promessa vira mentira em silêncio.
  *
  * `/compartilhar` fica de fora do gate de ONBOARDING (ver o comentário mais
- * abaixo), mas NÃO fica de fora do gate de SENHA PROVISÓRIA — um boleto
- * compartilhado com uma conta de senha ainda provisória é redirecionado para
- * `/trocar-senha` como qualquer outra rota, e o payload que o service worker
- * guardou se perde. Deliberado: a senha provisória é sempre de um convite
- * MUITO recente (`registrar_provisionamento_funcionario`, 0029), e a chance de
- * coincidir com um boleto compartilhado no mesmo instante é desprezível — não
- * vale a exceção extra que o onboarding precisou (ali o UPSIDE de perder o
- * payload é diário, não um evento raríssimo).
+ * abaixo). No gate de SENHA ela fica de fora de UM ramo só — e a assimetria é
+ * a mesma de cima, pelo mesmo motivo (o que se SABE):
+ *   · `senhaProvisoria: true` (marca CONFIRMADA) → redireciona `/compartilhar`
+ *     como qualquer outra rota, e o payload que o service worker guardou se
+ *     perde. Deliberado: a senha provisória é sempre de uma conta ACABADA de
+ *     provisionar (`registrar_provisionamento_funcionario`, 0029) e o Share
+ *     Target exige um PWA já instalado e registrado — coincidir os dois no
+ *     mesmo instante é desprezível. Não vale a exceção extra que o onboarding
+ *     precisou (ali o custo de perder o payload é diário, não raríssimo).
+ *   · `isError` (NADA confirmado) → NÃO redireciona `/compartilhar`. Aqui o
+ *     custo é certo (um boleto real, já capturado, descartado para sempre) e
+ *     o benefício é um palpite sobre uma conta que provavelmente nem tem
+ *     senha provisória. Continua barrada em toda outra rota, e o gate a pega
+ *     na navegação seguinte. Fixado por teste em `visual/troca-senha.spec.ts`
+ *     ("/compartilhar"), e é o que mantém os Share Target de
+ *     `visual/nota-fiscal.spec.ts` verdes.
  *
  * É também o GATE DO ONBOARDING (T7). Ele mora aqui, DEPOIS do gate de MFA, e
  * a decisão vem de `decidirOnboarding` — uma marca deixada pelo cadastro, nunca
@@ -147,11 +155,22 @@ export function ProtectedRoute() {
     mensagemExpulsao.current = mensagemPortaErrada(modo);
     return <PortaErrada mensagem={mensagemExpulsao.current} />;
   }
-  // FAIL-CLOSED: `isError` entra na mesma condição de `senhaProvisoria`
-  // porque, para quem está do lado de fora do gate, "não consegui confirmar
-  // que a senha já foi trocada" e "a senha ainda é provisória" pedem a MESMA
-  // resposta seja lá qual for a causa do erro.
-  if ((erroPerfilAcesso || perfilAcesso?.senhaProvisoria) && pathname !== paths.trocarSenha) {
+  // FAIL-CLOSED: não conseguir LER `perfis` barra o app do mesmo jeito que
+  // `senhaProvisoria: true` — o gate de senha é o único mecanismo que cumpre a
+  // promessa feita ao admin, e não tem backstop no banco (ver o cabeçalho).
+  //
+  // Com UMA exceção, e SÓ no ramo do erro: `/compartilhar`. O que separa os
+  // dois ramos é o que se SABE. Com `senhaProvisoria: true` a marca está lá, e
+  // barrar `/compartilhar` custa um payload que quase nunca existe (ver o
+  // cabeçalho). Com `isError` não se sabe NADA sobre esta conta — é uma falha
+  // de leitura que atinge qualquer usuário a qualquer momento, e barrar aqui
+  // troca um payload REAL E JÁ CAPTURADO por um palpite: o service worker
+  // guardou o boleto no cache e esta é a única passagem que o consome, então
+  // redirecionar o descarta para sempre. A pessoa continua barrada em TODA
+  // outra rota e cai no gate assim que `CompartilharPage` navegar adiante —
+  // é o adiamento de uma navegação, não uma isenção.
+  const senhaNaoConfirmada = erroPerfilAcesso && pathname !== paths.compartilhar;
+  if ((senhaNaoConfirmada || perfilAcesso?.senhaProvisoria) && pathname !== paths.trocarSenha) {
     return <Navigate to={paths.trocarSenha} replace />;
   }
 

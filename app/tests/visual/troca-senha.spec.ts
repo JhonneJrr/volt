@@ -319,6 +319,77 @@ test('erro ao ler o perfil manda para /trocar-senha (fail-closed — é o único
   await expect(page.getByRole('heading', { name: 'Crie sua senha' })).toBeVisible();
 });
 
+// ── `/compartilhar`: os dois ramos do gate de senha, e por que diferem ─────
+// Achado desta rodada: o ramo fail-closed (`isError`, I3) foi escrito para
+// entrar na MESMA condição de `senhaProvisoria` — e isso reprovou três testes
+// de Share Target em `visual/nota-fiscal.spec.ts`, cuja rede de contenção
+// responde 500 a toda REST não mockada (inclusive `perfis`). Não era ruído de
+// mock: era o gate DESCARTANDO um boleto real por causa de uma leitura que
+// falhou. Os dois testes abaixo fixam a assimetria que resolveu isso (ver o
+// cabeçalho de `ProtectedRoute.tsx`): marca CONFIRMADA barra `/compartilhar`;
+// leitura que FALHOU, não.
+
+/** Semeia o payload do Share Target no cache do SW, como `sw.ts` faria. */
+async function semearCompartilhado(page: Page, texto: string): Promise<void> {
+  // Documento público same-origin só para popular o Cache Storage antes de
+  // `CompartilharPage` montar (mesmo truque de `visual/nota-fiscal.spec.ts`).
+  await page.goto('/login');
+  await page.evaluate(async (t) => {
+    const cache = await caches.open('share-target-v1');
+    await cache.put('shared-text', new Response(t));
+  }, texto);
+}
+
+test('/compartilhar NÃO é sequestrado quando a leitura de `perfis` falha — o boleto já capturado sobrevive', async ({
+  page,
+}) => {
+  await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+  // A leitura INTEIRA falha (`isError`), como na rede de contenção de
+  // `nota-fiscal.spec.ts` — o cenário que motivou a exceção.
+  await page.route('**/rest/v1/perfis*', (route: Route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'erro simulado no teste' }),
+    }),
+  );
+
+  const LINHA_DIGITAVEL = '34191790010104351004791020150008291070026000';
+  await semearCompartilhado(page, LINHA_DIGITAVEL);
+
+  const caminhos: string[] = [];
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) caminhos.push(new URL(frame.url()).pathname);
+  });
+
+  await page.goto('/compartilhar?compartilhado=1', { waitUntil: 'networkidle' });
+
+  // A tela montou de verdade E o payload chegou nela. A ordem importa: a
+  // asserção de CONTEÚDO vem primeiro porque é ela que discrimina — medido na
+  // mutação (exceção removida do guard), `toHaveURL(/compartilhar/)` chega a
+  // passar na janela antes de o redirect assentar, e só o conteúdo acusa a
+  // perda. O que estava em risco era o boleto, não a URL.
+  await expect(page.getByText('Boleto compartilhado')).toBeVisible();
+  await expect(page.getByText(LINHA_DIGITAVEL)).toBeVisible();
+  await expect(page).toHaveURL(/\/compartilhar/);
+  expect(caminhos, `sequência de navegação: ${caminhos.join(' -> ')}`).not.toContain('/trocar-senha');
+});
+
+test('/compartilhar É redirecionado quando a marca de senha provisória está CONFIRMADA (deliberado)', async ({
+  page,
+}) => {
+  await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: true });
+  await semearCompartilhado(page, '34191790010104351004791020150008291070026000');
+
+  await page.goto('/compartilhar?compartilhado=1', { waitUntil: 'networkidle' });
+
+  // Aqui o payload SE PERDE, e é aceito: ver o cabeçalho de
+  // `ProtectedRoute.tsx` para o porquê (convite recém-criado x PWA já
+  // instalado como Share Target praticamente não coincidem).
+  await expect(page).toHaveURL(/\/trocar-senha$/);
+  await expect(page.getByRole('heading', { name: 'Crie sua senha' })).toBeVisible();
+});
+
 // ── O ciclo completo: expulsão não prende a aba ─────────────────────────────
 // Achado da revisão (Cobertura 1, rodada de correção 1): a trava que impede a
 // mensagem de ser atropelada (`mensagemExpulsao`, um `useRef` em

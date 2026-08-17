@@ -554,6 +554,21 @@ async function prepararCompartilhado(
   );
   await interceptarRest(page, 'categorias', mock.categoriasMock);
   await interceptarRest(page, 'contas', mock.contasMock);
+  // `perfis`: o gate da porta/senha provisória (Task 8) o consulta em TODA
+  // rota atrás do `ProtectedRoute`, e o guard segura o render enquanto a
+  // leitura não resolve. Sem este mock, a consulta cai na rede de contenção
+  // acima (500) e ainda tenta de novo (`retry: 1`), atrasando o mount de
+  // `CompartilharPage` o bastante para desarrumar a ordem que estes testes
+  // medem. Em produção a leitura resolve como qualquer outra query — este
+  // mock é o que reproduz esse caso, não uma conveniência. Objeto (não
+  // array): `obterPerfilAcesso` usa `.maybeSingle()`.
+  await page.route('**/rest/v1/perfis*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tipo_conta: 'pessoal', senha_provisoria: false }),
+    }),
+  );
 
   await page.evaluate(
     async ({ storageKey, session, payload }) => {

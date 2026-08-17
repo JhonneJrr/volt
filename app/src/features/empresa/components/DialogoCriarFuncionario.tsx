@@ -228,15 +228,23 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
               para reproduzir o aviso laranja do mockup sem inventar um token
               novo fora do escopo desta task.
 
-              "obrigada a trocar" é uma promessa de SEGURANÇA que o CLIENTE
-              ainda não cumpre — o gate da troca obrigatória é a Task 8, que
-              ainda não foi escrita (achado da revisão da T7, Importante 2).
-              Mantida aqui de propósito (é verdade no BANCO, ver
-              `perfis.senha_provisoria`/migration 0026) e amarrada a um
-              tripwire vermelho — `app/tests/promessa-troca-senha.spec.ts` —
-              que só fica verde quando a T8 registrar o gate em `paths.ts`.
-              NÃO apague esta frase sem também resolver (ou apagar) o
-              tripwire: é para isso que ele existe. */}
+              "obrigada a trocar" é uma promessa de SEGURANÇA, e hoje ela é
+              CUMPRIDA nos dois lados: no BANCO (`perfis.senha_provisoria`,
+              migration 0026 — a marca só cai por gatilho, quando o hash da
+              senha muda de verdade) e no CLIENTE (Task 8 —
+              `routes/ProtectedRoute.tsx` barra o app inteiro até a troca, e
+              `features/auth/pages/TrocarSenhaPage.tsx` é a única tela que ele
+              deixa passar). Era uma promessa só de banco quando a T7 escreveu
+              esta frase (achado da revisão da T7, Importante 2); a T8 fechou o
+              lado do cliente.
+
+              A frase continua amarrada ao mecanismo pelo tripwire
+              `app/tests/promessa-troca-senha.spec.ts`, HOJE VERDE: enquanto o
+              texto existir aqui, `paths.trocarSenha` precisa existir. Ele não
+              está mais esperando nada — está montado para o FUTURO, e acende
+              sozinho se a rota do gate for renomeada ou removida sem que esta
+              frase saia junto. NÃO apague esta frase sem também resolver (ou
+              apagar) o tripwire: é para isso que ele existe. */}
           <div className="border-l-[3px] border-amber-500 bg-amber-50 px-3.5 py-2.5 text-sm leading-relaxed text-amber-900 dark:border-amber-400 dark:bg-amber-500/10 dark:text-amber-200">
             <strong>Anote agora.</strong> Esta senha não é mostrada de novo e não vai por e-mail —
             entregue a {primeiroNome} pessoalmente ou por mensagem. No primeiro acesso, ela é
