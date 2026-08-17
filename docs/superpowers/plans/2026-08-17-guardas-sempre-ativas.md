@@ -954,6 +954,25 @@ exit $falhas
 Run: `sh ~/.claude/hooks/tests/rodar.sh`
 Esperado: `caso-vistoria.sh` falha — `vistoria.sh` não existe.
 
+- [ ] **Step 3b: O aviso de raiz não autorizada mora AQUI, não no despachante**
+
+Acrescentado depois da Task 2b. O implementador dela levantou a tensão e estava
+certo: o spec promete "aviso dizendo que há guardas encontradas e não
+autorizadas", mas o despachante roda **a cada chamada de ferramenta** — um aviso
+ali viraria ruído em todo Edit, Write e Bash. A vistoria roda **uma vez**, no
+`SessionStart`. É o lugar certo.
+
+Requisito: quando a raiz atual **não** é confiável mas existe
+`<raiz>/.claude/hooks/` com pelo menos um `.sh`, a vistoria relata — dizendo
+quantas guardas foram encontradas, que nenhuma será executada, e a linha exata
+a acrescentar em `~/.claude/raizes-confiaveis` para autorizar. Sem isso, abrir
+um projeto novo dá silêncio indistinguível de "não há guardas aqui" — que é a
+falha silenciosa desta fase, de novo.
+
+⚠️ A vistoria **também** consulta `raiz_confiavel` antes de rodar qualquer
+`--autoteste`. Sem isso ela continua executando script de repositório
+desconhecido no `SessionStart`, que é o pior caso: antes do primeiro tool call.
+
 - [ ] **Step 4: Escrever o `vistoria.sh`**
 
 Estrutura obrigatória, nesta ordem:
