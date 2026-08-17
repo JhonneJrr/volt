@@ -33,25 +33,39 @@
 # O padrao vive numa variavel unica para que o fluxo de commit e o --autoteste
 # exercitem EXATAMENTE a mesma expressao. Se cada um tivesse a sua copia, o
 # autoteste passaria a provar uma expressao que ninguem usa.
-# O `[^@[:space:]$<]` no PRIMEIRO caractere da senha nao e capricho: sem ele a
-# guarda acusava a linha de conexao que o proprio CLAUDE.md manda escrever —
-# `postgres.<ref>:$SUPABASE_ACCESS_TOKEN@aws-1-sa-east-1.pooler...`, e tambem
-# `${PGPASSWORD}` e `<sua-senha-aqui>`. Guarda que bloqueia o texto SANCIONADO
-# ensina o dono a usar `--no-verify`, e ai ela morre sem ninguem desligar. E a
-# forma mais provavel de esta protecao acabar.
+PADRAO_SEGREDO='sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}|postgres\.[a-z0-9]+:[^@[:space:]]{8,}@'
+
+# PRE-FILTRO DE PLACEHOLDER — apaga a FORMA COMPLETA da variavel antes de varrer.
 #
-# O afrouxamento e do tamanho de um caractere, de proposito: so escapa senha que
-# COMECE com `$` ou `<` (as tres formas de placeholder comecam assim). Senha real
-# com `$` no MEIO continua sendo pega, porque so a primeira posicao e restrita.
-# NAO cobre `%VAR%` do estilo Windows — este projeto documenta `$VAR`.
-PADRAO_SEGREDO='sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}|postgres\.[a-z0-9]+:[^@[:space:]$<][^@[:space:]]{7,}@'
+# POR QUE EXISTE: a guarda acusava a linha de conexao que o proprio CLAUDE.md
+# manda escrever — `postgres.<ref>:$SUPABASE_ACCESS_TOKEN@aws-1-sa-east-1...` —
+# e tambem `${PGPASSWORD}` e `<sua-senha-aqui>`. Guarda que bloqueia o texto
+# SANCIONADO ensina o dono a usar `--no-verify`, e ai ela morre sem ninguem
+# desligar. Era a forma mais provavel de esta protecao acabar.
+#
+# POR QUE ASSIM, E NAO RESTRINGINDO O 1o CARACTERE DA SENHA (como na rodada 2):
+# medido. Restringir o primeiro caractere abria buraco em tudo que COMECA com
+# `$` ou `<` — inclusive **hash bcrypt** (`$2b$10$...`), que e forma real de
+# credencial, e `$ecretPassword123`, que e senha comum. Apagar a forma COMPLETA
+# mata os mesmos 3 falsos positivos, mantem `{8,}` estrito, e ainda PEGA esses 3
+# que escapavam. O residuo e so uma senha que SEJA, inteira, uma variavel em
+# maiuscula — buraco muito mais estreito, e declarado.
+#
+# O `sed` nao apaga LINHA nenhuma, so trechos: o numero de linha do `grep -n`
+# continua sendo o do arquivo original. A ocorrencia relatada sai do texto JA
+# filtrado, entao pode vir mais curta que o original — de proposito.
+_sem_placeholder() {
+  sed -e 's/\$[A-Z_][A-Z0-9_]*//g' \
+      -e 's/\${[^}]*}//g' \
+      -e 's/<[a-z][a-z0-9_-]*>//g'
+}
 
 # A DETECCAO, pura: varre stdin e imprime `<linha>:<ocorrencia>` para cada
 # acerto. Existe separada do corte porque o autoteste precisa de TODOS os
 # acertos (para saber qual fixture casou), enquanto o relatorio de commit
 # precisa de no maximo 3. Uma expressao so, dois consumidores.
 _grep_segredo() {
-  grep -nEo "$PADRAO_SEGREDO"
+  _sem_placeholder | grep -nEo "$PADRAO_SEGREDO"
 }
 
 # Varre stdin. Imprime ate 3 ocorrencias com numero de linha, ou nada.
@@ -227,9 +241,15 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
 
   # Cada um destes DEVE ser detectado — um por padrao da expressao.
   #
-  # O ultimo e a METADE POSITIVA do teste de placeholder: senha REAL na mesma
-  # posicao em que `$SUPABASE_ACCESS_TOKEN` nao pode acusar. Sem ele, apertar o
-  # padrao ate parar de detectar qualquer senha passaria despercebido.
+  # Os ultimos cinco sao a METADE POSITIVA do teste de placeholder: senha REAL na
+  # mesma posicao em que `$SUPABASE_ACCESS_TOKEN` nao pode acusar. Sem eles,
+  # apertar o pre-filtro ate ele engolir senha de verdade passaria despercebido.
+  #
+  # Os TRES ULTIMOS sao os que a rodada 2 deixava escapar, e que o pre-filtro
+  # recuperou — hash bcrypt e senha comecando com `$` ou `<`. Sao a prova de que
+  # o pre-filtro apaga a FORMA da variavel, nao qualquer coisa que comece com
+  # `$`. Se alguem afrouxar o `[A-Z_]` do pre-filtro para aceitar minuscula,
+  # estes tres viram vermelho aqui.
   _todos_acusam \
     "const t = \"${_sb}_${_z}\"" \
     "VERCEL_TOKEN=${_vcp}_${_z}" \
@@ -239,7 +259,10 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
     "Authorization: Bearer ${_jwt}${_z}.${_z}.${_z}" \
     "psql ${_pg}.abcdefgh:senhasenha@aws-1-sa-east-1.pooler.supabase.com" \
     "psql ${_pg}.${_ref}:Kx7mQp2wLz9v@${_host}" \
-    "psql ${_pg}.${_ref}:se\$nha1234@${_host}"
+    "psql ${_pg}.${_ref}:se\$nha1234@${_host}" \
+    "psql ${_pg}.${_ref}:\$ecretPassword123@${_host}" \
+    "psql ${_pg}.${_ref}:\$2b\$10\$N9qo8uLOickgx2ZMRZoMye@${_host}" \
+    "psql ${_pg}.${_ref}:<senhaRealSemFechar@${_host}"
 
   # NENHUM destes pode ser detectado. Falso positivo derruba commit legitimo, e
   # guarda que grita a toa acaba desligada — que e como esta protecao morreria.
@@ -262,15 +285,31 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
     "usuario ${_pg}.<ref>, senha so em credenciais-supabase.secret.txt"
 
   # GRUPO B — SONDAS. NAO pretendem ser texto real: existem para que afrouxar UM
-  # quantificador do padrao apareca aqui como vermelho. Cada uma fica a UM
-  # caractere de casar.
+  # ponto do padrao apareca aqui como vermelho. Cada uma fica a UM caractere de
+  # casar.
   #
-  # A REGRA: todo quantificador do PADRAO_SEGREDO — e a classe do 1o caractere
-  # da senha — precisa da sua sonda. Sao ONZE pontos. Medido afrouxando um por
-  # vez: em `06078e9` QUATRO passavam em silencio; em `ed010b7` ainda DOIS (o 2o
-  # segmento do JWT e o `+` do ref). Padrao novo entra com a sonda dele na MESMA
-  # edicao — senao o lado positivo sozinho so prova que o padrao nao esta
-  # APERTADO demais, e ele pode afrouxar ate casar com codigo legitimo.
+  # ┌── O QUE ESTA, DE FATO, TRAVADO POR SONDA ────────────────────────────────┐
+  # │ Os DEZ quantificadores do PADRAO_SEGREDO:                                │
+  # │   sbp_{40}  vcp_{40,}  ghp_{36}  github_pat_{50,}  PEM [A-Z ]*           │
+  # │   JWT 1o {30,}  JWT 2o {30,}  JWT 3o {20,}  ref `+`  senha {8,}          │
+  # │ E as TRES formas do pre-filtro (`$VAR`, `${...}`, `<...>`), travadas do   │
+  # │ lado positivo: afrouxar qualquer uma engole senha real e vira vermelho.   │
+  # │ Total: TREZE pontos. Medido afrouxando um por vez, nao estimado.          │
+  # └──────────────────────────────────────────────────────────────────────────┘
+  #
+  # ⚠️ O QUE **NAO** ESTA TRAVADO — e o texto anterior prometia que estava:
+  # as CLASSES DE CARACTERE e os separadores literais. Censo medido em
+  # 2026-08-17 sobre ~20 afrouxamentos possiveis: SETE passam em silencio. O
+  # mais consequente e a cauda da senha, `[^@[:space:]]` -> `[^@]`, que faria a
+  # guarda casar prosa com espaco no meio. Tambem passam, entre outros,
+  # `[a-z0-9]` -> `[^:]` no ref e `[a-zA-Z0-9]` -> `.` nos tokens.
+  # Cobri-los e ESCOPO NOVO, nao feito aqui de proposito. Esta anotado para que
+  # ninguem leia esta lista como "o padrao inteiro esta provado" — ela trava os
+  # treze acima e mais nada.
+  #
+  # Padrao novo entra com a sonda dele na MESMA edicao. Para provar uma sonda,
+  # use `.githooks/provar-mutacao.sh` — ele recusa mutacao que nao aplicou, que
+  # e o jeito mais facil de um verde falso entrar aqui.
   _nenhum_acusa \
     "${_gh}_curtoDemaisParaSerToken" \
     "psql ${_pg}.abcdefgh:curto12@host" \
