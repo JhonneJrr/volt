@@ -49,9 +49,20 @@ export function podeEntrar(modo: Modo, tipoConta: 'pessoal' | 'trabalho'): boole
   return modo === 'empresa' ? tipoConta === 'trabalho' : tipoConta === 'pessoal';
 }
 
-/** URL de cada porta — só para a mensagem abaixo. Mesmos domínios de `modoPorHostname`. */
+/**
+ * URL de cada porta — só para a mensagem abaixo, nunca para decidir o modo
+ * (isso é `modoPorHostname`). `URL_PESSOAL` é a de produção, documentada em
+ * `DEPLOY.md`. `URL_EMPRESA` é o endereço padrão que a Vercel dá quando o
+ * dono criar o projeto de empresa (mesmo padrão do pessoal) — achado da
+ * revisão (rodada de correção 1): `empresa.volt.app.br` (o domínio próprio)
+ * ainda não existe, é só um hostname já RECONHECIDO em
+ * `HOSTNAMES_EMPRESA_EXATOS` para quando ele vier. Troque esta constante para
+ * o domínio próprio no dia em que ele existir de verdade — até lá, mandar a
+ * mensagem para um domínio que não resolve seria pior que mandar para o
+ * `.vercel.app`.
+ */
 const URL_PESSOAL = 'https://gastoss-pi.vercel.app';
-const URL_EMPRESA = 'https://empresa.volt.app.br';
+const URL_EMPRESA = 'https://volt-empresa.vercel.app';
 
 /**
  * A frase que a porta errada mostra no login, depois do `signOut` (Task 8).

@@ -23,20 +23,25 @@ function base64url(valor: unknown): string {
   return Buffer.from(json).toString('base64url');
 }
 
-/** Sessão AAL1 sem fator MFA: o gate de `ProtectedRoute` libera direto (até o gate da T8). */
-function sessaoFake(): { session: unknown; user: unknown } {
+/**
+ * Sessão AAL1 sem fator MFA: o gate de `ProtectedRoute` libera direto (até o
+ * gate da T8). `uid`/`email` parametrizados (default = a conta única que o
+ * resto do arquivo usa) para o teste de Cobertura 1, que precisa de uma
+ * SEGUNDA conta para simular o login seguinte na mesma aba.
+ */
+function sessaoFake(uid: string = UID, email: string = 'funcionario@empresa.local'): { session: unknown; user: unknown } {
   const agora = Math.floor(Date.now() / 1000);
   const expira = agora + 60 * 60 * 24 * 365 * 10;
   const accessToken = [
     base64url({ alg: 'HS256', typ: 'JWT' }),
-    base64url({ sub: UID, aud: 'authenticated', role: 'authenticated', aal: 'aal1', exp: expira, iat: agora }),
+    base64url({ sub: uid, aud: 'authenticated', role: 'authenticated', aal: 'aal1', exp: expira, iat: agora }),
     base64url('assinatura-fake-de-teste'),
   ].join('.');
   const user = {
-    id: UID,
+    id: uid,
     aud: 'authenticated',
     role: 'authenticated',
-    email: 'funcionario@empresa.local',
+    email,
     app_metadata: {},
     user_metadata: {},
     identities: [],
@@ -209,28 +214,52 @@ test('não há nenhum link para outra rota na tela — só o formulário e "Sair
   // Zero âncoras: nenhum <a href> para /gastos, /ajustes ou qualquer outra rota.
   await expect(page.locator('a')).toHaveCount(0);
   // O único outro controle é "Sair" — um BOTÃO (encerra a sessão), não um link.
-  await expect(page.getByRole('button', { name: 'Sair' })).toBeVisible();
+  const botaoSair = page.getByRole('button', { name: 'Sair' });
+  await expect(botaoSair).toBeVisible();
+
+  // Achado da revisão (Menor 3): alvo tocável de pelo menos 44px, medido de
+  // verdade (boundingBox) — mesmo padrão de `empresa-shell.spec.ts` ("não
+  // basta o min-h-11 estar escrito na classe"). É a ÚNICA saída da tela.
+  const caixa = await botaoSair.boundingBox();
+  expect(caixa).not.toBeNull();
+  expect(caixa!.height).toBeGreaterThanOrEqual(44);
+  expect(caixa!.width).toBeGreaterThanOrEqual(44);
 });
 
 // ── A ORDEM do guard: porta errada vem ANTES de senha provisória ───────────
 // Testes rodam em `localhost` (sem `VITE_MODO`), então `useModo()` sempre
 // resolve 'pessoal' (ver `lib/modo.ts`) — o cenário alcançável aqui é uma
-// conta de TRABALHO na porta PESSOAL, com senha AINDA provisória. Se a ordem
-// estivesse invertida, esta conta trocaria a senha antes de ser expulsa.
+// conta de TRABALHO na porta PESSOAL, com senha AINDA provisória.
+//
+// Achado da revisão (Importante 1, rodada de correção 1): checar só a URL
+// FINAL não prova a ordem — com os gates trocados, o estado final é
+// IDÊNTICO (ver o cabeçalho de `ProtectedRoute.tsx`: `TrocarSenhaPage` nunca
+// chega a montar em nenhuma das duas ordens, porque a checagem de porta não
+// tem exceção de `pathname`). O que a ordem realmente muda é o HISTÓRICO de
+// navegação: com a porta primeiro (como está hoje), `/trocar-senha` nunca é
+// visitada — nem de passagem. Por isso este teste rastreia a SEQUÊNCIA
+// (`framenavigated`), não só o destino.
 
 test('ORDEM: porta errada + senha provisória → expulso para o login, nunca chega em /trocar-senha', async ({
   page,
 }) => {
   const rede = await preparar(page, { tipoConta: 'trabalho', senhaProvisoria: true });
 
+  const caminhos: string[] = [];
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) caminhos.push(new URL(frame.url()).pathname);
+  });
+
   await page.goto('/gastos', { waitUntil: 'networkidle' });
 
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByText('Esta conta é de empresa. Entre em https://empresa.volt.app.br.')).toBeVisible();
+  await expect(page.getByText('Esta conta é de empresa. Entre em https://volt-empresa.vercel.app.')).toBeVisible();
   expect(rede.saiu(), 'a porta errada deveria ter encerrado a sessão (signOut)').toBe(true);
 
-  // Nunca passou por /trocar-senha, mesmo com senha_provisoria = true.
+  // Nunca passou por /trocar-senha — nem no destino final, nem DE PASSAGEM
+  // pela sequência inteira de navegação.
   await expect(page).not.toHaveURL(/\/trocar-senha/);
+  expect(caminhos, `sequência de navegação: ${caminhos.join(' -> ')}`).not.toContain('/trocar-senha');
 });
 
 test('porta certa + senha provisória FALSA: entra normalmente, sem passar por /trocar-senha', async ({
@@ -239,6 +268,106 @@ test('porta certa + senha provisória FALSA: entra normalmente, sem passar por /
   await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
 
   await page.goto('/gastos', { waitUntil: 'networkidle' });
+  await expect(page).toHaveURL(/\/gastos$/);
+  await expect(page.getByRole('heading', { name: 'Gastos' })).toBeVisible();
+});
+
+// ── Os dois erros de leitura de `perfis`, e por que reagem diferente ───────
+// Achado da revisão (Importantes 2 e 3, rodada de correção 1): ver o
+// cabeçalho de `PerfilAcesso.tipoConta`/`obterPerfilAcesso`
+// (`lib/services/identidade.ts`) e o de `ProtectedRoute.tsx`.
+
+test('tipo_conta não reconhecido não expulsa ninguém (fail-open na porta — é só mensagem)', async ({ page }) => {
+  await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+
+  // Sobrepõe (LIFO, registrada DEPOIS de `preparar`): um `tipo_conta` que
+  // `obterPerfilAcesso` não reconhece — o caso real seria um enum novo no
+  // banco que este cliente ainda não conhece, não um erro de rede.
+  await page.route('**/rest/v1/perfis*', (route: Route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tipo_conta: 'um-valor-que-o-cliente-nao-conhece', senha_provisoria: false }),
+    }),
+  );
+
+  await page.goto('/gastos', { waitUntil: 'networkidle' });
+
+  // Sem certeza do tipo de conta, a porta não expulsa em NENHUM lado.
+  await expect(page).toHaveURL(/\/gastos$/);
+  await expect(page.getByRole('heading', { name: 'Gastos' })).toBeVisible();
+});
+
+test('erro ao ler o perfil manda para /trocar-senha (fail-closed — é o único backstop da promessa ao admin)', async ({
+  page,
+}) => {
+  await preparar(page, { tipoConta: 'pessoal', senhaProvisoria: false });
+
+  // Sobrepõe com uma falha de verdade (não um corpo inesperado) — a leitura
+  // INTEIRA falha, `usePerfilAcesso().isError` vira `true`.
+  await page.route('**/rest/v1/perfis*', (route: Route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'erro simulado no teste' }),
+    }),
+  );
+
+  await page.goto('/gastos', { waitUntil: 'networkidle' });
+
+  await expect(page).toHaveURL(/\/trocar-senha$/);
+  await expect(page.getByRole('heading', { name: 'Crie sua senha' })).toBeVisible();
+});
+
+// ── O ciclo completo: expulsão não prende a aba ─────────────────────────────
+// Achado da revisão (Cobertura 1, rodada de correção 1): a trava que impede a
+// mensagem de ser atropelada (`mensagemExpulsao`, um `useRef` em
+// `ProtectedRoute.tsx`) só é segura porque `/login` é rota IRMÃ de TOPO, fora
+// de `ProtectedRoute` — o guard desmonta de verdade ao expulsar, e o `ref`
+// morre junto. Isso é um ACOPLAMENTO com a estrutura de rotas, não uma
+// garantia escrita em lugar nenhum: se `/login` um dia for aninhada dentro do
+// guard, a trava vira permanente para a aba (ninguém mais entra, nem com a
+// conta certa). Este teste prova o comportamento de HOJE, na aba inteira, com
+// o formulário de login de verdade — não é o portão da T8 (isso já está
+// coberto acima); é a garantia de que a expulsão não é um beco sem saída.
+
+test('depois de expulso pela porta errada, entrar com a conta CERTA na MESMA aba funciona normalmente', async ({
+  page,
+}) => {
+  const UID_CERTA = '00000000-0000-4000-8000-000000000003';
+  const { session: sessaoCerta } = sessaoFake(UID_CERTA, 'certa@exemplo.com');
+
+  // `trabalho` na porta pessoal (localhost) = porta errada, como no teste da
+  // ORDEM. `preparar` também sobe a rede de contenção e o mock de logout que
+  // este teste reaproveita.
+  await preparar(page, { tipoConta: 'trabalho', senhaProvisoria: false });
+
+  // Sobrepõe (LIFO) só o necessário para o SEGUNDO login, sem mudar o
+  // comportamento que as outras asserções deste arquivo dependem.
+  await page.route('**/auth/v1/token*', (route: Route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sessaoCerta) }),
+  );
+  await page.route('**/rest/v1/perfis*', (route: Route) => {
+    const ehContaCerta = route.request().url().includes(UID_CERTA);
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        ehContaCerta ? { tipo_conta: 'pessoal', senha_provisoria: false } : { tipo_conta: 'trabalho', senha_provisoria: false },
+      ),
+    });
+  });
+
+  await page.goto('/gastos', { waitUntil: 'networkidle' });
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByText(/Esta conta é de empresa/)).toBeVisible();
+
+  // A conta CERTA, na MESMA aba — sem reload, sem nova aba.
+  await page.getByLabel('E-mail').fill('certa@exemplo.com');
+  await page.getByLabel('Senha').fill('QualquerSenha123');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+
+  // Entra normal — a trava da expulsão anterior não prendeu a aba.
   await expect(page).toHaveURL(/\/gastos$/);
   await expect(page.getByRole('heading', { name: 'Gastos' })).toBeVisible();
 });

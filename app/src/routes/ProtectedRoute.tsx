@@ -23,7 +23,13 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
     if (disparado.current) return;
     disparado.current = true;
     navigate(paths.login, { replace: true, state: { mensagem } });
-    void sair.mutateAsync();
+    // `.catch()`, não `void` puro: `useSair` lança em erro (sem `onError`), e
+    // sem tratar isso vira rejeição não tratada no console a cada expulsão
+    // que coincidir com uma falha de rede. Não precisa de FEEDBACK — a pessoa
+    // já foi navegada para o login com a mensagem, e uma sessão que não
+    // conseguiu se encerrar no servidor não é um vazamento (é mensagem, não
+    // segurança); só não pode subir sem tratamento.
+    sair.mutateAsync().catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -44,23 +50,54 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
  * rotas de preview (`/__preview/*`, sem sessão) precisam para renderizar.
  *
  * É também o GATE DA PORTA E DA SENHA PROVISÓRIA (Task 8, spec D1/D5). Mora
- * aqui, DEPOIS do gate de MFA e ANTES do onboarding, NESTA ORDEM — trocar a
- * senha estando na porta errada não pode ser possível:
+ * aqui, DEPOIS do gate de MFA e ANTES do onboarding:
  *   1. porta errada (`!podeEntrar`) → `signOut` + volta para o login com a
  *      mensagem. MENSAGEM, não segurança: quem protege é o vazio do outro
  *      lado (conta de trabalho não tem espaço pessoal, 0026).
  *   2. senha provisória → `paths.trocarSenha`, sem deixar passar para NENHUMA
  *      outra rota (nem onboarding, nem as abas) enquanto a marca não cair.
- * A checagem de porta vem PRIMEIRO: se ela barrasse depois da de senha, uma
- * conta de trabalho com senha provisória entrando pela porta pessoal
- * trocaria a senha antes de ser expulsa — a ordem existe para isso não
- * acontecer.
  *
- * `usePerfilAcesso` é DEFENSIVO no default (ver `obterPerfilAcesso` em
- * `lib/services/identidade.ts`): uma resposta inesperada cai em
- * `{ tipoConta: 'pessoal', senhaProvisoria: false }`, o mesmo default do
- * banco. Por isso, ao contrário do gate de MFA, este NÃO é fail-closed — e não
- * precisa ser: nenhuma garantia de dado depende dele.
+ * A checagem de porta vem PRIMEIRO no código, mas — achado da revisão
+ * (Importante 1, rodada de correção 1) — NÃO é a ORDEM que garante que
+ * `TrocarSenhaPage` nunca renderiza na porta errada. Quem garante isso é a
+ * checagem de porta rodar em TODO render, SEM exceção de `pathname` (ao
+ * contrário da de senha, que tem `pathname !== paths.trocarSenha`). Com os
+ * dois blocos TROCADOS, o `<Navigate to={paths.trocarSenha}>` ainda dispararia
+ * primeiro, mas na volta — como `/trocar-senha` é filho DESTE MESMO
+ * `ProtectedRoute` (não desmonta, é o `<Outlet/>` que troca — ver
+ * `router.tsx`), o componente re-renderiza com `pathname` já em
+ * `/trocar-senha`; a checagem de senha se cala (a exceção bate), a de porta
+ * (sem exceção) pega na hora, e `TrocarSenhaPage` nunca chega a montar. A
+ * diferença real entre as duas ordens é outra: com a porta primeiro (como
+ * está), o histórico do navegador NUNCA visita `/trocar-senha` — nem de
+ * passagem. Invertido, ele visita (uma navegação real, capturável por
+ * `framenavigated`) antes de ser corrigido no render seguinte. É essa
+ * diferença de HISTÓRICO, não de tela, que `visual/troca-senha.spec.ts`
+ * (teste "ORDEM") prova — e o motivo de manter a porta primeiro mesmo assim:
+ * um histórico mais limpo, sem a navegação extra.
+ *
+ * `usePerfilAcesso` é ASSIMÉTRICO nos dois erros possíveis (achado da revisão,
+ * Importantes 2 e 3 — ver o cabeçalho de `PerfilAcesso.tipoConta` e de
+ * `obterPerfilAcesso`, em `lib/services/identidade.ts`, para o porquê):
+ *   · `tipoConta` não reconhecido (`null`) → fail-OPEN na porta: sem certeza
+ *     do tipo de conta, não expulsa em nenhuma porta. Correto porque a porta é
+ *     só mensagem — quem protege de verdade é o banco.
+ *   · a leitura INTEIRA falha (`isError`) → fail-CLOSED na senha: manda para
+ *     `/trocar-senha` do mesmo jeito que `senhaProvisoria: true` mandaria.
+ *     Correto porque o gate de senha NÃO tem o mesmo backstop da porta — é o
+ *     ÚNICO mecanismo que cumpre a promessa que `DialogoCriarFuncionario` faz
+ *     ao admin ("no primeiro acesso, ela é obrigada a trocar"). Se a leitura
+ *     falhar e o gate deixasse passar, essa promessa vira mentira em silêncio.
+ *
+ * `/compartilhar` fica de fora do gate de ONBOARDING (ver o comentário mais
+ * abaixo), mas NÃO fica de fora do gate de SENHA PROVISÓRIA — um boleto
+ * compartilhado com uma conta de senha ainda provisória é redirecionado para
+ * `/trocar-senha` como qualquer outra rota, e o payload que o service worker
+ * guardou se perde. Deliberado: a senha provisória é sempre de um convite
+ * MUITO recente (`registrar_provisionamento_funcionario`, 0029), e a chance de
+ * coincidir com um boleto compartilhado no mesmo instante é desprezível — não
+ * vale a exceção extra que o onboarding precisou (ali o UPSIDE de perder o
+ * payload é diário, não um evento raríssimo).
  *
  * É também o GATE DO ONBOARDING (T7). Ele mora aqui, DEPOIS do gate de MFA, e
  * a decisão vem de `decidirOnboarding` — uma marca deixada pelo cadastro, nunca
@@ -71,7 +108,11 @@ export function ProtectedRoute() {
   const { data: sessao, isLoading } = useSessao();
   const { data: nivel, isLoading: carregandoNivel } = useNivelMfa();
   const modo = useModo();
-  const { data: perfilAcesso, isLoading: carregandoPerfilAcesso } = usePerfilAcesso();
+  const {
+    data: perfilAcesso,
+    isLoading: carregandoPerfilAcesso,
+    isError: erroPerfilAcesso,
+  } = usePerfilAcesso();
   const { pathname } = useLocation();
 
   // Uma vez decidido "porta errada", este `ProtectedRoute` PRECISA continuar
@@ -99,13 +140,18 @@ export function ProtectedRoute() {
   const liberado = nivel != null && !(nivel.currentLevel === 'aal1' && nivel.nextLevel === 'aal2');
   if (!liberado) return <DesafioMfa />;
 
-  // Porta e senha provisória (Task 8) — NESTA ORDEM. Ver o cabeçalho acima.
+  // Porta e senha provisória (Task 8) — ver o cabeçalho acima para a ORDEM e
+  // a assimetria fail-open/fail-closed entre os dois.
   if (carregandoPerfilAcesso) return null;
-  if (perfilAcesso && !podeEntrar(modo, perfilAcesso.tipoConta)) {
+  if (perfilAcesso && perfilAcesso.tipoConta !== null && !podeEntrar(modo, perfilAcesso.tipoConta)) {
     mensagemExpulsao.current = mensagemPortaErrada(modo);
     return <PortaErrada mensagem={mensagemExpulsao.current} />;
   }
-  if (perfilAcesso?.senhaProvisoria && pathname !== paths.trocarSenha) {
+  // FAIL-CLOSED: `isError` entra na mesma condição de `senhaProvisoria`
+  // porque, para quem está do lado de fora do gate, "não consegui confirmar
+  // que a senha já foi trocada" e "a senha ainda é provisória" pedem a MESMA
+  // resposta seja lá qual for a causa do erro.
+  if ((erroPerfilAcesso || perfilAcesso?.senhaProvisoria) && pathname !== paths.trocarSenha) {
     return <Navigate to={paths.trocarSenha} replace />;
   }
 

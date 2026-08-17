@@ -52,6 +52,21 @@ export function TrocarSenhaPage() {
     }
   }
 
+  // Achado da revisão (Menor 2, rodada de correção 1): `useSair` lança em
+  // erro (sem `onError`) — um `void sair.mutateAsync()` direto no `onClick`
+  // vira rejeição não tratada, e a pessoa clica em "Sair" e não vê nada
+  // acontecer. Reaproveita o mesmo `erro` do formulário: é a única tela sem
+  // saída nenhuma além destes dois botões, então o feedback importa aqui mais
+  // do que em qualquer outro "Sair" do app.
+  async function aoSair() {
+    setErro(null);
+    try {
+      await sair.mutateAsync();
+    } catch {
+      setErro('Não foi possível sair agora. Tente de novo.');
+    }
+  }
+
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-canvas px-4 py-10">
       <div
@@ -106,11 +121,17 @@ export function TrocarSenhaPage() {
           </Button>
         </form>
 
-        <div className="mt-6 text-center text-sm">
+        <div className="mt-6 flex justify-center">
+          {/* Achado da revisão (Menor 3, rodada de correção 1): `text-xs` sem
+              padding próprio media bem abaixo de 44px — e este é o ÚNICO outro
+              controle da tela (sem link nenhum de escape). `min-h-11` (44px) +
+              padding horizontal garantem o alvo tocável; provado por medição
+              real (`boundingBox`) em `tests/visual/troca-senha.spec.ts`, não
+              só pela classe. */}
           <button
             type="button"
-            onClick={() => void sair.mutateAsync()}
-            className="text-xs text-text-muted underline-offset-2 hover:text-text-secondary hover:underline"
+            onClick={() => void aoSair()}
+            className="inline-flex min-h-11 items-center justify-center px-4 text-center text-xs text-text-muted underline-offset-2 hover:text-text-secondary hover:underline"
           >
             Sair
           </button>

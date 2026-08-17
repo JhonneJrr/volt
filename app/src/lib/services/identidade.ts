@@ -70,7 +70,19 @@ export async function salvarNome(usuarioId: UUID, nome: string): Promise<void> {
 
 /** O que `ProtectedRoute` precisa de cada perfil para decidir a porta e o gate de senha. */
 export interface PerfilAcesso {
-  tipoConta: 'pessoal' | 'trabalho';
+  /**
+   * `null` quando a leitura NÃO devolveu um valor reconhecido (corpo vazio, o
+   * array `[]` que mocks genéricos de outras tarefas devolvem, ou um enum
+   * novo que este cliente ainda não conhece). Achado da revisão (Importante
+   * 2, rodada de correção 1): um default fixo em `'pessoal'` erra para o lado
+   * de menos restrição SÓ na porta pessoal — na porta de EMPRESA ele faz o
+   * oposto, expulsando com uma frase FALSA ("esta conta é pessoal") sobre uma
+   * conta que pode muito bem ser de trabalho. `null` deixa o gate (em
+   * `ProtectedRoute.tsx`) sem opinião: sem certeza, ele não expulsa em
+   * NENHUMA porta — e loga, porque um valor não reconhecido é sempre uma
+   * pista de bug ou de enum novo, nunca esperado em regime normal.
+   */
+  tipoConta: 'pessoal' | 'trabalho' | null;
   senhaProvisoria: boolean;
 }
 
@@ -78,14 +90,19 @@ export interface PerfilAcesso {
  * Lê `tipo_conta` e `senha_provisoria` do PRÓPRIO perfil (RLS `perfis_select`:
  * `id = auth.uid()`, ver 0020).
  *
- * DEFENSIVO de propósito: qualquer resposta que não seja o objeto esperado —
- * corpo vazio, ou o array `[]` que os mocks genéricos de `rest/v1/**` dos
- * testes visuais de outras tarefas devolvem — cai no default seguro
- * ('pessoal', não provisória), o MESMO default do banco (migration 0026).
- * Isso não é atalho: o gate que consome isto (`podeEntrar`, em `lib/modo.ts`)
- * é MENSAGEM, não segurança — errar para o lado de MENOS restrição aqui custa,
- * no pior caso, uma tela extra, nunca um vazamento. Quem protege de verdade é
- * o banco.
+ * DEFENSIVO de propósito, mas SEM default fixo de `tipoConta` (ver o
+ * comentário de `PerfilAcesso.tipoConta` acima — corrigido na revisão): um
+ * corpo que não bate com o esperado vira `tipoConta: null`, não `'pessoal'`.
+ * `senhaProvisoria` continua defensiva para o lado de MENOS restrição
+ * (`false` por default) de propósito — é assimétrico com `tipoConta` porque
+ * os dois gates que consomem isto são assimétricos: a porta (`podeEntrar`,
+ * `lib/modo.ts`) é só MENSAGEM (quem protege é o banco — conta de trabalho
+ * não tem espaço pessoal, 0026), mas o gate de senha provisória NÃO tem esse
+ * backstop — é o único mecanismo que cumpre a promessa que
+ * `DialogoCriarFuncionario` faz ao admin. Por isso `ProtectedRoute` trata os
+ * dois erros de leitura de formas diferentes: sem `tipoConta` reconhecido,
+ * fail-OPEN (deixa passar); com a leitura inteira falhando (`isError`),
+ * fail-CLOSED (manda para `/trocar-senha`) — ver o cabeçalho de lá.
  */
 export async function obterPerfilAcesso(usuarioId: UUID): Promise<PerfilAcesso> {
   const { data, error } = await supabase
@@ -96,8 +113,17 @@ export async function obterPerfilAcesso(usuarioId: UUID): Promise<PerfilAcesso> 
   if (error) throw error;
 
   const bruto = data as { tipo_conta?: unknown; senha_provisoria?: unknown } | null;
+  let tipoConta: PerfilAcesso['tipoConta'];
+  if (bruto?.tipo_conta === 'trabalho') tipoConta = 'trabalho';
+  else if (bruto?.tipo_conta === 'pessoal') tipoConta = 'pessoal';
+  else {
+    tipoConta = null;
+    // eslint-disable-next-line no-console
+    console.error('[obterPerfilAcesso] tipo_conta não reconhecido:', bruto?.tipo_conta, '— usuário', usuarioId);
+  }
+
   return {
-    tipoConta: bruto?.tipo_conta === 'trabalho' ? 'trabalho' : 'pessoal',
+    tipoConta,
     senhaProvisoria: bruto?.senha_provisoria === true,
   };
 }

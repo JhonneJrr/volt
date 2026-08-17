@@ -18,7 +18,7 @@ test('a porta errada é recusada nos dois sentidos', () => {
 test('modo pessoal (conta é de empresa) aponta para a porta de empresa', () => {
   const msg = mensagemPortaErrada('pessoal');
   expect(msg).toContain('empresa');
-  expect(msg).toContain('https://empresa.volt.app.br');
+  expect(msg).toContain('https://volt-empresa.vercel.app');
 });
 
 test('modo empresa (conta é pessoal) aponta para a porta pessoal', () => {
