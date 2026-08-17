@@ -33,13 +33,32 @@
 # O padrao vive numa variavel unica para que o fluxo de commit e o --autoteste
 # exercitem EXATAMENTE a mesma expressao. Se cada um tivesse a sua copia, o
 # autoteste passaria a provar uma expressao que ninguem usa.
-PADRAO_SEGREDO='sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}|postgres\.[a-z0-9]+:[^@[:space:]]{8,}@'
+# O `[^@[:space:]$<]` no PRIMEIRO caractere da senha nao e capricho: sem ele a
+# guarda acusava a linha de conexao que o proprio CLAUDE.md manda escrever —
+# `postgres.<ref>:$SUPABASE_ACCESS_TOKEN@aws-1-sa-east-1.pooler...`, e tambem
+# `${PGPASSWORD}` e `<sua-senha-aqui>`. Guarda que bloqueia o texto SANCIONADO
+# ensina o dono a usar `--no-verify`, e ai ela morre sem ninguem desligar. E a
+# forma mais provavel de esta protecao acabar.
+#
+# O afrouxamento e do tamanho de um caractere, de proposito: so escapa senha que
+# COMECE com `$` ou `<` (as tres formas de placeholder comecam assim). Senha real
+# com `$` no MEIO continua sendo pega, porque so a primeira posicao e restrita.
+# NAO cobre `%VAR%` do estilo Windows — este projeto documenta `$VAR`.
+PADRAO_SEGREDO='sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}|postgres\.[a-z0-9]+:[^@[:space:]$<][^@[:space:]]{7,}@'
+
+# A DETECCAO, pura: varre stdin e imprime `<linha>:<ocorrencia>` para cada
+# acerto. Existe separada do corte porque o autoteste precisa de TODOS os
+# acertos (para saber qual fixture casou), enquanto o relatorio de commit
+# precisa de no maximo 3. Uma expressao so, dois consumidores.
+_grep_segredo() {
+  grep -nEo "$PADRAO_SEGREDO"
+}
 
 # Varre stdin. Imprime ate 3 ocorrencias com numero de linha, ou nada.
 # O fluxo de commit chama esta forma porque o que ele varre e o conteudo
 # EM STAGE (`git show ":$arq"`), que nao e o arquivo em disco.
 _varrer_segredo() {
-  grep -nEo "$PADRAO_SEGREDO" | head -3
+  _grep_segredo | head -3
 }
 
 # detectar_segredo <arquivo> — varre um arquivo em disco.
@@ -86,8 +105,32 @@ _nome_com_controle() {
   tr '\n\0' '\001\n' | grep -q '[[:cntrl:]]'
 }
 
-if [ "$1" = "--autoteste" ]; then
+# DOIS MODOS — e a razao e custo MEDIDO, nao gosto.
+#
+# `--autoteste` e chamado pela vistoria em TODO SessionStart. Com a cobertura do
+# FLUXO embutida ele levava ~10 s (medido 2026-08-17: 11,9 / 10,9 / 9,1 s),
+# porque criar repositorio git de verdade e caro no Windows. Dez segundos antes
+# da primeira pergunta e como uma vistoria acaba desligada pelo dono — e a
+# decisao de desenho da Task 5 (paralelizar, mirando ~2,9 s na guarda mais
+# lenta) nao sobrevive a uma guarda de 10 s: o paralelo cai no tempo da pior.
+#
+#   --autoteste            prova que a DETECCAO esta viva: os dois lados do
+#                          padrao, o corte em 3, a peneira de controle.
+#                          Sem `git`, sem repositorio, sem processo filho.
+#                          E o unico que roda no caminho critico da sessao.
+#
+#   --autoteste-completo   tudo do rapido MAIS a cobertura do FLUXO (`git init`
+#                          e `git add` de verdade, hook invocado como arquivo).
+#                          Sob demanda e no CI (.github/workflows/ci.yml).
+#
+# ⚠️ A cobertura do FLUXO NAO e decorativa: e ela, e so ela, que pega o word
+# splitting de nome com espaco — o achado mais caro desta tarefa. Ela saiu do
+# caminho critico de toda sessao; NAO saiu da rede. Se um dia alguem apagar o
+# passo do CI, a cobertura vira codigo morto e o bypass volta em silencio.
+if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   falhou=0
+  _completo=0
+  [ "$1" = "--autoteste-completo" ] && _completo=1
 
   # `mktemp` ausente ou /tmp estranho NAO pode matar a guarda: ela e `critico`,
   # entao o portao de PreToolUse recusaria escrita por defeito de AMBIENTE, e
@@ -125,60 +168,119 @@ if [ "$1" = "--autoteste" ]; then
   _cabeca='-----BEGIN'; _corpo='RSA PRIVATE KEY-----'
   _z='0000000000000000000000000000000000000000'   # 40 caracteres
 
-  # _zeros_n <n> — devolve exatamente <n> zeros (ate 80).
-  # Quase-acerto precisa de comprimento EXATO, um caractere abaixo do que o
-  # padrao exige; contar zero a olho num literal e como o comprimento errado
-  # entra sem ninguem ver.
-  _zeros_n() { printf '%s' "$_z$_z" | cut -c1-"$1"; }
+  # _zeros_n <n> <var> — define <var> com exatamente <n> zeros.
+  #
+  # Sonda precisa de comprimento EXATO, um caractere abaixo do que o padrao
+  # exige; contar zero a olho num literal e como o comprimento errado entra sem
+  # ninguem ver. Escreve numa variavel em vez de imprimir porque `$(...)` custa
+  # um `fork`, e fork e o preco alto deste autoteste no Windows (~175 ms cada,
+  # medido). Puro builtin: nenhum processo externo.
+  _zeros_n() {
+    _r=''
+    while [ "${#_r}" -lt "$1" ]; do _r="${_r}0"; done
+    eval "$2=\$_r"
+  }
+  _zeros_n 29 _z29
+  _zeros_n 39 _z39
+  _zeros_n 49 _z49
+
+  # UMA varredura por LOTE, nao uma por fixture.
+  #
+  # POR QUE: cada fixture custava um subshell + `grep` + `head`. Medido neste
+  # ambiente: ~175 ms por pipeline, e sao ~26 fixtures — ~4,5 s so em `fork`,
+  # que era a maior parte dos ~10 s do autoteste. Juntando as fixtures num
+  # arquivo so, uma por linha, o lote inteiro custa UMA varredura. O que se
+  # testa e identico: a MESMA `_grep_segredo`, sobre as MESMAS strings — e
+  # `grep` ja trabalha de linha em linha, entao nenhuma fixture ve a outra.
+  _escrever_lote() {
+    : > "$_t"
+    for _s in "$@"; do printf '%s\n' "$_s" >> "$_t"; done
+  }
+
+  # _todos_acusam <fixtures...> — cada uma DEVE ser detectada.
+  _todos_acusam() {
+    _escrever_lote "$@"
+    _casou=" $(_grep_segredo < "$_t" | cut -d: -f1 | tr '\n' ' ')"
+    _i=1
+    for _s in "$@"; do
+      case "$_casou" in
+        *" $_i "*) : ;;
+        *) echo "pre-commit: NAO detectou [$_s]" >&2; falhou=1 ;;
+      esac
+      _i=$((_i + 1))
+    done
+  }
+
+  # _nenhum_acusa <fixtures...> — nenhuma pode ser detectada.
+  _nenhum_acusa() {
+    _escrever_lote "$@"
+    for _ln in $(_grep_segredo < "$_t" | cut -d: -f1 | sort -u); do
+      echo "pre-commit: falso positivo em [$(sed -n "${_ln}p" "$_t")]" >&2
+      falhou=1
+    done
+  }
+
+  # O ref real deste projeto, para a fixture ter a FORMA do que apareceria aqui.
+  # (Nao e segredo: o ref esta na URL publica do Supabase e no ci.yml.)
+  _ref='ngqebrprfnxbkrcbptns'
+  _host='aws-1-sa-east-1.pooler.supabase.com:5432'
 
   # Cada um destes DEVE ser detectado — um por padrao da expressao.
-  for _s in \
+  #
+  # O ultimo e a METADE POSITIVA do teste de placeholder: senha REAL na mesma
+  # posicao em que `$SUPABASE_ACCESS_TOKEN` nao pode acusar. Sem ele, apertar o
+  # padrao ate parar de detectar qualquer senha passaria despercebido.
+  _todos_acusam \
     "const t = \"${_sb}_${_z}\"" \
     "VERCEL_TOKEN=${_vcp}_${_z}" \
     "GITHUB_TOKEN=${_gh}_${_z}" \
     "PAT=${_gp1}${_gp2}${_z}${_z}" \
     "${_cabeca} ${_corpo}" \
     "Authorization: Bearer ${_jwt}${_z}.${_z}.${_z}" \
-    "psql ${_pg}.abcdefgh:senhasenha@aws-1-sa-east-1.pooler.supabase.com"
-  do
-    printf '%s\n' "$_s" > "$_t"
-    if ! detectar_segredo "$_t" >/dev/null 2>&1; then
-      echo "pre-commit: NAO detectou [$_s]" >&2
-      falhou=1
-    fi
-  done
+    "psql ${_pg}.abcdefgh:senhasenha@aws-1-sa-east-1.pooler.supabase.com" \
+    "psql ${_pg}.${_ref}:Kx7mQp2wLz9v@${_host}" \
+    "psql ${_pg}.${_ref}:se\$nha1234@${_host}"
 
-  # E nenhum destes pode ser detectado — falso positivo derruba commit
-  # legitimo, e guarda que grita a toa acaba desligada. Sao QUASE-ACERTOS de
-  # proposito: cada um fica a UM CARACTERE de casar, para que afrouxar o
-  # quantificador do padrao correspondente apareca aqui como vermelho.
+  # NENHUM destes pode ser detectado. Falso positivo derruba commit legitimo, e
+  # guarda que grita a toa acaba desligada — que e como esta protecao morreria.
   #
-  # A REGRA: todo quantificador do PADRAO_SEGREDO precisa de um quase-acerto
-  # seu. Medido em 2026-08-17 afrouxando cada um dos oito, um por vez: quatro
-  # (`sbp_`, `vcp_`, `github_pat_` e o PRIMEIRO segmento do JWT) podiam ser
-  # afrouxados com o autoteste saindo `exit=0` — silencio. Sem quase-acerto,
-  # o lado positivo sozinho so prova que o padrao nao esta APERTADO demais;
-  # nada impede que ele afrouxe ate casar com codigo legitimo. Se acrescentar
-  # padrao novo, acrescente o quase-acerto dele aqui na mesma edicao.
-  for _s in \
+  # A LISTA TEM DOIS PROPOSITOS, e misturar os dois foi o defeito da rodada 1:
+  # a revisao apontou que metade eram sondas de comprimento que NUNCA
+  # apareceriam neste repositorio. Sonda mata mutante mas nao protege ninguem de
+  # falso positivo. Por isso estao separadas e rotuladas.
+  #
+  # GRUPO A — TEXTO QUE DE FATO APARECE NESTE REPOSITORIO. Cada um ja foi
+  # escrito aqui, ou o CLAUDE.md manda escrever. Se um deles acusar, um commit
+  # honesto trava e o dono aprende a usar `--no-verify`.
+  _nenhum_acusa \
     'const nome = "supabase_publico";' \
     'curl -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" https://api' \
     "${_cabeca} CERTIFICATE-----" \
+    "psql ${_pg}.${_ref}:\$SUPABASE_ACCESS_TOKEN@${_host}" \
+    "psql ${_pg}.${_ref}:\${PGPASSWORD}@${_host}" \
+    "psql ${_pg}.${_ref}:<sua-senha-aqui>@${_host}" \
+    "usuario ${_pg}.<ref>, senha so em credenciais-supabase.secret.txt"
+
+  # GRUPO B — SONDAS. NAO pretendem ser texto real: existem para que afrouxar UM
+  # quantificador do padrao apareca aqui como vermelho. Cada uma fica a UM
+  # caractere de casar.
+  #
+  # A REGRA: todo quantificador do PADRAO_SEGREDO — e a classe do 1o caractere
+  # da senha — precisa da sua sonda. Sao ONZE pontos. Medido afrouxando um por
+  # vez: em `06078e9` QUATRO passavam em silencio; em `ed010b7` ainda DOIS (o 2o
+  # segmento do JWT e o `+` do ref). Padrao novo entra com a sonda dele na MESMA
+  # edicao — senao o lado positivo sozinho so prova que o padrao nao esta
+  # APERTADO demais, e ele pode afrouxar ate casar com codigo legitimo.
+  _nenhum_acusa \
     "${_gh}_curtoDemaisParaSerToken" \
     "psql ${_pg}.abcdefgh:curto12@host" \
-    "psql ${_pg}.abcdefgh:\$SENHA@host" \
     "Bearer ${_jwt}${_z}.${_z}.0123456789" \
-    "const t = \"${_sb}_$(_zeros_n 39)\"" \
-    "VERCEL_TOKEN=${_vcp}_$(_zeros_n 39)" \
-    "PAT=${_gp1}${_gp2}$(_zeros_n 49)" \
-    "Bearer ${_jwt}$(_zeros_n 29).${_z}.${_z}"
-  do
-    printf '%s\n' "$_s" > "$_t"
-    if detectar_segredo "$_t" >/dev/null 2>&1; then
-      echo "pre-commit: falso positivo em [$_s]" >&2
-      falhou=1
-    fi
-  done
+    "const t = \"${_sb}_${_z39}\"" \
+    "VERCEL_TOKEN=${_vcp}_${_z39}" \
+    "PAT=${_gp1}${_gp2}${_z49}" \
+    "Bearer ${_jwt}${_z29}.${_z}.${_z}" \
+    "Bearer ${_jwt}${_z}.${_z29}.${_z}" \
+    "psql ${_pg}.:senhasenha@host"
 
   # O relatorio para em 3 ocorrencias (`head -3`): um arquivo com 200 linhas
   # sujas nao pode despejar 200 segredos no terminal.
@@ -196,6 +298,19 @@ if [ "$1" = "--autoteste" ]; then
 
   rm -f "$_t"
 
+  # A peneira de caractere de controle nao da para exercitar com arquivo de
+  # verdade: o Windows nao deixa criar nome com quebra de linha. Entao ela e
+  # alimentada com a lista sintetica, na MESMA funcao que o fluxo chama.
+  # Fica no modo rapido porque nao custa nada: nao toca em disco nem em `git`.
+  if ! printf 'docs/a.md\0docs/b\nc.md\0' | _nome_com_controle; then
+    echo "pre-commit: peneira de controle deixou passar quebra de linha no nome" >&2
+    falhou=1
+  fi
+  if printf 'docs/a.md\0docs/nome com espaco.md\0' | _nome_com_controle; then
+    echo "pre-commit: peneira de controle acusou nome comum" >&2
+    falhou=1
+  fi
+
   # -------------------------------------------------------------------------
   # COBERTURA DO FLUXO, nao so da funcao de deteccao.
   #
@@ -204,14 +319,32 @@ if [ "$1" = "--autoteste" ]; then
   # nunca `git diff --cached`. Detector perfeito com iteracao furada e uma
   # guarda que nao guarda. Estes casos rodam o hook INTEIRO, num repositorio
   # descartavel — nunca o do dono.
+  #
+  # SO NO `--autoteste-completo`: e daqui que vinham os ~10 s. Ver a explicacao
+  # dos dois modos no topo do bloco.
   # -------------------------------------------------------------------------
+  if [ "$_completo" = "0" ]; then
+    exit $falhou
+  fi
+
   case "$0" in
     /* | [A-Za-z]:*) _self=$0 ;;
     *) _self="$PWD/$0" ;;
   esac
 
-  _repo=$(mktemp -d 2>/dev/null) || _repo="${TMPDIR:-/tmp}/pre-commit-autoteste-repo.$$"
-  if ! mkdir -p "$_repo/docs" 2>/dev/null; then
+  # O nome do fallback e PREVISIVEL (`...-repo.$$`), entao ele e plantavel: um
+  # symlink deixado ali apontando para outro lugar seria aceito por `mkdir -p`
+  # em silencio, e o `rm -f "$_repo"/docs/*` do fim globaria ATRAVES dele. Por
+  # isso o fallback usa `mkdir` SEM `-p`, que recusa caminho ja existente —
+  # inclusive symlink. O caminho do `mktemp -d` nao tem esse risco: o nome e
+  # imprevisivel e o diretorio ja vem criado por ele.
+  if _repo=$(mktemp -d 2>/dev/null); then
+    _criou=$(mkdir "$_repo/docs" 2>/dev/null && echo ok)
+  else
+    _repo="${TMPDIR:-/tmp}/pre-commit-autoteste-repo.$$"
+    _criou=$(mkdir "$_repo" 2>/dev/null && mkdir "$_repo/docs" 2>/dev/null && echo ok)
+  fi
+  if [ "$_criou" != "ok" ]; then
     echo "pre-commit: nao consegui criar repositorio descartavel em [$_repo]" >&2
     exit 1
   fi
@@ -254,18 +387,6 @@ if [ "$1" = "--autoteste" ]; then
     echo "pre-commit: FLUXO barrou arquivo LIMPO de nome com espaco (exit=$_ec)" >&2; falhou=1; }
 
   rm -rf "$_repo"
-
-  # A peneira de caractere de controle nao da para exercitar com arquivo de
-  # verdade: o Windows nao deixa criar nome com quebra de linha. Entao ela e
-  # alimentada com a lista sintetica, na MESMA funcao que o fluxo chama.
-  if ! printf 'docs/a.md\0docs/b\nc.md\0' | _nome_com_controle; then
-    echo "pre-commit: peneira de controle deixou passar quebra de linha no nome" >&2
-    falhou=1
-  fi
-  if printf 'docs/a.md\0docs/nome com espaco.md\0' | _nome_com_controle; then
-    echo "pre-commit: peneira de controle acusou nome comum" >&2
-    falhou=1
-  fi
 
   exit $falhou
 fi

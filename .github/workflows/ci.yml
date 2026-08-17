@@ -21,6 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A guarda de segredo se autotesta. O modo `--autoteste-completo` inclui a
+      # COBERTURA DO FLUXO (cria um repositório git descartável, faz `git add` de
+      # verdade e invoca o hook como arquivo) — é ela que pega o bypass de nome
+      # com espaço, e ela NÃO roda no `--autoteste` rápido da vistoria de sessão,
+      # que é o do caminho crítico. Sem este passo, essa cobertura vira código
+      # morto e o bypass volta em silêncio. Roda antes do npm porque é barato
+      # (~1 s no Linux) e falha rápido.
+      - name: Guarda de segredo (autoteste completo)
+        working-directory: .
+        run: sh .githooks/pre-commit --autoteste-completo
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
