@@ -1,4 +1,7 @@
 #!/bin/sh
+# GUARDA: normal
+# EVENTO: PreCompact
+#
 # PreCompact — dispara ANTES da compactação do contexto.
 #
 # Por que existe: é exatamente aqui que o raciocínio da sessão se perde. O que
@@ -9,6 +12,15 @@
 #
 # NÃO bloqueia a compactação: apenas injeta contexto. Bloquear seria pior que o
 # problema (travaria a sessão quando ela está cheia, que é o pior momento).
+
+if [ "$1" = "--autoteste" ]; then
+  _r=$(printf '{}' | sh "$0")
+  case "$_r" in
+    *'"additionalContext"'*) : ;;
+    *) echo "antes-de-compactar: nao produziu contexto" >&2; exit 1 ;;
+  esac
+  exit 0
+fi
 
 cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || exit 0
 
