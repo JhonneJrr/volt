@@ -175,23 +175,26 @@ _caso "senha {8,} -> {0,}"           PEGA \
   '/^PADRAO_SEGREDO=/s!\[\^@\[:space:\]\]{8,}!\[^@[:space:]]{0,}!'
 
 echo ""
-echo "-- formas do PRE-FILTRO (travadas pelo lado positivo) -------------------"
+echo "-- PRE-FILTRO: desarma o ramo da senha, e so ele ------------------------"
+# A primeira e a sentinela da REGRESSAO de 7f970b1: trocar `PLACEHOLDER\1` por
+# nada faz o filtro voltar a APAGAR o trecho em vez de so quebrar a ancora. Foi
+# assim que token no default de variavel, em autolink e dentro do campo de senha
+# viraram falso negativo. Se um dia isto sair SILENCIOSA, a suite de regressao
+# das sete formas foi removida.
+_caso "pre-filtro volta a APAGAR (regressao)" PEGA \
+  's!/PLACEHOLDER\\1/g!//g!'
 _caso "pre-filtro DESLIGADO"               PEGA \
   's!_sem_placeholder | grep -nEo!grep -nEo!'
-_caso "pre-filtro \${...} guloso"           PEGA \
-  's!\\\${\[^}\]\*}!\\${.*}!'
-_caso "pre-filtro <...> guloso"            PEGA \
-  's!<\[a-z\]\[a-z0-9_-\]\*>!<.*>!'
 _caso "pre-filtro \$VAR aceita minuscula"  PEGA \
-  's!\\\$\[A-Z_\]\[A-Z0-9_\]\*!\\$[A-Za-z_][A-Za-z0-9_]*!'
+  's!:\\\$\[A-Z_\]\[A-Z0-9_\]\*@!:\\$[A-Za-z_][A-Za-z0-9_]*@!'
 _caso "pre-filtro \$VAR aceita digito no 1o"  PEGA \
-  's!\\\$\[A-Z_\]\[A-Z0-9_\]\*!\\$[A-Za-z0-9_]*!'
-_caso "pre-filtro \${...} vira {...}"      SILENCIOSA \
-  's!\\\${\[^}\]\*}!{[^}]*}!'
-_caso "pre-filtro <...> dispensa o fecha"  SILENCIOSA \
-  's!<\[a-z\]\[a-z0-9_-\]\*>!<[a-z][a-z0-9_-]*!'
+  's!:\\\$\[A-Z_\]\[A-Z0-9_\]\*@!:\\$[A-Za-z0-9_]*@!'
+_caso "pre-filtro \${...} aceita VAR:-default" PEGA \
+  's!:\\\${\[A-Za-z_\]\[A-Za-z0-9_\]\*}@!:\\${[^}@]*}@!'
 _caso "pre-filtro <...> aceita MAIUSCULA"  SILENCIOSA \
-  's!<\[a-z\]\[a-z0-9_-\]\*>!<[a-zA-Z][a-zA-Z0-9_-]*>!'
+  's!:<\[a-z\]\[a-z0-9_-\]\*>@!:<[a-zA-Z][a-zA-Z0-9_-]*>@!'
+_caso "pre-filtro dispensa o ref"          SILENCIOSA \
+  's!\\\.\[a-z0-9\]\[a-z0-9\]\*:!\\.[a-z0-9]*:!'
 
 echo ""
 echo "-- classes de caractere e separadores (o que NAO esta travado) ----------"
@@ -203,6 +206,16 @@ _caso "sbp_ [a-zA-Z0-9] -> ."             PEGA \
   '/^PADRAO_SEGREDO=/s!sbp_\[a-zA-Z0-9\]{40}!sbp_.{40}!'
 _caso "JWT separador \\. -> ."             SILENCIOSA \
   '/^PADRAO_SEGREDO=/s!{30,}\\\.\[A-Za-z0-9_-\]{30,}!{30,}.[A-Za-z0-9_-]{30,}!'
+# Estes tres saem de uma revisao independente (2026-08-18), que afrouxou pontos
+# FORA da enumeracao original — e os tres passaram. Entraram aqui como lembrete
+# de que este censo e amostra, nao superficie: `sbp_` so e pego porque a aspa de
+# fechar completa os 40, e os irmaos dele nao tem essa sorte.
+_caso "ghp_ [a-zA-Z0-9] -> ."             SILENCIOSA \
+  '/^PADRAO_SEGREDO=/s!ghp_\[a-zA-Z0-9\]{36}!ghp_.{36}!'
+_caso "vcp_ [a-zA-Z0-9] -> ."             SILENCIOSA \
+  '/^PADRAO_SEGREDO=/s!vcp_\[a-zA-Z0-9\]{40,}!vcp_.{40,}!'
+_caso "github_pat_ [a-zA-Z0-9_] -> ."     SILENCIOSA \
+  '/^PADRAO_SEGREDO=/s!_pat_\[a-zA-Z0-9_\]{50,}!_pat_.{50,}!'
 _caso "PEM [A-Z ] -> [A-Za-z ]"           SILENCIOSA \
   '/^PADRAO_SEGREDO=/s!BEGIN \[A-Z \]\*!BEGIN [A-Za-z ]*!'
 _caso "PEM [A-Z ]* -> [^-]* (afrouxa)"    SILENCIOSA \

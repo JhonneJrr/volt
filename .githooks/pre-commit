@@ -35,7 +35,7 @@
 # autoteste passaria a provar uma expressao que ninguem usa.
 PADRAO_SEGREDO='sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{50,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}|postgres\.[a-z0-9]+:[^@[:space:]]{8,}@'
 
-# PRE-FILTRO DE PLACEHOLDER — apaga a FORMA COMPLETA da variavel antes de varrer.
+# PRE-FILTRO DE PLACEHOLDER — DESARMA o ramo da senha, e SO ele.
 #
 # POR QUE EXISTE: a guarda acusava a linha de conexao que o proprio CLAUDE.md
 # manda escrever — `postgres.<ref>:$SUPABASE_ACCESS_TOKEN@aws-1-sa-east-1...` —
@@ -43,21 +43,55 @@ PADRAO_SEGREDO='sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|git
 # SANCIONADO ensina o dono a usar `--no-verify`, e ai ela morre sem ninguem
 # desligar. Era a forma mais provavel de esta protecao acabar.
 #
-# POR QUE ASSIM, E NAO RESTRINGINDO O 1o CARACTERE DA SENHA (como na rodada 2):
-# medido. Restringir o primeiro caractere abria buraco em tudo que COMECA com
-# `$` ou `<` — inclusive **hash bcrypt** (`$2b$10$...`), que e forma real de
-# credencial, e `$ecretPassword123`, que e senha comum. Apagar a forma COMPLETA
-# mata os mesmos 3 falsos positivos, mantem `{8,}` estrito, e ainda PEGA esses 3
-# que escapavam. O residuo e so uma senha que SEJA, inteira, uma variavel em
-# maiuscula — buraco muito mais estreito, e declarado.
+# ⚠️ COMO A VERSAO ANTERIOR DISTO ERRAVA — e a licao que sustenta o desenho:
+# ela APAGAVA a forma da variavel em qualquer lugar da linha, antes de varrer, e
+# a varredura inteira ficava cega ao que fosse apagado. Medido em 2026-08-18,
+# SETE falsos negativos: `KEY="${SUPABASE_KEY:-sbp_...}"` sumia porque
+# `${[^}]*}` engole `VAR:-default` — e valor default de variavel e EXATAMENTE
+# como um token aparece num arquivo de verdade; idem `${TOKEN:-ghp_...}` e JWT
+# dentro de `${...}`; `<sbp_...>` (autolink de markdown) sumia pela forma `<>`;
+# e `postgres.<ref>:se$NHA1234@host` perdia o miolo para `$[A-Z_]...`, caindo
+# abaixo do `{8,}`. Trocamos um falso positivo por falso negativo — nesta guarda,
+# a troca errada.
 #
-# O `sed` nao apaga LINHA nenhuma, so trechos: o numero de linha do `grep -n`
-# continua sendo o do arquivo original. A ocorrencia relatada sai do texto JA
-# filtrado, entao pode vir mais curta que o original — de proposito.
+# (Os exemplos deste comentario usam `<ref>` no lugar do ref real DE PROPOSITO:
+# escritos com um ref de verdade, eles acionam o proprio detector e este arquivo
+# nao commita. Aconteceu ao escrever esta versao — a guarda barrou quem a estava
+# consertando, que e a mesma prova registrada la embaixo, nas fixtures.)
+#
+# O DESENHO DE AGORA: nao apaga NADA. Quebra a ancora `postgres.` do ramo da
+# senha quando — e so quando — o campo de senha INTEIRO, entre `:` e `@`, e um
+# placeholder. Duas propriedades caem disso, e sao o conserto:
+#   1. so o ramo da senha e afetado. Os ramos de token, JWT e chave privada
+#      varrem o texto INTACTO, entao token no default de variavel, em autolink
+#      ou ate DENTRO do campo de senha (`postgres.<ref>:<sbp_...>@`) continuam
+#      sendo pegos — pelo ramo deles.
+#   2. o placeholder tem de ocupar o campo todo. `se$NHA1234` nao e placeholder,
+#      e um pedaco de senha, e continua acusando.
+# `${...}` exige NOME DE VARIAVEL VALIDO, sem `:-`: `${VAR:-RealPass1234}` nao e
+# placeholder, e valor com default, e acusa.
+#
+# Nenhum caractere e removido, entao o numero de linha e a ocorrencia relatada
+# saem iguais aos do arquivo original — ao contrario da versao anterior.
+#
+# O PRECO, MEDIDO — e o texto que estava aqui antes o declarava MENOR do que e.
+# Ele dizia "o residuo e so uma senha que SEJA, inteira, uma variavel em
+# maiuscula". Era falso: aquele filtro apagava texto em qualquer lugar da linha,
+# e o residuo real incluia os sete falsos negativos acima. O residuo DESTE
+# desenho e outro, e este e o tamanho dele:
+#   - uma senha REAL que esteja escrita exatamente como um dos tres placeholders
+#     e ocupe o campo inteiro: `:$MAIUSCULA@`, `:${nome_valido}@`, `:<minusc>@`.
+#     Quem escrever a senha de producao com essa cara passa. E o preco de nao
+#     bloquear o texto que o CLAUDE.md manda escrever, e nao da para ter os dois.
+#   - `%VAR%` (estilo Windows) NAO e reconhecido como placeholder. O erro aqui e
+#     para o lado seguro — acusaria, nao deixaria passar. Este projeto documenta
+#     `$VAR`; se um dia usar `%VAR%`, entra regra E sonda na mesma edicao.
+# Fora isso, um token dentro do placeholder continua sendo pego pelo ramo dele:
+# `postgres.<ref>:<sbp_...>@host` acusa, e tem fixture provando.
 _sem_placeholder() {
-  sed -e 's/\$[A-Z_][A-Z0-9_]*//g' \
-      -e 's/\${[^}]*}//g' \
-      -e 's/<[a-z][a-z0-9_-]*>//g'
+  sed -e 's/postgres\(\.[a-z0-9][a-z0-9]*:\$[A-Z_][A-Z0-9_]*@\)/PLACEHOLDER\1/g' \
+      -e 's/postgres\(\.[a-z0-9][a-z0-9]*:\${[A-Za-z_][A-Za-z0-9_]*}@\)/PLACEHOLDER\1/g' \
+      -e 's/postgres\(\.[a-z0-9][a-z0-9]*:<[a-z][a-z0-9_-]*>@\)/PLACEHOLDER\1/g'
 }
 
 # A DETECCAO, pura: varre stdin e imprime `<linha>:<ocorrencia>` para cada
@@ -250,12 +284,18 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   # a FORMA da variavel, nao qualquer coisa que comece com `$`: afrouxar o
   # `[A-Z_]` para aceitar minuscula ou digito vira vermelho aqui.
   #
-  # Os DOIS ULTIMOS existem porque o censo de mutacao (2026-08-18) mostrou que as
-  # formas `${...}` e `<...>` nao tinham NENHUMA sonda: dava para trocar as duas
-  # por versoes GULOSAS (`${.*}`, `<.*>`) e o autoteste continuava verde. Guloso
-  # apaga do primeiro `${`/`<` ate o ULTIMO `}`/`>` da linha — e uma linha de
-  # template ou de JSX com um segredo no meio sumiria inteira antes da varredura.
-  # Sao a sonda que faltava, e a razao de o `[^}]`/`[a-z0-9_-]` serem estreitos.
+  # `${HOST}...${PORTA}` e `<div>...</div>` entraram porque uma versao anterior
+  # do pre-filtro podia ficar GULOSA sem ninguem ver: apagando do primeiro
+  # `${`/`<` ate o ULTIMO `}`/`>`, uma linha de template ou de JSX com segredo no
+  # meio sumia inteira antes da varredura.
+  #
+  # ⚠️ O BLOCO SEGUINTE E A SUITE DE REGRESSAO DO PRE-FILTRO — sete formas que a
+  # versao "apaga a variavel em qualquer lugar" (commit 7f970b1) deixava escapar,
+  # medidas em 2026-08-18. NENHUMA delas envolve o ramo da senha por acidente:
+  # cinco sao token ou JWT que o filtro comia de passagem, e duas sao senha real
+  # cujo miolo ele mordia. Se alguem voltar a apagar texto em vez de desarmar a
+  # ancora, estas sete viram vermelho de uma vez. NAO as remova sem ler o comen-
+  # tario do `_sem_placeholder`.
   _todos_acusam \
     "const t = \"${_sb}_${_z}\"" \
     "VERCEL_TOKEN=${_vcp}_${_z}" \
@@ -270,7 +310,14 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
     "psql ${_pg}.${_ref}:\$2b\$10\$N9qo8uLOickgx2ZMRZoMye@${_host}" \
     "psql ${_pg}.${_ref}:<senhaRealSemFechar@${_host}" \
     "psql \${HOST}${_pg}.${_ref}:RealPass1234@\${PORTA}" \
-    "<div>psql ${_pg}.${_ref}:RealPass1234@${_host}</div>"
+    "<div>psql ${_pg}.${_ref}:RealPass1234@${_host}</div>" \
+    "KEY=\"\${SUPABASE_KEY:-${_sb}_${_z}}\"" \
+    "curl -H \"Authorization: Bearer \${TOKEN:-${_gh}_${_z}}\"" \
+    "<${_sb}_${_z}>" \
+    "T=\"\${JWT:-${_jwt}${_z}.${_z}.${_z}}\"" \
+    "psql ${_pg}.${_ref}:se\$NHA1234@${_host}" \
+    "psql ${_pg}.${_ref}:<${_sb}_${_z}>@${_host}" \
+    "psql ${_pg}.${_ref}:\${VAR:-RealPass1234}@${_host}"
 
   # NENHUM destes pode ser detectado. Falso positivo derruba commit legitimo, e
   # guarda que grita a toa acaba desligada — que e como esta protecao morreria.
@@ -299,29 +346,42 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   # ESTE COMENTARIO E VERIFICAVEL, NAO DECLARATORIO. Os numeros abaixo saem de
   # `sh .githooks/provar-mutacao.sh --censo`, que afrouxa UM ponto por vez e
   # confere o verdicto contra o que esta escrito la. Divergiu, censo vermelho.
-  # Censo de 2026-08-18: 24 mutacoes, 16 PEGA, 8 SILENCIOSA, 0 INVALIDO.
-  # (Ja corrigimos este texto uma vez por prometer demais. Agora ele tem dono.)
+  # Censo de 2026-08-18: 26 mutacoes, 16 PEGA, 10 SILENCIOSA, 0 INVALIDO.
   #
-  # ┌── TRAVADO: afrouxar o ponto deixa o --autoteste VERMELHO (16) ───────────┐
+  # 🔴 LEIA ISTO ANTES DOS NUMEROS: **o censo e uma AMOSTRA, nao a superficie.**
+  # Ele enumera 26 afrouxamentos escolhidos a mao; a superficie real de um
+  # detector por regex e maior e nao tem borda definida — cada classe, cada
+  # separador e cada literal e um ponto. Prova disso: uma revisao independente
+  # afrouxou tres pontos que NAO estavam nesta lista (`ghp_`, `vcp_` e
+  # `github_pat_` trocando a classe por `.`) e os tres passaram em silencio;
+  # estao no censo agora, mas o proximo que alguem procurar provavelmente
+  # tambem passa. Portanto: "16 travados" NAO quer dizer "o resto esta coberto",
+  # e "10 silenciosos" NAO e o total de silenciosos — e o total de silenciosos
+  # QUE ALGUEM JA PROCUROU. Ja corrigimos este comentario duas vezes por
+  # prometer mais do que media; esta e a terceira, e a lição e essa.
+  #
+  # ┌── TRAVADO: afrouxar o ponto deixa o --autoteste VERMELHO (16 de 26) ─────┐
   # │ Os 10 quantificadores: sbp_{40}  vcp_{40,}  ghp_{36}  github_pat_{50,}   │
   # │   JWT 1o {30,}  JWT 2o {30,}  JWT 3o {20,}  ref `+`  senha {8,}          │
   # │   PEM [A-Z ]* — este SO contra APERTAR (sumir com ele derruba a fixture   │
   # │   `RSA PRIVATE KEY`); afrouxa-lo nao e pego, ver a lista de baixo.        │
-  # │ O pre-filtro, 5 pontos: desliga-lo; deixar `${...}` ou `<...>` GULOSOS;   │
-  # │   e o `[A-Z_]` do `$VAR` aceitando minuscula ou digito.                   │
+  # │ O pre-filtro, 5 pontos: voltar a APAGAR em vez de desarmar a ancora (a    │
+  # │   regressao de 7f970b1, sete falsos negativos); desliga-lo; o `[A-Z_]` do │
+  # │   `$VAR` aceitando minuscula ou digito; e `${...}` aceitando `VAR:-...`.  │
   # │ E 1 classe, por acidente feliz: `[a-zA-Z0-9]` -> `.` no sbp_ cai na sonda │
-  # │   de comprimento, porque a aspa de fechar completa os 40.                 │
+  # │   de comprimento, porque a aspa de fechar completa os 40. Os irmaos dele  │
+  # │   (`ghp_`, `vcp_`, `github_pat_`) NAO tem essa sorte — ver abaixo.        │
   # └──────────────────────────────────────────────────────────────────────────┘
   #
-  # ⚠️ NAO TRAVADO — oito afrouxamentos passam em silencio, e nenhuma sonda
-  # aqui os cobre. Sao, na integra: a cauda da senha `[^@[:space:]]` -> `[^@]`
-  # (o mais consequente: faria a guarda casar prosa com espaco no meio); o ref
-  # `[a-z0-9]` -> `[^:]`; o separador `\.` do JWT virando `.`; as duas do PEM
-  # (`[A-Z ]` -> `[A-Za-z ]` e `[A-Z ]*` -> `[^-]*`); e tres do pre-filtro
-  # (`${...}` perdendo o `$`, `<...>` dispensando o `>`, `<...>` aceitando
-  # MAIUSCULA). Cobri-los e ESCOPO NOVO — deixado de fora de proposito, nao
-  # esquecido. Leia esta lista como o limite exato do que o verde prova: as
-  # CLASSES DE CARACTERE, em geral, NAO estao provadas.
+  # ⚠️ NAO TRAVADO — os 10 afrouxamentos JA PROCURADOS que passam em silencio:
+  # a cauda da senha `[^@[:space:]]` -> `[^@]` (o mais consequente: faria a
+  # guarda casar prosa com espaco no meio); o ref `[a-z0-9]` -> `[^:]`; o
+  # separador `\.` do JWT virando `.`; a classe `[a-zA-Z0-9]` -> `.` em `ghp_`,
+  # `vcp_` e `github_pat_`; as duas do PEM (`[A-Z ]` -> `[A-Za-z ]` e
+  # `[A-Z ]* -> [^-]*`); e duas do pre-filtro (`<...>` aceitando MAIUSCULA, e o
+  # ref virando opcional). Cobri-los e ESCOPO NOVO — deixado de fora de
+  # proposito, nao esquecido. As CLASSES DE CARACTERE, em geral, NAO estao
+  # provadas: e ai que mora o proximo buraco.
   #
   # Padrao novo entra com a sonda dele na MESMA edicao, e com a linha dele no
   # censo. Use `.githooks/provar-mutacao.sh` para provar: ele aborta com
