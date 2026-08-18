@@ -71,8 +71,19 @@ PADRAO_SEGREDO='sbp_[a-zA-Z0-9]{40}|vcp_[a-zA-Z0-9]{40,}|ghp_[a-zA-Z0-9]{36}|git
 # `${...}` exige NOME DE VARIAVEL VALIDO, sem `:-`: `${VAR:-RealPass1234}` nao e
 # placeholder, e valor com default, e acusa.
 #
-# Nenhum caractere e removido, entao o numero de linha e a ocorrencia relatada
-# saem iguais aos do arquivo original — ao contrario da versao anterior.
+# Nenhum caractere e REMOVIDO — a troca so alonga (`postgres` -> `PLACEHOLDER`,
+# 3 a mais) e nunca encurta. Duas consequencias, e elas nao sao iguais:
+#   - o NUMERO DE LINHA relatado e sempre o do arquivo original, porque nenhuma
+#     linha e criada nem destruida. Isso vale sem ressalva.
+#   - a OCORRENCIA relatada e recortada do texto JA substituido, entao ela pode
+#     conter `PLACEHOL...` quando o trecho casado encosta na regiao trocada — um
+#     run alfanumerico que atravesse o `postgres` substituido sai com o texto
+#     novo. E cosmetico: o relatorio aponta a linha certa e o segredo certo, so
+#     que com essa costura visivel. Nao afeta deteccao — todas as classes do
+#     padrao aceitam maiuscula, entao alongar com `PLACEHOLDER` nao derruba
+#     match nenhum (medido em 2026-08-18, desfazendo a troca byte a byte).
+# A versao anterior REMOVIA texto, e ai a ocorrencia saia mais curta que a
+# original e a deteccao mudava junto. E essa a diferenca que importa.
 #
 # O PRECO, MEDIDO — e o texto que estava aqui antes o declarava MENOR do que e.
 # Ele dizia "o residuo e so uma senha que SEJA, inteira, uma variavel em
@@ -273,16 +284,22 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   _ref='ngqebrprfnxbkrcbptns'
   _host='aws-1-sa-east-1.pooler.supabase.com:5432'
 
-  # Cada um destes DEVE ser detectado — um por padrao da expressao.
+  # Cada um destes DEVE ser detectado. A lista tem TRES tercos, nesta ordem —
+  # conte pela posicao, porque "os ultimos N" envelhece a cada acrescimo:
   #
-  # Os ultimos sete sao a METADE POSITIVA do teste de placeholder: senha REAL na
-  # mesma posicao em que `$SUPABASE_ACCESS_TOKEN` nao pode acusar. Sem eles,
-  # afrouxar o pre-filtro ate ele engolir senha de verdade passaria despercebido.
+  #   itens 1 a 7   — um por ramo da expressao (sbp_, vcp_, ghp_, github_pat_,
+  #                   chave privada, JWT, e a senha em URL).
+  #   itens 8 a 14  — a METADE POSITIVA do teste de placeholder: senha REAL na
+  #                   mesma posicao em que `$SUPABASE_ACCESS_TOKEN` nao pode
+  #                   acusar. Sem eles, afrouxar o pre-filtro ate ele engolir
+  #                   senha de verdade passaria despercebido.
+  #   itens 15 a 21 — a SUITE DE REGRESSAO do pre-filtro (detalhe logo abaixo).
   #
   # `$ecretPassword123`, o hash bcrypt e `<senhaRealSemFechar` sao os que a
-  # rodada 2 deixava escapar, e que o pre-filtro recuperou. Provam que ele apaga
-  # a FORMA da variavel, nao qualquer coisa que comece com `$`: afrouxar o
-  # `[A-Z_]` para aceitar minuscula ou digito vira vermelho aqui.
+  # rodada 2 deixava escapar, e que o pre-filtro recuperou. Provam que ele so
+  # desarma um placeholder que ocupe o campo INTEIRO entre `:` e `@` — nao
+  # qualquer coisa que comece com `$` ou `<`: afrouxar o `[A-Z_]` para aceitar
+  # minuscula ou digito vira vermelho aqui.
   #
   # `${HOST}...${PORTA}` e `<div>...</div>` entraram porque uma versao anterior
   # do pre-filtro podia ficar GULOSA sem ninguem ver: apagando do primeiro
