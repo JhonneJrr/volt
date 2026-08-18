@@ -26,5 +26,11 @@ Sem esse comando, o git usa `.git/hooks/` e nenhum destes roda.
      Vercel; sem isso, codigo quebrado chega a producao antes do CI reprovar.
 - **post-commit** — reconstroi o grafo do graphify em segundo plano.
 - **post-checkout** — idem, ao trocar de branch.
+- **provar-mutacao.sh** — NAO e hook: e o instrumento que mede o `pre-commit`.
+  `sh .githooks/pre-commit --autoteste` prova que o detector ACERTA;
+  `sh .githooks/provar-mutacao.sh --censo` prova que ele DISCRIMINA — afrouxa um
+  ponto do padrao por vez e exige vermelho. Roda no CI. Mutacao que nao muda o
+  arquivo aborta como `MUTACAO NAO APLICOU — INVALIDO` em vez de virar verdicto:
+  esse `exit=0` de mentira e o jeito mais comum de um verde falso entrar.
 
 **Pular num caso legitimo:** `git commit --no-verify`.

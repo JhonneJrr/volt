@@ -32,6 +32,17 @@ jobs:
         working-directory: .
         run: sh .githooks/pre-commit --autoteste-completo
 
+      # O autoteste acima prova que o detector ACERTA. Este passo prova que ele
+      # DISCRIMINA: afrouxa um ponto do padrão por vez e exige que o autoteste
+      # fique vermelho. Sem ele, alguém pode afrouxar o detector até não pegar
+      # mais nada e o passo anterior continuar verde — verde de detector cego.
+      # Também é o que mantém honesto o comentário "o que está travado por
+      # sonda" dentro do pre-commit: o censo confere cada verdicto contra o que
+      # está escrito lá. ~85 s no Windows; bem menos aqui, onde `fork` é barato.
+      - name: Censo de mutação da guarda de segredo
+        working-directory: .
+        run: sh .githooks/provar-mutacao.sh --censo
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22

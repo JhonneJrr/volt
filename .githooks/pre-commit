@@ -241,15 +241,21 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
 
   # Cada um destes DEVE ser detectado — um por padrao da expressao.
   #
-  # Os ultimos cinco sao a METADE POSITIVA do teste de placeholder: senha REAL na
+  # Os ultimos sete sao a METADE POSITIVA do teste de placeholder: senha REAL na
   # mesma posicao em que `$SUPABASE_ACCESS_TOKEN` nao pode acusar. Sem eles,
-  # apertar o pre-filtro ate ele engolir senha de verdade passaria despercebido.
+  # afrouxar o pre-filtro ate ele engolir senha de verdade passaria despercebido.
   #
-  # Os TRES ULTIMOS sao os que a rodada 2 deixava escapar, e que o pre-filtro
-  # recuperou — hash bcrypt e senha comecando com `$` ou `<`. Sao a prova de que
-  # o pre-filtro apaga a FORMA da variavel, nao qualquer coisa que comece com
-  # `$`. Se alguem afrouxar o `[A-Z_]` do pre-filtro para aceitar minuscula,
-  # estes tres viram vermelho aqui.
+  # `$ecretPassword123`, o hash bcrypt e `<senhaRealSemFechar` sao os que a
+  # rodada 2 deixava escapar, e que o pre-filtro recuperou. Provam que ele apaga
+  # a FORMA da variavel, nao qualquer coisa que comece com `$`: afrouxar o
+  # `[A-Z_]` para aceitar minuscula ou digito vira vermelho aqui.
+  #
+  # Os DOIS ULTIMOS existem porque o censo de mutacao (2026-08-18) mostrou que as
+  # formas `${...}` e `<...>` nao tinham NENHUMA sonda: dava para trocar as duas
+  # por versoes GULOSAS (`${.*}`, `<.*>`) e o autoteste continuava verde. Guloso
+  # apaga do primeiro `${`/`<` ate o ULTIMO `}`/`>` da linha — e uma linha de
+  # template ou de JSX com um segredo no meio sumiria inteira antes da varredura.
+  # Sao a sonda que faltava, e a razao de o `[^}]`/`[a-z0-9_-]` serem estreitos.
   _todos_acusam \
     "const t = \"${_sb}_${_z}\"" \
     "VERCEL_TOKEN=${_vcp}_${_z}" \
@@ -262,7 +268,9 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
     "psql ${_pg}.${_ref}:se\$nha1234@${_host}" \
     "psql ${_pg}.${_ref}:\$ecretPassword123@${_host}" \
     "psql ${_pg}.${_ref}:\$2b\$10\$N9qo8uLOickgx2ZMRZoMye@${_host}" \
-    "psql ${_pg}.${_ref}:<senhaRealSemFechar@${_host}"
+    "psql ${_pg}.${_ref}:<senhaRealSemFechar@${_host}" \
+    "psql \${HOST}${_pg}.${_ref}:RealPass1234@\${PORTA}" \
+    "<div>psql ${_pg}.${_ref}:RealPass1234@${_host}</div>"
 
   # NENHUM destes pode ser detectado. Falso positivo derruba commit legitimo, e
   # guarda que grita a toa acaba desligada — que e como esta protecao morreria.
@@ -288,28 +296,37 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   # ponto do padrao apareca aqui como vermelho. Cada uma fica a UM caractere de
   # casar.
   #
-  # ┌── O QUE ESTA, DE FATO, TRAVADO POR SONDA ────────────────────────────────┐
-  # │ Os DEZ quantificadores do PADRAO_SEGREDO:                                │
-  # │   sbp_{40}  vcp_{40,}  ghp_{36}  github_pat_{50,}  PEM [A-Z ]*           │
+  # ESTE COMENTARIO E VERIFICAVEL, NAO DECLARATORIO. Os numeros abaixo saem de
+  # `sh .githooks/provar-mutacao.sh --censo`, que afrouxa UM ponto por vez e
+  # confere o verdicto contra o que esta escrito la. Divergiu, censo vermelho.
+  # Censo de 2026-08-18: 24 mutacoes, 16 PEGA, 8 SILENCIOSA, 0 INVALIDO.
+  # (Ja corrigimos este texto uma vez por prometer demais. Agora ele tem dono.)
+  #
+  # ┌── TRAVADO: afrouxar o ponto deixa o --autoteste VERMELHO (16) ───────────┐
+  # │ Os 10 quantificadores: sbp_{40}  vcp_{40,}  ghp_{36}  github_pat_{50,}   │
   # │   JWT 1o {30,}  JWT 2o {30,}  JWT 3o {20,}  ref `+`  senha {8,}          │
-  # │ E as TRES formas do pre-filtro (`$VAR`, `${...}`, `<...>`), travadas do   │
-  # │ lado positivo: afrouxar qualquer uma engole senha real e vira vermelho.   │
-  # │ Total: TREZE pontos. Medido afrouxando um por vez, nao estimado.          │
+  # │   PEM [A-Z ]* — este SO contra APERTAR (sumir com ele derruba a fixture   │
+  # │   `RSA PRIVATE KEY`); afrouxa-lo nao e pego, ver a lista de baixo.        │
+  # │ O pre-filtro, 5 pontos: desliga-lo; deixar `${...}` ou `<...>` GULOSOS;   │
+  # │   e o `[A-Z_]` do `$VAR` aceitando minuscula ou digito.                   │
+  # │ E 1 classe, por acidente feliz: `[a-zA-Z0-9]` -> `.` no sbp_ cai na sonda │
+  # │   de comprimento, porque a aspa de fechar completa os 40.                 │
   # └──────────────────────────────────────────────────────────────────────────┘
   #
-  # ⚠️ O QUE **NAO** ESTA TRAVADO — e o texto anterior prometia que estava:
-  # as CLASSES DE CARACTERE e os separadores literais. Censo medido em
-  # 2026-08-17 sobre ~20 afrouxamentos possiveis: SETE passam em silencio. O
-  # mais consequente e a cauda da senha, `[^@[:space:]]` -> `[^@]`, que faria a
-  # guarda casar prosa com espaco no meio. Tambem passam, entre outros,
-  # `[a-z0-9]` -> `[^:]` no ref e `[a-zA-Z0-9]` -> `.` nos tokens.
-  # Cobri-los e ESCOPO NOVO, nao feito aqui de proposito. Esta anotado para que
-  # ninguem leia esta lista como "o padrao inteiro esta provado" — ela trava os
-  # treze acima e mais nada.
+  # ⚠️ NAO TRAVADO — oito afrouxamentos passam em silencio, e nenhuma sonda
+  # aqui os cobre. Sao, na integra: a cauda da senha `[^@[:space:]]` -> `[^@]`
+  # (o mais consequente: faria a guarda casar prosa com espaco no meio); o ref
+  # `[a-z0-9]` -> `[^:]`; o separador `\.` do JWT virando `.`; as duas do PEM
+  # (`[A-Z ]` -> `[A-Za-z ]` e `[A-Z ]*` -> `[^-]*`); e tres do pre-filtro
+  # (`${...}` perdendo o `$`, `<...>` dispensando o `>`, `<...>` aceitando
+  # MAIUSCULA). Cobri-los e ESCOPO NOVO — deixado de fora de proposito, nao
+  # esquecido. Leia esta lista como o limite exato do que o verde prova: as
+  # CLASSES DE CARACTERE, em geral, NAO estao provadas.
   #
-  # Padrao novo entra com a sonda dele na MESMA edicao. Para provar uma sonda,
-  # use `.githooks/provar-mutacao.sh` — ele recusa mutacao que nao aplicou, que
-  # e o jeito mais facil de um verde falso entrar aqui.
+  # Padrao novo entra com a sonda dele na MESMA edicao, e com a linha dele no
+  # censo. Use `.githooks/provar-mutacao.sh` para provar: ele aborta com
+  # `MUTACAO NAO APLICOU — INVALIDO` quando o `sed` nao acha o alvo — que e o
+  # jeito mais facil de um verde falso entrar aqui, cinco vezes nesta fase.
   _nenhum_acusa \
     "${_gh}_curtoDemaisParaSerToken" \
     "psql ${_pg}.abcdefgh:curto12@host" \
