@@ -29,8 +29,16 @@ Sem esse comando, o git usa `.git/hooks/` e nenhum destes roda.
 - **provar-mutacao.sh** — NAO e hook: e o instrumento que mede o `pre-commit`.
   `sh .githooks/pre-commit --autoteste` prova que o detector ACERTA;
   `sh .githooks/provar-mutacao.sh --censo` prova que ele DISCRIMINA — afrouxa um
-  ponto do padrao por vez e exige vermelho. Roda no CI. Mutacao que nao muda o
-  arquivo aborta como `MUTACAO NAO APLICOU — INVALIDO` em vez de virar verdicto:
-  esse `exit=0` de mentira e o jeito mais comum de um verde falso entrar.
+  ponto por vez e exige vermelho. Roda no CI. Mutacao que nao muda o arquivo
+  aborta como `MUTACAO NAO APLICOU — INVALIDO` em vez de virar verdicto: esse
+  `exit=0` de mentira e o jeito mais comum de um verde falso entrar.
+
+  O censo mede **duas metades**, e a diferenca importa: a **deteccao** (o regex)
+  pelo `--autoteste`, e a **enumeracao** (quais arquivos o hook varre) pelo
+  `--autoteste-completo`. Ate 2026-08-19 so a primeira era medida — e foi
+  exatamente na segunda que uma auditoria adversarial achou dois vazamentos:
+  segredo acrescentado num arquivo **renomeado** no mesmo commit escapava do
+  `--diff-filter=ACM`, e segredo **em stage** passava se o arquivo fosse apagado
+  do disco. Os dois estao travados por caso de fluxo e por mutacao agora.
 
 **Pular num caso legitimo:** `git commit --no-verify`.

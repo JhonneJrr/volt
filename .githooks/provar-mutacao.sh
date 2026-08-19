@@ -29,8 +29,20 @@
 #       numeros escritos no comentario do `pre-commit`: se um dia divergirem,
 #       aqui fica vermelho.
 #
-#   sh .githooks/provar-mutacao.sh "<expressao sed>" ["rotulo"]
+#   sh .githooks/provar-mutacao.sh "<expressao sed>" ["rotulo"] [--fluxo]
 #       Prova UMA mutacao avulsa. Imprime as DUAS saidas (base e mutante).
+#       Com `--fluxo`, mede pelo `--autoteste-completo` em vez do rapido.
+#
+# ⚠️ DOIS MODOS DE MEDICAO, e a diferenca entre eles E O ASSUNTO DESTE SCRIPT.
+# Ate 2026-08-19 o censo so chamava `--autoteste` (o rapido), que prova a
+# DETECCAO — o regex. Nenhum dos 26 casos tocava a ENUMERACAO, isto e, "quais
+# arquivos o hook varre". Resultado medido no mesmo dia: os dois vazamentos
+# criticos que fecharam nesta edicao (rename escapando de `--diff-filter=ACM`,
+# e segredo em stage escapando por `[ -f "$arq" ]`) nasceram exatamente ali —
+# no pedaco que o censo declarava fora da amostra. Nao foi azar: e a metade nao
+# medida produzindo defeito onde ninguem olha. Por isso os casos de enumeracao
+# usam `_caso_fluxo`, que mede pelo `--autoteste-completo`, e reportam TAMBEM o
+# verdicto do rapido — para ficar escrito, caso a caso, qual modo cobre o que.
 #
 # NAO tem efeito colateral no repositorio: a mutacao e aplicada a uma COPIA
 # temporaria do hook, fora da arvore de trabalho. O arquivo versionado nunca e
@@ -63,6 +75,21 @@ if [ "$_base_ec" != "0" ]; then
   echo "                hook antes de medir mutacao; nenhum verdicto vale agora."
   exit 1
 fi
+
+# _exigir_base_completo — mesma regra para o modo que mede o FLUXO. Custa ~14 s,
+# entao so e cobrada por quem vai usa-lo (o censo e o avulso com `--fluxo`).
+_base_completo_ok=0
+_exigir_base_completo() {
+  [ "$_base_completo_ok" = "0" ] || return 0
+  _bc=0
+  sh "$HOOK" --autoteste-completo >/dev/null 2>&1 || _bc=$?
+  if [ "$_bc" != "0" ]; then
+    echo "provar-mutacao: LINHA DE BASE DO FLUXO JA VERMELHA (--autoteste-completo"
+    echo "                exit=$_bc) — nenhum verdicto de fluxo vale agora."
+    exit 1
+  fi
+  _base_completo_ok=1
+}
 
 # _mutar <expressao sed> — deixa o mutante em $MUT.
 # Ecoa o motivo e devolve 2 quando o experimento e INVALIDO (nao quando o
@@ -114,23 +141,61 @@ _caso() {
   fi
 }
 
+# _caso_fluxo <rotulo> <PEGA|SILENCIOSA> <expressao sed>
+#
+# Mede pelo `--autoteste-completo`, que e onde vive a cobertura de FLUXO — e o
+# unico modo que roda `git diff --cached` de verdade. O verdicto do rapido sai
+# junto, entre parenteses, como ANOTACAO: e ele que documenta, caso a caso, que
+# o modo do caminho critico da sessao nao cobre enumeracao. Se um dia um caso
+# destes marcar `rapido=PEGA`, alguem levou cobertura de fluxo para o modo
+# rapido — otimo, mas confira o tempo antes de comemorar (ver os dois modos no
+# topo do bloco de autoteste do pre-commit).
+_caso_fluxo() {
+  _rot=$1; _esp=$2; _sed=$3
+  _exigir_base_completo
+  if ! _mutar "$_sed"; then
+    echo "[INVALIDO   ] $_rot"
+    invalidos=$((invalidos + 1))
+    return
+  fi
+  _ecr=0
+  sh "$MUT" --autoteste >/dev/null 2>&1 || _ecr=$?
+  if [ "$_ecr" = "0" ]; then _rapido=SILENCIOSA; else _rapido=PEGA; fi
+  _ec=0
+  sh "$MUT" --autoteste-completo >/dev/null 2>&1 || _ec=$?
+  if [ "$_ec" = "0" ]; then _obs=SILENCIOSA; silenciosas=$((silenciosas + 1))
+  else _obs=PEGA; pegas=$((pegas + 1)); fi
+  if [ "$_obs" = "$_esp" ]; then
+    printf '[%-10s] %s (rapido=%s)\n' "$_obs" "$_rot" "$_rapido"
+  else
+    printf '[DIVERGE   ] %s — esperado %s no completo, medido %s (rapido=%s, mutante exit=%s)\n' \
+      "$_rot" "$_esp" "$_obs" "$_rapido" "$_ec"
+    divergentes=$((divergentes + 1))
+  fi
+}
+
 # --- modo avulso ------------------------------------------------------------
 if [ "${1:-}" != "--censo" ]; then
   if [ $# -lt 1 ]; then
     echo "uso: sh .githooks/provar-mutacao.sh --censo"
-    echo "     sh .githooks/provar-mutacao.sh '<expressao sed>' ['rotulo']"
+    echo "     sh .githooks/provar-mutacao.sh '<expressao sed>' ['rotulo'] [--fluxo]"
     echo ""
-    echo "Prova que o --autoteste do pre-commit fica VERMELHO quando o detector"
-    echo "e afrouxado. Mutacao que nao muda o arquivo aborta como INVALIDO."
+    echo "Prova que o autoteste do pre-commit fica VERMELHO quando a guarda e"
+    echo "afrouxada. Mutacao que nao muda o arquivo aborta como INVALIDO."
+    echo "Sem --fluxo mede pelo --autoteste (deteccao); com --fluxo, pelo"
+    echo "--autoteste-completo (enumeracao: quais arquivos o hook varre)."
     exit 1
   fi
-  echo "base:    sh pre-commit --autoteste  -> exit=0"
+  _modo=--autoteste
+  case " $* " in *" --fluxo "*) _modo=--autoteste-completo ;; esac
+  [ "$_modo" = "--autoteste" ] || _exigir_base_completo
+  echo "base:    sh pre-commit $_modo  -> exit=0"
   if ! _mutar "$1"; then
     exit 2
   fi
   _ec=0
-  sh "$MUT" --autoteste >/dev/null 2>&1 || _ec=$?
-  echo "mutante: sh pre-commit --autoteste  -> exit=$_ec   ${2:-}"
+  sh "$MUT" "$_modo" >/dev/null 2>&1 || _ec=$?
+  echo "mutante: sh pre-commit $_modo  -> exit=$_ec   ${2:-}"
   if [ "$_ec" = "0" ]; then
     echo "VEREDICTO: SILENCIOSA — o autoteste NAO discrimina esta mutacao."
     exit 1
@@ -149,8 +214,9 @@ fi
 # O endereco `/^PADRAO_SEGREDO=/` prende o sed a linha do padrao: sem ele o
 # mesmo texto seria trocado tambem nos comentarios, e a mutacao "aplicaria" sem
 # mudar comportamento nenhum — verde falso pela porta dos fundos.
-echo "== CENSO DE MUTACAO — .githooks/pre-commit --autoteste =="
-echo "base: exit=0"
+echo "== CENSO DE MUTACAO — .githooks/pre-commit =="
+echo "deteccao (regex): medida com --autoteste          base exit=0"
+echo "enumeracao      : medida com --autoteste-completo base exit=0"
 echo ""
 echo "-- quantificadores do PADRAO_SEGREDO ------------------------------------"
 _caso "sbp_ {40} -> {0,}"            PEGA \
@@ -220,6 +286,41 @@ _caso "PEM [A-Z ] -> [A-Za-z ]"           SILENCIOSA \
   '/^PADRAO_SEGREDO=/s!BEGIN \[A-Z \]\*!BEGIN [A-Za-z ]*!'
 _caso "PEM [A-Z ]* -> [^-]* (afrouxa)"    SILENCIOSA \
   '/^PADRAO_SEGREDO=/s!BEGIN \[A-Z \]\*!BEGIN [^-]*!'
+
+echo ""
+echo "-- ENUMERACAO: quais arquivos o hook varre (medido no --autoteste-completo) --"
+#
+# ⚠️ ESTA SECAO NAO EXISTIA ATE 2026-08-19, e a ausencia dela tem nome: os 26
+# casos acima sao TODOS sobre o regex, e os dois vazamentos criticos fechados
+# nesta edicao nasceram justamente aqui, na metade que o censo declarava fora
+# da amostra. Todos estes casos saem `rapido=SILENCIOSA` — o modo que a vistoria
+# roda em SessionStart nao ve enumeracao nenhuma. Quem mexer em
+# `_arquivos_em_stage_z` mexe no que estas sete linhas medem.
+_caso_fluxo "enumeracao volta a --diff-filter=ACM (perde RENAME)" PEGA \
+  's!--diff-filter=d -z!--diff-filter=ACM -z!'
+# Esta e a razao de a escolha ter sido `d` e nao `ACMR`: `ACMR` conserta o
+# rename (o caso 3 do fluxo fica VERDE com ela) e ainda descarta `T`. Ela morre
+# so no caso 6 — que existe exatamente para travar essa diferenca.
+_caso_fluxo "enumeracao vira --diff-filter=ACMR (perde TYPECHANGE)" PEGA \
+  's!--diff-filter=d -z!--diff-filter=ACMR -z!'
+# `-z` fora da FONTE (nos dois ramos): a peneira de controle passa a ver a lista
+# inteira como uma linha so e o hook FECHA em tudo — morre por fail-closed, nao
+# por deteccao fina. Por isso a de baixo existe separada: ela isola o acentuado.
+_caso_fluxo "-z some da fonte unica (fail-closed pela peneira)" PEGA \
+  '/^    git diff --cached --name-only/s! -z$!!'
+_caso_fluxo "so a lista por linha perde o -z (perde nome ACENTUADO)" PEGA \
+  's!_arquivos_em_stage_z "\$@"!git diff --cached --name-only!'
+_caso_fluxo "varredura volta a word splitting (perde nome com ESPACO)" PEGA \
+  's!_arquivos_em_stage | while IFS= read -r arq; do!for arq in $(_arquivos_em_stage); do!'
+_caso_fluxo "volta o [ -f ] antes do git show (segredo em stage)" PEGA \
+  's!    achado=\$(git show!    [ -f "$arq" ] || continue; achado=$(git show!'
+_caso_fluxo "mudou_app volta a re-derivar a lista sozinho" PEGA \
+  's!mudou_app=\$(_arquivos_em_stage --com-delecao |!mudou_app=$(git diff --cached --name-only |!'
+# O outro lado do `--diff-filter=d`: tirar a delecao do GATILHO DE BUILD. Nao e
+# vazamento de segredo — e o build sumindo no commit que so apaga arquivo de
+# `app/`, que e quando ele mais importa.
+_caso_fluxo "gatilho de lint perde a DELECAO (--com-delecao some)" PEGA \
+  's!_arquivos_em_stage --com-delecao |!_arquivos_em_stage |!'
 
 echo ""
 echo "resumo: PEGA=$pegas  SILENCIOSA=$silenciosas  INVALIDO=$invalidos  DIVERGE=$divergentes"

@@ -23,11 +23,14 @@ jobs:
 
       # A guarda de segredo se autotesta. O modo `--autoteste-completo` inclui a
       # COBERTURA DO FLUXO (cria um repositório git descartável, faz `git add` de
-      # verdade e invoca o hook como arquivo) — é ela que pega o bypass de nome
-      # com espaço, e ela NÃO roda no `--autoteste` rápido da vistoria de sessão,
+      # verdade e invoca o hook como arquivo) — é ela, e só ela, que pega os
+      # bypasses de ENUMERAÇÃO: nome com espaço, nome acentuado, RENAME
+      # escapando do `--diff-filter`, e segredo em stage com o arquivo apagado
+      # do disco. Ela NÃO roda no `--autoteste` rápido da vistoria de sessão,
       # que é o do caminho crítico. Sem este passo, essa cobertura vira código
-      # morto e o bypass volta em silêncio. Roda antes do npm porque é barato
-      # (~1 s no Linux) e falha rápido.
+      # morto e os bypasses voltam em silêncio — dois deles já voltaram uma vez.
+      # Roda antes do npm porque é barato (~19 s no Windows, menos aqui) e
+      # falha rápido.
       - name: Guarda de segredo (autoteste completo)
         working-directory: .
         run: sh .githooks/pre-commit --autoteste-completo
@@ -38,7 +41,10 @@ jobs:
       # mais nada e o passo anterior continuar verde — verde de detector cego.
       # Também é o que mantém honesto o comentário "o que está travado por
       # sonda" dentro do pre-commit: o censo confere cada verdicto contra o que
-      # está escrito lá. ~85 s no Windows; bem menos aqui, onde `fork` é barato.
+      # está escrito lá. ~4,6 min no Windows; bem menos aqui, onde `fork` é
+      # barato. Subiu de ~85 s em 2026-08-19, quando entraram as 8 mutações de
+      # ENUMERAÇÃO — as únicas que precisam do `--autoteste-completo`, e as que
+      # cobrem o ponto onde nasceram os dois vazamentos críticos daquele dia.
       - name: Censo de mutação da guarda de segredo
         working-directory: .
         run: sh .githooks/provar-mutacao.sh --censo

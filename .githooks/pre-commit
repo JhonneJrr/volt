@@ -114,8 +114,13 @@ _grep_segredo() {
 }
 
 # Varre stdin. Imprime ate 3 ocorrencias com numero de linha, ou nada.
-# O fluxo de commit chama esta forma porque o que ele varre e o conteudo
-# EM STAGE (`git show ":$arq"`), que nao e o arquivo em disco.
+#
+# O fluxo de commit chama esta forma porque o que ele varre e o conteudo EM
+# STAGE (`git show ":$arq"`), que NAO e o arquivo em disco — e commit publica o
+# stage, nao o disco. Ate 2026-08-19 esta frase era desmentida uma funcao
+# abaixo: o laco testava `[ -f "$arq" ]` antes do `git show`, entao bastava
+# apagar o arquivo do disco para o segredo em stage passar. O teste em disco
+# saiu; ver o comentario do laco, la embaixo.
 _varrer_segredo() {
   _grep_segredo | head -3
 }
@@ -132,21 +137,81 @@ detectar_segredo() {
   return 0
 }
 
-# Lista os arquivos em stage, UM POR LINHA.
+# FONTE UNICA de "quais arquivos este commit toca". Lista crua do git,
+# separada por NUL. TODO consumidor deste arquivo sai daqui: a peneira de
+# caractere de controle, a varredura de segredo, as duas invariantes e o
+# gatilho de lint/build.
+#
+# ⚠️ ISTO JA FOI DERIVADO TRES VEZES, e so uma tinha sido endurecida — foi
+# assim que os buracos nasceram. Medido em 2026-08-19: o gatilho de lint/build
+# usava `--name-only` SEM `-z`, e `grep -c '^app/'` devolvia 0 para um arquivo
+# `Sessao.tsx` acentuado (o git entrega `"app/src/Sess\303\243o.tsx"`, com
+# aspas). Commit que mexia em `app/` ia sem lint e sem build. Enquanto houver
+# mais de um caminho para esta lista, consertar dois buracos nao impede o
+# terceiro: quem acrescentar consumidor, chame ESTAS funcoes.
+#
+# POR QUE `--diff-filter=d` (minusculo) E NAO `ACM`/`ACMR` — os tres foram
+# MEDIDOS em 2026-08-19, num repositorio descartavel. `d` minusculo EXCLUI a
+# delecao e mantem todo o resto (`R`, `T`, `C`, `U`, ...): e denylist, e a
+# diferenca para uma allowlist e o assunto inteiro deste bloco.
+#   - `ACM`, que estava aqui, DESCARTA `R`. `git mv` de um doc seguido de um
+#     append com token: o `--raw` diz `R096`, a enumeracao devolve ZERO linhas,
+#     o hook sai 0. O segredo entra no commit, em silencio total.
+#   - `ACMR` conserta o rename e AINDA descarta `T`: um arquivo que vira
+#     symlink no indice e invisivel para `ACM` e para `ACMR`.
+#   - o defeito e a FORMA, nao a letra que faltava: allowlist de status e
+#     fail-open por construcao — foi uma allowlist que perdeu o `R`, e a
+#     proxima letra que o git inventar some do mesmo jeito. Denylist erra para
+#     o lado de varrer demais, que e o lado certo numa guarda.
+#
+# POR QUE A DELECAO FICA DE FORA DA VARREDURA, e o numero que decidiu: caminho
+# apagado nao tem conteudo no indice para varrer, so custa um `git show` que
+# sai 128. Medido em 2026-08-19, num commit que apaga 300 arquivos: varrer a
+# lista COM delecao leva 1 min 36 s (um fork por caminho, e fork e caro no
+# Windows) contra 1,5 s sem. Guarda de 96 s e guarda que o dono desliga com
+# `--no-verify` no primeiro commit grande — o jeito mais provavel de esta
+# protecao morrer, e nao se ganha deteccao nenhuma em troca.
+#
+# ⚠️ MAS O GATILHO DE LINT/BUILD PRECISA DA DELECAO — por isso `--com-delecao`,
+# e por isso ele mora AQUI DENTRO e nao numa segunda derivacao espalhada pelo
+# arquivo: APAGAR um arquivo de `app/` quebra o build tanto quanto edita-lo
+# (import que aponta para o nada). Sao duas PERGUNTAS diferentes sobre o mesmo
+# commit — "o que tem conteudo para varrer" e "o que este commit toca" —, e a
+# regra e que as duas se respondem por esta funcao.
 #
 # POR QUE `-z` E NAO `for arq in $(git diff --cached --name-only ...)`:
 # medido em 2026-08-17 — um segredo em `docs/nome com espaco.md` fazia o hook
 # sair com exit 0 e SILENCIO TOTAL. O word splitting partia o nome em dois, e
-# nenhum dos pedacos existia como arquivo, entao os dois caiam no `continue`.
-# A raiz deste repositorio se chama "app financ": nome com espaco nao e
-# hipotese exotica aqui.
+# nenhum dos pedacos casava com caminho nenhum. A raiz deste repositorio se
+# chama "app financ": nome com espaco nao e hipotese exotica aqui.
 #
 # O `-z` conserta duas coisas de uma vez. A segunda e menos obvia: sem ele o
 # git aplica `core.quotePath` e devolve `"docs/nota\303\247ao.md"` — com aspas
-# e escape octal — para qualquer nome acentuado. Essa string tambem nao existe
-# como arquivo, e o segredo escapava do mesmo jeito, tambem em silencio.
+# e escape octal — para qualquer nome acentuado. Essa string tambem nao casa
+# com o caminho no indice, e o segredo escapava do mesmo jeito, em silencio.
+#
+# (`--diff-filter=` VAZIO tambem funciona como "sem filtro" — medido —, e daria
+# uma linha so, parametrizada. Nao foi usado de proposito: e comportamento nao
+# documentado, e se um git futuro recusar a string vazia o `git diff` falha, o
+# `grep -c` da 0 e o gatilho de build some EM SILENCIO. Dois ramos explicitos
+# custam tres linhas e nao dependem disso.)
+_arquivos_em_stage_z() {
+  if [ "${1:-}" = "--com-delecao" ]; then
+    git diff --cached --name-only -z
+  else
+    git diff --cached --name-only --diff-filter=d -z
+  fi
+}
+
+# A MESMA lista, um nome por linha, para quem consome com `while IFS= read -r`.
+# Repassa o argumento, entao vale o mesmo contrato da funcao acima.
+#
+# Rename entra UMA vez, pelo caminho de DESTINO — medido: `--name-only` imprime
+# so o lado novo do par, entao nao ha entrada fantasma para o nome antigo. E se
+# `diff.renames` estiver desligado o par vira D+A e o destino aparece como `A`.
+# Nos dois casos o arquivo que vai para o commit e enumerado.
 _arquivos_em_stage() {
-  git diff --cached --name-only --diff-filter=ACM -z | tr '\0' '\n'
+  _arquivos_em_stage_z "$@" | tr '\0' '\n'
 }
 
 # Le a lista NUL do git em stdin. Sai 0 se ALGUM nome tem caractere de
@@ -182,10 +247,21 @@ _nome_com_controle() {
 #                          e `git add` de verdade, hook invocado como arquivo).
 #                          Sob demanda e no CI (.github/workflows/ci.yml).
 #
-# ⚠️ A cobertura do FLUXO NAO e decorativa: e ela, e so ela, que pega o word
-# splitting de nome com espaco — o achado mais caro desta tarefa. Ela saiu do
-# caminho critico de toda sessao; NAO saiu da rede. Se um dia alguem apagar o
-# passo do CI, a cobertura vira codigo morto e o bypass volta em silencio.
+# ⚠️ A cobertura do FLUXO NAO e decorativa: e ela, e SO ela, que pega tudo que
+# tem a ver com ENUMERACAO — quais arquivos o hook varre. Medido em 2026-08-19,
+# no censo: as OITO mutacoes de enumeracao saem `rapido=SILENCIOSA` e morrem so
+# aqui. A lista do que so existe por causa destes casos:
+#   - word splitting de nome com espaco (2026-08-17);
+#   - nome acentuado quebrado por `core.quotePath`;
+#   - RENAME escapando de `--diff-filter=ACM` — vazamento critico, achado por
+#     auditoria adversarial em 2026-08-19: `git mv` + append de token saia 0;
+#   - segredo EM STAGE com o arquivo apagado do disco (`[ -f "$arq" ]`) — o
+#     outro critico do mesmo dia: bloqueia, `rm`, passa;
+#   - o gatilho de lint/build cego para nome acentuado, e cego para o commit
+#     que so APAGA arquivo de `app/`.
+# Ela saiu do caminho critico de toda sessao; NAO saiu da rede. Se um dia
+# alguem apagar o passo do CI, esta cobertura vira codigo morto e todos eles
+# voltam em silencio — e dois ja voltaram uma vez.
 if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   falhou=0
   _completo=0
@@ -363,21 +439,30 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   # ESTE COMENTARIO E VERIFICAVEL, NAO DECLARATORIO. Os numeros abaixo saem de
   # `sh .githooks/provar-mutacao.sh --censo`, que afrouxa UM ponto por vez e
   # confere o verdicto contra o que esta escrito la. Divergiu, censo vermelho.
-  # Censo de 2026-08-18: 26 mutacoes, 16 PEGA, 10 SILENCIOSA, 0 INVALIDO.
+  # Censo de 2026-08-19: 34 mutacoes, 24 PEGA, 10 SILENCIOSA, 0 INVALIDO.
+  # (26 de deteccao, medidas pelo `--autoteste`; 8 de ENUMERACAO, medidas pelo
+  #  `--autoteste-completo` — as oito saem `rapido=SILENCIOSA`.)
   #
   # 🔴 LEIA ISTO ANTES DOS NUMEROS: **o censo e uma AMOSTRA, nao a superficie.**
-  # Ele enumera 26 afrouxamentos escolhidos a mao; a superficie real de um
-  # detector por regex e maior e nao tem borda definida — cada classe, cada
-  # separador e cada literal e um ponto. Prova disso: uma revisao independente
-  # afrouxou tres pontos que NAO estavam nesta lista (`ghp_`, `vcp_` e
-  # `github_pat_` trocando a classe por `.`) e os tres passaram em silencio;
-  # estao no censo agora, mas o proximo que alguem procurar provavelmente
-  # tambem passa. Portanto: "16 travados" NAO quer dizer "o resto esta coberto",
-  # e "10 silenciosos" NAO e o total de silenciosos — e o total de silenciosos
-  # QUE ALGUEM JA PROCUROU. Ja corrigimos este comentario duas vezes por
-  # prometer mais do que media; esta e a terceira, e a lição e essa.
+  # Ele enumera 34 afrouxamentos escolhidos a mao; a superficie real e maior e
+  # nao tem borda definida — cada classe, cada separador e cada literal e um
+  # ponto. Prova disso, DUAS vezes:
+  #   - uma revisao independente afrouxou tres pontos do regex que NAO estavam
+  #     na lista (`ghp_`, `vcp_` e `github_pat_` trocando a classe por `.`) e os
+  #     tres passaram em silencio;
+  #   - pior, e a licao cara de 2026-08-19: ate aquele dia as 26 mutacoes eram
+  #     TODAS sobre o regex, NENHUMA sobre a enumeracao — e os dois vazamentos
+  #     criticos encontrados por auditoria adversarial (rename escapando de
+  #     `--diff-filter=ACM`, e segredo em stage escapando por `[ -f "$arq" ]`)
+  #     nasceram exatamente ali. Nao foi azar: e a metade nao medida produzindo
+  #     defeito onde ninguem olha. A secao de enumeracao do censo existe por
+  #     causa disso, e a mesma pergunta vale para o que ainda nao esta la.
+  # Portanto: "24 travados" NAO quer dizer "o resto esta coberto", e "10
+  # silenciosos" NAO e o total de silenciosos — e o total de silenciosos QUE
+  # ALGUEM JA PROCUROU. Ja corrigimos este comentario tres vezes por prometer
+  # mais do que media; esta e a quarta, e a lição e essa.
   #
-  # ┌── TRAVADO: afrouxar o ponto deixa o --autoteste VERMELHO (16 de 26) ─────┐
+  # ┌── TRAVADO: afrouxar o ponto deixa o autoteste VERMELHO (24 de 34) ───────┐
   # │ Os 10 quantificadores: sbp_{40}  vcp_{40,}  ghp_{36}  github_pat_{50,}   │
   # │   JWT 1o {30,}  JWT 2o {30,}  JWT 3o {20,}  ref `+`  senha {8,}          │
   # │   PEM [A-Z ]* — este SO contra APERTAR (sumir com ele derruba a fixture   │
@@ -388,6 +473,11 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   # │ E 1 classe, por acidente feliz: `[a-zA-Z0-9]` -> `.` no sbp_ cai na sonda │
   # │   de comprimento, porque a aspa de fechar completa os 40. Os irmaos dele  │
   # │   (`ghp_`, `vcp_`, `github_pat_`) NAO tem essa sorte — ver abaixo.        │
+  # │ E os 8 da ENUMERACAO, que so o `--autoteste-completo` mede: voltar ao     │
+  # │   `--diff-filter=ACM` (perde rename); trocar por `ACMR` (perde           │
+  # │   typechange); perder o `-z` na fonte ou so na lista por linha; voltar ao │
+  # │   word splitting; devolver o `[ -f "$arq" ]`; o `mudou_app` re-derivar a  │
+  # │   lista por conta propria; e o gatilho de build perder a delecao.        │
   # └──────────────────────────────────────────────────────────────────────────┘
   #
   # ⚠️ NAO TRAVADO — os 10 afrouxamentos JA PROCURADOS que passam em silencio:
@@ -519,6 +609,150 @@ if [ "$1" = "--autoteste" ] || [ "$1" = "--autoteste-completo" ]; then
   [ "$_ec" = "0" ] || {
     echo "pre-commit: FLUXO barrou arquivo LIMPO de nome com espaco (exit=$_ec)" >&2; falhou=1; }
 
+  # Daqui para baixo o repositorio precisa de HEAD: sem commit base, `git diff
+  # --cached` compara com a arvore vazia e TUDO e `A` — rename e typechange nao
+  # existem, e o caso 3 nao provaria nada. `-c user.*` explicito porque o CI nao
+  # tem identidade de git configurada.
+  ( cd "$_repo" && git rm -rq --cached . ) >/dev/null 2>&1
+  rm -f "$_repo"/docs/* 2>/dev/null
+  _i=0
+  : > "$_repo/docs/antigo.md"
+  while [ "$_i" -lt 40 ]; do
+    printf 'linha %s de um documento de verdade, com texto suficiente\n' "$_i" >> "$_repo/docs/antigo.md"
+    _i=$((_i + 1))
+  done
+  ( cd "$_repo" && git add -- docs/antigo.md &&
+    git -c user.email=autoteste@local -c user.name=autoteste commit -qm base ) >/dev/null 2>&1
+
+  # Caso 3: RENAME com segredo acrescentado no MESMO commit.
+  #
+  # Ate 2026-08-19 a enumeracao usava `--diff-filter=ACM`, que descarta `R`: o
+  # hook saia 0 com ZERO linhas varridas. O arquivo base e grande de proposito —
+  # se o append derrubar a similaridade abaixo dos 50% do detector de rename, o
+  # par vira D+A, ate `ACM` enumera o `A`, e o caso PARA DE DISCRIMINAR. Foi o
+  # que aconteceu na primeira tentativa de reproduzir, com arquivo de 4 linhas.
+  # Por isso a conferencia do `R` abaixo: caso que nao virou rename e ausencia
+  # de experimento, nao verde.
+  ( cd "$_repo" && git mv docs/antigo.md docs/novo.md ) >/dev/null 2>&1
+  printf '%s\n' "token: ${_sb}_${_z}" >> "$_repo/docs/novo.md"
+  ( cd "$_repo" && git add -- docs/novo.md ) >/dev/null 2>&1
+  if ! ( cd "$_repo" && git diff --cached --raw ) 2>/dev/null | grep -q ' R[0-9]'; then
+    echo "pre-commit: FLUXO caso rename NAO virou rename (o git viu D+A) — sem experimento" >&2
+    falhou=1
+  fi
+  _ec=0
+  _out=$( cd "$_repo" && sh "$_self" 2>&1 ) || _ec=$?
+  [ "$_ec" = "1" ] || {
+    echo "pre-commit: FLUXO deixou passar segredo em arquivo RENOMEADO (exit=$_ec)" >&2; falhou=1; }
+  case "$_out" in
+    *"docs/novo.md"*) : ;;
+    *) echo "pre-commit: FLUXO nao citou o arquivo renomeado no relatorio" >&2; falhou=1 ;;
+  esac
+
+  # Caso 4: segredo EM STAGE com o arquivo APAGADO DO DISCO.
+  #
+  # Ate 2026-08-19 um `[ -f "$arq" ] || continue` antes do `git show` fazia
+  # disto um bypass de uma linha: bloqueia, `rm`, passa — e o conteudo continua
+  # no indice e vai para o commit. Exige o PAR (antes e depois do `rm`): so o
+  # "depois" nao discriminaria um hook que bloqueasse tudo.
+  ( cd "$_repo" && git rm -rq --cached . ) >/dev/null 2>&1
+  rm -f "$_repo"/docs/* 2>/dev/null
+  printf '%s\n' "token: ${_sb}_${_z}" > "$_repo/docs/sumido.md"
+  ( cd "$_repo" && git add -- docs/sumido.md ) >/dev/null 2>&1
+  _ec=0
+  ( cd "$_repo" && sh "$_self" ) >/dev/null 2>&1 || _ec=$?
+  [ "$_ec" = "1" ] || {
+    echo "pre-commit: FLUXO nao bloqueou segredo COM o arquivo em disco (exit=$_ec)" >&2; falhou=1; }
+  rm -f "$_repo/docs/sumido.md"
+  _ec=0
+  _out=$( cd "$_repo" && sh "$_self" 2>&1 ) || _ec=$?
+  [ "$_ec" = "1" ] || {
+    echo "pre-commit: FLUXO deixou passar segredo EM STAGE com arquivo fora do disco (exit=$_ec)" >&2; falhou=1; }
+  case "$_out" in
+    *"docs/sumido.md"*) : ;;
+    *) echo "pre-commit: FLUXO nao citou o arquivo apagado do disco" >&2; falhou=1 ;;
+  esac
+
+  # Caso 5: o GATILHO DE LINT/BUILD enxerga nome acentuado.
+  #
+  # Terceira derivacao da lista, a que ninguem tinha endurecido: medido em
+  # 2026-08-19, `--name-only` sem `-z` devolve `"app/src/Sess\303\243o.tsx"` e
+  # `grep -c '^app/'` da 0 — commit que mexia em `app/` passava sem lint e sem
+  # build. O teste olha o MARCADOR impresso antes do `cd app`, e apaga `app/` do
+  # disco de proposito para o `cd app || exit 1` cortar ali: assim o autoteste
+  # prova a enumeracao sem depender de `npm` (nem pagar o tempo dele).
+  ( cd "$_repo" && git rm -rq --cached . ) >/dev/null 2>&1
+  rm -f "$_repo"/docs/* 2>/dev/null
+  _ac_tsx=$(printf 'app/src/Sess\303\243o.tsx')
+  mkdir -p "$_repo/app/src"
+  printf 'export const x = 1\n' > "$_repo/$_ac_tsx"
+  ( cd "$_repo" && git add -- "$_ac_tsx" ) >/dev/null 2>&1
+  rm -rf "$_repo/app"
+  _ec=0
+  _out=$( cd "$_repo" && sh "$_self" 2>&1 ) || _ec=$?
+  case "$_out" in
+    *"app/ mudou"*) : ;;
+    *) echo "pre-commit: FLUXO nao disparou lint/build para nome acentuado em app/ (exit=$_ec)" >&2
+       falhou=1 ;;
+  esac
+
+  # Caso 6: SONDA DA FORMA DA ENUMERACAO — um status que ninguem listou.
+  #
+  # ⚠️ E SONDA, e esta rotulada: segredo dentro do alvo de um symlink nao e
+  # texto que apareceria neste repositorio. Ela nao existe para proteger de um
+  # vazamento realista; existe para travar a DECISAO de a lista nao ser uma
+  # allowlist de status. Medido em 2026-08-19: `ACM` e `ACMR` ignoram `T`
+  # (typechange) — foi uma allowlist que perdeu o `R`, e a proxima letra sumiria
+  # do mesmo jeito. Sem este caso, "simplificar" para `--diff-filter=ACMR`
+  # passaria verde. O typechange e plantado direto no indice porque o Windows
+  # nao cria symlink de verdade sem privilegio.
+  ( cd "$_repo" && git rm -rq --cached . ) >/dev/null 2>&1
+  rm -rf "$_repo/app" 2>/dev/null
+  rm -f "$_repo"/docs/* 2>/dev/null
+  printf 'nota comum, sem segredo nenhum\n' > "$_repo/docs/tipo.md"
+  ( cd "$_repo" && git add -- docs/tipo.md &&
+    git -c user.email=autoteste@local -c user.name=autoteste commit -qm tipo ) >/dev/null 2>&1
+  _blob=$( cd "$_repo" && printf '%s' "${_sb}_${_z}" | git hash-object -w --stdin ) || _blob=''
+  ( cd "$_repo" && git update-index --cacheinfo "120000,$_blob,docs/tipo.md" ) >/dev/null 2>&1
+  if ! ( cd "$_repo" && git diff --cached --raw ) 2>/dev/null | grep -q ' T'; then
+    echo "pre-commit: FLUXO caso typechange NAO virou T — sem experimento" >&2
+    falhou=1
+  fi
+  _ec=0
+  _out=$( cd "$_repo" && sh "$_self" 2>&1 ) || _ec=$?
+  [ "$_ec" = "1" ] || {
+    echo "pre-commit: FLUXO deixou passar segredo em TYPECHANGE (exit=$_ec)" >&2; falhou=1; }
+  case "$_out" in
+    *"docs/tipo.md"*) : ;;
+    *) echo "pre-commit: FLUXO nao citou o arquivo de typechange" >&2; falhou=1 ;;
+  esac
+
+  # Caso 7: commit que SO APAGA arquivo de `app/` ainda roda lint/build.
+  #
+  # E o outro lado do `--diff-filter=d`: a delecao sai da VARREDURA (nao tem
+  # conteudo, e custava 96 s num commit de 300 arquivos) mas NAO pode sair do
+  # gatilho de build — import apontando para arquivo apagado quebra a Vercel
+  # igual. Sem este caso, trocar `--com-delecao` pelo padrao passaria verde e o
+  # build sumiria em silencio exatamente no commit que mais precisa dele.
+  ( cd "$_repo" && git rm -rq --cached . ) >/dev/null 2>&1
+  rm -rf "$_repo/app" 2>/dev/null
+  rm -f "$_repo"/docs/* 2>/dev/null
+  mkdir -p "$_repo/app/src"
+  printf 'export const x = 1\n' > "$_repo/app/src/velho.ts"
+  ( cd "$_repo" && git add -- app/src/velho.ts &&
+    git -c user.email=autoteste@local -c user.name=autoteste commit -qm velho ) >/dev/null 2>&1
+  ( cd "$_repo" && git rm -q app/src/velho.ts ) >/dev/null 2>&1
+  # `app/` fora do disco de proposito, como no caso 5: o `cd app || exit 1`
+  # corta antes do `npm`, e o teste prova a enumeracao sem depender de node.
+  rm -rf "$_repo/app" 2>/dev/null
+  _ec=0
+  _out=$( cd "$_repo" && sh "$_self" 2>&1 ) || _ec=$?
+  case "$_out" in
+    *"app/ mudou"*) : ;;
+    *) echo "pre-commit: FLUXO nao disparou lint/build num commit que so APAGA de app/ (exit=$_ec)" >&2
+       falhou=1 ;;
+  esac
+
   rm -rf "$_repo"
 
   exit $falhou
@@ -526,7 +760,7 @@ fi
 
 # Fail-closed: nome com caractere de controle bloqueia e explica, em vez de
 # ser varrido errado. Ver `_nome_com_controle`.
-if git diff --cached --name-only --diff-filter=ACM -z | _nome_com_controle; then
+if _arquivos_em_stage_z | _nome_com_controle; then
   echo ""
   echo "[pre-commit] NOME DE ARQUIVO COM CARACTERE DE CONTROLE — commit bloqueado."
   echo ""
@@ -538,9 +772,18 @@ fi
 
 # O `while` roda em subshell (esta num pipeline), entao a acumulacao sai por
 # stdout e e capturada aqui — variavel atribuida la dentro se perderia.
+#
+# ⚠️ NAO VOLTE A TESTAR `[ -f "$arq" ]` AQUI. Ate 2026-08-19 esta linha existia,
+# e era um bypass de UMA linha, reproduzido em 2026-08-19: com o segredo ja em
+# stage o hook bloqueava; um `rm` do arquivo do disco e ele passava — o
+# conteudo continuava no indice e ia para o commit. Commit publica o STAGE.
+# Quem decide se ha conteudo e o `git show` abaixo, que sai 128 com stdout
+# vazio para caminho fora do indice (medido, inclusive para gitlink de
+# submodulo — o unico caminho enumerado que nao e arquivo comum). O
+# `[ -n "$achado" ] || continue` da linha seguinte ja cobre esses casos, entao
+# o teste em disco nao protegia nada: so escondia o stage.
 encontrados=$(
   _arquivos_em_stage | while IFS= read -r arq; do
-    [ -f "$arq" ] || continue
     achado=$(git show ":$arq" 2>/dev/null | _varrer_segredo)
     [ -n "$achado" ] || continue
     printf "\\\\n  %s:\\\\n%s" "$arq" "$(echo "$achado" | sed 's/^/    linha /' | cut -c1-90)"
@@ -569,6 +812,11 @@ fi
 # ser quebrada tem de ser deterministica.
 #
 # Pular num caso legitimo: git commit --no-verify
+#
+# Os dois lacos abaixo tambem liam `[ -f "$arq" ]` antes do `git show`, pelo
+# mesmo motivo e com o mesmo efeito da varredura de segredo: apagar o arquivo
+# do disco escondia do hook o que ia para o commit. Saiu nos tres pontos de uma
+# vez — ver o comentario do laco de segredo.
 # ---------------------------------------------------------------------------
 
 violacoes=$(
@@ -576,7 +824,6 @@ violacoes=$(
   #     Tela que importa supabase-js direto contorna services, hooks, tipos e a
   #     disciplina toda de query. Ja aconteceu uma vez (fix da politica de senha).
   _arquivos_em_stage | grep '^app/src/' | grep -v '^app/src/lib/' | while IFS= read -r arq; do
-    [ -f "$arq" ] || continue
     if git show ":$arq" 2>/dev/null | grep -qE "(from|require\()[[:space:]]*['\"]@supabase/supabase-js['\"]"; then
       printf "\\\\n  %s importa @supabase/supabase-js fora de lib/" "$arq"
     fi
@@ -587,7 +834,6 @@ violacoes=$(
   #     categorias, contas e espacos do banco REAL. Se o teste chama .signUp(),
   #     tem de interceptar a rota.
   _arquivos_em_stage | grep '^app/tests/' | while IFS= read -r arq; do
-    [ -f "$arq" ] || continue
     conteudo=$(git show ":$arq" 2>/dev/null)
     chama=$(printf '%s' "$conteudo" | grep -nE '\.signUp[[:space:]]*\(' | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | head -1)
     if [ -n "$chama" ]; then
@@ -610,7 +856,15 @@ if [ -n "$violacoes" ]; then
   exit 1
 fi
 
-mudou_app=$(git diff --cached --name-only | grep -c '^app/' || true)
+# Mesma funcao dos consumidores de cima — ver `_arquivos_em_stage_z`. Este era
+# o TERCEIRO caminho: `git diff --cached --name-only` sem `-z`, que devolvia
+# `"app/src/Sess\303\243o.tsx"` entre aspas e nao casava com `^app/`.
+#
+# `--com-delecao` porque a pergunta aqui e outra: apagar um arquivo de `app/`
+# quebra o build tanto quanto edita-lo. E o UNICO consumidor que pede a lista
+# com delecao; a varredura de segredo nao pede, e o comentario da funcao diz
+# por que (96 s contra 1,5 s num commit de 300 delecoes).
+mudou_app=$(_arquivos_em_stage --com-delecao | grep -c '^app/' || true)
 
 if [ "$mudou_app" -eq 0 ]; then
   exit 0
