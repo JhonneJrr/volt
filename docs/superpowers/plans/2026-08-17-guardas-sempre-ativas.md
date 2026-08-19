@@ -1210,6 +1210,34 @@ exit $falhas
 Run: `sh ~/.claude/hooks/tests/rodar.sh`
 Esperado: `caso-portao.sh` falha.
 
+- [ ] **Step 2b: O CONTRATO DE LEITURA — literal, não parafrasear**
+
+Acrescentado em 2026-08-19, depois de a re-revisão da Task 5 testar os **7
+estados** possíveis do arquivo de veredito.
+
+**O portão libera a escrita SÓ quando `concluida` for exatamente `sim` E
+`criticas_mortas` estiver vazio.**
+
+A checagem de `concluida` é **POSITIVA** (`= "sim"`), **nunca** negativa
+(`!= "nao"`). A razão é medida: arquivo **ausente**, **vazio**, **truncado** e o
+**formato antigo de 3 campos** todos devolvem **string vazia** na extração por
+`sed` — e um portão que teste `!= "nao"` passa verde nos quatro. A revisão mediu:
+um portão ingênuo que olhe só as listas **passa verde em 5 dos 7 estados**.
+
+Duas mensagens **distintas**, porque a ação do dono é diferente:
+- `criticas_mortas` com nome → *conserte AQUELA guarda*;
+- `concluida ≠ sim` → *a vistoria não terminou; rode-a à mão*.
+
+⚠️ **E há um buraco que o contrato sozinho não fecha: nada amarra o veredito à
+sessão atual.** Se a Task 7 registrar a vistoria com um matcher que perca
+`resume`/`clear`, ou se o hook simplesmente não subir, o portão lê o `sim` de
+**ontem** e libera tudo. O `session_id` chega no stdin do `SessionStart` e hoje é
+drenado e jogado fora.
+
+Requisito: a vistoria grava o `session_id` no veredito, e o portão **recusa
+veredito de outra sessão** — tratando-o como `concluida ≠ sim`, não como verde.
+Cubra por teste: veredito de sessão diferente **não** libera.
+
 - [ ] **Step 3: Escrever o `portao.sh`**
 
 ```sh
