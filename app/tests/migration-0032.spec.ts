@@ -734,6 +734,23 @@ test('membro desligado some de meus_setores(), mesmo chamando a funcao direto', 
   });
 });
 
+// Mesmo molde para a funcao nova da 4a rodada. Ela e a UNICA das cinco cujo
+// `and m.ativo` nao teria observador nenhum: a perna que a usa so acende em
+// empresa sem setor, e um desligado ja perde tudo antes por `espacos_meus()`.
+test('membro desligado some de espacos_escopo_setor(), mesmo chamando a funcao direto', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('ex-escopo@acme.local', c.comercial, 'setor', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query(`select * from public.espacos_escopo_setor() as t(espaco_id)`);
+    expect(rows).toHaveLength(1); // sanity: ATIVO, o espaco aparece
+  });
+  await c.db.query(`update public.espaco_membros set ativo = false where usuario_id = $1`, [uid]);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query(`select * from public.espacos_escopo_setor() as t(espaco_id)`);
+    expect(rows).toHaveLength(0);
+  });
+});
+
 // Decisao 3 do brief: `contas_delete` passa a exigir DONO. Nao e sobre
 // visibilidade -- `transacoes.conta_id` tem `on delete cascade`, que roda em
 // trigger de integridade referencial com row security DESLIGADA. Sem isso, um
@@ -767,6 +784,199 @@ test('contas_delete: o DONO apaga a conta', async () => {
     );
     expect(rows).toHaveLength(1);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Achado CRITICO da revisao de 2026-08-20 (4a rodada): o gatilho
+// `trg_autoria_imutavel` barrava a ACAO REFERENCIAL da FK
+// `criado_por -> auth.users ON DELETE SET NULL` (0023:42) -- porque essa acao
+// E um `update transacoes set criado_por = null`. Resultado medido: apagar a
+// conta de QUALQUER pessoa que ja tivesse lancado alguma coisa estourava
+// 42501, no app pessoal que esta NO AR inclusive. A garantia da 0023:11-13
+// ("apagar a propria conta nao apaga o historico do espaco") nao ficava
+// enfraquecida -- ficava INVERTIDA: "nao da para apagar a conta".
+//
+// ⚠️ Estes dois testes asseram FORA de `comoUsuario` DE PROPOSITO, e nao e o
+// defeito que o resto do arquivo evita: apagar linha de `auth.users` e o
+// caminho do GoTrue/`auth.admin.deleteUser`/painel do Supabase, que roda como
+// servico -- nunca como `authenticated`. Rodar isso dentro de `comoUsuario`
+// mediria uma coisa que nao existe em producao. O que se afere aqui e a acao
+// referencial e o gatilho, nao policy nenhuma.
+test('apagar a conta de quem JA LANCOU: o delete passa e o historico do espaco fica, com autoria nula', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const funcionario = await c.pessoaCom('sai@acme.local', c.comercial, 'setor', ['lancar']);
+  await comoUsuario(c.db, funcionario, async () => {
+    await c.db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',5,'do funcionario',current_date)`, [c.espaco, c.conta],
+    );
+  });
+
+  // o DONO encerra a conta -- 2 lancamentos com a autoria dele
+  await c.db.query(`delete from auth.users where id = $1`, [c.dono]);
+  // e o funcionario tambem
+  await c.db.query(`delete from auth.users where id = $1`, [funcionario]);
+
+  const { rows } = await c.db.query<{ descricao: string; criado_por: string | null }>(
+    `select descricao, criado_por from public.transacoes where espaco_id = $1 order by descricao`, [c.espaco],
+  );
+  // as tres linhas SOBREVIVEM -- e so a autoria some (on delete set null)
+  expect(rows.map((r) => r.descricao)).toEqual(['da logistica', 'do comercial', 'do funcionario']);
+  expect(rows.map((r) => r.criado_por)).toEqual([null, null, null]);
+});
+
+test('APP PESSOAL: apagar a propria conta passa, e o lancamento fica com autoria nula', async () => {
+  const db = await bancoComMigrationsReais(32);
+  const pessoa = await criarUsuario(db, { email: 'vou-sair@pessoal.local' });
+  const { rows: conta } = await db.query<{ id: string }>(
+    `select id from public.contas where espaco_id = $1 limit 1`, [pessoa],
+  );
+  await comoUsuario(db, pessoa, async () => {
+    await db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',7,'meu cafe',current_date)`, [pessoa, conta[0].id],
+    );
+  });
+
+  await db.query(`delete from auth.users where id = $1`, [pessoa]);
+
+  const { rows } = await db.query<{ descricao: string; criado_por: string | null }>(
+    `select descricao, criado_por from public.transacoes where espaco_id = $1`, [pessoa],
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0].criado_por).toBeNull();
+});
+
+// O outro lado da excecao do gatilho: ela vale SO para a transicao a nulo
+// vinda de gatilho aninhado (a acao referencial). O usuario continua sem
+// conseguir apagar autoria de proposito -- se so a transicao a nulo fosse
+// excecionada, um `editar_alheio` destruiria em silencio o registro que
+// `0031:64-65` promete que sobrevive ao desligamento.
+test('o USUARIO nao apaga a autoria de proposito: set criado_por = null continua 42501, cego ou com where', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('apagador@acme.local', c.comercial, 'setor', ['lancar', 'editar_alheio']);
+  await comoUsuario(c.db, uid, async () => {
+    const comWhere = await erroDe(() =>
+      c.db.query(`update public.transacoes set criado_por = null where descricao = 'do comercial'`),
+    );
+    expect(comWhere.code).toBe('42501');
+    const cego = await erroDe(() => c.db.query(`update public.transacoes set criado_por = null`));
+    expect(cego.code).toBe('42501');
+  });
+  const { rows } = await c.db.query<{ criado_por: string }>(
+    `select criado_por from public.transacoes where descricao = 'do comercial'`,
+  );
+  expect(rows[0].criado_por).toBe(c.dono);
+});
+
+// ---------------------------------------------------------------------------
+// Achado IMPORTANTE da mesma revisao: a quarta perna do `USING` de
+// `transacoes_update` foi espelhada de `transacoes_select` (achado C1) com a
+// justificativa "a perna nao acrescenta leitura nenhuma" -- verdadeira, e
+// sobre LEITURA. Num `USING` de UPDATE ela acrescenta ESCRITA, e
+// `espacos_sem_setor()` vale para QUALQUER membro: um ator de escopo
+// `proprios` passava a sobrescrever a linha do dono e do colega. A perna
+// agora exige tambem `espacos_escopo_setor()`.
+//
+// Os dois testes abaixo cobrem os DOIS sentidos para o ator `proprios`; o
+// sentido positivo do escopo `setor` (a razao de a perna existir) e o teste
+// `numa empresa SEM NENHUM setor cadastrado, editar_alheio com escopo SETOR
+// edita a linha do colega`, que continua verde.
+
+/** Empresa SEM nenhum setor cadastrado -- "o caminho PADRAO" ate a Task 9 (0031:20-21). */
+async function empresaSemSetor(db: Db, prefixo: string) {
+  const dono = await criarUsuario(db, { email: `dona@${prefixo}.local` });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ($1, false) returning id`, [prefixo],
+  );
+  const espaco = esp[0].id;
+  const { rows: conta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, saldo_inicial) values ($1,'Caixa','banco',0) returning id`, [espaco],
+  );
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [espaco, dono]);
+
+  async function membro(email: string, escopo: string, permissoes: string[]) {
+    const uid = await criarUsuario(db, { email });
+    const { rows: c } = await db.query<{ id: string }>(
+      `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+       values ($1,$2,$3::public.escopo_cargo,$4::public.permissao_cargo[]) returning id`,
+      [espaco, `cargo-${email}`, escopo, `{${permissoes.join(',')}}`],
+    );
+    await db.query(
+      `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id) values ($1,$2,'membro',$3)`,
+      [espaco, uid, c[0].id],
+    );
+    return uid;
+  }
+
+  await comoUsuario(db, dono, async () => {
+    await db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',30,'pro-labore',current_date)`, [espaco, conta[0].id],
+    );
+  });
+
+  return { espaco, dono, conta: conta[0].id, membro };
+}
+
+test('empresa SEM setor: escopo proprios com editar_alheio NAO toca a linha do dono -- nem com where, nem cego', async () => {
+  const db = await bancoComMigrationsReais(32);
+  const e = await empresaSemSetor(db, 'semsetor3');
+  const uid = await e.membro('proprios@semsetor3.local', 'proprios', ['lancar', 'editar_alheio', 'apagar_lancamento']);
+
+  await comoUsuario(db, uid, async () => {
+    await db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',5,'minha',current_date)`, [e.espaco, e.conta],
+    );
+    // o SELECT MOSTRA a linha do dono (nulo estrutural -- achado C1, de
+    // proposito): e por isso que so a escrita distingue os dois casos.
+    const { rows: visivel } = await db.query<{ descricao: string }>(
+      `select descricao from public.transacoes order by descricao`,
+    );
+    expect(visivel.map((r) => r.descricao)).toEqual(['minha', 'pro-labore']);
+
+    // com where: zero linhas
+    const { rows } = await db.query<{ id: string }>(
+      `update public.transacoes set valor = 999 where descricao = 'pro-labore' returning id`,
+    );
+    expect(rows).toHaveLength(0);
+
+    // CEGO (sem where, sem returning): so a propria linha muda
+    await db.query(`update public.transacoes set valor = 111`);
+
+    // e o DELETE nao escala junto
+    const { rows: apagadas } = await db.query<{ id: string }>(
+      `delete from public.transacoes where descricao = 'pro-labore' returning id`,
+    );
+    expect(apagadas).toHaveLength(0);
+  });
+
+  const { rows } = await db.query<{ descricao: string; valor: string }>(
+    `select descricao, valor from public.transacoes where espaco_id = $1 order by descricao`, [e.espaco],
+  );
+  expect(rows.map((r) => [r.descricao, Number(r.valor)])).toEqual([['minha', 111], ['pro-labore', 30]]);
+});
+
+test('empresa SEM setor: escopo proprios EDITA a propria linha (a perna estreitada nao virou inercia)', async () => {
+  const db = await bancoComMigrationsReais(32);
+  const e = await empresaSemSetor(db, 'semsetor4');
+  const uid = await e.membro('dono-de-si@semsetor4.local', 'proprios', ['lancar', 'editar_proprio']);
+
+  await comoUsuario(db, uid, async () => {
+    await db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',5,'minha',current_date)`, [e.espaco, e.conta],
+    );
+    const { rows } = await db.query<{ id: string }>(
+      `update public.transacoes set valor = 42 where descricao = 'minha' returning id`,
+    );
+    expect(rows).toHaveLength(1);
+  });
+  const { rows } = await db.query<{ valor: string }>(
+    `select valor from public.transacoes where descricao = 'minha'`,
+  );
+  expect(Number(rows[0].valor)).toBe(42);
 });
 
 test('O APP PESSOAL NAO MUDA: dono do proprio espaco ve e lanca como sempre', async () => {

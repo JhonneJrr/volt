@@ -176,9 +176,43 @@ $$;
 
 comment on function public.espacos_sem_setor() is
   'Espacos do chamador que AINDA NAO tem nenhum setor cadastrado -- o nulo '
-  'estrutural (caso 3 do cabecalho da 0031). Usada SO para liberar o ramo '
+  'estrutural (caso 3 do cabecalho da 0031). Usada para liberar o ramo '
   '`setor_id is null` do SELECT de transacoes; nao confundir com o nulo de '
-  'autor sem setor (caso 2), que continua invisivel a quem nao e o autor.';
+  'autor sem setor (caso 2), que continua invisivel a quem nao e o autor. '
+  'NA ESCRITA ela nunca aparece sozinha -- ver espacos_escopo_setor().';
+
+-- Irma de `espacos_escopo_tudo()`, para o outro escopo que tem alcance ALEM
+-- da propria autoria. Existe por causa de um achado de 2026-08-20 (4a
+-- rodada): a perna do nulo estrutural no `USING` de `transacoes_update` foi
+-- espelhada do SELECT, e la ela vale para TODO membro -- inclusive escopo
+-- `proprios`, cuja promessa inteira e "so mexe nos proprios". No SELECT isso
+-- e inofensivo (numa empresa sem setor a linha ja e legivel por todo mundo,
+-- por desenho -- achado C1); num `USING` de UPDATE, e escrita: medido, um
+-- ator `proprios` + `editar_alheio` sobrescrevia o pro-labore do dono, e um
+-- `update transacoes set valor = ...` cego pegava toda linha do espaco.
+-- `tudo` ja tem perna propria e `proprios` nao deve ter nenhuma; entao a
+-- perna da escrita pede EXATAMENTE o escopo `setor`.
+create or replace function public.espacos_escopo_setor()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select m.espaco_id
+    from public.espaco_membros m
+    join public.cargos c
+      on c.id = m.cargo_id and c.espaco_id = m.espaco_id
+   where m.usuario_id = (select auth.uid())
+     and m.ativo
+     and c.escopo = 'setor'::public.escopo_cargo
+$$;
+
+comment on function public.espacos_escopo_setor() is
+  'Espacos em que o escopo do chamador e SETOR. Diferente de meus_setores(), '
+  'NAO exige que ele ja tenha um setor -- e justamente o caso da empresa sem '
+  'setor cadastrado, onde o vinculo nasce com setor_id nulo. Sem papel de '
+  'dono no meio: dono ja entra por espacos_escopo_tudo().';
 
 -- ⚠️ ESTA e a UNICA funcao do plano que recebe coluna da linha, e a excecao
 -- e deliberada. A proibicao de forma correlacionada (cabecalho do bloco D da
@@ -224,6 +258,10 @@ grant execute on function public.meus_setores() to authenticated;
 revoke all on function public.espacos_sem_setor() from public;
 revoke all on function public.espacos_sem_setor() from anon;
 grant execute on function public.espacos_sem_setor() to authenticated;
+
+revoke all on function public.espacos_escopo_setor() from public;
+revoke all on function public.espacos_escopo_setor() from anon;
+grant execute on function public.espacos_escopo_setor() to authenticated;
 
 revoke all on function public.meu_setor_no(uuid) from public;
 revoke all on function public.meu_setor_no(uuid) from anon;
@@ -302,17 +340,31 @@ create policy transacoes_insert on public.transacoes
 -- escopo 'tudo' so alcanca linhas do PROPRIO setor.
 --
 -- ⚠️ Achado "Importante" da re-revisao de 2026-08-20 (mesma rodada da perna
--- acima): faltava a QUARTA perna que `transacoes_select` ja tem (0032:255,
--- achado C1) para o nulo ESTRUTURAL -- empresa sem nenhum setor cadastrado,
--- via `espacos_sem_setor()`. Sem ela, o `USING` ficava MAIS ESTREITO que o
+-- acima): faltava a QUARTA perna que `transacoes_select` ja tem (achado C1)
+-- para o nulo ESTRUTURAL -- empresa sem nenhum setor cadastrado, via
+-- `espacos_sem_setor()`. Sem ela, o `USING` ficava MAIS ESTREITO que o
 -- SELECT: o ator VIA a linha do colega (o SELECT libera) mas a escrita
 -- devolvia 0 linhas em SILENCIO -- o defeito do I1 verbatim, so mudado de
 -- policy. E a 0031 chama empresa sem setor de "o caminho PADRAO" ate a Task
 -- 9 -- ou seja, `editar_alheio` nascia inerte no estado de entrega padrao.
--- A re-revisao verificou que espelhar a perna NAO reabre o Critico: com
--- setor cadastrado, `espacos_sem_setor()` nao devolve o espaco (a perna
--- morre); sem setor, toda linha ja e legivel por todo membro via o SELECT
--- (a perna nao acrescenta leitura nenhuma).
+--
+-- 🔴 MAS ESPELHAR A PERNA DO SELECT LETRA POR LETRA ALARGOU A ESCRITA, e a
+-- 🔴 revisao de 2026-08-20 (4a rodada) mediu: a justificativa que autorizou o
+-- espelho ("a perna nao acrescenta leitura nenhuma") e verdadeira -- e trata
+-- so de LEITURA. Aqui a perna vive num `USING` de UPDATE, onde ela acrescenta
+-- ESCRITA. `espacos_sem_setor()` devolve o espaco para QUALQUER membro, entao
+-- um ator de escopo `proprios` -- cuja promessa inteira e "so mexe nos
+-- proprios" -- passava a sobrescrever o pro-labore do dono (`upd 0 -> 1`), e
+-- um `update transacoes set valor = ...` CEGO alcancava toda linha do espaco
+-- (`0 -> 1` tambem com `apagar_lancamento` junto). Nao era vazamento (o
+-- SELECT ja mostrava essas linhas, por desenho) nem escalada de DELETE (segue
+-- em 0) -- era INTEGRIDADE: dado alheio reescrito.
+-- A intencao da perna e "escopo `setor` nao pode nascer inerte numa empresa
+-- que ainda nao tem setor". `tudo` ja tem perna propria, e `proprios` nao
+-- deve ter nenhuma -- entao a perna pede o escopo `setor` EXPLICITAMENTE,
+-- via `espacos_escopo_setor()` (Bloco A). As duas funcoes sao de CONJUNTO e
+-- nao recebem coluna da linha: a forma continua nao correlacionada, como o
+-- cabecalho do bloco D da 0024 exige (178 s medidos).
 drop policy if exists transacoes_update on public.transacoes;
 create policy transacoes_update on public.transacoes
   for update to authenticated
@@ -326,7 +378,9 @@ create policy transacoes_update on public.transacoes
     and (
       criado_por = (select auth.uid())
       or setor_id in (select public.meus_setores())
-      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+      or ( setor_id is null
+           and espaco_id in (select public.espacos_sem_setor())
+           and espaco_id in (select public.espacos_escopo_setor()) )
       or espaco_id in (select public.espacos_escopo_tudo())
     )
   )
@@ -393,6 +447,40 @@ create policy transacoes_delete on public.transacoes
 --
 -- Tambem fecha a promessa de `0031:64-65` ("os lancamentos dele permanecem
 -- com autoria"): sem este gatilho, ela nao valia.
+--
+-- 🔴 A EXCECAO DA LINHA `not (...)`: SEM ELA, O APP PESSOAL NO AR PARA DE
+-- 🔴 CONSEGUIR APAGAR CONTA. Medido na revisao de 2026-08-20 (4a rodada).
+-- `criado_por` e `references auth.users (id) ON DELETE SET NULL` (0023:42), e
+-- a 0023:11-13 registra a decisao: "a pessoa apagar a propria conta ... nao
+-- pode apagar o historico do espaco". Acontece que a ACAO REFERENCIAL do SET
+-- NULL E um `update transacoes set criado_por = null` -- que dispara este
+-- gatilho. Sem a excecao, `delete from auth.users` estourava 42501 para TODA
+-- pessoa que ja tivesse lancado alguma coisa (medido: dono com 2 lancamentos,
+-- funcionario que lancou, e o usuario do app pessoal -- so quem nunca lancou
+-- passava). A garantia da 0023 nao ficava enfraquecida: ficava INVERTIDA, de
+-- "apaga a pessoa, guarda o historico" para "nao da para apagar a pessoa" --
+-- pelo `auth.admin.deleteUser`, pelo botao Delete user do painel do Supabase,
+-- e por qualquer fluxo de encerramento de conta/LGPD.
+--
+-- O DISCRIMINADOR e `pg_trigger_depth()`, MEDIDO: 1 no UPDATE que veio do
+-- usuario, 2 no que veio da integridade referencial (o gatilho interno do
+-- SET NULL ja e o nivel 1, e o UPDATE que ele emite aninha o nosso no 2).
+-- `current_user` NAO discrimina -- e `postgres` nos dois, porque esta funcao
+-- e `security definer`.
+--
+-- Por que as DUAS condicoes, e nao so uma:
+--  (a) so `pg_trigger_depth() > 1` (deixar passar qualquer escrita aninhada)
+--    abriria de novo, para o proximo gatilho que alguem escrever nesta
+--    tabela, exatamente a classe que este gatilho existe para fechar
+--    ("outro verbo consegue FABRICAR a precondicao que este verbo confere");
+--  (b) so `new.criado_por is null` (deixar passar toda transicao para nulo)
+--    deixaria o usuario APAGAR autoria de proposito -- `update transacoes set
+--    criado_por = null` -- destruindo em silencio o registro que `0031:64-65`
+--    promete que sobrevive ao desligamento. Nao e escalada de DELETE
+--    (`criado_por = auth.uid()` e falso quando nulo), mas e perda de dado.
+-- Conjugadas, a excecao tem a forma EXATA da unica acao referencial declarada
+-- na FK -- e nenhuma outra. Toda forma vinda do usuario (com `where`, cega,
+-- ou por CTE) continua levantando 42501.
 create or replace function public.autoria_e_imutavel()
 returns trigger
 language plpgsql
@@ -400,7 +488,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.criado_por is distinct from old.criado_por then
+  if new.criado_por is distinct from old.criado_por
+     and not (new.criado_por is null and pg_catalog.pg_trigger_depth() > 1) then
     raise exception 'a autoria de um lancamento nao muda'
       using errcode = '42501';
   end if;
@@ -408,10 +497,14 @@ begin
 end $$;
 
 comment on function public.autoria_e_imutavel() is
-  'BEFORE UPDATE em transacoes: recusa qualquer troca de criado_por. Fecha a '
-  'fabricacao de precondicao para transacoes_delete (achado da re-revisao de '
-  '2026-08-20) -- sem isso, quem tem editar_alheio rouba a autoria de uma '
-  'linha alheia e depois a apaga pela perna do A4.';
+  'BEFORE UPDATE em transacoes: recusa qualquer troca de criado_por vinda do '
+  'usuario. Fecha a fabricacao de precondicao para transacoes_delete (achado '
+  'da re-revisao de 2026-08-20) -- sem isso, quem tem editar_alheio rouba a '
+  'autoria de uma linha alheia e depois a apaga pela perna do A4. A UNICA '
+  'excecao e a acao referencial da FK criado_por -> auth.users (ON DELETE SET '
+  'NULL): transicao para NULO vinda de gatilho aninhado (pg_trigger_depth > '
+  '1). Sem ela, apagar um usuario que ja lancou levantava 42501 e a garantia '
+  'da 0023 ficava invertida.';
 
 drop trigger if exists trg_autoria_imutavel on public.transacoes;
 create trigger trg_autoria_imutavel

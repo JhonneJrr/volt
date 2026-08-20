@@ -73,6 +73,7 @@ comment on function public.espacos_meus_como_dono() is
   'receberia coluna da linha.';
 
 drop function if exists public.meu_setor_no(uuid);
+drop function if exists public.espacos_escopo_setor();
 drop function if exists public.espacos_sem_setor();
 drop function if exists public.meus_setores();
 drop function if exists public.espacos_escopo_tudo();
