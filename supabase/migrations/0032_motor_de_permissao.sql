@@ -84,11 +84,11 @@ comment on function public.espacos_meus() is
   'na 0032: desligar um membro tem de valer na consulta seguinte, nas 6 tabelas '
   'financeiras, nao so em transacoes.';
 
--- ⚠️ ANTES DE ESCREVER: reler o corpo EM VIGOR das duas funcoes em
--- `0022_tenancy.sql` e conferir que o corpo acima e identico a ele MAIS a
--- clausula `and m.ativo`. Se alguma migration entre a 0022 e a 0031 as tiver
--- redefinido, e daquela versao que se copia. `grep -n "function public.espacos_meus"
--- supabase/migrations/*.sql` antes de tocar em qualquer coisa.
+comment on function public.espacos_meus_como_dono() is
+  'Ids dos espacos em que o chamador e DONO e esta ATIVO. A clausula `ativo` '
+  'entrou na 0032, no mesmo espirito de `espacos_meus()`: um dono desligado '
+  '(ex-socio) nao pode mais apagar `contas` nem escrever cadastro de '
+  'hierarquia so por ter sido dono um dia.';
 
 
 -- === Bloco A: as tres funcoes ================================================
@@ -156,6 +156,30 @@ comment on function public.meus_setores() is
   'uuid global, entao nao ha como casar setor de outro espaco -- e a policy '
   'ainda guarda `espaco_id in (espacos_meus())` por cima.';
 
+-- Fecha o achado C1 da revisao de 2026-08-20: espacos onde o nulo de
+-- `setor_id` e ESTRUTURAL (a empresa ainda nao criou setor nenhum -- caso 3
+-- do cabecalho da 0031), nao o nulo de AUTOR SEM SETOR (caso 2, tipicamente
+-- o dono). So o caso 3 deve deixar a linha visivel a todo mundo do espaco.
+create or replace function public.espacos_sem_setor()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select m.espaco_id
+    from public.espaco_membros m
+   where m.usuario_id = (select auth.uid())
+     and m.ativo
+     and not exists (select 1 from public.setores s where s.espaco_id = m.espaco_id)
+$$;
+
+comment on function public.espacos_sem_setor() is
+  'Espacos do chamador que AINDA NAO tem nenhum setor cadastrado -- o nulo '
+  'estrutural (caso 3 do cabecalho da 0031). Usada SO para liberar o ramo '
+  '`setor_id is null` do SELECT de transacoes; nao confundir com o nulo de '
+  'autor sem setor (caso 2), que continua invisivel a quem nao e o autor.';
+
 -- ⚠️ ESTA e a UNICA funcao do plano que recebe coluna da linha, e a excecao
 -- e deliberada. A proibicao de forma correlacionada (cabecalho do bloco D da
 -- 0024, 178 s medidos) vale para o `USING` de SELECT, que o planejador avalia
@@ -197,6 +221,10 @@ revoke all on function public.meus_setores() from public;
 revoke all on function public.meus_setores() from anon;
 grant execute on function public.meus_setores() to authenticated;
 
+revoke all on function public.espacos_sem_setor() from public;
+revoke all on function public.espacos_sem_setor() from anon;
+grant execute on function public.espacos_sem_setor() to authenticated;
+
 revoke all on function public.meu_setor_no(uuid) from public;
 revoke all on function public.meu_setor_no(uuid) from anon;
 grant execute on function public.meu_setor_no(uuid) to authenticated;
@@ -206,9 +234,16 @@ grant execute on function public.meu_setor_no(uuid) to authenticated;
 -- Nomes IDENTICOS aos da 0024: a contagem de pg_policies nao muda.
 
 -- VER: o espaco continua sendo a barreira externa; o recorte e por dentro.
--- `setor_id is null` e VISIVEL dentro do espaco -- ver os tres casos legitimos
--- de nulo no cabecalho da 0031. Sem esta perna, o historico de uma empresa que
--- ainda nao criou setores sumiria no dia em que ela criasse o primeiro.
+-- `setor_id is null` e VISIVEL dentro do espaco SO quando o nulo e
+-- ESTRUTURAL -- a empresa ainda nao criou setor nenhum (caso 3 do cabecalho
+-- da 0031), via `espacos_sem_setor()`. NAO e visivel para o nulo de AUTOR
+-- SEM SETOR (caso 2 do mesmo cabecalho -- tipicamente o dono): a revisao de
+-- 2026-08-20 (achado C1) mediu que a forma antiga (`or setor_id is null`,
+-- sem o gate) expunha pro-labore, folha e fornecedor -- todo lancamento do
+-- dono sem setor -- a QUALQUER funcionario, inclusive escopo 'proprios',
+-- cuja promessa inteira e "so ve os proprios". Com o gate, o historico
+-- pre-setor continua visivel (o caso 3 nao regride) e o nulo de autor sem
+-- setor volta a depender so de `criado_por = auth.uid()`.
 drop policy if exists transacoes_select on public.transacoes;
 create policy transacoes_select on public.transacoes
   for select to authenticated
@@ -217,7 +252,7 @@ create policy transacoes_select on public.transacoes
     and (
       espaco_id in (select public.espacos_escopo_tudo())
       or setor_id in (select public.meus_setores())
-      or setor_id is null
+      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
       or criado_por = (select auth.uid())
     )
   );
@@ -240,10 +275,16 @@ create policy transacoes_insert on public.transacoes
   );
 
 -- EDITAR: dois verbos distintos, e a linha decide qual se aplica.
--- O WITH CHECK repete o USING e ACRESCENTA a trava de movimentacao: quem nao
--- tem escopo 'tudo' nao muda o setor nem a autoria da linha (achado B2 -- na
--- versao anterior o USING e o WITH CHECK eram identicos, e quem tinha
--- `editar_alheio` podia reescrever `criado_por` e mover a linha de setor).
+-- O WITH CHECK repete o USING (quem pode mexer na linha -- editar_proprio ou
+-- editar_alheio, exatamente como no USING) e ACRESCENTA a trava de
+-- movimentacao: quem nao tem escopo 'tudo' nao move a linha para outro
+-- setor. A trava NAO depende de quem e o autor -- autoria ja e governada
+-- pelo USING acima, e uma policy nao enxerga a linha OLD para comparar
+-- "mudou o autor" de qualquer forma. A revisao de 2026-08-20 (achado I1)
+-- mediu que exigir `criado_por = auth.uid()` NESTA perna deixava
+-- `editar_alheio` inerte para quem nao tem escopo 'tudo': o supervisor de
+-- setor (o proprio caso de uso do verbo) recebia 42501 ao editar a linha do
+-- colega, porque a linha nunca foi lancada por ele.
 drop policy if exists transacoes_update on public.transacoes;
 create policy transacoes_update on public.transacoes
   for update to authenticated
@@ -264,8 +305,7 @@ create policy transacoes_update on public.transacoes
     )
     and (
       espaco_id in (select public.espacos_escopo_tudo())
-      or ( criado_por = (select auth.uid())
-           and setor_id is not distinct from (select public.meu_setor_no(espaco_id)) )
+      or setor_id is not distinct from (select public.meu_setor_no(espaco_id))
     )
   );
 
@@ -296,3 +336,25 @@ drop policy if exists contas_delete on public.contas;
 create policy contas_delete on public.contas
   for delete to authenticated
   using (espaco_id in (select public.espacos_meus_como_dono()));
+
+
+-- === Bloco D: medicao do ensaio a seco ========================================
+-- Padrao do Bloco E da 0031 (`raise notice`, so MEDE e REPORTA -- nenhuma
+-- linha muda aqui). Conta quantos membros ATIVOS, NAO-DONO, estao sem
+-- `cargo_id` -- exatamente os que esta migration deixa MUDOS: sem cargo, o
+-- `left join` das tres funcoes de conjunto casa `c.permissoes`/`c.escopo`
+-- NULOS, e `p_permissao = any(null)` e `null = 'tudo'::escopo_cargo` sao
+-- `null`, nao `true` -- ou seja, nenhum verbo e nenhuma visibilidade alem do
+-- proprio setor nulo estrutural/propria autoria.
+do $$
+declare
+  v_n int;
+begin
+  select count(*) into v_n
+    from public.espaco_membros m
+   where m.ativo
+     and m.papel <> 'dono'::public.papel_espaco
+     and m.cargo_id is null;
+
+  raise notice '0032: % membro(s) ativo(s) nao-dono sem cargo_id -- ficam MUDOS ate receberem um cargo', v_n;
+end $$;

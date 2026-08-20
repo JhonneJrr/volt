@@ -36,13 +36,20 @@ create policy contas_delete on public.contas
   for delete to authenticated using (espaco_id in (select public.espacos_meus()));
 
 -- As duas funcoes de conjunto voltam SEM a clausula `ativo`. Copiar de
--- `0022_tenancy.sql` -- este bloco tem de ser identico ao corpo de la.
+-- `0022_tenancy.sql` -- este bloco (corpo E comentario) tem de ser identico
+-- ao de la. Achado M3 da revisao de 2026-08-20: um `comment on` que sobra
+-- do 0032 (falando de `ativo`) numa funcao que o rollback acabou de tirar o
+-- `ativo` de dentro vira o mapa errado para o proximo operador.
 create or replace function public.espacos_meus()
 returns setof uuid language sql stable security definer set search_path = ''
 as $$
   select m.espaco_id from public.espaco_membros m
    where m.usuario_id = (select auth.uid())
 $$;
+
+comment on function public.espacos_meus() is
+  'Ids dos espacos em que o chamador e membro (qualquer papel). Base do SELECT '
+  'de espacos/espaco_membros e, na 0024, das 6 tabelas financeiras.';
 
 create or replace function public.espacos_meus_como_dono()
 returns setof uuid language sql stable security definer set search_path = ''
@@ -52,7 +59,13 @@ as $$
      and m.papel = 'dono'::public.papel_espaco
 $$;
 
+comment on function public.espacos_meus_como_dono() is
+  'Ids dos espacos em que o chamador e DONO. Existe para manter as policies de '
+  'escrita NAO correlacionadas -- e a alternativa a um espaco_papel(id) que '
+  'receberia coluna da linha.';
+
 drop function if exists public.meu_setor_no(uuid);
+drop function if exists public.espacos_sem_setor();
 drop function if exists public.meus_setores();
 drop function if exists public.espacos_escopo_tudo();
 drop function if exists public.espacos_onde_posso(public.permissao_cargo);

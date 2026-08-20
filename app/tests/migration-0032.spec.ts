@@ -138,6 +138,65 @@ test('escopo proprios LANCA e VE a propria linha, continuando sem ver a do dono'
   });
 });
 
+// Achado C1 da revisao de 2026-08-20 (CRITICO): a forma original de
+// `or setor_id is null` no SELECT expunha TODO lancamento sem setor do dono
+// (pro-labore, folha, fornecedor -- 0031:126-129 explica por que o dono nunca
+// tem setor) a QUALQUER funcionario, inclusive escopo 'proprios', cuja
+// promessa inteira e "so ve os proprios". O gate `espacos_sem_setor()` so
+// libera esse ramo quando o nulo e ESTRUTURAL (empresa que ainda nao criou
+// setor nenhum -- caso 3 do cabecalho da 0031), nao quando e nulo de AUTOR
+// SEM SETOR (caso 2). Os dois testes abaixo provam os dois sentidos.
+test('escopo proprios NAO ve o lancamento de setor nulo do dono, numa empresa QUE TEM setores', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  await comoUsuario(c.db, c.dono, async () => {
+    await c.db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',30,'pro-labore',current_date)`, [c.espaco, c.conta],
+    );
+  });
+  const uid = await c.pessoaCom('vaza@acme.local', c.comercial, 'proprios', ['lancar']);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query(`select id from public.transacoes`);
+    expect(rows).toHaveLength(0);
+  });
+});
+
+test('numa empresa SEM NENHUM setor cadastrado, o setor nulo do dono continua visivel a quem nao e o autor', async () => {
+  const db = await bancoComMigrationsReais(32);
+  const dono = await criarUsuario(db, { email: 'dona@semsetor.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('SemSetor', false) returning id`,
+  );
+  const espaco = esp[0].id;
+  const { rows: conta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, saldo_inicial) values ($1,'Caixa','banco',0) returning id`, [espaco],
+  );
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [espaco, dono]);
+
+  const funcionario = await criarUsuario(db, { email: 'func@semsetor.local' });
+  const { rows: c } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Qualquer','proprios'::public.escopo_cargo,'{lancar}'::public.permissao_cargo[]) returning id`,
+    [espaco],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id) values ($1,$2,'membro',$3)`,
+    [espaco, funcionario, c[0].id],
+  );
+
+  await comoUsuario(db, dono, async () => {
+    await db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',30,'pro-labore',current_date)`, [espaco, conta[0].id],
+    );
+  });
+
+  await comoUsuario(db, funcionario, async () => {
+    const { rows } = await db.query<{ descricao: string }>(`select descricao from public.transacoes`);
+    expect(rows.map((r) => r.descricao)).toEqual(['pro-labore']);
+  });
+});
+
 test('sem o verbo lancar, o INSERT e recusado', async () => {
   const c = await cenario(await bancoComMigrationsReais(32));
   const uid = await c.pessoaCom('mudo@acme.local', c.comercial, 'setor', []);
@@ -162,6 +221,25 @@ test('com o verbo lancar, o INSERT passa', async () => {
     );
     const { rows } = await c.db.query(`select id from public.transacoes where descricao = 'meu'`);
     expect(rows).toHaveLength(1);
+  });
+});
+
+// Achado I2 (item 2) da revisao de 2026-08-20: a clausula de setor do INSERT
+// (`setor_id is not distinct from meu_setor_no(espaco_id)`) nunca era
+// exercitada por nenhum teste, porque o gatilho da 0031 sempre preenche
+// `setor_id` com o do PROPRIO autor quando a coluna vem omitida -- o caminho
+// so aparece quando o app manda `setor_id` EXPLICITO e alheio.
+test('insert com setor_id explicito e ALHEIO ao autor e recusado', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('so-comercial@acme.local', c.comercial, 'setor', ['lancar']);
+  await comoUsuario(c.db, uid, async () => {
+    const erro = await erroDe(() =>
+      c.db.query(
+        `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data, setor_id)
+         values ($1,$2,'saida',5,'tentando logistica',current_date,$3)`, [c.espaco, c.conta, c.logistica],
+      ),
+    );
+    expect(erro.code).toBe('42501');
   });
 });
 
@@ -214,6 +292,75 @@ test('editar_alheio deixa', async () => {
   });
 });
 
+// Achado I1 da revisao de 2026-08-20: `editar_alheio` era INERTE para quem
+// nao tem escopo 'tudo' -- a perna de movimentacao do WITH CHECK exigia
+// `criado_por = auth.uid()`, e o proprio CASO DE USO do verbo (supervisor de
+// setor editando a linha do colega) nunca e o autor. A correcao tira a
+// exigencia de autoria dessa perna -- autoria ja e governada pelo USING via
+// editar_proprio/editar_alheio -- e deixa so a trava de destino do setor.
+test('editar_alheio com escopo SETOR edita a linha do colega do MESMO setor', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('supervisor@acme.local', c.comercial, 'setor', ['editar_alheio']);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `update public.transacoes set valor = 55 where descricao = 'do comercial' returning id`,
+    );
+    expect(rows).toHaveLength(1);
+  });
+  const { rows } = await c.db.query<{ valor: string }>(
+    `select valor from public.transacoes where descricao = 'do comercial'`,
+  );
+  expect(Number(rows[0].valor)).toBe(55);
+});
+
+// Achado I2 (item 3): a trava de movimentacao continua valendo mesmo depois
+// do fix do I1 -- ela so parou de exigir autoria, nao parou de existir. Quem
+// nao tem escopo 'tudo' continua sem poder mover a linha para outro setor,
+// mesmo tendo o verbo para editar a linha. Este teste (editar_alheio sobre a
+// linha do COLEGA) prova a propriedade fim-a-fim, mas NAO isola a mutacao:
+// como o colega nao e o autor, mover a linha para 'logistica' TAMBEM a
+// esconderia de `transacoes_select` (pos-Postgres: "se um UPDATE usa um
+// SELECT -- aqui, o WHERE precisa LER a linha -- as policies de SELECT
+// TAMBEM se aplicam"). As duas policies bloqueiam ao mesmo tempo, entao
+// mutar SO a trava de `transacoes_update` nao muda o resultado deste teste
+// -- medido, nao suposto (ver o relatorio). O teste abaixo isola a trava de
+// verdade.
+test('quem NAO tem escopo tudo nao move a linha do COLEGA para outro setor', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('supervisor2@acme.local', c.comercial, 'setor', ['editar_alheio']);
+  await comoUsuario(c.db, uid, async () => {
+    const erro = await erroDe(() =>
+      c.db.query(
+        `update public.transacoes set setor_id = $1 where descricao = 'do comercial'`, [c.logistica],
+      ),
+    );
+    expect(erro.code).toBe('42501');
+  });
+});
+
+// Este e o teste que ISOLA a trava de movimentacao de `transacoes_update`,
+// sem a confusao de `transacoes_select` acima: o ator e o PROPRIO autor da
+// linha (`editar_proprio`), entao `criado_por = auth.uid()` mantem a linha
+// visivel em `transacoes_select` NAO IMPORTA o setor -- so a trava do
+// `transacoes_update` pode bloquear esta mutacao, e e essa que a mutacao 3
+// (Step 6) prova isolada.
+test('quem tem so editar_proprio (escopo setor) nao move a PROPRIA linha para outro setor', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('autor-proprio@acme.local', c.comercial, 'setor', ['lancar', 'editar_proprio']);
+  await comoUsuario(c.db, uid, async () => {
+    await c.db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',5,'minha propria',current_date)`, [c.espaco, c.conta],
+    );
+    const erro = await erroDe(() =>
+      c.db.query(
+        `update public.transacoes set setor_id = $1 where descricao = 'minha propria'`, [c.logistica],
+      ),
+    );
+    expect(erro.code).toBe('42501');
+  });
+});
+
 // Requisito adicional 2 (1/2): unico DELETE que o brief prova e o do app
 // pessoal, que passa pelo curto-circuito de `dono` sem nunca encostar no
 // verbo `apagar_lancamento`. Este prova o lado que PASSA em espaco de
@@ -252,6 +399,50 @@ test('apagar_lancamento em espaco de EMPRESA: sem o verbo, recebe ZERO linhas', 
     );
     expect(sobrou).toHaveLength(1);
   });
+});
+
+// Achado I2 (item 4): a segunda perna de `transacoes_delete`
+// (`criado_por = auth.uid() OR espaco_id in espacos_escopo_tudo()`) nunca
+// era exercitada -- nenhum teste tinha o verbo `apagar_lancamento` E tentava
+// apagar uma linha que NAO e sua. E a defesa central do achado A4 (0032:272-
+// 278): sem essa perna, quem tem o verbo apagaria o que nao pode nem ver.
+// Escopo 'proprios' aqui NUNCA enxerga a linha do dono via
+// `transacoes_select` (nem `setor_id in meus_setores()`, que exige escopo
+// 'setor'), entao esta prova, por si so, e AMBIGUA sobre qual policy barrou
+// -- Postgres aplica a policy de SELECT tambem quando um DELETE precisa LER
+// a linha para o WHERE (aqui, `descricao`), entao as duas travas empilham.
+test('apagar_lancamento com escopo proprios: apagar a linha do DONO devolve ZERO linhas', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('so-apaga-o-meu@acme.local', c.comercial, 'proprios', ['apagar_lancamento']);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `delete from public.transacoes where descricao = 'do comercial' returning id`,
+    );
+    expect(rows).toHaveLength(0);
+  });
+  const { rows } = await c.db.query(`select id from public.transacoes where descricao = 'do comercial'`);
+  expect(rows).toHaveLength(1);
+});
+
+// Este ISOLA a segunda perna de `transacoes_delete`, sem a confusao acima:
+// escopo 'setor' no MESMO setor da linha do dono ('comercial') a mantem
+// VISIVEL em `transacoes_select` via `setor_id in meus_setores()` -- entao
+// so a trava de autoria/escopo_tudo do `transacoes_delete` pode devolver
+// zero. Medido igual ao caso analogo do UPDATE (I2 item 3): rodar esta
+// mutacao contra o teste ACIMA (escopo proprios) NAO vira vermelho, porque a
+// policy de SELECT ja bloqueia por conta propria -- so este teste, isolado,
+// prova a perna de verdade.
+test('apagar_lancamento com escopo SETOR (mesmo setor, nao autor): apagar a linha do DONO devolve ZERO linhas', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('ve-mas-nao-apaga@acme.local', c.comercial, 'setor', ['apagar_lancamento']);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `delete from public.transacoes where descricao = 'do comercial' returning id`,
+    );
+    expect(rows).toHaveLength(0);
+  });
+  const { rows } = await c.db.query(`select id from public.transacoes where descricao = 'do comercial'`);
+  expect(rows).toHaveLength(1);
 });
 
 // Requisito adicional 3: refeito para LANCAR ANTES de ser desligado (senao a
