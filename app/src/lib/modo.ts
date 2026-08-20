@@ -59,9 +59,58 @@ export function modoAtual(): Modo {
  * trabalho não tem espaço pessoal (0026), então mesmo se este gate falhasse ela
  * encontraria o vazio. Nenhuma garantia depende desta função — ver o
  * cabeçalho de `ProtectedRoute.tsx` para onde ela entra no guard.
+ *
+ * ⚠️ Desde a migration 0033 (T9a, correção C1), esta função sozinha NÃO É MAIS
+ * a resposta completa para a porta pessoal — ver `podeEntrarComEspaco` logo
+ * abaixo, que é quem `ProtectedRoute` realmente chama. `podeEntrar` continua
+ * existindo (e testada) porque ainda é a resposta INTEIRA para a porta de
+ * empresa, e é o caso comum (`tipoConta === 'pessoal'`) da porta pessoal.
  */
 export function podeEntrar(modo: Modo, tipoConta: 'pessoal' | 'trabalho'): boolean {
   return modo === 'empresa' ? tipoConta === 'trabalho' : tipoConta === 'pessoal';
+}
+
+/**
+ * A conta pode entrar por esta porta, considerando ESPAÇO PESSOAL de verdade?
+ * (Task 9a, correção C1 — achado da revisão sobre a migration 0033.)
+ *
+ * ── O bug que esta função fecha ─────────────────────────────────────────────
+ * A 0033 promove QUEM CRIA uma empresa para `tipo_conta = 'trabalho'` — inclusive
+ * quem já era 'pessoal' e criou uma empresa ADICIONAL pelo diálogo de Ajustes
+ * (`CriarEmpresaDialog.tsx`), sem nunca deixar de ter o espaço pessoal (que já
+ * existia, semeado no cadastro). Sem esta função, `podeEntrar('pessoal',
+ * 'trabalho')` seria `false` e essa pessoa — que continua com dinheiro e
+ * histórico no espaço Pessoal — seria expulsa da própria porta pessoal no
+ * próximo login. Troca um bug pelo outro: a T9a original consertou "quem cria
+ * a empresa é expulso da porta de empresa" e teria introduzido "quem cria a
+ * empresa é expulso da porta pessoal, mesmo tendo espaço lá".
+ *
+ * ── A pergunta certa ─────────────────────────────────────────────────────────
+ * A spec D2 já dizia: a porta pessoal é protegida de verdade pelo VAZIO do
+ * outro lado — "conta de trabalho não tem espaço pessoal (0026), então mesmo
+ * se este gate falhasse ela encontraria o vazio". Ou seja, a pergunta nunca
+ * foi "o flag `tipo_conta` diz 'pessoal'?" — sempre foi "esta conta TEM espaço
+ * pessoal?". O flag era só um PROXY barato para essa pergunta, que funcionava
+ * enquanto "criar empresa" e "ganhar espaço pessoal" eram mutuamente
+ * exclusivos. A 0033 quebrou essa premissa (ver o cabeçalho dela) — daqui pra
+ * frente a pergunta é feita direto.
+ *
+ * ── Fail-open sobre `temEspacoPessoal` ──────────────────────────────────────
+ * `null` = incerto (consulta de `espacos` ainda carregando, ou falhou). Mesma
+ * filosofia do resto da porta (`ProtectedRoute.tsx`, achado I2): sem saber ao
+ * certo, NÃO expulsa. Só `false` CONFIRMADO barra.
+ *
+ * A porta de EMPRESA não muda nada aqui: continua exigindo só `tipo_conta ===
+ * 'trabalho'` — não existe hoje um caso de "conta pessoal com espaço de
+ * empresa" que precise de exceção do lado de lá.
+ */
+export function podeEntrarComEspaco(
+  modo: Modo,
+  tipoConta: 'pessoal' | 'trabalho',
+  temEspacoPessoal: boolean | null,
+): boolean {
+  if (podeEntrar(modo, tipoConta)) return true;
+  return modo === 'pessoal' && temEspacoPessoal !== false;
 }
 
 /**

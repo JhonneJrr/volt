@@ -50,9 +50,29 @@ function EstadoSemEmpresa() {
   );
 }
 
+/**
+ * Achado I1 da revisão da T9a: a consulta de `espacos` pode FALHAR (rede,
+ * timeout) — e isso não é a mesma coisa que "confirmei que não há empresa".
+ * Tratar os dois igual (`EstadoSemEmpresa`) afirmaria algo que o app não sabe.
+ * Também não pode cair no ramo antigo de "espacos === undefined" que
+ * devolvia `espacoResolvido = true` por vacuidade e deixava `PessoasPage`
+ * herdar o espaço PESSOAL do provider — exatamente o 403 que o item 2 existe
+ * para matar.
+ */
+function EstadoErroEspaco() {
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center p-6">
+      <p role="alert" className="max-w-sm text-center text-sm text-text-secondary">
+        Não foi possível confirmar o espaço da sua empresa agora. Recarregue a página em
+        instantes.
+      </p>
+    </div>
+  );
+}
+
 export function AppShellEmpresa() {
   const { espacoId, setEspacoId } = useEspacoAtivo();
-  const { data: espacos } = useEspacos();
+  const { data: espacos, isLoading: carregandoEspacos, isError: erroEspacos } = useEspacos();
 
   // O espaço ativo desta casca é SEMPRE o de EMPRESA — nunca o default pessoal
   // do provider (`espacoAtivo.tsx`, `espacoId = valido ? escolhido : usuarioId`).
@@ -61,59 +81,82 @@ export function AppShellEmpresa() {
   // chamador não era dono — verdade, mas mentira de contexto para quem É o
   // admin da empresa.
   //
-  // `espacos === undefined` cobre DOIS casos ao mesmo tempo, de propósito: a
-  // lista ainda está carregando (sessão real) OU não há sessão nenhuma — que é
-  // exatamente o caso das rotas `/__preview/empresa*` (sem auth, `useEspacos`
-  // fica `enabled: false` para sempre). Nesse segundo caso o valor de
-  // `espacoId` já veio do `ContextoEspacoAtivo.Provider` que a PRÓPRIA rota de
-  // preview monta (ver `routes/router.tsx`) — esta casca não deve pisar nele.
+  // TRÊS estados que `espacos === undefined` sozinho confundia (achado I1 da
+  // revisão): CARREGANDO (sessão real, consulta em voo — `isLoading`), SEM
+  // SESSÃO (rotas `/__preview/empresa*`: `useEspacos` fica `enabled: false`
+  // PARA SEMPRE, então nunca carrega e nunca erra) e FALHOU (sessão real,
+  // `isError`). Confundir "falhou" com "sem sessão" reabria o item 2 por
+  // vacuidade — ver `EstadoErroEspaco` acima. `semSessao` é o único dos três
+  // em que o valor de `espacoId` já veio do `ContextoEspacoAtivo.Provider`
+  // que a PRÓPRIA rota de preview monta (ver `routes/router.tsx`) — esta
+  // casca não deve pisar nele.
+  const semSessao = !carregandoEspacos && !erroEspacos && espacos === undefined;
   const empresaDoUsuario = espacos?.find((e) => !e.pessoal) ?? null;
-  const espacoResolvido =
-    espacos === undefined || (empresaDoUsuario !== null && espacoId === empresaDoUsuario.id);
 
   useEffect(() => {
-    if (espacos === undefined || empresaDoUsuario === null) return;
+    if (semSessao || carregandoEspacos || erroEspacos || empresaDoUsuario === null) return;
     if (espacoId !== empresaDoUsuario.id) setEspacoId(empresaDoUsuario.id);
-  }, [espacos, empresaDoUsuario, espacoId, setEspacoId]);
+  }, [semSessao, carregandoEspacos, erroEspacos, empresaDoUsuario, espacoId, setEspacoId]);
+
+  // Conteúdo do `<main>`: cadeia sequencial e mutuamente exclusiva — cada
+  // ramo já elimina os anteriores, então a ordem AQUI é a prioridade real.
+  const conteudo = semSessao ? (
+    <Outlet />
+  ) : carregandoEspacos ? null : erroEspacos ? (
+    <EstadoErroEspaco />
+  ) : empresaDoUsuario === null ? (
+    <EstadoSemEmpresa />
+  ) : espacoId === empresaDoUsuario.id ? (
+    <Outlet />
+  ) : null; // efeito acima ainda vai corrigir `espacoId` — mais um render chega no ramo de cima.
+
+  // M3 (revisão da T9a): nos dois estados que não são "app funcionando", a
+  // navegação lateral ficaria com 7 links levando TODOS à mesma mensagem —
+  // lê como o app inteiro quebrado, não como problema de conta. Suprimida
+  // só aí; durante o carregamento breve ela continua (evita flicker no
+  // caminho feliz, que é o caso comum).
+  const semNavegacao = !semSessao && !carregandoEspacos && (erroEspacos || empresaDoUsuario === null);
 
   return (
     <div className="flex min-h-svh flex-col lg:flex-row">
-      <nav
-        data-nav-empresa
-        aria-label="Navegação principal"
-        className="flex shrink-0 gap-1 overflow-x-auto bg-[#151230] p-2 text-[#cfd2e6] lg:w-[196px] lg:flex-col lg:overflow-visible lg:p-4"
-      >
-        <div className="hidden px-2 pb-4 text-[15px] font-extrabold tracking-[0.13em] text-white lg:block">
-          VOLT
-        </div>
-        {ITENS.map(({ para, rotulo, Icone }) => (
-          <NavLink
-            key={para}
-            to={para}
-            // Só o Painel precisa de `end`: `/empresa` é PREFIXO de toda outra
-            // rota da seção (`/empresa/pagar`, `/empresa/dre`...), então sem
-            // isto o NavLink do Painel ficaria "ativo" em qualquer aba —
-            // dois itens com `aria-current` ao mesmo tempo. As demais rotas
-            // são folhas que não prefixam nenhuma irmã, então não precisam.
-            end={para === paths.empresaPainel}
-            className={({ isActive }) =>
-              [
-                'flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-[13px]',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a79cff]',
-                // A régua vertical roxa do mockup (`.hq-nav.on` em aba-hierarquia.html):
-                // `box-shadow: inset 3px 0 0 #a79cff`. É o único lugar onde o
-                // violeta do Volt aparece nesta casca — não é decoração opcional.
-                isActive
-                  ? 'bg-[#a79cff]/16 font-semibold text-white shadow-[inset_3px_0_0_#a79cff]'
-                  : 'hover:bg-white/5',
-              ].join(' ')
-            }
-          >
-            <Icone size={16} aria-hidden />
-            {rotulo}
-          </NavLink>
-        ))}
-      </nav>
+      {!semNavegacao && (
+        <nav
+          data-nav-empresa
+          aria-label="Navegação principal"
+          className="flex shrink-0 gap-1 overflow-x-auto bg-[#151230] p-2 text-[#cfd2e6] lg:w-[196px] lg:flex-col lg:overflow-visible lg:p-4"
+        >
+          <div className="hidden px-2 pb-4 text-[15px] font-extrabold tracking-[0.13em] text-white lg:block">
+            VOLT
+          </div>
+          {ITENS.map(({ para, rotulo, Icone }) => (
+            <NavLink
+              key={para}
+              to={para}
+              // Só o Painel precisa de `end`: `/empresa` é PREFIXO de toda outra
+              // rota da seção (`/empresa/pagar`, `/empresa/dre`...), então sem
+              // isto o NavLink do Painel ficaria "ativo" em qualquer aba —
+              // dois itens com `aria-current` ao mesmo tempo. As demais rotas
+              // são folhas que não prefixam nenhuma irmã, então não precisam.
+              end={para === paths.empresaPainel}
+              className={({ isActive }) =>
+                [
+                  'flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-[13px]',
+                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a79cff]',
+                  // A régua vertical roxa do mockup (`.hq-nav.on` em aba-hierarquia.html):
+                  // `box-shadow: inset 3px 0 0 #a79cff`. É o único lugar onde o
+                  // violeta do Volt aparece nesta casca — não é decoração opcional.
+                  isActive
+                    ? 'bg-[#a79cff]/16 font-semibold text-white shadow-[inset_3px_0_0_#a79cff]'
+                    : 'hover:bg-white/5',
+                ].join(' ')
+              }
+            >
+              <Icone size={16} aria-hidden />
+              {rotulo}
+            </NavLink>
+          ))}
+        </nav>
+      )}
       <main className="min-w-0 flex-1 bg-canvas">
         {/* Suspense próprio — mesmo padrão de `AppLayout` (app pessoal): as
             telas desta seção passaram a ter página `lazy()` de verdade
@@ -122,13 +165,7 @@ export function AppShellEmpresa() {
             visita `/empresa/*`), então o `<Outlet />` precisa de um limite de
             Suspense acima dele. Cobre as duas rotas que renderizam esta
             casca (a protegida e a `__preview`), num lugar só. */}
-        <Suspense fallback={<RouteFallback />}>
-          {espacos !== undefined && empresaDoUsuario === null ? (
-            <EstadoSemEmpresa />
-          ) : espacoResolvido ? (
-            <Outlet />
-          ) : null}
-        </Suspense>
+        <Suspense fallback={<RouteFallback />}>{conteudo}</Suspense>
       </main>
     </div>
   );

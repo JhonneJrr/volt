@@ -62,8 +62,12 @@ export function PessoasPage() {
           {/* Task 9a, item 6: SÓ afirma a contagem quando ela é dado de verdade
               — nem em erro, nem em carregamento (achado da auditoria 2026-08-19,
               Grupo 4: `lista = membros ?? []` fazia "0 pessoas têm acesso"
-              aparecer nos dois estados, uma afirmação falsa sobre o espaço). */}
-          {!isLoading && !error && (
+              aparecer nos dois estados, uma afirmação falsa sobre o espaço).
+              M4 da revisão: `espacoId === null` também não é "zero pessoas" —
+              é `useMembros` DESABILITADA (`enabled: espacoId !== null`), então
+              `isLoading` já vem `false` e `error` já vem `null` por vacuidade;
+              sem esta checagem extra a mesma afirmação falsa reaparecia aqui. */}
+          {espacoId !== null && !isLoading && !error && (
             <p className="text-sm text-text-secondary">
               {lista.length} {lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso a este espaço.
             </p>

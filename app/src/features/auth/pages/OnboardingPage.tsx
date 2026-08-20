@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Zap } from 'lucide-react';
 import { Button, GlassCard, Input, LinhaDagua } from '../../../components/ui';
-import { useConcluirOnboarding } from '../../../lib/hooks';
+import { useConcluirOnboarding, useModo } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import {
   AJUDA_CPF_EMPRESA,
@@ -14,7 +14,7 @@ import {
   validarOnboarding,
 } from '../../../lib/onboarding';
 import type { CaminhoCadastro, CamposOnboarding, ErrosOnboarding } from '../../../lib/onboarding';
-import { paths } from '../../../routes/paths';
+import { raizDoModo } from '../../../routes/paths';
 import { CampoDocumento } from '../components/CampoDocumento';
 import { EscolhaCaminho } from '../components/EscolhaCaminho';
 
@@ -90,6 +90,18 @@ export function OnboardingPage() {
   const [params] = useSearchParams();
   const { setEspacoId } = useEspacoAtivo();
   const concluir = useConcluirOnboarding();
+  // Raiz do MODO, não `/gastos` fixo (achado C1b da revisão da T9a): o
+  // caminho 'criar-empresa' chama a MESMA `criarEspacoEmpresa` que a 0033
+  // promove para `tipo_conta = 'trabalho'` — mandar essa conta para
+  // `/gastos` sem checar o modo é o mesmo defeito que o item 3 já fechou em
+  // `LoginPage`/`router.tsx`, só que por um caminho que a auditoria original
+  // não tinha visto. Hoje, na porta pessoal (única com UI de cadastro), quem
+  // passa por aqui sempre tem espaço pessoal (o `handle_new_user` semeou
+  // antes do onboarding) — a correção C1 de `podeEntrarComEspaco` cobriria
+  // mesmo sem isto — mas usar `raizDoModo` é a resposta estruturalmente
+  // certa, não uma dependência de outra correção.
+  const modo = useModo();
+  const destino = raizDoModo(modo);
 
   const doParam = params.get('caminho');
   const [caminho, setCaminho] = useState<CaminhoCadastro>(ehCaminho(doParam) ? doParam : 'pessoal');
@@ -121,7 +133,7 @@ export function OnboardingPage() {
 
   function irParaApp() {
     limparOnboarding();
-    navigate(paths.gastos, { replace: true });
+    navigate(destino, { replace: true });
   }
 
   async function aoEnviar(evento: FormEvent<HTMLFormElement>) {

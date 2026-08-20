@@ -2,8 +2,9 @@ import { useEffect, useRef } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useModo, useNivelMfa, usePerfilAcesso, useSair, useSessao } from '../lib/hooks';
 import { ProvedorEspacoAtivo } from '../lib/espacoAtivo';
+import { useEspacos } from '../lib/espacoAtivoContexto';
 import { decidirOnboarding, lerMarcaOnboarding } from '../lib/onboarding';
-import { mensagemPortaErrada, podeEntrar } from '../lib/modo';
+import { mensagemPortaErrada, podeEntrarComEspaco } from '../lib/modo';
 import { DesafioMfa } from '../features/auth';
 import { paths } from './paths';
 
@@ -85,8 +86,9 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
  * porque os portões TÊM naturezas diferentes:
  *   · PORTA → fail-OPEN. Sem saber o tipo, não expulsa em porta nenhuma. A
  *     porta é só MENSAGEM (quem protege é o banco: conta de trabalho não tem
- *     espaço pessoal, 0026), e expulsar no escuro afirmaria algo FALSO sobre a
- *     conta da pessoa (achado I2).
+ *     espaço pessoal, 0026 — EXCETO quem promoveu depois de já ter um, ver
+ *     `podeEntrarComEspaco` em `lib/modo.ts`, T9a correção C1), e expulsar no
+ *     escuro afirmaria algo FALSO sobre a conta da pessoa (achado I2).
  *   · SENHA → fail-CLOSED. Manda para `/trocar-senha` igual a
  *     `senhaProvisoria: true`. Aqui não há backstop nenhum: é o ÚNICO
  *     mecanismo que cumpre a promessa que `DialogoCriarFuncionario` faz ao
@@ -146,6 +148,14 @@ export function ProtectedRoute() {
     isLoading: carregandoPerfilAcesso,
     isError: erroPerfilAcesso,
   } = usePerfilAcesso();
+  // Só entra na conta do gate de porta (T9a, correção C1 — ver o cabeçalho de
+  // `podeEntrarComEspaco` em `lib/modo.ts`): sem ele, promover alguém para
+  // 'trabalho' (migration 0033) expulsaria da porta PESSOAL quem já tinha
+  // espaço lá. `useEspacos()` não depende do `ProvedorEspacoAtivo` — é o
+  // mesmo hook que ele usa por baixo, chamado aqui ANTES de o provider
+  // montar (React Query compartilha o cache pela `queryKey`, então não
+  // duplica a consulta de rede quando o provider também chamar).
+  const { data: espacosDoUsuario, isLoading: carregandoEspacos, isError: erroEspacos } = useEspacos();
   const { pathname } = useLocation();
 
   // Uma vez decidido "porta errada", este `ProtectedRoute` PRECISA continuar
@@ -209,7 +219,28 @@ export function ProtectedRoute() {
   // PORTA — fail-OPEN: sem saber o tipo da conta, não expulsa em porta nenhuma.
   // Correto porque a porta é só MENSAGEM (quem protege é o banco), e expulsar
   // no escuro afirmaria algo falso sobre a conta da pessoa (achado I2).
-  if (tipoConta !== null && !podeEntrar(modo, tipoConta)) {
+  //
+  // ESPAÇO PESSOAL (T9a, correção C1) — só entra em jogo no caso estreito que
+  // `podeEntrar` sozinho erraria: modo pessoal + `tipoConta === 'trabalho'`.
+  // Fora desse caso, `precisaConferirEspacoPessoal` é falso e a consulta de
+  // `espacos` não pesa em nada (nem é esperada) — a maioria das contas nunca
+  // paga o custo desta seção. Quando pesa, esperamos a consulta SETTLAR
+  // (loading OU erro) antes de decidir — mesmo padrão de `carregandoPerfilAcesso`
+  // — MAS sem bloquear `/trocar-senha`, pela mesma razão de lá: essa tela não
+  // consome `espacos`, e barrar o gate de senha (fail-CLOSED, sem backstop no
+  // banco) atrás de um gate fail-OPEN não relacionado inverteria a
+  // precedência de segurança dos dois portões.
+  const precisaConferirEspacoPessoal = modo === 'pessoal' && tipoConta === 'trabalho';
+  if (precisaConferirEspacoPessoal && carregandoEspacos && pathname !== paths.trocarSenha) return null;
+  // `null` = incerto (ainda carregando, ou a leitura falhou) — fail-open, ver
+  // o cabeçalho de `podeEntrarComEspaco`. SÓ vira `true`/`false` quando a
+  // consulta de fato settlou com sucesso.
+  const temEspacoPessoal =
+    precisaConferirEspacoPessoal && !carregandoEspacos && !erroEspacos
+      ? (espacosDoUsuario?.some((e) => e.pessoal) ?? false)
+      : null;
+
+  if (tipoConta !== null && !podeEntrarComEspaco(modo, tipoConta, temEspacoPessoal)) {
     mensagemExpulsao.current = mensagemPortaErrada(modo);
     return <PortaErrada mensagem={mensagemExpulsao.current} />;
   }

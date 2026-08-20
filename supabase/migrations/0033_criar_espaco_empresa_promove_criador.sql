@@ -96,10 +96,19 @@ begin
     raise exception '%', c_nao_auth using errcode = '28000';
   end if;
 
-  -- FECHO DE SEGURANCA (0029, rodada de correcao 1) -- ENCARECE a
-  -- amplificacao, NAO a elimina (ver o cabecalho da 0029 para o alcance
-  -- completo). Quem JA e membro de algum espaco NAO-PESSOAL (dono OU
-  -- funcionario) nao passa daqui.
+  -- FECHO DE SEGURANCA (rodada de correcao 1) -- ENCARECE a amplificacao,
+  -- NAO a elimina (texto corrigido na rodada de correcao 2 -- ver
+  -- "HONESTIDADE SOBRE O ALCANCE" no cabecalho do arquivo: remover o
+  -- funcionario do espaco zera o vinculo dele e reabre a porta). Cada conta
+  -- criada ganha cota PROPRIA de espacos/contas, entao um atacante que crie
+  -- N espacos de empresa multiplica a superficie por N. Quem JA e membro de
+  -- algum espaco NAO-PESSOAL (dono OU funcionario) nao passa daqui. Um
+  -- admin master recem-cadastrado NAO e membro de espaco nenhum neste
+  -- momento -- e esta propria chamada que cria o primeiro vinculo dele; so
+  -- o espaco PESSOAL (que todo usuario ja tem, via `handle_new_user`) nao
+  -- entra no `exists` abaixo (`e.pessoal = false`). Cedo de proposito: antes
+  -- do teto, para nao gastar linha da tabela de contagem com um chamador
+  -- que ja seria recusado de qualquer jeito.
   if exists (
     select 1
       from public.espaco_membros m
@@ -110,7 +119,13 @@ begin
     raise exception '%', c_ja_membro using errcode = '55000';
   end if;
 
-  -- Teto de espacos de empresa por usuario, por dia (0029, Parte 2).
+  -- Teto de espacos de empresa por usuario, por dia (Parte 2 da 0029). No
+  -- mesmo lugar em que `definir_cpf` (0021, bloco J) faz o rate limit dela
+  -- -- antes de qualquer validacao de nome/CNPJ. A mensagem diz QUANDO
+  -- tentar de novo ("amanha") e NAO expoe a contagem alheia. NAO e peso
+  -- morto atras do fecho acima -- o ciclo "admin remove o funcionario, a
+  -- conta tenta de novo" alcanca este teto de verdade; ver "HONESTIDADE
+  -- SOBRE O ALCANCE" no cabecalho do arquivo.
   v_janela_dia := current_date;
 
   delete from public.espacos_empresa_criados
@@ -131,12 +146,20 @@ begin
     raise exception '%', c_nome using errcode = '22023';
   end if;
 
-  -- CNPJ obrigatorio (0029, Parte 1). So a AUSENCIA/DV errado bloqueia aqui;
-  -- a SITUACAO cadastral e checagem do app (`lib/situacaoCnpj.ts`).
+  -- CNPJ agora OBRIGATORIO (Parte 1 da 0029, decisao do dono em 2026-08-16).
+  -- Antes: `p_cnpj is null or btrim(p_cnpj) = ''` gravava `v_cnpj := null` e
+  -- seguia -- era exatamente a porta que deixava qualquer usuario logado
+  -- criar espaco de empresa sem nenhum rastro de CNPJ. So a AUSENCIA/DV
+  -- errado bloqueia aqui; a SITUACAO cadastral (baixada/inapta/nula) e
+  -- checagem do app, nao desta RPC -- ver o cabecalho do arquivo.
   if p_cnpj is null or btrim(p_cnpj) = '' then
     raise exception '%', c_cnpj_obrigatorio using errcode = '22023';
   end if;
 
+  -- Normalizacao identica a `normalizarDocumento` do bundle: fora tudo que nao
+  -- for alfanumerico, e MAIUSCULO. Gravar cru e normalizado e o que faz o indice
+  -- unico funcionar (com mascara, "11.222.333/0001-81" e "11222333000181"
+  -- seriam duas empresas).
   v_cnpj := upper(regexp_replace(p_cnpj, '[^0-9A-Za-z]', '', 'g'));
   if not coalesce(public.cnpj_dv_valido(v_cnpj), false) then
     raise exception '%', c_cnpj using errcode = '22023';
@@ -147,6 +170,8 @@ begin
     values (v_nome, false, v_cnpj, null)
     returning id into v_id;
   exception when unique_violation then
+    -- SEM `using errcode`: cai em P0001, o mesmo balde de qualquer falha
+    -- generica. Ver o cabecalho deste bloco.
     raise exception '%', c_colisao;
   end;
 
@@ -162,6 +187,7 @@ begin
   update public.perfis set tipo_conta = 'trabalho' where id = v_uid;
 
   -- ── Seed PJ, PROVISORIO (v2, 0024) ─────────────────────────────────────────
+  -- No espaco NOVO (`v_id`), nunca no pessoal do criador.
   insert into public.categorias (espaco_id, nome, icone, cor, tipo)
   values
     (v_id, 'Vendas',                          'shopping-cart', '#16a34a', 'receita'),

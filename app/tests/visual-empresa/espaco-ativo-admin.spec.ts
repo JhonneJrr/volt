@@ -123,4 +123,47 @@ test('sem NENHUM espaço de empresa: estado de erro com texto próprio, não um 
   await expect(page.getByRole('alert')).toContainText(/não está vinculada a nenhuma empresa/i);
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toHaveCount(0);
   expect(chamouCriarFuncionario, 'não deveria ter ido à Edge Function sem espaço nenhum').toBe(false);
+  // M3 da revisão: nesse estado a navegação lateral não fica de pé com 7
+  // links levando todos à mesma mensagem — leria como app quebrado, não
+  // como problema de conta.
+  await expect(page.locator('[data-nav-empresa]')).toHaveCount(0);
+});
+
+test('I1 (revisão): a consulta de espacos FALHANDO não é a mesma coisa que "confirmei que não há empresa"', async ({
+  page,
+}) => {
+  let chamouCriarFuncionario = false;
+  let chamouMembros = false;
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await page.route('**/rest/v1/rpc/membros_do_espaco*', (rota) => {
+    chamouMembros = true;
+    return rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.route('**/functions/v1/criar-funcionario', (rota) => {
+    chamouCriarFuncionario = true;
+    return rota.fulfill({ status: 403, contentType: 'application/json', body: '{}' });
+  });
+  // A consulta de `espacos` (a que resolve o espaço de EMPRESA da casca)
+  // falha de verdade — status 500, não `[]`. Antes do achado I1,
+  // `espacos === undefined` (o valor que um erro também produz) caía no
+  // mesmo ramo de "sem sessão" e devolvia `espacoResolvido = true` por
+  // vacuidade — reabrindo o item 2 (`PessoasPage` herdando o espaço
+  // PESSOAL do provider).
+  await page.route('**/rest/v1/espacos*', (rota) =>
+    rota.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado"}' }),
+  );
+
+  await injetarSessaoFake(page, UID);
+  await page.goto('/empresa/pessoas');
+
+  await expect(page.getByRole('alert')).toContainText(/não foi possível confirmar/i);
+  // NÃO é a mesma mensagem de "sem empresa" — são estados diferentes.
+  await expect(page.getByText(/não está vinculada a nenhuma empresa/i)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toHaveCount(0);
+  await expect(page.locator('[data-nav-empresa]')).toHaveCount(0);
+  expect(chamouMembros, 'não deveria ter chamado membros_do_espaco com o espaço incerto').toBe(false);
+  expect(chamouCriarFuncionario, 'não deveria ter ido à Edge Function com o espaço incerto').toBe(false);
 });

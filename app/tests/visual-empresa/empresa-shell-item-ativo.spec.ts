@@ -15,7 +15,7 @@
  * `auth/v1` e `rest/v1` respondidos localmente.
  */
 import { expect, test } from 'playwright/test';
-import { interceptarPerfilAcesso } from '../visual/helpers/mock-rest';
+import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 test.beforeEach(async ({ page }) => {
@@ -23,6 +23,11 @@ test.beforeEach(async ({ page }) => {
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  // Item 2 (T9a): `AppShellEmpresa` só renderiza o `<Outlet/>` (e portanto a
+  // navegação lateral) depois de resolver um espaço de EMPRESA de verdade —
+  // sem isto ela cai no estado "sem empresa" e SUPRIME a navegação (M3), que
+  // é exatamente o que este arquivo mede.
+  await interceptarRest(page, 'espacos', [{ id: 'empresa-item-ativo', nome: 'Empresa Item Ativo', pessoal: false }]);
   await injetarSessaoFake(page, 'usuario-teste');
 });
 
