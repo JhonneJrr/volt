@@ -83,6 +83,16 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 
 ## Trilha D — Modo Empresa
 
+> 📍 **A fonte da verdade desta trilha é [`docs/ROADMAP-EMPRESA.md`](docs/ROADMAP-EMPRESA.md).**
+> Ela já tem três fases encadeadas (E1, 2A, 2B) e um estado de produção que
+> **diverge da branch** — o detalhe mora lá, medido, com data.
+>
+> ⚠️ **A entrada 21 da linha do tempo, mais abaixo, está DESATUALIZADA**: ela diz
+> que `consultar-cnpj`, `verificar-cpf` e a `consultor-ia` corrigida não subiram.
+> As três estão ACTIVE em produção **desde 2026-08-07 17:09 UTC** (medido na
+> Management API em 2026-08-20). O texto foi escrito antes de o token ter sido
+> recuperado do backup e nunca corrigido.
+
 Nasceu da entrevista de 2026-08-01 (interesse real de uma empresa). Pesquisa de
 fundamento em `Obsidian-MeusGastos/Volt-Empresa/` (12 notas + síntese).
 
