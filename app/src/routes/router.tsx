@@ -4,11 +4,12 @@ import { AppLayout } from './AppLayout';
 import { PreviewShell } from './PreviewShell';
 import { ProtectedRoute } from './ProtectedRoute';
 import { RouteErro } from './RouteErro';
-import { paths } from './paths';
+import { paths, raizDoModo } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
 import { AppShellEmpresa } from '../features/empresa';
 import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
+import { useModo } from '../lib/hooks';
 // Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
 // arquivo: declarar mais uma `lazy()` diretamente neste módulo custaria um
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
@@ -45,6 +46,41 @@ const AjustesPage = lazy(() => import('../features/ajustes').then((m) => ({ defa
  *   protegidas com um único Suspense, e o espaço delas vem do
  *   `ProtectedRoute`).
  */
+
+/**
+ * Rota-índice (`/`) e catch-all (`*`) — Task 9a, item 3. Antes mandavam sempre
+ * para `paths.gastos`: uma conta de trabalho (sem espaço pessoal, 0026) que
+ * entrasse pela porta de empresa e caísse aqui nunca voltava ao painel dela.
+ * `useModo()` é seguro num componente de rota comum (não módulo) — o filtro do
+ * `RequerModoEmpresa` abaixo é sobre QUAL casca renderiza `/empresa/*`, isto é
+ * só sobre para onde a raiz aponta.
+ */
+function IndiceRaiz() {
+  const modo = useModo();
+  return <Navigate to={raizDoModo(modo)} replace />;
+}
+
+/**
+ * Guarda de MODO para `/empresa/*` (Task 9a, item 4) — cumpre a promessa de
+ * `paths.ts`: "só alcançáveis pela porta de empresa". Quem chega aqui fora da
+ * porta de empresa volta para a raiz do MODO REAL — não para `paths.gastos`
+ * fixo, pelo mesmo motivo do item 3 (uma conta de trabalho não tem `/gastos`).
+ *
+ * Mensagem/navegação, não segurança: quem barra de verdade é o RLS do banco
+ * (mesma ressalva de `podeEntrar`, `lib/modo.ts`).
+ *
+ * Fica NA REGISTRAÇÃO desta rota, não dentro de `AppShellEmpresa` — esse
+ * componente também é usado pelas rotas `/__preview/empresa*` (sem sessão,
+ * fora deste guard de propósito, como toda rota `__preview`); embuti-lo lá
+ * teria feito as rotas de preview redirecionarem também sempre que os testes
+ * rodam sem `VITE_MODO=empresa` (o caso comum: projeto `visual`).
+ */
+function RequerModoEmpresa() {
+  const modo = useModo();
+  if (modo !== 'empresa') return <Navigate to={raizDoModo(modo)} replace />;
+  return <AppShellEmpresa />;
+}
+
 export const router = createBrowserRouter([
   { path: paths.login, element: <LoginPage /> },
   { path: paths.showcase, element: <App /> },
@@ -171,7 +207,7 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { index: true, element: <Navigate to={paths.gastos} replace /> },
+          { index: true, element: <IndiceRaiz /> },
           { path: paths.gastos, element: <GastosPage /> },
           { path: paths.carteira, element: <CarteiraPage /> },
           { path: paths.investir, element: <InvestirPage /> },
@@ -186,7 +222,7 @@ export const router = createBrowserRouter([
       // real na T7 (`PessoasPage`) — as demais continuam placeholders até as
       // fases seguintes escreverem as telas.
       {
-        element: <AppShellEmpresa />,
+        element: <RequerModoEmpresa />,
         children: [
           { path: paths.empresaPainel, element: <div>Painel</div> },
           { path: paths.empresaPagar, element: <div>A pagar</div> },
@@ -199,5 +235,5 @@ export const router = createBrowserRouter([
       },
     ],
   },
-  { path: '*', element: <Navigate to={paths.gastos} replace /> },
+  { path: '*', element: <IndiceRaiz /> },
 ]);

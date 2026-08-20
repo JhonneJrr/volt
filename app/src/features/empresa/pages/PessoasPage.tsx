@@ -59,9 +59,15 @@ export function PessoasPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-text-primary">Pessoas</h1>
-          <p className="text-sm text-text-secondary">
-            {lista.length} {lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso a este espaço.
-          </p>
+          {/* Task 9a, item 6: SÓ afirma a contagem quando ela é dado de verdade
+              — nem em erro, nem em carregamento (achado da auditoria 2026-08-19,
+              Grupo 4: `lista = membros ?? []` fazia "0 pessoas têm acesso"
+              aparecer nos dois estados, uma afirmação falsa sobre o espaço). */}
+          {!isLoading && !error && (
+            <p className="text-sm text-text-secondary">
+              {lista.length} {lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso a este espaço.
+            </p>
+          )}
         </div>
 
         {espacoId && (

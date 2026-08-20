@@ -30,10 +30,25 @@ export function modoPorHostname(hostname: string, forcado?: string): Modo {
     : 'pessoal';
 }
 
-/** Modo desta aba. `VITE_MODO` existe para o desenvolvimento local e para o CI. */
+/**
+ * Modo desta aba. `VITE_MODO` existe para o desenvolvimento local e para o CI.
+ *
+ * ⚠️ Achado da T9a: `import.meta.env` tem de aparecer LITERAL no código-fonte,
+ * SEM optional chaining no `import.meta`. O analisador de import do Vite
+ * (`importAnalysis`, dev server) decide se INJETA o objeto `import.meta.env`
+ * num módulo olhando os 4 caracteres exatos que seguem `import.meta` no texto
+ * — `.env`. `import.meta?.env` tem `?.en` nessa posição, não bate, e o
+ * módulo nunca ganha o objeto: `import.meta.env` fica `undefined` em tempo de
+ * execução, silenciosamente, só no SERVIDOR DE DEV (o alvo exato de
+ * `VITE_MODO`). Medido rodando `curl` contra o dev server com
+ * `VITE_MODO=empresa`: o `modo.ts` transformado devolvia `import.meta?.env`
+ * intacto, e `forcado` chegava `undefined` sempre — é a explicação de por que
+ * a porta de empresa nunca respondia fora de produção, mesmo depois de a
+ * variável existir no `.env.example` e no `playwright.config.ts`.
+ */
 export function modoAtual(): Modo {
   const hostname = typeof window === 'undefined' ? '' : window.location.hostname;
-  const forcado = (import.meta?.env as Record<string, any> | undefined)?.VITE_MODO as string | undefined;
+  const forcado = import.meta.env?.VITE_MODO;
   return modoPorHostname(hostname, forcado);
 }
 

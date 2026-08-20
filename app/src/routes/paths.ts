@@ -1,3 +1,5 @@
+import type { Modo } from '../lib/modo';
+
 /** Fonte única das rotas do app. Use estas constantes em `<Link>`/`navigate`. */
 export const paths = {
   login: '/login',
@@ -56,3 +58,20 @@ export const paths = {
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];
+
+/**
+ * Raiz de cada porta (Task 9a) — para onde a pessoa vai depois de entrar (login,
+ * rota-índice `/`, catch-all) e para onde `TrocarSenhaPage` devolve quem já não
+ * precisa mais trocar a senha.
+ *
+ * Existia UMA cópia inline em `TrocarSenhaPage.tsx:67` e nenhuma nas outras três
+ * telas — resultado: login e rota-índice mandavam toda conta para `/gastos`
+ * fixo, e uma conta de trabalho (sem espaço pessoal, 0026) nunca voltava ao
+ * painel dela. Extraído para cá — a raiz de cada porta é sobre ROTA, não sobre
+ * a regra de negócio do modo (`lib/modo.ts`) — para os quatro lugares
+ * consumirem a MESMA função em vez de arriscar uma quarta cópia divergente
+ * (ver a dívida já registrada na T8: "a regra 'não confirmei' está DUPLICADA").
+ */
+export function raizDoModo(modo: Modo): Path {
+  return modo === 'empresa' ? paths.empresaPainel : paths.gastos;
+}

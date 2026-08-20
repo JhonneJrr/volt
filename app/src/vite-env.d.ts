@@ -4,6 +4,8 @@
 interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL: string;
   readonly VITE_SUPABASE_ANON_KEY: string;
+  /** Qual porta este build serve fora do hostname — ver `lib/modo.ts`. Só dev/CI. */
+  readonly VITE_MODO?: string;
 }
 
 interface ImportMeta {

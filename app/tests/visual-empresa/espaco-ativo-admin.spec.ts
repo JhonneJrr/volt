@@ -1,0 +1,126 @@
+/**
+ * O espaço ativo do admin na casca de empresa — Task 9a, item 2.
+ *
+ * O defeito medido pela auditoria (2026-08-19, Grupo 4): `PessoasPage` pega o
+ * espaço de `useEspacoAtivo()`, cujo DEFAULT é o espaço PESSOAL
+ * (`espacoAtivo.tsx:81`, `espacoId = valido ? escolhido : usuarioId`).
+ * `AppShellEmpresa` não tinha seletor nem resolução própria — então a página
+ * mandava o espaço pessoal (ou um uid que não corresponde a nenhum espaço, no
+ * caso comum de conta de trabalho sem espaço pessoal) para a Edge Function
+ * `criar-funcionario`, que responde 403 dizendo que o chamador não é dono
+ * DAQUELE espaço. Verdade — e uma mensagem absurda para quem É o admin.
+ *
+ * Passa pelo `ProvedorEspacoAtivo` REAL (sessão falsa em `/empresa/pessoas`,
+ * a rota protegida) — não pelos mocks das rotas `/__preview/*`, que a
+ * auditoria registrou como o motivo de os 10 `page.goto` do spec da T7 nunca
+ * exercitarem o provider de verdade.
+ */
+import { expect, test } from 'playwright/test';
+import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+
+const UID = 'admin-real-provider';
+const EMPRESA_ID = 'empresa-do-admin-real';
+
+interface ChamadaRpc {
+  nome: string;
+  corpo: Record<string, unknown>;
+}
+
+async function prepararRede(page: import('playwright/test').Page): Promise<{ rpc: ChamadaRpc[] }> {
+  const registro: { rpc: ChamadaRpc[] } = { rpc: [] };
+
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+
+  await page.route('**/rest/v1/rpc/*', (rota) => {
+    const nome = new URL(rota.request().url()).pathname.split('/').pop() ?? '';
+    let corpo: Record<string, unknown> = {};
+    try {
+      corpo = JSON.parse(rota.request().postData() ?? '{}') as Record<string, unknown>;
+    } catch {
+      corpo = {};
+    }
+    registro.rpc.push({ nome, corpo });
+    return rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  return registro;
+}
+
+test('o espaço ativo de /empresa/pessoas é o de EMPRESA, não o default pessoal do provider', async ({
+  page,
+}) => {
+  const rede = await prepararRede(page);
+  await injetarSessaoFake(page, UID);
+  // Conta de trabalho sem espaço pessoal (0026) — o caso comum e o que o
+  // default do provider (`espacoId = valido ? escolhido : usuarioId`) erra:
+  // sem esta correção, `usuarioId` não corresponde a NENHUM espaço aqui.
+  await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Do Admin', pessoal: false }]);
+
+  await page.goto('/empresa/pessoas');
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
+
+  // `useMembros` só é chamado quando `espacoId !== null` — e o valor que
+  // importa é QUAL id: se a casca não tivesse corrigido o default, o `p_espaco`
+  // seria o `usuarioId` (UID), nunca `EMPRESA_ID`.
+  await expect.poll(() => rede.rpc.filter((c) => c.nome === 'membros_do_espaco').length).toBeGreaterThan(0);
+  const chamada = rede.rpc.find((c) => c.nome === 'membros_do_espaco');
+  expect(chamada?.corpo.p_espaco).toBe(EMPRESA_ID);
+  expect(chamada?.corpo.p_espaco).not.toBe(UID);
+});
+
+test('criar conta de funcionário manda o espaço de EMPRESA para a Edge Function, não o pessoal', async ({
+  page,
+}) => {
+  await prepararRede(page);
+  await injetarSessaoFake(page, UID);
+  await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Do Admin', pessoal: false }]);
+
+  let corpoFuncionario: Record<string, unknown> | null = null;
+  await page.route('**/functions/v1/criar-funcionario', (rota) => {
+    corpoFuncionario = JSON.parse(rota.request().postData() ?? '{}') as Record<string, unknown>;
+    return rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ usuario_id: 'novo-func', senha_provisoria: 'aB3d-9fGh-2KmZ' }),
+    });
+  });
+
+  await page.goto('/empresa/pessoas');
+  await page.getByRole('button', { name: /criar conta de funcion/i }).click();
+  await page.getByLabel('Nome completo').fill('Bruna Alves');
+  await page.getByLabel('E-mail').fill('bruna@empresa.com.br');
+  await page.getByLabel('CPF').fill('11144477735');
+  await page.getByLabel('Nascimento').fill('1990-05-20');
+  await page.getByRole('button', { name: /criar conta/i }).click();
+
+  await expect(page.getByText('aB3d-9fGh-2KmZ')).toBeVisible();
+  expect(corpoFuncionario).not.toBeNull();
+  expect((corpoFuncionario as unknown as Record<string, unknown>).espaco_id).toBe(EMPRESA_ID);
+  expect((corpoFuncionario as unknown as Record<string, unknown>).espaco_id).not.toBe(UID);
+});
+
+test('sem NENHUM espaço de empresa: estado de erro com texto próprio, não um 403 do servidor', async ({
+  page,
+}) => {
+  let chamouCriarFuncionario = false;
+  await prepararRede(page);
+  await injetarSessaoFake(page, UID);
+  // Zero espaços não-pessoais — o caso real de um admin removido do próprio
+  // espaço (0029, "HONESTIDADE SOBRE O ALCANCE": remover funcionário zera o
+  // vínculo, inclusive do dono, se ele tiver sido removido por outro meio).
+  await interceptarRest(page, 'espacos', []);
+  await page.route('**/functions/v1/criar-funcionario', (rota) => {
+    chamouCriarFuncionario = true;
+    return rota.fulfill({ status: 403, contentType: 'application/json', body: '{}' });
+  });
+
+  await page.goto('/empresa/pessoas');
+
+  await expect(page.getByRole('alert')).toContainText(/não está vinculada a nenhuma empresa/i);
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toHaveCount(0);
+  expect(chamouCriarFuncionario, 'não deveria ter ido à Edge Function sem espaço nenhum').toBe(false);
+});

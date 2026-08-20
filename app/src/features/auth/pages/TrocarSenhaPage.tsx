@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { KeyRound, ShieldAlert } from 'lucide-react';
 import { Button, GlassCard, Input } from '../../../components/ui';
 import { useModo, usePerfilAcesso, useSair, useTrocarSenha } from '../../../lib/hooks';
-import { paths } from '../../../routes/paths';
+import { raizDoModo } from '../../../routes/paths';
 import { DICA_POLITICA_SENHA, SENHA_MIN_CARACTERES, senhaAtendePolitica } from '../senhaPolitica';
 
 /**
@@ -64,7 +64,7 @@ export function TrocarSenhaPage() {
   // único de "não confirmei o perfil". Se as duas divergirem, a pessoa vê uma
   // tela que não corresponde ao motivo pelo qual foi trazida até aqui.
   const perfilNaoConfirmado = perfil.isError || (perfil.data?.tipoConta ?? null) === null;
-  const raizDoModo = modo === 'empresa' ? paths.empresaPainel : paths.gastos;
+  const destino = raizDoModo(modo);
 
   // A OUTRA metade da saída do laço (N1): o guard só sabe mandar PARA cá, nunca
   // de volta. Quem chega aqui e, confirmado o perfil, não precisa trocar nada
@@ -72,8 +72,8 @@ export function TrocarSenhaPage() {
   // deixado numa tela sem propósito. Este efeito devolve a pessoa ao app.
   const jaPodeSair = !perfilNaoConfirmado && perfil.data?.senhaProvisoria === false;
   useEffect(() => {
-    if (jaPodeSair) navigate(raizDoModo, { replace: true });
-  }, [jaPodeSair, navigate, raizDoModo]);
+    if (jaPodeSair) navigate(destino, { replace: true });
+  }, [jaPodeSair, navigate, destino]);
 
   async function aoEnviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -89,7 +89,7 @@ export function TrocarSenhaPage() {
       await trocar.mutateAsync(senha);
       // Raiz do MODO, não `/gastos` fixo: uma conta de trabalho não tem
       // espaço pessoal (0026) — mandá-la para `/gastos` encontraria o vazio.
-      navigate(raizDoModo, { replace: true });
+      navigate(destino, { replace: true });
     } catch {
       setErro('Não foi possível trocar a senha agora. Tente de novo.');
     }

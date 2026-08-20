@@ -1,5 +1,4 @@
 import { expect, test } from 'playwright/test';
-import { interceptarPerfilAcesso } from './helpers/mock-rest';
 
 test.beforeEach(async ({ page }) => {
   // Nenhuma chamada real ao Supabase: a rede morre aqui (regra dura do projeto).
@@ -58,104 +57,15 @@ test('cada item de navegação tem pelo menos 44px de altura, na coluna e na fai
   }
 });
 
-// ── Item ativo: só existe numa rota REAL de empresa ─────────────────────────
+// ── Item ativo: movido para tests/visual-empresa/ (Task 9a) ────────────────
 //
-// A rota de preview (`/__preview/empresa`, usada em todos os testes acima)
-// NUNCA marca nenhum item como ativo: o `NavLink` compara a URL atual com
-// `to` (`/empresa`, `/empresa/pagar`...), e a URL de preview
-// (`/__preview/empresa`) não bate com nenhuma delas — confirmado também para
-// `/__preview/gastos` contra a bottom nav do app pessoal, então não é uma
-// lacuna desta tarefa, é como toda rota `__preview` deste projeto funciona.
+// Até aqui, `/empresa/*` respondia em QUALQUER modo — inclusive fora da porta
+// de empresa (o próprio defeito que a T9a, item 4, fechou: `paths.ts`
+// prometia "só alcançáveis pela porta de empresa" e o router não checava
+// nada). Os dois testes de "item ativo" precisavam de uma rota PROTEGIDA de
+// verdade (`/empresa/pagar`), e agora essa rota exige `VITE_MODO=empresa` —
+// que só o projeto `visual-empresa` liga. Ver
+// `tests/visual-empresa/empresa-shell-item-ativo.spec.ts`.
 //
-// Por isso os dois testes abaixo passam pela rota PROTEGIDA de verdade, com
-// uma sessão FALSA injetada em `localStorage` — o mesmo padrão de
-// `tests/visual/espacos.spec.ts` — e não pela rota de preview. A regra dura
-// continua valendo: nenhuma chamada de rede sai, `auth/v1` e `rest/v1` são
-// respondidos localmente.
-const STORAGE_KEY_SESSAO = 'sb-ngqebrprfnxbkrcbptns-auth-token';
-
-function base64url(valor: unknown): string {
-  const json = typeof valor === 'string' ? valor : JSON.stringify(valor);
-  return Buffer.from(json).toString('base64url');
-}
-
-function sessaoFake(): { session: unknown; user: unknown } {
-  const agora = Math.floor(Date.now() / 1000);
-  const expira = agora + 60 * 60 * 24 * 365 * 10;
-  const accessToken = [
-    base64url({ alg: 'HS256', typ: 'JWT' }),
-    base64url({ sub: 'usuario-teste', aud: 'authenticated', role: 'authenticated', aal: 'aal1', exp: expira, iat: agora }),
-    base64url('assinatura-fake-de-teste'),
-  ].join('.');
-  const user = {
-    id: 'usuario-teste',
-    aud: 'authenticated',
-    role: 'authenticated',
-    email: 'teste@exemplo.com',
-    app_metadata: {},
-    user_metadata: {},
-    identities: [],
-    factors: [],
-    created_at: '2026-01-01T00:00:00.000Z',
-    updated_at: '2026-01-01T00:00:00.000Z',
-  };
-  return {
-    session: {
-      access_token: accessToken,
-      refresh_token: 'refresh-fake-de-teste',
-      expires_in: expira - agora,
-      expires_at: expira,
-      token_type: 'bearer',
-      user,
-    },
-    user,
-  };
-}
-
-test.describe('item ativo', () => {
-  // As rotas registradas AQUI têm precedência sobre as do `beforeEach` de fora
-  // (Playwright resolve `page.route` em LIFO) — é assim que a sessão fake entra
-  // sem duplicar a interceptação de `rest/v1`.
-  test.beforeEach(async ({ page }) => {
-    const { session, user } = sessaoFake();
-    await page.route('**/auth/v1/**', (rota) => {
-      if (rota.request().url().includes('/auth/v1/user')) {
-        return rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(user) });
-      }
-      return rota.fulfill({ status: 401, contentType: 'application/json', body: '{}' });
-    });
-    await page.route('**/rest/v1/**', (rota) =>
-      rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
-    );
-    // `perfis`: o gate da T8 a lê em toda rota protegida, e desde a unificação
-    // do achado N2 o `[]` acima significa "não confirmei" — fecharia o portão
-    // e estes testes nunca chegariam a `/empresa/pagar`. `pessoal` (o default)
-    // e não `trabalho`: os testes rodam em `localhost`, onde `useModo()`
-    // resolve 'pessoal', e uma conta de trabalho seria expulsa pela PORTA.
-    await interceptarPerfilAcesso(page);
-    await page.addInitScript(
-      ({ storageKey, sessaoValor }) => window.localStorage.setItem(storageKey, JSON.stringify(sessaoValor)),
-      { storageKey: STORAGE_KEY_SESSAO, sessaoValor: session },
-    );
-  });
-
-  test('o item da rota atual — e só ele — recebe aria-current', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/empresa/pagar');
-
-    const ativos = page.locator('[data-nav-empresa] a[aria-current="page"]');
-    await expect(ativos).toHaveCount(1);
-    await expect(ativos).toHaveText('A pagar');
-  });
-
-  test('o item ativo tem a régua de acento do mockup: inset 3px, roxo #a79cff', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/empresa/pagar');
-
-    const ativo = page.locator('[data-nav-empresa] a[aria-current="page"]');
-    const boxShadow = await ativo.evaluate((el) => getComputedStyle(el).boxShadow);
-    expect(boxShadow).toContain('inset');
-    expect(boxShadow).toContain('3px');
-    expect(boxShadow).toContain('167, 156, 255'); // #a79cff em rgb
-  });
-});
+// O contraponto — a mesma navegação em modo PESSOAL redireciona para
+// `/gastos` — está provado em `tests/visual/raiz-modo-pessoal.spec.ts`.

@@ -3,10 +3,16 @@ import type { FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
 import { Button, GlassCard, Input } from '../../../components/ui';
-import { ehErroDeSenhaFraca, useCadastrarComEmail, useEntrarComEmail, useSessao } from '../../../lib/hooks';
+import {
+  ehErroDeSenhaFraca,
+  useCadastrarComEmail,
+  useEntrarComEmail,
+  useModo,
+  useSessao,
+} from '../../../lib/hooks';
 import { marcarOnboarding } from '../../../lib/onboarding';
 import type { CaminhoCadastro } from '../../../lib/onboarding';
-import { paths } from '../../../routes/paths';
+import { paths, raizDoModo } from '../../../routes/paths';
 import { DICA_POLITICA_SENHA, SENHA_MIN_CARACTERES, senhaAtendePolitica } from '../senhaPolitica';
 import { EscolhaCaminho } from '../components/EscolhaCaminho';
 
@@ -51,6 +57,11 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  // Modo da PORTA (Task 8/9a: `lib/modo.ts`) — não confundir com `modo`/`setModo`
+  // abaixo, que é o alternador local Entrar × Criar conta desta MESMA tela.
+  const modoPorta = useModo();
+  const destino = raizDoModo(modoPorta);
+
   const [modo, setModo] = useState<Modo>('entrar');
   // O caminho do cadastro. NÃO entra no `signUp` (que continua sendo só e-mail
   // e senha nos dois) — ele viaja até o onboarding pela marca do localStorage.
@@ -80,7 +91,7 @@ export function LoginPage() {
   // exceção, `sessao` ainda estaria (momentaneamente) preenchida quando esta
   // tela monta, e esta guarda mandaria de volta para `/gastos` NUMA SEGUNDA
   // navegação sem `state`, perdendo a mensagem no caminho.
-  if (!carregandoSessao && sessao && !mensagemPorta) return <Navigate to={paths.gastos} replace />;
+  if (!carregandoSessao && sessao && !mensagemPorta) return <Navigate to={destino} replace />;
 
   function trocarModo(proximo: Modo) {
     setModo(proximo);
@@ -106,7 +117,10 @@ export function LoginPage() {
     try {
       if (modo === 'entrar') {
         await entrar.mutateAsync(credenciais);
-        navigate(paths.gastos, { replace: true });
+        // Raiz do MODO da porta, não `/gastos` fixo: uma conta de trabalho não
+        // tem espaço pessoal (0026) — mandá-la para `/gastos` encontraria o
+        // vazio (Task 9a, item 3).
+        navigate(destino, { replace: true });
         return;
       }
 
