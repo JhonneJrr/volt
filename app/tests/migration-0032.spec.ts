@@ -361,6 +361,74 @@ test('quem tem so editar_proprio (escopo setor) nao move a PROPRIA linha para ou
   });
 });
 
+// Achado CRITICO da re-revisao de 2026-08-20: o `USING` de `transacoes_update`
+// da a QUALQUER linha do espaco para quem tem `editar_alheio` -- sem nenhum
+// recorte de setor -- porque nem `espacos_meus()` nem `espacos_onde_posso()`
+// olham `setor_id`. Antes da correcao do I1, a perna 3 do `WITH CHECK`
+// (`criado_por = auth.uid()`) barrava esse alcance por acidente; tirar essa
+// exigencia (I1) reabriu o buraco. E a MESMA classe do achado A4 (a razao de
+// `transacoes_delete` ter a segunda perna): uma instrucao SEM `where` e SEM
+// `returning` nao LE nenhuma coluna da linha, entao `transacoes_select`
+// nunca entra em jogo (a regra do Postgres "se um UPDATE/DELETE usa um
+// SELECT, as policies de SELECT tambem se aplicam" so vale quando ha algo a
+// LER) -- e o `USING` do UPDATE, sozinho, nao tinha recorte nenhum. Um ator
+// com `editar_alheio` e escopo 'setor' rodando `update ... set valor = 0`
+// (sem where) atualizaria TODAS as linhas do espaco, inclusive a do dono.
+// A correcao espelha a perna do A4 para dentro do `USING`.
+test('editar_alheio com escopo SETOR: UPDATE CEGO (sem where, sem returning) fica preso ao proprio setor', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  // dono lanca um pro-labore SEM setor (autor sem setor -- caso 2 do
+  // cabecalho da 0031), o mesmo dado que o achado C1 fechou.
+  await comoUsuario(c.db, c.dono, async () => {
+    await c.db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',30,'pro-labore',current_date)`, [c.espaco, c.conta],
+    );
+  });
+  const uid = await c.pessoaCom('cego@acme.local', c.comercial, 'setor', ['editar_alheio']);
+  await comoUsuario(c.db, uid, async () => {
+    // O ATAQUE: instrucao deliberadamente SEM where e SEM returning, para
+    // nao acionar `transacoes_select` de jeito nenhum.
+    await c.db.query(`update public.transacoes set valor = 0`);
+  });
+  // Confere via SUPERUSER (bypassa RLS) o que realmente foi tocado.
+  const { rows } = await c.db.query<{ descricao: string; valor: string }>(
+    `select descricao, valor from public.transacoes order by descricao`,
+  );
+  const porDescricao = Object.fromEntries(rows.map((r) => [r.descricao, Number(r.valor)]));
+  expect(porDescricao['do comercial']).toBe(0);    // do PROPRIO setor: podia mudar
+  expect(porDescricao['da logistica']).toBe(20);   // de OUTRO setor: nao podia mudar
+  expect(porDescricao['pro-labore']).toBe(30);     // do DONO, sem setor: nao podia mudar
+});
+
+// Mesmo ataque, mas movendo `setor_id` -- o caminho que a re-revisao mediu
+// levar ate o pro-labore do dono ficar LEGIVEL (setor_id deixa de ser nulo).
+test('editar_alheio com escopo SETOR: UPDATE CEGO de setor_id nao rebatiza linhas alheias nem revela o pro-labore', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  await comoUsuario(c.db, c.dono, async () => {
+    await c.db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',30,'pro-labore',current_date)`, [c.espaco, c.conta],
+    );
+  });
+  const uid = await c.pessoaCom('cego2@acme.local', c.comercial, 'setor', ['editar_alheio']);
+  await comoUsuario(c.db, uid, async () => {
+    await c.db.query(`update public.transacoes set setor_id = $1`, [c.comercial]); // sem where/returning
+  });
+  const { rows } = await c.db.query<{ descricao: string; setor_id: string | null }>(
+    `select descricao, setor_id from public.transacoes order by descricao`,
+  );
+  const porDescricao = Object.fromEntries(rows.map((r) => [r.descricao, r.setor_id]));
+  expect(porDescricao['do comercial']).toBe(c.comercial); // ja era o dele -- sem mudanca visivel
+  expect(porDescricao['da logistica']).toBe(c.logistica); // NAO foi rebatizada
+  expect(porDescricao['pro-labore']).toBeNull();           // NAO foi rebatizada -- continua invisivel
+  // e o ator, numa consulta seguinte, continua sem ver o pro-labore do dono.
+  await comoUsuario(c.db, uid, async () => {
+    const { rows: visivel } = await c.db.query<{ descricao: string }>(`select descricao from public.transacoes`);
+    expect(visivel.map((r) => r.descricao)).not.toContain('pro-labore');
+  });
+});
+
 // Requisito adicional 2 (1/2): unico DELETE que o brief prova e o do app
 // pessoal, que passa pelo curto-circuito de `dono` sem nunca encostar no
 // verbo `apagar_lancamento`. Este prova o lado que PASSA em espaco de
@@ -443,6 +511,33 @@ test('apagar_lancamento com escopo SETOR (mesmo setor, nao autor): apagar a linh
   });
   const { rows } = await c.db.query(`select id from public.transacoes where descricao = 'do comercial'`);
   expect(rows).toHaveLength(1);
+});
+
+// Varredura da classe do achado critico acima (USING sem recorte de linha),
+// pedida pela re-revisao de 2026-08-20: DELETE tambem e comando que NAO le
+// coluna nenhuma quando roda sem `where`/`returning`, entao a MESMA pergunta
+// vale para `transacoes_delete`. Diferente do UPDATE, o `USING` do DELETE
+// (0032, Bloco B, ultima policy) NUNCA deu acesso a linha do colega -- a
+// unica perna alem do verbo e `criado_por = auth.uid() OR espaco_id in
+// espacos_escopo_tudo()`, sem ramo de setor -- entao nao ha correcao a
+// fazer aqui; este teste so CONFIRMA que uma instrucao cega continua presa
+// as proprias linhas (e as do dono, se ele tiver escopo_tudo, o que ele
+// sempre tem). `INSERT` fica de fora da varredura por construcao: ele nao
+// SELECIONA linha nenhuma para decidir o alvo -- cada INSERT especifica os
+// proprios valores, e o WITH CHECK avalia so a linha sendo criada.
+test('apagar_lancamento com escopo SETOR: DELETE CEGO (sem where, sem returning) so apaga a PROPRIA linha', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('cego-apaga@acme.local', c.comercial, 'setor', ['lancar', 'apagar_lancamento']);
+  await comoUsuario(c.db, uid, async () => {
+    await c.db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',5,'minha para apagar',current_date)`, [c.espaco, c.conta],
+    );
+    await c.db.query(`delete from public.transacoes`); // sem where, sem returning -- de proposito
+  });
+  const { rows } = await c.db.query<{ descricao: string }>(`select descricao from public.transacoes order by descricao`);
+  // sobra tudo, MENOS a propria linha que o ator apagou
+  expect(rows.map((r) => r.descricao)).toEqual(['da logistica', 'do comercial']);
 });
 
 // Requisito adicional 3: refeito para LANCAR ANTES de ser desligado (senao a

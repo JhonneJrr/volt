@@ -285,6 +285,21 @@ create policy transacoes_insert on public.transacoes
 -- `editar_alheio` inerte para quem nao tem escopo 'tudo': o supervisor de
 -- setor (o proprio caso de uso do verbo) recebia 42501 ao editar a linha do
 -- colega, porque a linha nunca foi lancada por ele.
+--
+-- 🔴 A CORRECAO DO I1 ABRIU UM CRITICO NOVO, e a re-revisao de 2026-08-20
+-- (mesma data) mediu: `espacos_onde_posso('editar_alheio')` e `espacos_meus()`
+-- nao olham `setor_id` -- entao, SEM a ultima clausula abaixo, `editar_alheio`
+-- dava acesso a QUALQUER linha do espaco, nao so as do proprio setor do ator.
+-- E a MESMA classe do achado A4 (a razao da segunda perna de
+-- `transacoes_delete` existir): uma instrucao SEM `where` e SEM `returning`
+-- nao LE nenhuma coluna, entao `transacoes_select` nunca entra em jogo (a
+-- regra do Postgres "se um UPDATE/DELETE usa um SELECT, as policies de
+-- SELECT tambem se aplicam" so vale quando ha algo a LER). Um
+-- `update transacoes set setor_id = <o proprio setor>` (sem where) rebatizava
+-- TODA linha do espaco -- inclusive a do dono, sem setor -- para dentro do
+-- setor do ator, e a proxima leitura do ator revelava tudo. A ultima clausula
+-- espelha a perna do A4 para dentro do `USING`: quem nao e o autor e nao tem
+-- escopo 'tudo' so alcanca linhas do PROPRIO setor.
 drop policy if exists transacoes_update on public.transacoes;
 create policy transacoes_update on public.transacoes
   for update to authenticated
@@ -294,6 +309,11 @@ create policy transacoes_update on public.transacoes
       espaco_id in (select public.espacos_onde_posso('editar_alheio'::public.permissao_cargo))
       or ( criado_por = (select auth.uid())
            and espaco_id in (select public.espacos_onde_posso('editar_proprio'::public.permissao_cargo)) )
+    )
+    and (
+      criado_por = (select auth.uid())
+      or setor_id in (select public.meus_setores())
+      or espaco_id in (select public.espacos_escopo_tudo())
     )
   )
   with check (

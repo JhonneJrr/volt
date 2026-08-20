@@ -20,10 +20,17 @@
 --   3. empresa que ainda nao criou nenhum setor -- que e o caminho PADRAO,
 --      porque a entrevista de primeiro login e a Task 9, na Onda 2, cortavel.
 --
--- Por isso a 0032 trata `setor_id is null` como VISIVEL dentro do espaco no
--- ramo de escopo 'setor'. Sem isso, o caso 3 esconderia todo o historico da
--- empresa no dia em que o admin criasse o primeiro setor -- um sumico
--- silencioso, a falha mais dificil de perceber.
+-- Por isso a 0032 trata `setor_id is null` como VISIVEL dentro do espaco --
+-- mas SO no caso 3 (empresa sem nenhum setor cadastrado), via a funcao
+-- `espacos_sem_setor()`. NAO no caso 2 (autor sem setor, tipicamente o
+-- dono): a revisao de 2026-08-20 (achado C1) mediu que tratar TODO
+-- `setor_id` nulo como visivel -- a forma original desta nota, sem o gate --
+-- expunha pro-labore, folha e fornecedor a qualquer funcionario, inclusive
+-- escopo 'proprios'. O gate existe exatamente para diferenciar os dois: sem
+-- ele, o caso 3 esconderia todo o historico da empresa no dia em que o admin
+-- criasse o primeiro setor -- um sumico silencioso, a falha mais dificil de
+-- perceber; COM ele sem discriminar o caso 2, o nulo do dono vira publico.
+-- Ver o cabecalho da 0032 (achado C1) para o mecanismo exato.
 --
 -- ## O BACKFILL DO BLOCO D ESCREVE ZERO LINHAS NA PRIMEIRA APLICACAO
 -- Por construcao, nao por acidente: `espaco_membros.setor_id` nasce vazio no
