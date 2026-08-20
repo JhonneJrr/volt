@@ -313,6 +313,66 @@ test('editar_alheio com escopo SETOR edita a linha do colega do MESMO setor', as
   expect(Number(rows[0].valor)).toBe(55);
 });
 
+// Achado "Importante" da re-revisao de 2026-08-20: o `USING` novo do UPDATE
+// (perna de setor, achado critico acima) ficou MAIS ESTREITO que
+// `transacoes_select`, que tem uma quarta perna para o nulo ESTRUTURAL
+// (`setor_id is null and espaco_id in espacos_sem_setor()`, achado C1). Sem
+// espelhar essa perna, o ator VIA a linha do colega (numa empresa sem
+// nenhum setor -- "o caminho PADRAO" ate a Task 9, per 0031) e a escrita
+// devolvia ZERO linhas em SILENCIO -- o defeito do I1 verbatim, so mudado
+// de lugar.
+test('numa empresa SEM NENHUM setor cadastrado, editar_alheio com escopo SETOR edita a linha do colega', async () => {
+  const db = await bancoComMigrationsReais(32);
+  const dono = await criarUsuario(db, { email: 'dona@semsetor2.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('SemSetor2', false) returning id`,
+  );
+  const espaco = esp[0].id;
+  const { rows: conta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, saldo_inicial) values ($1,'Caixa','banco',0) returning id`, [espaco],
+  );
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [espaco, dono]);
+
+  const colega = await criarUsuario(db, { email: 'colega@semsetor2.local' });
+  const { rows: cColega } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Colega','proprios'::public.escopo_cargo,'{lancar}'::public.permissao_cargo[]) returning id`,
+    [espaco],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id) values ($1,$2,'membro',$3)`,
+    [espaco, colega, cColega[0].id],
+  );
+
+  const supervisor = await criarUsuario(db, { email: 'supervisor@semsetor2.local' });
+  const { rows: cSupervisor } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Supervisor','setor'::public.escopo_cargo,'{editar_alheio}'::public.permissao_cargo[]) returning id`,
+    [espaco],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id) values ($1,$2,'membro',$3)`,
+    [espaco, supervisor, cSupervisor[0].id],
+  );
+
+  await comoUsuario(db, colega, async () => {
+    await db.query(
+      `insert into public.transacoes (espaco_id, conta_id, tipo, valor, descricao, data)
+       values ($1,$2,'saida',10,'do colega',current_date)`, [espaco, conta[0].id],
+    );
+  });
+
+  await comoUsuario(db, supervisor, async () => {
+    const { rows: visivel } = await db.query<{ descricao: string }>(`select descricao from public.transacoes`);
+    expect(visivel.map((r) => r.descricao)).toEqual(['do colega']); // o SELECT ja liberava
+
+    const { rows } = await db.query<{ id: string }>(
+      `update public.transacoes set valor = 99 where descricao = 'do colega' returning id`,
+    );
+    expect(rows).toHaveLength(1); // a escrita tem de acompanhar a leitura
+  });
+});
+
 // Achado I2 (item 3): a trava de movimentacao continua valendo mesmo depois
 // do fix do I1 -- ela so parou de exigir autoria, nao parou de existir. Quem
 // nao tem escopo 'tudo' continua sem poder mover a linha para outro setor,
@@ -538,6 +598,51 @@ test('apagar_lancamento com escopo SETOR: DELETE CEGO (sem where, sem returning)
   const { rows } = await c.db.query<{ descricao: string }>(`select descricao from public.transacoes order by descricao`);
   // sobra tudo, MENOS a propria linha que o ator apagou
   expect(rows.map((r) => r.descricao)).toEqual(['da logistica', 'do comercial']);
+});
+
+// Achado CRITICO da re-revisao de 2026-08-20 -- mas NAO causado por nenhuma
+// correcao desta fase: e o desenho ORIGINAL da 0032 (medido identico nos
+// commits ef6a4b1, d053562 e e4dddb3). A perna do A4 em `transacoes_delete`
+// (`criado_por = auth.uid() OR espaco_id in espacos_escopo_tudo()`) admite a
+// linha QUANDO o predicado vira verdade -- e quem tem `editar_alheio` pode
+// FABRICAR essa precondicao escrevendo em `criado_por` antes de apagar. A
+// licao: nao basta perguntar "existe forma cega deste verbo" -- tambem
+// "outro verbo consegue fabricar a precondicao que este verbo confere".
+// Prova a escalada INTEIRA em tres instrucoes, e que o gatilho
+// `trg_autoria_imutavel` a fecha na instrucao do meio (nao na policy --
+// `WITH CHECK` nao enxerga a linha OLD para saber que a autoria mudou).
+test('escalada de autoria: delete direto falha, roubo de criado_por e recusado pelo gatilho, delete depois continua falhando', async () => {
+  const c = await cenario(await bancoComMigrationsReais(32));
+  const uid = await c.pessoaCom('ladrao@acme.local', c.comercial, 'setor', ['editar_alheio', 'apagar_lancamento']);
+  await comoUsuario(c.db, uid, async () => {
+    // 1. delete direto na linha do dono: a policy segura -- nao e o autor,
+    // nao tem escopo_tudo.
+    const deleteDireto = await c.db.query<{ id: string }>(
+      `delete from public.transacoes where descricao = 'do comercial' returning id`,
+    );
+    expect(deleteDireto.rows).toHaveLength(0);
+
+    // 2. o roubo de autoria: o GATILHO recusa (nao a policy -- USING deixa
+    // a linha ser candidata, porque o ator tem editar_alheio no proprio
+    // setor; e o BEFORE UPDATE que aborta antes do WITH CHECK).
+    const erro = await erroDe(() =>
+      c.db.query(`update public.transacoes set criado_por = $1 where descricao = 'do comercial'`, [uid]),
+    );
+    expect(erro.code).toBe('42501');
+
+    // 3. delete depois: como o roubo foi recusado, criado_por NAO mudou --
+    // continua falhando pela MESMA razao do passo 1. Sem o gatilho, este
+    // delete devolveria 1 linha (a escalada completa).
+    const deleteDepois = await c.db.query<{ id: string }>(
+      `delete from public.transacoes where descricao = 'do comercial' returning id`,
+    );
+    expect(deleteDepois.rows).toHaveLength(0);
+  });
+  const { rows } = await c.db.query<{ criado_por: string }>(
+    `select criado_por from public.transacoes where descricao = 'do comercial'`,
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0].criado_por).toBe(c.dono); // a autoria sobreviveu inteira -- 0031:64-65
 });
 
 // Requisito adicional 3: refeito para LANCAR ANTES de ser desligado (senao a

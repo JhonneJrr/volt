@@ -300,6 +300,19 @@ create policy transacoes_insert on public.transacoes
 -- setor do ator, e a proxima leitura do ator revelava tudo. A ultima clausula
 -- espelha a perna do A4 para dentro do `USING`: quem nao e o autor e nao tem
 -- escopo 'tudo' so alcanca linhas do PROPRIO setor.
+--
+-- ⚠️ Achado "Importante" da re-revisao de 2026-08-20 (mesma rodada da perna
+-- acima): faltava a QUARTA perna que `transacoes_select` ja tem (0032:255,
+-- achado C1) para o nulo ESTRUTURAL -- empresa sem nenhum setor cadastrado,
+-- via `espacos_sem_setor()`. Sem ela, o `USING` ficava MAIS ESTREITO que o
+-- SELECT: o ator VIA a linha do colega (o SELECT libera) mas a escrita
+-- devolvia 0 linhas em SILENCIO -- o defeito do I1 verbatim, so mudado de
+-- policy. E a 0031 chama empresa sem setor de "o caminho PADRAO" ate a Task
+-- 9 -- ou seja, `editar_alheio` nascia inerte no estado de entrega padrao.
+-- A re-revisao verificou que espelhar a perna NAO reabre o Critico: com
+-- setor cadastrado, `espacos_sem_setor()` nao devolve o espaco (a perna
+-- morre); sem setor, toda linha ja e legivel por todo membro via o SELECT
+-- (a perna nao acrescenta leitura nenhuma).
 drop policy if exists transacoes_update on public.transacoes;
 create policy transacoes_update on public.transacoes
   for update to authenticated
@@ -313,6 +326,7 @@ create policy transacoes_update on public.transacoes
     and (
       criado_por = (select auth.uid())
       or setor_id in (select public.meus_setores())
+      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
       or espaco_id in (select public.espacos_escopo_tudo())
     )
   )
@@ -347,6 +361,62 @@ create policy transacoes_delete on public.transacoes
       or espaco_id in (select public.espacos_escopo_tudo())
     )
   );
+
+
+-- === Bloco B2: autoria da transacao e IMUTAVEL apos criada ===================
+-- 🔴 Achado da re-revisao de 2026-08-20 (mesma rodada do achado I1/critico do
+-- `USING` do UPDATE, mas NAO causado por nenhuma correcao desta fase -- e o
+-- desenho ORIGINAL da 0032, autoria minha): `transacoes_delete` (acima, perna
+-- do A4) admite a linha quando `criado_por = auth.uid()` E VERDADE -- e quem
+-- tem `editar_alheio` pode FABRICAR essa precondicao escrevendo em
+-- `criado_por` antes:
+--   update transacoes set criado_por = auth.uid() where descricao = 'alheia';
+--   delete from transacoes where descricao = 'alheia';           -- agora passa
+-- A medicao confirmou: delete direto = 0 linhas (a policy segura), roubo de
+-- autoria = affected 1, delete seguinte = 1 linha (a linha some) -- identico
+-- em tres commits (ef6a4b1, d053562, e4dddb3): nenhuma correcao desta fase
+-- abriu isso. A licao para a proxima varredura de classe: nao basta
+-- perguntar "existe forma cega deste verbo" -- tambem "outro verbo consegue
+-- FABRICAR a precondicao que este verbo confere".
+--
+-- NAO CABE EM POLICY: `WITH CHECK` so enxerga a linha NOVA -- "criado_por nao
+-- mudou" exige comparar com a OLD, que so um gatilho ve.
+--
+-- Levantar EXCECAO (nao restaurar em silencio) e deliberado: nenhum caminho
+-- legitimo do app escreve em `criado_por` -- `AtualizarTransacao`
+-- (app/src/types/common.ts, via `CamposGeradosEspaco`) exclui o campo do
+-- PROPRIO TIPO (TypeScript recusa antes de chegar ao banco), e um
+-- `grep -rn criado_por app/src` confirma que so o INSERT (via o default
+-- `auth.uid()` da 0023) toca a coluna. Quem tentar mudar esta ERRADO, e
+-- merece saber -- nao ter o erro escondido atras de um valor
+-- silenciosamente ignorado.
+--
+-- Tambem fecha a promessa de `0031:64-65` ("os lancamentos dele permanecem
+-- com autoria"): sem este gatilho, ela nao valia.
+create or replace function public.autoria_e_imutavel()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.criado_por is distinct from old.criado_por then
+    raise exception 'a autoria de um lancamento nao muda'
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+comment on function public.autoria_e_imutavel() is
+  'BEFORE UPDATE em transacoes: recusa qualquer troca de criado_por. Fecha a '
+  'fabricacao de precondicao para transacoes_delete (achado da re-revisao de '
+  '2026-08-20) -- sem isso, quem tem editar_alheio rouba a autoria de uma '
+  'linha alheia e depois a apaga pela perna do A4.';
+
+drop trigger if exists trg_autoria_imutavel on public.transacoes;
+create trigger trg_autoria_imutavel
+  before update on public.transacoes
+  for each row execute function public.autoria_e_imutavel();
 
 
 -- === Bloco C: a conta nao e apagavel por qualquer um =========================

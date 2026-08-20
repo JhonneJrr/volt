@@ -24,13 +24,18 @@
 -- mas SO no caso 3 (empresa sem nenhum setor cadastrado), via a funcao
 -- `espacos_sem_setor()`. NAO no caso 2 (autor sem setor, tipicamente o
 -- dono): a revisao de 2026-08-20 (achado C1) mediu que tratar TODO
--- `setor_id` nulo como visivel -- a forma original desta nota, sem o gate --
--- expunha pro-labore, folha e fornecedor a qualquer funcionario, inclusive
--- escopo 'proprios'. O gate existe exatamente para diferenciar os dois: sem
--- ele, o caso 3 esconderia todo o historico da empresa no dia em que o admin
--- criasse o primeiro setor -- um sumico silencioso, a falha mais dificil de
--- perceber; COM ele sem discriminar o caso 2, o nulo do dono vira publico.
--- Ver o cabecalho da 0032 (achado C1) para o mecanismo exato.
+-- `setor_id` nulo como visivel -- a forma original desta nota, sem NENHUM
+-- gate -- expunha pro-labore, folha e fornecedor a qualquer funcionario,
+-- inclusive escopo 'proprios'. O gate `espacos_sem_setor()` existe
+-- exatamente para diferenciar os dois casos. Nota de precisao (achado da
+-- re-revisao de 2026-08-20, sinalizado por ambiguidade de pronome nesta
+-- mesma frase numa versao anterior): SEM NENHUMA visibilidade para
+-- `setor_id` nulo -- nem gate, nem perna alguma -- o caso 3 esconderia todo
+-- o historico da empresa no dia em que o admin criasse o primeiro setor, um
+-- sumico silencioso, a falha mais dificil de perceber; COM visibilidade mas
+-- SEM o gate (a perna crua `or setor_id is null`, a forma pre-C1), o nulo do
+-- caso 2 -- o do dono -- vira publico. Ver o cabecalho da 0032 (achado C1)
+-- para o mecanismo exato.
 --
 -- ## O BACKFILL DO BLOCO D ESCREVE ZERO LINHAS NA PRIMEIRA APLICACAO
 -- Por construcao, nao por acidente: `espaco_membros.setor_id` nasce vazio no

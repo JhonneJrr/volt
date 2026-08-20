@@ -1,6 +1,14 @@
 -- Reversao da 0032: repoe as policies da 0024 (bloco D) BYTE A BYTE e so
 -- entao apaga as funcoes. Ordem invertida deixaria `transacoes` sem policy de
 -- select por uma janela -- e sem policy, RLS ligada nega tudo.
+--
+-- O gatilho de imutabilidade da autoria sai primeiro (mesmo padrao da 0031:
+-- gatilho antes do que ele protege). Note que revert-lo destampa a
+-- fabricacao de precondicao do achado da re-revisao de 2026-08-20 -- o
+-- rollback existe para emergencia, nao para operacao normal.
+drop trigger if exists trg_autoria_imutavel on public.transacoes;
+drop function if exists public.autoria_e_imutavel();
+
 drop policy if exists transacoes_select on public.transacoes;
 create policy transacoes_select on public.transacoes
   for select to authenticated using (espaco_id in (select public.espacos_meus()));
