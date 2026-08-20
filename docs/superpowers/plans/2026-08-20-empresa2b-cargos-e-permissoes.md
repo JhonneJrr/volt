@@ -83,7 +83,7 @@ O plano da 2A a delegou para este (`2026-08-15-empresa2a-portas-e-provisionament
 | `app/src/lib/permissoes.ts` | Os 7 verbos como união de tipos + rótulos em pt-BR (fonte única de texto) |
 | `supabase/functions/criar-funcionario/{index,validacao}.ts` | Aceitam `setor_id` e `cargo_id` e os gravam no vínculo |
 | `app/src/features/empresa/components/DialogoCriarFuncionario.tsx` | Campos Setor e Cargo, com criação inline |
-| `supabase/migrations/0033_membros_com_cargo.sql` | `membros_do_espaco` com setor/cargo/escopo/ativo + a RPC `definir_cargo_do_membro` |
+| `supabase/migrations/0034_membros_com_cargo.sql` | `membros_do_espaco` com setor/cargo/escopo/ativo + a RPC `definir_cargo_do_membro` |
 | `app/src/features/empresa/pages/PessoasPage.tsx` | Colunas Setor, Cargo e Vê com dado real, **e a ação de trocá-los** |
 | `app/src/lib/services/espacos.ts` · `app/src/lib/hooks/useEspacoGestao.ts` | `definirCargoDoMembro` / `useDefinirCargoDoMembro` (o domínio de membros já vive aqui) |
 | `app/src/types/espaco.ts` · `app/src/types/database.ts` | `MembroDoEspaco` e o `Database` escrito à mão — **não há `supabase gen types` neste projeto** |
@@ -95,7 +95,7 @@ O plano da 2A a delegou para este (`2026-08-15-empresa2a-portas-e-provisionament
 | `app/src/features/empresa/pages/HierarquiaPage.tsx` | Aba Hierarquia: listar/criar/editar/duplicar cargo, criar setor |
 | `app/src/features/empresa/components/EditorDeCargo.tsx` | Painel de um cargo: nome, escopo, os 7 verbos |
 | `app/src/features/empresa/pages/EntrevistaPage.tsx` | Primeiro login do admin: 3 passos, todos puláveis |
-| `supabase/migrations/0034_desligar_membro.sql` | RPC `definir_ativo_do_membro` |
+| `supabase/migrations/0035_desligar_membro.sql` | RPC `definir_ativo_do_membro` |
 
 ---
 
@@ -1805,12 +1805,12 @@ git commit -m "feat(empresa): criar funcionario com setor e cargo, com criacao i
 
 **Files:**
 - Modify: `app/src/features/empresa/pages/PessoasPage.tsx` (e o bloco de comentário `:31-48`, que diz que `espaco_membros` não tem coluna de status — falso a partir da 0031)
-- Modify: a RPC `public.membros_do_espaco` — nova migration `supabase/migrations/0033_membros_com_cargo.sql`
-- Create: `supabase/migrations/rollback/0033_down.sql`
+- Modify: a RPC `public.membros_do_espaco` — nova migration `supabase/migrations/0034_membros_com_cargo.sql`
+- Create: `supabase/migrations/rollback/0034_down.sql`
 - Modify: `app/src/types/espaco.ts` (o tipo `MembroDoEspaco`, com o comentário "EXATAMENTE quatro colunas" que deixa de valer)
 - Modify: `app/src/types/database.ts` (o retorno da RPC, mesma questão)
 - Modify: `app/src/lib/services/espacos.ts` e `app/src/lib/hooks/useEspacoGestao.ts` (é onde o domínio de membros já vive — **não** existe `lib/services/membros.ts`)
-- Test: `app/tests/migration-0033.spec.ts`
+- Test: `app/tests/migration-0034.spec.ts`
 
 **Interfaces:**
 - Consumes: `public.membros_do_espaco(uuid)` da 0022 (hoje devolve nome/avatar/papel); `useCargos`/`useSetores` da Task 4.
@@ -1831,14 +1831,14 @@ git commit -m "feat(empresa): criar funcionario com setor e cargo, com criacao i
 
 - [ ] **Step 1: Escrever o teste que falha**
 
-Criar `app/tests/migration-0033.spec.ts`:
+Criar `app/tests/migration-0034.spec.ts`:
 
 ```ts
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
 
 test('membros_do_espaco devolve setor, cargo e ativo -- e NUNCA cpf', async () => {
-  const db = await bancoComMigrationsReais(33);
+  const db = await bancoComMigrationsReais(34);
   const dono = await criarUsuario(db, { email: 'dona@acme.local', nome: 'Dona' });
   const membro = await criarUsuario(db, { email: 'carla@acme.local', nome: 'Carla' });
   const { rows: esp } = await db.query<{ id: string }>(
@@ -1875,9 +1875,9 @@ test('membros_do_espaco devolve setor, cargo e ativo -- e NUNCA cpf', async () =
 // Step 3, mandava copiar o corpo byte a byte (que levanta). As duas instrucoes
 // se contradiziam, e o "conserto" natural seria trocar o raise por filtro —
 // enfraquecendo a guarda sem NENHUM teste acusar, porque o da 0022 e de epoca
-// fixa (bancoComMigrationsReais(22)) e nao enxerga a 0033.
+// fixa (bancoComMigrationsReais(22)) e nao enxerga a 0034.
 test('quem NAO e membro e BARRADO pela RPC, com 42501', async () => {
-  const db = await bancoComMigrationsReais(33);
+  const db = await bancoComMigrationsReais(34);
   const forasteiro = await criarUsuario(db, { email: 'fora@outra.local' });
   const { rows: esp } = await db.query<{ id: string }>(
     `insert into public.espacos (nome, pessoal) values ('Acme', false) returning id`,
@@ -1889,7 +1889,7 @@ test('quem NAO e membro e BARRADO pela RPC, com 42501', async () => {
 });
 
 test('so o DONO troca o cargo de um membro -- o membro comum recebe 42501', async () => {
-  const db = await bancoComMigrationsReais(33);
+  const db = await bancoComMigrationsReais(34);
   const dono = await criarUsuario(db, { email: 'dona@acme.local' });
   const membro = await criarUsuario(db, { email: 'carla@acme.local' });
   const { rows: esp } = await db.query<{ id: string }>(
@@ -1920,7 +1920,7 @@ test('so o DONO troca o cargo de um membro -- o membro comum recebe 42501', asyn
 });
 
 test('a RPC recusa cargo de OUTRO espaco', async () => {
-  const db = await bancoComMigrationsReais(33);
+  const db = await bancoComMigrationsReais(34);
   const dono = await criarUsuario(db, { email: 'dona@acme.local' });
   const membro = await criarUsuario(db, { email: 'carla@acme.local' });
   const { rows: esp } = await db.query<{ id: string }>(
@@ -1947,12 +1947,18 @@ test('a RPC recusa cargo de OUTRO espaco', async () => {
 
 - [ ] **Step 2: Rodar e ver falhar**
 
-Rodar de `app/`: `npm test -- --project=unit migration-0033`
+Rodar de `app/`: `npm test -- --project=unit migration-0034`
 Esperado: FALHA — `carla.setor_nome` é `undefined`.
+
+> ⚠️ **A numeração desta Task e da Task 8 mudou em 2026-08-20** (`0033`→`0034`,
+> `0034`→`0035`). A **`0033` foi para a T9a da fase 2A**, que o dono mandou fazer
+> antes das Tasks 4–6: ela promove `perfis.tipo_conta` para `'trabalho'` em
+> `criar_espaco_empresa`, senão quem cria a empresa é expulso da própria porta.
+> Confira com `ls supabase/migrations/` antes de criar o arquivo.
 
 - [ ] **Step 3: Escrever a migration**
 
-Criar `supabase/migrations/0033_membros_com_cargo.sql`, em duas partes.
+Criar `supabase/migrations/0034_membros_com_cargo.sql`, em duas partes.
 
 **PASSO DE INVENTÁRIO, antes de escrever uma linha** — esta é a Task que
 substitui um objeto que já está em produção, e a auditoria mostrou que o erro
@@ -2034,7 +2040,7 @@ grant execute on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid)
 
 - [ ] **Step 4: Escrever o rollback**
 
-`supabase/migrations/rollback/0033_down.sql`: `drop function` das duas + recriar
+`supabase/migrations/rollback/0034_down.sql`: `drop function` das duas + recriar
 `membros_do_espaco` na versão da 0022 byte a byte, **com as três instruções de
 privilégio** (não só o grant — mesmo motivo do Step 3).
 
@@ -2066,14 +2072,14 @@ colunas"*, que deixa de valer nesta Task. Atualizar o tipo **e** o comentário.
 
 - [ ] **Step 6: Rodar e ver passar**
 
-Rodar de `app/`: `npm test -- --project=unit migration-0033`
+Rodar de `app/`: `npm test -- --project=unit migration-0034`
 Esperado: 4 passed.
 
 - [ ] **Step 7: Portões e commit**
 
 ```bash
 cd app && npm run lint && npm run build && npm test -- --project=unit
-cd .. && git add supabase/migrations/0033_membros_com_cargo.sql supabase/migrations/rollback/0033_down.sql app/src/features/empresa/pages/PessoasPage.tsx app/src/types/espaco.ts app/src/types/database.ts app/src/lib/services/espacos.ts app/src/lib/hooks/useEspacoGestao.ts app/tests/migration-0033.spec.ts
+cd .. && git add supabase/migrations/0034_membros_com_cargo.sql supabase/migrations/rollback/0034_down.sql app/src/features/empresa/pages/PessoasPage.tsx app/src/types/espaco.ts app/src/types/database.ts app/src/lib/services/espacos.ts app/src/lib/hooks/useEspacoGestao.ts app/tests/migration-0034.spec.ts
 git commit -m "feat(empresa): lista de pessoas mostra e TROCA setor e cargo"
 ```
 
@@ -2224,11 +2230,11 @@ git commit -m "feat(empresa): aba Hierarquia com editor de cargo"
 ## Task 8: Desligar e religar um membro
 
 **Files:**
-- Create: `supabase/migrations/0034_desligar_membro.sql` e `rollback/0034_down.sql`
+- Create: `supabase/migrations/0035_desligar_membro.sql` e `rollback/0035_down.sql`
 - Modify: `app/src/features/empresa/pages/PessoasPage.tsx`
 - Modify: `app/src/lib/services/espacos.ts` — **é aqui que o domínio de membros vive** (`membrosDoEspaco:31`, `removerMembro:55`); **não crie `lib/services/membros.ts`, ele não existe**
 - Modify: `app/src/lib/hooks/useEspacoGestao.ts` — onde `useMembros:27` já mora
-- Test: `app/tests/migration-0034.spec.ts`
+- Test: `app/tests/migration-0035.spec.ts`
 
 **Interfaces:**
 - Produces: `public.definir_ativo_do_membro(p_espaco uuid, p_usuario uuid, p_ativo boolean) returns void`, `security definer`, que exige que o chamador seja `dono` do espaço e **recusa desligar o próprio dono**; `definirAtivoDoMembro()` em `espacos.ts` e `useDefinirAtivoDoMembro()` em `useEspacoGestao.ts`, invalidando `CHAVE_MEMBROS`.
