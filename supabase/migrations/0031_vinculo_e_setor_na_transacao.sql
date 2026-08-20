@@ -171,3 +171,25 @@ update public.transacoes t
  where e.id = t.espaco_id
    and e.pessoal = false
    and t.setor_id is null;
+
+
+-- === Bloco E: medicao do ensaio a seco =======================================
+-- Padrao do Bloco F da 0029 (raise notice, so MEDE e REPORTA -- nenhuma linha
+-- muda aqui). Conta quantos lancamentos de espaco NAO-PESSOAL ficam com
+-- `setor_id` nulo DEPOIS do backfill acima -- os dois estados legitimos que
+-- chegam a esse resultado sao "autor sem setor" (o dono, tipicamente) e
+-- "espaco sem nenhum setor cadastrado" (o caminho PADRAO em producao, ate a
+-- Task 9 existir). O numero fica conhecido ANTES do apply em producao, no
+-- ensaio a seco, em vez de ser descoberto por acidente depois.
+do $$
+declare
+  v_n int;
+begin
+  select count(*) into v_n
+    from public.transacoes t
+    join public.espacos e on e.id = t.espaco_id
+   where e.pessoal = false
+     and t.setor_id is null;
+
+  raise notice '0031: % transacao(oes) de espaco nao-pessoal com setor_id nulo apos o backfill (autor sem setor, ou espaco sem setor cadastrado -- ambos legitimos)', v_n;
+end $$;
