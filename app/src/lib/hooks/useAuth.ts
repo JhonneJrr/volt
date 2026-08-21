@@ -20,7 +20,16 @@ export interface CredenciaisEmail {
    * (`LoginPage.tsx`, que nunca passa isto — cadastro pessoal nasce sem
    * metadado, e o gatilho trata a ausência como 'pessoal').
    */
-  metadados?: { tipo_conta?: 'pessoal' | 'trabalho'; nome?: string };
+  /**
+   * `options.data` do `signUp` → `raw_user_meta_data` no servidor.
+   *
+   * As duas chaves nomeadas são as que a 0026 lê no gatilho `handle_new_user()`.
+   * O índice aberto existe porque a Recepção carrega mais campos por aqui
+   * (CPF, nascimento, CNPJ, nome da empresa) para atravessar a confirmação de
+   * e-mail sem repetir o formulário — ver `lib/cadastroEmpresa.ts`, inclusive a
+   * ressalva de que este canal é escrito pelo cliente e nunca decide permissão.
+   */
+  metadados?: { tipo_conta?: 'pessoal' | 'trabalho'; nome?: string; [chave: string]: string | undefined };
 }
 
 /**

@@ -12,6 +12,7 @@
  */
 
 import { supabase } from '../supabase';
+import type { DadosEmpresaPendente } from '../cadastroEmpresa';
 import type { UUID } from '../../types';
 
 /**
@@ -64,6 +65,30 @@ export async function criarEspacoEmpresa(nome: string, cnpj: string): Promise<UU
 export async function salvarNome(usuarioId: UUID, nome: string): Promise<void> {
   const { error } = await supabase.from('perfis').update({ nome }).eq('id', usuarioId);
   if (error) throw error;
+}
+
+/**
+ * Conclui o cadastro da empresa: nome no perfil, CPF/nascimento, e a empresa.
+ *
+ * É a MESMA sequência nos dois caminhos (o com sessão, direto na Recepção, e o
+ * automático do primeiro login — `lib/hooks/useCadastroPendente.ts`) de
+ * propósito: duas cópias divergiriam. A ordem NÃO é livre —
+ * `criar_espaco_empresa` é a última porque é ela que promove `tipo_conta`
+ * (0033) e a que pode bater no teto de contas (0029).
+ *
+ * Mora aqui, e não em `lib/cadastroEmpresa.ts` junto do resto do assunto,
+ * porque aquele módulo é PURO de propósito (ver o cabeçalho dele): é o que
+ * deixa o contrato de metadados ser provado em Node, no projeto `unit`. O que
+ * esta função sabe — a ordem das três RPCs — é conhecimento de serviço, e as
+ * três moram neste arquivo.
+ */
+export async function concluirCadastroEmpresa(
+  usuarioId: UUID,
+  dados: DadosEmpresaPendente,
+): Promise<void> {
+  await salvarNome(usuarioId, dados.nome);
+  await definirCpf(dados.cpf, dados.nascimento || null);
+  await criarEspacoEmpresa(dados.nomeEmpresa, dados.cnpj);
 }
 
 // ── O gate da porta e da senha provisória (Task 8, migration 0026) ──────────

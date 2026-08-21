@@ -7,7 +7,7 @@ import {
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
-import { usePerfilAcesso } from '../../lib/hooks';
+import { useCadastroPendente, usePerfilAcesso } from '../../lib/hooks';
 import { Button } from '../../components/ui';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
@@ -168,11 +168,11 @@ function EstadoSemEmpresa() {
  * exigiria um sinal que o cliente não tem hoje (a conta nunca guarda "por qual
  * porta nasci"); fica registrado aqui em vez de ser resolvido por chute.
  */
-function EstadoEmpresaPorCriar({ aoContinuar }: { aoContinuar: () => void }) {
+function EstadoEmpresaPorCriar({ aoContinuar, erro }: { aoContinuar: () => void; erro?: string | null }) {
   return (
     <EstadoDaSecao
       Icone={Building2}
-      titulo="Falta criar sua empresa"
+      titulo={erro === null || erro === undefined ? 'Falta criar sua empresa' : 'Não deu para criar sua empresa'}
       // Primário e `lg` (48px, acima do piso de 44px desta fase): aqui o botão
       // não é uma segunda chance, é a única coisa a fazer na tela.
       //
@@ -182,8 +182,12 @@ function EstadoEmpresaPorCriar({ aoContinuar }: { aoContinuar: () => void }) {
       // `texto-que-promete-o-que-nao-existe`).
       acao={{ rotulo: 'Continuar o cadastro', aoClicar: aoContinuar, variante: 'primary', tamanho: 'lg' }}
     >
-      Sua conta de administrador está pronta, mas a empresa ainda não foi criada. Continue o
-      cadastro com o CNPJ e seus dados.
+      {/* Quando a conclusão automática falha, a pessoa precisa saber O QUE
+          falhou — "continue o cadastro" sozinho faria ela repetir o mesmo
+          caminho e bater no mesmo muro (CNPJ já usado, teto de contas). */}
+      {erro === null || erro === undefined
+        ? 'Sua conta de administrador está pronta, mas a empresa ainda não foi criada. Continue o cadastro com o CNPJ e seus dados.'
+        : `${erro} Você pode revisar os dados e tentar de novo.`}
     </EstadoDaSecao>
   );
 }
@@ -277,15 +281,32 @@ export function AppShellEmpresa() {
   // carregando / sem sessão / erro sem dado bom já saíram acima.
   const empresaPorCriar = perfilAcesso?.tipoConta === 'trabalho' && espacos?.length === 0;
 
+  // O caminho AUTOMÁTICO (2026-08-21, a pedido do dono depois de testar): se a
+  // Recepção carregou os dados no `user_metadata`, a empresa nasce aqui, sem
+  // pedir nada de novo. `EstadoEmpresaPorCriar` deixa de ser o caminho normal e
+  // vira a REDE — para quem se cadastrou antes desta mudança, para metadado
+  // incompleto, e para RPC que recusou.
+  const { estado: estadoCadastro, erro: erroCadastro } = useCadastroPendente(
+    empresaPorCriar === true,
+    () => void refazerEspacos(),
+  );
+
   const conteudo = semSessao ? (
     <Outlet />
   ) : carregandoEspacos ? null : erroSemDadoBom ? (
     <EstadoErroEspaco aoTentarDeNovo={() => void refazerEspacos()} />
   ) : empresaDoUsuario === null ? (
     empresaPorCriar ? (
-      <EstadoEmpresaPorCriar
-        aoContinuar={() => navigate(`${paths.onboarding}?caminho=criar-empresa`)}
-      />
+      estadoCadastro === 'concluindo' ? (
+        <EstadoDaSecao Icone={Building2} titulo="Criando sua empresa…">
+          Só um instante — estamos usando os dados que você já preencheu no cadastro.
+        </EstadoDaSecao>
+      ) : (
+        <EstadoEmpresaPorCriar
+          aoContinuar={() => navigate(`${paths.onboarding}?caminho=criar-empresa`)}
+          erro={erroCadastro}
+        />
+      )
     ) : (
       <EstadoSemEmpresa />
     )

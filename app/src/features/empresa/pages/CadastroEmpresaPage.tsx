@@ -5,8 +5,10 @@ import { Badge, Button, Input } from '../../../components/ui';
 import { useCadastrarComEmail, useModo, useSessao } from '../../../lib/hooks';
 import { normalizarDocumento, validarCNPJ, validarCPF } from '../../../lib/documento';
 import { marcarOnboarding, MSG_DV_INVALIDO, hojeISO, mensagemDoBanco } from '../../../lib/onboarding';
+import { metadadosDoCadastro } from '../../../lib/cadastroEmpresa';
 import { servicoIdentidade } from '../../../lib/services';
 import type { ResultadoCnpj } from '../../../lib/services';
+import type { UUID } from '../../../types';
 import { decidirPorSituacaoCnpj, mensagemBloqueio } from '../../../lib/situacaoCnpj';
 import { DICA_POLITICA_SENHA, senhaAtendePolitica } from '../../auth/senhaPolitica';
 import { mensagemDeErro } from '../../auth/erroAuth';
@@ -279,12 +281,17 @@ export function CadastroEmpresaPage() {
     // o vocabulário do Supabase Auth (`mensagemDeErro`, o mesmo de
     // `LoginEmpresaPage`); as RPCs de identidade falam o vocabulário do banco
     // (`mensagemDoBanco`, já escrito para o usuário pela 0021/0022/0024).
+    // Tudo o que a Recepção coletou vai JUNTO no `signUp`, preso à conta no
+    // servidor. É o que faz o primeiro login concluir sozinho, em vez de pedir
+    // os mesmos cinco campos de novo — ver `lib/cadastroEmpresa.ts`.
+    const pendente = { nome: nomeLimpo, cpf: cpfCru, nascimento, cnpj: cnpjCru, nomeEmpresa };
+
     let resultado: Awaited<ReturnType<typeof cadastrar.mutateAsync>>;
     try {
       resultado = await cadastrar.mutateAsync({
         email: email.trim(),
         senha,
-        metadados: { tipo_conta: 'trabalho', nome: nomeLimpo },
+        metadados: metadadosDoCadastro(pendente),
       });
     } catch (e) {
       setErroServidor(mensagemDeErro(e, 'cadastrar'));
@@ -300,9 +307,10 @@ export function CadastroEmpresaPage() {
 
     if (resultado.session && resultado.user) {
       try {
-        await servicoIdentidade.salvarNome(resultado.user.id, nomeLimpo);
-        await servicoIdentidade.definirCpf(cpfCru, nascimento || null);
-        await servicoIdentidade.criarEspacoEmpresa(nomeEmpresa, cnpjCru);
+        // A MESMA sequência que o primeiro login usa quando a confirmação de
+        // e-mail está ligada. Uma função só, para os dois caminhos não
+        // divergirem — e a ordem lá dentro não é livre.
+        await servicoIdentidade.concluirCadastroEmpresa(resultado.user.id as UUID, pendente);
         navigate(paths.empresaPainel, { replace: true });
       } catch (e) {
         setErroServidor(mensagemDoBanco(e));

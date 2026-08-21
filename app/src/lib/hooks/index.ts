@@ -14,3 +14,4 @@ export * from './useMfa';
 export * from './useOnboarding';
 export * from './useEspacoGestao';
 export * from './usePerfilAcesso';
+export * from './useCadastroPendente';
