@@ -42,8 +42,8 @@
 > projeto inteiro; este arquivo detalha só a empresa, porque ela já tem três
 > fases encadeadas e um estado de produção que diverge da branch.
 >
-> **Prazo do projeto: 26/08/2026.** Última medição deste arquivo: **2026-08-20,
-> depois do deploy da Fase Empresa 2A**.
+> **Prazo do projeto: 26/08/2026.** Última medição deste arquivo: **2026-08-21,
+> depois da revisão em 3 lentes da T9b**.
 
 ---
 
@@ -52,6 +52,22 @@
 Tudo abaixo foi lido da Management API do Supabase e da Vercel em 2026-08-20,
 **após o push e as migrations**. Cada linha foi confirmada por releitura de
 catálogo, não pelo "COMMIT ok" (lição da 0018).
+
+### Releitura do banco em 2026-08-21
+
+Contagens lidas hoje, para não presumir nada a partir da medição de ontem:
+
+| | |
+|---|---|
+| `espaco_membros` | **9 linhas, todas `dono`** |
+| `espacos` | **9, todos pessoais** — nenhuma empresa criada ainda |
+| `perfis` | **9, todos `tipo_conta = 'pessoal'`** |
+| `transacoes` | 33 |
+| `0030`–`0032` | **continuam NÃO aplicadas** (a 2B segue pausada na Task 4) |
+
+**O dono ainda não criou a empresa de teste** (item 1 e 2 da seção 7). Enquanto
+isso não acontece, tudo o que a fase de empresa entregou está provado por suíte
+e por releitura de catálogo — nunca por uso real. É a distância que falta.
 
 ### 🚀 A Fase Empresa 2A ESTÁ NO AR desde 2026-08-20
 
@@ -192,21 +208,71 @@ tinha duas razões diferentes que apontavam para o mesmo lado:
 - a **0033** vira o flag que a porta pessoal usa, e um cliente **antigo**
   expulsaria quem criasse empresa, com `signOut` irreversível.
 
-### 3.3 — ⏭️ PRÓXIMO: T9b, as telas da Recepção
+### 3.3 — T9b, as telas da Recepção ✅ ENTREGUE E EM PRODUÇÃO (2026-08-21)
 
 `LoginEmpresaPage`, `CadastroEmpresaPage`, `PainelRecepcao`. Direção visual
-"Recepção" (D12), escolhida pelo dono em mockup clicável.
+"Recepção" (D12), escolhida pelo dono em mockup clicável. Cadastro em **dois
+passos** (a empresa, depois o responsável) — o "paredão de seis campos" que o
+mockup mata.
 
-**Preparo pronto**, gerado por um workflow de 13 agentes em 19/08:
-- `task-9-preparo-codigo.md` — assinaturas reais, componentes a reusar, armadilhas
-- `task-9-preparo-piso.md` — crítica dos 4 testes do brief original e 9 categorias
-  de teste (A–I) que ele não cobria
+**Preparo** (workflow de 13 agentes em 19/08): `task-9-preparo-codigo.md`
+(assinaturas reais, componentes a reusar) e `task-9-preparo-piso.md` (crítica
+dos 4 testes do brief original e as 9 categorias A–I que ele não cobria).
 
-⚠️ **A skill `frontend-design` vai ESCRITA no brief**, não confiada ao hook — o
-`gate-frontend-design.sh` só casa `Write`, e é cego para UI nova dentro de
-arquivo existente (ver a dívida de harness abaixo).
+#### A revisão em 3 lentes — DEPOIS de já estar em produção
 
-Hoje a porta de empresa **funciona** mas mostra o login pessoal.
+Commits `4e60e31`, `1543618`, `c4b41e9`, `7165f9a`. **1 Crítico + 11
+Importantes**, todos corrigidos e no ar. A suíte foi de **621 para 635 testes**.
+
+O número importa menos que o padrão: **a T9b passou com a suíte verde e foi
+publicada, e a revisão achou doze coisas depois.** É o mesmo dado de 20/08 — três
+dos quatro críticos da fase passaram com a suíte verde, e quem pegou foi revisor
+medindo contra o comportamento real, não teste.
+
+**O Crítico:** `LoginEmpresaPage` nasceu sem ler a mensagem de porta errada e sem
+abrir a exceção na guarda de sessão. Quem era expulso da porta pessoal chegava na
+de empresa e encontrava **um formulário mudo** — nenhuma explicação do porquê da
+expulsão, e a guarda o mandava de volta antes de ele poder fazer qualquer coisa.
+A tela pessoal (`LoginPage`) já fazia as duas coisas; a de empresa foi escrita do
+zero e não herdou nenhuma.
+
+**O beco sem saída do admin master (B-I2b), fechado.** Encadeamento: a Recepção
+grava a marca `volt.onboarding`, mas ela vale 24h e é **presa à origem**, e o link
+de confirmação do Supabase aterrissa **sempre** em `gastoss-pi.vercel.app` (o Site
+URL é fixo). Confirmar no celular já bastava para perdê-la. Conta `'trabalho'` não
+tem espaço pessoal (0026), então a porta pessoal a expulsava — e a de empresa não
+tinha nada para essa pessoa. Agora `EstadoEmpresaPorCriar` reabre o onboarding à
+mão, com botão.
+
+#### O cadastro deixou de pedir os cinco campos duas vezes (2026-08-21)
+
+O dono testou o app e apontou. Com confirmação de e-mail ativa — o caso de
+produção — o `signUp` volta **sem sessão**, e sem `auth.uid()` a RPC
+`criar_espaco_empresa` não pode ser chamada. O app jogava fora tudo o que a
+Recepção coletou e o `OnboardingPage` recoletava `nome, cpf, nascimento, empresa,
+cnpj`: **100% do formulário, digitado duas vezes.**
+
+Os dados passaram a atravessar pelo `options.data` do `signUp`, que vira
+`raw_user_meta_data` **no servidor**, preso à conta — sobrevive a troca de
+aparelho e de navegador, coisa que a marca de `localStorage` não faz. No primeiro
+login, `useCadastroPendente` conclui sozinho.
+
+Três decisões que não são detalhe:
+- **Falha FECHADO.** Metadado ausente, incompleto ou com documento que não fecha
+  o dígito verificador → nada é criado e a pessoa cai no formulário manual.
+  Completar pela metade criaria uma empresa com dado torto e CNPJ tomado no
+  índice único da 0029, sem ninguém para consertar.
+- **Trava de execução única fechada ANTES do `await`.**
+  `criar_espaco_empresa` não é idempotente: duas chamadas criam dois espaços e a
+  segunda consome o teto de contas da 0029.
+- **`user_metadata` é escrito pelo cliente** e por isso nunca decide permissão —
+  ele só carrega os dados da própria pessoa até as RPCs, que seguem validando
+  tudo no servidor.
+
+Rede: 9 testes `unit` (o contrato entre quem escreve e quem lê o metadado, provado
+como **ida e volta** — nada no TypeScript liga os dois lados, e renomear uma chave
+num lado só compila e passa no lint) e 7 em `visual-empresa` (asserindo o corpo
+que sai pelo fio, e a contagem da RPC em `toBe(1)`).
 
 ### 3.4 — 2B Onda 1, Tasks 4–6
 
@@ -237,6 +303,7 @@ fechamento (regenerar `schema.sql`, vistoria de design).
 | **`volt-empresa.vercel.app`, não domínio próprio** | `empresa.volt.app.br` não existe. O hostname da Vercel já é reconhecido por `modo.ts` e custa zero |
 | **A porta pessoal pergunta "tem espaço pessoal?", não "o flag diz pessoal?"** | Decisão tomada em 2026-08-20 ao consertar o C1 da T9a. Promover `tipo_conta` trancava quem já tinha os dois lados; não promover reinstalava o bug original. A spec D2 já dizia que *"quem protege é o vazio do outro lado"* — o flag era um proxy, e ele quebra na conta que legitimamente pertence às duas portas. Conta de trabalho pura continua barrada porque não tem espaço pessoal |
 | **0030–0032 fora do deploy** | São o motor de cargos da 2B, sem UI que as use. Aplicá-las somaria risco sem entregar nada |
+| **A coluna "Vê" SAI da tabela de pessoas; o escopo passa a viver DENTRO da célula do Cargo** | Decisão do dono em 2026-08-21, depois de testar: *"essa coluna de vê é desnecessária, pq ela é atrelada ao cargo"*. Ele está certo — `escopo` é propriedade do CARGO, não do membro, e a coluna escrevia o mesmo dado duas vezes. Mas não é apagar: a pergunta *"quem vê o dinheiro da empresa inteira?"* é de segurança e o nome do cargo não a responde. Vira `Analista · vê só o setor dela`. E a **linha do dono passa a dizer "Dono · vê e faz tudo"** — ela nunca terá cargo (por desenho), mostrava "—" nas três colunas, e isso lia como "faltou preencher". Registrada em `.superpowers/sdd/2026-08-20-empresa2b-cargos-e-permissoes/correcoes-por-task.md` |
 
 ---
 
