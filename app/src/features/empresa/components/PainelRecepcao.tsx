@@ -43,9 +43,67 @@ function Passo({ numero, rotulo, ativo }: { numero: 1 | 2; rotulo: string; ativo
   );
 }
 
+/** A frase de rodapé de cada variante — a mesma no painel e na faixa do celular. */
+function frasePainel(variante: PainelRecepcaoProps['variante']): string {
+  return variante === 'login'
+    ? 'Precisa de acesso? Fale com o administrador da sua empresa.'
+    : 'Quem cadastra a empresa vira o administrador master — é quem cria as contas dos funcionários.';
+}
+
+/**
+ * A MARCA NO CELULAR (achado D-I2 da revisão da T9b).
+ *
+ * O painel abaixo é `hidden … lg:flex`, e ele é o ÚNICO nó que carrega o ⚡, o
+ * "VOLT", o "EMPRESA" e a frase de acesso. Abaixo de `lg` a porta de empresa
+ * ficava um cartão branco escrito "Entrar" — indistinguível de qualquer login,
+ * e **menos** marcada que a porta PESSOAL, que mantém o raio e o nome no mesmo
+ * aparelho (`LoginPage.tsx`). É justamente onde o funcionário abre o app.
+ *
+ * ── A decisão, e por que não é um header novo ───────────────────────────────
+ * Esta faixa é o PAINEL COMPRIMIDO, não um componente diferente: mesmo
+ * gradiente (só o ângulo muda, porque `165deg` numa caixa baixa e larga
+ * bandeia), mesmo raio sangrando pela borda, mesmo `tracking` da marca. Ela
+ * tem de ler como o mesmo material visto de outro ângulo — inventar uma
+ * segunda identidade para o celular é como um app vira genérico dos dois lados.
+ * A única compressão real: "VOLT" e "EMPRESA" dividem uma linha, em vez de
+ * empilhados, para a faixa não comer a tela do formulário.
+ *
+ * O desktop NÃO muda: esta faixa é `lg:hidden`, o painel é `hidden lg:flex`, e
+ * os dois são irmãos dentro do cartão (que é `flex-col` no celular e
+ * `lg:flex-row`), então cada um aparece exatamente onde deve.
+ */
+export function FaixaRecepcaoCompacta(props: PainelRecepcaoProps) {
+  return (
+    <div
+      data-recepcao-faixa
+      className="relative overflow-hidden bg-[linear-gradient(100deg,#1a1636_0%,#2a2260_55%,#3f33a0_100%)] px-6 py-5 text-white lg:hidden"
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-[18px] -right-[10px] leading-none text-[92px] opacity-10 select-none"
+      >
+        ⚡
+      </span>
+
+      <div className="relative flex items-baseline gap-2">
+        <span className="text-xl font-extrabold tracking-[0.15em]">VOLT</span>
+        <span className="text-[9px] tracking-[0.22em] opacity-60">EMPRESA</span>
+      </div>
+
+      {/* `.62` e não o `.42` do painel: em 11px não há isenção de "texto
+          grande", e a régua desta casa é o contraste (ver o painel abaixo). */}
+      <p className="relative mt-1.5 text-[11px] leading-[1.5] opacity-[.62]">{frasePainel(props.variante)}</p>
+    </div>
+  );
+}
+
 export function PainelRecepcao(props: PainelRecepcaoProps) {
   return (
-    <aside
+    // `<div>`, não `<aside>`: dentro de `<main>` o `aside` vira um landmark
+    // `complementary` ANÔNIMO na lista de regiões de quem usa leitor de tela,
+    // e este painel não é conteúdo complementar — é a marca e, na variante de
+    // cadastro, a trilha de passos.
+    <div
       data-recepcao-painel
       className="relative hidden shrink-0 flex-col justify-between overflow-hidden bg-[linear-gradient(165deg,#1a1636_0%,#2a2260_55%,#3f33a0_100%)] px-[22px] py-[26px] text-white lg:flex lg:w-[38%]"
     >
@@ -80,11 +138,14 @@ export function PainelRecepcao(props: PainelRecepcaoProps) {
         </div>
       )}
 
-      <p className="relative text-[10px] leading-[1.55] opacity-[.42]">
-        {props.variante === 'login'
-          ? 'Precisa de acesso? Fale com o administrador da sua empresa.'
-          : 'Quem cadastra a empresa vira o administrador master — é quem cria as contas dos funcionários.'}
-      </p>
-    </aside>
+      {/* Contraste (achado D-I3): o mockup manda `.42`, e a `.42` esta linha
+          mede 3,28:1 sobre o ponto real do gradiente — reprovado, e em 10px
+          não há isenção de "texto grande". A `.62` mede 5,33:1 e continua
+          sendo um sussurro. A régua desta casa é o contraste, não o pixel do
+          mockup: `index.css` documenta DUAS vezes ter escurecido token pelo
+          mesmo motivo. ("EMPRESA" a `.60` dá 6,9:1 e o passo inativo a `.50`
+          dá 4,6:1 — só esta linha reprovava.) */}
+      <p className="relative text-[10px] leading-[1.55] opacity-[.62]">{frasePainel(props.variante)}</p>
+    </div>
   );
 }

@@ -5,7 +5,7 @@ import { Button, Input } from '../../../components/ui';
 import { useEntrarComEmail, useModo, useSessao } from '../../../lib/hooks';
 import { paths, raizDoModo } from '../../../routes/paths';
 import { mensagemDeErro } from '../../auth/erroAuth';
-import { PainelRecepcao } from '../components/PainelRecepcao';
+import { FaixaRecepcaoCompacta, PainelRecepcao } from '../components/PainelRecepcao';
 
 /**
  * Login da Recepção (T9b, direção "Recepção" / spec D12) — a cara da porta de
@@ -83,6 +83,7 @@ export function LoginEmpresaPage() {
         data-recepcao-cartao
         className="flex w-full max-w-[860px] flex-col overflow-hidden rounded-[10px] border border-border-glass bg-surface-strong shadow-glass-lg lg:flex-row"
       >
+        <FaixaRecepcaoCompacta variante="login" />
         <PainelRecepcao variante="login" />
 
         <div className="flex flex-1 flex-col justify-center gap-6 p-7 sm:p-9">
