@@ -14,8 +14,20 @@ function base64url(valor: unknown): string {
   return Buffer.from(json).toString('base64url');
 }
 
-/** Sessão AAL1 sem fator MFA: o gate de `ProtectedRoute` libera direto (sem MFA). */
-export function sessaoFake(uid = 'usuario-teste'): { session: unknown; user: unknown } {
+/**
+ * Sessão AAL1 sem fator MFA: o gate de `ProtectedRoute` libera direto (sem MFA).
+ *
+ * `metadados` é o `user_metadata` da conta — o mesmo `raw_user_meta_data` que o
+ * servidor grava a partir do `options.data` do `signUp`. Default `{}` (o que
+ * toda sessão fake tinha antes), então nenhum teste existente muda de
+ * comportamento. Quem precisa dele: `visual-empresa/cadastro-pendente.spec.ts`,
+ * porque é por esse canal que a Recepção manda os dados do cadastro
+ * atravessarem a confirmação de e-mail (ver `lib/cadastroEmpresa.ts`).
+ */
+export function sessaoFake(
+  uid = 'usuario-teste',
+  metadados: Record<string, unknown> = {},
+): { session: unknown; user: unknown } {
   const agora = Math.floor(Date.now() / 1000);
   const expira = agora + 60 * 60 * 24 * 365 * 10;
   const accessToken = [
@@ -29,7 +41,7 @@ export function sessaoFake(uid = 'usuario-teste'): { session: unknown; user: unk
     role: 'authenticated',
     email: 'teste@exemplo.com',
     app_metadata: {},
-    user_metadata: {},
+    user_metadata: metadados,
     identities: [],
     factors: [],
     created_at: '2026-01-01T00:00:00.000Z',
@@ -54,8 +66,12 @@ export function sessaoFake(uid = 'usuario-teste'): { session: unknown; user: unk
  * (`addInitScript`). Nenhuma chamada de rede real sai — quem não bater aqui
  * cai em 401.
  */
-export async function injetarSessaoFake(page: Page, uid = 'usuario-teste'): Promise<void> {
-  const { session, user } = sessaoFake(uid);
+export async function injetarSessaoFake(
+  page: Page,
+  uid = 'usuario-teste',
+  metadados: Record<string, unknown> = {},
+): Promise<void> {
+  const { session, user } = sessaoFake(uid, metadados);
   await page.route('**/auth/v1/**', (rota) => {
     if (rota.request().url().includes('/auth/v1/user')) {
       return rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(user) });

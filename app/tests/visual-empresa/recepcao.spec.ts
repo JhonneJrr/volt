@@ -379,9 +379,27 @@ test('(G3) o que vai pelo fio: CNPJ cru na consulta e tipo_conta=trabalho no sig
   expect(consultas.at(-1)?.cnpj).toBe(CNPJ_CRU);
 
   await expect.poll(() => corpoSignup, { message: 'o signUp não saiu' }).not.toBeNull();
-  const corpo = corpoSignup as unknown as { data?: { tipo_conta?: string; nome?: string } };
+  const corpo = corpoSignup as unknown as { data?: Record<string, unknown> };
   expect(corpo.data?.tipo_conta).toBe('trabalho');
   expect(corpo.data?.nome).toBe('Joana Torres');
+
+  // ── 2026-08-21: os OUTROS QUATRO campos viajam junto ──────────────────────
+  //
+  // `options.data` do `signUp` vira `raw_user_meta_data` NO SERVIDOR, preso à
+  // conta. É por este canal — e não pelo `localStorage`, que é preso à origem e
+  // vale 24h — que o cadastro atravessa a confirmação de e-mail. Sem estes
+  // quatro campos aqui, o primeiro login não tem o que concluir e o app volta a
+  // pedir os MESMOS cinco campos que a pessoa acabou de digitar (o defeito que
+  // o dono apontou depois de testar).
+  //
+  // Os nomes das chaves são metade do contrato: quem lê do outro lado é
+  // `lerDadosPendentes` (`lib/cadastroEmpresa.ts`), e ela recebe `unknown` —
+  // renomear uma chave num lado só compila e passa no lint. A outra metade do
+  // contrato é o teste de ida e volta em `tests/cadastro-empresa-pendente.spec.ts`.
+  expect(corpo.data?.cpf, 'o CPF não atravessou a confirmação de e-mail').toBe('11144477735');
+  expect(corpo.data?.nascimento).toBe('1988-05-02');
+  expect(corpo.data?.cnpj, 'o CNPJ tem de ir CRU — é o que a RPC espera').toBe(CNPJ_CRU);
+  expect(corpo.data?.nome_empresa).toBe('Torres Consultoria');
 
   // ── Achado T-I2: o HANDOFF era executado e não era asserido ───────────────
   //
