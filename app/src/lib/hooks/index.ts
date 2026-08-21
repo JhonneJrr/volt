@@ -15,3 +15,4 @@ export * from './useOnboarding';
 export * from './useEspacoGestao';
 export * from './usePerfilAcesso';
 export * from './useCadastroPendente';
+export * from './useHierarquia';

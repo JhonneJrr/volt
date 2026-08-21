@@ -1,6 +1,7 @@
 import type { AtualizarAporte, Aporte, NovoAporte } from './aporte';
 import type { AtualizarAtivo, Ativo, NovoAtivo } from './ativo';
 import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
+import type { DataHoraISO, UUID } from './common';
 import type { AtualizarConta, Conta, NovaConta } from './conta';
 import type { AtualizarConversa, Conversa, NovaConversa } from './conversa';
 import type {
@@ -21,6 +22,59 @@ import type { AtualizarMeta, Meta, NovaMeta } from './meta';
 import type { AtualizarOrcamento, NovoOrcamento, Orcamento } from './orcamento';
 import type { AtualizarPerfil, Perfil } from './perfil';
 import type { AtualizarTransacao, NovaTransacao, Transacao } from './transacao';
+// A união dos verbos e a dos escopos vêm de `lib/permissoes.ts` — a MESMA lista
+// que a tela lê. Repetir os literais aqui criaria uma segunda declaração do
+// vocabulário, e `app/tests/permissoes.spec.ts` deixaria de saber distinguir
+// "verbo declarado" de "verbo aplicado". `permissoes.ts` não importa nada, então
+// não há ciclo.
+import type { Escopo, Permissao } from '../lib/permissoes';
+
+/**
+ * `public.setores` (migration 0030) — a área da empresa, criada pelo admin
+ * master. Pertence a UM espaço e nunca é compartilhada entre espaços.
+ */
+type LinhaSetor = {
+  id: UUID;
+  espaco_id: UUID;
+  nome: string;
+  criado_em: DataHoraISO;
+};
+
+/** `id` e `criado_em` têm default no banco; espaço e nome são de quem escreve. */
+type NovoSetor = Pick<LinhaSetor, 'espaco_id' | 'nome'> & Partial<LinhaSetor>;
+
+/**
+ * Só `nome`: mover um setor de espaço não existe — e a FK composta da 0031
+ * (`(espaco_id, setor_id) → setores(espaco_id, id)`) impediria de qualquer jeito.
+ */
+type AtualizarSetor = Partial<Pick<LinhaSetor, 'nome'>>;
+
+/**
+ * `public.cargos` (migration 0030) — o cargo REUTILIZÁVEL do espaço. Editar o
+ * cargo vale para todos que o têm.
+ *
+ * `permissoes` é array do enum, não tabela filha: a policy da 0032 lê isto a
+ * cada consulta e array evita um join no caminho quente.
+ */
+type LinhaCargo = {
+  id: UUID;
+  espaco_id: UUID;
+  nome: string;
+  escopo: Escopo;
+  permissoes: Permissao[];
+  criado_em: DataHoraISO;
+};
+
+/**
+ * `escopo` e `permissoes` são opcionais porque o banco tem default — e o default
+ * é MENOR PRIVILÉGIO com os três verbos que a spec D6 nomeia
+ * (`lancar,anexar_nota,editar_proprio`), não `'{}'`. Omiti-los aqui não cria
+ * cargo onipotente; cria o cargo de entrada.
+ */
+type NovoCargo = Pick<LinhaCargo, 'espaco_id' | 'nome'> & Partial<LinhaCargo>;
+
+/** O que o editor de cargo escreve. `espaco_id` fica de fora pelo mesmo motivo dos setores. */
+type AtualizarCargo = Partial<Pick<LinhaCargo, 'nome' | 'escopo' | 'permissoes'>>;
 
 /**
  * Descrição do schema `public` do Supabase, escrita à mão como fundação para
@@ -103,6 +157,24 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      // ── Hierarquia da empresa (0030) ──────────────────────────────────────
+      // LER é de qualquer membro (o seletor de cargo da tela de criar
+      // funcionário precisa listar); ESCREVER é só do dono do espaço — as
+      // policies da 0030 exigem `espacos_meus_como_dono()`, e a 0032 NÃO as
+      // reabre. Por isso INSERT/UPDATE existem no tipo (o app tenta) e é o RLS
+      // que recusa quem não pode, não o compilador.
+      setores: {
+        Row: LinhaSetor;
+        Insert: NovoSetor;
+        Update: AtualizarSetor;
+        Relationships: [];
+      };
+      cargos: {
+        Row: LinhaCargo;
+        Insert: NovoCargo;
+        Update: AtualizarCargo;
+        Relationships: [];
+      };
       conversas: {
         Row: Conversa;
         // Inserção usa só defaults do banco (id/usuario_id/flags) — tudo opcional.
@@ -173,6 +245,10 @@ export interface Database {
       papel_mensagem: Mensagem['papel'];
       classe_ativo: Ativo['classe'];
       papel_espaco: PapelEspaco;
+      // 0030 — os dois enums da hierarquia. A lista de valores mora em
+      // `lib/permissoes.ts`, e o spec dela cobra a ordem contra a migration.
+      escopo_cargo: Escopo;
+      permissao_cargo: Permissao;
     };
     CompositeTypes: Record<string, never>;
   };
