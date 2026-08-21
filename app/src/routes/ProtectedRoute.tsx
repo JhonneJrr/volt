@@ -38,6 +38,24 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
 }
 
 /**
+ * Achado N4 da revisão: os outros gates deste componente (`isLoading` da
+ * sessão, `carregandoNivel`, `carregandoPerfilAcesso`) esperam consultas
+ * CURTAS (sessão/AAL, já mornas em cache) — um `return null` ali raramente
+ * chega a aparecer de verdade. A consulta de `espacos` (o gate de C1, ver
+ * abaixo) é uma consulta de TABELA — mais lenta; medido: `document.body`
+ * vazio por 3s+. Fallback mínimo, sem casca de app nenhuma (este ponto fica
+ * ANTES de qualquer layout montar) — só evita a tela parecer travada.
+ */
+function AguardandoPorta() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-canvas" role="status" aria-live="polite">
+      <span className="sr-only">Verificando sua conta…</span>
+      <div className="size-8 animate-pulse rounded-full bg-surface" aria-hidden />
+    </div>
+  );
+}
+
+/**
  * Guarda de rota: exige sessão autenticada E o 2º fator (MFA), quando o usuário o
  * tem ativado. Sem sessão → Login. Com sessão mas em AAL1 quando AAL2 é exigido
  * (tem fator verificado, ainda não passou o código nesta sessão) → tela de
@@ -141,6 +159,10 @@ function PortaErrada({ mensagem }: { mensagem: string }) {
  */
 export function ProtectedRoute() {
   const { data: sessao, isLoading } = useSessao();
+  // N3 (revisão): o espaço PRÓPRIO da conta tem id = uid dela (0022) — é
+  // contra ISSO, não contra "qualquer espaço pessoal na lista", que a
+  // pergunta de `temEspacoPessoal` (abaixo) precisa comparar.
+  const usuarioId = sessao?.user?.id ?? null;
   const { data: nivel, isLoading: carregandoNivel } = useNivelMfa();
   const modo = useModo();
   const {
@@ -224,20 +246,38 @@ export function ProtectedRoute() {
   // `podeEntrar` sozinho erraria: modo pessoal + `tipoConta === 'trabalho'`.
   // Fora desse caso, `precisaConferirEspacoPessoal` é falso e a consulta de
   // `espacos` não pesa em nada (nem é esperada) — a maioria das contas nunca
-  // paga o custo desta seção. Quando pesa, esperamos a consulta SETTLAR
-  // (loading OU erro) antes de decidir — mesmo padrão de `carregandoPerfilAcesso`
-  // — MAS sem bloquear `/trocar-senha`, pela mesma razão de lá: essa tela não
-  // consome `espacos`, e barrar o gate de senha (fail-CLOSED, sem backstop no
-  // banco) atrás de um gate fail-OPEN não relacionado inverteria a
-  // precedência de segurança dos dois portões.
+  // paga o custo desta seção.
+  //
+  // Achado N5 da revisão: quando pesa, esperamos a consulta SETTLAR (loading
+  // OU erro) antes de decidir — SEM exceção de `pathname` para
+  // `/trocar-senha`. Uma versão anterior desta linha isentava `/trocar-senha`
+  // copiando a exceção de `carregandoPerfilAcesso` — mas a justificativa não
+  // se aplica aqui: aquela exceção existe para evitar um LAÇO DE REFETCH
+  // (`TrocarSenhaPage` TAMBÉM consome `usePerfilAcesso`, então desmontá-la a
+  // cada `isLoading` reinicia o observador — ver o comentário ali).
+  // `TrocarSenhaPage` NÃO consome `useEspacos()`, então não há laço nenhum
+  // para essa exceção prevenir — só uma JANELA em que a checagem de porta é
+  // pulada e `TrocarSenhaPage` chega a MONTAR (com o formulário de senha de
+  // verdade) antes de a pessoa ser expulsa alguns segundos depois. Medido:
+  // conta 'trabalho' sem espaço pessoal indo direto a `/trocar-senha`
+  // mostrava "Crie sua senha" com o campo por ~2,5s. Sem a exceção, o
+  // cabeçalho desta função ("a checagem de porta roda em TODO render, SEM
+  // exceção de `pathname`… `TrocarSenhaPage` nunca chega a montar") volta a
+  // ser verdade também para este gate.
   const precisaConferirEspacoPessoal = modo === 'pessoal' && tipoConta === 'trabalho';
-  if (precisaConferirEspacoPessoal && carregandoEspacos && pathname !== paths.trocarSenha) return null;
-  // `null` = incerto (ainda carregando, ou a leitura falhou) — fail-open, ver
-  // o cabeçalho de `podeEntrarComEspaco`. SÓ vira `true`/`false` quando a
-  // consulta de fato settlou com sucesso.
+  if (precisaConferirEspacoPessoal && carregandoEspacos) return <AguardandoPorta />;
+  // `null` = incerto (a leitura falhou) — fail-open, ver o cabeçalho de
+  // `podeEntrarComEspaco`. SÓ vira `true`/`false` quando a consulta de fato
+  // settlou com sucesso.
   const temEspacoPessoal =
-    precisaConferirEspacoPessoal && !carregandoEspacos && !erroEspacos
-      ? (espacosDoUsuario?.some((e) => e.pessoal) ?? false)
+    precisaConferirEspacoPessoal && !erroEspacos
+      ? // N3 da revisão: a pergunta da spec D2 é sobre o espaço PRÓPRIO da
+        // conta, cujo id é o uid dela (`espacos.id = auth.uid()`, 0022) — não
+        // "algum espaço pessoal na lista". Hoje as duas perguntas dão a MESMA
+        // resposta (a 0027 matou o único caminho de virar membro de espaço
+        // pessoal alheio), mas `e.id === usuarioId` é a pergunta certa, e
+        // fica correta mesmo se compartilhamento de espaço pessoal voltar.
+        (espacosDoUsuario?.some((e) => e.pessoal && e.id === usuarioId) ?? false)
       : null;
 
   if (tipoConta !== null && !podeEntrarComEspaco(modo, tipoConta, temEspacoPessoal)) {

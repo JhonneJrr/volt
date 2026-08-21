@@ -167,3 +167,58 @@ test('I1 (revisão): a consulta de espacos FALHANDO não é a mesma coisa que "c
   expect(chamouMembros, 'não deveria ter chamado membros_do_espaco com o espaço incerto').toBe(false);
   expect(chamouCriarFuncionario, 'não deveria ter ido à Edge Function com o espaço incerto').toBe(false);
 });
+
+test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já estava funcionando', async ({
+  page,
+}) => {
+  // 1ª chamada: sucesso, com a empresa. Da 2ª em diante: 500 — simula o
+  // REFETCH em segundo plano falhando (`useOnboarding.ts:74` dispara
+  // `refetchQueries(['espacos','meus'])` logo após criar uma empresa; é o
+  // gatilho real, não hipotético).
+  let chamadasEspacos = 0;
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await page.route('**/rest/v1/espacos*', (rota) => {
+    chamadasEspacos += 1;
+    if (chamadasEspacos === 1) {
+      return rota.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ id: EMPRESA_ID, nome: 'Empresa N1', pessoal: false }]),
+      });
+    }
+    return rota.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado"}' });
+  });
+
+  await injetarSessaoFake(page, UID);
+  await page.goto('/empresa/pessoas');
+
+  // Estado inicial: app de pé, de verdade — nav e conteúdo.
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(7);
+
+  // Força um REFETCH da MESMA query (sem `page.reload` — isso apagaria o
+  // cache do React Query inteiro, o que não é o cenário: o cenário é uma
+  // ATUALIZAÇÃO em segundo plano falhando enquanto a aba continua aberta).
+  // `queryClient` é o MESMO singleton que o app já está usando — módulos ES
+  // são cacheados por URL dentro da mesma página, então este `import()`
+  // devolve a instância viva, não uma cópia nova.
+  await page.evaluate(async () => {
+    const { queryClient } = (await import(/* @vite-ignore */ '/src/lib/query-client.ts')) as {
+      queryClient: { refetchQueries: (opts: { queryKey: unknown[] }) => Promise<unknown> };
+    };
+    await queryClient.refetchQueries({ queryKey: ['espacos', 'meus'] }).catch(() => {});
+  });
+  await expect.poll(() => chamadasEspacos).toBeGreaterThanOrEqual(2);
+
+  // O app CONTINUA de pé: o refetch falhou, mas o dado bom da 1ª chamada
+  // ainda está em cache — nada muda na tela. Antes do fix (`erroEspacos`
+  // sozinho decidindo o ramo), isto trocava para "não foi possível
+  // confirmar" e a navegação sumia (M3), mesmo com um app que funcionava
+  // um instante atrás.
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(7);
+  await expect(page.getByText(/não foi possível confirmar/i)).toHaveCount(0);
+});

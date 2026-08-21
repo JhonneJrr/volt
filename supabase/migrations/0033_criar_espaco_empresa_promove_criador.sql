@@ -2,6 +2,18 @@
 -- 0033 -- criar_espaco_empresa promove o CRIADOR para conta de trabalho
 -- Fase Empresa 2A - task 9a, achado CRITICO da auditoria 2026-08-19 (Grupo 4:
 -- "o modo 'empresa' e um filtro de entrada, nao um app").
+--
+-- >>> ORDEM DE DEPLOY -- LEIA ANTES DE APLICAR, NAO E OPCIONAL <<<
+-- O CLIENTE (com `podeEntrarComEspaco`, `app/src/lib/modo.ts`) vai PRIMEIRO.
+-- Esta migration so DEPOIS, nunca antes. Por que: esta migration muda o
+-- FLAG (`perfis.tipo_conta`) que a porta pessoal usa; um cliente ANTIGO
+-- (que ainda decide a porta pessoal so por `tipo_conta === 'pessoal'`, sem
+-- checar espaco) expulsa -- `signOut` irreversivel pelo cliente -- qualquer
+-- um dos 9 usuarios de producao que hoje tem conta pessoal e decidir criar
+-- uma empresa adicional pelo dialogo de Ajustes. Aplicar esta migration
+-- antes do cliente novo estar no ar reproduz o C1 inteiro (rodada de
+-- correcao da revisao, ver `app/tests/porta.spec.ts` e
+-- `app/tests/visual/porta-c1-espaco-pessoal.spec.ts`) em producao.
 -- ----------------------------------------------------------------------------
 -- ## O problema que esta migration fecha
 -- `modo.ts:49` (`podeEntrar`) exige `tipoConta === 'trabalho'` para a porta de
@@ -37,14 +49,18 @@
 --
 -- ## Efeito sobre `CriarEmpresaDialog.tsx` (Ajustes, app pessoal)
 -- Quem ja tem conta pessoal e usa esse dialogo para criar uma empresa
--- ADICIONAL tambem e promovido a 'trabalho' por esta migration -- e passa a
--- ser expulso da porta PESSOAL no proximo login la (`podeEntrar('pessoal',
--- 'trabalho')` e falso). E o MESMO defeito que a auditoria descreveu para o
--- fluxo de cadastro direto (achado do Grupo 4 cita os dois arquivos): a
--- porta de empresa e a fonte da verdade de "esta conta e de trabalho" desde
--- a 0026, e nao ha hoje um jeito de "ser dono de empresa E manter a porta
--- pessoal" sem reabrir esse desenho -- fora do escopo desta migration.
--- Registrado no relatorio da T9a como tensao conhecida, nao descoberta nova.
+-- ADICIONAL tambem e promovido a 'trabalho' por esta migration. ISTO NAO
+-- EXPULSA MAIS DA PORTA PESSOAL -- achado C1 da revisao da propria T9a,
+-- corrigido no MESMO dia, no cliente: `podeEntrarComEspaco`
+-- (`app/src/lib/modo.ts`) admite a porta pessoal para quem TEM espaco
+-- pessoal de verdade, independente do flag `tipo_conta` -- a pergunta certa
+-- sempre foi "ha espaco do outro lado" (spec D2), nao "o flag diz pessoal".
+-- Essa conta passa a ter as DUAS portas: empresa (via `tipo_conta` =
+-- 'trabalho') e pessoal (via posse do espaco). Provado em
+-- `app/tests/porta.spec.ts` e `app/tests/visual/porta-c1-espaco-pessoal.spec.ts`.
+-- E POR ISSO que a ORDEM DE DEPLOY no topo deste arquivo importa: sem o
+-- cliente novo ja publicado, a promocao sozinha AINDA reproduz o lockout
+-- que este paragrafo descrevia antes da correcao.
 --
 -- Acentos em texto que vai para o banco usam escape Unicode (`U&'...'`) --
 -- releia o cabecalho da 0018. Os `comment on` seguem o padrao das migrations

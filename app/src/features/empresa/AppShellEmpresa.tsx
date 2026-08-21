@@ -81,28 +81,45 @@ export function AppShellEmpresa() {
   // chamador não era dono — verdade, mas mentira de contexto para quem É o
   // admin da empresa.
   //
+  // N1 (revisão): um REFETCH que falha não é a mesma coisa que "nunca teve
+  // dado nenhum". O React Query mantém o último `data` bom quando um
+  // refetch em segundo plano falha (`status: 'error'` COM `data` intacta) —
+  // mesmo padrão que `ProtectedRoute.tsx:206-210` já documenta para
+  // `perfilAcesso`, e o gatilho aqui não é hipotético:
+  // `useOnboarding.ts:74` dispara `refetchQueries(['espacos','meus'])` logo
+  // depois de criar uma empresa. Sem esta distinção, esse refetch falhando
+  // apagava um app de EMPRESA que já estava funcionando (nav + Outlet)
+  // trocando por "não foi possível confirmar" — pior que o defeito original
+  // do item 2. `erroEspacos` sozinho por isso NUNCA decide nada aqui; só
+  // `erroSemDadoBom` (erro E sem NENHUM dado para cair de volta) decide.
+  const erroSemDadoBom = erroEspacos && espacos === undefined;
+
   // TRÊS estados que `espacos === undefined` sozinho confundia (achado I1 da
   // revisão): CARREGANDO (sessão real, consulta em voo — `isLoading`), SEM
   // SESSÃO (rotas `/__preview/empresa*`: `useEspacos` fica `enabled: false`
-  // PARA SEMPRE, então nunca carrega e nunca erra) e FALHOU (sessão real,
-  // `isError`). Confundir "falhou" com "sem sessão" reabria o item 2 por
-  // vacuidade — ver `EstadoErroEspaco` acima. `semSessao` é o único dos três
-  // em que o valor de `espacoId` já veio do `ContextoEspacoAtivo.Provider`
-  // que a PRÓPRIA rota de preview monta (ver `routes/router.tsx`) — esta
-  // casca não deve pisar nele.
-  const semSessao = !carregandoEspacos && !erroEspacos && espacos === undefined;
+  // PARA SEMPRE, então nunca carrega e nunca erra) e FALHOU SEM DADO BOM
+  // (sessão real, `erroSemDadoBom`). Confundir "falhou" com "sem sessão"
+  // reabria o item 2 por vacuidade — ver `EstadoErroEspaco` acima. `semSessao`
+  // é o único dos três em que o valor de `espacoId` já veio do
+  // `ContextoEspacoAtivo.Provider` que a PRÓPRIA rota de preview monta (ver
+  // `routes/router.tsx`) — esta casca não deve pisar nele.
+  const semSessao = !carregandoEspacos && !erroSemDadoBom && espacos === undefined;
   const empresaDoUsuario = espacos?.find((e) => !e.pessoal) ?? null;
 
   useEffect(() => {
-    if (semSessao || carregandoEspacos || erroEspacos || empresaDoUsuario === null) return;
+    if (semSessao || carregandoEspacos || erroSemDadoBom || empresaDoUsuario === null) return;
     if (espacoId !== empresaDoUsuario.id) setEspacoId(empresaDoUsuario.id);
-  }, [semSessao, carregandoEspacos, erroEspacos, empresaDoUsuario, espacoId, setEspacoId]);
+  }, [semSessao, carregandoEspacos, erroSemDadoBom, empresaDoUsuario, espacoId, setEspacoId]);
 
   // Conteúdo do `<main>`: cadeia sequencial e mutuamente exclusiva — cada
   // ramo já elimina os anteriores, então a ordem AQUI é a prioridade real.
+  // Repare que `erroSemDadoBom` (não `erroEspacos`) é quem decide o ramo de
+  // erro — um refetch falho com dado bom em cache cai direto no ramo do
+  // `Outlet`, como se o erro não tivesse acontecido (que é a verdade: a
+  // TELA continua correta, só a atualização em segundo plano não chegou).
   const conteudo = semSessao ? (
     <Outlet />
-  ) : carregandoEspacos ? null : erroEspacos ? (
+  ) : carregandoEspacos ? null : erroSemDadoBom ? (
     <EstadoErroEspaco />
   ) : empresaDoUsuario === null ? (
     <EstadoSemEmpresa />
@@ -115,7 +132,7 @@ export function AppShellEmpresa() {
   // lê como o app inteiro quebrado, não como problema de conta. Suprimida
   // só aí; durante o carregamento breve ela continua (evita flicker no
   // caminho feliz, que é o caso comum).
-  const semNavegacao = !semSessao && !carregandoEspacos && (erroEspacos || empresaDoUsuario === null);
+  const semNavegacao = !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null);
 
   return (
     <div className="flex min-h-svh flex-col lg:flex-row">
