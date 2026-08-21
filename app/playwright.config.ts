@@ -1,5 +1,20 @@
 import { defineConfig, devices } from 'playwright/test';
 
+/**
+ * As duas portas dos servidores de dev, PARAMETRIZADAS.
+ *
+ * Elas eram fixas em 5183/5184 com `--strictPort`, e isso tornava o trabalho
+ * paralelo impossível: duas frentes rodando teste ao mesmo tempo — mesmo em
+ * git worktrees diferentes — disputavam a MESMA porta. Medido em 2026-08-21:
+ * uma corrida concorrente fechou 553 testes em 19,9 min contra 619 em 8,9 min
+ * quando sozinha. Worktree isolado não resolve isso; só porta própria resolve.
+ *
+ * Os padrões são os valores históricos, então quem não define nada continua
+ * exatamente como antes — inclusive o CI.
+ */
+const PORTA = Number(process.env.VOLT_PORTA ?? 5183);
+const PORTA_EMPRESA = Number(process.env.VOLT_PORTA_EMPRESA ?? PORTA + 1);
+
 export default defineConfig({
   testDir: './tests',
   // Uma nova tentativa só no CI: sob carga, um teste do MARÉ (`mare.spec.ts`)
@@ -14,13 +29,13 @@ export default defineConfig({
   // benefício real pra uma suíte deste tamanho e é risco à toa.
   webServer: [
     {
-      command: 'npm run dev -- --port 5183 --strictPort',
-      url: 'http://localhost:5183',
+      command: `npm run dev -- --port ${PORTA} --strictPort`,
+      url: `http://localhost:${PORTA}`,
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
     },
     // A PORTA DE EMPRESA (Task 9a, item 5) — segundo servidor de dev, porta
-    // PRÓPRIA (5184, `--strictPort` como o de cima), com `VITE_MODO=empresa`.
+    // PRÓPRIA (`VOLT_PORTA_EMPRESA`, padrão 5184), com `VITE_MODO=empresa`.
     // Sem isto a porta de empresa nunca era alcançável fora de produção (o
     // hostname de todo teste é `localhost`, que `modoPorHostname` sempre
     // resolve 'pessoal') — e foi exatamente por isso que quatro defeitos dela
@@ -29,15 +44,15 @@ export default defineConfig({
     // do processo pai — não substitui — então isto não apaga o resto do
     // ambiente herdado.
     {
-      command: 'npm run dev -- --port 5184 --strictPort',
-      url: 'http://localhost:5184',
+      command: `npm run dev -- --port ${PORTA_EMPRESA} --strictPort`,
+      url: `http://localhost:${PORTA_EMPRESA}`,
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
       env: { VITE_MODO: 'empresa' },
     },
   ],
   use: {
-    baseURL: 'http://localhost:5183',
+    baseURL: `http://localhost:${PORTA}`,
   },
   projects: [
     {
@@ -57,10 +72,10 @@ export default defineConfig({
     },
     {
       // A porta de empresa (Task 9a): mesmos testes de regressão visual, mas
-      // contra o servidor de dev com `VITE_MODO=empresa` (porta 5184, acima).
+      // contra o servidor de dev com `VITE_MODO=empresa` (a segunda porta, acima).
       name: 'visual-empresa',
       testMatch: /visual-empresa[\\/].*\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:5184' },
+      use: { ...devices['Desktop Chrome'], baseURL: `http://localhost:${PORTA_EMPRESA}` },
     },
   ],
 });
