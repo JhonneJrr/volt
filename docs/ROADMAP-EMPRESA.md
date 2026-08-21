@@ -4,31 +4,42 @@
 > projeto inteiro; este arquivo detalha só a empresa, porque ela já tem três
 > fases encadeadas e um estado de produção que diverge da branch.
 >
-> **Prazo do projeto: 26/08/2026.** Última medição deste arquivo: **2026-08-20**.
+> **Prazo do projeto: 26/08/2026.** Última medição deste arquivo: **2026-08-20,
+> depois do deploy da Fase Empresa 2A**.
 
 ---
 
 ## 1. Estado de PRODUÇÃO — medido, não presumido
 
-Tudo abaixo foi lido da Management API do Supabase e da Vercel em 2026-08-20.
-**Não confie no `ROADMAP.md` para isto** — a entrada 21 dele afirma que três
-Edge Functions não subiram, e elas estão no ar desde 2026-08-07.
+Tudo abaixo foi lido da Management API do Supabase e da Vercel em 2026-08-20,
+**após o push e as migrations**. Cada linha foi confirmada por releitura de
+catálogo, não pelo "COMMIT ok" (lição da 0018).
+
+### 🚀 A Fase Empresa 2A ESTÁ NO AR desde 2026-08-20
+
+Push `3f522e5..9e0de57`, 68 commits, fast-forward. Deploy da Vercel **READY**,
+com o bundle de produção contendo `empresaPainel` — verificado baixando o JS,
+não pelo status do deploy.
 
 ### Banco
 
 | | |
 |---|---|
-| Migrations aplicadas | **0001 → 0029**, exceto a **0027** |
+| Migrations aplicadas | **0001 → 0029 + 0033** (a numeração pula 0030–0032, que são da 2B, pausada) |
+| `convites`, `criar_convite`, `aceitar_convite` | **APAGADOS** (0027) — zero linhas perdidas, contagem medida antes |
+| `criar_espaco_empresa` | **promove `tipo_conta`** (0033), uma função só, `anon` sem execute |
 | `papel_espaco` | 7 valores (os 6 originais + `membro`) |
-| `perfis` | tem `tipo_conta` e `senha_provisoria` |
-| `espaco_membros` | **sem** `cargo_id`/`setor_id`/`ativo` (isso é a 0031, não aplicada) |
-| Tabelas de teto | `espacos_empresa_criados`, `funcionarios_provisionados` |
-| Membros | **9, todos `dono`** |
-| Espaços de empresa | **0** |
+| `perfis` | `tipo_conta` e `senha_provisoria`; **os 9 usuários continuam `pessoal`** |
+| `espaco_membros` | **sem** `cargo_id`/`setor_id`/`ativo` — isso é a 0031, da 2B, **não aplicada** |
+| Espaços de empresa | **0** (nenhuma empresa criada ainda) |
 
-**A 0027 não foi aplicada de propósito.** Ela apaga `convites`, `criar_convite`
-e `aceitar_convite`, e o frontend que está no ar ainda os chama em 8 arquivos.
-Ela vai **junto com o deploy do frontend**, nunca antes.
+**As 0030–0032 NÃO foram aplicadas, de propósito.** São o motor de cargos da
+2B, que ainda não tem UI que as use. Aplicá-las hoje somaria risco sem entregar
+nada.
+
+⚠️ **`supabase/README.md` foi corrigido para dizer isso** — ele mandava "rodar
+em ordem numérica", o que levaria um operador a aplicar as 0030–0032 (trabalho
+pausado) antes da 0033.
 
 ### Edge Functions — todas ACTIVE, `verify_jwt: true`
 
@@ -49,10 +60,17 @@ decidido por hostname em runtime (`lib/modo.ts`), que reconhece
 
 ### Frontend
 
-**O que está no ar é `origin/master` — ou seja, só a Fase Empresa 1.** A branch
-`worktree-empresa-2a` tem 60+ commits não pushados. **Consequência prática: hoje
-os dois domínios servem o mesmo app pessoal**, porque o código que usa o modo
-ainda não foi publicado.
+**No ar: a Fase Empresa 2A completa + a Onda 1 da 2B** (só migrations, sem UI).
+Suíte fechou em **595 passed / 2 skipped** antes do push.
+
+O que passou a funcionar em produção:
+- **Duas portas de verdade**, decididas por hostname.
+- **Conta de funcionário criada pelo admin**, com senha provisória na tela e
+  **nenhum e-mail enviado** — é o que dispensa o SMTP no caso de volume.
+- **Troca obrigatória de senha no primeiro acesso**, barrada no banco e no cliente.
+- **Quem cria a empresa não é mais expulso dela** (era o crítico da T9a).
+- **A porta pessoal pergunta "tem espaço pessoal?"**, não mais "o flag diz
+  pessoal?" — ver a decisão de desenho na seção 4.
 
 ---
 
@@ -101,37 +119,56 @@ RLS é por LINHA, liberar a linha do colega exporia CPF e nascimento).
 
 A ordem abaixo não é preferência: cada item depende do anterior.
 
-### 3.1 — T9a: a fiação do modo ⏳ EM CURSO
+### 3.1 — T9a: a fiação do modo ✅ ENTREGUE E EM PRODUÇÃO (2026-08-20)
 
-**Por que primeiro.** Em 2026-08-20 o dono abriu o app e perguntou por que o
-login ainda manda para o garfo de 3 opções. Medido: `modo` é consumido em
-**dois** lugares e **nunca** alimenta navegação, espaço ativo ou rota. O
-`OnboardingPage` nem importa `useModo`.
+Commits `ea5b31b` → `bdba2df` → `ddfad56` → `9e0de57`. Duas rodadas de correção.
 
-Cinco itens, da auditoria de 2026-08-19:
+**Tabela-verdade das portas, medida nos dois servidores reais:**
 
-1. 🔴 quem **cria** a empresa é expulso dela — `criar_espaco_empresa` não promove
-   `perfis.tipo_conta` para `'trabalho'` (migration **0033**).
-2. `PessoasPage` manda o espaço **pessoal** para a Edge Function → admin recebe
-   403 acusando-o de não ser admin.
-3. login e rota-índice vão para `/gastos` fixo → funcionário nunca volta ao painel.
-4. `paths.ts:44` promete que `/empresa/*` só é alcançável pela porta de empresa;
-   o router não implementa.
-5. **`VITE_MODO` + o projeto Playwright `visual-empresa`** — é a explicação dos
-   outros quatro: a porta nunca abria fora de produção, então nada ficava vermelho.
+| conta | espaço pessoal? | porta pessoal | porta empresa |
+|---|---|---|---|
+| `pessoal` | sim | **entra** | barra |
+| `trabalho` puro (funcionário) | não | **barra** | **entra** |
+| `trabalho` promovido (criou empresa) | sim | **entra** | **entra** |
 
-### 3.2 — Publicar: merge + 0027
+⭐ **O achado que explica a fase inteira:** `lib/modo.ts` usava
+`import.meta?.env` — com optional chaining. Isso **derrota a injeção de env do
+Vite** (verificado na fonte: o parser lê 4 caracteres após `import.meta` e
+compara com `".env"`; com `?.` ele lê `?.en`). **`VITE_MODO` nunca funcionou, em
+sessão nenhuma.** A auditoria de 19/08 concluiu que a variável "não existia";
+a verdade é que existia e estava morta por uma interrogação — e foi isso que
+deixou quatro defeitos da porta sobreviverem sem nenhum teste vermelho.
 
-Só depois da T9a, porque é ela que faz a porta funcionar. Nesta ordem:
-merge → deploy do frontend → **então** a 0027.
+**Os cinco itens originais, todos fechados:**
+1. ✅ quem cria a empresa não é mais expulso (migration 0033)
+2. ✅ `AppShellEmpresa` resolve o espaço de EMPRESA, não o default pessoal
+3. ✅ `raizDoModo` num lugar só, aplicado a login, índice e catch-all
+4. ✅ filtro de modo em `/empresa/*`, em `router.tsx` (`RequerModoEmpresa`)
+5. ✅ `VITE_MODO` funcionando + projeto Playwright `visual-empresa` (14 testes)
 
-### 3.3 — T9b: as telas da Recepção
+### 3.2 — Publicar ✅ FEITO em 2026-08-20
+
+Merge → deploy confirmado no ar → **0027** → **0033**. Nessa ordem, e a ordem
+tinha duas razões diferentes que apontavam para o mesmo lado:
+- a **0027** apaga RPCs que o app publicado ainda chamava;
+- a **0033** vira o flag que a porta pessoal usa, e um cliente **antigo**
+  expulsaria quem criasse empresa, com `signOut` irreversível.
+
+### 3.3 — ⏭️ PRÓXIMO: T9b, as telas da Recepção
 
 `LoginEmpresaPage`, `CadastroEmpresaPage`, `PainelRecepcao`. Direção visual
-"Recepção" (D12), escolhida pelo dono em mockup clicável. Preparo pronto em
-`task-9-preparo-codigo.md` e `task-9-preparo-piso.md`.
+"Recepção" (D12), escolhida pelo dono em mockup clicável.
 
-Sem elas, a porta de empresa **funciona** mas mostra o login pessoal.
+**Preparo pronto**, gerado por um workflow de 13 agentes em 19/08:
+- `task-9-preparo-codigo.md` — assinaturas reais, componentes a reusar, armadilhas
+- `task-9-preparo-piso.md` — crítica dos 4 testes do brief original e 9 categorias
+  de teste (A–I) que ele não cobria
+
+⚠️ **A skill `frontend-design` vai ESCRITA no brief**, não confiada ao hook — o
+`gate-frontend-design.sh` só casa `Write`, e é cego para UI nova dentro de
+arquivo existente (ver a dívida de harness abaixo).
+
+Hoje a porta de empresa **funciona** mas mostra o login pessoal.
 
 ### 3.4 — 2B Onda 1, Tasks 4–6
 
@@ -160,6 +197,8 @@ fechamento (regenerar `schema.sql`, vistoria de design).
 | **Motor (D) antes das telas (C)** | Se a Onda 2 cair, o que estiver no ar já significa algo. Na ordem do spec, cortar entregaria cargo na tela sem efeito no banco |
 | **T9 antes das Tasks 4–6** | Decisão do dono em 2026-08-20. Sem a porta, o motor é carro sem porta |
 | **`volt-empresa.vercel.app`, não domínio próprio** | `empresa.volt.app.br` não existe. O hostname da Vercel já é reconhecido por `modo.ts` e custa zero |
+| **A porta pessoal pergunta "tem espaço pessoal?", não "o flag diz pessoal?"** | Decisão tomada em 2026-08-20 ao consertar o C1 da T9a. Promover `tipo_conta` trancava quem já tinha os dois lados; não promover reinstalava o bug original. A spec D2 já dizia que *"quem protege é o vazio do outro lado"* — o flag era um proxy, e ele quebra na conta que legitimamente pertence às duas portas. Conta de trabalho pura continua barrada porque não tem espaço pessoal |
+| **0030–0032 fora do deploy** | São o motor de cargos da 2B, sem UI que as use. Aplicá-las somaria risco sem entregar nada |
 
 ---
 
@@ -202,12 +241,38 @@ fechamento (regenerar `schema.sql`, vistoria de design).
 
 ---
 
+## 6b. Dívidas de harness — adiadas para depois do deploy, por decisão do dono
+
+1. **`gate-frontend-design.sh` é cego para UI nova em arquivo existente.** Ele
+   está ativo e alcançável (vive no `settings.json` global, com `$HOME` — não
+   sofre do buraco que matou os 4 hooks de projeto), mas o matcher é **só
+   `Write`**. O `EstadoSemEmpresa` da T9a nasceu **editando** o
+   `AppShellEmpresa.tsx`, e o gate nunca disparou. O autoteste dele usa fixture
+   `.tsx` NOVA, então a lacuna nunca apareceu na prova.
+   **Conserto (~10 min):** acrescentar `Edit|MultiEdit` ao matcher e um caso de
+   autoteste com UI nova em arquivo existente.
+2. **`EstadoSemEmpresa` foi entregue sem passar pela `frontend-design`.**
+   Passar junto com a T9b.
+3. **`text[] || 'literal com parênteses'` em plpgsql** resolve o `||` para
+   `array_cat` em vez de `array_append`, e uma checagem que FALHE devolve
+   "malformed array literal" em vez da mensagem clara. Está na **0029 (já em
+   produção)** e nas quatro checagens originais da 0033. Não afeta o caminho
+   feliz — degrada exatamente a mensagem de erro de quando ela mais importa.
+4. **Os testes não passam por type-check no portão:** `tsconfig.app.json`
+   inclui só `src`. Um erro de tipo em `app/tests/**` passa pelo `npm run build`.
+
+---
+
 ## 7. O que só o dono pode fazer
 
-1. **Criar uma conta de teste pelo app.** A 0026 republicou `handle_new_user()`,
-   a função que quase derrubou todo o cadastro na 0024. Foi verificada a
-   **estrutura**, não o **comportamento** — provar comportamento exigiria criar
-   usuário real em produção, e essa é a única regra que não se move.
+1. **Criar uma conta de teste pelo app** — ⏳ **ainda pendente, e agora dá para
+   fazer**. A 0026 republicou `handle_new_user()`, a função que quase derrubou
+   todo o cadastro na 0024. Foi verificada a **estrutura**, não o
+   **comportamento** — provar comportamento exigiria criar usuário real em
+   produção, e essa é a única regra que não se move.
+2. **Testar a porta de empresa** em `volt-empresa.vercel.app`: criar empresa e
+   confirmar que não é expulso; criar funcionário e ver a senha provisória;
+   entrar como o funcionário e ser obrigado a trocar a senha.
 2. **Decidir sobre o SMTP próprio** (dívida 7).
 3. **Vistoria de design ao fim da fase (D13)** — exigência dele mesmo: telas do
    Volt pessoal lado a lado com as do Volt Empresa, e a pergunta é *"virou
