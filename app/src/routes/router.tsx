@@ -4,6 +4,7 @@ import { AppLayout } from './AppLayout';
 import { PreviewShell } from './PreviewShell';
 import { ProtectedRoute } from './ProtectedRoute';
 import { RouteErro } from './RouteErro';
+import { SoNaPortaDeEmpresa } from './SoNaPortaDeEmpresa';
 import { paths, raizDoModo } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
@@ -62,9 +63,10 @@ function IndiceRaiz() {
 
 /**
  * Guarda de MODO para `/empresa/*` (Task 9a, item 4) — cumpre a promessa de
- * `paths.ts`: "só alcançáveis pela porta de empresa". Quem chega aqui fora da
- * porta de empresa volta para a raiz do MODO REAL — não para `paths.gastos`
- * fixo, pelo mesmo motivo do item 3 (uma conta de trabalho não tem `/gastos`).
+ * `paths.ts`: "só alcançáveis pela porta de empresa". A regra em si mora em
+ * `SoNaPortaDeEmpresa` desde a revisão da T9b, porque `/cadastro-empresa`
+ * passou a precisar da MESMA (achado B-I2a) e duas cópias da mesma decisão de
+ * modo é exatamente como uma delas fica para trás.
  *
  * Mensagem/navegação, não segurança: quem barra de verdade é o RLS do banco
  * (mesma ressalva de `podeEntrar`, `lib/modo.ts`).
@@ -76,9 +78,11 @@ function IndiceRaiz() {
  * rodam sem `VITE_MODO=empresa` (o caso comum: projeto `visual`).
  */
 function RequerModoEmpresa() {
-  const modo = useModo();
-  if (modo !== 'empresa') return <Navigate to={raizDoModo(modo)} replace />;
-  return <AppShellEmpresa />;
+  return (
+    <SoNaPortaDeEmpresa>
+      <AppShellEmpresa />
+    </SoNaPortaDeEmpresa>
+  );
 }
 
 /**
@@ -100,7 +104,22 @@ export const router = createBrowserRouter([
   // SEMPRE uma conta `tipo_conta: 'trabalho'`, então o destino pós-cadastro é
   // fixo em `/empresa` independente de qual hostname serviu a página — ver o
   // cabeçalho de `CadastroEmpresaPage`.
-  { path: paths.cadastroEmpresa, element: <CadastroEmpresaPage /> },
+  //
+  // FILTRO DE MODO (achado B-I2a da revisão da T9b): ao contrário de `/login`
+  // — que existe nas duas portas e só TROCA de componente —, esta rota não tem
+  // contrapartida pessoal nenhuma. Servida em `gastoss-pi.vercel.app` ela
+  // criava conta `trabalho` a partir da porta PESSOAL, e a marca de handoff
+  // (`volt.onboarding`) nascia presa à origem errada: o cadastro terminava,
+  // a pessoa confirmava o e-mail, e a marca ficava num `localStorage` que a
+  // porta de empresa nunca lê.
+  {
+    path: paths.cadastroEmpresa,
+    element: (
+      <SoNaPortaDeEmpresa>
+        <CadastroEmpresaPage />
+      </SoNaPortaDeEmpresa>
+    ),
+  },
   // Preview de DEV: a Recepção (login/cadastro da empresa), sem auth/realtime.
   // Igual às outras rotas `/__preview/*`: `useModo()` resolve 'pessoal' em
   // `localhost` salvo `VITE_MODO=empresa` (achado da T9a) — por isso estas

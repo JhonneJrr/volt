@@ -97,3 +97,109 @@ test('/empresa/pessoas responde (não redireciona) quando VITE_MODO=empresa', as
   await expect(page).toHaveURL(/\/empresa\/pessoas$/);
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
 });
+
+// ── T9b, rodada de correção: a FIAÇÃO da Recepção (achado T-I1) ────────────
+//
+// Os 25 testes de `recepcao.spec.ts` visitam só `/__preview/empresa-login` e
+// `/__preview/empresa-cadastro`, que montam os componentes DIRETO (ver
+// `router.tsx`) — sem passar pelo `LoginPorModo`. O Goal declarado da T9b
+// ("abrir `volt-empresa.vercel.app` mostra uma recepção de empresa") ficava
+// inteiramente fora da rede: medido na revisão, trocar `<LoginPorModo />` de
+// volta por `<LoginPage />` deixava a suíte INTEIRA verde, porque o único
+// teste que visitava `/login` aqui (o primeiro deste arquivo) pede
+// E-mail/Senha/"Entrar" — e o login pessoal satisfaz os três.
+
+test('/login na porta de empresa mostra a Recepção, não o login pessoal', async ({ page }) => {
+  await page.goto('/login');
+
+  await expect(page.locator('[data-recepcao]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  // A âncora que MATA o revert da fiação: o login pessoal tem o tablist
+  // "Entrar × Criar conta" (`LoginPage.tsx`), a Recepção não tem nenhum.
+  // Sem esta linha o teste passaria com `<LoginPage />` no lugar.
+  await expect(page.getByRole('tablist')).toHaveCount(0);
+});
+
+test('o link "Cadastrar minha empresa" leva a /cadastro-empresa, que também é da Recepção', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'Cadastrar minha empresa' }).click();
+
+  await expect(page).toHaveURL(/\/cadastro-empresa$/);
+  await expect(page.locator('[data-recepcao]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'A empresa' })).toBeVisible();
+});
+
+// ── T9b, rodada de correção: a mensagem de PORTA ERRADA (achado C1) ────────
+//
+// O Crítico da revisão. `PortaErrada` (`ProtectedRoute.tsx`) navega para
+// `/login` com a explicação em `location.state` e dispara o `signOut`. O
+// `LoginPage` pessoal lê esse state, renderiza, e abre exceção na guarda de
+// sessão (senão a sessão ainda em cache manda a pessoa de volta ANTES de a
+// mensagem aparecer). A `LoginEmpresaPage` nasceu sem as duas metades — e as
+// 5 asserções que existiam dessa mensagem estavam TODAS no projeto `visual`,
+// ou seja, na porta pessoal. Esta é a contrapartida que faltava.
+
+test('conta pessoal expulsa da porta de empresa LÊ o porquê, em vez de voltar a um formulário mudo', async ({
+  page,
+}) => {
+  await injetarSessaoFake(page, 'pessoal-na-porta-errada');
+  await interceptarPerfilAcesso(page, { tipoConta: 'pessoal' });
+  // O `signOut` disparado por `PortaErrada` não pode ir para a rede real — e o
+  // atraso é DELIBERADO, não enfeite: `useSair` só limpa o cache do React
+  // Query no `onSuccess`, então enquanto o logout não volta a sessão continua
+  // (momentaneamente) preenchida. É exatamente a janela em que a guarda de
+  // sessão desta tela mandaria a pessoa de volta para `/empresa` — o ricochete
+  // do C1. Com a resposta instantânea a janela fecha antes de a tela montar, e
+  // a mutação "tirar `&& !mensagemPorta`" sobrevive: medido.
+  await page.route('**/auth/v1/logout*', async (rota) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return rota.fulfill({ status: 204, body: '' });
+  });
+
+  await page.goto('/empresa');
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('alert')).toContainText(/Esta conta é pessoal/i);
+  // E a tela é mesmo a Recepção — não o login pessoal servido por engano.
+  await expect(page.locator('[data-recepcao]')).toBeVisible();
+});
+
+// ── T9b, rodada de correção: o beco sem saída do admin master (B-I2b) ──────
+//
+// As DUAS populações que caem em "sem empresa" precisam de teste, senão a
+// distinção evapora na próxima refatoração: quem tem zero espaços ganha saída,
+// quem tem espaço pessoal na lista continua sem botão de propósito (a empresa
+// dele existe, com o CNPJ já tomado — abrir outra não devolve acesso a nada).
+
+test('conta de trabalho com ZERO espaços vê a saída para terminar o cadastro da empresa', async ({
+  page,
+}) => {
+  await injetarSessaoFake(page, 'admin-sem-empresa-nenhuma');
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', []);
+
+  await page.goto('/empresa');
+
+  await expect(page.getByText('Falta criar sua empresa')).toBeVisible();
+  const botao = page.getByRole('button', { name: 'Continuar o cadastro' });
+  await expect(botao).toBeVisible();
+
+  // O botão LEVA a algum lugar — sem esta parte, um rótulo bonito preso a um
+  // `onClick` vazio passaria igual.
+  await botao.click();
+  await expect(page).toHaveURL(/\/onboarding\?caminho=criar-empresa$/);
+});
+
+test('conta de trabalho COM espaço pessoal, mas sem empresa, continua SEM botão', async ({ page }) => {
+  const uid = 'admin-removido-da-empresa';
+  await injetarSessaoFake(page, uid);
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: uid, nome: 'Pessoal', pessoal: true }]);
+
+  await page.goto('/empresa');
+
+  await expect(page.getByText('Sem empresa vinculada')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continuar o cadastro' })).toHaveCount(0);
+});

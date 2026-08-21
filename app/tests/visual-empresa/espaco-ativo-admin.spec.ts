@@ -109,9 +109,17 @@ test('sem NENHUM espaço de empresa: estado de erro com texto próprio, não um 
   let chamouCriarFuncionario = false;
   await prepararRede(page);
   await injetarSessaoFake(page, UID);
-  // Zero espaços não-pessoais — o caso real de um admin removido do próprio
-  // espaço (0029, "HONESTIDADE SOBRE O ALCANCE": remover funcionário zera o
-  // vínculo, inclusive do dono, se ele tiver sido removido por outro meio).
+  // Zero espaços — NENHUM, nem o pessoal. Desde a rodada de correção da T9b
+  // (achado B-I2b) essa entrada exata deixou de ser o "admin removido do
+  // próprio espaço" e passou a ser o ADMIN MASTER que se cadastrou pela
+  // Recepção e perdeu o handoff: conta 'trabalho' nasce sem espaço pessoal
+  // (0026), então zero espaços é a assinatura dela. O caso do admin removido
+  // tem o espaço pessoal na lista e continua caindo em `EstadoSemEmpresa` —
+  // provado em `porta-empresa.spec.ts`, nos dois sentidos.
+  //
+  // O que este teste continua medindo, e é o motivo dele existir: o estado tem
+  // TEXTO PRÓPRIO em vez de um 403 do servidor, a Edge Function não é chamada
+  // com o espaço errado, e a navegação lateral não fica de pé.
   await interceptarRest(page, 'espacos', []);
   await page.route('**/functions/v1/criar-funcionario', (rota) => {
     chamouCriarFuncionario = true;
@@ -120,7 +128,7 @@ test('sem NENHUM espaço de empresa: estado de erro com texto próprio, não um 
 
   await page.goto('/empresa/pessoas');
 
-  await expect(page.getByRole('alert')).toContainText(/não está vinculada a nenhuma empresa/i);
+  await expect(page.getByRole('alert')).toContainText(/a empresa ainda não foi criada/i);
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toHaveCount(0);
   expect(chamouCriarFuncionario, 'não deveria ter ido à Edge Function sem espaço nenhum').toBe(false);
   // M3 da revisão: nesse estado a navegação lateral não fica de pé com 7

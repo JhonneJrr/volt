@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Input } from '../../../components/ui';
 import { useEntrarComEmail, useModo, useSessao } from '../../../lib/hooks';
 import { paths, raizDoModo } from '../../../routes/paths';
@@ -23,11 +23,14 @@ import { PainelRecepcao } from '../components/PainelRecepcao';
  * fase só, ver `docs/.../texto-que-promete-o-que-nao-existe`). Construir um
  * fluxo de recuperação de senha de verdade é trabalho de outra task — aqui o
  * caminho para quem esqueceu a senha é o mesmo que o painel já promete no
- * rodapé: falar com o administrador. Ver o relatório da T9b para os detalhes.
+ * rodapé: falar com o administrador. Ver
+ * `.superpowers/sdd/2026-08-15-empresa2a-portas-e-provisionamento/task-9b-revisao.md`
+ * para os detalhes.
  */
 export function LoginEmpresaPage() {
   const { data: sessao, isLoading: carregandoSessao } = useSessao();
   const navigate = useNavigate();
+  const location = useLocation();
   const modo = useModo();
   const destino = raizDoModo(modo);
 
@@ -35,9 +38,29 @@ export function LoginEmpresaPage() {
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState<string | null>(null);
 
+  // A porta errada (Task 8, `routes/ProtectedRoute.tsx`): quem chega aqui
+  // expulso da porta errada traz a explicação no `state` da navegação, não em
+  // query string — some assim que a pessoa navega para outro lugar (o próximo
+  // `navigate`/link não carrega este `state` adiante). Mesmo mecanismo do
+  // `LoginPage` pessoal; ele existe nas DUAS portas porque `PortaErrada`
+  // manda todo mundo para `/login`, e `/login` é a MESMA rota nos dois
+  // hostnames (`LoginPorModo`, `routes/router.tsx`).
+  const mensagemPorta = (location.state as { mensagem?: string } | null)?.mensagem ?? null;
+
   const entrar = useEntrarComEmail();
 
-  if (!carregandoSessao && sessao) return <Navigate to={destino} replace />;
+  // Já autenticado (ou acabou de logar): sai da tela pública de login.
+  //
+  // EXCETO com `mensagemPorta`: a porta errada (Task 8) navega para cá ANTES
+  // de o `signOut` (assíncrono) terminar de limpar a sessão — de propósito,
+  // ver o cabeçalho de `PortaErrada` em `ProtectedRoute.tsx`. Sem esta
+  // exceção, `sessao` ainda estaria (momentaneamente) preenchida quando esta
+  // tela monta, e esta guarda mandaria de volta para `/empresa` NUMA SEGUNDA
+  // navegação sem `state` — onde a porta expulsa de novo, e o ping-pong
+  // recomeça, sem a pessoa nunca ler o porquê. Foi o achado C1 da revisão da
+  // T9b: esta tela nasceu sem as duas metades (ler o `state` e abrir esta
+  // exceção) que o `LoginPage` já tinha.
+  if (!carregandoSessao && sessao && !mensagemPorta) return <Navigate to={destino} replace />;
 
   async function aoEnviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -69,6 +92,15 @@ export function LoginEmpresaPage() {
               Use o e-mail que a sua empresa cadastrou.
             </p>
           </div>
+
+          {mensagemPorta && (
+            <p
+              role="alert"
+              className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative"
+            >
+              {mensagemPorta}
+            </p>
+          )}
 
           <form onSubmit={aoEnviar} className="flex flex-col gap-4" noValidate>
             <Input

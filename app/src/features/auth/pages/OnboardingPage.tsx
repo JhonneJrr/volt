@@ -92,8 +92,18 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
  * (confirmação de e-mail pendente): ela chama `marcarOnboarding('criar-
  * empresa')` e deixa esta tela recolher CPF/nascimento/CNPJ de novo depois
  * que a pessoa confirma o e-mail e entra — mesma mecânica que já existia,
- * agora com um único emissor em vez de um menu público. Ver o relatório da
- * T9b para a decisão completa.
+ * agora com um único emissor em vez de um menu público. Ver
+ * `.superpowers/sdd/2026-08-15-empresa2a-portas-e-provisionamento/task-9b-revisao.md`
+ * para a decisão completa.
+ *
+ * Desde a rodada de correção da T9b há um SEGUNDO emissor desta URL, e ele
+ * existe porque a marca do handoff pode se perder (vale 24h, é presa à origem,
+ * e o link de confirmação de e-mail aterrissa sempre na porta pessoal): o botão
+ * "Continuar o cadastro" de `EstadoEmpresaPorCriar`
+ * (`features/empresa/AppShellEmpresa.tsx`), a saída do admin master que chegou
+ * em `/empresa/*` sem empresa nenhuma. É a MESMA tela e o MESMO ramo, de
+ * propósito — um terceiro formulário de criar empresa seria a terceira cópia
+ * das mesmas validações de CNPJ.
  *
  * ── Estética ───────────────────────────────────────────────────────────────
  * Mesma casca da `LoginPage` (canvas com blobs + uma boia de vidro): é
@@ -123,8 +133,11 @@ export function OnboardingPage() {
   const destino = raizDoModo(modo);
 
   // Fixo no que veio na URL ao montar — não é mais alterável por clique (ver o
-  // cabeçalho acima). `useState` com inicializador preguiçoso continua sendo o
-  // jeito certo de fixar isso UMA vez por montagem, mesmo sem `setCaminho`.
+  // cabeçalho acima). O valor inicial do `useState` é lido UMA vez por
+  // montagem: a expressão abaixo é reavaliada a cada render (não é
+  // inicializador preguiçoso — para isso seria `useState(() => …)`), mas o
+  // React descarta o resultado depois do primeiro. Barato o bastante para não
+  // valer a closure; o que importa aqui é que `caminho` não muda depois.
   const doParam = params.get('caminho');
   const [caminho] = useState<CaminhoCadastro>(ehCaminho(doParam) ? doParam : 'pessoal');
   const [campos, setCampos] = useState<CamposOnboarding>(CAMPOS_VAZIOS);

@@ -1,5 +1,5 @@
 import { Suspense, useEffect } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, BarChart3,
   Building2, CloudOff, MessageSquare, PieChart, Users,
@@ -7,7 +7,9 @@ import {
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
+import { usePerfilAcesso } from '../../lib/hooks';
 import { Button } from '../../components/ui';
+import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
 /**
  * Casca do Volt Empresa — desktop primeiro (spec D10).
@@ -58,7 +60,14 @@ function EstadoDaSecao({
   Icone: typeof Building2;
   titulo: string;
   children: string;
-  acao?: { rotulo: string; aoClicar: () => void };
+  /**
+   * `variante`/`tamanho` existem por causa de UMA distinção real, não por
+   * configurabilidade: em `EstadoErroEspaco` o botão é uma SEGUNDA chance
+   * ("Tentar de novo") e deve ser discreto; em `EstadoEmpresaPorCriar` ele é a
+   * única porta do cômodo, e a tela inteira existe para ser clicada. O padrão
+   * continua sendo o discreto — quem quiser o primário pede.
+   */
+  acao?: { rotulo: string; aoClicar: () => void; variante?: ButtonVariant; tamanho?: ButtonSize };
 }) {
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-6">
@@ -74,7 +83,12 @@ function EstadoDaSecao({
           <p className="mt-1 text-sm text-text-secondary">{children}</p>
         </div>
         {acao && (
-          <Button type="button" size="sm" variant="secondary" onClick={acao.aoClicar}>
+          <Button
+            type="button"
+            size={acao.tamanho ?? 'sm'}
+            variant={acao.variante ?? 'secondary'}
+            onClick={acao.aoClicar}
+          >
             {acao.rotulo}
           </Button>
         )}
@@ -88,16 +102,88 @@ function EstadoDaSecao({
  * membro de espaço nenhum não-pessoal — em vez de deixar `PessoasPage` mandar
  * o espaço PESSOAL para a Edge Function e voltar um 403 que acusa o admin de
  * "não ser dono daquele espaço" (achado da auditoria 2026-08-19, Grupo 4).
- * Estado real hoje: um admin recém-removido do próprio espaço pela função
- * "remover funcionário" (0029, "HONESTIDADE SOBRE O ALCANCE") fica com zero
- * vínculos e cai aqui. Sem botão de ação: não há nada que ESTA pessoa possa
- * clicar para resolver — o mecanismo real é outra pessoa dar acesso a ela.
+ *
+ * QUEM CAI AQUI, hoje, com espaço pessoal AINDA na lista: alguém que entrou
+ * pela porta pessoal, abriu uma empresa (e foi promovido a 'trabalho' pela
+ * 0033) e depois foi removido dela pela função "remover funcionário" (0029,
+ * "HONESTIDADE SOBRE O ALCANCE"). Sem botão de ação, e isso é decisão: a
+ * empresa dessa pessoa EXISTE, com o CNPJ já tomado no índice único — abrir
+ * outra não devolveria o acesso a nada, só fragmentaria o caixa dela. O
+ * mecanismo real é mesmo outra pessoa dar acesso de volta.
+ *
+ * Quem cai aqui com ZERO espaços é outra população, e ganha saída — ver
+ * `EstadoEmpresaPorCriar` logo abaixo.
  */
 function EstadoSemEmpresa() {
   return (
     <EstadoDaSecao Icone={Building2} titulo="Sem empresa vinculada">
       Sua conta não está vinculada a nenhuma empresa no momento. Fale com quem administra o
       espaço para receber acesso de novo.
+    </EstadoDaSecao>
+  );
+}
+
+/**
+ * O BECO SEM SAÍDA DO ADMIN MASTER (achado B-I2b da revisão da T9b).
+ *
+ * ── O encadeamento que fecha a saída ────────────────────────────────────────
+ * A Recepção (`CadastroEmpresaPage`) faz `signUp` com `tipo_conta: 'trabalho'`
+ * e, quando a confirmação de e-mail está ativa (o caso de produção), não tem
+ * `auth.uid()` para criar a empresa na hora: ela grava a marca
+ * `volt.onboarding` e manda confirmar o e-mail. Só que a marca vale 24h e é
+ * presa à ORIGEM que a gravou, e o link de confirmação do Supabase aterrissa
+ * SEMPRE em `gastoss-pi.vercel.app` (`DEPLOY.md`: o Site URL é fixo, e
+ * `useAuth.ts` não passa `emailRedirectTo`). Confirmar no celular, deixar
+ * passar um dia, ou simplesmente clicar no link e voltar pela outra porta já
+ * basta para a marca não ser lida. Conta 'trabalho' não tem espaço pessoal
+ * (0026), então a porta pessoal a expulsa — e ela chega aqui.
+ *
+ * Antes da T9b isso não existia: quem perdia a marca continuava conta
+ * 'pessoal', entrava normalmente e abria a empresa por Ajustes
+ * (`CriarEmpresaDialog`) — que é casca PESSOAL, inalcançável para ela agora.
+ *
+ * ── Por que a saída é um LINK para o onboarding, e não um formulário novo ───
+ * Já existem dois caminhos de criação de empresa nesta base
+ * (`OnboardingPage` no ramo 'criar-empresa' e `CriarEmpresaDialog` em
+ * Ajustes), e ambos terminam na MESMA RPC `criar_espaco_empresa` (0029). Um
+ * terceiro formulário aqui seria uma terceira cópia das mesmas validações de
+ * CNPJ para divergir depois. E entre os dois existentes, o onboarding é o
+ * único correto para esta pessoa: além da empresa ela ainda não tem CPF nem
+ * nome gravados (o passo 2 da Recepção coletou os dois, mas sem sessão nada
+ * foi enviado — só o `signUp` saiu). `OnboardingPage?caminho=criar-empresa` é
+ * literalmente a tela que o handoff perdido apontava; este botão só reabre a
+ * porta dela à mão.
+ *
+ * ── Por que só para conta 'trabalho' com ZERO espaços ───────────────────────
+ * É a assinatura de uma conta NASCIDA 'trabalho' (0026 não semeia espaço
+ * pessoal para ela) que não é membro de empresa nenhuma. Quem tem o espaço
+ * pessoal na lista chegou pela porta pessoal e cai no `EstadoSemEmpresa`
+ * acima, sem botão, de propósito.
+ *
+ * ⚠️ O que esta condição AINDA pega junto: um funcionário criado por
+ * `criar-funcionario` (também nasce 'trabalho', também sem espaço pessoal) e
+ * depois removido da empresa. Para ele, "abrir sua empresa" não é a
+ * recuperação certa — mas a RPC aceita, então o clique não mente nem quebra:
+ * ele ganharia um espaço próprio em vez do acesso de volta. Distinguir os dois
+ * exigiria um sinal que o cliente não tem hoje (a conta nunca guarda "por qual
+ * porta nasci"); fica registrado aqui em vez de ser resolvido por chute.
+ */
+function EstadoEmpresaPorCriar({ aoContinuar }: { aoContinuar: () => void }) {
+  return (
+    <EstadoDaSecao
+      Icone={Building2}
+      titulo="Falta criar sua empresa"
+      // Primário e `lg` (48px, acima do piso de 44px desta fase): aqui o botão
+      // não é uma segunda chance, é a única coisa a fazer na tela.
+      //
+      // O rótulo NÃO é "Criar empresa" de propósito: o clique abre o
+      // formulário, quem cria é o botão de lá. Prometer no rótulo o que o
+      // clique não faz é o defeito reincidente deste projeto (ver
+      // `texto-que-promete-o-que-nao-existe`).
+      acao={{ rotulo: 'Continuar o cadastro', aoClicar: aoContinuar, variante: 'primary', tamanho: 'lg' }}
+    >
+      Sua conta de administrador está pronta, mas a empresa ainda não foi criada. Continue o
+      cadastro com o CNPJ e seus dados.
     </EstadoDaSecao>
   );
 }
@@ -131,7 +217,15 @@ function EstadoErroEspaco({ aoTentarDeNovo }: { aoTentarDeNovo: () => void }) {
 
 export function AppShellEmpresa() {
   const { espacoId, setEspacoId } = useEspacoAtivo();
+  const navigate = useNavigate();
   const { data: espacos, isLoading: carregandoEspacos, isError: erroEspacos, refetch: refazerEspacos } = useEspacos();
+  // Só serve para escolher ENTRE os dois estados de "sem empresa" (ver
+  // `EstadoEmpresaPorCriar`). Não custa consulta nova: o `ProtectedRoute` já
+  // leu `perfis` antes de esta casca montar, e o React Query compartilha o
+  // cache pela `queryKey`. Nas rotas `/__preview/empresa*` (sem sessão) o hook
+  // fica `enabled: false` e `tipoConta` nunca vira 'trabalho' — o ramo
+  // `semSessao` abaixo já sai antes disso, de qualquer forma.
+  const { data: perfilAcesso } = usePerfilAcesso();
 
   // O espaço ativo desta casca é SEMPRE o de EMPRESA — nunca o default pessoal
   // do provider (`espacoAtivo.tsx`, `espacoId = valido ? escolhido : usuarioId`).
@@ -176,12 +270,25 @@ export function AppShellEmpresa() {
   // erro — um refetch falho com dado bom em cache cai direto no ramo do
   // `Outlet`, como se o erro não tivesse acontecido (que é a verdade: a
   // TELA continua correta, só a atualização em segundo plano não chegou).
+  //
+  // O ramo "sem empresa" se parte em DOIS (achado B-I2b da revisão da T9b) —
+  // ver o cabeçalho de `EstadoEmpresaPorCriar` para a diferença entre as duas
+  // populações. `espacos?.length === 0` aqui é leitura CONFIRMADA: os ramos de
+  // carregando / sem sessão / erro sem dado bom já saíram acima.
+  const empresaPorCriar = perfilAcesso?.tipoConta === 'trabalho' && espacos?.length === 0;
+
   const conteudo = semSessao ? (
     <Outlet />
   ) : carregandoEspacos ? null : erroSemDadoBom ? (
     <EstadoErroEspaco aoTentarDeNovo={() => void refazerEspacos()} />
   ) : empresaDoUsuario === null ? (
-    <EstadoSemEmpresa />
+    empresaPorCriar ? (
+      <EstadoEmpresaPorCriar
+        aoContinuar={() => navigate(`${paths.onboarding}?caminho=criar-empresa`)}
+      />
+    ) : (
+      <EstadoSemEmpresa />
+    )
   ) : espacoId === empresaDoUsuario.id ? (
     <Outlet />
   ) : null; // efeito acima ainda vai corrigir `espacoId` — mais um render chega no ramo de cima.
