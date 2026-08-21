@@ -17,7 +17,7 @@
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
 import { temOverflowHorizontal } from '../visual/helpers/mock-rest';
-import { medirAlvosTocaveis, pontosRoubados, conteudoForaDaTela } from '../visual/helpers/piso';
+import { medirAlvosTocaveis, pontosRoubados, conteudoForaDaTela, SELETOR_INTERATIVO } from '../visual/helpers/piso';
 
 const RAIZ = '[data-recepcao]';
 const CNPJ_CRU = 'A1B2C3D4E5F668'; // alfanumérico válido (IN RFB 2.229/2024)
@@ -29,6 +29,18 @@ test.beforeEach(async ({ page }) => {
   // A linha que o brief original da T9 esqueceu. Todos os outros specs de
   // empresa a têm — custa nada e a casa já decidiu que é obrigatória.
   await page.route('**/rest/v1/**', (rota) => rota.fulfill({ status: 200, body: '[]' }));
+  // Achado T-I5: o cabeçalho deste arquivo promete "a rede morre aqui", mas
+  // `functions/v1` ficava de fora — cada teste que precisava dela registrava
+  // `espionarCnpj` à mão. Hoje não há vazamento (os 25 testes foram conferidos
+  // um a um), mas `.env.local` aponta para PRODUÇÃO e a `consultar-cnpj` está
+  // ACTIVE lá: o próximo teste que digitar um CNPJ e esquecer a mock consulta
+  // a Receita a partir do projeto de produção, e nada denuncia.
+  //
+  // Registrada AQUI, antes de tudo: o Playwright resolve rotas em LIFO, então
+  // `espionarCnpj` (registrada depois, dentro de cada teste) continua vencendo.
+  await page.route('**/functions/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+  );
 });
 
 /** Registra a mock do CNPJ e devolve os corpos que a tela mandou pelo fio. */
@@ -154,6 +166,30 @@ test('(E) todo controle é alcançável por Tab e mostra anel de foco de verdade
   const esperados = (await medirAlvosTocaveis(page, RAIZ)).filter((a) => a.temCaixa).length;
   expect(esperados, 'nada para tabular — a tela não renderizou').toBeGreaterThanOrEqual(4);
 
+  // O REPOUSO de cada controle, medido ANTES de qualquer Tab — é contra ele
+  // que o anel de foco é comparado lá embaixo (achado T-I4). Sem esta linha a
+  // asserção volta a aceitar a sombra que o botão primário já tem parado.
+  const comSombraPropria = await page.evaluate(
+    ({ raiz, seletor }) => {
+      const root = document.querySelector(raiz);
+      if (root === null) throw new Error(`raiz inexistente no DOM: ${raiz}`);
+      const alvos = Array.from(root.querySelectorAll(seletor));
+      let comSombra = 0;
+      for (const el of alvos) {
+        const sombra = getComputedStyle(el).boxShadow;
+        el.setAttribute('data-sombra-repouso', sombra);
+        if (sombra !== 'none') comSombra += 1;
+      }
+      return comSombra;
+    },
+    { raiz: RAIZ, seletor: SELETOR_INTERATIVO },
+  );
+  // Trava contra a medida virar inócua: se NENHUM controle tivesse sombra em
+  // repouso, o delta não estaria provando nada além do que o valor absoluto já
+  // provava. O botão primário tem (`shadow-accent-glow`) — é exatamente o caso
+  // que derrubava a versão antiga.
+  expect(comSombraPropria, 'nenhum controle tem sombra em repouso — o delta não está sendo exercitado').toBeGreaterThanOrEqual(1);
+
   const visitados = new Set<string>();
   await page.locator('body').press('Tab');
   for (let i = 0; i < esperados * 3; i += 1) {
@@ -164,7 +200,23 @@ test('(E) todo controle é alcançável por Tab e mostra anel de foco de verdade
         if (document.querySelector(raiz)?.contains(el) !== true) return { fora: true } as const;
         const s = getComputedStyle(el);
         const anelOutline = s.outlineStyle !== 'none' ? Number.parseFloat(s.outlineWidth) : 0;
-        const anelSombra = s.boxShadow !== 'none' && /\d/.test(s.boxShadow) ? 2 : 0;
+
+        // Achado T-I4: aqui havia
+        //   `s.boxShadow !== 'none' && /\d/.test(s.boxShadow) ? 2 : 0`
+        // — qualquer sombra com dígito contava como anel, SEM comparar o
+        // elemento focado com ele mesmo em repouso. E `<Button variant=
+        // "primary">` carrega `shadow-accent-glow` PARADO (`Button.tsx`).
+        // Medido em browser real, botão sem foco: `anelSombra` já valia 2, e
+        // apagar `focus-visible:outline-2` da base do `Button` mantinha esta
+        // categoria verde. Uma das quatro paradas do tour não era protegida
+        // por nada — o piso tinha um quarto de si mesmo inerte.
+        //
+        // A medida certa é o DELTA: a sombra do foco só conta se for
+        // diferente da que o elemento já tem parado. Comparar contra o próprio
+        // repouso é o que nenhum valor absoluto consegue fazer.
+        const repouso = el.getAttribute('data-sombra-repouso');
+        const anelSombra = s.boxShadow !== 'none' && s.boxShadow !== repouso ? 2 : 0;
+
         return {
           fora: false as const,
           chave: `${el.tagName}#${el.id}.${(el.textContent ?? '').trim().slice(0, 20)}`,
@@ -330,6 +382,22 @@ test('(G3) o que vai pelo fio: CNPJ cru na consulta e tipo_conta=trabalho no sig
   const corpo = corpoSignup as unknown as { data?: { tipo_conta?: string; nome?: string } };
   expect(corpo.data?.tipo_conta).toBe('trabalho');
   expect(corpo.data?.nome).toBe('Joana Torres');
+
+  // ── Achado T-I2: o HANDOFF era executado e não era asserido ───────────────
+  //
+  // Com `{user:null, session:null}` — que é o desfecho REAL em produção, onde
+  // a confirmação de e-mail está ativa — a execução chega em
+  // `marcarOnboarding('criar-empresa')` e no aviso. Nada disso era conferido.
+  //
+  // Por que importa mais do que parece: essa marca é a ÚNICA coisa que mantém
+  // o ramo `criar-empresa` do `OnboardingPage` alcançável. Sem ela, quem se
+  // cadastra pela Recepção confirma o e-mail, entra, e NUNCA é perguntado o
+  // CNPJ/CPF — a empresa jamais é criada, em silêncio, com a suíte verde.
+  await expect(page.getByRole('status')).toContainText(/confirmar/i);
+
+  const marca = await page.evaluate(() => localStorage.getItem('volt.onboarding'));
+  expect(marca, 'a marca de handoff não foi gravada').not.toBeNull();
+  expect(JSON.parse(marca as string) as { caminho: string }).toMatchObject({ caminho: 'criar-empresa' });
 });
 
 // ── (H) A trava da razão social — provada pelo teclado, não pelo atributo ───
@@ -439,4 +507,129 @@ test('piso do passo 2: alvo tocável e sem colisão, nas duas larguras', async (
     }
     expect(await pontosRoubados(page, RAIZ, 'controles'), `passo 2 @${largura}: colisão`).toEqual([]);
   }
+});
+
+// ── Rodada 2 da revisão da T9b — a rede dos consertos de a11y ───────────────
+//
+// Cada um destes prova um achado que estava NO AR. Sem eles, desfazer o
+// conserto não deixa nada vermelho — que foi exatamente como os seis chegaram
+// à produção.
+
+/** Leva a tela até o passo 2 pelo caminho feliz, com o CNPJ confirmado. */
+async function irAoPasso2(page: Page): Promise<void> {
+  await espionarCnpj(page, {
+    razao_social: RAZAO,
+    nome_sugerido: 'Torres Consultoria',
+    situacao: 'ativa',
+    fonte: 'brasilapi',
+  });
+  await page.goto('/__preview/empresa-cadastro', { waitUntil: 'networkidle' });
+  await page.getByLabel('CNPJ').pressSequentially(CNPJ_CRU);
+  await expect(page.getByLabel('Razão social')).toHaveValue(RAZAO);
+  await page.getByRole('button', { name: /continuar/i }).click();
+}
+
+test('(D-I1) a troca de passo leva o foco junto — nas duas direções', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await irAoPasso2(page);
+
+  // O foco estava no "Continuar", que acabou de ser DESMONTADO com a árvore do
+  // passo 1. Sem o conserto ele cai em `document.body` — silêncio no leitor de
+  // tela, e o próximo Tab recomeça do topo do documento.
+  await expect(page.getByRole('heading', { name: 'Você, o administrador' })).toBeFocused();
+
+  await page.getByRole('button', { name: /voltar/i }).click();
+  await expect(page.getByRole('heading', { name: 'A empresa' })).toBeFocused();
+});
+
+test('(D-I1) o passo atual é a descrição do título, para quem não vê a trilha do painel', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await irAoPasso2(page);
+
+  const titulo = page.getByRole('heading', { name: 'Você, o administrador' });
+  const idDescricao = await titulo.getAttribute('aria-describedby');
+  expect(idDescricao, 'o título não descreve em que passo a pessoa está').not.toBeNull();
+  await expect(page.locator(`#${idDescricao as string}`)).toHaveText('Passo 2 de 2');
+});
+
+test('(D-I4) o campo travado pela Receita AFUNDA — não fica mais claro que os editáveis', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await espionarCnpj(page, { razao_social: RAZAO, situacao: 'ativa', fonte: 'brasilapi' });
+  await page.goto('/__preview/empresa-cadastro', { waitUntil: 'networkidle' });
+  await page.getByLabel('CNPJ').pressSequentially(CNPJ_CRU);
+  await expect(page.getByLabel('Razão social')).toHaveValue(RAZAO);
+
+  // `getComputedStyle`, não classe: `cn()` não usa tailwind-merge, então quem
+  // vence é a ordem no CSS emitido. Comparar `className` aqui não provaria
+  // nada — foi assim que o campo travado acabou pintado de `bg-surface-strong`
+  // (branco a 74%), MAIS CLARO que os editáveis (55%) e idêntico ao `focus:`
+  // deles: o campo travado parecia o campo em foco.
+  const fundo = (rotulo: string) =>
+    page.getByLabel(rotulo).evaluate((el) => getComputedStyle(el).backgroundColor);
+
+  /** O canal mais claro da cor — `null` enquanto a cor não for legível. */
+  const canalMaisClaro = (cor: string): number | null => {
+    const canais = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(cor);
+    return canais === null ? null : Math.max(...canais.slice(1, 4).map(Number));
+  };
+
+  // A direção é o que importa: "preenchido pela fonte" tem de AFUNDAR. Um
+  // lavado escuro tem os três canais baixos; o das superfícies normais é
+  // branco (255).
+  //
+  // `expect.poll` e não uma leitura só: o `Input` tem
+  // `transition-[…,background-color]`, então medir logo depois de a razão
+  // social chegar pega a cor NO MEIO da animação — a primeira versão deste
+  // teste leu `rgba(172,173,180,0.12)`, que é exatamente um ponto entre o
+  // branco de partida e o lavado de chegada, e reprovou o código correto.
+  await expect
+    .poll(async () => canalMaisClaro(await fundo('Razão social')), {
+      message: 'o campo travado subiu em vez de afundar',
+    })
+    .toBeLessThan(128);
+
+  const travado = await fundo('Razão social');
+  const editavel = await fundo('Nome que aparece no app');
+  expect(travado, 'travado e editável pintados igual — o sinal sumiu').not.toBe(editavel);
+  expect(canalMaisClaro(editavel), 'o campo editável deveria ser claro').toBeGreaterThanOrEqual(200);
+});
+
+test('(D-I5) o sucesso da consulta do CNPJ é anunciado, não só pintado', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await espionarCnpj(page, { razao_social: RAZAO, situacao: 'ativa', fonte: 'brasilapi' });
+  await page.goto('/__preview/empresa-cadastro', { waitUntil: 'networkidle' });
+  await page.getByLabel('CNPJ').pressSequentially(CNPJ_CRU);
+
+  // A falha já tinha `role="status"` e o bloqueio já tinha `role="alert"`. O
+  // ACERTO não tinha nada — e é ele que trava um campo sem avisar.
+  const anuncio = page.getByRole('status');
+  await expect(anuncio).toContainText(/Encontrado na Receita/);
+  await expect(anuncio).toContainText(RAZAO);
+  await expect(anuncio).toContainText(/travado/i);
+});
+
+test('(D-I6) "Continuar" fica no tour de Tab mesmo sem poder avançar, e diz o que falta', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Ramo `nao-verificado`: a razão social chega VAZIA e é digitável. É o
+  // caminho provável em produção, e era ele que deixava o botão morto.
+  await espionarCnpj(page, { erro: 500 });
+  await page.goto('/__preview/empresa-cadastro', { waitUntil: 'networkidle' });
+  await page.getByLabel('CNPJ').pressSequentially(CNPJ_CRU);
+  await expect(page.getByRole('status')).toBeVisible();
+
+  const continuar = page.getByRole('button', { name: /continuar/i });
+  await expect(continuar, 'disabled tira o botão do tour de Tab').toBeEnabled();
+
+  await continuar.click();
+
+  // Não avançou — e, ao contrário do `disabled`, agora DIZ por quê e leva o
+  // foco até lá.
+  await expect(page.getByRole('heading', { name: 'A empresa' })).toBeVisible();
+  await expect(page.getByLabel('Razão social')).toBeFocused();
+  await expect(page.getByText(/Informe a razão social/i)).toBeVisible();
+
+  // E o caminho de saída funciona: preencher destrava o avanço.
+  await page.getByLabel('Razão social').fill('TORRES CONSULTORIA LTDA');
+  await continuar.click();
+  await expect(page.getByRole('heading', { name: 'Você, o administrador' })).toBeVisible();
 });
