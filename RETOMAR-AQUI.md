@@ -1,5 +1,86 @@
 # RETOMAR AQUI — Volt, modo empresa
 
+> ## ⏸️ PARADA em 2026-08-21 (bateria do dono). LEIA ESTA SEÇÃO PRIMEIRO — o resto do arquivo é de ANTES da revisão da T9b.
+
+## Onde exatamente parou
+
+**HEAD = `1543618`** (WIP, parcial). **`4e60e31` está PUSHADO e NO AR**, deploy
+confirmado baixando o bundle (`index-DBhBhGAh.js`).
+
+### ✅ Fechado e publicado hoje
+
+A **T9b passou por revisão em 3 lentes** (comportamento · testes · design/a11y,
+todas em opus) — e a revisão rodou **depois** de o código já estar em produção,
+porque a T9b tinha sido pushada antes. Resultado: **1 Crítico + 11 Importantes**,
+consolidados em `.superpowers/sdd/2026-08-15-empresa2a-portas-e-provisionamento/task-9b-revisao.md`
+(git-ignored, mas é o contrato da rodada 2 — **leia antes de continuar**).
+
+Rodada 1 (`4e60e31`, no ar): **C1** (porta errada devolvia formulário mudo +
+ricochete), **B-I2a** (`/cadastro-empresa` servida na porta pessoal),
+**B-I2b** (beco sem saída do admin master), **M7** (comentários citando um
+relatório que não existe). Mais **9 testes novos** e **5 provas por mutação**.
+Suíte: **628 passed / 2 skipped / 630**.
+
+### 🔄 Rodada 2 — PARCIAL, é aqui que se retoma
+
+Feito em `1543618`: **D-I2 parcial** (a `FaixaRecepcaoCompacta`, o painel
+comprimido para o celular — ligada **só na `LoginEmpresaPage`**), **D-I3**
+(contraste do rodapé, `.42` → `.62`), e o `<aside>` → `<div>`.
+
+**Falta, em ordem:**
+
+1. **Ligar a `FaixaRecepcaoCompacta` na `CadastroEmpresaPage`** (`:279`, junto
+   do `<PainelRecepcao variante="cadastro" passoAtivo={passo} />`). É uma linha
+   mais o import.
+2. **D-I1 — o foco não se move do passo 1 para o passo 2** (`:176-179` e `:484`).
+   O botão que tinha o foco é desmontado e o foco cai em `document.body`:
+   silêncio total no leitor de tela, e o Tab recomeça do topo. Plano acordado:
+   `h1` com `tabIndex={-1}` recebendo foco no `useEffect([passo])`, mais uma
+   linha "Passo N de 2" **visível no celular e `lg:sr-only` no desktop** (lá o
+   painel já mostra a trilha) — um elemento, um trabalho, correto nos dois
+   tamanhos.
+3. **D-I4 — a trava da razão social** (`:343`). `bg-surface-strong` colide com o
+   `bg-surface` da base do `Input` e **`cn()` não mescla**: o campo travado fica
+   *mais claro* que os editáveis e idêntico ao `focus:` deles. O mockup manda
+   `#f5f6fa`, mais **escuro**. Provar por `getComputedStyle`, não por classe.
+4. **D-I5 — o sucesso do CNPJ é mudo** (`:308-312`): a falha tem `role="status"`,
+   o bloqueio tem `role="alert"`, o sucesso não tem nada.
+5. **D-I6 — "Continuar" nasce `disabled`** (`:356`) no ramo `nao-verificado`, que
+   é o caminho provável em produção — e `disabled` sai do tour de Tab.
+6. **T-I2** — o handoff pós-signup (`marcarOnboarding('criar-empresa')`, `:264`)
+   é executado e **não é asserido** em `recepcao.spec.ts` (G3). Apagar essa linha
+   deixa a suíte verde e a empresa nunca é criada, em silêncio. **Mutação obrigatória.**
+7. **T-I4** — a asserção de anel de foco (`recepcao.spec.ts:167`) é **inerte para
+   o botão primário**: aceita qualquer `box-shadow` com dígito, e o `Button`
+   primary tem `shadow-accent-glow` em repouso. Medir o **delta**. **Mutação obrigatória.**
+8. **T-I5** — `**/functions/v1/**` fora da rede de contenção do `beforeEach`.
+9. Menores: **M8** (o aviso que NÃO bloqueia é pintado com tokens `negative`),
+   **M7** em `CadastroEmpresaPage.tsx:79`, e os de fidelidade ao mockup.
+
+### ⚠️ Quatro agentes caíram por erro de API nesta fase
+
+Sempre `ECONNRESET`/`Connection closed mid-response`, sempre no meio do
+trabalho. **Dois deles perderam o relatório; um perdeu tudo.** Se for despachar
+implementador, mande **commitar em etapas**, não segurar tudo para o fim.
+
+### ⭐ A lição de mutação desta rodada, que vale mais que o conserto
+
+A primeira versão do teste do Crítico **não matou o mutante**: com o logout
+respondendo instantaneamente, a janela do ricochete fecha antes de a tela
+montar. Só **atrasando a resposta do logout em 1,5 s** o mutante morreu. Está
+escrito dentro do teste — **não remova o atraso achando que é lentidão à toa.**
+Regra geral: se a mutação não matar, a primeira hipótese não é "mutante
+equivalente", é "meu teste não alcança o mecanismo".
+
+### Pendente do dono (ele já pode testar)
+
+`gastoss-pi.vercel.app` e `volt-empresa.vercel.app` estão no ar com tudo da
+rodada 1. **No celular a porta de empresa ainda vai parecer genérica no
+cadastro** (a faixa só foi ligada no login) — é o item 1 acima.
+
+---
+
+
 > Escrito em **2026-08-21**, antes de um `/clear`. Leia isto, depois
 > `docs/ROADMAP-EMPRESA.md` (a seção "PLANO ACORDADO" no topo).
 > **Meta: app funcional até 25/08.**
