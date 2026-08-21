@@ -4,6 +4,68 @@
 > `docs/ROADMAP-EMPRESA.md` (a seção "PLANO ACORDADO" no topo).
 > **Meta: app funcional até 25/08.**
 
+## ✅ T9b COMMITADA (`a418772`) — mas SEM RELATÓRIO, e isso muda a revisão
+
+O agente **caiu duas vezes por erro de API** (`Connection closed mid-response`)
+— nas duas, **depois** de commitar. O código está salvo; o
+`task-9b-report.md` **não existe**.
+
+**Consequência para quem revisar:** não há relatório do implementador para
+confrontar. **A mensagem de commit de `a418772` é excepcionalmente completa** e
+faz esse papel — ela documenta as decisões de desenho. Aponte o revisor para o
+**diff + a mensagem de commit**, e diga explicitamente que o relatório não
+existe por queda de API, para ele não tratar a ausência como omissão.
+
+**Três coisas que eu ia cobrar no relatório e que a revisão deve verificar:**
+
+1. **`app/src/features/auth/erroAuth.ts`** — nasceu sem estar no brief. Extração
+   legítima de algo que já existia espalhado, ou escopo inventado?
+2. **A remoção do garfo** — quais testes foram reescritos e quais removidos.
+   Teste apagado sem justificativa é achado. O commit diz que o ramo
+   `criar-empresa` do `OnboardingPage` **ficou**, fechado ao público (alcançável
+   só pela marca que o `CadastroEmpresaPage` grava quando o signup volta sem
+   sessão) — **confirmar que está mesmo fechado.**
+3. **Quais das nove categorias de piso (A–I)** os testes cobrem. O dono cortou o
+   piso completo para ganhar tempo, então o que ficou de fora é decisão
+   registrada, não falha — mas precisa estar escrito.
+
+**Pacote da revisão:** `scripts/review-package <plano-2A> 61b32aa a418772`
+
+## 📌 PRIMEIRA COISA AO VOLTAR DO `/clear` — o dono vai trazer a lista de abas
+
+Ele avisou em 2026-08-21, logo antes de limpar o contexto:
+
+> *"vou dar o clear e te passar a lista das abas para fazermos um brainstorm"*
+
+**Então:** quando ele mandar a lista, **invocar `superpowers:brainstorming`**
+(é a regra do `CLAUDE.md` para ideia ainda aberta) e terminar num spec em
+`docs/superpowers/specs/`. Não sair codando.
+
+### As três perguntas por aba — a segunda é a que decide tudo
+
+1. **O que ela mostra** (ex.: "contas a pagar do mês, agrupadas por fornecedor")
+2. **Quem pode ver** — todo mundo? só um cargo? só o setor da pessoa?
+3. **De onde vem o dado** — tabela que já existe, ou tabela nova?
+
+👉 **A nº 2 decide se a aba pode ser construída AGORA ou precisa esperar.** O
+motor de permissão (setores/cargos) só fica pronto nas Tasks 4–6. Aba que
+depende de cargo, construída antes, é construída duas vezes.
+
+### O paralelo foi discutido e tem uma regra
+
+Ele perguntou se dá para construir as abas em paralelo com a hierarquia.
+**Dá — com worktree isolado por frente — mas com uma regra:**
+
+- O trabalho paralelo entrega **módulos fechados** (página + service + hooks +
+  testes) e **NÃO encosta na fiação**: `router.tsx`, `paths.ts`,
+  `AppShellEmpresa.tsx`. Eu ligo tudo no fim, numa passada só.
+- **O custo do paralelo não é construir, é juntar.** Com 4 dias, no máximo
+  **2 ou 3 frentes** — mais que isso e o dia 25 vira dia de merge, não de app
+  funcionando.
+- Migrations não paralelizam: numeração sequencial e aplicação serializada.
+
+---
+
 ## O estado em uma tela
 
 **Em produção** (`gastoss-pi.vercel.app` pessoal · `volt-empresa.vercel.app` empresa):
