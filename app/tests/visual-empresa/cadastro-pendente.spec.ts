@@ -327,7 +327,11 @@ test('a RPC recusando: mostra a mensagem do erro E o botão — não um beco sem
   // A mensagem do banco, inteira. "Continue o cadastro" sozinho faria a pessoa
   // repetir o mesmo caminho e bater no mesmo muro.
   await expect(alerta).toContainText(MSG);
-  await expect(alerta).toContainText(/Não deu para criar sua empresa/i);
+  // Par POSITIVO, com o MESMO seletor, dos `toHaveCount(0)` dos três testes de
+  // falha fechado: lá este título NÃO existe porque nada foi tentado; aqui ele
+  // existe porque a tentativa falhou. Sem este par, aquelas asserções passariam
+  // por vacuidade se o título fosse renomeado.
+  await expect(page.getByText(/Não deu para criar sua empresa/i)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continuar o cadastro' })).toBeVisible();
 
   // E não fica insistindo: uma tentativa em laço bateria no teto de contas da
