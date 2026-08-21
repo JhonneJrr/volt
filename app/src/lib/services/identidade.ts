@@ -12,6 +12,7 @@
  */
 
 import { supabase } from '../supabase';
+import { marcarPrimeiraPessoa } from '../primeiraPessoa';
 import type { DadosEmpresaPendente } from '../cadastroEmpresa';
 import type { UUID } from '../../types';
 
@@ -85,10 +86,18 @@ export async function salvarNome(usuarioId: UUID, nome: string): Promise<void> {
 export async function concluirCadastroEmpresa(
   usuarioId: UUID,
   dados: DadosEmpresaPendente,
-): Promise<void> {
+): Promise<UUID> {
   await salvarNome(usuarioId, dados.nome);
   await definirCpf(dados.cpf, dados.nascimento || null);
-  await criarEspacoEmpresa(dados.nomeEmpresa, dados.cnpj);
+  const espacoId = await criarEspacoEmpresa(dados.nomeEmpresa, dados.cnpj);
+
+  // A marca do primeiro acesso nasce AQUI, e só aqui: esta função é o único
+  // ponto por onde os dois caminhos de criação passam (o com sessão, direto na
+  // Recepção, e o automático do primeiro login). Marcar em cada chamador seria
+  // duas cópias da mesma decisão — e a que ficasse para trás viraria uma
+  // cerimônia que nunca aparece.
+  marcarPrimeiraPessoa(espacoId);
+  return espacoId;
 }
 
 // ── O gate da porta e da senha provisória (Task 8, migration 0026) ──────────

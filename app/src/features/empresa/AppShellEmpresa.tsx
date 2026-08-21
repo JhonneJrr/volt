@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, BarChart3,
@@ -7,8 +7,14 @@ import {
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
-import { useCadastroPendente, usePerfilAcesso } from '../../lib/hooks';
+import { useCadastroPendente, usePerfilAcesso, useSessao } from '../../lib/hooks';
+import {
+  decidirPrimeiraPessoa,
+  lerMarcaPrimeiraPessoa,
+  limparPrimeiraPessoa,
+} from '../../lib/primeiraPessoa';
 import { Button } from '../../components/ui';
+import { PrimeiraPessoa } from './components/PrimeiraPessoa';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
 /**
@@ -231,6 +237,24 @@ export function AppShellEmpresa() {
   // `semSessao` abaixo já sai antes disso, de qualquer forma.
   const { data: perfilAcesso } = usePerfilAcesso();
 
+  // O nome de quem acabou de virar administrador — só a INICIAL dele é usada,
+  // no assento do painel índigo da cerimônia de primeiro acesso.
+  //
+  // Vem do `user_metadata` da sessão (o `options.data` do `signUp`, que a
+  // Recepção passou a carregar — ver `lib/cadastroEmpresa.ts`), e NÃO de
+  // `perfis`: `PerfilAcesso` carrega só as duas colunas do gate da porta, e
+  // pedir uma terceira ali faria TODA rota protegida do app pagar uma coluna a
+  // mais por um dado que só esta camada usa.
+  //
+  // Esse canal é escrito pelo CLIENTE, então ele decide DESENHO, nunca
+  // permissão. Ausente (conta criada antes desta mudança), tipo errado ou só
+  // espaço em branco vira `null` — e o componente mostra um ponto no lugar da
+  // inicial, em vez de inventar uma letra.
+  const { data: sessao } = useSessao();
+  const nomeBruto: unknown = sessao?.user.user_metadata?.nome;
+  const nomeDaSessao =
+    typeof nomeBruto === 'string' && nomeBruto.trim() !== '' ? nomeBruto : null;
+
   // O espaço ativo desta casca é SEMPRE o de EMPRESA — nunca o default pessoal
   // do provider (`espacoAtivo.tsx`, `espacoId = valido ? escolhido : usuarioId`).
   // Achado da auditoria (Grupo 4): sem isto, `PessoasPage` herdava o espaço
@@ -291,6 +315,28 @@ export function AppShellEmpresa() {
     () => void refazerEspacos(),
   );
 
+  // ── A cerimônia de primeiro acesso ────────────────────────────────────────
+  //
+  // A marca é lida UMA vez por espaço, não a cada render: `decidirPrimeiraPessoa`
+  // consulta o relógio, e reavaliar sempre faria a camada desaparecer sozinha
+  // aos 10 minutos com a pessoa olhando para ela. Depois de aberta, quem fecha
+  // é a pessoa.
+  const [mostrarPrimeiraPessoa, setMostrarPrimeiraPessoa] = useState(false);
+  const idDaEmpresa = empresaDoUsuario?.id ?? null;
+  useEffect(() => {
+    if (idDaEmpresa === null) return;
+    if (decidirPrimeiraPessoa(lerMarcaPrimeiraPessoa(), idDaEmpresa, Date.now())) {
+      setMostrarPrimeiraPessoa(true);
+    }
+  }, [idDaEmpresa]);
+
+  function fecharPrimeiraPessoa() {
+    // Limpa ANTES de esconder: se a pessoa recarregar no instante do clique, a
+    // marca já não está lá, e a cerimônia não volta.
+    limparPrimeiraPessoa();
+    setMostrarPrimeiraPessoa(false);
+  }
+
   const conteudo = semSessao ? (
     <Outlet />
   ) : carregandoEspacos ? null : erroSemDadoBom ? (
@@ -311,7 +357,26 @@ export function AppShellEmpresa() {
       <EstadoSemEmpresa />
     )
   ) : espacoId === empresaDoUsuario.id ? (
-    <Outlet />
+    // A cerimônia por cima do app, uma vez na vida da conta. Fica DENTRO deste
+    // ramo de propósito: só aparece quando a casca já está funcionando e o
+    // espaço ativo já é o da empresa — nunca sobre um estado de erro.
+    <>
+      <PrimeiraPessoa
+        aberta={mostrarPrimeiraPessoa}
+        nomeEmpresa={empresaDoUsuario.nome}
+        // O nome vem do `user_metadata`, que a Recepção passou a gravar no
+        // `signUp` — `PerfilAcesso` só carrega o que o gate da porta precisa.
+        // Ausente (conta criada antes desta mudança), o assento mostra um
+        // ponto: melhor um marcador neutro que uma inicial inventada.
+        nomePessoa={nomeDaSessao}
+        aoAbrirCadastro={() => {
+          fecharPrimeiraPessoa();
+          navigate(paths.empresaPessoas);
+        }}
+        aoFechar={fecharPrimeiraPessoa}
+      />
+      <Outlet />
+    </>
   ) : null; // efeito acima ainda vai corrigir `espacoId` — mais um render chega no ramo de cima.
 
   // M3 (revisão da T9a): nos dois estados que não são "app funcionando", a
