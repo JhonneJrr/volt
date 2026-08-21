@@ -1,5 +1,43 @@
 # Roadmap — Modo Empresa do Volt
 
+> ## 🎯 PLANO ACORDADO COM O DONO — 2026-08-21. LEIA ESTA SEÇÃO PRIMEIRO.
+>
+> **Meta: app funcional até 25/08** (não 26 — ele antecipou). "Funcional" =
+> algumas funcionalidades funcionando de ponta a ponta, não tudo.
+>
+> **Prioridade, palavras dele:** *"hierarquia e o login, que agora é o mais
+> crítico"*. As funcionalidades novas do app de empresa ele define **depois**
+> que essas duas fecharem.
+>
+> ### Cortes autorizados (para ganhar tempo)
+>
+> | Cortado | Ganho |
+> |---|---|
+> | Suíte inteira a cada tarefa → **1× por onda** | ~30 min/dia |
+> | Piso de UI das 9 categorias → **só o que a tela nova toca** | ~1h/tarefa de tela |
+> | **Task 9 (entrevista de primeiro login) — CORTADA** | meio dia |
+> | Testes de cadastro (setor/cargo CRUD) → **um sentido só** | ~30 min/tarefa |
+>
+> ### ⛔ NÃO cortar — foi o que pegou os 4 críticos
+>
+> - **Prova por mutação em policy de permissão.** Foi a única coisa que pegou o
+>   roubo de autoria, que sobreviveu a **três versões** da policy.
+> - **RLS provada nos DOIS sentidos.** Testar só quem pode é não testar.
+> - **Revisão entre tarefas.** Achou 3 dos 4 críticos — e é mais barata que teste.
+>   (Dado medido em 20/08: três dos quatro críticos passaram com a suíte VERDE.
+>   Quem pegou foi revisor medindo contra o banco.)
+>
+> ### Migrations: CONTINUAR APLICANDO
+>
+> Decisão dele, textual: *"elas são necessárias para criarmos as coisas,
+> mantenha aplicando elas"*. Eu tinha proposto segurar as 0030–0032 até o dia 26
+> para tirar risco do caminho; **proposta recusada, e a decisão é dele.**
+>
+> ### Ordem de trabalho
+>
+> `T9b (Recepção)` → `Task 4` → `Task 5` → `Task 6` → `Task 7` → `Task 8` → fim.
+> A Task 9 saiu. A Task 10 (fechamento) vira o que couber no dia 25.
+
 > Fonte da verdade da trilha D (Modo Empresa). O `ROADMAP.md` da raiz cobre o
 > projeto inteiro; este arquivo detalha só a empresa, porque ela já tem três
 > fases encadeadas e um estado de produção que diverge da branch.
