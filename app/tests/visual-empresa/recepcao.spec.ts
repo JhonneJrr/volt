@@ -382,7 +382,18 @@ test('CNPJ com situação BAIXADA bloqueia o avanço, com a mensagem da situaç�
   const alerta = page.getByRole('alert');
   await expect(alerta).toBeVisible();
   await expect(alerta).toContainText(/BAIXADA/);
-  await expect(page.getByRole('button', { name: /continuar/i })).toBeDisabled();
+
+  // Antes, aqui bastava `toBeDisabled()`. O achado D-I6 tirou o `disabled` do
+  // botão — porque `disabled` o retira do tour de Tab, e quem navega por
+  // teclado nem descobria que ele existe. A garantia que importa nunca foi
+  // "o botão está cinza", e sim **o avanço não acontece**: agora o teste
+  // CLICA e prova que continua no passo 1. É uma asserção mais forte que a
+  // anterior — a versão `disabled` passaria mesmo se o handler avançasse.
+  await page.getByRole('button', { name: /continuar/i }).click();
+
+  await expect(page.getByRole('heading', { name: 'A empresa' })).toBeVisible();
+  await expect(page.getByLabel('CPF')).toHaveCount(0);
+  await expect(alerta).toContainText(/BAIXADA/);
 });
 
 // ── Dois passos, não um paredão — os campos do passo 2 não existem no DOM ───

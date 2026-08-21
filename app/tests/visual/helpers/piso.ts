@@ -73,8 +73,28 @@ export async function medirAlvosTocaveis(page: Page, raizSeletor: string): Promi
           nome: nomeDe(el),
           tag: el.tagName.toLowerCase(),
           temCaixa: !oculto && r.width > 0 && r.height > 0,
+          // HORIZONTAL: recorta pela viewport de verdade. É a regra 2, e o
+          // defeito que ela existe para pegar (a 6ª aba, `investir.spec.ts`) é
+          // deste eixo — um item meio para fora tem 44px de caixa e menos de
+          // dedo, e rolar não conserta.
           larguraTocavel: Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)),
-          alturaTocavel: Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0)),
+          // VERTICAL: a altura própria, no máximo uma tela.
+          //
+          // Recortar pela viewport aqui media, sem querer, uma propriedade que
+          // ninguém pediu — "o controle cabe na primeira dobra". Formulário
+          // mais alto que a tela é normal: rolar é o gesto, e um botão de 44px
+          // continua com 44px de dedo depois de rolar. Descoberto em
+          // 2026-08-21, quando a faixa de marca do celular (achado D-I2)
+          // empurrou o "Voltar" do passo 2 para baixo da dobra a 320px e a
+          // altura tocável mediu ZERO com o botão intacto.
+          //
+          // ⚠️ A primeira tentativa de conserto foi `scrollIntoView()` antes de
+          // medir, e ela QUEBROU o teste (E): rolar move o ponto de partida da
+          // navegação sequencial por Tab do Chrome, o tour de foco passou a
+          // começar fora do cartão e visitou zero controles. Um helper de
+          // MEDIÇÃO não pode mutar o estado da página — é por isso que a conta
+          // aqui é aritmética, e não um comando ao navegador.
+          alturaTocavel: Math.min(r.height, vh),
         };
       });
     },
@@ -127,6 +147,14 @@ export async function pontosRoubados(
       for (const el of candidatos) {
         const s = getComputedStyle(el);
         if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) continue;
+        // `sr-only` não é vítima de colisão: ele É invisível de propósito, com
+        // caixa de 1px empilhada sobre o conteúdo real, então `elementFromPoint`
+        // sempre devolve outra pessoa. Acusá-lo seria reprovar todo texto
+        // escrito só para leitor de tela — e `medirAlvosTocaveis` (regra 3) já
+        // reconhece essa mesma assinatura. As duas funções deste arquivo
+        // precisam concordar sobre o que é `sr-only`.
+        const caixa = el.getBoundingClientRect();
+        if (s.position === 'absolute' && (caixa.width <= 1 || caixa.height <= 1)) continue;
         // Texto de várias linhas: o centro da caixa cai entre linhas. Usa o
         // primeiro rect de linha, cujo centro é tinta de verdade.
         const r = el.getClientRects()[0] ?? el.getBoundingClientRect();

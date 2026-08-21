@@ -12,9 +12,10 @@ import { DICA_POLITICA_SENHA, senhaAtendePolitica } from '../../auth/senhaPoliti
 import { mensagemDeErro } from '../../auth/erroAuth';
 import { paths, raizDoModo } from '../../../routes/paths';
 import { CampoDocumento } from '../../auth/components/CampoDocumento';
-import { PainelRecepcao } from '../components/PainelRecepcao';
+import { FaixaRecepcaoCompacta, PainelRecepcao } from '../components/PainelRecepcao';
 
 const ID = {
+  passoAtual: 'rec-passo-atual',
   cnpj: 'rec-cnpj',
   razaoSocial: 'rec-razao-social',
   apelido: 'rec-apelido',
@@ -76,7 +77,14 @@ const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  *    'criar-empresa', que ficou de propósito — ver o cabeçalho dela): depois
  *    de confirmar e entrar, a pessoa RECOLOCA CNPJ/CPF ali. É o mesmo
  *    trade-off que já existia neste código antes desta task (não é uma
- *    lacuna nova) — registrado no relatório da T9b.
+ *    lacuna nova) — registrado em
+ *    `.superpowers/sdd/2026-08-15-empresa2a-portas-e-provisionamento/task-9b-revisao.md`.
+ *
+ *    ⚠️ A marca vale 24h e é PRESA À ORIGEM que a gravou, e o link de
+ *    confirmação de e-mail aterrissa sempre na porta pessoal — então ela pode
+ *    se perder. Quem a perde cai em `EstadoEmpresaPorCriar`
+ *    (`AppShellEmpresa`), que reabre este mesmo ramo do onboarding à mão. Foi
+ *    o achado B-I2b; antes dele, esse caminho não tinha saída nenhuma.
  */
 export function CadastroEmpresaPage() {
   const { data: sessao, isLoading: carregandoSessao } = useSessao();
@@ -93,7 +101,21 @@ export function CadastroEmpresaPage() {
   const [estadoCnpj, setEstadoCnpj] = useState<EstadoCnpj>('ocioso');
   const [mensagemCnpj, setMensagemCnpj] = useState<string | null>(null);
   const [erroCnpjDv, setErroCnpjDv] = useState<string | null>(null);
+  const [erroRazao, setErroRazao] = useState<string | null>(null);
   const consultaEmVoo = useRef(0);
+
+  // Achado D-I1: a transição de passo desmonta a árvore inteira, e com ela o
+  // botão que tinha o foco — que cai em `document.body`. Para quem usa leitor
+  // de tela o clique produzia SILÊNCIO (o `h1` mudava e nada anunciava); para
+  // quem usa teclado, o Tab seguinte recomeçava do topo do documento.
+  const tituloRef = useRef<HTMLHeadingElement>(null);
+  const passoAnterior = useRef(passo);
+  useEffect(() => {
+    // Na montagem não se rouba o foco de ninguém — só quando o passo MUDA.
+    if (passoAnterior.current === passo) return;
+    passoAnterior.current = passo;
+    tituloRef.current?.focus();
+  }, [passo]);
 
   // Passo 2 — o administrador.
   const [nome, setNome] = useState('');
@@ -170,11 +192,41 @@ export function CadastroEmpresaPage() {
   if (!carregandoSessao && sessao) return <Navigate to={destino} replace />;
 
   const razaoTravada = estadoCnpj === 'confere' || estadoCnpj === 'bloqueado';
-  const podeAvancar =
-    cnpjValido && razaoSocial.trim() !== '' && estadoCnpj !== 'bloqueado' && estadoCnpj !== 'consultando';
 
+  /**
+   * Achado D-I6: "Continuar" NASCIA `disabled`, e o caminho mais provável em
+   * produção é justamente o que o deixava morto — no ramo `nao-verificado`
+   * (que a `consultar-cnpj` produz em toda falha) a razão social chega vazia.
+   * Pior que a espera: `disabled` **sai do tour de Tab**, então quem navega
+   * por teclado nem encontrava o botão para descobrir que ele existe.
+   *
+   * O padrão da casa — e o do passo 2 desta mesma página (`aoEnviarPasso2`) —
+   * é o oposto: botão sempre habilitado, validação no submit, foco no primeiro
+   * campo que impede o avanço. É o que este handler faz agora.
+   */
   function irParaPasso2() {
-    if (!podeAvancar) return;
+    // A consulta decide em ~1s e reescreve os dois campos; avançar no meio
+    // dela mostraria um estado que a resposta ainda vai mudar.
+    if (estadoCnpj === 'consultando') return;
+
+    if (!cnpjValido) {
+      setErroCnpjDv(MSG_DV_INVALIDO);
+      document.getElementById(ID.cnpj)?.focus();
+      return;
+    }
+    // Situação cadastral impeditiva: a explicação já está num `role="alert"`
+    // logo abaixo do campo — levar o foco até lá é o que falta.
+    if (estadoCnpj === 'bloqueado') {
+      document.getElementById(ID.cnpj)?.focus();
+      return;
+    }
+    if (razaoSocial.trim() === '') {
+      setErroRazao('Informe a razão social da empresa.');
+      document.getElementById(ID.razaoSocial)?.focus();
+      return;
+    }
+
+    setErroRazao(null);
     setPasso(2);
   }
 
@@ -276,13 +328,34 @@ export function CadastroEmpresaPage() {
         data-recepcao-cartao
         className="flex w-full max-w-[860px] flex-col overflow-hidden rounded-[10px] border border-border-glass bg-surface-strong shadow-glass-lg lg:flex-row"
       >
+        <FaixaRecepcaoCompacta variante="cadastro" passoAtivo={passo} />
         <PainelRecepcao variante="cadastro" passoAtivo={passo} />
 
         <div className="flex flex-1 flex-col gap-5 p-7 sm:p-9">
           {passo === 1 ? (
             <>
               <div>
-                <h1 className="text-[19px] font-bold tracking-[-0.01em] text-text-primary">A empresa</h1>
+                {/* Numeração que carrega informação real: o cadastro É uma
+                    sequência de dois passos, e sem isto o celular não diz em
+                    qual deles a pessoa está (o painel que mostra a trilha é
+                    `hidden lg:flex`). No desktop vira `sr-only` porque lá a
+                    trilha já está visível — mas continua sendo a descrição do
+                    `h1`, então quem usa leitor de tela ouve o passo junto do
+                    título quando o foco chega nele. */}
+                <p
+                  id={ID.passoAtual}
+                  className="mb-1 text-[11px] font-semibold tracking-[0.14em] text-accent-strong uppercase lg:sr-only"
+                >
+                  Passo 1 de 2
+                </p>
+                <h1
+                  ref={tituloRef}
+                  tabIndex={-1}
+                  aria-describedby={ID.passoAtual}
+                  className="text-[19px] font-bold tracking-[-0.01em] text-text-primary outline-none"
+                >
+                  A empresa
+                </h1>
                 <p className="mt-1 text-sm text-text-secondary">Digite o CNPJ — o resto a gente busca.</p>
               </div>
 
@@ -305,17 +378,32 @@ export function CadastroEmpresaPage() {
                     error={erroCnpjDv ?? undefined}
                     hint={estadoCnpj === 'consultando' ? 'Consultando a Receita…' : undefined}
                   />
+                  {/* Achado D-I5: a falha tinha `role="status"` e o bloqueio
+                      tinha `role="alert"` — o SUCESSO não tinha nada. Quem não
+                      vê a tela digitava o CNPJ e não ficava sabendo nem que
+                      deu certo, nem que um campo acabou de travar. O texto
+                      anunciado inclui a razão social justamente porque é ela
+                      que a pessoa precisa conferir. */}
                   {estadoCnpj === 'confere' && (
-                    <div className="mt-1.5">
+                    <div role="status" className="mt-1.5">
                       <Badge variant="positive">✓ Encontrado na Receita</Badge>
+                      <span className="sr-only">
+                        {` — razão social preenchida automaticamente: ${razaoSocial}. O campo ficou travado.`}
+                      </span>
                     </div>
                   )}
                 </div>
 
+                {/* Este aviso é o ramo que NÃO bloqueia — ele existe para
+                    dizer "siga em frente". Estava pintado com os tokens
+                    `negative`, a mesma família do bloqueio logo abaixo
+                    (achado M8, levantado por dois revisores): vermelho para
+                    "está tudo bem" empurra a pessoa a desistir. Tokens
+                    neutros dizem a mesma coisa sem o susto. */}
                 {mensagemCnpj && estadoCnpj === 'aviso' && (
                   <p
                     role="status"
-                    className="rounded-control border border-negative/30 bg-negative/5 px-3 py-2 text-sm text-text-secondary"
+                    className="rounded-control border border-border-glass bg-surface px-3 py-2 text-sm text-text-secondary"
                   >
                     {mensagemCnpj}
                   </p>
@@ -335,12 +423,25 @@ export function CadastroEmpresaPage() {
                   label="Razão social"
                   name="razaoSocial"
                   value={razaoSocial}
-                  onChange={(e) => setRazaoSocial(e.target.value)}
+                  onChange={(e) => {
+                    setRazaoSocial(e.target.value);
+                    if (erroRazao) setErroRazao(null);
+                  }}
                   readOnly={razaoTravada}
-                  // "Travado + tracejado" sem conflitar com a base do Input
-                  // (`border-border-glass`, que não declara `border-style`):
-                  // mesmo precedente de `DialogoCriarFuncionario.tsx`.
-                  className={razaoTravada ? 'border-dashed border-border-glass-strong bg-surface-strong' : undefined}
+                  error={erroRazao ?? undefined}
+                  // Achado D-I4: aqui havia `bg-surface-strong`, que é branco a
+                  // 74% — MAIS CLARO que o `bg-surface` (55%) dos campos
+                  // editáveis, e idêntico ao `focus:bg-surface-strong` da base
+                  // do `Input`. O campo travado parecia o campo em foco. O
+                  // mockup manda `#f5f6fa`, mais ESCURO: campo preenchido pela
+                  // Receita afunda, não sobe. Daí o token `surface-sunken`
+                  // (`index.css`), que é a única superfície do sistema que vai
+                  // para baixo.
+                  //
+                  // E `cn()` não usa tailwind-merge: quem vence é a ordem no
+                  // CSS emitido, não a ordem dos argumentos. Por isso o teste
+                  // desta trava mede `getComputedStyle`, não classe.
+                  className={razaoTravada ? 'border-dashed border-border-glass-strong bg-surface-sunken' : undefined}
                 />
 
                 <Input
@@ -353,7 +454,10 @@ export function CadastroEmpresaPage() {
                 />
 
                 <div className="mt-auto flex gap-3 pt-2">
-                  <Button type="submit" fullWidth size="lg" disabled={!podeAvancar}>
+                  {/* Sem `disabled` (achado D-I6): `aria-busy` comunica a
+                      consulta em voo sem tirar o botão do tour de Tab, e o
+                      handler valida e leva o foco ao campo que impede. */}
+                  <Button type="submit" fullWidth size="lg" aria-busy={estadoCnpj === 'consultando'}>
                     Continuar →
                   </Button>
                 </div>
@@ -362,7 +466,18 @@ export function CadastroEmpresaPage() {
           ) : (
             <>
               <div>
-                <h1 className="text-[19px] font-bold tracking-[-0.01em] text-text-primary">
+                <p
+                  id={ID.passoAtual}
+                  className="mb-1 text-[11px] font-semibold tracking-[0.14em] text-accent-strong uppercase lg:sr-only"
+                >
+                  Passo 2 de 2
+                </p>
+                <h1
+                  ref={tituloRef}
+                  tabIndex={-1}
+                  aria-describedby={ID.passoAtual}
+                  className="text-[19px] font-bold tracking-[-0.01em] text-text-primary outline-none"
+                >
                   Você, o administrador
                 </h1>
                 <p className="mt-1 text-sm text-text-secondary">

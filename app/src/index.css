@@ -33,6 +33,13 @@
   --glass-bg: rgb(255 255 255 / 0.55);
   --glass-bg-strong: rgb(255 255 255 / 0.74);
   --glass-bg-hover: rgb(255 255 255 / 0.68);
+  /* REBAIXADO — a única superfície do sistema que vai para BAIXO em vez de
+     para cima. Existe para "campo preenchido pela fonte, não por você" (a
+     razão social vinda da Receita, `CadastroEmpresaPage`). As três acima
+     clareiam, e usar qualquer uma delas num campo travado o deixa mais claro
+     que os editáveis — o oposto do sinal pretendido, e foi o achado D-I4 da
+     revisão da T9b. Escurecer é o que o mockup pede (`#f5f6fa`). */
+  --glass-bg-sunken: rgb(23 26 45 / 0.05);
   --glass-border: rgb(255 255 255 / 0.65);
   --glass-border-strong: rgb(255 255 255 / 0.9);
 
@@ -112,6 +119,9 @@
   --glass-bg: rgb(255 255 255 / 0.06);
   --glass-bg-strong: rgb(255 255 255 / 0.1);
   --glass-bg-hover: rgb(255 255 255 / 0.09);
+  /* No escuro, "rebaixado" continua sendo escurecer — só que aqui o fundo já
+     é escuro, então a mesma intenção pede preto, não branco. */
+  --glass-bg-sunken: rgb(0 0 0 / 0.22);
   --glass-border: rgb(255 255 255 / 0.14);
   --glass-border-strong: rgb(255 255 255 / 0.24);
 
@@ -217,6 +227,7 @@
   --color-surface: var(--glass-bg);
   --color-surface-strong: var(--glass-bg-strong);
   --color-surface-hover: var(--glass-bg-hover);
+  --color-surface-sunken: var(--glass-bg-sunken);
   --color-border-glass: var(--glass-border);
   --color-border-glass-strong: var(--glass-border-strong);
 
