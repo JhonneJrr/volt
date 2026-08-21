@@ -241,6 +241,7 @@ grant execute on function public.criar_espaco_empresa(text, text) to authenticat
 do $$
 declare
   v_faltando text[] := '{}';
+  v_prosrc   text;
 begin
   if to_regprocedure('public.criar_espaco_empresa(text, text)') is null then
     v_faltando := v_faltando || 'function public.criar_espaco_empresa(text, text)';
@@ -254,6 +255,30 @@ begin
   end if;
   if has_function_privilege('public', 'public.criar_espaco_empresa(text,text)', 'execute') then
     v_faltando := v_faltando || 'public NAO deveria ter EXECUTE em criar_espaco_empresa';
+  end if;
+
+  -- Os quatro testes acima ja eram verdade ANTES desta migration (a 0029 ja
+  -- concede os tres privilegios, e a funcao ja existia com esse nome e
+  -- assinatura) -- nenhum deles prova que O QUE A 0033 ACRESCENTA (a
+  -- promocao de tipo_conta) chegou a valer. Mesma licao da 0018/0019
+  -- aplicada ao proprio verificador: "existe e tem grant" nao e "e a versao
+  -- nova". Discrimina lendo o CORPO publicado (pg_proc.prosrc) e exigindo a
+  -- linha que so a v5 (0033) tem.
+  select prosrc into v_prosrc
+    from pg_proc
+   where oid = to_regprocedure('public.criar_espaco_empresa(text, text)');
+
+  if v_prosrc is not null and position('tipo_conta' in v_prosrc) = 0 then
+    -- Cast ::text explicito NAO e estetica: sem ele, o operador `||` entre
+    -- `text[]` e um literal de tipo "unknown" com parenteses/travessao
+    -- resolve para `array_cat` (que tenta LER a string como literal de
+    -- array) em vez de `array_append` -- e falha com "malformed array
+    -- literal", mascarando esta mensagem. Medido durante a task-9a Fix 2:
+    -- as quatro linhas ORIGINAIS abaixo (herdadas do mesmo padrao da 0029,
+    -- bloco E) tem a MESMA ambiguidade e ficam pelo mesmo motivo; fora do
+    -- escopo desta task tocar nelas (0029 ja esta em producao).
+    v_faltando := v_faltando ||
+      'function public.criar_espaco_empresa nao promove tipo_conta -- corpo antigo (pre-0033) ainda no ar'::text;
   end if;
 
   if array_length(v_faltando, 1) is not null then

@@ -12,9 +12,23 @@
 -- da 0018); os `comment on` seguem o padrao ja usado nas migrations
 -- anteriores (ASCII puro).
 --
--- SEM DADO A RESTAURAR: nenhuma tabela nasce ou morre nesta migration --
--- 0033 so troca o CORPO de uma funcao. Nao ha coluna nem linha para reverter
--- alem do que o `create or replace function` abaixo ja cobre.
+-- ATENCAO -- ISTO NAO DESFAZ AS PROMOCOES JA FEITAS. Nenhuma tabela nasce ou
+-- morre nesta migration, mas enquanto a 0033 esteve em vigor toda chamada
+-- BEM-SUCEDIDA de `criar_espaco_empresa` gravou `perfis.tipo_conta =
+-- 'trabalho'` no chamador -- e este script troca so o CORPO da funcao de
+-- volta para a v4 (0029); as linhas ja promovidas CONTINUAM 'trabalho'
+-- depois dele rodar. Se a 0033 foi aplicada fora da ordem de deploy descrita
+-- no cabecalho dela e alguem ficou trancado fora da porta pessoal, restaurar
+-- a funcao NAO destranca essa pessoa -- e preciso reverter o flag dela a
+-- mao, uma linha de cada vez:
+--
+-- update public.perfis set tipo_conta = 'pessoal' where id = '<uuid>';
+--
+-- Comentado de proposito -- NAO existe update em massa aqui. Um update sem
+-- `where id = ...` tambem demoveria conta 'trabalho' LEGITIMA (criada por
+-- `criar-funcionario` ou por signup direto com o metadado certo), que nunca
+-- teve espaco pessoal e precisa continuar 'trabalho'. So o operador sabe,
+-- caso a caso, quem foi promovido pela 0033 e precisa voltar.
 --
 -- Idempotente. PG 17.6 (Supabase); mesmo par migration/rollback provado no
 -- PGlite (app/tests/migration-0033.spec.ts).
