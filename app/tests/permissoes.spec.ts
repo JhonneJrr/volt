@@ -1,0 +1,214 @@
+/**
+ * Os sete verbos de permissão: ordem, rótulo e — o que importa de verdade —
+ * PONTO DE APLICAÇÃO.
+ *
+ * ── Por que este arquivo não testa "palavra proibida no rótulo" ─────────────
+ * A primeira versão deste spec (no plano) conferia que nenhum rótulo continha
+ * /aprovar|DRE|concilia/. Isso prova só que o texto NÃO DIZ certas palavras —
+ * não prova nada sobre mecanismo. Passaria com um verbo chamado `fechar_o_mes`
+ * que não governa coisa nenhuma, que é exatamente a falha que a auditoria de
+ * 2026-08-20 queria barrar ("checkbox que não governa nada é promessa falsa;
+ * num controle de acesso, a pior espécie").
+ *
+ * O teste real é o inverso: para CADA verbo do enum, achar onde ele é
+ * efetivamente consultado. Verbo sem ponto de aplicação só passa se estiver
+ * DECLARADO abaixo, com motivo. Acrescentar um verbo novo sem mecanismo e sem
+ * declaração deixa a suíte vermelha.
+ *
+ * ── O que conta como "ponto de aplicação" ──────────────────────────────────
+ * Só as pastas onde um verbo pode ser IMPOSTO: o SQL do banco
+ * (`supabase/migrations/`), as Edge Functions (`supabase/functions/`) e a
+ * camada de backend do app (`app/src/lib/` — regra do projeto: `lib/` é a
+ * única porta para o backend). `app/src/features/` fica DE FORA de propósito:
+ * citar o verbo numa tela é texto, e texto foi justamente a confusão que este
+ * teste veio substituir.
+ */
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { expect, test } from 'playwright/test';
+import { ESCOPOS, PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO } from '../src/lib/permissoes';
+
+test('os 7 verbos batem com o enum do banco, na mesma ordem', () => {
+  expect([...PERMISSOES]).toEqual([
+    'lancar',
+    'anexar_nota',
+    'editar_proprio',
+    'editar_alheio',
+    'apagar_lancamento',
+    'gerir_pessoas',
+    'usar_consultor',
+  ]);
+});
+
+test('todo verbo tem rotulo em pt-BR, e nenhum rotulo sobra', () => {
+  for (const p of PERMISSOES) {
+    expect(ROTULO_PERMISSAO[p], `sem rotulo: ${p}`).toBeTruthy();
+  }
+  expect(Object.keys(ROTULO_PERMISSAO).sort()).toEqual([...PERMISSOES].sort());
+});
+
+test('os tres escopos tem rotulo', () => {
+  expect([...ESCOPOS]).toEqual(['tudo', 'setor', 'proprios']);
+  expect(Object.keys(ROTULO_ESCOPO).sort()).toEqual(['proprios', 'setor', 'tudo']);
+});
+
+// ─── O varredor ──────────────────────────────────────────────────────────────
+
+/** Sobe a partir do cwd até achar a raiz do repositório (npm test roda de `app/`). */
+function raizDoRepo(): string {
+  let dir = process.cwd();
+  for (let i = 0; i < 5; i += 1) {
+    if (existsSync(join(dir, 'supabase', 'migrations')) && existsSync(join(dir, 'app', 'src'))) {
+      return dir;
+    }
+    dir = join(dir, '..');
+  }
+  throw new Error('raiz do repositório não encontrada subindo a partir de ' + process.cwd());
+}
+
+const RAIZ = raizDoRepo();
+
+/** As três pastas onde um verbo pode ser IMPOSTO — ver o cabeçalho. */
+const ZONA_DE_MOTOR = [
+  join('supabase', 'migrations'),
+  join('supabase', 'functions'),
+  join('app', 'src', 'lib'),
+];
+
+/**
+ * Arquivos que DECLARAM o vocabulário em vez de aplicá-lo. Sem tirá-los da
+ * conta, todo verbo teria "ponto de aplicação" só por existir: a 0030 cria o
+ * enum e o default da coluna, e `permissoes.ts` é a lista e os rótulos.
+ * `types/database.ts` NÃO entra aqui porque importa a união de `permissoes.ts`
+ * em vez de repetir os literais — é o mesmo problema, resolvido na origem.
+ */
+const DECLARACOES = [
+  join('supabase', 'migrations', '0030_setores_e_cargos.sql'),
+  join('app', 'src', 'lib', 'permissoes.ts'),
+];
+
+const EXTENSOES = ['.sql', '.ts', '.tsx'];
+
+function arquivosDe(dir: string): string[] {
+  const saida: string[] = [];
+  for (const entrada of readdirSync(dir, { withFileTypes: true })) {
+    if (entrada.name === 'node_modules' || entrada.name.startsWith('.')) continue;
+    const caminho = join(dir, entrada.name);
+    if (entrada.isDirectory()) saida.push(...arquivosDe(caminho));
+    else if (EXTENSOES.some((e) => entrada.name.endsWith(e))) saida.push(caminho);
+  }
+  return saida;
+}
+
+/**
+ * Tira os comentários antes de procurar. Sem isto, a própria prosa que explica
+ * a decisão ("`anexar_nota` fica sem aplicação") contaria como aplicação — e o
+ * efeito colateral seria pior que o bug: gente apagando comentário para o CI
+ * passar. O `--` só é comentário em SQL (`i--` em TS é decremento).
+ */
+function semComentarios(codigo: string, ehSql: boolean): string {
+  const semBloco = codigo.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  return ehSql ? semBloco.replace(/--.*$/gm, ' ') : semBloco.replace(/(^|[^:])\/\/.*$/gm, '$1');
+}
+
+const CORPUS = ZONA_DE_MOTOR.flatMap((pasta) => arquivosDe(join(RAIZ, pasta)))
+  .map((absoluto) => ({ caminho: relative(RAIZ, absoluto), absoluto }))
+  .filter(({ caminho }) => !DECLARACOES.includes(caminho))
+  .map(({ caminho, absoluto }) => ({
+    caminho,
+    codigo: semComentarios(readFileSync(absoluto, 'utf8'), absoluto.endsWith('.sql')),
+  }));
+
+/** Onde o verbo aparece como palavra inteira, fora de comentário. */
+function ondeSeAplica(verbo: string): string[] {
+  const re = new RegExp(`(?<![a-z_])${verbo}(?![a-z_])`, 'i');
+  return CORPUS.filter(({ codigo }) => re.test(codigo)).map(({ caminho }) => caminho);
+}
+
+// ─── As exceções, DECLARADAS ────────────────────────────────────────────────
+
+/**
+ * Verbo que entra no enum SEM ponto de aplicação, e isso é decisão registrada
+ * do plano (2026-08-20, Divergência 4) — não descuido.
+ */
+const INERTE_POR_DECISAO: Record<string, string> = {
+  anexar_nota:
+    'A Edge Function `ler-nota` é chamada por qualquer pessoa logada, e restringi-la ' +
+    'exigiria passar espaço e permissão numa function que hoje nem sabe o que é espaço. ' +
+    'Cortar o verbo também não serve: o spec D6 o nomeia. Então ele fica DECLARADO — ' +
+    'o checkbox existe, é gravado, e hoje não impede ninguém de fotografar nota. ' +
+    'Isso vai escrito na tela do editor de cargo, não só aqui.',
+};
+
+/**
+ * Verbo cujo motor chega NESTA MESMA FASE, em Task posterior a esta. Entrada
+ * TEMPORÁRIA: quando o motor entrar, o teste logo abaixo fica vermelho de
+ * propósito e obriga a tirar o verbo daqui. Lista que só cresce não vale nada.
+ */
+const MOTOR_PENDENTE: Record<string, string> = {
+  gerir_pessoas: 'Task 5 — `criar-funcionario` passa a aceitar dono OU o verbo.',
+  usar_consultor: 'Task 6 — `consultor-ia` recusa quem não o tem.',
+};
+
+const DECLARADOS: Record<string, string> = { ...INERTE_POR_DECISAO, ...MOTOR_PENDENTE };
+
+test('todo verbo tem ponto de aplicacao — ou uma excecao declarada', () => {
+  for (const verbo of PERMISSOES) {
+    if (verbo in DECLARADOS) continue;
+    expect(
+      ondeSeAplica(verbo),
+      `o verbo "${verbo}" não é consultado em lugar nenhum de ${ZONA_DE_MOTOR.join(', ')}.\n\n` +
+        'Um checkbox que não governa nada é promessa falsa — num controle de acesso, a pior ' +
+        'espécie. Ou o verbo ganha mecanismo, ou entra em INERTE_POR_DECISAO / MOTOR_PENDENTE ' +
+        '(neste arquivo) com o motivo escrito.',
+    ).not.toEqual([]);
+  }
+});
+
+test('a excecao declarada continua sendo verdade — ninguem ganhou motor calado', () => {
+  for (const [verbo, motivo] of Object.entries(DECLARADOS)) {
+    expect(
+      ondeSeAplica(verbo),
+      `"${verbo}" está declarado como SEM ponto de aplicação (${motivo}), mas passou a ser ` +
+        'consultado no código.\n\nSe o mecanismo chegou: tire o verbo de INERTE_POR_DECISAO / ' +
+        'MOTOR_PENDENTE — a declaração virou mentira e o teste está avisando.',
+    ).toEqual([]);
+  }
+});
+
+test('nao sobra excecao para verbo que nao existe', () => {
+  for (const verbo of Object.keys(DECLARADOS)) {
+    expect(
+      (PERMISSOES as readonly string[]).includes(verbo),
+      `"${verbo}" está na lista de exceção mas não é um verbo do enum`,
+    ).toBe(true);
+  }
+  // As duas listas não podem se sobrepor: um verbo é inerte POR DECISÃO ou está
+  // esperando motor — nunca as duas coisas.
+  for (const verbo of Object.keys(MOTOR_PENDENTE)) {
+    expect(verbo in INERTE_POR_DECISAO, `"${verbo}" está nas duas listas`).toBe(false);
+  }
+});
+
+test('o varredor esta lendo codigo de verdade (ancora)', () => {
+  // Sem esta âncora, um caminho errado esvaziaria o CORPUS e as asserções de
+  // exceção passariam no vácuo.
+  expect(CORPUS.length, 'o varredor não achou arquivo nenhum').toBeGreaterThan(20);
+
+  const motor = CORPUS.find((a) => a.caminho.endsWith('0032_motor_de_permissao.sql'));
+  expect(motor, 'a 0032 (o motor de permissão) não entrou no CORPUS').toBeTruthy();
+  expect(
+    motor?.codigo,
+    'a 0032 entrou vazia — o removedor de comentários comeu o SQL inteiro?',
+  ).toContain('espacos_onde_posso');
+
+  // E as declarações estão MESMO fora — se a 0030 fosse varrida, todo verbo
+  // teria "ponto de aplicação" só por o enum existir.
+  for (const declaracao of DECLARACOES) {
+    expect(existsSync(join(RAIZ, declaracao)), `declaração sumiu: ${declaracao}`).toBe(true);
+    expect(
+      CORPUS.some((a) => a.caminho === declaracao),
+      `${declaracao} deveria estar fora do CORPUS`,
+    ).toBe(false);
+  }
+});
