@@ -203,9 +203,16 @@ test('a RPC de criar empresa é chamada EXATAMENTE UMA VEZ, mesmo com a sessão 
 
   await page.goto('/empresa');
 
-  // Prova de que estamos DENTRO da janela — sem esta asserção o resto do teste
-  // poderia rodar antes de a primeira chamada sair e não medir nada.
+  // Prova de que estamos DENTRO da janela — sem estas duas asserções o resto do
+  // teste poderia rodar antes de a primeira chamada sair e não medir nada.
+  // A segunda é a que importa: "Criando sua empresa…" aparece no `setEstado`,
+  // ANTES da rede, então só ela não garante que a RPC já esteja presa no portão.
   await expect(page.getByText('Criando sua empresa…')).toBeVisible();
+  await expect
+    .poll(() => chamadasDe(rede, 'criar_espaco_empresa').length, {
+      message: 'a primeira chamada não saiu — a janela do disparo duplo nem chegou a abrir',
+    })
+    .toBe(1);
 
   // ── O gatilho do segundo disparo, e por que ele é REAL ────────────────────
   //
