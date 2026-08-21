@@ -35,8 +35,8 @@
 >
 > ### Ordem de trabalho
 >
-> `T9b (Recepção)` → `Task 4` → `Task 5` → `Task 6` → `Task 7` → `Task 8` → fim.
-> A Task 9 saiu. A Task 10 (fechamento) vira o que couber no dia 25.
+> ~~`T9b (Recepção)`~~ ✅ → **`Task 4`** ← aqui → `Task 5` → `Task 6` → `Task 7` →
+> `Task 8` → fim. A Task 9 saiu. A Task 10 (fechamento) vira o que couber no dia 25.
 
 > Fonte da verdade da trilha D (Modo Empresa). O `ROADMAP.md` da raiz cobre o
 > projeto inteiro; este arquivo detalha só a empresa, porque ela já tem três
