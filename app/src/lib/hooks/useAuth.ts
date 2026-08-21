@@ -10,6 +10,17 @@ const CHAVE_SESSAO = ['auth', 'sessao'] as const;
 export interface CredenciaisEmail {
   email: string;
   senha: string;
+  /**
+   * Vai em `options.data` do `signUp` → `raw_user_meta_data` no banco. Canal
+   * que `handle_new_user` v5 (migration `0026_tipo_conta.sql:78-95`) lê para
+   * decidir `tipo_conta` e o `nome` inicial do perfil — é como o cadastro da
+   * Recepção (T9b) manda `tipo_conta: 'trabalho'` para o admin master nascer
+   * já promovido, sem precisar da migration 0033 rodar depois. Opcional e
+   * retrocompatível: omitido, `signUp` continua exatamente como antes
+   * (`LoginPage.tsx`, que nunca passa isto — cadastro pessoal nasce sem
+   * metadado, e o gatilho trata a ausência como 'pessoal').
+   */
+  metadados?: { tipo_conta?: 'pessoal' | 'trabalho'; nome?: string };
 }
 
 /**
@@ -59,8 +70,15 @@ export function useEntrarComEmail() {
 /** Cadastro por e-mail/senha (Supabase Auth). */
 export function useCadastrarComEmail() {
   return useMutation({
-    mutationFn: async ({ email, senha }: CredenciaisEmail) => {
-      const { data, error } = await supabase.auth.signUp({ email, password: senha });
+    mutationFn: async ({ email, senha, metadados }: CredenciaisEmail) => {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password: senha,
+        // Só manda `options` quando há metadado de verdade — `undefined` aqui
+        // (o caso comum, cadastro pessoal) é idêntico ao `signUp` de duas
+        // props que existia antes desta task.
+        ...(metadados ? { options: { data: metadados } } : {}),
+      });
       if (error) throw error;
       return data;
     },

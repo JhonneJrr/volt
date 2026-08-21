@@ -3,6 +3,15 @@ import type { Modo } from '../lib/modo';
 /** Fonte única das rotas do app. Use estas constantes em `<Link>`/`navigate`. */
 export const paths = {
   login: '/login',
+  /**
+   * Cadastro público da empresa (Recepção, T9b) — irmã de `/login`, fora do
+   * namespace protegido `/empresa/*`. Evita `/empresa/cadastro`: aquele
+   * prefixo é o namespace PROTEGIDO (`empresaPainel`…`empresaPessoas`, atrás
+   * de `ProtectedRoute` + `RequerModoEmpresa`), e misturar rota pública com
+   * protegida no mesmo prefixo é o mesmo erro que a guarda de modo existe
+   * para evitar do outro lado.
+   */
+  cadastroEmpresa: '/cadastro-empresa',
   gastos: '/gastos',
   carteira: '/carteira',
   metas: '/metas',
@@ -55,6 +64,10 @@ export const paths = {
   previewEmpresa: '/__preview/empresa',
   /** Preview de DEV da tela de Pessoas (Volt Empresa), sem sessão. Igual às outras `__preview`. */
   previewEmpresaPessoas: '/__preview/empresa-pessoas',
+  /** Preview de DEV do login da empresa (Recepção, T9b), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaLogin: '/__preview/empresa-login',
+  /** Preview de DEV do cadastro da empresa (Recepção, T9b), sem sessão. */
+  previewEmpresaCadastro: '/__preview/empresa-cadastro',
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];

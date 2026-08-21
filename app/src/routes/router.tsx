@@ -7,7 +7,7 @@ import { RouteErro } from './RouteErro';
 import { paths, raizDoModo } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
-import { AppShellEmpresa } from '../features/empresa';
+import { AppShellEmpresa, CadastroEmpresaPage, LoginEmpresaPage } from '../features/empresa';
 import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
 import { useModo } from '../lib/hooks';
 // Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
@@ -81,8 +81,40 @@ function RequerModoEmpresa() {
   return <AppShellEmpresa />;
 }
 
+/**
+ * Escolhe qual login mostrar em `/login` (Task 9b) — a MESMA rota serve os
+ * dois hostnames ("um deploy só, dois domínios", `lib/modo.ts`), então o
+ * componente certo é decidido em runtime, não na árvore de rotas. Um
+ * componente wrapper é necessário porque `useModo()` é um hook — não dá para
+ * chamá-lo direto dentro do objeto de rotas.
+ */
+function LoginPorModo() {
+  const modo = useModo();
+  return modo === 'empresa' ? <LoginEmpresaPage /> : <LoginPage />;
+}
+
 export const router = createBrowserRouter([
-  { path: paths.login, element: <LoginPage /> },
+  { path: paths.login, element: <LoginPorModo /> },
+  // Cadastro público da empresa (Recepção, T9b) — irmã de `/login`, fora do
+  // namespace protegido `/empresa/*` (ver o comentário em `paths.ts`). Cria
+  // SEMPRE uma conta `tipo_conta: 'trabalho'`, então o destino pós-cadastro é
+  // fixo em `/empresa` independente de qual hostname serviu a página — ver o
+  // cabeçalho de `CadastroEmpresaPage`.
+  { path: paths.cadastroEmpresa, element: <CadastroEmpresaPage /> },
+  // Preview de DEV: a Recepção (login/cadastro da empresa), sem auth/realtime.
+  // Igual às outras rotas `/__preview/*`: `useModo()` resolve 'pessoal' em
+  // `localhost` salvo `VITE_MODO=empresa` (achado da T9a) — por isso estas
+  // rotas renderizam os componentes de empresa DIRETO, sem depender do modo.
+  {
+    path: paths.previewEmpresaLogin,
+    element: <LoginEmpresaPage />,
+    errorElement: <RouteErro />,
+  },
+  {
+    path: paths.previewEmpresaCadastro,
+    element: <CadastroEmpresaPage />,
+    errorElement: <RouteErro />,
+  },
   { path: paths.showcase, element: <App /> },
   // Preview de DEV: aba Gastos com dados mock, na casca visual, sem auth/realtime.
   {

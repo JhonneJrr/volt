@@ -217,13 +217,29 @@ for (const caminho of CAMINHOS) {
   }
 }
 
-test('cada caminho pede exatamente os campos da spec', async ({ page }) => {
+// T9b removeu o garfo "pessoal × criar-empresa" do CADASTRO (LoginPage +
+// o próprio radiogroup desta tela): quem cria conta pela porta pessoal não
+// escolhe mais nada, é sempre 'pessoal'. O branch `criar-empresa` abaixo
+// FICA — fechado ao público, é o ponto de handoff da Recepção
+// (`CadastroEmpresaPage`) quando o `signUp` volta sem sessão — mas só é
+// alcançável pela URL (`?caminho=`), nunca mais por um clique nesta tela.
+// Os dois testes abaixo substituem "cada caminho pede exatamente os campos
+// da spec" (que clicava num radio que não existe mais): cada marca é
+// verificada com o próprio carregamento de página, não por alternância.
+
+test('marca "pessoal": só os campos pessoais aparecem', async ({ page }) => {
   await preparar(page, { marca: 'pessoal' });
   await expect(page.getByLabel('CPF (opcional)')).toBeVisible();
   await expect(page.getByLabel('Data de nascimento (opcional)')).toBeVisible();
   await expect(page.getByLabel('Nome da empresa')).toHaveCount(0);
+  // Sem radiogroup nenhum: não há mais escolha de caminho nesta tela.
+  await expect(page.getByRole('radiogroup')).toHaveCount(0);
+});
 
-  await page.getByRole('radio', { name: /Criar empresa/ }).check();
+test('marca "criar-empresa" (handoff da Recepção): os campos da empresa aparecem, sem escolha nenhuma', async ({
+  page,
+}) => {
+  await preparar(page, { marca: 'criar-empresa' });
   await expect(page.getByLabel('Seu CPF')).toBeVisible();
   await expect(page.getByLabel('Nome da empresa')).toBeVisible();
   await expect(page.getByLabel('CNPJ')).toBeVisible();
@@ -231,17 +247,10 @@ test('cada caminho pede exatamente os campos da spec', async ({ page }) => {
   await expect(
     page.getByText('Cada pessoa da empresa tem o próprio CPF. O CNPJ é da empresa, informado uma vez só.'),
   ).toBeVisible();
-});
-
-test('o caminho é um RADIOGROUP, não uma terceira aba — e o tablist do login não foi tocado', async ({
-  page,
-}) => {
-  await preparar(page, { marca: 'pessoal' });
-  const grupo = page.getByRole('radiogroup');
-  await expect(grupo).toHaveCount(1);
-  await expect(grupo.getByRole('radio')).toHaveCount(2);
-  // Aninhar tablist dentro de tablist quebraria a semântica de abas: no
-  // onboarding não existe tablist nenhum.
+  // Sem radiogroup: chegar aqui é decisão de QUEM MANDOU (o handoff), não um
+  // clique nesta tela — e o tablist do login (Entrar × Criar conta) não
+  // existe aqui, então continua zero também.
+  await expect(page.getByRole('radiogroup')).toHaveCount(0);
   await expect(page.getByRole('tablist')).toHaveCount(0);
 });
 
@@ -365,39 +374,14 @@ test('a mensagem do banco é exibida como veio, e o formulário longo NÃO é ap
   await expect(page.getByLabel('CNPJ')).toHaveValue('A1.B2C.3D4/E5F6-68');
 });
 
-test('trocar de caminho preserva o que já foi digitado', async ({ page }) => {
-  await preparar(page, { marca: 'criar-empresa' });
-
-  await page.getByLabel('Seu nome').fill('Ana Lima');
-  await page.getByLabel('Seu CPF').pressSequentially(CPF_OK);
-  await page.getByLabel('Nome da empresa').fill('Padaria do João');
-
-  await page.getByRole('radio', { name: /^Pessoal/ }).check();
-  await expect(page.getByLabel('Seu nome')).toHaveValue('Ana Lima');
-  await expect(page.getByLabel('CPF (opcional)')).toHaveValue('111.444.777-35');
-
-  await page.getByRole('radio', { name: /Criar empresa/ }).check();
-  await expect(page.getByLabel('Nome da empresa')).toHaveValue('Padaria do João');
-});
+// "trocar de caminho preserva o que já foi digitado" foi REMOVIDO (T9b): a
+// premissa inteira do teste era a alternância pelo radiogroup, que não existe
+// mais — não há mais "trocar de caminho" nesta tela para preservar nada.
 
 // ── Piso de qualidade ───────────────────────────────────────────────────────
 
-test('o foco é visível em todo alvo interativo, inclusive nas opções de caminho', async ({ page }) => {
+test('o foco do botão principal é visível', async ({ page }) => {
   await preparar(page, { marca: 'criar-empresa', largura: 320 });
-
-  // O input do radio é `sr-only`; quem mostra o foco é a caixa em volta
-  // (`has-[:focus-visible]`), um alvo bem maior que um anel de 16px.
-  const primeiro = page.getByRole('radio').first();
-  await primeiro.focus();
-  const contorno = await primeiro.evaluate((el) => {
-    const caixa = el.closest('label');
-    if (!caixa) return null;
-    const estilo = getComputedStyle(caixa);
-    return { largura: estilo.outlineWidth, estilo: estilo.outlineStyle };
-  });
-  expect(contorno).not.toBeNull();
-  expect(contorno?.estilo).not.toBe('none');
-  expect(parseFloat(contorno?.largura ?? '0')).toBeGreaterThan(0);
 
   const botao = page.getByRole('button', { name: 'Criar empresa' });
   await botao.focus();

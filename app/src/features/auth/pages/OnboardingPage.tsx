@@ -16,7 +16,6 @@ import {
 import type { CaminhoCadastro, CamposOnboarding, ErrosOnboarding } from '../../../lib/onboarding';
 import { raizDoModo } from '../../../routes/paths';
 import { CampoDocumento } from '../components/CampoDocumento';
-import { EscolhaCaminho } from '../components/EscolhaCaminho';
 
 /** Ids fixos: o foco vai para o primeiro campo inválido depois de validar. */
 const ID = {
@@ -76,6 +75,26 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
  * cabeçalho de `lib/onboarding.ts`. A marca é consumida no primeiro render
  * desta página (efeito abaixo): fechar a aba no meio não prende ninguém.
  *
+ * ── O garfo "pessoal × criar-empresa" foi removido (T9b) ───────────────────
+ * Até aqui esta tela oferecia um RADIOGROUP (`EscolhaCaminho`) para escolher
+ * entre os dois na hora do cadastro. Ele saiu — junto do mesmo componente em
+ * `LoginPage.tsx` — porque a fase Empresa 2A criou uma porta PRÓPRIA para
+ * quem quer abrir empresa (`LoginEmpresaPage`/`CadastroEmpresaPage`, servidas
+ * em `volt-empresa.vercel.app`): o cadastro pela porta PESSOAL não pergunta
+ * mais nada, é sempre conta pessoal. `EscolhaCaminho.tsx` ficou sem
+ * importador nenhum e foi apagado junto.
+ *
+ * O branch `caminho === 'criar-empresa'` abaixo FICA, mas fechado ao público:
+ * `caminho` não é mais estado alterável por clique, só o que veio no
+ * parâmetro `?caminho=` da URL no momento em que a tela montou. Ninguém no
+ * app pessoal produz mais essa URL — o único emissor hoje é o handoff da
+ * Recepção (`CadastroEmpresaPage`, T9b) quando o `signUp` volta sem sessão
+ * (confirmação de e-mail pendente): ela chama `marcarOnboarding('criar-
+ * empresa')` e deixa esta tela recolher CPF/nascimento/CNPJ de novo depois
+ * que a pessoa confirma o e-mail e entra — mesma mecânica que já existia,
+ * agora com um único emissor em vez de um menu público. Ver o relatório da
+ * T9b para a decisão completa.
+ *
  * ── Estética ───────────────────────────────────────────────────────────────
  * Mesma casca da `LoginPage` (canvas com blobs + uma boia de vidro): é
  * literalmente a tela seguinte à do cadastro e tem de parecer o mesmo produto.
@@ -103,11 +122,11 @@ export function OnboardingPage() {
   const modo = useModo();
   const destino = raizDoModo(modo);
 
+  // Fixo no que veio na URL ao montar — não é mais alterável por clique (ver o
+  // cabeçalho acima). `useState` com inicializador preguiçoso continua sendo o
+  // jeito certo de fixar isso UMA vez por montagem, mesmo sem `setCaminho`.
   const doParam = params.get('caminho');
-  const [caminho, setCaminho] = useState<CaminhoCadastro>(ehCaminho(doParam) ? doParam : 'pessoal');
-  // UM objeto para TODOS os campos: é o que faz os valores sobreviverem à troca
-  // de caminho (o formulário de empresa é longo e redigitá-lo por causa de um
-  // clique errado seria punição) e ao erro do servidor.
+  const [caminho] = useState<CaminhoCadastro>(ehCaminho(doParam) ? doParam : 'pessoal');
   const [campos, setCampos] = useState<CamposOnboarding>(CAMPOS_VAZIOS);
   const [erros, setErros] = useState<ErrosOnboarding>({});
   const [erroServidor, setErroServidor] = useState<string | null>(null);
@@ -121,14 +140,6 @@ export function OnboardingPage() {
   function editar(campo: keyof CamposOnboarding, valor: string) {
     setCampos((atual) => ({ ...atual, [campo]: valor }));
     if (erros[campo]) setErros((atual) => ({ ...atual, [campo]: undefined }));
-  }
-
-  function trocarCaminho(proximo: CaminhoCadastro) {
-    setCaminho(proximo);
-    // Os VALORES ficam; os erros não — eles pertenciam aos campos do caminho
-    // anterior, e alguns deles nem estão mais na tela.
-    setErros({});
-    setErroServidor(null);
   }
 
   function irParaApp() {
@@ -220,16 +231,6 @@ export function OnboardingPage() {
           </span>
           <h1 className="mt-4 text-2xl font-semibold text-text-primary">{titulo}</h1>
           <p className="mt-1 text-sm text-text-secondary">{sub}</p>
-        </div>
-
-        <div className="mb-6">
-          <EscolhaCaminho
-            nome="caminho-onboarding"
-            titulo="Como você vai usar o Volt"
-            valor={caminho}
-            aoEscolher={trocarCaminho}
-            disabled={enviando}
-          />
         </div>
 
         <form onSubmit={aoEnviar} className="flex flex-col gap-4" noValidate>

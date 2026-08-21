@@ -3,49 +3,13 @@ import type { FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
 import { Button, GlassCard, Input } from '../../../components/ui';
-import {
-  ehErroDeSenhaFraca,
-  useCadastrarComEmail,
-  useEntrarComEmail,
-  useModo,
-  useSessao,
-} from '../../../lib/hooks';
+import { useCadastrarComEmail, useEntrarComEmail, useModo, useSessao } from '../../../lib/hooks';
 import { marcarOnboarding } from '../../../lib/onboarding';
-import type { CaminhoCadastro } from '../../../lib/onboarding';
 import { paths, raizDoModo } from '../../../routes/paths';
-import { DICA_POLITICA_SENHA, SENHA_MIN_CARACTERES, senhaAtendePolitica } from '../senhaPolitica';
-import { EscolhaCaminho } from '../components/EscolhaCaminho';
+import { SENHA_MIN_CARACTERES, senhaAtendePolitica, DICA_POLITICA_SENHA } from '../senhaPolitica';
+import { mensagemDeErro } from '../erroAuth';
 
 type Modo = 'entrar' | 'cadastrar';
-
-/**
- * Traduz os erros do Supabase Auth (em inglês) para mensagens amigáveis em pt-BR.
- * Casa por trechos estáveis da mensagem — o Supabase não expõe códigos de erro
- * consistentes o suficiente para depender só deles (exceto senha fraca, que tem
- * um tipo de erro dedicado — `ehErroDeSenhaFraca` — mais robusto que string).
- */
-function mensagemDeErro(erro: unknown, modo: Modo): string {
-  if (ehErroDeSenhaFraca(erro)) {
-    return `A senha não atende aos requisitos do servidor: ${DICA_POLITICA_SENHA.toLowerCase()}`;
-  }
-
-  const bruta = erro instanceof Error ? erro.message.toLowerCase() : '';
-
-  if (bruta.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
-  if (bruta.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar.';
-  if (bruta.includes('user already registered') || bruta.includes('already been registered'))
-    return 'Já existe uma conta com este e-mail. Tente entrar.';
-  if (bruta.includes('unable to validate email') || bruta.includes('invalid email'))
-    return 'E-mail inválido.';
-  if (bruta.includes('rate limit') || bruta.includes('too many'))
-    return 'Muitas tentativas. Aguarde um momento e tente de novo.';
-  if (bruta.includes('network') || bruta.includes('fetch'))
-    return 'Sem conexão com o servidor. Verifique sua internet.';
-
-  return modo === 'entrar'
-    ? 'Não foi possível entrar. Tente novamente.'
-    : 'Não foi possível criar a conta. Tente novamente.';
-}
 
 /**
  * Tela de Login/Cadastro (Supabase Auth por e-mail/senha).
@@ -63,9 +27,6 @@ export function LoginPage() {
   const destino = raizDoModo(modoPorta);
 
   const [modo, setModo] = useState<Modo>('entrar');
-  // O caminho do cadastro. NÃO entra no `signUp` (que continua sendo só e-mail
-  // e senha nos dois) — ele viaja até o onboarding pela marca do localStorage.
-  const [caminho, setCaminho] = useState<CaminhoCadastro>('pessoal');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState<string | null>(null);
@@ -134,16 +95,22 @@ export function LoginPage() {
         return;
       }
 
-      // A conta nasceu. A marca é o que leva o caminho escolhido até o
-      // onboarding: com confirmação de e-mail ativa (o caso de produção) a
-      // pessoa é devolvida ao modo "entrar" e só volta depois de clicar no link
-      // — possivelmente em outra aba. Estado de React não sobreviveria a isso;
-      // o localStorage sobrevive.
-      marcarOnboarding(caminho);
+      // A conta nasceu. A marca leva ao onboarding pós-cadastro (identidade da
+      // pessoa): com confirmação de e-mail ativa (o caso de produção) a pessoa
+      // é devolvida ao modo "entrar" e só volta depois de clicar no link —
+      // possivelmente em outra aba. Estado de React não sobreviveria a isso; o
+      // localStorage sobrevive.
+      //
+      // Sempre 'pessoal' (T9b): o cadastro por este login não oferece mais a
+      // escolha "pessoal × criar empresa" — quem chega aqui está criando conta
+      // pessoal, ponto. Quem quer abrir empresa vai pela porta de empresa
+      // (`LoginEmpresaPage`/`CadastroEmpresaPage`, `volt-empresa.vercel.app`),
+      // que tem o próprio fluxo dedicado e não passa por este `marcarOnboarding`.
+      marcarOnboarding('pessoal');
 
       // Se a confirmação de e-mail estiver ativa, não há sessão ainda.
       if (resultado.session) {
-        navigate(`${paths.onboarding}?caminho=${caminho}`, { replace: true });
+        navigate(`${paths.onboarding}?caminho=pessoal`, { replace: true });
       } else {
         setAviso('Conta criada! Enviamos um link de confirmação para o seu e-mail.');
         setModo('entrar');
@@ -210,22 +177,6 @@ export function LoginPage() {
         </div>
 
         <form onSubmit={aoEnviar} className="flex flex-col gap-4" noValidate>
-          {/* O caminho do cadastro é um RADIOGROUP, não uma terceira aba: o
-              tablist acima é o eixo AÇÃO (entrar × criar conta) e este é o eixo
-              TIPO. Vem antes dos campos porque decide o que a pessoa vai ver na
-              tela seguinte — não é um campo, é uma escolha. */}
-          {!ehEntrar && (
-            <div className="mb-2">
-              <EscolhaCaminho
-                nome="caminho-cadastro"
-                titulo="Como você vai usar o Volt"
-                valor={caminho}
-                aoEscolher={setCaminho}
-                disabled={enviando}
-              />
-            </div>
-          )}
-
           <Input
             label="E-mail"
             type="email"

@@ -2,11 +2,12 @@ import { Suspense, useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, BarChart3,
-  MessageSquare, PieChart, Users,
+  Building2, CloudOff, MessageSquare, PieChart, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
+import { Button } from '../../components/ui';
 
 /**
  * Casca do Volt Empresa — desktop primeiro (spec D10).
@@ -31,22 +32,73 @@ const ITENS = [
 ] as const;
 
 /**
- * Estado de erro próprio (Task 9a, item 2) para quem chega em `/empresa/*` sem
- * ser membro de espaço nenhum não-pessoal — em vez de deixar `PessoasPage`
- * mandar o espaço PESSOAL para a Edge Function e voltar um 403 que acusa o
- * admin de "não ser dono daquele espaço" (achado da auditoria 2026-08-19,
- * Grupo 4). Estado real hoje: um admin recém-removido do próprio espaço pela
- * função "remover funcionário" (0029, "HONESTIDADE SOBRE O ALCANCE") fica com
- * zero vínculos e cai aqui.
+ * A casca de "estado" desta seção — ícone num círculo suave, título curto,
+ * uma frase de explicação. Mesmo vocabulário visual de `RouteErro.tsx`
+ * (`routes/RouteErro.tsx`): as duas telas descrevem "algo não está como
+ * deveria" na mesma família de produto, então usam a MESMA gramática —
+ * círculo `bg-accent-soft`/`text-accent-strong`, não vermelho. Nenhuma das
+ * duas é uma falha do usuário nem uma emergência; é sempre um estado que se
+ * resolve (recarregando, ou falando com alguém), e o tom visual não deveria
+ * soar mais alarmante do que isso.
+ *
+ * Passou pela revisão estética da T9b (pedida explicitamente no brief):
+ * antes desta task, `EstadoSemEmpresa` era só um parágrafo cinza sem âncora
+ * nenhuma — a tela mais "sem rosto" do app inteiro, justo numa seção cujo
+ * elemento memorável (o painel índigo da Recepção) fica a um clique dali.
+ * `EstadoErroEspaco` recebeu o MESMO tratamento por consistência: são
+ * irmãs — deixar uma com ícone e a outra sem teria parecido acidente, não
+ * decisão.
+ */
+function EstadoDaSecao({
+  Icone,
+  titulo,
+  children,
+  acao,
+}: {
+  Icone: typeof Building2;
+  titulo: string;
+  children: string;
+  acao?: { rotulo: string; aoClicar: () => void };
+}) {
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center p-6">
+      <div role="alert" className="flex max-w-sm flex-col items-center gap-3 text-center">
+        <span
+          aria-hidden
+          className="flex size-14 items-center justify-center rounded-glass-lg bg-accent-soft text-accent-strong"
+        >
+          <Icone size={26} />
+        </span>
+        <div>
+          <p className="text-base font-semibold text-text-primary">{titulo}</p>
+          <p className="mt-1 text-sm text-text-secondary">{children}</p>
+        </div>
+        {acao && (
+          <Button type="button" size="sm" variant="secondary" onClick={acao.aoClicar}>
+            {acao.rotulo}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Estado próprio (Task 9a, item 2) para quem chega em `/empresa/*` sem ser
+ * membro de espaço nenhum não-pessoal — em vez de deixar `PessoasPage` mandar
+ * o espaço PESSOAL para a Edge Function e voltar um 403 que acusa o admin de
+ * "não ser dono daquele espaço" (achado da auditoria 2026-08-19, Grupo 4).
+ * Estado real hoje: um admin recém-removido do próprio espaço pela função
+ * "remover funcionário" (0029, "HONESTIDADE SOBRE O ALCANCE") fica com zero
+ * vínculos e cai aqui. Sem botão de ação: não há nada que ESTA pessoa possa
+ * clicar para resolver — o mecanismo real é outra pessoa dar acesso a ela.
  */
 function EstadoSemEmpresa() {
   return (
-    <div className="flex min-h-[60vh] items-center justify-center p-6">
-      <p role="alert" className="max-w-sm text-center text-sm text-text-secondary">
-        Sua conta não está vinculada a nenhuma empresa no momento. Fale com quem administra o
-        espaço para receber acesso de novo.
-      </p>
-    </div>
+    <EstadoDaSecao Icone={Building2} titulo="Sem empresa vinculada">
+      Sua conta não está vinculada a nenhuma empresa no momento. Fale com quem administra o
+      espaço para receber acesso de novo.
+    </EstadoDaSecao>
   );
 }
 
@@ -58,21 +110,28 @@ function EstadoSemEmpresa() {
  * devolvia `espacoResolvido = true` por vacuidade e deixava `PessoasPage`
  * herdar o espaço PESSOAL do provider — exatamente o 403 que o item 2 existe
  * para matar.
+ *
+ * Ao contrário de `EstadoSemEmpresa`, ESTE tem um mecanismo real de
+ * recuperação (a rede pode voltar a funcionar), então ganha um botão que
+ * chama `refetch()` de verdade — não é promessa vazia, é o mesmo padrão que
+ * `TrocarSenhaPage` já usa para o estado análogo ("Não foi possível
+ * verificar sua conta" → "Tentar de novo").
  */
-function EstadoErroEspaco() {
+function EstadoErroEspaco({ aoTentarDeNovo }: { aoTentarDeNovo: () => void }) {
   return (
-    <div className="flex min-h-[60vh] items-center justify-center p-6">
-      <p role="alert" className="max-w-sm text-center text-sm text-text-secondary">
-        Não foi possível confirmar o espaço da sua empresa agora. Recarregue a página em
-        instantes.
-      </p>
-    </div>
+    <EstadoDaSecao
+      Icone={CloudOff}
+      titulo="Não foi possível confirmar sua empresa"
+      acao={{ rotulo: 'Tentar de novo', aoClicar: aoTentarDeNovo }}
+    >
+      Isso costuma ser instabilidade momentânea de rede.
+    </EstadoDaSecao>
   );
 }
 
 export function AppShellEmpresa() {
   const { espacoId, setEspacoId } = useEspacoAtivo();
-  const { data: espacos, isLoading: carregandoEspacos, isError: erroEspacos } = useEspacos();
+  const { data: espacos, isLoading: carregandoEspacos, isError: erroEspacos, refetch: refazerEspacos } = useEspacos();
 
   // O espaço ativo desta casca é SEMPRE o de EMPRESA — nunca o default pessoal
   // do provider (`espacoAtivo.tsx`, `espacoId = valido ? escolhido : usuarioId`).
@@ -120,7 +179,7 @@ export function AppShellEmpresa() {
   const conteudo = semSessao ? (
     <Outlet />
   ) : carregandoEspacos ? null : erroSemDadoBom ? (
-    <EstadoErroEspaco />
+    <EstadoErroEspaco aoTentarDeNovo={() => void refazerEspacos()} />
   ) : empresaDoUsuario === null ? (
     <EstadoSemEmpresa />
   ) : espacoId === empresaDoUsuario.id ? (
