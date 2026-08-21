@@ -68,6 +68,13 @@ export const paths = {
   previewEmpresaLogin: '/__preview/empresa-login',
   /** Preview de DEV do cadastro da empresa (Recepção, T9b), sem sessão. */
   previewEmpresaCadastro: '/__preview/empresa-cadastro',
+  /**
+   * Preview de DEV da camada de primeiro acesso ("A primeira pessoa"), sem
+   * sessão. Igual às outras `__preview`. No app de verdade essa camada aparece
+   * UMA vez na vida da conta, em cima da casca — sem esta rota, a única forma de
+   * a suíte olhar para ela seria recriar uma empresa a cada teste.
+   */
+  previewEmpresaPrimeiraPessoa: '/__preview/empresa-primeira-pessoa',
 } as const;
 
 export type Path = (typeof paths)[keyof typeof paths];

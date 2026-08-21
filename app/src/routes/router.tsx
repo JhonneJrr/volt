@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
 import { PreviewShell } from './PreviewShell';
+import { PreviewPrimeiraPessoa } from './PreviewPrimeiraPessoa';
 import { ProtectedRoute } from './ProtectedRoute';
 import { RouteErro } from './RouteErro';
 import { SoNaPortaDeEmpresa } from './SoNaPortaDeEmpresa';
@@ -132,6 +133,15 @@ export const router = createBrowserRouter([
   {
     path: paths.previewEmpresaCadastro,
     element: <CadastroEmpresaPage />,
+    errorElement: <RouteErro />,
+  },
+  // Preview de DEV: a camada de primeiro acesso ("A primeira pessoa"), sem
+  // sessão. Mesma regra de modo das duas acima — o componente entra DIRETO.
+  // O wrapper com estado mora em `PreviewPrimeiraPessoa.tsx`; o cabeçalho de lá
+  // explica por que ele não pode ser um componente declarado neste arquivo.
+  {
+    path: paths.previewEmpresaPrimeiraPessoa,
+    element: <PreviewPrimeiraPessoa />,
     errorElement: <RouteErro />,
   },
   { path: paths.showcase, element: <App /> },

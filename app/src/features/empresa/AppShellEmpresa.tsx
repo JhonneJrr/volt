@@ -333,7 +333,6 @@ export function AppShellEmpresa() {
   function fecharPrimeiraPessoa() {
     // Limpa ANTES de esconder: se a pessoa recarregar no instante do clique, a
     // marca já não está lá, e a cerimônia não volta.
-    limparPrimeiraPessoa();
     setMostrarPrimeiraPessoa(false);
   }
 
