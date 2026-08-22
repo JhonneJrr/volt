@@ -1,13 +1,25 @@
 # RETOMAR AQUI
 
-**Leia `docs/ROADMAP-EMPRESA.md`.** Ele governa a trilha de empresa: estado
-medido, ordem de trabalho, as regras de como trabalhar e as armadilhas.
+## ⏸️ PROJETO PAUSADO em 2026-08-22 — foco total no harness
 
-Estado em 2026-08-21: **HEAD `8bc2bfb`**, em `origin/master`, portão verde
-(`unit` 478 · `visual-empresa` 67 · `visual` 153). Meta: **25/08**.
+O dono pausou a trilha de empresa para consertar o harness primeiro. **Nao
+retome o desenvolvimento sem ele liberar.**
 
-**A próxima coisa:** revisar a **Task 5** (`8e5fb24..9b4f05e`), que está em
-produção **sem revisão**. Entrar por `superpowers:subagent-driven-development`.
+**Ha trabalho nao commitado no disco.** Quatro arquivos modificados por uma onda
+de correcao que foi morta no meio:
+`app/tests/criar-funcionario.spec.ts`, `supabase/functions/criar-funcionario/`
+`{README.md, autorizacao.ts, index.ts}`. Sem relatorio do implementador — leia o
+diff, nao presuma. **Nunca `git checkout --` neles** (regra 1.2).
 
-Este arquivo é só o ponteiro — não duplique conteúdo aqui. Cinco documentos
-descrevendo o mesmo trabalho foi parte do que fez decisão se perder.
+O estado detalhado, o que cada lote cobria, e **as quatro decisoes minhas que o
+dono ainda nao ratificou** estao no fim de
+`.superpowers/sdd/2026-08-20-empresa2b-cargos-e-permissoes/progress.md`.
+
+---
+
+Depois que o harness fechar: **leia `docs/ROADMAP-EMPRESA.md`.** Ele governa a
+trilha de empresa — estado medido, ordem de trabalho, regras e armadilhas.
+
+HEAD `6845326`, em `origin/master`. Meta: **25/08**.
+
+Este arquivo e so o ponteiro — nao duplique conteudo aqui.

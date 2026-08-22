@@ -23,3 +23,9 @@ graphify-out/
 
 # Artefatos temporários do brainstorm/SDD (mockups, ledgers) — não versionar
 .superpowers/
+
+# Worktrees do Claude Code. Sem esta linha, um `git add -A` no checkout
+# principal comita a arvore INTEIRA de cada worktree dentro do repo.
+# Achado em 2026-08-22 pela skill `using-git-worktrees` (Step 1b, verificacao
+# de seguranca): estava so untracked, que nao protege de `-A`.
+.claude/worktrees/
