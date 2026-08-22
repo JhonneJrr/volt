@@ -248,6 +248,17 @@ export interface Database {
         Args: { p_espaco: string; p_usuario: string; p_cargo: string | null; p_setor: string | null };
         Returns: void;
       };
+      /**
+       * 0036 (Task 8) — desliga (`ativo = false`) ou religa (`ativo = true`)
+       * um membro sem apagar o vínculo. Só o dono consegue, e a RPC recusa
+       * QUALQUER chamada que alvo a linha do próprio dono (`22023`): um dono
+       * desligado perderia a própria capacidade de se religar, e
+       * `uq_espaco_um_dono` (0022) garante um dono só por espaço.
+       */
+      definir_ativo_do_membro: {
+        Args: { p_espaco: string; p_usuario: string; p_ativo: boolean };
+        Returns: void;
+      };
     };
     Enums: {
       tipo_conta: Conta['tipo'];
