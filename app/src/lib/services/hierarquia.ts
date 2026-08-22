@@ -108,7 +108,17 @@ export async function criarCargo(espacoId: UUID, entrada: EntradaDeCargo): Promi
  *
  * O `espaco_id` não entra no `.eq()` porque a policy de UPDATE da 0030 já
  * recorta por espaço: um `cargoId` de outra empresa não casa com nenhuma linha
- * visível e a resposta é "0 linhas", não uma escrita cruzada.
+ * visível para o chamador.
+ *
+ * ⚠️ Isso NÃO devolve "0 linhas" em silêncio — o `.single()` abaixo pede
+ * EXATAMENTE uma linha de volta, e o PostgREST transforma zero linhas em erro
+ * `PGRST116` ("JSON object requested, multiple (or no) rows returned"), que o
+ * `throw error` propaga como qualquer outro erro. Corrigido aqui (achado
+ * Importante 5 da revisão da Task 7): o comentário anterior prometia "0
+ * linhas, não uma escrita cruzada" como se fosse um retorno mudo — não é. Quem
+ * chama `atualizarCargo` (a aba Hierarquia, Task 7) precisa tratar essa
+ * rejeição como qualquer outro erro de rede/RLS (`mensagemDoBanco`), não
+ * assumir que "não aconteceu nada".
  *
  * `escopo`/`permissoes` só entram no corpo quando o chamador os manda — MESMO
  * spread condicional de `criarCargo` acima, mas com efeito diferente aqui: não

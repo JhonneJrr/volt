@@ -66,3 +66,35 @@ export const ROTULO_ESCOPO: Record<Escopo, string> = {
   setor: 'Vê só os lançamentos do setor dela',
   proprios: 'Vê só os lançamentos que ela mesma fez',
 };
+
+const ORDEM_ESCOPO: Record<Escopo, number> = { proprios: 0, setor: 1, tudo: 2 };
+
+/**
+ * `alvo` não é maior que `meu` em NENHUM dos dois eixos — a mesma regra de
+ * outorga da Edge Function `criar-funcionario` (onda de correção das Tasks
+ * 4+5, `task-45-fix-brief.md` item 1): `permissoes` do alvo ⊆ as de `meu`, e
+ * `escopo` do alvo ≤ o de `meu` nesta ordem (`proprios` < `setor` < `tudo`).
+ *
+ * Compartilhada por DOIS consumidores (achados Importante 4 e 7 da revisão da
+ * Task 7 — a duplicação foi o motivo da extração): a aba Hierarquia
+ * (`HierarquiaPage.tsx`, recorte de LEITURA — quem não é dono não vê um cargo
+ * maior que o dele) e `DialogoCriarFuncionario.tsx` (o seletor de outorga NÃO
+ * pode oferecer o que a MESMA regra do servidor recusaria — antes só a
+ * primeira aplicava o filtro, e o diálogo que de fato outorga cargo/setor
+ * continuava oferecendo tudo). As duas são leitura/ergonomia, nunca a defesa
+ * de verdade — quem decide continua sendo o RLS/a Edge Function.
+ *
+ * `meu === null` (sem cargo atribuído) é o caso mais restritivo por desenho:
+ * nenhuma permissão, escopo mínimo — ninguém passa no teste contra um `null`
+ * exceto um cargo igualmente vazio.
+ */
+export function cargoNaoMaiorQue(
+  alvo: { escopo: Escopo; permissoes: readonly Permissao[] },
+  meu: { escopo: Escopo; permissoes: readonly Permissao[] } | null,
+): boolean {
+  const permissoesMinhas = meu?.permissoes ?? [];
+  const permissoesOk = alvo.permissoes.every((p) => permissoesMinhas.includes(p));
+  const escopoOk = ORDEM_ESCOPO[alvo.escopo] <= ORDEM_ESCOPO[meu?.escopo ?? 'proprios'];
+  return permissoesOk && escopoOk;
+}
+

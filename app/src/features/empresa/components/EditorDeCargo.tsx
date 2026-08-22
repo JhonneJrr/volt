@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Button, Input, cn } from '../../../components/ui';
+import { mensagemDoBanco } from '../../../lib/onboarding';
 import { ESCOPOS, PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO } from '../../../lib/permissoes';
 import type { Escopo, Permissao } from '../../../lib/permissoes';
 import type { Cargo, EntradaDeCargo } from '../../../lib/services/hierarquia';
@@ -9,12 +10,15 @@ export interface EditorDeCargoProps {
   /** O cargo sendo editado. Trocar de cargo troca a `key` no chamador — este
    *  componente não precisa reagir a `cargo` mudando embaixo dele. */
   cargo: Cargo;
-  aoSalvar: (entrada: EntradaDeCargo) => void;
+  /** Assíncrona de propósito (achado Importante 6 da revisão da Task 7): o
+   *  editor precisa saber se a mutação FALHOU para mostrar erro, não só
+   *  disparar e esquecer. Rejeitar propaga para o `catch` deste componente. */
+  aoSalvar: (entrada: EntradaDeCargo) => Promise<void>;
   salvando: boolean;
   /** "Duplicar" (mockup `aba-hierarquia.html:120`) — cria um cargo novo com o
    *  MESMO escopo/permissões deste, para o admin ajustar a partir dali em vez
-   *  de montar a matriz do zero. */
-  aoDuplicar: () => void;
+   *  de montar a matriz do zero. Também assíncrona, mesmo motivo de `aoSalvar`. */
+  aoDuplicar: () => Promise<void>;
   duplicando: boolean;
 }
 
@@ -131,8 +135,22 @@ export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicand
   const [nome, setNome] = useState(cargo.nome);
   const [escopo, setEscopo] = useState<Escopo>(cargo.escopo);
   const [permissoes, setPermissoes] = useState<ReadonlySet<Permissao>>(() => new Set(cargo.permissoes));
+  // Falha em silêncio é a assinatura desta fase (brief da Task 7) — achado
+  // Importante 6 da revisão: `aoSalvar`/`aoDuplicar` eram disparadas com
+  // `void` no chamador e uma rejeição virava unhandled rejection, sem texto
+  // nenhum na tela. `erro`/`salvo` vivem AQUI (não no chamador) para reiniciar
+  // sozinhos ao trocar de cargo — o `key={cargo.id}` do chamador remonta este
+  // componente inteiro.
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvo, setSalvo] = useState(false);
+
+  function limparFeedback() {
+    if (erro) setErro(null);
+    if (salvo) setSalvo(false);
+  }
 
   function alternarPermissao(valor: Permissao, marcado: boolean) {
+    limparFeedback();
     setPermissoes((atual) => {
       const proximo = new Set(atual);
       if (marcado) proximo.add(valor);
@@ -141,8 +159,25 @@ export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicand
     });
   }
 
-  function salvar() {
-    aoSalvar({ nome, escopo, permissoes: PERMISSOES.filter((p) => permissoes.has(p)) });
+  async function salvar() {
+    setErro(null);
+    setSalvo(false);
+    try {
+      await aoSalvar({ nome, escopo, permissoes: PERMISSOES.filter((p) => permissoes.has(p)) });
+      setSalvo(true);
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    }
+  }
+
+  async function duplicar() {
+    setErro(null);
+    setSalvo(false);
+    try {
+      await aoDuplicar();
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    }
   }
 
   const nomeMudou = nome.trim() !== cargo.nome;
@@ -155,9 +190,17 @@ export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicand
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="max-w-xs flex-1">
-          <Input id={idNome} label="Nome do cargo" value={nome} onChange={(e) => setNome(e.target.value)} />
+          <Input
+            id={idNome}
+            label="Nome do cargo"
+            value={nome}
+            onChange={(e) => {
+              limparFeedback();
+              setNome(e.target.value);
+            }}
+          />
         </div>
-        <Button type="button" variant="ghost" onClick={aoDuplicar} disabled={duplicando}>
+        <Button type="button" variant="ghost" onClick={() => void duplicar()} disabled={duplicando}>
           {duplicando ? 'Duplicando…' : 'Duplicar'}
         </Button>
       </div>
@@ -168,7 +211,15 @@ export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicand
         </legend>
         <div className="flex flex-wrap gap-2">
           {ESCOPOS.map((valor) => (
-            <LinhaEscopo key={valor} valor={valor} marcado={escopo === valor} aoEscolher={() => setEscopo(valor)} />
+            <LinhaEscopo
+              key={valor}
+              valor={valor}
+              marcado={escopo === valor}
+              aoEscolher={() => {
+                limparFeedback();
+                setEscopo(valor);
+              }}
+            />
           ))}
         </div>
       </fieldset>
@@ -189,8 +240,18 @@ export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicand
         </div>
       </fieldset>
 
-      <div className="flex justify-end">
-        <Button type="button" onClick={salvar} disabled={salvando || !hasMudanca}>
+      <div className="flex items-center justify-end gap-3">
+        {erro && (
+          <p role="alert" className="text-sm text-negative">
+            {erro}
+          </p>
+        )}
+        {salvo && !erro && (
+          <p className="text-sm text-positive" role="status">
+            Cargo salvo.
+          </p>
+        )}
+        <Button type="button" onClick={() => void salvar()} disabled={salvando || !hasMudanca}>
           {salvando ? 'Salvando…' : 'Salvar'}
         </Button>
       </div>

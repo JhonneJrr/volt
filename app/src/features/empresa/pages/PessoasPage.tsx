@@ -141,7 +141,17 @@ export function PessoasPage() {
               sem esta checagem extra a mesma afirmação falsa reaparecia aqui. */}
           {espacoId !== null && !isLoading && !error && (
             <p className="text-sm text-text-secondary">
-              {lista.length} {lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso a este espaço.
+              {/* Achado Importante 8 da revisão da Task 7: `lista` é a lista
+                  RECORTADA (item 8 do brief) para quem não é dono, mas a
+                  frase continuava afirmando "acesso a este espaço" — uma
+                  contagem que sobra da empresa inteira, não do que a tela
+                  realmente mostra. Regride o achado da auditoria 2026-08-19
+                  (Grupo 4, comentário logo acima): "só afirmar a contagem
+                  quando ela é dado de verdade" também vale para O QUE a
+                  contagem está contando, não só para quando ela aparece. */}
+              {souDono
+                ? `${lista.length} ${lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso a este espaço.`
+                : `${lista.length} ${lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso no seu setor.`}
             </p>
           )}
         </div>

@@ -41,6 +41,21 @@ test.beforeEach(async ({ page }) => {
       ]),
     }),
   );
+  // Vínculo do DONO (achado Importante 4 da revisão da Task 7): desde que
+  // `DialogoCriarFuncionario` passou a recortar o que oferece pelo vínculo de
+  // quem está olhando (`useVinculos`), sem isto o viewer virava um NÃO-dono
+  // sem cargo/setor — o caso mais restritivo — e os dois seletores ficavam
+  // vazios. `usuario-mock` é o `usuarioId` fixo da rota `/__preview/empresa-
+  // pessoas` (ver `router.tsx`).
+  await page.route('**/rest/v1/espaco_membros*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { usuario_id: 'usuario-mock', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+      ]),
+    }),
+  );
 });
 
 async function abrirDialogo(page: Page) {
@@ -209,4 +224,65 @@ test('o "+ Novo cargo" manda nome/espaco_id e NAO manda escopo nem permissoes �
     corpoCriacao,
     'o corpo não deveria mandar permissoes — o banco decide (e "[]" seria MAIS restritivo que o default)',
   ).not.toHaveProperty('permissoes');
+});
+
+/**
+ * Achado Importante 4 da revisão da Task 7: o seletor precisa recortar pelo
+ * vínculo de quem está olhando — um gerente (não-dono) não pode ver, no
+ * `<select>`, um cargo maior que o dele nem um setor que não é o dele.
+ * Testa nos DOIS sentidos (restrição global do projeto): o cargo/setor MENOR
+ * (o próprio) continua ofertado; o MAIOR desaparece.
+ */
+test('GERENTE (nao-dono): o seletor NAO oferece um cargo maior nem um setor alheio', async ({ page }) => {
+  const ID_SETOR_ALHEIO = '66666666-6666-4666-8666-666666666666';
+  const ID_CARGO_GRANDE = '77777777-7777-4777-8777-777777777777';
+
+  // Sobrescreve as rotas do beforeEach: espaço com DOIS setores, o gerente
+  // tem cargo próprio (escopo `setor`, só `lancar`) e existe um cargo MAIOR
+  // (escopo `tudo` + `gerir_pessoas`) que ele não deveria ver.
+  await page.route('**/rest/v1/setores*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: ID_SETOR, nome: 'Comercial' },
+        { id: ID_SETOR_ALHEIO, nome: 'Financeiro' },
+      ]),
+    }),
+  );
+  await page.route('**/rest/v1/cargos*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: ID_CARGO, nome: 'Analista', escopo: 'setor', permissoes: ['lancar'] },
+        { id: ID_CARGO_GRANDE, nome: 'Diretor Financeiro', escopo: 'tudo', permissoes: ['lancar', 'gerir_pessoas'] },
+      ]),
+    }),
+  );
+  await page.route('**/rest/v1/espaco_membros*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          usuario_id: 'usuario-mock',
+          papel: 'membro',
+          cargo_id: ID_CARGO,
+          setor_id: ID_SETOR,
+          ativo: true,
+        },
+      ]),
+    }),
+  );
+
+  await abrirDialogo(page);
+
+  // O próprio cargo/setor do gerente continua ofertado.
+  await expect(page.getByRole('option', { name: 'Comercial' })).toBeAttached();
+  await expect(page.getByRole('option', { name: 'Analista' })).toBeAttached();
+
+  // O setor alheio e o cargo maior NÃO aparecem no seletor.
+  await expect(page.getByRole('option', { name: 'Financeiro' })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'Diretor Financeiro' })).toHaveCount(0);
 });

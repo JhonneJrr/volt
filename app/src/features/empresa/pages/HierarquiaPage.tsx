@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Check, Plus } from 'lucide-react';
 import { Badge, Button, GlassCard, Input, cn } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
@@ -9,8 +10,7 @@ import {
   useSetores,
   useVinculos,
 } from '../../../lib/hooks';
-import { PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO } from '../../../lib/permissoes';
-import type { Escopo } from '../../../lib/permissoes';
+import { PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO, cargoNaoMaiorQue } from '../../../lib/permissoes';
 import { useAtualizarCargo } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import type { Cargo, EntradaDeCargo, Setor } from '../../../lib/services/hierarquia';
@@ -173,20 +173,92 @@ function EstadoVazio({ children }: { children: string }) {
   return <p className="text-sm text-text-secondary">{children}</p>;
 }
 
-// ── Recorte por quem olha (brief da Task 7, seção 8) ────────────────────────
+// ── Criação inline (dono só) ──────────────────────────────────────────────
+//
+// Extraído (achado Importante 7 da revisão da Task 7): "Novo cargo" em
+// `ListaCargos` e "Novo setor" em `AbaSetores` eram ~55 linhas quase
+// idênticas — estado (`nome`, `erro`), `salvarNovo` (trava de voo, `trim`,
+// vazio → mensagem, `try/catch` → `mensagemDoBanco`) e o JSX do par
+// Salvar/Cancelar, mudando só a palavra "cargo"/"setor" e a mutação. O
+// GATILHO (o elemento que abre o formulário) continua diferente em cada
+// lugar — um link de texto dentro da lista de cargos, um `Button` solto na
+// aba Setores — por isso é a única parte que fica de fora, via
+// `renderGatilho`.
+function CriacaoInline({
+  rotulo,
+  aoCriar,
+  className,
+  renderGatilho,
+}: {
+  /** "cargo" ou "setor" — minúsculo, vai direto nas mensagens e no rótulo do campo. */
+  rotulo: string;
+  aoCriar: (nome: string) => Promise<void>;
+  className?: string;
+  renderGatilho: (abrir: () => void) => ReactNode;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [nome, setNome] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [criando, setCriando] = useState(false);
 
-const ORDEM_ESCOPO: Record<Escopo, number> = { proprios: 0, setor: 1, tudo: 2 };
+  async function salvarNovo() {
+    if (criando) return; // trava de voo — mesmo padrão de `DialogoCriarFuncionario`.
+    const limpo = nome.trim();
+    if (limpo === '') {
+      setErro(`Informe o nome do ${rotulo}.`);
+      return;
+    }
+    setCriando(true);
+    try {
+      await aoCriar(limpo);
+      setNome('');
+      setErro(null);
+      setAberto(false);
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    } finally {
+      setCriando(false);
+    }
+  }
 
-/** `alvo` não é maior que `meu` em NENHUM dos dois eixos — mesma regra da
- *  Edge Function `criar-funcionario` (task-45-fix-brief.md, item 1), aqui só
- *  para não OFERECER o que o servidor recusaria. `meu === null` (sem cargo
- *  atribuído) é o caso mais restritivo: nenhuma permissão, escopo mínimo. */
-function cargoNaoMaiorQue(alvo: Cargo, meu: Cargo | null): boolean {
-  const permissoesDoAlvo = alvo.permissoes;
-  const permissoesMinhas = meu?.permissoes ?? [];
-  const permissoesOk = permissoesDoAlvo.every((p) => permissoesMinhas.includes(p));
-  const escopoOk = ORDEM_ESCOPO[alvo.escopo] <= ORDEM_ESCOPO[meu?.escopo ?? 'proprios'];
-  return permissoesOk && escopoOk;
+  if (!aberto) return <>{renderGatilho(() => setAberto(true))}</>;
+
+  return (
+    <div className={cn('mt-1 flex flex-col gap-2 rounded-glass-sm border border-border-glass bg-surface p-3', className)}>
+      <Input
+        label={`Nome do ${rotulo}`}
+        value={nome}
+        autoComplete="off"
+        disabled={criando}
+        onChange={(e) => {
+          setNome(e.target.value);
+          if (erro) setErro(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          void salvarNovo();
+        }}
+        error={erro ?? undefined}
+      />
+      <div className="flex gap-2">
+        <Button type="button" disabled={criando} onClick={() => void salvarNovo()}>
+          {criando ? 'Salvando…' : `Salvar ${rotulo}`}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setAberto(false);
+            setNome('');
+            setErro(null);
+          }}
+        >
+          Cancelar
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 // ── Aba Cargos ────────────────────────────────────────────────────────────────
@@ -204,7 +276,6 @@ function AbaCargos({
   const criarCargo = useCriarCargo(espacoId);
   const atualizarCargo = useAtualizarCargo(espacoId);
   const [selecionadoId, setSelecionadoId] = useState<UUID | null>(null);
-  const [criandoAberto, setCriandoAberto] = useState(false);
 
   if (cargos.isLoading) return <EstadoCarregando texto="Carregando cargos…" />;
   if (cargos.error) return <EstadoErro erro={cargos.error} />;
@@ -245,15 +316,10 @@ function AbaCargos({
         selecionadoId={selecionado.id}
         aoSelecionar={setSelecionadoId}
         souDono={souDono}
-        criandoAberto={criandoAberto}
-        aoAbrirCriar={() => setCriandoAberto(true)}
-        aoFecharCriar={() => setCriandoAberto(false)}
         aoCriar={async (nome) => {
           const criado = await criarCargo.mutateAsync({ nome });
           setSelecionadoId(criado.id);
-          setCriandoAberto(false);
         }}
-        criando={criarCargo.isPending}
       />
 
       <GlassCard padding="lg" className="min-w-0 flex-1">
@@ -261,9 +327,9 @@ function AbaCargos({
           <EditorDeCargo
             key={selecionado.id}
             cargo={selecionado}
-            aoSalvar={(entrada) => void salvar(entrada)}
+            aoSalvar={salvar}
             salvando={atualizarCargo.isPending}
-            aoDuplicar={() => void duplicar()}
+            aoDuplicar={duplicar}
             duplicando={criarCargo.isPending}
           />
         ) : (
@@ -279,41 +345,14 @@ function ListaCargos({
   selecionadoId,
   aoSelecionar,
   souDono,
-  criandoAberto,
-  aoAbrirCriar,
-  aoFecharCriar,
   aoCriar,
-  criando,
 }: {
   cargos: Cargo[];
   selecionadoId: UUID;
   aoSelecionar: (id: UUID) => void;
   souDono: boolean;
-  criandoAberto: boolean;
-  aoAbrirCriar: () => void;
-  aoFecharCriar: () => void;
   aoCriar: (nome: string) => Promise<void>;
-  criando: boolean;
 }) {
-  const [nomeNovo, setNomeNovo] = useState('');
-  const [erro, setErro] = useState<string | null>(null);
-
-  async function salvarNovo() {
-    if (criando) return; // trava de voo — mesmo padrão de `DialogoCriarFuncionario`.
-    const limpo = nomeNovo.trim();
-    if (limpo === '') {
-      setErro('Informe o nome do cargo.');
-      return;
-    }
-    try {
-      await aoCriar(limpo);
-      setNomeNovo('');
-      setErro(null);
-    } catch (e) {
-      setErro(mensagemDoBanco(e));
-    }
-  }
-
   return (
     <div className="flex shrink-0 flex-col gap-1 lg:w-56">
       <span className="px-3.5 pb-1 text-xs font-semibold tracking-wide text-text-muted uppercase">Cargos</span>
@@ -338,53 +377,22 @@ function ListaCargos({
       {/* Criar cargo é privilégio do DONO (policy `cargos_insert`, 0030) —
           escondido para quem não é dono, para não oferecer o que o RLS
           recusaria (a mesma regra do recorte de leitura acima). */}
-      {souDono &&
-        (criandoAberto ? (
-          <div className="mt-1 flex flex-col gap-2 rounded-glass-sm border border-border-glass bg-surface p-3">
-            <Input
-              label="Nome do cargo"
-              value={nomeNovo}
-              autoComplete="off"
-              disabled={criando}
-              onChange={(e) => {
-                setNomeNovo(e.target.value);
-                if (erro) setErro(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter') return;
-                e.preventDefault();
-                void salvarNovo();
-              }}
-              error={erro ?? undefined}
-            />
-            <div className="flex gap-2">
-              <Button type="button" disabled={criando} onClick={() => void salvarNovo()}>
-                {criando ? 'Salvando…' : 'Salvar cargo'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-               
-                onClick={() => {
-                  aoFecharCriar();
-                  setNomeNovo('');
-                  setErro(null);
-                }}
-              >
-                Cancelar
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={aoAbrirCriar}
-            className="mt-1 flex min-h-11 items-center gap-1.5 rounded-glass-sm px-3.5 text-left text-sm font-semibold text-accent-strong hover:bg-surface-hover"
-          >
-            <Plus size={14} aria-hidden />
-            Novo cargo
-          </button>
-        ))}
+      {souDono && (
+        <CriacaoInline
+          rotulo="cargo"
+          aoCriar={aoCriar}
+          renderGatilho={(abrir) => (
+            <button
+              type="button"
+              onClick={abrir}
+              className="mt-1 flex min-h-11 items-center gap-1.5 rounded-glass-sm px-3.5 text-left text-sm font-semibold text-accent-strong hover:bg-surface-hover"
+            >
+              <Plus size={14} aria-hidden />
+              Novo cargo
+            </button>
+          )}
+        />
+      )}
     </div>
   );
 }
@@ -432,9 +440,6 @@ function AbaSetores({
 }) {
   const setores = useSetores(espacoId);
   const criarSetor = useCriarSetor(espacoId);
-  const [aberto, setAberto] = useState(false);
-  const [nome, setNome] = useState('');
-  const [erro, setErro] = useState<string | null>(null);
 
   if (setores.isLoading) return <EstadoCarregando texto="Carregando setores…" />;
   if (setores.error) return <EstadoErro erro={setores.error} />;
@@ -444,23 +449,6 @@ function AbaSetores({
   // setor — a listagem vem recortada, não a empresa inteira com linhas
   // desabilitadas.
   const visiveis = souDono ? todos : todos.filter((s) => s.id === meuSetorId);
-
-  async function salvarNovo() {
-    if (criarSetor.isPending) return;
-    const limpo = nome.trim();
-    if (limpo === '') {
-      setErro('Informe o nome do setor.');
-      return;
-    }
-    try {
-      await criarSetor.mutateAsync(limpo);
-      setNome('');
-      setErro(null);
-      setAberto(false);
-    } catch (e) {
-      setErro(mensagemDoBanco(e));
-    }
-  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -483,49 +471,19 @@ function AbaSetores({
 
       {/* Criar setor é privilégio do DONO (policy `setores_insert`, 0030) —
           escondido para quem não é dono, mesma razão do "Novo cargo" acima. */}
-      {souDono &&
-        (aberto ? (
-          <div className="flex flex-col gap-2 rounded-glass-sm border border-border-glass bg-surface p-3 sm:max-w-md">
-            <Input
-              label="Nome do setor"
-              value={nome}
-              autoComplete="off"
-              disabled={criarSetor.isPending}
-              onChange={(e) => {
-                setNome(e.target.value);
-                if (erro) setErro(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter') return;
-                e.preventDefault();
-                void salvarNovo();
-              }}
-              error={erro ?? undefined}
-            />
-            <div className="flex gap-2">
-              <Button type="button" disabled={criarSetor.isPending} onClick={() => void salvarNovo()}>
-                {criarSetor.isPending ? 'Salvando…' : 'Salvar setor'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-               
-                onClick={() => {
-                  setAberto(false);
-                  setNome('');
-                  setErro(null);
-                }}
-              >
-                Cancelar
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button type="button" variant="secondary" className="self-start" onClick={() => setAberto(true)}>
-            <Plus size={14} aria-hidden />
-            Novo setor
-          </Button>
-        ))}
+      {souDono && (
+        <CriacaoInline
+          rotulo="setor"
+          aoCriar={(nome) => criarSetor.mutateAsync(nome).then(() => {})}
+          className="sm:max-w-md"
+          renderGatilho={(abrir) => (
+            <Button type="button" variant="secondary" className="self-start" onClick={abrir}>
+              <Plus size={14} aria-hidden />
+              Novo setor
+            </Button>
+          )}
+        />
+      )}
     </div>
   );
 }

@@ -3,15 +3,18 @@ import type { FormEvent, KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { Button, Input, cn } from '../../../components/ui';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import {
   CHAVE_MEMBROS,
   useCargos,
   useCriarCargo,
   useCriarSetor,
   useSetores,
+  useVinculos,
 } from '../../../lib/hooks';
 import { normalizarDocumento, validarCPF } from '../../../lib/documento';
 import { MSG_DV_INVALIDO, mensagemDoBanco } from '../../../lib/onboarding';
+import { cargoNaoMaiorQue } from '../../../lib/permissoes';
 import { criarFuncionario } from '../../../lib/services/funcionarios';
 import type { UUID } from '../../../types';
 import { Dialog } from '../../gastos/components/Dialog';
@@ -234,6 +237,16 @@ export interface DialogoCriarFuncionarioProps {
  *
  * O painel lateral de permissões do mockup (`aba-hierarquia.html`) continua
  * fora daqui — ele é a aba Hierarquia (Onda 2), não este diálogo.
+ *
+ * ── O seletor é recortado por quem outorga (Task 7, achado Importante 4) ───
+ * Um NÃO-dono com `gerir_pessoas` só outorga o PRÓPRIO setor (ou nulo) e um
+ * cargo não maior que o dele — regra da Edge Function (onda de correção das
+ * Tasks 4+5). `setoresOfertados`/`cargosOfertados` filtram ANTES de chegar em
+ * `CampoDeHierarquia`, para o formulário nunca oferecer uma opção que a
+ * MESMA chamada recusaria com 400. O dono continua vendo tudo — a leitura de
+ * `cargos_select`/`setores_select` (0030) já libera a lista inteira a
+ * qualquer membro; o recorte aqui é só sobre o que É OFERECIDO, não sobre o
+ * que pode ser LIDO.
  */
 export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCriarFuncionarioProps) {
   const queryClient = useQueryClient();
@@ -248,13 +261,35 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
   const [setorId, setSetorId] = useState('');
   const [cargoId, setCargoId] = useState('');
 
-  // As duas listas só são buscadas com o diálogo ABERTO (`null` desabilita a
-  // query): a página de Pessoas não deve gastar duas requisições por pintura
-  // para alimentar um formulário que talvez ninguém abra.
+  // As listas só são buscadas com o diálogo ABERTO (`null` desabilita a
+  // query): a página de Pessoas não deve gastar requisições por pintura para
+  // alimentar um formulário que talvez ninguém abra.
   const setores = useSetores(open ? espacoId : null);
   const cargos = useCargos(open ? espacoId : null);
   const criarSetor = useCriarSetor(espacoId);
   const criarCargo = useCriarCargo(espacoId);
+
+  // ── O seletor não oferece o que o servidor vai recusar (achado Importante
+  // 4 da revisão da Task 7) ──────────────────────────────────────────────────
+  // A Edge Function `criar-funcionario` (onda de correção das Tasks 4+5) só
+  // deixa um NÃO-dono outorgar setor igual ao dele (ou nulo) e cargo com
+  // `permissoes`/`escopo` não maiores que os dele. `cargos_select`/
+  // `setores_select` (0030) liberam a LEITURA da lista inteira a qualquer
+  // membro — então sem este filtro o formulário oferecia cargo/setor que a
+  // MESMA chamada de outorga (não a leitura) recusaria com 400. `useVinculos`
+  // (não `useMembros`) é quem dá `cargo_id`/`setor_id` do PRÓPRIO chamador.
+  const { usuarioId } = useEspacoAtivo();
+  const vinculos = useVinculos(open ? espacoId : null);
+  const meuVinculo = vinculos.data?.find((v) => v.usuario_id === usuarioId) ?? null;
+  const souDono = meuVinculo?.papel === 'dono';
+  const meuCargo = cargos.data?.find((c) => c.id === meuVinculo?.cargo_id) ?? null;
+
+  const setoresOfertados = souDono
+    ? (setores.data ?? [])
+    : (setores.data ?? []).filter((s) => s.id === meuVinculo?.setor_id);
+  const cargosOfertados = souDono
+    ? (cargos.data ?? [])
+    : (cargos.data ?? []).filter((c) => cargoNaoMaiorQue(c, meuCargo));
 
   const [erroNome, setErroNome] = useState<string | null>(null);
   const [erroEmail, setErroEmail] = useState<string | null>(null);
@@ -513,7 +548,7 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
             id={ID.setor}
             rotulo="Setor"
             rotuloVazio="— sem setor —"
-            opcoes={setores.data ?? []}
+            opcoes={setoresOfertados}
             valor={setorId}
             aoEscolher={setSetorId}
             aoCriar={(nomeNovo) => criarSetor.mutateAsync(nomeNovo)}
@@ -524,7 +559,7 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
             id={ID.cargo}
             rotulo="Cargo"
             rotuloVazio="— sem cargo —"
-            opcoes={cargos.data ?? []}
+            opcoes={cargosOfertados}
             valor={cargoId}
             aoEscolher={setCargoId}
             // MENOR PRIVILÉGIO na criação inline (0030): nem `escopo` nem

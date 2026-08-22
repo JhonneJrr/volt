@@ -92,10 +92,15 @@ test('o editor lista os 7 verbos e nenhum a mais', async ({ page }) => {
 
 test('a tela NAO promete aprovacao, DRE nem conciliacao', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/__preview/empresa-hierarquia');
-  // Âncora positiva ANTES dos toHaveCount(0) — seção 4 do brief: sem ela, uma
-  // rota que não renderizasse nada também passaria nos três de baixo.
-  await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible();
+  // Achado Importante 3 da revisão: a âncora sozinha ("Hierarquia" visível)
+  // não bastava — como cada `tabpanel` é DESMONTADO enquanto a aba dele não
+  // está ativa (ver `HierarquiaPage.tsx`), o `EditorDeCargo` (o único lugar
+  // onde um checkbox "Aprovar pagamento" poderia reaparecer) nunca estava no
+  // DOM quando as três asserções abaixo rodavam — elas vasculhavam a tabela
+  // de Pessoas, que nunca conteria esses textos, e passariam verdes mesmo
+  // que a Divergência 2 regredisse. `abrirCargosEclicarAnalista` garante que
+  // o editor está montado ANTES das três asserções.
+  await abrirCargosEclicarAnalista(page);
 
   // Escopado a `main` (o CONTEÚDO desta aba): a navegação lateral de
   // `AppShellEmpresa` tem um item placeholder literalmente chamado "DRE"
@@ -177,6 +182,19 @@ test('DONO: ve a empresa toda — os 2 setores, os 2 cargos e as 3 pessoas', asy
   await expect(page.getByText('Carla Comercial')).toBeVisible();
   await expect(page.getByText('Felipe Financeiro')).toBeVisible();
 
+  // Achado Importante 2 da revisão: o brief manda a asserção ser sobre o
+  // TEXTO da célula de cargo — o coração da seção 2, incluindo o caso do
+  // dono ("Dono · vê e faz tudo" em vez do "—" que ele estranhava). Sem
+  // isto, `textoDaCelulaDeCargo` (`PessoasPage.tsx`) nasceu sem rede: nada
+  // aqui provava que a coluna "Vê" de fato dobrou dentro da célula de Cargo.
+  await expect(page.getByText('Dono · vê e faz tudo')).toBeVisible();
+  // colega-comercial tem CARGO_ANALISTA (escopo `setor`) — o nome do cargo
+  // dobrado com `ROTULO_ESCOPO['setor']` em minúsculo, fonte única do texto.
+  await expect(page.getByText('Analista · vê só os lançamentos do setor dela')).toBeVisible();
+  // colega-financeiro tem `cargo_id: null` — "Sem cargo atribuído", nunca
+  // "—" (que lia como "faltou preencher").
+  await expect(page.getByText('Sem cargo atribuído')).toBeVisible();
+
   // Cargos: o seletor COMPLETO, cargo maior incluído.
   await page.getByRole('tab', { name: 'Cargos' }).click();
   await expect(page.getByRole('button', { name: 'Analista' })).toBeVisible();
@@ -208,7 +226,10 @@ test('GERENTE (nao-dono): ve so o proprio setor, e um seletor de cargo SEM o car
 
   // Pessoas: só quem está no MESMO setor (o próprio gerente + a colega do
   // Comercial) — nunca Felipe, que está no Financeiro.
-  await expect(page.getByText('2 pessoas têm acesso a este espaço.')).toBeVisible();
+  // Achado Importante 8 da revisão: a frase muda para 'no seu setor' quando
+  // a lista é RECORTADA — 'acesso a este espaço' seria falso aqui (a empresa
+  // tem 3, não 2).
+  await expect(page.getByText('2 pessoas têm acesso no seu setor.')).toBeVisible();
   await expect(page.getByText('Carla Comercial')).toBeVisible();
   await expect(page.getByText('Felipe Financeiro')).toHaveCount(0);
 
@@ -227,4 +248,68 @@ test('GERENTE (nao-dono): ve so o proprio setor, e um seletor de cargo SEM o car
   await expect(page.getByText('Comercial')).toBeVisible();
   await expect(page.getByText('Financeiro')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /novo setor/i })).toHaveCount(0);
+});
+
+// ── atualizarCargo: consumidor real, com sucesso E falha visíveis ──────────
+// Achados Importante 5 e 6 da revisão da Task 7: `atualizarCargo`
+// (`lib/services/hierarquia.ts`) nunca teve consumidor nem teste antes desta
+// task, e o comentário dela prometia algo que o `.single()` não faz (0
+// linhas vira erro PGRST116, não um retorno mudo). Os dois testes abaixo
+// exercitam o consumidor de verdade (o botão Salvar do `EditorDeCargo`),
+// nos dois sentidos: sucesso mostra confirmação, falha mostra erro — nenhum
+// dos dois em silêncio.
+
+test('atualizarCargo: Salvar de fato atualiza o cargo, e a tela confirma', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  let corpoPatch: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/cargos*', async (r) => {
+    if (r.request().method() === 'PATCH') {
+      corpoPatch = JSON.parse(r.request().postData() ?? '{}') as Record<string, unknown>;
+      await r.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...CARGO_ANALISTA, nome: 'Analista Sênior' }),
+      });
+      return;
+    }
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CARGO_ANALISTA]) });
+  });
+
+  await abrirCargosEclicarAnalista(page);
+  await page.getByLabel('Nome do cargo').fill('Analista Sênior');
+  await page.getByRole('button', { name: 'Salvar' }).click();
+
+  await expect(page.getByText('Cargo salvo.')).toBeVisible();
+  expect(corpoPatch).toMatchObject({ nome: 'Analista Sênior' });
+});
+
+test('atualizarCargo: uma falha (PGRST116, o "0 linhas" que o .single() transforma em erro) NAO fica em silencio', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route('**/rest/v1/cargos*', async (r) => {
+    if (r.request().method() === 'PATCH') {
+      // O caso que o comentário de `atualizarCargo` (lib/services/hierarquia.ts)
+      // agora descreve corretamente: 0 linhas visíveis ao chamador vira ESTE
+      // erro, não um retorno mudo — e quem chama (EditorDeCargo) precisa
+      // mostrar isso, não engolir.
+      await r.fulfill({
+        status: 406,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'PGRST116',
+          message: 'JSON object requested, multiple (or no) rows returned',
+        }),
+      });
+      return;
+    }
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CARGO_ANALISTA]) });
+  });
+
+  await abrirCargosEclicarAnalista(page);
+  await page.getByLabel('Nome do cargo').fill('Analista Sênior');
+  await page.getByRole('button', { name: 'Salvar' }).click();
+
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('Cargo salvo.')).toHaveCount(0);
 });
