@@ -17,7 +17,7 @@ import { useModo } from '../lib/hooks';
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
-import { PessoasPage } from '../features/empresa/lazy';
+import { HierarquiaPage } from '../features/empresa/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
@@ -219,12 +219,20 @@ export const router = createBrowserRouter([
   },
   // Preview de DEV: tela de Pessoas (Volt Empresa) com dados mock, sem auth/
   // realtime. Diferente do `previewEmpresa` acima — cujo placeholder `<div>`
-  // não consulta nada —, `PessoasPage` chama `useMembros`/`useEspacoAtivo` de
-  // verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
-  // (o padrão inerte de `espacoAtivoContexto.ts`) e nunca chegaria a mostrar o
-  // botão de criar conta. Mesmo raciocínio do `PreviewShell` (ver o arquivo),
-  // só que envolvendo `AppShellEmpresa` em vez do `AppShell` da Maré — por
-  // isso não reaproveita o `PreviewShell` pronto.
+  // não consulta nada —, `HierarquiaPage` (com `PessoasPage` como primeira
+  // aba) chama `useMembros`/`useEspacoAtivo` de verdade, então sem um ESPAÇO
+  // ATIVO aqui ela ficaria com `espacoId: null` (o padrão inerte de
+  // `espacoAtivoContexto.ts`) e nunca chegaria a mostrar o botão de criar
+  // conta. Mesmo raciocínio do `PreviewShell` (ver o arquivo), só que
+  // envolvendo `AppShellEmpresa` em vez do `AppShell` da Maré — por isso não
+  // reaproveita o `PreviewShell` pronto.
+  //
+  // Mantida com este NOME (`previewEmpresaPessoas`, não renomeada para
+  // "hierarquia") de propósito: `criar-funcionario*.spec.ts` navegam para cá
+  // por nome, escritos antes da Task 7 — a reforma da aba não deveria exigir
+  // que eles mudem. `previewEmpresaHierarquia`, logo abaixo, é a rota NOVA da
+  // Task 7 (o brief pede a rota registrada "no padrão das outras"); as duas
+  // hoje renderizam a MESMA árvore.
   {
     path: paths.previewEmpresaPessoas,
     element: (
@@ -243,7 +251,28 @@ export const router = createBrowserRouter([
       </ContextoEspacoAtivo.Provider>
     ),
     errorElement: <RouteErro />,
-    children: [{ index: true, element: <PessoasPage /> }],
+    children: [{ index: true, element: <HierarquiaPage /> }],
+  },
+  // Preview de DEV: a aba Hierarquia (Task 7) — três abas (Pessoas | Cargos |
+  // Setores), sem auth/realtime. Mesma casca/mock que `previewEmpresaPessoas`
+  // acima; existe como rota própria porque o brief da Task 7 pede a rota
+  // registrada "no padrão das outras" (ver `hierarquia.spec.ts`).
+  {
+    path: paths.previewEmpresaHierarquia,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <HierarquiaPage /> }],
   },
   {
     element: <ProtectedRoute />,
@@ -279,9 +308,12 @@ export const router = createBrowserRouter([
         ],
       },
       // Volt Empresa (spec 2026-08-15): mesma guarda de sessão/MFA acima, casca
-      // de navegação diferente. `empresaPessoas` (Hierarquia) ganhou conteúdo
-      // real na T7 (`PessoasPage`) — as demais continuam placeholders até as
-      // fases seguintes escreverem as telas.
+      // de navegação diferente. `empresaPessoas` (item "Hierarquia" da nav,
+      // `AppShellEmpresa.tsx`) aponta para `HierarquiaPage` desde a Task 7 —
+      // o casco de três abas (Pessoas | Cargos | Setores), com `PessoasPage`
+      // como a primeira. Nenhuma rota nova nasceu para isso (decisão de
+      // estrutura do brief da T7, achado G1) — as demais continuam
+      // placeholders até as fases seguintes escreverem as telas.
       {
         element: <RequerModoEmpresa />,
         children: [
@@ -291,7 +323,7 @@ export const router = createBrowserRouter([
           { path: paths.empresaConciliacao, element: <div>Conciliação</div> },
           { path: paths.empresaDre, element: <div>DRE</div> },
           { path: paths.empresaConsultor, element: <div>Consultor</div> },
-          { path: paths.empresaPessoas, element: <PessoasPage /> },
+          { path: paths.empresaPessoas, element: <HierarquiaPage /> },
         ],
       },
     ],

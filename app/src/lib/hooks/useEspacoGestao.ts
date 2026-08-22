@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { servicoEspacos, servicoIdentidade } from '../services';
+import type { VinculoDoMembro } from '../services/espacos';
 import type { MembroDoEspaco, UUID } from '../../types';
 
 /**
@@ -29,6 +30,24 @@ export function useMembros(espacoId: UUID | null) {
     queryKey: [...CHAVE_MEMBROS, espacoId],
     enabled: espacoId !== null,
     queryFn: async (): Promise<MembroDoEspaco[]> => servicoEspacos.membrosDoEspaco(espacoId as UUID),
+  });
+}
+
+/** Base da chave dos vínculos (cargo_id/setor_id/ativo por membro) de um espaço. */
+export const CHAVE_VINCULOS = ['espacos', 'vinculos'] as const;
+
+/**
+ * Cargo/setor/situação de CADA membro do espaço (Task 7) — leitura direta de
+ * `espaco_membros`, irmã de `useMembros` (que só traz nome/avatar/papel pela
+ * RPC). A `PessoasPage` cruza os dois para escrever o cargo real na tabela; a
+ * `HierarquiaPage` acha a PRÓPRIA linha (por `usuario_id`) para saber se quem
+ * está olhando é dono e, se não for, recortar setores/cargos ao tamanho dele.
+ */
+export function useVinculos(espacoId: UUID | null) {
+  return useQuery({
+    queryKey: [...CHAVE_VINCULOS, espacoId],
+    enabled: espacoId !== null,
+    queryFn: async (): Promise<VinculoDoMembro[]> => servicoEspacos.vinculosDoEspaco(espacoId as UUID),
   });
 }
 

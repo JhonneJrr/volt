@@ -18,7 +18,7 @@
  */
 
 import { supabase } from '../supabase';
-import type { MembroDoEspaco, UUID } from '../../types';
+import type { EspacoMembro, MembroDoEspaco, UUID } from '../../types';
 
 /**
  * Membros de um espaço, pela RPC `membros_do_espaco`.
@@ -30,6 +30,37 @@ import type { MembroDoEspaco, UUID } from '../../types';
  */
 export async function membrosDoEspaco(espacoId: UUID): Promise<MembroDoEspaco[]> {
   const { data, error } = await supabase.rpc('membros_do_espaco', { p_espaco: espacoId });
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** O vínculo (cargo/setor/situação) de um membro, sem nome nem avatar. */
+export type VinculoDoMembro = Pick<EspacoMembro, 'usuario_id' | 'papel' | 'cargo_id' | 'setor_id' | 'ativo'>;
+
+/**
+ * `cargo_id`/`setor_id`/`ativo` de CADA membro do espaço — leitura DIRETA de
+ * `espaco_membros`, não a RPC `membros_do_espaco` acima.
+ *
+ * Isto não reabre a proteção da RPC: `membros_do_espaco` existe para NUNCA
+ * expor `perfis` (que tem CPF e data de nascimento) por leitura cruzada —
+ * mas `espaco_membros` em si não guarda PII nenhuma, só o vínculo. A policy
+ * `espaco_membros_select` (0022) já libera a leitura de TODAS as linhas do
+ * espaço para qualquer membro dele; não há RPC nova para escrever. Habilitado
+ * pela correção de tipos da onda 4+5 (`EspacoMembro`, `types/espaco.ts`) —
+ * antes dela `cargo_id`/`setor_id`/`ativo` nem apareciam no tipo, embora a
+ * coluna já existisse desde a 0031.
+ *
+ * Consumido pela aba Hierarquia: a `PessoasPage` cruza isto com `useCargos`/
+ * `useSetores` para escrever o cargo (com o escopo) de cada pessoa na tabela,
+ * e a `HierarquiaPage` cruza com o PRÓPRIO vínculo do usuário logado (a linha
+ * cujo `usuario_id` é o dele) para saber se é dono e, se não for, recortar o
+ * que mostra ao tamanho do setor/cargo dele (Task 7, seção 8 do brief).
+ */
+export async function vinculosDoEspaco(espacoId: UUID): Promise<VinculoDoMembro[]> {
+  const { data, error } = await supabase
+    .from('espaco_membros')
+    .select('usuario_id, papel, cargo_id, setor_id, ativo')
+    .eq('espaco_id', espacoId);
   if (error) throw error;
   return data ?? [];
 }

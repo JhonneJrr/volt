@@ -1,0 +1,230 @@
+/**
+ * A aba Hierarquia (Task 7) — três abas (Pessoas | Cargos | Setores) sob
+ * `paths.empresaPessoas` / `/__preview/empresa-hierarquia`.
+ *
+ * ── O que este arquivo NÃO copia do brief ao pé da letra ────────────────────
+ * O Step 1 do brief chega direto a `page.getByRole('button', {name:'Analista'})`
+ * sem clicar em nenhuma aba antes — mas a "DECISÃO DE ESTRUTURA" do próprio
+ * brief (achado G1) manda três ABAS, e o cargo "Analista" mora na aba Cargos,
+ * não na Pessoas (a primeira/default). Os testes abaixo clicam em "Cargos"
+ * primeiro — sem isso o botão nunca existiria para o clique original alcançar.
+ *
+ * Os dois defeitos que a seção 3/4 do brief aponta no Step 1 original também
+ * não foram copiados:
+ *  - o teste de 44px usava `boundingBox()` cru, que devolve `null` (e o
+ *    `if (caixa)` pulava) justo no alvo colapsado que deveria reprovar — aqui
+ *    usa `medirAlvosTocaveis` (`helpers/piso.ts`), que MEDE o alvo mesmo
+ *    colapsado e falha se ele não tiver caixa;
+ *  - os três `toHaveCount(0)` (não promete aprovação/DRE/conciliação) tinham
+ *    âncora positiva nenhuma — uma rota que não renderiza nada também passaria.
+ *    Aqui a âncora ("Hierarquia" visível) vem antes.
+ */
+import { expect, test } from 'playwright/test';
+import { interceptarRest } from './helpers/mock-rest';
+import { medirAlvosTocaveis } from './helpers/piso';
+
+const CARGO_ANALISTA = {
+  id: '22222222-2222-4222-8222-222222222222',
+  nome: 'Analista',
+  escopo: 'setor',
+  permissoes: ['lancar'],
+};
+
+const CARGO_GERENTE = {
+  id: '33333333-3333-4333-8333-333333333333',
+  nome: 'Gerente de Setor',
+  escopo: 'setor',
+  permissoes: ['lancar', 'gerir_pessoas'],
+};
+
+/** Maior que `CARGO_GERENTE` nos dois eixos: escopo `tudo` (> `setor`) E um
+ *  verbo (`apagar_lancamento`) que o gerente não tem — não pode aparecer no
+ *  seletor de quem não é dono (brief da Task 7, seção 8, ponto 2). */
+const CARGO_GRANDE = {
+  id: '99999999-9999-4999-8999-999999999999',
+  nome: 'Diretor Financeiro',
+  escopo: 'tudo',
+  permissoes: ['lancar', 'gerir_pessoas', 'apagar_lancamento'],
+};
+
+const SETOR_COMERCIAL = { id: '11111111-1111-4111-8111-111111111111', nome: 'Comercial' };
+const SETOR_FINANCEIRO = { id: '44444444-4444-4444-8444-444444444444', nome: 'Financeiro' };
+
+const USUARIO_MOCK = 'usuario-mock'; // fixo pela rota `/__preview/empresa-hierarquia` (router.tsx).
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/auth/v1/**', (r) => r.fulfill({ status: 200, body: '{}' }));
+  // Catch-all PRIMEIRO — rota específica registrada depois ganha precedência
+  // (regra dura do projeto; ver `criar-funcionario-cargo.spec.ts`).
+  await page.route('**/rest/v1/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA]);
+
+  // Vínculo padrão: DONO, sem cargo nem setor (0029/0032 — a linha do dono
+  // nunca tem os dois). É o cenário que os testes que não mencionam "gerente"
+  // rodam sob — o mesmo papel de quem escreveu o Step 1 original, testando o
+  // PRÓPRIO cadastro de cargos da empresa.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Dona Teste', avatar_url: null, papel: 'dono' },
+  ]);
+});
+
+async function abrirCargosEclicarAnalista(page: import('playwright/test').Page) {
+  await page.goto('/__preview/empresa-hierarquia');
+  await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible(); // âncora positiva
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await page.getByRole('button', { name: 'Analista' }).click();
+}
+
+test('o editor lista os 7 verbos e nenhum a mais', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await abrirCargosEclicarAnalista(page);
+
+  const caixas = page.getByRole('checkbox');
+  await expect(caixas).toHaveCount(7);
+  await expect(page.getByLabel('Lançar despesa e receita')).toBeChecked();
+  await expect(page.getByLabel('Apagar lançamento')).not.toBeChecked();
+});
+
+test('a tela NAO promete aprovacao, DRE nem conciliacao', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-hierarquia');
+  // Âncora positiva ANTES dos toHaveCount(0) — seção 4 do brief: sem ela, uma
+  // rota que não renderizasse nada também passaria nos três de baixo.
+  await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible();
+
+  // Escopado a `main` (o CONTEÚDO desta aba): a navegação lateral de
+  // `AppShellEmpresa` tem um item placeholder literalmente chamado "DRE"
+  // (`paths.empresaDre`, fora de escopo desta task) — sem o escopo, o teste
+  // reprovaria por causa de uma tela que esta task nem toca.
+  const conteudo = page.getByRole('main');
+  await expect(conteudo.getByText(/aprovar/i)).toHaveCount(0);
+  await expect(conteudo.getByText(/DRE/)).toHaveCount(0);
+  await expect(conteudo.getByText(/concilia/i)).toHaveCount(0);
+});
+
+test('"ve" e "pode" sao secoes separadas na tela', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await abrirCargosEclicarAnalista(page);
+
+  await expect(page.getByRole('group', { name: /o que ela v/i })).toBeVisible();
+  await expect(page.getByRole('group', { name: /o que ela pode fazer/i })).toBeVisible();
+});
+
+test('anexar_nota diz, na propria tela, que ainda nao impede nada (seção 5 do brief)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await abrirCargosEclicarAnalista(page);
+
+  await expect(page.getByText(/qualquer pessoa logada consegue anexar nota/i)).toBeVisible();
+});
+
+test('nao estoura a largura em 1024px e todo alvo tem 44px de dedo', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  // EditorDeCargo ABERTO antes de medir (seção 3 do brief): com o editor
+  // fechado, checkboxes/radios nem existem no DOM e o teste mediria tela vazia.
+  await abrirCargosEclicarAnalista(page);
+
+  const larguras = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    cliente: document.documentElement.clientWidth,
+  }));
+  expect(larguras.scroll).toBeLessThanOrEqual(larguras.cliente);
+
+  const alvos = await medirAlvosTocaveis(page, '[data-hierarquia]');
+  const semCaixa = alvos.filter((a) => !a.temCaixa);
+  expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), 'alvo no DOM sem caixa tocável').toEqual([]);
+  for (const a of alvos) {
+    expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('a barra de abas mantém "Pessoas" como aba inicial, e a tabela de Pessoas continua de pé', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-hierarquia');
+
+  await expect(page.getByRole('tab', { name: 'Pessoas', selected: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
+});
+
+// ── Seção 8 do brief: a Hierarquia é RECORTADA por quem olha ────────────────
+//
+// "Prove nos DOIS sentidos": dono vê a empresa toda e o seletor completo;
+// gerente de um setor vê só o dele e um seletor que NÃO contém o cargo maior.
+
+test('DONO: ve a empresa toda — os 2 setores, os 2 cargos e as 3 pessoas', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_FINANCEIRO]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_GERENTE, CARGO_GRANDE]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: 'colega-comercial', papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: 'colega-financeiro', papel: 'membro', cargo_id: null, setor_id: SETOR_FINANCEIRO.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Dona Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: 'colega-comercial', nome: 'Carla Comercial', avatar_url: null, papel: 'membro' },
+    { usuario_id: 'colega-financeiro', nome: 'Felipe Financeiro', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/__preview/empresa-hierarquia');
+
+  // Pessoas: as 3, sem recorte.
+  await expect(page.getByText('3 pessoas têm acesso a este espaço.')).toBeVisible();
+  await expect(page.getByText('Carla Comercial')).toBeVisible();
+  await expect(page.getByText('Felipe Financeiro')).toBeVisible();
+
+  // Cargos: o seletor COMPLETO, cargo maior incluído.
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await expect(page.getByRole('button', { name: 'Analista' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gerente de Setor' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Diretor Financeiro' })).toBeVisible();
+
+  // Setores: os dois.
+  await page.getByRole('tab', { name: 'Setores' }).click();
+  await expect(page.getByText('Comercial')).toBeVisible();
+  await expect(page.getByText('Financeiro')).toBeVisible();
+});
+
+test('GERENTE (nao-dono): ve so o proprio setor, e um seletor de cargo SEM o cargo maior', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_FINANCEIRO]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_GERENTE, CARGO_GRANDE]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_GERENTE.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: 'colega-comercial', papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: 'colega-financeiro', papel: 'membro', cargo_id: null, setor_id: SETOR_FINANCEIRO.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Gerente Teste', avatar_url: null, papel: 'membro' },
+    { usuario_id: 'colega-comercial', nome: 'Carla Comercial', avatar_url: null, papel: 'membro' },
+    { usuario_id: 'colega-financeiro', nome: 'Felipe Financeiro', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/__preview/empresa-hierarquia');
+
+  // Pessoas: só quem está no MESMO setor (o próprio gerente + a colega do
+  // Comercial) — nunca Felipe, que está no Financeiro.
+  await expect(page.getByText('2 pessoas têm acesso a este espaço.')).toBeVisible();
+  await expect(page.getByText('Carla Comercial')).toBeVisible();
+  await expect(page.getByText('Felipe Financeiro')).toHaveCount(0);
+
+  // Cargos: o próprio (Gerente de Setor) e um menor (Analista) aparecem; o
+  // maior (Diretor Financeiro, escopo `tudo` + `apagar_lancamento`) NÃO.
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await expect(page.getByRole('button', { name: 'Analista' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gerente de Setor' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Diretor Financeiro' })).toHaveCount(0);
+  // Sem controle para criar cargo: `cargos_insert` é privilégio do dono — não
+  // oferecer o que o servidor recusaria.
+  await expect(page.getByRole('button', { name: /novo cargo/i })).toHaveCount(0);
+
+  // Setores: só o Comercial.
+  await page.getByRole('tab', { name: 'Setores' }).click();
+  await expect(page.getByText('Comercial')).toBeVisible();
+  await expect(page.getByText('Financeiro')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /novo setor/i })).toHaveCount(0);
+});

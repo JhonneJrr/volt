@@ -64,6 +64,16 @@ export const paths = {
   previewEmpresa: '/__preview/empresa',
   /** Preview de DEV da tela de Pessoas (Volt Empresa), sem sessão. Igual às outras `__preview`. */
   previewEmpresaPessoas: '/__preview/empresa-pessoas',
+  /**
+   * Preview de DEV da aba Hierarquia (Volt Empresa, Task 7) — as três abas
+   * (Pessoas | Cargos | Setores), sem sessão. Igual às outras `__preview`.
+   * Mesma casca que `previewEmpresaPessoas` renderiza desde a Task 7 (as duas
+   * apontam para `HierarquiaPage`) — mantida separada porque os testes que já
+   * existiam antes desta task (`criar-funcionario*.spec.ts`) navegam para
+   * `previewEmpresaPessoas` por nome, e não deveriam precisar mudar por causa
+   * de uma reforma que não muda o comportamento deles.
+   */
+  previewEmpresaHierarquia: '/__preview/empresa-hierarquia',
   /** Preview de DEV do login da empresa (Recepção, T9b), sem sessão. Igual às outras `__preview`. */
   previewEmpresaLogin: '/__preview/empresa-login',
   /** Preview de DEV do cadastro da empresa (Recepção, T9b), sem sessão. */

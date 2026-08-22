@@ -1,7 +1,7 @@
 import { lazy } from 'react';
 
 /**
- * `PessoasPage` já embrulhada em `lazy()`, num arquivo que não exporta mais
+ * `HierarquiaPage` já embrulhada em `lazy()`, num arquivo que não exporta mais
  * nada — mesmo padrão de `features/investir/lazy.ts` (ver o comentário lá
  * para o motivo completo: declarar mais uma `lazy()` diretamente em
  * `router.tsx` custaria um aviso novo de `react(only-export-components)`, e
@@ -14,10 +14,18 @@ import { lazy } from 'react';
  * maior: o pacote PRINCIPAL passou a carregar a tela de Pessoas (e o diálogo
  * de criar funcionário) para TODO usuário do Volt pessoal, que nunca visita
  * `/empresa/*`. A Fase 22 derrubou esse pacote de 1,16 MB para ~314 kB
- * justamente com carregamento por rota — este arquivo devolve `PessoasPage`
- * a esse regime. Ver `task-7-report.md`, "Rodada de correção 1", para o
- * tamanho do chunk antes/depois.
+ * justamente com carregamento por rota — este arquivo devolveu `PessoasPage`
+ * a esse regime.
+ *
+ * ── Task 7 (esta task) ───────────────────────────────────────────────────
+ * `paths.empresaPessoas` passa a apontar para a `HierarquiaPage` (o casco de
+ * três abas — Pessoas | Cargos | Setores), que renderiza `PessoasPage` como a
+ * PRIMEIRA aba, importada DIRETO (não `lazy()` de novo) dentro dela: o limite
+ * de code-splitting continua no mesmo lugar (a rota), só o componente que a
+ * ocupa mudou. Nenhuma rota nova nasceu, nenhum item de navegação novo —
+ * `AppShellEmpresa.tsx` continua com os mesmos 7 itens (`empresa-shell.spec.ts`
+ * crava esse número).
  */
-export const PessoasPage = lazy(() =>
-  import('./pages/PessoasPage').then((m) => ({ default: m.PessoasPage })),
+export const HierarquiaPage = lazy(() =>
+  import('./pages/HierarquiaPage').then((m) => ({ default: m.HierarquiaPage })),
 );

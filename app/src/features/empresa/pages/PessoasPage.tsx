@@ -2,8 +2,11 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Badge, Button, GlassCard } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useMembros } from '../../../lib/hooks';
+import { useCargos, useMembros, useSetores, useVinculos } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
+import { ROTULO_ESCOPO } from '../../../lib/permissoes';
+import type { Cargo, Setor } from '../../../lib/services/hierarquia';
+import type { VinculoDoMembro } from '../../../lib/services/espacos';
 import type { MembroDoEspaco, UUID } from '../../../types';
 import { DialogoCriarFuncionario } from '../components/DialogoCriarFuncionario';
 
@@ -29,33 +32,99 @@ function Avatar({ nome }: { nome: string }) {
 }
 
 /**
+ * "Vê" deixou de ser coluna própria (brief da Task 7, seção 2 — decisão do
+ * dono: "essa coluna de vê é desnecessária, pq ela é atrelada ao cargo... se
+ * o cargo dela já é setado pelo admin mestre com as permissões corretas?").
+ * `escopo` é propriedade do CARGO, não do membro — uma coluna à parte
+ * escrevia o mesmo dado duas vezes. Mas o nome do cargo sozinho ("Analista")
+ * não responde "quem vê o dinheiro da empresa inteira?", que é pergunta de
+ * segurança — por isso o escopo dobra DENTRO da célula do cargo.
+ *
+ * A linha do DONO nunca terá `cargo_id` — ele passa por cima de toda regra de
+ * hierarquia por desenho (0029/0032), então essa coluna mostrava "—" para ele
+ * PARA SEMPRE, e foi a primeira coisa que o dono estranhou ao abrir o próprio
+ * app. Aqui o texto do dono vem só de `papel`, sem depender de cargo nenhum:
+ * "—" não é honesto para quem já tem acesso total.
+ */
+function textoDaCelulaDeCargo(
+  membro: MembroDoEspaco,
+  vinculo: VinculoDoMembro | undefined,
+  cargos: Cargo[],
+): string {
+  if (membro.papel === 'dono') return 'Dono · vê e faz tudo';
+
+  const cargoId = vinculo?.cargo_id ?? null;
+  const cargo = cargoId === null ? undefined : cargos.find((c) => c.id === cargoId);
+  if (!cargo) return 'Sem cargo atribuído';
+
+  const escopoTexto = ROTULO_ESCOPO[cargo.escopo];
+  const escopoMinusculo = escopoTexto.charAt(0).toLowerCase() + escopoTexto.slice(1);
+  return `${cargo.nome} · ${escopoMinusculo}`;
+}
+
+function nomeDoSetor(vinculo: VinculoDoMembro | undefined, setores: Setor[]): string {
+  const setorId = vinculo?.setor_id ?? null;
+  if (setorId === null) return '—';
+  return setores.find((s) => s.id === setorId)?.nome ?? '—';
+}
+
+/**
  * Aba Pessoas da Hierarquia (mockup `aba-hierarquia.html`) — quem tem conta no
  * espaço de empresa, e o botão que cria uma nova sem mandar e-mail nenhum.
+ * Primeira das três abas de `HierarquiaPage` (Task 7) — segue tela própria
+ * (não rota própria) desde então, mas continua sem receber props: lê
+ * `espacoId`/`usuarioId` de `useEspacoAtivo()` como sempre leu.
  *
- * ── Setor, Cargo e Vê mostram "—" nesta fase ────────────────────────────────
- * Decisão do brief da T7, não esquecimento: esses três só ganham dado real no
- * Plano 2 (cargos com permissão granular, setores). A tabela já nasce com as
- * cinco colunas do mockup para não precisar de outra migração de layout depois.
+ * ── Setor e Cargo agora mostram dado real (Task 7) ──────────────────────────
+ * Vinham fixos em "—" (dívida registrada na revisão da Task 5, ligada ao
+ * docblock que defendia isso "até o Plano 2" — esta fase). `useMembros`
+ * continua trazendo só nome/avatar/papel (a RPC `membros_do_espaco` expõe
+ * EXATAMENTE essas quatro colunas de propósito, para nunca ler `perfis` por
+ * leitura cruzada); `cargo_id`/`setor_id` de cada membro vêm de
+ * `useVinculos`, uma leitura DIRETA de `espaco_membros` — tabela sem PII
+ * nenhuma, então sem o mesmo motivo para passar por RPC. Setor sem
+ * atribuição mostra "—" (estado real: ninguém pôs a pessoa num setor ainda);
+ * Cargo sem atribuição mostra "Sem cargo atribuído" (mais honesto que "—",
+ * que lê como "faltou preencher" em vez de "de fato não tem").
  *
- * ── "Situação" mostra sempre "Ativa" ────────────────────────────────────────
- * Diferente das três acima, isto NÃO é placeholder por falta de coluna: a
- * coluna `espaco_membros.ativo` já existe desde a 0031 (a 0032 até já checa
- * `and m.ativo` nas três funções do motor). O que falta é a RPC
- * `membros_do_espaco` EXPOR essa coluna — hoje ela devolve só quatro
- * (`MembroDoEspaco`, `types/espaco.ts`), e nenhum caminho do produto ainda
- * grava `ativo = false` (desligar sem apagar é funcionalidade do Plano 2/Task
- * 7). Enquanto os dois não existirem, toda linha do vínculo É, por definição,
- * um acesso ativo — mostrar "Ativa" é honesto, não é inventar dado. Registrado
- * como divergência do mockup no relatório da T7 (lá o pill também assume
- * "Senha provisória", que a RPC — de propósito, ver `lib/services/espacos.ts`
- * — também não expõe).
+ * ── "Situação" ───────────────────────────────────────────────────────────────
+ * Também vem de `useVinculos` agora (`ativo`, coluna que já existia desde a
+ * 0031). Hoje nenhum caminho do produto grava `ativo = false` (desligar sem
+ * apagar continua sem botão nesta fase) — então na prática o pill sempre lê
+ * "Ativa", mas isso deixou de ser um valor fixo no componente e passou a ser
+ * o valor real da coluna, pronto para o dia em que "desligar" ganhar UI.
+ *
+ * ── Recorte por quem olha (brief da Task 7, seção 8) ────────────────────────
+ * O dono vê todo mundo. Quem não é dono (só chega aqui com `gerir_pessoas`)
+ * vê só quem está no MESMO setor que ele — nunca a empresa inteira. O
+ * servidor (RLS de `espaco_membros`) já libera a leitura da tabela inteira
+ * para qualquer membro; este recorte é só para a TELA não mostrar mais gente
+ * do que o pedido do dono ("separar a aba do dono e a do funcionário/gerente")
+ * pretende — não é a defesa de segurança (essa é do banco, na escrita).
  */
 export function PessoasPage() {
   const { espacoId, usuarioId } = useEspacoAtivo();
-  const { data: membros, isLoading, error } = useMembros(espacoId);
+  const membrosQ = useMembros(espacoId);
+  const vinculosQ = useVinculos(espacoId);
+  const cargosQ = useCargos(espacoId);
+  const setoresQ = useSetores(espacoId);
   const [dialogoAberto, setDialogoAberto] = useState(false);
 
-  const lista = membros ?? [];
+  const isLoading = membrosQ.isLoading || vinculosQ.isLoading || cargosQ.isLoading || setoresQ.isLoading;
+  const error = membrosQ.error ?? vinculosQ.error ?? cargosQ.error ?? setoresQ.error;
+
+  const todosMembros = membrosQ.data ?? [];
+  const vinculos = vinculosQ.data ?? [];
+  const cargos = cargosQ.data ?? [];
+  const setores = setoresQ.data ?? [];
+
+  const vinculoPorUsuario = new Map(vinculos.map((v) => [v.usuario_id, v]));
+  const meuVinculo = vinculoPorUsuario.get(usuarioId ?? '') ?? null;
+  const souDono = meuVinculo?.papel === 'dono';
+
+  const lista = souDono
+    ? todosMembros
+    : todosMembros.filter((m) => (vinculoPorUsuario.get(m.usuario_id)?.setor_id ?? null) === (meuVinculo?.setor_id ?? null));
 
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
@@ -108,7 +177,9 @@ export function PessoasPage() {
           </div>
         ) : lista.length === 0 ? (
           <p className="p-5 text-sm text-text-secondary">
-            Ainda não há ninguém aqui além de você. Crie a primeira conta de funcionário para começar.
+            {todosMembros.length === 0
+              ? 'Ainda não há ninguém aqui além de você. Crie a primeira conta de funcionário para começar.'
+              : 'Ninguém no seu setor tem conta ainda.'}
           </p>
         ) : (
           <table className="w-full min-w-[640px] border-collapse text-sm">
@@ -124,9 +195,6 @@ export function PessoasPage() {
                   Cargo
                 </th>
                 <th scope="col" className="px-5 py-3 font-semibold">
-                  Vê
-                </th>
-                <th scope="col" className="px-5 py-3 font-semibold">
                   Situação
                 </th>
               </tr>
@@ -134,6 +202,8 @@ export function PessoasPage() {
             <tbody>
               {lista.map((membro) => {
                 const nome = nomeVisivel(membro, usuarioId);
+                const vinculo = vinculoPorUsuario.get(membro.usuario_id);
+                const ativo = vinculo?.ativo ?? true;
                 return (
                   <tr key={membro.usuario_id} className="border-b border-border-glass last:border-b-0">
                     <td className="px-5 py-3">
@@ -148,11 +218,10 @@ export function PessoasPage() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-5 py-3 text-text-secondary">—</td>
-                    <td className="px-5 py-3 text-text-secondary">—</td>
-                    <td className="px-5 py-3 text-text-secondary">—</td>
+                    <td className="px-5 py-3 text-text-secondary">{nomeDoSetor(vinculo, setores)}</td>
+                    <td className="px-5 py-3 text-text-secondary">{textoDaCelulaDeCargo(membro, vinculo, cargos)}</td>
                     <td className="px-5 py-3">
-                      <Badge variant="positive">Ativa</Badge>
+                      <Badge variant={ativo ? 'positive' : 'neutral'}>{ativo ? 'Ativa' : 'Desligada'}</Badge>
                     </td>
                   </tr>
                 );
