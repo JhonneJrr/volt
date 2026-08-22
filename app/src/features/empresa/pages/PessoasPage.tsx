@@ -116,7 +116,7 @@ function tituloDoCargo(membro: MembroDoEspaco, vinculo: VinculoDoMembro | undefi
  * nunca ganha os `<select>` nem o botão Desligar/Religar — ele não tem cargo
  * por desenho (0029/0032), "trocar o cargo dele" não é uma ação que existe, e
  * `definir_ativo_do_membro` recusaria desligá-lo de qualquer forma (22023,
- * ver o cabeçalho do arquivo).
+ * ver `0036_desligar_membro.sql`).
  *
  * O `<select>` fica ABAIXO do texto (`nomeDoSetor`/`textoDaCelulaDeCargo`),
  * nunca no lugar dele: o texto já carrega o escopo por extenso ("Analista ·
@@ -283,14 +283,11 @@ function LinhaDeMembro({
  * botão "Desligar"/"Religar" ao lado do pill, e a linha inteira fica
  * esmaecida (`opacity-55`) quando `ativo` é falso — sinal visual de que
  * aquela pessoa está fora, sem precisar ler o texto do pill. A RPC recusa
- * QUALQUER chamada que alvo a linha do próprio dono (`22023`):
- * `espacos_meus_como_dono()` exige `ativo` (0032) e `uq_espaco_um_dono`
- * (0022) garante um dono só por espaço — um dono desligado deixaria a
- * empresa permanentemente sem administrador, sem conserto pelo produto (a
- * mesma família da dívida já registrada sobre o dono apagar a própria
- * conta). Por isso a linha do dono nunca ganha o botão: `podeEditar` já é
- * `souDono && membro.papel !== 'dono'`, o mesmo recorte que protege os
- * `<select>` de cargo/setor logo abaixo.
+ * tocar a linha do próprio dono (`22023`) — raciocínio completo no
+ * cabeçalho de `supabase/migrations/0036_desligar_membro.sql`. Por isso a
+ * linha do dono nunca ganha o botão: `podeEditar` já é `souDono &&
+ * membro.papel !== 'dono'`, o mesmo recorte que protege os `<select>` de
+ * cargo/setor logo abaixo.
  *
  * ── Recorte por quem olha (brief da Task 7, seção 8) ────────────────────────
  * O dono vê todo mundo. Quem não é dono (só chega aqui com `gerir_pessoas`)

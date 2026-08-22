@@ -250,10 +250,9 @@ export interface Database {
       };
       /**
        * 0036 (Task 8) — desliga (`ativo = false`) ou religa (`ativo = true`)
-       * um membro sem apagar o vínculo. Só o dono consegue, e a RPC recusa
-       * QUALQUER chamada que alvo a linha do próprio dono (`22023`): um dono
-       * desligado perderia a própria capacidade de se religar, e
-       * `uq_espaco_um_dono` (0022) garante um dono só por espaço.
+       * um membro sem apagar o vínculo. Só o dono consegue; recusa tocar a
+       * linha do próprio dono (`22023`) — raciocínio completo no cabeçalho
+       * de `supabase/migrations/0036_desligar_membro.sql`.
        */
       definir_ativo_do_membro: {
         Args: { p_espaco: string; p_usuario: string; p_ativo: boolean };

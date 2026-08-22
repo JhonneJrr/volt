@@ -44,6 +44,14 @@
 -- no-op silencioso (outro achado da revisao da Task 6) -- e para que um
 -- nao-dono nunca alcance o P0002, os dois codigos nao se mascaram.
 --
+-- ## `p_ativo` nulo tambem e guardado (achado da revisao da Task 8)
+-- `espaco_membros.ativo` e `not null` desde a 0031. Sem checagem propria,
+-- `update ... set ativo = null` bateria na constraint da COLUNA e devolveria
+-- `23502` cru do Postgres -- erro de banco, nao de negocio, a mesma familia
+-- do `p_espaco` nulo que a Task 6 teve de fechar em `definir_cargo_do_membro`.
+-- A guarda fica DEPOIS da autorizacao (nao revela nada a quem nao e dono) e
+-- ANTES da guarda do dono intocavel e do UPDATE.
+--
 -- Acentos em texto que vai para o banco usam escape Unicode (`U&'...'`); os
 -- `comment on` seguem ASCII puro, como toda migration deste repo.
 --
@@ -87,6 +95,12 @@ begin
       using errcode = '42501';
   end if;
 
+  -- `ativo` e `not null` (0031): sem esta guarda, p_ativo nulo bateria na
+  -- constraint da coluna e devolveria 23502 cru em vez de erro de negocio.
+  if p_ativo is null then
+    raise exception 'p_ativo nao pode ser nulo' using errcode = '22023';
+  end if;
+
   -- Recusa TOCAR a linha do dono -- religar ou desligar, tanto faz. Ver o
   -- cabecalho: sem esta guarda, um dono que se desligasse perderia a propria
   -- capacidade de se religar, e `uq_espaco_um_dono` (0022) garante que nao
@@ -115,12 +129,9 @@ end $$;
 
 comment on function public.definir_ativo_do_membro(uuid, uuid, boolean) is
   'Desliga (ativo = false) ou religa (ativo = true) um membro sem apagar o '
-  'vinculo -- os lancamentos permanecem com a autoria de quem lancou (spec '
-  'D5). So o dono do espaco chama (42501 para qualquer outro). Recusa '
-  'QUALQUER chamada que alvo a linha do proprio dono (22023): '
-  'espacos_meus_como_dono() exige ativo (0032), e uq_espaco_um_dono (0022) '
-  'garante um dono so por espaco -- um dono desligado deixaria a empresa '
-  'permanentemente sem administrador. Levanta P0002 se p_usuario nao for '
+  'vinculo. So o dono do espaco chama (42501). Recusa tocar a linha do '
+  'proprio dono (22023) e p_ativo nulo (22023) -- raciocinio completo no '
+  'cabecalho de 0036_desligar_membro.sql. P0002 se p_usuario nao for '
   'membro de p_espaco.';
 
 revoke all on function public.definir_ativo_do_membro(uuid, uuid, boolean) from public;

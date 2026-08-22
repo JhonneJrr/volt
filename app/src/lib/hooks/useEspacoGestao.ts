@@ -85,8 +85,9 @@ export function useDefinirCargoDoMembro() {
 }
 
 /**
- * Desliga ou religa um membro (migration 0036, Task 8) — só o dono consegue,
- * e a RPC recusa desligar o próprio dono (`22023`).
+ * Desliga ou religa um membro (migration 0036, Task 8) — só o dono consegue;
+ * a RPC recusa tocar a linha do próprio dono (raciocínio completo no
+ * cabeçalho de `supabase/migrations/0036_desligar_membro.sql`).
  *
  * Invalida as MESMAS duas chaves que `useDefinirCargoDoMembro`, pelo mesmo
  * motivo: `ativo` aparece tanto na RPC `membros_do_espaco` (`CHAVE_MEMBROS`,

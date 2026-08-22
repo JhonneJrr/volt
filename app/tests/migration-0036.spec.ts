@@ -172,6 +172,44 @@ test('p_espaco nulo, como dono, da 42501 -- divida da Task 6 fechada aqui', asyn
   });
 });
 
+test('sem sessao (auth.uid nulo), definir_ativo_do_membro da 28000', async () => {
+  const db = await bancoComMigrationsReais(36);
+  const dono = await criarUsuario(db, { email: 'dona@acme.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Acme', false) returning id`,
+  );
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [esp[0].id, dono]);
+
+  // FORA de comoUsuario -- nenhum GUC de sessao e setado, auth.uid() e NULL.
+  // A guarda de sessao e a UNICA das tres presa por este teste (autorizacao e
+  // dono-intocavel ja tem teste dedicado acima); sem ela, uma chamada anonima
+  // cairia direto na guarda de autorizacao (42501), que tambem barraria --
+  // mascarando a remocao acidental da guarda de sessao.
+  const erro = await erroDe(() => db.query(`select public.definir_ativo_do_membro($1,$2,false)`, [esp[0].id, dono]));
+  expect(erro.code).toBe('28000');
+});
+
+test('p_ativo nulo -- 22023, nao o 23502 cru da coluna NOT NULL', async () => {
+  const db = await bancoComMigrationsReais(36);
+  const dono = await criarUsuario(db, { email: 'dona@acme.local' });
+  const membro = await criarUsuario(db, { email: 'carla@acme.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Acme', false) returning id`,
+  );
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [esp[0].id, dono]);
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'membro')`, [esp[0].id, membro]);
+
+  await comoUsuario(db, dono, async () => {
+    // Sem guarda dedicada, o UPDATE bateria em 'ativo' (not null desde a 0031)
+    // e devolveria 23502 cru do Postgres -- erro de banco, nao de negocio.
+    const erro = await erroDe(() =>
+      db.query(`select public.definir_ativo_do_membro($1,$2,null)`, [esp[0].id, membro]),
+    );
+    expect(erro.code).toBe('22023');
+    expect(erro.code).not.toBe('23502');
+  });
+});
+
 test('definir_ativo_do_membro levanta P0002 quando o alvo nao e membro deste espaco', async () => {
   const db = await bancoComMigrationsReais(36);
   const dono = await criarUsuario(db, { email: 'dona@acme.local' });

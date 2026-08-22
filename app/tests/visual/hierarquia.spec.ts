@@ -518,3 +518,141 @@ test('celulas nulas de Setor e Cargo tem title explicando o estado -- achado 1 d
   const linhaDono = page.getByRole('row', { name: /Dona Teste/ });
   await expect(linhaDono.getByText('Dono · vê e faz tudo')).not.toHaveAttribute('title');
 });
+
+// ── Desligar/Religar (Task 8) ────────────────────────────────────────────────
+// Migration 0036: `definir_ativo_do_membro`. Espelha os três testes da ação
+// irmã da Task 6 acima (corpo da RPC + reflexo na tela; recorte por quem não
+// é dono; erro que não fica em silêncio). Faltavam nesta suíte -- só as
+// migrations (`migration-0036.spec.ts`) provavam a RPC; nenhum teste provava
+// o CLIQUE, e "17 passed" nos testes acima era ausência de regressão, não
+// cobertura do que nasceu na Task 8.
+
+test('DONO desliga um colega -- a RPC recebe o corpo certo, a linha fica esmaecida e o botao vira Religar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA]);
+
+  // Mock COM ESTADO, mesmo padrão do teste de troca de cargo acima: o
+  // refetch que a invalidação de `useDefinirAtivoDoMembro` dispara lê o
+  // `ativo` JÁ trocado -- é o que prova que a tela reflete a mutação, não só
+  // que a rede foi chamada.
+  const membros: Record<string, unknown>[] = [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: 'colega-comercial', papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ];
+  await page.route('**/rest/v1/espaco_membros*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(membros) }),
+  );
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Dona Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: 'colega-comercial', nome: 'Carla Comercial', avatar_url: null, papel: 'membro' },
+  ]);
+
+  let corpo: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/rpc/definir_ativo_do_membro*', async (route) => {
+    corpo = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
+    const alvo = membros.find((m) => m.usuario_id === corpo?.p_usuario);
+    if (alvo) alvo.ativo = corpo?.p_ativo;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
+  });
+
+  await page.goto('/__preview/empresa-hierarquia');
+
+  const linhaCarla = page.getByRole('row', { name: /Carla Comercial/ });
+  const linhaDona = page.getByRole('row', { name: /Dona Teste/ });
+
+  // A linha do PRÓPRIO dono nunca ganha o botão -- a RPC recusaria (22023,
+  // ver o cabeçalho de `supabase/migrations/0036_desligar_membro.sql`).
+  await expect(linhaDona.getByRole('button', { name: 'Desligar' })).toHaveCount(0);
+  await expect(linhaDona.getByRole('button', { name: 'Religar' })).toHaveCount(0);
+
+  await expect(linhaCarla.getByText('Ativa')).toBeVisible();
+  const botao = linhaCarla.getByRole('button', { name: 'Desligar' });
+  // "Desligar não apaga" -- o texto que o brief exige (Step 5) vive no
+  // `title`, mesmo precedente de `tituloDoSetor`/`tituloDoCargo` nesta
+  // mesma tela.
+  await expect(botao).toHaveAttribute(
+    'title',
+    'Desligar não apaga — os lançamentos permanecem com a autoria de quem lançou.',
+  );
+  // Antes do clique, a linha NÃO está esmaecida -- `getComputedStyle`, não
+  // `className` (`cn()` não usa tailwind-merge; comparar classe não prova
+  // estilo aplicado).
+  expect(await linhaCarla.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+
+  await botao.click();
+
+  // `click()` só espera o evento do DOM, não a promessa assíncrona que
+  // `alternarAtivo` dispara (`mutateAsync` → rede → invalidação → refetch)
+  // -- por isso a asserção que ESPERA (`toBeVisible`, com polling) vem antes
+  // da leitura síncrona de `corpo` logo abaixo, mesmo cuidado do teste de
+  // troca de cargo acima.
+  await expect(linhaCarla.getByText('Desligada')).toBeVisible();
+  await expect(linhaCarla.getByRole('button', { name: 'Religar' })).toBeVisible();
+  await expect(linhaCarla.getByRole('button', { name: 'Desligar' })).toHaveCount(0);
+
+  // Depois do clique, a linha fica esmaecida -- opacity-55 é `.55` de
+  // verdade no CSS compilado (Tailwind v4; conferido em `dist/*.css`), não
+  // só uma classe presente sem efeito.
+  expect(await linhaCarla.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.55');
+
+  expect(corpo).toMatchObject({
+    p_espaco: USUARIO_MOCK,
+    p_usuario: 'colega-comercial',
+    p_ativo: false,
+  });
+});
+
+test('quem NAO e dono nao ve o botao Desligar/Religar -- nem na propria linha, nem na de um colega', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: 'colega-comercial', papel: 'membro', cargo_id: null, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Gerente Teste', avatar_url: null, papel: 'membro' },
+    { usuario_id: 'colega-comercial', nome: 'Carla Comercial', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/__preview/empresa-hierarquia');
+
+  await expect(page.getByText('Carla Comercial')).toBeVisible();
+  // A RPC recusaria com 42501 de qualquer forma (só o dono desliga/religa)
+  // -- não oferecer o controle a quem o servidor recusaria, mesmo princípio
+  // da seção 8 do brief da Task 7 já provado para o seletor de cargo/setor.
+  await expect(page.getByRole('button', { name: 'Desligar' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Religar' })).toHaveCount(0);
+});
+
+test('desligar FALHA e a tela mostra o erro -- nao fica em silencio, a situacao nao muda', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: 'colega-comercial', papel: 'membro', cargo_id: null, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Dona Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: 'colega-comercial', nome: 'Carla Comercial', avatar_url: null, papel: 'membro' },
+  ]);
+  await page.route('**/rest/v1/rpc/definir_ativo_do_membro*', (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: '42501', message: 'apenas o administrador da empresa desliga ou religa membros' }),
+    }),
+  );
+
+  await page.goto('/__preview/empresa-hierarquia');
+  const linhaCarla = page.getByRole('row', { name: /Carla Comercial/ });
+  await linhaCarla.getByRole('button', { name: 'Desligar' }).click();
+
+  await expect(page.getByRole('alert')).toBeVisible();
+  // A situação não "pegou" na tela -- continua Ativa, o botão continua
+  // "Desligar" (nunca virou "Religar" por engano).
+  await expect(linhaCarla.getByText('Ativa')).toBeVisible();
+  await expect(linhaCarla.getByRole('button', { name: 'Desligar' })).toBeVisible();
+});
