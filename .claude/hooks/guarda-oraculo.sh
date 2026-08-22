@@ -2,6 +2,7 @@
 # GUARDA: critico
 # EVENTO: PreToolUse
 # MATCHER: Edit|Write|MultiEdit|NotebookEdit
+# ALVO: *aceite.spec.ts
 #
 # PreToolUse (Edit|Write|MultiEdit|NotebookEdit) — protege o oráculo de aceite.
 #
