@@ -21,8 +21,11 @@
  *     exists`). As duas mutacoes ficam registradas no relatorio da Task 7,
  *     nao neste arquivo -- rodadas manualmente via sed, nunca com
  *     `git checkout --`.
- *  4. Espaco pessoal nao e afetado (nunca tem setor, e o gatilho so dispara
- *     em INSERT em `setores`).
+ *  4. Espaco pessoal NAO e afetado -- mesmo que um setor seja inserido nele
+ *     (o RLS permite: `setores_insert` so exige ser dono, e o dono de um
+ *     espaco pessoal e dono dele), a funcao tem uma guarda explicita
+ *     (`if coalesce(v_pessoal, true) then return new`) que a impede de
+ *     carimbar qualquer transacao.
  */
 import { expect, test } from 'playwright/test';
 import type { PGlite } from '@electric-sql/pglite';
@@ -132,7 +135,7 @@ test('negativo que prova o "primeiro": criar o SEGUNDO setor nao remexe em nada'
   expect(await setoresNulosDoEspaco(db, espaco)).toBe(1);
 });
 
-test('espaco pessoal nao e afetado: nunca ganha setor, e o gatilho so dispara em setores', async () => {
+test('espaco pessoal NAO e afetado: o insert em setores nao carimba lancamento nenhum (Importante 1 da revisao)', async () => {
   const db = await bancoComMigrationsReais();
   // `criarUsuario` dispara o gatilho REAL de signup (`handle_new_user`), que
   // ja cria o espaco PESSOAL (id = uid), o vinculo de dono, 12 categorias e a
@@ -152,12 +155,16 @@ test('espaco pessoal nao e afetado: nunca ganha setor, e o gatilho so dispara em
 
   expect(await setoresNulosDoEspaco(db, espaco)).toBe(1);
 
-  // Espaco pessoal nunca recebe setor pela UI, mas nada no banco IMPEDE o
-  // insert -- provamos que, MESMO que aconteça, o gatilho so mexe no que tem
-  // `setor_id is null` DAQUELE espaco, que aqui e a unica linha, e o
-  // resultado (ficar carimbada) e inocuo porque nenhuma policy do app
-  // pessoal filtra por setor.
-  const { rows: setorPessoal } = await db.query<{ id: string }>(
+  // Espaco pessoal nunca recebe setor pela UI, mas nada no RLS IMPEDE o
+  // insert (`setores_insert`, 0030, so exige `espacos_meus_como_dono()`, que
+  // o dono do proprio espaco pessoal satisfaz). SE o gatilho carimbasse aqui,
+  // um segundo membro de um espaco pessoal COMPARTILHADO (feature
+  // `compartilhar`) -- que enxerga o lancamento do dono pela perna
+  // `setor_id is null and espaco_id in espacos_sem_setor()` de
+  // `transacoes_select`, 0032 -- perderia essa visibilidade. Por isso a
+  // funcao tem a guarda `if coalesce(v_pessoal, true) then return new`, e o
+  // `setor_id` da transacao PERMANECE nulo depois do insert.
+  await db.query(
     `insert into public.setores (espaco_id, nome) values ($1,'Unico') returning id`,
     [espaco],
   );
@@ -165,5 +172,6 @@ test('espaco pessoal nao e afetado: nunca ganha setor, e o gatilho so dispara em
     `select setor_id from public.transacoes where espaco_id = $1`,
     [espaco],
   );
-  expect(depois[0].setor_id).toBe(setorPessoal[0].id);
+  expect(depois[0].setor_id).toBeNull();
+  expect(await setoresNulosDoEspaco(db, espaco)).toBe(1);
 });

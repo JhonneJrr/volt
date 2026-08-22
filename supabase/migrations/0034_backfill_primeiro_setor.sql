@@ -74,7 +74,25 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_pessoal boolean;
 begin
+  -- Espaco PESSOAL nao entra no backfill (achado Importante 1 da revisao):
+  -- `setores_insert` (0030) exige so `espacos_meus_como_dono()`, que o dono
+  -- de um espaco pessoal satisfaz -- o RLS permite o insert mesmo sem UI para
+  -- ele. Num espaco pessoal COMPARTILHADO (feature `compartilhar`), um
+  -- segundo membro que nao e dono enxerga os lancamentos do dono pela perna
+  -- `setor_id is null and espaco_id in espacos_sem_setor()` de
+  -- `transacoes_select` (0032) -- carimbar essas linhas apagaria essa
+  -- visibilidade. Mesmo padrao de guarda de `preencher_setor_da_transacao`
+  -- (0031): le `espacos.pessoal`, e `coalesce(..., true)` trata espaco
+  -- inexistente (nunca deveria acontecer -- FK garante) como pessoal, pelo
+  -- lado mais seguro.
+  select e.pessoal into v_pessoal from public.espacos e where e.id = new.espaco_id;
+  if coalesce(v_pessoal, true) then
+    return new;
+  end if;
+
   -- "Sou o primeiro setor deste espaco?" -- checado AQUI (corpo da funcao),
   -- nao num WHEN: Postgres nao aceita subconsulta em WHEN de gatilho. O
   -- `s.id <> new.id` exclui a propria linha que acabou de ser inserida (ela
