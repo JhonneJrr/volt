@@ -843,6 +843,38 @@ test('tripwire: os campos de podeOutorgarCargoOuSetor batem 1:1 com o que index.
   ).toContain('cargoDoChamador,\n      cargoAlvo,');
 });
 
+test('tripwire: os predicados do .find que resolvem cargoDoChamador/cargoAlvo não estão trocados', () => {
+  // Achado da re-revisão (observação do re-revisor, tratada nesta rodada por
+  // decisão do dono -- é a MESMA classe de defeito do tripwire acima, um
+  // pouco ACIMA da janela dele). `cargoDoChamador`/`cargoAlvo` nascem de dois
+  // `.find` sobre a MESMA lista (`linhas`), um por `vinculo?.cargo_id` (o
+  // chamador) e outro por `cargoId` (o alvo, do corpo). Trocar os dois
+  // PREDICADOS entre si inverte o `⊆` exatamente como a mutação 2 do tripwire
+  // acima -- mas fora dos 260 caracteres daquela janela: o tripwire de cima
+  // continuaria verde, e a função pura `podeOutorgarCargoOuSetor` continuaria
+  // correta em isolamento (ela só recebe os dois objetos já montados). Não há
+  // teste end-to-end do handler para pegar isto de outro jeito -- todos os
+  // testes de `index.ts` aqui são tripwires textuais.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8').replace(/\r\n/g, '\n');
+
+  const ondeFind = codigo.indexOf('linhas.find(');
+  expect(ondeFind, 'os .find que resolvem cargoDoChamador/cargoAlvo sumiram do index.ts').toBeGreaterThan(-1);
+
+  const trecho = codigo.slice(ondeFind - 20, ondeFind + 200);
+
+  expect(
+    trecho,
+    'cargoDoChamador precisa vir do .find por vinculo?.cargo_id (o CHAMADOR) -- senão ' +
+      'o ⊆ inverte, a mesma escalada de privilégio do achado 1',
+  ).toContain('cargoDoChamador = linhas.find((c) => c.id === vinculo?.cargo_id) ?? null;');
+
+  expect(
+    trecho,
+    'cargoAlvo precisa vir do .find por cargoId (o ALVO do corpo) -- senão o ⊆ inverte',
+  ).toContain('cargoAlvo = linhas.find((c) => c.id === cargoId) ?? null;');
+});
+
 test('tripwire: o veredito do verbo por espaço usa vereditoDoVerbo(espacosComVerbo, espacoId), não uma reimplementação', () => {
   // O mutante que este teste mata: trocar a chamada por
   // `espacosComVerbo.length > 0` (ou qualquer outra coisa que ignore

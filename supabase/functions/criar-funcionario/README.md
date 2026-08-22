@@ -157,7 +157,7 @@ supabase functions deploy criar-funcionario
 ```bash
 curl -i -X POST \
   "https://ngqebrprfnxbkrcbptns.supabase.co/functions/v1/criar-funcionario" \
-  -H "Authorization: Bearer <JWT_DO_ADMIN>" \
+  -H "Authorization: Bearer <JWT_DE_QUEM_NAO_E_DONO_E_NAO_TEM_gerir_pessoas>" \
   -H "apikey: <ANON_KEY>" \
   -H "Content-Type: application/json" \
   -d '{"espaco_id":"<UUID_DO_ESPACO>","nome":"Fulano de Tal","email":"fulano@empresa.com","cpf":"529.982.247-25","data_nascimento":"1990-05-17","setor_id":null,"cargo_id":null}'
