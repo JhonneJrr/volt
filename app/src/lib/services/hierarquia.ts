@@ -30,11 +30,19 @@ export interface Cargo {
   permissoes: Permissao[];
 }
 
-/** O que o editor de cargo envia — na criação E na edição, os mesmos campos. */
+/**
+ * O que o editor de cargo envia — na criação E na edição, os mesmos campos.
+ *
+ * `escopo` e `permissoes` são OPCIONAIS: quando a criação inline (D6/D9) não
+ * manda os dois, é o BANCO quem aplica o default — `escopo: 'proprios'` e
+ * `permissoes: {lancar,anexar_nota,editar_proprio}` (migration 0030:80-87).
+ * Ver `criarCargo` abaixo: omitir os dois campos do `.insert()` (não mandar
+ * `[]`/`'proprios'` explícito) é o que deixa o default do banco valer.
+ */
 export interface EntradaDeCargo {
   nome: string;
-  escopo: Escopo;
-  permissoes: Permissao[];
+  escopo?: Escopo;
+  permissoes?: Permissao[];
 }
 
 export async function listarSetores(espacoId: UUID): Promise<Setor[]> {
@@ -73,8 +81,13 @@ export async function criarCargo(espacoId: UUID, entrada: EntradaDeCargo): Promi
     .insert({
       espaco_id: espacoId,
       nome: entrada.nome.trim(),
-      escopo: entrada.escopo,
-      permissoes: entrada.permissoes,
+      // `escopo`/`permissoes` só entram no corpo quando o chamador os manda.
+      // Omitidos (não `undefined` explícito, que o PostgREST trataria igual a
+      // ausente de qualquer forma, mas a intenção fica clara aqui): é assim
+      // que o default do BANCO (migration 0030:80-87) vale — a criação
+      // inline do diálogo de funcionário não manda nenhum dos dois de propósito.
+      ...(entrada.escopo !== undefined ? { escopo: entrada.escopo } : {}),
+      ...(entrada.permissoes !== undefined ? { permissoes: entrada.permissoes } : {}),
     })
     .select('id, nome, escopo, permissoes')
     .single();

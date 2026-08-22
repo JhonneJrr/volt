@@ -13,6 +13,7 @@ import type { Page } from 'playwright/test';
 const ID_SETOR = '11111111-1111-4111-8111-111111111111';
 const ID_CARGO = '22222222-2222-4222-8222-222222222222';
 const ID_SETOR_NOVO = '44444444-4444-4444-8444-444444444444';
+const ID_CARGO_NOVO = '55555555-5555-4555-8555-555555555555';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/auth/v1/**', (rota) => rota.fulfill({ status: 200, body: '{}' }));
@@ -142,4 +143,70 @@ test('o "+ Novo" cria o setor de verdade e ja o deixa escolhido', async ({ page 
   expect(corpoCriacao).toMatchObject({ nome: 'Financeiro' });
   // E o recém-criado já vem escolhido: quem acabou de criar não precisa procurar.
   await expect(page.getByLabel('Setor')).toHaveValue(ID_SETOR_NOVO);
+});
+
+/**
+ * Item 2 da onda de correção (achado da revisão): o cargo criado inline não
+ * pode nascer sem poder nada. Antes desta correção o diálogo mandava
+ * `permissoes: []` explícito — MAIS restritivo que o default do banco
+ * (`escopo: 'proprios'`, `permissoes: {lancar,anexar_nota,editar_proprio}`,
+ * migration 0030:80-87) e um beco sem saída para quem só quer lançar o
+ * próprio gasto. O que este teste prova é MECANISMO: o corpo do `POST
+ * /rest/v1/cargos` manda `nome`/`espaco_id` e NÃO manda `escopo` nem
+ * `permissoes` — é o banco quem decide o valor, não o cliente.
+ */
+test('o "+ Novo cargo" manda nome/espaco_id e NAO manda escopo nem permissoes — o banco aplica o default', async ({
+  page,
+}) => {
+  const cargosExistentes = [
+    { id: ID_CARGO, nome: 'Analista', escopo: 'setor', permissoes: ['lancar'] },
+  ];
+  let corpoCriacao: Record<string, unknown> | null = null;
+
+  // Sobrescreve a rota do beforeEach (a última registrada ganha): o GET passa
+  // a enxergar o que o POST criou, como o banco de verdade enxergaria.
+  await page.route('**/rest/v1/cargos*', async (rota) => {
+    if (rota.request().method() === 'POST') {
+      corpoCriacao = JSON.parse(rota.request().postData() ?? '{}') as Record<string, unknown>;
+      // A resposta simula o BANCO aplicando o default — não é o cliente quem
+      // decide esses valores, mas a resposta precisa de algo válido para o
+      // `<select>` conseguir exibir a opção recém-criada.
+      const novo = {
+        id: ID_CARGO_NOVO,
+        nome: 'Estagiário',
+        escopo: 'proprios',
+        permissoes: ['lancar', 'anexar_nota', 'editar_proprio'],
+      };
+      cargosExistentes.push(novo);
+      await rota.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(novo) });
+      return;
+    }
+    await rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(cargosExistentes),
+    });
+  });
+
+  await abrirDialogo(page);
+  await page.getByRole('button', { name: /novo cargo/i }).click();
+  await page.getByLabel('Nome do cargo').fill('Estagiário');
+  await page.getByRole('button', { name: 'Salvar cargo' }).click();
+
+  // Foi à tabela `cargos` de verdade e o recém-criado já vem escolhido.
+  await expect(page.getByRole('option', { name: 'Estagiário' })).toBeAttached();
+  await expect(page.getByLabel('Cargo')).toHaveValue(ID_CARGO_NOVO);
+
+  expect(corpoCriacao).not.toBeNull();
+  expect(corpoCriacao).toMatchObject({ nome: 'Estagiário' });
+  expect(corpoCriacao).toHaveProperty('espaco_id');
+  // Prova por mutação (regra 1.8 do projeto): reintroduzir `permissoes: []`
+  // no `.insert()` de `lib/services/hierarquia.ts` deixa este teste vermelho.
+  expect(corpoCriacao, 'o corpo não deveria mandar escopo — o banco decide').not.toHaveProperty(
+    'escopo',
+  );
+  expect(
+    corpoCriacao,
+    'o corpo não deveria mandar permissoes — o banco decide (e "[]" seria MAIS restritivo que o default)',
+  ).not.toHaveProperty('permissoes');
 });

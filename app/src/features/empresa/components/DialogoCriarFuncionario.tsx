@@ -218,9 +218,12 @@ export interface DialogoCriarFuncionarioProps {
  * `espacos_onde_posso` (0032) não devolve o espaço para verbo nenhum enquanto
  * ele for nulo, então a pessoa entra sem poder nada até o admin dar um cargo.
  *
- * O cargo criado aqui pelo "+ Novo cargo" nasce `escopo: 'proprios'` e
- * `permissoes: []` pelo mesmo motivo: ajustar é na aba Hierarquia, e um cargo
- * que nasce podendo tudo é a única forma de errar isto de maneira cara.
+ * O cargo criado aqui pelo "+ Novo cargo" não manda `escopo` nem `permissoes`
+ * — é o BANCO quem aplica o default (`escopo: 'proprios'`,
+ * `permissoes: {lancar,anexar_nota,editar_proprio}`, migration 0030:80-87).
+ * Ajustar para outra coisa é na aba Hierarquia; um cargo que nasce SEM
+ * default (permissões vazias) seria mais restritivo que a spec (D6) e um
+ * beco sem saída para quem só quer lançar o próprio gasto.
  *
  * O painel lateral de permissões do mockup (`aba-hierarquia.html`) continua
  * fora daqui — ele é a aba Hierarquia (Onda 2), não este diálogo.
@@ -517,13 +520,15 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
             opcoes={cargos.data ?? []}
             valor={cargoId}
             aoEscolher={setCargoId}
-            // MENOR PRIVILÉGIO na criação inline (0030): vê só o que ela mesma
-            // lançou e não pode verbo nenhum. Quem quiser mais ajusta na aba
-            // Hierarquia — aqui não há espaço para explicar sete verbos, e um
-            // cargo que nasce podendo tudo é caro de descobrir depois.
-            aoCriar={(nomeNovo) =>
-              criarCargo.mutateAsync({ nome: nomeNovo, escopo: 'proprios', permissoes: [] })
-            }
+            // MENOR PRIVILÉGIO na criação inline (0030): nem `escopo` nem
+            // `permissoes` vão no corpo — é o BANCO quem aplica o default
+            // (`escopo: 'proprios'`, `permissoes: {lancar,anexar_nota,
+            // editar_proprio}`, migration 0030:80-87), não este diálogo.
+            // Mandar `permissoes: []` explícito seria MAIS restritivo que a
+            // spec (D6) e criaria um beco sem saída para quem só quer lançar
+            // o próprio gasto. Quem quiser mais ajusta na aba Hierarquia —
+            // aqui não há espaço para explicar sete verbos.
+            aoCriar={(nomeNovo) => criarCargo.mutateAsync({ nome: nomeNovo })}
             criando={criarCargo.isPending}
           />
 
