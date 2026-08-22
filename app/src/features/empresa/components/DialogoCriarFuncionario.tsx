@@ -77,6 +77,12 @@ function CampoDeHierarquia({
   }, [aberto]);
 
   async function salvar() {
+    // Trava de voo: o Enter no campo (`aoTeclar` abaixo) chama `salvar()`
+    // direto, sem passar pelo `disabled={criando}` do botão — sem esta guarda,
+    // apertar Enter várias vezes rápido dispara `aoCriar` mais de uma vez
+    // ANTES da primeira mutação resolver, criando o mesmo setor/cargo em
+    // duplicidade.
+    if (criando) return;
     const limpo = nomeNovo.trim();
     if (limpo === '') {
       setErro(`Informe o nome do ${minusculo}.`);
@@ -140,6 +146,7 @@ function CampoDeHierarquia({
             label={`Nome do ${minusculo}`}
             value={nomeNovo}
             autoComplete="off"
+            disabled={criando}
             onChange={(e) => {
               setNomeNovo(e.target.value);
               if (erro) setErro(null);
