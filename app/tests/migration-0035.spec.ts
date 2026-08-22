@@ -67,6 +67,11 @@ test('membros_do_espaco devolve setor, cargo e ativo -- e NUNCA cpf', async () =
     const carla = rows.find((r) => r.nome === 'Carla')!;
     expect(carla.setor_nome).toBe('Comercial');
     expect(carla.cargo_nome).toBe('Analista');
+    // Achado 3b da revisão ampla: `escopo` nunca era assertado, e é
+    // justamente o campo pelo qual a ampliação da RPC foi justificada (ver
+    // o cabeçalho desta suíte). `cargos.escopo` nasce `not null default
+    // 'proprios'` (0030) -- o cargo acima foi criado sem passar `escopo`.
+    expect(carla.escopo).toBe('proprios');
     expect(carla.ativo).toBe(true);
     expect(Object.keys(carla)).not.toContain('cpf');
     expect(Object.keys(carla)).not.toContain('data_nascimento');
@@ -180,6 +185,28 @@ test('definir_cargo_do_membro levanta P0002 quando o alvo nao e membro deste esp
       db.query(`select public.definir_cargo_do_membro($1,$2,$3,null)`, [esp[0].id, foraDoEspaco, c[0].id]),
     );
     expect(erro.code).toBe('P0002');
+  });
+});
+
+// Achado 3a da revisão ampla: a 0036 tem este teste para `p_espaco` nulo
+// (`migration-0036.spec.ts:161`, mesma guarda `not exists` -- ver
+// `0036_desligar_membro.sql`), mas a 0035 -- onde a guarda nasceu -- não.
+// `not exists`, não `not in`: `p_espaco not in (select ...)` avalia para
+// NULL (não TRUE) quando `p_espaco` é NULL, e o `if` não dispara -- é esse
+// buraco que o teste prende.
+test('p_espaco nulo, como dono, da 42501', async () => {
+  const db = await bancoComMigrationsReais(35);
+  const dono = await criarUsuario(db, { email: 'dona@acme.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Acme', false) returning id`,
+  );
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [esp[0].id, dono]);
+
+  await comoUsuario(db, dono, async () => {
+    const erro = await erroDe(() =>
+      db.query(`select public.definir_cargo_do_membro(null,$1,null,null)`, [dono]),
+    );
+    expect(erro.code).toBe('42501');
   });
 });
 

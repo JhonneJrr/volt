@@ -189,16 +189,28 @@ grant execute on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid)
 
 -- === Bloco C: auto-verificacao ================================================
 -- Licao da 0018/0019: "COMMIT ok" nao prova que a instrucao rodou de verdade.
+--
+-- `array_append`, nao `v_faltando || 'texto'` (achado da revisao ampla,
+-- item 3d): `||` entre `text[]` e um literal de texto NAO tipado resolve
+-- para `array_cat(anyarray,anyarray)`, nao `array_append(anyarray,
+-- anyelement)` -- o parser prefere o overload de array e tenta ler o
+-- literal a direita como array literal (`{...}`), o que falha com
+-- "malformed array literal" para QUALQUER string aqui, nao so as com
+-- parenteses. Medido em PGlite. O bloco ainda aborta a migration inteira
+-- (fail-closed: o erro de cast dentro do `do $$` propaga e derruba a
+-- transacao) -- mas a mensagem que o operador veria seria "malformed
+-- array literal", nao "0035 incompleta: function X esta faltando", no
+-- unico momento em que a mensagem certa importa.
 do $$
 declare
   v_faltando text[] := '{}';
 begin
   if to_regprocedure('public.membros_do_espaco(uuid)') is null then
-    v_faltando := v_faltando || 'function public.membros_do_espaco(uuid)';
+    v_faltando := array_append(v_faltando, 'function public.membros_do_espaco(uuid)');
   end if;
 
   if to_regprocedure('public.definir_cargo_do_membro(uuid,uuid,uuid,uuid)') is null then
-    v_faltando := v_faltando || 'function public.definir_cargo_do_membro(uuid,uuid,uuid,uuid)';
+    v_faltando := array_append(v_faltando, 'function public.definir_cargo_do_membro(uuid,uuid,uuid,uuid)');
   end if;
 
   if array_length(v_faltando, 1) is not null then

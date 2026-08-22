@@ -142,6 +142,11 @@ create trigger trg_backfill_primeiro_setor
 
 -- === Bloco B: auto-verificacao ================================================
 -- Licao da 0018/0019: "COMMIT ok" nao prova que a instrucao rodou de verdade.
+-- NAO CONSERTAR AQUI: esta migration ja esta aplicada em producao (arquivo
+-- byte-identico ao banco) -- `v_faltando || 'texto'` abaixo resolve para
+-- array_cat, nao array_append, e falha com "malformed array literal" (achado
+-- da revisao ampla, item 3d; ver 0035 para o conserto e a explicacao completa,
+-- ja aplicado la); o ajuste aqui vai numa migration futura, nunca nesta.
 do $$
 declare
   v_faltando text[] := '{}';

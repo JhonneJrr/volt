@@ -223,6 +223,12 @@ const CARGO_ALVO_ESCOPO_MAIOR: CargoParaOutorga = {
   permissoes: ['lancar_despesa'],
   escopo: 'tudo',
 };
+/** Permissões dentro do subconjunto, escopo `proprios` < `setor` do chamador
+ *  — ESTRITAMENTE menor, não igual (achado 3c da revisão ampla). */
+const CARGO_ALVO_ESCOPO_MENOR: CargoParaOutorga = {
+  permissoes: ['lancar_despesa'],
+  escopo: 'proprios',
+};
 
 test('podeOutorgarCargoOuSetor: o DONO outorga qualquer cargo/setor do espaço — permitido', () => {
   // Sem mudança de comportamento: nem os cargos nem o setor do vínculo do
@@ -283,6 +289,25 @@ test('podeOutorgarCargoOuSetor: não-dono outorga cargo de ESCOPO maior (setor �
       cargoAlvo: CARGO_ALVO_ESCOPO_MAIOR,
     }),
   ).toBe(MSG_CARGO_MAIOR_QUE_O_PROPRIO);
+});
+
+// Achado 3c da revisão ampla: os testes cobrem escopo IGUAL (permitido) e
+// escopo MAIOR (recusado), mas nenhum prova `proprios` sob `setor` —
+// escopo ESTRITAMENTE MENOR — permitido. Sem este teste, um mutante que
+// trocasse `rankAlvo > rankChamador` por `rankAlvo !== rankChamador` em
+// `autorizacao.ts:244` sobreviveria: ele também recusa quando `rankAlvo <
+// rankChamador`, e nenhum teste existente pega isso.
+test('podeOutorgarCargoOuSetor: não-dono outorga cargo de ESCOPO estritamente menor (proprios ← setor) — permitido', () => {
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: null,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: CARGO_DO_CHAMADOR,
+      cargoAlvo: CARGO_ALVO_ESCOPO_MENOR,
+    }),
+  ).toBe(null);
 });
 
 test('podeOutorgarCargoOuSetor: não-dono outorga um SETOR que não é o dele — RECUSADO', () => {
