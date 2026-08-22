@@ -28,16 +28,42 @@ import { join, relative } from 'node:path';
 import { expect, test } from 'playwright/test';
 import { ESCOPOS, PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO } from '../src/lib/permissoes';
 
+/** Sobe a partir do cwd até achar a raiz do repositório (npm test roda de `app/`). */
+function raizDoRepoParaEnum(): string {
+  let dir = process.cwd();
+  for (let i = 0; i < 5; i += 1) {
+    if (existsSync(join(dir, 'supabase', 'migrations', '0030_setores_e_cargos.sql'))) return dir;
+    dir = join(dir, '..');
+  }
+  throw new Error('0030_setores_e_cargos.sql não encontrada subindo a partir de ' + process.cwd());
+}
+
+/**
+ * Lê `permissao_cargo` DIRETO da migration 0030 — não uma cópia literal do
+ * enum escrita aqui no teste. Achado da revisão (item 7b, onda de correção
+ * 4+5): a versão anterior comparava `PERMISSOES` com uma lista hardcoded que,
+ * na prática, era uma SEGUNDA CÓPIA de `PERMISSOES` — provava só que a lista
+ * bate consigo mesma, nunca que bate com o BANCO. Um verbo acrescentado (ou
+ * reordenado) na 0030 sem tocar `permissoes.ts`, ou vice-versa, deixava a
+ * suíte verde.
+ */
+function verbosDoEnumNoBanco(): string[] {
+  const caminho = join(
+    raizDoRepoParaEnum(),
+    'supabase',
+    'migrations',
+    '0030_setores_e_cargos.sql',
+  );
+  const sql = readFileSync(caminho, 'utf8');
+  const bloco = sql.match(/create type public\.permissao_cargo as enum \(([\s\S]*?)\)/);
+  if (!bloco) {
+    throw new Error('enum public.permissao_cargo não encontrado em 0030_setores_e_cargos.sql');
+  }
+  return [...bloco[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+}
+
 test('os 7 verbos batem com o enum do banco, na mesma ordem', () => {
-  expect([...PERMISSOES]).toEqual([
-    'lancar',
-    'anexar_nota',
-    'editar_proprio',
-    'editar_alheio',
-    'apagar_lancamento',
-    'gerir_pessoas',
-    'usar_consultor',
-  ]);
+  expect([...PERMISSOES]).toEqual(verbosDoEnumNoBanco());
 });
 
 test('todo verbo tem rotulo em pt-BR, e nenhum rotulo sobra', () => {
@@ -141,16 +167,27 @@ const INERTE_POR_DECISAO: Record<string, string> = {
 };
 
 /**
- * Verbo cujo motor chega NESTA MESMA FASE, em Task posterior a esta. Entrada
- * TEMPORÁRIA: quando o motor entrar, o teste logo abaixo fica vermelho de
- * propósito e obriga a tirar o verbo daqui. Lista que só cresce não vale nada.
+ * Verbo cujo motor ainda não existe, mas VAI existir — é o que separa esta
+ * lista de `INERTE_POR_DECISAO` (onde a ausência de mecanismo é definitiva).
+ * A maioria dos casos chega NESTA MESMA FASE, em Task posterior a esta; nem
+ * todos: `usar_consultor` abaixo é uma exceção registrada, com prazo em
+ * aberto — o dono decidiu ADIAR o motor (2026-08-22), não construí-lo agora
+ * (o deploy da Edge Function `consultor-ia` exige o token de Management API,
+ * que hoje devolve 401). Isso NÃO vira `INERTE_POR_DECISAO`: a Divergência 4
+ * do plano continua querendo o mecanismo, só que depois do prazo desta fase.
+ * Em QUALQUER um dos dois casos a entrada é TEMPORÁRIA: quando o motor entrar,
+ * o teste logo abaixo fica vermelho de propósito e obriga a tirar o verbo
+ * daqui. Lista que só cresce não vale nada.
  */
 const MOTOR_PENDENTE: Record<string, string> = {
   // `gerir_pessoas` SAIU daqui na Task 5: `criar-funcionario` agora consulta
   // `espacos_onde_posso('gerir_pessoas')` e aceita dono OU o verbo. Foi o teste
   // logo abaixo ("a exceção declarada continua sendo verdade") que exigiu a
   // remoção — é para isso que ele existe.
-  usar_consultor: 'Task 6 — `consultor-ia` recusa quem não o tem.',
+  usar_consultor:
+    'Task futura (ainda sem número no plano) que constrói o portão em `consultor-ia` — ' +
+    'a Task 6 real é trocar cargo na `PessoasPage` e não encosta na `consultor-ia` ' +
+    '(achado da revisão da Task 4, corrigido em 2026-08-22).',
 };
 
 const DECLARADOS: Record<string, string> = { ...INERTE_POR_DECISAO, ...MOTOR_PENDENTE };
