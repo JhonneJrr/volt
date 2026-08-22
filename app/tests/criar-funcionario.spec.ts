@@ -804,6 +804,45 @@ test('tripwire: a guarda de outorga roda ANTES do insert em espaco_membros, devo
   ).toBeGreaterThan(ondeGuarda);
 });
 
+test('tripwire: os campos de podeOutorgarCargoOuSetor batem 1:1 com o que index.ts leu — a LIGAÇÃO, não só a função pura', () => {
+  // Achado da revisão da onda 4+5 (Importante 1): a função pura em
+  // `autorizacao.ts` já é bem coberta (testes acima + prova por mutação no
+  // relatório desta task) -- mas a LIGAÇÃO em `index.ts` (que dado lido do
+  // banco vai para qual campo do objeto de parâmetros) não tinha tripwire
+  // nenhum. Duas mutações comem a suíte 100% verde sem isto:
+  //   1. `setorIdVinculo: setorId` no lugar de `setorIdVinculo: vinculo?.setor_id
+  //      ?? null` compara o corpo com ele mesmo -- o eixo do setor aprova SEMPRE.
+  //   2. Trocar os VALORES de `cargoDoChamador`/`cargoAlvo` entre si inverte o
+  //      `⊆` -- o gerente passaria a poder outorgar qualquer cargo cujas
+  //      permissões CONTENHAM as dele, a escalada de privilégio original de volta.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  // Normaliza CRLF -> LF: o arquivo em disco (Windows) usa `\r\n`, e o
+  // `toContain` multi-linha abaixo precisa de um separador de linha estável.
+  const codigo = readFileSync(caminho, 'utf8').replace(/\r\n/g, '\n');
+
+  const ondeChamada = codigo.indexOf('podeOutorgarCargoOuSetor({');
+  expect(ondeChamada, 'a chamada a podeOutorgarCargoOuSetor sumiu do index.ts').toBeGreaterThan(-1);
+
+  // Janela curta (a lista de parâmetros é sempre a mesma forma, ~260 chars) —
+  // impede que o `toContain` case por acidente em outro lugar do arquivo.
+  const trecho = codigo.slice(ondeChamada, ondeChamada + 260);
+
+  expect(
+    trecho,
+    'setorIdVinculo precisa vir do VÍNCULO do chamador (vinculo?.setor_id), nunca do ' +
+      'corpo (setorId) -- senão o eixo do setor aprova sempre, comparando o pedido com ele mesmo',
+  ).toContain('setorIdVinculo: vinculo?.setor_id ?? null');
+
+  // Forma SHORTHAND exata, nesta ORDEM: um mutante que trocasse os valores
+  // entre os dois campos escreveria `cargoDoChamador: cargoAlvo, cargoAlvo:
+  // cargoDoChamador,` -- texto diferente, que este `toContain` não casa.
+  expect(
+    trecho,
+    'cargoDoChamador precisa chegar como o próprio cargoDoChamador (nunca trocado com ' +
+      'cargoAlvo) -- senão o ⊆ inverte e a escalada de privilégio original volta',
+  ).toContain('cargoDoChamador,\n      cargoAlvo,');
+});
+
 test('tripwire: o veredito do verbo por espaço usa vereditoDoVerbo(espacosComVerbo, espacoId), não uma reimplementação', () => {
   // O mutante que este teste mata: trocar a chamada por
   // `espacosComVerbo.length > 0` (ou qualquer outra coisa que ignore

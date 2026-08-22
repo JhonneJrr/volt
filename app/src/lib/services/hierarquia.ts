@@ -31,13 +31,20 @@ export interface Cargo {
 }
 
 /**
- * O que o editor de cargo envia — na criação E na edição, os mesmos campos.
+ * O que o editor de cargo envia — na criação E na edição, os mesmos CAMPOS,
+ * mas com significados DIFERENTES quando `escopo`/`permissoes` ficam de fora
+ * (achado da revisão da onda 4+5, Importante 2 — a diferença precisa estar
+ * escrita, não só no código):
  *
- * `escopo` e `permissoes` são OPCIONAIS: quando a criação inline (D6/D9) não
- * manda os dois, é o BANCO quem aplica o default — `escopo: 'proprios'` e
- * `permissoes: {lancar,anexar_nota,editar_proprio}` (migration 0030:80-87).
- * Ver `criarCargo` abaixo: omitir os dois campos do `.insert()` (não mandar
- * `[]`/`'proprios'` explícito) é o que deixa o default do banco valer.
+ * - Em `criarCargo`, omitir os dois é o que deixa o DEFAULT DO BANCO valer —
+ *   `escopo: 'proprios'` e `permissoes: {lancar,anexar_nota,editar_proprio}`
+ *   (migration 0030:80-87).
+ * - Em `atualizarCargo`, omitir os dois NÃO aciona nenhum default: a linha já
+ *   existe, então "omitido" vira "não mexe nesse campo" (UPDATE parcial) — o
+ *   valor antigo continua valendo. Isso é intencional (editar só o `nome` sem
+ *   reescrever `escopo`/`permissoes` é um caso legítimo), mas é uma semântica
+ *   diferente da criação, e por isso ambas as funções usam o MESMO spread
+ *   condicional — ver os dois `.insert()`/`.update()` abaixo.
  */
 export interface EntradaDeCargo {
   nome: string;
@@ -102,11 +109,26 @@ export async function criarCargo(espacoId: UUID, entrada: EntradaDeCargo): Promi
  * O `espaco_id` não entra no `.eq()` porque a policy de UPDATE da 0030 já
  * recorta por espaço: um `cargoId` de outra empresa não casa com nenhuma linha
  * visível e a resposta é "0 linhas", não uma escrita cruzada.
+ *
+ * `escopo`/`permissoes` só entram no corpo quando o chamador os manda — MESMO
+ * spread condicional de `criarCargo` acima, mas com efeito diferente aqui: não
+ * há default do banco para um UPDATE acionar, então omitir um campo é UPDATE
+ * PARCIAL de verdade (não mexe naquela coluna), não "zera para o default" (ver
+ * o docblock de `EntradaDeCargo`). Antes deste conserto (achado da revisão da
+ * onda 4+5, Importante 2), `entrada.escopo`/`entrada.permissoes` viravam
+ * `undefined` incondicionalmente no `.update()` — o `JSON.stringify` do
+ * PostgREST descartava as chaves em silêncio, então o efeito prático já era
+ * este mesmo UPDATE parcial, só que por acidente de serialização, não por
+ * intenção escrita no código.
  */
 export async function atualizarCargo(cargoId: UUID, entrada: EntradaDeCargo): Promise<Cargo> {
   const { data, error } = await supabase
     .from('cargos')
-    .update({ nome: entrada.nome.trim(), escopo: entrada.escopo, permissoes: entrada.permissoes })
+    .update({
+      nome: entrada.nome.trim(),
+      ...(entrada.escopo !== undefined ? { escopo: entrada.escopo } : {}),
+      ...(entrada.permissoes !== undefined ? { permissoes: entrada.permissoes } : {}),
+    })
     .eq('id', cargoId)
     .select('id, nome, escopo, permissoes')
     .single();

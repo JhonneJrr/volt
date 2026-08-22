@@ -165,32 +165,39 @@ curl -i -X POST \
 
 Chamar com o JWT de alguém que **não é dono e não tem `gerir_pessoas`** no
 espaço deve responder `403` — é o smoke mais barato de que a autorização está
-de pé. **Isto mudou desde a Task 5**: um não-dono que TENHA o verbo
-`gerir_pessoas` recebe `200`, não `403` — se você testar com o JWT de um
-gerente e receber `200`, a autorização não caiu, é o comportamento correto.
-Confundir os dois casos aqui tem custo real: o roteiro aponta para
-`ngqebrprfnxbkrcbptns.supabase.co` (produção), e "nenhum teste cria usuário
-real em produção" é regra dura deste projeto — rode este smoke só com contas
-de teste que você está disposto a apagar depois.
+de pé, e é o **ÚNICO caso que este roteiro de produção testa**: `403` não cria
+nada, nem usuário nem vínculo. Inclui o caso do achado da rodada de correção 1
+— o dono do PRÓPRIO espaço pessoal passando o próprio uid como `espaco_id`
+também precisa dar `403`, nunca `200`.
 
-- **Par negativo** (deve dar `403`): JWT de alguém que não é dono **e** não
-  tem `gerir_pessoas` no espaço — inclusive o dono do PRÓPRIO espaço pessoal
-  passando o próprio uid como `espaco_id` (o smoke do achado da rodada de
-  correção 1).
-- **Par positivo** (deve dar `200`): JWT de um membro cujo cargo tem o verbo
-  `gerir_pessoas`, mandando `setor_id`/`cargo_id` ausentes/nulos — é o
-  caminho que a Task 5 abriu.
-- **Outorgar cargo/setor é diferente de cadastrar** (achado Crítico da
-  revisão da Task 5, versão RATIFICADA pelo dono em 2026-08-22): o DONO
-  outorga qualquer `setor_id`/`cargo_id` do espaço. Um não-dono com
-  `gerir_pessoas` outorga só DENTRO DO QUE ELE JÁ TEM — o mesmo `setor_id`
-  do PRÓPRIO vínculo dele (ou nulo), e um `cargo_id` cujas `permissoes`
-  sejam subconjunto das do cargo dele e cujo `escopo` não seja maior
-  (`proprios < setor < tudo`). Mandar um `setor_id` diferente do seu dá
-  `400` com `"Você só pode cadastrar pessoas no seu próprio setor."`; mandar
-  um `cargo_id` maior que o dele dá `400` com `"Você não pode dar um cargo
-  com mais permissões que o seu."` Ver `podeOutorgarCargoOuSetor` em
-  `autorizacao.ts`.
+> ⚠️ **Não rode o caso positivo (`200`) contra este `curl`.** Um `200` aqui é
+> `auth.admin.createUser` executado DE VERDADE: conta real em produção,
+> `handle_new_user()` disparado, linhas novas em `perfis`/`categorias`/`contas`.
+> "Nenhum teste cria usuário real em produção" é regra dura deste projeto (ver
+> `CLAUDE.md`) — **sem exceção condicional**, nem "com conta de teste que você
+> apaga depois". Achado da revisão desta onda (Importante 3): a versão anterior
+> deste parágrafo *instruía* explicitamente testar o par positivo (JWT de quem
+> tem `gerir_pessoas`) contra `ngqebrprfnxbkrcbptns.supabase.co` — transformando
+> em roteiro oficial exatamente o defeito que este item existia para consertar.
+
+O caminho positivo — dono OU `gerir_pessoas` recebendo `200`, e a regra de
+outorga (dono outorga qualquer `setor_id`/`cargo_id`; não-dono só DENTRO DO QUE
+ELE JÁ TEM, achado Crítico da revisão da Task 5, versão RATIFICADA pelo dono em
+2026-08-22) — já está **coberto pela suíte unit**
+(`app/tests/criar-funcionario.spec.ts`, funções `podeCriarFuncionario` e
+`podeOutorgarCargoOuSetor`), que roda sem rede e sem criar usuário nenhum. Não
+há necessidade de reproduzi-lo contra produção; se algum dia for preciso
+validar o caminho positivo de ponta a ponta, faça isso contra um projeto
+Supabase que **não seja** `ngqebrprfnxbkrcbptns` (staging/local), nunca contra
+produção.
+
+Resumo das mensagens do eixo de outorga (ver `podeOutorgarCargoOuSetor` em
+`autorizacao.ts` para a implementação, e a suíte unit para a prova): mandar um
+`setor_id` diferente do PRÓPRIO vínculo do chamador dá `400` com `"Você só
+pode cadastrar pessoas no seu próprio setor."`; mandar um `cargo_id` cujas
+`permissoes` não sejam subconjunto das do cargo do chamador, ou cujo `escopo`
+seja maior (`proprios < setor < tudo`), dá `400` com `"Você não pode dar um
+cargo com mais permissões que o seu."`
 
 ---
 
