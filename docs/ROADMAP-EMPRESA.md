@@ -380,6 +380,22 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     guarda de outorga da `criar-funcionario` passa a comparar contra um
     CONJUNTO de setores, não contra um `setor_id` só.
 
+13. **A Edge Function `criar-funcionario` nao passa por type-check nenhum, e tem
+    4 erros de tipo.** `tsconfig.app.json` cobre so `app/src`, e os testes leem
+    `index.ts` como TEXTO (tripwires), nunca o compilam. Medido em 22/08 com
+    `npx deno check`: **4 erros, e os MESMOS 4 no commit anterior a onda 4+5**
+    (`3c23293`) -- sao pre-existentes, nao regressao. Causa de tres deles:
+    `createClient` sem o generico `Database` (`index.ts:119`, `:181`, `:294`),
+    entao `rpc` infere `undefined` e as tabelas viram `never`. O quarto
+    (`:234`): o join `espaco:espacos!inner(pessoal)` e tipado como ARRAY, mas o
+    PostgREST devolve OBJETO -- o codigo esta certo (`autorizacao.ts:89`) e a
+    tipagem e que mente; a funcao roda em producao com isso desde 20/08.
+    **Nenhuma task do plano atual conserta isto** -- a Task 7 e UI em
+    `app/src`, nao encosta na function. O conserto e passar `Database` nos tres
+    `createClient` e tipar o join. Enquanto nao for feito, rodar
+    `npx deno check supabase/functions/criar-funcionario/index.ts` a mao antes
+    de todo deploy da function e a unica rede que existe.
+
 # PARTE 7 — PENDENTE DO DONO
 
 1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis
