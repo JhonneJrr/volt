@@ -6,6 +6,7 @@ import { Button, Input, cn } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import {
   CHAVE_MEMBROS,
+  CHAVE_VINCULOS,
   useCargos,
   useCriarCargo,
   useCriarSetor,
@@ -398,9 +399,17 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
         setorId: setorId || null,
         cargoId: cargoId || null,
       });
-      // A lista de Pessoas precisa enxergar o novo membro — mas o QUE invalida
-      // é só a query de membros, nunca algo que guarde a senha.
-      await queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] });
+      // A lista de Pessoas precisa enxergar o novo membro — e Setor/Cargo/
+      // Situação na `PessoasPage` vêm de `CHAVE_VINCULOS` (`useVinculos`),
+      // não de `CHAVE_MEMBROS` (Task 7). Invalidar só a primeira deixa a
+      // linha nova presa em "Sem cargo atribuído" até recarregar a página —
+      // mesmo padrão de `useDefinirCargoDoMembro`/`useDefinirAtivoDoMembro`
+      // em `lib/hooks/useEspacoGestao.ts`. O QUE invalida é só a query,
+      // nunca algo que guarde a senha.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
+      ]);
       setCriado({ nome: nomeLimpo, senhaProvisoria: resultado.senhaProvisoria });
     } catch (e) {
       // `mensagemDoBanco` devolve a mensagem como veio — inclusive as quatro

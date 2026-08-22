@@ -286,3 +286,71 @@ test('GERENTE (nao-dono): o seletor NAO oferece um cargo maior nem um setor alhe
   await expect(page.getByRole('option', { name: 'Financeiro' })).toHaveCount(0);
   await expect(page.getByRole('option', { name: 'Diretor Financeiro' })).toHaveCount(0);
 });
+
+/**
+ * Item 1 da onda de correção (achado CRÍTICO da revisão ampla): a criação de
+ * funcionário só invalidava `CHAVE_MEMBROS`, nunca `CHAVE_VINCULOS` — e desde
+ * a Task 7 é `CHAVE_VINCULOS` (`useVinculos`) que a `PessoasPage` lê para
+ * Setor/Cargo/Situação. A linha nova ficava presa em "Sem cargo atribuído"
+ * até recarregar a página inteira (o observador de `useVinculos` continuava
+ * montado, `staleTime` de 30s não deixava nada disparar sozinho).
+ *
+ * Mock COM ESTADO (mesmo padrão de `hierarquia.spec.ts:388-407,555-563`): o
+ * POST à Edge Function `criar-funcionario` grava o novo membro nas DUAS
+ * listas que a tela lê de fato (`rpc/membros_do_espaco` e `espaco_membros`),
+ * e o teste espera o refetch — SEM reload — mostrar o cargo escolhido. É o
+ * ciclo mutação→invalidação→refetch que prova o defeito; um teste que só
+ * conferisse "a tela não quebrou" não pegaria a invalidação faltando.
+ */
+test('apos criar funcionario com cargo, a linha nova mostra o cargo -- nao fica presa em "Sem cargo atribuido"', async ({
+  page,
+}) => {
+  const NOVO_USUARIO_ID = '33333333-3333-4333-8333-333333333333';
+
+  const membrosRpc: Record<string, unknown>[] = [
+    { usuario_id: 'usuario-mock', nome: 'Dona Teste', avatar_url: null, papel: 'dono' },
+  ];
+  await page.route('**/rest/v1/rpc/membros_do_espaco*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(membrosRpc) }),
+  );
+
+  const vinculos: Record<string, unknown>[] = [
+    { usuario_id: 'usuario-mock', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ];
+  // Sobrescreve a rota do `beforeEach` (a última registrada ganha).
+  await page.route('**/rest/v1/espaco_membros*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(vinculos) }),
+  );
+
+  // A Edge Function de verdade GRAVA a linha no banco; o mock imita isso
+  // mutando as DUAS listas acima, para o refetch (disparado pela invalidação
+  // que este teste está provando) enxergar o membro novo já com o cargo.
+  await page.route('**/functions/v1/criar-funcionario', async (rota) => {
+    const corpo = JSON.parse(rota.request().postData() ?? '{}') as Record<string, unknown>;
+    membrosRpc.push({ usuario_id: NOVO_USUARIO_ID, nome: corpo.nome, avatar_url: null, papel: 'membro' });
+    vinculos.push({
+      usuario_id: NOVO_USUARIO_ID,
+      papel: 'membro',
+      cargo_id: corpo.cargo_id ?? null,
+      setor_id: corpo.setor_id ?? null,
+      ativo: true,
+    });
+    await rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ usuario_id: NOVO_USUARIO_ID, senha_provisoria: 'Abc12345xyz!' }),
+    });
+  });
+
+  await abrirDialogo(page);
+  await preencherPessoa(page);
+  await page.getByLabel('Cargo').selectOption({ label: 'Analista' });
+  await page.getByRole('button', { name: 'Criar conta' }).click();
+
+  await expect(page.getByText(/Conta de Carla criada/i)).toBeVisible();
+  await page.getByRole('button', { name: 'Concluir' }).click();
+
+  const linhaCarla = page.getByRole('row', { name: /Carla Souza/ });
+  await expect(linhaCarla.getByText('Analista · vê só os lançamentos do setor dela')).toBeVisible();
+  await expect(linhaCarla.getByText('Sem cargo atribuído')).toHaveCount(0);
+});
