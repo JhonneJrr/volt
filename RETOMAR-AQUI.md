@@ -3,7 +3,7 @@
 **Leia `docs/ROADMAP-EMPRESA.md`.** Ele governa a trilha de empresa: estado
 medido, ordem de trabalho, as regras de como trabalhar e as armadilhas.
 
-Estado em **2026-08-22**. HEAD `3c23293`, em `origin/master`. Meta: **25/08**.
+Estado em **2026-08-22**. `origin/master` esta em `3c23293`; o trabalho vivo esta em **`wip-empresa-2a`**, commit **`24e8b43`** (WIP, fora do portao). Meta: **25/08**.
 Portao verde no commit publicado: `unit` 478 · `visual-empresa` 67 · `visual` 153.
 
 ---
@@ -32,23 +32,37 @@ razao de negocio registrada.
 
 ---
 
-## Onde a onda 4+5 esta
+## ⏸️ Onde a onda 4+5 parou -- LEIA ANTES DE CODAR
 
 Escopo em `task-45-fix-brief.md`, agora com **8 itens** -- o item 1 foi
-reescrito para a regra ratificada, e **substitui** o que estava no disco.
+reescrito para a regra ratificada e **substitui** o que havia no disco.
 Achados originais em `task-5-revisao.md` e `task-4-revisao.md`.
 
-Havia quatro arquivos modificados e nao commitados (`criar-funcionario.spec.ts`
-e os tres da Edge Function). **Foram lidos e triados**, nao descartados: o
-`vereditoDoVerbo` e os dois tripwires do item 4 se aproveitam inteiros; a guarda
-de outorga e os testes dela seguem a regra ANTIGA e foram mandados reescrever.
-A tabela "Veredito por arquivo" no item 1 do brief tem o detalhe.
+O implementador (Sonnet) foi **parado por `TaskStop`** quando o dono decidiu
+encerrar a sessao. Ele **nao commitou nada** e **nao escreveu relatorio**. Tudo
+o que ele tinha feito foi salvo por mim num commit WIP, `24e8b43`, na branch
+lateral **`wip-empresa-2a`**.
 
-**Nunca `git checkout --` neles** (regra 1.2 do ROADMAP).
+**Ele fez so o item 1, e nao inteiro.** O detalhe medido esta no fim do
+`progress.md`; o resumo:
 
-Implementador despachado em **Sonnet** (regra 1.4), com ordem de commitar em
-etapas (regra 1.9). Se voce esta lendo isto sem saber como terminou: confira
-`git log` e o `task-45-fix-report.md`.
+| | |
+|---|---|
+| ✅ Pronto | `autorizacao.ts` (assinatura nova + `permissoesSaoSubconjunto`) e `index.ts` (select ampliado, leitura dos dois cargos, guarda chamada) |
+| ⚠️ Pela metade | o comentario perto do insert (`index.ts:~386`) ainda descreve a regra ANTIGA -- era a proxima coisa que ele ia fazer |
+| ❌ Nao feito | os 6 testes de `podeOutorgarCargoOuSetor` ainda usam a assinatura VELHA -- **o spec talvez nem compile**; o `README.md` ainda descreve a regra antiga; **os itens 2 a 8 intocados** |
+
+⚠️ **O portao nunca rodou nesta onda.** O `pre-commit` passou `lint` e `build`,
+mas isso **nao prova nada sobre os testes**: `tsconfig.app.json` inclui so `src`
+(divida 8 da PARTE 6). **Rode `npm test -- --project=unit` cedo** -- e conte com
+ele vermelho.
+
+O commit WIP e **codigo inconsistente**. Nao vai para `master` em hipotese
+nenhuma antes do portao inteiro.
+
+Os quatro arquivos que estavam sujos ja foram triados: o `vereditoDoVerbo` e os
+dois tripwires do item 4 se aproveitam inteiros. **Nunca `git checkout --`**
+(regra 1.2).
 
 ## A ordem de trabalho daqui
 
