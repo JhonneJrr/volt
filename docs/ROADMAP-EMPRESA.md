@@ -164,7 +164,7 @@ antes de confiar.**
 
 | | |
 |---|---|
-| Migrations | **0001 → 0033**, com **0030/0031/0032 aplicadas em 21/08** |
+| Migrations | **0001 → 0034** aplicadas (a **0034**, rede do primeiro setor, entrou em 22/08 16:56). A **0035** está escrita e provada, **não aplicada** |
 | Usuários | 11 · **10 membros, todos `dono`** |
 | Espaços | 9 pessoais + **1 empresa** |
 | Perfis | 9 `pessoal` + 2 `trabalho` |
@@ -395,6 +395,36 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     `createClient` e tipar o join. Enquanto nao for feito, rodar
     `npx deno check supabase/functions/criar-funcionario/index.ts` a mao antes
     de todo deploy da function e a unica rede que existe.
+
+14. **O gerente CRIA com cargo, mas nao TROCA cargo — assimetria de autoridade.**
+    A `criar-funcionario` (v2, no ar desde 22/08) aceita dono **ou** nao-dono com
+    `gerir_pessoas`, outorgando "dentro do que ele ja tem" (setor igual ao dele,
+    cargo com `permissoes` ⊆ as dele e `escopo` ≤ o dele). Ja a funcao
+    `definir_cargo_do_membro` (migration 0035) exige **dono**. Efeito pratico: um
+    gerente com `gerir_pessoas` cadastra a pessoa ja com cargo e depois **nao
+    consegue corrigir** — nem um erro dele mesmo.
+
+    **NAO e bug, e capacidade ausente.** A tela e honesta: `PessoasPage.tsx:408`
+    faz `podeEditar={souDono && membro.papel !== 'dono'}`, entao o gerente nunca
+    ve o controle de troca. Nada promete o que o banco recusa.
+
+    **O que custaria fechar (medido em 22/08):** reimplementar a regra de outorga
+    em plpgsql — dono passa direto; nao-dono com `gerir_pessoas` so troca dentro
+    do que tem, com `permissoes` ⊆ (operador `<@`) e rank de escopo —, mais teste
+    nos dois sentidos, prova por mutacao sobre a guarda, e a UI passando a mostrar
+    o seletor recortado ao gerente (o filtro `cargoNaoMaiorQue` ja existe em
+    `HierarquiaPage.tsx:196-202`). **Estimativa: 2h a 3h30**, familia da Task 3
+    (que levou 5h18 com 4 rodadas). A logica ja existe em TypeScript
+    (`podeOutorgarCargoOuSetor`, `criar-funcionario/autorizacao.ts`) para espelhar.
+
+    **Adiado em 22/08 pelo prazo de 25/08**, com alternativa para a demonstracao:
+    mostrar o gerente **cadastrando** alguem (a Edge Function ja aceita, e o
+    seletor dele ja vem recortado desde a Task 7) em vez de **trocando** cargo.
+    O recorte de permissao aparece igual e a promessa fica provada do mesmo jeito.
+
+    ⚠️ Se for fechar: a 0035 pode ser emendada enquanto NAO estiver aplicada em
+    producao — mais limpo que criar uma migration nova. Conferir antes:
+    `select to_regprocedure('public.definir_cargo_do_membro(uuid,uuid,uuid,uuid)')`.
 
 # PARTE 7 — PENDENTE DO DONO
 
