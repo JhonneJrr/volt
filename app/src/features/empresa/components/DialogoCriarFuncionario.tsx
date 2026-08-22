@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Button, Input } from '../../../components/ui';
-import { CHAVE_MEMBROS } from '../../../lib/hooks';
+import { Plus } from 'lucide-react';
+import { Button, Input, cn } from '../../../components/ui';
+import {
+  CHAVE_MEMBROS,
+  useCargos,
+  useCriarCargo,
+  useCriarSetor,
+  useSetores,
+} from '../../../lib/hooks';
 import { normalizarDocumento, validarCPF } from '../../../lib/documento';
 import { MSG_DV_INVALIDO, mensagemDoBanco } from '../../../lib/onboarding';
 import { criarFuncionario } from '../../../lib/services/funcionarios';
@@ -15,7 +22,153 @@ const ID = {
   email: 'funcionario-email',
   cpf: 'funcionario-cpf',
   nascimento: 'funcionario-nascimento',
+  setor: 'funcionario-setor',
+  cargo: 'funcionario-cargo',
 } as const;
+
+/** Mesmo vidro do `<select>` de `AddContaDialog` — não há Select no design system. */
+const CLASSE_SELECT = cn(
+  'h-11 w-full rounded-control border border-border-glass bg-surface px-4 backdrop-blur-xl',
+  'text-text-primary transition-[border-color,box-shadow,background-color]',
+  'duration-[var(--duration-fast)] ease-glass',
+  'outline-none focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40',
+);
+
+type OpcaoHierarquia = { id: UUID; nome: string };
+
+/**
+ * Um `<select>` de hierarquia com criação INLINE ao lado.
+ *
+ * Existe como componente porque Setor e Cargo são o MESMO gesto duas vezes, e
+ * o gesto tem partes fáceis de errar uma vez só: o nome acessível de cada botão
+ * é único ("Novo setor", não "+ Novo" duas vezes na mesma tela), e o Enter
+ * dentro do campo inline é INTERCEPTADO — sem isso ele submeteria o formulário
+ * de fora e criaria a CONTA em vez do setor.
+ */
+function CampoDeHierarquia({
+  id,
+  rotulo,
+  rotuloVazio,
+  opcoes,
+  valor,
+  aoEscolher,
+  aoCriar,
+  criando,
+}: {
+  id: string;
+  /** "Setor" ou "Cargo" — vira o `<label>` e o nome dos botões da criação. */
+  rotulo: string;
+  /** Primeira opção, de valor vazio: `— sem setor —`. */
+  rotuloVazio: string;
+  opcoes: OpcaoHierarquia[];
+  valor: string;
+  aoEscolher: (valor: string) => void;
+  aoCriar: (nome: string) => Promise<{ id: UUID }>;
+  criando: boolean;
+}) {
+  const minusculo = rotulo.toLowerCase();
+  const campoRef = useRef<HTMLInputElement>(null);
+  const [aberto, setAberto] = useState(false);
+  const [nomeNovo, setNomeNovo] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (aberto) campoRef.current?.focus();
+  }, [aberto]);
+
+  async function salvar() {
+    const limpo = nomeNovo.trim();
+    if (limpo === '') {
+      setErro(`Informe o nome do ${minusculo}.`);
+      return;
+    }
+    try {
+      const criado = await aoCriar(limpo);
+      // Quem acabou de criar não deveria ter de procurar na lista: o novo já
+      // vem escolhido. Neste ponto a lista JÁ foi revalidada — o `onSuccess`
+      // do hook espera a invalidação antes de resolver a mutação.
+      aoEscolher(criado.id);
+      setNomeNovo('');
+      setAberto(false);
+      setErro(null);
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    }
+  }
+
+  function aoTeclar(evento: KeyboardEvent<HTMLInputElement>) {
+    if (evento.key !== 'Enter') return;
+    // O campo vive DENTRO do formulário de criar conta (nada de `<form>`
+    // aninhado, que é HTML inválido): sem este `preventDefault`, o Enter aqui
+    // submeteria aquele formulário.
+    evento.preventDefault();
+    void salvar();
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-text-secondary">
+        {rotulo}
+      </label>
+      <div className="flex items-center gap-2">
+        <select
+          id={id}
+          value={valor}
+          onChange={(e) => aoEscolher(e.target.value)}
+          className={CLASSE_SELECT}
+        >
+          <option value="">{rotuloVazio}</option>
+          {opcoes.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.nome}
+            </option>
+          ))}
+        </select>
+        {!aberto && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => setAberto(true)}>
+            <Plus size={14} aria-hidden />
+            Novo {minusculo}
+          </Button>
+        )}
+      </div>
+
+      {aberto && (
+        <div className="flex flex-col gap-2 rounded-control border border-border-glass bg-surface p-3">
+          <Input
+            ref={campoRef}
+            id={`${id}-novo`}
+            label={`Nome do ${minusculo}`}
+            value={nomeNovo}
+            autoComplete="off"
+            onChange={(e) => {
+              setNomeNovo(e.target.value);
+              if (erro) setErro(null);
+            }}
+            onKeyDown={aoTeclar}
+            error={erro ?? undefined}
+          />
+          <div className="flex gap-2">
+            <Button type="button" size="sm" disabled={criando} onClick={() => void salvar()}>
+              {criando ? 'Salvando…' : `Salvar ${minusculo}`}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setAberto(false);
+                setNomeNovo('');
+                setErro(null);
+              }}
+            >
+              Cancelar {minusculo}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const MSG_NOME_OBRIGATORIO = 'Informe o nome completo.';
 const MSG_EMAIL_OBRIGATORIO = 'Informe o e-mail.';
@@ -58,11 +211,19 @@ export interface DialogoCriarFuncionarioProps {
  * FECHAR, bem antes de o usuário conseguir reabrir (que exige um clique novo,
  * sempre posterior a este efeito já ter rodado).
  *
- * ── Setor, Cargo e as permissões do mockup NÃO estão aqui ──────────────────
- * O mockup mostra um painel lateral de "cargo novo" (visibilidade + verbos).
- * Fora de escopo desta task — o brief é explícito: `PessoasPage` mostra essas
- * colunas como "—" nesta fase, e o cargo/setor nascem no Plano 2. Registrado
- * no relatório da T7 como divergência deliberada, não esquecimento.
+ * ── Setor e Cargo (Task 5, Empresa 2B) ──────────────────────────────────────
+ * Os dois são OPCIONAIS: a spec D7 manda que todo passo da entrevista seja
+ * pulável, e `setorId || null` / `cargoId || null` mandam `null` de verdade
+ * para a Edge Function — nunca string vazia. Cargo nulo é o MENOR PRIVILÉGIO:
+ * `espacos_onde_posso` (0032) não devolve o espaço para verbo nenhum enquanto
+ * ele for nulo, então a pessoa entra sem poder nada até o admin dar um cargo.
+ *
+ * O cargo criado aqui pelo "+ Novo cargo" nasce `escopo: 'proprios'` e
+ * `permissoes: []` pelo mesmo motivo: ajustar é na aba Hierarquia, e um cargo
+ * que nasce podendo tudo é a única forma de errar isto de maneira cara.
+ *
+ * O painel lateral de permissões do mockup (`aba-hierarquia.html`) continua
+ * fora daqui — ele é a aba Hierarquia (Onda 2), não este diálogo.
  */
 export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCriarFuncionarioProps) {
   const queryClient = useQueryClient();
@@ -72,6 +233,18 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
   const [email, setEmail] = useState('');
   const [cpf, setCpf] = useState('');
   const [nascimento, setNascimento] = useState('');
+  // `''` (e não `null`) porque é o valor de um `<select>` — a opção vazia é a
+  // primeira de cada lista, e a conversão para `null` acontece no envio.
+  const [setorId, setSetorId] = useState('');
+  const [cargoId, setCargoId] = useState('');
+
+  // As duas listas só são buscadas com o diálogo ABERTO (`null` desabilita a
+  // query): a página de Pessoas não deve gastar duas requisições por pintura
+  // para alimentar um formulário que talvez ninguém abra.
+  const setores = useSetores(open ? espacoId : null);
+  const cargos = useCargos(open ? espacoId : null);
+  const criarSetor = useCriarSetor(espacoId);
+  const criarCargo = useCriarCargo(espacoId);
 
   const [erroNome, setErroNome] = useState<string | null>(null);
   const [erroEmail, setErroEmail] = useState<string | null>(null);
@@ -92,6 +265,8 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
     setEmail('');
     setCpf('');
     setNascimento('');
+    setSetorId('');
+    setCargoId('');
     setErroNome(null);
     setErroEmail(null);
     setErroCpf(null);
@@ -173,6 +348,10 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
         email: emailLimpo,
         cpf: cpfCru,
         dataNascimento: nascimento,
+        // `|| null`: o valor do `<select>` vazio é `''`, e string vazia no
+        // corpo seria um uuid torto para a Edge Function, não "pulei o passo".
+        setorId: setorId || null,
+        cargoId: cargoId || null,
       });
       // A lista de Pessoas precisa enxergar o novo membro — mas o QUE invalida
       // é só a query de membros, nunca algo que guarde a senha.
@@ -319,6 +498,34 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
               />
             </div>
           </div>
+
+          <CampoDeHierarquia
+            id={ID.setor}
+            rotulo="Setor"
+            rotuloVazio="— sem setor —"
+            opcoes={setores.data ?? []}
+            valor={setorId}
+            aoEscolher={setSetorId}
+            aoCriar={(nomeNovo) => criarSetor.mutateAsync(nomeNovo)}
+            criando={criarSetor.isPending}
+          />
+
+          <CampoDeHierarquia
+            id={ID.cargo}
+            rotulo="Cargo"
+            rotuloVazio="— sem cargo —"
+            opcoes={cargos.data ?? []}
+            valor={cargoId}
+            aoEscolher={setCargoId}
+            // MENOR PRIVILÉGIO na criação inline (0030): vê só o que ela mesma
+            // lançou e não pode verbo nenhum. Quem quiser mais ajusta na aba
+            // Hierarquia — aqui não há espaço para explicar sete verbos, e um
+            // cargo que nasce podendo tudo é caro de descobrir depois.
+            aoCriar={(nomeNovo) =>
+              criarCargo.mutateAsync({ nome: nomeNovo, escopo: 'proprios', permissoes: [] })
+            }
+            criando={criarCargo.isPending}
+          />
 
           {erroServidor && (
             <p

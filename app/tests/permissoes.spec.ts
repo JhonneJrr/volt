@@ -146,7 +146,10 @@ const INERTE_POR_DECISAO: Record<string, string> = {
  * propósito e obriga a tirar o verbo daqui. Lista que só cresce não vale nada.
  */
 const MOTOR_PENDENTE: Record<string, string> = {
-  gerir_pessoas: 'Task 5 — `criar-funcionario` passa a aceitar dono OU o verbo.',
+  // `gerir_pessoas` SAIU daqui na Task 5: `criar-funcionario` agora consulta
+  // `espacos_onde_posso('gerir_pessoas')` e aceita dono OU o verbo. Foi o teste
+  // logo abaixo ("a exceção declarada continua sendo verdade") que exigiu a
+  // remoção — é para isso que ele existe.
   usar_consultor: 'Task 6 — `consultor-ia` recusa quem não o tem.',
 };
 

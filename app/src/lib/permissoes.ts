@@ -9,8 +9,10 @@
  * de aplicação**. Verbo que não é consultado em `supabase/migrations/`,
  * `supabase/functions/` ou `app/src/lib/` só passa se estiver DECLARADO lá,
  * com o motivo escrito. Hoje há uma exceção permanente (`anexar_nota`, abaixo)
- * e duas temporárias (`gerir_pessoas` e `usar_consultor`, cujo motor chega nas
- * Edge Functions ainda nesta fase).
+ * e UMA temporária (`usar_consultor`, cujo motor chega na Task 6). O
+ * `gerir_pessoas` já saiu da lista: desde a Task 5 a Edge Function
+ * `criar-funcionario` consulta `espacos_onde_posso('gerir_pessoas')` e aceita
+ * dono OU o verbo.
  *
  * ── Por que sete e não os dez do mockup ──────────────────────────────────────
  * "Aprovar pagamento", "Ver a DRE" e "Conciliar banco" aparecem no mockup

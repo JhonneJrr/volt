@@ -144,12 +144,16 @@ test('429 de teto por hora avisa para tentar mais tarde', async ({ page }) => {
   ).toBeVisible();
 });
 
-test('403 de quem não é administrador mostra a mensagem específica', async ({ page }) => {
+// A mensagem do 403 mudou na Task 5 (Empresa 2B): quem tem o verbo
+// `gerir_pessoas` também cria conta, então "só o administrador pode" descreveria
+// uma regra que a function já não aplica. O texto aqui espelha o que ela
+// escreve hoje — ver `criar-funcionario/index.ts`.
+test('403 de quem não tem permissão mostra a mensagem específica', async ({ page }) => {
   await page.route('**/functions/v1/criar-funcionario', (rota) =>
     rota.fulfill({
       status: 403,
       contentType: 'application/json',
-      body: JSON.stringify({ erro: 'Só o administrador da empresa pode criar contas.' }),
+      body: JSON.stringify({ erro: 'Você não tem permissão para criar contas nesta empresa.' }),
     }),
   );
 
@@ -158,7 +162,7 @@ test('403 de quem não é administrador mostra a mensagem específica', async ({
   await preencherFormulario(page);
   await page.getByRole('button', { name: /criar conta/i }).click();
 
-  await expect(page.getByText('Só o administrador da empresa pode criar contas.')).toBeVisible();
+  await expect(page.getByText('Você não tem permissão para criar contas nesta empresa.')).toBeVisible();
 });
 
 // ── A senha nunca é persistida ──────────────────────────────────────────────

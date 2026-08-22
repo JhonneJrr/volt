@@ -1,8 +1,9 @@
 // Em resposta não-2xx o functions.invoke devolve { data: null, error:
 // FunctionsHttpError } com o corpo NÃO-LIDO em error.context — sem ler isso,
 // as mensagens específicas que a Edge Function já escreveu para o admin (409
-// e-mail já existe, 409 CPF já cadastrado, 429 teto por hora, 403 quem não é
-// dono de empresa) colapsam todas no fallback genérico. Mesmo tratamento de
+// e-mail já existe, 409 CPF já cadastrado, 429 teto por hora, 403 sem
+// permissão, 400 setor/cargo de outra empresa) colapsam todas no fallback
+// genérico. Mesmo tratamento de
 // `lerNota.ts` e `cotacoes.ts` — auditado ali, reaplicado aqui.
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
@@ -16,6 +17,14 @@ export interface NovoFuncionario {
   cpf: string;
   /** ISO `AAAA-MM-DD`. */
   dataNascimento: string;
+  /**
+   * Opcionais no CONTEÚDO, obrigatórios na CHAMADA: a spec D7 manda que todo
+   * passo da entrevista seja pulável, mas `null` tem de ser escrito à mão por
+   * quem chama — assim uma tela nova que esqueça de perguntar não vira, sem
+   * ninguém notar, uma conta sem setor e sem cargo.
+   */
+  setorId: string | null;
+  cargoId: string | null;
 }
 
 export interface FuncionarioCriado {
@@ -34,6 +43,10 @@ export async function criarFuncionario(dados: NovoFuncionario): Promise<Funciona
       email: dados.email,
       cpf: dados.cpf,
       data_nascimento: dados.dataNascimento,
+      // snake_case como o resto do corpo — é o contrato que `validarCorpo`
+      // (supabase/functions/criar-funcionario/validacao.ts) lê.
+      setor_id: dados.setorId,
+      cargo_id: dados.cargoId,
     },
   });
 

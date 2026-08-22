@@ -10,8 +10,8 @@ entrega só **2 e-mails/hora** — do caminho do piloto.
 > Ela roda com `service_role`, a credencial que ignora Row Level Security por
 > construção — toda política por espaço e todo isolamento entre empresas que
 > as migrations construíram não valem nada dentro dela. A autorização de
-> "só o dono de um espaço de EMPRESA pode chamar isto" é feita à mão, lendo
-> `espaco_membros` (com `espacos.pessoal` junto) com o **cliente do usuário**
+> "só quem manda nas pessoas de um espaço de EMPRESA pode chamar isto" é feita
+> à mão, lendo `espaco_membros` (com `espacos.pessoal` junto) com o **cliente do usuário**
 > (JWT dele, RLS valendo — nunca `service_role`). Se essa checagem estiver
 > ausente, errada, ou puder ser contornada, qualquer usuário logado cria conta
 > de funcionário em empresa alheia (ou na própria conta pessoal — ver abaixo)
@@ -24,8 +24,19 @@ entrega só **2 e-mails/hora** — do caminho do piloto.
 > `espaco_membros(uid, uid, 'dono')` para toda conta 'pessoal'). Sem checar
 > `espacos.pessoal = false`, qualquer usuário comum passaria
 > `espaco_id: <o próprio uid>` e seria aprovado de verdade. A query e
-> `ehDonoDoEspaco()` (`autorizacao.ts`) exigem as duas coisas: `papel === 'dono'`
-> **e** `espaco.pessoal === false`.
+> `podeCriarFuncionario()` (`autorizacao.ts`) exigem as duas coisas juntas:
+> `espaco.pessoal === false` **e** (`papel === 'dono'` **ou** o verbo
+> `gerir_pessoas`).
+>
+> **Desde a Task 5 (Empresa 2B) não é mais só o dono.** Quem tem o verbo
+> `gerir_pessoas` no cargo (enum `permissao_cargo`, migration `0030`) também
+> cria conta — e quem responde "ela tem o verbo?" é o BANCO, pela função
+> `public.espacos_onde_posso('gerir_pessoas')` (migration `0032`), chamada
+> **com o cliente do usuário**. Duas armadilhas ficaram travadas em teste:
+> `espacos_onde_posso` devolve TAMBÉM o espaço PESSOAL de quem é dono dele
+> (o ramo `papel = 'dono'` curto-circuita lá dentro), então o verbo sozinho
+> nunca autoriza; e o vínculo precisa estar `ativo` (0031/0032), senão um
+> ex-sócio desligado continuaria criando contas.
 
 ---
 
@@ -40,8 +51,10 @@ Header obrigatório: `Authorization: Bearer <JWT do admin>`.
   "espaco_id": "uuid-do-espaco-da-empresa",
   "nome": "Fulano de Tal",
   "email": "fulano@empresa.com",
-  "cpf": "529.982.247-25",       // com ou sem máscara
-  "data_nascimento": "1990-05-17" // YYYY-MM-DD
+  "cpf": "529.982.247-25",        // com ou sem máscara
+  "data_nascimento": "1990-05-17", // YYYY-MM-DD
+  "setor_id": null,               // OPCIONAL (spec D7): uuid de `setores`, ou ausente/nulo
+  "cargo_id": null                // OPCIONAL (spec D7): uuid de `cargos`, ou ausente/nulo
 }
 ```
 
@@ -50,9 +63,10 @@ Header obrigatório: `Authorization: Bearer <JWT do admin>`.
 | Status | Corpo | Quando |
 |---|---|---|
 | `200` | `{ usuario_id, senha_provisoria }` | Conta criada e vinculada ao espaço com `papel: 'membro'`. |
-| `400` | `{ erro }` | Corpo inválido (campo faltando), e-mail malformado, ou dígito verificador do CPF errado. |
+| `400` | `{ erro }` | Corpo inválido (campo faltando), e-mail malformado, dígito verificador do CPF errado, ou `setor_id`/`cargo_id` que não é um uuid. |
+| `400` | `{ erro: "Esse setor ou cargo não é desta empresa." }` | `23503` no vínculo: as FKs compostas da `0031` recusam setor/cargo de OUTRO espaço. O banco é a barreira; a function só traduz o código. |
 | `401` | `{ erro }` | Sem `Authorization`, ou sessão inválida/expirada. |
-| `403` | `{ erro }` | Quem chamou não é `dono` de um espaço de **empresa** — inclui ser dono do próprio espaço pessoal. |
+| `403` | `{ erro }` | Quem chamou não é `dono` nem tem `gerir_pessoas` num espaço de **empresa**, ou o vínculo está inativo — inclui ser dono do próprio espaço pessoal. |
 | `405` | `{ erro }` | Método diferente de `POST`/`OPTIONS`. |
 | `409` | `{ erro: "Já existe uma conta com este e-mail." }` | E-mail já existe (e-mail é único no projeto). |
 | `409` | `{ erro: "Este CPF já está cadastrado no Volt. ..." }` | Colisão em `perfis.cpf` (índice único parcial `uq_perfis_cpf`, 0021) — mensagem específica, ver "Dívidas conhecidas" abaixo. |
@@ -144,7 +158,7 @@ curl -i -X POST \
   -H "Authorization: Bearer <JWT_DO_ADMIN>" \
   -H "apikey: <ANON_KEY>" \
   -H "Content-Type: application/json" \
-  -d '{"espaco_id":"<UUID_DO_ESPACO>","nome":"Fulano de Tal","email":"fulano@empresa.com","cpf":"529.982.247-25","data_nascimento":"1990-05-17"}'
+  -d '{"espaco_id":"<UUID_DO_ESPACO>","nome":"Fulano de Tal","email":"fulano@empresa.com","cpf":"529.982.247-25","data_nascimento":"1990-05-17","setor_id":null,"cargo_id":null}'
 ```
 
 Chamar com o JWT de alguém que **não** é dono do espaço deve responder `403`
@@ -226,9 +240,18 @@ não ter rate limit dedicado, porque um admin sondando CPF esbarra no teto de
 - [x] A checagem de dono (`espaco_membros`) usa o cliente do **usuário** (JWT
       dele, RLS valendo) — nunca `service_role`. Ver `autorizacao.ts`, também
       travado por tripwire de texto.
-- [x] A checagem de dono exige **`espaco.pessoal === false`**, não só
-      `papel === 'dono'` — sem isso, o dono do próprio espaço pessoal (que é
-      todo usuário do Volt) se autorizaria. Ver `autorizacao.ts`.
+- [x] A checagem exige **`espaco.pessoal === false`**, não só o papel/verbo —
+      sem isso, o dono do próprio espaço pessoal (que é todo usuário do Volt)
+      se autorizaria. Vale também para o caminho novo do verbo, porque
+      `espacos_onde_posso` devolve o espaço pessoal de quem é dono dele. Ver
+      `autorizacao.ts`.
+- [x] O verbo `gerir_pessoas` é decidido **pelo banco**
+      (`espacos_onde_posso`, migration `0032`, chamada com o cliente do
+      usuário), nunca por uma reimplementação do motor em TypeScript — duas
+      fontes de verdade para uma regra de acesso divergem, e a que diverge
+      calada é a do app.
+- [x] O vínculo precisa estar **`ativo`** (`0031`/`0032`): desligar alguém tem
+      de valer na chamada seguinte, sem esperar refresh de token.
 - [x] Compensação: se o vínculo (`perfis`/`espaco_membros`) falhar depois do
       usuário criado — por `error` de retorno OU por exceção lançada — o
       usuário é apagado (`auth.admin.deleteUser`), dentro de um `try/catch`
@@ -272,5 +295,5 @@ não ter rate limit dedicado, porque um admin sondando CPF esbarra no teto de
       de texto.
 - [x] O embed `espacos!inner(pessoal)` no `select` de `espaco_membros` está
       **coberto por tripwire dedicado** — sem ele, todos os testes de
-      `ehDonoDoEspaco` continuam verdes (a função pura só decide a partir do
-      que a consulta devolve) e a function vira 403 para todo mundo.
+      `podeCriarFuncionario` continuam verdes (a função pura só decide a
+      partir do que a consulta devolve) e a function vira 403 para todo mundo.

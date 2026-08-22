@@ -15,16 +15,27 @@
  * explícita do que ficou sem cobertura.
  *
  * ── ACHADO DA REVISÃO ADVERSARIAL (rodada de correção 1) ───────────────────
- * A primeira versão de `ehDonoDoEspaco` perguntava só "é dono DESTE espaço?".
+ * A primeira versão do veredito perguntava só "é dono DESTE espaço?".
  * Isso é a pergunta ERRADA: todo usuário do Volt pessoal é `dono` do PRÓPRIO
  * espaço pessoal (`handle_new_user()` v5 + backfill da 0022). Um usuário
  * comum passando `espaco_id: <o próprio uid>` seria aprovado de verdade. A
  * pergunta certa — testada abaixo — é "é dono de um espaço de EMPRESA?".
+ *
+ * ── E DESDE A TASK 5 (Empresa 2B): dono **OU** o verbo `gerir_pessoas` ─────
+ * O veredito virou `podeCriarFuncionario(vinculo, temGerirPessoas)`, e o
+ * `temGerirPessoas` vem do BANCO (`espacos_onde_posso`, migration 0032), não
+ * de uma reimplementação do motor em TypeScript. Os testes abaixo cobrem as
+ * duas armadilhas do caminho novo: o verbo NÃO vale em espaço pessoal (a
+ * função do banco devolve o espaço pessoal de quem é dono dele), e vínculo
+ * inativo não autoriza ninguém.
  */
 import { test, expect } from 'playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ehDonoDoEspaco } from '../../supabase/functions/criar-funcionario/autorizacao';
+import {
+  podeCriarFuncionario,
+  rpcContemEspaco,
+} from '../../supabase/functions/criar-funcionario/autorizacao';
 import { validarCorpo } from '../../supabase/functions/criar-funcionario/validacao';
 
 // CPF real de teste (mesmo usado em documento.spec.ts / documento-servidor.spec.ts).
@@ -38,43 +49,115 @@ const CORPO_VALIDO = {
   data_nascimento: '1990-05-17',
 };
 
-// ── ehDonoDoEspaco ───────────────────────────────────────────────────────────
+// ── podeCriarFuncionario ─────────────────────────────────────────────────────
 
-test('ehDonoDoEspaco: aceita dono de um espaço de EMPRESA', () => {
-  expect(ehDonoDoEspaco({ papel: 'dono', espaco: { pessoal: false } })).toBe(true);
+/** Um vínculo de dono ATIVO num espaço de EMPRESA — o caso feliz. */
+const DONO_DE_EMPRESA = { papel: 'dono', ativo: true, espaco: { pessoal: false } };
+
+test('podeCriarFuncionario: aceita dono ATIVO de um espaço de EMPRESA', () => {
+  expect(podeCriarFuncionario(DONO_DE_EMPRESA, false)).toBe(true);
 });
 
-test('ehDonoDoEspaco: RECUSA dono de um espaço PESSOAL (o achado da revisão)', () => {
+test('podeCriarFuncionario: RECUSA dono de um espaço PESSOAL (o achado da revisão)', () => {
   // Todo usuário do Volt pessoal é 'dono' do próprio espaço pessoal
   // (handle_new_user v5 + backfill da 0022). Sem esta checagem, qualquer
   // usuário comum passaria o próprio uid como espaco_id e seria aprovado.
-  expect(ehDonoDoEspaco({ papel: 'dono', espaco: { pessoal: true } })).toBe(false);
+  expect(podeCriarFuncionario({ ...DONO_DE_EMPRESA, espaco: { pessoal: true } }, false)).toBe(false);
 });
 
-test('ehDonoDoEspaco: recusa um não-dono (papel "membro") de um espaço de empresa', () => {
-  expect(ehDonoDoEspaco({ papel: 'membro', espaco: { pessoal: false } })).toBe(false);
+test('podeCriarFuncionario: recusa um não-dono SEM o verbo, em espaço de empresa', () => {
+  expect(podeCriarFuncionario({ ...DONO_DE_EMPRESA, papel: 'membro' }, false)).toBe(false);
 });
 
-test('ehDonoDoEspaco: recusa vínculo ausente (null ou undefined)', () => {
+test('podeCriarFuncionario: ACEITA um não-dono que TEM `gerir_pessoas` (Task 5)', () => {
+  // O par positivo do teste acima, no MESMO vínculo: a única diferença é o
+  // veredito que veio do banco. Sem este caso, o verbo poderia não estar
+  // ligado a nada e os outros testes continuariam verdes.
+  expect(podeCriarFuncionario({ ...DONO_DE_EMPRESA, papel: 'membro' }, true)).toBe(true);
+});
+
+test('podeCriarFuncionario: o VERBO não vale em espaço PESSOAL', () => {
+  // A armadilha do caminho novo: `espacos_onde_posso` devolve TAMBÉM o espaço
+  // pessoal de quem é dono dele (o ramo `papel = 'dono'` curto-circuita lá
+  // dentro). Se o verbo autorizasse sozinho, o buraco da rodada de correção 1
+  // voltaria inteiro por outra porta.
+  expect(
+    podeCriarFuncionario({ papel: 'membro', ativo: true, espaco: { pessoal: true } }, true),
+  ).toBe(false);
+});
+
+test('podeCriarFuncionario: vínculo INATIVO não autoriza — nem dono, nem quem tem o verbo', () => {
+  // `ativo` entrou na 0031 e a 0032 pôs `and m.ativo` nas três funções do
+  // motor: desligar alguém tem de valer na chamada seguinte. Sem esta guarda,
+  // um ex-sócio desligado continuaria criando contas enquanto já não consegue
+  // nem ver um lançamento.
+  expect(podeCriarFuncionario({ ...DONO_DE_EMPRESA, ativo: false }, false)).toBe(false);
+  expect(podeCriarFuncionario({ ...DONO_DE_EMPRESA, papel: 'membro', ativo: false }, true)).toBe(
+    false,
+  );
+});
+
+test('podeCriarFuncionario: recusa vínculo ausente (null ou undefined)', () => {
   // É o caso do `.maybeSingle()` sem linha: o usuário não é membro do espaço,
   // ou RLS não deixou ele enxergar a linha — os dois casos têm de recusar.
-  expect(ehDonoDoEspaco(null)).toBe(false);
-  expect(ehDonoDoEspaco(undefined)).toBe(false);
+  expect(podeCriarFuncionario(null, false)).toBe(false);
+  expect(podeCriarFuncionario(undefined, false)).toBe(false);
+  // Nem com o verbo: sem vínculo, nenhum espaço de empresa foi provado.
+  expect(podeCriarFuncionario(null, true)).toBe(false);
 });
 
-test('ehDonoDoEspaco: recusa quando o dado do espaço vem ausente/incompleto', () => {
-  expect(ehDonoDoEspaco({ papel: 'dono', espaco: null })).toBe(false);
+test('podeCriarFuncionario: recusa quando o dado do espaço vem ausente/incompleto', () => {
+  expect(podeCriarFuncionario({ ...DONO_DE_EMPRESA, espaco: null }, false)).toBe(false);
   // Simula falha de embed (chave nem presente na linha, não só `null`).
-  const semEspaco = { papel: 'dono' } as unknown as Parameters<typeof ehDonoDoEspaco>[0];
-  expect(ehDonoDoEspaco(semEspaco)).toBe(false);
+  const semEspaco = { papel: 'dono', ativo: true } as unknown as Parameters<
+    typeof podeCriarFuncionario
+  >[0];
+  expect(podeCriarFuncionario(semEspaco, false)).toBe(false);
 });
 
-test('ehDonoDoEspaco: recusa qualquer papel que não seja "dono", mesmo em espaço de empresa', () => {
+test('podeCriarFuncionario: recusa quando `ativo` vem ausente (fail-closed no formato)', () => {
+  // A coluna é `not null default true` (0031): ausência aqui significa consulta
+  // torta, não membro ativo — e dado ausente não pode virar autorização por
+  // acidente, do mesmo jeito que `pessoal`.
+  expect(podeCriarFuncionario({ papel: 'dono', espaco: { pessoal: false } }, false)).toBe(false);
+});
+
+test('podeCriarFuncionario: recusa qualquer papel que não seja "dono" quando não há verbo', () => {
   for (const papel of ['membro', 'convidado', 'admin', '', 'DONO', 'dono ']) {
     expect(
-      ehDonoDoEspaco({ papel, espaco: { pessoal: false } }),
+      podeCriarFuncionario({ ...DONO_DE_EMPRESA, papel }, false),
       `deveria recusar papel="${papel}"`,
     ).toBe(false);
+  }
+});
+
+// ── rpcContemEspaco ──────────────────────────────────────────────────────────
+// A ponte entre a resposta de `espacos_onde_posso` e o veredito. Ela existe
+// porque a diferença entre as duas serializações do PostgREST, chegando calada,
+// viraria um 403 para quem TEM o verbo — indistinguível de "não tem permissão".
+
+const ESPACO = '8f4a1c2e-1b3d-4e5f-a6b7-c8d9e0f1a2b3';
+const OUTRO_ESPACO = '00000000-0000-4000-8000-000000000001';
+
+test('rpcContemEspaco: acha o espaço na lista de escalares (a forma do PostgREST)', () => {
+  expect(rpcContemEspaco([OUTRO_ESPACO, ESPACO], ESPACO)).toBe(true);
+});
+
+test('rpcContemEspaco: acha o espaço também na forma de objeto', () => {
+  expect(rpcContemEspaco([{ espacos_onde_posso: ESPACO }], ESPACO)).toBe(true);
+});
+
+test('rpcContemEspaco: NÃO acha o que não está lá — nas duas formas', () => {
+  // Par negativo dos dois positivos acima, pelos MESMOS formatos: sem isto,
+  // uma implementação que devolvesse `true` sempre passaria nos dois.
+  expect(rpcContemEspaco([OUTRO_ESPACO], ESPACO)).toBe(false);
+  expect(rpcContemEspaco([{ espacos_onde_posso: OUTRO_ESPACO }], ESPACO)).toBe(false);
+  expect(rpcContemEspaco([], ESPACO)).toBe(false);
+});
+
+test('rpcContemEspaco: fail-closed em tudo que não é lista', () => {
+  for (const dados of [null, undefined, 'texto', 42, { espacos_onde_posso: ESPACO }]) {
+    expect(rpcContemEspaco(dados, ESPACO), `deveria recusar: ${JSON.stringify(dados)}`).toBe(false);
   }
 });
 
@@ -147,6 +230,63 @@ test('validarCorpo: recusa campo com tipo errado (não-string), não só ausente
   expect(validarCorpo({ ...CORPO_VALIDO, data_nascimento: null }).ok).toBe(false);
 });
 
+// ── setor_id e cargo_id: OPCIONAIS, mas nunca tortos (Task 5) ───────────────
+// `validarCorpo` é o único ponto do corpo que roda em teste — o `index.ts` é
+// `Deno.serve` + rede. Se estes casos não estiverem aqui, não estão em lugar
+// nenhum.
+
+const SETOR = '11111111-1111-4111-8111-111111111111';
+const CARGO = '22222222-2222-4222-8222-222222222222';
+
+test('validarCorpo: setor e cargo AUSENTES viram null — pular é legítimo (spec D7)', () => {
+  const resultado = validarCorpo(CORPO_VALIDO);
+  expect(resultado.ok).toBe(true);
+  if (resultado.ok) {
+    expect(resultado.valor.setorId).toBe(null);
+    expect(resultado.valor.cargoId).toBe(null);
+  }
+});
+
+test('validarCorpo: setor e cargo em uuid chegam inteiros do outro lado', () => {
+  // O par POSITIVO do teste acima, pelo mesmo caminho: sem ele, uma
+  // implementação que zerasse os dois campos sempre passaria no de cima.
+  const resultado = validarCorpo({ ...CORPO_VALIDO, setor_id: SETOR, cargo_id: CARGO });
+  expect(resultado.ok).toBe(true);
+  if (resultado.ok) {
+    expect(resultado.valor.setorId).toBe(SETOR);
+    expect(resultado.valor.cargoId).toBe(CARGO);
+  }
+});
+
+test('validarCorpo: nulo e string vazia também são "pulei o passo", não erro', () => {
+  const resultado = validarCorpo({ ...CORPO_VALIDO, setor_id: null, cargo_id: '   ' });
+  expect(resultado.ok).toBe(true);
+  if (resultado.ok) {
+    expect(resultado.valor.setorId).toBe(null);
+    expect(resultado.valor.cargoId).toBe(null);
+  }
+});
+
+test('validarCorpo: recusa setor/cargo que NÃO é string', () => {
+  // Diferente de ausente: `42` e `{}` não são "pulei o passo".
+  expect(validarCorpo({ ...CORPO_VALIDO, setor_id: 42 }).ok).toBe(false);
+  expect(validarCorpo({ ...CORPO_VALIDO, cargo_id: {} }).ok).toBe(false);
+  expect(validarCorpo({ ...CORPO_VALIDO, setor_id: [SETOR] }).ok).toBe(false);
+  expect(validarCorpo({ ...CORPO_VALIDO, cargo_id: true }).ok).toBe(false);
+});
+
+test('validarCorpo: recusa setor/cargo que não é uuid — em vez de coagir para null', () => {
+  // Coagir o lixo para `null` seria pior que recusar: a conta nasceria sem
+  // cargo nenhum e o admin veria "criada com sucesso", acreditando ter dado
+  // um cargo que a pessoa não tem.
+  for (const torto of ['Comercial', '123', SETOR.slice(0, -1), `${SETOR} `.replace('-', '_')]) {
+    const r = validarCorpo({ ...CORPO_VALIDO, setor_id: torto });
+    expect(r.ok, `deveria recusar setor_id="${torto}"`).toBe(false);
+    if (!r.ok) expect(r.erro).toContain('cargo');
+  }
+  expect(validarCorpo({ ...CORPO_VALIDO, cargo_id: 'Analista' }).ok).toBe(false);
+});
+
 // ── Tripwire de texto: a consulta de autorização NUNCA usa sbAdmin ─────────
 //
 // LIMITE HONESTO: isto é um tripwire de TEXTO — mesmo padrão de
@@ -191,7 +331,9 @@ test('tripwire: SUPABASE_SERVICE_ROLE_KEY só é lida DEPOIS do retorno 403', ()
   const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
   const codigo = readFileSync(caminho, 'utf8');
 
-  const ondeRetorna403 = codigo.indexOf("'Só o administrador da empresa pode criar contas.' }, 403)");
+  const ondeRetorna403 = codigo.indexOf(
+    "'Você não tem permissão para criar contas nesta empresa.' }, 403)",
+  );
   const ondeServiceRole = codigo.indexOf("Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')");
   expect(ondeRetorna403, 'o retorno 403 sumiu ou mudou de texto no index.ts').toBeGreaterThan(-1);
   expect(ondeServiceRole, 'SUPABASE_SERVICE_ROLE_KEY sumiu do index.ts').toBeGreaterThan(-1);
@@ -316,5 +458,68 @@ test('tripwire: o catch externo captura o erro e registra discriminantes sem PII
   expect(codigo, 'discriminantesDeErro(err) sumiu do index.ts').toContain('discriminantesDeErro(err)');
   expect(codigo, 'o log de exceção não tratada deveria incluir name= e code=').toMatch(
     /name=\$\{erroNome\}\s*code=\$\{erroCodigo\}/,
+  );
+});
+
+// ── Tripwires da Task 5 (setor, cargo e o verbo `gerir_pessoas`) ───────────
+//
+// Mesmo limite honesto dos anteriores: leem o `index.ts` como texto, não
+// executam a function. O que eles cobrem, porém, não tem outro jeito de ser
+// coberto sem Deno e sem uma instância Supabase: a gravação do vínculo e a
+// consulta do verbo são orquestração, não decisão pura.
+
+test('tripwire: o insert do vínculo GRAVA setor_id e cargo_id', () => {
+  // O mutante que este teste mata: a function deixar de gravar `cargo_id` (ou
+  // `setor_id`). Todos os testes de `validarCorpo` continuariam verdes — ele
+  // valida o corpo, não a escrita —, o formulário continuaria mandando os dois
+  // campos, e a pessoa nasceria sem cargo nenhum, calada.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ondeInsert = codigo.indexOf(".from('espaco_membros')\n          .insert({");
+  const ondeInsertSolto = codigo.indexOf('.insert({');
+  const inicio = ondeInsert > -1 ? ondeInsert : ondeInsertSolto;
+  expect(inicio, "o insert em 'espaco_membros' sumiu do index.ts").toBeGreaterThan(0);
+
+  // Sem os comentários: apagar o código e deixar a prosa que o explica NÃO
+  // pode passar (mesmo cuidado de `permissoes.spec.ts`).
+  const trecho = codigo.slice(inicio, inicio + 900).replace(/^\s*\/\/.*$/gm, '');
+  expect(trecho, 'o insert do vínculo não grava setor_id').toContain('setor_id: setorId');
+  expect(trecho, 'o insert do vínculo não grava cargo_id').toContain('cargo_id: cargoId');
+});
+
+test('tripwire: a consulta do verbo gerir_pessoas usa sbUsuario, não sbAdmin', () => {
+  // Mesma classe do tripwire da consulta a `espaco_membros`: `espacos_onde_posso`
+  // é `security definer` mas lê `auth.uid()`. Com `service_role` não há `uid`
+  // nenhum — a consulta voltaria VAZIA e todo não-dono levaria 403, um bug
+  // silencioso que nenhum teste de função pura pega.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ondeRpc = codigo.indexOf("'espacos_onde_posso'");
+  expect(ondeRpc, 'a consulta do verbo gerir_pessoas sumiu do index.ts').toBeGreaterThan(0);
+  expect(codigo, 'o verbo consultado deixou de ser gerir_pessoas').toContain(
+    "p_permissao: 'gerir_pessoas'",
+  );
+
+  const posSbUsuario = codigo.lastIndexOf('sbUsuario', ondeRpc);
+  const posSbAdmin = codigo.lastIndexOf('sbAdmin', ondeRpc);
+  expect(posSbUsuario, 'nenhuma menção a sbUsuario antes da chamada de espacos_onde_posso').toBeGreaterThan(-1);
+  expect(
+    posSbUsuario,
+    'a chamada a espacos_onde_posso parece pendurada em sbAdmin -- com service_role não há ' +
+      'auth.uid(), a consulta volta vazia e todo não-dono leva 403',
+  ).toBeGreaterThan(posSbAdmin);
+});
+
+test('tripwire: o 23503 do vínculo vira mensagem sobre setor/cargo, não um 500 mudo', () => {
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const onde23503 = codigo.indexOf("erroVinculo?.code === '23503'");
+  const ondeMensagem = codigo.indexOf('Esse setor ou cargo não é desta empresa.');
+  expect(onde23503, 'a tradução do 23503 (FK composta da 0031) sumiu do index.ts').toBeGreaterThan(-1);
+  expect(ondeMensagem, 'a mensagem do setor/cargo de outra empresa sumiu do index.ts').toBeGreaterThan(
+    onde23503,
   );
 });

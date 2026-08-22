@@ -6,11 +6,13 @@
 // banda. É isto que tira o SMTP de 2 e-mails/hora do caminho do piloto.
 //
 // ── CONTRATO ──
-// POST { espaco_id, nome, email, cpf, data_nascimento }  (Bearer JWT do admin)
+// POST { espaco_id, nome, email, cpf, data_nascimento, setor_id?, cargo_id? }
+//      (Bearer JWT do admin; setor e cargo são OPCIONAIS — spec D7)
 // 200  { usuario_id, senha_provisoria }
-// 401 sem sessão · 403 não é dono de um espaço de EMPRESA
+// 401 sem sessão · 403 não é dono nem tem `gerir_pessoas` num espaço de EMPRESA
 // 409 e-mail já existe OU CPF já cadastrado (mensagens distintas)
-// 400 corpo inválido / e-mail malformado / DV de CPF errado · 405 método errado
+// 400 corpo inválido / e-mail malformado / DV de CPF errado / setor ou cargo
+//     que não é desta empresa · 405 método errado
 // 429 teto de 20 contas por espaço, por hora, estourado (migration 0029)
 //
 // ⚠️ ESTA É A FUNCTION MAIS PERIGOSA DO PLANO. Ela usa `service_role` e
@@ -31,8 +33,14 @@
 // conta pessoal). Sem essa checagem extra, qualquer usuário comum passaria
 // `espaco_id: <o próprio uid>` e a autorização aprovaria de verdade — achado
 // da revisão adversarial, rodada de correção 1. Ver `autorizacao.ts` para o
-// raciocínio completo. O veredito em si é `ehDonoDoEspaco()` — extraído para
-// ser testável sem Deno e sem rede; ver `app/tests/criar-funcionario.spec.ts`.
+// raciocínio completo. O veredito em si é `podeCriarFuncionario()` — extraído
+// para ser testável sem Deno e sem rede; ver `app/tests/criar-funcionario.spec.ts`.
+//
+// ── DONO **OU** `gerir_pessoas` (Task 5, Empresa 2B) ──
+// Desde a 0030 o cargo pode carregar o verbo `gerir_pessoas`, e quem o tem
+// cria conta sem ser dono. Quem responde "ela tem o verbo?" é o BANCO —
+// `espacos_onde_posso('gerir_pessoas')` (0032), chamada com o cliente do
+// USUÁRIO —, nunca uma reimplementação do motor aqui. Passo 2.1 abaixo.
 //
 // ── COMPENSAÇÃO (passo 4) ──
 // Se o vínculo falhar depois do usuário criado, o usuário é APAGADO — dentro
@@ -74,7 +82,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { json, respostaPreflight } from '../_shared/cors.ts';
-import { ehDonoDoEspaco } from './autorizacao.ts';
+import { podeCriarFuncionario, rpcContemEspaco } from './autorizacao.ts';
 import { validarCorpo } from './validacao.ts';
 import { gerarSenhaProvisoria } from './senha.ts';
 
@@ -140,7 +148,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const validado = validarCorpo(corpoBruto);
   if (!validado.ok) return json({ erro: validado.erro }, 400);
-  const { espacoId, nome, email, cpfLimpo, dataNascimento } = validado.valor;
+  const { espacoId, nome, email, cpfLimpo, dataNascimento, setorId, cargoId } = validado.valor;
 
   // Só ganham valor depois que o usuário existe de verdade — é o que permite
   // ao `catch` (lá embaixo) compensar mesmo se uma EXCEÇÃO interromper o
@@ -166,7 +174,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     //    virar `sbAdmin` — faria a checagem enxergar TODOS os espaços.
     const { data: vinculo, error: erroConsultaVinculo } = await sbUsuario
       .from('espaco_membros')
-      .select('papel, espaco:espacos!inner(pessoal)')
+      .select('papel, ativo, espaco:espacos!inner(pessoal)')
       .eq('espaco_id', espacoId)
       .eq('usuario_id', auth.user.id)
       .maybeSingle();
@@ -180,8 +188,35 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    if (!ehDonoDoEspaco(vinculo)) {
-      return json({ erro: 'Só o administrador da empresa pode criar contas.' }, 403);
+    // 2.1) O VERBO `gerir_pessoas` — só consultado quando o papel NÃO basta.
+    //      `espacos_onde_posso` curto-circuita em `papel = 'dono'` (0032), então
+    //      para um dono esta chamada é uma ida ao banco que não muda veredito
+    //      nenhum. Continua com o cliente do USUÁRIO: a função é `security
+    //      definer` mas lê `auth.uid()`, e com `service_role` não há `uid`
+    //      nenhum — a consulta voltaria vazia e todo não-dono levaria 403.
+    let temGerirPessoas = false;
+    if (vinculo?.papel !== 'dono') {
+      const { data: espacosComVerbo, error: erroVerbo } = await sbUsuario.rpc(
+        'espacos_onde_posso',
+        { p_permissao: 'gerir_pessoas' },
+      );
+      if (erroVerbo) {
+        // Sem PII, mesmo padrão de `erroConsultaVinculo`: sem este log, uma
+        // função ausente (rollback da 0032 sem a function revertida junto)
+        // viraria "403 para todo não-dono" sem diagnóstico nenhum.
+        console.warn(
+          `criar-funcionario: falha ao consultar espacos_onde_posso codigo=${erroVerbo.code ?? 'desconhecido'}`,
+        );
+      }
+      temGerirPessoas = rpcContemEspaco(espacosComVerbo, espacoId);
+    }
+
+    if (!podeCriarFuncionario(vinculo, temGerirPessoas)) {
+      // A mensagem NÃO diz mais "só o administrador": desde a Task 5 quem tem o
+      // verbo `gerir_pessoas` também cria conta, e mandar um gerente de volta
+      // com "só o administrador pode" seria descrever uma regra que já não é a
+      // que roda aqui.
+      return json({ erro: 'Você não tem permissão para criar contas nesta empresa.' }, 403);
     }
 
     // 3) O cliente admin (`service_role`) só nasce AGORA, depois da
@@ -271,9 +306,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const { error: erroVinculo } = erroPerfil
       ? { error: erroPerfil }
-      : await sbAdmin
-          .from('espaco_membros')
-          .insert({ espaco_id: espacoId, usuario_id: novoId, papel: 'membro' });
+      : await sbAdmin.from('espaco_membros').insert({
+          espaco_id: espacoId,
+          usuario_id: novoId,
+          papel: 'membro',
+          // Setor e cargo são OPCIONAIS: a spec (D7) manda que todo passo da
+          // entrevista seja pulável, e quem pula fica com um setor só e todo
+          // mundo vendo tudo. Cargo nulo => `espacos_onde_posso` não devolve
+          // o espaço para nenhum verbo (o `left join` deixa `c.permissoes`
+          // nulo, e `x = any(null)` é nulo, não verdadeiro): a pessoa entra
+          // sem poder nada até o admin dar um cargo. Menor privilégio.
+          setor_id: setorId,
+          cargo_id: cargoId,
+        });
 
     if (erroPerfil || erroVinculo) {
       const compensou = await compensar(sbAdmin, novoId);
@@ -296,6 +341,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
           409,
         );
       }
+
+      // 23503 (foreign_key_violation) no vínculo é, na prática, SÓ setor ou
+      // cargo de outra empresa: as FKs compostas da 0031
+      // (`fk_membro_setor`/`fk_membro_cargo`) recusam `(espaco_id, setor_id)`
+      // que não exista junto. As outras duas FKs da linha já foram provadas
+      // antes de chegar aqui — o espaço, pela autorização; o usuário, porque
+      // acabou de ser criado. A checagem NÃO é duplicada do lado da function
+      // de propósito (o banco é a barreira, e duas fontes de verdade
+      // divergem); o que falta é só TRADUZIR o código para o admin, senão
+      // isto vira um 500 genérico que não diz o que consertar.
+      if (erroVinculo?.code === '23503') {
+        return json({ erro: 'Esse setor ou cargo não é desta empresa.' }, 400);
+      }
+
       return json({ erro: 'Não foi possível concluir o cadastro. Tente de novo.' }, 500);
     }
 
