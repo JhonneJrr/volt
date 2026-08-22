@@ -238,8 +238,11 @@ test('GERENTE (nao-dono): o seletor NAO oferece um cargo maior nem um setor alhe
   const ID_CARGO_GRANDE = '77777777-7777-4777-8777-777777777777';
 
   // Sobrescreve as rotas do beforeEach: espaço com DOIS setores, o gerente
-  // tem cargo próprio (escopo `setor`, só `lancar`) e existe um cargo MAIOR
-  // (escopo `tudo` + `gerir_pessoas`) que ele não deveria ver.
+  // tem cargo próprio (escopo `setor`, `lancar` + `gerir_pessoas` -- item 2 da
+  // onda de correção da revisão ampla exige o verbo para SEQUER abrir este
+  // diálogo, ver `possoCriarFuncionario` em `PessoasPage.tsx`) e existe um
+  // cargo MAIOR (escopo `tudo`) que ele não deveria ver -- filtrado pelo
+  // ESCOPO (não pelas permissões, que aqui são as mesmas dos dois lados).
   await page.route('**/rest/v1/setores*', (rota) =>
     rota.fulfill({
       status: 200,
@@ -255,7 +258,7 @@ test('GERENTE (nao-dono): o seletor NAO oferece um cargo maior nem um setor alhe
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify([
-        { id: ID_CARGO, nome: 'Analista', escopo: 'setor', permissoes: ['lancar'] },
+        { id: ID_CARGO, nome: 'Analista', escopo: 'setor', permissoes: ['lancar', 'gerir_pessoas'] },
         { id: ID_CARGO_GRANDE, nome: 'Diretor Financeiro', escopo: 'tudo', permissoes: ['lancar', 'gerir_pessoas'] },
       ]),
     }),
@@ -353,4 +356,88 @@ test('apos criar funcionario com cargo, a linha nova mostra o cargo -- nao fica 
   const linhaCarla = page.getByRole('row', { name: /Carla Souza/ });
   await expect(linhaCarla.getByText('Analista · vê só os lançamentos do setor dela')).toBeVisible();
   await expect(linhaCarla.getByText('Sem cargo atribuído')).toHaveCount(0);
+});
+
+/**
+ * Item 2 da onda de correção (achado Importante da revisão ampla): o botão
+ * "Criar conta de funcionário" era gated só por `espacoId &&` — o verbo
+ * `gerir_pessoas` nunca era consultado no FRONTEND. Qualquer membro ativo
+ * chegava à aba, via o botão e preenchia o formulário inteiro só para levar
+ * 403 da Edge Function no envio — o mesmo defeito ("oferecer o que o
+ * servidor recusa") que Novo cargo/Novo setor/os dois `<select>`/Desligar-
+ * Religar já corrigem nesta mesma tela.
+ *
+ * Os dois testes abaixo cobrem os dois lados pelo MESMO caminho (a presença
+ * do botão): membro comum sem o verbo não o vê; membro com o verbo vê.
+ */
+const ID_CARGO_SEM_GERIR = '88888888-8888-4888-8888-888888888888';
+const ID_CARGO_COM_GERIR = '99999999-9999-4999-8999-999999999999';
+
+test('MEMBRO comum (sem gerir_pessoas) NAO ve o botao de criar conta de funcionario', async ({ page }) => {
+  await page.route('**/rest/v1/cargos*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: ID_CARGO_SEM_GERIR, nome: 'Analista', escopo: 'setor', permissoes: ['lancar'] },
+      ]),
+    }),
+  );
+  await page.route('**/rest/v1/espaco_membros*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          usuario_id: 'usuario-mock',
+          papel: 'membro',
+          cargo_id: ID_CARGO_SEM_GERIR,
+          setor_id: ID_SETOR,
+          ativo: true,
+        },
+      ]),
+    }),
+  );
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible(); // âncora positiva
+  await expect(page.getByRole('button', { name: /criar conta de funcion/i })).toHaveCount(0);
+});
+
+test('MEMBRO com gerir_pessoas VE o botao de criar conta de funcionario', async ({ page }) => {
+  await page.route('**/rest/v1/cargos*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          id: ID_CARGO_COM_GERIR,
+          nome: 'Gerente de Setor',
+          escopo: 'setor',
+          permissoes: ['lancar', 'gerir_pessoas'],
+        },
+      ]),
+    }),
+  );
+  await page.route('**/rest/v1/espaco_membros*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          usuario_id: 'usuario-mock',
+          papel: 'membro',
+          cargo_id: ID_CARGO_COM_GERIR,
+          setor_id: ID_SETOR,
+          ativo: true,
+        },
+      ]),
+    }),
+  );
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/__preview/empresa-pessoas');
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /criar conta de funcion/i })).toBeVisible();
 });

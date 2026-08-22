@@ -290,11 +290,13 @@ function LinhaDeMembro({
  * cargo/setor logo abaixo.
  *
  * ── Recorte por quem olha (brief da Task 7, seção 8) ────────────────────────
- * O dono vê todo mundo. Quem não é dono (só chega aqui com `gerir_pessoas`)
- * vê só quem está no MESMO setor que ele — nunca a empresa inteira. O
- * servidor (RLS de `espaco_membros`) já libera a leitura da tabela inteira
- * para qualquer membro; este recorte é só para a TELA não mostrar mais gente
- * do que o pedido do dono ("separar a aba do dono e a do funcionário/gerente")
+ * O dono vê todo mundo. Quem não é dono — QUALQUER membro ativo chega a esta
+ * aba, `gerir_pessoas` não é guarda de rota nenhuma, só do botão "Criar conta
+ * de funcionário" logo abaixo (achado Importante 2 da revisão ampla) — vê só
+ * quem está no MESMO setor que ele — nunca a empresa inteira. O servidor (RLS
+ * de `espaco_membros`) já libera a leitura da tabela inteira para qualquer
+ * membro; este recorte é só para a TELA não mostrar mais gente do que o
+ * pedido do dono ("separar a aba do dono e a do funcionário/gerente")
  * pretende — não é a defesa de segurança (essa é do banco, na escrita).
  *
  * ── Trocar cargo/setor de quem já está dentro (Task 6, achado C2) ──────────
@@ -331,6 +333,16 @@ export function PessoasPage() {
   const vinculoPorUsuario = new Map(vinculos.map((v) => [v.usuario_id, v]));
   const meuVinculo = vinculoPorUsuario.get(usuarioId ?? '') ?? null;
   const souDono = meuVinculo?.papel === 'dono';
+  const meuCargo = cargos.find((c) => c.id === meuVinculo?.cargo_id) ?? null;
+  // Achado Importante 2 da revisão ampla: o verbo `gerir_pessoas` nunca era
+  // consultado no FRONTEND — o botão abaixo era gated só por `espacoId &&`, e
+  // qualquer membro ativo (sem o verbo) chegava a preencher o formulário
+  // inteiro só para levar 403 da Edge Function no envio. Não era buraco de
+  // segurança (o servidor já recusava), mas era o defeito "oferecer o que o
+  // servidor recusa" que esta fase corrigiu em todos os outros controles
+  // desta mesma tela (Novo cargo, Novo setor, os dois `<select>`, Desligar/
+  // Religar) — este ficou de fora.
+  const possoCriarFuncionario = souDono || (meuCargo?.permissoes.includes('gerir_pessoas') ?? false);
 
   const lista = souDono
     ? todosMembros
@@ -376,7 +388,7 @@ export function PessoasPage() {
           )}
         </div>
 
-        {espacoId && (
+        {espacoId && possoCriarFuncionario && (
           <Button
             onClick={() => setDialogoAberto(true)}
             // Enquanto o diálogo está aberto este botão some da árvore de

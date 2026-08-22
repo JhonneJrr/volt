@@ -78,6 +78,13 @@ test('criar conta de funcionário manda o espaço de EMPRESA para a Edge Functio
   await prepararRede(page);
   await injetarSessaoFake(page, UID);
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Do Admin', pessoal: false }]);
+  // Vínculo do DONO (item 2 da onda de correção da revisão ampla): o botão
+  // "Criar conta de funcionário" passou a ser gated por `souDono ||
+  // gerir_pessoas`; o catch-all `[]` de `prepararRede` (nenhum vínculo para
+  // `UID`) escondia o botão que este teste precisa clicar.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: UID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
 
   let corpoFuncionario: Record<string, unknown> | null = null;
   await page.route('**/functions/v1/criar-funcionario', (rota) => {

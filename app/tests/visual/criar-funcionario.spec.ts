@@ -2,7 +2,24 @@ import { expect, test } from 'playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/auth/v1/**', (rota) => rota.fulfill({ status: 200, body: '{}' }));
+  // Catch-all PRIMEIRO — rota específica registrada depois ganha precedência.
   await page.route('**/rest/v1/**', (rota) => rota.fulfill({ status: 200, body: '[]' }));
+  // Vínculo do DONO (item 2 da onda de correção da revisão ampla): desde que
+  // "Criar conta de funcionário" passou a ser gated por `souDono ||
+  // gerir_pessoas` em `PessoasPage.tsx`, o catch-all `[]` acima (nenhum
+  // vínculo para `usuario-mock`) escondia o botão e todo teste deste arquivo
+  // — que testa o FORMULÁRIO/fluxo de criação, não permissão — travava
+  // esperando um botão que nunca aparecia. Este arquivo sempre operou como o
+  // dono (nenhum destes testes mexe em cargo/setor do chamador).
+  await page.route('**/rest/v1/espaco_membros*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { usuario_id: 'usuario-mock', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+      ]),
+    }),
+  );
   await page.route('**/functions/v1/criar-funcionario', (rota) =>
     rota.fulfill({
       status: 200,

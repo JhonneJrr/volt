@@ -28,16 +28,20 @@ import { PessoasPage } from './PessoasPage';
  * novo (`AppShellEmpresa.tsx` continua com os mesmos 7 itens).
  *
  * ── A HIERARQUIA É RECORTADA POR QUEM OLHA (brief da Task 7, seção 8) ──────
- * O dono vê a empresa inteira, nas três abas. Quem não é dono, mas tem
- * `gerir_pessoas` (o único jeito de chegar aqui sem ser dono), vê uma versão
- * RECORTADA da MESMA aba — nunca uma rota separada, nunca uma "aba própria"
- * de verdade: é o pedido do dono ("separar a aba do dono e a do funcionário/
- * gerente"), e o brief é explícito que isso significa recorte, não duas
- * telas. O recorte espelha a regra que já vale no SERVIDOR (Edge Function
- * `criar-funcionario`, onda de correção das Tasks 4+5): setor igual ao dele
- * ou nulo, cargo com `permissoes` ⊆ as dele e `escopo` ≤ o dele. Aqui ela
- * serve só para não OFERECER o que o servidor recusaria — quem decide de
- * verdade continua sendo o RLS/a Edge Function, nunca esta tela.
+ * O dono vê a empresa inteira, nas três abas. QUALQUER membro ativo chega a
+ * esta aba (`RequerModoEmpresa`, em `routes/router.tsx`, guarda MODO, não
+ * permissão) — `gerir_pessoas` não é o "único jeito de chegar aqui", é a
+ * guarda de UM controle dentro dela (o botão "Criar conta de funcionário" em
+ * `PessoasPage`, achado Importante 2 da revisão ampla). Quem não é dono vê
+ * uma versão RECORTADA da MESMA aba — nunca uma rota separada, nunca uma
+ * "aba própria" de verdade: é o pedido do dono ("separar a aba do dono e a
+ * do funcionário/gerente"), e o brief é explícito que isso significa
+ * recorte, não duas telas. O recorte espelha a regra que já vale no
+ * SERVIDOR (Edge Function `criar-funcionario`, onda de correção das Tasks
+ * 4+5): setor igual ao dele ou nulo, cargo com `permissoes` ⊆ as dele e
+ * `escopo` ≤ o dele. Aqui ela serve só para não OFERECER o que o servidor
+ * recusaria — quem decide de verdade continua sendo o RLS/a Edge Function,
+ * nunca esta tela.
  *
  * `useVinculos` (não `useMembros`) é quem sabe isso: `membros_do_espaco`
  * devolve só nome/avatar/papel, de propósito (para nunca expor `perfis`) —
