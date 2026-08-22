@@ -77,6 +77,33 @@ function nomeDoSetor(vinculo: VinculoDoMembro | undefined, setores: Setor[]): st
 }
 
 /**
+ * Explica o "—" de Setor (achado 1 da revisão — Step 5.1 do brief não tinha
+ * chegado). Sem setor não é "faltou preencher": é um estado real, e o `—`
+ * cru lia como o dono estranhou ao abrir o próprio app pela primeira vez
+ * (`docs/ROADMAP-EMPRESA.md`, PARTE 4).
+ */
+function tituloDoSetor(vinculo: VinculoDoMembro | undefined): string | undefined {
+  return (vinculo?.setor_id ?? null) === null ? 'Ninguém atribuiu esta pessoa a um setor ainda.' : undefined;
+}
+
+/**
+ * Explica "Sem cargo atribuído" (achado 1 da revisão). O texto do BRIEF
+ * ("esta pessoa lança e edita só o que ela mesma fez") descreve os verbos
+ * do CARGO PADRÃO — não o estado sem cargo nenhum. Sem `cargo_id`, a policy
+ * lê `left join cargos` e casa `permissoes`/`escopo` NULOS: `p_permissao =
+ * any(null)` é `null`, nunca `true`, para QUALQUER verbo — é a checagem do
+ * próprio `0032:526-541` ("ficam MUDOS ate receberem um cargo"). Usar o
+ * texto do brief aqui alegaria uma capacidade que a pessoa não tem; o title
+ * abaixo descreve o comportamento real.
+ */
+function tituloDoCargo(membro: MembroDoEspaco, vinculo: VinculoDoMembro | undefined): string | undefined {
+  if (membro.papel === 'dono') return undefined;
+  return (vinculo?.cargo_id ?? null) === null
+    ? 'Sem cargo: esta pessoa ainda não pode lançar nem editar nada. Um cargo libera o acesso.'
+    : undefined;
+}
+
+/**
  * Uma linha da tabela — componente próprio (não JSX inline dentro do
  * `.map()`) porque a ação de trocar cargo/setor (achado C2 da auditoria)
  * precisa de hook e estado POR PESSOA (`useDefinirCargoDoMembro`, o erro da
@@ -141,7 +168,7 @@ function LinhaDeMembro({
         </td>
         <td className="px-5 py-3 text-text-secondary">
           <div className="flex flex-col gap-1.5">
-            <span>{nomeDoSetor(vinculo, setores)}</span>
+            <span title={tituloDoSetor(vinculo)}>{nomeDoSetor(vinculo, setores)}</span>
             {podeEditar && (
               <select
                 aria-label={`Trocar setor de ${nome}`}
@@ -164,7 +191,7 @@ function LinhaDeMembro({
         </td>
         <td className="px-5 py-3 text-text-secondary">
           <div className="flex flex-col gap-1.5">
-            <span>{textoDaCelulaDeCargo(membro, vinculo, cargos)}</span>
+            <span title={tituloDoCargo(membro, vinculo)}>{textoDaCelulaDeCargo(membro, vinculo, cargos)}</span>
             {podeEditar && (
               <select
                 aria-label={`Trocar cargo de ${nome}`}

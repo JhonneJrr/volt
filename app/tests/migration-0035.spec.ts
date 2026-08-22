@@ -23,7 +23,11 @@
  *     levanta 42501 para o membro comum.
  *  4. Cargo de OUTRO espaço é barrado pela FK composta da 0031 (23503) — a
  *     RPC não duplica essa checagem.
- *  5. O rollback (`0035_down.sql`) devolve `membros_do_espaco` à forma da
+ *  5. Alvo que NÃO é membro do espaço (usuario_id certo, mas sem vínculo
+ *     ali) levanta P0002 — sem a guarda, o UPDATE casaria zero linhas e a
+ *     RPC devolveria void (sucesso) para uma troca que não aconteceu
+ *     (achado 4 da revisão).
+ *  6. O rollback (`0035_down.sql`) devolve `membros_do_espaco` à forma da
  *     0022 (quatro colunas, sem os quatro campos novos) e derruba
  *     `definir_cargo_do_membro` — mesmo padrão de prova de
  *     `migration-0033.spec.ts`.
@@ -109,19 +113,24 @@ test('so o DONO troca o cargo de um membro -- o membro comum recebe 42501', asyn
     expect(erro.code).toBe('42501');
   });
 
-  // O dono troca.
+  // O dono troca, e a MESMA sessão lê de volta -- "setup fora é o padrão,
+  // asserção fora é defeito" (achado 2 da revisão): fora de `comoUsuario` a
+  // leitura roda como superusuário do PGlite, que bypassa RLS e provaria só
+  // que a escrita aconteceu no banco, não que `espaco_membros_select` (0022)
+  // de fato deixa o chamador enxergar o resultado sob RLS -- a mesma leitura
+  // que a UI faz em produção.
   await comoUsuario(db, dono, async () => {
     await db.query(`select public.definir_cargo_do_membro($1,$2,$3,null)`, [esp[0].id, membro, c[0].id]);
+    // Filtro por `espaco_id` também: `criarUsuario` dispara `handle_new_user`,
+    // que cria um espaço PESSOAL (e o vínculo de dono dele) para cada usuário
+    // novo -- sem o filtro, `usuario_id = $1` casaria duas linhas (a pessoal e
+    // a da Acme) em ordem não garantida.
+    const { rows } = await db.query<{ cargo_id: string }>(
+      `select cargo_id from public.espaco_membros where usuario_id = $1 and espaco_id = $2`,
+      [membro, esp[0].id],
+    );
+    expect(rows[0].cargo_id).toBe(c[0].id);
   });
-  // Filtro por `espaco_id` também: `criarUsuario` dispara `handle_new_user`,
-  // que cria um espaço PESSOAL (e o vínculo de dono dele) para cada usuário
-  // novo -- sem o filtro, `usuario_id = $1` casaria duas linhas (a pessoal e
-  // a da Acme) em ordem não garantida.
-  const { rows } = await db.query<{ cargo_id: string }>(
-    `select cargo_id from public.espaco_membros where usuario_id = $1 and espaco_id = $2`,
-    [membro, esp[0].id],
-  );
-  expect(rows[0].cargo_id).toBe(c[0].id);
 });
 
 test('a RPC recusa cargo de OUTRO espaco', async () => {
@@ -146,6 +155,31 @@ test('a RPC recusa cargo de OUTRO espaco', async () => {
     );
     // A FK composta da 0031 e quem barra — a RPC nao duplica a checagem.
     expect(erro.code).toBe('23503');
+  });
+});
+
+// Achado 4 da revisão: sem a guarda `not found`, o UPDATE casa ZERO linhas
+// para um usuario_id que nao e membro deste espaco e a RPC devolve void
+// (sucesso) -- a tela mostraria uma troca que nao aconteceu. `foraDoEspaco`
+// existe (tem conta, tem espaço PESSOAL próprio via `handle_new_user`), só
+// nunca foi inserido em `espaco_membros` para o espaço da Acme.
+test('definir_cargo_do_membro levanta P0002 quando o alvo nao e membro deste espaco', async () => {
+  const db = await bancoComMigrationsReais(35);
+  const dono = await criarUsuario(db, { email: 'dona@acme.local' });
+  const foraDoEspaco = await criarUsuario(db, { email: 'fora@acme.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Acme', false) returning id`,
+  );
+  const { rows: c } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome) values ($1,'Analista') returning id`, [esp[0].id],
+  );
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [esp[0].id, dono]);
+
+  await comoUsuario(db, dono, async () => {
+    const erro = await erroDe(() =>
+      db.query(`select public.definir_cargo_do_membro($1,$2,$3,null)`, [esp[0].id, foraDoEspaco, c[0].id]),
+    );
+    expect(erro.code).toBe('P0002');
   });
 });
 

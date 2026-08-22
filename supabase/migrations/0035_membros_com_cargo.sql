@@ -144,7 +144,14 @@ begin
     raise exception 'sessao ausente' using errcode = '28000';
   end if;
 
-  if p_espaco not in (select public.espacos_meus_como_dono()) then
+  -- `not exists`, nao `not in`: `p_espaco not in (select ...)` avalia para
+  -- NULL (nao TRUE) quando p_espaco e NULL, e o `if` nao dispara -- a guarda
+  -- ficaria muda justo com o argumento mais degenerado. `not exists` nao tem
+  -- esse buraco: NULL nunca casa `e = p_espaco`, entao a subquery fica vazia
+  -- e a guarda recusa (achado 3 da revisao).
+  if not exists (
+    select 1 from public.espacos_meus_como_dono() e where e = p_espaco
+  ) then
     raise exception 'apenas o administrador da empresa muda cargo'
       using errcode = '42501';
   end if;
@@ -157,12 +164,23 @@ begin
          setor_id = p_setor
    where espaco_id = p_espaco
      and usuario_id = p_usuario;
+
+  -- Alvo que nao e membro deste espaco (usuario_id errado, ou usuario que
+  -- nunca pertenceu a p_espaco): o UPDATE acima casa ZERO linhas e, sem esta
+  -- guarda, a funcao devolveria sucesso mudo para uma troca que nao
+  -- aconteceu -- a mesma familia do Importante 6 da revisao da Task 7
+  -- ("falha em silencio e a assinatura desta fase", EditorDeCargo.tsx).
+  if not found then
+    raise exception 'membro nao encontrado neste espaco' using errcode = 'P0002';
+  end if;
 end $$;
 
 comment on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid) is
   'Atribui cargo e setor a um membro que ja existe. E RPC, nao policy de '
   'UPDATE: abrir update em espaco_membros para authenticated deixaria a '
-  'pessoa editar o proprio vinculo, papel incluido.';
+  'pessoa editar o proprio vinculo, papel incluido. Levanta P0002 se '
+  'p_usuario nao for membro de p_espaco -- o UPDATE casaria zero linhas e '
+  'devolveria sucesso mudo sem esta guarda.';
 
 revoke all on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid) from public;
 revoke all on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid) from anon;

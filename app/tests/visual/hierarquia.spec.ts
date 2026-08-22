@@ -477,3 +477,44 @@ test('a troca de cargo FALHA e a tela mostra o erro -- nao fica em silencio', as
   // A troca não "pegou" na tela -- continua "Sem cargo atribuído".
   await expect(page.getByText('Sem cargo atribuído')).toBeVisible();
 });
+
+// ── Título explicando os estados nulos de Setor/Cargo (achado 1 da revisão) ─
+// O Step 5.1 do brief da Task 6 não tinha chegado: o "—" de Setor e o "Sem
+// cargo atribuído" precisam de `title` explicando a consequência -- sem
+// isso, "faltou preencher" foi a primeira coisa que o dono estranhou ao
+// abrir o próprio app (`docs/ROADMAP-EMPRESA.md`, PARTE 4). O texto de Cargo
+// NÃO é o do brief ao pé da letra: o brief supunha "lança e edita só o que
+// ela mesma fez", mas `0032:526-541` prova que sem `cargo_id` a pessoa fica
+// MUDA (nenhum verbo, nenhuma visibilidade além da própria autoria) -- o
+// title usa o comportamento real, não a frase antiga do brief.
+test('celulas nulas de Setor e Cargo tem title explicando o estado -- achado 1 da revisao', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: 'colega-sem-nada', papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Dona Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: 'colega-sem-nada', nome: 'Colega Sem Nada', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/__preview/empresa-hierarquia');
+
+  const linha = page.getByRole('row', { name: /Colega Sem Nada/ });
+  await expect(linha.getByText('—', { exact: true })).toHaveAttribute(
+    'title',
+    'Ninguém atribuiu esta pessoa a um setor ainda.',
+  );
+  await expect(linha.getByText('Sem cargo atribuído')).toHaveAttribute(
+    'title',
+    'Sem cargo: esta pessoa ainda não pode lançar nem editar nada. Um cargo libera o acesso.',
+  );
+
+  // A linha do DONO nunca ganha esse title -- "Dono · vê e faz tudo" não
+  // depende de cargo nenhum (0029/0032), então não há "estado nulo" para
+  // explicar ali.
+  const linhaDono = page.getByRole('row', { name: /Dona Teste/ });
+  await expect(linhaDono.getByText('Dono · vê e faz tudo')).not.toHaveAttribute('title');
+});
