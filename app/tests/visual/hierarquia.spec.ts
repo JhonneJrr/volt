@@ -313,3 +313,55 @@ test('atualizarCargo: uma falha (PGRST116, o "0 linhas" que o .single() transfor
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByText('Cargo salvo.')).toHaveCount(0);
 });
+
+// ── Zero cargos não pode esconder o gatilho de criação (rodada 2, achado 1) ─
+// Produção tem 0 cargos criados hoje (ROADMAP-EMPRESA.md, PARTE 2) — é
+// literalmente o estado em que o dono vai encontrar esta tela na demonstração
+// de 25/08. "Nos dois sentidos", como o achado pede: dono com zero cargos
+// PRECISA do gatilho; não-dono sem nenhum cargo ao alcance NÃO pode ter um
+// (cargos_insert, 0030, é privilégio do dono).
+
+test('DONO com ZERO cargos ve o gatilho "Novo cargo" e consegue abrir o formulario', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'cargos', []); // o estado real de produção hoje.
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+
+  await expect(page.getByText(/Nenhum cargo cadastrado ainda/i)).toBeVisible();
+  await page.getByRole('button', { name: 'Novo cargo' }).click();
+  await expect(page.getByLabel('Nome do cargo')).toBeVisible();
+});
+
+test('NAO-dono sem NENHUM cargo ao alcance ve a mensagem e NAO ve o gatilho de criar cargo', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Existe cargo no espaço (CARGO_ANALISTA, escopo `setor`), mas o viewer não
+  // tem cargo nenhum (`cargo_id: null` → `meuCargo = null`, o caso mais
+  // restrito de `cargoNaoMaiorQue`) — `todos.length > 0` e `visiveis.length
+  // === 0` ao mesmo tempo, o ramo que este teste existe para cobrir.
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+
+  await expect(page.getByText('Você não tem nenhum cargo ao seu alcance para ver aqui.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Novo cargo' })).toHaveCount(0);
+});
+
+test('NAO-dono SEM setor definido: a contagem nao inventa "seu setor" (achado 3, rodada 2)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: 'outro-sem-setor', papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Gerente Sem Setor', avatar_url: null, papel: 'membro' },
+    { usuario_id: 'outro-sem-setor', nome: 'Colega Sem Setor', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/__preview/empresa-hierarquia');
+
+  await expect(page.getByText('2 pessoas têm acesso, sem setor definido.')).toBeVisible();
+  await expect(page.getByText('2 pessoas têm acesso no seu setor.')).toHaveCount(0);
+});

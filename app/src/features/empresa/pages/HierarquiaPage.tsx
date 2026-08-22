@@ -286,21 +286,15 @@ function AbaCargos({
   // o mesmo defeito que "+ Novo oferecido a quem o RLS recusa" já registrado
   // nesta fase, e esta tela não repete.
   const visiveis = souDono ? todos : todos.filter((c) => cargoNaoMaiorQue(c, meuCargo));
-
-  if (todos.length === 0) {
-    return <EstadoVazio>Nenhum cargo cadastrado ainda.</EstadoVazio>;
-  }
-  if (visiveis.length === 0) {
-    return <EstadoVazio>Você não tem nenhum cargo ao seu alcance para ver aqui.</EstadoVazio>;
-  }
-
-  const selecionado = visiveis.find((c) => c.id === selecionadoId) ?? visiveis[0];
+  const selecionado = visiveis.find((c) => c.id === selecionadoId) ?? visiveis[0] ?? null;
 
   async function salvar(entrada: EntradaDeCargo) {
+    if (!selecionado) return;
     await atualizarCargo.mutateAsync({ cargoId: selecionado.id, entrada });
   }
 
   async function duplicar() {
+    if (!selecionado) return;
     const criado = await criarCargo.mutateAsync({
       nome: `${selecionado.nome} (cópia)`,
       escopo: selecionado.escopo,
@@ -309,11 +303,22 @@ function AbaCargos({
     setSelecionadoId(criado.id);
   }
 
+  // Achado 1 da rodada 2 de revisão: `todos.length === 0` (produção tem ZERO
+  // cargos hoje) NÃO pode ser um `return` precoce que substitui a tela
+  // inteira — isso escondia o gatilho "+ Novo cargo" (que vive em
+  // `ListaCargos`, renderizada abaixo) bem no primeiro passo do roteiro de
+  // demonstração ("criar setor → criar cargo → cadastrar pessoa"). Mesmo
+  // padrão que `AbaSetores` já usava: o estado vazio é CONTEÚDO do painel da
+  // direita, nunca substitui a coluna da esquerda (a lista + o gatilho, que
+  // continuam de pé mesmo com zero itens). O segundo vazio (`visiveis`, o do
+  // não-dono sem cargo ao alcance) continua SEM gatilho — `cargos_insert`
+  // (0030) é privilégio do dono, e esse não-dono não pode criar cargo de
+  // qualquer forma.
   return (
     <div className="flex flex-col gap-4 lg:flex-row">
       <ListaCargos
         cargos={visiveis}
-        selecionadoId={selecionado.id}
+        selecionadoId={selecionado?.id ?? null}
         aoSelecionar={setSelecionadoId}
         souDono={souDono}
         aoCriar={async (nome) => {
@@ -322,24 +327,33 @@ function AbaCargos({
         }}
       />
 
-      <GlassCard padding="lg" className="min-w-0 flex-1">
-        {souDono ? (
-          <EditorDeCargo
-            key={selecionado.id}
-            cargo={selecionado}
-            aoSalvar={salvar}
-            salvando={atualizarCargo.isPending}
-            aoDuplicar={duplicar}
-            duplicando={criarCargo.isPending}
-          />
-        ) : (
-          <DetalheCargoSomenteLeitura cargo={selecionado} />
-        )}
-      </GlassCard>
+      {selecionado ? (
+        <GlassCard padding="lg" className="min-w-0 flex-1">
+          {souDono ? (
+            <EditorDeCargo
+              key={selecionado.id}
+              cargo={selecionado}
+              aoSalvar={salvar}
+              salvando={atualizarCargo.isPending}
+              aoDuplicar={duplicar}
+              duplicando={criarCargo.isPending}
+            />
+          ) : (
+            <DetalheCargoSomenteLeitura cargo={selecionado} />
+          )}
+        </GlassCard>
+      ) : (
+        <div className="min-w-0 flex-1">
+          <EstadoVazio>
+            {todos.length === 0
+              ? 'Nenhum cargo cadastrado ainda. Use "Novo cargo" para criar o primeiro.'
+              : 'Você não tem nenhum cargo ao seu alcance para ver aqui.'}
+          </EstadoVazio>
+        </div>
+      )}
     </div>
   );
 }
-
 function ListaCargos({
   cargos,
   selecionadoId,
@@ -348,7 +362,7 @@ function ListaCargos({
   aoCriar,
 }: {
   cargos: Cargo[];
-  selecionadoId: UUID;
+  selecionadoId: UUID | null;
   aoSelecionar: (id: UUID) => void;
   souDono: boolean;
   aoCriar: (nome: string) => Promise<void>;

@@ -148,10 +148,20 @@ export function PessoasPage() {
                   realmente mostra. Regride o achado da auditoria 2026-08-19
                   (Grupo 4, comentário logo acima): "só afirmar a contagem
                   quando ela é dado de verdade" também vale para O QUE a
-                  contagem está contando, não só para quando ela aparece. */}
+                  contagem está contando, não só para quando ela aparece.
+
+                  Achado 3 da rodada 2: "no seu setor" também é falso quando
+                  o próprio observador não está em setor nenhum — `lista`
+                  agrupa, nesse caso, todo mundo com `setor_id` nulo (o
+                  filtro de igualdade acima trata nulo === nulo como "mesmo
+                  grupo"), mas dizer "seu setor" sobre alguém sem setor
+                  inventa um setor que não existe. Terceira frase, só para
+                  esse caso. */}
               {souDono
                 ? `${lista.length} ${lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso a este espaço.`
-                : `${lista.length} ${lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso no seu setor.`}
+                : meuVinculo?.setor_id
+                  ? `${lista.length} ${lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso no seu setor.`
+                  : `${lista.length} ${lista.length === 1 ? 'pessoa tem' : 'pessoas têm'} acesso, sem setor definido.`}
             </p>
           )}
         </div>

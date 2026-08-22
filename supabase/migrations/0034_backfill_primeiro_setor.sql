@@ -24,11 +24,23 @@
 -- banco ainda sabe "estas linhas eram estruturais, nao autorais" -- e o da
 -- criacao do primeiro setor. E la que ela tem de ser carimbada.
 --
--- ## A regra: gatilho AFTER INSERT em `setores`, so no PRIMEIRO
--- Ao nascer o primeiro setor de um espaco, todo lancamento daquele espaco com
--- `setor_id` nulo herda o `id` desse setor. Do segundo setor em diante, nada
--- e remexido -- o nulo que sobrar dali para frente e autoral (caso 2) ou fruto
--- de um lancamento novo sem setor do autor, nunca mais estrutural.
+-- ## A regra: gatilho AFTER INSERT em `setores`, so no PRIMEIRO -- e NUNCA no
+-- espaco PESSOAL
+-- Ao nascer o primeiro setor de um espaco de EMPRESA, todo lancamento daquele
+-- espaco com `setor_id` nulo herda o `id` desse setor. Do segundo setor em
+-- diante, nada e remexido -- o nulo que sobrar dali para frente e autoral
+-- (caso 2) ou fruto de um lancamento novo sem setor do autor, nunca mais
+-- estrutural.
+--
+-- Espaco PESSOAL (achado 1 da rodada 2 de revisao da Task 7) e EXCECAO, nao
+-- caso raro que a regra acima ja cobre por vacuidade: `setores_insert` (0030)
+-- so exige `espacos_meus_como_dono()`, e o dono de um espaco pessoal e dono
+-- dele -- entao o RLS permite o insert ali mesmo sem UI nenhuma para isso.
+-- Num espaco pessoal COMPARTILHADO (feature `compartilhar`), um segundo
+-- membro que nao e dono enxerga o lancamento do dono pela mesma perna nula
+-- estrutural de `transacoes_select` -- carimbar essas linhas apagaria essa
+-- visibilidade. Por isso o gatilho le `espacos.pessoal` e sai (`return new`)
+-- sem tocar em nada quando o espaco do novo setor e pessoal.
 --
 -- Postgres nao aceita subconsulta em `WHEN` de gatilho -- por isso a checagem
 -- de "sou o primeiro setor deste espaco" mora DENTRO do corpo da funcao, nao
@@ -115,10 +127,12 @@ end $$;
 
 comment on function public.backfill_primeiro_setor() is
   'AFTER INSERT em setores, FOR EACH ROW: no nascimento do PRIMEIRO setor de '
-  'um espaco, carimba com o id dele todo lancamento daquele espaco que ainda '
-  'tinha setor_id nulo -- e o unico momento em que o banco ainda distingue o '
-  'nulo ESTRUTURAL (empresa sem setor nenhum) do nulo de AUTOR SEM SETOR '
-  '(tipicamente o dono). Do segundo setor em diante, nao mexe em nada.';
+  'um espaco de EMPRESA, carimba com o id dele todo lancamento daquele espaco '
+  'que ainda tinha setor_id nulo -- e o unico momento em que o banco ainda '
+  'distingue o nulo ESTRUTURAL (empresa sem setor nenhum) do nulo de AUTOR '
+  'SEM SETOR (tipicamente o dono). Do segundo setor em diante, nao mexe em '
+  'nada. Espaco PESSOAL nunca e tocado (RLS permite o insert em setores la '
+  'tambem, mas a funcao sai sem fazer nada quando espacos.pessoal e true).';
 
 drop trigger if exists trg_backfill_primeiro_setor on public.setores;
 create trigger trg_backfill_primeiro_setor
