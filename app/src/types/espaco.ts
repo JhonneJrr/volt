@@ -30,16 +30,27 @@ export type Espaco = {
 /**
  * Uma linha de `public.espaco_membros` (0022) — quem está dentro de um espaço.
  *
- * O app só faz DELETE nesta tabela (remover membro), e só o dono consegue:
- * a policy `espaco_membros_delete` exige `espaco_id in (espacos_meus_como_dono())`
- * **e** `papel <> 'dono'`, então ninguém remove o dono — nem ele a si mesmo.
- * INSERT não existe pela tabela: quem cria membro é uma RPC própria do banco
- * (`criar-funcionario`, que grava `cargo_id`/`setor_id` desde a 0031).
+ * O app faz DELETE nesta tabela (remover membro — só o dono consegue: a
+ * policy `espaco_membros_delete` exige `espaco_id in
+ * (espacos_meus_como_dono())` **e** `papel <> 'dono'`, então ninguém remove
+ * o dono, nem ele a si mesmo), SELECT direto (`vinculosDoEspaco`/
+ * `useVinculos` — cargo/setor/situação de cada membro para `PessoasPage`/
+ * `HierarquiaPage`, ver `lib/hooks/useEspacoGestao.ts`) e duas escritas por
+ * RPC `security definer`: `definir_cargo_do_membro` (0035) e
+ * `definir_ativo_do_membro` (0036) — nunca UPDATE direto, que deixaria
+ * qualquer membro editar o próprio vínculo. INSERT não existe pela tabela:
+ * quem cria membro é a Edge Function `criar-funcionario` (não RPC do banco
+ * — chama o Admin API do GoTrue para criar a conta antes de inserir aqui),
+ * que grava `cargo_id`/`setor_id` desde a 0031.
  *
  * `cargo_id`/`setor_id`/`ativo` entraram na migration `0031:59-61` — os dois
- * primeiros nuláveis (menor privilégio: nulo é "sem cargo, vê tudo do setor
- * nenhum"), `ativo` `not null default true` (desligar um membro sem apagar a
- * linha, ver a `0032`).
+ * primeiros nuláveis. `cargo_id` nulo NÃO é "vê tudo do setor nenhum": é o
+ * MENOR privilégio possível — a pessoa fica MUDA. `left join cargos` (na
+ * policy) casa `permissoes`/`escopo` NULOS, e `p_permissao = any(null)` é
+ * `null`, nunca `true`, para QUALQUER verbo — ela não lança nem edita nada
+ * até receber um cargo (raciocínio completo, escrito nesta mesma branch, em
+ * `features/empresa/pages/PessoasPage.tsx:88-95`). `ativo` é `not null
+ * default true` (desligar um membro sem apagar a linha, ver a `0032`).
  */
 export type EspacoMembro = {
   espaco_id: UUID;
