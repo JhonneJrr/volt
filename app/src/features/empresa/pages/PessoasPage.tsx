@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Badge, Button, cn, GlassCard } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useCargos, useDefinirCargoDoMembro, useMembros, useSetores, useVinculos } from '../../../lib/hooks';
+import { useCargos, useDefinirAtivoDoMembro, useDefinirCargoDoMembro, useMembros, useSetores, useVinculos } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { ROTULO_ESCOPO } from '../../../lib/permissoes';
 import type { Cargo, Setor } from '../../../lib/services/hierarquia';
@@ -105,15 +105,18 @@ function tituloDoCargo(membro: MembroDoEspaco, vinculo: VinculoDoMembro | undefi
 
 /**
  * Uma linha da tabela — componente próprio (não JSX inline dentro do
- * `.map()`) porque a ação de trocar cargo/setor (achado C2 da auditoria)
- * precisa de hook e estado POR PESSOA (`useDefinirCargoDoMembro`, o erro da
- * troca), e Hooks não podem viver dentro de um callback de `.map()`.
+ * `.map()`) porque as ações de trocar cargo/setor (achado C2 da auditoria) e
+ * de desligar/religar (Task 8) precisam de hook e estado POR PESSOA
+ * (`useDefinirCargoDoMembro`/`useDefinirAtivoDoMembro`, o erro de cada uma),
+ * e Hooks não podem viver dentro de um callback de `.map()`.
  *
  * `podeEditar` é `souDono && membro.papel !== 'dono'`: só o dono consegue
- * chamar `definir_cargo_do_membro` (a RPC recusa qualquer outro chamador com
- * 42501), e a linha do PRÓPRIO dono nunca ganha os `<select>` — ele não tem
- * cargo por desenho (0029/0032), então "trocar o cargo dele" não é uma ação
- * que exista.
+ * chamar `definir_cargo_do_membro` e `definir_ativo_do_membro` (as duas RPCs
+ * recusam qualquer outro chamador com 42501), e a linha do PRÓPRIO dono
+ * nunca ganha os `<select>` nem o botão Desligar/Religar — ele não tem cargo
+ * por desenho (0029/0032), "trocar o cargo dele" não é uma ação que existe, e
+ * `definir_ativo_do_membro` recusaria desligá-lo de qualquer forma (22023,
+ * ver o cabeçalho do arquivo).
  *
  * O `<select>` fica ABAIXO do texto (`nomeDoSetor`/`textoDaCelulaDeCargo`),
  * nunca no lugar dele: o texto já carrega o escopo por extenso ("Analista ·
@@ -142,6 +145,7 @@ function LinhaDeMembro({
   const nome = nomeVisivel(membro, usuarioId);
   const ativo = vinculo?.ativo ?? true;
   const definir = useDefinirCargoDoMembro();
+  const definirAtivo = useDefinirAtivoDoMembro();
   const [erro, setErro] = useState<string | null>(null);
 
   async function trocar(cargoId: UUID | null, setorId: UUID | null) {
@@ -153,9 +157,18 @@ function LinhaDeMembro({
     }
   }
 
+  async function alternarAtivo(novoAtivo: boolean) {
+    setErro(null);
+    try {
+      await definirAtivo.mutateAsync({ espacoId, usuarioId: membro.usuario_id, ativo: novoAtivo });
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    }
+  }
+
   return (
     <>
-      <tr className="border-b border-border-glass last:border-b-0">
+      <tr className={cn('border-b border-border-glass last:border-b-0', !ativo && 'opacity-55')}>
         <td className="px-5 py-3">
           <div className="flex items-center gap-2.5">
             <Avatar nome={nome} />
@@ -213,7 +226,20 @@ function LinhaDeMembro({
           </div>
         </td>
         <td className="px-5 py-3">
-          <Badge variant={ativo ? 'positive' : 'neutral'}>{ativo ? 'Ativa' : 'Desligada'}</Badge>
+          <div className="flex flex-col items-start gap-1.5">
+            <Badge variant={ativo ? 'positive' : 'neutral'}>{ativo ? 'Ativa' : 'Desligada'}</Badge>
+            {podeEditar && (
+              <button
+                type="button"
+                onClick={() => void alternarAtivo(!ativo)}
+                disabled={definirAtivo.isPending}
+                title={ativo ? 'Desligar não apaga — os lançamentos permanecem com a autoria de quem lançou.' : undefined}
+                className="text-xs font-medium text-accent underline-offset-2 hover:underline disabled:opacity-60"
+              >
+                {ativo ? 'Desligar' : 'Religar'}
+              </button>
+            )}
+          </div>
         </td>
       </tr>
       {erro && (
@@ -248,12 +274,23 @@ function LinhaDeMembro({
  * Cargo sem atribuição mostra "Sem cargo atribuído" (mais honesto que "—",
  * que lê como "faltou preencher" em vez de "de fato não tem").
  *
- * ── "Situação" ───────────────────────────────────────────────────────────────
- * Também vem de `useVinculos` agora (`ativo`, coluna que já existia desde a
- * 0031). Hoje nenhum caminho do produto grava `ativo = false` (desligar sem
- * apagar continua sem botão nesta fase) — então na prática o pill sempre lê
- * "Ativa", mas isso deixou de ser um valor fixo no componente e passou a ser
- * o valor real da coluna, pronto para o dia em que "desligar" ganhar UI.
+ * ── "Situação" — desligar e religar sem apagar (Task 8) ─────────────────────
+ * Também vem de `useVinculos` (`ativo`, coluna que já existia desde a 0031).
+ * O caminho de ESCRITA nasceu na migration 0036: `definir_ativo_do_membro`
+ * grava `ativo = false`/`true` sem apagar o vínculo — os lançamentos
+ * permanecem com a autoria de quem lançou (spec D5), diferente de remover
+ * (DELETE, definitivo). Cada linha em que `podeEditar` é verdadeiro ganha o
+ * botão "Desligar"/"Religar" ao lado do pill, e a linha inteira fica
+ * esmaecida (`opacity-55`) quando `ativo` é falso — sinal visual de que
+ * aquela pessoa está fora, sem precisar ler o texto do pill. A RPC recusa
+ * QUALQUER chamada que alvo a linha do próprio dono (`22023`):
+ * `espacos_meus_como_dono()` exige `ativo` (0032) e `uq_espaco_um_dono`
+ * (0022) garante um dono só por espaço — um dono desligado deixaria a
+ * empresa permanentemente sem administrador, sem conserto pelo produto (a
+ * mesma família da dívida já registrada sobre o dono apagar a própria
+ * conta). Por isso a linha do dono nunca ganha o botão: `podeEditar` já é
+ * `souDono && membro.papel !== 'dono'`, o mesmo recorte que protege os
+ * `<select>` de cargo/setor logo abaixo.
  *
  * ── Recorte por quem olha (brief da Task 7, seção 8) ────────────────────────
  * O dono vê todo mundo. Quem não é dono (só chega aqui com `gerir_pessoas`)

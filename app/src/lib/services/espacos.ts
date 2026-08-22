@@ -98,6 +98,27 @@ export async function vinculosDoEspaco(espacoId: UUID): Promise<VinculoDoMembro[
   return data ?? [];
 }
 
+/**
+ * Desliga (`ativo = false`) ou religa (`ativo = true`) um membro sem apagar
+ * o vínculo (migration 0036, Task 8). Diferente de `removerMembro` abaixo
+ * (DELETE, definitivo): a linha continua em `espaco_membros`, pronta para
+ * religar, e os lançamentos permanecem com a autoria de quem lançou (spec
+ * D5) — desligar não apaga.
+ *
+ * A RPC recusa QUALQUER chamada que alvo a linha do próprio dono (`22023`):
+ * `espacos_meus_como_dono()` exige `ativo` (0032) e `uq_espaco_um_dono`
+ * (0022) garante um dono só por espaço — um dono desligado deixaria a
+ * empresa permanentemente sem administrador, sem conserto pelo produto.
+ */
+export async function definirAtivoDoMembro(espacoId: UUID, usuarioId: UUID, ativo: boolean): Promise<void> {
+  const { error } = await supabase.rpc('definir_ativo_do_membro', {
+    p_espaco: espacoId,
+    p_usuario: usuarioId,
+    p_ativo: ativo,
+  });
+  if (error) throw error;
+}
+
 /** Mensagem de quando o DELETE não pegou linha nenhuma — ver `removerMembro`. */
 const MSG_NAO_REMOVIDO =
   'Não foi possível remover essa pessoa. Recarregue a página e tente de novo.';

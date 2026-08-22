@@ -84,6 +84,39 @@ export function useDefinirCargoDoMembro() {
   });
 }
 
+/**
+ * Desliga ou religa um membro (migration 0036, Task 8) — só o dono consegue,
+ * e a RPC recusa desligar o próprio dono (`22023`).
+ *
+ * Invalida as MESMAS duas chaves que `useDefinirCargoDoMembro`, pelo mesmo
+ * motivo: `ativo` aparece tanto na RPC `membros_do_espaco` (`CHAVE_MEMBROS`,
+ * desde a 0035) quanto na leitura direta de `espaco_membros`
+ * (`CHAVE_VINCULOS`) — e é DESTA última que a `PessoasPage` de fato lê a
+ * Situação de cada linha (ver `useVinculos` acima). Invalidar só uma das
+ * duas deixaria a tela com o pill/linha desatualizados até o próximo
+ * refetch por outro motivo.
+ */
+export function useDefinirAtivoDoMembro() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      espacoId,
+      usuarioId,
+      ativo,
+    }: {
+      espacoId: UUID;
+      usuarioId: UUID;
+      ativo: boolean;
+    }): Promise<void> => servicoEspacos.definirAtivoDoMembro(espacoId, usuarioId, ativo),
+    onSuccess: async (_dados, { espacoId }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
+      ]);
+    },
+  });
+}
+
 /** Remove um membro (só o dono consegue; o dono nunca é removível). */
 export function useRemoverMembro() {
   const queryClient = useQueryClient();
