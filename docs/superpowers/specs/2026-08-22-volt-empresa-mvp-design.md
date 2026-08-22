@@ -183,7 +183,7 @@ Declarado para não virar expectativa silenciosa:
 |---|---|---|
 | **Entrega 8 (RLS)** estourar o prazo | é a família da Task 3, que levou 5h18 com 4 fix rounds | é a primeira candidata a corte parcial (manter Orçamento, adiar Metas) |
 | Volume: 22h20 em 3 dias | atraso em cascata | ordem de corte da seção 10 |
-| Segredos expostos no transcrito de 22/08 | GitHub PAT e senha do Postgres vazaram no contexto da sessão | **rotação pendente do dono** — PAT primeiro |
+| Segredos expostos no transcrito de 22/08 | GitHub PAT (escopo `models:read`) e senha do Postgres entraram no contexto da sessão | **Risco aceito pelo dono em 22/08.** Verificado: fora do histórico do Git, sem upload de sessão, sem destino público — só o transcrito local e a API. Rotação fica disponível, não bloqueia |
 | Suíte `visual` sob carga | falha por timing, não por defeito | re-rodar com `--workers=1` antes de reportar |
 
 ## 10. Ordem de corte, se o relógio apertar
