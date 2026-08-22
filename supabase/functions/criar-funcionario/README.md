@@ -64,7 +64,8 @@ Header obrigatório: `Authorization: Bearer <JWT do admin>`.
 |---|---|---|
 | `200` | `{ usuario_id, senha_provisoria }` | Conta criada e vinculada ao espaço com `papel: 'membro'`. |
 | `400` | `{ erro }` | Corpo inválido (campo faltando), e-mail malformado, dígito verificador do CPF errado, ou `setor_id`/`cargo_id` que não é um uuid. |
-| `400` | `{ erro: "Só o administrador da empresa define cargo e setor." }` | Quem chamou NÃO é dono (mesmo tendo `gerir_pessoas`) e o corpo mandou `setor_id` e/ou `cargo_id` não-nulo. Outorgar é privilégio do dono (achado Crítico da Task 5) — ver `podeOutorgarCargoOuSetor` em `autorizacao.ts`. |
+| `400` | `{ erro: "Você só pode cadastrar pessoas no seu próprio setor." }` | Quem chamou NÃO é dono e o `setor_id` do corpo não é nulo nem igual ao `setor_id` do PRÓPRIO vínculo dele. |
+| `400` | `{ erro: "Você não pode dar um cargo com mais permissões que o seu." }` | Quem chamou NÃO é dono e o `cargo_id` do corpo aponta para um cargo cujas `permissoes` não são subconjunto das do cargo do chamador, ou cujo `escopo` é maior (`proprios < setor < tudo`) — inclusive quando o chamador não tem cargo nenhum no vínculo. Outorgar é sempre DENTRO DO QUE O CHAMADOR JÁ TEM (achado Crítico da Task 5, versão ratificada pelo dono em 2026-08-22) — ver `podeOutorgarCargoOuSetor` em `autorizacao.ts`. |
 | `400` | `{ erro: "Esse setor ou cargo não é desta empresa." }` | `23503` no vínculo: as FKs compostas da `0031` recusam setor/cargo de OUTRO espaço. O banco é a barreira; a function só traduz o código. |
 | `401` | `{ erro }` | Sem `Authorization`, ou sessão inválida/expirada. |
 | `403` | `{ erro }` | Quem chamou não é `dono` nem tem `gerir_pessoas` num espaço de **empresa**, ou o vínculo está inativo — inclui ser dono do próprio espaço pessoal. |
@@ -177,14 +178,19 @@ de teste que você está disposto a apagar depois.
   passando o próprio uid como `espaco_id` (o smoke do achado da rodada de
   correção 1).
 - **Par positivo** (deve dar `200`): JWT de um membro cujo cargo tem o verbo
-  `gerir_pessoas` — é o caminho que a Task 5 abriu.
-- **Nos dois casos, se o corpo mandar `setor_id` ou `cargo_id` não-nulo e
-  quem chamou NÃO for dono, a resposta é `400` com `"Só o administrador da
-  empresa define cargo e setor."`**, mesmo que o chamador tenha
-  `gerir_pessoas` — outorgar cargo/setor é privilégio do dono (achado
-  Crítico da revisão da Task 5, `podeOutorgarCargoOuSetor` em
-  `autorizacao.ts`). O não-dono com o verbo cria a conta normalmente quando
-  manda os dois campos ausentes/nulos.
+  `gerir_pessoas`, mandando `setor_id`/`cargo_id` ausentes/nulos — é o
+  caminho que a Task 5 abriu.
+- **Outorgar cargo/setor é diferente de cadastrar** (achado Crítico da
+  revisão da Task 5, versão RATIFICADA pelo dono em 2026-08-22): o DONO
+  outorga qualquer `setor_id`/`cargo_id` do espaço. Um não-dono com
+  `gerir_pessoas` outorga só DENTRO DO QUE ELE JÁ TEM — o mesmo `setor_id`
+  do PRÓPRIO vínculo dele (ou nulo), e um `cargo_id` cujas `permissoes`
+  sejam subconjunto das do cargo dele e cujo `escopo` não seja maior
+  (`proprios < setor < tudo`). Mandar um `setor_id` diferente do seu dá
+  `400` com `"Você só pode cadastrar pessoas no seu próprio setor."`; mandar
+  um `cargo_id` maior que o dele dá `400` com `"Você não pode dar um cargo
+  com mais permissões que o seu."` Ver `podeOutorgarCargoOuSetor` em
+  `autorizacao.ts`.
 
 ---
 
@@ -317,14 +323,18 @@ não ter rate limit dedicado, porque um admin sondando CPF esbarra no teto de
       **coberto por tripwire dedicado** — sem ele, todos os testes de
       `podeCriarFuncionario` continuam verdes (a função pura só decide a
       partir do que a consulta devolve) e a function vira 403 para todo mundo.
-- [x] **OUTORGAR cargo/setor é privilégio do DONO, separado de CADASTRAR**
-      (achado Crítico da revisão da Task 5). Um portador de `gerir_pessoas`
-      que não é dono cria conta, mas recebe `400` se mandar `setor_id`/
-      `cargo_id` não-nulo — sem esta guarda, o insert (sob `service_role`,
-      RLS desligada) gravaria qualquer cargo do espaço na conta que ele mesmo
-      está criando, cuja senha ele mesmo recebe na resposta. Ver
-      `podeOutorgarCargoOuSetor` em `autorizacao.ts`, provado nos dois
-      sentidos em `app/tests/criar-funcionario.spec.ts`.
+- [x] **OUTORGAR cargo/setor é DENTRO DO QUE O CHAMADOR JÁ TEM, separado de
+      CADASTRAR** (achado Crítico da revisão da Task 5, versão RATIFICADA
+      pelo dono em 2026-08-22). O DONO outorga qualquer cargo/setor do
+      espaço. Um portador de `gerir_pessoas` que não é dono cadastra
+      normalmente, mas recebe `400` se outorgar um `setor_id` diferente do
+      PRÓPRIO vínculo dele, ou um `cargo_id` cujas `permissoes` não sejam
+      subconjunto das do cargo dele, ou cujo `escopo` seja maior
+      (`proprios < setor < tudo`) — sem esta guarda, o insert (sob
+      `service_role`, RLS desligada) gravaria qualquer cargo do espaço na
+      conta que ele mesmo está criando, cuja senha ele mesmo recebe na
+      resposta. Ver `podeOutorgarCargoOuSetor` em `autorizacao.ts`, provado
+      nos dois sentidos em `app/tests/criar-funcionario.spec.ts`.
 - [x] **O recorte por espaço do verbo `gerir_pessoas` está preso por teste na
       LIGAÇÃO, não só na função pura.** `vereditoDoVerbo(espacosComVerbo,
       espacoId)` tem par positivo/negativo por espaço, e um tripwire dedicado

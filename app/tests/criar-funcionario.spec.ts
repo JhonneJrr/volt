@@ -37,6 +37,9 @@ import {
   podeOutorgarCargoOuSetor,
   rpcContemEspaco,
   vereditoDoVerbo,
+  MSG_SETOR_FORA_DO_PROPRIO,
+  MSG_CARGO_MAIOR_QUE_O_PROPRIO,
+  type CargoParaOutorga,
 } from '../../supabase/functions/criar-funcionario/autorizacao';
 import { validarCorpo } from '../../supabase/functions/criar-funcionario/validacao';
 
@@ -189,38 +192,214 @@ test('vereditoDoVerbo: fail-closed quando a lista vem vazia ou em formato inespe
 });
 
 // ── podeOutorgarCargoOuSetor ─────────────────────────────────────────────────
-// O achado CRÍTICO da revisão da Task 5: separar CADASTRAR de OUTORGAR. Prova
-// nos dois sentidos, como a restrição global do projeto exige.
+// O achado CRÍTICO da revisão da Task 5, versão RATIFICADA pelo dono em
+// 2026-08-22: o não-dono com `gerir_pessoas` outorga sim, mas só DENTRO DO QUE
+// ELE JÁ TEM (setor igual ao dele; cargo com permissões ⊆ e escopo ≤ os dele).
+// Prova nos dois sentidos, como a restrição global do projeto exige.
 
-const CARGO_OUTORGA = '22222222-2222-4222-8222-222222222222';
-const SETOR_OUTORGA = '11111111-1111-4111-8111-111111111111';
+/** Setor do PRÓPRIO vínculo do chamador não-dono. */
+const SETOR_DO_VINCULO = '11111111-1111-4111-8111-111111111111';
+/** Um setor de OUTRA parte do espaço — não o do chamador. */
+const SETOR_FORA_DO_VINCULO = '33333333-3333-4333-8333-333333333333';
+/** `cargo_id` genérico do CORPO — o veredito não compara ids, só os objetos lidos do banco. */
+const CARGO_ID_ALVO = '22222222-2222-4222-8222-222222222222';
 
-test('podeOutorgarCargoOuSetor: o DONO outorga cargo e/ou setor — gravado', () => {
-  expect(podeOutorgarCargoOuSetor('dono', CARGO_OUTORGA, SETOR_OUTORGA)).toBe(true);
-  expect(podeOutorgarCargoOuSetor('dono', CARGO_OUTORGA, null)).toBe(true);
-  expect(podeOutorgarCargoOuSetor('dono', null, SETOR_OUTORGA)).toBe(true);
+const CARGO_DO_CHAMADOR: CargoParaOutorga = {
+  permissoes: ['lancar_despesa', 'ver_relatorio'],
+  escopo: 'setor',
+};
+/** Mesmas permissões e mesmo escopo do chamador — "cargo igual ao dele". */
+const CARGO_ALVO_IGUAL: CargoParaOutorga = {
+  permissoes: ['lancar_despesa', 'ver_relatorio'],
+  escopo: 'setor',
+};
+/** Um verbo (`gerir_pessoas`) que o chamador NÃO tem — não é subconjunto. */
+const CARGO_ALVO_VERBO_A_MAIS: CargoParaOutorga = {
+  permissoes: ['lancar_despesa', 'ver_relatorio', 'gerir_pessoas'],
+  escopo: 'setor',
+};
+/** Permissões dentro do subconjunto, mas escopo `tudo` > `setor` do chamador. */
+const CARGO_ALVO_ESCOPO_MAIOR: CargoParaOutorga = {
+  permissoes: ['lancar_despesa'],
+  escopo: 'tudo',
+};
+
+test('podeOutorgarCargoOuSetor: o DONO outorga qualquer cargo/setor do espaço — permitido', () => {
+  // Sem mudança de comportamento: nem os cargos nem o setor do vínculo do
+  // dono entram na conta — ele passa até `undefined` para provar que o ramo
+  // do dono curto-circuita antes de olhar qualquer um dos dois.
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'dono',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: SETOR_FORA_DO_VINCULO,
+      setorIdVinculo: null,
+      cargoDoChamador: undefined,
+      cargoAlvo: undefined,
+    }),
+  ).toBe(null);
 });
 
-test('podeOutorgarCargoOuSetor: quem NÃO é dono outorgando CARGO — RECUSADO', () => {
-  // O par negativo do achado Crítico: um portador de `gerir_pessoas` que não
-  // é dono outorgando um cargo (a si mesmo, ou a quem está cadastrando) tem
-  // de ser recusado — é a escalada de privilégio que a revisão encontrou.
-  expect(podeOutorgarCargoOuSetor('membro', CARGO_OUTORGA, null)).toBe(false);
+test('podeOutorgarCargoOuSetor: não-dono outorga o PRÓPRIO setor + um cargo igual ao dele — permitido', () => {
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: SETOR_DO_VINCULO,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: CARGO_DO_CHAMADOR,
+      cargoAlvo: CARGO_ALVO_IGUAL,
+    }),
+  ).toBe(null);
 });
 
-test('podeOutorgarCargoOuSetor: quem NÃO é dono outorgando SETOR — RECUSADO', () => {
-  expect(podeOutorgarCargoOuSetor('membro', null, SETOR_OUTORGA)).toBe(false);
+test('podeOutorgarCargoOuSetor: não-dono outorga cargo com um VERBO a mais que o dele — RECUSADO', () => {
+  // O par negativo do achado Crítico, eixo das permissões: `gerir_pessoas` no
+  // alvo e ausente no chamador quebra o `⊆` — é a escalada de privilégio que
+  // a revisão encontrou.
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: null,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: CARGO_DO_CHAMADOR,
+      cargoAlvo: CARGO_ALVO_VERBO_A_MAIS,
+    }),
+  ).toBe(MSG_CARGO_MAIOR_QUE_O_PROPRIO);
 });
 
-test('podeOutorgarCargoOuSetor: quem NÃO é dono outorgando os DOIS — RECUSADO', () => {
-  expect(podeOutorgarCargoOuSetor('membro', CARGO_OUTORGA, SETOR_OUTORGA)).toBe(false);
+test('podeOutorgarCargoOuSetor: não-dono outorga cargo de ESCOPO maior (setor → tudo) — RECUSADO', () => {
+  // O par negativo do achado Crítico, eixo do escopo: permissões dentro do
+  // subconjunto não basta se o escopo do alvo é maior — os DOIS eixos valem
+  // ao mesmo tempo.
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: null,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: CARGO_DO_CHAMADOR,
+      cargoAlvo: CARGO_ALVO_ESCOPO_MAIOR,
+    }),
+  ).toBe(MSG_CARGO_MAIOR_QUE_O_PROPRIO);
 });
 
-test('podeOutorgarCargoOuSetor: quem NÃO é dono CADASTRA sem outorgar nada — permitido', () => {
-  // Cadastrar sem outorgar continua liberado para quem tem `gerir_pessoas`
-  // (é a Task 5) — o que fica reservado ao dono é só a ATRIBUIÇÃO.
-  expect(podeOutorgarCargoOuSetor('membro', null, null)).toBe(true);
-  expect(podeOutorgarCargoOuSetor(undefined, null, null)).toBe(true);
+test('podeOutorgarCargoOuSetor: não-dono outorga um SETOR que não é o dele — RECUSADO', () => {
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: null,
+      setorIdAlvo: SETOR_FORA_DO_VINCULO,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: undefined,
+      cargoAlvo: undefined,
+    }),
+  ).toBe(MSG_SETOR_FORA_DO_PROPRIO);
+
+  // Vínculo do chamador com setor_id NULO: o único valor aceito também é nulo.
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: null,
+      setorIdAlvo: SETOR_FORA_DO_VINCULO,
+      setorIdVinculo: null,
+      cargoDoChamador: undefined,
+      cargoAlvo: undefined,
+    }),
+  ).toBe(MSG_SETOR_FORA_DO_PROPRIO);
+});
+
+test('podeOutorgarCargoOuSetor: não-dono CADASTRA sem outorgar nada (os dois nulos) — permitido (Task 5)', () => {
+  // Cadastrar sem outorgar continua liberado para quem tem `gerir_pessoas` —
+  // o que fica reservado ao QUE ELE JÁ TEM é só a ATRIBUIÇÃO.
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: null,
+      setorIdAlvo: null,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: undefined,
+      cargoAlvo: undefined,
+    }),
+  ).toBe(null);
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: undefined,
+      cargoIdAlvo: null,
+      setorIdAlvo: null,
+      setorIdVinculo: null,
+      cargoDoChamador: undefined,
+      cargoAlvo: undefined,
+    }),
+  ).toBe(null);
+});
+
+test('podeOutorgarCargoOuSetor: não-dono SEM cargo no vínculo mandando cargo_id — RECUSADO (fail-closed)', () => {
+  // cargoDoChamador vem null porque o vínculo dele não tem cargo_id — mesmo
+  // que o cargo alvo exista e seja "fraco", sem o cargo do chamador para
+  // comparar não há como aprovar. Nunca o benefício da dúvida.
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: null,
+      setorIdVinculo: null,
+      cargoDoChamador: null,
+      cargoAlvo: CARGO_ALVO_IGUAL,
+    }),
+  ).toBe(MSG_CARGO_MAIOR_QUE_O_PROPRIO);
+});
+
+test('podeOutorgarCargoOuSetor: fail-closed quando o cargo ALVO não aparece na consulta', () => {
+  // Não é do espaço, ou o RLS não o entrega — indistinguíveis daqui, e é
+  // assim que tem de ser: recusa do mesmo jeito.
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: null,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: CARGO_DO_CHAMADOR,
+      cargoAlvo: null,
+    }),
+  ).toBe(MSG_CARGO_MAIOR_QUE_O_PROPRIO);
+});
+
+test('podeOutorgarCargoOuSetor: fail-closed quando `permissoes` vem nulo em qualquer um dos dois lados', () => {
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: null,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: { permissoes: null, escopo: 'setor' },
+      cargoAlvo: CARGO_ALVO_IGUAL,
+    }),
+  ).toBe(MSG_CARGO_MAIOR_QUE_O_PROPRIO);
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: null,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: CARGO_DO_CHAMADOR,
+      cargoAlvo: { permissoes: null, escopo: 'setor' },
+    }),
+  ).toBe(MSG_CARGO_MAIOR_QUE_O_PROPRIO);
+});
+
+test('podeOutorgarCargoOuSetor: fail-closed quando `escopo` vem fora do mapa conhecido', () => {
+  expect(
+    podeOutorgarCargoOuSetor({
+      papel: 'membro',
+      cargoIdAlvo: CARGO_ID_ALVO,
+      setorIdAlvo: null,
+      setorIdVinculo: SETOR_DO_VINCULO,
+      cargoDoChamador: { permissoes: [], escopo: 'inexistente' },
+      cargoAlvo: { permissoes: [], escopo: 'setor' },
+    }),
+  ).toBe(MSG_CARGO_MAIOR_QUE_O_PROPRIO);
 });
 
 // ── validarCorpo ─────────────────────────────────────────────────────────────
@@ -594,18 +773,25 @@ test('tripwire: o 23503 do vínculo vira mensagem sobre setor/cargo, não um 500
 // é a lacuna que a revisão da Task 5 mediu: sem isto, alguém trocaria a
 // ligação e nenhum teste unit perceberia.
 
-test('tripwire: a guarda de outorga roda ANTES do insert em espaco_membros, com a mensagem exata', () => {
+test('tripwire: a guarda de outorga roda ANTES do insert em espaco_membros, devolvendo a mensagem do veredito', () => {
+  // A versão RATIFICADA pelo dono em 2026-08-22 não devolve mais uma mensagem
+  // ESTÁTICA: `podeOutorgarCargoOuSetor` agora escolhe entre
+  // MSG_SETOR_FORA_DO_PROPRIO e MSG_CARGO_MAIOR_QUE_O_PROPRIO, e o index.ts só
+  // repassa o que ela devolveu (`erro: erroOutorga`). O que este tripwire
+  // prende é a LIGAÇÃO: a guarda roda, e a resposta 400 usa o veredito dela —
+  // não uma reimplementação inline nem uma mensagem fixa que ignora o motivo.
   const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
   const codigo = readFileSync(caminho, 'utf8');
 
-  const ondeGuarda = codigo.indexOf(
-    'podeOutorgarCargoOuSetor(vinculo?.papel, cargoId, setorId)',
-  );
-  const ondeMensagem = codigo.indexOf('Só o administrador da empresa define cargo e setor.');
+  const ondeGuarda = codigo.indexOf('podeOutorgarCargoOuSetor({');
+  const ondeRetorno400 = codigo.indexOf('json({ erro: erroOutorga }, 400)');
   const ondeInsert = codigo.indexOf('.insert({');
 
-  expect(ondeGuarda, 'a guarda podeOutorgarCargoOuSetor sumiu do index.ts').toBeGreaterThan(-1);
-  expect(ondeMensagem, 'a mensagem "Só o administrador..." sumiu do index.ts').toBeGreaterThan(-1);
+  expect(ondeGuarda, 'a chamada a podeOutorgarCargoOuSetor sumiu do index.ts').toBeGreaterThan(-1);
+  expect(
+    ondeRetorno400,
+    'o retorno 400 com a mensagem do veredito (erro: erroOutorga) sumiu do index.ts',
+  ).toBeGreaterThan(-1);
   expect(ondeInsert, 'o insert em espaco_membros sumiu do index.ts').toBeGreaterThan(-1);
   expect(
     ondeGuarda,
@@ -613,8 +799,8 @@ test('tripwire: a guarda de outorga roda ANTES do insert em espaco_membros, com 
       'pode nascer com cargo_id/setor_id de quem não tem privilégio para outorgar',
   ).toBeLessThan(ondeInsert);
   expect(
-    ondeMensagem,
-    'a mensagem de recusa deveria vir junto da chamada da guarda',
+    ondeRetorno400,
+    'o retorno 400 deveria vir logo depois da chamada da guarda',
   ).toBeGreaterThan(ondeGuarda);
 });
 

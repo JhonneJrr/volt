@@ -379,12 +379,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
           // Setor e cargo são OPCIONAIS: a spec (D7) manda que todo passo da
           // entrevista seja pulável, e quem pula fica com um setor só e todo
           // mundo vendo tudo. Cargo nulo => `espacos_onde_posso` não devolve
-          // o espaço para nenhum verbo (o `left join` deixa `c.permissoes`
-          // nulo, e `x = any(null)` é nulo, não verdadeiro): a pessoa entra
-          // sem poder nada até o admin dar um cargo. Menor privilégio — e
-          // desde o passo 2.2 acima, GARANTIDO para quem não é dono: a guarda
-          // `podeOutorgarCargoOuSetor` já recusou com 400 antes de chegar
-          // aqui se `cargoId`/`setorId` viessem não-nulos de um não-dono.
+          // o espaço para nenhum verbo: a pessoa entra sem poder nada até o
+          // admin dar um cargo. Menor privilégio — e, desde o passo 2.2
+          // acima, LIMITADO para quem não é dono: a guarda
+          // `podeOutorgarCargoOuSetor` já recusou com 400 se `setorId` não
+          // fosse o do vínculo do chamador, ou `cargoId` apontasse para um
+          // cargo maior que o dele (permissões ou escopo). O dono outorga
+          // qualquer um dos dois, sem essa restrição.
           setor_id: setorId,
           cargo_id: cargoId,
         });
