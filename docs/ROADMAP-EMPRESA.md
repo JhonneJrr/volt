@@ -426,6 +426,42 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     producao — mais limpo que criar uma migration nova. Conferir antes:
     `select to_regprocedure('public.definir_cargo_do_membro(uuid,uuid,uuid,uuid)')`.
 
+15. **A gestao de membros da EMPRESA mora numa tela do app PESSOAL — com um
+    remover irreversivel que a aba Hierarquia deliberadamente nao oferece.**
+    Achado do dono em 22/08, medido depois: `EspacosCard.tsx:119` renderiza
+    `<SecaoMembros>` sob a condicao `!ehPessoal` — ou seja, **so para espaco de
+    empresa** —, e `EspacosCard` vive em `AjustesPage.tsx:281`, que esta em
+    `router.tsx:307` sob o `AppLayout` do app pessoal. O `AppShellEmpresa` tem 7
+    abas e nenhuma e Ajustes, entao quem entra pela porta de empresa nunca chega
+    la; mas uma conta com espaco pessoal QUE TAMBEM e membro da empresa entra
+    pelo app pessoal, troca o espaco ativo, e recebe a lista de membros da
+    empresa com botao de **remover**.
+
+    **Por que importa:** (a) remover e irreversivel e apaga o vinculo, enquanto a
+    Task 8 entregou **desligar**, que preserva autoria (spec D5) e se desfaz;
+    (b) esse caminho **nao checa `gerir_pessoas` nem nada** — e a fase inteira foi
+    gasta fazendo a tela nao oferecer o que o servidor recusa; (c) contradiz a
+    separacao de apps que o produto promete ("duas portas por hostname").
+
+    **Palavras do dono:** *"pq o APP PESSOAL tem algo de remover membro, se o app
+    pessoal e de uso unico e totalmente separado do app de empresa? a conta do
+    funcionario loga para a area da empresa, e o admin master e quem tiver
+    permissao de tal ato, deve poder criar e deletar contas, e o obvio"*.
+
+    **Lacuna irma, do outro lado:** o admin master **nao tem** como deletar conta
+    na tela dele. Hoje ele cria (Hierarquia), troca cargo/setor, desliga e religa
+    — mas encerrar de vez so existe pelo caminho errado acima. Deletar de verdade
+    esbarra na divida 1: `auth.users` tem FK de 8 tabelas, **7 em ON DELETE
+    CASCADE**; apagar o usuario destroi perfis, conversas, mensagens, ativos e
+    vinculos, e so `transacoes` e SET NULL. Foi por isso que "desligar" nasceu
+    antes de "deletar".
+
+    **DECIDIDO pelo dono em 22/08: resolver colocando NO LOCAL CERTO.** Palavras
+    dele: *"o correto e resolvermos colocando no local certo"* — ou seja, a gestao
+    de membros da empresa sai da Ajustes do app pessoal e passa a viver na aba
+    Hierarquia, sob permissao. Falta implementar. E, separadamente, se o admin deve
+    ganhar "encerrar conta" e com que semantica (soft delete vs. cascade real).
+
 # PARTE 7 — PENDENTE DO DONO
 
 1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis

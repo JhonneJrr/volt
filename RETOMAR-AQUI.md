@@ -1,105 +1,171 @@
 # RETOMAR AQUI
 
 **Leia `docs/ROADMAP-EMPRESA.md`.** Ele governa a trilha de empresa: estado
-medido, ordem de trabalho, as regras de como trabalhar e as armadilhas.
+medido, ordem de trabalho, regras de como trabalhar e as armadilhas.
 
-Estado em **2026-08-22**. `origin/master` esta em `3c23293`; o trabalho vivo esta em **`wip-empresa-2a`**, commit **`24e8b43`** (WIP, fora do portao). Meta: **25/08**.
-Portao verde no commit publicado: `unit` 478 · `visual-empresa` 67 · `visual` 153.
-
----
-
-## ✅ As quatro decisoes foram RATIFICADAS pelo dono em 22/08
-
-Nao pergunte de novo. O registro completo -- inclusive as palavras dele e as
-duas perguntas de acompanhamento que fecharam a forma exata -- esta no fim de
-`.superpowers/sdd/2026-08-20-empresa2b-cargos-e-permissoes/progress.md`.
-
-1. **Backfill de `transacoes.setor_id`** -> migration **0034 com gatilho**.
-   Consequencias que ja valem: Task 6 vira **0035**, Task 8 vira **0036**, e
-   esta migration e **excecao a regra 5.2** (vai ANTES do frontend).
-2. **`usar_consultor`** -> corrigir a entrada de `MOTOR_PENDENTE` para nomear a
-   task certa e **adiar o motor**. Entrou no escopo da onda 4+5 como item 8.
-3. **Conserto do Critico** -> o dono recusou as tres opcoes e deu uma quarta:
-   nao-dono com `gerir_pessoas` **outorga dentro do que ele ja tem** -- setor
-   igual ao dele, e cargo nao maior que o dele (permissoes ⊆ as dele, escopo
-   ≤ o dele). **A metade de UI dessa decisao e da Task 7** e ja esta escrita
-   como secao 8 do `task-7-brief.md`.
-4. **Testes defeituosos da Task 7** -> **o brief sobrescreve o plano**.
-
-**Divida nova que saiu da decisao 3:** item **12** da PARTE 6 do ROADMAP --
-um membro tem UM setor; diretor de varios setores foi adiado pelo dono com
-razao de negocio registrada.
+Estado em **2026-08-22, 17h**. Branch **`worktree-empresa-2a`**, HEAD após a onda
+de correção da revisão ampla. `origin/master` em `3c23293` — a branch está **~25
+commits à frente**, e o master **não divergiu**. Meta: **25/08**.
 
 ---
 
-## ⏸️ Onde a onda 4+5 parou -- LEIA ANTES DE CODAR
+## ✅ O QUE FICOU PRONTO NESTA SESSÃO (22/08)
 
-Escopo em `task-45-fix-brief.md`, agora com **8 itens** -- o item 1 foi
-reescrito para a regra ratificada e **substitui** o que havia no disco.
-Achados originais em `task-5-revisao.md` e `task-4-revisao.md`.
+O **plano `2026-08-20-empresa2b-cargos-e-permissoes.md` teve todas as suas tasks
+de código concluídas**, cada uma com revisão e rodadas de correção:
 
-O implementador (Sonnet) foi **parado por `TaskStop`** quando o dono decidiu
-encerrar a sessao. Ele **nao commitou nada** e **nao escreveu relatorio**. Tudo
-o que ele tinha feito foi salvo por mim num commit WIP, `24e8b43`, na branch
-lateral **`wip-empresa-2a`**.
+| Entrega | Commits | Rodadas |
+|---|---|---|
+| Onda de correção 4+5 — a guarda de outorga (o Crítico de escalada) | `163fcfa`..`eba0861` | 2 |
+| Task 7 — aba Hierarquia + migration **0034** | `ffb51e9`..`31674e2` | 2 (11 achados) |
+| Task 6 — trocar cargo/setor + migration **0035** | `31674e2`..`47b49f8` | 1 |
+| Task 8 — desligar/religar + migration **0036** | `e0365a1`..`729bc34` | 1 |
 
-**Ele fez so o item 1, e nao inteiro.** O detalhe medido esta no fim do
-`progress.md`; o resumo:
+**Portão completo VERDE:** `lint` (0 erro, 0 `jsx-a11y`) · `build` · `unit`
+**513** · `visual-empresa` **67** · `visual` **173**. Baseline do commit publicado
+era 478/67/153.
 
-| | |
-|---|---|
-| ✅ Pronto | `autorizacao.ts` (assinatura nova + `permissoesSaoSubconjunto`) e `index.ts` (select ampliado, leitura dos dois cargos, guarda chamada) |
-| ⚠️ Pela metade | o comentario perto do insert (`index.ts:~386`) ainda descreve a regra ANTIGA -- era a proxima coisa que ele ia fazer |
-| ❌ Nao feito | os 6 testes de `podeOutorgarCargoOuSetor` ainda usam a assinatura VELHA -- **o spec talvez nem compile**; o `README.md` ainda descreve a regra antiga; **os itens 2 a 8 intocados** |
+**Em PRODUÇÃO já:** a Edge Function `criar-funcionario` **v2** (22/08 16:56,
+reconhece `cargo_id`/`setor_id`/`gerir_pessoas`) e a **migration 0034** (rede do
+primeiro setor, aplicada 22/08 16:56, sem mover nenhuma linha).
 
-⚠️ **O portao nunca rodou nesta onda.** O `pre-commit` passou `lint` e `build`,
-mas isso **nao prova nada sobre os testes**: `tsconfig.app.json` inclui so `src`
-(divida 8 da PARTE 6). **Rode `npm test -- --project=unit` cedo** -- e conte com
-ele vermelho.
+**Token de Management API restaurado.** ⚠️ O arquivo de credenciais tem **DOIS**
+`sbp_` e o PRIMEIRO é o revogado — use `tail -1`, não `head -1`.
 
-O commit WIP e **codigo inconsistente**. Nao vai para `master` em hipotese
-nenhuma antes do portao inteiro.
+---
 
-Os quatro arquivos que estavam sujos ja foram triados: o `vereditoDoVerbo` e os
-dois tripwires do item 4 se aproveitam inteiros. **Nunca `git checkout --`**
-(regra 1.2).
+## ⏸️ ONDE PARAMOS EXATAMENTE
 
-## A ordem de trabalho daqui
+A **revisão ampla da branch** (Opus, 24 commits) rodou e voltou **"Com correções"**.
+Uma onda de correção única foi despachada com a lista completa. **Confirme se ela
+terminou** (`git log`, `git status`) antes de qualquer coisa.
 
-1. Fechar a onda 4+5. Re-revisao com o `re-review-prompt.md` VERBATIM, em
-   **Opus** (toca autorizacao).
-2. **Task 7 -- a aba Hierarquia.** Brief pronto em `task-7-brief.md`, agora com
-   **8 secoes** de correcao. `frontend-design` e obrigatoria.
-3. Task 6 (agora migration **0035**) e Task 8 (**0036**).
-4. Revisao ampla da branch com `requesting-code-review/code-reviewer.md`, no
-   modelo mais capaz. **Nao corte esta** -- a T9b foi publicada sem ela e tinha
-   1 Critico + 11 Importantes ja no ar.
+O que ela mandou corrigir:
+
+1. **🔴 CRÍTICO — `DialogoCriarFuncionario.tsx:403` invalida só `CHAVE_MEMBROS`.**
+   Desde a Task 7 as colunas Setor/Cargo/Situação vêm de `useVinculos`
+   (`CHAVE_VINCULOS`). Com `staleTime: 30s` e o observador montado, nada refaz a
+   busca: a linha nova mostra "Sem cargo atribuído" **indefinidamente** sobre
+   alguém que TEM cargo. E o dono, corrigindo pelo `<select>`, manda
+   `vinculo?.setor_id ?? null` = null e **apaga o setor** que a function gravou.
+   Cai no passo 3 do critério de sucesso do spec do MVP.
+2. **Botão "Criar conta de funcionário" oferecido a QUALQUER membro** — `gerir_pessoas`
+   nunca é consultado no frontend. Mais dois docblocks que afirmam um portão inexistente.
+3. Quatro correções baratas: `p_espaco` nulo sem teste na 0035, `escopo` nunca
+   assertado, falta o caso positivo de escopo estritamente menor, e
+   `v_faltando || 'literal'` resolvendo para `array_cat` (medido em PGlite:
+   falha com *todo* literal, não só com parênteses — a dívida 11 descreve errado).
+4. Dois comentários que contradizem a própria branch (`types/espaco.ts:36,39-41`).
+
+**Depois da correção:** falta a **re-revisão escopada** desse diff, e aí a branch
+está pronta para o dono decidir a publicação.
+
+---
+
+## 🔢 A ORDEM DE PUBLICAÇÃO — e ela não é a habitual
+
+As migrations **0035 e 0036 NÃO estão aplicadas**. Elas criam as funções que a
+tela nova chama.
+
+**Migrations PRIMEIRO, merge depois.** Se o `master` subir antes, Pessoas e
+Hierarquia renderizam (a leitura é `useVinculos`, colunas da 0031 já em produção),
+mas os três botões de escrita erram — "controles que dão erro", não tela branca.
+
+Quatro coisas que a revisão ampla mandou registrar e ninguém tinha:
+
+- **a) A 0035 tem de ir numa transação só.** Ela faz `drop function ... membros_do_espaco`, e essa RPC **também serve o app pessoal** (`SecaoMembros`). Cair entre o `drop` e o `create` quebra a tela de membros do Volt pessoal junto.
+- **b) O `notify pgrst, 'reload schema'` é obrigatório**, não decorativo. Sem ele as RPCs existem e a tela leva `PGRST202` — sintoma idêntico a "não subiu".
+- **c) Smoke pós-aplicação:** chamar cada RPC uma vez pelo app.
+- **d) Ferramenta:** não há `supabase` CLI nem `deno` nesta máquina. O caminho é `pg` via `NODE_PATH` apontando para uma instalação isolada no scratchpad. Ensaio a seco (listar instruções e conferir a contagem) antes de aplicar — lição da 0018/0019.
+
+---
+
+## 🔴 PENDENTE DO DONO — decisões, não código
+
+1. **A vistoria de design (D13) é PORTÃO da Task 10, e o plano manda lembrá-lo sem
+   que ele peça.** Telas do Volt pessoal lado a lado com as do Volt Empresa; a
+   pergunta é *"virou genérico?"*, não *"está bonito?"*. Ele decide sentindo a
+   interação — comparação clicável, não descrição escrita.
+2. **Dívida 15 (nova, 22/08) — ele já decidiu o rumo:** a gestão de membros da
+   empresa mora numa tela do app **pessoal** (`SecaoMembros` em Ajustes, sob
+   `!ehPessoal`), com um **remover irreversível** que a Hierarquia não oferece e
+   sem checar permissão nenhuma. **Decisão dele: resolver colocando no local
+   certo** — mover para a Hierarquia, sob permissão. Falta implementar.
+3. **Três verbos do mockup não existem na tela** (ele aprovou dez, a Onda 1
+   entrega sete) e `anexar_nota` é gravado sem impedir ninguém. O plano manda
+   dizer isso a ele **antes** da vistoria.
+4. **Regerar senha provisória não existe** — senha perdida hoje = conta
+   inutilizável, e o e-mail fica ocupado para sempre.
+5. **Dívida 14:** o gerente cria com cargo mas não troca cargo. Não é bug (a tela
+   não oferece o controle a ele); é capacidade ausente, adiada com custo medido
+   de 2h–3h30 e alternativa de demo registrada.
+6. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram no contexto de uma
+   sessão em 22/08; risco aceito por ele, mas segue aberto.
+7. **O primeiro setor criado adota os 33 lançamentos históricos, e não tem
+   desfazer.** Se ele criar "Comercial" primeiro por acaso, todo o histórico da
+   empresa vira Comercial. Precisa saber ANTES da demo.
+
+---
+
+## ⚠️ TASK 10 (Fechamento da 2B) — NÃO está feita
+
+Eu declarei "todas as tasks completas" sem ela e sem ruling; a revisão ampla
+pegou. O que falta:
+
+- **Step 1:** regenerar `supabase/schema.sql` — está em **15/08** e reflete até a
+  **0025**, onze migrations atrás.
+- **Step 3:** a vistoria de design (acima).
+- **Step 4:** levar ao dono as pendências herdadas. ⚠️ Uma delas ("o convite era o
+  único jeito de voltar") **está morta**: a 0027 removeu o convite em 15/08 por
+  decisão dele, e a Task 8 entregou Desligar/Religar. **Remedir pendência herdada
+  antes de repassar** — a regra 1.7 vale para elas também.
+- **Step 5:** corrigir `ROADMAP.md:101`, que ainda diz que `consultar-cnpj`,
+  `verificar-cpf` e `consultor-ia` não subiram — estão ACTIVE desde 07/08.
+
+**A Task 10 não bloqueia o merge do código; bloqueia declarar a 2B fechada.**
+
+---
+
+## O plano SEGUINTE já está escrito
+
+`docs/superpowers/plans/2026-08-22-volt-empresa-vistas-e-centro-de-custo.md` —
+13 tasks, ~15h, saído do spec `docs/superpowers/specs/2026-08-22-volt-empresa-mvp-design.md`.
+Cobre Lançamentos, as cinco vistas sobre `transacoes` (que são projeções, sem
+migration nenhuma), Orçamento por centro de custo e Metas (migrations 0037/0038,
+com RLS — a parte cara), Análises e o polimento.
+
+**Só comece depois de publicar a hierarquia.**
+
+---
 
 ## Como trabalhar
 
 Entrar por **`superpowers:subagent-driven-development`** e usar **os templates
-dela**, nao orquestracao propria. A skill instalada e a **6.3.0** (o caminho da
-6.2.0 ainda existe no cache e tem um template desatualizado -- o 6.3.0 proibe o
-implementador de despachar subagentes, o 6.2.0 nao). Rodar `scripts/task-brief`
-e `scripts/review-package`; passar brief, diff e relatorio por CAMINHO DE
-ARQUIVO, nunca colados no despacho.
+dela**, VERBATIM — não orquestração própria. A skill instalada é a **6.3.0**.
+Rodar `scripts/task-brief` e `scripts/review-package`; passar brief, diff e
+relatório por **caminho de arquivo**, nunca colados no despacho.
 
-## Pendente do dono, e bloqueia
+⚠️ **O `task-brief` extrai só a seção do plano e perde as correções.** Nesta
+sessão isso quase destruiu trabalho revisado **duas vezes**: os briefs das Tasks
+6 e 8 mandavam criar `migration-0034.spec.ts` e `migration-0035.spec.ts`,
+arquivos que já existiam. **Complete o brief à mão depois de extrair**, e confira
+`ls supabase/migrations/ | tail -3` antes de criar qualquer arquivo.
 
-**O token de Management API.** O do `credenciais-supabase.secret.txt`
-(`sbp_2e11...`) devolve 401 -- testado em 22/08. Sem ele nao da para (a) confirmar
-se a `criar-funcionario` foi redeployada depois de `9b4f05e` -- o frontend dela
-JA esta no ar, e se a function for a versao antiga ela ignora `setor_id`/
-`cargo_id` em silencio; (b) conferir se algum cargo ja nasceu em producao com
-`permissoes: []`, que nenhuma tela conserta. **A onda 4+5 muda esta function** --
-entao o deploy dela e mais uma coisa presa nesse token.
+⚠️ **`sed -i` no Git Bash do Windows converte o arquivo inteiro de CRLF para LF**
+como efeito colateral — invisível no `git diff` (o `.gitattributes` normaliza),
+mas os bytes mudam. Em prova por mutação, guarde backup e confira por hash.
 
-## O harness foi consertado em 22/08
+⚠️ **Um subagente que espera comando em background encerra o próprio turno.**
+Aconteceu na Task 8: o agente parou aguardando um teste, e o trabalho ficou não
+commitado no disco. Instrua os implementadores a rodar em **primeiro plano** e a
+**commitar em etapas**.
 
-As guardas de projeto voltaram a ser alcancadas (o despachante global as acha
-pela raiz de verdade, nao por `$CLAUDE_PROJECT_DIR`). **Funciona de qualquer
-diretorio** -- worktree, checkout principal, ou fora de repo. Detalhe em
-`~/.claude/hooks/LEIA-ME.md`.
+## 🧹 HIGIENE: processos pendurados
 
-Este arquivo e so o ponteiro -- nao duplique conteudo aqui. Cinco documentos
-descrevendo o mesmo trabalho foi parte do que fez decisao se perder.
+Ao fim desta sessão havia **28 processos `node.exe` consumindo 6,7 GB**, com as
+portas **5183 e 5184 ainda `LISTENING`** — servidores de dev do Playwright que não
+morrem depois das corridas de `visual`/`visual-empresa`. Rodar o portão completo
+várias vezes acumula. **Se o terminal ficar lento, é isto.** Matar os processos
+das duas portas resolve, mas confira antes se algum agente está rodando teste.
+
+Este arquivo é só o ponteiro — não duplique conteúdo aqui.
