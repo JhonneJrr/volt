@@ -43,6 +43,15 @@ export type Transacao = RegistroEspaco & {
    * cascade — apagar a conta não pode apagar o histórico do espaço).
    */
   criado_por: UUID | null;
+  /**
+   * Setor dono do lançamento (migration 0031) — a coluna que o recorte de
+   * visibilidade por setor compara. NULO no espaço PESSOAL, por desenho; num
+   * espaço de EMPRESA o gatilho `preencher_setor_da_transacao` (0031:124-143)
+   * grava o setor do AUTOR quando o cliente não manda um valor — nunca "o
+   * primeiro setor do espaço" (essa é a regra do BACKFILL, não do gatilho). O
+   * dono nunca tem setor, então todo lançamento dele fica com `setor_id` nulo.
+   */
+  setor_id: UUID | null;
 };
 
 export type NovaTransacao = CriacaoEspaco<Transacao>;

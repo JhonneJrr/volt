@@ -131,6 +131,9 @@ function gasto(seed: GastoSeed): Transacao {
     origem_metadata: null,
     boleto_url: null,
     efetivada: true,
+    // `null`: este mock é sempre o espaço PESSOAL de `ESPACO_MOCK` — setor
+    // nulo é o estado correto lá (migration 0031).
+    setor_id: null,
   };
 }
 

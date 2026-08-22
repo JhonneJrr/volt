@@ -38,14 +38,17 @@ function Avatar({ nome }: { nome: string }) {
  * cinco colunas do mockup para não precisar de outra migração de layout depois.
  *
  * ── "Situação" mostra sempre "Ativa" ────────────────────────────────────────
- * Diferente das três acima, isto NÃO é placeholder — é o dado real que existe
- * hoje: `espaco_membros` não tem coluna de status, e "desligar sem apagar"
- * (mockup, pill "Desligada") é funcionalidade do Plano 2. Enquanto ela não
- * existe, toda linha do vínculo É, por definição, um acesso ativo — mostrar
- * "Ativa" é honesto, não é inventar dado. Registrado como divergência do
- * mockup no relatório da T7 (lá o pill também assume "Senha provisória", que a
- * RPC `membros_do_espaco` — de propósito, ver `lib/services/espacos.ts` —
- * também não expõe).
+ * Diferente das três acima, isto NÃO é placeholder por falta de coluna: a
+ * coluna `espaco_membros.ativo` já existe desde a 0031 (a 0032 até já checa
+ * `and m.ativo` nas três funções do motor). O que falta é a RPC
+ * `membros_do_espaco` EXPOR essa coluna — hoje ela devolve só quatro
+ * (`MembroDoEspaco`, `types/espaco.ts`), e nenhum caminho do produto ainda
+ * grava `ativo = false` (desligar sem apagar é funcionalidade do Plano 2/Task
+ * 7). Enquanto os dois não existirem, toda linha do vínculo É, por definição,
+ * um acesso ativo — mostrar "Ativa" é honesto, não é inventar dado. Registrado
+ * como divergência do mockup no relatório da T7 (lá o pill também assume
+ * "Senha provisória", que a RPC — de propósito, ver `lib/services/espacos.ts`
+ * — também não expõe).
  */
 export function PessoasPage() {
   const { espacoId, usuarioId } = useEspacoAtivo();

@@ -32,12 +32,21 @@ export type Espaco = {
  * O app só faz DELETE nesta tabela (remover membro), e só o dono consegue:
  * a policy `espaco_membros_delete` exige `espaco_id in (espacos_meus_como_dono())`
  * **e** `papel <> 'dono'`, então ninguém remove o dono — nem ele a si mesmo.
- * INSERT não existe pela tabela: quem cria membro é uma RPC própria do banco.
+ * INSERT não existe pela tabela: quem cria membro é uma RPC própria do banco
+ * (`criar-funcionario`, que grava `cargo_id`/`setor_id` desde a 0031).
+ *
+ * `cargo_id`/`setor_id`/`ativo` entraram na migration `0031:59-61` — os dois
+ * primeiros nuláveis (menor privilégio: nulo é "sem cargo, vê tudo do setor
+ * nenhum"), `ativo` `not null default true` (desligar um membro sem apagar a
+ * linha, ver a `0032`).
  */
 export type EspacoMembro = {
   espaco_id: UUID;
   usuario_id: UUID;
   papel: PapelEspaco;
+  cargo_id: UUID | null;
+  setor_id: UUID | null;
+  ativo: boolean;
   criado_em: DataHoraISO;
 };
 

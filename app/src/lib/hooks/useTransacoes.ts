@@ -31,9 +31,18 @@ function crudDoEspaco(espacoId: string | null, usuarioId: string | null) {
     // o `default auth.uid()` vai gravar. Com o placeholder `null` de antes, uma
     // lista filtrada por autor esconderia a própria linha recém-criada até o
     // `onSettled` revalidar.
+    //
+    // `setor_id` também não está em `CamposEspacoOtimistas` (0031, só
+    // `transacoes` tem a coluna): o valor otimista é `null` porque quem
+    // preenche de verdade é o GATILHO `preencher_setor_da_transacao`
+    // (0031:124-143), que só roda no banco — o cliente não conhece o
+    // `setor_id` do próprio vínculo aqui. Uma lista filtrada por setor pode não
+    // enxergar a linha otimista até o `onSettled` revalidar; é a mesma
+    // imprecisão transitória que já existe para outros campos calculados.
     montarOtimista: (novo) => ({
       ...baseOtimistaEspaco(espacoId ?? ''),
       criado_por: usuarioId,
+      setor_id: null,
       ...novo,
     }),
   });
