@@ -107,6 +107,26 @@ equivalente, porque uma regra global de `:focus-visible` entregava o anel.)*
 **Cinco caíram nesta fase**, sempre `ECONNRESET`, sempre no meio do trabalho.
 Trabalho commitado não se perde; relatório não commitado, sim.
 
+## 1.9b Cortes que o dono AUTORIZOU — e os três que ele não cortou
+
+Autorizados em 21/08, para ganhar tempo até o prazo:
+
+| Cortado | Ganho |
+|---|---|
+| Suíte inteira a cada tarefa → **1× por onda** | ~30 min/dia |
+| Piso de UI das 9 categorias → **só o que a tela nova toca** | ~1h/tarefa de tela |
+| Task 9 (entrevista de primeiro login) — **cortada** | meio dia |
+| Testes de cadastro (setor/cargo CRUD) → **um sentido só** | ~30 min/tarefa |
+
+⛔ **O que ele NÃO cortou, e o dado que sustenta:** três dos quatro críticos de
+20/08 passaram com a suíte **verde**; quem pegou foi revisor medindo contra o
+banco. Então continuam obrigatórios:
+
+- **Prova por mutação em policy de permissão** — foi o único mecanismo que pegou
+  o roubo de autoria, que sobreviveu a **três** versões da policy.
+- **RLS provada nos DOIS sentidos** — testar só quem pode é não testar.
+- **Revisão entre tarefas** — achou 3 dos 4 críticos, e é mais barata que teste.
+
 ## 1.10 Não mexer no harness sem medir o custo no Windows
 
 `refreshInterval` na statusline abre um `powershell.exe` a cada N segundos e roda
@@ -124,11 +144,21 @@ Medido em **2026-08-21**. HEAD `8bc2bfb` em `origin/master`, no ar.
 |---|---|
 | `unit` | **478 passed** |
 | `visual-empresa` | **67 passed** |
-| `visual` | **153 passed**, 2 skipped |
+| `visual` | **156 testes** no total (`--list`); a corrida publicada deu 153 passed / 2 skipped / 1 falha de carga |
 | lint | 37 warnings (baseline), 0 erro, **0 `jsx-a11y`** |
 
-`mare.spec.ts` e `fluxo-visual.spec.ts` falham **sob carga** e passam isolados —
-documentado em `playwright.config.ts:5-7`. Re-rode isolado antes de reportar.
+**Flakiness sob carga.** `app/playwright.config.ts:20-22` documenta só o
+`mare.spec.ts`. A lista completa medida está em
+`docs/superpowers/rel-fixwave.md:196-202`: `mare.spec.ts` (`:279` e `:305`),
+`fluxo-visual.spec.ts:159` e `ditado-voz.spec.ts:80`. Uma auditoria de 21/08
+viu também **`nota-fiscal.spec.ts:188`** falhar sob carga — ele mede intervalos
+de ~127/255/261 ms entre cliques, mesma família — **ainda não reconfirmado
+isolado**. Re-rode com `--workers=1` antes de reportar qualquer uma como falha.
+
+⚠️ Esta citação já esteve errada: ao parametrizar as portas em 21/08 eu inseri
+um bloco no topo do `playwright.config.ts` e empurrei o comentário de 5-7 para
+20-22, sem atualizar a referência. **Citação de arquivo:linha envelhece — confira
+antes de confiar.**
 
 ## Produção
 
@@ -174,6 +204,21 @@ Seção do plano extraída em
 
 `frontend-design` **obrigatória** — o `gate-frontend-design.sh` tem matcher só
 `Write` e é cego para UI nova em arquivo existente, que é o caso da `PessoasPage`.
+
+### 🔴 O backfill de `transacoes.setor_id` — NÃO ESQUEÇA DE NOVO
+
+**A Task 7 é onde setores passam a ser criáveis pela primeira vez.** No instante
+em que a primeira empresa criar o primeiro setor, todo lançamento antigo com
+`setor_id` nulo **some da visão** de quem tem escopo `setor` ou `proprios`.
+
+Quem ia cobrir isso era a Task 9 (entrevista de primeiro login), **cortada pelo
+dono** — mas o risco técnico não foi cortado junto. Está medido no ledger
+(`progress.md`, "DEPENDÊNCIA PARA A ONDA 2") e era o item 8 das dívidas da
+versão anterior deste roadmap.
+
+**Eu perdi essa dívida ao reescrever este documento em 21/08, e uma auditoria a
+recuperou.** É o motivo de ela estar aqui, na Task que a dispara, e não só na
+lista de dívidas.
 
 **Dois defeitos nos testes que o próprio plano traz — não copie:**
 
@@ -246,6 +291,13 @@ funcionando** — o conserto é tirar da lista, **nunca** afrouxar o teste.
 A varredura ignora `app/src/features` de propósito: o texto de uma tela citando
 um verbo não é mecanismo.
 
+⚠️ **Divergência conhecida:** a entrada de `usar_consultor` em `MOTOR_PENDENTE`
+diz que o motor chega na "Task 6", mas a Task 6 real é sobre trocar cargo na
+`PessoasPage` e **não toca a `consultor-ia`**. Quem terminar a Task 6 como
+descrita vai encontrar `usar_consultor` preso na lista sem entender por quê —
+ou o verbo ganha mecanismo em outra task, ou a entrada precisa nomear a task
+certa. Decidir antes de fechar a Task 6.
+
 ## 5.2 Ordem de deploy: frontend primeiro, migration depois
 
 Duas razões diferentes, mesmo lado. Migration que apaga RPC quebra o app
@@ -304,6 +356,15 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
    arquivo existente. Escreva a skill no brief; não confie no hook.
 8. **Testes não passam por type-check no portão:** `tsconfig.app.json` inclui só
    `src`.
+9. **Backfill de `transacoes.setor_id`** ao criar o primeiro setor — ver a Task 7
+   na PARTE 3, onde ele é disparado.
+10. **`setores`/`cargos` UPDATE e DELETE sem prova de comportamento.** As policies
+    existem; ninguém provou que barram.
+11. **`text[] || 'literal com parênteses'` em plpgsql resolve para `array_cat`**,
+    não `array_append`. Está na **0029, já em produção**, e nas checagens
+    originais da 0033. Não afeta o caminho feliz — degrada exatamente a mensagem
+    de erro de quando ela mais importa ("malformed array literal" no lugar do
+    texto claro).
 
 ---
 
