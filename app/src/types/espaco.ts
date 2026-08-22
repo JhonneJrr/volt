@@ -1,4 +1,5 @@
 import type { DataHoraISO, UUID } from './common';
+import type { Escopo } from '../lib/permissoes';
 
 /**
  * Papéis de um membro dentro de um espaço (enum `public.papel_espaco`, 0022).
@@ -51,13 +52,22 @@ export type EspacoMembro = {
 };
 
 /**
- * O que a RPC `membros_do_espaco(p_espaco)` devolve — EXATAMENTE quatro colunas.
+ * O que a RPC `membros_do_espaco(p_espaco)` devolve.
  *
- * Esta forma não é um recorte de conveniência: é a superfície inteira que o
- * banco expõe de propósito. A alternativa óbvia (uma policy em `perfis` deixando
- * colegas lerem a linha uns dos outros) exporia `cpf`, `data_nascimento` e
+ * Não é um recorte de conveniência: é a superfície inteira que o banco expõe
+ * de propósito. A alternativa óbvia (uma policy em `perfis` deixando colegas
+ * lerem a linha uns dos outros) exporia `cpf`, `data_nascimento` e
  * `email_login` de todo mundo do espaço — o vazamento que a emenda #15 da
  * auditoria barrou. Por isso a tela de membros NUNCA consulta `perfis`.
+ *
+ * A migration 0035 (Task 6) acrescentou `setor_nome`, `cargo_nome`, `escopo`
+ * e `ativo` às quatro colunas originais (`usuario_id`, `nome`, `avatar_url`,
+ * `papel`) — "EXATAMENTE quatro colunas" deixou de valer. Continuam sem PII:
+ * os quatro campos novos vêm de `setores`/`cargos` (join por `setor_id`/
+ * `cargo_id` de `espaco_membros`, que também não tem PII), nunca de `perfis`.
+ * `setor_nome`/`cargo_nome`/`escopo` são nulos quando o membro não tem setor
+ * ou cargo atribuído — sempre o caso do dono, que passa por cima de toda
+ * hierarquia por desenho (0029/0032).
  *
  * `nome` é nulável e isso acontece de verdade: informar o nome é opcional no
  * onboarding, e todo perfil criado pelo app nasce com `nome` NULL.
@@ -67,6 +77,10 @@ export type MembroDoEspaco = {
   nome: string | null;
   avatar_url: string | null;
   papel: PapelEspaco;
+  setor_nome: string | null;
+  cargo_nome: string | null;
+  escopo: Escopo | null;
+  ativo: boolean;
 };
 
 /**

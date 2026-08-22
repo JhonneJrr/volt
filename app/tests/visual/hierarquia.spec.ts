@@ -365,3 +365,115 @@ test('NAO-dono SEM setor definido: a contagem nao inventa "seu setor" (achado 3,
   await expect(page.getByText('2 pessoas têm acesso, sem setor definido.')).toBeVisible();
   await expect(page.getByText('2 pessoas têm acesso no seu setor.')).toHaveCount(0);
 });
+
+// ── Trocar cargo/setor de quem já está dentro (Task 6, achado C2) ──────────
+// A migration 0035 abriu o único caminho de escrita que faltava. Os testes
+// abaixo provam a ponta de UI: o `<select>` de `LinhaDeMembro`
+// (`PessoasPage.tsx`) chama `definir_cargo_do_membro` com o corpo certo, a
+// tela reflete a troca depois do refetch, quem NÃO é dono nunca vê o
+// controle (a RPC recusaria com 42501 de qualquer forma — não oferecer o
+// que o servidor recusa, mesmo princípio da seção 8), e uma falha mostra
+// `role="alert"`, nunca silêncio.
+
+test('DONO troca o cargo/setor de um colega -- a RPC recebe o corpo certo e a tela reflete a troca', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_FINANCEIRO]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_GERENTE]);
+
+  // Mock COM ESTADO: a RPC (abaixo) atualiza esta lista, e o refetch que a
+  // invalidação de `useDefinirCargoDoMembro` dispara lê o valor JÁ trocado —
+  // é o que prova que a tela reflete a mutação, não só que a rede foi chamada.
+  const membros: Record<string, unknown>[] = [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: 'colega-comercial', papel: 'membro', cargo_id: null, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ];
+  await page.route('**/rest/v1/espaco_membros*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(membros) }),
+  );
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Dona Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: 'colega-comercial', nome: 'Carla Comercial', avatar_url: null, papel: 'membro' },
+  ]);
+
+  let corpo: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro*', async (route) => {
+    corpo = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
+    const alvo = membros.find((m) => m.usuario_id === corpo?.p_usuario);
+    if (alvo) {
+      alvo.cargo_id = corpo?.p_cargo ?? null;
+      alvo.setor_id = corpo?.p_setor ?? null;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
+  });
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await expect(page.getByText('Sem cargo atribuído')).toBeVisible();
+
+  await page.getByLabel('Trocar cargo de Carla Comercial').selectOption({ label: 'Analista' });
+
+  // `selectOption` só espera o evento de mudança do DOM, não a promessa
+  // assíncrona que o `onChange` dispara (`trocar` → `mutateAsync` → rede) —
+  // por isso a asserção que ESPERA (`toBeVisible`, com polling) vem antes da
+  // asserção síncrona sobre `corpo`: sem ela, o teste checaria a rede antes
+  // dela ter sido chamada. O refetch (invalidação de CHAVE_MEMBROS/
+  // CHAVE_VINCULOS) pegou o cargo_id novo -- o texto some "Sem cargo
+  // atribuído" e mostra o cargo com o escopo por extenso.
+  await expect(page.getByText('Analista · vê só os lançamentos do setor dela')).toBeVisible();
+  await expect(page.getByText('Sem cargo atribuído')).toHaveCount(0);
+
+  expect(corpo).toMatchObject({
+    p_espaco: USUARIO_MOCK,
+    p_usuario: 'colega-comercial',
+    p_cargo: CARGO_ANALISTA.id,
+    p_setor: SETOR_COMERCIAL.id,
+  });
+});
+
+test('quem NAO e dono nao ve o seletor de trocar cargo/setor -- nem na propria linha', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: 'colega-comercial', papel: 'membro', cargo_id: null, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Gerente Teste', avatar_url: null, papel: 'membro' },
+    { usuario_id: 'colega-comercial', nome: 'Carla Comercial', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/__preview/empresa-hierarquia');
+
+  await expect(page.getByText('Carla Comercial')).toBeVisible();
+  // A RPC recusaria com 42501 de qualquer forma (só o dono muda cargo) -- não
+  // oferecer o controle a quem o servidor recusaria.
+  await expect(page.getByRole('combobox')).toHaveCount(0);
+});
+
+test('a troca de cargo FALHA e a tela mostra o erro -- nao fica em silencio', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: 'colega-comercial', papel: 'membro', cargo_id: null, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Dona Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: 'colega-comercial', nome: 'Carla Comercial', avatar_url: null, papel: 'membro' },
+  ]);
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro*', (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: '42501', message: 'apenas o administrador da empresa muda cargo' }),
+    }),
+  );
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByLabel('Trocar cargo de Carla Comercial').selectOption({ label: 'Analista' });
+
+  await expect(page.getByRole('alert')).toBeVisible();
+  // A troca não "pegou" na tela -- continua "Sem cargo atribuído".
+  await expect(page.getByText('Sem cargo atribuído')).toBeVisible();
+});

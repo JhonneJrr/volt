@@ -51,6 +51,39 @@ export function useVinculos(espacoId: UUID | null) {
   });
 }
 
+/**
+ * Troca cargo/setor de um membro que já existe (migration 0035, achado C2).
+ * Só o dono consegue — a RPC levanta 42501 para qualquer outro chamador.
+ *
+ * Invalida as DUAS chaves que dependem de `espaco_membros.cargo_id`/
+ * `setor_id`: `CHAVE_MEMBROS` (a RPC `membros_do_espaco`, que a 0035 passou
+ * a devolver com `cargo_nome`/`setor_nome`/`escopo`) e `CHAVE_VINCULOS` (a
+ * leitura direta que `PessoasPage`/`HierarquiaPage` de fato usam para
+ * mostrar cargo/setor na tela, ver `useVinculos` acima).
+ */
+export function useDefinirCargoDoMembro() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      espacoId,
+      usuarioId,
+      cargoId,
+      setorId,
+    }: {
+      espacoId: UUID;
+      usuarioId: UUID;
+      cargoId: UUID | null;
+      setorId: UUID | null;
+    }): Promise<void> => servicoEspacos.definirCargoDoMembro(espacoId, usuarioId, cargoId, setorId),
+    onSuccess: async (_dados, { espacoId }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
+      ]);
+    },
+  });
+}
+
 /** Remove um membro (só o dono consegue; o dono nunca é removível). */
 export function useRemoverMembro() {
   const queryClient = useQueryClient();

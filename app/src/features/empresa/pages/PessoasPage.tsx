@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { Badge, Button, GlassCard } from '../../../components/ui';
+import { Badge, Button, cn, GlassCard } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useCargos, useMembros, useSetores, useVinculos } from '../../../lib/hooks';
+import { useCargos, useDefinirCargoDoMembro, useMembros, useSetores, useVinculos } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { ROTULO_ESCOPO } from '../../../lib/permissoes';
 import type { Cargo, Setor } from '../../../lib/services/hierarquia';
@@ -13,6 +13,14 @@ import { DialogoCriarFuncionario } from '../components/DialogoCriarFuncionario';
 /** Nome nulo NÃO é caso raro: informar o nome é opcional, e o perfil nasce NULL
  *  (mesmo raciocínio de `features/espacos/components/SecaoMembros.tsx`). */
 const SEM_NOME = 'Sem nome ainda';
+
+/** Mesmo vidro do `<select>` de `DialogoCriarFuncionario`, num porte que cabe numa célula de tabela. */
+const CLASSE_SELECT_LINHA = cn(
+  'h-9 rounded-control border border-border-glass bg-surface px-2.5 text-sm text-text-primary backdrop-blur-xl',
+  'transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass',
+  'outline-none focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40',
+  'disabled:opacity-60',
+);
 
 function nomeVisivel(membro: MembroDoEspaco, usuarioId: UUID | null): string {
   if (membro.nome !== null && membro.nome.trim() !== '') return membro.nome;
@@ -69,6 +77,132 @@ function nomeDoSetor(vinculo: VinculoDoMembro | undefined, setores: Setor[]): st
 }
 
 /**
+ * Uma linha da tabela — componente próprio (não JSX inline dentro do
+ * `.map()`) porque a ação de trocar cargo/setor (achado C2 da auditoria)
+ * precisa de hook e estado POR PESSOA (`useDefinirCargoDoMembro`, o erro da
+ * troca), e Hooks não podem viver dentro de um callback de `.map()`.
+ *
+ * `podeEditar` é `souDono && membro.papel !== 'dono'`: só o dono consegue
+ * chamar `definir_cargo_do_membro` (a RPC recusa qualquer outro chamador com
+ * 42501), e a linha do PRÓPRIO dono nunca ganha os `<select>` — ele não tem
+ * cargo por desenho (0029/0032), então "trocar o cargo dele" não é uma ação
+ * que exista.
+ *
+ * O `<select>` fica ABAIXO do texto (`nomeDoSetor`/`textoDaCelulaDeCargo`),
+ * nunca no lugar dele: o texto já carrega o escopo por extenso ("Analista ·
+ * vê só os lançamentos do setor dela"), informação que a lista de nomes de
+ * um `<select>` não consegue expressar tão bem, e trocar o texto por um
+ * controle regrediria a leitura que a Task 7 já entregou (e que
+ * `hierarquia.spec.ts` prova).
+ */
+function LinhaDeMembro({
+  espacoId,
+  membro,
+  vinculo,
+  cargos,
+  setores,
+  usuarioId,
+  podeEditar,
+}: {
+  espacoId: UUID;
+  membro: MembroDoEspaco;
+  vinculo: VinculoDoMembro | undefined;
+  cargos: Cargo[];
+  setores: Setor[];
+  usuarioId: UUID | null;
+  podeEditar: boolean;
+}) {
+  const nome = nomeVisivel(membro, usuarioId);
+  const ativo = vinculo?.ativo ?? true;
+  const definir = useDefinirCargoDoMembro();
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function trocar(cargoId: UUID | null, setorId: UUID | null) {
+    setErro(null);
+    try {
+      await definir.mutateAsync({ espacoId, usuarioId: membro.usuario_id, cargoId, setorId });
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    }
+  }
+
+  return (
+    <>
+      <tr className="border-b border-border-glass last:border-b-0">
+        <td className="px-5 py-3">
+          <div className="flex items-center gap-2.5">
+            <Avatar nome={nome} />
+            <span
+              className={nome === SEM_NOME ? 'text-text-secondary italic' : 'font-medium text-text-primary'}
+            >
+              {nome}
+            </span>
+          </div>
+        </td>
+        <td className="px-5 py-3 text-text-secondary">
+          <div className="flex flex-col gap-1.5">
+            <span>{nomeDoSetor(vinculo, setores)}</span>
+            {podeEditar && (
+              <select
+                aria-label={`Trocar setor de ${nome}`}
+                className={CLASSE_SELECT_LINHA}
+                value={vinculo?.setor_id ?? ''}
+                disabled={definir.isPending}
+                onChange={(e) =>
+                  void trocar(vinculo?.cargo_id ?? null, e.target.value === '' ? null : (e.target.value as UUID))
+                }
+              >
+                <option value="">Sem setor</option>
+                {setores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nome}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </td>
+        <td className="px-5 py-3 text-text-secondary">
+          <div className="flex flex-col gap-1.5">
+            <span>{textoDaCelulaDeCargo(membro, vinculo, cargos)}</span>
+            {podeEditar && (
+              <select
+                aria-label={`Trocar cargo de ${nome}`}
+                className={CLASSE_SELECT_LINHA}
+                value={vinculo?.cargo_id ?? ''}
+                disabled={definir.isPending}
+                onChange={(e) =>
+                  void trocar(e.target.value === '' ? null : (e.target.value as UUID), vinculo?.setor_id ?? null)
+                }
+              >
+                <option value="">Sem cargo</option>
+                {cargos.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nome}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </td>
+        <td className="px-5 py-3">
+          <Badge variant={ativo ? 'positive' : 'neutral'}>{ativo ? 'Ativa' : 'Desligada'}</Badge>
+        </td>
+      </tr>
+      {erro && (
+        <tr className="border-b border-border-glass last:border-b-0">
+          <td colSpan={4} className="px-5 pb-3">
+            <p role="alert" className="text-xs text-negative">
+              {erro}
+            </p>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+/**
  * Aba Pessoas da Hierarquia (mockup `aba-hierarquia.html`) — quem tem conta no
  * espaço de empresa, e o botão que cria uma nova sem mandar e-mail nenhum.
  * Primeira das três abas de `HierarquiaPage` (Task 7) — segue tela própria
@@ -101,6 +235,21 @@ function nomeDoSetor(vinculo: VinculoDoMembro | undefined, setores: Setor[]): st
  * para qualquer membro; este recorte é só para a TELA não mostrar mais gente
  * do que o pedido do dono ("separar a aba do dono e a do funcionário/gerente")
  * pretende — não é a defesa de segurança (essa é do banco, na escrita).
+ *
+ * ── Trocar cargo/setor de quem já está dentro (Task 6, achado C2) ──────────
+ * Até a migration 0035, `espaco_membros` não tinha UPDATE por caminho
+ * nenhum: cargo só era atribuível no instante da criação da conta. Todo
+ * membro anterior à 2B, e todo funcionário criado com "— sem cargo —",
+ * ficaria com o que o cargo nulo dá PARA SEMPRE. `LinhaDeMembro` fecha isso:
+ * cada linha em que `podeEditar` é verdadeiro (só o dono, nunca a própria
+ * linha do dono) ganha dois `<select>` — Setor e Cargo — salvando por
+ * `useDefinirCargoDoMembro`, que chama `definir_cargo_do_membro` (RPC, não
+ * UPDATE direto: abrir UPDATE em `espaco_membros` para `authenticated`
+ * deixaria qualquer membro editar o próprio vínculo, `papel` incluído). Quem
+ * não é dono continua vendo só o texto (`nomeDoSetor`/`textoDaCelulaDeCargo`)
+ * — a RPC recusaria a troca de qualquer forma (42501), então oferecer o
+ * `<select>` a quem não pode usá-lo seria a mesma dívida da seção 8
+ * ("+ Novo oferecido a quem o RLS recusa").
  */
 export function PessoasPage() {
   const { espacoId, usuarioId } = useEspacoAtivo();
@@ -220,32 +369,18 @@ export function PessoasPage() {
               </tr>
             </thead>
             <tbody>
-              {lista.map((membro) => {
-                const nome = nomeVisivel(membro, usuarioId);
-                const vinculo = vinculoPorUsuario.get(membro.usuario_id);
-                const ativo = vinculo?.ativo ?? true;
-                return (
-                  <tr key={membro.usuario_id} className="border-b border-border-glass last:border-b-0">
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-2.5">
-                        <Avatar nome={nome} />
-                        <span
-                          className={
-                            nome === SEM_NOME ? 'text-text-secondary italic' : 'font-medium text-text-primary'
-                          }
-                        >
-                          {nome}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3 text-text-secondary">{nomeDoSetor(vinculo, setores)}</td>
-                    <td className="px-5 py-3 text-text-secondary">{textoDaCelulaDeCargo(membro, vinculo, cargos)}</td>
-                    <td className="px-5 py-3">
-                      <Badge variant={ativo ? 'positive' : 'neutral'}>{ativo ? 'Ativa' : 'Desligada'}</Badge>
-                    </td>
-                  </tr>
-                );
-              })}
+              {lista.map((membro) => (
+                <LinhaDeMembro
+                  key={membro.usuario_id}
+                  espacoId={espacoId as UUID}
+                  membro={membro}
+                  vinculo={vinculoPorUsuario.get(membro.usuario_id)}
+                  cargos={cargos}
+                  setores={setores}
+                  usuarioId={usuarioId}
+                  podeEditar={souDono && membro.papel !== 'dono'}
+                />
+              ))}
             </tbody>
           </table>
         )}

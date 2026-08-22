@@ -228,12 +228,25 @@ export interface Database {
         Returns: string;
       };
       /**
-       * 0022 — lista de membros com EXATAMENTE quatro colunas. É a razão de
-       * não existir policy de leitura cruzada em `perfis`; ver `MembroDoEspaco`.
+       * 0022, com quatro colunas a mais na 0035 (`setor_nome`, `cargo_nome`,
+       * `escopo`, `ativo`). É a razão de não existir policy de leitura
+       * cruzada em `perfis`; ver `MembroDoEspaco`.
        */
       membros_do_espaco: {
         Args: { p_espaco: string };
         Returns: MembroDoEspaco[];
+      };
+      /**
+       * 0035 (Task 6, achado C2) — troca cargo/setor de um membro que já
+       * existe. Só o dono do espaço consegue (`espacos_meus_como_dono()`);
+       * é RPC, não UPDATE direto em `espaco_membros`, para o membro nunca
+       * poder editar o próprio vínculo. `p_cargo`/`p_setor` nulos limpam a
+       * atribuição — cargo/setor de OUTRO espaço são barrados pela FK
+       * composta da 0031 (`23503`), não por esta RPC.
+       */
+      definir_cargo_do_membro: {
+        Args: { p_espaco: string; p_usuario: string; p_cargo: string | null; p_setor: string | null };
+        Returns: void;
       };
     };
     Enums: {

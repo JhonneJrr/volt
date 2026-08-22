@@ -38,6 +38,39 @@ export async function membrosDoEspaco(espacoId: UUID): Promise<MembroDoEspaco[]>
 export type VinculoDoMembro = Pick<EspacoMembro, 'usuario_id' | 'papel' | 'cargo_id' | 'setor_id' | 'ativo'>;
 
 /**
+ * Troca cargo/setor de um membro que JÁ existe (migration 0035, achado C2 da
+ * auditoria) — o conserto de "cargo só é atribuível na criação da conta".
+ * Sem RPC nova, todo membro anterior à 2B (e todo funcionário criado com
+ * "— sem cargo —") ficaria PARA SEMPRE com o que o cargo nulo dá.
+ *
+ * `cargoId`/`setorId` nulos LIMPAM a atribuição (a RPC não distingue "não
+ * enviado" de "envie nulo" — não há update parcial aqui). Passar cargo/setor
+ * de outro espaço não é checado por este módulo: a FK composta da 0031
+ * barra com `23503`, e é o banco quem decide — duplicar a checagem aqui
+ * criaria uma segunda fonte de verdade sobre a mesma regra.
+ *
+ * `espaco_membros.Update` continua `never` em `types/database.ts` de
+ * propósito: esta escrita passa por RPC `security definer`, nunca por
+ * `.from('espaco_membros').update(...)` — abrir UPDATE direto para
+ * `authenticated` deixaria qualquer membro editar o próprio vínculo,
+ * `papel` incluído.
+ */
+export async function definirCargoDoMembro(
+  espacoId: UUID,
+  usuarioId: UUID,
+  cargoId: UUID | null,
+  setorId: UUID | null,
+): Promise<void> {
+  const { error } = await supabase.rpc('definir_cargo_do_membro', {
+    p_espaco: espacoId,
+    p_usuario: usuarioId,
+    p_cargo: cargoId,
+    p_setor: setorId,
+  });
+  if (error) throw error;
+}
+
+/**
  * `cargo_id`/`setor_id`/`ativo` de CADA membro do espaço — leitura DIRETA de
  * `espaco_membros`, não a RPC `membros_do_espaco` acima.
  *
