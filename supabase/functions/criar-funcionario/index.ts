@@ -12,7 +12,9 @@
 // 401 sem sessão · 403 não é dono nem tem `gerir_pessoas` num espaço de EMPRESA
 // 409 e-mail já existe OU CPF já cadastrado (mensagens distintas)
 // 400 corpo inválido / e-mail malformado / DV de CPF errado / setor ou cargo
-//     que não é desta empresa · 405 método errado
+//     que não é desta empresa / setor que não é o do próprio vínculo do
+//     chamador, ou cargo maior que o dele, quando quem chama NÃO é dono
+//     (passo 2.2) · 405 método errado
 // 429 teto de 20 contas por espaço, por hora, estourado (migration 0029)
 //
 // ⚠️ ESTA É A FUNCTION MAIS PERIGOSA DO PLANO. Ela usa `service_role` e
@@ -41,6 +43,19 @@
 // cria conta sem ser dono. Quem responde "ela tem o verbo?" é o BANCO —
 // `espacos_onde_posso('gerir_pessoas')` (0032), chamada com o cliente do
 // USUÁRIO —, nunca uma reimplementação do motor aqui. Passo 2.1 abaixo.
+//
+// ── CADASTRAR ≠ OUTORGAR (passo 2.2, achado Crítico da revisão da Task 5) ──
+// `gerir_pessoas` deixa um não-dono CADASTRAR — outorgar cargo/setor é outra
+// pergunta. Versão RATIFICADA pelo dono em 2026-08-22: o não-dono com
+// `gerir_pessoas` outorga sim, mas só DENTRO DO QUE ELE JÁ TEM — setor nulo ou
+// igual ao dele; cargo nulo ou um cargo cujas `permissoes` são subconjunto das
+// dele E cujo `escopo` não é maior que o dele (`proprios < setor < tudo`). Sem
+// isso, o insert do passo 5 (sob `service_role`, RLS desligada) deixaria
+// qualquer portador do verbo gravar QUALQUER cargo do espaço — inclusive um
+// de escopo `tudo` — na conta que ele mesmo está criando, cuja senha ele
+// mesmo recebe na resposta 200: escalada de privilégio completa. O dono
+// continua outorgando o que quiser. Ver `podeOutorgarCargoOuSetor` em
+// `autorizacao.ts`.
 //
 // ── COMPENSAÇÃO (passo 4) ──
 // Se o vínculo falhar depois do usuário criado, o usuário é APAGADO — dentro
@@ -82,7 +97,12 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { json, respostaPreflight } from '../_shared/cors.ts';
-import { podeCriarFuncionario, rpcContemEspaco } from './autorizacao.ts';
+import {
+  podeCriarFuncionario,
+  podeOutorgarCargoOuSetor,
+  vereditoDoVerbo,
+  type CargoParaOutorga,
+} from './autorizacao.ts';
 import { validarCorpo } from './validacao.ts';
 import { gerarSenhaProvisoria } from './senha.ts';
 
@@ -174,7 +194,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     //    virar `sbAdmin` — faria a checagem enxergar TODOS os espaços.
     const { data: vinculo, error: erroConsultaVinculo } = await sbUsuario
       .from('espaco_membros')
-      .select('papel, ativo, espaco:espacos!inner(pessoal)')
+      .select('papel, ativo, cargo_id, setor_id, espaco:espacos!inner(pessoal)')
       .eq('espaco_id', espacoId)
       .eq('usuario_id', auth.user.id)
       .maybeSingle();
@@ -208,7 +228,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           `criar-funcionario: falha ao consultar espacos_onde_posso codigo=${erroVerbo.code ?? 'desconhecido'}`,
         );
       }
-      temGerirPessoas = rpcContemEspaco(espacosComVerbo, espacoId);
+      temGerirPessoas = vereditoDoVerbo(espacosComVerbo, espacoId);
     }
 
     if (!podeCriarFuncionario(vinculo, temGerirPessoas)) {
@@ -217,6 +237,52 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // com "só o administrador pode" seria descrever uma regra que já não é a
       // que roda aqui.
       return json({ erro: 'Você não tem permissão para criar contas nesta empresa.' }, 403);
+    }
+
+    // 2.2) OUTORGAR não é CADASTRAR — achado Crítico da revisão da Task 5,
+    //      versão RATIFICADA pelo dono em 2026-08-22. O insert do passo 5 roda
+    //      sob `service_role` (RLS desligada); sem esta guarda, um portador de
+    //      `gerir_pessoas` que NÃO é dono chegaria lá e gravaria QUALQUER
+    //      cargo_id/setor_id do espaço na conta que ele MESMO está criando —
+    //      cuja senha provisória ele MESMO recebe na resposta 200. A regra:
+    //      não-dono outorga só DENTRO DO QUE ELE JÁ TEM (setor igual ao do
+    //      vínculo dele; cargo com permissões ⊆ e escopo ≤ o dele). A leitura
+    //      dos cargos é com o cliente do USUÁRIO — nunca sbAdmin, que ainda
+    //      não existe neste ponto (nasce só no passo 3, depois desta guarda).
+    //      Ver `podeOutorgarCargoOuSetor` em `autorizacao.ts`.
+    let cargoDoChamador: CargoParaOutorga | null = null;
+    let cargoAlvo: CargoParaOutorga | null = null;
+
+    if (vinculo?.papel !== 'dono' && cargoId !== null) {
+      const idsParaLer = vinculo?.cargo_id ? [vinculo.cargo_id, cargoId] : [cargoId];
+      const { data: cargosLidos, error: erroCargos } = await sbUsuario
+        .from('cargos')
+        .select('id, permissoes, escopo')
+        .eq('espaco_id', espacoId)
+        .in('id', idsParaLer);
+      if (erroCargos) {
+        // Sem PII, mesmo padrão dos outros `console.warn` deste arquivo: sem
+        // isto, uma consulta quebrada vira "400 para todo mundo que outorga"
+        // sem diagnóstico nenhum.
+        console.warn(
+          `criar-funcionario: falha ao consultar cargos codigo=${erroCargos.code ?? 'desconhecido'}`,
+        );
+      }
+      const linhas = cargosLidos ?? [];
+      cargoDoChamador = linhas.find((c) => c.id === vinculo?.cargo_id) ?? null;
+      cargoAlvo = linhas.find((c) => c.id === cargoId) ?? null;
+    }
+
+    const erroOutorga = podeOutorgarCargoOuSetor({
+      papel: vinculo?.papel,
+      cargoIdAlvo: cargoId,
+      setorIdAlvo: setorId,
+      setorIdVinculo: vinculo?.setor_id ?? null,
+      cargoDoChamador,
+      cargoAlvo,
+    });
+    if (erroOutorga) {
+      return json({ erro: erroOutorga }, 400);
     }
 
     // 3) O cliente admin (`service_role`) só nasce AGORA, depois da
@@ -315,7 +381,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
           // mundo vendo tudo. Cargo nulo => `espacos_onde_posso` não devolve
           // o espaço para nenhum verbo (o `left join` deixa `c.permissoes`
           // nulo, e `x = any(null)` é nulo, não verdadeiro): a pessoa entra
-          // sem poder nada até o admin dar um cargo. Menor privilégio.
+          // sem poder nada até o admin dar um cargo. Menor privilégio — e
+          // desde o passo 2.2 acima, GARANTIDO para quem não é dono: a guarda
+          // `podeOutorgarCargoOuSetor` já recusou com 400 antes de chegar
+          // aqui se `cargoId`/`setorId` viessem não-nulos de um não-dono.
           setor_id: setorId,
           cargo_id: cargoId,
         });

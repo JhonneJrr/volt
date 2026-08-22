@@ -64,6 +64,7 @@ Header obrigatório: `Authorization: Bearer <JWT do admin>`.
 |---|---|---|
 | `200` | `{ usuario_id, senha_provisoria }` | Conta criada e vinculada ao espaço com `papel: 'membro'`. |
 | `400` | `{ erro }` | Corpo inválido (campo faltando), e-mail malformado, dígito verificador do CPF errado, ou `setor_id`/`cargo_id` que não é um uuid. |
+| `400` | `{ erro: "Só o administrador da empresa define cargo e setor." }` | Quem chamou NÃO é dono (mesmo tendo `gerir_pessoas`) e o corpo mandou `setor_id` e/ou `cargo_id` não-nulo. Outorgar é privilégio do dono (achado Crítico da Task 5) — ver `podeOutorgarCargoOuSetor` em `autorizacao.ts`. |
 | `400` | `{ erro: "Esse setor ou cargo não é desta empresa." }` | `23503` no vínculo: as FKs compostas da `0031` recusam setor/cargo de OUTRO espaço. O banco é a barreira; a function só traduz o código. |
 | `401` | `{ erro }` | Sem `Authorization`, ou sessão inválida/expirada. |
 | `403` | `{ erro }` | Quem chamou não é `dono` nem tem `gerir_pessoas` num espaço de **empresa**, ou o vínculo está inativo — inclui ser dono do próprio espaço pessoal. |
@@ -161,10 +162,29 @@ curl -i -X POST \
   -d '{"espaco_id":"<UUID_DO_ESPACO>","nome":"Fulano de Tal","email":"fulano@empresa.com","cpf":"529.982.247-25","data_nascimento":"1990-05-17","setor_id":null,"cargo_id":null}'
 ```
 
-Chamar com o JWT de alguém que **não** é dono do espaço deve responder `403`
-— é o smoke mais barato de que a autorização está de pé. Chamar com o JWT do
-dono do PRÓPRIO espaço pessoal, passando o próprio uid como `espaco_id`,
-também deve responder `403` — é o smoke do achado da rodada de correção 1.
+Chamar com o JWT de alguém que **não é dono e não tem `gerir_pessoas`** no
+espaço deve responder `403` — é o smoke mais barato de que a autorização está
+de pé. **Isto mudou desde a Task 5**: um não-dono que TENHA o verbo
+`gerir_pessoas` recebe `200`, não `403` — se você testar com o JWT de um
+gerente e receber `200`, a autorização não caiu, é o comportamento correto.
+Confundir os dois casos aqui tem custo real: o roteiro aponta para
+`ngqebrprfnxbkrcbptns.supabase.co` (produção), e "nenhum teste cria usuário
+real em produção" é regra dura deste projeto — rode este smoke só com contas
+de teste que você está disposto a apagar depois.
+
+- **Par negativo** (deve dar `403`): JWT de alguém que não é dono **e** não
+  tem `gerir_pessoas` no espaço — inclusive o dono do PRÓPRIO espaço pessoal
+  passando o próprio uid como `espaco_id` (o smoke do achado da rodada de
+  correção 1).
+- **Par positivo** (deve dar `200`): JWT de um membro cujo cargo tem o verbo
+  `gerir_pessoas` — é o caminho que a Task 5 abriu.
+- **Nos dois casos, se o corpo mandar `setor_id` ou `cargo_id` não-nulo e
+  quem chamou NÃO for dono, a resposta é `400` com `"Só o administrador da
+  empresa define cargo e setor."`**, mesmo que o chamador tenha
+  `gerir_pessoas` — outorgar cargo/setor é privilégio do dono (achado
+  Crítico da revisão da Task 5, `podeOutorgarCargoOuSetor` em
+  `autorizacao.ts`). O não-dono com o verbo cria a conta normalmente quando
+  manda os dois campos ausentes/nulos.
 
 ---
 
@@ -297,3 +317,16 @@ não ter rate limit dedicado, porque um admin sondando CPF esbarra no teto de
       **coberto por tripwire dedicado** — sem ele, todos os testes de
       `podeCriarFuncionario` continuam verdes (a função pura só decide a
       partir do que a consulta devolve) e a function vira 403 para todo mundo.
+- [x] **OUTORGAR cargo/setor é privilégio do DONO, separado de CADASTRAR**
+      (achado Crítico da revisão da Task 5). Um portador de `gerir_pessoas`
+      que não é dono cria conta, mas recebe `400` se mandar `setor_id`/
+      `cargo_id` não-nulo — sem esta guarda, o insert (sob `service_role`,
+      RLS desligada) gravaria qualquer cargo do espaço na conta que ele mesmo
+      está criando, cuja senha ele mesmo recebe na resposta. Ver
+      `podeOutorgarCargoOuSetor` em `autorizacao.ts`, provado nos dois
+      sentidos em `app/tests/criar-funcionario.spec.ts`.
+- [x] **O recorte por espaço do verbo `gerir_pessoas` está preso por teste na
+      LIGAÇÃO, não só na função pura.** `vereditoDoVerbo(espacosComVerbo,
+      espacoId)` tem par positivo/negativo por espaço, e um tripwire dedicado
+      confere que `index.ts` chama exatamente essa função — sem isso, uma
+      gerente com o verbo na empresa A poderia criar funcionário na empresa B.

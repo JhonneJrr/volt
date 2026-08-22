@@ -34,7 +34,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   podeCriarFuncionario,
+  podeOutorgarCargoOuSetor,
   rpcContemEspaco,
+  vereditoDoVerbo,
 } from '../../supabase/functions/criar-funcionario/autorizacao';
 import { validarCorpo } from '../../supabase/functions/criar-funcionario/validacao';
 
@@ -159,6 +161,66 @@ test('rpcContemEspaco: fail-closed em tudo que não é lista', () => {
   for (const dados of [null, undefined, 'texto', 42, { espacos_onde_posso: ESPACO }]) {
     expect(rpcContemEspaco(dados, ESPACO), `deveria recusar: ${JSON.stringify(dados)}`).toBe(false);
   }
+});
+
+// ── vereditoDoVerbo ──────────────────────────────────────────────────────────
+// A LIGAÇÃO entre a resposta de `espacos_onde_posso` e o espaço DESTA chamada.
+// `rpcContemEspaco` já é bem coberta acima; o que falta prender é o par
+// positivo/negativo por ESPAÇO — o mutante que a revisão da Task 5 mediu
+// (trocar a ligação por `espacosComVerbo.length > 0`) só morre se algum teste
+// falhar quando o verbo existe em OUTRO espaço, não no pedido.
+
+test('vereditoDoVerbo: aprova quando o espaço pedido está na lista devolvida pelo banco', () => {
+  expect(vereditoDoVerbo([OUTRO_ESPACO, ESPACO], ESPACO)).toBe(true);
+});
+
+test('vereditoDoVerbo: RECUSA quando só um OUTRO espaço está na lista — o vazamento entre empresas', () => {
+  // Par negativo: uma gerente com `gerir_pessoas` na empresa A (aqui,
+  // OUTRO_ESPACO) não pode criar funcionário na empresa B (ESPACO) só porque
+  // tem o verbo em algum lugar. `espacosComVerbo.length > 0` aprovaria isto —
+  // é exatamente o mutante que este teste mata.
+  expect(vereditoDoVerbo([OUTRO_ESPACO], ESPACO)).toBe(false);
+});
+
+test('vereditoDoVerbo: fail-closed quando a lista vem vazia ou em formato inesperado', () => {
+  expect(vereditoDoVerbo([], ESPACO)).toBe(false);
+  expect(vereditoDoVerbo(null, ESPACO)).toBe(false);
+  expect(vereditoDoVerbo(undefined, ESPACO)).toBe(false);
+});
+
+// ── podeOutorgarCargoOuSetor ─────────────────────────────────────────────────
+// O achado CRÍTICO da revisão da Task 5: separar CADASTRAR de OUTORGAR. Prova
+// nos dois sentidos, como a restrição global do projeto exige.
+
+const CARGO_OUTORGA = '22222222-2222-4222-8222-222222222222';
+const SETOR_OUTORGA = '11111111-1111-4111-8111-111111111111';
+
+test('podeOutorgarCargoOuSetor: o DONO outorga cargo e/ou setor — gravado', () => {
+  expect(podeOutorgarCargoOuSetor('dono', CARGO_OUTORGA, SETOR_OUTORGA)).toBe(true);
+  expect(podeOutorgarCargoOuSetor('dono', CARGO_OUTORGA, null)).toBe(true);
+  expect(podeOutorgarCargoOuSetor('dono', null, SETOR_OUTORGA)).toBe(true);
+});
+
+test('podeOutorgarCargoOuSetor: quem NÃO é dono outorgando CARGO — RECUSADO', () => {
+  // O par negativo do achado Crítico: um portador de `gerir_pessoas` que não
+  // é dono outorgando um cargo (a si mesmo, ou a quem está cadastrando) tem
+  // de ser recusado — é a escalada de privilégio que a revisão encontrou.
+  expect(podeOutorgarCargoOuSetor('membro', CARGO_OUTORGA, null)).toBe(false);
+});
+
+test('podeOutorgarCargoOuSetor: quem NÃO é dono outorgando SETOR — RECUSADO', () => {
+  expect(podeOutorgarCargoOuSetor('membro', null, SETOR_OUTORGA)).toBe(false);
+});
+
+test('podeOutorgarCargoOuSetor: quem NÃO é dono outorgando os DOIS — RECUSADO', () => {
+  expect(podeOutorgarCargoOuSetor('membro', CARGO_OUTORGA, SETOR_OUTORGA)).toBe(false);
+});
+
+test('podeOutorgarCargoOuSetor: quem NÃO é dono CADASTRA sem outorgar nada — permitido', () => {
+  // Cadastrar sem outorgar continua liberado para quem tem `gerir_pessoas`
+  // (é a Task 5) — o que fica reservado ao dono é só a ATRIBUIÇÃO.
+  expect(podeOutorgarCargoOuSetor('membro', null, null)).toBe(true);
+  expect(podeOutorgarCargoOuSetor(undefined, null, null)).toBe(true);
 });
 
 // ── validarCorpo ─────────────────────────────────────────────────────────────
@@ -522,4 +584,52 @@ test('tripwire: o 23503 do vínculo vira mensagem sobre setor/cargo, não um 500
   expect(ondeMensagem, 'a mensagem do setor/cargo de outra empresa sumiu do index.ts').toBeGreaterThan(
     onde23503,
   );
+});
+
+// ── Tripwires do achado Crítico da Task 5 (outorgar ≠ cadastrar) e do ────────
+// recorte por espaço (a ligação de vereditoDoVerbo) ──────────────────────────
+//
+// As duas funções puras acima já são testadas diretamente; o que falta é
+// provar que `index.ts` de fato as CHAMA (e não uma reimplementação inline) —
+// é a lacuna que a revisão da Task 5 mediu: sem isto, alguém trocaria a
+// ligação e nenhum teste unit perceberia.
+
+test('tripwire: a guarda de outorga roda ANTES do insert em espaco_membros, com a mensagem exata', () => {
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ondeGuarda = codigo.indexOf(
+    'podeOutorgarCargoOuSetor(vinculo?.papel, cargoId, setorId)',
+  );
+  const ondeMensagem = codigo.indexOf('Só o administrador da empresa define cargo e setor.');
+  const ondeInsert = codigo.indexOf('.insert({');
+
+  expect(ondeGuarda, 'a guarda podeOutorgarCargoOuSetor sumiu do index.ts').toBeGreaterThan(-1);
+  expect(ondeMensagem, 'a mensagem "Só o administrador..." sumiu do index.ts').toBeGreaterThan(-1);
+  expect(ondeInsert, 'o insert em espaco_membros sumiu do index.ts').toBeGreaterThan(-1);
+  expect(
+    ondeGuarda,
+    'a guarda de outorga precisa rodar ANTES do insert do vínculo -- senão o vínculo ' +
+      'pode nascer com cargo_id/setor_id de quem não tem privilégio para outorgar',
+  ).toBeLessThan(ondeInsert);
+  expect(
+    ondeMensagem,
+    'a mensagem de recusa deveria vir junto da chamada da guarda',
+  ).toBeGreaterThan(ondeGuarda);
+});
+
+test('tripwire: o veredito do verbo por espaço usa vereditoDoVerbo(espacosComVerbo, espacoId), não uma reimplementação', () => {
+  // O mutante que este teste mata: trocar a chamada por
+  // `espacosComVerbo.length > 0` (ou qualquer outra coisa que ignore
+  // `espacoId`) -- nenhum teste de `vereditoDoVerbo` isolada pegaria isso,
+  // porque a função pura continuaria correta; só a LIGAÇÃO teria mudado.
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  expect(
+    codigo,
+    'index.ts deveria chamar vereditoDoVerbo(espacosComVerbo, espacoId) -- sem isso, o ' +
+      'recorte por espaço do verbo gerir_pessoas pode ter sido substituído por algo que ' +
+      'não confere o espaço (ex.: espacosComVerbo.length > 0), vazando o verbo entre empresas',
+  ).toContain('vereditoDoVerbo(espacosComVerbo, espacoId)');
 });

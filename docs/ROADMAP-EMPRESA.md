@@ -368,6 +368,18 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
 
 ---
 
+12. **Um membro tem UM setor — não existe diretor de vários setores.**
+    `espaco_membros.setor_id` é singular, e a decisão 3 de 22/08 (o não-dono
+    outorga dentro do próprio setor) foi construída em cima desse singular.
+    Decisão do dono, textual: *"existem funcionários q são diretores de vários
+    setores sem necessariamente serem o dono da empresa, mas como estamos sem
+    tempo, vamos evitar muito trabalho e focar em vender o produto, e no futuro
+    caso o produto seja aceito, nós implementamos essa evolução necessária"*.
+    Ou seja: **não é omissão, é adiamento com razão de negócio.** Quando voltar,
+    o custo é tabela de gerência-por-setor + policies + a UI de atribuição — e a
+    guarda de outorga da `criar-funcionario` passa a comparar contra um
+    CONJUNTO de setores, não contra um `setor_id` só.
+
 # PARTE 7 — PENDENTE DO DONO
 
 1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis
