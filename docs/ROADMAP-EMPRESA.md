@@ -515,6 +515,51 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     existente). Ele reforçou isso no mesmo pedido.
 
 
+17. **`aportes` ficou FORA do recorte por setor — o recorte de `metas` e, na
+    pratica, PARCIAL.** Achado da revisao da Task 10 (0038), em 23/08.
+
+    `aportes` referencia `metas` e carrega `valor`, `data` e `observacao`
+    (`0003_tables.sql:122-131`), mas as policies dela continuam a forma antiga
+    `espaco_id in (select espacos_meus())` (`0024_rechave_espacos.sql:371-389`).
+    Depois da 0038, **um funcionario de escopo `proprios` NAO enxerga a meta
+    Comercial, mas le, insere, edita e apaga todo aporte dela.**
+
+    **Nao e regressao:** antes da 0038 tudo era visivel a todo membro do espaco.
+    A 0038 nao piorou nada; ela recortou a mae e deixou a filha aberta. E a 0037
+    nao tem analogo — `orcamentos` nao tem tabela-filha.
+
+    **Por que e divida e nao task:** o dono decidiu em 23/08, com a fase a dois
+    dias da demo. Palavras dele: *"vira divida, me cobre na D13"*.
+
+    ⚠️ **COBRANCA — instrucao explicita dele.** Cobrar na **vistoria de design
+    D13** (PARTE 7, item 3), junto da divida 16. A pergunta para ele nao e de
+    design, e de modelo: *aporte deve herdar o recorte da meta, ou aporte e
+    registro de caixa que todo mundo do espaco ve?* As duas respostas sao
+    defensaveis e a escolha muda o desenho das policies.
+
+    **Custo estimado se ele escolher recortar:** migration nova espelhando a
+    0038 sobre `aportes`, com as quatro pernas de escrita e a suite de RLS nos
+    dois sentidos — o mesmo formato da 0037/0038, entao ~3h a 4h com revisao.
+
+18. **O nulo de `metas.setor_id` e chamado de "meta da empresa inteira", mas
+    NAO tem visibilidade ampla.** Achado da mesma revisao.
+
+    A 0034 fez backfill do primeiro setor em toda empresa, entao
+    `espacos_sem_setor()` volta **vazio** para elas. Consequencia: toda meta que
+    ja existe nasce com `setor_id` nulo e passa a ser vista **so por dono e
+    escopo `tudo`** — nao por quem tem escopo `setor`.
+
+    **E consistente com a 0037** (orcamento tem o mesmo comportamento), entao
+    nao e defeito de codigo. O problema e o cabecalho da 0038 (`:20-21`) chamar
+    esse nulo de "meta da empresa inteira", o que **sugere visibilidade ampla
+    que nao existe** — e comentario que engana e a familia de defeito que ja
+    gerou o CRITICO da 0037.
+
+    ⚠️ **Cobrar na D13 junto da 17**, porque a resposta e a mesma conversa: se
+    "empresa inteira" deve mesmo ser visivel a todos, e perna de policy nova; se
+    nao deve, e o comentario que muda. Enquanto ele nao decide, **nao reescrever
+    o cabecalho** — o texto errado e o marcador da pergunta em aberto.
+
 # PARTE 7 — PENDENTE DO DONO
 
 1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis
@@ -524,6 +569,25 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
 3. **Vistoria de design ao fim da fase (D13)** — exigência dele: telas do Volt
    pessoal lado a lado com as do Volt Empresa, e a pergunta é *"virou genérico?"*,
    não *"está bonito?"*.
+
+   ⚠️ **Cobrar também as dívidas 17 e 18 aqui** — as duas saíram da revisão da
+   0038 em 23/08 e ele mandou textualmente *"vira divida, me cobre na D13"*. A
+   17 é o `aportes` fora do recorte por setor; a 18 é o nulo que o cabeçalho
+   chama de "empresa inteira" sem ter visibilidade ampla. **As duas se resolvem
+   na MESMA pergunta de modelo**, então trazer juntas.
+
+   ⚠️ **Cobrar a pergunta do Ruling 12:** *"Orçamento merece aba própria ou fica
+   na DRE?"* Decidi pela DRE de madrugada, sem ele, porque criar uma nona aba é
+   decisão de produto sobre navegação que ele já aprovou. É reversível — é mover
+   um bloco de tela.
+
+   ⚠️ **Levar a lista do mapa de processos** (Ruling 15). Das 7 abas
+   construídas, cinco não citam microprocesso nenhum. A auditoria contra o mapa
+   vai render DOIS tipos de achado, e ele já foi avisado: vocabulário (barato,
+   é polimento) e **capacidade ausente** (caro, vira dívida ou fase). O caso
+   óbvio é "A receber", que o mapa manda atender `12.2 régua de cobrança` e
+   `12.6 inadimplência` — funcionalidade que não existe, e que casa com o
+   defeito já conhecido de a aba não ter produtor.
 
    ⚠️ **Levar a Hierarquia junto, e cobrar a dívida 16 nesta vistoria.** Ele usou
    a tela em 22/08 e pediu polimento de usabilidade e design, com a instrução
