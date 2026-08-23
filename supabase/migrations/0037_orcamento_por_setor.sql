@@ -54,7 +54,11 @@
 --      ACIDENTE de cadastro; aqui e uma ESCOLHA de negocio.
 -- O terceiro caso do cabecalho da 0031 (empresa que ainda nao criou nenhum
 -- setor) tambem vale aqui, com o MESMO mecanismo: `espacos_sem_setor()`
--- libera o nulo estrutural para todo membro do espaco, nao so escopo `tudo`.
+-- libera o nulo estrutural para todo membro do espaco, nao so escopo `tudo` --
+-- MAS ISSO VALE SO NA LEITURA. Na ESCRITA essa mesma liberacao precisa de
+-- guarda extra, ou vaza para quem nao devia escrever nada; ver a secao
+-- "MAS A PERNA `setor_id is null and espacos_sem_setor()` NAO PODE SER
+-- COPIADA SEM GUARDA PARA A ESCRITA" logo abaixo, que e a correcao real.
 --
 -- ## Sem verbo novo, sem `meu_setor_no()` -- por que o INSERT diverge de `transacoes`
 -- O enum `permissao_cargo` e fechado (0030) e `permissoes.spec.ts` reprova
@@ -153,27 +157,41 @@ do $$ begin
 exception when duplicate_object then null;
 end $$;
 
--- Sentinela do ensaio a seco (achado dos minors da revisao): `drop
--- constraint if exists` NAO-OPA EM SILENCIO se o nome historico estiver
--- errado -- o comando "volta OK" mesmo sem apagar nada, a nova UNIQUE some
--- coexistindo com a velha, e dois setores voltam a nao poder orcar a mesma
--- categoria/mes, com a migration inteira reportando sucesso. Este bloco
--- CONFERE o catalogo, nao so o retorno do comando.
+-- Sentinela do ensaio a seco (achado dos minors da revisao, rodada 2): a
+-- versao anterior desta sentinela procurava o MESMO nome literal que o DROP
+-- de cima acabou de apagar -- depois de um `drop ... if exists`, esse nome
+-- NUNCA existe mais, entao a sentinela era tautologica (sempre falsa) e
+-- nunca disparava. O risco real, que o proprio comentario do DROP ja
+-- nomeia, e o nome historico ser OUTRO (banco divergente, aplicado por mao
+-- diferente) -- nesse caso o DROP nao-opa em silencio (nome errado, nada
+-- apagado) e a sentinela precisa achar a constraint pelo FORMATO, nao pelo
+-- nome. Este bloco procura qualquer UNIQUE (`contype = 'u'`) em
+-- `public.orcamentos` cujas colunas sejam EXATAMENTE
+-- (espaco_id, categoria_id, mes_referencia) -- a trinca antiga, sem setor --
+-- e cujo nome NAO seja o da UNIQUE nova. Achando, a UNIQUE antiga sobreviveu
+-- sob outro nome e a migration falha alto em vez de deixar as duas UNIQUEs
+-- coexistindo em silencio.
 do $$
 declare
-  v_ainda_existe boolean;
+  v_conname text;
 begin
-  select exists (
-    select 1 from pg_constraint k
-      join pg_class c on c.oid = k.conrelid
-      join pg_namespace n on n.oid = c.relnamespace
-     where n.nspname = 'public'
-       and c.relname = 'orcamentos'
-       and k.conname = 'orcamentos_usuario_id_categoria_id_mes_referencia_key'
-  ) into v_ainda_existe;
+  select k.conname into v_conname
+    from pg_constraint k
+    join pg_class c on c.oid = k.conrelid
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.relname = 'orcamentos'
+     and k.contype = 'u'
+     and k.conname <> 'orcamentos_espaco_categoria_mes_setor_key'
+     and (
+       select array_agg(a.attname order by a.attname)
+         from unnest(k.conkey) as col(attnum)
+         join pg_attribute a on a.attrelid = k.conrelid and a.attnum = col.attnum
+     ) = array['categoria_id', 'espaco_id', 'mes_referencia']::name[]
+   limit 1;
 
-  if v_ainda_existe then
-    raise exception '0037: a UNIQUE antiga (orcamentos_usuario_id_categoria_id_mes_referencia_key) continua no catalogo -- o DROP nao-opou em silencio'
+  if v_conname is not null then
+    raise exception '0037: a UNIQUE antiga (espaco_id, categoria_id, mes_referencia) continua no catalogo sob o nome "%" -- o DROP por nome literal nao-opou em silencio porque o nome historico era outro', v_conname
       using errcode = '55000';
   end if;
 end $$;
