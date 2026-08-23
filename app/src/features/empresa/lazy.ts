@@ -29,3 +29,13 @@ import { lazy } from 'react';
 export const HierarquiaPage = lazy(() =>
   import('./pages/HierarquiaPage').then((m) => ({ default: m.HierarquiaPage })),
 );
+
+/**
+ * `TitulosPage` (Task 3) — serve `empresaPagar` e `empresaReceber`, cada uma
+ * parametrizando o mesmo componente por `tipo`. Mesmo raciocínio de code-
+ * splitting de `HierarquiaPage` acima: fora do barril estático, `lazy()`
+ * próprio.
+ */
+export const TitulosPage = lazy(() =>
+  import('./pages/TitulosPage').then((m) => ({ default: m.TitulosPage })),
+);

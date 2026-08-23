@@ -17,7 +17,7 @@ import { useModo } from '../lib/hooks';
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
-import { HierarquiaPage } from '../features/empresa/lazy';
+import { HierarquiaPage, TitulosPage } from '../features/empresa/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
@@ -274,6 +274,46 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <HierarquiaPage /> }],
   },
+  // Preview de DEV: as abas A pagar / A receber (Task 3), sem auth/realtime.
+  // Mesmo raciocínio do `ContextoEspacoAtivo.Provider` das duas rotas acima —
+  // `TitulosPage` chama `useTransacoes` de verdade (via `ListaDeLancamentos`),
+  // então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null` e nunca
+  // consultaria nada; o teste falharia por falta de contexto, não por defeito
+  // da tela.
+  {
+    path: paths.previewEmpresaPagar,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <TitulosPage tipo="saida" /> }],
+  },
+  {
+    path: paths.previewEmpresaReceber,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <TitulosPage tipo="entrada" /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -318,8 +358,8 @@ export const router = createBrowserRouter([
         element: <RequerModoEmpresa />,
         children: [
           { path: paths.empresaPainel, element: <div>Painel</div> },
-          { path: paths.empresaPagar, element: <div>A pagar</div> },
-          { path: paths.empresaReceber, element: <div>A receber</div> },
+          { path: paths.empresaPagar, element: <TitulosPage tipo="saida" /> },
+          { path: paths.empresaReceber, element: <TitulosPage tipo="entrada" /> },
           { path: paths.empresaConciliacao, element: <div>Conciliação</div> },
           { path: paths.empresaDre, element: <div>DRE</div> },
           { path: paths.empresaConsultor, element: <div>Consultor</div> },

@@ -64,6 +64,10 @@ export const paths = {
   previewEmpresa: '/__preview/empresa',
   /** Preview de DEV da tela de Pessoas (Volt Empresa), sem sessão. Igual às outras `__preview`. */
   previewEmpresaPessoas: '/__preview/empresa-pessoas',
+  /** Preview de DEV da aba A pagar (Volt Empresa, Task 3), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaPagar: '/__preview/empresa-pagar',
+  /** Preview de DEV da aba A receber (Volt Empresa, Task 3), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaReceber: '/__preview/empresa-receber',
   /**
    * Preview de DEV da aba Hierarquia (Volt Empresa, Task 7) — as três abas
    * (Pessoas | Cargos | Setores), sem sessão. Igual às outras `__preview`.
