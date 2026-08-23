@@ -22,7 +22,7 @@ type Db = Awaited<ReturnType<typeof bancoComMigrationsReais>>;
  *  2. `responsavel_id`: novo campo que a 0037 nao tem analogo. Testa que
  *     apagar a conta do responsavel NAO apaga a meta (`on delete set null`,
  *     nunca cascade) e que a meta continua visivel. `responsavel_id` NAO
- *     entra em policy nenhuma (decisao do controlador, ver cabecalho da
+ *     entra em policy nenhuma (default do brief da Task 10, ver cabecalho da
  *     0038) -- por isso nao ha teste de "responsavel ve a propria meta": essa
  *     garantia nao existe por desenho.
  *
@@ -273,8 +273,16 @@ test('membro com escopo setor NAO edita meta de OUTRO setor -- ZERO linhas', asy
   await comoUsuario(c.db, uid, async () => {
     // Mira pelo `id`, nao por `espaco_id`/`setor_id` -- ver a nota da 0037: um
     // WHERE por essas colunas exige LER a linha primeiro, e quem filtra essa
-    // leitura e a policy de SELECT. Mirando o `id` (capturado fora, no setup),
-    // o ator aponta pra uma linha especifica que ele nao enxerga.
+    // leitura e a policy de SELECT. Isso evita o confundidor de
+    // `WHERE setor_id = <alheio>` (que já dá zero linhas sozinho, sem provar
+    // nada sobre a policy de escrita) -- mas, numa empresa COM setores, SELECT
+    // e escrita compartilham as duas primeiras pernas (`espacos_escopo_tudo`,
+    // `meus_setores`), entao aqui visivel <=> escrevivel por construcao: este
+    // zero e sobredeterminado (a linha tambem nao aparece num SELECT solto).
+    // A discriminacao real -- onde o SELECT permite e SO a escrita nega --
+    // mora nos testes "numa empresa SEM setor, membro proprios NAO
+    // insere/atualiza/apaga" mais abaixo: la o SELECT deixa a linha visivel
+    // (`espacos_sem_setor()`), e so a guarda de escrita barra.
     const { rows } = await c.db.query<{ id: string }>(
       `update public.metas set valor_alvo = 1 where id = $1 returning id`,
       [c.metaLogisticaId],

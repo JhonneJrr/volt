@@ -27,10 +27,11 @@ export type Meta = RegistroEspaco & {
   setor_id: UUID | null;
   /**
    * Funcionário responsável pela meta (migration 0038, microprocesso 1.2).
-   * Puro metadado de exibição — NÃO entra em policy nenhuma (decisão do
-   * controlador, ver o cabeçalho da migração 0038: isso é modelo de negócio,
-   * não implementação). `on delete set null`, nunca cascade: apagar a conta
-   * do responsável não apaga a meta da empresa.
+   * Puro metadado de exibição — NÃO entra em policy nenhuma (default do
+   * brief da Task 10, adotado sem escalação; ver o cabeçalho da migração
+   * 0038: isso é modelo de negócio, não implementação). `on delete set
+   * null`, nunca cascade: apagar a conta do responsável não apaga a meta
+   * da empresa.
    */
   responsavel_id: UUID | null;
 };
@@ -42,14 +43,20 @@ export type Meta = RegistroEspaco & {
  * campo OBRIGATÓRIO (herdado de `Meta`), quebrando quem já cria meta sem
  * mandar responsável (a tela desta fase ainda não manda — isso é Task 11).
  * Por isso os dois são reintroduzidos aqui como campos locais OPCIONAIS e
- * nuláveis — mesmo padrão de `NovoOrcamento`/`AtualizarOrcamento`
- * (`orcamento.ts`) para `setor_id`.
+ * nuláveis, só em `NovaMeta` — mesmo padrão de `NovoOrcamento` (`orcamento.ts`)
+ * para `setor_id`.
  */
 export type NovaMeta = Omit<CriacaoEspaco<Meta>, 'responsavel_id'> & {
   setor_id?: UUID | null;
   responsavel_id?: UUID | null;
 };
+/**
+ * `AtualizarMeta` NÃO precisa da mesma reintrodução: `AtualizacaoEspaco<T>` já
+ * é `Partial<Omit<T, CamposGeradosEspaco>>` (`common.ts`), então TODO campo —
+ * inclusive `responsavel_id`, que nem está em `CamposGeradosEspaco` — já sai
+ * opcional e nulável por conta do `Partial`. Só `setor_id` continua faltando
+ * aqui (ele SAI do `Omit` via `CamposGeradosEspaco`, então precisa voltar).
+ */
 export type AtualizarMeta = AtualizacaoEspaco<Meta> & {
   setor_id?: UUID | null;
-  responsavel_id?: UUID | null;
 };

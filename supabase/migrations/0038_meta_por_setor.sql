@@ -48,17 +48,17 @@
 -- sobrevive ao desligamento). Sem FK composta aqui: `auth.users` nao tem
 -- `espaco_id` para casar -- e o mesmo padrao de `criado_por`.
 --
--- 🔴 DECISAO DO CONTROLADOR -- `responsavel_id` NAO entra em policy nenhuma.
+-- 🔴 DECISAO: `responsavel_id` NAO entra em policy nenhuma.
 -- Cogitado: uma meta poderia ficar visivel/editavel a quem e o
 -- `responsavel_id`, mesmo fora do escopo dele ("minha porque sou o
 -- responsavel"). ISSO E MODELO DE NEGOCIO, nao decisao de implementacao --
 -- `orcamentos` (0037) nao tem analogo (a tabela nunca teve autor/responsavel).
--- O controlador foi consultado e a decisao e: o recorte de `metas` sai SO de
--- ESCOPO, igual a `orcamentos`. `responsavel_id` e metadado de exibicao (quem
+-- Default do brief da Task 10, adotado sem escalacao: o recorte sai so de
+-- escopo, igual a `orcamentos`. `responsavel_id` e metadado de exibicao (quem
 -- a tela mostra como dono da meta), nao um canal de acesso adicional. Se o
 -- dono do produto quiser "responsavel sempre ve a propria meta" depois, isso
--- e um verbo/perna NOVA, com o proprio ciclo de revisao -- nao um acrescimo
--- silencioso aqui.
+-- e perna NOVA, com o proprio ciclo de revisao -- nao um acrescimo silencioso
+-- aqui.
 --
 -- 🔴 O CRITICO que a 0037 cometeu, e que esta migration NAO repete. A perna de
 -- LEITURA `setor_id is null and espaco_id in (select espacos_sem_setor())`
@@ -127,7 +127,7 @@ end $$;
 
 comment on column public.metas.responsavel_id is
   'Funcionario responsavel pela meta (microprocesso 1.2), so metadado de '
-  'exibicao -- NAO entra em policy nenhuma (decisao do controlador, ver o '
+  'exibicao -- NAO entra em policy nenhuma (default do brief, ver o '
   'cabecalho). Apagar a conta do responsavel NAO apaga a meta: `on delete '
   'set null`, nunca cascade -- a meta e ativo da empresa, nao do individuo. '
   'Mesma razao de transacoes.criado_por (0023).';
