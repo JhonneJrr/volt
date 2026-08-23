@@ -4,29 +4,10 @@ import { Link } from 'react-router-dom';
 import { ChartColumn, ChevronRight } from 'lucide-react';
 import { GlassCard, Icone } from '../../../components/ui';
 import { StatTile } from '../../../components/charts';
-import { formatBRL } from '../../../lib/format';
+import { formatBRL, periodoDoMesCorrente } from '../../../lib/format';
 import { useTransacoes } from '../../../lib/hooks';
 import { resultado } from '../../../lib/agregacao';
 import { paths } from '../../../routes/paths';
-
-/** Primeiro e último dia do mês corrente, em `YYYY-MM-DD` local (nunca UTC — a
- * mesma armadilha que `hojeLocalISO`, em `lib/format.ts`, existe para evitar).
- * Mesma lógica de `DrePage.tsx` (Task 5): duplicada aqui, não extraída para
- * `lib/`, porque nenhuma das duas telas exportava o helper — é um cálculo
- * pequeno, local à tela, e a T5 já deixou esse precedente. */
-function periodoDoMesCorrente(): { dataInicio: string; dataFim: string; rotulo: string } {
-  const hoje = new Date();
-  const ano = hoje.getFullYear();
-  const mes = hoje.getMonth();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const ultimoDia = new Date(ano, mes + 1, 0).getDate();
-  const nomeMes = hoje.toLocaleDateString('pt-BR', { month: 'long' });
-  return {
-    dataInicio: `${ano}-${pad(mes + 1)}-01`,
-    dataFim: `${ano}-${pad(mes + 1)}-${pad(ultimoDia)}`,
-    rotulo: `${nomeMes.charAt(0).toUpperCase()}${nomeMes.slice(1)} de ${ano}`,
-  };
-}
 
 /**
  * Um atalho para outra aba. O `<Link>` — não um `<button>` dentro do cartão —

@@ -182,6 +182,30 @@ export function hojeBrasilISO(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 }
 
+/**
+ * Primeiro e último dia do mês corrente, em `YYYY-MM-DD` local (nunca UTC — a
+ * mesma armadilha que `hojeLocalISO`, acima, existe para evitar), mais o
+ * rótulo pt-BR do mês ("Agosto de 2026"). Extraído de `DrePage.tsx` e
+ * `PainelPage.tsx` (Volt Empresa): as duas telas calculavam o mesmo período
+ * ("o mês que a empresa está vendo") com o corpo idêntico — duplicação que a
+ * revisão da Task 6 apontou como risco real: um conserto futuro de borda de
+ * data (fuso, virada de mês) teria de ser aplicado nos dois lugares, com
+ * risco de divergir em silêncio.
+ */
+export function periodoDoMesCorrente(): { dataInicio: string; dataFim: string; rotulo: string } {
+  const hoje = new Date();
+  const ano = hoje.getFullYear();
+  const mes = hoje.getMonth();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const ultimoDia = new Date(ano, mes + 1, 0).getDate();
+  const nomeMes = hoje.toLocaleDateString('pt-BR', { month: 'long' });
+  return {
+    dataInicio: `${ano}-${pad(mes + 1)}-01`,
+    dataFim: `${ano}-${pad(mes + 1)}-${pad(ultimoDia)}`,
+    rotulo: `${nomeMes.charAt(0).toUpperCase()}${nomeMes.slice(1)} de ${ano}`,
+  };
+}
+
 /** Aceita `Date`, timestamp (número) ou string ISO e devolve um `Date` válido.
  *
  * Strings só-data (`YYYY-MM-DD` das transações ou `YYYY-MM` dos rótulos de mês)

@@ -1,26 +1,10 @@
 import { useMemo } from 'react';
 import { GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
-import { formatBRL } from '../../../lib/format';
+import { formatBRL, periodoDoMesCorrente } from '../../../lib/format';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { agregarPorCategoria, resultado } from '../../../lib/agregacao';
 import type { Categoria } from '../../../types';
-
-/** Primeiro e último dia do mês corrente, em `YYYY-MM-DD` local (nunca UTC — a
- * mesma armadilha que `hojeLocalISO`, em `lib/format.ts`, existe para evitar). */
-function periodoDoMesCorrente(): { dataInicio: string; dataFim: string; rotulo: string } {
-  const hoje = new Date();
-  const ano = hoje.getFullYear();
-  const mes = hoje.getMonth();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const ultimoDia = new Date(ano, mes + 1, 0).getDate();
-  const nomeMes = hoje.toLocaleDateString('pt-BR', { month: 'long' });
-  return {
-    dataInicio: `${ano}-${pad(mes + 1)}-01`,
-    dataFim: `${ano}-${pad(mes + 1)}-${pad(ultimoDia)}`,
-    rotulo: `${nomeMes.charAt(0).toUpperCase()}${nomeMes.slice(1)} de ${ano}`,
-  };
-}
 
 /**
  * Nome de exibição da categoria de uma linha da DRE — `null` vira "Sem
