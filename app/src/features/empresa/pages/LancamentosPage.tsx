@@ -25,8 +25,12 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
 
 /**
  * Lançamentos (Task 7, microprocesso `13.1` — lançamentos contábeis,
- * escrituração): a máquina que alimenta A pagar, A receber, Conferência, DRE
- * e Painel — todas leem `transacoes`, esta tela é quem cria e edita.
+ * escrituração): a máquina que alimenta A pagar, Conferência, DRE e Painel
+ * — todas leem `transacoes`, esta tela é quem cria e edita. **Não alimenta
+ * A receber**: `useGastosData` é hard-wired em `useTransacoes({ tipo: 'saida' })`
+ * (ver o cabeçalho daquele arquivo) — só cria SAÍDAS. Nada no Volt Empresa
+ * cria entradas hoje (achado da revisão da Task 7, registrado para o dono;
+ * não é escopo desta tela resolver).
  *
  * **Não é a `GastosPage` reaproveitada inteira** (aquela é acoplada ao
  * conceito FLUXO do app pessoal — `Eclusa`, `GotaCriacao`, `LequeMagnetico`,

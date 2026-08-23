@@ -66,6 +66,13 @@ async function prepararLancamentos(
   await page.route('**/rest/v1/contas*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA]) }),
   );
+  // useGastosData chama useOrcamentos() mesmo aqui, que não lê orçamento —
+  // mock aditivo (achado da revisão da Task 7 sobre 'erro' bundlar as 4
+  // consultas): sem isto, a rota real cai fora do sandbox de teste e
+  // 'erro' fica verdadeiro por um motivo que esta tela não desenha.
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const metodo = route.request().method();
     if (metodo === 'POST' && opcoes.onPost) {
@@ -178,6 +185,9 @@ test('o filtro de categoria esconde os lançamentos de outras categorias', async
   await page.route('**/rest/v1/contas*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA]) }),
   );
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
   await page.route('**/rest/v1/transacoes*', (route) =>
     route.fulfill({
       status: 200,
@@ -240,5 +250,51 @@ test('achado conhecido: os chips de período do FiltrosGastos reaproveitado fica
   const alvoPeriodo = page.getByRole('button', { name: 'Mês todo' });
   const caixa = await alvoPeriodo.boundingBox();
   expect(caixa).not.toBeNull();
-  expect(caixa!.height).toBeLessThan(44);
+  expect(
+    caixa!.height,
+    'se isto ficou vermelho, FiltrosGastos foi corrigido — apague este teste',
+  ).toBeLessThan(44);
+});
+
+// RULING da revisão da Task 7 (Important 1): `useGastosData` antes coagia
+// falha para array vazio (`data ?? []`), indistinguível de "mês vazio" — e
+// esta é a tela de CRIAÇÃO: quem vê "nenhum lançamento" depois de uma falha
+// de rede tende a RELANÇAR um registro que já existe, duplicando dado real
+// da empresa. Prova de que a tela nunca mostra contagem/vazio fabricados
+// durante erro — mesma disciplina de `DrePage`/`PainelPage`
+// ("Nunca mostre número que não veio dos dados").
+test('em erro de carga, a tela NÃO diz "nenhum lançamento" nem mostra contagem zero fabricada', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await page.route('**/rest/v1/categorias*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CATEGORIA]) }),
+  );
+  await page.route('**/rest/v1/contas*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA]) }),
+  );
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  // Só transações falha, de propósito: isolar a causa do erro exatamente
+  // no que o nome do teste promete.
+  await page.route('**/rest/v1/transacoes*', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' }),
+  );
+
+  await page.goto(`${BASE}/__preview/empresa-lancamentos`);
+
+  // Âncora positiva ANTES de qualquer asserção negativa: a tela reagiu ao
+  // erro (a mensagem apareceu), não ficou em branco/carregando pra sempre.
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('Não consegui carregar agora. Recarregue a página.')).toBeVisible();
+
+  // A frase que uma tela de CRIAÇÃO nunca pode mostrar durante uma falha real
+  // — ela convidaria a relançar um registro que já existe.
+  await expect(page.getByText('Nenhum lançamento neste período')).toHaveCount(0);
+  // Nenhuma contagem "0 lançamentos"/"0 lançamento" fabricada no cabeçalho da lista.
+  await expect(page.getByText(/^0 lançamento/)).toHaveCount(0);
+  // A lista/filtros não desenham por cima do erro.
+  await expect(page.getByRole('button', { name: 'Novo lançamento' })).toBeVisible(); // o cabeçalho continua de pé
+  await expect(page.getByRole('button', { name: 'Mês todo' })).toHaveCount(0); // mas os filtros, não
 });
