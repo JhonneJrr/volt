@@ -98,6 +98,26 @@ test('/empresa/pessoas responde (não redireciona) quando VITE_MODO=empresa', as
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
 });
 
+// Task 12, Step 2/5: a ÚLTIMA `<div>` de uma palavra do app (`router.tsx`
+// tinha `element: <div>Consultor</div>`) virou `EstadoEmConstrucao`. O
+// microprocesso citado aqui é o do mapa (Ruling 15): `1.5` análise de
+// resultado mensal · `2.5` forecast e previsibilidade.
+test('/empresa/consultor mostra o estado em construção, não a div placeholder', async ({ page }) => {
+  await injetarSessaoFake(page, 'admin-empresa-consultor');
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: 'empresa-consultor-1', nome: 'Empresa Consultor', pessoal: false }]);
+
+  await page.goto('/empresa/consultor');
+
+  await expect(page).toHaveURL(/\/empresa\/consultor$/);
+  await expect(page.getByRole('heading', { name: 'Consultor' })).toBeVisible();
+  await expect(page.getByText('Em construção')).toBeVisible();
+  // O que vem, na ordem — nomeado, sem data.
+  await expect(page.getByText(/Leitura do resultado do mês/)).toBeVisible();
+  await expect(page.getByText(/Forecast e previsibilidade/)).toBeVisible();
+  await expect(page.getByText('Mapa de processos · 1.5 · 2.5')).toBeVisible();
+});
+
 // ── T9b, rodada de correção: a FIAÇÃO da Recepção (achado T-I1) ────────────
 //
 // Os 25 testes de `recepcao.spec.ts` visitam só `/__preview/empresa-login` e

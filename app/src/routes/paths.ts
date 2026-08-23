@@ -56,6 +56,14 @@ export const paths = {
   previewInvestir: '/__preview/investir',
   /** Rota temporária de DEV: preview da aba Análises com dados mock, sem auth/realtime. */
   previewAnalises: '/__preview/analises',
+  /**
+   * Rota temporária de DEV: a MESMA `AnalisesPage`, mas com `ehPessoal: false`
+   * — como um membro de empresa vê a tela depois de trocar o espaço ativo
+   * (Task 12, microprocesso `2.4`). Mesmo padrão de `previewMetasEmpresa`
+   * (Task 11): a tela não tem aba própria no Volt Empresa, é `/analises` do
+   * app pessoal vista com outro espaço ativo.
+   */
+  previewAnalisesEmpresa: '/__preview/analises-empresa',
   /** Rota temporária de DEV: preview da aba Consultor, sem auth/realtime. Existe
    *  para o teste do ditado por voz alcançar o Composer sem sessão. */
   previewConsultor: '/__preview/consultor',

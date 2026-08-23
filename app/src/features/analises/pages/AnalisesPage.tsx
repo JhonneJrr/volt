@@ -1,3 +1,27 @@
+/**
+ * Análises (Task 12, microprocesso `2.4` rentabilidade por contrato — ver
+ * `docs/MAPA-DE-PROCESSOS.md`). NÃO tem aba própria no Volt Empresa: é esta
+ * MESMA tela do app pessoal, vista com o espaço ativo trocado para a empresa
+ * (`EspacosCard`, Ajustes) — mesmo padrão que a Task 11 já usou para Metas.
+ *
+ * ⚠️ `2.4` não tem encaixe literal: este app não modela "contrato" como
+ * entidade, então "rentabilidade por contrato" não existe aqui. O que a tela
+ * entrega de fato, em qualquer espaço, é o recorte por CATEGORIA que já
+ * existia (Comparativo de categorias, gasto por categoria) — o proxy mais
+ * próximo, não o microprocesso completo.
+ *
+ * ⚠️ NÃO duplica `2.6` (orçado × realizado): por Ruling 12, esse comparativo
+ * mora na DRE (`OrcadoXRealizado.tsx`), decisão registrada como dívida de
+ * posicionamento para a vistoria D13 — não repetida aqui.
+ *
+ * O "recorte por setor" no espaço de empresa é do BANCO, não desta tela:
+ * `useTransacoes`/`useCategorias`/`useMetas`/`useAportes` (usados por
+ * `useAnalisesData`) já respeitam o `espacoId` ativo, e o RLS (0032/0037/0038)
+ * já filtra as linhas pelo escopo do cargo de quem está logado. Esta página
+ * não sabe o que é "escopo" — só renderiza o que a query devolve. Nenhum
+ * código de permissão foi acrescentado aqui: seria recodificar o recorte que
+ * o banco já faz.
+ */
 import { useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {

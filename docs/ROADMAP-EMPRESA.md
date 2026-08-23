@@ -560,6 +560,28 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     nao deve, e o comentario que muda. Enquanto ele nao decide, **nao reescrever
     o cabecalho** — o texto errado e o marcador da pergunta em aberto.
 
+19. **Nenhum caminho de UI grava `efetivada: false` — "A pagar" e "A receber"
+    NÃO TÊM PRODUTOR, e não é só a segunda.** Achado ao escrever o roteiro da
+    demo (Task 12, 23/08).
+
+    Já estava registrado que "A receber" não tem produtor porque `Lançamentos`
+    só cria `tipo: 'saida'` (`useGastosData.ts:65`). Medindo mais fundo: a
+    criação em si — `useGastosData.ts:126` (Lançamentos) e
+    `CompartilharPage.tsx:178` (compartilhar boleto) — grava
+    **`efetivada: true` sempre, sem exceção**. Não existe HOJE nenhuma tela
+    que grave `efetivada: false`. `ConferenciaPage.tsx` só converte
+    `false → true` ("Conferir"); não há caminho na direção contrária.
+
+    Consequência: **"A pagar", "A receber" e a lista de pendências da
+    "Conferência" ficam vazias mesmo com transações lançadas** — o problema
+    não é falta de dado no espaço, é que nenhum dado nasce no estado que
+    essas três telas filtram (`efetivada: false`).
+
+    ⚠️ **Cobrar na D13 junto da lista do mapa de processos** (item já
+    existente sobre "A receber", `12.2`/`12.6`): a pergunta agora cobre as
+    duas abas, não uma. O `docs/ROTEIRO-DEMO-2508.md` (Task 12) já trata as
+    duas do mesmo jeito — não demonstrar com dado ao vivo.
+
 # PARTE 7 — PENDENTE DO DONO
 
 1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis

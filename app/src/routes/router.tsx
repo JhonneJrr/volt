@@ -10,6 +10,7 @@ import { paths, raizDoModo } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
 import { AppShellEmpresa, CadastroEmpresaPage, LoginEmpresaPage } from '../features/empresa';
+import { EstadoEmConstrucao } from '../features/empresa/components/EstadoEmConstrucao';
 import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
 import { useModo } from '../lib/hooks';
 // Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
@@ -202,6 +203,18 @@ export const router = createBrowserRouter([
     path: paths.previewAnalises,
     element: (
       <PreviewShell>
+        <AnalisesPage />
+      </PreviewShell>
+    ),
+    errorElement: <RouteErro />,
+  },
+  // Preview de DEV: a MESMA aba Análises, mas como um membro de empresa vê
+  // depois de trocar o espaço ativo (Task 12, microprocesso 2.4) — mesmo
+  // padrão de `previewMetasEmpresa` (Task 11).
+  {
+    path: paths.previewAnalisesEmpresa,
+    element: (
+      <PreviewShell ehPessoal={false}>
         <AnalisesPage />
       </PreviewShell>
     ),
@@ -458,7 +471,25 @@ export const router = createBrowserRouter([
           { path: paths.empresaReceber, element: <TitulosPage tipo="entrada" /> },
           { path: paths.empresaConciliacao, element: <ConferenciaPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
-          { path: paths.empresaConsultor, element: <div>Consultor</div> },
+          {
+            // Última `<div>` de uma palavra do app substituída (Task 12). O
+            // Consultor de empresa ainda não existe — só o backend da versão
+            // pessoal está no ar (`supabase/functions/consultor-ia`). Os dois
+            // microprocessos que ele vai cobrir estão em
+            // `docs/MAPA-DE-PROCESSOS.md` (Ruling 15): `1.5` análise de
+            // resultado mensal e `2.5` forecast e previsibilidade.
+            path: paths.empresaConsultor,
+            element: (
+              <EstadoEmConstrucao
+                titulo="Consultor"
+                microprocesso="1.5 · 2.5"
+                oQueVira={[
+                  'Leitura do resultado do mês (1.5 análise de resultado mensal)',
+                  'Forecast e previsibilidade (2.5)',
+                ]}
+              />
+            ),
+          },
           { path: paths.empresaPessoas, element: <HierarquiaPage /> },
         ],
       },
