@@ -14,10 +14,10 @@
 -- consulta de pre-checagem antes, e resolva as colisoes a mao se ela
 -- devolver alguma linha:
 --
---   select espaco_id, categoria_id, mes_referencia, count(distinct setor_id)
+--   select espaco_id, categoria_id, mes_referencia, count(*)
 --     from public.orcamentos
 --    group by espaco_id, categoria_id, mes_referencia
---   having count(distinct setor_id) > 1;
+--   having count(*) > 1;
 
 drop policy if exists orcamentos_select on public.orcamentos;
 create policy orcamentos_select on public.orcamentos
