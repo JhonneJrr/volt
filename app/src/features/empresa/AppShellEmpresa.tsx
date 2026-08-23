@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, BarChart3,
-  Building2, CloudOff, MessageSquare, PieChart, Receipt, Users,
+  Building2, CloudOff, MessageSquare, PieChart, Receipt, Scale, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
@@ -28,6 +28,15 @@ import type { ButtonSize, ButtonVariant } from '../../components/ui';
  * Abaixo do breakpoint `lg:` do Tailwind (1024px — não há override de `screens`
  * neste projeto) a lateral vira faixa horizontal rolável: o celular continua
  * servindo para lançar, que é onde o Volt ganha dos concorrentes.
+ *
+ * 9 itens desde a Task 14 (Orçamento, entre DRE e Consultor) — antes eram 8.
+ * `OrcadoXRealizado` (comparativo orçado × realizado, microprocesso `2.6`)
+ * morava dentro da aba DRE (Ruling 12 do controlador); o dono reverteu essa
+ * decisão em 23/08 e escolheu a aba própria — o mapa de processos confirma
+ * que `2.6` não pertence ao `2.3` (DRE gerencial). Posição logo depois da
+ * DRE: orçado × realizado se lê depois de ver o realizado, e é o único ponto
+ * do menu onde essa leitura em sequência faz sentido — nenhuma outra aba
+ * depende de ver antes.
  */
 const ITENS = [
   { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
@@ -36,6 +45,7 @@ const ITENS = [
   { para: paths.empresaReceber,     rotulo: 'A receber',   Icone: ArrowUpCircle },
   { para: paths.empresaConciliacao, rotulo: 'Conferência', Icone: ArrowLeftRight },
   { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
+  { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale },
   { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
   { para: paths.empresaPessoas,     rotulo: 'Hierarquia',  Icone: Users },
 ] as const;

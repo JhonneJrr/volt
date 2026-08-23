@@ -10,9 +10,13 @@ import type { OrcamentoFormValue } from '../../gastos/components/AddOrcamentoDia
 
 /**
  * Orçado × realizado por centro de custo (microprocesso `2.6`, ver
- * `docs/MAPA-DE-PROCESSOS.md`) — dentro da aba DRE (Ruling 12: o comparativo
- * mora na mesma família do 2.3, DRE gerencial, que já agrega por categoria e
- * período; não ganhou aba própria).
+ * `docs/MAPA-DE-PROCESSOS.md`) — aba própria (`OrcamentoPage`, Task 14).
+ *
+ * ⚠️ Morou dentro da aba DRE até a Task 14 (Ruling 12 do controlador: o
+ * comparativo mora na mesma família do 2.3, DRE gerencial, que já agrega por
+ * categoria e período; não ganharia aba própria). O dono reverteu essa
+ * decisão em 23/08 — o mapa de processos confirma que `2.6` não pertence ao
+ * `2.3`. Este componente não mudou de comportamento, só de quem o renderiza.
  *
  * Cada LINHA é um orçamento (categoria + setor + mês, migration 0037). O
  * realizado da linha filtra as transações do período PELO MESMO setor e
@@ -31,7 +35,13 @@ export function OrcadoXRealizado({
   mesLabel,
 }: {
   espacoId: UUID | null;
-  /** Transações do MESMO período que a DRE já busca — nenhuma consulta extra. */
+  /**
+   * Transações do mês em foco, no MESMO formato que `DrePage` já busca —
+   * `OrcamentoPage` (Task 14) faz sua própria `useTransacoes` para o mesmo
+   * período; o React Query dedupe pela `queryKey` quando as duas abas foram
+   * visitadas na mesma sessão, mas isto não é mais "nenhuma consulta extra"
+   * garantida (era, quando as duas viviam na mesma página).
+   */
   itens: Transacao[];
   itensPending: boolean;
   itensError: boolean;

@@ -146,32 +146,36 @@ lateral, com a numeração do mapa, nunca escondidas nem puladas em silêncio.
 |---|---|---|---|
 | **Painel** | `12.5` fluxo de caixa | Saldo do mês com os lançamentos da Etapa 0 | `2.5` forecast — não existe. O Painel resume o passado, não projeta. **Important 3 da revisão:** os cartões "a pagar" e "a receber" deste Painel também são `efetivada: false` (`PainelPage.tsx:76-77`) — mostram **R$ 0,00 para sempre** pela mesma razão da Dívida 19. Diga a frase da seção 4 antes que o cliente pergunte, não depois. |
 | **Lançamentos** | `13.1` lançamentos contábeis | Criar um lançamento ao vivo (ex.: mais uma despesa) | É só SAÍDA. Não diga "lance uma receita aqui" — não existe esse botão. |
-| **DRE** | `2.3` DRE gerencial · `2.6` orçado × realizado | Apuração por categoria E o bloco orçado × realizado (que mora aqui, não em Análises — decisão registrada, ver nota abaixo) | `13.4` balancete/balanço — não existe. |
+| **DRE** | `2.3` DRE gerencial | Apuração por categoria (receita, despesa, saldo) | `13.4` balancete/balanço — não existe. |
+| **Orçamento** | `2.6` orçado × realizado | O comparativo por centro de custo (que ganhou aba própria — decisão do dono em 23/08, ver nota abaixo) | Nenhum orçamento foi cadastrado na Etapa 0 — a tela abre em "Nenhum orçamento definido" até alguém clicar "Definir orçamento" ao vivo. Não prometa dado pronto. |
 | **Conferência** | `12.4` conciliação bancária | **Não clicar** — mencionar ao passar: "conferência manual, sem importar extrato ainda". Se por algum motivo houver algo pendente de outra fonte, marcar "Conferir" ao vivo é um bônus, não o plano. | É baixa MANUAL, sem comparar contra extrato. Não chame de "conciliação automática". |
 | **Hierarquia** | `3.1` matriz de alçadas · `14.2` cadastro e cargo · `14.6` avaliação e desligamento | **O centro da demo — ver seção 3.** | `3.5` controle de acessos é parcial: não há log de quem acessou o quê. |
 | **Consultor** | `1.5` análise de resultado mensal · `2.5` forecast | O estado "Em construção" — mostre 5 segundos, diga que é roadmap declarado (a frase pronta está na seção 1) | Não abra como se fosse funcionar. |
 | **A pagar / A receber** | `12.1`–`12.3`, `12.6`, `10.4` | **Não clicar** — mencionar ao passar pela navegação. Ver seção 4 (decisão do controlador, Opção A). | **Não demonstrar com dado ao vivo.** |
 
 **Nota sobre o `2.6` (orçado × realizado):** o mapa de processos coloca esse
-microprocesso em "Análises". Na madrugada de 22/08, o comparativo foi
-implementado dentro da **DRE** em vez disso — decisão registrada como dívida
-de posicionamento para a vistoria D13 (`docs/ROADMAP-EMPRESA.md`), não
-revertida aqui. Se o cliente perguntar "onde está o orçado × realizado que o
-mapa pede em Análises", a resposta honesta é: "está na DRE — foi uma escolha
-de organização de tela, ainda em aberto se muda."
+microprocesso em "Análises". Na madrugada de 23/08 o controlador o pôs dentro
+da **DRE** em vez disso (Ruling 12) — decisão registrada como dívida de
+posicionamento para a vistoria D13 (`docs/ROADMAP-EMPRESA.md`). **O dono
+reverteu essa decisão no mesmo dia, por entrevista:** o comparativo ganhou
+**aba própria** ("Orçamento", Task 14) — nem DRE, nem Análises. Se o cliente
+perguntar "onde está o orçado × realizado que o mapa pede em Análises", a
+resposta honesta é: "tem aba própria — o dono decidiu que o comparativo
+merecia navegação dele, separada tanto da DRE quanto de Análises."
 
 **🔧 DECISÃO DO CONTROLADOR (23/08) — Análises SAI do tour, marca `⚠️
 REVISAR` resolvida.** Não é decisão do dono; registrada aqui por quem a
-tomou, pelo mesmo princípio que proíbe inventar procedência. Medido: as 8
+tomou, pelo mesmo princípio que proíbe inventar procedência. Medido: as 9
 abas do `AppShellEmpresa` são Painel, Lançamentos, A pagar, A receber,
-Conferência, DRE, Consultor e Hierarquia — **Análises não é uma delas**
-(`AppShellEmpresa.tsx`, lista `ITENS`). Chegar nela exige sair da porta de
-empresa e trocar o espaço ativo pelo app pessoal (`EspacosCard`, Ajustes;
-confirmado contra `ProtectedRoute.tsx:266-285`) — o que contradiz justamente
-a história de isolamento por porta que vende o produto. E o `2.6` real, a
-saída principal que o mapa pede aqui, já foi mostrado na DRE. Se o dono
-quiser reverter esta decisão, é dele para tomar — ela não está registrada
-como definitiva, só como a que o roteiro segue até segunda ordem.
+Conferência, DRE, Orçamento, Consultor e Hierarquia — **Análises não é uma
+delas** (`AppShellEmpresa.tsx`, lista `ITENS`). Chegar nela exige sair da
+porta de empresa e trocar o espaço ativo pelo app pessoal (`EspacosCard`,
+Ajustes; confirmado contra `ProtectedRoute.tsx:266-285`) — o que contradiz
+justamente a história de isolamento por porta que vende o produto. E o `2.6`
+real, a saída principal que o mapa pede aqui, já tem aba própria dentro da
+porta de empresa (Orçamento, Task 14). Se o dono quiser reverter esta
+decisão, é dele para tomar — ela não está registrada como definitiva, só
+como a que o roteiro segue até segunda ordem.
 
 ---
 

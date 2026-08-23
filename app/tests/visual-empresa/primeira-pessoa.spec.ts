@@ -224,7 +224,7 @@ test('a marca abre a camada UMA vez: fechar apaga a marca, e a próxima visita n
   await page.goto('/empresa');
 
   // A camada está por cima de um app que FUNCIONA — não sobre um estado de erro.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
   await expect(page.locator(RAIZ)).toBeVisible();
   await expect(page.locator(RAIZ)).toContainText('Torres Consultoria');
 
@@ -241,7 +241,7 @@ test('a marca abre a camada UMA vez: fechar apaga a marca, e a próxima visita n
 
   // E a próxima visita de verdade, não só o `localStorage`.
   await page.reload();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
   await expect(page.locator(RAIZ), 'a camada voltou na segunda visita').toHaveCount(0);
 });
 
@@ -253,7 +253,7 @@ test('sem marca nenhuma a camada não aparece — o caso de TODA visita que não
 
   await page.goto('/empresa');
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
   // Par positivo do MESMO seletor: o teste acima, onde ele acha a camada.
   await expect(page.locator(RAIZ)).toHaveCount(0);
 });

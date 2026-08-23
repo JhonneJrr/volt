@@ -82,6 +82,14 @@ export const paths = {
   empresaReceber: '/empresa/receber',
   empresaConciliacao: '/empresa/conciliacao',
   empresaDre: '/empresa/dre',
+  /**
+   * Orçamento por centro de custo (microprocesso `2.6`, ver
+   * `docs/MAPA-DE-PROCESSOS.md`) — aba própria desde a Task 14. Reverte o
+   * Ruling 12 (o controlador havia posto o comparativo dentro de
+   * `empresaDre`); o dono escolheu a aba em 23/08, e o mapa dá razão a ele:
+   * `2.6` não pertence a `2.3` (DRE gerencial).
+   */
+  empresaOrcamento: '/empresa/orcamento',
   empresaConsultor: '/empresa/consultor',
   empresaPessoas: '/empresa/pessoas',
   /** Preview de DEV da casca de empresa, sem sessão. Igual às outras `__preview`. */
@@ -96,6 +104,8 @@ export const paths = {
   previewEmpresaConferencia: '/__preview/empresa-conferencia',
   /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
   previewEmpresaDre: '/__preview/empresa-dre',
+  /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaOrcamento: '/__preview/empresa-orcamento',
   /** Preview de DEV da aba Lançamentos (Volt Empresa, Task 7), sem sessão. Igual às outras `__preview`. */
   previewEmpresaLancamentos: '/__preview/empresa-lancamentos',
   /**

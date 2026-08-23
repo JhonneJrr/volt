@@ -58,6 +58,16 @@ export const ConferenciaPage = lazy(() =>
 export const DrePage = lazy(() => import('./pages/DrePage').then((m) => ({ default: m.DrePage })));
 
 /**
+ * `OrcamentoPage` (Task 14) — serve `empresaOrcamento`. Aba nova: até esta
+ * task `OrcadoXRealizado` renderizava dentro de `DrePage` (Ruling 12,
+ * revertido pelo dono em 23/08). Mesmo raciocínio de code-splitting das
+ * páginas acima: fora do barril estático, `lazy()` próprio.
+ */
+export const OrcamentoPage = lazy(() =>
+  import('./pages/OrcamentoPage').then((m) => ({ default: m.OrcamentoPage })),
+);
+
+/**
  * `PainelPage` (Task 6) — serve `empresaPainel`, a rota-índice do Volt
  * Empresa (a primeira tela que o cliente vê ao entrar). Mesmo raciocínio de
  * code-splitting de `HierarquiaPage`/`TitulosPage`/`ConferenciaPage`/`DrePage`

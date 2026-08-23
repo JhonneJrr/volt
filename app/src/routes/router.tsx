@@ -18,7 +18,15 @@ import { useModo } from '../lib/hooks';
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
-import { ConferenciaPage, DrePage, HierarquiaPage, LancamentosPage, PainelPage, TitulosPage } from '../features/empresa/lazy';
+import {
+  ConferenciaPage,
+  DrePage,
+  HierarquiaPage,
+  LancamentosPage,
+  OrcamentoPage,
+  PainelPage,
+  TitulosPage,
+} from '../features/empresa/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
@@ -422,6 +430,27 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <DrePage /> }],
   },
+  // Preview de DEV: a aba Orçamento (Task 14), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `OrcamentoPage` chama
+  // `useTransacoes`/`useCategorias` de verdade, então sem um ESPAÇO ATIVO
+  // aqui ela ficaria com `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaOrcamento,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <OrcamentoPage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -471,6 +500,7 @@ export const router = createBrowserRouter([
           { path: paths.empresaReceber, element: <TitulosPage tipo="entrada" /> },
           { path: paths.empresaConciliacao, element: <ConferenciaPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
+          { path: paths.empresaOrcamento, element: <OrcamentoPage /> },
           {
             // Última `<div>` de uma palavra do app substituída (Task 12). O
             // Consultor de empresa ainda não existe — só o backend da versão

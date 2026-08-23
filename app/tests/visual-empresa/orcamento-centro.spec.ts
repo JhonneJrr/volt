@@ -1,11 +1,19 @@
 /**
  * Orçamento por centro de custo (Task 9, migration 0037, microprocesso 2.6)
- * — a metade EMPRESA: a tela mora na aba DRE (Ruling 12 do controlador), e
- * só existe no app de empresa. Fica em `visual-empresa/` (não em `visual/`)
- * por isso: `visual` roda contra a porta 5183 (modo pessoal), `visual-empresa`
- * contra a 5184 — achado Minor 4 da revisão da rodada 1, que pegou os quatro
- * testes daqui navegando com uma porta 5184 codificada à mão dentro do
- * projeto `visual`, fora da suíte que audita regressão de empresa.
+ * — a metade EMPRESA: a tela tem aba própria, "Orçamento" (`empresaOrcamento`,
+ * Task 14), e só existe no app de empresa. Fica em `visual-empresa/` (não em
+ * `visual/`) por isso: `visual` roda contra a porta 5183 (modo pessoal),
+ * `visual-empresa` contra a 5184 — achado Minor 4 da revisão da rodada 1, que
+ * pegou os quatro testes daqui navegando com uma porta 5184 codificada à mão
+ * dentro do projeto `visual`, fora da suíte que audita regressão de empresa.
+ *
+ * ⚠️ Até a Task 14 a tela morava dentro da aba DRE (Ruling 12 do controlador,
+ * de madrugada em 23/08). O dono reverteu isso no mesmo dia, por entrevista:
+ * escolheu aba própria — o mapa de processos confirma que `2.6` não pertence
+ * ao `2.3` (DRE gerencial). Os testes abaixo navegam para
+ * `/__preview/empresa-orcamento`, não mais para `/__preview/empresa-dre`. A
+ * prova de que a DRE **não** renderiza mais o comparativo mora em
+ * `tests/visual/empresa-vistas.spec.ts` (a mesma suíte que testa a DRE).
  *
  * O teste do espaço PESSOAL (o seletor NÃO aparece) e o espelho do POST sem
  * `setor_id` continuam em `tests/visual/orcamento-centro.spec.ts` — são do
@@ -68,7 +76,7 @@ function orcamento(id: string, limite: number, setorId: string | null) {
   };
 }
 
-test('DRE mostra orçado x realizado por centro de custo, sem misturar setores (2.6)', async ({ page }) => {
+test('Aba Orçamento mostra orçado x realizado por centro de custo, sem misturar setores (2.6)', async ({ page }) => {
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await page.route('**/rest/v1/categorias*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CATEGORIA_ALUGUEL]) }),
@@ -104,7 +112,7 @@ test('DRE mostra orçado x realizado por centro de custo, sem misturar setores (
     }),
   );
 
-  await page.goto('/__preview/empresa-dre');
+  await page.goto('/__preview/empresa-orcamento');
 
   // Âncora positiva ANTES de qualquer asserção de valor.
   await expect(page.getByRole('heading', { name: 'Orçamento por centro de custo' })).toBeVisible();
@@ -149,7 +157,7 @@ test('Definir orçamento manda setor_id no POST — prova por mutação (2.1/2.6
     await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
 
-  await page.goto('/__preview/empresa-dre');
+  await page.goto('/__preview/empresa-orcamento');
   await expect(page.getByRole('heading', { name: 'Orçamento por centro de custo' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Definir orçamento' }).click();
@@ -199,7 +207,7 @@ test('Definir orçamento sem escolher setor manda setor_id nulo ("Empresa inteir
     await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
 
-  await page.goto('/__preview/empresa-dre');
+  await page.goto('/__preview/empresa-orcamento');
   await page.getByRole('button', { name: 'Definir orçamento' }).click();
   const dialog = page.getByRole('dialog');
 
@@ -231,7 +239,7 @@ test('Orçado x realizado em erro de carga: não fabrica R$ 0,00 (precedente vin
     route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' }),
   );
 
-  await page.goto('/__preview/empresa-dre');
+  await page.goto('/__preview/empresa-orcamento');
 
   const secao = page.getByTestId('orcado-realizado');
   // Âncora positiva ANTES de qualquer asserção negativa: a seção reagiu ao
@@ -272,7 +280,7 @@ test('Botão "Definir orçamento" trava se as categorias falharem, e não afirma
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
 
-  await page.goto('/__preview/empresa-dre');
+  await page.goto('/__preview/empresa-orcamento');
 
   // Âncora positiva: a seção existe e resolveu (categorias não faz parte do
   // seu próprio isPending/isError — o corpo mostra "Nenhum orçamento", que é
@@ -288,4 +296,39 @@ test('Botão "Definir orçamento" trava se as categorias falharem, e não afirma
   // o diálogo nunca abre e a frase falsa nunca aparece.
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText(/já têm orçamento definido/)).toHaveCount(0);
+});
+
+// Task 14 reverteu o Ruling 12: `OrcadoXRealizado` saiu de dentro da DRE e
+// ganhou aba própria. Prova a DIREÇÃO QUE FALTA — as outras seis provas deste
+// arquivo já mostram que o componente renderiza em `/__preview/empresa-orcamento`;
+// esta prova que ele NÃO renderiza mais em `/__preview/empresa-dre`, mesmo com
+// dado que o preencheria (achado I5 da revisão ampla: sem isto, um teste
+// "DRE não mostra Orçamento" com mocks vazios passaria mesmo se o componente
+// nunca tivesse saído de lá — a lista de orçamentos abaixo é a MESMA que faz
+// a linha "Empresa inteira" aparecer no teste de cima).
+test('DRE não renderiza mais o orçado x realizado (Ruling 12 revertido, Task 14)', async ({ page }) => {
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await page.route('**/rest/v1/categorias*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CATEGORIA_ALUGUEL]) }),
+  );
+  await page.route('**/rest/v1/setores*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([SETOR_COMERCIAL]) }),
+  );
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([orcamento('orc-empresa', 1000, null)]) }),
+  );
+  await page.route('**/rest/v1/transacoes*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([transacao('t-empresa', 200, null)]) }),
+  );
+
+  await page.goto('/__preview/empresa-dre');
+
+  // Âncora positiva: a DRE em si está de pé (a tabela dela é outra coisa).
+  await expect(page.getByTestId('dre-secao-tabela')).toBeVisible();
+
+  // O bloco do comparativo — pelo `data-testid` do `GlassCard` que o
+  // envolve, e pelo heading que só ele desenha — não existe mais nesta rota.
+  await expect(page.getByTestId('orcado-realizado')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Orçamento por centro de custo' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Definir orçamento' })).toHaveCount(0);
 });

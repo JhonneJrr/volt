@@ -180,10 +180,12 @@ test('DRE em erro de carga: o cabeçalho não mostra R$ 0,00 fabricado (Importan
 
   // Ancora positiva ANTES de qualquer asserção negativa: a tela reagiu ao
   // erro (a mensagem da tabela apareceu), não ficou em branco/carregando.
-  // Escopado a `dre-secao-tabela` (achado da revisão da Task 9): desde que
-  // `OrcadoXRealizado` também renderiza dentro da DRE e mostra a MESMA frase
-  // quando falha, um locator page-wide vira ambíguo (2 elementos, strict
-  // mode). Este teste só quer saber da tabela da DRE em si.
+  // Escopado a `dre-secao-tabela` (achado da revisão da Task 9, quando
+  // `OrcadoXRealizado` ainda renderizava dentro da DRE e mostrava a MESMA
+  // frase — um locator page-wide ficava ambíguo, 2 elementos, strict mode).
+  // Desde a Task 14, `OrcadoXRealizado` mudou para a aba própria Orçamento
+  // (reverteu o Ruling 12) e a ambiguidade não existe mais nesta página — o
+  // escopo continua aqui por ser mais preciso, não por necessidade.
   await expect(
     page.getByTestId('dre-secao-tabela').getByText('Não consegui carregar agora. Recarregue a página.'),
   ).toBeVisible();

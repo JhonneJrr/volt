@@ -4,8 +4,6 @@ import { cn } from '../../../components/ui/utils';
 import { formatBRL, periodoDoMesCorrente } from '../../../lib/format';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { agregarPorCategoria, nomeDaCategoria, resultado } from '../../../lib/agregacao';
-import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { OrcadoXRealizado } from '../components/OrcadoXRealizado';
 
 function ValorComSinal({ valor }: { valor: number }) {
   return <span className={cn('num', valor >= 0 ? 'text-positive' : 'text-negative')}>{formatBRL(valor)}</span>;
@@ -76,14 +74,9 @@ function CartaoTotal({
  * aqui dentro.
  */
 export function DrePage() {
-  const { espacoId } = useEspacoAtivo();
   const { dataInicio, dataFim, rotulo } = useMemo(periodoDoMesCorrente, []);
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
-  const { data: categorias, isPending: categoriasPending, isError: categoriasError } = useCategorias();
-
-  // `mes_referencia` dos orçamentos é `YYYY-MM`; `dataInicio` já começa com
-  // isso (`YYYY-MM-01`), então um `slice` evita recalcular o mês duas vezes.
-  const mesReferencia = dataInicio.slice(0, 7);
+  const { data: categorias, isPending: categoriasPending } = useCategorias();
 
   const linhas = useMemo(() => {
     const brutas = agregarPorCategoria(itens ?? []);
@@ -169,18 +162,6 @@ export function DrePage() {
           </table>
         )}
       </GlassCard>
-
-      <OrcadoXRealizado
-        espacoId={espacoId}
-        itens={itens ?? []}
-        itensPending={isPending}
-        itensError={isError}
-        categorias={categorias}
-        categoriasPending={categoriasPending}
-        categoriasError={categoriasError}
-        mesReferencia={mesReferencia}
-        mesLabel={rotulo}
-      />
     </div>
   );
 }

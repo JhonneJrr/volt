@@ -10,9 +10,9 @@
  * existia (Comparativo de categorias, gasto por categoria) — o proxy mais
  * próximo, não o microprocesso completo.
  *
- * ⚠️ NÃO duplica `2.6` (orçado × realizado): por Ruling 12, esse comparativo
- * mora na DRE (`OrcadoXRealizado.tsx`), decisão registrada como dívida de
- * posicionamento para a vistoria D13 — não repetida aqui.
+ * ⚠️ NÃO duplica `2.6` (orçado × realizado): esse comparativo tem aba própria
+ * (`OrcamentoPage.tsx`, Task 14 — reverteu o Ruling 12, que o havia posto
+ * dentro da DRE) — não repetido aqui.
  *
  * O "recorte por setor" no espaço de empresa é do BANCO, não desta tela:
  * `useTransacoes`/`useCategorias`/`useMetas`/`useAportes` (usados por
