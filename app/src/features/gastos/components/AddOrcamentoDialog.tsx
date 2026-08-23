@@ -1,19 +1,11 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, InputMoeda, Icone, IconeSelect, cn } from '../../../components/ui';
+import { Button, InputMoeda, Icone, IconeSelect, CLASSE_SELECT_VIDRO } from '../../../components/ui';
 import type { Categoria, Orcamento } from '../../../types';
 import type { Setor } from '../../../lib/services/hierarquia';
 import { Dialog } from './Dialog';
 import { BotaoDestrutivo } from './ConfirmDialog';
 import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
 import { nomeDoCentro } from '../../../lib/agregacao';
-
-/** Mesmo vidro do `<select>` de `DialogoCriarFuncionario` — não há Select no design system. */
-const CLASSE_SELECT = cn(
-  'h-11 w-full rounded-control border border-border-glass bg-surface px-4 backdrop-blur-xl',
-  'text-text-primary transition-[border-color,box-shadow,background-color]',
-  'duration-[var(--duration-fast)] ease-glass',
-  'outline-none focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40',
-);
 
 /** Payload que o formulário devolve. O `mes_referencia` é resolvido na página. */
 export type OrcamentoFormValue = {
@@ -216,7 +208,7 @@ export function AddOrcamentoDialog({
                     id={`${formId}-setor`}
                     value={setorId}
                     onChange={(e) => setSetorId(e.target.value)}
-                    className={CLASSE_SELECT}
+                    className={CLASSE_SELECT_VIDRO}
                   >
                     <option value="">Empresa inteira</option>
                     {setoresDisponiveis.map((s) => (

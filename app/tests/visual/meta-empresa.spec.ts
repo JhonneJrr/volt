@@ -16,8 +16,15 @@
  * em `visual/` (porta 5183), na rota nova `/__preview/metas-empresa`
  * (`ehPessoal: false`) — não em `visual-empresa/`, que é só para telas que só
  * existem na porta de empresa (`AppShellEmpresa`).
+ *
+ * Rodada de correção 1 (revisão): Important 1 (carregando/erro não podem
+ * virar "sem centro definido"), Minor 3 (caminho de edição sem cobertura),
+ * Minor 6 (membro inativo no seletor de responsável), Minor 7 (rótulo
+ * "Empresa inteira" proibido) e Minor 8 (helper de captura de POST) —
+ * marcados nos testes correspondentes abaixo.
  */
 import { expect, test } from 'playwright/test';
+import type { Page } from 'playwright/test';
 import { interceptarRest } from './helpers/mock-rest';
 
 const SETOR_COMERCIAL = { id: 'setor-comercial', nome: 'Comercial' };
@@ -33,10 +40,81 @@ const MEMBRO_ANA = {
   ativo: true,
 };
 
-async function prepararMetasVazio(page: import('playwright/test').Page) {
+// Minor 6: um membro DESLIGADO — não deve aparecer como opção de responsável.
+const MEMBRO_BRUNO_DESLIGADO = {
+  usuario_id: 'usuario-bruno',
+  nome: 'Bruno Lima',
+  avatar_url: null,
+  papel: 'funcionario',
+  setor_nome: 'Comercial',
+  cargo_nome: 'Analista',
+  escopo: 'setor',
+  ativo: false,
+};
+
+async function prepararMetasVazio(page: Page) {
   await interceptarRest(page, 'metas', []);
   await interceptarRest(page, 'aportes', []);
   await page.goto('/__preview/metas');
+}
+
+// Minor 8: helper único para os testes que capturam o corpo do POST de
+// criação — elimina a duplicação de ~14 linhas de `page.route` que a revisão
+// apontou nos três testes de criação abaixo.
+async function capturarPostDeMeta(page: Page): Promise<() => unknown> {
+  let corpo: unknown = null;
+  await page.route('**/rest/v1/metas*', async (route) => {
+    if (route.request().method() === 'POST') {
+      corpo = route.request().postDataJSON();
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: 'nova-meta', ...(corpo as Record<string, unknown>) }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  return () => corpo;
+}
+
+// Irmã de `capturarPostDeMeta`, para o caminho de EDIÇÃO (Minor 3): serve a
+// lista (GET) com a meta existente e captura o corpo do PATCH.
+async function capturarPatchDeMeta(page: Page, metaExistente: Record<string, unknown>): Promise<() => unknown> {
+  let corpo: unknown = null;
+  await page.route('**/rest/v1/metas*', async (route) => {
+    const metodo = route.request().method();
+    if (metodo === 'PATCH') {
+      corpo = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ ...metaExistente, ...(corpo as Record<string, unknown>) }]),
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([metaExistente]) });
+  });
+  return () => corpo;
+}
+
+function metaMock(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    id: 'meta-existente',
+    espaco_id: 'usuario-mock',
+    criado_em: '2026-08-01T09:00:00.000Z',
+    atualizado_em: '2026-08-01T09:00:00.000Z',
+    nome: 'Expansão comercial',
+    valor_alvo: 10000,
+    prazo: null,
+    icone: 'target',
+    cor: '#6d5efc',
+    status: 'ativa',
+    status_manual: null,
+    setor_id: SETOR_COMERCIAL.id,
+    responsavel_id: MEMBRO_ANA.usuario_id,
+    ...overrides,
+  };
 }
 
 test('No espaço pessoal, o formulário de meta não mostra centro de custo nem responsável', async ({ page }) => {
@@ -61,20 +139,8 @@ test('No espaço pessoal, o formulário de meta não mostra centro de custo nem 
 test('No espaço pessoal, o POST de criar meta NÃO manda as chaves setor_id/responsavel_id — prova por mutação', async ({
   page,
 }) => {
-  let corpoEnviado: unknown = null;
   await interceptarRest(page, 'aportes', []);
-  await page.route('**/rest/v1/metas*', async (route) => {
-    if (route.request().method() === 'POST') {
-      corpoEnviado = route.request().postDataJSON();
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({ id: 'nova-meta', ...(corpoEnviado as Record<string, unknown>) }),
-      });
-      return;
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-  });
+  const corpoEnviado = await capturarPostDeMeta(page);
 
   await page.goto('/__preview/metas');
   await page.getByRole('button', { name: 'Crie sua primeira meta' }).click();
@@ -85,8 +151,8 @@ test('No espaço pessoal, o POST de criar meta NÃO manda as chaves setor_id/res
   await dialog.getByLabel('Valor-alvo').fill('500000'); // máscara de centavos: R$ 5.000,00
   await dialog.getByRole('button', { name: 'Criar meta' }).click();
 
-  await expect.poll(() => corpoEnviado).not.toBeNull();
-  const corpo = corpoEnviado as Record<string, unknown>;
+  await expect.poll(corpoEnviado).not.toBeNull();
+  const corpo = corpoEnviado() as Record<string, unknown>;
   expect('setor_id' in corpo).toBe(false);
   expect('responsavel_id' in corpo).toBe(false);
 });
@@ -98,22 +164,10 @@ test('No espaço pessoal, o POST de criar meta NÃO manda as chaves setor_id/res
 test('No espaço de empresa, o POST de criar meta manda setor_id e responsavel_id escolhidos (1.2)', async ({
   page,
 }) => {
-  let corpoEnviado: unknown = null;
   await interceptarRest(page, 'aportes', []);
   await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
   await interceptarRest(page, 'rpc/membros_do_espaco', [MEMBRO_ANA]);
-  await page.route('**/rest/v1/metas*', async (route) => {
-    if (route.request().method() === 'POST') {
-      corpoEnviado = route.request().postDataJSON();
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({ id: 'nova-meta', ...(corpoEnviado as Record<string, unknown>) }),
-      });
-      return;
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-  });
+  const corpoEnviado = await capturarPostDeMeta(page);
 
   await page.goto('/__preview/metas-empresa');
   await page.getByRole('button', { name: 'Crie sua primeira meta' }).click();
@@ -126,8 +180,8 @@ test('No espaço de empresa, o POST de criar meta manda setor_id e responsavel_i
   await dialog.getByLabel('Responsável').selectOption(MEMBRO_ANA.usuario_id);
   await dialog.getByRole('button', { name: 'Criar meta' }).click();
 
-  await expect.poll(() => corpoEnviado).not.toBeNull();
-  expect(corpoEnviado).toMatchObject({
+  await expect.poll(corpoEnviado).not.toBeNull();
+  expect(corpoEnviado()).toMatchObject({
     nome: 'Expansão comercial',
     valor_alvo: 10000,
     setor_id: SETOR_COMERCIAL.id,
@@ -136,22 +190,10 @@ test('No espaço de empresa, o POST de criar meta manda setor_id e responsavel_i
 });
 
 test('No espaço de empresa, sem escolher centro ou responsável, o POST manda os dois nulos', async ({ page }) => {
-  let corpoEnviado: unknown = null;
   await interceptarRest(page, 'aportes', []);
   await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
   await interceptarRest(page, 'rpc/membros_do_espaco', [MEMBRO_ANA]);
-  await page.route('**/rest/v1/metas*', async (route) => {
-    if (route.request().method() === 'POST') {
-      corpoEnviado = route.request().postDataJSON();
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({ id: 'nova-meta', ...(corpoEnviado as Record<string, unknown>) }),
-      });
-      return;
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-  });
+  const corpoEnviado = await capturarPostDeMeta(page);
 
   await page.goto('/__preview/metas-empresa');
   await page.getByRole('button', { name: 'Crie sua primeira meta' }).click();
@@ -163,12 +205,103 @@ test('No espaço de empresa, sem escolher centro ou responsável, o POST manda o
   await expect(dialog.getByLabel('Centro de custo')).toHaveValue('');
   await expect(dialog.getByLabel('Responsável')).toHaveValue('');
 
+  // Minor 7: o rótulo proibido pela dívida 18 (ver `AddOrcamentoDialog`, que
+  // ainda o usa) não pode aparecer nesta tela — trava a regressão do rótulo
+  // para quem vier depois sem ler a dívida.
+  await expect(dialog.getByText('Empresa inteira')).toHaveCount(0);
+
   await dialog.getByLabel('Nome da meta').fill('Meta sem centro');
   await dialog.getByLabel('Valor-alvo').fill('100000'); // R$ 1.000,00
   await dialog.getByRole('button', { name: 'Criar meta' }).click();
 
-  await expect.poll(() => corpoEnviado).not.toBeNull();
-  const corpo = corpoEnviado as Record<string, unknown>;
+  await expect.poll(corpoEnviado).not.toBeNull();
+  const corpo = corpoEnviado() as Record<string, unknown>;
   expect(corpo.setor_id).toBeNull();
   expect(corpo.responsavel_id).toBeNull();
+});
+
+// Minor 6: membro desligado (`ativo: false`) não pode ser oferecido como
+// responsável — a Task 8 da fase anterior entregou Desligar/Religar, então
+// isso acontece de verdade.
+test('No espaço de empresa, o seletor de responsável NÃO lista membros desligados (Minor 6)', async ({ page }) => {
+  await interceptarRest(page, 'metas', []);
+  await interceptarRest(page, 'aportes', []);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [MEMBRO_ANA, MEMBRO_BRUNO_DESLIGADO]);
+
+  await page.goto('/__preview/metas-empresa');
+  await page.getByRole('button', { name: 'Crie sua primeira meta' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  // Âncora positiva: o membro ativo está lá.
+  await expect(dialog.getByLabel('Responsável').getByRole('option', { name: MEMBRO_ANA.nome })).toHaveCount(1);
+  // O desligado não.
+  await expect(dialog.getByLabel('Responsável').getByRole('option', { name: MEMBRO_BRUNO_DESLIGADO.nome })).toHaveCount(0);
+});
+
+// Important 1 (o pior caso, descrito na revisão): editar uma meta que TEM
+// centro/responsável, mas a consulta de setores falhou. Antes da correção,
+// `setoresDisponiveis` chegava `[]` e o campo mentia "Sem centro definido" —
+// ou, com o `<select>` antigo, ficava em branco. Agora o campo de edição é
+// texto estático e precisa dizer que não conseguiu carregar, não inventar
+// "sem centro".
+test('Editando uma meta com centro, se a consulta de setores falhar o campo NÃO finge "Sem centro definido" (Important 1)', async ({
+  page,
+}) => {
+  const meta = metaMock();
+  await interceptarRest(page, 'metas', [meta]);
+  await interceptarRest(page, 'aportes', []);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [MEMBRO_ANA]);
+  await page.route('**/rest/v1/setores*', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' }),
+  );
+
+  await page.goto('/__preview/metas-empresa');
+  await page.getByRole('button', { name: `Ver detalhes da meta ${meta.nome}` }).click();
+  await page.getByRole('button', { name: 'Editar meta' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  // Âncora positiva ANTES da negativa: o campo reagiu ao erro (mensagem
+  // visível), não ficou em branco nem "carregando" pra sempre.
+  await expect(dialog.getByText('Não foi possível carregar')).toBeVisible();
+  await expect(dialog.getByText('Sem centro definido')).toHaveCount(0);
+});
+
+// Minor 3: o caminho de EDIÇÃO não tinha cobertura nenhuma — os spreads
+// condicionais de `useMetasData.editarMeta` (gêmeos dos de `criarMeta`) e o
+// pré-preenchimento de `AddMetaDialog` nunca eram exercitados. Também
+// demonstra a correção do Important 1 no caso feliz: o campo mostra o NOME
+// do centro/responsável, não fica em branco.
+test('Editando uma meta com centro e responsável, o campo mostra os nomes e o PATCH preserva os valores (Minor 3)', async ({
+  page,
+}) => {
+  const meta = metaMock();
+  await interceptarRest(page, 'aportes', []);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [MEMBRO_ANA]);
+  const corpoEnviado = await capturarPatchDeMeta(page, meta);
+
+  await page.goto('/__preview/metas-empresa');
+  await page.getByRole('button', { name: `Ver detalhes da meta ${meta.nome}` }).click();
+  await page.getByRole('button', { name: 'Editar meta' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  // O campo de edição é texto estático (não `<select>`) — mostra o NOME real,
+  // nunca em branco (era o pior caso do Important 1).
+  await expect(dialog.getByText(SETOR_COMERCIAL.nome)).toBeVisible();
+  await expect(dialog.getByText(MEMBRO_ANA.nome)).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Salvar alterações' }).click();
+
+  await expect.poll(corpoEnviado).not.toBeNull();
+  // Prova por mutação: se `editarMeta` (useMetasData.ts) perder o spread
+  // condicional de `setor_id`/`responsavel_id`, as chaves somem do PATCH e
+  // esta asserção fica vermelha.
+  expect(corpoEnviado()).toMatchObject({
+    setor_id: SETOR_COMERCIAL.id,
+    responsavel_id: MEMBRO_ANA.usuario_id,
+  });
 });

@@ -34,4 +34,4 @@ export type { IconeSelectProps, OpcaoIconeSelect } from './IconeSelect';
 
 export { InstallPrompt } from './InstallPrompt';
 
-export { cn } from './utils';
+export { cn, CLASSE_SELECT_VIDRO } from './utils';

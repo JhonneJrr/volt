@@ -99,11 +99,23 @@ export function MetasPage() {
   // Setor/responsável só existem no espaço de empresa. `useSetores`/
   // `useMembros` recebem `null` no espaço pessoal — a query fica desabilitada
   // (mesmo padrão de `useMembros`, ver o comentário lá) e nada é consultado.
+  //
+  // `?? []` só se aplica ao ramo RESOLVIDO ("esta empresa não tem centro/
+  // responsável cadastrado" é um fato real). Enquanto a query está em voo ou
+  // com erro, `AddMetaDialog` recebe os flags abaixo em vez de inferir isso
+  // de uma lista vazia — achado Important 1 da revisão da rodada 1: sem eles,
+  // "carregando" e "vazio de verdade" ficavam indistinguíveis (o precedente
+  // vinculante das Tasks 5/6/7/9), e um `<select>` de EDIÇÃO pré-preenchido
+  // com um id fora da lista ficava em branco mesmo quando a meta TEM centro.
   const { espacoId, ehPessoal } = useEspacoAtivo();
   const setoresQuery = useSetores(ehPessoal ? null : espacoId);
   const membrosQuery = useMembros(ehPessoal ? null : espacoId);
   const setoresDisponiveis = ehPessoal ? undefined : setoresQuery.data ?? [];
   const membrosDisponiveis = ehPessoal ? undefined : membrosQuery.data ?? [];
+  const setoresPending = !ehPessoal && setoresQuery.isPending;
+  const setoresErro = !ehPessoal && setoresQuery.isError;
+  const membrosPending = !ehPessoal && membrosQuery.isPending;
+  const membrosErro = !ehPessoal && membrosQuery.isError;
 
   const [novaMetaAberta, setNovaMetaAberta] = useState(false);
   const [aporteMeta, setAporteMeta] = useState<Meta | null>(null);
@@ -333,7 +345,11 @@ export function MetasPage() {
         }}
         registroEmEdicao={metaEmEdicao}
         setoresDisponiveis={setoresDisponiveis}
+        setoresPending={setoresPending}
+        setoresErro={setoresErro}
         membrosDisponiveis={membrosDisponiveis}
+        membrosPending={membrosPending}
+        membrosErro={membrosErro}
         onSalvar={(input) => {
           if (metaEmEdicao) editarMeta(metaEmEdicao.id, input);
           else criarMeta(input);

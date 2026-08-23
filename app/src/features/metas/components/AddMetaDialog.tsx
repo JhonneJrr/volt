@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, Input, InputMoeda, Icone, ICONES_META, nomeIconeInicial } from '../../../components/ui';
+import { Button, Input, InputMoeda, Icone, ICONES_META, nomeIconeInicial, CLASSE_SELECT_VIDRO } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { CATEGORICAL_PALETTE } from '../../../components/charts';
 import type { Meta, MembroDoEspaco } from '../../../types';
@@ -14,13 +14,40 @@ const ICONES = ICONES_META;
 
 const CORES = [...CATEGORICAL_PALETTE];
 
-/** Mesmo vidro do `<select>` de `AddOrcamentoDialog` — não há Select no design system. */
-const CLASSE_SELECT = cn(
-  'h-11 w-full rounded-control border border-border-glass bg-surface px-4 backdrop-blur-xl',
-  'text-text-primary transition-[border-color,box-shadow,background-color]',
-  'duration-[var(--duration-fast)] ease-glass',
-  'outline-none focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40',
-);
+/**
+ * Rótulo do centro de custo em modo EDIÇÃO (campo somente-leitura, ver o
+ * comentário no JSX). `pending`/`erro` vêm ANTES do valor: uma query em voo
+ * ou com erro não pode virar "Sem centro definido" — a meta pode TER centro,
+ * só ainda não sabemos qual (achado Important 1 da revisão da rodada 1).
+ * Mesmo padrão de `nomeDoCentro` (`lib/agregacao.ts`), mas sem o rótulo
+ * "Empresa inteira" proibido pela dívida 18.
+ */
+function nomeCentro(
+  setorId: string | null,
+  setores: Setor[] | undefined,
+  pending: boolean,
+  erro: boolean,
+): string {
+  if (pending) return 'Carregando…';
+  if (erro) return 'Não foi possível carregar';
+  if (setorId === null) return 'Sem centro definido';
+  return setores?.find((s) => s.id === setorId)?.nome ?? 'Centro removido';
+}
+
+/** Irmã de `nomeCentro`, para o responsável. */
+function nomeResponsavel(
+  responsavelId: string | null,
+  membros: MembroDoEspaco[] | undefined,
+  pending: boolean,
+  erro: boolean,
+): string {
+  if (pending) return 'Carregando…';
+  if (erro) return 'Não foi possível carregar';
+  if (responsavelId === null) return 'Sem responsável definido';
+  const membro = membros?.find((m) => m.usuario_id === responsavelId);
+  if (!membro) return 'Responsável removido';
+  return membro.nome ?? 'Sem nome';
+}
 
 export type AddMetaDialogProps = {
   open: boolean;
@@ -38,11 +65,22 @@ export type AddMetaDialogProps = {
    */
   setoresDisponiveis?: Setor[];
   /**
+   * A consulta de setores está em voo/com erro. Sem isto, `setoresDisponiveis`
+   * chegando `[]` (padrão de "ainda não resolveu") é indistinguível de "esta
+   * empresa não cadastrou centro nenhum" — achado Important 1 da revisão da
+   * rodada 1. Ignorado quando `setoresDisponiveis` é `undefined`.
+   */
+  setoresPending?: boolean;
+  setoresErro?: boolean;
+  /**
    * Membros do espaço, para o seletor de responsável (migration 0038,
    * microprocesso 1.2), alimentado por `useMembros`. Deixe `undefined` no
    * espaço PESSOAL — mesma razão de `setoresDisponiveis`.
    */
   membrosDisponiveis?: MembroDoEspaco[];
+  /** Irmãos de `setoresPending`/`setoresErro`, para a consulta de membros. */
+  membrosPending?: boolean;
+  membrosErro?: boolean;
 };
 
 type Erros = Partial<Record<'nome' | 'valor_alvo', string>>;
@@ -54,7 +92,11 @@ export function AddMetaDialog({
   registroEmEdicao = null,
   onExcluir,
   setoresDisponiveis,
+  setoresPending = false,
+  setoresErro = false,
   membrosDisponiveis,
+  membrosPending = false,
+  membrosErro = false,
 }: AddMetaDialogProps) {
   const formId = useId();
   const editando = registroEmEdicao !== null;
@@ -181,46 +223,103 @@ export function AddMetaDialog({
           <div className="grid grid-cols-2 gap-4">
             {setoresDisponiveis ? (
               <div className="flex flex-col gap-1.5">
-                <label htmlFor={`${formId}-setor`} className="text-sm font-medium text-text-secondary">
-                  Centro de custo
-                </label>
-                <select
-                  id={`${formId}-setor`}
-                  value={setorId}
-                  onChange={(e) => setSetorId(e.target.value)}
-                  className={CLASSE_SELECT}
-                >
-                  {/* Nulo NÃO significa "toda a empresa vê" (dívida 18, RLS da
-                      0038 recorta por escopo) — por isso o rótulo é neutro,
-                      não "Empresa inteira". */}
-                  <option value="">Sem centro definido</option>
-                  {setoresDisponiveis.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.nome}
-                    </option>
-                  ))}
-                </select>
+                {editando ? (
+                  // Somente-leitura em edição — mesmo padrão de
+                  // `AddOrcamentoDialog`. Um `<select>` controlado que
+                  // pré-preenche com um id ausente da lista (query em voo,
+                  // com erro, ou setor removido do cadastro) cai em
+                  // `selectedIndex = -1` e mostra EM BRANCO uma meta que TEM
+                  // centro (Important 1 da revisão da rodada 1). O texto
+                  // estático nunca tem esse problema: ou sabe o nome, ou diz
+                  // por que ainda não sabe.
+                  <>
+                    <span className="text-sm font-medium text-text-secondary">Centro de custo</span>
+                    <div className="flex h-11 items-center rounded-control border border-border-glass bg-surface px-3.5 text-text-primary">
+                      <span className="font-medium">
+                        {nomeCentro(setorId || null, setoresDisponiveis, setoresPending, setoresErro)}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <label htmlFor={`${formId}-setor`} className="text-sm font-medium text-text-secondary">
+                      Centro de custo
+                    </label>
+                    <select
+                      id={`${formId}-setor`}
+                      value={setorId}
+                      onChange={(e) => setSetorId(e.target.value)}
+                      disabled={setoresPending || setoresErro}
+                      className={CLASSE_SELECT_VIDRO}
+                    >
+                      {setoresPending ? (
+                        <option value="">Carregando centros…</option>
+                      ) : setoresErro ? (
+                        <option value="">Não foi possível carregar os centros</option>
+                      ) : (
+                        <>
+                          {/* Nulo NÃO significa "toda a empresa vê" (dívida
+                              18, RLS da 0038 recorta por escopo) — por isso o
+                              rótulo é neutro, não "Empresa inteira". */}
+                          <option value="">Sem centro definido</option>
+                          {setoresDisponiveis.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.nome}
+                            </option>
+                          ))}
+                        </>
+                      )}
+                    </select>
+                  </>
+                )}
               </div>
             ) : null}
 
             {membrosDisponiveis ? (
               <div className="flex flex-col gap-1.5">
-                <label htmlFor={`${formId}-responsavel`} className="text-sm font-medium text-text-secondary">
-                  Responsável
-                </label>
-                <select
-                  id={`${formId}-responsavel`}
-                  value={responsavelId}
-                  onChange={(e) => setResponsavelId(e.target.value)}
-                  className={CLASSE_SELECT}
-                >
-                  <option value="">Sem responsável definido</option>
-                  {membrosDisponiveis.map((m) => (
-                    <option key={m.usuario_id} value={m.usuario_id}>
-                      {m.nome ?? 'Sem nome'}
-                    </option>
-                  ))}
-                </select>
+                {editando ? (
+                  <>
+                    <span className="text-sm font-medium text-text-secondary">Responsável</span>
+                    <div className="flex h-11 items-center rounded-control border border-border-glass bg-surface px-3.5 text-text-primary">
+                      <span className="font-medium">
+                        {nomeResponsavel(responsavelId || null, membrosDisponiveis, membrosPending, membrosErro)}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <label htmlFor={`${formId}-responsavel`} className="text-sm font-medium text-text-secondary">
+                      Responsável
+                    </label>
+                    <select
+                      id={`${formId}-responsavel`}
+                      value={responsavelId}
+                      onChange={(e) => setResponsavelId(e.target.value)}
+                      disabled={membrosPending || membrosErro}
+                      className={CLASSE_SELECT_VIDRO}
+                    >
+                      {membrosPending ? (
+                        <option value="">Carregando responsáveis…</option>
+                      ) : membrosErro ? (
+                        <option value="">Não foi possível carregar os responsáveis</option>
+                      ) : (
+                        <>
+                          <option value="">Sem responsável definido</option>
+                          {/* Só membros ATIVOS — oferecer um funcionário
+                              desligado como responsável é ruído previsível
+                              (Minor 6 da revisão da rodada 1). */}
+                          {membrosDisponiveis
+                            .filter((m) => m.ativo)
+                            .map((m) => (
+                              <option key={m.usuario_id} value={m.usuario_id}>
+                                {m.nome ?? 'Sem nome'}
+                              </option>
+                            ))}
+                        </>
+                      )}
+                    </select>
+                  </>
+                )}
               </div>
             ) : null}
           </div>
