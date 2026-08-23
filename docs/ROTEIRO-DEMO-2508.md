@@ -62,16 +62,18 @@ da seção 3 promete.
    | Material de escritório | R$ 95,00 | Administrativo | este mês |
 
    Os dois de "mês passado" são opcionais — servem só se alguém quiser
-   abrir a aba Análises informalmente depois (fora do tour oficial, ver
-   seção 2). Painel e DRE não precisam deles.
+   abrir Análises informalmente depois (que NÃO é aba do Volt Empresa — ver
+   a decisão do controlador na seção 2). Painel, DRE e Lançamentos não
+   precisam deles — nenhuma tela do tour mostra "mês passado".
 
 3. **Confirme, ANTES da demo, que os lançamentos DESTE MÊS** (os três
-   últimos da tabela) **aparecem em Painel e em DRE.** ⚠️ **Important 2 da
-   revisão:** as duas telas são fixas no mês corrente
+   últimos da tabela) **aparecem em Painel, DRE e Lançamentos.** ⚠️
+   **Important 2 da revisão:** as três telas são fixas no mês corrente
    (`periodoDoMesCorrente`, sem seletor — `DrePage.tsx:80-81`,
-   `PainelPage.tsx:73-75`) — os dois lançamentos de "mês passado" **nunca**
-   vão aparecer nelas, e isso é o comportamento CORRETO da tela, não um
-   defeito a investigar na véspera. Se algum dos três de "este mês" não
+   `PainelPage.tsx:73-75`, e `LancamentosPage.tsx:81-84` filtra `doMes` do
+   mesmo jeito) — os dois lançamentos de "mês passado" **nunca** vão
+   aparecer em NENHUMA delas, e isso é o comportamento CORRETO da tela, não
+   um defeito a investigar na véspera. Se algum dos três de "este mês" não
    aparecer, aí sim o problema está aqui.
 
 ### ⚠️ Uma TERCEIRA coisa medida, além das duas que o brief já cobrava
@@ -103,9 +105,10 @@ demonstrar ao vivo com dado real"**, na mesma família da "A receber".
 Não é sobre a tela ainda. É sobre o que o mapa já mostrou:
 
 > *"O mapa que vocês nos passaram tem 17 setores. Hoje o Volt cobre 4 deles
-> de verdade: o 12 — Financeiro — na leitura: caixa, apuração e conferência
-> manual. O ciclo de contas a pagar e receber ainda depende de um passo de
-> faturamento que está no roadmap. O 2 — Controladoria — em boa parte; o 1 —
+> de verdade: o 12 — Financeiro — na leitura: caixa e conferência manual,
+> com apuração pela DRE (`2.3`). O ciclo de contas a pagar e receber ainda
+> depende de um passo de faturamento que está no roadmap. O 2 —
+> Controladoria — em boa parte; o 1 —
 > Direção e estratégia — parcialmente; e o 14 — Pessoas — no cadastro e
 > cargo. Comercial, Vendas, Contratos, Operações, Suporte, Renovação e CS, e
 > o Fiscal ainda não têm nada aqui — não é uma lacuna que escondemos, é o
@@ -234,10 +237,14 @@ trabalho.
     no Painel de empresa dela.
 
 5. **Navegue para Lançamentos na janela da pessoa nova, e mostre lado a
-   lado:** na sua janela (admin), a aba Lançamentos tem os 5 itens da
-   Etapa 0. Na janela da pessoa nova, a MESMA aba está vazia — os
-   lançamentos do admin não aparecem, porque nasceram sem setor e ela só
-   enxerga o setor dela.
+   lado:** na sua janela (admin), a aba Lançamentos tem os lançamentos
+   deste mês da Etapa 0. ⚠️ **Achado ao reconciliar a contagem (rodada 2):**
+   `LancamentosPage.tsx:81-84` filtra `doMes` pelo MESMO mês corrente que
+   Painel/DRE usam — os dois lançamentos de "mês passado" da Etapa 0 nunca
+   aparecem aqui também, então o "lado a lado" é sobre os lançamentos
+   DESTE mês, não os 5. Na janela da pessoa nova, a MESMA aba está vazia —
+   os lançamentos do admin não aparecem, porque nasceram sem setor e ela
+   só enxerga o setor dela.
 
 6. **A frase para dizer:** *"O que vocês acabaram de ver não é uma tela que
    escondemos manualmente — é o banco de dados recusando a leitura para
@@ -294,9 +301,13 @@ botão, e prometer isso ao vivo é o erro que este roteiro existe para evitar.
 - [ ] **Pré-requisito (Important 6):** confirmado que o espaço já tem
       pelo menos um setor ANTES de lançar qualquer coisa. (`padaria do
       jhonne`: já tem "carros" desde 23/08 — item satisfeito.)
-- [ ] Etapa 0 feita: pelo menos 5 lançamentos (3 deste mês bastam).
-- [ ] Confirmado que os lançamentos DESTE MÊS aparecem em Painel e DRE — os
-      de "mês passado", se lançados, não vão aparecer, e está certo.
+- [ ] Etapa 0 feita: os 5 lançamentos da tabela. Os 2 de "mês passado" não
+      aparecem em NENHUMA tela do tour (Painel, DRE e Lançamentos são todos
+      fixos no mês corrente — `LancamentosPage.tsx:81-84` inclusive); são
+      reserva para fora do tour, não os confira em tela nenhuma.
+- [ ] Confirmado que os lançamentos DESTE MÊS aparecem em Painel, DRE e
+      Lançamentos — os de "mês passado" não vão aparecer em lugar nenhum,
+      e está certo.
 - [ ] Uma janela anônima pronta para os Passos 4/4b da seção 3 (login +
       troca de senha obrigatória).
 - [ ] Decorada a frase da seção 4 (A pagar/A receber, `12.1`/`12.2`/`12.3`)

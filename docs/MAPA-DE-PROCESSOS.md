@@ -115,8 +115,9 @@ existe, e `12.4` é declaradamente reduzida (`ConferenciaPage.tsx`: baixa
 manual, sem comparar contra extrato). **Só `12.5` (fluxo de caixa) roda de
 verdade** — e mesmo ele com os cartões "a pagar"/"a receber" zerados no
 Painel. A frase certa, e a que `docs/ROTEIRO-DEMO-2508.md` usa: "o 12 na
-leitura: caixa, apuração e conferência manual — o ciclo de contas a pagar e
-receber ainda depende de um passo de faturamento que está no roadmap."
+leitura: caixa e conferência manual, com apuração pela DRE (`2.3`) — o
+ciclo de contas a pagar e receber ainda depende de um passo de faturamento
+que está no roadmap."
 
 ---
 
