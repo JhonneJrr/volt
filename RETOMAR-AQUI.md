@@ -1,11 +1,40 @@
 # RETOMAR AQUI
 
-**Leia `docs/ROADMAP-EMPRESA.md`.** Ele governa a trilha de empresa: estado
+**Leia `docs/ROADMAP-EMPRESA.md`** — ele governa a trilha de empresa: estado
 medido, ordem de trabalho, regras de como trabalhar e as armadilhas.
 
-Estado em **2026-08-22, 17h**. Branch **`worktree-empresa-2a`**, HEAD após a onda
-de correção da revisão ampla. `origin/master` em `3c23293` — a branch está **~25
-commits à frente**, e o master **não divergiu**. Meta: **25/08**.
+**E leia `docs/MAPA-DE-PROCESSOS.md`** — a fonte de domínio das abas: 17
+setores e ~110 microprocessos da Torres Consultoria, que o dono mandou usar
+no desenvolvimento das abas e no resto do projeto (22/08).
+
+Estado em **2026-08-22, 21h30**. Branch **`worktree-empresa-2a`**.
+**A HIERARQUIA FOI PUBLICADA.** `origin/master` em **`85424ef`** (era `3c23293`),
+fast-forward de 31 commits. Meta: **25/08**.
+
+Publicação feita na ordem invertida que este arquivo mandava, e provada:
+
+- Portão completo VERDE, rodado por projeto: `lint` 0 erro · `build` ok ·
+  `unit` **515** · `visual-empresa` **67** · `visual` **179 passed + 2 skipped**
+  (= 181). Bate exatamente com a medição por `--list`. **0 failed, 0 flaky.**
+- Migrations **0035 e 0036 APLICADAS** em produção, cada uma em transação
+  única, provadas por `to_regprocedure` DEPOIS do commit. `membros_do_espaco`
+  sobreviveu ao drop+create — o app pessoal não ficou sem ela.
+- Smoke pelo PostgREST: as 3 RPCs respondem **42501** (existem e são
+  alcançáveis), nenhuma `PGRST202`.
+- Só então o `git push origin HEAD:master`.
+
+⚠️ **Armadilha nova, medida:** `PGRST202` NÃO significa só "função ausente" —
+significa também **assinatura que não bate**. Meu primeiro smoke chutou
+`p_membro` e acusou falsamente 2 RPCs invisíveis. O parâmetro real é
+**`p_usuario`** (o app já usava certo, em `espacos.ts:64` e `:111`). Antes de
+culpar o cache do PostgREST, confira a assinatura com
+`pg_get_function_identity_arguments`.
+
+**Ferramenta que funcionou** (o item (d) estava incompleto): o host direto
+`db.<ref>.supabase.co` **não resolve mais**. O caminho é o pooler em session
+mode: `aws-1-sa-east-1.pooler.supabase.com:5432`, usuário `postgres.<ref>` —
+note **`aws-1`**, não `aws-0`. E `NODE_PATH` **não funciona com ESM**: ponha o
+script ao lado do `node_modules` que tem o `pg`.
 
 ---
 

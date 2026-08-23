@@ -12,6 +12,23 @@
 
 ---
 
+## 📐 A fonte de domínio: `docs/MAPA-DE-PROCESSOS.md`
+
+Os 4 diagramas da Torres Consultoria (`~/Desktop/processos`) decompõem **17
+setores em ~110 microprocessos**, com numeração `setor.microprocesso` que o
+próprio diagrama chama de *chave de rastreabilidade entre processo, requisito,
+módulo do ERP e caso de teste*.
+
+**Instrução do dono (22/08): usar no desenvolvimento das abas e em todo o
+resto do projeto.** Antes de construir qualquer aba, leia a linha dela na
+tabela do mapa — ela dá o vocabulário do cliente e a "saída principal" que a
+tela precisa entregar. Cite a numeração no docblock e no nome do teste.
+
+A fase 2B que acabou não foi desvio: `3.1` matriz de alçadas, `3.5` controle de
+acessos e `14.2` cadastro e cargo são exatamente o que ela entregou.
+
+---
+
 # PARTE 1 — COMO EU TRABALHO
 
 Cada regra saiu de um erro **medido**, não de teoria. A causa está junto porque

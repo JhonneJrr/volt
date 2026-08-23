@@ -8,6 +8,11 @@
 2. **O dono escolhe a próxima fase a cada fase.** Não emende uma na outra sozinho.
 3. **Commits vão direto no `master`**, sem branch — é a convenção do projeto, já
    consentida. A Vercel faz auto-deploy de `origin/master`, então todo push publica.
+4. **Trabalho no Volt Empresa: leia `docs/MAPA-DE-PROCESSOS.md` antes de
+   construir qualquer aba.** São os 17 setores / ~110 microprocessos da Torres
+   Consultoria, que o dono mandou usar no resto do projeto (22/08). Cada aba
+   atende microprocessos nomeados; use o vocabulário deles nos rótulos e cite a
+   numeração (`12.4`) no docblock e no nome do teste.
 
 ## Teto deste arquivo: 280 linhas
 
