@@ -34,3 +34,36 @@ test('A pagar lista so saida pendente, e o total confere', async ({ page }) => {
   await expect(page.getByText('Fornecedor B')).toBeVisible();
   await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 200,00');
 });
+
+test('A receber lista so entrada pendente, e o total confere', async ({ page }) => {
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    // Filtro-aware nas DUAS dimensões que distinguem esta aba da "A pagar":
+    // `efetivada=eq.false` (pendente) e `tipo=eq.entrada` (achado da revisão
+    // da Task 3 — sem checar `tipo` aqui, a prova por mutação do `tipo` não
+    // alcançaria este teste, mesma lógica de `aplicarFiltroTransacoes`,
+    // `lib/filtroTransacoes.ts`).
+    const url = new URL(route.request().url());
+    const efetivadaOk = url.searchParams.get('efetivada') === 'eq.false';
+    const tipoOk = url.searchParams.get('tipo') === 'eq.entrada';
+    if (!efetivadaOk || !tipoOk) {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: '3', tipo: 'entrada', efetivada: false, valor: 275.9, descricao: 'Cliente A', data: '2026-09-03', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+        { id: '4', tipo: 'entrada', efetivada: false, valor: 124.15, descricao: 'Cliente B', data: '2026-09-08', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+      ]),
+    });
+  });
+
+  await page.goto(`${BASE}/__preview/empresa-receber`);
+
+  // Ancora positiva ANTES de qualquer toHaveCount(0):
+  // sem ela, uma pagina em branco passaria no teste.
+  await expect(page.getByText('Cliente A')).toBeVisible();
+  await expect(page.getByText('Cliente B')).toBeVisible();
+  await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 400,05');
+});
