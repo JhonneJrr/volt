@@ -1,4 +1,5 @@
-import type { Categoria, Transacao } from '../types';
+import type { Categoria, Transacao, UUID } from '../types';
+import type { Setor } from './services/hierarquia';
 
 /**
  * Uma linha da DRE gerencial (microprocesso `2.3`, apuração da DRE gerencial —
@@ -60,6 +61,26 @@ export function nomeDaCategoria(
   if (categoriaId === null) return 'Sem categoria';
   if (categoriasPending) return 'Carregando…';
   return categorias?.find((c) => c.id === categoriaId)?.nome ?? 'Categoria removida';
+}
+
+/**
+ * Nome de exibição de um CENTRO DE CUSTO (migration 0037, microprocesso 2.6)
+ * — mesmo raciocínio de `nomeDaCategoria`, logo acima: `null` é a escolha
+ * DELIBERADA "Empresa inteira", diferente de um setor que sumiu do cadastro
+ * ("Centro removido"). Usada pelo comparativo `OrcadoXRealizado` (a lista vem
+ * de uma query, com `setoresPending`) e pelo `AddOrcamentoDialog` em edição
+ * (a lista já chegou pronta via prop, então `setoresPending` é sempre
+ * `false` ali) — fonte única para não divergir a mesma string literal
+ * ("Centro removido") em dois arquivos.
+ */
+export function nomeDoCentro(
+  setorId: UUID | null,
+  setores: Setor[] | undefined,
+  setoresPending: boolean,
+): string {
+  if (setorId === null) return 'Empresa inteira';
+  if (setoresPending) return 'Carregando…';
+  return setores?.find((s) => s.id === setorId)?.nome ?? 'Centro removido';
 }
 
 /** Receita, despesa e saldo totais do conjunto de transações — o cabeçalho da DRE. */

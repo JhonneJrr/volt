@@ -2,25 +2,11 @@ import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button, GlassCard, cn } from '../../../components/ui';
 import { formatBRL } from '../../../lib/format';
-import { agregarPorCategoria, nomeDaCategoria } from '../../../lib/agregacao';
+import { agregarPorCategoria, nomeDaCategoria, nomeDoCentro } from '../../../lib/agregacao';
 import { useCriarOrcamento, useOrcamentos, useSetores } from '../../../lib/hooks';
-import type { Setor } from '../../../lib/services/hierarquia';
 import type { Categoria, Transacao, UUID } from '../../../types';
 import { AddOrcamentoDialog } from '../../gastos/components/AddOrcamentoDialog';
 import type { OrcamentoFormValue } from '../../gastos/components/AddOrcamentoDialog';
-
-/**
- * Nome de exibição do CENTRO de uma linha do comparativo — mesmo raciocínio de
- * `nomeDaCategoria` (`lib/agregacao.ts`): `null` é a escolha deliberada
- * "Empresa inteira" (microprocesso 2.6), diferente de um setor que sumiu do
- * cadastro (`setoresPending` evita escrever "Centro removido" sobre um setor
- * que só ainda não chegou).
- */
-function nomeDoCentro(setorId: UUID | null, setores: Setor[] | undefined, setoresPending: boolean): string {
-  if (setorId === null) return 'Empresa inteira';
-  if (setoresPending) return 'Carregando…';
-  return setores?.find((s) => s.id === setorId)?.nome ?? 'Centro removido';
-}
 
 /**
  * Orçado × realizado por centro de custo (microprocesso `2.6`, ver
@@ -40,6 +26,7 @@ export function OrcadoXRealizado({
   itensError,
   categorias,
   categoriasPending,
+  categoriasError,
   mesReferencia,
   mesLabel,
 }: {
@@ -50,6 +37,7 @@ export function OrcadoXRealizado({
   itensError: boolean;
   categorias: Categoria[] | undefined;
   categoriasPending: boolean;
+  categoriasError: boolean;
   /** `YYYY-MM` do mês em foco — mesmo formato de `orcamentos.mes_referencia`. */
   mesReferencia: string;
   mesLabel: string;
@@ -61,6 +49,15 @@ export function OrcadoXRealizado({
 
   const isPending = itensPending || setoresQuery.isPending || orcamentosQuery.isPending;
   const isError = itensError || setoresQuery.isError || orcamentosQuery.isError;
+
+  // "Definir orçamento" abre o AddOrcamentoDialog com `categoriasDeDespesa`
+  // (abaixo) — que fica `[]` enquanto `categorias` está em voo OU falhou.
+  // `[]` categorias faz o diálogo achar que "todas já têm orçamento" e
+  // escrever isso na tela (`AddOrcamentoDialog.tsx`, ramo `semCategorias`) —
+  // um fato FALSO, não um estado vazio genuíno. O botão trava até os quatro
+  // dados que o diálogo consome (itens/setores/orçamentos/categorias)
+  // resolverem sem erro (achado Important 2 da revisão).
+  const botaoDesabilitado = isPending || isError || categoriasPending || categoriasError;
 
   const linhas = useMemo(() => {
     const orcamentos = orcamentosQuery.data ?? [];
@@ -115,7 +112,12 @@ export function OrcadoXRealizado({
           <h2 className="text-lg font-semibold text-text-primary">Orçamento por centro de custo</h2>
           <p className="text-sm text-text-secondary">Orçado × realizado em {mesLabel}.</p>
         </div>
-        <Button variant="secondary" size="sm" onClick={() => setDialogAberto(true)}>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={botaoDesabilitado}
+          onClick={() => setDialogAberto(true)}
+        >
           <Plus size={16} strokeWidth={2.5} aria-hidden />
           Definir orçamento
         </Button>
@@ -151,7 +153,13 @@ export function OrcadoXRealizado({
           </thead>
           <tbody>
             {linhas.map((l) => {
-              const estourado = l.realizado > l.orcado;
+              // Comparação em CENTAVOS INTEIROS (não `l.realizado > l.orcado`
+              // direto): `realizado` sai de `agregarPorCategoria` já dividido
+              // por 100, e um realizado matematicamente IGUAL ao orçado pode
+              // acender "estourado" por erro de ponto flutuante de 1e-13
+              // (achado Minor 7 da revisão). Mesma disciplina de
+              // `emCentavos` em `lib/agregacao.ts`.
+              const estourado = Math.round(l.realizado * 100) > Math.round(l.orcado * 100);
               const percentual = l.orcado > 0 ? Math.min(l.realizado / l.orcado, 1) : 0;
               return (
                 <tr key={l.id} className="border-b border-border-glass last:border-0">

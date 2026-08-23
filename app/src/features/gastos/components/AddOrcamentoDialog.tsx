@@ -5,6 +5,7 @@ import type { Setor } from '../../../lib/services/hierarquia';
 import { Dialog } from './Dialog';
 import { BotaoDestrutivo } from './ConfirmDialog';
 import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
+import { nomeDoCentro } from '../../../lib/agregacao';
 
 /** Mesmo vidro do `<select>` de `DialogoCriarFuncionario` — não há Select no design system. */
 const CLASSE_SELECT = cn(
@@ -20,10 +21,17 @@ export type OrcamentoFormValue = {
   limite: number;
   /**
    * Centro de custo escolhido (migration 0037, microprocesso 2.1). `null` =
-   * "Empresa inteira" — ou espaço pessoal, onde o seletor nem aparece
-   * (`setoresDisponiveis` ausente).
+   * "Empresa inteira". **Opcional** — e omitido de propósito quando
+   * `setoresDisponiveis` está ausente (espaço PESSOAL): a migration 0037
+   * está commitada mas NÃO aplicada em produção, então mandar `setor_id`
+   * (mesmo `null`) no insert do app pessoal faz o PostgREST responder
+   * `PGRST204` ("coluna não existe no cache do schema") — a criação de
+   * orçamento morre em silêncio (achado CRÍTICO da revisão da Task 9: o
+   * `onError` do `crud.ts` só desfaz o otimista, sem toast). Este campo só
+   * pode existir no payload quando o CHAMADOR sabe que o espaço é de
+   * empresa — nunca "sempre presente, às vezes `null`".
    */
-  setor_id: string | null;
+  setor_id?: string | null;
 };
 
 export type AddOrcamentoDialogProps = {
@@ -102,7 +110,16 @@ export function AddOrcamentoDialog({
       return;
     }
 
-    onSalvar({ categoria_id: categoriaId, limite: limiteNum, setor_id: setorId || null });
+    // `setor_id` só entra no payload quando o seletor existe de verdade
+    // (espaço de empresa). No espaço pessoal (`setoresDisponiveis`
+    // ausente), a CHAVE nem aparece no objeto — não é o mesmo que mandar
+    // `setor_id: null` (achado CRÍTICO da revisão: a chave presente já
+    // quebra o insert antes da migration 0037 ser aplicada).
+    onSalvar({
+      categoria_id: categoriaId,
+      limite: limiteNum,
+      ...(setoresDisponiveis ? { setor_id: setorId || null } : {}),
+    });
   }
 
   const podeSalvar = editando || !semCategorias;
@@ -177,34 +194,38 @@ export function AddOrcamentoDialog({
 
           {setoresDisponiveis ? (
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${formId}-setor`} className="text-sm font-medium text-text-secondary">
-                Centro de custo
-              </label>
               {editando ? (
-                <div
-                  id={`${formId}-setor`}
-                  className="flex h-11 items-center rounded-control border border-border-glass bg-surface px-3.5 text-text-primary"
-                >
-                  <span className="font-medium">
-                    {setorId === ''
-                      ? 'Empresa inteira'
-                      : (setoresDisponiveis.find((s) => s.id === setorId)?.nome ?? 'Centro removido')}
-                  </span>
-                </div>
+                // `<div>` não é rotulável — `<label htmlFor>` apontando pra
+                // ele não associa nada pro leitor de tela (achado Minor 5 da
+                // revisão). Mesmo padrão do rótulo fixo da Categoria acima:
+                // um `<span>` de texto, sem `htmlFor`.
+                <>
+                  <span className="text-sm font-medium text-text-secondary">Centro de custo</span>
+                  <div className="flex h-11 items-center rounded-control border border-border-glass bg-surface px-3.5 text-text-primary">
+                    <span className="font-medium">
+                      {nomeDoCentro(setorId === '' ? null : setorId, setoresDisponiveis, false)}
+                    </span>
+                  </div>
+                </>
               ) : (
-                <select
-                  id={`${formId}-setor`}
-                  value={setorId}
-                  onChange={(e) => setSetorId(e.target.value)}
-                  className={CLASSE_SELECT}
-                >
-                  <option value="">Empresa inteira</option>
-                  {setoresDisponiveis.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.nome}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <label htmlFor={`${formId}-setor`} className="text-sm font-medium text-text-secondary">
+                    Centro de custo
+                  </label>
+                  <select
+                    id={`${formId}-setor`}
+                    value={setorId}
+                    onChange={(e) => setSetorId(e.target.value)}
+                    className={CLASSE_SELECT}
+                  >
+                    <option value="">Empresa inteira</option>
+                    {setoresDisponiveis.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nome}
+                      </option>
+                    ))}
+                  </select>
+                </>
               )}
             </div>
           ) : null}
