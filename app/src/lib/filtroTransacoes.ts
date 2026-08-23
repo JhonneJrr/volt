@@ -1,0 +1,41 @@
+import type { DataISO, TipoTransacao, UUID } from '../types';
+
+/** Filtros usados pela aba Gastos (categoria/período), pela Carteira (conta/tipo) e pelas vistas de empresa (efetivada/setor). */
+export interface FiltroTransacoes {
+  contaId?: UUID;
+  categoriaId?: UUID;
+  tipo?: TipoTransacao;
+  dataInicio?: DataISO;
+  dataFim?: DataISO;
+  /** `false` = pendente (A pagar / A receber / Conferência). Ausente = não filtra. */
+  efetivada?: boolean;
+  /** `null` filtra por setor NULO (`is`), não por igualdade. Ausente = não filtra. */
+  setorId?: UUID | null;
+}
+
+/** O mínimo do construtor de consulta que o filtro usa — permite provar sem banco. */
+export interface AlvoDeFiltro {
+  eq(coluna: string, valor: unknown): this;
+  is(coluna: string, valor: unknown): this;
+  gte(coluna: string, valor: unknown): this;
+  lte(coluna: string, valor: unknown): this;
+}
+
+/**
+ * Função pura: recebe o construtor e devolve ele com o filtro aplicado.
+ * `efetivada` usa `!== undefined` de propósito — `if (filtro.efetivada)` engoliria
+ * `false`, que é justamente o valor que A pagar e A receber precisam.
+ */
+export function aplicarFiltroTransacoes<T extends AlvoDeFiltro>(consulta: T, filtro: FiltroTransacoes): T {
+  let c = consulta;
+  if (filtro.contaId) c = c.eq('conta_id', filtro.contaId);
+  if (filtro.categoriaId) c = c.eq('categoria_id', filtro.categoriaId);
+  if (filtro.tipo) c = c.eq('tipo', filtro.tipo);
+  if (filtro.dataInicio) c = c.gte('data', filtro.dataInicio);
+  if (filtro.dataFim) c = c.lte('data', filtro.dataFim);
+  if (filtro.efetivada !== undefined) c = c.eq('efetivada', filtro.efetivada);
+  if (filtro.setorId !== undefined) {
+    c = filtro.setorId === null ? c.is('setor_id', null) : c.eq('setor_id', filtro.setorId);
+  }
+  return c;
+}
