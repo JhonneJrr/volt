@@ -162,3 +162,34 @@ test('DRE agrega por categoria e mostra os totais do período, sem misturar rece
   await expect(linhaSemCategoria).toContainText('R$ 0,00'); // receita da linha, não some com a de Vendas
   await expect(linhaSemCategoria).toContainText('R$ 50,00');
 });
+
+// Achado da revisão da Task 5 (Important): os 3 cartões do cabeçalho
+// desenhavam `resultado(itens ?? [])` incondicionalmente — durante um erro de
+// carga, "R$ 0,00" aparecia como se fosse o resultado real, indefinidamente.
+// Este teste é a rede: mocka a rota de transações FALHANDO e prova que o
+// cabeçalho nunca mostra "R$ 0,00" como valor resolvido nesse estado.
+test('DRE em erro de carga: o cabeçalho não mostra R$ 0,00 fabricado (Important da revisão)', async ({ page }) => {
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
+  });
+  await page.route('**/rest/v1/categorias*', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto(`${BASE}/__preview/empresa-dre`);
+
+  // Ancora positiva ANTES de qualquer asserção negativa: a tela reagiu ao
+  // erro (a mensagem da tabela apareceu), não ficou em branco/carregando.
+  await expect(page.getByText('Não consegui carregar agora. Recarregue a página.')).toBeVisible();
+
+  // Os 3 valores resolvidos (`data-testid`) não devem existir no DOM: o
+  // `data-testid` só é escrito no ramo "resolvido" de `CartaoTotal`.
+  await expect(page.getByTestId('dre-total-receita')).toHaveCount(0);
+  await expect(page.getByTestId('dre-total-despesa')).toHaveCount(0);
+  await expect(page.getByTestId('dre-total-saldo')).toHaveCount(0);
+
+  // E nenhum cartão do cabeçalho mostra "R$" (nem "R$ 0,00" fabricado, nem
+  // qualquer outro valor) — só a mensagem de erro.
+  await expect(page.getByText(/R\$/)).toHaveCount(0);
+  await expect(page.getByText('Não consegui carregar').first()).toBeVisible();
+});

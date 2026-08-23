@@ -22,14 +22,81 @@ function periodoDoMesCorrente(): { dataInicio: string; dataFim: string; rotulo: 
   };
 }
 
-/** Nome de exibição da categoria de uma linha da DRE — `null` vira "Sem categoria". */
-function nomeDaCategoria(categoriaId: string | null, categorias: Categoria[] | undefined): string {
+/**
+ * Nome de exibição da categoria de uma linha da DRE — `null` vira "Sem
+ * categoria". `categoriasPending` é o `isPending` de uma query SEPARADA
+ * (`useCategorias`, não `useTransacoes`): sem checá-lo, o `??` do fallback
+ * dispara enquanto a lista ainda está em voo e escreve "Categoria removida"
+ * sobre uma categoria que existe perfeitamente — só ainda não chegou.
+ */
+function nomeDaCategoria(
+  categoriaId: string | null,
+  categorias: Categoria[] | undefined,
+  categoriasPending: boolean,
+): string {
   if (categoriaId === null) return 'Sem categoria';
+  if (categoriasPending) return 'Carregando…';
   return categorias?.find((c) => c.id === categoriaId)?.nome ?? 'Categoria removida';
 }
 
 function ValorComSinal({ valor }: { valor: number }) {
   return <span className={cn('num', valor >= 0 ? 'text-positive' : 'text-negative')}>{formatBRL(valor)}</span>;
+}
+
+/**
+ * Um dos 3 cartões do cabeçalho (Receita/Despesa/Saldo). Gateado nos MESMOS
+ * `isPending`/`isError` que a tabela abaixo já usa. Antes, os três cartões
+ * desenhavam `resultado(itens ?? [])` incondicionalmente: durante a carga —
+ * e pior, durante um erro de carga — o cabeçalho mostrava "R$ 0,00" como se
+ * fosse o resultado real e resolvido, indefinidamente no caso de erro.
+ */
+function CartaoTotal({
+  label,
+  testId,
+  valor,
+  isPending,
+  isError,
+  corPorSinal = false,
+}: {
+  label: string;
+  testId: string;
+  valor: number;
+  isPending: boolean;
+  isError: boolean;
+  /** Cartão Saldo: borda e texto tingidos pelo sinal do valor, mas só quando resolvido. */
+  corPorSinal?: boolean;
+}) {
+  const resolvido = !isPending && !isError;
+  const positivo = valor >= 0;
+  return (
+    <GlassCard
+      className="flex flex-col gap-1.5 p-5"
+      style={
+        resolvido && corPorSinal
+          ? { borderColor: positivo ? 'var(--color-positive)' : 'var(--color-negative)' }
+          : undefined
+      }
+    >
+      <span className="text-sm font-medium text-text-secondary">{label}</span>
+      {isError ? (
+        <span className="text-sm text-negative">Não consegui carregar</span>
+      ) : isPending ? (
+        <span aria-hidden="true" className="num text-2xl font-bold text-text-muted">
+          —
+        </span>
+      ) : (
+        <span
+          data-testid={testId}
+          className={cn(
+            'num text-2xl font-bold',
+            corPorSinal ? (positivo ? 'text-positive' : 'text-negative') : 'text-text-primary',
+          )}
+        >
+          {formatBRL(valor)}
+        </span>
+      )}
+    </GlassCard>
+  );
 }
 
 /**
@@ -43,16 +110,19 @@ function ValorComSinal({ valor }: { valor: number }) {
 export function DrePage() {
   const { dataInicio, dataFim, rotulo } = useMemo(periodoDoMesCorrente, []);
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
-  const { data: categorias } = useCategorias();
+  const { data: categorias, isPending: categoriasPending } = useCategorias();
 
   const linhas = useMemo(() => {
     const brutas = agregarPorCategoria(itens ?? []);
     return [...brutas].sort((a, b) => {
       if (a.categoriaId === null) return 1;
       if (b.categoriaId === null) return -1;
-      return nomeDaCategoria(a.categoriaId, categorias).localeCompare(nomeDaCategoria(b.categoriaId, categorias), 'pt-BR');
+      return nomeDaCategoria(a.categoriaId, categorias, categoriasPending).localeCompare(
+        nomeDaCategoria(b.categoriaId, categorias, categoriasPending),
+        'pt-BR',
+      );
     });
-  }, [itens, categorias]);
+  }, [itens, categorias, categoriasPending]);
 
   const totais = useMemo(() => resultado(itens ?? []), [itens]);
 
@@ -64,30 +134,16 @@ export function DrePage() {
       </header>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <GlassCard className="flex flex-col gap-1.5 p-5">
-          <span className="text-sm font-medium text-text-secondary">Receita</span>
-          <span data-testid="dre-total-receita" className="num text-2xl font-bold text-text-primary">
-            {formatBRL(totais.receita)}
-          </span>
-        </GlassCard>
-        <GlassCard className="flex flex-col gap-1.5 p-5">
-          <span className="text-sm font-medium text-text-secondary">Despesa</span>
-          <span data-testid="dre-total-despesa" className="num text-2xl font-bold text-text-primary">
-            {formatBRL(totais.despesa)}
-          </span>
-        </GlassCard>
-        <GlassCard
-          className="flex flex-col gap-1.5 p-5"
-          style={{ borderColor: totais.saldo >= 0 ? 'var(--color-positive)' : 'var(--color-negative)' }}
-        >
-          <span className="text-sm font-medium text-text-secondary">Saldo</span>
-          <span
-            data-testid="dre-total-saldo"
-            className={cn('num text-2xl font-bold', totais.saldo >= 0 ? 'text-positive' : 'text-negative')}
-          >
-            {formatBRL(totais.saldo)}
-          </span>
-        </GlassCard>
+        <CartaoTotal label="Receita" testId="dre-total-receita" valor={totais.receita} isPending={isPending} isError={isError} />
+        <CartaoTotal label="Despesa" testId="dre-total-despesa" valor={totais.despesa} isPending={isPending} isError={isError} />
+        <CartaoTotal
+          label="Saldo"
+          testId="dre-total-saldo"
+          valor={totais.saldo}
+          isPending={isPending}
+          isError={isError}
+          corPorSinal
+        />
       </div>
 
       <GlassCard padding="none" className="overflow-x-auto">
@@ -122,7 +178,9 @@ export function DrePage() {
             <tbody>
               {linhas.map((l) => (
                 <tr key={l.categoriaId ?? '(sem-categoria)'} className="border-b border-border-glass last:border-0">
-                  <td className="px-5 py-3 text-text-primary">{nomeDaCategoria(l.categoriaId, categorias)}</td>
+                  <td className="px-5 py-3 text-text-primary">
+                    {nomeDaCategoria(l.categoriaId, categorias, categoriasPending)}
+                  </td>
                   <td className="px-5 py-3 text-right">
                     <span className="num text-text-primary">{formatBRL(l.receita)}</span>
                   </td>
