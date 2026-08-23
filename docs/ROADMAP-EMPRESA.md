@@ -169,8 +169,13 @@ Medido em **2026-08-21**. HEAD `8bc2bfb` em `origin/master`, no ar.
 `docs/superpowers/rel-fixwave.md:196-202`: `mare.spec.ts` (`:279` e `:305`),
 `fluxo-visual.spec.ts:159` e `ditado-voz.spec.ts:80`. Uma auditoria de 21/08
 viu também **`nota-fiscal.spec.ts:188`** falhar sob carga — ele mede intervalos
-de ~127/255/261 ms entre cliques, mesma família — **ainda não reconfirmado
-isolado**. Re-rode com `--workers=1` antes de reportar qualquer uma como falha.
+de ~127/255/261 ms entre cliques, mesma família. ✅ **RECONFIRMADO em 22/08
+23h50:** durante a fase das abas, uma corrida concorrente acusou 4 falhas em
+`mare.spec.ts` e `nota-fiscal.spec.ts`; a re-rodada isolada com `--workers=1`
+deu **27 passed / 2 skipped / 0 failed** nos 29 testes dos dois arquivos. É
+timing sob carga, não defeito — a pendência "ainda não reconfirmado isolado"
+está **fechada**. Re-rode com `--workers=1` antes de reportar qualquer uma como
+falha.
 
 ⚠️ Esta citação já esteve errada: ao parametrizar as portas em 21/08 eu inseri
 um bloco no topo do `playwright.config.ts` e empurrei o comentário de 5-7 para
