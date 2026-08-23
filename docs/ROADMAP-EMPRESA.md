@@ -582,6 +582,32 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     duas abas, não uma. O `docs/ROTEIRO-DEMO-2508.md` (Task 12) já trata as
     duas do mesmo jeito — não demonstrar com dado ao vivo.
 
+    **ADENDO DO CONTROLADOR — remedi e o alcance é maior em dois pontos.** O
+    achado acima está certo; estes dois fatos o reforçam e não estavam nele:
+
+    1. **São QUATRO caminhos de criação, não dois, e os quatro fixam `true`:**
+       `useGastosData.ts:126` (Lançamentos), `CompartilharPage.tsx:178`,
+       `useCarteiraData.ts:91` e `useConsultor.ts:295`. **E o banco concorda:**
+       `transacoes.efetivada` é `boolean not null default true`
+       (`0003_tables.sql:79`) — mesmo um cliente que omitisse o campo criaria
+       lançamento já liquidado. Não há brecha acidental por onde um `false`
+       possa nascer.
+    2. **O Painel também é atingido, e isso não estava registrado.**
+       `PainelPage.tsx:76-77` lê `useTransacoes({ tipo, efetivada: false })`
+       para os cartões "a pagar" e "a receber" — os dois vão mostrar **zero
+       permanentemente**, mesmo com a empresa cheia de lançamentos.
+
+    **Alcance total medido: 3 das 8 abas** (A pagar, A receber, Conferência)
+    **mais 2 cartões do Painel.** Metade das seis abas novas depende de um
+    estado que nada no produto sabe criar.
+
+    ➡️ **Isto reenquadra a pergunta da D13.** Não é "a aba A receber está oca";
+    é **"o eixo pendente × liquidado do produto não tem produtor"**. A saída
+    mais barata provavelmente é um checkbox "já foi pago/recebido?" no
+    formulário de Lançamentos — uma linha no `useGastosData.criarGasto` e um
+    campo na tela —, o que acenderia as três abas e os dois cartões de uma vez.
+    **Não implementei:** é escopo novo a dois dias da demo, e a decisão é dele.
+
 # PARTE 7 — PENDENTE DO DONO
 
 1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis
