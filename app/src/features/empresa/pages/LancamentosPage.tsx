@@ -48,6 +48,13 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
  * `DrePage`/`PainelPage`: mesma janela de tempo que as outras vistas de
  * empresa assumem por padrão).
  *
+ * `erro` (achado da revisão da Task 7): `useGastosData` antes coagia falha
+ * para array vazio, indistinguível de "mês genuinamente sem lançamento" —
+ * pior aqui do que na DRE, porque esta é a tela de CRIAÇÃO: quem vê "nenhum
+ * lançamento" depois de uma falha de rede tende a relançar um registro que
+ * já existe. Gateado como `CartaoTotal` (`DrePage.tsx`) e os tiles de
+ * `PainelPage.tsx`: mensagem de erro, nunca contagem fabricada.
+ *
  * Gramática visual: a mesma dos irmãos de mesa (`TitulosPage`,
  * `ConferenciaPage`, `DrePage`) — `h1` + subtítulo, `p-6 lg:p-8`, `GlassCard`
  * como boia. **Não** herda o Reservatório/a metáfora de água — essa é FLUXO,
@@ -56,7 +63,7 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
  * como veio da aba Gastos: linguagem herdada, não inventada aqui.
  */
 export function LancamentosPage() {
-  const { loading, categorias, contas, transacoes, adicionarGasto, editarGasto } = useGastosData();
+  const { loading, erro, categorias, contas, transacoes, adicionarGasto, editarGasto } = useGastosData();
 
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
@@ -111,6 +118,16 @@ export function LancamentosPage() {
         <div className="h-72 animate-pulse rounded-glass bg-surface" role="status" aria-live="polite">
           <span className="sr-only">Carregando lançamentos…</span>
         </div>
+      ) : erro ? (
+        // Nunca "0 lançamentos"/"nenhum lançamento" durante uma falha real — essa
+        // frase é indistinguível de mês vazio, e esta é a tela de CRIAÇÃO (ver o
+        // docblock acima). Mesma frase de erro que `ListaDeLancamentos.tsx` já usa
+        // nas outras vistas de empresa, para o vocabulário de falha ser um só.
+        <GlassCard padding="none">
+          <p role="alert" className="p-5 text-sm text-negative">
+            Não consegui carregar agora. Recarregue a página.
+          </p>
+        </GlassCard>
       ) : (
         <>
           <FiltrosGastos
