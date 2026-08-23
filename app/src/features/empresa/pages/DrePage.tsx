@@ -119,7 +119,7 @@ export function DrePage() {
         />
       </div>
 
-      <GlassCard padding="none" className="overflow-x-auto">
+      <GlassCard padding="none" className="overflow-x-auto" data-testid="dre-secao-tabela">
         {isError ? (
           <p role="alert" className="p-5 text-sm text-negative">
             Não consegui carregar agora. Recarregue a página.

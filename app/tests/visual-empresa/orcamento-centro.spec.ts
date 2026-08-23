@@ -236,7 +236,7 @@ test('Orçado x realizado em erro de carga: não fabrica R$ 0,00 (precedente vin
   const secao = page.getByTestId('orcado-realizado');
   // Âncora positiva ANTES de qualquer asserção negativa: a seção reagiu ao
   // erro (a mensagem apareceu), não ficou em branco/carregando pra sempre.
-  await expect(secao.getByText('Não consegui carregar agora. Recarregue a página.')).toBeVisible();
+  await expect(secao.getByText('Não consegui carregar o orçamento por centro de custo agora. Recarregue a página.')).toBeVisible();
 
   // Nem a tabela resolvida, nem "Nenhum orçamento definido" (que seria
   // indistinguível de um mês genuinamente vazio), nem nenhum "R$" fabricado.

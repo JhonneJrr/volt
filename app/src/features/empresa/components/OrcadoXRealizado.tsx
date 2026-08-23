@@ -125,7 +125,7 @@ export function OrcadoXRealizado({
 
       {isError ? (
         <p role="alert" className="p-5 text-sm text-negative">
-          Não consegui carregar agora. Recarregue a página.
+          Não consegui carregar o orçamento por centro de custo agora. Recarregue a página.
         </p>
       ) : isPending ? (
         <div className="h-24 animate-pulse" role="status" aria-live="polite">

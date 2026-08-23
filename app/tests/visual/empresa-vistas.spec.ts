@@ -180,7 +180,13 @@ test('DRE em erro de carga: o cabeçalho não mostra R$ 0,00 fabricado (Importan
 
   // Ancora positiva ANTES de qualquer asserção negativa: a tela reagiu ao
   // erro (a mensagem da tabela apareceu), não ficou em branco/carregando.
-  await expect(page.getByText('Não consegui carregar agora. Recarregue a página.')).toBeVisible();
+  // Escopado a `dre-secao-tabela` (achado da revisão da Task 9): desde que
+  // `OrcadoXRealizado` também renderiza dentro da DRE e mostra a MESMA frase
+  // quando falha, um locator page-wide vira ambíguo (2 elementos, strict
+  // mode). Este teste só quer saber da tabela da DRE em si.
+  await expect(
+    page.getByTestId('dre-secao-tabela').getByText('Não consegui carregar agora. Recarregue a página.'),
+  ).toBeVisible();
 
   // Os 3 valores resolvidos (`data-testid`) não devem existir no DOM: o
   // `data-testid` só é escrito no ramo "resolvido" de `CartaoTotal`.
