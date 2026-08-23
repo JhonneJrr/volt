@@ -23,16 +23,29 @@ import { RouteFallback } from './RouteFallback';
  */
 const ESPACO_PREVIEW = 'usuario-mock';
 
-export function PreviewShell({ children }: { children: ReactNode }) {
+export function PreviewShell({
+  children,
+  ehPessoal = true,
+}: {
+  children: ReactNode;
+  /**
+   * `false` para prever uma tela PESSOAL (como `MetasPage`) como veria um
+   * membro de empresa que trocou o espaço ativo pela `EspacosCard`
+   * (Ajustes) — a mesma `AppShell`, mas `useEspacoAtivo().ehPessoal` muda.
+   * Default `true`: preserva o comportamento de toda rota de preview
+   * existente, que nunca precisou disto até a Task 11 (Metas).
+   */
+  ehPessoal?: boolean;
+}) {
   const valor = useMemo<ValorEspacoAtivo>(
     () => ({
       espacoId: ESPACO_PREVIEW,
       // Preview não troca de espaço: não há seletor nem lista de espaços aqui.
       setEspacoId: () => {},
-      ehPessoal: true,
+      ehPessoal,
       usuarioId: ESPACO_PREVIEW,
     }),
-    [],
+    [ehPessoal],
   );
 
   return (

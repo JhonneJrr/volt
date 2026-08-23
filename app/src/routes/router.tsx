@@ -175,6 +175,18 @@ export const router = createBrowserRouter([
     ),
     errorElement: <RouteErro />,
   },
+  // Preview de DEV: a MESMA aba Metas, mas como um membro de empresa vê depois
+  // de trocar o espaço ativo (Task 11, microprocesso 1.2) — os campos de
+  // centro de custo/responsável só aparecem aqui, não em `previewMetas`.
+  {
+    path: paths.previewMetasEmpresa,
+    element: (
+      <PreviewShell ehPessoal={false}>
+        <MetasPage />
+      </PreviewShell>
+    ),
+    errorElement: <RouteErro />,
+  },
   // Preview de DEV: aba Investir com dados mock, na casca visual, sem auth/realtime.
   {
     path: paths.previewInvestir,

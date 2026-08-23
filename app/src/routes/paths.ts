@@ -45,6 +45,13 @@ export const paths = {
   previewCarteira: '/__preview/carteira',
   /** Rota temporária de DEV: preview da aba Metas com dados mock, sem auth/realtime. */
   previewMetas: '/__preview/metas',
+  /**
+   * Rota temporária de DEV: `MetasPage`, mesmo componente de `previewMetas`,
+   * mas com `ehPessoal: false` — como um membro de empresa vê a tela depois
+   * de trocar o espaço ativo (Task 11, migration 0038, microprocesso 1.2).
+   * Sem sessão/realtime, igual às outras `__preview`.
+   */
+  previewMetasEmpresa: '/__preview/metas-empresa',
   /** Rota temporária de DEV: preview da aba Investir com dados mock, sem auth/realtime. */
   previewInvestir: '/__preview/investir',
   /** Rota temporária de DEV: preview da aba Análises com dados mock, sem auth/realtime. */

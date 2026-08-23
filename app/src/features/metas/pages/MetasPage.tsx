@@ -1,3 +1,19 @@
+/**
+ * Metas — microprocesso `1.2` (definição de metas e budget, setor `1. Direção
+ * e estratégia`, ver `docs/MAPA-DE-PROCESSOS.md`). Saída principal esperada
+ * pelo mapa: "Metas e budget" — a meta em si (nome, valor-alvo, prazo) já
+ * entregava isso desde antes desta task; o que entra aqui é o vocabulário de
+ * empresa que faltava: CENTRO DE CUSTO e RESPONSÁVEL (migration 0038).
+ *
+ * A tela é a MESMA para espaço pessoal e de empresa — o usuário troca de
+ * espaço pela `EspacosCard` (Ajustes) e `useEspacoAtivo().ehPessoal` avisa
+ * qual é qual. Os campos de setor/responsável só existem no formulário
+ * quando `!ehPessoal`: no espaço pessoal não há setor nem colega para
+ * atribuir, e a migration 0038 ainda não está aplicada em produção (mandar a
+ * chave `setor_id`/`responsavel_id`, mesmo `null`, quebraria o insert do
+ * espaço pessoal com PGRST204 — mesmo achado CRÍTICO da Task 9 para
+ * `orcamentos`). Ver o comentário em `AddMetaDialog`/`useMetasData.ts`.
+ */
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, GlassCard, Icone } from '../../../components/ui';
@@ -14,6 +30,8 @@ import {
 import { nivelDeProporcao } from '../../../lib/fluxo';
 import { formatBRL, formatPercent, hojeLocalISO } from '../../../lib/format';
 import { metaEstaConcluida } from '../../../lib/metas';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { useMembros, useSetores } from '../../../lib/hooks';
 import type { Aporte, Meta } from '../../../types';
 import { useMetasData } from '../useMetasData';
 import { CardMeta } from '../components/CardMeta';
@@ -77,6 +95,15 @@ export function MetasPage() {
 
   const navegar = useNavigate();
   const [gotaAtiva, setGotaAtiva] = useState(false);
+
+  // Setor/responsável só existem no espaço de empresa. `useSetores`/
+  // `useMembros` recebem `null` no espaço pessoal — a query fica desabilitada
+  // (mesmo padrão de `useMembros`, ver o comentário lá) e nada é consultado.
+  const { espacoId, ehPessoal } = useEspacoAtivo();
+  const setoresQuery = useSetores(ehPessoal ? null : espacoId);
+  const membrosQuery = useMembros(ehPessoal ? null : espacoId);
+  const setoresDisponiveis = ehPessoal ? undefined : setoresQuery.data ?? [];
+  const membrosDisponiveis = ehPessoal ? undefined : membrosQuery.data ?? [];
 
   const [novaMetaAberta, setNovaMetaAberta] = useState(false);
   const [aporteMeta, setAporteMeta] = useState<Meta | null>(null);
@@ -305,6 +332,8 @@ export function MetasPage() {
           setMetaEmEdicao(null);
         }}
         registroEmEdicao={metaEmEdicao}
+        setoresDisponiveis={setoresDisponiveis}
+        membrosDisponiveis={membrosDisponiveis}
         onSalvar={(input) => {
           if (metaEmEdicao) editarMeta(metaEmEdicao.id, input);
           else criarMeta(input);

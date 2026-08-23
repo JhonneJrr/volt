@@ -2,7 +2,8 @@ import { useEffect, useId, useState } from 'react';
 import { Button, Input, InputMoeda, Icone, ICONES_META, nomeIconeInicial } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { CATEGORICAL_PALETTE } from '../../../components/charts';
-import type { Meta } from '../../../types';
+import type { Meta, MembroDoEspaco } from '../../../types';
+import type { Setor } from '../../../lib/services/hierarquia';
 import type { NovaMetaInput } from '../useMetasData';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
@@ -13,6 +14,14 @@ const ICONES = ICONES_META;
 
 const CORES = [...CATEGORICAL_PALETTE];
 
+/** Mesmo vidro do `<select>` de `AddOrcamentoDialog` — não há Select no design system. */
+const CLASSE_SELECT = cn(
+  'h-11 w-full rounded-control border border-border-glass bg-surface px-4 backdrop-blur-xl',
+  'text-text-primary transition-[border-color,box-shadow,background-color]',
+  'duration-[var(--duration-fast)] ease-glass',
+  'outline-none focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40',
+);
+
 export type AddMetaDialogProps = {
   open: boolean;
   onClose: () => void;
@@ -21,6 +30,19 @@ export type AddMetaDialogProps = {
   registroEmEdicao?: Meta | null;
   /** Aciona o fluxo de exclusão (com confirmação) — só no modo edição. */
   onExcluir?: () => void;
+  /**
+   * Setores do espaço, para o seletor de centro de custo (migration 0038,
+   * microprocesso 1.2). Deixe `undefined` no espaço PESSOAL — lá não há
+   * setor, e o seletor não deve aparecer (mesmo padrão de
+   * `AddOrcamentoDialog.setoresDisponiveis`).
+   */
+  setoresDisponiveis?: Setor[];
+  /**
+   * Membros do espaço, para o seletor de responsável (migration 0038,
+   * microprocesso 1.2), alimentado por `useMembros`. Deixe `undefined` no
+   * espaço PESSOAL — mesma razão de `setoresDisponiveis`.
+   */
+  membrosDisponiveis?: MembroDoEspaco[];
 };
 
 type Erros = Partial<Record<'nome' | 'valor_alvo', string>>;
@@ -31,6 +53,8 @@ export function AddMetaDialog({
   onSalvar,
   registroEmEdicao = null,
   onExcluir,
+  setoresDisponiveis,
+  membrosDisponiveis,
 }: AddMetaDialogProps) {
   const formId = useId();
   const editando = registroEmEdicao !== null;
@@ -39,6 +63,11 @@ export function AddMetaDialog({
   const [prazo, setPrazo] = useState('');
   const [icone, setIcone] = useState<string>(ICONES[0]);
   const [cor, setCor] = useState<string>(CORES[0]);
+  // '' é "sem centro definido" / "sem responsável definido" (opção vazia do
+  // <select>) — vira `null` no submit. Ver o comentário no JSX abaixo sobre
+  // por que NÃO se chama "Empresa inteira" (dívida 18).
+  const [setorId, setSetorId] = useState('');
+  const [responsavelId, setResponsavelId] = useState('');
   const [erros, setErros] = useState<Erros>({});
 
   useEffect(() => {
@@ -49,6 +78,8 @@ export function AddMetaDialog({
       setPrazo(registroEmEdicao.prazo ?? '');
       setIcone(nomeIconeInicial(registroEmEdicao.icone, ICONES[0]));
       setCor(registroEmEdicao.cor ?? CORES[0]);
+      setSetorId(registroEmEdicao.setor_id ?? '');
+      setResponsavelId(registroEmEdicao.responsavel_id ?? '');
       setErros({});
     } else {
       setNome('');
@@ -56,6 +87,8 @@ export function AddMetaDialog({
       setPrazo('');
       setIcone(ICONES[0]);
       setCor(CORES[0]);
+      setSetorId('');
+      setResponsavelId('');
       setErros({});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -74,12 +107,21 @@ export function AddMetaDialog({
       return;
     }
 
+    // `setor_id`/`responsavel_id` só entram no payload quando o seletor
+    // correspondente existe de verdade (espaço de empresa). No espaço
+    // pessoal (props ausentes), a CHAVE nem aparece no objeto — mesma
+    // defesa de `AddOrcamentoDialog` contra o CRÍTICO da Task 9: a
+    // migration 0038 está commitada mas NÃO aplicada em produção, então
+    // mandar a chave (mesmo `null`) no insert do app pessoal faria o
+    // PostgREST responder `PGRST204`.
     onSalvar({
       nome: nome.trim(),
       valor_alvo: valorNum,
       prazo: prazo || null,
       icone,
       cor,
+      ...(setoresDisponiveis ? { setor_id: setorId || null } : {}),
+      ...(membrosDisponiveis ? { responsavel_id: responsavelId || null } : {}),
     });
   }
 
@@ -134,6 +176,55 @@ export function AddMetaDialog({
             onChange={(e) => setPrazo(e.target.value)}
           />
         </div>
+
+        {setoresDisponiveis || membrosDisponiveis ? (
+          <div className="grid grid-cols-2 gap-4">
+            {setoresDisponiveis ? (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`${formId}-setor`} className="text-sm font-medium text-text-secondary">
+                  Centro de custo
+                </label>
+                <select
+                  id={`${formId}-setor`}
+                  value={setorId}
+                  onChange={(e) => setSetorId(e.target.value)}
+                  className={CLASSE_SELECT}
+                >
+                  {/* Nulo NÃO significa "toda a empresa vê" (dívida 18, RLS da
+                      0038 recorta por escopo) — por isso o rótulo é neutro,
+                      não "Empresa inteira". */}
+                  <option value="">Sem centro definido</option>
+                  {setoresDisponiveis.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            {membrosDisponiveis ? (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`${formId}-responsavel`} className="text-sm font-medium text-text-secondary">
+                  Responsável
+                </label>
+                <select
+                  id={`${formId}-responsavel`}
+                  value={responsavelId}
+                  onChange={(e) => setResponsavelId(e.target.value)}
+                  className={CLASSE_SELECT}
+                >
+                  <option value="">Sem responsável definido</option>
+                  {membrosDisponiveis.map((m) => (
+                    <option key={m.usuario_id} value={m.usuario_id}>
+                      {m.nome ?? 'Sem nome'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium text-text-secondary">Ícone</legend>
