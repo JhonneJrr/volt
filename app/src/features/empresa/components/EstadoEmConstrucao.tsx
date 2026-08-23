@@ -52,7 +52,11 @@ export function EstadoEmConstrucao({ titulo, oQueVira, microprocesso }: EstadoEm
 
         <ol className="flex w-full flex-col gap-3 text-left">
           {oQueVira.map((item, indice) => (
-            <li key={item} className="flex items-start gap-3">
+            // `indice`, não `item`: a lista é ESTÁTICA (vem sempre do mesmo
+            // array literal no chamador), mas o texto de dois itens pode colidir
+            // (ex.: duas ordens diferentes citando o mesmo microprocesso) -- `key={item}`
+            // quebraria a reconciliação nesse caso. Minor da revisão da Task 12.
+            <li key={indice} className="flex items-start gap-3">
               <span
                 aria-hidden
                 className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-strong"

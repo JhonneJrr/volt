@@ -76,3 +76,37 @@ test('no espaço de empresa, o indicador "Média de gasto mensal" soma exatament
   await expect(tileMedia).toHaveCount(1);
   await expect(tileMedia).toContainText('R$ 150,00');
 });
+
+// Minor da revisão da Task 12: o teste acima só olha o RENDER — `interceptarRest`
+// ignora query string, então um `if (escopo === ...)` que acrescentasse um
+// filtro no PEDIDO (não só no que a tela desenha) passaria pelo teste de cima
+// sem ser pego. Este fecha o outro lado: captura a URL de verdade que
+// `useTransacoes()` manda e prova que ela é a query GENÉRICA de sempre — só
+// `espaco_id` e ordenação, nenhum parâmetro de setor/escopo. Se algum dia
+// alguém acrescentar `setor_id=eq....` ao pedido desta tela, fica vermelho
+// aqui, mesmo que o número renderizado continue certo por coincidência.
+test('a query de transações desta tela não carrega parâmetro de setor/escopo — o recorte é só do RLS (2.4)', async ({
+  page,
+}) => {
+  let urlCapturada: string | null = null;
+  await page.route('**/rest/v1/transacoes*', (route) => {
+    urlCapturada = route.request().url();
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([transacao({ id: 't1', valor: 10, data: '2026-08-05' })]),
+    });
+  });
+  await interceptarRest(page, 'categorias', []);
+  await interceptarRest(page, 'metas', []);
+  await interceptarRest(page, 'aportes', []);
+
+  await page.goto('/__preview/analises-empresa');
+  await expect(page.getByRole('heading', { name: 'Análises' })).toBeVisible();
+
+  await expect.poll(() => urlCapturada).not.toBeNull();
+  const url = new URL(urlCapturada as unknown as string);
+  expect(url.searchParams.get('espaco_id')).toBe('eq.usuario-mock');
+  expect(url.searchParams.has('setor_id')).toBe(false);
+  expect(url.searchParams.has('escopo')).toBe(false);
+});

@@ -182,7 +182,7 @@ function EmptyState() {
 }
 
 export function AnalisesPage() {
-  const { loading, meses, categorias, totalGuardadoMetas, metasAtivas } = useAnalisesData();
+  const { loading, erro, meses, categorias, totalGuardadoMetas, metasAtivas } = useAnalisesData();
   const [janela, setJanela] = useState<Janela>(6);
 
   // Recorte da série para a janela em foco (últimos N meses disponíveis).
@@ -288,13 +288,25 @@ export function AnalisesPage() {
             Seu panorama financeiro — evolução, categorias e tendências.
           </p>
         </div>
-        {!loading && !semDados ? (
+        {!loading && !erro && !semDados ? (
           <SeletorPeriodo janela={janela} onJanela={setJanela} />
         ) : null}
       </header>
 
       {loading ? (
         <LoadingSkeleton />
+      ) : erro ? (
+        // Important 7 da revisao da Task 12 (Ruling 16): sem este ramo, uma
+        // query em erro chegava como `loading:false` + `meses.length===0` e
+        // caia no MESMO `EmptyState` de quem realmente nao tem dado --
+        // "nenhum registro" onde deveria dizer "nao consegui carregar".
+        // Mesma frase/gramatica que `LancamentosPage.tsx` ja usa (vocabulario
+        // de falha unico no app de empresa).
+        <GlassCard padding="none">
+          <p role="alert" className="p-5 text-sm text-negative">
+            Não consegui carregar agora. Recarregue a página.
+          </p>
+        </GlassCard>
       ) : semDados ? (
         <EmptyState />
       ) : (

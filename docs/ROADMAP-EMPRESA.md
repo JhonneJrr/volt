@@ -565,7 +565,8 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     demo (Task 12, 23/08).
 
     Já estava registrado que "A receber" não tem produtor porque `Lançamentos`
-    só cria `tipo: 'saida'` (`useGastosData.ts:65`). Medindo mais fundo: a
+    só cria `tipo: 'saida'` (`useGastosData.ts:120`, dentro de `adicionarGasto`
+    -- `:65` era JSDoc, referencia errada; corrigido aqui). Medindo mais fundo: a
     criação em si — `useGastosData.ts:126` (Lançamentos) e
     `CompartilharPage.tsx:178` (compartilhar boleto) — grava
     **`efetivada: true` sempre, sem exceção**. Não existe HOJE nenhuma tela

@@ -32,6 +32,16 @@ import type { GastoCategoriaAnalise, PontoMesAnalise } from './mock';
 
 export type AnalisesData = {
   loading: boolean;
+  /**
+   * Alguma das quatro consultas falhou (Important 7 da revisao da Task 12,
+   * Ruling 16 -- mudanca ESTRITAMENTE ADITIVA, mesmo padrao do Ruling 10 em
+   * `useGastosData`). Sem isto, erro e "zero dado real" chegavam identicos a
+   * `AnalisesPage` (`loading:false` + `meses.length===0`), e a tela caia no
+   * EmptyState -- "nenhum registro" onde deveria dizer "nao consegui
+   * carregar". `AnalisesPage` ja ignorava campos extras (so desestrutura os
+   * cinco que usa), entao nenhum call site quebra.
+   */
+  erro: boolean;
   /** Série histórica (ordenada do mês mais antigo ao mais recente). */
   meses: PontoMesAnalise[];
   /** Gasto por categoria: mês corrente vs. anterior. */
@@ -155,6 +165,15 @@ export function useAnalisesData(): AnalisesData {
     metasQuery.isLoading ||
     aportesQuery.isLoading;
 
+  // Mesmo OR dos quatro `isError` que `useGastosData.ts` ja usa (Ruling 10) --
+  // um erro so precisa ser de UMA das quatro para a tela nao poder confiar no
+  // que tem em maos.
+  const erro =
+    transacoesQuery.isError ||
+    categoriasQuery.isError ||
+    metasQuery.isError ||
+    aportesQuery.isError;
+
   const meses = useMemo(() => construirMeses(transacoes), [transacoes]);
 
   const categoriasAnalise = useMemo(
@@ -185,11 +204,12 @@ export function useAnalisesData(): AnalisesData {
   return useMemo(
     () => ({
       loading,
+      erro,
       meses,
       categorias: categoriasAnalise,
       totalGuardadoMetas,
       metasAtivas,
     }),
-    [loading, meses, categoriasAnalise, totalGuardadoMetas, metasAtivas],
+    [loading, erro, meses, categoriasAnalise, totalGuardadoMetas, metasAtivas],
   );
 }
