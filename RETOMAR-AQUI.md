@@ -34,33 +34,25 @@ primeiro setor, aplicada 22/08 16:56, sem mover nenhuma linha).
 
 ---
 
-## ⏸️ ONDE PARAMOS EXATAMENTE
+## ✅ ONDE PARAMOS — a branch está PRONTA
 
-A **revisão ampla da branch** (Opus, 24 commits) rodou e voltou **"Com correções"**.
-Uma onda de correção única foi despachada com a lista completa. **Confirme se ela
-terminou** (`git log`, `git status`) antes de qualquer coisa.
+A **revisão ampla da branch** (Opus, 24 commits) voltou "Com correções", e a onda
+de correção única foi feita e **re-revisada, limpa**:
 
-O que ela mandou corrigir:
+| Commit | O quê |
+|---|---|
+| `52cc85c` | 🔴 CRÍTICO — `DialogoCriarFuncionario` passou a invalidar `CHAVE_VINCULOS` também. Sem isso a tela dizia "Sem cargo atribuído" sobre quem TEM cargo, e a correção intuitiva do dono apagava o setor em silêncio |
+| `f62bfb0` | botão "Criar conta de funcionário" agora gated por `souDono \|\| gerir_pessoas`, mais 2 docblocks que afirmavam um portão inexistente |
+| `a54b25e` | 4 correções baratas (teste de `p_espaco` nulo na 0035, asserção de `escopo`, caso positivo de escopo menor, `array_append`) |
+| `34f72dc` | 2 comentários que contradiziam a própria branch |
 
-1. **🔴 CRÍTICO — `DialogoCriarFuncionario.tsx:403` invalida só `CHAVE_MEMBROS`.**
-   Desde a Task 7 as colunas Setor/Cargo/Situação vêm de `useVinculos`
-   (`CHAVE_VINCULOS`). Com `staleTime: 30s` e o observador montado, nada refaz a
-   busca: a linha nova mostra "Sem cargo atribuído" **indefinidamente** sobre
-   alguém que TEM cargo. E o dono, corrigindo pelo `<select>`, manda
-   `vinculo?.setor_id ?? null` = null e **apaga o setor** que a function gravou.
-   Cai no passo 3 do critério de sucesso do spec do MVP.
-2. **Botão "Criar conta de funcionário" oferecido a QUALQUER membro** — `gerir_pessoas`
-   nunca é consultado no frontend. Mais dois docblocks que afirmam um portão inexistente.
-3. Quatro correções baratas: `p_espaco` nulo sem teste na 0035, `escopo` nunca
-   assertado, falta o caso positivo de escopo estritamente menor, e
-   `v_faltando || 'literal'` resolvendo para `array_cat` (medido em PGlite:
-   falha com *todo* literal, não só com parênteses — a dívida 11 descreve errado).
-4. Dois comentários que contradizem a própria branch (`types/espaco.ts:36,39-41`).
+**Nada está aberto no código.** O que falta é decisão de publicação.
 
-**Depois da correção:** falta a **re-revisão escopada** desse diff, e aí a branch
-está pronta para o dono decidir a publicação.
-
----
+⚠️ **O portão completo não foi re-rodado depois da fix wave.** O implementador
+rodou a suíte inteira duas vezes (as 5 falhas da corrida concorrente foram
+confirmadas como timeout de contenção, verdes ao rerodar isoladas, e nenhuma
+delas é tocada pelo diff), e o re-revisor validou. **Mas rodar o portão antes do
+merge é regra — faça-o.**
 
 ## 🔢 A ORDEM DE PUBLICAÇÃO — e ela não é a habitual
 
