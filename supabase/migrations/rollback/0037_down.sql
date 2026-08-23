@@ -1,6 +1,23 @@
 -- Reversao da 0037. Policies voltam para a forma pre-setor (0024); a UNIQUE
 -- volta para a trinca sem `setor_id`; a coluna sai por ultimo (a FK e o
 -- indice dependem dela).
+--
+-- 🔴 SO E SEGURO APLICAR ANTES DE EXISTIREM ORCAMENTOS POR SETOR DE VERDADE.
+-- O Bloco de baixo tenta recriar a UNIQUE de 3 colunas
+-- `(espaco_id, categoria_id, mes_referencia)`. Se, a essa altura, dois
+-- setores diferentes ja tiverem orcamento para a MESMA categoria/mes -- o
+-- proprio caso de uso que a 0037 existe para liberar -- o `add constraint`
+-- viola `unique_violation` (23505), que o `exception when duplicate_object`
+-- NAO CAPTURA (esse `when` so pega `42710`, a constraint ja existir). O
+-- `do $$ ... end $$` INTEIRO aborta, e a reversao para no meio.
+-- Comportamento CORRETO (nao silencia dado incompativel) -- mas rode esta
+-- consulta de pre-checagem antes, e resolva as colisoes a mao se ela
+-- devolver alguma linha:
+--
+--   select espaco_id, categoria_id, mes_referencia, count(distinct setor_id)
+--     from public.orcamentos
+--    group by espaco_id, categoria_id, mes_referencia
+--   having count(distinct setor_id) > 1;
 
 drop policy if exists orcamentos_select on public.orcamentos;
 create policy orcamentos_select on public.orcamentos

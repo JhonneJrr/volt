@@ -28,6 +28,18 @@
 -- dono de limpar o cadastro de setores. Precedente: 0031 (`fk_membro_setor`,
 -- `fk_transacao_setor`), que documenta o mesmo raciocinio.
 --
+-- 🔴 INTERACAO DELIBERADA com a UNIQUE NULLS NOT DISTINCT do Bloco B: se o
+-- setor apagado tinha um orcamento para (categoria, mes) e JA EXISTE um
+-- orcamento "empresa inteira" (`setor_id` nulo) para a MESMA categoria/mes,
+-- o `SET NULL` faria as duas linhas colidirem -- e a UNIQUE aborta o DELETE
+-- inteiro com `23505`. DECISAO: aceitar esse comportamento tipo `restrict`,
+-- em vez de trocar para `on delete cascade` (que apagaria dado de
+-- planejamento financeiro sem o dono pedir -- pior que um DELETE que falha
+-- com erro claro e pede para o dono resolver a duplicata a mao primeiro).
+-- Provado nos dois sentidos em `migration-0037.spec.ts`: apagar um setor SEM
+-- colisao continua fazendo SET NULL normalmente; apagar um QUE colidiria
+-- aborta com `23505` e o setor continua existindo.
+--
 -- ## `setor_id` nulo -- DOIS casos legitimos, DIFERENTES dos de `transacoes`
 -- Ao contrario de `transacoes.setor_id` (0031), que nasce de um GATILHO que
 -- herda o setor de quem lancou, o `setor_id` de `orcamentos` e escolhido
@@ -55,12 +67,33 @@
 -- NAQUELE espaco"): `orcamentos` nao tem autor para comparar, e o modelo de
 -- negocio e "escopo `setor` escreve orcamento do PROPRIO setor, escopo
 -- `tudo` escreve em qualquer setor" -- exatamente o que
--- `setor_id in (select meus_setores())` ja expressa. Nao ha "mover a linha
--- para outro setor" a proteger separadamente (armadilha 0032:340-398): a
--- MESMA perna do USING ja governa o WITH CHECK do UPDATE, entao um ator de
--- escopo `setor` nao consegue mover um orcamento do proprio setor para o
--- setor do colega -- o CHECK reprovaria o destino do mesmo jeito que o USING
--- reprova a origem alheia.
+-- `setor_id in (select meus_setores())` ja expressa. E a mesma perna do
+-- USING ja governa o WITH CHECK do UPDATE, entao um ator de escopo `setor`
+-- nao consegue mover um orcamento do proprio setor para o setor do colega --
+-- o CHECK reprova o destino do mesmo jeito que o USING reprova a origem
+-- alheia.
+--
+-- 🔴 MAS A PERNA `setor_id is null and espacos_sem_setor()` NAO PODE SER
+-- COPIADA SEM GUARDA PARA A ESCRITA -- achado do revisor (modelo mais
+-- capaz), e e o MESMO defeito que a 0032 (4a rodada) ja documentou e que o
+-- cabecalho anterior desta migration citava e tirava a licao OPOSTA:
+-- `espacos_sem_setor()` (0032:163-174) devolve o espaco para QUALQUER
+-- membro ATIVO, sem olhar cargo nem escopo -- e o comentario guardado na
+-- propria funcao (0032:181) ja avisa: "NA ESCRITA ela nunca aparece
+-- sozinha -- ver espacos_escopo_setor()". Copiada crua para o `with check`
+-- do INSERT/UPDATE e o `using` do DELETE, ela liberava CRIAR, REESCREVER e
+-- APAGAR qualquer orcamento -- inclusive para escopo `proprios`, cargo sem
+-- permissao nenhuma, ou membro sem cargo -- em toda empresa que ainda nao
+-- criou setor (o caminho PADRAO ate a Task 9, 0031). O `delete from
+-- orcamentos` sem `where` era o pior caso: nenhuma policy o impedia.
+-- CORRECAO: as tres pernas de ESCRITA (INSERT `with check`, UPDATE `using` e
+-- `with check`, DELETE `using`) guardam o nulo estrutural com
+-- `espacos_escopo_setor()` -- a MESMA forma que `transacoes_update` usa em
+-- 0032:380-383. So quem tem escopo `setor` (ou `tudo`, que ja tem perna
+-- propria) escreve no nulo estrutural; `proprios` fica de fora, como sempre
+-- devia. O SELECT (linha do `orcamentos_select` acima) NAO leva a guarda:
+-- ela e so LEITURA, e o caso 6 do teste prova que o historico pre-setor
+-- continua visivel a todo mundo do espaco, igual a `transacoes_select`.
 --
 -- ## RULING do controlador -- a UNIQUE precisa incluir `setor_id`
 -- A UNIQUE atual, `(espaco_id, categoria_id, mes_referencia)`, e MAIS FORTE
@@ -120,6 +153,31 @@ do $$ begin
 exception when duplicate_object then null;
 end $$;
 
+-- Sentinela do ensaio a seco (achado dos minors da revisao): `drop
+-- constraint if exists` NAO-OPA EM SILENCIO se o nome historico estiver
+-- errado -- o comando "volta OK" mesmo sem apagar nada, a nova UNIQUE some
+-- coexistindo com a velha, e dois setores voltam a nao poder orcar a mesma
+-- categoria/mes, com a migration inteira reportando sucesso. Este bloco
+-- CONFERE o catalogo, nao so o retorno do comando.
+do $$
+declare
+  v_ainda_existe boolean;
+begin
+  select exists (
+    select 1 from pg_constraint k
+      join pg_class c on c.oid = k.conrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public'
+       and c.relname = 'orcamentos'
+       and k.conname = 'orcamentos_usuario_id_categoria_id_mes_referencia_key'
+  ) into v_ainda_existe;
+
+  if v_ainda_existe then
+    raise exception '0037: a UNIQUE antiga (orcamentos_usuario_id_categoria_id_mes_referencia_key) continua no catalogo -- o DROP nao-opou em silencio'
+      using errcode = '55000';
+  end if;
+end $$;
+
 
 -- === Bloco C: as 4 policies, recortadas por ESCOPO -- ver o cabecalho ========
 -- Nomes IDENTICOS aos da 0024: a contagem de pg_policies nao muda.
@@ -144,7 +202,9 @@ create policy orcamentos_insert on public.orcamentos
     and (
       espaco_id in (select public.espacos_escopo_tudo())
       or setor_id in (select public.meus_setores())
-      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+      or ( setor_id is null
+           and espaco_id in (select public.espacos_sem_setor())
+           and espaco_id in (select public.espacos_escopo_setor()) )
     )
   );
 
@@ -156,7 +216,9 @@ create policy orcamentos_update on public.orcamentos
     and (
       espaco_id in (select public.espacos_escopo_tudo())
       or setor_id in (select public.meus_setores())
-      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+      or ( setor_id is null
+           and espaco_id in (select public.espacos_sem_setor())
+           and espaco_id in (select public.espacos_escopo_setor()) )
     )
   )
   with check (
@@ -164,7 +226,9 @@ create policy orcamentos_update on public.orcamentos
     and (
       espaco_id in (select public.espacos_escopo_tudo())
       or setor_id in (select public.meus_setores())
-      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+      or ( setor_id is null
+           and espaco_id in (select public.espacos_sem_setor())
+           and espaco_id in (select public.espacos_escopo_setor()) )
     )
   );
 
@@ -176,6 +240,8 @@ create policy orcamentos_delete on public.orcamentos
     and (
       espaco_id in (select public.espacos_escopo_tudo())
       or setor_id in (select public.meus_setores())
-      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+      or ( setor_id is null
+           and espaco_id in (select public.espacos_sem_setor())
+           and espaco_id in (select public.espacos_escopo_setor()) )
     )
   );

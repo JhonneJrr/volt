@@ -7,15 +7,18 @@ type Db = Awaited<ReturnType<typeof bancoComMigrationsReais>>;
  * COBERTURA DESTA SUITE (Task 8, migration 0037 -- orcamento por centro de custo).
  *
  * Os 7 casos obrigatorios do brief (visibilidade nos dois sentidos + escrita
- * recusada fora do proprio setor), mais dois testes que fecham o RULING do
- * controlador sobre a UNIQUE: (a) que dois setores diferentes agora PODEM ter
- * orcamento da mesma categoria/mes (o proprio ponto de existir orcamento por
- * centro de custo) e (b) que duas linhas "empresa inteira" (`setor_id` nulo)
- * para a mesma categoria/mes continuam RECUSADAS -- prova de que
- * `NULLS NOT DISTINCT` fecha o buraco que uma UNIQUE comum deixaria.
+ * recusada fora do proprio setor), o RULING do controlador sobre a UNIQUE
+ * (dois setores podem orcar a mesma categoria/mes; duas linhas "empresa
+ * inteira" continuam recusadas), a interacao dessa UNIQUE com
+ * `on delete set null` do setor, e -- rodada de correcao da revisao -- a
+ * prova nos dois sentidos de que a perna `espacos_sem_setor()` NAO e um
+ * passe livre de ESCRITA para quem nao tem escopo `setor`/`tudo`.
  *
  * Toda asserção roda dentro de `comoUsuario` -- fora dela roda como
- * superusuário e bypassa RLS (armadilha 5.4 do roadmap).
+ * superusuário e bypassa RLS (armadilha 5.4 do roadmap). As poucas exceções
+ * (uma leitura de confirmação de estado logo após um bloco `comoUsuario`)
+ * seguem o mesmo padrão já usado em `migration-0032.spec.ts` (ex.: linha
+ * 551): confirmam o EFEITO da ação do ator, não a visibilidade sob RLS.
  */
 
 /** Uma empresa com dois setores e um orcamento (mesma categoria/mes) em cada. */
@@ -71,6 +74,53 @@ async function cenario(db: Db) {
   return { db, espaco, dono, comercial, logistica, categoria, pessoaCom };
 }
 
+/**
+ * Empresa que ainda NAO criou nenhum setor -- o caminho PADRAO ate a Task 9
+ * (0031). Extraído do caso 6 original para ser reaproveitado pelos testes
+ * do CRÍTICO da revisão (a perna `espacos_sem_setor()` na ESCRITA).
+ */
+async function cenarioSemSetor(db: Db) {
+  const dono = await criarUsuario(db, { email: 'dona@semsetor-orc.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('SemSetorOrc', false) returning id`,
+  );
+  const espaco = esp[0].id;
+  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [espaco, dono]);
+
+  let categoria = '';
+  let orcamentoId = '';
+  await comoUsuario(db, dono, async () => {
+    const { rows: cat } = await db.query<{ id: string }>(
+      `insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+       values ($1,'Software','icon','#000','despesa') returning id`,
+      [espaco],
+    );
+    categoria = cat[0].id;
+    const { rows: orc } = await db.query<{ id: string }>(
+      `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite)
+       values ($1,$2,'2026-08',500) returning id`, [espaco, categoria],
+    );
+    orcamentoId = orc[0].id;
+  });
+
+  /** Sem `setor_id` no vínculo: não existe setor nenhum para apontar. */
+  async function pessoaCom(email: string, escopo: string, permissoes: string[]) {
+    const uid = await criarUsuario(db, { email });
+    const { rows: c } = await db.query<{ id: string }>(
+      `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+       values ($1,$2,$3::public.escopo_cargo,$4::public.permissao_cargo[]) returning id`,
+      [espaco, `cargo-${email}`, escopo, `{${permissoes.join(',')}}`],
+    );
+    await db.query(
+      `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id) values ($1,$2,'membro',$3)`,
+      [espaco, uid, c[0].id],
+    );
+    return uid;
+  }
+
+  return { db, espaco, dono, categoria, orcamentoId, pessoaCom };
+}
+
 // ── Caso 1 ─────────────────────────────────────────────────────────────────
 test('dono do espaco LE orcamento de qualquer setor', async () => {
   const c = await cenario(await bancoComMigrationsReais(37));
@@ -114,41 +164,10 @@ test('membro com escopo proprios NAO ve orcamento de setor nenhum -- ZERO linhas
 
 // ── Caso 6 ─────────────────────────────────────────────────────────────────
 test('numa empresa SEM NENHUM setor cadastrado, orcamento com setor_id nulo e visivel a quem nao e dono', async () => {
-  const db = await bancoComMigrationsReais(37);
-  const dono = await criarUsuario(db, { email: 'dona@semsetor-orc.local' });
-  const { rows: esp } = await db.query<{ id: string }>(
-    `insert into public.espacos (nome, pessoal) values ('SemSetorOrc', false) returning id`,
-  );
-  const espaco = esp[0].id;
-  await db.query(`insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`, [espaco, dono]);
-
-  let categoria = '';
-  await comoUsuario(db, dono, async () => {
-    const { rows: cat } = await db.query<{ id: string }>(
-      `insert into public.categorias (espaco_id, nome, icone, cor, tipo)
-       values ($1,'Software','icon','#000','despesa') returning id`,
-      [espaco],
-    );
-    categoria = cat[0].id;
-    await db.query(
-      `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite)
-       values ($1,$2,'2026-08',500)`, [espaco, categoria],
-    );
-  });
-
-  const funcionario = await criarUsuario(db, { email: 'func@semsetor-orc.local' });
-  const { rows: c } = await db.query<{ id: string }>(
-    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
-     values ($1,'Qualquer','proprios'::public.escopo_cargo,'{}'::public.permissao_cargo[]) returning id`,
-    [espaco],
-  );
-  await db.query(
-    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id) values ($1,$2,'membro',$3)`,
-    [espaco, funcionario, c[0].id],
-  );
-
-  await comoUsuario(db, funcionario, async () => {
-    const { rows } = await db.query<{ limite: string }>(`select limite from public.orcamentos`);
+  const c = await cenarioSemSetor(await bancoComMigrationsReais(37));
+  const funcionario = await c.pessoaCom('func@semsetor-orc.local', 'proprios', []);
+  await comoUsuario(c.db, funcionario, async () => {
+    const { rows } = await c.db.query<{ limite: string }>(`select limite from public.orcamentos`);
     expect(rows).toHaveLength(1);
     expect(Number(rows[0].limite)).toBe(500);
   });
@@ -211,5 +230,233 @@ test('duas linhas "empresa inteira" (setor_id nulo) para a MESMA categoria/mes s
       ),
     );
     expect(erro.code).toBe('23505');
+  });
+});
+
+// ── Important 2 da revisão: `on delete set null (setor_id)` × UNIQUE NULLS
+// NOT DISTINCT podem colidir. Prova nos dois sentidos. ──────────────────────
+test('apagar um setor SEM colisao anula setor_id do orcamento (SET NULL no caso comum)', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  await comoUsuario(c.db, c.dono, async () => {
+    // logistica (mes 2026-08) nao tem nenhum orcamento "empresa inteira"
+    // colidindo -- o SET NULL deve passar limpo.
+    await c.db.query(`delete from public.setores where id = $1`, [c.logistica]);
+    const { rows } = await c.db.query<{ setor_id: string | null }>(
+      `select setor_id from public.orcamentos where espaco_id = $1 and limite = 200`, [c.espaco],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].setor_id).toBeNull();
+  });
+});
+
+test('apagar um setor QUE colidiria com um orcamento "empresa inteira" existente ABORTA -- 23505', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  await comoUsuario(c.db, c.dono, async () => {
+    // Um orcamento "empresa inteira" para a MESMA categoria/mes que ja existe
+    // em `comercial` (2026-08, criado por `cenario()`).
+    await c.db.query(
+      `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite)
+       values ($1,$2,'2026-08',999)`, [c.espaco, c.categoria],
+    );
+    const erro = await erroDe(() => c.db.query(`delete from public.setores where id = $1`, [c.comercial]));
+    expect(erro.code).toBe('23505');
+  });
+  // o DELETE abortou de verdade -- o setor continua existindo, nao so o
+  // orcamento manteve o setor_id antigo.
+  await comoUsuario(c.db, c.dono, async () => {
+    const { rows } = await c.db.query(`select id from public.setores where id = $1`, [c.comercial]);
+    expect(rows).toHaveLength(1);
+  });
+});
+
+// ── Important 3 da revisão: metade de ESCRITA quase sem teste. UPDATE/DELETE
+// nas duas direções, empresa COM setores. ───────────────────────────────────
+test('membro com escopo tudo PROMOVE orcamento do setor para "empresa inteira" -- passa', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('tudo-promove@acme-orc.local', c.comercial, 'tudo', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `update public.orcamentos set setor_id = null where espaco_id = $1 and setor_id = $2 returning id`,
+      [c.espaco, c.comercial],
+    );
+    expect(rows).toHaveLength(1);
+  });
+});
+
+test('membro com escopo setor NAO move o proprio orcamento para o setor do colega -- recusado', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('setor-nao-move@acme-orc.local', c.comercial, 'setor', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows: novo } = await c.db.query<{ id: string }>(
+      `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite, setor_id)
+       values ($1,$2,'2026-11',10,$3) returning id`, [c.espaco, c.categoria, c.comercial],
+    );
+    const erro = await erroDe(() =>
+      c.db.query(`update public.orcamentos set setor_id = $1 where id = $2`, [c.logistica, novo[0].id]),
+    );
+    expect(erro.code).toBe('42501');
+  });
+});
+
+test('membro com escopo setor NAO anula setor_id para promover a "empresa inteira" -- recusado', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('setor-nao-anula@acme-orc.local', c.comercial, 'setor', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows: novo } = await c.db.query<{ id: string }>(
+      `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite, setor_id)
+       values ($1,$2,'2026-12',10,$3) returning id`, [c.espaco, c.categoria, c.comercial],
+    );
+    const erro = await erroDe(() =>
+      c.db.query(`update public.orcamentos set setor_id = null where id = $1`, [novo[0].id]),
+    );
+    expect(erro.code).toBe('42501');
+  });
+});
+
+test('membro com escopo setor EDITA orcamento do PROPRIO setor -- passa', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('setor-edita-proprio@acme-orc.local', c.comercial, 'setor', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `update public.orcamentos set limite = 150 where espaco_id = $1 and setor_id = $2 returning id`,
+      [c.espaco, c.comercial],
+    );
+    expect(rows).toHaveLength(1);
+  });
+});
+
+test('membro com escopo setor NAO edita orcamento de OUTRO setor -- ZERO linhas', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('setor-edita-alheio@acme-orc.local', c.comercial, 'setor', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `update public.orcamentos set limite = 1 where espaco_id = $1 and setor_id = $2 returning id`,
+      [c.espaco, c.logistica],
+    );
+    expect(rows).toHaveLength(0);
+  });
+});
+
+test('membro com escopo proprios NAO edita orcamento nenhum -- ZERO linhas', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('proprios-edita@acme-orc.local', c.comercial, 'proprios', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `update public.orcamentos set limite = 1 where espaco_id = $1 and setor_id = $2 returning id`,
+      [c.espaco, c.comercial],
+    );
+    expect(rows).toHaveLength(0);
+  });
+});
+
+test('membro com escopo setor APAGA orcamento do PROPRIO setor -- passa', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('setor-apaga-proprio@acme-orc.local', c.comercial, 'setor', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `delete from public.orcamentos where espaco_id = $1 and setor_id = $2 returning id`,
+      [c.espaco, c.comercial],
+    );
+    expect(rows).toHaveLength(1);
+  });
+});
+
+test('membro com escopo setor NAO apaga orcamento de OUTRO setor -- ZERO linhas', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('setor-apaga-alheio@acme-orc.local', c.comercial, 'setor', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `delete from public.orcamentos where espaco_id = $1 and setor_id = $2 returning id`,
+      [c.espaco, c.logistica],
+    );
+    expect(rows).toHaveLength(0);
+  });
+});
+
+test('membro com escopo proprios NAO apaga orcamento nenhum -- ZERO linhas', async () => {
+  const c = await cenario(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('proprios-apaga@acme-orc.local', c.comercial, 'proprios', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows } = await c.db.query<{ id: string }>(
+      `delete from public.orcamentos where espaco_id = $1 and setor_id = $2 returning id`,
+      [c.espaco, c.comercial],
+    );
+    expect(rows).toHaveLength(0);
+  });
+});
+
+// ── CRÍTICO da revisão: `espacos_sem_setor()` NAO pode ser passe livre de
+// ESCRITA. 0032:351-360 já documentou o mesmo defeito para `transacoes`; a
+// função avisa na própria doc (0032:181): "NA ESCRITA ela nunca aparece
+// sozinha". Os quatro testes abaixo provam os dois sentidos, na empresa SEM
+// NENHUM setor cadastrado (cenarioSemSetor -- o caminho PADRAO até a Task 9,
+// 0031): `proprios` recusado em INSERT/UPDATE/DELETE -- inclusive DELETE
+// CEGO sem WHERE, que nunca invoca a policy de SELECT (0032:333-340) -- e
+// `setor` continuando a funcionar (a guarda não pode virar bloqueio geral).
+test('numa empresa SEM setor, membro proprios NAO insere orcamento -- 42501', async () => {
+  const c = await cenarioSemSetor(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('proprios-insere@semsetor-orc.local', 'proprios', []);
+  await comoUsuario(c.db, uid, async () => {
+    const erro = await erroDe(() =>
+      c.db.query(
+        `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite)
+         values ($1,$2,'2026-09',10)`, [c.espaco, c.categoria],
+      ),
+    );
+    expect(erro.code).toBe('42501');
+  });
+});
+
+test('numa empresa SEM setor, membro proprios NAO atualiza orcamento nenhum -- ZERO linhas afetadas', async () => {
+  const c = await cenarioSemSetor(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('proprios-atualiza@semsetor-orc.local', 'proprios', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { affectedRows } = await c.db.query(
+      `update public.orcamentos set limite = 999 where id = $1`, [c.orcamentoId],
+    );
+    expect(affectedRows ?? 0).toBe(0);
+  });
+  await comoUsuario(c.db, c.dono, async () => {
+    const { rows } = await c.db.query<{ limite: string }>(
+      `select limite from public.orcamentos where id = $1`, [c.orcamentoId],
+    );
+    expect(Number(rows[0].limite)).toBe(500);
+  });
+});
+
+test('numa empresa SEM setor, membro proprios NAO apaga orcamento nenhum -- ZERO linhas, inclusive DELETE CEGO sem WHERE', async () => {
+  const c = await cenarioSemSetor(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('proprios-apaga-cego@semsetor-orc.local', 'proprios', []);
+  await comoUsuario(c.db, uid, async () => {
+    // CEGO: sem WHERE, sem RETURNING -- nao le coluna nenhuma, entao a
+    // policy de SELECT nunca entra em jogo (0032:333-340); so a de DELETE.
+    const { affectedRows } = await c.db.query(`delete from public.orcamentos`);
+    expect(affectedRows ?? 0).toBe(0);
+  });
+  await comoUsuario(c.db, c.dono, async () => {
+    const { rows } = await c.db.query(`select id from public.orcamentos`);
+    expect(rows).toHaveLength(1);
+  });
+});
+
+test('numa empresa SEM setor, membro com escopo setor CONTINUA inserindo/atualizando/apagando -- a guarda nao virou bloqueio geral', async () => {
+  const c = await cenarioSemSetor(await bancoComMigrationsReais(37));
+  const uid = await c.pessoaCom('setor-continua@semsetor-orc.local', 'setor', []);
+  await comoUsuario(c.db, uid, async () => {
+    const { rows: novo } = await c.db.query<{ id: string }>(
+      `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite)
+       values ($1,$2,'2026-09',77) returning id`, [c.espaco, c.categoria],
+    );
+    expect(novo).toHaveLength(1);
+
+    const { rows: atualizado } = await c.db.query<{ id: string }>(
+      `update public.orcamentos set limite = 88 where id = $1 returning id`, [novo[0].id],
+    );
+    expect(atualizado).toHaveLength(1);
+
+    const { rows: apagado } = await c.db.query<{ id: string }>(
+      `delete from public.orcamentos where id = $1 returning id`, [novo[0].id],
+    );
+    expect(apagado).toHaveLength(1);
   });
 });
