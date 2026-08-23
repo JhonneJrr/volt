@@ -34,19 +34,19 @@ function nomeCentro(
   return setores?.find((s) => s.id === setorId)?.nome ?? 'Centro removido';
 }
 
-/** Irmã de `nomeCentro`, para o responsável. */
-function nomeResponsavel(
-  responsavelId: string | null,
-  membros: MembroDoEspaco[] | undefined,
-  pending: boolean,
-  erro: boolean,
-): string {
-  if (pending) return 'Carregando…';
-  if (erro) return 'Não foi possível carregar';
-  if (responsavelId === null) return 'Sem responsável definido';
-  const membro = membros?.find((m) => m.usuario_id === responsavelId);
+/**
+ * Rótulo da `<option>` extra do responsável ATUAL, quando ele não está na
+ * lista de escolha (filtrada por `ativo`) — decisão do dono em 23/08: o
+ * responsável volta a ser editável, mas o caso de uso É o membro desligado
+ * (a fase anterior entregou Desligar/Religar). Só é chamada quando o membro
+ * já foi confirmado fora da lista de ativos, então achar aqui significa
+ * desligado; não achar significa removido do cadastro — mesmo vocabulário
+ * de `nomeCentro` ("Centro removido").
+ */
+function rotuloMembroAtual(responsavelId: string, membros: MembroDoEspaco[]): string {
+  const membro = membros.find((m) => m.usuario_id === responsavelId);
   if (!membro) return 'Responsável removido';
-  return membro.nome ?? 'Sem nome';
+  return `${membro.nome ?? 'Sem nome'} (desligado)`;
 }
 
 export type AddMetaDialogProps = {
@@ -277,49 +277,59 @@ export function AddMetaDialog({
 
             {membrosDisponiveis ? (
               <div className="flex flex-col gap-1.5">
-                {editando ? (
-                  <>
-                    <span className="text-sm font-medium text-text-secondary">Responsável</span>
-                    <div className="flex h-11 items-center rounded-control border border-border-glass bg-surface px-3.5 text-text-primary">
-                      <span className="font-medium">
-                        {nomeResponsavel(responsavelId || null, membrosDisponiveis, membrosPending, membrosErro)}
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <label htmlFor={`${formId}-responsavel`} className="text-sm font-medium text-text-secondary">
-                      Responsável
-                    </label>
-                    <select
-                      id={`${formId}-responsavel`}
-                      value={responsavelId}
-                      onChange={(e) => setResponsavelId(e.target.value)}
-                      disabled={membrosPending || membrosErro}
-                      className={CLASSE_SELECT_VIDRO}
-                    >
-                      {membrosPending ? (
-                        <option value="">Carregando responsáveis…</option>
-                      ) : membrosErro ? (
-                        <option value="">Não foi possível carregar os responsáveis</option>
-                      ) : (
-                        <>
-                          <option value="">Sem responsável definido</option>
-                          {/* Só membros ATIVOS — oferecer um funcionário
-                              desligado como responsável é ruído previsível
-                              (Minor 6 da revisão da rodada 1). */}
-                          {membrosDisponiveis
-                            .filter((m) => m.ativo)
-                            .map((m) => (
-                              <option key={m.usuario_id} value={m.usuario_id}>
-                                {m.nome ?? 'Sem nome'}
-                              </option>
-                            ))}
-                        </>
-                      )}
-                    </select>
-                  </>
-                )}
+                <label htmlFor={`${formId}-responsavel`} className="text-sm font-medium text-text-secondary">
+                  Responsável
+                </label>
+                <select
+                  id={`${formId}-responsavel`}
+                  value={responsavelId}
+                  onChange={(e) => setResponsavelId(e.target.value)}
+                  disabled={membrosPending || membrosErro}
+                  className={CLASSE_SELECT_VIDRO}
+                >
+                  {membrosPending ? (
+                    // O `value` do placeholder é o `responsavelId` ATUAL, não
+                    // uma string vazia fixa — é o que evita o `selectedIndex
+                    // = -1` que a rodada 1 consertou (decisão do dono em
+                    // 23/08: reabrir edição sem reintroduzir o defeito). Em
+                    // edição, o valor pré-carregado pode já ser um id real
+                    // antes da consulta responder; se o único `<option>`
+                    // fosse `value=""`, o navegador não acharia o `value`
+                    // atual na lista e cairia em branco.
+                    <option value={responsavelId}>Carregando responsáveis…</option>
+                  ) : membrosErro ? (
+                    <option value={responsavelId}>Não foi possível carregar os responsáveis</option>
+                  ) : (
+                    <>
+                      <option value="">Sem responsável definido</option>
+                      {/* O caso de uso É o membro desligado (dono, 23/08): a
+                          fase anterior entregou Desligar/Religar, então
+                          `responsavel_id` de uma meta antiga frequentemente
+                          aponta para alguém fora da lista de ATIVOS abaixo.
+                          Esta `<option>` mostra quem é hoje, sem oferecê-lo
+                          como escolha nova (`disabled`) — só aparece quando
+                          o valor atual não está entre os ativos, então nunca
+                          duplica uma opção já listada. */}
+                      {responsavelId && !membrosDisponiveis.some((m) => m.ativo && m.usuario_id === responsavelId) ? (
+                        <option value={responsavelId} disabled>
+                          {rotuloMembroAtual(responsavelId, membrosDisponiveis)}
+                        </option>
+                      ) : null}
+                      {/* Só membros ATIVOS entram como opção de ESCOLHA —
+                          oferecer um desligado para uma meta NOVA (ou trocar
+                          de responsável) é ruído previsível (Minor 6 da
+                          revisão da rodada 1). O desligado da meta atual
+                          aparece só no `<option>` acima, não aqui. */}
+                      {membrosDisponiveis
+                        .filter((m) => m.ativo)
+                        .map((m) => (
+                          <option key={m.usuario_id} value={m.usuario_id}>
+                            {m.nome ?? 'Sem nome'}
+                          </option>
+                        ))}
+                    </>
+                  )}
+                </select>
               </div>
             ) : null}
           </div>

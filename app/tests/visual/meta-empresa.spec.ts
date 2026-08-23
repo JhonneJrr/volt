@@ -274,6 +274,11 @@ test('Editando uma meta com centro, se a consulta de setores falhar o campo NÃO
 // pré-preenchimento de `AddMetaDialog` nunca eram exercitados. Também
 // demonstra a correção do Important 1 no caso feliz: o campo mostra o NOME
 // do centro/responsável, não fica em branco.
+//
+// Decisão do dono em 23/08 (Task 16): o responsável voltou a ser `<select>`
+// na edição (o centro de custo continua texto estático). Por isso a prova do
+// responsável mudou de "texto visível" para "valor selecionado" — um
+// `<option>` de um `<select>` fechado não é `visible` para o Playwright.
 test('Editando uma meta com centro e responsável, o campo mostra os nomes e o PATCH preserva os valores (Minor 3)', async ({
   page,
 }) => {
@@ -289,10 +294,11 @@ test('Editando uma meta com centro e responsável, o campo mostra os nomes e o P
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
 
-  // O campo de edição é texto estático (não `<select>`) — mostra o NOME real,
-  // nunca em branco (era o pior caso do Important 1).
+  // Centro de custo: texto estático (não mexido nesta task) — mostra o NOME
+  // real, nunca em branco (era o pior caso do Important 1).
   await expect(dialog.getByText(SETOR_COMERCIAL.nome)).toBeVisible();
-  await expect(dialog.getByText(MEMBRO_ANA.nome)).toBeVisible();
+  // Responsável: `<select>` pré-selecionado no membro atual.
+  await expect(dialog.getByLabel('Responsável')).toHaveValue(MEMBRO_ANA.usuario_id);
 
   await dialog.getByRole('button', { name: 'Salvar alterações' }).click();
 
@@ -304,4 +310,79 @@ test('Editando uma meta com centro e responsável, o campo mostra os nomes e o P
     setor_id: SETOR_COMERCIAL.id,
     responsavel_id: MEMBRO_ANA.usuario_id,
   });
+});
+
+// Task 16 (decisão do dono, 23/08): o responsável volta a ser editável na
+// edição. O caso de uso É o membro desligado — a fase anterior entregou
+// Desligar/Religar, então uma meta antiga aponta para alguém fora da lista de
+// ativos. Prova por mutação: se a `<option>` extra do valor atual sumir, ou
+// se o filtro `ativo` no `<select>` sumir (voltando a oferecer o desligado
+// como escolha), esta asserção fica vermelha.
+test('Editando uma meta cujo responsável foi desligado, o nome dele aparece, não é oferecido como escolha, e trocar por um ativo grava no PATCH', async ({
+  page,
+}) => {
+  const meta = metaMock({ responsavel_id: MEMBRO_BRUNO_DESLIGADO.usuario_id });
+  await interceptarRest(page, 'aportes', []);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [MEMBRO_ANA, MEMBRO_BRUNO_DESLIGADO]);
+  const corpoEnviado = await capturarPatchDeMeta(page, meta);
+
+  await page.goto('/__preview/metas-empresa');
+  await page.getByRole('button', { name: `Ver detalhes da meta ${meta.nome}` }).click();
+  await page.getByRole('button', { name: 'Editar meta' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  const seletorResponsavel = dialog.getByLabel('Responsável');
+
+  // O nome do desligado aparece como VALOR atual (não em branco — seria o
+  // `selectedIndex = -1` que a rodada 1 consertou).
+  await expect(seletorResponsavel).toHaveValue(MEMBRO_BRUNO_DESLIGADO.usuario_id);
+  await expect(seletorResponsavel.locator('option', { hasText: MEMBRO_BRUNO_DESLIGADO.nome })).toBeDisabled();
+
+  // Ele não é oferecido como opção de ESCOLHA — só o ativo está habilitado.
+  await expect(seletorResponsavel.getByRole('option', { name: MEMBRO_ANA.nome })).toBeEnabled();
+
+  // Trocar por um ativo grava no PATCH.
+  await seletorResponsavel.selectOption(MEMBRO_ANA.usuario_id);
+  await dialog.getByRole('button', { name: 'Salvar alterações' }).click();
+
+  await expect.poll(corpoEnviado).not.toBeNull();
+  expect(corpoEnviado()).toMatchObject({ responsavel_id: MEMBRO_ANA.usuario_id });
+});
+
+// Irmã do teste acima: a consulta de membros FALHA (não é o membro que foi
+// desligado — é a rede). O campo não pode ficar em branco nem perder o
+// vínculo real. Prova por mutação: se o `value` do `<option>` de
+// carregamento/erro voltar a ser fixo em `""` (em vez de acompanhar o
+// `responsavelId` atual), o `<select>` cai em `selectedIndex = -1` e esta
+// asserção de `toHaveValue` fica vermelha.
+test('Editando uma meta com responsável, se a consulta de membros falhar o campo não fica em branco nem perde o valor', async ({
+  page,
+}) => {
+  const meta = metaMock();
+  await interceptarRest(page, 'metas', [meta]);
+  await interceptarRest(page, 'aportes', []);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await page.route('**/rest/v1/rpc/membros_do_espaco*', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' }),
+  );
+
+  await page.goto('/__preview/metas-empresa');
+  await page.getByRole('button', { name: `Ver detalhes da meta ${meta.nome}` }).click();
+  await page.getByRole('button', { name: 'Editar meta' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  const seletorResponsavel = dialog.getByLabel('Responsável');
+
+  // Âncora positiva ANTES da negativa: o campo reagiu ao erro com texto
+  // explícito, desabilitado. A `<option>` de um `<select>` fechado não é
+  // `visible` para o Playwright (mesma razão do teste Minor 3 acima) — a
+  // prova correta é o texto da opção selecionada.
+  await expect(seletorResponsavel.locator('option:checked')).toHaveText('Não foi possível carregar os responsáveis');
+  await expect(seletorResponsavel).toBeDisabled();
+  // O vínculo de verdade não se perdeu: o valor continua o id do responsável
+  // da meta, não `""`.
+  await expect(seletorResponsavel).toHaveValue(MEMBRO_ANA.usuario_id);
 });
