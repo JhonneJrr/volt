@@ -17,7 +17,7 @@ import { useModo } from '../lib/hooks';
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
-import { HierarquiaPage, TitulosPage } from '../features/empresa/lazy';
+import { ConferenciaPage, HierarquiaPage, TitulosPage } from '../features/empresa/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
@@ -314,6 +314,28 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <TitulosPage tipo="entrada" /> }],
   },
+  // Preview de DEV: a aba Conferência (Task 4), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `ConferenciaPage` chama
+  // `useTransacoes`/`useAtualizarTransacao` de verdade (via `ListaDeLancamentos`),
+  // então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null` e nunca
+  // consultaria nada.
+  {
+    path: paths.previewEmpresaConferencia,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <ConferenciaPage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -360,7 +382,7 @@ export const router = createBrowserRouter([
           { path: paths.empresaPainel, element: <div>Painel</div> },
           { path: paths.empresaPagar, element: <TitulosPage tipo="saida" /> },
           { path: paths.empresaReceber, element: <TitulosPage tipo="entrada" /> },
-          { path: paths.empresaConciliacao, element: <div>Conciliação</div> },
+          { path: paths.empresaConciliacao, element: <ConferenciaPage /> },
           { path: paths.empresaDre, element: <div>DRE</div> },
           { path: paths.empresaConsultor, element: <div>Consultor</div> },
           { path: paths.empresaPessoas, element: <HierarquiaPage /> },

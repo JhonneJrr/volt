@@ -33,7 +33,7 @@ const ITENS = [
   { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
   { para: paths.empresaPagar,       rotulo: 'A pagar',     Icone: ArrowDownCircle },
   { para: paths.empresaReceber,     rotulo: 'A receber',   Icone: ArrowUpCircle },
-  { para: paths.empresaConciliacao, rotulo: 'Conciliação', Icone: ArrowLeftRight },
+  { para: paths.empresaConciliacao, rotulo: 'Conferência', Icone: ArrowLeftRight },
   { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
   { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
   { para: paths.empresaPessoas,     rotulo: 'Hierarquia',  Icone: Users },

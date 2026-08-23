@@ -67,3 +67,35 @@ test('A receber lista so entrada pendente, e o total confere', async ({ page }) 
   await expect(page.getByText('Cliente B')).toBeVisible();
   await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 400,05');
 });
+
+// Conferência (12.4 conciliação bancária, reduzida a "marcar manual" — sem
+// extrato importado, ver o docblock de ConferenciaPage.tsx). Este teste prova
+// a MUTAÇÃO, não a tela: captura o PATCH e assere corpo E url, porque um
+// mock que devolvesse as mesmas linhas ignorando query params passaria mesmo
+// com o lançamento errado marcado (lição da prova por mutação da Task 3).
+test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', async ({ page }) => {
+  const patches: Array<{ url: string; corpo: unknown }> = [];
+
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      patches.push({ url: route.request().url(), corpo: JSON.parse(route.request().postData() ?? '{}') });
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 'alvo-1', tipo: 'saida', efetivada: false, valor: 10, descricao: 'Boleto luz', data: '2026-08-25', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+      ]),
+    });
+  });
+
+  await page.goto(`${BASE}/__preview/empresa-conferencia`);
+  await expect(page.getByText('Boleto luz')).toBeVisible(); // ancora positiva
+  await page.getByRole('button', { name: 'Conferir' }).click();
+
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]?.corpo).toMatchObject({ efetivada: true });
+  expect(patches[0]?.url).toContain('alvo-1'); // a linha CERTA, nao qualquer uma
+});
