@@ -48,11 +48,22 @@ de correção única foi feita e **re-revisada, limpa**:
 
 **Nada está aberto no código.** O que falta é decisão de publicação.
 
-⚠️ **O portão completo não foi re-rodado depois da fix wave.** O implementador
-rodou a suíte inteira duas vezes (as 5 falhas da corrida concorrente foram
-confirmadas como timeout de contenção, verdes ao rerodar isoladas, e nenhuma
-delas é tocada pelo diff), e o re-revisor validou. **Mas rodar o portão antes do
-merge é regra — faça-o.**
+**Contagem de testes depois da fix wave, medida por `--list` (sem rodar):**
+
+| projeto | antes | agora |
+|---|---|---|
+| `unit` | 513 | **515** |
+| `visual` | 173 | **181** |
+| `visual-empresa` | 67 | **67** |
+
+Nada se perdeu: a fix wave somou 10 testes. A rodada final e sequencial do
+implementador deu **0 failed**.
+
+⚠️ **Ainda assim, rode o portão completo antes do merge** — é regra, e a última
+corrida sequencial completa foi dele, não minha. Rode por projeto
+(`--project=unit`, `--project=visual`, `--project=visual-empresa`), porque
+`npm test` sem `--project` não cobre os três (a corrida dele contou 642, e a
+soma dos três é 763 — não investiguei a diferença).
 
 ## 🔢 A ORDEM DE PUBLICAÇÃO — e ela não é a habitual
 
