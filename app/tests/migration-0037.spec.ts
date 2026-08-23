@@ -15,10 +15,7 @@ type Db = Awaited<ReturnType<typeof bancoComMigrationsReais>>;
  * passe livre de ESCRITA para quem nao tem escopo `setor`/`tudo`.
  *
  * Toda asserção roda dentro de `comoUsuario` -- fora dela roda como
- * superusuário e bypassa RLS (armadilha 5.4 do roadmap). As poucas exceções
- * (uma leitura de confirmação de estado logo após um bloco `comoUsuario`)
- * seguem o mesmo padrão já usado em `migration-0032.spec.ts` (ex.: linha
- * 551): confirmam o EFEITO da ação do ator, não a visibilidade sob RLS.
+ * superusuário e bypassa RLS (armadilha 5.4 do roadmap). Sem exceção.
  */
 
 /** Uma empresa com dois setores e um orcamento (mesma categoria/mes) em cada. */
@@ -60,18 +57,28 @@ async function cenario(db: Db) {
 
   // Orcamentos: um em cada setor, MESMA categoria e MESMO mes -- prova viva
   // do RULING (a UNIQUE antiga, sem setor_id, teria recusado a segunda linha).
+  // `returning id` aqui e SETUP (captura de id para os testes de escrita
+  // usarem `where id = $1` em vez de `where espaco_id/setor_id`), nao
+  // asserção -- roda dentro de `comoUsuario(dono)` sem violar a armadilha 5.4.
+  let orcamentoComercialId = '';
+  let orcamentoLogisticaId = '';
   await comoUsuario(db, dono, async () => {
-    await db.query(
+    const { rows: r1 } = await db.query<{ id: string }>(
       `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite, setor_id)
-       values ($1,$2,'2026-08',100,$3)`, [espaco, categoria, comercial],
+       values ($1,$2,'2026-08',100,$3) returning id`, [espaco, categoria, comercial],
     );
-    await db.query(
+    orcamentoComercialId = r1[0].id;
+    const { rows: r2 } = await db.query<{ id: string }>(
       `insert into public.orcamentos (espaco_id, categoria_id, mes_referencia, limite, setor_id)
-       values ($1,$2,'2026-08',200,$3)`, [espaco, categoria, logistica],
+       values ($1,$2,'2026-08',200,$3) returning id`, [espaco, categoria, logistica],
     );
+    orcamentoLogisticaId = r2[0].id;
   });
 
-  return { db, espaco, dono, comercial, logistica, categoria, pessoaCom };
+  return {
+    db, espaco, dono, comercial, logistica, categoria, pessoaCom,
+    orcamentoComercialId, orcamentoLogisticaId,
+  };
 }
 
 /**
@@ -329,9 +336,14 @@ test('membro com escopo setor NAO edita orcamento de OUTRO setor -- ZERO linhas'
   const c = await cenario(await bancoComMigrationsReais(37));
   const uid = await c.pessoaCom('setor-edita-alheio@acme-orc.local', c.comercial, 'setor', []);
   await comoUsuario(c.db, uid, async () => {
+    // Mira pelo `id`, nao por `espaco_id`/`setor_id`: um WHERE por essas
+    // colunas exige LER a linha primeiro, e quem filtra essa leitura e a
+    // policy de SELECT -- zero linhas provaria so isso, nao que a policy de
+    // UPDATE recusou. Mirando o `id` (capturado no setup, fora da asserção),
+    // o ator esta apontando pra uma linha especifica que ele nao enxerga.
     const { rows } = await c.db.query<{ id: string }>(
-      `update public.orcamentos set limite = 1 where espaco_id = $1 and setor_id = $2 returning id`,
-      [c.espaco, c.logistica],
+      `update public.orcamentos set limite = 1 where id = $1 returning id`,
+      [c.orcamentoLogisticaId],
     );
     expect(rows).toHaveLength(0);
   });
@@ -341,9 +353,10 @@ test('membro com escopo proprios NAO edita orcamento nenhum -- ZERO linhas', asy
   const c = await cenario(await bancoComMigrationsReais(37));
   const uid = await c.pessoaCom('proprios-edita@acme-orc.local', c.comercial, 'proprios', []);
   await comoUsuario(c.db, uid, async () => {
+    // Mira pelo `id` -- mesma razao do teste acima.
     const { rows } = await c.db.query<{ id: string }>(
-      `update public.orcamentos set limite = 1 where espaco_id = $1 and setor_id = $2 returning id`,
-      [c.espaco, c.comercial],
+      `update public.orcamentos set limite = 1 where id = $1 returning id`,
+      [c.orcamentoComercialId],
     );
     expect(rows).toHaveLength(0);
   });
@@ -365,9 +378,10 @@ test('membro com escopo setor NAO apaga orcamento de OUTRO setor -- ZERO linhas'
   const c = await cenario(await bancoComMigrationsReais(37));
   const uid = await c.pessoaCom('setor-apaga-alheio@acme-orc.local', c.comercial, 'setor', []);
   await comoUsuario(c.db, uid, async () => {
+    // Mira pelo `id` -- mesma razao dos testes de UPDATE acima.
     const { rows } = await c.db.query<{ id: string }>(
-      `delete from public.orcamentos where espaco_id = $1 and setor_id = $2 returning id`,
-      [c.espaco, c.logistica],
+      `delete from public.orcamentos where id = $1 returning id`,
+      [c.orcamentoLogisticaId],
     );
     expect(rows).toHaveLength(0);
   });
@@ -377,9 +391,10 @@ test('membro com escopo proprios NAO apaga orcamento nenhum -- ZERO linhas', asy
   const c = await cenario(await bancoComMigrationsReais(37));
   const uid = await c.pessoaCom('proprios-apaga@acme-orc.local', c.comercial, 'proprios', []);
   await comoUsuario(c.db, uid, async () => {
+    // Mira pelo `id` -- mesma razao dos testes de UPDATE acima.
     const { rows } = await c.db.query<{ id: string }>(
-      `delete from public.orcamentos where espaco_id = $1 and setor_id = $2 returning id`,
-      [c.espaco, c.comercial],
+      `delete from public.orcamentos where id = $1 returning id`,
+      [c.orcamentoComercialId],
     );
     expect(rows).toHaveLength(0);
   });
