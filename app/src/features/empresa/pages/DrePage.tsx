@@ -3,25 +3,9 @@ import { GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { formatBRL, periodoDoMesCorrente } from '../../../lib/format';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
-import { agregarPorCategoria, resultado } from '../../../lib/agregacao';
-import type { Categoria } from '../../../types';
-
-/**
- * Nome de exibição da categoria de uma linha da DRE — `null` vira "Sem
- * categoria". `categoriasPending` é o `isPending` de uma query SEPARADA
- * (`useCategorias`, não `useTransacoes`): sem checá-lo, o `??` do fallback
- * dispara enquanto a lista ainda está em voo e escreve "Categoria removida"
- * sobre uma categoria que existe perfeitamente — só ainda não chegou.
- */
-function nomeDaCategoria(
-  categoriaId: string | null,
-  categorias: Categoria[] | undefined,
-  categoriasPending: boolean,
-): string {
-  if (categoriaId === null) return 'Sem categoria';
-  if (categoriasPending) return 'Carregando…';
-  return categorias?.find((c) => c.id === categoriaId)?.nome ?? 'Categoria removida';
-}
+import { agregarPorCategoria, nomeDaCategoria, resultado } from '../../../lib/agregacao';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { OrcadoXRealizado } from '../components/OrcadoXRealizado';
 
 function ValorComSinal({ valor }: { valor: number }) {
   return <span className={cn('num', valor >= 0 ? 'text-positive' : 'text-negative')}>{formatBRL(valor)}</span>;
@@ -92,9 +76,14 @@ function CartaoTotal({
  * aqui dentro.
  */
 export function DrePage() {
+  const { espacoId } = useEspacoAtivo();
   const { dataInicio, dataFim, rotulo } = useMemo(periodoDoMesCorrente, []);
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending } = useCategorias();
+
+  // `mes_referencia` dos orçamentos é `YYYY-MM`; `dataInicio` já começa com
+  // isso (`YYYY-MM-01`), então um `slice` evita recalcular o mês duas vezes.
+  const mesReferencia = dataInicio.slice(0, 7);
 
   const linhas = useMemo(() => {
     const brutas = agregarPorCategoria(itens ?? []);
@@ -180,6 +169,17 @@ export function DrePage() {
           </table>
         )}
       </GlassCard>
+
+      <OrcadoXRealizado
+        espacoId={espacoId}
+        itens={itens ?? []}
+        itensPending={isPending}
+        itensError={isError}
+        categorias={categorias}
+        categoriasPending={categoriasPending}
+        mesReferencia={mesReferencia}
+        mesLabel={rotulo}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { Transacao } from '../types';
+import type { Categoria, Transacao } from '../types';
 
 /**
  * Uma linha da DRE gerencial (microprocesso `2.3`, apuração da DRE gerencial —
@@ -40,6 +40,26 @@ export function agregarPorCategoria(itens: Transacao[]): LinhaDre[] {
     despesa: v.despesa / 100,
     saldo: (v.receita - v.despesa) / 100,
   }));
+}
+
+/**
+ * Nome de exibição de uma categoria — `null` vira "Sem categoria". Usada tanto
+ * pela DRE quanto pelo comparativo Orçado × Realizado (`OrcadoXRealizado`,
+ * Task 9), por isso vive aqui em vez de dentro de uma página só.
+ *
+ * `categoriasPending` é o `isPending` de uma query SEPARADA (`useCategorias`,
+ * não a das transações/orçamentos): sem checá-lo, o `??` do fallback dispara
+ * enquanto a lista ainda está em voo e escreve "Categoria removida" sobre uma
+ * categoria que existe perfeitamente — só ainda não chegou.
+ */
+export function nomeDaCategoria(
+  categoriaId: string | null,
+  categorias: Categoria[] | undefined,
+  categoriasPending: boolean,
+): string {
+  if (categoriaId === null) return 'Sem categoria';
+  if (categoriasPending) return 'Carregando…';
+  return categorias?.find((c) => c.id === categoriaId)?.nome ?? 'Categoria removida';
 }
 
 /** Receita, despesa e saldo totais do conjunto de transações — o cabeçalho da DRE. */
