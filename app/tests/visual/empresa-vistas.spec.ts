@@ -112,3 +112,53 @@ test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', as
   expect(patches[0]?.corpo).toMatchObject({ efetivada: true });
   expect(patches[0]?.url).toContain('alvo-1'); // a linha CERTA, nao qualquer uma
 });
+
+// DRE (2.3 apuração da DRE gerencial). A soma em si já é provada, com mutação,
+// em `tests/agregacao.spec.ts` (Node puro, sem tela). Este teste prova só a
+// TUBULAÇÃO: que `DrePage` busca as transações do período, chama
+// `agregarPorCategoria`/`resultado` (Task 5, `lib/agregacao.ts`) e desenha o
+// que elas devolvem — categoria nula incluída, sem misturar receita e
+// despesa.
+test('DRE agrega por categoria e mostra os totais do período, sem misturar receita e despesa (2.3)', async ({
+  page,
+}) => {
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 't1', tipo: 'entrada', efetivada: true, valor: 1000, descricao: 'Venda A', data: '2026-08-05', categoria_id: 'cat-vendas', conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+        { id: 't2', tipo: 'saida', efetivada: true, valor: 300, descricao: 'Custo A', data: '2026-08-06', categoria_id: 'cat-vendas', conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+        { id: 't3', tipo: 'saida', efetivada: true, valor: 50, descricao: 'Sem categoria ainda', data: '2026-08-07', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+      ]),
+    });
+  });
+  await page.route('**/rest/v1/categorias*', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 'cat-vendas', nome: 'Vendas', icone: '', cor: '#000000', tipo: 'receita', arquivada: false, espaco_id: 'usuario-mock', criado_em: '', atualizado_em: '' },
+      ]),
+    });
+  });
+
+  await page.goto(`${BASE}/__preview/empresa-dre`);
+
+  // Ancora positiva ANTES de qualquer asserção de contagem/valor.
+  await expect(page.getByText('Vendas')).toBeVisible();
+  await expect(page.getByText('Sem categoria')).toBeVisible();
+
+  await expect(page.getByTestId('dre-total-receita')).toHaveText('R$ 1.000,00');
+  await expect(page.getByTestId('dre-total-despesa')).toHaveText('R$ 350,00');
+  await expect(page.getByTestId('dre-total-saldo')).toHaveText('R$ 650,00');
+
+  const linhaVendas = page.getByRole('row', { name: /Vendas/ });
+  await expect(linhaVendas).toContainText('R$ 1.000,00');
+  await expect(linhaVendas).toContainText('R$ 300,00');
+  await expect(linhaVendas).toContainText('R$ 700,00');
+
+  const linhaSemCategoria = page.getByRole('row', { name: /Sem categoria/ });
+  await expect(linhaSemCategoria).toContainText('R$ 0,00'); // receita da linha, não some com a de Vendas
+  await expect(linhaSemCategoria).toContainText('R$ 50,00');
+});

@@ -66,18 +66,25 @@ export function DrePage() {
       <div className="grid gap-4 sm:grid-cols-3">
         <GlassCard className="flex flex-col gap-1.5 p-5">
           <span className="text-sm font-medium text-text-secondary">Receita</span>
-          <span className="num text-2xl font-bold text-text-primary">{formatBRL(totais.receita)}</span>
+          <span data-testid="dre-total-receita" className="num text-2xl font-bold text-text-primary">
+            {formatBRL(totais.receita)}
+          </span>
         </GlassCard>
         <GlassCard className="flex flex-col gap-1.5 p-5">
           <span className="text-sm font-medium text-text-secondary">Despesa</span>
-          <span className="num text-2xl font-bold text-text-primary">{formatBRL(totais.despesa)}</span>
+          <span data-testid="dre-total-despesa" className="num text-2xl font-bold text-text-primary">
+            {formatBRL(totais.despesa)}
+          </span>
         </GlassCard>
         <GlassCard
           className="flex flex-col gap-1.5 p-5"
           style={{ borderColor: totais.saldo >= 0 ? 'var(--color-positive)' : 'var(--color-negative)' }}
         >
           <span className="text-sm font-medium text-text-secondary">Saldo</span>
-          <span className={cn('num text-2xl font-bold', totais.saldo >= 0 ? 'text-positive' : 'text-negative')}>
+          <span
+            data-testid="dre-total-saldo"
+            className={cn('num text-2xl font-bold', totais.saldo >= 0 ? 'text-positive' : 'text-negative')}
+          >
             {formatBRL(totais.saldo)}
           </span>
         </GlassCard>
