@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { GlassCard, Button } from '../../../components/ui';
-import { formatBRL } from '../../../lib/format';
+import { formatBRL, formatDiaMes } from '../../../lib/format';
 import { useTransacoes } from '../../../lib/hooks';
 import type { FiltroTransacoes } from '../../../lib/services';
 import type { Transacao } from '../../../types';
@@ -37,7 +37,7 @@ export function ListaDeLancamentos({ filtro, vazio, idDoTotal, acao }: ListaDeLa
 
   if (isPending) {
     return (
-      <GlassCard>
+      <GlassCard padding="none">
         <p className="p-4 text-sm text-text-muted">Carregando lançamentos…</p>
       </GlassCard>
     );
@@ -45,7 +45,7 @@ export function ListaDeLancamentos({ filtro, vazio, idDoTotal, acao }: ListaDeLa
 
   if (isError) {
     return (
-      <GlassCard>
+      <GlassCard padding="none">
         <p className="p-4 text-sm text-text-muted">Não consegui carregar agora. Recarregue a página.</p>
       </GlassCard>
     );
@@ -53,7 +53,7 @@ export function ListaDeLancamentos({ filtro, vazio, idDoTotal, acao }: ListaDeLa
 
   if (!itens || itens.length === 0) {
     return (
-      <GlassCard>
+      <GlassCard padding="none">
         <p className="p-4 text-sm text-text-muted">{vazio}</p>
       </GlassCard>
     );
@@ -66,7 +66,7 @@ export function ListaDeLancamentos({ filtro, vazio, idDoTotal, acao }: ListaDeLa
           <li key={t.id} className="flex items-center gap-3 p-4">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-text-primary">{t.descricao || 'Sem descrição'}</p>
-              <p className="text-xs text-text-muted">{t.data}</p>
+              <p className="text-xs text-text-muted">{formatDiaMes(t.data)}</p>
             </div>
             <span className="num text-sm">{formatBRL(t.valor)}</span>
             {acao ? (
