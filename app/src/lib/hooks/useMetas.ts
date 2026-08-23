@@ -22,7 +22,15 @@ function crudDoEspaco(espacoId: string | null) {
     criar: (novo) => criarMeta(novo, exigirEspaco(espacoId)),
     atualizar: (id, alteracoes) => atualizarMeta(id, alteracoes, exigirEspaco(espacoId)),
     remover: (id) => removerMeta(id, exigirEspaco(espacoId)),
-    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), ...novo }),
+    // `setor_id`/`responsavel_id` não estão em `CamposEspacoOtimistas`: igual
+    // a `useOrcamentos.ts`, aqui é o CLIENTE quem escolhe o setor (sem
+    // gatilho), e `responsavel_id` é metadado puro de exibição (ver `meta.ts`).
+    montarOtimista: (novo) => ({
+      ...baseOtimistaEspaco(espacoId ?? ''),
+      setor_id: null,
+      responsavel_id: null,
+      ...novo,
+    }),
   });
 }
 

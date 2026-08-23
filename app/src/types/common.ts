@@ -82,16 +82,16 @@ export type RegistroEspaco = {
  * o cliente não manda um valor — listado aqui em vez de deixar `NovaTransacao`
  * (via `CriacaoEspaco`) exigir a coluna em toda escrita.
  *
- * ⚠️ `orcamentos` (0037) TAMBÉM tem `setor_id` — mas ali a coluna NÃO é gerada
- * por gatilho nenhum: quem cria o orçamento escolhe o centro de custo
- * diretamente, não há autor/gatilho para herdar de quem. Por isso
- * `NovoOrcamento`/`AtualizarOrcamento` (`orcamento.ts`) reintroduzem
+ * ⚠️ `orcamentos` (0037) e `metas` (0038) TAMBÉM têm `setor_id` — mas em
+ * nenhuma das duas a coluna é gerada por gatilho: quem cria o orçamento ou a
+ * meta escolhe o centro de custo diretamente, não há autor/gatilho para
+ * herdar de quem. Por isso `NovoOrcamento`/`AtualizarOrcamento`
+ * (`orcamento.ts`) e `NovaMeta`/`AtualizarMeta` (`meta.ts`) reintroduzem
  * `setor_id` por cima de `CriacaoEspaco`/`AtualizacaoEspaco` em vez de
  * herdar a omissão daqui — a mesma armadilha registrada no item 5 da onda
- * 4+5 para `transacoes.setor_id`. As outras quatro entidades por espaço
- * (`contas`, `categorias`, `metas`, `aportes`) continuam sem esta coluna,
- * então listá-la aqui não as afeta (`Omit` de uma chave ausente é
- * inofensivo).
+ * 4+5 para `transacoes.setor_id`. As outras três entidades por espaço
+ * (`contas`, `categorias`, `aportes`) continuam sem esta coluna, então
+ * listá-la aqui não as afeta (`Omit` de uma chave ausente é inofensivo).
  */
 export type CamposGeradosEspaco =
   | 'id'

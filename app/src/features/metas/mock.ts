@@ -38,6 +38,8 @@ function meta(
     cor,
     status,
     status_manual: null,
+    setor_id: null,
+    responsavel_id: null,
   };
 }
 
