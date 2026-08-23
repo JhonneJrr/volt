@@ -25,7 +25,8 @@ import { PessoasPage } from './PessoasPage';
  * recorte do que ela vê). `paths.empresaPessoas` assume esta página (decisão
  * de estrutura do brief da Task 7, achado G1) — a `PessoasPage` que já
  * existia vira a PRIMEIRA das três abas, sem rota nova nem item de navegação
- * novo (`AppShellEmpresa.tsx` continua com os mesmos 7 itens).
+ * novo (`AppShellEmpresa.tsx` seguia com os mesmos 7 itens neste ponto — a
+ * fase "vistas e centro de custo" trouxe o 8º, "Lançamentos", depois).
  *
  * ── A HIERARQUIA É RECORTADA POR QUEM OLHA (brief da Task 7, seção 8) ──────
  * O dono vê a empresa inteira, nas três abas. QUALQUER membro ativo chega a

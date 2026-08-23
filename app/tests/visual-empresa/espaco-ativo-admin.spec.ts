@@ -212,7 +212,7 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
 
   // Estado inicial: app de pé, de verdade — nav e conteúdo.
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(7);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
 
   // Força um REFETCH da MESMA query (sem `page.reload` — isso apagaria o
   // cache do React Query inteiro, o que não é o cenário: o cenário é uma
@@ -234,6 +234,6 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
   // confirmar" e a navegação sumia (M3), mesmo com um app que funcionava
   // um instante atrás.
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(7);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
   await expect(page.getByText(/não foi possível confirmar/i)).toHaveCount(0);
 });

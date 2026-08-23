@@ -22,9 +22,10 @@ import { lazy } from 'react';
  * três abas — Pessoas | Cargos | Setores), que renderiza `PessoasPage` como a
  * PRIMEIRA aba, importada DIRETO (não `lazy()` de novo) dentro dela: o limite
  * de code-splitting continua no mesmo lugar (a rota), só o componente que a
- * ocupa mudou. Nenhuma rota nova nasceu, nenhum item de navegação novo —
- * `AppShellEmpresa.tsx` continua com os mesmos 7 itens (`empresa-shell.spec.ts`
- * crava esse número).
+ * ocupa mudou. Nenhuma rota nova nasceu, nenhum item de navegação novo aqui
+ * (`AppShellEmpresa.tsx` seguia com os mesmos 7 itens neste ponto — a fase
+ * "vistas e centro de custo" foi quem trouxe o 8º, "Lançamentos";
+ * `empresa-shell.spec.ts` crava o número vigente a cada momento).
  */
 export const HierarquiaPage = lazy(() =>
   import('./pages/HierarquiaPage').then((m) => ({ default: m.HierarquiaPage })),
@@ -63,3 +64,11 @@ export const DrePage = lazy(() => import('./pages/DrePage').then((m) => ({ defau
  * acima: fora do barril estático, `lazy()` próprio.
  */
 export const PainelPage = lazy(() => import('./pages/PainelPage').then((m) => ({ default: m.PainelPage })));
+
+/**
+ * `LancamentosPage` (Task 7) — serve `empresaLancamentos`. Mesmo raciocínio de
+ * code-splitting das páginas acima: fora do barril estático, `lazy()` próprio.
+ */
+export const LancamentosPage = lazy(() =>
+  import('./pages/LancamentosPage').then((m) => ({ default: m.LancamentosPage })),
+);

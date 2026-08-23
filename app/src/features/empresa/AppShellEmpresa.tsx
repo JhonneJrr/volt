@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, BarChart3,
-  Building2, CloudOff, MessageSquare, PieChart, Users,
+  Building2, CloudOff, MessageSquare, PieChart, Receipt, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
@@ -31,6 +31,7 @@ import type { ButtonSize, ButtonVariant } from '../../components/ui';
  */
 const ITENS = [
   { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
+  { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt },
   { para: paths.empresaPagar,       rotulo: 'A pagar',     Icone: ArrowDownCircle },
   { para: paths.empresaReceber,     rotulo: 'A receber',   Icone: ArrowUpCircle },
   { para: paths.empresaConciliacao, rotulo: 'Conferência', Icone: ArrowLeftRight },

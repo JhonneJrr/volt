@@ -17,13 +17,14 @@ test('a barra lateral cabe em 1280px sem overflow horizontal', async ({ page }) 
   expect(larguras.scroll).toBeLessThanOrEqual(larguras.cliente);
 });
 
-test('os sete itens da navegação estão visíveis ao mesmo tempo', async ({ page }) => {
+test('os oito itens da navegação estão visíveis ao mesmo tempo', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/__preview/empresa');
 
   const itens = page.locator('[data-nav-empresa] a');
-  await expect(itens).toHaveCount(7);
-  for (let i = 0; i < 7; i += 1) {
+  // 8 desde a Task 7 (Lançamentos, entre Painel e A pagar) — antes eram 7.
+  await expect(itens).toHaveCount(8);
+  for (let i = 0; i < 8; i += 1) {
     await expect(itens.nth(i)).toBeVisible();
   }
 });
@@ -48,7 +49,7 @@ test('cada item de navegação tem pelo menos 44px de altura, na coluna e na fai
 
     const itens = page.locator('[data-nav-empresa] a');
     const total = await itens.count();
-    expect(total).toBe(7);
+    expect(total).toBe(8); // 8 desde a Task 7 (Lançamentos) — antes eram 7.
     for (let i = 0; i < total; i += 1) {
       const caixa = await itens.nth(i).boundingBox();
       expect(caixa).not.toBeNull();

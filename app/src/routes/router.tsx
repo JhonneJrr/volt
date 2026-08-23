@@ -17,7 +17,7 @@ import { useModo } from '../lib/hooks';
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
-import { ConferenciaPage, DrePage, HierarquiaPage, PainelPage, TitulosPage } from '../features/empresa/lazy';
+import { ConferenciaPage, DrePage, HierarquiaPage, LancamentosPage, PainelPage, TitulosPage } from '../features/empresa/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
@@ -292,6 +292,28 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <HierarquiaPage /> }],
   },
+  // Preview de DEV: a aba Lançamentos (Task 7), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `LancamentosPage` chama
+  // `useGastosData` de verdade (via os hooks reais de `lib/hooks`), então sem
+  // um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null` e nunca consultaria
+  // nada.
+  {
+    path: paths.previewEmpresaLancamentos,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <LancamentosPage /> }],
+  },
   // Preview de DEV: as abas A pagar / A receber (Task 3), sem auth/realtime.
   // Mesmo raciocínio do `ContextoEspacoAtivo.Provider` das duas rotas acima —
   // `TitulosPage` chama `useTransacoes` de verdade (via `ListaDeLancamentos`),
@@ -419,6 +441,7 @@ export const router = createBrowserRouter([
         element: <RequerModoEmpresa />,
         children: [
           { path: paths.empresaPainel, element: <PainelPage /> },
+          { path: paths.empresaLancamentos, element: <LancamentosPage /> },
           { path: paths.empresaPagar, element: <TitulosPage tipo="saida" /> },
           { path: paths.empresaReceber, element: <TitulosPage tipo="entrada" /> },
           { path: paths.empresaConciliacao, element: <ConferenciaPage /> },

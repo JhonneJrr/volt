@@ -54,6 +54,15 @@ export const paths = {
   previewConsultor: '/__preview/consultor',
   /** Volt Empresa (spec 2026-08-15). Só alcançáveis pela porta de empresa. */
   empresaPainel: '/empresa',
+  /**
+   * Lançamentos (Task 7) — a máquina que alimenta A pagar, A receber,
+   * Conferência, DRE e Painel: cria e edita as transações da empresa via os
+   * MESMOS componentes do app pessoal (`ListaGastos`, `AddGastoDialog`,
+   * `FiltrosGastos`, `useGastosData`), não a `GastosPage` inteira (aquela é
+   * acoplada ao conceito FLUXO). Entre `empresaPainel` e `empresaPagar` na
+   * navegação — ver `AppShellEmpresa.tsx`.
+   */
+  empresaLancamentos: '/empresa/lancamentos',
   empresaPagar: '/empresa/pagar',
   empresaReceber: '/empresa/receber',
   empresaConciliacao: '/empresa/conciliacao',
@@ -72,6 +81,8 @@ export const paths = {
   previewEmpresaConferencia: '/__preview/empresa-conferencia',
   /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
   previewEmpresaDre: '/__preview/empresa-dre',
+  /** Preview de DEV da aba Lançamentos (Volt Empresa, Task 7), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaLancamentos: '/__preview/empresa-lancamentos',
   /**
    * Preview de DEV da aba Hierarquia (Volt Empresa, Task 7) — as três abas
    * (Pessoas | Cargos | Setores), sem sessão. Igual às outras `__preview`.
