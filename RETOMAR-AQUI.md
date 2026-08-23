@@ -27,16 +27,20 @@ nunca só o número.**
 
 ## 📍 ONDE PARAMOS
 
-**11 de 13 tasks do plano `2026-08-22-volt-empresa-vistas-e-centro-de-custo`
+**10 de 13 tasks do plano `2026-08-22-volt-empresa-vistas-e-centro-de-custo`
 fechadas**, todas com revisão e re-revisão limpas.
+
+⚠️ **Conte TASKS, não commits.** Eu inflei este placar duas vezes hoje (escrevi
+11 e depois 12) porque contei commits — a Task 7 sozinha rendeu quatro, e cada
+rodada de correção soma mais.
 
 | Task | Estado | Commits |
 |---|---|---|
 | 1–7 | ✅ fechadas | `cb2eb29`..`895b7b1` |
 | 8 — migration **0037** (orçamento por setor) | ✅ 2 rodadas de correção | `5e80ea8`..`f32ade8` |
 | 9 — a tela do orçamento por centro | ✅ 2 rodadas | `a9d638e`..`f81f6f5` |
-| 10 — migration **0038** (meta por setor) | 🔄 **fix round 1 rodando** | `a16a4f6` |
-| 11 — Metas, a tela | ⬜ **brief pronto e completo** | |
+| 10 — migration **0038** (meta por setor) | ✅ 1 rodada | `a16a4f6`..`30ae597` |
+| 11 — Metas, a tela | 🔄 **entregue, em revisão** | `c45ca52` |
 | 12 — Análises, Consultor, roteiro da demo | ⬜ **brief pronto e completo** | |
 | 13 — portão e revisão ampla | ⬜ **brief pronto e completo** | |
 
