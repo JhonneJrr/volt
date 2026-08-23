@@ -176,6 +176,7 @@ export function LancamentosPage() {
         open={dialogAberto || emEdicao !== null}
         onClose={fecharDialogo}
         registroEmEdicao={emEdicao}
+        permitirPendente
         onSalvar={(input) => {
           if (emEdicao) editarGasto(emEdicao.id, input);
           else adicionarGasto(input);

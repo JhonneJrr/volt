@@ -42,6 +42,16 @@ export type NovoGastoInput = {
   data: string;
   /** Payload de auditoria da origem automática (ex.: `{ fonte: 'nota' }`). */
   origem_metadata?: Record<string, unknown>;
+  /**
+   * Dívida 19 (Task 15): marca a transação como pendente em vez de liquidada.
+   * Campo de FORMULÁRIO, não coluna — `adicionarGasto` o consome para
+   * calcular `efetivada` e nunca o repassa adiante. Só `AddGastoDialog` com
+   * `permitirPendente` (a `LancamentosPage`) chega a preencher isto; a
+   * `GastosPage`/`CompartilharPage` (app pessoal) nunca mandam o campo, então
+   * `undefined` aqui continua significando "liquidada" — o comportamento de
+   * sempre.
+   */
+  pendente?: boolean;
 };
 
 /** Campos que o formulário "Definir orçamento" fornece na criação. */
@@ -123,7 +133,11 @@ export function useGastosData(): GastosData {
         origem: 'manual',
         origem_metadata: input.origem_metadata ?? null,
         boleto_url: null,
-        efetivada: true,
+        // Dívida 19: default é liquidada (comportamento de sempre). Só vira
+        // pendente quando o formulário manda `pendente: true` explicitamente
+        // — `input.pendente` não existe hoje em nenhum caminho do app
+        // pessoal, então `efetivada` continua sempre `true` lá.
+        efetivada: input.pendente === true ? false : true,
       });
     },
     [criar],

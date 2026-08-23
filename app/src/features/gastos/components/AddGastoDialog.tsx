@@ -24,6 +24,13 @@ export type AddGastoDialogProps = {
   registroEmEdicao?: Transacao | null;
   /** Aciona o fluxo de exclusão (com confirmação) — só no modo edição. */
   onExcluir?: () => void;
+  /**
+   * Dívida 19 (Task 15): habilita o checkbox "marcar como pendente" na
+   * criação. **Ausente** (não `false`) na `GastosPage`/`CompartilharPage` —
+   * mesmo padrão de `AddOrcamentoDialog.setoresDisponiveis`: o seletor some
+   * quando não se aplica, em vez de aparecer desabilitado.
+   */
+  permitirPendente?: boolean;
 };
 
 type Erros = Partial<Record<'valor' | 'descricao' | 'categoria' | 'conta' | 'data', string>>;
@@ -40,6 +47,7 @@ export function AddGastoDialog({
   categoriaInicial,
   registroEmEdicao = null,
   onExcluir,
+  permitirPendente = false,
 }: AddGastoDialogProps) {
   const formId = useId();
   const editando = registroEmEdicao !== null;
@@ -48,6 +56,8 @@ export function AddGastoDialog({
   const [categoriaId, setCategoriaId] = useState('');
   const [contaId, setContaId] = useState('');
   const [data, setData] = useState(dataPadrao);
+  // Default `false` = liquidada, o comportamento de sempre (dívida 19).
+  const [pendente, setPendente] = useState(false);
   const [erros, setErros] = useState<Erros>({});
 
   function reset() {
@@ -56,6 +66,7 @@ export function AddGastoDialog({
     setCategoriaId('');
     setContaId('');
     setData(dataPadrao);
+    setPendente(false);
     setErros({});
   }
 
@@ -105,6 +116,10 @@ export function AddGastoDialog({
       categoria_id: categoriaId,
       conta_id: contaId,
       data,
+      // `pendente` só entra no payload quando o checkbox pode aparecer —
+      // omitido (não `false`) fora da Lançamentos, prova em
+      // add-gasto-dialog.spec.ts com `'pendente' in corpo`.
+      ...(permitirPendente ? { pendente } : {}),
     });
     reset();
   }
@@ -183,6 +198,30 @@ export function AddGastoDialog({
             error={erros.data}
           />
         </div>
+        {permitirPendente && !editando ? (
+          // Dívida 19 (Task 15): a única forma que a UI tem hoje de fazer
+          // "A pagar" e "Conferência" encherem. Mesma gramática visual do
+          // checkbox de `AddContaDialog.tsx` (label-cartão + título +
+          // subtítulo) — só na criação; editar não mexe em `efetivada`
+          // (esse caminho continua sendo o "Conferir" da `ConferenciaPage`).
+          <label
+            aria-label="Ainda não foi pago"
+            className="flex cursor-pointer items-start gap-3 rounded-glass-sm border border-border-glass bg-surface p-3.5 transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover"
+          >
+            <input
+              type="checkbox"
+              checked={pendente}
+              onChange={(e) => setPendente(e.target.checked)}
+              className="mt-0.5 size-4 shrink-0 accent-accent-strong focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+            />
+            <span className="text-sm">
+              <span className="font-medium text-text-primary">Ainda não foi pago</span>
+              <span className="mt-0.5 block text-text-muted">
+                Fica pendente até você confirmar — aparece em Conferência e A pagar.
+              </span>
+            </span>
+          </label>
+        ) : null}
       </form>
     </Dialog>
   );
