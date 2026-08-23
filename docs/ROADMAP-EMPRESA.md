@@ -479,6 +479,37 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     Hierarquia, sob permissao. Falta implementar. E, separadamente, se o admin deve
     ganhar "encerrar conta" e com que semantica (soft delete vs. cascade real).
 
+16. **A Hierarquia funciona, mas a usabilidade e o design precisam de polimento
+    — achado do DONO usando a tela, em 22/08, depois de publicada.** Palavras
+    dele: *"eu testei a parte da hierarquia, precisaremos polir muita coisa de
+    usabilidade e de design"*.
+
+    **Não é bug e não é regressão:** a tela passa no portão inteiro (67 testes de
+    `visual-empresa` verdes, piso de alvo tocável, foco visível, movimento
+    reduzido). O que falta é o degrau acima do piso — a diferença entre "passa nas
+    réguas" e "é bom de usar". Nenhum teste automatizado pega isso; só o dono
+    usando pega.
+
+    **Por que está aqui e não numa task:** o escopo ainda não foi levantado item a
+    item. Ele pediu para registrar e **seguir com as abas**, não para parar e
+    detalhar agora.
+
+    ⚠️ **COBRANÇA — instrução explícita dele: "me cobre futuramente".** Não é uma
+    dívida passiva à espera de alguém tropeçar nela. O momento de cobrar é a
+    **vistoria de design D13** (PARTE 7, item 3), que já é portão da Task 10 e já
+    põe as telas do Volt pessoal lado a lado com as do Volt Empresa. Levar a
+    Hierarquia junto na comparação e levantar o polimento **item a item, com ele
+    clicando** — ele decide design sentindo a interação, não lendo descrição.
+
+    Se ele lembrar de itens específicos antes disso, anexá-los aqui na hora — o
+    que ele viu com a tela aberta vale mais que o que eu deduzir do código depois.
+
+    **E ao construir as abas, não repetir a causa:** `frontend-design` é
+    obrigatória em toda UI nova ou reformulada e **vai escrita no brief** (o
+    `gate-frontend-design.sh` tem matcher só `Write` e é cego para UI em arquivo
+    existente). Ele reforçou isso no mesmo pedido.
+
+
 # PARTE 7 — PENDENTE DO DONO
 
 1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis
@@ -488,3 +519,7 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
 3. **Vistoria de design ao fim da fase (D13)** — exigência dele: telas do Volt
    pessoal lado a lado com as do Volt Empresa, e a pergunta é *"virou genérico?"*,
    não *"está bonito?"*.
+
+   ⚠️ **Levar a Hierarquia junto, e cobrar a dívida 16 nesta vistoria.** Ele usou
+   a tela em 22/08 e pediu polimento de usabilidade e design, com a instrução
+   textual *"me cobre futuramente"*. Levantar item a item, com ele clicando.
