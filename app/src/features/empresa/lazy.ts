@@ -48,3 +48,10 @@ export const TitulosPage = lazy(() =>
 export const ConferenciaPage = lazy(() =>
   import('./pages/ConferenciaPage').then((m) => ({ default: m.ConferenciaPage })),
 );
+
+/**
+ * `DrePage` (Task 5) — serve `empresaDre`. Mesmo raciocínio de code-splitting
+ * de `HierarquiaPage`/`TitulosPage`/`ConferenciaPage` acima: fora do barril
+ * estático, `lazy()` próprio.
+ */
+export const DrePage = lazy(() => import('./pages/DrePage').then((m) => ({ default: m.DrePage })));
