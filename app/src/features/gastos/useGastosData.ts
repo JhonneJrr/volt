@@ -3,10 +3,20 @@
  *
  * Reimplementado sobre o Supabase (via React Query): consome os hooks reais de
  * `lib/hooks` (`useTransacoes`, `useCategorias`, `useContas`, `useOrcamentos` e
- * `useCriarTransacao`). A assinatura pública (`GastosData`) NÃO muda — a
- * `GastosPage` e seus componentes continuam iguais. Toda a lógica derivada
+ * `useCriarTransacao`). A assinatura pública (`GastosData`) só cresce de forma
+ * ADITIVA (ver `erro`, abaixo) — a `GastosPage` e seus componentes continuam
+ * iguais. Toda a lógica derivada
  * (agrupar por dia, totais, comparativo com o mês anterior, donut, barras de
  * orçamento) vive na página; aqui só entregamos as fontes de dados reais.
+ *
+ * `erro` (achado da revisão da Task 7 do Volt Empresa): sinaliza se
+ * QUALQUER uma das quatro consultas de leitura falhou. Aditivo — não muda
+ * `loading` nem nenhum campo existente, e a `GastosPage` (que não lê
+ * `erro`) continua exatamente igual. Existe porque `data ?? []` some com a
+ * distinção entre "carreguei e está vazio" e "a rede caiu": sem o flag, uma
+ * tela que reaproveita este hook mostraria "nenhum lançamento" durante uma
+ * falha real, e quem vê isso numa tela de CRIAÇÃO pode relançar um registro
+ * que já existe.
  */
 import { useCallback, useMemo } from 'react';
 import type { Categoria, Conta, Orcamento, Transacao } from '../../types';
@@ -43,6 +53,8 @@ export type NovoOrcamentoInput = {
 
 export type GastosData = {
   loading: boolean;
+  /** Verdadeiro se QUALQUER consulta de leitura (transações, categorias, contas, orçamentos) falhou. */
+  erro: boolean;
   categorias: Categoria[];
   contas: Conta[];
   orcamentos: Orcamento[];
@@ -92,6 +104,12 @@ export function useGastosData(): GastosData {
     categoriasQuery.isLoading ||
     contasQuery.isLoading ||
     orcamentosQuery.isLoading;
+
+  const erro =
+    transacoesQuery.isError ||
+    categoriasQuery.isError ||
+    contasQuery.isError ||
+    orcamentosQuery.isError;
 
   const adicionarGasto = useCallback(
     (input: NovoGastoInput) => {
@@ -162,6 +180,7 @@ export function useGastosData(): GastosData {
   return useMemo(
     () => ({
       loading,
+      erro,
       categorias,
       contas,
       orcamentos,
@@ -175,6 +194,7 @@ export function useGastosData(): GastosData {
     }),
     [
       loading,
+      erro,
       categorias,
       contas,
       orcamentos,
