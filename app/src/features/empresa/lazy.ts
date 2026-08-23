@@ -55,3 +55,11 @@ export const ConferenciaPage = lazy(() =>
  * estático, `lazy()` próprio.
  */
 export const DrePage = lazy(() => import('./pages/DrePage').then((m) => ({ default: m.DrePage })));
+
+/**
+ * `PainelPage` (Task 6) — serve `empresaPainel`, a rota-índice do Volt
+ * Empresa (a primeira tela que o cliente vê ao entrar). Mesmo raciocínio de
+ * code-splitting de `HierarquiaPage`/`TitulosPage`/`ConferenciaPage`/`DrePage`
+ * acima: fora do barril estático, `lazy()` próprio.
+ */
+export const PainelPage = lazy(() => import('./pages/PainelPage').then((m) => ({ default: m.PainelPage })));

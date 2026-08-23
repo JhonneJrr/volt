@@ -193,3 +193,87 @@ test('DRE em erro de carga: o cabeçalho não mostra R$ 0,00 fabricado (Importan
   await expect(page.getByText(/R\$/)).toHaveCount(0);
   await expect(page.getByText('Não consegui carregar').first()).toBeVisible();
 });
+
+// Painel (12.5 fluxo de caixa). Três StatTile — saldo do mês, a pagar, a
+// receber — cada um de uma query PRÓPRIA (`useTransacoes` com filtro
+// diferente), mais três atalhos de navegação (A pagar, A receber, DRE). O
+// mock abaixo distingue as TRÊS formas de chamada pela mesma rota
+// `**/rest/v1/transacoes*`: sem `efetivada`/`tipo` → período do mês (saldo);
+// `efetivada=eq.false&tipo=eq.saida` → a pagar; `efetivada=eq.false&tipo=eq.entrada`
+// → a receber. Um mock cego (mesma lista pra tudo) não alcançaria a tubulação
+// de 3 queries — a mesma lição de "filtro-aware" dos testes de A pagar/A
+// receber acima.
+test('Painel resume saldo do mês, a pagar e a receber, com atalhos para as três abas (12.5)', async ({ page }) => {
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    const url = new URL(route.request().url());
+    const efetivada = url.searchParams.get('efetivada');
+    const tipo = url.searchParams.get('tipo');
+    let body: unknown[];
+    if (efetivada === 'eq.false' && tipo === 'eq.saida') {
+      body = [
+        { id: 'ap1', tipo: 'saida', efetivada: false, valor: 300, descricao: 'Aluguel', data: '2026-09-05', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+        { id: 'ap2', tipo: 'saida', efetivada: false, valor: 120, descricao: 'Energia', data: '2026-09-10', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+      ];
+    } else if (efetivada === 'eq.false' && tipo === 'eq.entrada') {
+      body = [
+        { id: 'ar1', tipo: 'entrada', efetivada: false, valor: 800, descricao: 'Cliente X', data: '2026-09-06', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+        { id: 'ar2', tipo: 'entrada', efetivada: false, valor: 200, descricao: 'Cliente Y', data: '2026-09-11', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+      ];
+    } else if (efetivada === null && tipo === null) {
+      body = [
+        { id: 'm1', tipo: 'entrada', efetivada: true, valor: 5000, descricao: 'Venda do mês', data: '2026-08-05', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+        { id: 'm2', tipo: 'saida', efetivada: true, valor: 3000, descricao: 'Custo do mês', data: '2026-08-10', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+      ];
+    } else {
+      body = [];
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+
+  await page.goto(`${BASE}/__preview/empresa`);
+
+  // Ancora positiva ANTES de qualquer toHaveCount(0): os três toHaveCount(0)
+  // do plano original da T7 passavam numa página em branco. O saldo do mês
+  // (5000 - 3000 = 2000) é o número mais importante da tela.
+  await expect(page.getByText('R$ 2.000,00')).toBeVisible();
+  await expect(page.getByText('R$ 420,00')).toBeVisible(); // a pagar: 300 + 120
+  await expect(page.getByText('R$ 1.000,00')).toBeVisible(); // a receber: 800 + 200
+
+  // Os três atalhos são links de verdade (Tab + Enter), não `div` com onClick.
+  const atalhoPagar = page.getByRole('link', { name: /^A pagar:/ });
+  const atalhoReceber = page.getByRole('link', { name: /^A receber:/ });
+  const atalhoDre = page.getByRole('link', { name: /^DRE:/ });
+  await expect(atalhoPagar).toHaveAttribute('href', '/empresa/pagar');
+  await expect(atalhoReceber).toHaveAttribute('href', '/empresa/receber');
+  await expect(atalhoDre).toHaveAttribute('href', '/empresa/dre');
+
+  // Piso de 44px: os três atalhos são os únicos controles interativos da
+  // tela. Mesmo instrumento de `conferencia`/`hierarquia` (helpers/piso.ts):
+  // mede a CAIXA renderizada do `<a>`, não a classe do JSX (`cn()` deste
+  // projeto não usa tailwind-merge).
+  const alvos = await medirAlvosTocaveis(page, '[data-painel]');
+  const semCaixa = alvos.filter((a) => !a.temCaixa);
+  expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), 'alvo no DOM sem caixa tocável').toEqual([]);
+  expect(alvos.length).toBeGreaterThanOrEqual(3); // os três atalhos, no mínimo
+  for (const a of alvos) {
+    expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
+  }
+});
+
+// Mesma disciplina da DRE (achado da revisão da T5): cada StatTile é gateado
+// na SUA PRÓPRIA query — nunca "R$ 0,00" fabricado enquanto o dado está em
+// voo ou falhou. Aqui as três queries falham juntas (mesma rota).
+test('Painel em erro de carga: os StatTiles não mostram R$ 0,00 fabricado (12.5)', async ({ page }) => {
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
+  });
+
+  await page.goto(`${BASE}/__preview/empresa`);
+
+  // Ancora positiva ANTES de qualquer asserção negativa: a tela reagiu ao
+  // erro (o aviso apareceu), não ficou em branco/carregando pra sempre.
+  await expect(page.getByRole('alert')).toBeVisible();
+
+  // Nenhum valor em "R$" aparece — nem fabricado, nem qualquer outro.
+  await expect(page.getByText(/R\$/)).toHaveCount(0);
+});

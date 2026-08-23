@@ -17,7 +17,7 @@ import { useModo } from '../lib/hooks';
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
-import { ConferenciaPage, DrePage, HierarquiaPage, TitulosPage } from '../features/empresa/lazy';
+import { ConferenciaPage, DrePage, HierarquiaPage, PainelPage, TitulosPage } from '../features/empresa/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
@@ -210,22 +210,40 @@ export const router = createBrowserRouter([
   // Preview de DEV: casca do Volt Empresa (navegação lateral), sem auth/realtime.
   // Diferente das outras rotas de preview, `AppShellEmpresa` é ela mesma uma rota
   // pai com `<Outlet />` (como o `AppLayout`), não um wrapper que recebe children —
-  // por isso o placeholder entra como rota filha `index`, e não como children prop.
+  // por isso a página entra como rota filha `index`, e não como children prop.
+  //
+  // Task 6: era o placeholder `<div>Painel</div>` — a SÉTIMA `<div>` que o
+  // plano original não nomeava em nenhuma das 13 tasks (achado do controlador,
+  // adendo da T6). Pertence a esta task porque é o preview do Painel — o que
+  // a T6 constrói. Mesmo raciocínio do `ContextoEspacoAtivo.Provider` das
+  // rotas de preview abaixo: `PainelPage` chama `useTransacoes` de verdade
+  // (três vezes — saldo do mês, a pagar, a receber), então sem um ESPAÇO ATIVO
+  // aqui ela ficaria com `espacoId: null` e nunca consultaria nada.
   {
     path: paths.previewEmpresa,
-    element: <AppShellEmpresa />,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
     errorElement: <RouteErro />,
-    children: [{ index: true, element: <div>Painel</div> }],
+    children: [{ index: true, element: <PainelPage /> }],
   },
   // Preview de DEV: tela de Pessoas (Volt Empresa) com dados mock, sem auth/
-  // realtime. Diferente do `previewEmpresa` acima — cujo placeholder `<div>`
-  // não consulta nada —, `HierarquiaPage` (com `PessoasPage` como primeira
-  // aba) chama `useMembros`/`useEspacoAtivo` de verdade, então sem um ESPAÇO
-  // ATIVO aqui ela ficaria com `espacoId: null` (o padrão inerte de
-  // `espacoAtivoContexto.ts`) e nunca chegaria a mostrar o botão de criar
-  // conta. Mesmo raciocínio do `PreviewShell` (ver o arquivo), só que
-  // envolvendo `AppShellEmpresa` em vez do `AppShell` da Maré — por isso não
-  // reaproveita o `PreviewShell` pronto.
+  // realtime. Mesmo raciocínio do `previewEmpresa` acima — `HierarquiaPage`
+  // (com `PessoasPage` como primeira aba) chama `useMembros`/`useEspacoAtivo`
+  // de verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
+  // (o padrão inerte de `espacoAtivoContexto.ts`) e nunca chegaria a mostrar
+  // o botão de criar conta. Mesmo raciocínio do `PreviewShell` (ver o
+  // arquivo), só que envolvendo `AppShellEmpresa` em vez do `AppShell` da
+  // Maré — por isso não reaproveita o `PreviewShell` pronto.
   //
   // Mantida com este NOME (`previewEmpresaPessoas`, não renomeada para
   // "hierarquia") de propósito: `criar-funcionario*.spec.ts` navegam para cá
@@ -400,7 +418,7 @@ export const router = createBrowserRouter([
       {
         element: <RequerModoEmpresa />,
         children: [
-          { path: paths.empresaPainel, element: <div>Painel</div> },
+          { path: paths.empresaPainel, element: <PainelPage /> },
           { path: paths.empresaPagar, element: <TitulosPage tipo="saida" /> },
           { path: paths.empresaReceber, element: <TitulosPage tipo="entrada" /> },
           { path: paths.empresaConciliacao, element: <ConferenciaPage /> },
