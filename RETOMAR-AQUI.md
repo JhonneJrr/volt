@@ -133,9 +133,21 @@ Quatro coisas que a revisão ampla mandou registrar e ninguém tinha:
    de 2h–3h30 e alternativa de demo registrada.
 6. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram no contexto de uma
    sessão em 22/08; risco aceito por ele, mas segue aberto.
-7. **O primeiro setor criado adota os 33 lançamentos históricos, e não tem
-   desfazer.** Se ele criar "Comercial" primeiro por acaso, todo o histórico da
-   empresa vira Comercial. Precisa saber ANTES da demo.
+7. ~~**O primeiro setor criado adota os 33 lançamentos históricos.**~~
+   ✅ **FALSO ALARME — medido e desfeito em 23/08 03h.** As 33 transações estão
+   **todas no espaço `Pessoal`** (`pessoal = true`); o espaço de empresa
+   (`padaria do jhonne`) tem **ZERO transações**. O gatilho da 0034 lê
+   `espacos.pessoal` e **sai sem agir** em espaço pessoal
+   (`0034_backfill_primeiro_setor.sql:103-105`). Prova empírica: o dono criou o
+   setor `carros` em 23/08 00:36 e as 33 seguem com `setor_id` nulo.
+   **O risco nunca existiu** — o aviso anterior, que cheguei a repassar a ele,
+   estava errado. O backfill segue sendo a rede certa para quando a empresa TIVER
+   lançamentos; só não tinha o que adotar.
+
+   ⚠️ **O que isso revela para a demo:** o espaço de empresa está **VAZIO** — 0
+   transações. As abas novas (Painel, A pagar, A receber, Conferência, DRE) vão
+   renderizar seus estados vazios. Para demonstrar qualquer número, é preciso
+   lançar algo pela aba Lançamentos antes.
 
 ---
 
