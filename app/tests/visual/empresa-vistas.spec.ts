@@ -1,4 +1,5 @@
 import { expect, test } from 'playwright/test';
+import { medirAlvosTocaveis } from './helpers/piso';
 
 const PORTA = process.env.VOLT_PORTA_EMPRESA ?? '5184';
 const BASE = `http://localhost:${PORTA}`;
@@ -93,6 +94,18 @@ test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', as
 
   await page.goto(`${BASE}/__preview/empresa-conferencia`);
   await expect(page.getByText('Boleto luz')).toBeVisible(); // ancora positiva
+
+  // Piso de 44px: "Conferir" e o UNICO controle interativo desta tela — a
+  // feature inteira e clicar nele. Mesmo instrumento de hierarquia.spec.ts
+  // (helpers/piso.ts): mede a CAIXA renderizada, nao a classe do JSX (o
+  // `cn()` deste projeto nao usa tailwind-merge).
+  const alvos = await medirAlvosTocaveis(page, '[data-conferencia]');
+  const semCaixa = alvos.filter((a) => !a.temCaixa);
+  expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), 'alvo no DOM sem caixa tocável').toEqual([]);
+  for (const a of alvos) {
+    expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
+  }
+
   await page.getByRole('button', { name: 'Conferir' }).click();
 
   await expect.poll(() => patches.length).toBe(1);

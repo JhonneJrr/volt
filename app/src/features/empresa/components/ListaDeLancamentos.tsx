@@ -70,7 +70,7 @@ export function ListaDeLancamentos({ filtro, vazio, idDoTotal, acao }: ListaDeLa
             </div>
             <span className="num text-sm">{formatBRL(t.valor)}</span>
             {acao ? (
-              <Button type="button" variant="secondary" size="sm" onClick={() => acao.aoClicar(t)}>
+              <Button type="button" variant="secondary" size="md" onClick={() => acao.aoClicar(t)}>
                 {acao.rotulo}
               </Button>
             ) : null}

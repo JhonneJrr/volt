@@ -19,7 +19,7 @@ export function ConferenciaPage() {
   const atualizar = useAtualizarTransacao();
 
   return (
-    <div className="flex flex-col gap-6 p-6 lg:p-8">
+    <div data-conferencia className="flex flex-col gap-6 p-6 lg:p-8">
       <header>
         <h1 className="text-xl font-bold text-text-primary">Conferência</h1>
         <p className="text-sm text-text-secondary">
