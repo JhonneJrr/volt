@@ -10,7 +10,6 @@ import { paths, raizDoModo } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
 import { AppShellEmpresa, CadastroEmpresaPage, LoginEmpresaPage } from '../features/empresa';
-import { EstadoEmConstrucao } from '../features/empresa/components/EstadoEmConstrucao';
 import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
 import { useModo } from '../lib/hooks';
 // Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
@@ -501,25 +500,14 @@ export const router = createBrowserRouter([
           { path: paths.empresaConciliacao, element: <ConferenciaPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
           { path: paths.empresaOrcamento, element: <OrcamentoPage /> },
-          {
-            // Última `<div>` de uma palavra do app substituída (Task 12). O
-            // Consultor de empresa ainda não existe — só o backend da versão
-            // pessoal está no ar (`supabase/functions/consultor-ia`). Os dois
-            // microprocessos que ele vai cobrir estão em
-            // `docs/MAPA-DE-PROCESSOS.md` (Ruling 15): `1.5` análise de
-            // resultado mensal e `2.5` forecast e previsibilidade.
-            path: paths.empresaConsultor,
-            element: (
-              <EstadoEmConstrucao
-                titulo="Consultor"
-                microprocesso="1.5 · 2.5"
-                oQueVira={[
-                  'Leitura do resultado do mês (1.5 análise de resultado mensal)',
-                  'Forecast e previsibilidade (2.5)',
-                ]}
-              />
-            ),
-          },
+          // Consultor (Task 18): a MESMA `ConsultorPage` do app pessoal — nenhuma
+          // tela nova. Ela já é ciente de espaço (`useConsultor` chama
+          // `useEspacoAtivo()` e manda `espaco_id` no corpo da chamada à Edge
+          // Function `consultor-ia`, que exige o campo desde a 0024). Cobre os
+          // microprocessos `1.5` (análise de resultado mensal) e `2.5` (forecast
+          // e previsibilidade) do `docs/MAPA-DE-PROCESSOS.md` (Ruling 15) —
+          // substitui o placeholder `EstadoEmConstrucao` que a Task 12 pôs aqui.
+          { path: paths.empresaConsultor, element: <ConsultorPage /> },
           { path: paths.empresaPessoas, element: <HierarquiaPage /> },
         ],
       },
