@@ -507,7 +507,7 @@ export const router = createBrowserRouter([
           // microprocessos `1.5` (análise de resultado mensal) e `2.5` (forecast
           // e previsibilidade) do `docs/MAPA-DE-PROCESSOS.md` (Ruling 15) —
           // substitui o placeholder `EstadoEmConstrucao` que a Task 12 pôs aqui.
-          { path: paths.empresaConsultor, element: <ConsultorPage /> },
+          { path: paths.empresaConsultor, element: <ConsultorPage naCascaDeEmpresa /> },
           { path: paths.empresaPessoas, element: <HierarquiaPage /> },
         ],
       },
