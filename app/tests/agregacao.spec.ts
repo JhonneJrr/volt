@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { agregarPorCategoria, nomeDoCentro, resultado } from '../src/lib/agregacao';
+import { agregarPorCategoria, nomeDoCentro, resultado, serieMensal } from '../src/lib/agregacao';
 import type { Transacao } from '../src/types';
 
 function t(p: Partial<Transacao>): Transacao {
@@ -45,4 +45,58 @@ test('nomeDoCentro devolve o nome do setor quando ha um id valido', () => {
 test('nomeDoCentro devolve "Centro removido" para um id que sumiu do cadastro', () => {
   const setores = [{ id: 's1', nome: 'Comercial' }];
   expect(nomeDoCentro('setor-que-nao-existe-mais', setores, false)).toBe('Centro removido');
+});
+
+// Task 6 (Onda C): serieMensal alimenta o RioFluxo (grafico "rio" do painel
+// da empresa) -- 6 meses terminando em `fim`, um ponto por mes, sempre em
+// ordem cronologica (mais antigo primeiro).
+test('serieMensal: janela de 6 meses termina em `fim`, em ordem cronologica', () => {
+  const serie = serieMensal([], { ano: 2026, mes: 8 });
+  expect(serie.map((p) => p.mesRef)).toEqual([
+    '2026-03',
+    '2026-04',
+    '2026-05',
+    '2026-06',
+    '2026-07',
+    '2026-08',
+  ]);
+});
+
+test('serieMensal: rotulo do mes eh abreviado em pt-BR, tipo "ago" para agosto', () => {
+  const serie = serieMensal([], { ano: 2026, mes: 8 });
+  expect(serie.at(-1)?.rotulo).toBe('ago');
+});
+
+test('serieMensal: transacao fora da janela de 6 meses eh ignorada', () => {
+  const serie = serieMensal(
+    [{ data: '2025-01-15', valor: 999, tipo: 'entrada' }],
+    { ano: 2026, mes: 8 },
+  );
+  const totalEntradas = serie.reduce((acc, p) => acc + p.entradas, 0);
+  expect(totalEntradas).toBe(0);
+});
+
+test('serieMensal: soma em centavos inteiros -- 0.1 + 0.2 nao pode virar 0.30000000000000004', () => {
+  const serie = serieMensal(
+    [
+      { data: '2026-08-05', valor: 0.1, tipo: 'entrada' },
+      { data: '2026-08-10', valor: 0.2, tipo: 'entrada' },
+    ],
+    { ano: 2026, mes: 8 },
+  );
+  expect(serie.at(-1)?.entradas).toBe(0.3);
+});
+
+test('serieMensal: mes sem transacao vem zerado no array, nunca ausente', () => {
+  const serie = serieMensal(
+    [{ data: '2026-08-01', valor: 50, tipo: 'entrada' }],
+    { ano: 2026, mes: 8 },
+  );
+  expect(serie).toHaveLength(6);
+  expect(serie[0]).toMatchObject({ mesRef: '2026-03', entradas: 0, saidas: 0 });
+});
+
+test('serieMensal: aceita `meses` customizado, mantendo o fim fixo', () => {
+  const serie = serieMensal([], { ano: 2026, mes: 8 }, 3);
+  expect(serie.map((p) => p.mesRef)).toEqual(['2026-06', '2026-07', '2026-08']);
 });

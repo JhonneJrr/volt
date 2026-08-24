@@ -91,6 +91,58 @@ export function nomeDoCentro(
   return setores?.find((s) => s.id === setorId)?.nome ?? 'Centro removido';
 }
 
+/** Um ponto do fluxo de caixa mensal — a matéria-prima do `RioFluxo` (Task 6). */
+export interface PontoMensal {
+  /** `YYYY-MM`, chave estável do mês (ordenável como string). */
+  mesRef: string;
+  /** Rótulo curto pt-BR do mês, ex.: "ago" (sem o ponto do `Intl`). */
+  rotulo: string;
+  entradas: number;
+  saidas: number;
+}
+
+/**
+ * Agrega transações num a série de `meses` (padrão 6) pontos MENSAIS,
+ * terminando em `fim` (inclusive), em ordem cronológica — o "rio" de
+ * entradas/saídas do painel da empresa (`RioFluxo`, Task 6).
+ *
+ * Agrupa por `t.data.slice(0, 7)` (o `YYYY-MM` da data, string só-data em fuso
+ * local — nunca `new Date(t.data)`, que "volta" um dia perto da meia-noite).
+ * Um mês sem nenhuma transação continua no array, zerado — nunca ausente, pois
+ * o gráfico depende de 6 pontos fixos para desenhar a grade. Soma em centavos
+ * inteiros, como o resto deste arquivo.
+ */
+export function serieMensal(
+  transacoes: ReadonlyArray<{ data: string; valor: number; tipo: 'entrada' | 'saida' }>,
+  fim: { ano: number; mes: number },
+  meses = 6,
+): PontoMensal[] {
+  const chaves: string[] = [];
+  for (let i = meses - 1; i >= 0; i--) {
+    const d = new Date(fim.ano, fim.mes - 1 - i, 1);
+    chaves.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+
+  const mapa = new Map<string, { entradas: number; saidas: number }>();
+  for (const chave of chaves) mapa.set(chave, { entradas: 0, saidas: 0 });
+
+  for (const t of transacoes) {
+    const atual = mapa.get(t.data.slice(0, 7));
+    if (!atual) continue; // fora da janela dos `meses` -- ignorada, não é erro
+    if (t.tipo === 'entrada') atual.entradas += emCentavos(t.valor);
+    else atual.saidas += emCentavos(t.valor);
+  }
+
+  return chaves.map((chave) => {
+    const v = mapa.get(chave) as { entradas: number; saidas: number };
+    const [ano, mes] = chave.split('-').map(Number) as [number, number];
+    const rotulo = new Intl.DateTimeFormat('pt-BR', { month: 'short' })
+      .format(new Date(ano, mes - 1, 1))
+      .replace('.', '');
+    return { mesRef: chave, rotulo, entradas: v.entradas / 100, saidas: v.saidas / 100 };
+  });
+}
+
 /** Receita, despesa e saldo totais do conjunto de transações — o cabeçalho da DRE. */
 export function resultado(itens: Transacao[]): { receita: number; despesa: number; saldo: number } {
   let receita = 0;
