@@ -18,6 +18,7 @@ import { PrimeiraPessoa } from './components/PrimeiraPessoa';
 import { ProvedorMesAtivo } from './MesAtivoEmpresa';
 import { TopbarEmpresa } from './components/TopbarEmpresa';
 import { ToggleTemaEmpresa } from './components/ToggleTemaEmpresa';
+import { PaletaComandos } from './components/PaletaComandos';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
 /**
@@ -349,6 +350,37 @@ export function AppShellEmpresa() {
     setMostrarPrimeiraPessoa(false);
   }
 
+  // ── Paleta de comandos (Task 11) ──────────────────────────────────────────
+  //
+  // "App funcionando" é o MESMO booleano que decide se `TopbarEmpresa` entra
+  // no ramo de baixo (`espacoId === empresaDoUsuario.id`, com os três outros
+  // ramos de erro/carregando/sem-empresa já descartados) — a paleta só faz
+  // sentido onde a busca ("aoBuscar" da topbar) e a navegação lateral também
+  // existem. Sem este gate, `Ctrl+K` numa tela de "sem empresa" abriria uma
+  // paleta que navega para abas que a pessoa nem enxerga na lateral.
+  const appFuncionando =
+    !semSessao && !carregandoEspacos && !erroSemDadoBom && empresaDoUsuario !== null && espacoId === empresaDoUsuario.id;
+  const [paletaAberta, setPaletaAberta] = useState(false);
+
+  useEffect(() => {
+    if (!appFuncionando) return;
+
+    function aoTeclar(evento: KeyboardEvent) {
+      const noCampoDeTexto =
+        evento.target instanceof HTMLElement &&
+        ['INPUT', 'TEXTAREA'].includes(evento.target.tagName);
+      const atalhoCtrlK = (evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === 'k';
+      const atalhoBarra = evento.key === '/' && !noCampoDeTexto;
+      if (atalhoCtrlK || atalhoBarra) {
+        evento.preventDefault();
+        setPaletaAberta(true);
+      }
+    }
+
+    document.addEventListener('keydown', aoTeclar);
+    return () => document.removeEventListener('keydown', aoTeclar);
+  }, [appFuncionando]);
+
   const conteudo = semSessao ? (
     <Outlet />
   ) : carregandoEspacos ? null : erroSemDadoBom ? (
@@ -394,8 +426,9 @@ export function AppShellEmpresa() {
           Padding próprio (não da topbar): as páginas (`PainelPage` etc.) já
           têm `p-6 lg:p-8` no wrapper delas — aqui só o horizontal + topo. */}
       <div className="px-6 pt-6 lg:px-8 lg:pt-8">
-        <TopbarEmpresa nomeEmpresa={empresaDoUsuario.nome} />
+        <TopbarEmpresa nomeEmpresa={empresaDoUsuario.nome} aoBuscar={() => setPaletaAberta(true)} />
       </div>
+      <PaletaComandos aberta={paletaAberta} aoFechar={() => setPaletaAberta(false)} />
       <Outlet />
     </>
   ) : null; // efeito acima ainda vai corrigir `espacoId` — mais um render chega no ramo de cima.

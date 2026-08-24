@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button, GlassCard } from '../../../components/ui';
 import { hojeLocalISO } from '../../../lib/format';
@@ -78,6 +79,25 @@ export function LancamentosPage() {
   const [periodo, setPeriodo] = useState<Periodo>('mes');
   const [dialogAberto, setDialogAberto] = useState(false);
   const [emEdicao, setEmEdicao] = useState<Transacao | null>(null);
+
+  // `?novo=1` — contrato de interface com a paleta de comandos (Task 11,
+  // `PaletaComandos.tsx`): "Novo lançamento" navega para cá com o parâmetro,
+  // e é esta página quem abre o diálogo de verdade (a paleta só navega, não
+  // conhece `AddGastoDialog`). O parâmetro é removido logo depois — sem
+  // isto, um recarregamento da página reabriria o diálogo sozinho.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('novo') !== '1') return;
+    setDialogAberto(true);
+    setSearchParams(
+      (atual) => {
+        const proximo = new URLSearchParams(atual);
+        proximo.delete('novo');
+        return proximo;
+      },
+      { replace: true },
+    );
+  }, [searchParams, setSearchParams]);
 
   const { dataInicio, dataFim, rotulo } = useMesAtivo().periodo;
 
