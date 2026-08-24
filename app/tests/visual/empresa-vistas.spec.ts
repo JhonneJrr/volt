@@ -242,86 +242,242 @@ test('DRE em erro de carga: o cabeçalho não mostra R$ 0,00 fabricado (Importan
   await expect(page.getByText('Não consegui carregar').first()).toBeVisible();
 });
 
-// Painel (12.5 fluxo de caixa). Três StatTile — saldo do mês, a pagar, a
-// receber — cada um de uma query PRÓPRIA (`useTransacoes` com filtro
-// diferente), mais três atalhos de navegação (A pagar, A receber, DRE). O
-// mock abaixo distingue as TRÊS formas de chamada pela mesma rota
-// `**/rest/v1/transacoes*`: sem `efetivada`/`tipo` → período do mês (saldo);
-// `efetivada=eq.false&tipo=eq.saida` → a pagar; `efetivada=eq.false&tipo=eq.entrada`
-// → a receber. Um mock cego (mesma lista pra tudo) não alcançaria a tubulação
-// de 3 queries — a mesma lição de "filtro-aware" dos testes de A pagar/A
-// receber acima.
-test('Painel resume saldo do mês, a pagar e a receber, com atalhos para as três abas (12.5)', async ({ page }) => {
+// Painel (12.5 fluxo de caixa, Task 7 — virou o dashboard). QUATRO queries de
+// `useTransacoes` na mesma rota `**/rest/v1/transacoes*`: o mês ativo (hero +
+// mini-stats), a janela de 6 meses (RioFluxo + FitaCaixa), e as duas de
+// pendentes (AgendaVencimentos). O mock abaixo filtra um dataset único como o
+// Postgrest faria de verdade (por `tipo`/`efetivada`/`data` gte-lte) — mais
+// robusto que ramificar por combinação exata de parâmetro, e alcança as
+// QUATRO formas de chamada sem precisar prever cada uma.
+// "Hoje" perto do FIM do mês ativo, de propósito: os títulos pendentes
+// (datados de setembro, o mês seguinte) ficam FORA da janela de 6 meses
+// (que termina em 31/08) e do próprio mês ativo -- exatamente como o mock
+// original fazia. Sem isso, um pendente datado DENTRO de agosto entraria
+// também na query do "mês ativo" (que não filtra `efetivada`) e inflaria o
+// saldo/entradas/saídas do hero com valor ainda não efetivado.
+const HOJE_DO_MOCK = new Date('2026-08-29T12:00:00');
+
+const TRANSACOES_DO_PAINEL = [
+  // Mês ativo (agosto/2026) — efetivadas, alimentam o hero e as mini-stats.
+  { id: 'm1', tipo: 'entrada', efetivada: true, valor: 5000, descricao: 'Venda do mês', data: '2026-08-05', criado_em: '2026-08-05T09:00:00Z' },
+  { id: 'm2', tipo: 'saida', efetivada: true, valor: 3000, descricao: 'Custo do mês', data: '2026-08-10', criado_em: '2026-08-10T14:00:00Z' },
+  // Fora do mês ativo mas dentro da janela de 6 meses — só entra no rio/fita.
+  { id: 'j1', tipo: 'entrada', efetivada: true, valor: 1000, descricao: 'Venda de abril', data: '2026-04-12', criado_em: '2026-04-12T10:00:00Z' },
+  // Pendente ATRASADO, dentro da janela (julho) mas fora do mês ativo — some
+  // do hero, mas aparece na fita com o selo "pendente".
+  { id: 'ar1', tipo: 'entrada', efetivada: false, valor: 800, descricao: 'Cliente atrasado', data: '2026-07-20', criado_em: '2026-07-20T08:00:00Z' },
+  // Pendentes (a pagar): um urgente (em 4d, âmbar) e um tranquilo (em 22d) —
+  // datados de setembro, fora do mês ativo E da janela.
+  { id: 'ap1', tipo: 'saida', efetivada: false, valor: 300, descricao: 'Aluguel', data: '2026-09-02', criado_em: '2026-08-01T08:00:00Z' },
+  { id: 'ap2', tipo: 'saida', efetivada: false, valor: 120, descricao: 'Energia', data: '2026-09-20', criado_em: '2026-08-02T08:00:00Z' },
+  // Pendente (a receber) urgente (em 3d).
+  { id: 'ar2', tipo: 'entrada', efetivada: false, valor: 200, descricao: 'Cliente Y', data: '2026-09-01', criado_em: '2026-08-03T08:00:00Z' },
+].map((t) => ({
+  ...t,
+  categoria_id: null,
+  conta_id: 'c1',
+  espaco_id: 'usuario-mock',
+  setor_id: null,
+  origem: 'manual',
+  origem_metadata: null,
+  boleto_url: null,
+  criado_por: null,
+  atualizado_em: '',
+}));
+
+/** Filtra o dataset como o Postgrest filtraria de verdade — `tipo`, `efetivada`
+ *  e `data` (`gte`/`lte`, podem repetir a mesma chave). */
+async function mockarTransacoesDoPainel(page: import('playwright/test').Page, itens = TRANSACOES_DO_PAINEL) {
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
-    const efetivada = url.searchParams.get('efetivada');
     const tipo = url.searchParams.get('tipo');
-    let body: unknown[];
-    if (efetivada === 'eq.false' && tipo === 'eq.saida') {
-      body = [
-        { id: 'ap1', tipo: 'saida', efetivada: false, valor: 300, descricao: 'Aluguel', data: '2026-09-05', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-        { id: 'ap2', tipo: 'saida', efetivada: false, valor: 120, descricao: 'Energia', data: '2026-09-10', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-      ];
-    } else if (efetivada === 'eq.false' && tipo === 'eq.entrada') {
-      body = [
-        { id: 'ar1', tipo: 'entrada', efetivada: false, valor: 800, descricao: 'Cliente X', data: '2026-09-06', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-        { id: 'ar2', tipo: 'entrada', efetivada: false, valor: 200, descricao: 'Cliente Y', data: '2026-09-11', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-      ];
-    } else if (efetivada === null && tipo === null) {
-      body = [
-        { id: 'm1', tipo: 'entrada', efetivada: true, valor: 5000, descricao: 'Venda do mês', data: '2026-08-05', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-        { id: 'm2', tipo: 'saida', efetivada: true, valor: 3000, descricao: 'Custo do mês', data: '2026-08-10', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-      ];
-    } else {
-      body = [];
+    const efetivada = url.searchParams.get('efetivada');
+    let filtrados = itens;
+    if (tipo) filtrados = filtrados.filter((t) => `eq.${t.tipo}` === tipo);
+    if (efetivada) filtrados = filtrados.filter((t) => `eq.${t.efetivada}` === efetivada);
+    for (const d of url.searchParams.getAll('data')) {
+      if (d.startsWith('gte.')) filtrados = filtrados.filter((t) => t.data >= d.slice(4));
+      if (d.startsWith('lte.')) filtrados = filtrados.filter((t) => t.data <= d.slice(4));
     }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filtrados) });
   });
+}
+
+/** `useInsightProativo` (card do Consultor) depende de mais 4 rotas — vazias
+ *  aqui é o suficiente para resolver rápido e sem insight (o card cai no
+ *  convite "Pergunte ao Consultor", que é o próprio caso testado abaixo). */
+async function mockarDependenciasDoConsultor(page: import('playwright/test').Page) {
+  for (const rota of ['orcamentos', 'categorias', 'metas', 'aportes']) {
+    await page.route(`**/rest/v1/${rota}*`, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+  }
+}
+
+test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (12.5)', async ({ page }) => {
+  await page.clock.setFixedTime(HOJE_DO_MOCK);
+  await mockarTransacoesDoPainel(page);
+  await mockarDependenciasDoConsultor(page);
 
   await page.goto(`${BASE}/__preview/empresa`);
 
-  // Ancora positiva ANTES de qualquer toHaveCount(0): os três toHaveCount(0)
-  // do plano original da T7 passavam numa página em branco. O saldo do mês
-  // (5000 - 3000 = 2000) é o número mais importante da tela.
-  await expect(page.getByText('R$ 2.000,00')).toBeVisible();
-  await expect(page.getByText('R$ 420,00')).toBeVisible(); // a pagar: 300 + 120
-  await expect(page.getByText('R$ 1.000,00')).toBeVisible(); // a receber: 800 + 200
+  // Ancora positiva ANTES de qualquer asserção negativa: o saldo do mês
+  // (5000 − 3000 = 2000) é o número mais importante da tela.
+  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `data-testid` no hero -- "R$ 5.000,00"/"R$ 3.000,00" também aparecem na
+  // fita de lançamentos (marquee duplicado) e na tabela `sr-only` do
+  // `RioFluxo`, então um `getByText` solto seria ambíguo (mesma lição do
+  // "Minor 4" da revisão de Task 17, DRE e afins).
+  await expect(page.getByTestId('painel-saldo-mes')).toHaveText('R$ 2.000,00');
+  await expect(page.getByTestId('painel-entradas-mes')).toHaveText('R$ 5.000,00');
+  await expect(page.getByTestId('painel-saidas-mes')).toHaveText('R$ 3.000,00');
 
-  // Os três atalhos são links de verdade (Tab + Enter), não `div` com onClick.
-  const atalhoPagar = page.getByRole('link', { name: /^A pagar:/ });
-  const atalhoReceber = page.getByRole('link', { name: /^A receber:/ });
-  const atalhoDre = page.getByRole('link', { name: /^DRE:/ });
-  await expect(atalhoPagar).toHaveAttribute('href', '/empresa/pagar');
-  await expect(atalhoReceber).toHaveAttribute('href', '/empresa/receber');
-  await expect(atalhoDre).toHaveAttribute('href', '/empresa/dre');
+  // Agenda de vencimentos: cada título pendente é uma linha CLICÁVEL — um
+  // `<Link>` de verdade (`role="link"`, com `href` real, o mesmo padrão que
+  // `AtalhoAba` já usava no Painel antigo), não um `<div>` com `onClick`.
+  const linhaUrgente = page.getByRole('link', { name: /Aluguel/ });
+  await expect(linhaUrgente).toContainText('em 4d');
+  await expect(linhaUrgente).toContainText('R$ 300,00');
+  await expect(linhaUrgente).toHaveAttribute('href', '/empresa/pendencias?aba=pagar');
 
-  // Piso de 44px: os três atalhos são os únicos controles interativos da
-  // tela. Mesmo instrumento de `conferencia`/`hierarquia` (helpers/piso.ts):
-  // mede a CAIXA renderizada do `<a>`, não a classe do JSX (`cn()` deste
-  // projeto não usa tailwind-merge).
+  const linhaTranquila = page.getByRole('link', { name: /Energia/ });
+  await expect(linhaTranquila).toContainText('em 22d');
+
+  // O achado central do Step 3: "venceu há Xd" para quem já passou do prazo
+  // (dias negativos), não "em -40d".
+  const linhaAtrasada = page.getByRole('link', { name: /Cliente atrasado/ });
+  await expect(linhaAtrasada).toContainText('venceu há 40d');
+  await expect(linhaAtrasada).not.toContainText('em -40d');
+
+  // Título "a receber" leva para a sub-aba certa (`?aba=receber`), diferente
+  // da de "a pagar" acima.
+  const linhaReceber = page.getByRole('link', { name: /Cliente Y/ });
+  await expect(linhaReceber).toHaveAttribute('href', '/empresa/pendencias?aba=receber');
+
+  // Fita de caixa: os últimos lançamentos aparecem, com o selo "pendente"
+  // para quem ainda não foi efetivado.
+  const fita = page.locator('[aria-label="Últimos lançamentos"]');
+  await expect(fita).toContainText('Venda do mês');
+  await expect(fita).toContainText('pendente');
+
+  // Consultor: sem insight do dia (as 4 rotas de dependência vieram vazias),
+  // o card convida a perguntar em vez de ficar quebrado/vazio. Os 2 chips são
+  // `<Link>` reais para `paths.empresaConsultor`.
+  await expect(page.getByText('Pergunte ao Consultor')).toBeVisible();
+  const chipAbrirConsultor = page.getByRole('link', { name: 'Abrir o Consultor' });
+  await expect(chipAbrirConsultor).toBeVisible();
+  await expect(chipAbrirConsultor).toHaveAttribute('href', '/empresa/consultor');
+  await expect(page.getByRole('link', { name: 'Ver conversa completa' })).toHaveAttribute(
+    'href',
+    '/empresa/consultor',
+  );
+
+  // Piso de 44px: toda linha da agenda + os 2 chips do Consultor. Mesmo
+  // instrumento de `conferencia`/`hierarquia` (helpers/piso.ts): mede a
+  // CAIXA renderizada, não a classe do JSX (`cn()` deste projeto não usa
+  // tailwind-merge).
   const alvos = await medirAlvosTocaveis(page, '[data-painel]');
   const semCaixa = alvos.filter((a) => !a.temCaixa);
   expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), 'alvo no DOM sem caixa tocável').toEqual([]);
-  expect(alvos.length).toBeGreaterThanOrEqual(3); // os três atalhos, no mínimo
+  expect(alvos.length).toBeGreaterThanOrEqual(6); // 4 linhas da agenda + 2 chips do Consultor
   for (const a of alvos) {
     expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
   }
 });
 
-// Mesma disciplina da DRE (achado da revisão da T5): cada StatTile é gateado
-// na SUA PRÓPRIA query — nunca "R$ 0,00" fabricado enquanto o dado está em
-// voo ou falhou. Aqui as três queries falham juntas (mesma rota).
-test('Painel em erro de carga: os StatTiles não mostram R$ 0,00 fabricado (12.5)', async ({ page }) => {
+// Mesma disciplina da DRE (achado da revisão da T5): cada bloco de dado é
+// gateado na SUA PRÓPRIA query — nunca "R$ 0,00" fabricado enquanto o dado
+// está em voo ou falhou. Aqui as quatro queries de transações falham juntas
+// (mesma rota) — a agenda cai no aviso de erro, não em "Nenhum título".
+test('Painel em erro de carga: hero e agenda não mostram dado fabricado (12.5)', async ({ page }) => {
+  await page.clock.setFixedTime(HOJE_DO_MOCK);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
   });
+  await mockarDependenciasDoConsultor(page);
 
   await page.goto(`${BASE}/__preview/empresa`);
 
   // Ancora positiva ANTES de qualquer asserção negativa: a tela reagiu ao
   // erro (o aviso apareceu), não ficou em branco/carregando pra sempre.
   await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('Não consegui carregar os títulos agora.')).toBeVisible();
 
   // Nenhum valor em "R$" aparece — nem fabricado, nem qualquer outro.
   await expect(page.getByText(/R\$/)).toHaveCount(0);
+
+  // E a agenda não mostra "Nenhum título em aberto" como se de fato não
+  // houvesse pendência — isso seria um vazio FABRICADO, o mesmo defeito que
+  // "R$ 0,00" seria para um valor.
+  await expect(page.getByText('Nenhum título em aberto.')).toHaveCount(0);
+});
+
+// ── Painel, movimento reduzido: o marquee da fita e a correnteza do rio ────
+// NUNCA aparecem sob `prefers-reduced-motion` -- viram vazio genuíno (fita:
+// lista estática rolável, sem itens duplicados; rio: sem as partículas de
+// `animateMotion`), não uma animação só pausada.
+//
+// `test.use({ reducedMotion: 'reduce' })` (o context option do Playwright)
+// NÃO propaga para `window.matchMedia(...)` neste ambiente -- confirmado com
+// uma reprodução mínima (uma página estática com `@keyframes` + `@media
+// (prefers-reduced-motion: reduce)`, sem nenhum código deste projeto: o CSS
+// não muda de estado e `matchMedia(...).matches` continua `false`). Como
+// `FitaCaixa`/`RioFluxo`/o hero decidem via `window.matchMedia(...).matches`
+// (o mesmo padrão que `RioFluxo` já usava desde a Task 6), a forma
+// determinística de testar a lógica real é sobrescrever `matchMedia` com
+// `addInitScript`, ANTES da página carregar -- não depender da emulação do
+// browser, que está inoperante aqui.
+test.describe('Painel, movimento reduzido', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) => {
+        if (query.includes('prefers-reduced-motion')) {
+          return {
+            matches: true,
+            media: query,
+            onchange: null,
+            addListener: () => {},
+            removeListener: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+          } as MediaQueryList;
+        }
+        return original(query);
+      };
+    });
+  });
+
+  test('a fita não duplica itens nem anima, e o rio não tem correnteza (12.5/13.1)', async ({ page }) => {
+    await page.clock.setFixedTime(HOJE_DO_MOCK);
+    await mockarTransacoesDoPainel(page);
+    await mockarDependenciasDoConsultor(page);
+
+    await page.goto(`${BASE}/__preview/empresa`);
+    await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+
+    // Nenhum elemento do Painel usa `animation` sob movimento reduzido --
+    // nem a fita (`.fita-marquee`), nem a correnteza do rio (ausente do DOM,
+    // não só pausada -- `RioFluxo.tsx` já garante isso desde a Task 6).
+    const animados = await page.evaluate(() => {
+      const raiz = document.querySelector('[data-painel]');
+      if (!raiz) return [];
+      return Array.from(raiz.querySelectorAll('*'))
+        .filter((el) => getComputedStyle(el).animationName !== 'none')
+        .map((el) => el.tagName.toLowerCase());
+    });
+    expect(animados, 'o Painel não deve introduzir animação ambiente sob movimento reduzido').toEqual([]);
+
+    // A fita vira lista estática rolável: cada descrição aparece só UMA vez
+    // (o marquee normal duplica a lista para fechar o loop de
+    // `translateX(-50%)` -- sem reduced motion não há por que duplicar).
+    const fita = page.locator('[aria-label="Últimos lançamentos"]');
+    await expect(fita.getByText('Venda do mês')).toHaveCount(1);
+
+    // A correnteza do rio (partículas via `<animateMotion>`, SMIL -- não
+    // pega no cheque de `animation-name` acima) também precisa estar
+    // AUSENTE do DOM, não só parada.
+    await expect(page.locator('[data-painel] animateMotion')).toHaveCount(0);
+  });
 });

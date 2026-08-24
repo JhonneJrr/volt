@@ -128,6 +128,15 @@ async function mockarDependenciasDeLancamentos(page: import('playwright/test').P
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  // O Painel (Task 7) monta o card do Consultor com `useInsightProativo`,
+  // que também depende de `metas`/`aportes` — vazias aqui é suficiente para
+  // resolver rápido (sem insight do dia) na navegação final deste teste.
+  await page.route('**/rest/v1/metas*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/rest/v1/aportes*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
 }
 
 test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em Lançamentos, A receber e no Painel (Task 17)', async ({
@@ -248,21 +257,17 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   await expect(page.getByText('Venda de setembro')).toBeVisible(); // não fica "Nada a receber em aberto"
   await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 500,00');
 
-  // --- 4) A CONSEQUÊNCIA (Step 6): o cartão "A receber" do Painel sai de R$ 0,00 ---
-  // Escopado ao CARTÃO certo (achado da revisão, Minor 4): `PainelPage` tem
-  // TRÊS `StatTile` ("Saldo do mês", "A pagar", "A receber"), e um
-  // `getByText('R$ 500,00')` solto passaria se QUALQUER um mostrasse esse
-  // valor. O rótulo do tile ("A receber") é um `<span>`; o atalho de baixo
-  // com o mesmo texto é um `<h2>` (`AtalhoAba`, PainelPage.tsx:46) — o
-  // seletor de classe (estático, sem `cn()`) evita a ambiguidade sem
-  // depender de `data-testid` novo num componente de chart compartilhado.
+  // --- 4) A CONSEQUÊNCIA (Task 7): o título aparece na Agenda de
+  // Vencimentos do Painel, não mais escondido num StatTile "A receber" (o
+  // Painel antigo virou dashboard na Task 7 — `AgendaVencimentos` é onde os
+  // pendentes aparecem agora). Escopado pelo `role="link"` da PRÓPRIA linha
+  // (`AgendaVencimentos.tsx`) — evita ambiguidade com a mesma descrição
+  // reaparecendo na fita de lançamentos (`FitaCaixa`, que não usa `role=link`).
   await page.goto('/__preview/empresa');
   await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
-  const labelCartaoReceber = page.locator('span.text-sm.font-medium.text-text-secondary', {
-    hasText: 'A receber',
-  });
-  const cartaoReceber = labelCartaoReceber.locator('xpath=../..');
-  await expect(cartaoReceber.locator('p.num')).toHaveText('R$ 500,00');
+  const linhaAgenda = page.getByRole('link', { name: /Venda de setembro/ });
+  await expect(linhaAgenda).toContainText('R$ 500,00');
+  await expect(linhaAgenda).toHaveAttribute('href', '/empresa/pendencias?aba=receber');
 });
 
 test('editar uma entrada existente mantém a categoria de receita — não some do formulário (achado da revisão, Important 1)', async ({
