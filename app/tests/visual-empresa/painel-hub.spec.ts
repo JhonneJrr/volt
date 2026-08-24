@@ -18,6 +18,14 @@ const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 const SETOR_COMERCIAL = { id: 'setor-comercial', nome: 'Comercial' };
 const SETOR_OPERACIONAL = { id: 'setor-operacional', nome: 'Operacional' };
 
+// Só para o teste do corte em 4 centros: 5 setores distintos, para ter um
+// 5º centro que precisa ficar de fora do "em destaque" (mas não do rodapé).
+const SETOR_VENDAS = { id: 'setor-vendas', nome: 'Vendas' };
+const SETOR_MARKETING = { id: 'setor-marketing', nome: 'Marketing' };
+const SETOR_TI = { id: 'setor-ti', nome: 'TI' };
+const SETOR_RH = { id: 'setor-rh', nome: 'RH' };
+const SETOR_LOGISTICA = { id: 'setor-logistica', nome: 'Logística' };
+
 const CATEGORIA_ALUGUEL = {
   id: 'cat-aluguel',
   nome: 'Aluguel',
@@ -120,16 +128,15 @@ async function mockarTransacoes(page: import('playwright/test').Page, itens = TR
   });
 }
 
-async function mockarCategoriasESetores(page: import('playwright/test').Page) {
+async function mockarCategoriasESetores(
+  page: import('playwright/test').Page,
+  setores: { id: string; nome: string }[] = [SETOR_COMERCIAL, SETOR_OPERACIONAL],
+) {
   await page.route('**/rest/v1/categorias*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CATEGORIA_ALUGUEL]) }),
   );
   await page.route('**/rest/v1/setores*', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([SETOR_COMERCIAL, SETOR_OPERACIONAL]),
-    }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(setores) }),
   );
 }
 
@@ -242,4 +249,60 @@ test('Orçado x realizado compacto: no máx. 4 centros, estouro destacado, rodap
   await expect(page.getByTestId('orcado-compacto-rodape')).toHaveText('2 de 3 centros dentro do orçado');
 
   await expect(bloco).toHaveAttribute('href', paths.empresaOrcamento);
+});
+
+test('Orçado x realizado compacto: com 5 centros, mostra só os 4 de maior % usado e o rodapé conta os 5 (2.6)', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+
+  const setores = [SETOR_VENDAS, SETOR_MARKETING, SETOR_TI, SETOR_RH, SETOR_LOGISTICA];
+  // Orçado 1000 em todos os 5, realizado variando -- só o % usado muda, de
+  // propósito, pra provar que o corte olha % e não valor bruto nem ordem
+  // alfabética. Logística (10%) é o único que deve ficar de fora dos 4 em
+  // destaque, mas ainda deve contar no rodapé "N de M".
+  const transacoes = [
+    transacao({ id: 't-vendas', tipo: 'saida', valor: 900, data: '2026-08-05', categoriaId: CATEGORIA_ALUGUEL.id, setorId: SETOR_VENDAS.id }), // 90%
+    transacao({ id: 't-marketing', tipo: 'saida', valor: 800, data: '2026-08-05', categoriaId: CATEGORIA_ALUGUEL.id, setorId: SETOR_MARKETING.id }), // 80%
+    transacao({ id: 't-ti', tipo: 'saida', valor: 700, data: '2026-08-05', categoriaId: CATEGORIA_ALUGUEL.id, setorId: SETOR_TI.id }), // 70%
+    transacao({ id: 't-rh', tipo: 'saida', valor: 600, data: '2026-08-05', categoriaId: CATEGORIA_ALUGUEL.id, setorId: SETOR_RH.id }), // 60%
+    transacao({ id: 't-logistica', tipo: 'saida', valor: 100, data: '2026-08-05', categoriaId: CATEGORIA_ALUGUEL.id, setorId: SETOR_LOGISTICA.id }), // 10% -- MENOR, deve ficar de fora
+  ];
+
+  await mockarTransacoes(page, transacoes);
+  await mockarCategoriasESetores(page, setores);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        orcamento('orc-vendas', 1000, SETOR_VENDAS.id),
+        orcamento('orc-marketing', 1000, SETOR_MARKETING.id),
+        orcamento('orc-ti', 1000, SETOR_TI.id),
+        orcamento('orc-rh', 1000, SETOR_RH.id),
+        orcamento('orc-logistica', 1000, SETOR_LOGISTICA.id),
+      ]),
+    }),
+  );
+
+  await page.goto('/__preview/empresa');
+  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+
+  const bloco = page.getByTestId('orcado-compacto');
+  await expect(bloco).toBeVisible();
+
+  // Os 4 de maior % usado aparecem...
+  await expect(bloco).toContainText('Vendas');
+  await expect(bloco).toContainText('Marketing');
+  await expect(bloco).toContainText('TI');
+  await expect(bloco).toContainText('RH');
+  // ...e exatamente 4 <li> renderizam (o corte é em 4, não em 5).
+  await expect(bloco.locator('li')).toHaveCount(4);
+  // Logística (10%, o menor % usado) NÃO aparece entre os em destaque.
+  await expect(bloco).not.toContainText('Logística');
+
+  // O rodapé conta o CONJUNTO INTEIRO (5), não só os 4 exibidos -- todos os
+  // 5 estão dentro do orçado (nenhum realizado passa do limite de 1000).
+  await expect(page.getByTestId('orcado-compacto-rodape')).toHaveText('5 de 5 centros dentro do orçado');
 });

@@ -5,7 +5,7 @@ import { formatBRL } from '../../../../lib/format';
 import { agregarOrcadoPorCentro, nomeDoCentro } from '../../../../lib/agregacao';
 import { useOrcamentos, useSetores } from '../../../../lib/hooks';
 import { paths } from '../../../../routes/paths';
-import type { Categoria, Transacao, UUID } from '../../../../types';
+import type { Transacao, UUID } from '../../../../types';
 
 /**
  * Orçado × realizado COMPACTO (microprocesso `2.6` — ver
@@ -34,13 +34,6 @@ export function OrcadoCompacto({
   itens,
   itensPending,
   itensError,
-  // `categorias` (a lista em si) não é usada aqui -- o compacto só mostra
-  // CENTRO de custo (via `nomeDoCentro`), nunca categoria; entra no tipo
-  // pelas MESMAS entradas de `OrcadoXRealizado` (Step 1 do brief), e o
-  // `_` é só pra o lint aceitar o parâmetro que fica sem uso NESTE componente.
-  categorias: _categorias,
-  categoriasPending,
-  categoriasError,
   mesReferencia,
   mesLabel,
 }: {
@@ -48,9 +41,6 @@ export function OrcadoCompacto({
   itens: Transacao[];
   itensPending: boolean;
   itensError: boolean;
-  categorias: Categoria[] | undefined;
-  categoriasPending: boolean;
-  categoriasError: boolean;
   /** `YYYY-MM` do mês em foco — mesmo formato de `orcamentos.mes_referencia`. */
   mesReferencia: string;
   mesLabel: string;
@@ -58,8 +48,8 @@ export function OrcadoCompacto({
   const setoresQuery = useSetores(espacoId);
   const orcamentosQuery = useOrcamentos({ mesReferencia });
 
-  const isPending = itensPending || setoresQuery.isPending || orcamentosQuery.isPending || categoriasPending;
-  const isError = itensError || setoresQuery.isError || orcamentosQuery.isError || categoriasError;
+  const isPending = itensPending || setoresQuery.isPending || orcamentosQuery.isPending;
+  const isError = itensError || setoresQuery.isError || orcamentosQuery.isError;
 
   const centros = useMemo(() => {
     if (isPending || isError) return [];

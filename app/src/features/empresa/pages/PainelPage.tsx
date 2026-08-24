@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, Sparkles } from 'lucide-react';
 import { GlassCard } from '../../../components/ui';
 import { formatBRL, periodoDoMes } from '../../../lib/format';
-import { useCategorias, useTransacoes } from '../../../lib/hooks';
+import { useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { resultado, serieMensal } from '../../../lib/agregacao';
 import { paths } from '../../../routes/paths';
@@ -113,7 +113,6 @@ export function PainelPage() {
   const janela = useTransacoes({ dataInicio: inicioJanela, dataFim: periodo.dataFim });
   const aPagar = useTransacoes({ tipo: 'saida', efetivada: false });
   const aReceber = useTransacoes({ tipo: 'entrada', efetivada: false });
-  const categoriasQuery = useCategorias();
 
   const { receita, despesa, saldo } = useMemo(
     () => resultado(transacoesDoMes.data ?? []),
@@ -247,9 +246,6 @@ export function PainelPage() {
           itens={transacoesDoMes.data ?? []}
           itensPending={transacoesDoMes.isPending}
           itensError={transacoesDoMes.isError}
-          categorias={categoriasQuery.data}
-          categoriasPending={categoriasQuery.isPending}
-          categoriasError={categoriasQuery.isError}
           mesReferencia={mesReferencia}
           mesLabel={periodo.rotulo}
         />
