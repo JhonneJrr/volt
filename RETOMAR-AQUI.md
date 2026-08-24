@@ -1,14 +1,14 @@
 # RETOMAR AQUI
 
 **Leia `docs/ROADMAP-EMPRESA.md`** — governa a trilha de empresa: estado medido,
-ordem de trabalho, regras e armadilhas. As **dívidas 17 e 18** são novas.
+ordem de trabalho, regras e armadilhas. As **dívidas 17 a 21** são de 23/08.
 
 **E leia `docs/MAPA-DE-PROCESSOS.md`** — a fonte de domínio das abas: 17 setores
 e ~110 microprocessos da Torres Consultoria, que o dono mandou usar no
 desenvolvimento das abas (22/08). **Ele cobrou isso em 23/08 e a medição deu
 contra nós** — ver Ruling 15 no ledger.
 
-Estado em **2026-08-23, ~13h**. Branch **`worktree-empresa-2a`**.
+Estado em **2026-08-23, ~23h45**. Branch **`worktree-empresa-2a`**.
 Meta: **25/08**.
 
 ---
@@ -83,14 +83,20 @@ escrito no brief dela.
 
 ## 🎯 O QUE FAZER AO RETOMAR
 
+**Não há task de código pendente.** O código parou para a vistoria de design.
+
 1. Ler o fim de `.superpowers/sdd/2026-08-22-volt-empresa-vistas-e-centro-de-custo/progress.md`
-   — é o ledger, e está atualizado até o último despacho.
-2. Ver se o fix round da Task 10 aterrissou (`git log --oneline -3`). Se sim,
-   montar o pacote com `scripts/review-package` e despachar a **re-revisão
-   escopada** (`re-review-prompt.md`, tier barato-a-médio).
-3. Despachar a **Task 11** — o brief está pronto em
-   `.superpowers/sdd/.../task-11-brief.md`, **já completo à mão**.
-4. Depois 12, depois 13.
+   — é o ledger, e está completo.
+2. **Se o dono já fez a D13:** anexar os achados dele ao `docs/ROADMAP-EMPRESA.md`
+   e decidir o que entra antes de 25/08.
+3. **Se ele autorizar publicar:** a ordem é **0037 → verificar coluna e as 4
+   policies no catálogo → 0038 → verificar → só então merge**. Nunca o inverso.
+4. **A batelada de limpeza** (`task 23` da lista, tudo diferido) só depois da
+   vistoria: os estados de erro I2/I3 da revisão ampla, os minors das Tasks 14 a
+   19, o `schema.sql`, e a recomendação de um **toast de falha em
+   `criarHooksCrud`** — que resolveria três achados de uma vez, porque hoje o
+   `onError` faz rollback mudo e todo defeito de escrita vira "sumiu
+   misteriosamente".
 
 ---
 
@@ -105,14 +111,23 @@ Ele pediu para ser avisado. O registro completo está na **PARTE 7 do
    **Ruling 12** (*"Orçamento merece aba própria ou fica na DRE?"*) e a
    **auditoria do mapa de processos**. O artefato de apoio está pronto:
    `.superpowers/sdd/.../VISTORIA-D13-MAPA.md`, aba por aba.
-2. **O espaço de empresa tem ZERO transações.** Todas as abas novas renderizam
-   estado vazio. **A demo precisa lançar dados antes** — isso é Step 4 da Task 12.
-3. **A aba "A receber" não tem produtor** — nada no app de empresa cria entradas.
-4. **Task 10 da FASE ANTERIOR nunca foi feita:** `supabase/schema.sql` está em
-   15/08 refletindo até a **0025** (produção está na 0036), e o `ROADMAP.md`
-   ainda diz que 3 Edge Functions não subiram. ⚠️ **Medir antes de corrigir esse
-   texto** — a afirmação de que estão ACTIVE é herdada, não medida, e hoje duas
-   afirmações herdadas se provaram falsas.
+2. 🔴 **O espaço de empresa tem ZERO transações — ISTO CONTINUA ABERTO E É O
+   GARGALO.** Todas as nove abas renderizam estado vazio até alguém lançar. A
+   **Etapa 0** do `docs/ROTEIRO-DEMO-2508.md` são ~10 minutos dele, e agora vale
+   mais: com o checkbox e o seletor de tipo, dá para encher as três abas do eixo
+   pendente e ver o Painel com número de verdade.
+3. ✅ **RESOLVIDO em 23/08** — "A receber" tinha ficado sem produtor; a Task 17
+   entregou o eixo saída × entrada e ela enche.
+4. 🔴 **`supabase/schema.sql` está em 15/08 refletindo até a 0025** (produção
+   está na 0036). **A revisão ampla elevou a severidade disto:** não é dívida de
+   documentação, é **arma carregada**. O cabeçalho do arquivo manda *"cole este
+   arquivo INTEIRO no SQL Editor"*, e fazer isso hoje **(a)** recriaria as
+   policies de `orcamentos`/`metas` na forma da 0024, **apagando em silêncio todo
+   o recorte por escopo das 0037/0038**, e **(b)** re-dispararia o
+   `grant … on all tables` da 0016, que o `CLAUDE.md` registra como o que evapora
+   a proteção de coluna do CPF da 0021.
+   ✅ A parte das Edge Functions foi **medida e corrigida** em 23/08: as três
+   estão ACTIVE, e a `consultor-ia` v12 inclui o filtro por `espaco_id`.
 5. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
 6. **Regerar senha provisória não existe** — senha perdida = conta inutilizável.
 
