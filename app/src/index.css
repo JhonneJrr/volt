@@ -69,6 +69,10 @@
   --negative: #be123c; /* saída / gasto — vermelho suave, não estridente */
   --negative-soft: rgb(244 63 94 / 0.12);
 
+  /* Alerta (âmbar) — semântica nova, usada no lado empresa (v4) */
+  --alerta: #e79a1f;
+  --alerta-soft: rgb(240 167 59 / 0.16);
+
   /* FLUXO — água do Reservatório/Eclusa. No claro é TINTA: opaca o bastante
      para ler sobre o vidro branco. */
   --agua-1: rgb(109 94 252 / 0.62);
@@ -153,6 +157,10 @@
   --negative: #fb7185;
   --negative-soft: rgb(251 113 133 / 0.16);
 
+  /* Alerta (âmbar) — semântica nova, usada no lado empresa (v4) */
+  --alerta: #f0b254;
+  --alerta-soft: rgb(240 167 59 / 0.14);
+
   /* FLUXO — no escuro a água vira LUZ: bem mais translúcida (senão vira um
      bloco chapado) e com brilho difuso, para parecer líquido iluminado. */
   --agua-1: rgb(167 156 255 / 0.30);
@@ -198,26 +206,28 @@
     radial-gradient(at 50% 100%, rgb(240 167 59 / 0.06) 0, transparent 55%),
     var(--bg-base);
 
-  --glass-bg: rgb(255 255 255 / 0.92);
-  --glass-bg-strong: rgb(255 255 255 / 0.98);
-  --glass-bg-hover: rgb(255 255 255 / 0.96);
+  --glass-bg: #ffffff;
+  --glass-bg-strong: #ffffff;
+  --glass-bg-hover: #f7f5fd;
   --glass-bg-sunken: rgb(20 18 31 / 0.05);
-  --glass-border: rgb(20 18 31 / 0.06);
+  --glass-border: rgb(20 18 31 / 0.07);
   --glass-border-strong: rgb(20 18 31 / 0.10);
 
   --text-primary: #14121f;
   --text-secondary: #5b5770;
-  --text-muted: #83809a;
+  --text-muted: #918dab;
 
   --accent: #5b4fe8;
   --accent-strong: #4a3fd1;
-  --accent-soft: rgb(91 79 232 / 0.14);
+  --accent-soft: rgb(91 79 232 / 0.12);
   --accent-contrast: #ffffff;
 
   --positive: #0e8a55;
   --positive-soft: rgb(23 178 106 / 0.14);
   --negative: #c22a45;
-  --negative-soft: rgb(240 68 99 / 0.14);
+  --negative-soft: rgb(240 68 99 / 0.13);
+
+  --radius-glass: 24px;
 }
 
 .dark .tema-empresa {
@@ -237,17 +247,19 @@
 
   --text-primary: #f5f4fa;
   --text-secondary: #b7b4cb;
-  --text-muted: #8b87a3;
+  --text-muted: #7d7996;
 
   --accent: #8b7fff;
   --accent-strong: #a79cff;
-  --accent-soft: rgb(139 127 255 / 0.18);
+  --accent-soft: rgb(139 127 255 / 0.16);
   --accent-contrast: #14111f;
 
   --positive: #5eeab5;
-  --positive-soft: rgb(52 211 153 / 0.16);
+  --positive-soft: rgb(52 211 153 / 0.13);
   --negative: #fb9aa6;
-  --negative-soft: rgb(251 113 133 / 0.16);
+  --negative-soft: rgb(251 113 133 / 0.13);
+
+  --radius-glass: 24px;
 }
 
 /* --------------------------------------------------------------------------
@@ -262,6 +274,11 @@
   /* Face display: só para NÚMEROS (valores monetários). Dá personalidade sem
      custo de leitura — o corpo do app continua em Inter. */
   --font-display: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  /* Identidade v4 (lado empresa): Sora para números de destaque, JetBrains
+     Mono para dado tabular/técnico (extrato, IDs). */
+  --font-numero: 'Sora', var(--font-sans);
+  --font-dado: 'JetBrains Mono', ui-monospace, monospace;
 
   --text-display-lg: 2.75rem;
   --text-display-lg--line-height: 1.1;
@@ -313,6 +330,9 @@
   --color-positive-soft: var(--positive-soft);
   --color-negative: var(--negative);
   --color-negative-soft: var(--negative-soft);
+
+  --color-alerta: var(--alerta);
+  --color-alerta-soft: var(--alerta-soft);
 }
 
 /* --------------------------------------------------------------------------
