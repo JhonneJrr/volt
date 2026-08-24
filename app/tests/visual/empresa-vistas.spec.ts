@@ -193,6 +193,11 @@ test('DRE agrega por categoria e mostra os totais do período, sem misturar rece
   await expect(page.getByTestId('dre-total-despesa')).toHaveText('R$ 350,00');
   await expect(page.getByTestId('dre-total-saldo')).toHaveText('R$ 650,00');
 
+  // Cascata (Task 8): renderiza só depois de resolvido (mesma seção da
+  // margem líquida no rodapé) -- 650/1000 = 65,0%.
+  await expect(page.getByTestId('dre-secao-cascata')).toBeVisible();
+  await expect(page.getByTestId('dre-margem-liquida')).toHaveText('65,0%');
+
   const linhaVendas = page.getByRole('row', { name: /Vendas/ });
   await expect(linhaVendas).toContainText('R$ 1.000,00');
   await expect(linhaVendas).toContainText('R$ 300,00');
@@ -235,6 +240,12 @@ test('DRE em erro de carga: o cabeçalho não mostra R$ 0,00 fabricado (Importan
   await expect(page.getByTestId('dre-total-receita')).toHaveCount(0);
   await expect(page.getByTestId('dre-total-despesa')).toHaveCount(0);
   await expect(page.getByTestId('dre-total-saldo')).toHaveCount(0);
+
+  // Cascata (Task 8): mesmo gate -- não deve renderizar durante erro, senão
+  // repete o mesmo bug de novo escopo (Task 7: dado fabricado enquanto a
+  // query de origem não resolveu de verdade).
+  await expect(page.getByTestId('dre-secao-cascata')).toHaveCount(0);
+  await expect(page.getByTestId('dre-margem-liquida')).toHaveCount(0);
 
   // E nenhum cartão do cabeçalho mostra "R$" (nem "R$ 0,00" fabricado, nem
   // qualquer outro valor) — só a mensagem de erro.

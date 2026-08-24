@@ -1,13 +1,30 @@
 import { useMemo } from 'react';
+import { TrendingDown, TrendingUp } from 'lucide-react';
 import { GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
-import { formatBRL } from '../../../lib/format';
+import { formatBRL, formatPercent } from '../../../lib/format';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { agregarPorCategoria, nomeDaCategoria, resultado } from '../../../lib/agregacao';
+import { CascataDre } from '../components/graficos/CascataDre';
 
 function ValorComSinal({ valor }: { valor: number }) {
   return <span className={cn('num', valor >= 0 ? 'text-positive' : 'text-negative')}>{formatBRL(valor)}</span>;
+}
+
+/**
+ * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
+ * `PainelPage.tsx`/`PendenciasPage.tsx` já usam, reaproveitado aqui para a
+ * seção da cascata.
+ */
+function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
+  return (
+    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
+      <span className="text-accent-strong">{codigo}</span>
+      <span>{texto}</span>
+      <span aria-hidden className="h-px flex-1 bg-border-glass" />
+    </div>
+  );
 }
 
 /**
@@ -92,6 +109,8 @@ export function DrePage() {
   }, [itens, categorias, categoriasPending]);
 
   const totais = useMemo(() => resultado(itens ?? []), [itens]);
+  const dadosResolvidos = !isPending && !isError;
+  const margem = totais.receita > 0 ? formatPercent(totais.saldo / totais.receita) : '—';
 
   return (
     <div data-dre className="flex flex-col gap-6 p-6 lg:p-8">
@@ -99,6 +118,39 @@ export function DrePage() {
         <h1 className="text-xl font-bold text-text-primary">DRE</h1>
         <p className="text-sm text-text-secondary">Resultado gerencial de {rotulo}, por categoria.</p>
       </header>
+
+      {/*
+       * Cascata SÓ renderiza quando `itens` já resolveu (não durante
+       * `isPending`/`isError`) -- mesma disciplina dos 3 cartões abaixo e da
+       * tabela por categoria. O bug corrigido na Task 7 (`RioFluxo`/
+       * `FitaCaixa` desenhando dado fabricado enquanto a query ainda estava
+       * `isPending`, travados só por `isError`) não se repete aqui: a
+       * cascata recebe números já calculados por `resultado()`, mas o gate
+       * é de quem chama, não do componente -- e este `dadosResolvidos`
+       * cobre os dois casos (carregando E erro), não só o erro.
+       */}
+      {dadosResolvidos && (
+        <GlassCard className="flex flex-col gap-4 p-5" data-testid="dre-secao-cascata">
+          <Eyebrow codigo="2.3" texto="dre gerencial" />
+          <CascataDre receita={totais.receita} despesa={totais.despesa} />
+          <div className="flex items-center gap-2 border-t border-border-glass pt-3 text-sm text-text-secondary">
+            {totais.saldo >= 0 ? (
+              <TrendingUp aria-hidden className="size-4 text-positive" />
+            ) : (
+              <TrendingDown aria-hidden className="size-4 text-negative" />
+            )}
+            <span>
+              Margem líquida{' '}
+              <span
+                data-testid="dre-margem-liquida"
+                className={cn('num font-semibold', totais.receita > 0 && (totais.saldo >= 0 ? 'text-positive' : 'text-negative'))}
+              >
+                {margem}
+              </span>
+            </span>
+          </div>
+        </GlassCard>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <CartaoTotal label="Receita" testId="dre-total-receita" valor={totais.receita} isPending={isPending} isError={isError} />
