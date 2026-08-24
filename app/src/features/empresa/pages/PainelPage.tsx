@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, Sparkles } from 'lucide-react';
-import { GlassCard } from '../../../components/ui';
+import { cn, GlassCard } from '../../../components/ui';
 import { formatBRL, periodoDoMes } from '../../../lib/format';
 import { useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { resultado, serieMensal } from '../../../lib/agregacao';
+import { projecaoFimDoMes, resultado, serieMensal } from '../../../lib/agregacao';
 import { paths } from '../../../routes/paths';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useInsightProativo } from '../../consultor/useInsightProativo';
@@ -134,6 +134,26 @@ export function PainelPage() {
   const titulosCarregando = aPagar.isPending || aReceber.isPending;
   const titulosComErro = aPagar.isError || aReceber.isError;
 
+  // Forecast aritmético (Task 7, spec §6 decisão h): saldo atual + pendências
+  // de meses ANTERIORES ao ativo, sem prometer certeza -- por isso o rótulo
+  // diz "projetado". Reusa `titulos`, o MESMO array que já alimenta a
+  // `AgendaVencimentos` (nenhuma query nova). Só mostra quando o saldo E os
+  // títulos já resolveram -- senão seria um número calculado com dado
+  // incompleto (ex.: `titulos` ainda vazio por estar em voo).
+  //
+  // `dataInicio` entra na chamada para `projecaoFimDoMes` NÃO ignorar (bug
+  // corrigido nesta rodada): `transacoesDoMes`, que alimenta `saldo`, busca
+  // por `dataInicio..dataFim` sem filtrar `efetivada` -- então uma pendência
+  // datada dentro do mês ativo já está somada em `saldo`. Sem esse corte,
+  // `projecaoFimDoMes` a somaria de novo (dupla contagem). Só pendências de
+  // `data < periodo.dataInicio` (dívida/crédito carregado de meses
+  // anteriores) entram na projeção.
+  const projecao = useMemo(
+    () => projecaoFimDoMes(titulos, saldo, periodo.dataInicio, periodo.dataFim),
+    [titulos, saldo, periodo.dataInicio, periodo.dataFim],
+  );
+  const projecaoResolvida = heroResolvido && !titulosCarregando && !titulosComErro;
+
   const fitaItens = useMemo(
     () => [...(janela.data ?? [])].sort((a, b) => b.criado_em.localeCompare(a.criado_em)).slice(0, 8),
     [janela.data],
@@ -171,6 +191,23 @@ export function PainelPage() {
               {heroResolvido ? formatBRL(heroCentavos / 100) : '—'}
             </p>
             <p className="mt-1 text-sm text-text-secondary">Saldo de {periodo.rotulo}</p>
+            {projecaoResolvida ? (
+              <p
+                className="mt-0.5 font-dado text-xs text-text-secondary"
+                title="saldo atual + pendências de meses anteriores"
+                aria-label={`Projetado para o fim do mês: ${formatBRL(projecao.saldoProjetado)}. Cálculo: saldo atual mais pendências de meses anteriores ainda não efetivadas.`}
+              >
+                projetado p/ fim do mês:{' '}
+                <span
+                  className={cn(
+                    'num font-semibold',
+                    projecao.saldoProjetado >= 0 ? 'text-positive' : 'text-negative',
+                  )}
+                >
+                  {formatBRL(projecao.saldoProjetado)}
+                </span>
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-3">
@@ -221,7 +258,12 @@ export function PainelPage() {
               Carregando o gráfico…
             </p>
           ) : (
-            <RioFluxo serie={serie} />
+            <RioFluxo
+              serie={serie}
+              projecao={
+                projecaoResolvida ? { entradas: projecao.aReceber, saidas: projecao.aPagar } : undefined
+              }
+            />
           )}
         </div>
       </GlassCard>

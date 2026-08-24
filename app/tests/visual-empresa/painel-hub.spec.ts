@@ -12,6 +12,7 @@
  */
 import { expect, test } from 'playwright/test';
 import { paths } from '../../src/routes/paths';
+import { formatBRL } from '../../src/lib/format';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 
@@ -305,4 +306,89 @@ test('Orçado x realizado compacto: com 5 centros, mostra só os 4 de maior % us
   // O rodapé conta o CONJUNTO INTEIRO (5), não só os 4 exibidos -- todos os
   // 5 estão dentro do orçado (nenhum realizado passa do limite de 1000).
   await expect(page.getByTestId('orcado-compacto-rodape')).toHaveText('5 de 5 centros dentro do orçado');
+});
+
+// Task 7 (forecast aritmético, spec §6 decisão h): a linha "projetado p/ fim
+// do mês" no hero e o 7º ponto tracejado do RioFluxo. Saldo do mês (das
+// TRANSACOES padrão, já efetivadas): 5000 - 1200 - 800 - 500 = 2500.
+//
+// Os dois pendentes abaixo são de JULHO (mês anterior ao ativo, agosto) de
+// propósito -- vencidos, mas ainda não efetivados. É o exemplo que o brief
+// pede ("INCLUI pendente vencida"), e também prova que a dupla contagem foi
+// corrigida nesta rodada: `transacoesDoMes` (o `saldo` do hero) filtra por
+// `useTransacoes({ dataInicio, dataFim })` SEM filtrar `efetivada` -- um
+// pendente datado DENTRO de agosto já entraria no `saldo` de hoje (mesmo
+// ainda não efetivado, achado documentado em `empresa-vistas.spec.ts:263-268`
+// para o mock do hero). `projecaoFimDoMes` agora recebe `periodo.dataInicio`
+// e ignora qualquer pendente com `data >= dataInicio`, então só pendente de
+// julho (fora da janela do `saldo`, Ago 1-31) entra na soma -- o teste de
+// regressão dedicado a "pendente DENTRO do mês ativo fica de fora" vive em
+// `agregacao.spec.ts`. Soma esperada: 2500 + 1000 (a receber) - 400 (a
+// pagar) = 3100.
+test('hero mostra "projetado p/ fim do mês" e o RioFluxo ganha o 7º ponto tracejado, com pendente vencida (Task 7)', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  await mockarTransacoes(page, [
+    ...TRANSACOES,
+    { ...transacao({ id: 't-a-receber-vencida', tipo: 'entrada', valor: 1000, data: '2026-07-20' }), efetivada: false },
+    { ...transacao({ id: 't-a-pagar-vencida', tipo: 'saida', valor: 400, data: '2026-07-25' }), efetivada: false },
+  ]);
+  await mockarCategoriasESetores(page);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+
+  await page.goto('/__preview/empresa');
+  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+
+  // A linha "projetado" aparece abaixo do saldo, com o valor calculado.
+  const linhaProjetado = page.getByText('projetado p/ fim do mês:');
+  await expect(linhaProjetado).toBeVisible();
+  await expect(linhaProjetado).toContainText(formatBRL(3100));
+  // `formatBRL` (via `Intl.NumberFormat`) usa espaço NÃO separável entre "R$"
+  // e o número -- montar a string com a própria função, em vez de digitar o
+  // caractere à mão, é o que evita o mesmo tipo de mismatch invisível.
+  await expect(linhaProjetado).toHaveAttribute(
+    'aria-label',
+    `Projetado para o fim do mês: ${formatBRL(3100)}. Cálculo: saldo atual mais pendências de meses anteriores ainda não efetivadas.`,
+  );
+
+  // O RioFluxo ganha o 7º "mês" tracejado: o `aria-label` do SVG entra no
+  // modo de projeção e a tabela `sr-only` (leitor de tela) ganha uma 7ª
+  // linha, marcada "(projetado)".
+  const rio = page.getByRole('img', { name: /trecho projetado até o fim do período/ });
+  await expect(rio).toBeVisible();
+
+  const tabela = page.getByRole('table', { name: 'Fluxo de caixa mensal, entradas, saídas e saldo' });
+  await expect(tabela.locator('tbody tr')).toHaveCount(7);
+  await expect(tabela.locator('tbody tr').last()).toContainText('(projetado)');
+});
+
+test('sem nenhum pendente, a projeção continua aparecendo igual ao saldo atual (a regra é "resolveu", não "diferente de zero")', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  // Nenhum título pendente -- só as TRANSACOES já efetivadas.
+  await mockarTransacoes(page);
+  await mockarCategoriasESetores(page);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+
+  await page.goto('/__preview/empresa');
+  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+
+  const linhaProjetado = page.getByText('projetado p/ fim do mês:');
+  await expect(linhaProjetado).toBeVisible();
+  await expect(linhaProjetado).toContainText('R$ 2.500,00');
+
+  // O gate de `projecaoResolvida` é "os dados carregaram", não "a receber ou
+  // a pagar é diferente de zero" -- o 7º ponto (com entradas=saidas=0)
+  // continua aparecendo, só que igual ao 6º.
+  const tabela = page.getByRole('table', { name: 'Fluxo de caixa mensal, entradas, saídas e saldo' });
+  await expect(tabela.locator('tbody tr')).toHaveCount(7);
+  await expect(tabela.locator('tbody tr').last()).toContainText('(projetado)');
 });

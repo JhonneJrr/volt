@@ -1,5 +1,12 @@
 import { expect, test } from 'playwright/test';
-import { agregarPorCategoria, gastoPorSetor, nomeDoCentro, resultado, serieMensal } from '../src/lib/agregacao';
+import {
+  agregarPorCategoria,
+  gastoPorSetor,
+  nomeDoCentro,
+  projecaoFimDoMes,
+  resultado,
+  serieMensal,
+} from '../src/lib/agregacao';
 import type { Transacao } from '../src/types';
 
 function t(p: Partial<Transacao>): Transacao {
@@ -136,4 +143,86 @@ test('gastoPorSetor ordena desc por total', () => {
     t({ setor_id: null, tipo: 'saida', valor: 100 }),
   ]);
   expect(linhas.map((l) => l.setorId)).toEqual(['s2', null, 's1']);
+});
+
+// Task 7 (Onda B): projecaoFimDoMes alimenta a linha "projetado p/ fim do
+// mes" do hero do Painel e o 7o ponto tracejado do RioFluxo. Decisao do spec
+// 11.4: pendente VENCIDA (data < inicio do mes ativo) continua contando -- e'
+// caixa que ainda vai sair/entrar, so ainda nao foi efetivado.
+//
+// Fix desta rodada (dupla contagem): `saldoAtual` (o hero de hoje) ja vem de
+// `transacoesDoMes`, que busca por `dataInicio..dataFim` SEM filtrar
+// `efetivada` -- entao uma pendencia datada DENTRO do mes ativo ja esta
+// somada no `saldoAtual`. `projecaoFimDoMes` agora recebe `dataInicio` e
+// ignora qualquer pendente com `data >= dataInicio`, pra nao soma-la de novo.
+// So entra pendente com `data < dataInicio` (divida/credito carregado de
+// meses anteriores).
+test('projecaoFimDoMes ignora efetivada:true -- ja esta dentro do saldo atual', () => {
+  const p = projecaoFimDoMes(
+    [{ valor: 500, tipo: 'entrada', data: '2026-07-10', efetivada: true }],
+    1000,
+    '2026-08-01',
+    '2026-08-31',
+  );
+  expect(p).toEqual({ saldoProjetado: 1000, aReceber: 0, aPagar: 0 });
+});
+
+test('projecaoFimDoMes ignora pendente com data depois do fim do mes', () => {
+  const p = projecaoFimDoMes(
+    [{ valor: 500, tipo: 'entrada', data: '2026-09-05', efetivada: false }],
+    1000,
+    '2026-08-01',
+    '2026-08-31',
+  );
+  expect(p).toEqual({ saldoProjetado: 1000, aReceber: 0, aPagar: 0 });
+});
+
+test('projecaoFimDoMes INCLUI pendente vencida de mes anterior (data < inicio do mes ativo, ainda nao efetivada)', () => {
+  const p = projecaoFimDoMes(
+    [{ valor: 300, tipo: 'saida', data: '2026-07-05', efetivada: false }], // venceu em julho, ainda pendente
+    1000,
+    '2026-08-01',
+    '2026-08-31',
+  );
+  expect(p).toEqual({ saldoProjetado: 700, aReceber: 0, aPagar: 300 });
+});
+
+// REGRESSAO: pendencia datada DENTRO do mes ativo ja esta somada em
+// `saldoAtual` (via `transacoesDoMes`, que nao filtra `efetivada`). Sem este
+// corte, projecaoFimDoMes a somaria de novo -- dupla contagem confirmada
+// nesta rodada de fix.
+test('projecaoFimDoMes EXCLUI pendente datada dentro do mes ativo -- ja esta no saldoAtual, nao pode contar de novo', () => {
+  const p = projecaoFimDoMes(
+    [{ valor: 300, tipo: 'saida', data: '2026-08-03', efetivada: false }], // dentro do mes ativo (>= dataInicio)
+    1000,
+    '2026-08-01',
+    '2026-08-31',
+  );
+  expect(p).toEqual({ saldoProjetado: 1000, aReceber: 0, aPagar: 0 });
+});
+
+test('projecaoFimDoMes soma em centavos inteiros -- 0.1 + 0.2 nao pode virar 0.30000000000000004', () => {
+  const p = projecaoFimDoMes(
+    [
+      { valor: 0.1, tipo: 'entrada', data: '2026-07-10', efetivada: false },
+      { valor: 0.2, tipo: 'entrada', data: '2026-07-15', efetivada: false },
+    ],
+    0,
+    '2026-08-01',
+    '2026-08-31',
+  );
+  expect(p.aReceber).toBe(0.3);
+});
+
+test('projecaoFimDoMes: caso completo, a receber e a pagar juntos (ambos de mes anterior ao ativo)', () => {
+  const p = projecaoFimDoMes(
+    [
+      { valor: 2000, tipo: 'entrada', data: '2026-07-20', efetivada: false },
+      { valor: 800, tipo: 'saida', data: '2026-07-25', efetivada: false },
+    ],
+    5000,
+    '2026-08-01',
+    '2026-08-31',
+  );
+  expect(p).toEqual({ saldoProjetado: 6200, aReceber: 2000, aPagar: 800 });
 });

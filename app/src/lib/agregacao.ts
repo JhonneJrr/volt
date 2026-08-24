@@ -219,6 +219,56 @@ export function gastoPorSetor(
     .sort((a, b) => b.total - a.total);
 }
 
+/** Fim do mês, saldo projetado a partir dos títulos ainda pendentes (Task 7). */
+export interface ProjecaoMes {
+  /** Em reais: `saldoAtual + aReceber − aPagar`. */
+  saldoProjetado: number;
+  /** Em reais: soma dos pendentes `entrada` que contam nesta projeção. */
+  aReceber: number;
+  /** Em reais: soma dos pendentes `saida` que contam nesta projeção. */
+  aPagar: number;
+}
+
+/**
+ * Projeta o saldo até `fimDoMes` somando ao `saldoAtual` (o número do hero de
+ * hoje) os títulos ainda pendentes de meses ANTERIORES ao ativo — Painel-hub,
+ * Task 7, decisão do spec §11.4.
+ *
+ * Regras: ignora `efetivada: true` (já está dentro do `saldoAtual`, contar de
+ * novo duplicaria); ignora pendente com `data > fimDoMes` (fora do mês, não é
+ * caixa deste período); ignora pendente com `data >= dataInicio` (dentro do
+ * mês ativo) — **fix desta rodada**: `saldoAtual` já vem de
+ * `transacoesDoMes`, que busca por `dataInicio..dataFim` SEM filtrar
+ * `efetivada`, então qualquer pendência datada dentro do mês ativo já está
+ * somada no `saldoAtual`; somá-la de novo aqui duplicaria. Só entra pendente
+ * com `data < dataInicio` — dívida/crédito carregado de meses anteriores,
+ * ainda não refletido em `saldoAtual` (mesma noção de "venceu há Xd" que
+ * `AgendaVencimentos` já usa). Soma em centavos inteiros, como o resto deste
+ * arquivo.
+ */
+export function projecaoFimDoMes(
+  pendentes: ReadonlyArray<Pick<Transacao, 'valor' | 'tipo' | 'data' | 'efetivada'>>,
+  saldoAtual: number,
+  dataInicio: string,
+  fimDoMes: string,
+): ProjecaoMes {
+  let aReceberCent = 0;
+  let aPagarCent = 0;
+  for (const p of pendentes) {
+    if (p.efetivada) continue;
+    if (p.data > fimDoMes) continue;
+    if (p.data >= dataInicio) continue;
+    if (p.tipo === 'entrada') aReceberCent += emCentavos(p.valor);
+    else aPagarCent += emCentavos(p.valor);
+  }
+  const saldoProjetadoCent = emCentavos(saldoAtual) + aReceberCent - aPagarCent;
+  return {
+    saldoProjetado: saldoProjetadoCent / 100,
+    aReceber: aReceberCent / 100,
+    aPagar: aPagarCent / 100,
+  };
+}
+
 /** Receita, despesa e saldo totais do conjunto de transações — o cabeçalho da DRE. */
 export function resultado(itens: Transacao[]): { receita: number; despesa: number; saldo: number } {
   let receita = 0;
