@@ -385,6 +385,67 @@ test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (1
   }
 });
 
+// Achado da revisão da Task 7: `janela` (a query de 6 meses) só era travada
+// por `isError`, nunca por `isPending` — enquanto ela estava em voo,
+// `RioFluxo` desenhava a grade (fallback `Math.max(1, ...)`, o MESMO
+// fabricado que o teste de erro acima prova ser bug) e `FitaCaixa` mostrava
+// "Nenhum lançamento recente." como se de fato não houvesse nada -- um vazio
+// tão fabricado quanto um "R$ 0,00". Este teste segura a resposta da query
+// da janela deliberadamente para provar que, ENQUANTO ela está pendente, o
+// rio e a fita mostram "carregando", não dado zerado/vazio.
+test('Painel: enquanto a janela de 6 meses carrega, rio e fita mostram carregando — não dado fabricado (12.5)', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(HOJE_DO_MOCK);
+  await mockarDependenciasDoConsultor(page);
+
+  let liberarJanela: () => void = () => {};
+  const janelaLiberada = new Promise<void>((resolve) => {
+    liberarJanela = resolve;
+  });
+
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    const url = new URL(route.request().url());
+    // A query da janela é a única com `data=gte.2026-03-01` (mês ativo − 5,
+    // ver `PainelPage.tsx`) — as outras três (mês ativo, a pagar, a receber)
+    // respondem na hora.
+    const ehJanela = url.searchParams.getAll('data').includes('gte.2026-03-01');
+    if (ehJanela) await janelaLiberada;
+
+    const tipo = url.searchParams.get('tipo');
+    const efetivada = url.searchParams.get('efetivada');
+    let filtrados = TRANSACOES_DO_PAINEL;
+    if (tipo) filtrados = filtrados.filter((t) => `eq.${t.tipo}` === tipo);
+    if (efetivada) filtrados = filtrados.filter((t) => `eq.${t.efetivada}` === efetivada);
+    for (const d of url.searchParams.getAll('data')) {
+      if (d.startsWith('gte.')) filtrados = filtrados.filter((t) => t.data >= d.slice(4));
+      if (d.startsWith('lte.')) filtrados = filtrados.filter((t) => t.data <= d.slice(4));
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filtrados) });
+  });
+
+  await page.goto(`${BASE}/__preview/empresa`);
+  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+
+  // O hero NÃO depende da janela (é `transacoesDoMes`, uma query própria) —
+  // já resolvido enquanto a janela segue pendurada.
+  await expect(page.getByTestId('painel-saldo-mes')).toHaveText('R$ 2.000,00');
+
+  // Rio e fita mostram "carregando" -- nem dado zerado (rio), nem vazio
+  // fabricado (fita).
+  await expect(page.getByText('Carregando o gráfico…')).toBeVisible();
+  await expect(page.locator('[data-painel] svg[role="img"]')).toHaveCount(0);
+  await expect(page.locator('[aria-label="Últimos lançamentos"]')).toHaveCount(0);
+  await expect(page.getByText('Nenhum lançamento recente.')).toHaveCount(0);
+
+  // Libera a resposta: rio e fita aparecem com o dado real.
+  liberarJanela();
+  await expect(page.locator('[data-painel] svg[role="img"]')).toBeVisible();
+  const fita = page.locator('[aria-label="Últimos lançamentos"]');
+  await expect(fita).toBeVisible();
+  await expect(fita).toContainText('Venda do mês');
+});
+
 // Mesma disciplina da DRE (achado da revisão da T5): cada bloco de dado é
 // gateado na SUA PRÓPRIA query — nunca "R$ 0,00" fabricado enquanto o dado
 // está em voo ou falhou. Aqui as quatro queries de transações falham juntas

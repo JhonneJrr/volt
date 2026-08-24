@@ -180,7 +180,7 @@ export function PainelPage() {
                 <span className="text-xs text-text-muted">Entradas do mês</span>
                 <span
                   data-testid="painel-entradas-mes"
-                  className="num font-dado text-sm font-semibold text-text-primary"
+                  className="num font-dado text-sm font-semibold text-positive"
                 >
                   {heroResolvido ? formatBRL(receita) : '—'}
                 </span>
@@ -197,7 +197,7 @@ export function PainelPage() {
                 <span className="text-xs text-text-muted">Saídas do mês</span>
                 <span
                   data-testid="painel-saidas-mes"
-                  className="num font-dado text-sm font-semibold text-text-primary"
+                  className="num font-dado text-sm font-semibold text-negative"
                 >
                   {heroResolvido ? formatBRL(despesa) : '—'}
                 </span>
@@ -210,6 +210,10 @@ export function PainelPage() {
           {janela.isError ? (
             <p className="flex min-h-[180px] items-center justify-center text-center text-sm text-text-muted">
               Não consegui carregar o gráfico agora.
+            </p>
+          ) : janela.isPending ? (
+            <p className="flex min-h-[180px] items-center justify-center text-center text-sm text-text-muted">
+              Carregando o gráfico…
             </p>
           ) : (
             <RioFluxo serie={serie} />
@@ -273,7 +277,17 @@ export function PainelPage() {
       {/* Fita de caixa: últimos lançamentos */}
       <div className="flex flex-col gap-3">
         <Eyebrow codigo="13.1" texto="lançamentos" />
-        <FitaCaixa itens={fitaItens} />
+        {janela.isError ? (
+          <p className="rounded-glass border-y-2 border-dashed border-border-glass bg-surface px-4 py-3 text-center text-sm text-text-muted">
+            Não consegui carregar os lançamentos agora.
+          </p>
+        ) : janela.isPending ? (
+          <p className="rounded-glass border-y-2 border-dashed border-border-glass bg-surface px-4 py-3 text-center text-sm text-text-muted">
+            Carregando…
+          </p>
+        ) : (
+          <FitaCaixa itens={fitaItens} />
+        )}
       </div>
     </div>
   );
