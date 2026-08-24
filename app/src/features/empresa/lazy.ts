@@ -51,6 +51,15 @@ export const ConferenciaPage = lazy(() =>
 );
 
 /**
+ * `PendenciasPage` (Task 3) — serve `empresaPendencias`. Mesmo raciocínio de
+ * code-splitting de `TitulosPage`/`ConferenciaPage` acima: fora do barril
+ * estático, `lazy()` próprio.
+ */
+export const PendenciasPage = lazy(() =>
+  import('./pages/PendenciasPage').then((m) => ({ default: m.PendenciasPage })),
+);
+
+/**
  * `DrePage` (Task 5) — serve `empresaDre`. Mesmo raciocínio de code-splitting
  * de `HierarquiaPage`/`TitulosPage`/`ConferenciaPage` acima: fora do barril
  * estático, `lazy()` próprio.

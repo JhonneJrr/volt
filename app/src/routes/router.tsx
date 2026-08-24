@@ -24,6 +24,7 @@ import {
   LancamentosPage,
   OrcamentoPage,
   PainelPage,
+  PendenciasPage,
   TitulosPage,
 } from '../features/empresa/lazy';
 import App from '../App';
@@ -408,6 +409,28 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <ConferenciaPage /> }],
   },
+  // Preview de DEV: a aba Pendências (Task 3), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `PendenciasPage` chama
+  // `useTransacoes`/`useAtualizarTransacao` de verdade (via
+  // `ListaDeLancamentos`), então sem um ESPAÇO ATIVO aqui ela ficaria com
+  // `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaPendencias,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <PendenciasPage /> }],
+  },
   // Preview de DEV: a aba DRE (Task 5), sem auth/realtime. Mesmo raciocínio
   // das rotas de preview acima — `DrePage` chama `useTransacoes`/`useCategorias`
   // de verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
@@ -498,6 +521,10 @@ export const router = createBrowserRouter([
           { path: paths.empresaPagar, element: <TitulosPage tipo="saida" /> },
           { path: paths.empresaReceber, element: <TitulosPage tipo="entrada" /> },
           { path: paths.empresaConciliacao, element: <ConferenciaPage /> },
+          // Pendências (Task 3) — funde as três acima numa tela com sub-abas.
+          // As três de cima continuam de pé (Task 4 é quem as troca por
+          // redirects); esta rota é NOVA, só soma.
+          { path: paths.empresaPendencias, element: <PendenciasPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
           { path: paths.empresaOrcamento, element: <OrcamentoPage /> },
           // Consultor (Task 18): a MESMA `ConsultorPage` do app pessoal — nenhuma

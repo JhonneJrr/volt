@@ -81,6 +81,13 @@ export const paths = {
   empresaPagar: '/empresa/pagar',
   empresaReceber: '/empresa/receber',
   empresaConciliacao: '/empresa/conciliacao',
+  /**
+   * Pendências (Task 3) — funde A pagar/A receber/Conferência num item só,
+   * com sub-abas (`?aba=pagar|receber|conferir`). As três rotas ANTIGAS
+   * acima continuam de pé até a Task 4 (que troca cada uma por um redirect
+   * pra cá e apaga `TitulosPage.tsx`/`ConferenciaPage.tsx`).
+   */
+  empresaPendencias: '/empresa/pendencias',
   empresaDre: '/empresa/dre',
   /**
    * Orçamento por centro de custo (microprocesso `2.6`, ver
@@ -102,6 +109,8 @@ export const paths = {
   previewEmpresaReceber: '/__preview/empresa-receber',
   /** Preview de DEV da aba Conferência (Volt Empresa, Task 4), sem sessão. Igual às outras `__preview`. */
   previewEmpresaConferencia: '/__preview/empresa-conferencia',
+  /** Preview de DEV da aba Pendências (Volt Empresa, Task 3), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaPendencias: '/__preview/empresa-pendencias',
   /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
   previewEmpresaDre: '/__preview/empresa-dre',
   /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */
