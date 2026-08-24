@@ -117,26 +117,26 @@ test('Aba Orçamento mostra orçado x realizado por centro de custo, sem mistura
   // Âncora positiva ANTES de qualquer asserção de valor.
   await expect(page.getByRole('heading', { name: 'Orçamento por centro de custo' })).toBeVisible();
 
-  const tabela = page.getByTestId('tabela-orcado-realizado');
-  const linhaSemCentro = tabela.getByRole('row', { name: /Sem centro definido/ });
-  await expect(linhaSemCentro).toContainText('R$ 1.000,00'); // orçado
-  await expect(linhaSemCentro).toContainText('R$ 200,00'); // realizado: só t-empresa
+  const lista = page.getByTestId('lista-orcado-realizado');
+  const blocoSemCentro = lista.getByRole('listitem', { name: /Sem centro definido/ });
+  await expect(blocoSemCentro).toContainText('R$ 1.000,00'); // orçado
+  await expect(blocoSemCentro).toContainText('R$ 200,00'); // realizado: só t-empresa
 
-  const linhaComercial = tabela.getByRole('row', { name: /Comercial/ });
-  await expect(linhaComercial).toContainText('R$ 300,00'); // orçado
-  await expect(linhaComercial).toContainText('R$ 150,00'); // realizado: só t-comercial
+  const blocoComercial = lista.getByRole('listitem', { name: /Comercial/ });
+  await expect(blocoComercial).toContainText('R$ 300,00'); // orçado
+  await expect(blocoComercial).toContainText('R$ 150,00'); // realizado: só t-comercial
 
-  // O gasto do Operacional (999) não aparece em nenhuma das duas linhas: não
+  // O gasto do Operacional (999) não aparece em nenhum dos dois blocos: não
   // há orçamento para aquele centro, então ele não entra no comparativo.
-  await expect(tabela.getByText('R$ 999,00')).toHaveCount(0);
+  await expect(lista.getByText('R$ 999,00')).toHaveCount(0);
 
   // Task 19 (dívida 18) — trava a SEMÂNTICA do rótulo: "Sem centro definido"
   // NÃO promete o total da empresa. Se o filtro (ou o rótulo) voltasse a
-  // prometer visibilidade total, esta linha somaria o gasto do Comercial
-  // (200+150=350) e/ou do Operacional (+999=1.349) junto com o dela própria
-  // — nenhum dos dois pode aparecer na linha "Sem centro definido".
-  await expect(linhaSemCentro).not.toContainText('R$ 350,00');
-  await expect(linhaSemCentro).not.toContainText('R$ 1.349,00');
+  // prometer visibilidade total, este bloco somaria o gasto do Comercial
+  // (200+150=350) e/ou do Operacional (+999=1.349) junto com o dele próprio
+  // — nenhum dos dois pode aparecer no bloco "Sem centro definido".
+  await expect(blocoSemCentro).not.toContainText('R$ 350,00');
+  await expect(blocoSemCentro).not.toContainText('R$ 1.349,00');
 });
 
 test('Definir orçamento manda setor_id no POST — prova por mutação (2.1/2.6)', async ({ page }) => {
@@ -254,9 +254,9 @@ test('Orçado x realizado em erro de carga: não fabrica R$ 0,00 (precedente vin
   // erro (a mensagem apareceu), não ficou em branco/carregando pra sempre.
   await expect(secao.getByText('Não consegui carregar o orçamento por centro de custo agora. Recarregue a página.')).toBeVisible();
 
-  // Nem a tabela resolvida, nem "Nenhum orçamento definido" (que seria
+  // Nem a lista resolvida, nem "Nenhum orçamento definido" (que seria
   // indistinguível de um mês genuinamente vazio), nem nenhum "R$" fabricado.
-  await expect(secao.getByTestId('tabela-orcado-realizado')).toHaveCount(0);
+  await expect(secao.getByTestId('lista-orcado-realizado')).toHaveCount(0);
   await expect(secao.getByText(/Nenhum orçamento/)).toHaveCount(0);
   await expect(secao.getByText(/R\$/)).toHaveCount(0);
 });

@@ -95,6 +95,33 @@ export function OrcadoXRealizado({
     });
   }, [orcamentosQuery.data, itens, setoresQuery.data, setoresQuery.isPending, categorias, categoriasPending]);
 
+  // Apresentação em barras-bala (Task 9): o protótipo mostra UM bloco por
+  // CENTRO DE CUSTO, não por linha categoria+centro — puramente uma
+  // reagrupagem/soma do que `linhas` (acima) já calculou linha a linha, sem
+  // tocar em `itens`/`agregarPorCategoria`/no filtro por `setor_id` (Task 19,
+  // não mexer). Soma em CENTAVOS INTEIROS pelo mesmo motivo do comentário
+  // logo abaixo, no `.map` das linhas — evita que um centro com duas
+  // categorias "empatadas" perca a comparação por erro de ponto flutuante.
+  const centros = useMemo(() => {
+    const mapa = new Map<UUID | null, { orcadoCent: number; realizadoCent: number }>();
+    for (const l of linhas) {
+      const atual = mapa.get(l.setorId) ?? { orcadoCent: 0, realizadoCent: 0 };
+      atual.orcadoCent += Math.round(l.orcado * 100);
+      atual.realizadoCent += Math.round(l.realizado * 100);
+      mapa.set(l.setorId, atual);
+    }
+    return [...mapa.entries()]
+      .map(([setorId, v]) => ({ setorId, ...v }))
+      .sort((a, b) =>
+        nomeDoCentro(a.setorId, setoresQuery.data, setoresQuery.isPending).localeCompare(
+          nomeDoCentro(b.setorId, setoresQuery.data, setoresQuery.isPending),
+          'pt-BR',
+        ),
+      );
+  }, [linhas, setoresQuery.data, setoresQuery.isPending]);
+
+  const centrosDentroDoOrcado = centros.filter((c) => c.realizadoCent <= c.orcadoCent).length;
+
   // Todas as categorias de despesa: o formulário não pré-filtra por "já tem
   // orçamento", porque agora a mesma categoria pode ter um orçamento por
   // centro — checar "já orçada" exigiria saber o centro ANTES de abrir o
@@ -144,63 +171,71 @@ export function OrcadoXRealizado({
       ) : linhas.length === 0 ? (
         <p className="p-5 text-sm text-text-secondary">Nenhum orçamento definido para {mesLabel}.</p>
       ) : (
-        <table data-testid="tabela-orcado-realizado" className="w-full min-w-[640px] border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border-glass text-left text-xs tracking-wide text-text-muted uppercase">
-              <th scope="col" className="px-5 py-3 font-semibold">
-                Centro de custo
-              </th>
-              <th scope="col" className="px-5 py-3 font-semibold">
-                Categoria
-              </th>
-              <th scope="col" className="px-5 py-3 text-right font-semibold">
-                Orçado
-              </th>
-              <th scope="col" className="px-5 py-3 text-right font-semibold">
-                Realizado
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {linhas.map((l) => {
-              // Comparação em CENTAVOS INTEIROS (não `l.realizado > l.orcado`
-              // direto): `realizado` sai de `agregarPorCategoria` já dividido
-              // por 100, e um realizado matematicamente IGUAL ao orçado pode
-              // acender "estourado" por erro de ponto flutuante de 1e-13
-              // (achado Minor 7 da revisão). Mesma disciplina de
-              // `emCentavos` em `lib/agregacao.ts`.
-              const estourado = Math.round(l.realizado * 100) > Math.round(l.orcado * 100);
-              const percentual = l.orcado > 0 ? Math.min(l.realizado / l.orcado, 1) : 0;
+        <div className="p-5">
+          <ul data-testid="lista-orcado-realizado" className="flex flex-col gap-5">
+            {centros.map((c) => {
+              // Mesma disciplina de `emCentavos` em `lib/agregacao.ts` e do
+              // achado Minor 7 da revisão: comparações em CENTAVOS INTEIROS,
+              // nunca nos reais já divididos (`l.realizado > l.orcado`
+              // direto), para não acender "estourado"/faixa errada por erro
+              // de ponto flutuante num centro "empatado" com o teto.
+              const nome = nomeDoCentro(c.setorId, setoresQuery.data, setoresQuery.isPending);
+              const estourado = c.realizadoCent > c.orcadoCent;
+              const emAlerta = !estourado && c.orcadoCent > 0 && c.realizadoCent * 4 >= c.orcadoCent * 3;
+              const percentualLargura =
+                c.orcadoCent > 0 ? Math.min(c.realizadoCent / c.orcadoCent, 1) * 100 : 0;
+              const percentualUsado = c.orcadoCent > 0 ? Math.round((c.realizadoCent / c.orcadoCent) * 100) : 0;
+              const gasto = c.realizadoCent / 100;
+              const limite = c.orcadoCent / 100;
+
               return (
-                <tr key={l.id} className="border-b border-border-glass last:border-0">
-                  <td className="px-5 py-3 text-text-primary">
-                    {nomeDoCentro(l.setorId, setoresQuery.data, setoresQuery.isPending)}
-                  </td>
-                  <td className="px-5 py-3 text-text-primary">
-                    {nomeDaCategoria(l.categoriaId, categorias, categoriasPending)}
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <span className="num text-text-primary">{formatBRL(l.orcado)}</span>
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <div className="flex flex-col items-end gap-1">
-                      <span className={cn('num', estourado ? 'text-negative' : 'text-text-primary')}>
-                        {formatBRL(l.realizado)}
+                <li key={c.setorId ?? 'sem-centro'} aria-label={nome} className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-sm font-semibold text-text-primary">{nome}</span>
+                    <span className="num font-dado text-xs text-text-secondary">
+                      <b className="font-semibold text-text-primary">{formatBRL(gasto)}</b> de {formatBRL(limite)}
+                    </span>
+                  </div>
+                  <div
+                    aria-hidden
+                    className="h-3.5 overflow-hidden rounded-pill border border-border-glass bg-surface-hover"
+                  >
+                    <div
+                      className={cn(
+                        'h-full rounded-pill',
+                        estourado ? undefined : emAlerta ? 'bg-alerta-soft' : 'bg-accent-soft',
+                      )}
+                      style={
+                        estourado
+                          ? {
+                              width: `${percentualLargura}%`,
+                              backgroundColor: 'var(--color-negative-soft)',
+                              backgroundImage:
+                                'repeating-linear-gradient(-45deg, var(--color-negative-soft) 0 6px, var(--color-negative) 6px 8px)',
+                            }
+                          : { width: `${percentualLargura}%` }
+                      }
+                    />
+                  </div>
+                  <p className="text-xs text-text-secondary">
+                    {estourado ? (
+                      <span className="font-semibold text-negative">
+                        estourou em {formatBRL(gasto - limite)} ({percentualUsado}%)
                       </span>
-                      {/* Decorativo: o valor já está no texto acima. */}
-                      <div aria-hidden className="h-1.5 w-20 overflow-hidden rounded-pill bg-surface-hover">
-                        <div
-                          className={cn('h-full rounded-pill', estourado ? 'bg-negative' : 'bg-accent')}
-                          style={{ width: `${percentual * 100}%` }}
-                        />
-                      </div>
-                    </div>
-                  </td>
-                </tr>
+                    ) : (
+                      <span className={emAlerta ? 'text-alerta' : undefined}>
+                        {percentualUsado}% usado — faltam {formatBRL(limite - gasto)} para o teto
+                      </span>
+                    )}
+                  </p>
+                </li>
               );
             })}
-          </tbody>
-        </table>
+          </ul>
+          <div className="mt-4 flex items-center gap-2 border-t border-border-glass pt-4 text-xs text-text-secondary">
+            {centrosDentroDoOrcado} de {centros.length} centros dentro do orçado
+          </div>
+        </div>
       )}
 
       <AddOrcamentoDialog
