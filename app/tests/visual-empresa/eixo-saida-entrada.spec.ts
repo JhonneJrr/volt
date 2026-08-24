@@ -272,26 +272,25 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
 });
 
 /**
- * APOSENTADO na Task 3 (Onda A "planilha viva", spec §5, mesmo dia 24/08 —
- * `.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`): esta suíte
- * documentava a "ordem do dono 24/08" que trouxe o seletor "+ Entrada/−
- * Saída" e o checkbox `pendente` de VOLTA para dentro do `AddGastoDialog` em
- * modo edição. A Task 3, no MESMO dia, supersede essa decisão — o modal de
- * edição sai de `LancamentosPage.tsx` por completo (é o título da task: "o
- * modal morre na porta empresa"), substituído por edição inline
- * (`CelulaEditavel`/`ListaDeLancamentos.tsx`) que cobre só
- * descrição/valor/data/categoria — NÃO tipo nem pendência.
+ * FIX ROUND (24/08, mesmo dia da Task 3 — `.superpowers/sdd/
+ * 2026-08-24-empresa4-de-demo-a-produto/task-3-report.md`): a Task 3 tirou o
+ * `AddGastoDialog` de `LancamentosPage.tsx` e, com ele, o único caminho de UI
+ * para trocar tipo/pendência de um lançamento JÁ EXISTENTE — regressão de
+ * capacidade contra a ordem do dono que esta suíte documentava (Fase 3 Task
+ * 10). Ruling do controlador: fechar a lacuna com controles inline na própria
+ * linha de `ListaDeLancamentos.tsx`, em vez de reabrir o modal — os dois
+ * testes abaixo, antes `test.skip`, foram REESCRITOS para exercitar o
+ * caminho novo (o modal não existe mais, então não há mais nada a abrir).
  *
- * Isto é uma REGRESSÃO DE CAPACIDADE real, não um detalhe de implementação:
- * hoje não existe NENHUM caminho de UI em `LancamentosPage` para trocar o
- * tipo (entrada/saída) ou a pendência de um lançamento já existente — só na
- * criação (`LinhaRapidaLancamento`). `editarGasto` continua aceitando
- * `tipo`/`pendente` no input (`useGastosData.ts:205`, mecanismo intacto),
- * só falta quem os monte. Ver o relatório da Task 3 — flag para o dono
- * decidir se isso é aceitável por agora ou se vira uma task de acompanhamento
- * (ex.: os dois controles ganham uma célula inline também).
+ * Este primeiro teste prova que a categoria de uma ENTRADA já existente
+ * continua visível no seletor inline (não regride para "Sem categoria") —
+ * versão adaptada do achado original (Important 1, `AddGastoDialog.tsx`):
+ * lá o bug era um `tipo` local que não sincronizava e filtrava a lista de
+ * opções; aqui `SeletorCategoriaInline` não filtra por tipo (mostra todas as
+ * categorias), então a garantia que sobra é mais simples e ainda real: o
+ * registro mantém e exibe a categoria certa.
  */
-test.skip('APOSENTADO (Task 3): editar uma entrada existente mantém a categoria de receita — não some do formulário (achado da revisão, Important 1)', async ({
+test('editar uma entrada existente mantém a categoria de receita — não some do seletor inline', async ({
   page,
 }) => {
   const ENTRADA_EXISTENTE = {
@@ -331,28 +330,15 @@ test.skip('APOSENTADO (Task 3): editar uma entrada existente mantém a categoria
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
   await expect(page.getByText('Consultoria prestada')).toBeVisible(); // âncora positiva
 
-  await page
-    .getByRole('listitem')
-    .filter({ hasText: 'Consultoria prestada' })
-    .getByRole('button', { name: 'Editar' })
-    .click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  // Ordem do dono (24/08, spec Empresa 3 §6.3) reverteu a Task 17: o
-  // seletor "+ Entrada / − Saída" (e o checkbox `pendente`) agora aparece
-  // TAMBÉM em edição (ver `editar tipo e pendente de um lançamento
-  // existente…`, abaixo) — só o título continua genérico.
-  await expect(dialog.getByRole('heading', { name: 'Editar gasto' })).toBeVisible();
+  const linha = page.getByRole('listitem').filter({ hasText: 'Consultoria prestada' });
+  const rotuloCategoria = 'Categoria de Consultoria prestada';
 
-  // Achado da revisão (Important 1, `AddGastoDialog.tsx`): sem sincronizar
-  // `tipo` no efeito de edição, `categoriasDoTipo` continuava filtrando só
-  // DESPESA (o `tipo` local nunca saía do default 'saida'), e a categoria
-  // de RECEITA já preenchida (`categoria_id`) não estava entre as opções —
-  // o botão caía no placeholder "Selecione…", como se o registro tivesse
-  // perdido a categoria.
-  const botaoCategoria = dialog.getByRole('button', { name: /^Categoria\b/i });
-  await expect(botaoCategoria).toContainText('Vendas');
-  await expect(botaoCategoria).not.toContainText('Selecione');
+  // Display: mostra "Vendas", não "Sem categoria" — a categoria não sumiu.
+  await expect(linha.getByRole('button', { name: rotuloCategoria })).toHaveText('Vendas');
+
+  // Ativa o select: a opção selecionada É a categoria do registro.
+  await linha.getByRole('button', { name: rotuloCategoria }).click();
+  await expect(linha.getByLabel(rotuloCategoria)).toHaveValue(CATEGORIA_RECEITA.id);
 });
 
 test('sem tocar no toggle, o lançamento continua sendo criado como saída — comportamento de sempre', async ({
@@ -390,23 +376,30 @@ test('sem tocar no toggle, o lançamento continua sendo criado como saída — c
   expect(corpoEnviado).toMatchObject({ tipo: 'saida', descricao: 'Papelaria', efetivada: true });
 });
 
-// APOSENTADO na Task 3 (ver o docblock acima do outro teste aposentado nesta
-// suíte, "editar uma entrada existente…" — mesmo motivo: o modal de edição
-// que este teste clicava (`Editar` → `AddGastoDialog`) saiu de
-// `LancamentosPage.tsx` por completo. `editarGasto` continua sabendo mandar
-// `tipo`/`efetivada` no PATCH quando o input os inclui (mecanismo intacto,
-// coberto por outros testes) — só não existe mais UI em Lançamentos que
-// preencha esse input a partir de um registro já existente.
-test.skip('APOSENTADO (Task 3): editar tipo e pendente de um lançamento existente grava tipo:\'entrada\' e efetivada:false no PATCH (ordem do dono 24/08)', async ({
+/**
+ * FIX ROUND (24/08, mesmo dia — ver o docblock acima do teste anterior nesta
+ * suíte): reescrito para o caminho inline. `editarGasto` (`useGastosData.ts:
+ * 205-226`) NÃO foi tocado — continua mandando `tipo`/`efetivada` no PATCH só
+ * quando o input os inclui (mecanismo da Fase 3 Task 10). O que mudou é quem
+ * monta esse input a partir de um registro existente: agora é o botão de
+ * tipo e o `role="switch"` de pendência na própria linha de
+ * `ListaDeLancamentos.tsx`, não mais um seletor dentro de `AddGastoDialog`.
+ *
+ * Cada clique dispara o SEU PRÓPRIO PATCH (edição inline não é um formulário
+ * com "Salvar" — é gesto por campo, mesmo espírito de `CelulaEditavel`) — daí
+ * capturar uma LISTA de corpos em vez de um só, e checar cada PATCH
+ * separadamente.
+ */
+test('trocar tipo e pendência de um lançamento existente pelos controles inline grava tipo:\'entrada\' e efetivada:false no PATCH (ordem do dono 24/08)', async ({
   page,
 }) => {
-  let corpoPatch: unknown = null;
+  const patches: Record<string, unknown>[] = [];
 
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await mockarDependenciasDeLancamentos(page);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     if (route.request().method() === 'PATCH') {
-      corpoPatch = route.request().postDataJSON();
+      patches.push(route.request().postDataJSON() as Record<string, unknown>);
       await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
       return;
     }
@@ -421,33 +414,28 @@ test.skip('APOSENTADO (Task 3): editar tipo e pendente de um lançamento existen
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva
 
-  await page
-    .getByRole('listitem')
-    .filter({ hasText: 'Material de escritório' })
-    .getByRole('button', { name: 'Editar' })
-    .click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
+  const linha = page.getByRole('listitem').filter({ hasText: 'Material de escritório' });
 
-  // O seletor e o checkbox NÃO ficam mais escondidos em edição — a prova
-  // visual de que os guards `!editando` saíram.
-  await expect(dialog.getByRole('button', { name: '− Saída' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '+ Entrada' })).toBeVisible();
-  const checkboxPendente = dialog.getByRole('checkbox', { name: 'Ainda não foi pago' });
-  await expect(checkboxPendente).toBeVisible();
-  // `SAIDA_EXISTENTE.efetivada` é `true` — o checkbox abre DESMARCADO,
-  // prova de que o efeito de edição sincroniza `pendente` a partir do
-  // registro (`setPendente(!registroEmEdicao.efetivada)`).
-  await expect(checkboxPendente).not.toBeChecked();
+  // `SAIDA_EXISTENTE.tipo` é 'saida' — o botão de tipo abre oferecendo
+  // "Marcar como entrada" (a AÇÃO do clique, não o estado atual).
+  const botaoTipo = linha.getByRole('button', { name: 'Marcar como entrada' });
+  await expect(botaoTipo).toBeVisible();
 
-  await dialog.getByRole('button', { name: '+ Entrada' }).click();
-  // Trocar de tipo limpa a categoria (ela pertencia ao outro conjunto,
-  // despesa) — escolhe uma categoria de receita antes de salvar.
-  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
-  await page.getByRole('option', { name: 'Vendas' }).click();
-  await dialog.getByRole('checkbox', { name: 'Ainda não foi recebido' }).check();
-  await dialog.getByRole('button', { name: 'Salvar alterações' }).click();
+  // `SAIDA_EXISTENTE.efetivada` é `true` — o switch de pendência abre
+  // DESMARCADO, prova de que ele lê o registro (não um estado local órfão).
+  const switchPendente = linha.getByRole('switch', { name: 'Ainda não foi pago' });
+  await expect(switchPendente).toHaveAttribute('aria-checked', 'false');
 
-  await expect.poll(() => corpoPatch).not.toBeNull();
-  expect(corpoPatch).toMatchObject({ tipo: 'entrada', efetivada: false });
+  await botaoTipo.click();
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]).toMatchObject({ tipo: 'entrada' });
+
+  // A troca de tipo é otimista no cache (`atualizarListasCacheadas`,
+  // `lib/hooks/crud.ts`) — o `aria-label` do switch muda de "Ainda não foi
+  // pago" para "Ainda não foi recebido" assim que `ehEntrada` vira `true`.
+  // Relocaliza pelo `role` (sem nome) para não depender do rótulo antigo.
+  const switchPendenteAtualizado = linha.getByRole('switch');
+  await switchPendenteAtualizado.click();
+  await expect.poll(() => patches.length).toBe(2);
+  expect(patches[1]).toMatchObject({ efetivada: false });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownCircle, ArrowUpCircle, CheckCircle2, Clock } from 'lucide-react';
 import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
 import { agruparPorDia } from '../../gastos/components/ListaGastos';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
@@ -50,6 +51,17 @@ export interface ListaDeLancamentosProps {
    * o estado atual de conta/tipo/pendência da transação, só o que está na
    * tela. Opt-in: ausente (Pendências, todo consumidor de hoje) não muda
    * NENHUM hunk de render — mesma regra de `itensPreCarregados` acima.
+   *
+   * FIX ROUND (24/08, ordem do dono): a Task 3 tirou o `AddGastoDialog` de
+   * `LancamentosPage` e, com ele, o ÚNICO caminho de UI para trocar `tipo`
+   * (entrada/saída) ou `pendente` (efetivada) de um lançamento JÁ EXISTENTE —
+   * regressão de capacidade contra uma ordem explícita do dono da mesma data
+   * (Fase 3 Task 10: "editar lançamento permite trocar tipo e pendência").
+   * Fechado aqui: cada linha ganha um botão compacto de tipo (cicla
+   * saída/entrada) e um `role="switch"` de pendência, ambos dentro deste
+   * MESMO `edicaoInline ?` — chamam `aoEditar(id, { tipo })`/
+   * `aoEditar(id, { pendente })`, o mesmo mecanismo condicional que
+   * `editarGasto` (Fase 3 Task 10) já sabia atender.
    */
   edicaoInline?: {
     aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void;
@@ -276,6 +288,58 @@ export function ListaDeLancamentos({
                           {ehEntrada ? '+' : '−'} {formatBRL(t.valor)}
                         </span>
                       )}
+                      {edicaoInline ? (
+                        <div className="flex items-center gap-1">
+                          {/* Tipo: botão único que CICLA saída↔entrada (em vez
+                              do par Saída/Entrada de `LinhaRapidaLancamento`)
+                              — a linha da tabela tem menos largura que a
+                              coluna dedicada da linha rápida de criação; um
+                              controle de 44px em vez de dois cobre o mesmo
+                              piso tocável gastando metade do espaço. */}
+                          <button
+                            type="button"
+                            aria-label={ehEntrada ? 'Marcar como saída' : 'Marcar como entrada'}
+                            onClick={() =>
+                              edicaoInline.aoEditar(t.id, { tipo: ehEntrada ? 'saida' : 'entrada' })
+                            }
+                            className={cn(
+                              'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',
+                              'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                              ehEntrada
+                                ? 'border-transparent bg-positive-soft text-positive'
+                                : 'border-transparent bg-negative-soft text-negative',
+                            )}
+                          >
+                            {ehEntrada ? (
+                              <ArrowUpCircle size={18} aria-hidden />
+                            ) : (
+                              <ArrowDownCircle size={18} aria-hidden />
+                            )}
+                          </button>
+                          {/* Pendência: mesmo padrão `role="switch"` que
+                              `LinhaRapidaLancamento` já usa na criação —
+                              mesmos rótulos ("Ainda não foi recebido"/"Ainda
+                              não foi pago"), só sem o texto "Pendente" ao
+                              lado (não cabe na linha da tabela; o
+                              `aria-label` carrega o significado). */}
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={!t.efetivada}
+                            aria-label={ehEntrada ? 'Ainda não foi recebido' : 'Ainda não foi pago'}
+                            onClick={() => edicaoInline.aoEditar(t.id, { pendente: t.efetivada })}
+                            className={cn(
+                              'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',
+                              'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                              !t.efetivada
+                                ? 'border-transparent bg-accent-soft text-accent-strong'
+                                : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
+                            )}
+                          >
+                            {!t.efetivada ? <Clock size={18} aria-hidden /> : <CheckCircle2 size={18} aria-hidden />}
+                          </button>
+                        </div>
+                      ) : null}
                       {t.origem !== 'manual' ? (
                         <Badge variant="neutral" className="py-0.5">
                           {ORIGEM_LABEL[t.origem]}
