@@ -224,6 +224,20 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   await expect(page.getByText('Venda de setembro')).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // a saída continua lá também
 
+  // Achado da revisão (Important 2, ListaGastos.tsx): sinal e cor eram
+  // incondicionais ("−"/vermelho pra tudo) — uma entrada de R$ 500 aparecia
+  // como "− R$ 500,00", o sinal contrário do que a feature acabou de gravar.
+  // Prova por `getComputedStyle` (não por className — `cn()` deste projeto
+  // não usa tailwind-merge, comparar className não prova a cor RENDERIZADA):
+  // a entrada mostra "+" e uma cor diferente da saída ao lado.
+  const linhaEntrada = page.getByRole('button', { name: /Editar gasto Venda de setembro/ });
+  const linhaSaida = page.getByRole('button', { name: /Editar gasto Material de escritório/ });
+  await expect(linhaEntrada.locator('span.num')).toHaveText('+ R$ 500,00');
+  await expect(linhaSaida.locator('span.num')).toHaveText('− R$ 90,00');
+  const corEntrada = await linhaEntrada.locator('span.num').evaluate((el) => getComputedStyle(el).color);
+  const corSaida = await linhaSaida.locator('span.num').evaluate((el) => getComputedStyle(el).color);
+  expect(corEntrada).not.toBe(corSaida);
+
   // --- 3) A CONSEQUÊNCIA (Step 6): aparece em "A receber" ---
   await page.goto('/__preview/empresa-receber');
   await expect(page.getByRole('heading', { name: 'A receber' })).toBeVisible();
@@ -231,9 +245,78 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 500,00');
 
   // --- 4) A CONSEQUÊNCIA (Step 6): o cartão "A receber" do Painel sai de R$ 0,00 ---
+  // Escopado ao CARTÃO certo (achado da revisão, Minor 4): `PainelPage` tem
+  // TRÊS `StatTile` ("Saldo do mês", "A pagar", "A receber"), e um
+  // `getByText('R$ 500,00')` solto passaria se QUALQUER um mostrasse esse
+  // valor. O rótulo do tile ("A receber") é um `<span>`; o atalho de baixo
+  // com o mesmo texto é um `<h2>` (`AtalhoAba`, PainelPage.tsx:46) — o
+  // seletor de classe (estático, sem `cn()`) evita a ambiguidade sem
+  // depender de `data-testid` novo num componente de chart compartilhado.
   await page.goto('/__preview/empresa');
   await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
-  await expect(page.getByText('R$ 500,00')).toBeVisible();
+  const labelCartaoReceber = page.locator('span.text-sm.font-medium.text-text-secondary', {
+    hasText: 'A receber',
+  });
+  const cartaoReceber = labelCartaoReceber.locator('xpath=../..');
+  await expect(cartaoReceber.locator('p.num')).toHaveText('R$ 500,00');
+});
+
+test('editar uma entrada existente mantém a categoria de receita — não some do formulário (achado da revisão, Important 1)', async ({
+  page,
+}) => {
+  const ENTRADA_EXISTENTE = {
+    id: 'seed-entrada',
+    tipo: 'entrada',
+    efetivada: true,
+    valor: 1200,
+    descricao: 'Consultoria prestada',
+    data: '2026-08-08',
+    categoria_id: CATEGORIA_RECEITA.id,
+    conta_id: CONTA.id,
+    espaco_id: 'usuario-mock',
+    setor_id: null,
+    origem: 'manual',
+    origem_metadata: null,
+    boleto_url: null,
+    criado_por: null,
+    criado_em: '',
+    atualizado_em: '',
+  };
+
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await mockarDependenciasDeLancamentos(page);
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([ENTRADA_EXISTENTE]),
+    });
+  });
+
+  await page.goto('/__preview/empresa-lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  await expect(page.getByText('Consultoria prestada')).toBeVisible(); // âncora positiva
+
+  await page.getByRole('button', { name: /Editar gasto Consultoria prestada/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  // O seletor "+ Entrada / − Saída" fica ESCONDIDO em edição (mesma
+  // fronteira do checkbox `pendente`) — o título continua genérico.
+  await expect(dialog.getByRole('heading', { name: 'Editar gasto' })).toBeVisible();
+
+  // Achado da revisão (Important 1, `AddGastoDialog.tsx`): sem sincronizar
+  // `tipo` no efeito de edição, `categoriasDoTipo` continuava filtrando só
+  // DESPESA (o `tipo` local nunca saía do default 'saida'), e a categoria
+  // de RECEITA já preenchida (`categoria_id`) não estava entre as opções —
+  // o botão caía no placeholder "Selecione…", como se o registro tivesse
+  // perdido a categoria.
+  const botaoCategoria = dialog.getByRole('button', { name: /^Categoria\b/i });
+  await expect(botaoCategoria).toContainText('Vendas');
+  await expect(botaoCategoria).not.toContainText('Selecione');
 });
 
 test('sem tocar no seletor, o lançamento continua sendo criado como saída — comportamento de sempre', async ({

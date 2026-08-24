@@ -97,11 +97,16 @@ export type GastosData = {
   contas: Conta[];
   orcamentos: Orcamento[];
   transacoes: Transacao[];
-  /** Cria uma saída no Supabase (otimista via React Query). */
+  /**
+   * Cria uma transação no Supabase (otimista via React Query). Sem
+   * `input.tipo` (nenhum caminho do app pessoal manda), grava saída — o
+   * comportamento de sempre. Task 17: com `input.tipo`, grava o tipo
+   * escolhido (só a `LancamentosPage` chega a mandar).
+   */
   adicionarGasto: (input: NovoGastoInput) => void;
-  /** Atualiza uma saída existente (otimista via React Query). */
+  /** Atualiza uma transação existente, sem mudar o tipo dela (otimista via React Query). */
   editarGasto: (id: string, input: NovoGastoInput) => void;
-  /** Remove uma saída (otimista via React Query). */
+  /** Remove uma transação (otimista via React Query). */
   removerGasto: (id: string) => void;
   /** Cria um orçamento por categoria/mês (otimista via React Query). */
   criarOrcamento: (input: NovoOrcamentoInput) => void;

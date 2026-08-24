@@ -155,6 +155,14 @@ export function AddGastoDialog({
       setCategoriaId(registroEmEdicao.categoria_id ?? '');
       setContaId(registroEmEdicao.conta_id);
       setData(registroEmEdicao.data);
+      // Achado da revisão da Task 17 (Important 1): sem isto, `tipo` ficava
+      // preso em 'saida' ao abrir uma ENTRADA pra edição — `categoriasDoTipo`
+      // (abaixo) filtrava só despesa, e a categoria de receita já preenchida
+      // sumia do seletor (Categoria aparecia vazia, como se o registro
+      // tivesse perdido a categoria). O seletor continua ESCONDIDO em edição
+      // (`!editando`, mais abaixo) — isto só corrige o valor interno que
+      // `categoriasDoTipo` consulta, não reabre o seletor.
+      setTipo(registroEmEdicao.tipo);
       setErros({});
     } else {
       reset();
@@ -194,14 +202,20 @@ export function AddGastoDialog({
       data,
       // `pendente` só entra no payload quando o checkbox pode aparecer —
       // omitido (não `false`) fora da Lançamentos, prova em
-      // add-gasto-dialog.spec.ts com `'pendente' in corpo`.
+      // checkbox-pendente.spec.ts (tests/visual-empresa/) com
+      // `'pendente' in corpo`.
       ...(permitirPendente ? { pendente } : {}),
-      // `tipo` só entra no payload quando o seletor pode aparecer — mesmo
-      // idioma de `pendente` acima. Omitido (não `'saida'`) fora da
-      // Lançamentos: `adicionarGasto` já assume `'saida'` quando o campo
-      // falta, então mandar o valor aqui seria redundante e um lugar a mais
-      // pra divergir.
-      ...(permitirEscolherTipo ? { tipo } : {}),
+      // `tipo` só entra no payload quando o seletor pode aparecer E fora do
+      // modo edição — mesmo idioma de `pendente` acima, mas com o `&&
+      // !editando` extra (achado da revisão da Task 17, Minor 3): hoje
+      // `editarGasto` (`useGastosData.ts`) não repassa `tipo` no
+      // `alteracoes`, então o campo aqui é inerte em edição — mas sem o
+      // gate, no dia em que alguém acrescentar `tipo` ao `alteracoes`, toda
+      // edição de uma entrada a converteria silenciosamente em saída (o
+      // seletor fica escondido em edição, então `tipo` sempre valeria
+      // 'saida' ali). Omitido (não `'saida'`) fora da Lançamentos:
+      // `adicionarGasto` já assume `'saida'` quando o campo falta.
+      ...(permitirEscolherTipo && !editando ? { tipo } : {}),
     });
     reset();
   }
