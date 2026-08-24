@@ -30,7 +30,7 @@
 --
 -- 🔴 INTERACAO DELIBERADA com a UNIQUE NULLS NOT DISTINCT do Bloco B: se o
 -- setor apagado tinha um orcamento para (categoria, mes) e JA EXISTE um
--- orcamento "empresa inteira" (`setor_id` nulo) para a MESMA categoria/mes,
+-- orcamento "sem centro definido" (`setor_id` nulo) para a MESMA categoria/mes,
 -- o `SET NULL` faria as duas linhas colidirem -- e a UNIQUE aborta o DELETE
 -- inteiro com `23505`. DECISAO: aceitar esse comportamento tipo `restrict`,
 -- em vez de trocar para `on delete cascade` (que apagaria dado de
@@ -47,9 +47,12 @@
 -- (a tabela nunca teve `criado_por`). Os dois casos de nulo:
 --   1. espaco PESSOAL -- setor nao existe nesse mundo; a coluna fica nula
 --      por desenho, como em `transacoes`.
---   2. orcamento "da empresa inteira", ESCOLHIDO deliberadamente por quem
+--   2. orcamento "sem centro definido", ESCOLHIDO deliberadamente por quem
 --      tem escopo `tudo` -- o proprio ponto do microprocesso 2.6 (orcamento
---      que nao pertence a nenhum setor especifico). Diferente do caso 2 de
+--      que nao pertence a nenhum setor especifico). NAO e "empresa inteira":
+--      o realizado (`OrcadoXRealizado`) soma so as transacoes do MESMO
+--      `setor_id`, nulo incluso -- nunca o total da empresa (divida 18,
+--      Task 19). Diferente do caso 2 de
 --      `transacoes` (autor sem setor, tipicamente o dono): la o nulo e um
 --      ACIDENTE de cadastro; aqui e uma ESCOLHA de negocio.
 -- O terceiro caso do cabecalho da 0031 (empresa que ainda nao criou nenhum
@@ -108,7 +111,7 @@
 -- `(espaco_id, categoria_id, mes_referencia, setor_id)`.
 --
 -- ⚠️ O NULO NUMA UNIQUE COMUM NAO COLIDE COM ELE MESMO -- Postgres trata
--- `NULL <> NULL`, entao duas linhas "empresa inteira" (`setor_id` nulo) para
+-- `NULL <> NULL`, entao duas linhas "sem centro definido" (`setor_id` nulo) para
 -- a mesma categoria/mes NAO seriam barradas por uma UNIQUE comum, reabrindo
 -- exatamente a duplicata que a constraint existe para impedir.
 -- DECISAO: `UNIQUE NULLS NOT DISTINCT`, disponivel desde PG15 -- producao
@@ -127,8 +130,8 @@
 alter table public.orcamentos add column if not exists setor_id uuid;
 
 comment on column public.orcamentos.setor_id is
-  'Centro de custo do orcamento (microprocesso 2.1). Nulo = orcamento da '
-  'empresa inteira (escolha deliberada, microprocesso 2.6) ou espaco '
+  'Centro de custo do orcamento (microprocesso 2.1). Nulo = orcamento sem '
+  'centro definido (escolha deliberada, microprocesso 2.6) ou espaco '
   'pessoal -- ver o cabecalho desta migration para os dois casos.';
 
 do $$ begin

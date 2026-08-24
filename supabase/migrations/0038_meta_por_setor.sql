@@ -35,7 +35,7 @@
 -- Igual a `orcamentos` (e diferente de `transacoes`, onde o nulo vem de
 -- GATILHO): quem cria a meta escolhe o setor DIRETAMENTE, sem autor/gatilho.
 -- Os dois casos de nulo: (1) espaco PESSOAL, onde setor nao existe; (2) meta
--- "da empresa inteira", escolha deliberada de quem tem escopo `tudo`. O
+-- "sem centro definido", escolha deliberada de quem tem escopo `tudo`. O
 -- terceiro caso (empresa que ainda nao criou setor nenhum) usa o MESMO
 -- mecanismo que `orcamentos`/`transacoes`: `espacos_sem_setor()` libera o
 -- nulo estrutural na LEITURA para todo membro; na ESCRITA precisa de guarda
@@ -95,8 +95,8 @@
 alter table public.metas add column if not exists setor_id uuid;
 
 comment on column public.metas.setor_id is
-  'Centro de custo da meta (microprocesso 1.2). Nulo = meta da empresa '
-  'inteira (escolha deliberada) ou espaco pessoal -- ver o cabecalho desta '
+  'Centro de custo da meta (microprocesso 1.2). Nulo = meta sem centro '
+  'definido (escolha deliberada) ou espaco pessoal -- ver o cabecalho desta '
   'migration para os dois casos.';
 
 do $$ begin
