@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { GlassCard } from '../../../components/ui';
-import { hojeLocalISO } from '../../../lib/format';
 import { useMesAtivo } from '../mesAtivoContexto';
-import type { Transacao } from '../../../types';
 import { useGastosData } from '../../gastos/useGastosData';
-import { AddGastoDialog } from '../../gastos/components/AddGastoDialog';
+import type { NovoGastoInput } from '../../gastos/useGastosData';
 import { FiltrosGastos } from '../../gastos/components/FiltrosGastos';
 import type { Periodo } from '../../gastos/components/FiltrosGastos';
 import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
@@ -82,12 +80,24 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
  * false })`) e só desenha o que já veio filtrado. `PendenciasPage` não passa
  * essa prop e continua buscando sozinha, comportamento inalterado.
  *
- * A CRIAÇÃO também mudou nesta task: o botão "Novo lançamento" e o
- * `AddGastoDialog` em modo criação saíram — `LinhaRapidaLancamento.tsx` (a
- * linha "de digitação corrida" acima da lista) é quem cria agora, direto por
- * `adicionarGasto`. `AddGastoDialog` continua montado só para EDIÇÃO
- * (`emEdicao`); a Task 3 remove esse uso também, trocando por edição inline
- * na própria `ListaDeLancamentos`.
+ * A CRIAÇÃO mudou na Task 2: o botão "Novo lançamento" e o `AddGastoDialog`
+ * em modo criação saíram — `LinhaRapidaLancamento.tsx` (a linha "de
+ * digitação corrida" acima da lista) é quem cria agora, direto por
+ * `adicionarGasto`.
+ *
+ * **Task 3 (spec §5): a EDIÇÃO também deixou de ser modal.** `AddGastoDialog`
+ * saiu de vez desta página — `ListaDeLancamentos` ganhou `edicaoInline`
+ * (opt-in, `PendenciasPage` não passa e continua sem edição nesta fase) e
+ * cada linha edita descrição/valor/data/categoria direto na tela via
+ * `CelulaEditavel`. `aoEditar` abaixo recebe só o campo que o usuário tocou
+ * (`Partial<NovoGastoInput>`) — mas `editarGasto` (`useGastosData.ts:205`)
+ * é uma função COMPARTILHADA com o app pessoal que manda os 5 campos-base
+ * (conta/categoria/valor/descrição/data) juntos, sem jeito de omitir um só.
+ * Reenviar os outros 4 com o valor ATUAL da transação (idempotente — mesmo
+ * valor volta pelo fio) é o mesmo padrão já usado por `tipo`/`efetivada`
+ * (Fase 3 Task 10) e aprovado pelo controlador para esta task: não é uma
+ * omissão de PATCH parcial (o hook não suporta isso hoje para estes 5
+ * campos), é um resend idempotente do que não mudou.
  *
  * Escopo de dados: SAÍDAS e ENTRADAS (Task 17; era só saídas antes) do MÊS
  * CORRENTE (`periodoDoMesCorrente`, `lib/format.ts`, extraído na Task 6 e já
@@ -119,7 +129,6 @@ export function LancamentosPage() {
 
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
-  const [emEdicao, setEmEdicao] = useState<Transacao | null>(null);
 
   // `?novo=1` — contrato de interface com a paleta de comandos (Task 11,
   // `PaletaComandos.tsx`): "Novo lançamento" navega para cá com o parâmetro.
@@ -165,8 +174,28 @@ export function LancamentosPage() {
     });
   }, [doMes, periodo, categoriaSelecionada]);
 
-  function fecharDialogo() {
-    setEmEdicao(null);
+  /**
+   * Task 3: monta o `NovoGastoInput` completo a partir do estado ATUAL da
+   * transação (`listaFiltrada`, os mesmos itens desenhados na tela),
+   * sobrescrevendo só o(s) campo(s) que o usuário editou nesta célula — ver
+   * o docblock do arquivo para o porquê (reenvio idempotente, não omissão,
+   * dos 5 campos-base). `tipo`/`pendente` de propósito NÃO entram aqui: a
+   * edição inline não oferece controle para eles (só descrição/valor/data/
+   * categoria), e `editarGasto` só os manda no PATCH quando o input os
+   * inclui — omiti-los preserva o `tipo`/`efetivada` atuais no servidor sem
+   * tocar no mecanismo condicional da Fase 3 Task 10.
+   */
+  function editarCampo(id: string, campos: Partial<NovoGastoInput>) {
+    const atual = listaFiltrada.find((t) => t.id === id);
+    if (!atual) return;
+    editarGasto(id, {
+      conta_id: atual.conta_id,
+      categoria_id: atual.categoria_id ?? '',
+      valor: atual.valor,
+      descricao: atual.descricao,
+      data: atual.data,
+      ...campos,
+    });
   }
 
   return (
@@ -237,32 +266,11 @@ export function LancamentosPage() {
               vazio='Nenhum lançamento neste período. Use a linha acima para registrar o primeiro.'
               idDoTotal="total-lancamentos"
               itensPreCarregados={listaFiltrada}
-              acao={{ rotulo: 'Editar', aoClicar: setEmEdicao }}
+              edicaoInline={{ aoEditar: editarCampo }}
             />
           </div>
         </>
       )}
-
-      {/* Task 2: só EDIÇÃO passa por aqui agora — a criação virou
-          `LinhaRapidaLancamento` acima. `dataPadrao` nunca chega a valer
-          nada em edição (o efeito de sincronização do diálogo pré-preenche
-          a partir de `registroEmEdicao`); continua exigida pela prop porque
-          o componente é compartilhado com o app pessoal (Task 3 remove este
-          uso de vez, trocando por edição inline). */}
-      <AddGastoDialog
-        open={emEdicao !== null}
-        onClose={fecharDialogo}
-        registroEmEdicao={emEdicao}
-        permitirPendente
-        permitirEscolherTipo
-        onSalvar={(input) => {
-          if (emEdicao) editarGasto(emEdicao.id, input);
-          fecharDialogo();
-        }}
-        categorias={categorias}
-        contas={contas}
-        dataPadrao={hojeLocalISO()}
-      />
     </div>
   );
 }

@@ -271,7 +271,27 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   await expect(linhaAgenda).toHaveAttribute('href', '/empresa/pendencias?aba=receber');
 });
 
-test('editar uma entrada existente mantém a categoria de receita — não some do formulário (achado da revisão, Important 1)', async ({
+/**
+ * APOSENTADO na Task 3 (Onda A "planilha viva", spec §5, mesmo dia 24/08 —
+ * `.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`): esta suíte
+ * documentava a "ordem do dono 24/08" que trouxe o seletor "+ Entrada/−
+ * Saída" e o checkbox `pendente` de VOLTA para dentro do `AddGastoDialog` em
+ * modo edição. A Task 3, no MESMO dia, supersede essa decisão — o modal de
+ * edição sai de `LancamentosPage.tsx` por completo (é o título da task: "o
+ * modal morre na porta empresa"), substituído por edição inline
+ * (`CelulaEditavel`/`ListaDeLancamentos.tsx`) que cobre só
+ * descrição/valor/data/categoria — NÃO tipo nem pendência.
+ *
+ * Isto é uma REGRESSÃO DE CAPACIDADE real, não um detalhe de implementação:
+ * hoje não existe NENHUM caminho de UI em `LancamentosPage` para trocar o
+ * tipo (entrada/saída) ou a pendência de um lançamento já existente — só na
+ * criação (`LinhaRapidaLancamento`). `editarGasto` continua aceitando
+ * `tipo`/`pendente` no input (`useGastosData.ts:205`, mecanismo intacto),
+ * só falta quem os monte. Ver o relatório da Task 3 — flag para o dono
+ * decidir se isso é aceitável por agora ou se vira uma task de acompanhamento
+ * (ex.: os dois controles ganham uma célula inline também).
+ */
+test.skip('APOSENTADO (Task 3): editar uma entrada existente mantém a categoria de receita — não some do formulário (achado da revisão, Important 1)', async ({
   page,
 }) => {
   const ENTRADA_EXISTENTE = {
@@ -370,12 +390,14 @@ test('sem tocar no toggle, o lançamento continua sendo criado como saída — c
   expect(corpoEnviado).toMatchObject({ tipo: 'saida', descricao: 'Papelaria', efetivada: true });
 });
 
-// Ordem do dono (24/08, spec Empresa 3 §6.3) reverte a decisão das Tasks
-// 15/17: editar um lançamento agora permite trocar TIPO e PENDÊNCIA — os
-// guards `!editando` do seletor "+ Entrada / − Saída" e do checkbox
-// `pendente` (`AddGastoDialog.tsx`) saem. Prova por MUTAÇÃO: o corpo do
-// PATCH tem de carregar `tipo` e `efetivada`, não só "os controles apareceram".
-test('editar tipo e pendente de um lançamento existente grava tipo:\'entrada\' e efetivada:false no PATCH (ordem do dono 24/08)', async ({
+// APOSENTADO na Task 3 (ver o docblock acima do outro teste aposentado nesta
+// suíte, "editar uma entrada existente…" — mesmo motivo: o modal de edição
+// que este teste clicava (`Editar` → `AddGastoDialog`) saiu de
+// `LancamentosPage.tsx` por completo. `editarGasto` continua sabendo mandar
+// `tipo`/`efetivada` no PATCH quando o input os inclui (mecanismo intacto,
+// coberto por outros testes) — só não existe mais UI em Lançamentos que
+// preencha esse input a partir de um registro já existente.
+test.skip('APOSENTADO (Task 3): editar tipo e pendente de um lançamento existente grava tipo:\'entrada\' e efetivada:false no PATCH (ordem do dono 24/08)', async ({
   page,
 }) => {
   let corpoPatch: unknown = null;

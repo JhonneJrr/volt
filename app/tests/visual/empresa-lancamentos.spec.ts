@@ -134,15 +134,14 @@ test('a linha rápida grava uma saída da empresa, com origem manual (13.1)', as
   });
 });
 
-// Editar continua usando o MESMO `AddGastoDialog`, agora SÓ em modo edição
-// (Task 2 tirou o modo criação dele — a Task 3 troca isto por edição inline
-// dentro de `ListaDeLancamentos`). O gatilho mudou: a lista agora é
-// `ListaDeLancamentos` (Task 2, ruling do controlador), cujo botão de ação
-// por linha não carrega a descrição no nome acessível (`acao.rotulo`
-// genérico, "Editar") — por isso o teste acha o item pela DESCRIÇÃO primeiro
-// (`getByRole('listitem').filter`), não pelo nome do botão. Prova por
-// mutação: o PATCH tem de mirar a linha CERTA (achado recorrente nesta fase,
-// ver `empresa-vistas.spec.ts`, "a linha certa, não qualquer uma").
+// Task 3 (spec §5, "o modal morre na porta empresa"): o botão "Editar" +
+// `AddGastoDialog` saíram de `LancamentosPage.tsx` por completo — a edição
+// agora é INLINE, direto na linha (`CelulaEditavel`, `ListaDeLancamentos.tsx`
+// com a prop `edicaoInline`). Este teste (que já existia antes da Task 3,
+// contra o caminho do modal) foi reescrito para o novo caminho — mesma
+// garantia, PATCH mira a linha CERTA (achado recorrente nesta fase, ver
+// `empresa-vistas.spec.ts`, "a linha certa, não qualquer uma"), só que agora
+// clicando a célula de descrição em vez de abrir um diálogo.
 test('editar um lançamento existente manda PATCH para a linha certa (13.1)', async ({ page }) => {
   let idPatch = '';
   let corpoPatch: unknown = null;
@@ -155,14 +154,13 @@ test('editar um lançamento existente manda PATCH para a linha certa (13.1)', as
 
   await expect(page.getByText('Papelaria')).toBeVisible(); // âncora positiva
 
-  const itemPapelaria = page.getByRole('listitem').filter({ hasText: 'Papelaria' });
-  await itemPapelaria.getByRole('button', { name: 'Editar' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel(/descri/i)).toHaveValue('Papelaria');
+  const rotulo = 'Descrição de Papelaria';
+  await page.getByRole('button', { name: rotulo }).click();
+  const campo = page.getByLabel(rotulo);
+  await expect(campo).toHaveValue('Papelaria');
 
-  await dialog.getByLabel(/descri/i).fill('Papelaria e material de escritório');
-  await dialog.getByRole('button', { name: 'Salvar alterações' }).click();
+  await campo.fill('Papelaria e material de escritório');
+  await campo.press('Enter');
 
   await expect.poll(() => corpoPatch).not.toBeNull();
   expect(idPatch).toBe('eq.t1'); // a linha CERTA, não qualquer uma (PostgREST: id=eq.<id>)

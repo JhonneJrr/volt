@@ -1,10 +1,12 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
 import { agruparPorDia } from '../../gastos/components/ListaGastos';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import type { FiltroTransacoes } from '../../../lib/services';
 import type { Categoria, OrigemTransacao, Transacao } from '../../../types';
+import type { NovoGastoInput } from '../../gastos/useGastosData';
+import { CelulaEditavel } from './CelulaEditavel';
 
 const ORIGEM_LABEL: Record<Exclude<OrigemTransacao, 'manual'>, string> = {
   notificacao: 'Automático',
@@ -38,6 +40,85 @@ export interface ListaDeLancamentosProps {
    * comportamento para ela.
    */
   itensPreCarregados?: Transacao[];
+  /**
+   * Task 3 (Volt Empresa, spec §5): quando presente, descrição/valor/data de
+   * cada linha viram `CelulaEditavel` (clique → `<input>`) e a categoria vira
+   * um `<select>` inline no clique — a lista deixa de precisar de um modal
+   * para editar. `aoEditar` recebe só os campos que o USUÁRIO tocou; quem
+   * monta o `NovoGastoInput` completo (os 5 campos-base, reenviando
+   * idempotente o que não mudou) é o consumidor — aqui a lista não conhece
+   * o estado atual de conta/tipo/pendência da transação, só o que está na
+   * tela. Opt-in: ausente (Pendências, todo consumidor de hoje) não muda
+   * NENHUM hunk de render — mesma regra de `itensPreCarregados` acima.
+   */
+  edicaoInline?: {
+    aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void;
+  };
+}
+
+/**
+ * Select de categoria que só aparece ao clicar — mesmo espírito de
+ * `CelulaEditavel`, mas com opções fixas (não cabe no formato
+ * texto/dinheiro/data dela), então fica local a este arquivo em vez de
+ * genérico.
+ */
+function SeletorCategoriaInline({
+  categoriaAtual,
+  categoriaId,
+  categorias,
+  rotulo,
+  aoEditar,
+}: {
+  categoriaAtual: Categoria | undefined;
+  categoriaId: string | null;
+  categorias: Categoria[];
+  rotulo: string;
+  aoEditar: (novoId: string) => void;
+}) {
+  const [editando, setEditando] = useState(false);
+  const selectRef = useRef<HTMLSelectElement>(null);
+
+  useEffect(() => {
+    if (editando) selectRef.current?.focus();
+  }, [editando]);
+
+  if (editando) {
+    return (
+      <select
+        ref={selectRef}
+        aria-label={rotulo}
+        defaultValue={categoriaId ?? ''}
+        onChange={(e) => {
+          const novo = e.target.value;
+          setEditando(false);
+          if (novo !== (categoriaId ?? '')) aoEditar(novo);
+        }}
+        onBlur={() => setEditando(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setEditando(false);
+        }}
+        className="h-11 w-full min-w-0 rounded-control border border-accent bg-surface px-2 text-xs text-text-primary outline-none focus:ring-2 focus:ring-accent/40"
+      >
+        <option value="">Sem categoria</option>
+        {categorias.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.nome}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={rotulo}
+      onClick={() => setEditando(true)}
+      className="flex h-11 w-full min-w-0 items-center truncate rounded-control px-1 text-left text-xs text-text-muted hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+    >
+      {categoriaAtual?.nome ?? 'Sem categoria'}
+    </button>
+  );
 }
 
 /**
@@ -58,6 +139,7 @@ export function ListaDeLancamentos({
   idDoTotal,
   acao,
   itensPreCarregados,
+  edicaoInline,
 }: ListaDeLancamentosProps) {
   const buscaPropriaHabilitada = itensPreCarregados === undefined;
   const {
@@ -133,17 +215,67 @@ export function ListaDeLancamentos({
                       <Icone nome={categoria?.icone ?? 'tag'} size={18} style={{ color: cor }} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-text-primary">
-                        {t.descricao || 'Sem descrição'}
-                      </p>
-                      <p className="truncate text-xs text-text-muted">{categoria?.nome ?? 'Sem categoria'}</p>
+                      {edicaoInline ? (
+                        <CelulaEditavel
+                          valor={t.descricao}
+                          formato="texto"
+                          rotulo={`Descrição de ${t.descricao || 'lançamento'}`}
+                          aoGravar={(novo) => edicaoInline.aoEditar(t.id, { descricao: novo })}
+                        />
+                      ) : (
+                        <p className="truncate text-sm font-medium text-text-primary">
+                          {t.descricao || 'Sem descrição'}
+                        </p>
+                      )}
+                      {edicaoInline ? (
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            <SeletorCategoriaInline
+                              categoriaAtual={categoria}
+                              categoriaId={t.categoria_id}
+                              categorias={categorias ?? []}
+                              rotulo={`Categoria de ${t.descricao || 'lançamento'}`}
+                              aoEditar={(novoId) => edicaoInline.aoEditar(t.id, { categoria_id: novoId })}
+                            />
+                          </div>
+                          <div className="w-28 shrink-0">
+                            <CelulaEditavel
+                              valor={t.data}
+                              formato="data"
+                              rotulo={`Data de ${t.descricao || 'lançamento'}`}
+                              aoGravar={(novo) => edicaoInline.aoEditar(t.id, { data: novo })}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="truncate text-xs text-text-muted">{categoria?.nome ?? 'Sem categoria'}</p>
+                      )}
                     </div>
                     <div className="flex flex-col items-end gap-1">
-                      <span
-                        className={cn('num font-dado text-sm font-semibold', ehEntrada ? 'text-positive' : 'text-negative')}
-                      >
-                        {ehEntrada ? '+' : '−'} {formatBRL(t.valor)}
-                      </span>
+                      {edicaoInline ? (
+                        <span
+                          className={cn(
+                            'num font-dado flex items-center gap-1 text-sm font-semibold',
+                            ehEntrada ? 'text-positive' : 'text-negative',
+                          )}
+                        >
+                          <span aria-hidden>{ehEntrada ? '+' : '−'}</span>{' '}
+                          <span className="w-24">
+                            <CelulaEditavel
+                              valor={String(t.valor)}
+                              formato="dinheiro"
+                              rotulo={`Valor de ${t.descricao || 'lançamento'}`}
+                              aoGravar={(novo) => edicaoInline.aoEditar(t.id, { valor: Number(novo) })}
+                            />
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          className={cn('num font-dado text-sm font-semibold', ehEntrada ? 'text-positive' : 'text-negative')}
+                        >
+                          {ehEntrada ? '+' : '−'} {formatBRL(t.valor)}
+                        </span>
+                      )}
                       {t.origem !== 'manual' ? (
                         <Badge variant="neutral" className="py-0.5">
                           {ORIGEM_LABEL[t.origem]}
