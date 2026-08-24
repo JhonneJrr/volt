@@ -11,6 +11,13 @@ export interface FiltroTransacoes {
   efetivada?: boolean;
   /** `null` filtra por setor NULO (`is`), não por igualdade. Ausente = não filtra. */
   setorId?: UUID | null;
+  /**
+   * Ordem do `.order('data', ...)` em `services/transacoes.ts` (Task 3).
+   * Ausente = `'desc'` — preserva o comportamento de sempre (Pessoal e as
+   * demais telas de empresa). Pendências pede `'asc'` (o vencimento mais
+   * próximo primeiro).
+   */
+  ordem?: 'asc' | 'desc';
 }
 
 /** O mínimo do construtor de consulta que o filtro usa — permite provar sem banco. */

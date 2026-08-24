@@ -9,10 +9,14 @@ const ORIGEM_LABEL: Record<Exclude<OrigemTransacao, 'manual'>, string> = {
   banco: 'Banco',
 };
 
-type Grupo = { data: string; itens: Transacao[]; total: number };
+export type Grupo = { data: string; itens: Transacao[]; total: number };
 
-/** Agrupa as transações (já ordenadas desc.) por dia, preservando a ordem. */
-function agruparPorDia(transacoes: Transacao[]): Grupo[] {
+/**
+ * Agrupa as transações (já ordenadas — desc. aqui em Gastos, asc. em
+ * Pendências, Task 3) por dia, preservando a ordem de entrada. Exportada
+ * (Task 3) para `ListaDeLancamentos.tsx` reaproveitar em vez de duplicar.
+ */
+export function agruparPorDia(transacoes: Transacao[]): Grupo[] {
   const grupos: Grupo[] = [];
   const indicePorData = new Map<string, number>();
   for (const t of transacoes) {

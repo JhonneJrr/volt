@@ -6,13 +6,19 @@ export type { FiltroTransacoes };
 
 const TABELA = 'transacoes';
 
-/** `espacoId` obrigatório: ver o comentário em `services/contas.ts` (0024). */
+/**
+ * `espacoId` obrigatório: ver o comentário em `services/contas.ts` (0024).
+ * `filtro.ordem` (Task 3) — `undefined` cai em `=== 'asc'` → `false`, ou
+ * seja, `ascending: false` (desc) é o default, byte a byte igual ao que este
+ * serviço sempre fez. `Pendências` (asc, "o que vence primeiro no topo") é o
+ * único chamador que passa `'asc'` hoje.
+ */
 export async function listarTransacoes(espacoId: UUID, filtro: FiltroTransacoes = {}): Promise<Transacao[]> {
   const base = supabase
     .from(TABELA)
     .select('*')
     .eq('espaco_id', espacoId)
-    .order('data', { ascending: false });
+    .order('data', { ascending: filtro.ordem === 'asc' });
 
   const { data, error } = await aplicarFiltroTransacoes(base, filtro);
   if (error) throw error;
