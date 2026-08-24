@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button, GlassCard, cn } from '../../../components/ui';
 import { formatBRL } from '../../../lib/format';
-import { agregarPorCategoria, nomeDaCategoria, nomeDoCentro } from '../../../lib/agregacao';
+import { agregarOrcadoPorCentro, nomeDoCentro } from '../../../lib/agregacao';
 import { useCriarOrcamento, useOrcamentos, useSetores } from '../../../lib/hooks';
 import type { Categoria, Transacao, UUID } from '../../../types';
 import { AddOrcamentoDialog } from '../../gastos/components/AddOrcamentoDialog';
@@ -18,10 +18,10 @@ import type { OrcamentoFormValue } from '../../gastos/components/AddOrcamentoDia
  * decisão em 23/08 — o mapa de processos confirma que `2.6` não pertence ao
  * `2.3`. Este componente não mudou de comportamento, só de quem o renderiza.
  *
- * Cada LINHA é um orçamento (categoria + setor + mês, migration 0037). O
- * realizado da linha filtra as transações do período PELO MESMO setor e
- * reusa `agregarPorCategoria` (Task 5) para achar a despesa daquela
- * categoria — a mesma função que a DRE usa, só que sobre uma fatia menor.
+ * Cada BLOCO é um centro de custo (setor + mês, migration 0037): a soma
+ * orçado × realizado, filtrada pelas transações do MESMO setor, vive em
+ * `agregarOrcadoPorCentro` (`lib/agregacao.ts`, extraída daqui na Task 5 —
+ * move puro, mesmo cálculo).
  */
 export function OrcadoXRealizado({
   espacoId,
@@ -69,56 +69,20 @@ export function OrcadoXRealizado({
   // resolverem sem erro (achado Important 2 da revisão).
   const botaoDesabilitado = isPending || isError || categoriasPending || categoriasError;
 
-  const linhas = useMemo(() => {
-    const orcamentos = orcamentosQuery.data ?? [];
-    const brutas = orcamentos.map((orc) => {
-      // Só as transações do MESMO centro de custo do orçamento — sem isto, o
-      // gasto de um setor vazaria para o comparativo de outro.
-      const doCentro = itens.filter((t) => t.setor_id === orc.setor_id);
-      const agregado = agregarPorCategoria(doCentro).find((l) => l.categoriaId === orc.categoria_id);
-      return {
-        id: orc.id,
-        setorId: orc.setor_id,
-        categoriaId: orc.categoria_id,
-        orcado: orc.limite,
-        realizado: agregado?.despesa ?? 0,
-      };
-    });
-    return brutas.sort((a, b) => {
-      const centroA = nomeDoCentro(a.setorId, setoresQuery.data, setoresQuery.isPending);
-      const centroB = nomeDoCentro(b.setorId, setoresQuery.data, setoresQuery.isPending);
-      if (centroA !== centroB) return centroA.localeCompare(centroB, 'pt-BR');
-      return nomeDaCategoria(a.categoriaId, categorias, categoriasPending).localeCompare(
-        nomeDaCategoria(b.categoriaId, categorias, categoriasPending),
-        'pt-BR',
-      );
-    });
-  }, [orcamentosQuery.data, itens, setoresQuery.data, setoresQuery.isPending, categorias, categoriasPending]);
-
-  // Apresentação em barras-bala (Task 9): o protótipo mostra UM bloco por
-  // CENTRO DE CUSTO, não por linha categoria+centro — puramente uma
-  // reagrupagem/soma do que `linhas` (acima) já calculou linha a linha, sem
-  // tocar em `itens`/`agregarPorCategoria`/no filtro por `setor_id` (Task 19,
-  // não mexer). Soma em CENTAVOS INTEIROS pelo mesmo motivo do comentário
-  // logo abaixo, no `.map` das linhas — evita que um centro com duas
-  // categorias "empatadas" perca a comparação por erro de ponto flutuante.
+  // Apresentação em barras-bala (Task 9): UM bloco por CENTRO DE CUSTO. A
+  // soma em si (Task 19, protegida — "a soma não pode mudar", decisão do
+  // dono) vive em `agregarOrcadoPorCentro` (`lib/agregacao.ts`), extraída
+  // deste componente na Task 5 (Painel-hub) como um MOVE puro — mesmo
+  // cálculo linha a linha, em CENTAVOS INTEIROS, só de endereço novo — para
+  // `OrcadoCompacto` reusar sem duplicar a lógica.
   const centros = useMemo(() => {
-    const mapa = new Map<UUID | null, { orcadoCent: number; realizadoCent: number }>();
-    for (const l of linhas) {
-      const atual = mapa.get(l.setorId) ?? { orcadoCent: 0, realizadoCent: 0 };
-      atual.orcadoCent += Math.round(l.orcado * 100);
-      atual.realizadoCent += Math.round(l.realizado * 100);
-      mapa.set(l.setorId, atual);
-    }
-    return [...mapa.entries()]
-      .map(([setorId, v]) => ({ setorId, ...v }))
-      .sort((a, b) =>
-        nomeDoCentro(a.setorId, setoresQuery.data, setoresQuery.isPending).localeCompare(
-          nomeDoCentro(b.setorId, setoresQuery.data, setoresQuery.isPending),
-          'pt-BR',
-        ),
-      );
-  }, [linhas, setoresQuery.data, setoresQuery.isPending]);
+    return agregarOrcadoPorCentro(orcamentosQuery.data ?? [], itens).sort((a, b) =>
+      nomeDoCentro(a.setorId, setoresQuery.data, setoresQuery.isPending).localeCompare(
+        nomeDoCentro(b.setorId, setoresQuery.data, setoresQuery.isPending),
+        'pt-BR',
+      ),
+    );
+  }, [orcamentosQuery.data, itens, setoresQuery.data, setoresQuery.isPending]);
 
   const centrosDentroDoOrcado = centros.filter((c) => c.realizadoCent <= c.orcadoCent).length;
 
@@ -168,7 +132,7 @@ export function OrcadoXRealizado({
         <div className="h-24 animate-pulse" role="status" aria-live="polite">
           <span className="sr-only">Carregando o orçamento por centro de custo…</span>
         </div>
-      ) : linhas.length === 0 ? (
+      ) : centros.length === 0 ? (
         <p className="p-5 text-sm text-text-secondary">Nenhum orçamento definido para {mesLabel}.</p>
       ) : (
         <div className="p-5">

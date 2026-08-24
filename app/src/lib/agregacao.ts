@@ -91,6 +91,50 @@ export function nomeDoCentro(
   return setores?.find((s) => s.id === setorId)?.nome ?? 'Centro removido';
 }
 
+/**
+ * Uma linha ORÇADO × REALIZADO por CENTRO DE CUSTO, já em CENTAVOS
+ * INTEIROS — ver o `⚠️` grande em `OrcadoXRealizado.tsx` (Task 19, dívida
+ * 18): soma só as transações do MESMO `setor_id` do orçamento (nulo
+ * incluso), nunca o total da empresa.
+ */
+export interface CentroOrcado {
+  setorId: UUID | null;
+  orcadoCent: number;
+  realizadoCent: number;
+}
+
+/**
+ * Agrega ORÇAMENTOS (categoria + centro de custo + mês) contra as transações
+ * do mesmo período, por CENTRO DE CUSTO — a soma que alimenta os blocos
+ * "orçado × realizado" do comparativo (`OrcadoXRealizado`, Task 9/19,
+ * decisão do dono: "a soma não pode mudar", não tocar) e o resumo compacto
+ * do Painel-hub (`OrcadoCompacto`, Task 5).
+ *
+ * Função pura extraída de DENTRO de `OrcadoXRealizado` (Task 5, Onda B) —
+ * MOVE puro: mesmo cálculo linha a linha (`agregarPorCategoria` filtrado
+ * pelo `setor_id` do orçamento, somado em centavos inteiros), só mudou de
+ * endereço. O CRUD/mutação (criar orçamento) continua inteiro dentro do
+ * componente — esta função não sabe nada sobre diálogos nem `mutate`.
+ */
+export function agregarOrcadoPorCentro(
+  orcamentos: ReadonlyArray<{ setor_id: UUID | null; categoria_id: string | null; limite: number }>,
+  itens: Transacao[],
+): CentroOrcado[] {
+  const mapa = new Map<UUID | null, { orcadoCent: number; realizadoCent: number }>();
+  for (const orc of orcamentos) {
+    // Só as transações do MESMO centro de custo do orçamento — sem isto, o
+    // gasto de um setor vazaria para o comparativo de outro.
+    const doCentro = itens.filter((t) => t.setor_id === orc.setor_id);
+    const agregado = agregarPorCategoria(doCentro).find((l) => l.categoriaId === orc.categoria_id);
+    const realizado = agregado?.despesa ?? 0;
+    const atual = mapa.get(orc.setor_id) ?? { orcadoCent: 0, realizadoCent: 0 };
+    atual.orcadoCent += emCentavos(orc.limite);
+    atual.realizadoCent += emCentavos(realizado);
+    mapa.set(orc.setor_id, atual);
+  }
+  return [...mapa.entries()].map(([setorId, v]) => ({ setorId, ...v }));
+}
+
 /** Um ponto do fluxo de caixa mensal — a matéria-prima do `RioFluxo` (Task 6). */
 export interface PontoMensal {
   /** `YYYY-MM`, chave estável do mês (ordenável como string). */

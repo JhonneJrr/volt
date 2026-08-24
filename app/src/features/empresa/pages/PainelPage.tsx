@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, Sparkles } from 'lucide-react';
 import { GlassCard } from '../../../components/ui';
 import { formatBRL, periodoDoMes } from '../../../lib/format';
-import { useTransacoes } from '../../../lib/hooks';
+import { useCategorias, useTransacoes } from '../../../lib/hooks';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { resultado, serieMensal } from '../../../lib/agregacao';
 import { paths } from '../../../routes/paths';
 import { useMesAtivo } from '../mesAtivoContexto';
@@ -11,6 +12,8 @@ import { useInsightProativo } from '../../consultor/useInsightProativo';
 import { RioFluxo } from '../components/graficos/RioFluxo';
 import { AgendaVencimentos } from '../components/graficos/AgendaVencimentos';
 import { FitaCaixa } from '../components/graficos/FitaCaixa';
+import { MiniDre } from '../components/paineis/MiniDre';
+import { OrcadoCompacto } from '../components/paineis/OrcadoCompacto';
 
 /**
  * Rótulo pequeno "código do microprocesso · nome", com a linha divisória que
@@ -95,7 +98,8 @@ function useContagemAnimada(alvoCentavos: number, pronto: boolean): number {
  *   mesclados e ordenados por `data` para `AgendaVencimentos`.
  */
 export function PainelPage() {
-  const { ano, mes: mesAtivo, periodo } = useMesAtivo();
+  const { ano, mes: mesAtivo, periodo, mesReferencia } = useMesAtivo();
+  const { espacoId } = useEspacoAtivo();
 
   // Início da janela de 6 meses: primeiro dia de (mês ativo − 5), normalizado
   // com `Date` (nunca `mes - 5` cru, que vira 0/negativo perto da virada de
@@ -109,6 +113,7 @@ export function PainelPage() {
   const janela = useTransacoes({ dataInicio: inicioJanela, dataFim: periodo.dataFim });
   const aPagar = useTransacoes({ tipo: 'saida', efetivada: false });
   const aReceber = useTransacoes({ tipo: 'entrada', efetivada: false });
+  const categoriasQuery = useCategorias();
 
   const { receita, despesa, saldo } = useMemo(
     () => resultado(transacoesDoMes.data ?? []),
@@ -220,6 +225,35 @@ export function PainelPage() {
           )}
         </div>
       </GlassCard>
+
+      {/* Mini-DRE (2.3) e orçado × realizado compacto (2.6) -- Painel-hub etapa 1 (Onda B, Task 5) */}
+      <div className="grid gap-4 md:grid-cols-2">
+        {/* Mesma disciplina do hero: `MiniDre` só recebe as transações quando
+            `transacoesDoMes` resolveu -- nunca "R$ 0,00" fabricado com o array
+            vazio de um `?? []` enquanto a query está em voo ou falhou. */}
+        {transacoesDoMes.isError ? (
+          <GlassCard className="flex min-h-[140px] items-center justify-center text-center text-sm text-text-muted">
+            Não consegui carregar o resultado do mês agora.
+          </GlassCard>
+        ) : transacoesDoMes.isPending ? (
+          <GlassCard className="flex min-h-[140px] items-center justify-center text-center text-sm text-text-muted">
+            Carregando…
+          </GlassCard>
+        ) : (
+          <MiniDre transacoes={transacoesDoMes.data ?? []} />
+        )}
+        <OrcadoCompacto
+          espacoId={espacoId}
+          itens={transacoesDoMes.data ?? []}
+          itensPending={transacoesDoMes.isPending}
+          itensError={transacoesDoMes.isError}
+          categorias={categoriasQuery.data}
+          categoriasPending={categoriasQuery.isPending}
+          categoriasError={categoriasQuery.isError}
+          mesReferencia={mesReferencia}
+          mesLabel={periodo.rotulo}
+        />
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Agenda de vencimentos */}
