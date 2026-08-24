@@ -516,6 +516,21 @@
   animation-delay: -4s;
 }
 
+/* Fita de caixa (Painel, Task 7, microprocesso `13.1`): marquee horizontal
+   dos últimos lançamentos. Pausa no hover; NUNCA aplicada sob
+   `prefers-reduced-motion` — `FitaCaixa.tsx` decide isso em JS, trocando
+   pela lista estática rolável em vez de só pausar a animação. */
+.fita-marquee {
+  animation: fita-marquee 38s linear infinite;
+}
+.fita-marquee:hover {
+  animation-play-state: paused;
+}
+@keyframes fita-marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+
 /* Nó da categoria no Fio. A micro-bolha é um ::after, então precisa de CSS —
    mas o TETO é dado por prop (`data-bolha` só existe nos 3 primeiros itens do
    primeiro grupo de dia), nunca por seletor global de lista. */
@@ -618,6 +633,7 @@
    no próprio elemento). Nada funcional se perde: níveis continuam corretos. */
 @media (prefers-reduced-motion: reduce) {
   .boia-balanco,
+  .fita-marquee,
   .no-categoria[data-bolha]::after,
   [data-leme],
   [data-leme-letreiro] {
