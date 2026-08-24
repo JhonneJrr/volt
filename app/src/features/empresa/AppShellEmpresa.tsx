@@ -13,8 +13,11 @@ import {
   lerMarcaPrimeiraPessoa,
   limparPrimeiraPessoa,
 } from '../../lib/primeiraPessoa';
-import { Button, ThemeToggle } from '../../components/ui';
+import { Button } from '../../components/ui';
 import { PrimeiraPessoa } from './components/PrimeiraPessoa';
+import { ProvedorMesAtivo } from './MesAtivoEmpresa';
+import { TopbarEmpresa } from './components/TopbarEmpresa';
+import { ToggleTemaEmpresa } from './components/ToggleTemaEmpresa';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
 /**
@@ -386,6 +389,15 @@ export function AppShellEmpresa() {
         }}
         aoFechar={fecharPrimeiraPessoa}
       />
+      {/* A topbar (Task 2) só entra aqui — o único ramo em que o app está de
+          fato "funcionando" (espaço de empresa já resolvido). Os outros ramos
+          (carregando, erro, sem empresa) são estados que este projeto trata
+          como tela própria, sem casca ao redor (ver `EstadoDaSecao` acima).
+          Padding próprio (não da topbar): as páginas (`PainelPage` etc.) já
+          têm `p-6 lg:p-8` no wrapper delas — aqui só o horizontal + topo. */}
+      <div className="px-6 pt-6 lg:px-8 lg:pt-8">
+        <TopbarEmpresa nomeEmpresa={empresaDoUsuario.nome} />
+      </div>
       <Outlet />
     </>
   ) : null; // efeito acima ainda vai corrigir `espacoId` — mais um render chega no ramo de cima.
@@ -398,8 +410,11 @@ export function AppShellEmpresa() {
   const semNavegacao = !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null);
 
   return (
-    // `tema-empresa`: identidade visual nova em teste (24/08), escopada aqui
-    // de propósito — ver `index.css` — para não mudar 1px do app Pessoal.
+    // `ProvedorMesAtivo` (Task 2) envolve a casca inteira — é o `TopbarEmpresa`
+    // dentro do `<main>`, mais abaixo, quem lê `useMesAtivo()`.
+    <ProvedorMesAtivo>
+    {/* `tema-empresa`: identidade visual nova em teste (24/08), escopada aqui
+        de propósito — ver `index.css` — para não mudar 1px do app Pessoal. */}
     <div className="tema-empresa flex min-h-svh flex-col lg:flex-row">
       {!semNavegacao && (
         <nav
@@ -437,7 +452,7 @@ export function AppShellEmpresa() {
             </NavLink>
           ))}
           <div className="lg:mt-auto lg:pt-2">
-            <ThemeToggle className="ml-1 lg:ml-0" />
+            <ToggleTemaEmpresa className="ml-1 lg:ml-0" />
           </div>
         </nav>
       )}
@@ -452,5 +467,6 @@ export function AppShellEmpresa() {
         <Suspense fallback={<RouteFallback />}>{conteudo}</Suspense>
       </main>
     </div>
+    </ProvedorMesAtivo>
   );
 }

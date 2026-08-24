@@ -408,6 +408,21 @@
 }
 
 /* --------------------------------------------------------------------------
+   4b. IDENTIDADE VOLT EMPRESA — Task 2 (Onda A): tema circular.
+   `ToggleTemaEmpresa.tsx` anima o `clipPath` DELE MESMO via
+   `root.animate(..., { pseudoElement: '::view-transition-new(root)' })`. O
+   navegador também aplica a sua PRÓPRIA animação de crossfade padrão nas
+   pseudo-classes de view-transition — sem desligá-la aqui, as duas animações
+   competem (crossfade nativo + clipPath customizado ao mesmo tempo) e o
+   círculo de revelação nunca fica nítido. `animation: none` deixa só a
+   animação customizada.
+   -------------------------------------------------------------------------- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+/* --------------------------------------------------------------------------
    5. MARÉ — regras SEM camada.
    Atenção: `@import "tailwindcss"` põe as utilitárias em `@layer utilities`, e
    CSS sem camada VENCE qualquer camada. Logo, o que estiver aqui não pode ser
