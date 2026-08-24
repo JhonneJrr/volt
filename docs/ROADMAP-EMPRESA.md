@@ -609,6 +609,78 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     campo na tela —, o que acenderia as três abas e os dois cartões de uma vez.
     **Não implementei:** é escopo novo a dois dias da demo, e a decisão é dele.
 
+20. **O Volt Empresa cobre 4 dos 17 setores do mapa do cliente — e os setores
+    4 a 9, a cadeia de valor inteira, NUNCA foram planejados.** Registrado em
+    23/08 a pedido do dono, depois de ele perguntar quando o plano os marcava.
+
+    **Medido: o plano nunca os marcou.** Nenhum plano ou spec do repositorio
+    escopa CRM, vendas, contratos, operacoes, suporte ou CS. O que existe no
+    `ROADMAP.md:102` e a linha `E2+ | Papeis diferenciados, e o resto das 12
+    notas — o dono escolhe, fase a fase | 🔮` — um marcador nao priorizado, nao
+    um compromisso. **O mapa de processos chegou em 22/08, DEPOIS de as fases
+    terem sido planejadas.**
+
+    **O que o Volt encosta hoje, dos 17 setores:**
+
+    | Setor | Cobertura |
+    |---|---|
+    | **1 Direcao** | parcial — `1.2` metas e budget |
+    | **2 Controladoria** | boa parte — `2.1` orcamento por centro, `2.3` DRE, `2.6` orcado x realizado. Faltam `2.2` rateio, `2.4` rentabilidade por contrato, `2.5` forecast |
+    | **3 Governanca** | `3.1` matriz de alcadas (a fase 2B inteira), `3.5` parcial |
+    | **12 Financeiro** | na leitura: `12.3`/`12.1` sem o conceito de titulo, `12.4` sem extrato, `12.5` completo. Faltam `12.2` regua de cobranca e `12.6` inadimplencia |
+    | **13 Contabilidade** | `13.1` parcial (escrituracao sem plano de contas) |
+    | **14 Pessoas** | so `14.2` cadastro e cargo, mais `14.6` desligamento |
+    | **4 a 9** | **NADA.** Comercial, Vendas, Contratos, Operacoes, Suporte, Renovacao/CS |
+    | **10 Faturamento, 11 Fiscal, 15 Compras, 16 TI, 17 Juridico** | **NADA** |
+
+    **Isto NAO e defeito — e o recorte do produto**, e o proprio mapa diz isso
+    (`MAPA-DE-PROCESSOS.md`, secao "O que o mapa mostra que o Volt NAO cobre"):
+    *"Isto nao e uma lacuna a corrigir — e o recorte do produto."*
+
+    ⚠️ **Por que virou divida mesmo assim:** o cliente da demo **quer revender**.
+    Os setores 4 a 9 sao ~42 microprocessos com entidades novas (lead, pedido,
+    contrato, OS, ticket, health score), fluxos com etapas e prazos, e
+    integracoes. **Nao e uma fase — e outro produto.** Construi-los faz o Volt
+    virar concorrente de ERP, o que e decisao de negocio, nao de cronograma.
+
+    ➡️ **A pergunta para a D13 nao e "quando fazemos os setores 4 a 9".
+    E: o revendedor vende o Volt como CONTROLADORIA FINANCEIRA — que e o que
+    ele e, e faz bem — ou ele espera vender um ERP?** A resposta muda o discurso
+    da demo, o preco, e o proximo ano de roadmap.
+
+    **Uso na demonstracao, e isto o mapa tambem prescreve:** apontar a cobertura
+    pela numeracao do cliente e mais forte que deixa-lo descobrir sozinho. Dizer
+    *"cobrimos o setor 3 inteiro e o 2 em boa parte"* posiciona o produto; deixar
+    ele clicar procurando o 4 nao.
+
+21. **Integrar com o CRM/ERP que o cliente ja tem, em vez de construir os
+    setores 4 a 9.** Ideia levantada pelo controlador na entrevista de
+    posicionamento de 23/08; **o dono achou interessante e adiou**, com a razao
+    dele: *"vai gerar MUITO trabalho em um momento apertado"*.
+
+    **A ideia:** em vez de o Volt virar ERP (divida 20), ele le os eventos dos
+    sistemas que o cliente ja usa. O pedido de venda continua no CRM dele; o
+    Volt importa o titulo a receber que o pedido gerou. Muda o roadmap de
+    "construir ~42 microprocessos" para "construir importadores" — e **cada
+    integracao abre um mercado inteiro em vez de uma feature**.
+
+    ⚠️ **Por que NAO fazer um "pezinho" agora, e isto e recomendacao do
+    controlador, nao preguica:** a tentacao seria criar uma tabela `integracoes`
+    ou um campo `origem_externa` "para depois". **Um gancho construido sem o
+    primeiro caso de uso real quase sempre esta errado** — o formato certo se
+    descobre integrando, nao prevendo. E integracao nao e uma feature: e
+    compromisso operacional permanente, porque cada conector quebra quando o
+    outro lado muda.
+
+    ✅ **O pezinho que JA EXISTE e e de graca:** `transacoes` tem `origem` e
+    `origem_metadata` (usados hoje pela nota fiscal, ver `useGastosData`). E
+    exatamente onde um importador gravaria de onde o dado veio. **Nao falta
+    estrutura — falta decidir com o que integrar.**
+
+    ➡️ **Quando reabrir:** quando houver um cliente real dizendo qual sistema
+    ele usa. Integrar "com CRMs" e projeto; integrar "com o Pipedrive do cliente
+    X" e uma semana. **A diferenca e ter o nome do sistema.**
+
 # PARTE 7 — PENDENTE DO DONO
 
 1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis
