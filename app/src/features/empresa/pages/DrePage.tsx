@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
-import { formatBRL, periodoDoMesCorrente } from '../../../lib/format';
+import { formatBRL } from '../../../lib/format';
+import { useMesAtivo } from '../mesAtivoContexto';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { agregarPorCategoria, nomeDaCategoria, resultado } from '../../../lib/agregacao';
 
@@ -74,7 +75,7 @@ function CartaoTotal({
  * aqui dentro.
  */
 export function DrePage() {
-  const { dataInicio, dataFim, rotulo } = useMemo(periodoDoMesCorrente, []);
+  const { dataInicio, dataFim, rotulo } = useMesAtivo().periodo;
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending } = useCategorias();
 

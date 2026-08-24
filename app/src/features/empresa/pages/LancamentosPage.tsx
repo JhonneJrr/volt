@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button, GlassCard } from '../../../components/ui';
-import { hojeLocalISO, periodoDoMesCorrente } from '../../../lib/format';
+import { hojeLocalISO } from '../../../lib/format';
+import { useMesAtivo } from '../mesAtivoContexto';
 import type { Transacao } from '../../../types';
 import { useGastosData } from '../../gastos/useGastosData';
 import { AddGastoDialog } from '../../gastos/components/AddGastoDialog';
@@ -78,7 +79,7 @@ export function LancamentosPage() {
   const [dialogAberto, setDialogAberto] = useState(false);
   const [emEdicao, setEmEdicao] = useState<Transacao | null>(null);
 
-  const { dataInicio, dataFim, rotulo } = useMemo(periodoDoMesCorrente, []);
+  const { dataInicio, dataFim, rotulo } = useMesAtivo().periodo;
 
   const categoriaPorId = useMemo(
     () => new Map(categorias.map((c) => [c.id, c])),

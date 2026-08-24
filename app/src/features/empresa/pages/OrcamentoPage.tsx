@@ -1,7 +1,6 @@
-import { useMemo } from 'react';
-import { periodoDoMesCorrente } from '../../../lib/format';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { useMesAtivo } from '../mesAtivoContexto';
 import { OrcadoXRealizado } from '../components/OrcadoXRealizado';
 
 /**
@@ -20,13 +19,10 @@ import { OrcadoXRealizado } from '../components/OrcadoXRealizado';
  */
 export function OrcamentoPage() {
   const { espacoId } = useEspacoAtivo();
-  const { dataInicio, dataFim, rotulo } = useMemo(periodoDoMesCorrente, []);
+  const { dataInicio, dataFim, rotulo } = useMesAtivo().periodo;
+  const { mesReferencia } = useMesAtivo();
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending, isError: categoriasError } = useCategorias();
-
-  // `mes_referencia` dos orçamentos é `YYYY-MM`; `dataInicio` já começa com
-  // isso (`YYYY-MM-01`), então um `slice` evita recalcular o mês duas vezes.
-  const mesReferencia = dataInicio.slice(0, 7);
 
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
