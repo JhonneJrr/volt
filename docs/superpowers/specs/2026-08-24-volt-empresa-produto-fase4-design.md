@@ -99,12 +99,15 @@ carimba por ele (provado em §2-A2).
 Pessoal não muda (guards por props, mesmo desenho da fase 3).
 
 **Anexo de NF.** Ícone de clipe por linha → seletor de arquivo direto
-(2 cliques); grava no canal existente (`transacoes.boleto_url` + bucket de
-Storage que o share-target mobile já usa — **verificar policies do bucket
-para upload desktop ANTES de codar**; se faltar policy de Storage, isso é
-config no dashboard/Storage, não migration de schema). **Drawer de
-detalhes** (o "B" do companheiro visual, rebaixado a vista secundária):
-ver/remover anexo, observação, dados raros. Nenhuma migration.
+(2 cliques); grava a URL na coluna existente `transacoes.boleto_url`.
+**Medido em 24/08: o Storage de produção está VAZIO** (zero buckets, zero
+policies — o share-target mobile grava `boleto_url: null`, nunca subiu
+arquivo). Criar o bucket + policies de `storage.objects` é mudança de infra
+em produção: o plano traz o SQL exato e **para para autorização do dono**
+antes de aplicar. **Drawer de detalhes** (o "B" do companheiro visual,
+rebaixado a vista secundária): ver/remover anexo e os dados completos do
+lançamento. Campo de observação NÃO entra (exigiria coluna nova = migration,
+fora do escopo §9) — registrado como dívida da fase.
 
 **Colunas da lista ganham o chip de setor** (ver §6).
 
