@@ -5,9 +5,11 @@
  * com a empresa cheia de lançamentos (ver `docs/ROADMAP-EMPRESA.md`, item 19).
  *
  * Esta suíte prova as DUAS pernas que a dívida exigia, não só uma:
- * (1) o checkbox "Ainda não foi pago" (`AddGastoDialog.tsx`, só quando
- *     `permitirPendente` — a `LancamentosPage`) grava `efetivada: false` no
- *     CORPO do POST — prova por mutação, não só "o diálogo abriu"; e
+ * (1) o gatilho "Pendente" (Task 2: `LinhaRapidaLancamento.tsx`, um
+ *     `role="switch"` — ANTES era o checkbox "Ainda não foi pago" de
+ *     `AddGastoDialog.tsx`, mas a Task 2 tirou o modo CRIAÇÃO daquele
+ *     diálogo) grava `efetivada: false` no CORPO do POST — prova por
+ *     mutação, não só "a linha limpou"; e
  * (2) a CONSEQUÊNCIA: o lançamento criado pendente aparece de verdade em
  *     "A pagar" e em "Conferência" — não só que o POST está certo. Fica em
  *     `visual-empresa/` (não em `visual/`): roda contra a porta com
@@ -136,29 +138,24 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
     });
   });
 
-  // --- 1) Cria o lançamento marcado como pendente, na tela Lançamentos ---
+  // --- 1) Cria o lançamento marcado como pendente, na linha rápida ---
   await page.goto('/__preview/empresa-lancamentos');
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva
 
-  await page.getByRole('button', { name: 'Novo lançamento' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
+  const linha = page.locator('[data-linha-rapida-lancamento]');
+  await linha.getByLabel('Valor').fill('30000'); // máscara de centavos: 30000 → R$ 300,00
+  await linha.getByLabel('Descrição').fill('Aluguel de setembro');
+  await linha.getByLabel('Categoria').selectOption(CATEGORIA.id);
 
-  await dialog.getByLabel(/valor/i).fill('30000'); // máscara de centavos: 30000 → R$ 300,00
-  await dialog.getByLabel(/descri/i).fill('Aluguel de setembro');
-  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
-  await page.getByRole('option', { name: 'Aluguel' }).click();
-  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
-  await page.getByRole('option', { name: 'Banco Empresa' }).click();
+  const gatilhoPendente = linha.getByRole('switch', { name: 'Ainda não foi pago' });
+  await expect(gatilhoPendente).toHaveAttribute('aria-checked', 'false'); // default é liquidado
+  await gatilhoPendente.click();
+  await expect(gatilhoPendente).toHaveAttribute('aria-checked', 'true');
 
-  const checkboxPendente = dialog.getByRole('checkbox', { name: 'Ainda não foi pago' });
-  await expect(checkboxPendente).not.toBeChecked(); // default é liquidado
-  await checkboxPendente.check();
+  await linha.getByLabel('Valor').press('Enter');
 
-  await dialog.getByRole('button', { name: 'Salvar gasto' }).click();
-
-  // Prova por MUTAÇÃO: o corpo do POST, não só "o diálogo fechou".
+  // Prova por MUTAÇÃO: o corpo do POST, não só "a linha limpou".
   await expect.poll(() => corpoEnviado).not.toBeNull();
   expect(corpoEnviado).toMatchObject({
     tipo: 'saida',
@@ -215,18 +212,12 @@ test('sem marcar o checkbox, o lançamento continua liquidado — comportamento 
   await page.goto('/__preview/empresa-lancamentos');
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Novo lançamento' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-
-  await dialog.getByLabel(/valor/i).fill('7500'); // 7500 → R$ 75,00
-  await dialog.getByLabel(/descri/i).fill('Papelaria');
-  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
-  await page.getByRole('option', { name: 'Aluguel' }).click();
-  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
-  await page.getByRole('option', { name: 'Banco Empresa' }).click();
-  // Checkbox fica UNCHECKED — não tocamos nele: é o caminho de sempre.
-  await dialog.getByRole('button', { name: 'Salvar gasto' }).click();
+  const linha = page.locator('[data-linha-rapida-lancamento]');
+  await linha.getByLabel('Valor').fill('7500'); // 7500 → R$ 75,00
+  await linha.getByLabel('Descrição').fill('Papelaria');
+  await linha.getByLabel('Categoria').selectOption(CATEGORIA.id);
+  // O gatilho "Pendente" fica DESLIGADO — não tocamos nele: é o caminho de sempre.
+  await linha.getByLabel('Valor').press('Enter');
 
   await expect.poll(() => corpoEnviado).not.toBeNull();
   expect(corpoEnviado).toMatchObject({ descricao: 'Papelaria', efetivada: true });

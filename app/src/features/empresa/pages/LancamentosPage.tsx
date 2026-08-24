@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus } from 'lucide-react';
-import { Button, GlassCard } from '../../../components/ui';
+import { GlassCard } from '../../../components/ui';
 import { hojeLocalISO } from '../../../lib/format';
 import { useMesAtivo } from '../mesAtivoContexto';
 import type { Transacao } from '../../../types';
@@ -9,7 +8,8 @@ import { useGastosData } from '../../gastos/useGastosData';
 import { AddGastoDialog } from '../../gastos/components/AddGastoDialog';
 import { FiltrosGastos } from '../../gastos/components/FiltrosGastos';
 import type { Periodo } from '../../gastos/components/FiltrosGastos';
-import { ListaGastos } from '../../gastos/components/ListaGastos';
+import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
+import { ID_LINHA_RAPIDA_DESCRICAO, LinhaRapidaLancamento } from '../components/LinhaRapidaLancamento';
 
 /**
  * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
@@ -56,12 +56,38 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
  * **Não é a `GastosPage` reaproveitada inteira** (aquela é acoplada ao
  * conceito FLUXO do app pessoal — `Eclusa`, `GotaCriacao`, `LequeMagnetico`,
  * `Reservatorio`, `DonutGastosPorCategoria`, `AddOrcamentoDialog`). O que se
- * reaproveita são os COMPONENTES: `ListaGastos`, `AddGastoDialog`,
- * `FiltrosGastos` e o hook `useGastosData` — nenhum dos quatro depende de
- * orçamento, então nada precisou ser extraído ou ter a assinatura mudada.
- * `useGastosData` já resolve o espaço ativo por `useEspacoAtivo()`: no espaço
- * de empresa ela lista (e grava) os lançamentos da EMPRESA, sem código extra
- * aqui — mesmo hook, espaço diferente.
+ * reaproveita é o hook `useGastosData` — não depende de orçamento, então não
+ * precisou ser extraído nem ter a assinatura mudada. `useGastosData` já
+ * resolve o espaço ativo por `useEspacoAtivo()`: no espaço de empresa ela
+ * lista (e grava) os lançamentos da EMPRESA, sem código extra aqui — mesmo
+ * hook, espaço diferente.
+ *
+ * **Task 2 (spec §5, decisão e — "planilha viva"): a lista deixou de ser
+ * `ListaGastos` (do app pessoal) e virou `ListaDeLancamentos`** — o MESMO
+ * componente que `PendenciasPage.tsx` já usa, e o alvo das Tasks 3/4/8 desta
+ * fase (edição inline, anexos, chip de setor). Ruling do controlador: essa
+ * troca era o certo a fazer, não um acaso do brief — sem ela, esta tela
+ * continuaria sendo a única de Lançamentos ainda presa a um componente
+ * COMPARTILHADO com o app pessoal, e as próximas tasks teriam de reabrir
+ * esta decisão sozinhas.
+ *
+ * `ListaDeLancamentos` busca sozinha via `useTransacoes(filtro)` — mas o
+ * `filtro` (`lib/filtroTransacoes.ts`) não expressa a quinzena
+ * (`noPeriodo`, "dia 1–15 / 16–fim", uma regra por DIA do mês, não uma
+ * coluna do banco). Por isso esta página continua sendo dona da leitura
+ * (`useGastosData` + o recorte de mês/quinzena/categoria abaixo, em
+ * `listaFiltrada`) e passa o resultado já pronto via a prop
+ * `itensPreCarregados` (Task 2, aditiva em `ListaDeLancamentos.tsx`) — a
+ * lista para de buscar por conta própria (`useTransacoes(filtro, { enabled:
+ * false })`) e só desenha o que já veio filtrado. `PendenciasPage` não passa
+ * essa prop e continua buscando sozinha, comportamento inalterado.
+ *
+ * A CRIAÇÃO também mudou nesta task: o botão "Novo lançamento" e o
+ * `AddGastoDialog` em modo criação saíram — `LinhaRapidaLancamento.tsx` (a
+ * linha "de digitação corrida" acima da lista) é quem cria agora, direto por
+ * `adicionarGasto`. `AddGastoDialog` continua montado só para EDIÇÃO
+ * (`emEdicao`); a Task 3 remove esse uso também, trocando por edição inline
+ * na própria `ListaDeLancamentos`.
  *
  * Escopo de dados: SAÍDAS e ENTRADAS (Task 17; era só saídas antes) do MÊS
  * CORRENTE (`periodoDoMesCorrente`, `lib/format.ts`, extraído na Task 6 e já
@@ -79,8 +105,9 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
  * `ConferenciaPage`, `DrePage`) — `h1` + subtítulo, `p-6 lg:p-8`, `GlassCard`
  * como boia. **Não** herda o Reservatório/a metáfora de água — essa é FLUXO,
  * e "a metáfora da água não sobrevive inteira no desktop"
- * (`.claude/identidade-visual.md`). `ListaGastos` mantém o próprio Fio/bolhas
- * como veio da aba Gastos: linguagem herdada, não inventada aqui.
+ * (`.claude/identidade-visual.md`). `ListaDeLancamentos` já é a gramática
+ * "crua" de empresa (Fio/bolhas do app pessoal ficaram com `ListaGastos`,
+ * que esta página não usa mais).
  */
 export function LancamentosPage() {
   // Task 17: `todosOsTipos` — sem ela, esta aba não listaria as entradas que
@@ -92,18 +119,25 @@ export function LancamentosPage() {
 
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
-  const [dialogAberto, setDialogAberto] = useState(false);
   const [emEdicao, setEmEdicao] = useState<Transacao | null>(null);
 
   // `?novo=1` — contrato de interface com a paleta de comandos (Task 11,
-  // `PaletaComandos.tsx`): "Novo lançamento" navega para cá com o parâmetro,
-  // e é esta página quem abre o diálogo de verdade (a paleta só navega, não
-  // conhece `AddGastoDialog`). O parâmetro é removido logo depois — sem
-  // isto, um recarregamento da página reabriria o diálogo sozinho.
+  // `PaletaComandos.tsx`): "Novo lançamento" navega para cá com o parâmetro.
+  // Antes da Task 2, era esta página quem abria o `AddGastoDialog` ao ler o
+  // parâmetro; a criação virou `LinhaRapidaLancamento` (a linha acima da
+  // lista), então o contrato agora é FOCAR o primeiro campo dela, não abrir
+  // diálogo nenhum — `PaletaComandos.tsx` não muda (continua só navegando),
+  // só o que acontece aqui na chegada. `LinhaRapidaLancamento` só MONTA
+  // depois de `loading` virar `false` (é o `else` do `loading ? … : erro ? …
+  // : <>…</>` abaixo) — por isso o parâmetro só é removido quando o `focus()`
+  // de fato encontrou o campo; enquanto `loading` for `true`, o efeito
+  // reroda a cada mudança dele (está nas deps) até o elemento existir.
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     if (searchParams.get('novo') !== '1') return;
-    setDialogAberto(true);
+    const campo = document.getElementById(ID_LINHA_RAPIDA_DESCRICAO);
+    if (!campo) return; // ainda carregando — tenta de novo quando `loading` mudar.
+    campo.focus();
     setSearchParams(
       (atual) => {
         const proximo = new URLSearchParams(atual);
@@ -112,15 +146,9 @@ export function LancamentosPage() {
       },
       { replace: true },
     );
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, loading]);
 
   const { dataInicio, dataFim, rotulo } = useMesAtivo().periodo;
-
-  const categoriaPorId = useMemo(
-    () => new Map(categorias.map((c) => [c.id, c])),
-    [categorias],
-  );
-  const contaPorId = useMemo(() => new Map(contas.map((c) => [c.id, c])), [contas]);
 
   const doMes = useMemo(
     () => transacoes.filter((t) => t.data >= dataInicio && t.data <= dataFim),
@@ -138,12 +166,16 @@ export function LancamentosPage() {
   }, [doMes, periodo, categoriaSelecionada]);
 
   function fecharDialogo() {
-    setDialogAberto(false);
     setEmEdicao(null);
   }
 
   return (
     <div data-lancamentos className="flex flex-col gap-6 p-6 lg:p-8">
+      {/* `data-lancamentos-acoes` (Task 7) perdeu o único controle que tinha
+          (o botão "Novo lançamento" — Task 2 o substituiu pela linha rápida,
+          que mora dentro de `data-lancamentos-lista`). Fica só cabeçalho de
+          texto agora; ver `helpers/piso.ts` e o ajuste do teste de piso desta
+          suíte. */}
       <header data-lancamentos-acoes className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-text-primary">Lançamentos</h1>
@@ -152,10 +184,6 @@ export function LancamentosPage() {
             alimenta A pagar, A receber, Conferência, DRE e Painel.
           </p>
         </div>
-        <Button type="button" onClick={() => setDialogAberto(true)}>
-          <Plus size={16} strokeWidth={2.5} aria-hidden />
-          Novo lançamento
-        </Button>
       </header>
 
       {loading ? (
@@ -184,15 +212,17 @@ export function LancamentosPage() {
 
           {/* `data-lancamentos-lista` isolado (não `data-lancamentos-acoes` acima
               nem o `FiltrosGastos` entre os dois): o piso de 44px desta task
-              cobre os controles que ELA introduz — o botão "Novo lançamento" e
-              cada linha de `ListaGastos` — não o corpo do `FiltrosGastos`
-              reaproveitado, cujos chips (`py-1.5` ≈ 32px) vêm inalterados do
-              app pessoal. Ver o achado no relatório da Task 7: mudar aquele
-              padding mexeria num componente AO VIVO do app pessoal por uma
-              exigência que só esta seção tem — decisão que a task pediu para
-              não tomar sozinho. */}
-          <div data-lancamentos-lista>
-            <GlassCard className="flex flex-col gap-4">
+              cobre os controles que ELA introduz — a linha rápida de
+              lançamento e cada linha de `ListaDeLancamentos` — não o corpo do
+              `FiltrosGastos` reaproveitado, cujos chips (`py-1.5` ≈ 32px) vêm
+              inalterados do app pessoal. Ver o achado no relatório da Task 7:
+              mudar aquele padding mexeria num componente AO VIVO do app
+              pessoal por uma exigência que só esta seção tem — decisão que a
+              task pediu para não tomar sozinho. */}
+          <div data-lancamentos-lista className="flex flex-col gap-4">
+            <LinhaRapidaLancamento categorias={categorias} contas={contas} aoCriar={adicionarGasto} />
+
+            <GlassCard className="flex flex-col gap-3">
               <Eyebrow codigo="13.1" texto="lançamentos" />
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold text-text-primary">{rotulo}</h2>
@@ -200,32 +230,33 @@ export function LancamentosPage() {
                   {listaFiltrada.length} {listaFiltrada.length === 1 ? 'lançamento' : 'lançamentos'}
                 </span>
               </div>
-              {listaFiltrada.length === 0 ? (
-                <p className="py-10 text-center text-sm text-text-muted">
-                  Nenhum lançamento neste período. Toque em "Novo lançamento" para registrar o primeiro.
-                </p>
-              ) : (
-                <ListaGastos
-                  transacoes={listaFiltrada}
-                  categoriaPorId={categoriaPorId}
-                  contaPorId={contaPorId}
-                  onEditar={setEmEdicao}
-                />
-              )}
             </GlassCard>
+
+            <ListaDeLancamentos
+              filtro={{}}
+              vazio='Nenhum lançamento neste período. Use a linha acima para registrar o primeiro.'
+              idDoTotal="total-lancamentos"
+              itensPreCarregados={listaFiltrada}
+              acao={{ rotulo: 'Editar', aoClicar: setEmEdicao }}
+            />
           </div>
         </>
       )}
 
+      {/* Task 2: só EDIÇÃO passa por aqui agora — a criação virou
+          `LinhaRapidaLancamento` acima. `dataPadrao` nunca chega a valer
+          nada em edição (o efeito de sincronização do diálogo pré-preenche
+          a partir de `registroEmEdicao`); continua exigida pela prop porque
+          o componente é compartilhado com o app pessoal (Task 3 remove este
+          uso de vez, trocando por edição inline). */}
       <AddGastoDialog
-        open={dialogAberto || emEdicao !== null}
+        open={emEdicao !== null}
         onClose={fecharDialogo}
         registroEmEdicao={emEdicao}
         permitirPendente
         permitirEscolherTipo
         onSalvar={(input) => {
           if (emEdicao) editarGasto(emEdicao.id, input);
-          else adicionarGasto(input);
           fecharDialogo();
         }}
         categorias={categorias}

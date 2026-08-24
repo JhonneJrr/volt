@@ -2,7 +2,10 @@
  * Task 11 — Paleta de comandos Ctrl+K: abre pelo botão da topbar e por
  * `Ctrl+K`, navega por teclado até uma ação de navegação, busca lançamentos
  * pelo nome, Esc fecha, e `?novo=1` (o contrato que "Novo lançamento" usa)
- * abre o `AddGastoDialog` sozinho em `LancamentosPage`.
+ * foca o primeiro campo da linha rápida em `LancamentosPage` — Task 2 tirou
+ * o `AddGastoDialog` do caminho de criação (virou `LinhaRapidaLancamento`),
+ * então o contrato de `?novo=1` mudou de "abrir diálogo" para "focar campo";
+ * `PaletaComandos.tsx` continua só navegando, sem saber de nenhum dos dois.
  *
  * Rota REAL (não `__preview`), mesmo padrão de
  * `empresa-shell-item-ativo.spec.ts`: `TopbarEmpresa` (dona do botão
@@ -145,11 +148,13 @@ test('clique no backdrop fecha a paleta', async ({ page }) => {
   await expect(paleta).toHaveCount(0);
 });
 
-test('?novo=1 abre o AddGastoDialog sozinho em Lançamentos e limpa o parâmetro da URL', async ({ page }) => {
+test('?novo=1 foca o primeiro campo da linha rápida em Lançamentos e limpa o parâmetro da URL', async ({
+  page,
+}) => {
   await page.goto('/empresa/lancamentos?novo=1');
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
 
-  const dialogoNovoLancamento = page.getByRole('dialog');
-  await expect(dialogoNovoLancamento).toBeVisible();
+  const linha = page.locator('[data-linha-rapida-lancamento]');
+  await expect(linha.getByLabel('Descrição')).toBeFocused();
   await expect(page).not.toHaveURL(/novo=1/);
 });

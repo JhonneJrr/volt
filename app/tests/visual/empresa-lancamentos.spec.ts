@@ -103,26 +103,24 @@ async function prepararLancamentos(
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible(); // âncora positiva
 }
 
-// 13.1 lançamentos contábeis (escrituração) — Lançamentos cria uma saída via
-// os MESMOS componentes do app pessoal (`AddGastoDialog`/`useGastosData`).
-// Prova por MUTAÇÃO: captura o POST e confere corpo, não só "o diálogo abriu".
-test('Novo lançamento grava uma saída da empresa, com origem manual (13.1)', async ({ page }) => {
+// 13.1 lançamentos contábeis (escrituração) — Lançamentos cria uma saída pela
+// LINHA RÁPIDA (Task 2, spec §5 decisão e — substituiu o botão "Novo
+// lançamento" + `AddGastoDialog` em modo criação). Prova por MUTAÇÃO: captura
+// o POST e confere corpo, não só "a linha limpou". A cobertura funda de
+// `LinhaRapidaLancamento` (Enter, foco, Esc, toggle) mora em
+// `tests/visual-empresa/planilha-viva.spec.ts` — este teste só garante que a
+// integração na PÁGINA (`ListaGastos` → `ListaDeLancamentos`) continua viva.
+test('a linha rápida grava uma saída da empresa, com origem manual (13.1)', async ({ page }) => {
   let corpoEnviado: unknown = null;
   await prepararLancamentos(page, { onPost: (corpo) => (corpoEnviado = corpo) });
 
   await expect(page.getByText('Papelaria')).toBeVisible(); // âncora: a lista existente já renderizou
 
-  await page.getByRole('button', { name: 'Novo lançamento' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-
-  await dialog.getByLabel(/valor/i).fill('5000'); // máscara de centavos: 5000 → R$ 50,00
-  await dialog.getByLabel(/descri/i).fill('Combustível');
-  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
-  await page.getByRole('option', { name: 'Mercado' }).click();
-  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
-  await page.getByRole('option', { name: 'Banco Empresa' }).click();
-  await dialog.getByRole('button', { name: 'Salvar gasto' }).click();
+  const linha = page.locator('[data-linha-rapida-lancamento]');
+  await linha.getByLabel('Descrição').fill('Combustível');
+  await linha.getByLabel('Valor').fill('5000'); // máscara de centavos: 5000 → R$ 50,00
+  await linha.getByLabel('Categoria').selectOption('cat-mercado');
+  await linha.getByLabel('Valor').press('Enter');
 
   await expect.poll(() => corpoEnviado).not.toBeNull();
   expect(corpoEnviado).toMatchObject({
@@ -136,7 +134,13 @@ test('Novo lançamento grava uma saída da empresa, com origem manual (13.1)', a
   });
 });
 
-// Editar reusa o MESMO `AddGastoDialog`, agora em modo edição — prova por
+// Editar continua usando o MESMO `AddGastoDialog`, agora SÓ em modo edição
+// (Task 2 tirou o modo criação dele — a Task 3 troca isto por edição inline
+// dentro de `ListaDeLancamentos`). O gatilho mudou: a lista agora é
+// `ListaDeLancamentos` (Task 2, ruling do controlador), cujo botão de ação
+// por linha não carrega a descrição no nome acessível (`acao.rotulo`
+// genérico, "Editar") — por isso o teste acha o item pela DESCRIÇÃO primeiro
+// (`getByRole('listitem').filter`), não pelo nome do botão. Prova por
 // mutação: o PATCH tem de mirar a linha CERTA (achado recorrente nesta fase,
 // ver `empresa-vistas.spec.ts`, "a linha certa, não qualquer uma").
 test('editar um lançamento existente manda PATCH para a linha certa (13.1)', async ({ page }) => {
@@ -151,7 +155,8 @@ test('editar um lançamento existente manda PATCH para a linha certa (13.1)', as
 
   await expect(page.getByText('Papelaria')).toBeVisible(); // âncora positiva
 
-  await page.getByRole('button', { name: /Editar gasto Papelaria/ }).click();
+  const itemPapelaria = page.getByRole('listitem').filter({ hasText: 'Papelaria' });
+  await itemPapelaria.getByRole('button', { name: 'Editar' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel(/descri/i)).toHaveValue('Papelaria');
@@ -213,25 +218,31 @@ test('o filtro de categoria esconde os lançamentos de outras categorias', async
 // FECHADO: os controles do formulário nascem/somem com ele, então medir a
 // lista é o que fica estável.
 //
-// Escopo: `data-lancamentos-acoes` (o cabeçalho, com "Novo lançamento") e
-// `data-lancamentos-lista` (o `GlassCard` com `ListaGastos`) — os DOIS
-// pedaços que ESTA task desenhou. O `FiltrosGastos` entre os dois fica DE
-// FORA de propósito: é reaproveitado sem mudança do app pessoal (a task
-// pediu reúso, não reforma), e o teste abaixo documenta por quê.
+// Escopo (Task 2 ajustou): `data-lancamentos-acoes` PERDEU seu único
+// controle ("Novo lançamento" — a linha rápida o substituiu, e mora dentro
+// de `data-lancamentos-lista`) — ficou só texto (`h1`+subtítulo), então sai
+// do loop de "tem de ter controle" e ganha uma asserção própria abaixo,
+// documentando o zero. `data-lancamentos-lista` continua cobrindo os
+// controles que esta seção desenha: agora a linha rápida
+// (`LinhaRapidaLancamento`) e cada linha de `ListaDeLancamentos`. O
+// `FiltrosGastos` entre os dois fica DE FORA de propósito: é reaproveitado
+// sem mudança do app pessoal (a task pediu reúso, não reforma), e o teste
+// abaixo documenta por quê.
 test('os controles desta tela (cabeçalho e lista) têm pelo menos 44px de alvo tocável', async ({
   page,
 }) => {
   await prepararLancamentos(page);
   await expect(page.getByText('Papelaria')).toBeVisible(); // âncora positiva
 
-  for (const raiz of ['[data-lancamentos-acoes]', '[data-lancamentos-lista]']) {
-    const alvos = await medirAlvosTocaveis(page, raiz);
-    const semCaixa = alvos.filter((a) => !a.temCaixa);
-    expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), `${raiz}: alvo sem caixa tocável`).toEqual([]);
-    expect(alvos.length, `${raiz}: nenhum controle encontrado`).toBeGreaterThan(0);
-    for (const a of alvos) {
-      expect(a.alturaTocavel, `${raiz} "${a.nome}": altura`).toBeGreaterThanOrEqual(44);
-    }
+  const alvosAcoes = await medirAlvosTocaveis(page, '[data-lancamentos-acoes]');
+  expect(alvosAcoes, '[data-lancamentos-acoes]: virou só texto — a criação mudou de casa (Task 2)').toEqual([]);
+
+  const alvos = await medirAlvosTocaveis(page, '[data-lancamentos-lista]');
+  const semCaixa = alvos.filter((a) => !a.temCaixa);
+  expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), 'data-lancamentos-lista: alvo sem caixa tocável').toEqual([]);
+  expect(alvos.length, 'data-lancamentos-lista: nenhum controle encontrado').toBeGreaterThan(0);
+  for (const a of alvos) {
+    expect(a.alturaTocavel, `data-lancamentos-lista "${a.nome}": altura`).toBeGreaterThanOrEqual(44);
   }
 });
 
@@ -294,7 +305,10 @@ test('em erro de carga, a tela NÃO diz "nenhum lançamento" nem mostra contagem
   await expect(page.getByText('Nenhum lançamento neste período')).toHaveCount(0);
   // Nenhuma contagem "0 lançamentos"/"0 lançamento" fabricada no cabeçalho da lista.
   await expect(page.getByText(/^0 lançamento/)).toHaveCount(0);
-  // A lista/filtros não desenham por cima do erro.
-  await expect(page.getByRole('button', { name: 'Novo lançamento' })).toBeVisible(); // o cabeçalho continua de pé
+  // A lista/filtros não desenham por cima do erro. Task 2: o cabeçalho não
+  // tem mais botão (a criação virou a linha rápida, que só monta FORA do
+  // estado de erro) — o que "continua de pé" agora é o `h1`, não um controle.
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible(); // o cabeçalho continua de pé
+  await expect(page.locator('[data-linha-rapida-lancamento]')).toHaveCount(0); // a linha rápida não desenha por cima do erro
   await expect(page.getByRole('button', { name: 'Mês todo' })).toHaveCount(0); // mas os filtros, não
 });

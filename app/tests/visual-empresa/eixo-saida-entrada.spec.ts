@@ -6,9 +6,12 @@
  * `useTransacoes({ tipo: 'saida' })` em DOIS lugares (a leitura E a criação).
  *
  * Esta suíte prova as DUAS pernas que a task exigia, não só uma:
- * (1) o seletor "+ Entrada / − Saída" (`AddGastoDialog.tsx`, só quando
- *     `permitirEscolherTipo` — a `LancamentosPage`) grava `tipo: 'entrada'`
- *     no CORPO do POST — prova por mutação, não só "o diálogo abriu"; e
+ * (1) o toggle "+ Entrada / − Saída" — na CRIAÇÃO, Task 2 moveu isto de
+ *     `AddGastoDialog.tsx` (`permitirEscolherTipo`) para
+ *     `LinhaRapidaLancamento.tsx` (a linha rápida); em EDIÇÃO o seletor
+ *     original de `AddGastoDialog` continua valendo — grava `tipo:
+ *     'entrada'` no CORPO do POST/PATCH — prova por mutação, não só "a UI
+ *     reagiu"; e
  * (2) a CONSEQUÊNCIA: a entrada criada aparece de verdade na própria aba
  *     Lançamentos (a armadilha da leitura condicional, ver o cabeçalho de
  *     `useGastosData.ts`), em "A receber" e no cartão "A receber" do Painel —
@@ -164,45 +167,38 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
     });
   });
 
-  // --- 1) Cria a entrada, na tela Lançamentos ---
+  // --- 1) Cria a entrada, pela linha rápida (Task 2) ---
   await page.goto('/__preview/empresa-lancamentos');
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva (saída existente)
 
-  await page.getByRole('button', { name: 'Novo lançamento' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
+  const linha = page.locator('[data-linha-rapida-lancamento]');
 
-  // Default é saída — o seletor abre com "− Saída" marcado.
-  await expect(dialog.getByRole('button', { name: '− Saída' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.getByRole('button', { name: '+ Entrada' })).toHaveAttribute('aria-pressed', 'false');
+  // Default é saída — o toggle abre com "Saída" marcado.
+  await expect(linha.getByRole('button', { name: 'Saída' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(linha.getByRole('button', { name: 'Entrada' })).toHaveAttribute('aria-pressed', 'false');
 
-  await dialog.getByRole('button', { name: '+ Entrada' }).click();
-  await expect(dialog.getByRole('button', { name: '+ Entrada' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.getByRole('heading', { name: 'Adicionar entrada' })).toBeVisible();
+  await linha.getByRole('button', { name: 'Entrada' }).click();
+  await expect(linha.getByRole('button', { name: 'Entrada' })).toHaveAttribute('aria-pressed', 'true');
 
-  await dialog.getByLabel(/valor/i).fill('50000'); // máscara de centavos: 50000 → R$ 500,00
-  await dialog.getByLabel(/descri/i).fill('Venda de setembro');
+  await linha.getByLabel('Valor').fill('50000'); // máscara de centavos: 50000 → R$ 500,00
+  await linha.getByLabel('Descrição').fill('Venda de setembro');
 
   // A categoria só oferece RECEITA agora — "Aluguel" (despesa) não aparece,
-  // prova de que `categoriasDoTipo` filtra pelo tipo escolhido, não só pelo
+  // prova de que a linha rápida filtra pelo tipo escolhido, não só pelo
   // que `useGastosData` expõe.
-  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
-  await expect(page.getByRole('option', { name: 'Aluguel' })).toHaveCount(0);
-  await page.getByRole('option', { name: 'Vendas' }).click();
+  await expect(linha.getByLabel('Categoria').locator('option', { hasText: 'Aluguel' })).toHaveCount(0);
+  await linha.getByLabel('Categoria').selectOption(CATEGORIA_RECEITA.id);
 
-  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
-  await page.getByRole('option', { name: 'Banco Empresa' }).click();
+  // O gatilho reage ao tipo: "pago" não descreve um recebimento.
+  const gatilhoPendente = linha.getByRole('switch', { name: 'Ainda não foi recebido' });
+  await expect(gatilhoPendente).toHaveAttribute('aria-checked', 'false');
+  await gatilhoPendente.click();
+  await expect(gatilhoPendente).toHaveAttribute('aria-checked', 'true');
 
-  // O checkbox reage ao tipo: "pago" não descreve um recebimento.
-  const checkboxPendente = dialog.getByRole('checkbox', { name: 'Ainda não foi recebido' });
-  await expect(checkboxPendente).not.toBeChecked();
-  await checkboxPendente.check();
-  await expect(dialog.getByText(/aparece em Conferência e A receber/)).toBeVisible();
+  await linha.getByLabel('Valor').press('Enter');
 
-  await dialog.getByRole('button', { name: 'Salvar entrada' }).click();
-
-  // Prova por MUTAÇÃO: o corpo do POST, não só "o diálogo fechou".
+  // Prova por MUTAÇÃO: o corpo do POST, não só "a linha limpou".
   await expect.poll(() => corpoEnviado).not.toBeNull();
   expect(corpoEnviado).toMatchObject({
     tipo: 'entrada',
@@ -239,8 +235,13 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   // Prova por `getComputedStyle` (não por className — `cn()` deste projeto
   // não usa tailwind-merge, comparar className não prova a cor RENDERIZADA):
   // a entrada mostra "+" e uma cor diferente da saída ao lado.
-  const linhaEntrada = page.getByRole('button', { name: /Editar gasto Venda de setembro/ });
-  const linhaSaida = page.getByRole('button', { name: /Editar gasto Material de escritório/ });
+  //
+  // Task 2: a lista virou `ListaDeLancamentos` (ruling do controlador) — o
+  // item não é mais um `<button>` só ("Editar gasto X"), é um `<li>` com o
+  // texto e um botão de ação SEPARADO ("Editar"); acha-se o item pela
+  // DESCRIÇÃO, não pelo nome do botão.
+  const linhaEntrada = page.getByRole('listitem').filter({ hasText: 'Venda de setembro' });
+  const linhaSaida = page.getByRole('listitem').filter({ hasText: 'Material de escritório' });
   await expect(linhaEntrada.locator('span.num')).toHaveText('+ R$ 500,00');
   await expect(linhaSaida.locator('span.num')).toHaveText('− R$ 90,00');
   const corEntrada = await linhaEntrada.locator('span.num').evaluate((el) => getComputedStyle(el).color);
@@ -310,7 +311,11 @@ test('editar uma entrada existente mantém a categoria de receita — não some 
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
   await expect(page.getByText('Consultoria prestada')).toBeVisible(); // âncora positiva
 
-  await page.getByRole('button', { name: /Editar gasto Consultoria prestada/ }).click();
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Consultoria prestada' })
+    .getByRole('button', { name: 'Editar' })
+    .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   // Ordem do dono (24/08, spec Empresa 3 §6.3) reverteu a Task 17: o
@@ -330,7 +335,7 @@ test('editar uma entrada existente mantém a categoria de receita — não some 
   await expect(botaoCategoria).not.toContainText('Selecione');
 });
 
-test('sem tocar no seletor, o lançamento continua sendo criado como saída — comportamento de sempre', async ({
+test('sem tocar no toggle, o lançamento continua sendo criado como saída — comportamento de sempre', async ({
   page,
 }) => {
   let corpoEnviado: unknown = null;
@@ -354,19 +359,12 @@ test('sem tocar no seletor, o lançamento continua sendo criado como saída — 
   await page.goto('/__preview/empresa-lancamentos');
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Novo lançamento' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('heading', { name: 'Adicionar gasto' })).toBeVisible();
-
-  await dialog.getByLabel(/valor/i).fill('7500'); // 7500 → R$ 75,00
-  await dialog.getByLabel(/descri/i).fill('Papelaria');
-  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
-  await page.getByRole('option', { name: 'Aluguel' }).click();
-  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
-  await page.getByRole('option', { name: 'Banco Empresa' }).click();
-  // Seletor fica em "− Saída" — não tocamos nele: é o caminho de sempre.
-  await dialog.getByRole('button', { name: 'Salvar gasto' }).click();
+  const linha = page.locator('[data-linha-rapida-lancamento]');
+  await linha.getByLabel('Valor').fill('7500'); // 7500 → R$ 75,00
+  await linha.getByLabel('Descrição').fill('Papelaria');
+  await linha.getByLabel('Categoria').selectOption(CATEGORIA_DESPESA.id);
+  // Toggle fica em "Saída" — não tocamos nele: é o caminho de sempre.
+  await linha.getByLabel('Valor').press('Enter');
 
   await expect.poll(() => corpoEnviado).not.toBeNull();
   expect(corpoEnviado).toMatchObject({ tipo: 'saida', descricao: 'Papelaria', efetivada: true });
@@ -401,7 +399,11 @@ test('editar tipo e pendente de um lançamento existente grava tipo:\'entrada\' 
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva
 
-  await page.getByRole('button', { name: /Editar gasto Material de escritório/ }).click();
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Material de escritório' })
+    .getByRole('button', { name: 'Editar' })
+    .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
 

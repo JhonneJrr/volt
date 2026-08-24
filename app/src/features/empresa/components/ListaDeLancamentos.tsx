@@ -24,6 +24,20 @@ export interface ListaDeLancamentosProps {
   /** `data-testid` do total, para o teste ancorar sem depender de texto solto. */
   idDoTotal: string;
   acao?: AcaoDeLinha;
+  /**
+   * Task 2 (Volt Empresa, ruling do controlador): quando presente, a lista
+   * renderiza ESTES itens em vez de buscar sozinha via `useTransacoes(filtro)`
+   * — `filtro` continua obrigatório (mantém a assinatura estável) mas é
+   * ignorado nesse modo, e a busca própria fica DESLIGADA (`useTransacoes`
+   * recebe `enabled: false`, não some — regra dos Hooks). Existe porque
+   * `LancamentosPage` já tem os itens do MÊS/quinzena/categoria filtrados
+   * via `useGastosData` + filtragem local (a quinzena não é expressável em
+   * `FiltroTransacoes`) — pedir de novo aqui duplicaria a busca e destoaria
+   * do que a página já decidiu mostrar. Opt-in: `PendenciasPage` não passa
+   * isto, então continua buscando por conta própria, ZERO mudança de
+   * comportamento para ela.
+   */
+  itensPreCarregados?: Transacao[];
 }
 
 /**
@@ -38,8 +52,20 @@ export interface ListaDeLancamentosProps {
  * agrupamento por dia via `agruparPorDia` (exportada de lá para não
  * duplicar), `GlassCard` como superfície, `.num font-dado` para dinheiro.
  */
-export function ListaDeLancamentos({ filtro, vazio, idDoTotal, acao }: ListaDeLancamentosProps) {
-  const { data: itens, isPending, isError } = useTransacoes(filtro);
+export function ListaDeLancamentos({
+  filtro,
+  vazio,
+  idDoTotal,
+  acao,
+  itensPreCarregados,
+}: ListaDeLancamentosProps) {
+  const buscaPropriaHabilitada = itensPreCarregados === undefined;
+  const {
+    data: itensDaBusca,
+    isPending,
+    isError,
+  } = useTransacoes(filtro, { enabled: buscaPropriaHabilitada });
+  const itens = itensPreCarregados ?? itensDaBusca;
   const { data: categorias } = useCategorias();
 
   const categoriaPorId = useMemo(
@@ -55,7 +81,7 @@ export function ListaDeLancamentos({ filtro, vazio, idDoTotal, acao }: ListaDeLa
 
   const grupos = useMemo(() => agruparPorDia(itens ?? []), [itens]);
 
-  if (isPending) {
+  if (buscaPropriaHabilitada && isPending) {
     return (
       <GlassCard padding="none">
         <p className="p-4 text-sm text-text-muted">Carregando lançamentos…</p>
@@ -63,7 +89,7 @@ export function ListaDeLancamentos({ filtro, vazio, idDoTotal, acao }: ListaDeLa
     );
   }
 
-  if (isError) {
+  if (buscaPropriaHabilitada && isError) {
     return (
       <GlassCard padding="none">
         <p className="p-4 text-sm text-text-muted">Não consegui carregar agora. Recarregue a página.</p>
