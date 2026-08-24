@@ -86,9 +86,13 @@ Rodar de dentro de `app/`:
   — ASCII puro no arquivo, caractere certo no servidor. Ver `0018`.
 - **Conexão ao banco:** o "Host do banco" do arquivo de credenciais (`db.<ref>`)
   **não resolve mais**. Use o pooler em `aws-1-sa-east-1.pooler.supabase.com:5432`,
-  usuário `postgres.<ref>`. O Supabase **Access Token está revogado**, então
-  `supabase link`/`db push` **e o deploy de Edge Function pela Management API**
-  não funcionam — o caminho pro banco é conexão direta via `pg`.
+  usuário `postgres.<ref>` — note **`aws-1`**, não `aws-0`. O caminho pro banco
+  é conexão direta via `pg`, com o script **ao lado do `node_modules` que tem o
+  `pg`** (`NODE_PATH` não funciona com ESM).
+  ⚠️ **A Management API FUNCIONA** — medido em 23/08/2026 consultando as Edge
+  Functions. O texto anterior dizia que o token estava revogado e ficou **16 dias
+  desatualizado**, desencorajando quem lesse a nem tentar. **O arquivo de
+  credenciais tem DOIS `sbp_`, e o PRIMEIRO é o revogado — use `tail -1`.**
 - **O pooler 5432 é session mode: `BEGIN/COMMIT` funciona.** A regra "instrução
   por instrução" acima é sobre o *separador* que engole comandos (0019), não
   contra atomicidade. Migration destrutiva vai **dentro** de transação.
