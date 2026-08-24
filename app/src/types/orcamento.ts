@@ -8,10 +8,15 @@ export type Orcamento = RegistroEspaco & {
   limite: number;
   /**
    * Centro de custo do orçamento (migration 0037, microprocesso 2.1). Nulo =
-   * orçamento da empresa inteira (escolha deliberada, microprocesso 2.6) ou
+   * orçamento sem centro definido (escolha deliberada, microprocesso 2.6) ou
    * espaço pessoal. Diferente de `transacoes.setor_id` (0031), que é
    * GERADO por gatilho a partir do autor — aqui não há autor/gatilho: quem
    * cria o orçamento escolhe o setor diretamente.
+   *
+   * ⚠️ Dívida 18 / Task 19: NÃO é "orçamento da empresa inteira" — o
+   * comparativo (`OrcadoXRealizado`) soma só as transações do MESMO
+   * `setor_id`, nulo incluso, nunca o total da empresa. Ver `nomeDoCentro`
+   * (`lib/agregacao.ts`).
    */
   setor_id: UUID | null;
 };

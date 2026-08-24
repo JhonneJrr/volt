@@ -20,7 +20,7 @@ export type Meta = RegistroEspaco & {
   status_manual: StatusMeta | null;
   /**
    * Centro de custo da meta (migration 0038, microprocesso 1.2). Nulo = meta
-   * da empresa inteira (escolha deliberada de quem tem escopo `tudo`) ou
+   * sem centro definido (escolha deliberada de quem tem escopo `tudo`) ou
    * espaço pessoal. Igual a `orcamentos.setor_id` (0037): não há gatilho
    * aqui, quem cria a meta escolhe o setor diretamente.
    */
