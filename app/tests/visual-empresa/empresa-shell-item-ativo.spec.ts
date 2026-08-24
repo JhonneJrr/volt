@@ -40,13 +40,18 @@ test('o item da rota atual — e só ele — recebe aria-current', async ({ page
   await expect(ativos).toHaveText('A pagar');
 });
 
-test('o item ativo tem a régua de acento do mockup: inset 3px, roxo #a79cff', async ({ page }) => {
+test('o item ativo tem a régua de acento: inset 3px, cor do token --color-accent', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/empresa/pagar');
 
   const ativo = page.locator('[data-nav-empresa] a[aria-current="page"]');
   const boxShadow = await ativo.evaluate((el) => getComputedStyle(el).boxShadow);
+  // Task v4 (identidade nova): a régua deixou de citar um hex fixo do mockup
+  // antigo (#a79cff) e passou a usar `var(--color-accent)` — que dentro de
+  // `.tema-empresa` claro resolve para o indigo novo (#5b4fe8). O valor abaixo
+  // TEM que acompanhar o token, não o inverso — se `--accent` mudar de novo,
+  // este teste é quem deve mudar.
   expect(boxShadow).toContain('inset');
   expect(boxShadow).toContain('3px');
-  expect(boxShadow).toContain('167, 156, 255'); // #a79cff em rgb
+  expect(boxShadow).toContain('91, 79, 232'); // #5b4fe8 em rgb — --accent do .tema-empresa claro
 });

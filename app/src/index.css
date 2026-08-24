@@ -227,6 +227,40 @@
   --negative: #c22a45;
   --negative-soft: rgb(240 68 99 / 0.13);
 
+  /* PONTE, DE NOVO — AQUI DENTRO. Achado do controlador (24/08, corrigindo o
+     que passou pela revisão da Task 1): sobrescrever só os tokens BRUTOS
+     acima (--bg-base, --accent...) não basta. Toda classe utilitária do app
+     (`bg-canvas`, `text-accent`, `bg-accent-soft`...) usa os nomes de PONTE
+     (`--color-canvas`, `--color-accent`...), que só existem declarados no
+     `@theme` -> `:root`, como `--color-accent: var(--accent)`. CSS resolve
+     esse `var()` UMA VEZ, no elemento onde a ponte foi declarada (`:root`) --
+     o valor JÁ RESOLVIDO é o que herda para baixo. Reescopar o token bruto
+     num `.tema-empresa` mais fundo no DOM não refaz essa substituição; todo
+     descendente continuava herdando o `--color-*` congelado do Pessoal.
+     Confirmado por instrumentação: no MESMO elemento, `--accent` lia
+     `#5b4fe8` (certo) e `--color-accent` lia `#6d5efc` (errado, do :root).
+     A correção é repetir a ponte AQUI, para que a substituição do `var()`
+     aconteça de novo neste escopo, usando os tokens brutos que acabaram de
+     ser redefinidos acima. */
+  --color-canvas: var(--bg-base);
+  --color-surface: var(--glass-bg);
+  --color-surface-strong: var(--glass-bg-strong);
+  --color-surface-hover: var(--glass-bg-hover);
+  --color-surface-sunken: var(--glass-bg-sunken);
+  --color-border-glass: var(--glass-border);
+  --color-border-glass-strong: var(--glass-border-strong);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
+
   --radius-glass: 24px;
 }
 
@@ -258,6 +292,27 @@
   --positive-soft: rgb(52 211 153 / 0.13);
   --negative: #fb9aa6;
   --negative-soft: rgb(251 113 133 / 0.13);
+
+  /* Ponte repetida aqui pelo mesmo motivo do bloco claro acima — ver o
+     comentário lá para a explicação completa do porquê. */
+  --color-canvas: var(--bg-base);
+  --color-surface: var(--glass-bg);
+  --color-surface-strong: var(--glass-bg-strong);
+  --color-surface-hover: var(--glass-bg-hover);
+  --color-surface-sunken: var(--glass-bg-sunken);
+  --color-border-glass: var(--glass-border);
+  --color-border-glass-strong: var(--glass-border-strong);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
 
   --radius-glass: 24px;
 }
