@@ -8,6 +8,8 @@ import { FiltrosGastos } from '../../gastos/components/FiltrosGastos';
 import type { Periodo } from '../../gastos/components/FiltrosGastos';
 import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
 import { ID_LINHA_RAPIDA_DESCRICAO, LinhaRapidaLancamento } from '../components/LinhaRapidaLancamento';
+import { DrawerDetalhes } from '../components/DrawerDetalhes';
+import type { Transacao } from '../../../types';
 
 /**
  * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
@@ -129,6 +131,14 @@ export function LancamentosPage() {
 
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
+
+  // Task 4 (Onda A, spec §5 decisão f) — DEGRADADO: `DrawerDetalhes` mostra o
+  // lançamento em modo SÓ LEITURA (o gate do dono para o Storage segue
+  // pendente, ver `lib/services/anexos.ts` e o relatório da task). `aoAnexar`/
+  // `aoRemoverAnexo` ficam no-op — a UI nem oferece o caminho para chamá-las
+  // (a seção de anexo do drawer é um aviso fixo, sem input), então nenhum dos
+  // dois roda de verdade nesta fase.
+  const [transacaoDetalhe, setTransacaoDetalhe] = useState<Transacao | null>(null);
 
   // `?novo=1` — contrato de interface com a paleta de comandos (Task 11,
   // `PaletaComandos.tsx`): "Novo lançamento" navega para cá com o parâmetro.
@@ -267,10 +277,18 @@ export function LancamentosPage() {
               idDoTotal="total-lancamentos"
               itensPreCarregados={listaFiltrada}
               edicaoInline={{ aoEditar: editarCampo }}
+              anexos={{ aoAbrirDetalhes: setTransacaoDetalhe }}
             />
           </div>
         </>
       )}
+
+      <DrawerDetalhes
+        transacao={transacaoDetalhe}
+        aoFechar={() => setTransacaoDetalhe(null)}
+        aoAnexar={() => {}}
+        aoRemoverAnexo={() => {}}
+      />
     </div>
   );
 }

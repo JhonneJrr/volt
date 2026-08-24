@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownCircle, ArrowUpCircle, CheckCircle2, Clock } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle, CheckCircle2, Clock, Info, Paperclip } from 'lucide-react';
 import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
 import { agruparPorDia } from '../../gastos/components/ListaGastos';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
@@ -65,6 +65,21 @@ export interface ListaDeLancamentosProps {
    */
   edicaoInline?: {
     aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void;
+  };
+  /**
+   * Task 4 (Onda A, spec §5 decisão f) — DEGRADADO: opt-in da MESMA família
+   * de `edicaoInline`/`itensPreCarregados` (ausente = nenhuma linha muda,
+   * `PendenciasPage` continua sem passar isto). Ruling do controlador: o
+   * gate do dono para a infra de Storage (`storage.buckets`/policies, SQL no
+   * relatório da Task 4) segue PENDENTE — por isso o clipe abaixo NUNCA abre
+   * um seletor de arquivo; é só um aviso "em breve" (desabilitado, com
+   * `aria-label` fixo, discutível por leitor de tela sem precisar de hover).
+   * O que fica de fato reachável é `aoAbrirDetalhes` — abre `DrawerDetalhes`
+   * em modo SÓ LEITURA (sem a seção de anexo funcional), via um botão
+   * separado ("Ver detalhes"), não pelo clipe desabilitado.
+   */
+  anexos?: {
+    aoAbrirDetalhes: (t: Transacao) => void;
   };
 }
 
@@ -152,6 +167,7 @@ export function ListaDeLancamentos({
   acao,
   itensPreCarregados,
   edicaoInline,
+  anexos,
 }: ListaDeLancamentosProps) {
   const buscaPropriaHabilitada = itensPreCarregados === undefined;
   const {
@@ -346,6 +362,40 @@ export function ListaDeLancamentos({
                         </Badge>
                       ) : null}
                     </div>
+                    {anexos ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        {/* Clipe: SEMPRE desabilitado nesta task degradada (gate
+                            do Storage pendente, ver o docblock da prop `anexos`
+                            acima) — nunca abre seletor de arquivo. `aria-label`
+                            carrega o "em breve" direto, sem depender de hover
+                            para ser descoberto por teclado/leitor de tela. */}
+                        <button
+                          type="button"
+                          disabled
+                          aria-label="Anexar nota fiscal — em breve"
+                          title="Em breve"
+                          className={cn(
+                            'flex h-11 w-11 shrink-0 cursor-not-allowed items-center justify-center rounded-control',
+                            'border border-border-glass text-text-muted opacity-60',
+                            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                          )}
+                        >
+                          <Paperclip size={16} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Ver detalhes de ${t.descricao || 'lançamento'}`}
+                          onClick={() => anexos.aoAbrirDetalhes(t)}
+                          className={cn(
+                            'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-border-glass',
+                            'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+                            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                          )}
+                        >
+                          <Info size={16} aria-hidden />
+                        </button>
+                      </div>
+                    ) : null}
                     {acao ? (
                       <Button type="button" variant="secondary" size="md" onClick={() => acao.aoClicar(t)}>
                         {acao.rotulo}

@@ -628,6 +628,14 @@
   animation: letreiro-entrar var(--duration-slow) var(--ease-glass) both;
 }
 
+/* Task 4 (Onda A, `DrawerDetalhes.tsx`): desliza da direita. Mesmo padrão de
+   `[data-leme]` acima — animação `both` no PRÓPRIO elemento (não num
+   ancestral), desligada sob `prefers-reduced-motion` no bloco @media do fim
+   desta seção. */
+[data-drawer-detalhes] {
+  animation: drawer-detalhes-entrar var(--duration-slow) var(--ease-glass) both;
+}
+
 /* A luz de standby da assinatura do estúdio, no header. O app se chama Volt —
    a ênfase da marca vem de um LED pulsando, vocabulário elétrico, e NÃO do
    texto piscando: oscilar a opacidade da frase quebraria o contraste AA no meio
@@ -683,6 +691,10 @@
   from { transform: translateY(8px); opacity: 0; }
   to   { transform: translateY(0);   opacity: 1; }
 }
+@keyframes drawer-detalhes-entrar {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
 
 /* A partir da sidebar, as bolhas também não passam por baixo dela. */
 @media (min-width: 1024px) {
@@ -696,7 +708,8 @@
   .fita-marquee,
   .no-categoria[data-bolha]::after,
   [data-leme],
-  [data-leme-letreiro] {
+  [data-leme-letreiro],
+  [data-drawer-detalhes] {
     animation: none;
   }
 
