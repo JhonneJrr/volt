@@ -13,7 +13,7 @@ import {
   lerMarcaPrimeiraPessoa,
   limparPrimeiraPessoa,
 } from '../../lib/primeiraPessoa';
-import { Button } from '../../components/ui';
+import { Button, ThemeToggle } from '../../components/ui';
 import { PrimeiraPessoa } from './components/PrimeiraPessoa';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
@@ -398,14 +398,16 @@ export function AppShellEmpresa() {
   const semNavegacao = !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null);
 
   return (
-    <div className="flex min-h-svh flex-col lg:flex-row">
+    // `tema-empresa`: identidade visual nova em teste (24/08), escopada aqui
+    // de propósito — ver `index.css` — para não mudar 1px do app Pessoal.
+    <div className="tema-empresa flex min-h-svh flex-col lg:flex-row">
       {!semNavegacao && (
         <nav
           data-nav-empresa
           aria-label="Navegação principal"
-          className="flex shrink-0 gap-1 overflow-x-auto bg-[#151230] p-2 text-[#cfd2e6] lg:w-[196px] lg:flex-col lg:overflow-visible lg:p-4"
+          className="flex shrink-0 items-center gap-1 overflow-x-auto bg-surface-strong p-2 text-text-secondary lg:w-[196px] lg:flex-col lg:items-stretch lg:overflow-visible lg:p-4"
         >
-          <div className="hidden px-2 pb-4 text-[15px] font-extrabold tracking-[0.13em] text-white lg:block">
+          <div className="hidden px-2 pb-4 text-[15px] font-extrabold tracking-[0.13em] text-text-primary lg:block">
             VOLT
           </div>
           {ITENS.map(({ para, rotulo, Icone }) => (
@@ -421,13 +423,12 @@ export function AppShellEmpresa() {
               className={({ isActive }) =>
                 [
                   'flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-[13px]',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a79cff]',
-                  // A régua vertical roxa do mockup (`.hq-nav.on` em aba-hierarquia.html):
-                  // `box-shadow: inset 3px 0 0 #a79cff`. É o único lugar onde o
-                  // violeta do Volt aparece nesta casca — não é decoração opcional.
+                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                  // A régua vertical de destaque: `box-shadow: inset 3px 0 0 var(--color-accent)`.
+                  // Não é decoração opcional — é o único traço de cor de marca nesta casca.
                   isActive
-                    ? 'bg-[#a79cff]/16 font-semibold text-white shadow-[inset_3px_0_0_#a79cff]'
-                    : 'hover:bg-white/5',
+                    ? 'bg-accent-soft font-semibold text-text-primary shadow-[inset_3px_0_0_var(--color-accent)]'
+                    : 'hover:bg-surface-hover',
                 ].join(' ')
               }
             >
@@ -435,6 +436,9 @@ export function AppShellEmpresa() {
               {rotulo}
             </NavLink>
           ))}
+          <div className="lg:mt-auto lg:pt-2">
+            <ThemeToggle className="ml-1 lg:ml-0" />
+          </div>
         </nav>
       )}
       <main className="min-w-0 flex-1 bg-canvas">

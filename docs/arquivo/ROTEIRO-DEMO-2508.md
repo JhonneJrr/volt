@@ -1,5 +1,10 @@
 # Roteiro da demonstração — 25/08/2026
 
+> ⚠️ **ARQUIVADO em 2026-08-24.** O dono decidiu que o Volt Empresa não é para uma demo pontual — é para ser um app completo, no mesmo nível do Volt Pessoal. Este roteiro foi escrito em 23/08 sob essa premissa (uma única sessão de cliente, 25/08) e algumas decisões aqui — “A pagar/A receber não são clicadas”, “Análises sai do tour” — fazem sentido para UMA demo, não para o produto real. Mantido como registro histórico do que foi decidido e por quê; NÃO seguir como guia de uso do produto. A leitura de completude que substitui este enquadramento está em `docs/ROADMAP-EMPRESA.md`.
+
+---
+
+
 > **Escrito por mim (Task 12, batelada de 23/08), sozinho, sob o protocolo
 > "o mesmo de sempre" (ausência combinada).** Não é uma decisão do dono — é a
 > proposta para ele revisar antes do dia 25. Pontos que precisam da palavra
