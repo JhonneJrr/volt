@@ -4,14 +4,19 @@ import { medirAlvosTocaveis } from './helpers/piso';
 const PORTA = process.env.VOLT_PORTA_EMPRESA ?? '5184';
 const BASE = `http://localhost:${PORTA}`;
 
-test('A pagar lista so saida pendente, e o total confere', async ({ page }) => {
+// Pendências (Task 3/4, microprocessos 12.1-12.4): "A pagar", "A receber" e
+// "Conferência" eram três telas (`TitulosPage`/`ConferenciaPage`); a Task 4
+// apagou as duas e trocou as rotas antigas por redirects para `PendenciasPage`,
+// que serve o mesmo conteúdo em sub-abas (`?aba=pagar|receber|conferir`).
+// Os testes abaixo navegam pela rota CANÔNICA nova (preview de Pendências);
+// o teste de redirect, ao final do arquivo, cobre o deep link antigo.
+test('Pendências (sub-aba Pagar) lista so saida pendente, e o total confere', async ({ page }) => {
   await page.route('**/rest/v1/transacoes*', async (route) => {
-    // Filtro-aware: a suíte de mutação da Task 3 troca `efetivada: false` por
-    // `true` em `TitulosPage` e espera a lista vir vazia — um mock que
-    // devolve os mesmos dois lançamentos para QUALQUER query string não
-    // alcança o filtro (o defeito não vira teste vermelho). Espelha, do lado
-    // do mock, o `eq('efetivada', filtro.efetivada)` que `aplicarFiltroTransacoes`
-    // (Task 1, `lib/filtroTransacoes.ts`) manda pro Supabase.
+    // Filtro-aware: um mock que devolve os mesmos dois lançamentos para
+    // QUALQUER query string não alcança o filtro (o defeito não vira teste
+    // vermelho). Espelha, do lado do mock, o `eq('efetivada', filtro.efetivada)`
+    // que `aplicarFiltroTransacoes` (Task 1, `lib/filtroTransacoes.ts`) manda
+    // pro Supabase.
     const url = new URL(route.request().url());
     if (url.searchParams.get('efetivada') !== 'eq.false') {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
@@ -27,18 +32,20 @@ test('A pagar lista so saida pendente, e o total confere', async ({ page }) => {
     });
   });
 
-  await page.goto(`${BASE}/__preview/empresa-pagar`);
+  await page.goto(`${BASE}/__preview/empresa-pendencias?aba=pagar`);
 
   // Ancora positiva ANTES de qualquer toHaveCount(0):
   // sem ela, uma pagina em branco passaria no teste.
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Fornecedor A')).toBeVisible();
   await expect(page.getByText('Fornecedor B')).toBeVisible();
   await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 200,00');
 });
 
-test('A receber lista so entrada pendente, e o total confere', async ({ page }) => {
+test('Pendências (sub-aba Receber) lista so entrada pendente, e o total confere', async ({ page }) => {
   await page.route('**/rest/v1/transacoes*', async (route) => {
-    // Filtro-aware nas DUAS dimensões que distinguem esta aba da "A pagar":
+    // Filtro-aware nas DUAS dimensões que distinguem esta sub-aba da "Pagar":
     // `efetivada=eq.false` (pendente) e `tipo=eq.entrada` (achado da revisão
     // da Task 3 — sem checar `tipo` aqui, a prova por mutação do `tipo` não
     // alcançaria este teste, mesma lógica de `aplicarFiltroTransacoes`,
@@ -60,20 +67,23 @@ test('A receber lista so entrada pendente, e o total confere', async ({ page }) 
     });
   });
 
-  await page.goto(`${BASE}/__preview/empresa-receber`);
+  await page.goto(`${BASE}/__preview/empresa-pendencias?aba=receber`);
 
   // Ancora positiva ANTES de qualquer toHaveCount(0):
   // sem ela, uma pagina em branco passaria no teste.
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Cliente A')).toBeVisible();
   await expect(page.getByText('Cliente B')).toBeVisible();
   await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 400,05');
 });
 
 // Conferência (12.4 conciliação bancária, reduzida a "marcar manual" — sem
-// extrato importado, ver o docblock de ConferenciaPage.tsx). Este teste prova
-// a MUTAÇÃO, não a tela: captura o PATCH e assere corpo E url, porque um
-// mock que devolvesse as mesmas linhas ignorando query params passaria mesmo
-// com o lançamento errado marcado (lição da prova por mutação da Task 3).
+// extrato importado, ver o docblock de `PendenciasPage.tsx`, que absorveu a
+// antiga `ConferenciaPage.tsx` na Task 4). Este teste prova a MUTAÇÃO, não a
+// tela: captura o PATCH e assere corpo E url, porque um mock que devolvesse
+// as mesmas linhas ignorando query params passaria mesmo com o lançamento
+// errado marcado (lição da prova por mutação da Task 3).
 test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', async ({ page }) => {
   const patches: Array<{ url: string; corpo: unknown }> = [];
 
@@ -92,14 +102,19 @@ test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', as
     });
   });
 
-  await page.goto(`${BASE}/__preview/empresa-conferencia`);
+  await page.goto(`${BASE}/__preview/empresa-pendencias?aba=conferir`);
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Boleto luz')).toBeVisible(); // ancora positiva
 
-  // Piso de 44px: "Conferir" e o UNICO controle interativo desta tela — a
-  // feature inteira e clicar nele. Mesmo instrumento de hierarquia.spec.ts
-  // (helpers/piso.ts): mede a CAIXA renderizada, nao a classe do JSX (o
-  // `cn()` deste projeto nao usa tailwind-merge).
-  const alvos = await medirAlvosTocaveis(page, '[data-conferencia]');
+  // Piso de 44px: "Conferir" e o UNICO controle interativo do PAINEL desta
+  // sub-aba — a feature inteira e clicar nele. Escopado a `#painel-conferir`
+  // (o `role="tabpanel"` da sub-aba ativa, `PendenciasPage.tsx`), não a
+  // `[data-pendencias]` inteiro, que também tem os botões da barra de
+  // sub-abas. Mesmo instrumento de hierarquia.spec.ts (helpers/piso.ts): mede
+  // a CAIXA renderizada, nao a classe do JSX (o `cn()` deste projeto nao usa
+  // tailwind-merge).
+  const alvos = await medirAlvosTocaveis(page, '#painel-conferir');
   const semCaixa = alvos.filter((a) => !a.temCaixa);
   expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), 'alvo no DOM sem caixa tocável').toEqual([]);
   for (const a of alvos) {
@@ -111,6 +126,31 @@ test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', as
   await expect.poll(() => patches.length).toBe(1);
   expect(patches[0]?.corpo).toMatchObject({ efetivada: true });
   expect(patches[0]?.url).toContain('alvo-1'); // a linha CERTA, nao qualquer uma
+});
+
+// Task 4 (re-revisão obrigatória): as 3 rotas ANTIGAS viraram redirects para
+// `PendenciasPage`, na sub-aba certa — este é o assert dedicado que prova o
+// deep link antigo aterrissando no lugar certo (as 3 provas acima já testam
+// o conteúdo via a rota NOVA; esta prova o REDIRECT em si, nas 3 direções).
+test('deep link antigo de A pagar/A receber/Conferência redireciona para a sub-aba certa de Pendências', async ({
+  page,
+}) => {
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto(`${BASE}/__preview/empresa-pagar`);
+  await expect(page).toHaveURL(/\/__preview\/empresa-pendencias\?aba=pagar$/);
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
+
+  await page.goto(`${BASE}/__preview/empresa-receber`);
+  await expect(page).toHaveURL(/\/__preview\/empresa-pendencias\?aba=receber$/);
+  await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
+
+  await page.goto(`${BASE}/__preview/empresa-conferencia`);
+  await expect(page).toHaveURL(/\/__preview\/empresa-pendencias\?aba=conferir$/);
+  await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
 });
 
 // DRE (2.3 apuração da DRE gerencial). A soma em si já é provada, com mutação,

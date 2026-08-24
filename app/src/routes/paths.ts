@@ -84,8 +84,8 @@ export const paths = {
   /**
    * Pendências (Task 3) — funde A pagar/A receber/Conferência num item só,
    * com sub-abas (`?aba=pagar|receber|conferir`). As três rotas ANTIGAS
-   * acima continuam de pé até a Task 4 (que troca cada uma por um redirect
-   * pra cá e apaga `TitulosPage.tsx`/`ConferenciaPage.tsx`).
+   * acima viraram redirects pra cá na Task 4, que também apagou
+   * `TitulosPage.tsx`/`ConferenciaPage.tsx`.
    */
   empresaPendencias: '/empresa/pendencias',
   empresaDre: '/empresa/dre',

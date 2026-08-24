@@ -13,8 +13,8 @@ import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
  * microprocessos `12.1`–`12.4` do `docs/MAPA-DE-PROCESSOS.md`.
  *
  * As rotas ANTIGAS (`empresaPagar`/`empresaReceber`/`empresaConciliacao`)
- * continuam de pé depois desta task — a Task 4 é quem as troca por redirects
- * e apaga `TitulosPage.tsx`/`ConferenciaPage.tsx`. Esta task só ADICIONA.
+ * viraram redirects pra cá na Task 4, que também apagou
+ * `TitulosPage.tsx`/`ConferenciaPage.tsx`.
  *
  * `useMesAtivo` (Task 2) — NÃO É CONSUMIDO aqui, de propósito: pendência não
  * é um corte de mês, é atemporal (uma conta vencida em julho continua "a

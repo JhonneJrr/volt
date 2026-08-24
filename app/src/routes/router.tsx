@@ -18,14 +18,12 @@ import { useModo } from '../lib/hooks';
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
 import {
-  ConferenciaPage,
   DrePage,
   HierarquiaPage,
   LancamentosPage,
   OrcamentoPage,
   PainelPage,
   PendenciasPage,
-  TitulosPage,
 } from '../features/empresa/lazy';
 import App from '../App';
 
@@ -347,67 +345,19 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <LancamentosPage /> }],
   },
-  // Preview de DEV: as abas A pagar / A receber (Task 3), sem auth/realtime.
-  // Mesmo raciocínio do `ContextoEspacoAtivo.Provider` das duas rotas acima —
-  // `TitulosPage` chama `useTransacoes` de verdade (via `ListaDeLancamentos`),
-  // então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null` e nunca
-  // consultaria nada; o teste falharia por falta de contexto, não por defeito
-  // da tela.
-  {
-    path: paths.previewEmpresaPagar,
-    element: (
-      <ContextoEspacoAtivo.Provider
-        value={{
-          espacoId: 'usuario-mock',
-          setEspacoId: () => {},
-          ehPessoal: false,
-          usuarioId: 'usuario-mock',
-        }}
-      >
-        <AppShellEmpresa />
-      </ContextoEspacoAtivo.Provider>
-    ),
-    errorElement: <RouteErro />,
-    children: [{ index: true, element: <TitulosPage tipo="saida" /> }],
-  },
+  // Preview de DEV: as três rotas ANTIGAS de A pagar/A receber/Conferência
+  // (Task 3/4), agora apenas REDIRECTS. `TitulosPage`/`ConferenciaPage` foram
+  // apagadas na Task 4 — quem serve estes três deep links é `PendenciasPage`,
+  // na sub-aba certa via `?aba=`. Mesmo padrão do redirect da árvore
+  // protegida logo abaixo.
+  { path: paths.previewEmpresaPagar, element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=pagar`} replace /> },
   {
     path: paths.previewEmpresaReceber,
-    element: (
-      <ContextoEspacoAtivo.Provider
-        value={{
-          espacoId: 'usuario-mock',
-          setEspacoId: () => {},
-          ehPessoal: false,
-          usuarioId: 'usuario-mock',
-        }}
-      >
-        <AppShellEmpresa />
-      </ContextoEspacoAtivo.Provider>
-    ),
-    errorElement: <RouteErro />,
-    children: [{ index: true, element: <TitulosPage tipo="entrada" /> }],
+    element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=receber`} replace />,
   },
-  // Preview de DEV: a aba Conferência (Task 4), sem auth/realtime. Mesmo
-  // raciocínio das rotas de preview acima — `ConferenciaPage` chama
-  // `useTransacoes`/`useAtualizarTransacao` de verdade (via `ListaDeLancamentos`),
-  // então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null` e nunca
-  // consultaria nada.
   {
     path: paths.previewEmpresaConferencia,
-    element: (
-      <ContextoEspacoAtivo.Provider
-        value={{
-          espacoId: 'usuario-mock',
-          setEspacoId: () => {},
-          ehPessoal: false,
-          usuarioId: 'usuario-mock',
-        }}
-      >
-        <AppShellEmpresa />
-      </ContextoEspacoAtivo.Provider>
-    ),
-    errorElement: <RouteErro />,
-    children: [{ index: true, element: <ConferenciaPage /> }],
+    element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=conferir`} replace />,
   },
   // Preview de DEV: a aba Pendências (Task 3), sem auth/realtime. Mesmo
   // raciocínio das rotas de preview acima — `PendenciasPage` chama
@@ -518,12 +468,20 @@ export const router = createBrowserRouter([
         children: [
           { path: paths.empresaPainel, element: <PainelPage /> },
           { path: paths.empresaLancamentos, element: <LancamentosPage /> },
-          { path: paths.empresaPagar, element: <TitulosPage tipo="saida" /> },
-          { path: paths.empresaReceber, element: <TitulosPage tipo="entrada" /> },
-          { path: paths.empresaConciliacao, element: <ConferenciaPage /> },
+          // As três rotas ANTIGAS (A pagar/A receber/Conferência) viraram
+          // REDIRECTS na Task 4 — `PendenciasPage` (abaixo) é quem serve o
+          // deep link antigo, na sub-aba certa via `?aba=`. `TitulosPage`/
+          // `ConferenciaPage` foram apagadas.
+          { path: paths.empresaPagar, element: <Navigate to={`${paths.empresaPendencias}?aba=pagar`} replace /> },
+          {
+            path: paths.empresaReceber,
+            element: <Navigate to={`${paths.empresaPendencias}?aba=receber`} replace />,
+          },
+          {
+            path: paths.empresaConciliacao,
+            element: <Navigate to={`${paths.empresaPendencias}?aba=conferir`} replace />,
+          },
           // Pendências (Task 3) — funde as três acima numa tela com sub-abas.
-          // As três de cima continuam de pé (Task 4 é quem as troca por
-          // redirects); esta rota é NOVA, só soma.
           { path: paths.empresaPendencias, element: <PendenciasPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
           { path: paths.empresaOrcamento, element: <OrcamentoPage /> },

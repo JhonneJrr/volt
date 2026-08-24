@@ -173,15 +173,22 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
   // sem spread de `input`).
   expect('pendente' in (corpoEnviado as Record<string, unknown>)).toBe(false);
 
-  // --- 2) A CONSEQUÊNCIA: aparece em "A pagar" ---
+  // --- 2) A CONSEQUÊNCIA: aparece em "Pendências", sub-aba Pagar ---
+  // `/__preview/empresa-pagar` (deep link ANTIGO) agora é um redirect (Task
+  // 4) para `PendenciasPage` na sub-aba certa — "A pagar" deixou de ser uma
+  // tela própria, virou `?aba=pagar`.
   await page.goto('/__preview/empresa-pagar');
-  await expect(page.getByRole('heading', { name: 'A pagar' })).toBeVisible();
+  await expect(page).toHaveURL(/\?aba=pagar$/);
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Aluguel de setembro')).toBeVisible(); // não fica "Nenhuma conta em aberto"
   await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 300,00');
 
-  // --- 3) A CONSEQUÊNCIA: aparece em "Conferência" ---
+  // --- 3) A CONSEQUÊNCIA: aparece em "Pendências", sub-aba Conferir ---
   await page.goto('/__preview/empresa-conferencia');
-  await expect(page.getByRole('heading', { name: 'Conferência' })).toBeVisible();
+  await expect(page).toHaveURL(/\?aba=conferir$/);
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Aluguel de setembro')).toBeVisible(); // não fica "Nada pendente de conferência"
   await expect(page.getByRole('button', { name: 'Conferir' })).toBeVisible();
 });

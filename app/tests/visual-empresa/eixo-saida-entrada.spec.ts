@@ -238,9 +238,13 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   const corSaida = await linhaSaida.locator('span.num').evaluate((el) => getComputedStyle(el).color);
   expect(corEntrada).not.toBe(corSaida);
 
-  // --- 3) A CONSEQUÊNCIA (Step 6): aparece em "A receber" ---
+  // --- 3) A CONSEQUÊNCIA (Step 6): aparece em "Pendências", sub-aba Receber ---
+  // `/__preview/empresa-receber` (deep link ANTIGO) agora é um redirect
+  // (Task 4) para `PendenciasPage` na sub-aba certa.
   await page.goto('/__preview/empresa-receber');
-  await expect(page.getByRole('heading', { name: 'A receber' })).toBeVisible();
+  await expect(page).toHaveURL(/\?aba=receber$/);
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Venda de setembro')).toBeVisible(); // não fica "Nada a receber em aberto"
   await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 500,00');
 

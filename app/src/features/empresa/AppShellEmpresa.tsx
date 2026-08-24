@@ -1,8 +1,8 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
-  ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, BarChart3,
-  Building2, CloudOff, MessageSquare, PieChart, Receipt, Scale, Users,
+  BarChart3,
+  Building2, CloudOff, Hourglass, MessageSquare, PieChart, Receipt, Scale, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
@@ -32,21 +32,19 @@ import type { ButtonSize, ButtonVariant } from '../../components/ui';
  * neste projeto) a lateral vira faixa horizontal rolável: o celular continua
  * servindo para lançar, que é onde o Volt ganha dos concorrentes.
  *
- * 9 itens desde a Task 14 (Orçamento, entre DRE e Consultor) — antes eram 8.
- * `OrcadoXRealizado` (comparativo orçado × realizado, microprocesso `2.6`)
- * morava dentro da aba DRE (Ruling 12 do controlador); o dono reverteu essa
- * decisão em 23/08 e escolheu a aba própria — o mapa de processos confirma
- * que `2.6` não pertence ao `2.3` (DRE gerencial). Posição logo depois da
- * DRE: orçado × realizado se lê depois de ver o realizado, e é o único ponto
- * do menu onde essa leitura em sequência faz sentido — nenhuma outra aba
- * depende de ver antes.
+ * 7 itens desde a Task 4 — antes eram 9 (Task 14 havia somado Orçamento).
+ * "A pagar", "A receber" e "Conferência" eram o MESMO componente
+ * (`TitulosPage`, parametrizado por `tipo`) mais uma quase-cópia
+ * (`ConferenciaPage`): a Task 3 fundiu as três em `PendenciasPage`, com
+ * sub-abas (Pagar | Receber | Conferir); esta task troca os três itens de
+ * nav por um só, "Pendências", entre Lançamentos e DRE — a mesma posição das
+ * três que ele substitui, a mais próxima de Lançamentos (quem alimenta as
+ * pendências) e antes do resultado (DRE) que elas ainda não entraram.
  */
 const ITENS = [
   { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
   { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt },
-  { para: paths.empresaPagar,       rotulo: 'A pagar',     Icone: ArrowDownCircle },
-  { para: paths.empresaReceber,     rotulo: 'A receber',   Icone: ArrowUpCircle },
-  { para: paths.empresaConciliacao, rotulo: 'Conferência', Icone: ArrowLeftRight },
+  { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass },
   { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
   { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale },
   { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },

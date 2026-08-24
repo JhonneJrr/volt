@@ -9,7 +9,13 @@
  * `/gastos` antes de a casca montar — exatamente o comportamento que
  * `tests/visual/raiz-modo-pessoal.spec.ts` prova. Este arquivo prova o lado de
  * dentro da porta: com `VITE_MODO=empresa` (projeto `visual-empresa`), a
- * navegação real chega até `/empresa/pagar` e o item certo fica `aria-current`.
+ * navegação real chega até `/empresa/pendencias` e o item certo fica
+ * `aria-current`.
+ *
+ * Task 4: `/empresa/pagar` (deep link ANTIGO) virou um `<Navigate>` para
+ * `/empresa/pendencias?aba=pagar` — o teste abaixo navega pelo link antigo de
+ * propósito, para provar que o redirect aterrissa no item de nav CERTO
+ * ("Pendências"), não mais em "A pagar" (item apagado).
  *
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real —
  * `auth/v1` e `rest/v1` respondidos localmente.
@@ -31,18 +37,23 @@ test.beforeEach(async ({ page }) => {
   await injetarSessaoFake(page, 'usuario-teste');
 });
 
-test('o item da rota atual — e só ele — recebe aria-current', async ({ page }) => {
+test('deep link antigo (/empresa/pagar) redireciona para Pendências, e só ela recebe aria-current', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/empresa/pagar');
 
+  // O redirect (Task 4) troca a URL — a prova de que ele de fato aconteceu.
+  await expect(page).toHaveURL(/\/empresa\/pendencias\?aba=pagar$/);
+
   const ativos = page.locator('[data-nav-empresa] a[aria-current="page"]');
   await expect(ativos).toHaveCount(1);
-  await expect(ativos).toHaveText('A pagar');
+  await expect(ativos).toHaveText('Pendências');
 });
 
 test('o item ativo tem a régua de acento: inset 3px, cor do token --color-accent', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/empresa/pagar');
+  await page.goto('/empresa/pendencias');
 
   const ativo = page.locator('[data-nav-empresa] a[aria-current="page"]');
   const boxShadow = await ativo.evaluate((el) => getComputedStyle(el).boxShadow);
