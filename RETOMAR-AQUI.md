@@ -27,25 +27,40 @@ nunca só o número.**
 
 ## 📍 ONDE PARAMOS
 
-**10 de 13 tasks do plano `2026-08-22-volt-empresa-vistas-e-centro-de-custo`
-fechadas**, todas com revisão e re-revisão limpas.
+**AS 13 TASKS DO PLANO ESTÃO FECHADAS**, e mais **6 tasks de escopo novo** que
+o dono decidiu por entrevista depois da revisão ampla. Todas com revisão e
+re-revisão limpas.
 
-⚠️ **Conte TASKS, não commits.** Eu inflei este placar duas vezes hoje (escrevi
-11 e depois 12) porque contei commits — a Task 7 sozinha rendeu quatro, e cada
-rodada de correção soma mais.
+# 🎉 AS 9 ABAS DO VOLT EMPRESA ESTÃO VIVAS
 
-| Task | Estado | Commits |
+Painel · Lançamentos · A pagar · A receber · Conferência · DRE · **Orçamento** ·
+**Consultor** · Hierarquia
+
+**Portão final medido em `51de1ac`:**
+
+| projeto | resultado |
+|---|---|
+| `unit` | **571 passed** |
+| `visual` (`--workers=1`) | **206 passed · 2 skipped · 0 failed** |
+| `visual-empresa` | **80 passed** |
+| `lint` | 0 erro · **36 warnings** (melhorou de 37) |
+| `build` | limpo |
+
+⚠️ No modo paralelo o `visual` às vezes acusa `mare.spec.ts:279`/`:305` e
+`nota-fiscal.spec.ts:188` — **todos na lista de flakies conhecidos do plano**, e
+todos verdes em série. **Sempre re-rode com `--workers=1` antes de reportar
+falha**; rodar o arquivo isolado NÃO vale como prova (não reproduz a carga).
+
+## O que as 6 tasks de escopo novo entregaram
+
+| Task | Entrega | Decisão |
 |---|---|---|
-| 1–7 | ✅ fechadas | `cb2eb29`..`895b7b1` |
-| 8 — migration **0037** (orçamento por setor) | ✅ 2 rodadas de correção | `5e80ea8`..`f32ade8` |
-| 9 — a tela do orçamento por centro | ✅ 2 rodadas | `a9d638e`..`f81f6f5` |
-| 10 — migration **0038** (meta por setor) | ✅ 1 rodada | `a16a4f6`..`30ae597` |
-| 11 — Metas, a tela | 🔄 **entregue, em revisão** | `c45ca52` |
-| 12 — Análises, Consultor, roteiro da demo | ⬜ **brief pronto e completo** | |
-| 13 — portão e revisão ampla | ⬜ **brief pronto e completo** | |
-
-**Baselines medidas hoje** (o plano diz 478/67/153 — está velho):
-`unit` **568** · `visual` **196** · `visual-empresa` **72** · lint 0 erro.
+| 14 | **Orçamento ganha aba própria** | dono reverteu o Ruling 12 |
+| 15 | **Checkbox "Ainda não foi pago"** | acendeu A pagar e Conferência |
+| 16 | **Responsável da meta volta a ser editável** | o caso é o membro desligado |
+| 17 | **Eixo saída × entrada** | acendeu A receber |
+| 18 | **Consultor ligado** | risco medido e fechado antes |
+| 19 | **"Sem centro definido"** | o rótulo erra, não a soma |
 
 ---
 
