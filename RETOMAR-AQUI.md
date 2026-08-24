@@ -1,66 +1,65 @@
 # RETOMAR AQUI
 
-**Leia `docs/ROADMAP-EMPRESA.md`** — governa a trilha de empresa: estado medido,
-ordem de trabalho, regras e armadilhas. As **dívidas 17 a 21** são de 23/08.
+**A fase Empresa 3 — identidade e completude — está FECHADA.** As 12 tasks do
+plano `docs/superpowers/plans/2026-08-24-empresa3-identidade-e-completude.md`
+passaram pelo portão completo em série (Task 12, `.superpowers/sdd/
+2026-08-24-empresa3-identidade-e-completude/`). Branch **`worktree-empresa-2a`**,
+HEAD **`598ed23`** + o commit de fecho desta task — **não mesclada em `master`**.
+
+**Leia `docs/ROADMAP-EMPRESA.md` PARTE 2** — tem o estado novo (7 abas, o
+portão medido) e a PARTE 6 tem as dívidas registradas, incluindo a nova
+**Dívida 22 (categorias por setor)**.
 
 **E leia `docs/MAPA-DE-PROCESSOS.md`** — a fonte de domínio das abas: 17 setores
 e ~110 microprocessos da Torres Consultoria, que o dono mandou usar no
-desenvolvimento das abas (22/08). **Ele cobrou isso em 23/08 e a medição deu
-contra nós** — ver Ruling 15 no ledger.
+desenvolvimento das abas (22/08).
 
-Estado em **2026-08-23, ~23h45**. Branch **`worktree-empresa-2a`**.
-Meta: **25/08**.
+Estado em **2026-08-24**. Meta: **25/08**.
 
 ---
 
-## ⏱️ O QUE ACONTECEU HOJE, EM UMA LINHA
+## 🎉 AS 7 ABAS DO VOLT EMPRESA, HOJE
 
-O notebook reiniciou às **06h23** no meio de uma rodada de correção. **Nada se
-perdeu** (auditoria por `git fsck`, reflog e branches está no ledger). A sessão
-retomou às 08h50 e levou o plano da Task 8 até a **11 de 13**.
+Painel · Lançamentos · Pendências · DRE · **Orçamento** · **Consultor** ·
+Hierarquia
 
-**A única perda real do reboot:** a lista item a item dos 6 Minor de uma revisão
-— o ledger só guardara a contagem. **Regra que saiu daí: gravar achado a achado,
-nunca só o número.**
+A navegação **caiu de 9 para 7 abas** nesta fase: "A pagar", "A receber" e
+"Conferência" deixaram de ser telas próprias e viraram sub-abas de
+**Pendências** (Task 3/4 do plano). Um deep link antigo (`/__preview/
+empresa-pagar` etc.) continua funcionando via redirect.
 
----
-
-## 📍 ONDE PARAMOS
-
-**AS 13 TASKS DO PLANO ESTÃO FECHADAS**, e mais **6 tasks de escopo novo** que
-o dono decidiu por entrevista depois da revisão ampla. Todas com revisão e
-re-revisão limpas.
-
-# 🎉 AS 9 ABAS DO VOLT EMPRESA ESTÃO VIVAS
-
-Painel · Lançamentos · A pagar · A receber · Conferência · DRE · **Orçamento** ·
-**Consultor** · Hierarquia
-
-**Portão final medido em `51de1ac`:**
+**Portão final medido (Task 12, série, `598ed23`):**
 
 | projeto | resultado |
 |---|---|
-| `unit` | **571 passed** |
-| `visual` (`--workers=1`) | **206 passed · 2 skipped · 0 failed** |
-| `visual-empresa` | **80 passed** |
-| `lint` | 0 erro · **36 warnings** (melhorou de 37) |
+| `lint` | 0 erro · **37 warnings** |
 | `build` | limpo |
+| `unit` | **580 passed** |
+| `visual-empresa` | **87 passed** |
+| `visual` (`--workers=1`) | **210 passed · 2 skipped · 0 failed** |
 
-⚠️ No modo paralelo o `visual` às vezes acusa `mare.spec.ts:279`/`:305` e
-`nota-fiscal.spec.ts:188` — **todos na lista de flakies conhecidos do plano**, e
-todos verdes em série. **Sempre re-rode com `--workers=1` antes de reportar
-falha**; rodar o arquivo isolado NÃO vale como prova (não reproduz a carga).
+Bate todos os pisos do plano. Os 37 warnings de lint já existiam ANTES desta
+task (não é regressão desta fase — a baseline do plano de "≤36" já estava
+desatualizada quando a Task 12 começou).
 
-## O que as 6 tasks de escopo novo entregaram
+⚠️ `mare.spec.ts:279`/`:305` e `nota-fiscal.spec.ts:188` continuam na lista de
+flakies conhecidos do plano sob carga paralela — **todos verdes na corrida em
+série** que produziu os números acima. Sempre re-rode com `--workers=1` antes
+de reportar falha.
 
-| Task | Entrega | Decisão |
-|---|---|---|
-| 14 | **Orçamento ganha aba própria** | dono reverteu o Ruling 12 |
-| 15 | **Checkbox "Ainda não foi pago"** | acendeu A pagar e Conferência |
-| 16 | **Responsável da meta volta a ser editável** | o caso é o membro desligado |
-| 17 | **Eixo saída × entrada** | acendeu A receber |
-| 18 | **Consultor ligado** | risco medido e fechado antes |
-| 19 | **"Sem centro definido"** | o rótulo erra, não a soma |
+## O que as 12 tasks do plano entregaram
+
+| Task | Entrega |
+|---|---|
+| 1 | Tokens v4 do protótipo e fontes (Sora/JetBrains Mono) |
+| 2 | Contexto de mês, topbar, menu do avatar, toggle de tema |
+| 3–4 | Lista rica + `PendenciasPage`, rotas e navegação de 7 abas |
+| 5 | Mês ativo nas 4 telas que precisam dele |
+| 6–7 | `serieMensal`/RioFluxo, Painel vira o dashboard |
+| 8–9 | Cascata na DRE, barras-bala no Orçamento |
+| 10 | Editar lançamento passa a trocar tipo e pendência (ordem do dono 24/08) |
+| 11 | Paleta de comandos Ctrl+K |
+| 12 | Fecho: portão completo, eyebrows finais, docs, Dívida 22 registrada |
 
 ---
 

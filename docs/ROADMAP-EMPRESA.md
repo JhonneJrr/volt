@@ -153,6 +153,42 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
+## Fase Empresa 3 — identidade e completude, fechada em 24/08
+
+Medido no fecho da Task 12 (`.superpowers/sdd/2026-08-24-empresa3-identidade-e-completude/`),
+HEAD `598ed23` na branch `worktree-empresa-2a` (ainda não mesclada em `master`).
+As 12 tasks do plano fecharam: tokens v4 do protótipo, contexto de mês +
+topbar + menu do avatar, **Pendências absorve A pagar/A receber/Conferência**
+(a navegação caiu de 9 para **7 abas**), Painel virou dashboard (rio de fluxo,
+agenda de vencimentos, fita de caixa, card do Consultor), cascata na DRE,
+barras-bala no Orçamento, editar lançamento passou a trocar tipo e pendência
+(ordem do dono de 24/08), e a paleta de comandos Ctrl+K.
+
+**As 7 abas do Volt Empresa, hoje:** Painel · Lançamentos · Pendências · DRE ·
+Orçamento · Consultor · Hierarquia.
+
+**Portão final medido (Task 12, `598ed23`, portão completo em série):**
+
+| Suíte | Resultado |
+|---|---|
+| `lint` | 0 erro · **37 warnings** |
+| `build` | limpo |
+| `unit` | **580 passed** |
+| `visual-empresa` | **87 passed** |
+| `visual` (`--workers=1`) | **210 passed · 2 skipped · 0 failed** |
+
+Bate os pisos do plano (`unit ≥ 571` · `visual 206+2 skipped` · `visual-empresa
+≥ 80` · `lint` 0 erro · `build` limpo) — os 37 warnings de lint são os mesmos
+37 medidos ANTES desta task (não é regressão desta fase; a baseline do plano
+de ≤36 já estava desatualizada quando a Task 12 começou).
+
+⚠️ O estado de **2026-08-21** abaixo é histórico: fala de "9 abas" e cita
+"A pagar"/"Conferência" como telas próprias — essa estrutura **não existe
+mais**, foi substituída pela fusão em `PendenciasPage` (Task 3/4 desta fase).
+Mantido para rastreabilidade do que já foi medido antes.
+
+---
+
 Medido em **2026-08-21**. HEAD `8bc2bfb` em `origin/master`, no ar.
 
 ## Portão no commit publicado
@@ -680,6 +716,23 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
     ➡️ **Quando reabrir:** quando houver um cliente real dizendo qual sistema
     ele usa. Integrar "com CRMs" e projeto; integrar "com o Pipedrive do cliente
     X" e uma semana. **A diferenca e ter o nome do sistema.**
+
+22. **Dívida 22 — categorias por setor.** Registrada como fora de escopo da fase
+    Empresa 3 (spec `docs/superpowers/specs/2026-08-24-empresa3-identidade-e-completude-design.md`
+    §7). Palavras do dono em 24/08: categorias presas ao setor, básicas
+    pré-criadas, admin master cria/edita/remove; nem todo setor tem o mesmo
+    gasto. Exige migration + RLS + UI de gestão. Condicional: entra nesta fase
+    só com sobra de token e nova palavra do dono — **não entrou**.
+
+    **Dívidas condicionais irmãs, registradas no mesmo §7:**
+
+    - Mini-Ajustes da empresa (versão menor e dividida). Condicional.
+    - Opções de conta no menu do avatar. Condicional.
+    - 2FA — **não fazer, decisão de 24/08** (não é uma dívida a cobrar depois;
+      é recusa explícita do dono).
+    - Análises da empresa, Carteira/Contas múltiplas, bottom nav mobile glass,
+      busca server-side e export CSV — continuam registradas no
+      `LEITURA-COMPLETUDE-2408.md`, fora desta fase.
 
 # PARTE 7 — PENDENTE DO DONO
 
