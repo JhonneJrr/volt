@@ -187,6 +187,38 @@ export function serieMensal(
   });
 }
 
+/**
+ * Uma linha de GASTO POR SETOR — o balde `null` é "Sem setor", nunca
+ * descartado (mesma disciplina de `agregarPorCategoria`/`agregarOrcadoPorCentro`
+ * com categoria/centro nulos).
+ */
+export interface GastoSetor {
+  setorId: UUID | null;
+  /** Em reais — soma feita em centavos por dentro, dividida só na saída. */
+  total: number;
+}
+
+/**
+ * Gasto (só SAÍDAS — receita não entra nesta visão) por setor, ordenado do
+ * maior para o menor — a matéria-prima do bloco "por setor" do Painel-hub
+ * (`GastoPorSetor`, microprocesso `1.2`, Onda B Task 6). Função pura, sem
+ * `supabase` e sem React: o RLS já recorta QUAIS transações chegam aqui (o
+ * usuário só vê as do próprio setor, se o cargo dele tiver esse escopo) —
+ * esta função só soma o que recebeu, nunca decide visibilidade.
+ */
+export function gastoPorSetor(
+  itens: ReadonlyArray<Pick<Transacao, 'valor' | 'tipo' | 'setor_id'>>,
+): GastoSetor[] {
+  const mapa = new Map<UUID | null, number>();
+  for (const t of itens) {
+    if (t.tipo !== 'saida') continue;
+    mapa.set(t.setor_id, (mapa.get(t.setor_id) ?? 0) + emCentavos(t.valor));
+  }
+  return [...mapa.entries()]
+    .map(([setorId, totalCent]) => ({ setorId, total: totalCent / 100 }))
+    .sort((a, b) => b.total - a.total);
+}
+
 /** Receita, despesa e saldo totais do conjunto de transações — o cabeçalho da DRE. */
 export function resultado(itens: Transacao[]): { receita: number; despesa: number; saldo: number } {
   let receita = 0;

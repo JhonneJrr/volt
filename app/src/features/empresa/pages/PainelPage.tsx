@@ -14,6 +14,7 @@ import { AgendaVencimentos } from '../components/graficos/AgendaVencimentos';
 import { FitaCaixa } from '../components/graficos/FitaCaixa';
 import { MiniDre } from '../components/paineis/MiniDre';
 import { OrcadoCompacto } from '../components/paineis/OrcadoCompacto';
+import { GastoPorSetor } from '../components/paineis/GastoPorSetor';
 
 /**
  * Rótulo pequeno "código do microprocesso · nome", com a linha divisória que
@@ -250,6 +251,15 @@ export function PainelPage() {
           mesLabel={periodo.rotulo}
         />
       </div>
+
+      {/* Gasto por setor (1.2) e o vazio que explica o recorte -- Painel-hub etapa 2 (Onda B, Task 6) */}
+      <GastoPorSetor
+        espacoId={espacoId}
+        itens={transacoesDoMes.data ?? []}
+        itensPending={transacoesDoMes.isPending}
+        itensError={transacoesDoMes.isError}
+        mesLabel={periodo.rotulo}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Agenda de vencimentos */}

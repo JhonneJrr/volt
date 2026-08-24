@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { agregarPorCategoria, nomeDoCentro, resultado, serieMensal } from '../src/lib/agregacao';
+import { agregarPorCategoria, gastoPorSetor, nomeDoCentro, resultado, serieMensal } from '../src/lib/agregacao';
 import type { Transacao } from '../src/types';
 
 function t(p: Partial<Transacao>): Transacao {
@@ -99,4 +99,41 @@ test('serieMensal: mes sem transacao vem zerado no array, nunca ausente', () => 
 test('serieMensal: aceita `meses` customizado, mantendo o fim fixo', () => {
   const serie = serieMensal([], { ano: 2026, mes: 8 }, 3);
   expect(serie.map((p) => p.mesRef)).toEqual(['2026-06', '2026-07', '2026-08']);
+});
+
+// Task 6 (Onda B): gastoPorSetor alimenta o bloco "por setor" do Painel-hub.
+test('gastoPorSetor soma SO saidas, ignorando entradas', () => {
+  const linhas = gastoPorSetor([
+    t({ setor_id: 's1', tipo: 'entrada', valor: 1000 }),
+    t({ setor_id: 's1', tipo: 'saida', valor: 300 }),
+  ]);
+  expect(linhas).toEqual([{ setorId: 's1', total: 300 }]);
+});
+
+test('gastoPorSetor agrupa por setor_id, com balde null para "Sem setor"', () => {
+  const linhas = gastoPorSetor([
+    t({ setor_id: 's1', tipo: 'saida', valor: 100 }),
+    t({ setor_id: null, tipo: 'saida', valor: 50 }),
+    t({ setor_id: 's1', tipo: 'saida', valor: 20 }),
+  ]);
+  expect(linhas).toHaveLength(2);
+  expect(linhas.find((l) => l.setorId === 's1')?.total).toBe(120);
+  expect(linhas.find((l) => l.setorId === null)?.total).toBe(50);
+});
+
+test('gastoPorSetor soma em centavos inteiros -- 0.1 + 0.2 nao pode virar 0.30000000000000004', () => {
+  const linhas = gastoPorSetor([
+    t({ setor_id: 's1', tipo: 'saida', valor: 0.1 }),
+    t({ setor_id: 's1', tipo: 'saida', valor: 0.2 }),
+  ]);
+  expect(linhas[0]?.total).toBe(0.3);
+});
+
+test('gastoPorSetor ordena desc por total', () => {
+  const linhas = gastoPorSetor([
+    t({ setor_id: 's1', tipo: 'saida', valor: 50 }),
+    t({ setor_id: 's2', tipo: 'saida', valor: 200 }),
+    t({ setor_id: null, tipo: 'saida', valor: 100 }),
+  ]);
+  expect(linhas.map((l) => l.setorId)).toEqual(['s2', null, 's1']);
 });
