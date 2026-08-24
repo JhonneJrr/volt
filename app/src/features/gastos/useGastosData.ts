@@ -104,7 +104,14 @@ export type GastosData = {
    * escolhido (só a `LancamentosPage` chega a mandar).
    */
   adicionarGasto: (input: NovoGastoInput) => void;
-  /** Atualiza uma transação existente, sem mudar o tipo dela (otimista via React Query). */
+  /**
+   * Atualiza uma transação existente (otimista via React Query). Reverte a
+   * decisão das Tasks 15/17 por ordem do dono (24/08) — spec Empresa 3
+   * §6.3: com `input.tipo`/`input.pendente` presentes (só quando
+   * `AddGastoDialog` habilita os controles), o PATCH também carrega `tipo`/
+   * `efetivada`. Sem eles (o app pessoal), a edição continua tocando só
+   * conta/categoria/valor/descrição/data — o comportamento de sempre.
+   */
   editarGasto: (id: string, input: NovoGastoInput) => void;
   /** Remove uma transação (otimista via React Query). */
   removerGasto: (id: string) => void;
@@ -205,6 +212,17 @@ export function useGastosData(opcoes: OpcoesGastosData = {}): GastosData {
           valor: input.valor,
           descricao: input.descricao,
           data: input.data,
+          // reverte a decisão das Tasks 15/17 por ordem do dono (24/08) —
+          // spec Empresa 3 §6.3: `tipo` e `efetivada` (derivada de
+          // `input.pendente`) só entram no PATCH quando `AddGastoDialog` os
+          // manda — `input.tipo`/`input.pendente` só existem quando
+          // `permitirEscolherTipo`/`permitirPendente` habilitam os controles
+          // (a `LancamentosPage`); a `GastosPage`/`CompartilharPage` (app
+          // pessoal) nunca mandam esses campos, então o `alteracoes` daqui
+          // continua sem `tipo` nem `efetivada` para elas — o comportamento
+          // de sempre.
+          ...(input.tipo !== undefined ? { tipo: input.tipo } : {}),
+          ...(input.pendente !== undefined ? { efetivada: !input.pendente } : {}),
         },
       });
     },

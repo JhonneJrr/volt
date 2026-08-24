@@ -313,8 +313,10 @@ test('editar uma entrada existente mantém a categoria de receita — não some 
   await page.getByRole('button', { name: /Editar gasto Consultoria prestada/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  // O seletor "+ Entrada / − Saída" fica ESCONDIDO em edição (mesma
-  // fronteira do checkbox `pendente`) — o título continua genérico.
+  // Ordem do dono (24/08, spec Empresa 3 §6.3) reverteu a Task 17: o
+  // seletor "+ Entrada / − Saída" (e o checkbox `pendente`) agora aparece
+  // TAMBÉM em edição (ver `editar tipo e pendente de um lançamento
+  // existente…`, abaixo) — só o título continua genérico.
   await expect(dialog.getByRole('heading', { name: 'Editar gasto' })).toBeVisible();
 
   // Achado da revisão (Important 1, `AddGastoDialog.tsx`): sem sincronizar
@@ -368,4 +370,60 @@ test('sem tocar no seletor, o lançamento continua sendo criado como saída — 
 
   await expect.poll(() => corpoEnviado).not.toBeNull();
   expect(corpoEnviado).toMatchObject({ tipo: 'saida', descricao: 'Papelaria', efetivada: true });
+});
+
+// Ordem do dono (24/08, spec Empresa 3 §6.3) reverte a decisão das Tasks
+// 15/17: editar um lançamento agora permite trocar TIPO e PENDÊNCIA — os
+// guards `!editando` do seletor "+ Entrada / − Saída" e do checkbox
+// `pendente` (`AddGastoDialog.tsx`) saem. Prova por MUTAÇÃO: o corpo do
+// PATCH tem de carregar `tipo` e `efetivada`, não só "os controles apareceram".
+test('editar tipo e pendente de um lançamento existente grava tipo:\'entrada\' e efetivada:false no PATCH (ordem do dono 24/08)', async ({
+  page,
+}) => {
+  let corpoPatch: unknown = null;
+
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await mockarDependenciasDeLancamentos(page);
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      corpoPatch = route.request().postDataJSON();
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([SAIDA_EXISTENTE]),
+    });
+  });
+
+  await page.goto('/__preview/empresa-lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva
+
+  await page.getByRole('button', { name: /Editar gasto Material de escritório/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  // O seletor e o checkbox NÃO ficam mais escondidos em edição — a prova
+  // visual de que os guards `!editando` saíram.
+  await expect(dialog.getByRole('button', { name: '− Saída' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '+ Entrada' })).toBeVisible();
+  const checkboxPendente = dialog.getByRole('checkbox', { name: 'Ainda não foi pago' });
+  await expect(checkboxPendente).toBeVisible();
+  // `SAIDA_EXISTENTE.efetivada` é `true` — o checkbox abre DESMARCADO,
+  // prova de que o efeito de edição sincroniza `pendente` a partir do
+  // registro (`setPendente(!registroEmEdicao.efetivada)`).
+  await expect(checkboxPendente).not.toBeChecked();
+
+  await dialog.getByRole('button', { name: '+ Entrada' }).click();
+  // Trocar de tipo limpa a categoria (ela pertencia ao outro conjunto,
+  // despesa) — escolhe uma categoria de receita antes de salvar.
+  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
+  await page.getByRole('option', { name: 'Vendas' }).click();
+  await dialog.getByRole('checkbox', { name: 'Ainda não foi recebido' }).check();
+  await dialog.getByRole('button', { name: 'Salvar alterações' }).click();
+
+  await expect.poll(() => corpoPatch).not.toBeNull();
+  expect(corpoPatch).toMatchObject({ tipo: 'entrada', efetivada: false });
 });

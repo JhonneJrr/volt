@@ -159,10 +159,14 @@ export function AddGastoDialog({
       // preso em 'saida' ao abrir uma ENTRADA pra edição — `categoriasDoTipo`
       // (abaixo) filtrava só despesa, e a categoria de receita já preenchida
       // sumia do seletor (Categoria aparecia vazia, como se o registro
-      // tivesse perdido a categoria). O seletor continua ESCONDIDO em edição
-      // (`!editando`, mais abaixo) — isto só corrige o valor interno que
-      // `categoriasDoTipo` consulta, não reabre o seletor.
+      // tivesse perdido a categoria).
+      //
+      // reverte a decisão das Tasks 15/17 por ordem do dono (24/08) — spec
+      // Empresa 3 §6.3: o seletor de tipo e o checkbox de pendência agora
+      // aparecem TAMBÉM em edição, então `tipo` (acima) e `pendente` (abaixo)
+      // sincronizam com o registro para abrir já refletindo o estado atual.
       setTipo(registroEmEdicao.tipo);
+      setPendente(!registroEmEdicao.efetivada);
       setErros({});
     } else {
       reset();
@@ -204,18 +208,24 @@ export function AddGastoDialog({
       // omitido (não `false`) fora da Lançamentos, prova em
       // checkbox-pendente.spec.ts (tests/visual-empresa/) com
       // `'pendente' in corpo`.
+      //
+      // reverte a decisão das Tasks 15/17 por ordem do dono (24/08) — spec
+      // Empresa 3 §6.3: o campo agora entra também em EDIÇÃO (o `&&
+      // !editando` que existia aqui saiu) — o efeito de sincronização acima
+      // (`setPendente(!registroEmEdicao.efetivada)`) garante que, sem tocar
+      // no checkbox, o valor mandado é o mesmo que já estava no registro.
       ...(permitirPendente ? { pendente } : {}),
-      // `tipo` só entra no payload quando o seletor pode aparecer E fora do
-      // modo edição — mesmo idioma de `pendente` acima, mas com o `&&
-      // !editando` extra (achado da revisão da Task 17, Minor 3): hoje
-      // `editarGasto` (`useGastosData.ts`) não repassa `tipo` no
-      // `alteracoes`, então o campo aqui é inerte em edição — mas sem o
-      // gate, no dia em que alguém acrescentar `tipo` ao `alteracoes`, toda
-      // edição de uma entrada a converteria silenciosamente em saída (o
-      // seletor fica escondido em edição, então `tipo` sempre valeria
-      // 'saida' ali). Omitido (não `'saida'`) fora da Lançamentos:
-      // `adicionarGasto` já assume `'saida'` quando o campo falta.
-      ...(permitirEscolherTipo && !editando ? { tipo } : {}),
+      // `tipo` só entra no payload quando o seletor pode aparecer —
+      // omitido (não `'saida'`) fora da Lançamentos: `adicionarGasto` já
+      // assume `'saida'` quando o campo falta.
+      //
+      // reverte a decisão das Tasks 15/17 por ordem do dono (24/08) — spec
+      // Empresa 3 §6.3: o `&& !editando` que existia aqui saiu (achado da
+      // revisão da Task 17, Minor 3, agora obsoleto) — o seletor aparece
+      // também em edição, e o efeito de sincronização acima
+      // (`setTipo(registroEmEdicao.tipo)`) garante que, sem tocar no
+      // seletor, o valor mandado é o mesmo tipo que já estava no registro.
+      ...(permitirEscolherTipo ? { tipo } : {}),
     });
     reset();
   }
@@ -254,11 +264,15 @@ export function AddGastoDialog({
       }
     >
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-        {permitirEscolherTipo && !editando ? (
+        {permitirEscolherTipo ? (
           // Task 17: mesmo padrão visual de
           // `AddMovimentacaoDialog.tsx:188-199` (o precedente concreto que o
-          // `frontend-design` usou) — só na criação; editar não muda o tipo
-          // do lançamento.
+          // `frontend-design` usou).
+          //
+          // reverte a decisão das Tasks 15/17 por ordem do dono (24/08) —
+          // spec Empresa 3 §6.3: o `&& !editando` que restringia este
+          // seletor à criação saiu — editar um lançamento agora também
+          // permite trocar o tipo.
           <div role="group" aria-label="Tipo de lançamento" className="flex gap-2">
             <TipoOpcao ativo={ehEntrada} tom="positive" onClick={() => trocarTipo('entrada')}>
               + Entrada
@@ -321,12 +335,18 @@ export function AddGastoDialog({
             error={erros.data}
           />
         </div>
-        {permitirPendente && !editando ? (
+        {permitirPendente ? (
           // Dívida 19 (Task 15): a única forma que a UI tem hoje de fazer
           // "A pagar"/"A receber" e "Conferência" encherem. Mesma gramática
           // visual do checkbox de `AddContaDialog.tsx` (label-cartão + título
-          // + subtítulo) — só na criação; editar não mexe em `efetivada`
-          // (esse caminho continua sendo o "Conferir" da `ConferenciaPage`).
+          // + subtítulo).
+          //
+          // reverte a decisão das Tasks 15/17 por ordem do dono (24/08) —
+          // spec Empresa 3 §6.3: o `&& !editando` que restringia este
+          // checkbox à criação saiu — editar um lançamento agora também
+          // permite trocar a pendência (esse caminho deixa de ser a ÚNICA
+          // forma de mudar `efetivada`; a `ConferenciaPage` continua existindo
+          // como atalho, não como o único).
           //
           // Task 17: rótulo e subtítulo condicionais ao tipo escolhido —
           // "pago" não descreve um recebimento. Decisão declarada no
