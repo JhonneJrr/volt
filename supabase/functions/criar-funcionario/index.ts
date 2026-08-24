@@ -336,6 +336,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
       password: senha,
       email_confirm: true,
       user_metadata: { nome },
+      // `app_metadata` aqui é só INTENÇÃO -- ninguém lê este canal.
+      // `handle_new_user()` lê `raw_user_meta_data`, não `app_metadata`, e
+      // aplica o default 'pessoal' quando não acha `tipo_conta` lá. Quem
+      // VALE é a coluna `perfis.tipo_conta`, gravada explicitamente no
+      // UPDATE do passo 5 abaixo -- essa gravação é a correção do bug medido
+      // em produção em 24/08, em que todo funcionário provisionado nascia
+      // 'pessoal' e era expulso da porta da empresa.
       app_metadata: { tipo_conta: 'trabalho' },
     });
 
@@ -367,7 +374,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
     //    ver "COMPENSAÇÃO" no topo do arquivo.
     const { error: erroPerfil } = await sbAdmin
       .from('perfis')
-      .update({ cpf: cpfLimpo, data_nascimento: dataNascimento, senha_provisoria: true })
+      .update({
+        cpf: cpfLimpo,
+        data_nascimento: dataNascimento,
+        senha_provisoria: true,
+        // Achado 24/08: sem esta linha o funcionário nascia 'pessoal' (o
+        // default do trigger `handle_new_user()`, que lê `raw_user_meta_data`
+        // e nunca vê o `app_metadata` gravado no passo 4 acima) e a porta da
+        // empresa o expulsava ("esta conta é pessoal"). Esta é a COLUNA de
+        // verdade -- quem decide o tipo de conta é ela, não `app_metadata`.
+        tipo_conta: 'trabalho',
+      })
       .eq('id', novoId);
 
     const { error: erroVinculo } = erroPerfil
