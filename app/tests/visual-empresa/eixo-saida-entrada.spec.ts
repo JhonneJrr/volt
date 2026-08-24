@@ -1,0 +1,279 @@
+/**
+ * Task 17 (decisão do dono em 23/08, por entrevista) — o eixo saída × entrada.
+ * A Task 15 fechou "A pagar" e "Conferência" (dívida 19), mas "A receber"
+ * continuava vazia por um motivo diferente: nada no Volt Empresa criava
+ * transação de `tipo: 'entrada'` — `useGastosData` era hard-wired em
+ * `useTransacoes({ tipo: 'saida' })` em DOIS lugares (a leitura E a criação).
+ *
+ * Esta suíte prova as DUAS pernas que a task exigia, não só uma:
+ * (1) o seletor "+ Entrada / − Saída" (`AddGastoDialog.tsx`, só quando
+ *     `permitirEscolherTipo` — a `LancamentosPage`) grava `tipo: 'entrada'`
+ *     no CORPO do POST — prova por mutação, não só "o diálogo abriu"; e
+ * (2) a CONSEQUÊNCIA: a entrada criada aparece de verdade na própria aba
+ *     Lançamentos (a armadilha da leitura condicional, ver o cabeçalho de
+ *     `useGastosData.ts`), em "A receber" e no cartão "A receber" do Painel —
+ *     não só que o POST está certo.
+ *
+ * Mock filtro-aware (espelhando `aplicarFiltroTransacoes`,
+ * `lib/filtroTransacoes.ts`): um mock que devolvesse a mesma lista pra
+ * qualquer query string não alcançaria a prova de que cada tela (e a leitura
+ * condicional de `useGastosData`) pede o filtro certo — lição já registrada
+ * em `tests/visual/empresa-vistas.spec.ts` e reaplicada em
+ * `checkbox-pendente.spec.ts` (Task 15).
+ *
+ * O que NÃO é desta suíte: a prova de que o app pessoal (`GastosPage`/
+ * `CompartilharPage`) continua criando só saídas — essas telas vivem em
+ * `tests/visual/` e a rede de regressão delas (`leque-toque.spec.ts`,
+ * `nota-fiscal.spec.ts`) já captura o corpo do POST de `adicionarGasto`;
+ * rodar essa rede isolada é o portão desta task.
+ */
+import { expect, test } from 'playwright/test';
+
+// Congela o relógio no mês dos mocks: `LancamentosPage` recorta pelo MÊS
+// CORRENTE (`periodoDoMesCorrente`) — sem isto o teste apodrece sozinho
+// quando a data real sair de agosto/2026.
+const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
+
+const CATEGORIA_DESPESA = {
+  id: 'cat-aluguel',
+  nome: 'Aluguel',
+  icone: 'home',
+  cor: '#6d5efc',
+  tipo: 'despesa',
+  arquivada: false,
+  espaco_id: 'usuario-mock',
+  criado_em: '',
+  atualizado_em: '',
+};
+
+const CATEGORIA_RECEITA = {
+  id: 'cat-vendas',
+  nome: 'Vendas',
+  icone: 'trending-up',
+  cor: '#2e9e6d',
+  tipo: 'receita',
+  arquivada: false,
+  espaco_id: 'usuario-mock',
+  criado_em: '',
+  atualizado_em: '',
+};
+
+const CONTA = {
+  id: 'c1',
+  nome: 'Banco Empresa',
+  tipo: 'banco',
+  instituicao: null,
+  cor: null,
+  icone: null,
+  saldo_inicial: 0,
+  incluir_no_saldo_geral: true,
+  arquivada: false,
+  espaco_id: 'usuario-mock',
+  criado_em: '',
+  atualizado_em: '',
+};
+
+/** Uma saída liquidada, já existente — âncora positiva em Lançamentos. */
+const SAIDA_EXISTENTE = {
+  id: 'seed-saida',
+  tipo: 'saida',
+  efetivada: true,
+  valor: 90,
+  descricao: 'Material de escritório',
+  data: '2026-08-05',
+  categoria_id: CATEGORIA_DESPESA.id,
+  conta_id: CONTA.id,
+  espaco_id: 'usuario-mock',
+  setor_id: null,
+  origem: 'manual',
+  origem_metadata: null,
+  boleto_url: null,
+  criado_por: null,
+  criado_em: '',
+  atualizado_em: '',
+};
+
+type Transacao = Record<string, unknown> & { tipo: string; efetivada: boolean };
+
+/**
+ * Filtro-aware, espelhando `aplicarFiltroTransacoes` (`lib/filtroTransacoes.ts`):
+ * um mock que devolve a mesma lista pra qualquer query string não alcançaria a
+ * prova de que CADA tela (e a leitura condicional de `useGastosData`) pede o
+ * filtro certo.
+ */
+function filtrarPorQuery(url: URL, itens: Transacao[]): Transacao[] {
+  const tipo = url.searchParams.get('tipo');
+  const efetivada = url.searchParams.get('efetivada');
+  return itens.filter((t) => {
+    if (tipo !== null && `eq.${t.tipo}` !== tipo) return false;
+    if (efetivada !== null) {
+      const querEfetivada = efetivada === 'eq.true';
+      if (t.efetivada !== querEfetivada) return false;
+    }
+    return true;
+  });
+}
+
+async function mockarDependenciasDeLancamentos(page: import('playwright/test').Page) {
+  await page.route('**/rest/v1/categorias*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([CATEGORIA_DESPESA, CATEGORIA_RECEITA]),
+    }),
+  );
+  await page.route('**/rest/v1/contas*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA]) }),
+  );
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+}
+
+test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em Lançamentos, A receber e no Painel (Task 17)', async ({
+  page,
+}) => {
+  const itens: Transacao[] = [SAIDA_EXISTENTE as unknown as Transacao];
+  let corpoEnviado: unknown = null;
+
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await mockarDependenciasDeLancamentos(page);
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    if (route.request().method() === 'POST') {
+      const corpo = route.request().postDataJSON() as Record<string, unknown>;
+      corpoEnviado = corpo;
+      const criado = { id: 'nova-entrada', ...corpo } as Transacao;
+      itens.push(criado);
+      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(criado) });
+      return;
+    }
+    const url = new URL(route.request().url());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(filtrarPorQuery(url, itens)),
+    });
+  });
+
+  // --- 1) Cria a entrada, na tela Lançamentos ---
+  await page.goto('/__preview/empresa-lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva (saída existente)
+
+  await page.getByRole('button', { name: 'Novo lançamento' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  // Default é saída — o seletor abre com "− Saída" marcado.
+  await expect(dialog.getByRole('button', { name: '− Saída' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: '+ Entrada' })).toHaveAttribute('aria-pressed', 'false');
+
+  await dialog.getByRole('button', { name: '+ Entrada' }).click();
+  await expect(dialog.getByRole('button', { name: '+ Entrada' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('heading', { name: 'Adicionar entrada' })).toBeVisible();
+
+  await dialog.getByLabel(/valor/i).fill('50000'); // máscara de centavos: 50000 → R$ 500,00
+  await dialog.getByLabel(/descri/i).fill('Venda de setembro');
+
+  // A categoria só oferece RECEITA agora — "Aluguel" (despesa) não aparece,
+  // prova de que `categoriasDoTipo` filtra pelo tipo escolhido, não só pelo
+  // que `useGastosData` expõe.
+  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
+  await expect(page.getByRole('option', { name: 'Aluguel' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Vendas' }).click();
+
+  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
+  await page.getByRole('option', { name: 'Banco Empresa' }).click();
+
+  // O checkbox reage ao tipo: "pago" não descreve um recebimento.
+  const checkboxPendente = dialog.getByRole('checkbox', { name: 'Ainda não foi recebido' });
+  await expect(checkboxPendente).not.toBeChecked();
+  await checkboxPendente.check();
+  await expect(dialog.getByText(/aparece em Conferência e A receber/)).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Salvar entrada' }).click();
+
+  // Prova por MUTAÇÃO: o corpo do POST, não só "o diálogo fechou".
+  await expect.poll(() => corpoEnviado).not.toBeNull();
+  expect(corpoEnviado).toMatchObject({
+    tipo: 'entrada',
+    descricao: 'Venda de setembro',
+    valor: 500,
+    categoria_id: CATEGORIA_RECEITA.id,
+    conta_id: CONTA.id,
+    efetivada: false,
+  });
+  // Campos de FORMULÁRIO, não coluna — nunca devem chegar ao wire.
+  const corpo = corpoEnviado as Record<string, unknown>;
+  expect('pendente' in corpo).toBe(false);
+
+  // --- 2) A CONSEQUÊNCIA (Step 7): aparece na PRÓPRIA aba Lançamentos ---
+  // É o defeito que a leitura condicional de `useGastosData` (`todosOsTipos`)
+  // previne — sem ela, esta lista continuaria hard-wired em `tipo: 'saida'`
+  // e não mostraria a entrada que ela mesma acabou de criar.
+  //
+  // `page.reload()` é ESSENCIAL aqui, não decoração: o update OTIMISTA do
+  // React Query (`atualizarListasCacheadas`, `lib/hooks/crud.ts`) insere a
+  // entrada em QUALQUER lista cacheada, inclusive a filtrada errado — então
+  // sem forçar um refetch de verdade contra o mock (que filtra por `tipo` na
+  // query string), este teste passaria mesmo com a leitura hard-wired em
+  // `'saida'` (medido: reverti a leitura pra `'saida'` fixo e, sem reload,
+  // os 2 testes continuaram verdes — só o reload pegou a regressão).
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  await expect(page.getByText('Venda de setembro')).toBeVisible();
+  await expect(page.getByText('Material de escritório')).toBeVisible(); // a saída continua lá também
+
+  // --- 3) A CONSEQUÊNCIA (Step 6): aparece em "A receber" ---
+  await page.goto('/__preview/empresa-receber');
+  await expect(page.getByRole('heading', { name: 'A receber' })).toBeVisible();
+  await expect(page.getByText('Venda de setembro')).toBeVisible(); // não fica "Nada a receber em aberto"
+  await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 500,00');
+
+  // --- 4) A CONSEQUÊNCIA (Step 6): o cartão "A receber" do Painel sai de R$ 0,00 ---
+  await page.goto('/__preview/empresa');
+  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  await expect(page.getByText('R$ 500,00')).toBeVisible();
+});
+
+test('sem tocar no seletor, o lançamento continua sendo criado como saída — comportamento de sempre', async ({
+  page,
+}) => {
+  let corpoEnviado: unknown = null;
+
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await mockarDependenciasDeLancamentos(page);
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    if (route.request().method() === 'POST') {
+      const corpo = route.request().postDataJSON() as Record<string, unknown>;
+      corpoEnviado = corpo;
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: 'nova-saida', ...corpo }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await page.goto('/__preview/empresa-lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Novo lançamento' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Adicionar gasto' })).toBeVisible();
+
+  await dialog.getByLabel(/valor/i).fill('7500'); // 7500 → R$ 75,00
+  await dialog.getByLabel(/descri/i).fill('Papelaria');
+  await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
+  await page.getByRole('option', { name: 'Aluguel' }).click();
+  await dialog.getByRole('button', { name: /^Conta\b/i }).click();
+  await page.getByRole('option', { name: 'Banco Empresa' }).click();
+  // Seletor fica em "− Saída" — não tocamos nele: é o caminho de sempre.
+  await dialog.getByRole('button', { name: 'Salvar gasto' }).click();
+
+  await expect.poll(() => corpoEnviado).not.toBeNull();
+  expect(corpoEnviado).toMatchObject({ tipo: 'saida', descricao: 'Papelaria', efetivada: true });
+});

@@ -1,10 +1,54 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Button, Input, InputMoeda, IconeSelect } from '../../../components/ui';
-import type { Categoria, Conta, Transacao } from '../../../types';
+import { cn } from '../../../components/ui/utils';
+import type { Categoria, Conta, TipoTransacao, Transacao } from '../../../types';
 import type { NovoGastoInput } from '../useGastosData';
 import { Dialog } from './Dialog';
 import { BotaoDestrutivo } from './ConfirmDialog';
 import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
+
+/**
+ * Botão do seletor de tipo (entrada/saída), só na criação com
+ * `permitirEscolherTipo`. MESMO padrão visual de
+ * `carteira/components/AddMovimentacaoDialog.tsx:27-60` (o único outro lugar
+ * do app que já deixa a pessoa escolher entrada/saída num formulário) —
+ * duplicado aqui (não extraído para um componente compartilhado) porque é
+ * ~15 linhas de botão apresentacional, e extrair tocaria a feature Carteira
+ * do app pessoal por um ganho que esta task não pediu.
+ */
+function TipoOpcao({
+  ativo,
+  tom,
+  onClick,
+  children,
+}: {
+  ativo: boolean;
+  tom: 'positive' | 'negative';
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  const corAtiva =
+    tom === 'positive'
+      ? 'border-transparent bg-positive-soft text-positive'
+      : 'border-transparent bg-negative-soft text-negative';
+  return (
+    <button
+      type="button"
+      aria-pressed={ativo}
+      onClick={onClick}
+      className={cn(
+        'flex-1 rounded-control border py-2.5 text-sm font-semibold',
+        'transition-colors duration-[var(--duration-fast)] ease-glass',
+        'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+        ativo
+          ? corAtiva
+          : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
 
 export type AddGastoDialogProps = {
   open: boolean;
@@ -31,6 +75,13 @@ export type AddGastoDialogProps = {
    * quando não se aplica, em vez de aparecer desabilitado.
    */
   permitirPendente?: boolean;
+  /**
+   * Task 17 (o eixo saída × entrada): habilita o seletor "+ Entrada / − Saída"
+   * na criação. **Ausente** (não `false`) na `GastosPage`/`CompartilharPage`
+   * — mesmo padrão de `permitirPendente` acima: o campo some quando não se
+   * aplica, o app pessoal continua criando só saídas.
+   */
+  permitirEscolherTipo?: boolean;
 };
 
 type Erros = Partial<Record<'valor' | 'descricao' | 'categoria' | 'conta' | 'data', string>>;
@@ -48,6 +99,7 @@ export function AddGastoDialog({
   registroEmEdicao = null,
   onExcluir,
   permitirPendente = false,
+  permitirEscolherTipo = false,
 }: AddGastoDialogProps) {
   const formId = useId();
   const editando = registroEmEdicao !== null;
@@ -58,7 +110,21 @@ export function AddGastoDialog({
   const [data, setData] = useState(dataPadrao);
   // Default `false` = liquidada, o comportamento de sempre (dívida 19).
   const [pendente, setPendente] = useState(false);
+  // Default 'saida', o comportamento de sempre (Task 17).
+  const [tipo, setTipo] = useState<TipoTransacao>('saida');
   const [erros, setErros] = useState<Erros>({});
+
+  const ehEntrada = tipo === 'entrada';
+
+  // As categorias que `useGastosData` entrega já vêm filtradas certo pra
+  // cada porta (só despesa por padrão; despesa + receita com
+  // `todosOsTipos`) — aqui só separamos pelo tipo ESCOLHIDO no formulário,
+  // mesmo idioma de `AddMovimentacaoDialog.categoriasDoTipo`
+  // (carteira/components/AddMovimentacaoDialog.tsx:82-86).
+  const categoriasDoTipo = useMemo(
+    () => categorias.filter((c) => c.tipo === (ehEntrada ? 'receita' : 'despesa')),
+    [categorias, ehEntrada],
+  );
 
   function reset() {
     setValor('');
@@ -67,7 +133,17 @@ export function AddGastoDialog({
     setContaId('');
     setData(dataPadrao);
     setPendente(false);
+    setTipo('saida');
     setErros({});
+  }
+
+  function trocarTipo(novo: TipoTransacao) {
+    if (novo === tipo) return;
+    setTipo(novo);
+    // A categoria pertence ao outro conjunto agora — limpa para evitar
+    // ficar com uma categoria de despesa presa numa entrada (ou vice-versa).
+    setCategoriaId('');
+    setErros((e) => ({ ...e, categoria: undefined }));
   }
 
   // Sincroniza os campos ao abrir: pré-preenche em edição, limpa em criação.
@@ -120,6 +196,12 @@ export function AddGastoDialog({
       // omitido (não `false`) fora da Lançamentos, prova em
       // add-gasto-dialog.spec.ts com `'pendente' in corpo`.
       ...(permitirPendente ? { pendente } : {}),
+      // `tipo` só entra no payload quando o seletor pode aparecer — mesmo
+      // idioma de `pendente` acima. Omitido (não `'saida'`) fora da
+      // Lançamentos: `adicionarGasto` já assume `'saida'` quando o campo
+      // falta, então mandar o valor aqui seria redundante e um lugar a mais
+      // pra divergir.
+      ...(permitirEscolherTipo ? { tipo } : {}),
     });
     reset();
   }
@@ -128,9 +210,18 @@ export function AddGastoDialog({
     <Dialog
       open={open}
       onClose={fechar}
-      titulo={editando ? 'Editar gasto' : 'Adicionar gasto'}
+      // Título/descrição/botão condicionais ao tipo só na CRIAÇÃO (mesma
+      // fronteira do checkbox e do seletor acima — editar nunca muda o
+      // tipo). Sem `permitirEscolherTipo`, `ehEntrada` nunca é `true`
+      // (o seletor não existe pra trocar `tipo`), então o texto continua
+      // idêntico ao de sempre em `GastosPage`/`CompartilharPage`.
+      titulo={editando ? 'Editar gasto' : ehEntrada ? 'Adicionar entrada' : 'Adicionar gasto'}
       descricao={
-        editando ? 'Atualize os dados desta despesa.' : 'Registre uma despesa rapidamente.'
+        editando
+          ? 'Atualize os dados desta despesa.'
+          : ehEntrada
+            ? 'Registre uma entrada rapidamente.'
+            : 'Registre uma despesa rapidamente.'
       }
       footer={
         <div className="flex flex-col gap-3">
@@ -139,7 +230,7 @@ export function AddGastoDialog({
               Cancelar
             </Button>
             <Button type="submit" form={formId} fullWidth>
-              {editando ? 'Salvar alterações' : 'Salvar gasto'}
+              {editando ? 'Salvar alterações' : ehEntrada ? 'Salvar entrada' : 'Salvar gasto'}
             </Button>
           </div>
           {editando && onExcluir ? (
@@ -149,6 +240,20 @@ export function AddGastoDialog({
       }
     >
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+        {permitirEscolherTipo && !editando ? (
+          // Task 17: mesmo padrão visual de
+          // `AddMovimentacaoDialog.tsx:188-199` (o precedente concreto que o
+          // `frontend-design` usou) — só na criação; editar não muda o tipo
+          // do lançamento.
+          <div role="group" aria-label="Tipo de lançamento" className="flex gap-2">
+            <TipoOpcao ativo={ehEntrada} tom="positive" onClick={() => trocarTipo('entrada')}>
+              + Entrada
+            </TipoOpcao>
+            <TipoOpcao ativo={!ehEntrada} tom="negative" onClick={() => trocarTipo('saida')}>
+              − Saída
+            </TipoOpcao>
+          </div>
+        ) : null}
         <InputMoeda
           label="Valor"
           leadingSlot="R$"
@@ -159,7 +264,11 @@ export function AddGastoDialog({
         />
         <Input
           label="Descrição"
-          placeholder="Ex.: Mercado, Uber, farmácia…"
+          placeholder={
+            permitirEscolherTipo && ehEntrada
+              ? 'Ex.: Venda, cliente, recebimento…'
+              : 'Ex.: Mercado, Uber, farmácia…'
+          }
           autoComplete="off"
           value={descricao}
           onChange={(e) => setDescricao(e.target.value)}
@@ -170,7 +279,7 @@ export function AddGastoDialog({
           value={categoriaId}
           onChange={setCategoriaId}
           error={erros.categoria}
-          options={categorias.map((c) => ({
+          options={categoriasDoTipo.map((c) => ({
             value: c.id,
             label: c.nome,
             icone: c.icone,
@@ -200,12 +309,19 @@ export function AddGastoDialog({
         </div>
         {permitirPendente && !editando ? (
           // Dívida 19 (Task 15): a única forma que a UI tem hoje de fazer
-          // "A pagar" e "Conferência" encherem. Mesma gramática visual do
-          // checkbox de `AddContaDialog.tsx` (label-cartão + título +
-          // subtítulo) — só na criação; editar não mexe em `efetivada`
+          // "A pagar"/"A receber" e "Conferência" encherem. Mesma gramática
+          // visual do checkbox de `AddContaDialog.tsx` (label-cartão + título
+          // + subtítulo) — só na criação; editar não mexe em `efetivada`
           // (esse caminho continua sendo o "Conferir" da `ConferenciaPage`).
+          //
+          // Task 17: rótulo e subtítulo condicionais ao tipo escolhido —
+          // "pago" não descreve um recebimento. Decisão declarada no
+          // relatório da task: rótulo condicional (não um termo neutro),
+          // porque o mesmo diálogo já condiciona outros textos ao tipo
+          // (placeholder da Descrição acima, e `AddMovimentacaoDialog`, o
+          // precedente, condiciona até o texto do botão "Salvar").
           <label
-            aria-label="Ainda não foi pago"
+            aria-label={ehEntrada ? 'Ainda não foi recebido' : 'Ainda não foi pago'}
             className="flex cursor-pointer items-start gap-3 rounded-glass-sm border border-border-glass bg-surface p-3.5 transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover"
           >
             <input
@@ -215,9 +331,13 @@ export function AddGastoDialog({
               className="mt-0.5 size-4 shrink-0 accent-accent-strong focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
             />
             <span className="text-sm">
-              <span className="font-medium text-text-primary">Ainda não foi pago</span>
+              <span className="font-medium text-text-primary">
+                {ehEntrada ? 'Ainda não foi recebido' : 'Ainda não foi pago'}
+              </span>
               <span className="mt-0.5 block text-text-muted">
-                Fica pendente até você confirmar — aparece em Conferência e A pagar.
+                {ehEntrada
+                  ? 'Fica pendente até você confirmar — aparece em Conferência e A receber.'
+                  : 'Fica pendente até você confirmar — aparece em Conferência e A pagar.'}
               </span>
             </span>
           </label>

@@ -25,12 +25,16 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
 
 /**
  * Lançamentos (Task 7, microprocesso `13.1` — lançamentos contábeis,
- * escrituração): a máquina que alimenta A pagar, Conferência, DRE e Painel
- * — todas leem `transacoes`, esta tela é quem cria e edita. **Não alimenta
- * A receber**: `useGastosData` é hard-wired em `useTransacoes({ tipo: 'saida' })`
- * (ver o cabeçalho daquele arquivo) — só cria SAÍDAS. Nada no Volt Empresa
- * cria entradas hoje (achado da revisão da Task 7, registrado para o dono;
- * não é escopo desta tela resolver).
+ * escrituração): a máquina que alimenta A pagar, A receber, Conferência, DRE
+ * e Painel — todas leem `transacoes`, esta tela é quem cria e edita.
+ *
+ * **Task 17 (o eixo saída × entrada):** até aqui, `useGastosData` era
+ * hard-wired em `useTransacoes({ tipo: 'saida' })` — só criava e listava
+ * SAÍDAS, e "A receber" ficava sem produtor (achado da revisão da Task 7).
+ * Fechado nesta task: `useGastosData({ todosOsTipos: true })` lê os dois
+ * tipos (a leitura precisava ser condicional — sem isso, esta aba não
+ * listaria as entradas que ela mesma cria), e `AddGastoDialog` ganhou
+ * `permitirEscolherTipo`, o seletor "+ Entrada / − Saída" (default saída).
  *
  * **Não é a `GastosPage` reaproveitada inteira** (aquela é acoplada ao
  * conceito FLUXO do app pessoal — `Eclusa`, `GotaCriacao`, `LequeMagnetico`,
@@ -42,11 +46,10 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
  * de empresa ela lista (e grava) os lançamentos da EMPRESA, sem código extra
  * aqui — mesmo hook, espaço diferente.
  *
- * Escopo de dados: só SAÍDAS (a mesma restrição de `useGastosData`, herdada
- * sem mudança — ver o cabeçalho daquele arquivo) do MÊS CORRENTE
- * (`periodoDoMesCorrente`, `lib/format.ts`, extraído na Task 6 e já usado por
- * `DrePage`/`PainelPage`: mesma janela de tempo que as outras vistas de
- * empresa assumem por padrão).
+ * Escopo de dados: SAÍDAS e ENTRADAS (Task 17; era só saídas antes) do MÊS
+ * CORRENTE (`periodoDoMesCorrente`, `lib/format.ts`, extraído na Task 6 e já
+ * usado por `DrePage`/`PainelPage`: mesma janela de tempo que as outras
+ * vistas de empresa assumem por padrão).
  *
  * `erro` (achado da revisão da Task 7): `useGastosData` antes coagia falha
  * para array vazio, indistinguível de "mês genuinamente sem lançamento" —
@@ -63,7 +66,12 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
  * como veio da aba Gastos: linguagem herdada, não inventada aqui.
  */
 export function LancamentosPage() {
-  const { loading, erro, categorias, contas, transacoes, adicionarGasto, editarGasto } = useGastosData();
+  // Task 17: `todosOsTipos` — sem ela, esta aba não listaria as entradas que
+  // ela mesma cria (a leitura ficaria presa em `tipo: 'saida'`, ver o
+  // cabeçalho de `useGastosData.ts`).
+  const { loading, erro, categorias, contas, transacoes, adicionarGasto, editarGasto } = useGastosData({
+    todosOsTipos: true,
+  });
 
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
@@ -104,8 +112,8 @@ export function LancamentosPage() {
         <div>
           <h1 className="text-xl font-bold text-text-primary">Lançamentos</h1>
           <p className="text-sm text-text-secondary">
-            Escrituração de {rotulo}: registre e edite as saídas da empresa por aqui — é o que alimenta A
-            pagar, Conferência, DRE e Painel.
+            Escrituração de {rotulo}: registre e edite as saídas e entradas da empresa por aqui — é o que
+            alimenta A pagar, A receber, Conferência, DRE e Painel.
           </p>
         </div>
         <Button type="button" onClick={() => setDialogAberto(true)}>
@@ -177,6 +185,7 @@ export function LancamentosPage() {
         onClose={fecharDialogo}
         registroEmEdicao={emEdicao}
         permitirPendente
+        permitirEscolherTipo
         onSalvar={(input) => {
           if (emEdicao) editarGasto(emEdicao.id, input);
           else adicionarGasto(input);

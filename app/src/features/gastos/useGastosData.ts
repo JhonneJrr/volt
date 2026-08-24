@@ -19,7 +19,7 @@
  * que já existe.
  */
 import { useCallback, useMemo } from 'react';
-import type { Categoria, Conta, Orcamento, Transacao } from '../../types';
+import type { Categoria, Conta, Orcamento, TipoTransacao, Transacao } from '../../types';
 import {
   useAtualizarOrcamento,
   useAtualizarTransacao,
@@ -52,6 +52,15 @@ export type NovoGastoInput = {
    * sempre.
    */
   pendente?: boolean;
+  /**
+   * Task 17 (o eixo saída × entrada): o tipo da transação. Campo de
+   * FORMULÁRIO, mesmo idioma de `pendente` acima — `adicionarGasto` o lê e
+   * nunca o repassa adiante. Só `AddGastoDialog` com `permitirEscolherTipo`
+   * (a `LancamentosPage`) chega a preencher isto; a `GastosPage`/
+   * `CompartilharPage` (app pessoal) nunca mandam o campo, então `undefined`
+   * aqui continua significando "saída" — o comportamento de sempre.
+   */
+  tipo?: TipoTransacao;
 };
 
 /** Campos que o formulário "Definir orçamento" fornece na criação. */
@@ -59,6 +68,25 @@ export type NovoOrcamentoInput = {
   categoria_id: string;
   limite: number;
   mes_referencia: string;
+};
+
+/**
+ * Task 17: só a `LancamentosPage` (Volt Empresa) passa `todosOsTipos: true`.
+ * Ausente (o padrão) preserva a leitura de sempre — `tipo: 'saida'` — que é
+ * o que `GastosPage`/`CompartilharPage` (app pessoal) continuam recebendo
+ * sem mudar a chamada. Mesmo padrão de `permitirPendente` em
+ * `AddGastoDialog` (Task 15): prop opcional, ausente quando não se aplica,
+ * nunca "presente e desabilitada".
+ */
+export type OpcoesGastosData = {
+  /**
+   * Quando `true`, a leitura (linha ~90) NÃO filtra por `tipo` — traz saídas
+   * E entradas, para a aba Lançamentos listar o que ela mesma cria dos dois
+   * tipos. Quando `true`, `categorias` (abaixo) também para de filtrar só
+   * despesa — sem isso, o formulário não teria categoria de RECEITA para
+   * oferecer ao escolher "Entrada".
+   */
+  todosOsTipos?: boolean;
 };
 
 export type GastosData = {
@@ -83,9 +111,17 @@ export type GastosData = {
   removerOrcamento: (id: string) => void;
 };
 
-export function useGastosData(): GastosData {
-  // Só saídas: o filtro reduz o payload e a página já assume `tipo === 'saida'`.
-  const transacoesQuery = useTransacoes({ tipo: 'saida' });
+export function useGastosData(opcoes: OpcoesGastosData = {}): GastosData {
+  const { todosOsTipos = false } = opcoes;
+
+  // Task 17: leitura condicional. Sem `todosOsTipos`, o filtro continua
+  // `tipo: 'saida'`, idêntico a antes desta task — é o que `GastosPage`/
+  // `CompartilharPage` (que nunca passam a opção) continuam recebendo. Com
+  // `todosOsTipos`, `tipo` vai `undefined` no filtro, e
+  // `aplicarFiltroTransacoes` (lib/filtroTransacoes.ts) não filtra a coluna
+  // — devolve saídas E entradas. Sem isto, a aba Lançamentos não listaria as
+  // entradas que ela mesma acabou de criar (a armadilha que o brief mediu).
+  const transacoesQuery = useTransacoes({ tipo: todosOsTipos ? undefined : 'saida' });
   const categoriasQuery = useCategorias();
   const contasQuery = useContas();
   const orcamentosQuery = useOrcamentos();
@@ -103,10 +139,17 @@ export function useGastosData(): GastosData {
   const orcamentos = orcamentosQuery.data ?? [];
 
   // Gastos lida apenas com despesas; expõe só as categorias de despesa para o
-  // seletor do formulário e para o donut.
+  // seletor do formulário e para o donut. Task 17: com `todosOsTipos`
+  // (só a `LancamentosPage`), expõe despesa E receita — sem isso, o
+  // formulário não teria categoria para oferecer ao escolher "Entrada", e
+  // `categoriaPorId` (quem lê o nome da categoria na lista) não acharia a
+  // categoria de uma entrada recém-criada.
   const categorias = useMemo(
-    () => (categoriasQuery.data ?? []).filter((c) => c.tipo === 'despesa'),
-    [categoriasQuery.data],
+    () =>
+      todosOsTipos
+        ? (categoriasQuery.data ?? [])
+        : (categoriasQuery.data ?? []).filter((c) => c.tipo === 'despesa'),
+    [categoriasQuery.data, todosOsTipos],
   );
 
   const loading =
@@ -127,7 +170,11 @@ export function useGastosData(): GastosData {
         conta_id: input.conta_id,
         categoria_id: input.categoria_id,
         valor: input.valor,
-        tipo: 'saida',
+        // Task 17: default é saída (comportamento de sempre). Só vira
+        // entrada quando o formulário manda `tipo: 'entrada'` explicitamente
+        // — `input.tipo` não existe hoje em nenhum caminho do app pessoal,
+        // então `tipo` continua sempre `'saida'` lá.
+        tipo: input.tipo ?? 'saida',
         descricao: input.descricao,
         data: input.data,
         origem: 'manual',
