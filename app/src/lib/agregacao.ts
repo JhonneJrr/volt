@@ -66,19 +66,27 @@ export function nomeDaCategoria(
 /**
  * Nome de exibição de um CENTRO DE CUSTO (migration 0037, microprocesso 2.6)
  * — mesmo raciocínio de `nomeDaCategoria`, logo acima: `null` é a escolha
- * DELIBERADA "Empresa inteira", diferente de um setor que sumiu do cadastro
- * ("Centro removido"). Usada pelo comparativo `OrcadoXRealizado` (a lista vem
- * de uma query, com `setoresPending`) e pelo `AddOrcamentoDialog` em edição
- * (a lista já chegou pronta via prop, então `setoresPending` é sempre
- * `false` ali) — fonte única para não divergir a mesma string literal
+ * DELIBERADA "Sem centro definido", diferente de um setor que sumiu do
+ * cadastro ("Centro removido"). Usada pelo comparativo `OrcadoXRealizado` (a
+ * lista vem de uma query, com `setoresPending`) e pelo `AddOrcamentoDialog`
+ * em edição (a lista já chegou pronta via prop, então `setoresPending` é
+ * sempre `false` ali) — fonte única para não divergir a mesma string literal
  * ("Centro removido") em dois arquivos.
+ *
+ * ⚠️ Dívida 18 / Task 19: o rótulo NÃO é "Empresa inteira" — quem chama esta
+ * função (`OrcadoXRealizado`) só soma as transações do MESMO `setor_id`
+ * (nulo incluso), nunca o total da empresa. "Empresa inteira" prometia uma
+ * cobertura que a soma não entrega; "Sem centro definido" descreve o que a
+ * coluna realmente é: nenhum centro foi atribuído a esta linha. Mesmo termo
+ * que `AddMetaDialog.tsx` já usava desde a Task 11 — as duas telas falam a
+ * mesma língua agora.
  */
 export function nomeDoCentro(
   setorId: UUID | null,
   setores: Setor[] | undefined,
   setoresPending: boolean,
 ): string {
-  if (setorId === null) return 'Empresa inteira';
+  if (setorId === null) return 'Sem centro definido';
   if (setoresPending) return 'Carregando…';
   return setores?.find((s) => s.id === setorId)?.nome ?? 'Centro removido';
 }

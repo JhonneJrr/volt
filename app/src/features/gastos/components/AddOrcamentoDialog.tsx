@@ -13,7 +13,7 @@ export type OrcamentoFormValue = {
   limite: number;
   /**
    * Centro de custo escolhido (migration 0037, microprocesso 2.1). `null` =
-   * "Empresa inteira". **Opcional** — e omitido de propósito quando
+   * "Sem centro definido". **Opcional** — e omitido de propósito quando
    * `setoresDisponiveis` está ausente (espaço PESSOAL): a migration 0037
    * está commitada mas NÃO aplicada em produção, então mandar `setor_id`
    * (mesmo `null`) no insert do app pessoal faz o PostgREST responder
@@ -69,7 +69,10 @@ export function AddOrcamentoDialog({
 
   const [categoriaId, setCategoriaId] = useState('');
   const [limite, setLimite] = useState('');
-  // '' é "Empresa inteira" (valor do <option> vazio) — vira `null` no submit.
+  // '' é "Sem centro definido" (valor do <option> vazio) — vira `null` no
+  // submit. Task 19 (dívida 18): NÃO é "Empresa inteira" — o realizado desta
+  // linha só soma transações sem setor, não o total da empresa. Mesmo termo
+  // que `AddMetaDialog.tsx` já usa, via `nomeDoCentro` (`lib/agregacao.ts`).
   const [setorId, setSetorId] = useState('');
   const [erros, setErros] = useState<Erros>({});
 
@@ -210,7 +213,7 @@ export function AddOrcamentoDialog({
                     onChange={(e) => setSetorId(e.target.value)}
                     className={CLASSE_SELECT_VIDRO}
                   >
-                    <option value="">Empresa inteira</option>
+                    <option value="">Sem centro definido</option>
                     {setoresDisponiveis.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.nome}

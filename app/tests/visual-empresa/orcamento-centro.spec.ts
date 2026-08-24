@@ -106,7 +106,7 @@ test('Aba Orçamento mostra orçado x realizado por centro de custo, sem mistura
         transacao('t-empresa', 200, null),
         transacao('t-comercial', 150, SETOR_COMERCIAL.id),
         // Gasto do Operacional: NÃO tem orçamento nenhum, e não pode vazar
-        // para o realizado de "Empresa inteira" nem de "Comercial".
+        // para o realizado de "Sem centro definido" nem de "Comercial".
         transacao('t-operacional', 999, SETOR_OPERACIONAL.id),
       ]),
     }),
@@ -118,9 +118,9 @@ test('Aba Orçamento mostra orçado x realizado por centro de custo, sem mistura
   await expect(page.getByRole('heading', { name: 'Orçamento por centro de custo' })).toBeVisible();
 
   const tabela = page.getByTestId('tabela-orcado-realizado');
-  const linhaEmpresa = tabela.getByRole('row', { name: /Empresa inteira/ });
-  await expect(linhaEmpresa).toContainText('R$ 1.000,00'); // orçado
-  await expect(linhaEmpresa).toContainText('R$ 200,00'); // realizado: só t-empresa
+  const linhaSemCentro = tabela.getByRole('row', { name: /Sem centro definido/ });
+  await expect(linhaSemCentro).toContainText('R$ 1.000,00'); // orçado
+  await expect(linhaSemCentro).toContainText('R$ 200,00'); // realizado: só t-empresa
 
   const linhaComercial = tabela.getByRole('row', { name: /Comercial/ });
   await expect(linhaComercial).toContainText('R$ 300,00'); // orçado
@@ -129,6 +129,14 @@ test('Aba Orçamento mostra orçado x realizado por centro de custo, sem mistura
   // O gasto do Operacional (999) não aparece em nenhuma das duas linhas: não
   // há orçamento para aquele centro, então ele não entra no comparativo.
   await expect(tabela.getByText('R$ 999,00')).toHaveCount(0);
+
+  // Task 19 (dívida 18) — trava a SEMÂNTICA do rótulo: "Sem centro definido"
+  // NÃO promete o total da empresa. Se o filtro (ou o rótulo) voltasse a
+  // prometer visibilidade total, esta linha somaria o gasto do Comercial
+  // (200+150=350) e/ou do Operacional (+999=1.349) junto com o dela própria
+  // — nenhum dos dois pode aparecer na linha "Sem centro definido".
+  await expect(linhaSemCentro).not.toContainText('R$ 350,00');
+  await expect(linhaSemCentro).not.toContainText('R$ 1.349,00');
 });
 
 test('Definir orçamento manda setor_id no POST — prova por mutação (2.1/2.6)', async ({ page }) => {
@@ -181,7 +189,7 @@ test('Definir orçamento manda setor_id no POST — prova por mutação (2.1/2.6
   });
 });
 
-test('Definir orçamento sem escolher setor manda setor_id nulo ("Empresa inteira")', async ({ page }) => {
+test('Definir orçamento sem escolher setor manda setor_id nulo ("Sem centro definido")', async ({ page }) => {
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   let corpoEnviado: unknown = null;
 
@@ -211,7 +219,7 @@ test('Definir orçamento sem escolher setor manda setor_id nulo ("Empresa inteir
   await page.getByRole('button', { name: 'Definir orçamento' }).click();
   const dialog = page.getByRole('dialog');
 
-  // O seletor de centro de custo já nasce em "Empresa inteira" (opção vazia).
+  // O seletor de centro de custo já nasce em "Sem centro definido" (opção vazia).
   await expect(dialog.getByLabel('Centro de custo')).toHaveValue('');
 
   await dialog.getByRole('button', { name: /^Categoria\b/i }).click();
@@ -305,7 +313,7 @@ test('Botão "Definir orçamento" trava se as categorias falharem, e não afirma
 // dado que o preencheria (achado I5 da revisão ampla: sem isto, um teste
 // "DRE não mostra Orçamento" com mocks vazios passaria mesmo se o componente
 // nunca tivesse saído de lá — a lista de orçamentos abaixo é a MESMA que faz
-// a linha "Empresa inteira" aparecer no teste de cima).
+// a linha "Sem centro definido" aparecer no teste de cima).
 test('DRE não renderiza mais o orçado x realizado (Ruling 12 revertido, Task 14)', async ({ page }) => {
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await page.route('**/rest/v1/categorias*', (route) =>

@@ -205,9 +205,12 @@ test('No espaço de empresa, sem escolher centro ou responsável, o POST manda o
   await expect(dialog.getByLabel('Centro de custo')).toHaveValue('');
   await expect(dialog.getByLabel('Responsável')).toHaveValue('');
 
-  // Minor 7: o rótulo proibido pela dívida 18 (ver `AddOrcamentoDialog`, que
-  // ainda o usa) não pode aparecer nesta tela — trava a regressão do rótulo
-  // para quem vier depois sem ler a dívida.
+  // Minor 7: o rótulo proibido pela dívida 18 não pode aparecer nesta tela —
+  // trava a regressão do rótulo para quem vier depois sem ler a dívida. A
+  // Task 19 unificou `AddOrcamentoDialog`/`OrcadoXRealizado` para o MESMO
+  // termo que este dialog já usava ("Sem centro definido", via
+  // `nomeDoCentro` em `lib/agregacao.ts`), então esta asserção continua
+  // travando o rótulo antigo, não virou vácuo.
   await expect(dialog.getByText('Empresa inteira')).toHaveCount(0);
 
   await dialog.getByLabel('Nome da meta').fill('Meta sem centro');

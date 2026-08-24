@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { agregarPorCategoria, resultado } from '../src/lib/agregacao';
+import { agregarPorCategoria, nomeDoCentro, resultado } from '../src/lib/agregacao';
 import type { Transacao } from '../src/types';
 
 function t(p: Partial<Transacao>): Transacao {
@@ -25,4 +25,24 @@ test('categoria nula tem linha propria, nao some', () => {
   const linhas = agregarPorCategoria([t({ categoria_id: null, tipo: 'saida', valor: 5 })]);
   expect(linhas).toHaveLength(1);
   expect(linhas[0]?.categoriaId).toBe(null);
+});
+
+// Task 19 (divida 18): o rotulo do setor nulo NAO pode voltar a ser
+// "Empresa inteira" -- quem chama esta funcao (OrcadoXRealizado,
+// AddOrcamentoDialog) so soma/mostra as transacoes do MESMO setor_id, nulo
+// incluso, nunca o total da empresa. "Sem centro definido" e o termo
+// unificado com AddMetaDialog.tsx (Task 11).
+test('nomeDoCentro do setor nulo diz "Sem centro definido", nunca "Empresa inteira"', () => {
+  expect(nomeDoCentro(null, [], false)).toBe('Sem centro definido');
+  expect(nomeDoCentro(null, undefined, false)).not.toBe('Empresa inteira');
+});
+
+test('nomeDoCentro devolve o nome do setor quando ha um id valido', () => {
+  const setores = [{ id: 's1', nome: 'Comercial' }];
+  expect(nomeDoCentro('s1', setores, false)).toBe('Comercial');
+});
+
+test('nomeDoCentro devolve "Centro removido" para um id que sumiu do cadastro', () => {
+  const setores = [{ id: 's1', nome: 'Comercial' }];
+  expect(nomeDoCentro('setor-que-nao-existe-mais', setores, false)).toBe('Centro removido');
 });
