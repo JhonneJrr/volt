@@ -18,6 +18,18 @@ export interface FiltroTransacoes {
    * próximo primeiro).
    */
   ordem?: 'asc' | 'desc';
+  /**
+   * Teto de linhas (Important #6 da revisao final da Fase Empresa 3):
+   * `listarTransacoes` sem NENHUM bound (nem data, nem tipo/efetivada) era
+   * `select * from transacoes where espaco_id = X` sem `.limit()` nenhum --
+   * numa ficha real, isso e a tabela inteira a cada carregamento. Ausente
+   * = sem teto (comportamento de sempre; quem soma historico inteiro, como
+   * `useAnalisesData`/`useCarteiraData`, PRECISA disso). Os dois chamadores
+   * que so queriam "o suficiente pra achar algo" (`useInsightProativo`, a
+   * busca da `PaletaComandos`) passam um valor explicito -- e opt-IN, nunca
+   * um teto silencioso pros outros.
+   */
+  limite?: number;
 }
 
 /** O mínimo do construtor de consulta que o filtro usa — permite provar sem banco. */
@@ -26,6 +38,7 @@ export interface AlvoDeFiltro {
   is(coluna: string, valor: unknown): this;
   gte(coluna: string, valor: unknown): this;
   lte(coluna: string, valor: unknown): this;
+  limit(n: number): this;
 }
 
 /**
@@ -44,5 +57,6 @@ export function aplicarFiltroTransacoes<T extends AlvoDeFiltro>(consulta: T, fil
   if (filtro.setorId !== undefined) {
     c = filtro.setorId === null ? c.is('setor_id', null) : c.eq('setor_id', filtro.setorId);
   }
+  if (filtro.limite !== undefined) c = c.limit(filtro.limite);
   return c;
 }

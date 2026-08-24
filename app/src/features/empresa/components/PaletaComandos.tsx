@@ -147,7 +147,10 @@ function CorpoDaPaleta({ aoFechar }: { aoFechar: () => void }) {
   // Busca nos lançamentos do espaço ativo — dispara UMA vez ao montar (ao
   // abrir a paleta); a digitação depois disso só filtra em memória, sem nova
   // consulta a cada tecla.
-  const { data: transacoes } = useTransacoes({});
+  // Important #6 da revisão final (Fase Empresa 3): a busca só precisa achar
+  // algo entre os lançamentos recentes, não o histórico inteiro — `limite`
+  // bounda o fetch (opt-in, ver `FiltroTransacoes.limite`).
+  const { data: transacoes } = useTransacoes({ limite: 500 });
 
   useEffect(() => {
     inputRef.current?.focus();

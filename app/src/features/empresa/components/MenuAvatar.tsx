@@ -25,6 +25,25 @@ interface ItemMenu {
 
 export function MenuAvatar() {
   const [aberto, setAberto] = useState(false);
+  /**
+   * Achado Important #5 da revisão final: o hover abria o menu E roubava o
+   * foco do teclado (o `useEffect` abaixo focava "Sair" sempre que `aberto`
+   * virava `true`, sem distinguir COMO abriu). Só mouse passando por cima do
+   * avatar — em toda tela de empresa — já puxava o foco de qualquer campo que
+   * o usuário estivesse usando em outro lugar. Este estado (não ref: PRECISA
+   * disparar o efeito de foco abaixo, mesmo quando `aberto` já era `true`)
+   * marca um pedido de foco pendente; só a ativação (clique/Enter/Espaço) o
+   * liga, nunca o hover.
+   *
+   * Por que não bastava reescopar isso num `motivoAberturaRef` lido dentro do
+   * MESMO efeito que já reagia a `aberto`: um clique real do mouse SEMPRE
+   * passa por `onMouseEnter` primeiro (o ponteiro tem que sobrevoar o
+   * elemento antes de descer o botão) — então, com o avatar já aberto pelo
+   * hover, `aberto` não muda de valor no clique (`true` -> `true`), e um
+   * efeito com `[aberto]` nas deps simplesmente não roda de novo. Precisa de
+   * um gatilho PRÓPRIO que mude a cada ativação, independente de `aberto`.
+   */
+  const [focoPendente, setFocoPendente] = useState(false);
   const sair = useSair();
   const containerRef = useRef<HTMLDivElement>(null);
   const primeiroItemRef = useRef<HTMLButtonElement>(null);
@@ -71,13 +90,16 @@ export function MenuAvatar() {
 
     document.addEventListener('mousedown', aoClicarFora);
     document.addEventListener('keydown', aoTeclar);
-    primeiroItemRef.current?.focus();
+    if (focoPendente) {
+      primeiroItemRef.current?.focus();
+      setFocoPendente(false);
+    }
 
     return () => {
       document.removeEventListener('mousedown', aoClicarFora);
       document.removeEventListener('keydown', aoTeclar);
     };
-  }, [aberto]);
+  }, [aberto, focoPendente]);
 
   useEffect(() => () => cancelarFechamentoAdiado(), []);
 
@@ -88,6 +110,8 @@ export function MenuAvatar() {
       onMouseEnter={() => {
         cancelarFechamentoAdiado();
         setAberto(true);
+        // SEM `setFocoPendente(true)` aqui de propósito — é exatamente essa
+        // chamada que a revisão pegou: hover não pode roubar o foco.
       }}
       onMouseLeave={agendarFechamento}
     >
@@ -96,7 +120,17 @@ export function MenuAvatar() {
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-label="Menu da conta"
-        onClick={() => setAberto((atual) => !atual)}
+        onClick={() => {
+          // Ativação (clique — inclui Enter/Espaço, botão nativo dispara
+          // `click` nos dois) sempre GARANTE aberto + foco em "Sair", em vez
+          // de alternar (`!atual`). Um clique de mouse de verdade já passou
+          // por `onMouseEnter` a caminho (o ponteiro sobrevoa o elemento
+          // antes de descer o botão), então `aberto` já pode estar `true`
+          // quando o `click` chega — alternar fecharia o menu que acabou de
+          // abrir por hover, no MESMO gesto que deveria confirmá-lo.
+          setAberto(true);
+          setFocoPendente(true);
+        }}
         className={cn(
           'size-11 shrink-0 rounded-pill',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',

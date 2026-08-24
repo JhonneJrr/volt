@@ -9,6 +9,7 @@ function espiao() {
     is(coluna: string, valor: unknown) { chamadas.push(['is', coluna, valor]); return alvo; },
     gte(coluna: string, valor: unknown) { chamadas.push(['gte', coluna, valor]); return alvo; },
     lte(coluna: string, valor: unknown) { chamadas.push(['lte', coluna, valor]); return alvo; },
+    limit(n: number) { chamadas.push(['limit', 'limit', n]); return alvo; },
   };
   return { alvo, chamadas };
 }
@@ -35,4 +36,18 @@ test('setorId com valor usa eq()', () => {
   const { alvo, chamadas } = espiao();
   aplicarFiltroTransacoes(alvo, { setorId: 'abc-123' });
   expect(chamadas).toContainEqual(['eq', 'setor_id', 'abc-123']);
+});
+
+// Important #6 da revisão final (Fase Empresa 3): `limite` é opt-IN — sem
+// ele, nenhum `.limit()` é chamado (histórico completo, como sempre).
+test('limite ausente NAO chama limit() — Analises/Carteira continuam sem teto', () => {
+  const { alvo, chamadas } = espiao();
+  aplicarFiltroTransacoes(alvo, { dataInicio: '2026-01-01' });
+  expect(chamadas.some(([acao]) => acao === 'limit')).toBe(false);
+});
+
+test('limite presente vira limit(n) — a via de bound do useInsightProativo/PaletaComandos', () => {
+  const { alvo, chamadas } = espiao();
+  aplicarFiltroTransacoes(alvo, { limite: 500 });
+  expect(chamadas).toContainEqual(['limit', 'limit', 500]);
 });

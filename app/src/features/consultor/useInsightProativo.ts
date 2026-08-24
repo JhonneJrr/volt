@@ -58,7 +58,12 @@ function paraExibido(row: InsightProativoRow): InsightExibido {
 
 export function useInsightProativo(): UseInsightProativo {
   const analises = useAnalisesData();
-  const transacoesQuery = useTransacoes();
+  // Important #6 da revisão final (Fase Empresa 3): esta consulta só olha
+  // gasto do MÊS CORRENTE (loop abaixo filtra `t.data.slice(0,7) !== mesAtual`)
+  // — não precisa do histórico inteiro. `limite` bounda o fetch (opt-in, ver
+  // `FiltroTransacoes.limite`); a série multi-mês continua vindo de
+  // `analises` (`useAnalisesData`, que corretamente NÃO passa limite).
+  const transacoesQuery = useTransacoes({ limite: 500 });
   const orcamentosQuery = useOrcamentos();
   const categoriasQuery = useCategorias();
   const metasQuery = useMetas();

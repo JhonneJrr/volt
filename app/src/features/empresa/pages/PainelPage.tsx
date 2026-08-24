@@ -161,7 +161,7 @@ export function PainelPage() {
           <div>
             <p
               data-testid="painel-saldo-mes"
-              className="num font-dado text-4xl font-bold leading-tight text-text-primary"
+              className="num font-numero text-4xl font-bold leading-tight text-text-primary"
             >
               {heroResolvido ? formatBRL(heroCentavos / 100) : '—'}
             </p>

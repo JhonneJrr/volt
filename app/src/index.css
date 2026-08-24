@@ -227,6 +227,19 @@
   --negative: #c22a45;
   --negative-soft: rgb(240 68 99 / 0.13);
 
+  /* Sombras v4 — Important #3 da revisão final. Valores copiados de
+     `.superpowers/brainstorm/prototipo-funcional/index.html` (`--shadow-sm/
+     -md/-lg` do `:root`), sombras suaves sem o "inset" de vidro do Pessoal
+     (spec §3.1). `--accent-glow`/`--boia-reflexo` não têm equivalente no
+     protótipo (ele não usa halo nem boia); mantidos na MESMA forma do
+     Pessoal mas com o indigo do v4 e opacidade reduzida — discretos, não
+     ornamentais. */
+  --glass-shadow-sm: 0 4px 14px -6px rgb(20 18 31 / 0.13);
+  --glass-shadow: 0 14px 34px -16px rgb(20 18 31 / 0.20);
+  --glass-shadow-lg: 0 30px 80px -24px rgb(20 18 31 / 0.35);
+  --accent-glow: 0 8px 24px -6px rgb(91 79 232 / 0.35);
+  --boia-reflexo: 0 18px 26px -18px rgb(91 79 232 / 0.20);
+
   /* PONTE, DE NOVO — AQUI DENTRO. Achado do controlador (24/08, corrigindo o
      que passou pela revisão da Task 1): sobrescrever só os tokens BRUTOS
      acima (--bg-base, --accent...) não basta. Toda classe utilitária do app
@@ -261,7 +274,19 @@
   --color-negative: var(--negative);
   --color-negative-soft: var(--negative-soft);
 
-  --radius-glass: 24px;
+  /* Ponte de sombra repetida pelo MESMO motivo da ponte de cor acima: as
+     utilitárias (`shadow-glass`, `shadow-accent-glow`, `shadow-boia`) usam os
+     nomes de PONTE (`--shadow-*`), só declarados uma vez no `@theme` ->
+     `:root`, apontando pros tokens brutos do Pessoal. Repetir só o token
+     bruto (`--glass-shadow`, `--accent-glow`... acima) não refaz a
+     substituição do `var()` — sem isto, todo `GlassCard`/`MenuAvatar`/
+     `PaletaComandos`/`ToggleTemaEmpresa`/`Button` do lado empresa continuava
+     com a sombra congelada do Pessoal. */
+  --shadow-glass-sm: var(--glass-shadow-sm);
+  --shadow-glass: var(--glass-shadow);
+  --shadow-glass-lg: var(--glass-shadow-lg);
+  --shadow-accent-glow: var(--accent-glow);
+  --shadow-boia: var(--glass-shadow-sm), var(--boia-reflexo);
 }
 
 .dark .tema-empresa {
@@ -293,6 +318,15 @@
   --negative: #fb9aa6;
   --negative-soft: rgb(251 113 133 / 0.13);
 
+  /* Sombras v4 escuras — mesmo motivo do bloco claro acima. Valores de
+     `--shadow-sm/-md/-lg` do `html.dark` do protótipo; glow/boia seguem a
+     mesma lógica (indigo do v4 escuro, opacidade contida). */
+  --glass-shadow-sm: 0 4px 16px -6px rgb(0 0 0 / 0.4);
+  --glass-shadow: 0 16px 40px -18px rgb(0 0 0 / 0.55);
+  --glass-shadow-lg: 0 30px 90px -24px rgb(0 0 0 / 0.7);
+  --accent-glow: 0 8px 28px -6px rgb(139 127 255 / 0.40);
+  --boia-reflexo: 0 18px 30px -16px rgb(139 127 255 / 0.20);
+
   /* Ponte repetida aqui pelo mesmo motivo do bloco claro acima — ver o
      comentário lá para a explicação completa do porquê. */
   --color-canvas: var(--bg-base);
@@ -314,7 +348,12 @@
   --color-negative: var(--negative);
   --color-negative-soft: var(--negative-soft);
 
-  --radius-glass: 24px;
+  /* Ponte de sombra — ver o comentário no bloco claro acima. */
+  --shadow-glass-sm: var(--glass-shadow-sm);
+  --shadow-glass: var(--glass-shadow);
+  --shadow-glass-lg: var(--glass-shadow-lg);
+  --shadow-accent-glow: var(--accent-glow);
+  --shadow-boia: var(--glass-shadow-sm), var(--boia-reflexo);
 }
 
 /* --------------------------------------------------------------------------
@@ -490,6 +529,27 @@
   font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
   text-shadow: var(--num-brilho);
+}
+
+/* Achado da revisão final da Fase Empresa 3 (Important #1/#2): `.num` mora
+   fora de qualquer `@layer` de propósito (comentário no topo desta seção),
+   então SEMPRE vence a utilitária `font-dado` do Tailwind (que fica em
+   `@layer utilities`, gerada pelo `@theme`) — `className="num font-dado"`
+   nunca renderizava JetBrains Mono. `.num` também carrega `--num-brilho`, o
+   halo roxo do mergulho da Maré (Pessoal/escuro); `.tema-empresa` nunca
+   re-escopava isso, então todo número monetário do lado empresa herdava o
+   brilho que não existe no protótipo v4. Esta regra também fica sem camada
+   (mesma seção) e usa a classe composta `.tema-empresa .num`, que já vence
+   `.num` sozinha por especificidade — sem sombra nenhuma no lado empresa. */
+.tema-empresa .num {
+  font-family: var(--font-dado);
+  text-shadow: none;
+}
+/* Achado #4 (owner: aplicar Sora no hero do Painel, §3.2): o hero usa
+   `num font-numero` — precisa vencer a regra acima. Mais uma classe no
+   seletor (3 vs. 2) resolve, mesmo as duas sem camada. */
+.tema-empresa .num.font-numero {
+  font-family: var(--font-numero);
 }
 
 /* O véu do mergulho. A opacidade é escrita por `ref` a cada quadro de rolagem;
