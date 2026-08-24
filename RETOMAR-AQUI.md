@@ -64,6 +64,38 @@ falha**; rodar o arquivo isolado NÃO vale como prova (não reproduz a carga).
 
 ---
 
+## 🖥️ COMO O DONO TESTA — sem push, sem risco
+
+**Não precisa publicar nada para testar.** O app roda local e fala com o Supabase
+de **produção** — então os dados que você lançar são reais, que é justamente o
+que a demo precisa.
+
+Do diretório `app/`, em **dois terminais**:
+
+```bash
+# Terminal 1 — porta PESSOAL (5183)
+cd "C:/Users/felip/Documents/app financ/.claude/worktrees/empresa-2a/app"
+npm run dev -- --port 5183
+
+# Terminal 2 — porta EMPRESA (5184)
+cd "C:/Users/felip/Documents/app financ/.claude/worktrees/empresa-2a/app"
+VITE_MODO=empresa npm run dev -- --port 5184
+```
+
+⚠️ **Feche as duas antes de rodar suíte visual** — o Playwright sobe as suas
+próprias nessas portas e colide.
+
+⚠️ **As migrations 0037/0038 NÃO estão aplicadas.** Então, rodando local contra
+produção, **as telas de Orçamento por centro e de Meta por setor vão errar na
+escrita** (`PGRST204`, coluna inexistente) — e o erro é **mudo**, porque o
+`onError` do `crud.ts` só desfaz o otimista. **Isso é esperado até você
+autorizar as migrations.** Tudo o mais funciona.
+
+➡️ **Para a Etapa 0 e a D13, isto basta.** Publicar só é necessário para o
+cliente ver de fora.
+
+---
+
 ## 🔴 AS TRAVAS — não passe por cima delas
 
 **As migrations 0037 e 0038 estão commitadas e NÃO APLICADAS.** Produção está na
