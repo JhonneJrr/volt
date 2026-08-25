@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { servicoEspacos, servicoIdentidade } from '../services';
+import { servicoEspacos, servicoIdentidade, servicoVinculo } from '../services';
+import { useSessao } from './useAuth';
 import type { VinculoDoMembro } from '../services/espacos';
 import type { MembroDoEspaco, UUID } from '../../types';
 
@@ -19,6 +20,37 @@ export const CHAVE_MEMBROS = ['espacos', 'membros'] as const;
 
 /** Chave da lista de espaços do usuário — definida por `useEspacos()`. */
 const CHAVE_ESPACOS_MEUS = ['espacos', 'meus'] as const;
+
+/**
+ * Chave de "onde eu posso gerir pessoas" (Task 10) — COMPARTILHADA de
+ * propósito entre `AppShellEmpresa` (decide o item "Hierarquia" da nav) e
+ * `RotaHierarquia` (`router.tsx`, a guarda do deep link): os dois chamam
+ * `useEspacosOndeGerencio()` e o React Query dedup pela chave garante que os
+ * dois leem o MESMO resultado — nunca duas consultas que podem divergir.
+ */
+export const CHAVE_GERENCIO = ['gerencio'] as const;
+
+/**
+ * "Posso gerir pessoas nos espaços X, Y, Z?" — a RPC `espacos_onde_posso`
+ * (migration 0032) via `servicoVinculo.espacosOndeGerencio`. Único ponto de
+ * verdade sobre o verbo `gerir_pessoas`: nenhum componente reimplementa a
+ * regra "dono OU o verbo" — todos leem a lista que o banco devolveu.
+ *
+ * `enabled: uid !== null` é o mesmo padrão defensivo de `useEspacos()`: sem
+ * sessão (rotas `/__preview/empresa*`), a consulta nunca sai e `isLoading`
+ * fica `false` para sempre — não trava a nav de preview esperando uma
+ * consulta que nunca vai existir.
+ */
+export function useEspacosOndeGerencio() {
+  const { data: sessao } = useSessao();
+  const uid = sessao?.user?.id ?? null;
+
+  return useQuery({
+    queryKey: [...CHAVE_GERENCIO, uid],
+    enabled: uid !== null,
+    queryFn: servicoVinculo.espacosOndeGerencio,
+  });
+}
 
 /**
  * Membros do espaço, pela RPC. `null` (ou espaço pessoal) não consulta nada:
@@ -148,7 +180,15 @@ export function useCriarEmpresa() {
     mutationFn: ({ nome, cnpj }: { nome: string; cnpj: string }): Promise<UUID> =>
       servicoIdentidade.criarEspacoEmpresa(nome, cnpj),
     onSuccess: async () => {
-      await queryClient.refetchQueries({ queryKey: CHAVE_ESPACOS_MEUS });
+      // `CHAVE_GERENCIO` junto (Task 10): quem cria a empresa é DONO dela, e
+      // `espacos_onde_posso` (0032) já reflete isso na PRÓXIMA chamada — mas
+      // ninguém a refaz sozinha. Sem este refetch, a nav ficaria SEM
+      // "Hierarquia" (resposta antiga, `[]`, em cache) até a próxima recarga
+      // de página inteira — dono acabado de nascer sem acesso à própria aba.
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: CHAVE_ESPACOS_MEUS }),
+        queryClient.refetchQueries({ queryKey: CHAVE_GERENCIO }),
+      ]);
     },
   });
 }

@@ -10,8 +10,8 @@ import { paths, raizDoModo } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
 import { AppShellEmpresa, CadastroEmpresaPage, LoginEmpresaPage } from '../features/empresa';
-import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
-import { useModo } from '../lib/hooks';
+import { ContextoEspacoAtivo, useEspacoAtivo } from '../lib/espacoAtivoContexto';
+import { useEspacosOndeGerencio, useModo } from '../lib/hooks';
 // Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
 // arquivo: declarar mais uma `lazy()` diretamente neste módulo custaria um
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
@@ -103,6 +103,36 @@ function RequerModoEmpresa() {
 function LoginPorModo() {
   const modo = useModo();
   return modo === 'empresa' ? <LoginEmpresaPage /> : <LoginPage />;
+}
+
+/**
+ * A guarda do deep link `/empresa/pessoas` (Task 10, achado A3) — a metade
+ * "rota" da mesma decisão que `AppShellEmpresa.tsx` aplica na nav: a aba
+ * Hierarquia só existe para quem é dono OU tem `gerir_pessoas`. Sem esta
+ * guarda, tirar o link da nav não impedia NADA — quem soubesse a URL (ou
+ * tivesse a aba salva) continuava chegando à tela por baixo.
+ *
+ * `useEspacosOndeGerencio()` é a MESMA chave de cache que `AppShellEmpresa`
+ * consulta para decidir o item da nav — nunca uma segunda consulta que
+ * pudesse divergir sobre a mesma pessoa/espaço.
+ *
+ * Enquanto a RPC está em voo, esta guarda não decide nada ainda (`null`): a
+ * `HierarquiaPage` só monta DEPOIS que o veredito chegar — nem por um
+ * instante ela dispara a própria rede (`useMembros` etc.) sem a permissão
+ * confirmada. `AppShellEmpresa` seguindo o mesmo padrão para a nav (não
+ * renderiza os 6/7 itens até resolver) é o que evita a aba piscar por cima
+ * disso.
+ */
+function RotaHierarquia() {
+  const { espacoId } = useEspacoAtivo();
+  const { data: espacosGerencio, isLoading } = useEspacosOndeGerencio();
+
+  if (isLoading) return null;
+
+  const podeGerirPessoas = espacoId !== null && (espacosGerencio?.includes(espacoId) ?? false);
+  if (!podeGerirPessoas) return <Navigate to={paths.empresaPainel} replace />;
+
+  return <HierarquiaPage />;
 }
 
 export const router = createBrowserRouter([
@@ -493,7 +523,7 @@ export const router = createBrowserRouter([
           // e previsibilidade) do `docs/MAPA-DE-PROCESSOS.md` (Ruling 15) —
           // substitui o placeholder `EstadoEmConstrucao` que a Task 12 pôs aqui.
           { path: paths.empresaConsultor, element: <ConsultorPage naCascaDeEmpresa /> },
-          { path: paths.empresaPessoas, element: <HierarquiaPage /> },
+          { path: paths.empresaPessoas, element: <RotaHierarquia /> },
         ],
       },
     ],

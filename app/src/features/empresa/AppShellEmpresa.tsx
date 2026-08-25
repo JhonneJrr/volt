@@ -7,7 +7,7 @@ import {
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
-import { useCadastroPendente, usePerfilAcesso, useSessao } from '../../lib/hooks';
+import { useCadastroPendente, useEspacosOndeGerencio, usePerfilAcesso, useSessao } from '../../lib/hooks';
 import {
   decidirPrimeiraPessoa,
   lerMarcaPrimeiraPessoa,
@@ -42,15 +42,30 @@ import type { ButtonSize, ButtonVariant } from '../../components/ui';
  * três que ele substitui, a mais próxima de Lançamentos (quem alimenta as
  * pendências) e antes do resultado (DRE) que elas ainda não entraram.
  */
-const ITENS = [
-  { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
-  { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt },
-  { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass },
-  { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
-  { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale },
-  { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
-  { para: paths.empresaPessoas,     rotulo: 'Hierarquia',  Icone: Users },
-] as const;
+/**
+ * ── "Hierarquia" é o 7º item SE ELA governar alguma coisa (Task 10) ─────────
+ * Achado A3 da auditoria: um funcionário comum (sem `gerir_pessoas`) via o
+ * link, chegava à tela e não tinha nada útil para fazer lá — a própria linha
+ * dele na tabela de Pessoas, ponto. Decisão do dono (spec §3g): esconder a
+ * aba inteira para quem não é dono nem tem o verbo, não só recortar o
+ * conteúdo dela. Virou função — `podeGerirPessoas` é o veredito da RPC
+ * `espacos_onde_posso` (migration 0032), lido por `useEspacosOndeGerencio()`
+ * — NUNCA uma reimplementação da regra aqui; este arquivo só decide se o
+ * ÍTEM aparece, não quem pode o quê.
+ */
+function itensParaNav(podeGerirPessoas: boolean) {
+  const itens = [
+    { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
+    { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt },
+    { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass },
+    { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
+    { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale },
+    { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
+  ];
+  return podeGerirPessoas
+    ? [...itens, { para: paths.empresaPessoas, rotulo: 'Hierarquia', Icone: Users }]
+    : itens;
+}
 
 /**
  * A casca de "estado" desta seção — ícone num círculo suave, título curto,
@@ -300,6 +315,27 @@ export function AppShellEmpresa() {
   const semSessao = !carregandoEspacos && !erroSemDadoBom && espacos === undefined;
   const empresaDoUsuario = espacos?.find((e) => !e.pessoal) ?? null;
 
+  // ── Task 10: "Hierarquia" só existe na nav para quem PODE gerir pessoas ────
+  // `espacos_onde_posso('gerir_pessoas')` (migration 0032) — dono OU o verbo,
+  // decidido pelo BANCO; este componente só lê o veredito, nunca reimplementa
+  // a regra. `podeGerirPessoas` é TAMBÉM o que a guarda de rota
+  // `RotaHierarquia` (`router.tsx`) consulta — mesmo hook, mesma chave de
+  // cache, então os dois nunca podem discordar sobre a mesma pessoa/espaço.
+  //
+  // Rotas `/__preview/empresa*` (`semSessao`) continuam mostrando os 7 itens:
+  // a RPC nunca sai sem sessão (`enabled: false` no hook), e recortar a nav
+  // de uma tela de DEV sem permissão nenhuma para consultar quebraria toda a
+  // suíte de preview que já existia antes desta task, sem nenhum ganho real
+  // (não há usuário de verdade ali para proteger).
+  const { data: espacosGerencio, isLoading: carregandoGerencio, refetch: refazerGerencio } = useEspacosOndeGerencio();
+  const podeGerirPessoas =
+    semSessao || (empresaDoUsuario !== null && (espacosGerencio?.includes(empresaDoUsuario.id) ?? false));
+
+  // A RPC acima só importa quando HÁ uma empresa resolvida para perguntar
+  // "posso gerir pessoas AQUI" — em qualquer outro ramo (sem sessão, erro,
+  // sem empresa) a nav já está suprimida ou é a de preview, por outro motivo.
+  const aindaResolvendoNav = empresaDoUsuario !== null && carregandoGerencio;
+
   useEffect(() => {
     if (semSessao || carregandoEspacos || erroSemDadoBom || empresaDoUsuario === null) return;
     if (espacoId !== empresaDoUsuario.id) setEspacoId(empresaDoUsuario.id);
@@ -323,10 +359,15 @@ export function AppShellEmpresa() {
   // pedir nada de novo. `EstadoEmpresaPorCriar` deixa de ser o caminho normal e
   // vira a REDE — para quem se cadastrou antes desta mudança, para metadado
   // incompleto, e para RPC que recusou.
-  const { estado: estadoCadastro, erro: erroCadastro } = useCadastroPendente(
-    empresaPorCriar === true,
-    () => void refazerEspacos(),
-  );
+  // `refazerGerencio` junto (Task 10): a empresa que acaba de nascer aqui faz
+  // do criador o DONO dela, e `espacos_onde_posso` só reflete isso na
+  // PRÓXIMA chamada — sem refazer, a resposta velha (`[]`, de antes de haver
+  // qualquer espaço) ficaria em cache e a nav nasceria sem "Hierarquia" para
+  // quem acabou de criar a própria empresa.
+  const { estado: estadoCadastro, erro: erroCadastro } = useCadastroPendente(empresaPorCriar === true, () => {
+    void refazerEspacos();
+    void refazerGerencio();
+  });
 
   // ── A cerimônia de primeiro acesso ────────────────────────────────────────
   //
@@ -438,7 +479,15 @@ export function AppShellEmpresa() {
   // lê como o app inteiro quebrado, não como problema de conta. Suprimida
   // só aí; durante o carregamento breve ela continua (evita flicker no
   // caminho feliz, que é o caso comum).
-  const semNavegacao = !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null);
+  //
+  // `aindaResolvendoNav` (Task 10) entra na MESMA decisão pelo motivo oposto
+  // de M3: aqui o app ESTÁ funcionando, só falta saber se o item "Hierarquia"
+  // entra. Mostrar a nav antes disso resolver criaria a pior versão do
+  // flicker que M3 evita — os itens da nav MUDANDO DE QUANTIDADE debaixo do
+  // cursor (6 → 7) — em vez de só o mount atrasar um instante. Por isso a nav
+  // fica de fora até a RPC responder, e nasce no tamanho final de uma vez.
+  const semNavegacao =
+    !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null || aindaResolvendoNav);
 
   return (
     // `ProvedorMesAtivo` (Task 2) envolve a casca inteira — é o `TopbarEmpresa`
@@ -456,7 +505,7 @@ export function AppShellEmpresa() {
           <div className="hidden px-2 pb-4 text-[15px] font-extrabold tracking-[0.13em] text-text-primary lg:block">
             VOLT
           </div>
-          {ITENS.map(({ para, rotulo, Icone }) => (
+          {itensParaNav(podeGerirPessoas).map(({ para, rotulo, Icone }) => (
             <NavLink
               key={para}
               to={para}

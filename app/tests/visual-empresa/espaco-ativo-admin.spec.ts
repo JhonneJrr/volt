@@ -59,6 +59,11 @@ test('o espaço ativo de /empresa/pessoas é o de EMPRESA, não o default pessoa
   // default do provider (`espacoId = valido ? escolhido : usuarioId`) erra:
   // sem esta correção, `usuarioId` não corresponde a NENHUM espaço aqui.
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Do Admin', pessoal: false }]);
+  // Task 10: `/empresa/pessoas` é gated (nav + rota) por `gerir_pessoas` —
+  // sem este mock a guarda de rota (`RotaHierarquia`) redirecionaria ao
+  // Painel antes de `useMembros` sequer disparar, e a âncora abaixo nunca
+  // chegaria a existir.
+  await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
 
   await page.goto('/empresa/pessoas');
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
@@ -85,6 +90,9 @@ test('criar conta de funcionário manda o espaço de EMPRESA para a Edge Functio
   await interceptarRest(page, 'espaco_membros', [
     { usuario_id: UID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
   ]);
+  // Task 10: mesma guarda do teste acima — sem o mock, a rota nem chega a
+  // montar `PessoasPage` para o clique abaixo alcançar.
+  await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
 
   let corpoFuncionario: Record<string, unknown> | null = null;
   await page.route('**/functions/v1/criar-funcionario', (rota) => {
@@ -195,6 +203,8 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  // Task 10: nav com os 7 itens exige o mock — mesma guarda dos testes acima.
+  await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
   await page.route('**/rest/v1/espacos*', (rota) => {
     chamadasEspacos += 1;
     if (chamadasEspacos === 1) {

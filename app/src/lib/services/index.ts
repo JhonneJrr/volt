@@ -13,6 +13,7 @@ export * as servicoAtivos from './ativos';
 export * as servicoIdentidade from './identidade';
 export * as servicoEspacos from './espacos';
 export * as servicoCotacoes from './cotacoes';
+export * as servicoVinculo from './vinculo';
 
 export type { FiltroTransacoes } from './transacoes';
 export type { FiltroOrcamentos } from './orcamentos';

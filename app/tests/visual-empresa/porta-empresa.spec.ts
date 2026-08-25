@@ -91,6 +91,9 @@ test('/empresa/pessoas responde (não redireciona) quando VITE_MODO=empresa', as
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: 'empresa-pessoas-1', nome: 'Empresa Pessoas', pessoal: false }]);
   await interceptarRest(page, 'rpc/membros_do_espaco', []);
+  // Task 10: `/empresa/pessoas` é gated por `gerir_pessoas` (nav + rota) —
+  // sem este mock a guarda redirecionaria ao Painel antes da tela responder.
+  await interceptarRest(page, 'rpc/espacos_onde_posso', ['empresa-pessoas-1']);
 
   await page.goto('/empresa/pessoas');
 
