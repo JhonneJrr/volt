@@ -7,9 +7,13 @@ portão completo em série (Task 11); depois disso, a revisão final (Opus,
 18 commits, 893c3f2..506acb8) achou 4 Important em costuras entre tasks --
 todos corrigidos numa rodada unica + re-revisao (commit `e56d7af`), 0 quebra
 nova. O workspace da fase (`.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`)
-foi apagado no fecho -- o historico do git e o registro que fica. Branch
-**`worktree-empresa-2a`**, HEAD `e56d7af` -- **não mesclada em `master`**
-(o dono escolheu manter como está por enquanto, 25/08).
+foi apagado no fecho -- o historico do git e o registro que fica.
+
+**Mesclada em `master` e publicada em 25/08**, commit de merge `62ea35b`
+(pushado para `origin/master`, auto-deploy Vercel). Portão completo rodado
+na árvore mesclada antes do push: lint 0 erro, build limpo, unit 601
+passed, visual-empresa 128 passed, visual 210 passed/2 skipped/0 failed.
+Autorizado pelo dono na conversa (não autorização genérica de ausência).
 
 **Leia `docs/ROADMAP-EMPRESA.md` PARTE 2** — tem o estado novo (portão medido,
 auditoria QA) e a **PARTE 6** tem as dívidas registradas; a **PARTE 7** tem o
