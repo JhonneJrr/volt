@@ -130,7 +130,14 @@ const SAIDA_A_VENCER = baseTransacao({
 async function montarPagina(
   page: Page,
   itens: Transacao[],
-  opcoes: { onPatch?: (rota: import('playwright/test').Route) => Promise<void> | void } = {},
+  opcoes: {
+    onPatch?: (rota: import('playwright/test').Route) => Promise<void> | void;
+    /** Achado da revisão: atraso artificial no GET, para provar que o
+     *  skeleton de carregamento aparece ANTES do conteúdo -- sem isto, o
+     *  mock resolve rápido demais para pegar a regressão (o "vazio" piscando
+     *  antes do conteúdo real). */
+    delayMs?: number;
+  } = {},
 ): Promise<void> {
   await page.route('**/rest/v1/**', (rota) => rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
@@ -147,6 +154,7 @@ async function montarPagina(
       if (opcoes.onPatch) return opcoes.onPatch(rota);
       return rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     }
+    if (opcoes.delayMs) await new Promise((resolver) => setTimeout(resolver, opcoes.delayMs));
     const url = new URL(rota.request().url());
     const tipo = url.searchParams.get('tipo');
     const efetivada = url.searchParams.get('efetivada');
@@ -214,6 +222,31 @@ test('Pendencias ganha edicao inline -- dar baixa sem trocar de aba (dívida 24)
   await page.getByRole('switch', { name: /ainda não foi pago|ainda não foi recebido/i }).first().click();
   await expect.poll(() => patch, 'o PATCH deveria ter saído').not.toBeNull();
   expect((patch as unknown as Record<string, unknown>).efetivada).toBe(true);
+});
+
+test('mostra "Carregando" antes do conteudo -- nunca pisca a mensagem de vazio (achado da revisão)', async ({
+  page,
+}) => {
+  // 1.5s de atraso artificial no GET de `transacoes` -- margem folgada para
+  // a asserção abaixo pegar a janela entre o primeiro paint (`page.goto` não
+  // espera a SPA hidratar, só o `load` do documento) e a resposta resolver,
+  // sem depender de sorte de timing.
+  await montarPagina(page, [SAIDA_VENCIDA_30_A], { delayMs: 1500 });
+
+  await page.goto('/empresa/pendencias?aba=pagar');
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+
+  // Durante o atraso: skeleton de carregamento visível, NUNCA a mensagem de
+  // "vazio" (que antes do fix desta revisão aparecia por engano, porque
+  // `itensPreCarregados` sempre é passado -- ver o docblock de
+  // `PendenciasPage.tsx`/`EstadoDaBusca`).
+  await expect(page.locator('[role="status"][aria-live="polite"]').first()).toBeVisible();
+  await expect(page.getByText('Nenhuma conta em aberto')).toHaveCount(0);
+  await expect(page.getByText('Internet')).toHaveCount(0);
+
+  // Depois do atraso: o conteúdo real chega, o skeleton some.
+  await expect(page.getByText('Internet')).toBeVisible();
+  await expect(page.locator('[role="status"][aria-live="polite"]')).toHaveCount(0);
 });
 
 test('trocar o mes na topbar NAO esvazia Pendencias -- pendencia e atemporal', async ({ page }) => {

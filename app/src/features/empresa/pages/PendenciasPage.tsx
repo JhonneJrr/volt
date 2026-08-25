@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { cn } from '../../../components/ui';
+import { GlassCard, cn } from '../../../components/ui';
 import { agruparPorFaixa } from '../../../lib/aging';
 import { formatBRL, hojeBrasilISO } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
@@ -53,6 +54,17 @@ import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
  * continua "a pagar" em agosto até ser liquidada). Trocar o mês na topbar não
  * esvazia esta lista — decisão que não tinha teste até a Task 7
  * (`aging-pendencias.spec.ts`, último teste do arquivo).
+ *
+ * **Achado da revisão da Task 7 (fix nesta mesma task):** como as 3 sub-abas
+ * agora SEMPRE passam `itensPreCarregados` (mesmo `[]`) para
+ * `ListaDeLancamentos`, o guard interno dela de `isPending`/`isError`
+ * (`buscaPropriaHabilitada && isPending`, `ListaDeLancamentos.tsx:295-309`)
+ * nunca dispara — ela não sabe distinguir "ainda carregando" de "carreguei e
+ * é zero". Sem um guard NESTA página, o primeiro load mostrava o texto de
+ * "vazio" por um instante, antes do conteúdo real chegar. `EstadoDaBusca`
+ * abaixo replica o padrão de `LancamentosPage.tsx:292` (skeleton
+ * `animate-pulse`/`role="status"` enquanto `isPending`, mensagem de erro
+ * `role="alert"` enquanto `isError`) por cima de `PainelPorFaixas`.
  *
  * ── A barra de sub-abas ──────────────────────────────────────────────────
  * O brief pede "o MESMO componente de sub-abas da Hierarquia". Não existe um
@@ -159,6 +171,16 @@ export function PendenciasPage() {
   );
   const faixasConferir = useMemo(() => agruparPorFaixa(itensConferir, hojeISO), [itensConferir, hojeISO]);
 
+  // Achado da revisão (ver docblock): cada sub-aba só depende das query(ies)
+  // que a alimentam -- "Conferir" mescla as duas, então só termina de
+  // carregar quando AMBAS resolverem.
+  const carregandoPagar = pendentesSaida.isPending;
+  const erroPagar = pendentesSaida.isError;
+  const carregandoReceber = pendentesEntrada.isPending;
+  const erroReceber = pendentesEntrada.isError;
+  const carregandoConferir = pendentesSaida.isPending || pendentesEntrada.isPending;
+  const erroConferir = pendentesSaida.isError || pendentesEntrada.isError;
+
   return (
     <div data-pendencias className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
@@ -205,44 +227,88 @@ export function PendenciasPage() {
           próprias duas queries, acima). */}
       {aba === 'pagar' && (
         <div id="painel-pagar" role="tabpanel" aria-labelledby="aba-pagar" className="px-6 pb-8 lg:px-8">
-          <PainelPorFaixas
-            faixas={faixasPagar}
-            vazio="Nenhuma conta em aberto. Toda saída lançada já foi liquidada."
-            idDoTotalBase="total-a-pagar"
-            acao={acaoConferir}
-            setores={setores}
-            edicaoInline={edicaoInline}
-          />
+          <EstadoDaBusca carregando={carregandoPagar} erro={erroPagar}>
+            <PainelPorFaixas
+              faixas={faixasPagar}
+              vazio="Nenhuma conta em aberto. Toda saída lançada já foi liquidada."
+              idDoTotalBase="total-a-pagar"
+              acao={acaoConferir}
+              setores={setores}
+              edicaoInline={edicaoInline}
+            />
+          </EstadoDaBusca>
         </div>
       )}
 
       {aba === 'receber' && (
         <div id="painel-receber" role="tabpanel" aria-labelledby="aba-receber" className="px-6 pb-8 lg:px-8">
-          <PainelPorFaixas
-            faixas={faixasReceber}
-            vazio="Nada a receber em aberto no momento."
-            idDoTotalBase="total-a-receber"
-            acao={acaoConferir}
-            setores={setores}
-            edicaoInline={edicaoInline}
-          />
+          <EstadoDaBusca carregando={carregandoReceber} erro={erroReceber}>
+            <PainelPorFaixas
+              faixas={faixasReceber}
+              vazio="Nada a receber em aberto no momento."
+              idDoTotalBase="total-a-receber"
+              acao={acaoConferir}
+              setores={setores}
+              edicaoInline={edicaoInline}
+            />
+          </EstadoDaBusca>
         </div>
       )}
 
       {aba === 'conferir' && (
         <div id="painel-conferir" role="tabpanel" aria-labelledby="aba-conferir" className="px-6 pb-8 lg:px-8">
-          <PainelPorFaixas
-            faixas={faixasConferir}
-            vazio="Nada pendente de conferência."
-            idDoTotalBase="total-a-conferir"
-            acao={acaoConferir}
-            setores={setores}
-            edicaoInline={edicaoInline}
-          />
+          <EstadoDaBusca carregando={carregandoConferir} erro={erroConferir}>
+            <PainelPorFaixas
+              faixas={faixasConferir}
+              vazio="Nada pendente de conferência."
+              idDoTotalBase="total-a-conferir"
+              acao={acaoConferir}
+              setores={setores}
+              edicaoInline={edicaoInline}
+            />
+          </EstadoDaBusca>
         </div>
       )}
     </div>
   );
+}
+
+/**
+ * Achado da revisão da Task 7: guard de `isPending`/`isError` NO NÍVEL DA
+ * PÁGINA, mesmo padrão de `LancamentosPage.tsx:292` (skeleton
+ * `animate-pulse`/`role="status"` enquanto carrega, mensagem `role="alert"`
+ * em erro) — necessário porque `PainelPorFaixas` sempre passa
+ * `itensPreCarregados` para `ListaDeLancamentos`, desligando o guard PRÓPRIO
+ * dela (`buscaPropriaHabilitada` fica `false`).
+ */
+function EstadoDaBusca({
+  carregando,
+  erro,
+  children,
+}: {
+  carregando: boolean;
+  erro: boolean;
+  children: ReactNode;
+}) {
+  if (carregando) {
+    return (
+      <div className="h-72 animate-pulse rounded-glass bg-surface" role="status" aria-live="polite">
+        <span className="sr-only">Carregando lançamentos…</span>
+      </div>
+    );
+  }
+
+  if (erro) {
+    return (
+      <GlassCard padding="none">
+        <p role="alert" className="p-5 text-sm text-negative">
+          Não consegui carregar agora. Recarregue a página.
+        </p>
+      </GlassCard>
+    );
+  }
+
+  return <>{children}</>;
 }
 
 /**
@@ -287,8 +353,10 @@ function PainelPorFaixas({
   // existia ANTES desta task (`total-a-pagar`/`total-a-receber`/
   // `total-a-conferir`, consumido por `checkbox-pendente.spec.ts`/
   // `eixo-saida-entrada.spec.ts`), agora como o total GERAL da sub-aba — cada
-  // `ListaDeLancamentos` de faixa continua com o seu próprio total parcial,
-  // sob um id distinto (`${idDoTotalBase}-${faixa.id}`).
+  // `ListaDeLancamentos` de faixa continua com o seu próprio total PARCIAL
+  // (rótulo "Total" de dentro do card, escopado à faixa), sob um id distinto
+  // (`${idDoTotalBase}-${faixa.id}`). Achado Minor da revisão: "Total geral"
+  // aqui embaixo, para não ler como repetição do "Total" de cada card.
   const totalGeral = faixas.reduce((soma, faixa) => soma + faixa.total, 0);
 
   return (
@@ -308,7 +376,7 @@ function PainelPorFaixas({
         </div>
       ))}
       <div className="flex justify-between rounded-glass-sm bg-surface px-4 py-3 text-sm font-semibold text-text-primary">
-        <span>Total</span>
+        <span>Total geral</span>
         <span data-testid={idDoTotalBase} className="num font-dado">
           {formatBRL(totalGeral)}
         </span>
