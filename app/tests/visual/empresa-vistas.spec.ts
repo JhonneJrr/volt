@@ -105,6 +105,20 @@ test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', as
       await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
       return;
     }
+    // Filtro-aware, mesmo padrão das sub-abas Pagar/Receber acima (Task 7
+    // trocou "Conferir" de UMA query {efetivada:false} pra DUAS -- pendentesSaida
+    // (tipo=eq.saida) e pendentesEntrada (tipo=eq.entrada), mescladas
+    // client-side em `PendenciasPage.tsx`. Um mock cego à query devolvia esta
+    // MESMA linha `saida` para as duas buscas, duplicando "Boleto luz" na
+    // lista mesclada -- violação de strict mode que não existia antes da
+    // Task 7. Só a pendentesSaida deve enxergar `alvo-1`.
+    const url = new URL(route.request().url());
+    const efetivadaOk = url.searchParams.get('efetivada') === 'eq.false';
+    const tipoOk = url.searchParams.get('tipo') === 'eq.saida';
+    if (!efetivadaOk || !tipoOk) {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
