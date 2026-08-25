@@ -15,8 +15,14 @@
  * oposto -- se algum dia a 0030 for reescrita com a ordem certa, este teste
  * avisa que a inversão parou de ser necessária.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe, pastaDasMigrations } from './helpers/pglite-rls';
+
+function arquivoRollback(nome: string): string {
+  return readFileSync(join(pastaDasMigrations(), 'rollback', nome), 'utf8');
+}
 
 /** Monta uma empresa com dono, um cargo e um setor. Devolve os ids. */
 async function empresaBase(db: Awaited<ReturnType<typeof bancoComMigrationsReais>>) {
@@ -163,5 +169,189 @@ test('membro DESLIGADO nao outorga nada', async () => {
       `select public.pode_outorgar_cargo($1,$2,$3) as ok`, [espaco, cg[0].id, setor],
     );
     expect(rows[0].ok).toBe(false);
+  });
+});
+
+/** Empresa com dono, setor Comercial, cargo Gerente (setor + gerir_pessoas),
+ *  um gerente e um analista, ambos no Comercial. */
+async function empresaComGerente(db: Awaited<ReturnType<typeof bancoComMigrationsReais>>) {
+  const base = await empresaBase(db);
+  const { rows: cgG } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Gerente','setor','{lancar,gerir_pessoas}') returning id`, [base.espaco],
+  );
+  const { rows: cgA } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Analista','proprios','{lancar}') returning id`, [base.espaco],
+  );
+  const gerente = await criarUsuario(db, { email: 'g@acme.local' });
+  const analista = await criarUsuario(db, { email: 'a@acme.local' });
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1,$2,'lancador',$3,$4), ($1,$5,'lancador',$6,$4)`,
+    [base.espaco, gerente, cgG[0].id, base.setor, analista, cgA[0].id],
+  );
+  return { ...base, gerente, analista, cargoGerente: cgG[0].id, cargoAnalista: cgA[0].id };
+}
+
+test('gerente com gerir_pessoas TROCA o cargo de alguem do proprio setor', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await comoUsuario(db, e.gerente, async () => {
+    await db.query(`select public.definir_cargo_do_membro($1,$2,$3,$4)`,
+      [e.espaco, e.analista, e.cargoAnalista, e.setor]);
+    const { rows } = await db.query<{ cargo_id: string }>(
+      `select cargo_id from public.espaco_membros where usuario_id = $1 and espaco_id = $2`,
+      [e.analista, e.espaco]);
+    expect(rows[0].cargo_id).toBe(e.cargoAnalista);
+  });
+});
+
+test('gerente NAO se promove a um cargo maior -- 22023, nao 42501', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  const { rows: forte } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Diretor','tudo','{lancar,gerir_pessoas}') returning id`, [e.espaco]);
+  await comoUsuario(db, e.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.definir_cargo_do_membro($1,$2,$3,$4)`,
+      [e.espaco, e.analista, forte[0].id, e.setor]));
+    expect(erro.code).toBe('22023');
+  });
+});
+
+test('membro comum SEM gerir_pessoas leva 42501', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await comoUsuario(db, e.analista, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.definir_ativo_do_membro($1,$2,false)`, [e.espaco, e.gerente]));
+    expect(erro.code).toBe('42501');
+  });
+});
+
+test('gerente DESLIGA alguem do proprio setor', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await comoUsuario(db, e.gerente, async () => {
+    await db.query(`select public.definir_ativo_do_membro($1,$2,false)`, [e.espaco, e.analista]);
+    const { rows } = await db.query<{ ativo: boolean }>(
+      `select ativo from public.espaco_membros where usuario_id = $1 and espaco_id = $2`,
+      [e.analista, e.espaco]);
+    expect(rows[0].ativo).toBe(false);
+  });
+});
+
+test('ninguem desliga a SI MESMO -- nem o gerente', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await comoUsuario(db, e.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.definir_ativo_do_membro($1,$2,false)`, [e.espaco, e.gerente]));
+    expect(erro.code).toBe('22023');
+    expect(erro.message.toLowerCase()).toContain('si mesmo');
+  });
+});
+
+test('a linha do DONO segue intocavel para o gerente', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await comoUsuario(db, e.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.definir_ativo_do_membro($1,$2,false)`, [e.espaco, e.dono]));
+    expect(erro.code).toBe('22023');
+    expect(erro.message.toLowerCase()).toContain('dono');
+  });
+});
+
+test('remover_membro_do_espaco apaga o vinculo e DEIXA a conta', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await comoUsuario(db, e.gerente, async () => {
+    await db.query(`select public.remover_membro_do_espaco($1,$2)`, [e.espaco, e.analista]);
+  });
+  const { rows: vinc } = await db.query(
+    `select 1 from public.espaco_membros where usuario_id = $1 and espaco_id = $2`,
+    [e.analista, e.espaco]);
+  expect(vinc.length).toBe(0);
+  const { rows: conta } = await db.query(`select 1 from auth.users where id = $1`, [e.analista]);
+  expect(conta.length).toBe(1);
+});
+
+test('ninguem remove a SI MESMO', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await comoUsuario(db, e.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.remover_membro_do_espaco($1,$2)`, [e.espaco, e.gerente]));
+    expect(erro.code).toBe('22023');
+  });
+});
+
+test('remover alvo que nao e membro deste espaco da P0002, nao sucesso mudo', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  const forasteiro = await criarUsuario(db, { email: 'fora@outra.local' });
+  await comoUsuario(db, e.dono, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.remover_membro_do_espaco($1,$2)`, [e.espaco, forasteiro]));
+    expect(erro.code).toBe('P0002');
+  });
+});
+
+test('gerente NAO remove quem esta em OUTRO setor', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  const { rows: outro } = await db.query<{ id: string }>(
+    `insert into public.setores (espaco_id, nome) values ($1,'Operacoes') returning id`, [e.espaco]);
+  const alheio = await criarUsuario(db, { email: 'alheio@acme.local' });
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1,$2,'lancador',$3,$4)`, [e.espaco, alheio, e.cargoAnalista, outro[0].id]);
+  await comoUsuario(db, e.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.remover_membro_do_espaco($1,$2)`, [e.espaco, alheio]));
+    expect(erro.code).toBe('22023');
+  });
+});
+
+test('sem sessao, as tres RPCs dao 28000', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  for (const chamada of [
+    `select public.definir_cargo_do_membro($1,$2,null,null)`,
+    `select public.definir_ativo_do_membro($1,$2,false)`,
+    `select public.remover_membro_do_espaco($1,$2)`,
+  ]) {
+    const erro = await erroDe(() => db.query(chamada, [e.espaco, e.analista]));
+    expect(erro.code, chamada).toBe('28000');
+  }
+});
+
+test('p_ativo nulo continua dando 22023, nunca 23502 cru', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await comoUsuario(db, e.dono, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.definir_ativo_do_membro($1,$2,null)`, [e.espaco, e.analista]));
+    expect(erro.code).toBe('22023');
+    expect(erro.code).not.toBe('23502');
+  });
+});
+
+test('o rollback derruba so a RPC nova e devolve as duas antigas a guarda de dono', async () => {
+  const db = await bancoComMigrationsReais(39);
+  const e = await empresaComGerente(db);
+  await db.exec(arquivoRollback('0039_down.sql'));
+  await comoUsuario(db, e.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.remover_membro_do_espaco($1,$2)`, [e.espaco, e.analista]));
+    expect(erro.code).toBe('42883');
+  });
+  await comoUsuario(db, e.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `select public.definir_ativo_do_membro($1,$2,false)`, [e.espaco, e.analista]));
+    expect(erro.code).toBe('42501');
   });
 });

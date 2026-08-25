@@ -160,3 +160,307 @@ grant execute on function public.rank_escopo(public.escopo_cargo) to authenticat
 revoke all on function public.pode_outorgar_cargo(uuid, uuid, uuid) from public;
 revoke all on function public.pode_outorgar_cargo(uuid, uuid, uuid) from anon;
 grant execute on function public.pode_outorgar_cargo(uuid, uuid, uuid) to authenticated;
+
+
+-- === Bloco B: definir_cargo_do_membro ganha a guarda nova ====================
+-- Assinatura INALTERADA (0035). So a guarda de autorizacao muda: era so dono
+-- (`espacos_meus_como_dono()`), passa a ser dono OU quem tem `gerir_pessoas`
+-- neste espaco, com o limite de `pode_outorgar_cargo`. O corpo (mesmo UPDATE,
+-- mesmo `if not found` => P0002) e o da 0035, sem alteracao.
+--
+-- Nao ha guarda de auto-alvo aqui, de proposito: `pode_outorgar_cargo` ja
+-- impede subir o proprio cargo (o rank do alvo nao pode passar do do
+-- chamador), e trocar o proprio cargo/setor para um igual ou menor nao trava
+-- ninguem fora.
+create or replace function public.definir_cargo_do_membro(
+  p_espaco  uuid,
+  p_usuario uuid,
+  p_cargo   uuid,
+  p_setor   uuid
+) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  -- `raise exception` nao aceita um literal U&'...' inline como formato da
+  -- mensagem -- o lexer do plpgsql exige um SCONST simples nessa posicao
+  -- (achado desta task: "syntax error at or near U&'...'" ao aplicar a
+  -- migration). O contorno, ja usado na 0036 para c_dono_intocavel: declarar
+  -- a mensagem acentuada como constante e levantar com `raise exception '%',
+  -- c_var` -- o '%' e puro ASCII, e so a VARIAVEL carrega o acento.
+  c_outorga_maior constant text :=
+    U&'voc\00EA n\00E3o pode dar um cargo ou setor maior que o seu';
+begin
+  if (select auth.uid()) is null then
+    raise exception 'sessao ausente' using errcode = '28000';
+  end if;
+
+  -- Dono OU o verbo. `espacos_onde_posso` ja curto-circuita o ramo `dono`, mas
+  -- a primeira perna fica explicita porque e ela que documenta a regra.
+  -- `not exists`, nunca `not in`: com p_espaco nulo, `null not in (...)` avalia
+  -- NULL e a guarda ficaria muda (achado da revisao da Task 6 da 2B).
+  if not exists (select 1 from public.espacos_meus_como_dono() e where e = p_espaco)
+     and not exists (select 1 from public.espacos_onde_posso('gerir_pessoas'::public.permissao_cargo) e
+                      where e = p_espaco)
+  then
+    raise exception 'apenas o dono ou quem tem gerir_pessoas administra membros'
+      using errcode = '42501';
+  end if;
+
+  if not public.pode_outorgar_cargo(p_espaco, p_cargo, p_setor) then
+    raise exception '%', c_outorga_maior using errcode = '22023';
+  end if;
+
+  -- Cargo/setor de OUTRO espaco sao barrados pela FK COMPOSTA da 0031 (23503).
+  -- Nao duplicar a checagem aqui: duas fontes de verdade sobre a mesma regra
+  -- podem discordar em silencio, e o banco ja e a barreira.
+  update public.espaco_membros
+     set cargo_id = p_cargo,
+         setor_id = p_setor
+   where espaco_id = p_espaco
+     and usuario_id = p_usuario;
+
+  -- Alvo que nao e membro deste espaco: o UPDATE acima casa ZERO linhas e,
+  -- sem esta guarda, a funcao devolveria sucesso mudo para uma troca que nao
+  -- aconteceu.
+  if not found then
+    raise exception 'membro nao encontrado neste espaco' using errcode = 'P0002';
+  end if;
+end $$;
+
+comment on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid) is
+  'Atribui cargo e setor a um membro que ja existe. Dono OU quem tem '
+  'gerir_pessoas neste espaco, dentro do limite de pode_outorgar_cargo (0039). '
+  'Levanta P0002 se p_usuario nao for membro de p_espaco.';
+
+revoke all on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid) from public;
+revoke all on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid) from anon;
+grant execute on function public.definir_cargo_do_membro(uuid, uuid, uuid, uuid) to authenticated;
+
+
+-- === Bloco C: definir_ativo_do_membro ganha a guarda nova ====================
+-- Assinatura INALTERADA (0036). Guarda de autorizacao trocada do mesmo jeito
+-- que o Bloco B. Ordem das guardas de negocio, a partir daqui:
+-- p_ativo nulo (22023) -> auto-alvo (22023, NOVA) -> dono intocavel (22023,
+-- ja existia) -> outorga sobre o vinculo ATUAL do alvo (22023, NOVA) -> update
+-- -> P0002.
+--
+-- A guarda de outorga sobre o vinculo do alvo tem de vir DEPOIS da guarda do
+-- dono intocavel: senao um gerente que alveja o dono receberia a mensagem de
+-- "so administra pessoas do seu proprio setor" em vez da mensagem do dono, e
+-- o teste que checa a mensagem conter "dono" ficaria vermelho pela razao
+-- errada. E tem de vir ANTES do update, senao o P0002 mascara.
+create or replace function public.definir_ativo_do_membro(
+  p_espaco  uuid,
+  p_usuario uuid,
+  p_ativo   boolean
+) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_dono_intocavel constant text :=
+    U&'O dono da empresa n\00E3o pode ser desligado -- a empresa ficaria sem administrador.';
+  -- Ver o comentario em definir_cargo_do_membro (Bloco B): `raise exception`
+  -- nao aceita um literal U&'...' inline como formato da mensagem.
+  c_auto_alvo constant text :=
+    U&'ningu\00E9m desliga ou religa a si mesmo -- pe\00E7a a outro administrador';
+  c_fora_do_alcance constant text :=
+    U&'voc\00EA s\00F3 administra pessoas do seu pr\00F3prio setor';
+
+  v_uid uuid;
+begin
+  v_uid := auth.uid();
+  if v_uid is null then
+    raise exception 'sessao ausente' using errcode = '28000';
+  end if;
+
+  if not exists (select 1 from public.espacos_meus_como_dono() e where e = p_espaco)
+     and not exists (select 1 from public.espacos_onde_posso('gerir_pessoas'::public.permissao_cargo) e
+                      where e = p_espaco)
+  then
+    raise exception 'apenas o dono ou quem tem gerir_pessoas administra membros'
+      using errcode = '42501';
+  end if;
+
+  -- `ativo` e `not null` (0031): sem esta guarda, p_ativo nulo bateria na
+  -- constraint da coluna e devolveria 23502 cru em vez de erro de negocio.
+  if p_ativo is null then
+    raise exception 'p_ativo nao pode ser nulo' using errcode = '22023';
+  end if;
+
+  if p_usuario = v_uid then
+    raise exception '%', c_auto_alvo using errcode = '22023';
+  end if;
+
+  -- Recusa TOCAR a linha do dono -- religar ou desligar, tanto faz. Ver o
+  -- cabecalho da 0036: sem esta guarda, um dono que se desligasse perderia a
+  -- propria capacidade de se religar, e `uq_espaco_um_dono` (0022) garante
+  -- que nao ha outro dono para consertar isso.
+  if exists (
+    select 1 from public.espaco_membros
+     where espaco_id = p_espaco
+       and usuario_id = p_usuario
+       and papel = 'dono'::public.papel_espaco
+  ) then
+    raise exception '%', c_dono_intocavel using errcode = '22023';
+  end if;
+
+  -- Outorga sobre o vinculo ATUAL do alvo: so desliga quem voce poderia ter
+  -- cadastrado. O dono passa direto (pode_outorgar_cargo devolve true).
+  -- `exists (... and not pode_outorgar_cargo(...))`, NUNCA `not exists (...
+  -- and pode_outorgar_cargo(...))`: com um alvo que nao tem vinculo NENHUM
+  -- neste espaco (nao so cargo/setor diferente -- ausencia de LINHA), a
+  -- segunda forma daria FALSO POSITIVO (22023 antes do UPDATE, mascarando o
+  -- P0002 que o alvo inexistente deveria receber) -- a subquery so teria uma
+  -- linha para AVALIAR pode_outorgar_cargo se o alvo ja fosse membro; sem
+  -- linha, "not exists" e vacuamente verdadeiro. A forma escolhida so
+  -- dispara quando ha uma linha CONCRETA e ela reprova.
+  if exists (
+    select 1 from public.espaco_membros m
+     where m.espaco_id = p_espaco and m.usuario_id = p_usuario
+       and not public.pode_outorgar_cargo(p_espaco, m.cargo_id, m.setor_id)
+  ) then
+    raise exception '%', c_fora_do_alcance using errcode = '22023';
+  end if;
+
+  update public.espaco_membros
+     set ativo = p_ativo
+   where espaco_id = p_espaco
+     and usuario_id = p_usuario;
+
+  -- Alvo que nao e membro deste espaco: o UPDATE acima casa ZERO linhas e,
+  -- sem esta guarda, a funcao devolveria sucesso mudo para uma troca que nao
+  -- aconteceu.
+  if not found then
+    raise exception 'membro nao encontrado neste espaco' using errcode = 'P0002';
+  end if;
+end $$;
+
+comment on function public.definir_ativo_do_membro(uuid, uuid, boolean) is
+  'Desliga (ativo = false) ou religa (ativo = true) um membro sem apagar o '
+  'vinculo. Dono OU quem tem gerir_pessoas neste espaco, dentro do limite de '
+  'pode_outorgar_cargo sobre o vinculo ATUAL do alvo (0039). Recusa tocar a '
+  'propria linha do chamador, a do dono, e p_ativo nulo (todos 22023). '
+  'P0002 se p_usuario nao for membro de p_espaco.';
+
+revoke all on function public.definir_ativo_do_membro(uuid, uuid, boolean) from public;
+revoke all on function public.definir_ativo_do_membro(uuid, uuid, boolean) from anon;
+grant execute on function public.definir_ativo_do_membro(uuid, uuid, boolean) to authenticated;
+
+
+-- === Bloco D: remover_membro_do_espaco (RPC nova) =============================
+-- DELETE definitivo do VINCULO (`espaco_membros`), nunca da conta
+-- (`auth.users`) -- este e o caminho que `lib/services/espacos.ts`'s
+-- `removerMembro` passa a chamar (Task 5) em vez de um DELETE direto do
+-- cliente.
+--
+-- A policy `espaco_membros_delete` (dono-only, 0024) FICA COMO ESTA -- ela e
+-- o anteparo de ultimo recurso para um DELETE direto do cliente contra a
+-- tabela. O caminho do produto passa por esta RPC, que e `security definer`
+-- e por isso roda com RLS fora do caminho (a ignora) -- as guardas abaixo sao
+-- a UNICA barreira desta funcao.
+--
+-- Mesmas guardas do Bloco C (autorizacao, auto-alvo, dono intocavel, outorga
+-- sobre o vinculo atual do alvo), na mesma ordem, e entao o DELETE + P0002.
+create or replace function public.remover_membro_do_espaco(
+  p_espaco  uuid,
+  p_usuario uuid
+) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_dono_intocavel constant text :=
+    U&'O dono da empresa n\00E3o pode ser removido -- a empresa ficaria sem administrador.';
+  -- Ver o comentario em definir_cargo_do_membro (Bloco B): `raise exception`
+  -- nao aceita um literal U&'...' inline como formato da mensagem.
+  c_auto_alvo constant text :=
+    U&'ningu\00E9m remove a si mesmo -- pe\00E7a a outro administrador';
+  c_fora_do_alcance constant text :=
+    U&'voc\00EA s\00F3 administra pessoas do seu pr\00F3prio setor';
+
+  v_uid uuid;
+begin
+  v_uid := auth.uid();
+  if v_uid is null then
+    raise exception 'sessao ausente' using errcode = '28000';
+  end if;
+
+  if not exists (select 1 from public.espacos_meus_como_dono() e where e = p_espaco)
+     and not exists (select 1 from public.espacos_onde_posso('gerir_pessoas'::public.permissao_cargo) e
+                      where e = p_espaco)
+  then
+    raise exception 'apenas o dono ou quem tem gerir_pessoas administra membros'
+      using errcode = '42501';
+  end if;
+
+  if p_usuario = v_uid then
+    raise exception '%', c_auto_alvo using errcode = '22023';
+  end if;
+
+  if exists (
+    select 1 from public.espaco_membros
+     where espaco_id = p_espaco
+       and usuario_id = p_usuario
+       and papel = 'dono'::public.papel_espaco
+  ) then
+    raise exception '%', c_dono_intocavel using errcode = '22023';
+  end if;
+
+  -- `exists (... and not pode_outorgar_cargo(...))` -- ver o mesmo comentario
+  -- em definir_ativo_do_membro (Bloco C): a forma inversa daria falso
+  -- positivo para um alvo sem vinculo NENHUM neste espaco, mascarando o
+  -- P0002 que o DELETE abaixo deveria levantar.
+  if exists (
+    select 1 from public.espaco_membros m
+     where m.espaco_id = p_espaco and m.usuario_id = p_usuario
+       and not public.pode_outorgar_cargo(p_espaco, m.cargo_id, m.setor_id)
+  ) then
+    raise exception '%', c_fora_do_alcance using errcode = '22023';
+  end if;
+
+  delete from public.espaco_membros
+   where espaco_id = p_espaco and usuario_id = p_usuario;
+
+  if not found then
+    raise exception 'membro nao encontrado neste espaco' using errcode = 'P0002';
+  end if;
+end $$;
+
+comment on function public.remover_membro_do_espaco(uuid, uuid) is
+  'Apaga o VINCULO (espaco_membros), nunca a conta (auth.users). Dono OU '
+  'quem tem gerir_pessoas neste espaco, dentro do limite de '
+  'pode_outorgar_cargo sobre o vinculo ATUAL do alvo (0039). Recusa remover '
+  'a propria linha do chamador e a do dono (22023). P0002 se p_usuario nao '
+  'for membro de p_espaco. A policy espaco_membros_delete (dono-only, 0024) '
+  'continua valendo para um DELETE direto do cliente -- esta RPC roda como '
+  'security definer e por isso a ignora; e o caminho do produto.';
+
+revoke all on function public.remover_membro_do_espaco(uuid, uuid) from public;
+revoke all on function public.remover_membro_do_espaco(uuid, uuid) from anon;
+grant execute on function public.remover_membro_do_espaco(uuid, uuid) to authenticated;
+
+
+-- === Bloco E: auto-verificacao ================================================
+-- Licao da 0018/0019: "COMMIT ok" nao prova que a instrucao rodou de verdade.
+do $$
+declare v_f text;
+begin
+  foreach v_f in array array[
+    'public.rank_escopo(public.escopo_cargo)',
+    'public.pode_outorgar_cargo(uuid,uuid,uuid)',
+    'public.definir_cargo_do_membro(uuid,uuid,uuid,uuid)',
+    'public.definir_ativo_do_membro(uuid,uuid,boolean)',
+    'public.remover_membro_do_espaco(uuid,uuid)'
+  ] loop
+    if to_regprocedure(v_f) is null then
+      raise exception '0039 incompleta: % nao existe', v_f;
+    end if;
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
