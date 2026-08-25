@@ -254,7 +254,8 @@ assistente (`project-volt-empresa-conta-teste`), **nunca neste arquivo**.
 
 | | |
 |---|---|
-| Migrations | **0001 → 0036** aplicadas. **0037** (orçamento por setor) e **0038** (meta por setor) escritas e provadas, **não aplicadas** |
+| Migrations | **0001 → 0038** aplicadas (medido em 25/08 direto no catálogo — colunas, FKs compostas, UNIQUE e as 8 policies de `orcamentos`/`metas` batem verbatim com 0037/0038). **Os arquivos 0037/0038 nunca foram commitados em `master`** — só existem em `worktree-empresa-2a`; a aplicação em produção foi feita fora de banda, sem registro, provavelmente ainda na Fase Empresa 2B (o cabeçalho das duas migrations já dizia "Fase Empresa 2B, Onda 2"). Este documento dizia "não aplicadas" — estava desatualizado, não remedido na reescrita de 24/08. |
+| Storage | Bucket `notas` + as 3 policies (`notas_insert/select/delete`) **aplicados em produção em 25/08** — gate da Fase 4 Onda A fechado |
 | Edge Functions | 6 ACTIVE, `verify_jwt: true` |
 | Domínios | `gastoss-pi.vercel.app` (pessoal) · `volt-empresa.vercel.app` (empresa) |
 | Espaço de teste (QA) | 1 empresa, setor Comercial e cargo Analista Financeiro criados, 40 transações |
@@ -289,25 +290,35 @@ Nenhuma migration de schema nesta fase; as únicas mudanças fora do frontend
 foram a function `criar-funcionario` (Task 1, **deployada**) e o bucket de
 Storage (Task 4, **ainda não autorizado**).
 
-## 2. O gate do dono que segue pendente
+## 2. O gate do dono do Storage — FECHADO em 25/08
 
 **SQL do bucket `notas` + policies de `storage.objects`** (Onda A, Task 4,
-Step 1) — infra de produção nova (o Storage está hoje **vazio**: zero
-buckets, zero policies). SQL exato na PARTE 7 deste arquivo, verbatim.
-Aplicar instrução por instrução, conferindo `rowCount`. Enquanto pendente, a
-UI segue degradada: clipe desabilitado + drawer sem anexo — código já
-escrito e testado, só falta o bucket existir.
+Step 1) — aplicado em produção em 25/08, instrução por instrução, com
+autorização explícita do dono na conversa (não genérica de ausência).
+Bucket `notas` + as 3 policies confirmados por releitura do catálogo
+(`storage.buckets`, `pg_policies`). **Ainda falta religar o clipe/drawer no
+código** — os dois componentes (`ListaDeLancamentos.tsx`,
+`DrawerDetalhes.tsx`) têm o aviso "em breve" **hardcoded**, não atrás de uma
+flag: o clipe nunca chama um seletor de arquivo e o drawer nunca chama
+`aoAnexar`/`aoRemoverAnexo`, mesmo com o prop presente. Isso é trabalho de
+código novo (trocar o bloco fixo pelo `<input type="file">` real), não só
+uma flag — ver dívida nova na PARTE 6.
 
 O outro gate da fase — **deploy de `criar-funcionario`** — foi autorizado e
 feito em 24/08 (smoke: sem `Authorization` → 401, nunca 200).
 
-## 3. Migrations 0037/0038 — aplicar, depois verificar, depois merge (nunca o inverso)
+## 3. Migrations 0037/0038 — já aplicadas em produção, fora de banda
 
-Commitadas, **não aplicadas**. Produção está na 0036. Ordem obrigatória:
-**0037 → verificar coluna e as 4 policies no catálogo → 0038 → verificar →
-só então merge em `master`.** `master` é auto-deploy pela Vercel — todo push
-publica. Autorização genérica anterior do dono **não cobre** aplicar
-migration, merge nem push (memória `feedback-ausencia-siga-sem-mim`).
+**Medido em 25/08, direto no catálogo**: colunas, FKs compostas, UNIQUE e as
+8 policies de `orcamentos`/`metas` já existem em produção, batendo verbatim
+com o que 0037/0038 criariam. **Os arquivos nunca foram commitados em
+`master`** (só existem em `worktree-empresa-2a`) — a aplicação em produção
+não tem registro de quando/por quem, mas o cabeçalho das duas migrations já
+dizia "Fase Empresa 2B, Onda 2", uma fase anterior à Fase 4: o mais provável
+é terem sido aplicadas manualmente naquela fase e a reescrita do roadmap em
+24/08 não remediu antes de escrever "não aplicadas". Nada a aplicar agora —
+só levar os arquivos para `master` no merge, para o histórico do git bater
+com o estado real do banco.
 
 ## 4. Fila de candidatos a Fase 5 — colhida das dívidas (PARTE 6)
 
@@ -545,6 +556,13 @@ sempre; ficam fora do escopo da Fase 4.
     mesmo defeito do A1, sem o fix. Universo hoje: **zero em produção**; o
     único caso real foi o funcionário QA, corrigido à mão no mesmo dia da
     auditoria.
+26. **Clipe/drawer de anexo de NF continuam desligados no código, mesmo com o
+    bucket e as policies do Storage já em produção (25/08).** O gate era só
+    infra; religar é código: `ListaDeLancamentos.tsx` tem o clipe **sempre**
+    `disabled` (não atrás de uma flag) e `DrawerDetalhes.tsx` nunca chama
+    `aoAnexar`/`aoRemoverAnexo` — trocar os dois blocos "em breve" pelo
+    `<input type="file">` real, usando `lib/services/anexos.ts` (já pronto).
+    Candidato a próxima sessão de código nesta trilha.
 
 ## Dívida 22 — categorias por setor, e as condicionais irmãs
 
@@ -571,27 +589,14 @@ sempre; ficam fora do escopo da Fase 4.
 
 # PARTE 7 — PENDENTE DO DONO
 
-1. 🔴 **SQL do bucket `notas` + policies de Storage** — gate da Fase 4 Onda A
-   (Task 4, Step 1), **ainda pendente** (o dono estava ausente quando a task
-   chegou nele). SQL exato:
-
-   ```sql
-   insert into storage.buckets (id, name, public) values ('notas', 'notas', false);
-   create policy "notas_insert" on storage.objects for insert to authenticated
-     with check (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
-   create policy "notas_select" on storage.objects for select to authenticated
-     using (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
-   create policy "notas_delete" on storage.objects for delete to authenticated
-     using (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
-   ```
-
-   (a primeira pasta do caminho é o `espaco_id`, comparado com
-   `espacos_meus()` nas três policies). Enquanto pendente, o clipe de anexar nota fiscal
-   fica desabilitado ("em breve") e o drawer de detalhes não mostra seção de
-   anexo — código já escrito e testado (`lib/services/anexos.ts`), só falta
-   o bucket existir.
-2. **Migrations 0037/0038 + merge em `master`** — ordem: migrations →
-   verificação → merge, nunca o inverso (PARTE 3, item 3).
+1. ✅ **SQL do bucket `notas` + policies de Storage** — aplicado em 25/08,
+   autorizado pelo dono na conversa. Confirmado por releitura do catálogo.
+   Não é mais pendente. **Segue pendente, sim, religar o clipe/drawer no
+   código** (trabalho de UI, não de infra — ver PARTE 3 item 2 e a dívida
+   nova na PARTE 6).
+2. ✅ **Migrations 0037/0038** — já estavam aplicadas em produção (achado em
+   25/08, ver PARTE 3 item 3). O que restava — levar os arquivos para
+   `master` no merge — feito em 25/08.
 3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
 4. **`supabase/schema.sql` desatualizado — continua "arma carregada".** O
    cabeçalho manda colar o arquivo inteiro no SQL Editor; fazer isso hoje

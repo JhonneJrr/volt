@@ -13,7 +13,17 @@ foi apagado no fecho -- o historico do git e o registro que fica. Branch
 
 **Leia `docs/ROADMAP-EMPRESA.md` PARTE 2** — tem o estado novo (portão medido,
 auditoria QA) e a **PARTE 6** tem as dívidas registradas; a **PARTE 7** tem o
-que ainda depende do dono — hoje só o SQL de bucket/policies do Storage.
+que ainda depende do dono.
+
+**Atualização de 25/08 — os dois gates de infra do dono foram fechados nesta
+sessão**, com autorização explícita dele na conversa (não genérica de
+ausência): o SQL do bucket/policies do Storage foi aplicado, e — achado
+nesta mesma sessão — as **migrations 0037/0038 já estavam aplicadas em
+produção há mais tempo** (a documentação estava desatualizada dizendo "não
+aplicadas"; ver PARTE 3 item 3 do ROADMAP para os detalhes). A branch foi
+mesclada em `master` e passou o portão. Ainda falta religar o clipe/drawer
+de anexo de NF **no código** (dívida 26) — o gate de infra caiu, mas o
+componente segue com o aviso "em breve" hardcoded.
 
 **E leia `docs/MAPA-DE-PROCESSOS.md`** — a fonte de domínio das abas: 17 setores
 e ~110 microprocessos da Torres Consultoria, que o dono mandou usar no
@@ -101,46 +111,43 @@ VITE_MODO=empresa npm run dev -- --port 5184
 ⚠️ **Feche as duas antes de rodar suíte visual** — o Playwright sobe as suas
 próprias nessas portas e colide.
 
-⚠️ **As migrations 0037/0038 NÃO estão aplicadas.** Então, rodando local contra
-produção, **as telas de Orçamento por centro e de Meta por setor vão errar na
-escrita** (`PGRST204`, coluna inexistente) — e o erro é **mudo**, porque o
-`onError` do `crud.ts` só desfaz o otimista. **Isso é esperado até você
-autorizar as migrations.** Tudo o mais funciona.
+✅ **As migrations 0037/0038 JÁ estão aplicadas** (achado em 25/08 — a
+documentação antiga dizia o contrário). As telas de Orçamento por centro e
+de Meta por setor devem escrever normalmente agora.
 
-⚠️ **O clipe de anexar nota fiscal está desabilitado** ("em breve") até o SQL
-do Storage (acima) ser autorizado — comportamento esperado, não bug.
+⚠️ **O clipe de anexar nota fiscal continua desabilitado** ("em breve"),
+mesmo com o bucket/policies do Storage já aplicados em 25/08 — o gate de
+infra caiu, mas o componente não foi religado no código ainda (dívida 26).
+Comportamento esperado até alguém trocar o bloco fixo pelo input real.
 
 ---
 
 ## 🔴 AS TRAVAS — não passe por cima delas
-
-**As migrations 0037 e 0038 estão commitadas e NÃO APLICADAS.** Produção está na
-**0036**. A ordem é **migrations primeiro, merge depois**.
 
 **`master` é auto-deploy para produção pela Vercel — todo push publica.**
 
 ⚠️ **Autorização genérica de ausência do dono NÃO cobre** aplicar migration,
 mexer em Storage de produção, fazer merge nem dar push. Autorização genérica
 não revoga proibição específica sobre ação irreversível. Ver a memória
-`feedback-ausencia-siga-sem-mim` — foi exatamente esta regra que manteve o
-gate do Storage fechado nesta fase.
+`feedback-ausencia-siga-sem-mim`. Em 25/08 o dono autorizou explicitamente
+na conversa (não genérica de ausência) o SQL do Storage e o merge —
+foi isso, não uma leitura frouxa da regra, que abriu a porta.
 
 ---
 
 ## 🎯 O QUE FAZER AO RETOMAR
 
-**Não há task de código pendente da Fase 4.** As 11 tasks estão fechadas.
+**Não há task de código pendente da Fase 4.** As 11 tasks estão fechadas. Os
+dois gates de infra (Storage, migrations) já foram resolvidos em 25/08.
 
 1. Ler `docs/ROADMAP-EMPRESA.md` PARTE 3, item 4 — a fila de candidatos a
    Fase 5, colhida das dívidas da PARTE 6.
-2. **Se o dono autorizar o SQL do Storage:** aplicar instrução por instrução
-   (o SQL está na PARTE 7 do `ROADMAP-EMPRESA.md`, verbatim), religar o
-   clipe/drawer que já estão escritos e testados (só esperando o bucket
-   existir), e trocar o status da dívida na PARTE 7.
-3. **Se ele autorizar as migrations 0037/0038:** a ordem é **0037 → verificar
-   coluna e as 4 policies no catálogo → 0038 → verificar → só então merge**.
-   Nunca o inverso.
-4. **O dono escolhe a próxima fase** — não emendar Fase 5 sozinho.
+2. **Religar o clipe/drawer de anexo de NF no código** (dívida 26) — é
+   trabalho de UI (trocar o bloco "em breve" hardcoded pelo
+   `<input type="file">` real, usando `lib/services/anexos.ts` já pronto),
+   não infra. Não é gate do dono; é próxima task de código quando alguém
+   pegar esta trilha.
+3. **O dono escolhe a próxima fase** — não emendar Fase 5 sozinho.
 
 ---
 
@@ -149,10 +156,9 @@ gate do Storage fechado nesta fase.
 O registro completo está na **PARTE 7 do `docs/ROADMAP-EMPRESA.md`**; o
 resumo:
 
-1. 🔴 **SQL do bucket `notas` + policies de Storage** — gate da Fase 4 (Task
-   4), ainda pendente. SQL exato na PARTE 7 do `ROADMAP-EMPRESA.md`.
-2. **Migrations 0037/0038 + merge em `master`** — ordem: migrations →
-   verificação → merge, nunca o inverso.
+1. ✅ **SQL do bucket `notas` + policies de Storage** — aplicado em 25/08.
+2. ✅ **Migrations 0037/0038** — já estavam aplicadas; arquivos levados para
+   `master` no merge de 25/08.
 3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
 4. **`supabase/schema.sql` desatualizado — continua "arma carregada".** Não
    colar o arquivo inteiro no SQL Editor sem atualizar antes (recriaria
