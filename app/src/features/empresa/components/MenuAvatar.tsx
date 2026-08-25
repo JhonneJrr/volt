@@ -1,20 +1,47 @@
 import { useEffect, useRef, useState } from 'react';
-import { LogOut } from 'lucide-react';
-import { useSair } from '../../../lib/hooks';
+import { LogOut, UserRound } from 'lucide-react';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { useMembros, useMeuVinculo, useSair } from '../../../lib/hooks';
 import { cn } from '../../../components/ui';
+import { PerfilDialog } from './PerfilDialog';
 
 /**
- * O menu do avatar — a única porta de SAIR da casca de Empresa.
+ * O menu do avatar — a única porta de SAIR da casca de Empresa, e agora
+ * (Task 9, Onda C) também a porta de "Perfil".
  *
- * Achado real (não hipotético): até esta task, o Volt Empresa não tinha
- * NENHUM jeito de encerrar a sessão a partir da própria casca — quem entrava
- * pela porta de empresa ficava sem saída visível. `useSair` (`lib/hooks`, o
- * mesmo hook que `ProtectedRoute.tsx` usa para expulsar por "porta errada")
- * já existia; faltava só um lugar para chamá-lo.
+ * Achado real (não hipotético): até a task que criou este arquivo, o Volt
+ * Empresa não tinha NENHUM jeito de encerrar a sessão a partir da própria
+ * casca — quem entrava pela porta de empresa ficava sem saída visível.
+ * `useSair` (`lib/hooks`, o mesmo hook que `ProtectedRoute.tsx` usa para
+ * expulsar por "porta errada") já existia; faltava só um lugar para chamá-lo.
  *
- * Array `ITENS_MENU` porque este menu só tem UM item hoje ("Sair"), mas a
- * estrutura de lista já existe para telas futuras (perfil, preferências)
- * sem precisar reescrever o menu inteiro.
+ * Array `ITENS_MENU` porque este menu não tinha mais que UM item ("Sair"),
+ * mas a estrutura de lista já existia para telas futuras (perfil,
+ * preferências) sem precisar reescrever o menu inteiro — é exatamente essa
+ * previsão que a Task 9 cobra agora, acrescentando "Perfil".
+ *
+ * ── Bloco de contexto (Task 9) ───────────────────────────────────────────────
+ * O topo do menu ganhou um bloco NÃO clicável (`role="presentation"`) com
+ * `setor · cargo` de quem está olhando (ou "dona da empresa" para o papel
+ * `dono`, que não tem cargo — 0029/0032) — `useMeuVinculo()` (Task 6) já
+ * resolve isso sem query nova. Só renderiza quando `vinculo` não é `null`:
+ * a MESMA disciplina defensiva do hook (nunca um bloco pela metade enquanto
+ * setor/cargo ainda não resolveram).
+ *
+ * O nome vem de `useMembros` (a RPC `membros_do_espaco`) filtrando a PRÓPRIA
+ * linha (`usuario_id === usuarioId`) — é a MESMA fonte que `PessoasPage` já
+ * lê para "nome visível", e é ela que `PerfilDialog` invalida depois de
+ * salvar (ver o cabeçalho de lá).
+ *
+ * ── "Perfil" antes de "Sair", mas o foco de ativação continua em "Sair" ────
+ * O brief pede "Perfil" ANTES de "Sair" na lista visível. O
+ * `primeiroItemRef` que o clique/Enter/Espaço foca (ver `focoPendente`
+ * abaixo) continua mirando "Sair" especificamente — por RÓTULO agora, não
+ * mais por índice 0 — porque os dois testes de foco da fase 3
+ * (`menu-avatar-foco.spec.ts`) verificam por nome que é "Sair" quem recebe o
+ * foco, e a Task 9 foi explícita: aqueles dois testes têm de continuar
+ * passando SEM MUDAR. Redirecionar o foco de ativação para o item novo é
+ * decisão de UX que ficou fora do escopo desta task.
  */
 
 interface ItemMenu {
@@ -25,6 +52,7 @@ interface ItemMenu {
 
 export function MenuAvatar() {
   const [aberto, setAberto] = useState(false);
+  const [perfilAberto, setPerfilAberto] = useState(false);
   /**
    * Achado Important #5 da revisão final: o hover abria o menu E roubava o
    * foco do teclado (o `useEffect` abaixo focava "Sair" sempre que `aberto`
@@ -45,11 +73,27 @@ export function MenuAvatar() {
    */
   const [focoPendente, setFocoPendente] = useState(false);
   const sair = useSair();
+  const { espacoId, usuarioId } = useEspacoAtivo();
+  const { vinculo } = useMeuVinculo();
+  // Gate por `aberto`: o menu fechado não precisa da lista de membros (mesmo
+  // raciocínio de `DialogoCriarFuncionario`, que só busca setores/cargos com
+  // o diálogo aberto) — `enabled: espacoId !== null` dentro do hook já cuida
+  // do resto.
+  const membros = useMembros(aberto ? espacoId : null);
+  const meuNome = membros.data?.find((m) => m.usuario_id === usuarioId)?.nome ?? null;
   const containerRef = useRef<HTMLDivElement>(null);
   const primeiroItemRef = useRef<HTMLButtonElement>(null);
   const fechamentoAdiado = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const ITENS_MENU: ItemMenu[] = [
+    {
+      rotulo: 'Perfil',
+      Icone: UserRound,
+      aoClicar: () => {
+        setAberto(false);
+        setPerfilAberto(true);
+      },
+    },
     {
       rotulo: 'Sair',
       Icone: LogOut,
@@ -104,6 +148,7 @@ export function MenuAvatar() {
   useEffect(() => () => cancelarFechamentoAdiado(), []);
 
   return (
+    <>
     <div
       ref={containerRef}
       className="relative"
@@ -146,10 +191,22 @@ export function MenuAvatar() {
             'rounded-glass-sm border border-border-glass bg-surface shadow-glass-sm',
           )}
         >
-          {ITENS_MENU.map(({ rotulo, Icone, aoClicar }, indice) => (
+          {vinculo && (
+            <div role="presentation" className="border-b border-border-glass px-4 py-2.5">
+              {meuNome && (
+                <p className="m-0 truncate text-[13px] font-semibold text-text-primary">{meuNome}</p>
+              )}
+              <p className="m-0 mt-0.5 text-xs text-text-secondary">
+                {vinculo.papel === 'dono'
+                  ? 'dona da empresa'
+                  : `${vinculo.setorNome ?? '—'} · ${vinculo.cargoNome ?? '—'}`}
+              </p>
+            </div>
+          )}
+          {ITENS_MENU.map(({ rotulo, Icone, aoClicar }) => (
             <button
               key={rotulo}
-              ref={indice === 0 ? primeiroItemRef : undefined}
+              ref={rotulo === 'Sair' ? primeiroItemRef : undefined}
               type="button"
               role="menuitem"
               onClick={aoClicar}
@@ -166,5 +223,7 @@ export function MenuAvatar() {
         </div>
       )}
     </div>
+    <PerfilDialog open={perfilAberto} onClose={() => setPerfilAberto(false)} />
+    </>
   );
 }
