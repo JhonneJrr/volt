@@ -1,8 +1,12 @@
+import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../../../components/ui';
-import { formatBRL } from '../../../lib/format';
+import { agruparPorFaixa } from '../../../lib/aging';
+import { formatBRL, hojeBrasilISO } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useAtualizarTransacao, useSetores, useTransacoes } from '../../../lib/hooks';
+import type { NovoGastoInput } from '../../gastos/useGastosData';
+import { FaixaDeAging } from '../components/FaixaDeAging';
 import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
 
 /**
@@ -19,14 +23,36 @@ import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
  *
  * **Task 8 (Onda C, spec §6, dor 4 do dono):** as 3 sub-abas passam `setores`
  * (via `useSetores(espacoId)`, o MESMO hook de `LancamentosPage`/
- * `GastoPorSetor`) para `ListaDeLancamentos` — puramente aditivo, não muda
- * NENHUM outro comportamento desta tela (ela continua sem `edicaoInline`/
- * `anexos`, que nunca fizeram parte do que Pendências passa).
+ * `GastoPorSetor`) para `ListaDeLancamentos` — puramente aditivo, não mudou
+ * nenhum outro comportamento desta tela naquela task.
  *
- * `useMesAtivo` (Task 2) — NÃO É CONSUMIDO aqui, de propósito: pendência não
- * é um corte de mês, é atemporal (uma conta vencida em julho continua "a
- * pagar" em agosto até ser liquidada). Trocar o mês na topbar não deve
- * esvaziar esta lista.
+ * **Task 7 (Onda 2, `12.2`/`12.6`, dívida 24):** as 3 sub-abas agora agrupam
+ * seus itens em FAIXAS de vencimento (`agruparPorFaixa`, `lib/aging.ts` —
+ * extraído de `AgendaVencimentos.tsx` na Task 6) — um `FaixaDeAging` (rótulo +
+ * contagem + soma, cor por urgência) antes de cada `ListaDeLancamentos` da
+ * faixa, faixas vazias omitidas. Isto muda a fonte dos itens de cada
+ * `ListaDeLancamentos`: em vez de cada uma buscar sozinha via `filtro`, esta
+ * página busca (`pendentesSaida`/`pendentesEntrada`, as MESMAS duas queries
+ * que já alimentavam os totalizadores do cabeçalho — nenhuma requisição nova)
+ * e fatia o resultado por faixa via `itensPreCarregados`. "Conferir" mescla as
+ * duas listas client-side (mesma ordenação `data` ascendente) em vez de abrir
+ * uma terceira query.
+ *
+ * Esta mesma task fechou a dívida 24 (dono: "não dá pra dar baixa sem trocar
+ * de aba") ligando `edicaoInline` nas 3 sub-abas — a prop já existia em
+ * `ListaDeLancamentos` (Task 3 da Fase 3, usada por `LancamentosPage`); aqui
+ * ela chega pela primeira vez em Pendências. Como Pendências não tem o estado
+ * local que `LancamentosPage.editarCampo` lê para reenviar os 5 campos-base
+ * idempotentes, `aoEditarInline` abaixo só repassa os campos que o USUÁRIO
+ * tocou direto para `useAtualizarTransacao` (não precisa reenviar nada — o
+ * PATCH do Supabase já é parcial por natureza), só traduzindo `pendente`
+ * (idioma de `NovoGastoInput`) para `efetivada` (coluna real).
+ *
+ * `useMesAtivo` (Task 2) — CONTINUA não consumido aqui, de propósito:
+ * pendência não é um corte de mês, é atemporal (uma conta vencida em julho
+ * continua "a pagar" em agosto até ser liquidada). Trocar o mês na topbar não
+ * esvazia esta lista — decisão que não tinha teste até a Task 7
+ * (`aging-pendencias.spec.ts`, último teste do arquivo).
  *
  * ── A barra de sub-abas ──────────────────────────────────────────────────
  * O brief pede "o MESMO componente de sub-abas da Hierarquia". Não existe um
@@ -86,15 +112,52 @@ export function PendenciasPage() {
     aoClicar: (t: { id: string }) => atualizar.mutate({ id: t.id, alteracoes: { efetivada: true } }),
   };
 
+  // Task 7 (dívida 24): mesma mutação acima, só com os campos que o USUÁRIO
+  // tocou em `ListaDeLancamentos` — nenhum reenvio idempotente dos 5 campos-
+  // base (aquilo é problema de `LancamentosPage.editarCampo`, que precisa
+  // reconstruir um `NovoGastoInput` inteiro; um PATCH parcial no Supabase não
+  // exige isso). Só `pendente` (idioma de formulário) não é coluna: vira
+  // `efetivada` invertida, a mesma tradução de `useGastosData.editarGasto`.
+  function aoEditarInline(id: string, campos: Partial<NovoGastoInput>) {
+    const { pendente, ...resto } = campos;
+    atualizar.mutate({
+      id,
+      alteracoes: {
+        ...resto,
+        ...(pendente !== undefined ? { efetivada: !pendente } : {}),
+      },
+    });
+  }
+  const edicaoInline = { aoEditar: aoEditarInline };
+
   // Totalizadores do cabeçalho: independem de qual sub-aba está aberta. Os
-  // mesmos filtros que `ListaDeLancamentos` das abas Pagar/Receber usa —
-  // mesma `queryKey`, então não duplica requisição enquanto a aba
-  // correspondente estiver montada.
+  // mesmos filtros que alimentam as faixas de Pagar/Receber abaixo — mesma
+  // `queryKey`, então não duplica requisição enquanto a aba correspondente
+  // estiver montada.
   const pendentesSaida = useTransacoes({ tipo: 'saida', efetivada: false, ordem: 'asc' });
   const pendentesEntrada = useTransacoes({ tipo: 'entrada', efetivada: false, ordem: 'asc' });
   const totalAPagar = somarCentavos(pendentesSaida.data);
   const totalAReceber = somarCentavos(pendentesEntrada.data);
   const liquido = Math.round((totalAReceber - totalAPagar) * 100) / 100;
+
+  const hojeISO = useMemo(hojeBrasilISO, []);
+  const faixasPagar = useMemo(
+    () => agruparPorFaixa(pendentesSaida.data ?? [], hojeISO),
+    [pendentesSaida.data, hojeISO],
+  );
+  const faixasReceber = useMemo(
+    () => agruparPorFaixa(pendentesEntrada.data ?? [], hojeISO),
+    [pendentesEntrada.data, hojeISO],
+  );
+  // "Conferir" mescla as duas queries acima (mesmo `ordem: 'asc'`, refeito
+  // aqui porque juntar dois arrays já ordenados não preserva a ordem) em vez
+  // de abrir uma terceira query igual à antiga `filtro: { efetivada: false,
+  // ordem: 'asc' }` sem `tipo`.
+  const itensConferir = useMemo(
+    () => [...(pendentesSaida.data ?? []), ...(pendentesEntrada.data ?? [])].sort((a, b) => (a.data < b.data ? -1 : 1)),
+    [pendentesSaida.data, pendentesEntrada.data],
+  );
+  const faixasConferir = useMemo(() => agruparPorFaixa(itensConferir, hojeISO), [itensConferir, hojeISO]);
 
   return (
     <div data-pendencias className="flex flex-col gap-5">
@@ -142,39 +205,114 @@ export function PendenciasPage() {
           próprias duas queries, acima). */}
       {aba === 'pagar' && (
         <div id="painel-pagar" role="tabpanel" aria-labelledby="aba-pagar" className="px-6 pb-8 lg:px-8">
-          <ListaDeLancamentos
-            filtro={{ tipo: 'saida', efetivada: false, ordem: 'asc' }}
+          <PainelPorFaixas
+            faixas={faixasPagar}
             vazio="Nenhuma conta em aberto. Toda saída lançada já foi liquidada."
-            idDoTotal="total-a-pagar"
+            idDoTotalBase="total-a-pagar"
             acao={acaoConferir}
             setores={setores}
+            edicaoInline={edicaoInline}
           />
         </div>
       )}
 
       {aba === 'receber' && (
         <div id="painel-receber" role="tabpanel" aria-labelledby="aba-receber" className="px-6 pb-8 lg:px-8">
-          <ListaDeLancamentos
-            filtro={{ tipo: 'entrada', efetivada: false, ordem: 'asc' }}
+          <PainelPorFaixas
+            faixas={faixasReceber}
             vazio="Nada a receber em aberto no momento."
-            idDoTotal="total-a-receber"
+            idDoTotalBase="total-a-receber"
             acao={acaoConferir}
             setores={setores}
+            edicaoInline={edicaoInline}
           />
         </div>
       )}
 
       {aba === 'conferir' && (
         <div id="painel-conferir" role="tabpanel" aria-labelledby="aba-conferir" className="px-6 pb-8 lg:px-8">
-          <ListaDeLancamentos
-            filtro={{ efetivada: false, ordem: 'asc' }}
+          <PainelPorFaixas
+            faixas={faixasConferir}
             vazio="Nada pendente de conferência."
-            idDoTotal="total-a-conferir"
+            idDoTotalBase="total-a-conferir"
             acao={acaoConferir}
             setores={setores}
+            edicaoInline={edicaoInline}
           />
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Task 7: uma sub-aba inteira, em faixas de aging. Sem faixas (a busca ainda
+ * não voltou, ou não há nenhum item pendente), cai para UMA
+ * `ListaDeLancamentos` com `itensPreCarregados={[]}` — é ela quem já sabe
+ * desenhar o cartão de "vazio" (`vazio`), sem duplicar aquele texto aqui.
+ * `filtro={{}}` em toda chamada: com `itensPreCarregados` presente, `filtro`
+ * fica ignorado (busca própria desligada) — ver o comentário da prop em
+ * `ListaDeLancamentos.tsx`.
+ */
+function PainelPorFaixas({
+  faixas,
+  vazio,
+  idDoTotalBase,
+  acao,
+  setores,
+  edicaoInline,
+}: {
+  faixas: ReturnType<typeof agruparPorFaixa>;
+  vazio: string;
+  idDoTotalBase: string;
+  acao: { rotulo: string; aoClicar: (t: { id: string }) => void };
+  setores: { id: string; nome: string }[] | undefined;
+  edicaoInline: { aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void };
+}) {
+  if (faixas.length === 0) {
+    return (
+      <ListaDeLancamentos
+        filtro={{}}
+        itensPreCarregados={[]}
+        vazio={vazio}
+        idDoTotal={idDoTotalBase}
+        acao={acao}
+        setores={setores}
+        edicaoInline={edicaoInline}
+      />
+    );
+  }
+
+  // Soma de TODAS as faixas -- mantém o `data-testid={idDoTotalBase}` que já
+  // existia ANTES desta task (`total-a-pagar`/`total-a-receber`/
+  // `total-a-conferir`, consumido por `checkbox-pendente.spec.ts`/
+  // `eixo-saida-entrada.spec.ts`), agora como o total GERAL da sub-aba — cada
+  // `ListaDeLancamentos` de faixa continua com o seu próprio total parcial,
+  // sob um id distinto (`${idDoTotalBase}-${faixa.id}`).
+  const totalGeral = faixas.reduce((soma, faixa) => soma + faixa.total, 0);
+
+  return (
+    <div className="flex flex-col gap-4">
+      {faixas.map((faixa) => (
+        <div key={faixa.id} className="flex flex-col gap-2">
+          <FaixaDeAging faixa={faixa} />
+          <ListaDeLancamentos
+            filtro={{}}
+            itensPreCarregados={faixa.itens}
+            vazio={vazio}
+            idDoTotal={`${idDoTotalBase}-${faixa.id}`}
+            acao={acao}
+            setores={setores}
+            edicaoInline={edicaoInline}
+          />
+        </div>
+      ))}
+      <div className="flex justify-between rounded-glass-sm bg-surface px-4 py-3 text-sm font-semibold text-text-primary">
+        <span>Total</span>
+        <span data-testid={idDoTotalBase} className="num font-dado">
+          {formatBRL(totalGeral)}
+        </span>
+      </div>
     </div>
   );
 }
