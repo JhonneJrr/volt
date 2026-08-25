@@ -1,0 +1,458 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownCircle, ArrowUpCircle, CheckCircle2, Clock, Info, Paperclip } from 'lucide-react';
+import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
+import { agruparPorDia } from '../../gastos/components/ListaGastos';
+import { formatBRL, formatDiaMes } from '../../../lib/format';
+import { useCategorias, useTransacoes } from '../../../lib/hooks';
+import type { FiltroTransacoes } from '../../../lib/services';
+import type { Categoria, OrigemTransacao, Transacao } from '../../../types';
+import type { NovoGastoInput } from '../../gastos/useGastosData';
+import { CelulaEditavel } from './CelulaEditavel';
+
+const ORIGEM_LABEL: Record<Exclude<OrigemTransacao, 'manual'>, string> = {
+  notificacao: 'Automático',
+  boleto: 'Boleto',
+  banco: 'Banco',
+};
+
+export interface AcaoDeLinha {
+  rotulo: string;
+  aoClicar: (t: Transacao) => void;
+}
+
+export interface ListaDeLancamentosProps {
+  filtro: FiltroTransacoes;
+  /** Frase mostrada quando não há nada — específica da tela, nunca genérica. */
+  vazio: string;
+  /** `data-testid` do total, para o teste ancorar sem depender de texto solto. */
+  idDoTotal: string;
+  acao?: AcaoDeLinha;
+  /**
+   * Task 2 (Volt Empresa, ruling do controlador): quando presente, a lista
+   * renderiza ESTES itens em vez de buscar sozinha via `useTransacoes(filtro)`
+   * — `filtro` continua obrigatório (mantém a assinatura estável) mas é
+   * ignorado nesse modo, e a busca própria fica DESLIGADA (`useTransacoes`
+   * recebe `enabled: false`, não some — regra dos Hooks). Existe porque
+   * `LancamentosPage` já tem os itens do MÊS/quinzena/categoria filtrados
+   * via `useGastosData` + filtragem local (a quinzena não é expressável em
+   * `FiltroTransacoes`) — pedir de novo aqui duplicaria a busca e destoaria
+   * do que a página já decidiu mostrar. Opt-in: `PendenciasPage` não passa
+   * isto, então continua buscando por conta própria, ZERO mudança de
+   * comportamento para ela.
+   */
+  itensPreCarregados?: Transacao[];
+  /**
+   * Task 3 (Volt Empresa, spec §5): quando presente, descrição/valor/data de
+   * cada linha viram `CelulaEditavel` (clique → `<input>`) e a categoria vira
+   * um `<select>` inline no clique — a lista deixa de precisar de um modal
+   * para editar. `aoEditar` recebe só os campos que o USUÁRIO tocou; quem
+   * monta o `NovoGastoInput` completo (os 5 campos-base, reenviando
+   * idempotente o que não mudou) é o consumidor — aqui a lista não conhece
+   * o estado atual de conta/tipo/pendência da transação, só o que está na
+   * tela. Opt-in: ausente (Pendências, todo consumidor de hoje) não muda
+   * NENHUM hunk de render — mesma regra de `itensPreCarregados` acima.
+   *
+   * FIX ROUND (24/08, ordem do dono): a Task 3 tirou o `AddGastoDialog` de
+   * `LancamentosPage` e, com ele, o ÚNICO caminho de UI para trocar `tipo`
+   * (entrada/saída) ou `pendente` (efetivada) de um lançamento JÁ EXISTENTE —
+   * regressão de capacidade contra uma ordem explícita do dono da mesma data
+   * (Fase 3 Task 10: "editar lançamento permite trocar tipo e pendência").
+   * Fechado aqui: cada linha ganha um botão compacto de tipo (cicla
+   * saída/entrada) e um `role="switch"` de pendência, ambos dentro deste
+   * MESMO `edicaoInline ?` — chamam `aoEditar(id, { tipo })`/
+   * `aoEditar(id, { pendente })`, o mesmo mecanismo condicional que
+   * `editarGasto` (Fase 3 Task 10) já sabia atender.
+   */
+  edicaoInline?: {
+    aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void;
+  };
+  /**
+   * Task 4 (Onda A, spec §5 decisão f) — DEGRADADO: opt-in da MESMA família
+   * de `edicaoInline`/`itensPreCarregados` (ausente = nenhuma linha muda,
+   * `PendenciasPage` continua sem passar isto). Ruling do controlador: o
+   * gate do dono para a infra de Storage (`storage.buckets`/policies, SQL no
+   * relatório da Task 4) segue PENDENTE — por isso o clipe abaixo NUNCA abre
+   * um seletor de arquivo; é só um aviso "em breve" (desabilitado, com
+   * `aria-label` fixo, discutível por leitor de tela sem precisar de hover).
+   * O que fica de fato reachável é `aoAbrirDetalhes` — abre `DrawerDetalhes`
+   * em modo SÓ LEITURA (sem a seção de anexo funcional), via um botão
+   * separado ("Ver detalhes"), não pelo clipe desabilitado.
+   */
+  anexos?: {
+    aoAbrirDetalhes: (t: Transacao) => void;
+  };
+  /**
+   * Task 8 (Onda C, spec §6, dor 4 do dono: "criei um setor e ele não aparece
+   * em lugar nenhum") — MESMA família opt-in de `itensPreCarregados`/
+   * `edicaoInline`/`anexos` acima: ausente, nenhuma linha muda (render
+   * idêntico a antes desta task); presente, toda linha com `setor_id`
+   * não-nulo ganha um chip pequeno com o NOME do setor (nunca o uuid cru).
+   * Uma linha com `setor_id` que não bate com nenhum item desta lista (setor
+   * apagado, ou a lista ainda não chegou) fica SEM chip — mesma disciplina de
+   * `GastoPorSetor.tsx` (nunca mostrar id cru), só que aqui "não achei"
+   * escolhe desenhar nada em vez de "Setor removido": a linha cabe pouco
+   * espaço e o chip é decoração, não a informação central da linha.
+   */
+  setores?: Array<{ id: string; nome: string }>;
+}
+
+/**
+ * Select de categoria que só aparece ao clicar — mesmo espírito de
+ * `CelulaEditavel`, mas com opções fixas (não cabe no formato
+ * texto/dinheiro/data dela), então fica local a este arquivo em vez de
+ * genérico.
+ */
+function SeletorCategoriaInline({
+  categoriaAtual,
+  categoriaId,
+  categorias,
+  rotulo,
+  aoEditar,
+}: {
+  categoriaAtual: Categoria | undefined;
+  categoriaId: string | null;
+  categorias: Categoria[];
+  rotulo: string;
+  aoEditar: (novoId: string) => void;
+}) {
+  const [editando, setEditando] = useState(false);
+  const selectRef = useRef<HTMLSelectElement>(null);
+
+  useEffect(() => {
+    if (editando) selectRef.current?.focus();
+  }, [editando]);
+
+  if (editando) {
+    return (
+      <select
+        ref={selectRef}
+        aria-label={rotulo}
+        defaultValue={categoriaId ?? ''}
+        onChange={(e) => {
+          const novo = e.target.value;
+          setEditando(false);
+          if (novo !== (categoriaId ?? '')) aoEditar(novo);
+        }}
+        onBlur={() => setEditando(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setEditando(false);
+        }}
+        className="h-11 w-full min-w-0 rounded-control border border-accent bg-surface px-2 text-xs text-text-primary outline-none focus:ring-2 focus:ring-accent/40"
+      >
+        <option value="">Sem categoria</option>
+        {categorias.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.nome}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={rotulo}
+      onClick={() => setEditando(true)}
+      className="flex h-11 w-full min-w-0 items-center truncate rounded-control px-1 text-left text-xs text-text-muted hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+    >
+      {categoriaAtual?.nome ?? 'Sem categoria'}
+    </button>
+  );
+}
+
+/**
+ * A lista que serve Lançamentos, A pagar, A receber, Conferência e (Task 3)
+ * Pendências — cada uma só muda o `filtro` (via `FiltroTransacoes` da
+ * Task 1), a frase de vazio e a `acao` por linha. A API de props não mudou
+ * na Task 3: as 4 telas de sempre continuam passando exatamente o mesmo.
+ *
+ * Enriquecimento da Task 3 (achado: esta era a lista mais "crua" do produto,
+ * comparada a `ListaGastos.tsx`) — mesma gramática visual dela agora:
+ * sinal+cor por tipo, ícone+cor da categoria (mesmo lookup, copiado dali),
+ * agrupamento por dia via `agruparPorDia` (exportada de lá para não
+ * duplicar), `GlassCard` como superfície, `.num font-dado` para dinheiro.
+ */
+export function ListaDeLancamentos({
+  filtro,
+  vazio,
+  idDoTotal,
+  acao,
+  itensPreCarregados,
+  edicaoInline,
+  anexos,
+  setores,
+}: ListaDeLancamentosProps) {
+  const buscaPropriaHabilitada = itensPreCarregados === undefined;
+  const {
+    data: itensDaBusca,
+    isPending,
+    isError,
+  } = useTransacoes(filtro, { enabled: buscaPropriaHabilitada });
+  const itens = itensPreCarregados ?? itensDaBusca;
+  const { data: categorias } = useCategorias();
+
+  const categoriaPorId = useMemo(
+    () => new Map<string, Categoria>((categorias ?? []).map((c) => [c.id, c])),
+    [categorias],
+  );
+
+  // Task 8: só existe quando `setores` foi passado — ausente, o Map fica
+  // vazio e nenhuma linha encontra setor nenhum (equivalente a nunca desenhar
+  // o chip), sem precisar de um `if` extra no JSX abaixo.
+  const setorPorId = useMemo(
+    () => new Map<string, string>((setores ?? []).map((s) => [s.id, s.nome])),
+    [setores],
+  );
+
+  // Centavos inteiros: soma em float diverge do numeric exato do Postgres.
+  const total = useMemo(
+    () => (itens ?? []).reduce((s, t) => s + Math.round(t.valor * 100), 0) / 100,
+    [itens],
+  );
+
+  const grupos = useMemo(() => agruparPorDia(itens ?? []), [itens]);
+
+  if (buscaPropriaHabilitada && isPending) {
+    return (
+      <GlassCard padding="none">
+        <p className="p-4 text-sm text-text-muted">Carregando lançamentos…</p>
+      </GlassCard>
+    );
+  }
+
+  if (buscaPropriaHabilitada && isError) {
+    return (
+      <GlassCard padding="none">
+        <p className="p-4 text-sm text-text-muted">Não consegui carregar agora. Recarregue a página.</p>
+      </GlassCard>
+    );
+  }
+
+  if (!itens || itens.length === 0) {
+    return (
+      <GlassCard padding="none">
+        <p className="p-4 text-sm text-text-muted">{vazio}</p>
+      </GlassCard>
+    );
+  }
+
+  return (
+    <GlassCard padding="none">
+      <div className="flex flex-col divide-y divide-border-glass">
+        {grupos.map((grupo) => (
+          <section key={grupo.data} aria-label={`Lançamentos de ${formatDiaMes(grupo.data)}`} className="p-4">
+            <div className="mb-2 flex items-center gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                {formatDiaMes(grupo.data)}
+              </h3>
+              <span className="num font-dado ml-auto text-xs font-semibold text-text-muted">
+                {formatBRL(grupo.total)}
+              </span>
+            </div>
+            <ul className="flex flex-col divide-y divide-border-glass">
+              {grupo.itens.map((t) => {
+                const categoria = t.categoria_id ? categoriaPorId.get(t.categoria_id) : undefined;
+                const cor = categoria?.cor ?? '#8A90A6';
+                const ehEntrada = t.tipo === 'entrada';
+                const nomeDoSetor = t.setor_id ? setorPorId.get(t.setor_id) : undefined;
+                return (
+                  <li key={t.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                    <span
+                      aria-hidden
+                      className="flex size-10 shrink-0 items-center justify-center rounded-glass-sm"
+                      style={{ backgroundColor: `${cor}24`, boxShadow: `inset 0 0 0 1px ${cor}40` }}
+                    >
+                      <Icone nome={categoria?.icone ?? 'tag'} size={18} style={{ color: cor }} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      {edicaoInline ? (
+                        <CelulaEditavel
+                          valor={t.descricao}
+                          formato="texto"
+                          rotulo={`Descrição de ${t.descricao || 'lançamento'}`}
+                          aoGravar={(novo) => edicaoInline.aoEditar(t.id, { descricao: novo })}
+                        />
+                      ) : (
+                        <p className="truncate text-sm font-medium text-text-primary">
+                          {t.descricao || 'Sem descrição'}
+                        </p>
+                      )}
+                      {edicaoInline ? (
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            <SeletorCategoriaInline
+                              categoriaAtual={categoria}
+                              categoriaId={t.categoria_id}
+                              categorias={categorias ?? []}
+                              rotulo={`Categoria de ${t.descricao || 'lançamento'}`}
+                              aoEditar={(novoId) =>
+                                edicaoInline.aoEditar(t.id, { categoria_id: novoId === '' ? null : novoId })
+                              }
+                            />
+                          </div>
+                          <div className="w-28 shrink-0">
+                            <CelulaEditavel
+                              valor={t.data}
+                              formato="data"
+                              rotulo={`Data de ${t.descricao || 'lançamento'}`}
+                              aoGravar={(novo) => edicaoInline.aoEditar(t.id, { data: novo })}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="truncate text-xs text-text-muted">{categoria?.nome ?? 'Sem categoria'}</p>
+                      )}
+                      {nomeDoSetor ? (
+                        <span className="mt-1 inline-flex w-fit max-w-full items-center truncate rounded-pill bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent-strong">
+                          {nomeDoSetor}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      {edicaoInline ? (
+                        <span
+                          className={cn(
+                            'num font-dado flex items-center gap-1 text-sm font-semibold',
+                            ehEntrada ? 'text-positive' : 'text-negative',
+                          )}
+                        >
+                          <span aria-hidden>{ehEntrada ? '+' : '−'}</span>{' '}
+                          <span className="w-24">
+                            <CelulaEditavel
+                              valor={String(t.valor)}
+                              formato="dinheiro"
+                              rotulo={`Valor de ${t.descricao || 'lançamento'}`}
+                              aoGravar={(novo) => edicaoInline.aoEditar(t.id, { valor: Number(novo) })}
+                            />
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          className={cn('num font-dado text-sm font-semibold', ehEntrada ? 'text-positive' : 'text-negative')}
+                        >
+                          {ehEntrada ? '+' : '−'} {formatBRL(t.valor)}
+                        </span>
+                      )}
+                      {edicaoInline ? (
+                        <div className="flex items-center gap-1">
+                          {/* Tipo: botão único que CICLA saída↔entrada (em vez
+                              do par Saída/Entrada de `LinhaRapidaLancamento`)
+                              — a linha da tabela tem menos largura que a
+                              coluna dedicada da linha rápida de criação; um
+                              controle de 44px em vez de dois cobre o mesmo
+                              piso tocável gastando metade do espaço. */}
+                          <button
+                            type="button"
+                            aria-label={ehEntrada ? 'Marcar como saída' : 'Marcar como entrada'}
+                            onClick={() =>
+                              // A categoria escolhida pertence ao outro conjunto
+                              // (despesa × receita) -- mesma cautela de
+                              // `LinhaRapidaLancamento.trocarTipo`: limpa
+                              // `categoria_id` na MESMA edição, nunca deixa a
+                              // categoria antiga sobreviver à troca de tipo
+                              // (achado #3 da revisão final).
+                              edicaoInline.aoEditar(t.id, {
+                                tipo: ehEntrada ? 'saida' : 'entrada',
+                                categoria_id: null,
+                              })
+                            }
+                            className={cn(
+                              'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',
+                              'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                              ehEntrada
+                                ? 'border-transparent bg-positive-soft text-positive'
+                                : 'border-transparent bg-negative-soft text-negative',
+                            )}
+                          >
+                            {ehEntrada ? (
+                              <ArrowUpCircle size={18} aria-hidden />
+                            ) : (
+                              <ArrowDownCircle size={18} aria-hidden />
+                            )}
+                          </button>
+                          {/* Pendência: mesmo padrão `role="switch"` que
+                              `LinhaRapidaLancamento` já usa na criação —
+                              mesmos rótulos ("Ainda não foi recebido"/"Ainda
+                              não foi pago"), só sem o texto "Pendente" ao
+                              lado (não cabe na linha da tabela; o
+                              `aria-label` carrega o significado). */}
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={!t.efetivada}
+                            aria-label={ehEntrada ? 'Ainda não foi recebido' : 'Ainda não foi pago'}
+                            onClick={() => edicaoInline.aoEditar(t.id, { pendente: t.efetivada })}
+                            className={cn(
+                              'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',
+                              'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                              !t.efetivada
+                                ? 'border-transparent bg-accent-soft text-accent-strong'
+                                : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
+                            )}
+                          >
+                            {!t.efetivada ? <Clock size={18} aria-hidden /> : <CheckCircle2 size={18} aria-hidden />}
+                          </button>
+                        </div>
+                      ) : null}
+                      {t.origem !== 'manual' ? (
+                        <Badge variant="neutral" className="py-0.5">
+                          {ORIGEM_LABEL[t.origem]}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {anexos ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        {/* Clipe: SEMPRE desabilitado nesta task degradada (gate
+                            do Storage pendente, ver o docblock da prop `anexos`
+                            acima) — nunca abre seletor de arquivo. `aria-label`
+                            carrega o "em breve" direto, sem depender de hover
+                            para ser descoberto por teclado/leitor de tela. */}
+                        <button
+                          type="button"
+                          disabled
+                          aria-label="Anexar nota fiscal — em breve"
+                          title="Em breve"
+                          className={cn(
+                            'flex h-11 w-11 shrink-0 cursor-not-allowed items-center justify-center rounded-control',
+                            'border border-border-glass text-text-muted opacity-60',
+                            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                          )}
+                        >
+                          <Paperclip size={16} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Ver detalhes de ${t.descricao || 'lançamento'}`}
+                          onClick={() => anexos.aoAbrirDetalhes(t)}
+                          className={cn(
+                            'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-border-glass',
+                            'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+                            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                          )}
+                        >
+                          <Info size={16} aria-hidden />
+                        </button>
+                      </div>
+                    ) : null}
+                    {acao ? (
+                      <Button type="button" variant="secondary" size="md" onClick={() => acao.aoClicar(t)}>
+                        {acao.rotulo}
+                      </Button>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <div className="flex justify-between border-t border-border-glass p-4 text-sm font-semibold text-text-primary">
+        <span>Total</span>
+        <span data-testid={idDoTotal} className="num font-dado">
+          {formatBRL(total)}
+        </span>
+      </div>
+    </GlassCard>
+  );
+}

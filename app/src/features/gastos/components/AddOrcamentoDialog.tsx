@@ -1,14 +1,29 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, InputMoeda, Icone, IconeSelect } from '../../../components/ui';
+import { Button, InputMoeda, Icone, IconeSelect, CLASSE_SELECT_VIDRO } from '../../../components/ui';
 import type { Categoria, Orcamento } from '../../../types';
+import type { Setor } from '../../../lib/services/hierarquia';
 import { Dialog } from './Dialog';
 import { BotaoDestrutivo } from './ConfirmDialog';
 import { parseValorBRL, numeroParaMascara } from '../../../lib/format';
+import { nomeDoCentro } from '../../../lib/agregacao';
 
 /** Payload que o formulário devolve. O `mes_referencia` é resolvido na página. */
 export type OrcamentoFormValue = {
   categoria_id: string;
   limite: number;
+  /**
+   * Centro de custo escolhido (migration 0037, microprocesso 2.1). `null` =
+   * "Sem centro definido". **Opcional** — e omitido de propósito quando
+   * `setoresDisponiveis` está ausente (espaço PESSOAL): a migration 0037
+   * está commitada mas NÃO aplicada em produção, então mandar `setor_id`
+   * (mesmo `null`) no insert do app pessoal faz o PostgREST responder
+   * `PGRST204` ("coluna não existe no cache do schema") — a criação de
+   * orçamento morre em silêncio (achado CRÍTICO da revisão da Task 9: o
+   * `onError` do `crud.ts` só desfaz o otimista, sem toast). Este campo só
+   * pode existir no payload quando o CHAMADOR sabe que o espaço é de
+   * empresa — nunca "sempre presente, às vezes `null`".
+   */
+  setor_id?: string | null;
 };
 
 export type AddOrcamentoDialogProps = {
@@ -25,6 +40,13 @@ export type AddOrcamentoDialogProps = {
   categoriaEmEdicao?: Categoria | null;
   /** Aciona o fluxo de exclusão (com confirmação) — só no modo edição. */
   onExcluir?: () => void;
+  /**
+   * Setores do espaço, para o seletor de centro de custo (migration 0037).
+   * Deixe `undefined` no espaço PESSOAL — lá não há setor, e o seletor não
+   * deve aparecer: forçá-lo criaria cadastro que a pessoa física nunca pediu
+   * (mesma razão do caso 1 da nota da 0031).
+   */
+  setoresDisponiveis?: Setor[];
 };
 
 type Erros = Partial<Record<'limite' | 'categoria', string>>;
@@ -38,6 +60,7 @@ export function AddOrcamentoDialog({
   registroEmEdicao = null,
   categoriaEmEdicao = null,
   onExcluir,
+  setoresDisponiveis,
 }: AddOrcamentoDialogProps) {
   const formId = useId();
   const editando = registroEmEdicao !== null;
@@ -46,6 +69,11 @@ export function AddOrcamentoDialog({
 
   const [categoriaId, setCategoriaId] = useState('');
   const [limite, setLimite] = useState('');
+  // '' é "Sem centro definido" (valor do <option> vazio) — vira `null` no
+  // submit. Task 19 (dívida 18): NÃO é "Empresa inteira" — o realizado desta
+  // linha só soma transações sem setor, não o total da empresa. Mesmo termo
+  // que `AddMetaDialog.tsx` já usa, via `nomeDoCentro` (`lib/agregacao.ts`).
+  const [setorId, setSetorId] = useState('');
   const [erros, setErros] = useState<Erros>({});
 
   // Sincroniza os campos ao abrir: pré-preenche em edição, limpa em criação.
@@ -54,9 +82,11 @@ export function AddOrcamentoDialog({
     if (registroEmEdicao) {
       setCategoriaId(registroEmEdicao.categoria_id);
       setLimite(numeroParaMascara(registroEmEdicao.limite));
+      setSetorId(registroEmEdicao.setor_id ?? '');
     } else {
       setCategoriaId('');
       setLimite('');
+      setSetorId('');
     }
     setErros({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -75,7 +105,16 @@ export function AddOrcamentoDialog({
       return;
     }
 
-    onSalvar({ categoria_id: categoriaId, limite: limiteNum });
+    // `setor_id` só entra no payload quando o seletor existe de verdade
+    // (espaço de empresa). No espaço pessoal (`setoresDisponiveis`
+    // ausente), a CHAVE nem aparece no objeto — não é o mesmo que mandar
+    // `setor_id: null` (achado CRÍTICO da revisão: a chave presente já
+    // quebra o insert antes da migration 0037 ser aplicada).
+    onSalvar({
+      categoria_id: categoriaId,
+      limite: limiteNum,
+      ...(setoresDisponiveis ? { setor_id: setorId || null } : {}),
+    });
   }
 
   const podeSalvar = editando || !semCategorias;
@@ -147,6 +186,44 @@ export function AddOrcamentoDialog({
               }))}
             />
           )}
+
+          {setoresDisponiveis ? (
+            <div className="flex flex-col gap-1.5">
+              {editando ? (
+                // `<div>` não é rotulável — `<label htmlFor>` apontando pra
+                // ele não associa nada pro leitor de tela (achado Minor 5 da
+                // revisão). Mesmo padrão do rótulo fixo da Categoria acima:
+                // um `<span>` de texto, sem `htmlFor`.
+                <>
+                  <span className="text-sm font-medium text-text-secondary">Centro de custo</span>
+                  <div className="flex h-11 items-center rounded-control border border-border-glass bg-surface px-3.5 text-text-primary">
+                    <span className="font-medium">
+                      {nomeDoCentro(setorId === '' ? null : setorId, setoresDisponiveis, false)}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <label htmlFor={`${formId}-setor`} className="text-sm font-medium text-text-secondary">
+                    Centro de custo
+                  </label>
+                  <select
+                    id={`${formId}-setor`}
+                    value={setorId}
+                    onChange={(e) => setSetorId(e.target.value)}
+                    className={CLASSE_SELECT_VIDRO}
+                  >
+                    <option value="">Sem centro definido</option>
+                    {setoresDisponiveis.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nome}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
+          ) : null}
 
           <InputMoeda
             label="Limite mensal"

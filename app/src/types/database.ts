@@ -258,6 +258,18 @@ export interface Database {
         Args: { p_espaco: string; p_usuario: string; p_ativo: boolean };
         Returns: void;
       };
+      /**
+       * 0032 — espaços onde o chamador é DONO ou tem o verbo pedido (o ramo
+       * `papel = 'dono'` curto-circuita dentro da função). Até a Task 10 só a
+       * Edge Function `criar-funcionario` chamava esta RPC (com `service_role`
+       * substituído pelo cliente do usuário) — `lib/services/vinculo.ts` é o
+       * primeiro chamador do lado do CLIENTE. `setof uuid` escalar: o
+       * PostgREST serializa como lista de strings.
+       */
+      espacos_onde_posso: {
+        Args: { p_permissao: Permissao };
+        Returns: string[];
+      };
     };
     Enums: {
       tipo_conta: Conta['tipo'];

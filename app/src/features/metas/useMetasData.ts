@@ -39,13 +39,25 @@ export type NovoAporteInput = {
   observacao?: string;
 };
 
-/** Campos que o formulário "Nova meta" fornece. */
+/**
+ * Campos que o formulário "Nova meta" fornece.
+ *
+ * `setor_id`/`responsavel_id` são OPCIONAIS de propósito, não nuláveis-sempre-
+ * presentes: `AddMetaDialog` só inclui a CHAVE quando o espaço é de empresa
+ * (props `setoresDisponiveis`/`membrosDisponiveis` presentes). No espaço
+ * pessoal a chave nem chega aqui — mandar `null` mesmo assim faria o insert
+ * do Supabase incluir uma coluna que a migration 0038 (commitada, NÃO
+ * aplicada em produção) ainda não criou, e o PostgREST responderia PGRST204
+ * (mesmo achado CRÍTICO da Task 9 para `orcamentos.setor_id`).
+ */
 export type NovaMetaInput = {
   nome: string;
   valor_alvo: number;
   prazo: string | null;
   icone: string;
   cor: string;
+  setor_id?: string | null;
+  responsavel_id?: string | null;
 };
 
 export type MetasData = {
@@ -129,6 +141,14 @@ export function useMetasData(): MetasData {
         cor: input.cor,
         status: 'ativa',
         status_manual: null,
+        // Passagem por CHAVE, não por valor: `input.setor_id` só existe
+        // quando o formulário rodou no espaço de empresa (ver o comentário
+        // em `NovaMetaInput`). `in` distingue "chave ausente" de "chave
+        // presente com valor `undefined`" — `!== undefined` bastaria aqui
+        // porque o dialog nunca manda `undefined` explícito, mas `in` deixa
+        // a intenção ("a chave existe?") explícita no código.
+        ...('setor_id' in input ? { setor_id: input.setor_id } : {}),
+        ...('responsavel_id' in input ? { responsavel_id: input.responsavel_id } : {}),
       });
     },
     [criarMetaMut],
@@ -144,6 +164,8 @@ export function useMetasData(): MetasData {
           prazo: input.prazo,
           icone: input.icone,
           cor: input.cor,
+          ...('setor_id' in input ? { setor_id: input.setor_id } : {}),
+          ...('responsavel_id' in input ? { responsavel_id: input.responsavel_id } : {}),
         },
       });
     },

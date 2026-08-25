@@ -182,6 +182,39 @@ export function hojeBrasilISO(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 }
 
+/**
+ * Primeiro e último dia de UM mês (`mes` 1-12), em `YYYY-MM-DD` local (nunca
+ * UTC — a mesma armadilha que `hojeLocalISO`, acima, existe para evitar),
+ * mais o rótulo pt-BR do mês ("Agosto de 2026"). Extraído de `periodoDoMesCorrente`
+ * na Task 2 (`MesAtivoEmpresa.tsx` precisa navegar para meses que não são
+ * "hoje" — anterior/próximo).
+ */
+export function periodoDoMes(ano: number, mes: number): { dataInicio: string; dataFim: string; rotulo: string } {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const ultimoDia = new Date(ano, mes, 0).getDate();
+  const nomeMes = new Date(ano, mes - 1, 1).toLocaleDateString('pt-BR', { month: 'long' });
+  return {
+    dataInicio: `${ano}-${pad(mes)}-01`,
+    dataFim: `${ano}-${pad(mes)}-${pad(ultimoDia)}`,
+    rotulo: `${nomeMes.charAt(0).toUpperCase()}${nomeMes.slice(1)} de ${ano}`,
+  };
+}
+
+/**
+ * Primeiro e último dia do mês corrente, mais o rótulo pt-BR do mês
+ * ("Agosto de 2026"). Extraído de `DrePage.tsx` e `PainelPage.tsx` (Volt
+ * Empresa): as duas telas calculavam o mesmo período ("o mês que a empresa
+ * está vendo") com o corpo idêntico — duplicação que a revisão da Task 6
+ * apontou como risco real: um conserto futuro de borda de data (fuso, virada
+ * de mês) teria de ser aplicado nos dois lugares, com risco de divergir em
+ * silêncio. Delega para `periodoDoMes` desde a Task 2 (Onda A), que também
+ * serve `MesAtivoEmpresa.tsx` para navegar entre meses.
+ */
+export function periodoDoMesCorrente(): { dataInicio: string; dataFim: string; rotulo: string } {
+  const hoje = new Date();
+  return periodoDoMes(hoje.getFullYear(), hoje.getMonth() + 1);
+}
+
 /** Aceita `Date`, timestamp (número) ou string ISO e devolve um `Date` válido.
  *
  * Strings só-data (`YYYY-MM-DD` das transações ou `YYYY-MM` dos rótulos de mês)

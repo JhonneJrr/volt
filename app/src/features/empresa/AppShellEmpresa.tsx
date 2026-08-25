@@ -1,13 +1,13 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
-  ArrowDownCircle, ArrowUpCircle, ArrowLeftRight, BarChart3,
-  Building2, CloudOff, MessageSquare, PieChart, Users,
+  BarChart3,
+  Building2, CloudOff, Hourglass, MessageSquare, PieChart, Receipt, Scale, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
-import { useCadastroPendente, usePerfilAcesso, useSessao } from '../../lib/hooks';
+import { useCadastroPendente, useEspacosOndeGerencio, usePerfilAcesso, useSessao } from '../../lib/hooks';
 import {
   decidirPrimeiraPessoa,
   lerMarcaPrimeiraPessoa,
@@ -15,6 +15,10 @@ import {
 } from '../../lib/primeiraPessoa';
 import { Button } from '../../components/ui';
 import { PrimeiraPessoa } from './components/PrimeiraPessoa';
+import { ProvedorMesAtivo } from './MesAtivoEmpresa';
+import { TopbarEmpresa } from './components/TopbarEmpresa';
+import { ToggleTemaEmpresa } from './components/ToggleTemaEmpresa';
+import { PaletaComandos } from './components/PaletaComandos';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
 /**
@@ -28,16 +32,40 @@ import type { ButtonSize, ButtonVariant } from '../../components/ui';
  * Abaixo do breakpoint `lg:` do Tailwind (1024px — não há override de `screens`
  * neste projeto) a lateral vira faixa horizontal rolável: o celular continua
  * servindo para lançar, que é onde o Volt ganha dos concorrentes.
+ *
+ * 7 itens desde a Task 4 — antes eram 9 (Task 14 havia somado Orçamento).
+ * "A pagar", "A receber" e "Conferência" eram o MESMO componente
+ * (`TitulosPage`, parametrizado por `tipo`) mais uma quase-cópia
+ * (`ConferenciaPage`): a Task 3 fundiu as três em `PendenciasPage`, com
+ * sub-abas (Pagar | Receber | Conferir); esta task troca os três itens de
+ * nav por um só, "Pendências", entre Lançamentos e DRE — a mesma posição das
+ * três que ele substitui, a mais próxima de Lançamentos (quem alimenta as
+ * pendências) e antes do resultado (DRE) que elas ainda não entraram.
  */
-const ITENS = [
-  { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
-  { para: paths.empresaPagar,       rotulo: 'A pagar',     Icone: ArrowDownCircle },
-  { para: paths.empresaReceber,     rotulo: 'A receber',   Icone: ArrowUpCircle },
-  { para: paths.empresaConciliacao, rotulo: 'Conciliação', Icone: ArrowLeftRight },
-  { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
-  { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
-  { para: paths.empresaPessoas,     rotulo: 'Hierarquia',  Icone: Users },
-] as const;
+/**
+ * ── "Hierarquia" é o 7º item SE ELA governar alguma coisa (Task 10) ─────────
+ * Achado A3 da auditoria: um funcionário comum (sem `gerir_pessoas`) via o
+ * link, chegava à tela e não tinha nada útil para fazer lá — a própria linha
+ * dele na tabela de Pessoas, ponto. Decisão do dono (spec §3g): esconder a
+ * aba inteira para quem não é dono nem tem o verbo, não só recortar o
+ * conteúdo dela. Virou função — `podeGerirPessoas` é o veredito da RPC
+ * `espacos_onde_posso` (migration 0032), lido por `useEspacosOndeGerencio()`
+ * — NUNCA uma reimplementação da regra aqui; este arquivo só decide se o
+ * ÍTEM aparece, não quem pode o quê.
+ */
+function itensParaNav(podeGerirPessoas: boolean) {
+  const itens = [
+    { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
+    { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt },
+    { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass },
+    { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
+    { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale },
+    { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
+  ];
+  return podeGerirPessoas
+    ? [...itens, { para: paths.empresaPessoas, rotulo: 'Hierarquia', Icone: Users }]
+    : itens;
+}
 
 /**
  * A casca de "estado" desta seção — ícone num círculo suave, título curto,
@@ -287,6 +315,27 @@ export function AppShellEmpresa() {
   const semSessao = !carregandoEspacos && !erroSemDadoBom && espacos === undefined;
   const empresaDoUsuario = espacos?.find((e) => !e.pessoal) ?? null;
 
+  // ── Task 10: "Hierarquia" só existe na nav para quem PODE gerir pessoas ────
+  // `espacos_onde_posso('gerir_pessoas')` (migration 0032) — dono OU o verbo,
+  // decidido pelo BANCO; este componente só lê o veredito, nunca reimplementa
+  // a regra. `podeGerirPessoas` é TAMBÉM o que a guarda de rota
+  // `RotaHierarquia` (`router.tsx`) consulta — mesmo hook, mesma chave de
+  // cache, então os dois nunca podem discordar sobre a mesma pessoa/espaço.
+  //
+  // Rotas `/__preview/empresa*` (`semSessao`) continuam mostrando os 7 itens:
+  // a RPC nunca sai sem sessão (`enabled: false` no hook), e recortar a nav
+  // de uma tela de DEV sem permissão nenhuma para consultar quebraria toda a
+  // suíte de preview que já existia antes desta task, sem nenhum ganho real
+  // (não há usuário de verdade ali para proteger).
+  const { data: espacosGerencio, isLoading: carregandoGerencio, refetch: refazerGerencio } = useEspacosOndeGerencio();
+  const podeGerirPessoas =
+    semSessao || (empresaDoUsuario !== null && (espacosGerencio?.includes(empresaDoUsuario.id) ?? false));
+
+  // A RPC acima só importa quando HÁ uma empresa resolvida para perguntar
+  // "posso gerir pessoas AQUI" — em qualquer outro ramo (sem sessão, erro,
+  // sem empresa) a nav já está suprimida ou é a de preview, por outro motivo.
+  const aindaResolvendoNav = empresaDoUsuario !== null && carregandoGerencio;
+
   useEffect(() => {
     if (semSessao || carregandoEspacos || erroSemDadoBom || empresaDoUsuario === null) return;
     if (espacoId !== empresaDoUsuario.id) setEspacoId(empresaDoUsuario.id);
@@ -310,10 +359,15 @@ export function AppShellEmpresa() {
   // pedir nada de novo. `EstadoEmpresaPorCriar` deixa de ser o caminho normal e
   // vira a REDE — para quem se cadastrou antes desta mudança, para metadado
   // incompleto, e para RPC que recusou.
-  const { estado: estadoCadastro, erro: erroCadastro } = useCadastroPendente(
-    empresaPorCriar === true,
-    () => void refazerEspacos(),
-  );
+  // `refazerGerencio` junto (Task 10): a empresa que acaba de nascer aqui faz
+  // do criador o DONO dela, e `espacos_onde_posso` só reflete isso na
+  // PRÓXIMA chamada — sem refazer, a resposta velha (`[]`, de antes de haver
+  // qualquer espaço) ficaria em cache e a nav nasceria sem "Hierarquia" para
+  // quem acabou de criar a própria empresa.
+  const { estado: estadoCadastro, erro: erroCadastro } = useCadastroPendente(empresaPorCriar === true, () => {
+    void refazerEspacos();
+    void refazerGerencio();
+  });
 
   // ── A cerimônia de primeiro acesso ────────────────────────────────────────
   //
@@ -336,6 +390,37 @@ export function AppShellEmpresa() {
     limparPrimeiraPessoa();
     setMostrarPrimeiraPessoa(false);
   }
+
+  // ── Paleta de comandos (Task 11) ──────────────────────────────────────────
+  //
+  // "App funcionando" é o MESMO booleano que decide se `TopbarEmpresa` entra
+  // no ramo de baixo (`espacoId === empresaDoUsuario.id`, com os três outros
+  // ramos de erro/carregando/sem-empresa já descartados) — a paleta só faz
+  // sentido onde a busca ("aoBuscar" da topbar) e a navegação lateral também
+  // existem. Sem este gate, `Ctrl+K` numa tela de "sem empresa" abriria uma
+  // paleta que navega para abas que a pessoa nem enxerga na lateral.
+  const appFuncionando =
+    !semSessao && !carregandoEspacos && !erroSemDadoBom && empresaDoUsuario !== null && espacoId === empresaDoUsuario.id;
+  const [paletaAberta, setPaletaAberta] = useState(false);
+
+  useEffect(() => {
+    if (!appFuncionando) return;
+
+    function aoTeclar(evento: KeyboardEvent) {
+      const noCampoDeTexto =
+        evento.target instanceof HTMLElement &&
+        ['INPUT', 'TEXTAREA'].includes(evento.target.tagName);
+      const atalhoCtrlK = (evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === 'k';
+      const atalhoBarra = evento.key === '/' && !noCampoDeTexto;
+      if (atalhoCtrlK || atalhoBarra) {
+        evento.preventDefault();
+        setPaletaAberta(true);
+      }
+    }
+
+    document.addEventListener('keydown', aoTeclar);
+    return () => document.removeEventListener('keydown', aoTeclar);
+  }, [appFuncionando]);
 
   const conteudo = semSessao ? (
     <Outlet />
@@ -375,6 +460,16 @@ export function AppShellEmpresa() {
         }}
         aoFechar={fecharPrimeiraPessoa}
       />
+      {/* A topbar (Task 2) só entra aqui — o único ramo em que o app está de
+          fato "funcionando" (espaço de empresa já resolvido). Os outros ramos
+          (carregando, erro, sem empresa) são estados que este projeto trata
+          como tela própria, sem casca ao redor (ver `EstadoDaSecao` acima).
+          Padding próprio (não da topbar): as páginas (`PainelPage` etc.) já
+          têm `p-6 lg:p-8` no wrapper delas — aqui só o horizontal + topo. */}
+      <div className="px-6 pt-6 lg:px-8 lg:pt-8">
+        <TopbarEmpresa nomeEmpresa={empresaDoUsuario.nome} aoBuscar={() => setPaletaAberta(true)} />
+      </div>
+      <PaletaComandos aberta={paletaAberta} aoFechar={() => setPaletaAberta(false)} />
       <Outlet />
     </>
   ) : null; // efeito acima ainda vai corrigir `espacoId` — mais um render chega no ramo de cima.
@@ -384,20 +479,33 @@ export function AppShellEmpresa() {
   // lê como o app inteiro quebrado, não como problema de conta. Suprimida
   // só aí; durante o carregamento breve ela continua (evita flicker no
   // caminho feliz, que é o caso comum).
-  const semNavegacao = !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null);
+  //
+  // `aindaResolvendoNav` (Task 10) entra na MESMA decisão pelo motivo oposto
+  // de M3: aqui o app ESTÁ funcionando, só falta saber se o item "Hierarquia"
+  // entra. Mostrar a nav antes disso resolver criaria a pior versão do
+  // flicker que M3 evita — os itens da nav MUDANDO DE QUANTIDADE debaixo do
+  // cursor (6 → 7) — em vez de só o mount atrasar um instante. Por isso a nav
+  // fica de fora até a RPC responder, e nasce no tamanho final de uma vez.
+  const semNavegacao =
+    !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null || aindaResolvendoNav);
 
   return (
-    <div className="flex min-h-svh flex-col lg:flex-row">
+    // `ProvedorMesAtivo` (Task 2) envolve a casca inteira — é o `TopbarEmpresa`
+    // dentro do `<main>`, mais abaixo, quem lê `useMesAtivo()`.
+    <ProvedorMesAtivo>
+    {/* `tema-empresa`: identidade visual nova em teste (24/08), escopada aqui
+        de propósito — ver `index.css` — para não mudar 1px do app Pessoal. */}
+    <div className="tema-empresa flex min-h-svh flex-col lg:flex-row">
       {!semNavegacao && (
         <nav
           data-nav-empresa
           aria-label="Navegação principal"
-          className="flex shrink-0 gap-1 overflow-x-auto bg-[#151230] p-2 text-[#cfd2e6] lg:w-[196px] lg:flex-col lg:overflow-visible lg:p-4"
+          className="flex shrink-0 items-center gap-1 overflow-x-auto bg-surface-strong p-2 text-text-secondary lg:w-[196px] lg:flex-col lg:items-stretch lg:overflow-visible lg:p-4"
         >
-          <div className="hidden px-2 pb-4 text-[15px] font-extrabold tracking-[0.13em] text-white lg:block">
+          <div className="hidden px-2 pb-4 text-[15px] font-extrabold tracking-[0.13em] text-text-primary lg:block">
             VOLT
           </div>
-          {ITENS.map(({ para, rotulo, Icone }) => (
+          {itensParaNav(podeGerirPessoas).map(({ para, rotulo, Icone }) => (
             <NavLink
               key={para}
               to={para}
@@ -410,13 +518,12 @@ export function AppShellEmpresa() {
               className={({ isActive }) =>
                 [
                   'flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-[13px]',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a79cff]',
-                  // A régua vertical roxa do mockup (`.hq-nav.on` em aba-hierarquia.html):
-                  // `box-shadow: inset 3px 0 0 #a79cff`. É o único lugar onde o
-                  // violeta do Volt aparece nesta casca — não é decoração opcional.
+                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                  // A régua vertical de destaque: `box-shadow: inset 3px 0 0 var(--color-accent)`.
+                  // Não é decoração opcional — é o único traço de cor de marca nesta casca.
                   isActive
-                    ? 'bg-[#a79cff]/16 font-semibold text-white shadow-[inset_3px_0_0_#a79cff]'
-                    : 'hover:bg-white/5',
+                    ? 'bg-accent-soft font-semibold text-text-primary shadow-[inset_3px_0_0_var(--color-accent)]'
+                    : 'hover:bg-surface-hover',
                 ].join(' ')
               }
             >
@@ -424,6 +531,9 @@ export function AppShellEmpresa() {
               {rotulo}
             </NavLink>
           ))}
+          <div className="lg:mt-auto lg:pt-2">
+            <ToggleTemaEmpresa className="ml-1 lg:ml-0" />
+          </div>
         </nav>
       )}
       <main className="min-w-0 flex-1 bg-canvas">
@@ -437,5 +547,6 @@ export function AppShellEmpresa() {
         <Suspense fallback={<RouteFallback />}>{conteudo}</Suspense>
       </main>
     </div>
+    </ProvedorMesAtivo>
   );
 }

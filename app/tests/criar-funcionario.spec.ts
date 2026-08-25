@@ -915,3 +915,31 @@ test('tripwire: o veredito do verbo por espaço usa vereditoDoVerbo(espacosComVe
       'não confere o espaço (ex.: espacosComVerbo.length > 0), vazando o verbo entre empresas',
   ).toContain('vereditoDoVerbo(espacosComVerbo, espacoId)');
 });
+
+// ── Tripwire do achado de produção 24/08 (Task 1, Fase Empresa 4) ──────────
+//
+// Mesmo limite honesto dos anteriores: lê o index.ts como texto, não executa
+// a function.
+
+test("tripwire: o UPDATE de perfis grava tipo_conta: 'trabalho' -- sem isso o funcionário nasce 'pessoal' (achado 24/08)", () => {
+  // Medido ao vivo em produção em 24/08, com o funcionário QA: a function
+  // gravava tipo_conta:'trabalho' só em app_metadata, canal que NINGUÉM lê --
+  // handle_new_user() lê raw_user_meta_data e aplica o default 'pessoal'. O
+  // UPDATE de perfis é o único lugar que grava a COLUNA de verdade; sem
+  // tipo_conta aqui, todo funcionário provisionado nascia 'pessoal' e a porta
+  // da empresa o expulsava ("esta conta é pessoal").
+  const caminho = join(raizDoRepo(), 'supabase', 'functions', 'criar-funcionario', 'index.ts');
+  const codigo = readFileSync(caminho, 'utf8');
+
+  const ondeUpdate = codigo.indexOf(".from('perfis')");
+  expect(ondeUpdate, "o UPDATE de perfis sumiu do index.ts").toBeGreaterThan(-1);
+
+  // Sem os comentários: apagar o código e deixar a prosa que o explica NÃO
+  // pode passar (mesmo cuidado do tripwire de setor_id/cargo_id acima).
+  const trecho = codigo.slice(ondeUpdate, ondeUpdate + 900).replace(/^\s*\/\/.*$/gm, '');
+  expect(
+    trecho,
+    "o UPDATE de perfis não grava tipo_conta: 'trabalho' -- sem isso o funcionário nasce " +
+      "'pessoal' (default do trigger handle_new_user) e é expulso da porta da empresa",
+  ).toContain("tipo_conta: 'trabalho'");
+});

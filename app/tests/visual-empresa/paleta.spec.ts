@@ -1,0 +1,160 @@
+/**
+ * Task 11 — Paleta de comandos Ctrl+K: abre pelo botão da topbar e por
+ * `Ctrl+K`, navega por teclado até uma ação de navegação, busca lançamentos
+ * pelo nome, Esc fecha, e `?novo=1` (o contrato que "Novo lançamento" usa)
+ * foca o primeiro campo da linha rápida em `LancamentosPage` — Task 2 tirou
+ * o `AddGastoDialog` do caminho de criação (virou `LinhaRapidaLancamento`),
+ * então o contrato de `?novo=1` mudou de "abrir diálogo" para "focar campo";
+ * `PaletaComandos.tsx` continua só navegando, sem saber de nenhum dos dois.
+ *
+ * Rota REAL (não `__preview`), mesmo padrão de
+ * `empresa-shell-item-ativo.spec.ts`: `TopbarEmpresa` (dona do botão
+ * "Buscar ou comandar…") só monta no ramo "app funcionando" de
+ * `AppShellEmpresa`, que exige sessão + `perfis` + um espaço de empresa de
+ * verdade — as rotas `__preview/*` (sem sessão) ficam em `semSessao` e nunca
+ * chegam lá.
+ *
+ * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real.
+ */
+import { expect, test } from 'playwright/test';
+import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+
+const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
+
+const CATEGORIA = {
+  id: 'cat-aluguel',
+  nome: 'Aluguel',
+  icone: 'house',
+  cor: '#6d5efc',
+  tipo: 'despesa',
+  arquivada: false,
+  espaco_id: 'empresa-paleta',
+  criado_em: '',
+  atualizado_em: '',
+};
+
+const CONTA = {
+  id: 'c1',
+  nome: 'Banco Empresa',
+  tipo: 'banco',
+  instituicao: null,
+  cor: null,
+  icone: null,
+  saldo_inicial: 0,
+  incluir_no_saldo_geral: true,
+  arquivada: false,
+  espaco_id: 'empresa-paleta',
+  criado_em: '',
+  atualizado_em: '',
+};
+
+const LANCAMENTO = {
+  id: 't1',
+  tipo: 'saida',
+  efetivada: true,
+  valor: 90,
+  descricao: 'Aluguel do escritório',
+  data: '2026-08-10',
+  categoria_id: CATEGORIA.id,
+  conta_id: CONTA.id,
+  espaco_id: 'empresa-paleta',
+  setor_id: null,
+  origem: 'manual',
+  origem_metadata: null,
+  boleto_url: null,
+  criado_por: null,
+  criado_em: '',
+  atualizado_em: '',
+};
+
+async function mockarSessaoDeEmpresa(page: import('playwright/test').Page) {
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: 'empresa-paleta', nome: 'Empresa Paleta', pessoal: false }]);
+  await injetarSessaoFake(page, 'usuario-teste');
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await interceptarRest(page, 'categorias', [CATEGORIA]);
+  await interceptarRest(page, 'contas', [CONTA]);
+  await interceptarRest(page, 'orcamentos', []);
+  await interceptarRest(page, 'transacoes', [LANCAMENTO]);
+}
+
+test.beforeEach(async ({ page }) => {
+  await mockarSessaoDeEmpresa(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+});
+
+test('abre pelo botão da topbar, busca um lançamento pelo nome com valor assinado, navega por teclado e Enter chega na aba', async ({
+  page,
+}) => {
+  await page.goto('/empresa/lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible(); // âncora positiva
+
+  await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
+  const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
+  await expect(paleta).toBeVisible();
+  await expect(paleta.getByPlaceholder('Digite um comando ou busque um lançamento…')).toBeFocused();
+
+  // Busca: filtra por descrição, valor assinado (saída = "−").
+  await paleta.getByPlaceholder('Digite um comando ou busque um lançamento…').fill('Aluguel');
+  await expect(paleta.getByRole('option', { name: /Aluguel do escritório/ })).toBeVisible();
+  await expect(paleta.getByRole('option', { name: /Aluguel do escritório/ })).toContainText('− R$ 90,00');
+  // As ações fixas continuam presentes quando o texto bate (nenhuma ação chamada "Aluguel", então some).
+  await expect(paleta.getByRole('option', { name: 'Ir para DRE' })).toHaveCount(0);
+
+  // Limpa a busca — volta a ver as ações fixas, na ordem do brief.
+  await paleta.getByPlaceholder('Digite um comando ou busque um lançamento…').fill('');
+  await expect(paleta.getByRole('option', { name: 'Ir para Painel' })).toBeVisible();
+  await expect(paleta.getByRole('option', { name: 'Novo lançamento' })).toBeVisible();
+  await expect(paleta.getByRole('option', { name: 'Alternar tema' })).toBeVisible();
+
+  // Navegação por teclado: Painel(0) → Lançamentos(1) → Pendências(2) → DRE(3).
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown');
+  await expect(paleta.getByRole('option', { name: 'Ir para DRE' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+
+  await expect(paleta).toHaveCount(0); // seleção fecha a paleta
+  await expect(page).toHaveURL(/\/empresa\/dre$/);
+});
+
+test('Ctrl+K abre a paleta e Esc fecha, devolvendo o foco ao botão de busca', async ({ page }) => {
+  await page.goto('/empresa/lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  const botaoBusca = page.getByRole('button', { name: /Buscar ou comandar/ });
+  await botaoBusca.focus();
+  await page.keyboard.press('Control+k');
+
+  const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
+  await expect(paleta).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(paleta).toHaveCount(0);
+  await expect(botaoBusca).toBeFocused();
+});
+
+test('clique no backdrop fecha a paleta', async ({ page }) => {
+  await page.goto('/empresa/lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
+  const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
+  await expect(paleta).toBeVisible();
+
+  await page.getByRole('button', { name: 'Fechar paleta de comandos' }).click({ position: { x: 5, y: 5 } });
+  await expect(paleta).toHaveCount(0);
+});
+
+test('?novo=1 foca o primeiro campo da linha rápida em Lançamentos e limpa o parâmetro da URL', async ({
+  page,
+}) => {
+  await page.goto('/empresa/lancamentos?novo=1');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  const linha = page.locator('[data-linha-rapida-lancamento]');
+  await expect(linha.getByLabel('Descrição')).toBeFocused();
+  await expect(page).not.toHaveURL(/novo=1/);
+});

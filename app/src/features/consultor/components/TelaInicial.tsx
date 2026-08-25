@@ -1,16 +1,15 @@
 import { Sparkles } from 'lucide-react';
-
-/** Perguntas prontas — tocar num chip envia direto (não dispara nada ao abrir). */
-export const SUGESTOES = [
-  'Como estão minhas finanças este mês?',
-  'Quanto gastei com Alimentação?',
-  'Consigo bater a meta da viagem no prazo?',
-  'Onde posso economizar?',
-] as const;
+import { SUGESTOES, SUGESTOES_EMPRESA } from '../sugestoes';
 
 type TelaInicialProps = {
   onSugestao: (texto: string) => void;
   desabilitado: boolean;
+  /**
+   * `true` no espaço de EMPRESA — troca os chips por `SUGESTOES_EMPRESA`.
+   * Default `false`: preserva o comportamento de sempre no app pessoal (a
+   * imensa maioria dos chamadores — só `/empresa/consultor` passa `true`).
+   */
+  ehEmpresa?: boolean;
 };
 
 /**
@@ -18,7 +17,8 @@ type TelaInicialProps = {
  * nenhuma chamada automática — a primeira só acontece quando o usuário toca um
  * chip ou envia algo (preserva o rate limit do tier grátis).
  */
-export function TelaInicial({ onSugestao, desabilitado }: TelaInicialProps) {
+export function TelaInicial({ onSugestao, desabilitado, ehEmpresa = false }: TelaInicialProps) {
+  const sugestoes = ehEmpresa ? SUGESTOES_EMPRESA : SUGESTOES;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 px-2 py-8 text-center">
       <span
@@ -39,7 +39,7 @@ export function TelaInicial({ onSugestao, desabilitado }: TelaInicialProps) {
       </div>
 
       <ul className="flex w-full max-w-md flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:justify-center">
-        {SUGESTOES.map((sugestao) => (
+        {sugestoes.map((sugestao) => (
           <li key={sugestao} className="sm:w-auto">
             <button
               type="button"

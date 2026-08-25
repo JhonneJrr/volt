@@ -9,12 +9,19 @@ import type { AtualizarTransacao, NovaTransacao, Transacao } from '../../types';
 /**
  * Lista transações com filtros (categoria/período na aba Gastos; conta/tipo na Carteira).
  * O sync em tempo real é registrado uma vez no `AppLayout`, não aqui.
+ *
+ * `opcoes.enabled` (Task 2, Volt Empresa): aditivo — ausente (o padrão de
+ * sempre) mantém `enabled: espacoId !== null`, idêntico a antes desta task.
+ * Existe para `ListaDeLancamentos.tsx` poder DESLIGAR esta busca quando quem
+ * a monta já tem os itens em mãos (`itensPreCarregados`), sem violar a regra
+ * dos Hooks (o hook continua sendo chamado sempre, só a query fica inerte).
  */
-export function useTransacoes(filtro: FiltroTransacoes = {}) {
+export function useTransacoes(filtro: FiltroTransacoes = {}, opcoes: { enabled?: boolean } = {}) {
   const { espacoId } = useEspacoAtivo();
+  const { enabled = true } = opcoes;
   return useQuery({
     queryKey: queryKeys.transacoes.lista(espacoId, filtro),
-    enabled: espacoId !== null,
+    enabled: enabled && espacoId !== null,
     queryFn: () => listarTransacoes(exigirEspaco(espacoId), filtro),
   });
 }

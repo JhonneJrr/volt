@@ -1,0 +1,281 @@
+import type { Categoria, Transacao, UUID } from '../types';
+import type { Setor } from './services/hierarquia';
+
+/**
+ * Uma linha da DRE gerencial (microprocesso `2.3`, apuração da DRE gerencial —
+ * ver `docs/MAPA-DE-PROCESSOS.md`): receita, despesa e saldo de UMA categoria
+ * (ou da linha "sem categoria", quando `categoriaId` é `null`).
+ */
+export interface LinhaDre {
+  categoriaId: string | null;
+  receita: number;
+  despesa: number;
+  saldo: number;
+}
+
+/** Centavos inteiros durante a soma; divide só na saída. Float diverge do numeric do Postgres. */
+function emCentavos(valor: number): number {
+  return Math.round(valor * 100);
+}
+
+/**
+ * Agrega transações por `categoria_id`, separando receita (`entrada`) de
+ * despesa (`saida`) — nunca misturando os dois num único total. Categoria
+ * nula (transação ainda não categorizada) ganha a própria linha, com
+ * `categoriaId: null`, em vez de ser descartada ou somada em outra.
+ *
+ * Função pura, sem `supabase` e sem React: a tela (`DrePage`) só desenha o
+ * que ela devolve.
+ */
+export function agregarPorCategoria(itens: Transacao[]): LinhaDre[] {
+  const mapa = new Map<string | null, { receita: number; despesa: number }>();
+  for (const t of itens) {
+    const atual = mapa.get(t.categoria_id) ?? { receita: 0, despesa: 0 };
+    if (t.tipo === 'entrada') atual.receita += emCentavos(t.valor);
+    else atual.despesa += emCentavos(t.valor);
+    mapa.set(t.categoria_id, atual);
+  }
+  return [...mapa.entries()].map(([categoriaId, v]) => ({
+    categoriaId,
+    receita: v.receita / 100,
+    despesa: v.despesa / 100,
+    saldo: (v.receita - v.despesa) / 100,
+  }));
+}
+
+/**
+ * Nome de exibição de uma categoria — `null` vira "Sem categoria". Usada tanto
+ * pela DRE quanto pelo comparativo Orçado × Realizado (`OrcadoXRealizado`,
+ * Task 9), por isso vive aqui em vez de dentro de uma página só.
+ *
+ * `categoriasPending` é o `isPending` de uma query SEPARADA (`useCategorias`,
+ * não a das transações/orçamentos): sem checá-lo, o `??` do fallback dispara
+ * enquanto a lista ainda está em voo e escreve "Categoria removida" sobre uma
+ * categoria que existe perfeitamente — só ainda não chegou.
+ */
+export function nomeDaCategoria(
+  categoriaId: string | null,
+  categorias: Categoria[] | undefined,
+  categoriasPending: boolean,
+): string {
+  if (categoriaId === null) return 'Sem categoria';
+  if (categoriasPending) return 'Carregando…';
+  return categorias?.find((c) => c.id === categoriaId)?.nome ?? 'Categoria removida';
+}
+
+/**
+ * Nome de exibição de um CENTRO DE CUSTO (migration 0037, microprocesso 2.6)
+ * — mesmo raciocínio de `nomeDaCategoria`, logo acima: `null` é a escolha
+ * DELIBERADA "Sem centro definido", diferente de um setor que sumiu do
+ * cadastro ("Centro removido"). Usada pelo comparativo `OrcadoXRealizado` (a
+ * lista vem de uma query, com `setoresPending`) e pelo `AddOrcamentoDialog`
+ * em edição (a lista já chegou pronta via prop, então `setoresPending` é
+ * sempre `false` ali) — fonte única para não divergir a mesma string literal
+ * ("Centro removido") em dois arquivos.
+ *
+ * ⚠️ Dívida 18 / Task 19: o rótulo NÃO é "Empresa inteira" — quem chama esta
+ * função (`OrcadoXRealizado`) só soma as transações do MESMO `setor_id`
+ * (nulo incluso), nunca o total da empresa. "Empresa inteira" prometia uma
+ * cobertura que a soma não entrega; "Sem centro definido" descreve o que a
+ * coluna realmente é: nenhum centro foi atribuído a esta linha. Mesmo termo
+ * que `AddMetaDialog.tsx` já usava desde a Task 11 — as duas telas falam a
+ * mesma língua agora.
+ */
+export function nomeDoCentro(
+  setorId: UUID | null,
+  setores: Setor[] | undefined,
+  setoresPending: boolean,
+): string {
+  if (setorId === null) return 'Sem centro definido';
+  if (setoresPending) return 'Carregando…';
+  return setores?.find((s) => s.id === setorId)?.nome ?? 'Centro removido';
+}
+
+/**
+ * Uma linha ORÇADO × REALIZADO por CENTRO DE CUSTO, já em CENTAVOS
+ * INTEIROS — ver o `⚠️` grande em `OrcadoXRealizado.tsx` (Task 19, dívida
+ * 18): soma só as transações do MESMO `setor_id` do orçamento (nulo
+ * incluso), nunca o total da empresa.
+ */
+export interface CentroOrcado {
+  setorId: UUID | null;
+  orcadoCent: number;
+  realizadoCent: number;
+}
+
+/**
+ * Agrega ORÇAMENTOS (categoria + centro de custo + mês) contra as transações
+ * do mesmo período, por CENTRO DE CUSTO — a soma que alimenta os blocos
+ * "orçado × realizado" do comparativo (`OrcadoXRealizado`, Task 9/19,
+ * decisão do dono: "a soma não pode mudar", não tocar) e o resumo compacto
+ * do Painel-hub (`OrcadoCompacto`, Task 5).
+ *
+ * Função pura extraída de DENTRO de `OrcadoXRealizado` (Task 5, Onda B) —
+ * MOVE puro: mesmo cálculo linha a linha (`agregarPorCategoria` filtrado
+ * pelo `setor_id` do orçamento, somado em centavos inteiros), só mudou de
+ * endereço. O CRUD/mutação (criar orçamento) continua inteiro dentro do
+ * componente — esta função não sabe nada sobre diálogos nem `mutate`.
+ */
+export function agregarOrcadoPorCentro(
+  orcamentos: ReadonlyArray<{ setor_id: UUID | null; categoria_id: string | null; limite: number }>,
+  itens: Transacao[],
+): CentroOrcado[] {
+  const mapa = new Map<UUID | null, { orcadoCent: number; realizadoCent: number }>();
+  for (const orc of orcamentos) {
+    // Só as transações do MESMO centro de custo do orçamento — sem isto, o
+    // gasto de um setor vazaria para o comparativo de outro.
+    const doCentro = itens.filter((t) => t.setor_id === orc.setor_id);
+    const agregado = agregarPorCategoria(doCentro).find((l) => l.categoriaId === orc.categoria_id);
+    const realizado = agregado?.despesa ?? 0;
+    const atual = mapa.get(orc.setor_id) ?? { orcadoCent: 0, realizadoCent: 0 };
+    atual.orcadoCent += emCentavos(orc.limite);
+    atual.realizadoCent += emCentavos(realizado);
+    mapa.set(orc.setor_id, atual);
+  }
+  return [...mapa.entries()].map(([setorId, v]) => ({ setorId, ...v }));
+}
+
+/** Um ponto do fluxo de caixa mensal — a matéria-prima do `RioFluxo` (Task 6). */
+export interface PontoMensal {
+  /** `YYYY-MM`, chave estável do mês (ordenável como string). */
+  mesRef: string;
+  /** Rótulo curto pt-BR do mês, ex.: "ago" (sem o ponto do `Intl`). */
+  rotulo: string;
+  entradas: number;
+  saidas: number;
+}
+
+/**
+ * Agrega transações num a série de `meses` (padrão 6) pontos MENSAIS,
+ * terminando em `fim` (inclusive), em ordem cronológica — o "rio" de
+ * entradas/saídas do painel da empresa (`RioFluxo`, Task 6).
+ *
+ * Agrupa por `t.data.slice(0, 7)` (o `YYYY-MM` da data, string só-data em fuso
+ * local — nunca `new Date(t.data)`, que "volta" um dia perto da meia-noite).
+ * Um mês sem nenhuma transação continua no array, zerado — nunca ausente, pois
+ * o gráfico depende de 6 pontos fixos para desenhar a grade. Soma em centavos
+ * inteiros, como o resto deste arquivo.
+ */
+export function serieMensal(
+  transacoes: ReadonlyArray<{ data: string; valor: number; tipo: 'entrada' | 'saida' }>,
+  fim: { ano: number; mes: number },
+  meses = 6,
+): PontoMensal[] {
+  const chaves: string[] = [];
+  for (let i = meses - 1; i >= 0; i--) {
+    const d = new Date(fim.ano, fim.mes - 1 - i, 1);
+    chaves.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+
+  const mapa = new Map<string, { entradas: number; saidas: number }>();
+  for (const chave of chaves) mapa.set(chave, { entradas: 0, saidas: 0 });
+
+  for (const t of transacoes) {
+    const atual = mapa.get(t.data.slice(0, 7));
+    if (!atual) continue; // fora da janela dos `meses` -- ignorada, não é erro
+    if (t.tipo === 'entrada') atual.entradas += emCentavos(t.valor);
+    else atual.saidas += emCentavos(t.valor);
+  }
+
+  return chaves.map((chave) => {
+    const v = mapa.get(chave) as { entradas: number; saidas: number };
+    const [ano, mes] = chave.split('-').map(Number) as [number, number];
+    const rotulo = new Intl.DateTimeFormat('pt-BR', { month: 'short' })
+      .format(new Date(ano, mes - 1, 1))
+      .replace('.', '');
+    return { mesRef: chave, rotulo, entradas: v.entradas / 100, saidas: v.saidas / 100 };
+  });
+}
+
+/**
+ * Uma linha de GASTO POR SETOR — o balde `null` é "Sem setor", nunca
+ * descartado (mesma disciplina de `agregarPorCategoria`/`agregarOrcadoPorCentro`
+ * com categoria/centro nulos).
+ */
+export interface GastoSetor {
+  setorId: UUID | null;
+  /** Em reais — soma feita em centavos por dentro, dividida só na saída. */
+  total: number;
+}
+
+/**
+ * Gasto (só SAÍDAS — receita não entra nesta visão) por setor, ordenado do
+ * maior para o menor — a matéria-prima do bloco "por setor" do Painel-hub
+ * (`GastoPorSetor`, microprocesso `1.2`, Onda B Task 6). Função pura, sem
+ * `supabase` e sem React: o RLS já recorta QUAIS transações chegam aqui (o
+ * usuário só vê as do próprio setor, se o cargo dele tiver esse escopo) —
+ * esta função só soma o que recebeu, nunca decide visibilidade.
+ */
+export function gastoPorSetor(
+  itens: ReadonlyArray<Pick<Transacao, 'valor' | 'tipo' | 'setor_id'>>,
+): GastoSetor[] {
+  const mapa = new Map<UUID | null, number>();
+  for (const t of itens) {
+    if (t.tipo !== 'saida') continue;
+    mapa.set(t.setor_id, (mapa.get(t.setor_id) ?? 0) + emCentavos(t.valor));
+  }
+  return [...mapa.entries()]
+    .map(([setorId, totalCent]) => ({ setorId, total: totalCent / 100 }))
+    .sort((a, b) => b.total - a.total);
+}
+
+/** Fim do mês, saldo projetado a partir dos títulos ainda pendentes (Task 7). */
+export interface ProjecaoMes {
+  /** Em reais: `saldoAtual + aReceber − aPagar`. */
+  saldoProjetado: number;
+  /** Em reais: soma dos pendentes `entrada` que contam nesta projeção. */
+  aReceber: number;
+  /** Em reais: soma dos pendentes `saida` que contam nesta projeção. */
+  aPagar: number;
+}
+
+/**
+ * Projeta o saldo até `fimDoMes` somando ao `saldoAtual` (o número do hero de
+ * hoje) os títulos ainda pendentes de meses ANTERIORES ao ativo — Painel-hub,
+ * Task 7, decisão do spec §11.4.
+ *
+ * Regras: ignora `efetivada: true` (já está dentro do `saldoAtual`, contar de
+ * novo duplicaria); ignora pendente com `data > fimDoMes` (fora do mês, não é
+ * caixa deste período); ignora pendente com `data >= dataInicio` (dentro do
+ * mês ativo) — **fix desta rodada**: `saldoAtual` já vem de
+ * `transacoesDoMes`, que busca por `dataInicio..dataFim` SEM filtrar
+ * `efetivada`, então qualquer pendência datada dentro do mês ativo já está
+ * somada no `saldoAtual`; somá-la de novo aqui duplicaria. Só entra pendente
+ * com `data < dataInicio` — dívida/crédito carregado de meses anteriores,
+ * ainda não refletido em `saldoAtual` (mesma noção de "venceu há Xd" que
+ * `AgendaVencimentos` já usa). Soma em centavos inteiros, como o resto deste
+ * arquivo.
+ */
+export function projecaoFimDoMes(
+  pendentes: ReadonlyArray<Pick<Transacao, 'valor' | 'tipo' | 'data' | 'efetivada'>>,
+  saldoAtual: number,
+  dataInicio: string,
+  fimDoMes: string,
+): ProjecaoMes {
+  let aReceberCent = 0;
+  let aPagarCent = 0;
+  for (const p of pendentes) {
+    if (p.efetivada) continue;
+    if (p.data > fimDoMes) continue;
+    if (p.data >= dataInicio) continue;
+    if (p.tipo === 'entrada') aReceberCent += emCentavos(p.valor);
+    else aPagarCent += emCentavos(p.valor);
+  }
+  const saldoProjetadoCent = emCentavos(saldoAtual) + aReceberCent - aPagarCent;
+  return {
+    saldoProjetado: saldoProjetadoCent / 100,
+    aReceber: aReceberCent / 100,
+    aPagar: aPagarCent / 100,
+  };
+}
+
+/** Receita, despesa e saldo totais do conjunto de transações — o cabeçalho da DRE. */
+export function resultado(itens: Transacao[]): { receita: number; despesa: number; saldo: number } {
+  let receita = 0;
+  let despesa = 0;
+  for (const t of itens) {
+    if (t.tipo === 'entrada') receita += emCentavos(t.valor);
+    else despesa += emCentavos(t.valor);
+  }
+  return { receita: receita / 100, despesa: despesa / 100, saldo: (receita - despesa) / 100 };
+}

@@ -90,6 +90,7 @@ function orcamento(categoria_id: string, limite: number): Orcamento {
     categoria_id,
     mes_referencia: '2026-07',
     limite,
+    setor_id: null,
   };
 }
 

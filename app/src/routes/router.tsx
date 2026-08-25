@@ -10,14 +10,21 @@ import { paths, raizDoModo } from './paths';
 import { CompartilharPage } from '../features/compartilhar';
 import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
 import { AppShellEmpresa, CadastroEmpresaPage, LoginEmpresaPage } from '../features/empresa';
-import { ContextoEspacoAtivo } from '../lib/espacoAtivoContexto';
-import { useModo } from '../lib/hooks';
+import { ContextoEspacoAtivo, useEspacoAtivo } from '../lib/espacoAtivoContexto';
+import { useEspacosOndeGerencio, useModo } from '../lib/hooks';
 // Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
 // arquivo: declarar mais uma `lazy()` diretamente neste módulo custaria um
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
-import { HierarquiaPage } from '../features/empresa/lazy';
+import {
+  DrePage,
+  HierarquiaPage,
+  LancamentosPage,
+  OrcamentoPage,
+  PainelPage,
+  PendenciasPage,
+} from '../features/empresa/lazy';
 import App from '../App';
 
 const GastosPage = lazy(() => import('../features/gastos').then((m) => ({ default: m.GastosPage })));
@@ -98,6 +105,36 @@ function LoginPorModo() {
   return modo === 'empresa' ? <LoginEmpresaPage /> : <LoginPage />;
 }
 
+/**
+ * A guarda do deep link `/empresa/pessoas` (Task 10, achado A3) — a metade
+ * "rota" da mesma decisão que `AppShellEmpresa.tsx` aplica na nav: a aba
+ * Hierarquia só existe para quem é dono OU tem `gerir_pessoas`. Sem esta
+ * guarda, tirar o link da nav não impedia NADA — quem soubesse a URL (ou
+ * tivesse a aba salva) continuava chegando à tela por baixo.
+ *
+ * `useEspacosOndeGerencio()` é a MESMA chave de cache que `AppShellEmpresa`
+ * consulta para decidir o item da nav — nunca uma segunda consulta que
+ * pudesse divergir sobre a mesma pessoa/espaço.
+ *
+ * Enquanto a RPC está em voo, esta guarda não decide nada ainda (`null`): a
+ * `HierarquiaPage` só monta DEPOIS que o veredito chegar — nem por um
+ * instante ela dispara a própria rede (`useMembros` etc.) sem a permissão
+ * confirmada. `AppShellEmpresa` seguindo o mesmo padrão para a nav (não
+ * renderiza os 6/7 itens até resolver) é o que evita a aba piscar por cima
+ * disso.
+ */
+function RotaHierarquia() {
+  const { espacoId } = useEspacoAtivo();
+  const { data: espacosGerencio, isLoading } = useEspacosOndeGerencio();
+
+  if (isLoading) return null;
+
+  const podeGerirPessoas = espacoId !== null && (espacosGerencio?.includes(espacoId) ?? false);
+  if (!podeGerirPessoas) return <Navigate to={paths.empresaPainel} replace />;
+
+  return <HierarquiaPage />;
+}
+
 export const router = createBrowserRouter([
   { path: paths.login, element: <LoginPorModo /> },
   // Cadastro público da empresa (Recepção, T9b) — irmã de `/login`, fora do
@@ -175,6 +212,18 @@ export const router = createBrowserRouter([
     ),
     errorElement: <RouteErro />,
   },
+  // Preview de DEV: a MESMA aba Metas, mas como um membro de empresa vê depois
+  // de trocar o espaço ativo (Task 11, microprocesso 1.2) — os campos de
+  // centro de custo/responsável só aparecem aqui, não em `previewMetas`.
+  {
+    path: paths.previewMetasEmpresa,
+    element: (
+      <PreviewShell ehPessoal={false}>
+        <MetasPage />
+      </PreviewShell>
+    ),
+    errorElement: <RouteErro />,
+  },
   // Preview de DEV: aba Investir com dados mock, na casca visual, sem auth/realtime.
   {
     path: paths.previewInvestir,
@@ -195,6 +244,18 @@ export const router = createBrowserRouter([
     ),
     errorElement: <RouteErro />,
   },
+  // Preview de DEV: a MESMA aba Análises, mas como um membro de empresa vê
+  // depois de trocar o espaço ativo (Task 12, microprocesso 2.4) — mesmo
+  // padrão de `previewMetasEmpresa` (Task 11).
+  {
+    path: paths.previewAnalisesEmpresa,
+    element: (
+      <PreviewShell ehPessoal={false}>
+        <AnalisesPage />
+      </PreviewShell>
+    ),
+    errorElement: <RouteErro />,
+  },
   // Preview de DEV: aba Consultor na casca visual, sem auth/realtime. Sem sessão
   // as consultas caem em 401 e a tela fica no estado vazio — que já basta para o
   // Composer (e o ditado por voz) existirem na página.
@@ -210,22 +271,40 @@ export const router = createBrowserRouter([
   // Preview de DEV: casca do Volt Empresa (navegação lateral), sem auth/realtime.
   // Diferente das outras rotas de preview, `AppShellEmpresa` é ela mesma uma rota
   // pai com `<Outlet />` (como o `AppLayout`), não um wrapper que recebe children —
-  // por isso o placeholder entra como rota filha `index`, e não como children prop.
+  // por isso a página entra como rota filha `index`, e não como children prop.
+  //
+  // Task 6: era o placeholder `<div>Painel</div>` — a SÉTIMA `<div>` que o
+  // plano original não nomeava em nenhuma das 13 tasks (achado do controlador,
+  // adendo da T6). Pertence a esta task porque é o preview do Painel — o que
+  // a T6 constrói. Mesmo raciocínio do `ContextoEspacoAtivo.Provider` das
+  // rotas de preview abaixo: `PainelPage` chama `useTransacoes` de verdade
+  // (três vezes — saldo do mês, a pagar, a receber), então sem um ESPAÇO ATIVO
+  // aqui ela ficaria com `espacoId: null` e nunca consultaria nada.
   {
     path: paths.previewEmpresa,
-    element: <AppShellEmpresa />,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
     errorElement: <RouteErro />,
-    children: [{ index: true, element: <div>Painel</div> }],
+    children: [{ index: true, element: <PainelPage /> }],
   },
   // Preview de DEV: tela de Pessoas (Volt Empresa) com dados mock, sem auth/
-  // realtime. Diferente do `previewEmpresa` acima — cujo placeholder `<div>`
-  // não consulta nada —, `HierarquiaPage` (com `PessoasPage` como primeira
-  // aba) chama `useMembros`/`useEspacoAtivo` de verdade, então sem um ESPAÇO
-  // ATIVO aqui ela ficaria com `espacoId: null` (o padrão inerte de
-  // `espacoAtivoContexto.ts`) e nunca chegaria a mostrar o botão de criar
-  // conta. Mesmo raciocínio do `PreviewShell` (ver o arquivo), só que
-  // envolvendo `AppShellEmpresa` em vez do `AppShell` da Maré — por isso não
-  // reaproveita o `PreviewShell` pronto.
+  // realtime. Mesmo raciocínio do `previewEmpresa` acima — `HierarquiaPage`
+  // (com `PessoasPage` como primeira aba) chama `useMembros`/`useEspacoAtivo`
+  // de verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
+  // (o padrão inerte de `espacoAtivoContexto.ts`) e nunca chegaria a mostrar
+  // o botão de criar conta. Mesmo raciocínio do `PreviewShell` (ver o
+  // arquivo), só que envolvendo `AppShellEmpresa` em vez do `AppShell` da
+  // Maré — por isso não reaproveita o `PreviewShell` pronto.
   //
   // Mantida com este NOME (`previewEmpresaPessoas`, não renomeada para
   // "hierarquia") de propósito: `criar-funcionario*.spec.ts` navegam para cá
@@ -274,6 +353,106 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <HierarquiaPage /> }],
   },
+  // Preview de DEV: a aba Lançamentos (Task 7), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `LancamentosPage` chama
+  // `useGastosData` de verdade (via os hooks reais de `lib/hooks`), então sem
+  // um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null` e nunca consultaria
+  // nada.
+  {
+    path: paths.previewEmpresaLancamentos,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <LancamentosPage /> }],
+  },
+  // Preview de DEV: as três rotas ANTIGAS de A pagar/A receber/Conferência
+  // (Task 3/4), agora apenas REDIRECTS. `TitulosPage`/`ConferenciaPage` foram
+  // apagadas na Task 4 — quem serve estes três deep links é `PendenciasPage`,
+  // na sub-aba certa via `?aba=`. Mesmo padrão do redirect da árvore
+  // protegida logo abaixo.
+  { path: paths.previewEmpresaPagar, element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=pagar`} replace /> },
+  {
+    path: paths.previewEmpresaReceber,
+    element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=receber`} replace />,
+  },
+  {
+    path: paths.previewEmpresaConferencia,
+    element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=conferir`} replace />,
+  },
+  // Preview de DEV: a aba Pendências (Task 3), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `PendenciasPage` chama
+  // `useTransacoes`/`useAtualizarTransacao` de verdade (via
+  // `ListaDeLancamentos`), então sem um ESPAÇO ATIVO aqui ela ficaria com
+  // `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaPendencias,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <PendenciasPage /> }],
+  },
+  // Preview de DEV: a aba DRE (Task 5), sem auth/realtime. Mesmo raciocínio
+  // das rotas de preview acima — `DrePage` chama `useTransacoes`/`useCategorias`
+  // de verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
+  // e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaDre,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <DrePage /> }],
+  },
+  // Preview de DEV: a aba Orçamento (Task 14), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `OrcamentoPage` chama
+  // `useTransacoes`/`useCategorias` de verdade, então sem um ESPAÇO ATIVO
+  // aqui ela ficaria com `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaOrcamento,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <OrcamentoPage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -317,13 +496,34 @@ export const router = createBrowserRouter([
       {
         element: <RequerModoEmpresa />,
         children: [
-          { path: paths.empresaPainel, element: <div>Painel</div> },
-          { path: paths.empresaPagar, element: <div>A pagar</div> },
-          { path: paths.empresaReceber, element: <div>A receber</div> },
-          { path: paths.empresaConciliacao, element: <div>Conciliação</div> },
-          { path: paths.empresaDre, element: <div>DRE</div> },
-          { path: paths.empresaConsultor, element: <div>Consultor</div> },
-          { path: paths.empresaPessoas, element: <HierarquiaPage /> },
+          { path: paths.empresaPainel, element: <PainelPage /> },
+          { path: paths.empresaLancamentos, element: <LancamentosPage /> },
+          // As três rotas ANTIGAS (A pagar/A receber/Conferência) viraram
+          // REDIRECTS na Task 4 — `PendenciasPage` (abaixo) é quem serve o
+          // deep link antigo, na sub-aba certa via `?aba=`. `TitulosPage`/
+          // `ConferenciaPage` foram apagadas.
+          { path: paths.empresaPagar, element: <Navigate to={`${paths.empresaPendencias}?aba=pagar`} replace /> },
+          {
+            path: paths.empresaReceber,
+            element: <Navigate to={`${paths.empresaPendencias}?aba=receber`} replace />,
+          },
+          {
+            path: paths.empresaConciliacao,
+            element: <Navigate to={`${paths.empresaPendencias}?aba=conferir`} replace />,
+          },
+          // Pendências (Task 3) — funde as três acima numa tela com sub-abas.
+          { path: paths.empresaPendencias, element: <PendenciasPage /> },
+          { path: paths.empresaDre, element: <DrePage /> },
+          { path: paths.empresaOrcamento, element: <OrcamentoPage /> },
+          // Consultor (Task 18): a MESMA `ConsultorPage` do app pessoal — nenhuma
+          // tela nova. Ela já é ciente de espaço (`useConsultor` chama
+          // `useEspacoAtivo()` e manda `espaco_id` no corpo da chamada à Edge
+          // Function `consultor-ia`, que exige o campo desde a 0024). Cobre os
+          // microprocessos `1.5` (análise de resultado mensal) e `2.5` (forecast
+          // e previsibilidade) do `docs/MAPA-DE-PROCESSOS.md` (Ruling 15) —
+          // substitui o placeholder `EstadoEmConstrucao` que a Task 12 pôs aqui.
+          { path: paths.empresaConsultor, element: <ConsultorPage naCascaDeEmpresa /> },
+          { path: paths.empresaPessoas, element: <RotaHierarquia /> },
         ],
       },
     ],

@@ -25,7 +25,8 @@ import { PessoasPage } from './PessoasPage';
  * recorte do que ela vê). `paths.empresaPessoas` assume esta página (decisão
  * de estrutura do brief da Task 7, achado G1) — a `PessoasPage` que já
  * existia vira a PRIMEIRA das três abas, sem rota nova nem item de navegação
- * novo (`AppShellEmpresa.tsx` continua com os mesmos 7 itens).
+ * novo (`AppShellEmpresa.tsx` seguia com os mesmos 7 itens neste ponto — a
+ * fase "vistas e centro de custo" trouxe o 8º, "Lançamentos", depois).
  *
  * ── A HIERARQUIA É RECORTADA POR QUEM OLHA (brief da Task 7, seção 8) ──────
  * O dono vê a empresa inteira, nas três abas. QUALQUER membro ativo chega a
@@ -48,6 +49,22 @@ import { PessoasPage } from './PessoasPage';
  * `cargo_id`/`setor_id` vêm da leitura direta de `espaco_membros`, que não
  * tem PII nenhuma e por isso não precisa da mesma proteção.
  */
+
+/**
+ * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
+ * `PainelPage.tsx`/`DrePage.tsx`/`PendenciasPage.tsx` já usam, reaproveitado
+ * aqui para o cabeçalho principal desta aba (Task 12).
+ */
+function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
+  return (
+    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
+      <span className="text-accent-strong">{codigo}</span>
+      <span>{texto}</span>
+      <span aria-hidden className="h-px flex-1 bg-border-glass" />
+    </div>
+  );
+}
+
 export function HierarquiaPage() {
   const { espacoId, usuarioId } = useEspacoAtivo();
   const [aba, setAba] = useState<AbaId>('pessoas');
@@ -68,6 +85,9 @@ export function HierarquiaPage() {
             Setores, cargos e quem tem conta — o cadastro que define o que cada pessoa vê e pode fazer.
           </p>
         </div>
+
+        <Eyebrow codigo="3.1" texto="matriz de alçadas" />
+
         <BarraDeAbas ativa={aba} aoTrocar={setAba} />
       </div>
 

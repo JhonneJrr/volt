@@ -1,14 +1,19 @@
 # Roadmap — Modo Empresa do Volt
 
 > **Este é o documento que governa a trilha de empresa.** Estado, ordem de
-> trabalho e as regras de como trabalhar. Reescrito em **2026-08-21** a pedido
-> do dono, depois de um dia em que vários erros meus custaram tempo dele.
+> trabalho e as regras de como trabalhar. Reescrito em **2026-08-24** a pedido
+> do dono, num frame novo.
 >
 > `RETOMAR-AQUI.md` na raiz é só o ponteiro para cá. `ROADMAP.md` da raiz cobre
 > o projeto inteiro; esta trilha mora aqui.
 >
-> **Meta: app funcional até 25/08/2026.** Prioridade, palavras do dono:
-> *"hierarquia e o login"*. **O login fechou.** Falta a hierarquia.
+> **Virada de frame — 24/08, palavras do dono:** a vistoria de design D13 e o
+> roteiro de demo (`docs/ROTEIRO-DEMO-2508.md`) foram **arquivados** —
+> *"ainda estão com o pensamento de que estamos fazendo uma DEMO para
+> apresentação; precisamos corrigir isso ou o app não vai evoluir"*. **Não há
+> mais data de demo organizando o roadmap.** O produto evolui como produto.
+> Tudo que era "para a demo de 25/08" morreu ou virou item de produto — ver
+> PARTE 2 e PARTE 6.
 
 ---
 
@@ -22,10 +27,13 @@ módulo do ERP e caso de teste*.
 **Instrução do dono (22/08): usar no desenvolvimento das abas e em todo o
 resto do projeto.** Antes de construir qualquer aba, leia a linha dela na
 tabela do mapa — ela dá o vocabulário do cliente e a "saída principal" que a
-tela precisa entregar. Cite a numeração no docblock e no nome do teste.
+tela precisa entregar. Cite a numeração no docblock e no nome do teste — a
+Fase 4 já faz isso nos eyebrows dos blocos novos do Painel (`2.3 · resultado
+do mês`, `1.2 · por setor`).
 
-A fase 2B que acabou não foi desvio: `3.1` matriz de alçadas, `3.5` controle de
-acessos e `14.2` cadastro e cargo são exatamente o que ela entregou.
+A fase 2B que fechou em 22/08 não foi desvio: `3.1` matriz de alçadas, `3.5`
+controle de acessos e `14.2` cadastro e cargo são exatamente o que ela
+entregou.
 
 ---
 
@@ -65,7 +73,7 @@ import não usado. Nenhum teste teria pego.)*
 | Antes de dizer "está pronto" | `superpowers:verification-before-completion` |
 
 Os scripts do SDD ficam **na skill**, não no repositório:
-`~/.claude/plugins/cache/claude-plugins-official/superpowers/6.2.0/skills/subagent-driven-development/scripts/`
+`~/.claude/plugins/cache/claude-plugins-official/superpowers/6.3.0/skills/subagent-driven-development/scripts/`
 — `sdd-workspace`, `task-brief`, `review-package`.
 
 *(Erro de 21/08: procurei no repo, não achei, e chamei de defeito do projeto. E
@@ -153,141 +161,210 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
-Medido em **2026-08-21**. HEAD `8bc2bfb` em `origin/master`, no ar.
+## Fase Empresa 4 — de demo a produto, fechada em 24/08
 
-## Portão no commit publicado
+As 11 tasks do plano `.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`
+fecharam pelo portão completo em série (Task 11). Entregou: fix do bug A1
+(`tipo_conta` em `criar-funcionario`, **deployado em produção**), planilha
+viva (linha rápida + edição inline em Lançamentos, modal de edição morto na
+porta empresa), anexo de nota fiscal (clipe + drawer — degradado, SQL do
+Storage é gate do dono ainda pendente), Painel virou hub (mini-DRE, orçado x
+realizado compacto, Gasto por setor com vazio honesto, forecast aritmético),
+setor visível (chip nas listas, avatar com setor·cargo, Perfil simples), nav
+por permissão (Hierarquia só para dono/`gerir_pessoas`), e subtítulo de papel
+em cada aba.
 
-| Suíte | |
-|---|---|
-| `unit` | **478 passed** |
-| `visual-empresa` | **67 passed** |
-| `visual` | **156 testes** no total (`--list`); a corrida publicada deu 153 passed / 2 skipped / 1 falha de carga |
-| lint | 37 warnings (baseline), 0 erro, **0 `jsx-a11y`** |
+**Revisão final whole-branch (Opus, 18 commits, 893c3f2..506acb8) achou 4
+Important em costuras entre tasks** — nenhuma revisão de task individual
+poderia ver, porque cada um cruza duas tasks diferentes: (1) o ponto
+projetado do `RioFluxo` usava só o carry-over pós-fix da Task 7, contradizendo
+o número do hero ao lado; (2) editar categoria pra "Sem categoria" mandava
+`categoria_id: ''` em vez de `null` — Postgres rejeitava (22P02), o rollback
+otimista escondia o erro do usuário; (3) trocar o tipo inline não limpava a
+categoria, arquivando receita sob categoria de despesa; (4) `useMeuVinculo()`
+não tinha ramo `isError`, podia fabricar vínculo parcial durante falha de
+rede (mesma classe do bug do Mini-DRE que a Task 5 já tinha pego). **Os 4
+foram corrigidos numa rodada única + re-revisão, tudo ADDRESSED, 0 quebra
+nova** — commit de fecho real: `e56d7af`.
 
-**Flakiness sob carga.** `app/playwright.config.ts:20-22` documenta só o
-`mare.spec.ts`. A lista completa medida está em
-`docs/superpowers/rel-fixwave.md:196-202`: `mare.spec.ts` (`:279` e `:305`),
-`fluxo-visual.spec.ts:159` e `ditado-voz.spec.ts:80`. Uma auditoria de 21/08
-viu também **`nota-fiscal.spec.ts:188`** falhar sob carga — ele mede intervalos
-de ~127/255/261 ms entre cliques, mesma família — **ainda não reconfirmado
-isolado**. Re-rode com `--workers=1` antes de reportar qualquer uma como falha.
+**Números finais medidos (pós fix wave, reconferidos de forma independente em
+25/08):** `lint` 0 erro (warnings pré-existentes, zero `jsx-a11y`) · `build`
+limpo · `unit` **601 passed** · `visual-empresa` **128 passed** · `visual`
+(`--workers=1`, isolado) **210 passed · 2 skipped · 0 failed**.
+`empresa-shell-item-ativo.spec.ts:65` (régua de acento, `box-shadow`) flakou
+uma vez na corrida sob paralelismo padrão e passou 2/2 isolado — mesma
+família de flake por timing já catalogada, não regressão. Branch
+`worktree-empresa-2a` — **ainda não mesclada em `master`**.
 
-⚠️ Esta citação já esteve errada: ao parametrizar as portas em 21/08 eu inseri
-um bloco no topo do `playwright.config.ts` e empurrei o comentário de 5-7 para
-20-22, sem atualizar a referência. **Citação de arquivo:linha envelhece — confira
-antes de confiar.**
+**O único gate do dono que segue pendente:** o SQL do bucket `notas` +
+policies de `storage.objects` (Task 4) — o dono estava ausente quando a task
+chegou nele, e infraestrutura irreversível de produção não é coberta por
+autorização genérica de ausência. O SQL exato está **nesta PARTE 7,
+verbatim** (o workspace da fase, `.superpowers/sdd/...`, foi apagado no fecho
+— este arquivo é a única cópia que sobra). O outro gate da fase — deploy de
+`criar-funcionario` (Task 1) — **foi autorizado e feito** em 24/08.
+
+## Fase Empresa 3 — identidade e completude, fechada em 24/08
+
+As 12 tasks do plano `.superpowers/sdd/2026-08-24-empresa3-identidade-e-completude/`
+fecharam pelo portão completo em série. Entregou: tokens v4 do protótipo,
+contexto de mês + topbar + menu do avatar, **Pendências absorve A pagar/A
+receber/Conferência** (a navegação caiu de 9 para **7 abas**), Painel virou
+dashboard (rio de fluxo, agenda de vencimentos, fita de caixa, card do
+Consultor), cascata na DRE, barras-bala no Orçamento, editar lançamento passou
+a trocar tipo e pendência (ordem do dono de 24/08), e a paleta de comandos
+Ctrl+K.
+
+**As 7 abas do Volt Empresa, hoje:** Painel · Lançamentos · Pendências · DRE ·
+Orçamento · Consultor · Hierarquia.
+
+**Números finais medidos:** `unit` **582 passed** · `visual-empresa` **89
+passed** · `visual` **210 passed · 2 skipped · 0 failed** · `lint` 0 erro/**37
+warnings** (baseline pré-existente, não regressão) · `build` limpo. HEAD
+`893c3f2`, docs até `cb40e73`, branch `worktree-empresa-2a` — **ainda não
+mesclada em `master`**.
+
+## Auditoria com conta QA (24/08) — o que foi medido antes de desenhar a Fase 4
+
+Feita com a conta QA dona (`volt.teste.empresa.qa@gmail.com`, espaço
+`2cf2bc68-eb4c-4e60-93cd-6dad889486c0`, 40 transações reais) e um funcionário
+provisionado pela Edge Function real (`volt.teste.func.qa@gmail.com`, setor
+Comercial, cargo Analista Financeiro, escopo `setor`). As duas contas
+continuam disponíveis para verificação manual — credenciais na memória do
+assistente (`project-volt-empresa-conta-teste`), **nunca neste arquivo**.
+
+- **A1 · BUG CRÍTICO, reproduzido em produção.** `criar-funcionario/index.ts:339`
+  grava `tipo_conta: 'trabalho'` só em `app_metadata` — canal que
+  `handle_new_user()` não lê (ele lê `raw_user_meta_data`). O UPDATE de
+  `perfis` (`:370`) não inclui `tipo_conta`. Todo funcionário provisionado
+  nasce `'pessoal'` e é expulso da porta de empresa. Produção tem **zero**
+  funcionários provisionados; o único caso real (o QA) foi corrigido à mão.
+  Fix: Fase 4 Onda 0 — PARTE 3.
+- **A2 · O motor de setor FUNCIONA; a camada visível dele não existe.**
+  Provado ao vivo: o backfill da 0034 carimbou as transações antigas com o
+  primeiro setor; o gatilho carimbou o lançamento do funcionário com o setor
+  dele (Comercial) sem a UI ter campo de setor; a RLS recortou a visão dele
+  para exatamente 1 transação. Mas o Painel do funcionário aparecia
+  "completamente vazio" sem uma palavra de explicação — **até o dono, que
+  sabe do recorte, achou que era bug**. Fix: Fase 4 Ondas B/C — PARTE 3.
+- **A3.** Funcionário comum via a aba Hierarquia (nav estática, 7 abas para
+  todo mundo). Decisão do dono: esconder a aba — PARTE 4, decisão g.
 
 ## Produção
 
 | | |
 |---|---|
-| Migrations | **0001 → 0034** aplicadas (a **0034**, rede do primeiro setor, entrou em 22/08 16:56). A **0035** está escrita e provada, **não aplicada** |
-| Usuários | 11 · **10 membros, todos `dono`** |
-| Espaços | 9 pessoais + **1 empresa** |
-| Perfis | 9 `pessoal` + 2 `trabalho` |
-| Cargos e setores criados | **0** — o motor existe, sem tela ainda |
-| Domínios | `gastoss-pi.vercel.app` (pessoal) · `volt-empresa.vercel.app` (empresa) |
+| Migrations | **0001 → 0038** aplicadas (medido em 25/08 direto no catálogo — colunas, FKs compostas, UNIQUE e as 8 policies de `orcamentos`/`metas` batem verbatim com 0037/0038). **Os arquivos 0037/0038 nunca foram commitados em `master`** — só existem em `worktree-empresa-2a`; a aplicação em produção foi feita fora de banda, sem registro, provavelmente ainda na Fase Empresa 2B (o cabeçalho das duas migrations já dizia "Fase Empresa 2B, Onda 2"). Este documento dizia "não aplicadas" — estava desatualizado, não remedido na reescrita de 24/08. |
+| Storage | Bucket `notas` + as 3 policies (`notas_insert/select/delete`) **aplicados em produção em 25/08** — gate da Fase 4 Onda A fechado |
 | Edge Functions | 6 ACTIVE, `verify_jwt: true` |
+| Domínios | `gastoss-pi.vercel.app` (pessoal) · `volt-empresa.vercel.app` (empresa) |
+| Espaço de teste (QA) | 1 empresa, setor Comercial e cargo Analista Financeiro criados, 40 transações |
 
-## Entregue e no ar
-
-- **Duas portas por hostname.** Conta pessoal expulsa da porta de empresa agora
-  **lê o porquê** — era um formulário mudo, e foi o Crítico da revisão.
-- **Recepção**: login e cadastro em dois passos, com o fluxo do CNPJ inteiro.
-- **Cadastro sem redigitação**: os 5 campos viajam no `user_metadata` e a empresa
-  nasce sozinha no primeiro login.
-- **"A primeira pessoa"**: a cerimônia do admin master, uma vez na vida da conta.
-- **Provisionar funcionário** com senha na tela e zero e-mail.
-- **Task 4**: camada `lib`, os 7 verbos, com teste de **ponto de aplicação**.
-- **Task 5**: funcionário com setor e cargo — ⚠️ **no ar SEM revisão**.
+⚠️ **Regra 1.7 desta PARTE 1: remedir antes de agir.** A contagem geral de
+usuários/espaços/perfis de produção (fora do espaço QA acima) não foi
+reconferida nesta reescrita — não presuma os números do fecho da fase 3 sem
+medir de novo no momento de usar.
 
 ---
 
-# PARTE 3 — A ORDEM DE TRABALHO
+# PARTE 3 — A ORDEM DE TRABALHO AGORA
 
-## 1. Revisar a Task 5 — É A PRÓXIMA COISA
+## 1. Fase Empresa 4 — De demo a produto — FECHADA em 25/08
 
-Commitada e **em produção sem revisão** (parei o workflow no meio para o dono
-limpar o contexto). Range: **`8e5fb24..9b4f05e`**.
+Plano: `docs/superpowers/plans/2026-08-24-empresa4-de-demo-a-produto.md` (11
+tasks, 4 ondas). Spec: `docs/superpowers/specs/2026-08-24-volt-empresa-produto-fase4-design.md`
+— em conflito, o spec vence. As 11 tasks passaram pelo portão completo em
+série (Task 11), e a revisão final whole-branch (Opus) + 1 rodada de fix +
+re-revisão fecharam os 4 achados de costura — números e achados em PARTE 2.
+Workspace da fase (`.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`)
+apagado no fecho — o histórico do git é o registro que fica.
 
-Entrar por `superpowers:subagent-driven-development`. Revisor em **Opus**: a
-`criar-funcionario` roda sob `service_role` e a mudança mexe em **autorização**
-(passou a aceitar dono **ou** `gerir_pessoas`).
+| Onda | Tasks | Entrega |
+|---|---|---|
+| **0 — conserto crítico** | 1 | Fix do A1 (`tipo_conta` no UPDATE de perfis). Deploy **feito** (gate do dono, autorizado) |
+| **A — planilha viva** | 2–4 | Linha rápida de lançamento (cria sem modal) · edição inline (o modal de edição morre na porta empresa) · anexo de NF (clipe + drawer, degradado). SQL de bucket/policies do Storage segue **gate do dono, pendente** |
+| **B — painel-hub** | 5–7 | Mini-DRE · orçado x realizado compacto · visão por setor + vazio que explica o recorte (conserto do A2) · forecast aritmético |
+| **C — setor visível, nav por permissão, fecho** | 8–11 | Chip de setor nas listas · avatar com contexto + Perfil simples · Hierarquia só para dono/`gerir_pessoas` (conserto do A3) · subtítulos de papel + portão completo + fecho da fase |
 
-## 2. Task 7 — a aba Hierarquia
+Nenhuma migration de schema nesta fase; as únicas mudanças fora do frontend
+foram a function `criar-funcionario` (Task 1, **deployada**) e o bucket de
+Storage (Task 4, **ainda não autorizado**).
 
-Seção do plano extraída em
-`.superpowers/sdd/2026-08-20-empresa2b-cargos-e-permissoes/task-7-secao.md`.
+## 2. O gate do dono do Storage — FECHADO em 25/08
 
-`frontend-design` **obrigatória** — o `gate-frontend-design.sh` tem matcher só
-`Write` e é cego para UI nova em arquivo existente, que é o caso da `PessoasPage`.
+**SQL do bucket `notas` + policies de `storage.objects`** (Onda A, Task 4,
+Step 1) — aplicado em produção em 25/08, instrução por instrução, com
+autorização explícita do dono na conversa (não genérica de ausência).
+Bucket `notas` + as 3 policies confirmados por releitura do catálogo
+(`storage.buckets`, `pg_policies`). **Ainda falta religar o clipe/drawer no
+código** — os dois componentes (`ListaDeLancamentos.tsx`,
+`DrawerDetalhes.tsx`) têm o aviso "em breve" **hardcoded**, não atrás de uma
+flag: o clipe nunca chama um seletor de arquivo e o drawer nunca chama
+`aoAnexar`/`aoRemoverAnexo`, mesmo com o prop presente. Isso é trabalho de
+código novo (trocar o bloco fixo pelo `<input type="file">` real), não só
+uma flag — ver dívida nova na PARTE 6.
 
-### 🔴 O backfill de `transacoes.setor_id` — NÃO ESQUEÇA DE NOVO
+O outro gate da fase — **deploy de `criar-funcionario`** — foi autorizado e
+feito em 24/08 (smoke: sem `Authorization` → 401, nunca 200).
 
-**A Task 7 é onde setores passam a ser criáveis pela primeira vez.** No instante
-em que a primeira empresa criar o primeiro setor, todo lançamento antigo com
-`setor_id` nulo **some da visão** de quem tem escopo `setor` ou `proprios`.
+## 3. Migrations 0037/0038 — já aplicadas em produção, fora de banda
 
-Quem ia cobrir isso era a Task 9 (entrevista de primeiro login), **cortada pelo
-dono** — mas o risco técnico não foi cortado junto. Está medido no ledger
-(`progress.md`, "DEPENDÊNCIA PARA A ONDA 2") e era o item 8 das dívidas da
-versão anterior deste roadmap.
+**Medido em 25/08, direto no catálogo**: colunas, FKs compostas, UNIQUE e as
+8 policies de `orcamentos`/`metas` já existem em produção, batendo verbatim
+com o que 0037/0038 criariam. **Os arquivos nunca foram commitados em
+`master`** (só existem em `worktree-empresa-2a`) — a aplicação em produção
+não tem registro de quando/por quem, mas o cabeçalho das duas migrations já
+dizia "Fase Empresa 2B, Onda 2", uma fase anterior à Fase 4: o mais provável
+é terem sido aplicadas manualmente naquela fase e a reescrita do roadmap em
+24/08 não remediu antes de escrever "não aplicadas". Nada a aplicar agora —
+só levar os arquivos para `master` no merge, para o histórico do git bater
+com o estado real do banco.
 
-**Eu perdi essa dívida ao reescrever este documento em 21/08, e uma auditoria a
-recuperou.** É o motivo de ela estar aqui, na Task que a dispara, e não só na
-lista de dívidas.
+## 4. Fila de candidatos a Fase 5 — colhida das dívidas (PARTE 6)
 
-**Dois defeitos nos testes que o próprio plano traz — não copie:**
+Sem compromisso de ordem; o dono escolhe a próxima fase a cada fase:
 
-- `if (caixa) expect(...)` **pula justamente o alvo colapsado** que deveria
-  reprovar. Use `medirAlvosTocaveis` de `app/tests/visual/helpers/piso.ts`, e
-  **abra o `EditorDeCargo` antes de medir**.
-- Os três `toHaveCount(0)` de "não promete aprovação/DRE/conciliação" **passam
-  numa página em branco**. Ponha âncora positiva antes.
-
-## 3. Task 6 (migration 0034) e Task 8 (0035)
-
-Trocar cargo de quem já está dentro; desligar e religar membro. Migrations não
-paralelizam — numeração sequencial e aplicação serializada.
-
-## 4. Revisão ampla da branch — NÃO CORTE ESTA
-
-No modelo mais capaz. **A T9b foi publicada sem ela e tinha 1 Crítico + 11
-Importantes já no ar.** Cortar revisão de tarefa economiza minutos; cortar esta
-custa uma sexta-feira.
-
-## 5. As telas novas do app de empresa
-
-O dono define **depois** que a hierarquia fechar. **O login já fechou**, então
-essa conversa está liberada — entrar por `superpowers:brainstorming`.
+- Fechar a assimetria de autoridade do gerente — dívida 14.
+- Mover a gestão de membros da empresa para a Hierarquia e decidir a
+  semântica de "encerrar conta" — dívida 15.
+- Decisão de modelo para `aportes`/`metas`: herdar o recorte de setor ou não
+  — dívidas 17/18, agora sem o veículo da D13.
+- Régua de cobrança / inadimplência (`12.2`/`12.6` do mapa) — sequência
+  natural do eixo pendente × liquidado que a Fase 4 acende.
+- Categorias por setor e as condicionais irmãs dela — dívida 22.
+- A conversa de posicionamento (dívida 20) e a de integração com CRM/ERP
+  (dívida 21) — sem prazo, esperando cliente real ou decisão de negócio.
 
 ---
 
-# PARTE 4 — DECISÕES DO DONO QUE O PLANO NÃO TEM
+# PARTE 4 — DECISÕES DO DONO
 
-## A coluna "Vê" sai da tabela
+## Fase 4 (24/08) — o mapa completo, spec §3
 
-Ele apontou, e está certo: **escopo é propriedade do CARGO**, não do membro — uma
-coluna "Vê" ao lado de "Cargo" escreve o mesmo dado duas vezes.
+| # | Decisão | Escolha dele |
+|---|---|---|
+| a | Direção estrutural da redundância | **Painel vira o hub real**; abas mantidas, cada uma com papel único — sem fusão |
+| b | Blocos novos do Painel | **Todos os 4**: mini-DRE, orçado x realizado, visão por setor, forecast |
+| c | Indicador de contexto | Setor/cargo visíveis **no avatar** (hover) — pedido espontâneo dele |
+| d | Perfil | **Perfil simples**: trocar nome "e algumas besteiras; por enquanto o simples serve" |
+| e | Fluxo de Lançamentos | **Planilha viva**: linha rápida no topo + edição inline; o modal morre |
+| f | NF no desktop | **Clipe na linha + drawer de detalhes** |
+| g | Hierarquia para funcionário comum | **Esconder a aba inteira** — só dono e `gerir_pessoas` veem |
+| h | Forecast | Entra no produto — versão **aritmética honesta**, sem modelo estatístico |
 
-Mas não é apagar: **dobrar dentro da célula do cargo**.
+## Decisões anteriores que continuam valendo
 
-```
-Analista · vê só o setor dela
-Gerente · vê a empresa toda
-Dono · vê e faz tudo
-```
-
-⚠️ **A linha do dono nunca terá cargo** — ele passa por cima de todas as regras,
-então `cargo_id` fica nulo para sempre. Hoje mostra "—", que lê como "faltou
-preencher". **Foi a primeira coisa que ele estranhou ao entrar no app.**
-
-## Colunas vazias ficam quietas até o motor ter tela
-
-## Migrations: aplicar conforme forem necessárias
-
-Decisão dele, textual: *"elas são necessárias para criarmos as coisas, mantenha
-aplicando elas"*.
+- **Mês ativo** contextualiza as telas que precisam dele (fase 3).
+- **Editar lançamento troca tipo e pendência** — ordem do dono de 24/08,
+  entregue na fase 3 (Task 10).
+- **Orçamento tem aba própria** — não funde na DRE.
+- **A coluna "Vê" não existe** — escopo é propriedade do CARGO, dobrado dentro
+  da própria célula (`Analista · vê só o setor dela` / `Gerente · vê a
+  empresa toda` / `Dono · vê e faz tudo`). A linha do dono nunca tem cargo —
+  `cargo_id` fica nulo para sempre, é estrutural, não "faltou preencher".
+- **Colunas vazias ficam quietas** até o motor correspondente ter tela.
+- **Migrations: aplicar conforme forem necessárias** — decisão dele, textual:
+  *"elas são necessárias para criarmos as coisas, mantenha aplicando elas"*.
 
 ---
 
@@ -354,172 +431,188 @@ Nem em teste, nem para verificar. `page.route` + `route.fulfill`; **nunca**
 
 ---
 
-# PARTE 6 — DÍVIDAS REGISTRADAS
+# PARTE 6 — DÍVIDAS
+
+Numeração preservada — documentos antigos citam por número; não renumeie.
+
+## Resolvidas
+
+**9. Backfill de `transacoes.setor_id`** — resolvido pela migration 0034 (fase
+3): o backfill do primeiro setor rodou em toda transação antiga sem
+`setor_id`. Reprovado de novo, e confirmado funcionando, na auditoria de
+24/08 (achado A2 acima).
+
+**16. Polimento de usabilidade/design da Hierarquia** — a parte que a Fase 4
+resolve: ninguém mais vê a tela sem precisar dela (decisão g, Task 10; é
+também o conserto do achado A3). ⚠️ **O que continua aberto:** o polimento
+fino que o dono pediu ao testar em 22/08 (*"precisaremos polir muita coisa de
+usabilidade e de design... me cobre futuramente"*) **não tem mais veículo** —
+a vistoria D13 que o cobraria foi arquivada. Fica aberto sem evento agendado;
+cobrar na próxima vez que ele usar a tela a fundo.
+
+**19. "A pagar"/"A receber"/Conferência sem produtor** (nenhum caminho de UI
+gravava `efetivada: false`) — a parte que a Fase 4 resolve: a linha rápida de
+Lançamentos (Onda A, Task 2) ganha o campo `pendente`, o primeiro caminho de
+criação capaz de gravar `efetivada: false`. ⚠️ **O que continua aberto:** os
+outros três caminhos de criação — `CompartilharPage.tsx:178`,
+`useCarteiraData.ts:91`, `useConsultor.ts:295` — continuam fixando `true`
+sempre; ficam fora do escopo da Fase 4.
+
+## Abertas — seguem valendo, sem mudança de natureza
 
 1. **`auth.users` tem FK de 8 tabelas, 7 em `ON DELETE CASCADE`.** Apagar um
    usuário destrói perfis, conversas, mensagens, ativos e vínculos. Só
    `transacoes` é `SET NULL`.
-2. **Apagar o dono deixa a empresa com 0 membros e 0 donos** — e a 0032 tornou
+2. **Apagar o dono deixa a empresa com 0 membros e 0 donos** — a 0032 tornou
    `contas_delete` exclusivo do dono. Empresa inadministrável.
 3. **Regerar senha provisória não existe.** Senha perdida hoje = conta
-   inutilizável.
-4. **Escrita em `categorias`, `orcamentos`, `metas` e `aportes` segue aberta** a
-   qualquer membro ativo.
+   inutilizável. (Cobrada de novo na PARTE 7.)
+4. **Escrita em `categorias`, `orcamentos`, `metas` e `aportes` segue aberta**
+   a qualquer membro ativo.
 5. **`espaco_membros` é protegida por AUSÊNCIA DE GRANT no UPDATE**, não por
    policy — evapora se um grant em massa rodar de novo.
 6. **SMTP embutido: 2 e-mails/hora no projeto inteiro.** O admin master depende
    dele para confirmar o próprio cadastro.
 7. **`gate-frontend-design.sh` tem matcher só `Write`** — cego para UI nova em
    arquivo existente. Escreva a skill no brief; não confie no hook.
-8. **Testes não passam por type-check no portão:** `tsconfig.app.json` inclui só
-   `src`.
-9. **Backfill de `transacoes.setor_id`** ao criar o primeiro setor — ver a Task 7
-   na PARTE 3, onde ele é disparado.
-10. **`setores`/`cargos` UPDATE e DELETE sem prova de comportamento.** As policies
-    existem; ninguém provou que barram.
-11. **`text[] || 'literal com parênteses'` em plpgsql resolve para `array_cat`**,
-    não `array_append`. Está na **0029, já em produção**, e nas checagens
-    originais da 0033. Não afeta o caminho feliz — degrada exatamente a mensagem
-    de erro de quando ela mais importa ("malformed array literal" no lugar do
-    texto claro).
+8. **Testes não passam por type-check no portão:** `tsconfig.app.json` inclui
+   só `src`.
+10. **`setores`/`cargos` UPDATE e DELETE sem prova de comportamento.** As
+    policies existem; ninguém provou que barram.
+11. **`text[] || 'literal com parênteses'` em plpgsql resolve para
+    `array_cat`**, não `array_append`. Está na 0029, já em produção. Não afeta
+    o caminho feliz — degrada a mensagem de erro justo quando ela mais importa.
+12. **Um membro tem UM setor — não existe diretor de vários setores.** Adiado
+    com razão de negócio, decisão textual do dono de 22/08, ainda válida, não
+    afetada pela virada de frame:
+
+    > *"existem funcionários q são diretores de vários setores sem
+    > necessariamente serem o dono da empresa, mas como estamos sem tempo,
+    > vamos evitar muito trabalho e focar em vender o produto, e no futuro
+    > caso o produto seja aceito, nós implementamos essa evolução
+    > necessária"*
+
+    Quando voltar: tabela de gerência-por-setor + policies + UI de
+    atribuição, e a guarda de outorga da `criar-funcionario` passa a
+    comparar contra um CONJUNTO de setores.
+13. **`criar-funcionario` não passa por type-check nenhum — 4 erros de tipo
+    pré-existentes**, medidos com `npx deno check` (não regressão). Não é o
+    mesmo bug do A1 (a Fase 4 Onda 0 conserta só o `tipo_conta`). Enquanto não
+    for consertado, rodar `npx deno check supabase/functions/criar-funcionario/index.ts`
+    à mão antes de todo deploy da function — inclusive o da Onda 0.
+14. **O gerente CRIA com cargo, mas não TROCA cargo — assimetria de
+    autoridade.** `criar-funcionario` aceita dono **ou** não-dono com
+    `gerir_pessoas`; `definir_cargo_do_membro` (0035) exige **dono**.
+    Estimativa medida em 22/08 para fechar: 2h–3h30 (reimplementar a regra de
+    outorga em plpgsql + testes nos dois sentidos + UI recortada). Candidato
+    a Fase 5.
+15. **A gestão de membros da empresa mora numa tela do app PESSOAL**, com um
+    remover irreversível que a Hierarquia deliberadamente não oferece.
+    **Decidido pelo dono: "o correto é resolvermos colocando no local
+    certo"** — mover a gestão de membros para a Hierarquia, sob permissão.
+    Falta implementar; e, separado, decidir se o admin ganha "encerrar conta"
+    e com que semântica (soft delete vs. cascade real — dívida 1). Candidato
+    a Fase 5.
+17. **`aportes` fora do recorte por setor.** `aportes` referencia `metas` mas
+    as policies dela seguem na forma antiga (`0024`): um funcionário de
+    escopo `proprios` não vê a meta Comercial, mas lê, insere, edita e apaga
+    todo aporte dela. Pergunta de modelo em aberto — *aporte herda o recorte
+    da meta, ou é registro de caixa que todo mundo do espaço vê?* Sem mais o
+    veículo da D13; vira conversa de produto quando o dono priorizar. Custo
+    estimado se recortar: migration espelhando a 0038, ~3h–4h com revisão.
+18. **`metas.setor_id` nulo é chamado "meta da empresa inteira" no cabeçalho
+    da 0038, mas não tem visibilidade ampla** — só dono e escopo `tudo` veem;
+    consistente com a 0037 (mesmo comportamento no orçamento), mas o
+    comentário engana. Mesma pergunta de modelo da dívida 17, mesmo destino:
+    não reescrever o cabeçalho até o dono decidir.
+
+## Recategorizadas — a virada de frame muda a natureza
+
+20. **O Volt Empresa cobre 4 dos 17 setores do mapa** (Direção, Controladoria,
+    Governança, parte de Financeiro/Contabilidade/Pessoas); os setores 4–9
+    (Comercial, Vendas, Contratos, Operações, Suporte, Renovação/CS) nunca
+    foram planejados — o próprio mapa diz que isto **não é lacuna, é recorte
+    do produto**. **Deixou de ser pauta de discurso de demo e virou conversa
+    de posicionamento de produto, sem prazo:** o Volt vende como
+    controladoria financeira — que é o que ele é, e faz bem — ou o mercado
+    espera um ERP? A resposta muda preço e o próximo ano de roadmap.
+21. **Integrar com o CRM/ERP que o cliente já tem**, em vez de construir os
+    setores 4–9. Ideia do controlador, levantada em 23/08 e adiada pelo dono:
+    *"vai gerar MUITO trabalho em um momento apertado"*. O gancho de graça já
+    existe (`transacoes.origem`/`origem_metadata`, usado hoje pela nota
+    fiscal) — falta decidir **com que sistema** integrar. Abre quando houver
+    cliente real nomeando o sistema; não construir gancho especulativo antes
+    disso. Sem prazo.
+
+## Novas — descobertas na auditoria e no plano da Fase 4
+
+23. **Campo de observação no lançamento não entra nesta fase** — exigiria
+    coluna nova (migration), fora do escopo §9 do spec da Fase 4. Fica
+    registrado como ausência deliberada no drawer de detalhes.
+24. **Edição inline não chega em Pendências nesta fase** — só em Lançamentos
+    (Task 3). `ListaDeLancamentos` é compartilhada entre as duas telas;
+    Pendências fica sem a prop `edicaoInline` até uma fase futura.
+25. **Funcionários provisionados ANTES do fix do A1 nasceram `'pessoal'`** —
+    mesmo defeito do A1, sem o fix. Universo hoje: **zero em produção**; o
+    único caso real foi o funcionário QA, corrigido à mão no mesmo dia da
+    auditoria.
+26. **Clipe/drawer de anexo de NF continuam desligados no código, mesmo com o
+    bucket e as policies do Storage já em produção (25/08).** O gate era só
+    infra; religar é código: `ListaDeLancamentos.tsx` tem o clipe **sempre**
+    `disabled` (não atrás de uma flag) e `DrawerDetalhes.tsx` nunca chama
+    `aoAnexar`/`aoRemoverAnexo` — trocar os dois blocos "em breve" pelo
+    `<input type="file">` real, usando `lib/services/anexos.ts` (já pronto).
+    Candidato a próxima sessão de código nesta trilha.
+
+## Dívida 22 — categorias por setor, e as condicionais irmãs
+
+22. **Categorias por setor.** Fora de escopo da fase 3
+    (`docs/superpowers/specs/2026-08-24-empresa3-identidade-e-completude-design.md`
+    §7) e da fase 4 (spec da fase 4, §9). Palavras do dono em 24/08:
+    categorias presas ao setor, básicas pré-criadas, admin master
+    cria/edita/remove; nem todo setor tem o mesmo gasto. Exige migration +
+    RLS + UI de gestão. Candidato a Fase 5.
+
+    **Condicionais irmãs, registradas no mesmo §7 da fase 3:**
+
+    - Mini-Ajustes da empresa (versão menor e dividida) — **não é** o Perfil
+      simples que a Fase 4 entregou (spec da fase 4 §7 é explícito: "o Perfil
+      simples de §7 NÃO é ele"). Continua condicional.
+    - Opções de conta no menu do avatar. Condicional.
+    - 2FA — **não fazer, recusa explícita do dono (24/08)**. Não é dívida a
+      cobrar depois.
+    - Análises da empresa, Carteira/Contas múltiplas, bottom nav mobile
+      glass, busca server-side e export CSV — seguem registradas em
+      `LEITURA-COMPLETUDE-2408.md`, fora de qualquer fase planejada.
 
 ---
 
-12. **Um membro tem UM setor — não existe diretor de vários setores.**
-    `espaco_membros.setor_id` é singular, e a decisão 3 de 22/08 (o não-dono
-    outorga dentro do próprio setor) foi construída em cima desse singular.
-    Decisão do dono, textual: *"existem funcionários q são diretores de vários
-    setores sem necessariamente serem o dono da empresa, mas como estamos sem
-    tempo, vamos evitar muito trabalho e focar em vender o produto, e no futuro
-    caso o produto seja aceito, nós implementamos essa evolução necessária"*.
-    Ou seja: **não é omissão, é adiamento com razão de negócio.** Quando voltar,
-    o custo é tabela de gerência-por-setor + policies + a UI de atribuição — e a
-    guarda de outorga da `criar-funcionario` passa a comparar contra um
-    CONJUNTO de setores, não contra um `setor_id` só.
-
-13. **A Edge Function `criar-funcionario` nao passa por type-check nenhum, e tem
-    4 erros de tipo.** `tsconfig.app.json` cobre so `app/src`, e os testes leem
-    `index.ts` como TEXTO (tripwires), nunca o compilam. Medido em 22/08 com
-    `npx deno check`: **4 erros, e os MESMOS 4 no commit anterior a onda 4+5**
-    (`3c23293`) -- sao pre-existentes, nao regressao. Causa de tres deles:
-    `createClient` sem o generico `Database` (`index.ts:119`, `:181`, `:294`),
-    entao `rpc` infere `undefined` e as tabelas viram `never`. O quarto
-    (`:234`): o join `espaco:espacos!inner(pessoal)` e tipado como ARRAY, mas o
-    PostgREST devolve OBJETO -- o codigo esta certo (`autorizacao.ts:89`) e a
-    tipagem e que mente; a funcao roda em producao com isso desde 20/08.
-    **Nenhuma task do plano atual conserta isto** -- a Task 7 e UI em
-    `app/src`, nao encosta na function. O conserto e passar `Database` nos tres
-    `createClient` e tipar o join. Enquanto nao for feito, rodar
-    `npx deno check supabase/functions/criar-funcionario/index.ts` a mao antes
-    de todo deploy da function e a unica rede que existe.
-
-14. **O gerente CRIA com cargo, mas nao TROCA cargo — assimetria de autoridade.**
-    A `criar-funcionario` (v2, no ar desde 22/08) aceita dono **ou** nao-dono com
-    `gerir_pessoas`, outorgando "dentro do que ele ja tem" (setor igual ao dele,
-    cargo com `permissoes` ⊆ as dele e `escopo` ≤ o dele). Ja a funcao
-    `definir_cargo_do_membro` (migration 0035) exige **dono**. Efeito pratico: um
-    gerente com `gerir_pessoas` cadastra a pessoa ja com cargo e depois **nao
-    consegue corrigir** — nem um erro dele mesmo.
-
-    **NAO e bug, e capacidade ausente.** A tela e honesta: `PessoasPage.tsx:408`
-    faz `podeEditar={souDono && membro.papel !== 'dono'}`, entao o gerente nunca
-    ve o controle de troca. Nada promete o que o banco recusa.
-
-    **O que custaria fechar (medido em 22/08):** reimplementar a regra de outorga
-    em plpgsql — dono passa direto; nao-dono com `gerir_pessoas` so troca dentro
-    do que tem, com `permissoes` ⊆ (operador `<@`) e rank de escopo —, mais teste
-    nos dois sentidos, prova por mutacao sobre a guarda, e a UI passando a mostrar
-    o seletor recortado ao gerente (o filtro `cargoNaoMaiorQue` ja existe em
-    `HierarquiaPage.tsx:196-202`). **Estimativa: 2h a 3h30**, familia da Task 3
-    (que levou 5h18 com 4 rodadas). A logica ja existe em TypeScript
-    (`podeOutorgarCargoOuSetor`, `criar-funcionario/autorizacao.ts`) para espelhar.
-
-    **Adiado em 22/08 pelo prazo de 25/08**, com alternativa para a demonstracao:
-    mostrar o gerente **cadastrando** alguem (a Edge Function ja aceita, e o
-    seletor dele ja vem recortado desde a Task 7) em vez de **trocando** cargo.
-    O recorte de permissao aparece igual e a promessa fica provada do mesmo jeito.
-
-    ⚠️ Se for fechar: a 0035 pode ser emendada enquanto NAO estiver aplicada em
-    producao — mais limpo que criar uma migration nova. Conferir antes:
-    `select to_regprocedure('public.definir_cargo_do_membro(uuid,uuid,uuid,uuid)')`.
-
-15. **A gestao de membros da EMPRESA mora numa tela do app PESSOAL — com um
-    remover irreversivel que a aba Hierarquia deliberadamente nao oferece.**
-    Achado do dono em 22/08, medido depois: `EspacosCard.tsx:119` renderiza
-    `<SecaoMembros>` sob a condicao `!ehPessoal` — ou seja, **so para espaco de
-    empresa** —, e `EspacosCard` vive em `AjustesPage.tsx:281`, que esta em
-    `router.tsx:307` sob o `AppLayout` do app pessoal. O `AppShellEmpresa` tem 7
-    abas e nenhuma e Ajustes, entao quem entra pela porta de empresa nunca chega
-    la; mas uma conta com espaco pessoal QUE TAMBEM e membro da empresa entra
-    pelo app pessoal, troca o espaco ativo, e recebe a lista de membros da
-    empresa com botao de **remover**.
-
-    **Por que importa:** (a) remover e irreversivel e apaga o vinculo, enquanto a
-    Task 8 entregou **desligar**, que preserva autoria (spec D5) e se desfaz;
-    (b) esse caminho **nao checa `gerir_pessoas` nem nada** — e a fase inteira foi
-    gasta fazendo a tela nao oferecer o que o servidor recusa; (c) contradiz a
-    separacao de apps que o produto promete ("duas portas por hostname").
-
-    **Palavras do dono:** *"pq o APP PESSOAL tem algo de remover membro, se o app
-    pessoal e de uso unico e totalmente separado do app de empresa? a conta do
-    funcionario loga para a area da empresa, e o admin master e quem tiver
-    permissao de tal ato, deve poder criar e deletar contas, e o obvio"*.
-
-    **Lacuna irma, do outro lado:** o admin master **nao tem** como deletar conta
-    na tela dele. Hoje ele cria (Hierarquia), troca cargo/setor, desliga e religa
-    — mas encerrar de vez so existe pelo caminho errado acima. Deletar de verdade
-    esbarra na divida 1: `auth.users` tem FK de 8 tabelas, **7 em ON DELETE
-    CASCADE**; apagar o usuario destroi perfis, conversas, mensagens, ativos e
-    vinculos, e so `transacoes` e SET NULL. Foi por isso que "desligar" nasceu
-    antes de "deletar".
-
-    **DECIDIDO pelo dono em 22/08: resolver colocando NO LOCAL CERTO.** Palavras
-    dele: *"o correto e resolvermos colocando no local certo"* — ou seja, a gestao
-    de membros da empresa sai da Ajustes do app pessoal e passa a viver na aba
-    Hierarquia, sob permissao. Falta implementar. E, separadamente, se o admin deve
-    ganhar "encerrar conta" e com que semantica (soft delete vs. cascade real).
-
-16. **A Hierarquia funciona, mas a usabilidade e o design precisam de polimento
-    — achado do DONO usando a tela, em 22/08, depois de publicada.** Palavras
-    dele: *"eu testei a parte da hierarquia, precisaremos polir muita coisa de
-    usabilidade e de design"*.
-
-    **Não é bug e não é regressão:** a tela passa no portão inteiro (67 testes de
-    `visual-empresa` verdes, piso de alvo tocável, foco visível, movimento
-    reduzido). O que falta é o degrau acima do piso — a diferença entre "passa nas
-    réguas" e "é bom de usar". Nenhum teste automatizado pega isso; só o dono
-    usando pega.
-
-    **Por que está aqui e não numa task:** o escopo ainda não foi levantado item a
-    item. Ele pediu para registrar e **seguir com as abas**, não para parar e
-    detalhar agora.
-
-    ⚠️ **COBRANÇA — instrução explícita dele: "me cobre futuramente".** Não é uma
-    dívida passiva à espera de alguém tropeçar nela. O momento de cobrar é a
-    **vistoria de design D13** (PARTE 7, item 3), que já é portão da Task 10 e já
-    põe as telas do Volt pessoal lado a lado com as do Volt Empresa. Levar a
-    Hierarquia junto na comparação e levantar o polimento **item a item, com ele
-    clicando** — ele decide design sentindo a interação, não lendo descrição.
-
-    Se ele lembrar de itens específicos antes disso, anexá-los aqui na hora — o
-    que ele viu com a tela aberta vale mais que o que eu deduzir do código depois.
-
-    **E ao construir as abas, não repetir a causa:** `frontend-design` é
-    obrigatória em toda UI nova ou reformulada e **vai escrita no brief** (o
-    `gate-frontend-design.sh` tem matcher só `Write` e é cego para UI em arquivo
-    existente). Ele reforçou isso no mesmo pedido.
-
-
 # PARTE 7 — PENDENTE DO DONO
 
-1. **1 conta `trabalho` órfã em produção** (11 usuários, 10 vínculos, 2 perfis
-   `trabalho`, 1 empresa) — conta de empresa sem empresa nenhuma. Se foi teste
-   abandonado, ele decide se apaga: apagar usuário tem cascade para 7 tabelas.
-2. **Definir as telas novas do app de empresa** — liberado, o login fechou.
-3. **Vistoria de design ao fim da fase (D13)** — exigência dele: telas do Volt
-   pessoal lado a lado com as do Volt Empresa, e a pergunta é *"virou genérico?"*,
-   não *"está bonito?"*.
+1. ✅ **SQL do bucket `notas` + policies de Storage** — aplicado em 25/08,
+   autorizado pelo dono na conversa. Confirmado por releitura do catálogo.
+   Não é mais pendente. **Segue pendente, sim, religar o clipe/drawer no
+   código** (trabalho de UI, não de infra — ver PARTE 3 item 2 e a dívida
+   nova na PARTE 6).
+2. ✅ **Migrations 0037/0038** — já estavam aplicadas em produção (achado em
+   25/08, ver PARTE 3 item 3). O que restava — levar os arquivos para
+   `master` no merge — feito em 25/08.
+3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
+4. **`supabase/schema.sql` desatualizado — continua "arma carregada".** O
+   cabeçalho manda colar o arquivo inteiro no SQL Editor; fazer isso hoje
+   recriaria policies antigas em cima das da 0037/0038 (apagando em silêncio
+   o recorte por escopo) e re-dispararia o `grant … on all tables` que evapora
+   a proteção de coluna do CPF (0021). Não rodar sem atualizar o arquivo
+   antes.
+5. **1 conta `trabalho` órfã em produção** — conta de empresa sem empresa
+   nenhuma. Se foi teste abandonado, o dono decide se apaga (cascade para 7
+   tabelas — dívida 1).
+6. **Regerar senha provisória não existe** — dívida 3.
 
-   ⚠️ **Levar a Hierarquia junto, e cobrar a dívida 16 nesta vistoria.** Ele usou
-   a tela em 22/08 e pediu polimento de usabilidade e design, com a instrução
-   textual *"me cobre futuramente"*. Levantar item a item, com ele clicando.
+✅ **Deploy de `criar-funcionario`** (gate da Fase 4 Onda 0, Task 1) — feito e
+autorizado em 24/08, não é mais pendente. Smoke pós-deploy: sem
+`Authorization` → 401, nunca 200.
+
+Contas de teste QA (dona e funcionário) existem e seguem disponíveis para
+qualquer verificação manual — credenciais na memória do assistente
+(`project-volt-empresa-conta-teste`), **nunca neste arquivo**.

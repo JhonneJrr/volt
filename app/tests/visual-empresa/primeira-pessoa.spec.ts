@@ -190,6 +190,13 @@ async function prepararEmpresa(page: Page, metadados: Record<string, unknown>): 
   await interceptarRest(page, 'espacos', [
     { id: EMPRESA_ID, nome: 'Torres Consultoria', pessoal: false },
   ]);
+  // Task 10: a nav só mostra "Hierarquia" (item 7) para quem pode
+  // `gerir_pessoas` — a conta desta suíte é o admin que ACABOU de criar a
+  // própria empresa, ou seja, é DONO dela (o ramo que curto-circuita a RPC).
+  // Sem este mock, o catch-all `[]` do `beforeEach` faria a RPC dizer "não
+  // pode", e a nav cairia para 6 itens — quebrando as âncoras `toHaveCount(7)`
+  // abaixo por um motivo que esta suíte não está testando.
+  await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
   await injetarSessaoFake(page, UID, metadados);
 }
 

@@ -9,10 +9,14 @@ const ORIGEM_LABEL: Record<Exclude<OrigemTransacao, 'manual'>, string> = {
   banco: 'Banco',
 };
 
-type Grupo = { data: string; itens: Transacao[]; total: number };
+export type Grupo = { data: string; itens: Transacao[]; total: number };
 
-/** Agrupa as transações (já ordenadas desc.) por dia, preservando a ordem. */
-function agruparPorDia(transacoes: Transacao[]): Grupo[] {
+/**
+ * Agrupa as transações (já ordenadas — desc. aqui em Gastos, asc. em
+ * Pendências, Task 3) por dia, preservando a ordem de entrada. Exportada
+ * (Task 3) para `ListaDeLancamentos.tsx` reaproveitar em vez de duplicar.
+ */
+export function agruparPorDia(transacoes: Transacao[]): Grupo[] {
   const grupos: Grupo[] = [];
   const indicePorData = new Map<string, number>();
   for (const t of transacoes) {
@@ -58,6 +62,16 @@ function ItemGasto({
 }) {
   const cor = categoria?.cor ?? '#8A90A6';
   const legenda = [categoria?.nome ?? 'Sem categoria', conta?.nome].filter(Boolean).join(' · ');
+  // Achado da revisão da Task 17 (Important 2): sinal e cor eram
+  // incondicionais ("−" / text-negative pra tudo). Inofensivo em
+  // `GastosPage` (app pessoal) — ela só lista saída, o ramo `entrada` é
+  // inalcançável ali, `useGastosData()` sem `todosOsTipos` sempre filtra
+  // `tipo: 'saida'`. Mas em Lançamentos (Volt Empresa), que agora cria os
+  // dois tipos, uma entrada de R$ 500 aparecia como "− R$ 500,00" em
+  // vermelho — o sinal contrário do que a feature acabou de gravar. Mesmo
+  // par de tons que `AddGastoDialog.TipoOpcao` já usa pro seletor
+  // (positive/negative).
+  const ehEntrada = transacao.tipo === 'entrada';
 
   const conteudo = (
     <>
@@ -75,8 +89,8 @@ function ItemGasto({
       </div>
 
       <div className="flex flex-col items-end gap-1">
-        <span className="num font-semibold text-negative">
-          − {formatBRL(transacao.valor)}
+        <span className={cn('num font-semibold', ehEntrada ? 'text-positive' : 'text-negative')}>
+          {ehEntrada ? '+' : '−'} {formatBRL(transacao.valor)}
         </span>
         {transacao.origem !== 'manual' ? (
           <Badge variant="neutral" className="py-0.5">

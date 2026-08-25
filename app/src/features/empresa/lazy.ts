@@ -22,10 +22,56 @@ import { lazy } from 'react';
  * três abas — Pessoas | Cargos | Setores), que renderiza `PessoasPage` como a
  * PRIMEIRA aba, importada DIRETO (não `lazy()` de novo) dentro dela: o limite
  * de code-splitting continua no mesmo lugar (a rota), só o componente que a
- * ocupa mudou. Nenhuma rota nova nasceu, nenhum item de navegação novo —
- * `AppShellEmpresa.tsx` continua com os mesmos 7 itens (`empresa-shell.spec.ts`
- * crava esse número).
+ * ocupa mudou. Nenhuma rota nova nasceu, nenhum item de navegação novo aqui
+ * (`AppShellEmpresa.tsx` seguia com os mesmos 7 itens neste ponto — a fase
+ * "vistas e centro de custo" foi quem trouxe o 8º, "Lançamentos";
+ * `empresa-shell.spec.ts` crava o número vigente a cada momento).
  */
 export const HierarquiaPage = lazy(() =>
   import('./pages/HierarquiaPage').then((m) => ({ default: m.HierarquiaPage })),
+);
+
+/**
+ * `PendenciasPage` (Task 3) — serve `empresaPendencias`. Absorve as três
+ * telas que existiam antes (`TitulosPage`, parametrizada por `tipo`, e
+ * `ConferenciaPage`) num item só de sub-abas; a Task 4 apagou as duas e
+ * trocou as rotas antigas por redirects pra cá. Mesmo raciocínio de
+ * code-splitting de `HierarquiaPage` acima: fora do barril estático, `lazy()`
+ * próprio.
+ */
+export const PendenciasPage = lazy(() =>
+  import('./pages/PendenciasPage').then((m) => ({ default: m.PendenciasPage })),
+);
+
+/**
+ * `DrePage` (Task 5) — serve `empresaDre`. Mesmo raciocínio de code-splitting
+ * de `HierarquiaPage`/`TitulosPage`/`ConferenciaPage` acima: fora do barril
+ * estático, `lazy()` próprio.
+ */
+export const DrePage = lazy(() => import('./pages/DrePage').then((m) => ({ default: m.DrePage })));
+
+/**
+ * `OrcamentoPage` (Task 14) — serve `empresaOrcamento`. Aba nova: até esta
+ * task `OrcadoXRealizado` renderizava dentro de `DrePage` (Ruling 12,
+ * revertido pelo dono em 23/08). Mesmo raciocínio de code-splitting das
+ * páginas acima: fora do barril estático, `lazy()` próprio.
+ */
+export const OrcamentoPage = lazy(() =>
+  import('./pages/OrcamentoPage').then((m) => ({ default: m.OrcamentoPage })),
+);
+
+/**
+ * `PainelPage` (Task 6) — serve `empresaPainel`, a rota-índice do Volt
+ * Empresa (a primeira tela que o cliente vê ao entrar). Mesmo raciocínio de
+ * code-splitting de `HierarquiaPage`/`TitulosPage`/`ConferenciaPage`/`DrePage`
+ * acima: fora do barril estático, `lazy()` próprio.
+ */
+export const PainelPage = lazy(() => import('./pages/PainelPage').then((m) => ({ default: m.PainelPage })));
+
+/**
+ * `LancamentosPage` (Task 7) — serve `empresaLancamentos`. Mesmo raciocínio de
+ * code-splitting das páginas acima: fora do barril estático, `lazy()` próprio.
+ */
+export const LancamentosPage = lazy(() =>
+  import('./pages/LancamentosPage').then((m) => ({ default: m.LancamentosPage })),
 );

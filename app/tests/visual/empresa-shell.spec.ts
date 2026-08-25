@@ -22,6 +22,8 @@ test('os sete itens da navegação estão visíveis ao mesmo tempo', async ({ pa
   await page.goto('/__preview/empresa');
 
   const itens = page.locator('[data-nav-empresa] a');
+  // 7 desde a Task 4 (A pagar/A receber/Conferência viraram um item só,
+  // "Pendências") — antes eram 9.
   await expect(itens).toHaveCount(7);
   for (let i = 0; i < 7; i += 1) {
     await expect(itens.nth(i)).toBeVisible();
@@ -48,7 +50,7 @@ test('cada item de navegação tem pelo menos 44px de altura, na coluna e na fai
 
     const itens = page.locator('[data-nav-empresa] a');
     const total = await itens.count();
-    expect(total).toBe(7);
+    expect(total).toBe(7); // 7 desde a Task 4 (Pendências absorveu 3 itens) — antes eram 9.
     for (let i = 0; i < total; i += 1) {
       const caixa = await itens.nth(i).boundingBox();
       expect(caixa).not.toBeNull();

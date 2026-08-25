@@ -77,12 +77,21 @@ export type RegistroEspaco = {
  * `auth.uid()` é o que satisfaz o `with check` da policy de INSERT da 0024
  * (`criado_por = auth.uid()`), que existe para impedir lançador-fantasma.
  *
- * `setor_id` (só em `transacoes`, 0031) segue o MESMO caminho: o gatilho
+ * `setor_id` (`transacoes`, 0031) segue o MESMO caminho: o gatilho
  * `preencher_setor_da_transacao` (0031:124-143) grava o setor do AUTOR quando
  * o cliente não manda um valor — listado aqui em vez de deixar `NovaTransacao`
- * (via `CriacaoEspaco`) exigir a coluna em toda escrita. As outras cinco
- * entidades por espaço não têm esta coluna, então listá-la aqui não afeta
- * nenhuma delas (`Omit` de uma chave ausente é inofensivo).
+ * (via `CriacaoEspaco`) exigir a coluna em toda escrita.
+ *
+ * ⚠️ `orcamentos` (0037) e `metas` (0038) TAMBÉM têm `setor_id` — mas em
+ * nenhuma das duas a coluna é gerada por gatilho: quem cria o orçamento ou a
+ * meta escolhe o centro de custo diretamente, não há autor/gatilho para
+ * herdar de quem. Por isso `NovoOrcamento`/`AtualizarOrcamento`
+ * (`orcamento.ts`) e `NovaMeta`/`AtualizarMeta` (`meta.ts`) reintroduzem
+ * `setor_id` por cima de `CriacaoEspaco`/`AtualizacaoEspaco` em vez de
+ * herdar a omissão daqui — a mesma armadilha registrada no item 5 da onda
+ * 4+5 para `transacoes.setor_id`. As outras três entidades por espaço
+ * (`contas`, `categorias`, `aportes`) continuam sem esta coluna, então
+ * listá-la aqui não as afeta (`Omit` de uma chave ausente é inofensivo).
  */
 export type CamposGeradosEspaco =
   | 'id'

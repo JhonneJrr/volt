@@ -1,0 +1,230 @@
+import { useEffect, useRef, useState } from 'react';
+import { LogOut, UserRound } from 'lucide-react';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { useMembros, useMeuVinculo, useSair } from '../../../lib/hooks';
+import { cn } from '../../../components/ui';
+import { PerfilDialog } from './PerfilDialog';
+
+/**
+ * O menu do avatar — a única porta de SAIR da casca de Empresa, e agora
+ * (Task 9, Onda C) também a porta de "Perfil".
+ *
+ * Achado real (não hipotético): até a task que criou este arquivo, o Volt
+ * Empresa não tinha NENHUM jeito de encerrar a sessão a partir da própria
+ * casca — quem entrava pela porta de empresa ficava sem saída visível.
+ * `useSair` (`lib/hooks`, o mesmo hook que `ProtectedRoute.tsx` usa para
+ * expulsar por "porta errada") já existia; faltava só um lugar para chamá-lo.
+ *
+ * Array `ITENS_MENU` porque este menu não tinha mais que UM item ("Sair"),
+ * mas a estrutura de lista já existia para telas futuras (perfil,
+ * preferências) sem precisar reescrever o menu inteiro — é exatamente essa
+ * previsão que a Task 9 cobra agora, acrescentando "Perfil".
+ *
+ * ── Bloco de contexto (Task 9) ───────────────────────────────────────────────
+ * O topo do menu ganhou um bloco NÃO clicável (`role="presentation"`) com
+ * `setor · cargo` de quem está olhando (ou "dona da empresa" para o papel
+ * `dono`, que não tem cargo — 0029/0032) — `useMeuVinculo()` (Task 6) já
+ * resolve isso sem query nova. Só renderiza quando `vinculo` não é `null`:
+ * a MESMA disciplina defensiva do hook (nunca um bloco pela metade enquanto
+ * setor/cargo ainda não resolveram).
+ *
+ * O nome vem de `useMembros` (a RPC `membros_do_espaco`) filtrando a PRÓPRIA
+ * linha (`usuario_id === usuarioId`) — é a MESMA fonte que `PessoasPage` já
+ * lê para "nome visível", e é ela que `PerfilDialog` invalida depois de
+ * salvar (ver o cabeçalho de lá).
+ *
+ * ── "Perfil" antes de "Sair", e o foco de ativação segue o primeiro item ───
+ * O brief pede "Perfil" ANTES de "Sair" na lista visível. O
+ * `primeiroItemRef` que o clique/Enter/Espaço foca (ver `focoPendente`
+ * abaixo) mira o PRIMEIRO item renderizado (índice 0 de `ITENS_MENU`), não
+ * um rótulo fixo — então, com "Perfil" agora na frente, é "Perfil" quem
+ * recebe o foco de ativação. Faz sentido: quem ativa o menu deve pousar no
+ * item mais seguro primeiro, não pular direto para o mais destrutivo
+ * ("Sair"). Isso é ortogonal à disciplina hover-vs-clique documentada acima
+ * em `focoPendente` — hover continua nunca disparando foco; só QUEM recebe o
+ * foco numa ativação real mudou, porque a ordem visível mudou.
+ */
+
+interface ItemMenu {
+  rotulo: string;
+  Icone: typeof LogOut;
+  aoClicar: () => void;
+}
+
+export function MenuAvatar() {
+  const [aberto, setAberto] = useState(false);
+  const [perfilAberto, setPerfilAberto] = useState(false);
+  /**
+   * Achado Important #5 da revisão final: o hover abria o menu E roubava o
+   * foco do teclado (o `useEffect` abaixo focava "Sair" sempre que `aberto`
+   * virava `true`, sem distinguir COMO abriu). Só mouse passando por cima do
+   * avatar — em toda tela de empresa — já puxava o foco de qualquer campo que
+   * o usuário estivesse usando em outro lugar. Este estado (não ref: PRECISA
+   * disparar o efeito de foco abaixo, mesmo quando `aberto` já era `true`)
+   * marca um pedido de foco pendente; só a ativação (clique/Enter/Espaço) o
+   * liga, nunca o hover.
+   *
+   * Por que não bastava reescopar isso num `motivoAberturaRef` lido dentro do
+   * MESMO efeito que já reagia a `aberto`: um clique real do mouse SEMPRE
+   * passa por `onMouseEnter` primeiro (o ponteiro tem que sobrevoar o
+   * elemento antes de descer o botão) — então, com o avatar já aberto pelo
+   * hover, `aberto` não muda de valor no clique (`true` -> `true`), e um
+   * efeito com `[aberto]` nas deps simplesmente não roda de novo. Precisa de
+   * um gatilho PRÓPRIO que mude a cada ativação, independente de `aberto`.
+   */
+  const [focoPendente, setFocoPendente] = useState(false);
+  const sair = useSair();
+  const { espacoId, usuarioId } = useEspacoAtivo();
+  const { vinculo } = useMeuVinculo();
+  // Gate por `aberto`: o menu fechado não precisa da lista de membros (mesmo
+  // raciocínio de `DialogoCriarFuncionario`, que só busca setores/cargos com
+  // o diálogo aberto) — `enabled: espacoId !== null` dentro do hook já cuida
+  // do resto.
+  const membros = useMembros(aberto ? espacoId : null);
+  const meuNome = membros.data?.find((m) => m.usuario_id === usuarioId)?.nome ?? null;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const primeiroItemRef = useRef<HTMLButtonElement>(null);
+  const fechamentoAdiado = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const ITENS_MENU: ItemMenu[] = [
+    {
+      rotulo: 'Perfil',
+      Icone: UserRound,
+      aoClicar: () => {
+        setAberto(false);
+        setPerfilAberto(true);
+      },
+    },
+    {
+      rotulo: 'Sair',
+      Icone: LogOut,
+      aoClicar: () => {
+        setAberto(false);
+        // `.catch()`, não `void` puro: `useSair` lança em erro de rede (sem
+        // `onError`) — mesmo cuidado que `ProtectedRoute.tsx` já documenta
+        // para este hook.
+        sair.mutateAsync().catch(() => {});
+      },
+    },
+  ];
+
+  function cancelarFechamentoAdiado() {
+    if (fechamentoAdiado.current !== null) {
+      clearTimeout(fechamentoAdiado.current);
+      fechamentoAdiado.current = null;
+    }
+  }
+
+  function agendarFechamento() {
+    cancelarFechamentoAdiado();
+    fechamentoAdiado.current = setTimeout(() => setAberto(false), 300);
+  }
+
+  useEffect(() => {
+    if (!aberto) return;
+
+    function aoClicarFora(evento: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(evento.target as Node)) {
+        setAberto(false);
+      }
+    }
+
+    function aoTeclar(evento: KeyboardEvent) {
+      if (evento.key === 'Escape') setAberto(false);
+    }
+
+    document.addEventListener('mousedown', aoClicarFora);
+    document.addEventListener('keydown', aoTeclar);
+    if (focoPendente) {
+      primeiroItemRef.current?.focus();
+      setFocoPendente(false);
+    }
+
+    return () => {
+      document.removeEventListener('mousedown', aoClicarFora);
+      document.removeEventListener('keydown', aoTeclar);
+    };
+  }, [aberto, focoPendente]);
+
+  useEffect(() => () => cancelarFechamentoAdiado(), []);
+
+  return (
+    <>
+    <div
+      ref={containerRef}
+      className="relative"
+      onMouseEnter={() => {
+        cancelarFechamentoAdiado();
+        setAberto(true);
+        // SEM `setFocoPendente(true)` aqui de propósito — é exatamente essa
+        // chamada que a revisão pegou: hover não pode roubar o foco.
+      }}
+      onMouseLeave={agendarFechamento}
+    >
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={aberto}
+        aria-label="Menu da conta"
+        onClick={() => {
+          // Ativação (clique — inclui Enter/Espaço, botão nativo dispara
+          // `click` nos dois) sempre GARANTE aberto + foco em "Sair", em vez
+          // de alternar (`!atual`). Um clique de mouse de verdade já passou
+          // por `onMouseEnter` a caminho (o ponteiro sobrevoa o elemento
+          // antes de descer o botão), então `aberto` já pode estar `true`
+          // quando o `click` chega — alternar fecharia o menu que acabou de
+          // abrir por hover, no MESMO gesto que deveria confirmá-lo.
+          setAberto(true);
+          setFocoPendente(true);
+        }}
+        className={cn(
+          'size-11 shrink-0 rounded-pill',
+          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+        )}
+        style={{ background: 'linear-gradient(135deg, var(--accent), #e14f9a)' }}
+      />
+      {aberto && (
+        <div
+          role="menu"
+          aria-label="Menu da conta"
+          className={cn(
+            'absolute right-0 top-[calc(100%+8px)] z-20 min-w-[160px] overflow-hidden',
+            'rounded-glass-sm border border-border-glass bg-surface shadow-glass-sm',
+          )}
+        >
+          {vinculo && (
+            <div role="presentation" className="border-b border-border-glass px-4 py-2.5">
+              {meuNome && (
+                <p className="m-0 truncate text-[13px] font-semibold text-text-primary">{meuNome}</p>
+              )}
+              <p className="m-0 mt-0.5 text-xs text-text-secondary">
+                {vinculo.papel === 'dono'
+                  ? 'dona da empresa'
+                  : `${vinculo.setorNome ?? '—'} · ${vinculo.cargoNome ?? '—'}`}
+              </p>
+            </div>
+          )}
+          {ITENS_MENU.map(({ rotulo, Icone, aoClicar }, indice) => (
+            <button
+              key={rotulo}
+              ref={indice === 0 ? primeiroItemRef : undefined}
+              type="button"
+              role="menuitem"
+              onClick={aoClicar}
+              className={cn(
+                'flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-text-primary',
+                'hover:bg-surface-hover',
+                'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
+              )}
+            >
+              <Icone size={16} aria-hidden />
+              {rotulo}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+    <PerfilDialog open={perfilAberto} onClose={() => setPerfilAberto(false)} />
+    </>
+  );
+}

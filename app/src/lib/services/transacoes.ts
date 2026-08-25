@@ -1,32 +1,26 @@
 import { supabase } from '../supabase';
-import type { AtualizarTransacao, DataISO, NovaTransacao, Transacao, TipoTransacao, UUID } from '../../types';
+import type { AtualizarTransacao, NovaTransacao, Transacao, UUID } from '../../types';
+import { aplicarFiltroTransacoes, type FiltroTransacoes } from '../filtroTransacoes';
+
+export type { FiltroTransacoes };
 
 const TABELA = 'transacoes';
 
-/** Filtros usados pela aba Gastos (categoria/período) e pela Carteira (conta/tipo). */
-export interface FiltroTransacoes {
-  contaId?: UUID;
-  categoriaId?: UUID;
-  tipo?: TipoTransacao;
-  dataInicio?: DataISO;
-  dataFim?: DataISO;
-}
-
-/** `espacoId` obrigatório: ver o comentário em `services/contas.ts` (0024). */
+/**
+ * `espacoId` obrigatório: ver o comentário em `services/contas.ts` (0024).
+ * `filtro.ordem` (Task 3) — `undefined` cai em `=== 'asc'` → `false`, ou
+ * seja, `ascending: false` (desc) é o default, byte a byte igual ao que este
+ * serviço sempre fez. `Pendências` (asc, "o que vence primeiro no topo") é o
+ * único chamador que passa `'asc'` hoje.
+ */
 export async function listarTransacoes(espacoId: UUID, filtro: FiltroTransacoes = {}): Promise<Transacao[]> {
-  let consulta = supabase
+  const base = supabase
     .from(TABELA)
     .select('*')
     .eq('espaco_id', espacoId)
-    .order('data', { ascending: false });
+    .order('data', { ascending: filtro.ordem === 'asc' });
 
-  if (filtro.contaId) consulta = consulta.eq('conta_id', filtro.contaId);
-  if (filtro.categoriaId) consulta = consulta.eq('categoria_id', filtro.categoriaId);
-  if (filtro.tipo) consulta = consulta.eq('tipo', filtro.tipo);
-  if (filtro.dataInicio) consulta = consulta.gte('data', filtro.dataInicio);
-  if (filtro.dataFim) consulta = consulta.lte('data', filtro.dataFim);
-
-  const { data, error } = await consulta;
+  const { data, error } = await aplicarFiltroTransacoes(base, filtro);
   if (error) throw error;
   return data ?? [];
 }

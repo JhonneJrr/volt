@@ -23,7 +23,12 @@ function crudDoEspaco(espacoId: string | null) {
     criar: (novo) => criarOrcamento(novo, exigirEspaco(espacoId)),
     atualizar: (id, alteracoes) => atualizarOrcamento(id, alteracoes, exigirEspaco(espacoId)),
     remover: (id) => removerOrcamento(id, exigirEspaco(espacoId)),
-    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), ...novo }),
+    // `setor_id` não está em `CamposEspacoOtimistas`: ao contrário de
+    // `transacoes.setor_id` (preenchido por gatilho), aqui é o CLIENTE quem
+    // escolhe o centro de custo -- ver o comentário em `types/orcamento.ts`.
+    // O default `null` cobre o caso "orçamento não veio com setor nenhum";
+    // `...novo` por último deixa o valor explícito do formulário vencer.
+    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), setor_id: null, ...novo }),
   });
 }
 

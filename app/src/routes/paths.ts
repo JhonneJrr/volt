@@ -45,25 +45,78 @@ export const paths = {
   previewCarteira: '/__preview/carteira',
   /** Rota temporária de DEV: preview da aba Metas com dados mock, sem auth/realtime. */
   previewMetas: '/__preview/metas',
+  /**
+   * Rota temporária de DEV: `MetasPage`, mesmo componente de `previewMetas`,
+   * mas com `ehPessoal: false` — como um membro de empresa vê a tela depois
+   * de trocar o espaço ativo (Task 11, migration 0038, microprocesso 1.2).
+   * Sem sessão/realtime, igual às outras `__preview`.
+   */
+  previewMetasEmpresa: '/__preview/metas-empresa',
   /** Rota temporária de DEV: preview da aba Investir com dados mock, sem auth/realtime. */
   previewInvestir: '/__preview/investir',
   /** Rota temporária de DEV: preview da aba Análises com dados mock, sem auth/realtime. */
   previewAnalises: '/__preview/analises',
+  /**
+   * Rota temporária de DEV: a MESMA `AnalisesPage`, mas com `ehPessoal: false`
+   * — como um membro de empresa vê a tela depois de trocar o espaço ativo
+   * (Task 12, microprocesso `2.4`). Mesmo padrão de `previewMetasEmpresa`
+   * (Task 11): a tela não tem aba própria no Volt Empresa, é `/analises` do
+   * app pessoal vista com outro espaço ativo.
+   */
+  previewAnalisesEmpresa: '/__preview/analises-empresa',
   /** Rota temporária de DEV: preview da aba Consultor, sem auth/realtime. Existe
    *  para o teste do ditado por voz alcançar o Composer sem sessão. */
   previewConsultor: '/__preview/consultor',
   /** Volt Empresa (spec 2026-08-15). Só alcançáveis pela porta de empresa. */
   empresaPainel: '/empresa',
+  /**
+   * Lançamentos (Task 7) — a máquina que alimenta A pagar, A receber,
+   * Conferência, DRE e Painel: cria e edita as transações da empresa via os
+   * MESMOS componentes do app pessoal (`ListaGastos`, `AddGastoDialog`,
+   * `FiltrosGastos`, `useGastosData`), não a `GastosPage` inteira (aquela é
+   * acoplada ao conceito FLUXO). Entre `empresaPainel` e `empresaPagar` na
+   * navegação — ver `AppShellEmpresa.tsx`.
+   */
+  empresaLancamentos: '/empresa/lancamentos',
   empresaPagar: '/empresa/pagar',
   empresaReceber: '/empresa/receber',
   empresaConciliacao: '/empresa/conciliacao',
+  /**
+   * Pendências (Task 3) — funde A pagar/A receber/Conferência num item só,
+   * com sub-abas (`?aba=pagar|receber|conferir`). As três rotas ANTIGAS
+   * acima viraram redirects pra cá na Task 4, que também apagou
+   * `TitulosPage.tsx`/`ConferenciaPage.tsx`.
+   */
+  empresaPendencias: '/empresa/pendencias',
   empresaDre: '/empresa/dre',
+  /**
+   * Orçamento por centro de custo (microprocesso `2.6`, ver
+   * `docs/MAPA-DE-PROCESSOS.md`) — aba própria desde a Task 14. Reverte o
+   * Ruling 12 (o controlador havia posto o comparativo dentro de
+   * `empresaDre`); o dono escolheu a aba em 23/08, e o mapa dá razão a ele:
+   * `2.6` não pertence a `2.3` (DRE gerencial).
+   */
+  empresaOrcamento: '/empresa/orcamento',
   empresaConsultor: '/empresa/consultor',
   empresaPessoas: '/empresa/pessoas',
   /** Preview de DEV da casca de empresa, sem sessão. Igual às outras `__preview`. */
   previewEmpresa: '/__preview/empresa',
   /** Preview de DEV da tela de Pessoas (Volt Empresa), sem sessão. Igual às outras `__preview`. */
   previewEmpresaPessoas: '/__preview/empresa-pessoas',
+  /** Preview de DEV da aba A pagar (Volt Empresa, Task 3), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaPagar: '/__preview/empresa-pagar',
+  /** Preview de DEV da aba A receber (Volt Empresa, Task 3), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaReceber: '/__preview/empresa-receber',
+  /** Preview de DEV da aba Conferência (Volt Empresa, Task 4), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaConferencia: '/__preview/empresa-conferencia',
+  /** Preview de DEV da aba Pendências (Volt Empresa, Task 3), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaPendencias: '/__preview/empresa-pendencias',
+  /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaDre: '/__preview/empresa-dre',
+  /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaOrcamento: '/__preview/empresa-orcamento',
+  /** Preview de DEV da aba Lançamentos (Volt Empresa, Task 7), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaLancamentos: '/__preview/empresa-lancamentos',
   /**
    * Preview de DEV da aba Hierarquia (Volt Empresa, Task 7) — as três abas
    * (Pessoas | Cargos | Setores), sem sessão. Igual às outras `__preview`.

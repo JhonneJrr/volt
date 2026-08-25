@@ -134,6 +134,19 @@ async function prepararRede(
         body: JSON.stringify(corpo.p_cpf ?? ''),
       });
     }
+    if (nome === 'espacos_onde_posso') {
+      // Task 10: a nav só mostra "Hierarquia" para quem pode `gerir_pessoas`
+      // — quem passa por este fluxo é o DONO da empresa que acabou de nascer
+      // (o ramo que curto-circuita a RPC de verdade). Antes da empresa
+      // existir (`!rede.criouEspaco`) não há espaço nenhum para perguntar, e
+      // `[]` é honesto — mas também irrelevante: nesses estados a nav ainda
+      // nem está de pé (ver `AppShellEmpresa`, `empresaDoUsuario === null`).
+      return rota.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(rede.criouEspaco ? [EMPRESA_ID] : []),
+      });
+    }
     return rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
 

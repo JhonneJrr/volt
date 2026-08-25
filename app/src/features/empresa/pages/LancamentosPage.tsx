@@ -1,0 +1,316 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { GlassCard } from '../../../components/ui';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { useSetores } from '../../../lib/hooks';
+import { useMesAtivo } from '../mesAtivoContexto';
+import { useGastosData } from '../../gastos/useGastosData';
+import type { NovoGastoInput } from '../../gastos/useGastosData';
+import { FiltrosGastos } from '../../gastos/components/FiltrosGastos';
+import type { Periodo } from '../../gastos/components/FiltrosGastos';
+import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
+import { ID_LINHA_RAPIDA_DESCRICAO, LinhaRapidaLancamento } from '../components/LinhaRapidaLancamento';
+import { DrawerDetalhes } from '../components/DrawerDetalhes';
+import type { Transacao } from '../../../types';
+
+/**
+ * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
+ * `PainelPage.tsx`/`DrePage.tsx`/`PendenciasPage.tsx` já usam, reaproveitado
+ * aqui para o cartão principal desta aba (Task 12).
+ */
+function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
+  return (
+    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
+      <span className="text-accent-strong">{codigo}</span>
+      <span>{texto}</span>
+      <span aria-hidden className="h-px flex-1 bg-border-glass" />
+    </div>
+  );
+}
+
+/**
+ * Divide o mês em quinzenas pelo DIA (1–15 / 16–fim) — o mesmo corte que
+ * `FiltrosGastos` oferece na aba Gastos pessoal. Copiado (não importado) de
+ * `GastosPage.tsx`: é uma função pura de 4 linhas, privada àquela página, e
+ * `GastosPage` é território do app pessoal ao vivo — extrair um `lib/`
+ * compartilhado dela não foi pedido por esta task, e mexer nela para isso
+ * seria risco sem necessidade real. Ver o `ADENDO DO CONTROLADOR` da Task 7.
+ */
+function noPeriodo(data: string, periodo: Periodo): boolean {
+  if (periodo === 'mes') return true;
+  const dia = Number(data.slice(8, 10));
+  return periodo === 'primeira' ? dia <= 15 : dia >= 16;
+}
+
+/**
+ * Lançamentos (Task 7, microprocesso `13.1` — lançamentos contábeis,
+ * escrituração): a máquina que alimenta A pagar, A receber, Conferência, DRE
+ * e Painel — todas leem `transacoes`, esta tela é quem cria e edita.
+ *
+ * **Task 17 (o eixo saída × entrada):** até aqui, `useGastosData` era
+ * hard-wired em `useTransacoes({ tipo: 'saida' })` — só criava e listava
+ * SAÍDAS, e "A receber" ficava sem produtor (achado da revisão da Task 7).
+ * Fechado nesta task: `useGastosData({ todosOsTipos: true })` lê os dois
+ * tipos (a leitura precisava ser condicional — sem isso, esta aba não
+ * listaria as entradas que ela mesma cria), e `AddGastoDialog` ganhou
+ * `permitirEscolherTipo`, o seletor "+ Entrada / − Saída" (default saída).
+ *
+ * **Não é a `GastosPage` reaproveitada inteira** (aquela é acoplada ao
+ * conceito FLUXO do app pessoal — `Eclusa`, `GotaCriacao`, `LequeMagnetico`,
+ * `Reservatorio`, `DonutGastosPorCategoria`, `AddOrcamentoDialog`). O que se
+ * reaproveita é o hook `useGastosData` — não depende de orçamento, então não
+ * precisou ser extraído nem ter a assinatura mudada. `useGastosData` já
+ * resolve o espaço ativo por `useEspacoAtivo()`: no espaço de empresa ela
+ * lista (e grava) os lançamentos da EMPRESA, sem código extra aqui — mesmo
+ * hook, espaço diferente.
+ *
+ * **Task 2 (spec §5, decisão e — "planilha viva"): a lista deixou de ser
+ * `ListaGastos` (do app pessoal) e virou `ListaDeLancamentos`** — o MESMO
+ * componente que `PendenciasPage.tsx` já usa, e o alvo das Tasks 3/4/8 desta
+ * fase (edição inline, anexos, chip de setor). Ruling do controlador: essa
+ * troca era o certo a fazer, não um acaso do brief — sem ela, esta tela
+ * continuaria sendo a única de Lançamentos ainda presa a um componente
+ * COMPARTILHADO com o app pessoal, e as próximas tasks teriam de reabrir
+ * esta decisão sozinhas.
+ *
+ * `ListaDeLancamentos` busca sozinha via `useTransacoes(filtro)` — mas o
+ * `filtro` (`lib/filtroTransacoes.ts`) não expressa a quinzena
+ * (`noPeriodo`, "dia 1–15 / 16–fim", uma regra por DIA do mês, não uma
+ * coluna do banco). Por isso esta página continua sendo dona da leitura
+ * (`useGastosData` + o recorte de mês/quinzena/categoria abaixo, em
+ * `listaFiltrada`) e passa o resultado já pronto via a prop
+ * `itensPreCarregados` (Task 2, aditiva em `ListaDeLancamentos.tsx`) — a
+ * lista para de buscar por conta própria (`useTransacoes(filtro, { enabled:
+ * false })`) e só desenha o que já veio filtrado. `PendenciasPage` não passa
+ * essa prop e continua buscando sozinha, comportamento inalterado.
+ *
+ * A CRIAÇÃO mudou na Task 2: o botão "Novo lançamento" e o `AddGastoDialog`
+ * em modo criação saíram — `LinhaRapidaLancamento.tsx` (a linha "de
+ * digitação corrida" acima da lista) é quem cria agora, direto por
+ * `adicionarGasto`.
+ *
+ * **Task 3 (spec §5): a EDIÇÃO também deixou de ser modal.** `AddGastoDialog`
+ * saiu de vez desta página — `ListaDeLancamentos` ganhou `edicaoInline`
+ * (opt-in, `PendenciasPage` não passa e continua sem edição nesta fase) e
+ * cada linha edita descrição/valor/data/categoria direto na tela via
+ * `CelulaEditavel`. `aoEditar` abaixo recebe só o campo que o usuário tocou
+ * (`Partial<NovoGastoInput>`) — mas `editarGasto` (`useGastosData.ts:205`)
+ * é uma função COMPARTILHADA com o app pessoal que manda os 5 campos-base
+ * (conta/categoria/valor/descrição/data) juntos, sem jeito de omitir um só.
+ * Reenviar os outros 4 com o valor ATUAL da transação (idempotente — mesmo
+ * valor volta pelo fio) é o mesmo padrão já usado por `tipo`/`efetivada`
+ * (Fase 3 Task 10) e aprovado pelo controlador para esta task: não é uma
+ * omissão de PATCH parcial (o hook não suporta isso hoje para estes 5
+ * campos), é um resend idempotente do que não mudou.
+ *
+ * Escopo de dados: SAÍDAS e ENTRADAS (Task 17; era só saídas antes) do MÊS
+ * CORRENTE (`periodoDoMesCorrente`, `lib/format.ts`, extraído na Task 6 e já
+ * usado por `DrePage`/`PainelPage`: mesma janela de tempo que as outras
+ * vistas de empresa assumem por padrão).
+ *
+ * `erro` (achado da revisão da Task 7): `useGastosData` antes coagia falha
+ * para array vazio, indistinguível de "mês genuinamente sem lançamento" —
+ * pior aqui do que na DRE, porque esta é a tela de CRIAÇÃO: quem vê "nenhum
+ * lançamento" depois de uma falha de rede tende a relançar um registro que
+ * já existe. Gateado como `CartaoTotal` (`DrePage.tsx`) e os tiles de
+ * `PainelPage.tsx`: mensagem de erro, nunca contagem fabricada.
+ *
+ * **Task 8 (Onda C, spec §6, dor 4 do dono):** `useSetores(espacoId)` — o
+ * MESMO hook que `GastoPorSetor.tsx` (Task 6) já usa, não um `listarSetores`
+ * novo — alimenta a prop opt-in `setores` de `ListaDeLancamentos`, que passa
+ * a desenhar um chip com o nome do setor em cada linha que tem `setor_id`.
+ *
+ * Gramática visual: a mesma dos irmãos de mesa (`TitulosPage`,
+ * `ConferenciaPage`, `DrePage`) — `h1` + subtítulo, `p-6 lg:p-8`, `GlassCard`
+ * como boia. **Não** herda o Reservatório/a metáfora de água — essa é FLUXO,
+ * e "a metáfora da água não sobrevive inteira no desktop"
+ * (`.claude/identidade-visual.md`). `ListaDeLancamentos` já é a gramática
+ * "crua" de empresa (Fio/bolhas do app pessoal ficaram com `ListaGastos`,
+ * que esta página não usa mais).
+ */
+export function LancamentosPage() {
+  // Task 17: `todosOsTipos` — sem ela, esta aba não listaria as entradas que
+  // ela mesma cria (a leitura ficaria presa em `tipo: 'saida'`, ver o
+  // cabeçalho de `useGastosData.ts`).
+  const { loading, erro, categorias, contas, transacoes, adicionarGasto, editarGasto } = useGastosData({
+    todosOsTipos: true,
+  });
+
+  // Task 8: mesmo hook que `GastoPorSetor.tsx` já usa — `data` some enquanto
+  // pendente/erro, e `ListaDeLancamentos` já trata `setores` ausente como "não
+  // desenhe chip nenhum" (a MESMA regra que já vale pro `undefined` inicial).
+  const { espacoId } = useEspacoAtivo();
+  const { data: setores } = useSetores(espacoId);
+
+  const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
+  const [periodo, setPeriodo] = useState<Periodo>('mes');
+
+  // Task 4 (Onda A, spec §5 decisão f) — DEGRADADO: `DrawerDetalhes` mostra o
+  // lançamento em modo SÓ LEITURA (o gate do dono para o Storage segue
+  // pendente, ver `lib/services/anexos.ts` e o relatório da task). `aoAnexar`/
+  // `aoRemoverAnexo` ficam no-op — a UI nem oferece o caminho para chamá-las
+  // (a seção de anexo do drawer é um aviso fixo, sem input), então nenhum dos
+  // dois roda de verdade nesta fase.
+  const [transacaoDetalhe, setTransacaoDetalhe] = useState<Transacao | null>(null);
+
+  // `?novo=1` — contrato de interface com a paleta de comandos (Task 11,
+  // `PaletaComandos.tsx`): "Novo lançamento" navega para cá com o parâmetro.
+  // Antes da Task 2, era esta página quem abria o `AddGastoDialog` ao ler o
+  // parâmetro; a criação virou `LinhaRapidaLancamento` (a linha acima da
+  // lista), então o contrato agora é FOCAR o primeiro campo dela, não abrir
+  // diálogo nenhum — `PaletaComandos.tsx` não muda (continua só navegando),
+  // só o que acontece aqui na chegada. `LinhaRapidaLancamento` só MONTA
+  // depois de `loading` virar `false` (é o `else` do `loading ? … : erro ? …
+  // : <>…</>` abaixo) — por isso o parâmetro só é removido quando o `focus()`
+  // de fato encontrou o campo; enquanto `loading` for `true`, o efeito
+  // reroda a cada mudança dele (está nas deps) até o elemento existir.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('novo') !== '1') return;
+    const campo = document.getElementById(ID_LINHA_RAPIDA_DESCRICAO);
+    if (!campo) return; // ainda carregando — tenta de novo quando `loading` mudar.
+    campo.focus();
+    setSearchParams(
+      (atual) => {
+        const proximo = new URLSearchParams(atual);
+        proximo.delete('novo');
+        return proximo;
+      },
+      { replace: true },
+    );
+  }, [searchParams, setSearchParams, loading]);
+
+  const { dataInicio, dataFim, rotulo } = useMesAtivo().periodo;
+
+  const doMes = useMemo(
+    () => transacoes.filter((t) => t.data >= dataInicio && t.data <= dataFim),
+    [transacoes, dataInicio, dataFim],
+  );
+
+  const listaFiltrada = useMemo(() => {
+    const filtrada = doMes
+      .filter((t) => noPeriodo(t.data, periodo))
+      .filter((t) => categoriaSelecionada === null || t.categoria_id === categoriaSelecionada);
+    return [...filtrada].sort((a, b) => {
+      if (a.data !== b.data) return a.data < b.data ? 1 : -1;
+      return a.criado_em < b.criado_em ? 1 : -1;
+    });
+  }, [doMes, periodo, categoriaSelecionada]);
+
+  /**
+   * Task 3: monta o `NovoGastoInput` completo a partir do estado ATUAL da
+   * transação (`listaFiltrada`, os mesmos itens desenhados na tela),
+   * sobrescrevendo só o(s) campo(s) que o usuário editou nesta célula — ver
+   * o docblock do arquivo para o porquê (reenvio idempotente, não omissão,
+   * dos 5 campos-base). `tipo`/`pendente` de propósito NÃO entram aqui: a
+   * edição inline não oferece controle para eles (só descrição/valor/data/
+   * categoria), e `editarGasto` só os manda no PATCH quando o input os
+   * inclui — omiti-los preserva o `tipo`/`efetivada` atuais no servidor sem
+   * tocar no mecanismo condicional da Fase 3 Task 10.
+   */
+  function editarCampo(id: string, campos: Partial<NovoGastoInput>) {
+    const atual = listaFiltrada.find((t) => t.id === id);
+    if (!atual) return;
+    editarGasto(id, {
+      conta_id: atual.conta_id,
+      // `Transacao.categoria_id` é `UUID | null`, NUNCA `''` (achado #2 da
+      // revisão final): `atual.categoria_id ?? ''` mandava `categoria_id: ''`
+      // no PATCH de QUALQUER edição de um lançamento sem categoria (mesmo só
+      // trocar a descrição) -- Postgres rejeita `''` para uma coluna `uuid`
+      // (22P02, `invalid input syntax for type uuid`), e o `onError` de
+      // `lib/hooks/crud.ts` desfazia a edição otimista em silêncio, sem
+      // aviso nenhum ao usuário. `null` é o valor correto do "sem categoria".
+      categoria_id: atual.categoria_id ?? null,
+      valor: atual.valor,
+      descricao: atual.descricao,
+      data: atual.data,
+      ...campos,
+    });
+  }
+
+  return (
+    <div data-lancamentos className="flex flex-col gap-6 p-6 lg:p-8">
+      {/* `data-lancamentos-acoes` (Task 7) perdeu o único controle que tinha
+          (o botão "Novo lançamento" — Task 2 o substituiu pela linha rápida,
+          que mora dentro de `data-lancamentos-lista`). Fica só cabeçalho de
+          texto agora; ver `helpers/piso.ts` e o ajuste do teste de piso desta
+          suíte. */}
+      <header data-lancamentos-acoes className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-text-primary">Lançamentos</h1>
+          <p className="text-sm text-text-secondary">
+            Escrituração de {rotulo}: registre e edite as saídas e entradas da empresa por aqui — é o que
+            alimenta A pagar, A receber, Conferência, DRE e Painel.
+          </p>
+          <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">registrar</p>
+        </div>
+      </header>
+
+      {loading ? (
+        <div className="h-72 animate-pulse rounded-glass bg-surface" role="status" aria-live="polite">
+          <span className="sr-only">Carregando lançamentos…</span>
+        </div>
+      ) : erro ? (
+        // Nunca "0 lançamentos"/"nenhum lançamento" durante uma falha real — essa
+        // frase é indistinguível de mês vazio, e esta é a tela de CRIAÇÃO (ver o
+        // docblock acima). Mesma frase de erro que `ListaDeLancamentos.tsx` já usa
+        // nas outras vistas de empresa, para o vocabulário de falha ser um só.
+        <GlassCard padding="none">
+          <p role="alert" className="p-5 text-sm text-negative">
+            Não consegui carregar agora. Recarregue a página.
+          </p>
+        </GlassCard>
+      ) : (
+        <>
+          <FiltrosGastos
+            categorias={categorias}
+            categoriaSelecionada={categoriaSelecionada}
+            onCategoria={setCategoriaSelecionada}
+            periodo={periodo}
+            onPeriodo={setPeriodo}
+          />
+
+          {/* `data-lancamentos-lista` isolado (não `data-lancamentos-acoes` acima
+              nem o `FiltrosGastos` entre os dois): o piso de 44px desta task
+              cobre os controles que ELA introduz — a linha rápida de
+              lançamento e cada linha de `ListaDeLancamentos` — não o corpo do
+              `FiltrosGastos` reaproveitado, cujos chips (`py-1.5` ≈ 32px) vêm
+              inalterados do app pessoal. Ver o achado no relatório da Task 7:
+              mudar aquele padding mexeria num componente AO VIVO do app
+              pessoal por uma exigência que só esta seção tem — decisão que a
+              task pediu para não tomar sozinho. */}
+          <div data-lancamentos-lista className="flex flex-col gap-4">
+            <LinhaRapidaLancamento categorias={categorias} contas={contas} aoCriar={adicionarGasto} />
+
+            <GlassCard className="flex flex-col gap-3">
+              <Eyebrow codigo="13.1" texto="lançamentos" />
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="text-lg font-semibold text-text-primary">{rotulo}</h2>
+                <span className="text-sm text-text-secondary">
+                  {listaFiltrada.length} {listaFiltrada.length === 1 ? 'lançamento' : 'lançamentos'}
+                </span>
+              </div>
+            </GlassCard>
+
+            <ListaDeLancamentos
+              filtro={{}}
+              vazio='Nenhum lançamento neste período. Use a linha acima para registrar o primeiro.'
+              idDoTotal="total-lancamentos"
+              itensPreCarregados={listaFiltrada}
+              edicaoInline={{ aoEditar: editarCampo }}
+              anexos={{ aoAbrirDetalhes: setTransacaoDetalhe }}
+              setores={setores}
+            />
+          </div>
+        </>
+      )}
+
+      <DrawerDetalhes
+        transacao={transacaoDetalhe}
+        aoFechar={() => setTransacaoDetalhe(null)}
+        aoAnexar={() => {}}
+        aoRemoverAnexo={() => {}}
+      />
+    </div>
+  );
+}

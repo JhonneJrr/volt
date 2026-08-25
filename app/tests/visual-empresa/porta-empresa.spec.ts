@@ -91,11 +91,37 @@ test('/empresa/pessoas responde (não redireciona) quando VITE_MODO=empresa', as
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: 'empresa-pessoas-1', nome: 'Empresa Pessoas', pessoal: false }]);
   await interceptarRest(page, 'rpc/membros_do_espaco', []);
+  // Task 10: `/empresa/pessoas` é gated por `gerir_pessoas` (nav + rota) —
+  // sem este mock a guarda redirecionaria ao Painel antes da tela responder.
+  await interceptarRest(page, 'rpc/espacos_onde_posso', ['empresa-pessoas-1']);
 
   await page.goto('/empresa/pessoas');
 
   await expect(page).toHaveURL(/\/empresa\/pessoas$/);
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
+});
+
+// Task 18: a rota deixou de apontar para `EstadoEmConstrucao` (posto pela
+// Task 12) e passou a renderizar a `ConsultorPage` de verdade — a mesma tela
+// do app pessoal, já ciente de espaço. Este teste prova só a FIAÇÃO da rota
+// (o placeholder sumiu, a tela real aparece); a prova de que a chamada à
+// Edge Function leva o `espaco_id` do espaço ativo mora em
+// `consultor-empresa.spec.ts`, que captura o CORPO da requisição.
+test('/empresa/consultor mostra a tela real do Consultor, não o estado em construção', async ({ page }) => {
+  await injetarSessaoFake(page, 'admin-empresa-consultor');
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: 'empresa-consultor-1', nome: 'Empresa Consultor', pessoal: false }]);
+
+  await page.goto('/empresa/consultor');
+
+  await expect(page).toHaveURL(/\/empresa\/consultor$/);
+  // `level: 1` porque a tela vazia da `ConsultorPage` também tem um h2 "Seu
+  // consultor financeiro" (`TelaInicial.tsx`) — sem o nível, `getByRole`
+  // acharia dois "heading" e o teste ficaria ambíguo.
+  await expect(page.getByRole('heading', { level: 1, name: 'Consultor' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Seu consultor financeiro' })).toBeVisible();
+  await expect(page.getByText('Em construção')).toHaveCount(0);
+  await expect(page.getByText('Mapa de processos · 1.5 · 2.5')).toHaveCount(0);
 });
 
 // ── T9b, rodada de correção: a FIAÇÃO da Recepção (achado T-I1) ────────────
