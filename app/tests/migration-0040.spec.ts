@@ -1,0 +1,77 @@
+import { expect, test } from 'playwright/test';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
+
+/**
+ * ALICERCE DA ONDA 4 (risco nº 1 do spec da 0040).
+ *
+ * O Bloco A da migration 0040 (Tasks 11-14) faz `aportes` herdar a
+ * visibilidade de `metas` via `exists (select 1 from public.metas m where
+ * m.id = aportes.meta_id)`, em vez de duplicar a lógica de setor/escopo da
+ * policy de `metas` dentro de `aportes`. Isso só é seguro se o Postgres
+ * aplicar as policies de RLS de `metas` DENTRO da subquery do `exists` --
+ * ou seja, se um usuário que não pode ver uma linha de `metas` via SELECT
+ * também não conseguir fazer o `exists` "enxergá-la" por dentro.
+ *
+ * Este teste NÃO cria a migration 0040 (ela ainda não existe). Ele roda
+ * contra a 0038 tal como está e cria, só dentro do teste, uma policy de
+ * sonda descartável sobre `aportes` que delega inteiramente para `metas`,
+ * para provar (ou refutar) o mecanismo antes de qualquer código real ser
+ * escrito em cima dele.
+ *
+ * Se este teste falhar, o Bloco A da 0040 não se sustenta como desenhado:
+ * o plano B é espelhar as policies da 0038 dentro de `aportes` (mais caro,
+ * reintroduz duplicação). Essa decisão é do dono do projeto, não desta
+ * suíte -- ver task-10-brief.md.
+ */
+
+test('PROVA DO ALICERCE: a RLS de metas se aplica dentro de um exists na policy de aportes', async () => {
+  const db = await bancoComMigrationsReais(38);
+  const dono = await criarUsuario(db, { email: 'dona@acme.local' });
+  const analista = await criarUsuario(db, { email: 'ana@acme.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Acme', false) returning id`);
+  const { rows: setor } = await db.query<{ id: string }>(
+    `insert into public.setores (espaco_id, nome) values ($1,'Comercial') returning id`, [esp[0].id]);
+  const { rows: cargo } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Analista','proprios','{lancar}') returning id`, [esp[0].id]);
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`,
+    [esp[0].id, dono]);
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1,$2,'lancador',$3,$4)`, [esp[0].id, analista, cargo[0].id, setor[0].id]);
+
+  // Meta DO SETOR Comercial. O analista tem escopo `proprios`, entao a 0038
+  // ja NAO deve deixa-lo ver esta meta -- primeiro asserimos isso.
+  const { rows: meta } = await db.query<{ id: string }>(
+    `insert into public.metas (espaco_id, nome, valor_alvo, setor_id)
+     values ($1,'Meta Comercial',1000,$2) returning id`, [esp[0].id, setor[0].id]);
+  await db.query(
+    `insert into public.aportes (espaco_id, meta_id, valor, data) values ($1,$2,100,'2026-08-01')`,
+    [esp[0].id, meta[0].id]);
+
+  await comoUsuario(db, analista, async () => {
+    const { rows } = await db.query(`select id from public.metas`);
+    expect(rows.length, 'pre-condicao: a 0038 ja esconde a meta do setor alheio').toBe(0);
+  });
+
+  // A SONDA: policy de aportes que delega inteiramente para metas.
+  await db.exec(`
+    drop policy if exists aportes_select on public.aportes;
+    create policy aportes_select on public.aportes
+      for select to authenticated
+      using (exists (select 1 from public.metas m where m.id = aportes.meta_id));
+  `);
+
+  await comoUsuario(db, analista, async () => {
+    const { rows } = await db.query(`select id from public.aportes`);
+    expect(rows.length, 'SE ISTO FALHAR, o Bloco A da 0040 nao se sustenta').toBe(0);
+  });
+
+  // E o dono, que VE a meta, continua vendo o aporte.
+  await comoUsuario(db, dono, async () => {
+    const { rows } = await db.query(`select id from public.aportes`);
+    expect(rows.length).toBe(1);
+  });
+});
