@@ -140,6 +140,12 @@ async function mockarDependenciasDeLancamentos(page: import('playwright/test').P
   await page.route('**/rest/v1/aportes*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  // Task 8: `LancamentosPage`/`PendenciasPage` passaram a chamar
+  // `useSetores(espacoId)` — vazio aqui é aditivo, mesmo raciocínio das
+  // rotas de `metas`/`aportes` acima.
+  await page.route('**/rest/v1/setores*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
 }
 
 test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em Lançamentos, A receber e no Painel (Task 17)', async ({

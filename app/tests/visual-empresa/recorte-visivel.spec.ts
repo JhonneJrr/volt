@@ -92,6 +92,35 @@ async function mockarOrcamentosVazio(page: import('playwright/test').Page) {
   );
 }
 
+/** Uma conta única — o mínimo que `useGastosData` (via `LancamentosPage`) exige pra resolver `loading`. */
+async function mockarContas(page: import('playwright/test').Page) {
+  await page.route('**/rest/v1/contas*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          id: 'c1',
+          nome: 'Banco Empresa',
+          tipo: 'banco',
+          instituicao: null,
+          cor: null,
+          icone: null,
+          saldo_inicial: 0,
+          incluir_no_saldo_geral: true,
+          arquivada: false,
+          espaco_id: USUARIO_MOCK,
+          criado_em: '',
+          atualizado_em: '',
+        },
+      ]),
+    }),
+  );
+}
+
+/** Alias do mock filtro-aware acima -- reaproveitado pelo teste do chip de setor (Task 8), que também navega para Lançamentos. */
+const mockarTransacoesLancamentos = mockarTransacoes;
+
 /** O vínculo de QUEM OLHA -- `espaco_membros`, lido direto por `useVinculos`/`useMeuVinculo`. */
 async function mockarMeuVinculo(
   page: import('playwright/test').Page,
@@ -206,6 +235,47 @@ test('Gasto por setor: vazio explica o recorte -- "Você está vendo só o setor
   await expect(vazio).toBeVisible();
   await expect(vazio).toContainText('Você está vendo só o setor Comercial');
   await expect(vazio).toContainText('Nenhuma saída lançada neste mês.');
+});
+
+/**
+ * Task 8 (Onda C, spec §6, dor 4 do dono: "criei um setor e ele não aparece em
+ * lugar nenhum") — `ListaDeLancamentos` ganha a prop opt-in `setores`. Mesma
+ * família de `itensPreCarregados`/`edicaoInline`/`anexos` (Tasks 2/3/4):
+ * ausente => render idêntico a hoje; presente => cada linha com `setor_id`
+ * não-nulo ganha um chip com o NOME do setor (nunca o uuid cru).
+ *
+ * `LancamentosPage` é o consumidor escolhido para provar o caminho novo (usa
+ * `useSetores(espacoId)`, o MESMO hook que `GastoPorSetor` já usa acima nesta
+ * suíte — não um `listarSetores` novo). `PendenciasPage` está coberta por
+ * teste próprio dela (ver `tests/visual-empresa/pendencias.spec.ts`), já que
+ * ambas páginas passam pelo MESMO componente `ListaDeLancamentos` -- provar o
+ * chip numa só evita duplicar a mesma asserção de render duas vezes.
+ */
+test('Chip de setor: linha com setor_id mostra o NOME do setor (não o uuid); linha sem setor não mostra chip (Task 8)', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  await mockarTransacoesLancamentos(page, [
+    transacao({ id: 't-com-setor', tipo: 'saida', valor: 90, data: '2026-08-10', setorId: SETOR_COMERCIAL.id }),
+    transacao({ id: 't-sem-setor', tipo: 'saida', valor: 40, data: '2026-08-11', setorId: null }),
+  ]);
+  await mockarCategoriasESetores(page);
+  await mockarContas(page);
+  await mockarOrcamentosVazio(page);
+
+  await page.goto('/__preview/empresa-lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  const linhaComSetor = page.getByRole('listitem').filter({ hasText: `Lançamento t-com-setor` });
+  const linhaSemSetor = page.getByRole('listitem').filter({ hasText: `Lançamento t-sem-setor` });
+
+  // Mostra o NOME do setor — nunca o uuid `setor-comercial` cru na tela.
+  await expect(linhaComSetor).toContainText(SETOR_COMERCIAL.nome);
+  await expect(linhaComSetor).not.toContainText(SETOR_COMERCIAL.id);
+
+  // Linha sem setor não desenha chip nenhum (nem vazio, nem quebrado).
+  await expect(linhaSemSetor).not.toContainText(SETOR_COMERCIAL.nome);
+  await expect(linhaSemSetor).not.toContainText(SETOR_OPERACIONAL.nome);
 });
 
 test('Gasto por setor: vazio sem escopo de setor mostra só a mensagem, sem inventar recorte', async ({ page }) => {

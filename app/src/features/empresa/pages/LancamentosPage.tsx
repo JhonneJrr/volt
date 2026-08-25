@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { GlassCard } from '../../../components/ui';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { useSetores } from '../../../lib/hooks';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useGastosData } from '../../gastos/useGastosData';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
@@ -113,6 +115,11 @@ function noPeriodo(data: string, periodo: Periodo): boolean {
  * já existe. Gateado como `CartaoTotal` (`DrePage.tsx`) e os tiles de
  * `PainelPage.tsx`: mensagem de erro, nunca contagem fabricada.
  *
+ * **Task 8 (Onda C, spec §6, dor 4 do dono):** `useSetores(espacoId)` — o
+ * MESMO hook que `GastoPorSetor.tsx` (Task 6) já usa, não um `listarSetores`
+ * novo — alimenta a prop opt-in `setores` de `ListaDeLancamentos`, que passa
+ * a desenhar um chip com o nome do setor em cada linha que tem `setor_id`.
+ *
  * Gramática visual: a mesma dos irmãos de mesa (`TitulosPage`,
  * `ConferenciaPage`, `DrePage`) — `h1` + subtítulo, `p-6 lg:p-8`, `GlassCard`
  * como boia. **Não** herda o Reservatório/a metáfora de água — essa é FLUXO,
@@ -128,6 +135,12 @@ export function LancamentosPage() {
   const { loading, erro, categorias, contas, transacoes, adicionarGasto, editarGasto } = useGastosData({
     todosOsTipos: true,
   });
+
+  // Task 8: mesmo hook que `GastoPorSetor.tsx` já usa — `data` some enquanto
+  // pendente/erro, e `ListaDeLancamentos` já trata `setores` ausente como "não
+  // desenhe chip nenhum" (a MESMA regra que já vale pro `undefined` inicial).
+  const { espacoId } = useEspacoAtivo();
+  const { data: setores } = useSetores(espacoId);
 
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
@@ -278,6 +291,7 @@ export function LancamentosPage() {
               itensPreCarregados={listaFiltrada}
               edicaoInline={{ aoEditar: editarCampo }}
               anexos={{ aoAbrirDetalhes: setTransacaoDetalhe }}
+              setores={setores}
             />
           </div>
         </>

@@ -73,6 +73,11 @@ async function prepararLancamentos(
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  // Task 8: `LancamentosPage` passou a chamar `useSetores(espacoId)` — vazio
+  // aqui é aditivo, mesmo raciocínio do mock de `orcamentos` acima.
+  await page.route('**/rest/v1/setores*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const metodo = route.request().method();
     if (metodo === 'POST' && opcoes.onPost) {
@@ -191,6 +196,9 @@ test('o filtro de categoria esconde os lançamentos de outras categorias', async
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  await page.route('**/rest/v1/setores*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
   await page.route('**/rest/v1/transacoes*', (route) =>
     route.fulfill({
       status: 200,
@@ -283,6 +291,9 @@ test('em erro de carga, a tela NÃO diz "nenhum lançamento" nem mostra contagem
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA]) }),
   );
   await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/rest/v1/setores*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
   // Só transações falha, de propósito: isolar a causa do erro exatamente

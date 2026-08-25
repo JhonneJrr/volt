@@ -126,6 +126,13 @@ async function mockarDependencias(page: import('playwright/test').Page) {
   await page.route('**/rest/v1/contas*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA]) }),
   );
+  // Task 8: `PendenciasPage` passou a chamar `useSetores(espacoId)` — vazio
+  // aqui é suficiente (esta suíte não prova o chip, só evita a rota real
+  // caindo fora do sandbox de teste, mesmo raciocínio do mock de `orcamentos`
+  // em `empresa-lancamentos.spec.ts`).
+  await page.route('**/rest/v1/setores*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
 }
 
 test('as 3 sub-abas renderizam e os totalizadores do cabeçalho somam certo (Task 3)', async ({ page }) => {

@@ -81,6 +81,19 @@ export interface ListaDeLancamentosProps {
   anexos?: {
     aoAbrirDetalhes: (t: Transacao) => void;
   };
+  /**
+   * Task 8 (Onda C, spec §6, dor 4 do dono: "criei um setor e ele não aparece
+   * em lugar nenhum") — MESMA família opt-in de `itensPreCarregados`/
+   * `edicaoInline`/`anexos` acima: ausente, nenhuma linha muda (render
+   * idêntico a antes desta task); presente, toda linha com `setor_id`
+   * não-nulo ganha um chip pequeno com o NOME do setor (nunca o uuid cru).
+   * Uma linha com `setor_id` que não bate com nenhum item desta lista (setor
+   * apagado, ou a lista ainda não chegou) fica SEM chip — mesma disciplina de
+   * `GastoPorSetor.tsx` (nunca mostrar id cru), só que aqui "não achei"
+   * escolhe desenhar nada em vez de "Setor removido": a linha cabe pouco
+   * espaço e o chip é decoração, não a informação central da linha.
+   */
+  setores?: Array<{ id: string; nome: string }>;
 }
 
 /**
@@ -168,6 +181,7 @@ export function ListaDeLancamentos({
   itensPreCarregados,
   edicaoInline,
   anexos,
+  setores,
 }: ListaDeLancamentosProps) {
   const buscaPropriaHabilitada = itensPreCarregados === undefined;
   const {
@@ -181,6 +195,14 @@ export function ListaDeLancamentos({
   const categoriaPorId = useMemo(
     () => new Map<string, Categoria>((categorias ?? []).map((c) => [c.id, c])),
     [categorias],
+  );
+
+  // Task 8: só existe quando `setores` foi passado — ausente, o Map fica
+  // vazio e nenhuma linha encontra setor nenhum (equivalente a nunca desenhar
+  // o chip), sem precisar de um `if` extra no JSX abaixo.
+  const setorPorId = useMemo(
+    () => new Map<string, string>((setores ?? []).map((s) => [s.id, s.nome])),
+    [setores],
   );
 
   // Centavos inteiros: soma em float diverge do numeric exato do Postgres.
@@ -233,6 +255,7 @@ export function ListaDeLancamentos({
                 const categoria = t.categoria_id ? categoriaPorId.get(t.categoria_id) : undefined;
                 const cor = categoria?.cor ?? '#8A90A6';
                 const ehEntrada = t.tipo === 'entrada';
+                const nomeDoSetor = t.setor_id ? setorPorId.get(t.setor_id) : undefined;
                 return (
                   <li key={t.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                     <span
@@ -278,6 +301,11 @@ export function ListaDeLancamentos({
                       ) : (
                         <p className="truncate text-xs text-text-muted">{categoria?.nome ?? 'Sem categoria'}</p>
                       )}
+                      {nomeDoSetor ? (
+                        <span className="mt-1 inline-flex w-fit max-w-full items-center truncate rounded-pill bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent-strong">
+                          {nomeDoSetor}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="flex flex-col items-end gap-1">
                       {edicaoInline ? (

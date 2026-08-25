@@ -10,7 +10,17 @@ const BASE = `http://localhost:${PORTA}`;
 // que serve o mesmo conteúdo em sub-abas (`?aba=pagar|receber|conferir`).
 // Os testes abaixo navegam pela rota CANÔNICA nova (preview de Pendências);
 // o teste de redirect, ao final do arquivo, cobre o deep link antigo.
+// Task 8: `PendenciasPage` passou a chamar `useSetores(espacoId)` — vazio é
+// aditivo, evita a rota real caindo fora do sandbox de teste. Reaproveitado
+// pelos 4 testes de Pendências desta suíte.
+async function mockarSetoresVazio(page: import('playwright/test').Page) {
+  await page.route('**/rest/v1/setores*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+}
+
 test('Pendências (sub-aba Pagar) lista so saida pendente, e o total confere', async ({ page }) => {
+  await mockarSetoresVazio(page);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     // Filtro-aware: um mock que devolve os mesmos dois lançamentos para
     // QUALQUER query string não alcança o filtro (o defeito não vira teste
@@ -44,6 +54,7 @@ test('Pendências (sub-aba Pagar) lista so saida pendente, e o total confere', a
 });
 
 test('Pendências (sub-aba Receber) lista so entrada pendente, e o total confere', async ({ page }) => {
+  await mockarSetoresVazio(page);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     // Filtro-aware nas DUAS dimensões que distinguem esta sub-aba da "Pagar":
     // `efetivada=eq.false` (pendente) e `tipo=eq.entrada` (achado da revisão
@@ -87,6 +98,7 @@ test('Pendências (sub-aba Receber) lista so entrada pendente, e o total confere
 test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', async ({ page }) => {
   const patches: Array<{ url: string; corpo: unknown }> = [];
 
+  await mockarSetoresVazio(page);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     if (route.request().method() === 'PATCH') {
       patches.push({ url: route.request().url(), corpo: JSON.parse(route.request().postData() ?? '{}') });
@@ -135,6 +147,7 @@ test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', as
 test('deep link antigo de A pagar/A receber/Conferência redireciona para a sub-aba certa de Pendências', async ({
   page,
 }) => {
+  await mockarSetoresVazio(page);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });

@@ -1,7 +1,8 @@
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../../../components/ui';
 import { formatBRL } from '../../../lib/format';
-import { useAtualizarTransacao, useTransacoes } from '../../../lib/hooks';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { useAtualizarTransacao, useSetores, useTransacoes } from '../../../lib/hooks';
 import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
 
 /**
@@ -15,6 +16,12 @@ import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
  * As rotas ANTIGAS (`empresaPagar`/`empresaReceber`/`empresaConciliacao`)
  * viraram redirects pra cá na Task 4, que também apagou
  * `TitulosPage.tsx`/`ConferenciaPage.tsx`.
+ *
+ * **Task 8 (Onda C, spec §6, dor 4 do dono):** as 3 sub-abas passam `setores`
+ * (via `useSetores(espacoId)`, o MESMO hook de `LancamentosPage`/
+ * `GastoPorSetor`) para `ListaDeLancamentos` — puramente aditivo, não muda
+ * NENHUM outro comportamento desta tela (ela continua sem `edicaoInline`/
+ * `anexos`, que nunca fizeram parte do que Pendências passa).
  *
  * `useMesAtivo` (Task 2) — NÃO É CONSUMIDO aqui, de propósito: pendência não
  * é um corte de mês, é atemporal (uma conta vencida em julho continua "a
@@ -66,6 +73,10 @@ export function PendenciasPage() {
       { replace: true },
     );
   }
+
+  // Task 8: mesmo hook que `LancamentosPage`/`GastoPorSetor` já usam.
+  const { espacoId } = useEspacoAtivo();
+  const { data: setores } = useSetores(espacoId);
 
   // "Conferir" funciona a partir das 3 sub-abas — mesma mutação de
   // `ConferenciaPage.tsx`, uma instância só, compartilhada.
@@ -126,6 +137,7 @@ export function PendenciasPage() {
             vazio="Nenhuma conta em aberto. Toda saída lançada já foi liquidada."
             idDoTotal="total-a-pagar"
             acao={acaoConferir}
+            setores={setores}
           />
         </div>
       )}
@@ -137,6 +149,7 @@ export function PendenciasPage() {
             vazio="Nada a receber em aberto no momento."
             idDoTotal="total-a-receber"
             acao={acaoConferir}
+            setores={setores}
           />
         </div>
       )}
@@ -148,6 +161,7 @@ export function PendenciasPage() {
             vazio="Nada pendente de conferência."
             idDoTotal="total-a-conferir"
             acao={acaoConferir}
+            setores={setores}
           />
         </div>
       )}
