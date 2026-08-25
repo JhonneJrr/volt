@@ -33,15 +33,16 @@ import { PerfilDialog } from './PerfilDialog';
  * lê para "nome visível", e é ela que `PerfilDialog` invalida depois de
  * salvar (ver o cabeçalho de lá).
  *
- * ── "Perfil" antes de "Sair", mas o foco de ativação continua em "Sair" ────
+ * ── "Perfil" antes de "Sair", e o foco de ativação segue o primeiro item ───
  * O brief pede "Perfil" ANTES de "Sair" na lista visível. O
  * `primeiroItemRef` que o clique/Enter/Espaço foca (ver `focoPendente`
- * abaixo) continua mirando "Sair" especificamente — por RÓTULO agora, não
- * mais por índice 0 — porque os dois testes de foco da fase 3
- * (`menu-avatar-foco.spec.ts`) verificam por nome que é "Sair" quem recebe o
- * foco, e a Task 9 foi explícita: aqueles dois testes têm de continuar
- * passando SEM MUDAR. Redirecionar o foco de ativação para o item novo é
- * decisão de UX que ficou fora do escopo desta task.
+ * abaixo) mira o PRIMEIRO item renderizado (índice 0 de `ITENS_MENU`), não
+ * um rótulo fixo — então, com "Perfil" agora na frente, é "Perfil" quem
+ * recebe o foco de ativação. Faz sentido: quem ativa o menu deve pousar no
+ * item mais seguro primeiro, não pular direto para o mais destrutivo
+ * ("Sair"). Isso é ortogonal à disciplina hover-vs-clique documentada acima
+ * em `focoPendente` — hover continua nunca disparando foco; só QUEM recebe o
+ * foco numa ativação real mudou, porque a ordem visível mudou.
  */
 
 interface ItemMenu {
@@ -203,10 +204,10 @@ export function MenuAvatar() {
               </p>
             </div>
           )}
-          {ITENS_MENU.map(({ rotulo, Icone, aoClicar }) => (
+          {ITENS_MENU.map(({ rotulo, Icone, aoClicar }, indice) => (
             <button
               key={rotulo}
-              ref={rotulo === 'Sair' ? primeiroItemRef : undefined}
+              ref={indice === 0 ? primeiroItemRef : undefined}
               type="button"
               role="menuitem"
               onClick={aoClicar}

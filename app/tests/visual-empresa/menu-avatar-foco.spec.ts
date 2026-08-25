@@ -10,24 +10,26 @@
  * campo que o usuário estivesse usando em outro lugar da tela.
  *
  * A correção guarda o MOTIVO da abertura mais recente (hover vs. ativação) e
- * só foca "Sair" quando não foi hover. Este arquivo prova as duas metades:
- * (a) hover abre o menu sem mover o foco; (b) clique (que também cobre
- * Enter/Espaço — botão nativo dispara `click` nos dois) abre E foca "Sair".
+ * só foca o primeiro item quando não foi hover. Este arquivo prova as duas
+ * metades: (a) hover abre o menu sem mover o foco; (b) clique (que também
+ * cobre Enter/Espaço — botão nativo dispara `click` nos dois) abre E foca o
+ * primeiro item da lista.
  *
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real —
  * `auth/v1` e `rest/v1` respondidos localmente.
  *
  * ── Task 9 (Onda C) ──────────────────────────────────────────────────────────
- * Os dois testes acima continuam INTOCADOS — nem o `beforeEach` compartilhado
- * mudou. Os novos, abaixo, cobrem o bloco de contexto (setor·cargo / "dona da
+ * Os dois testes acima continuam com a MESMA disciplina hover-vs-clique
+ * (nem o `beforeEach` compartilhado mudou), mas agora afirmam foco em
+ * "Perfil" em vez de "Sair" — fix de ronda de revisão: "Perfil" entrou ANTES
+ * de "Sair" na lista visível (brief da Task 9), e o `primeiroItemRef` que o
+ * clique/Enter/Espaço foca mira o PRIMEIRO item renderizado (índice 0), não
+ * mais um rótulo fixo. Como "Perfil" agora é o primeiro item, é ele quem
+ * recebe o foco de ativação — o item mais seguro, não o mais destrutivo.
+ * Os novos testes abaixo cobrem o bloco de contexto (setor·cargo / "dona da
  * empresa") e o item "Perfil" que a Task 9 acrescenta, cada um com o próprio
  * mock de `espaco_membros`/`setores`/`cargos`/RPC `membros_do_espaco` — o
  * `beforeEach` já cobre o resto (sessão, `perfis` de acesso, `espacos`).
- *
- * "Perfil" entra ANTES de "Sair" na lista visível (brief da Task 9), mas o
- * `primeiroItemRef` que o clique/Enter/Espaço foca continua mirando "Sair"
- * especificamente (por rótulo, não mais por índice 0) — é o que mantém os
- * dois testes de foco acima passando SEM tocar no texto deles.
  */
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
@@ -55,21 +57,21 @@ test('hover abre o menu do avatar SEM mover o foco do teclado', async ({ page })
   await avatar.hover();
 
   // O menu abriu (hover é a via de abertura por mouse)...
-  await expect(page.getByRole('menuitem', { name: 'Sair' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Perfil' })).toBeVisible();
   // ...mas o foco continua exatamente onde estava antes do hover.
   await expect(mesAnterior).toBeFocused();
 });
 
-test('clique no avatar abre o menu E foca "Sair"', async ({ page }) => {
+test('clique no avatar abre o menu E foca "Perfil"', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/empresa/painel');
 
   const avatar = page.getByRole('button', { name: 'Menu da conta' });
   await avatar.click();
 
-  const sair = page.getByRole('menuitem', { name: 'Sair' });
-  await expect(sair).toBeVisible();
-  await expect(sair).toBeFocused();
+  const perfil = page.getByRole('menuitem', { name: 'Perfil' });
+  await expect(perfil).toBeVisible();
+  await expect(perfil).toBeFocused();
 });
 
 // ── Task 9: bloco de contexto (setor·cargo / "dona da empresa") + Perfil ────
