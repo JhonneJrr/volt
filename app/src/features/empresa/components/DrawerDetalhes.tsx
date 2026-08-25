@@ -23,6 +23,15 @@ export interface DrawerDetalhesProps {
    */
   aoAnexar: (arquivo: File) => void;
   aoRemoverAnexo: () => void;
+  /**
+   * Mensagem de erro (pt-BR) do ÚLTIMO `aoAnexar`/`aoRemoverAnexo` que
+   * falhou no consumidor (`LancamentosPage.tsx` chama `subirNota`/
+   * `removerNota` de verdade e guarda a mensagem num `useState` próprio).
+   * `undefined`/`null` = nada a mostrar. Quem decide QUANDO limpar (trocar
+   * de lançamento, fechar o drawer) é o consumidor — este componente só
+   * exibe, mesmo espírito de só invocar `aoAnexar`/`aoRemoverAnexo` acima.
+   */
+  erroAnexo?: string | null;
 }
 
 const FOCAVEIS = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -55,7 +64,7 @@ function origemLabel(origem: OrigemTransacao): string {
  * (rotulado, nunca `disabled`) chamando `aoAnexar` no `onChange`, com um
  * botão "Remover" que só aparece quando `transacao.boleto_url` já existe.
  */
-export function DrawerDetalhes({ transacao, aoFechar, aoAnexar, aoRemoverAnexo }: DrawerDetalhesProps) {
+export function DrawerDetalhes({ transacao, aoFechar, aoAnexar, aoRemoverAnexo, erroAnexo }: DrawerDetalhesProps) {
   const painelRef = useRef<HTMLDivElement>(null);
   const { espacoId } = useEspacoAtivo();
   const { data: categorias } = useCategorias();
@@ -218,6 +227,14 @@ export function DrawerDetalhes({ transacao, aoFechar, aoAnexar, aoRemoverAnexo }
                 </button>
               ) : null}
             </div>
+            {/* Mesmo padrão de `PessoasPage.tsx`: erro compacto, inline,
+                nunca `alert()`. O consumidor decide a mensagem e quando
+                limpar — ver o docblock de `erroAnexo` na prop. */}
+            {erroAnexo ? (
+              <p role="alert" className="text-xs text-negative">
+                {erroAnexo}
+              </p>
+            ) : null}
           </div>
         </div>
       </div>

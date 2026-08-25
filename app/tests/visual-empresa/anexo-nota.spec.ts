@@ -224,3 +224,53 @@ test('escolher um arquivo no clipe chama subirNota (PUT no Storage, caminho espa
     `/storage/v1/object/notas/empresa-anexo-nota/${TRANSACAO_EXISTENTE.id}/nota.pdf`,
   );
 });
+
+// Ruling do controlador (rodada de correção): a dívida 26 cobre o caminho
+// INTEIRO Lançamentos → "Ver detalhes" → drawer, não só o clipe da lista.
+// `LancamentosPage.tsx` era o resquício mudo — `aoAnexar`/`aoRemoverAnexo`
+// ficavam `() => {}` mesmo depois do gate do Storage cair. Este teste prova
+// que o input DENTRO do drawer, chegando por `LancamentosPage` (não por um
+// componente isolado), chama `subirNota` de verdade — mesmo padrão do teste
+// acima para o clipe da lista.
+test('escolher um arquivo no input do drawer (via LancamentosPage) chama subirNota', async ({ page }) => {
+  const chamadasDeStorage: string[] = [];
+  await page.route('**/storage/v1/object/**', (route) => {
+    chamadasDeStorage.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{"Key":"ok"}' });
+  });
+
+  await montarPagina(page);
+
+  // `montarPagina` responde ao PATCH de `transacoes` com `[]` (suficiente
+  // para os outros testes, que não olham o resultado do PATCH) — mas
+  // `atualizarTransacao` usa `.select().single()`, que EXIGE exatamente uma
+  // linha de volta. Sobrescreve só para este teste, com a linha atualizada
+  // (registrado DEPOIS de `montarPagina`, então tem prioridade).
+  await page.route('**/rest/v1/transacoes*', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...TRANSACAO_EXISTENTE,
+        boleto_url: `empresa-anexo-nota/${TRANSACAO_EXISTENTE.id}/nota-drawer.pdf`,
+      }),
+    });
+  });
+
+  await page.getByRole('button', { name: `Ver detalhes de ${TRANSACAO_EXISTENTE.descricao}` }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toBeVisible();
+
+  await drawer
+    .getByLabel('Anexar nota fiscal')
+    .setInputFiles({ name: 'nota-drawer.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fake') });
+
+  await expect.poll(() => chamadasDeStorage.length).toBeGreaterThan(0);
+  expect(chamadasDeStorage[0]).toContain(
+    `/storage/v1/object/notas/empresa-anexo-nota/${TRANSACAO_EXISTENTE.id}/nota-drawer.pdf`,
+  );
+
+  // Sucesso atualiza o drawer no lugar: "Remover" aparece sem fechar/reabrir.
+  await expect(drawer.getByRole('button', { name: 'Remover' })).toBeVisible();
+});

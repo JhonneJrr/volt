@@ -11,6 +11,7 @@ import type { Periodo } from '../../gastos/components/FiltrosGastos';
 import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
 import { ID_LINHA_RAPIDA_DESCRICAO, LinhaRapidaLancamento } from '../components/LinhaRapidaLancamento';
 import { DrawerDetalhes } from '../components/DrawerDetalhes';
+import { removerNota, subirNota } from '../../../lib/services/anexos';
 import type { Transacao } from '../../../types';
 
 /**
@@ -145,13 +146,55 @@ export function LancamentosPage() {
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
 
-  // Task 4 (Onda A, spec §5 decisão f) — DEGRADADO: `DrawerDetalhes` mostra o
-  // lançamento em modo SÓ LEITURA (o gate do dono para o Storage segue
-  // pendente, ver `lib/services/anexos.ts` e o relatório da task). `aoAnexar`/
-  // `aoRemoverAnexo` ficam no-op — a UI nem oferece o caminho para chamá-las
-  // (a seção de anexo do drawer é um aviso fixo, sem input), então nenhum dos
-  // dois roda de verdade nesta fase.
+  // Task 1 (dívida 26, resquício da degradação da Task 4): `DrawerDetalhes`
+  // chama `aoAnexar`/`aoRemoverAnexo` de verdade agora — o gate do Storage
+  // caiu em 25/08 (bucket `notas`/policies aplicados em produção). Este
+  // componente é quem MONTA as chamadas reais a `subirNota`/`removerNota`
+  // (`lib/services/anexos.ts`), mesmo padrão de `ClipeDeAnexo`
+  // (`ListaDeLancamentos.tsx`): valida antes da rede (dentro de `subirNota`),
+  // erro vira mensagem inline (`erroAnexo`, nunca `alert()`), nunca
+  // silenciosa. `erroAnexo` reseta a cada abertura/fechamento do drawer — um
+  // erro de UM lançamento não deve sobreviver para o próximo que o usuário
+  // abrir. `espacoId` é o MESMO de `useEspacoAtivo()` já lido acima (Task 8).
   const [transacaoDetalhe, setTransacaoDetalhe] = useState<Transacao | null>(null);
+  const [erroAnexo, setErroAnexo] = useState<string | null>(null);
+
+  function abrirDetalhes(t: Transacao) {
+    setErroAnexo(null);
+    setTransacaoDetalhe(t);
+  }
+
+  function fecharDetalhes() {
+    setErroAnexo(null);
+    setTransacaoDetalhe(null);
+  }
+
+  const MENSAGEM_ERRO_ANEXO_PADRAO = 'Não consegui enviar o anexo agora. Tente de novo.';
+  const MENSAGEM_ERRO_REMOCAO_PADRAO = 'Não consegui remover o anexo agora. Tente de novo.';
+
+  async function aoAnexarNota(arquivo: File) {
+    if (!espacoId || !transacaoDetalhe) return;
+    setErroAnexo(null);
+    try {
+      const caminho = await subirNota(espacoId, transacaoDetalhe.id, arquivo);
+      // Atualiza o registro local do drawer (sem isso, "Remover" só apareceria
+      // depois de fechar e reabrir — o drawer não escuta `useGastosData`).
+      setTransacaoDetalhe((atual) => (atual ? { ...atual, boleto_url: caminho } : atual));
+    } catch (erro) {
+      setErroAnexo(erro instanceof Error ? erro.message : MENSAGEM_ERRO_ANEXO_PADRAO);
+    }
+  }
+
+  async function aoRemoverAnexoDaNota() {
+    if (!espacoId || !transacaoDetalhe?.boleto_url) return;
+    setErroAnexo(null);
+    try {
+      await removerNota(espacoId, transacaoDetalhe.id, transacaoDetalhe.boleto_url);
+      setTransacaoDetalhe((atual) => (atual ? { ...atual, boleto_url: null } : atual));
+    } catch (erro) {
+      setErroAnexo(erro instanceof Error ? erro.message : MENSAGEM_ERRO_REMOCAO_PADRAO);
+    }
+  }
 
   // `?novo=1` — contrato de interface com a paleta de comandos (Task 11,
   // `PaletaComandos.tsx`): "Novo lançamento" navega para cá com o parâmetro.
@@ -298,7 +341,7 @@ export function LancamentosPage() {
               idDoTotal="total-lancamentos"
               itensPreCarregados={listaFiltrada}
               edicaoInline={{ aoEditar: editarCampo }}
-              anexos={{ aoAbrirDetalhes: setTransacaoDetalhe }}
+              anexos={{ aoAbrirDetalhes: abrirDetalhes }}
               setores={setores}
             />
           </div>
@@ -307,9 +350,10 @@ export function LancamentosPage() {
 
       <DrawerDetalhes
         transacao={transacaoDetalhe}
-        aoFechar={() => setTransacaoDetalhe(null)}
-        aoAnexar={() => {}}
-        aoRemoverAnexo={() => {}}
+        aoFechar={fecharDetalhes}
+        aoAnexar={aoAnexarNota}
+        aoRemoverAnexo={aoRemoverAnexoDaNota}
+        erroAnexo={erroAnexo}
       />
     </div>
   );
