@@ -170,14 +170,19 @@ Pendências continua **ignorando o mês ativo**, de propósito — uma conta
 vencida em julho é pendência em agosto. O comentário já está no arquivo e a
 onda não o contradiz.
 
-Duas correções entram aqui porque são de um parágrafo e são exatamente a
-queixa da auditoria de 24/08:
+Uma correção entra junto: **a prop `edicaoInline` em Pendências** (dívida
+24). `ListaDeLancamentos` é o mesmo componente de Lançamentos; sem ela, você
+vê que está vencido e tem de ir a outra aba para dar baixa.
 
-- **A ordenação**, que hoje promete "das mais próximas de vencer" e a query
-  faz ao contrário.
-- **A prop `edicaoInline` em Pendências** (dívida 24). `ListaDeLancamentos` é
-  o mesmo componente de Lançamentos; sem ela, você vê que está vencido e tem
-  de ir a outra aba para dar baixa.
+⚠️ **Correção de fato, medida ao escrever o plano (25/08).** A versão
+aprovada deste spec listava também "corrigir a ordenação de Pendências", com
+base no achado da auditoria de 24/08. **Isso já foi consertado pela Fase 4**:
+`PendenciasPage.tsx:93-94` e `:146-170` passam `ordem: 'asc'`, e
+`services/transacoes.ts:21` traduz para `.order('data', { ascending: true })`
+— o vencimento mais próximo no topo, como o texto da tela promete. O spec
+visual `visual-empresa/pendencias.spec.ts` já prende esse comportamento. Não
+há o que corrigir; o item saiu do escopo da Onda 2. Registrado aqui, e não
+apagado em silêncio, pela regra "remedir antes de agir".
 
 ---
 
