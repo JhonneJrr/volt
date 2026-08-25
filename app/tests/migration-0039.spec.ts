@@ -268,13 +268,27 @@ test('a linha do DONO segue intocavel para o gerente', async () => {
 test('remover_membro_do_espaco apaga o vinculo e DEIXA a conta', async () => {
   const db = await bancoComMigrationsReais(39);
   const e = await empresaComGerente(db);
+  // Mutacao E a asserção do vinculo, na MESMA sessão do gerente (achado da
+  // revisão desta task): `espaco_membros` tem policy de SELECT que deixa um
+  // membro do espaço ver a linha de outro membro (medido: antes do DELETE,
+  // o gerente enxerga a linha do analista -- não é recorte por "só a própria
+  // linha"), então rows=0 depois do DELETE prova de fato "não existe mais",
+  // não "RLS escondeu". Rodar fora seria a armadilha 5.4 (asserção fora de
+  // comoUsuario é defeito) sem necessidade técnica nenhuma aqui.
   await comoUsuario(db, e.gerente, async () => {
     await db.query(`select public.remover_membro_do_espaco($1,$2)`, [e.espaco, e.analista]);
+    const { rows: vinc } = await db.query(
+      `select 1 from public.espaco_membros where usuario_id = $1 and espaco_id = $2`,
+      [e.analista, e.espaco]);
+    expect(vinc.length).toBe(0);
   });
-  const { rows: vinc } = await db.query(
-    `select 1 from public.espaco_membros where usuario_id = $1 and espaco_id = $2`,
-    [e.analista, e.espaco]);
-  expect(vinc.length).toBe(0);
+  // `auth.users` FICA fora de propósito, não por folga: `authenticated` não
+  // tem GRANT nenhum no schema `auth` (medido: rodar esta mesma query dentro
+  // de comoUsuario(gerente) lança 42501 "permission denied for schema auth"
+  // -- erro de PERMISSÃO, não RLS filtrando -- então a asserção de dentro é
+  // tecnicamente inviável para esta tabela específica, ao contrário de
+  // espaco_membros acima). Superusuário aqui é a única forma de confirmar
+  // que a conta sobreviveu.
   const { rows: conta } = await db.query(`select 1 from auth.users where id = $1`, [e.analista]);
   expect(conta.length).toBe(1);
 });
