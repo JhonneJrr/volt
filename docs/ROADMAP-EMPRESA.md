@@ -559,11 +559,11 @@ sempre; ficam fora do escopo da Fase 4.
 
    ```sql
    insert into storage.buckets (id, name, public) values ('notas', 'notas', false);
-   create policy "notas insert do proprio espaco" on storage.objects for insert
+   create policy "notas_insert" on storage.objects for insert to authenticated
      with check (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
-   create policy "notas select do proprio espaco" on storage.objects for select
+   create policy "notas_select" on storage.objects for select to authenticated
      using (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
-   create policy "notas delete do proprio espaco" on storage.objects for delete
+   create policy "notas_delete" on storage.objects for delete to authenticated
      using (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
    ```
 
