@@ -170,6 +170,7 @@ export function PainelPage() {
         <p className="text-sm text-text-secondary">
           Fluxo de caixa de {periodo.rotulo}: o que fechou, o que está por vir.
         </p>
+        <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">ver tudo</p>
       </header>
 
       {algumErro ? (

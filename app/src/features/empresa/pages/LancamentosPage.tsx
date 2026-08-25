@@ -235,6 +235,7 @@ export function LancamentosPage() {
             Escrituração de {rotulo}: registre e edite as saídas e entradas da empresa por aqui — é o que
             alimenta A pagar, A receber, Conferência, DRE e Painel.
           </p>
+          <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">registrar</p>
         </div>
       </header>
 

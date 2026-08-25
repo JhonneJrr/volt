@@ -1,65 +1,73 @@
 # RETOMAR AQUI
 
-**A fase Empresa 3 — identidade e completude — está FECHADA.** As 12 tasks do
-plano `docs/superpowers/plans/2026-08-24-empresa3-identidade-e-completude.md`
-passaram pelo portão completo em série (Task 12, `.superpowers/sdd/
-2026-08-24-empresa3-identidade-e-completude/`). Branch **`worktree-empresa-2a`**,
-HEAD **`598ed23`** + o commit de fecho desta task — **não mesclada em `master`**.
+**A fase Empresa 4 — de demo a produto — está FECHADA.** As 11 tasks do plano
+`docs/superpowers/plans/2026-08-24-empresa4-de-demo-a-produto.md` passaram pelo
+portão completo em série (Task 11, `.superpowers/sdd/
+2026-08-24-empresa4-de-demo-a-produto/`). Branch **`worktree-empresa-2a`**,
+HEAD é o commit de fecho desta task (docs: fase Empresa 4 fechada) — **não mesclada em `master`**.
 
-**Leia `docs/ROADMAP-EMPRESA.md` PARTE 2** — tem o estado novo (7 abas, o
-portão medido) e a PARTE 6 tem as dívidas registradas, incluindo a nova
-**Dívida 22 (categorias por setor)**.
+**Leia `docs/ROADMAP-EMPRESA.md` PARTE 2** — tem o estado novo (portão medido,
+auditoria QA) e a **PARTE 6** tem as dívidas registradas; a **PARTE 7** tem o
+que ainda depende do dono — hoje só o SQL de bucket/policies do Storage.
 
 **E leia `docs/MAPA-DE-PROCESSOS.md`** — a fonte de domínio das abas: 17 setores
 e ~110 microprocessos da Torres Consultoria, que o dono mandou usar no
 desenvolvimento das abas (22/08).
 
-Estado em **2026-08-24**. Meta: **25/08**.
+Estado em **2026-08-24**. **Não há mais data de demo organizando o roadmap** —
+virada de frame do dono em 24/08 (ver cabeçalho do `ROADMAP-EMPRESA.md`): o
+produto evolui como produto.
 
 ---
 
-## 🎉 AS 7 ABAS DO VOLT EMPRESA, HOJE
+## 🎉 AS 7 ABAS DO VOLT EMPRESA, HOJE — com identidade de papel e nav por permissão
 
-Painel · Lançamentos · Pendências · DRE · **Orçamento** · **Consultor** ·
-Hierarquia
+Painel ("ver tudo") · Lançamentos ("registrar") · Pendências ("cobrar e
+pagar") · DRE ("apurar") · Orçamento ("planejar") · Consultor · Hierarquia
+(só dono e `gerir_pessoas` — Task 10 desta fase).
 
-A navegação **caiu de 9 para 7 abas** nesta fase: "A pagar", "A receber" e
-"Conferência" deixaram de ser telas próprias e viraram sub-abas de
-**Pendências** (Task 3/4 do plano). Um deep link antigo (`/__preview/
-empresa-pagar` etc.) continua funcionando via redirect.
+A Fase 4 não mudou a contagem de abas (segue 7, herdado da Fase 3). O que
+mudou: a linha rápida de lançamento e a edição inline ("planilha viva"), o
+Painel virou hub com mini-DRE/orçado-x-realizado/gasto-por-setor/forecast, o
+setor ficou visível (chip nas listas, avatar com setor·cargo), e agora cada
+aba tem o subtítulo de papel acima, no padrão do `Eyebrow` da Fase 3.
 
-**Portão final medido (Task 12, série, `598ed23`):**
+**Portão final medido (Task 11, série, HEAD = commit de fecho desta task):**
 
 | projeto | resultado |
 |---|---|
-| `lint` | 0 erro · **37 warnings** |
+| `lint` | 0 erro (warnings pré-existentes, nenhum `jsx-a11y`) |
 | `build` | limpo |
-| `unit` | **580 passed** |
-| `visual-empresa` | **87 passed** |
-| `visual` (`--workers=1`) | **210 passed · 2 skipped · 0 failed** |
+| `unit` | **601 passed** |
+| `visual-empresa` | **123 passed** |
+| `visual` (`--workers=1`, isolado) | **210 passed · 2 skipped · 0 failed** |
 
-Bate todos os pisos do plano. Os 37 warnings de lint já existiam ANTES desta
-task (não é regressão desta fase — a baseline do plano de "≤36" já estava
-desatualizada quando a Task 12 começou).
+Bate todos os pisos do plano. Rodado em série, sem paralelismo — nenhum dos
+flakies conhecidos do plano (`mare.spec.ts:279`/`:305`,
+`nota-fiscal.spec.ts` ~`:317`, `empresa-shell-item-ativo.spec.ts`) flakou
+nesta corrida, nem precisou de segunda tentativa.
 
-⚠️ `mare.spec.ts:279`/`:305` e `nota-fiscal.spec.ts:188` continuam na lista de
-flakies conhecidos do plano sob carga paralela — **todos verdes na corrida em
-série** que produziu os números acima. Sempre re-rode com `--workers=1` antes
-de reportar falha.
+## O que as 11 tasks do plano entregaram
 
-## O que as 12 tasks do plano entregaram
+| Onda | Tasks | Entrega |
+|---|---|---|
+| 0 — conserto crítico | 1 | Fix do `tipo_conta` em `criar-funcionario` (bug A1 da auditoria QA) — **deployado em produção**, autorizado pelo dono |
+| A — planilha viva | 2–4 | Linha rápida de lançamento · edição inline (o modal de edição morre na porta empresa) · anexo de NF (clipe + drawer, degradado — SQL do Storage é gate do dono, ainda pendente) |
+| B — painel-hub | 5–7 | Mini-DRE · orçado x realizado compacto no Painel · visão "Gasto por setor" com vazio que explica o recorte (conserto do A2) · forecast aritmético honesto |
+| C — setor visível, nav por permissão, fecho | 8–11 | Chip de setor nas listas · avatar com setor·cargo + Perfil simples · Hierarquia só para dono/`gerir_pessoas` (conserto do A3) · subtítulos de papel + portão completo + fecho da fase |
 
-| Task | Entrega |
-|---|---|
-| 1 | Tokens v4 do protótipo e fontes (Sora/JetBrains Mono) |
-| 2 | Contexto de mês, topbar, menu do avatar, toggle de tema |
-| 3–4 | Lista rica + `PendenciasPage`, rotas e navegação de 7 abas |
-| 5 | Mês ativo nas 4 telas que precisam dele |
-| 6–7 | `serieMensal`/RioFluxo, Painel vira o dashboard |
-| 8–9 | Cascata na DRE, barras-bala no Orçamento |
-| 10 | Editar lançamento passa a trocar tipo e pendência (ordem do dono 24/08) |
-| 11 | Paleta de comandos Ctrl+K |
-| 12 | Fecho: portão completo, eyebrows finais, docs, Dívida 22 registrada |
+**Os dois gates do dono da fase**, e o que aconteceu com cada um:
+
+1. **Deploy de `criar-funcionario`** (Task 1) — ✅ **feito**. Autorizado pelo
+   dono via `AskUserQuestion` em 24/08; smoke pós-deploy confirmou 401 sem
+   `Authorization`.
+2. **SQL do bucket `notas` + policies de `storage.objects`** (Task 4) — 🔴
+   **ainda pendente**. O dono estava ausente quando a task chegou nele; a
+   task NÃO aplicou o SQL (infraestrutura irreversível de produção não é
+   coberta por autorização genérica de ausência) e degradou: clipe
+   desabilitado com tooltip "em breve", drawer sem seção de anexo. O SQL
+   exato está no `task-4-report.md` do plano e replicado na PARTE 7 do
+   `ROADMAP-EMPRESA.md`.
 
 ---
 
@@ -90,8 +98,8 @@ escrita** (`PGRST204`, coluna inexistente) — e o erro é **mudo**, porque o
 `onError` do `crud.ts` só desfaz o otimista. **Isso é esperado até você
 autorizar as migrations.** Tudo o mais funciona.
 
-➡️ **Para a Etapa 0 e a D13, isto basta.** Publicar só é necessário para o
-cliente ver de fora.
+⚠️ **O clipe de anexar nota fiscal está desabilitado** ("em breve") até o SQL
+do Storage (acima) ser autorizado — comportamento esperado, não bug.
 
 ---
 
@@ -102,96 +110,71 @@ cliente ver de fora.
 
 **`master` é auto-deploy para produção pela Vercel — todo push publica.**
 
-⚠️ **O dono se ausentou em 23/08 dizendo "o que for para me questionar, imagine
-que eu aceitei o recomendado".** Isso **NÃO cobre** aplicar migration, fazer
-merge nem dar push. Autorização genérica não revoga proibição específica sobre
-ação irreversível. Ver a memória `feedback-ausencia-siga-sem-mim`.
-
-➡️ **A Task 13 deve rodar os Steps 1 e 2 e PARAR antes do 3.** Isso já está
-escrito no brief dela.
+⚠️ **Autorização genérica de ausência do dono NÃO cobre** aplicar migration,
+mexer em Storage de produção, fazer merge nem dar push. Autorização genérica
+não revoga proibição específica sobre ação irreversível. Ver a memória
+`feedback-ausencia-siga-sem-mim` — foi exatamente esta regra que manteve o
+gate do Storage fechado nesta fase.
 
 ---
 
 ## 🎯 O QUE FAZER AO RETOMAR
 
-**Não há task de código pendente.** O código parou para a vistoria de design.
+**Não há task de código pendente da Fase 4.** As 11 tasks estão fechadas.
 
-1. Ler o fim de `.superpowers/sdd/2026-08-22-volt-empresa-vistas-e-centro-de-custo/progress.md`
-   — é o ledger, e está completo.
-2. **Se o dono já fez a D13:** anexar os achados dele ao `docs/ROADMAP-EMPRESA.md`
-   e decidir o que entra antes de 25/08.
-3. **Se ele autorizar publicar:** a ordem é **0037 → verificar coluna e as 4
-   policies no catálogo → 0038 → verificar → só então merge**. Nunca o inverso.
-4. **A batelada de limpeza** (`task 23` da lista, tudo diferido) só depois da
-   vistoria: os estados de erro I2/I3 da revisão ampla, os minors das Tasks 14 a
-   19, o `schema.sql`, e a recomendação de um **toast de falha em
-   `criarHooksCrud`** — que resolveria três achados de uma vez, porque hoje o
-   `onError` faz rollback mudo e todo defeito de escrita vira "sumiu
-   misteriosamente".
+1. Ler `docs/ROADMAP-EMPRESA.md` PARTE 3, item 4 — a fila de candidatos a
+   Fase 5, colhida das dívidas da PARTE 6.
+2. **Se o dono autorizar o SQL do Storage:** aplicar instrução por instrução
+   (o SQL está no `task-4-report.md` da Fase 4), religar o clipe/drawer que
+   já estão escritos e testados (só esperando o bucket existir), e trocar o
+   status da dívida na PARTE 7.
+3. **Se ele autorizar as migrations 0037/0038:** a ordem é **0037 → verificar
+   coluna e as 4 policies no catálogo → 0038 → verificar → só então merge**.
+   Nunca o inverso.
+4. **O dono escolhe a próxima fase** — não emendar Fase 5 sozinho.
 
 ---
 
 ## 📌 PENDENTE DO DONO — cobrar quando ele voltar
 
-Ele pediu para ser avisado. O registro completo está na **PARTE 7 do
-`docs/ROADMAP-EMPRESA.md`**; o resumo:
+O registro completo está na **PARTE 7 do `docs/ROADMAP-EMPRESA.md`**; o
+resumo:
 
-1. **Vistoria de design D13** — telas do Volt pessoal lado a lado com as do Volt
-   Empresa, ele clicando. Acumulou quatro pautas: a **dívida 16** (polimento da
-   Hierarquia), as **dívidas 17 e 18** (novas, de 23/08), a pergunta do
-   **Ruling 12** (*"Orçamento merece aba própria ou fica na DRE?"*) e a
-   **auditoria do mapa de processos**. O artefato de apoio está pronto:
-   `.superpowers/sdd/.../VISTORIA-D13-MAPA.md`, aba por aba.
-2. 🔴 **O espaço de empresa tem ZERO transações — ISTO CONTINUA ABERTO E É O
-   GARGALO.** Todas as nove abas renderizam estado vazio até alguém lançar. A
-   **Etapa 0** do `docs/ROTEIRO-DEMO-2508.md` são ~10 minutos dele, e agora vale
-   mais: com o checkbox e o seletor de tipo, dá para encher as três abas do eixo
-   pendente e ver o Painel com número de verdade.
-3. ✅ **RESOLVIDO em 23/08** — "A receber" tinha ficado sem produtor; a Task 17
-   entregou o eixo saída × entrada e ela enche.
-4. 🔴 **`supabase/schema.sql` está em 15/08 refletindo até a 0025** (produção
-   está na 0036). **A revisão ampla elevou a severidade disto:** não é dívida de
-   documentação, é **arma carregada**. O cabeçalho do arquivo manda *"cole este
-   arquivo INTEIRO no SQL Editor"*, e fazer isso hoje **(a)** recriaria as
-   policies de `orcamentos`/`metas` na forma da 0024, **apagando em silêncio todo
-   o recorte por escopo das 0037/0038**, e **(b)** re-dispararia o
-   `grant … on all tables` da 0016, que o `CLAUDE.md` registra como o que evapora
-   a proteção de coluna do CPF da 0021.
-   ✅ A parte das Edge Functions foi **medida e corrigida** em 23/08: as três
-   estão ACTIVE, e a `consultor-ia` v12 inclui o filtro por `espaco_id`.
-5. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
-6. **Regerar senha provisória não existe** — senha perdida = conta inutilizável.
+1. 🔴 **SQL do bucket `notas` + policies de Storage** — gate da Fase 4 (Task
+   4), ainda pendente. SQL exato em `task-4-report.md`.
+2. **Migrations 0037/0038 + merge em `master`** — ordem: migrations →
+   verificação → merge, nunca o inverso.
+3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
+4. **`supabase/schema.sql` desatualizado — continua "arma carregada".** Não
+   colar o arquivo inteiro no SQL Editor sem atualizar antes (recriaria
+   policies antigas por cima das da 0037/0038 e re-dispararia o grant em
+   massa que evapora a proteção do CPF).
+5. **1 conta `trabalho` órfã em produção** — decidir se apaga.
+6. **Regerar senha provisória não existe** — senha perdida = conta
+   inutilizável.
 
 ---
 
-## ⚠️ AS TRÊS REGRAS QUE NASCERAM DE DEFEITO REAL HOJE
+## ⚠️ AS TRÊS REGRAS QUE NASCERAM DE DEFEITO REAL (Fase 3)
 
 **1. Task que altera uma TELA roda todo spec que renderiza aquela tela** — não só
-os specs que a task escreveu. A Task 9 pôs um componente na DRE, rodou só
-`visual-empresa` e o próprio spec, e quebrou `empresa-vistas.spec.ts:171`, que
-ninguém tocava desde a Task 6. **Passou por três portões**, inclusive um revisor
-que viu a lacuna, escreveu "considero coberto" e errou.
+os specs que a task escreveu.
 
-**2. Contagem de teste igual NÃO é ausência de regressão.** "21/21 antes e
-depois" foi verdade e não provava nada sobre o corpo do POST — que nenhum teste
-do repositório capturava.
+**2. Contagem de teste igual NÃO é ausência de regressão.**
 
-**3. Não inventar procedência.** A 0038 afirmava *"o controlador foi consultado"*
-sobre consulta que nunca houve. A decisão estava certa; a procedência era
-inventada, em SQL permanente. Mesma família da regra contra falsificar histórico
-de git. **Se decidiu sozinho, escreva que decidiu sozinho.**
+**3. Não inventar procedência.** Se decidiu sozinho, escreva que decidiu
+sozinho — mesma família da regra contra falsificar histórico de git.
 
-**E uma que é minha:** "conferi a cadeia" só vale se **todo** elo foi lido. Eu
-confirmei quatro de cinco, presumi o quinto — que era justamente o errado — e
-repassei ao dono um alarme falso de que publicar quebraria o app pessoal.
+Histórico completo dos três casos que geraram estas regras:
+`docs/ROADMAP-EMPRESA.md` (versão arquivada da Fase 3) ou o ledger
+`.superpowers/sdd/2026-08-24-empresa3-identidade-e-completude/progress.md`.
 
 ---
 
 ## Como trabalhar
 
 Entrar por **`superpowers:subagent-driven-development` 6.3.0** e usar **os
-templates dela, VERBATIM**. Não improvisar prompt — o hook de `PreToolUse` do
-Agent avisa, e hoje ele me pegou fazendo exatamente isso.
+templates dela, VERBATIM**. Não improvisar prompt.
 
 Os arquivos, resolvidos nesta máquina:
 
@@ -204,15 +187,15 @@ Os arquivos, resolvidos nesta máquina:
 ```
 
 ⚠️ **O `task-brief` extrai só a seção do plano e PERDE as correções.** Complete à
-mão depois de extrair. Os briefs 10 a 13 já estão completos.
+mão depois de extrair.
 
 ⚠️ **`sed -i` no Git Bash do Windows converte o arquivo inteiro de CRLF para LF**
 como efeito colateral — invisível no `git diff` porque o `.gitattributes`
-normaliza, mas os bytes mudam. Para editar doc CRLF, **use Python em modo
-binário** e confira o hash.
+normaliza, mas os bytes mudam. Para editar doc CRLF (este arquivo incluso),
+**use Python em modo binário** e confira com `file` depois.
 
 ⚠️ **Nunca `git checkout --` para desfazer prova por mutação** (regra 1.2 do
-ROADMAP — já apagou trabalho aqui). Use `sed` inverso com backup e hash.
+ROADMAP). Use `sed` inverso com backup e hash.
 
 ⚠️ **Nunca despachar dois implementadores em paralelo** (a skill proíbe:
 conflitos). Revisor é read-only e pode rodar junto.
@@ -221,8 +204,8 @@ conflitos). Revisor é read-only e pode rodar junto.
 Instrua todos a rodar em **primeiro plano** e a **commitar em etapas**.
 
 ⚠️ **Portas do Playwright: 5183 e 5184.** Duas frentes colidem mesmo em worktrees
-diferentes. A suíte `visual` roda **isolada** — `nota-fiscal.spec.ts:188` é flaky
-sob carga, reconfirmado.
+diferentes. A suíte `visual` roda **isolada** (`--workers=1`) no portão de
+fecho — reconfirmado nesta task, sem flake.
 
 ## 🧹 Higiene
 

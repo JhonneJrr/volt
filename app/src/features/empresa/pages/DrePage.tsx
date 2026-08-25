@@ -117,6 +117,7 @@ export function DrePage() {
       <header>
         <h1 className="text-xl font-bold text-text-primary">DRE</h1>
         <p className="text-sm text-text-secondary">Resultado gerencial de {rotulo}, por categoria.</p>
+        <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">apurar</p>
       </header>
 
       {/*

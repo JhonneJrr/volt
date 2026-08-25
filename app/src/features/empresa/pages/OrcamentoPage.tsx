@@ -29,6 +29,7 @@ export function OrcamentoPage() {
       <header>
         <h1 className="text-xl font-bold text-text-primary">Orçamento</h1>
         <p className="text-sm text-text-secondary">Orçado × realizado por centro de custo em {rotulo}.</p>
+        <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">planejar</p>
       </header>
 
       <OrcadoXRealizado

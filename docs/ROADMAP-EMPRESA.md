@@ -161,6 +161,34 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
+## Fase Empresa 4 — de demo a produto, fechada em 24/08
+
+As 11 tasks do plano `.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`
+fecharam pelo portão completo em série (Task 11). Entregou: fix do bug A1
+(`tipo_conta` em `criar-funcionario`, **deployado em produção**), planilha
+viva (linha rápida + edição inline em Lançamentos, modal de edição morto na
+porta empresa), anexo de nota fiscal (clipe + drawer — degradado, SQL do
+Storage é gate do dono ainda pendente), Painel virou hub (mini-DRE, orçado x
+realizado compacto, Gasto por setor com vazio honesto, forecast aritmético),
+setor visível (chip nas listas, avatar com setor·cargo, Perfil simples), nav
+por permissão (Hierarquia só para dono/`gerir_pessoas`), e subtítulo de papel
+em cada aba.
+
+**Números finais medidos (Task 11, série):** `lint` 0 erro (warnings
+pré-existentes, zero `jsx-a11y`) · `build` limpo · `unit` **601 passed** ·
+`visual-empresa` **123 passed** · `visual` (`--workers=1`, isolado) **210
+passed · 2 skipped · 0 failed**. Nenhum dos flakies conhecidos do plano
+(`mare.spec.ts:279`/`:305`, `nota-fiscal.spec.ts` ~`:317`,
+`empresa-shell-item-ativo.spec.ts`) flakou nesta corrida. Branch
+`worktree-empresa-2a` — **ainda não mesclada em `master`**.
+
+**O único gate do dono que segue pendente:** o SQL do bucket `notas` +
+policies de `storage.objects` (Task 4) — o dono estava ausente quando a task
+chegou nele, e infraestrutura irreversível de produção não é coberta por
+autorização genérica de ausência. O SQL exato está no
+`task-4-report.md` do plano; ver PARTE 7. O outro gate da fase — deploy de
+`criar-funcionario` (Task 1) — **foi autorizado e feito** em 24/08.
+
 ## Fase Empresa 3 — identidade e completude, fechada em 24/08
 
 As 12 tasks do plano `.superpowers/sdd/2026-08-24-empresa3-identidade-e-completude/`
@@ -225,36 +253,35 @@ medir de novo no momento de usar.
 
 # PARTE 3 — A ORDEM DE TRABALHO AGORA
 
-## 1. Fase Empresa 4 — De demo a produto — EM EXECUÇÃO
+## 1. Fase Empresa 4 — De demo a produto — FECHADA em 24/08
 
 Plano: `docs/superpowers/plans/2026-08-24-empresa4-de-demo-a-produto.md` (11
 tasks, 4 ondas). Spec: `docs/superpowers/specs/2026-08-24-volt-empresa-produto-fase4-design.md`
-— em conflito, o spec vence. Entrar por `superpowers:subagent-driven-development`.
-Modelo: **Sonnet** em implementador e revisor (ordem do dono, 24/08); revisão
-final da branch no modelo mais capaz.
+— em conflito, o spec vence. As 11 tasks passaram pelo portão completo em
+série (Task 11) — números em PARTE 2.
 
 | Onda | Tasks | Entrega |
 |---|---|---|
-| **0 — conserto crítico** | 1 | Fix do A1 (`tipo_conta` no UPDATE de perfis). ⚠️ deploy é **gate do dono** |
-| **A — planilha viva** | 2–4 | Linha rápida de lançamento (cria sem modal) · edição inline (o modal de edição morre na porta empresa) · anexo de NF (clipe + drawer). ⚠️ SQL de bucket/policies do Storage é **gate do dono** |
+| **0 — conserto crítico** | 1 | Fix do A1 (`tipo_conta` no UPDATE de perfis). Deploy **feito** (gate do dono, autorizado) |
+| **A — planilha viva** | 2–4 | Linha rápida de lançamento (cria sem modal) · edição inline (o modal de edição morre na porta empresa) · anexo de NF (clipe + drawer, degradado). SQL de bucket/policies do Storage segue **gate do dono, pendente** |
 | **B — painel-hub** | 5–7 | Mini-DRE · orçado x realizado compacto · visão por setor + vazio que explica o recorte (conserto do A2) · forecast aritmético |
-| **C — setor visível, nav por permissão, fecho** | 8–11 | Chip de setor nas listas · avatar com contexto + Perfil simples · Hierarquia só para dono/`gerir_pessoas` (conserto do A3) · eyebrows de papel + portão completo + fecho da fase |
+| **C — setor visível, nav por permissão, fecho** | 8–11 | Chip de setor nas listas · avatar com contexto + Perfil simples · Hierarquia só para dono/`gerir_pessoas` (conserto do A3) · subtítulos de papel + portão completo + fecho da fase |
 
 Nenhuma migration de schema nesta fase; as únicas mudanças fora do frontend
-são a function `criar-funcionario` (Task 1) e o bucket de Storage (Task 4) —
-os dois gates abaixo.
+foram a function `criar-funcionario` (Task 1, **deployada**) e o bucket de
+Storage (Task 4, **ainda não autorizado**).
 
-## 2. Depois da Fase 4: os 2 gates do dono, se ainda pendentes
+## 2. O gate do dono que segue pendente
 
-1. **Deploy de `criar-funcionario`** (Onda 0, Task 1, Step 5) — Management
-   API; token = `tail -1` dos `sbp_` do arquivo de credenciais (o primeiro
-   está revogado). Ordem: fix commitado → autorização → deploy → smoke:
-   chamar sem `Authorization` → 401/403, nunca 200.
-2. **SQL do bucket `notas` + policies de `storage.objects`** (Onda A, Task 4,
-   Step 1) — infra de produção nova (o Storage está hoje **vazio**: zero
-   buckets, zero policies). Aplicar instrução por instrução, conferindo
-   `rowCount`. Se negado, a Task 4 degrada: clipe desabilitado + drawer sem
-   anexo.
+**SQL do bucket `notas` + policies de `storage.objects`** (Onda A, Task 4,
+Step 1) — infra de produção nova (o Storage está hoje **vazio**: zero
+buckets, zero policies). SQL exato no `task-4-report.md` da Fase 4. Aplicar
+instrução por instrução, conferindo `rowCount`. Enquanto pendente, a UI segue
+degradada: clipe desabilitado + drawer sem anexo — código já escrito e
+testado, só falta o bucket existir.
+
+O outro gate da fase — **deploy de `criar-funcionario`** — foi autorizado e
+feito em 24/08 (smoke: sem `Authorization` → 401, nunca 200).
 
 ## 3. Migrations 0037/0038 — aplicar, depois verificar, depois merge (nunca o inverso)
 
@@ -526,22 +553,43 @@ sempre; ficam fora do escopo da Fase 4.
 
 # PARTE 7 — PENDENTE DO DONO
 
-1. **Deploy de `criar-funcionario`** — gate da Fase 4 Onda 0 (Task 1, Step 5).
-2. **SQL do bucket `notas` + policies de Storage** — gate da Fase 4 Onda A
-   (Task 4, Step 1).
-3. **Migrations 0037/0038 + merge em `master`** — ordem: migrations →
+1. 🔴 **SQL do bucket `notas` + policies de Storage** — gate da Fase 4 Onda A
+   (Task 4, Step 1), **ainda pendente** (o dono estava ausente quando a task
+   chegou nele). SQL exato:
+
+   ```sql
+   insert into storage.buckets (id, name, public) values ('notas', 'notas', false);
+   create policy "notas insert do proprio espaco" on storage.objects for insert
+     with check (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
+   create policy "notas select do proprio espaco" on storage.objects for select
+     using (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
+   create policy "notas delete do proprio espaco" on storage.objects for delete
+     using (bucket_id = 'notas' and (storage.foldername(name))[1] in (select public.espacos_meus()::text));
+   ```
+
+   (a primeira pasta do caminho é o `espaco_id`, comparado com
+   `espacos_meus()` nas três policies — ver `task-4-report.md` para o
+   raciocínio completo). Enquanto pendente, o clipe de anexar nota fiscal
+   fica desabilitado ("em breve") e o drawer de detalhes não mostra seção de
+   anexo — código já escrito e testado (`lib/services/anexos.ts`), só falta
+   o bucket existir.
+2. **Migrations 0037/0038 + merge em `master`** — ordem: migrations →
    verificação → merge, nunca o inverso (PARTE 3, item 3).
-4. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
-5. **`supabase/schema.sql` desatualizado — continua "arma carregada".** O
+3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
+4. **`supabase/schema.sql` desatualizado — continua "arma carregada".** O
    cabeçalho manda colar o arquivo inteiro no SQL Editor; fazer isso hoje
    recriaria policies antigas em cima das da 0037/0038 (apagando em silêncio
    o recorte por escopo) e re-dispararia o `grant … on all tables` que evapora
    a proteção de coluna do CPF (0021). Não rodar sem atualizar o arquivo
    antes.
-6. **1 conta `trabalho` órfã em produção** — conta de empresa sem empresa
+5. **1 conta `trabalho` órfã em produção** — conta de empresa sem empresa
    nenhuma. Se foi teste abandonado, o dono decide se apaga (cascade para 7
    tabelas — dívida 1).
-7. **Regerar senha provisória não existe** — dívida 3.
+6. **Regerar senha provisória não existe** — dívida 3.
+
+✅ **Deploy de `criar-funcionario`** (gate da Fase 4 Onda 0, Task 1) — feito e
+autorizado em 24/08, não é mais pendente. Smoke pós-deploy: sem
+`Authorization` → 401, nunca 200.
 
 Contas de teste QA (dona e funcionário) existem e seguem disponíveis para
 qualquer verificação manual — credenciais na memória do assistente

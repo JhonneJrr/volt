@@ -111,6 +111,9 @@ export function PendenciasPage() {
           <span>pendências</span>
           <span aria-hidden className="h-px flex-1 bg-border-glass" />
         </div>
+        <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
+          cobrar e pagar
+        </p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Totalizador rotulo="a pagar" valor={totalAPagar} tom="negativo" testId="pendencias-total-a-pagar" />
