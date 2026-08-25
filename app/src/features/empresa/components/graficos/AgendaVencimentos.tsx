@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '../../../../components/ui';
+import { diasAteVencer, seloDeVencimento } from '../../../../lib/aging';
 import { formatBRL, hojeBrasilISO } from '../../../../lib/format';
 import { paths } from '../../../../routes/paths';
 import type { Transacao } from '../../../../types';
@@ -20,13 +21,6 @@ export interface AgendaVencimentosProps {
 function dataLocal(iso: string): Date {
   const [ano, mes, dia] = iso.split('-').map(Number);
   return new Date(ano ?? 1970, (mes ?? 1) - 1, dia ?? 1);
-}
-
-/** Dias entre hoje e `iso`: positivo = no futuro, negativo = já venceu. */
-function diasAte(iso: string, hojeISO: string): number {
-  const alvo = dataLocal(iso).getTime();
-  const hoje = dataLocal(hojeISO).getTime();
-  return Math.round((alvo - hoje) / 86_400_000);
 }
 
 /**
@@ -57,10 +51,10 @@ export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
       <span aria-hidden className="pointer-events-none absolute inset-y-2 left-3 w-px bg-border-glass" />
       {titulos.map((t) => {
         const entrada = t.tipo === 'entrada';
-        const dias = diasAte(t.data, hojeISO);
+        const dias = diasAteVencer(t.data, hojeISO);
         const atrasado = dias < 0;
         const urgente = !atrasado && dias <= 5;
-        const selo = atrasado ? `venceu há ${Math.abs(dias)}d` : `em ${dias}d`;
+        const selo = seloDeVencimento(dias);
         const quando = dataLocal(t.data)
           .toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' })
           .replace('.', '');
