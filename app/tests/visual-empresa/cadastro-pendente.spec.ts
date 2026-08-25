@@ -168,7 +168,7 @@ test('primeiro login com metadado completo: a empresa nasce SOZINHA, sem formul�
   // Chegou no painel. A navegação lateral só fica de pé quando a casca tem uma
   // empresa resolvida (`semNavegacao` em `AppShellEmpresa`) — é a âncora
   // positiva mais forte desta tela.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(7);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
   await expect(page.locator('main')).toContainText('Painel');
 
   // E não pediu NADA de novo — o defeito que o dono apontou. O par positivo
@@ -278,7 +278,7 @@ test('a RPC de criar empresa é chamada EXATAMENTE UMA VEZ, mesmo com a sessão 
   abrirPortao();
 
   // Âncora positiva: uma vez SÓ, mas essa uma vez funcionou de verdade.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(7);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
   await expect(page.locator('main')).toContainText('Painel');
   expect(chamadasDe(rede, 'criar_espaco_empresa').length, 'criou de novo depois de concluir').toBe(1);
 });

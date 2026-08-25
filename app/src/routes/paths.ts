@@ -88,6 +88,15 @@ export const paths = {
    * `TitulosPage.tsx`/`ConferenciaPage.tsx`.
    */
   empresaPendencias: '/empresa/pendencias',
+  /**
+   * Contas (Task 8, microprocessos `12.4`–`12.5` — ver
+   * `docs/MAPA-DE-PROCESSOS.md`) — a lista de contas bancárias/caixa da
+   * empresa, reusando `CartaoConta` (`features/carteira/components`) e os
+   * hooks `useContas`/`useTransacoes` já existentes. Sem recorte por
+   * permissão: toda pessoa da empresa vê onde o dinheiro está. Só a LISTA
+   * nesta task — criar/editar/apagar conta é a Task 9.
+   */
+  empresaContas: '/empresa/contas',
   empresaDre: '/empresa/dre',
   /**
    * Orçamento por centro de custo (microprocesso `2.6`, ver
@@ -111,6 +120,8 @@ export const paths = {
   previewEmpresaConferencia: '/__preview/empresa-conferencia',
   /** Preview de DEV da aba Pendências (Volt Empresa, Task 3), sem sessão. Igual às outras `__preview`. */
   previewEmpresaPendencias: '/__preview/empresa-pendencias',
+  /** Preview de DEV da aba Contas (Volt Empresa, Task 8), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaContas: '/__preview/empresa-contas',
   /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
   previewEmpresaDre: '/__preview/empresa-dre',
   /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */

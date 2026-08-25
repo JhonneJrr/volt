@@ -18,6 +18,7 @@ import { useEspacosOndeGerencio, useModo } from '../lib/hooks';
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
 import {
+  ContasPage,
   DrePage,
   HierarquiaPage,
   LancamentosPage,
@@ -120,7 +121,7 @@ function LoginPorModo() {
  * `HierarquiaPage` só monta DEPOIS que o veredito chegar — nem por um
  * instante ela dispara a própria rede (`useMembros` etc.) sem a permissão
  * confirmada. `AppShellEmpresa` seguindo o mesmo padrão para a nav (não
- * renderiza os 6/7 itens até resolver) é o que evita a aba piscar por cima
+ * renderiza os 7/8 itens até resolver) é o que evita a aba piscar por cima
  * disso.
  */
 function RotaHierarquia() {
@@ -411,6 +412,27 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <PendenciasPage /> }],
   },
+  // Preview de DEV: a aba Contas (Task 8), sem auth/realtime. Mesmo raciocínio
+  // das rotas de preview acima — `ContasPage` chama `useContas`/`useTransacoes`
+  // de verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
+  // e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaContas,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <ContasPage /> }],
+  },
   // Preview de DEV: a aba DRE (Task 5), sem auth/realtime. Mesmo raciocínio
   // das rotas de preview acima — `DrePage` chama `useTransacoes`/`useCategorias`
   // de verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
@@ -513,6 +535,8 @@ export const router = createBrowserRouter([
           },
           // Pendências (Task 3) — funde as três acima numa tela com sub-abas.
           { path: paths.empresaPendencias, element: <PendenciasPage /> },
+          // Contas (Task 8) — a lista de contas da empresa, com saldo derivado.
+          { path: paths.empresaContas, element: <ContasPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
           { path: paths.empresaOrcamento, element: <OrcamentoPage /> },
           // Consultor (Task 18): a MESMA `ConsultorPage` do app pessoal — nenhuma

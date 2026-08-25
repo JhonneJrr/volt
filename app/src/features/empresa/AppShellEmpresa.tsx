@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
-  Building2, CloudOff, Hourglass, MessageSquare, PieChart, Receipt, Scale, Users,
+  Building2, CloudOff, Hourglass, Landmark, MessageSquare, PieChart, Receipt, Scale, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
@@ -33,7 +33,8 @@ import type { ButtonSize, ButtonVariant } from '../../components/ui';
  * neste projeto) a lateral vira faixa horizontal rolável: o celular continua
  * servindo para lançar, que é onde o Volt ganha dos concorrentes.
  *
- * 7 itens desde a Task 4 — antes eram 9 (Task 14 havia somado Orçamento).
+ * 8 itens desde a Task 8 (Contas) — eram 7 desde a Task 4 (antes disso 9,
+ * Task 14 havia somado Orçamento).
  * "A pagar", "A receber" e "Conferência" eram o MESMO componente
  * (`TitulosPage`, parametrizado por `tipo`) mais uma quase-cópia
  * (`ConferenciaPage`): a Task 3 fundiu as três em `PendenciasPage`, com
@@ -58,6 +59,7 @@ function itensParaNav(podeGerirPessoas: boolean) {
     { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
     { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt },
     { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass },
+    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark },
     { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
     { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale },
     { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
@@ -322,7 +324,7 @@ export function AppShellEmpresa() {
   // `RotaHierarquia` (`router.tsx`) consulta — mesmo hook, mesma chave de
   // cache, então os dois nunca podem discordar sobre a mesma pessoa/espaço.
   //
-  // Rotas `/__preview/empresa*` (`semSessao`) continuam mostrando os 7 itens:
+  // Rotas `/__preview/empresa*` (`semSessao`) continuam mostrando os 8 itens:
   // a RPC nunca sai sem sessão (`enabled: false` no hook), e recortar a nav
   // de uma tela de DEV sem permissão nenhuma para consultar quebraria toda a
   // suíte de preview que já existia antes desta task, sem nenhum ganho real

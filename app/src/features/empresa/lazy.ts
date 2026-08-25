@@ -75,3 +75,13 @@ export const PainelPage = lazy(() => import('./pages/PainelPage').then((m) => ({
 export const LancamentosPage = lazy(() =>
   import('./pages/LancamentosPage').then((m) => ({ default: m.LancamentosPage })),
 );
+
+/**
+ * `ContasPage` (Task 8) — serve `empresaContas`. Aba nova: lista as contas da
+ * empresa (`CartaoConta`, reaproveitado de `features/carteira`) com o saldo
+ * derivado das transações. Mesmo raciocínio de code-splitting das páginas
+ * acima: fora do barril estático, `lazy()` próprio.
+ */
+export const ContasPage = lazy(() =>
+  import('./pages/ContasPage').then((m) => ({ default: m.ContasPage })),
+);

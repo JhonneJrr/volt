@@ -203,7 +203,7 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
-  // Task 10: nav com os 7 itens exige o mock — mesma guarda dos testes acima.
+  // Task 10: nav com os 8 itens exige o mock — mesma guarda dos testes acima.
   await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
   await page.route('**/rest/v1/espacos*', (rota) => {
     chamadasEspacos += 1;
@@ -222,7 +222,7 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
 
   // Estado inicial: app de pé, de verdade — nav e conteúdo.
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(7);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
 
   // Força um REFETCH da MESMA query (sem `page.reload` — isso apagaria o
   // cache do React Query inteiro, o que não é o cenário: o cenário é uma
@@ -244,6 +244,6 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
   // confirmar" e a navegação sumia (M3), mesmo com um app que funcionava
   // um instante atrás.
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(7);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
   await expect(page.getByText(/não foi possível confirmar/i)).toHaveCount(0);
 });
