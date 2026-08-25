@@ -5,6 +5,13 @@
  * nova: `contas` já é por espaço (0024) e `contas_delete` já é dono-only
  * (0032). CRUD (criar/editar/apagar) fica para a Task 9; esta tela só lista.
  *
+ * Task 9 acrescenta o CRUD: "Nova conta" abre `AddContaDialog` (reusado do
+ * Pessoal); editar é o mesmo dialog, pré-preenchido; remover é gated a
+ * `souDono` NA TELA — a policy `contas_delete` (0032) já recusaria os outros
+ * no banco, mas a Fase 3 nomeou a dívida de oferecer um botão que o RLS
+ * recusaria ("+ Novo oferecido a quem o RLS recusa"). `ConfirmDialog` some
+ * antes de executar.
+ *
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real —
  * `auth/v1` e `rest/v1` respondidos localmente (`route.fulfill()`, nunca
  * `route.continue()`).
@@ -14,6 +21,22 @@ import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const EMPRESA_ID = 'empresa-contas';
+const USUARIO_MOCK = 'usuario-contas';
+
+const CONTA_ITAU = {
+  id: 'c2',
+  espaco_id: EMPRESA_ID,
+  nome: 'Itaú PJ',
+  tipo: 'banco',
+  instituicao: 'Itaú',
+  icone: 'landmark',
+  cor: '#6d5efc',
+  saldo_inicial: 1000,
+  incluir_no_saldo_geral: true,
+  arquivada: false,
+  criado_em: '',
+  atualizado_em: '',
+};
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
@@ -21,7 +44,7 @@ test.beforeEach(async ({ page }) => {
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Contas', pessoal: false }]);
-  await injetarSessaoFake(page, 'usuario-contas');
+  await injetarSessaoFake(page, USUARIO_MOCK);
 });
 
 test('a aba Contas existe na navegacao e abre', async ({ page }) => {
@@ -47,20 +70,7 @@ test('a tela lista as contas do espaco e mostra o saldo de cada uma', async ({ p
       criado_em: '',
       atualizado_em: '',
     },
-    {
-      id: 'c2',
-      espaco_id: EMPRESA_ID,
-      nome: 'Itaú PJ',
-      tipo: 'banco',
-      instituicao: 'Itaú',
-      icone: 'landmark',
-      cor: '#6d5efc',
-      saldo_inicial: 1000,
-      incluir_no_saldo_geral: true,
-      arquivada: false,
-      criado_em: '',
-      atualizado_em: '',
-    },
+    CONTA_ITAU,
   ]);
   await page.goto('/empresa/contas');
   await expect(page.getByText('Caixa')).toBeVisible();
@@ -70,4 +80,44 @@ test('a tela lista as contas do espaco e mostra o saldo de cada uma', async ({ p
 test('o papel da aba aparece acima do titulo -- padrao Eyebrow das outras abas', async ({ page }) => {
   await page.goto('/empresa/contas');
   await expect(page.getByText(/onde o dinheiro está/i)).toBeVisible();
+});
+
+test('criar conta manda o espaco_id certo no corpo', async ({ page }) => {
+  let corpo: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/contas*', async (rota) => {
+    if (rota.request().method() === 'POST') {
+      corpo = rota.request().postDataJSON() as Record<string, unknown>;
+      return rota.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
+    }
+    return rota.fallback();
+  });
+  await page.goto('/empresa/contas');
+  await page.getByRole('button', { name: /nova conta/i }).click();
+  await page.getByRole('textbox', { name: /nome/i }).fill('Bradesco PJ');
+  // O rótulo do botão de submissão do `AddContaDialog` no modo criação é
+  // "Criar conta" (não "Salvar" — só o modo edição usa "Salvar alterações").
+  await page.getByRole('button', { name: /criar conta/i }).click();
+  await expect.poll(() => corpo).not.toBeNull();
+  expect((corpo as unknown as Record<string, unknown>).espaco_id).toBe(EMPRESA_ID);
+  expect((corpo as unknown as Record<string, unknown>).arquivada).toBe(false);
+});
+
+test('quem NAO e dono nao ve o botao de remover conta', async ({ page }) => {
+  await interceptarRest(page, 'contas', [CONTA_ITAU]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await page.goto('/empresa/contas');
+  await expect(page.getByText('Itaú PJ')).toBeVisible();
+  await expect(page.getByRole('button', { name: /remover conta/i })).toHaveCount(0);
+});
+
+test('o dono ve o remover, e ele pede confirmacao antes', async ({ page }) => {
+  await interceptarRest(page, 'contas', [CONTA_ITAU]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await page.goto('/empresa/contas');
+  await page.getByRole('button', { name: /remover conta Itaú PJ/i }).click();
+  await expect(page.getByRole('dialog')).toContainText(/não tem volta|permanente/i);
 });

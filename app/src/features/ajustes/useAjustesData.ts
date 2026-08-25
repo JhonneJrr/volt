@@ -16,8 +16,8 @@ import type {
   AtualizarConta,
   Categoria,
   Conta,
+  ContaInput,
   TipoCategoria,
-  TipoConta,
 } from '../../types';
 import {
   useAtualizarCategoria,
@@ -30,16 +30,11 @@ import {
   useRemoverConta,
 } from '../../lib/hooks';
 
-/** Campos que o formulário "Nova conta" / "Editar conta" fornece. */
-export type ContaInput = {
-  nome: string;
-  tipo: TipoConta;
-  instituicao: string | null;
-  saldo_inicial: number;
-  icone: string;
-  cor: string;
-  incluir_no_saldo_geral: boolean;
-};
+// `ContaInput` mora em `types/conta.ts` desde a Task 9 (empresa Fase 5): o
+// tipo é o payload de `AddContaDialog`, consumido tanto por esta tela
+// (Pessoal) quanto por `features/empresa/pages/ContasPage.tsx`. Reexportado
+// aqui para não quebrar quem já importa `ContaInput` daqui.
+export type { ContaInput } from '../../types';
 
 /** Campos que o formulário "Nova categoria" / "Editar categoria" fornece. */
 export type CategoriaInput = {

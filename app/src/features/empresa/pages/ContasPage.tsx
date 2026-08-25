@@ -1,7 +1,19 @@
-import { useMemo } from 'react';
-import { GlassCard } from '../../../components/ui';
-import { useContas, useTransacoes } from '../../../lib/hooks';
+import { useMemo, useState } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { Button, GlassCard } from '../../../components/ui';
+import { cn } from '../../../components/ui/utils';
+import {
+  useAtualizarConta,
+  useContas,
+  useCriarConta,
+  useMeuVinculo,
+  useRemoverConta,
+  useTransacoes,
+} from '../../../lib/hooks';
 import { CartaoConta } from '../../carteira/components/CartaoConta';
+import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
+import type { Conta, ContaInput } from '../../../types';
 
 /**
  * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
@@ -23,15 +35,31 @@ function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
 /**
  * Contas (Task 8, microprocessos `12.4`–`12.5` — ver
  * `docs/MAPA-DE-PROCESSOS.md`): a lista de contas bancárias/caixa/cartões da
- * empresa, com o saldo de cada uma. Rota + navegação + a LISTA, read-only —
- * criar/editar/apagar conta é a Task 9, um dispatch separado.
+ * empresa, com o saldo de cada uma. Task 9 acrescenta o CRUD: criar, editar e
+ * remover.
  *
  * **Não é a `CarteiraPage` do Pessoal reaproveitada** (423 linhas presas a
  * `CardInvestimentos`/`EvolucaoPatrimonio`/`Reservatorio`/`GotaCriacao`/
  * `LequeMagnetico` — nenhum desses conceitos existe aqui). O que se reusa é o
  * cartão apresentacional `CartaoConta` (`features/carteira/components`, sem
- * callbacks) e os hooks `useContas`/`useTransacoes`, que já são cientes de
- * espaço (0024).
+ * callbacks), os hooks `useContas`/`useTransacoes`/`useCriarConta`/
+ * `useAtualizarConta`/`useRemoverConta` (já cientes de espaço, 0024) e o
+ * `AddContaDialog` do Pessoal (`features/ajustes/components`) — um dialog
+ * limpo, sem acoplamento à tela de Ajustes.
+ *
+ * `ContaInput` (o payload do `onSalvar` do dialog) mora em `types/conta.ts`
+ * desde esta task — antes vivia dentro de `features/ajustes/useAjustesData.ts`,
+ * uma feature do Pessoal que esta página não deveria importar. O
+ * `arquivada: false` que o seam de Ajustes injeta ao criar
+ * (`useAjustesData.ts`) é injetado aqui também: `AddContaDialog` não faz
+ * isso sozinho, é responsabilidade de quem o chama.
+ *
+ * Remover é gated a `souDono` NA TELA (achado da Fase 3: "+ Novo oferecido a
+ * quem o RLS recusa" — nunca oferecer um botão que o backend vai recusar). A
+ * policy `contas_delete` (0032) já é dono-only no banco; aqui é só a mesma
+ * regra refletida na UI, via `useMeuVinculo` (fail-closed: enquanto o vínculo
+ * não resolveu, `souDono` é `false`, nunca um botão otimista). Editar é
+ * aberto a qualquer pessoa da empresa, como o resto da tela.
  *
  * O saldo de cada conta é DERIVADO, nunca uma coluna: `saldo_inicial +
  * entradas − saídas`, somado em CENTAVOS inteiros (nunca float — mesma
@@ -40,21 +68,32 @@ function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
  * próprio `CartaoConta` (fatura = saldo negativo virado positivo) — esta
  * página não replica essa regra.
  *
- * Duas queries, cada uma com o próprio gate de `isPending`/`isError` — mesma
- * disciplina do Painel/DRE: nunca uma lista fabricada enquanto o dado ainda
- * está em voo ou falhou.
+ * Duas queries de leitura, cada uma com o próprio gate de
+ * `isPending`/`isError` — mesma disciplina do Painel/DRE: nunca uma lista
+ * fabricada enquanto o dado ainda está em voo ou falhou.
  *
  * Estado vazio HONESTO: uma empresa sempre nasce com ao menos a conta "Caixa"
  * do seed — uma lista vazia aqui nunca é "a empresa não tem conta", é falha de
  * rede, e o texto diz isso.
  *
- * Sem recorte por permissão: toda pessoa da empresa vê onde o dinheiro está.
+ * Sem recorte por permissão na LEITURA: toda pessoa da empresa vê onde o
+ * dinheiro está.
  */
 export function ContasPage() {
   const contas = useContas();
   // Todas as transações do espaço, sem filtro de período: o saldo de uma
   // conta é histórico completo, não só o mês ativo (diferente do Painel).
   const transacoes = useTransacoes();
+  const { vinculo } = useMeuVinculo();
+  const souDono = vinculo?.papel === 'dono';
+
+  const criarConta = useCriarConta();
+  const atualizarConta = useAtualizarConta();
+  const removerConta = useRemoverConta();
+
+  const [dialogAberto, setDialogAberto] = useState(false);
+  const [contaEmEdicao, setContaEmEdicao] = useState<Conta | null>(null);
+  const [contaParaRemover, setContaParaRemover] = useState<Conta | null>(null);
 
   const saldosPorContaCentavos = useMemo(() => {
     const mapa = new Map<string, number>();
@@ -69,13 +108,52 @@ export function ContasPage() {
   const carregando = contas.isPending || transacoes.isPending;
   const algumErro = contas.isError || transacoes.isError;
 
+  function abrirNovaConta() {
+    setContaEmEdicao(null);
+    setDialogAberto(true);
+  }
+
+  function abrirEdicao(conta: Conta) {
+    setContaEmEdicao(conta);
+    setDialogAberto(true);
+  }
+
+  function fecharDialog() {
+    setDialogAberto(false);
+  }
+
+  function salvar(input: ContaInput) {
+    if (contaEmEdicao) {
+      atualizarConta.mutate({ id: contaEmEdicao.id, alteracoes: input });
+    } else {
+      // Mesmo seam de `useAjustesData.ts`: uma conta nasce sempre não-arquivada.
+      criarConta.mutate({ ...input, arquivada: false });
+    }
+    fecharDialog();
+  }
+
+  function solicitarRemocao(conta: Conta) {
+    setContaParaRemover(conta);
+    fecharDialog();
+  }
+
+  function confirmarRemocao() {
+    if (contaParaRemover) removerConta.mutate(contaParaRemover.id);
+    setContaParaRemover(null);
+  }
+
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
-      <header>
-        <h1 className="text-xl font-bold text-text-primary">Contas</h1>
-        <p className="text-sm text-text-secondary">
-          Onde o dinheiro está: o saldo de cada conta, carteira e cartão da empresa.
-        </p>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-text-primary">Contas</h1>
+          <p className="text-sm text-text-secondary">
+            Onde o dinheiro está: o saldo de cada conta, carteira e cartão da empresa.
+          </p>
+        </div>
+        <Button onClick={abrirNovaConta} className="shrink-0">
+          Nova conta
+        </Button>
       </header>
 
       <GlassCard className="flex flex-col gap-4">
@@ -102,15 +180,71 @@ export function ContasPage() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {contas.data?.map((conta) => (
-              <CartaoConta
-                key={conta.id}
-                conta={conta}
-                saldo={Math.round(conta.saldo_inicial * 100 + (saldosPorContaCentavos.get(conta.id) ?? 0)) / 100}
-              />
+              <div key={conta.id} className="group relative">
+                <CartaoConta
+                  conta={conta}
+                  saldo={
+                    Math.round(conta.saldo_inicial * 100 + (saldosPorContaCentavos.get(conta.id) ?? 0)) / 100
+                  }
+                />
+                <div className="absolute right-3 top-3 flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => abrirEdicao(conta)}
+                    aria-label={`Editar conta ${conta.nome}`}
+                    title={`Editar conta ${conta.nome}`}
+                    className={cn(
+                      'flex size-7 items-center justify-center rounded-glass-sm',
+                      'text-text-secondary opacity-0 transition-[opacity,background-color,color]',
+                      'duration-[var(--duration-fast)] ease-glass group-hover:opacity-100 group-focus-within:opacity-100',
+                      'hover:bg-surface-hover hover:text-text-primary',
+                      'focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                    )}
+                  >
+                    <Pencil size={14} aria-hidden />
+                  </button>
+                  {souDono ? (
+                    <button
+                      type="button"
+                      onClick={() => solicitarRemocao(conta)}
+                      disabled={removerConta.isPending}
+                      aria-label={`Remover conta ${conta.nome}`}
+                      title={`Remover conta ${conta.nome}`}
+                      className={cn(
+                        'flex size-7 items-center justify-center rounded-glass-sm',
+                        'text-text-secondary opacity-0 transition-[opacity,background-color,color]',
+                        'duration-[var(--duration-fast)] ease-glass group-hover:opacity-100 group-focus-within:opacity-100',
+                        'hover:bg-negative-soft hover:text-negative',
+                        'focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-negative focus-visible:outline-offset-2',
+                        'disabled:opacity-60',
+                      )}
+                    >
+                      <Trash2 size={14} aria-hidden />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
             ))}
           </div>
         )}
       </GlassCard>
+
+      <AddContaDialog
+        open={dialogAberto}
+        onClose={fecharDialog}
+        onSalvar={salvar}
+        registroEmEdicao={contaEmEdicao}
+        onExcluir={contaEmEdicao && souDono ? () => solicitarRemocao(contaEmEdicao) : undefined}
+      />
+
+      <ConfirmDialog
+        open={contaParaRemover !== null}
+        onClose={() => setContaParaRemover(null)}
+        onConfirm={confirmarRemocao}
+        titulo={`Remover ${contaParaRemover?.nome ?? 'conta'}?`}
+        descricao="Essa ação é permanente e não tem volta: a conta some da lista, junto com o vínculo dela nas transações já lançadas."
+        confirmLabel="Remover"
+      />
     </div>
   );
 }

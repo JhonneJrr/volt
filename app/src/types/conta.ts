@@ -22,3 +22,20 @@ export type Conta = RegistroEspaco & {
 
 export type NovaConta = CriacaoEspaco<Conta>;
 export type AtualizarConta = AtualizacaoEspaco<Conta>;
+
+/**
+ * Campos que o formulário "Nova conta" / "Editar conta" (`AddContaDialog`)
+ * fornece. Mora em `types/` (não em `features/ajustes/`, de onde foi movido
+ * na Task 9) porque `AddContaDialog` é consumido tanto pelo Pessoal
+ * (`AjustesPage`, via `useAjustesData`) quanto pela Empresa (`ContasPage`) —
+ * nenhuma das duas telas deve importar de dentro da feature da outra.
+ */
+export type ContaInput = {
+  nome: string;
+  tipo: TipoConta;
+  instituicao: string | null;
+  saldo_inicial: number;
+  icone: string;
+  cor: string;
+  incluir_no_saldo_geral: boolean;
+};
