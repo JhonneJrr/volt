@@ -35,11 +35,21 @@
 -- Igual a `orcamentos` (e diferente de `transacoes`, onde o nulo vem de
 -- GATILHO): quem cria a meta escolhe o setor DIRETAMENTE, sem autor/gatilho.
 -- Os dois casos de nulo: (1) espaco PESSOAL, onde setor nao existe; (2) meta
--- "sem centro definido", escolha deliberada de quem tem escopo `tudo`. O
--- terceiro caso (empresa que ainda nao criou setor nenhum) usa o MESMO
--- mecanismo que `orcamentos`/`transacoes`: `espacos_sem_setor()` libera o
--- nulo estrutural na LEITURA para todo membro; na ESCRITA precisa de guarda
--- extra -- e essa guarda e o ponto central desta migration.
+-- da DIRETORIA -- escolha deliberada de quem tem escopo `tudo`. O terceiro
+-- caso (empresa que ainda nao criou setor nenhum) usa o MESMO mecanismo que
+-- `orcamentos`/`transacoes`: `espacos_sem_setor()` libera o nulo estrutural
+-- na LEITURA para todo membro; na ESCRITA precisa de guarda extra -- e essa
+-- guarda e o ponto central desta migration.
+--
+-- NOTA (0040, Task 11): o texto acima ja chamava o caso (2) de "sem centro
+-- definido" (correcao textual anterior, commit 4af2537 -- na epoca nem esta
+-- migration nem a 0037 tinham rodado em producao, entao editar o arquivo
+-- direto era seguro). "DIRETORIA" e mais uma correcao textual, mais
+-- especifica: nomeia QUEM ve/edita esse caso (dono e escopo `tudo`), nao so
+-- que ele "nao tem centro". O `comment on column public.metas.setor_id`
+-- alguns paragrafos abaixo, porem, so muda de fato pelo `comment on` NOVO
+-- da 0040 (Bloco B) -- editar o `comment on` desta 0038 nao alcancaria quem
+-- ja aplicou esta migration tal como ela era antes.
 --
 -- ## `responsavel_id uuid references auth.users(id) on delete set null`
 -- NUNCA cascade: apagar a conta de um funcionario nao pode apagar a meta da

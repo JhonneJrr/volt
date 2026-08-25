@@ -1,5 +1,6 @@
+import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe } from './helpers/pglite-rls';
 
 /**
  * ALICERCE DA ONDA 4 (risco nº 1 do spec da 0040).
@@ -24,8 +25,12 @@ import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pg
  * suíte -- ver task-10-brief.md.
  */
 
-test('PROVA DO ALICERCE: a RLS de metas se aplica dentro de um exists na policy de aportes', async () => {
-  const db = await bancoComMigrationsReais(38);
+/**
+ * Dono + analista de escopo `proprios` + meta do setor Comercial + um
+ * aporte nela. Extraído da PROVA DO ALICERCE (Task 10) para ser reusado
+ * pelos testes das quatro operações (Task 11).
+ */
+async function cenarioAportes(db: PGlite) {
   const dono = await criarUsuario(db, { email: 'dona@acme.local' });
   const analista = await criarUsuario(db, { email: 'ana@acme.local' });
   const { rows: esp } = await db.query<{ id: string }>(
@@ -43,15 +48,29 @@ test('PROVA DO ALICERCE: a RLS de metas se aplica dentro de um exists na policy 
      values ($1,$2,'lancador',$3,$4)`, [esp[0].id, analista, cargo[0].id, setor[0].id]);
 
   // Meta DO SETOR Comercial. O analista tem escopo `proprios`, entao a 0038
-  // ja NAO deve deixa-lo ver esta meta -- primeiro asserimos isso.
+  // ja NAO deve deixa-lo ver esta meta.
   const { rows: meta } = await db.query<{ id: string }>(
     `insert into public.metas (espaco_id, nome, valor_alvo, setor_id)
      values ($1,'Meta Comercial',1000,$2) returning id`, [esp[0].id, setor[0].id]);
-  await db.query(
-    `insert into public.aportes (espaco_id, meta_id, valor, data) values ($1,$2,100,'2026-08-01')`,
+  const { rows: aporte } = await db.query<{ id: string }>(
+    `insert into public.aportes (espaco_id, meta_id, valor, data) values ($1,$2,100,'2026-08-01') returning id`,
     [esp[0].id, meta[0].id]);
 
-  await comoUsuario(db, analista, async () => {
+  return {
+    dono,
+    analista,
+    espaco: esp[0].id as string,
+    setor: setor[0].id as string,
+    meta: meta[0].id as string,
+    aporte: aporte[0].id as string,
+  };
+}
+
+test('PROVA DO ALICERCE: a RLS de metas se aplica dentro de um exists na policy de aportes', async () => {
+  const db = await bancoComMigrationsReais(38);
+  const c = await cenarioAportes(db);
+
+  await comoUsuario(db, c.analista, async () => {
     const { rows } = await db.query(`select id from public.metas`);
     expect(rows.length, 'pre-condicao: a 0038 ja esconde a meta do setor alheio').toBe(0);
   });
@@ -64,14 +83,97 @@ test('PROVA DO ALICERCE: a RLS de metas se aplica dentro de um exists na policy 
       using (exists (select 1 from public.metas m where m.id = aportes.meta_id));
   `);
 
-  await comoUsuario(db, analista, async () => {
+  await comoUsuario(db, c.analista, async () => {
     const { rows } = await db.query(`select id from public.aportes`);
     expect(rows.length, 'SE ISTO FALHAR, o Bloco A da 0040 nao se sustenta').toBe(0);
   });
 
   // E o dono, que VE a meta, continua vendo o aporte.
-  await comoUsuario(db, dono, async () => {
+  await comoUsuario(db, c.dono, async () => {
     const { rows } = await db.query(`select id from public.aportes`);
     expect(rows.length).toBe(1);
   });
+});
+
+test('analista de escopo proprios NAO LE aporte de meta que ele nao ve', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  await comoUsuario(db, c.analista, async () => {
+    const { rows } = await db.query(`select id from public.aportes`);
+    expect(rows.length).toBe(0);
+  });
+});
+
+test('analista NAO INSERE aporte em meta que ele nao ve', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  await comoUsuario(db, c.analista, async () => {
+    const erro = await erroDe(() => db.query(
+      `insert into public.aportes (espaco_id, meta_id, valor, data) values ($1,$2,50,'2026-08-02')`,
+      [c.espaco, c.meta]));
+    expect(erro.code).toBe('42501');
+  });
+});
+
+test('analista NAO APAGA aporte de meta que ele nao ve -- delete cego apaga zero linhas', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  await comoUsuario(db, c.analista, async () => {
+    await db.query(`delete from public.aportes where id = $1`, [c.aporte]);
+  });
+  // Leitura FORA de comoUsuario, como superusuario: a linha tem de continuar la.
+  const { rows } = await db.query(`select id from public.aportes where id = $1`, [c.aporte]);
+  expect(rows.length, 'o delete cego do analista nao pode ter pegado a linha').toBe(1);
+});
+
+test('analista NAO EDITA aporte de meta que ele nao ve', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  await comoUsuario(db, c.analista, async () => {
+    await db.query(`update public.aportes set valor = 999 where id = $1`, [c.aporte]);
+  });
+  const { rows } = await db.query<{ valor: string }>(
+    `select valor from public.aportes where id = $1`, [c.aporte]);
+  expect(Number(rows[0].valor)).toBe(100);
+});
+
+test('o dono continua lendo, inserindo, editando e apagando o aporte', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query(`select id from public.aportes`);
+    expect(rows.length).toBe(1);
+    await db.query(`update public.aportes set valor = 150 where id = $1`, [c.aporte]);
+    await db.query(
+      `insert into public.aportes (espaco_id, meta_id, valor, data) values ($1,$2,20,'2026-08-03')`,
+      [c.espaco, c.meta]);
+    await db.query(`delete from public.aportes where id = $1`, [c.aporte]);
+  });
+});
+
+test('quem tem escopo SETOR do Comercial ve o aporte da meta do Comercial', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Coordenador','setor','{lancar}') returning id`, [c.espaco]);
+  const coord = await criarUsuario(db, { email: 'coord@acme.local' });
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1,$2,'lancador',$3,$4)`, [c.espaco, coord, cg[0].id, c.setor]);
+  await comoUsuario(db, coord, async () => {
+    const { rows } = await db.query(`select id from public.aportes`);
+    expect(rows.length).toBe(1);
+  });
+});
+
+test('o comment de metas.setor_id no CATALOGO deixa de dizer "empresa inteira"', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const { rows } = await db.query<{ d: string }>(`
+    select col_description('public.metas'::regclass,
+             (select attnum from pg_attribute
+               where attrelid = 'public.metas'::regclass and attname = 'setor_id')) as d
+  `);
+  expect(rows[0].d.toLowerCase()).not.toContain('empresa inteira');
+  expect(rows[0].d.toLowerCase()).toContain('diretoria');
 });
