@@ -176,7 +176,6 @@ function SeletorCategoriaInline({
  * não é genérico o bastante para virar componente compartilhado.
  */
 function ClipeDeAnexo({ transacao, espacoId }: { transacao: Transacao; espacoId: string | null }) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -200,27 +199,34 @@ function ClipeDeAnexo({ transacao, espacoId }: { transacao: Transacao; espacoId:
 
   return (
     <div className="relative flex items-center">
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*,application/pdf"
-        className="sr-only"
-        onChange={aoSelecionarArquivo}
-      />
-      <button
-        type="button"
-        aria-label={`Anexar nota fiscal de ${transacao.descricao || 'lançamento'}`}
-        disabled={enviando}
-        onClick={() => inputRef.current?.click()}
+      {/* FIX (regressão de 98985a0): a caixa tocável precisa ser o `<label>`
+          — mesmo padrão de `DrawerDetalhes.tsx` (seção "Anexo") — e não um
+          `<button>` irmão do `<input>` associado só por `ref`. O helper de
+          piso tocável (`tests/visual/helpers/piso.ts`, Regra 3) mede um
+          `input[sr-only]` PELO `<label>` ancestral; sem essa relação de DOM
+          ele media o `<input>` de 1px direto. `aria-label` fica no
+          `<input>` (não no `<label>`, que não tem texto visível aqui —
+          só o ícone, decorativo) para o nome acessível do controle
+          continuar sendo "Anexar nota fiscal de <descrição>". */}
+      <label
+        aria-disabled={enviando}
         className={cn(
-          'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-border-glass',
+          'flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-control border border-border-glass',
           'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
-          'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-          enviando && 'cursor-wait opacity-60',
+          'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent has-[:focus-visible]:outline-offset-2',
+          enviando && 'pointer-events-none cursor-wait opacity-60',
         )}
       >
         <Paperclip size={16} aria-hidden />
-      </button>
+        <input
+          type="file"
+          accept="image/*,application/pdf"
+          aria-label={`Anexar nota fiscal de ${transacao.descricao || 'lançamento'}`}
+          disabled={enviando}
+          className="sr-only"
+          onChange={aoSelecionarArquivo}
+        />
+      </label>
       {erro ? (
         <p
           role="alert"

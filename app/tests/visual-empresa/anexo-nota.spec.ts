@@ -112,7 +112,11 @@ async function montarPagina(page: Page): Promise<void> {
 test('o clipe da linha é alcançável (não desabilitado) e tem aria-label por lançamento', async ({ page }) => {
   await montarPagina(page);
 
-  const clipe = page.getByRole('button', { name: `Anexar nota fiscal de ${TRANSACAO_EXISTENTE.descricao}` });
+  // FIX (regressão de 98985a0): o clipe da lista virou um `<label>` que
+  // envolve o `input[type=file]` (mesmo padrão do drawer, ver
+  // `ListaDeLancamentos.tsx:ClipeDeAnexo`) — `getByLabel` acha o `<input>`
+  // pelo `aria-label`, que continua carregando o mesmo texto de antes.
+  const clipe = page.getByLabel(`Anexar nota fiscal de ${TRANSACAO_EXISTENTE.descricao}`);
   await expect(clipe).toBeVisible();
   await expect(clipe).toBeEnabled();
 });
@@ -127,8 +131,14 @@ test('clicar no clipe sem escolher arquivo NÃO chama a rede de Storage', async 
   await montarPagina(page);
 
   // Clica no clipe (abre o seletor nativo de arquivo, que este teste não
-  // preenche — nenhum `onChange` dispara) e em "Ver detalhes".
-  await page.getByRole('button', { name: `Anexar nota fiscal de ${TRANSACAO_EXISTENTE.descricao}` }).click();
+  // preenche — nenhum `onChange` dispara) e em "Ver detalhes". `force: true`
+  // porque o alvo agora é o `input[sr-only]` (achado pelo `aria-label`) — sua
+  // caixa própria é de 1px, então a checagem de "visível o bastante para
+  // clicar" do Playwright falha mesmo estando corretamente no DOM; o
+  // `<label>` visível ao redor é quem recebe o clique real do usuário.
+  await page
+    .getByLabel(`Anexar nota fiscal de ${TRANSACAO_EXISTENTE.descricao}`)
+    .click({ force: true });
   await page.getByRole('button', { name: `Ver detalhes de ${TRANSACAO_EXISTENTE.descricao}` }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
 
@@ -192,7 +202,7 @@ test('Esc fecha o drawer e devolve o foco para "Ver detalhes"', async ({ page })
 test('o clipe de anexar nota NAO esta mais desabilitado', async ({ page }) => {
   await montarPagina(page);
 
-  const clipe = page.getByRole('button', { name: /anexar nota/i }).first();
+  const clipe = page.getByLabel(/anexar nota/i).first();
   await expect(clipe).toBeVisible();
   await expect(clipe).toBeEnabled();
   await expect(clipe).not.toHaveAttribute('title', /em breve/i);
