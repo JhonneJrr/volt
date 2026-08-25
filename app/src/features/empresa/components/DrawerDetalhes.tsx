@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Paperclip, X } from 'lucide-react';
-import { Badge, cn } from '../../../components/ui';
+import { cn } from '../../../components/ui';
 import { formatBRL, formatData } from '../../../lib/format';
 import { useCategorias, useSetores } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
@@ -10,14 +10,16 @@ export interface DrawerDetalhesProps {
   transacao: Transacao | null;
   aoFechar: () => void;
   /**
-   * Task 4 (Onda A, spec §5 decisão f) — DEGRADADO: o gate do dono para a
-   * infra de Storage segue PENDENTE (ver o relatório desta task para o SQL
-   * exato e o porquê). Nenhum caminho de UI chama estas duas props hoje — a
-   * seção de anexo abaixo é um aviso fixo "em breve", não um `<input
-   * type="file">` com preview. Ficam na assinatura, não removidas: o dia em
-   * que o dono autorizar o SQL, reabilitar é trocar o bloco "em breve" pelo
-   * input real chamando `aoAnexar`/`aoRemoverAnexo` — sem mexer em
-   * `lib/services/anexos.ts` (já pronto e completo) nem nesta assinatura.
+   * Task 4 (Onda A, spec §5 decisão f) previu esta assinatura DEGRADADA: a
+   * seção de anexo abaixo era um aviso fixo "em breve", nenhum caminho de UI
+   * chamava estas props. Task 1 (dívida 26, 25/08) religou: o gate do
+   * Storage caiu (bucket `notas`/policies aplicados em produção, ver o
+   * relatório desta task), então a seção agora tem um `<input
+   * type="file">` chamando `aoAnexar` no `onChange` e um botão "Remover"
+   * chamando `aoRemoverAnexo` quando já existe um anexo. Quem MONTA as
+   * chamadas reais a `subirNota`/`removerNota` (`lib/services/anexos.ts`)
+   * é o consumidor (`LancamentosPage.tsx`) — este componente só invoca as
+   * props, do mesmo jeito que já fazia com `aoFechar`.
    */
   aoAnexar: (arquivo: File) => void;
   aoRemoverAnexo: () => void;
@@ -48,13 +50,12 @@ function origemLabel(origem: OrigemTransacao): string {
  * entrada é desligada em `index.css` (mesmo bloco de `[data-leme]`) — o
  * painel aparece direto, sem deslizar.
  *
- * Task 4 (Onda A, spec §5 decisão f) — DEGRADADO (ver o docblock de
- * `aoAnexar`/`aoRemoverAnexo` acima e o relatório da task): a seção "Anexo"
- * não tem input de arquivo nem preview — é um aviso "Em breve" SEMPRE
- * visível (não escondido atrás de hover; o `aria-label` carrega o mesmo
- * texto para leitor de tela), nunca invisível ou silenciosamente omitido.
+ * Task 1 (dívida 26) religou a seção "Anexo" (ver o docblock de
+ * `aoAnexar`/`aoRemoverAnexo` acima): agora é um `<input type="file">`
+ * (rotulado, nunca `disabled`) chamando `aoAnexar` no `onChange`, com um
+ * botão "Remover" que só aparece quando `transacao.boleto_url` já existe.
  */
-export function DrawerDetalhes({ transacao, aoFechar }: DrawerDetalhesProps) {
+export function DrawerDetalhes({ transacao, aoFechar, aoAnexar, aoRemoverAnexo }: DrawerDetalhesProps) {
   const painelRef = useRef<HTMLDivElement>(null);
   const { espacoId } = useEspacoAtivo();
   const { data: categorias } = useCategorias();
@@ -173,18 +174,49 @@ export function DrawerDetalhes({ transacao, aoFechar }: DrawerDetalhesProps) {
 
           <div className="mt-2 flex flex-col gap-2">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">Anexo</h3>
-            {/* Task 4 degradada: aviso fixo, nunca um input de arquivo — ver o
-                docblock do componente. `aria-label` repete o texto visível
-                para o leitor de tela não depender de hover para descobrir. */}
-            <div
-              aria-label="Anexar nota fiscal — em breve"
-              className="flex items-center gap-2 rounded-glass-sm border border-dashed border-border-glass bg-surface-sunken px-3 py-2.5 text-sm text-text-muted"
-            >
-              <Paperclip size={16} aria-hidden />
-              <span>Anexar nota fiscal</span>
-              <Badge variant="neutral" className="ml-auto">
-                Em breve
-              </Badge>
+            {/* Task 1 (dívida 26): input real, sempre alcançável — nunca
+                `disabled`. `<label>` cobre só a parte "escolher arquivo" (o
+                truque de "clicar o texto abre o seletor" de qualquer input
+                de arquivo estilizado) — "Remover" fica FORA do `<label>` de
+                propósito: um `<button>` aninhado num `<label>` herdaria o
+                clique e reabriria o seletor de arquivo junto. O `<input>`
+                some visualmente (`sr-only`) mas continua no fluxo de foco/
+                leitor de tela. */}
+            <div className="flex items-center gap-2 rounded-glass-sm border border-dashed border-border-glass bg-surface-sunken px-3 py-2.5 text-sm text-text-secondary">
+              <label
+                className={cn(
+                  'flex flex-1 cursor-pointer items-center gap-2',
+                  'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent has-[:focus-visible]:outline-offset-2',
+                )}
+              >
+                <Paperclip size={16} aria-hidden />
+                <span>{transacao.boleto_url ? 'Nota fiscal anexada — trocar' : 'Anexar nota fiscal'}</span>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  aria-label="Anexar nota fiscal"
+                  className="sr-only"
+                  onChange={(evento) => {
+                    const arquivo = evento.target.files?.[0];
+                    // Mesmo motivo do clipe da lista: sem limpar, escolher o
+                    // MESMO arquivo de novo não dispara `onChange` de novo.
+                    evento.target.value = '';
+                    if (arquivo) aoAnexar(arquivo);
+                  }}
+                />
+              </label>
+              {transacao.boleto_url ? (
+                <button
+                  type="button"
+                  onClick={aoRemoverAnexo}
+                  className={cn(
+                    'shrink-0 rounded-control px-2 py-1 text-xs font-semibold text-negative hover:bg-negative/10',
+                    'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                  )}
+                >
+                  Remover
+                </button>
+              ) : null}
             </div>
           </div>
         </div>

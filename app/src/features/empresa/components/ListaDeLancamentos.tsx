@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
 import { ArrowDownCircle, ArrowUpCircle, CheckCircle2, Clock, Info, Paperclip } from 'lucide-react';
 import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
 import { agruparPorDia } from '../../gastos/components/ListaGastos';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { subirNota } from '../../../lib/services/anexos';
 import type { FiltroTransacoes } from '../../../lib/services';
 import type { Categoria, OrigemTransacao, Transacao } from '../../../types';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
@@ -67,16 +70,16 @@ export interface ListaDeLancamentosProps {
     aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void;
   };
   /**
-   * Task 4 (Onda A, spec §5 decisão f) — DEGRADADO: opt-in da MESMA família
-   * de `edicaoInline`/`itensPreCarregados` (ausente = nenhuma linha muda,
-   * `PendenciasPage` continua sem passar isto). Ruling do controlador: o
-   * gate do dono para a infra de Storage (`storage.buckets`/policies, SQL no
-   * relatório da Task 4) segue PENDENTE — por isso o clipe abaixo NUNCA abre
-   * um seletor de arquivo; é só um aviso "em breve" (desabilitado, com
-   * `aria-label` fixo, discutível por leitor de tela sem precisar de hover).
-   * O que fica de fato reachável é `aoAbrirDetalhes` — abre `DrawerDetalhes`
-   * em modo SÓ LEITURA (sem a seção de anexo funcional), via um botão
-   * separado ("Ver detalhes"), não pelo clipe desabilitado.
+   * Task 4 (Onda A, spec §5 decisão f) introduziu esta prop DEGRADADA: o
+   * clipe abaixo ficava sempre `disabled`, com um aviso fixo "em breve",
+   * porque o bucket `notas`/as policies de `storage.objects` ainda não
+   * existiam em produção. Task 1 (dívida 26, 25/08) religou: o gate caiu (o
+   * SQL foi aplicado em 25/08, ver o relatório desta task), então o clipe
+   * agora aciona um `<input type="file">` oculto e chama `subirNota`
+   * (`lib/services/anexos.ts`) de verdade. Opt-in da MESMA família de
+   * `edicaoInline`/`itensPreCarregados` (ausente = nenhuma linha muda,
+   * `PendenciasPage` continua sem passar isto). `aoAbrirDetalhes` continua
+   * abrindo `DrawerDetalhes` via o botão separado "Ver detalhes".
    */
   anexos?: {
     aoAbrirDetalhes: (t: Transacao) => void;
@@ -162,6 +165,75 @@ function SeletorCategoriaInline({
 }
 
 /**
+ * Clipe de anexar nota fiscal de UMA linha (Task 1, dívida 26). Aciona um
+ * `<input type="file">` oculto (`sr-only`, associado por `ref` — mesmo
+ * truque de "botão que abre o seletor nativo" que qualquer upload em React
+ * precisa) e chama `subirNota(espacoId, transacaoId, arquivo)`
+ * (`lib/services/anexos.ts`, já pronta e testada — esta função só a invoca).
+ * Erro vira mensagem inline (`role="alert"`, mesmo padrão de
+ * `PessoasPage.tsx`), nunca `alert()` do navegador. Local a este arquivo
+ * (não em `components/ui`) porque conhece o domínio "transação/espaço", que
+ * não é genérico o bastante para virar componente compartilhado.
+ */
+function ClipeDeAnexo({ transacao, espacoId }: { transacao: Transacao; espacoId: string | null }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function aoSelecionarArquivo(evento: ChangeEvent<HTMLInputElement>) {
+    const arquivo = evento.target.files?.[0];
+    // Limpa o `value` já aqui: sem isso, escolher o MESMO arquivo de novo
+    // (ex.: depois de corrigir um erro) não dispararia `onChange` de novo.
+    evento.target.value = '';
+    if (!arquivo || !espacoId) return;
+
+    setErro(null);
+    setEnviando(true);
+    try {
+      await subirNota(espacoId, transacao.id, arquivo);
+    } catch (erroCapturado) {
+      setErro(erroCapturado instanceof Error ? erroCapturado.message : 'Não consegui enviar o anexo agora. Tente de novo.');
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="relative flex items-center">
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*,application/pdf"
+        className="sr-only"
+        onChange={aoSelecionarArquivo}
+      />
+      <button
+        type="button"
+        aria-label={`Anexar nota fiscal de ${transacao.descricao || 'lançamento'}`}
+        disabled={enviando}
+        onClick={() => inputRef.current?.click()}
+        className={cn(
+          'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-border-glass',
+          'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+          'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+          enviando && 'cursor-wait opacity-60',
+        )}
+      >
+        <Paperclip size={16} aria-hidden />
+      </button>
+      {erro ? (
+        <p
+          role="alert"
+          className="absolute top-full left-1/2 z-10 mt-1 w-40 -translate-x-1/2 rounded-control border border-negative/40 bg-surface-strong px-2 py-1 text-xs text-negative shadow-glass-lg"
+        >
+          {erro}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * A lista que serve Lançamentos, A pagar, A receber, Conferência e (Task 3)
  * Pendências — cada uma só muda o `filtro` (via `FiltroTransacoes` da
  * Task 1), a frase de vazio e a `acao` por linha. A API de props não mudou
@@ -191,6 +263,7 @@ export function ListaDeLancamentos({
   } = useTransacoes(filtro, { enabled: buscaPropriaHabilitada });
   const itens = itensPreCarregados ?? itensDaBusca;
   const { data: categorias } = useCategorias();
+  const { espacoId } = useEspacoAtivo();
 
   const categoriaPorId = useMemo(
     () => new Map<string, Categoria>((categorias ?? []).map((c) => [c.id, c])),
@@ -403,24 +476,7 @@ export function ListaDeLancamentos({
                     </div>
                     {anexos ? (
                       <div className="flex shrink-0 items-center gap-1">
-                        {/* Clipe: SEMPRE desabilitado nesta task degradada (gate
-                            do Storage pendente, ver o docblock da prop `anexos`
-                            acima) — nunca abre seletor de arquivo. `aria-label`
-                            carrega o "em breve" direto, sem depender de hover
-                            para ser descoberto por teclado/leitor de tela. */}
-                        <button
-                          type="button"
-                          disabled
-                          aria-label="Anexar nota fiscal — em breve"
-                          title="Em breve"
-                          className={cn(
-                            'flex h-11 w-11 shrink-0 cursor-not-allowed items-center justify-center rounded-control',
-                            'border border-border-glass text-text-muted opacity-60',
-                            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-                          )}
-                        >
-                          <Paperclip size={16} aria-hidden />
-                        </button>
+                        <ClipeDeAnexo transacao={t} espacoId={espacoId} />
                         <button
                           type="button"
                           aria-label={`Ver detalhes de ${t.descricao || 'lançamento'}`}
