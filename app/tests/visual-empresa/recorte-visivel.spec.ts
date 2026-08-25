@@ -237,6 +237,38 @@ test('Gasto por setor: vazio explica o recorte -- "Você está vendo só o setor
   await expect(vazio).toContainText('Nenhuma saída lançada neste mês.');
 });
 
+test('Gasto por setor: cargos falhando não fabrica "Você vê o setor X" -- o rodapé some (achado #4 da revisão final)', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  await mockarTransacoes(page, [
+    transacao({ id: 't-comercial', tipo: 'saida', valor: 500, data: '2026-08-05', setorId: SETOR_COMERCIAL.id }),
+  ]);
+  await mockarCategoriasESetores(page, [SETOR_COMERCIAL]);
+  await mockarMetasEAportes(page);
+  await mockarOrcamentosVazio(page);
+  await mockarMeuVinculo(page, { papel: 'lancador', cargoId: 'cargo-vendedor', setorId: SETOR_COMERCIAL.id });
+  // `cargos` falha -- sem ele, `useMeuVinculo` não consegue resolver
+  // `escopo`, então `vinculo` precisa virar `null` (nunca um objeto pela
+  // metade com `escopo: null` lido como "não é recorte de setor").
+  await page.route('**/rest/v1/cargos*', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'erro' }) }),
+  );
+
+  await page.goto('/__preview/empresa');
+  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+
+  const bloco = page.getByTestId('gasto-por-setor');
+  await expect(bloco).toBeVisible();
+  // O bloco em si continua mostrando os valores (não depende do vínculo)...
+  await expect(bloco).toContainText('Comercial');
+  // ...mas o rodapé de honestidade do recorte NUNCA aparece sem confirmação
+  // real do escopo -- antes do fix, `escopo` chegava `null` por erro e
+  // `vejoUmSoSetor` ficava falso por acidente; o teste trava esse
+  // comportamento como contrato, não como coincidência.
+  await expect(page.getByTestId('gasto-por-setor-rodape')).toHaveCount(0);
+});
+
 /**
  * Task 8 (Onda C, spec §6, dor 4 do dono: "criei um setor e ele não aparece em
  * lugar nenhum") — `ListaDeLancamentos` ganha a prop opt-in `setores`. Mesma

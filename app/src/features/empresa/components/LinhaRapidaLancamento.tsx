@@ -10,8 +10,6 @@ export interface LinhaRapidaProps {
   categorias: Categoria[];
   contas: Conta[];
   aoCriar: (input: NovoGastoInput) => void;
-  /** setores para o seletor; ausente/vazio esconde a coluna (funcionário não escolhe setor — o gatilho do banco carimba). */
-  setores?: Array<{ id: string; nome: string }>;
 }
 
 type CampoInvalido = 'descricao' | 'valor' | 'categoria';
@@ -45,20 +43,21 @@ export const ID_LINHA_RAPIDA_DESCRICAO = 'linha-rapida-lancamento-descricao';
  * decisão de produto para uma task própria, não um ajuste silencioso deste
  * componente.
  *
- * `setores`: plumbing para uma consumidora futura (o gatilho do banco já
- * carimba o setor do autor — `preencher_setor_da_transacao`, 0031). Como
- * `NovoGastoInput` não carrega `setor_id` hoje, a coluna, quando presente,
- * ainda não tem como alterar o que é gravado — ausente/vazio (o caso da
- * `LancamentosPage` nesta task) simplesmente não desenha a coluna.
+ * SEM coluna de setor de propósito (achado #5 da revisão final): o gatilho
+ * do banco já carimba o setor do autor sozinho
+ * (`preencher_setor_da_transacao`, 0031), e `NovoGastoInput` não tem campo
+ * `setor_id` — uma coluna aqui nunca poderia alterar o que é gravado. Uma
+ * versão anterior desta task chegou a receber um prop `setores`/estado
+ * `setorId` como scaffolding para isso, mas nenhum caller jamais passou
+ * `setores` — puro código morto, removido nesta rodada (YAGNI).
  */
-export function LinhaRapidaLancamento({ categorias, contas, aoCriar, setores }: LinhaRapidaProps) {
+export function LinhaRapidaLancamento({ categorias, contas, aoCriar }: LinhaRapidaProps) {
   const [data, setData] = useState(hojeLocalISO());
   const [descricao, setDescricao] = useState('');
   const [categoriaId, setCategoriaId] = useState('');
   const [valor, setValor] = useState('');
   const [tipo, setTipo] = useState<TipoTransacao>('saida');
   const [pendente, setPendente] = useState(false);
-  const [setorId, setSetorId] = useState('');
   const [campoInvalido, setCampoInvalido] = useState<CampoInvalido | null>(null);
 
   const descricaoRef = useRef<HTMLInputElement>(null);
@@ -67,7 +66,6 @@ export function LinhaRapidaLancamento({ categorias, contas, aoCriar, setores }: 
 
   const ehEntrada = tipo === 'entrada';
   const categoriasDoTipo = categorias.filter((c) => c.tipo === (ehEntrada ? 'receita' : 'despesa'));
-  const mostrarSetor = Boolean(setores && setores.length > 0);
 
   function limpar() {
     setDescricao('');
@@ -241,29 +239,6 @@ export function LinhaRapidaLancamento({ categorias, contas, aoCriar, setores }: 
           <Plus size={16} strokeWidth={2.5} aria-hidden />
         </button>
       </div>
-
-      {mostrarSetor ? (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="linha-rapida-setor" className="text-sm font-medium text-text-secondary">
-            Setor
-          </label>
-          <select
-            id="linha-rapida-setor"
-            aria-label="Setor"
-            value={setorId}
-            onChange={(e) => setSetorId(e.target.value)}
-            onKeyDown={aoTeclar}
-            className="h-11 min-w-32 rounded-control border border-border-glass bg-surface px-3 text-text-primary outline-none focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40"
-          >
-            <option value="">Selecione…</option>
-            {(setores ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.nome}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
 
       {/* Alvo tocável de 44px de verdade (piso desta suíte): `role="switch"`
           num `<button>`, mesmo padrão de `ThemeToggle.tsx`/`ToggleTemaEmpresa.tsx`

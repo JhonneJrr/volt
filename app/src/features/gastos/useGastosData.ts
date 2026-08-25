@@ -37,7 +37,13 @@ import {
 export type NovoGastoInput = {
   valor: number;
   descricao: string;
-  categoria_id: string;
+  /**
+   * `null` é "sem categoria" (achado #2 da revisão final) -- NUNCA `''`.
+   * `Transacao.categoria_id` (`types/transacao.ts`) é `UUID | null`; uma
+   * string vazia aqui vira `categoria_id: ''` no PATCH/INSERT, e o Postgres
+   * rejeita `''` para uma coluna `uuid` (22P02).
+   */
+  categoria_id: string | null;
   conta_id: string;
   data: string;
   /** Payload de auditoria da origem automática (ex.: `{ fonte: 'nota' }`). */

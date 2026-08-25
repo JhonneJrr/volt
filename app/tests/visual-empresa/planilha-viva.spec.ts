@@ -310,6 +310,79 @@ test('editar só a DESCRIÇÃO de uma linha manda a descrição nova e os outros
   });
 });
 
+/**
+ * Achado #2 da revisão final: `Transacao.categoria_id` é `UUID | null`, NUNCA
+ * `''`. `editarCampo` (`LancamentosPage.tsx`) mandava `atual.categoria_id ?? ''`
+ * como base de QUALQUER edição — editar só a descrição de um lançamento SEM
+ * categoria mandava `categoria_id: ''` no PATCH, e o Postgres rejeita `''`
+ * para uma coluna `uuid` (22P02). Prova por MUTAÇÃO: o corpo do PATCH real
+ * tem `categoria_id: null`, nunca `''`.
+ */
+test('editar a descrição de um lançamento SEM categoria manda categoria_id: null no PATCH, nunca "" (achado #2)', async ({
+  page,
+}) => {
+  const SEM_CATEGORIA = { ...TRANSACAO_EXISTENTE, id: 'transacao-sem-categoria', categoria_id: null };
+  const patches: CorpoPost[] = [];
+  await montarPagina(page, {
+    onPatch: (corpo) => patches.push(corpo),
+    itensIniciais: [SEM_CATEGORIA],
+  });
+
+  const rotulo = `Descrição de ${SEM_CATEGORIA.descricao}`;
+  await expect(page.getByRole('button', { name: rotulo })).toBeVisible();
+  await page.getByRole('button', { name: rotulo }).click();
+
+  const campo = page.getByLabel(rotulo);
+  await campo.fill('Aluguel do galpão, sem categoria ainda');
+  await campo.press('Enter');
+
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]?.categoria_id).toBeNull();
+  expect(patches[0]?.categoria_id).not.toBe('');
+});
+
+test('selecionar "Sem categoria" no seletor inline manda categoria_id: null no PATCH, nunca "" (achado #2)', async ({
+  page,
+}) => {
+  const patches: CorpoPost[] = [];
+  await montarPagina(page, {
+    onPatch: (corpo) => patches.push(corpo),
+    itensIniciais: [TRANSACAO_EXISTENTE], // categoria_id: CATEGORIA_DESPESA.id
+  });
+
+  const rotulo = `Categoria de ${TRANSACAO_EXISTENTE.descricao}`;
+  await expect(page.getByRole('button', { name: rotulo })).toBeVisible();
+  await page.getByRole('button', { name: rotulo }).click();
+
+  await page.getByLabel(rotulo).selectOption('');
+
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]?.categoria_id).toBeNull();
+  expect(patches[0]?.categoria_id).not.toBe('');
+});
+
+/**
+ * Achado #3 da revisão final: o toggle de tipo inline (± ) flipava `tipo` SEM
+ * limpar `categoria_id` — a categoria de despesa sobrevivia numa transação
+ * que virou entrada (ou vice-versa), o mesmo tipo de bug que
+ * `LinhaRapidaLancamento.trocarTipo` já evita na criação. Prova por MUTAÇÃO:
+ * um ÚNICO PATCH carrega `tipo` novo E `categoria_id: null` juntos.
+ */
+test('toggle de tipo inline num lançamento com categoria manda tipo novo E categoria_id: null no MESMO PATCH (achado #3)', async ({
+  page,
+}) => {
+  const patches: CorpoPost[] = [];
+  await montarPagina(page, {
+    onPatch: (corpo) => patches.push(corpo),
+    itensIniciais: [TRANSACAO_EXISTENTE], // tipo: 'saida', categoria_id: CATEGORIA_DESPESA.id
+  });
+
+  await page.getByRole('button', { name: 'Marcar como entrada' }).click();
+
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]).toMatchObject({ tipo: 'entrada', categoria_id: null });
+});
+
 test('Esc numa célula editável cancela sem disparar nenhum PATCH', async ({ page }) => {
   const patches: CorpoPost[] = [];
   await montarPagina(page, {

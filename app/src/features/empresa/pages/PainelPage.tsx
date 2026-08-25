@@ -126,6 +126,13 @@ export function PainelPage() {
     () => serieMensal(janela.data ?? [], { ano, mes: mesAtivo }),
     [janela.data, ano, mesAtivo],
   );
+  // Último ponto REAL da série (o mês ativo) -- base para o 7º ponto
+  // (projetado) do `RioFluxo`: ele precisa representar a MESMA coisa que o
+  // hero mostra em "projetado p/ fim do mês" (saldo atual + carryover), não
+  // só o carryover isolado -- senão o ponto tracejado mostra R$0,00 quando
+  // não há pendência de mês anterior, enquanto o hero ao lado mostra um
+  // projetado real (achado #1 da revisão final).
+  const ultimoPontoReal = serie.at(-1);
 
   const titulos = useMemo(() => {
     const itens = [...(aPagar.data ?? []), ...(aReceber.data ?? [])];
@@ -262,7 +269,12 @@ export function PainelPage() {
             <RioFluxo
               serie={serie}
               projecao={
-                projecaoResolvida ? { entradas: projecao.aReceber, saidas: projecao.aPagar } : undefined
+                projecaoResolvida && (projecao.aReceber !== 0 || projecao.aPagar !== 0) && ultimoPontoReal
+                  ? {
+                      entradas: ultimoPontoReal.entradas + projecao.aReceber,
+                      saidas: ultimoPontoReal.saidas + projecao.aPagar,
+                    }
+                  : undefined
               }
             />
           )}

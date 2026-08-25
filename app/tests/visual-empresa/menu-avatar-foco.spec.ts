@@ -156,6 +156,55 @@ test('vínculo de dono mostra "dona da empresa" no bloco de contexto, sem setor/
   await expect(page.getByRole('menu', { name: 'Menu da conta' }).getByText('dona da empresa')).toBeVisible();
 });
 
+// Achado #4 da revisão final: `useMeuVinculo` não distinguia "erro" de
+// "genuinamente sem setor/cargo" -- se UMA das três queries (`espaco_membros`/
+// `setores`/`cargos`) falhasse, o hook devolvia um vínculo montado com o que
+// resolveu, e `MenuAvatar` renderizaria "— · —" como se fosse um fato real
+// (funcionário sem setor), quando na verdade a busca quebrou. Fixed: a query
+// de `cargos` falhando faz `useMeuVinculo` devolver `vinculo: null` (mesma
+// disciplina de "ainda carregando") -- o bloco de contexto some inteiro, em
+// vez de mentir com um "— · —" fabricado.
+test('cargos falhando: o bloco de contexto do avatar some (nunca um "— · —" fabricado)', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: 'usuario-teste', papel: 'lancador', cargo_id: 'cargo-1', setor_id: 'setor-1', ativo: true },
+  ]);
+  await interceptarRest(page, 'setores', [{ id: 'setor-1', nome: 'Financeiro' }]);
+  await page.route('**/rest/v1/cargos*', (rota) =>
+    rota.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'erro' }) }),
+  );
+  await page.route('**/rest/v1/rpc/membros_do_espaco*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          usuario_id: 'usuario-teste',
+          nome: 'Maria Teste',
+          avatar_url: null,
+          papel: 'lancador',
+          setor_nome: 'Financeiro',
+          cargo_nome: 'Analista',
+          escopo: 'proprios',
+          ativo: true,
+        },
+      ]),
+    }),
+  );
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/empresa/painel');
+
+  await page.getByRole('button', { name: 'Menu da conta' }).click();
+
+  // O menu abre normalmente (Perfil/Sair continuam funcionando)...
+  await expect(page.getByRole('menuitem', { name: 'Perfil' })).toBeVisible();
+  // ...mas o bloco de contexto (setor · cargo) não existe -- nem com o
+  // nome real, nem com um "— · —" fabricado no lugar do que falhou.
+  const menu = page.getByRole('menu', { name: 'Menu da conta' });
+  await expect(menu.locator('[role="presentation"]')).toHaveCount(0);
+  await expect(menu.getByText('— · —')).toHaveCount(0);
+});
+
 test('item "Perfil" abre o diálogo, sem acionar "Sair"', async ({ page }) => {
   await mockarVinculoDeMembro(page);
   await page.setViewportSize({ width: 1280, height: 800 });

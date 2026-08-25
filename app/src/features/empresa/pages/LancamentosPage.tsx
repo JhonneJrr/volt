@@ -213,7 +213,14 @@ export function LancamentosPage() {
     if (!atual) return;
     editarGasto(id, {
       conta_id: atual.conta_id,
-      categoria_id: atual.categoria_id ?? '',
+      // `Transacao.categoria_id` é `UUID | null`, NUNCA `''` (achado #2 da
+      // revisão final): `atual.categoria_id ?? ''` mandava `categoria_id: ''`
+      // no PATCH de QUALQUER edição de um lançamento sem categoria (mesmo só
+      // trocar a descrição) -- Postgres rejeita `''` para uma coluna `uuid`
+      // (22P02, `invalid input syntax for type uuid`), e o `onError` de
+      // `lib/hooks/crud.ts` desfazia a edição otimista em silêncio, sem
+      // aviso nenhum ao usuário. `null` é o valor correto do "sem categoria".
+      categoria_id: atual.categoria_id ?? null,
       valor: atual.valor,
       descricao: atual.descricao,
       data: atual.data,

@@ -111,9 +111,16 @@ export function PendenciasPage() {
           <span>pendências</span>
           <span aria-hidden className="h-px flex-1 bg-border-glass" />
         </div>
-        <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-          cobrar e pagar
-        </p>
+        {/* Achado #7 da revisão final: esta página, ao contrário das outras 4
+            (Painel/Lançamentos/DRE/Orçamento), já tem um `Eyebrow` de PÁGINA
+            logo acima ("12.1–12.4 · pendências") -- reusar o MESMO tratamento
+            uppercase/tracked (o que as outras 4 fazem para o subtítulo delas,
+            sem um Eyebrow de página por cima) lia como um segundo Eyebrow
+            colado no primeiro. O spec original (Task 11, `task-11-brief.md`)
+            já pedia "uma linha, `text-text-muted`" -- texto simples, sem
+            caixa alta nem tracking, é o que separa visualmente o subtítulo do
+            Eyebrow acima dele. */}
+        <p className="text-sm text-text-muted">cobrar e pagar</p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Totalizador rotulo="a pagar" valor={totalAPagar} tom="negativo" testId="pendencias-total-a-pagar" />

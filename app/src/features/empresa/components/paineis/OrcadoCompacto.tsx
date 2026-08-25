@@ -84,7 +84,9 @@ export function OrcadoCompacto({
         'flex flex-col gap-4 rounded-glass border border-border-glass bg-surface p-6',
         'text-text-primary shadow-boia',
         'transition-[transform,box-shadow,background-color,border-color] duration-[var(--duration-base)] ease-glass',
+        'motion-reduce:transition-none',
         'hover:bg-surface-hover hover:border-border-glass-strong hover:shadow-glass-lg hover:-translate-y-0.5',
+        'motion-reduce:hover:translate-y-0',
         'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
         'active:translate-y-0 active:scale-[0.99]',
       )}

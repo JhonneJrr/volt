@@ -286,7 +286,9 @@ export function ListaDeLancamentos({
                               categoriaId={t.categoria_id}
                               categorias={categorias ?? []}
                               rotulo={`Categoria de ${t.descricao || 'lançamento'}`}
-                              aoEditar={(novoId) => edicaoInline.aoEditar(t.id, { categoria_id: novoId })}
+                              aoEditar={(novoId) =>
+                                edicaoInline.aoEditar(t.id, { categoria_id: novoId === '' ? null : novoId })
+                              }
                             />
                           </div>
                           <div className="w-28 shrink-0">
@@ -344,7 +346,16 @@ export function ListaDeLancamentos({
                             type="button"
                             aria-label={ehEntrada ? 'Marcar como saída' : 'Marcar como entrada'}
                             onClick={() =>
-                              edicaoInline.aoEditar(t.id, { tipo: ehEntrada ? 'saida' : 'entrada' })
+                              // A categoria escolhida pertence ao outro conjunto
+                              // (despesa × receita) -- mesma cautela de
+                              // `LinhaRapidaLancamento.trocarTipo`: limpa
+                              // `categoria_id` na MESMA edição, nunca deixa a
+                              // categoria antiga sobreviver à troca de tipo
+                              // (achado #3 da revisão final).
+                              edicaoInline.aoEditar(t.id, {
+                                tipo: ehEntrada ? 'saida' : 'entrada',
+                                categoria_id: null,
+                              })
                             }
                             className={cn(
                               'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',

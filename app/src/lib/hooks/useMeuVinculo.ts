@@ -29,6 +29,15 @@ import type { PapelEspaco, UUID } from '../../types';
  * `obterPerfilAcesso`: enquanto qualquer uma está em voo, `vinculo` fica
  * `null` em vez de um objeto pela metade (nome do setor ainda não resolvido
  * lido como "sem setor").
+ *
+ * `isError` (achado #4 da revisão final, mesma classe de bug já corrigida no
+ * Mini-DRE): cobre as MESMAS três queries, checado ANTES do `isPending` —
+ * sem isto, se `useCargos`/`useSetores`/`useVinculos` falhar (rede, RLS), o
+ * hook devolvia um `vinculo` montado com o que resolveu, indistinguível de
+ * "genuinamente sem setor/cargo". Dois consumidores dependem dessa
+ * distinção: `MenuAvatar.tsx` (renderizaria "— · —" como fato) e
+ * `GastoPorSetor.tsx` (a frase "você vê o setor X" desapareceria sem
+ * explicação exatamente para o funcionário que ela deveria tranquilizar).
  */
 export interface MeuVinculo {
   papel: PapelEspaco | null;
@@ -38,20 +47,23 @@ export interface MeuVinculo {
   escopo: Escopo | null;
 }
 
-export function useMeuVinculo(): { vinculo: MeuVinculo | null; isPending: boolean } {
+export function useMeuVinculo(): { vinculo: MeuVinculo | null; isPending: boolean; isError: boolean } {
   const { espacoId, usuarioId } = useEspacoAtivo();
   const vinculos = useVinculos(espacoId);
   const setores = useSetores(espacoId);
   const cargos = useCargos(espacoId);
 
+  const isError = vinculos.isError || setores.isError || cargos.isError;
+  if (isError) return { vinculo: null, isPending: false, isError: true };
+
   const isPending = vinculos.isPending || setores.isPending || cargos.isPending;
-  if (isPending) return { vinculo: null, isPending: true };
+  if (isPending) return { vinculo: null, isPending: true, isError: false };
 
   // Ausência de linha (usuário sem vínculo achado, ou sem sessão) é o mesmo
   // sinal defensivo de `obterPerfilAcesso`: `null`, nunca um vínculo
   // fabricado com defaults.
   const meu = vinculos.data?.find((v) => v.usuario_id === usuarioId) ?? null;
-  if (!meu) return { vinculo: null, isPending: false };
+  if (!meu) return { vinculo: null, isPending: false, isError: false };
 
   const cargo = cargos.data?.find((c) => c.id === meu.cargo_id) ?? null;
   const setor = setores.data?.find((s) => s.id === meu.setor_id) ?? null;
@@ -63,5 +75,5 @@ export function useMeuVinculo(): { vinculo: MeuVinculo | null; isPending: boolea
     cargoNome: cargo?.nome ?? null,
     escopo: meu.papel === 'dono' ? 'tudo' : (cargo?.escopo ?? null),
   };
-  return { vinculo, isPending: false };
+  return { vinculo, isPending: false, isError: false };
 }

@@ -362,11 +362,24 @@ test('hero mostra "projetado p/ fim do mês" e o RioFluxo ganha o 7º ponto trac
   await expect(rio).toBeVisible();
 
   const tabela = page.getByRole('table', { name: 'Fluxo de caixa mensal, entradas, saídas e saldo' });
-  await expect(tabela.locator('tbody tr')).toHaveCount(7);
-  await expect(tabela.locator('tbody tr').last()).toContainText('(projetado)');
+  const linhas = tabela.locator('tbody tr');
+  await expect(linhas).toHaveCount(7);
+  const ultimaLinha = linhas.last();
+  await expect(ultimaLinha).toContainText('(projetado)');
+
+  // Achado #1 da revisão final: o 7º ponto do RioFluxo precisa representar a
+  // MESMA coisa que o "projetado p/ fim do mês" do hero -- o último ponto
+  // REAL (Ago: entradas 5000, saídas 2500) MAIS o carryover de pendências
+  // anteriores (a receber 1000, a pagar 400), não só o carryover isolado
+  // (que daria R$0,00 quando não há pendência vencida, contradizendo o
+  // hero ao lado). Entradas: 5000+1000=6000. Saídas: 2500+400=2900.
+  // Saldo (entradas-saídas): 6000-2900=3100 -- bate com o hero acima.
+  await expect(ultimaLinha).toContainText(formatBRL(6000));
+  await expect(ultimaLinha).toContainText(formatBRL(2900));
+  await expect(ultimaLinha).toContainText(formatBRL(3100));
 });
 
-test('sem nenhum pendente, a projeção continua aparecendo igual ao saldo atual (a regra é "resolveu", não "diferente de zero")', async ({
+test('sem nenhum pendente de mês anterior, o RioFluxo NÃO desenha um 7º ponto idêntico ao 6º (a projeção continua no hero)', async ({
   page,
 }) => {
   await page.clock.setFixedTime(MOMENTO_DO_MOCK);
@@ -385,10 +398,12 @@ test('sem nenhum pendente, a projeção continua aparecendo igual ao saldo atual
   await expect(linhaProjetado).toBeVisible();
   await expect(linhaProjetado).toContainText('R$ 2.500,00');
 
-  // O gate de `projecaoResolvida` é "os dados carregaram", não "a receber ou
-  // a pagar é diferente de zero" -- o 7º ponto (com entradas=saidas=0)
-  // continua aparecendo, só que igual ao 6º.
+  // Sem carryover (a receber = a pagar = 0), o 7º ponto seria idêntico ao 6º
+  // -- em vez de desenhar um ponto redundante, `PainelPage` omite a
+  // `projecao` do `RioFluxo` (achado #1 da revisão final): 6 linhas, sem
+  // "(projetado)". O forecast do hero continua intacto, só o rio não ganha
+  // um 7º "mês" que nada acrescenta.
   const tabela = page.getByRole('table', { name: 'Fluxo de caixa mensal, entradas, saídas e saldo' });
-  await expect(tabela.locator('tbody tr')).toHaveCount(7);
-  await expect(tabela.locator('tbody tr').last()).toContainText('(projetado)');
+  await expect(tabela.locator('tbody tr')).toHaveCount(6);
+  await expect(tabela.locator('tbody tr').last()).not.toContainText('(projetado)');
 });
