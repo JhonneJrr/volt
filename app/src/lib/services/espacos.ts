@@ -116,32 +116,33 @@ export async function definirAtivoDoMembro(espacoId: UUID, usuarioId: UUID, ativ
   if (error) throw error;
 }
 
-/** Mensagem de quando o DELETE não pegou linha nenhuma — ver `removerMembro`. */
-const MSG_NAO_REMOVIDO =
-  'Não foi possível remover essa pessoa. Recarregue a página e tente de novo.';
-
 /**
- * Remove alguém do espaço. É um DELETE comum: a autorização inteira mora na
- * policy `espaco_membros_delete` (só o dono, e nunca a linha do dono).
+ * Remove alguém do espaço pela RPC `remover_membro_do_espaco`
+ * (`supabase/migrations/0039_autoridade_de_pessoas.sql`, Bloco D) — Task 5.
  *
- * ── Por que o `.select()` no fim ────────────────────────────────────────────
- * DELETE barrado por RLS NÃO dá erro: ele apaga zero linhas e devolve 204,
- * indistinguível de sucesso. Sem o `.select()`, um clique de quem não é dono
- * (ou na linha do dono) sumiria da tela com cara de "removido" e o membro
- * reapareceria no próximo refetch — pior que um erro. Pedindo as linhas
- * apagadas de volta, "nenhuma linha" vira erro na hora.
+ * ── Por que a RPC, e não mais o `.delete()` direto ──────────────────────────
+ * Até a Task 5, isto era um DELETE cru: a autorização inteira morava na
+ * policy `espaco_membros_delete` (só o dono, e nunca a linha do dono). A 0039
+ * MANTÉM essa policy (é o anteparo de último recurso contra um DELETE direto
+ * do cliente), mas o caminho do PRODUTO passa a ser esta RPC —
+ * `security definer`, que roda com RLS fora do caminho — porque ela também
+ * aplica o LIMITE de outorga (`pode_outorgar_cargo`): quem tem `gerir_pessoas`
+ * mas não é dono só remove gente dentro do próprio alcance (mesmo setor,
+ * cargo não maior que o dele), regra que uma policy de RLS sozinha não
+ * consegue expressar.
  *
- * Quem sai DEIXA os lançamentos: a linha financeira é do espaço, não da pessoa
- * (spec, "O retrocesso temporário"). Nada é apagado além do vínculo.
+ * O truque do `.select()` (DELETE barrado por RLS devolvia 204 mudo, e sem
+ * pedir as linhas de volta "nenhuma linha apagada" parecia sucesso) SAI
+ * junto: a RPC não fica muda — `p_usuario` que não é membro deste espaço
+ * levanta `P0002` de verdade (nunca sucesso silencioso).
+ *
+ * Quem sai DEIXA os lançamentos: a linha financeira é do espaço, não da
+ * pessoa (spec, "O retrocesso temporário"). Nada é apagado além do vínculo.
  */
 export async function removerMembro(espacoId: UUID, usuarioId: UUID): Promise<void> {
-  const { data, error } = await supabase
-    .from('espaco_membros')
-    .delete()
-    .eq('espaco_id', espacoId)
-    .eq('usuario_id', usuarioId)
-    .select('usuario_id');
-
+  const { error } = await supabase.rpc('remover_membro_do_espaco', {
+    p_espaco: espacoId,
+    p_usuario: usuarioId,
+  });
   if (error) throw error;
-  if (!data || data.length === 0) throw new Error(MSG_NAO_REMOVIDO);
 }

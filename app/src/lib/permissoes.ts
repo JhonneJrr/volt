@@ -98,3 +98,56 @@ export function cargoNaoMaiorQue(
   return permissoesOk && escopoOk;
 }
 
+/**
+ * O LIMITE da outorga (cargo E setor juntos), na aba Hierarquia — Task 5
+ * (dívidas 14/15 do spec §4). Três expressões da MESMA regra, que têm de
+ * concordar sempre — divergência entre elas é buraco de autoridade, não só
+ * bug de tela:
+ *
+ *   1. **Este arquivo** (`podeOutorgar`, abaixo) — o espelho de EXIBIÇÃO no
+ *      cliente: decide o que a `PessoasPage` OFERECE (o `<select>` de cargo,
+ *      o setor implícito do gerente). Nunca a defesa de verdade.
+ *   2. `public.pode_outorgar_cargo` (`supabase/migrations/0039_autoridade_de_pessoas.sql`,
+ *      Bloco A) — o mesmo cálculo em plpgsql, dentro das RPCs
+ *      `definir_cargo_do_membro`/`definir_ativo_do_membro`/
+ *      `remover_membro_do_espaco`. Esta é a defesa: `security definer`, roda
+ *      com RLS fora do caminho, e é ELA quem de fato barra ou libera.
+ *   3. `podeOutorgarCargoOuSetor` (`supabase/functions/criar-funcionario/autorizacao.ts`)
+ *      — a mesma regra dentro da Edge Function `criar-funcionario`
+ *      (`service_role`, RLS desligada), que decide o cargo/setor que um
+ *      não-dono pode outorgar ao CRIAR uma conta nova.
+ *
+ * As três reduzem ao mesmo par de eixos: **setor** (nulo, ou exatamente o
+ * setor do próprio vínculo do chamador) e **cargo** (nulo libera; senão as
+ * `permissoes` do alvo ⊆ as do chamador E o escopo do alvo não é mais forte
+ * — `proprios < setor < tudo`, a ordem de FORÇA, nunca a ordem NATIVA do
+ * enum `escopo_cargo`, que a 0030 declarou ao contrário). `RANK_ESCOPO`
+ * abaixo é o mesmo `{ proprios: 0, setor: 1, tudo: 2 }` que `RANK_ESCOPO` da
+ * Edge Function e `rank_escopo` do banco — os três NUNCA ordenam pelo índice
+ * do enum TypeScript/Postgres, só por este mapa explícito.
+ *
+ * O eixo do CARGO reaproveita `cargoNaoMaiorQue` (acima) — a mesma função já
+ * compartilhada por `HierarquiaPage` (leitura) e `DialogoCriarFuncionario`
+ * (outorga na criação); esta é a TERCEIRA consumidora, agora para a troca de
+ * cargo de quem já está dentro.
+ */
+export function podeOutorgar(
+  meuCargo: { escopo: Escopo; permissoes: readonly Permissao[] } | null,
+  cargoAlvo: { escopo: Escopo; permissoes: readonly Permissao[] } | null,
+  meuSetor: string | null,
+  setorAlvo: string | null,
+  souDono: boolean,
+): boolean {
+  // O DONO outorga qualquer cargo/setor do espaço — sem exceção, curto-circuita.
+  if (souDono) return true;
+
+  // Eixo do SETOR: nulo, ou exatamente o setor do PRÓPRIO vínculo. Vínculo
+  // com setor nulo só aceita alvo nulo.
+  if (setorAlvo !== null && setorAlvo !== meuSetor) return false;
+
+  // `cargoAlvo` nulo: só o setor estava em jogo, e ele já passou acima.
+  if (cargoAlvo === null) return true;
+
+  return cargoNaoMaiorQue(cargoAlvo, meuCargo);
+}
+

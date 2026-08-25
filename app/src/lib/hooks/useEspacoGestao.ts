@@ -150,14 +150,29 @@ export function useDefinirAtivoDoMembro() {
   });
 }
 
-/** Remove um membro (só o dono consegue; o dono nunca é removível). */
+/**
+ * Remove um membro pela RPC `remover_membro_do_espaco` (0039, Task 5) — dono
+ * OU quem tem `gerir_pessoas` dentro do próprio alcance (nunca a própria
+ * linha, nem a do dono).
+ *
+ * Invalida as MESMAS duas chaves que `useDefinirCargoDoMembro`/
+ * `useDefinirAtivoDoMembro` (ver os comentários delas acima), não só
+ * `CHAVE_MEMBROS`: quem sai desaparece de `membros_do_espaco` (a RPC que
+ * `useMembros` lê), mas também tinha uma linha em `espaco_membros` — a
+ * leitura direta que `useVinculos` mantém em cache. Sem invalidar as duas, um
+ * vínculo do membro removido ficaria em cache até o próximo refetch por
+ * outro motivo.
+ */
 export function useRemoverMembro() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ espacoId, usuarioId }: { espacoId: UUID; usuarioId: UUID }): Promise<void> =>
       servicoEspacos.removerMembro(espacoId, usuarioId),
     onSuccess: async (_dados, { espacoId }) => {
-      await queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
+      ]);
     },
   });
 }

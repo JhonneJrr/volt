@@ -26,7 +26,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { expect, test } from 'playwright/test';
-import { ESCOPOS, PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO } from '../src/lib/permissoes';
+import { ESCOPOS, PERMISSOES, podeOutorgar, ROTULO_ESCOPO, ROTULO_PERMISSAO } from '../src/lib/permissoes';
 
 /** Sobe a partir do cwd até achar a raiz do repositório (npm test roda de `app/`). */
 function raizDoRepoParaEnum(): string {
@@ -228,6 +228,61 @@ test('nao sobra excecao para verbo que nao existe', () => {
   for (const verbo of Object.keys(MOTOR_PENDENTE)) {
     expect(verbo in INERTE_POR_DECISAO, `"${verbo}" está nas duas listas`).toBe(false);
   }
+});
+
+// ─── `podeOutorgar` — o espelho CLIENTE de `public.pode_outorgar_cargo` ─────
+//
+// Os mesmos SEIS vereditos de `app/tests/migration-0039.spec.ts` (Task 2),
+// lado a lado de propósito: quem revisa consegue comparar os dois arquivos e
+// ver a MESMA regra escrita duas vezes, banco e cliente. `podeOutorgar` é só
+// o espelho de EXIBIÇÃO — nunca a defesa (essa é a RPC, ver o docblock em
+// `lib/permissoes.ts`).
+
+const CARGO_GERENTE = { escopo: 'setor' as const, permissoes: ['lancar', 'gerir_pessoas'] as const };
+const CARGO_DIRETOR = { escopo: 'tudo' as const, permissoes: ['lancar'] as const };
+const CARGO_AUDITOR = { escopo: 'setor' as const, permissoes: ['lancar', 'apagar_lancamento'] as const };
+const SETOR_COMERCIAL = 'setor-comercial';
+const SETOR_OPERACOES = 'setor-operacoes';
+
+test('podeOutorgar: o dono outorga qualquer cargo e qualquer setor', () => {
+  expect(podeOutorgar(null, CARGO_DIRETOR, null, SETOR_OPERACOES, true)).toBe(true);
+});
+
+test('podeOutorgar: gerente NAO outorga fora do proprio setor', () => {
+  expect(podeOutorgar(CARGO_GERENTE, null, SETOR_COMERCIAL, SETOR_OPERACOES, false)).toBe(false);
+});
+
+test('podeOutorgar: gerente NAO outorga permissao que ele nao tem', () => {
+  expect(podeOutorgar(CARGO_GERENTE, CARGO_AUDITOR, SETOR_COMERCIAL, SETOR_COMERCIAL, false)).toBe(false);
+});
+
+test('podeOutorgar: gerente NAO outorga escopo maior que o dele -- setor nao da tudo', () => {
+  expect(podeOutorgar(CARGO_GERENTE, CARGO_DIRETOR, SETOR_COMERCIAL, SETOR_COMERCIAL, false)).toBe(false);
+});
+
+test('podeOutorgar: dado faltando (sem cargo proprio) nao outorga um cargo com permissao nenhuma', () => {
+  // Espelha "sem sessao, pode_outorgar_cargo devolve false" da 0039: sem o
+  // PRÓPRIO cargo resolvido, `cargoNaoMaiorQue` trata `meu` como o mais
+  // restrito possível (zero permissões, escopo mínimo) -- um alvo com
+  // QUALQUER permissão real não cabe nisso.
+  expect(podeOutorgar(null, CARGO_GERENTE, null, null, false)).toBe(false);
+});
+
+test('podeOutorgar: "desligado" (sem cargo proprio resolvido) tambem nao outorga nada', () => {
+  // Não há eixo `ativo` neste espelho -- `podeAdministrar` (PessoasPage) já
+  // decide ANTES de chamar `podeOutorgar` se o próprio usuário administra
+  // (verbo `gerir_pessoas` + não é a própria linha); um membro desligado
+  // nunca chega a montar o `<select>` que consulta esta função. O que SOBRA
+  // para provar aqui é a mesma garantia fail-closed do caso anterior: sem
+  // `meuCargo`, nenhum cargo com permissão real passa.
+  expect(podeOutorgar(null, CARGO_AUDITOR, SETOR_COMERCIAL, SETOR_COMERCIAL, false)).toBe(false);
+});
+
+test('podeOutorgar: gerente TROCA setor implicito (nulo) e cargo dentro do proprio alcance', () => {
+  // A positiva que falta acima: gerente outorga o PRÓPRIO cargo (não maior
+  // que ele mesmo) dentro do próprio setor -- é o caso comum da tela.
+  expect(podeOutorgar(CARGO_GERENTE, CARGO_GERENTE, SETOR_COMERCIAL, SETOR_COMERCIAL, false)).toBe(true);
+  expect(podeOutorgar(CARGO_GERENTE, null, SETOR_COMERCIAL, null, false)).toBe(true);
 });
 
 test('o varredor esta lendo codigo de verdade (ancora)', () => {

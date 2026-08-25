@@ -270,6 +270,19 @@ export interface Database {
         Args: { p_permissao: Permissao };
         Returns: string[];
       };
+      /**
+       * 0039 Bloco D (Task 5) — apaga o VÍNCULO (`espaco_membros`), nunca a
+       * conta (`auth.users`). Dono OU quem tem `gerir_pessoas` neste espaço,
+       * dentro do limite de `pode_outorgar_cargo` sobre o vínculo ATUAL do
+       * alvo. `security definer`: a policy `espaco_membros_delete` (dono-only,
+       * 0024) continua valendo para um DELETE direto do cliente, mas o
+       * caminho do produto é esta RPC. Levanta `P0002` se `p_usuario` não for
+       * membro de `p_espaco` — nunca sucesso mudo.
+       */
+      remover_membro_do_espaco: {
+        Args: { p_espaco: string; p_usuario: string };
+        Returns: void;
+      };
     };
     Enums: {
       tipo_conta: Conta['tipo'];

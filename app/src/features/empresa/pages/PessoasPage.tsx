@@ -1,13 +1,22 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, UserMinus } from 'lucide-react';
 import { Badge, Button, cn, GlassCard } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useCargos, useDefinirAtivoDoMembro, useDefinirCargoDoMembro, useMembros, useSetores, useVinculos } from '../../../lib/hooks';
+import {
+  useCargos,
+  useDefinirAtivoDoMembro,
+  useDefinirCargoDoMembro,
+  useMembros,
+  useRemoverMembro,
+  useSetores,
+  useVinculos,
+} from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
-import { ROTULO_ESCOPO } from '../../../lib/permissoes';
+import { type Permissao, podeOutorgar, ROTULO_ESCOPO } from '../../../lib/permissoes';
 import type { Cargo, Setor } from '../../../lib/services/hierarquia';
 import type { VinculoDoMembro } from '../../../lib/services/espacos';
 import type { MembroDoEspaco, UUID } from '../../../types';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { DialogoCriarFuncionario } from '../components/DialogoCriarFuncionario';
 
 /** Nome nulo NÃO é caso raro: informar o nome é opcional, e o perfil nasce NULL
@@ -25,6 +34,11 @@ const CLASSE_SELECT_LINHA = cn(
 function nomeVisivel(membro: MembroDoEspaco, usuarioId: UUID | null): string {
   if (membro.nome !== null && membro.nome.trim() !== '') return membro.nome;
   return membro.usuario_id === usuarioId ? 'Você' : SEM_NOME;
+}
+
+/** O cargo TEM o verbo? `meuCargo` nulo (sem cargo atribuído) nunca tem verbo nenhum. */
+function temVerbo(cargo: Cargo | null, verbo: Permissao): boolean {
+  return cargo?.permissoes.includes(verbo) ?? false;
 }
 
 function Avatar({ nome }: { nome: string }) {
@@ -105,18 +119,37 @@ function tituloDoCargo(membro: MembroDoEspaco, vinculo: VinculoDoMembro | undefi
 
 /**
  * Uma linha da tabela — componente próprio (não JSX inline dentro do
- * `.map()`) porque as ações de trocar cargo/setor (achado C2 da auditoria) e
- * de desligar/religar (Task 8) precisam de hook e estado POR PESSOA
- * (`useDefinirCargoDoMembro`/`useDefinirAtivoDoMembro`, o erro de cada uma),
- * e Hooks não podem viver dentro de um callback de `.map()`.
+ * `.map()`) porque as ações de trocar cargo/setor (achado C2 da auditoria),
+ * desligar/religar (Task 8) e agora Remover (Task 5, dívidas 14/15) precisam
+ * de hook e estado POR PESSOA (`useDefinirCargoDoMembro`/
+ * `useDefinirAtivoDoMembro`/`useRemoverMembro`, o erro de cada uma), e Hooks
+ * não podem viver dentro de um callback de `.map()`.
  *
- * `podeEditar` é `souDono && membro.papel !== 'dono'`: só o dono consegue
- * chamar `definir_cargo_do_membro` e `definir_ativo_do_membro` (as duas RPCs
- * recusam qualquer outro chamador com 42501), e a linha do PRÓPRIO dono
- * nunca ganha os `<select>` nem o botão Desligar/Religar — ele não tem cargo
- * por desenho (0029/0032), "trocar o cargo dele" não é uma ação que existe, e
- * `definir_ativo_do_membro` recusaria desligá-lo de qualquer forma (22023,
- * ver `0036_desligar_membro.sql`).
+ * ── `podeAdministrar` (Task 5) — deixou de ser `souDono &&` puro ───────────
+ * Até a Task 5, só o dono via os `<select>` e o Desligar: `podeEditar` era
+ * `souDono && membro.papel !== 'dono'`, e as RPCs recusavam qualquer outro
+ * chamador com 42501. A migration 0039 mudou a GUARDA das RPCs (Bloco B/C/D)
+ * para "dono OU quem tem `gerir_pessoas` neste espaço, dentro do limite de
+ * `pode_outorgar_cargo`" — então a tela precisa da MESMA condição, ou volta a
+ * oferecer controle que o servidor recusa (a mesma dívida da seção 8 da
+ * Task 7). `podeAdministrar` é `(souDono || temVerbo(meuCargo,
+ * 'gerir_pessoas')) && membro.papel !== 'dono' && membro.usuario_id !==
+ * usuarioId`: a linha do PRÓPRIO dono continua intocável (0029/0032, e a
+ * 0039 recusa com 22023 de qualquer forma), e NINGUÉM administra a própria
+ * linha — nem o dono (já valia, `membro.papel !== 'dono'` cobre) nem um
+ * gerente (a 0039 levanta 22023 "ninguém desliga/remove a si mesmo").
+ *
+ * `cargosOutorgaveis`/`setoresOutorgaveis` são as opções que o `<select>`
+ * OFERECE — sempre um SUBCONJUNTO de `cargos`/`setores` (as listas cheias,
+ * que continuam alimentando `textoDaCelulaDeCargo`/`nomeDoSetor` para o
+ * membro poder ter hoje um cargo/setor fora do alcance de QUEM OLHA sem a
+ * célula quebrar). Para o dono são as listas cheias; para quem tem
+ * `gerir_pessoas` são filtradas por `podeOutorgar` — o espelho de exibição
+ * de `lib/permissoes.ts`, que nunca é a defesa (essa é `pode_outorgar_cargo`,
+ * 0039). O setor da linha já está travado no PRÓPRIO setor de quem olha (a
+ * `lista` de `PessoasPage` só mostra colegas do mesmo setor a quem não é
+ * dono), então o eixo do setor em `podeOutorgar` usa sempre `meuSetorId` dos
+ * dois lados.
  *
  * O `<select>` fica ABAIXO do texto (`nomeDoSetor`/`textoDaCelulaDeCargo`),
  * nunca no lugar dele: o texto já carrega o escopo por extenso ("Analista ·
@@ -132,7 +165,10 @@ function LinhaDeMembro({
   cargos,
   setores,
   usuarioId,
-  podeEditar,
+  podeAdministrar,
+  meuCargo,
+  meuSetorId,
+  souDono,
 }: {
   espacoId: UUID;
   membro: MembroDoEspaco;
@@ -140,13 +176,23 @@ function LinhaDeMembro({
   cargos: Cargo[];
   setores: Setor[];
   usuarioId: UUID | null;
-  podeEditar: boolean;
+  podeAdministrar: boolean;
+  meuCargo: Cargo | null;
+  meuSetorId: UUID | null;
+  souDono: boolean;
 }) {
   const nome = nomeVisivel(membro, usuarioId);
   const ativo = vinculo?.ativo ?? true;
   const definir = useDefinirCargoDoMembro();
   const definirAtivo = useDefinirAtivoDoMembro();
+  const remover = useRemoverMembro();
   const [erro, setErro] = useState<string | null>(null);
+  const [confirmarRemocao, setConfirmarRemocao] = useState(false);
+
+  const cargosOutorgaveis = souDono
+    ? cargos
+    : cargos.filter((c) => podeOutorgar(meuCargo, c, meuSetorId, meuSetorId, false));
+  const setoresOutorgaveis = souDono ? setores : setores.filter((s) => s.id === meuSetorId);
 
   async function trocar(cargoId: UUID | null, setorId: UUID | null) {
     setErro(null);
@@ -161,6 +207,16 @@ function LinhaDeMembro({
     setErro(null);
     try {
       await definirAtivo.mutateAsync({ espacoId, usuarioId: membro.usuario_id, ativo: novoAtivo });
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    }
+  }
+
+  async function confirmarRemover() {
+    setConfirmarRemocao(false);
+    setErro(null);
+    try {
+      await remover.mutateAsync({ espacoId, usuarioId: membro.usuario_id });
     } catch (e) {
       setErro(mensagemDoBanco(e));
     }
@@ -182,7 +238,7 @@ function LinhaDeMembro({
         <td className="px-5 py-3 text-text-secondary">
           <div className="flex flex-col gap-1.5">
             <span title={tituloDoSetor(vinculo)}>{nomeDoSetor(vinculo, setores)}</span>
-            {podeEditar && (
+            {podeAdministrar && (
               <select
                 aria-label={`Trocar setor de ${nome}`}
                 className={CLASSE_SELECT_LINHA}
@@ -193,7 +249,7 @@ function LinhaDeMembro({
                 }
               >
                 <option value="">Sem setor</option>
-                {setores.map((s) => (
+                {setoresOutorgaveis.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.nome}
                   </option>
@@ -205,7 +261,7 @@ function LinhaDeMembro({
         <td className="px-5 py-3 text-text-secondary">
           <div className="flex flex-col gap-1.5">
             <span title={tituloDoCargo(membro, vinculo)}>{textoDaCelulaDeCargo(membro, vinculo, cargos)}</span>
-            {podeEditar && (
+            {podeAdministrar && (
               <select
                 aria-label={`Trocar cargo de ${nome}`}
                 className={CLASSE_SELECT_LINHA}
@@ -216,7 +272,7 @@ function LinhaDeMembro({
                 }
               >
                 <option value="">Sem cargo</option>
-                {cargos.map((c) => (
+                {cargosOutorgaveis.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nome}
                   </option>
@@ -228,16 +284,35 @@ function LinhaDeMembro({
         <td className="px-5 py-3">
           <div className="flex flex-col items-start gap-1.5">
             <Badge variant={ativo ? 'positive' : 'neutral'}>{ativo ? 'Ativa' : 'Desligada'}</Badge>
-            {podeEditar && (
-              <button
-                type="button"
-                onClick={() => void alternarAtivo(!ativo)}
-                disabled={definirAtivo.isPending}
-                title={ativo ? 'Desligar não apaga — os lançamentos permanecem com a autoria de quem lançou.' : undefined}
-                className="text-xs font-medium text-accent underline-offset-2 hover:underline disabled:opacity-60"
-              >
-                {ativo ? 'Desligar' : 'Religar'}
-              </button>
+            {podeAdministrar && (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void alternarAtivo(!ativo)}
+                  disabled={definirAtivo.isPending}
+                  aria-label={`${ativo ? 'Desligar' : 'Religar'} ${nome}`}
+                  title={ativo ? 'Desligar não apaga — os lançamentos permanecem com a autoria de quem lançou.' : undefined}
+                  className="text-xs font-medium text-accent underline-offset-2 hover:underline disabled:opacity-60"
+                >
+                  {ativo ? 'Desligar' : 'Religar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmarRemocao(true)}
+                  disabled={remover.isPending}
+                  aria-label={`Remover ${nome} da empresa`}
+                  title={`Remover ${nome} da empresa`}
+                  className={cn(
+                    'flex size-8 shrink-0 items-center justify-center rounded-glass-sm',
+                    'text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass',
+                    'hover:bg-negative-soft hover:text-negative',
+                    'focus-visible:outline-2 focus-visible:outline-negative focus-visible:outline-offset-2',
+                    'disabled:opacity-60',
+                  )}
+                >
+                  <UserMinus size={16} aria-hidden />
+                </button>
+              </div>
             )}
           </div>
         </td>
@@ -251,6 +326,18 @@ function LinhaDeMembro({
           </td>
         </tr>
       )}
+      <ConfirmDialog
+        open={confirmarRemocao}
+        onClose={() => setConfirmarRemocao(false)}
+        titulo={`Remover ${nome}?`}
+        // Copy exata do brief (dívida 14/15, spec §4): diz sem eufemismo o
+        // que se perde (o vínculo — cargo e setor) e o que fica (os
+        // lançamentos, a conta pessoal), e marca a diferença para Desligar
+        // (que preserva o vínculo, religável — ver `alternarAtivo` acima).
+        descricao={`Remover ${nome} da empresa apaga o vínculo dela — cargo e setor. Os lançamentos que ela fez continuam aqui, e a conta pessoal dela não é afetada. Diferente de Desligar, isto não tem volta.`}
+        confirmLabel="Remover"
+        onConfirm={() => void confirmarRemover()}
+      />
     </>
   );
 }
@@ -279,20 +366,39 @@ function LinhaDeMembro({
  * O caminho de ESCRITA nasceu na migration 0036: `definir_ativo_do_membro`
  * grava `ativo = false`/`true` sem apagar o vínculo — os lançamentos
  * permanecem com a autoria de quem lançou (spec D5), diferente de remover
- * (DELETE, definitivo). Cada linha em que `podeEditar` é verdadeiro ganha o
- * botão "Desligar"/"Religar" ao lado do pill, e a linha inteira fica
+ * (DELETE, definitivo). Cada linha em que `podeAdministrar` é verdadeiro
+ * ganha o botão "Desligar"/"Religar" ao lado do pill, e a linha inteira fica
  * esmaecida (`opacity-55`) quando `ativo` é falso — sinal visual de que
- * aquela pessoa está fora, sem precisar ler o texto do pill. A RPC recusa
- * tocar a linha do próprio dono (`22023`) — raciocínio completo no
- * cabeçalho de `supabase/migrations/0036_desligar_membro.sql`. Por isso a
- * linha do dono nunca ganha o botão: `podeEditar` já é `souDono &&
- * membro.papel !== 'dono'`, o mesmo recorte que protege os `<select>` de
- * cargo/setor logo abaixo.
+ * aquela pessoa está fora, sem precisar ler o texto do pill.
+ *
+ * ── A autoridade deixou de ser só do dono (Task 5, dívidas 14/15) ──────────
+ * `podeEditar` (`souDono && membro.papel !== 'dono'`) virou `podeAdministrar`
+ * — ver o docblock de `LinhaDeMembro` para o raciocínio completo. Em resumo:
+ * a migration 0039 abriu as três RPCs (`definir_cargo_do_membro`,
+ * `definir_ativo_do_membro`, `remover_membro_do_espaco`) para dono OU quem
+ * tem `gerir_pessoas`, dentro do limite de `pode_outorgar_cargo` — a tela
+ * segue a MESMA regra (`lib/permissoes.ts#podeOutorgar`, o espelho de
+ * exibição), nunca uma mais larga (ofereceria o que o servidor recusa) nem
+ * mais estreita (esconderia o que o dono pediu para o gerente poder fazer).
+ * A linha do dono continua intocável para qualquer um (`membro.papel !==
+ * 'dono'`), e ninguém administra a PRÓPRIA linha (`membro.usuario_id !==
+ * usuarioId`) — nem o dono, que já não tinha os controles na própria linha,
+ * nem um gerente, que a 0039 recusa com 22023 ("ninguém desliga, religa ou
+ * remove a si mesmo").
+ *
+ * ── Remover: o vínculo some, a conta e os lançamentos ficam (Task 5) ───────
+ * `SecaoMembros.tsx` (Ajustes, app Pessoal) tinha o único caminho de Remover
+ * até esta task — Task 5 o MOVE para cá (a Hierarquia é onde a gestão de
+ * pessoas da empresa vive) e o abre para quem tem `gerir_pessoas`, não só o
+ * dono, sob a MESMA `podeAdministrar` do Desligar. Ao lado do botão
+ * "Desligar"/"Religar", um botão com o ícone `UserMinus` abre um
+ * `ConfirmDialog` (o mesmo componente de `SecaoMembros`) — a mutação chama
+ * `remover_membro_do_espaco` via `servicoEspacos.removerMembro`
+ * (`lib/services/espacos.ts`), não mais um DELETE direto do cliente.
  *
  * ── Recorte por quem olha (brief da Task 7, seção 8) ────────────────────────
- * O dono vê todo mundo. Quem não é dono — QUALQUER membro ativo chega a esta
- * aba, `gerir_pessoas` não é guarda de rota nenhuma, só do botão "Criar conta
- * de funcionário" logo abaixo (achado Importante 2 da revisão ampla) — vê só
+ * O dono vê todo mundo. Quem não é dono — a rota `/empresa/pessoas` já exige
+ * dono OU `gerir_pessoas` (`RotaHierarquia`, `router.tsx`, Task 10) — vê só
  * quem está no MESMO setor que ele — nunca a empresa inteira. O servidor (RLS
  * de `espaco_membros`) já libera a leitura da tabela inteira para qualquer
  * membro; este recorte é só para a TELA não mostrar mais gente do que o
@@ -304,15 +410,16 @@ function LinhaDeMembro({
  * nenhum: cargo só era atribuível no instante da criação da conta. Todo
  * membro anterior à 2B, e todo funcionário criado com "— sem cargo —",
  * ficaria com o que o cargo nulo dá PARA SEMPRE. `LinhaDeMembro` fecha isso:
- * cada linha em que `podeEditar` é verdadeiro (só o dono, nunca a própria
- * linha do dono) ganha dois `<select>` — Setor e Cargo — salvando por
- * `useDefinirCargoDoMembro`, que chama `definir_cargo_do_membro` (RPC, não
- * UPDATE direto: abrir UPDATE em `espaco_membros` para `authenticated`
- * deixaria qualquer membro editar o próprio vínculo, `papel` incluído). Quem
- * não é dono continua vendo só o texto (`nomeDoSetor`/`textoDaCelulaDeCargo`)
- * — a RPC recusaria a troca de qualquer forma (42501), então oferecer o
- * `<select>` a quem não pode usá-lo seria a mesma dívida da seção 8
- * ("+ Novo oferecido a quem o RLS recusa").
+ * cada linha em que `podeAdministrar` é verdadeiro ganha dois `<select>` —
+ * Setor e Cargo — salvando por `useDefinirCargoDoMembro`, que chama
+ * `definir_cargo_do_membro` (RPC, não UPDATE direto: abrir UPDATE em
+ * `espaco_membros` para `authenticated` deixaria qualquer membro editar o
+ * próprio vínculo, `papel` incluído). Quem não administra continua vendo só
+ * o texto (`nomeDoSetor`/`textoDaCelulaDeCargo`) — a RPC recusaria a troca de
+ * qualquer forma, então oferecer o `<select>` a quem não pode usá-lo seria a
+ * mesma dívida da seção 8 ("+ Novo oferecido a quem o RLS recusa"). As
+ * OPÇÕES que o `<select>` oferece a quem não é dono são filtradas por
+ * `podeOutorgar` — ver o docblock de `LinhaDeMembro`.
  */
 export function PessoasPage() {
   const { espacoId, usuarioId } = useEspacoAtivo();
@@ -342,7 +449,7 @@ export function PessoasPage() {
   // servidor recusa" que esta fase corrigiu em todos os outros controles
   // desta mesma tela (Novo cargo, Novo setor, os dois `<select>`, Desligar/
   // Religar) — este ficou de fora.
-  const possoCriarFuncionario = souDono || (meuCargo?.permissoes.includes('gerir_pessoas') ?? false);
+  const possoCriarFuncionario = souDono || temVerbo(meuCargo, 'gerir_pessoas');
 
   const lista = souDono
     ? todosMembros
@@ -451,7 +558,14 @@ export function PessoasPage() {
                   cargos={cargos}
                   setores={setores}
                   usuarioId={usuarioId}
-                  podeEditar={souDono && membro.papel !== 'dono'}
+                  podeAdministrar={
+                    (souDono || temVerbo(meuCargo, 'gerir_pessoas')) &&
+                    membro.papel !== 'dono' &&
+                    membro.usuario_id !== usuarioId
+                  }
+                  meuCargo={meuCargo}
+                  meuSetorId={meuVinculo?.setor_id ?? null}
+                  souDono={souDono}
                 />
               ))}
             </tbody>

@@ -366,26 +366,34 @@ test('quem não preencheu o nome aparece com um rótulo digno, não como UUID', 
   await expect(page.getByText('Dono', { exact: true })).toBeVisible();
 });
 
-test('o dono remove membro — mas ninguém remove o dono', async ({ page }) => {
-  const rede = await preparar(page, { espacoAtivo: EMPRESA });
+// Achado da Task 5 (dívidas 14/15): o Remover MUDOU de casa — `SecaoMembros`
+// (Ajustes, app Pessoal) perdeu o botão/`ConfirmDialog`/`useRemoverMembro`, e
+// no lugar ficou só um apontador para a Hierarquia (`PessoasPage.tsx`, app
+// Empresa), que agora administra pessoas por conta própria — inclusive
+// `gerir_pessoas` sem ser dono, uma autoridade que este app não tem contexto
+// para calcular. Os dois testes abaixo (dono e não-dono) substituem o par
+// antigo ("o dono remove membro" / "quem NÃO é dono não vê remover"), que
+// testava um botão que não existe mais NEM PARA O DONO.
 
-  await expect(page.getByRole('button', { name: /Remover Ana Lima/ })).toHaveCount(0);
-  await page.getByRole('button', { name: /Remover Sem nome ainda/ }).click();
+test('SecaoMembros nao tem mais o botao Remover -- a gestao de pessoas mudou para a Hierarquia (Task 5)', async ({
+  page,
+}) => {
+  await preparar(page, { espacoAtivo: EMPRESA });
 
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page.getByText(/Os lançamentos que ela criou FICAM/)).toBeVisible();
-  await page.getByRole('button', { name: 'Remover', exact: true }).click();
-
-  await expect
-    .poll(() => rede.rest.filter((u) => u.startsWith('DELETE') && u.includes('espaco_membros')).length)
-    .toBeGreaterThan(0);
+  await expect(page.getByText('Ana Lima')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Remover / })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('A gestão de pessoas da empresa fica na aba Hierarquia.')).toBeVisible();
 });
 
-test('quem NÃO é dono não vê remover', async ({ page }) => {
+test('quem NÃO é dono também não vê nenhum botão de Remover -- SecaoMembros não administra mais ninguém', async ({
+  page,
+}) => {
   await preparar(page, { espacoAtivo: EMPRESA, membros: MEMBROS_COMO_MEMBRO });
 
   await expect(page.getByText('João Souza')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Remover / })).toHaveCount(0);
+  await expect(page.getByText('A gestão de pessoas da empresa fica na aba Hierarquia.')).toBeVisible();
 });
 
 // ── Criar empresa depois do onboarding ──────────────────────────────────────

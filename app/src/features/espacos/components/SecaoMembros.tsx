@@ -1,11 +1,8 @@
-import { useState } from 'react';
-import { UserMinus } from 'lucide-react';
 import { Badge } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
-import { useMembros, useRemoverMembro } from '../../../lib/hooks';
+import { useMembros } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import type { MembroDoEspaco, PapelEspaco, UUID } from '../../../types';
-import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 
 /**
  * O papel em português. O enum nasceu completo na 0022, mas nesta fase só
@@ -59,27 +56,22 @@ export interface SecaoMembrosProps {
  * Até os papéis diferenciados existirem, quem entra vê, edita e apaga o caixa
  * inteiro da empresa. A spec pediu isso "sem meias palavras", e o lugar certo de
  * dizê-lo é bem em cima da lista de quem tem acesso.
+ *
+ * ── O Remover MUDOU de casa (Task 5, dívidas 14/15) ─────────────────────────
+ * Até esta task, esta seção tinha o único caminho de Remover — só o dono,
+ * com `UserMinus`/`ConfirmDialog`/`useRemoverMembro`. A Hierarquia
+ * (`PessoasPage.tsx`, aba "Hierarquia" do app Empresa) é onde a gestão de
+ * pessoas da empresa vive — e desde a 0039 essa ação também é de quem tem
+ * `gerir_pessoas`, não só do dono, uma autoridade que este app (Pessoal,
+ * Ajustes) não tem contexto nenhum para calcular (não lê `cargos`/`setores`).
+ * Duplicar o botão aqui seria uma SEGUNDA porta para a mesma RPC, sem o
+ * recorte de outorga que `PessoasPage` aplica — por isso ele sai de vez, e no
+ * lugar fica só um apontador para onde a ação foi morar.
  */
 export function SecaoMembros({ espacoId, usuarioId }: SecaoMembrosProps) {
   const { data: membros, isLoading, error } = useMembros(espacoId);
-  const remover = useRemoverMembro();
-  const [paraRemover, setParaRemover] = useState<MembroDoEspaco | null>(null);
-  const [erroRemocao, setErroRemocao] = useState<string | null>(null);
 
   const lista = membros ?? [];
-  const souDono = lista.some((m) => m.usuario_id === usuarioId && m.papel === 'dono');
-
-  async function confirmarRemocao() {
-    const alvo = paraRemover;
-    setParaRemover(null);
-    if (!alvo) return;
-    setErroRemocao(null);
-    try {
-      await remover.mutateAsync({ espacoId, usuarioId: alvo.usuario_id });
-    } catch (e) {
-      setErroRemocao(mensagemDoBanco(e));
-    }
-  }
 
   return (
     <section className="flex flex-col gap-3">
@@ -87,9 +79,7 @@ export function SecaoMembros({ espacoId, usuarioId }: SecaoMembrosProps) {
         <div className="min-w-0">
           <h3 className="text-base font-semibold text-text-primary">Quem tem acesso</h3>
           <p className="text-xs text-text-muted">
-            Nesta fase, todo membro vê, edita e apaga o caixa inteiro da empresa. Só você, como
-            dono, remove — e é definitivo: hoje não existe nenhum jeito de trazer a pessoa de
-            volta pela interface.
+            Nesta fase, todo membro vê, edita e apaga o caixa inteiro da empresa.
           </p>
         </div>
       </div>
@@ -110,7 +100,6 @@ export function SecaoMembros({ espacoId, usuarioId }: SecaoMembrosProps) {
           {lista.map((membro) => {
             const nome = nomeVisivel(membro, usuarioId);
             const souEu = membro.usuario_id === usuarioId;
-            const removivel = souDono && membro.papel !== 'dono';
             return (
               <li key={membro.usuario_id} className="flex items-center gap-3 py-3">
                 <Inicial nome={nome} />
@@ -128,22 +117,6 @@ export function SecaoMembros({ espacoId, usuarioId }: SecaoMembrosProps) {
                   </div>
                   <p className="text-xs text-text-muted">{PAPEL[membro.papel]}</p>
                 </div>
-                {removivel ? (
-                  <button
-                    type="button"
-                    onClick={() => setParaRemover(membro)}
-                    aria-label={`Remover ${nome} da empresa`}
-                    title={`Remover ${nome} da empresa`}
-                    className={cn(
-                      'flex size-9 shrink-0 items-center justify-center rounded-glass-sm',
-                      'text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass',
-                      'hover:bg-negative-soft hover:text-negative',
-                      'focus-visible:outline-2 focus-visible:outline-negative focus-visible:outline-offset-2',
-                    )}
-                  >
-                    <UserMinus size={17} aria-hidden />
-                  </button>
-                ) : null}
               </li>
             );
           })}
@@ -159,23 +132,10 @@ export function SecaoMembros({ espacoId, usuarioId }: SecaoMembrosProps) {
         </p>
       ) : null}
 
-      {erroRemocao && (
-        <p
-          role="alert"
-          className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative"
-        >
-          {erroRemocao}
-        </p>
-      )}
-
-      <ConfirmDialog
-        open={paraRemover !== null}
-        onClose={() => setParaRemover(null)}
-        titulo={paraRemover ? `Remover ${nomeVisivel(paraRemover, usuarioId)}?` : 'Remover membro?'}
-        descricao="Essa pessoa perde o acesso ao caixa da empresa. Os lançamentos que ela criou FICAM — a linha é do espaço, não de quem digitou. Esta remoção é definitiva: hoje não existe nenhum jeito de trazê-la de volta pela interface."
-        confirmLabel="Remover"
-        onConfirm={() => void confirmarRemocao()}
-      />
+      {/* O Remover (e a troca de cargo/setor, e o Desligar/Religar) mudaram de
+          casa na Task 5 — ver o docblock acima. Este apontador substitui o
+          botão que existia aqui. */}
+      <p className="text-xs text-text-muted">A gestão de pessoas da empresa fica na aba Hierarquia.</p>
     </section>
   );
 }

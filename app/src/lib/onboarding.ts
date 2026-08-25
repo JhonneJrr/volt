@@ -283,6 +283,23 @@ export function dadosParaEnvio(caminho: CaminhoCadastro, campos: CamposOnboardin
  * a sessão caiu) e a falha de rede (que nem chega ao banco).
  */
 export function mensagemDoBanco(erro: unknown): string {
+  const codigo =
+    typeof erro === 'object' && erro !== null && 'code' in erro
+      ? String((erro as { code: unknown }).code ?? '')
+      : '';
+  // `P0002` (Task 5, RPCs de autoridade — `definir_cargo_do_membro`,
+  // `definir_ativo_do_membro`, `remover_membro_do_espaco`, todas em
+  // `supabase/migrations/0039_autoridade_de_pessoas.sql`) levanta a mensagem
+  // ASCII "membro nao encontrado neste espaco" (as migrations deste repo só
+  // acentuam texto via `U&'...'`, e este erro não usa isso) — o texto cru não
+  // explica NADA a quem clicou: a pessoa que ele tentava trocar/desligar/
+  // remover já não está mais no espaço (outro admin chegou primeiro, ou o
+  // dado ficou velho na tela). Substituído aqui, na fonte única de tradução,
+  // para as TRÊS RPCs ao mesmo tempo — não só `removerMembro`.
+  if (codigo === 'P0002') {
+    return 'essa pessoa não está mais nesta empresa; recarregue a página';
+  }
+
   const bruta =
     typeof erro === 'object' && erro !== null && 'message' in erro
       ? String((erro as { message: unknown }).message ?? '')
