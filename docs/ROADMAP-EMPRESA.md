@@ -174,19 +174,34 @@ setor visível (chip nas listas, avatar com setor·cargo, Perfil simples), nav
 por permissão (Hierarquia só para dono/`gerir_pessoas`), e subtítulo de papel
 em cada aba.
 
-**Números finais medidos (Task 11, série):** `lint` 0 erro (warnings
-pré-existentes, zero `jsx-a11y`) · `build` limpo · `unit` **601 passed** ·
-`visual-empresa` **123 passed** · `visual` (`--workers=1`, isolado) **210
-passed · 2 skipped · 0 failed**. Nenhum dos flakies conhecidos do plano
-(`mare.spec.ts:279`/`:305`, `nota-fiscal.spec.ts` ~`:317`,
-`empresa-shell-item-ativo.spec.ts`) flakou nesta corrida. Branch
+**Revisão final whole-branch (Opus, 18 commits, 893c3f2..506acb8) achou 4
+Important em costuras entre tasks** — nenhuma revisão de task individual
+poderia ver, porque cada um cruza duas tasks diferentes: (1) o ponto
+projetado do `RioFluxo` usava só o carry-over pós-fix da Task 7, contradizendo
+o número do hero ao lado; (2) editar categoria pra "Sem categoria" mandava
+`categoria_id: ''` em vez de `null` — Postgres rejeitava (22P02), o rollback
+otimista escondia o erro do usuário; (3) trocar o tipo inline não limpava a
+categoria, arquivando receita sob categoria de despesa; (4) `useMeuVinculo()`
+não tinha ramo `isError`, podia fabricar vínculo parcial durante falha de
+rede (mesma classe do bug do Mini-DRE que a Task 5 já tinha pego). **Os 4
+foram corrigidos numa rodada única + re-revisão, tudo ADDRESSED, 0 quebra
+nova** — commit de fecho real: `e56d7af`.
+
+**Números finais medidos (pós fix wave, reconferidos de forma independente em
+25/08):** `lint` 0 erro (warnings pré-existentes, zero `jsx-a11y`) · `build`
+limpo · `unit` **601 passed** · `visual-empresa` **128 passed** · `visual`
+(`--workers=1`, isolado) **210 passed · 2 skipped · 0 failed**.
+`empresa-shell-item-ativo.spec.ts:65` (régua de acento, `box-shadow`) flakou
+uma vez na corrida sob paralelismo padrão e passou 2/2 isolado — mesma
+família de flake por timing já catalogada, não regressão. Branch
 `worktree-empresa-2a` — **ainda não mesclada em `master`**.
 
 **O único gate do dono que segue pendente:** o SQL do bucket `notas` +
 policies de `storage.objects` (Task 4) — o dono estava ausente quando a task
 chegou nele, e infraestrutura irreversível de produção não é coberta por
-autorização genérica de ausência. O SQL exato está no
-`task-4-report.md` do plano; ver PARTE 7. O outro gate da fase — deploy de
+autorização genérica de ausência. O SQL exato está **nesta PARTE 7,
+verbatim** (o workspace da fase, `.superpowers/sdd/...`, foi apagado no fecho
+— este arquivo é a única cópia que sobra). O outro gate da fase — deploy de
 `criar-funcionario` (Task 1) — **foi autorizado e feito** em 24/08.
 
 ## Fase Empresa 3 — identidade e completude, fechada em 24/08
@@ -253,12 +268,15 @@ medir de novo no momento de usar.
 
 # PARTE 3 — A ORDEM DE TRABALHO AGORA
 
-## 1. Fase Empresa 4 — De demo a produto — FECHADA em 24/08
+## 1. Fase Empresa 4 — De demo a produto — FECHADA em 25/08
 
 Plano: `docs/superpowers/plans/2026-08-24-empresa4-de-demo-a-produto.md` (11
 tasks, 4 ondas). Spec: `docs/superpowers/specs/2026-08-24-volt-empresa-produto-fase4-design.md`
 — em conflito, o spec vence. As 11 tasks passaram pelo portão completo em
-série (Task 11) — números em PARTE 2.
+série (Task 11), e a revisão final whole-branch (Opus) + 1 rodada de fix +
+re-revisão fecharam os 4 achados de costura — números e achados em PARTE 2.
+Workspace da fase (`.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`)
+apagado no fecho — o histórico do git é o registro que fica.
 
 | Onda | Tasks | Entrega |
 |---|---|---|
@@ -275,10 +293,10 @@ Storage (Task 4, **ainda não autorizado**).
 
 **SQL do bucket `notas` + policies de `storage.objects`** (Onda A, Task 4,
 Step 1) — infra de produção nova (o Storage está hoje **vazio**: zero
-buckets, zero policies). SQL exato no `task-4-report.md` da Fase 4. Aplicar
-instrução por instrução, conferindo `rowCount`. Enquanto pendente, a UI segue
-degradada: clipe desabilitado + drawer sem anexo — código já escrito e
-testado, só falta o bucket existir.
+buckets, zero policies). SQL exato na PARTE 7 deste arquivo, verbatim.
+Aplicar instrução por instrução, conferindo `rowCount`. Enquanto pendente, a
+UI segue degradada: clipe desabilitado + drawer sem anexo — código já
+escrito e testado, só falta o bucket existir.
 
 O outro gate da fase — **deploy de `criar-funcionario`** — foi autorizado e
 feito em 24/08 (smoke: sem `Authorization` → 401, nunca 200).
@@ -568,8 +586,7 @@ sempre; ficam fora do escopo da Fase 4.
    ```
 
    (a primeira pasta do caminho é o `espaco_id`, comparado com
-   `espacos_meus()` nas três policies — ver `task-4-report.md` para o
-   raciocínio completo). Enquanto pendente, o clipe de anexar nota fiscal
+   `espacos_meus()` nas três policies). Enquanto pendente, o clipe de anexar nota fiscal
    fica desabilitado ("em breve") e o drawer de detalhes não mostra seção de
    anexo — código já escrito e testado (`lib/services/anexos.ts`), só falta
    o bucket existir.

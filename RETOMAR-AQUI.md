@@ -1,10 +1,15 @@
 # RETOMAR AQUI
 
-**A fase Empresa 4 — de demo a produto — está FECHADA.** As 11 tasks do plano
+**A fase Empresa 4 — de demo a produto — está FECHADA, com a revisão final
+whole-branch e a rodada de fix JA INCLUIDAS.** As 11 tasks do plano
 `docs/superpowers/plans/2026-08-24-empresa4-de-demo-a-produto.md` passaram pelo
-portão completo em série (Task 11, `.superpowers/sdd/
-2026-08-24-empresa4-de-demo-a-produto/`). Branch **`worktree-empresa-2a`**,
-HEAD é o commit de fecho desta task (docs: fase Empresa 4 fechada) — **não mesclada em `master`**.
+portão completo em série (Task 11); depois disso, a revisão final (Opus,
+18 commits, 893c3f2..506acb8) achou 4 Important em costuras entre tasks --
+todos corrigidos numa rodada unica + re-revisao (commit `e56d7af`), 0 quebra
+nova. O workspace da fase (`.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`)
+foi apagado no fecho -- o historico do git e o registro que fica. Branch
+**`worktree-empresa-2a`**, HEAD `e56d7af` -- **não mesclada em `master`**
+(o dono escolheu manter como está por enquanto, 25/08).
 
 **Leia `docs/ROADMAP-EMPRESA.md` PARTE 2** — tem o estado novo (portão medido,
 auditoria QA) e a **PARTE 6** tem as dívidas registradas; a **PARTE 7** tem o
@@ -32,15 +37,19 @@ Painel virou hub com mini-DRE/orçado-x-realizado/gasto-por-setor/forecast, o
 setor ficou visível (chip nas listas, avatar com setor·cargo), e agora cada
 aba tem o subtítulo de papel acima, no padrão do `Eyebrow` da Fase 3.
 
-**Portão final medido (Task 11, série, HEAD = commit de fecho desta task):**
+**Portão final medido (pós fix wave da revisão final, reconferido de forma
+independente em 25/08, HEAD `e56d7af`):**
 
 | projeto | resultado |
 |---|---|
 | `lint` | 0 erro (warnings pré-existentes, nenhum `jsx-a11y`) |
 | `build` | limpo |
 | `unit` | **601 passed** |
-| `visual-empresa` | **123 passed** |
+| `visual-empresa` | **128 passed** |
 | `visual` (`--workers=1`, isolado) | **210 passed · 2 skipped · 0 failed** |
+
+`empresa-shell-item-ativo.spec.ts:65` flakou uma vez sob paralelismo padrão
+e passou 2/2 isolado -- mesma família de flake por timing já catalogada.
 
 Bate todos os pisos do plano. Rodado em série, sem paralelismo — nenhum dos
 flakies conhecidos do plano (`mare.spec.ts:279`/`:305`,
@@ -66,8 +75,8 @@ nesta corrida, nem precisou de segunda tentativa.
    task NÃO aplicou o SQL (infraestrutura irreversível de produção não é
    coberta por autorização genérica de ausência) e degradou: clipe
    desabilitado com tooltip "em breve", drawer sem seção de anexo. O SQL
-   exato está no `task-4-report.md` do plano e replicado na PARTE 7 do
-   `ROADMAP-EMPRESA.md`.
+   exato está na PARTE 7 do `ROADMAP-EMPRESA.md`, verbatim (o workspace da
+   fase foi apagado no fecho).
 
 ---
 
@@ -125,9 +134,9 @@ gate do Storage fechado nesta fase.
 1. Ler `docs/ROADMAP-EMPRESA.md` PARTE 3, item 4 — a fila de candidatos a
    Fase 5, colhida das dívidas da PARTE 6.
 2. **Se o dono autorizar o SQL do Storage:** aplicar instrução por instrução
-   (o SQL está no `task-4-report.md` da Fase 4), religar o clipe/drawer que
-   já estão escritos e testados (só esperando o bucket existir), e trocar o
-   status da dívida na PARTE 7.
+   (o SQL está na PARTE 7 do `ROADMAP-EMPRESA.md`, verbatim), religar o
+   clipe/drawer que já estão escritos e testados (só esperando o bucket
+   existir), e trocar o status da dívida na PARTE 7.
 3. **Se ele autorizar as migrations 0037/0038:** a ordem é **0037 → verificar
    coluna e as 4 policies no catálogo → 0038 → verificar → só então merge**.
    Nunca o inverso.
@@ -141,7 +150,7 @@ O registro completo está na **PARTE 7 do `docs/ROADMAP-EMPRESA.md`**; o
 resumo:
 
 1. 🔴 **SQL do bucket `notas` + policies de Storage** — gate da Fase 4 (Task
-   4), ainda pendente. SQL exato em `task-4-report.md`.
+   4), ainda pendente. SQL exato na PARTE 7 do `ROADMAP-EMPRESA.md`.
 2. **Migrations 0037/0038 + merge em `master`** — ordem: migrations →
    verificação → merge, nunca o inverso.
 3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
