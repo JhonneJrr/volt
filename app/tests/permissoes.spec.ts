@@ -217,8 +217,10 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // exige o verbo nas três policies de escrita de `categorias`. Foi o teste
   // logo abaixo ("a exceção declarada continua sendo verdade") que exigiu a
   // remoção — é para isso que ele existe.
-  gerir_cargos:
-    'Ponto de aplicação chega na 0045 (Tarefa 4 do plano da Fase Empresa 6).',
+  // `gerir_cargos` SAIU daqui na Tarefa 4 (Fase Empresa 6): a 0045 agora
+  // exige o verbo (mais nível estrito e subconjunto de verbos) nas três
+  // policies de escrita de `cargos`. Foi o teste logo abaixo ("a exceção
+  // declarada continua sendo verdade") que exigiu a remoção.
 };
 
 const DECLARADOS: Record<string, string> = { ...INERTE_POR_DECISAO, ...MOTOR_PENDENTE };
