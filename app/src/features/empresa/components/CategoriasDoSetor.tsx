@@ -37,6 +37,7 @@ import {
   useRemoverCategoria,
 } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
+import type { Escopo } from '../../../lib/permissoes';
 import type { Categoria, UUID } from '../../../types';
 import { AddCategoriaDialog } from '../../ajustes/components/AddCategoriaDialog';
 import type { CategoriaInput } from '../../ajustes/useAjustesData';
@@ -51,6 +52,14 @@ export type CategoriasDoSetorProps = {
   nomeSetor: string | null;
   souDono: boolean;
   meuSetorId: UUID | null;
+  /** Escopo do cargo do chamador (I2 da revisão final do branch): a RLS
+   * (`0032_motor_de_permissao.sql`, `meus_setores()`) só devolve o setor de
+   * quem tem cargo com `escopo in ('setor','tudo')` -- um membro com
+   * `gerir_pessoas` mas escopo `proprios` (ou sem cargo) passaria em
+   * `souDono || setorId === meuSetorId` e veria os controles de escrita, só
+   * para o banco recusar em silêncio. `null` = sem cargo atribuído, o caso
+   * mais restritivo. */
+  meuEscopo: Escopo | null;
 };
 
 function ItemCategoria({
@@ -101,7 +110,14 @@ function ItemCategoria({
   );
 }
 
-export function CategoriasDoSetor({ espacoId, setorId, nomeSetor, souDono, meuSetorId }: CategoriasDoSetorProps) {
+export function CategoriasDoSetor({
+  espacoId,
+  setorId,
+  nomeSetor,
+  souDono,
+  meuSetorId,
+  meuEscopo,
+}: CategoriasDoSetorProps) {
   void espacoId; // `useCategorias()` já lê o espaço ativo do contexto — o parâmetro documenta a dependência para quem chama.
   const categorias = useCategorias();
   const criarCategoria = useCriarCategoria();
@@ -110,11 +126,17 @@ export function CategoriasDoSetor({ espacoId, setorId, nomeSetor, souDono, meuSe
 
   const [emEdicao, setEmEdicao] = useState<Categoria | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Categoria | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
 
   const ehBasica = setorId === null;
+  // Tenho o escopo que a RLS de `meus_setores()` (0032) exige para escrever
+  // categoria de setor -- `setor` ou `tudo` (I2 da revisão final: escopo
+  // `proprios`, ou nenhum cargo, é recusado pelo banco mesmo estando no
+  // próprio setor). Não se aplica ao dono, que já curto-circuita abaixo.
+  const meuEscopoAlcanca = meuEscopo === 'setor' || meuEscopo === 'tudo';
   // Ver o docblock do arquivo: básica é dono-só sem exceção; com setor, dono
-  // OU membro do próprio setor.
-  const podeEscrever = ehBasica ? souDono : souDono || setorId === meuSetorId;
+  // OU membro do próprio setor COM escopo que a RLS aceita.
+  const podeEscrever = ehBasica ? souDono : souDono || (setorId === meuSetorId && meuEscopoAlcanca);
 
   if (categorias.isLoading) {
     return <div className="h-10 animate-pulse rounded-glass-sm bg-surface" role="status" aria-live="polite" />;
@@ -143,18 +165,36 @@ export function CategoriasDoSetor({ espacoId, setorId, nomeSetor, souDono, meuSe
 
   async function salvarEdicao(input: CategoriaInput) {
     if (!emEdicao) return;
-    await atualizarCategoria.mutateAsync({ id: emEdicao.id, alteracoes: input });
-    setEmEdicao(null);
+    setErro(null);
+    try {
+      await atualizarCategoria.mutateAsync({ id: emEdicao.id, alteracoes: input });
+      setEmEdicao(null);
+    } catch (e) {
+      // I1 da revisão final: sem isto, uma recusa da RLS (42501) virava
+      // promessa não tratada e o dialog fechava como se tivesse dado certo —
+      // ver `salvar` acima, que já fecha antes de confirmar sucesso.
+      setErro(mensagemDoBanco(e));
+    }
   }
 
   async function confirmarExclusao() {
     if (!paraExcluir) return;
-    await removerCategoria.mutateAsync(paraExcluir.id);
-    setParaExcluir(null);
+    setErro(null);
+    try {
+      await removerCategoria.mutateAsync(paraExcluir.id);
+      setParaExcluir(null);
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    }
   }
 
   const conteudo = (
     <>
+      {erro && (
+        <p role="alert" className="text-xs text-negative">
+          {erro}
+        </p>
+      )}
       {minhas.length === 0 ? (
         <p className="text-sm text-text-muted">
           {ehBasica ? 'Nenhuma categoria básica ainda.' : 'Nenhuma categoria neste setor ainda.'}

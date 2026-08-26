@@ -30,6 +30,16 @@ const CARGO_GERENTE = {
   permissoes: ['lancar', 'gerir_pessoas'],
 };
 
+// I2 da revisão final: `gerir_pessoas` sem escopo `setor`/`tudo` -- a RLS
+// (`meus_setores()`, 0032) recusaria a escrita mesmo dentro do próprio setor.
+const CARGO_GERENTE_ESCOPO_PROPRIOS = {
+  id: 'cargo-gerente-proprios-cps',
+  espaco_id: EMPRESA_ID,
+  nome: 'Gerente (escopo estreito)',
+  escopo: 'proprios',
+  permissoes: ['lancar', 'gerir_pessoas'],
+};
+
 test.beforeEach(async ({ page }) => {
   // Rede de contenção primeiro (LIFO: rota específica registrada depois vence).
   await page.route('**/rest/v1/**', (rota) =>
@@ -114,6 +124,81 @@ test('gerente nem enxerga o setor alheio -- entao nao ha onde criar categoria ne
 
   await expect(page.getByText('Operações')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /nova categoria em Operações/i })).toHaveCount(0);
+});
+
+test('gerir_pessoas com escopo PROPRIOS nao ve controles de escrita no proprio setor (I2)', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    {
+      usuario_id: USUARIO_MOCK,
+      papel: 'membro',
+      cargo_id: CARGO_GERENTE_ESCOPO_PROPRIOS.id,
+      setor_id: SETOR_COMERCIAL.id,
+      ativo: true,
+    },
+  ]);
+  await interceptarRest(page, 'cargos', [CARGO_GERENTE_ESCOPO_PROPRIOS]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'categorias', [
+    {
+      id: 'c-prop',
+      espaco_id: EMPRESA_ID,
+      nome: 'Comissão',
+      setor_id: SETOR_COMERCIAL.id,
+      tipo: 'despesa',
+      icone: 'percent',
+      cor: '#6d5efc',
+      arquivada: false,
+    },
+  ]);
+
+  await page.goto('/empresa/pessoas?aba=setores');
+
+  // A RLS (`meus_setores()`, 0032) só devolve o setor de quem tem escopo
+  // `setor`/`tudo` -- com `proprios`, `podeEscrever` tem de recusar mesmo
+  // sendo o próprio setor, senão o botão oferece uma escrita que o banco
+  // recusaria em silêncio (I2).
+  await expect(page.getByRole('button', { name: /nova categoria em Comercial/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /editar categoria comissão/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /excluir categoria comissão/i })).toHaveCount(0);
+});
+
+test('erro ao EXCLUIR categoria aparece inline -- nao falha em silencio (I1)', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'categorias', [
+    {
+      id: 'c-del',
+      espaco_id: EMPRESA_ID,
+      nome: 'Comissão',
+      setor_id: SETOR_COMERCIAL.id,
+      tipo: 'despesa',
+      icone: 'percent',
+      cor: '#6d5efc',
+      arquivada: false,
+    },
+  ]);
+  await page.route('**/rest/v1/categorias*', async (rota) => {
+    if (rota.request().method() === 'DELETE') {
+      return rota.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: '42501', message: 'permission denied' }),
+      });
+    }
+    return rota.fallback();
+  });
+
+  await page.goto('/empresa/pessoas?aba=setores');
+
+  await page.getByRole('button', { name: /excluir categoria comissão/i }).click();
+  await page.getByRole('button', { name: 'Excluir', exact: true }).click();
+
+  // Antes do I1: `mutateAsync` sem try/catch virava rejeição não tratada e o
+  // dialog de confirmação fechava como se tivesse dado certo. Agora o erro
+  // fica visível inline, `role="alert"`.
+  await expect(page.getByRole('alert')).toBeVisible();
 });
 
 test('o DONO ve os dois setores e pode criar categoria em cada um', async ({ page }) => {

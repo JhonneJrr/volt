@@ -12,6 +12,7 @@ import {
   useVinculos,
 } from '../../../lib/hooks';
 import { PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO, cargoNaoMaiorQue } from '../../../lib/permissoes';
+import type { Escopo } from '../../../lib/permissoes';
 import { useAtualizarCargo } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import type { Cargo, EntradaDeCargo, Setor } from '../../../lib/services/hierarquia';
@@ -145,7 +146,12 @@ export function HierarquiaPage() {
           ) : vinculos.error ? (
             <EstadoErro erro={vinculos.error} />
           ) : (
-            <AbaSetores espacoId={espacoId} souDono={souDono} meuSetorId={meuVinculo?.setor_id ?? null} />
+            <AbaSetores
+              espacoId={espacoId}
+              souDono={souDono}
+              meuSetorId={meuVinculo?.setor_id ?? null}
+              meuEscopo={meuCargo?.escopo ?? null}
+            />
           )}
         </div>
       )}
@@ -503,10 +509,15 @@ function AbaSetores({
   espacoId,
   souDono,
   meuSetorId,
+  meuEscopo,
 }: {
   espacoId: UUID;
   souDono: boolean;
   meuSetorId: UUID | null;
+  /** Escopo do cargo do chamador (I2 da revisão final): `CategoriasDoSetor`
+   * só oferece escrita a quem tem escopo `setor`/`tudo` -- ver o comentário
+   * lá. */
+  meuEscopo: Escopo | null;
 }) {
   const setores = useSetores(espacoId);
   const criarSetor = useCriarSetor(espacoId);
@@ -526,7 +537,14 @@ function AbaSetores({
           empresa" — vocabulário aberto a todo membro, escrita dono-só. Fica
           FORA da lista de setores porque não pertence a nenhum. */}
       <div className="sm:max-w-2xl">
-        <CategoriasDoSetor espacoId={espacoId} setorId={null} nomeSetor={null} souDono={souDono} meuSetorId={meuSetorId} />
+        <CategoriasDoSetor
+          espacoId={espacoId}
+          setorId={null}
+          nomeSetor={null}
+          souDono={souDono}
+          meuSetorId={meuSetorId}
+          meuEscopo={meuEscopo}
+        />
       </div>
 
       {todos.length === 0 ? (
@@ -551,6 +569,7 @@ function AbaSetores({
                   nomeSetor={s.nome}
                   souDono={souDono}
                   meuSetorId={meuSetorId}
+                  meuEscopo={meuEscopo}
                 />
               </GlassCard>
             </li>
