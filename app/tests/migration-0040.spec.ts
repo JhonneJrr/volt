@@ -1,6 +1,18 @@
 import type { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe } from './helpers/pglite-rls';
+import {
+  bancoComMigrationsReais,
+  comoUsuario,
+  criarUsuario,
+  erroDe,
+  pastaDasMigrations,
+} from './helpers/pglite-rls';
+
+function arquivoRollback(nome: string): string {
+  return readFileSync(join(pastaDasMigrations(), 'rollback', nome), 'utf8');
+}
 
 /**
  * ALICERCE DA ONDA 4 (risco nº 1 do spec da 0040).
@@ -176,4 +188,121 @@ test('o comment de metas.setor_id no CATALOGO deixa de dizer "empresa inteira"',
   `);
   expect(rows[0].d.toLowerCase()).not.toContain('empresa inteira');
   expect(rows[0].d.toLowerCase()).toContain('diretoria');
+});
+
+/**
+ * `cenarioAportes` mais um gerente com cargo de escopo `setor` no Comercial --
+ * usado pelos testes de escrita de categorias do Bloco C (Task 12).
+ */
+async function cenarioComGerente(db: PGlite) {
+  const c = await cenarioAportes(db);
+  const { rows: cargo } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1,'Gerente','setor','{lancar}') returning id`, [c.espaco]);
+  const gerente = await criarUsuario(db, { email: 'gerente@acme.local' });
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1,$2,'lancador',$3,$4)`, [c.espaco, gerente, cargo[0].id, c.setor]);
+  return { ...c, gerente };
+}
+
+test('categoria BASICA (setor nulo) e visivel a QUALQUER membro -- a excecao do bloco C', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  await db.query(
+    `insert into public.categorias (espaco_id, nome, icone, cor, tipo) values ($1,'Aluguel','house','#6d5efc','despesa')`,
+    [c.espaco]);
+  await comoUsuario(db, c.analista, async () => {
+    const { rows } = await db.query(`select id from public.categorias where nome = 'Aluguel'`);
+    expect(rows.length, 'sem esta excecao as 7 do seed sumiriam para todo funcionario').toBe(1);
+  });
+});
+
+test('categoria de OUTRO setor nao aparece para quem nao ve aquele setor', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  await db.query(
+    `insert into public.categorias (espaco_id, nome, icone, cor, tipo, setor_id)
+     values ($1,'Comissao','percent','#6d5efc','despesa',$2)`, [c.espaco, c.setor]);
+  await comoUsuario(db, c.analista, async () => {
+    const { rows } = await db.query(`select id from public.categorias where nome = 'Comissao'`);
+    expect(rows.length).toBe(0);
+  });
+});
+
+test('gerente CRIA categoria do PROPRIO setor -- decisao f do dono', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioComGerente(db);
+  await comoUsuario(db, c.gerente, async () => {
+    await db.query(
+      `insert into public.categorias (espaco_id, nome, icone, cor, tipo, setor_id)
+       values ($1,'Comissao','percent','#6d5efc','despesa',$2)`, [c.espaco, c.setor]);
+  });
+  const { rows } = await db.query(`select id from public.categorias where nome = 'Comissao'`);
+  expect(rows.length).toBe(1);
+});
+
+test('gerente NAO cria categoria de outro setor', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioComGerente(db);
+  const { rows: outro } = await db.query<{ id: string }>(
+    `insert into public.setores (espaco_id, nome) values ($1,'Operacoes') returning id`, [c.espaco]);
+  await comoUsuario(db, c.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `insert into public.categorias (espaco_id, nome, icone, cor, tipo, setor_id)
+       values ($1,'Frete','truck','#6d5efc','despesa',$2)`, [c.espaco, outro[0].id]));
+    expect(erro.code).toBe('42501');
+  });
+});
+
+test('gerente NAO cria nem apaga categoria BASICA -- vocabulario da empresa e do dono', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioComGerente(db);
+  const { rows: basica } = await db.query<{ id: string }>(
+    `insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+     values ($1,'Aluguel','house','#6d5efc','despesa') returning id`, [c.espaco]);
+  await comoUsuario(db, c.gerente, async () => {
+    const erro = await erroDe(() => db.query(
+      `insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+       values ($1,'Nova basica','tag','#6d5efc','despesa')`, [c.espaco]));
+    expect(erro.code).toBe('42501');
+    await db.query(`delete from public.categorias where id = $1`, [basica[0].id]);
+  });
+  const { rows } = await db.query(`select id from public.categorias where id = $1`, [basica[0].id]);
+  expect(rows.length, 'o delete cego do gerente nao pode ter pegado a basica').toBe(1);
+});
+
+test('apagar o SETOR devolve a categoria dele para basica, nao a destroi', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  const { rows: cat } = await db.query<{ id: string }>(
+    `insert into public.categorias (espaco_id, nome, icone, cor, tipo, setor_id)
+     values ($1,'Comissao','percent','#6d5efc','despesa',$2) returning id`, [c.espaco, c.setor]);
+  await db.query(`delete from public.setores where id = $1`, [c.setor]);
+  const { rows } = await db.query<{ setor_id: string | null }>(
+    `select setor_id from public.categorias where id = $1`, [cat[0].id]);
+  expect(rows.length).toBe(1);
+  expect(rows[0].setor_id).toBeNull();
+});
+
+test('a FK e COMPOSTA -- categoria nao aponta setor de outra empresa', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  const { rows: outraEmp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Concorrente', false) returning id`);
+  const { rows: setorAlheio } = await db.query<{ id: string }>(
+    `insert into public.setores (espaco_id, nome) values ($1,'Vendas') returning id`, [outraEmp[0].id]);
+  const erro = await erroDe(() => db.query(
+    `insert into public.categorias (espaco_id, nome, icone, cor, tipo, setor_id)
+     values ($1,'Vazamento','tag','#6d5efc','despesa',$2)`, [c.espaco, setorAlheio[0].id]));
+  expect(erro.code).toBe('23503');
+});
+
+test('o rollback devolve as policies antigas e derruba a coluna', async () => {
+  const db = await bancoComMigrationsReais(40);
+  await db.exec(arquivoRollback('0040_down.sql'));
+  const { rows } = await db.query(
+    `select 1 from information_schema.columns
+      where table_schema='public' and table_name='categorias' and column_name='setor_id'`);
+  expect(rows.length).toBe(0);
 });

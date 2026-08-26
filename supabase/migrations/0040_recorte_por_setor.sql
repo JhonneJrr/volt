@@ -176,7 +176,151 @@ begin
   end if;
 end $$;
 
--- Ultimo bloco DESTE arquivo nesta task (Task 12 acrescenta o Bloco C
--- depois, no mesmo arquivo) -- o PostgREST precisa recarregar o cache de
+-- === Bloco C: categorias ganha setor =========================================
+-- ## A EXCECAO deste bloco -- ver tambem task-12-brief.md
+-- Em metas/orcamentos/aportes, `setor_id` nulo e RESTRITO a dono/escopo
+-- `tudo`. Em `categorias` e o OPOSTO na leitura: nulo = categoria BASICA da
+-- empresa, ABERTA a TODO membro. As 7 categorias do seed de PJ nascem com
+-- setor nulo -- aplicar a regra geral as tornaria invisiveis a todo
+-- funcionario, quebrando o app no primeiro dia. Categoria e vocabulario
+-- compartilhado, nao valor recortado -- decisao do dono, 2026-08-25 (spec
+-- Sec7). Na ESCRITA, porem, a basica continua fechada: so o dono cria, edita
+-- ou apaga categoria de setor nulo. Categoria COM setor segue a regra comum
+-- (escopo tudo, ou dono do proprio setor).
+alter table public.categorias add column if not exists setor_id uuid;
+
+comment on column public.categorias.setor_id is
+  'Setor dono da categoria. NULO = categoria BASICA da empresa: TODO membro le '
+  'e usa, e so o dono cria/edita/apaga. Esta e uma EXCECAO deliberada a regra '
+  'de metas/orcamentos/aportes (onde nulo e restrito a dono e escopo tudo): as '
+  '7 categorias do seed de PJ nascem com setor nulo, e aplicar a regra geral '
+  'as tornaria invisiveis a todo funcionario, quebrando o app. Categoria e '
+  'vocabulario compartilhado, nao valor recortado -- decisao do dono, 2026-08-25.';
+
+-- FK COMPOSTA, mesma razao da 0031/0037/0038: `setor_id` sozinho deixaria uma
+-- categoria da Acme apontar para um setor da concorrente, e a policy (que
+-- compara setor_id contra meus_setores() sem checar o espaco do setor) passaria
+-- a vazar categoria entre empresas. A FORMA DE LISTA DE COLUNAS no `on delete
+-- set null` (PG15+) e obrigatoria: sem ela, apagar um setor anularia TODAS as
+-- colunas da FK, `espaco_id` incluso.
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'fk_categoria_setor') then
+    alter table public.categorias
+      add constraint fk_categoria_setor
+      foreign key (espaco_id, setor_id) references public.setores (espaco_id, id)
+      on delete set null (setor_id);
+  end if;
+end $$;
+
+create index if not exists idx_categorias_espaco_setor
+  on public.categorias (espaco_id, setor_id);
+
+drop policy if exists categorias_select on public.categorias;
+create policy categorias_select on public.categorias
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and (
+      setor_id is null                                        -- a basica, para todos
+      or espaco_id in (select public.espacos_escopo_tudo())
+      or setor_id in (select public.meus_setores())
+    )
+  );
+
+-- ⚠️ NAO SIMPLIFICAR para um OR plano: a perna `espacos_escopo_tudo()` tem de
+-- ficar DENTRO do ramo `setor_id is not null`. Solta, ela deixaria um
+-- nao-dono de escopo `tudo` escrever categoria BASICA, contra a decisao do
+-- dono (basica e so do dono).
+drop policy if exists categorias_insert on public.categorias;
+create policy categorias_insert on public.categorias
+  for insert to authenticated
+  with check (
+    espaco_id in (select public.espacos_meus())
+    and (
+      ( setor_id is null
+        and espaco_id in (select public.espacos_meus_como_dono()) )
+      or ( setor_id is not null
+           and ( espaco_id in (select public.espacos_escopo_tudo())
+                 or setor_id in (select public.meus_setores()) ) )
+    )
+  );
+
+drop policy if exists categorias_update on public.categorias;
+create policy categorias_update on public.categorias
+  for update to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and (
+      ( setor_id is null
+        and espaco_id in (select public.espacos_meus_como_dono()) )
+      or ( setor_id is not null
+           and ( espaco_id in (select public.espacos_escopo_tudo())
+                 or setor_id in (select public.meus_setores()) ) )
+    )
+  )
+  with check (
+    espaco_id in (select public.espacos_meus())
+    and (
+      ( setor_id is null
+        and espaco_id in (select public.espacos_meus_como_dono()) )
+      or ( setor_id is not null
+           and ( espaco_id in (select public.espacos_escopo_tudo())
+                 or setor_id in (select public.meus_setores()) ) )
+    )
+  );
+
+drop policy if exists categorias_delete on public.categorias;
+create policy categorias_delete on public.categorias
+  for delete to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and (
+      ( setor_id is null
+        and espaco_id in (select public.espacos_meus_como_dono()) )
+      or ( setor_id is not null
+           and ( espaco_id in (select public.espacos_escopo_tudo())
+                 or setor_id in (select public.meus_setores()) ) )
+    )
+  );
+
+-- Auto-verificacao do Bloco C: a coluna existe, a FK e composta (2 colunas),
+-- e as duas tabelas do arquivo (aportes, categorias) tem 4 policies cada.
+do $$
+declare
+  v_coluna    int;
+  v_fk_cols   int;
+  v_qtd_apo   int;
+  v_qtd_cat   int;
+begin
+  select count(*) into v_coluna
+    from information_schema.columns
+   where table_schema = 'public' and table_name = 'categorias' and column_name = 'setor_id';
+
+  if v_coluna <> 1 then
+    raise exception '0040 Bloco C: coluna categorias.setor_id nao existe' using errcode = '55000';
+  end if;
+
+  select array_length(conkey, 1) into v_fk_cols
+    from pg_constraint
+   where conname = 'fk_categoria_setor';
+
+  if v_fk_cols <> 2 then
+    raise exception '0040 Bloco C: fk_categoria_setor deveria ser composta (2 colunas), achei %', v_fk_cols
+      using errcode = '55000';
+  end if;
+
+  select count(*) into v_qtd_apo
+    from pg_policies where schemaname = 'public' and tablename = 'aportes';
+  select count(*) into v_qtd_cat
+    from pg_policies where schemaname = 'public' and tablename = 'categorias';
+
+  if v_qtd_apo <> 4 or v_qtd_cat <> 4 then
+    raise exception '0040 Bloco C: esperava 4 policies em aportes e 4 em categorias, achei % e %', v_qtd_apo, v_qtd_cat
+      using errcode = '55000';
+  end if;
+end $$;
+
+
+-- Ultimo bloco DESTE arquivo -- o PostgREST precisa recarregar o cache de
 -- schema para que as policies novas valham nas proximas requisicoes.
 notify pgrst, 'reload schema';
