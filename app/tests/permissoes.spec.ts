@@ -39,27 +39,50 @@ function raizDoRepoParaEnum(): string {
 }
 
 /**
- * Lê `permissao_cargo` DIRETO da migration 0030 — não uma cópia literal do
+ * Lê `permissao_cargo` DIRETO das migrations — não uma cópia literal do
  * enum escrita aqui no teste. Achado da revisão (item 7b, onda de correção
  * 4+5): a versão anterior comparava `PERMISSOES` com uma lista hardcoded que,
  * na prática, era uma SEGUNDA CÓPIA de `PERMISSOES` — provava só que a lista
  * bate consigo mesma, nunca que bate com o BANCO. Um verbo acrescentado (ou
  * reordenado) na 0030 sem tocar `permissoes.ts`, ou vice-versa, deixava a
  * suíte verde.
+ *
+ * Lê primeiro a criação em 0030, depois aplica os `alter type ... add value`
+ * de 0042 e posteriores para reconstruir o estado final do enum.
  */
 function verbosDoEnumNoBanco(): string[] {
-  const caminho = join(
-    raizDoRepoParaEnum(),
-    'supabase',
-    'migrations',
-    '0030_setores_e_cargos.sql',
-  );
-  const sql = readFileSync(caminho, 'utf8');
-  const bloco = sql.match(/create type public\.permissao_cargo as enum \(([\s\S]*?)\)/);
+  const raiz = raizDoRepoParaEnum();
+  const caminho0030 = join(raiz, 'supabase', 'migrations', '0030_setores_e_cargos.sql');
+  const sql0030 = readFileSync(caminho0030, 'utf8');
+  const bloco = sql0030.match(/create type public\.permissao_cargo as enum \(([\s\S]*?)\)/);
   if (!bloco) {
     throw new Error('enum public.permissao_cargo não encontrado em 0030_setores_e_cargos.sql');
   }
-  return [...bloco[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  let verbos = [...bloco[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+
+  // Aplica alter type commands de migrations posteriores
+  const migrationsDir = join(raiz, 'supabase', 'migrations');
+  const migrations = readdirSync(migrationsDir)
+    .filter((f) => f.match(/^[0-9]{4}_.*\.sql$/) && !f.includes('_down.sql'))
+    .sort();
+
+  for (const migrationFile of migrations) {
+    const num = parseInt(migrationFile.substring(0, 4), 10);
+    if (num <= 30) continue; // Pula 0030 e anteriores
+
+    const caminho = join(migrationsDir, migrationFile);
+    const sql = readFileSync(caminho, 'utf8');
+
+    // Encontra `alter type public.permissao_cargo add value if not exists 'xxx'`
+    const matches = [...sql.matchAll(/alter type public\.permissao_cargo add value if not exists '([a-z_]+)'/g)];
+    for (const match of matches) {
+      if (!verbos.includes(match[1])) {
+        verbos.push(match[1]);
+      }
+    }
+  }
+
+  return verbos;
 }
 
 test('os 7 verbos batem com o enum do banco, na mesma ordem', () => {
@@ -104,12 +127,14 @@ const ZONA_DE_MOTOR = [
 /**
  * Arquivos que DECLARAM o vocabulário em vez de aplicá-lo. Sem tirá-los da
  * conta, todo verbo teria "ponto de aplicação" só por existir: a 0030 cria o
- * enum e o default da coluna, e `permissoes.ts` é a lista e os rótulos.
- * `types/database.ts` NÃO entra aqui porque importa a união de `permissoes.ts`
- * em vez de repetir os literais — é o mesmo problema, resolvido na origem.
+ * enum e o default da coluna, a 0042 acrescenta valores de enum sem aplicá-los,
+ * e `permissoes.ts` é a lista e os rótulos. `types/database.ts` NÃO entra aqui
+ * porque importa a união de `permissoes.ts` em vez de repetir os literais — é o
+ * mesmo problema, resolvido na origem.
  */
 const DECLARACOES = [
   join('supabase', 'migrations', '0030_setores_e_cargos.sql'),
+  join('supabase', 'migrations', '0042_verbos_de_gestao.sql'),
   join('app', 'src', 'lib', 'permissoes.ts'),
 ];
 
@@ -188,6 +213,10 @@ const MOTOR_PENDENTE: Record<string, string> = {
     'Task futura (ainda sem número no plano) que constrói o portão em `consultor-ia` — ' +
     'a Task 6 real é trocar cargo na `PessoasPage` e não encosta na `consultor-ia` ' +
     '(achado da revisão da Task 4, corrigido em 2026-08-22).',
+  gerir_categorias:
+    'Ponto de aplicação chega na 0043 (Tarefa 2 do plano da Fase Empresa 6).',
+  gerir_cargos:
+    'Ponto de aplicação chega na 0045 (Tarefa 4 do plano da Fase Empresa 6).',
 };
 
 const DECLARADOS: Record<string, string> = { ...INERTE_POR_DECISAO, ...MOTOR_PENDENTE };

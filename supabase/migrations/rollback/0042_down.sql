@@ -1,0 +1,20 @@
+-- ============================================================================
+-- ROLLBACK DA 0042 -- ESTE ARQUIVO NAO E UMA MIGRATION.
+--
+-- ATENCAO -- ELE NAO DESFAZ NADA, E ISSO E UMA LIMITACAO DO POSTGRES, NAO UM
+-- ESQUECIMENTO. Nao existe `alter type ... drop value`. Um valor acrescentado
+-- a um enum e permanente; a unica forma de remove-lo seria recriar o tipo
+-- inteiro (drop type + create type), o que exigiria derrubar e recriar TODAS
+-- as colunas e funcoes que o referenciam -- `cargos.permissoes`,
+-- `espacos_onde_posso(permissao_cargo)`, `pode_outorgar_cargo` e as policies
+-- de `transacoes`/`categorias`/`cargos`. Isso e destrutivo demais para um
+-- rollback e nao esta implementado aqui de proposito.
+--
+-- O que fazer se a Fase Empresa 6 for revertida: rode os rollbacks da 0045,
+-- 0044 e 0043 (nessa ordem). Os dois valores de enum ficam no banco sem
+-- nenhuma policy consultando-os -- inertes, exatamente como `usar_consultor`
+-- ja esta hoje. Isso nao abre buraco: verbo sem ponto de aplicacao nao
+-- concede nada.
+-- ============================================================================
+
+-- Intencionalmente vazio. Ver o cabecalho.

@@ -9,10 +9,11 @@
  * de aplicação**. Verbo que não é consultado em `supabase/migrations/`,
  * `supabase/functions/` ou `app/src/lib/` só passa se estiver DECLARADO lá,
  * com o motivo escrito. Hoje há uma exceção permanente (`anexar_nota`, abaixo)
- * e UMA temporária (`usar_consultor`, cujo motor chega na Task 6). O
- * `gerir_pessoas` já saiu da lista: desde a Task 5 a Edge Function
- * `criar-funcionario` consulta `espacos_onde_posso('gerir_pessoas')` e aceita
- * dono OU o verbo.
+ * e TRÊS temporárias: `usar_consultor` (cujo motor chega na Task 6),
+ * `gerir_categorias` (ponto de aplicação na 0043) e `gerir_cargos` (ponto de
+ * aplicação na 0045). O `gerir_pessoas` já saiu da lista: desde a Task 5 a Edge
+ * Function `criar-funcionario` consulta `espacos_onde_posso('gerir_pessoas')`
+ * e aceita dono OU o verbo.
  *
  * ── Por que sete e não os dez do mockup ──────────────────────────────────────
  * "Aprovar pagamento", "Ver a DRE" e "Conciliar banco" aparecem no mockup
@@ -36,6 +37,8 @@ export const PERMISSOES = [
   'apagar_lancamento',
   'gerir_pessoas',
   'usar_consultor',
+  'gerir_categorias',
+  'gerir_cargos',
 ] as const;
 
 export type Permissao = (typeof PERMISSOES)[number];
@@ -58,6 +61,8 @@ export const ROTULO_PERMISSAO: Record<Permissao, string> = {
   apagar_lancamento: 'Apagar lançamento',
   gerir_pessoas: 'Gerir pessoas e cargos',
   usar_consultor: 'Falar com o Consultor',
+  gerir_categorias: 'Criar e apagar categorias do setor',
+  gerir_cargos: 'Criar e apagar cargos abaixo do dela',
 };
 
 /** "Vê" e "pode" são coisas separadas — o mockup insiste nisso, e a tela também. */
