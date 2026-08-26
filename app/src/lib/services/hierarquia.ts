@@ -7,8 +7,9 @@
  * deveria chamar de "Lançador".
  *
  * ── Quem pode escrever ──────────────────────────────────────────────────────
- * Ler é de qualquer membro do espaço; criar e editar é só do DONO — as policies
- * da 0030 exigem `espacos_meus_como_dono()` e a 0032 não as reabre nesta fase.
+ * Ler é de qualquer membro do espaço; criar e editar é do DONO OU de quem tem
+ * `gerir_cargos` e está estritamente acima do cargo alvo (nível menor) — as
+ * policies da 0045 reabriram o que a 0030/0032 restringiam só ao dono.
  * Estas funções não conferem nada disso do lado do app de propósito: quem
  * decide é o banco, e um `if` daqui só duplicaria a regra num lugar que o
  * atacante controla.
@@ -28,6 +29,8 @@ export interface Cargo {
   nome: string;
   escopo: Escopo;
   permissoes: Permissao[];
+  /** Grau de autoridade — MENOR = MAIS FORTE. Ver o comment da coluna (0044). */
+  nivel: number;
 }
 
 /**
@@ -50,6 +53,7 @@ export interface EntradaDeCargo {
   nome: string;
   escopo?: Escopo;
   permissoes?: Permissao[];
+  nivel?: number;
 }
 
 export async function listarSetores(espacoId: UUID): Promise<Setor[]> {
@@ -75,7 +79,7 @@ export async function criarSetor(espacoId: UUID, nome: string): Promise<Setor> {
 export async function listarCargos(espacoId: UUID): Promise<Cargo[]> {
   const { data, error } = await supabase
     .from('cargos')
-    .select('id, nome, escopo, permissoes')
+    .select('id, nome, escopo, permissoes, nivel')
     .eq('espaco_id', espacoId)
     .order('nome');
   if (error) throw error;
@@ -95,8 +99,9 @@ export async function criarCargo(espacoId: UUID, entrada: EntradaDeCargo): Promi
       // inline do diálogo de funcionário não manda nenhum dos dois de propósito.
       ...(entrada.escopo !== undefined ? { escopo: entrada.escopo } : {}),
       ...(entrada.permissoes !== undefined ? { permissoes: entrada.permissoes } : {}),
+      ...(entrada.nivel !== undefined ? { nivel: entrada.nivel } : {}),
     })
-    .select('id, nome, escopo, permissoes')
+    .select('id, nome, escopo, permissoes, nivel')
     .single();
   if (error) throw error;
   return data;
@@ -138,10 +143,36 @@ export async function atualizarCargo(cargoId: UUID, entrada: EntradaDeCargo): Pr
       nome: entrada.nome.trim(),
       ...(entrada.escopo !== undefined ? { escopo: entrada.escopo } : {}),
       ...(entrada.permissoes !== undefined ? { permissoes: entrada.permissoes } : {}),
+      ...(entrada.nivel !== undefined ? { nivel: entrada.nivel } : {}),
     })
     .eq('id', cargoId)
-    .select('id, nome, escopo, permissoes')
+    .select('id, nome, escopo, permissoes, nivel')
     .single();
   if (error) throw error;
   return data;
+}
+
+/**
+ * Apaga um cargo. Os membros que o tinham NÃO são apagados: a FK composta de
+ * `espaco_membros` é `on delete set null (cargo_id)` (0031:73-79), então eles
+ * ficam SEM cargo — o que os leva ao piso do motor de permissão (0032), sem
+ * verbo nenhum. Quem chama tem de avisar isso ao usuário antes de confirmar.
+ *
+ * ⚠️ DELETE barrado pela RLS não dá erro — o PostgREST devolve 200 com zero
+ * linhas. Isso é diferente de `atualizarCargo`, que usa `.single()` e ganha um
+ * `PGRST116` de graça quando a policy recusa. Por isso este pede as linhas
+ * afetadas de volta (`.select('id')`) e traduz "nenhuma linha" em erro: sem
+ * isso, um cargo que a policy recusou apagar sumiria da tela por invalidação
+ * de cache e voltaria no próximo carregamento, sem nenhuma mensagem.
+ */
+export async function apagarCargo(cargoId: UUID): Promise<void> {
+  const { data, error } = await supabase
+    .from('cargos')
+    .delete()
+    .eq('id', cargoId)
+    .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Você não tem autoridade para apagar este cargo.');
+  }
 }

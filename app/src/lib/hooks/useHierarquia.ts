@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  apagarCargo,
   atualizarCargo,
   criarCargo,
   criarSetor,
@@ -69,6 +70,16 @@ export function useAtualizarCargo(espacoId: UUID) {
   return useMutation({
     mutationFn: (v: { cargoId: UUID; entrada: EntradaDeCargo }) =>
       atualizarCargo(v.cargoId, v.entrada),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: [...CHAVE_CARGOS, espacoId] });
+    },
+  });
+}
+
+export function useApagarCargo(espacoId: UUID) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (cargoId: UUID) => apagarCargo(cargoId),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [...CHAVE_CARGOS, espacoId] });
     },

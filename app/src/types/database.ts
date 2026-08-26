@@ -62,6 +62,8 @@ type LinhaCargo = {
   nome: string;
   escopo: Escopo;
   permissoes: Permissao[];
+  /** Grau de autoridade — MENOR = MAIS FORTE (migration 0044). */
+  nivel: number;
   criado_em: DataHoraISO;
 };
 
@@ -74,7 +76,7 @@ type LinhaCargo = {
 type NovoCargo = Pick<LinhaCargo, 'espaco_id' | 'nome'> & Partial<LinhaCargo>;
 
 /** O que o editor de cargo escreve. `espaco_id` fica de fora pelo mesmo motivo dos setores. */
-type AtualizarCargo = Partial<Pick<LinhaCargo, 'nome' | 'escopo' | 'permissoes'>>;
+type AtualizarCargo = Partial<Pick<LinhaCargo, 'nome' | 'escopo' | 'permissoes' | 'nivel'>>;
 
 /**
  * Descrição do schema `public` do Supabase, escrita à mão como fundação para
