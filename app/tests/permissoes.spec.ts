@@ -85,7 +85,7 @@ function verbosDoEnumNoBanco(): string[] {
   return verbos;
 }
 
-test('os 7 verbos batem com o enum do banco, na mesma ordem', () => {
+test('os verbos batem com o enum do banco, na mesma ordem', () => {
   expect([...PERMISSOES]).toEqual(verbosDoEnumNoBanco());
 });
 

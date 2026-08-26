@@ -15,7 +15,7 @@
  * Function `criar-funcionario` consulta `espacos_onde_posso('gerir_pessoas')`
  * e aceita dono OU o verbo.
  *
- * ── Por que sete e não os dez do mockup ──────────────────────────────────────
+ * ── Por que este conjunto e não os dez do mockup ──────────────────────────────
  * "Aprovar pagamento", "Ver a DRE" e "Conciliar banco" aparecem no mockup
  * `aba-hierarquia.html` e NÃO têm mecanismo nenhum no Volt de hoje — a própria
  * spec põe DRE e contas a pagar/receber fora de escopo. Um checkbox que não
@@ -23,7 +23,7 @@
  * Eles entram quando o mecanismo existir; `alter type ... add value` é barato.
  *
  * ── A inconsistência assumida: `anexar_nota` ────────────────────────────────
- * Dos sete, `anexar_nota` é o único que entra SEM impedir nada: a Edge Function
+ * Destes, `anexar_nota` é o único que entra SEM impedir nada: a Edge Function
  * `ler-nota` é chamada por qualquer pessoa logada e nem sabe o que é espaço.
  * Cortar o verbo também não serve — o spec D6 o nomeia. Então ele fica
  * declarado: o checkbox existe, é gravado, e hoje não impede ninguém de
