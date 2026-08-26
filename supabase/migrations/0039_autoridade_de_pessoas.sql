@@ -64,9 +64,20 @@
 -- So o Bloco A nesta task (`rank_escopo` + `pode_outorgar_cargo`). Os Blocos
 -- B/C/D (as RPCs que os chamam, a auto-verificacao e o reload do PostgREST)
 -- entram numa dispatch posterior, no MESMO arquivo. PG 17.6 (Supabase);
--- verificada em PGlite (app/tests/migration-0039.spec.ts). NAO aplicada em
--- producao -- fica escrita e provada so em PGlite; aplicar e decisao do
--- dono, com ensaio a seco.
+-- verificada em PGlite (app/tests/migration-0039.spec.ts).
+--
+-- NOTA (I5 da revisao final do branch, Fase Empresa 5): o paragrafo acima
+-- dizia "NAO aplicada em producao -- fica escrita e provada so em PGlite;
+-- aplicar e decisao do dono, com ensaio a seco" -- verdade quando este
+-- arquivo foi escrito, falso hoje. Esta migration foi APLICADA EM PRODUCAO em
+-- 25/08 (autorizacao explicita do dono, ensaio a seco 27/27 instrucoes,
+-- confirmada por releitura do catalogo -- ver `docs/ROADMAP-EMPRESA.md`,
+-- secao "Migrations"). Corrigido aqui so o TEXTO deste comentario (mesmo
+-- padrao da NOTA que a 0040/Task 11 deixou na 0038): a logica executavel
+-- desta migration continua intocada, imutavel por convencao deste repo — o
+-- que mudou de fato depois dela (o buraco de outorga do Bloco B, achado C1)
+-- foi corrigido numa migration NOVA (`0041_fecha_lacuna_outorga_cargo.sql`),
+-- nunca reescrevendo este arquivo.
 -- ============================================================================
 
 
