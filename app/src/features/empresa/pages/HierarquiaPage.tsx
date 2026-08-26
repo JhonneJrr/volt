@@ -104,11 +104,20 @@ export function HierarquiaPage() {
    * Espelho de EXIBIÇÃO da policy `cargos_insert`/`_update`/`_delete` (0045).
    * NUNCA a defesa: quem decide é o RLS. Serve para não oferecer o que o
    * servidor recusaria — a mesma regra do recorte de leitura acima.
+   *
+   * Os TRÊS eixos da 0045, nunca só dois (achado Critical da revisão da
+   * Task 7): `gerir_cargos` (verbo), `nivel > meu_nivel` (estritamente
+   * abaixo) E `permissoes <@ verbos_do_meu_cargo` (os verbos do alvo cabem
+   * nos meus). Faltar o terceiro deixaria um gerente delegado ver os botões
+   * de editar/duplicar/apagar num cargo cujos verbos ele mesmo não tem, e o
+   * RLS recusaria na hora H — a mesma classe de bug que a 0045/0043 (fix do
+   * I3) existem para não repetir ("gatear por um eixo só").
    */
   function possoMexerEm(cargo: Cargo): boolean {
     if (souDono) return true;
     if (!gerirCargos || meuNivel === null) return false;
-    return cargo.nivel > meuNivel;
+    if (cargo.nivel <= meuNivel) return false;
+    return cargo.permissoes.every((p) => meuCargo?.permissoes.includes(p) ?? false);
   }
   const possoCriarCargo = souDono || (gerirCargos && meuNivel !== null);
   const nivelMinimo = souDono || meuNivel === null ? 1 : meuNivel + 1;
@@ -424,8 +433,13 @@ function AbaCargos({
 
   // Quantas pessoas ficariam sem cargo ao apagar `paraApagar` — vem da lista
   // de vínculos que a página-mãe já carregou (Task 7): não vale abrir uma
-  // requisição nova só para este número (brief, Step 3).
-  const afetados = paraApagar ? vinculos.filter((v) => v.cargo_id === paraApagar.id).length : 0;
+  // requisição nova só para este número (brief, Step 3). `v.ativo` filtra
+  // quem já foi desligado (Important da revisão): a 0036 preserva o
+  // `cargo_id` de quem foi desligado, então sem este filtro o número
+  // contaria gente que já não usa cargo nenhum há tempo.
+  const afetados = paraApagar
+    ? vinculos.filter((v) => v.cargo_id === paraApagar.id && v.ativo).length
+    : 0;
 
   // Achado 1 da rodada 2 de revisão: `todos.length === 0` (produção tem ZERO
   // cargos hoje) NÃO pode ser um `return` precoce que substitui a tela
@@ -463,6 +477,13 @@ function AbaCargos({
                 aoDuplicar={duplicar}
                 duplicando={criarCargo.isPending}
                 nivelMinimo={nivelMinimo}
+                // `null` para o dono (sem restrição — ele já vê tudo, sempre
+                // pôde marcar qualquer verbo). Para um gerente delegado, os
+                // MEUS verbos: o mirror completo da 0045 (achado Critical da
+                // revisão) exige que o editor nunca ofereça marcar um verbo
+                // que eu mesmo não tenho — senão o Salvar seria recusado
+                // pelo RLS depois de o formulário já ter deixado marcar.
+                permissoesPermitidas={souDono ? null : (meuCargo?.permissoes ?? [])}
               />
 
               {erro && (

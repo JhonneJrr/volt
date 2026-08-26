@@ -28,6 +28,17 @@ export interface EditorDeCargoProps {
    * evita no recorte de leitura.
    */
   nivelMinimo: number;
+  /**
+   * Os verbos que ESTE usuário pode atribuir a outro cargo. `null` para o
+   * dono (sem restrição — ele nunca precisou de mirror aqui). Para quem gere
+   * cargos por delegação, os PRÓPRIOS verbos: a policy `cargos_insert`/
+   * `_update` (0045) exige `permissoes <@ verbos_do_meu_cargo`, e um
+   * checkbox que marca um verbo fora do alcance de quem edita seria
+   * recusado pelo RLS no Salvar seguinte — a mesma classe de "oferece o que
+   * o servidor recusa" que o `nivelMinimo` acima já evita no outro eixo
+   * (achado Critical da revisão da Task 7: faltava este terceiro eixo).
+   */
+  permissoesPermitidas: Permissao[] | null;
 }
 
 /**
@@ -89,17 +100,29 @@ function LinhaEscopo({
 function LinhaPermissao({
   valor,
   marcado,
+  desabilitado,
   aoAlternar,
 }: {
   valor: Permissao;
   marcado: boolean;
+  /** Fora do alcance de quem edita (achado Critical da revisão da Task 7) —
+   *  verbo que ULTRAPASSA os que o próprio editor tem. `disabled` no
+   *  `<input>` nativo já impede o toggle (nem precisa checar no `onChange`);
+   *  a opacidade é só o sinal visual de que a caixa não responde. */
+  desabilitado?: boolean;
   aoAlternar: (marcado: boolean) => void;
 }) {
   return (
     <div className="flex flex-col gap-1">
       <label
+        title={desabilitado ? 'Fora do seu alcance: você não tem este verbo.' : undefined}
         className={cn(
           CLASSE_LINHA,
+          // Só `opacity-50` — nada de `cursor-*` aqui: `CLASSE_LINHA` já
+          // fixa `cursor-pointer`, e `cn()` deste projeto não faz merge
+          // (mesma armadilha do CLAUDE.md); uma classe de cursor por fora
+          // não teria garantia de vencer a da base.
+          desabilitado && 'opacity-50',
           marcado
             ? 'border-accent bg-accent-soft text-text-primary'
             : 'border-border-glass bg-surface text-text-primary hover:bg-surface-hover',
@@ -108,6 +131,7 @@ function LinhaPermissao({
         <input
           type="checkbox"
           checked={marcado}
+          disabled={desabilitado}
           onChange={(e) => aoAlternar(e.target.checked)}
           className="sr-only"
         />
@@ -145,6 +169,7 @@ export function EditorDeCargo({
   aoDuplicar,
   duplicando,
   nivelMinimo,
+  permissoesPermitidas,
 }: EditorDeCargoProps) {
   const idNome = useId();
   const idNivel = useId();
@@ -266,6 +291,10 @@ export function EditorDeCargo({
               key={valor}
               valor={valor}
               marcado={permissoes.has(valor)}
+              // `null` (dono) nunca desabilita nada. Para quem edita por
+              // delegação, um verbo fora dos MEUS próprios verbos fica
+              // desabilitado — mirror completo da 0045 (achado Critical).
+              desabilitado={permissoesPermitidas !== null && !permissoesPermitidas.includes(valor)}
               aoAlternar={(marcado) => alternarPermissao(valor, marcado)}
             />
           ))}

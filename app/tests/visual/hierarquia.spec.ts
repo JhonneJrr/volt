@@ -254,6 +254,160 @@ test('GERENTE (nao-dono): ve so o proprio setor, e um seletor de cargo SEM o car
   await expect(page.getByRole('button', { name: /novo setor/i })).toHaveCount(0);
 });
 
+// ── Delegação de cargo (Task 7, fix do achado Critical da revisão) ─────────
+// Os dois testes de GERENTE acima só provam o recorte de LEITURA (o seletor
+// não oferece um cargo maior). Faltava provar que um NÃO-DONO com
+// `gerir_cargos` de fato EDITA/DUPLICA/APAGA pela tela (não só que o
+// seletor esconde certas linhas) -- e que o editor nunca oferece marcar um
+// verbo que o próprio editor não tem, que é o terceiro eixo da 0045
+// (`permissoes <@ verbos_do_meu_cargo`) que `possoMexerEm` inicialmente
+// esqueceu de espelhar.
+
+const CARGO_DIRETOR = {
+  id: '55555555-5555-4555-8555-555555555555',
+  nome: 'Diretor Regional',
+  escopo: 'tudo',
+  nivel: 2,
+  permissoes: ['lancar', 'gerir_cargos', 'gerir_pessoas'],
+};
+
+test('GERENTE DELEGADO (gerir_cargos) edita e duplica um cargo mais fraco -- fluxo positivo da 0045', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_DIRETOR]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_DIRETOR.id, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Diretor Teste', avatar_url: null, papel: 'membro' },
+  ]);
+
+  let corpoPatch: Record<string, unknown> | null = null;
+  let corpoPost: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/cargos*', async (route) => {
+    const req = route.request();
+    if (req.method() === 'PATCH') {
+      corpoPatch = JSON.parse(req.postData() ?? '{}') as Record<string, unknown>;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...CARGO_ANALISTA, nome: 'Analista Sênior' }),
+      });
+      return;
+    }
+    if (req.method() === 'POST') {
+      corpoPost = JSON.parse(req.postData() ?? '{}') as Record<string, unknown>;
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...CARGO_ANALISTA, id: 'copia-analista', nome: 'Analista (cópia)' }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([CARGO_ANALISTA, CARGO_DIRETOR]),
+    });
+  });
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await page.getByRole('button', { name: 'Analista' }).click();
+
+  // O editor não é mais dono-only: `gerir_cargos` + nível mais fraco +
+  // permissões cabendo abrem o MESMO painel que o dono via.
+  await expect(page.getByLabel('Nome do cargo')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Apagar cargo' })).toBeVisible();
+
+  await page.getByLabel('Nome do cargo').fill('Analista Sênior');
+  await page.getByRole('button', { name: 'Salvar' }).click();
+  await expect(page.getByText('Cargo salvo.')).toBeVisible();
+  expect(corpoPatch).toMatchObject({ nome: 'Analista Sênior' });
+
+  // Duplicar herda o NÍVEL do original (Step 2.3 da Task 7) -- não o
+  // default 5 do banco, que poderia deixar a cópia mais forte que o original.
+  await page.getByRole('button', { name: 'Duplicar' }).click();
+  await expect.poll(() => corpoPost).not.toBeNull();
+  expect(corpoPost).toMatchObject({ nivel: CARGO_ANALISTA.nivel });
+});
+
+test('GERENTE DELEGADO apaga um cargo mais fraco -- DELETE vai para o alvo certo, e desligados nao contam nos afetados', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_DIRETOR]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_DIRETOR.id, setor_id: null, ativo: true },
+    // Único vínculo com este cargo está DESLIGADO -- a contagem de afetados
+    // (Important da revisão: `v.ativo` faltava no filtro) não deve contar
+    // esta pessoa, então o diálogo cai no texto SEM número.
+    { usuario_id: 'colega-desligado', papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: null, ativo: false },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Diretor Teste', avatar_url: null, papel: 'membro' },
+    { usuario_id: 'colega-desligado', nome: 'Ex Colega', avatar_url: null, papel: 'membro' },
+  ]);
+
+  let idApagado: string | null = null;
+  await page.route('**/rest/v1/cargos*', async (route) => {
+    const req = route.request();
+    if (req.method() === 'DELETE') {
+      idApagado = new URL(req.url()).searchParams.get('id');
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ id: CARGO_ANALISTA.id }]),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([CARGO_ANALISTA, CARGO_DIRETOR]),
+    });
+  });
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await page.getByRole('button', { name: 'Analista' }).click();
+
+  await page.getByRole('button', { name: 'Apagar cargo' }).click();
+  const dialogo = page.getByRole('dialog');
+  await expect(
+    dialogo.getByText(
+      'As pessoas que têm este cargo ficarão sem cargo nenhum e perderão todas as permissões até você dar outro a elas. Ninguém é removido da empresa.',
+    ),
+  ).toBeVisible();
+
+  await dialogo.getByRole('button', { name: 'Apagar cargo' }).click();
+  await expect.poll(() => idApagado).not.toBeNull();
+  expect(idApagado).toBe(`eq.${CARGO_ANALISTA.id}`);
+});
+
+test('EditorDeCargo desabilita verbos fora do alcance de um gerente delegado (mirror completo da 0045)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_DIRETOR]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_DIRETOR.id, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Diretor Teste', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await page.getByRole('button', { name: 'Analista' }).click();
+
+  // O diretor delegado NÃO tem `apagar_lancamento` -- o checkbox correspondente
+  // fica desabilitado, para a tela nunca oferecer marcar um verbo que a 0045
+  // (`permissoes <@ verbos_do_meu_cargo`) recusaria no próximo Salvar.
+  await expect(page.getByLabel('Apagar lançamento')).toBeDisabled();
+  // O que ele TEM continua editável -- `lancar` está nos verbos do diretor.
+  await expect(page.getByLabel('Lançar despesa e receita')).toBeEnabled();
+});
+
 // ── atualizarCargo: consumidor real, com sucesso E falha visíveis ──────────
 // Achados Importante 5 e 6 da revisão da Task 7: `atualizarCargo`
 // (`lib/services/hierarquia.ts`) nunca teve consumidor nem teste antes desta
