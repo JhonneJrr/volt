@@ -187,6 +187,25 @@ end $$;
 -- Sec7). Na ESCRITA, porem, a basica continua fechada: so o dono cria, edita
 -- ou apaga categoria de setor nulo. Categoria COM setor segue a regra comum
 -- (escopo tudo, ou dono do proprio setor).
+--
+-- ## PERGUNTA ABERTA PARA O DONO (achado I3 da revisao final do branch, nao
+-- corrigido aqui -- decisao de produto/seguranca, nao de codigo)
+-- A ESCRITA de categoria COM setor, como policies abaixo (`categorias_insert`/
+-- `_update`/`_delete`) implementam de fato, libera QUALQUER membro ATIVO com
+-- `setor_id in (select public.meus_setores())` -- ou seja, qualquer cargo com
+-- escopo `setor` ou `tudo` no proprio setor, SEM checar nenhum verbo de
+-- `permissoes` (nem `gerir_pessoas`, nem outro). A especificacao (spec
+-- §7, decisao f, 2026-08-25) diz literalmente "dono ou GERENTE no proprio
+-- setor, com a mesma guarda de outorga da Onda 1" -- lida ao pe da letra,
+-- isso sugere um segundo leg de verbo (do tipo `gerir_pessoas`), que esta
+-- migration NUNCA implementou. `app/tests/migration-0040.spec.ts` prova
+-- exatamente esse comportamento hoje (o teste que hoje se chama "membro com
+-- escopo SETOR cria categoria do PROPRIO setor -- nao e exclusivo de
+-- gerente" usa de proposito um cargo SEM `gerir_pessoas` para nao mentir
+-- sobre o que a policy checa). Esta migration ja esta APLICADA EM PRODUCAO --
+-- mudar a policy agora e decisao do dono (apertar para exigir um verbo, ou
+-- confirmar que "qualquer escopo=setor" e mesmo a intencao), nunca algo que
+-- uma revisao de codigo decide sozinha.
 alter table public.categorias add column if not exists setor_id uuid;
 
 comment on column public.categorias.setor_id is
