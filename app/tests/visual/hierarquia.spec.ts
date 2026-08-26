@@ -27,6 +27,7 @@ const CARGO_ANALISTA = {
   id: '22222222-2222-4222-8222-222222222222',
   nome: 'Analista',
   escopo: 'setor',
+  nivel: 5,
   permissoes: ['lancar'],
 };
 
@@ -284,6 +285,52 @@ test('atualizarCargo: Salvar de fato atualiza o cargo, e a tela confirma', async
 
   await expect(page.getByText('Cargo salvo.')).toBeVisible();
   expect(corpoPatch).toMatchObject({ nome: 'Analista Sênior' });
+});
+
+// ── Grau (Task 6) ─────────────────────────────────────────────────────────
+// Achado Important da revisão: o campo "Grau" ganhou implementação sem
+// nenhum teste cobrindo o que ele muda de comportamento — o Salvar precisa
+// habilitar sozinho quando só o Grau muda (nivelMudou), o valor precisa
+// chegar no PATCH de verdade (nivel não pode ficar preso ao estado local),
+// e o `min` do input precisa espelhar `nivelMinimo` (a defesa visual da
+// policy 0045, mesmo a de verdade sendo o RLS).
+
+test('atualizarCargo: mudar so o Grau habilita Salvar e manda "nivel" no PATCH; o campo respeita nivelMinimo', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  let corpoPatch: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/cargos*', async (r) => {
+    if (r.request().method() === 'PATCH') {
+      corpoPatch = JSON.parse(r.request().postData() ?? '{}') as Record<string, unknown>;
+      await r.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...CARGO_ANALISTA, nivel: 3 }),
+      });
+      return;
+    }
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CARGO_ANALISTA]) });
+  });
+
+  await abrirCargosEclicarAnalista(page);
+
+  const botaoSalvar = page.getByRole('button', { name: 'Salvar' });
+  await expect(botaoSalvar).toBeDisabled(); // nada mudou ainda
+
+  const campoGrau = page.getByLabel('Grau');
+  // `nivelMinimo={1}` é o placeholder provisório de HierarquiaPage.tsx
+  // (Tarefa 7 troca por `meuNivel + 1`/1 conforme quem está logado) — o
+  // `min` do input tem de espelhar o que a página passa, seja qual for.
+  await expect(campoGrau).toHaveAttribute('min', '1');
+
+  await campoGrau.fill('3');
+  await expect(botaoSalvar).toBeEnabled(); // só o Grau mudou — nivelMudou sozinho habilita
+
+  await botaoSalvar.click();
+
+  await expect(page.getByText('Cargo salvo.')).toBeVisible();
+  expect(corpoPatch).toMatchObject({ nivel: 3 });
 });
 
 test('atualizarCargo: uma falha (PGRST116, o "0 linhas" que o .single() transforma em erro) NAO fica em silencio', async ({
