@@ -9,8 +9,12 @@
  * Pessoal); editar é o mesmo dialog, pré-preenchido; remover é gated a
  * `souDono` NA TELA — a policy `contas_delete` (0032) já recusaria os outros
  * no banco, mas a Fase 3 nomeou a dívida de oferecer um botão que o RLS
- * recusaria ("+ Novo oferecido a quem o RLS recusa"). `ConfirmDialog` some
- * antes de executar.
+ * recusaria ("+ Novo oferecido a quem o RLS recusa"). `ExcluirDialog`
+ * (mesmo componente do Pessoal, `AjustesPage.tsx`) confirma antes de
+ * executar, avisa que as transações da conta são apagadas em cascade (medido
+ * em `migration-0040.spec.ts`: `transacoes.conta_id` é `on delete cascade`)
+ * e oferece "Arquivar" como alternativa não-destrutiva (fix do C2 da revisão
+ * final -- o texto antigo mentia que as transações sobreviviam).
  *
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real —
  * `auth/v1` e `rest/v1` respondidos localmente (`route.fulfill()`, nunca
@@ -112,12 +116,18 @@ test('quem NAO e dono nao ve o botao de remover conta', async ({ page }) => {
   await expect(page.getByRole('button', { name: /remover conta/i })).toHaveCount(0);
 });
 
-test('o dono ve o remover, e ele pede confirmacao antes', async ({ page }) => {
+test('o dono ve o remover, e ele pede confirmacao antes -- avisa do cascade e oferece arquivar', async ({ page }) => {
   await interceptarRest(page, 'contas', [CONTA_ITAU]);
   await interceptarRest(page, 'espaco_membros', [
     { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
   ]);
   await page.goto('/empresa/contas');
   await page.getByRole('button', { name: /remover conta Itaú PJ/i }).click();
-  await expect(page.getByRole('dialog')).toContainText(/não tem volta|permanente/i);
+  // C2 da revisão final: o texto antigo ("a conta some... junto com o
+  // vínculo dela nas transações") mentia -- `transacoes.conta_id` é `on
+  // delete cascade` (0003/0016), a transação inteira some junto. A cópia
+  // nova, medida em `migration-0040.spec.ts`, afirma isso sem meias-palavras.
+  await expect(page.getByRole('dialog')).toContainText(/apaga TODAS as transações/i);
+  await expect(page.getByRole('dialog')).toContainText(/não pode ser desfeita/i);
+  await expect(page.getByRole('button', { name: /arquivar/i })).toBeVisible();
 });

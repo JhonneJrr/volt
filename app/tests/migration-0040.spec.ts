@@ -230,7 +230,16 @@ test('categoria de OUTRO setor nao aparece para quem nao ve aquele setor', async
   });
 });
 
-test('gerente CRIA categoria do PROPRIO setor -- decisao f do dono', async () => {
+// I3 da revisão final do branch: este teste chama o cargo "Gerente", mas
+// `cenarioComGerente` monta esse cargo com `permissoes = '{lancar}'` -- SEM
+// `gerir_pessoas`. O que este teste prova de fato é "qualquer membro com
+// escopo `setor` cria categoria do próprio setor", não algo exclusivo de
+// gerente. Renomeado para não sugerir uma checagem de verbo que a policy não
+// faz -- ver a nota no cabeçalho da 0040 sobre a decisão f do spec §7 (dono
+// ou GERENTE, com guarda de verbo) vs. o que foi de fato implementado
+// (qualquer escopo=setor, sem verbo). Não é bug desta suíte: é a policy
+// documentada com precisão.
+test('membro com escopo SETOR cria categoria do PROPRIO setor -- nao e exclusivo de gerente, ver nota', async () => {
   const db = await bancoComMigrationsReais(40);
   const c = await cenarioComGerente(db);
   await comoUsuario(db, c.gerente, async () => {
@@ -329,6 +338,40 @@ test('apagar categoria em uso: a transacao sobrevive sem categoria, e o orcament
 
   const { rows: orc } = await db.query(`select id from public.orcamentos`);
   expect(orc.length, 'orcamento cai em cascade -- se isto mudar, o aviso da UI mente').toBe(0);
+});
+
+/**
+ * C2 da revisão final do branch (Fase Empresa 5): `ContasPage.tsx` mostrava um
+ * `ConfirmDialog` afirmando que as transações "sobrevivem" à exclusão da
+ * conta, perdendo só o vínculo -- afirmação de UI, nunca medida. `transacoes.
+ * conta_id` é `on delete cascade` desde a 0003/0016 (ao contrário de
+ * `categoria_id`, que é `set null`, provado acima): apagar a conta apaga a
+ * transação inteira, não só desvincula. Esta é a medição que vira a fonte de
+ * verdade da nova cópia do `ExcluirDialog` em `ContasPage.tsx`.
+ */
+test('apagar conta em uso: a transacao CAI JUNTO (cascade), nao sobrevive sem conta', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const dono = await criarUsuario(db, { email: 'dona-c2@acme.local' });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Acme C2', false) returning id`);
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1,$2,'dono')`,
+    [esp[0].id, dono]);
+  const { rows: conta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo) values ($1,'Carteira','carteira') returning id`,
+    [esp[0].id]);
+  const { rows: cat } = await db.query<{ id: string }>(
+    `insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+     values ($1,'Aluguel','house','#6d5efc','despesa') returning id`, [esp[0].id]);
+  const { rows: tx } = await db.query<{ id: string }>(
+    `insert into public.transacoes (espaco_id, conta_id, categoria_id, valor, data, tipo, descricao)
+     values ($1,$2,$3,100,'2026-08-01','saida','Sala') returning id`,
+    [esp[0].id, conta[0].id, cat[0].id]);
+
+  await db.query(`delete from public.contas where id = $1`, [conta[0].id]);
+
+  const { rows: depois } = await db.query(`select id from public.transacoes where id = $1`, [tx[0].id]);
+  expect(depois.length, 'a transacao some junto com a conta -- cascade, nao set null').toBe(0);
 });
 
 test('o rollback devolve as policies antigas e derruba a coluna', async () => {

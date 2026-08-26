@@ -12,7 +12,7 @@ import {
 } from '../../../lib/hooks';
 import { CartaoConta } from '../../carteira/components/CartaoConta';
 import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
-import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
+import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
 import type { Conta, ContaInput } from '../../../types';
 
 /**
@@ -107,6 +107,7 @@ export function ContasPage() {
 
   const carregando = contas.isPending || transacoes.isPending;
   const algumErro = contas.isError || transacoes.isError;
+  const contasAtivas = (contas.data ?? []).filter((c) => !c.arquivada).length;
 
   function abrirNovaConta() {
     setContaEmEdicao(null);
@@ -237,13 +238,34 @@ export function ContasPage() {
         onExcluir={contaEmEdicao && souDono ? () => solicitarRemocao(contaEmEdicao) : undefined}
       />
 
-      <ConfirmDialog
+      <ExcluirDialog
         open={contaParaRemover !== null}
         onClose={() => setContaParaRemover(null)}
+        titulo={`Excluir "${contaParaRemover?.nome ?? 'conta'}"?`}
+        confirmLabel="Excluir tudo"
+        jaArquivada={contaParaRemover?.arquivada ?? false}
+        descricao={
+          <div className="flex flex-col gap-3">
+            <p
+              role="alert"
+              className="rounded-glass-sm border border-negative/40 bg-negative-soft p-3 font-medium text-negative"
+            >
+              Isso também apaga TODAS as transações desta conta. Esta ação não pode ser desfeita.
+            </p>
+            <p>
+              Se você só quer tirar a conta das listas sem perder o histórico,{' '}
+              <strong className="text-text-primary">arquive</strong> em vez de excluir.
+              {contasAtivas <= 1 && !contaParaRemover?.arquivada ? (
+                <> Sem nenhuma conta ativa você não conseguirá lançar novas transações.</>
+              ) : null}
+            </p>
+          </div>
+        }
+        onArquivar={() => {
+          if (contaParaRemover) atualizarConta.mutate({ id: contaParaRemover.id, alteracoes: { arquivada: true } });
+          setContaParaRemover(null);
+        }}
         onConfirm={confirmarRemocao}
-        titulo={`Remover ${contaParaRemover?.nome ?? 'conta'}?`}
-        descricao="Essa ação é permanente e não tem volta: a conta some da lista, junto com o vínculo dela nas transações já lançadas."
-        confirmLabel="Remover"
       />
     </div>
   );
