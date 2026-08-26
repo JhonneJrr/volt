@@ -1,0 +1,131 @@
+/**
+ * A gestão de categorias dentro do setor (Task 14, spec §7, dívida 22) —
+ * `CategoriasDoSetor.tsx`, embutido em `AbaSetores` (`HierarquiaPage.tsx`).
+ *
+ * O vínculo categoria↔setor é de LAYOUT, não de rota: nada aqui abre uma aba
+ * nova, o teste navega direto para `/empresa/pessoas?aba=setores` (Task 14
+ * ensinou `HierarquiaPage` a ler `?aba=`, mesmo padrão de
+ * `PendenciasPage.tsx`).
+ *
+ * Mesma rede de contenção + guarda de rota de `hierarquia-autoridade.spec.ts`:
+ * `RotaHierarquia` exige dono OU `gerir_pessoas` (`espacos_onde_posso`) antes
+ * de montar `HierarquiaPage` — sem liberar a RPC, TODOS os cenários (dono
+ * incluso) cairiam no redirect para o Painel.
+ */
+import { expect, test } from 'playwright/test';
+import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+
+const EMPRESA_ID = 'empresa-categorias-por-setor';
+const USUARIO_MOCK = 'usuario-categorias-por-setor';
+
+const SETOR_COMERCIAL = { id: 'set-com', espaco_id: EMPRESA_ID, nome: 'Comercial' };
+const SETOR_OPERACOES = { id: 'set-ope', espaco_id: EMPRESA_ID, nome: 'Operações' };
+
+const CARGO_GERENTE = {
+  id: 'cargo-gerente-cps',
+  espaco_id: EMPRESA_ID,
+  nome: 'Gerente',
+  escopo: 'setor',
+  permissoes: ['lancar', 'gerir_pessoas'],
+};
+
+test.beforeEach(async ({ page }) => {
+  // Rede de contenção primeiro (LIFO: rota específica registrada depois vence).
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await injetarSessaoFake(page, USUARIO_MOCK);
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Categorias Por Setor', pessoal: false }]);
+  // Deixa a guarda de rota (`RotaHierarquia`) passar: dono OU `gerir_pessoas`.
+  await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID]) }),
+  );
+});
+
+test('cada setor lista as categorias dele, e as basicas ficam num bloco a parte', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'categorias', [
+    { id: 'c1', espaco_id: EMPRESA_ID, nome: 'Aluguel', setor_id: null, tipo: 'despesa', icone: 'house', cor: '#6d5efc', arquivada: false },
+    { id: 'c2', espaco_id: EMPRESA_ID, nome: 'Comissão', setor_id: 'set-com', tipo: 'despesa', icone: 'percent', cor: '#6d5efc', arquivada: false },
+  ]);
+
+  await page.goto('/empresa/pessoas?aba=setores');
+
+  await expect(page.getByRole('heading', { name: /Básicas da empresa/i })).toBeVisible();
+  const basicas = page.getByRole('group', { name: /Básicas da empresa/i });
+  await expect(basicas.getByText('Aluguel')).toBeVisible();
+  await expect(basicas.getByText('Comissão')).toHaveCount(0);
+});
+
+test('criar categoria no setor manda setor_id no corpo -- nao null', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'categorias', []);
+
+  let corpo: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/categorias*', async (rota) => {
+    if (rota.request().method() === 'POST') {
+      corpo = rota.request().postDataJSON() as Record<string, unknown>;
+      return rota.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
+    }
+    return rota.fallback();
+  });
+
+  await page.goto('/empresa/pessoas?aba=setores');
+
+  await page.getByRole('button', { name: /nova categoria em Comercial/i }).click();
+  await page.getByRole('textbox', { name: /nome/i }).fill('Frete');
+  await page.getByRole('button', { name: /salvar/i }).click();
+
+  await expect.poll(() => corpo).not.toBeNull();
+  expect((corpo as unknown as Record<string, unknown>).setor_id).toBe('set-com');
+});
+
+test('gerente NAO ve o botao de criar categoria BASICA', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_GERENTE.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'cargos', [CARGO_GERENTE]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'categorias', []);
+
+  await page.goto('/empresa/pessoas?aba=setores');
+
+  await expect(page.getByRole('button', { name: /nova categoria básica/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /nova categoria em Comercial/i })).toBeVisible();
+});
+
+test('gerente nem enxerga o setor alheio -- entao nao ha onde criar categoria nele', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_GERENTE.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'cargos', [CARGO_GERENTE]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_OPERACOES]);
+  await interceptarRest(page, 'categorias', []);
+
+  await page.goto('/empresa/pessoas?aba=setores');
+
+  await expect(page.getByText('Operações')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /nova categoria em Operações/i })).toHaveCount(0);
+});
+
+test('o DONO ve os dois setores e pode criar categoria em cada um', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_OPERACOES]);
+  await interceptarRest(page, 'categorias', []);
+
+  await page.goto('/empresa/pessoas?aba=setores');
+
+  await expect(page.getByRole('button', { name: /nova categoria em Comercial/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /nova categoria em Operações/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /nova categoria básica/i })).toBeVisible();
+});

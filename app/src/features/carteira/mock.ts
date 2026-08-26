@@ -57,6 +57,7 @@ function categoria(
     cor,
     tipo,
     arquivada: false,
+    setor_id: null,
   };
 }
 

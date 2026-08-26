@@ -1,0 +1,231 @@
+/**
+ * Categorias vivem DENTRO do setor (Task 14, spec §7, dívida 22) — embutido em
+ * `AbaSetores` (`HierarquiaPage.tsx`), nunca uma aba nova: o vínculo
+ * categoria↔setor tem de ficar óbvio pela disposição da própria tela, não por
+ * uma quarta sub-aba desconectada.
+ *
+ * Duas instâncias deste componente convivem em `AbaSetores`: uma FIXA no topo
+ * com `setorId={null}` — o bloco "Básicas da empresa" (`categorias.setor_id
+ * is null`, migration 0040 Bloco C) — e uma por SETOR (`setorId` = o id dele),
+ * embutida dentro do MESMO `GlassCard` que já mostra o nome do setor (o card
+ * "cresce" para caber a lista — ver o comentário do Step 1 do brief).
+ *
+ * ── Read/write assimétrico (fonte: policies de `categorias`, 0040 Bloco C) ──
+ * LEITURA: básica é aberta a QUALQUER membro (a exceção do Bloco C — sem ela
+ * as 7 categorias do seed de PJ sumiriam pra todo funcionário). ESCRITA:
+ * básica é dono-só, SEM exceção nenhuma — `categorias_insert`/`update`/
+ * `delete` isolam o ramo `setor_id is null` dentro de
+ * `espaco_id in espacos_meus_como_dono()`, sem OR de escopo. Categoria COM
+ * setor segue a regra comum (dono, ou membro do PRÓPRIO setor) — a MESMA
+ * simplificação que `AbaSetores` já fazia na leitura antes desta task (não
+ * modela separadamente o cargo de escopo `tudo` de um não-dono; ver o
+ * comentário de `visiveis` logo abaixo, em `AbaSetores`).
+ *
+ * Apagar categoria em uso (Step 4b, medido em PGlite): a transação que a
+ * usava sobrevive com `categoria_id` nulo; orçamentos dela caem em cascade.
+ * O texto do `ConfirmDialog` abaixo descreve exatamente isto — o que foi
+ * MEDIDO, não a suposição de um docblock.
+ */
+import { useState } from 'react';
+import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Button, GlassCard, Icone, ICONES_CATEGORIA } from '../../../components/ui';
+import { CATEGORICAL_PALETTE } from '../../../components/charts';
+import {
+  useAtualizarCategoria,
+  useCategorias,
+  useCriarCategoria,
+  useRemoverCategoria,
+} from '../../../lib/hooks';
+import { mensagemDoBanco } from '../../../lib/onboarding';
+import type { Categoria, UUID } from '../../../types';
+import { AddCategoriaDialog } from '../../ajustes/components/AddCategoriaDialog';
+import type { CategoriaInput } from '../../ajustes/useAjustesData';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
+import { CriacaoInline } from '../pages/HierarquiaPage';
+
+export type CategoriasDoSetorProps = {
+  espacoId: UUID;
+  /** `null` = bloco "Básicas da empresa" (`setor_id` nulo). */
+  setorId: UUID | null;
+  /** Nome do setor — só usado (rótulos/mensagens) quando `setorId` não é nulo. */
+  nomeSetor: string | null;
+  souDono: boolean;
+  meuSetorId: UUID | null;
+};
+
+function ItemCategoria({
+  categoria,
+  editavel,
+  aoEditar,
+  aoExcluir,
+}: {
+  categoria: Categoria;
+  editavel: boolean;
+  aoEditar: () => void;
+  aoExcluir: () => void;
+}) {
+  const cor = categoria.cor ?? '#8A90A6';
+  return (
+    <li className="flex items-center gap-2.5 py-1.5">
+      <span
+        aria-hidden
+        className="flex size-8 shrink-0 items-center justify-center rounded-glass-sm"
+        style={{ backgroundColor: `${cor}24`, boxShadow: `inset 0 0 0 1px ${cor}40` }}
+      >
+        <Icone nome={categoria.icone} size={16} style={{ color: cor }} />
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm text-text-primary">{categoria.nome}</span>
+      {editavel && (
+        <div className="flex shrink-0 gap-1">
+          {/* `size-11` = 44px, o piso de alvo tocável — o ícone (14px) fica
+              centralizado dentro de uma área bem maior que ele. */}
+          <button
+            type="button"
+            onClick={aoEditar}
+            aria-label={`Editar categoria ${categoria.nome}`}
+            className="flex size-11 items-center justify-center rounded-glass-sm text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          >
+            <Pencil size={14} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={aoExcluir}
+            aria-label={`Excluir categoria ${categoria.nome}`}
+            className="flex size-11 items-center justify-center rounded-glass-sm text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-negative-soft hover:text-negative focus-visible:outline-2 focus-visible:outline-negative focus-visible:outline-offset-2"
+          >
+            <Trash2 size={14} aria-hidden />
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function CategoriasDoSetor({ espacoId, setorId, nomeSetor, souDono, meuSetorId }: CategoriasDoSetorProps) {
+  void espacoId; // `useCategorias()` já lê o espaço ativo do contexto — o parâmetro documenta a dependência para quem chama.
+  const categorias = useCategorias();
+  const criarCategoria = useCriarCategoria();
+  const atualizarCategoria = useAtualizarCategoria();
+  const removerCategoria = useRemoverCategoria();
+
+  const [emEdicao, setEmEdicao] = useState<Categoria | null>(null);
+  const [paraExcluir, setParaExcluir] = useState<Categoria | null>(null);
+
+  const ehBasica = setorId === null;
+  // Ver o docblock do arquivo: básica é dono-só sem exceção; com setor, dono
+  // OU membro do próprio setor.
+  const podeEscrever = ehBasica ? souDono : souDono || setorId === meuSetorId;
+
+  if (categorias.isLoading) {
+    return <div className="h-10 animate-pulse rounded-glass-sm bg-surface" role="status" aria-live="polite" />;
+  }
+  if (categorias.error) {
+    return (
+      <p role="alert" className="text-sm text-negative">
+        {mensagemDoBanco(categorias.error)}
+      </p>
+    );
+  }
+
+  const minhas = (categorias.data ?? []).filter((c) => (ehBasica ? c.setor_id === null : c.setor_id === setorId));
+  const rotuloGatilho = ehBasica ? 'categoria básica' : `categoria em ${nomeSetor}`;
+
+  async function criar(nome: string) {
+    await criarCategoria.mutateAsync({
+      nome,
+      tipo: 'despesa',
+      icone: ICONES_CATEGORIA[0],
+      cor: CATEGORICAL_PALETTE[0],
+      arquivada: false,
+      setor_id: setorId,
+    });
+  }
+
+  async function salvarEdicao(input: CategoriaInput) {
+    if (!emEdicao) return;
+    await atualizarCategoria.mutateAsync({ id: emEdicao.id, alteracoes: input });
+    setEmEdicao(null);
+  }
+
+  async function confirmarExclusao() {
+    if (!paraExcluir) return;
+    await removerCategoria.mutateAsync(paraExcluir.id);
+    setParaExcluir(null);
+  }
+
+  const conteudo = (
+    <>
+      {minhas.length === 0 ? (
+        <p className="text-sm text-text-muted">
+          {ehBasica ? 'Nenhuma categoria básica ainda.' : 'Nenhuma categoria neste setor ainda.'}
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border-glass">
+          {minhas.map((c) => (
+            <ItemCategoria
+              key={c.id}
+              categoria={c}
+              editavel={podeEscrever}
+              aoEditar={() => setEmEdicao(c)}
+              aoExcluir={() => setParaExcluir(c)}
+            />
+          ))}
+        </ul>
+      )}
+
+      {/* Nunca oferecido a quem o RLS recusaria: básica é dono-só, categoria
+          de setor é dono OU do próprio setor — mesma regra de `podeEscrever`. */}
+      {podeEscrever && (
+        <CriacaoInline
+          rotulo={rotuloGatilho}
+          artigo="a"
+          aoCriar={criar}
+          renderGatilho={(abrir) => (
+            <Button type="button" variant="secondary" size="sm" className="self-start" onClick={abrir}>
+              <Plus size={14} aria-hidden />
+              Nova {rotuloGatilho}
+            </Button>
+          )}
+        />
+      )}
+
+      <AddCategoriaDialog
+        open={emEdicao !== null}
+        onClose={() => setEmEdicao(null)}
+        registroEmEdicao={emEdicao}
+        onSalvar={(input) => void salvarEdicao(input)}
+        onExcluir={() => {
+          const alvo = emEdicao;
+          setEmEdicao(null);
+          if (alvo) setParaExcluir(alvo);
+        }}
+      />
+
+      <ConfirmDialog
+        open={paraExcluir !== null}
+        onClose={() => setParaExcluir(null)}
+        onConfirm={() => void confirmarExclusao()}
+        titulo={`Excluir "${paraExcluir?.nome ?? ''}"?`}
+        descricao='Lançamentos que já usam esta categoria não somem: ficam "sem categoria". Orçamentos dela são apagados junto.'
+      />
+    </>
+  );
+
+  if (!ehBasica) {
+    return <div className="flex flex-col gap-2">{conteudo}</div>;
+  }
+
+  return (
+    <GlassCard padding="sm">
+      <div role="group" aria-labelledby="categorias-basicas-heading" className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <Building2 size={14} className="text-text-muted" aria-hidden />
+          <h3 id="categorias-basicas-heading" className="text-sm font-semibold text-text-primary">
+            Básicas da empresa
+          </h3>
+        </div>
+        {conteudo}
+      </div>
+    </GlassCard>
+  );
+}

@@ -298,6 +298,39 @@ test('a FK e COMPOSTA -- categoria nao aponta setor de outra empresa', async () 
   expect(erro.code).toBe('23503');
 });
 
+/**
+ * Risco nº 4 do spec (Task 14): o docblock de `useAjustesData.ts:60-61`
+ * afirma "transações ficam sem categoria (set null); orçamentos, cascade" --
+ * afirmação de documento, não medida. Prova em PGlite antes de escrever o
+ * texto do `ConfirmDialog` de `CategoriasDoSetor.tsx`.
+ */
+test('apagar categoria em uso: a transacao sobrevive sem categoria, e o orcamento CAI junto', async () => {
+  const db = await bancoComMigrationsReais(40);
+  const c = await cenarioAportes(db);
+  const { rows: conta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo) values ($1,'Carteira','carteira') returning id`,
+    [c.espaco]);
+  const { rows: cat } = await db.query<{ id: string }>(
+    `insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+     values ($1,'Aluguel','house','#6d5efc','despesa') returning id`, [c.espaco]);
+  const { rows: tx } = await db.query<{ id: string }>(
+    `insert into public.transacoes (espaco_id, conta_id, categoria_id, valor, data, tipo, descricao)
+     values ($1,$2,$3,100,'2026-08-01','saida','Sala') returning id`, [c.espaco, conta[0].id, cat[0].id]);
+  await db.query(
+    `insert into public.orcamentos (espaco_id, categoria_id, limite, mes_referencia)
+     values ($1,$2,500,'2026-08')`, [c.espaco, cat[0].id]);
+
+  await db.query(`delete from public.categorias where id = $1`, [cat[0].id]);
+
+  const { rows: depois } = await db.query<{ categoria_id: string | null }>(
+    `select categoria_id from public.transacoes where id = $1`, [tx[0].id]);
+  expect(depois.length, 'a transacao NAO pode sumir junto com a categoria').toBe(1);
+  expect(depois[0].categoria_id).toBeNull();
+
+  const { rows: orc } = await db.query(`select id from public.orcamentos`);
+  expect(orc.length, 'orcamento cai em cascade -- se isto mudar, o aviso da UI mente').toBe(0);
+});
+
 test('o rollback devolve as policies antigas e derruba a coluna', async () => {
   const db = await bancoComMigrationsReais(40);
   await db.exec(arquivoRollback('0040_down.sql'));

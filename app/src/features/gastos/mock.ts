@@ -38,6 +38,7 @@ function categoria(id: string, nome: string, cor: string): Categoria {
     cor,
     tipo: 'despesa',
     arquivada: false,
+    setor_id: null,
   };
 }
 

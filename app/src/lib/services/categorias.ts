@@ -15,6 +15,8 @@ export async function listarCategorias(espacoId: UUID): Promise<Categoria[]> {
   return data ?? [];
 }
 
+/** `categoria.setor_id` (0040) atravessa por spread — nulo por padrão quando
+ *  o chamador (Pessoal) não manda o campo. */
 export async function criarCategoria(categoria: NovaCategoria, espacoId: UUID): Promise<Categoria> {
   const { data, error } = await supabase
     .from(TABELA)

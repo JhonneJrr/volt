@@ -22,7 +22,10 @@ function crudDoEspaco(espacoId: string | null) {
     criar: (novo) => criarCategoria(novo, exigirEspaco(espacoId)),
     atualizar: (id, alteracoes) => atualizarCategoria(id, alteracoes, exigirEspaco(espacoId)),
     remover: (id) => removerCategoria(id, exigirEspaco(espacoId)),
-    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), ...novo }),
+    // `setor_id` (0040) é opcional em `NovaCategoria` (o lado Pessoal nunca o
+    // manda) mas obrigatório em `Categoria` — nulo por padrão na linha
+    // otimista, sobrescrito quando quem chama (Empresa) manda um valor.
+    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), setor_id: null, ...novo }),
   });
 }
 

@@ -201,10 +201,12 @@ test('DONO: ve a empresa toda — os 2 setores, os 2 cargos e as 3 pessoas', asy
   await expect(page.getByRole('button', { name: 'Gerente de Setor' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Diretor Financeiro' })).toBeVisible();
 
-  // Setores: os dois.
+  // Setores: os dois. `exact: true` (Task 14): sem ele, "Financeiro" também
+  // casaria por substring com o botão "Nova categoria em Financeiro" que
+  // `CategoriasDoSetor` agora embute no mesmo card.
   await page.getByRole('tab', { name: 'Setores' }).click();
-  await expect(page.getByText('Comercial')).toBeVisible();
-  await expect(page.getByText('Financeiro')).toBeVisible();
+  await expect(page.getByText('Comercial', { exact: true })).toBeVisible();
+  await expect(page.getByText('Financeiro', { exact: true })).toBeVisible();
 });
 
 test('GERENTE (nao-dono): ve so o proprio setor, e um seletor de cargo SEM o cargo maior', async ({ page }) => {
@@ -243,9 +245,10 @@ test('GERENTE (nao-dono): ve so o proprio setor, e um seletor de cargo SEM o car
   // oferecer o que o servidor recusaria.
   await expect(page.getByRole('button', { name: /novo cargo/i })).toHaveCount(0);
 
-  // Setores: só o Comercial.
+  // Setores: só o Comercial. `exact: true` pela mesma razão do teste do
+  // DONO acima — "Comercial" também casaria com "Nova categoria em Comercial".
   await page.getByRole('tab', { name: 'Setores' }).click();
-  await expect(page.getByText('Comercial')).toBeVisible();
+  await expect(page.getByText('Comercial', { exact: true })).toBeVisible();
   await expect(page.getByText('Financeiro')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /novo setor/i })).toHaveCount(0);
 });

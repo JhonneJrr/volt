@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Check, Plus } from 'lucide-react';
 import { Badge, Button, GlassCard, Input, cn } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
@@ -15,6 +16,7 @@ import { useAtualizarCargo } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import type { Cargo, EntradaDeCargo, Setor } from '../../../lib/services/hierarquia';
 import type { UUID } from '../../../types';
+import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
 import { EditorDeCargo } from '../components/EditorDeCargo';
 import { PessoasPage } from './PessoasPage';
 
@@ -67,7 +69,24 @@ function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
 
 export function HierarquiaPage() {
   const { espacoId, usuarioId } = useEspacoAtivo();
-  const [aba, setAba] = useState<AbaId>('pessoas');
+  // `?aba=` (mesmo padrão de `PendenciasPage.tsx`) em vez de `useState` local
+  // — Task 14 precisa de deep link direto para `?aba=setores` (a categoria
+  // vive dentro do setor, então o teste que prova o vínculo navega direto
+  // para lá em vez de clicar na aba).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const abaParam = searchParams.get('aba');
+  const aba: AbaId = ehAbaId(abaParam) ? abaParam : 'pessoas';
+
+  function setAba(nova: AbaId) {
+    setSearchParams(
+      (prev) => {
+        const proximo = new URLSearchParams(prev);
+        proximo.set('aba', nova);
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
 
   const vinculos = useVinculos(espacoId);
   const cargos = useCargos(espacoId);
@@ -144,6 +163,10 @@ const ABAS = [
 
 type AbaId = (typeof ABAS)[number]['id'];
 
+function ehAbaId(valor: string | null): valor is AbaId {
+  return valor === 'pessoas' || valor === 'cargos' || valor === 'setores';
+}
+
 /** Mesma régua do mockup (`.hq-tabs .on`, `box-shadow: inset 0 -2px 0 #6d5efc`)
  *  — sublinhado violeta na aba ativa, sem preenchimento: o dono do acento
  *  desta tela continua sendo a régua vertical da navegação lateral. */
@@ -177,7 +200,7 @@ function BarraDeAbas({ ativa, aoTrocar }: { ativa: AbaId; aoTrocar: (a: AbaId) =
 
 // ── Estados compartilhados pelas abas Cargos e Setores ──────────────────────
 
-function EstadoCarregando({ texto }: { texto: string }) {
+export function EstadoCarregando({ texto }: { texto: string }) {
   return (
     <div className="h-32 animate-pulse" role="status" aria-live="polite">
       <span className="sr-only">{texto}</span>
@@ -185,7 +208,7 @@ function EstadoCarregando({ texto }: { texto: string }) {
   );
 }
 
-function EstadoErro({ erro }: { erro: unknown }) {
+export function EstadoErro({ erro }: { erro: unknown }) {
   return (
     <p role="alert" className="text-sm text-negative">
       {mensagemDoBanco(erro)}
@@ -193,7 +216,7 @@ function EstadoErro({ erro }: { erro: unknown }) {
   );
 }
 
-function EstadoVazio({ children }: { children: string }) {
+export function EstadoVazio({ children }: { children: string }) {
   return <p className="text-sm text-text-secondary">{children}</p>;
 }
 
@@ -208,14 +231,23 @@ function EstadoVazio({ children }: { children: string }) {
 // lugar — um link de texto dentro da lista de cargos, um `Button` solto na
 // aba Setores — por isso é a única parte que fica de fora, via
 // `renderGatilho`.
-function CriacaoInline({
+//
+// Exportado (Task 14): `CategoriasDoSetor.tsx` reusa o MESMO componente para
+// criar categoria — "não inventar outro padrão" também vale para quem chega
+// depois. `artigo` é a única generalização nova: "cargo"/"setor" são
+// masculinos ("Nome do X"), "categoria" é feminino ("Nome da categoria") —
+// sem o parâmetro, o texto sairia com concordância errada.
+export function CriacaoInline({
   rotulo,
+  artigo = 'o',
   aoCriar,
   className,
   renderGatilho,
 }: {
-  /** "cargo" ou "setor" — minúsculo, vai direto nas mensagens e no rótulo do campo. */
+  /** "cargo", "setor" ou "categoria"/"categoria básica" — minúsculo, vai direto nas mensagens e no rótulo do campo. */
   rotulo: string;
+  /** "o" (cargo, setor) ou "a" (categoria) — concordância de "Nome d{o|a} X". */
+  artigo?: 'o' | 'a';
   aoCriar: (nome: string) => Promise<void>;
   className?: string;
   renderGatilho: (abrir: () => void) => ReactNode;
@@ -229,7 +261,7 @@ function CriacaoInline({
     if (criando) return; // trava de voo — mesmo padrão de `DialogoCriarFuncionario`.
     const limpo = nome.trim();
     if (limpo === '') {
-      setErro(`Informe o nome do ${rotulo}.`);
+      setErro(`Informe o nome d${artigo} ${rotulo}.`);
       return;
     }
     setCriando(true);
@@ -250,7 +282,7 @@ function CriacaoInline({
   return (
     <div className={cn('mt-1 flex flex-col gap-2 rounded-glass-sm border border-border-glass bg-surface p-3', className)}>
       <Input
-        label={`Nome do ${rotulo}`}
+        label={`Nome d${artigo} ${rotulo}`}
         value={nome}
         autoComplete="off"
         disabled={criando}
@@ -490,17 +522,36 @@ function AbaSetores({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Bloco fixo no topo (Task 14): categoria de setor nulo é "básica da
+          empresa" — vocabulário aberto a todo membro, escrita dono-só. Fica
+          FORA da lista de setores porque não pertence a nenhum. */}
+      <div className="sm:max-w-2xl">
+        <CategoriasDoSetor espacoId={espacoId} setorId={null} nomeSetor={null} souDono={souDono} meuSetorId={meuSetorId} />
+      </div>
+
       {todos.length === 0 ? (
         <EstadoVazio>Nenhum setor cadastrado ainda.</EstadoVazio>
       ) : visiveis.length === 0 ? (
         <EstadoVazio>Você ainda não está em nenhum setor.</EstadoVazio>
       ) : (
-        <ul className="flex flex-col gap-2 sm:max-w-md">
+        <ul className="flex flex-col gap-3 sm:max-w-2xl">
           {visiveis.map((s: Setor) => (
             <li key={s.id}>
-              <GlassCard padding="sm" className="flex items-center justify-between">
-                <span className="text-sm font-medium text-text-primary">{s.nome}</span>
-                {s.id === meuSetorId && !souDono && <Badge variant="accent">Seu setor</Badge>}
+              {/* O card do setor "cresce" para caber a lista de categorias
+                  dele (Task 14) — o vínculo categoria↔setor lê pela própria
+                  disposição, sem precisar de uma aba nova. */}
+              <GlassCard padding="sm" className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-text-primary">{s.nome}</span>
+                  {s.id === meuSetorId && !souDono && <Badge variant="accent">Seu setor</Badge>}
+                </div>
+                <CategoriasDoSetor
+                  espacoId={espacoId}
+                  setorId={s.id}
+                  nomeSetor={s.nome}
+                  souDono={souDono}
+                  meuSetorId={meuSetorId}
+                />
               </GlassCard>
             </li>
           ))}
