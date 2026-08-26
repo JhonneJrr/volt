@@ -9,20 +9,19 @@ export { TAMANHO_MAXIMO_BYTES, montarCaminhoAnexo, sanitizarNomeArquivo, validar
  * Anexo de nota fiscal no desktop (Onda A, Task 4, spec §5 decisão f) — a
  * ÚNICA porta ao Storage, mesma regra de `lib/` ser a porta única ao backend.
  *
- * ⛔ GATE DO DONO PENDENTE (24/08): `storage.buckets` e as policies de
- * `storage.objects` para o bucket `notas` estão VAZIOS em produção — medido
- * no brief desta task. O SQL que os cria está reproduzido no relatório da
- * Task 4 (`.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/task-4-
- * report.md`) e NÃO foi aplicado nesta sessão: é infraestrutura irreversível
- * de produção, fora da autorização "aceite o recomendado" em vigor enquanto o
- * dono está ausente (mesma régua que gateou o deploy da Edge Function na
- * Task 1). Até o dono autorizar e o SQL ser aplicado (instrução por
- * instrução, pelo pooler, conferindo `rowCount` — regra dura deste projeto),
- * toda chamada real a `subirNota`/`removerNota` falha com "Bucket not
- * found". O código abaixo está escrito para funcionar SEM MUDANÇA nenhuma no
- * momento em que o bucket existir — nenhuma UI hoje chama estas funções (ver
- * `DrawerDetalhes.tsx`/`ListaDeLancamentos.tsx`, que ficam com o "anexar"
- * visivelmente desabilitado enquanto o gate não abre).
+ * ✅ GATE DO DONO ABERTO (religado em 25/08, Fase Empresa 5, Task 1, dívida
+ * 26): `storage.buckets` e as policies de `storage.objects` para o bucket
+ * `notas` foram APLICADOS EM PRODUÇÃO (autorização explícita do dono; SQL
+ * reproduzido no relatório da Task 4, `.superpowers/sdd/2026-08-24-empresa4-
+ * de-demo-a-produto/task-4-report.md`, aplicado depois na Task 1 desta
+ * fase). `subirNota`/`removerNota` funcionam de verdade hoje — a UI JÁ
+ * chama estas funções: o clipe de anexo em `ListaDeLancamentos.tsx`
+ * (`ClipeDeAnexo`) e a seção de anexo do drawer em `LancamentosPage.tsx`
+ * (`aoAnexarNota`/`aoRemoverAnexoDaNota`), provados em PGlite/Playwright por
+ * `app/tests/visual-empresa/anexo-nota.spec.ts`. Este parágrafo documentava
+ * o gate como PENDENTE (achado I5 da revisão final do branch: texto ficou
+ * parado depois do religamento) — corrigido para não mentir sobre o estado
+ * atual.
  *
  * Bucket PRIVADO (`public: false` no SQL) — por isso `boleto_url` grava o
  * CAMINHO do objeto (`<espaco>/<transacao>/<nome>`), nunca uma URL pública
