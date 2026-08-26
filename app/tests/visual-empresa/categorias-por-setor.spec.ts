@@ -198,6 +198,55 @@ test('erro ao EXCLUIR categoria aparece inline -- nao falha em silencio (I1)', a
   // Antes do I1: `mutateAsync` sem try/catch virava rejeição não tratada e o
   // dialog de confirmação fechava como se tivesse dado certo. Agora o erro
   // fica visível inline, `role="alert"`.
+  //
+  // Achado NOVO da re-revisão: o `role="alert"` já estava no DOM antes deste
+  // fix, mas o dialog de confirmação continuava ABERTO por cima dele (o
+  // `Dialog` é `fixed inset-0 z-50` com backdrop opaco) -- `toBeVisible()`
+  // sozinho não detecta essa ocultação por sobreposição, porque só olha
+  // display/visibility/opacity do próprio elemento. Confirma explicitamente
+  // que o dialog fechou (deixando de existir sobre a página) ANTES de
+  // afirmar que o alerta está visível -- só assim a asserção prova que um
+  // usuário vidente realmente vê o erro, sem precisar fechar nada.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toBeVisible();
+});
+
+test('erro ao EDITAR categoria fecha o dialog e aparece inline -- nao fica atras do modal', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'categorias', [
+    {
+      id: 'c-edit',
+      espaco_id: EMPRESA_ID,
+      nome: 'Comissão',
+      setor_id: SETOR_COMERCIAL.id,
+      tipo: 'despesa',
+      icone: 'percent',
+      cor: '#6d5efc',
+      arquivada: false,
+    },
+  ]);
+  await page.route('**/rest/v1/categorias*', async (rota) => {
+    if (rota.request().method() === 'PATCH') {
+      return rota.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: '42501', message: 'permission denied' }),
+      });
+    }
+    return rota.fallback();
+  });
+
+  await page.goto('/empresa/pessoas?aba=setores');
+
+  await page.getByRole('button', { name: /editar categoria comissão/i }).click();
+  await page.getByRole('button', { name: /salvar/i }).click();
+
+  // Mesma exigência do teste de exclusão acima: o dialog de edição some da
+  // tela (não fica sobrepondo o alerta) antes do erro ficar visível.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('alert')).toBeVisible();
 });
 

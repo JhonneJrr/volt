@@ -165,24 +165,34 @@ export function CategoriasDoSetor({
 
   async function salvarEdicao(input: CategoriaInput) {
     if (!emEdicao) return;
+    const id = emEdicao.id;
+    // I1 da revisão final: sem tratar o catch, uma recusa da RLS (42501)
+    // virava promessa não tratada e o dialog fechava como se tivesse dado
+    // certo. Achado NOVO da re-revisão: fechar o dialog SÓ no catch (como a
+    // versão anterior fazia no try) deixava o alerta `role="alert"` sobre a
+    // página, mas por BAIXO do dialog ainda aberto — invisível para quem
+    // enxerga (só o leitor de tela via). Por isso o dialog fecha aqui, ANTES
+    // do resultado da mutation: em caso de erro o alerta já aparece sobre a
+    // página vazia, sem precisar fechar nada — mesmo padrão de
+    // `PessoasPage.tsx` (`confirmarRemover`).
     setErro(null);
+    setEmEdicao(null);
     try {
-      await atualizarCategoria.mutateAsync({ id: emEdicao.id, alteracoes: input });
-      setEmEdicao(null);
+      await atualizarCategoria.mutateAsync({ id, alteracoes: input });
     } catch (e) {
-      // I1 da revisão final: sem isto, uma recusa da RLS (42501) virava
-      // promessa não tratada e o dialog fechava como se tivesse dado certo —
-      // ver `salvar` acima, que já fecha antes de confirmar sucesso.
       setErro(mensagemDoBanco(e));
     }
   }
 
   async function confirmarExclusao() {
     if (!paraExcluir) return;
+    const id = paraExcluir.id;
+    // Mesmo raciocínio de `salvarEdicao` acima: fecha antes de saber o
+    // resultado, para o alerta de erro não ficar escondido atrás do dialog.
     setErro(null);
+    setParaExcluir(null);
     try {
-      await removerCategoria.mutateAsync(paraExcluir.id);
-      setParaExcluir(null);
+      await removerCategoria.mutateAsync(id);
     } catch (e) {
       setErro(mensagemDoBanco(e));
     }
