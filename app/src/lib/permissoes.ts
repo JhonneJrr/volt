@@ -9,11 +9,12 @@
  * de aplicação**. Verbo que não é consultado em `supabase/migrations/`,
  * `supabase/functions/` ou `app/src/lib/` só passa se estiver DECLARADO lá,
  * com o motivo escrito. Hoje há uma exceção permanente (`anexar_nota`, abaixo)
- * e TRÊS temporárias: `usar_consultor` (cujo motor chega na Task 6),
- * `gerir_categorias` (ponto de aplicação na 0043) e `gerir_cargos` (ponto de
- * aplicação na 0045). O `gerir_pessoas` já saiu da lista: desde a Task 5 a Edge
- * Function `criar-funcionario` consulta `espacos_onde_posso('gerir_pessoas')`
- * e aceita dono OU o verbo.
+ * e DUAS temporárias: `usar_consultor` (cujo motor chega na Task 6) e
+ * `gerir_cargos` (ponto de aplicação na 0045). O `gerir_pessoas` já saiu da
+ * lista: desde a Task 5 a Edge Function `criar-funcionario` consulta
+ * `espacos_onde_posso('gerir_pessoas')` e aceita dono OU o verbo. O
+ * `gerir_categorias` também já saiu: a 0043 (Tarefa 2 da Fase Empresa 6) o
+ * consome nas três policies de escrita de `categorias`.
  *
  * ── Por que este conjunto e não os dez do mockup ──────────────────────────────
  * "Aprovar pagamento", "Ver a DRE" e "Conciliar banco" aparecem no mockup

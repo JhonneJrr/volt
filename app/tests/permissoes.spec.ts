@@ -213,8 +213,10 @@ const MOTOR_PENDENTE: Record<string, string> = {
     'Task futura (ainda sem número no plano) que constrói o portão em `consultor-ia` — ' +
     'a Task 6 real é trocar cargo na `PessoasPage` e não encosta na `consultor-ia` ' +
     '(achado da revisão da Task 4, corrigido em 2026-08-22).',
-  gerir_categorias:
-    'Ponto de aplicação chega na 0043 (Tarefa 2 do plano da Fase Empresa 6).',
+  // `gerir_categorias` SAIU daqui na Tarefa 2 (Fase Empresa 6): a 0043 agora
+  // exige o verbo nas três policies de escrita de `categorias`. Foi o teste
+  // logo abaixo ("a exceção declarada continua sendo verdade") que exigiu a
+  // remoção — é para isso que ele existe.
   gerir_cargos:
     'Ponto de aplicação chega na 0045 (Tarefa 4 do plano da Fase Empresa 6).',
 };
