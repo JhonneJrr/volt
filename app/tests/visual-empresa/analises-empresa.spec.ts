@@ -94,3 +94,37 @@ test('analista de escopo proprios ve o vazio que EXPLICA o recorte, nao um vazio
   await expect(page.getByText(/Comercial/)).toBeVisible();
   await expect(page.getByText(/você vê apenas|seu setor/i)).toBeVisible();
 });
+
+test('falha de rede em transacoes mostra erro em CADA bloco -- nunca zero/vazio fabricado (achado Important da revisão)', async ({
+  page,
+}) => {
+  // `useAnalisesEmpresa` compõe QUATRO queries (transações/orçamentos/
+  // setores/categorias) numa única flag `erro` -- falhar UMA já derruba a
+  // flag para os quatro blocos. Antes desta correção, só existia um banner
+  // global no topo: os quatro blocos abaixo continuavam desenhando dado
+  // zerado/vazio como se fosse fato real (FluxoMensal com a janela toda
+  // zerada, StatTiles em "R$ 0,00", donuts em "Nenhum gasto no período").
+  await page.route('**/rest/v1/transacoes*', (rota) =>
+    rota.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro"}' }),
+  );
+
+  await page.goto('/empresa/analises');
+
+  const alertas = page.getByRole('alert');
+  await expect(alertas).toHaveCount(4);
+
+  // O gráfico de fluxo mensal NÃO deve aparecer -- nem com a série toda
+  // zerada: em erro, o bloco 1 mostra só o alerta.
+  await expect(page.getByText('Entradas')).toHaveCount(0);
+  await expect(page.getByText('Saídas')).toHaveCount(0);
+
+  // Os StatTiles de orçado/realizado NÃO devem aparecer com "R$ 0,00"
+  // fabricado -- o bloco 2 mostra só o alerta.
+  await expect(page.getByText('Orçado em 6 meses')).toHaveCount(0);
+  await expect(page.getByText('Realizado em 6 meses')).toHaveCount(0);
+
+  // Os dois donuts NÃO devem mostrar "Nenhum gasto no período" (o vazio
+  // GENUÍNO do componente) como se fosse fato -- é falha de rede, não
+  // ausência de gasto.
+  await expect(page.getByText('Nenhum gasto no período')).toHaveCount(0);
+});

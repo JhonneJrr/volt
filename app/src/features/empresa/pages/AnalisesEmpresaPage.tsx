@@ -125,30 +125,38 @@ export function AnalisesEmpresaPage() {
           <p className="text-sm text-text-secondary">
             Tendência dos últimos {rotuloJanela}: fluxo, orçado × realizado e onde o dinheiro foi.
           </p>
-          <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-            tendência
-          </p>
+          <Eyebrow codigo="2.5–2.6" texto="tendência" />
         </div>
         <SeletorJanela janela={janela} aoMudar={setJanela} />
       </header>
 
-      {erro ? (
-        <p role="alert" className="text-sm text-negative">
-          Não consegui carregar as análises agora. Recarregue a página.
-        </p>
-      ) : null}
-
-      {/* 2.5 — série mensal de entradas x saídas x resultado, sem adaptador. */}
+      {/* 2.5 — série mensal de entradas x saídas x resultado, sem adaptador.
+          `erro` checado ANTES de `loading` e do conteúdo -- mesma ordem de
+          `OrcadoXRealizado.tsx`/`PainelPage.tsx` (achado Important da
+          revisão: sem isto, uma falha de rede cai em `itens = [] `dentro do
+          hook e `serieMensal` preenche a janela toda com zero, desenhando
+          uma tendência zerada REAL-PARECENDO em vez de dizer que falhou). */}
       <GlassCard className="flex flex-col gap-4">
         <Eyebrow codigo="2.5" texto="tendência" />
-        <FluxoMensal data={serie} loading={loading} />
+        {erro ? (
+          <p role="alert" className="py-4 text-center text-sm text-negative">
+            Não consegui carregar o fluxo mensal agora. Recarregue a página.
+          </p>
+        ) : (
+          <FluxoMensal data={serie} loading={loading} />
+        )}
       </GlassCard>
 
       {/* 2.6 — orçado x realizado AO LONGO da janela (não duplica a aba
-          Orçamento, que é do mês). */}
+          Orçamento, que é do mês). Mesma ordem `erro` → `loading` →
+          conteúdo/vazio do bloco acima. */}
       <GlassCard className="flex flex-col gap-4">
         <Eyebrow codigo="2.6" texto="orçado × realizado na janela" />
-        {loading ? (
+        {erro ? (
+          <p role="alert" className="py-4 text-center text-sm text-negative">
+            Não consegui carregar orçado × realizado agora. Recarregue a página.
+          </p>
+        ) : loading ? (
           <p className="py-4 text-center text-sm text-text-muted">Carregando…</p>
         ) : (
           <>
@@ -189,8 +197,26 @@ export function AnalisesEmpresaPage() {
           este app não modela "contrato" como entidade) — gasto por setor e
           por categoria NA janela: rankings de UM período, não comparação
           entre dois -- por isso `DonutGastosPorCategoria`, não
-          `ComparativoCategorias`. */}
-      {explicarRecorte ? (
+          `ComparativoCategorias`. `erro` checado ANTES de `explicarRecorte`:
+          sem isto, uma falha de rede cai no ramo "vazio" e os dois donuts
+          mostram "Nenhum gasto no período" -- fato fabricado, não a falha
+          real. */}
+      {erro ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <GlassCard className="flex flex-col gap-4">
+            <Eyebrow codigo="2.4" texto="por setor na janela" />
+            <p role="alert" className="py-4 text-center text-sm text-negative">
+              Não consegui carregar o gasto por setor agora. Recarregue a página.
+            </p>
+          </GlassCard>
+          <GlassCard className="flex flex-col gap-4">
+            <Eyebrow codigo="2.4" texto="por categoria na janela" />
+            <p role="alert" className="py-4 text-center text-sm text-negative">
+              Não consegui carregar o gasto por categoria agora. Recarregue a página.
+            </p>
+          </GlassCard>
+        </div>
+      ) : explicarRecorte ? (
         <GlassCard className="flex flex-col gap-4">
           <Eyebrow codigo="2.4" texto="gasto na janela" />
           <EstadoVazioRecorte
