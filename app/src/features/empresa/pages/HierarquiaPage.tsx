@@ -5,6 +5,7 @@ import { Check, Plus } from 'lucide-react';
 import { Badge, Button, GlassCard, Input, cn } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import {
+  useApagarCargo,
   useCargos,
   useCriarCargo,
   useCriarSetor,
@@ -16,9 +17,11 @@ import type { Escopo } from '../../../lib/permissoes';
 import { useAtualizarCargo } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import type { Cargo, EntradaDeCargo, Setor } from '../../../lib/services/hierarquia';
+import type { VinculoDoMembro } from '../../../lib/services/espacos';
 import type { UUID } from '../../../types';
 import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
 import { EditorDeCargo } from '../components/EditorDeCargo';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { PessoasPage } from './PessoasPage';
 
 /**
@@ -95,6 +98,20 @@ export function HierarquiaPage() {
   const meuVinculo = vinculos.data?.find((v) => v.usuario_id === usuarioId) ?? null;
   const souDono = meuVinculo?.papel === 'dono';
   const meuCargo = cargos.data?.find((c) => c.id === meuVinculo?.cargo_id) ?? null;
+  const meuNivel = meuCargo?.nivel ?? null;
+  const gerirCargos = meuCargo?.permissoes.includes('gerir_cargos') ?? false;
+  /**
+   * Espelho de EXIBIÇÃO da policy `cargos_insert`/`_update`/`_delete` (0045).
+   * NUNCA a defesa: quem decide é o RLS. Serve para não oferecer o que o
+   * servidor recusaria — a mesma regra do recorte de leitura acima.
+   */
+  function possoMexerEm(cargo: Cargo): boolean {
+    if (souDono) return true;
+    if (!gerirCargos || meuNivel === null) return false;
+    return cargo.nivel > meuNivel;
+  }
+  const possoCriarCargo = souDono || (gerirCargos && meuNivel !== null);
+  const nivelMinimo = souDono || meuNivel === null ? 1 : meuNivel + 1;
 
   return (
     <div data-hierarquia className="flex flex-col gap-5">
@@ -134,7 +151,15 @@ export function HierarquiaPage() {
           ) : vinculos.error ? (
             <EstadoErro erro={vinculos.error} />
           ) : (
-            <AbaCargos espacoId={espacoId} souDono={souDono} meuCargo={meuCargo} />
+            <AbaCargos
+              espacoId={espacoId}
+              souDono={souDono}
+              meuCargo={meuCargo}
+              possoMexerEm={possoMexerEm}
+              possoCriarCargo={possoCriarCargo}
+              nivelMinimo={nivelMinimo}
+              vinculos={vinculos.data ?? []}
+            />
           )}
         </div>
       )}
@@ -329,15 +354,30 @@ function AbaCargos({
   espacoId,
   souDono,
   meuCargo,
+  possoMexerEm,
+  possoCriarCargo,
+  nivelMinimo,
+  vinculos,
 }: {
   espacoId: UUID;
   souDono: boolean;
   meuCargo: Cargo | null;
+  /** Espelho de EXIBIÇÃO da policy `cargos_update`/`_delete` (0045) — ver o
+   *  docblock em `HierarquiaPage`, onde a função é calculada. */
+  possoMexerEm: (cargo: Cargo) => boolean;
+  possoCriarCargo: boolean;
+  nivelMinimo: number;
+  /** Vínculos do espaço, já carregados pela página-mãe — usado só para contar
+   *  quantas pessoas ficariam sem cargo ao apagar o selecionado (Step 3). */
+  vinculos: VinculoDoMembro[];
 }) {
   const cargos = useCargos(espacoId);
   const criarCargo = useCriarCargo(espacoId);
   const atualizarCargo = useAtualizarCargo(espacoId);
+  const apagarCargo = useApagarCargo(espacoId);
   const [selecionadoId, setSelecionadoId] = useState<UUID | null>(null);
+  const [paraApagar, setParaApagar] = useState<Cargo | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
 
   if (cargos.isLoading) return <EstadoCarregando texto="Carregando cargos…" />;
   if (cargos.error) return <EstadoErro erro={cargos.error} />;
@@ -361,9 +401,31 @@ function AbaCargos({
       nome: `${selecionado.nome} (cópia)`,
       escopo: selecionado.escopo,
       permissoes: selecionado.permissoes,
+      nivel: selecionado.nivel,
     });
     setSelecionadoId(criado.id);
   }
+
+  async function apagar() {
+    if (!paraApagar) return;
+    const id = paraApagar.id;
+    // Mesmo raciocínio de `CategoriasDoSetor.confirmarExclusao`: fecha o
+    // diálogo ANTES de saber o resultado, para o `role="alert"` de erro não
+    // ficar escondido atrás dele.
+    setErro(null);
+    setParaApagar(null);
+    try {
+      await apagarCargo.mutateAsync(id);
+      if (selecionadoId === id) setSelecionadoId(null);
+    } catch (e) {
+      setErro(mensagemDoBanco(e));
+    }
+  }
+
+  // Quantas pessoas ficariam sem cargo ao apagar `paraApagar` — vem da lista
+  // de vínculos que a página-mãe já carregou (Task 7): não vale abrir uma
+  // requisição nova só para este número (brief, Step 3).
+  const afetados = paraApagar ? vinculos.filter((v) => v.cargo_id === paraApagar.id).length : 0;
 
   // Achado 1 da rodada 2 de revisão: `todos.length === 0` (produção tem ZERO
   // cargos hoje) NÃO pode ser um `return` precoce que substitui a tela
@@ -382,7 +444,7 @@ function AbaCargos({
         cargos={visiveis}
         selecionadoId={selecionado?.id ?? null}
         aoSelecionar={setSelecionadoId}
-        souDono={souDono}
+        podeCriar={possoCriarCargo}
         aoCriar={async (nome) => {
           const criado = await criarCargo.mutateAsync({ nome });
           setSelecionadoId(criado.id);
@@ -391,19 +453,40 @@ function AbaCargos({
 
       {selecionado ? (
         <GlassCard padding="lg" className="min-w-0 flex-1">
-          {souDono ? (
-            <EditorDeCargo
-              key={selecionado.id}
-              cargo={selecionado}
-              aoSalvar={salvar}
-              salvando={atualizarCargo.isPending}
-              aoDuplicar={duplicar}
-              duplicando={criarCargo.isPending}
-              // TODO(Tarefa 7): placeholder provisório -- trocar por
-              // `meuNivel + 1` (ou 1 para o dono), calculado a partir do
-              // nível do usuário logado.
-              nivelMinimo={1}
-            />
+          {possoMexerEm(selecionado) ? (
+            <div className="flex flex-col gap-4">
+              <EditorDeCargo
+                key={selecionado.id}
+                cargo={selecionado}
+                aoSalvar={salvar}
+                salvando={atualizarCargo.isPending}
+                aoDuplicar={duplicar}
+                duplicando={criarCargo.isPending}
+                nivelMinimo={nivelMinimo}
+              />
+
+              {erro && (
+                <p role="alert" className="text-sm text-negative">
+                  {erro}
+                </p>
+              )}
+
+              {/* Apagar não existia em lugar nenhum do sistema antes desta
+                  fase (brief, Step 3) — vive junto do editor, atrás do mesmo
+                  espelho de autoridade (`possoMexerEm`). */}
+              <div className="border-t border-border-glass pt-4">
+                {/* Sem cor negativa aqui de propósito: `Button` `ghost` já fixa
+                    `text-text-secondary`/hover `text-text-primary`, e `cn()`
+                    deste projeto não faz merge — uma classe `text-negative`
+                    passada por fora não teria garantia de vencer a da base
+                    (armadilha registrada no CLAUDE.md). O vermelho de
+                    "destrutivo" fica no `ConfirmDialog` abaixo, que já resolve
+                    isso com `BotaoDestrutivo` (classes próprias, sem Button). */}
+                <Button type="button" variant="ghost" onClick={() => setParaApagar(selecionado)}>
+                  Apagar cargo
+                </Button>
+              </div>
+            </div>
           ) : (
             <DetalheCargoSomenteLeitura cargo={selecionado} />
           )}
@@ -417,6 +500,21 @@ function AbaCargos({
           </EstadoVazio>
         </div>
       )}
+
+      <ConfirmDialog
+        open={paraApagar !== null}
+        onClose={() => setParaApagar(null)}
+        onConfirm={() => void apagar()}
+        titulo={`Apagar "${paraApagar?.nome ?? ''}"?`}
+        descricao={
+          afetados > 0
+            ? `${afetados} ${afetados === 1 ? 'pessoa ficará' : 'pessoas ficarão'} sem cargo nenhum e ` +
+              'perderão todas as permissões até você dar outro cargo a elas. Ninguém é removido da empresa.'
+            : 'As pessoas que têm este cargo ficarão sem cargo nenhum e perderão todas as permissões até ' +
+              'você dar outro a elas. Ninguém é removido da empresa.'
+        }
+        confirmLabel="Apagar cargo"
+      />
     </div>
   );
 }
@@ -424,13 +522,15 @@ function ListaCargos({
   cargos,
   selecionadoId,
   aoSelecionar,
-  souDono,
+  podeCriar,
   aoCriar,
 }: {
   cargos: Cargo[];
   selecionadoId: UUID | null;
   aoSelecionar: (id: UUID) => void;
-  souDono: boolean;
+  /** Espelho de EXIBIÇÃO de `cargos_insert` (0045) — dono OU quem tem
+   *  `gerir_cargos` com nível. Ver `HierarquiaPage`, onde é calculado. */
+  podeCriar: boolean;
   aoCriar: (nome: string) => Promise<void>;
 }) {
   return (
@@ -454,10 +554,12 @@ function ListaCargos({
         </button>
       ))}
 
-      {/* Criar cargo é privilégio do DONO (policy `cargos_insert`, 0030) —
-          escondido para quem não é dono, para não oferecer o que o RLS
-          recusaria (a mesma regra do recorte de leitura acima). */}
-      {souDono && (
+      {/* Criar cargo é do DONO OU de quem tem `gerir_cargos` com nível
+          (policy `cargos_insert`, 0045 — reabriu o que a 0030 restringia só
+          ao dono). Escondido de quem não alcança nenhum dos dois, para não
+          oferecer o que o RLS recusaria (a mesma regra do recorte de leitura
+          acima). */}
+      {podeCriar && (
         <CriacaoInline
           rotulo="cargo"
           aoCriar={aoCriar}
@@ -477,10 +579,11 @@ function ListaCargos({
   );
 }
 
-/** O que um NÃO-dono vê ao selecionar um cargo — mesma informação do editor,
- *  sem os controles: `cargos_update` (0030) é privilégio do dono, e oferecer
- *  Salvar/Duplicar para quem o servidor vai recusar é o defeito que o
- *  recorte desta aba existe para não repetir. */
+/** O que alguém sem autoridade sobre ESTE cargo vê ao selecioná-lo — mesma
+ *  informação do editor, sem os controles: `cargos_update`/`_delete` (0045) é
+ *  do dono ou de quem tem `gerir_cargos` e nível estritamente acima do alvo, e
+ *  oferecer Salvar/Duplicar/Apagar para quem o servidor vai recusar é o
+ *  defeito que o recorte desta aba (`possoMexerEm`) existe para não repetir. */
 function DetalheCargoSomenteLeitura({ cargo }: { cargo: Cargo }) {
   return (
     <div className="flex flex-col gap-4">
