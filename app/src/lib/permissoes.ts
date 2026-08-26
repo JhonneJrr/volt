@@ -77,6 +77,27 @@ export const ROTULO_ESCOPO: Record<Escopo, string> = {
 const ORDEM_ESCOPO: Record<Escopo, number> = { proprios: 0, setor: 1, tudo: 2 };
 
 /**
+ * Os escopos que quem tem `meu` pode ATRIBUIR a outro cargo — tudo o que não é
+ * mais largo que o dele (`proprios < setor < tudo`, a ordem de FORÇA).
+ *
+ * Espelho de EXIBIÇÃO da quarta perna das policies de `cargos` (migration
+ * 0047): `rank_escopo(escopo) <= rank_escopo(meu_escopo_de_cargo(espaco_id))`.
+ * Nunca a defesa — quem decide é o RLS. Serve para o `EditorDeCargo` não
+ * OFERECER o radio "Vê os lançamentos de toda a empresa" a um gerente que só
+ * vê o próprio setor: sem isso, ele marcaria, salvaria e levaria um 42501 na
+ * cara (ou, antes da 0047, escalaria de verdade a visibilidade de quem ocupa
+ * aquele cargo).
+ *
+ * `meu === null` (sem cargo) é o caso mais restritivo, igual em
+ * `cargoNaoMaiorQue`: só `proprios` sobra. Esse usuário não passa na policy de
+ * qualquer forma (o `nivel` dele é NULL), mas a lista nunca mente por isso.
+ */
+export function escoposAoAlcance(meu: Escopo | null): Escopo[] {
+  const teto = ORDEM_ESCOPO[meu ?? 'proprios'];
+  return ESCOPOS.filter((e) => ORDEM_ESCOPO[e] <= teto);
+}
+
+/**
  * `alvo` não é maior que `meu` em NENHUM dos dois eixos — a mesma regra de
  * outorga da Edge Function `criar-funcionario` (onda de correção das Tasks
  * 4+5, `task-45-fix-brief.md` item 1): `permissoes` do alvo ⊆ as de `meu`, e
@@ -94,6 +115,17 @@ const ORDEM_ESCOPO: Record<Escopo, number> = { proprios: 0, setor: 1, tudo: 2 };
  * `meu === null` (sem cargo atribuído) é o caso mais restritivo por desenho:
  * nenhuma permissão, escopo mínimo — ninguém passa no teste contra um `null`
  * exceto um cargo igualmente vazio.
+ *
+ * ── RELAÇÃO COM `possoMexerEm` (I2 da revisão final da Fase Empresa 6) ──────
+ * Esta função é o recorte de VER; `possoMexerEm` (`HierarquiaPage.tsx`) é o de
+ * MEXER, e ele chama esta por dentro E ainda exige o verbo `gerir_cargos` e
+ * `nivel` estritamente abaixo. Ou seja `possoMexerEm ⇒ cargoNaoMaiorQue`:
+ * nada que o servidor deixaria editar fica escondido da lista. A recíproca é
+ * falsa de propósito (ver o cargo do colega ≠ mexer no cargo do colega). Antes
+ * da 0047 as duas réguas usavam eixos DIFERENTES (esta gateava por escopo, que
+ * a 0045 não tinha; aquela por nível, que esta não tem) e essa implicação não
+ * valia — a 0047 é o que a restaurou. Mexer numa das duas sem reler a outra
+ * quebra isso em silêncio.
  */
 export function cargoNaoMaiorQue(
   alvo: { escopo: Escopo; permissoes: readonly Permissao[] },

@@ -384,6 +384,57 @@ test('GERENTE DELEGADO apaga um cargo mais fraco -- DELETE vai para o alvo certo
   expect(idApagado).toBe(`eq.${CARGO_ANALISTA.id}`);
 });
 
+test('apagar cargo RECARREGA os vinculos -- a aba Pessoas nao fica com o cargo apagado na tela', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_DIRETOR]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Diretor Teste', avatar_url: null, papel: 'membro' },
+  ]);
+
+  // A FK de `espaco_membros` é `on delete set null (cargo_id)` (0031) — quem
+  // tinha o cargo apagado fica sem cargo NO BANCO na mesma hora. Sem invalidar
+  // esta chave, a leitura em cache continuaria mostrando o cargo morto
+  // (Important da revisão final). Contamos as leituras: tem de haver uma
+  // DEPOIS do DELETE.
+  let leiturasDeVinculo = 0;
+  await page.route('**/rest/v1/espaco_membros*', async (route) => {
+    leiturasDeVinculo += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_DIRETOR.id, setor_id: null, ativo: true },
+      ]),
+    });
+  });
+  await page.route('**/rest/v1/cargos*', async (route) => {
+    if (route.request().method() === 'DELETE') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ id: CARGO_ANALISTA.id }]),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([CARGO_ANALISTA, CARGO_DIRETOR]),
+    });
+  });
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await page.getByRole('button', { name: 'Analista' }).click();
+  await expect(page.getByRole('button', { name: 'Apagar cargo' })).toBeVisible();
+
+  const antes = leiturasDeVinculo;
+  await page.getByRole('button', { name: 'Apagar cargo' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apagar cargo' }).click();
+
+  await expect.poll(() => leiturasDeVinculo).toBeGreaterThan(antes);
+});
+
 test('EditorDeCargo desabilita verbos fora do alcance de um gerente delegado (mirror completo da 0045)', async ({
   page,
 }) => {
@@ -406,6 +457,92 @@ test('EditorDeCargo desabilita verbos fora do alcance de um gerente delegado (mi
   await expect(page.getByLabel('Apagar lançamento')).toBeDisabled();
   // O que ele TEM continua editável -- `lancar` está nos verbos do diretor.
   await expect(page.getByLabel('Lançar despesa e receita')).toBeEnabled();
+});
+
+// ── Escopo: o quarto eixo (0047, achado Critical da revisão final) ─────────
+// O `CARGO_DIRETOR` acima tem escopo `tudo`, o mais largo que existe — dele
+// não dá para alargar nada, e por isso nenhum teste desta suíte pegava o
+// buraco. Um delegado de escopo `setor` tem um degrau ACIMA para tentar
+// alcançar, e é ele que os dois testes abaixo usam.
+
+const CARGO_GERENTE_SETOR = {
+  id: '66666666-6666-4666-8666-666666666666',
+  nome: 'Gerente Comercial',
+  escopo: 'setor',
+  nivel: 3,
+  permissoes: ['lancar', 'gerir_cargos'],
+};
+
+async function comoGerenteDeSetor(page: import('playwright/test').Page) {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_GERENTE_SETOR.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Gerente Teste', avatar_url: null, papel: 'membro' },
+  ]);
+}
+
+test('EditorDeCargo desabilita o escopo mais largo que o de um gerente delegado (mirror da 0047)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_GERENTE_SETOR]);
+  await comoGerenteDeSetor(page);
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await page.getByRole('button', { name: 'Analista' }).click();
+
+  // "toda a empresa" (`tudo`) é MAIS LARGO que o `setor` do gerente — a 0047
+  // recusaria o Salvar, então a tela nem oferece a escolha.
+  await expect(page.getByLabel('Vê os lançamentos de toda a empresa')).toBeDisabled();
+  // Os dois que ele alcança continuam escolhíveis (`<=`, não `<`: empatar em
+  // visibilidade não concede nada novo).
+  await expect(page.getByLabel('Vê só os lançamentos do setor dela')).toBeEnabled();
+  await expect(page.getByLabel('Vê só os lançamentos que ela mesma fez')).toBeEnabled();
+});
+
+test('GERENTE DELEGADO cria cargo: o POST leva "nivel" e "permissoes" explicitos, senao o RLS recusa 100% das vezes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await comoGerenteDeSetor(page);
+
+  let corpoPost: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/cargos*', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      corpoPost = JSON.parse(req.postData() ?? '{}') as Record<string, unknown>;
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: 'cargo-novo', nome: 'Assistente', escopo: 'proprios', nivel: 4, permissoes: [] }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([CARGO_ANALISTA, CARGO_GERENTE_SETOR]),
+    });
+  });
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await page.getByRole('button', { name: 'Novo cargo' }).click();
+  // `.first()`: o formulário inline de criação e o `EditorDeCargo` do cargo
+  // já selecionado usam o MESMO rótulo "Nome do cargo" e convivem na tela — o
+  // da criação é o da coluna da esquerda, renderizada antes.
+  await page.getByLabel('Nome do cargo').first().fill('Assistente');
+  await page.getByRole('button', { name: 'Salvar cargo' }).click();
+
+  await expect.poll(() => corpoPost).not.toBeNull();
+  // Sem `nivel` explícito, o default do banco (5, do backfill conservador da
+  // 0044) empataria com o nível do gerente e `nivel > meu_nivel` recusaria
+  // TODA criação por delegação. Sem `permissoes` explícitas, o default da
+  // 0030 traz três verbos e a contenção `permissoes <@` recusaria qualquer
+  // gerente que não tenha os três (Important 1 da revisão final).
+  expect(corpoPost).toMatchObject({ nome: 'Assistente', nivel: 4, permissoes: [] });
 });
 
 // ── atualizarCargo: consumidor real, com sucesso E falha visíveis ──────────

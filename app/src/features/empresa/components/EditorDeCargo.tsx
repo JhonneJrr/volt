@@ -39,6 +39,20 @@ export interface EditorDeCargoProps {
    * (achado Critical da revisão da Task 7: faltava este terceiro eixo).
    */
   permissoesPermitidas: Permissao[] | null;
+  /**
+   * Os escopos que ESTE usuário pode atribuir a outro cargo. `null` para o
+   * dono (sem restrição). Para quem gere cargos por delegação, os que não são
+   * mais largos que o dele (`escoposAoAlcance`, em `lib/permissoes.ts`) — a
+   * policy `cargos_insert`/`_update` (0047) exige
+   * `rank_escopo(escopo) <= rank_escopo(meu_escopo_de_cargo(espaco_id))`.
+   *
+   * É o mesmo mirror de `permissoesPermitidas` acima, no eixo que faltava:
+   * antes da 0047 este editor oferecia os TRÊS radios a qualquer um, e um
+   * gerente que só vê o próprio setor podia alargar um cargo subordinado até
+   * "toda a empresa" — quem ocupasse aquele cargo passava a ver transação que
+   * o próprio gerente nunca viu (achado Critical da revisão final).
+   */
+  escoposPermitidos: Escopo[] | null;
 }
 
 /**
@@ -66,23 +80,34 @@ const CLASSE_LINHA = cn(
 function LinhaEscopo({
   valor,
   marcado,
+  desabilitado,
   aoEscolher,
 }: {
   valor: Escopo;
   marcado: boolean;
+  /** Mais largo que o escopo de quem edita (achado Critical da revisão final)
+   *  — a 0047 recusaria no Salvar. `disabled` no `<input>` nativo já impede a
+   *  escolha; a opacidade é só o sinal visual, mesmo padrão de
+   *  `LinhaPermissao`. */
+  desabilitado?: boolean;
   aoEscolher: () => void;
 }) {
   return (
     <label
+      title={desabilitado ? 'Fora do seu alcance: você mesmo não vê tudo isso.' : undefined}
       className={cn(
         CLASSE_LINHA,
         'flex-1 min-w-[220px]',
+        // Só `opacity-50`, pela mesma razão de `LinhaPermissao`: `cn()` deste
+        // projeto não faz merge, e uma classe de cursor por fora não venceria
+        // o `cursor-pointer` da base.
+        desabilitado && 'opacity-50',
         marcado
           ? 'border-accent bg-accent-soft text-accent-strong'
           : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
       )}
     >
-      <input type="radio" checked={marcado} onChange={aoEscolher} className="sr-only" />
+      <input type="radio" checked={marcado} disabled={desabilitado} onChange={aoEscolher} className="sr-only" />
       <span
         aria-hidden
         className={cn(
@@ -170,6 +195,7 @@ export function EditorDeCargo({
   duplicando,
   nivelMinimo,
   permissoesPermitidas,
+  escoposPermitidos,
 }: EditorDeCargoProps) {
   const idNome = useId();
   const idNivel = useId();
@@ -272,6 +298,10 @@ export function EditorDeCargo({
               key={valor}
               valor={valor}
               marcado={escopo === valor}
+              // `null` (dono) nunca desabilita nada. Para quem edita por
+              // delegação, um escopo mais largo que o dele fica desabilitado —
+              // mirror da perna de escopo da 0047.
+              desabilitado={escoposPermitidos !== null && !escoposPermitidos.includes(valor)}
               aoEscolher={() => {
                 limparFeedback();
                 setEscopo(valor);

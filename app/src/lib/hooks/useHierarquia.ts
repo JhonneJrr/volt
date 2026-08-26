@@ -8,6 +8,7 @@ import {
   listarSetores,
   type EntradaDeCargo,
 } from '../services/hierarquia';
+import { CHAVE_MEMBROS, CHAVE_VINCULOS } from './useEspacoGestao';
 import type { UUID } from '../../types';
 
 /**
@@ -76,12 +77,31 @@ export function useAtualizarCargo(espacoId: UUID) {
   });
 }
 
+/**
+ * Apagar um cargo mexe em TRÊS caches, não em um (achado Important da revisão
+ * final da Fase Empresa 6). A FK composta de `espaco_membros` é
+ * `on delete set null (cargo_id)` (0031:73-79): quem tinha o cargo apagado
+ * fica com `cargo_id` nulo NO BANCO, mas a aba Pessoas continuaria exibindo o
+ * cargo morto até um refetch por outro motivo acontecer. Além de
+ * `CHAVE_CARGOS`, invalidam-se as duas chaves que dependem de
+ * `espaco_membros.cargo_id` — `CHAVE_VINCULOS` (a leitura direta que
+ * `PessoasPage`/`HierarquiaPage` de fato usam) e `CHAVE_MEMBROS` (a RPC
+ * `membros_do_espaco`, que a 0035 passou a devolver com `cargo_nome`).
+ *
+ * É o mesmo par de chaves que `useDefinirCargoDoMembro` (`useEspacoGestao.ts`)
+ * já invalida pela mesma razão — e a mesma classe de conserto do commit
+ * 41d192e ("anexo de NF invalida o cache de transacoes").
+ */
 export function useApagarCargo(espacoId: UUID) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (cargoId: UUID) => apagarCargo(cargoId),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [...CHAVE_CARGOS, espacoId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_CARGOS, espacoId] }),
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
+      ]);
     },
   });
 }

@@ -12,7 +12,13 @@ import {
   useSetores,
   useVinculos,
 } from '../../../lib/hooks';
-import { PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO, cargoNaoMaiorQue } from '../../../lib/permissoes';
+import {
+  PERMISSOES,
+  ROTULO_ESCOPO,
+  ROTULO_PERMISSAO,
+  cargoNaoMaiorQue,
+  escoposAoAlcance,
+} from '../../../lib/permissoes';
 import type { Escopo } from '../../../lib/permissoes';
 import { useAtualizarCargo } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
@@ -101,26 +107,49 @@ export function HierarquiaPage() {
   const meuNivel = meuCargo?.nivel ?? null;
   const gerirCargos = meuCargo?.permissoes.includes('gerir_cargos') ?? false;
   /**
-   * Espelho de EXIBIÇÃO da policy `cargos_insert`/`_update`/`_delete` (0045).
-   * NUNCA a defesa: quem decide é o RLS. Serve para não oferecer o que o
-   * servidor recusaria — a mesma regra do recorte de leitura acima.
+   * Espelho de EXIBIÇÃO das policies `cargos_insert`/`_update`/`_delete`
+   * (0045 + 0047). NUNCA a defesa: quem decide é o RLS. Serve para não
+   * oferecer o que o servidor recusaria — a mesma regra do recorte de leitura
+   * abaixo.
    *
-   * Os TRÊS eixos da 0045, nunca só dois (achado Critical da revisão da
-   * Task 7): `gerir_cargos` (verbo), `nivel > meu_nivel` (estritamente
-   * abaixo) E `permissoes <@ verbos_do_meu_cargo` (os verbos do alvo cabem
-   * nos meus). Faltar o terceiro deixaria um gerente delegado ver os botões
-   * de editar/duplicar/apagar num cargo cujos verbos ele mesmo não tem, e o
-   * RLS recusaria na hora H — a mesma classe de bug que a 0045/0043 (fix do
-   * I3) existem para não repetir ("gatear por um eixo só").
+   * Os QUATRO eixos, nunca um subconjunto (achado Critical da revisão da Task
+   * 7 no eixo dos verbos; achado Critical da revisão final no eixo do escopo):
+   *   1. `gerir_cargos` (verbo);
+   *   2. `nivel > meu_nivel` (estritamente abaixo — 0045);
+   *   3. `permissoes <@ verbos_do_meu_cargo` (0045);
+   *   4. `rank_escopo(escopo) <= rank_escopo(meu_escopo)` (0047).
+   * Os eixos 3 e 4 são exatamente `cargoNaoMaiorQue` — por isso ele volta a
+   * ser reusado aqui. Na Task 7 ele NÃO foi reusado de propósito, porque o
+   * eixo de escopo dele não tinha correspondente na 0045; a 0047 acrescentou
+   * esse correspondente, e a razão de não reusar caiu junto.
+   *
+   * ── SOBRE "VER" E "MEXER" SEREM RÉGUAS DIFERENTES (I2 da revisão final) ───
+   * O recorte de LEITURA da lista (`visiveis`, abaixo) usa `cargoNaoMaiorQue`
+   * puro; este mirror de ESCRITA usa `cargoNaoMaiorQue` MAIS o verbo e o
+   * nível. Logo `possoMexerEm ⇒ cargoNaoMaiorQue`: **nada que o servidor
+   * deixaria editar fica escondido da lista** — a direção que importa, e que
+   * antes da 0047 não estava garantida (o eixo de escopo podia esconder um
+   * cargo que a 0045 deixava editar).
+   *
+   * A recíproca é falsa DE PROPÓSITO: um cargo pode aparecer na lista e não
+   * ser editável — o próprio cargo de quem olha é o caso mais comum (o
+   * `nivel` estrito da 0045 é o que impede a auto-promoção). Ele então
+   * aparece em `DetalheCargoSomenteLeitura`, que é o comportamento desejado:
+   * "ver o cargo do colega" e "mexer no cargo do colega" são autoridades
+   * diferentes, e esconder o próprio cargo de quem olha seria pior que
+   * mostrá-lo sem controles.
    */
   function possoMexerEm(cargo: Cargo): boolean {
     if (souDono) return true;
     if (!gerirCargos || meuNivel === null) return false;
     if (cargo.nivel <= meuNivel) return false;
-    return cargo.permissoes.every((p) => meuCargo?.permissoes.includes(p) ?? false);
+    return cargoNaoMaiorQue(cargo, meuCargo);
   }
   const possoCriarCargo = souDono || (gerirCargos && meuNivel !== null);
   const nivelMinimo = souDono || meuNivel === null ? 1 : meuNivel + 1;
+  /** `null` para o dono (sem restrição); para um delegado, os escopos que não
+   *  são mais largos que o dele — mirror da perna de escopo da 0047. */
+  const escoposPermitidos = souDono ? null : escoposAoAlcance(meuCargo?.escopo ?? null);
 
   return (
     <div data-hierarquia className="flex flex-col gap-5">
@@ -167,6 +196,7 @@ export function HierarquiaPage() {
               possoMexerEm={possoMexerEm}
               possoCriarCargo={possoCriarCargo}
               nivelMinimo={nivelMinimo}
+              escoposPermitidos={escoposPermitidos}
               vinculos={vinculos.data ?? []}
             />
           )}
@@ -366,16 +396,19 @@ function AbaCargos({
   possoMexerEm,
   possoCriarCargo,
   nivelMinimo,
+  escoposPermitidos,
   vinculos,
 }: {
   espacoId: UUID;
   souDono: boolean;
   meuCargo: Cargo | null;
-  /** Espelho de EXIBIÇÃO da policy `cargos_update`/`_delete` (0045) — ver o
-   *  docblock em `HierarquiaPage`, onde a função é calculada. */
+  /** Espelho de EXIBIÇÃO das policies `cargos_update`/`_delete` (0045+0047) —
+   *  ver o docblock em `HierarquiaPage`, onde a função é calculada. */
   possoMexerEm: (cargo: Cargo) => boolean;
   possoCriarCargo: boolean;
   nivelMinimo: number;
+  /** Escopos ao alcance de quem olha (`null` = dono, sem restrição) — 0047. */
+  escoposPermitidos: Escopo[] | null;
   /** Vínculos do espaço, já carregados pela página-mãe — usado só para contar
    *  quantas pessoas ficariam sem cargo ao apagar o selecionado (Step 3). */
   vinculos: VinculoDoMembro[];
@@ -396,6 +429,11 @@ function AbaCargos({
   // seleciona, um cargo maior que o dele — oferecer e responder 400 depois é
   // o mesmo defeito que "+ Novo oferecido a quem o RLS recusa" já registrado
   // nesta fase, e esta tela não repete.
+  //
+  // É a MESMA `cargoNaoMaiorQue` que `possoMexerEm` usa por dentro, e é isso
+  // que garante que nada editável fique escondido daqui — a relação entre as
+  // duas réguas está escrita no docblock de `possoMexerEm` (I2 da revisão
+  // final). Não troque uma sem reler a outra.
   const visiveis = souDono ? todos : todos.filter((c) => cargoNaoMaiorQue(c, meuCargo));
   const selecionado = visiveis.find((c) => c.id === selecionadoId) ?? visiveis[0] ?? null;
 
@@ -460,7 +498,25 @@ function AbaCargos({
         aoSelecionar={setSelecionadoId}
         podeCriar={possoCriarCargo}
         aoCriar={async (nome) => {
-          const criado = await criarCargo.mutateAsync({ nome });
+          // O DONO deixa os defaults do banco valerem (0030: escopo
+          // `proprios`, verbos `{lancar,anexar_nota,editar_proprio}`; 0044:
+          // nível 5) — a perna do dono nas policies passa incondicionalmente.
+          //
+          // Um DELEGADO, não (Important 1 da revisão final): TODO cargo em
+          // produção foi para o nível 5 no backfill conservador da 0044, e o
+          // default de um cargo novo é 5 também — `nivel > meu_nivel` viraria
+          // `5 > 5` e recusaria 100% das criações por delegação. Daí o `nivel`
+          // explícito (`nivelMinimo` = o mais forte que ELE pode atribuir).
+          // `permissoes: []` pela mesma razão do outro lado: o default do
+          // banco traz três verbos, e um gerente sem algum deles (digamos
+          // `anexar_nota`) seria recusado pela contenção `permissoes <@` sem
+          // ter pedido verbo nenhum. Nasce mudo e ele marca os verbos no
+          // editor, que já só oferece os que estão ao alcance dele. `escopo`
+          // não precisa ir: o default do banco é `proprios`, o mais estreito
+          // que existe — nunca mais largo que o de quem cria (0047).
+          const criado = await criarCargo.mutateAsync(
+            souDono ? { nome } : { nome, nivel: nivelMinimo, permissoes: [] },
+          );
           setSelecionadoId(criado.id);
         }}
       />
@@ -484,6 +540,12 @@ function AbaCargos({
                 // que eu mesmo não tenho — senão o Salvar seria recusado
                 // pelo RLS depois de o formulário já ter deixado marcar.
                 permissoesPermitidas={souDono ? null : (meuCargo?.permissoes ?? [])}
+                // Mesmo mirror, no eixo de VISIBILIDADE (0047): um delegado
+                // nunca marca um escopo mais largo que o dele. Sem isto, um
+                // gerente que só vê o próprio setor alargava um cargo
+                // subordinado até "toda a empresa" e dava a quem o ocupa
+                // acesso a transação que ele mesmo nunca viu.
+                escoposPermitidos={escoposPermitidos}
               />
 
               {erro && (
