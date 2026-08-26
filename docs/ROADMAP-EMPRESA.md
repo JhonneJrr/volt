@@ -278,6 +278,109 @@ passando em isolamento).
 origin/master HEAD` antes do push), autorização explícita do dono na conversa
 antes de dormir. Deploy automático pela Vercel.
 
+## Fase Empresa 6 — hierarquia de cargos por nível, fechada em 26/08
+
+Nasceu da conversa sobre o I3 (achado da revisão final da Fase 5): o dono
+perguntou se um funcionário básico com poder de gerência já conseguia
+apagar coisa indevidamente, e a resposta revelou uma tensão maior — o
+sistema não tinha NENHUM eixo de hierarquia entre cargos, só uma ordem
+derivada (verbos ⊆ + escopo) que empata e deixa passar. Depois de um
+brainstorming (spec `docs/superpowers/specs/2026-08-26-empresa6-hierarquia-de-cargos-design.md`)
+e um plano de 8 tarefas (`docs/superpowers/plans/2026-08-26-empresa6-hierarquia-de-cargos.md`,
+ledger em `.superpowers/sdd/2026-08-26-empresa6-hierarquia-de-cargos/`), o
+dono decidiu: fechar o I3 com um verbo (`gerir_categorias`) **e** dar aos
+cargos um eixo próprio de hierarquia — uma coluna `nivel` (menor = mais
+forte, empates permitidos, sem teto, estilo "cargos do Discord" digitado
+em vez de arrastado) que decide quem pode criar, editar e apagar qual
+cargo.
+
+**Entregou:** dois verbos novos no enum `permissao_cargo` (`gerir_categorias`,
+`gerir_cargos`, Task 1); o fix do I3 — escrita de categoria passa a exigir
+verbo, não só escopo (Task 2, migration `0043`); a coluna `cargos.nivel` +
+os predicados `meu_nivel_de_cargo`/`verbos_do_meu_cargo` (Task 3, migration
+`0044`); as policies de `cargos` exigindo verbo E nível estritamente mais
+fraco E subconjunto de permissões — a mesma conjunção de três eixos que
+0039/0041 já estabeleceram para pessoas (Task 4, migration `0045`); a
+camada TypeScript com `Cargo.nivel` e o `apagarCargo` que não existia antes
+(Task 5); o campo "Grau" no editor de cargo (Task 6); e a tela —
+`possoMexerEm`/`possoCriarCargo` como espelho de UI da policy real, mais o
+fluxo de apagar cargo que não existia em lugar nenhum do sistema (Task 7).
+
+**Achados reais durante a execução, todos corrigidos no próprio fluxo de
+revisão da task, não descobertos depois:**
+- Task 1: contagem de verbos desatualizada em docblock/teste ("7" quando
+  já eram 9) — corrigida em fix round 1.
+- Task 1→5: regressão real (não da Task 5) — um teste visual assumia 7
+  checkboxes de verbo; a Task 1 já tinha acrescentado 2, e o editor já
+  mapeia genericamente sobre a lista, então 9 é o comportamento CERTO. Só
+  apareceu porque a suíte `visual` completa não roda task a task. Corrigida
+  dentro da Task 5.
+- Task 6: faltava cobertura de teste do campo "Grau" (habilitar Salvar,
+  round-trip do PATCH, atributo `min`) — corrigida em fix round 1.
+- **Task 7, Critical:** `possoMexerEm`/`possoCriarCargo` espelhavam só 2
+  dos 3 eixos da policy real (faltava o subconjunto de permissões) — o
+  próprio texto do PLANO já vinha assim (não foi desvio do implementador).
+  Ruling: corrigir mesmo assim, porque é a mesma classe de defeito que o
+  I3 ensinou a este projeto a não repetir ("gatear por um eixo só"); um
+  gerente delegado veria botões de ação em cargos que o servidor recusaria
+  na hora H. Corrigido reimplementando a perna que faltava (não reusando
+  `cargoNaoMaiorQue`, que também gateia por escopo — um eixo que a 0045 não
+  usa) + `permissoesPermitidas` no editor + 3 testes novos cobrindo o
+  gerente delegado.
+- **Achado da própria controladora, durante a aplicação em produção (Task
+  8):** a migration `0044` concedia `EXECUTE` em `meu_nivel_de_cargo`/
+  `verbos_do_meu_cargo` a `authenticated` mas **nunca revogava de
+  `public`/`anon`** — diferente do padrão que toda outra função
+  `security definer` deste repo segue (0032, 0039, 0041). Medido direto no
+  catálogo de produção após aplicar a 0044: `PUBLIC` e `anon` tinham
+  `EXECUTE`. Não era buraco de dado (`auth.uid()` é `null` pra `anon`, os
+  predicados só devolvem `null`), mas quebrava a convenção de defesa em
+  profundidade — corrigido na hora com uma migration nova (`0046`, aplicada
+  no mesmo fecho), sem esperar uma fase futura.
+
+**Nenhuma revisão de task achou Critical que sobrevivesse ao fix loop.**
+Um Critical (Task 7) e três Important (Task 1 x2, Task 6, Task 7) foram
+achados e corrigidos, todos verificados por re-revisão escopada antes de
+fechar a task.
+
+**Migrations aplicadas em produção em 26/08** — autorização ampla e
+explícita do dono na conversa ("quando tiver pronto não precisa me
+perguntar nada, pode dar seguimento à implementação"), cobrindo também a
+aplicação das migrations sem um novo "sim" por migration; o RITUAL de
+segurança de sempre foi mantido (ensaio a seco com splitter próprio —
+máquina de estados que ignora `;` dentro de comentário/string/dollar-quote,
+necessário porque a 0041 já tinha achado prosa em PT com `;` quebrando um
+splitter ingênuo — instrução por instrução, releitura do catálogo por
+fora):
+1. **`0042_verbos_de_gestao.sql`** — aplicada SOZINHA primeiro (Postgres
+   não deixa usar valor de enum novo na mesma transação em que nasce),
+   2/2 instruções, confirmada por releitura (9 valores no enum).
+2. **`0043_verbo_na_categoria.sql`**, **`0044_nivel_do_cargo.sql`**,
+   **`0045_hierarquia_de_cargos.sql`** — aplicadas juntas dentro de uma
+   transação (pooler 5432 é session mode), 7+10+7 = 24 instruções,
+   confirmadas por releitura (4 policies em `cargos`/`categorias`, coluna
+   `nivel` com default 5, as duas funções presentes).
+3. **`0046_revoke_public_dos_predicados_de_nivel.sql`** — achado e aplicada
+   no mesmo fecho (ver acima), 4/4 instruções (mais o `do $$` de
+   auto-verificação), confirmada por releitura (só `authenticated` com
+   `EXECUTE`).
+
+**Números finais (portão completo, pós-0046):** `lint` 0 erro/0 `jsx-a11y`
+· `build` limpo · `unit` **681 passed** · `visual` (`--workers=1`, isolado)
+**214 passed · 2 skipped · 0 failed**. Verificação manual na app real
+**NÃO feita** — o MCP do Chrome não estava conectado nesta sessão; a rede
+de regressão real (a suíte commitada) já cobre os caminhos citados acima,
+inclusive o gerente delegado.
+
+**O que ficou aberto, por natureza, registrado como dívida sem prazo (ver
+PARTE 7):** arrastar cargos pra reordenar com renumeração automática em
+cascata (Discord de verdade — digitar o número resolve o essencial por
+muito menos custo); abrir outras ações hoje só-dono ao cargo (criar setor,
+convidar pessoas); a matriz recurso × ação substituindo a lista de verbos
+nomeados (fase própria). Os dois verbos decorativos (`anexar_nota`,
+`usar_consultor`) continuam sem impedir nada — nem consertados nem
+piorados nesta fase.
+
 ## Fase Empresa 4 — de demo a produto, fechada em 24/08
 
 As 11 tasks do plano `.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`
@@ -371,7 +474,7 @@ assistente (`project-volt-empresa-conta-teste`), **nunca neste arquivo**.
 
 | | |
 |---|---|
-| Migrations | **0001 → 0041** aplicadas. 0037/0038 medidas em 25/08 direto no catálogo (colunas, FKs compostas, UNIQUE e as 8 policies de `orcamentos`/`metas` batem verbatim) — os arquivos nunca foram commitados em `master` até o merge da Fase 4; a aplicação em produção foi feita fora de banda, sem registro, provavelmente ainda na Fase Empresa 2B. **0039 aplicada em 25/08** (Fase Empresa 5, Task 4), autorização explícita do dono na conversa, ensaio a seco 27/27 instruções, confirmada por releitura do catálogo (5 funções, `search_path=''`, `security definer` correto, grants `authenticated`/não-`anon` corretos): `rank_escopo`, `pode_outorgar_cargo`, `definir_cargo_do_membro`/`definir_ativo_do_membro` (guarda ampliada de só-dono para dono OU `gerir_pessoas`, dentro do limite de outorga) e a nova `remover_membro_do_espaco`. Rollback em `supabase/migrations/rollback/0039_down.sql`, não destrói dado. **0040 aplicada em 25/08** (Fase Empresa 5, Task 13), autorização explícita do dono, ensaio a seco 25/25 instruções, confirmada por releitura do catálogo: `aportes` (4 policies) herda visibilidade de `metas` via `exists`; comentário de `metas.setor_id` corrigido no catálogo (sem mudança de comportamento); `categorias` ganhou `setor_id` (FK composta, 4 policies novas — básicas de setor nulo abertas na leitura, escrita só do dono). Medido antes/depois: 21 categorias em 3 espaços de empresa, todas intactas, todas `setor_id` nulo (sem backfill). Rollback em `supabase/migrations/rollback/0040_down.sql` — **este DESTRÓI dado** (apaga a atribuição de setor de toda categoria), diferente do da 0039. **0041 aplicada em 26/08** (revisão final da Fase 5, achado C1 — escalada de autoridade em `definir_cargo_do_membro`), autorização explícita do dono na conversa, ensaio a seco 7/7 instruções, confirmada por releitura do catálogo (as duas guardas novas presentes, comentário e grants corretos). Rollback em `supabase/migrations/rollback/0041_down.sql` (reabre o C1 de propósito, não destrói dado). |
+| Migrations | **0001 → 0046** aplicadas. 0037/0038 medidas em 25/08 direto no catálogo (colunas, FKs compostas, UNIQUE e as 8 policies de `orcamentos`/`metas` batem verbatim) — os arquivos nunca foram commitados em `master` até o merge da Fase 4; a aplicação em produção foi feita fora de banda, sem registro, provavelmente ainda na Fase Empresa 2B. **0039 aplicada em 25/08** (Fase Empresa 5, Task 4), autorização explícita do dono na conversa, ensaio a seco 27/27 instruções, confirmada por releitura do catálogo (5 funções, `search_path=''`, `security definer` correto, grants `authenticated`/não-`anon` corretos): `rank_escopo`, `pode_outorgar_cargo`, `definir_cargo_do_membro`/`definir_ativo_do_membro` (guarda ampliada de só-dono para dono OU `gerir_pessoas`, dentro do limite de outorga) e a nova `remover_membro_do_espaco`. Rollback em `supabase/migrations/rollback/0039_down.sql`, não destrói dado. **0040 aplicada em 25/08** (Fase Empresa 5, Task 13), autorização explícita do dono, ensaio a seco 25/25 instruções, confirmada por releitura do catálogo: `aportes` (4 policies) herda visibilidade de `metas` via `exists`; comentário de `metas.setor_id` corrigido no catálogo (sem mudança de comportamento); `categorias` ganhou `setor_id` (FK composta, 4 policies novas — básicas de setor nulo abertas na leitura, escrita só do dono). Medido antes/depois: 21 categorias em 3 espaços de empresa, todas intactas, todas `setor_id` nulo (sem backfill). Rollback em `supabase/migrations/rollback/0040_down.sql` — **este DESTRÓI dado** (apaga a atribuição de setor de toda categoria), diferente do da 0039. **0041 aplicada em 26/08** (revisão final da Fase 5, achado C1 — escalada de autoridade em `definir_cargo_do_membro`), autorização explícita do dono na conversa, ensaio a seco 7/7 instruções, confirmada por releitura do catálogo (as duas guardas novas presentes, comentário e grants corretos). Rollback em `supabase/migrations/rollback/0041_down.sql` (reabre o C1 de propósito, não destrói dado). **0042–0045 aplicadas em 26/08** (Fase Empresa 6), autorização ampla do dono na conversa, ensaio a seco (2+7+10+7 = 26 instruções), confirmadas por releitura do catálogo (enum com 9 valores, 4 policies em `cargos`/`categorias`, coluna `cargos.nivel` default 5, os dois predicados presentes): dois verbos novos no enum `permissao_cargo`; fix do I3 (categoria exige verbo); coluna `nivel` + `meu_nivel_de_cargo`/`verbos_do_meu_cargo`; policies de `cargos` com a conjunção verbo+nível+subconjunto. **0046 aplicada no mesmo fecho** — achado da controladora durante a aplicação: a 0044 não revogava `EXECUTE` de `public`/`anon` nos dois predicados novos (diferente do padrão do repo); corrigida na hora, confirmada por releitura (só `authenticated` com `EXECUTE`). Rollbacks em `supabase/migrations/rollback/004{2,3,4,5,6}_down.sql` — o da 0042 é honesto sobre não conseguir desfazer (`alter type ... drop value` não existe no Postgres). |
 | Storage | Bucket `notas` + as 3 policies (`notas_insert/select/delete`) **aplicados em produção em 25/08** — gate da Fase 4 Onda A fechado |
 | Edge Functions | 6 ACTIVE, `verify_jwt: true` |
 | Domínios | `gastoss-pi.vercel.app` (pessoal) · `volt-empresa.vercel.app` (empresa) |
@@ -404,6 +507,22 @@ C1/C2/I1-I6), a fix wave, a re-revisão escopada, o fix do achado novo
 continha `master` como ancestral direto, sem conflito) e `push` para
 `origin/master` — deploy automático pela Vercel. Detalhe completo dos achados
 e do fix na seção da fase acima.
+
+## 1b. Fase Empresa 6 — Hierarquia de cargos por nível — FECHADA em 26/08
+
+Plano: `docs/superpowers/plans/2026-08-26-empresa6-hierarquia-de-cargos.md`
+(8 tasks). Spec: `docs/superpowers/specs/2026-08-26-empresa6-hierarquia-de-cargos-design.md`
+— em conflito, o spec vence. As 8 tasks passaram pelo portão completo tarefa
+a tarefa (Task 8, esta) — números e achados na seção da fase acima. Ledger
+completo em `.superpowers/sdd/2026-08-26-empresa6-hierarquia-de-cargos/progress.md`.
+
+Nasceu na mesma branch de trabalho da Fase 5, DEPOIS do merge dela em
+`master` — ou seja, este branch está de novo à frente de `origin/master`
+pelos commits desta fase (mais o `0046` achado na aplicação). **Ainda não
+mesclada** — mesma convenção da Fase 5: `master` é auto-deploy pela Vercel,
+a decisão de merge é do dono. Autorização do dono para a IMPLEMENTAÇÃO e a
+APLICAÇÃO das migrations já foi dada de forma ampla na conversa; o merge em
+si segue como decisão separada, dele, quando ele revisar.
 
 ## 2. Fase Empresa 4 — De demo a produto — FECHADA em 25/08
 
@@ -453,11 +572,11 @@ dizia "Fase Empresa 2B, Onda 2", uma fase anterior à Fase 4: o mais provável
 só levar os arquivos para `master` no merge, para o histórico do git bater
 com o estado real do banco.
 
-## 5. Fila de candidatos a Fase 6 — colhida das dívidas (PARTE 6)
+## 5. Fila de candidatos a Fase 7 — colhida das dívidas (PARTE 6)
 
 Sem compromisso de ordem; o dono escolhe a próxima fase a cada fase. Dívidas
-14, 15, 17, 18, 22, 24 e 26 saíram desta fila — a Fase 5 as fechou (ver
-PARTE 6):
+14, 15, 17, 18, 22, 24 e 26 saíram desta fila com a Fase 5; o I3 (dívida 3b)
+saiu com a Fase 6 (ver PARTE 6):
 
 - Polimento fino de usabilidade/design da Hierarquia, cobrado pelo dono em
   22/08 e ainda sem veículo — dívida 16.
@@ -472,6 +591,13 @@ PARTE 6):
   (dívida 21) — sem prazo, esperando cliente real ou decisão de negócio.
 - Rotacionar o GitHub PAT e a senha do Postgres, e atualizar
   `supabase/schema.sql` (PARTE 7).
+- **Da Fase 6, registradas sem prazo:** arrastar cargos pra reordenar com
+  renumeração automática em cascata (estilo Discord de verdade — digitar o
+  número já resolve o essencial); abrir outras ações hoje só-dono ao cargo
+  (criar setor, convidar pessoas — policies de `setores` continuam
+  `espacos_meus_como_dono()` puro); e a matriz recurso × ação substituindo a
+  lista de verbos nomeados (fase própria, se o dono decidir que a
+  customização de cargos precisa ir além do nível numérico).
 
 ---
 
@@ -756,15 +882,10 @@ corrigido antes do commit final, mesma task.
    na conversa (Tasks 4 e 13), confirmadas por releitura do catálogo.
 3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
    Ainda não feito.
-3b. **I3 da revisão final da Fase 5 — decisão de política, não bug:** a
-   policy de escrita de `categorias` (0040, em produção) deixa QUALQUER membro
-   com escopo=setor/tudo escrever/apagar categoria do próprio setor — o spec
-   §7 decisão f previa isso restrito a "gerente" (verbo `gerir_pessoas`), sem
-   essa perna na policy. Comportamento NÃO foi mudado (só documentado num
-   comentário em `0040:189-207`) até o dono decidir: (a) apertar a policy
-   para exigir o verbo, via migration nova (mesmo padrão da 0041 — 0040 já
-   está em produção, não se edita); ou (b) confirmar que "qualquer membro do
-   setor" era a intenção mesmo, e só corrigir o texto do spec.
+3b. ✅ **I3 da revisão final da Fase 5** — resolvido pela Fase Empresa 6:
+   o dono escolheu apertar a policy (opção a), via migration nova `0043`
+   (0040 já estava em produção, não editada). Escrita de `categorias` agora
+   exige o verbo `gerir_categorias` junto do escopo. Não é mais pendência.
 4. **`supabase/schema.sql` desatualizado — continua "arma carregada".** O
    cabeçalho manda colar o arquivo inteiro no SQL Editor; fazer isso hoje
    recriaria policies antigas em cima das da 0037/0038/0039/0040 (apagando em
