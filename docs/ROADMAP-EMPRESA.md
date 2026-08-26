@@ -161,6 +161,61 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
+## Fase Empresa 5 — autoridade de pessoas, aging, Contas, recorte por setor, Análises — fechada em 25/08
+
+As 17 tasks do plano
+`.superpowers/sdd/2026-08-25-empresa5-completude-e-recorte/` fecharam pelo
+portão completo em série (Task 17, esta). Entregou: religou o clipe/drawer de
+anexo de NF (Task 1, dívida 26); autoridade de outorga em plpgsql e as três
+RPCs de membro (`definir_cargo_do_membro`/`definir_ativo_do_membro`/
+`remover_membro_do_espaco`) aceitando dono **ou** `gerir_pessoas` dentro do
+limite de outorga — migration `0039_autoridade_de_pessoas.sql` (Tasks 2–4,
+dívidas 14/15); aging em faixas e edição inline em Pendências (Tasks 6–7,
+dívida 24, `12.2`/`12.6`); a oitava aba **Contas** — "onde o dinheiro está"
+(Tasks 8–9, `12.4`/`12.5`); recorte por setor completo — `aportes` herdando a
+visibilidade de `metas`, o comentário mentiroso da 0038 corrigido, e
+`categorias` ganhando `setor_id` com básicas abertas na leitura — migration
+`0040_recorte_por_setor.sql` (Tasks 10–14, dívidas 17/18/22); e a nona aba
+**Análises** — tendência na janela de 3/6/12 meses, a única tela de empresa
+que não é fotografia de um mês (Tasks 15–16, `2.5`/`2.6`/`2.4`).
+
+**Nenhuma revisão de task achou Critical.** Duas rodadas de fix (Task 7 e
+Task 16) endereçaram 1 Important real cada, ambas sem plano-mandate — a
+primeira era um guard de `isPending` ausente em `PainelPorFaixas`, a segunda
+era ausência de tratamento de erro próprio nos 4 blocos de Análises (dado
+fabricado em vez de "falhou ao carregar"). Um achado adicional fora da
+numeração de tasks: regressão real de touch-target (44px) na Task 1,
+capturada só no portão de fecho da Onda 1 (Task 5) porque `visual` isolado
+não roda task a task — corrigida no mesmo dia (`cf742ed`).
+
+**Os dois gates do dono da fase, ambos migrations irreversíveis de produção,
+ambos autorizados explicitamente na conversa (não autorização genérica de
+ausência):**
+
+1. **Migration `0039_autoridade_de_pessoas.sql`** (Task 4) — aplicada em
+   25/08, 27/27 instruções, confirmada por releitura do catálogo (5 funções,
+   `search_path=''`, `security definer` correto, grants corretos). Rollback
+   em `supabase/migrations/rollback/0039_down.sql`, não destrói dado.
+2. **Migration `0040_recorte_por_setor.sql`** (Task 13) — aplicada em 25/08,
+   25/25 instruções, confirmada por releitura do catálogo (coluna, FK
+   composta, 21 categorias intactas, 4+4 policies). Rollback em
+   `supabase/migrations/rollback/0040_down.sql` — **este DESTRÓI dado**
+   (apaga a atribuição de setor de toda categoria).
+
+**Números finais medidos (portão completo em série, Task 17, 25/08):**
+`lint` 0 erro (44 warnings pré-existentes, zero `jsx-a11y`) · `build` limpo ·
+`unit` **655 passed** · `visual-empresa` **155 passed** · `visual`
+(`--workers=1`, isolado) **210 passed · 2 skipped · 0 failed**. Bate todos os
+pisos do plano (`unit` ≥626, `visual-empresa` ≥149, `visual` 210/2/0). Branch
+de trabalho (worktree `empresa-fase5`) — **ainda não mesclada em `master`**,
+decisão do dono (PARTE 3 item 1).
+
+**O que ficou aberto, por natureza:** dívida 16 (polimento cosmético da
+Hierarquia) segue sem veículo — esta fase mexeu na autoridade da tela mas não
+no visual; dívida 19 segue parcialmente aberta — os três caminhos de criação
+do lado Pessoal continuam fixando `efetivada: true`, fora do recorte da fase.
+Nenhuma outra dívida nova foi descoberta durante a fase.
+
 ## Fase Empresa 4 — de demo a produto, fechada em 24/08
 
 As 11 tasks do plano `.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`
@@ -269,7 +324,21 @@ medir de novo no momento de usar.
 
 # PARTE 3 — A ORDEM DE TRABALHO AGORA
 
-## 1. Fase Empresa 4 — De demo a produto — FECHADA em 25/08
+## 1. Fase Empresa 5 — Autoridade de pessoas, aging, Contas, recorte por setor, Análises — FECHADA em 25/08
+
+Plano: `docs/superpowers/plans/2026-08-25-empresa5-completude-e-recorte.md` (17
+tasks, 5 ondas). Spec: `docs/superpowers/specs/2026-08-25-empresa5-completude-e-recorte-design.md`
+— em conflito, o spec vence. As 17 tasks passaram pelo portão completo em
+série (Task 17, esta) — números e entregas em PARTE 2. Ledger completo em
+`.superpowers/sdd/2026-08-25-empresa5-completude-e-recorte/progress.md`
+enquanto o workspace da fase existir; **não apagado neste fecho** (diferente
+da Fase 4), fica como registro até o dono decidir sobre o merge.
+
+**PAROU antes do merge, por instrução explícita do próprio plano (Task 17,
+Step 6): `master` é auto-deploy pela Vercel, a decisão de merge é do dono.**
+Commit local feito, sem push.
+
+## 2. Fase Empresa 4 — De demo a produto — FECHADA em 25/08
 
 Plano: `docs/superpowers/plans/2026-08-24-empresa4-de-demo-a-produto.md` (11
 tasks, 4 ondas). Spec: `docs/superpowers/specs/2026-08-24-volt-empresa-produto-fase4-design.md`
@@ -290,24 +359,21 @@ Nenhuma migration de schema nesta fase; as únicas mudanças fora do frontend
 foram a function `criar-funcionario` (Task 1, **deployada**) e o bucket de
 Storage (Task 4, **ainda não autorizado**).
 
-## 2. O gate do dono do Storage — FECHADO em 25/08
+## 3. O gate do dono do Storage — FECHADO em 25/08
 
 **SQL do bucket `notas` + policies de `storage.objects`** (Onda A, Task 4,
 Step 1) — aplicado em produção em 25/08, instrução por instrução, com
 autorização explícita do dono na conversa (não genérica de ausência).
 Bucket `notas` + as 3 policies confirmados por releitura do catálogo
-(`storage.buckets`, `pg_policies`). **Ainda falta religar o clipe/drawer no
-código** — os dois componentes (`ListaDeLancamentos.tsx`,
-`DrawerDetalhes.tsx`) têm o aviso "em breve" **hardcoded**, não atrás de uma
-flag: o clipe nunca chama um seletor de arquivo e o drawer nunca chama
-`aoAnexar`/`aoRemoverAnexo`, mesmo com o prop presente. Isso é trabalho de
-código novo (trocar o bloco fixo pelo `<input type="file">` real), não só
-uma flag — ver dívida nova na PARTE 6.
+(`storage.buckets`, `pg_policies`). ✅ **Religar o clipe/drawer no código** —
+feito na Fase 5, Task 1 (dívida 26, resolvida — ver PARTE 6): os dois
+componentes chamam `subirNota`/`removerNota` de verdade agora, o aviso "em
+breve" hardcoded saiu.
 
 O outro gate da fase — **deploy de `criar-funcionario`** — foi autorizado e
 feito em 24/08 (smoke: sem `Authorization` → 401, nunca 200).
 
-## 3. Migrations 0037/0038 — já aplicadas em produção, fora de banda
+## 4. Migrations 0037/0038 — já aplicadas em produção, fora de banda
 
 **Medido em 25/08, direto no catálogo**: colunas, FKs compostas, UNIQUE e as
 8 policies de `orcamentos`/`metas` já existem em produção, batendo verbatim
@@ -320,20 +386,25 @@ dizia "Fase Empresa 2B, Onda 2", uma fase anterior à Fase 4: o mais provável
 só levar os arquivos para `master` no merge, para o histórico do git bater
 com o estado real do banco.
 
-## 4. Fila de candidatos a Fase 5 — colhida das dívidas (PARTE 6)
+## 5. Fila de candidatos a Fase 6 — colhida das dívidas (PARTE 6)
 
-Sem compromisso de ordem; o dono escolhe a próxima fase a cada fase:
+Sem compromisso de ordem; o dono escolhe a próxima fase a cada fase. Dívidas
+14, 15, 17, 18, 22, 24 e 26 saíram desta fila — a Fase 5 as fechou (ver
+PARTE 6):
 
-- Fechar a assimetria de autoridade do gerente — dívida 14.
-- Mover a gestão de membros da empresa para a Hierarquia e decidir a
-  semântica de "encerrar conta" — dívida 15.
-- Decisão de modelo para `aportes`/`metas`: herdar o recorte de setor ou não
-  — dívidas 17/18, agora sem o veículo da D13.
-- Régua de cobrança / inadimplência (`12.2`/`12.6` do mapa) — sequência
-  natural do eixo pendente × liquidado que a Fase 4 acende.
-- Categorias por setor e as condicionais irmãs dela — dívida 22.
+- Polimento fino de usabilidade/design da Hierarquia, cobrado pelo dono em
+  22/08 e ainda sem veículo — dívida 16.
+- Os três caminhos de criação do lado Pessoal que continuam fixando
+  `efetivada: true` (`CompartilharPage.tsx:178`, `useCarteiraData.ts:91`,
+  `useConsultor.ts:295`) — dívida 19, parcial.
+- Régua de cobrança / inadimplência completa (`12.2`/`12.6` do mapa) —
+  contraparte, histórico de tratativa, disparo automático. Fora do plano da
+  Fase 5 por instrução explícita do dono.
+- Diretor de vários setores — dívida 12.
 - A conversa de posicionamento (dívida 20) e a de integração com CRM/ERP
   (dívida 21) — sem prazo, esperando cliente real ou decisão de negócio.
+- Rotacionar o GitHub PAT e a senha do Postgres, e atualizar
+  `supabase/schema.sql` (PARTE 7).
 
 ---
 
@@ -447,8 +518,11 @@ resolve: ninguém mais vê a tela sem precisar dela (decisão g, Task 10; é
 também o conserto do achado A3). ⚠️ **O que continua aberto:** o polimento
 fino que o dono pediu ao testar em 22/08 (*"precisaremos polir muita coisa de
 usabilidade e de design... me cobre futuramente"*) **não tem mais veículo** —
-a vistoria D13 que o cobraria foi arquivada. Fica aberto sem evento agendado;
-cobrar na próxima vez que ele usar a tela a fundo.
+a vistoria D13 que o cobraria foi arquivada. **A Fase 5 mexeu de novo na
+Hierarquia** (dívidas 14/15, Tasks 3 e 5 — autoridade de outorga e onde mora
+o Remover) **mas não fez o polimento cosmético que o dono pediu.** Continua
+aberto, sem evento agendado; cobrar na próxima vez que ele usar a tela a
+fundo.
 
 **19. "A pagar"/"A receber"/Conferência sem produtor** (nenhum caminho de UI
 gravava `efetivada: false`) — a parte que a Fase 4 resolve: a linha rápida de
@@ -456,7 +530,62 @@ Lançamentos (Onda A, Task 2) ganha o campo `pendente`, o primeiro caminho de
 criação capaz de gravar `efetivada: false`. ⚠️ **O que continua aberto:** os
 outros três caminhos de criação — `CompartilharPage.tsx:178`,
 `useCarteiraData.ts:91`, `useConsultor.ts:295` — continuam fixando `true`
-sempre; ficam fora do escopo da Fase 4.
+sempre; ficam fora do escopo da Fase 4. **A Fase 5 também não tocou esses três
+caminhos** (são do lado Pessoal, fora do recorte da fase) — segue
+**parcialmente aberta**, exatamente na mesma forma.
+
+**14. O gerente CRIA com cargo, mas não TROCA cargo — assimetria de
+autoridade.** Resolvida pela Fase 5: a migration `0039_autoridade_de_pessoas.sql`
+(Task 2, commit `f0be82c..f5c85d0`, e Task 3, commit `f5c85d0..938707e`) leva
+`definir_cargo_do_membro`/`definir_ativo_do_membro`/`remover_membro_do_espaco`
+para aceitar dono **ou** `gerir_pessoas` dentro do limite de outorga
+(`rank_escopo`/`pode_outorgar_cargo`), a mesma regra que já valia em
+`criar-funcionario`. Aplicada em produção em 25/08 (Task 4, autorização
+explícita do dono), UI recortada por `podeOutorgar` na Task 5 (commits
+`938707e..2449d3a..459c93f`).
+
+**15. A gestão de membros da empresa mora numa tela do app PESSOAL.**
+Resolvida pela Fase 5, Task 5 (commits `938707e..2449d3a..459c93f`): o
+Remover passou a usar a RPC `remover_membro_do_espaco` (0039, Task 3) recortada
+por permissão de outorga, dentro da Hierarquia — não mais uma tela do lado
+Pessoal. A decisão separada — se o admin ganha "encerrar conta" com semântica
+de soft delete vs. cascade real — **não foi endereçada nesta fase**, fica para
+quando o dono priorizar (dívida 1 segue aberta, sem mudança).
+
+**17. `aportes` fora do recorte por setor.** Resolvida pela Fase 5, Task 11
+(migration `0040_recorte_por_setor.sql` Blocos A/B, commit `a56394a`):
+`aportes` herda a visibilidade da `metas` via `exists`, decisão de modelo
+fechada pelo dono — aporte segue o recorte da meta que ele alimenta. Aplicada
+em produção em 25/08 (Task 13, autorização explícita do dono).
+
+**18. `metas.setor_id` nulo chamado "meta da empresa inteira" no cabeçalho da
+0038, mas sem visibilidade ampla.** Resolvida pela Fase 5, Task 11 (mesmo
+commit `a56394a`): o comentário no catálogo foi corrigido para não afirmar
+"empresa inteira" — meta com `setor_id` nulo segue vista só por dono e escopo
+`tudo`, agora documentado sem enganar.
+
+**22. Categorias por setor.** Resolvida pela Fase 5: migration
+`0040_recorte_por_setor.sql` Bloco C (Task 12, commit `d233de6`) — `categorias`
+ganhou `setor_id` (FK composta), 4 policies novas (básicas de setor nulo
+abertas na leitura, escrita só do dono/`gerir_pessoas` do próprio setor,
+decisão f). UI de gestão entregue na Task 14 (commit `85d0e28`) —
+`CategoriasBasicas`/criação recortada por setor dentro do fluxo existente.
+Aplicada em produção em 25/08 (Task 13).
+
+**24. Edição inline não chegava em Pendências.** Resolvida pela Fase 5,
+Task 7 (commit `c832a8e..638bf12`): `PainelPorFaixas` organiza Pendências em
+faixas de aging (`lib/aging.ts`) e a `ListaDeLancamentos` compartilhada ganhou
+a prop `edicaoInline` também na tela de Pendências — dar baixa sem trocar de
+aba.
+
+**26. Clipe/drawer de anexo de NF continuavam desligados no código.**
+Resolvida pela Fase 5, Task 1 (commits `5b355be..f0be82c`): o clipe em
+`ListaDeLancamentos.tsx` e o drawer em `DrawerDetalhes.tsx` passaram a chamar
+`subirNota`/`removerNota` de verdade, usando `lib/services/anexos.ts` — o
+aviso "em breve" hardcoded saiu. Um achado da própria task (não regressão)
+ficou registrado no ledger: `LancamentosPage.tsx` ainda passava
+`aoAnexar`/`aoRemoverAnexo` no-op num resquício do degradado da Fase 4;
+corrigido antes do commit final, mesma task.
 
 ## Abertas — seguem valendo, sem mudança de natureza
 
@@ -500,31 +629,6 @@ sempre; ficam fora do escopo da Fase 4.
     mesmo bug do A1 (a Fase 4 Onda 0 conserta só o `tipo_conta`). Enquanto não
     for consertado, rodar `npx deno check supabase/functions/criar-funcionario/index.ts`
     à mão antes de todo deploy da function — inclusive o da Onda 0.
-14. **O gerente CRIA com cargo, mas não TROCA cargo — assimetria de
-    autoridade.** `criar-funcionario` aceita dono **ou** não-dono com
-    `gerir_pessoas`; `definir_cargo_do_membro` (0035) exige **dono**.
-    Estimativa medida em 22/08 para fechar: 2h–3h30 (reimplementar a regra de
-    outorga em plpgsql + testes nos dois sentidos + UI recortada). Candidato
-    a Fase 5.
-15. **A gestão de membros da empresa mora numa tela do app PESSOAL**, com um
-    remover irreversível que a Hierarquia deliberadamente não oferece.
-    **Decidido pelo dono: "o correto é resolvermos colocando no local
-    certo"** — mover a gestão de membros para a Hierarquia, sob permissão.
-    Falta implementar; e, separado, decidir se o admin ganha "encerrar conta"
-    e com que semântica (soft delete vs. cascade real — dívida 1). Candidato
-    a Fase 5.
-17. **`aportes` fora do recorte por setor.** `aportes` referencia `metas` mas
-    as policies dela seguem na forma antiga (`0024`): um funcionário de
-    escopo `proprios` não vê a meta Comercial, mas lê, insere, edita e apaga
-    todo aporte dela. Pergunta de modelo em aberto — *aporte herda o recorte
-    da meta, ou é registro de caixa que todo mundo do espaço vê?* Sem mais o
-    veículo da D13; vira conversa de produto quando o dono priorizar. Custo
-    estimado se recortar: migration espelhando a 0038, ~3h–4h com revisão.
-18. **`metas.setor_id` nulo é chamado "meta da empresa inteira" no cabeçalho
-    da 0038, mas não tem visibilidade ampla** — só dono e escopo `tudo` veem;
-    consistente com a 0037 (mesmo comportamento no orçamento), mas o
-    comentário engana. Mesma pergunta de modelo da dívida 17, mesmo destino:
-    não reescrever o cabeçalho até o dono decidir.
 
 ## Recategorizadas — a virada de frame muda a natureza
 
@@ -549,29 +653,12 @@ sempre; ficam fora do escopo da Fase 4.
 23. **Campo de observação no lançamento não entra nesta fase** — exigiria
     coluna nova (migration), fora do escopo §9 do spec da Fase 4. Fica
     registrado como ausência deliberada no drawer de detalhes.
-24. **Edição inline não chega em Pendências nesta fase** — só em Lançamentos
-    (Task 3). `ListaDeLancamentos` é compartilhada entre as duas telas;
-    Pendências fica sem a prop `edicaoInline` até uma fase futura.
 25. **Funcionários provisionados ANTES do fix do A1 nasceram `'pessoal'`** —
     mesmo defeito do A1, sem o fix. Universo hoje: **zero em produção**; o
     único caso real foi o funcionário QA, corrigido à mão no mesmo dia da
     auditoria.
-26. **Clipe/drawer de anexo de NF continuam desligados no código, mesmo com o
-    bucket e as policies do Storage já em produção (25/08).** O gate era só
-    infra; religar é código: `ListaDeLancamentos.tsx` tem o clipe **sempre**
-    `disabled` (não atrás de uma flag) e `DrawerDetalhes.tsx` nunca chama
-    `aoAnexar`/`aoRemoverAnexo` — trocar os dois blocos "em breve" pelo
-    `<input type="file">` real, usando `lib/services/anexos.ts` (já pronto).
-    Candidato a próxima sessão de código nesta trilha.
 
-## Dívida 22 — categorias por setor, e as condicionais irmãs
-
-22. **Categorias por setor.** Fora de escopo da fase 3
-    (`docs/superpowers/specs/2026-08-24-empresa3-identidade-e-completude-design.md`
-    §7) e da fase 4 (spec da fase 4, §9). Palavras do dono em 24/08:
-    categorias presas ao setor, básicas pré-criadas, admin master
-    cria/edita/remove; nem todo setor tem o mesmo gasto. Exige migration +
-    RLS + UI de gestão. Candidato a Fase 5.
+## Dívida 22 (resolvida acima) — as condicionais irmãs seguem em aberto
 
     **Condicionais irmãs, registradas no mesmo §7 da fase 3:**
 
@@ -581,9 +668,11 @@ sempre; ficam fora do escopo da Fase 4.
     - Opções de conta no menu do avatar. Condicional.
     - 2FA — **não fazer, recusa explícita do dono (24/08)**. Não é dívida a
       cobrar depois.
-    - Análises da empresa, Carteira/Contas múltiplas, bottom nav mobile
-      glass, busca server-side e export CSV — seguem registradas em
-      `LEITURA-COMPLETUDE-2408.md`, fora de qualquer fase planejada.
+    - **Análises da empresa** — entregue na Fase 5 (Tasks 15–16, aba nova,
+      ver PARTE 2). **Contas** — entregue na Fase 5 (Task 8, aba nova).
+      Carteira múltipla, bottom nav mobile glass, busca server-side e export
+      CSV seguem registradas em `LEITURA-COMPLETUDE-2408.md`, fora de
+      qualquer fase planejada.
 
 ---
 
@@ -591,19 +680,22 @@ sempre; ficam fora do escopo da Fase 4.
 
 1. ✅ **SQL do bucket `notas` + policies de Storage** — aplicado em 25/08,
    autorizado pelo dono na conversa. Confirmado por releitura do catálogo.
-   Não é mais pendente. **Segue pendente, sim, religar o clipe/drawer no
-   código** (trabalho de UI, não de infra — ver PARTE 3 item 2 e a dívida
-   nova na PARTE 6).
+   Não é mais pendente. ✅ **Religar o clipe/drawer no código** — feito na
+   Fase 5, Task 1 (dívida 26, resolvida, ver PARTE 6).
 2. ✅ **Migrations 0037/0038** — já estavam aplicadas em produção (achado em
-   25/08, ver PARTE 3 item 3). O que restava — levar os arquivos para
-   `master` no merge — feito em 25/08.
+   25/08, ver PARTE 3 item 4). O que restava — levar os arquivos para
+   `master` no merge — feito em 25/08. ✅ **Migrations 0039/0040** (Fase 5) —
+   ambas aplicadas em produção em 25/08, autorizadas explicitamente pelo dono
+   na conversa (Tasks 4 e 13), confirmadas por releitura do catálogo.
 3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
+   Ainda não feito.
 4. **`supabase/schema.sql` desatualizado — continua "arma carregada".** O
    cabeçalho manda colar o arquivo inteiro no SQL Editor; fazer isso hoje
-   recriaria policies antigas em cima das da 0037/0038 (apagando em silêncio
-   o recorte por escopo) e re-dispararia o `grant … on all tables` que evapora
-   a proteção de coluna do CPF (0021). Não rodar sem atualizar o arquivo
-   antes.
+   recriaria policies antigas em cima das da 0037/0038/0039/0040 (apagando em
+   silêncio o recorte por escopo e por setor) e re-dispararia o
+   `grant … on all tables` que evapora a proteção de coluna do CPF (0021).
+   Não rodar sem atualizar o arquivo antes. Nenhuma migration desta fase
+   atualizou este arquivo — a lacuna cresceu, não encolheu.
 5. **1 conta `trabalho` órfã em produção** — conta de empresa sem empresa
    nenhuma. Se foi teste abandonado, o dono decide se apaga (cascade para 7
    tabelas — dívida 1).

@@ -14,7 +14,7 @@
 
 ## Por que isto importa para as abas
 
-As 7 abas do `AppShellEmpresa` não foram inventadas: cada uma atende
+As 9 abas do `AppShellEmpresa` não foram inventadas: cada uma atende
 microprocessos nomeados neste mapa. Ao construir uma aba, **leia os
 microprocessos dela primeiro** — eles dão o vocabulário que o cliente já usa, os
 estados que ele espera e a "saída principal" que a tela precisa entregar.
@@ -29,7 +29,8 @@ estados que ele espera e a "saída principal" que a tela precisa entregar.
 | **Lançamentos** | 7 | `13.1` lançamentos contábeis | Escrituração |
 | **Orçamento por centro de custo** | 8–9 | **`2.1` orçamento por centro** · `2.2` rateio de custos fixos · `15.2` aprovação orçamentária | Orçado por centro |
 | **Metas** | 10–11 | `1.2` definição de metas e budget | Metas e budget |
-| **Análises** | 12 | `2.6` análise orçado x realizado · `2.4` rentabilidade por contrato | Orçado x realizado |
+| **Contas** ✅ | fase 5, Task 8 | `12.4` conciliação bancária · `12.5` fluxo de caixa | Onde o dinheiro está |
+| **Análises** ✅ | fase 5, Tasks 15–16 | `2.5` forecast e previsibilidade · `2.6` análise orçado x realizado · `2.4` rentabilidade por contrato (proxy declarado) | Tendência na janela de 3/6/12 meses |
 | **Hierarquia** ✅ | fase 2B, publicada | `14.2` cadastro e cargo · `3.1` **matriz de alçadas** · `3.5` controle de acessos · `14.6` avaliação e desligamento | Alçadas e conformidade |
 | **Consultor** | — (Edge Function no ar) | `1.5` análise de resultado mensal · `2.5` forecast | Leitura do resultado |
 
