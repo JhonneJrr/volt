@@ -372,6 +372,56 @@ fora):
 de regressão real (a suíte commitada) já cobre os caminhos citados acima,
 inclusive o gerente delegado.
 
+### Revisão final whole-branch (Opus) + fix wave — fechada em 26/08
+
+Achou **1 Critical**: as policies de `cargos` (0045) gateavam por
+verbo+nível+subconjunto de permissões, mas **nunca por escopo**. Um
+gerente delegado com escopo estreito (ex.: `proprios`) e `gerir_cargos`
+conseguia editar um cargo subordinado e alargar o escopo DELE até `tudo`
+— quem ocupasse aquele cargo passava a ver toda transação da empresa,
+visibilidade que o próprio gerente nunca teve. Vaza dado, não é só
+inconsistência administrativa. Gap do spec (a suposição só cobria o eixo
+de permissões), não desvio do implementador.
+
+Mais **3 Important**: "Novo cargo" não mandava `nivel`/`permissões`
+explícitos — com o backfill conservador (todo cargo em nível 5) e o
+default de permissões da 0030, **todo** gerente delegado tinha a criação
+recusada 100% das vezes; o filtro de leitura da lista (`cargoNaoMaiorQue`)
+e o espelho de escrita (`possoMexerEm`) usavam eixos diferentes, podendo
+esconder da lista um cargo que o servidor deixaria editar; apagar cargo só
+invalidava o cache de cargos, deixando a aba Pessoas com o cargo morto na
+tela.
+
+**Fix, numa única rodada** (commit `cac36c3`): nova migration
+`0047_escopo_na_hierarquia_de_cargos.sql` com o predicado
+`meu_escopo_de_cargo` (revoke de `public`/`anon` ANTES do grant — aprendeu
+a lição da 0046, com teste dedicado provando isso) e a quarta perna
+`rank_escopo(escopo) <= rank_escopo(meu)` nas três policies de escrita,
+não-estrita de propósito (empatar em visibilidade não concede nada, só o
+eixo `nível` é estrito); espelho de UI em `EditorDeCargo`
+(`escoposPermitidos`, mesmo padrão de `permissoesPermitidas` da Task 7);
+`possoMexerEm` volta a reusar `cargoNaoMaiorQue` por dentro, restaurando a
+implicação "editável ⇒ visível"; criação por delegado passa a mandar
+`nivel`/`permissões` explícitos; `useApagarCargo` passa a invalidar as
+três chaves de cache (cargos + vínculos + membros). 9 testes novos no
+PGlite + 3 na suíte visual.
+
+**Re-revisão escopada (Opus)** confirmou os 4 achados como ADDRESSED, com
+verificação independente da direção de `rank_escopo` (contra a 0039, não
+só aceitando a justificativa) e conferindo o fio de `escoposPermitidos`
+ponta a ponta até o `disabled` do input real. Zero breakage novo
+Critical/Important — 3 Minor cosméticos deferidos (título de teste que
+superestima o que prova; uma das duas chaves de cache invalidadas sem
+teste dedicado; referência de linha errada num comentário).
+
+**Migration `0047`** — aplicada em produção em 26/08, autorização
+explícita do dono na conversa, ensaio a seco 12/12 instruções, confirmada
+por releitura do catálogo (3 policies citando `meu_escopo_de_cargo`,
+grants corretos). Rollback em `supabase/migrations/rollback/0047_down.sql`.
+
+**Números finais pós-fix-wave-e-0047:** `unit` **690 passed** ·
+`visual` **217 passed · 2 skipped · 0 failed**.
+
 **O que ficou aberto, por natureza, registrado como dívida sem prazo (ver
 PARTE 7):** arrastar cargos pra reordenar com renumeração automática em
 cascata (Discord de verdade — digitar o número resolve o essencial por
@@ -474,7 +524,7 @@ assistente (`project-volt-empresa-conta-teste`), **nunca neste arquivo**.
 
 | | |
 |---|---|
-| Migrations | **0001 → 0046** aplicadas. 0037/0038 medidas em 25/08 direto no catálogo (colunas, FKs compostas, UNIQUE e as 8 policies de `orcamentos`/`metas` batem verbatim) — os arquivos nunca foram commitados em `master` até o merge da Fase 4; a aplicação em produção foi feita fora de banda, sem registro, provavelmente ainda na Fase Empresa 2B. **0039 aplicada em 25/08** (Fase Empresa 5, Task 4), autorização explícita do dono na conversa, ensaio a seco 27/27 instruções, confirmada por releitura do catálogo (5 funções, `search_path=''`, `security definer` correto, grants `authenticated`/não-`anon` corretos): `rank_escopo`, `pode_outorgar_cargo`, `definir_cargo_do_membro`/`definir_ativo_do_membro` (guarda ampliada de só-dono para dono OU `gerir_pessoas`, dentro do limite de outorga) e a nova `remover_membro_do_espaco`. Rollback em `supabase/migrations/rollback/0039_down.sql`, não destrói dado. **0040 aplicada em 25/08** (Fase Empresa 5, Task 13), autorização explícita do dono, ensaio a seco 25/25 instruções, confirmada por releitura do catálogo: `aportes` (4 policies) herda visibilidade de `metas` via `exists`; comentário de `metas.setor_id` corrigido no catálogo (sem mudança de comportamento); `categorias` ganhou `setor_id` (FK composta, 4 policies novas — básicas de setor nulo abertas na leitura, escrita só do dono). Medido antes/depois: 21 categorias em 3 espaços de empresa, todas intactas, todas `setor_id` nulo (sem backfill). Rollback em `supabase/migrations/rollback/0040_down.sql` — **este DESTRÓI dado** (apaga a atribuição de setor de toda categoria), diferente do da 0039. **0041 aplicada em 26/08** (revisão final da Fase 5, achado C1 — escalada de autoridade em `definir_cargo_do_membro`), autorização explícita do dono na conversa, ensaio a seco 7/7 instruções, confirmada por releitura do catálogo (as duas guardas novas presentes, comentário e grants corretos). Rollback em `supabase/migrations/rollback/0041_down.sql` (reabre o C1 de propósito, não destrói dado). **0042–0045 aplicadas em 26/08** (Fase Empresa 6), autorização ampla do dono na conversa, ensaio a seco (2+7+10+7 = 26 instruções), confirmadas por releitura do catálogo (enum com 9 valores, 4 policies em `cargos`/`categorias`, coluna `cargos.nivel` default 5, os dois predicados presentes): dois verbos novos no enum `permissao_cargo`; fix do I3 (categoria exige verbo); coluna `nivel` + `meu_nivel_de_cargo`/`verbos_do_meu_cargo`; policies de `cargos` com a conjunção verbo+nível+subconjunto. **0046 aplicada no mesmo fecho** — achado da controladora durante a aplicação: a 0044 não revogava `EXECUTE` de `public`/`anon` nos dois predicados novos (diferente do padrão do repo); corrigida na hora, confirmada por releitura (só `authenticated` com `EXECUTE`). Rollbacks em `supabase/migrations/rollback/004{2,3,4,5,6}_down.sql` — o da 0042 é honesto sobre não conseguir desfazer (`alter type ... drop value` não existe no Postgres). |
+| Migrations | **0001 → 0047** aplicadas. 0037/0038 medidas em 25/08 direto no catálogo (colunas, FKs compostas, UNIQUE e as 8 policies de `orcamentos`/`metas` batem verbatim) — os arquivos nunca foram commitados em `master` até o merge da Fase 4; a aplicação em produção foi feita fora de banda, sem registro, provavelmente ainda na Fase Empresa 2B. **0039 aplicada em 25/08** (Fase Empresa 5, Task 4), autorização explícita do dono na conversa, ensaio a seco 27/27 instruções, confirmada por releitura do catálogo (5 funções, `search_path=''`, `security definer` correto, grants `authenticated`/não-`anon` corretos): `rank_escopo`, `pode_outorgar_cargo`, `definir_cargo_do_membro`/`definir_ativo_do_membro` (guarda ampliada de só-dono para dono OU `gerir_pessoas`, dentro do limite de outorga) e a nova `remover_membro_do_espaco`. Rollback em `supabase/migrations/rollback/0039_down.sql`, não destrói dado. **0040 aplicada em 25/08** (Fase Empresa 5, Task 13), autorização explícita do dono, ensaio a seco 25/25 instruções, confirmada por releitura do catálogo: `aportes` (4 policies) herda visibilidade de `metas` via `exists`; comentário de `metas.setor_id` corrigido no catálogo (sem mudança de comportamento); `categorias` ganhou `setor_id` (FK composta, 4 policies novas — básicas de setor nulo abertas na leitura, escrita só do dono). Medido antes/depois: 21 categorias em 3 espaços de empresa, todas intactas, todas `setor_id` nulo (sem backfill). Rollback em `supabase/migrations/rollback/0040_down.sql` — **este DESTRÓI dado** (apaga a atribuição de setor de toda categoria), diferente do da 0039. **0041 aplicada em 26/08** (revisão final da Fase 5, achado C1 — escalada de autoridade em `definir_cargo_do_membro`), autorização explícita do dono na conversa, ensaio a seco 7/7 instruções, confirmada por releitura do catálogo (as duas guardas novas presentes, comentário e grants corretos). Rollback em `supabase/migrations/rollback/0041_down.sql` (reabre o C1 de propósito, não destrói dado). **0042–0045 aplicadas em 26/08** (Fase Empresa 6), autorização ampla do dono na conversa, ensaio a seco (2+7+10+7 = 26 instruções), confirmadas por releitura do catálogo (enum com 9 valores, 4 policies em `cargos`/`categorias`, coluna `cargos.nivel` default 5, os dois predicados presentes): dois verbos novos no enum `permissao_cargo`; fix do I3 (categoria exige verbo); coluna `nivel` + `meu_nivel_de_cargo`/`verbos_do_meu_cargo`; policies de `cargos` com a conjunção verbo+nível+subconjunto. **0046 aplicada no mesmo fecho** — achado da controladora durante a aplicação: a 0044 não revogava `EXECUTE` de `public`/`anon` nos dois predicados novos (diferente do padrão do repo); corrigida na hora, confirmada por releitura (só `authenticated` com `EXECUTE`). Rollbacks em `supabase/migrations/rollback/004{2,3,4,5,6}_down.sql` — o da 0042 é honesto sobre não conseguir desfazer (`alter type ... drop value` não existe no Postgres). **0047 aplicada em 26/08** (revisão final whole-branch da Fase 6, achado C1 — um gerente delegado conseguia ampliar o escopo/visibilidade de um cargo subordinado além do próprio, vazando dado), autorização explícita do dono na conversa, ensaio a seco 12/12 instruções, confirmada por releitura do catálogo (3 policies de `cargos` citando `meu_escopo_de_cargo`, grants corretos — só `authenticated`, aprendendo a lição da 0046). Rollback em `supabase/migrations/rollback/0047_down.sql`. |
 | Storage | Bucket `notas` + as 3 policies (`notas_insert/select/delete`) **aplicados em produção em 25/08** — gate da Fase 4 Onda A fechado |
 | Edge Functions | 6 ACTIVE, `verify_jwt: true` |
 | Domínios | `gastoss-pi.vercel.app` (pessoal) · `volt-empresa.vercel.app` (empresa) |
@@ -517,12 +567,16 @@ a tarefa (Task 8, esta) — números e achados na seção da fase acima. Ledger
 completo em `.superpowers/sdd/2026-08-26-empresa6-hierarquia-de-cargos/progress.md`.
 
 Nasceu na mesma branch de trabalho da Fase 5, DEPOIS do merge dela em
-`master` — ou seja, este branch está de novo à frente de `origin/master`
-pelos commits desta fase (mais o `0046` achado na aplicação). **Ainda não
-mesclada** — mesma convenção da Fase 5: `master` é auto-deploy pela Vercel,
-a decisão de merge é do dono. Autorização do dono para a IMPLEMENTAÇÃO e a
-APLICAÇÃO das migrations já foi dada de forma ampla na conversa; o merge em
-si segue como decisão separada, dele, quando ele revisar.
+`master`. Revisão final whole-branch (Opus) achou 1 Critical (escopo
+ausente na 0045 — ver seção da fase acima) + 3 Important, todos corrigidos
+numa única fix wave e confirmados por re-revisão escopada.
+
+**MESCLADA em 26/08** — o dono autorizou explicitamente na conversa,
+respondendo às duas perguntas separadas: aplicar a migration `0047` em
+produção (autorizado, ver seção acima) e mesclar o branch em `master`
+(autorizado). Merge por fast-forward (branch já continha `master` como
+ancestral direto) e `push` para `origin/master` — deploy automático pela
+Vercel.
 
 ## 2. Fase Empresa 4 — De demo a produto — FECHADA em 25/08
 
