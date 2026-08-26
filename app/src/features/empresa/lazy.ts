@@ -85,3 +85,13 @@ export const LancamentosPage = lazy(() =>
 export const ContasPage = lazy(() =>
   import('./pages/ContasPage').then((m) => ({ default: m.ContasPage })),
 );
+
+/**
+ * `AnalisesEmpresaPage` (Task 16) — serve `empresaAnalises`. Aba nova: a
+ * única tela de empresa que mostra uma JANELA (3/6/12 meses) em vez do mês
+ * ativo. Mesmo raciocínio de code-splitting das páginas acima: fora do
+ * barril estático, `lazy()` próprio.
+ */
+export const AnalisesEmpresaPage = lazy(() =>
+  import('./pages/AnalisesEmpresaPage').then((m) => ({ default: m.AnalisesEmpresaPage })),
+);

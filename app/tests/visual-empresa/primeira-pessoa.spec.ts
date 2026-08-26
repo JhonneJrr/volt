@@ -194,8 +194,8 @@ async function prepararEmpresa(page: Page, metadados: Record<string, unknown>): 
   // "Contas") para quem pode `gerir_pessoas` — a conta desta suíte é o admin
   // que ACABOU de criar a própria empresa, ou seja, é DONO dela (o ramo que
   // curto-circuita a RPC). Sem este mock, o catch-all `[]` do `beforeEach`
-  // faria a RPC dizer "não pode", e a nav cairia para 7 itens — quebrando as
-  // âncoras `toHaveCount(8)` abaixo por um motivo que esta suíte não está
+  // faria a RPC dizer "não pode", e a nav cairia para 8 itens — quebrando as
+  // âncoras `toHaveCount(9)` abaixo por um motivo que esta suíte não está
   // testando.
   await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
   await injetarSessaoFake(page, UID, metadados);
@@ -232,7 +232,7 @@ test('a marca abre a camada UMA vez: fechar apaga a marca, e a próxima visita n
   await page.goto('/empresa');
 
   // A camada está por cima de um app que FUNCIONA — não sobre um estado de erro.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
   await expect(page.locator(RAIZ)).toBeVisible();
   await expect(page.locator(RAIZ)).toContainText('Torres Consultoria');
 
@@ -249,7 +249,7 @@ test('a marca abre a camada UMA vez: fechar apaga a marca, e a próxima visita n
 
   // E a próxima visita de verdade, não só o `localStorage`.
   await page.reload();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
   await expect(page.locator(RAIZ), 'a camada voltou na segunda visita').toHaveCount(0);
 });
 
@@ -261,7 +261,7 @@ test('sem marca nenhuma a camada não aparece — o caso de TODA visita que não
 
   await page.goto('/empresa');
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
   // Par positivo do MESMO seletor: o teste acima, onde ele acha a camada.
   await expect(page.locator(RAIZ)).toHaveCount(0);
 });

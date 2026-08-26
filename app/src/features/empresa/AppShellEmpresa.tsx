@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
-  Building2, CloudOff, Hourglass, Landmark, MessageSquare, PieChart, Receipt, Scale, Users,
+  Building2, CloudOff, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
@@ -33,8 +33,8 @@ import type { ButtonSize, ButtonVariant } from '../../components/ui';
  * neste projeto) a lateral vira faixa horizontal rolável: o celular continua
  * servindo para lançar, que é onde o Volt ganha dos concorrentes.
  *
- * 8 itens desde a Task 8 (Contas) — eram 7 desde a Task 4 (antes disso 9,
- * Task 14 havia somado Orçamento).
+ * 9 itens desde a Task 16 (Análises) — eram 8 desde a Task 8 (Contas), 7
+ * desde a Task 4 (antes disso 9, Task 14 havia somado Orçamento).
  * "A pagar", "A receber" e "Conferência" eram o MESMO componente
  * (`TitulosPage`, parametrizado por `tipo`) mais uma quase-cópia
  * (`ConferenciaPage`): a Task 3 fundiu as três em `PendenciasPage`, com
@@ -61,6 +61,7 @@ function itensParaNav(podeGerirPessoas: boolean) {
     { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass },
     { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark },
     { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
+    { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart },
     { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale },
     { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
   ];

@@ -18,6 +18,7 @@ import { useEspacosOndeGerencio, useModo } from '../lib/hooks';
 // estático de cada feature reexportaria o chunk inteiro por engano.
 import { InvestirPage } from '../features/investir/lazy';
 import {
+  AnalisesEmpresaPage,
   ContasPage,
   DrePage,
   HierarquiaPage,
@@ -475,6 +476,28 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <OrcamentoPage /> }],
   },
+  // Preview de DEV: a aba Análises (Task 16), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `AnalisesEmpresaPage` chama
+  // `useAnalisesEmpresa` (que compõe `useTransacoes`/`useOrcamentos`/
+  // `useSetores`/`useCategorias`) de verdade, então sem um ESPAÇO ATIVO aqui
+  // ela ficaria com `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaAnalises,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <AnalisesEmpresaPage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -538,6 +561,9 @@ export const router = createBrowserRouter([
           // Contas (Task 8) — a lista de contas da empresa, com saldo derivado.
           { path: paths.empresaContas, element: <ContasPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
+          // Análises (Task 16) — janela de tendência (3/6/12 meses), entre
+          // DRE e Orçamento (apurar → analisar → planejar na navegação).
+          { path: paths.empresaAnalises, element: <AnalisesEmpresaPage /> },
           { path: paths.empresaOrcamento, element: <OrcamentoPage /> },
           // Consultor (Task 18): a MESMA `ConsultorPage` do app pessoal — nenhuma
           // tela nova. Ela já é ciente de espaço (`useConsultor` chama

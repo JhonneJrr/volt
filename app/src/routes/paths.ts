@@ -99,6 +99,13 @@ export const paths = {
   empresaContas: '/empresa/contas',
   empresaDre: '/empresa/dre',
   /**
+   * Análises (Task 16, microprocessos `2.4`–`2.6`) — a ÚNICA tela do Volt
+   * Empresa que não é fotografia do mês ativo: mostra uma janela (3/6/12
+   * meses) de tendência. Entre DRE e Orçamento na navegação (apurar →
+   * analisar → planejar).
+   */
+  empresaAnalises: '/empresa/analises',
+  /**
    * Orçamento por centro de custo (microprocesso `2.6`, ver
    * `docs/MAPA-DE-PROCESSOS.md`) — aba própria desde a Task 14. Reverte o
    * Ruling 12 (o controlador havia posto o comparativo dentro de
@@ -126,6 +133,8 @@ export const paths = {
   previewEmpresaDre: '/__preview/empresa-dre',
   /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */
   previewEmpresaOrcamento: '/__preview/empresa-orcamento',
+  /** Preview de DEV da aba Análises (Volt Empresa, Task 16), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaAnalises: '/__preview/empresa-analises',
   /** Preview de DEV da aba Lançamentos (Volt Empresa, Task 7), sem sessão. Igual às outras `__preview`. */
   previewEmpresaLancamentos: '/__preview/empresa-lancamentos',
   /**
