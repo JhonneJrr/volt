@@ -216,6 +216,68 @@ no visual; dívida 19 segue parcialmente aberta — os três caminhos de criaç�
 do lado Pessoal continuam fixando `efetivada: true`, fora do recorte da fase.
 Nenhuma outra dívida nova foi descoberta durante a fase.
 
+### Revisão final whole-branch (Opus, `5b355be..3bd9694`) + fix wave — fechada em 26/08
+
+Achou **2 Critical**: **C1** — `definir_cargo_do_membro` (0039, Bloco B, já em
+produção) não tinha a guarda de outorga sobre o **vínculo atual do alvo** que
+suas irmãs no mesmo arquivo (`definir_ativo_do_membro`, `remover_membro_do_espaco`)
+já tinham — um gerente com `gerir_pessoas`+escopo setor podia realocar
+QUALQUER membro não-dono de outro setor para o próprio, e depois desligá-lo ou
+removê-lo (escalada de autoridade real, já em produção). **C2** — apagar uma
+conta faz CASCADE em transações, mas `ConfirmDialog` dizia que elas sobreviviam
+(mentira medida contra o schema). Mais **6 Important** (I1–I6): erro silencioso
+em editar/apagar categoria; escrita de categoria de setor sem checar escopo na
+UI (RLS recusa, mas a falha era invisível por causa do I1); a policy de
+escrita de categoria (0040) não tem verbo — qualquer membro com escopo=setor
+escreve/apaga categoria do próprio setor, não só "gerente" como o spec pedia
+(desvio silencioso do plano vs. spec); anexo de NF não invalidava o cache de
+transações; docblocks obsoletos (`anexos.ts`, cabeçalho da 0039) ainda diziam
+"gate pendente"/"não aplicada"; `dataLocal`/`paraData` duplicado em 4 lugares.
+
+**Fix wave** (7 commits, `3bd9694..07ddb79`): endereçou os 8 achados. C1 —
+nova migration `0041_fecha_lacuna_outorga_cargo.sql` (0039 já em produção, não
+se edita), acrescentando a mesma guarda de Blocos C/D ao Bloco B, com teste
+negativo simétrico. C2 — `ContasPage.tsx` passou a reusar `ExcluirDialog` (já
+usado no Pessoal, com Arquivar e aviso vermelho medido). I1/I2 — try/catch +
+checagem de escopo em `CategoriasDoSetor.tsx`. **I3 — decisão de produto/
+segurança, não um bug de código: NÃO mudei o comportamento da policy** (0040
+já em produção) — só documentei a questão em aberto num comentário na própria
+migration (`0040:189-207`), pendente da decisão do dono (ver PARTE 7). I4 —
+`ListaDeLancamentos.tsx`/`LancamentosPage.tsx` invalidam o cache de transações
+e dão feedback visual ao anexar NF. I5 — docblocks corrigidos. I6 — `paraData`
+unificado em `lib/format.ts`, as 3 cópias antigas removidas.
+
+**Re-revisão escopada** (Opus, `3bd9694..07ddb79`) confirmou os 8 achados como
+ADDRESSED, sem breakage Critical novo — mas achou **1 Important novo**,
+introduzido pela própria correção do I1: o alerta de erro de
+`CategoriasDoSetor.tsx` ficava atrás do modal ainda aberto (backdrop opaco),
+visível só para leitor de tela. Fix pontual (commit `777a8b5`): fecha o
+dialogo antes do `await mutateAsync` (mesmo padrão de `PessoasPage.tsx`), teste
+reforçado com `getByRole('dialog').toHaveCount(0)`. Revisão: aprovado, 0
+Critical, 0 Important.
+
+**Migration `0041_fecha_lacuna_outorga_cargo.sql`** — aplicada em produção em
+26/08, autorização explícita do dono na conversa ("aplica todas as revisões e
+fix... coloca tudo em produção"), ensaio a seco 7/7 instruções (splitter
+corrigido no processo: uma versão ingênua quebrava no meio de comentários com
+`;` na prosa em PT — mesma família do incidente da 0019, pego antes de
+executar), confirmada por releitura do catálogo (as duas guardas novas
+presentes na `pg_get_functiondef`, comentário e grants corretos,
+`anon`/`public` sem `EXECUTE`). Rollback em
+`supabase/migrations/rollback/0041_down.sql` (reabre o C1 de propósito, não
+destrói dado).
+
+**Números finais pós-fix-wave-e-fix-do-modal:** `lint` 0 erro/0 `jsx-a11y` ·
+`build` limpo · `unit` **662 passed** · `visual-empresa` **160 passed** ·
+`visual` (`--workers=1`, isolado) **209 passed · 2 skipped · 1 flake** (não
+relacionado ao diff, `layout-responsivo.spec.ts` Carteira 320px, reconfirmado
+passando em isolamento).
+
+**Branch mesclada em `master` e enviada (`push`) para `origin/master` em
+26/08** — fast-forward limpo (confirmado `merge-base --is-ancestor
+origin/master HEAD` antes do push), autorização explícita do dono na conversa
+antes de dormir. Deploy automático pela Vercel.
+
 ## Fase Empresa 4 — de demo a produto, fechada em 24/08
 
 As 11 tasks do plano `.superpowers/sdd/2026-08-24-empresa4-de-demo-a-produto/`
@@ -309,7 +371,7 @@ assistente (`project-volt-empresa-conta-teste`), **nunca neste arquivo**.
 
 | | |
 |---|---|
-| Migrations | **0001 → 0040** aplicadas. 0037/0038 medidas em 25/08 direto no catálogo (colunas, FKs compostas, UNIQUE e as 8 policies de `orcamentos`/`metas` batem verbatim) — os arquivos nunca foram commitados em `master` até o merge da Fase 4; a aplicação em produção foi feita fora de banda, sem registro, provavelmente ainda na Fase Empresa 2B. **0039 aplicada em 25/08** (Fase Empresa 5, Task 4), autorização explícita do dono na conversa, ensaio a seco 27/27 instruções, confirmada por releitura do catálogo (5 funções, `search_path=''`, `security definer` correto, grants `authenticated`/não-`anon` corretos): `rank_escopo`, `pode_outorgar_cargo`, `definir_cargo_do_membro`/`definir_ativo_do_membro` (guarda ampliada de só-dono para dono OU `gerir_pessoas`, dentro do limite de outorga) e a nova `remover_membro_do_espaco`. Rollback em `supabase/migrations/rollback/0039_down.sql`, não destrói dado. **0040 aplicada em 25/08** (Fase Empresa 5, Task 13), autorização explícita do dono, ensaio a seco 25/25 instruções, confirmada por releitura do catálogo: `aportes` (4 policies) herda visibilidade de `metas` via `exists`; comentário de `metas.setor_id` corrigido no catálogo (sem mudança de comportamento); `categorias` ganhou `setor_id` (FK composta, 4 policies novas — básicas de setor nulo abertas na leitura, escrita só do dono). Medido antes/depois: 21 categorias em 3 espaços de empresa, todas intactas, todas `setor_id` nulo (sem backfill). Rollback em `supabase/migrations/rollback/0040_down.sql` — **este DESTRÓI dado** (apaga a atribuição de setor de toda categoria), diferente do da 0039. |
+| Migrations | **0001 → 0041** aplicadas. 0037/0038 medidas em 25/08 direto no catálogo (colunas, FKs compostas, UNIQUE e as 8 policies de `orcamentos`/`metas` batem verbatim) — os arquivos nunca foram commitados em `master` até o merge da Fase 4; a aplicação em produção foi feita fora de banda, sem registro, provavelmente ainda na Fase Empresa 2B. **0039 aplicada em 25/08** (Fase Empresa 5, Task 4), autorização explícita do dono na conversa, ensaio a seco 27/27 instruções, confirmada por releitura do catálogo (5 funções, `search_path=''`, `security definer` correto, grants `authenticated`/não-`anon` corretos): `rank_escopo`, `pode_outorgar_cargo`, `definir_cargo_do_membro`/`definir_ativo_do_membro` (guarda ampliada de só-dono para dono OU `gerir_pessoas`, dentro do limite de outorga) e a nova `remover_membro_do_espaco`. Rollback em `supabase/migrations/rollback/0039_down.sql`, não destrói dado. **0040 aplicada em 25/08** (Fase Empresa 5, Task 13), autorização explícita do dono, ensaio a seco 25/25 instruções, confirmada por releitura do catálogo: `aportes` (4 policies) herda visibilidade de `metas` via `exists`; comentário de `metas.setor_id` corrigido no catálogo (sem mudança de comportamento); `categorias` ganhou `setor_id` (FK composta, 4 policies novas — básicas de setor nulo abertas na leitura, escrita só do dono). Medido antes/depois: 21 categorias em 3 espaços de empresa, todas intactas, todas `setor_id` nulo (sem backfill). Rollback em `supabase/migrations/rollback/0040_down.sql` — **este DESTRÓI dado** (apaga a atribuição de setor de toda categoria), diferente do da 0039. **0041 aplicada em 26/08** (revisão final da Fase 5, achado C1 — escalada de autoridade em `definir_cargo_do_membro`), autorização explícita do dono na conversa, ensaio a seco 7/7 instruções, confirmada por releitura do catálogo (as duas guardas novas presentes, comentário e grants corretos). Rollback em `supabase/migrations/rollback/0041_down.sql` (reabre o C1 de propósito, não destrói dado). |
 | Storage | Bucket `notas` + as 3 policies (`notas_insert/select/delete`) **aplicados em produção em 25/08** — gate da Fase 4 Onda A fechado |
 | Edge Functions | 6 ACTIVE, `verify_jwt: true` |
 | Domínios | `gastoss-pi.vercel.app` (pessoal) · `volt-empresa.vercel.app` (empresa) |
@@ -334,9 +396,14 @@ série (Task 17, esta) — números e entregas em PARTE 2. Ledger completo em
 enquanto o workspace da fase existir; **não apagado neste fecho** (diferente
 da Fase 4), fica como registro até o dono decidir sobre o merge.
 
-**PAROU antes do merge, por instrução explícita do próprio plano (Task 17,
-Step 6): `master` é auto-deploy pela Vercel, a decisão de merge é do dono.**
-Commit local feito, sem push.
+**MESCLADA em 26/08** — o dono autorizou explicitamente na conversa, antes de
+dormir ("aplica todas as revisões e fix, depois pode fazer o merge e colocar
+tudo em produção"), cobrindo também a revisão final whole-branch (achados
+C1/C2/I1-I6), a fix wave, a re-revisão escopada, o fix do achado novo
+(erro atrás do modal) e a migration `0041`. Merge por fast-forward (branch já
+continha `master` como ancestral direto, sem conflito) e `push` para
+`origin/master` — deploy automático pela Vercel. Detalhe completo dos achados
+e do fix na seção da fase acima.
 
 ## 2. Fase Empresa 4 — De demo a produto — FECHADA em 25/08
 
@@ -689,6 +756,15 @@ corrigido antes do commit final, mesma task.
    na conversa (Tasks 4 e 13), confirmadas por releitura do catálogo.
 3. **Rotacionar o GitHub PAT e a senha do Postgres** — vazaram em 22/08.
    Ainda não feito.
+3b. **I3 da revisão final da Fase 5 — decisão de política, não bug:** a
+   policy de escrita de `categorias` (0040, em produção) deixa QUALQUER membro
+   com escopo=setor/tudo escrever/apagar categoria do próprio setor — o spec
+   §7 decisão f previa isso restrito a "gerente" (verbo `gerir_pessoas`), sem
+   essa perna na policy. Comportamento NÃO foi mudado (só documentado num
+   comentário em `0040:189-207`) até o dono decidir: (a) apertar a policy
+   para exigir o verbo, via migration nova (mesmo padrão da 0041 — 0040 já
+   está em produção, não se edita); ou (b) confirmar que "qualquer membro do
+   setor" era a intenção mesmo, e só corrigir o texto do spec.
 4. **`supabase/schema.sql` desatualizado — continua "arma carregada".** O
    cabeçalho manda colar o arquivo inteiro no SQL Editor; fazer isso hoje
    recriaria policies antigas em cima das da 0037/0038/0039/0040 (apagando em
