@@ -1,3 +1,4 @@
+import { paraData } from './format';
 import type { Transacao } from '../types';
 
 /**
@@ -17,21 +18,15 @@ export interface Faixa {
   total: number;
 }
 
-/**
- * Converte uma data só-data (`YYYY-MM-DD`) num `Date` LOCAL -- nunca
- * `new Date(string)`, que interpreta a string como meia-noite UTC e "volta"
- * um dia no fuso do Brasil (mesma armadilha documentada em
- * `lib/format.ts:paraData`, não exportada de lá).
- */
-function dataLocal(iso: string): Date {
-  const [ano, mes, dia] = iso.split('-').map(Number);
-  return new Date(ano ?? 1970, (mes ?? 1) - 1, dia ?? 1);
-}
-
-/** Dias entre hoje e `iso`: positivo = no futuro, negativo = já venceu. */
+/** Dias entre hoje e `iso`: positivo = no futuro, negativo = já venceu.
+ *
+ * `paraData` (`lib/format.ts`, exportada na I6 desta revisão) faz a mesma
+ * conversão LOCAL que a cópia `dataLocal` daqui fazia -- nunca `new
+ * Date(string)`, que interpreta a string como meia-noite UTC e "volta" um
+ * dia no fuso do Brasil. */
 export function diasAteVencer(iso: string, hojeISO: string): number {
-  const alvo = dataLocal(iso).getTime();
-  const hoje = dataLocal(hojeISO).getTime();
+  const alvo = paraData(iso).getTime();
+  const hoje = paraData(hojeISO).getTime();
   return Math.round((alvo - hoje) / 86_400_000);
 }
 

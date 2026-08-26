@@ -1,3 +1,4 @@
+import { paraData } from './format';
 import type { Transacao } from '../types';
 import type { Categoria } from '../types';
 import type { Setor } from './services/hierarquia';
@@ -16,16 +17,6 @@ export type Janela = 3 | 6 | 12;
 /** Centavos inteiros durante a soma; divide só na saída. Float diverge do numeric do Postgres. */
 function emCentavos(valor: number): number {
   return Math.round(valor * 100);
-}
-
-/**
- * Converte uma data só-data (`YYYY-MM-DD`) num `Date` LOCAL -- nunca
- * `new Date(string)`, que interpreta a string como meia-noite UTC e "volta"
- * um dia no fuso do Brasil (mesmo padrão de `lib/aging.ts:dataLocal`).
- */
-function dataLocal(iso: string): Date {
-  const [ano, mes, dia] = iso.split('-').map(Number);
-  return new Date(ano ?? 1970, (mes ?? 1) - 1, dia ?? 1);
 }
 
 /** Último dia do mês `ano`-`mes` (mês 1-indexado), como `YYYY-MM-DD`. */
@@ -49,7 +40,7 @@ export function periodoDaJanela(
   janela: Janela,
   hojeISO: string,
 ): { dataInicio: string; dataFim: string } {
-  const hoje = dataLocal(hojeISO);
+  const hoje = paraData(hojeISO);
   const anoFim = hoje.getFullYear();
   const mesFim = hoje.getMonth() + 1; // 1-indexado
 
@@ -67,7 +58,7 @@ export function periodoDaJanela(
 
 /** As chaves `YYYY-MM` da janela, em ordem cronológica (mais antigo primeiro). */
 function chavesDaJanela(janela: Janela, hojeISO: string): string[] {
-  const hoje = dataLocal(hojeISO);
+  const hoje = paraData(hojeISO);
   const anoFim = hoje.getFullYear();
   const mesFim = hoje.getMonth() + 1;
 

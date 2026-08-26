@@ -220,8 +220,18 @@ export function periodoDoMesCorrente(): { dataInicio: string; dataFim: string; r
  * Strings só-data (`YYYY-MM-DD` das transações ou `YYYY-MM` dos rótulos de mês)
  * são interpretadas no fuso LOCAL, não em UTC. Sem isto, `new Date("2026-07-10")`
  * vira meia-noite UTC e, no fuso do Brasil (UTC-3), a exibição "volta" um dia
- * (mostra 09/07); `new Date("2026-07")` volta para o mês anterior ("jun."). */
-function paraData(valor: Date | string | number): Date {
+ * (mostra 09/07); `new Date("2026-07")` volta para o mês anterior ("jun.").
+ *
+ * EXPORTADA (I6 da revisão final do branch, Fase Empresa 5): até então só
+ * este arquivo a via -- `lib/aging.ts`, `lib/analisesEmpresa.ts` e
+ * `AgendaVencimentos.tsx` mantinham cada um a PRÓPRIA cópia (`dataLocal`,
+ * corpo idêntico: `iso.split('-').map(Number)` + `new Date(ano, mes-1,
+ * dia)`), todas se referindo a esta função no comentário sem importar dela.
+ * Comportamento IDÊNTICO para os dois formatos que os três chamadores usam
+ * (`YYYY-MM-DD` e `YYYY-MM`) -- verificado antes de unificar: `paraData`
+ * também aceita `Date`/timestamp, que nenhum dos três precisava, mas isso não
+ * muda o resultado para quem só passa string de data. */
+export function paraData(valor: Date | string | number): Date {
   if (typeof valor === 'string') {
     const soData = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(valor);
     if (soData) {

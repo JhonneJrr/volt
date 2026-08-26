@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '../../../../components/ui';
 import { diasAteVencer, seloDeVencimento } from '../../../../lib/aging';
-import { formatBRL, hojeBrasilISO } from '../../../../lib/format';
+import { formatBRL, hojeBrasilISO, paraData } from '../../../../lib/format';
 import { paths } from '../../../../routes/paths';
 import type { Transacao } from '../../../../types';
 
@@ -10,17 +10,6 @@ export interface AgendaVencimentosProps {
   /** Pendentes das duas queries (a pagar + a receber), já mescladas e
    *  ordenadas por `data` crescente -- ver `PainelPage.tsx`. */
   titulos: Transacao[];
-}
-
-/**
- * Converte uma data só-data (`YYYY-MM-DD`) num `Date` LOCAL -- nunca
- * `new Date(string)`, que interpreta a string como meia-noite UTC e "volta"
- * um dia no fuso do Brasil (mesma armadilha documentada em
- * `lib/format.ts:paraData`, não exportada de lá).
- */
-function dataLocal(iso: string): Date {
-  const [ano, mes, dia] = iso.split('-').map(Number);
-  return new Date(ano ?? 1970, (mes ?? 1) - 1, dia ?? 1);
 }
 
 /**
@@ -55,7 +44,7 @@ export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
         const atrasado = dias < 0;
         const urgente = !atrasado && dias <= 5;
         const selo = seloDeVencimento(dias);
-        const quando = dataLocal(t.data)
+        const quando = paraData(t.data)
           .toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' })
           .replace('.', '');
 
