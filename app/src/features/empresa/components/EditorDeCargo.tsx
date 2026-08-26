@@ -20,6 +20,14 @@ export interface EditorDeCargoProps {
    *  de montar a matriz do zero. Também assíncrona, mesmo motivo de `aoSalvar`. */
   aoDuplicar: () => Promise<void>;
   duplicando: boolean;
+  /**
+   * Menor nível que ESTE usuário pode atribuir. 1 para o dono; `meuNivel + 1`
+   * para quem gere cargos por delegação — a policy `cargos_insert`/`_update`
+   * (0045) exige `nivel > meu_nivel`, e oferecer o que o RLS recusaria é o
+   * mesmo defeito de "+ Novo oferecido a quem o RLS recusa" que esta tela já
+   * evita no recorte de leitura.
+   */
+  nivelMinimo: number;
 }
 
 /**
@@ -130,10 +138,19 @@ function LinhaPermissao({
  * que já existe — omitir um campo em `atualizarCargo` significaria "não mexe
  * nele", que não é a intenção de quem preencheu o formulário inteiro.
  */
-export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicando }: EditorDeCargoProps) {
+export function EditorDeCargo({
+  cargo,
+  aoSalvar,
+  salvando,
+  aoDuplicar,
+  duplicando,
+  nivelMinimo,
+}: EditorDeCargoProps) {
   const idNome = useId();
+  const idNivel = useId();
   const [nome, setNome] = useState(cargo.nome);
   const [escopo, setEscopo] = useState<Escopo>(cargo.escopo);
+  const [nivel, setNivel] = useState(cargo.nivel);
   const [permissoes, setPermissoes] = useState<ReadonlySet<Permissao>>(() => new Set(cargo.permissoes));
   // Falha em silêncio é a assinatura desta fase (brief da Task 7) — achado
   // Importante 6 da revisão: `aoSalvar`/`aoDuplicar` eram disparadas com
@@ -163,7 +180,7 @@ export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicand
     setErro(null);
     setSalvo(false);
     try {
-      await aoSalvar({ nome, escopo, permissoes: PERMISSOES.filter((p) => permissoes.has(p)) });
+      await aoSalvar({ nome, escopo, nivel, permissoes: PERMISSOES.filter((p) => permissoes.has(p)) });
       setSalvo(true);
     } catch (e) {
       setErro(mensagemDoBanco(e));
@@ -184,7 +201,8 @@ export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicand
   const escopoMudou = escopo !== cargo.escopo;
   const permissoesMudaram =
     permissoes.size !== cargo.permissoes.length || cargo.permissoes.some((p) => !permissoes.has(p));
-  const hasMudanca = nomeMudou || escopoMudou || permissoesMudaram;
+  const nivelMudou = nivel !== cargo.nivel;
+  const hasMudanca = nomeMudou || escopoMudou || permissoesMudaram || nivelMudou;
 
   return (
     <div className="flex flex-col gap-5">
@@ -197,6 +215,20 @@ export function EditorDeCargo({ cargo, aoSalvar, salvando, aoDuplicar, duplicand
             onChange={(e) => {
               limparFeedback();
               setNome(e.target.value);
+            }}
+          />
+        </div>
+        <div className="w-32">
+          <Input
+            id={idNivel}
+            type="number"
+            min={nivelMinimo}
+            label="Grau"
+            hint="1 é o mais forte. Um cargo só mexe em graus maiores que o dele."
+            value={String(nivel)}
+            onChange={(e) => {
+              limparFeedback();
+              setNivel(Number(e.target.value));
             }}
           />
         </div>

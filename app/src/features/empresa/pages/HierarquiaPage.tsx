@@ -399,6 +399,10 @@ function AbaCargos({
               salvando={atualizarCargo.isPending}
               aoDuplicar={duplicar}
               duplicando={criarCargo.isPending}
+              // TODO(Tarefa 7): placeholder provisório -- trocar por
+              // `meuNivel + 1` (ou 1 para o dono), calculado a partir do
+              // nível do usuário logado.
+              nivelMinimo={1}
             />
           ) : (
             <DetalheCargoSomenteLeitura cargo={selecionado} />
