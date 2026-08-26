@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { GlassCard } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useSetores } from '../../../lib/hooks';
+import { queryKeys } from '../../../lib/query-keys';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useGastosData } from '../../gastos/useGastosData';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
@@ -158,6 +160,12 @@ export function LancamentosPage() {
   // abrir. `espacoId` é o MESMO de `useEspacoAtivo()` já lido acima (Task 8).
   const [transacaoDetalhe, setTransacaoDetalhe] = useState<Transacao | null>(null);
   const [erroAnexo, setErroAnexo] = useState<string | null>(null);
+  // I4 da revisão final: `subirNota`/`removerNota` chamam `atualizarTransacao`
+  // (`lib/services/transacoes.ts`) fora de qualquer mutation do TanStack
+  // Query -- sem invalidar aqui, a lista por trás do drawer (`useGastosData`
+  // → `useTransacoes`) continuava com o `boleto_url` VELHO em cache. O
+  // `setTransacaoDetalhe` local já resolvia o drawer aberto; faltava a lista.
+  const queryClient = useQueryClient();
 
   function abrirDetalhes(t: Transacao) {
     setErroAnexo(null);
@@ -180,6 +188,10 @@ export function LancamentosPage() {
       // Atualiza o registro local do drawer (sem isso, "Remover" só apareceria
       // depois de fechar e reabrir — o drawer não escuta `useGastosData`).
       setTransacaoDetalhe((atual) => (atual ? { ...atual, boleto_url: caminho } : atual));
+      // I4: invalida a lista por trás do drawer -- sem isto, fechar e reabrir
+      // o drawer (ou olhar a lista) mostrava o `boleto_url` velho até um
+      // reload inteiro da página.
+      await queryClient.invalidateQueries({ queryKey: queryKeys.transacoes.porEspaco(espacoId) });
     } catch (erro) {
       setErroAnexo(erro instanceof Error ? erro.message : MENSAGEM_ERRO_ANEXO_PADRAO);
     }
@@ -191,6 +203,7 @@ export function LancamentosPage() {
     try {
       await removerNota(espacoId, transacaoDetalhe.id, transacaoDetalhe.boleto_url);
       setTransacaoDetalhe((atual) => (atual ? { ...atual, boleto_url: null } : atual));
+      await queryClient.invalidateQueries({ queryKey: queryKeys.transacoes.porEspaco(espacoId) });
     } catch (erro) {
       setErroAnexo(erro instanceof Error ? erro.message : MENSAGEM_ERRO_REMOCAO_PADRAO);
     }

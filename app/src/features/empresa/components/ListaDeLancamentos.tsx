@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { ArrowDownCircle, ArrowUpCircle, CheckCircle2, Clock, Info, Paperclip } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowDownCircle, ArrowUpCircle, Check, CheckCircle2, Clock, Info, Paperclip } from 'lucide-react';
 import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
 import { agruparPorDia } from '../../gastos/components/ListaGastos';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { subirNota } from '../../../lib/services/anexos';
+import { queryKeys } from '../../../lib/query-keys';
 import type { FiltroTransacoes } from '../../../lib/services';
 import type { Categoria, OrigemTransacao, Transacao } from '../../../types';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
@@ -174,10 +176,21 @@ function SeletorCategoriaInline({
  * `PessoasPage.tsx`), nunca `alert()` do navegador. Local a este arquivo
  * (não em `components/ui`) porque conhece o domínio "transação/espaço", que
  * não é genérico o bastante para virar componente compartilhado.
+ *
+ * I4 da revisão final do branch: `subirNota` é chamada direto do serviço
+ * (`lib/services/anexos.ts`), fora de qualquer mutation do TanStack Query —
+ * sem isto, a query de transações cacheada nunca sabia que `boleto_url`
+ * mudou, e abrir o drawer depois mostrava "Anexar nota fiscal" como se nada
+ * tivesse subido. `queryClient.invalidateQueries` na MESMA chave que
+ * `useTransacoes` usa (`queryKeys.transacoes.porEspaco`) força o refetch; um
+ * ícone de check por 2s dá o feedback de sucesso que a lista não tinha
+ * nenhum.
  */
 function ClipeDeAnexo({ transacao, espacoId }: { transacao: Transacao; espacoId: string | null }) {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [sucesso, setSucesso] = useState(false);
+  const queryClient = useQueryClient();
 
   async function aoSelecionarArquivo(evento: ChangeEvent<HTMLInputElement>) {
     const arquivo = evento.target.files?.[0];
@@ -187,9 +200,13 @@ function ClipeDeAnexo({ transacao, espacoId }: { transacao: Transacao; espacoId:
     if (!arquivo || !espacoId) return;
 
     setErro(null);
+    setSucesso(false);
     setEnviando(true);
     try {
       await subirNota(espacoId, transacao.id, arquivo);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.transacoes.porEspaco(espacoId) });
+      setSucesso(true);
+      setTimeout(() => setSucesso(false), 2000);
     } catch (erroCapturado) {
       setErro(erroCapturado instanceof Error ? erroCapturado.message : 'Não consegui enviar o anexo agora. Tente de novo.');
     } finally {
@@ -217,7 +234,7 @@ function ClipeDeAnexo({ transacao, espacoId }: { transacao: Transacao; espacoId:
           enviando && 'pointer-events-none cursor-wait opacity-60',
         )}
       >
-        <Paperclip size={16} aria-hidden />
+        {sucesso ? <Check size={16} aria-hidden className="text-positive" data-testid="anexo-sucesso" /> : <Paperclip size={16} aria-hidden />}
         <input
           type="file"
           accept="image/*,application/pdf"

@@ -284,3 +284,83 @@ test('escolher um arquivo no input do drawer (via LancamentosPage) chama subirNo
   // Sucesso atualiza o drawer no lugar: "Remover" aparece sem fechar/reabrir.
   await expect(drawer.getByRole('button', { name: 'Remover' })).toBeVisible();
 });
+
+// I4 da revisão final do branch: `subirNota`/`removerNota` são chamadas fora
+// de qualquer mutation do TanStack Query, e antes desta correção nada
+// invalidava a query de transações cacheada (`useTransacoes`) depois do
+// upload. Este teste prova que subir um arquivo pelo CLIPE DA LISTA dispara
+// um novo GET de `transacoes` (o refetch que `invalidateQueries` provoca) —
+// sem isso, fechar e reabrir o drawer continuava mostrando "Anexar nota
+// fiscal" com o `boleto_url` velho (null), mesmo depois do upload ter dado
+// certo.
+test('subir anexo pelo clipe da lista invalida o cache -- refetch real de transacoes', async ({ page }) => {
+  await page.route('**/storage/v1/object/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{"Key":"ok"}' }),
+  );
+
+  await montarPagina(page);
+
+  // Registrada DEPOIS de `montarPagina` (LIFO: rota mais recente vence) --
+  // sem isto, o `**/rest/v1/transacoes*` que `montarPagina` já registrou
+  // continuaria respondendo tudo, e o contador nunca incrementaria.
+  let getsDeTransacoes = 0;
+  await page.route('**/rest/v1/transacoes*', (route) => {
+    if (route.request().method() === 'GET') {
+      getsDeTransacoes += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([TRANSACAO_EXISTENTE]),
+      });
+    }
+    if (route.request().method() === 'PATCH') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...TRANSACAO_EXISTENTE, boleto_url: 'empresa-anexo-nota/x/nota.pdf' }),
+      });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  const getsAntes = getsDeTransacoes;
+
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({ name: 'nota.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fake') });
+
+  // O refetch é assíncrono (dispara depois do PATCH resolver) -- `poll`
+  // espera o novo GET aparecer em vez de checar uma contagem síncrona.
+  await expect.poll(() => getsDeTransacoes).toBeGreaterThan(getsAntes);
+});
+
+// Feedback mínimo (I4): sem isto, subir pelo clipe da lista não dava NENHUM
+// sinal visível de sucesso -- o ícone de clipe continuava igual antes e
+// depois do upload.
+test('subir anexo pelo clipe da lista mostra um indicador de sucesso', async ({ page }) => {
+  await page.route('**/storage/v1/object/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{"Key":"ok"}' }),
+  );
+  await page.route('**/rest/v1/transacoes*', (route) => {
+    if (route.request().method() === 'PATCH') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...TRANSACAO_EXISTENTE, boleto_url: 'empresa-anexo-nota/x/nota.pdf' }),
+      });
+    }
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([TRANSACAO_EXISTENTE]) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+
+  await montarPagina(page);
+
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({ name: 'nota.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fake') });
+
+  await expect(page.getByTestId('anexo-sucesso')).toBeVisible();
+});
