@@ -1,5 +1,23 @@
 import { expect, test } from 'playwright/test';
 
+// ── A bifurcação do botão "Menu" (Tarefa 6) ─────────────────────────────────
+// `/__preview/empresa` é `semSessao`, e nesse ramo `AppShellEmpresa` renderiza
+// só `<Outlet />` — `TopbarEmpresa` NÃO monta (ela só entra no ramo "app
+// funcionando", que exige sessão + `perfis` + espaço de empresa de verdade).
+// Se o botão "Abrir navegação" vivesse só dentro de `TopbarEmpresa.tsx`, este
+// arquivo (que roda contra `/__preview/*`, sem sessão — regra dura do
+// projeto) nunca acharia botão nenhum.
+//
+// Escolha: o botão vive na PRÓPRIA CASCA (`AppShellEmpresa.tsx`, ao lado do
+// `<main>`), renderizado sempre que a navegação está visível (`!semNavegacao`)
+// e a topbar NÃO está montada — ou seja, cobre exatamente o vão que a topbar
+// deixa (o ramo `semSessao` de preview, e o breve instante de
+// `carregandoEspacos`). Quando a topbar MONTA (ramo "app funcionando"), é ELA
+// quem renderiza o botão (`aoAbrirNavegacao` — Step 4 do brief), e a casca não
+// duplica: as duas nunca aparecem ao mesmo tempo, então
+// `getByRole('button', { name: 'Abrir navegação' })` sempre acha exatamente
+// um elemento, em qualquer ramo. Este arquivo continua em `tests/visual/`
+// (sem sessão) — não precisou migrar para `visual-empresa/`.
 test.beforeEach(async ({ page }) => {
   // Nenhuma chamada real ao Supabase: a rede morre aqui (regra dura do projeto).
   await page.route('**/auth/v1/**', (rota) => rota.fulfill({ status: 200, body: '{}' }));
@@ -79,20 +97,26 @@ test('abaixo de 1024px a Gaveta fica fora da tela por padrão, e o conteúdo ocu
 // A Fase 7b já foi mordida por um cheque cego aqui: o overflow do documento não
 // via a bottom nav (que é `fixed`), e um item de 32px de alvo tocável passava
 // verde. Por isso medimos ITEM A ITEM, nos dois viewports (coluna ≥1024px e a
-// Gaveta <1024px) — não basta o `min-h-11` estar escrito na classe.
+// Gaveta ABERTA <1024px) — não basta o `min-h-11` estar escrito na classe.
 //
-// ⚠️ Estado real desde a Tarefa 5 (2026-08-26): abaixo de 1024px a barra
-// deixou de ser uma "faixa horizontal" — é a Gaveta, fora da tela por padrão
-// (ver o teste acima). Este teste mede o TAMANHO de cada `<a>`
-// (`boundingBox().height`), que não muda com o `translateX` da Gaveta
-// fechada — por isso ele continua válido mesmo sem a Gaveta estar aberta.
-// Mas isso é sorte de medida, não prova de alcançabilidade: a Tarefa 6 tem
-// de abrir a Gaveta pelo botão "Menu" antes de medir a 800px (spec §5.3) —
-// ver a nota de entrega no teste anterior.
-test('cada item de navegação tem pelo menos 44px de altura, na coluna ≥1024px e no ramo <1024px (Gaveta fechada)', async ({ page }) => {
+// ── Entrega da Tarefa 6 (2026-08-26) ────────────────────────────────────────
+// Completa a pendência que a Tarefa 5 deixou explícita acima: a 800px a
+// Gaveta nasce fechada/fora da tela (`-translate-x-full`) — sem abrir, os 9
+// links não têm caixa visível para medir; `boundingBox().height` continuava
+// passando verde por SORTE de medida (o tamanho do elemento não muda com o
+// `translateX`), não por provar alcançabilidade. Agora o teste ABRE a Gaveta
+// pelo botão "Abrir navegação" antes de medir a 800px.
+test('cada item de navegação tem pelo menos 44px de altura, na coluna ≥1024px e na Gaveta aberta <1024px', async ({ page }) => {
   for (const largura of [1280, 800] as const) {
     await page.setViewportSize({ width: largura, height: 800 });
     await page.goto('/__preview/empresa');
+
+    // A 800px a Gaveta nasce fechada/fora da tela — sem abrir, os 9 links
+    // não têm caixa visível para medir (spec §5.3).
+    if (largura === 800) {
+      await page.getByRole('button', { name: 'Abrir navegação' }).click();
+      await expect(page.locator('[data-nav-empresa]')).toBeInViewport();
+    }
 
     const itens = page.locator('[data-nav-empresa] a');
     const total = await itens.count();
@@ -100,7 +124,7 @@ test('cada item de navegação tem pelo menos 44px de altura, na coluna ≥1024p
     for (let i = 0; i < total; i += 1) {
       const caixa = await itens.nth(i).boundingBox();
       expect(caixa).not.toBeNull();
-      expect(caixa!.height).toBeGreaterThanOrEqual(44);
+      expect(caixa!.height, `${largura}px, item ${i}`).toBeGreaterThanOrEqual(44);
     }
   }
 });

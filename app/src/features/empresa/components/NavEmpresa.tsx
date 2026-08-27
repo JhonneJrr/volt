@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useSyncExternalStore } from 'react';
 import { NavLink } from 'react-router-dom';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { cn } from '../../../components/ui';
@@ -15,8 +15,12 @@ import { paths } from '../../../routes/paths';
  * | Trilha  | ≥1024px, recolhida pelo user  | 48px    | só ícone, rótulo `sr-only` |
  * | Gaveta  | <1024px, sempre               | 288px   | sobreposta, com véu        |
  *
- * A Gaveta (o véu, a armadilha de foco, o `Esc`) é da Tarefa 6 — aqui só a
- * fiação (`gavetaAberta`/`aoFecharGaveta`) fica pronta, sempre `false`/inócua.
+ * O véu, a armadilha de foco e o `Esc` da Gaveta vivem em `AppShellEmpresa`
+ * (Tarefa 6) — aqui o `<nav>` só reage a `gavetaAberta` (a classe
+ * `translate-x-0`/`-translate-x-full`) e, quando ela está FECHADA abaixo de
+ * 1024px, ganha `inert` — requisito herdado de uma ruling da revisão da
+ * Tarefa 5 (ver `useAbaixoDoBreakpointLg` abaixo): sem isso os 9 links + 3
+ * botões continuavam alcançáveis por Tab mesmo fora da tela.
  *
  * Todo valor exato (larguras, transição, filete, tooltip, wordmark, a
  * variante `'trilha'` do `ToggleTemaEmpresa`) vem da direção visual fechada
@@ -36,12 +40,40 @@ import { paths } from '../../../routes/paths';
 
 export const ID_NAV_EMPRESA = 'nav-empresa';
 
+// O breakpoint `lg:` do Tailwind deste projeto é `min-width: 1024px` (sem
+// override de `screens`) — o complemento exato é `max-width: 1023.98px`
+// (a mesma convenção que o próprio Tailwind usa para variantes `max-lg:`),
+// para não haver 1px de sobreposição/lacuna entre as duas consultas.
+const CONSULTA_ABAIXO_DO_BREAKPOINT_LG = '(max-width: 1023.98px)';
+
+/**
+ * `true` abaixo de 1024px — usado só para decidir o `inert` do `<nav>`
+ * quando a Gaveta está fechada (Tarefa 6, ruling da revisão da Tarefa 5).
+ * CSS não pode condicionar um atributo HTML, então o breakpoint precisa ser
+ * lido em JS; `useSyncExternalStore` + `matchMedia` é o jeito sem duplicar a
+ * media query como número mágico em outro lugar e sem `useEffect`+`useState`
+ * (que pintaria um frame com o valor errado antes do efeito rodar).
+ */
+function useAbaixoDoBreakpointLg(): boolean {
+  return useSyncExternalStore(
+    (notificarMudanca) => {
+      const consulta = window.matchMedia(CONSULTA_ABAIXO_DO_BREAKPOINT_LG);
+      consulta.addEventListener('change', notificarMudanca);
+      return () => consulta.removeEventListener('change', notificarMudanca);
+    },
+    () => window.matchMedia(CONSULTA_ABAIXO_DO_BREAKPOINT_LG).matches,
+    // Server snapshot: este projeto é SPA puro (Vite), sem SSR — `false` aqui
+    // nunca é servido ao usuário; existe só para satisfazer a assinatura.
+    () => false,
+  );
+}
+
 export interface NavEmpresaProps {
   podeGerirPessoas: boolean;
   /** Aberta (`false`) ou Trilha (`true`). Só tem efeito a partir de `lg:`. */
   recolhida: boolean;
   aoAlternarRecolhida: () => void;
-  /** Gaveta aberta (<1024px). Sempre `false` até a Tarefa 6 fiar o `true`. */
+  /** Gaveta aberta (<1024px). */
   gavetaAberta: boolean;
   aoFecharGaveta: () => void;
 }
@@ -55,6 +87,13 @@ export function NavEmpresa({
 }: NavEmpresaProps) {
   const itens = itensParaNav(podeGerirPessoas);
   const IconeDoBotao = recolhida ? PanelLeftOpen : PanelLeftClose;
+  const abaixoDoBreakpointLg = useAbaixoDoBreakpointLg();
+  // Requisito herdado da revisão da Tarefa 5: abaixo de 1024px, com a Gaveta
+  // FECHADA, o `<nav>` precisa ficar inalcançável por teclado e leitor de
+  // tela — hoje ele só sai da tela visualmente (`-translate-x-full`), mas os
+  // 9 links + 3 botões continuam no tab order. A ≥1024px `inert` NUNCA se
+  // aplica: a barra ali está sempre alcançável (Aberta ou Trilha).
+  const gavetaInalcancavel = abaixoDoBreakpointLg && !gavetaAberta;
 
   return (
     <nav
@@ -62,14 +101,18 @@ export function NavEmpresa({
       data-nav-empresa
       data-modo={recolhida ? 'trilha' : 'aberta'}
       aria-label="Navegação principal"
+      inert={gavetaInalcancavel ? true : undefined}
       className={cn(
         // Comum aos três modos.
         'flex flex-col gap-1 bg-surface-strong py-4 text-text-secondary px-4',
         recolhida && 'lg:px-1',
         // Base (<1024px): a Gaveta. `absolute` + `translateX` — nunca `left`
         // solto. Sem elemento intermediário entre o `<nav>` e os `<a>` (spec
-        // §5.5) — o invólucro `fixed inset-0 z-50` + véu é da Tarefa 6.
-        'absolute inset-y-0 left-0 w-72 border-r border-border-glass shadow-glass-lg',
+        // §5.5). `z-50` (Tarefa 6) — a mesma família de sobreposição do
+        // `PaletaComandos`/`DrawerDetalhes` — para o painel ficar ACIMA do
+        // véu (`z-40`, `AppShellEmpresa.tsx`); a `lg:z-30` abaixo neutraliza
+        // isso quando a barra volta a ser trilho/coluna.
+        'absolute inset-y-0 left-0 z-50 w-72 border-r border-border-glass shadow-glass-lg',
         'transition-transform duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none',
         gavetaAberta ? 'translate-x-0' : '-translate-x-full',
         // ≥1024px: coluna no fluxo (contrapesos obrigatórios — §4 do

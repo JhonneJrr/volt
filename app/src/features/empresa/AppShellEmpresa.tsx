@@ -1,6 +1,6 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
-import { Building2, CloudOff } from 'lucide-react';
+import { Building2, CloudOff, Menu } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
@@ -10,12 +10,12 @@ import {
   lerMarcaPrimeiraPessoa,
   limparPrimeiraPessoa,
 } from '../../lib/primeiraPessoa';
-import { Button } from '../../components/ui';
+import { Button, cn } from '../../components/ui';
 import { PrimeiraPessoa } from './components/PrimeiraPessoa';
 import { ProvedorMesAtivo } from './MesAtivoEmpresa';
 import { TopbarEmpresa } from './components/TopbarEmpresa';
 import { PaletaComandos } from './components/PaletaComandos';
-import { NavEmpresa } from './components/NavEmpresa';
+import { ID_NAV_EMPRESA, NavEmpresa } from './components/NavEmpresa';
 import { ehAtalhoDeRecolher, gravarNavRecolhida, lerNavRecolhida } from './navEmpresaEstado';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
@@ -384,6 +384,55 @@ export function AppShellEmpresa() {
   const [navRecolhida, setNavRecolhida] = useState(lerNavRecolhida);
   const [gavetaAberta, setGavetaAberta] = useState(false); // nunca persiste (spec §4.6)
 
+  // ── Foco preso da Gaveta, `Esc` e devolução do foco (Tarefa 6) ────────────
+  // O mecanismo é o MESMO de `PaletaComandos.tsx:73-114`: captura quem tinha
+  // o foco ANTES de abrir durante o RENDER (não num `useEffect` — o efeito de
+  // montagem de um item poderia mover o foco antes deste código rodar), e a
+  // função de limpeza do efeito abaixo devolve o foco quando a Gaveta fecha
+  // por QUALQUER caminho (Esc, véu, navegação por um item) — não só pelo Esc.
+  const focoAntesDaGavetaRef = useRef<HTMLElement | null>(null);
+  const gavetaEstavaAbertaRef = useRef(false);
+  if (gavetaAberta && !gavetaEstavaAbertaRef.current) {
+    focoAntesDaGavetaRef.current = document.activeElement as HTMLElement | null;
+  }
+  gavetaEstavaAbertaRef.current = gavetaAberta;
+
+  useEffect(() => {
+    if (!gavetaAberta) return;
+
+    function aoTeclarNaGaveta(evento: KeyboardEvent) {
+      if (evento.key === 'Escape') {
+        evento.preventDefault();
+        setGavetaAberta(false);
+        return;
+      }
+      if (evento.key !== 'Tab') return;
+      const barra = document.getElementById(ID_NAV_EMPRESA);
+      if (!barra) return;
+      const focaveis = Array.from(
+        barra.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focaveis.length === 0) return;
+      const primeiro = focaveis[0];
+      const ultimo = focaveis[focaveis.length - 1];
+      if (evento.shiftKey && document.activeElement === primeiro) {
+        evento.preventDefault();
+        ultimo.focus();
+      } else if (!evento.shiftKey && document.activeElement === ultimo) {
+        evento.preventDefault();
+        primeiro.focus();
+      }
+    }
+
+    document.addEventListener('keydown', aoTeclarNaGaveta);
+    return () => {
+      document.removeEventListener('keydown', aoTeclarNaGaveta);
+      focoAntesDaGavetaRef.current?.focus?.();
+    };
+  }, [gavetaAberta]);
+
   function alternarNavRecolhida() {
     setNavRecolhida((atual) => {
       const proxima = !atual;
@@ -468,7 +517,11 @@ export function AppShellEmpresa() {
           Padding próprio (não da topbar): as páginas (`PainelPage` etc.) já
           têm `p-6 lg:p-8` no wrapper delas — aqui só o horizontal + topo. */}
       <div className="px-6 pt-6 lg:px-8 lg:pt-8">
-        <TopbarEmpresa nomeEmpresa={empresaDoUsuario.nome} aoBuscar={() => setPaletaAberta(true)} />
+        <TopbarEmpresa
+          nomeEmpresa={empresaDoUsuario.nome}
+          aoBuscar={() => setPaletaAberta(true)}
+          aoAbrirNavegacao={() => setGavetaAberta(true)}
+        />
       </div>
       <PaletaComandos
         aberta={paletaAberta}
@@ -494,6 +547,16 @@ export function AppShellEmpresa() {
   const semNavegacao =
     !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null || aindaResolvendoNav);
 
+  // ── A bifurcação do botão "Abrir navegação" (Tarefa 6) ────────────────────
+  // `TopbarEmpresa` só monta no ramo "app funcionando" (`appFuncionando`) —
+  // ela mesma ganha o botão lá (`aoAbrirNavegacao`, acima). Nos outros ramos
+  // em que a nav aparece (`/__preview/empresa`, `semSessao`; e o instante de
+  // `carregandoEspacos`) a topbar não existe, então a CASCA renderiza o botão
+  // aqui — nunca os dois ao mesmo tempo, então "Abrir navegação" continua
+  // único no DOM em qualquer ramo (ver o docblock de
+  // `tests/visual/empresa-shell.spec.ts` para o raciocínio completo).
+  const mostrarBotaoMenuNaCasca = !semNavegacao && !appFuncionando;
+
   return (
     // `ProvedorMesAtivo` (Task 2) envolve a casca inteira — é o `TopbarEmpresa`
     // dentro do `<main>`, mais abaixo, quem lê `useMesAtivo()`.
@@ -509,6 +572,49 @@ export function AppShellEmpresa() {
           gavetaAberta={gavetaAberta}
           aoFecharGaveta={() => setGavetaAberta(false)}
         />
+      )}
+      {/* O véu da Gaveta — irmão do `<nav>`, só quando ela está aberta
+          (documento da Tarefa 3, §3.3/§3.8). Um `<button>` de verdade, para
+          ser clicável e focável de forma honesta — mesmo padrão de
+          `DrawerDetalhes.tsx`, cuja família de gesto o documento escolheu
+          para a Gaveta (translateX + véu, não a paleta Ctrl+K).
+
+          SEM `z-index` próprio, de propósito: o documento (§3.3) diz que o
+          `<nav>` "não carrega z-index próprio: o invólucro já o coloca acima
+          de tudo" — mas aqui não há invólucro comum (a Tarefa 6 manteve a
+          estrutura mais simples que a Tarefa 5 já entregou, sem reabri-la).
+          O que garante o `<nav>` VISUALMENTE acima do véu é o `z-50` que ele
+          mesmo carrega abaixo de `lg:` (`NavEmpresa.tsx`) contra o `z-index:
+          auto` deste véu — um valor explícito sempre vence um `auto` na
+          mesma pilha (CSS 2.1 Apêndice E), então o véu nunca cobre nem
+          escurece o painel. Confirmado batendo cabeça com o teste real: com
+          o véu em `z-40` explícito ele passava a vencer o `<nav>` e a
+          interceptar cliques SOBRE o próprio painel — o oposto do que uma
+          cortina deveria fazer. */}
+      {!semNavegacao && gavetaAberta && (
+        <button
+          type="button"
+          aria-label="Fechar navegação (véu)"
+          tabIndex={-1}
+          onClick={() => setGavetaAberta(false)}
+          className="fixed inset-0 cursor-default bg-[rgb(8_10_20/0.45)] backdrop-blur-sm transition-opacity duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none lg:hidden"
+        />
+      )}
+      {/* O botão "Abrir navegação" que a topbar não cobre — ver
+          `mostrarBotaoMenuNaCasca` acima. */}
+      {mostrarBotaoMenuNaCasca && (
+        <button
+          type="button"
+          onClick={() => setGavetaAberta(true)}
+          className={cn(
+            'fixed top-6 left-6 z-30 flex size-11 items-center justify-center rounded-glass-sm text-text-secondary lg:hidden',
+            'bg-surface-strong shadow-glass-sm hover:bg-surface-hover',
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+          )}
+        >
+          <Menu size={20} aria-hidden />
+          <span className="sr-only">Abrir navegação</span>
+        </button>
       )}
       <main className="min-w-0 flex-1 bg-canvas">
         {/* Suspense próprio — mesmo padrão de `AppLayout` (app pessoal): as

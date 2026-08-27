@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, MoonStar, Search, Sun, Sunrise } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Menu, MoonStar, Search, Sun, Sunrise } from 'lucide-react';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { MenuAvatar } from './MenuAvatar';
 import { cn } from '../../../components/ui';
@@ -26,9 +26,21 @@ function saudacaoPorHorario(hora: number): { texto: string; Icone: typeof Sunris
 export interface TopbarEmpresaProps {
   nomeEmpresa: string;
   aoBuscar?: () => void;
+  /**
+   * Abre a Gaveta (<1024px). Opcional pelo mesmo motivo de `aoBuscar`: sem a
+   * função, o botão não renderiza — "clique aqui" sem efeito é o defeito
+   * reincidente que este projeto já registrou.
+   *
+   * Só é passada aqui quando esta topbar está montada (o ramo "app
+   * funcionando" de `AppShellEmpresa`). Nos ramos em que ela NÃO monta (a
+   * rota `/__preview/empresa`, `semSessao`), o mesmo botão vive na própria
+   * casca — ver o docblock de `tests/visual/empresa-shell.spec.ts` para a
+   * bifurcação completa.
+   */
+  aoAbrirNavegacao?: () => void;
 }
 
-export function TopbarEmpresa({ nomeEmpresa, aoBuscar }: TopbarEmpresaProps) {
+export function TopbarEmpresa({ nomeEmpresa, aoBuscar, aoAbrirNavegacao }: TopbarEmpresaProps) {
   const { periodo, ehMesCorrente, anterior, proximo } = useMesAtivo();
   // A saudação muda de "Bom dia" para "Boa tarde"/"Boa noite" sozinha se a
   // pessoa deixar a aba aberta atravessando a virada — mesmo raciocínio do
@@ -43,6 +55,20 @@ export function TopbarEmpresa({ nomeEmpresa, aoBuscar }: TopbarEmpresaProps) {
 
   return (
     <div className="mb-6 flex items-center gap-4">
+      {aoAbrirNavegacao && (
+        <button
+          type="button"
+          onClick={aoAbrirNavegacao}
+          className={cn(
+            'flex size-11 shrink-0 items-center justify-center rounded-glass-sm text-text-secondary lg:hidden',
+            'hover:bg-surface-hover',
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+          )}
+        >
+          <Menu size={20} aria-hidden />
+          <span className="sr-only">Abrir navegação</span>
+        </button>
+      )}
       <div className="mr-auto flex items-center gap-3.5">
         <span
           aria-hidden
