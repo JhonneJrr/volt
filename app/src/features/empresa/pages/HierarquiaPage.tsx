@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check, Plus } from 'lucide-react';
 import { Badge, Button, GlassCard, cn } from '../../../components/ui';
@@ -8,6 +8,7 @@ import {
   useCargos,
   useCriarCargo,
   useCriarSetor,
+  useMembros,
   useSetores,
   useVinculos,
 } from '../../../lib/hooks';
@@ -28,6 +29,8 @@ import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
 import { CriacaoInline } from '../components/CriacaoInline';
 import { EditorDeCargo } from '../components/EditorDeCargo';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
+import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
+import { montarMatriz } from '../hierarquia/montarMatriz';
 import { PessoasPage } from './PessoasPage';
 
 /**
@@ -100,6 +103,13 @@ export function HierarquiaPage() {
 
   const vinculos = useVinculos(espacoId);
   const cargos = useCargos(espacoId);
+  // Setores e membros: as abas Cargos/Setores e a PessoasPage já os buscam
+  // (`AbaSetores`, `PessoasPage.tsx:456-461`) -- a MESMA `queryKey`, então o
+  // React Query dedupe faz isto compartilhar o cache com elas, sem disparar
+  // uma segunda rede. A grade (Tarefa 6) precisa dos dois aqui em cima porque
+  // ela mora ao lado das abas, não dentro de nenhuma delas.
+  const setores = useSetores(espacoId);
+  const membros = useMembros(espacoId);
 
   const meuVinculo = vinculos.data?.find((v) => v.usuario_id === usuarioId) ?? null;
   const souDono = meuVinculo?.papel === 'dono';
@@ -151,67 +161,133 @@ export function HierarquiaPage() {
    *  são mais largos que o dele — mirror da perna de escopo da 0047. */
   const escoposPermitidos = souDono ? null : escoposAoAlcance(meuCargo?.escopo ?? null);
 
+  // Alternador temporário: a grade entra ao lado das abas, e as ABAS SEGUEM
+  // SENDO O PADRÃO. Trocar o padrão e remover as abas é o plano A2, quando os
+  // painéis de edição existirem — antes disso, a grade não sabe editar nada, e
+  // torná-la padrão tiraria capacidade do produto no meio da campanha.
+  const [visao, setVisao] = useState<'abas' | 'grade'>('abas');
+
+  const matriz = useMemo(
+    () =>
+      montarMatriz({
+        setores: setores.data ?? [],
+        cargos: cargos.data ?? [],
+        // MESMOS dados que as abas já carregaram — nenhuma consulta nova: o
+        // cruzamento é o mesmo que `PessoasPage.tsx:472-475` já faz (achar o
+        // vínculo de cada membro por `usuario_id`).
+        pessoas: (membros.data ?? []).map((m) => {
+          const vinculo = vinculos.data?.find((v) => v.usuario_id === m.usuario_id);
+          return {
+            usuarioId: m.usuario_id,
+            nome: m.nome ?? 'Sem nome ainda',
+            avatarUrl: m.avatar_url ?? null,
+            cargoId: vinculo?.cargo_id ?? null,
+            setorId: vinculo?.setor_id ?? null,
+            ativo: vinculo?.ativo ?? true,
+          };
+        }),
+      }),
+    [setores.data, cargos.data, membros.data, vinculos.data],
+  );
+
   return (
     <div data-hierarquia className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
         {/* h1 removido -- título vem da Topbar (AppShellEmpresa) */}
         <Eyebrow codigo="3.1" texto="matriz de alçadas" />
 
+        <div className="flex items-center gap-1 self-start rounded-glass-sm border border-border-glass p-0.5">
+          {(['abas', 'grade'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setVisao(v)}
+              aria-pressed={visao === v}
+              className={cn(
+                'min-h-11 rounded-glass-sm px-3.5 text-sm font-semibold transition-colors',
+                'duration-[var(--duration-fast)] ease-glass',
+                'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                visao === v
+                  ? 'bg-accent-soft text-accent-strong'
+                  : 'text-text-secondary hover:bg-surface-hover',
+              )}
+            >
+              {v === 'abas' ? 'Abas' : 'Grade'}
+            </button>
+          ))}
+        </div>
+
         <BarraDeAbas ativa={aba} aoTrocar={setAba} />
       </div>
 
-      {/* Cada `tabpanel` só é MONTADO enquanto a aba dele está ativa — não
-          basta `hidden`, porque um painel `hidden` continua no DOM e o
-          `aria-labelledby` dele (que aponta pro texto "Setores"/"Cargos" da
-          aba) vira um elemento "rotulado" que `getByLabel('Setor')`/
-          `getByLabel('Cargo')` casam por SUBSTRING — colidindo com o
-          `<select>` de mesmo nome em `DialogoCriarFuncionario`, que abre por
-          cima desta mesma tela (achado medido rodando
-          `criar-funcionario-cargo.spec.ts` contra esta task). Desmontar o
-          painel inativo resolve os dois problemas — a11y e a colisão — de
-          uma vez. */}
-      {aba === 'pessoas' && (
-        <div id="painel-pessoas" role="tabpanel" aria-labelledby="aba-pessoas">
-          <PessoasPage />
+      {visao === 'grade' ? (
+        <div className="px-6 pb-8 lg:px-8">
+          <GradeHierarquia
+            matriz={matriz}
+            // Os três painéis são do plano A2. Até lá, clicar não faz nada
+            // além de não quebrar — nunca deixe um handler vazio silencioso
+            // virar permanente sem estar escrito por quê.
+            aoAbrirSetor={() => {}}
+            aoAbrirCargo={() => {}}
+            aoAbrirPessoa={() => {}}
+          />
         </div>
-      )}
-
-      {aba === 'cargos' && (
-        <div id="painel-cargos" role="tabpanel" aria-labelledby="aba-cargos" className="px-6 pb-8 lg:px-8">
-          {espacoId === null || vinculos.isLoading ? (
-            <EstadoCarregando texto="Carregando cargos…" />
-          ) : vinculos.error ? (
-            <EstadoErro erro={vinculos.error} />
-          ) : (
-            <AbaCargos
-              espacoId={espacoId}
-              souDono={souDono}
-              meuCargo={meuCargo}
-              possoMexerEm={possoMexerEm}
-              possoCriarCargo={possoCriarCargo}
-              nivelMinimo={nivelMinimo}
-              escoposPermitidos={escoposPermitidos}
-              vinculos={vinculos.data ?? []}
-            />
+      ) : (
+        <>
+          {/* Cada `tabpanel` só é MONTADO enquanto a aba dele está ativa — não
+              basta `hidden`, porque um painel `hidden` continua no DOM e o
+              `aria-labelledby` dele (que aponta pro texto "Setores"/"Cargos" da
+              aba) vira um elemento "rotulado" que `getByLabel('Setor')`/
+              `getByLabel('Cargo')` casam por SUBSTRING — colidindo com o
+              `<select>` de mesmo nome em `DialogoCriarFuncionario`, que abre por
+              cima desta mesma tela (achado medido rodando
+              `criar-funcionario-cargo.spec.ts` contra esta task). Desmontar o
+              painel inativo resolve os dois problemas — a11y e a colisão — de
+              uma vez. */}
+          {aba === 'pessoas' && (
+            <div id="painel-pessoas" role="tabpanel" aria-labelledby="aba-pessoas">
+              <PessoasPage />
+            </div>
           )}
-        </div>
-      )}
 
-      {aba === 'setores' && (
-        <div id="painel-setores" role="tabpanel" aria-labelledby="aba-setores" className="px-6 pb-8 lg:px-8">
-          {espacoId === null || vinculos.isLoading ? (
-            <EstadoCarregando texto="Carregando setores…" />
-          ) : vinculos.error ? (
-            <EstadoErro erro={vinculos.error} />
-          ) : (
-            <AbaSetores
-              espacoId={espacoId}
-              souDono={souDono}
-              meuSetorId={meuVinculo?.setor_id ?? null}
-              meuEscopo={meuCargo?.escopo ?? null}
-            />
+          {aba === 'cargos' && (
+            <div id="painel-cargos" role="tabpanel" aria-labelledby="aba-cargos" className="px-6 pb-8 lg:px-8">
+              {espacoId === null || vinculos.isLoading ? (
+                <EstadoCarregando texto="Carregando cargos…" />
+              ) : vinculos.error ? (
+                <EstadoErro erro={vinculos.error} />
+              ) : (
+                <AbaCargos
+                  espacoId={espacoId}
+                  souDono={souDono}
+                  meuCargo={meuCargo}
+                  possoMexerEm={possoMexerEm}
+                  possoCriarCargo={possoCriarCargo}
+                  nivelMinimo={nivelMinimo}
+                  escoposPermitidos={escoposPermitidos}
+                  vinculos={vinculos.data ?? []}
+                />
+              )}
+            </div>
           )}
-        </div>
+
+          {aba === 'setores' && (
+            <div id="painel-setores" role="tabpanel" aria-labelledby="aba-setores" className="px-6 pb-8 lg:px-8">
+              {espacoId === null || vinculos.isLoading ? (
+                <EstadoCarregando texto="Carregando setores…" />
+              ) : vinculos.error ? (
+                <EstadoErro erro={vinculos.error} />
+              ) : (
+                <AbaSetores
+                  espacoId={espacoId}
+                  souDono={souDono}
+                  meuSetorId={meuVinculo?.setor_id ?? null}
+                  meuEscopo={meuCargo?.escopo ?? null}
+                />
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

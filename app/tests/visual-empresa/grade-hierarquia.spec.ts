@@ -1,0 +1,147 @@
+/**
+ * A grade (matriz setor × grau) ao lado das abas -- Tarefa 6 do plano
+ * "Hierarquia A1: a fundação e a grade". Ela é uma VISÃO ALTERNATIVA: as
+ * abas continuam sendo o padrão (primeiro teste), e a grade só aparece
+ * depois de clicar em "Grade". Nenhum teste aqui deve precisar mexer em
+ * `hierarquia.spec.ts`/`hierarquia-autoridade.spec.ts` -- se precisasse, a
+ * grade teria vazado para a tela velha.
+ *
+ * Dados: 2 setores (Comercial, Operações), 3 cargos (Gerente grau 3,
+ * Gerente de Ops grau 3 -- mesmo grau, setores diferentes --, Analista grau
+ * 7) e 4 pessoas -- Bruno (Comercial/Gerente), Diego e Marcos
+ * (Comercial/Analista, para provar o empilhamento na mesma célula) e Tiago
+ * (sem setor, sem cargo, para provar que ausência não é sumiço).
+ */
+import { expect, test } from 'playwright/test';
+import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+
+const EMPRESA_ID = 'empresa-grade-hierarquia';
+const DONO_ID = 'dono-grade-hierarquia';
+
+const SETOR_COMERCIAL = { id: 'setor-comercial-gh', nome: 'Comercial', cor: null, icone: null };
+const SETOR_OPERACOES = { id: 'setor-operacoes-gh', nome: 'Operações', cor: null, icone: null };
+
+const CARGO_GERENTE = {
+  id: 'cargo-gerente-gh',
+  nome: 'Gerente',
+  escopo: 'setor',
+  permissoes: ['lancar', 'gerir_pessoas'],
+  nivel: 3,
+};
+const CARGO_GERENTE_OPS = {
+  id: 'cargo-gerente-ops-gh',
+  nome: 'Gerente de Ops',
+  escopo: 'setor',
+  permissoes: ['lancar'],
+  nivel: 3,
+};
+const CARGO_ANALISTA = {
+  id: 'cargo-analista-gh',
+  nome: 'Analista',
+  escopo: 'proprios',
+  permissoes: ['lancar'],
+  nivel: 7,
+};
+
+const BRUNO_ID = 'bruno-gh';
+const DIEGO_ID = 'diego-gh';
+const MARCOS_ID = 'marcos-gh';
+const TIAGO_ID = 'tiago-gh';
+
+test.beforeEach(async ({ page }) => {
+  // Rede de contenção primeiro (LIFO: rota específica registrada depois vence)
+  // -- mesmo padrão de `hierarquia-autoridade.spec.ts`.
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await injetarSessaoFake(page, DONO_ID);
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Grade Hierarquia', pessoal: false }]);
+  // Deixa a guarda de rota (`RotaHierarquia`) passar: dono OU `gerir_pessoas`.
+  await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID]) }),
+  );
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_OPERACOES]);
+  await interceptarRest(page, 'cargos', [CARGO_GERENTE, CARGO_GERENTE_OPS, CARGO_ANALISTA]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: DONO_ID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: BRUNO_ID, papel: 'membro', cargo_id: CARGO_GERENTE.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: DIEGO_ID, papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: MARCOS_ID, papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: TIAGO_ID, papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: DONO_ID, nome: 'Dono Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: BRUNO_ID, nome: 'Bruno', avatar_url: null, papel: 'membro' },
+    { usuario_id: DIEGO_ID, nome: 'Diego', avatar_url: null, papel: 'membro' },
+    { usuario_id: MARCOS_ID, nome: 'Marcos', avatar_url: null, papel: 'membro' },
+    { usuario_id: TIAGO_ID, nome: 'Tiago', avatar_url: null, papel: 'membro' },
+  ]);
+});
+
+async function abrirGrade(page: import('playwright/test').Page) {
+  await page.goto('/empresa/pessoas');
+  await page.getByRole('button', { name: 'Grade' }).click();
+}
+
+test('as abas continuam sendo o padrao -- a grade e opcional', async ({ page }) => {
+  await page.goto('/empresa/pessoas');
+  await expect(page.getByRole('tab', { name: 'Pessoas', selected: true })).toBeVisible();
+  await expect(page.getByRole('table', { name: /por setor e por grau/i })).toHaveCount(0);
+});
+
+test('a grade tem uma coluna por setor mais "Sem setor"', async ({ page }) => {
+  await abrirGrade(page);
+  await expect(page.getByRole('button', { name: /Setor Comercial/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Setor Operações/ })).toBeVisible();
+  await expect(page.getByText('Sem setor')).toBeVisible();
+});
+
+test('uma faixa por grau, com os cargos daquele grau', async ({ page }) => {
+  await abrirGrade(page);
+  await expect(page.getByRole('button', { name: /Cargo Gerente,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Cargo Gerente de Ops,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Cargo Analista,/ })).toBeVisible();
+});
+
+test('duas pessoas do mesmo setor e grau empilham', async ({ page }) => {
+  await abrirGrade(page);
+  await expect(page.getByRole('button', { name: /Diego/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Marcos/ })).toBeVisible();
+});
+
+test('quem nao tem cargo aparece, nao some', async ({ page }) => {
+  await abrirGrade(page);
+  await expect(page.getByRole('button', { name: /Tiago/ })).toBeVisible();
+  await expect(page.getByText('Sem cargo definido')).toBeVisible();
+});
+
+test('o cartao de pessoa leva setor e cargo no nome acessivel, nao so na cor', async ({ page }) => {
+  await abrirGrade(page);
+  const rotulo = await page.getByRole('button', { name: /Bruno/ }).getAttribute('aria-label');
+  expect(rotulo).toMatch(/Gerente/);
+  expect(rotulo).toMatch(/Comercial/);
+});
+
+test('todo alvo focavel da grade respeita o piso de 44px', async ({ page }) => {
+  await abrirGrade(page);
+  const focaveis = page.locator('[data-hierarquia] button, [data-hierarquia] a');
+  const total = await focaveis.count();
+  expect(total).toBeGreaterThan(0);
+  for (let i = 0; i < total; i += 1) {
+    const caixa = await focaveis.nth(i).boundingBox();
+    if (!caixa) continue;
+    const texto = (await focaveis.nth(i).textContent())?.trim() ?? '(sem texto)';
+    expect(caixa.height, `alvo "${texto}" abaixo de 44px`).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('a grade nao estoura a largura em 1024px', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await abrirGrade(page);
+  const estoura = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(estoura, 'a pagina nao rola na horizontal').toBe(false);
+});
