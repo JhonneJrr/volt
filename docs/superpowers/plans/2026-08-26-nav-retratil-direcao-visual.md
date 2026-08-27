@@ -435,9 +435,13 @@ A divergência 0.40 / 0.45 que já existe entre paleta e gaveta é anterior a es
 rodada e **fica registrada, não corrigida** — unificar é mexer em dois componentes
 fora do escopo desta fase, sem pedido.
 
-O véu, completo: `absolute inset-0 cursor-default bg-[rgb(8_10_20/0.45)] backdrop-blur-sm transition-opacity duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none`,
-num `<button type="button" tabIndex={-1} aria-label="Fechar navegação">` — o mesmo
-padrão de `Dialog.tsx` / `PaletaComandos.tsx` / `DrawerDetalhes.tsx`.
+O véu, completo: `fixed inset-0 cursor-default bg-[rgb(8_10_20/0.45)] backdrop-blur-sm transition-opacity duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none`,
+num `<button type="button" tabIndex={-1} aria-label="Fechar navegação (véu)">` — o
+mesmo padrão de `Dialog.tsx` / `PaletaComandos.tsx` / `DrawerDetalhes.tsx`.
+`fixed`, não `absolute`: o véu é irmão do `<nav>` dentro de um `<div>` sem
+`position: relative` em `AppShellEmpresa.tsx` — `absolute` ali ancoraria no
+initial containing block e rolaria com o documento, o mesmo bug de
+posicionamento do Critical 1 corrigido em §5.9.
 
 ---
 
@@ -534,7 +538,7 @@ traço de marca da casca).
 | 5.6 | **Ícone maior na Trilha (20px ou 22px)** | O ícone redimensionando no meio da transição de largura é o "efeito espalhado" contra o qual a `frontend-design` avisa. Aberta ↔ Trilha tem de ler como **um** movimento. |
 | 5.7 | **`justify-center` na linha da Trilha** | Desnecessário: `w-10` com `px-3` e ícone de 16px já centraliza por aritmética (40 − 12 − 12 = 16). Classe que não faz nada é classe que engana quem lê depois. |
 | 5.8 | **`transition-all` no `<nav>`** | Animaria também `background-color` e o `box-shadow` do item ativo, arrastando a régua de marca para dentro de uma transição que não é dela. `transition-[width,padding]` é exatamente o que muda. |
-| 5.9 | **`overflow-y-auto` na lista de itens** | `overflow` num eixo recorta os dois: cortaria o tooltip (§2) e o contorno de foco (§3.2), que encosta em x=0 e x=48. E é inútil — a barra mede **608px** em Aberta e 616px na Trilha, contra os 720px da viewport de teste: **112px de folga** (tabela em §3.6). Se um dia passar, quem rola é a `window` (`CLAUDE.md`). |
+| 5.9 | **`overflow-y-auto` na lista de itens, sem distinguir Gaveta de Trilho/Aberta** | Recusado como recusa ÚNICA — **corrigido** pelo Fix round 2 (Critical 1 da revisão final), que separou os dois casos. Para a Trilha/Aberta (`lg:relative`, no fluxo) a recusa original continua de pé: `overflow` recortaria o tooltip (§2) e o contorno de foco (§3.2), que encosta em x=0 e x=48, e é inútil — a barra mede **608px** em Aberta e 616px na Trilha, contra os 720px da viewport de teste: **112px de folga** (tabela em §3.6); se um dia passar, quem rola é a `window` (`CLAUDE.md`). Mas para a Gaveta (`fixed inset-y-0`, FORA do fluxo) o argumento "quem rola é a `window`" é falso: um elemento `fixed` não rola com o documento, então em telefone pequeno (~360×640, abaixo dos 608px) os últimos itens ficavam fora da tela sem gesto que os alcançasse. A classe final: `overflow-y-auto overscroll-contain` na BASE do `<nav>` (Gaveta) e `lg:overflow-visible` no bloco `lg:` (Trilha/Aberta, devolvendo a dobra do tooltip intacta). |
 | 5.10 | **Borda direita no trilho (`border-r`)** | É a aresta que o tooltip precisa atravessar sem costura. Uma linha ali corta a dobra ao meio. O contraste do trilho contra `bg-canvas` já vem do próprio chão (`#ffffff` sobre `#f1eefb`; `#232032` sobre `#0b0a12`). |
 | 5.11 | **`duration-200` literal, como o spec §4.8 escreveu** | Seria o único valor de movimento da casca fora da escala `--duration-*`. Ver §3.4 para o raciocínio completo do desvio. |
 | 5.12 | **`--duration-slow` (240ms) para o trilho** | Aquele balde está documentado no CSS para "modais, transições de tela" — coisas que entram por cima. O trilho reflui no lugar, e é acionável em sequência por `Ctrl+B`. A Gaveta, sim, usa 240ms (§3.4). |

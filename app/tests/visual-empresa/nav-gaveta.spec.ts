@@ -246,3 +246,47 @@ test('redimensionar para ≥1024px com a Gaveta aberta fecha ela sozinha (o trap
   );
   expect(focoContinuaPresoNoNav).toBe(false);
 });
+
+// Fix round 2 (Critical 1 da revisão final): a Gaveta é `fixed inset-y-0` —
+// a altura trava na viewport e, sem `overflow`, transborda em silêncio (os
+// itens têm `min-height`, o flex não os encolhe). A soma da tabela do
+// documento de direção visual (§3.6) dá 608px com os 9 itens (Hierarquia
+// incluída) — acima da viewport de layout de um iPhone SE / Android 360×640
+// em retrato (~554-560px depois da barra de URL). Este teste usa 360×600,
+// abaixo dos 608px calculados, para reproduzir o transbordamento.
+//
+// Ordem seguida: TDD verde-após-fix — este teste foi escrito e rodado DEPOIS
+// de aplicar `overflow-y-auto overscroll-contain` em `NavEmpresa.tsx`, não
+// antes. Não há captura de RED nesta rodada (fix único, sem segunda
+// iteração) — a prova de regressão é este teste GREEN mais a leitura do CSS
+// computado abaixo.
+test('em viewport baixa (360×600), a Gaveta rola internamente e o toggle de tema no rodapé fica alcançável', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  await page.goto('/empresa/pendencias');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toBeInViewport();
+  // 9 itens (Hierarquia incluída — o `beforeEach` deste arquivo concede
+  // `gerir_pessoas`): o pior caso, 608px, o que a tabela do documento mede.
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
+
+  // O `<nav>` precisa ter `overflow-y: auto` computado — sem isso o
+  // transbordamento não tem para onde ir.
+  const overflowY = await nav.evaluate((el) => getComputedStyle(el).overflowY);
+  expect(overflowY).toBe('auto');
+
+  // Prova comportamental, não só CSS: o toggle de tema no rodapé — o último
+  // elemento focável da Gaveta — precisa ficar alcançável rolando DENTRO do
+  // `<nav>` (que é quem tem `overflow-y-auto`), não a `window` (que não
+  // rola: o painel é `fixed`).
+  const toggle = nav.getByRole('switch');
+  await toggle.scrollIntoViewIfNeeded();
+  await expect(toggle).toBeInViewport();
+
+  // E o item "Hierarquia" (9º, o outro apontado no achado) também.
+  const hierarquia = page.getByRole('link', { name: 'Hierarquia' });
+  await hierarquia.scrollIntoViewIfNeeded();
+  await expect(hierarquia).toBeInViewport();
+});

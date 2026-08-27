@@ -134,13 +134,24 @@ export function NavEmpresa({
         // explícito sempre vence `auto` na mesma pilha); a `lg:z-30` abaixo
         // neutraliza isso quando a barra volta a ser trilho/coluna.
         'fixed inset-y-0 left-0 z-50 w-72 border-r border-border-glass shadow-glass-lg',
+        // Fix round 2 (Critical 1 da revisão final): a Gaveta é `fixed`, então
+        // não rola com a `window` (ao contrário do trilho, que fica no fluxo
+        // — ver `docs/.../nav-retratil-direcao-visual.md` §5.9, corrigida por
+        // esta mudança). Em telefone pequeno (~360×640) a soma dos 9 itens +
+        // cabeçalho + rodapé passa de 608px, e sem rolagem própria os
+        // últimos itens (Hierarquia, o toggle de tema) ficavam fora da tela
+        // e inalcançáveis, mesmo continuando no tab order. `overscroll-contain`
+        // evita que o scroll da Gaveta "vaze" para a página atrás do véu.
+        'overflow-y-auto overscroll-contain',
         'transition-transform duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none',
         gavetaAberta ? 'translate-x-0' : '-translate-x-full',
         // ≥1024px: coluna no fluxo (contrapesos obrigatórios — §4 do
         // documento: sem eles o trilho herdaria a borda/sombra/translate da
         // Gaveta e sairia da tela, ou vestiria a borda que a dobra do
-        // tooltip precisa atravessar sem costura).
-        'lg:relative lg:z-30 lg:translate-x-0 lg:border-r-0 lg:shadow-none',
+        // tooltip precisa atravessar sem costura). `lg:overflow-visible`
+        // devolve a dobra do tooltip da Trilha: o tooltip sai do `<nav>` por
+        // `absolute` e precisa de um ancestral SEM `overflow` recortando-o.
+        'lg:relative lg:z-30 lg:translate-x-0 lg:border-r-0 lg:shadow-none lg:overflow-visible',
         'lg:w-[var(--nav-empresa-largura)]',
         'lg:transition-[width,padding] lg:duration-[var(--duration-base)] lg:ease-glass lg:motion-reduce:transition-none',
       )}
