@@ -450,7 +450,7 @@ export function CriacaoInline({
           ref={painelRef}
           role="dialog"
           aria-label={`Novo${artigo === 'a' ? 'a' : ''} ${rotulo}`}
-          aria-modal="false"
+          aria-modal="true"
           className={cn(
             'absolute left-0 top-full z-40 mt-2 flex w-[min(288px,92vw)] flex-col gap-3 rounded-glass-sm',
             'border border-border-glass bg-surface-strong p-4 shadow-glass-lg',
@@ -875,7 +875,6 @@ function AbaSetores({
         <CriacaoInline
           rotulo="setor"
           aoCriar={(nome) => criarSetor.mutateAsync(nome).then(() => {})}
-          className="sm:max-w-md"
           renderGatilho={(abrir) => (
             <Button type="button" variant="secondary" className="self-start" onClick={abrir}>
               <Plus size={14} aria-hidden />

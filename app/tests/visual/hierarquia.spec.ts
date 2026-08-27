@@ -191,13 +191,20 @@ test('DONO: ve a empresa toda — os 2 setores, os 2 cargos e as 3 pessoas', asy
   // dono ("Dono · vê e faz tudo" em vez do "—" que ele estranhava). Sem
   // isto, `textoDaCelulaDeCargo` (`PessoasPage.tsx`) nasceu sem rede: nada
   // aqui provava que a coluna "Vê" de fato dobrou dentro da célula de Cargo.
+  //
+  // A linha do DONO nunca é administrável (nem pela própria dona, nem por
+  // ninguém) — continua um `<span>` de texto puro, "Dono · vê e faz tudo".
   await expect(page.getByText('Dono · vê e faz tudo')).toBeVisible();
-  // colega-comercial tem CARGO_ANALISTA (escopo `setor`) — o nome do cargo
-  // dobrado com `ROTULO_ESCOPO['setor']` em minúsculo, fonte única do texto.
-  await expect(page.getByText('Analista · vê só os lançamentos do setor dela')).toBeVisible();
-  // colega-financeiro tem `cargo_id: null` — "Sem cargo atribuído", nunca
-  // "—" (que lia como "faltou preencher").
-  await expect(page.getByText('Sem cargo atribuído')).toBeVisible();
+  // Fix round 1 (revisão da Tarefa 7): a Task 6 fez o `<select>` SUBSTITUIR
+  // o `<span>` de texto solto para QUALQUER linha que a DONA administra —
+  // Carla e Felipe incluídos (dedup intencional, já aprovado; ver o
+  // docblock de `LinhaDeMembro` em `PessoasPage.tsx`). O texto "Analista ·
+  // vê só os lançamentos do setor dela"/"Sem cargo atribuído" só existe
+  // mais para quem NÃO administra — aqui a prova é o VALOR selecionado.
+  // colega-comercial tem CARGO_ANALISTA.
+  await expect(page.getByLabel('Trocar cargo de Carla Comercial')).toHaveValue(CARGO_ANALISTA.id);
+  // colega-financeiro tem `cargo_id: null` — a opção placeholder "Sem cargo".
+  await expect(page.getByLabel('Trocar cargo de Felipe Financeiro')).toHaveValue('');
 
   // Cargos: o seletor COMPLETO, cargo maior incluído.
   await page.getByRole('tab', { name: 'Cargos' }).click();
@@ -751,19 +758,22 @@ test('DONO troca o cargo/setor de um colega -- a RPC recebe o corpo certo e a te
   });
 
   await page.goto('/__preview/empresa-hierarquia');
-  await expect(page.getByText('Sem cargo atribuído')).toBeVisible();
+  // Fix round 1 (revisão da Tarefa 7): a DONA administra Carla, então esta
+  // célula sempre foi o `<select>` (dedup da Task 6, intencional e já
+  // aprovado) — o "Sem cargo atribuído" que este teste checava antes de
+  // interagir era sempre a leitura de quem NÃO administra, que não é o caso
+  // aqui. O placeholder "Sem cargo" (`value=""`) é o equivalente no
+  // `<select>`.
+  await expect(page.getByLabel('Trocar cargo de Carla Comercial')).toHaveValue('');
 
   await page.getByLabel('Trocar cargo de Carla Comercial').selectOption({ label: 'Analista' });
 
-  // `selectOption` só espera o evento de mudança do DOM, não a promessa
-  // assíncrona que o `onChange` dispara (`trocar` → `mutateAsync` → rede) —
-  // por isso a asserção que ESPERA (`toBeVisible`, com polling) vem antes da
-  // asserção síncrona sobre `corpo`: sem ela, o teste checaria a rede antes
-  // dela ter sido chamada. O refetch (invalidação de CHAVE_MEMBROS/
-  // CHAVE_VINCULOS) pegou o cargo_id novo -- o texto some "Sem cargo
-  // atribuído" e mostra o cargo com o escopo por extenso.
-  await expect(page.getByText('Analista · vê só os lançamentos do setor dela')).toBeVisible();
-  await expect(page.getByText('Sem cargo atribuído')).toHaveCount(0);
+  // `toHaveValue` faz polling (auto-retry) — é o que prova o ciclo
+  // mutação→invalidação→refetch, não só que `selectOption` mexeu no DOM na
+  // hora: o `<select>` é CONTROLADO por `vinculo?.cargo_id` (a query), então
+  // um re-render antes do refetch reverteria o valor de volta a "" se a
+  // mutação não tivesse de fato acontecido no servidor mockado.
+  await expect(page.getByLabel('Trocar cargo de Carla Comercial')).toHaveValue(CARGO_ANALISTA.id);
 
   expect(corpo).toMatchObject({
     p_espaco: USUARIO_MOCK,
@@ -818,8 +828,13 @@ test('a troca de cargo FALHA e a tela mostra o erro -- nao fica em silencio', as
   await page.getByLabel('Trocar cargo de Carla Comercial').selectOption({ label: 'Analista' });
 
   await expect(page.getByRole('alert')).toBeVisible();
-  // A troca não "pegou" na tela -- continua "Sem cargo atribuído".
-  await expect(page.getByText('Sem cargo atribuído')).toBeVisible();
+  // Fix round 1 (revisão da Tarefa 7): a DONA administra Carla, então esta
+  // célula é o `<select>` (dedup da Task 6, intencional) -- "Sem cargo
+  // atribuído" não é mais o que este caminho renderiza. A troca não "pegou"
+  // na tela: sem invalidação (a RPC falhou, `mutateAsync` nunca resolveu), o
+  // `<select>` CONTROLADO volta a refletir `vinculo?.cargo_id` (ainda
+  // `null`) -- o placeholder "Sem cargo" (`value=""`).
+  await expect(page.getByLabel('Trocar cargo de Carla Comercial')).toHaveValue('');
 });
 
 // ── Título explicando os estados nulos de Setor/Cargo (achado 1 da revisão) ─
@@ -846,12 +861,19 @@ test('celulas nulas de Setor e Cargo tem title explicando o estado -- achado 1 d
 
   await page.goto('/__preview/empresa-hierarquia');
 
+  // Fix round 1 (revisão da Tarefa 7): a DONA administra "Colega Sem Nada",
+  // então as duas células são `<select>` (dedup da Task 6, intencional) —
+  // não há mais `<span>` nenhum para carregar o `title`. O `title`
+  // explicativo (achado 1 desta mesma revisão) MUDOU DE LUGAR, não
+  // desapareceu: os dois `<select>` de `LinhaDeMembro` (`PessoasPage.tsx`)
+  // agora recebem o MESMO `title` que o `<span>` só-leitura sempre teve —
+  // ver o "Fix round 1" no docblock de `LinhaDeMembro`.
   const linha = page.getByRole('row', { name: /Colega Sem Nada/ });
-  await expect(linha.getByText('—', { exact: true })).toHaveAttribute(
+  await expect(linha.getByLabel('Trocar setor de Colega Sem Nada')).toHaveAttribute(
     'title',
     'Ninguém atribuiu esta pessoa a um setor ainda.',
   );
-  await expect(linha.getByText('Sem cargo atribuído')).toHaveAttribute(
+  await expect(linha.getByLabel('Trocar cargo de Colega Sem Nada')).toHaveAttribute(
     'title',
     'Sem cargo: esta pessoa ainda não pode lançar nem editar nada. Um cargo libera o acesso.',
   );

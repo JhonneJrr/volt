@@ -353,9 +353,15 @@ test('apos criar funcionario com cargo, a linha nova mostra o cargo -- nao fica 
   await expect(page.getByText(/Conta de Carla criada/i)).toBeVisible();
   await page.getByRole('button', { name: 'Concluir' }).click();
 
+  // Fix round 1 (revisão da Tarefa 7): a Task 6 fez o `<select>` SUBSTITUIR o
+  // `<span>` de texto solto para quem administra (dedup intencional, já
+  // aprovado) — a DONA vendo Carla é exatamente esse caso, então a célula de
+  // Cargo é um `<select>`, não mais o texto "Analista · vê só os
+  // lançamentos do setor dela". A prova de que a invalidação funcionou (o
+  // motivo deste teste existir) passa a ser o VALOR do `<select>`, não um
+  // texto que este caminho nunca mais renderiza.
   const linhaCarla = page.getByRole('row', { name: /Carla Souza/ });
-  await expect(linhaCarla.getByText('Analista · vê só os lançamentos do setor dela')).toBeVisible();
-  await expect(linhaCarla.getByText('Sem cargo atribuído')).toHaveCount(0);
+  await expect(linhaCarla.getByLabel('Trocar cargo de Carla Souza')).toHaveValue(ID_CARGO);
 });
 
 /**

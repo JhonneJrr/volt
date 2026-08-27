@@ -158,10 +158,21 @@ function tituloDoCargo(membro: MembroDoEspaco, vinculo: VinculoDoMembro | undefi
  * dentro do `<select>`). `podeAdministrar` agora decide qual das duas
  * exibições aparece, nunca as duas: `<select>` sozinho para quem administra,
  * `<span>` sozinho (com o escopo por extenso, "Analista · vê só os
- * lançamentos do setor dela") para quem só lê. Ninguém perde informação —
- * o valor selecionado do `<select>` já é o mesmo dado que o `<span>` dizia —
- * e a Task 7/`hierarquia.spec.ts` seguem provando o mesmo comportamento de
- * autoridade, que não mudou aqui.
+ * lançamentos do setor dela") para quem só lê.
+ *
+ * ── Fix round 1 (revisão da Tarefa 7): o `title` explicativo NÃO era o mesmo
+ * dado que o `<span>` dizia ──────────────────────────────────────────────
+ * O parágrafo original desta correção afirmava "ninguém perde informação".
+ * Falso num ponto: o `title` que explica um estado nulo (`tituloDoSetor`/
+ * `tituloDoCargo`, "Ninguém atribuiu esta pessoa a um setor ainda." / "Sem
+ * cargo: esta pessoa ainda não pode lançar nem editar nada.") só existia no
+ * `<span>` — o `<select>` nunca ganhou esse `title`, então quem administra
+ * (o caso mais comum: o dono olhando qualquer colega) parou de ver a
+ * explicação, só o rótulo cru "Sem setor"/"Sem cargo" dentro do dropdown.
+ * Os dois `<select>` abaixo agora recebem o MESMO `title` que o `<span>`
+ * já calculava — sem reintroduzir o `<span>`, sem duplicar o nome do
+ * cargo/setor (que o `<select>` já mostra sozinho): só a explicação do
+ * estado nulo, que não tinha equivalente nenhum no controle editável.
  */
 function LinhaDeMembro({
   espacoId,
@@ -244,6 +255,12 @@ function LinhaDeMembro({
           {podeAdministrar ? (
             <select
               aria-label={`Trocar setor de ${nome}`}
+              // Mesmo `title` explicativo que a versão só-leitura (`tituloDoSetor`)
+              // já dava ao "—" — a Task 6 tirou o `<span>` duplicado, mas quem
+              // administra também precisa saber POR QUE a célula está vazia, não
+              // só quem lê. `undefined` quando há setor: nenhum tooltip a mais
+              // que o nome do setor selecionado já não diga sozinho.
+              title={tituloDoSetor(vinculo)}
               className={CLASSE_SELECT_LINHA}
               value={vinculo?.setor_id ?? ''}
               disabled={definir.isPending}
@@ -266,6 +283,11 @@ function LinhaDeMembro({
           {podeAdministrar ? (
             <select
               aria-label={`Trocar cargo de ${nome}`}
+              // Mesmo `title` explicativo que `tituloDoCargo` já dava à versão
+              // só-leitura — ver o comentário equivalente no `<select>` de Setor
+              // acima. `undefined` para o dono (nunca há "estado nulo" a
+              // explicar na própria linha) e para quem já tem cargo.
+              title={tituloDoCargo(membro, vinculo)}
               className={CLASSE_SELECT_LINHA}
               value={vinculo?.cargo_id ?? ''}
               disabled={definir.isPending}
