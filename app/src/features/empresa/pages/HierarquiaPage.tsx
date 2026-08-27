@@ -176,15 +176,30 @@ export function HierarquiaPage() {
     const meuSetorId = meuVinculo?.setor_id ?? null;
 
     // Recorte por quem olha (correção pós-review da Tarefa 6): a grade usava
-    // as listas BRUTAS de setores/cargos/membros, então um gerente delegado
-    // via mais gente/cargo/setor na Grade do que via nas abas — a UI passava
-    // a expor mais do que expunha ontem, sem o dono ter decidido isso. As
-    // MESMAS três funções que `AbaCargos`/`AbaSetores`/`PessoasPage` usam
-    // (`recortePorQuemOlha.ts`) valem aqui, para o mesmo usuário ver o MESMO
-    // conjunto em qualquer uma das duas visões.
+    // as listas BRUTAS de setores/membros, então um gerente delegado via mais
+    // gente/setor na Grade do que via nas abas — a UI passava a expor mais do
+    // que expunha ontem, sem o dono ter decidido isso. As MESMAS funções que
+    // `AbaSetores`/`PessoasPage` usam (`recortePorQuemOlha.ts`) valem aqui,
+    // para o mesmo usuário ver o MESMO conjunto em qualquer uma das duas
+    // visões.
     const setoresParaGrade = setoresVisiveis(setores.data ?? [], souDono, meuSetorId);
-    const cargosParaGrade = cargosVisiveis(cargos.data ?? [], souDono, meuCargo);
     const membrosParaGrade = membrosVisiveis(membros.data ?? [], vinculoPorUsuario, souDono, meuSetorId);
+
+    // Cargos NÃO passam por `cargosVisiveis` aqui (correção pós-review 2): ela
+    // recorta pelo eixo de GERENCIAR (o que este cargo pode editar/atribuir),
+    // não pelo eixo de LER o rótulo de um colega. Se um gerente delegado de
+    // grau 3 tem uma colega Diretora (grau 1) no mesmo setor,
+    // `cargosVisiveis` remove "Diretora" da lista — `montarMatriz` não acha o
+    // `cargoId` dela e, pela regra de nunca sumir com ninguém, jogaria a
+    // colega em "Sem cargo definido": uma mentira pior que não mostrar nada.
+    // `PessoasPage.textoDaCelulaDeCargo` já resolve o nome do cargo pela
+    // lista CHEIA por este mesmo motivo — a grade segue a mesma regra. NÃO
+    // troque para `cargosVisiveis` "para ficar consistente com os outros
+    // dois": os outros dois são sobre quem se pode VER; este é sobre o que se
+    // pode ADMINISTRAR, e é por isso que `AbaCargos` continua usando
+    // `cargosVisiveis` (e o plano A2 vai reusá-la para decidir o que é
+    // editável na grade).
+    const cargosParaGrade = cargos.data ?? [];
 
     return montarMatriz({
       setores: setoresParaGrade,

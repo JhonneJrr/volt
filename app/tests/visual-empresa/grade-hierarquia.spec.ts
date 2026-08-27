@@ -44,6 +44,14 @@ const CARGO_ANALISTA = {
   nivel: 7,
 };
 
+const CARGO_DIRETORA = {
+  id: 'cargo-diretora-gh',
+  nome: 'Diretora',
+  escopo: 'tudo',
+  permissoes: ['lancar', 'gerir_pessoas', 'apagar_lancamento'],
+  nivel: 1,
+};
+
 const BRUNO_ID = 'bruno-gh';
 const DIEGO_ID = 'diego-gh';
 const MARCOS_ID = 'marcos-gh';
@@ -201,4 +209,55 @@ test('recorte por quem olha: gerente delegado nao ve pessoa nem setor de fora do
   // O mesmo recorte vale para a COLUNA do setor alheio -- não só para a
   // pessoa: `AbaSetores` também esconde o setor que não é o do chamador.
   await expect(page.getByRole('button', { name: /Setor Operações/ })).toHaveCount(0);
+});
+
+/**
+ * Correção pós-review (rodada 2): o recorte de CARGO é sobre o que dá para
+ * GERENCIAR (`cargosVisiveis`, usada por `AbaCargos`), não sobre o que dá
+ * para LER -- `montarMatriz` recebe a lista CHEIA de cargos, o mesmo que
+ * `PessoasPage.textoDaCelulaDeCargo` já fazia. Um gerente delegado de grau
+ * 3 que tem uma colega Diretora (grau 1, mais forte que ele) no MESMO setor
+ * precisa ver o cargo real dela na grade -- jogá-la em "Sem cargo definido"
+ * seria pior que não mostrar nada: a tela mentiria sobre o cargo dela.
+ */
+test('colega com cargo mais forte que o do gerente delegado aparece com o cargo real, nao "sem cargo"', async ({
+  page,
+}) => {
+  const GERENTE_DELEGADO_ID = 'gerente-delegado-cargo-forte-gh';
+  const COLEGA_DIRETORA_ID = 'colega-diretora-gh';
+
+  await injetarSessaoFake(page, GERENTE_DELEGADO_ID);
+  // `cargos` do beforeEach não traz "Diretora" -- sobrescreve para incluir o
+  // cargo mais forte que o do gerente delegado (LIFO, mesmo padrão acima).
+  await interceptarRest(page, 'cargos', [CARGO_GERENTE, CARGO_ANALISTA, CARGO_DIRETORA]);
+  await interceptarRest(page, 'espaco_membros', [
+    {
+      usuario_id: GERENTE_DELEGADO_ID,
+      papel: 'membro',
+      cargo_id: CARGO_GERENTE.id,
+      setor_id: SETOR_COMERCIAL.id,
+      ativo: true,
+    },
+    {
+      usuario_id: COLEGA_DIRETORA_ID,
+      papel: 'membro',
+      cargo_id: CARGO_DIRETORA.id,
+      setor_id: SETOR_COMERCIAL.id,
+      ativo: true,
+    },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: GERENTE_DELEGADO_ID, nome: 'Gerente Delegado', avatar_url: null, papel: 'membro' },
+    { usuario_id: COLEGA_DIRETORA_ID, nome: 'Colega Diretora', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await abrirGrade(page);
+
+  const cartao = page.getByRole('button', { name: /Colega Diretora/ });
+  await expect(cartao).toBeVisible();
+  const rotulo = await cartao.getAttribute('aria-label');
+  expect(rotulo).toMatch(/Diretora/);
+  // A faixa/placa do cargo real também aparece -- a linha não colapsou.
+  await expect(page.getByRole('button', { name: /Cargo Diretora,/ })).toBeVisible();
+  await expect(page.getByText('Sem cargo definido')).toHaveCount(0);
 });
