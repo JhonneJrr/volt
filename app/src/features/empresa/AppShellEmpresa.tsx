@@ -1,8 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useNavigate } from 'react-router-dom';
 import { Building2, CloudOff } from 'lucide-react';
 import { paths } from '../../routes/paths';
-import { itensParaNav } from './itensDeNavegacao';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
 import { useCadastroPendente, useEspacosOndeGerencio, usePerfilAcesso, useSessao } from '../../lib/hooks';
@@ -15,8 +14,9 @@ import { Button } from '../../components/ui';
 import { PrimeiraPessoa } from './components/PrimeiraPessoa';
 import { ProvedorMesAtivo } from './MesAtivoEmpresa';
 import { TopbarEmpresa } from './components/TopbarEmpresa';
-import { ToggleTemaEmpresa } from './components/ToggleTemaEmpresa';
 import { PaletaComandos } from './components/PaletaComandos';
+import { NavEmpresa } from './components/NavEmpresa';
+import { ehAtalhoDeRecolher, gravarNavRecolhida, lerNavRecolhida } from './navEmpresaEstado';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
 /**
@@ -377,6 +377,21 @@ export function AppShellEmpresa() {
     !semSessao && !carregandoEspacos && !erroSemDadoBom && empresaDoUsuario !== null && espacoId === empresaDoUsuario.id;
   const [paletaAberta, setPaletaAberta] = useState(false);
 
+  // ── A barra retrátil (spec §4) ────────────────────────────────────────────
+  // Lida do `localStorage` UMA vez, no inicializador — não num `useEffect`,
+  // que faria a barra nascer Aberta e "pular" para a Trilha depois do primeiro
+  // paint. `lerNavRecolhida` já é à prova de acessor que lança.
+  const [navRecolhida, setNavRecolhida] = useState(lerNavRecolhida);
+  const [gavetaAberta, setGavetaAberta] = useState(false); // nunca persiste (spec §4.6)
+
+  function alternarNavRecolhida() {
+    setNavRecolhida((atual) => {
+      const proxima = !atual;
+      gravarNavRecolhida(proxima);
+      return proxima;
+    });
+  }
+
   useEffect(() => {
     if (!appFuncionando) return;
 
@@ -390,10 +405,22 @@ export function AppShellEmpresa() {
         evento.preventDefault();
         setPaletaAberta(true);
       }
+
+      // Ctrl+B / ⌘B — recolher a barra. Vizinho do Ctrl+K de propósito
+      // (spec §4.4). A guarda de campo de texto vive em `ehAtalhoDeRecolher`,
+      // que também cobre `contenteditable` — o que a guarda do Ctrl+K acima
+      // não faz.
+      if (ehAtalhoDeRecolher(evento)) {
+        evento.preventDefault();
+        alternarNavRecolhida();
+      }
     }
 
     document.addEventListener('keydown', aoTeclar);
     return () => document.removeEventListener('keydown', aoTeclar);
+    // `alternarNavRecolhida` não entra aqui: ela só usa a forma funcional de
+    // `setNavRecolhida`, então a identidade dela não importa entre renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appFuncionando]);
 
   const conteudo = semSessao ? (
@@ -473,46 +500,15 @@ export function AppShellEmpresa() {
     <ProvedorMesAtivo>
     {/* `tema-empresa`: identidade visual nova em teste (24/08), escopada aqui
         de propósito — ver `index.css` — para não mudar 1px do app Pessoal. */}
-    <div className="tema-empresa flex min-h-svh flex-col lg:flex-row">
+    <div className="tema-empresa flex min-h-svh flex-row">
       {!semNavegacao && (
-        <nav
-          data-nav-empresa
-          aria-label="Navegação principal"
-          className="flex shrink-0 items-center gap-1 overflow-x-auto bg-surface-strong p-2 text-text-secondary lg:w-[196px] lg:flex-col lg:items-stretch lg:overflow-visible lg:p-4"
-        >
-          <div className="hidden px-2 pb-4 text-[15px] font-extrabold tracking-[0.13em] text-text-primary lg:block">
-            VOLT
-          </div>
-          {itensParaNav(podeGerirPessoas).map(({ para, rotulo, Icone }) => (
-            <NavLink
-              key={para}
-              to={para}
-              // Só o Painel precisa de `end`: `/empresa` é PREFIXO de toda outra
-              // rota da seção (`/empresa/pagar`, `/empresa/dre`...), então sem
-              // isto o NavLink do Painel ficaria "ativo" em qualquer aba —
-              // dois itens com `aria-current` ao mesmo tempo. As demais rotas
-              // são folhas que não prefixam nenhuma irmã, então não precisam.
-              end={para === paths.empresaPainel}
-              className={({ isActive }) =>
-                [
-                  'flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-[13px]',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-                  // A régua vertical de destaque: `box-shadow: inset 3px 0 0 var(--color-accent)`.
-                  // Não é decoração opcional — é o único traço de cor de marca nesta casca.
-                  isActive
-                    ? 'bg-accent-soft font-semibold text-text-primary shadow-[inset_3px_0_0_var(--color-accent)]'
-                    : 'hover:bg-surface-hover',
-                ].join(' ')
-              }
-            >
-              <Icone size={16} aria-hidden />
-              {rotulo}
-            </NavLink>
-          ))}
-          <div className="lg:mt-auto lg:pt-2">
-            <ToggleTemaEmpresa className="ml-1 lg:ml-0" />
-          </div>
-        </nav>
+        <NavEmpresa
+          podeGerirPessoas={podeGerirPessoas}
+          recolhida={navRecolhida}
+          aoAlternarRecolhida={alternarNavRecolhida}
+          gavetaAberta={gavetaAberta}
+          aoFecharGaveta={() => setGavetaAberta(false)}
+        />
       )}
       <main className="min-w-0 flex-1 bg-canvas">
         {/* Suspense próprio — mesmo padrão de `AppLayout` (app pessoal): as

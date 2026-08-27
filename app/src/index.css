@@ -287,6 +287,27 @@
   --shadow-glass-lg: var(--glass-shadow-lg);
   --shadow-accent-glow: var(--accent-glow);
   --shadow-boia: var(--glass-shadow-sm), var(--boia-reflexo);
+
+  /* ── Largura da navegação lateral do Volt Empresa (26/08/2026) ────────────
+     Variável PRÓPRIA, de propósito. NÃO reutilizar `--mare-faixa-lateral`
+     (`:110` e `:701`): aquela é a largura da sidebar do lado PESSOAL, e serve
+     para `Mar.tsx:48` recortar o corredor onde as bolhas não sobem. A casca de
+     Empresa nunca monta o `<Mar>`.
+
+     ⚠️ Se um dia a barra do PESSOAL virar retrátil, `--mare-faixa-lateral` tem
+     de mudar NO MESMO COMMIT — senão as bolhas passam a subir por baixo da
+     sidebar recolhida.
+
+     Valor fechado pela direção visual da Tarefa 3
+     (docs/superpowers/plans/2026-08-26-nav-retratil-direcao-visual.md, §3.1):
+     256px na Aberta, nascida aqui para a barra ter largura correta no
+     primeiro pixel, antes de qualquer JS. O modo Trilha sobrescreve para 3rem
+     via `[data-nav-empresa][data-modo='trilha']`, abaixo — NÃO em `style`. */
+  --nav-empresa-largura: 16rem; /* 256px — Aberta */
+}
+
+[data-nav-empresa][data-modo='trilha'] {
+  --nav-empresa-largura: 3rem; /* 48px — Trilha, só a partir de lg: */
 }
 
 .dark .tema-empresa {

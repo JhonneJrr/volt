@@ -31,13 +31,38 @@ test('os nove itens da navegação estão visíveis ao mesmo tempo', async ({ pa
   }
 });
 
-test('abaixo de 900px a lateral vira topo e não come a área de conteúdo', async ({ page }) => {
+// Reescrito pela Tarefa 5 (2026-08-26) — spec
+// `docs/superpowers/specs/2026-08-26-nav-retratil-e-cabecalhos-design.md`
+// §5.4: "o teste da faixa horizontal contradiz o desenho novo". A barra
+// deixou de virar uma faixa de TOPO abaixo de 900px — virou a Gaveta
+// (sobreposta, `absolute` + `translateX`, spec §4.3). O que este teste
+// sempre protegeu — a navegação não come a área de conteúdo no celular —
+// continua valendo, e mais forte: a Gaveta agora fica FORA DA TELA por
+// padrão, então o `<main>` nem reparte a largura com ela.
+//
+// A Tarefa 6 estende este arquivo: `gavetaAberta` ainda é sempre `false`
+// nesta rodada (não há botão "Menu" na topbar nem `Esc` para fechar — spec
+// §5.4 pede os dois, mas são o CORPO da Gaveta, que é dela). Quando a
+// Tarefa 6 fiar o botão, este teste ganha a metade que falta: abrir a
+// Gaveta, medir a largura sobreposta (~288px) e provar que `Esc` fecha e
+// devolve o foco.
+test('abaixo de 1024px a Gaveta fica fora da tela por padrão, e o conteúdo ocupa a largura toda', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto('/__preview/empresa');
 
   const lateral = page.locator('[data-nav-empresa]');
   const caixa = await lateral.boundingBox();
-  expect(caixa!.width).toBeGreaterThan(700); // virou faixa horizontal
+  // `-translate-x-full` desloca a Gaveta (288px) inteiramente para fora da
+  // borda esquerda — a aresta direita dela (`x + width`) não passa de 0.
+  expect(caixa!.x + caixa!.width).toBeLessThanOrEqual(0);
+
+  // A barra não participa mais do fluxo (`absolute`) abaixo de `lg:`, então
+  // o `<main>` ocupa a largura inteira — nada "come" a área de conteúdo.
+  const conteudo = page.locator('main');
+  const caixaConteudo = await conteudo.boundingBox();
+  expect(caixaConteudo!.width).toBeGreaterThanOrEqual(790);
 });
 
 // A Fase 7b já foi mordida por um cheque cego aqui: o overflow do documento não
