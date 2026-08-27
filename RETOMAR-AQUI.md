@@ -1,85 +1,123 @@
 # RETOMAR AQUI
 
-**A rodada de polimento visual pós nav-retrátil do Volt Empresa está FECHADA,
-mas AINDA NÃO MESCLADA (27/08).** As 9 tarefas de produto do plano
-`docs/superpowers/plans/2026-08-27-polimento-visual-empresa.md` fecharam sem
-Critical sobrevivendo ao fix loop: a Tarefa 7 (única com revisão escalada a
-Opus, por ser lógica de foco/interação nova) teve 1 rodada de fix que também
-absorveu — por decisão explícita do dono de poupar token — uma regressão real
-da Tarefa 6, já fechada como "complete"; a Tarefa 8 teve 1 rodada de fix (1
-Important, docblock invertido) e um retarget de "Setor" para "Categoria"
-decidido em ruling do controlador. Um fix fora do plano (Causa 1 — navegação
-de mês em Lançamentos) entrou entre as Tarefas 7 e 8, verificado por teste
-dedicado + suíte `visual-empresa` inteira, sem revisão de tarefa própria (por
-pedido do dono). Esta Tarefa 10 rodou o portão completo do branch inteiro e
-registrou as dívidas — não houve revisão final whole-branch dedicada nesta
-rodada (corte de token autorizado pelo dono a partir da Tarefa 8).
+**Campanha de reestruturação de UI/UX do Volt Empresa — em andamento, pausada
+em 27/08 a pedido do dono.** O plano A1 (o primeiro de cinco) está implementado
+e falta fechá-lo com duas etapas de revisão. Nada foi mergeado nem pushado:
+**18 commits não enviados** no branch `worktree-empresa-polimento`, HEAD
+`ae9e129`.
 
-**Leia `docs/ROADMAP-EMPRESA.md` PARTE 6** (seção "Da rodada de polimento
-visual — pós nav-retrátil") — tem as sete dívidas que esta rodada abre: um
-`<h1>` duplicado em `/empresa/consultor` (parked, página fora do escopo), a
-duplicação de markup do seletor de ícone/cor entre `CategoriasDoSetor.tsx` e
-`AddCategoriaDialog.tsx` (parked, fora do escopo de arquivos da Tarefa 8), o
-retarget de Setor→Categoria pendente de validação com o dono, dois achados
-menores de metodologia de teste (Tarefas 4 e 5), uma frase mal escrita no
-documento de direção visual, e a dívida explícita da Causa 2 (Consultor grava
-tudo como pago). O relatório completo desta Tarefa 10 — comandos exatos,
-números do portão e autorrevisão — está em
-`.superpowers/sdd/2026-08-27-polimento-visual-empresa/task-10-report.md`. O
-ledger completo de todas as 10 tarefas, com cada ruling do controlador, está
-em `.superpowers/sdd/2026-08-27-polimento-visual-empresa/progress.md`.
+⚠️ **Uma coisa desta campanha JÁ ESTÁ EM PRODUÇÃO:** a migration `0048`
+(`setores.cor` e `setores.icone`), aplicada em 27/08 com autorização explícita
+do dono. Não destrutiva, os 5 setores existentes intactos com ambas as colunas
+nulas. Foi a única coisa que saiu do worktree.
 
 ---
 
-## O portão de fecho — números reais medidos em 27/08 (Tarefa 10)
+## Onde a campanha está
 
-Rodado em série, sem paralelismo: `lint && build && unit &&
-visual-empresa && visual --workers=1`.
+O spec aprovado (`docs/superpowers/specs/2026-08-27-reestruturacao-ui-ux-empresa-design.md`)
+cobre **quatro telas**. Ele se desdobra assim:
 
-| projeto | resultado |
+```
+CAMPANHA (4 telas)
+├── Fase A · Hierarquia          → 3 planos
+│   ├── A1 · fundação + grade    → ✅ IMPLEMENTADO (falta fechar a revisão)
+│   ├── A2 · painéis + corte das abas    → plano não escrito
+│   └── A3 · lista + arrastar + estados  → plano não escrito
+├── Fase B · DRE                 → spec pronto, plano não escrito
+└── Fase C · Análises + Painel   → spec pronto, plano não escrito
+```
+
+**Um plano de cinco.** É alicerce da primeira tela, não a primeira tela pronta.
+
+### O que muda na tela hoje: quase nada, de propósito
+
+Abrindo a Hierarquia, ela está **igual** — as três abas continuam lá e continuam
+sendo o padrão. A grade só aparece clicando em "Grade", e **não edita nada**:
+clicar em coluna, placa de cargo ou pessoa ainda não abre painel. Os painéis são
+o A2.
+
+Isso foi decisão de desenho: promover a grade antes dos painéis existirem
+tiraria capacidade do produto no meio da campanha. O critério de sucesso da
+última tarefa do A1 foi literalmente "toda a suíte existente passa sem um único
+teste ser editado".
+
+---
+
+## Para retomar o A1, na ordem
+
+O ledger completo (tarefas, rulings, achados diferidos, e os passos abaixo com
+mais detalhe) está em
+`.superpowers/sdd/2026-08-27-hierarquia-a1-a-grade/progress.md`.
+⚠️ **`.superpowers/` é git-ignored** — esse arquivo só existe nesta máquina.
+
+1. **Re-revisão escopada do último fix round da Tarefa 6.** Único item aberto.
+   `scripts/review-package <plano> 945518f ae9e129`, despachar
+   `re-review-prompt.md` com os 4 Important + 2 Minor daquela revisão como
+   findings a verdictar. Sonnet basta — é diff de conserto.
+2. Limpa: fechar a Tarefa 6 e marcar o A1 completo.
+3. **Revisão final whole-branch**, em **Opus**, com
+   `requesting-code-review/code-reviewer.md`. Apontar para as linhas
+   `minor (deferred)` e `parked` do ledger para triagem.
+4. Um fix wave único se houver achados, uma re-revisão escopada, adjudicar
+   residuais.
+5. Só então `superpowers:finishing-a-development-branch`.
+   **Nada de merge/push sem palavra explícita do dono** — a rodada de polimento
+   visual teve autorização própria e esta NÃO a herda.
+
+---
+
+## O que o A1 entregou
+
+| | |
 |---|---|
-| `lint` | 0 erro, 46 warnings pré-existentes, **zero `jsx-a11y`** |
-| `build` | limpo |
-| `unit` | **711 passed** |
-| `visual-empresa` | **196 passed** |
-| `visual` (`--workers=1`, isolado) | **217 passed · 2 skipped · 0 failed** |
+| Migration `0048` | `setores.cor`/`icone` — **aplicada em produção** |
+| Camada `lib` | Setor ganhou `atualizarSetor` e `apagarSetor`, que não existiam |
+| `montarMatriz` | Função pura, 13 testes — a estrutura da grade |
+| `corDoSetor` | Função pura, 6 testes — uma cor por setor no app inteiro |
+| `CriacaoInline` | Extraído do arquivo de rota para componente próprio |
+| `recortePorQuemOlha` | Os predicados de recorte, antes duplicados nas 3 abas |
+| A grade | `GradeHierarquia` + `CartaoDePessoa`, atrás do alternador |
 
-Bate os pisos herdados da rodada de navegação retrátil (`unit` ≥706,
-`visual-empresa` ≥178, `visual` 217/2/0). Nenhum flake em nenhum dos três
-projetos.
-
----
-
-## O que ficou aberto
-
-Ver PARTE 6 do `ROADMAP-EMPRESA.md` (seção desta rodada, itens 31–37) para o
-texto completo de cada dívida. Resumo: dois achados "Important" deixados
-deliberadamente parked por estarem fora do escopo de arquivos do plano (o
-`<h1>` duplicado do Consultor, e a duplicação do seletor de ícone/cor), uma
-decisão de produto pendente de validação com o dono (o retarget de Setor para
-Categoria na Tarefa 8), dois achados menores de metodologia de teste, uma
-imprecisão cosmética no documento de direção visual, e a dívida explícita da
-Causa 2 (fora do plano, o Consultor grava lançamento como já pago
-independente de data).
+Números na última medição isolada: `visual-empresa` 207/207, `visual` 47/47 no
+recorte de hierarquia, lint e build limpos, zero teste pré-existente editado.
 
 ---
 
-## 🎯 O que fazer ao retomar
+## Três coisas que precisam viajar para o A2
 
-**Parar e apresentar ao dono — mesmo protocolo da rodada anterior.** Não há
-autorização de merge/push ainda: apresentar os números do portão acima e as
-dívidas da PARTE 6, e esperar a palavra dele antes de mesclar em `master` (ou
-de aplicar qualquer coisa em produção — esta rodada não tem nenhuma migration
-pendente). Depois da decisão dele sobre o merge, ler PARTE 3 item 5 do
-`ROADMAP-EMPRESA.md` (a fila de candidatos à próxima fase) para o próximo
-passo de produto.
+1. **A guarda de servidor de `apagarSetor` é PRÉ-REQUISITO de qualquer botão de
+   apagar setor.** Todo FK de `setor_id` é `on delete set null` — apagar um setor
+   em uso apagaria o centro de custo de todo lançamento histórico dele, mudando
+   a DRE de meses fechados. A guarda hoje é só do cliente. Sem risco vivo agora
+   (a função não tem chamador), mas o A2 é quem cria o botão.
+2. **A pergunta do recorte na grade.** Hoje ela mostra o mesmo que as abas
+   mostram — conservador, para não expor mais do que a tela já expunha. Quando a
+   grade ganhar edição, decidir **com o dono** se um gerente delegado deve ver a
+   estrutura inteira ou só o próprio setor.
+3. **`app/src/types/database.ts` entra na lista de arquivos** de qualquer tarefa
+   que mexa em coluna. O A1 esqueceu e custou um concern.
+
+---
+
+## Um padrão que apareceu e vale carregar
+
+**Quatro das seis tarefas tiveram achado de teste fraco** — testes que pareciam
+bons e passariam contra código quebrado (um tripwire que checava ordem de duas
+strings, um `?? 0` que anulava a asserção, uma comparação em mesmo tick que não
+distingue aleatório-memoizado, um "empilham" que não checava a célula).
+
+A implementação saiu correta quase sempre; o que falhava era a rede. O que
+fechou foi passar a exigir **prova de mutação** nos fix rounds: quebrar o código
+de propósito, mostrar o teste falhando, desfazer, reportar a saída. Vale manter
+essa exigência nos planos seguintes.
 
 ---
 
 ## Como trabalhar
 
-Entrar por **`superpowers:subagent-driven-development`** e usar os templates
-dela, verbatim. As regras de higiene do harness estão na PARTE 1 e PARTE 5 do
-`ROADMAP-EMPRESA.md` — não duplicadas aqui.
+Entrar por **`superpowers:subagent-driven-development`** e usar os templates dela
+verbatim. As regras de higiene do harness estão na PARTE 1 e PARTE 5 do
+`docs/ROADMAP-EMPRESA.md` — não duplicadas aqui.
 
-Este arquivo é só o ponteiro — não duplique conteúdo aqui.
+Este arquivo é ponteiro. Não duplique conteúdo nele.

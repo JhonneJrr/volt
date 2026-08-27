@@ -127,6 +127,13 @@ Rodar de dentro de `app/`:
 - As rotas `/__preview/*` **não mostram mais dado mock** (caem em 401 + estado
   vazio). Para QA visual, intercepte a rede como fazem os testes em
   `app/tests/visual/`.
+- **NUNCA rode a suíte concorrente com `npm run build` ou com outro Playwright.**
+  Deu falso positivo duas vezes em 27/08: 174 falhas numa rodada, 128 em outra,
+  ambas em `visual-empresa`, ambas sumindo na re-rodada isolada (196/196 e
+  204/204). É contenção pelo mesmo dev server, não regressão. Duas ocorrências
+  independentes no mesmo dia fazem disso fato do ambiente — se a suíte de
+  empresa acusar dezenas de falhas de uma vez, **re-rode sozinha antes de
+  investigar qualquer coisa**.
 
 ## Comandos deste projeto
 
