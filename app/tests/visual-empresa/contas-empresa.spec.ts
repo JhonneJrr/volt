@@ -83,7 +83,9 @@ test('a tela lista as contas do espaco e mostra o saldo de cada uma', async ({ p
 
 test('o papel da aba aparece acima do titulo -- padrao Eyebrow das outras abas', async ({ page }) => {
   await page.goto('/empresa/contas');
-  await expect(page.getByText(/onde o dinheiro está/i)).toBeVisible();
+  // Eyebrow: código e rótulo
+  await expect(page.getByText(/12\.4–12\.5/)).toBeVisible();
+  await expect(page.getByText('contas', { exact: true })).toBeVisible();
 });
 
 test('criar conta manda o espaco_id certo no corpo', async ({ page }) => {

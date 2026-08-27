@@ -122,9 +122,6 @@ export function AnalisesEmpresaPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-text-primary">Análises</h1>
-          <p className="text-sm text-text-secondary">
-            Tendência dos últimos {rotuloJanela}: fluxo, orçado × realizado e onde o dinheiro foi.
-          </p>
           <Eyebrow codigo="2.5–2.6" texto="tendência" />
         </div>
         <SeletorJanela janela={janela} aoMudar={setJanela} />

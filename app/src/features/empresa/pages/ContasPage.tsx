@@ -148,9 +148,6 @@ export function ContasPage() {
       <header className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-text-primary">Contas</h1>
-          <p className="text-sm text-text-secondary">
-            Onde o dinheiro está: o saldo de cada conta, carteira e cartão da empresa.
-          </p>
         </div>
         <Button onClick={abrirNovaConta} className="shrink-0">
           Nova conta

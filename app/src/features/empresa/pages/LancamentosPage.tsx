@@ -294,10 +294,6 @@ export function LancamentosPage() {
       <header data-lancamentos-acoes className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-text-primary">Lançamentos</h1>
-          <p className="text-sm text-text-secondary">
-            Escrituração de {rotulo}: registre e edite as saídas e entradas da empresa por aqui — é o que
-            alimenta A pagar, A receber, Conferência, DRE e Painel.
-          </p>
           <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">registrar</p>
         </div>
       </header>

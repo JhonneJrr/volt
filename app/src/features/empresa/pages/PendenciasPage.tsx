@@ -184,12 +184,7 @@ export function PendenciasPage() {
   return (
     <div data-pendencias className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
-        <div>
-          <h1 className="text-xl font-bold text-text-primary">Pendências</h1>
-          <p className="text-sm text-text-secondary">
-            O que ainda não foi liquidado — contas a pagar, a receber e o que falta conferir.
-          </p>
-        </div>
+        <h1 className="text-xl font-bold text-text-primary">Pendências</h1>
 
         <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
           <span className="text-accent-strong">12.1–12.4</span>

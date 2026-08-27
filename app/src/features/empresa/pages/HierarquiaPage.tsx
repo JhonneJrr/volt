@@ -154,12 +154,7 @@ export function HierarquiaPage() {
   return (
     <div data-hierarquia className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
-        <div>
-          <h1 className="text-xl font-bold text-text-primary">Hierarquia</h1>
-          <p className="text-sm text-text-secondary">
-            Setores, cargos e quem tem conta — o cadastro que define o que cada pessoa vê e pode fazer.
-          </p>
-        </div>
+        <h1 className="text-xl font-bold text-text-primary">Hierarquia</h1>
 
         <Eyebrow codigo="3.1" texto="matriz de alçadas" />
 
