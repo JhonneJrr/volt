@@ -133,17 +133,36 @@ const TABELAS_QUE_USAM_SETOR = [
 ] as const;
 
 /**
- * Apaga um setor VAZIO. Recusa qualquer setor em uso, e a recusa é o ponto.
+ * Apaga um setor. NENHUM chamador existe hoje — o painel de setor é do plano
+ * A2 — então esta guarda não é risco vivo em produção agora. Mas o texto
+ * abaixo tem de ser verdade ANTES de qualquer botão de apagar nascer, porque
+ * é a verificação de quem for construir esse botão.
  *
- * ⚠️ Todo FK de `setor_id` é `on delete set null` — `espaco_membros` e
- * `transacoes` (0031:84-85,100-101), `orcamentos` (0037:140-141), `metas`
- * (0038:115-116), `categorias` (0040:229-230). Um DELETE num setor em uso não
- * apagaria só o setor: apagaria **o centro de custo de todo lançamento
- * histórico dele**, em silêncio, sem volta, mudando a DRE de meses fechados.
+ * ⚠️ A guarda abaixo (contar as cinco tabelas antes de apagar) é SÓ DO
+ * CLIENTE. A policy `setores_delete` (0030:133-136) confere apenas
+ * autoridade — `espacos_meus_como_dono()` — e não existe trigger, nem
+ * `on delete restrict`, nem predicado de "setor vazio" no servidor. Somado ao
+ * `on delete set null` de todo FK de `setor_id` (`espaco_membros` e
+ * `transacoes` em 0031:84-85,100-101; `orcamentos` em 0037:140-141; `metas`
+ * em 0038:115-116; `categorias` em 0040:229-230), isso quer dizer que:
  *
- * Contar antes não é a defesa (o servidor é) — é não oferecer uma ação cujo
- * efeito real ninguém prevê olhando a tela. Reatribuir antes de apagar é fase
- * própria.
+ * (a) hoje esta contagem é a ÚNICA barreira contra apagar um setor em uso —
+ *     não uma camada extra por cima de uma defesa do banco;
+ * (b) existe uma janela TOCTOU entre a contagem e o `.delete()` abaixo, e
+ *     qualquer outro cliente (PostgREST direto, outra aba, um bug futuro que
+ *     chame só a segunda metade) contorna esta função inteira e apaga o
+ *     setor em uso sem aviso nenhum;
+ * (c) por isso NENHUM botão de apagar setor pode ir para a tela antes de
+ *     existir uma guarda de SERVIDOR — expor esta função hoje venderia uma
+ *     segurança que o banco não garante;
+ * (d) essa guarda de servidor — um trigger `before delete` em `setores`, ou
+ *     `on delete restrict` nos FKs compostos, a decidir caso a caso — é
+ *     PRÉ-REQUISITO do plano A2, não um reforço opcional. Sem ela, a função
+ *     abaixo é checagem de UX, não proteção de dado.
+ *
+ * Um DELETE que passasse por cima desta contagem não apagaria só o setor:
+ * apagaria **o centro de custo de todo lançamento histórico dele**, em
+ * silêncio, sem volta, mudando a DRE de meses fechados.
  */
 export async function apagarSetor(setorId: UUID): Promise<void> {
   const emUso: string[] = [];
@@ -153,7 +172,17 @@ export async function apagarSetor(setorId: UUID): Promise<void> {
       .select('*', { count: 'exact', head: true })
       .eq('setor_id', setorId);
     if (error) throw error;
-    if (count !== null && count > 0) emUso.push(`${count} ${count === 1 ? singular : plural}`);
+    // `count` nulo não é "zero uso" — é a contagem falhando em silêncio. Uma
+    // função cujo propósito é RECUSAR tem de falhar FECHADA: nulo vira
+    // bloqueio explícito, nunca passe livre (achado Minor da revisão da
+    // Tarefa 2 — `count !== null && count > 0` deixava nulo passar como
+    // "zero", o oposto do que a função promete).
+    if (count === null) {
+      throw new Error(
+        `Não foi possível confirmar se o setor está livre de ${plural} antes de apagar — tente de novo.`,
+      );
+    }
+    if (count > 0) emUso.push(`${count} ${count === 1 ? singular : plural}`);
   }
   if (emUso.length > 0) {
     throw new Error(
