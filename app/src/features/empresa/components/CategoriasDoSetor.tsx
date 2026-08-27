@@ -43,7 +43,7 @@ import type { Categoria, UUID } from '../../../types';
 import { AddCategoriaDialog } from '../../ajustes/components/AddCategoriaDialog';
 import type { CategoriaInput } from '../../ajustes/useAjustesData';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
-import { CriacaoInline } from '../pages/HierarquiaPage';
+import { CriacaoInline } from './CriacaoInline';
 
 export type CategoriasDoSetorProps = {
   espacoId: UUID;
