@@ -191,8 +191,11 @@ test('o item ativo mantém aria-current e a régua de acento nos DOIS modos', as
     }
     const ativos = page.locator('[data-nav-empresa] a[aria-current="page"]');
     await expect(ativos).toHaveCount(1);
+    // Mesma corrida de `empresa-shell-item-ativo.spec.ts`: `evaluate()` de um
+    // tiro só pode ler o box-shadow antes dele estabilizar. `expect.poll`
+    // re-lê até bater ou estourar o timeout, nos dois modos (Aberta/Trilha).
+    await expect.poll(() => ativos.evaluate((el) => getComputedStyle(el).boxShadow)).toContain('inset');
     const boxShadow = await ativos.evaluate((el) => getComputedStyle(el).boxShadow);
-    expect(boxShadow).toContain('inset');
     expect(boxShadow).toContain('3px');
     expect(boxShadow).toContain('91, 79, 232');
   }

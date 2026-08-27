@@ -56,13 +56,18 @@ test('o item ativo tem a régua de acento: inset 3px, cor do token --color-accen
   await page.goto('/empresa/pendencias');
 
   const ativo = page.locator('[data-nav-empresa] a[aria-current="page"]');
+  // `evaluate()` num locator espera o elemento existir, mas não espera o
+  // estilo computado estabilizar — e há uma corrida real (medida em CI e
+  // localmente) entre o primeiro paint do item ativo e o box-shadow ficar
+  // presente: um `evaluate()` de um tiro só pode ler "" antes do valor
+  // aparecer. `expect.poll` re-lê até bater ou estourar o timeout.
+  await expect.poll(() => ativo.evaluate((el) => getComputedStyle(el).boxShadow)).toContain('inset');
   const boxShadow = await ativo.evaluate((el) => getComputedStyle(el).boxShadow);
   // Task v4 (identidade nova): a régua deixou de citar um hex fixo do mockup
   // antigo (#a79cff) e passou a usar `var(--color-accent)` — que dentro de
   // `.tema-empresa` claro resolve para o indigo novo (#5b4fe8). O valor abaixo
   // TEM que acompanhar o token, não o inverso — se `--accent` mudar de novo,
   // este teste é quem deve mudar.
-  expect(boxShadow).toContain('inset');
   expect(boxShadow).toContain('3px');
   expect(boxShadow).toContain('91, 79, 232'); // #5b4fe8 em rgb — --accent do .tema-empresa claro
 });

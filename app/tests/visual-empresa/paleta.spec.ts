@@ -173,8 +173,14 @@ test('sem gerir_pessoas: a paleta lista os 8 destinos da barra, na MESMA ordem d
   // lista literal não travaria a invariante "barra e paleta na mesma ordem";
   // travaria só um valor congelado que pode divergir do real em silêncio se
   // alguém inserir um item no meio de um grupo.
-  const rotulosDaBarra = await page.locator('[data-nav-empresa] a').allTextContents();
-  expect(rotulosDaBarra).toHaveLength(8); // Hierarquia recolhida.
+  //
+  // A âncora `toHaveCount` (auto-retentante) TEM que vir antes do
+  // `allTextContents()` (que lê uma vez só): sem ela, sob RPC lenta, a leitura
+  // pode acontecer antes dos 9 links existirem e devolver `[]` — corrida
+  // medida na re-revisão do fix wave da revisão final (6/6 com RPC atrasada).
+  const barraNaTela = page.locator('[data-nav-empresa] a');
+  await expect(barraNaTela).toHaveCount(8); // Hierarquia recolhida.
+  const rotulosDaBarra = await barraNaTela.allTextContents();
 
   await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
   const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
@@ -200,8 +206,11 @@ test('com gerir_pessoas: a paleta ganha o 9º destino, Hierarquia, no fim da lis
   await page.goto('/empresa/lancamentos');
   await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
 
-  const rotulosDaBarra = await page.locator('[data-nav-empresa] a').allTextContents();
-  expect(rotulosDaBarra).toHaveLength(9);
+  // Âncora auto-retentante antes da leitura de um tiro só — mesma corrida do
+  // teste acima, ver comentário lá.
+  const barraNaTela = page.locator('[data-nav-empresa] a');
+  await expect(barraNaTela).toHaveCount(9);
+  const rotulosDaBarra = await barraNaTela.allTextContents();
   expect(rotulosDaBarra[8]).toBe('Hierarquia');
 
   await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
