@@ -162,10 +162,16 @@ O ícone **não cresce** na Trilha (§5.6).
 
 ### 3.3 · Largura da Gaveta — **288px**
 
-`w-72` (18rem = 288px) no painel `fixed`. Não usa `--nav-empresa-largura`: a
-Gaveta é sobreposta, não participa do fluxo, e a largura dela é constante.
+`w-72` (18rem = 288px). Não usa `--nav-empresa-largura`: a Gaveta é sobreposta,
+não participa do fluxo, e a largura dela é constante.
 
-Painel: `fixed inset-y-0 left-0 z-50 w-72 flex flex-col border-r border-border-glass bg-surface-strong shadow-glass-lg`.
+**Quem é o painel:** o próprio `<nav data-nav-empresa>`. Não há elemento
+intermediário entre ele e os `<a>` — o spec §5.5 exige os itens como **filhos
+diretos** do `<nav>`. O véu é **irmão** do `<nav>`, e os dois vivem dentro de um
+invólucro `fixed inset-0 z-50` — o mesmo arranjo de `DrawerDetalhes.tsx:129`. O
+`<nav>` em si é `absolute inset-y-0 left-0`, não `fixed`, e não carrega `z-index`
+próprio: o invólucro já o coloca acima de tudo. **A string exata está em §4** —
+esta seção fixa a largura e o gesto, a ficha fixa as classes.
 
 Entra por `transform` (`-translate-x-full` → `translate-x-0`), nunca por
 `left`/`inset` (spec §4.8). **Sem `backdrop-blur` no painel:** `bg-surface-strong`
@@ -342,11 +348,30 @@ deste projeto é `join(' ')` puro e a largura da base vence (armadilha do
 
 Decisão: `ToggleTemaEmpresa` ganha uma prop `modo?: 'pilula' | 'trilha'` (padrão
 `'pilula'`). Em `'trilha'` ele renderiza um botão de **40 × 44px** com a geometria
-exata de uma linha da lista — `flex w-10 min-h-11 items-center justify-center rounded-lg px-3 text-text-secondary hover:bg-surface-hover` —, `Sun`/`Moon` a
-`size={16}`, **o mesmo `role="switch"`, o mesmo `aria-checked`, o mesmo
-`aria-label` e o mesmo handler `alternarTemaCircular`**. Muda a forma; não muda
-nem a semântica, nem o comportamento, nem o arquivo que decide a troca. Ele ganha
-o mesmo tooltip dos itens (§3.7), com o próprio `aria-label` como texto.
+exata de uma linha da lista:
+
+```
+group relative flex w-10 min-h-11 items-center justify-center rounded-lg px-3
+text-text-secondary hover:bg-surface-hover
+focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent
+```
+
+`Sun`/`Moon` a `size={16}`, e **o mesmo `role="switch"`, o mesmo `aria-checked`, o
+mesmo `aria-label` e o mesmo handler `alternarTemaCircular`**. Muda a forma; não
+muda nem a semântica, nem o comportamento, nem o arquivo que decide a troca.
+
+Duas classes dessa string são obrigatórias e fáceis de perder, porque a variante
+**substitui** a string da pílula em vez de acrescentar a ela:
+
+- **`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`**
+  — a pílula tem anel de foco hoje (`ToggleTemaEmpresa.tsx:60`). Trocar a string
+  inteira sem repetir isto apagaria o foco visível do rodapé justamente no modo
+  mais estreito, contra a restrição dura de `focus-visible` nos três modos (§6).
+- **`group`** — o tooltip de §3.7 aparece por `group-hover:` / `group-focus-visible:`
+  e precisa do `group` **no ancestral**. A base da pílula tem `relative`, não tem
+  `group`; sem acrescentá-lo, o tooltip do toggle nunca apareceria.
+
+Ele ganha o mesmo tooltip dos itens (§3.7), com o próprio `aria-label` como texto.
 
 Aberta e Gaveta mantêm a pílula de 60 × 36px, exatamente como hoje.
 
@@ -453,17 +478,32 @@ caractere** e `aria-current="page"` continua vindo do `NavLink`.
 **Gaveta (<1024px):** o próprio `<nav data-nav-empresa>` **é** o painel — não há
 elemento intermediário entre ele e os `<a>`, para preservar o contrato do spec
 §5.5 (itens são filhos diretos do `<nav>`). O véu é **irmão** do `<nav>`, os dois
-dentro de um invólucro `fixed inset-0 z-50`. Ao `<nav>` acrescentam-se, abaixo de
-`lg:`, as classes:
+dentro de um invólucro `fixed inset-0 z-50`.
+
+**As classes de Gaveta são a BASE (sem prefixo) e as `lg:` as neutralizam** — a
+mesma lógica do resto desta ficha, onde tudo que é trilho vem `lg:`-prefixado.
+Abaixo de 1024px o `<nav>` não é trilho, é gaveta; a partir de 1024px cada classe
+de gaveta precisa do seu contrapeso, **e os três abaixo não são opcionais**:
 
 ```
+BASE (Gaveta, <1024px)
 absolute inset-y-0 left-0 w-72 border-r border-border-glass shadow-glass-lg
 transition-transform duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none
 + -translate-x-full (fechada)  |  translate-x-0 (aberta)
+
+CONTRAPESOS (≥1024px) — obrigatórios
+lg:translate-x-0 lg:border-r-0 lg:shadow-none
 ```
 
-As classes de trilho da lista acima são todas `lg:`-prefixadas exatamente por
-isso: abaixo de 1024px o `<nav>` não é trilho, é gaveta.
+| Contrapeso | O que ele impede |
+|---|---|
+| `lg:translate-x-0` | Sem ele, um desktop cuja Gaveta esteja no estado "fechada" herdaria `-translate-x-full` e **o trilho sairia da tela**. |
+| `lg:border-r-0` | Sem ele, o trilho vestiria exatamente a borda que §5.10 proíbe — a aresta que o tooltip precisa atravessar sem costura. **Mataria a assinatura da Trilha** (§2). |
+| `lg:shadow-none` | Sem ele, o trilho carregaria a `shadow-glass-lg` de sobreposição, pesando como se estivesse flutuando sobre a página que ele na verdade divide. |
+
+O `absolute` da base já é neutralizado pelo **`lg:relative`** listado no bloco do
+`<nav>` no começo desta ficha — é ele que ancora o tooltip a partir de 1024px, e
+não há uma segunda receita de posicionamento.
 
 ---
 
@@ -483,7 +523,7 @@ traço de marca da casca).
 | 5.6 | **Ícone maior na Trilha (20px ou 22px)** | O ícone redimensionando no meio da transição de largura é o "efeito espalhado" contra o qual a `frontend-design` avisa. Aberta ↔ Trilha tem de ler como **um** movimento. |
 | 5.7 | **`justify-center` na linha da Trilha** | Desnecessário: `w-10` com `px-3` e ícone de 16px já centraliza por aritmética (40 − 12 − 12 = 16). Classe que não faz nada é classe que engana quem lê depois. |
 | 5.8 | **`transition-all` no `<nav>`** | Animaria também `background-color` e o `box-shadow` do item ativo, arrastando a régua de marca para dentro de uma transição que não é dela. `transition-[width,padding]` é exatamente o que muda. |
-| 5.9 | **`overflow-y-auto` na lista de itens** | `overflow` num eixo recorta os dois: cortaria o tooltip (§2) e o contorno de foco (§3.2), que encosta em x=0 e x=48. E é inútil — a barra mede ~558px, cabe em 720px (§3.6). Se um dia passar, quem rola é a `window` (`CLAUDE.md`). |
+| 5.9 | **`overflow-y-auto` na lista de itens** | `overflow` num eixo recorta os dois: cortaria o tooltip (§2) e o contorno de foco (§3.2), que encosta em x=0 e x=48. E é inútil — a barra mede **608px** em Aberta e 616px na Trilha, contra os 720px da viewport de teste: **112px de folga** (tabela em §3.6). Se um dia passar, quem rola é a `window` (`CLAUDE.md`). |
 | 5.10 | **Borda direita no trilho (`border-r`)** | É a aresta que o tooltip precisa atravessar sem costura. Uma linha ali corta a dobra ao meio. O contraste do trilho contra `bg-canvas` já vem do próprio chão (`#ffffff` sobre `#f1eefb`; `#232032` sobre `#0b0a12`). |
 | 5.11 | **`duration-200` literal, como o spec §4.8 escreveu** | Seria o único valor de movimento da casca fora da escala `--duration-*`. Ver §3.4 para o raciocínio completo do desvio. |
 | 5.12 | **`--duration-slow` (240ms) para o trilho** | Aquele balde está documentado no CSS para "modais, transições de tela" — coisas que entram por cima. O trilho reflui no lugar, e é acionável em sequência por `Ctrl+B`. A Gaveta, sim, usa 240ms (§3.4). |
