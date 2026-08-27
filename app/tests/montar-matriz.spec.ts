@@ -56,6 +56,18 @@ test('dois cargos do mesmo grau caem na MESMA celula, cada pessoa com o cargo de
   expect(m.pessoasEm('s1' as UUID, 3).map((x) => x.cargoNome)).toEqual(['Gerente', 'Gerente de Ops']);
 });
 
+test('quantidadePorCargo conta por cargo dentro da faixa -- nao soma, nao sobrescreve', () => {
+  const pessoas = [p('Bruno', 's1', 'c2'), p('Carla', 's2', 'c2'), p('Elisa', 's1', 'c3')];
+  const m = montarMatriz({ setores: SETORES, cargos: CARGOS, pessoas });
+  const grau3 = m.faixas.find((f) => f.nivel === 3)!;
+  // c2 tem DUAS pessoas (Bruno e Carla, em setores diferentes) -- prova que o
+  // Map acumula em vez de sobrescrever a cada pessoa.
+  expect(grau3.quantidadePorCargo.get('c2' as UUID)).toBe(2);
+  // c3 tem UMA -- separado de c2, prova que a contagem nao confunde os dois
+  // cargos que dividem o mesmo grau nem soma tudo junto.
+  expect(grau3.quantidadePorCargo.get('c3' as UUID)).toBe(1);
+});
+
 test('sem setor cai na coluna nula; sem cargo, na faixa nula', () => {
   const pessoas = [p('Ana', null, 'c1'), p('Tiago', null, null)];
   const m = montarMatriz({ setores: SETORES, cargos: CARGOS, pessoas });
