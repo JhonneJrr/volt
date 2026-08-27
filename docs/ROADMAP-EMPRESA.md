@@ -1074,6 +1074,17 @@ polimento visual da aba Cargo (Task 9).
     funcional (confirmado por teste real de accessibility tree), mas o
     comentário superestima a paridade estrutural. Corrigir o texto do
     comentário quando alguém tocar esse arquivo de novo.
+41. **Achado do dono ao usar em produção, 27/08 (não corrigido, fora de
+    qualquer plano até aqui):** em `EditorDeCargo.tsx` (linha Nome/Grau/
+    Duplicar, ~260-289), o container usa `items-end` (alinha pelo rodapé),
+    mas só o campo "Grau" tem um `hint` (texto de ajuda) que "Nome do cargo"
+    e o botão "Duplicar" não têm — isso desalinha visualmente o campo Grau
+    em relação aos outros. Pré-existente da Fase Empresa 6 (26/08, Task 6),
+    não tocado pela rodada de polimento visual (o doc de direção da Tarefa 1
+    dizia explicitamente "nada em EditorDeCargo.tsx muda"). Fix provável:
+    mover o `hint` para fora da linha `items-end` (abaixo dela, ocupando a
+    largura toda) ou usar `items-start` com um wrapper que reserve altura
+    fixa para o hint nos três campos.
 
 ## Recategorizadas — a virada de frame muda a natureza
 
