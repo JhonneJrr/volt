@@ -946,6 +946,93 @@ quando ele usar a barra e os cabeçalhos de verdade, spec §6.3/§4.3):
 - Se 256px ficar folgado com rótulos curtos, o recuo pré-autorizado é
   **224px**, sem mudar mais nada (documento de direção visual §3.1/§5.1).
 
+## Da rodada de polimento visual — pós nav-retrátil (fechada em 27/08, sem merge)
+
+Plano: `docs/superpowers/plans/2026-08-27-polimento-visual-empresa.md` (9 tasks
+de produto + esta Tarefa 10, de fecho). Spec (Tasks 6–9, Hierarquia):
+`docs/superpowers/specs/2026-08-27-hierarquia-polimento-visual-design.md` — em
+conflito, o spec vence. Direção visual (Task 1):
+`docs/superpowers/plans/2026-08-27-polimento-visual-direcao.md`. Ledger
+completo: `.superpowers/sdd/2026-08-27-polimento-visual-empresa/progress.md`.
+Números do portão de fecho (Tarefa 10) e o relatório completo:
+`.superpowers/sdd/2026-08-27-polimento-visual-empresa/task-10-report.md`.
+
+As 9 tasks de produto (mais um fix fora do plano, entre as Tarefas 7 e 8)
+fecharam pelo portão desta Tarefa 10. Entregou: direção visual consolidada
+para o polimento (Task 1); LED "em desenvolvimento" na aba Contas (Task 2);
+cabeçalho único — a Topbar passa a mostrar o título da página, cortando
+duplicidade de `<h1>` nas telas do plano (Task 3); a cascata do DRE
+reconstruída em `recharts`, sem o vazamento antigo (Task 4); o gráfico "por
+setor" (`1.2`) virou `BarChart` do recharts (Task 5); Pessoas sem duplicidade
+de setor/cargo, botões com affordance (Task 6); `CriacaoInline` virou popover
+ancorado com foco preso — Esc, clique-fora, trap real (Task 7, revisão
+escalada a Opus por ser lógica de foco/interação nova; achou e corrigiu 2
+Important triviais + uma regressão real da própria Task 6, tudo no mesmo fix
+round); criar categoria em um passo só — nome, ícone e cor juntos, entregue
+via um retarget de "Setor" para "Categoria" decidido em ruling (Task 8); e o
+polimento visual da aba Cargo (Task 9).
+
+31. **Task 1, minor (deferred):** a frase que deriva o hex na seção §3.1 do
+    documento de direção visual do polimento está mal construída (confusa de
+    ler). Não afeta os valores finais nas tabelas do próprio documento — que
+    são o que as Tarefas 2 e 3 de fato copiaram. Cosmético, só no texto do
+    documento, não no produto.
+32. **Task 3, Important parked:** duplicidade de `<h1>` em
+    `/empresa/consultor`. `ConsultorPage` é compartilhada com o lado Pessoal
+    (mora fora de `app/src/features/empresa/`) e mantém seu próprio
+    `<h1>Consultor</h1>`, que colide com o `<h1>` novo da Topbar consolidada
+    nessa rota. Não corrigido nesta tarefa: tocar `ConsultorPage.tsx` estaria
+    fora do Global Constraint de arquivos do plano, sem autorização explícita
+    do dono — mesmo padrão que a rodada anterior (nav-retrátil) já aplicou a
+    essa página. Custo se errado: um título duplicado visível numa única
+    tela, cosmético, não funcional. Candidata a tarefa de acompanhamento se o
+    dono quiser resolver.
+33. **Task 4, minor (deferred):** o teste de vazamento da cascata do DRE
+    (`cascata-dre.spec.ts`) cobre só o eixo vertical, não o horizontal.
+    Fragilidade de metodologia de teste, não risco de regressão conhecido — o
+    revisor testou magnitudes extras manualmente no componente novo e não
+    achou vazamento no eixo que o teste não cobre.
+34. **Task 5, minor (deferred):** o teste de clique do gráfico "por setor"
+    usa `force: true` (pula a checagem "receives events" do Playwright). Não
+    é dívida de funcionalidade — o comportamento real do `<Link>` do card com
+    o gráfico `recharts` dentro FOI confirmado funcionando, clique real
+    incluso; só o teste automatizado toma o atalho.
+35. **Task 8, Important parked:** duplicação de markup quase verbatim da
+    grade de seleção de ícone/cor entre `SeletorDeIconeECor` (novo, em
+    `CategoriasDoSetor.tsx`) e o já existente em `AddCategoriaDialog.tsx`
+    (`app/src/features/ajustes/components/`). Não extraído para um
+    componente compartilhado porque isso exigiria editar
+    `AddCategoriaDialog.tsx` ou criar arquivo novo em
+    `app/src/components/ui/` — ambos fora da lista de arquivos do Global
+    Constraint da Task 8 (só `app/src/features/empresa/`, `index.css`,
+    `Badge.tsx`, `app/tests/`). Os dois seletores já divergem hoje em detalhe
+    (`role="group"` vs `role="radiogroup"`, `size-7` vs `size-8`) e podem
+    divergir mais com o tempo sem um único lugar de correção. Candidata a
+    tarefa futura de extração para `components/ui/`, compartilhada entre as
+    duas telas.
+36. **Task 8, decisão de produto pendente de validação com o dono:** a Task 8
+    foi RETARGETADA de "Setor" para "Categoria" (ruling do controlador, ver
+    ledger) porque `public.setores` nunca teve colunas `icone`/`cor` em
+    nenhuma camada (schema, tipo `Setor`, `criarSetor()`, `useCriarSetor()`)
+    — implementar o brief original ao pé da letra exigiria uma migration nova
+    em produção, fora do Global Constraint do plano e do próprio spec. O que
+    foi entregue: o popover de criação rápida de Categoria (dentro de um
+    Setor) ganhou os campos de ícone+cor no mesmo formulário — exatamente o
+    mecanismo que o spec §4 descreve, só que a terminologia do brainstorm
+    original confundia Setor com Categoria. Registrado para o dono validar:
+    ele pode querer personalização de Setor de verdade no futuro (ícone/cor
+    por setor, não só por categoria), o que exigiria uma migration nova — não
+    fazer sem essa conversa.
+37. **Fora do plano — Causa 2 (dívida explícita, não corrigida nesta
+    rodada):** o Consultor grava toda proposta de lançamento como já paga,
+    independente de data (`useConsultor.ts:295`, `PropostaLancamento` sem
+    campo `pendente`). É mudança de comportamento de IA (prompt/schema do
+    Consultor), precisa de teste conversacional real, não só código — o dono
+    decidiu adiar por restrição de tempo/token nesta sessão e vai contornar
+    manualmente com o cliente até haver folga para tratar. (A Causa 1 —
+    Lançamentos não deixava navegar pro mês seguinte — FOI corrigida fora do
+    plano, commit `2963196`, não é dívida.)
+
 ## Recategorizadas — a virada de frame muda a natureza
 
 20. **O Volt Empresa cobre 4 dos 17 setores do mapa** (Direção, Controladoria,
