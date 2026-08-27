@@ -47,6 +47,7 @@ interface ItemPaleta {
   rotulo: string;
   Icone: typeof Plus;
   valor?: string;
+  emDesenvolvimento?: boolean;
   executar: () => void;
 }
 
@@ -177,6 +178,7 @@ function CorpoDaPaleta({ aoFechar, podeGerirPessoas }: { aoFechar: () => void; p
         chave: `nav-${item.para}`,
         rotulo: `Ir para ${item.rotulo}`,
         Icone: item.Icone,
+        emDesenvolvimento: item.emDesenvolvimento,
         executar: () => ir(item.para),
       })),
       {
@@ -278,6 +280,13 @@ function CorpoDaPaleta({ aoFechar, podeGerirPessoas }: { aoFechar: () => void; p
             >
               <item.Icone size={16} aria-hidden className={indice === selecionadoClamp ? 'text-accent-strong' : 'text-text-secondary'} />
               {item.rotulo}
+              {item.emDesenvolvimento && (
+                <span
+                  aria-hidden
+                  className="led-wip size-[5px] shrink-0 rounded-full bg-warning"
+                  title="Em desenvolvimento"
+                />
+              )}
               {item.valor ? (
                 <span className="ml-auto font-dado text-[11.5px] text-text-secondary">{item.valor}</span>
               ) : null}

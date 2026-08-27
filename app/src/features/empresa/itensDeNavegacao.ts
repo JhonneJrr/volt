@@ -36,6 +36,15 @@ export interface ItemDeNavegacao {
   rotulo: string;
   Icone: typeof PieChart;
   grupo: GrupoDeNav;
+  /**
+   * Marca o item como ainda não pronto pra uso real — hoje só `Contas`
+   * (a tela existe, tem CRUD, mas `LinhaRapidaLancamento` sempre grava o
+   * lançamento na PRIMEIRA conta da lista, sem seletor — empresas com mais
+   * de uma conta veem as outras paradas no saldo inicial). Renderiza um LED
+   * de aviso na nav, na paleta e no título da própria tela — nada de texto
+   * concatenado no rótulo, que quebraria o nome acessível e a busca.
+   */
+  emDesenvolvimento?: boolean;
 }
 
 /**
@@ -52,7 +61,7 @@ export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
     { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart,      grupo: 'operacao' },
     { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt,       grupo: 'operacao' },
     { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass,     grupo: 'operacao' },
-    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao' },
+    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao', emDesenvolvimento: true },
     { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3,     grupo: 'analise'  },
     { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart,     grupo: 'analise'  },
     { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale,         grupo: 'analise'  },

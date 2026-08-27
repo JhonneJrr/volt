@@ -13,6 +13,7 @@ import {
 import { CartaoConta } from '../../carteira/components/CartaoConta';
 import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
 import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
+import { itensParaNav } from '../itensDeNavegacao';
 import type { Conta, ContaInput } from '../../../types';
 
 /**
@@ -87,6 +88,9 @@ export function ContasPage() {
   const { vinculo } = useMeuVinculo();
   const souDono = vinculo?.papel === 'dono';
 
+  // Busca o item "Contas" para verificar se está em desenvolvimento
+  const itemContas = useMemo(() => itensParaNav(true).find((i) => i.rotulo === 'Contas'), []);
+
   const criarConta = useCriarConta();
   const atualizarConta = useAtualizarConta();
   const removerConta = useRemoverConta();
@@ -146,8 +150,11 @@ export function ContasPage() {
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
       <header className="flex items-start justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2">
           <h1 className="text-xl font-bold text-text-primary">Contas</h1>
+          {itemContas?.emDesenvolvimento && (
+            <span aria-hidden className="led-wip size-[6px] shrink-0 rounded-full bg-warning" title="Em desenvolvimento" />
+          )}
         </div>
         <Button onClick={abrirNovaConta} className="shrink-0">
           Nova conta

@@ -69,6 +69,10 @@
   --negative: #be123c; /* saída / gasto — vermelho suave, não estridente */
   --negative-soft: rgb(244 63 94 / 0.12);
 
+  /* Aviso (âmbar) — em desenvolvimento */
+  --warning: #a4500a;
+  --warning-soft: rgb(240 167 59 / 0.12);
+
   /* Alerta (âmbar) — semântica nova, usada no lado empresa (v4) */
   --alerta: #e79a1f;
   --alerta-soft: rgb(240 167 59 / 0.16);
@@ -157,6 +161,10 @@
   --negative: #fb7185;
   --negative-soft: rgb(251 113 133 / 0.16);
 
+  /* Aviso (âmbar) — em desenvolvimento */
+  --warning: #f0b254;
+  --warning-soft: rgb(240 167 59 / 0.16);
+
   /* Alerta (âmbar) — semântica nova, usada no lado empresa (v4) */
   --alerta: #f0b254;
   --alerta-soft: rgb(240 167 59 / 0.14);
@@ -227,6 +235,10 @@
   --negative: #c22a45;
   --negative-soft: rgb(240 68 99 / 0.13);
 
+  /* Aviso (âmbar) — em desenvolvimento */
+  --warning: #a4500a;
+  --warning-soft: rgb(240 167 59 / 0.13);
+
   /* Sombras v4 — Important #3 da revisão final. Valores copiados de
      `.superpowers/brainstorm/prototipo-funcional/index.html` (`--shadow-sm/
      -md/-lg` do `:root`), sombras suaves sem o "inset" de vidro do Pessoal
@@ -273,6 +285,9 @@
   --color-positive-soft: var(--positive-soft);
   --color-negative: var(--negative);
   --color-negative-soft: var(--negative-soft);
+
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
 
   /* Ponte de sombra repetida pelo MESMO motivo da ponte de cor acima: as
      utilitárias (`shadow-glass`, `shadow-accent-glow`, `shadow-boia`) usam os
@@ -339,6 +354,10 @@
   --negative: #fb9aa6;
   --negative-soft: rgb(251 113 133 / 0.13);
 
+  /* Aviso (âmbar) — em desenvolvimento */
+  --warning: #f0b254;
+  --warning-soft: rgb(240 167 59 / 0.13);
+
   /* Sombras v4 escuras — mesmo motivo do bloco claro acima. Valores de
      `--shadow-sm/-md/-lg` do `html.dark` do protótipo; glow/boia seguem a
      mesma lógica (indigo do v4 escuro, opacidade contida). */
@@ -368,6 +387,9 @@
   --color-positive-soft: var(--positive-soft);
   --color-negative: var(--negative);
   --color-negative-soft: var(--negative-soft);
+
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
 
   /* Ponte de sombra — ver o comentário no bloco claro acima. */
   --shadow-glass-sm: var(--glass-shadow-sm);
@@ -445,6 +467,9 @@
   --color-positive-soft: var(--positive-soft);
   --color-negative: var(--negative);
   --color-negative-soft: var(--negative-soft);
+
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
 
   --color-alerta: var(--alerta);
   --color-alerta-soft: var(--alerta-soft);
@@ -665,6 +690,13 @@
   animation: pulso-led 2.8s ease-in-out infinite;
 }
 
+/* LED de aviso "em desenvolvimento" — mesma keyframe `pulso-led` da
+   assinatura NOVRA, cor de aviso em vez da marca. Ver `.led-novra` acima
+   para o precedente: só opacity+transform, nunca o texto piscando. */
+.led-wip {
+  animation: pulso-led 2.8s ease-in-out infinite;
+}
+
 @keyframes pulso-led {
   0%, 100% { opacity: 0.25; transform: scale(0.8); }
   50%      { opacity: 1;    transform: scale(1); }
@@ -745,6 +777,11 @@
   /* O LED da assinatura para aceso e estável — é decoração de marca, então
      parar não tira informação nenhuma da tela. */
   .led-novra {
+    animation: none;
+    opacity: 0.8;
+  }
+
+  .led-wip {
     animation: none;
     opacity: 0.8;
   }

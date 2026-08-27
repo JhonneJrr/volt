@@ -289,6 +289,13 @@ function ItemDaNav({
       {/* O rótulo NUNCA sai do DOM — na Trilha vira `sr-only`, o que preserva
           o nome acessível do link (e mantém `toHaveText` dos testes casando). */}
       <span className={recolhida ? 'lg:sr-only' : undefined}>{rotulo}</span>
+      {item.emDesenvolvimento && (
+        <span
+          aria-hidden
+          className="led-wip size-[5px] shrink-0 rounded-full bg-warning"
+          title="Em desenvolvimento"
+        />
+      )}
       {recolhida && (
         <span
           data-dica
