@@ -1,0 +1,290 @@
+# Reestruturação de UI/UX do Volt Empresa — Design
+
+**Data:** 2026-08-27
+**Estado:** aprovado em brainstorming visual com o dono (mockups em
+`.superpowers/brainstorm/`). Pronto para virar plano de implementação.
+**Origem:** o dono revisou a aba Hierarquia em produção e deu nota **3/10** —
+*"espaços mal utilizados, em todas as abas da hierarquia, coisas tortas",
+"botões estão feios"*. Pediu explicitamente para buscar bibliotecas e templates
+de referência, e para julgar as opções vendo, não lendo.
+
+Este documento tem duas partes. A **Parte A** vale para **todas** as telas da
+campanha de reestruturação — a Hierarquia é a primeira, o DRE é a próxima. A
+**Parte B** especifica a Hierarquia.
+
+---
+
+# PARTE A — Decisões transversais
+
+Valem para qualquer tela do Volt Empresa daqui em diante. Uma tela nova que as
+contrarie precisa dizer por quê.
+
+## A1. Cor significa **setor**. Em todo o app.
+
+`setor` é a única das três entidades da Hierarquia que vive fora dela: carimba
+toda transação (`transacoes.setor_id`), define o recorte do RLS
+(`meus_setores()`), e é o eixo do gráfico "gasto por setor", da DRE e das
+Análises. **É a espinha analítica do produto** — cargo e grau só existem dentro
+da Hierarquia.
+
+Hoje a cor de cada barra do "gasto por setor" é acidente: é a posição que a
+linha calhou de ocupar em `CATEGORICAL_PALETTE`. Trocar o período pode trocar a
+cor do mesmo setor. Com cor persistida, **gráfico, DRE, filtros, Lançamentos e
+Hierarquia passam a falar a mesma língua**.
+
+- Cor **categórica** (hues distintos), não escala — setor é dado nominal, sem
+  ordem. Valores saem de `CATEGORICAL_PALETTE`
+  (`app/src/components/charts/palette.ts`), a mesma paleta que os gráficos já
+  usam, para não criar um segundo vocabulário de cor.
+- Persistida em coluna nova `setores.cor`. Ver A5.
+- Onde aparece: barra lateral do cabeçalho de coluna na Hierarquia; **anel do
+  avatar** de cada pessoa (que viaja com ela por Lançamentos, Pendências, DRE);
+  barra do gráfico; ponto do filtro.
+- **Recusado:** cor por cargo. A pesquisa (`.superpowers/hierarquia-redesign/
+  pesquisa-badge-cargo.md`) mostrou que nenhum produto sério de gestão de equipe
+  — Linear, Notion, Slack, Vercel, Stripe, Figma, GitHub — usa pílula colorida
+  cheia para nome de papel; cor cheia é reservada a etiqueta livre ou a status
+  convencionado. O Discord é a exceção porque lá cargo é **enfeite social**
+  (pinta o nome no chat); aqui é **autoridade administrativa**. Não é a mesma
+  peça.
+- **Recusado:** cor por grau. Ideia do dono, boa e descartada por um motivo
+  melhor: grau é ordinal (pediria escala, não paleta) e só existe dentro da
+  Hierarquia — não faria nada pelo gráfico nem pela DRE.
+
+## A2. Autoridade se mostra com **tamanho e número**, nunca com cor
+
+Grau (`cargos.nivel`, menor = mais forte) é encodado por: posição na grade,
+numeral em `--font-numero` (Sora) com tamanho decrescente, e espessura/opacidade
+de uma barra lateral. Zero cor envolvida — a cor está reservada ao setor (A1).
+
+**Cor diz onde, tamanho diz quanto poder.** Dois eixos, duas línguas, sem
+disputa.
+
+## A3. Criar é **onde você clica**
+
+Onde a estrutura da tela já representa o dado, criar acontece naquele lugar, e o
+contexto já vem preenchido. Nada de um botão genérico no topo que abre um
+formulário perguntando o que a posição do clique já respondia.
+
+Corolário medido na revisão do dono: **um "+" sem rótulo não é descoberto**. Ele
+não achou o botão de criar setor e perguntou onde ficava. Todo ponto de criação
+carrega rótulo em texto e ocupa área proporcional ao que cria.
+
+## A4. Cada borda abre **seu painel**, no mesmo lugar
+
+Uma gramática só de navegação: clicar num elemento estrutural abre o painel
+daquele elemento, sempre na mesma região da tela. Não se troca de tela para
+editar; não existem três telas de edição com layouts diferentes.
+
+## A5. Migrations desta campanha
+
+Uma só, e não destrutiva:
+
+```sql
+alter table public.setores add column cor text;
+alter table public.setores add column icone text;
+```
+
+- `cor` é o que A1 exige.
+- `icone` entra junto porque custa quase nada a mais e resolve o setor em espaço
+  apertado (a visão em lista, o celular, o filtro) — é o mesmo par que
+  `categorias` já tem hoje. **Decisão minha, não do dono; ele deve confirmar ao
+  revisar este documento.**
+- Sem backfill obrigatório: `null` cai num neutro determinístico, derivado do
+  nome, até alguém escolher.
+- Nada de RLS novo: as policies de `setores` já existem e não olham colunas.
+
+## A6. Piso de qualidade (não se negocia)
+
+Herdado das Fases 21/22 e da skill `frontend-design`:
+
+- Alvo tocável mínimo **44px** em tudo que se clica.
+- Foco visível em todo elemento alcançável por `Tab`
+  (`focus-visible:outline-2 outline-accent outline-offset-2`).
+- `prefers-reduced-motion` respeitado — inclusive na animação de arrastar.
+- Contraste **AA** conferido por medição, nunca por estimativa.
+- **Zero aviso `jsx-a11y`** no `oxlint`.
+- `cn()` deste projeto é `join(' ')` puro: **nenhuma string de classe copiada de
+  template pronto**. De biblioteca ou template se rouba o *contrato de
+  interação*, nunca as classes.
+
+---
+
+# PARTE B — A Hierarquia
+
+## B1. O diagnóstico
+
+A tela se chama Hierarquia e **nunca desenha uma**. Hoje são três listas de CRUD
+lado a lado (Pessoas, Cargo, Setores). Os dados têm exatamente dois eixos de
+estrutura — **setor** (que parte da empresa) e **grau** (quanta autoridade) — e
+nenhum dos dois aparece como estrutura em lugar nenhum.
+
+Isso explica por que polir espaçamento não tiraria a tela do 3: os defeitos de
+acabamento medidos no levantamento
+(`.superpowers/hierarquia-redesign/levantamento-ui-atual.md`) são reais — três
+estratégias de largura diferentes entre as abas, botões com alturas
+inconsistentes, um `<select>` estilizado à mão fora do design system, o campo
+"Grau" desalinhado por `items-end` — mas são sintomas. A causa é estrutural.
+
+## B2. A forma: uma matriz
+
+**Setores nas colunas, graus nas linhas, pessoas nas células.**
+
+Sai direto do modelo de dados, sem inventar relação nenhuma. Em particular:
+**não é um organograma**. Um organograma exigiria uma relação de chefia
+("responde a"), que **não existe no banco** — desenhá-la seria inventar dado.
+
+### Eixo horizontal — setor
+- Uma coluna por setor, mais uma coluna **"Sem setor"** (`setor_id` é nullable).
+- Cabeçalho de coluna = cartão do setor: nome, contagem de pessoas, **gasto do
+  período**, e a barra na cor do setor. O gasto vem de `gastoPorSetor`
+  (`lib/agregacao.ts`), que já existe — é a informação mais útil sobre um centro
+  de custo, e a Hierarquia é hoje o único lugar que fala de setor sem falar de
+  dinheiro.
+- **Coluna fantasma** ao final: um espaço tracejado, do tamanho de uma coluna
+  real e da altura toda da grade, escrito "Novo setor". Substitui o "+" que o
+  dono não achou.
+
+### Eixo vertical — grau
+- Uma faixa por grau **efetivamente usado** pela empresa, em ordem crescente de
+  número (1 no topo), mais uma faixa final **"Sem cargo definido"**
+  (`cargo_id` é nullable).
+- Cabeçalho de faixa: numeral em Sora com tamanho decrescente por grau, barra
+  lateral com espessura/opacidade decrescentes, e **os cargos daquele grau**.
+- Um grau pode ter **vários cargos** (empates são permitidos, migration 0044) —
+  por isso o cargo aparece também em cada pessoa.
+- **Cargo não pertence a setor**: `cargos` tem `espaco_id`, não `setor_id`. A
+  faixa atravessa todas as colunas de propósito.
+
+### Célula — pessoas
+- **Pilha**, nunca uma pessoa só. Duas pessoas com o mesmo cargo no mesmo setor
+  é caso normal e a primeira versão do desenho escondia isso.
+- Cartão de pessoa: alça de arrastar, avatar neutro com **anel na cor do setor**,
+  nome, cargo em linha secundária.
+- Pessoa **desligada** permanece na célula, esmaecida, com o rótulo "Desligada".
+  Sumir seria mentir: os lançamentos dela seguem no sistema com a autoria dela.
+- Célula vazia oferece **"+ pessoa"**, e quem for criado ali **já nasce com
+  aquele setor e aquele cargo** (A3).
+
+### O canto dos não posicionados
+A interseção "Sem setor" × "Sem cargo definido" recebe quem foi admitido e ainda
+não foi colocado. Hoje essa pessoa se perde no meio da tabela; ali ela fica
+visível e resolver é arrastá-la para o lugar.
+
+## B3. O nome do cargo
+
+**Placa escalada** (opção C do mockup `tela-completa-v2.html`, escolhida pelo
+dono): chip com fundo `--accent-soft`, texto `--accent-strong`, em
+`--font-display`, com o tamanho variando conforme o grau da faixa. Ao lado, a
+contagem de pessoas que usam aquele cargo, em Sora.
+
+Duas alternativas foram desenhadas e recusadas por ele: texto indigo sublinhado
+(mais leve, menos visível) e contorno uniforme (mais botão, menos hierarquia).
+
+Ponto de atenção para a implementação: a versão anterior usava só texto preto
+escalado e o dono reprovou — *"fica estranho só tudo preto, não parece
+clicável"*. **A affordance de clique é requisito, não enfeite.**
+
+Criar cargo: **"+ cargo"** tracejado dentro da faixa, na mesma família visual dos
+chips ao lado — cria já no grau daquela faixa.
+
+## B4. Os três painéis
+
+Uma região só, à direita, com três conteúdos (A4):
+
+| Clique em | Abre | Conteúdo |
+|---|---|---|
+| Cabeçalho de coluna | **Setor** | nome, cor, ícone, gasto do período, **lista de categorias do setor** (com criar), apagar |
+| Placa de cargo | **Cargo** | nome, grau, escopo de visibilidade, matriz de permissões, duplicar, apagar |
+| Cartão de pessoa | **Pessoa** | nome, e-mail, setor, cargo, situação, desligar/religar, remover |
+
+⚠️ **As categorias do setor são requisito, não extra.** A primeira versão do
+desenho trocou as abas pela matriz e **perdeu silenciosamente** a lista de
+categorias que hoje vive dentro de cada setor (`CategoriasDoSetor.tsx`). O painel
+de setor é onde elas voltam a morar. Nada que as três abas fazem hoje pode
+desaparecer.
+
+## B5. A visão em lista
+
+**Obrigatória nesta fase** (decisão do dono). A grade não cabe em 390px nem
+aguenta 9 setores sem rolagem lateral.
+
+- Alternância grade/lista no topo, com a escolha lembrada.
+- **Lista é o padrão no celular**; grade a partir do tablet.
+- A lista mostra as mesmas pessoas com as mesmas ações, ordenada por grau e
+  agrupada por setor, e abre os mesmos três painéis.
+
+## B6. Arrastar
+
+**Com `dnd-kit`** (decisão do dono, contra a minha recomendação de começar sem
+biblioteca — registrada aqui para revisão futura).
+
+- Dependência nova, ~25 KB, headless, sem CSS próprio — não colide com o `cn()`
+  deste projeto.
+- Arrastar **na horizontal** troca o `setor_id`; **na vertical**, o `cargo_id`
+  para um cargo do grau de destino. São exatamente os dois campos editáveis de
+  `espaco_membros` — nenhum gesto sem significado.
+- Soltar numa faixa com **mais de um cargo** precisa perguntar qual; soltar numa
+  com um só resolve direto.
+- **Requisitos que o arrastar não pode dispensar:** equivalente por teclado,
+  equivalente por toque, respeito a `prefers-reduced-motion`, e recusa visível
+  quando a RLS não permitiria a mudança (`pode_outorgar_cargo` /
+  `rank_escopo`) — a UI não pode oferecer o que o servidor vai negar. Esse foi
+  exatamente o Critical da Fase 6, Task 7; não repetir.
+
+## B7. Estados que a tela precisa ter
+
+Levantados no mockup e ainda não desenhados — o plano de implementação deve
+cobrir cada um:
+
+1. **Empresa recém-criada** (1 setor, 2 pessoas): a grade fica quase vazia e
+   parece quebrada. Precisa de um primeiro-uso próprio, que convide a criar
+   setor e cargo em vez de mostrar uma grade oca.
+2. **Empresa grande** (9+ setores): rolagem horizontal com o cabeçalho de faixa
+   fixo à esquerda.
+3. **Erro de carregamento** e **carregando**, coerentes com o resto do Empresa.
+4. **Sem permissão**: quem não pode administrar vê a grade em leitura, sem
+   alças, sem "+", sem painéis de edição.
+
+## B8. O que fica fora
+
+- **Organograma com relação de chefia** — exigiria dado que não existe.
+- **Pessoa em mais de um setor** — dívida 12 do ROADMAP, decisão de produto
+  ainda aberta.
+- **Cor por cargo** — recusada em A1.
+- **Reordenar cargos arrastando** (renumeração em cascata) — continua dívida da
+  Fase 6; aqui se arrasta *pessoa*, não cargo.
+
+## B9. Riscos conhecidos
+
+1. **A suíte de testes atual fixa o contrato da tela velha.** `hierarquia.spec.ts`
+   tem 1024 linhas, mais 5 arquivos em `visual-empresa/` e
+   `criar-funcionario-cargo.spec.ts`. Eles dependem de nomes de aba, rótulos de
+   campo, texto de botão, `data-hierarquia` e estrutura de `<table>`. Uma
+   reestruturação **invalida boa parte deles por desenho, não por regressão** —
+   distinguir os dois casos é trabalho real e precisa estar no plano, com a
+   regra de sempre: **nunca ajustar o produto para o teste velho passar**.
+2. **`HierarquiaPage.tsx` tem 894 linhas e 9 componentes internos.** A
+   reestruturação é a hora de quebrá-lo; deixar como está multiplica o problema.
+3. **A cor do setor sai da Hierarquia** (A1) e toca gráficos, DRE e filtros.
+   Cada lugar é uma mudança pequena, mas são vários — o plano deve listá-los.
+
+---
+
+# PARTE C — O que a próxima tela herda
+
+O DRE é a próxima da campanha. Ele herda de saída:
+
+- **A1**: as barras e linhas por setor passam a usar a cor persistida do setor,
+  não a posição na paleta.
+- **A3**, **A4**, **A6**: valem iguais.
+- O método: levantamento factual primeiro, mockup no navegador para o dono
+  julgar vendo, decisões registradas antes de qualquer código.
+
+Fica registrado que o DRE tem uma pergunta própria e mais pesada que a da
+Hierarquia, e que o levantamento precisa responder antes do desenho: **quanto de
+um DRE de verdade o modelo de dados atual consegue produzir?** Hoje a cascata
+tem três degraus (Receita → Despesas → Resultado); um DRE contábil tem receita
+bruta, deduções, receita líquida, custos, lucro bruto, despesas operacionais,
+EBITDA e resultado. A diferença entre os dois é dado que talvez não exista — e
+isso, não o layout, decide o tamanho daquela fase.
