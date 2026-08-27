@@ -132,7 +132,11 @@ export function GradeHierarquia({
                           key={cargo.id}
                           type="button"
                           onClick={() => aoAbrirCargo(cargo.id)}
-                          aria-label={`Cargo ${cargo.nome}, ${rotuloFaixa}, ${faixa.quantidadePorCargo.get(cargo.id) ?? 0} pessoas`}
+                          aria-label={`Cargo ${cargo.nome}, ${rotuloFaixa}, ${
+                            (faixa.quantidadePorCargo.get(cargo.id) ?? 0) === 1
+                              ? '1 pessoa'
+                              : `${faixa.quantidadePorCargo.get(cargo.id) ?? 0} pessoas`
+                          }`}
                           className={cn(
                             'mr-1.5 mb-0.5 inline-flex min-h-11 items-center rounded-glass-sm',
                             'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',

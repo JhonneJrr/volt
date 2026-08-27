@@ -108,15 +108,21 @@ test('a grade tem uma coluna por setor mais "Sem setor"', async ({ page }) => {
 
 test('uma faixa por grau, com os cargos daquele grau', async ({ page }) => {
   await abrirGrade(page);
-  await expect(page.getByRole('button', { name: /Cargo Gerente,/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Cargo Gerente de Ops,/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Cargo Analista,/ })).toBeVisible();
+  // O regex vai até o segmento do GRAU (achado da revisão: `/Cargo Gerente,/`
+  // sozinho para antes disso e não checa o agrupamento que o nome do teste
+  // promete -- passaria igual se Gerente e Analista caíssem na mesma faixa).
+  await expect(page.getByRole('button', { name: /Cargo Gerente, Grau 3,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Cargo Gerente de Ops, Grau 3,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Cargo Analista, Grau 7,/ })).toBeVisible();
 });
 
 test('duas pessoas do mesmo setor e grau empilham', async ({ page }) => {
   await abrirGrade(page);
-  await expect(page.getByRole('button', { name: /Diego/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Marcos/ })).toBeVisible();
+  // Escopado à MESMA célula (achado da revisão): checar só "os dois cartões
+  // existem em algum lugar" passaria igual se `pessoasEm` os pusesse em
+  // células diferentes -- os dois continuariam visíveis na página.
+  const celulaDeDiego = page.locator('td').filter({ has: page.getByRole('button', { name: /Diego/ }) });
+  await expect(celulaDeDiego.getByRole('button', { name: /Marcos/ })).toBeVisible();
 });
 
 test('quem nao tem cargo aparece, nao some', async ({ page }) => {
@@ -145,13 +151,39 @@ test('todo alvo focavel da grade respeita o piso de 44px', async ({ page }) => {
   }
 });
 
-test('a grade nao estoura a largura em 1024px', async ({ page }) => {
+/**
+ * Achado da revisão: com só 2 setores + "Sem setor", `min-w-[860px]` já cabe
+ * em ~960px de área útil a 1024px -- o teste original passaria igual com o
+ * `overflow-x-auto` do wrapper APAGADO, porque nunca havia nada para
+ * estourar. Este teste força uma tabela genuinamente mais larga que a tela
+ * (8 setores) e prova as DUAS metades: a página não rola, e é porque o
+ * WRAPPER da tabela está rolando de verdade -- não porque o conteúdo coube
+ * por acaso.
+ */
+test('a grade nao estoura a largura da pagina em 1024px -- o overflow fica contido no wrapper', async ({ page }) => {
+  const muitosSetores = Array.from({ length: 8 }, (_, i) => ({
+    id: `setor-largura-${i}-gh`,
+    nome: `Setor ${i + 1}`,
+    cor: null,
+    icone: null,
+  }));
+  await interceptarRest(page, 'setores', muitosSetores);
+
   await page.setViewportSize({ width: 1024, height: 800 });
   await abrirGrade(page);
-  const estoura = await page.evaluate(
+
+  const paginaEstoura = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
-  expect(estoura, 'a pagina nao rola na horizontal').toBe(false);
+  expect(paginaEstoura, 'a pagina nao rola na horizontal').toBe(false);
+
+  const wrapperRolaDeVerdade = await page.evaluate(() => {
+    const wrapper = document.querySelector('[data-hierarquia] .overflow-x-auto');
+    return wrapper !== null && wrapper.scrollWidth > wrapper.clientWidth;
+  });
+  expect(wrapperRolaDeVerdade, 'o wrapper da tabela precisa estar rolando de verdade, nao so coubendo por acaso').toBe(
+    true,
+  );
 });
 
 /**
@@ -260,4 +292,54 @@ test('colega com cargo mais forte que o do gerente delegado aparece com o cargo 
   // A faixa/placa do cargo real também aparece -- a linha não colapsou.
   await expect(page.getByRole('button', { name: /Cargo Diretora,/ })).toBeVisible();
   await expect(page.getByText('Sem cargo definido')).toHaveCount(0);
+});
+
+/**
+ * Correção pós-review (rodada 4): a ruling acima ("lista cheia para
+ * rótulo") tinha um buraco -- `montarMatriz` cria faixa para TODO grau que
+ * QUALQUER cargo usa, inclusive um cargo que ninguém visível ocupa. Sem o
+ * segundo filtro (`cargosVisiveis` OU ocupado por alguém em
+ * `membrosParaGrade`), um gerente delegado veria na grade uma placa
+ * "Diretora · 0" que a aba Cargos já esconde dele -- reabrindo o mesmo
+ * vazamento, agora para um cargo vazio em vez de ocupado. Este teste prova
+ * a METADE que o teste anterior não cobre: "Diretora" existe no cadastro
+ * de cargos, mas ninguém visível a ocupa neste espaço, então ela some da
+ * grade.
+ */
+test('cargo que ninguem visivel ocupa, e que o gerente delegado nao pode gerenciar, fica fora da grade', async ({
+  page,
+}) => {
+  const GERENTE_DELEGADO_ID = 'gerente-delegado-cargo-vazio-gh';
+  const COLEGA_ID = 'colega-cargo-vazio-gh';
+
+  await injetarSessaoFake(page, GERENTE_DELEGADO_ID);
+  // "Diretora" existe no cadastro de cargos, mas NINGUÉM a ocupa abaixo.
+  await interceptarRest(page, 'cargos', [CARGO_GERENTE, CARGO_ANALISTA, CARGO_DIRETORA]);
+  await interceptarRest(page, 'espaco_membros', [
+    {
+      usuario_id: GERENTE_DELEGADO_ID,
+      papel: 'membro',
+      cargo_id: CARGO_GERENTE.id,
+      setor_id: SETOR_COMERCIAL.id,
+      ativo: true,
+    },
+    {
+      usuario_id: COLEGA_ID,
+      papel: 'membro',
+      cargo_id: CARGO_ANALISTA.id,
+      setor_id: SETOR_COMERCIAL.id,
+      ativo: true,
+    },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: GERENTE_DELEGADO_ID, nome: 'Gerente Delegado', avatar_url: null, papel: 'membro' },
+    { usuario_id: COLEGA_ID, nome: 'Colega Analista', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await abrirGrade(page);
+
+  await expect(page.getByRole('button', { name: /Colega Analista/ })).toBeVisible();
+  // "Diretora" não tem ninguém visível ocupando E é maior que o grau do
+  // gerente delegado -- nem `cargosVisiveis` nem "ocupado" a autorizam.
+  await expect(page.getByRole('button', { name: /Cargo Diretora,/ })).toHaveCount(0);
 });

@@ -185,23 +185,40 @@ export function HierarquiaPage() {
     const setoresParaGrade = setoresVisiveis(setores.data ?? [], souDono, meuSetorId);
     const membrosParaGrade = membrosVisiveis(membros.data ?? [], vinculoPorUsuario, souDono, meuSetorId);
 
-    // Cargos NÃO passam por `cargosVisiveis` aqui (correção pós-review 2): ela
-    // recorta pelo eixo de GERENCIAR (o que este cargo pode editar/atribuir),
-    // não pelo eixo de LER o rótulo de um colega. Se um gerente delegado de
-    // grau 3 tem uma colega Diretora (grau 1) no mesmo setor,
-    // `cargosVisiveis` remove "Diretora" da lista — `montarMatriz` não acha o
-    // `cargoId` dela e, pela regra de nunca sumir com ninguém, jogaria a
-    // colega em "Sem cargo definido": uma mentira pior que não mostrar nada.
-    // `PessoasPage.textoDaCelulaDeCargo` já resolve o nome do cargo pela
-    // lista CHEIA por este mesmo motivo — a grade segue a mesma regra. NÃO
-    // troque para `cargosVisiveis` "para ficar consistente com os outros
-    // dois": os outros dois são sobre quem se pode VER; este é sobre o que se
-    // pode ADMINISTRAR, e é por isso que `AbaCargos` continua usando
-    // `cargosVisiveis` (e o plano A2 vai reusá-la para decidir o que é
-    // editável na grade).
+    // Cargos: `montarMatriz` recebe a lista CHEIA (correção pós-review 2), não
+    // `cargosVisiveis` — ela recorta pelo eixo de GERENCIAR (o que este cargo
+    // pode editar/atribuir), não pelo eixo de LER o rótulo de um colega. Se um
+    // gerente delegado de grau 3 tem uma colega Diretora (grau 1) no mesmo
+    // setor, `cargosVisiveis` removeria "Diretora" da lista, `montarMatriz`
+    // não acharia o `cargoId` dela e, pela regra de nunca sumir com ninguém,
+    // jogaria a colega em "Sem cargo definido": uma mentira pior que não
+    // mostrar nada. `PessoasPage.textoDaCelulaDeCargo` já resolve o nome do
+    // cargo pela lista CHEIA por este mesmo motivo — a grade segue a mesma
+    // regra para RÓTULOS.
     const cargosParaGrade = cargos.data ?? [];
 
-    return montarMatriz({
+    // Mas a ruling acima tinha um buraco (achado da revisão, correção
+    // pós-review 3): "lista cheia para rótulo" não é "lista cheia para
+    // DESENHAR toda faixa/placa" — `montarMatriz` cria uma faixa para TODO
+    // grau que QUALQUER cargo usa, inclusive um cargo que ninguém visível
+    // ocupa. Sem este segundo filtro, um gerente delegado veria na grade uma
+    // placa "Diretora · 0" que a aba Cargos esconde dele — reabrindo
+    // exatamente o vazamento que a ruling acima fechou, só que para um cargo
+    // vazio em vez de ocupado. A REGRA COMPLETA: uma placa de cargo só
+    // aparece se (a) está em `cargosVisiveis` (ele pode gerenciar) OU (b)
+    // alguém em `membrosParaGrade` a ocupa (ele já vê essa pessoa, então
+    // esconder o cargo dela seria a MESMA mentira da ruling acima). Isto NÃO
+    // reabre `cargosVisiveis` como filtro de `montarMatriz` — ela segue
+    // recebendo a lista cheia para os RÓTULOS; o filtro abaixo só decide
+    // quais placas a `GradeHierarquia` desenha.
+    const cargosPodeGerenciar = new Set(cargosVisiveis(cargosParaGrade, souDono, meuCargo).map((c) => c.id));
+    const cargosOcupados = new Set(
+      membrosParaGrade
+        .map((m) => vinculoPorUsuario.get(m.usuario_id)?.cargo_id ?? null)
+        .filter((id): id is UUID => id !== null),
+    );
+
+    const base = montarMatriz({
       setores: setoresParaGrade,
       cargos: cargosParaGrade,
       pessoas: membrosParaGrade.map((m) => {
@@ -216,7 +233,25 @@ export function HierarquiaPage() {
         };
       }),
     });
+
+    return {
+      ...base,
+      faixas: base.faixas.map((faixa) => ({
+        ...faixa,
+        cargos: faixa.cargos.filter((c) => cargosPodeGerenciar.has(c.id) || cargosOcupados.has(c.id)),
+      })),
+    };
   }, [setores.data, cargos.data, membros.data, vinculos.data, souDono, meuCargo, meuVinculo]);
+
+  // A grade lê `setores`/`membros`/`vinculos`/`cargos` (o `useMemo` acima) —
+  // achado da revisão: sem este guarda, a grade renderizava incondicionalmente
+  // e, com as quatro queries ainda vazias (carregando OU falhando), a matriz
+  // saía "vazia mas desenhada": a coluna "Sem setor" aparecia com "0 pessoas",
+  // uma afirmação de que a empresa não tem ninguém. Mesmo princípio de
+  // `PessoasPage.tsx` ("SÓ afirma a contagem quando ela é dado de verdade —
+  // nem em erro, nem em carregamento").
+  const carregandoGrade = espacoId === null || setores.isLoading || membros.isLoading || vinculos.isLoading || cargos.isLoading;
+  const erroGrade = setores.error ?? membros.error ?? vinculos.error ?? cargos.error;
 
   return (
     <div data-hierarquia className="flex flex-col gap-5">
@@ -244,24 +279,37 @@ export function HierarquiaPage() {
             </button>
           ))}
         </div>
-
-        <BarraDeAbas ativa={aba} aoTrocar={setAba} />
       </div>
 
       {visao === 'grade' ? (
         <div className="px-6 pb-8 lg:px-8">
-          <GradeHierarquia
-            matriz={matriz}
-            // Os três painéis são do plano A2. Até lá, clicar não faz nada
-            // além de não quebrar — nunca deixe um handler vazio silencioso
-            // virar permanente sem estar escrito por quê.
-            aoAbrirSetor={() => {}}
-            aoAbrirCargo={() => {}}
-            aoAbrirPessoa={() => {}}
-          />
+          {/* Achado da revisão: a tablist das abas NÃO pode ficar viva em modo
+              grade — "Pessoas" continuava `aria-selected`, `aria-controls`
+              apontava para um painel que não existe mais no DOM, e clicar
+              numa aba não mudava nada visível. `BarraDeAbas` só existe dentro
+              do branch `visao === 'abas'`, abaixo. */}
+          {carregandoGrade ? (
+            <EstadoCarregando texto="Carregando a grade…" />
+          ) : erroGrade ? (
+            <EstadoErro erro={erroGrade} />
+          ) : (
+            <GradeHierarquia
+              matriz={matriz}
+              // Os três painéis são do plano A2. Até lá, clicar não faz nada
+              // além de não quebrar — nunca deixe um handler vazio silencioso
+              // virar permanente sem estar escrito por quê.
+              aoAbrirSetor={() => {}}
+              aoAbrirCargo={() => {}}
+              aoAbrirPessoa={() => {}}
+            />
+          )}
         </div>
       ) : (
         <>
+          <div className="px-6 lg:px-8">
+            <BarraDeAbas ativa={aba} aoTrocar={setAba} />
+          </div>
+
           {/* Cada `tabpanel` só é MONTADO enquanto a aba dele está ativa — não
               basta `hidden`, porque um painel `hidden` continua no DOM e o
               `aria-labelledby` dele (que aponta pro texto "Setores"/"Cargos" da
