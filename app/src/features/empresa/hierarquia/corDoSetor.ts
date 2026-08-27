@@ -29,5 +29,5 @@ function indiceEstavel(texto: string, baldes: number): number {
 export function corDoSetor(setor: { id: UUID | null; cor: string | null }): string {
   if (setor.cor !== null && setor.cor !== '') return setor.cor;
   if (setor.id === null) return COR_SEM_SETOR;
-  return CATEGORICAL_PALETTE[indiceEstavel(setor.id, CATEGORICAL_PALETTE.length)]!;
+  return CATEGORICAL_PALETTE[indiceEstavel(setor.id, CATEGORICAL_PALETTE.length)];
 }

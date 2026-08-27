@@ -14,9 +14,17 @@ test('sem cor escolhida, deriva da id -- e o MESMO valor toda vez', () => {
   expect(CATEGORICAL_PALETTE).toContain(um);
 });
 
+test('a cor derivada e a MESMA em qualquer processo -- algoritmo, nao cache', () => {
+  // Literal fixo de proposito: comparar duas chamadas na mesma rodada prova
+  // so repetibilidade local, e passaria contra uma implementacao que sorteia
+  // uma vez e memoiza -- que quebraria a estabilidade entre sessoes, a
+  // promessa do docblock de corDoSetor.ts.
+  expect(corDoSetor({ id: 'setor-comercial' as UUID, cor: null })).toBe('#7C6FE8');
+});
+
 test('ids diferentes tendem a cores diferentes', () => {
   const cores = ['a', 'b', 'c', 'd'].map((id) => corDoSetor({ id: id as UUID, cor: null }));
-  expect(new Set(cores).size).toBeGreaterThan(1);
+  expect(new Set(cores).size).toBe(4);
 });
 
 test('string vazia conta como sem cor, nao como cor', () => {
