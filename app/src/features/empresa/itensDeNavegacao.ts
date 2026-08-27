@@ -1,0 +1,64 @@
+import {
+  BarChart3, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, Users,
+} from 'lucide-react';
+import { paths } from '../../routes/paths';
+
+/**
+ * A FONTE ÚNICA dos destinos de navegação do Volt Empresa.
+ *
+ * Morava dentro de `AppShellEmpresa.tsx` até 26/08/2026, e por isso a paleta
+ * `Ctrl+K` mantinha uma SEGUNDA lista, escrita à mão — que divergiu: ficou sem
+ * Contas e sem Análises (entraram na nav nas Tasks 8 e 16) e oferecia
+ * "Ir para Hierarquia" a quem não pode gerir pessoas. Duas listas do mesmo
+ * fato divergem; uma só, não.
+ *
+ * ── "Hierarquia" é o 9º item SE ELA governar alguma coisa (Task 10) ─────────
+ * Achado A3 da auditoria: um funcionário comum (sem `gerir_pessoas`) via o
+ * link, chegava à tela e não tinha nada útil para fazer lá. Decisão do dono
+ * (spec §3g): esconder a aba inteira. `podeGerirPessoas` é o veredito da RPC
+ * `espacos_onde_posso` (migration 0032), lido por `useEspacosOndeGerencio()`
+ * — NUNCA uma reimplementação da regra aqui; este módulo só decide se o ÍTEM
+ * aparece, não quem pode o quê.
+ */
+
+/**
+ * Os três grupos da barra (spec §4.9). Os NOMES existem só no código e no
+ * spec, para justificar o corte: na tela não há título de grupo, só um filete
+ * entre eles — assim a Trilha (48px, só ícones) degrada limpo, virando dois
+ * filetes entre ícones.
+ */
+export type GrupoDeNav = 'operacao' | 'analise' | 'apoio';
+
+export const ORDEM_DOS_GRUPOS: readonly GrupoDeNav[] = ['operacao', 'analise', 'apoio'];
+
+export interface ItemDeNavegacao {
+  para: string;
+  rotulo: string;
+  Icone: typeof PieChart;
+  grupo: GrupoDeNav;
+}
+
+/**
+ * ⚠️ A ORDEM desta lista é contrato. A barra lateral e a paleta `Ctrl+K`
+ * renderizam as duas a partir daqui, e `paleta.spec.ts` prova que as duas
+ * casam. Mexer na ordem é mudar a interface de duas superfícies de uma vez.
+ *
+ * A ordem preservada é a de 26/08/2026 (DRE · Análises · Orçamento dentro do
+ * grupo Análise). O spec §4.9 lista "DRE · Orçamento · Análises" ao descrever
+ * o RECORTE dos grupos — descrição, não pedido de reordenação.
+ */
+export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
+  const itens: ItemDeNavegacao[] = [
+    { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart,      grupo: 'operacao' },
+    { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt,       grupo: 'operacao' },
+    { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass,     grupo: 'operacao' },
+    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao' },
+    { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3,     grupo: 'analise'  },
+    { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart,     grupo: 'analise'  },
+    { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale,         grupo: 'analise'  },
+    { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare, grupo: 'apoio'    },
+  ];
+  return podeGerirPessoas
+    ? [...itens, { para: paths.empresaPessoas, rotulo: 'Hierarquia', Icone: Users, grupo: 'apoio' }]
+    : itens;
+}

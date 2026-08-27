@@ -1,10 +1,8 @@
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import {
-  BarChart3,
-  Building2, CloudOff, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, Users,
-} from 'lucide-react';
+import { Building2, CloudOff } from 'lucide-react';
 import { paths } from '../../routes/paths';
+import { itensParaNav } from './itensDeNavegacao';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
 import { useCadastroPendente, useEspacosOndeGerencio, usePerfilAcesso, useSessao } from '../../lib/hooks';
@@ -43,33 +41,6 @@ import type { ButtonSize, ButtonVariant } from '../../components/ui';
  * três que ele substitui, a mais próxima de Lançamentos (quem alimenta as
  * pendências) e antes do resultado (DRE) que elas ainda não entraram.
  */
-/**
- * ── "Hierarquia" é o 7º item SE ELA governar alguma coisa (Task 10) ─────────
- * Achado A3 da auditoria: um funcionário comum (sem `gerir_pessoas`) via o
- * link, chegava à tela e não tinha nada útil para fazer lá — a própria linha
- * dele na tabela de Pessoas, ponto. Decisão do dono (spec §3g): esconder a
- * aba inteira para quem não é dono nem tem o verbo, não só recortar o
- * conteúdo dela. Virou função — `podeGerirPessoas` é o veredito da RPC
- * `espacos_onde_posso` (migration 0032), lido por `useEspacosOndeGerencio()`
- * — NUNCA uma reimplementação da regra aqui; este arquivo só decide se o
- * ÍTEM aparece, não quem pode o quê.
- */
-function itensParaNav(podeGerirPessoas: boolean) {
-  const itens = [
-    { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart },
-    { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt },
-    { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass },
-    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark },
-    { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3 },
-    { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart },
-    { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale },
-    { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare },
-  ];
-  return podeGerirPessoas
-    ? [...itens, { para: paths.empresaPessoas, rotulo: 'Hierarquia', Icone: Users }]
-    : itens;
-}
-
 /**
  * A casca de "estado" desta seção — ícone num círculo suave, título curto,
  * uma frase de explicação. Mesmo vocabulário visual de `RouteErro.tsx`
@@ -472,7 +443,11 @@ export function AppShellEmpresa() {
       <div className="px-6 pt-6 lg:px-8 lg:pt-8">
         <TopbarEmpresa nomeEmpresa={empresaDoUsuario.nome} aoBuscar={() => setPaletaAberta(true)} />
       </div>
-      <PaletaComandos aberta={paletaAberta} aoFechar={() => setPaletaAberta(false)} />
+      <PaletaComandos
+        aberta={paletaAberta}
+        aoFechar={() => setPaletaAberta(false)}
+        podeGerirPessoas={podeGerirPessoas}
+      />
       <Outlet />
     </>
   ) : null; // efeito acima ainda vai corrigir `espacoId` — mais um render chega no ramo de cima.

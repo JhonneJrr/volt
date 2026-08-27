@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  BarChart3, Hourglass, MessageSquare, MoonStar, PieChart, Plus, Receipt, Scale, Users,
-} from 'lucide-react';
+import { MoonStar, Plus, Receipt } from 'lucide-react';
 import { paths } from '../../../routes/paths';
 import { useTransacoes } from '../../../lib/hooks';
 import { formatBRL } from '../../../lib/format';
 import { cn } from '../../../components/ui';
+import { itensParaNav } from '../itensDeNavegacao';
 import { alternarTemaCircular } from './ToggleTemaEmpresa';
 
 /**
@@ -34,6 +33,13 @@ import { alternarTemaCircular } from './ToggleTemaEmpresa';
 export interface PaletaComandosProps {
   aberta: boolean;
   aoFechar: () => void;
+  /**
+   * O MESMO booleano que a barra lateral usa para decidir se "Hierarquia"
+   * existe (`useEspacosOndeGerencio`, migration 0032). A paleta não consulta
+   * nada por conta própria: ela recebe o veredito já lido pela casca, para
+   * que as duas superfícies nunca possam discordar sobre a mesma pessoa.
+   */
+  podeGerirPessoas: boolean;
 }
 
 interface ItemPaleta {
@@ -48,7 +54,7 @@ const FOCAVEIS = 'a[href], button:not([disabled]), input:not([disabled]), [tabin
 
 const MAXIMO_RESULTADOS_BUSCA = 8;
 
-export function PaletaComandos({ aberta, aoFechar }: PaletaComandosProps) {
+export function PaletaComandos({ aberta, aoFechar, podeGerirPessoas }: PaletaComandosProps) {
   const painelRef = useRef<HTMLDivElement>(null);
 
   // Mesmo cuidado de `Dialog.tsx`/`MenuAvatar.tsx`: `aoFechar` é redefinida a
@@ -126,7 +132,7 @@ export function PaletaComandos({ aberta, aoFechar }: PaletaComandosProps) {
         aria-label="Paleta de comandos"
         className="relative z-10 w-[min(580px,92vw)] overflow-hidden rounded-glass-lg border border-border-glass bg-surface shadow-glass-lg"
       >
-        <CorpoDaPaleta aoFechar={aoFechar} />
+        <CorpoDaPaleta aoFechar={aoFechar} podeGerirPessoas={podeGerirPessoas} />
       </div>
     </div>
   );
@@ -138,7 +144,7 @@ export function PaletaComandos({ aberta, aoFechar }: PaletaComandosProps) {
  * cabeçalho de `PaletaComandos` acima): monta com a busca zerada, some com
  * ela ao fechar.
  */
-function CorpoDaPaleta({ aoFechar }: { aoFechar: () => void }) {
+function CorpoDaPaleta({ aoFechar, podeGerirPessoas }: { aoFechar: () => void; podeGerirPessoas: boolean }) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busca, setBusca] = useState('');
@@ -163,39 +169,22 @@ function CorpoDaPaleta({ aoFechar }: { aoFechar: () => void }) {
 
   const acoes: ItemPaleta[] = useMemo(
     () => [
-      { chave: 'nav-painel', rotulo: 'Ir para Painel', Icone: PieChart, executar: () => ir(paths.empresaPainel) },
-      {
-        chave: 'nav-lancamentos',
-        rotulo: 'Ir para Lançamentos',
-        Icone: Receipt,
-        executar: () => ir(paths.empresaLancamentos),
-      },
-      {
-        chave: 'nav-pendencias',
-        rotulo: 'Ir para Pendências',
-        Icone: Hourglass,
-        executar: () => ir(paths.empresaPendencias),
-      },
-      { chave: 'nav-dre', rotulo: 'Ir para DRE', Icone: BarChart3, executar: () => ir(paths.empresaDre) },
-      {
-        chave: 'nav-orcamento',
-        rotulo: 'Ir para Orçamento',
-        Icone: Scale,
-        executar: () => ir(paths.empresaOrcamento),
-      },
-      {
-        chave: 'nav-consultor',
-        rotulo: 'Ir para Consultor',
-        Icone: MessageSquare,
-        executar: () => ir(paths.empresaConsultor),
-      },
-      { chave: 'nav-hierarquia', rotulo: 'Ir para Hierarquia', Icone: Users, executar: () => ir(paths.empresaPessoas) },
+      // Os destinos vêm da MESMA função que a barra lateral usa
+      // (`features/empresa/itensDeNavegacao.ts`). Antes de 26/08/2026 esta
+      // lista era escrita à mão aqui, e divergiu: ficou sem Contas e sem
+      // Análises, e oferecia Hierarquia a quem não pode gerir pessoas.
+      ...itensParaNav(podeGerirPessoas).map((item) => ({
+        chave: `nav-${item.para}`,
+        rotulo: `Ir para ${item.rotulo}`,
+        Icone: item.Icone,
+        executar: () => ir(item.para),
+      })),
       {
         chave: 'novo-lancamento',
         rotulo: 'Novo lançamento',
         Icone: Plus,
-        // `?novo=1` — contrato de interface com `LancamentosPage`, que abre o
-        // `AddGastoDialog` sozinha ao ler o parâmetro (Task 11, Step 2).
+        // `?novo=1` — contrato de interface com `LancamentosPage`, que foca o
+        // primeiro campo da linha rápida ao ler o parâmetro.
         executar: () => ir(`${paths.empresaLancamentos}?novo=1`),
       },
       {
@@ -211,8 +200,8 @@ function CorpoDaPaleta({ aoFechar }: { aoFechar: () => void }) {
         },
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ir`/`aoFechar` fecham sobre `navigate`/`aoFechar` estáveis o bastante para esta lista fixa; recriar a cada render não muda o comportamento.
-    [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ir`/`aoFechar` fecham sobre `navigate`/`aoFechar` estáveis; `podeGerirPessoas` é a única entrada que muda a lista.
+    [podeGerirPessoas],
   );
 
   const q = busca.trim().toLowerCase();

@@ -111,8 +111,11 @@ test('abre pelo botão da topbar, busca um lançamento pelo nome com valor assin
   await expect(paleta.getByRole('option', { name: 'Novo lançamento' })).toBeVisible();
   await expect(paleta.getByRole('option', { name: 'Alternar tema' })).toBeVisible();
 
-  // Navegação por teclado: Painel(0) → Lançamentos(1) → Pendências(2) → DRE(3).
-  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown');
+  // Painel(0) → Lançamentos(1) → Pendências(2) → Contas(3) → DRE(4).
+  // Contas entrou na paleta em 26/08/2026, quando ela passou a derivar os
+  // destinos da mesma lista da barra lateral — antes disso ela pulava de
+  // Pendências direto para DRE.
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowDown');
   await expect(paleta.getByRole('option', { name: 'Ir para DRE' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
 
@@ -157,4 +160,51 @@ test('?novo=1 foca o primeiro campo da linha rápida em Lançamentos e limpa o p
   const linha = page.locator('[data-linha-rapida-lancamento]');
   await expect(linha.getByLabel('Descrição')).toBeFocused();
   await expect(page).not.toHaveURL(/novo=1/);
+});
+
+test('sem gerir_pessoas: a paleta lista os 8 destinos da barra, na mesma ordem, e NÃO oferece Hierarquia', async ({
+  page,
+}) => {
+  await page.goto('/empresa/lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  // A barra lateral é a referência: 8 links (Hierarquia recolhida).
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
+
+  await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
+  const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
+  await expect(paleta).toBeVisible();
+
+  const destinos = paleta.getByRole('option', { name: /^Ir para / });
+  await expect(destinos).toHaveCount(8);
+  await expect(destinos).toHaveText([
+    'Ir para Painel',
+    'Ir para Lançamentos',
+    'Ir para Pendências',
+    'Ir para Contas',
+    'Ir para DRE',
+    'Ir para Análises',
+    'Ir para Orçamento',
+    'Ir para Consultor',
+  ]);
+  await expect(paleta.getByRole('option', { name: 'Ir para Hierarquia' })).toHaveCount(0);
+});
+
+test('com gerir_pessoas: a paleta ganha o 9º destino, Hierarquia, no fim da lista', async ({ page }) => {
+  // Sobrescreve a RPC que o `beforeEach` deixou em `[]` — o veredito do BANCO
+  // sobre "posso gerir pessoas aqui" (migration 0032), lido por
+  // `useEspacosOndeGerencio`. Mesmo molde de `nav-por-permissao.spec.ts`.
+  await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(['empresa-paleta']) }),
+  );
+
+  await page.goto('/empresa/lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
+
+  await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
+  const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
+  const destinos = paleta.getByRole('option', { name: /^Ir para / });
+  await expect(destinos).toHaveCount(9);
+  await expect(destinos.nth(8)).toHaveText('Ir para Hierarquia');
 });
