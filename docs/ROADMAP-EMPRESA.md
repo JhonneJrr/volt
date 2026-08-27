@@ -1035,6 +1035,21 @@ polimento visual da aba Cargo (Task 9).
     manualmente com o cliente até haver folga para tratar. (A Causa 1 —
     Lançamentos não deixava navegar pro mês seguinte — FOI corrigida fora do
     plano, commit `2963196`, não é dívida.)
+38. **Achado da revisão final do branch, minor (deferred):**
+    `app/tests/visual/empresa-vistas.spec.ts` (~linha 575) tem indentação de
+    2 espaços em 3 linhas dentro do bloco `test.describe('Painel, movimento
+    reduzido')`, divergindo das ~6 edições idênticas em outros pontos do
+    mesmo arquivo (que mantiveram 4 espaços). Cosmético — `oxlint` não
+    aplica formatação, não afeta o portão.
+39. **Achado da re-revisão do fix final, minor (deferred):** o docblock de
+    `SeletorDeIconeECor` (`CategoriasDoSetor.tsx`, por volta da linha
+    126-129) diz que `role="radiogroup"` no `<fieldset>` é "o que
+    `AddContaDialog.tsx`/`AddCategoriaDialog.tsx` já usam" — impreciso: os
+    dois arquivos citados colocam `role="radiogroup"` + `aria-label`
+    descritivo no `<div>` interno, não no `<fieldset>`. Equivalente
+    funcional (confirmado por teste real de accessibility tree), mas o
+    comentário superestima a paridade estrutural. Corrigir o texto do
+    comentário quando alguém tocar esse arquivo de novo.
 
 ## Recategorizadas — a virada de frame muda a natureza
 
