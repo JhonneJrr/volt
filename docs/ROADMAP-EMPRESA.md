@@ -1005,11 +1005,14 @@ polimento visual da aba Cargo (Task 9).
     `AddCategoriaDialog.tsx` ou criar arquivo novo em
     `app/src/components/ui/` — ambos fora da lista de arquivos do Global
     Constraint da Task 8 (só `app/src/features/empresa/`, `index.css`,
-    `Badge.tsx`, `app/tests/`). Os dois seletores já divergem hoje em detalhe
-    (`role="group"` vs `role="radiogroup"`, `size-7` vs `size-8`) e podem
-    divergir mais com o tempo sem um único lugar de correção. Candidata a
-    tarefa futura de extração para `components/ui/`, compartilhada entre as
-    duas telas.
+    `Badge.tsx`, `app/tests/`). A divergência de `role="group"` vs
+    `role="radiogroup"` e `size-7` vs `size-8` (achado da revisão final do
+    branch) foi corrigida — `SeletorDeIconeECor` agora usa `role="radiogroup"`
+    e `size-8`, igual a `AddCategoriaDialog.tsx`. O que resta em aberto é só a
+    duplicação de markup em si (dois lugares com o mesmo JSX quase idêntico),
+    que pode voltar a divergir com o tempo sem um único lugar de correção.
+    Candidata a tarefa futura de extração para `components/ui/`, compartilhada
+    entre as duas telas.
 36. **Task 8, decisão de produto pendente de validação com o dono:** a Task 8
     foi RETARGETADA de "Setor" para "Categoria" (ruling do controlador, ver
     ledger) porque `public.setores` nunca teve colunas `icone`/`cor` em

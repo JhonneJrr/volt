@@ -86,7 +86,10 @@ export function TopbarEmpresa({ nomeEmpresa, podeGerirPessoas, aoBuscar, aoAbrir
           <h1 className="m-0 flex items-center gap-2 text-lg font-bold tracking-tight text-text-primary sm:text-xl">
             {tituloDaPagina}
             {itemAtual?.emDesenvolvimento && (
-              <span aria-hidden className="led-wip size-[6px] shrink-0 rounded-full bg-warning" title="Em desenvolvimento" />
+              <>
+                <span aria-hidden className="led-wip size-[6px] shrink-0 rounded-full bg-warning" title="Em desenvolvimento" />
+                <span className="sr-only"> (em desenvolvimento)</span>
+              </>
             )}
           </h1>
           <p className="m-0 mt-0.5 text-[13px] text-text-secondary">{nomeEmpresa}</p>

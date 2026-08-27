@@ -290,11 +290,14 @@ function ItemDaNav({
           o nome acessível do link (e mantém `toHaveText` dos testes casando). */}
       <span className={recolhida ? 'lg:sr-only' : undefined}>{rotulo}</span>
       {item.emDesenvolvimento && (
-        <span
-          aria-hidden
-          className="led-wip size-[5px] shrink-0 rounded-full bg-warning"
-          title="Em desenvolvimento"
-        />
+        <>
+          <span
+            aria-hidden
+            className="led-wip size-[5px] shrink-0 rounded-full bg-warning"
+            title="Em desenvolvimento"
+          />
+          <span className="sr-only"> (em desenvolvimento)</span>
+        </>
       )}
       {recolhida && (
         <span

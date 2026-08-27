@@ -103,8 +103,8 @@ test('criar categoria em um passo só: nome, ícone e cor no mesmo popover', asy
   await expect(popover).toBeVisible();
   await expect(popover.getByLabel('Nome da categoria básica')).toBeFocused();
   // Campos de personalização já aparecem, com um valor padrão pré-selecionado.
-  await expect(popover.getByRole('group', { name: /Ícone/ })).toBeVisible();
-  await expect(popover.getByRole('group', { name: /Cor/ })).toBeVisible();
+  await expect(popover.getByRole('radiogroup', { name: /Ícone/ })).toBeVisible();
+  await expect(popover.getByRole('radiogroup', { name: /Cor/ })).toBeVisible();
 
   await popover.getByLabel('Nome da categoria básica').fill('Marketing');
   await popover.getByRole('button', { name: /Salvar categoria básica/ }).click();

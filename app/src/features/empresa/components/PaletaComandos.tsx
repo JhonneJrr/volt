@@ -281,11 +281,14 @@ function CorpoDaPaleta({ aoFechar, podeGerirPessoas }: { aoFechar: () => void; p
               <item.Icone size={16} aria-hidden className={indice === selecionadoClamp ? 'text-accent-strong' : 'text-text-secondary'} />
               {item.rotulo}
               {item.emDesenvolvimento && (
-                <span
-                  aria-hidden
-                  className="led-wip size-[5px] shrink-0 rounded-full bg-warning"
-                  title="Em desenvolvimento"
-                />
+                <>
+                  <span
+                    aria-hidden
+                    className="led-wip size-[5px] shrink-0 rounded-full bg-warning"
+                    title="Em desenvolvimento"
+                  />
+                  <span className="sr-only"> (em desenvolvimento)</span>
+                </>
               )}
               {item.valor ? (
                 <span className="ml-auto font-dado text-[11.5px] text-text-secondary">{item.valor}</span>

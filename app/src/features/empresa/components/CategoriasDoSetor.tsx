@@ -124,13 +124,19 @@ function ItemCategoria({
  * tocar banco nenhum.
  *
  * Passado como `camposExtras` (Tarefa 7) do `CriacaoInline` de categoria —
- * um `<fieldset>` por campo, SEM `role="radiogroup"` (o `role="group"`
- * implícito do `<fieldset>` é o que o teste
- * `categoria-criacao-um-passo.spec.ts` procura via `getByRole('group', ...)`).
- * Mesmos dados (`ICONES_CATEGORIA`, `CATEGORICAL_PALETTE`) e mesmo padrão de
- * marcação (`role="radio"`, `aria-label` "Ícone {nome}"/"Cor {hex}") de
- * `AddCategoriaDialog.tsx` — o editor de personalização pós-criação, que
- * continua existindo do jeito que está.
+ * um `<fieldset role="radiogroup">` por campo, alinhado ao padrão do doc de
+ * direção visual (`docs/superpowers/plans/2026-08-27-polimento-visual-direcao.md`
+ * §3.3/§4): `radiogroup` é o papel correto para escolha única entre opções
+ * mutuamente exclusivas, e é o que `AddContaDialog.tsx`/`AddCategoriaDialog.tsx`
+ * já usam — `role="group"` foi um desvio corrigido na revisão final do
+ * polimento. `categoria-criacao-um-passo.spec.ts` procura via
+ * `getByRole('radiogroup', ...)`. Mesmos dados (`ICONES_CATEGORIA`,
+ * `CATEGORICAL_PALETTE`) e mesmo padrão de marcação (`role="radio"`,
+ * `aria-label` "Ícone {nome}"/"Cor {hex}") de `AddCategoriaDialog.tsx` — o
+ * editor de personalização pós-criação, que continua existindo do jeito que
+ * está. A duplicação de markup entre os dois segue registrada como dívida
+ * (ROADMAP-EMPRESA.md item 35): extrair um componente compartilhado tocaria
+ * arquivos fora do Global Constraint desta tarefa.
  */
 function SeletorDeIconeECor({
   icone,
@@ -145,9 +151,9 @@ function SeletorDeIconeECor({
 }) {
   return (
     <>
-      <fieldset className="flex flex-col gap-2">
+      <fieldset role="radiogroup" className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium text-text-secondary">Ícone</legend>
-        <div className="grid max-h-[148px] grid-cols-6 gap-2 overflow-y-auto sm:grid-cols-8">
+        <div className="grid max-h-[148px] grid-cols-5 gap-2 overflow-y-auto">
           {ICONES_CATEGORIA.map((nome) => {
             const ativo = nome === icone;
             return (
@@ -174,7 +180,7 @@ function SeletorDeIconeECor({
         </div>
       </fieldset>
 
-      <fieldset className="flex flex-col gap-2">
+      <fieldset role="radiogroup" className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium text-text-secondary">Cor</legend>
         <div className="flex flex-wrap gap-2">
           {CATEGORICAL_PALETTE.map((hex) => {
@@ -188,7 +194,7 @@ function SeletorDeIconeECor({
                 aria-label={`Cor ${hex}`}
                 onClick={() => aoMudarCor(hex)}
                 className={cn(
-                  'size-7 rounded-pill transition-transform duration-[var(--duration-fast)] ease-glass',
+                  'size-8 rounded-pill transition-transform duration-[var(--duration-fast)] ease-glass',
                   'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
                   ativo
                     ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-surface-strong'
