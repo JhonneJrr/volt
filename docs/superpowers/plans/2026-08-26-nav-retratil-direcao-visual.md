@@ -167,10 +167,15 @@ não participa do fluxo, e a largura dela é constante.
 
 **Quem é o painel:** o próprio `<nav data-nav-empresa>`. Não há elemento
 intermediário entre ele e os `<a>` — o spec §5.5 exige os itens como **filhos
-diretos** do `<nav>`. O véu é **irmão** do `<nav>`, e os dois vivem dentro de um
-invólucro `fixed inset-0 z-50` — o mesmo arranjo de `DrawerDetalhes.tsx:129`. O
-`<nav>` em si é `absolute inset-y-0 left-0`, não `fixed`, e não carrega `z-index`
-próprio: o invólucro já o coloca acima de tudo. **A string exata está em §4** —
+diretos** do `<nav>`. O véu é **irmão** do `<nav>`, ambos filhos diretos do
+mesmo `<div>` de `AppShellEmpresa.tsx`. O `<nav>` em si é `fixed inset-y-0
+left-0`, não `absolute`, e carrega `z-50` próprio — **correção de rota da
+Tarefa 6** (Fix round 1, Critical 1): um `<nav>` `absolute` sem ancestral
+posicionado usa o initial containing block como referência, que rola junto
+com o documento; numa página já rolada o painel nascia fora da viewport
+visível, atrás do véu (que é `fixed`). `fixed` resolve sem precisar de um
+invólucro dedicado — ver `NavEmpresa.tsx` e o relatório da Tarefa 6, seção
+"Fix round 1", para o raciocínio completo. **A string exata está em §4** —
 esta seção fixa a largura e o gesto, a ficha fixa as classes.
 
 Entra por `transform` (`-translate-x-full` → `translate-x-0`), nunca por
@@ -477,33 +482,39 @@ caractere** e `aria-current="page"` continua vindo do `NavLink`.
 
 **Gaveta (<1024px):** o próprio `<nav data-nav-empresa>` **é** o painel — não há
 elemento intermediário entre ele e os `<a>`, para preservar o contrato do spec
-§5.5 (itens são filhos diretos do `<nav>`). O véu é **irmão** do `<nav>`, os dois
-dentro de um invólucro `fixed inset-0 z-50`.
+§5.5 (itens são filhos diretos do `<nav>`). O véu é **irmão** do `<nav>`, ambos
+filhos diretos do mesmo `<div>` de `AppShellEmpresa.tsx`.
 
 **As classes de Gaveta são a BASE (sem prefixo) e as `lg:` as neutralizam** — a
 mesma lógica do resto desta ficha, onde tudo que é trilho vem `lg:`-prefixado.
 Abaixo de 1024px o `<nav>` não é trilho, é gaveta; a partir de 1024px cada classe
-de gaveta precisa do seu contrapeso, **e os três abaixo não são opcionais**:
+de gaveta precisa do seu contrapeso, **e os quatro abaixo não são opcionais**:
 
 ```
 BASE (Gaveta, <1024px)
-absolute inset-y-0 left-0 w-72 border-r border-border-glass shadow-glass-lg
+fixed inset-y-0 left-0 z-50 w-72 border-r border-border-glass shadow-glass-lg
 transition-transform duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none
 + -translate-x-full (fechada)  |  translate-x-0 (aberta)
 
 CONTRAPESOS (≥1024px) — obrigatórios
-lg:translate-x-0 lg:border-r-0 lg:shadow-none
+lg:relative lg:z-30 lg:translate-x-0 lg:border-r-0 lg:shadow-none
 ```
 
 | Contrapeso | O que ele impede |
 |---|---|
+| `lg:relative` | Sem ele, o trilho continuaria `fixed` — fora do fluxo — e não reservaria espaço para si mesmo na coluna, sobrepondo o `<main>` em vez de dividir a tela com ele. |
+| `lg:z-30` | Neutraliza o `z-50` que a Gaveta precisa para ficar acima do véu; a ≥1024px não há véu, e `z-30` é o valor de trilho/coluna que a ficha do `<nav>` já usa. |
 | `lg:translate-x-0` | Sem ele, um desktop cuja Gaveta esteja no estado "fechada" herdaria `-translate-x-full` e **o trilho sairia da tela**. |
 | `lg:border-r-0` | Sem ele, o trilho vestiria exatamente a borda que §5.10 proíbe — a aresta que o tooltip precisa atravessar sem costura. **Mataria a assinatura da Trilha** (§2). |
 | `lg:shadow-none` | Sem ele, o trilho carregaria a `shadow-glass-lg` de sobreposição, pesando como se estivesse flutuando sobre a página que ele na verdade divide. |
 
-O `absolute` da base já é neutralizado pelo **`lg:relative`** listado no bloco do
-`<nav>` no começo desta ficha — é ele que ancora o tooltip a partir de 1024px, e
-não há uma segunda receita de posicionamento.
+**Correção de rota da Tarefa 6 (Fix round 1, Critical 1):** a base é `fixed`,
+não `absolute` — um `<nav>` `absolute` sem ancestral posicionado usa o initial
+containing block como referência, que rola junto com o documento; numa página
+já rolada o painel nascia fora da viewport visível. `fixed` ancora na viewport
+sem precisar de um invólucro dedicado envolvendo nav+véu; `lg:relative` é quem
+ancora o tooltip a partir de 1024px. Ver `NavEmpresa.tsx` e o relatório da
+Tarefa 6, seção "Fix round 1", para o raciocínio completo.
 
 ---
 

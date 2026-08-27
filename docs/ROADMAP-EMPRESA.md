@@ -877,6 +877,75 @@ corrigido antes do commit final, mesma task.
     for consertado, rodar `npx deno check supabase/functions/criar-funcionario/index.ts`
     à mão antes de todo deploy da function — inclusive o da Onda 0.
 
+## Da rodada de polimento — navegação retrátil e limpeza de cabeçalhos (fechada em 27/08, sem merge)
+
+Plano: `docs/superpowers/plans/2026-08-26-nav-retratil-e-cabecalhos.md` (7
+tasks). Spec: `docs/superpowers/specs/2026-08-26-nav-retratil-e-cabecalhos-design.md`
+— em conflito, o spec vence. Direção visual (o "como", tokens e classes
+exatas): `docs/superpowers/plans/2026-08-26-nav-retratil-direcao-visual.md`.
+Ledger: `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/progress.md`.
+Números do portão de fecho (Task 7) e os 16 critérios do spec §8 conferidos
+um a um, com evidência: `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/task-7-report.md`.
+
+27. **Dois `<h1>` na tela `/empresa/pessoas`.** `HierarquiaPage` monta
+    `PessoasPage` dentro de um `tabpanel`, e as duas trazem `<h1>`. É defeito
+    de estrutura **anterior a esta rodada** (o `oxlint`/`jsx-a11y` não o pega:
+    a regra olha o elemento, não a árvore). O conserto correto é `PessoasPage`
+    descer para `<h2>` quando montada dentro do casco. Não entrou nesta
+    rodada de propósito: mexer em hierarquia de headings é mudança semântica
+    com risco de arrastar `hierarquia.spec.ts`.
+28. **Os subtítulos de Ajustes e Análises do lado Pessoal.** Adiados por dois
+    motivos independentes: o lado Pessoal está fora desta rodada, e o
+    subtítulo de Ajustes é **protegido por decisão escrita**
+    (`2026-07-31-mare-identidade.md` §6.4, sob o princípio §5.2 *"Nada de
+    informação existente removida"*). Removê-los reverte um spec aprovado —
+    só sai com palavra nova e explícita do dono.
+29. **Itens menores de acessibilidade e precisão**, levantados nas revisões
+    das Tarefas 3, 5 e 6 desta rodada (ledger completo em
+    `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/progress.md`,
+    linhas `minor (deferred)`), todos confirmados contra o código real na
+    Task 7:
+    - Botão "Fechar navegação" da Gaveta é `size-9` (36×36,
+      `NavEmpresa.tsx:174-185`) — abaixo do piso de 44px de alvo tocável, no
+      único modo que só existe no toque.
+    - Colisão de nome acessível entre "Fechar navegação" (botão do cabeçalho
+      da Gaveta, `NavEmpresa.tsx:184`) e "Fechar navegação (véu)"
+      (`AppShellEmpresa.tsx:653`) — nomes distintos, mas um é prefixo literal
+      do outro.
+    - `data-modo` no `<nav>` reporta `'aberta'` também na Gaveta
+      (`NavEmpresa.tsx:109` não tem ramo para Gaveta) — sem consequência
+      funcional, mas engana quem depurar no celular.
+    - Falta `aria-expanded`/`aria-controls` nos botões "Menu" que abrem a
+      Gaveta (`TopbarEmpresa.tsx:58-69`, `AppShellEmpresa.tsx:660-673`) — só
+      o botão recolher/expandir da Trilha (`NavEmpresa.tsx:158-172`) tem os
+      dois atributos.
+    - Cobertura do acessor `localStorage` que lança (Safari privado) só nos
+      testes unitários da Tarefa 4 — não duplicada em teste de browser de
+      `nav-retratil.spec.ts`.
+    - Important 4 da Tarefa 6 (botão Menu morto durante
+      `aindaResolvendoNav`) sem teste de regressão dedicado — a correção
+      está certa, só falta o teste.
+30. **Dois critérios do spec §8 sem teste de browser dedicado** — achado da
+    própria Task 7, não do ledger de revisões:
+    - Critério 6 (largura do `<main>` não muda com a Gaveta **aberta**):
+      `empresa-shell.spec.ts:78` só mede o `<main>` com a Gaveta fechada
+      (fora da tela). A garantia arquitetural existe (Gaveta é
+      `fixed`/sobreposta, fora do fluxo), mas nenhum teste mede o `<main>`
+      com o painel aberto.
+    - Critério 7 (`prefers-reduced-motion: reduce` na navegação): o código
+      tem `motion-reduce:transition-none` em `<nav>`, painel da Gaveta, véu
+      e tooltip, mas nenhum teste de browser emula
+      `prefers-reduced-motion: reduce` e confere — só `recepcao.spec.ts`
+      (tela de recepção, não a navegação) tem teste desse tipo.
+
+**Duas notas para o dono ver no ar** (não são dívidas — são pontos a validar
+quando ele usar a barra e os cabeçalhos de verdade, spec §6.3/§4.3):
+- Se a terceira linha do cabeçalho ("ver tudo"/"apurar"/"planejar") ficar
+  órfã agora que é a única descrição sob o título, é **uma linha para
+  apagar**, não um redesenho.
+- Se 256px ficar folgado com rótulos curtos, o recuo pré-autorizado é
+  **224px**, sem mudar mais nada (documento de direção visual §3.1/§5.1).
+
 ## Recategorizadas — a virada de frame muda a natureza
 
 20. **O Volt Empresa cobre 4 dos 17 setores do mapa** (Direção, Controladoria,
