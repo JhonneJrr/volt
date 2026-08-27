@@ -161,7 +161,11 @@ test('Mini-DRE mostra receita/despesa/resultado/margem do mês ativo e leva à D
   );
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `/__preview/*` monta `AppShellEmpresa` sem sessão (`semSessao`), ramo em
+  // que a Topbar (Tarefa 3) não monta -- e `PainelPage` também não desenha
+  // mais o próprio <h1> (mesma tarefa). `[data-painel]`, a raiz da página, é
+  // a âncora "carregou" que sobra aqui.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const miniDre = page.getByRole('link', { name: /resultado do mês/i });
   await expect(miniDre).toBeVisible();
@@ -204,7 +208,8 @@ test('Orçado x realizado compacto ausente quando não há orçamento no mês at
   );
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `[data-painel]` -- ver comentário no primeiro teste deste arquivo.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   await expect(page.getByTestId('orcado-compacto')).toHaveCount(0);
 });
@@ -232,7 +237,8 @@ test('Orçado x realizado compacto: no máx. 4 centros, estouro destacado, rodap
   );
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `[data-painel]` -- ver comentário no primeiro teste deste arquivo.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const bloco = page.getByTestId('orcado-compacto');
   await expect(bloco).toBeVisible();
@@ -288,7 +294,8 @@ test('Orçado x realizado compacto: com 5 centros, mostra só os 4 de maior % us
   );
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `[data-painel]` -- ver comentário no primeiro teste deste arquivo.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const bloco = page.getByTestId('orcado-compacto');
   await expect(bloco).toBeVisible();
@@ -341,7 +348,8 @@ test('hero mostra "projetado p/ fim do mês" e o RioFluxo ganha o 7º ponto trac
   );
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `[data-painel]` -- ver comentário no primeiro teste deste arquivo.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   // A linha "projetado" aparece abaixo do saldo, com o valor calculado.
   const linhaProjetado = page.getByText('projetado p/ fim do mês:');
@@ -392,7 +400,8 @@ test('sem nenhum pendente de mês anterior, o RioFluxo NÃO desenha um 7º ponto
   );
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `[data-painel]` -- ver comentário no primeiro teste deste arquivo.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const linhaProjetado = page.getByText('projetado p/ fim do mês:');
   await expect(linhaProjetado).toBeVisible();

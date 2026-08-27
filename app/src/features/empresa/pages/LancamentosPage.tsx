@@ -290,10 +290,15 @@ export function LancamentosPage() {
           (o botão "Novo lançamento" — Task 2 o substituiu pela linha rápida,
           que mora dentro de `data-lancamentos-lista`). Fica só cabeçalho de
           texto agora; ver `helpers/piso.ts` e o ajuste do teste de piso desta
-          suíte. */}
+          suíte.
+
+          O <h1> saiu (Tarefa 3 — título vem da Topbar), mas o elemento em si
+          FICA: `[data-lancamentos-acoes]` ainda é a raiz que
+          `empresa-lancamentos.spec.ts` mede para provar "zero alvo tocável
+          aqui" — remover o wrapper faria esse `querySelector` devolver `null`
+          e o teste de piso lançar, não passar. */}
       <header data-lancamentos-acoes className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-text-primary">Lançamentos</h1>
           <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">registrar</p>
         </div>
       </header>

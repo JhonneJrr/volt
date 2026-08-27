@@ -115,10 +115,13 @@ test('/empresa/consultor mostra a tela real do Consultor, não o estado em const
   await page.goto('/empresa/consultor');
 
   await expect(page).toHaveURL(/\/empresa\/consultor$/);
-  // `level: 1` porque a tela vazia da `ConsultorPage` também tem um h2 "Seu
-  // consultor financeiro" (`TelaInicial.tsx`) — sem o nível, `getByRole`
-  // acharia dois "heading" e o teste ficaria ambíguo.
-  await expect(page.getByRole('heading', { level: 1, name: 'Consultor' })).toBeVisible();
+  // Escopado no `<header>` da PRÓPRIA `ConsultorPage` (não é um dos 8 <h1>
+  // que a Tarefa 3 removeu -- ela é compartilhada com o app Pessoal e fica
+  // fora do escopo desta rodada). Sem o escopo, `getByRole('heading', {
+  // level: 1, name: 'Consultor' })` bate em DOIS lugares desde a Tarefa 3: o
+  // <h1> desta página E o <h1> da Topbar (que agora também lê "Consultor" de
+  // `itensDeNavegacao.ts`) -- `strict mode violation`.
+  await expect(page.locator('header').getByRole('heading', { level: 1, name: 'Consultor' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Seu consultor financeiro' })).toBeVisible();
   await expect(page.getByText('Em construção')).toHaveCount(0);
   await expect(page.getByText('Mapa de processos · 1.5 · 2.5')).toHaveCount(0);

@@ -583,6 +583,7 @@ export function AppShellEmpresa() {
       <div className="px-6 pt-6 lg:px-8 lg:pt-8">
         <TopbarEmpresa
           nomeEmpresa={empresaDoUsuario.nome}
+          podeGerirPessoas={podeGerirPessoas}
           aoBuscar={() => setPaletaAberta(true)}
           // Fix round 1 (Important 4 da revisão): a topbar monta neste ramo
           // ("app funcionando", `espacoId === empresaDoUsuario.id`) mesmo

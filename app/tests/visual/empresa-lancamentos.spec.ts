@@ -105,7 +105,10 @@ async function prepararLancamentos(
     });
   });
   await page.goto(`${BASE}/__preview/empresa-lancamentos`);
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible(); // âncora positiva
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `LancamentosPage` não desenha mais o próprio <h1>. `[data-lancamentos]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible(); // âncora positiva
 }
 
 // 13.1 lançamentos contábeis (escrituração) — Lançamentos cria uma saída pela
@@ -208,7 +211,7 @@ test('o filtro de categoria esconde os lançamentos de outras categorias', async
   );
 
   await page.goto(`${BASE}/__preview/empresa-lancamentos`);
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
   await expect(page.getByText('Papelaria')).toBeVisible();
   await expect(page.getByText('Consultoria jurídica')).toBeVisible();
 
@@ -316,8 +319,10 @@ test('em erro de carga, a tela NÃO diz "nenhum lançamento" nem mostra contagem
   await expect(page.getByText(/^0 lançamento/)).toHaveCount(0);
   // A lista/filtros não desenham por cima do erro. Task 2: o cabeçalho não
   // tem mais botão (a criação virou a linha rápida, que só monta FORA do
-  // estado de erro) — o que "continua de pé" agora é o `h1`, não um controle.
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible(); // o cabeçalho continua de pé
+  // estado de erro). Tarefa 3: o `h1` saiu (foi para a Topbar, que não monta
+  // em `/__preview/*`) — quem prova que o cabeçalho continua de pé agora é o
+  // wrapper `[data-lancamentos-acoes]` (só texto, ver comentário no JSX).
+  await expect(page.locator('[data-lancamentos-acoes]')).toBeVisible(); // o cabeçalho continua de pé
   await expect(page.locator('[data-linha-rapida-lancamento]')).toHaveCount(0); // a linha rápida não desenha por cima do erro
   await expect(page.getByRole('button', { name: 'Mês todo' })).toHaveCount(0); // mas os filtros, não
 });

@@ -114,11 +114,7 @@ export function DrePage() {
 
   return (
     <div data-dre className="flex flex-col gap-6 p-6 lg:p-8">
-      <header>
-        <h1 className="text-xl font-bold text-text-primary">DRE</h1>
-        <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">apurar</p>
-      </header>
-
+      {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
       {/*
        * Cascata SÓ renderiza quando `itens` já resolveu (não durante
        * `isPending`/`isError`) -- mesma disciplina dos 3 cartões abaixo e da

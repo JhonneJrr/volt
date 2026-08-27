@@ -172,10 +172,7 @@ export function PainelPage() {
 
   return (
     <div data-painel className="flex flex-col gap-6 p-6 lg:p-8">
-      <header>
-        <h1 className="text-xl font-bold text-text-primary">Painel</h1>
-        <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">ver tudo</p>
-      </header>
+      {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
 
       {algumErro ? (
         <p role="alert" className="text-sm text-negative">

@@ -175,7 +175,10 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
 
   // --- 1) Cria a entrada, pela linha rápida (Task 2) ---
   await page.goto('/__preview/empresa-lancamentos');
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `LancamentosPage` não desenha mais o próprio <h1>. `[data-lancamentos]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva (saída existente)
 
   const linha = page.locator('[data-linha-rapida-lancamento]');
@@ -231,7 +234,10 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   // `'saida'` (medido: reverti a leitura pra `'saida'` fixo e, sem reload,
   // os 2 testes continuaram verdes — só o reload pegou a regressão).
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `LancamentosPage` não desenha mais o próprio <h1>. `[data-lancamentos]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
   await expect(page.getByText('Venda de setembro')).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // a saída continua lá também
 
@@ -259,7 +265,7 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   // (Task 4) para `PendenciasPage` na sub-aba certa.
   await page.goto('/__preview/empresa-receber');
   await expect(page).toHaveURL(/\?aba=receber$/);
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Venda de setembro')).toBeVisible(); // não fica "Nada a receber em aberto"
   await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 500,00');
@@ -271,7 +277,7 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   // (`AgendaVencimentos.tsx`) — evita ambiguidade com a mesma descrição
   // reaparecendo na fita de lançamentos (`FitaCaixa`, que não usa `role=link`).
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  await expect(page.locator('[data-painel]')).toBeVisible();
   const linhaAgenda = page.getByRole('link', { name: /Venda de setembro/ });
   await expect(linhaAgenda).toContainText('R$ 500,00');
   await expect(linhaAgenda).toHaveAttribute('href', '/empresa/pendencias?aba=receber');
@@ -333,7 +339,10 @@ test('editar uma entrada existente mantém a categoria de receita — não some 
   });
 
   await page.goto('/__preview/empresa-lancamentos');
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `LancamentosPage` não desenha mais o próprio <h1>. `[data-lancamentos]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
   await expect(page.getByText('Consultoria prestada')).toBeVisible(); // âncora positiva
 
   const linha = page.getByRole('listitem').filter({ hasText: 'Consultoria prestada' });
@@ -369,7 +378,10 @@ test('sem tocar no toggle, o lançamento continua sendo criado como saída — c
   });
 
   await page.goto('/__preview/empresa-lancamentos');
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `LancamentosPage` não desenha mais o próprio <h1>. `[data-lancamentos]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
 
   const linha = page.locator('[data-linha-rapida-lancamento]');
   await linha.getByLabel('Valor').fill('7500'); // 7500 → R$ 75,00
@@ -417,7 +429,10 @@ test('trocar tipo e pendência de um lançamento existente pelos controles inlin
   });
 
   await page.goto('/__preview/empresa-lancamentos');
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `LancamentosPage` não desenha mais o próprio <h1>. `[data-lancamentos]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva
 
   const linha = page.getByRole('listitem').filter({ hasText: 'Material de escritório' });

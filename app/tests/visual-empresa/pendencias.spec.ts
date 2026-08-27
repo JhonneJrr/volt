@@ -153,7 +153,10 @@ test('as 3 sub-abas renderizam e os totalizadores do cabeçalho somam certo (Tas
   });
 
   await page.goto('/__preview/empresa-pendencias');
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
 
   // Sub-abas: Pagar | Receber | Conferir.
   const tablist = page.getByRole('tablist', { name: 'Pendências' });
@@ -226,7 +229,10 @@ test('"Conferir" dispara PATCH efetivada:true a partir de QUALQUER sub-aba, não
 
   // Direto na sub-aba "Pagar" (default) — prova que Conferir não é exclusivo da sub-aba Conferir.
   await page.goto('/__preview/empresa-pendencias');
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByText('Internet')).toBeVisible();
 
   await page.getByRole('button', { name: 'Conferir' }).click();

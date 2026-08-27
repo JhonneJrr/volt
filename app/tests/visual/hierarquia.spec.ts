@@ -76,7 +76,10 @@ test.beforeEach(async ({ page }) => {
 
 async function abrirCargosEclicarAnalista(page: import('playwright/test').Page) {
   await page.goto('/__preview/empresa-hierarquia');
-  await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible(); // âncora positiva
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `HierarquiaPage` não desenha mais o próprio <h1>. `[data-hierarquia]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-hierarquia]')).toBeVisible(); // âncora positiva
   await page.getByRole('tab', { name: 'Cargos' }).click();
   await page.getByRole('button', { name: 'Analista' }).click();
 }

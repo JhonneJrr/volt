@@ -146,7 +146,10 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
 
   // --- 1) Cria o lançamento marcado como pendente, na linha rápida ---
   await page.goto('/__preview/empresa-lancamentos');
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `LancamentosPage` não desenha mais o próprio <h1>. `[data-lancamentos]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
   await expect(page.getByText('Material de escritório')).toBeVisible(); // âncora positiva
 
   const linha = page.locator('[data-linha-rapida-lancamento]');
@@ -182,7 +185,7 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
   // tela própria, virou `?aba=pagar`.
   await page.goto('/__preview/empresa-pagar');
   await expect(page).toHaveURL(/\?aba=pagar$/);
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Aluguel de setembro')).toBeVisible(); // não fica "Nenhuma conta em aberto"
   await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 300,00');
@@ -190,7 +193,7 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
   // --- 3) A CONSEQUÊNCIA: aparece em "Pendências", sub-aba Conferir ---
   await page.goto('/__preview/empresa-conferencia');
   await expect(page).toHaveURL(/\?aba=conferir$/);
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Aluguel de setembro')).toBeVisible(); // não fica "Nada pendente de conferência"
   await expect(page.getByRole('button', { name: 'Conferir' })).toBeVisible();
@@ -216,7 +219,10 @@ test('sem marcar o checkbox, o lançamento continua liquidado — comportamento 
   });
 
   await page.goto('/__preview/empresa-lancamentos');
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `LancamentosPage` não desenha mais o próprio <h1>. `[data-lancamentos]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
 
   const linha = page.locator('[data-linha-rapida-lancamento]');
   await linha.getByLabel('Valor').fill('7500'); // 7500 → R$ 75,00

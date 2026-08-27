@@ -51,7 +51,10 @@ test('enviar uma mensagem no Consultor de empresa manda o espaco_id do ESPAÇO A
   });
 
   await page.goto('/empresa/consultor');
-  await expect(page.getByRole('heading', { level: 1, name: 'Consultor' })).toBeVisible();
+  // Escopado no <header> da própria ConsultorPage -- desde a Tarefa 3 a
+  // Topbar TAMBÉM tem um <h1>"Consultor", e sem o escopo o `getByRole`
+  // bateria em dois lugares (ver o mesmo ajuste em `porta-empresa.spec.ts`).
+  await expect(page.locator('header').getByRole('heading', { level: 1, name: 'Consultor' })).toBeVisible();
 
   const campo = page.getByRole('textbox', { name: /mensagem para o consultor/i });
   await campo.fill('Como estão os gastos deste mês?');

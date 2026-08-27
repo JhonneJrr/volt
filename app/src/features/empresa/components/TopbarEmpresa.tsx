@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Menu, MoonStar, Search, Sun, Sunrise } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Menu, Search } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { useMesAtivo } from '../mesAtivoContexto';
+import { itensParaNav } from '../itensDeNavegacao';
 import { MenuAvatar } from './MenuAvatar';
 import { cn } from '../../../components/ui';
 
 /**
  * A topbar da casca de Empresa — porta de `.topbar` do protótipo v4
- * (`prototipo-funcional/index.html:331-345`): saudação por horário à
+ * (`prototipo-funcional/index.html:331-345`): título da página atual à
  * esquerda, seletor de mês ativo ao centro, busca (quando ligada) e o menu
  * do avatar à direita.
  *
@@ -17,14 +18,9 @@ import { cn } from '../../../components/ui';
  * que não existe).
  */
 
-function saudacaoPorHorario(hora: number): { texto: string; Icone: typeof Sunrise } {
-  if (hora < 12) return { texto: 'Bom dia', Icone: Sunrise };
-  if (hora < 18) return { texto: 'Boa tarde', Icone: Sun };
-  return { texto: 'Boa noite', Icone: MoonStar };
-}
-
 export interface TopbarEmpresaProps {
   nomeEmpresa: string;
+  podeGerirPessoas: boolean;
   aoBuscar?: () => void;
   /**
    * Abre a Gaveta (<1024px). Opcional pelo mesmo motivo de `aoBuscar`: sem a
@@ -40,18 +36,26 @@ export interface TopbarEmpresaProps {
   aoAbrirNavegacao?: () => void;
 }
 
-export function TopbarEmpresa({ nomeEmpresa, aoBuscar, aoAbrirNavegacao }: TopbarEmpresaProps) {
+export function TopbarEmpresa({ nomeEmpresa, podeGerirPessoas, aoBuscar, aoAbrirNavegacao }: TopbarEmpresaProps) {
   const { periodo, ehMesCorrente, anterior, proximo } = useMesAtivo();
-  // A saudação muda de "Bom dia" para "Boa tarde"/"Boa noite" sozinha se a
-  // pessoa deixar a aba aberta atravessando a virada — mesmo raciocínio do
-  // relógio do protótipo (`setInterval` de 1s), só que aqui de minuto em
-  // minuto: o rótulo depende só da HORA, não do segundo.
-  const [agora, setAgora] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setAgora(new Date()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  const { texto: saudacao, Icone: IconeSaudacao } = saudacaoPorHorario(agora.getHours());
+  const { pathname } = useLocation();
+  // A mesma fonte que a barra lateral e a paleta usam -- o título da página
+  // nunca pode divergir do rótulo que a pessoa já viu no menu (mesma
+  // correção de raiz da Tarefa 2/paleta do plano de navegação retrátil).
+  //
+  // Ordenado do `para` MAIS LONGO para o mais curto antes do `.find()`:
+  // `empresaPainel` é `/empresa`, sem segundo segmento (`routes/paths.ts:71`)
+  // -- ao contrário do que o brief desta tarefa presumiu, ELE é um prefixo de
+  // todos os outros itens (`/empresa/pendencias`, `/empresa/dre`, ...).
+  // `.find()` na ordem declarada de `itensParaNav` bateria em Painel para
+  // QUALQUER sub-rota, porque Painel vem primeiro na lista. Checar o `para`
+  // mais específico (mais longo) primeiro resolve isso sem precisar
+  // hardcodar `/empresa` aqui.
+  const itemAtual = [...itensParaNav(podeGerirPessoas)]
+    .sort((a, b) => b.para.length - a.para.length)
+    .find((item) => pathname.startsWith(item.para));
+  const TituloIcone = itemAtual?.Icone;
+  const tituloDaPagina = itemAtual?.rotulo ?? 'Empresa';
 
   return (
     <div className="mb-6 flex items-center gap-4">
@@ -70,15 +74,20 @@ export function TopbarEmpresa({ nomeEmpresa, aoBuscar, aoAbrirNavegacao }: Topba
         </button>
       )}
       <div className="mr-auto flex items-center gap-3.5">
-        <span
-          aria-hidden
-          className="flex size-11 shrink-0 items-center justify-center rounded-glass-sm bg-accent-soft text-accent-strong"
-        >
-          <IconeSaudacao size={21} />
-        </span>
+        {TituloIcone && (
+          <span
+            aria-hidden
+            className="flex size-11 shrink-0 items-center justify-center rounded-glass-sm bg-accent-soft text-accent-strong"
+          >
+            <TituloIcone size={20} />
+          </span>
+        )}
         <div>
-          <h1 className="m-0 text-lg font-extrabold tracking-tight text-text-primary sm:text-xl">
-            {saudacao}
+          <h1 className="m-0 flex items-center gap-2 text-lg font-bold tracking-tight text-text-primary sm:text-xl">
+            {tituloDaPagina}
+            {itemAtual?.emDesenvolvimento && (
+              <span aria-hidden className="led-wip size-[6px] shrink-0 rounded-full bg-warning" title="Em desenvolvimento" />
+            )}
           </h1>
           <p className="m-0 mt-0.5 text-[13px] text-text-secondary">{nomeEmpresa}</p>
         </div>

@@ -170,7 +170,10 @@ test('Gasto por setor: barras horizontais com % do total, balde "Sem setor" para
   await mockarCargos(page);
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const bloco = page.getByTestId('gasto-por-setor');
   await expect(bloco).toBeVisible();
@@ -208,7 +211,10 @@ test('Gasto por setor: cargo de escopo "setor" mostra "Você vê o setor X" -- h
   await mockarMeuVinculo(page, { papel: 'lancador', cargoId: 'cargo-vendedor', setorId: SETOR_COMERCIAL.id });
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const bloco = page.getByTestId('gasto-por-setor');
   await expect(bloco).toBeVisible();
@@ -229,7 +235,10 @@ test('Gasto por setor: vazio explica o recorte -- "Você está vendo só o setor
   await mockarMeuVinculo(page, { papel: 'lancador', cargoId: 'cargo-vendedor', setorId: SETOR_COMERCIAL.id });
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const vazio = page.getByTestId('estado-vazio-recorte');
   await expect(vazio).toBeVisible();
@@ -256,7 +265,10 @@ test('Gasto por setor: cargos falhando não fabrica "Você vê o setor X" -- o r
   );
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const bloco = page.getByTestId('gasto-por-setor');
   await expect(bloco).toBeVisible();
@@ -296,7 +308,8 @@ test('Chip de setor: linha com setor_id mostra o NOME do setor (não o uuid); li
   await mockarOrcamentosVazio(page);
 
   await page.goto('/__preview/empresa-lancamentos');
-  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+  // Mesmo raciocínio: sem Topbar no preview, `[data-lancamentos]` é a âncora.
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
 
   const linhaComSetor = page.getByRole('listitem').filter({ hasText: `Lançamento t-com-setor` });
   const linhaSemSetor = page.getByRole('listitem').filter({ hasText: `Lançamento t-sem-setor` });
@@ -321,7 +334,10 @@ test('Gasto por setor: vazio sem escopo de setor mostra só a mensagem, sem inve
   await mockarMeuVinculo(page, { papel: 'dono', cargoId: null, setorId: null });
 
   await page.goto('/__preview/empresa');
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   const vazio = page.getByTestId('estado-vazio-recorte');
   await expect(vazio).toBeVisible();

@@ -26,10 +26,7 @@ export function OrcamentoPage() {
 
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
-      <header>
-        <h1 className="text-xl font-bold text-text-primary">Orçamento</h1>
-        <p className="font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">planejar</p>
-      </header>
+      {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
 
       <OrcadoXRealizado
         espacoId={espacoId}

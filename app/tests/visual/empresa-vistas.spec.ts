@@ -46,7 +46,10 @@ test('Pendências (sub-aba Pagar) lista so saida pendente, e o total confere', a
 
   // Ancora positiva ANTES de qualquer toHaveCount(0):
   // sem ela, uma pagina em branco passaria no teste.
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Fornecedor A')).toBeVisible();
   await expect(page.getByText('Fornecedor B')).toBeVisible();
@@ -82,7 +85,10 @@ test('Pendências (sub-aba Receber) lista so entrada pendente, e o total confere
 
   // Ancora positiva ANTES de qualquer toHaveCount(0):
   // sem ela, uma pagina em branco passaria no teste.
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Cliente A')).toBeVisible();
   await expect(page.getByText('Cliente B')).toBeVisible();
@@ -129,7 +135,10 @@ test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', as
   });
 
   await page.goto(`${BASE}/__preview/empresa-pendencias?aba=conferir`);
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Boleto luz')).toBeVisible(); // ancora positiva
 
@@ -168,7 +177,10 @@ test('deep link antigo de A pagar/A receber/Conferência redireciona para a sub-
 
   await page.goto(`${BASE}/__preview/empresa-pagar`);
   await expect(page).toHaveURL(/\/__preview\/empresa-pendencias\?aba=pagar$/);
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
 
   await page.goto(`${BASE}/__preview/empresa-receber`);
@@ -361,7 +373,10 @@ test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (1
 
   // Ancora positiva ANTES de qualquer asserção negativa: o saldo do mês
   // (5000 − 3000 = 2000) é o número mais importante da tela.
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-painel]')).toBeVisible();
   // `data-testid` no hero -- "R$ 5.000,00"/"R$ 3.000,00" também aparecem na
   // fita de lançamentos (marquee duplicado) e na tabela `sr-only` do
   // `RioFluxo`, então um `getByText` solto seria ambíguo (mesma lição do
@@ -463,7 +478,10 @@ test('Painel: enquanto a janela de 6 meses carrega, rio e fita mostram carregand
   });
 
   await page.goto(`${BASE}/__preview/empresa`);
-  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
   // O hero NÃO depende da janela (é `transacoesDoMes`, uma query própria) —
   // já resolvido enquanto a janela segue pendurada.
@@ -554,7 +572,10 @@ test.describe('Painel, movimento reduzido', () => {
     await mockarDependenciasDoConsultor(page);
 
     await page.goto(`${BASE}/__preview/empresa`);
-    await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+    // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
+  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+  // (raiz da página) é a âncora "carregou" que sobra.
+  await expect(page.locator('[data-painel]')).toBeVisible();
 
     // Nenhum elemento do Painel usa `animation` sob movimento reduzido --
     // nem a fita (`.fita-marquee`), nem a correnteza do rio (ausente do DOM,

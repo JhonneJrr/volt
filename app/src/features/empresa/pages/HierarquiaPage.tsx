@@ -154,8 +154,7 @@ export function HierarquiaPage() {
   return (
     <div data-hierarquia className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
-        <h1 className="text-xl font-bold text-text-primary">Hierarquia</h1>
-
+        {/* h1 removido -- título vem da Topbar (AppShellEmpresa) */}
         <Eyebrow codigo="3.1" texto="matriz de alçadas" />
 
         <BarraDeAbas ativa={aba} aoTrocar={setAba} />
