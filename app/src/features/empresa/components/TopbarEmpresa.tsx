@@ -37,7 +37,7 @@ export interface TopbarEmpresaProps {
 }
 
 export function TopbarEmpresa({ nomeEmpresa, podeGerirPessoas, aoBuscar, aoAbrirNavegacao }: TopbarEmpresaProps) {
-  const { periodo, ehMesCorrente, anterior, proximo } = useMesAtivo();
+  const { periodo, podeAvancar, anterior, proximo } = useMesAtivo();
   const { pathname } = useLocation();
   // A mesma fonte que a barra lateral e a paleta usam -- o título da página
   // nunca pode divergir do rótulo que a pessoa já viu no menu (mesma
@@ -112,7 +112,7 @@ export function TopbarEmpresa({ nomeEmpresa, podeGerirPessoas, aoBuscar, aoAbrir
         <button
           type="button"
           aria-label="Próximo mês"
-          disabled={ehMesCorrente}
+          disabled={!podeAvancar}
           onClick={proximo}
           className={cn(
             'flex size-[34px] items-center justify-center rounded-pill text-text-secondary',

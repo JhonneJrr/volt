@@ -15,6 +15,15 @@ import { periodoDoMes } from '../../lib/format';
  * baseline do lint.
  */
 
+/**
+ * Quantos meses além do corrente `proximo()` deixa navegar. Achado do dono
+ * (27/08/2026): um lançamento datado pro mês seguinte nunca aparecia em
+ * Lançamentos porque não existia NENHUM jeito de avançar — a tela ficava
+ * presa no mês corrente pra sempre. 2 meses cobre o caso comum (contas e
+ * lançamentos de curto prazo) sem virar um calendário sem fim.
+ */
+export const LIMITE_MESES_FUTURO = 2;
+
 export interface ValorMesAtivo {
   /** Ano do mês ativo (ex.: 2026). */
   ano: number;
@@ -26,9 +35,11 @@ export interface ValorMesAtivo {
   mesReferencia: string;
   /** `true` quando `ano`/`mes` é o mês corrente (o calendário real, agora). */
   ehMesCorrente: boolean;
+  /** `true` enquanto `proximo()` ainda avança — `false` no limite de `LIMITE_MESES_FUTURO`. */
+  podeAvancar: boolean;
   /** Volta um mês. Sem limite inferior. */
   anterior(): void;
-  /** Avança um mês. NO-OP no mês corrente — nunca navega para o futuro. */
+  /** Avança um mês, até `LIMITE_MESES_FUTURO` além do mês corrente. NO-OP no limite. */
   proximo(): void;
 }
 
@@ -48,6 +59,11 @@ export function derivarValorMesAtivo(
 ): ValorMesAtivo {
   const corrente = mesCorrente();
   const ehMesCorrente = ano === corrente.ano && mes === corrente.mes;
+  // Diferença em meses entre ano/mes e o corrente, positiva quando ano/mes
+  // está no futuro. Conta em meses absolutos (ano*12+mês) — evita todo o
+  // acidente de borda de vira-ano que uma subtração ingênua de ano teria.
+  const mesesAFrente = ano * 12 + mes - (corrente.ano * 12 + corrente.mes);
+  const podeAvancar = mesesAFrente < LIMITE_MESES_FUTURO;
 
   function anterior() {
     setAnoMes((atual) => {
@@ -59,8 +75,8 @@ export function derivarValorMesAtivo(
 
   function proximo() {
     setAnoMes((atual) => {
-      const atualEhCorrente = atual.ano === corrente.ano && atual.mes === corrente.mes;
-      if (atualEhCorrente) return atual; // nunca navega para o futuro
+      const atualMesesAFrente = atual.ano * 12 + atual.mes - (corrente.ano * 12 + corrente.mes);
+      if (atualMesesAFrente >= LIMITE_MESES_FUTURO) return atual; // no limite, NO-OP
       const proximoMes = atual.mes === 12 ? 1 : atual.mes + 1;
       const proximoAno = atual.mes === 12 ? atual.ano + 1 : atual.ano;
       return { ano: proximoAno, mes: proximoMes };
@@ -73,6 +89,7 @@ export function derivarValorMesAtivo(
     periodo: periodoDoMes(ano, mes),
     mesReferencia: `${ano}-${String(mes).padStart(2, '0')}`,
     ehMesCorrente,
+    podeAvancar,
     anterior,
     proximo,
   };
