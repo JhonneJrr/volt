@@ -151,12 +151,17 @@ function tituloDoCargo(membro: MembroDoEspaco, vinculo: VinculoDoMembro | undefi
  * dono), então o eixo do setor em `podeOutorgar` usa sempre `meuSetorId` dos
  * dois lados.
  *
- * O `<select>` fica ABAIXO do texto (`nomeDoSetor`/`textoDaCelulaDeCargo`),
- * nunca no lugar dele: o texto já carrega o escopo por extenso ("Analista ·
- * vê só os lançamentos do setor dela"), informação que a lista de nomes de
- * um `<select>` não consegue expressar tão bem, e trocar o texto por um
- * controle regrediria a leitura que a Task 7 já entregou (e que
- * `hierarquia.spec.ts` prova).
+ * ── Correção da Task 6: o `<select>` SUBSTITUI o texto, não convive com ele ──
+ * Até a Task 6, o `<select>` ficava ABAIXO do texto (`nomeDoSetor`/
+ * `textoDaCelulaDeCargo`) para quem podia administrar — a mesma informação
+ * duas vezes na mesma célula (o `<span>` solto E a opção já selecionada
+ * dentro do `<select>`). `podeAdministrar` agora decide qual das duas
+ * exibições aparece, nunca as duas: `<select>` sozinho para quem administra,
+ * `<span>` sozinho (com o escopo por extenso, "Analista · vê só os
+ * lançamentos do setor dela") para quem só lê. Ninguém perde informação —
+ * o valor selecionado do `<select>` já é o mesmo dado que o `<span>` dizia —
+ * e a Task 7/`hierarquia.spec.ts` seguem provando o mesmo comportamento de
+ * autoridade, que não mudou aqui.
  */
 function LinhaDeMembro({
   espacoId,
@@ -236,54 +241,52 @@ function LinhaDeMembro({
           </div>
         </td>
         <td className="px-5 py-3 text-text-secondary">
-          <div className="flex flex-col gap-1.5">
+          {podeAdministrar ? (
+            <select
+              aria-label={`Trocar setor de ${nome}`}
+              className={CLASSE_SELECT_LINHA}
+              value={vinculo?.setor_id ?? ''}
+              disabled={definir.isPending}
+              onChange={(e) =>
+                void trocar(vinculo?.cargo_id ?? null, e.target.value === '' ? null : (e.target.value as UUID))
+              }
+            >
+              <option value="">Sem setor</option>
+              {setoresOutorgaveis.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nome}
+                </option>
+              ))}
+            </select>
+          ) : (
             <span title={tituloDoSetor(vinculo)}>{nomeDoSetor(vinculo, setores)}</span>
-            {podeAdministrar && (
-              <select
-                aria-label={`Trocar setor de ${nome}`}
-                className={CLASSE_SELECT_LINHA}
-                value={vinculo?.setor_id ?? ''}
-                disabled={definir.isPending}
-                onChange={(e) =>
-                  void trocar(vinculo?.cargo_id ?? null, e.target.value === '' ? null : (e.target.value as UUID))
-                }
-              >
-                <option value="">Sem setor</option>
-                {setoresOutorgaveis.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nome}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+          )}
         </td>
         <td className="px-5 py-3 text-text-secondary">
-          <div className="flex flex-col gap-1.5">
+          {podeAdministrar ? (
+            <select
+              aria-label={`Trocar cargo de ${nome}`}
+              className={CLASSE_SELECT_LINHA}
+              value={vinculo?.cargo_id ?? ''}
+              disabled={definir.isPending}
+              onChange={(e) =>
+                void trocar(e.target.value === '' ? null : (e.target.value as UUID), vinculo?.setor_id ?? null)
+              }
+            >
+              <option value="">Sem cargo</option>
+              {cargosOutorgaveis.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nome}
+                </option>
+              ))}
+            </select>
+          ) : (
             <span title={tituloDoCargo(membro, vinculo)}>{textoDaCelulaDeCargo(membro, vinculo, cargos)}</span>
-            {podeAdministrar && (
-              <select
-                aria-label={`Trocar cargo de ${nome}`}
-                className={CLASSE_SELECT_LINHA}
-                value={vinculo?.cargo_id ?? ''}
-                disabled={definir.isPending}
-                onChange={(e) =>
-                  void trocar(e.target.value === '' ? null : (e.target.value as UUID), vinculo?.setor_id ?? null)
-                }
-              >
-                <option value="">Sem cargo</option>
-                {cargosOutorgaveis.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nome}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+          )}
         </td>
         <td className="px-5 py-3">
           <div className="flex flex-col items-start gap-1.5">
-            <Badge variant={ativo ? 'positive' : 'neutral'}>{ativo ? 'Ativa' : 'Desligada'}</Badge>
+            <Badge variant={ativo ? 'positive' : 'negative'}>{ativo ? 'Ativa' : 'Desligada'}</Badge>
             {podeAdministrar && (
               <div className="flex items-center gap-3">
                 <button
@@ -291,8 +294,14 @@ function LinhaDeMembro({
                   onClick={() => void alternarAtivo(!ativo)}
                   disabled={definirAtivo.isPending}
                   aria-label={`${ativo ? 'Desligar' : 'Religar'} ${nome}`}
+                  className={cn(
+                    'flex items-center gap-1.5 rounded-glass-sm border border-border-glass px-2.5 py-1',
+                    'text-xs font-medium text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass',
+                    'hover:bg-surface-hover hover:text-text-primary hover:border-border-glass-strong',
+                    'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                    'disabled:opacity-60',
+                  )}
                   title={ativo ? 'Desligar não apaga — os lançamentos permanecem com a autoria de quem lançou.' : undefined}
-                  className="text-xs font-medium text-accent underline-offset-2 hover:underline disabled:opacity-60"
                 >
                   {ativo ? 'Desligar' : 'Religar'}
                 </button>
@@ -301,16 +310,17 @@ function LinhaDeMembro({
                   onClick={() => setConfirmarRemocao(true)}
                   disabled={remover.isPending}
                   aria-label={`Remover ${nome} da empresa`}
-                  title={`Remover ${nome} da empresa`}
                   className={cn(
-                    'flex size-8 shrink-0 items-center justify-center rounded-glass-sm',
-                    'text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass',
-                    'hover:bg-negative-soft hover:text-negative',
+                    'flex items-center gap-1.5 rounded-glass-sm border border-negative/40 bg-negative-soft px-2.5 py-1',
+                    'text-xs font-medium text-negative transition-colors duration-[var(--duration-fast)] ease-glass',
+                    'hover:bg-negative-soft/80 hover:border-negative',
                     'focus-visible:outline-2 focus-visible:outline-negative focus-visible:outline-offset-2',
                     'disabled:opacity-60',
                   )}
+                  title={`Remover ${nome} da empresa`}
                 >
-                  <UserMinus size={16} aria-hidden />
+                  <UserMinus size={14} aria-hidden />
+                  Remover
                 </button>
               </div>
             )}
