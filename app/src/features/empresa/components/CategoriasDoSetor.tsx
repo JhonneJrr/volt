@@ -28,7 +28,8 @@
  */
 import { useState } from 'react';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Button, GlassCard, Icone, ICONES_CATEGORIA } from '../../../components/ui';
+import { Button, GlassCard, Icone, ICONES_CATEGORIA, cn } from '../../../components/ui';
+import type { NomeIcone } from '../../../components/ui';
 import { CATEGORICAL_PALETTE } from '../../../components/charts';
 import {
   useAtualizarCategoria,
@@ -110,6 +111,99 @@ function ItemCategoria({
   );
 }
 
+/**
+ * Ícone + cor no MESMO popover de criação (Tarefa 8 do polimento visual,
+ * 2026-08-27 — RETARGETADA de Setor para Categoria: ver
+ * `.superpowers/sdd/2026-08-27-polimento-visual-empresa/
+ * task-8-brief-correcao.md`. Setor nunca teve `icone`/`cor` em nenhuma
+ * camada — `public.setores` só tem `id`/`espaco_id`/`nome`/`criado_em`
+ * (migration 0030) — dar isso a Setor exigiria migration, fora do Global
+ * Constraint do plano e vetado pelo próprio spec de origem. Categoria já
+ * grava as duas colunas hoje, então o mesmo problema descrito no spec
+ * ("criar → só depois personalizar em dois cliques") se resolve aqui sem
+ * tocar banco nenhum.
+ *
+ * Passado como `camposExtras` (Tarefa 7) do `CriacaoInline` de categoria —
+ * um `<fieldset>` por campo, SEM `role="radiogroup"` (o `role="group"`
+ * implícito do `<fieldset>` é o que o teste
+ * `categoria-criacao-um-passo.spec.ts` procura via `getByRole('group', ...)`).
+ * Mesmos dados (`ICONES_CATEGORIA`, `CATEGORICAL_PALETTE`) e mesmo padrão de
+ * marcação (`role="radio"`, `aria-label` "Ícone {nome}"/"Cor {hex}") de
+ * `AddCategoriaDialog.tsx` — o editor de personalização pós-criação, que
+ * continua existindo do jeito que está.
+ */
+function SeletorDeIconeECor({
+  icone,
+  cor,
+  aoMudarIcone,
+  aoMudarCor,
+}: {
+  icone: NomeIcone;
+  cor: string;
+  aoMudarIcone: (icone: NomeIcone) => void;
+  aoMudarCor: (cor: string) => void;
+}) {
+  return (
+    <>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium text-text-secondary">Ícone</legend>
+        <div className="grid max-h-[148px] grid-cols-6 gap-2 overflow-y-auto sm:grid-cols-8">
+          {ICONES_CATEGORIA.map((nome) => {
+            const ativo = nome === icone;
+            return (
+              <button
+                key={nome}
+                type="button"
+                role="radio"
+                aria-checked={ativo}
+                aria-label={`Ícone ${nome}`}
+                onClick={() => aoMudarIcone(nome)}
+                className={cn(
+                  'flex aspect-square items-center justify-center rounded-glass-sm border',
+                  'transition-colors duration-[var(--duration-fast)] ease-glass',
+                  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                  ativo
+                    ? 'border-accent bg-accent-soft text-accent-strong'
+                    : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
+                )}
+              >
+                <Icone nome={nome} size={16} style={ativo ? { color: cor } : undefined} />
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium text-text-secondary">Cor</legend>
+        <div className="flex flex-wrap gap-2">
+          {CATEGORICAL_PALETTE.map((hex) => {
+            const ativo = hex === cor;
+            return (
+              <button
+                key={hex}
+                type="button"
+                role="radio"
+                aria-checked={ativo}
+                aria-label={`Cor ${hex}`}
+                onClick={() => aoMudarCor(hex)}
+                className={cn(
+                  'size-7 rounded-pill transition-transform duration-[var(--duration-fast)] ease-glass',
+                  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                  ativo
+                    ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-surface-strong'
+                    : 'hover:scale-110',
+                )}
+                style={{ backgroundColor: hex }}
+              />
+            );
+          })}
+        </div>
+      </fieldset>
+    </>
+  );
+}
+
 export function CategoriasDoSetor({
   espacoId,
   setorId,
@@ -127,6 +221,11 @@ export function CategoriasDoSetor({
   const [emEdicao, setEmEdicao] = useState<Categoria | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Categoria | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  // Personalização já escolhida no popover de CRIAÇÃO (Tarefa 8) — vive
+  // aqui, no PAI do `CriacaoInline`, porque ele não sabe nada de ícone/cor,
+  // só encaixa o que `camposExtras` manda (mesmo desenho do brief original).
+  const [iconeEscolhido, setIconeEscolhido] = useState<NomeIcone>(ICONES_CATEGORIA[0]);
+  const [corEscolhida, setCorEscolhida] = useState<string>(CATEGORICAL_PALETTE[0]);
 
   const ehBasica = setorId === null;
   // Tenho o escopo que a RLS de `meus_setores()` (0032) exige para escrever
@@ -156,11 +255,15 @@ export function CategoriasDoSetor({
     await criarCategoria.mutateAsync({
       nome,
       tipo: 'despesa',
-      icone: ICONES_CATEGORIA[0],
-      cor: CATEGORICAL_PALETTE[0],
+      icone: iconeEscolhido,
+      cor: corEscolhida,
       arquivada: false,
       setor_id: setorId,
     });
+    // Volta ao padrão para a PRÓXIMA criação — sem isto, a personalização de
+    // uma categoria vazaria como ponto de partida da seguinte.
+    setIconeEscolhido(ICONES_CATEGORIA[0]);
+    setCorEscolhida(CATEGORICAL_PALETTE[0]);
   }
 
   async function salvarEdicao(input: CategoriaInput) {
@@ -230,6 +333,14 @@ export function CategoriasDoSetor({
           rotulo={rotuloGatilho}
           artigo="a"
           aoCriar={criar}
+          camposExtras={
+            <SeletorDeIconeECor
+              icone={iconeEscolhido}
+              cor={corEscolhida}
+              aoMudarIcone={setIconeEscolhido}
+              aoMudarCor={setCorEscolhida}
+            />
+          }
           renderGatilho={(abrir) => (
             <Button type="button" variant="secondary" size="sm" className="self-start" onClick={abrir}>
               <Plus size={14} aria-hidden />
