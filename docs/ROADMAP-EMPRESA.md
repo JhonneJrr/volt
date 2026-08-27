@@ -1035,13 +1035,37 @@ polimento visual da aba Cargo (Task 9).
     manualmente com o cliente até haver folga para tratar. (A Causa 1 —
     Lançamentos não deixava navegar pro mês seguinte — FOI corrigida fora do
     plano, commit `2963196`, não é dívida.)
-38. **Achado da revisão final do branch, minor (deferred):**
+38. **Fora do plano — achados da Tarefa 1 (secao 8 de
+    `docs/superpowers/plans/2026-08-27-polimento-visual-direcao.md`), nunca
+    antes registrados aqui:** durante o `frontend-design` desta rodada, a
+    skill mediu contraste em componentes que **nao fazem parte deste plano**
+    e achou dois bugs reais de acessibilidade pre-existentes, mais uma
+    lacuna de tema:
+    - **`--alerta` nao e declarado em `.tema-empresa` nem `.dark
+      .tema-empresa`** (`app/src/index.css`) — so existe em `:root`/`.dark`
+      (Pessoal). O lado Empresa mostra o ambar do Pessoal hoje por cascata
+      do CSS, nao por decisao de design.
+    - **`text-alerta` reprova contraste AA no tema claro** — `#e79a1f` sobre
+      `#ffffff` da 2,32:1 (precisa 4,5:1 para texto pequeno). Afeta 4
+      componentes reais em producao: `FaixaDeAging.tsx:21`,
+      `AgendaVencimentos.tsx:87`, `FitaCaixa.tsx:65`,
+      `OrcadoXRealizado.tsx:170,190`. O `--warning` desta rodada e um token
+      novo e nao conserta isso — sao familias de cor diferentes.
+    - **`--text-muted` reprova AA no Empresa claro** — `#918dab` da 3,18:1
+      contra `--surface` e 2,78:1 contra o canvas. E o token do `Eyebrow`
+      (rotulo uppercase pequeno) usado em **todas** as paginas do Empresa.
+
+    Nenhum dos tres foi corrigido — mexer neles tocaria componentes fora da
+    lista de arquivos deste plano (`FaixaDeAging`, `AgendaVencimentos`,
+    `FitaCaixa`, `OrcadoXRealizado`, e o `Eyebrow` compartilhado). Candidatos
+    a uma tarefa de acessibilidade propria.
+39. **Achado da revisão final do branch, minor (deferred):**
     `app/tests/visual/empresa-vistas.spec.ts` (~linha 575) tem indentação de
     2 espaços em 3 linhas dentro do bloco `test.describe('Painel, movimento
     reduzido')`, divergindo das ~6 edições idênticas em outros pontos do
     mesmo arquivo (que mantiveram 4 espaços). Cosmético — `oxlint` não
     aplica formatação, não afeta o portão.
-39. **Achado da re-revisão do fix final, minor (deferred):** o docblock de
+40. **Achado da re-revisão do fix final, minor (deferred):** o docblock de
     `SeletorDeIconeECor` (`CategoriasDoSetor.tsx`, por volta da linha
     126-129) diz que `role="radiogroup"` no `<fieldset>` é "o que
     `AddContaDialog.tsx`/`AddCategoriaDialog.tsx` já usam" — impreciso: os
