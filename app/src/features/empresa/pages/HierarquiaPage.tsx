@@ -31,6 +31,7 @@ import { EditorDeCargo } from '../components/EditorDeCargo';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import { montarMatriz } from '../hierarquia/montarMatriz';
+import { cargosVisiveis, membrosVisiveis, setoresVisiveis } from '../hierarquia/recortePorQuemOlha';
 import { PessoasPage } from './PessoasPage';
 
 /**
@@ -167,28 +168,40 @@ export function HierarquiaPage() {
   // torná-la padrão tiraria capacidade do produto no meio da campanha.
   const [visao, setVisao] = useState<'abas' | 'grade'>('abas');
 
-  const matriz = useMemo(
-    () =>
-      montarMatriz({
-        setores: setores.data ?? [],
-        cargos: cargos.data ?? [],
-        // MESMOS dados que as abas já carregaram — nenhuma consulta nova: o
-        // cruzamento é o mesmo que `PessoasPage.tsx:472-475` já faz (achar o
-        // vínculo de cada membro por `usuario_id`).
-        pessoas: (membros.data ?? []).map((m) => {
-          const vinculo = vinculos.data?.find((v) => v.usuario_id === m.usuario_id);
-          return {
-            usuarioId: m.usuario_id,
-            nome: m.nome ?? 'Sem nome ainda',
-            avatarUrl: m.avatar_url ?? null,
-            cargoId: vinculo?.cargo_id ?? null,
-            setorId: vinculo?.setor_id ?? null,
-            ativo: vinculo?.ativo ?? true,
-          };
-        }),
+  const matriz = useMemo(() => {
+    // MESMOS dados que as abas já carregaram — nenhuma consulta nova: o
+    // cruzamento é o mesmo que `PessoasPage.tsx:472-475` já faz (achar o
+    // vínculo de cada membro por `usuario_id`).
+    const vinculoPorUsuario = new Map((vinculos.data ?? []).map((v) => [v.usuario_id, v]));
+    const meuSetorId = meuVinculo?.setor_id ?? null;
+
+    // Recorte por quem olha (correção pós-review da Tarefa 6): a grade usava
+    // as listas BRUTAS de setores/cargos/membros, então um gerente delegado
+    // via mais gente/cargo/setor na Grade do que via nas abas — a UI passava
+    // a expor mais do que expunha ontem, sem o dono ter decidido isso. As
+    // MESMAS três funções que `AbaCargos`/`AbaSetores`/`PessoasPage` usam
+    // (`recortePorQuemOlha.ts`) valem aqui, para o mesmo usuário ver o MESMO
+    // conjunto em qualquer uma das duas visões.
+    const setoresParaGrade = setoresVisiveis(setores.data ?? [], souDono, meuSetorId);
+    const cargosParaGrade = cargosVisiveis(cargos.data ?? [], souDono, meuCargo);
+    const membrosParaGrade = membrosVisiveis(membros.data ?? [], vinculoPorUsuario, souDono, meuSetorId);
+
+    return montarMatriz({
+      setores: setoresParaGrade,
+      cargos: cargosParaGrade,
+      pessoas: membrosParaGrade.map((m) => {
+        const vinculo = vinculoPorUsuario.get(m.usuario_id);
+        return {
+          usuarioId: m.usuario_id,
+          nome: m.nome ?? 'Sem nome ainda',
+          avatarUrl: m.avatar_url ?? null,
+          cargoId: vinculo?.cargo_id ?? null,
+          setorId: vinculo?.setor_id ?? null,
+          ativo: vinculo?.ativo ?? true,
+        };
       }),
-    [setores.data, cargos.data, membros.data, vinculos.data],
-  );
+    });
+  }, [setores.data, cargos.data, membros.data, vinculos.data, souDono, meuCargo, meuVinculo]);
 
   return (
     <div data-hierarquia className="flex flex-col gap-5">
@@ -403,11 +416,13 @@ function AbaCargos({
   // o mesmo defeito que "+ Novo oferecido a quem o RLS recusa" já registrado
   // nesta fase, e esta tela não repete.
   //
-  // É a MESMA `cargoNaoMaiorQue` que `possoMexerEm` usa por dentro, e é isso
-  // que garante que nada editável fique escondido daqui — a relação entre as
-  // duas réguas está escrita no docblock de `possoMexerEm` (I2 da revisão
-  // final). Não troque uma sem reler a outra.
-  const visiveis = souDono ? todos : todos.filter((c) => cargoNaoMaiorQue(c, meuCargo));
+  // `cargosVisiveis` usa a MESMA `cargoNaoMaiorQue` que `possoMexerEm` usa por
+  // dentro, e é isso que garante que nada editável fique escondido daqui — a
+  // relação entre as duas réguas está escrita no docblock de `possoMexerEm`
+  // (I2 da revisão final). Extraído para `recortePorQuemOlha.ts` na correção
+  // da Tarefa 6: a Grade precisa do MESMO critério, e duas cópias da mesma
+  // regra em dois arquivos é como uma delas apodrece sem o outro lado saber.
+  const visiveis = cargosVisiveis(todos, souDono, meuCargo);
   const selecionado = visiveis.find((c) => c.id === selecionadoId) ?? visiveis[0] ?? null;
 
   async function salvar(entrada: EntradaDeCargo) {
@@ -691,8 +706,9 @@ function AbaSetores({
   const todos = setores.data ?? [];
   // Recorte de leitura (item 8, ponto 1): quem não é dono vê só o próprio
   // setor — a listagem vem recortada, não a empresa inteira com linhas
-  // desabilitadas.
-  const visiveis = souDono ? todos : todos.filter((s) => s.id === meuSetorId);
+  // desabilitadas. Extraído para `recortePorQuemOlha.ts` na correção da
+  // Tarefa 6 — a Grade usa a MESMA `setoresVisiveis`.
+  const visiveis = setoresVisiveis(todos, souDono, meuSetorId);
 
   return (
     <div className="flex flex-col gap-4">

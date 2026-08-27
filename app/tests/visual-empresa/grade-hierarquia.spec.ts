@@ -145,3 +145,60 @@ test('a grade nao estoura a largura em 1024px', async ({ page }) => {
   );
   expect(estoura, 'a pagina nao rola na horizontal').toBe(false);
 });
+
+/**
+ * Recorte por quem olha (correção pós-review): a Grade é uma visão
+ * ALTERNATIVA às abas, não um escape delas -- um gerente delegado (não-dono,
+ * com `gerir_pessoas`, lotado no Comercial) precisa ver o MESMO conjunto na
+ * Grade que veria na aba Pessoas: só colegas do PRÓPRIO setor. Sem o
+ * recorte, a Grade mostraria a empresa inteira para quem as abas já
+ * recortam -- a UI passaria a expor mais do que expunha ontem, sem o dono
+ * ter decidido isso.
+ */
+test('recorte por quem olha: gerente delegado nao ve pessoa nem setor de fora do proprio', async ({ page }) => {
+  const GERENTE_DELEGADO_ID = 'gerente-delegado-gh';
+  const COLEGA_MESMO_SETOR_ID = 'colega-mesmo-setor-gh';
+  const COLEGA_OUTRO_SETOR_ID = 'colega-outro-setor-gh';
+
+  // Sobrescreve a sessão e os dados dependentes de identidade do beforeEach
+  // (LIFO -- a rota registrada por último vence, mesmo padrão de
+  // `hierarquia-autoridade.spec.ts`); `setores`/`cargos`/`espacos` do
+  // beforeEach continuam valendo, pois não dependem de quem olha.
+  await injetarSessaoFake(page, GERENTE_DELEGADO_ID);
+  await interceptarRest(page, 'espaco_membros', [
+    {
+      usuario_id: GERENTE_DELEGADO_ID,
+      papel: 'membro',
+      cargo_id: CARGO_GERENTE.id,
+      setor_id: SETOR_COMERCIAL.id,
+      ativo: true,
+    },
+    {
+      usuario_id: COLEGA_MESMO_SETOR_ID,
+      papel: 'membro',
+      cargo_id: CARGO_ANALISTA.id,
+      setor_id: SETOR_COMERCIAL.id,
+      ativo: true,
+    },
+    {
+      usuario_id: COLEGA_OUTRO_SETOR_ID,
+      papel: 'membro',
+      cargo_id: CARGO_ANALISTA.id,
+      setor_id: SETOR_OPERACOES.id,
+      ativo: true,
+    },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: GERENTE_DELEGADO_ID, nome: 'Gerente Delegado', avatar_url: null, papel: 'membro' },
+    { usuario_id: COLEGA_MESMO_SETOR_ID, nome: 'Colega Mesmo Setor', avatar_url: null, papel: 'membro' },
+    { usuario_id: COLEGA_OUTRO_SETOR_ID, nome: 'Colega Outro Setor', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await abrirGrade(page);
+
+  await expect(page.getByRole('button', { name: /Colega Mesmo Setor/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Colega Outro Setor/ })).toHaveCount(0);
+  // O mesmo recorte vale para a COLUNA do setor alheio -- não só para a
+  // pessoa: `AbaSetores` também esconde o setor que não é o do chamador.
+  await expect(page.getByRole('button', { name: /Setor Operações/ })).toHaveCount(0);
+});

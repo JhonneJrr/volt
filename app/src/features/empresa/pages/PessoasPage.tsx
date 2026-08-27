@@ -18,6 +18,7 @@ import type { VinculoDoMembro } from '../../../lib/services/espacos';
 import type { MembroDoEspaco, UUID } from '../../../types';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { DialogoCriarFuncionario } from '../components/DialogoCriarFuncionario';
+import { membrosVisiveis } from '../hierarquia/recortePorQuemOlha';
 
 /** Nome nulo NÃO é caso raro: informar o nome é opcional, e o perfil nasce NULL
  *  (mesmo raciocínio de `features/espacos/components/SecaoMembros.tsx`). */
@@ -483,9 +484,12 @@ export function PessoasPage() {
   // Religar) — este ficou de fora.
   const possoCriarFuncionario = souDono || temVerbo(meuCargo, 'gerir_pessoas');
 
-  const lista = souDono
-    ? todosMembros
-    : todosMembros.filter((m) => (vinculoPorUsuario.get(m.usuario_id)?.setor_id ?? null) === (meuVinculo?.setor_id ?? null));
+  // Extraído para `recortePorQuemOlha.ts` na correção da Tarefa 6 do plano
+  // Hierarquia A1: a Grade (visão alternativa às três abas) precisa do MESMO
+  // critério de recorte que esta aba já usava — duas cópias da mesma regra
+  // era como a Grade "esqueceu" o recorte e passou a mostrar mais gente do
+  // que a Pessoas mostrava, sem ninguém ter decidido isso.
+  const lista = membrosVisiveis(todosMembros, vinculoPorUsuario, souDono, meuVinculo?.setor_id ?? null);
 
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
