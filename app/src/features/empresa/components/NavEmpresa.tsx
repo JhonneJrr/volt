@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { NavLink } from 'react-router-dom';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { cn } from '../../../components/ui';
@@ -125,12 +126,18 @@ export function NavEmpresa({
         const doGrupo = itens.filter((item) => item.grupo === grupo);
         if (doGrupo.length === 0) return null;
         return (
-          <div key={grupo} className="contents">
+          // `<Fragment>`, não um `<div className="contents">`: `display: contents`
+          // deixa o LAYOUT idêntico, mas no DOM os `<a>` viram netos do `<nav>`,
+          // não filhos — contradiz o contrato literal que o spec §5.5 exige e que
+          // o documento da Tarefa 3 (§5.15) declara impossível de contornar com
+          // wrapper nenhum. `Fragment` produz zero nós DOM: os `<a>` continuam
+          // filhos diretos do `<nav>`.
+          <Fragment key={grupo}>
             {indice > 0 && <div aria-hidden className="my-2 border-t border-border-glass" />}
             {doGrupo.map((item) => (
               <ItemDaNav key={item.para} item={item} recolhida={recolhida} aoFecharGaveta={aoFecharGaveta} />
             ))}
-          </div>
+          </Fragment>
         );
       })}
 

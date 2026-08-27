@@ -97,11 +97,13 @@ test('foco de teclado num item da Trilha revela o tooltip com o nome', async ({ 
   // `not.toBeInViewport()` NÃO basta aqui: `toBeInViewport()` mede só
   // interseção geométrica com o viewport (IntersectionObserver), e um
   // elemento `visibility: hidden` continua ocupando a MESMA caixa — a medição
-  // dá "em viewport" mesmo escondido. A opacidade computada (a técnica que o
-  // documento da Tarefa 3, §3.7, fechou para a revelação: `invisible
-  // opacity-0` → `group-hover:visible group-hover:opacity-100`) é a medida
-  // honesta do que a pessoa vê, e é ela que o teste usa dos dois lados.
-  await expect(dica).toHaveCSS('opacity', '0'); // escondida antes do foco
+  // dá "em viewport" mesmo escondido. `toBeVisible()`/`not.toBeVisible()`
+  // cobre `visibility`, caixa não-vazia E `display` juntos (`toHaveCSS`
+  // sozinho ignora `display`: um regressão futura que trocasse a revelação
+  // por `display:none` passaria verde nos dois lados) — e funciona com a
+  // técnica que o documento da Tarefa 3, §3.7, fechou para a revelação:
+  // `invisible opacity-0` → `group-hover:visible group-hover:opacity-100`.
+  await expect(dica).not.toBeVisible(); // escondida antes do foco
 
   // `locator.focus()` chama `element.focus()` via script — o Chromium NÃO
   // acende `:focus-visible` para isso (só para foco vindo de teclado de
@@ -114,7 +116,7 @@ test('foco de teclado num item da Trilha revela o tooltip com o nome', async ({ 
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Pendências' })).toBeFocused();
-  await expect(dica).toHaveCSS('opacity', '1');
+  await expect(dica).toBeVisible();
 });
 
 test('Ctrl+B alterna Aberta ↔ Trilha; dentro de um campo de texto NÃO alterna', async ({ page }) => {
