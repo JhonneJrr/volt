@@ -1086,6 +1086,22 @@ polimento visual da aba Cargo (Task 9).
     largura toda) ou usar `items-start` com um wrapper que reserve altura
     fixa para o hint nos três campos.
 
+42. **DRE contábil completa, com níveis — dívida aberta por decisão do dono
+    (27/08).** Ao escolher o escopo da reformulação do DRE, o dono optou pela
+    **DRE gerencial** (recorte por setor + comparação de períodos, que o banco
+    já permite hoje sem migration) e pediu para registrar a versão contábil
+    completa como dívida. O que ficou de fora: receita bruta, deduções,
+    receita líquida, custos, lucro bruto, despesas operacionais, EBITDA e
+    resultado — a cascata contábil de verdade. **Por que custa caro:** hoje
+    `Categoria.tipo` só distingue `despesa` de `receita`; qualquer nível
+    intermediário exige um campo novo de classificação contábil na categoria
+    (migration) **e trabalho humano contínuo** — alguém precisa classificar
+    cada categoria numa posição contábil, hoje e a cada categoria nova. É esse
+    segundo custo, não a migration, que decide a fase. Relacionado: o código
+    do DRE promete o microprocesso `13.4` (balancete e balanço) em docblock e
+    `Eyebrow`, mas só atende de fato o `2.3` (apuração da DRE gerencial) —
+    a promessa do `13.4` deveria sair do texto enquanto a dívida não for paga.
+
 ## Recategorizadas — a virada de frame muda a natureza
 
 20. **O Volt Empresa cobre 4 dos 17 setores do mapa** (Direção, Controladoria,
