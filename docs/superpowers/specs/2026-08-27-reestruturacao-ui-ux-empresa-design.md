@@ -334,10 +334,14 @@ os seis meses anteriores em barras. A série vem de `serieMensal`
 ## C5. A cascata muda de trabalho
 
 `CascataDre.tsx` (reconstruída com `recharts` em 27/08) **deixa de mostrar o
-total** — a tabela já faz isso em números, melhor. Passa a mostrar **o setor
-selecionado**: clicar numa coluna da Matriz abre a cascata daquele setor, com
-receita, despesas e resultado só dele. Deixa de repetir e passa a mostrar algo
-que nenhuma outra peça mostra.
+total** — a tabela já faz isso em números, melhor. Passa a mostrar **o setor em
+foco**, com receita, despesas e resultado só dele. Deixa de repetir e passa a
+mostrar algo que nenhuma outra peça mostra.
+
+"Setor em foco" tem um significado em cada visão, e os dois valem: na **Matriz**,
+é a coluna que se clicou; no **Demonstrativo**, é o setor escolhido no filtro.
+**Sem setor em foco a cascata não aparece** — o total já está no herói e na
+tabela, e desenhá-lo de novo era exatamente o problema de hoje.
 
 Consequência: o `aria-label` "Cascata da DRE" e o contrato de
 `cascata-dre.spec.ts` mudam — o gráfico passa a nomear o setor.
@@ -377,8 +381,25 @@ alternador de visão e exportar.
 
 ---
 
-# PARTE D — Telas seguintes
+# PARTE D — Como isto vira código
 
-O método se repete: levantamento factual primeiro, mockup no navegador para o
-dono julgar vendo, decisões registradas antes de qualquer código, e toda decisão
-que ele toma contra a minha recomendação fica anotada como dele.
+## D1. Duas fases, dois planos — não um
+
+Este documento especifica **duas telas**, e elas não cabem num plano só:
+
+- **Fase A — Hierarquia** (Parte B): matriz, lista, arrastar com `dnd-kit`,
+  migration de `setores.cor`/`icone`, três painéis, quebra de
+  `HierarquiaPage.tsx` (894 linhas), e a reescrita da suíte que fixa o contrato
+  da tela velha. É a maior das duas.
+- **Fase B — DRE** (Parte C): duas visões com alternador, herói com comparação,
+  recorte por setor, cascata por setor, CSV. Menor, e **depende da Fase A** por
+  um motivo só: a cor do setor (A1) nasce lá.
+
+A Parte A (decisões transversais) vale para as duas e não vira tarefa própria —
+ela é o critério de revisão de ambas.
+
+## D2. O método, que se repete nas telas seguintes
+
+Levantamento factual primeiro, mockup no navegador para o dono julgar vendo,
+decisões registradas antes de qualquer código, e toda decisão que ele toma
+contra a minha recomendação fica anotada como dele.
