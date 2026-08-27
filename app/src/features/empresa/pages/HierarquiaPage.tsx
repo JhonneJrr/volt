@@ -344,8 +344,14 @@ export function CriacaoInline({
   className?: string;
   renderGatilho: (abrir: () => void) => ReactNode;
   /** Campos extras renderizados entre o Input de nome e os botões
-   * Salvar/Cancelar — usado por Setor (ícone+cor); ausente para
-   * Cargo/Categoria, que continuam só com o nome. */
+   * Salvar/Cancelar — usado por Categoria (ícone+cor, ver
+   * `SeletorDeIconeECor` em `CategoriasDoSetor.tsx`); ausente para
+   * Cargo/Setor, que continuam só com o nome. Setor NÃO recebe
+   * personalização aqui: `public.setores` nunca teve `icone`/`cor` em
+   * nenhuma camada, e dar isso exigiria migration fora do escopo da
+   * Tarefa 8 (retargetada de Setor para Categoria — ver
+   * `.superpowers/sdd/2026-08-27-polimento-visual-empresa/
+   * task-8-brief-correcao.md`). */
   camposExtras?: ReactNode;
 }) {
   const [aberto, setAberto] = useState(false);
