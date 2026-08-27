@@ -56,18 +56,39 @@ test('Esc fecha a Gaveta e devolve o foco ao botão que a abriu', async ({ page 
   await expect(abrir).toBeFocused();
 });
 
-test('com a Gaveta aberta o Tab circula DENTRO dela', async ({ page }) => {
+// Fix round 1 (Critical 2 da revisão): a versão anterior deste teste dava 12
+// `Tab` genéricos e só conferia "o foco terminou em algum lugar dentro da
+// barra" — passava por ACIDENTE mesmo com o trap quebrado, porque depois de
+// percorrer o resto do DOCUMENTO o foco dava a volta (wrap-around do
+// NAVEGADOR, no fim da árvore inteira) e reentrava no `<nav>` (primeiro
+// elemento focável da casca) por outro caminho, não pela armadilha em si.
+// Este teste prova os DOIS lados de verdade: (1) abrir a Gaveta já move o
+// foco para dentro dela — não fica para trás no botão "Menu"; (2) do ÚLTIMO
+// focável visível, um Tab volta para o PRIMEIRO — e vice-versa com
+// Shift+Tab — sem nunca precisar do documento inteiro.
+test('com a Gaveta aberta o foco entra nela e o Tab não escapa (contenção real)', async ({ page }) => {
   await page.goto('/empresa/pendencias');
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeInViewport();
 
-  // 12 Tabs (9 links + fechar + tema + folga) e o foco continua na barra.
-  for (let i = 0; i < 12; i += 1) await page.keyboard.press('Tab');
-  const focoNaBarra = await page.evaluate(
-    () => document.activeElement?.closest('[data-nav-empresa]') !== null,
-  );
-  expect(focoNaBarra).toBe(true);
+  // `:visible` exclui o botão de recolher (`hidden` abaixo de `lg:`) — só ele
+  // existiria "no DOM" sem ocupar caixa nenhuma, o que quebraria a prova.
+  const focaveisVisiveis = page.locator('[data-nav-empresa] a:visible, [data-nav-empresa] button:visible');
+  const primeiro = focaveisVisiveis.first();
+  const ultimo = focaveisVisiveis.last();
+
+  // (1) Abrir já move o foco para dentro do painel.
+  await expect(primeiro).toBeFocused();
+
+  // (2) Do último, um Tab volta ao primeiro — não escapa para `<main>`.
+  await ultimo.focus();
+  await page.keyboard.press('Tab');
+  await expect(primeiro).toBeFocused();
+
+  // E o inverso: do primeiro, Shift+Tab volta ao último.
+  await page.keyboard.press('Shift+Tab');
+  await expect(ultimo).toBeFocused();
 });
 
 test('navegar por um item fecha a Gaveta', async ({ page }) => {
@@ -77,6 +98,58 @@ test('navegar por um item fecha a Gaveta', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/empresa\/dre$/);
   await expect(page.locator('[data-nav-empresa]')).not.toBeInViewport();
+});
+
+// Fix round 1 (Critical 1 da revisão): o painel era `absolute` sem ancestral
+// posicionado, então usava o INITIAL CONTAINING BLOCK como referência — que
+// ROLA com o documento (ao contrário de `fixed`, ancorado na viewport).
+// Numa página já rolada (Lançamentos, DRE — onde a Gaveta mais importa),
+// tocar "Menu" escurecia a viewport (o véu É `fixed`) mas o painel nascia no
+// topo do DOCUMENTO, fora da área visível.
+//
+// ── Por que o teste rola DEPOIS de abrir, e mede só com `boundingBox()` ─────
+// Duas armadilhas de medição, as DUAS descobertas batendo cabeça com este
+// teste (ele "passava" mesmo com o `<nav>` ainda `absolute`, o bug real do
+// Critical 1, até eu eliminar as duas):
+//
+// 1. Rolar a página ANTES de abrir a Gaveta não bastava: o Fix round 1 do
+//    Critical 2 fez abrir a Gaveta mover o foco para o primeiro item do
+//    painel, e `element.focus()` aciona o `scrollIntoView` PADRÃO do
+//    navegador quando o alvo não está visível — a página voltava para perto
+//    do topo como EFEITO COLATERAL do foco, mascarando o bug de
+//    posicionamento. Por isso este teste rola a página DEPOIS de abrir, com
+//    o painel já focado e assentado.
+// 2. `expect(locator).toBeInViewport()` TAMBÉM rola o elemento para a vista
+//    como parte da própria checagem — chamá-lo DEPOIS do `scrollTo` mascara
+//    o bug de novo, pelo mesmo motivo. `locator.boundingBox()` sozinho NÃO
+//    rola nada (confirmado empiricamente); é a única medição confiável aqui.
+//
+// Com as duas armadilhas evitadas, um `<nav>` `absolute` (sem ancestral
+// posicionado — o bug real) mede `y: -600` depois de rolar 600px; um `<nav>`
+// `fixed` mede `y: 0`, ancorado na viewport como devia.
+test('rolar a página com a Gaveta aberta não tira o painel da viewport', async ({ page }) => {
+  await page.goto('/empresa/pendencias');
+  // Garante altura suficiente para rolar de verdade, independente de quanto
+  // conteúdo a página real tem (a rede está mockada com listas vazias).
+  await page.evaluate(() => {
+    document.body.style.minHeight = '3000px';
+  });
+
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toBeInViewport();
+
+  await page.evaluate(() => window.scrollTo(0, 600));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  // `boundingBox()`, NUNCA `toBeInViewport()` daqui pra frente — ver o
+  // comentário acima. Ancorado na viewport: a aresta superior do painel
+  // continua em y≈0, não em "-600" (600px ACIMA do topo visível, o que
+  // `absolute` produzia — `toBeLessThanOrEqual` sozinho não pegaria isso:
+  // -600 também é ≤ 1. `Math.abs` é o que prova "perto de zero dos dois
+  // lados".
+  const caixa = await nav.boundingBox();
+  expect(Math.abs(caixa!.y)).toBeLessThanOrEqual(1);
 });
 
 test('com a Gaveta FECHADA, o nav fica inalcançável por teclado (inert/aria-hidden)', async ({ page }) => {
@@ -99,4 +172,77 @@ test('com a Gaveta FECHADA, o nav fica inalcançável por teclado (inert/aria-hi
       || (el as HTMLElement).tabIndex === -1;
   });
   expect(primeiroItemFocavel).toBe(true);
+});
+
+// Fix round 1 (Important 3 da revisão): `recolhida` (Aberta/Trilha) é lido de
+// `volt.nav.empresa.recolhida` no `localStorage`, SEM escopo de breakpoint —
+// quem recolheu a coluna no desktop (`recolhida=true` persistido) e depois
+// abre a Gaveta no celular via a MESMA conta/navegador via NÃO deveria ver o
+// toggle de tema na variante 'trilha' (compacta, 40×44) dentro de uma barra
+// de 288px com rótulos completos.
+test('com "recolhida" persistido true no localStorage, a Gaveta ainda mostra o toggle de tema em pílula', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('volt.nav.empresa.recolhida', '1'));
+  await page.goto('/empresa/pendencias');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toBeInViewport();
+
+  // Confirma que a leitura do localStorage realmente pegou (senão o teste
+  // provaria o comportamento errado por vacuidade — a Gaveta SEMPRE nasce
+  // com o toggle em pílula se `recolhida` nunca chegasse a `true`). Escopado
+  // para excluir `[data-dica]`: com `recolhida=true`, `ItemDaNav` monta o
+  // `<span data-dica>` do tooltip incondicionalmente (só o CSS de REVELAÇÃO
+  // é `lg:`-gated) — o MESMO texto "Pendências" existe duas vezes no DOM
+  // abaixo de `lg:`, e só uma delas é a visível.
+  const rotuloVisivel = nav.getByRole('link', { name: 'Pendências' }).locator('span:not([data-dica])');
+  await expect(rotuloVisivel).toBeVisible();
+
+  // Pílula = 60×36px; a variante 'trilha' seria 40×44px — a largura já
+  // distingue as duas sem depender de classe (o `cn()` deste projeto não
+  // mescla, então uma classe presumida no teste seria frágil por natureza).
+  const toggle = nav.getByRole('switch');
+  const caixa = await toggle.boundingBox();
+  expect(caixa!.width).toBeGreaterThanOrEqual(55);
+});
+
+// Fix round 1 (Important 5 da revisão): redimensionar de <1024px para
+// ≥1024px com a Gaveta aberta deixava, no desktop, um trap de Tab ativo e um
+// `Esc` capturado globalmente, sem véu (`lg:hidden`) e sem nada visível que
+// explicasse o estado. A Gaveta só existe abaixo do breakpoint — cruzar para
+// ≥1024px precisa fechar ela sozinha.
+test('redimensionar para ≥1024px com a Gaveta aberta fecha ela sozinha (o trap de Tab não fica preso)', async ({
+  page,
+}) => {
+  await page.goto('/empresa/pendencias');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toBeInViewport();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // O `useEffect` que fecha a Gaveta reage à MUDANÇA do `matchMedia` (via
+  // `useSyncExternalStore`), então precisa da consulta já ter assentado E de
+  // um tick para o React rodar o efeito e desmontar o listener do trap —
+  // sem esperar, o teste correria contra um estado intermediário.
+  await expect
+    .poll(() => page.evaluate(() => window.matchMedia('(max-width: 1023.98px)').matches))
+    .toBe(false);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+  // A ≥1024px o `<nav>` é SEMPRE alcançável (`lg:relative`, coluna no
+  // fluxo) — visualmente indistinguível entre `gavetaAberta` `true` ou
+  // `false` (o CSS de tradução só se aplica abaixo de `lg:`). A prova real
+  // não é geometria, é COMPORTAMENTO: se `gavetaAberta` não tivesse voltado
+  // a `false` sozinha, o trap de Tab (que só depende desse estado, não do
+  // breakpoint) continuaria escutando e devolveria o foco para DENTRO do
+  // `<nav>` ao chegar no fim dele. Focando o último item da coluna e dando
+  // um Tab, o foco tem de ESCAPAR do `<nav>` — não voltar ao primeiro item.
+  const focaveisDaColuna = nav.locator('a:visible, button:visible');
+  await focaveisDaColuna.last().focus();
+  await page.keyboard.press('Tab');
+  const focoContinuaPresoNoNav = await page.evaluate(
+    () => document.activeElement?.closest('[data-nav-empresa]') !== null,
+  );
+  expect(focoContinuaPresoNoNav).toBe(false);
 });

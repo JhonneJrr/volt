@@ -15,9 +15,26 @@ import { PrimeiraPessoa } from './components/PrimeiraPessoa';
 import { ProvedorMesAtivo } from './MesAtivoEmpresa';
 import { TopbarEmpresa } from './components/TopbarEmpresa';
 import { PaletaComandos } from './components/PaletaComandos';
-import { ID_NAV_EMPRESA, NavEmpresa } from './components/NavEmpresa';
+import { ID_NAV_EMPRESA, NavEmpresa, useAbaixoDoBreakpointLg } from './components/NavEmpresa';
 import { ehAtalhoDeRecolher, gravarNavRecolhida, lerNavRecolhida } from './navEmpresaEstado';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
+
+// ── Foco da Gaveta (Fix round 1, Critical 2 da revisão) ──────────────────────
+// `:not([disabled])` sozinho casa com nós OCULTOS por `display: none` — o
+// primeiro `<button>` do `<nav>` é o de recolher, que abaixo de `lg:` carrega
+// `hidden` (só reaparece em `lg:flex`). Sem filtrar por visibilidade real, o
+// trap tentava focar um elemento invisível: o wrap-around nunca acontecia de
+// verdade, e o foco escapava para o `<body>`. `offsetParent !== null` é o
+// jeito padrão (sem medir layout) de excluir `display: none` — não pega
+// `visibility: hidden`, mas nada nesta barra usa essa propriedade para
+// esconder.
+const SELETOR_FOCAVEL_GAVETA = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function focaveisVisiveisDaGaveta(barra: HTMLElement): HTMLElement[] {
+  return Array.from(barra.querySelectorAll<HTMLElement>(SELETOR_FOCAVEL_GAVETA)).filter(
+    (el) => el.offsetParent !== null,
+  );
+}
 
 /**
  * Casca do Volt Empresa — desktop primeiro (spec D10).
@@ -383,10 +400,11 @@ export function AppShellEmpresa() {
   // paint. `lerNavRecolhida` já é à prova de acessor que lança.
   const [navRecolhida, setNavRecolhida] = useState(lerNavRecolhida);
   const [gavetaAberta, setGavetaAberta] = useState(false); // nunca persiste (spec §4.6)
+  const abaixoDoBreakpointLg = useAbaixoDoBreakpointLg();
 
   // ── Foco preso da Gaveta, `Esc` e devolução do foco (Tarefa 6) ────────────
-  // O mecanismo é o MESMO de `PaletaComandos.tsx:73-114`: captura quem tinha
-  // o foco ANTES de abrir durante o RENDER (não num `useEffect` — o efeito de
+  // O mecanismo É o de `PaletaComandos.tsx:73-114`: captura quem tinha o foco
+  // ANTES de abrir durante o RENDER (não num `useEffect` — o efeito de
   // montagem de um item poderia mover o foco antes deste código rodar), e a
   // função de limpeza do efeito abaixo devolve o foco quando a Gaveta fecha
   // por QUALQUER caminho (Esc, véu, navegação por um item) — não só pelo Esc.
@@ -400,6 +418,18 @@ export function AppShellEmpresa() {
   useEffect(() => {
     if (!gavetaAberta) return;
 
+    // Fix round 1 (Critical 2.1 da revisão): abrir a Gaveta NÃO movia o foco
+    // para dentro dela — ele continuava no botão "Menu" (na topbar, depois do
+    // `<nav>` no DOM), e Tab caminhava pela topbar/conteúdo atrás do véu, não
+    // pela barra. O padrão certo já existia no projeto:
+    // `DrawerDetalhes.tsx:88-89` foca o primeiro focável do painel assim que
+    // ele monta/abre. Aqui o primeiro focável VISÍVEL é o botão "Fechar
+    // navegação" do cabeçalho (o botão de recolher, antes dele no DOM, está
+    // `hidden` abaixo de `lg:` e por isso já sai do filtro).
+    const barraInicial = document.getElementById(ID_NAV_EMPRESA);
+    const primeiroFocavel = barraInicial ? focaveisVisiveisDaGaveta(barraInicial)[0] : undefined;
+    primeiroFocavel?.focus();
+
     function aoTeclarNaGaveta(evento: KeyboardEvent) {
       if (evento.key === 'Escape') {
         evento.preventDefault();
@@ -409,11 +439,14 @@ export function AppShellEmpresa() {
       if (evento.key !== 'Tab') return;
       const barra = document.getElementById(ID_NAV_EMPRESA);
       if (!barra) return;
-      const focaveis = Array.from(
-        barra.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      );
+      // Fix round 1 (Critical 2.2 da revisão): filtrado por visibilidade real
+      // (ver `focaveisVisiveisDaGaveta` acima) — antes, `focaveis[0]` era o
+      // botão de recolher (`display: none` abaixo de `lg:`), que nunca pode
+      // ser o `activeElement`; o wrap para o primeiro nunca disparava, e o
+      // teste que "provava" a contenção passava só pelo wrap-around do
+      // DOCUMENTO inteiro (12 Tabs dando a volta e reentrando no `<nav>`, o
+      // primeiro elemento da casca) — não pela armadilha em si.
+      const focaveis = focaveisVisiveisDaGaveta(barra);
       if (focaveis.length === 0) return;
       const primeiro = focaveis[0];
       const ultimo = focaveis[focaveis.length - 1];
@@ -432,6 +465,16 @@ export function AppShellEmpresa() {
       focoAntesDaGavetaRef.current?.focus?.();
     };
   }, [gavetaAberta]);
+
+  // Fix round 1 (Important 5 da revisão): redimensionar de <1024px para
+  // ≥1024px com a Gaveta aberta deixava, no desktop, um trap de Tab ativo
+  // dentro do `<nav>` e um `Esc` capturado globalmente, sem véu (`lg:hidden`)
+  // e sem nada visível que explicasse o estado — a Gaveta é um conceito que
+  // só existe abaixo do breakpoint (spec §4.3), então cruzar para ≥1024px
+  // fecha ela sozinha.
+  useEffect(() => {
+    if (!abaixoDoBreakpointLg) setGavetaAberta(false);
+  }, [abaixoDoBreakpointLg]);
 
   function alternarNavRecolhida() {
     setNavRecolhida((atual) => {
@@ -471,6 +514,27 @@ export function AppShellEmpresa() {
     // `setNavRecolhida`, então a identidade dela não importa entre renders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appFuncionando]);
+
+  // M3 (revisão da T9a): nos dois estados que não são "app funcionando", a
+  // navegação lateral ficaria com 7 links levando TODOS à mesma mensagem —
+  // lê como o app inteiro quebrado, não como problema de conta. Suprimida
+  // só aí; durante o carregamento breve ela continua (evita flicker no
+  // caminho feliz, que é o caso comum).
+  //
+  // `aindaResolvendoNav` (Task 10) entra na MESMA decisão pelo motivo oposto
+  // de M3: aqui o app ESTÁ funcionando, só falta saber se o item "Hierarquia"
+  // entra. Mostrar a nav antes disso resolver criaria a pior versão do
+  // flicker que M3 evita — os itens da nav MUDANDO DE QUANTIDADE debaixo do
+  // cursor (6 → 7) — em vez de só o mount atrasar um instante. Por isso a nav
+  // fica de fora até a RPC responder, e nasce no tamanho final de uma vez.
+  //
+  // Fix round 1 (movida para ANTES de `conteudo`, revisão da Tarefa 6): esta
+  // constante passou a ser lida DENTRO do JSX de `conteudo`
+  // (`aoAbrirNavegacao` da `TopbarEmpresa`, Important 4) — declará-la depois
+  // do `const conteudo = ...` que a referencia estourava a TDZ do `const`
+  // (`ReferenceError: Cannot access 'semNavegacao' before initialization`).
+  const semNavegacao =
+    !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null || aindaResolvendoNav);
 
   const conteudo = semSessao ? (
     <Outlet />
@@ -520,7 +584,14 @@ export function AppShellEmpresa() {
         <TopbarEmpresa
           nomeEmpresa={empresaDoUsuario.nome}
           aoBuscar={() => setPaletaAberta(true)}
-          aoAbrirNavegacao={() => setGavetaAberta(true)}
+          // Fix round 1 (Important 4 da revisão): a topbar monta neste ramo
+          // ("app funcionando", `espacoId === empresaDoUsuario.id`) mesmo
+          // quando `aindaResolvendoNav` está `true` — janela em que
+          // `semNavegacao` já suprimiu `<NavEmpresa>` e o véu. Sem esta
+          // guarda, o botão "Menu" da topbar ficava morto ali: clique sem
+          // efeito nenhum, o próprio defeito que o docblock de
+          // `TopbarEmpresaProps` diz evitar.
+          aoAbrirNavegacao={semNavegacao ? undefined : () => setGavetaAberta(true)}
         />
       </div>
       <PaletaComandos
@@ -531,21 +602,6 @@ export function AppShellEmpresa() {
       <Outlet />
     </>
   ) : null; // efeito acima ainda vai corrigir `espacoId` — mais um render chega no ramo de cima.
-
-  // M3 (revisão da T9a): nos dois estados que não são "app funcionando", a
-  // navegação lateral ficaria com 7 links levando TODOS à mesma mensagem —
-  // lê como o app inteiro quebrado, não como problema de conta. Suprimida
-  // só aí; durante o carregamento breve ela continua (evita flicker no
-  // caminho feliz, que é o caso comum).
-  //
-  // `aindaResolvendoNav` (Task 10) entra na MESMA decisão pelo motivo oposto
-  // de M3: aqui o app ESTÁ funcionando, só falta saber se o item "Hierarquia"
-  // entra. Mostrar a nav antes disso resolver criaria a pior versão do
-  // flicker que M3 evita — os itens da nav MUDANDO DE QUANTIDADE debaixo do
-  // cursor (6 → 7) — em vez de só o mount atrasar um instante. Por isso a nav
-  // fica de fora até a RPC responder, e nasce no tamanho final de uma vez.
-  const semNavegacao =
-    !semSessao && !carregandoEspacos && (erroSemDadoBom || empresaDoUsuario === null || aindaResolvendoNav);
 
   // ── A bifurcação do botão "Abrir navegação" (Tarefa 6) ────────────────────
   // `TopbarEmpresa` só monta no ramo "app funcionando" (`appFuncionando`) —

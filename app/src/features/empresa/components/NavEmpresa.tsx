@@ -47,14 +47,21 @@ export const ID_NAV_EMPRESA = 'nav-empresa';
 const CONSULTA_ABAIXO_DO_BREAKPOINT_LG = '(max-width: 1023.98px)';
 
 /**
- * `true` abaixo de 1024px — usado só para decidir o `inert` do `<nav>`
- * quando a Gaveta está fechada (Tarefa 6, ruling da revisão da Tarefa 5).
+ * `true` abaixo de 1024px. Usado para decidir o `inert` do `<nav>` quando a
+ * Gaveta está fechada (Tarefa 6, ruling da revisão da Tarefa 5) E, desde a
+ * revisão do Fix round 1, também por `AppShellEmpresa` (fecha a Gaveta
+ * sozinha ao cruzar para ≥1024px — Important 5) e por este arquivo (decide a
+ * variante do `ToggleTemaEmpresa` — Important 3). Exportado por isso: um
+ * segundo `matchMedia` duplicado em `AppShellEmpresa.tsx` seria a mesma
+ * consulta escrita duas vezes, com risco real de divergir.
+ *
  * CSS não pode condicionar um atributo HTML, então o breakpoint precisa ser
  * lido em JS; `useSyncExternalStore` + `matchMedia` é o jeito sem duplicar a
  * media query como número mágico em outro lugar e sem `useEffect`+`useState`
  * (que pintaria um frame com o valor errado antes do efeito rodar).
  */
-function useAbaixoDoBreakpointLg(): boolean {
+// oxlint-disable-next-line react/only-export-components -- hook reexportado de propósito (ToggleTemaEmpresa.tsx tem o mesmo padrão para alternarTemaCircular): evita duplicar o matchMedia em AppShellEmpresa.tsx.
+export function useAbaixoDoBreakpointLg(): boolean {
   return useSyncExternalStore(
     (notificarMudanca) => {
       const consulta = window.matchMedia(CONSULTA_ABAIXO_DO_BREAKPOINT_LG);
@@ -106,13 +113,27 @@ export function NavEmpresa({
         // Comum aos três modos.
         'flex flex-col gap-1 bg-surface-strong py-4 text-text-secondary px-4',
         recolhida && 'lg:px-1',
-        // Base (<1024px): a Gaveta. `absolute` + `translateX` — nunca `left`
-        // solto. Sem elemento intermediário entre o `<nav>` e os `<a>` (spec
-        // §5.5). `z-50` (Tarefa 6) — a mesma família de sobreposição do
+        // Base (<1024px): a Gaveta. `fixed` (NÃO `absolute`) + `translateX`
+        // — nunca `left` solto. Fix round 1 (Critical 1 da revisão): o
+        // `<nav>` é filho direto do flex row de `AppShellEmpresa.tsx`, que
+        // não tem `position: relative` — um `<nav>` `absolute` sem ancestral
+        // posicionado usa o INITIAL CONTAINING BLOCK como referência, que
+        // ROLA junto com o documento (ao contrário de `fixed`, ancorado na
+        // viewport). Numa página já rolada (Lançamentos, DRE — onde a Gaveta
+        // mais importa), o painel nascia no topo do DOCUMENTO, fora da
+        // viewport visível, atrás do véu (que É `fixed`). `fixed` resolve
+        // sem precisar do invólucro que o documento da Tarefa 3 (§3.3)
+        // descreve — ver o relatório da Tarefa 6, seção "Fix round 1", para
+        // o raciocínio completo dessa escolha (menos reestruturação que
+        // envolver nav+véu num wrapper novo).
+        //
+        // Sem elemento intermediário entre o `<nav>` e os `<a>` (spec §5.5).
+        // `z-50` (Tarefa 6) — a mesma família de sobreposição do
         // `PaletaComandos`/`DrawerDetalhes` — para o painel ficar ACIMA do
-        // véu (`z-40`, `AppShellEmpresa.tsx`); a `lg:z-30` abaixo neutraliza
-        // isso quando a barra volta a ser trilho/coluna.
-        'absolute inset-y-0 left-0 z-50 w-72 border-r border-border-glass shadow-glass-lg',
+        // véu (`AppShellEmpresa.tsx`, sem `z-index` próprio — um valor
+        // explícito sempre vence `auto` na mesma pilha); a `lg:z-30` abaixo
+        // neutraliza isso quando a barra volta a ser trilho/coluna.
+        'fixed inset-y-0 left-0 z-50 w-72 border-r border-border-glass shadow-glass-lg',
         'transition-transform duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none',
         gavetaAberta ? 'translate-x-0' : '-translate-x-full',
         // ≥1024px: coluna no fluxo (contrapesos obrigatórios — §4 do
@@ -186,7 +207,20 @@ export function NavEmpresa({
 
       {/* ── Rodapé: tema ────────────────────────────────────────────────── */}
       <div className="mt-auto border-t border-border-glass-strong pt-2">
-        <ToggleTemaEmpresa modo={recolhida ? 'trilha' : 'pilula'} className="ml-1 lg:ml-0" />
+        {/* Fix round 1 (Important 3 da revisão): `recolhida` é o estado
+            Aberta/Trilha, persistido em `localStorage` SEM escopo de
+            breakpoint — quem recolheu a coluna no desktop e depois abre a
+            Gaveta no celular via `recolhida=true` veria o toggle na variante
+            'trilha' (40×44, compacta) dentro de uma barra de 288px com
+            rótulos completos, porque `'trilha'` em `ToggleTemaEmpresa.tsx`
+            é branch JS puro, sem NENHUM prefixo `lg:` (ao contrário do
+            rótulo/tooltip dos itens, que são `lg:`-condicionados). A Gaveta
+            só existe abaixo do breakpoint — ali o toggle tem de ser SEMPRE
+            'pilula', mesmo que `recolhida` esteja `true`. */}
+        <ToggleTemaEmpresa
+          modo={recolhida && !abaixoDoBreakpointLg ? 'trilha' : 'pilula'}
+          className="ml-1 lg:ml-0"
+        />
       </div>
     </nav>
   );
