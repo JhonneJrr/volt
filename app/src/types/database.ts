@@ -32,11 +32,18 @@ import type { Escopo, Permissao } from '../lib/permissoes';
 /**
  * `public.setores` (migration 0030) — a área da empresa, criada pelo admin
  * master. Pertence a UM espaço e nunca é compartilhada entre espaços.
+ *
+ * `cor`/`icone` (migration 0048): `text` nullable, sem default — `null` até o
+ * painel de setor escrever algo, e é assim que o PostgREST devolve coluna
+ * nula (`null`, não ausência da chave). Ver o docblock de `Setor` em
+ * `lib/services/hierarquia.ts` para a semântica de "sem cor ainda".
  */
 type LinhaSetor = {
   id: UUID;
   espaco_id: UUID;
   nome: string;
+  cor: string | null;
+  icone: string | null;
   criado_em: DataHoraISO;
 };
 
@@ -44,10 +51,11 @@ type LinhaSetor = {
 type NovoSetor = Pick<LinhaSetor, 'espaco_id' | 'nome'> & Partial<LinhaSetor>;
 
 /**
- * Só `nome`: mover um setor de espaço não existe — e a FK composta da 0031
- * (`(espaco_id, setor_id) → setores(espaco_id, id)`) impediria de qualquer jeito.
+ * `nome`, `cor` e `icone`: mover um setor de espaço não existe — e a FK
+ * composta da 0031 (`(espaco_id, setor_id) → setores(espaco_id, id)`)
+ * impediria de qualquer jeito.
  */
-type AtualizarSetor = Partial<Pick<LinhaSetor, 'nome'>>;
+type AtualizarSetor = Partial<Pick<LinhaSetor, 'nome' | 'cor' | 'icone'>>;
 
 /**
  * `public.cargos` (migration 0030) — o cargo REUTILIZÁVEL do espaço. Editar o

@@ -560,7 +560,7 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
             opcoes={setoresOfertados}
             valor={setorId}
             aoEscolher={setSetorId}
-            aoCriar={(nomeNovo) => criarSetor.mutateAsync(nomeNovo)}
+            aoCriar={(nomeNovo) => criarSetor.mutateAsync({ nome: nomeNovo })}
             criando={criarSetor.isPending}
           />
 

@@ -22,6 +22,22 @@ import type { UUID } from '../../types';
 export interface Setor {
   id: UUID;
   nome: string;
+  /**
+   * Cor em hex (`#RRGGBB`), escolhida no painel de setor. `null` = ninguém
+   * escolheu ainda, e quem desenha deriva um neutro estável do id
+   * (`corDoSetor.ts`). Nunca inventar cor no ponto de uso: o mesmo setor tem
+   * de sair da mesma cor no gráfico, na DRE e na Hierarquia.
+   */
+  cor: string | null;
+  /** Ícone Lucide em kebab-case, mesma família de `ICONES_CATEGORIA`. */
+  icone: string | null;
+}
+
+/** O que o painel de setor envia, na criação e na edição. */
+export interface EntradaDeSetor {
+  nome: string;
+  cor?: string | null;
+  icone?: string | null;
 }
 
 export interface Cargo {
@@ -59,21 +75,98 @@ export interface EntradaDeCargo {
 export async function listarSetores(espacoId: UUID): Promise<Setor[]> {
   const { data, error } = await supabase
     .from('setores')
-    .select('id, nome')
+    .select('id, nome, cor, icone')
     .eq('espaco_id', espacoId)
     .order('nome');
   if (error) throw error;
   return data ?? [];
 }
 
-export async function criarSetor(espacoId: UUID, nome: string): Promise<Setor> {
+export async function criarSetor(espacoId: UUID, entrada: EntradaDeSetor): Promise<Setor> {
   const { data, error } = await supabase
     .from('setores')
-    .insert({ espaco_id: espacoId, nome: nome.trim() })
-    .select('id, nome')
+    .insert({
+      espaco_id: espacoId,
+      nome: entrada.nome.trim(),
+      // Mesmo spread condicional de `criarCargo`: campo omitido deixa o banco
+      // decidir (aqui, `null`), em vez de gravar `undefined`.
+      ...(entrada.cor !== undefined ? { cor: entrada.cor } : {}),
+      ...(entrada.icone !== undefined ? { icone: entrada.icone } : {}),
+    })
+    .select('id, nome, cor, icone')
     .single();
   if (error) throw error;
   return data;
+}
+
+/**
+ * Renomear, recolorir ou trocar o ícone. Campo omitido é UPDATE PARCIAL (não
+ * mexe naquela coluna) — mesma semântica de `atualizarCargo`, e pelo mesmo
+ * motivo: editar só o nome sem reescrever a cor é caso legítimo.
+ *
+ * O `espaco_id` não entra no `.eq()` porque a policy de UPDATE já recorta por
+ * espaço. Zero linhas vira `PGRST116` pelo `.single()`, e o `throw` propaga —
+ * não é retorno mudo.
+ */
+export async function atualizarSetor(setorId: UUID, entrada: EntradaDeSetor): Promise<Setor> {
+  const { data, error } = await supabase
+    .from('setores')
+    .update({
+      nome: entrada.nome.trim(),
+      ...(entrada.cor !== undefined ? { cor: entrada.cor } : {}),
+      ...(entrada.icone !== undefined ? { icone: entrada.icone } : {}),
+    })
+    .eq('id', setorId)
+    .select('id, nome, cor, icone')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+/** As cinco tabelas que apontam para `setores` — todas com `on delete set null`. */
+const TABELAS_QUE_USAM_SETOR = [
+  ['espaco_membros', 'pessoa', 'pessoas'],
+  ['transacoes', 'lançamento', 'lançamentos'],
+  ['categorias', 'categoria', 'categorias'],
+  ['orcamentos', 'orçamento', 'orçamentos'],
+  ['metas', 'meta', 'metas'],
+] as const;
+
+/**
+ * Apaga um setor VAZIO. Recusa qualquer setor em uso, e a recusa é o ponto.
+ *
+ * ⚠️ Todo FK de `setor_id` é `on delete set null` — `espaco_membros` e
+ * `transacoes` (0031:84-85,100-101), `orcamentos` (0037:140-141), `metas`
+ * (0038:115-116), `categorias` (0040:229-230). Um DELETE num setor em uso não
+ * apagaria só o setor: apagaria **o centro de custo de todo lançamento
+ * histórico dele**, em silêncio, sem volta, mudando a DRE de meses fechados.
+ *
+ * Contar antes não é a defesa (o servidor é) — é não oferecer uma ação cujo
+ * efeito real ninguém prevê olhando a tela. Reatribuir antes de apagar é fase
+ * própria.
+ */
+export async function apagarSetor(setorId: UUID): Promise<void> {
+  const emUso: string[] = [];
+  for (const [tabela, singular, plural] of TABELAS_QUE_USAM_SETOR) {
+    const { count, error } = await supabase
+      .from(tabela)
+      .select('*', { count: 'exact', head: true })
+      .eq('setor_id', setorId);
+    if (error) throw error;
+    if (count !== null && count > 0) emUso.push(`${count} ${count === 1 ? singular : plural}`);
+  }
+  if (emUso.length > 0) {
+    throw new Error(
+      `Este setor ainda tem ${emUso.join(', ')}. Mova ou remova antes de apagar — ` +
+        'apagar o setor apagaria o centro de custo dos lançamentos dele.',
+    );
+  }
+
+  const { data, error } = await supabase.from('setores').delete().eq('id', setorId).select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Você não tem autoridade para apagar este setor.');
+  }
 }
 
 export async function listarCargos(espacoId: UUID): Promise<Cargo[]> {

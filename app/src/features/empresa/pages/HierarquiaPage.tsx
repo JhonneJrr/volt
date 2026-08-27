@@ -880,7 +880,7 @@ function AbaSetores({
       {souDono && (
         <CriacaoInline
           rotulo="setor"
-          aoCriar={(nome) => criarSetor.mutateAsync(nome).then(() => {})}
+          aoCriar={(nome) => criarSetor.mutateAsync({ nome }).then(() => {})}
           renderGatilho={(abrir) => (
             <Button type="button" variant="secondary" className="self-start" onClick={abrir}>
               <Plus size={14} aria-hidden />

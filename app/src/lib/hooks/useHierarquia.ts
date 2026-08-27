@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   apagarCargo,
+  apagarSetor,
   atualizarCargo,
+  atualizarSetor,
   criarCargo,
   criarSetor,
   listarCargos,
   listarSetores,
   type EntradaDeCargo,
+  type EntradaDeSetor,
 } from '../services/hierarquia';
 import { CHAVE_MEMBROS, CHAVE_VINCULOS } from './useEspacoGestao';
 import type { UUID } from '../../types';
@@ -49,9 +52,40 @@ export function useCargos(espacoId: UUID | null) {
 export function useCriarSetor(espacoId: UUID) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (nome: string) => criarSetor(espacoId, nome),
+    mutationFn: (entrada: EntradaDeSetor) => criarSetor(espacoId, entrada),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [...CHAVE_SETORES, espacoId] });
+    },
+  });
+}
+
+export function useAtualizarSetor(espacoId: UUID) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { setorId: UUID; entrada: EntradaDeSetor }) =>
+      atualizarSetor(v.setorId, v.entrada),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: [...CHAVE_SETORES, espacoId] });
+    },
+  });
+}
+
+/**
+ * Apagar setor invalida mais que a lista de setores. Mesmo com a guarda de
+ * "só setor vazio", invalidam-se as chaves que leem `setor_id`: se a guarda um
+ * dia afrouxar, o cache não fica mentindo. Mesma classe de conserto de
+ * `useApagarCargo` abaixo.
+ */
+export function useApagarSetor(espacoId: UUID) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (setorId: UUID) => apagarSetor(setorId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_SETORES, espacoId] }),
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
+        queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
+      ]);
     },
   });
 }
