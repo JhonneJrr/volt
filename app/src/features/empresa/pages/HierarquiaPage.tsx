@@ -725,7 +725,7 @@ function ListaCargos({
   aoCriar: (nome: string) => Promise<void>;
 }) {
   return (
-    <div className="flex shrink-0 flex-col gap-1 lg:w-56">
+    <GlassCard padding="sm" className="flex shrink-0 flex-col gap-1 lg:w-56">
       <span className="px-3.5 pb-1 text-xs font-semibold tracking-wide text-text-muted uppercase">Cargos</span>
       {cargos.map((c) => (
         <button
@@ -758,7 +758,7 @@ function ListaCargos({
             <button
               type="button"
               onClick={abrir}
-              className="mt-1 flex min-h-11 items-center gap-1.5 rounded-glass-sm px-3.5 text-left text-sm font-semibold text-accent-strong hover:bg-surface-hover"
+              className="mt-1 flex min-h-11 items-center gap-1.5 rounded-glass-sm px-3.5 text-left text-sm font-semibold text-accent-strong hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
             >
               <Plus size={14} aria-hidden />
               Novo cargo
@@ -766,7 +766,7 @@ function ListaCargos({
           )}
         />
       )}
-    </div>
+    </GlassCard>
   );
 }
 
