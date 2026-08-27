@@ -1111,6 +1111,22 @@ polimento visual da aba Cargo (Task 9).
     função da tela do DRE. Só vale a pena se em algum momento o entregável ao
     cliente final passar a ser o documento em si.
 
+44. **Nenhum controle de quota ou custo de IA no app — dívida aberta (27/08).**
+    Medido ao avaliar o reaproveitamento do Consultor para a aba Análises: não
+    existe limite de chamadas por usuário, por espaço ou por período em lugar
+    nenhum do produto. A única defesa contra custo é o rate limit do próprio
+    Gemini (~15 req/min no tier grátis), tratado só como mensagem amigável de
+    "tente de novo". O escopo de dados **está** protegido (`espaco_membros`
+    validado no servidor, `verify_jwt: true`) — o buraco é de **custo**, não de
+    segurança. A reformulação da Análises contorna isso gerando a leitura só
+    sob demanda, mas o chat do Consultor continua exposto. Candidato a resolver
+    antes de qualquer crescimento de base de usuários.
+45. **`supabase/functions/consultor-ia/README.md` está desatualizado (27/08).**
+    Ele descreve GitHub Models; a função usa **Gemini `gemini-3.5-flash-lite`**
+    via endpoint compatível com OpenAI, com `GEMINI_API_KEY`. Documentação que
+    mente sobre o provedor faz quem for mexer procurar a chave errada. Correção
+    de uma linha, agendada para a Fase C da reestruturação.
+
 ## Recategorizadas — a virada de frame muda a natureza
 
 20. **O Volt Empresa cobre 4 dos 17 setores do mapa** (Direção, Controladoria,

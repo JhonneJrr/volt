@@ -381,24 +381,152 @@ alternador de visão e exportar.
 
 ---
 
-# PARTE D — Como isto vira código
+# PARTE D — A Análises
 
-## D1. Duas fases, dois planos — não um
+Levantamento em `.superpowers/dre-redesign/sobreposicao-painel-dre-analises.md`
+e `.superpowers/dre-redesign/reaproveitamento-consultor-ia.md`; mockup em
+`.superpowers/brainstorm/analises.html`.
 
-Este documento especifica **duas telas**, e elas não cabem num plano só:
+## D1. O diagnóstico: ela não é dona de nada
 
-- **Fase A — Hierarquia** (Parte B): matriz, lista, arrastar com `dnd-kit`,
-  migration de `setores.cor`/`icone`, três painéis, quebra de
-  `HierarquiaPage.tsx` (894 linhas), e a reescrita da suíte que fixa o contrato
-  da tela velha. É a maior das duas.
-- **Fase B — DRE** (Parte C): duas visões com alternador, herói com comparação,
-  recorte por setor, cascata por setor, CSV. Menor, e **depende da Fase A** por
-  um motivo só: a cor do setor (A1) nasce lá.
+Medido linha a linha: **toda pergunta que a Análises responde, outra tela já
+responde** — e com janela de tempo diferente, num caso com conta diferente. O
+único item exclusivo dela é o seletor de 3/6/12 meses, que é um controle, não
+uma resposta.
 
-A Parte A (decisões transversais) vale para as duas e não vira tarefa própria —
-ela é o critério de revisão de ambas.
+Pior: a sobreposição já produz **divergência em produção hoje**.
 
-## D2. O método, que se repete nas telas seguintes
+1. **A Análises ignora o mês ativo.** Ancora tudo em `hoje`, o relógio real.
+   Navegar para julho em Lançamentos e abrir a Análises devolve agosto, sem
+   aviso.
+2. **Existem duas funções `serieMensal`** — `lib/agregacao.ts:159` e
+   `lib/analisesEmpresa.ts:89` — mesmo nome, regras diferentes.
+3. **Orçado × realizado tem duas contas.** A Análises soma bruto, sem casar
+   setor e categoria; a aba Orçamento usa `agregarOrcadoPorCentro()`. O número
+   da Análises é o menos correto.
+4. **Rótulos de microprocesso errados.** `GastoPorSetor` declara `1.2`, que no
+   Mapa é "metas e budget"; a Análises declara `2.5` ("forecast") sem projetar
+   nada — quem projeta é o Painel, que não cita `2.5`.
+
+## D2. A identidade: a única tela que interpreta
+
+A Análises deixa de mostrar números e passa a **explicá-los**. É a única tela do
+produto que faz isso — e é exatamente o serviço que a Torres vende.
+
+**A regra que sustenta tudo: o app calcula, a IA narra.** Todo número que
+aparece foi somado pelo código; a IA recebe os totais prontos e escreve o que
+significam. **Ela nunca soma nada.** Num app de dinheiro, IA que calcula é
+risco; IA que interpreta número auditado, não.
+
+## D3. A forma
+
+- **Fatos à esquerda**, determinísticos, sempre visíveis, custo zero. A tela
+  serve mesmo com a IA fora do ar.
+- **Leitura à direita**, gerada sob demanda.
+- Toda afirmação da IA fica ao lado do número que a gerou — **auditável em
+  paralelo**.
+- Quatro estados, nenhum dos quais existe hoje no app: **antes de gerar**
+  (nada foi gasto), **gerando**, **gerada** (com hora), e
+  **desatualizada/indisponível** — a tela sabe quando entraram lançamentos
+  depois da última leitura e diz isso.
+
+## D4. Geração sob demanda — decisão do dono
+
+Nenhuma chamada de IA acontece ao abrir a aba. Só o botão "Analisar este
+período" gasta. Motivo concreto: **o app não tem controle de quota nenhum**; a
+única defesa contra custo hoje é o rate limit do Gemini. Sob demanda tira esta
+tela desse ponto cego — quem não clica, não gasta. A falta de quota em si
+continua sendo dívida (ROADMAP 44).
+
+## D5. O que alimenta a leitura
+
+Tudo já calculado no app. **Nenhuma consulta nova, nenhuma tool nova** — só
+mais número no mesmo prompt:
+
+| Fonte | Já existe em | O que a leitura ganha |
+|---|---|---|
+| `resultado`, margem, variação | `agregacao.ts` | o veredito do período |
+| resultado por setor | `gastoPorSetor` + receita por setor | quem sustenta e quem pesa |
+| `projecaoFimDoMes` | `agregacao.ts`, hoje só o Painel usa | "no ritmo atual, fecha em X" — o **único forecast real do produto**, hoje sem ninguém para interpretá-lo |
+| `agregarOrcadoPorCentro()` | aba Orçamento | "Marketing está 8% acima do orçado" |
+| `agruparPorFaixa` (aging) | agenda de vencimentos | risco de caixa que o resultado do mês não mostra |
+| `serieMensal` (unificada) | `agregacao.ts` | memória: "quarto mês seguido" |
+| `detectarInsights` | `useInsightProativo` | **as regras acham, a IA explica** |
+
+⚠️ **Estas quatro últimas fontes (projeção, orçado, aging, insights) são
+recomendação minha**, aprovadas em conversa mas não desenhadas no mockup. O dono
+deve confirmá-las ao revisar; se vetar, saem sem afetar o resto do desenho.
+
+**Regra dura:** se a IA cita um número, esse número tem de estar visível no
+painel de fatos. Não coube lá, não entra no prompt.
+
+## D6. O insight determinístico deixa de competir
+
+`useInsightProativo` é **100% determinístico** — o arquivo diz isso
+explicitamente, nunca chama modelo nenhum. Ele e a leitura da IA hoje fariam a
+mesma coisa: apontar o que merece atenção. Em vez de escolher um, **encadeia-se
+os dois**: as regras acham a anomalia (verificável, grátis), a IA explica por que
+importa. O bloco do Painel vira a chamada que leva à leitura completa.
+
+## D7. Reaproveitamento técnico
+
+- **Sem Edge Function nova.** `consultor-ia` já aceita mensagens livres e tem
+  contrato estável (`{reply, acoes?, erro?}`).
+- **Sem tools novas**, porque a IA não busca dado — recebe pronto (D2). Isso
+  também dispensa o laço agêntico de até 5 iterações: **uma chamada, uma
+  resposta**.
+- Modelo: **Gemini `gemini-3.5-flash-lite`** via endpoint compatível com OpenAI,
+  `GEMINI_API_KEY` só na Edge Function. (O `README.md` daquela função está
+  desatualizado — fala de GitHub Models. Corrigir junto.)
+- Escopo por espaço **garantido no servidor** (`espaco_membros` validado antes de
+  qualquer consulta) e `verify_jwt: true`. Não depende do cliente.
+- "Perguntar ao Consultor" abre o chat já **com o contexto do período**,
+  reaproveitando as 19 tools que já existem.
+
+## D8. O que sai da Análises
+
+| Sai | Vai para |
+|---|---|
+| Tendência mensal + seletor 3/6/12 | **DRE**, como terceira visão |
+| Donut por setor | **DRE**, na Matriz |
+| Donut por categoria | **DRE**, no Demonstrativo |
+| Orçado × realizado (conta errada) | **morre** — o Orçamento é o dono |
+
+---
+
+# PARTE E — O que muda no Painel e no Orçamento
+
+**Painel — o hub resume e aponta.** Nenhum bloco sai; muda o papel. `MiniDre`,
+`GastoPorSetor`, `OrcadoCompacto` e `RioFluxo` deixam de ser segundas
+implementações e viram resumos que **levam à tela dona**. O Painel passa a ser
+dono claro do que só existe nele: agenda de vencimentos, fita de lançamentos,
+insight determinístico e a projeção de fim de mês.
+
+**Orçamento — dono único do orçado × realizado**, com `agregarOrcadoPorCentro()`
+como a única conta do produto para isso.
+
+Depois desta campanha, cada pergunta de negócio tem **exatamente um dono**.
+
+---
+
+# PARTE F — Como isto vira código
+
+## F1. Três fases, três planos
+
+- **Fase A — Hierarquia** (Parte B): matriz, lista, `dnd-kit`, migration de
+  `setores.cor`/`icone`, três painéis, quebra de `HierarquiaPage.tsx` (894
+  linhas) e a reescrita da suíte que fixa o contrato da tela velha. A maior.
+- **Fase B — DRE** (Parte C): três visões com alternador (Demonstrativo, Matriz,
+  Tendência), herói com comparação, recorte por setor, cascata por setor, CSV.
+  **Depende da Fase A**: a cor do setor (A1) nasce lá.
+- **Fase C — Análises + limpeza** (Partes D e E): a leitura da IA, os quatro
+  defeitos de D1 consertados, e o Painel virando hub de verdade. **Depende da
+  Fase B**: a Tendência precisa ter chegado ao DRE antes de sair da Análises,
+  senão a função some do produto no intervalo.
+
+A Parte A não vira tarefa: é o critério de revisão das três.
+
+## F2. O método, que se repete nas telas seguintes
 
 Levantamento factual primeiro, mockup no navegador para o dono julgar vendo,
 decisões registradas antes de qualquer código, e toda decisão que ele toma
