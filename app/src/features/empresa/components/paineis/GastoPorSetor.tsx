@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { cn } from '../../../../components/ui';
+import { ChartTooltipRow, ChartTooltipShell } from '../../../../components/charts/ChartTooltip';
 import { formatBRL } from '../../../../lib/format';
 import { gastoPorSetor } from '../../../../lib/agregacao';
 import type { Setor } from '../../../../lib/services/hierarquia';
@@ -22,6 +24,30 @@ function nomeDoSetor(setorId: UUID | null, setores: Setor[] | undefined, setores
   if (setorId === null) return 'Sem setor';
   if (setoresPending) return 'Carregando…';
   return setores?.find((s) => s.id === setorId)?.nome ?? 'Setor removido';
+}
+
+/** Uma linha já pronta para o `BarChart`: nome do setor + valor + % do total. */
+interface LinhaGrafico {
+  setorId: UUID | null;
+  nome: string;
+  valor: number;
+  percentual: number;
+}
+
+/**
+ * Tooltip do `BarChart` -- mesmo padrão de `TooltipDaCascata`
+ * (`CascataDre.tsx`, Tarefa 4): `ChartTooltipShell`/`ChartTooltipRow`
+ * reusados, não uma casca própria reinventada.
+ */
+function TooltipDoSetor({ active, payload }: { active?: boolean; payload?: Array<{ payload: LinhaGrafico }> }) {
+  if (!active || !payload?.length) return null;
+  const l = payload[0]!.payload;
+  return (
+    <ChartTooltipShell>
+      <p className="mb-1.5 font-semibold text-text-primary">{l.nome}</p>
+      <ChartTooltipRow rotulo="Valor" valor={formatBRL(l.valor)} secundario={`${l.percentual.toFixed(0)}%`} />
+    </ChartTooltipShell>
+  );
 }
 
 /**
@@ -93,6 +119,20 @@ export function GastoPorSetor({
     [linhas],
   );
 
+  const linhasGrafico = useMemo<LinhaGrafico[]>(
+    () =>
+      linhas.map((l) => {
+        const centavos = Math.round(l.total * 100);
+        return {
+          setorId: l.setorId,
+          nome: nomeDoSetor(l.setorId, setoresQuery.data, setoresQuery.isPending),
+          valor: l.total,
+          percentual: totalCent > 0 ? (centavos / totalCent) * 100 : 0,
+        };
+      }),
+    [linhas, setoresQuery.data, setoresQuery.isPending, totalCent],
+  );
+
   // Escopo `'setor'` é o único que RECORTA a leitura por setor -- `'tudo'`
   // enxerga a empresa inteira e `'proprios'` recorta por AUTOR, não por
   // setor, então nenhum dos dois justifica o rodapé "você vê o setor X".
@@ -124,30 +164,61 @@ export function GastoPorSetor({
       ) : linhas.length === 0 ? (
         <EstadoVazioRecorte setorNome={meuSetorNome} mensagem="Nenhuma saída lançada neste mês." />
       ) : (
-        <ul className="flex flex-col gap-3">
-          {linhas.map((l) => {
-            const nome = nomeDoSetor(l.setorId, setoresQuery.data, setoresQuery.isPending);
-            const centavos = Math.round(l.total * 100);
-            const percentual = totalCent > 0 ? (centavos / totalCent) * 100 : 0;
+        <>
+          <div style={{ height: `${Math.max(180, linhasGrafico.length * 40)}px` }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                layout="vertical"
+                data={linhasGrafico}
+                margin={{ top: 4, right: 16, bottom: 4, left: 4 }}
+              >
+                <XAxis type="number" hide domain={[0, 'dataMax']} />
+                <YAxis
+                  type="category"
+                  dataKey="nome"
+                  width={110}
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fill: 'var(--color-text-primary)', fontSize: 11 }}
+                />
+                <Tooltip cursor={{ fill: 'var(--color-surface-hover)' }} content={<TooltipDoSetor />} />
+                <Bar dataKey="valor" radius={[0, 6, 6, 0]} isAnimationActive={false}>
+                  {linhasGrafico.map((l) => (
+                    <Cell
+                      key={l.setorId ?? 'sem-setor'}
+                      fill="var(--color-accent-soft)"
+                      stroke="var(--color-accent)"
+                      strokeWidth={1}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
 
-            return (
-              <li key={l.setorId ?? 'sem-setor'} className="flex flex-col gap-1.5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-xs font-medium text-text-primary">{nome}</span>
-                  <span className="num font-dado text-[11px] text-text-muted">
-                    {formatBRL(l.total)} · {percentual.toFixed(0)}%
-                  </span>
-                </div>
-                <div
-                  aria-hidden
-                  className="h-2 overflow-hidden rounded-pill border border-border-glass bg-surface-hover"
-                >
-                  <div className="h-full rounded-pill bg-accent-soft" style={{ width: `${percentual}%` }} />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+          {/* Resumo acessível: leitor de tela lê a tabela, não o SVG do
+              gráfico -- o tooltip do recharts não é navegável por teclado, e
+              este bloco antes mostrava todos os valores sempre visíveis
+              (mesmo padrão de `CascataDre.tsx`, Tarefa 4). */}
+          <table className="sr-only" aria-label="Gasto por setor, valores e percentual do total">
+            <thead>
+              <tr>
+                <th>Setor</th>
+                <th>Valor</th>
+                <th>% do total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {linhasGrafico.map((l) => (
+                <tr key={l.setorId ?? 'sem-setor'}>
+                  <td>{l.nome}</td>
+                  <td>{formatBRL(l.valor)}</td>
+                  <td>{l.percentual.toFixed(0)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
 
       {vejoUmSoSetor && (
