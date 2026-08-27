@@ -1,16 +1,23 @@
 # RETOMAR AQUI
 
 **A rodada de polimento de front — navegação retrátil do Volt Empresa +
-limpeza dos cabeçalhos — está FECHADA, portão completo (Tarefa 7) rodado em
-série no final.** As 7 tarefas do plano
-`docs/superpowers/plans/2026-08-26-nav-retratil-e-cabecalhos.md` fecharam sem
-Critical em revisão que sobrevivesse ao fix loop; a Tarefa 3 teve 1 rodada de
-fix (6 minors), a Tarefa 5 teve 1 rodada (3 fixes + 1 ruling + 6 minors), a
-Tarefa 6 teve 1 rodada (5 fixes + 3 minors).
+limpeza dos cabeçalhos — está FECHADA e MESCLADA em `master` (27/08).** As 7
+tarefas do plano `docs/superpowers/plans/2026-08-26-nav-retratil-e-cabecalhos.md`
+fecharam sem Critical em revisão que sobrevivesse ao fix loop; a Tarefa 3 teve
+1 rodada de fix (6 minors), a Tarefa 5 teve 1 rodada (3 fixes + 1 ruling + 6
+minors), a Tarefa 6 teve 1 rodada (5 fixes + 3 minors). A revisão final de
+todo o branch encontrou 1 Critical + 2 Important (Gaveta sem `overflow`,
+invariante de ordem paleta×barra sem prova real, deriva do documento de
+design) — corrigidos numa única rodada de fix, com um achado residual (corrida
+em `paleta.spec.ts`) parked e resolvido depois, junto com o mesmo padrão de
+corrida que reprovou o CI (`empresa-shell-item-ativo.spec.ts` — flake
+**pré-existente**, de antes desta rodada, commit `398a1f8`).
 
-**Ainda NÃO mesclada em `master`, nem enviada (`push`) — decisão do dono.**
-`master` é auto-deploy pela Vercel: todo push publica. Não houve push nem
-merge nesta task.
+**Mesclada, enviada (`push`) e implantada — autorização explícita do dono
+(27/08).** PR #1 aberto, CI vermelho encontrado (3 testes com corrida ao ler
+`getComputedStyle`/`allTextContents` sem retentar), corrigido em
+`e51c03a`, CI verde, PR fechado como merged automaticamente pelo push de
+`master`. Deploy da Vercel confirmado com sucesso. `master` está em `e51c03a`.
 
 **Leia `docs/ROADMAP-EMPRESA.md` PARTE 6** (seção "Da rodada de polimento —
 navegação retrátil e limpeza de cabeçalhos") — tem as dívidas que esta rodada
@@ -58,12 +65,9 @@ apagar, não redesenho); e se 256px ficar folgado, o recuo pré-autorizado é
 
 ## 🎯 O que fazer ao retomar
 
-1. **Decisão do dono: merge em `master`?** Apresentar a ele o portão, os 16
-   critérios do spec conferidos e as dívidas abertas (acima), e esperar a
-   palavra.
-2. Se autorizar o merge: seguir `superpowers:finishing-a-development-branch`.
-3. Depois do merge (ou se ele decidir não mesclar agora): ler PARTE 3 item 5
-   do `ROADMAP-EMPRESA.md` — a fila de candidatos à próxima fase.
+Rodada mesclada e implantada — não há decisão de merge pendente. Ler PARTE 3
+item 5 do `ROADMAP-EMPRESA.md` (a fila de candidatos à próxima fase) e as
+dívidas registradas na PARTE 6 (acima) para decidir o próximo passo.
 
 ---
 
