@@ -1102,6 +1102,15 @@ polimento visual da aba Cargo (Task 9).
     `Eyebrow`, mas só atende de fato o `2.3` (apuração da DRE gerencial) —
     a promessa do `13.4` deveria sair do texto enquanto a dívida não for paga.
 
+43. **Exportação do DRE em PDF pronto para o cliente — dívida aberta por
+    decisão do dono (27/08).** A reformulação do DRE entrega **CSV** do que
+    está na tela (respeitando o filtro de setor e o período), que resolve o
+    caso real da Torres: abrir no Excel e montar o relatório. O **PDF
+    formatado** — layout de impressão, cabeçalho com logo do cliente,
+    paginação — ficou de fora por ser praticamente uma tela própria, não uma
+    função da tela do DRE. Só vale a pena se em algum momento o entregável ao
+    cliente final passar a ser o documento em si.
+
 ## Recategorizadas — a virada de frame muda a natureza
 
 20. **O Volt Empresa cobre 4 dos 17 setores do mapa** (Direção, Controladoria,

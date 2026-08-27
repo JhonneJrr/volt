@@ -271,20 +271,114 @@ cobrir cada um:
 
 ---
 
-# PARTE C — O que a próxima tela herda
+# PARTE C — O DRE
 
-O DRE é a próxima da campanha. Ele herda de saída:
+Segunda tela da campanha. Levantamento em
+`.superpowers/dre-redesign/levantamento-dre-atual.md`; mockups em
+`.superpowers/brainstorm/` (`dre-direcoes.html`).
 
-- **A1**: as barras e linhas por setor passam a usar a cor persistida do setor,
-  não a posição na paleta.
-- **A3**, **A4**, **A6**: valem iguais.
-- O método: levantamento factual primeiro, mockup no navegador para o dono
-  julgar vendo, decisões registradas antes de qualquer código.
+Herda de saída **A1** (cor do setor), **A3**, **A4** e **A6**.
 
-Fica registrado que o DRE tem uma pergunta própria e mais pesada que a da
-Hierarquia, e que o levantamento precisa responder antes do desenho: **quanto de
-um DRE de verdade o modelo de dados atual consegue produzir?** Hoje a cascata
-tem três degraus (Receita → Despesas → Resultado); um DRE contábil tem receita
-bruta, deduções, receita líquida, custos, lucro bruto, despesas operacionais,
-EBITDA e resultado. A diferença entre os dois é dado que talvez não exista — e
-isso, não o layout, decide o tamanho daquela fase.
+## C1. O diagnóstico
+
+Irmão do da Hierarquia: **a tela se chama DRE e não é uma.** Hoje mostra três
+cartões (Receita, Despesa, Saldo), uma cascata de três degraus e uma lista plana
+de categorias — três pedaços contando a mesma coisa três vezes. Além disso:
+
+- **Ignora setor por completo.** `setor_id` existe em `Transacao` e em
+  `Categoria`, e `OrcadoXRealizado`/`GastoPorSetor` já usam — só a DRE não
+  (`DrePage.tsx:96`, `useTransacoes` sem filtro de setor). Não dá para perguntar
+  "como foi o Comercial?".
+- **Não compara com nada.** Um número sozinho não diz se foi bom.
+- **Não tem controle próprio nenhum.** O único filtro (mês) mora na Topbar.
+- **Promete o microprocesso `13.4`** (balancete e balanço) em docblock e
+  `Eyebrow`, e entrega só o `2.3` (apuração da DRE gerencial). A promessa sai do
+  texto nesta fase.
+- **Desloca o conteúdo ao carregar** (`DrePage.tsx:128`): a seção da cascata
+  some durante loading/erro sem reservar espaço.
+
+## C2. Escopo: DRE **gerencial** (decisão do dono)
+
+**Dentro** — as duas capacidades que o banco já permite sem migration nenhuma:
+recorte por setor e comparação entre períodos.
+
+**Fora** — a cascata contábil de verdade (receita bruta, deduções, receita
+líquida, custos, lucro bruto, despesas operacionais, EBITDA). Vira **dívida 42**
+do ROADMAP. O custo dela não é a migration: é o **trabalho humano contínuo** de
+classificar cada categoria numa posição contábil, hoje e para sempre.
+
+## C3. A forma: duas visões, um alternador
+
+Aprovadas as duas juntas. Alternador no topo, no mesmo molde do "Grade / Lista"
+da Hierarquia, com a escolha lembrada.
+
+**Demonstrativo (padrão).** As linhas contábeis são o eixo. Uma tabela só:
+`linha | período | % da receita | período anterior | variação`. Clicar numa linha
+expande as categorias dela. Setor é um filtro no topo. É a forma que **aguenta a
+dívida 42 quando ela for paga** — os níveis novos entram como linhas, sem
+redesenho.
+
+**Matriz por setor.** O setor é o eixo, nas colunas (mais uma coluna Total), com
+a cor de A1 — mesma gramática visual da Hierarquia. Linhas: Receita, Despesas,
+Resultado (com margem), e uma linha de variação contra o período anterior.
+Responde de relance o que hoje é invisível: **qual setor sustenta a empresa e
+qual dá prejuízo.**
+
+## C4. O topo, comum às duas
+
+Substitui os três cartões atuais por uma faixa só: resultado do período em
+número grande, variação contra o período anterior, margem (atual e anterior), e
+os seis meses anteriores em barras. A série vem de `serieMensal`
+(`lib/agregacao.ts`), que já existe — custo zero.
+
+## C5. A cascata muda de trabalho
+
+`CascataDre.tsx` (reconstruída com `recharts` em 27/08) **deixa de mostrar o
+total** — a tabela já faz isso em números, melhor. Passa a mostrar **o setor
+selecionado**: clicar numa coluna da Matriz abre a cascata daquele setor, com
+receita, despesas e resultado só dele. Deixa de repetir e passa a mostrar algo
+que nenhuma outra peça mostra.
+
+Consequência: o `aria-label` "Cascata da DRE" e o contrato de
+`cascata-dre.spec.ts` mudam — o gráfico passa a nomear o setor.
+
+## C6. Exportar
+
+**CSV nesta fase**, do que está na tela, respeitando filtro de setor e período.
+São os mesmos dados já agregados virando texto. **PDF formatado** para entregar
+ao cliente vira **dívida 43**.
+
+## C7. Controles
+
+O seletor de período **continua na Topbar** — ele é global (vale para
+Lançamentos, Pendências e DRE) e movê-lo quebraria as outras telas. A DRE ganha
+controles próprios só do que é dela: filtro de setor, seletor de comparação,
+alternador de visão e exportar.
+
+## C8. Estados
+
+1. **Carregando**: espaço reservado, sem deslocamento vertical — conserta
+   `DrePage.tsx:128`.
+2. **Período sem transação**: estado vazio que diga o que fazer, não uma tabela
+   de zeros.
+3. **Erro de consulta**, coerente com o resto do Empresa.
+4. **Celular**: o Demonstrativo esconde a coluna do período anterior e mantém
+   valor + variação; a Matriz cai para o Demonstrativo, com o setor como filtro.
+
+## C9. Riscos
+
+- `cascata-dre.spec.ts` trava o `aria-label` "Cascata da DRE" e os textos
+  "Receita"/"Despesas"/"Resultado" dentro do `<svg>`; C5 muda esse contrato de
+  propósito.
+- `topbar-titulo.spec.ts` trava o `<h1>` "DRE" — não muda.
+- A tabela por categoria e os três cartões **não têm teste dedicado** hoje: o
+  plano precisa criar cobertura antes de reescrevê-los, senão a reformulação
+  acontece sem rede.
+
+---
+
+# PARTE D — Telas seguintes
+
+O método se repete: levantamento factual primeiro, mockup no navegador para o
+dono julgar vendo, decisões registradas antes de qualquer código, e toda decisão
+que ele toma contra a minha recomendação fica anotada como dele.
