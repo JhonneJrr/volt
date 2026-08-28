@@ -161,6 +161,108 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
+## Campanha de reestruturação de UI/UX — plano A1 (Hierarquia: fundação e grade) — fechado em 28/08, SEM MERGE
+
+Spec da campanha inteira (4 telas):
+`docs/superpowers/specs/2026-08-27-reestruturacao-ui-ux-empresa-design.md`.
+Plano deste primeiro pedaço:
+`docs/superpowers/plans/2026-08-27-hierarquia-a1-a-grade.md` (6 tarefas).
+Ledger completo, com as 10 rulings e os 17 achados diferidos:
+`.superpowers/sdd/2026-08-27-hierarquia-a1-a-grade/progress.md` — **não apagado
+no fecho**, fica como registro até o dono decidir sobre o merge.
+
+**É um plano de cinco.** A campanha se desdobra em Fase A · Hierarquia (A1
+fundação+grade, A2 painéis+corte das abas, A3 lista+arrastar+estados), Fase B ·
+DRE e Fase C · Análises+Painel. Só o A1 tem plano escrito.
+
+### O que mudou na tela: quase nada, de propósito
+
+Abrindo a Hierarquia ela está **igual** — as três abas continuam lá e continuam
+sendo o padrão. A grade só aparece clicando em "Grade", e **não edita nada**:
+clicar em coluna, placa de cargo ou pessoa ainda não abre painel. Promover a
+grade antes de os painéis existirem tiraria capacidade do produto no meio da
+campanha. O critério de sucesso da última tarefa foi literalmente "toda a suíte
+existente passa sem um único teste ser editado" — e foi cumprido: `git diff` sob
+`app/tests/` no branch inteiro dá **zero deleções** em teste alheio.
+
+| | |
+|---|---|
+| Migration `0048` | `setores.cor`/`icone` — **APLICADA EM PRODUÇÃO em 27/08**, com autorização explícita do dono. Única coisa da campanha fora do worktree |
+| Camada `lib` | Setor ganhou `atualizarSetor` e `apagarSetor`, que não existiam |
+| `montarMatriz` | Função pura, 13 testes — a estrutura da grade |
+| `corDoSetor` | Função pura, 6 testes — uma cor por setor no app inteiro |
+| `CriacaoInline` | Extraído do arquivo de rota para componente próprio |
+| `recortePorQuemOlha` | Os predicados de recorte, antes duplicados nas 3 abas |
+| A grade | `GradeHierarquia` + `CartaoDePessoa`, atrás do alternador |
+
+### Números do fecho (medidos em 28/08, cada comando rodado sozinho)
+
+`unit` 736/736 · `visual-empresa` 209/209 · `visual` 217 passando + 2 skipped ·
+lint com **zero avisos `jsx-a11y`** · build limpo. 24 commits locais,
+`ad0e949..7de2e90`.
+
+### Revisão final whole-branch (Opus, `4f46ba0..8b53c1a`) + onda única + re-revisão — fechada em 28/08
+
+**0 Critical, 3 Important.** Todos consertados numa onda única (5 commits,
+`7e68005..7de2e90`) e confirmados por re-revisão escopada em Opus: **10/10
+endereçados, zero quebra Critical/Important**.
+
+1. **A `0048` afirmava no cabeçalho que não estava aplicada — e estava em
+   produção.** Este repo tem convenção load-bearing de carimbar `APLICADA EM
+   PRODUCAO` (`0040:205`, `0041:6,24`, `0043:27`, `0046:23`, `0047:59`), e todas
+   citam o carimbo como **o motivo para não editar o arquivo e escrever migration
+   nova**. Mesma família das armadilhas 0018/0019: o arquivo dizendo uma coisa e
+   o banco outra. Corrigido — só o comentário de cabeçalho, nenhuma instrução SQL
+   tocada.
+2. **Contraste AA não tinha sido medido em nenhum elemento novo, e dois textos
+   falhavam.** Ver a seção própria abaixo — este virou o achado mais importante
+   da rodada, e ele é maior que a campanha.
+3. **A linha de grau fantasma.** Faixa renderizada para grau usado só por cargo
+   oculto de quem olha. Consertado em `HierarquiaPage.tsx:268-277`.
+
+A re-revisão não aceitou nada de palavra: **recalculou o WCAG 2.x à mão** a partir
+de `index.css` e bateu casa decimal com o implementador, e conferiu que as cores
+cruas das saídas de mutação fecham por composição (`rgb(143,139,166)` é exatamente
+`#5b5770` a 60% sobre `(222,219,248)`) — prova simultânea de que o helper compõe
+`opacity` de verdade e de que as rodadas de mutação foram reais, não narradas.
+
+### ⚠️ O achado que é maior que esta campanha: `--text-muted` do `.tema-empresa` reprova AA
+
+Medido e depois **confirmado por cálculo independente** na re-revisão:
+
+| Token | Sobre | Razão | Exigido |
+|---|---|---|---|
+| `--text-muted` claro (`#918dab`, `index.css:226`) | `--glass-bg` `#ffffff` | **3,18:1** | 4,5:1 |
+| `--text-muted` escuro (`#7d7996`, `index.css:345`) | `--glass-bg` `#1e1c29` | **4,03:1** | 4,5:1 |
+| `:root` do Pessoal (`#5f637b`, `index.css:57`) | branco | 5,91:1 | ✅ passa |
+
+A terceira linha é a chave: **os números da revisão anterior vinham do tema
+Pessoal.** O defeito é do token do `.tema-empresa`, que pinta texto secundário no
+**Volt Empresa inteiro** — Painel, DRE, Pendências, Lançamentos, Recepção,
+Hierarquia. Não é regressão desta campanha: é dívida que já existia e que acabou
+de ser **medida pela primeira vez**.
+
+A grade saiu da linha de fogo (`text-text-secondary`, medido). Efeito colateral
+deliberado: **a grade usa token diferente do resto do Empresa** até o token ser
+corrigido — visualmente correto, sistemicamente inconsistente. Ver dívida na
+PARTE 6.
+
+### Ganho lateral: o instrumento de medição do projeto tinha ponto cego
+
+`app/tests/visual/helpers/contraste.ts` — a `corDoTextoDe` existente **ignora
+`opacity`**, então teria aprovado os dois defeitos de contraste. Entrou a
+`corDoTextoPintadoDe`, que compõe a opacidade contra o fundo real. Adição pura
+confirmada na re-revisão (`numstat` 59/0, nenhuma assinatura mudou, único
+consumidor pré-existente `mare.spec.ts` intocado).
+
+**Lição de processo:** a prova de mutação virou hábito neste plano e funcionou —
+quatro das seis tarefas tiveram achado de teste fraco, e todos fecharam com o
+teste falhando de verdade antes de voltar ao verde. A **medição de contraste**
+não virou hábito, e é por isso que o Important 2 atravessou seis revisões sem
+ninguém olhar. O piso de 44px já é teste-âncora em `hierarquia.spec.ts`; a razão
+de contraste merece um irmão. Protege as três telas seguintes da campanha, não
+só esta.
+
 ## Fase Empresa 5 — autoridade de pessoas, aging, Contas, recorte por setor, Análises — fechada em 25/08
 
 As 17 tasks do plano
@@ -538,6 +640,77 @@ medir de novo no momento de usar.
 ---
 
 # PARTE 3 — A ORDEM DE TRABALHO AGORA
+
+## 0. ⏸️ AQUI. Campanha de UI/UX — plano A1 FECHADO em 28/08, aguardando palavra do dono
+
+**Estado:** o A1 passou pelo portão completo — 6 tarefas revisadas, revisão final
+whole-branch em Opus, onda única de conserto e re-revisão escopada limpa. Números
+e achados em PARTE 2. Branch `worktree-empresa-polimento`, HEAD `7de2e90`, **24
+commits locais, nada mergeado e nada pushado.**
+
+⛔ **Merge e push exigem palavra explícita do dono.** Ele reservou essa decisão na
+sessão de 28/08, e disse com todas as letras que a autorização da rodada de
+polimento visual era daquela rodada e **não se estende** a esta. A `0048` em
+produção foi autorizada em separado, na sessão de 27/08.
+
+**Duas coisas para a decisão dele, nenhuma bloqueante:**
+
+1. **Um conserto de a11y de UM atributo, que a re-revisão achou e eu não mandei
+   fazer.** No `GradeHierarquia.tsx:155-156`, o implementador removeu o
+   `aria-label` do `<th>` para matar um anúncio duplicado, porque o `sr-only` é
+   lido por dois testes que ele não podia editar. Funcionou, mas o nome acessível
+   do cabeçalho de linha ficou verboso ("Grau 3" + todos os `aria-label` das
+   placas), e um leitor de tela o repete a cada célula. A terceira via: manter o
+   `aria-label` e pôr `aria-hidden` no `sr-only` — o `getByText` do Playwright
+   casa por **conteúdo de texto**, não pela árvore de acessibilidade, então os
+   dois testes seguiriam verdes. Não abri terceira rodada por isso (o processo dá
+   uma onda e uma re-revisão, e as duas foram gastas), então fica como escolha
+   dele.
+2. **A inconsistência de token da grade**, que só some quando `--text-muted` for
+   corrigido. Ver o item seguinte.
+
+**A escolha da próxima fase é do dono, uma por vez.** Os candidatos naturais:
+
+| Candidato | Por quê |
+|---|---|
+| **A2 · painéis + corte das abas** | Continua a campanha. É quem faz a grade EDITAR e quem apaga as abas. Tem 3 pré-requisitos já levantados (abaixo) |
+| **Consertar `--text-muted` do `.tema-empresa`** | Achado novo, mede-se em 4 telas além da Hierarquia, e o instrumento (`corDoTextoPintadoDe`) já existe. Independente da campanha |
+| A3 · lista + arrastar + estados | Fecha a Fase A da campanha |
+| Fase B · DRE / Fase C · Análises+Painel | Spec pronto, plano não escrito |
+
+### Três pré-requisitos que o A2 herda do A1 — levantados, não resolvidos
+
+1. **A guarda de servidor de `apagarSetor` é PRÉ-REQUISITO de qualquer botão de
+   apagar setor.** Todo FK de `setor_id` é `on delete set null` — apagar um setor
+   em uso apagaria o centro de custo de todo lançamento histórico dele, **mudando
+   a DRE de meses fechados**. A guarda hoje é só do cliente, com janela TOCTOU, e
+   qualquer outro caminho (curl, Edge Function, tela futura) passa por cima. Sem
+   risco vivo agora — `apagarSetor` não tem chamador nenhum, é código morto até o
+   A2. Nenhum botão de apagar setor pode existir antes de um trigger `before
+   delete` ou de um `on delete restrict` em `setores`.
+2. **Validar `#RRGGBB` em `lib/` antes do primeiro write de cor.** A `0048` não
+   tem CHECK e nem `criarSetor` nem `atualizarSetor` conferem. Hoje ninguém
+   escreve `cor`; o A2 é o primeiro. `lib/` é a única porta ao backend, então é
+   lá. Um valor lixo vira setor invisível sem erro nenhum.
+3. **`app/src/types/database.ts` entra na lista de arquivos** de qualquer tarefa
+   que mexa em coluna. O A1 esqueceu e custou um concern — um tipo de linha do
+   Postgres que ganha coluna PRECISA acompanhar, ou o `tsc -b` strict não fecha.
+
+### Duas perguntas abertas que o A2 tem de fazer ao dono
+
+1. **O recorte da grade quando ela ganhar edição.** Hoje a grade mostra o mesmo
+   que as abas mostram — conservador, para nunca expor mais do que a tela já
+   expõe. Quando a edição existir, o recorte vira load-bearing: decidir **com o
+   dono** se um gerente delegado deve ver a estrutura inteira ou só o próprio
+   setor. Pode ser que a resposta certa seja alargar de propósito, mas aí é
+   escolha dele, tomada olhando.
+2. **Cobertura do B2 do spec.** Além da matriz, o B2 pede **gasto do período no
+   cabeçalho de coluna** e a **coluna fantasma "Novo setor"**. Nenhum dos dois
+   está no A1. A coluna fantasma é claramente A2 (é criação). O gasto do período
+   é só exibição e viria de `gastoPorSetor` em `lib/agregacao.ts`, que já existe.
+   O risco é a campanha fechar o B2 achando que ele foi entregue — é o mesmo modo
+   de falha que o próprio spec registra em B4 ("a primeira versão perdeu
+   silenciosamente a lista de categorias").
 
 ## 1. Fase Empresa 5 — Autoridade de pessoas, aging, Contas, recorte por setor, Análises — FECHADA em 25/08
 
@@ -1126,6 +1299,87 @@ polimento visual da aba Cargo (Task 9).
     via endpoint compatível com OpenAI, com `GEMINI_API_KEY`. Documentação que
     mente sobre o provedor faz quem for mexer procurar a chave errada. Correção
     de uma linha, agendada para a Fase C da reestruturação.
+
+## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
+
+Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão
+final: `.superpowers/sdd/2026-08-27-hierarquia-a1-a-grade/progress.md`.
+
+### 🔴 A dívida grande: `--text-muted` do `.tema-empresa` reprova AA
+
+**3,18:1 no claro, 4,03:1 no escuro**, contra 4,5:1 exigidos — medido duas vezes,
+por dois agentes independentes, sobre a superfície de cartão real. Pinta texto
+secundário no **Volt Empresa inteiro**: Painel, DRE, Pendências, Lançamentos,
+Recepção, Hierarquia. Ver PARTE 2 para a tabela completa e para por que os
+números anteriores estavam errados (vinham do tema Pessoal).
+
+Encaminhamento certo: **escurecer o token até 4,5:1**, como o Pessoal já fez duas
+vezes, e varrer as telas medindo com `corDoTextoPintadoDe` (que agora existe,
+justamente porque a `corDoTextoDe` ignorava `opacity` e teria aprovado o
+defeito). Não é conserto pontual: é decisão de design system que repinta todas as
+telas de uma vez, e por isso não entrou na onda de conserto do A1.
+
+**Consequência enquanto não for feito:** a grade da Hierarquia usa
+`text-text-secondary` onde o resto do Empresa usa `text-text-muted`.
+Inconsistência **deliberada e reversível** — a grade está certa, o resto é que
+está abaixo de AA.
+
+### Parked com ruling na re-revisão — todos Minor, nenhum bloqueia
+
+- **`GradeHierarquia.tsx:155-156` — nome acessível verboso do cabeçalho de
+  linha.** Conserto de um atributo existe e não toca teste nenhum; virou item de
+  decisão do dono em PARTE 3, não dívida silenciosa. Custo enquanto isso: leitor
+  de tela repete "Grau 3 + todas as placas da faixa" a cada célula. Verboso, não
+  incorreto — e melhor que o anúncio duplicado que existia antes.
+- **`CartaoDePessoa.tsx:62-68` — as iniciais do avatar do desligado caem de
+  ≈1,80:1 para ≈1,59:1.** Não é falha de WCAG: é `aria-hidden`, decorativo e
+  redundante com o nome ao lado. Contradiz levemente o docblock novo, que diz que
+  "todo texto desta tela está medido" — deveria dizer "todo texto informativo".
+- **`grade-hierarquia.spec.ts:387` — `TEXTOS_DA_GRADE` promete "todo texto que a
+  grade desenha"** e deixa de fora o numeral do grau e as iniciais. Não esconde
+  reprovação nenhuma (o numeral é `text-text-primary` sobre o canvas, ≈17:1).
+- **`grade-hierarquia.spec.ts:398,406` — dois seletores acoplados à classe sob
+  teste** (`span.text-text-secondary`). Uma reversão para `text-text-muted`
+  reprovaria por "o teste perdeu o alvo", não por contraste. **Falha FECHADO,
+  então protege** — o defeito é só a mensagem ser enganosa.
+- **`GradeHierarquia.tsx:47` — a armadilha do `cn()` aparecendo viva.** Combina
+  `text-text-muted` (de `escala.numeral`) com `text-text-primary` (da base do
+  `<span>`): com `cn()` sendo `join(' ')` puro, quem vence é a ordem no CSS
+  gerado, não a string. Linha não tocada pela onda, e o glifo é o `—` decorativo
+  (`aria-hidden`), então sem efeito de acessibilidade — mas a cor do travessão é
+  indeterminada pela leitura do código. Ver 5.3.
+
+### Diferidas das tarefas, triadas como dívida pela revisão final
+
+- `HierarquiaPage.tsx` segue crescendo (~293 linhas só no componente de rota), e o
+  `useMemo` da matriz tem ~50 linhas dentro dele. Um `useMatrizDaHierarquia`
+  deixaria a página só com o alternador e o branch de render. **Trabalho do A2**,
+  que vai desmontar a página de qualquer forma.
+- `useMembros`/`useSetores` passam a disparar na aba Cargos, onde antes não
+  disparavam — uma RPC a mais em estado de onde a grade pode nunca ser aberta. A
+  rede a mais é dívida aceita; o comentário que a descrevia errado **já foi
+  corrigido** na onda.
+- `apagarSetor`: cinco round-trips sequenciais antes do delete, independentes
+  (caberia `Promise.all`); e `.eq('setor_id')` sozinho não alinha com
+  `idx_transacoes_espaco_setor`/`idx_categorias_espaco_setor`, cuja coluna líder é
+  `espaco_id`. Código morto sem chamador — otimização do A2, quando houver botão e
+  latência percebida.
+- `EntradaDeSetor.nome` é obrigatório, então editar só a cor reenvia o nome — um
+  nome velho em formulário sobrescreveria um rename concorrente. **O painel de
+  setor do A2 é o primeiro a esbarrar nisso.**
+- `'Sem nome ainda'` duplicado como literal — `PessoasPage.tsx:20` já define
+  `SEM_NOME` com docblock explicando por que nome nulo não é raro.
+- `coluna.setorId as UUID` em `GradeHierarquia.tsx:80` — o cast só existe porque o
+  TS perde a narrowing dentro do closure; içar a const resolve.
+- Mensagem "Você não tem autoridade para apagar este setor." também aparece quando
+  o setor já foi apagado por outra pessoa (zero linhas por motivo benigno). Mesma
+  redação de `apagarCargo` — consertar só aqui criaria divergência entre irmãs.
+- `corDoSetor` deriva do **id**; o spec A5 diz "derivado do nome". O desvio está
+  **certo** (derivar do nome faria a cor mudar num rename, o oposto da
+  estabilidade que o A1 existe para garantir) — o spec é que ficou desatualizado.
+- O comentário do teste do literal de `corDoSetor` explica por que ele existe
+  (derrotar aleatório-memoizado) mas não avisa que uma mudança **legítima** no
+  hash ou na ordem da paleta também o quebra.
 
 ## Recategorizadas — a virada de frame muda a natureza
 
