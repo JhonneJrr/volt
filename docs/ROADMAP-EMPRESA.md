@@ -680,6 +680,23 @@ Ela foi deste trabalho, destes 27 commits. O protocolo de ausência do dono
 fora** — merge e push seguem exigindo palavra explícita dele, uma por vez. O que
 for construído na ausência dele fica commitado e esperando.
 
+### ⚠️ O que está em produção e ainda não faz nada — decisão do dono em 28/08: DEIXAR
+
+A grade renderiza **~15 `<button>` reais** (coluna de setor, placa de cargo,
+cartão de pessoa) e `HierarquiaPage.tsx:337-339` passa os três handlers como
+`() => {}`. Em produção agora: hover, foco e cursor de clique funcionam, e
+**clicar não faz nada**. Para leitor de tela é pior — anuncia "botão", a pessoa
+aciona, e nada acontece.
+
+Foi autorizado pelo plano (nascer botão faz o A2 só ligar os handlers, sem
+remexer na marcação) e registrado como risco pela revisão. O dono, perguntado
+diretamente depois de publicado, escolheu **deixar como está**: a janela é de
+uma fase só, a rota já exige dono ou `gerir_pessoas`, e qualquer mitigação agora
+é trabalho que o A2 desfaz.
+
+**Isso torna "ligar os três handlers" a primeira coisa do A2**, não uma tarefa
+qualquer no meio dele.
+
 ### A ordem que o dono deixou, ao se ausentar em 28/08
 
 Palavras dele: *"primeiro 1 e depois segue a normal normal que ja iriamos
