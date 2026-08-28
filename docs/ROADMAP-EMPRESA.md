@@ -1349,6 +1349,29 @@ está abaixo de AA.
   (`aria-hidden`), então sem efeito de acessibilidade — mas a cor do travessão é
   indeterminada pela leitura do código. Ver 5.3.
 
+### Descoberta no fecho, fora da campanha: `mare.spec.ts` é sensível a carga
+
+`app/tests/visual/mare.spec.ts:279-303` ("uma tela sem número-síntese fica em
+calmaria"). Ele rola a página, espera com **`page.waitForTimeout(400)` fixo** e
+exige `opacidade > 0` de uma animação por scroll. Numa rodada de `npm test`
+(os três projetos juntos, CPU disputada) a animação não chegou a tempo e a
+asserção leu 0 — **1 falha em 1164 testes**. Isolado, passou **3/3**.
+
+Teste pré-existente do `master`, do app **Pessoal** — não é da campanha e não foi
+tocado por ela. Não consertado aqui de propósito: seria mudança não revisada
+pegando carona numa autorização de merge dada para outra coisa.
+
+**Conserto certo:** trocar o tempo fixo por espera por condição (`expect.poll`
+na opacidade). Enquanto não for feito, a nota do `CLAUDE.md` foi corrigida para
+nomear a assinatura — antes ela só descrevia "dezenas de falhas em
+`visual-empresa`", e induziria a tratar uma falha isolada como regressão real.
+
+**Duas correções de método que saíram junto** (ambas no `CLAUDE.md`): rodar
+`npm test` inteiro **já é** contenção suficiente para o falso positivo (ele roda
+os três projetos juntos — para veredito confiável, rode projeto por projeto); e
+`npm test | tail` **sai com código 0 mesmo com teste vermelho**, porque o código
+é o do `tail`.
+
 ### Diferidas das tarefas, triadas como dívida pela revisão final
 
 - `HierarquiaPage.tsx` segue crescendo (~293 linhas só no componente de rota), e o

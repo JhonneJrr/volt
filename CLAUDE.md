@@ -134,6 +134,17 @@ Rodar de dentro de `app/`:
   independentes no mesmo dia fazem disso fato do ambiente — se a suíte de
   empresa acusar dezenas de falhas de uma vez, **re-rode sozinha antes de
   investigar qualquer coisa**.
+  ⚠️ **Duas correções medidas em 28/08.** (1) **O próprio `npm test` basta para
+  disparar isso** — ele roda os três projetos juntos, e isso já é contenção;
+  para veredito confiável rode **projeto por projeto**. (2) **A assinatura não é
+  só "dezenas de falhas".** Uma rodada de `npm test` deu **UMA** falha, em
+  `visual/mare.spec.ts`, num `expect(opacidade).toBeGreaterThan(0)` após
+  `waitForTimeout(400)` fixo — sob CPU disputada a animação não chega a tempo.
+  Passou 3/3 isolada. **Toda falha que dependa de tempo fixo é suspeita antes de
+  ser regressão; re-rode isolada primeiro.**
+- **`| tail` mascara o exit code do Playwright.** `npm test 2>&1 | tail -40`
+  sai com **0 mesmo com teste vermelho** — o código é o do `tail`. Leia a linha
+  `N failed` da saída; não confie no status.
 
 ## Comandos deste projeto
 
