@@ -65,7 +65,11 @@ test('clicar na coluna do setor abre o painel com o nome do setor', async ({ pag
 
   const painel = page.getByRole('dialog', { name: 'Setor' });
   await expect(painel).toBeVisible();
-  await expect(painel.getByText('Comercial')).toBeVisible();
+  // `.first()` -- desde a Tarefa 3 (o painel real, `PainelDeSetor.tsx`)
+  // "Comercial" aparece mais de uma vez dentro do painel (o nome exibido E
+  // o gatilho "Nova categoria em Comercial"); esta asserção só quer saber
+  // que o nome do setor chegou ao painel, não onde.
+  await expect(painel.getByText('Comercial').first()).toBeVisible();
 });
 
 test('clicar na placa do cargo abre o painel com o nome do cargo', async ({ page }) => {
@@ -111,10 +115,15 @@ test('o botao de fechar tem rotulo em TEXTO, nao so icone (spec A3)', async ({ p
 
 test('o painel abre com o foco preso dentro dele -- Tab nao escapa para a grade', async ({ page }) => {
   await abrirGrade(page);
-  await page.getByRole('button', { name: /Setor Comercial/ }).click();
+  // Cargo, não Setor: desde a Tarefa 3 o painel de Setor tem conteúdo REAL
+  // (`PainelDeSetor.tsx`, vários alvos focáveis) -- o painel de Cargo segue
+  // no mínimo desta tarefa (só "Fechar"), então continua provando o TRAP
+  // genérico de `PainelHierarquia` sem depender de quantos focáveis o
+  // conteúdo de um tipo específico tem.
+  await page.getByRole('button', { name: /Cargo Gerente,/ }).click();
 
   const botaoFechar = page.getByRole('dialog').getByRole('button', { name: 'Fechar' });
-  // O conteúdo mínimo desta tarefa (só texto) não tem outro alvo focável --
+  // O conteúdo mínimo de Cargo (só texto) não tem outro alvo focável --
   // "Fechar" é o único. Sem o `trap`, `Tab` a partir dele iria para o
   // próximo focável do DOM (um botão da grade, atrás do véu). Com o `trap`,
   // ele volta para si mesmo.

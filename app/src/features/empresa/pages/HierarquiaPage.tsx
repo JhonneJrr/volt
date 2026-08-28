@@ -1,14 +1,16 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check, Plus } from 'lucide-react';
 import { Badge, Button, GlassCard, cn } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { gastoPorSetor } from '../../../lib/agregacao';
 import {
   useApagarCargo,
   useCargos,
   useCriarCargo,
   useCriarSetor,
   useSetores,
+  useTransacoes,
   useVinculos,
 } from '../../../lib/hooks';
 import {
@@ -31,9 +33,11 @@ import { EstadoCarregando, EstadoErro, EstadoVazio } from '../components/Estados
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
+import { PainelDeSetor } from '../hierarquia/PainelDeSetor';
 import { PainelHierarquia, type SelecaoDoPainel } from '../hierarquia/PainelHierarquia';
 import { cargosVisiveis, setoresVisiveis } from '../hierarquia/recortePorQuemOlha';
 import { useMatrizDaHierarquia } from '../hierarquia/useMatrizDaHierarquia';
+import { useMesAtivo } from '../mesAtivoContexto';
 import { PessoasPage } from './PessoasPage';
 
 /**
@@ -175,6 +179,26 @@ export function HierarquiaPage() {
   // render abaixo.
   const { matriz, carregando: carregandoGrade, erro: erroGrade } = useMatrizDaHierarquia(espacoId);
 
+  // O gasto do período (B2, Tarefa 3 do plano A2) -- UMA busca de transações
+  // do mês ativo, cujo resultado alimenta os DOIS lugares que precisam dele
+  // (o cabeçalho da coluna em `GradeHierarquia` e o painel de Setor): nunca
+  // dois números que podem divergir. `gastoPorSetor` (`lib/agregacao.ts`) é
+  // a MESMA função pura que `GastoPorSetor.tsx` (Painel-hub) já usa -- soma
+  // em centavos por dentro, devolve reais na saída (`total`).
+  //
+  // Dívida aceita da mesma família da que já vale para `useVinculos`/
+  // `useCargos` acima (ver o docblock de `useMatrizDaHierarquia`): esta
+  // busca dispara mesmo fora da `visao === 'grade'` -- as Regras dos Hooks
+  // não deixam condicionar por `visao`, e o custo é o mesmo tipo de dívida
+  // já registrada no ledger da campanha.
+  const { dataInicio, dataFim, rotulo: mesRotulo } = useMesAtivo().periodo;
+  const transacoesDoPeriodo = useTransacoes({ dataInicio, dataFim });
+  const gastoPorSetorId = useMemo(() => {
+    if (transacoesDoPeriodo.isPending || transacoesDoPeriodo.isError) return null;
+    const linhas = gastoPorSetor(transacoesDoPeriodo.data ?? []);
+    return new Map(linhas.map((l) => [l.setorId, l.total]));
+  }, [transacoesDoPeriodo.data, transacoesDoPeriodo.isPending, transacoesDoPeriodo.isError]);
+
   // A região única do painel (spec A4): qual borda da grade foi clicada por
   // último. `null` = painel fechado. As três `aoAbrir*` abaixo, passadas para
   // `GradeHierarquia`, SUBSTITUEM os `() => {}` que só não quebravam nada —
@@ -231,6 +255,7 @@ export function HierarquiaPage() {
               aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
               aoAbrirCargo={(cargoId) => setSelecao({ tipo: 'cargo', id: cargoId })}
               aoAbrirPessoa={(usuarioId) => setSelecao({ tipo: 'pessoa', id: usuarioId })}
+              gastoPorSetorId={gastoPorSetorId}
             />
           )}
         </div>
@@ -297,16 +322,31 @@ export function HierarquiaPage() {
       )}
 
       {/* A região única do painel (spec A4) — sempre no mesmo lugar,
-          independente de `visao`/`aba`. Conteúdo mínimo nesta tarefa (o nome
-          do que foi clicado); o conteúdo real de cada tipo é das Tarefas
-          3-5. */}
+          independente de `visao`/`aba`. `tipo === 'setor'` já tem o
+          conteúdo REAL (Tarefa 3); cargo/pessoa seguem no mínimo até as
+          Tarefas 4-5. */}
       <PainelHierarquia selecao={selecao} aoFechar={() => setSelecao(null)}>
-        <p className="text-base font-semibold text-text-primary">
-          {nomeDaSelecao(matriz, selecao) ?? 'Não encontrado'}
-        </p>
-        <p className="text-sm text-text-secondary">
-          O conteúdo completo deste painel chega nas próximas tarefas do plano A2.
-        </p>
+        {selecao?.tipo === 'setor' && espacoId !== null ? (
+          <PainelDeSetor
+            espacoId={espacoId}
+            setorId={selecao.id}
+            aoFechar={() => setSelecao(null)}
+            souDono={souDono}
+            meuSetorId={meuVinculo?.setor_id ?? null}
+            meuEscopo={meuCargo?.escopo ?? null}
+            gasto={gastoPorSetorId === null ? null : (gastoPorSetorId.get(selecao.id) ?? 0)}
+            mesRotulo={mesRotulo}
+          />
+        ) : (
+          <>
+            <p className="text-base font-semibold text-text-primary">
+              {nomeDaSelecao(matriz, selecao) ?? 'Não encontrado'}
+            </p>
+            <p className="text-sm text-text-secondary">
+              O conteúdo completo deste painel chega nas próximas tarefas do plano A2.
+            </p>
+          </>
+        )}
       </PainelHierarquia>
     </div>
   );

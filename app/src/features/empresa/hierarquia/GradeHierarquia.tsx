@@ -12,6 +12,7 @@
  * o piso de 44px; a placa, menor, vive dentro dele.
  */
 import { cn } from '../../../components/ui/utils';
+import { formatBRLSemCentavos } from '../../../lib/format';
 import { CartaoDePessoa } from './CartaoDePessoa';
 import { corDoSetor } from './corDoSetor';
 import type { FaixaDeGrau, MatrizDaHierarquia } from './montarMatriz';
@@ -74,11 +75,21 @@ export function GradeHierarquia({
   aoAbrirSetor,
   aoAbrirCargo,
   aoAbrirPessoa,
+  gastoPorSetorId,
 }: {
   matriz: MatrizDaHierarquia;
   aoAbrirSetor: (setorId: UUID) => void;
   aoAbrirCargo: (cargoId: UUID) => void;
   aoAbrirPessoa: (usuarioId: UUID) => void;
+  /**
+   * Gasto do período (reais, só SAÍDAS) por `setorId` -- `null` = a coluna
+   * "Sem setor" também usa a chave `null` (mesmo balde de `gastoPorSetor`,
+   * `lib/agregacao.ts`). O Map inteiro é `null` enquanto a query de
+   * transações do período ainda está em voo (Tarefa 3, B2): omitir o gasto
+   * até ele ser dado real, não afirmar "R$ 0,00" que pode não ser verdade --
+   * mesma disciplina que `useMatrizDaHierarquia` já segue para "0 pessoas".
+   */
+  gastoPorSetorId: ReadonlyMap<UUID | null, number> | null;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -107,12 +118,23 @@ export function GradeHierarquia({
                     <span className="text-[10.5px] text-text-muted">
                       {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
                     </span>
+                    {/* Gasto do período (B2, Tarefa 3) -- só depois de resolvido
+                        (ver o comentário do prop `gastoPorSetorId` acima). */}
+                    {gastoPorSetorId !== null && (
+                      <span className="text-[10.5px] text-text-muted">
+                        {formatBRLSemCentavos(gastoPorSetorId.get(coluna.setorId) ?? 0)}
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => aoAbrirSetor(coluna.setorId as UUID)}
-                    aria-label={`Setor ${coluna.nome}, ${coluna.quantidade} pessoas`}
+                    aria-label={`Setor ${coluna.nome}, ${coluna.quantidade} pessoas${
+                      gastoPorSetorId !== null
+                        ? `, gasto de ${formatBRLSemCentavos(gastoPorSetorId.get(coluna.setorId) ?? 0)} no período`
+                        : ''
+                    }`}
                     className={cn(
                       'relative flex min-h-11 w-full flex-col justify-center overflow-hidden',
                       'rounded-glass-sm border border-border-glass bg-surface py-2 pr-3 pl-4',
@@ -132,6 +154,18 @@ export function GradeHierarquia({
                     <span className="text-[10.5px] text-text-muted">
                       {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
                     </span>
+                    {/* Gasto do período (B2, Tarefa 3) -- terceiro `<span>`
+                        DEPOIS da contagem, de propósito: o teste de
+                        contraste já existente (`grade-hierarquia.spec.ts`,
+                        seletor "`.truncate + span`") mira o irmão IMEDIATO
+                        do nome -- inserir o gasto ali quebraria aquele
+                        alvo. Como sufixo, o seletor antigo continua achando
+                        a contagem, intocado. */}
+                    {gastoPorSetorId !== null && (
+                      <span className="text-[10.5px] text-text-muted">
+                        {formatBRLSemCentavos(gastoPorSetorId.get(coluna.setorId) ?? 0)}
+                      </span>
+                    )}
                   </button>
                 )}
               </th>

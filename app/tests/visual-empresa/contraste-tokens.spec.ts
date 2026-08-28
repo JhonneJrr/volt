@@ -76,6 +76,8 @@
  */
 import { expect, test } from 'playwright/test';
 import { corDeFundoDe, corDoTextoPintadoDe, razaoDeContraste } from '../visual/helpers/contraste';
+import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 const PISO = 4.5;
@@ -475,5 +477,147 @@ for (const tema of ['claro', 'escuro'] as const) {
     );
 
     test.info().annotations.push({ type: `contraste-pendencias-${tema}`, description: medidos.join(' | ') });
+  });
+}
+
+// ── Painel de Setor (Hierarquia) -- cobre a dívida da Tarefa 2 E o texto ────
+// novo da Tarefa 3 (plano A2 "Hierarquia: painéis e abas somem") ───────────
+//
+// A Tarefa 2 abriu a região única do painel (`PainelHierarquia.tsx`) sem
+// medir a MOLDURA dela aqui -- a revisão mediu o risco como baixo
+// (`bg-surface-strong` é opaco nos dois temas, o texto usa tokens centrais)
+// mas não fez a medição formal. Esta tarefa acrescenta conteúdo real ao
+// painel de qualquer forma, então a moldura entra JUNTO com o conteúdo novo:
+// título "Setor", botão "Fechar" (a dívida), o rótulo/valor do bloco de
+// gasto (`PainelDeSetor.tsx`) e o gasto no cabeçalho da coluna da grade
+// (`GradeHierarquia.tsx`) -- este último reusa o MESMO token (`text-text-
+// muted`) que `grade-hierarquia.spec.ts` já mede sobre a MESMA superfície
+// (`bg-surface` do botão de coluna) para a linha de contagem vizinha, então
+// a medição aqui é redundante por design (mesmo par, nunca medido NESTE
+// arquivo) -- incluída porque o brief pede "todo texto novo" nesta suíte
+// especificamente, não só em `grade-hierarquia.spec.ts`.
+//
+// Sessão real (`injetarSessaoFake`) em vez do `/__preview/empresa*` que o
+// resto deste arquivo usa: a rota da Hierarquia é fechada por
+// `RotaHierarquia` (dono OU `gerir_pessoas`) e as rotas `/__preview/*` caem
+// em 401 + estado vazio (CLAUDE.md) -- mesmo padrão de
+// `painel-hierarquia.spec.ts`/`painel-setor.spec.ts`.
+
+const EMPRESA_ID_PS = 'empresa-contraste-painel-setor';
+const DONO_ID_PS = 'dono-contraste-painel-setor';
+const SETOR_COMERCIAL_PS = { id: 'setor-comercial-ct', nome: 'Comercial', cor: null, icone: null };
+const BRUNO_ID_PS = 'bruno-contraste-painel-setor';
+
+async function abrirPainelDeSetorParaMedicao(page: import('playwright/test').Page, tema: 'claro' | 'escuro') {
+  await definirTema(page, tema);
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await injetarSessaoFake(page, DONO_ID_PS);
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID_PS, nome: 'Empresa Contraste Painel Setor', pessoal: false }]);
+  await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID_PS]) }),
+  );
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL_PS]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: DONO_ID_PS, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: BRUNO_ID_PS, papel: 'membro', cargo_id: null, setor_id: SETOR_COMERCIAL_PS.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: DONO_ID_PS, nome: 'Dono Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: BRUNO_ID_PS, nome: 'Bruno', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/empresa/pessoas');
+  await page.getByRole('button', { name: 'Grade' }).click();
+  await page.getByRole('button', { name: /Setor Comercial/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Setor' })).toBeVisible();
+}
+
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`Painel de Setor: contraste AA da moldura (dívida da Tarefa 2) e do conteúdo novo (tema ${tema})`, async ({
+    page,
+  }) => {
+    await abrirPainelDeSetorParaMedicao(page, tema);
+
+    const medidos: string[] = [];
+
+    // ── A dívida da Tarefa 2: a MOLDURA do painel, nunca medida antes ──────
+    await medir(
+      page,
+      tema,
+      medidos,
+      'título do painel "Setor" (text-primary sobre bg-surface-strong)',
+      '#painel-hierarquia-titulo',
+    );
+    await medir(
+      page,
+      tema,
+      medidos,
+      'botão "Fechar" do painel (text-secondary sobre bg-surface-strong)',
+      '[role="dialog"] button:has-text("Fechar")',
+    );
+
+    // ── O conteúdo novo desta tarefa (PainelDeSetor.tsx) ───────────────────
+    await medir(
+      page,
+      tema,
+      medidos,
+      'rótulo "Gasto em ..." (text-muted uppercase sobre bg-surface)',
+      'p:has-text("Gasto em")',
+    );
+    await medir(
+      page,
+      tema,
+      medidos,
+      'valor do gasto (text-primary sobre bg-surface)',
+      '[data-testid="painel-setor-gasto"]',
+    );
+
+    test.info().annotations.push({ type: `contraste-painel-setor-${tema}`, description: medidos.join(' | ') });
+  });
+}
+
+// ── O gasto novo no cabeçalho da coluna (GradeHierarquia.tsx, B2) ──────────
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`Grade: contraste AA do gasto novo no cabeçalho da coluna (tema ${tema})`, async ({ page }) => {
+    await definirTema(page, tema);
+    await page.route('**/rest/v1/**', (rota) =>
+      rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+    await injetarSessaoFake(page, DONO_ID_PS);
+    await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+    await interceptarRest(page, 'espacos', [
+      { id: EMPRESA_ID_PS, nome: 'Empresa Contraste Painel Setor', pessoal: false },
+    ]);
+    await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
+      rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID_PS]) }),
+    );
+    await interceptarRest(page, 'setores', [SETOR_COMERCIAL_PS]);
+    await interceptarRest(page, 'espaco_membros', [
+      { usuario_id: DONO_ID_PS, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    ]);
+    await interceptarRest(page, 'rpc/membros_do_espaco', [
+      { usuario_id: DONO_ID_PS, nome: 'Dono Teste', avatar_url: null, papel: 'dono' },
+    ]);
+
+    await page.goto('/empresa/pessoas');
+    await page.getByRole('button', { name: 'Grade' }).click();
+    await expect(page.getByRole('button', { name: /Setor Comercial/ })).toBeVisible();
+
+    const medidos: string[] = [];
+    // Mesmo token (`text-text-muted`) que a contagem de pessoas vizinha, já
+    // medido em `grade-hierarquia.spec.ts` sobre a MESMA superfície
+    // (`bg-surface` do botão de coluna) -- ver o comentário acima da seção.
+    await medir(
+      page,
+      tema,
+      medidos,
+      'gasto no cabeçalho da coluna (text-muted sobre bg-surface)',
+      '[data-hierarquia] thead button > span.truncate + span + span',
+    );
+
+    test.info().annotations.push({ type: `contraste-grade-gasto-${tema}`, description: medidos.join(' | ') });
   });
 }
