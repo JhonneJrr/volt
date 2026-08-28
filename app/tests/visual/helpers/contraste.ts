@@ -84,6 +84,65 @@ export async function corDeFundoDe(page: Page, seletor: string): Promise<Rgb> {
   return cor;
 }
 
+/**
+ * Cor REAL com que o texto de um elemento é PINTADO na tela — a cor declarada
+ * já composta com toda a `opacity` que houver no caminho até a raiz.
+ *
+ * `corDoTextoDe` (abaixo) devolve `getComputedStyle().color`, que ignora
+ * `opacity`: um `opacity-60` num rótulo faz o glifo ser pintado a 60% sobre o
+ * fundo, e a API continua devolvendo a cor cheia. Medir contraste com ela num
+ * elemento esmaecido dá um número OTIMISTA que não existe em pixel nenhum — foi
+ * exatamente o buraco do achado Important 2 da revisão final da Hierarquia A1
+ * (`opacity-60` na contagem da placa de cargo, `opacity-55` no cartão da pessoa
+ * desligada).
+ *
+ * O truque: pinta a caixa do próprio elemento com a cor do texto dele
+ * (`background-color: <color>`, `color: transparent`) e lê o pixel do centro.
+ * O bloco sólido atravessa a MESMA pilha de camadas que o glifo atravessaria —
+ * inclusive a `opacity` de qualquer ancestral, que é aplicada ao grupo inteiro
+ * — então o pixel lido é a cor efetiva do texto, sem antialiasing de glifo
+ * para poluir a amostra. Depois restaura.
+ *
+ * Par com `corDeFundoDe`: as duas amostram o MESMO ponto, uma com o glifo
+ * apagado e outra com ele espalhado por toda a caixa.
+ */
+export async function corDoTextoPintadoDe(page: Page, seletor: string): Promise<Rgb> {
+  const alvo = page.locator(seletor).first();
+  await alvo.scrollIntoViewIfNeeded();
+  const caixa = await alvo.boundingBox();
+  if (caixa === null) throw new Error(`elemento sem caixa visível: ${seletor}`);
+  const janela = page.viewportSize();
+  const px = Math.round(caixa.x + caixa.width / 2);
+  const py = Math.round(caixa.y + caixa.height / 2);
+  if (janela !== null && (px < 0 || py < 0 || px >= janela.width || py >= janela.height)) {
+    throw new Error(`ponto de amostra fora da viewport para ${seletor}: (${px}, ${py})`);
+  }
+  await alvo.evaluate((el) => {
+    const node = el as HTMLElement;
+    node.dataset.corAnterior = node.style.color;
+    node.dataset.sombraAnterior = node.style.textShadow;
+    node.dataset.fundoAnterior = node.style.backgroundColor;
+    node.dataset.imagemAnterior = node.style.backgroundImage;
+    node.style.backgroundColor = getComputedStyle(node).color;
+    node.style.backgroundImage = 'none';
+    node.style.color = 'transparent';
+    node.style.textShadow = 'none';
+  });
+  const cor = await corNoPonto(page, px, py);
+  await alvo.evaluate((el) => {
+    const node = el as HTMLElement;
+    node.style.color = node.dataset.corAnterior ?? '';
+    node.style.textShadow = node.dataset.sombraAnterior ?? '';
+    node.style.backgroundColor = node.dataset.fundoAnterior ?? '';
+    node.style.backgroundImage = node.dataset.imagemAnterior ?? '';
+    delete node.dataset.corAnterior;
+    delete node.dataset.sombraAnterior;
+    delete node.dataset.fundoAnterior;
+    delete node.dataset.imagemAnterior;
+  });
+  return cor;
+}
+
 function deTexto(valor: string): Rgb {
   const limpo = valor.trim();
   if (limpo.startsWith('#')) {

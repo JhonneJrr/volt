@@ -17,6 +17,29 @@ import { corDoSetor } from './corDoSetor';
 import type { FaixaDeGrau, MatrizDaHierarquia } from './montarMatriz';
 import type { UUID } from '../../../types';
 
+/**
+ * ── CONTRASTE: NENHUM TEXTO DAQUI USA `opacity` NEM `text-text-muted` ───────
+ * O spec A6 ("AA conferido por medição, nunca por estimativa") não abre
+ * exceção, e `grade-hierarquia.spec.ts` agora MEDE o pixel realmente pintado
+ * de todo texto desta tela, nos dois temas. Duas consequências, ambas medidas
+ * (achado Important 2 da revisão final):
+ *
+ * 1. Esmaecer texto com `opacity` está proibido aqui — a contagem da placa
+ *    usava `opacity-60` e media 2,60:1 no claro. A separação visual vem de
+ *    TAMANHO, PESO e TOKEN DE COR, nunca de apagar o glifo.
+ * 2. `text-text-muted` também fica fora, e a razão NÃO é de gosto: sob
+ *    `.tema-empresa` (`index.css`) o token vale `#918dab` no claro e `#7d7996`
+ *    no escuro, o que dá 3,18:1 e 4,03:1 sobre a superfície branca/escura —
+ *    reprovado nos DOIS temas. É defeito do TOKEN, herdado da paleta v4 e
+ *    válido para o Volt Empresa inteiro, não desta grade; consertá-lo é
+ *    decisão de design system e está reportado como achado NOVO. Enquanto ele
+ *    não vier, o rótulo secundário desta tela é `text-text-secondary`
+ *    (5,14:1 no claro, 8,12:1 no escuro — medidos).
+ *
+ * A única exceção é o travessão da faixa "sem cargo" em `escalaDaFaixa`:
+ * `aria-hidden`, decorativo, sem informação nenhuma.
+ */
+
 /** Escala por rank denso — nunca pelo número cru do grau. */
 function escalaDaFaixa(faixa: FaixaDeGrau): { numeral: string; placa: string; barra: string } {
   if (faixa.nivel === null) {
@@ -59,7 +82,7 @@ export function GradeHierarquia({
         <thead>
           <tr>
             <th scope="col" className="w-52 pr-3 pb-3 text-left align-bottom">
-              <span className="text-[10px] font-bold tracking-[0.11em] text-text-muted uppercase">
+              <span className="text-[10px] font-bold tracking-[0.11em] text-text-secondary uppercase">
                 Grau · Setor
               </span>
             </th>
@@ -67,10 +90,14 @@ export function GradeHierarquia({
               <th key={coluna.setorId ?? 'sem-setor'} scope="col" className="px-1 pb-3 align-bottom">
                 {coluna.setorId === null ? (
                   <div className="rounded-glass-sm border border-dashed border-border-glass-strong px-3 py-2 text-left">
+                    {/* A coluna "Sem setor" continua sendo a mais discreta das
+                        colunas — o que a distingue é a borda tracejada e o
+                        `text-text-secondary` no nome, não um cinza mais fraco
+                        na contagem (ver o bloco sobre contraste no topo). */}
                     <span className="block text-[13px] font-semibold text-text-secondary">
                       {coluna.nome}
                     </span>
-                    <span className="text-[10.5px] text-text-muted">
+                    <span className="text-[10.5px] text-text-secondary">
                       {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
                     </span>
                   </div>
@@ -95,7 +122,7 @@ export function GradeHierarquia({
                     <span className="block truncate text-[13px] font-semibold text-text-primary">
                       {coluna.nome}
                     </span>
-                    <span className="text-[10.5px] text-text-muted">
+                    <span className="text-[10.5px] text-text-secondary">
                       {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
                     </span>
                   </button>
@@ -110,7 +137,23 @@ export function GradeHierarquia({
             const rotuloFaixa = faixa.nivel === null ? 'Sem cargo definido' : `Grau ${faixa.nivel}`;
             return (
               <tr key={faixa.nivel ?? 'sem-cargo'}>
-                <th scope="row" aria-label={rotuloFaixa} className="py-1.5 pr-3 text-left align-top">
+                {/* SEM `aria-label` aqui (achado Minor 8 da revisão final): com
+                    ele, o nome acessível do cabeçalho de linha era "Grau 3" E o
+                    `sr-only` abaixo repetia o MESMO texto no conteúdo — o
+                    leitor de tela anunciava duas vezes ao percorrer a linha.
+                    Dos dois, quem sai é o `aria-label`: o `sr-only` é o único
+                    texto de VERDADE no DOM (a barra e o numeral são
+                    `aria-hidden`, e "3" sozinho não diz "Grau 3"), então
+                    apagá-lo tiraria o rótulo da linha da árvore inteira — e
+                    `grade-hierarquia.spec.ts` o lê por `getByText`.
+
+                    Ele é filho DIRETO do `<th>` por causa do oxlint: aninhado
+                    dentro do `<div>` (profundidade 3), `jsx-a11y(control-has-
+                    associated-label)` não o enxergava e acusava o cabeçalho
+                    como controle sem rótulo. `sr-only` é `position: absolute`,
+                    então sair do flex não muda um pixel. */}
+                <th scope="row" className="py-1.5 pr-3 text-left align-top">
+                  <span className="sr-only">{rotuloFaixa}</span>
                   <div className="flex items-start gap-2.5 pt-1">
                     <span
                       aria-hidden
@@ -126,7 +169,6 @@ export function GradeHierarquia({
                       {faixa.nivel ?? '—'}
                     </span>
                     <span className="min-w-0">
-                      <span className="sr-only">{rotuloFaixa}</span>
                       {faixa.cargos.map((cargo) => (
                         <button
                           key={cargo.id}
@@ -150,7 +192,12 @@ export function GradeHierarquia({
                             )}
                           >
                             {cargo.nome}
-                            <span className="font-numero text-[10px] font-semibold opacity-60">
+                            {/* O headcount é conteúdo de primeira classe (spec
+                                B3), não decoração: ele fica secundário pelo
+                                tamanho, pelo `font-numero` e pelo token
+                                neutro ao lado do violeta do nome — nunca por
+                                `opacity`, que o media em 2,60:1. */}
+                            <span className="font-numero text-[10px] font-semibold text-text-secondary">
                               {faixa.quantidadePorCargo.get(cargo.id) ?? 0}
                             </span>
                           </span>
