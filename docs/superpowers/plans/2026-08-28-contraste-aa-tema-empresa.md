@@ -86,7 +86,7 @@ medido o `.tema-empresa`.
 |---|---|---|---|---|---|---|
 | `--text-muted` | claro | `#918dab` | `--bg-base` `#f1eefb` | 2,78:1 | `#605d71` | 5,56:1 |
 | `--text-muted` | claro | — | crachá da grade (`accent-soft` sobre `bg-base` = `#dfdbf9`) | — | `#605d71` | **4,73:1** ← o piso mais duro do app |
-| `--text-muted` | escuro | `#7d7996` | `--glass-bg-hover` `#262338` | 3,13:1 | `#9691b4` | 5,08:1 |
+| `--text-muted` | escuro | `#7d7996` | `--glass-bg-hover` `#262338` | 3,66:1 | `#9691b4` | 5,08:1 |
 | `--positive` | claro | `#0e8a55` | crachá `positive-soft`/`glass-bg` | 3,82:1 | `#0c7447` | 4,77:1 |
 | `--alerta` | claro | `#e79a1f` | crachá `alerta-soft`/`glass-bg` | **2,08:1** | `#8b5c13` | 5,18:1 |
 
