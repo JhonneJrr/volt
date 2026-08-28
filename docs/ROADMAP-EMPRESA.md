@@ -161,13 +161,22 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
-## Contraste AA do tema Empresa — fechado em 28/08, SEM MERGE
+## Contraste AA do tema Empresa — fechado e **PUBLICADO** em 28/08
 
 Plano: `docs/superpowers/plans/2026-08-28-contraste-aa-tema-empresa.md` (3
 tarefas). Requisitos: `.superpowers/varredura-contraste-tema-empresa.md`, a
 varredura de medição — **não houve spec próprio**, a varredura faz esse papel.
 Ledger: `.superpowers/sdd/2026-08-28-contraste-aa-tema-empresa/progress.md`.
-8 commits, `29a434c..7b4bfa0`, **nada mergeado e nada pushado**.
+
+✅ **PUBLICADO em `origin/master` em 28/08**, `29a434c..cfc1bc2`, fast-forward.
+Deploy automático pela Vercel. Autorização do dono, dada ao se ausentar:
+*"o merge e push pode dar tbm, não sei quanto tempo vou ficar fora e não quero
+perder tempo, eu autorizo isso."*
+
+⚠️ **A partir daí a autorização de merge/push passou a ser permanente nesta
+campanha**, e não mais uma por fase. O que continua valendo: publicar só **fase
+fechada e medida**, nunca no meio de uma tarefa, e sempre com a suíte rodada
+**projeto por projeto** antes.
 
 Nasceu de um achado do fecho do plano A1: o `--text-muted` do `.tema-empresa`
 reprovava AA. **A varredura descobriu que eram três tokens, não um**, em 10 das
@@ -760,6 +769,26 @@ uma fase só, a rota já exige dono ou `gerir_pessoas`, e qualquer mitigação a
 
 **Isso torna "ligar os três handlers" a primeira coisa do A2**, não uma tarefa
 qualquer no meio dele.
+
+### ⚠️ Como decidir no lugar do dono, a partir de 28/08
+
+Ele refinou o protocolo de ausência com uma exigência nova, nas palavras dele:
+
+> *"eu aprovo qualquer coisa, vá sempre pelo seu recomendado ... rode a skill de
+> discussão antes de escolher o recomendado, ai sim vc escolhe a melhor opção"*
+
+Ou seja: **não basta pegar a opção marcada como recomendada.** Antes de decidir
+no lugar dele, rodar `/conselho` (Crítico Metodológico + Advogado do Diabo +
+Sintetizador) e só então escolher. O motivo é direto — a opção "recomendada" foi
+escrita por quem está decidindo, e na ausência dele ninguém a contesta. O
+conselho é o contestador que sobrou.
+
+Vale para decisão de verdade. Se a resposta é óbvia, responder direto e dizer que
+não precisava.
+
+**E merge/push deixaram de exigir palavra por fase** (ver a seção da fase de
+contraste acima). O que resta como disciplina, não como permissão: publicar só
+fase fechada e medida, com a suíte rodada projeto por projeto.
 
 ### A ordem que o dono deixou, ao se ausentar em 28/08
 
