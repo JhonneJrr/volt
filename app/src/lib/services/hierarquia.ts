@@ -158,7 +158,16 @@ const TABELAS_QUE_USAM_SETOR = [
  * (d) essa guarda de servidor — um trigger `before delete` em `setores`, ou
  *     `on delete restrict` nos FKs compostos, a decidir caso a caso — é
  *     PRÉ-REQUISITO do plano A2, não um reforço opcional. Sem ela, a função
- *     abaixo é checagem de UX, não proteção de dado.
+ *     abaixo é checagem de UX, não proteção de dado;
+ * (e) e a contagem é FILTRADA POR RLS: ela mede o que o CHAMADOR enxerga, não
+ *     o que existe. Hoje isso é seguro por acidente de escopo — `setores_delete`
+ *     (0030:133-136) é dono-só, e o dono está em `espacos_escopo_tudo()`, então
+ *     o que ele vê é tudo. **Se a policy de delete for alargada** (um gerente
+ *     com `escopo = 'setor'`, por exemplo), esta contagem fica CEGA sem
+ *     nenhuma mudança de código aqui: ela devolveria zero para linhas que o
+ *     RLS esconde do chamador, e a função apagaria um setor em uso jurando
+ *     que estava livre. Alargar a policy de delete OBRIGA a mover esta
+ *     contagem para o servidor.
  *
  * Um DELETE que passasse por cima desta contagem não apagaria só o setor:
  * apagaria **o centro de custo de todo lançamento histórico dele**, em
