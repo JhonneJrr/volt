@@ -223,14 +223,23 @@
 
   --text-primary: #14121f;
   --text-secondary: #5b5770;
-  --text-muted: #918dab;
+  /* Contraste AA (28/08) -- `#918dab` reprovava 2,78:1 sobre `--bg-base` e
+     4,73:1 (o piso mais duro do app) sobre o crachá `accent-soft`/`bg-base`
+     da grade de Hierarquia. `#605d71` mede 5,56:1 e 4,73:1 nos mesmos pares
+     (contraste-tokens.spec.ts, tema claro). Ver
+     `.superpowers/varredura-contraste-tema-empresa.md` §4. */
+  --text-muted: #605d71;
 
   --accent: #5b4fe8;
   --accent-strong: #4a3fd1;
   --accent-soft: rgb(91 79 232 / 0.12);
   --accent-contrast: #ffffff;
 
-  --positive: #0e8a55;
+  /* Contraste AA (28/08) -- `#0e8a55` reprovava 3,82:1 no crachá
+     `positive-soft`/`glass-bg` (o pior uso real). `#0c7447` mede 4,77:1 no
+     mesmo par. O escuro (`#5eeab5`) já passa e NÃO foi tocado, nem
+     `--positive-soft`. Ver a varredura §4. */
+  --positive: #0c7447;
   --positive-soft: rgb(23 178 106 / 0.14);
   --negative: #c22a45;
   --negative-soft: rgb(240 68 99 / 0.13);
@@ -238,6 +247,14 @@
   /* Aviso (âmbar) — em desenvolvimento */
   --warning: #a4500a;
   --warning-soft: rgb(240 167 59 / 0.13);
+
+  /* Contraste AA (28/08) -- `.tema-empresa` herdava `--alerta` do `:root` do
+     Pessoal (`#e79a1f`), que reprovava 2,08:1 (o pior número da varredura
+     inteira) no crachá `alerta-soft`/`glass-bg`. `#8b5c13` mede 5,18:1 no
+     mesmo par. Precisa da ponte `--color-alerta` abaixo -- sem ela, esta
+     redefinição não tem efeito nenhum (ver o comentário da ponte, acima).
+     Ver a varredura §4. */
+  --alerta: #8b5c13;
 
   /* Sombras v4 — Important #3 da revisão final. Valores copiados de
      `.superpowers/brainstorm/prototipo-funcional/index.html` (`--shadow-sm/
@@ -288,6 +305,14 @@
 
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+
+  /* Contraste AA (28/08) -- `--alerta` acabou de ser redefinido acima, mas
+     sem repetir a PONTE aqui a utilitária `text-alerta` continuaria lendo o
+     `--color-alerta` congelado no `:root` do Pessoal (mesma mecânica
+     explicada no comentário grande logo acima). `--color-alerta-soft` NÃO é
+     repetido de propósito -- `--alerta-soft` (fundo de crachá) não foi
+     tocado, então continua herdando do `:root` normalmente. */
+  --color-alerta: var(--alerta);
 
   /* Ponte de sombra repetida pelo MESMO motivo da ponte de cor acima: as
      utilitárias (`shadow-glass`, `shadow-accent-glow`, `shadow-boia`) usam os
@@ -342,7 +367,11 @@
 
   --text-primary: #f5f4fa;
   --text-secondary: #b7b4cb;
-  --text-muted: #7d7996;
+  /* Contraste AA (28/08) -- `#7d7996` reprovava 3,66:1 sobre `--glass-bg-hover`
+     (o selo "a vencer" de `AgendaVencimentos.tsx`, fundo SÓLIDO, não
+     translúcido -- pior caso real no escuro). `#9691b4` mede 5,08:1 no mesmo
+     par (contraste-tokens.spec.ts, tema escuro). Ver a varredura §4. */
+  --text-muted: #9691b4;
 
   --accent: #8b7fff;
   --accent-strong: #a79cff;
@@ -357,6 +386,19 @@
   /* Aviso (âmbar) — em desenvolvimento */
   --warning: #f0b254;
   --warning-soft: rgb(240 167 59 / 0.13);
+
+  /* Contraste AA (28/08) -- SEM ISTO, `--alerta` do escuro passaria a
+     resolver para o valor CLARO (`#8b5c13`, recém-definido em `.tema-empresa`
+     acima): `.dark .tema-empresa` tem especificidade maior que `.tema-empresa`
+     sozinho, mas só vence propriedade que ela mesma declara -- se ela não
+     declarasse `--alerta`, a declaração de `.tema-empresa` (que agora
+     redefine `--alerta` diretamente NESTE elemento) venceria a herança do
+     `.dark` do Pessoal, e o texto de alerta ficaria marrom-escuro sobre fundo
+     escuro. Medido: sem este bloco, o computado de `--color-alerta` no
+     escuro é `#8b5c13` (reprova). `#f0b254` é o MESMO valor que o escuro já
+     usava antes desta tarefa (herdado do `.dark` do Pessoal) -- já media AA
+     e continua sendo o valor certo aqui, agora explícito. */
+  --alerta: #f0b254;
 
   /* Sombras v4 escuras — mesmo motivo do bloco claro acima. Valores de
      `--shadow-sm/-md/-lg` do `html.dark` do protótipo; glow/boia seguem a
@@ -390,6 +432,11 @@
 
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+
+  /* Ponte necessária aqui pelo mesmo motivo do bloco claro -- ver o
+     comentário grande junto de `--alerta` acima, logo depois de
+     `--warning-soft`, para a mecânica completa da armadilha. */
+  --color-alerta: var(--alerta);
 
   /* Ponte de sombra — ver o comentário no bloco claro acima. */
   --shadow-glass-sm: var(--glass-shadow-sm);
