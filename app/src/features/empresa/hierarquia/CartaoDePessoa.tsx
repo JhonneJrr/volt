@@ -73,14 +73,21 @@ export function CartaoDePessoa({
       </span>
       <span className="min-w-0">
         <span className="block truncate text-xs font-semibold text-text-primary">{pessoa.nome}</span>
-        {/* `text-text-secondary`, não `text-text-muted`: sob `.tema-empresa` o
-            token muted vale #918dab/#7d7996 e mede 3,18:1 / 4,03:1 — reprovado
-            nos dois temas. Ver o bloco de contraste no topo de
-            `GradeHierarquia.tsx`. */}
+        {/* Este cartão usou `text-text-secondary` como a mesma exceção
+            deliberada de `GradeHierarquia.tsx` até a Tarefa 2 (commit
+            `ba00291`): sob `.tema-empresa` o `--text-muted` de então valia
+            #918dab/#7d7996 e media 3,18:1 / 4,03:1 — reprovado nos dois
+            temas. A Tarefa 2 consertou o token (hoje #605d71 claro /
+            #9691b4 escuro) e a Tarefa 3 desfez a exceção aqui também: o
+            cargo volta a `text-text-muted`, MEDIDO (não calculado) em
+            6,36:1 no claro / 5,59:1 no escuro sobre o `bg-surface` deste
+            cartão (`grade-hierarquia.spec.ts`, anotação "cargo da pessoa
+            ativa"). Ver o bloco de contraste no topo de
+            `GradeHierarquia.tsx` para o ponto mais apertado do app. */}
         <span
           className={cn(
             'block truncate text-[10px]',
-            pessoa.ativo ? 'text-text-secondary' : 'font-medium text-negative',
+            pessoa.ativo ? 'text-text-muted' : 'font-medium text-negative',
           )}
         >
           {pessoa.ativo ? (pessoa.cargoNome ?? 'Sem cargo') : 'Desligada'}
