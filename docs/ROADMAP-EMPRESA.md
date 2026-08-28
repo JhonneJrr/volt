@@ -641,42 +641,57 @@ medir de novo no momento de usar.
 
 # PARTE 3 — A ORDEM DE TRABALHO AGORA
 
-## 0. ⏸️ AQUI. Campanha de UI/UX — plano A1 FECHADO em 28/08, aguardando palavra do dono
+## 0. Campanha de UI/UX — plano A1 FECHADO e **PUBLICADO** em 28/08
 
 **Estado:** o A1 passou pelo portão completo — 6 tarefas revisadas, revisão final
-whole-branch em Opus, onda única de conserto e re-revisão escopada limpa. Números
-e achados em PARTE 2. Branch `worktree-empresa-polimento`, HEAD `7de2e90`, **24
-commits locais, nada mergeado e nada pushado.**
+whole-branch em Opus, onda única de conserto, re-revisão escopada limpa, mais o
+conserto de a11y do cabeçalho de faixa (autorizado à parte). Números e achados em
+PARTE 2.
 
-⛔ **Merge e push exigem palavra explícita do dono.** Ele reservou essa decisão na
-sessão de 28/08, e disse com todas as letras que a autorização da rodada de
-polimento visual era daquela rodada e **não se estende** a esta. A `0048` em
-produção foi autorizada em separado, na sessão de 27/08.
+✅ **PUBLICADO em `origin/master` em 28/08**, `ad0e949..912425d`, **27 commits**,
+por fast-forward puro (`origin/master` era ancestral direto do HEAD, sem merge
+commit e sem conflito). Deploy automático pela Vercel. O dono autorizou
+explicitamente na conversa, respondendo "Merge local + push para origin/master".
 
-**Duas coisas para a decisão dele, nenhuma bloqueante:**
+⚠️ **O `master` LOCAL do checkout principal ficou para trás** — a sessão estava
+presa ao worktree e não podia operar no checkout principal, então a publicação foi
+`git push origin HEAD:master`. O resultado no remoto é idêntico ao de um merge
+fast-forward; só falta um `git pull` no checkout principal.
 
-1. **Um conserto de a11y de UM atributo, que a re-revisão achou e eu não mandei
-   fazer.** No `GradeHierarquia.tsx:155-156`, o implementador removeu o
-   `aria-label` do `<th>` para matar um anúncio duplicado, porque o `sr-only` é
-   lido por dois testes que ele não podia editar. Funcionou, mas o nome acessível
-   do cabeçalho de linha ficou verboso ("Grau 3" + todos os `aria-label` das
-   placas), e um leitor de tela o repete a cada célula. A terceira via: manter o
-   `aria-label` e pôr `aria-hidden` no `sr-only` — o `getByText` do Playwright
-   casa por **conteúdo de texto**, não pela árvore de acessibilidade, então os
-   dois testes seguiriam verdes. Não abri terceira rodada por isso (o processo dá
-   uma onda e uma re-revisão, e as duas foram gastas), então fica como escolha
-   dele.
-2. **A inconsistência de token da grade**, que só some quando `--text-muted` for
-   corrigido. Ver o item seguinte.
+### O portão de publicação, medido projeto por projeto
 
-**A escolha da próxima fase é do dono, uma por vez.** Os candidatos naturais:
-
-| Candidato | Por quê |
+| | |
 |---|---|
-| **A2 · painéis + corte das abas** | Continua a campanha. É quem faz a grade EDITAR e quem apaga as abas. Tem 3 pré-requisitos já levantados (abaixo) |
-| **Consertar `--text-muted` do `.tema-empresa`** | Achado novo, mede-se em 4 telas além da Hierarquia, e o instrumento (`corDoTextoPintadoDe`) já existe. Independente da campanha |
-| A3 · lista + arrastar + estados | Fecha a Fase A da campanha |
-| Fase B · DRE / Fase C · Análises+Painel | Spec pronto, plano não escrito |
+| `unit` | 736 passed · exit 0 |
+| `visual-empresa` | 209 passed · exit 0 |
+| `visual` | 217 passed + 2 skipped · exit 0 |
+| lint | exit 0, **zero** avisos `jsx-a11y` |
+| build | exit 0 |
+
+⚠️ **A primeira medição, com `npm test` inteiro, deu 1 falha** em
+`visual/mare.spec.ts` — e **exit code 0**, porque o `| tail` do comando devolve o
+código do `tail`. Investigado antes de publicar: não era regressão (ver a dívida
+na PARTE 6). Foi o que ensinou a rodar projeto por projeto.
+
+### A autorização de merge/push NÃO se estende às fases seguintes
+
+Ela foi deste trabalho, destes 27 commits. O protocolo de ausência do dono
+("assuma o recomendado e siga") **não cobre ação irreversível ou voltada para
+fora** — merge e push seguem exigindo palavra explícita dele, uma por vez. O que
+for construído na ausência dele fica commitado e esperando.
+
+### A ordem que o dono deixou, ao se ausentar em 28/08
+
+Palavras dele: *"primeiro 1 e depois segue a normal normal que ja iriamos
+seguir"*.
+
+1. **Consertar o `--text-muted` do `.tema-empresa`** — o achado de contraste AA.
+   Ver PARTE 6.
+2. **Depois o A2 · painéis + corte das abas** — a continuação normal da campanha.
+   É quem faz a grade EDITAR e quem apaga as abas.
+
+Depois disso seguem A3 (fecha a Fase A), e as Fases B (DRE) e C (Análises +
+Painel), com spec pronto e plano não escrito.
 
 ### Três pré-requisitos que o A2 herda do A1 — levantados, não resolvidos
 

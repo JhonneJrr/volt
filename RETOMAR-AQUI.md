@@ -1,19 +1,23 @@
 # RETOMAR AQUI
 
-**Campanha de reestruturação de UI/UX do Volt Empresa — o plano A1 FECHOU em
-28/08.** Passou pelo portão completo: 6 tarefas revisadas, revisão final
-whole-branch em Opus, onda única de conserto e re-revisão escopada limpa.
+**Campanha de reestruturação de UI/UX do Volt Empresa — o plano A1 FECHOU e foi
+PUBLICADO em 28/08.** Passou pelo portão completo: 6 tarefas revisadas, revisão
+final whole-branch em Opus, onda única de conserto, re-revisão escopada limpa e
+o conserto de a11y do cabeçalho de faixa.
 
-⛔ **Nada mergeado, nada pushado.** 24 commits no branch
-`worktree-empresa-polimento`, HEAD `7de2e90`. **Merge e push exigem palavra
-explícita do dono** — ele reservou essa decisão em 28/08 e disse que a
-autorização da rodada de polimento visual era daquela rodada e não se estende a
-esta.
+✅ **Em `origin/master`:** `ad0e949..912425d`, 27 commits, fast-forward puro.
+Deploy automático pela Vercel. Autorizado explicitamente pelo dono.
 
-⚠️ **Uma coisa desta campanha JÁ ESTÁ EM PRODUÇÃO:** a migration `0048`
-(`setores.cor` e `setores.icone`), aplicada em 27/08 com autorização própria do
-dono. Não destrutiva, os 5 setores existentes intactos com ambas as colunas
-nulas. É a única coisa que saiu do worktree.
+⚠️ **O `master` local do checkout principal ficou para trás** — a publicação foi
+`git push origin HEAD:master` porque a sessão estava presa ao worktree. Rode
+`git pull` no checkout principal.
+
+⚠️ **A autorização de merge/push foi DESTE trabalho.** Não vale para as fases
+seguintes: merge e push seguem exigindo palavra explícita do dono, uma por vez —
+o protocolo de ausência dele não cobre ação irreversível ou voltada para fora.
+
+A migration `0048` (`setores.cor`/`icone`) está em produção desde 27/08, com
+autorização própria.
 
 ---
 
@@ -46,10 +50,13 @@ ponteiro; não duplique conteúdo nele.
 | O que você procura | Onde |
 |---|---|
 | O que o A1 entregou, os números do fecho, os 3 Important da revisão final | PARTE 2, seção da campanha |
-| **A decisão que está com o dono** e os candidatos a próxima fase | PARTE 3, item 0 |
+| **A ordem que o dono deixou** ao se ausentar em 28/08 | PARTE 3, item 0 |
 | Os 3 pré-requisitos que o A2 herda e as 2 perguntas abertas | PARTE 3, item 0 |
 | As dívidas novas, incluindo a grande | PARTE 6, "Da campanha de UI/UX" |
 | Regras de higiene do harness | PARTE 1 e PARTE 5 |
+
+**A ordem, em uma linha:** primeiro consertar o `--text-muted` do tema Empresa,
+depois o **A2 · painéis + corte das abas**.
 
 O ledger com as 10 rulings e o histórico tarefa a tarefa está em
 `.superpowers/sdd/2026-08-27-hierarquia-a1-a-grade/progress.md`.
