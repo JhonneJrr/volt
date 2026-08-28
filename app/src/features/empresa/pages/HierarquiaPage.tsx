@@ -45,15 +45,21 @@ import { PessoasPage } from './PessoasPage';
  * fase "vistas e centro de custo" trouxe o 8º, "Lançamentos", depois).
  *
  * ── A HIERARQUIA É RECORTADA POR QUEM OLHA (brief da Task 7, seção 8) ──────
- * O dono vê a empresa inteira, nas três abas. QUALQUER membro ativo chega a
- * esta aba (`RequerModoEmpresa`, em `routes/router.tsx`, guarda MODO, não
- * permissão) — `gerir_pessoas` não é o "único jeito de chegar aqui", é a
- * guarda de UM controle dentro dela (o botão "Criar conta de funcionário" em
- * `PessoasPage`, achado Importante 2 da revisão ampla). Quem não é dono vê
- * uma versão RECORTADA da MESMA aba — nunca uma rota separada, nunca uma
- * "aba própria" de verdade: é o pedido do dono ("separar a aba do dono e a
- * do funcionário/gerente"), e o brief é explícito que isso significa
- * recorte, não duas telas. O recorte espelha a regra que já vale no
+ * A ROTA É FECHADA (correção do achado Minor 10 da revisão final — o texto
+ * anterior dizia que "QUALQUER membro ativo chega a esta aba" e que
+ * `gerir_pessoas` "não é o único jeito de chegar aqui", e as duas afirmações
+ * são falsas). Quem monta esta página é `RotaHierarquia`
+ * (`routes/router.tsx:128-138`): ela lê `useEspacosOndeGerencio` e redireciona
+ * para o Painel quem não estiver em `espacos_onde_posso` — ou seja, entra o
+ * DONO ou quem tem `gerir_pessoas`, e mais ninguém. O "não-dono" desta tela é
+ * sempre um GERENTE DELEGADO, nunca um analista qualquer, e é isso que
+ * sustenta o raciocínio do recorte abaixo.
+ *
+ * O dono vê a empresa inteira, nas três abas. Quem não é dono vê uma versão
+ * RECORTADA da MESMA aba — nunca uma rota separada, nunca uma "aba própria"
+ * de verdade: é o pedido do dono ("separar a aba do dono e a do
+ * funcionário/gerente"), e o brief é explícito que isso significa recorte,
+ * não duas telas. O recorte espelha a regra que já vale no
  * SERVIDOR (Edge Function `criar-funcionario`, onda de correção das Tasks
  * 4+5): setor igual ao dele ou nulo, cargo com `permissoes` ⊆ as dele e
  * `escopo` ≤ o dele. Aqui ela serve só para não OFERECER o que o servidor
@@ -104,11 +110,19 @@ export function HierarquiaPage() {
 
   const vinculos = useVinculos(espacoId);
   const cargos = useCargos(espacoId);
-  // Setores e membros: as abas Cargos/Setores e a PessoasPage já os buscam
-  // (`AbaSetores`, `PessoasPage.tsx:456-461`) -- a MESMA `queryKey`, então o
-  // React Query dedupe faz isto compartilhar o cache com elas, sem disparar
-  // uma segunda rede. A grade (Tarefa 6) precisa dos dois aqui em cima porque
-  // ela mora ao lado das abas, não dentro de nenhuma delas.
+  // Setores e membros: a grade (Tarefa 6) precisa dos dois aqui em cima
+  // porque ela mora ao LADO das abas, não dentro de nenhuma delas.
+  //
+  // ⚠️ Isto NÃO é de graça em toda aba (correção do achado Minor 7 da revisão
+  // final — o texto anterior dizia "compartilha o cache, sem disparar uma
+  // segunda rede", e isso só vale por aba). `AbaSetores` só monta em
+  // `?aba=setores` e `PessoasPage` só em `?aba=pessoas`: nessas duas a
+  // `queryKey` é a MESMA e o dedupe do React Query faz o cache ser
+  // compartilhado de verdade. Na aba **Cargos** nenhuma das duas está
+  // montada, e estas duas chamadas disparam rede que antes não existia —
+  // inclusive a RPC `membros_do_espaco`. É dívida ACEITA (o custo de a grade
+  // viver fora das abas), registrada no ledger da campanha; se algum dia
+  // incomodar, a saída é carregar sob demanda no branch `visao === 'grade'`.
   const setores = useSetores(espacoId);
   const membros = useMembros(espacoId);
 
@@ -234,13 +248,35 @@ export function HierarquiaPage() {
       }),
     });
 
-    return {
-      ...base,
-      faixas: base.faixas.map((faixa) => ({
+    // E a faixa que sobra VAZIA DOS DOIS LADOS some (achado Important 3 da
+    // revisão final — o último resíduo do mesmo vazamento). `montarMatriz`
+    // deriva `niveisUsados` da lista CHEIA de cargos, então um grau usado só
+    // por cargo oculto ainda desenhava a `<tr>` inteira: barra, numeral e
+    // células vazias, sem placa nenhuma. Para o gerente delegado — boa parte
+    // do público da grade — isso é uma linha de ruído permanente no topo.
+    //
+    // A condição é "não renderiza NADA": nenhuma placa depois do filtro E
+    // nenhuma pessoa em coluna nenhuma. A regra do spec "cargo sem ninguém
+    // aparece na faixa para poder receber gente" continua de pé — um cargo
+    // gerenciável e vazio segue em `cargosPodeGerenciar`, então `cargos` não
+    // fica vazio e a faixa dele NÃO some.
+    //
+    // `posicao`/`totalDeFaixas` ficam INTOCADOS de propósito: eles alimentam
+    // só a escala visual de `escalaDaFaixa` (rank denso), e recontá-los depois
+    // do filtro mudaria a espessura da barra e o tamanho do numeral das faixas
+    // que sobraram — deslocamento visual que este achado não pede.
+    const faixasFiltradas = base.faixas
+      .map((faixa) => ({
         ...faixa,
         cargos: faixa.cargos.filter((c) => cargosPodeGerenciar.has(c.id) || cargosOcupados.has(c.id)),
-      })),
-    };
+      }))
+      .filter(
+        (faixa) =>
+          faixa.cargos.length > 0 ||
+          base.colunas.some((coluna) => base.pessoasEm(coluna.setorId, faixa.nivel).length > 0),
+      );
+
+    return { ...base, faixas: faixasFiltradas };
   }, [setores.data, cargos.data, membros.data, vinculos.data, souDono, meuCargo, meuVinculo]);
 
   // A grade lê `setores`/`membros`/`vinculos`/`cargos` (o `useMemo` acima) —

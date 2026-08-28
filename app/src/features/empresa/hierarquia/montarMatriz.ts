@@ -70,19 +70,30 @@ function chave(setorId: UUID | null, nivel: number | null): string {
 export function montarMatriz({ setores, cargos, pessoas }: EntradaDaMatriz): MatrizDaHierarquia {
   const cargoPorId = new Map(cargos.map((c) => [c.id, c]));
 
-  // Resolve o cargo de cada pessoa UMA vez. Cargo apagado (FK `set null`) ou
-  // fora da lista visível cai como "sem cargo" — a pessoa nunca desaparece.
-  const resolvidas: PessoaNaMatriz[] = pessoas.map((p) => {
-    const cargo = p.cargoId !== null ? cargoPorId.get(p.cargoId) : undefined;
-    return { ...p, cargoNome: cargo?.nome ?? null, cargoId: cargo ? p.cargoId : null };
-  });
-
+  const resolvidas: PessoaNaMatriz[] = [];
   const celulas = new Map<string, PessoaNaMatriz[]>();
   const porSetor = new Map<string, number>();
   const porCargo = new Map<UUID, number>();
 
-  for (const pessoa of resolvidas) {
-    const nivel = pessoa.cargoId !== null ? (cargoPorId.get(pessoa.cargoId)?.nivel ?? null) : null;
+  // Resolve o cargo de cada pessoa UMA vez e já distribui pelas células no
+  // mesmo passo. Cargo apagado (FK `set null`) ou fora da lista visível cai
+  // como "sem cargo" — a pessoa nunca desaparece.
+  //
+  // O nível sai do MESMO `cargo` resolvido aqui em cima, não de um segundo
+  // `cargoPorId.get(pessoa.cargoId)`: aquele segundo get nunca podia errar
+  // (o `cargoId` já tinha sido zerado logo acima quando o cargo não existe), e
+  // o `?? null` pendurado nele sugeria um caso de borda inexistente. O único
+  // `?? null` que resta é real — a pessoa pode não ter cargo nenhum.
+  for (const p of pessoas) {
+    const cargo = p.cargoId !== null ? cargoPorId.get(p.cargoId) : undefined;
+    const pessoa: PessoaNaMatriz = {
+      ...p,
+      cargoNome: cargo?.nome ?? null,
+      cargoId: cargo ? p.cargoId : null,
+    };
+    resolvidas.push(pessoa);
+
+    const nivel = cargo?.nivel ?? null;
     const k = chave(pessoa.setorId, nivel);
     const lista = celulas.get(k);
     if (lista) lista.push(pessoa);
