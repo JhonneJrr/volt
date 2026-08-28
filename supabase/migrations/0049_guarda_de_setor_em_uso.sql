@@ -77,8 +77,34 @@
 -- exatamente a garantia que "COMMIT ok nao e prova de que algo mudou"
 -- (armadilha da 0018, 2026-07-31) pede.
 --
--- PG 17.6 (Supabase). NAO APLICADA em producao por esta tarefa -- aplicar
--- exige palavra explicita do dono, em passo proprio (Step 9 do brief).
+-- PG 17.6 (Supabase).
+--
+-- APLICADA EM PRODUCAO em 28/08/2026. Convencao do repo: nao editar este
+-- arquivo; corrigir com migration nova.
+--
+-- Como foi aplicada, para quem precisar repetir o procedimento:
+--   1. Ensaio a seco -- extraidas as 5 instrucoes por faixa de linha e
+--      IMPRESSAS antes de executar; conferido que as linhas entre elas sao
+--      vazias ou comentario. A contagem 5 bateu com a revisao e com uma
+--      contagem independente do controlador.
+--   2. Medicao ANTES -- funcao 0, trigger 0, 5 setores, 14 espacos.
+--   3. Aplicacao INSTRUCAO POR INSTRUCAO via Management API, com releitura do
+--      catalogo apos CADA uma: a funcao apareceu na 1, o trigger na 4, e a
+--      instrucao 5 (auto-verificacao) passou sem estourar.
+--      NAO foi usada transacao explicita: a Management API e stateless, entao
+--      BEGIN numa requisicao e COMMIT noutra nao se sustentam, e mandar tudo
+--      numa requisicao so e exatamente o padrao que falhou na 0018. Os estados
+--      intermediarios aqui sao todos inofensivos (funcao sem trigger nao tem
+--      efeito), entao a verificacao por instrucao substitui a atomicidade.
+--   4. Releitura final -- prosecdef=true, proconfig=search_path="",
+--      tgtype=11 (ROW + BEFORE + DELETE), comentario gravado sem mojibake.
+--   5. PROVA DE COMPORTAMENTO em producao, nao so de catalogo: um bloco
+--      `do $$` tentou apagar um setor em uso e SEMPRE terminou em `raise`,
+--      abortando a transacao implicita. Resultado: setor "Vendas",
+--      guarda_recusou=t, "55000 :: setor em uso: 39 lancamento(s)".
+--      Integridade conferida depois: 83 transacoes, 42 com setor, 5 setores --
+--      identico ao antes. Catalogo dizendo que o trigger existe NAO e prova de
+--      que ele recusa; esta e.
 -- ============================================================================
 
 create or replace function public.impedir_apagar_setor_em_uso()
