@@ -141,10 +141,12 @@ const TABELAS_QUE_USAM_SETOR = [
 
 /**
  * Apaga um setor. NENHUM chamador existe hoje — o painel de setor é do plano
- * A2 — então esta função ainda é código morto em produção. Mas a guarda
- * abaixo passou a ser real com a migration `0049`: o docblock anterior
- * (agosto) era honesto sobre a AUSÊNCIA de proteção no servidor; esta versão
- * teria de mentir para continuar dizendo a mesma coisa, então foi reescrita.
+ * A2 — então esta função ainda é código morto em produção. A guarda abaixo
+ * fica real assim que a migration `0049` for aplicada (ela ainda NÃO está —
+ * ver o cabeçalho do arquivo, PARADA para autorização do dono): o docblock
+ * anterior (agosto) era honesto sobre a AUSÊNCIA de proteção no servidor;
+ * esta versão teria de mentir para continuar dizendo a mesma coisa, então foi
+ * reescrita para descrever o estado ALVO.
  *
  * ✅ Duas camadas, cada uma com um papel diferente:
  *
@@ -154,15 +156,17 @@ const TABELAS_QUE_USAM_SETOR = [
  *    verdade. Hoje isso é seguro por acidente de escopo (`setores_delete`,
  *    0030:133-136, é dono-só, e o dono está em `espacos_escopo_tudo()`); se
  *    essa policy for alargada um dia, esta contagem pode voltar a ficar cega
- *    para linhas que o RLS esconde do chamador — mas isso deixou de importar
- *    para a SEGURANÇA do dado, porque:
- * 2. O `.delete()` abaixo passa pelo trigger `before delete`
+ *    para linhas que o RLS esconde do chamador — mas isso deixa de importar
+ *    para a SEGURANÇA do dado assim que a 0049 estiver em produção, porque:
+ * 2. O `.delete()` abaixo passa a passar pelo trigger `before delete`
  *    `impedir_apagar_setor_em_uso` (migration `0049`, `security definer`,
- *    portanto SEM o filtro de RLS acima). Ele conta as MESMAS cinco tabelas
- *    de verdade e recusa a exclusão com `errcode 55000` se alguma tiver linha
- *    — fechando a janela TOCTOU e qualquer caminho que contorne esta função
- *    (PostgREST direto, outra aba, um bug futuro). O `catch` abaixo traduz
- *    esse erro para o usuário.
+ *    portanto SEM o filtro de RLS acima) assim que ela for aplicada. Ele
+ *    conta as MESMAS cinco tabelas de verdade e recusa a exclusão com
+ *    `errcode 55000` se alguma tiver linha — fechando a janela TOCTOU e
+ *    qualquer caminho que contorne esta função (PostgREST direto, outra aba,
+ *    um bug futuro). O `catch` abaixo já traduz esse erro para o usuário,
+ *    mesmo antes de a 0049 existir no banco (o `if` simplesmente nunca casa
+ *    até lá).
  *
  * Sem a camada 2, um DELETE que passasse por cima da contagem do cliente não
  * apagaria só o setor: apagaria **o centro de custo de todo lançamento

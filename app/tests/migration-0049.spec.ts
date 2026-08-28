@@ -194,12 +194,23 @@ test('esvaziar as cinco tabelas libera o apagar -- a guarda mede uso, nao carimb
   expect(await contagemDeSetores(db, c.setor)).toBe(0);
 });
 
-test('security definer: o trigger enxerga uso que a RLS esconderia de um membro comum', async () => {
-  // O funcionario tem escopo 'proprios' -- so ve o que ele mesmo lancou -- e
-  // nao e dono, entao nem chega a `setores_delete`. O ponto aqui eso provar
-  // que o trigger conta a linha de OUTRO autor mesmo assim: a contagem do
-  // CLIENTE (lib/services/hierarquia.ts) e filtrada por RLS e ficaria cega
-  // para ela; o trigger, `security definer`, nao.
+test('espaco_membros de OUTRA pessoa tambem conta -- a contagem do trigger nao e por autoria', async () => {
+  // NOME HONESTO (achado Minor 3 da revisao): este teste roda o delete como
+  // o DONO (`comoUsuario(db, c.dono, ...)`), que ja enxerga qualquer membro
+  // do proprio espaco de qualquer forma -- entao ele NAO prova a vantagem de
+  // `security definer` sobre a contagem do CLIENTE filtrada por RLS. Na
+  // pratica ele so confirma que a linha de OUTRA pessoa (nao quem esta
+  // apagando) conta -- a mesma propriedade que o teste
+  // "espaco_membros em uso bloqueia" acima ja cobre, com um autor diferente.
+  //
+  // A propriedade REAL de "security definer enxerga o que a RLS esconderia
+  // do chamador" (o item que o docblock de `impedir_apagar_setor_em_uso`,
+  // migration 0049, promete) e HOJE INTESTAVEL: `setores_delete` (0030:
+  // 133-136) e dono-so, e o dono esta em `espacos_escopo_tudo()` -- ele ve
+  // tudo, entao nao existe cenario em que a contagem do cliente ficaria cega
+  // e a do trigger nao. Se `setores_delete` for alargada um dia (um gerente
+  // de escopo 'setor', por exemplo), ESTE teste precisa ser reescrito para
+  // rodar como esse gerente e provar a diferenca de verdade.
   const db = await bancoComMigrationsReais(49);
   const c = await espacoComSetor(db);
   const outraPessoa = await criarUsuario(db, { email: 'outra@setor049.local' });
@@ -207,8 +218,8 @@ test('security definer: o trigger enxerga uso que a RLS esconderia de um membro 
     `insert into public.espaco_membros (espaco_id, usuario_id, papel, setor_id) values ($1,$2,'membro',$3)`,
     [c.espaco, outraPessoa, c.setor],
   );
-  // Lancamento de OUTRA pessoa, sem setor_id: nao conta para este teste --
-  // o que importa e a linha de espaco_membros acima, que ja usa o setor.
+  // Confere que a linha de espaco_membros inserida acima -- a de OUTRA
+  // pessoa, nao do dono -- de fato usa o setor antes de tentar apagar.
   const { rows } = await db.query<{ n: number }>(
     `select count(*)::int as n from public.espaco_membros where setor_id = $1`,
     [c.setor],

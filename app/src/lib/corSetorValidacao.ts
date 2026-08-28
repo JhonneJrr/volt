@@ -11,9 +11,11 @@
  * Por que a validação existe: `criarSetor`/`atualizarSetor` gravavam `cor` sem
  * checar nada, a migration 0048 não tem CHECK, e `corDoSetor()`
  * (features/empresa/hierarquia/corDoSetor.ts) entrega o valor cru para
- * `style={{ backgroundColor }}`. Um valor lixo (`"javascript:alert(1)"`,
- * `"red"`, uma string vazia) não quebra a tela com erro nenhum — vira setor
- * invisível ou uma cor que o navegador simplesmente ignora, silenciosamente.
+ * `style={{ backgroundColor }}`. Isso NÃO é risco de execução — o React
+ * serializa valores de `style`, nunca os executa. O dano real é silencioso:
+ * um valor lixo (`"red"`, um hex incompleto, uma string vazia) não quebra a
+ * tela com erro nenhum — vira setor invisível (o navegador ignora a
+ * declaração CSS inválida) ou uma cor que não é a que o usuário escolheu.
  */
 
 const COR_HEX = /^#[0-9a-fA-F]{6}$/;

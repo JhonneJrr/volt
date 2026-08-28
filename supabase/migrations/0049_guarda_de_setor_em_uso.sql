@@ -49,6 +49,34 @@
 -- para chamada direta via SQL, e chamar uma trigger function fora de gatilho
 -- ja e erro nativo do Postgres).
 --
+-- ## ATENCAO -- `espacos -> setores` e CASCADE, e este trigger fica NO CAMINHO
+-- `setores.espaco_id` e `references public.espacos (id) on delete cascade`
+-- (0030:57). Ou seja: apagar um ESPACO dispara `delete from setores` por
+-- baixo, um setor por vez, e cada um passa por ESTE trigger. Depois desta
+-- migration aplicada, `delete from public.espacos` numa empresa com QUALQUER
+-- setor em uso estoura `55000` no meio do cascade, em vez de completar.
+-- (a) Hoje isso nao e risco vivo: NENHUM caminho da aplicacao apaga espaco --
+--     a 0022 define so `espacos_select` e `espacos_update`, sem policy de
+--     `delete` em `espacos`. (b) Se um dia for preciso apagar um espaco de
+--     proposito (suporte, LGPD, limpeza de teste), o contorno e
+--     `alter table public.setores disable trigger
+--     trg_impedir_apagar_setor_em_uso;` dentro da MESMA transacao do delete
+--     (reabilitar depois, ou deixar a transacao cair -- `disable trigger` nao
+--     sobrevive a um `rollback`), ou apagar os setores um a um por ultimo,
+--     antes do espaco. Registrado aqui para quem topar com o 55000 num delete
+--     de espaco nao ter de descobrir isso na hora.
+--
+-- ## Aplicar DENTRO de uma transacao (BEGIN/COMMIT), nao instrucao solta
+-- O pooler 5432 e session mode -- BEGIN/COMMIT funciona (CLAUDE.md). Sem
+-- transacao, aplicar instrucao por instrucao deixa `create or replace
+-- function` e `create trigger` autocommitados ANTES do bloco `do $$` de
+-- autoverificacao rodar -- se o separador de instrucoes engolir alguma (a
+-- armadilha da 0019, medida em 2026-08-01), a autoverificacao falha dando a
+-- impressao de "nada mudou" com a funcao (ou o trigger) ja vivos no banco.
+-- Dentro de BEGIN/COMMIT, uma autoverificacao que falhe desfaz tudo -- e
+-- exatamente a garantia que "COMMIT ok nao e prova de que algo mudou"
+-- (armadilha da 0018, 2026-07-31) pede.
+--
 -- PG 17.6 (Supabase). NAO APLICADA em producao por esta tarefa -- aplicar
 -- exige palavra explicita do dono, em passo proprio (Step 9 do brief).
 -- ============================================================================
