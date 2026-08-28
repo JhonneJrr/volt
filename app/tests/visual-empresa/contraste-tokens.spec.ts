@@ -130,6 +130,41 @@ async function definirTema(page: import('playwright/test').Page, tema: 'claro' |
   }, tema === 'escuro' ? 'dark' : 'light');
 }
 
+/**
+ * Mede o contraste AA de UM alvo -- visibilidade, fundo REAL (`corDeFundoDe`),
+ * texto PINTADO com `opacity` incluída (`corDoTextoPintadoDe`, nunca
+ * `corDoTextoDe`), razão, soft-assert contra `PISO` com mensagem que ensina
+ * (nome do alvo, rgb dos dois lados, a alavanca certa), e acumula em
+ * `medidos` para a anotação do runner (spec A6: reportar o número medido,
+ * nunca estimar).
+ *
+ * Extraído do corpo idêntico que os três blocos de teste (Painel/
+ * Lançamentos/Pendências) repetiam -- achado Important da revisão desta
+ * tarefa: uma mudança na lógica de medição ou na mensagem de erro precisava
+ * ser replicada em 3 lugares à mão, com risco real de divergência silenciosa
+ * entre eles. É refactor de FORMA -- o comportamento (o que cada asserção
+ * mede) não muda; os 14 valores medidos continuam os mesmos de antes da
+ * extração (conferido linha a linha no relatório desta tarefa).
+ */
+async function medir(
+  page: import('playwright/test').Page,
+  tema: 'claro' | 'escuro',
+  medidos: string[],
+  nome: string,
+  seletor: string,
+) {
+  await expect(page.locator(seletor).first(), `(${tema}) o alvo "${nome}" não existe na tela`).toBeVisible();
+  const fundo = await corDeFundoDe(page, seletor);
+  const texto = await corDoTextoPintadoDe(page, seletor);
+  const razao = razaoDeContraste(texto, fundo);
+  medidos.push(`${nome}: ${razao.toFixed(2)}:1`);
+  expect.soft(
+    razao,
+    `(${tema}) ${nome} -- rgb(${texto}) sobre rgb(${fundo}). ` +
+      'Se reprovar, a alavanca é TROCAR A COR DO TOKEN em app/src/index.css, nunca esmaecer com opacity.',
+  ).toBeGreaterThanOrEqual(PISO);
+}
+
 // ── Painel ───────────────────────────────────────────────────────────────
 
 /** Filtro-aware (tipo/efetivada/data gte-lte), mesmo instrumento de
@@ -245,6 +280,17 @@ const TITULO_A_VENCER: Transacao = {
 for (const tema of ['claro', 'escuro'] as const) {
   test(`Painel: contraste AA de --text-muted, --positive e --alerta (tema ${tema})`, async ({ page }) => {
     await definirTema(page, tema);
+    // Achado da revisão desta rodada (flakiness só no full-suite, não isolado):
+    // `PainelPage` conta o saldo do hero via `useContagemAnimada` (rAF por
+    // ~800ms), que re-renderiza a árvore inteira a cada quadro -- inclusive
+    // `AgendaVencimentos`, mais abaixo. Medir NO MEIO dessa animação podia
+    // acertar um quadro em que a screenshot de 1×1 saía com o fundo do
+    // GlassCard vazando (medido: um `texto` de rgb(30,28,41), exatamente
+    // `--glass-bg` escuro, em vez do `--text-muted` esperado). `mare.spec.ts`
+    // já usa este mesmo interruptor para o problema irmão; `useContagemAnimada`
+    // lê `prefers-reduced-motion` e pula a animação inteira quando ligado --
+    // elimina a corrida em vez de esperar um tempo fixo e torcer.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.clock.setFixedTime(MOMENTO_DO_MOCK);
     await mockarDependenciasComuns(page);
     await mockarTransacoesPainel(page, [ENTRADA_DO_MES, TITULO_URGENTE, TITULO_A_VENCER]);
@@ -254,24 +300,14 @@ for (const tema of ['claro', 'escuro'] as const) {
 
     const medidos: string[] = [];
 
-    async function medir(nome: string, seletor: string) {
-      await expect(page.locator(seletor).first(), `(${tema}) o alvo "${nome}" não existe na tela`).toBeVisible();
-      const fundo = await corDeFundoDe(page, seletor);
-      const texto = await corDoTextoPintadoDe(page, seletor);
-      const razao = razaoDeContraste(texto, fundo);
-      medidos.push(`${nome}: ${razao.toFixed(2)}:1`);
-      expect.soft(
-        razao,
-        `(${tema}) ${nome} -- rgb(${texto}) sobre rgb(${fundo}). ` +
-          'Se reprovar, a alavanca é TROCAR A COR DO TOKEN em app/src/index.css, nunca esmaecer com opacity.',
-      ).toBeGreaterThanOrEqual(PISO);
-    }
-
     // Eyebrow "13.1 · lançamentos" -- fora de qualquer GlassCard, direto
     // sobre `--bg-base` (o canvas da página). O pior caso real de
     // `--text-muted` no claro (2,78:1, varredura seção 4.1). 10px,
     // font-semibold (600) -- não é "grande" (precisa 700).
     await medir(
+      page,
+      tema,
+      medidos,
       'Eyebrow "lançamentos" (text-muted sobre bg-base)',
       'div.text-text-muted.uppercase:has-text("13.1") span:nth-child(2)',
     );
@@ -280,6 +316,9 @@ for (const tema of ['claro', 'escuro'] as const) {
     // `--glass-bg-hover`, um hex SÓLIDO (não translúcido), então o fundo
     // composto é o próprio token, não uma mistura. 11px, font-medium (500).
     await medir(
+      page,
+      tema,
+      medidos,
       'selo "a vencer" (text-muted sobre bg-surface-hover)',
       'a[aria-label^="Conta a vencer sem pressa"] span.rounded-pill',
     );
@@ -290,6 +329,9 @@ for (const tema of ['claro', 'escuro'] as const) {
     // caso real de `--alerta` no claro (2,08:1, o pior número da varredura
     // inteira). 11px, font-medium.
     await medir(
+      page,
+      tema,
+      medidos,
       'selo "vence logo" (alerta sobre bg-alerta-soft/glass-bg)',
       'a[aria-label^="Conta que vence logo"] span.rounded-pill',
     );
@@ -297,7 +339,13 @@ for (const tema of ['claro', 'escuro'] as const) {
     // "Entradas do mês" -- texto PLANO (não crachá) de `--positive` sobre
     // `--glass-bg` (dentro do GlassCard do hero). 14px, font-semibold (600,
     // não 700) -- não é "grande".
-    await medir('"Entradas do mês" (positive sobre glass-bg)', '[data-testid="painel-entradas-mes"]');
+    await medir(
+      page,
+      tema,
+      medidos,
+      '"Entradas do mês" (positive sobre glass-bg)',
+      '[data-testid="painel-entradas-mes"]',
+    );
 
     test.info().annotations.push({ type: `contraste-painel-${tema}`, description: medidos.join(' | ') });
   });
@@ -340,19 +388,6 @@ for (const tema of ['claro', 'escuro'] as const) {
     const linha = 'li:has-text("Consultoria de agosto")';
     const medidos: string[] = [];
 
-    async function medir(nome: string, seletor: string) {
-      await expect(page.locator(seletor).first(), `(${tema}) o alvo "${nome}" não existe na tela`).toBeVisible();
-      const fundo = await corDeFundoDe(page, seletor);
-      const texto = await corDoTextoPintadoDe(page, seletor);
-      const razao = razaoDeContraste(texto, fundo);
-      medidos.push(`${nome}: ${razao.toFixed(2)}:1`);
-      expect.soft(
-        razao,
-        `(${tema}) ${nome} -- rgb(${texto}) sobre rgb(${fundo}). ` +
-          'Se reprovar, a alavanca é TROCAR A COR DO TOKEN em app/src/index.css, nunca esmaecer com opacity.',
-      ).toBeGreaterThanOrEqual(PISO);
-    }
-
     // Valor da linha -- `ListaDeLancamentos.tsx` renderiza dentro de
     // `edicaoInline` (SEMPRE presente aqui e em Pendências): o span externo
     // carrega `text-positive`, e o valor exibido (`CelulaEditavel` em modo
@@ -361,7 +396,7 @@ for (const tema of ['claro', 'escuro'] as const) {
     // claro, sobre `--glass-bg`: `ListaDeLancamentos` desenha seu próprio
     // GlassCard em volta da lista, `ListaDeLancamentos.tsx:337`). 14px,
     // font-semibold (600) -- não é "grande".
-    await medir('valor da entrada (positive sobre glass-bg)', `${linha} span.text-positive`);
+    await medir(page, tema, medidos, 'valor da entrada (positive sobre glass-bg)', `${linha} span.text-positive`);
 
     // Crachá de tipo -- ícone `ArrowUpCircle` (aria-hidden) num botão
     // `bg-positive-soft text-positive`, dentro do MESMO GlassCard. É o pior
@@ -369,6 +404,9 @@ for (const tema of ['claro', 'escuro'] as const) {
     // o texto plano). Ver o docblock do arquivo sobre o piso de 4,5:1 usado
     // aqui apesar de ser um ícone.
     await medir(
+      page,
+      tema,
+      medidos,
       'crachá de tipo (positive sobre positive-soft/glass-bg)',
       `${linha} button[aria-label="Marcar como saída"]`,
     );
@@ -427,19 +465,15 @@ for (const tema of ['claro', 'escuro'] as const) {
     // como TEXTO PLANO (não crachá) encontrado na varredura -- os outros 3
     // usos de `--alerta` são todos crachás `*-soft`. 14px, font-semibold
     // (600) -- não é "grande".
-    const seletor = 'h3.text-alerta';
-    await expect(page.locator(seletor).first(), `(${tema}) a faixa "vence em até 5 dias" não apareceu`).toBeVisible();
-    const fundo = await corDeFundoDe(page, seletor);
-    const texto = await corDoTextoPintadoDe(page, seletor);
-    const razao = razaoDeContraste(texto, fundo);
-    expect.soft(
-      razao,
-      `(${tema}) FaixaDeAging "vence em até 5 dias" (alerta sobre bg-base) -- rgb(${texto}) sobre rgb(${fundo}). ` +
-        'Se reprovar, a alavanca é TROCAR A COR DO TOKEN em app/src/index.css, nunca esmaecer com opacity.',
-    ).toBeGreaterThanOrEqual(PISO);
-    test.info().annotations.push({
-      type: `contraste-pendencias-${tema}`,
-      description: `FaixaDeAging vence_em_5: ${razao.toFixed(2)}:1`,
-    });
+    const medidos: string[] = [];
+    await medir(
+      page,
+      tema,
+      medidos,
+      'FaixaDeAging "vence em até 5 dias" (alerta sobre bg-base)',
+      'h3.text-alerta',
+    );
+
+    test.info().annotations.push({ type: `contraste-pendencias-${tema}`, description: medidos.join(' | ') });
   });
 }
