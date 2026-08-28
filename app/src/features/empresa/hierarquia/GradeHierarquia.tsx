@@ -18,26 +18,33 @@ import type { FaixaDeGrau, MatrizDaHierarquia } from './montarMatriz';
 import type { UUID } from '../../../types';
 
 /**
- * ── CONTRASTE: NENHUM TEXTO DAQUI USA `opacity` NEM `text-text-muted` ───────
+ * ── CONTRASTE: NENHUM TEXTO DAQUI USA `opacity` ─────────────────────────────
  * O spec A6 ("AA conferido por medição, nunca por estimativa") não abre
- * exceção, e `grade-hierarquia.spec.ts` agora MEDE o pixel realmente pintado
- * de todo texto desta tela, nos dois temas. Duas consequências, ambas medidas
- * (achado Important 2 da revisão final):
+ * exceção, e `grade-hierarquia.spec.ts` MEDE o pixel realmente pintado de todo
+ * texto desta tela, nos dois temas (achado Important 2 da revisão final).
+ * Esmaecer com `opacity` está proibido aqui — a contagem da placa usava
+ * `opacity-60` e media 2,60:1 no claro. A separação visual vem de TAMANHO,
+ * PESO e TOKEN DE COR, nunca de apagar o glifo.
  *
- * 1. Esmaecer texto com `opacity` está proibido aqui — a contagem da placa
- *    usava `opacity-60` e media 2,60:1 no claro. A separação visual vem de
- *    TAMANHO, PESO e TOKEN DE COR, nunca de apagar o glifo.
- * 2. `text-text-muted` também fica fora, e a razão NÃO é de gosto: sob
- *    `.tema-empresa` (`index.css`) o token vale `#918dab` no claro e `#7d7996`
- *    no escuro, o que dá 3,18:1 e 4,03:1 sobre a superfície branca/escura —
- *    reprovado nos DOIS temas. É defeito do TOKEN, herdado da paleta v4 e
- *    válido para o Volt Empresa inteiro, não desta grade; consertá-lo é
- *    decisão de design system e está reportado como achado NOVO. Enquanto ele
- *    não vier, o rótulo secundário desta tela é `text-text-secondary`
- *    (5,14:1 no claro, 8,12:1 no escuro — medidos).
+ * Esta tela usou `text-text-secondary` como exceção deliberada até a Tarefa 2
+ * (commit `ba00291`): sob `.tema-empresa` o `--text-muted` de então valia
+ * `#918dab` no claro e `#7d7996` no escuro — 3,18:1 e 4,03:1 sobre a
+ * superfície branca/escura, reprovado nos DOIS temas. Era defeito do TOKEN,
+ * válido para o Volt Empresa inteiro, não desta grade, então ela tomou
+ * emprestado o token mais escuro para não nascer quebrada.
  *
- * A única exceção é o travessão da faixa "sem cargo" em `escalaDaFaixa`:
- * `aria-hidden`, decorativo, sem informação nenhuma.
+ * A Tarefa 2 consertou o token (hoje `#605d71` no claro, `#9691b4` no
+ * escuro), e esta tarefa (3) desfez a exceção: as cinco superfícies da grade
+ * voltaram a `text-text-muted`, o mesmo token do resto do Empresa. O ponto
+ * mais apertado é o headcount dentro da placa de cargo (`bg-accent-soft`
+ * sobre `--bg-base`) — MEDIDO (não calculado) em 4,72:1 no claro / 5,47:1 no
+ * escuro (`grade-hierarquia.spec.ts`, anotação "contagem de pessoas na
+ * placa"). Passa o piso de 4,5:1, mas por pouco: foi ESTE par que calibrou o
+ * valor final de `--text-muted` em `index.css`. Se o token clarear de novo no
+ * futuro, é aqui que quebra primeiro — meça antes de mexer nele.
+ *
+ * A única exceção que resta é o travessão da faixa "sem cargo" em
+ * `escalaDaFaixa`: `aria-hidden`, decorativo, sem informação nenhuma.
  */
 
 /** Escala por rank denso — nunca pelo número cru do grau. */
@@ -82,7 +89,7 @@ export function GradeHierarquia({
         <thead>
           <tr>
             <th scope="col" className="w-52 pr-3 pb-3 text-left align-bottom">
-              <span className="text-[10px] font-bold tracking-[0.11em] text-text-secondary uppercase">
+              <span className="text-[10px] font-bold tracking-[0.11em] text-text-muted uppercase">
                 Grau · Setor
               </span>
             </th>
@@ -91,13 +98,13 @@ export function GradeHierarquia({
                 {coluna.setorId === null ? (
                   <div className="rounded-glass-sm border border-dashed border-border-glass-strong px-3 py-2 text-left">
                     {/* A coluna "Sem setor" continua sendo a mais discreta das
-                        colunas — o que a distingue é a borda tracejada e o
-                        `text-text-secondary` no nome, não um cinza mais fraco
-                        na contagem (ver o bloco sobre contraste no topo). */}
-                    <span className="block text-[13px] font-semibold text-text-secondary">
+                        colunas — o que a distingue é a borda tracejada, não um
+                        cinza mais fraco no nome ou na contagem (ambos usam o
+                        mesmo `text-text-muted` do resto do Empresa). */}
+                    <span className="block text-[13px] font-semibold text-text-muted">
                       {coluna.nome}
                     </span>
-                    <span className="text-[10.5px] text-text-secondary">
+                    <span className="text-[10.5px] text-text-muted">
                       {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
                     </span>
                   </div>
@@ -122,7 +129,7 @@ export function GradeHierarquia({
                     <span className="block truncate text-[13px] font-semibold text-text-primary">
                       {coluna.nome}
                     </span>
-                    <span className="text-[10.5px] text-text-secondary">
+                    <span className="text-[10.5px] text-text-muted">
                       {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
                     </span>
                   </button>
@@ -207,7 +214,7 @@ export function GradeHierarquia({
                                 tamanho, pelo `font-numero` e pelo token
                                 neutro ao lado do violeta do nome — nunca por
                                 `opacity`, que o media em 2,60:1. */}
-                            <span className="font-numero text-[10px] font-semibold text-text-secondary">
+                            <span className="font-numero text-[10px] font-semibold text-text-muted">
                               {faixa.quantidadePorCargo.get(cargo.id) ?? 0}
                             </span>
                           </span>

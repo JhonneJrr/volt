@@ -394,8 +394,11 @@ const TEXTOS_DA_GRADE = [
   { nome: 'rotulo "Grau · Setor" do canto', seletor: '[data-hierarquia] thead th:first-child span' },
   { nome: 'nome do setor no cabecalho da coluna', seletor: '[data-hierarquia] thead button > span.truncate' },
   {
+    // Estrutural, não pela classe sob teste: o span da contagem é sempre o
+    // irmao seguinte ao nome do setor (`.truncate`), qualquer que seja o
+    // token de cor usado nele.
     nome: 'contagem de pessoas no cabecalho da coluna',
-    seletor: '[data-hierarquia] thead button > span.text-text-secondary',
+    seletor: '[data-hierarquia] thead button > span.truncate + span',
   },
   { nome: 'nome da coluna "Sem setor"', seletor: '[data-hierarquia] thead th > div > span:first-child' },
   { nome: 'contagem da coluna "Sem setor"', seletor: '[data-hierarquia] thead th > div > span:last-child' },
@@ -403,7 +406,14 @@ const TEXTOS_DA_GRADE = [
     nome: 'nome da pessoa ativa',
     seletor: '[data-hierarquia] td button:not(:has(span.text-negative)) span.text-text-primary',
   },
-  { nome: 'cargo da pessoa ativa', seletor: '[data-hierarquia] td button span.text-text-secondary' },
+  {
+    // Estrutural: o span do cargo e sempre o irmao seguinte ao nome
+    // (`.text-text-primary`) dentro do botao SEM o rotulo "Desligada" -- a
+    // mesma logica de `:not(:has(span.text-negative))` que ja distingue a
+    // pessoa ativa da desligada acima, sem depender da classe sob teste.
+    nome: 'cargo da pessoa ativa',
+    seletor: '[data-hierarquia] td button:not(:has(span.text-negative)) span.text-text-primary + span',
+  },
   {
     nome: 'nome da pessoa desligada',
     seletor: '[data-hierarquia] td button:has(span.text-negative) span.text-text-primary',
