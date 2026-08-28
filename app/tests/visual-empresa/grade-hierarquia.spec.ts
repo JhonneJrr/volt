@@ -13,6 +13,7 @@
  * (sem setor, sem cargo, para provar que ausência não é sumiço).
  */
 import { expect, test } from 'playwright/test';
+import { corDeFundoDe, corDoTextoPintadoDe, razaoDeContraste } from '../visual/helpers/contraste';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -140,9 +141,17 @@ test('o cartao de pessoa leva setor e cargo no nome acessivel, nao so na cor', a
 
 test('todo alvo focavel da grade respeita o piso de 44px', async ({ page }) => {
   await abrirGrade(page);
-  const focaveis = page.locator('[data-hierarquia] button, [data-hierarquia] a');
+  // Escopado à TABELA (achado Minor 4 da revisão final): `[data-hierarquia]
+  // button` pegava também os botões "Abas"/"Grade" do alternador, que vivem
+  // FORA do branch da grade -- com a grade renderizando nada, `total` seria 2
+  // e a sentinela `> 0` passaria verde num teste que promete a grade.
+  const focaveis = page.locator('[data-hierarquia] table button, [data-hierarquia] table a');
   const total = await focaveis.count();
-  expect(total).toBeGreaterThan(0);
+  // E a contagem é EXATA contra a fixture, não `> 0`: 2 cabeçalhos de setor
+  // (Comercial e Operações -- "Sem setor" é <div>, não botão) + 3 placas de
+  // cargo (Gerente e Gerente de Ops no grau 3, Analista no grau 7) + 5
+  // cartões de pessoa (Dono Teste, Bruno, Diego, Marcos, Tiago).
+  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(10);
   for (let i = 0; i < total; i += 1) {
     const caixa = await focaveis.nth(i).boundingBox();
     if (!caixa) continue;
@@ -342,4 +351,126 @@ test('cargo que ninguem visivel ocupa, e que o gerente delegado nao pode gerenci
   // "Diretora" não tem ninguém visível ocupando E é maior que o grau do
   // gerente delegado -- nem `cargosVisiveis` nem "ocupado" a autorizam.
   await expect(page.getByRole('button', { name: /Cargo Diretora,/ })).toHaveCount(0);
+
+  // E a LINHA inteira do grau 1 some junto (achado Important 3 da revisão
+  // final): a asserção acima só cobria a PLACA, e `montarMatriz` deriva
+  // `niveisUsados` da lista CHEIA de cargos -- o grau 1, usado só por
+  // "Diretora", continuava desenhando barra, numeral e células vazias. Uma
+  // faixa sem cargo e sem gente é ruído puro, e o gerente delegado a via
+  // sempre, no topo da grade.
+  const faixas = page.locator('[data-hierarquia] tbody tr');
+  await expect(faixas.filter({ hasText: 'Grau 1' }), 'a faixa vazia do grau 1 continua na tela').toHaveCount(0);
+  // Âncoras positivas: sem elas, "não há linha do grau 1" passaria igual com
+  // a grade inteira vazia. Sobram exatamente as duas faixas que têm conteúdo.
+  await expect(faixas.filter({ hasText: 'Grau 3' })).toHaveCount(1);
+  await expect(faixas.filter({ hasText: 'Grau 7' })).toHaveCount(1);
+  await expect(faixas).toHaveCount(2);
 });
+
+/**
+ * Contraste AA MEDIDO -- o spec (Parte A, item A6) diz "conferido por medição,
+ * nunca por estimativa" e "não se negocia", e nenhum teste da grade media
+ * nada (achado Important 2 da revisão final).
+ *
+ * A medida usa `corDoTextoPintadoDe`, não `corDoTextoDe`: esta última devolve
+ * `getComputedStyle().color`, que IGNORA `opacity`. Era o que deixava passar
+ * os dois defeitos que este teste existe para travar -- `opacity-60` na
+ * contagem da placa de cargo e `opacity-55` no cartão da pessoa desligada.
+ * Medindo o pixel REALMENTE pintado, esmaecer texto com `opacity` volta a
+ * reprovar aqui.
+ *
+ * Fixture própria e mínima: uma pessoa ATIVA e uma DESLIGADA no mesmo setor,
+ * para os dois estados do cartão entrarem na mesma tela.
+ */
+const RENATA_ID = 'renata-desligada-gh';
+
+/** Todo texto que a grade desenha, e onde ele mora. */
+const TEXTOS_DA_GRADE = [
+  // `tbody`, não `table`: no `thead` o primeiro `th button > span` é a barra
+  // de cor do setor -- um span DECORATIVO, sem texto, cuja medida não
+  // significa nada (e que passava por acaso no tema claro).
+  { nome: 'nome do cargo na placa', seletor: '[data-hierarquia] tbody th button > span' },
+  { nome: 'contagem de pessoas na placa', seletor: '[data-hierarquia] tbody th button > span > span' },
+  { nome: 'rotulo "Grau · Setor" do canto', seletor: '[data-hierarquia] thead th:first-child span' },
+  { nome: 'nome do setor no cabecalho da coluna', seletor: '[data-hierarquia] thead button > span.truncate' },
+  {
+    nome: 'contagem de pessoas no cabecalho da coluna',
+    seletor: '[data-hierarquia] thead button > span.text-text-secondary',
+  },
+  { nome: 'nome da coluna "Sem setor"', seletor: '[data-hierarquia] thead th > div > span:first-child' },
+  { nome: 'contagem da coluna "Sem setor"', seletor: '[data-hierarquia] thead th > div > span:last-child' },
+  {
+    nome: 'nome da pessoa ativa',
+    seletor: '[data-hierarquia] td button:not(:has(span.text-negative)) span.text-text-primary',
+  },
+  { nome: 'cargo da pessoa ativa', seletor: '[data-hierarquia] td button span.text-text-secondary' },
+  {
+    nome: 'nome da pessoa desligada',
+    seletor: '[data-hierarquia] td button:has(span.text-negative) span.text-text-primary',
+  },
+  { nome: 'rotulo "Desligada" no cartao', seletor: '[data-hierarquia] td button span.text-negative' },
+] as const;
+
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`contraste AA (4,5:1) em todo texto da grade -- tema ${tema}`, async ({ page }) => {
+    // O tema vai ANTES do primeiro paint, como em `helpers/gastos.ts`: o
+    // script anti-flash de `index.html` lê a chave "theme" do localStorage.
+    await page.addInitScript(
+      (valor) => {
+        window.localStorage.setItem('theme', valor);
+      },
+      tema === 'escuro' ? 'dark' : 'light',
+    );
+    await interceptarRest(page, 'espaco_membros', [
+      {
+        usuario_id: BRUNO_ID,
+        papel: 'membro',
+        cargo_id: CARGO_GERENTE.id,
+        setor_id: SETOR_COMERCIAL.id,
+        ativo: true,
+      },
+      {
+        usuario_id: RENATA_ID,
+        papel: 'membro',
+        cargo_id: CARGO_ANALISTA.id,
+        setor_id: SETOR_COMERCIAL.id,
+        ativo: false,
+      },
+      { usuario_id: DONO_ID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    ]);
+    await interceptarRest(page, 'rpc/membros_do_espaco', [
+      { usuario_id: DONO_ID, nome: 'Dono Teste', avatar_url: null, papel: 'dono' },
+      { usuario_id: BRUNO_ID, nome: 'Bruno', avatar_url: null, papel: 'membro' },
+      { usuario_id: RENATA_ID, nome: 'Renata', avatar_url: null, papel: 'membro' },
+    ]);
+
+    await abrirGrade(page);
+    // Âncora de que a fixture chegou: sem ela, um seletor que não casa nada
+    // faria o teste morrer por timeout em vez de dizer o que faltou.
+    await expect(page.getByRole('button', { name: /Renata/ })).toBeVisible();
+
+    const medidos: string[] = [];
+    for (const alvo of TEXTOS_DA_GRADE) {
+      await expect(
+        page.locator(alvo.seletor).first(),
+        `(${tema}) o alvo "${alvo.nome}" não existe na tela -- o teste perdeu o alvo`,
+      ).toBeVisible();
+      const fundo = await corDeFundoDe(page, alvo.seletor);
+      const texto = await corDoTextoPintadoDe(page, alvo.seletor);
+      const razao = razaoDeContraste(texto, fundo);
+      medidos.push(`${alvo.nome}: ${razao.toFixed(2)}:1`);
+      // `soft`: uma bateria de medições que para na primeira reprovação
+      // esconde as outras, e quem for consertar precisa da lista inteira de
+      // uma vez. O teste continua reprovando no fim -- soft não perdoa nada.
+      expect.soft(
+        razao,
+        `(${tema}) ${alvo.nome} -- rgb(${texto}) sobre rgb(${fundo}). ` +
+          'Se reprovar, a alavanca é TROCAR A COR POR TOKEN, nunca esmaecer com opacity: ' +
+          'opacity apaga o texto e é medida aqui como a cor que ela de fato pinta.',
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+    // Sai no relatório do runner -- é o número medido, que o spec A6 exige
+    // reportar em vez de estimar.
+    test.info().annotations.push({ type: `contraste-${tema}`, description: medidos.join(' | ') });
+  });
+}
