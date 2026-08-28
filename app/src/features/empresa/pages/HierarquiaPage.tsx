@@ -28,6 +28,7 @@ import type { UUID } from '../../../types';
 import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
 import { CriacaoInline } from '../components/CriacaoInline';
 import { EditorDeCargo } from '../components/EditorDeCargo';
+import { EstadoCarregando, EstadoErro, EstadoVazio } from '../components/EstadosDaTela';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import { montarMatriz } from '../hierarquia/montarMatriz';
@@ -448,28 +449,6 @@ function BarraDeAbas({ ativa, aoTrocar }: { ativa: AbaId; aoTrocar: (a: AbaId) =
       ))}
     </div>
   );
-}
-
-// ── Estados compartilhados pelas abas Cargos e Setores ──────────────────────
-
-export function EstadoCarregando({ texto }: { texto: string }) {
-  return (
-    <div className="h-32 animate-pulse" role="status" aria-live="polite">
-      <span className="sr-only">{texto}</span>
-    </div>
-  );
-}
-
-export function EstadoErro({ erro }: { erro: unknown }) {
-  return (
-    <p role="alert" className="text-sm text-negative">
-      {mensagemDoBanco(erro)}
-    </p>
-  );
-}
-
-export function EstadoVazio({ children }: { children: string }) {
-  return <p className="text-sm text-text-secondary">{children}</p>;
 }
 
 // ── Aba Cargos ────────────────────────────────────────────────────────────────
