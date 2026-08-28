@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check, Plus } from 'lucide-react';
 import { Badge, Button, GlassCard, cn } from '../../../components/ui';
@@ -8,7 +8,6 @@ import {
   useCargos,
   useCriarCargo,
   useCriarSetor,
-  useMembros,
   useSetores,
   useVinculos,
 } from '../../../lib/hooks';
@@ -31,8 +30,10 @@ import { EditorDeCargo } from '../components/EditorDeCargo';
 import { EstadoCarregando, EstadoErro, EstadoVazio } from '../components/EstadosDaTela';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
-import { montarMatriz } from '../hierarquia/montarMatriz';
-import { cargosVisiveis, membrosVisiveis, setoresVisiveis } from '../hierarquia/recortePorQuemOlha';
+import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
+import { PainelHierarquia, type SelecaoDoPainel } from '../hierarquia/PainelHierarquia';
+import { cargosVisiveis, setoresVisiveis } from '../hierarquia/recortePorQuemOlha';
+import { useMatrizDaHierarquia } from '../hierarquia/useMatrizDaHierarquia';
 import { PessoasPage } from './PessoasPage';
 
 /**
@@ -111,21 +112,6 @@ export function HierarquiaPage() {
 
   const vinculos = useVinculos(espacoId);
   const cargos = useCargos(espacoId);
-  // Setores e membros: a grade (Tarefa 6) precisa dos dois aqui em cima
-  // porque ela mora ao LADO das abas, não dentro de nenhuma delas.
-  //
-  // ⚠️ Isto NÃO é de graça em toda aba (correção do achado Minor 7 da revisão
-  // final — o texto anterior dizia "compartilha o cache, sem disparar uma
-  // segunda rede", e isso só vale por aba). `AbaSetores` só monta em
-  // `?aba=setores` e `PessoasPage` só em `?aba=pessoas`: nessas duas a
-  // `queryKey` é a MESMA e o dedupe do React Query faz o cache ser
-  // compartilhado de verdade. Na aba **Cargos** nenhuma das duas está
-  // montada, e estas duas chamadas disparam rede que antes não existia —
-  // inclusive a RPC `membros_do_espaco`. É dívida ACEITA (o custo de a grade
-  // viver fora das abas), registrada no ledger da campanha; se algum dia
-  // incomodar, a saída é carregar sob demanda no branch `visao === 'grade'`.
-  const setores = useSetores(espacoId);
-  const membros = useMembros(espacoId);
 
   const meuVinculo = vinculos.data?.find((v) => v.usuario_id === usuarioId) ?? null;
   const souDono = meuVinculo?.papel === 'dono';
@@ -183,112 +169,17 @@ export function HierarquiaPage() {
   // torná-la padrão tiraria capacidade do produto no meio da campanha.
   const [visao, setVisao] = useState<'abas' | 'grade'>('abas');
 
-  const matriz = useMemo(() => {
-    // MESMOS dados que as abas já carregaram — nenhuma consulta nova: o
-    // cruzamento é o mesmo que `PessoasPage.tsx:472-475` já faz (achar o
-    // vínculo de cada membro por `usuario_id`).
-    const vinculoPorUsuario = new Map((vinculos.data ?? []).map((v) => [v.usuario_id, v]));
-    const meuSetorId = meuVinculo?.setor_id ?? null;
+  // O `useMemo` de ~50 linhas que montava a matriz (setores/membros/vínculos/
+  // cargos + o recorte por quem olha) saiu para `useMatrizDaHierarquia`
+  // (Tarefa 2 do plano A2) — a página fica só com o alternador e o branch de
+  // render abaixo.
+  const { matriz, carregando: carregandoGrade, erro: erroGrade } = useMatrizDaHierarquia(espacoId);
 
-    // Recorte por quem olha (correção pós-review da Tarefa 6): a grade usava
-    // as listas BRUTAS de setores/membros, então um gerente delegado via mais
-    // gente/setor na Grade do que via nas abas — a UI passava a expor mais do
-    // que expunha ontem, sem o dono ter decidido isso. As MESMAS funções que
-    // `AbaSetores`/`PessoasPage` usam (`recortePorQuemOlha.ts`) valem aqui,
-    // para o mesmo usuário ver o MESMO conjunto em qualquer uma das duas
-    // visões.
-    const setoresParaGrade = setoresVisiveis(setores.data ?? [], souDono, meuSetorId);
-    const membrosParaGrade = membrosVisiveis(membros.data ?? [], vinculoPorUsuario, souDono, meuSetorId);
-
-    // Cargos: `montarMatriz` recebe a lista CHEIA (correção pós-review 2), não
-    // `cargosVisiveis` — ela recorta pelo eixo de GERENCIAR (o que este cargo
-    // pode editar/atribuir), não pelo eixo de LER o rótulo de um colega. Se um
-    // gerente delegado de grau 3 tem uma colega Diretora (grau 1) no mesmo
-    // setor, `cargosVisiveis` removeria "Diretora" da lista, `montarMatriz`
-    // não acharia o `cargoId` dela e, pela regra de nunca sumir com ninguém,
-    // jogaria a colega em "Sem cargo definido": uma mentira pior que não
-    // mostrar nada. `PessoasPage.textoDaCelulaDeCargo` já resolve o nome do
-    // cargo pela lista CHEIA por este mesmo motivo — a grade segue a mesma
-    // regra para RÓTULOS.
-    const cargosParaGrade = cargos.data ?? [];
-
-    // Mas a ruling acima tinha um buraco (achado da revisão, correção
-    // pós-review 3): "lista cheia para rótulo" não é "lista cheia para
-    // DESENHAR toda faixa/placa" — `montarMatriz` cria uma faixa para TODO
-    // grau que QUALQUER cargo usa, inclusive um cargo que ninguém visível
-    // ocupa. Sem este segundo filtro, um gerente delegado veria na grade uma
-    // placa "Diretora · 0" que a aba Cargos esconde dele — reabrindo
-    // exatamente o vazamento que a ruling acima fechou, só que para um cargo
-    // vazio em vez de ocupado. A REGRA COMPLETA: uma placa de cargo só
-    // aparece se (a) está em `cargosVisiveis` (ele pode gerenciar) OU (b)
-    // alguém em `membrosParaGrade` a ocupa (ele já vê essa pessoa, então
-    // esconder o cargo dela seria a MESMA mentira da ruling acima). Isto NÃO
-    // reabre `cargosVisiveis` como filtro de `montarMatriz` — ela segue
-    // recebendo a lista cheia para os RÓTULOS; o filtro abaixo só decide
-    // quais placas a `GradeHierarquia` desenha.
-    const cargosPodeGerenciar = new Set(cargosVisiveis(cargosParaGrade, souDono, meuCargo).map((c) => c.id));
-    const cargosOcupados = new Set(
-      membrosParaGrade
-        .map((m) => vinculoPorUsuario.get(m.usuario_id)?.cargo_id ?? null)
-        .filter((id): id is UUID => id !== null),
-    );
-
-    const base = montarMatriz({
-      setores: setoresParaGrade,
-      cargos: cargosParaGrade,
-      pessoas: membrosParaGrade.map((m) => {
-        const vinculo = vinculoPorUsuario.get(m.usuario_id);
-        return {
-          usuarioId: m.usuario_id,
-          nome: m.nome ?? 'Sem nome ainda',
-          avatarUrl: m.avatar_url ?? null,
-          cargoId: vinculo?.cargo_id ?? null,
-          setorId: vinculo?.setor_id ?? null,
-          ativo: vinculo?.ativo ?? true,
-        };
-      }),
-    });
-
-    // E a faixa que sobra VAZIA DOS DOIS LADOS some (achado Important 3 da
-    // revisão final — o último resíduo do mesmo vazamento). `montarMatriz`
-    // deriva `niveisUsados` da lista CHEIA de cargos, então um grau usado só
-    // por cargo oculto ainda desenhava a `<tr>` inteira: barra, numeral e
-    // células vazias, sem placa nenhuma. Para o gerente delegado — boa parte
-    // do público da grade — isso é uma linha de ruído permanente no topo.
-    //
-    // A condição é "não renderiza NADA": nenhuma placa depois do filtro E
-    // nenhuma pessoa em coluna nenhuma. A regra do spec "cargo sem ninguém
-    // aparece na faixa para poder receber gente" continua de pé — um cargo
-    // gerenciável e vazio segue em `cargosPodeGerenciar`, então `cargos` não
-    // fica vazio e a faixa dele NÃO some.
-    //
-    // `posicao`/`totalDeFaixas` ficam INTOCADOS de propósito: eles alimentam
-    // só a escala visual de `escalaDaFaixa` (rank denso), e recontá-los depois
-    // do filtro mudaria a espessura da barra e o tamanho do numeral das faixas
-    // que sobraram — deslocamento visual que este achado não pede.
-    const faixasFiltradas = base.faixas
-      .map((faixa) => ({
-        ...faixa,
-        cargos: faixa.cargos.filter((c) => cargosPodeGerenciar.has(c.id) || cargosOcupados.has(c.id)),
-      }))
-      .filter(
-        (faixa) =>
-          faixa.cargos.length > 0 ||
-          base.colunas.some((coluna) => base.pessoasEm(coluna.setorId, faixa.nivel).length > 0),
-      );
-
-    return { ...base, faixas: faixasFiltradas };
-  }, [setores.data, cargos.data, membros.data, vinculos.data, souDono, meuCargo, meuVinculo]);
-
-  // A grade lê `setores`/`membros`/`vinculos`/`cargos` (o `useMemo` acima) —
-  // achado da revisão: sem este guarda, a grade renderizava incondicionalmente
-  // e, com as quatro queries ainda vazias (carregando OU falhando), a matriz
-  // saía "vazia mas desenhada": a coluna "Sem setor" aparecia com "0 pessoas",
-  // uma afirmação de que a empresa não tem ninguém. Mesmo princípio de
-  // `PessoasPage.tsx` ("SÓ afirma a contagem quando ela é dado de verdade —
-  // nem em erro, nem em carregamento").
-  const carregandoGrade = espacoId === null || setores.isLoading || membros.isLoading || vinculos.isLoading || cargos.isLoading;
-  const erroGrade = setores.error ?? membros.error ?? vinculos.error ?? cargos.error;
+  // A região única do painel (spec A4): qual borda da grade foi clicada por
+  // último. `null` = painel fechado. As três `aoAbrir*` abaixo, passadas para
+  // `GradeHierarquia`, SUBSTITUEM os `() => {}` que só não quebravam nada —
+  // este é o ponto do A2 que mata os ~15 botões mudos da grade.
+  const [selecao, setSelecao] = useState<SelecaoDoPainel>(null);
 
   return (
     <div data-hierarquia className="flex flex-col gap-5">
@@ -332,12 +223,14 @@ export function HierarquiaPage() {
           ) : (
             <GradeHierarquia
               matriz={matriz}
-              // Os três painéis são do plano A2. Até lá, clicar não faz nada
-              // além de não quebrar — nunca deixe um handler vazio silencioso
-              // virar permanente sem estar escrito por quê.
-              aoAbrirSetor={() => {}}
-              aoAbrirCargo={() => {}}
-              aoAbrirPessoa={() => {}}
+              // Os três handlers de verdade (Tarefa 2 do plano A2) — até aqui
+              // eram `() => {}`: a grade renderizava ~15 `<button>` reais
+              // (hover, foco, cursor de clique) que não faziam nada ao
+              // clicar. O conteúdo completo dos painéis é das Tarefas 3-5;
+              // esta tarefa entrega a região e um conteúdo mínimo.
+              aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
+              aoAbrirCargo={(cargoId) => setSelecao({ tipo: 'cargo', id: cargoId })}
+              aoAbrirPessoa={(usuarioId) => setSelecao({ tipo: 'pessoa', id: usuarioId })}
             />
           )}
         </div>
@@ -402,8 +295,47 @@ export function HierarquiaPage() {
           )}
         </>
       )}
+
+      {/* A região única do painel (spec A4) — sempre no mesmo lugar,
+          independente de `visao`/`aba`. Conteúdo mínimo nesta tarefa (o nome
+          do que foi clicado); o conteúdo real de cada tipo é das Tarefas
+          3-5. */}
+      <PainelHierarquia selecao={selecao} aoFechar={() => setSelecao(null)}>
+        <p className="text-base font-semibold text-text-primary">
+          {nomeDaSelecao(matriz, selecao) ?? 'Não encontrado'}
+        </p>
+        <p className="text-sm text-text-secondary">
+          O conteúdo completo deste painel chega nas próximas tarefas do plano A2.
+        </p>
+      </PainelHierarquia>
     </div>
   );
+}
+
+/** Resolve o nome de exibição de uma `SelecaoDoPainel` a partir da MESMA
+ *  `matriz` que a grade já desenhou — nenhuma consulta nova. É conteúdo
+ *  MÍNIMO desta tarefa (Step 6 do brief): o painel real de cada tipo, com
+ *  edição de verdade, é das Tarefas 3-5. */
+function nomeDaSelecao(matriz: MatrizDaHierarquia, selecao: SelecaoDoPainel): string | null {
+  if (!selecao) return null;
+  if (selecao.tipo === 'setor') {
+    return matriz.colunas.find((c) => c.setorId === selecao.id)?.nome ?? null;
+  }
+  if (selecao.tipo === 'cargo') {
+    for (const faixa of matriz.faixas) {
+      const achado = faixa.cargos.find((c) => c.id === selecao.id);
+      if (achado) return achado.nome;
+    }
+    return null;
+  }
+  // 'pessoa': não há índice pronto por `usuarioId` -- percorre as células.
+  for (const coluna of matriz.colunas) {
+    for (const faixa of matriz.faixas) {
+      const achado = matriz.pessoasEm(coluna.setorId, faixa.nivel).find((p) => p.usuarioId === selecao.id);
+      if (achado) return achado.nome;
+    }
+  }
+  return null;
 }
 
 // ── A barra de abas ──────────────────────────────────────────────────────────
