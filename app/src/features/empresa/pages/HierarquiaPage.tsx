@@ -20,7 +20,7 @@ import {
   cargoNaoMaiorQue,
   escoposAoAlcance,
 } from '../../../lib/permissoes';
-import type { Escopo } from '../../../lib/permissoes';
+import type { Escopo, Permissao } from '../../../lib/permissoes';
 import { useAtualizarCargo } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import type { Cargo, EntradaDeCargo, Setor } from '../../../lib/services/hierarquia';
@@ -33,6 +33,7 @@ import { EstadoCarregando, EstadoErro, EstadoVazio } from '../components/Estados
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
+import { PainelDeCargo } from '../hierarquia/PainelDeCargo';
 import { PainelDeSetor } from '../hierarquia/PainelDeSetor';
 import { PainelHierarquia, type SelecaoDoPainel } from '../hierarquia/PainelHierarquia';
 import { cargosVisiveis, setoresVisiveis } from '../hierarquia/recortePorQuemOlha';
@@ -166,6 +167,11 @@ export function HierarquiaPage() {
   /** `null` para o dono (sem restrição); para um delegado, os escopos que não
    *  são mais largos que o dele — mirror da perna de escopo da 0047. */
   const escoposPermitidos = souDono ? null : escoposAoAlcance(meuCargo?.escopo ?? null);
+  /** `null` para o dono (sem restrição); para um delegado, os MEUS próprios
+   *  verbos — mirror da 0045. Calculado UMA VEZ aqui (Tarefa 4 do plano A2)
+   *  para `AbaCargos` E `PainelDeCargo` nunca divergirem nesse terceiro eixo
+   *  — antes desta tarefa só `AbaCargos` existia, e calculava isto inline. */
+  const permissoesPermitidas = souDono ? null : (meuCargo?.permissoes ?? []);
 
   // Alternador temporário: a grade entra ao lado das abas, e as ABAS SEGUEM
   // SENDO O PADRÃO. Trocar o padrão e remover as abas é o plano A2, quando os
@@ -295,6 +301,7 @@ export function HierarquiaPage() {
                   possoMexerEm={possoMexerEm}
                   possoCriarCargo={possoCriarCargo}
                   nivelMinimo={nivelMinimo}
+                  permissoesPermitidas={permissoesPermitidas}
                   escoposPermitidos={escoposPermitidos}
                   vinculos={vinculos.data ?? []}
                 />
@@ -322,9 +329,9 @@ export function HierarquiaPage() {
       )}
 
       {/* A região única do painel (spec A4) — sempre no mesmo lugar,
-          independente de `visao`/`aba`. `tipo === 'setor'` já tem o
-          conteúdo REAL (Tarefa 3); cargo/pessoa seguem no mínimo até as
-          Tarefas 4-5. */}
+          independente de `visao`/`aba`. `tipo === 'setor'` (Tarefa 3) e
+          `tipo === 'cargo'` (Tarefa 4) já têm o conteúdo REAL; pessoa segue
+          no mínimo até a Tarefa 5. */}
       <PainelHierarquia selecao={selecao} aoFechar={() => setSelecao(null)}>
         {selecao?.tipo === 'setor' && espacoId !== null ? (
           <PainelDeSetor
@@ -337,13 +344,26 @@ export function HierarquiaPage() {
             gasto={gastoPorSetorId === null ? null : (gastoPorSetorId.get(selecao.id) ?? 0)}
             mesRotulo={mesRotulo}
           />
+        ) : selecao?.tipo === 'cargo' && espacoId !== null ? (
+          <PainelDeCargo
+            espacoId={espacoId}
+            cargoId={selecao.id}
+            aoFechar={() => setSelecao(null)}
+            souDono={souDono}
+            possoMexerEm={possoMexerEm}
+            nivelMinimo={nivelMinimo}
+            permissoesPermitidas={permissoesPermitidas}
+            escoposPermitidos={escoposPermitidos}
+            vinculos={vinculos.data ?? []}
+            aoCargoDuplicado={(novoCargoId) => setSelecao({ tipo: 'cargo', id: novoCargoId })}
+          />
         ) : (
           <>
             <p className="text-base font-semibold text-text-primary">
               {nomeDaSelecao(matriz, selecao) ?? 'Não encontrado'}
             </p>
             <p className="text-sm text-text-secondary">
-              O conteúdo completo deste painel chega nas próximas tarefas do plano A2.
+              O conteúdo completo deste painel chega na próxima tarefa do plano A2.
             </p>
           </>
         )}
@@ -354,9 +374,8 @@ export function HierarquiaPage() {
 
 /** Resolve o nome de exibição de uma `SelecaoDoPainel` a partir da MESMA
  *  `matriz` que a grade já desenhou — nenhuma consulta nova. Ainda usado
- *  pelo conteúdo MÍNIMO de cargo/pessoa (Tarefas 4-5, pendentes); Setor já
- *  tem o painel real (`PainelDeSetor`, Tarefa 3) e não passa mais por
- *  aqui. */
+ *  pelo conteúdo MÍNIMO de pessoa (Tarefa 5, pendente); Setor (Tarefa 3) e
+ *  Cargo (Tarefa 4) já têm painel real e não passam mais por aqui. */
 function nomeDaSelecao(matriz: MatrizDaHierarquia, selecao: SelecaoDoPainel): string | null {
   if (!selecao) return null;
   if (selecao.tipo === 'setor') {
@@ -433,6 +452,7 @@ function AbaCargos({
   possoMexerEm,
   possoCriarCargo,
   nivelMinimo,
+  permissoesPermitidas,
   escoposPermitidos,
   vinculos,
 }: {
@@ -444,6 +464,11 @@ function AbaCargos({
   possoMexerEm: (cargo: Cargo) => boolean;
   possoCriarCargo: boolean;
   nivelMinimo: number;
+  /** Verbos ao alcance de quem olha (`null` = dono, sem restrição) — 0045.
+   *  Calculado em `HierarquiaPage` (Tarefa 4 do plano A2) — antes desta
+   *  tarefa era uma expressão inline aqui embaixo; agora é a MESMA constante
+   *  que `PainelDeCargo` recebe, para os dois nunca divergirem. */
+  permissoesPermitidas: Permissao[] | null;
   /** Escopos ao alcance de quem olha (`null` = dono, sem restrição) — 0047. */
   escoposPermitidos: Escopo[] | null;
   /** Vínculos do espaço, já carregados pela página-mãe — usado só para contar
@@ -578,7 +603,7 @@ function AbaCargos({
                 // revisão) exige que o editor nunca ofereça marcar um verbo
                 // que eu mesmo não tenho — senão o Salvar seria recusado
                 // pelo RLS depois de o formulário já ter deixado marcar.
-                permissoesPermitidas={souDono ? null : (meuCargo?.permissoes ?? [])}
+                permissoesPermitidas={permissoesPermitidas}
                 // Mesmo mirror, no eixo de VISIBILIDADE (0047): um delegado
                 // nunca marca um escopo mais largo que o dele. Sem isto, um
                 // gerente que só vê o próprio setor alargava um cargo

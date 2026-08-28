@@ -660,3 +660,182 @@ for (const tema of ['claro', 'escuro'] as const) {
     test.info().annotations.push({ type: `contraste-grade-gasto-${tema}`, description: medidos.join(' | ') });
   });
 }
+
+// ── Painel de Cargo (Tarefa 4 do plano A2) ──────────────────────────────────
+//
+// `EditorDeCargo` (`components/EditorDeCargo.tsx`) nunca tinha entrado nesta
+// suíte -- em produção (Fase 6) ele só aparecia dentro de `AbaCargos`, dentro
+// de um `GlassCard` (`--glass-bg`). Composto agora direto sobre
+// `bg-surface-strong` (o fundo do PRÓPRIO painel, `PainelDeCargo.tsx`), três
+// pares são genuinamente NOVOS (não a mesma superfície de nenhuma medição
+// anterior deste arquivo): a legenda do fieldset (`text-muted` sobre
+// `bg-surface-strong`), a linha de permissão MARCADA (`text-primary` sobre
+// `bg-accent-soft`) e a linha de escopo NÃO marcada (`text-secondary` sobre
+// o `bg-surface` que a própria label desenha, `CLASSE_LINHA`). Os estados de
+// erro/sucesso reusam os MESMOS tokens que `painel-setor.spec.ts` já mede
+// (redundante por desenho -- ver o comentário da seção "Grade" acima sobre o
+// motivo de medir mesmo assim: o brief pede todo texto novo NESTA suíte).
+
+const EMPRESA_ID_PC = 'empresa-contraste-painel-cargo';
+const DONO_ID_PC = 'dono-contraste-painel-cargo';
+const DELEGADO_ID_PC = 'delegado-contraste-painel-cargo';
+const CARGO_GERENTE_PC = {
+  id: 'cargo-gerente-ct',
+  nome: 'Gerente',
+  escopo: 'setor',
+  permissoes: ['lancar', 'gerir_pessoas', 'gerir_cargos'],
+  nivel: 3,
+};
+
+async function abrirPainelDeCargoParaMedicao(
+  page: import('playwright/test').Page,
+  tema: 'claro' | 'escuro',
+  como: 'dono' | 'delegado',
+) {
+  await definirTema(page, tema);
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarRest(page, 'cargos', [CARGO_GERENTE_PC]);
+  await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID_PC, nome: 'Empresa Contraste Painel Cargo', pessoal: false }]);
+  await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID_PC]) }),
+  );
+  const usuarioId = como === 'dono' ? DONO_ID_PC : DELEGADO_ID_PC;
+  await injetarSessaoFake(page, usuarioId);
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(
+    page,
+    'espaco_membros',
+    como === 'dono'
+      ? [{ usuario_id: DONO_ID_PC, papel: 'dono', cargo_id: null, setor_id: null, ativo: true }]
+      : // O DELEGADO abre o PRÓPRIO cargo -- `possoMexerEm` recusa (nível não
+        // estritamente abaixo do dele), então o painel mostra a versão
+        // SÓ-LEITURA (`DetalheCargoSomenteLeitura`).
+        [{ usuario_id: DELEGADO_ID_PC, papel: 'membro', cargo_id: CARGO_GERENTE_PC.id, setor_id: null, ativo: true }],
+  );
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: usuarioId, nome: 'Pessoa Teste', avatar_url: null, papel: como === 'dono' ? 'dono' : 'membro' },
+  ]);
+
+  await page.goto('/empresa/pessoas');
+  await page.getByRole('button', { name: 'Grade' }).click();
+  await page.getByRole('button', { name: /Cargo Gerente,/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Cargo' })).toBeVisible();
+}
+
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`Painel de Cargo: contraste AA de EditorDeCargo composto sobre a moldura do painel (tema ${tema})`, async ({
+    page,
+  }) => {
+    await abrirPainelDeCargoParaMedicao(page, tema, 'dono');
+
+    const medidos: string[] = [];
+
+    // A legenda do fieldset -- NUNCA composta sobre `bg-surface-strong` antes
+    // desta tarefa (em `AbaCargos` ela sempre viveu dentro de um `GlassCard`).
+    await medir(
+      page,
+      tema,
+      medidos,
+      'legenda "O que ela vê" (text-muted uppercase sobre bg-surface-strong)',
+      'legend:has-text("O que ela vê")',
+    );
+    // Uma linha de permissão MARCADA -- fundo `bg-accent-soft`, par novo.
+    await medir(
+      page,
+      tema,
+      medidos,
+      'permissão marcada "Lançar despesa e receita" (text-primary sobre bg-accent-soft)',
+      'label:has-text("Lançar despesa e receita")',
+    );
+    // Uma linha de escopo NÃO marcada -- a própria label desenha `bg-surface`
+    // (`CLASSE_LINHA`), par novo (o cargo do dono é `setor`, então "tudo"
+    // fica desmarcado).
+    await medir(
+      page,
+      tema,
+      medidos,
+      'escopo não marcado "Vê os lançamentos de toda a empresa" (text-secondary sobre bg-surface)',
+      'label:has-text("Vê os lançamentos de toda a empresa")',
+    );
+
+    test.info().annotations.push({ type: `contraste-painel-cargo-${tema}`, description: medidos.join(' | ') });
+  });
+}
+
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`Painel de Cargo: contraste AA dos estados de erro e sucesso (tema ${tema})`, async ({ page }) => {
+    await abrirPainelDeCargoParaMedicao(page, tema, 'dono');
+    const painel = page.getByRole('dialog', { name: 'Cargo' });
+    const medidos: string[] = [];
+
+    // Estado de ERRO -- o mesmo cenário do teste de mutação da Guarda 1 em
+    // `painel-cargo.spec.ts` (nome vazio, nunca chega a ir à rede). Mesmos
+    // tokens que `painel-setor.spec.ts` já mede (redundante por desenho).
+    await painel.getByRole('textbox', { name: 'Nome do cargo' }).fill('   ');
+    await painel.getByRole('button', { name: 'Salvar' }).click();
+    await medir(
+      page,
+      tema,
+      medidos,
+      'mensagem de erro "Informe o nome do cargo." (negative sobre bg-surface-strong)',
+      'text=Informe o nome do cargo.',
+    );
+
+    // Corrige o nome (para um valor DIFERENTE do original -- "Salvar" só fica
+    // habilitado quando algo mudou, `EditorDeCargo.tsx:256`) e salva de
+    // verdade -- estado de SUCESSO. O PATCH precisa de uma resposta explícita
+    // (`.single()` em `atualizarCargo` rejeitaria a rede de contenção `[]`).
+    await page.route('**/rest/v1/cargos*', async (rota) => {
+      if (rota.request().method() !== 'PATCH') return rota.fallback();
+      await rota.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...CARGO_GERENTE_PC, nome: 'Gerente Editado' }),
+      });
+    });
+    await painel.getByRole('textbox', { name: 'Nome do cargo' }).fill('Gerente Editado');
+    await painel.getByRole('button', { name: 'Salvar' }).click();
+    await expect(painel.getByText('Cargo salvo.')).toBeVisible();
+    await medir(
+      page,
+      tema,
+      medidos,
+      'mensagem "Cargo salvo." (positive sobre bg-surface-strong)',
+      '[role="dialog"] p[role="status"]',
+    );
+
+    test.info().annotations.push({ type: `contraste-painel-cargo-estados-${tema}`, description: medidos.join(' | ') });
+  });
+}
+
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`Painel de Cargo: contraste AA da versão só-leitura (recorte de autoridade, tema ${tema})`, async ({
+    page,
+  }) => {
+    await abrirPainelDeCargoParaMedicao(page, tema, 'delegado');
+
+    const medidos: string[] = [];
+
+    // `DetalheCargoSomenteLeitura` (`PainelDeCargo.tsx`) -- conteúdo NOVO
+    // desta tarefa, nunca composto sobre `bg-surface-strong` antes (o mirror
+    // dela em `HierarquiaPage.tsx` sempre viveu dentro de um `GlassCard`).
+    await medir(
+      page,
+      tema,
+      medidos,
+      'rótulo "Grau" (text-muted uppercase sobre bg-surface-strong)',
+      'p:has-text("Grau")',
+    );
+    await medir(
+      page,
+      tema,
+      medidos,
+      'item de permissão concedida (text-secondary sobre bg-surface-strong)',
+      'li:has-text("Criar e apagar cargos abaixo do dela")',
+    );
+
+    test.info().annotations.push({ type: `contraste-painel-cargo-leitura-${tema}`, description: medidos.join(' | ') });
+  });
+}
