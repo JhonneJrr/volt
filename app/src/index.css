@@ -225,9 +225,11 @@
   --text-secondary: #5b5770;
   /* Contraste AA (28/08) -- `#918dab` reprovava 2,78:1 sobre `--bg-base` e
      4,73:1 (o piso mais duro do app) sobre o crachá `accent-soft`/`bg-base`
-     da grade de Hierarquia. `#605d71` mede 5,56:1 e 4,73:1 nos mesmos pares
-     (contraste-tokens.spec.ts, tema claro). Ver
-     `.superpowers/varredura-contraste-tema-empresa.md` §4. */
+     da grade de Hierarquia. `#605d71` dá 5,56:1 MEDIDO (contraste-tokens.spec.ts,
+     eyebrow do Painel, tema claro); ~4,78:1 CALCULADO para o crachá
+     `accent-soft` da grade -- par ainda inexistente hoje (`GradeHierarquia.tsx`
+     usa `text-text-secondary` de propósito), a Tarefa 3 é quem vai medi-lo de
+     verdade. Ver `.superpowers/varredura-contraste-tema-empresa.md` §4. */
   --text-muted: #605d71;
 
   --accent: #5b4fe8;
@@ -236,8 +238,9 @@
   --accent-contrast: #ffffff;
 
   /* Contraste AA (28/08) -- `#0e8a55` reprovava 3,82:1 no crachá
-     `positive-soft`/`glass-bg` (o pior uso real). `#0c7447` mede 4,77:1 no
-     mesmo par. O escuro (`#5eeab5`) já passa e NÃO foi tocado, nem
+     `positive-soft`/`glass-bg` (o pior uso real). `#0c7447` dá
+     5,06:1 (contraste-tokens.spec.ts, crachá de tipo de ListaDeLancamentos,
+     tema claro). O escuro (`#5eeab5`) já passa e NÃO foi tocado, nem
      `--positive-soft`. Ver a varredura §4. */
   --positive: #0c7447;
   --positive-soft: rgb(23 178 106 / 0.14);
@@ -250,9 +253,9 @@
 
   /* Contraste AA (28/08) -- `.tema-empresa` herdava `--alerta` do `:root` do
      Pessoal (`#e79a1f`), que reprovava 2,08:1 (o pior número da varredura
-     inteira) no crachá `alerta-soft`/`glass-bg`. `#8b5c13` mede 5,18:1 no
+     inteira) no crachá `alerta-soft`/`glass-bg`. `#8b5c13` mede 5,17:1 no
      mesmo par. Precisa da ponte `--color-alerta` abaixo -- sem ela, esta
-     redefinição não tem efeito nenhum (ver o comentário da ponte, acima).
+     redefinição não tem efeito nenhum (ver o comentário da ponte, abaixo).
      Ver a varredura §4. */
   --alerta: #8b5c13;
 
