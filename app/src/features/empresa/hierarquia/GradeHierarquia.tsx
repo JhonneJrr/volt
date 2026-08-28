@@ -137,23 +137,33 @@ export function GradeHierarquia({
             const rotuloFaixa = faixa.nivel === null ? 'Sem cargo definido' : `Grau ${faixa.nivel}`;
             return (
               <tr key={faixa.nivel ?? 'sem-cargo'}>
-                {/* SEM `aria-label` aqui (achado Minor 8 da revisão final): com
-                    ele, o nome acessível do cabeçalho de linha era "Grau 3" E o
-                    `sr-only` abaixo repetia o MESMO texto no conteúdo — o
-                    leitor de tela anunciava duas vezes ao percorrer a linha.
-                    Dos dois, quem sai é o `aria-label`: o `sr-only` é o único
-                    texto de VERDADE no DOM (a barra e o numeral são
-                    `aria-hidden`, e "3" sozinho não diz "Grau 3"), então
-                    apagá-lo tiraria o rótulo da linha da árvore inteira — e
-                    `grade-hierarquia.spec.ts` o lê por `getByText`.
+                {/* `aria-label` no `<th>` dá o nome acessível conciso do
+                    cabeçalho de linha ("Grau 3"). Sem ele, o nome acessível
+                    vira a concatenação de todo texto da célula (o rótulo do
+                    `sr-only` mais os `aria-label` de cada placa de cargo
+                    daquela faixa) — verboso e repetido a cada célula da
+                    linha, já que `scope="row"` faz o leitor de tela repetir
+                    o cabeçalho ao navegar pela tabela.
+
+                    O `sr-only` abaixo continua existindo como o único texto
+                    de VERDADE no DOM (a barra e o numeral são `aria-hidden`,
+                    e "3" sozinho não diz "Grau 3") porque `grade-
+                    hierarquia.spec.ts` o lê por `getByText`. Ele leva
+                    `aria-hidden="true"` para não duplicar o anúncio do
+                    `aria-label` do `<th>` na árvore de acessibilidade —
+                    continua "visível" para o Playwright (`sr-only` é
+                    `position: absolute`, não `display: none`), só some para
+                    tecnologia assistiva.
 
                     Ele é filho DIRETO do `<th>` por causa do oxlint: aninhado
                     dentro do `<div>` (profundidade 3), `jsx-a11y(control-has-
                     associated-label)` não o enxergava e acusava o cabeçalho
                     como controle sem rótulo. `sr-only` é `position: absolute`,
                     então sair do flex não muda um pixel. */}
-                <th scope="row" className="py-1.5 pr-3 text-left align-top">
-                  <span className="sr-only">{rotuloFaixa}</span>
+                <th scope="row" className="py-1.5 pr-3 text-left align-top" aria-label={rotuloFaixa}>
+                  <span className="sr-only" aria-hidden="true">
+                    {rotuloFaixa}
+                  </span>
                   <div className="flex items-start gap-2.5 pt-1">
                     <span
                       aria-hidden
