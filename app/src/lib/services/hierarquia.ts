@@ -15,6 +15,7 @@
  * atacante controla.
  */
 import { supabase } from '../supabase';
+import { corHexValida } from '../corSetorValidacao';
 import type { Escopo, Permissao } from '../permissoes';
 import type { UUID } from '../../types';
 
@@ -83,6 +84,9 @@ export async function listarSetores(espacoId: UUID): Promise<Setor[]> {
 }
 
 export async function criarSetor(espacoId: UUID, entrada: EntradaDeSetor): Promise<Setor> {
+  if (entrada.cor !== undefined && !corHexValida(entrada.cor)) {
+    throw new Error('Cor inválida — use o formato #RRGGBB (ex.: #7C6FE8).');
+  }
   const { data, error } = await supabase
     .from('setores')
     .insert({
@@ -109,6 +113,9 @@ export async function criarSetor(espacoId: UUID, entrada: EntradaDeSetor): Promi
  * não é retorno mudo.
  */
 export async function atualizarSetor(setorId: UUID, entrada: EntradaDeSetor): Promise<Setor> {
+  if (entrada.cor !== undefined && !corHexValida(entrada.cor)) {
+    throw new Error('Cor inválida — use o formato #RRGGBB (ex.: #7C6FE8).');
+  }
   const { data, error } = await supabase
     .from('setores')
     .update({
@@ -134,44 +141,34 @@ const TABELAS_QUE_USAM_SETOR = [
 
 /**
  * Apaga um setor. NENHUM chamador existe hoje — o painel de setor é do plano
- * A2 — então esta guarda não é risco vivo em produção agora. Mas o texto
- * abaixo tem de ser verdade ANTES de qualquer botão de apagar nascer, porque
- * é a verificação de quem for construir esse botão.
+ * A2 — então esta função ainda é código morto em produção. Mas a guarda
+ * abaixo passou a ser real com a migration `0049`: o docblock anterior
+ * (agosto) era honesto sobre a AUSÊNCIA de proteção no servidor; esta versão
+ * teria de mentir para continuar dizendo a mesma coisa, então foi reescrita.
  *
- * ⚠️ A guarda abaixo (contar as cinco tabelas antes de apagar) é SÓ DO
- * CLIENTE. A policy `setores_delete` (0030:133-136) confere apenas
- * autoridade — `espacos_meus_como_dono()` — e não existe trigger, nem
- * `on delete restrict`, nem predicado de "setor vazio" no servidor. Somado ao
- * `on delete set null` de todo FK de `setor_id` (`espaco_membros` e
- * `transacoes` em 0031:84-85,100-101; `orcamentos` em 0037:140-141; `metas`
- * em 0038:115-116; `categorias` em 0040:229-230), isso quer dizer que:
+ * ✅ Duas camadas, cada uma com um papel diferente:
  *
- * (a) hoje esta contagem é a ÚNICA barreira contra apagar um setor em uso —
- *     não uma camada extra por cima de uma defesa do banco;
- * (b) existe uma janela TOCTOU entre a contagem e o `.delete()` abaixo, e
- *     qualquer outro cliente (PostgREST direto, outra aba, um bug futuro que
- *     chame só a segunda metade) contorna esta função inteira e apaga o
- *     setor em uso sem aviso nenhum;
- * (c) por isso NENHUM botão de apagar setor pode ir para a tela antes de
- *     existir uma guarda de SERVIDOR — expor esta função hoje venderia uma
- *     segurança que o banco não garante;
- * (d) essa guarda de servidor — um trigger `before delete` em `setores`, ou
- *     `on delete restrict` nos FKs compostos, a decidir caso a caso — é
- *     PRÉ-REQUISITO do plano A2, não um reforço opcional. Sem ela, a função
- *     abaixo é checagem de UX, não proteção de dado;
- * (e) e a contagem é FILTRADA POR RLS: ela mede o que o CHAMADOR enxerga, não
- *     o que existe. Hoje isso é seguro por acidente de escopo — `setores_delete`
- *     (0030:133-136) é dono-só, e o dono está em `espacos_escopo_tudo()`, então
- *     o que ele vê é tudo. **Se a policy de delete for alargada** (um gerente
- *     com `escopo = 'setor'`, por exemplo), esta contagem fica CEGA sem
- *     nenhuma mudança de código aqui: ela devolveria zero para linhas que o
- *     RLS esconde do chamador, e a função apagaria um setor em uso jurando
- *     que estava livre. Alargar a policy de delete OBRIGA a mover esta
- *     contagem para o servidor.
+ * 1. A contagem abaixo (cliente) é feedback RÁPIDO — mostra ao usuário, antes
+ *    de qualquer round-trip de escrita, o que está usando o setor. Continua
+ *    filtrada por RLS: mede o que o CHAMADOR enxerga, não o que existe de
+ *    verdade. Hoje isso é seguro por acidente de escopo (`setores_delete`,
+ *    0030:133-136, é dono-só, e o dono está em `espacos_escopo_tudo()`); se
+ *    essa policy for alargada um dia, esta contagem pode voltar a ficar cega
+ *    para linhas que o RLS esconde do chamador — mas isso deixou de importar
+ *    para a SEGURANÇA do dado, porque:
+ * 2. O `.delete()` abaixo passa pelo trigger `before delete`
+ *    `impedir_apagar_setor_em_uso` (migration `0049`, `security definer`,
+ *    portanto SEM o filtro de RLS acima). Ele conta as MESMAS cinco tabelas
+ *    de verdade e recusa a exclusão com `errcode 55000` se alguma tiver linha
+ *    — fechando a janela TOCTOU e qualquer caminho que contorne esta função
+ *    (PostgREST direto, outra aba, um bug futuro). O `catch` abaixo traduz
+ *    esse erro para o usuário.
  *
- * Um DELETE que passasse por cima desta contagem não apagaria só o setor:
- * apagaria **o centro de custo de todo lançamento histórico dele**, em
- * silêncio, sem volta, mudando a DRE de meses fechados.
+ * Sem a camada 2, um DELETE que passasse por cima da contagem do cliente não
+ * apagaria só o setor: apagaria **o centro de custo de todo lançamento
+ * histórico dele**, em silêncio, sem volta, mudando a DRE de meses fechados.
+ * É por isso que a 0049 é pré-requisito do plano A2 (Tarefas 2-5), não um
+ * reforço opcional.
  */
 export async function apagarSetor(setorId: UUID): Promise<void> {
   const emUso: string[] = [];
@@ -201,7 +198,20 @@ export async function apagarSetor(setorId: UUID): Promise<void> {
   }
 
   const { data, error } = await supabase.from('setores').delete().eq('id', setorId).select('id');
-  if (error) throw error;
+  if (error) {
+    // `55000` é o trigger `impedir_apagar_setor_em_uso` (migration 0049) —
+    // a contagem do CLIENTE acima ficou desatualizada (outra aba, outro
+    // usuário) e o servidor pegou o que o RLS escondia. Traduz para o mesmo
+    // formato de mensagem da contagem local, para o usuário nunca ver
+    // "setor em uso: 3 lancamento(s)" (ASCII cru da exceção do banco).
+    if (error.code === '55000') {
+      throw new Error(
+        'Este setor ainda está em uso — o servidor recusou apagar. ' +
+          'A contagem acima pode estar desatualizada: atualize a página e tente de novo.',
+      );
+    }
+    throw error;
+  }
   if (!data || data.length === 0) {
     throw new Error('Você não tem autoridade para apagar este setor.');
   }

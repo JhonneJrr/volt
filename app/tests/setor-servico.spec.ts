@@ -1,5 +1,6 @@
 import { test, expect } from 'playwright/test';
 import { readFileSync } from 'node:fs';
+import { corHexValida } from '../src/lib/corSetorValidacao';
 
 const FONTE = readFileSync(new URL('../src/lib/services/hierarquia.ts', import.meta.url), 'utf8');
 
@@ -97,4 +98,69 @@ test('apagarSetor confere as CINCO tabelas que apontam para setor', () => {
   for (const tabela of ['espaco_membros', 'transacoes', 'categorias', 'orcamentos', 'metas']) {
     expect(corpo, `confere ${tabela}`).toContain(`'${tabela}'`);
   }
+});
+
+// ============================================================================
+// corHexValida -- validacao pura de #RRGGBB (Tarefa 1 do plano A2).
+//
+// Importada de verdade (nao FONTE.indexOf) porque `corSetorValidacao.ts` nao
+// importa `lib/supabase.ts` -- ver o docblock do proprio arquivo. Os testes
+// acima usam leitura de texto porque `hierarquia.ts` importa `supabase`
+// (que lanca sem VITE_SUPABASE_URL/ANON_KEY fora do bundle do Vite); aqui a
+// funcao pode rodar de verdade, entao a REGRA e provada, nao so o texto dela.
+// ============================================================================
+
+test('corHexValida aceita #RRGGBB bem formado', () => {
+  expect(corHexValida('#7C6FE8')).toBe(true);
+  expect(corHexValida('#000000')).toBe(true);
+  expect(corHexValida('#ffffff')).toBe(true);
+});
+
+test('corHexValida recusa sem #', () => {
+  expect(corHexValida('7C6FE8')).toBe(false);
+});
+
+test('corHexValida recusa 3 digitos (forma curta CSS, nao aceita aqui)', () => {
+  expect(corHexValida('#fff')).toBe(false);
+});
+
+test('corHexValida recusa 8 digitos (RRGGBBAA)', () => {
+  expect(corHexValida('#7C6FE8FF')).toBe(false);
+});
+
+test('corHexValida recusa string vazia', () => {
+  expect(corHexValida('')).toBe(false);
+});
+
+test('corHexValida aceita null e undefined -- "sem cor escolhida" e estado legitimo', () => {
+  expect(corHexValida(null)).toBe(true);
+  expect(corHexValida(undefined)).toBe(true);
+});
+
+test('criarSetor e atualizarSetor chamam corHexValida antes de escrever', () => {
+  // Achado do proprio processo desta tarefa: sem isto, alguem podia reescrever
+  // a validacao inline (duplicando a regex, ou esquecendo de chamar em uma das
+  // duas funcoes) e nenhum teste acima perceberia -- eles testam a FUNCAO pura,
+  // nao QUEM a chama.
+  for (const nome of ['criarSetor', 'atualizarSetor']) {
+    expect(corpoDa(nome), `${nome} valida a cor antes do insert/update`).toContain(
+      'corHexValida(entrada.cor)',
+    );
+  }
+});
+
+test('apagarSetor traduz o erro 55000 do trigger do servidor', () => {
+  // O trigger `impedir_apagar_setor_em_uso` (migration 0049) levanta
+  // `errcode 55000` quando o servidor -- nao mais so o cliente -- recusa
+  // apagar um setor em uso. Sem esta traducao, o usuario veria o texto ASCII
+  // cru da excecao do banco ("setor em uso: 3 lancamento(s)").
+  const corpo = corpoDa('apagarSetor');
+  expect(corpo, "checa error.code === '55000'").toContain("error.code === '55000'");
+  const posCodigo = corpo.indexOf("error.code === '55000'");
+  const posThrow = corpo.indexOf('throw new Error(', posCodigo);
+  const posThrowGenerico = corpo.indexOf('throw error;', posCodigo);
+  expect(posCodigo, 'o check existe').toBeGreaterThan(-1);
+  expect(posThrow, 'ha throw com mensagem traduzida logo depois do check').toBeGreaterThan(-1);
+  expect(posThrowGenerico, 'ha um throw error; generico para os demais codigos').toBeGreaterThan(-1);
+  expect(posThrow, 'a mensagem traduzida vem ANTES do throw generico').toBeLessThan(posThrowGenerico);
 });
