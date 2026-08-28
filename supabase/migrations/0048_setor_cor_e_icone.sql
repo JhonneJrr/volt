@@ -18,8 +18,15 @@
 -- Sem policy nova: as policies de `setores` (0030, 0040) recortam por espaco e
 -- nao olham colunas. Sem grant novo: o grant em massa da 0016 ja cobre.
 --
--- Idempotente (`if not exists`). PG 17.6 (Supabase). Nao aplicada por esta
--- tarefa -- aplicar exige palavra explicita do dono, em passo proprio.
+-- Idempotente (`if not exists`). PG 17.6 (Supabase).
+--
+-- APLICADA EM PRODUCAO em 27/08/2026 (autorizacao explicita do dono, no mesmo
+-- dia em que este arquivo foi escrito). O cabecalho dizia "Nao aplicada por
+-- esta tarefa -- aplicar exige palavra explicita do dono, em passo proprio":
+-- verdade quando o commit saiu, falso horas depois. Convencao do repo
+-- (0038/0041/0043/0045/0046): migration aplicada e IMUTAVEL na logica
+-- executavel -- nao edite este arquivo, corrija com migration nova. Corrigido
+-- aqui so o TEXTO deste comentario, mesmo padrao da NOTA da 0039.
 -- ============================================================================
 
 alter table public.setores add column if not exists cor text;
