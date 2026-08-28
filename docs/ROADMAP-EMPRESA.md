@@ -161,6 +161,70 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
+## Contraste AA do tema Empresa — fechado em 28/08, SEM MERGE
+
+Plano: `docs/superpowers/plans/2026-08-28-contraste-aa-tema-empresa.md` (3
+tarefas). Requisitos: `.superpowers/varredura-contraste-tema-empresa.md`, a
+varredura de medição — **não houve spec próprio**, a varredura faz esse papel.
+Ledger: `.superpowers/sdd/2026-08-28-contraste-aa-tema-empresa/progress.md`.
+8 commits, `29a434c..7b4bfa0`, **nada mergeado e nada pushado**.
+
+Nasceu de um achado do fecho do plano A1: o `--text-muted` do `.tema-empresa`
+reprovava AA. **A varredura descobriu que eram três tokens, não um**, em 10 das
+11 telas.
+
+### O que estava quebrado, e o que ficou
+
+| Token | Tema | Antes | Depois | Superfície medida |
+|---|---|---|---|---|
+| `--text-muted` | claro | `#918dab` · **2,78:1** | `#605d71` · **5,56:1** | eyebrow sobre `--bg-base` |
+| `--text-muted` | escuro | `#7d7996` · **3,66:1** | `#9691b4` · **5,08:1** | `--glass-bg-hover` |
+| `--positive` | claro | `#0e8a55` · **3,82:1** | `#0c7447` · **5,06:1** | crachá `positive-soft`/`glass-bg` |
+| `--alerta` | claro | `#e79a1f` · **2,08:1** | `#8b5c13` · **5,17:1** | crachá `alerta-soft`/`glass-bg` |
+
+E o ponto mais apertado do app inteiro, medido pela primeira vez na Tarefa 3:
+o **crachá de cargo da grade, 4,72:1** no claro — passa o piso de 4,5:1 por
+**0,22**. Foi ele que calibrou o valor de `--text-muted`, e até então ninguém o
+tinha medido, porque o par não existia até a reversão criá-lo.
+
+### A armadilha que quase fez o conserto ser fantasma
+
+O `--alerta` **não era definido** dentro de `.tema-empresa` — era herdado do
+`:root` do tema Pessoal — e a ponte `--color-alerta: var(--alerta)` existia
+**só no `@theme`**, sem ser repetida nos blocos de tema, ao contrário de todos
+os outros tokens semânticos.
+
+Medido na prática pela Tarefa 2: **sem a ponte repetida no bloco escuro,
+`--color-alerta` computava `#8b5c13` — o valor CLARO — dentro do tema ESCURO.**
+Âmbar escuro sobre fundo escuro, o oposto do conserto. E **nenhum teste teria
+acusado**: o teste-âncora do escuro mede `--text-muted`, não o alerta.
+
+Só apareceu porque o brief mandou **medir o valor computado** em vez de
+raciocinar sobre a cascata. É o registro de por que essa instrução existe.
+
+### A rede que faltava, e que agora existe
+
+`app/tests/visual-empresa/contraste-tokens.spec.ts` — 6 testes (3 telas × 2
+temas), escrito **antes** do conserto e deliberadamente vermelho (4 de 6
+falhando), depois verde pelo CSS e não por ajuste. Mede **cor computada no
+navegador**, com `corDoTextoPintadoDe`, que compõe `opacity`.
+
+⚠️ A função antiga `corDoTextoDe` **ignora `opacity`** e teria aprovado os dois
+defeitos que motivaram esta fase. Use sempre a nova.
+
+### Números do fecho
+
+`visual-empresa` 215/215 · `visual` 217 passed + 2 skipped · lint exit 0 com
+zero `jsx-a11y` · build exit 0. Cada projeto rodado sozinho.
+
+### A revisão ampla de branch foi PULADA, por decisão do dono
+
+Ele perguntou por que o A2 ainda não tinha começado, recebeu a conta honesta, e
+escolheu fechar a fase sem a revisão whole-branch. Sustenta-se: são 3 tarefas
+pequenas, **cada uma teve revisão própria mais re-revisão escopada** (a T2 em
+Opus), o diff é um arquivo de CSS mais dois componentes, e o teste-âncora é a
+rede — ele reprova por medição real se qualquer token regredir.
+
 ## Campanha de reestruturação de UI/UX — plano A1 (Hierarquia: fundação e grade) — fechado em 28/08, SEM MERGE
 
 Spec da campanha inteira (4 telas):
@@ -702,13 +766,33 @@ qualquer no meio dele.
 Palavras dele: *"primeiro 1 e depois segue a normal normal que ja iriamos
 seguir"*.
 
-1. **Consertar o `--text-muted` do `.tema-empresa`** — o achado de contraste AA.
-   Ver PARTE 6.
-2. **Depois o A2 · painéis + corte das abas** — a continuação normal da campanha.
+1. ~~Consertar o `--text-muted` do `.tema-empresa`~~ — ✅ **FEITO em 28/08**, e
+   virou fase própria porque eram **três** tokens, não um. Ver a seção dela na
+   PARTE 2.
+2. **AQUI → A2 · painéis + corte das abas** — a continuação normal da campanha.
    É quem faz a grade EDITAR e quem apaga as abas.
 
 Depois disso seguem A3 (fecha a Fase A), e as Fases B (DRE) e C (Análises +
 Painel), com spec pronto e plano não escrito.
+
+### ⏳ Duas decisões de DESIGN esperando o dono — as duas se julgam vendo, não lendo
+
+Nenhuma bloqueia o A2, e as duas são reversíveis numa linha.
+
+1. **A rampa de texto do tema claro colapsou.** `--text-muted` (`#605d71`) ficou
+   a **1,08:1** do `--text-secondary` (`#5b5770`): visualmente a mesma cor, em
+   10 telas. AA foi alcançado — o que se perdeu foi a distinção de desenho entre
+   "secundário" e "apagado". **É defeito do plano**, não da execução: o valor foi
+   ditado no brief. A alternativa mais clara (`#6a677d`) dá só 1,27:1 e
+   reprovaria o crachá da grade em 4,06:1, matando a reversão da Tarefa 3. A
+   causa raiz é a rampa clara mal distribuída: sobra espaço entre primário e
+   secundário, e quase nenhum entre secundário e o piso de AA. **Consertar de
+   verdade é redesenhar a rampa** — muda 10 telas e pede medição própria.
+2. **O `--alerta` do Empresa nunca foi desenhado.** Era herdado do tema Pessoal,
+   e por isso o pior número da varredura (2,08:1). O conserto (`#8b5c13`) é o
+   âmbar original escurecido até passar, e é o maior salto perceptual dos três:
+   âmbar vivo vira âmbar escuro. **Opção B, registrada e não escolhida:**
+   desenhar um `--alerta` próprio do Empresa do zero.
 
 ### Três pré-requisitos que o A2 herda do A1 — levantados, não resolvidos
 
