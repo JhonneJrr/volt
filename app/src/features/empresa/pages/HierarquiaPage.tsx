@@ -353,9 +353,10 @@ export function HierarquiaPage() {
 }
 
 /** Resolve o nome de exibição de uma `SelecaoDoPainel` a partir da MESMA
- *  `matriz` que a grade já desenhou — nenhuma consulta nova. É conteúdo
- *  MÍNIMO desta tarefa (Step 6 do brief): o painel real de cada tipo, com
- *  edição de verdade, é das Tarefas 3-5. */
+ *  `matriz` que a grade já desenhou — nenhuma consulta nova. Ainda usado
+ *  pelo conteúdo MÍNIMO de cargo/pessoa (Tarefas 4-5, pendentes); Setor já
+ *  tem o painel real (`PainelDeSetor`, Tarefa 3) e não passa mais por
+ *  aqui. */
 function nomeDaSelecao(matriz: MatrizDaHierarquia, selecao: SelecaoDoPainel): string | null {
   if (!selecao) return null;
   if (selecao.tipo === 'setor') {

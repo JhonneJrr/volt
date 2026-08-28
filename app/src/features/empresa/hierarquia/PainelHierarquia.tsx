@@ -102,6 +102,21 @@ export function PainelHierarquia({ selecao, aoFechar, children }: PainelHierarqu
     primeiro?.focus();
 
     function aoTeclar(evento: KeyboardEvent) {
+      // Cede para um diálogo mais interno (achado I1 da revisão da Tarefa 3):
+      // `Dialog.tsx` (`ConfirmDialog`, usado por `PainelDeSetor` E por
+      // `CategoriasDoSetor` para apagar) não usa portal — renderiza DENTRO
+      // de `painelRef`, com o PRÓPRIO listener de `keydown` no `document`.
+      // Sem esta cessão, o listener DESTE painel (registrado primeiro) roda
+      // ANTES do listener do diálogo aninhado a cada tecla: `Escape` fechava
+      // os dois de uma vez, e o trap de `Tab` media o ÚLTIMO focável do
+      // PAINEL (o botão destrutivo do `ConfirmDialog`) e devolvia o foco
+      // para o "Fechar" do painel, atrás do véu do diálogo de confirmação —
+      // o `Tab` escapava para trás do véu. Se o `role="dialog"` mais
+      // profundo do documento não é ESTE painel, alguém mais interno está
+      // aberto: só ele decide o que a tecla faz.
+      const dialogos = document.querySelectorAll('[role="dialog"]');
+      if (dialogos.length > 0 && dialogos[dialogos.length - 1] !== painel) return;
+
       if (evento.key === 'Escape') {
         evento.preventDefault();
         aoFecharRef.current();

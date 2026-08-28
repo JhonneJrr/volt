@@ -46,16 +46,16 @@
  */
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { Button, Icone, ICONES_CATEGORIA, Input, cn, nomeIconeInicial } from '../../../components/ui';
+import { Button, ICONES_CATEGORIA, Icone, Input, nomeIconeInicial } from '../../../components/ui';
 import type { NomeIcone } from '../../../components/ui';
 import { corHexValida } from '../../../lib/corSetorValidacao';
 import { formatBRL } from '../../../lib/format';
 import { useAtualizarSetor, useApagarSetor, useSetores } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import type { Escopo } from '../../../lib/permissoes';
-import type { Setor } from '../../../lib/services/hierarquia';
+import type { EntradaDeSetor, Setor } from '../../../lib/services/hierarquia';
 import type { UUID } from '../../../types';
-import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
+import { CategoriasDoSetor, SeletorDeIcone } from '../components/CategoriasDoSetor';
 import { EstadoCarregando, EstadoErro } from '../components/EstadosDaTela';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { corDoSetor } from './corDoSetor';
@@ -118,7 +118,9 @@ function ConteudoDoPainelDeSetor({
 
   const [nome, setNome] = useState(setor.nome);
   const [cor, setCor] = useState(setor.cor ?? '');
-  const [icone, setIcone] = useState<NomeIcone>(() => nomeIconeInicial(setor.icone, ICONES_CATEGORIA[0]));
+  const iconeInicial = nomeIconeInicial(setor.icone, ICONES_CATEGORIA[0]);
+  const [icone, setIcone] = useState<NomeIcone>(iconeInicial);
+  const [erroNome, setErroNome] = useState<string | null>(null);
   const [erroCor, setErroCor] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [salvo, setSalvo] = useState(false);
@@ -131,9 +133,20 @@ function ConteudoDoPainelDeSetor({
   }
 
   async function salvar() {
+    const nomeTrim = nome.trim();
     const corTrim = cor.trim();
-    // ── O CORTE COM A REDE FICA AQUI ──────────────────────────────────────
-    // Uma cor mal formada nunca sai desta função: nenhum `mutateAsync` (logo
+    // ── OS DOIS CORTES COM A REDE FICAM AQUI ────────────────────────────────
+    // Nome vazio (achado M2 da revisão): `setores.nome` é `not null` mas
+    // sem CHECK de vazio -- sem este gate, "Salvar" com o campo apagado
+    // gravava uma coluna vazia (e uma linha sem rótulo na grade). O caminho
+    // de CRIAÇÃO já tem essa guarda (`CriacaoInline.tsx`, "Informe o nome
+    // d{o|a} X") -- este é o espelho dela na EDIÇÃO.
+    if (nomeTrim === '') {
+      setErroNome('Informe o nome do setor.');
+      return;
+    }
+    setErroNome(null);
+    // Cor mal formada nunca sai desta função: nenhum `mutateAsync` (logo
     // nenhum `fetch`) é disparado quando `corHexValida` recusa. String vazia
     // é "nenhuma cor escolhida" (mesma regra de `corHexValida`/`Setor.cor`),
     // não um valor a validar como hex.
@@ -144,11 +157,19 @@ function ConteudoDoPainelDeSetor({
     setErroCor(null);
     setErro(null);
     setSalvo(false);
+    // `icone` só entra no corpo quando o usuário de fato MUDOU o seletor
+    // (achado M3 da revisão): sem isto, quem só editava o NOME de um setor
+    // sem ícone escolhido gravava o ícone default (`ICONES_CATEGORIA[0]`)
+    // como se tivesse sido uma escolha -- `atualizarSetor` trata campo
+    // omitido como UPDATE PARCIAL (`services/hierarquia.ts:123-124`), então
+    // omitir aqui é "não mexe nessa coluna", o comportamento certo.
+    const entrada: EntradaDeSetor = {
+      nome: nomeTrim,
+      cor: corTrim === '' ? null : corTrim,
+      ...(icone !== iconeInicial ? { icone } : {}),
+    };
     try {
-      await atualizarSetor.mutateAsync({
-        setorId: setor.id,
-        entrada: { nome, cor: corTrim === '' ? null : corTrim, icone },
-      });
+      await atualizarSetor.mutateAsync({ setorId: setor.id, entrada });
       setSalvo(true);
     } catch (e) {
       setErro(mensagemDoBanco(e));
@@ -172,7 +193,7 @@ function ConteudoDoPainelDeSetor({
 
   const nomeMudou = nome.trim() !== setor.nome;
   const corMudou = cor.trim() !== (setor.cor ?? '');
-  const iconeMudou = icone !== nomeIconeInicial(setor.icone, ICONES_CATEGORIA[0]);
+  const iconeMudou = icone !== iconeInicial;
   const hasMudanca = nomeMudou || corMudou || iconeMudou;
 
   const corPreview = corDoSetor({ id: setor.id, cor: cor.trim() === '' ? null : cor.trim() });
@@ -204,8 +225,10 @@ function ConteudoDoPainelDeSetor({
           <Input
             label="Nome do setor"
             value={nome}
+            error={erroNome ?? undefined}
             onChange={(e) => {
               limparFeedback();
+              setErroNome(null);
               setNome(e.target.value);
             }}
           />
@@ -222,37 +245,16 @@ function ConteudoDoPainelDeSetor({
             }}
           />
 
-          <fieldset role="radiogroup" className="flex flex-col gap-2">
-            <legend className="mb-1 text-sm font-medium text-text-secondary">Ícone</legend>
-            <div className="grid max-h-[148px] grid-cols-5 gap-2 overflow-y-auto">
-              {ICONES_CATEGORIA.map((nomeIcone) => {
-                const ativo = nomeIcone === icone;
-                return (
-                  <button
-                    key={nomeIcone}
-                    type="button"
-                    role="radio"
-                    aria-checked={ativo}
-                    aria-label={`Ícone ${nomeIcone}`}
-                    onClick={() => {
-                      limparFeedback();
-                      setIcone(nomeIcone);
-                    }}
-                    className={cn(
-                      'flex aspect-square items-center justify-center rounded-glass-sm border',
-                      'transition-colors duration-[var(--duration-fast)] ease-glass',
-                      'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-                      ativo
-                        ? 'border-accent bg-accent-soft text-accent-strong'
-                        : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
-                    )}
-                  >
-                    <Icone nome={nomeIcone} size={16} style={ativo ? { color: corPreview } : undefined} />
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
+          {/* Reaproveitado de `CategoriasDoSetor.tsx` (achado M5 da revisão) —
+              não uma terceira cópia do mesmo fieldset. */}
+          <SeletorDeIcone
+            icone={icone}
+            cor={corPreview}
+            aoMudarIcone={(nomeIcone) => {
+              limparFeedback();
+              setIcone(nomeIcone);
+            }}
+          />
 
           <div className="flex items-center justify-end gap-3">
             {erro && (

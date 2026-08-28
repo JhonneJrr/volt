@@ -190,6 +190,61 @@ test('cor invalida e recusada ANTES de ir a rede -- nenhum PATCH dispara', async
   expect(patchDisparou, 'nenhum PATCH deveria ter disparado para uma cor invalida').toBe(false);
 });
 
+/**
+ * M2 da revisão: `setores.nome` é `not null` mas sem CHECK de vazio -- sem
+ * este gate, "Salvar" com o nome apagado gravava uma coluna vazia (uma
+ * linha sem rótulo na grade). Mesma disciplina do teste de cor acima: o
+ * PATCH tem de FALHAR de propósito para provar que a rejeição é ANTES da
+ * rede, não uma mensagem que só aparece depois de uma resposta de erro.
+ */
+test('nome vazio e recusado ANTES de ir a rede -- nenhum PATCH dispara', async ({ page }) => {
+  let patchDisparou = false;
+  await page.route('**/rest/v1/setores*', async (rota: Route) => {
+    if (rota.request().method() !== 'PATCH') return rota.fallback();
+    patchDisparou = true;
+    await rota.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"nao deveria chegar aqui"}' });
+  });
+
+  const painel = await abrirPainelDoSetor(page);
+  await painel.getByRole('textbox', { name: 'Nome do setor' }).fill('   '); // só espaço -- trim vira vazio
+  await painel.getByRole('button', { name: 'Salvar' }).click();
+
+  await expect(painel.getByText('Informe o nome do setor.')).toBeVisible();
+  await expect(painel.getByText('nao deveria chegar aqui')).toHaveCount(0);
+  expect(patchDisparou, 'nenhum PATCH deveria ter disparado para um nome vazio').toBe(false);
+});
+
+/**
+ * M3 da revisão: editar só o NOME de um setor sem ícone escolhido não pode
+ * gravar o ícone default (`ICONES_CATEGORIA[0]`) como se fosse escolha do
+ * usuário -- `atualizarSetor` trata campo omitido como UPDATE PARCIAL
+ * (`services/hierarquia.ts:123-124`), então o corpo do PATCH não deve nem
+ * conter a chave `icone` quando ele nunca foi tocado.
+ */
+test('editar so o nome NAO grava um icone que o usuario nunca escolheu', async ({ page }) => {
+  let corpoRecebido: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/setores*', async (rota: Route) => {
+    if (rota.request().method() !== 'PATCH') return rota.fallback();
+    corpoRecebido = rota.request().postDataJSON();
+    await rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: SETOR_COMERCIAL.id, nome: 'Comercial Novo', cor: null, icone: null }),
+    });
+  });
+
+  const painel = await abrirPainelDoSetor(page);
+  await painel.getByRole('textbox', { name: 'Nome do setor' }).fill('Comercial Novo');
+  await painel.getByRole('button', { name: 'Salvar' }).click();
+
+  await expect(painel.getByText('Setor salvo.')).toBeVisible();
+  expect(corpoRecebido, 'o PATCH chegou').not.toBeNull();
+  expect(
+    corpoRecebido && 'icone' in corpoRecebido,
+    'o PATCH nao deveria conter "icone" -- o usuario nunca mudou o seletor',
+  ).toBe(false);
+});
+
 // ── Apagar -- mostra o motivo real, nao uma mensagem generica ──────────────
 
 /** As cinco tabelas que `apagarSetor` conta antes do DELETE, cada uma com a
@@ -254,6 +309,122 @@ test('apagar um setor livre de uso apaga de verdade e fecha o painel', async ({ 
   await page.getByRole('dialog', { name: /Apagar/ }).getByRole('button', { name: 'Apagar setor' }).click();
 
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+/**
+ * ── M9 da revisão: o ramo do 55000 (tradução do erro do SERVIDOR) ────────
+ * Os dois testes acima só exercitam a contagem do CLIENTE -- nunca o
+ * caminho em que o cliente vê "livre" (uma janela desatualizada, outra
+ * aba/usuário) e o SERVIDOR (o trigger `impedir_apagar_setor_em_uso`,
+ * migration 0049) recusa o DELETE de verdade. É essa camada que legitima o
+ * botão existir (ver o docblock de `apagarSetor`, `services/hierarquia.ts`).
+ * Simulado aqui: contagem do cliente toda zero (setor "livre"), mas o
+ * DELETE volta com o erro `55000` cru do banco.
+ */
+test('apagar recusado pelo SERVIDOR (55000) mostra a traducao, nao o erro cru do banco', async ({ page }) => {
+  await mockarContagemDeUso(page, SETOR_COMERCIAL.id, {}); // cliente ve "livre"
+  await page.route('**/rest/v1/setores*', async (rota: Route) => {
+    if (rota.request().method() !== 'DELETE') return rota.fallback();
+    await rota.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: '55000', message: 'setor em uso: 3 lancamento(s)', details: null, hint: null }),
+    });
+  });
+
+  const painel = await abrirPainelDoSetor(page);
+  await painel.getByRole('button', { name: 'Apagar setor' }).click();
+  await page.getByRole('dialog', { name: /Apagar/ }).getByRole('button', { name: 'Apagar setor' }).click();
+
+  await expect(
+    painel.getByText(/Este setor ainda está em uso — o servidor recusou apagar/),
+  ).toBeVisible();
+  // O texto ASCII cru da exceção do banco NUNCA deveria vazar para a tela --
+  // se aparecesse, `apagarSetor` teria caído no `throw error;` genérico em
+  // vez do `if (error.code === '55000')`.
+  await expect(painel.getByText('setor em uso: 3 lancamento(s)')).toHaveCount(0);
+});
+
+// ── I1 da revisão: o ConfirmDialog aninhado nao pode furar o trap do painel ─
+
+test('com o confirmar de apagar aberto, Escape fecha SO o confirmar -- nao o painel de Setor por baixo', async ({
+  page,
+}) => {
+  const painel = await abrirPainelDoSetor(page);
+  await painel.getByRole('button', { name: 'Apagar setor' }).click();
+
+  const confirmar = page.getByRole('dialog', { name: /Apagar/ });
+  await expect(confirmar).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(2); // painel de Setor + confirmar
+
+  await page.keyboard.press('Escape');
+
+  await expect(confirmar).toHaveCount(0);
+  await expect(painel, 'o painel de Setor tambem fechou -- o Escape vazou para o dialogo de fora').toBeVisible();
+});
+
+/**
+ * Medição pedida pela revisão (hedge do I1, não presumir): um ancestral com
+ * `backdrop-filter` (`backdrop-blur-2xl`, `PainelHierarquia.tsx`) ou
+ * `transform` (`translate-x-0`, o mesmo elemento) vira BLOCO CONTENTOR de
+ * descendentes `fixed` -- se for o caso, o `fixed inset-0` do backdrop do
+ * `ConfirmDialog` deixa de medir a VIEWPORT e passa a medir a coluna do
+ * painel (~384px). MEDIDO (não calculado): `x≈897, width≈383` num viewport
+ * de `1280×720` -- exatamente a coluna do drawer, não a tela inteira.
+ * **Confirmado: está confinado.** Reportado no relatório da Tarefa 3; o
+ * conserto (portal) é decisão do controlador, fora do escopo desta tarefa.
+ * Este teste é a MEDIÇÃO, não uma correção -- ele documenta o estado atual
+ * (confinado) para não regredir em silêncio caso vire viewport-cobrindo por
+ * acidente futuro (o que mudaria o `width` medido aqui para perto de 1280).
+ */
+test('o backdrop do confirmar fica CONFINADO a coluna do painel, nao cobre a viewport inteira', async ({ page }) => {
+  const painel = await abrirPainelDoSetor(page);
+  await painel.getByRole('button', { name: 'Apagar setor' }).click();
+
+  const backdrop = page.locator('[aria-label="Fechar"]').first();
+  const caixa = await backdrop.boundingBox();
+  const viewport = page.viewportSize();
+  expect(caixa, 'o backdrop do confirmar nao tem caixa visivel').not.toBeNull();
+  expect(viewport, 'sem viewport nesta rodada').not.toBeNull();
+
+  const larguraViewport = viewport?.width ?? 0;
+  const larguraBackdrop = caixa?.width ?? 0;
+  test.info().annotations.push({
+    type: 'medicao-backdrop-confinado',
+    description: `backdrop x=${caixa?.x} width=${larguraBackdrop} / viewport width=${larguraViewport}`,
+  });
+  // Confinado = a largura do backdrop e MENOR que a da viewport (a coluna do
+  // painel, ~384px, não os ~1280px do viewport de teste).
+  expect(larguraBackdrop, 'o backdrop deixou de estar confinado -- atualize este comentario e o relatorio').toBeLessThan(
+    larguraViewport * 0.6,
+  );
+});
+
+/**
+ * Achado I1 da revisão: com o `ConfirmDialog` aberto, `Tab` a partir do
+ * ÚLTIMO focável DELE (o botão destrutivo "Apagar setor") deveria voltar
+ * para o PRIMEIRO focável DELE mesmo (o "X" de fechar, `aria-label="Fechar"`,
+ * o primeiro do `Dialog.tsx`) -- nunca escapar para o painel de Setor por
+ * baixo. Sem a cessão em `PainelHierarquia.tsx`, o handler do painel de FORA
+ * roda primeiro, mede o ÚLTIMO focável do PAINEL (que passa a ser o botão
+ * destrutivo do próprio `ConfirmDialog`, filho dele no DOM -- o `Dialog` não
+ * usa portal) e devolve o foco para "Fechar" do PAINEL, ATRÁS do véu do
+ * diálogo de confirmação. `.focus()` direto no botão destrutivo, não clique
+ * repetido de `Tab`: o foco inicial do `Dialog` é o "X", não o destrutivo.
+ */
+test('com o confirmar de apagar aberto, Tab nao foge do confirmar para o painel por baixo', async ({ page }) => {
+  const painel = await abrirPainelDoSetor(page);
+  await painel.getByRole('button', { name: 'Apagar setor' }).click();
+
+  const confirmar = page.getByRole('dialog', { name: /Apagar/ });
+  const ultimoDoConfirmar = confirmar.getByRole('button', { name: 'Apagar setor' }); // o botão destrutivo
+  await ultimoDoConfirmar.focus();
+
+  await page.keyboard.press('Tab');
+  await expect(
+    confirmar.getByRole('button', { name: 'Fechar' }),
+    'o Tab a partir do ultimo focavel do confirmar nao voltou para o PRIMEIRO focavel DELE ("X" de fechar)',
+  ).toBeFocused();
 });
 
 // ── Piso de 44px (constraint global) ────────────────────────────────────────

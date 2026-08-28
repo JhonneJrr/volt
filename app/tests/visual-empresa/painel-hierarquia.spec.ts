@@ -115,21 +115,27 @@ test('o botao de fechar tem rotulo em TEXTO, nao so icone (spec A3)', async ({ p
 
 test('o painel abre com o foco preso dentro dele -- Tab nao escapa para a grade', async ({ page }) => {
   await abrirGrade(page);
-  // Cargo, não Setor: desde a Tarefa 3 o painel de Setor tem conteúdo REAL
-  // (`PainelDeSetor.tsx`, vários alvos focáveis) -- o painel de Cargo segue
-  // no mínimo desta tarefa (só "Fechar"), então continua provando o TRAP
-  // genérico de `PainelHierarquia` sem depender de quantos focáveis o
-  // conteúdo de um tipo específico tem.
-  await page.getByRole('button', { name: /Cargo Gerente,/ }).click();
+  await page.getByRole('button', { name: /Setor Comercial/ }).click();
 
-  const botaoFechar = page.getByRole('dialog').getByRole('button', { name: 'Fechar' });
-  // O conteúdo mínimo de Cargo (só texto) não tem outro alvo focável --
-  // "Fechar" é o único. Sem o `trap`, `Tab` a partir dele iria para o
-  // próximo focável do DOM (um botão da grade, atrás do véu). Com o `trap`,
-  // ele volta para si mesmo.
+  const painel = page.getByRole('dialog', { name: 'Setor' });
+  const botaoFechar = painel.getByRole('button', { name: 'Fechar' });
   await expect(botaoFechar).toBeFocused();
+
+  // Desde a Tarefa 3 o painel de Setor tem conteúdo REAL (`PainelDeSetor.tsx`)
+  // com VÁRIOS alvos focáveis -- achado M4 da revisão: testar só "de Fechar,
+  // Tab volta pra Fechar" (válido quando só havia um focável) não prova mais
+  // nada sobre o trap, e não pegaria uma regressão como a do achado I1 (o
+  // `ConfirmDialog` aninhado furando o wrap-around). Foca o ÚLTIMO focável do
+  // painel diretamente (`.focus()`, não clique -- clicar em "Apagar setor"
+  // abriria o `ConfirmDialog`) e prova o wrap-around de verdade: Tab a partir
+  // do ÚLTIMO volta para o PRIMEIRO ("Fechar"), com quantos focáveis o
+  // conteúdo tiver.
+  const focaveis = painel.locator('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])');
+  const ultimo = focaveis.last();
+  await expect(ultimo, 'ancora: o ultimo focavel do painel real e "Apagar setor"').toHaveText(/Apagar setor/);
+  await ultimo.focus();
   await page.keyboard.press('Tab');
-  await expect(botaoFechar, 'o Tab escapou do painel para a grade atrás do véu').toBeFocused();
+  await expect(botaoFechar, 'o Tab a partir do ultimo focavel nao voltou para "Fechar"').toBeFocused();
 });
 
 test('clicar em Fechar fecha o painel', async ({ page }) => {

@@ -579,6 +579,45 @@ for (const tema of ['claro', 'escuro'] as const) {
   });
 }
 
+// ── Estados de erro/sucesso do painel (M1 da revisão da Tarefa 3) ──────────
+// A auto-revisão original julgou o risco baixo sem medir -- achado M1: a
+// justificativa se auto-refutava (`--positive` ESTÁ entre os três tokens que
+// a campanha flagrou como quebrados, ver o docblock no topo deste arquivo).
+// Medido aqui de verdade: as duas mensagens vivem direto sobre
+// `bg-surface-strong` (o fundo do PRÓPRIO painel -- nenhum wrapper `bg-*`
+// entre elas e a moldura, diferente do bloco de gasto acima).
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`Painel de Setor: contraste AA dos estados de erro e sucesso (tema ${tema})`, async ({ page }) => {
+    await abrirPainelDeSetorParaMedicao(page, tema);
+    const painel = page.getByRole('dialog', { name: 'Setor' });
+    const medidos: string[] = [];
+
+    // Estado de ERRO -- cor inválida (o mesmo cenário do teste de mutação em
+    // `painel-setor.spec.ts`, nunca chega a ir à rede). A mensagem sai pelo
+    // `error` do `Input` (`Input.tsx`, um `<span>`, não um `<p role="alert">`
+    // -- esse é o `erro` de MUTAÇÃO, um estado diferente), então o seletor
+    // aqui é por texto, não por papel.
+    await painel.getByRole('textbox', { name: 'Cor (hex)' }).fill('vermelho');
+    await painel.getByRole('button', { name: 'Salvar' }).click();
+    const mensagemErroCor = 'text=Cor inválida — use o formato #RRGGBB (ex.: #7C6FE8).';
+    await medir(page, tema, medidos, 'mensagem de erro "Cor inválida..." (negative sobre bg-surface-strong)', mensagemErroCor);
+
+    // Corrige a cor e salva de verdade -- estado de SUCESSO.
+    await painel.getByRole('textbox', { name: 'Cor (hex)' }).fill('#7C6FE8');
+    await painel.getByRole('button', { name: 'Salvar' }).click();
+    await expect(painel.getByText('Setor salvo.')).toBeVisible();
+    await medir(
+      page,
+      tema,
+      medidos,
+      'mensagem "Setor salvo." (positive sobre bg-surface-strong)',
+      '[role="dialog"] p[role="status"]',
+    );
+
+    test.info().annotations.push({ type: `contraste-painel-setor-estados-${tema}`, description: medidos.join(' | ') });
+  });
+}
+
 // ── O gasto novo no cabeçalho da coluna (GradeHierarquia.tsx, B2) ──────────
 for (const tema of ['claro', 'escuro'] as const) {
   test(`Grade: contraste AA do gasto novo no cabeçalho da coluna (tema ${tema})`, async ({ page }) => {

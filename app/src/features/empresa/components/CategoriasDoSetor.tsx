@@ -137,7 +137,59 @@ function ItemCategoria({
  * está. A duplicação de markup entre os dois segue registrada como dívida
  * (ROADMAP-EMPRESA.md item 35): extrair um componente compartilhado tocaria
  * arquivos fora do Global Constraint desta tarefa.
+ *
+ * A metade de ÍCONE saiu para `SeletorDeIcone` (exportado, achado M5 da
+ * revisão da Tarefa 3 do plano A2): `PainelDeSetor.tsx` precisava do mesmo
+ * seletor (setor não tem paleta de cor própria -- a cor do setor é um hex
+ * livre, digitado, não um dos tons de `CATEGORICAL_PALETTE`), e uma
+ * TERCEIRA cópia byte-a-byte do mesmo fieldset era o defeito que a revisão
+ * pegou. A metade de COR fica aqui, porque só categoria usa a paleta
+ * fechada.
  */
+export function SeletorDeIcone({
+  icone,
+  cor,
+  aoMudarIcone,
+}: {
+  icone: NomeIcone;
+  /** Cor do glifo ativo -- em `CategoriasDoSetor` é a cor escolhida na
+   *  paleta; em `PainelDeSetor` é `corDoSetor(...)`. O seletor não sabe de
+   *  onde ela vem. */
+  cor: string;
+  aoMudarIcone: (icone: NomeIcone) => void;
+}) {
+  return (
+    <fieldset role="radiogroup" className="flex flex-col gap-2">
+      <legend className="mb-1 text-sm font-medium text-text-secondary">Ícone</legend>
+      <div className="grid max-h-[148px] grid-cols-5 gap-2 overflow-y-auto">
+        {ICONES_CATEGORIA.map((nome) => {
+          const ativo = nome === icone;
+          return (
+            <button
+              key={nome}
+              type="button"
+              role="radio"
+              aria-checked={ativo}
+              aria-label={`Ícone ${nome}`}
+              onClick={() => aoMudarIcone(nome)}
+              className={cn(
+                'flex aspect-square items-center justify-center rounded-glass-sm border',
+                'transition-colors duration-[var(--duration-fast)] ease-glass',
+                'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                ativo
+                  ? 'border-accent bg-accent-soft text-accent-strong'
+                  : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
+              )}
+            >
+              <Icone nome={nome} size={16} style={ativo ? { color: cor } : undefined} />
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 function SeletorDeIconeECor({
   icone,
   cor,
@@ -151,34 +203,7 @@ function SeletorDeIconeECor({
 }) {
   return (
     <>
-      <fieldset role="radiogroup" className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium text-text-secondary">Ícone</legend>
-        <div className="grid max-h-[148px] grid-cols-5 gap-2 overflow-y-auto">
-          {ICONES_CATEGORIA.map((nome) => {
-            const ativo = nome === icone;
-            return (
-              <button
-                key={nome}
-                type="button"
-                role="radio"
-                aria-checked={ativo}
-                aria-label={`Ícone ${nome}`}
-                onClick={() => aoMudarIcone(nome)}
-                className={cn(
-                  'flex aspect-square items-center justify-center rounded-glass-sm border',
-                  'transition-colors duration-[var(--duration-fast)] ease-glass',
-                  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-                  ativo
-                    ? 'border-accent bg-accent-soft text-accent-strong'
-                    : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
-                )}
-              >
-                <Icone nome={nome} size={16} style={ativo ? { color: cor } : undefined} />
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+      <SeletorDeIcone icone={icone} cor={cor} aoMudarIcone={aoMudarIcone} />
 
       <fieldset role="radiogroup" className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium text-text-secondary">Cor</legend>
