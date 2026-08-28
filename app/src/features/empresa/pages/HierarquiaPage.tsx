@@ -34,6 +34,7 @@ import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
 import { PainelDeCargo } from '../hierarquia/PainelDeCargo';
+import { PainelDePessoa } from '../hierarquia/PainelDePessoa';
 import { PainelDeSetor } from '../hierarquia/PainelDeSetor';
 import { PainelHierarquia, type SelecaoDoPainel } from '../hierarquia/PainelHierarquia';
 import { cargosVisiveis, setoresVisiveis } from '../hierarquia/recortePorQuemOlha';
@@ -329,9 +330,9 @@ export function HierarquiaPage() {
       )}
 
       {/* A região única do painel (spec A4) — sempre no mesmo lugar,
-          independente de `visao`/`aba`. `tipo === 'setor'` (Tarefa 3) e
-          `tipo === 'cargo'` (Tarefa 4) já têm o conteúdo REAL; pessoa segue
-          no mínimo até a Tarefa 5. */}
+          independente de `visao`/`aba`. As três seleções (`setor`, Tarefa 3;
+          `cargo`, Tarefa 4; `pessoa`, Tarefa 5) já têm conteúdo REAL — o
+          ramo `else` abaixo só sobra para `espacoId === null` (carregando). */}
       <PainelHierarquia selecao={selecao} aoFechar={() => setSelecao(null)}>
         {selecao?.tipo === 'setor' && espacoId !== null ? (
           <PainelDeSetor
@@ -357,6 +358,16 @@ export function HierarquiaPage() {
             vinculos={vinculos.data ?? []}
             aoCargoDuplicado={(novoCargoId) => setSelecao({ tipo: 'cargo', id: novoCargoId })}
           />
+        ) : selecao?.tipo === 'pessoa' && espacoId !== null ? (
+          <PainelDePessoa
+            espacoId={espacoId}
+            usuarioId={selecao.id}
+            aoFechar={() => setSelecao(null)}
+            souDono={souDono}
+            meuUsuarioId={usuarioId}
+            meuCargo={meuCargo}
+            meuSetorId={meuVinculo?.setor_id ?? null}
+          />
         ) : (
           <>
             <p className="text-base font-semibold text-text-primary">
@@ -373,9 +384,10 @@ export function HierarquiaPage() {
 }
 
 /** Resolve o nome de exibição de uma `SelecaoDoPainel` a partir da MESMA
- *  `matriz` que a grade já desenhou — nenhuma consulta nova. Ainda usado
- *  pelo conteúdo MÍNIMO de pessoa (Tarefa 5, pendente); Setor (Tarefa 3) e
- *  Cargo (Tarefa 4) já têm painel real e não passam mais por aqui. */
+ *  `matriz` que a grade já desenhou — nenhuma consulta nova. Desde a Tarefa 5
+ *  (pessoa), as três seleções têm painel real e não passam mais por aqui em
+ *  operação normal — só sobra para o `espacoId === null` do ramo `else`
+ *  acima (carregando). Mantida como rótulo do fallback, não removida. */
 function nomeDaSelecao(matriz: MatrizDaHierarquia, selecao: SelecaoDoPainel): string | null {
   if (!selecao) return null;
   if (selecao.tipo === 'setor') {

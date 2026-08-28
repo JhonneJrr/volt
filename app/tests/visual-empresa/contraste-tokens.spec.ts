@@ -839,3 +839,103 @@ for (const tema of ['claro', 'escuro'] as const) {
     test.info().annotations.push({ type: `contraste-painel-cargo-leitura-${tema}`, description: medidos.join(' | ') });
   });
 }
+
+// ── Painel de Pessoa (Tarefa 5 do plano A2) ─────────────────────────────────
+//
+// Conteúdo novo (`PainelDePessoa.tsx`), composto direto sobre
+// `bg-surface-strong` (o fundo do PRÓPRIO painel), como `PainelDeSetor`/
+// `PainelDeCargo`. Dois pares são genuinamente NOVOS nesta suíte: o crachá
+// "Ativa" (positive sobre `bg-positive-soft`, dentro de `bg-surface-strong`
+// -- nunca medido sobre ESTA superfície, só sobre `glass-bg` em Lançamentos)
+// e o crachá "Desligada" (negative sobre `bg-negative-soft`, mesma
+// superfície nova). O rótulo "Setor" reusa o MESMO par (`text-muted`
+// uppercase sobre `bg-surface-strong`) que `PainelDeCargo` já mede --
+// redundante por desenho, incluído porque o brief pede todo texto novo
+// NESTA suíte (ver o comentário da seção "Grade" acima sobre o motivo).
+
+const EMPRESA_ID_PP = 'empresa-contraste-painel-pessoa';
+const DONO_ID_PP = 'dono-contraste-painel-pessoa';
+const BRUNO_ID_PP = 'bruno-contraste-painel-pessoa';
+const SETOR_A_PP = { id: 'setor-a-cpp', nome: 'Comercial', cor: null, icone: null };
+const CARGO_ASSISTENTE_PP = {
+  id: 'cargo-assistente-cpp',
+  nome: 'Assistente',
+  escopo: 'proprios',
+  permissoes: ['lancar'],
+  nivel: 5,
+};
+
+async function abrirPainelDePessoaParaMedicao(
+  page: import('playwright/test').Page,
+  tema: 'claro' | 'escuro',
+  ativo: boolean,
+) {
+  await definirTema(page, tema);
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarRest(page, 'setores', [SETOR_A_PP]);
+  await interceptarRest(page, 'cargos', [CARGO_ASSISTENTE_PP]);
+  await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID_PP, nome: 'Empresa Contraste Painel Pessoa', pessoal: false }]);
+  await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID_PP]) }),
+  );
+  await injetarSessaoFake(page, DONO_ID_PP);
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: DONO_ID_PP, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: BRUNO_ID_PP, papel: 'membro', cargo_id: CARGO_ASSISTENTE_PP.id, setor_id: SETOR_A_PP.id, ativo },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: DONO_ID_PP, nome: 'Dono Teste', avatar_url: null, papel: 'dono' },
+    { usuario_id: BRUNO_ID_PP, nome: 'Bruno', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/empresa/pessoas');
+  await page.getByRole('button', { name: 'Grade' }).click();
+  await page.getByRole('button', { name: /^Bruno —/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Pessoa' })).toBeVisible();
+}
+
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`Painel de Pessoa: contraste AA do conteudo novo -- ativa (tema ${tema})`, async ({ page }) => {
+    await abrirPainelDePessoaParaMedicao(page, tema, true);
+
+    const medidos: string[] = [];
+
+    await medir(
+      page,
+      tema,
+      medidos,
+      'rótulo "Setor" (text-muted uppercase sobre bg-surface-strong)',
+      'p:has-text("Setor")',
+    );
+    await medir(
+      page,
+      tema,
+      medidos,
+      'crachá "Ativa" (positive sobre positive-soft/bg-surface-strong)',
+      '[role="dialog"] span:has-text("Ativa")',
+    );
+
+    test.info().annotations.push({ type: `contraste-painel-pessoa-${tema}`, description: medidos.join(' | ') });
+  });
+}
+
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`Painel de Pessoa: contraste AA do conteudo novo -- desligada (tema ${tema})`, async ({ page }) => {
+    await abrirPainelDePessoaParaMedicao(page, tema, false);
+
+    const medidos: string[] = [];
+
+    await medir(
+      page,
+      tema,
+      medidos,
+      'crachá "Desligada" (negative sobre negative-soft/bg-surface-strong)',
+      '[role="dialog"] span:has-text("Desligada")',
+    );
+
+    test.info().annotations.push({ type: `contraste-painel-pessoa-desligada-${tema}`, description: medidos.join(' | ') });
+  });
+}
