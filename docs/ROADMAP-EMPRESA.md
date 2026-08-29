@@ -179,14 +179,98 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
-## Hierarquia A3a — lista, criação e corte das abas — EM ANDAMENTO em 28/08
+## Hierarquia A3a + REDESIGN — fechado e **PUBLICADO** em 29/08, `b283f67..fe17105`, 33 commits
 
-Plano: `docs/superpowers/plans/2026-08-28-hierarquia-a3a-lista-criacao-corte.md`.
+Plano original: `docs/superpowers/plans/2026-08-28-hierarquia-a3a-lista-criacao-corte.md`.
 Ledger: `.superpowers/sdd/2026-08-28-hierarquia-a3a-lista-criacao-corte/progress.md`.
 
-⚠️ **NADA desta fase está em produção.** `origin/master..HEAD` são quatro
-commits no worktree `empresa-polimento`. A grade que está no ar é a **anterior ao
-realinhamento** — a que o dono viu e reprovou.
+✅ **Em `origin/master` por fast-forward puro**, com a Vercel publicando sozinha.
+Portão medido antes do push, projeto por projeto: `unit` **775**,
+`visual-empresa` **395** (zero falhas), `visual` **217 + 2 skipped**, lint com
+**zero `jsx-a11y`**, build limpo. **Os dois flakes conhecidos passaram nesta
+rodada** — o que é informação, não absolvição: a causa do `contraste-tokens`
+segue desconhecida e a proibição de retry continua.
+
+### 🚨 O plano A3a foi ATROPELADO no meio, e isso é o fato mais importante desta fase
+
+As T1 e T2 saíram conforme o plano. Então **o dono olhou a tela real e reprovou o
+desenho** — *"tudo mal espaçado"*, *"o primeiro cargo do grau fica gigante
+enquanto os outros pequenos"*, *"só tem 2 graus, não tem onde criar mais"*, o
+canto *"Grau ↓ · Setor →"* que *"não faz sentido"*, a lista *"horrível"*, o
+painel de cargo *"sem sentido e todo mal feito"*, e o fluxo de criar cargo em
+duas visitas *"estranho"*.
+
+Ordem dele, verbatim: **usar o Fable e a skill `/design` para gerar o design
+DEFINITIVO primeiro, e só depois implementar o que o design entregar** — *"para
+evitar que fiquemos fazendo retrabalho"*. E: *"evite perder tempo falando que foi
+algo que eu aprovei antes ou o plano disse isso"*.
+
+**O canvas virou o contrato de implementação.** Cinco quadros, e cada tarefa
+seguinte conferida contra eles.
+⚠️ Ele vive em `.superpowers/brainstorm/…` e em
+`scratchpad/design-hierarquia/` — **git-ignored, só existe na máquina do dono.**
+
+### O que foi para produção
+
+| | |
+|---|---|
+| **Grade, Lista e Painel de Cargo** redesenhados | conferidos quadro a quadro; chips uniformes, "Graus" no canto, faixa "+ Novo grau" |
+| **Criar cargo em UMA etapa** | grau editável, com a trava valendo contra o valor **escolhido** — o buraco novo que o fluxo abria |
+| **As abas saíram da TELA** | o código ficou, inalcançável pelo alternador (ruling registrada) |
+| **Cartão de Categorias** | devolve ao produto a gestão das categorias da empresa, que tinha sumido |
+| **Três rolagens independentes + altura fixa** | e 69px de moldura devolvidos ao conteúdo |
+| **Barra de rolagem do app inteiro** | nos dois motores, com `@supports` |
+
+### ⭐ A lição desta fase: o portão enxuto não enxerga o que ninguém nomeia
+
+O dono cortou o portão por prazo — só os specs dos arquivos tocados. **Três levas
+de teste órfão apareceram**, cada uma achada só ao rodar mais que a anterior:
+9 em `criar-funcionario-cargo`, 9 em `pessoas-acoes` + `categorias-por-setor`,
+10 em `criar-funcionario`. **Nenhuma seria pega pelo portão enxuto**, porque
+moravam em arquivos que ninguém tocou. Não foi descuido de implementador — foi o
+desenho do portão.
+
+### ⭐⭐ CINCO VERDES FALSOS descobertos, e é o achado mais valioso da noite
+
+1. **`.some()` sobre storage vazio é sempre `false`** — o teste de *"a senha
+   provisória não vaza para `localStorage`"* **nunca poderia falhar**.
+2. Dois de categorias passavam com `toHaveCount(0)` contra **tela que não
+   renderizava nada** — um deles era o espelho da RLS.
+3. O de mensagem de CPF casava **só o `<label>`**, porque a mensagem de DV
+   deliberadamente não repete a palavra "CPF".
+4. **`test.use({ reducedMotion })` NÃO existe como opção de topo** no Playwright
+   1.61.1 — era aceita e **ignorada em silêncio**. Três arquivos "testavam"
+   movimento reduzido sem nunca exercitá-lo. Consertado na **causa**, com
+   tripwire.
+
+**Nenhuma contagem de "N passed" denunciaria qualquer um dos cinco.**
+
+### Regressão de capacidade achada pelo DIFF ESTRUTURAL, não por busca
+
+As **"categorias básicas da empresa"** (`CategoriasDoSetor` com `setorId={null}`)
+só viviam no ramo das abas. Perderam o caminho no produto — **e os specs que as
+cobriam seguiam verdes**. Devolvida pelo cartão de Categorias, com o desenho que
+o dono escolheu: gerencia as **sem setor**, e apenas **atalha** as de setor, para
+que um lugar só gerencie cada coisa.
+
+### O conselho que mudou o desenho do espaçamento
+
+Convocado a pedido do dono. O Advogado matou o meio-termo óbvio com aritmética
+(os pisos não caberiam, e o `overscroll-contain` prenderia o cursor); o Crítico
+mostrou que a régua era pixel calibrado por **encaixe visual**, não por demanda.
+A medição em produção fechou: **toda empresa nasce com 7 categorias da empresa e
+0 setores** (`0033:207-215`; nada semeia setor) — e a região que **sempre** tem
+conteúdo recebia a **menor** fatia.
+
+⚠️ Prova escrita da inversão, no próprio código: o teto de "Por setor" era 179px
+**"porque é a lista que o dono citou primeiro"**. Dimensionada por ordem de
+menção numa conversa.
+
+**O dono recusou a remoção proposta** (*"gostei do design atual"*) e pediu
+polimento de espaçamento. Resultado: 69px recuperados **sem remover nada** além
+de uma legenda redundante.
+
+## Hierarquia A3a — o plano original, tarefa a tarefa (histórico)
 
 | | Estado |
 |---|---|
@@ -969,13 +1053,54 @@ seguir"*.
 2. ~~**A2 · painéis + corte das abas**~~ — ✅ **FECHADO e PUBLICADO em 28/08**,
    com **cinco** tarefas. O corte das abas **não** foi executado: o portão de
    cobertura disparou e a tarefa migrou para o A3a.
-3. **AQUI → A3a · lista + criação + corte** — a fase em execução. Ver a seção
-   dela no topo da PARTE 2.
+3. ~~**A3a · lista + criação + corte**~~ — ✅ **FECHADO e PUBLICADO em 29/08**,
+   `b283f67..fe17105`, 33 commits. Virou A3a **+ redesign completo**: o dono
+   reprovou o desenho no meio da fase, o canvas da `/design` virou o contrato, e
+   o resto foi implementado contra ele. Ver a seção no topo da PARTE 2.
 
-Depois do A3a: **A3b · arrastar** (B6, com `dnd-kit`), fatiado como fase própria
-por decisão do dono, porque é refinamento e traz dependência nova. Isso fecha a
-Fase A. Depois seguem as Fases **B** (DRE) e **C** (Análises + Painel), com spec
-pronto e plano não escrito.
+## ⏭️ AQUI → o que espera decisão do dono
+
+**1. A migration do cargo Admin — ESCRITA, TESTADA, NÃO APLICADA.**
+Commits `e5b5318`, `44d9556`, `eae1e10`. Opção B (coluna `protegido`), com
+`nivel = 1`, `escopo 'tudo'` e permissões **explícitos** (o default do banco
+criaria um Admin apagável por gerente e cego às transações da empresa). Errcode
+`55000` traduzido em `apagarCargo`, rollback, ensaio a seco numerado.
+`migration-0050` 17/17, e as nove respostas de autoridade da `0045` + a contenção
+da `0047` **idênticas** com o dono já tendo cargo.
+
+⚠️ **O dono autorizou aplicar durante a ausência dele, e eu NÃO apliquei** — a
+autorização foi dada sobre *"criar um cargo e vincular o dono"*, e o conselho
+mostrou que mexe numa invariante que **três migrations em produção** assumem.
+**A autorização perdeu o objeto**; a decisão voltou para ele, acordado.
+
+**2. O bug da `0041` — aceito como dívida pelo dono (29/08).**
+`0041:112-119` testa só o alvo, sem `and v_uid <> p_usuario`: **nem o próprio
+dono troca o próprio cargo**. Verificado no **catálogo vivo** (`pg_proc`), não no
+arquivo. Hoje é inócuo porque o dono não tem cargo — **depois da 0050 ele fica
+preso ao Admin** (renomear funciona; trocar, não). E o comentário logo acima
+**afirma o oposto do que o código faz**.
+
+## Dívidas registradas nesta fase
+
+| Dívida | Por quê |
+|---|---|
+| **Lista no celular** | quadro `ListaCelular.dc.html` do canvas, adiado **duas vezes** pelo dono. Só não pode ter regredido para quebrado |
+| **Popover clipado em grade muito curta** | conserto é portal, **oferecido ao dono e recusado** nesta fase (o `CriacaoInline` é compartilhado por outras três telas) |
+| **O caminho da GRADE para o diálogo de funcionário sem teste próprio** | se sumir, 19 testes dos dois arquivos seguem verdes |
+| **O código das abas, dormente** | fora da tela, vivo por `localStorage`. Falta o inventário por diff estrutural antes de apagar. ⚠️ O ramo `abas` ainda cria cargo com o **default do banco** — são **três contratos de criação** convivendo |
+| **`?aba=setores` virou deep link inerte** | link ou favorito com esse parâmetro não faz nada, em silêncio |
+| **Flake do `contraste-tokens`** | causa desconhecida, **proibido retry**. ⭐ **Pista nova:** a assinatura sugere o amostrador lendo a **superfície** em vez do glifo — primeira pista real |
+| **~11 Minor das revisões** | listados nos relatórios da fase |
+
+## Depois disso, a campanha continua
+
+**A3b · arrastar** (B6, com `dnd-kit`) — fatiado como fase própria: é refinamento
+e traz dependência nova. Fecha a Fase A. Depois as Fases **B** (DRE) e **C**
+(Análises + Painel), com spec pronto e plano não escrito.
+
+⚠️ **Nas três, o desenho vem ANTES do código.** Foi ordem explícita do dono em
+29/08, depois de o redesign da Hierarquia custar retrabalho: usar a `/design`
+para gerar o canvas, e só então implementar contra ele.
 
 ⚠️ **O dono pediu a skill `/design` para o que ainda não tem mockup** — o A3b e
 as Fases B e C. É a resposta direta ao que custou a passada de design: desenhar

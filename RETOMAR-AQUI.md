@@ -1,7 +1,7 @@
 # RETOMAR AQUI
 
-**Campanha de reestruturação de UI/UX do Volt Empresa.** Duas fases publicadas em
-28/08, a terceira em andamento.
+**Campanha de reestruturação de UI/UX do Volt Empresa.** Três fases publicadas —
+a última em 29/08, com o redesign completo da Hierarquia.
 
 📍 **`docs/ROADMAP-EMPRESA.md` é a fonte da verdade.** Este arquivo é ponteiro.
 
@@ -14,14 +14,34 @@
 | **Plano A1** · fundação + grade | `origin/master`, 27 commits |
 | **Fase de contraste AA** · 3 tokens, 10 telas | `origin/master` |
 | **Plano A2** · os três painéis | `origin/master`, 11 commits |
+| **A3a + REDESIGN da Hierarquia** | `origin/master`, **`b283f67..fe17105`, 33 commits (29/08)** |
 | **Migrations `0048` e `0049`** | aplicadas e **provadas por comportamento** |
 
-A Hierarquia hoje **edita**: clicar numa coluna abre o setor, numa placa abre o
-cargo, num cartão abre a pessoa.
+A Hierarquia hoje é a tela redesenhada: grade e lista contra o canvas aprovado,
+criar cargo em **uma etapa**, o cartão de Categorias, altura fixa com rolagem por
+região, e as abas antigas **fora da tela**.
 
 ⚠️ **Merge e push estão autorizados de forma permanente** pelo dono (28/08). A
 disciplina que fica: publicar só **fase fechada e medida**, com a suíte rodada
 **projeto por projeto**.
+
+---
+
+## ⏭️ O que espera decisão do dono — leia isto primeiro
+
+**1. A migration do cargo Admin está ESCRITA, TESTADA e NÃO APLICADA.**
+Commits `e5b5318`, `44d9556`, `eae1e10`. Ensaio a seco numerado e rollback
+prontos; aplicar leva ~5 min.
+
+⚠️ **Ele autorizou aplicar durante a ausência dele, e eu não apliquei.** A
+autorização foi dada sobre *"criar um cargo e vincular o dono"*; um `/conselho`
+mostrou que a coisa mexe numa invariante que **três migrations em produção**
+assumem, e que um comentário da `0041` **contradiz o próprio código**. Julguei que
+a autorização **perdeu o objeto** e devolvi a decisão a ele. Está no ledger com o
+custo dos dois lados.
+
+**2. O bug da `0041` virou dívida por decisão dele (29/08):** depois da 0050, o
+dono fica **preso ao próprio cargo** (renomear funciona, trocar não).
 
 ---
 
@@ -31,74 +51,40 @@ disciplina que fica: publicar só **fase fechada e medida**, com a suíte rodada
 CAMPANHA (4 telas)
 ├── Fase A · Hierarquia
 │   ├── A1 · fundação + grade         ✅ publicado
-│   ├── A2 · os três painéis          ✅ publicado (5 tarefas; a 6ª migrou)
-│   └── A3a · lista + criação + corte 🔄 EM ANDAMENTO
-│       └── A3b · arrastar (dnd-kit)  ⏳ fase própria
+│   ├── A2 · os três painéis          ✅ publicado
+│   ├── A3a + REDESIGN                ✅ publicado 29/08
+│   └── A3b · arrastar (dnd-kit)      ⏳ fase própria
 ├── Fase B · DRE                      ⏳ spec pronto, plano não escrito
 └── Fase C · Análises + Painel        ⏳ spec pronto, plano não escrito
 ```
 
-### O A3a, tarefa a tarefa
-
-| | Estado |
-|---|---|
-| **T1 · a visão em lista** | ✅ 11 testes novos, padrão no celular abaixo de 640px |
-| **Design · realinhar a grade ao mockup** | 🔄 inserido fora do plano — ver abaixo |
-| **T2 · criação na grade** | ⏳ os três gatilhos |
-| **T3 · criação na lista + estados B7** | ⏳ |
-| **T4 · cortar as abas** | ⏳ com portão de cobertura por **diff estrutural** |
+⚠️ **Nas três que faltam, o DESENHO VEM ANTES DO CÓDIGO.** Ordem explícita do
+dono em 29/08, depois de o redesign custar retrabalho: usar a `/design` para
+gerar o canvas, e só então implementar contra ele.
 
 ---
 
-## ⚠️ A descoberta mais importante de 28/08, e o que ela obriga
+## ⭐ As duas lições que esta fase comprou caro
 
-O dono olhou a tela e disse que estava **"muito diferente do nosso brainstorm"**.
-Investigado: **a implementação divergiu do mockup aprovado em sete pontos
-medidos** — e um deles causou um defeito de acessibilidade (a placa de cargo usou
-cores de acento que o mockup nunca pediu, reprovando **3,96:1**).
+### 1. O portão enxuto não enxerga o que ninguém nomeia
 
-**O mockup aprovado está em
-`.superpowers/brainstorm/87005-1787842641/content/matriz-v2.html`**
-(e `tela-completa-v2.html`, ao lado).
+O portão por tarefa rodava só os specs dos arquivos tocados. **Três levas de
+teste órfão** apareceram depois do corte das abas — 9, 9 e 10 —, cada uma achada
+só ao rodar **mais** que a anterior. Nenhuma seria pega pelo portão enxuto,
+porque moravam em arquivos que ninguém tocou. **Não foi descuido de
+implementador: foi o desenho do portão.**
 
-⚠️ **`.superpowers/` é git-ignored** — esses arquivos **só existem nesta
-máquina**. Se sumirem, a referência do que o dono aprovou some junto.
+### 2. Cinco verdes falsos, e nenhuma contagem de "N passed" os denunciaria
 
-### A causa, e a regra que ela impõe
+- **`.some()` sobre storage vazio é sempre `false`** — o teste de *"a senha
+  provisória não vaza"* **nunca poderia falhar**
+- dois de categorias passavam com `toHaveCount(0)` contra tela que **não
+  renderizava nada** — um era o espelho da RLS
+- o de CPF casava só o `<label>`, porque a mensagem de DV não repete "CPF"
+- **`test.use({ reducedMotion })` não existe como opção de topo** no Playwright
+  1.61.1 — aceita e **ignorada em silêncio**
 
-Os planos foram escritos a partir do **spec em texto**, e o spec descreve a matriz
-em prosa. **O mockup, que tinha as medidas, ficou fora dos briefs.** Nenhum
-implementador nem revisor tinha como saber que a célula devia ter `min-height:
-56px` ou que a placa era um chip afundado — não estava no que eles receberam.
-
-**Regra: todo brief de tarefa que desenha UI carrega o caminho do mockup.**
-
----
-
-## As dívidas, e quem decide o quê
-
-**Decididas pelo dono em 28/08 — as três ficam como dívida:**
-
-- **A rampa de texto do tema claro.** `--text-muted` e `--text-secondary` a
-  **1,08:1** no claro (indistinguíveis). ⭐ O tema **escuro já está certo**
-  (1,85/1,49) — o conserto é fazer o claro parecer com o escuro. Proposta
-  medida: `--text-secondary` de `#5b5770` para `#3f3c52`.
-- **O `--alerta` próprio do Empresa.** Direção **já escolhida por ele**: desenhar
-  um âmbar para a paleta do Empresa em vez de herdar do Pessoal. Candidatos
-  medidos: `#9a5b00` (4,87), `#8b5c13` (5,18, atual), `#7a4a05` (6,70).
-- **O e-mail no painel de Pessoa.** A RPC `membros_do_espaco` o omite **de
-  propósito** (PII, emenda #15 da auditoria). Exigiria RPC nova.
-
-**Dívidas técnicas em aberto:**
-
-- **O backdrop do `ConfirmDialog` aninhado fica confinado à coluna do painel**
-  (medido: `x=897, width=383` num viewport de `1280×720`), porque `Dialog.tsx`
-  não usa portal. Cosmético, com teste de regressão permanente. O conserto mexe
-  em componente compartilhado do app inteiro.
-- **O teste-âncora de contraste ficou sensível a carga, por causa desconhecida.**
-  O risco **não é o vermelho falso — é o verde falso**. ⚠️ **Não dar retry nele:**
-  com causa desconhecida, retry vira aprovação do que devia reprovar.
-- **`visual/mare.spec.ts` é flake conhecido** (usa `waitForTimeout` fixo).
+**Todo `expect` negativo precisa de âncora positiva na mesma prova.**
 
 ---
 
@@ -106,39 +92,28 @@ implementador nem revisor tinha como saber que a célula devia ter `min-height:
 
 Entrar por **`superpowers:subagent-driven-development`**, usando os templates dela
 verbatim. As regras de higiene estão na **PARTE 1** e **PARTE 5** do
-`docs/ROADMAP-EMPRESA.md` — não duplicadas aqui.
+`docs/ROADMAP-EMPRESA.md`.
 
-### ⚡ O portão por tarefa é o REDUZIDO (decisão do dono após conselho)
+### ⚠️ O canvas de design é git-ignored e só existe nesta máquina
 
-`visual-empresa` inteiro · `visual/hierarquia.spec.ts` · os 6 specs de `unit` da
-área (`agregacao`, `cor-do-setor`, `montar-matriz`, `setor-servico`,
-`permissoes`, `modo`) · o que a tarefa editou · `lint` · `tsc -b`.
-**As três suítes inteiras só no fecho da fase, antes do push.**
+`scratchpad/design-hierarquia/*.dc.html` e
+`.superpowers/brainstorm/87005-1787842641/content/matriz-v2.html`.
+**Todo brief que desenha UI carrega o caminho do mockup** — e carrega no **arquivo
+do brief**, não no despacho: o `task-brief` extrai só a seção da tarefa.
 
-**Um comando de cada vez.** Durante a iteração, **um arquivo só**.
+### Armadilhas de harness que custaram caro
 
-### Três armadilhas de harness que custaram caro nesta campanha
-
-1. **Subagente que "espera notificação de teste em background" trava para
-   sempre** — ao encerrar o turno ele para de existir. Escreva no dispatch:
-   *"cheque o resultado você mesmo e siga"*.
+1. **Subagente que espera notificação de teste em background trava para sempre.**
 2. **`npm test | tail` sai com código 0 mesmo com teste vermelho.**
 3. **Rodar os três projetos juntos dá falso positivo** por contenção.
+4. **Nunca dois implementadores no mesmo arquivo** — já varreu trabalho aqui.
+5. **A guarda `sem-convite.spec.ts` proíbe a palavra "convite" em `src/`** — pegou
+   **dois** agentes numa noite. E o tripwire novo do `reducedMotion` pega o outro.
 
-### A lição de método que o A2 comprou
+### Dívidas abertas
 
-**Inventário de capacidade se faz por diff estrutural do que é renderizado, não
-por busca do que se suspeita perder.** A busca confirma suspeita; o diff enumera.
-
-Foi assim que o portão do corte das abas achou **um de três** caminhos de criação
-— os outros dois escaparam porque `CriacaoInline` é usado **inline**, e detector
-que procura componente nomeado com render único não o vê.
-
----
-
-## O que o dono pediu para a próxima sessão
-
-- **Ver como ficou** a grade depois do realinhamento ao mockup.
-- **Usar a skill `/design`** para desenhar o que ainda não tem mockup — o A3b e
-  as Fases B e C. (Ela cria canvas de mockup; a implementação continua no
-  código.)
+Lista completa na PARTE 3 do `ROADMAP-EMPRESA.md`. As que mais mordem: o **código
+das abas dormente** (vivo por `localStorage`, com **três contratos de criação de
+cargo** convivendo), o **deep link `?aba=setores` inerte**, a **Lista no celular**
+adiada duas vezes, e o **flake do `contraste-tokens`** — que agora tem **pista**:
+a assinatura sugere o amostrador lendo a **superfície** em vez do glifo.
