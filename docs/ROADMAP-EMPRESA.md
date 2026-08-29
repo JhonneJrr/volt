@@ -132,6 +132,24 @@ equivalente, porque uma regra global de `:focus-visible` entregava o anel.)*
 **Cinco caíram nesta fase**, sempre `ECONNRESET`, sempre no meio do trabalho.
 Trabalho commitado não se perde; relatório não commitado, sim.
 
+## 1.9c Subagente que "espera notificação de teste em background" trava para sempre
+
+**Medido duas vezes em 28/08**, com assinatura idêntica: o subagente dispara uma
+rodada de teste em segundo plano, diz *"vou aguardar a notificação"* e **encerra
+o turno**. Só que ao encerrar o turno ele **para de existir** até o controlador
+mandar outra mensagem — a notificação nunca chega a ninguém, e a tarefa fica
+parada indefinidamente parecendo viva.
+
+Custou duas retomadas manuais nesta fase (Tarefas 1 e 3 do A2).
+
+**No dispatch, escreva:** *"não espere notificação de background — cheque o
+resultado você mesmo e siga"*. E ao retomar, mande **fechar**, não ampliar: um
+subagente retomado com contexto grande tende a começar coisa nova em vez de
+concluir.
+
+Isto é irmão do 1.9: lá o agente cai, aqui ele congela. Nos dois casos, quem
+perde é o trabalho não commitado.
+
 ## 1.9b Cortes que o dono AUTORIZOU — e os três que ele não cortou
 
 Autorizados em 21/08, para ganhar tempo até o prazo:
@@ -160,6 +178,78 @@ banco. Então continuam obrigatórios:
 ---
 
 # PARTE 2 — ESTADO MEDIDO
+
+## Hierarquia A2 — os painéis — fechado em 28/08 com CINCO tarefas, não seis
+
+Plano: `docs/superpowers/plans/2026-08-28-hierarquia-a2-paineis.md`.
+Ledger: `.superpowers/sdd/2026-08-28-hierarquia-a2-paineis/progress.md`.
+
+A grade da Hierarquia passou a **editar**. Os ~15 botões que estavam em produção
+respondendo a clique com silêncio agora abrem painel.
+
+| Entrega | O que é |
+|---|---|
+| Migration `0049` | Guarda de servidor contra apagar setor em uso — **aplicada e provada em produção** |
+| `PainelHierarquia` | A região única do spec A4, com trap de foco, `Esc`, retorno de foco e cessão para diálogo aninhado |
+| Painel de **Setor** | Nome, cor, ícone, gasto do período e **as categorias** (reaproveitando `CategoriasDoSetor`, 398 linhas intactas) |
+| Painel de **Cargo** | Casca em volta do `EditorDeCargo` (351 linhas), com duplicar e apagar |
+| Painel de **Pessoa** | Setor, cargo, situação, desligar/religar, remover |
+
+### ⛔ A sexta tarefa NÃO foi executada — o portão de cobertura disparou
+
+A Tarefa 6 cortaria as três abas. O portão que ela tinha no Step 1 mostrou que
+isso apagaria **três** caminhos de criação, e a grade tem **zero**:
+
+- **Criar conta de funcionário** — `PessoasPage.tsx:613`
+- **Novo cargo** — `HierarquiaPage.tsx:722-736`
+- **Novo setor** — `HierarquiaPage.tsx:850-857`
+
+`PessoasPage` **não tem rota própria**: existe só como a primeira aba. Cortar as
+abas apaga a tela inteira.
+
+**Migrou para o A3**, e a redação importa: o que migra são **os TRÊS gatilhos**,
+não "criar funcionário". O spec do A3 (B5) fala em hospedar criação de **pessoa**
+na lista — não de cargo nem de setor. Escrito assim, o próximo portão pegaria
+cargo ou setor e alguém juraria que já estava resolvido.
+
+**Custo aceito:** abas e grade coexistem por mais uma fase, com edição pelos dois
+caminhos. Não é risco de dado (mesmos serviços de `lib/`, mesmo cache) — é ruído
+de UX, temporário.
+
+### ⭐ A lição de método que esta fase comprou
+
+O inventário original achou **um de três**, porque perguntou "onde o
+`DialogoCriarFuncionario` é renderizado?" — pergunta que já pressupõe o risco. Os
+outros dois escaparam porque `CriacaoInline` é usado **inline**, e detector que
+procura componente nomeado com render único não o vê.
+
+**Inventário de capacidade se faz por diff estrutural do que é renderizado, não
+por busca do que se suspeita perder.** A busca confirma suspeita; o diff enumera.
+
+### Dívidas que esta fase abriu
+
+- **O backdrop do `ConfirmDialog` aninhado fica confinado à coluna do painel**
+  (medido: `x=897, width=383` contra viewport `1280×720`), porque `Dialog.tsx`
+  não usa portal e o `backdrop-filter` do painel cria bloco contentor. Cosmético,
+  com teste de regressão permanente. O conserto mexe em componente compartilhado
+  do app inteiro — passada própria.
+- **O teste-âncora de contraste ficou sensível a carga, por causa desconhecida.**
+  O risco não é o vermelho falso, é o **verde falso**: amostragem instável pode
+  um dia aprovar o que devia reprovar.
+- **O e-mail do B4 não aparece no painel de Pessoa** porque nenhuma leitura em
+  `lib/` devolve o e-mail de outro membro — a RPC `membros_do_espaco` o omite de
+  propósito, por PII. Gap pré-existente: o spec pediu um campo que a camada de
+  dados não sustenta. **Decisão do dono:** aceitar a lacuna ou pedir RPC nova.
+
+### O portão encolheu nesta fase, por decisão do dono
+
+Sob prazo, ele pediu cortes e mandou passar pelo conselho. **Resultado: não havia
+teste redundante** — havia ~9 min por tarefa gastos rodando os testes errados.
+Por tarefa: `visual-empresa` inteiro + `visual/hierarquia.spec.ts` + os 6 specs de
+`unit` da área + o que a tarefa editou + `lint` + `tsc -b`. As três suítes
+inteiras só no fecho da fase, antes do push.
+
+
 
 ## Contraste AA do tema Empresa — fechado e **PUBLICADO** em 28/08
 

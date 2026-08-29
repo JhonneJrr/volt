@@ -364,6 +364,55 @@ aqui ou na grade **some do produto**.
 
 ---
 
+## ⛔ Task 6: NÃO EXECUTADA — o portão disparou, e ela MIGROU para o A3
+
+**O portão de cobertura do Step 1 fez exatamente o que existia para fazer.** O
+inventário da Tarefa 5 (mais um diff estrutural que o controlador rodou depois)
+mostrou que cortar as abas hoje apagaria **três** caminhos de criação, não um:
+
+| Capacidade | Onde vive hoje | Existe na grade? |
+|---|---|---|
+| Criar conta de funcionário | `PessoasPage.tsx:613` | **não** |
+| Novo cargo | `HierarquiaPage.tsx:722-736` | **não** |
+| Novo setor | `HierarquiaPage.tsx:850-857` | **não** |
+
+`GradeHierarquia.tsx` tem **zero** pontos de criação. `PainelDeCargo.tsx:155`
+importa `criarCargoMutation` **só para duplicar** cargo existente, não para criar
+do zero; `PainelDeSetor.tsx:142` só menciona `CriacaoInline` num comentário.
+
+**Por que não crescer esta tarefa para incluir os três:** isso é o A3 entrando
+pela porta dos fundos. O spec já reserva a decisão transversal **A3 ("criar é
+onde você clica", com o corolário de que um "+" sem rótulo não é descoberto)** e
+a **coluna fantasma "Novo setor" do B2** para lá. Construir isso sob pressão, sem
+o desenho que o A3 traria, é trocar desenho por pressa exatamente onde o B4 já
+registra uma perda silenciosa anterior.
+
+**⚠️ A redação que impede o esquecimento:** o que migra é **os TRÊS gatilhos de
+criação**, não "criar funcionário". O spec do A3 (B5) menciona hospedar criação
+de **pessoa** na lista — não de cargo nem de setor. Se o A3 for escrito só com o
+de pessoa, o próximo portão vai pegar cargo ou setor, e alguém vai jurar que isso
+já tinha sido resolvido.
+
+**Custo aceito:** abas e grade coexistem por mais uma fase, com edição possível
+pelos dois caminhos. Não é risco de dado — os dois escrevem pelos mesmos serviços
+de `lib/` e invalidam o mesmo cache — é ruído de UX, e é temporário.
+
+### ⭐ A lição de método, que vale mais que este caso
+
+O inventário original achou **um de três**, porque perguntou *"onde o
+`DialogoCriarFuncionario` é renderizado?"* — pergunta que já pressupõe qual é o
+risco. Os outros dois escaparam porque `CriacaoInline` é usado **inline**, e
+detector que procura componente nomeado com render único não o vê.
+
+**Inventário de capacidade se faz por diff estrutural do que é renderizado, não
+por busca do que se suspeita perder.** A busca confirma suspeita; o diff enumera.
+Vale para o A3, e para as Fases B e C.
+
+---
+
+<details>
+<summary>O texto original da Task 6, preservado para o A3 reaproveitar</summary>
+
 ## Task 6: cortar as abas — com portão de cobertura ANTES do corte
 
 **Files:**
@@ -402,6 +451,10 @@ aqui ou na grade **some do produto**.
       passou a ser inutilizável em 390px, e que isso só se resolve no A3 (B5, a
       visão em lista). O dono decidiu isso sabendo, mas quem for decidir o merge
       precisa reler.
+
+---
+
+</details>
 
 ---
 
