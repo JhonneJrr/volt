@@ -75,6 +75,19 @@ export type CategoriasDoSetorProps = {
    * para uma não empurrar a outra (29/08).
    */
   listaComRolagemPropria?: boolean;
+  /**
+   * A corrente de `min-h-0` da TELA DE ALTURA FIXA da Hierarquia (29/08) —
+   * ver o docblock de `alturaFixa` em `ListaHierarquia.tsx`.
+   *
+   * Só faz sentido junto de `listaComRolagemPropria`: ela deixa a `<ul>` que
+   * já tem teto de 170px encolher ABAIXO dele quando a janela é baixa, em vez
+   * de estourar a coluna lateral. Precisa atravessar o `GlassCard` e o
+   * `role="group"` porque item flex nasce com `min-height: auto` e cada elo
+   * da corrente segura o encolhimento sozinho.
+   *
+   * `false` por padrão: o painel de Setor continua byte-idêntico.
+   */
+  alturaFlexivel?: boolean;
 };
 
 function ItemCategoria({
@@ -257,6 +270,7 @@ export function CategoriasDoSetor({
   meuSetorId,
   meuEscopo,
   listaComRolagemPropria = false,
+  alturaFlexivel = false,
 }: CategoriasDoSetorProps) {
   void espacoId; // `useCategorias()` já lê o espaço ativo do contexto — o parâmetro documenta a dependência para quem chama.
   const categorias = useCategorias();
@@ -374,6 +388,9 @@ export function CategoriasDoSetor({
             // programático) vem de `ROLAGEM_DE_REGIAO`, o MESMO das outras
             // duas regiões da coluna.
             listaComRolagemPropria && cn('lg:max-h-[170px] lg:scroll-py-1', ROLAGEM_DE_REGIAO),
+            // Último elo da corrente da tela de altura fixa — ver
+            // `alturaFlexivel` acima.
+            alturaFlexivel && 'lg:min-h-0',
           )}
         >
           {minhas.map((c) => (
@@ -395,6 +412,14 @@ export function CategoriasDoSetor({
           rotulo={rotuloGatilho}
           artigo="a"
           aoCriar={criar}
+          // ⚠️ MEDIDO em 29/08 na tela de altura fixa da Hierarquia: este
+          // painel mede ~452px (o campo, a grade de ícones e a paleta) e o
+          // gatilho fica perto do PÉ da coluna lateral. Aberto para baixo ele
+          // ia de 640 a 1092 numa página que termina em 800 — 292px cortados,
+          // incluindo Salvar/Cancelar. Crescendo para cima ele cabe.
+          // Só sob `alturaFlexivel`: no painel de Setor a página rola e
+          // "abaixo" continua correto.
+          ancora={alturaFlexivel ? { y: 'acima' } : undefined}
           camposExtras={
             <SeletorDeIconeECor
               icone={iconeEscolhido}
@@ -452,8 +477,15 @@ export function CategoriasDoSetor({
   }
 
   return (
-    <GlassCard padding="sm">
-      <div role="group" aria-labelledby="categorias-basicas-heading" className="flex flex-col gap-2">
+    // Os dois elos do meio da corrente de `min-h-0` (ver `alturaFlexivel`):
+    // sem o `GlassCard` virando coluna flex encolhível, a `<ul>` lá dentro não
+    // tem como saber que a caixa ao redor dela encolheu.
+    <GlassCard padding="sm" className={cn(alturaFlexivel && 'lg:flex lg:min-h-0 lg:flex-col')}>
+      <div
+        role="group"
+        aria-labelledby="categorias-basicas-heading"
+        className={cn('flex flex-col gap-2', alturaFlexivel && 'lg:min-h-0')}
+      >
         <div className="flex items-center gap-2">
           <Building2 size={14} className="text-text-muted" aria-hidden />
           <h3 id="categorias-basicas-heading" className="text-sm font-semibold text-text-primary">

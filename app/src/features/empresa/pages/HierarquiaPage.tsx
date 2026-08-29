@@ -331,8 +331,46 @@ export function HierarquiaPage() {
     </div>
   );
 
+  /**
+   * ── A TELA DE ALTURA FIXA (pedido do dono, 29/08) ─────────────────────────
+   * "Cada região rola no seu espaço, nada empurra nada." Vale só num recorte
+   * estreito, e cada exclusão foi medida:
+   *
+   * - **Só na visão LISTA.** A Grade é uma `<table>` de `min-w-[860px]` dentro
+   *   de `overflow-x-auto`, e limitar a altura faz o eixo Y computar `auto`
+   *   junto: a página passaria a ter DUAS rolagens sobrepostas na mesma caixa.
+   *   Verificado antes de escrever isto; a Grade continua rolando a janela.
+   * - **Só com a hierarquia já formada.** No primeiro uso o que aparece é
+   *   `faixaMaisLista` — a faixa de boas-vindas MAIS a lista —, e a faixa não
+   *   tem rolagem própria: com teto e sem ela, ela seria cortada.
+   * - **Só de `lg:` para cima**, e isso vive nas classes (abaixo de 1024px a
+   *   coluna empilha e a página volta a rolar inteira, sem teto nenhum).
+   *
+   * A origem da altura é o `<main>` da casca, que virou coluna flex nesta
+   * mesma leva (ver o comentário grande em `AppShellEmpresa.tsx`): `lg:flex-1`
+   * aqui pega o que sobra DEPOIS da topbar, sem `calc()` nem número mágico, e
+   * por isso o documento não ganha a barra vestigial que fez a tentativa
+   * anterior ser revertida.
+   */
+  const alturaFixa =
+    visao === 'lista' && !carregandoGrade && !erroGrade && !hierarquiaEmPrimeiroUso(matriz);
+
   return (
-    <div data-hierarquia className="flex flex-col gap-5">
+    <div
+      data-hierarquia
+      // Atributo de MARCAÇÃO para o teste medir o estado, em vez de inferir
+      // pela classe — mesma escolha do `data-por-setor`/`data-graus-hierarquia`.
+      data-altura-fixa={alturaFixa ? 'lg' : undefined}
+      // ⚠️ `lg:h-0 lg:grow`, e NÃO `lg:flex-1`. Medido em 29/08: `flex-1` é
+      // `flex: 1 1 0%`, e uma base em PORCENTAGEM contra um container de
+      // altura automática (o `<main>`, que só tem `min-h-svh` do wrapper) volta
+      // a se comportar como `auto` — a altura da página virava a do conteúdo,
+      // o `<main>` crescia junto e nada limitava nada (a coluna lateral
+      // terminava em 1937px numa janela de 800). Com `height: 0` a base é
+      // ABSOLUTA: o `<main>` passa a medir a janela, e `grow` devolve para a
+      // página tudo o que sobra da topbar.
+      className={cn('flex flex-col gap-5', alturaFixa && 'lg:h-0 lg:min-h-0 lg:grow lg:overflow-hidden')}
+    >
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
         {/* h1 removido -- título vem da Topbar (AppShellEmpresa) */}
         <Eyebrow codigo="3.1" texto="matriz de alçadas" />
@@ -405,7 +443,7 @@ export function HierarquiaPage() {
           )}
         </div>
       ) : visao === 'lista' ? (
-        <div className="px-6 pb-8 lg:px-8">
+        <div className={cn('px-6 pb-8 lg:px-8', alturaFixa && 'lg:flex lg:min-h-0 lg:flex-1 lg:flex-col')}>
           {/* Mesma dupla de estados que o branch da grade acima -- a Lista
               consome a MESMA `matriz`/`carregandoGrade`/`erroGrade`, sem
               busca própria (docblock de `ListaHierarquia.tsx`). */}
@@ -437,6 +475,10 @@ export function HierarquiaPage() {
               // divergir.
               gastoPorSetorId={gastoPorSetorId}
               mesRotulo={mesRotulo}
+              // A tela de altura fixa — ver o docblock de `alturaFixa` acima.
+              // Nunca ligada no ramo do primeiro uso (`faixaMaisLista`), que
+              // usa o MESMO componente sem esta prop.
+              alturaFixa
             />
           )}
         </div>

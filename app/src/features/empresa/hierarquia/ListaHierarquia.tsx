@@ -367,10 +367,15 @@ function PainelDeCargosPorGrau({
   matriz,
   criacao,
   aoAbrirCargo,
+  alturaFixa = false,
 }: {
   matriz: MatrizDaHierarquia;
   criacao: CriacaoNaHierarquia;
   aoAbrirCargo: (cargoId: UUID) => void;
+  /** Ver o docblock da prop homônima em `ListaHierarquia` — aqui ela só
+   *  acrescenta os dois elos da corrente de `min-h-0` (o `<aside>` e a `<ul>`),
+   *  sem mexer no teto de 182px. */
+  alturaFixa?: boolean;
 }) {
   // `flatMap` com objeto novo, e não `filter`: é o que estreita `nivel` de
   // `number | null` para `number` sem `as` — o estreitamento de propriedade se
@@ -394,6 +399,7 @@ function PainelDeCargosPorGrau({
       className={cn(
         'flex w-full flex-col gap-3 rounded-[14px] border border-border-glass',
         'bg-surface px-3.5 pt-3.5 pb-3 shadow-glass-sm',
+        alturaFixa && 'lg:min-h-0',
       )}
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -428,7 +434,16 @@ function PainelDeCargosPorGrau({
           coluna vira um bloco empilhado), e três caixas de altura limitada
           dentro da rolagem da página é um acordeão de rolagens aninhadas —
           pior que teto nenhum. */}
-      <ul className={cn('flex flex-col lg:max-h-[182px] lg:scroll-py-2', ROLAGEM_DE_REGIAO)}>
+      <ul
+        className={cn(
+          'flex flex-col lg:max-h-[182px] lg:scroll-py-2',
+          ROLAGEM_DE_REGIAO,
+          // Último elo da corrente: sem isto o teto de 182px é um PISO
+          // também (item flex não encolhe abaixo do conteúdo), e a lateral
+          // estouraria a altura fixa numa janela baixa.
+          alturaFixa && 'lg:min-h-0',
+        )}
+      >
         {graus.map(({ nivel, faixa }, indice) => {
           const escala = escalaNaLista(faixa);
           return (
@@ -608,6 +623,7 @@ function CartaoDeCategorias({
   meuSetorId,
   meuEscopo,
   aoAbrirSetor,
+  alturaFixa = false,
 }: {
   espacoId: UUID;
   matriz: MatrizDaHierarquia;
@@ -615,6 +631,11 @@ function CartaoDeCategorias({
   meuSetorId: UUID | null;
   meuEscopo: Escopo | null;
   aoAbrirSetor: (setorId: UUID) => void;
+  /** Ver o docblock da prop homônima em `ListaHierarquia`. Aqui ela desce por
+   *  três elos: a `<section>`, o bloco "Por setor" e — via
+   *  `alturaFlexivel` — a `<ul>` das básicas, que vive dentro de
+   *  `CategoriasDoSetor`. */
+  alturaFixa?: boolean;
 }) {
   // A MESMA query que `CategoriasDoSetor` consome (react-query dedupe, uma
   // requisição só) — usada aqui apenas para CONTAR por setor. A lista de
@@ -639,6 +660,7 @@ function CartaoDeCategorias({
       className={cn(
         'flex w-full flex-col gap-3 rounded-[14px] border border-border-glass',
         'bg-surface px-3.5 pt-3.5 pb-3 shadow-glass-sm',
+        alturaFixa && 'lg:min-h-0',
       )}
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -664,10 +686,13 @@ function CartaoDeCategorias({
         // A segunda das três regiões com rolagem própria (pedido do dono,
         // 29/08). Opt-in: o painel de Setor não liga isso e continua igual.
         listaComRolagemPropria
+        // A corrente de `min-h-0` atravessando o `GlassCard` deste bloco —
+        // ver o docblock da prop lá.
+        alturaFlexivel={alturaFixa}
       />
 
       {setores.length > 0 && (
-        <div className="flex flex-col gap-1">
+        <div className={cn('flex flex-col gap-1', alturaFixa && 'lg:min-h-0')}>
           <h4 className="text-[11px] font-semibold tracking-wide text-text-secondary uppercase">Por setor</h4>
           {/* A terceira região com rolagem própria (pedido do dono, 29/08) —
               e a que mais cresce: setor é o eixo que a empresa multiplica.
@@ -678,7 +703,14 @@ function CartaoDeCategorias({
               que o dono citou primeiro.
               Mesmos `scroll-py`/`overscroll-contain`/`lg:` do painel de
               cargos — ver o comentário longo lá. */}
-          <ul data-por-setor className={cn('flex flex-col lg:max-h-[179px] lg:scroll-py-1', ROLAGEM_DE_REGIAO)}>
+          <ul
+            data-por-setor
+            className={cn(
+              'flex flex-col lg:max-h-[179px] lg:scroll-py-1',
+              ROLAGEM_DE_REGIAO,
+              alturaFixa && 'lg:min-h-0',
+            )}
+          >
             {setores.map(({ setorId, nome, cor }, indice) => {
               const quantidade = quantidadePorSetor.get(setorId) ?? 0;
               return (
@@ -765,6 +797,7 @@ export function ListaHierarquia({
   meuEscopo = null,
   gastoPorSetorId = null,
   mesRotulo = null,
+  alturaFixa = false,
 }: {
   matriz: MatrizDaHierarquia;
   /** As travas já resolvidas — o MESMO objeto que `GradeHierarquia` recebe. */
@@ -788,10 +821,49 @@ export function ListaHierarquia({
   /** "agosto", "setembro"… — o mês ativo, para o gasto não ser um número sem
    *  período. `null` = não mostra o sufixo. */
   mesRotulo?: string | null;
+  /**
+   * ── A TELA DE ALTURA FIXA (pedido do dono, 29/08) ────────────────────────
+   * Ligada só pela visão Lista com a hierarquia já formada
+   * (`HierarquiaPage`, `alturaFixa`) — nunca no primeiro uso, onde a faixa de
+   * boas-vindas fica acima desta lista e seria cortada por um teto.
+   *
+   * O QUE ELA FAZ, e por que é só uma corrente de `min-h-0`: a página já
+   * recebeu do `<main>` da casca a altura que sobra depois da topbar; daqui
+   * para baixo o trabalho é deixar essa altura DESCER até as quatro caixas
+   * que rolam. Item flex nasce com `min-height: auto` (não encolhe abaixo do
+   * conteúdo), então cada elo da corrente — a linha das duas colunas, a
+   * coluna lateral, os dois blocos dela, as três `<ul>` — precisa dizer
+   * `lg:min-h-0` para o excedente virar rolagem interna em vez de estouro.
+   *
+   * Os TETOS de cada região (`lg:max-h-[182px]` e companhia) continuam onde
+   * estavam e continuam valendo: eles são o desenho aprovado numa tela alta.
+   * O `min-h-0` só entra quando a janela é MENOR que a soma deles — aí as
+   * três encolhem proporcionalmente e a lateral cabe, em vez de a coluna
+   * inteira ganhar uma quarta rolagem por fora (acordeão de rolagens
+   * aninhadas). Medido: com as três cheias a lateral pede 887px, e num
+   * notebook de 800 sobram ~683 para a página inteira.
+   */
+  alturaFixa?: boolean;
 }) {
   return (
-    <div className="flex flex-col items-start gap-4 lg:flex-row">
-      <div className="flex w-full min-w-0 flex-col gap-3">
+    <div
+      className={cn(
+        'flex flex-col items-start gap-4 lg:flex-row',
+        // `lg:items-stretch` vence `items-start` porque o Tailwind emite as
+        // utilitárias com variante DEPOIS das sem variante — o mesmo motivo
+        // que faz `lg:flex-row` vencer `flex-col` na linha acima.
+        alturaFixa && 'lg:min-h-0 lg:flex-1 lg:items-stretch',
+      )}
+    >
+      <div
+        className={cn(
+          'flex w-full min-w-0 flex-col gap-3',
+          // A QUARTA região que rola por dentro: a coluna dos cartões de
+          // setor. `scroll-py-2` dá o respiro do foco na borda recortada,
+          // como nas três da lateral.
+          alturaFixa && cn('lg:min-h-0 lg:scroll-py-2', ROLAGEM_DE_REGIAO),
+        )}
+      >
         <ul data-lista-hierarquia className="flex flex-col gap-3">
           {matriz.colunas.map((coluna) => {
             // Ordenado por grau: `matriz.faixas` já vem ascendente por nível
@@ -825,6 +897,16 @@ export function ListaHierarquia({
               <CriacaoInline
                 rotulo="setor"
                 aoCriar={criacao.aoCriarSetor}
+                // ⚠️ MEDIDO em 29/08, ao ligar a altura fixa: o painel de
+                // `CriacaoInline` é `absolute` dentro do fluxo, e "Novo setor"
+                // é o ÚLTIMO item da coluna que agora rola por dentro — aberto
+                // para baixo ele nascia em 761px com a caixa terminando em
+                // 768px, ou seja, 7px visíveis de 160px. Crescendo para CIMA
+                // ele cabe inteiro dentro da mesma caixa (que mede ~518px).
+                // Sem altura fixa nada muda: a página rola e "abaixo" continua
+                // sendo o certo. É o mesmo remédio que a Grade já usa pelo eixo
+                // X — ver `AncoraDoPopover` em `CriacaoInline.tsx`.
+                ancora={alturaFixa ? { y: 'acima' } : undefined}
                 renderGatilho={(abrir) => (
                   <button
                     type="button"
@@ -852,8 +934,18 @@ export function ListaHierarquia({
           para os dois blocos ficarem exatamente do mesmo tamanho; empilhados
           com larguras próprias, um degrau de alguns pixels apareceria entre
           eles. */}
-      <div className="flex w-full shrink-0 flex-col gap-3 lg:w-[332px]">
-        <PainelDeCargosPorGrau matriz={matriz} criacao={criacao} aoAbrirCargo={aoAbrirCargo} />
+      <div
+        className={cn(
+          'flex w-full shrink-0 flex-col gap-3 lg:w-[332px]',
+          alturaFixa && 'lg:min-h-0',
+        )}
+      >
+        <PainelDeCargosPorGrau
+          matriz={matriz}
+          criacao={criacao}
+          aoAbrirCargo={aoAbrirCargo}
+          alturaFixa={alturaFixa}
+        />
         {espacoId !== null && (
           <CartaoDeCategorias
             espacoId={espacoId}
@@ -862,6 +954,7 @@ export function ListaHierarquia({
             meuSetorId={meuSetorId}
             meuEscopo={meuEscopo}
             aoAbrirSetor={aoAbrirSetor}
+            alturaFixa={alturaFixa}
           />
         )}
       </div>
