@@ -242,7 +242,18 @@ export function GradeHierarquia({
                 rótulo lê como uma etiqueta única ("GRAU · SETOR"), não como
                 a leitura dos dois eixos da matriz que o "↓"/"→" dão de
                 graça. */}
-            <th scope="col" className="w-[186px] pr-4 pb-3 text-left align-bottom">
+            {/* ── B7.2, A EMPRESA GRANDE: o cabeçalho de faixa fica FIXO ──────
+                O wrapper `overflow-x-auto` já contém a rolagem (provado em
+                `grade-hierarquia.spec.ts`, fixture de 8 setores), mas rolar
+                levava junto a coluna dos graus — e sem ela cada célula fica
+                sem a metade vertical da sua coordenada: numa empresa de 9+
+                setores você chega na coluna 7 sem saber mais em que grau está.
+                `sticky left-0` prende a coluna dos graus; `bg-canvas` (o MESMO
+                token que o `<main>` de `AppShellEmpresa` pinta) é obrigatório,
+                senão as células passariam VISÍVEIS por baixo dela.
+                O canto leva `z-20` e as faixas `z-10` — ambos acima das
+                células, que não são posicionadas. */}
+            <th scope="col" className="sticky left-0 z-20 w-[186px] bg-canvas pr-4 pb-3 text-left align-bottom">
               <span className="text-[10px] font-bold tracking-[0.11em] text-text-muted uppercase">
                 Grau ↓ · Setor →
               </span>
@@ -445,7 +456,14 @@ export function GradeHierarquia({
                     associated-label)` não o enxergava e acusava o cabeçalho
                     como controle sem rótulo. `sr-only` é `position: absolute`,
                     então sair do flex não muda um pixel. */}
-                <th scope="row" className="py-1.5 pr-3 text-left align-top" aria-label={rotuloFaixa}>
+                {/* `sticky left-0 z-10 bg-canvas`: ver o comentário do canto,
+                    no `<thead>`. É a metade do B7.2 que faltava — a rolagem
+                    horizontal já estava contida no wrapper. */}
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 bg-canvas py-1.5 pr-3 text-left align-top"
+                  aria-label={rotuloFaixa}
+                >
                   <span className="sr-only" aria-hidden="true">
                     {rotuloFaixa}
                   </span>
