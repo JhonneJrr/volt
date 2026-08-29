@@ -27,21 +27,18 @@ disciplina que fica: publicar só **fase fechada e medida**, com a suíte rodada
 
 ---
 
-## ⏭️ O que espera decisão do dono — leia isto primeiro
+## ⚠️ Estado do banco — a 0050 ESTÁ aplicada
 
-**1. A migration do cargo Admin está ESCRITA, TESTADA e NÃO APLICADA.**
-Commits `e5b5318`, `44d9556`, `eae1e10`. Ensaio a seco numerado e rollback
-prontos; aplicar leva ~5 min.
+**A migration do cargo Admin foi aplicada em produção em 29/08** e provada por
+comportamento (o gatilho recusa com `55000`, os 3 donos ganharam cargo Admin
+`nivel 1` / `escopo tudo` / `protegido`, donos sem cargo foram de 3 para 0).
 
-⚠️ **Ele autorizou aplicar durante a ausência dele, e eu não apliquei.** A
-autorização foi dada sobre *"criar um cargo e vincular o dono"*; um `/conselho`
-mostrou que a coisa mexe numa invariante que **três migrations em produção**
-assumem, e que um comentário da `0041` **contradiz o próprio código**. Julguei que
-a autorização **perdeu o objeto** e devolvi a decisão a ele. Está no ledger com o
-custo dos dois lados.
-
-**2. O bug da `0041` virou dívida por decisão dele (29/08):** depois da 0050, o
-dono fica **preso ao próprio cargo** (renomear funciona, trocar não).
+**Consequência viva, e é dívida que o dono aceitou:** o bug da `0041` deixou de
+ser inócuo. Ela impede alterar o cargo do dono testando **só o alvo**, sem
+exceção para ele mesmo — então **o dono agora fica preso ao próprio cargo**.
+Renomear funciona; trocar, não. ⚠️ E o comentário em `0041:108-111` **afirma o
+oposto do que o código faz**. Conserto é uma migration nova de uma linha
+(`and v_uid is distinct from p_usuario`), e é a hora de corrigir o comentário.
 
 ---
 

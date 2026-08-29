@@ -1060,18 +1060,33 @@ seguir"*.
 
 ## ⏭️ AQUI → o que espera decisão do dono
 
-**1. A migration do cargo Admin — ESCRITA, TESTADA, NÃO APLICADA.**
+**1. ~~A migration do cargo Admin~~ — ✅ APLICADA EM PRODUÇÃO em 29/08, e PROVADA POR COMPORTAMENTO.**
 Commits `e5b5318`, `44d9556`, `eae1e10`. Opção B (coluna `protegido`), com
 `nivel = 1`, `escopo 'tudo'` e permissões **explícitos** (o default do banco
-criaria um Admin apagável por gerente e cego às transações da empresa). Errcode
-`55000` traduzido em `apagarCargo`, rollback, ensaio a seco numerado.
-`migration-0050` 17/17, e as nove respostas de autoridade da `0045` + a contenção
-da `0047` **idênticas** com o dono já tendo cargo.
+criaria um Admin apagável por gerente e cego às transações da empresa).
 
-⚠️ **O dono autorizou aplicar durante a ausência dele, e eu NÃO apliquei** — a
-autorização foi dada sobre *"criar um cargo e vincular o dono"*, e o conselho
-mostrou que mexe numa invariante que **três migrations em produção** assumem.
-**A autorização perdeu o objeto**; a decisão voltou para ele, acordado.
+**Aplicada com o dono acordado, por palavra dele.** Ele havia autorizado durante a
+ausência; eu **não** apliquei porque a autorização foi dada sobre *"criar um cargo
+e vincular o dono"* e o conselho mostrou que mexe numa invariante que **três
+migrations em produção** assumem — **a autorização tinha perdido o objeto**. Ele
+voltou, mandou aplicar, e aí sim.
+
+**Como foi aplicada** (as três armadilhas deste projeto, respeitadas):
+1. **Ensaio a seco:** o relatório dizia **14 instruções**; o meu primeiro `grep`
+   achou **13**. ⚠️ **A divergência era MINHA** — o padrão não incluía `notify`, e
+   a 14ª é `notify pgrst, 'reload schema';` (linha 515). **O ensaio existe para
+   isso**, e desta vez pegou um erro do aplicador, não do arquivo.
+2. **Dentro de `begin/commit`** — migration que mexe no motor de autoridade não
+   pode ficar meio aplicada.
+3. **Provada por COMPORTAMENTO, não por log.** `HTTP 201` não vale nada sozinho:
+   este projeto já teve `COMMIT ok` com **nada alterado**.
+
+**A prova, medida depois:** coluna, gatilho e função guarda existem;
+`criar_espaco_empresa` passa a semear o Admin; os **3** cargos Admin nasceram com
+`nivel 1`, `escopo tudo`, `protegido`, **9 permissões**, um dono vinculado cada;
+**donos sem cargo: 3 → 0**. E o gatilho **barra de verdade** — um `delete` dentro
+de transação que desfaz voltou com
+`55000: cargo protegido: Admin nao pode ser apagado`, e os três seguem lá.
 
 **2. O bug da `0041` — aceito como dívida pelo dono (29/08).**
 `0041:112-119` testa só o alvo, sem `and v_uid <> p_usuario`: **nem o próprio
