@@ -150,8 +150,11 @@ test('todo alvo focavel da grade respeita o piso de 44px', async ({ page }) => {
   // E a contagem é EXATA contra a fixture, não `> 0`: 2 cabeçalhos de setor
   // (Comercial e Operações -- "Sem setor" é <div>, não botão) + 3 placas de
   // cargo (Gerente e Gerente de Ops no grau 3, Analista no grau 7) + 5
-  // cartões de pessoa (Dono Teste, Bruno, Diego, Marcos, Tiago).
-  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(10);
+  // cartões de pessoa (Dono Teste, Bruno, Diego, Marcos, Tiago) + 1 botão
+  // "+ Novo setor" (divergência #7 do realinhamento ao mockup, 28/08) --
+  // ele conta AQUI de propósito: `disabled` continua sendo um `<button>`
+  // que o seletor casa e que precisa do MESMO piso de 44px que teria ligado.
+  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(11);
   for (let i = 0; i < total; i += 1) {
     const caixa = await focaveis.nth(i).boundingBox();
     if (!caixa) continue;
@@ -193,6 +196,218 @@ test('a grade nao estoura a largura da pagina em 1024px -- o overflow fica conti
   expect(wrapperRolaDeVerdade, 'o wrapper da tabela precisa estar rolando de verdade, nao so coubendo por acaso').toBe(
     true,
   );
+});
+
+/**
+ * Densidade (realinhamento ao mockup de 28/08, divergência #2): o dono
+ * reclamou de "muito espaço morto" -- a célula tinha `min-height:52px` e
+ * `padding:4px`, contra os `min-height:56px`/`padding:5px` EXATOS do mockup
+ * aprovado (`matriz-v2.html:98`, `.cell`). A diferença é pequena em número,
+ * mas a guarda aqui não é "bateu com 56" -- é não deixar a célula VOLTAR a
+ * inchar (um `p-2`/`min-h-16` reintroduzido por engano já reprovaria). Célula
+ * VAZIA de propósito: com gente dentro, `min-height` deixa de valer sozinho
+ * e a altura passaria a depender do cartão, não da densidade da célula.
+ *
+ * "Operações" na faixa do grau 3 é a célula vazia da fixture do
+ * `beforeEach` -- ninguém está lotado lá em grau nenhum.
+ */
+test('a celula vazia da grade nao incha -- guarda a densidade do mockup', async ({ page }) => {
+  await abrirGrade(page);
+  const linhaGrau3 = page.locator('[data-hierarquia] tbody tr').filter({ hasText: 'Grau 3' });
+  // 2ª `<td>` da linha = coluna "Operações" (ordem da fixture: Comercial,
+  // depois Operações -- ver `SETOR_COMERCIAL`/`SETOR_OPERACOES` no topo do
+  // arquivo). Pega o `<div>` que carrega a densidade, não o `<td>` em volta.
+  const celulaVazia = linhaGrau3.locator('td').nth(1).locator('> div');
+  await expect(celulaVazia).toBeVisible();
+  await expect(celulaVazia.getByRole('button')).toHaveCount(0); // confirma que está mesmo vazia.
+  const caixa = await celulaVazia.boundingBox();
+  if (caixa === null) throw new Error('caixa nao encontrada -- celula vazia sem boundingBox');
+  expect(caixa.height, 'a celula vazia inchou alem dos 56px do mockup').toBeLessThanOrEqual(58);
+  expect(caixa.height, 'a celula vazia encolheu abaixo dos 56px do mockup').toBeGreaterThanOrEqual(54);
+});
+
+/**
+ * Largura do "Sem setor" (divergência #6): no mockup, as colunas de dado
+ * (setor real ou "Sem setor") compartilham a MESMA classe `.set`, com
+ * `min-width:172px` (`matriz-v2.html:69`) -- por isso saem sempre do mesmo
+ * tamanho. Na implementação são dois ramos (`<button>` para setor real,
+ * `<div>` para "Sem setor"), então o número só se garante comparando o
+ * `min-width` computado dos dois -- comparar a largura FINAL renderizada
+ * seria mais frágil (o layout `auto` da tabela pode distribuir espaço extra
+ * de forma desigual mesmo com o mesmo piso).
+ */
+test('a coluna "Sem setor" tem o mesmo min-width das colunas de setor real', async ({ page }) => {
+  await abrirGrade(page);
+  const botaoComercial = page.getByRole('button', { name: /Setor Comercial/ });
+  const divSemSetor = page.locator('[data-hierarquia] thead th').filter({ hasText: 'Sem setor' }).locator('> div');
+  await expect(botaoComercial).toBeVisible();
+  await expect(divSemSetor).toBeVisible();
+  const minWidthComercial = await botaoComercial.evaluate((el) => getComputedStyle(el).minWidth);
+  const minWidthSemSetor = await divSemSetor.evaluate((el) => getComputedStyle(el).minWidth);
+  expect(minWidthSemSetor, '"Sem setor" tem um min-width diferente da coluna de setor real').toBe(minWidthComercial);
+  expect(minWidthSemSetor).toBe('172px');
+});
+
+/**
+ * "+ Novo setor" (divergência #7): só a coluna e o botão, no piso do mockup
+ * (`.plus`, `matriz-v2.html:75` -- 44px, borda tracejada). `disabled` prova
+ * que NENHUM ponto de criação funcional foi construído aqui -- ligar o "+" é
+ * a Tarefa 2 do A3a, tarefa seguinte a esta.
+ */
+test('a coluna "+ Novo setor" existe, no piso de 44px, mas sem ligar nada ainda', async ({ page }) => {
+  await abrirGrade(page);
+  const botaoNovoSetor = page.getByRole('button', { name: 'Novo setor' });
+  await expect(botaoNovoSetor).toBeVisible();
+  await expect(botaoNovoSetor).toBeDisabled();
+  const caixa = await botaoNovoSetor.boundingBox();
+  if (caixa === null) throw new Error('caixa nao encontrada -- botao "Novo setor" sem boundingBox');
+  expect(caixa.height, 'o botao "Novo setor" abaixo do piso de 44px').toBeGreaterThanOrEqual(44);
+  expect(caixa.width, 'o botao "Novo setor" abaixo do piso de 44px').toBeGreaterThanOrEqual(44);
+});
+
+/**
+ * Canto "Grau ↓ · Setor →" (divergência #1): o mockup usa as setas
+ * (`matriz-v2.html:199`) para o rótulo ler como os DOIS eixos da matriz, não
+ * como uma etiqueta única. Sem elas ("Grau · Setor") o texto passava
+ * despercebido como decoração; as setas são o que faz alguém ler "grau desce
+ * pra baixo, setor anda pro lado" batendo o olho.
+ */
+test('o canto do cabecalho mostra os dois eixos com as setas do mockup', async ({ page }) => {
+  await abrirGrade(page);
+  await expect(page.getByText('Grau ↓ · Setor →')).toBeVisible();
+});
+
+/**
+ * Opacidade da barra em cinco degraus, não quatro (divergência #4): o mockup
+ * varia `g1..g9` em CINCO valores (`matriz-v2.html:83-84`). Antes desta
+ * tarefa, `escalaDaFaixa` só tinha quatro baldes -- com cinco graus ou mais
+ * numa matriz real, o rank 4 e o rank 5+ caíam no MESMO balde (opacidade 30
+ * para os dois), que é exatamente o "uniforme" que o dono apontou. A guarda
+ * é estrutural: cinco graus distintos precisam sair com cinco opacidades
+ * distintas -- se dois colapsarem de novo, o `Set` encolhe e o teste
+ * reprova.
+ */
+test('a barra da faixa varia em cinco opacidades distintas quando ha cinco graus', async ({ page }) => {
+  const CARGOS_CINCO_GRAUS = [
+    { id: 'cg-grau1-opac', nome: 'Grau Um', escopo: 'tudo', permissoes: ['lancar'], nivel: 1 },
+    { id: 'cg-grau3-opac', nome: 'Grau Tres', escopo: 'setor', permissoes: ['lancar'], nivel: 3 },
+    { id: 'cg-grau5-opac', nome: 'Grau Cinco', escopo: 'setor', permissoes: ['lancar'], nivel: 5 },
+    { id: 'cg-grau7-opac', nome: 'Grau Sete', escopo: 'proprios', permissoes: ['lancar'], nivel: 7 },
+    { id: 'cg-grau9-opac', nome: 'Grau Nove', escopo: 'proprios', permissoes: ['lancar'], nivel: 9 },
+  ];
+  await interceptarRest(page, 'cargos', CARGOS_CINCO_GRAUS);
+  await abrirGrade(page);
+
+  // Filtra pelas linhas de GRAU numerado -- a fixture do `beforeEach` inclui
+  // Tiago (sem cargo, sem setor), que soma uma 6ª faixa ("Sem cargo
+  // definido") irrelevante para esta guarda.
+  const linhasDeGrau = page
+    .locator('[data-hierarquia] tbody tr')
+    .filter({ has: page.locator('th[aria-label^="Grau "]') });
+  const barras = linhasDeGrau.locator('th > div > span:first-child');
+  await expect(barras).toHaveCount(5);
+  const opacidades = await barras.evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity));
+  expect(
+    new Set(opacidades).size,
+    `cinco graus deviam dar cinco opacidades distintas, veio [${opacidades.join(', ')}]`,
+  ).toBe(5);
+});
+
+/**
+ * Bug 1 (polimento 28/08): a contagem e o gasto do cabeçalho de coluna eram
+ * dois `<span>` INLINE sem separador nenhum, NOS DOIS RAMOS (coluna "Sem
+ * setor" e coluna com setor real) -- em coluna estreita quebravam de linha
+ * por ACIDENTE de largura (parecia certo), em coluna larga cabiam na mesma
+ * linha e colavam ("1 pessoaR$ 2.301.296", visto pelo dono na coluna "Sem
+ * setor"). Nenhum teste de TEXTO pegava isso -- o texto sempre esteve
+ * correto, só o layout que dependia de quebra acidental.
+ *
+ * Reproduz a condição "coluna larga" para os DOIS ramos ao mesmo tempo: só
+ * UM setor cadastrado, então a tabela tem só 2 colunas de dados (o setor +
+ * "Sem setor") e cada uma herda boa parte da largura da tabela (`w-full`) --
+ * exatamente a largura generosa que colava as duas linhas antes do conserto.
+ * A prova é de LAYOUT em cada ramo: o `<span>` do gasto precisa começar numa
+ * linha (`y` da caixa) estritamente abaixo da linha da contagem, não que o
+ * texto esteja certo.
+ */
+test('a contagem e o gasto do cabecalho nao colam mesmo em coluna larga -- cada um fica na sua linha, nos dois ramos', async ({
+  page,
+}) => {
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]); // só 1 setor -- colunas largas nos dois ramos.
+  await interceptarRest(page, 'transacoes', [
+    {
+      id: 'saida-grande-comercial-gh',
+      tipo: 'saida',
+      efetivada: true,
+      valor: 1845213.5,
+      descricao: 'Saida grande do Comercial',
+      data: '2026-08-10',
+      categoria_id: null,
+      conta_id: null,
+      espaco_id: EMPRESA_ID,
+      setor_id: SETOR_COMERCIAL.id,
+      origem: 'manual',
+      origem_metadata: null,
+      boleto_url: null,
+      criado_por: null,
+      criado_em: '',
+      atualizado_em: '',
+    },
+    {
+      id: 'saida-grande-sem-setor-gh',
+      tipo: 'saida',
+      efetivada: true,
+      valor: 2301296.13,
+      descricao: 'Saida grande sem setor',
+      data: '2026-08-10',
+      categoria_id: null,
+      conta_id: null,
+      espaco_id: EMPRESA_ID,
+      setor_id: null,
+      origem: 'manual',
+      origem_metadata: null,
+      boleto_url: null,
+      criado_por: null,
+      criado_em: '',
+      atualizado_em: '',
+    },
+  ]);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await abrirGrade(page);
+
+  // Ramo do `<div>` -- coluna "Sem setor".
+  const colunaSemSetor = page.locator('[data-hierarquia] thead th').filter({ hasText: 'Sem setor' });
+  const contagemSemSetor = colunaSemSetor.locator('div > span').nth(1);
+  const gastoSemSetor = colunaSemSetor.locator('div > span').nth(2);
+  await expect(contagemSemSetor).toBeVisible();
+  await expect(gastoSemSetor, 'a coluna "Sem setor" nao desenhou o gasto -- o teste perdeu o alvo').toBeVisible();
+  await expect(gastoSemSetor).toContainText('R$');
+  const caixaContagemSemSetor = await contagemSemSetor.boundingBox();
+  const caixaGastoSemSetor = await gastoSemSetor.boundingBox();
+  if (caixaContagemSemSetor === null || caixaGastoSemSetor === null) {
+    throw new Error('caixa nao encontrada -- contagem ou gasto de "Sem setor" sem boundingBox');
+  }
+  expect(
+    caixaGastoSemSetor.y,
+    '"Sem setor": o gasto colou na mesma linha da contagem em coluna larga',
+  ).toBeGreaterThanOrEqual(caixaContagemSemSetor.y + caixaContagemSemSetor.height - 2);
+
+  // Ramo do `<button>` -- coluna com setor real.
+  const botaoComercial = page.getByRole('button', { name: /Setor Comercial/ });
+  const contagemComercial = botaoComercial.locator('span.truncate + span');
+  const gastoComercial = botaoComercial.locator('span.truncate + span + span');
+  await expect(contagemComercial).toBeVisible();
+  await expect(gastoComercial, 'a coluna Comercial nao desenhou o gasto -- o teste perdeu o alvo').toBeVisible();
+  await expect(gastoComercial).toContainText('R$');
+  const caixaContagemComercial = await contagemComercial.boundingBox();
+  const caixaGastoComercial = await gastoComercial.boundingBox();
+  if (caixaContagemComercial === null || caixaGastoComercial === null) {
+    throw new Error('caixa nao encontrada -- contagem ou gasto do Comercial sem boundingBox');
+  }
+  expect(
+    caixaGastoComercial.y,
+    'Comercial: o gasto colou na mesma linha da contagem em coluna larga',
+  ).toBeGreaterThanOrEqual(caixaContagemComercial.y + caixaContagemComercial.height - 2);
 });
 
 /**

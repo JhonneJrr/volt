@@ -618,9 +618,38 @@ for (const tema of ['claro', 'escuro'] as const) {
   });
 }
 
-// ── O gasto novo no cabeçalho da coluna (GradeHierarquia.tsx, B2) ──────────
+// ── O gasto novo no cabeçalho da coluna (GradeHierarquia.tsx, B2) e a placa
+// de cargo (buraco de cobertura achado no polimento de 28/08: este arquivo é
+// o teste-âncora de contraste do Empresa e nunca tinha medido o NOME do
+// cargo na placa da grade -- só o headcount dentro dela, em
+// `grade-hierarquia.spec.ts`.
+//
+// PRIMEIRA medição (28/08, antes do realinhamento visual ao mockup): a placa
+// usava `text-accent-strong` sobre `bg-accent-soft`, o mesmo par que reprovou
+// 3,96:1 na Lista (`ListaHierarquia.tsx`, comentário junto da placa de cargo
+// lá) -- a suspeita era a Grade ter a mesma dívida. MEDIDO aqui: a Grade
+// PASSAVA nos dois temas (5,34:1 claro / 6,90:1 escuro) -- `bg-accent-soft`
+// é translúcido, e o pixel composto por trás da placa da Grade (dentro do
+// `<th>` da tabela) difere do pixel composto por trás do crachá da Lista,
+// então o mesmo par de tokens dava números diferentes conforme o que estava
+// atrás. Não era motivo para mexer no código NAQUELE momento.
+//
+// SEGUNDA medição (tarefa seguinte, "realinhar a grade ao mockup aprovado"):
+// o código mudou de qualquer forma -- por motivo de FIDELIDADE VISUAL ao
+// mockup (`matriz-v2.html:88`, `.cg{background:var(--snk);color:var(--t2)}`),
+// não por AA. A placa virou `bg-surface-sunken`/`text-text-secondary`
+// (`GradeHierarquia.tsx`, docblock do topo do arquivo). Medido de novo: passa
+// com folga MAIOR (5,41:1 claro / 9,94:1 escuro) -- ver os números abaixo.
+const CARGO_GERENTE_GRADE_CT = {
+  id: 'cargo-gerente-grade-ct',
+  nome: 'Gerente',
+  escopo: 'setor',
+  permissoes: ['lancar'],
+  nivel: 3,
+};
+
 for (const tema of ['claro', 'escuro'] as const) {
-  test(`Grade: contraste AA do gasto novo no cabeçalho da coluna (tema ${tema})`, async ({ page }) => {
+  test(`Grade: contraste AA do gasto e da placa de cargo no cabeçalho (tema ${tema})`, async ({ page }) => {
     await definirTema(page, tema);
     await page.route('**/rest/v1/**', (rota) =>
       rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
@@ -634,16 +663,28 @@ for (const tema of ['claro', 'escuro'] as const) {
       rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID_PS]) }),
     );
     await interceptarRest(page, 'setores', [SETOR_COMERCIAL_PS]);
+    await interceptarRest(page, 'cargos', [CARGO_GERENTE_GRADE_CT]);
     await interceptarRest(page, 'espaco_membros', [
       { usuario_id: DONO_ID_PS, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+      {
+        usuario_id: BRUNO_ID_PS,
+        papel: 'membro',
+        cargo_id: CARGO_GERENTE_GRADE_CT.id,
+        setor_id: SETOR_COMERCIAL_PS.id,
+        ativo: true,
+      },
     ]);
     await interceptarRest(page, 'rpc/membros_do_espaco', [
       { usuario_id: DONO_ID_PS, nome: 'Dono Teste', avatar_url: null, papel: 'dono' },
+      { usuario_id: BRUNO_ID_PS, nome: 'Bruno', avatar_url: null, papel: 'membro' },
     ]);
 
     await page.goto('/empresa/pessoas');
     await page.getByRole('button', { name: 'Grade' }).click();
     await expect(page.getByRole('button', { name: /Setor Comercial/ })).toBeVisible();
+    // Âncora de que a placa de cargo chegou -- sem ela, o seletor abaixo
+    // morreria por timeout em vez de dizer o que faltou.
+    await expect(page.getByRole('button', { name: /Cargo Gerente,/ })).toBeVisible();
 
     const medidos: string[] = [];
     // Mesmo token (`text-text-muted`) que a contagem de pessoas vizinha, já
@@ -655,6 +696,16 @@ for (const tema of ['claro', 'escuro'] as const) {
       medidos,
       'gasto no cabeçalho da coluna (text-muted sobre bg-surface)',
       '[data-hierarquia] thead button > span.truncate + span + span',
+    );
+    // O buraco de cobertura desta tarefa: o NOME do cargo na placa (não o
+    // headcount, já coberto em `grade-hierarquia.spec.ts`). Rótulo describe
+    // o par ATUAL (`surface-sunken`/`text-secondary`), pós-realinhamento.
+    await medir(
+      page,
+      tema,
+      medidos,
+      'nome do cargo na placa (text-secondary sobre surface-sunken)',
+      '[data-hierarquia] tbody th button > span',
     );
 
     test.info().annotations.push({ type: `contraste-grade-gasto-${tema}`, description: medidos.join(' | ') });
