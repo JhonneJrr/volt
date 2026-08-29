@@ -309,6 +309,16 @@ export async function atualizarCargo(cargoId: UUID, entrada: EntradaDeCargo): Pr
  * afetadas de volta (`.select('id')`) e traduz "nenhuma linha" em erro: sem
  * isso, um cargo que a policy recusou apagar sumiria da tela por invalidação
  * de cache e voltaria no próximo carregamento, sem nenhuma mensagem.
+ *
+ * ✅ O cargo PROTEGIDO é o outro caminho de recusa, e ele é diferente em
+ * espécie: o "Admin" que toda empresa ganha ao nascer (migration `0050`, ainda
+ * NÃO aplicada em produção — ver o cabeçalho dela) é renomeável mas não
+ * apagável, e quem o barra é o gatilho `impedir_apagar_cargo_protegido`, com
+ * `errcode 55000` — o mesmo código e a mesma forma de tradução que
+ * `apagarSetor` já usa para o gatilho da `0049`. A distinção importa para o
+ * usuário: "você não tem autoridade" é falso aqui (o dono TEM autoridade sobre
+ * este cargo — ele acabou de renomeá-lo), o que não existe é a ação. Enquanto
+ * a `0050` não estiver no banco, o `if` simplesmente nunca casa.
  */
 export async function apagarCargo(cargoId: UUID): Promise<void> {
   const { data, error } = await supabase
@@ -316,7 +326,18 @@ export async function apagarCargo(cargoId: UUID): Promise<void> {
     .delete()
     .eq('id', cargoId)
     .select('id');
-  if (error) throw error;
+  if (error) {
+    // `55000` é o gatilho `impedir_apagar_cargo_protegido` (migration 0050).
+    // Traduz antes que o texto cru do banco ("cargo protegido: Admin nao pode
+    // ser apagado", ASCII sem acento) chegue à tela.
+    if (error.code === '55000') {
+      throw new Error(
+        'Este cargo é o Admin da empresa e não pode ser apagado — ' +
+          'ele é o que mantém o dono no topo da hierarquia. Você pode renomeá-lo.',
+      );
+    }
+    throw error;
+  }
   if (!data || data.length === 0) {
     throw new Error('Você não tem autoridade para apagar este cargo.');
   }
