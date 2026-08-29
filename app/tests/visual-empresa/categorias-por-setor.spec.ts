@@ -17,14 +17,19 @@
  * re-apontados para lá, com os `expect` de contrato (o `setor_id` no corpo,
  * as três ausências de controle de escrita, o alerta inline) intactos.
  *
- * ⚠️ **EXCEÇÃO — o primeiro teste continua VERMELHO de propósito.** O bloco
- * "Básicas da empresa" (`CategoriasDoSetor` com `setorId={null}`) só é
- * montado em `HierarquiaPage.tsx:1025`, dentro do ramo `abas`.
- * `PainelDeSetor` só monta o componente com um setor REAL, e a coluna "Sem
- * setor" não abre painel por decisão de desenho
- * (`ListaHierarquia.tsx:362-369`). A capacidade perdeu o caminho no produto;
- * onde ela passa a morar é decisão do dono, e re-apontar o teste apagaria o
- * sinal. Ver `portao-abas-2-report.md`.
+ * ── E O VERMELHO INTENCIONAL FOI FECHADO em 2026-08-29 ─────────────────────
+ * O primeiro teste ficou VERMELHO de propósito enquanto o bloco "Básicas da
+ * empresa" (`CategoriasDoSetor` com `setorId={null}`) não tinha caminho no
+ * produto: ele só era montado no ramo `abas`, e `PainelDeSetor` monta o
+ * componente apenas com setor REAL. O sinal cumpriu o papel — o dono decidiu
+ * onde a capacidade passa a morar: o **cartão "Categorias"** da visão em
+ * LISTA (`ListaHierarquia.tsx`, `CartaoDeCategorias`), abaixo do painel
+ * "Cargos por grau". Ele monta o MESMO `CategoriasDoSetor` com
+ * `setorId={null}`, então o teste foi re-apontado para lá **sem afrouxar
+ * nenhum `expect`**: as três asserções (o heading, a básica dentro do grupo, a
+ * de setor FORA dele) continuam palavra por palavra, só que depois de
+ * `irParaLista` em vez de `irParaHierarquia`. O único jeito de fazê-las
+ * passar é a capacidade existir de verdade.
  *
  * Mesma rede de contenção + guarda de rota de `hierarquia-autoridade.spec.ts`:
  * `RotaHierarquia` exige dono OU `gerir_pessoas` (`espacos_onde_posso`) antes
@@ -97,16 +102,21 @@ async function irParaHierarquia(page: Page) {
 }
 
 /**
- * ⚠️ VERMELHO DE PROPÓSITO — não re-aponte este teste.
- *
- * O bloco "Básicas da empresa" (`CategoriasDoSetor` com `setorId={null}`, as
- * categorias de `setor_id is null`) não tem caminho no produto novo: ver o
- * docblock do topo. As três asserções abaixo são todas sobre esse bloco, e
- * fazê-las verdes hoje exigiria ou inventar um lugar novo na UI (decisão de
- * produto, do dono) ou reescrever o teste para asseverar outra coisa — que é
- * exatamente como uma proteção morta vira suíte verde mentindo.
- *
- * Enquanto este teste estiver vermelho, o sinal está de pé.
+ * O caminho até as categorias SEM setor: a visão em Lista, onde o cartão
+ * "Categorias" mora na coluna da direita. É a única visão que o monta — a
+ * Grade continua sem ele por decisão de desenho (a coluna da direita não
+ * existe lá).
+ */
+async function irParaLista(page: Page) {
+  await page.goto('/empresa/pessoas');
+  await page.getByRole('button', { name: 'Lista', exact: true }).click();
+}
+
+/**
+ * O teste que ficou VERMELHO DE PROPÓSITO entre 29/08 e o fechamento do
+ * buraco, re-apontado agora que o bloco das básicas voltou a ter casa (ver o
+ * docblock do topo). Nada foi afrouxado: as três asserções são as mesmas —
+ * mudou só o caminho até a tela, de `irParaHierarquia` para `irParaLista`.
  */
 test('cada setor lista as categorias dele, e as basicas ficam num bloco a parte', async ({ page }) => {
   await interceptarRest(page, 'espaco_membros', [
@@ -118,7 +128,7 @@ test('cada setor lista as categorias dele, e as basicas ficam num bloco a parte'
     { id: 'c2', espaco_id: EMPRESA_ID, nome: 'Comissão', setor_id: 'set-com', tipo: 'despesa', icone: 'percent', cor: '#6d5efc', arquivada: false },
   ]);
 
-  await irParaHierarquia(page);
+  await irParaLista(page);
 
   await expect(page.getByRole('heading', { name: /Básicas da empresa/i })).toBeVisible();
   const basicas = page.getByRole('group', { name: /Básicas da empresa/i });
@@ -185,29 +195,56 @@ test('criar categoria no setor manda setor_id no corpo -- nao null', async ({ pa
   expect((corpo as unknown as Record<string, unknown>).setor_id).toBe('set-com');
 });
 
+/**
+ * ── A TRAVA DONO-SÓ DA CATEGORIA BÁSICA, COM FORÇA DE VOLTA ────────────────
+ * A asserção "nenhum gatilho de categoria básica" passou um tempo VÁCUA:
+ * enquanto o bloco das básicas não tinha casa, ela passava contra uma tela que
+ * não desenhava nada do assunto — verde sem provar nada. Com o cartão
+ * "Categorias" de pé, ela volta a medir o que foi escrita para medir, e as
+ * ÂNCORAS POSITIVAS abaixo são o que garante isso: o cartão existe, o bloco
+ * das básicas existe DENTRO dele e a básica é LIDA pelo gerente (a 0040 Bloco
+ * C abre a leitura de básica a qualquer membro). Só depois de afirmar tudo
+ * isso é que as ausências significam "a trava recusou", e não "a tela não
+ * carregou".
+ *
+ * A trava real: `categorias_insert`/`update`/`delete` (0040 Bloco C) isolam o
+ * ramo `setor_id is null` dentro de `espacos_meus_como_dono()`, SEM OR de
+ * escopo — escrever categoria sem setor é privilégio do DONO, e nem
+ * `gerir_pessoas` nem escopo `tudo` o alcançam. O espelho na tela é
+ * `podeEscrever = ehBasica ? souDono : …` (`CategoriasDoSetor.tsx`).
+ */
 test('gerente ve o gatilho de categoria no PROPRIO setor -- e nenhum de categoria basica', async ({ page }) => {
   await interceptarRest(page, 'espaco_membros', [
     { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_GERENTE.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
   ]);
   await interceptarRest(page, 'cargos', [CARGO_GERENTE]);
   await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
-  await interceptarRest(page, 'categorias', []);
+  await interceptarRest(page, 'categorias', [
+    { id: 'c1', espaco_id: EMPRESA_ID, nome: 'Aluguel', setor_id: null, tipo: 'despesa', icone: 'house', cor: '#6d5efc', arquivada: false },
+  ]);
 
-  await irParaHierarquia(page);
-  const painel = await abrirPainelDoSetor(page, 'Comercial');
+  await irParaLista(page);
 
-  // A metade VIVA: `podeEscrever` de `CategoriasDoSetor.tsx:269` — dono OU
-  // membro do PRÓPRIO setor com escopo que a RLS aceita.
-  await expect(painel.getByRole('button', { name: /nova categoria em Comercial/i })).toBeVisible();
+  // ── Âncoras POSITIVAS: a tela do assunto está de pé para este gerente ────
+  const cartao = page.getByRole('region', { name: 'Categorias' });
+  await expect(cartao).toBeVisible();
+  const basicas = page.getByRole('group', { name: /Básicas da empresa/i });
+  await expect(basicas.getByText('Aluguel')).toBeVisible();
 
-  // ⚠️ Asserção hoje VÁCUA, mantida de propósito como guarda LATENTE: o
-  // gatilho de categoria básica não existe em lugar nenhum do caminho novo
-  // (nem para o dono — ver o primeiro teste deste arquivo, vermelho de
-  // propósito). Ela não prova nada agora; passa a provar no dia em que o
-  // bloco das básicas voltar, se alguém o trouxer de volta sem a trava
-  // dono-só. A busca é de PÁGINA inteira, não do painel, exatamente para
-  // pegá-lo onde quer que ele reapareça.
+  // ── E, sobre ela, as ausências que a trava dono-só exige ─────────────────
+  // A busca é de PÁGINA inteira, não do cartão, para pegar o gatilho onde
+  // quer que alguém o reintroduza.
   await expect(page.getByRole('button', { name: /nova categoria básica/i })).toHaveCount(0);
+  // Editar/apagar básica é o MESMO privilégio do dono (a 0040 isola os três
+  // verbos no mesmo ramo) — sem estas duas, um `podeEscrever` que só
+  // escondesse o botão de criar passaria batido.
+  await expect(page.getByRole('button', { name: /editar categoria aluguel/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /excluir categoria aluguel/i })).toHaveCount(0);
+
+  // A metade VIVA do outro lado: `podeEscrever` de `CategoriasDoSetor.tsx` —
+  // dono OU membro do PRÓPRIO setor com escopo que a RLS aceita.
+  const painel = await abrirPainelDoSetor(page, 'Comercial');
+  await expect(painel.getByRole('button', { name: /nova categoria em Comercial/i })).toBeVisible();
 });
 
 test('gerente nem enxerga o setor alheio -- entao nao ha onde criar categoria nele', async ({ page }) => {
@@ -390,8 +427,8 @@ test('o DONO ve os dois setores e pode criar categoria em cada um', async ({ pag
   await expect(operacoes.getByRole('button', { name: /nova categoria em Operações/i })).toBeVisible();
 
   // A terceira asserção original -- `nova categoria básica` visível para o
-  // dono -- NÃO foi re-apontada: o bloco das básicas perdeu o caminho no
-  // produto (ver o docblock do topo). O sinal disso é o primeiro teste
-  // deste arquivo, mantido vermelho; repeti-lo aqui só duplicaria o
-  // vermelho e esconderia a metade viva que este cenário protege.
+  // dono -- não vive aqui, e de propósito: ela é sobre o cartão "Categorias"
+  // da Lista, e este cenário é sobre os painéis de SETOR na Grade. Ela está
+  // em `cartao-categorias.spec.ts` ("o dono cria categoria sem setor pelo
+  // cartão"), com a prova de que o POST sai com `setor_id: null`.
 });
