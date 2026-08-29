@@ -1100,6 +1100,7 @@ preso ao Admin** (renomear funciona; trocar, não). E o comentário logo acima
 | Dívida | Por quê |
 |---|---|
 | **Lista no celular** | quadro `ListaCelular.dc.html` do canvas, adiado **duas vezes** pelo dono. Só não pode ter regredido para quebrado |
+| **Mover pessoa no toque** | adiada em 29/08, pelo dono, "igual à outra". O desenho está PRONTO no canvas do A3b (página 2, quadro "DÍVIDA · mover no toque"): no celular não se arrasta — o dedo que segura para mover é o mesmo que rola a lista —, e o equivalente é uma ação com nome, "Mover", abrindo setor e cargo |
 | **Popover clipado em grade muito curta** | conserto é portal, **oferecido ao dono e recusado** nesta fase (o `CriacaoInline` é compartilhado por outras três telas) |
 | **O caminho da GRADE para o diálogo de funcionário sem teste próprio** | se sumir, 19 testes dos dois arquivos seguem verdes |
 | **O código das abas, dormente** | fora da tela, vivo por `localStorage`. Falta o inventário por diff estrutural antes de apagar. ⚠️ O ramo `abas` ainda cria cargo com o **default do banco** — são **três contratos de criação** convivendo |
@@ -1109,9 +1110,47 @@ preso ao Admin** (renomear funciona; trocar, não). E o comentário logo acima
 
 ## Depois disso, a campanha continua
 
-**A3b · arrastar** (B6, com `dnd-kit`) — fatiado como fase própria: é refinamento
-e traz dependência nova. Fecha a Fase A. Depois as Fases **B** (DRE) e **C**
-(Análises + Painel), com spec pronto e plano não escrito.
+### ▶️ A3b · arrastar — ESCOLHIDO pelo dono em 29/08. Canvas aprovado, plano escrito, código não começou
+
+**O canvas é o contrato, e desta vez ele NÃO morre com a máquina:**
+**https://claude.ai/code/artifact/1f9b54eb-751c-44c2-9cb6-9aff02380b73**
+Página "Arrastar (A3b)": `Main` é a grade com o arrasto **funcionando de
+verdade** — o dono aprovou sentindo o gesto, não lendo descrição. `NaLista` e
+`Teclado` fixam os outros dois estados. Página "Publicado e adiado": o redesign
+como está no ar, mais os dois quadros que viraram dívida.
+
+Plano: `docs/superpowers/plans/2026-08-29-hierarquia-a3b-arrastar.md` (7 tarefas).
+
+**Três achados do levantamento que encolheram a fase** — todos medidos no
+código, antes de desenhar:
+1. **O equivalente por teclado que o B6 exige JÁ EXISTE em produção.** O
+   `PainelDePessoa` tem os dois `<select>` (Setor/Cargo) salvando por
+   `useDefinirCargoDoMembro`. O arrasto é atalho de capacidade pronta, não
+   caminho novo.
+2. **`podeOutorgar` (`lib/permissoes.ts`) já é o espelho de
+   `pode_outorgar_cargo`** — a "recusa visível" não inventa regra nenhuma.
+   ⚠️ E ela **não olha o grau**: compara escopo (`proprios < setor < tudo`) e
+   permissões. Um cargo de grau 3 pode estar ao alcance de quem é grau 2.
+3. **Nenhuma migration.** `definir_cargo_do_membro` já faz a escrita.
+
+⚠️ **A armadilha da fase:** a RPC **não é update parcial** — cargo nulo
+**apaga** o cargo. Arrastar na horizontal reenvia o cargo atual; na vertical,
+o setor atual.
+
+**O que o protótipo mudou no desenho, e um mockup parado não teria mudado:** o
+primeiro desenho pintava toda célula fora do alcance de laranja hachurado.
+Arrastando no papel de gerente, **18 das 20 células** viravam alarme e afogavam
+o alvo real. Trocado por "acende o permitido, apaga o resto, e a recusa só na
+célula sob o cursor" — medido depois: **1 célula barrada**, a certa.
+
+**Decisão do dono em 29/08: mover no celular vira DÍVIDA**, junto com a Lista no
+celular. O A3b é desktop e tablet. Consequência que a implementação não pode
+esquecer: **abaixo de 640px a alça não é renderizada** — uma alça que não move
+anuncia um gesto que a tela não cumpre. O desenho do equivalente por toque
+("Mover…" abrindo setor e cargo) fica pronto no canvas, página 2.
+
+Depois as Fases **B** (DRE) e **C** (Análises + Painel), com spec pronto e plano
+não escrito.
 
 ⚠️ **Nas três, o desenho vem ANTES do código.** Foi ordem explícita do dono em
 29/08, depois de o redesign da Hierarquia custar retrabalho: usar a `/design`
