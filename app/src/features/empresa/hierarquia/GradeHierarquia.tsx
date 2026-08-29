@@ -558,7 +558,7 @@ export function GradeHierarquia({
                         {/* "+ Pessoa" — o gatilho DENTRO da célula, que já sabe
                             o setor e (quando a faixa tem um cargo só) o cargo.
                             Só na célula VAZIA, verbatim do spec B4: com gente
-                            dentro, o convite viraria ruído em toda célula da
+                            dentro, o chamado viraria ruído em toda célula da
                             matriz. Cabe nos 56px sem inchar a célula: 44 (piso
                             do dedo) + 2×5 de respiro = 54. */}
                         {pessoas.length === 0 && criacao.podeCriarPessoa && (

@@ -18,7 +18,7 @@
  * para exibir, é a estrutura que ninguém montou ainda.
  *
  * ── ⚠️ ISTO É UMA FAIXA, NÃO UMA TELA. A decisão do dono, e por quê ─────────
- * A primeira versão SUBSTITUÍA a matriz inteira por um convite. A revisão
+ * A primeira versão SUBSTITUÍA a matriz inteira por essa faixa. A revisão
  * mediu o buraco: a régua de entrada é "nenhum GRAU", não "empresa vazia" —
  * e uma empresa pode ter 40 pessoas e zero cargos (a Edge Function
  * `criar-funcionario` aceita cargo nulo, e a própria lista cria pessoa assim).
