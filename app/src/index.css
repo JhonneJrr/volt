@@ -580,6 +580,83 @@
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
+
+  /* ── A BARRA DE ROLAGEM DO APP INTEIRO (29/08) ────────────────────────────
+     Era a barra CRUA do sistema em todas as telas — no Windows, grossa e
+     cinza-caixa-de-diálogo, o oposto do resto do desenho. O acabamento existia
+     só nas três regiões novas da Hierarquia (`rolagemDeRegiao.ts`); aqui ele
+     sobe para o documento, e cada `overflow` do app herda a MESMA barra: a
+     janela, os painéis, as listas com teto, os `<select>` longos.
+
+     ── SÃO DUAS APIS, E O CHROME DESEMPATA CONTRA VOCÊ ─────────────────────
+     `scrollbar-width`/`scrollbar-color` são o padrão (o único caminho no
+     Firefox, e lá só dá para escolher espessura e duas cores).
+     `::-webkit-scrollbar` e filhos são a via do Chrome/Edge, com controle
+     total (raio, respiro, estado de hover).
+
+     ⚠️ **Declarar as duas no mesmo elemento NÃO soma: o Chrome ignora os
+     pseudo-elementos `-webkit-` sempre que `scrollbar-width` ou
+     `scrollbar-color` estiver definido** para aquele elemento (comportamento
+     desde o Chrome 121). Escrito ingenuamente, o resultado é a barra fina
+     genérica do padrão nos dois navegadores — e todo o raio/respiro abaixo
+     vira letra morta sem erro nenhum.
+
+     Por isso o par padrão fica dentro de `@supports not
+     selector(::-webkit-scrollbar)`: no Firefox (que não conhece o seletor) ele
+     vale e é o único disponível; no Chrome ele nem chega a ser declarado, e os
+     pseudo-elementos assumem. Um `@supports` de SELETOR, e não de propriedade
+     — é a existência do seletor que separa os dois motores.
+
+     ── AS ESCOLHAS, E POR QUE ELAS ────────────────────────────────────────
+     - **12px de trilho, 8px de polegar visível** (a borda de 2px é
+       transparente com `background-clip: padding-box`, então ela é respiro,
+       não moldura). A área de AGARRE é o trilho inteiro: barra de 4px é
+       bonita em captura de tela e impossível de pegar com o mouse.
+     - **Nunca escondida.** Sem `:hover` para aparecer: barra que só existe
+       depois que o ponteiro chega é armadilha para quem tem dificuldade
+       motora — e some de vez para quem rola com o dedo ou com o teclado.
+     - **Só tokens.** `--color-text-muted` no polegar (a mesma cor que este
+       projeto já mede em AA nos dois temas) e `--color-text-secondary` no
+       hover, que é um degrau de contraste ACIMA — o retorno visual de "estou
+       pegando isto" sem inventar cor nenhuma. Trilho transparente: a barra
+       pertence ao bloco em que está, e herda o fundo dele.
+     - Os pseudo-elementos herdam as variáveis do elemento que rola, então a
+       barra de um bloco dentro de `.tema-empresa` já sai na paleta do Volt
+       Empresa sem nenhuma regra a mais. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--color-text-muted) transparent;
+    }
+  }
+
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* As setinhas das pontas: some com elas. Estilizar a barra já as deixaria
+     sem desenho nenhum no Chrome, e uma caixa cinza vazia é pior que nada. */
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--color-text-muted);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: var(--radius-pill);
+  }
+
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--color-text-secondary);
+  }
 }
 
 /* FLUXO — deslocamento horizontal contínuo das ondas (só transform: composto

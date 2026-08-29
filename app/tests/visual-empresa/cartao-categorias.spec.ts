@@ -32,7 +32,6 @@
  */
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
-import { corDeFundoDe, razaoDeContraste } from '../visual/helpers/contraste';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -699,44 +698,15 @@ test('o suave existe com movimento permitido e SOME sob prefers-reduced-motion',
 });
 
 /**
- * A barra fina do tema: `scrollbar-width`/`scrollbar-color` PADRÃO (nada de
- * `::-webkit-scrollbar`), então o polegar continua sendo o do navegador e a
- * área de agarre é a que ele dá em `thin`.
+ * ⚠️ **A BARRA SAIU DAQUI.** Até 29/08 as três regiões carregavam
+ * `scrollbar-width`/`scrollbar-color` próprias (em `rolagemDeRegiao.ts`), e os
+ * dois testes que viviam aqui mediam justamente isso. O dono apontou que o
+ * problema era do APP INTEIRO — toda tela mostrava a barra crua do sistema —,
+ * então o acabamento subiu para `index.css` e vale para o documento todo, nos
+ * dois motores de renderização.
  *
- * O contraste é MEDIDO, não estimado: a cor resolvida do polegar contra o
- * fundo real do bloco, nos dois temas. A régua é 3:1 (WCAG 1.4.11, componente
- * de interface) — a barra não é texto.
+ * As medições de contraste (dois temas, os dois motores) e o piso de largura
+ * agarrável mudaram de casa junto, para `barra-de-rolagem.spec.ts`. O que
+ * continua sendo testado AQUI é o que é mesmo destas regiões: o teto, a
+ * independência entre elas, o `overscroll-contain` e o suave programático.
  */
-for (const tema of ['claro', 'escuro'] as const) {
-  test(`a barra de rolagem das regioes tem contraste de componente (3:1) -- tema ${tema}`, async ({ page }) => {
-    await page.addInitScript(
-      (valor) => window.localStorage.setItem('theme', valor),
-      tema === 'escuro' ? 'dark' : 'light',
-    );
-    await comAsTresRegioesCheias(page);
-
-    const medidos: string[] = [];
-    for (const seletor of [GRAUS, BASICAS, POR_SETOR]) {
-      const estilo = await page.locator(seletor).evaluate((el) => {
-        const s = getComputedStyle(el);
-        return { largura: s.scrollbarWidth, cor: s.scrollbarColor };
-      });
-      expect(estilo.largura, `${seletor} não usa a barra fina`).toBe('thin');
-
-      // `scrollbar-color: <polegar> <pista>` -- o polegar é a primeira cor.
-      const polegar = estilo.cor.match(/rgba?\([^)]+\)|#[0-9a-f]{3,8}/i)?.[0];
-      expect(polegar, `${seletor} não resolveu a cor do polegar (${estilo.cor})`).toBeTruthy();
-      const [r, g, b] = (polegar as string).match(/[\d.]+/g)!.map(Number);
-
-      const fundo = await corDeFundoDe(page, seletor);
-      const razao = razaoDeContraste([r, g, b], fundo);
-      medidos.push(`${seletor}: ${razao.toFixed(2)}:1`);
-      expect(
-        razao,
-        `(${tema}) polegar rgb(${r} ${g} ${b}) sobre o bloco rgb(${fundo}) -- ` +
-          'barra invisível é barra que ninguém agarra',
-      ).toBeGreaterThanOrEqual(3);
-    }
-    test.info().annotations.push({ type: `barra-${tema}`, description: medidos.join(' | ') });
-  });
-}

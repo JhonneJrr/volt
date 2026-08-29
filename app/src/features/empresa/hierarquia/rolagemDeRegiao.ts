@@ -21,14 +21,17 @@
  * dele. É a metade mais sentida do "seco": sem isto, cada fim de lista
  * empurrava a página inteira.
  *
- * `[scrollbar-width:thin]` + `[scrollbar-color:...]` — a barra fina na paleta
- * do tema, no lugar da barra crua do sistema. Propriedades PADRÃO (nada de
- * `::-webkit-scrollbar`), então o polegar continua sendo o do navegador: a
- * área de agarre é a que ele já dá em `thin`, e não uma faixa de 4px
- * impossível de pegar com o mouse. O polegar usa `--color-text-muted` — token,
- * nunca cor solta — que é a MESMA cor de texto que o projeto já mede em AA nos
- * dois temas; a pista fica transparente, para a barra desaparecer no bloco
- * quando ninguém está rolando.
+ * ⚠️ **A BARRA SAIU DAQUI (29/08).** Estas classes carregavam um par de
+ * utilitárias arbitrárias de `scrollbar-width` e `scrollbar-color` (escritas
+ * com colchetes — o que, de quebra, fazia o Tailwind gerar utilitárias
+ * fantasma a partir DESTE comentário: ele varre os fontes atrás de qualquer
+ * coisa com cara de classe). O dono apontou que o problema era maior: TODAS
+ * as telas do app mostravam a barra crua do sistema,
+ * e só estas três regiões tinham acabamento. O acabamento subiu para
+ * `index.css` (`@layer base`, logo depois de `:focus-visible`), onde vale para
+ * o documento inteiro — janela, painéis, listas — nos dois motores de
+ * renderização. Repetir aqui só criaria uma segunda barra para divergir da
+ * primeira. O que ficou é o que é MESMO de região.
  *
  * `motion-safe:scroll-smooth` — suavidade só na rolagem PROGRAMÁTICA (o foco
  * por `Tab` entrando na região, um `scrollIntoView`); a roda do mouse é do
@@ -45,7 +48,5 @@
 export const ROLAGEM_DE_REGIAO = [
   'lg:overflow-y-auto',
   'lg:overscroll-contain',
-  'lg:[scrollbar-width:thin]',
-  'lg:[scrollbar-color:var(--color-text-muted)_transparent]',
   'lg:motion-safe:scroll-smooth',
 ].join(' ');
