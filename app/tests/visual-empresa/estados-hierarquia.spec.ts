@@ -355,13 +355,13 @@ async function empresaRecemCriada(page: Page) {
 
 /**
  * ── O PAR QUE PROVA O ESTADO NOS DOIS SENTIDOS ──────────────────────────────
- * Sozinha, "sem cargo → aparece o convite" passaria igual com um convite
- * mostrado SEMPRE; sozinha, "com cargo → aparece a tabela" passaria com o
- * convite nunca mostrado. As duas metades no mesmo teste, sobre a MESMA
- * fixture mudando só `cargos`, são o que fixa a régua: o estado depende de
- * existir um GRAU, e de nada mais.
+ * Sozinha, "sem cargo → aparece a faixa" passaria igual com uma faixa mostrada
+ * SEMPRE; sozinha, "com cargo → aparece a tabela" passaria com a faixa nunca
+ * mostrada. As duas metades no mesmo teste, sobre a MESMA fixture mudando só
+ * `cargos`, são o que fixa a régua: o estado depende de existir um GRAU, e de
+ * nada mais.
  */
-test('B7.1: empresa sem nenhum cargo mostra o convite no lugar da grade oca -- e some quando ha grau', async ({
+test('B7.1: empresa sem nenhum cargo mostra a faixa no lugar da grade oca -- e some quando ha grau', async ({
   page,
 }) => {
   await empresaRecemCriada(page);
@@ -369,13 +369,13 @@ test('B7.1: empresa sem nenhum cargo mostra o convite no lugar da grade oca -- e
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
 
   await expect(page.locator('[data-primeiro-uso]')).toBeVisible();
-  await expect(page.getByText('Sua empresa está começando.')).toBeVisible();
+  await expect(page.getByText('Sua empresa ainda não tem cargos.')).toBeVisible();
   // A casca não é desenhada: nem a tabela, nem a faixa "Sem cargo definido".
   await expect(page.getByRole('table', { name: /por setor e por grau/i })).toHaveCount(0);
   await expect(page.getByText('Sem cargo definido')).toHaveCount(0);
 
-  // A outra metade: basta UM cargo para a matriz ter eixo vertical, e aí o
-  // convite dá lugar à grade de verdade.
+  // A outra metade: basta UM cargo para a matriz ter eixo vertical, e aí a
+  // faixa dá lugar à grade de verdade.
   await interceptarRest(page, 'cargos', [CARGO_DIRETORA]);
   await page.reload();
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
@@ -383,36 +383,91 @@ test('B7.1: empresa sem nenhum cargo mostra o convite no lugar da grade oca -- e
   await expect(page.locator('[data-primeiro-uso]')).toHaveCount(0);
 });
 
-test('B7.1: a lista cai no MESMO convite -- a casca e da matriz, nao do desenho', async ({ page }) => {
-  await empresaRecemCriada(page);
+/**
+ * ── ⚠️ O TESTE QUE MUDOU DE SENTIDO, e o registro do porquê ─────────────────
+ * A versão anterior deste teste asseverava
+ * `expect(locator('[data-lista-hierarquia]')).toHaveCount(0)` — ou seja, que o
+ * estado SUBSTITUÍA a tela inteira, lista incluída. Isso protegia a decisão de
+ * desenho de então ("o convite ocupa a tela"), não uma verdade do produto.
+ *
+ * A revisão mediu o buraco daquela decisão: a régua de entrada é "nenhum
+ * GRAU", não "empresa vazia", e uma empresa pode ter 40 pessoas e zero cargos
+ * — substituir a tela transformava as 40 numa frase de contagem. O dono
+ * decidiu que o estado vira uma FAIXA com a lista logo abaixo.
+ *
+ * Então a asserção foi INVERTIDA de propósito, e o que ela protege agora é
+ * mais forte: nas DUAS visões, a faixa aparece **e** a lista continua de pé
+ * com as pessoas dentro. Nada foi perdido — a versão antiga não cobria as
+ * pessoas de jeito nenhum, porque elas não estavam na tela.
+ */
+for (const visao of ['Grade', 'Lista'] as const) {
+  test(`B7.1: na visao ${visao} a faixa aparece E a lista de pessoas continua de pe`, async ({ page }) => {
+    await empresaRecemCriada(page);
+    await page.goto('/empresa/pessoas');
+    await page.getByRole('button', { name: visao, exact: true }).click();
+
+    await expect(page.locator('[data-primeiro-uso]')).toBeVisible();
+    await expect(page.locator('[data-lista-hierarquia]')).toBeVisible();
+    // As pessoas que existem estão na tela, uma a uma -- não viraram contagem.
+    await expect(page.getByRole('button', { name: /^Ana/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Dono Teste/ })).toBeVisible();
+  });
+}
+
+/**
+ * O achado que motivou a faixa: a régua não olha quantas pessoas existem. Numa
+ * empresa de 40 pessoas sem cargo nenhum, a tela tem de continuar sendo a
+ * Hierarquia — não uma frase de boas-vindas. Este teste é o caso extremo, e é
+ * o que impede alguém de voltar a substituir a tela: com 12 pessoas, as 12
+ * aparecem e os gatilhos de criação continuam alcançáveis.
+ */
+test('B7.1: empresa POVOADA e sem cargo nenhum mostra todo mundo, nao uma frase de contagem', async ({
+  page,
+}) => {
+  const doze = Array.from({ length: 12 }, (_, i) => ({
+    usuario_id: `povoada-${i}-eh`,
+    nome: `Pessoa ${i + 1}`,
+  }));
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
+  await interceptarRest(page, 'cargos', []);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: DONO_ID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    ...doze.map((p) => ({
+      usuario_id: p.usuario_id,
+      papel: 'membro',
+      cargo_id: null,
+      setor_id: SETOR_COMERCIAL.id,
+      ativo: true,
+    })),
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: DONO_ID, nome: 'Dono Teste', avatar_url: null, papel: 'dono' },
+    ...doze.map((p) => ({ usuario_id: p.usuario_id, nome: p.nome, avatar_url: null, papel: 'membro' })),
+  ]);
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Lista', exact: true }).click();
 
   await expect(page.locator('[data-primeiro-uso]')).toBeVisible();
-  await expect(page.locator('[data-lista-hierarquia]')).toHaveCount(0);
+  const grupo = page.locator('[data-grupo-setor="setor-comercial-eh"]');
+  // `ul > li` = as LINHAS DE PESSOA do grupo. O gatilho "Nova pessoa" vive num
+  // `<div>` fora dessa `<ul>` de propósito (é convite, não gente), então esta
+  // contagem é exatamente o número de pessoas.
+  await expect(grupo.locator('ul > li')).toHaveCount(12);
+  await expect(grupo.getByRole('button', { name: /^Pessoa 12/ })).toBeVisible();
+  // E os caminhos de criação da lista seguem alcançáveis -- é o que a T4
+  // (que corta as abas) vai depender.
+  await expect(page.getByRole('button', { name: 'Nova pessoa em Comercial' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Novo setor' })).toBeVisible();
 });
 
 /**
- * As pessoas que já existem ficariam todas na faixa "Sem cargo definido", que
- * é justamente a casca que este estado substitui — então elas somem da tela
- * enquanto o convite está de pé. Esconder gente em silêncio seria pior que
- * mostrar a casca: a contagem é dita com todas as letras.
- */
-test('B7.1: o convite diz quantas pessoas ja estao na empresa, em vez de escondê-las', async ({ page }) => {
-  await empresaRecemCriada(page);
-  await page.goto('/empresa/pessoas');
-  await page.getByRole('button', { name: 'Grade', exact: true }).click();
-
-  await expect(page.getByText('2 pessoas já estão na empresa, ainda sem cargo.')).toBeVisible();
-});
-
-/**
- * A decisão do dono (28/08): no primeiro uso os campos ficam DIRETO na tela,
+ * A decisão do dono: no primeiro uso o campo de cargo fica DIRETO na faixa,
  * sem popover ancorado em célula — numa grade curta o painel do `CriacaoInline`
- * não cabe de lado nenhum. Este teste prova o comportamento inteiro: o campo
- * está na tela SEM abrir nada, e criar chega ao servidor.
+ * não cabe de lado nenhum. E é o ÚNICO caminho para criar cargo neste estado:
+ * o gatilho de cargo da lista vive no bloco "Graus e cargos", que itera as
+ * faixas de `montarMatriz` — sem cargo nenhum não há faixa nenhuma.
  */
-test('B7.1: o convite cria o primeiro cargo com o grau escolhido, sem abrir popover', async ({ page }) => {
+test('B7.1: a faixa cria o primeiro cargo com o grau escolhido, sem abrir popover', async ({ page }) => {
   await empresaRecemCriada(page);
   const criados = await capturarInsercoes(page, 'cargos', [], {
     id: 'cargo-primeiro-eh',
@@ -426,6 +481,7 @@ test('B7.1: o convite cria o primeiro cargo com o grau escolhido, sem abrir popo
 
   // Sem clicar em gatilho nenhum: o campo já está na tela.
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-graus-hierarquia]')).toHaveCount(0);
   await page.getByLabel('Nome do cargo').fill('Diretora');
   await page.getByLabel('Grau').selectOption('3');
   await page.getByRole('button', { name: 'Criar cargo' }).click();
@@ -434,9 +490,19 @@ test('B7.1: o convite cria o primeiro cargo com o grau escolhido, sem abrir popo
   expect(criados[0]).toMatchObject({ espaco_id: EMPRESA_ID, nome: 'Diretora', nivel: 3 });
 });
 
-test('B7.1: sem nenhum setor, o convite tambem cria o primeiro setor', async ({ page }) => {
+/**
+ * ── ⚠️ OUTRO TESTE QUE MUDOU DE SENTIDO ────────────────────────────────────
+ * Antes: "sem nenhum setor, o convite TAMBÉM cria o primeiro setor" — porque o
+ * convite era a tela inteira e precisava hospedar os dois formulários.
+ * Agora a lista fica logo abaixo, com o gatilho "Novo setor" no fim dela, e
+ * repetir a mesma ação na faixa seria duas portas para a mesma coisa na mesma
+ * tela (o desenho aprovado pelo dono tem "+ Novo setor" embaixo, não na
+ * faixa). O que o teste protege continua sendo o mesmo: **existe caminho para
+ * criar o primeiro setor neste estado, e ele chega ao servidor.** Só o lugar
+ * do caminho mudou.
+ */
+test('B7.1: sem nenhum setor, a lista abaixo da faixa cria o primeiro setor', async ({ page }) => {
   await empresaRecemCriada(page);
-  await interceptarRest(page, 'setores', []);
   const criados = await capturarInsercoes(page, 'setores', [], {
     id: 'setor-primeiro-eh',
     nome: 'Comercial',
@@ -445,37 +511,23 @@ test('B7.1: sem nenhum setor, o convite tambem cria o primeiro setor', async ({ 
   });
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
+  await expect(page.locator('[data-primeiro-uso]')).toBeVisible();
 
-  await expect(page.getByRole('heading', { name: 'Crie o primeiro setor' })).toBeVisible();
+  await page.getByRole('button', { name: 'Novo setor' }).click();
   await page.getByLabel('Nome do setor').fill('Comercial');
-  await page.getByRole('button', { name: 'Criar setor' }).click();
+  await page.getByRole('button', { name: 'Salvar setor' }).click();
 
   await expect.poll(() => criados.length).toBe(1);
   expect(criados[0]).toMatchObject({ espaco_id: EMPRESA_ID, nome: 'Comercial' });
 });
 
 /**
- * O convite não convida a criar o que já existe: com um setor na empresa, só o
- * eixo que falta (o cargo) ganha formulário. A âncora positiva ao lado impede
- * que "o formulário de setor sumiu" passe com o convite inteiro quebrado.
- */
-test('B7.1: com setor ja criado, o convite so oferece o cargo', async ({ page }) => {
-  await empresaRecemCriada(page);
-  await page.goto('/empresa/pessoas');
-  await page.getByRole('button', { name: 'Grade', exact: true }).click();
-
-  await expect(page.getByRole('heading', { name: 'Crie o primeiro setor' })).toHaveCount(0);
-  await expect(page.getByLabel('Nome do setor')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'E o primeiro cargo' })).toBeVisible();
-});
-
-/**
- * "A UI não pode oferecer o que o servidor vai negar", também no convite: quem
- * não é dono e não tem `gerir_cargos` não recebe formulário nenhum — e a tela
- * diz o que fazer, no idioma de estado vazio que o A2 extraiu, sem inventar um
+ * "A UI não pode oferecer o que o servidor vai negar", também na faixa: quem
+ * não é dono e não tem `gerir_cargos` não recebe formulário — e a tela diz o
+ * que fazer, no idioma de estado vazio que o A2 extraiu, sem inventar um
  * quarto.
  */
-test('B7.1: quem nao pode criar nada ve a frase honesta, nao um formulario morto', async ({ page }) => {
+test('B7.1: quem nao pode criar cargo ve a frase honesta, nao um formulario morto', async ({ page }) => {
   await empresaRecemCriada(page);
   const SEM_PODER_ID = 'sem-poder-eh';
   await injetarSessaoFake(page, SEM_PODER_ID);
@@ -490,46 +542,46 @@ test('B7.1: quem nao pode criar nada ve a frase honesta, nao um formulario morto
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
 
   await expect(page.locator('[data-primeiro-uso]')).toBeVisible();
-  await expect(page.getByText(/Peça a quem é dono para criar o primeiro setor e o primeiro cargo/)).toBeVisible();
-  // Nenhum campo e nenhum "Criar": os chips de setor já criado continuam de pé
-  // (são leitura, não criação -- abrem o painel), então a asserção mira o que
-  // ESCREVE, não todo botão da caixa.
+  await expect(page.getByText(/Peça a quem é dono da empresa para criar o primeiro cargo/)).toBeVisible();
   await expect(page.locator('[data-primeiro-uso] input, [data-primeiro-uso] select')).toHaveCount(0);
-  await expect(page.locator('[data-primeiro-uso]').getByRole('button', { name: /^Criar/ })).toHaveCount(0);
+  await expect(page.locator('[data-primeiro-uso]').getByRole('button')).toHaveCount(0);
 });
 
 /**
- * O convite substitui a matriz — que era o ÚNICO caminho para o painel de um
- * setor. Sem este bloco, criar o primeiro setor pelo formulário acima não
- * deixaria rastro nenhum na tela (a ação principal desta tela ficaria sem
- * retorno) e um setor que já existisse ficaria inalcançável enquanto o convite
- * estivesse de pé.
+ * O setor continua alcançável neste estado — pelo cabeçalho do grupo na lista,
+ * que é o caminho normal e o único: os chips da faixa são `<span>`, não
+ * botões, de propósito (dois botões com o mesmo nome acessível na mesma tela
+ * seriam ambíguos para leitor de tela e para busca por papel).
  *
- * ⚠️ Este teste foi escrito DEPOIS de a suíte acusar o problema: quatro testes
+ * ⚠️ Este teste existe porque a suíte acusou a perda: quatro testes
  * pré-existentes de `contraste-tokens.spec.ts` (fixture com 1 setor e ZERO
- * cargos -- exatamente o estado B7.1) passaram a estourar por não achar mais o
- * cabeçalho de setor. Ver o relatório da tarefa.
+ * cargos -- exatamente o estado B7.1) estouraram quando o estado substituía a
+ * tela. Ver o relatório da tarefa.
  */
-test('B7.1: o setor que ja existe continua na tela e abre o painel dele', async ({ page }) => {
+test('B7.1: o setor que ja existe continua alcancavel -- um caminho so, sem nome ambiguo', async ({ page }) => {
   await empresaRecemCriada(page);
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
   await expect(page.locator('[data-primeiro-uso]')).toBeVisible();
 
+  // UM botão só com esse nome -- se os chips da faixa virassem botões, este
+  // locator estouraria por modo estrito, e é isso que a asserção guarda.
+  await expect(page.getByRole('button', { name: /^Setor Comercial/ })).toHaveCount(1);
   await page.getByRole('button', { name: /^Setor Comercial/ }).click();
   await expect(page.getByRole('dialog', { name: 'Setor' }).getByText('Comercial').first()).toBeVisible();
 });
 
 /**
- * O outro lado do mesmo bloco: criar o primeiro setor pelo convite faz ele
- * APARECER ali, sem recarregar nada. É o retorno da ação principal da tela.
+ * O que os chips da faixa entregam: o RETORNO da criação. Criar um setor pela
+ * lista faz ele aparecer na faixa em cima na mesma hora, sem recarregar — a
+ * faixa deixa de dizer só o que falta e passa a dizer também o que já existe.
  */
-test('B7.1: criar o primeiro setor pelo convite faz ele aparecer na propria tela', async ({ page }) => {
+test('B7.1: criar setor pela lista faz ele aparecer na faixa, sem reload', async ({ page }) => {
   await empresaRecemCriada(page);
-  // Rota COM ESTADO: a lista começa vazia e só passa a ter o setor DEPOIS do
-  // POST. Sem isso o chip apareceria desde o primeiro paint e o teste não
-  // provaria nada sobre o retorno da ação.
-  const criado = { id: 'setor-primeiro-eh', nome: 'Comercial', cor: null, icone: null };
+  // Rota COM ESTADO: a lista de setores começa vazia e só passa a ter o setor
+  // DEPOIS do POST. Sem isso o chip apareceria desde o primeiro paint e o
+  // teste não provaria nada sobre o retorno da ação.
+  const criado = { id: 'setor-primeiro-eh', nome: 'Marketing', cor: null, icone: null };
   let jaCriou = false;
   await page.route('**/rest/v1/setores*', (rota) => {
     if (rota.request().method() === 'POST') {
@@ -546,13 +598,15 @@ test('B7.1: criar o primeiro setor pelo convite faz ele aparecer na propria tela
   });
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
+  await expect(page.locator('[data-primeiro-uso]')).toBeVisible();
+  await expect(page.locator('[data-setor-criado]')).toHaveCount(0);
 
-  await expect(page.getByRole('heading', { name: 'Setores já criados' })).toHaveCount(0);
-  await page.getByLabel('Nome do setor').fill('Comercial');
-  await page.getByRole('button', { name: 'Criar setor' }).click();
+  await page.getByRole('button', { name: 'Novo setor' }).click();
+  await page.getByLabel('Nome do setor').fill('Marketing');
+  await page.getByRole('button', { name: 'Salvar setor' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Setores já criados' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Setor Comercial/ })).toBeVisible();
+  await expect(page.locator('[data-primeiro-uso]').getByText('Setores já criados:')).toBeVisible();
+  await expect(page.locator('[data-setor-criado]')).toHaveText(/Marketing/);
 });
 
 // ── B7.2: a empresa grande ──────────────────────────────────────────────────
@@ -711,13 +765,11 @@ for (const tema of ['claro', 'escuro'] as const) {
 }
 
 const TEXTOS_DO_PRIMEIRO_USO = [
-  { nome: 'titulo "Sua empresa está começando."', seletor: '[data-primeiro-uso] h2' },
-  { nome: 'paragrafo dos dois eixos', seletor: '[data-primeiro-uso] p.text-text-secondary' },
-  { nome: 'subtitulo do formulario', seletor: '[data-primeiro-uso] h3' },
-  { nome: 'rotulo do campo', seletor: '[data-primeiro-uso] label' },
-  { nome: 'nome do setor ja criado (chip)', seletor: '[data-primeiro-uso] li button > span.text-text-primary' },
-  { nome: 'contagem do setor ja criado (chip)', seletor: '[data-primeiro-uso] li button > span.text-text-muted' },
-  { nome: 'frase de fecho', seletor: '[data-primeiro-uso] > p.text-text-muted' },
+  { nome: 'titulo "Sua empresa ainda nao tem cargos."', seletor: '[data-primeiro-uso] h2' },
+  { nome: 'paragrafo de orientacao', seletor: '[data-primeiro-uso] p.text-text-secondary' },
+  { nome: 'rotulo dos campos', seletor: '[data-primeiro-uso] label' },
+  { nome: 'rotulo "Setores ja criados:"', seletor: '[data-primeiro-uso] > p.text-text-muted > span:first-child' },
+  { nome: 'nome do setor no chip', seletor: '[data-primeiro-uso] [data-setor-criado]' },
 ] as const;
 
 for (const tema of ['claro', 'escuro'] as const) {
@@ -751,20 +803,19 @@ for (const tema of ['claro', 'escuro'] as const) {
   });
 }
 
-/** Piso de 44px também nos campos e botões do convite — é formulário de verdade. */
-test('B7.1: todo alvo do convite respeita o piso de 44px', async ({ page }) => {
+/** Piso de 44px também nos campos e botões da faixa — é formulário de verdade. */
+test('B7.1: todo alvo da faixa respeita o piso de 44px', async ({ page }) => {
   await empresaRecemCriada(page);
-  await interceptarRest(page, 'setores', []);
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
   await expect(page.locator('[data-primeiro-uso]')).toBeVisible();
 
   const alvos = page.locator('[data-primeiro-uso] input, [data-primeiro-uso] select, [data-primeiro-uso] button');
   const total = await alvos.count();
-  // Contagem exata contra a fixture: sem setor e sem cargo, o convite tem os
-  // DOIS formulários -- (nome do setor + Criar setor) + (nome do cargo + grau +
-  // Criar cargo) = 5 alvos.
-  expect(total, 'o convite não desenhou os dois formulários').toBe(5);
+  // Contagem exata contra a fixture: a faixa hospeda UM formulário, o do cargo
+  // -- nome + grau + "Criar cargo" = 3 alvos. Setor e pessoa têm gatilho na
+  // lista logo abaixo e não se repetem aqui.
+  expect(total, 'a faixa não desenhou o formulário de cargo').toBe(3);
   for (let i = 0; i < total; i += 1) {
     const caixa = await alvos.nth(i).boundingBox();
     const nome = (await alvos.nth(i).getAttribute('aria-label')) ?? (await alvos.nth(i).textContent()) ?? '(campo)';
@@ -772,3 +823,49 @@ test('B7.1: todo alvo do convite respeita o piso de 44px', async ({ page }) => {
     expect(caixa.height, `alvo "${nome}" abaixo de 44px`).toBeGreaterThanOrEqual(44);
   }
 });
+
+// ── O painel de criação da lista num telefone ───────────────────────────────
+
+/**
+ * ── ACHADO DA REVISÃO, e o teste que faltava ────────────────────────────────
+ * O gatilho "Novo cargo neste grau" é o ÚLTIMO item de uma linha `flex-wrap`
+ * cujo meio é `min-w-0 flex-1` — ele cola na borda DIREITA. Ancorado à
+ * esquerda (o padrão de `CriacaoInline`), o painel de `w-[min(288px,92vw)]`
+ * começa perto da borda e TERMINA FORA DA TELA num telefone de 375px.
+ *
+ * E abaixo de 640px a lista é a ÚNICA visão (decisão da Tarefa 1): este é o
+ * caso mais exposto que existe, não um canto. Nenhum teste abria a lista em
+ * viewport estreito, então nada guardava isso.
+ *
+ * A régua mede a POSIÇÃO do painel contra a largura da janela — não "o painel
+ * abriu". Os dois gatilhos que abrem popover na lista entram na mesma passada:
+ * o de cargo (que precisou de `ancora`) e o de setor (que não precisou, e é a
+ * âncora negativa que impede "ancorar tudo à direita" de passar igual).
+ */
+for (const gatilho of [
+  { rotulo: 'Novo cargo neste grau, Grau 1', dialogo: 'Novo cargo' },
+  { rotulo: 'Novo setor', dialogo: 'Novo setor' },
+] as const) {
+  test(`em 375px, o painel de "${gatilho.dialogo}" da lista nao sai da tela`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto('/empresa/pessoas');
+    // Abaixo de 640px a lista já é o padrão -- nada a clicar no alternador.
+    await expect(page.locator('[data-lista-hierarquia]')).toBeVisible();
+
+    await page.getByRole('button', { name: gatilho.rotulo }).click();
+    await expect(page.getByRole('dialog', { name: gatilho.dialogo })).toBeVisible();
+
+    const estouro = await page.evaluate((nome) => {
+      const painel = document.querySelector(`[role="dialog"][aria-label="${nome}"]`);
+      if (painel === null) throw new Error('painel não encontrado');
+      const p = painel.getBoundingClientRect();
+      const largura = document.documentElement.clientWidth;
+      return {
+        esquerda: Math.max(0, Math.round(0 - p.left)),
+        direita: Math.max(0, Math.round(p.right - largura)),
+      };
+    }, gatilho.dialogo);
+
+    expect(estouro, 'o painel saiu da janela de 375px (px por borda)').toEqual({ esquerda: 0, direita: 0 });
+  });
+}

@@ -414,6 +414,17 @@ export function ListaHierarquia({
                 <CriacaoInline
                   rotulo="cargo"
                   aoCriar={(nome) => criacao.aoCriarCargo(grau.nivel, nome)}
+                  // ⚠️ O gatilho é o ÚLTIMO item de uma linha `flex-wrap` cujo
+                  // meio é `min-w-0 flex-1` — ou seja, ele cola na borda
+                  // DIREITA. Ancorado à esquerda (o padrão), o painel de
+                  // `w-[min(288px,92vw)]` começa perto da borda e TERMINA FORA
+                  // DA TELA num telefone de 375px. E abaixo de 640px a lista é
+                  // a ÚNICA visão (`useVisaoDaHierarquia`), então este é o caso
+                  // mais exposto que existe, não um canto. Mesmo conserto de uma
+                  // linha que a Tarefa 2 aplicou à coluna fantasma da grade.
+                  // Medido em `estados-hierarquia.spec.ts` a 375px: sem isto o
+                  // painel estoura a borda direita.
+                  ancora={{ x: 'direita' }}
                   renderGatilho={(abrir) => (
                     <button
                       type="button"

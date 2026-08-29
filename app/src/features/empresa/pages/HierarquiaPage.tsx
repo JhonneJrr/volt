@@ -37,7 +37,7 @@ import {
   podeCriarCargoNoGrau,
   type CriacaoNaHierarquia,
 } from '../hierarquia/autoridadeDeCriacao';
-import { hierarquiaEmPrimeiroUso, PrimeiroUsoDaHierarquia } from '../hierarquia/EstadosDaHierarquia';
+import { FaixaDePrimeiroUso, hierarquiaEmPrimeiroUso } from '../hierarquia/EstadosDaHierarquia';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import { ListaHierarquia, useVisaoDaHierarquia } from '../hierarquia/ListaHierarquia';
 import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
@@ -283,6 +283,41 @@ export function HierarquiaPage() {
       setCriarPessoaEm({ setorId, cargoId: cargoOfertavel(cargoId) }),
   };
 
+  const aoAbrirSetor = (setorId: UUID) => setSelecao({ tipo: 'setor', id: setorId });
+  const aoAbrirCargo = (cargoId: UUID) => setSelecao({ tipo: 'cargo', id: cargoId });
+  const aoAbrirPessoa = (usuarioId: UUID) => setSelecao({ tipo: 'pessoa', id: usuarioId });
+
+  /**
+   * ── B7.1: A FAIXA, E A LISTA LOGO ABAIXO ────────────────────────────────
+   * Sem nenhum grau a matriz não tem eixo vertical, e a GRADE sairia como
+   * colunas cruzando uma única faixa "Sem cargo definido" — a casca que fazia
+   * a empresa recém-criada parecer quebrada.
+   *
+   * A faixa NÃO substitui a tela (decisão do dono, depois de a revisão medir o
+   * buraco): a régua de entrada é "nenhum grau", não "empresa vazia", e uma
+   * empresa pode ter 40 pessoas e zero cargos. Substituir a tela transformaria
+   * as 40 numa frase de contagem — e, com a Tarefa 4 cortando as abas, a
+   * empresa ficaria sem caminho nenhum para ver ou admitir pessoa.
+   *
+   * O que fica embaixo é a LISTA, nas duas visões: ela mostra as pessoas
+   * agrupadas por setor e já carrega os gatilhos de "Nova pessoa" e "Novo
+   * setor". A grade só volta quando existir um grau para ela desenhar — que é
+   * a linha que o dono aprovou no desenho ("a grade aparece assim que houver o
+   * que mostrar").
+   */
+  const faixaMaisLista = (
+    <div className="flex flex-col gap-5">
+      <FaixaDePrimeiroUso matriz={matriz} criacao={criacaoNaHierarquia} />
+      <ListaHierarquia
+        matriz={matriz}
+        criacao={criacaoNaHierarquia}
+        aoAbrirSetor={aoAbrirSetor}
+        aoAbrirCargo={aoAbrirCargo}
+        aoAbrirPessoa={aoAbrirPessoa}
+      />
+    </div>
+  );
+
   return (
     <div data-hierarquia className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
@@ -323,15 +358,7 @@ export function HierarquiaPage() {
           ) : erroGrade ? (
             <EstadoErro erro={erroGrade} />
           ) : hierarquiaEmPrimeiroUso(matriz) ? (
-            // B7.1: sem nenhum grau a matriz é casca -- colunas cruzando uma
-            // faixa "Sem cargo definido". Era isso que fazia a empresa
-            // recém-criada parecer quebrada. Ver a régua e a decisão do dono
-            // (campos direto na tela, sem popover) em `EstadosDaHierarquia.tsx`.
-            <PrimeiroUsoDaHierarquia
-              matriz={matriz}
-              criacao={criacaoNaHierarquia}
-              aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
-            />
+            faixaMaisLista
           ) : (
             <GradeHierarquia
               matriz={matriz}
@@ -358,22 +385,18 @@ export function HierarquiaPage() {
           ) : erroGrade ? (
             <EstadoErro erro={erroGrade} />
           ) : hierarquiaEmPrimeiroUso(matriz) ? (
-            // O MESMO estado de primeiro uso da grade -- a casca é da matriz,
-            // não do desenho dela, então as duas visões caem no mesmo convite.
-            <PrimeiroUsoDaHierarquia
-              matriz={matriz}
-              criacao={criacaoNaHierarquia}
-              aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
-            />
+            // O MESMO par da grade -- a casca é da matriz, não do desenho dela,
+            // e o que fica embaixo da faixa já era a lista nos dois casos.
+            faixaMaisLista
           ) : (
             <ListaHierarquia
               matriz={matriz}
               // O MESMO objeto que a grade recebe -- nunca uma segunda cópia
               // das travas (`autoridadeDeCriacao.ts`, Tarefa 2 do A3a).
               criacao={criacaoNaHierarquia}
-              aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
-              aoAbrirCargo={(cargoId) => setSelecao({ tipo: 'cargo', id: cargoId })}
-              aoAbrirPessoa={(usuarioId) => setSelecao({ tipo: 'pessoa', id: usuarioId })}
+              aoAbrirSetor={aoAbrirSetor}
+              aoAbrirCargo={aoAbrirCargo}
+              aoAbrirPessoa={aoAbrirPessoa}
             />
           )}
         </div>
