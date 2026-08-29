@@ -695,7 +695,10 @@ for (const tema of ['claro', 'escuro'] as const) {
       tema,
       medidos,
       'gasto no cabeçalho da coluna (text-muted sobre bg-surface)',
-      '[data-hierarquia] thead button > span.truncate + span + span',
+      // O nome do setor deixou de ser filho DIRETO do botão no redesign de
+      // 29/08 (ganhou um `<span>` de coluna em volta, para contagem e gasto
+      // dividirem uma linha), então o combinador `>` perdeu o alvo.
+      '[data-hierarquia] thead button span.truncate + span > span.font-numero',
     );
     // O buraco de cobertura desta tarefa: o NOME do cargo na placa (não o
     // headcount, já coberto em `grade-hierarquia.spec.ts`). O par mudou no
@@ -882,7 +885,12 @@ for (const tema of ['claro', 'escuro'] as const) {
       tema,
       medidos,
       'rótulo "Grau" (text-muted uppercase sobre bg-surface-strong)',
-      'p:has-text("Grau")',
+      // ESCOPADO ao painel: `:has-text` é case-insensitive, e desde o redesign
+      // de 29/08 a grade ATRÁS do painel tem um `<p>` com "Crie um cargo no
+      // grau que quiser…" (a faixa "+ Novo grau"). Sem o escopo, o seletor
+      // media aquele parágrafo por baixo do véu do painel -- 3,05:1, uma
+      // reprovação que não é sobre o painel nem sobre token nenhum.
+      '[role="dialog"] p:has-text("Grau")',
     );
     await medir(
       page,

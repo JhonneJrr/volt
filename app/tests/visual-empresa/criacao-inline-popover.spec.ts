@@ -33,7 +33,25 @@ import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 const EMPRESA_ID = 'empresa-criacao-inline-popover';
 const DONO_ID = 'dona-criacao-inline-popover';
 
+/**
+ * O alternador da Hierarquia passou a ter duas opções (Grade e Lista) e o
+ * padrão virou Grade (redesign de 29/08). Este arquivo exercita o conteúdo das
+ * ABAS, que continua existindo e só ficou inalcançável pelo alternador —
+ * gravar a escolha `'abas'` (o mesmo mecanismo de preferência da tela) reabre
+ * o caminho sem afrouxar asserção nenhuma.
+ */
+async function forcarAbas(page: import('playwright/test').Page) {
+  await page.addInitScript(() => {
+    try {
+      window.localStorage.setItem('volt.hierarquia.visao', 'abas');
+    } catch {
+      // Safari em navegação privada lança no próprio acessor.
+    }
+  });
+}
+
 test.beforeEach(async ({ page }) => {
+  await forcarAbas(page);
   // Rede de contenção primeiro (LIFO: rota específica registrada depois vence).
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),

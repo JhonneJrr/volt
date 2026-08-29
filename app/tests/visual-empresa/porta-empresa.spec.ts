@@ -98,7 +98,12 @@ test('/empresa/pessoas responde (não redireciona) quando VITE_MODO=empresa', as
   await page.goto('/empresa/pessoas');
 
   await expect(page).toHaveURL(/\/empresa\/pessoas$/);
-  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
+  // Âncora `[data-hierarquia]` (a raiz da página), não o título "Pessoas" da
+  // tabela: desde o redesign de 29/08 a Hierarquia abre na GRADE por padrão, e
+  // a tabela de Pessoas só existe na visão de abas. O que este teste prova é
+  // que a ROTA responde na porta de empresa — a raiz da tela é a âncora certa
+  // para isso, e ela não depende de qual visão está escolhida.
+  await expect(page.locator('[data-hierarquia]')).toBeVisible();
 });
 
 // Task 18: a rota deixou de apontar para `EstadoEmConstrucao` (posto pela

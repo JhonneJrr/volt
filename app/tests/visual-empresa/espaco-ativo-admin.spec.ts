@@ -27,6 +27,24 @@ interface ChamadaRpc {
   corpo: Record<string, unknown>;
 }
 
+/**
+ * O alternador da Hierarquia passou a ter duas opções (Grade e Lista) e o
+ * padrão de sessão nova virou Grade (redesign de 29/08). Este arquivo
+ * exercita a tabela de PESSOAS e os controles dela, que vivem na visão de
+ * ABAS — código que continua existindo e só ficou inalcançável pelo
+ * alternador. Gravar `'abas'` (o MESMO mecanismo de preferência da tela,
+ * `CHAVE_VISAO_HIERARQUIA`) reabre o caminho sem afrouxar asserção nenhuma.
+ */
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      window.localStorage.setItem('volt.hierarquia.visao', 'abas');
+    } catch {
+      // Safari em navegação privada lança no próprio acessor.
+    }
+  });
+});
+
 async function prepararRede(page: import('playwright/test').Page): Promise<{ rpc: ChamadaRpc[] }> {
   const registro: { rpc: ChamadaRpc[] } = { rpc: [] };
 

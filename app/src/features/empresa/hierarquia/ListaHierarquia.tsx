@@ -536,7 +536,20 @@ function PainelDeCargosPorGrau({
                 {nivel}
               </span>
               <span className="sr-only">Grau {nivel}</span>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+              {/* ⚠️ Os chips ficam num container `min-w-0 flex-1` e o gatilho
+                  "+ Cargo" vem DEPOIS dele, colado na borda DIREITA da linha.
+                  Não é estética: é o que torna a posição do gatilho
+                  DETERMINÍSTICA, e a âncora do popover depende disso. Inline
+                  logo após os chips (como o canvas desenha), o gatilho fica
+                  numa coluna que varia com quantos cargos o grau tem — e a
+                  âncora certa varia junto: à esquerda o popover de 288px
+                  estoura a borda direita num telefone de 375px quando há dois
+                  chips antes; à direita, estoura a esquerda quando não há
+                  nenhum. Medido nos dois sentidos em `estados-hierarquia.
+                  spec.ts` ("em 375px, o painel de Novo cargo da lista nao sai
+                  da tela"). Colado na direita, `x: 'direita'` é sempre a
+                  âncora certa. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
                 {faixa.cargos.map((cargo) => (
                   <button
                     key={cargo.id}
@@ -557,38 +570,39 @@ function PainelDeCargosPorGrau({
                     </span>
                   </button>
                 ))}
-
-                {criacao.podeCriarCargoNoGrau(nivel) && (
-                  <CriacaoInline
-                    rotulo="cargo"
-                    aoCriar={(nome) => criacao.aoCriarCargo(nivel, nome)}
-                    // O painel é a coluna mais à DIREITA do desktop: ancorado
-                    // à esquerda, o popover de 288px estoura a borda.
-                    ancora={{ x: 'direita' }}
-                    renderGatilho={(abrir) => (
-                      <button
-                        type="button"
-                        onClick={abrir}
-                        data-criacao="cargo"
-                        // WCAG 2.5.3: "Cargo" é PREFIXO do nome acessível.
-                        aria-label={`Cargo novo neste grau, Grau ${nivel}`}
-                        className={ALVO_DO_CHIP}
-                      >
-                        <span
-                          className={cn(
-                            'inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5',
-                            'text-[11.5px] font-semibold',
-                            GATILHO_DISCRETO,
-                          )}
-                        >
-                          <Plus size={10} className="shrink-0" aria-hidden />
-                          Cargo
-                        </span>
-                      </button>
-                    )}
-                  />
-                )}
               </div>
+
+              {criacao.podeCriarCargoNoGrau(nivel) && (
+                <CriacaoInline
+                  rotulo="cargo"
+                  aoCriar={(nome) => criacao.aoCriarCargo(nivel, nome)}
+                  // Ver o comentário do container de chips acima: o gatilho
+                  // cola na borda DIREITA da linha, então o popover tem de
+                  // crescer para dentro do painel.
+                  ancora={{ x: 'direita' }}
+                  renderGatilho={(abrir) => (
+                    <button
+                      type="button"
+                      onClick={abrir}
+                      data-criacao="cargo"
+                      // WCAG 2.5.3: "Cargo" é PREFIXO do nome acessível.
+                      aria-label={`Cargo novo neste grau, Grau ${nivel}`}
+                      className={ALVO_DO_CHIP}
+                    >
+                      <span
+                        className={cn(
+                          'inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5',
+                          'text-[11.5px] font-semibold',
+                          GATILHO_DISCRETO,
+                        )}
+                      >
+                        <Plus size={10} className="shrink-0" aria-hidden />
+                        Cargo
+                      </span>
+                    </button>
+                  )}
+                />
+              )}
             </li>
           );
         })}
@@ -603,7 +617,10 @@ function PainelDeCargosPorGrau({
           <GatilhoDeGrauNovo
             matriz={matriz}
             criacao={criacao}
-            ancora={{ x: 'direita', y: 'acima' }}
+            // `y: 'acima'` porque este é o ÚLTIMO elemento do painel: não há
+            // nada abaixo dele para o popover ocupar. O eixo x fica no padrão
+            // pela mesma medição do gatilho de cargo acima.
+            ancora={{ y: 'acima' }}
             renderGatilho={(abrir) => (
               <button
                 type="button"

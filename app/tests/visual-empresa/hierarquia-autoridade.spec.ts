@@ -62,6 +62,24 @@ test.beforeEach(async ({ page }) => {
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Hierarquia Autoridade', pessoal: false }]);
 });
 
+/**
+ * O alternador da Hierarquia passou a ter duas opções (Grade e Lista) e o
+ * padrão de sessão nova virou Grade (redesign de 29/08). Este arquivo
+ * exercita a tabela de PESSOAS e os controles dela, que vivem na visão de
+ * ABAS — código que continua existindo e só ficou inalcançável pelo
+ * alternador. Gravar `'abas'` (o MESMO mecanismo de preferência da tela,
+ * `CHAVE_VISAO_HIERARQUIA`) reabre o caminho sem afrouxar asserção nenhuma.
+ */
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      window.localStorage.setItem('volt.hierarquia.visao', 'abas');
+    } catch {
+      // Safari em navegação privada lança no próprio acessor.
+    }
+  });
+});
+
 /** Deixa a guarda de rota (`RotaHierarquia`) passar: dono OU `gerir_pessoas`. */
 async function liberarRotaHierarquia(page: import('playwright/test').Page) {
   await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>

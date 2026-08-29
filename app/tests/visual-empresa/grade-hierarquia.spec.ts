@@ -94,10 +94,26 @@ async function abrirGrade(page: import('playwright/test').Page) {
   await page.getByRole('button', { name: 'Grade' }).click();
 }
 
-test('as abas continuam sendo o padrao -- a grade e opcional', async ({ page }) => {
+/**
+ * ── O PADRÃO VIROU A GRADE (redesign de 29/08) ─────────────────────────────
+ * Este teste dizia o contrário ("as abas continuam sendo o padrão"), e essa
+ * era a verdade enquanto o alternador tinha três opções. O canvas aprovado
+ * desenha DUAS (Grade e Lista) e abre na Grade -- o dono aposentou as abas
+ * antigas. O código delas não foi apagado: `BarraDeAbas`/`AbaCargos`/
+ * `AbaSetores` continuam em `HierarquiaPage`, alcançáveis só por uma escolha
+ * `'abas'` já gravada em `localStorage` (é assim que `tests/visual/
+ * hierarquia.spec.ts` continua exercitando aquele código).
+ *
+ * O que a asserção guarda agora é a decisão que o desenho tomou: quem abre a
+ * Hierarquia pela primeira vez cai na Grade, e o alternador não oferece uma
+ * terceira porta.
+ */
+test('a grade e o padrao, e o alternador oferece so Grade e Lista', async ({ page }) => {
   await page.goto('/empresa/pessoas');
-  await expect(page.getByRole('tab', { name: 'Pessoas', selected: true })).toBeVisible();
-  await expect(page.getByRole('table', { name: /por setor e por grau/i })).toHaveCount(0);
+  await expect(page.getByRole('table', { name: /por setor e por grau/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Grade', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Abas', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Pessoas' })).toHaveCount(0);
 });
 
 test('a grade tem uma coluna por setor mais "Sem setor"', async ({ page }) => {

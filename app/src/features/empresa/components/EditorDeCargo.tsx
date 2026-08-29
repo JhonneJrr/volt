@@ -109,6 +109,14 @@ const CLASSE_LINHA = cn(
   'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[10px] px-3 py-1.5',
   'transition-colors duration-[var(--duration-fast)] ease-glass',
   'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent has-[:focus-visible]:outline-offset-2',
+  // ⚠️ `scroll-mb-32` NÃO é enfeite: o rodapé de Salvar/Duplicar/Apagar é
+  // `sticky bottom-0` (o canvas pede), e um rodapé fixo COBRE o que estiver na
+  // borda de baixo da área de rolagem. Sem margem de rolagem, quem chega numa
+  // linha por Tab a vê aparecer ATRÁS do rodapé — e o teste de contraste, que
+  // usa `scrollIntoViewIfNeeded` e amostra o pixel do centro, media o rodapé
+  // branco em vez da linha (1:1, medido). A margem manda o navegador parar a
+  // rolagem 128px antes, que é a altura do rodapé com folga.
+  'scroll-mb-32',
 );
 
 /** O rótulo de seção do painel — o mesmo eyebrow do canvas (`:63,82`). */
@@ -136,6 +144,13 @@ function LinhaEscopo({
         // Só `opacity-50`: `cn()` deste projeto não faz merge, e uma classe de
         // cursor por fora não venceria o `cursor-pointer` da base.
         desabilitado && 'opacity-50',
+        // ⚠️ A COR DO TEXTO MORA NO `<label>`, não no `<span>` de dentro.
+        // `corDeFundoDe`/`corDoTextoPintadoDe` (`tests/visual/helpers/
+        // contraste.ts`) medem pondo `color: transparent` NO ELEMENTO DO
+        // SELETOR e amostrando o pixel do centro — com a cor declarada num
+        // filho, o glifo continua pintado e a "cor de fundo" medida vira a
+        // cor do próprio texto. Medido: 1,77:1 num par que de fato dá 16:1.
+        'text-text-primary',
         marcado ? 'bg-accent-soft' : 'hover:bg-surface-hover',
       )}
     >
@@ -147,9 +162,7 @@ function LinhaEscopo({
           marcado ? 'border-[5px] border-accent' : 'border-[1.5px] border-border-glass-strong',
         )}
       />
-      <span className={cn('text-[13px] text-text-primary', marcado && 'font-semibold')}>
-        {ROTULO_ESCOPO[valor]}
-      </span>
+      <span className={cn('text-[13px]', marcado && 'font-semibold')}>{ROTULO_ESCOPO[valor]}</span>
     </label>
   );
 }
@@ -171,7 +184,15 @@ function LinhaPermissao({
     <div className="flex flex-col">
       <label
         title={desabilitado ? 'Fora do seu alcance: você não tem este verbo.' : undefined}
-        className={cn(CLASSE_LINHA, 'hover:bg-surface-hover', desabilitado && 'opacity-50')}
+        className={cn(
+          CLASSE_LINHA,
+          'hover:bg-surface-hover',
+          desabilitado && 'opacity-50',
+          // A cor no `<label>`, não no `<span>` — ver o comentário em
+          // `LinhaEscopo`. O verbo MARCADO fica em `text-primary` e o
+          // desmarcado em `text-secondary`, como o canvas desenha.
+          marcado ? 'text-text-primary' : 'text-text-secondary',
+        )}
       >
         <input
           type="checkbox"
@@ -189,9 +210,7 @@ function LinhaPermissao({
         >
           {marcado && <Check size={11} strokeWidth={2.4} />}
         </span>
-        <span className={cn('text-[13px]', marcado ? 'text-text-primary' : 'text-text-secondary')}>
-          {ROTULO_PERMISSAO[valor]}
-        </span>
+        <span className="text-[13px]">{ROTULO_PERMISSAO[valor]}</span>
       </label>
       {valor === 'anexar_nota' && (
         <p className="px-3 pb-1 text-[11px] leading-snug text-text-muted">{AVISO_ANEXAR_NOTA}</p>
