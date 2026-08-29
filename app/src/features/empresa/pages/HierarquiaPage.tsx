@@ -314,6 +314,8 @@ export function HierarquiaPage() {
         aoAbrirSetor={aoAbrirSetor}
         aoAbrirCargo={aoAbrirCargo}
         aoAbrirPessoa={aoAbrirPessoa}
+        gastoPorSetorId={gastoPorSetorId}
+        mesRotulo={mesRotulo}
       />
     </div>
   );
@@ -324,15 +326,31 @@ export function HierarquiaPage() {
         {/* h1 removido -- título vem da Topbar (AppShellEmpresa) */}
         <Eyebrow codigo="3.1" texto="matriz de alçadas" />
 
-        <div className="flex items-center gap-1 self-start rounded-glass-sm border border-border-glass p-0.5">
-          {(['abas', 'grade', 'lista'] as const).map((v) => (
+        {/* ── O ALTERNADOR TEM DUAS OPÇÕES (canvas `Main.dc.html:44-47`) ─────
+            Grade e Lista. "Abas" saiu: o dono aposentou as abas antigas no
+            redesign de 29/08, e o desenho reflete a decisão.
+
+            ⚠️ **O código das abas NÃO foi apagado** — `BarraDeAbas`,
+            `AbaCargos`, `AbaSetores` e o estado `aba` continuam aqui, no
+            branch `else` abaixo, apenas inalcançáveis pelo alternador. O
+            inventário estrutural que provaria que grade+lista+painéis cobrem
+            tudo o que as abas faziam não rodou nesta passada; enquanto isso,
+            restaurar é reverter estas linhas em vez de recuperar 400 linhas
+            de um commit. Código morto alcançável só por engano é barato;
+            capacidade perdida em produção não é.
+
+            O canvas dá 40px de altura ao segmento; aqui ele mede 44px, o piso
+            de dedo que `hierarquia.spec.ts` cobra de todo focável desta tela.
+            Onde o quadro e o piso discordam, o piso vence. */}
+        <div className="flex items-center gap-1 self-start rounded-[11px] border border-border-glass-strong p-0.5">
+          {(['grade', 'lista'] as const).map((v) => (
             <button
               key={v}
               type="button"
               onClick={() => escolherVisao(v)}
               aria-pressed={visao === v}
               className={cn(
-                'min-h-11 rounded-glass-sm px-3.5 text-sm font-semibold transition-colors',
+                'min-h-11 rounded-[9px] px-[18px] text-[12.5px] font-semibold transition-colors',
                 'duration-[var(--duration-fast)] ease-glass',
                 'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
                 visao === v
@@ -340,7 +358,7 @@ export function HierarquiaPage() {
                   : 'text-text-secondary hover:bg-surface-hover',
               )}
             >
-              {v === 'abas' ? 'Abas' : v === 'grade' ? 'Grade' : 'Lista'}
+              {v === 'grade' ? 'Grade' : 'Lista'}
             </button>
           ))}
         </div>
@@ -397,6 +415,11 @@ export function HierarquiaPage() {
               aoAbrirSetor={aoAbrirSetor}
               aoAbrirCargo={aoAbrirCargo}
               aoAbrirPessoa={aoAbrirPessoa}
+              // A MESMA fonte de gasto que a grade usa no cabeçalho de coluna
+              // — uma busca só, dois desenhos, nunca dois números que podem
+              // divergir.
+              gastoPorSetorId={gastoPorSetorId}
+              mesRotulo={mesRotulo}
             />
           )}
         </div>
@@ -490,6 +513,10 @@ export function HierarquiaPage() {
             permissoesPermitidas={permissoesPermitidas}
             escoposPermitidos={escoposPermitidos}
             vinculos={vinculos.data ?? []}
+            // Os nomes saem da MESMA `matriz` que a grade e a lista desenham
+            // — nunca de uma consulta nova, que mostraria no painel gente que
+            // o recorte por quem olha esconde na tela de trás.
+            nomesQueUsam={nomesComCargo(matriz, selecao.id)}
             aoCargoDuplicado={(novoCargoId) => setSelecao({ tipo: 'cargo', id: novoCargoId })}
           />
         ) : selecao?.tipo === 'pessoa' && espacoId !== null ? (
@@ -541,6 +568,22 @@ export function HierarquiaPage() {
  *  (pessoa), as três seleções têm painel real e não passam mais por aqui em
  *  operação normal — só sobra para o `espacoId === null` do ramo `else`
  *  acima (carregando). Mantida como rótulo do fallback, não removida. */
+/** Quem ATIVAMENTE ocupa um cargo, na visão de quem olha — para o subtítulo do
+ *  painel de Cargo. Lê a `matriz` que já está na tela (nenhuma consulta nova),
+ *  então herda o recorte por quem olha de graça: o painel nunca nomeia gente
+ *  que a grade atrás dele esconde. */
+function nomesComCargo(matriz: MatrizDaHierarquia, cargoId: UUID): string[] {
+  const nomes: string[] = [];
+  for (const coluna of matriz.colunas) {
+    for (const faixa of matriz.faixas) {
+      for (const pessoa of matriz.pessoasEm(coluna.setorId, faixa.nivel)) {
+        if (pessoa.cargoId === cargoId && pessoa.ativo) nomes.push(pessoa.nome);
+      }
+    }
+  }
+  return nomes;
+}
+
 function nomeDaSelecao(matriz: MatrizDaHierarquia, selecao: SelecaoDoPainel): string | null {
   if (!selecao) return null;
   if (selecao.tipo === 'setor') {

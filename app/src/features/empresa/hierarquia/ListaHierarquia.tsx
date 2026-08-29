@@ -1,40 +1,55 @@
 /**
  * A lista: mesma matriz da grade (`useMatrizDaHierarquia`), desenhada como
- * grupos verticais em vez de tabela — a visão que cabe em 390px (spec B5,
- * plano A3a Tarefa 1). Agrupada por setor (`matriz.colunas`), ordenada por
- * grau dentro de cada grupo (`matriz.faixas`, já ascendente por
- * `montarMatriz.ts`). Cada pessoa abre o painel de Pessoa; o cabeçalho do
- * grupo abre o painel de Setor; o rótulo do cargo abre o painel de Cargo —
- * os MESMOS três painéis do A2, recebidos como as três `aoAbrir*` que
- * `HierarquiaPage` já passa para `GradeHierarquia`.
+ * cartões por setor mais um painel lateral de cargos por grau — a segunda
+ * visão do canvas aprovado (`Lista.dc.html`, 29/08).
+ *
+ * ── O QUE O REDESENHO MUDOU, E POR QUÊ ─────────────────────────────────────
+ * O dono chamou a lista anterior de "horrível". O canvas conserta assim:
+ *
+ *  - **Cada setor virou um CARTÃO** com barra de cor, nome, contagem e o gasto
+ *    do período — a mesma informação que o cabeçalho de coluna da grade dá,
+ *    na gramática vertical.
+ *  - **"+ Pessoa" é pequeno, no cabeçalho do cartão.** Era uma tira tracejada
+ *    de largura inteira embaixo de cada grupo, que competia com as pessoas.
+ *  - **As pessoas viraram pastilhas em DUAS COLUNAS**, com "Grau N" à direita.
+ *    O grau era invisível na lista antiga (só a ordem o insinuava).
+ *  - **Os cargos saíram do bloco seco do topo** ("Graus e cargos", uma linha
+ *    de texto por grau) e viraram o painel lateral "Cargos por grau", com os
+ *    MESMOS chips de 28px da grade — é por ele que se abre o painel de Cargo.
+ *  - **"Cargo num grau novo"** fecha o painel lateral: o equivalente da faixa
+ *    "+ Novo grau" da grade (`GatilhoDeGrauNovo`).
+ *
+ * ⚠️ **O canvas é de DESKTOP.** Abaixo de 640px a Lista continua sendo a única
+ * visão (decisão da Tarefa 1, `useVisaoDaHierarquia` abaixo) e o layout
+ * degrada por empilhamento: o painel lateral vira um bloco abaixo dos setores
+ * (`lg:flex-row`) e as pastilhas caem para uma coluna (`sm:grid-cols-2`).
+ * Nenhum breakpoint novo foi inventado — o celular ganha passada própria
+ * depois.
  *
  * ── POR QUE NENHUM RECORTE NOVO MORA AQUI ───────────────────────────────────
  * `GradeHierarquia` e `ListaHierarquia` recebem a MESMA `matriz` de
  * `useMatrizDaHierarquia(espacoId)` — o recorte por quem olha
  * (`recortePorQuemOlha.ts`) já foi aplicado UMA vez, antes de chegar aqui.
  * Esta tela não filtra pessoa nem setor: só itera `matriz.colunas` e
- * `matriz.pessoasEm(setorId, nivel)`. Duplicar o filtro aqui seria o mesmo
- * risco que `useMatrizDaHierarquia` documenta no próprio topo — duas cópias
- * da regra podendo divergir — só que pior, porque a Grade e a Lista
- * precisam mostrar o MESMO conjunto ao MESMO usuário (Step 6 do brief).
+ * `matriz.pessoasEm(setorId, nivel)`.
  *
  * ── A ARMADILHA QUE ESTE ARQUIVO EXISTE PARA NÃO REPETIR ───────────────────
- * O único jeito de "vazar" gente para o grupo errado sem tocar no recorte é
- * um bug de AGRUPAMENTO: chamar `matriz.pessoasEm(setorId, nivel)` com o
- * `setorId` errado (ex.: esquecer `coluna.setorId` e usar `null` sempre)
- * mostraria TODO MUNDO dentro de TODO grupo — o mesmo efeito prático de
- * "mostrar gente a mais" que o recorte deveria impedir, só que introduzido
- * aqui dentro em vez de na consulta. `lista-hierarquia.spec.ts` prova essa
- * costura por mutação (ver "recorte por grupo" no arquivo de teste).
+ * O único jeito de "vazar" gente para o grupo errado sem tocar no recorte é um
+ * bug de AGRUPAMENTO: chamar `matriz.pessoasEm(setorId, nivel)` com o
+ * `setorId` errado mostraria TODO MUNDO dentro de TODO grupo — o mesmo efeito
+ * prático de "mostrar gente a mais". `lista-hierarquia.spec.ts` prova essa
+ * costura por mutação.
  */
 import { useState, useSyncExternalStore } from 'react';
 import { Plus } from 'lucide-react';
 import { cn } from '../../../components/ui/utils';
+import { formatBRLSemCentavos } from '../../../lib/format';
 import type { UUID } from '../../../types';
 import { CriacaoInline } from '../components/CriacaoInline';
 import type { CriacaoNaHierarquia } from './autoridadeDeCriacao';
 import { corDoSetor } from './corDoSetor';
-import type { ColunaDeSetor, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
+import { GatilhoDeGrauNovo, menorGrauAoAlcance } from './GatilhoDeGrauNovo';
+import type { ColunaDeSetor, FaixaDeGrau, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
 
 // ── A escolha lembrada + o padrão por largura (Step 4 e Step 5 do brief) ────
 
@@ -110,39 +125,36 @@ function useAbaixoDoBreakpointSm(): boolean {
 }
 
 /**
- * ── STEP 5: QUEM VENCE QUANDO A ESCOLHA LEMBRADA E O PADRÃO POR LARGURA
- *    DISCORDAM ────────────────────────────────────────────────────────────
+ * ── QUEM VENCE QUANDO A ESCOLHA LEMBRADA E O PADRÃO POR LARGURA DISCORDAM ──
  *
- * DECISÃO: abaixo do breakpoint tablet (`sm`, 640px), a visão é SEMPRE
- * lista — mesmo que o usuário tenha uma escolha lembrada de "grade" (ou,
- * quando a Tarefa 4 cortar as abas, de "abas"). A escolha lembrada só vale
- * a partir do tablet.
+ * DECISÃO: abaixo do breakpoint tablet (`sm`, 640px), a visão é SEMPRE lista —
+ * mesmo que o usuário tenha uma escolha lembrada de "grade". A escolha
+ * lembrada só vale a partir do tablet.
  *
- * PORQUÊ: o critério de sucesso desta tarefa é "em 390px a Hierarquia fica
- * utilizável" -- e o motivo de ela não ser hoje é físico, não estético: a
- * grade é uma `<table>` com `min-w-[860px]` (`GradeHierarquia.tsx`) que
- * PRECISA rolar horizontalmente pra caber qualquer coisa, e a Lista existe
- * exatamente para não depender dessa rolagem em tela pequena. Se a escolha
- * lembrada pudesse vencer a largura, um usuário que escolheu "Grade" no
- * notebook reabriria uma grade genuinamente inutilizável ao entrar pelo
- * celular -- o MESMO defeito que esta tarefa existe para fechar, só que
- * reintroduzido pela preferência guardada de uma sessão anterior. Largura é
- * um limite físico da tela atual; escolha lembrada é uma preferência sobre
- * uma tela que pode caber os dois jeitos. O limite físico vence.
+ * PORQUÊ: a grade é uma `<table>` com `min-w-[860px]` que PRECISA rolar
+ * horizontalmente pra caber qualquer coisa, e a Lista existe exatamente para
+ * não depender dessa rolagem em tela pequena. Largura é um limite físico da
+ * tela atual; escolha lembrada é uma preferência sobre uma tela que pode caber
+ * os dois jeitos. O limite físico vence.
  *
- * Acima do tablet, ambas as visões cabem -- aí a escolha lembrada governa
- * (Step 4), e sem nada guardado o padrão continua "abas" (não mudado por
- * esta tarefa: trocar o padrão do desktop é decisão de produto fora do
- * escopo da Tarefa 1, e pertence à Tarefa 4, que já vai cortar as abas).
+ * ── O PADRÃO PASSOU A SER "GRADE" (redesign de 29/08) ──────────────────────
+ * Era `'abas'`. O canvas aprovado desenha um alternador de DUAS opções (Grade
+ * e Lista) — o dono aposentou as abas antigas —, e um padrão que aponta para
+ * uma visão que o alternador não oferece deixaria toda sessão nova caindo
+ * numa tela que o desenho não descreve.
  *
- * Clicar em "Grade"/"Abas" enquanto a tela está abaixo do tablet ainda GRAVA
- * a escolha (via `gravarVisaoLembrada`, sempre chamada) -- só não muda o que
- * está na tela agora; ela passa a valer na próxima vez que a mesma pessoa
- * abrir a Hierarquia a partir do tablet.
+ * ⚠️ **`'abas'` continua sendo um valor VÁLIDO de propósito.** O código das
+ * abas (`BarraDeAbas`, `AbaCargos`, `AbaSetores`) não foi apagado — só ficou
+ * inalcançável pelo alternador. O inventário que provaria que grade+lista+
+ * painéis cobrem tudo o que as abas faziam não foi rodado nesta passada;
+ * enquanto isso, restaurar é reverter uma linha no alternador em vez de
+ * recuperar 400 linhas de um commit. É também por isso que os testes que
+ * exercitam as abas por dentro continuam válidos: eles gravam `'abas'` em
+ * `localStorage` antes de navegar.
  */
 // oxlint-disable-next-line react/only-export-components -- hook reexportado de propósito: `HierarquiaPage.tsx` precisa dele, mesmo padrão de `useAbaixoDoBreakpointLg`/`lerVisaoLembrada` acima.
 export function useVisaoDaHierarquia(): [VisaoDaHierarquia, (visao: VisaoDaHierarquia) => void] {
-  const [escolha, setEscolha] = useState<VisaoDaHierarquia>(() => lerVisaoLembrada() ?? 'abas');
+  const [escolha, setEscolha] = useState<VisaoDaHierarquia>(() => lerVisaoLembrada() ?? 'grade');
   const abaixoDoTablet = useAbaixoDoBreakpointSm();
 
   function escolher(visao: VisaoDaHierarquia): void {
@@ -156,41 +168,73 @@ export function useVisaoDaHierarquia(): [VisaoDaHierarquia, (visao: VisaoDaHiera
 
 // ── A lista ──────────────────────────────────────────────────────────────
 
+/** Foco visível, idêntico ao dos alvos que já existem na grade. */
+const FOCO_VISIVEL = 'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2';
+
 /**
- * O visual dos três gatilhos de criação — caixa TRACEJADA, texto
- * `text-text-muted` (o `--t3` que o mockup dá a `.plus`/`.addcg`/`.addp`,
- * `matriz-v2.html:75,92,120`), acendendo em acento no hover e no foco
- * (`.plus.on`/`.addp.show`, `:77,122`).
+ * Os dois vocabulários de gatilho do canvas — os MESMOS de `GradeHierarquia`,
+ * repetidos aqui em vez de importados, de propósito. A distinção importa: o
+ * que NÃO pode ser copiado é a REGRA (quem pode criar o quê), e ela não é —
+ * chega pronta em `CriacaoNaHierarquia`, o mesmo objeto que a Grade recebe.
+ * Isto é vocabulário visual. Exportar uma constante de estilo de
+ * `GradeHierarquia.tsx` acionaria `react/only-export-components` lá.
  *
- * É a MESMA decisão visual que `GATILHO_DE_CRIACAO` carrega em
- * `GradeHierarquia.tsx`, repetida aqui em vez de importada — de propósito, e a
- * distinção importa: o que NÃO pode ser copiado é a REGRA (quem pode criar o
- * quê), e ela não é: chega pronta em `CriacaoNaHierarquia`, o mesmo objeto que
- * a Grade recebe. Isto é vocabulário visual. Exportar uma constante de estilo
- * de `GradeHierarquia.tsx` acionaria `react/only-export-components` naquele
- * arquivo, e um terceiro módulo só para uma string de classes seria mais peça
- * do que o plano prevê.
- *
- * O layout NÃO está aqui: na grade os gatilhos são chips e caixas de célula; na
- * lista são linhas de largura cheia. Aqui mora só a cor, a borda e o hover.
- *
- * AA medido em `estados-hierarquia.spec.ts`, nos dois temas — sobre `bg-canvas`
- * (o fundo da lista), que é um fundo mais claro que o da célula da grade, então
- * o número desta tela é mais folgado que os 4,72:1 de lá.
+ * `DISCRETO` é o "+ Cargo" que convive com os chips de cargo; `ACENTO` é o dos
+ * gatilhos que abrem um EIXO novo da matriz (setor, grau).
  */
-const GATILHO_DE_CRIACAO_NA_LISTA = cn(
-  'rounded-glass-sm border border-dashed border-border-glass-strong text-text-muted',
+const GATILHO_DISCRETO = cn(
+  'rounded-[9px] border border-dashed border-border-glass-strong text-text-secondary',
   'transition-colors duration-[var(--duration-fast)] ease-glass',
   'hover:border-accent hover:bg-accent-soft hover:text-accent-strong',
-  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+  FOCO_VISIVEL,
 );
 
-/** Duplicado de propósito de `CartaoDePessoa.tsx` — a função é 4 linhas
- *  puras, e reusar o componente inteiro (um `<button>` só, sem espaço para
- *  o rótulo de cargo virar um segundo alvo clicável) obrigaria a mexer nele
- *  ou a aninhar `<button>` dentro de `<button>` (HTML inválido). A Grade
- *  segue intocada -- nada aqui muda o contrato dela nem os seletores de
- *  `grade-hierarquia.spec.ts`. */
+const GATILHO_ACENTO = cn(
+  'rounded-[11px] border-[1.5px] border-dashed border-accent/40 text-accent-strong',
+  'transition-colors duration-[var(--duration-fast)] ease-glass',
+  'hover:border-accent hover:bg-accent-soft',
+  FOCO_VISIVEL,
+);
+
+/** O chip de cargo — 28px, igual em toda faixa, igual ao da grade. */
+const CHIP_DE_CARGO = cn(
+  'inline-flex h-7 max-w-full items-center gap-1.5 rounded-[8px] border border-border-glass-strong',
+  'bg-surface px-2.5 text-[12px] font-semibold text-text-primary',
+  'shadow-[0_1px_2px_rgb(20_18_31/0.05)] transition-colors',
+  'duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
+);
+
+/** A moldura de 44px em volta de um chip de 28px — o piso do dedo. */
+const ALVO_DO_CHIP = cn('inline-flex min-h-11 items-center rounded-[8px]', FOCO_VISIVEL);
+
+/**
+ * A escala de força do painel lateral (canvas `Lista.dc.html:236-292`): um
+ * degrau menor que a da grade, porque a coluna é mais estreita. Mesma
+ * gramática — numeral que encolhe, barra que afina e desbota —, e a mesma
+ * regra: **nunca pelo número cru do grau**, sempre pelo rank denso, senão uma
+ * empresa com graus 1 e 50 desenharia dois extremos e nada no meio.
+ */
+function escalaNaLista(faixa: FaixaDeGrau): { numeral: string; barra: string } {
+  const fracao = faixa.totalDeFaixas <= 1 ? 0 : (faixa.posicao - 1) / (faixa.totalDeFaixas - 1);
+  if (fracao < 0.2) {
+    return { numeral: 'pt-[3px] text-[21px] text-text-primary', barra: 'w-[5px] opacity-100' };
+  }
+  if (fracao < 0.4) {
+    return { numeral: 'pt-[5px] text-[18px] text-text-primary', barra: 'w-1 opacity-[72%]' };
+  }
+  if (fracao < 0.6) {
+    return { numeral: 'pt-[6px] text-[17px] text-text-secondary', barra: 'w-1 opacity-[60%]' };
+  }
+  if (fracao < 0.8) {
+    return { numeral: 'pt-[6px] text-[16px] text-text-secondary', barra: 'w-[3px] opacity-50' };
+  }
+  return { numeral: 'pt-[7px] text-[15px] text-text-secondary', barra: 'w-[3px] opacity-[32%]' };
+}
+
+/** Duplicado de propósito de `CartaoDePessoa.tsx` — a função é 4 linhas puras,
+ *  e reusar o componente inteiro (um `<button>` com outra caixa e outro
+ *  tamanho de avatar) obrigaria a parametrizá-lo para servir a duas
+ *  gramáticas. A Grade segue intocada. */
 function iniciais(nome: string): string {
   const partes = nome.trim().split(/\s+/);
   const primeira = partes[0]?.[0] ?? '?';
@@ -198,176 +242,413 @@ function iniciais(nome: string): string {
   return (primeira + ultima).toUpperCase();
 }
 
-function CabecalhoDoGrupo({
-  coluna,
-  aoAbrirSetor,
-}: {
-  coluna: ColunaDeSetor;
-  aoAbrirSetor: (setorId: UUID) => void;
-}) {
-  const rotuloQuantidade = coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`;
-
-  // "Sem setor" não é uma entidade -- não tem painel para abrir. Mesmo
-  // tratamento (não-botão, borda tracejada) que `GradeHierarquia.tsx` já dá
-  // à coluna "Sem setor" no cabeçalho da tabela.
-  if (coluna.setorId === null) {
-    return (
-      <div className="flex items-center gap-2 rounded-glass-sm border border-dashed border-border-glass-strong px-3 py-2">
-        <span className="text-sm font-semibold text-text-muted">{coluna.nome}</span>
-        <span className="text-xs text-text-muted">{rotuloQuantidade}</span>
-      </div>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={() => aoAbrirSetor(coluna.setorId as UUID)}
-      aria-label={`Setor ${coluna.nome}, ${rotuloQuantidade}`}
-      className={cn(
-        'flex min-h-11 w-full items-center gap-2.5 rounded-glass-sm border border-border-glass',
-        'bg-surface px-3 py-2 text-left shadow-glass-sm transition-colors',
-        'duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
-        'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-      )}
-    >
-      <span
-        aria-hidden
-        className="h-2.5 w-2.5 shrink-0 rounded-pill"
-        style={{ backgroundColor: corDoSetor({ id: coluna.setorId, cor: coluna.cor }) }}
-      />
-      <span className="text-sm font-semibold text-text-primary">{coluna.nome}</span>
-      <span className="text-xs text-text-muted">{rotuloQuantidade}</span>
-    </button>
-  );
-}
-
-function LinhaDePessoa({
+/** Uma pessoa dentro do cartão do setor — a pastilha de duas colunas. */
+function PastilhaDePessoa({
   pessoa,
+  nivel,
   nomeDoSetor,
   corDoAnel,
   aoAbrirPessoa,
-  aoAbrirCargo,
 }: {
   pessoa: PessoaNaMatriz;
+  /** O grau da faixa em que ela está; `null` = "Sem cargo definido". */
+  nivel: number | null;
   nomeDoSetor: string;
   corDoAnel: string;
   aoAbrirPessoa: (usuarioId: UUID) => void;
-  aoAbrirCargo: (cargoId: UUID) => void;
 }) {
   // Mesma composição de `descricao` que `CartaoDePessoa.tsx` usa no
-  // `aria-label` -- cargo/setor/situação continuam anunciados no nome
-  // acessível da pessoa, mesmo com o cargo ganhando aqui um SEGUNDO alvo
-  // clicável próprio (a Grade não tem esse segundo alvo -- lá o cargo abre
-  // pela placa da FAIXA, não pelo cartão da pessoa).
-  const descricao = [pessoa.cargoNome ?? 'sem cargo', nomeDoSetor, pessoa.ativo ? null : 'desligada']
+  // `aria-label` — cargo/setor/situação continuam anunciados no nome acessível.
+  // O grau entra junto: ele é VISÍVEL na pastilha (o crachá à direita), e um
+  // dado visível fora do nome acessível é dado que só quem enxerga recebe.
+  const descricao = [
+    pessoa.cargoNome ?? 'sem cargo',
+    nivel === null ? null : `grau ${nivel}`,
+    nomeDoSetor,
+    pessoa.ativo ? null : 'desligada',
+  ]
     .filter(Boolean)
     .join(', ');
 
   return (
-    <div className="flex items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => aoAbrirPessoa(pessoa.usuarioId)}
-        aria-label={`${pessoa.nome} — ${descricao}`}
+    <button
+      type="button"
+      onClick={() => aoAbrirPessoa(pessoa.usuarioId)}
+      aria-label={`${pessoa.nome} — ${descricao}`}
+      className={cn(
+        'flex min-h-12 w-full items-center gap-[9px] rounded-[10px] border',
+        'bg-surface-hover px-[11px] py-2 text-left transition-colors',
+        'duration-[var(--duration-fast)] ease-glass hover:bg-surface',
+        FOCO_VISIVEL,
+        pessoa.ativo ? 'border-border-glass' : 'border-dashed border-border-glass-strong',
+      )}
+    >
+      <span
+        aria-hidden
         className={cn(
-          'flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-glass-sm border',
-          'bg-surface px-2.5 py-1.5 text-left shadow-glass-sm transition-colors',
-          'duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
-          'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-          pessoa.ativo ? 'border-border-glass' : 'border-dashed border-border-glass-strong',
+          'grid size-[30px] shrink-0 place-items-center rounded-pill bg-text-muted',
+          'text-[11px] font-bold text-white',
+          // `opacity` aqui é legítima: o avatar é decorativo de ponta a ponta
+          // (`aria-hidden`), e as iniciais dentro dele são um eco do nome que
+          // está ao lado em contraste cheio.
+          pessoa.ativo ? undefined : 'opacity-45',
+        )}
+        style={{ boxShadow: `0 0 0 1.5px var(--color-surface), 0 0 0 3.5px ${corDoAnel}` }}
+      >
+        {iniciais(pessoa.nome)}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-semibold text-text-primary">{pessoa.nome}</span>
+        <span
+          className={cn(
+            'block truncate text-[11px]',
+            pessoa.ativo ? 'text-text-muted' : 'font-medium text-negative',
+          )}
+        >
+          {pessoa.ativo ? (pessoa.cargoNome ?? 'Sem cargo') : 'Desligada'}
+        </span>
+      </span>
+      {/* O crachá de grau (canvas `:77`): o dado que a lista antiga escondia
+          — a ordem por grau existia, mas nada na tela dizia qual era. */}
+      <span
+        aria-hidden
+        className={cn(
+          'shrink-0 rounded-[7px] bg-surface-sunken px-2 py-1',
+          'font-numero text-[10.5px] font-semibold text-text-secondary',
         )}
       >
-        <span
-          aria-hidden
-          className={cn(
-            'grid size-7 shrink-0 place-items-center rounded-pill bg-text-muted',
-            'text-[10px] font-bold text-white',
-            pessoa.ativo ? undefined : 'opacity-45',
-          )}
-          style={{ boxShadow: `0 0 0 1.5px var(--color-surface), 0 0 0 3.5px ${corDoAnel}` }}
-        >
-          {iniciais(pessoa.nome)}
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-xs font-semibold text-text-primary">{pessoa.nome}</span>
-          {!pessoa.ativo && <span className="block truncate text-[10px] font-medium text-negative">Desligada</span>}
-        </span>
-      </button>
+        {nivel === null ? 'Sem grau' : `Grau ${nivel}`}
+      </span>
+    </button>
+  );
+}
 
-      {pessoa.cargoId !== null && (
-        <button
-          type="button"
-          onClick={() => aoAbrirCargo(pessoa.cargoId as UUID)}
-          aria-label={`Cargo ${pessoa.cargoNome}`}
-          // NÃO é `bg-accent-soft` + `text-accent-strong` (o par que a placa
-          // de cargo da Grade usa): MEDIDO nesta tela, nesse par deu 3,96:1
-          // no claro -- reprova o piso de 4,5:1 no tamanho de texto de uma
-          // placa (`text-[11px]`, abaixo do limiar de "texto grande" do
-          // WCAG). A Grade nunca tinha isso medido -- `grade-hierarquia.
-          // spec.ts` só mede o headcount `text-text-muted` DENTRO da placa,
-          // nunca o nome `text-accent-strong` da placa em si. Trocar de
-          // fundo (`bg-surface` + borda, em vez de `bg-accent-soft`) resolve
-          // sem tocar token nenhum -- o mesmo texto violeta sobre um fundo
-          // mais claro passa a medir acima do piso (ver o teste de
-          // contraste desta lista).
-          className={cn(
-            'inline-flex min-h-11 shrink-0 items-center rounded-glass-sm border border-border-glass',
-            'bg-surface px-2.5 font-display text-[11px] font-semibold text-accent-strong transition-colors',
-            'duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
-            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-          )}
-        >
-          {pessoa.cargoNome}
-        </button>
+/** O cartão de um setor: cabeçalho com barra/nome/contagem/gasto/"+ Pessoa" e
+ *  as pastilhas de gente em duas colunas. */
+function CartaoDeSetor({
+  coluna,
+  pessoas,
+  gasto,
+  mesRotulo,
+  criacao,
+  aoAbrirSetor,
+  aoAbrirPessoa,
+}: {
+  coluna: ColunaDeSetor;
+  pessoas: { pessoa: PessoaNaMatriz; nivel: number | null }[];
+  /** `null` enquanto a query do período está em voo — omitir, nunca afirmar
+   *  "R$ 0,00" que pode não ser verdade. */
+  gasto: number | null;
+  mesRotulo: string | null;
+  criacao: CriacaoNaHierarquia;
+  aoAbrirSetor: (setorId: UUID) => void;
+  aoAbrirPessoa: (usuarioId: UUID) => void;
+}) {
+  const rotuloQuantidade = coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`;
+  const semSetor = coluna.setorId === null;
+
+  return (
+    <section
+      data-grupo-setor={coluna.setorId ?? 'sem-setor'}
+      aria-label={coluna.nome}
+      className={cn(
+        'rounded-[14px] border',
+        semSetor
+          ? 'border-dashed border-border-glass-strong bg-surface'
+          : 'border-border-glass bg-surface shadow-glass-sm',
       )}
-    </div>
+    >
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-[11px]">
+        {semSetor ? (
+          // "Sem setor" não é uma entidade — não tem painel para abrir.
+          <span className="flex min-h-11 items-center gap-2.5">
+            <span className="font-display text-[15px] font-semibold tracking-[-0.012em] text-text-secondary">
+              {coluna.nome}
+            </span>
+            <span className="text-[11.5px] text-text-muted">{rotuloQuantidade}</span>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => aoAbrirSetor(coluna.setorId as UUID)}
+            aria-label={`Setor ${coluna.nome}, ${rotuloQuantidade}`}
+            className={cn(
+              '-mx-1.5 flex min-h-11 min-w-0 items-center gap-2.5 rounded-[10px] px-1.5 text-left',
+              'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
+              FOCO_VISIVEL,
+            )}
+          >
+            <span
+              aria-hidden
+              className="h-[26px] w-1 shrink-0 rounded-[2px]"
+              style={{ backgroundColor: corDoSetor({ id: coluna.setorId, cor: coluna.cor }) }}
+            />
+            <span className="truncate font-display text-[15px] font-semibold tracking-[-0.012em] text-text-primary">
+              {coluna.nome}
+            </span>
+            <span className="shrink-0 text-[11.5px] text-text-muted">{rotuloQuantidade}</span>
+          </button>
+        )}
+
+        <span className="flex-1" />
+
+        {gasto !== null && (
+          <span className="font-numero text-[12.5px] font-semibold text-text-secondary">
+            {formatBRLSemCentavos(gasto)}
+            {mesRotulo !== null && (
+              <span className="ml-1 font-sans text-[10.5px] font-normal text-text-muted">em {mesRotulo}</span>
+            )}
+          </span>
+        )}
+
+        {/* "+ Pessoa" pequeno, NO CABEÇALHO (canvas `:65`) — era uma tira de
+            largura inteira embaixo do grupo. O setor da posição vai
+            preenchido; o cargo, não: a posição na lista determina o setor e
+            nada mais, e chutar um cargo seria inventar dado que o clique não
+            disse. A trava é a mesma da grade — `podeCriarPessoa` espelha a
+            guarda da Edge Function `criar-funcionario`.
+
+            O chip mede 32px no canvas; o `<button>` em volta leva o piso de
+            44px do dedo, como as placas de cargo já fazem. */}
+        {criacao.podeCriarPessoa && (
+          <button
+            type="button"
+            onClick={() => criacao.aoCriarPessoa(coluna.setorId, null)}
+            data-criacao="pessoa"
+            // WCAG 2.5.3: "Pessoa" é PREFIXO do nome acessível.
+            aria-label={`Pessoa nova em ${coluna.nome}`}
+            className={cn('inline-flex min-h-11 shrink-0 items-center rounded-[9px]', FOCO_VISIVEL)}
+          >
+            <span
+              className={cn(
+                'inline-flex h-8 items-center gap-1.5 px-[11px] text-[11.5px] font-semibold',
+                GATILHO_DISCRETO,
+              )}
+            >
+              <Plus size={10} className="shrink-0" aria-hidden />
+              Pessoa
+            </span>
+          </button>
+        )}
+      </div>
+
+      {pessoas.length === 0 ? (
+        <p className="px-3.5 pb-3 text-[11.5px] text-text-muted">Ninguém aqui ainda.</p>
+      ) : (
+        <ul
+          aria-label={`Pessoas de ${coluna.nome}`}
+          className="grid grid-cols-1 gap-2 px-3 pb-3 sm:grid-cols-2"
+        >
+          {pessoas.map(({ pessoa, nivel }) => (
+            <li key={pessoa.usuarioId}>
+              <PastilhaDePessoa
+                pessoa={pessoa}
+                nivel={nivel}
+                nomeDoSetor={coluna.nome}
+                corDoAnel={corDoSetor({ id: coluna.setorId, cor: coluna.cor })}
+                aoAbrirPessoa={aoAbrirPessoa}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
 /**
- * ── ONDE CADA EIXO CRIA, NA GRAMÁTICA DA LISTA (Tarefa 3, spec A3) ──────────
- * A lista tem UM nível de agrupamento — o setor — e ordena por grau lá dentro.
- * Os três gatilhos da grade se traduzem assim:
+ * O painel lateral "Cargos por grau" (canvas `Lista.dc.html:230-299`).
  *
- *   | Eixo   | Na grade                  | Na lista                           |
- *   |--------|---------------------------|------------------------------------|
- *   | Setor  | coluna fantasma à direita | ao FIM da lista de grupos          |
- *   | Cargo  | fim da faixa do grau      | no bloco "Graus e cargos", acima   |
- *   | Pessoa | dentro da célula vazia    | ao fim de cada grupo de setor      |
+ * ── POR QUE OS CARGOS SAÍRAM DA PASTILHA DA PESSOA ─────────────────────────
+ * A lista antiga punha o nome do cargo num SEGUNDO `<button>` ao lado de cada
+ * pessoa — o mesmo cargo virava três botões idênticos num setor com três
+ * analistas, e a pastilha ficava com dois alvos disputando o mesmo clique. Aqui
+ * o cargo aparece UMA vez por grau, no lugar que também mostra a força dele, e
+ * é por esse chip que se abre o painel de Cargo. O cargo da pessoa continua
+ * escrito na pastilha (texto, não botão) e no nome acessível dela.
  *
- * **Por que o cargo ganhou um bloco próprio, e não um gatilho por grupo.**
- * Criar cargo é uma operação do eixo do GRAU, e o grau tem de vir da POSIÇÃO
- * (é o ponto inteiro do spec A3: o clique já é o dado). Um gatilho dentro do
- * grupo de um SETOR não sabe grau nenhum — precisaria perguntar num formulário,
- * que é justamente o que o A3 tira — e repeti-lo em cada grupo colocaria a
- * MESMA ação N vezes na tela, uma por setor. O bloco "Graus e cargos" é a
- * tradução em lista da coluna de cabeçalhos de faixa da grade: uma linha por
- * grau, e o gatilho daquele grau ali dentro.
+ * Este bloco é a tradução em lista da coluna de cabeçalhos de faixa da grade:
+ * uma linha por grau, com os chips daquele grau e o "+ Cargo" dali — o grau
+ * vem da POSIÇÃO, que é o ponto do spec A3.
+ */
+function PainelDeCargosPorGrau({
+  matriz,
+  criacao,
+  aoAbrirCargo,
+}: {
+  matriz: MatrizDaHierarquia;
+  criacao: CriacaoNaHierarquia;
+  aoAbrirCargo: (cargoId: UUID) => void;
+}) {
+  // `flatMap` com objeto novo, e não `filter`: é o que estreita `nivel` de
+  // `number | null` para `number` sem `as` — o estreitamento de propriedade se
+  // perde na fronteira da closure do `aoCriar`.
+  const graus = matriz.faixas.flatMap((faixa) =>
+    faixa.nivel === null ? [] : [{ nivel: faixa.nivel, faixa }],
+  );
+  const ofereceGrauNovo = menorGrauAoAlcance(criacao) !== null;
+
+  // Sem nenhum grau E sem poder abrir um, o painel seria uma caixa vazia. (A
+  // empresa sem grau nenhum cai na faixa de primeiro uso, que `HierarquiaPage`
+  // monta acima desta lista.)
+  if (graus.length === 0 && !ofereceGrauNovo) return null;
+
+  return (
+    <aside
+      data-graus-hierarquia
+      aria-label="Cargos por grau"
+      className={cn(
+        'flex w-full shrink-0 flex-col gap-3 rounded-[14px] border border-border-glass',
+        'bg-surface px-3.5 pt-3.5 pb-3 shadow-glass-sm lg:w-[332px]',
+      )}
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h3 className="font-display text-[14px] font-semibold tracking-[-0.012em] text-text-primary">
+          Cargos por grau
+        </h3>
+        <span className="text-[11px] text-text-muted">1 é o mais forte</span>
+      </div>
+
+      <ul className="flex flex-col">
+        {graus.map(({ nivel, faixa }, indice) => {
+          const escala = escalaNaLista(faixa);
+          return (
+            <li
+              key={nivel}
+              className={cn(
+                'flex items-start gap-2.5 py-2',
+                indice > 0 && 'border-t border-border-glass',
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn('min-h-8 shrink-0 self-stretch rounded-[3px] bg-accent', escala.barra)}
+              />
+              <span
+                aria-hidden
+                className={cn(
+                  'w-[22px] shrink-0 text-right font-numero leading-none font-bold',
+                  escala.numeral,
+                )}
+              >
+                {nivel}
+              </span>
+              <span className="sr-only">Grau {nivel}</span>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+                {faixa.cargos.map((cargo) => (
+                  <button
+                    key={cargo.id}
+                    type="button"
+                    onClick={() => aoAbrirCargo(cargo.id)}
+                    aria-label={`Cargo ${cargo.nome}, Grau ${nivel}, ${
+                      (faixa.quantidadePorCargo.get(cargo.id) ?? 0) === 1
+                        ? '1 pessoa'
+                        : `${faixa.quantidadePorCargo.get(cargo.id) ?? 0} pessoas`
+                    }`}
+                    className={ALVO_DO_CHIP}
+                  >
+                    <span className={CHIP_DE_CARGO}>
+                      <span className="truncate">{cargo.nome}</span>
+                      <span className="font-numero text-[10px] font-semibold text-text-muted">
+                        {faixa.quantidadePorCargo.get(cargo.id) ?? 0}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+
+                {criacao.podeCriarCargoNoGrau(nivel) && (
+                  <CriacaoInline
+                    rotulo="cargo"
+                    aoCriar={(nome) => criacao.aoCriarCargo(nivel, nome)}
+                    // O painel é a coluna mais à DIREITA do desktop: ancorado
+                    // à esquerda, o popover de 288px estoura a borda.
+                    ancora={{ x: 'direita' }}
+                    renderGatilho={(abrir) => (
+                      <button
+                        type="button"
+                        onClick={abrir}
+                        data-criacao="cargo"
+                        // WCAG 2.5.3: "Cargo" é PREFIXO do nome acessível.
+                        aria-label={`Cargo novo neste grau, Grau ${nivel}`}
+                        className={ALVO_DO_CHIP}
+                      >
+                        <span
+                          className={cn(
+                            'inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5',
+                            'text-[11.5px] font-semibold',
+                            GATILHO_DISCRETO,
+                          )}
+                        >
+                          <Plus size={10} className="shrink-0" aria-hidden />
+                          Cargo
+                        </span>
+                      </button>
+                    )}
+                  />
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* "Cargo num grau novo" (canvas `:294-298`) — o equivalente da faixa
+          "+ Novo grau" da grade. Some inteiro (junto com a legenda) para quem
+          não alcança grau nenhum: é `GatilhoDeGrauNovo` que decide, com o
+          MESMO `podeCriarCargoNoGrau`. */}
+      {ofereceGrauNovo && (
+        <div className="flex flex-col gap-1">
+          <GatilhoDeGrauNovo
+            matriz={matriz}
+            criacao={criacao}
+            ancora={{ x: 'direita', y: 'acima' }}
+            renderGatilho={(abrir) => (
+              <button
+                type="button"
+                onClick={abrir}
+                data-criacao="grau"
+                className={cn(
+                  'flex min-h-11 w-full items-center justify-center gap-1.5',
+                  'font-display text-[12.5px] font-semibold',
+                  GATILHO_ACENTO,
+                )}
+              >
+                <Plus size={12} className="shrink-0" aria-hidden />
+                Cargo num grau novo
+              </button>
+            )}
+          />
+          <p className="text-center text-[10.5px] text-text-muted">
+            o grau você escolhe ao criar — 4, 6, 7…
+          </p>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/**
+ * ── ONDE CADA EIXO CRIA, NA GRAMÁTICA DA LISTA (spec A3) ───────────────────
  *
- * **Por que "Nova pessoa" aparece em TODO grupo, e não só nos vazios.** Na
- * grade o gatilho vive na CÉLULA (setor × grau) e o spec B4 o restringe à
- * célula vazia — com gente dentro seria ruído em cada uma das dezenas de
- * células. Na lista a unidade é o SETOR INTEIRO: é um gatilho por grupo, não um
- * por cruzamento, então o argumento do ruído não se transporta. E a lista é a
- * ÚNICA visão abaixo de 640px (ver `useVisaoDaHierarquia`): restringi-la aos
- * setores vazios deixaria quem está no celular sem nenhum caminho para admitir
+ *   | Eixo   | Na grade                  | Na lista                          |
+ *   |--------|---------------------------|-----------------------------------|
+ *   | Setor  | coluna fantasma à direita | ao FIM da coluna de cartões       |
+ *   | Cargo  | fim da faixa do grau      | linha do grau, no painel lateral  |
+ *   | Pessoa | dentro da célula vazia    | chip no cabeçalho de cada cartão  |
+ *   | Grau   | faixa "+ Novo grau"       | rodapé do painel lateral          |
+ *
+ * **"Nova pessoa" aparece em TODO cartão, e não só nos vazios.** Na grade o
+ * gatilho vive na CÉLULA (setor × grau) e o spec B4 o restringe à célula
+ * vazia — com gente dentro seria ruído em cada uma das dezenas de células. Na
+ * lista a unidade é o SETOR INTEIRO: é um gatilho por cartão, não um por
+ * cruzamento. E a lista é a ÚNICA visão abaixo de 640px: restringi-la aos
+ * setores vazios deixaria quem está no celular sem caminho para admitir
  * alguém num setor que já tem gente.
  *
- * **O cargo NÃO vem pré-preenchido pela lista** (`aoCriarPessoa(setorId,
- * null)`): a posição na lista determina o setor e nada mais. Chutar um cargo
- * seria inventar dado que o clique não disse — a mesma disciplina que a grade
- * segue quando um grau tem dois cargos.
- *
- * ⚠️ **Limitação herdada da Tarefa 2, e ela permanece:** o gatilho de cargo só
- * existe para grau que JÁ EXISTE, porque as faixas vêm de `montarMatriz`, que
- * as deriva dos cargos. Não há linha "Grau 4" vazia para clicar. Não é
- * regressão (a grade tem a mesma propriedade, e o mockup também), e agora tem
- * uma saída de verdade: numa empresa SEM nenhum grau o estado de primeiro uso
- * (`EstadosDaHierarquia.tsx`) oferece a escada 1/3/5/7/9 num `<select>`. O que
- * continua sem caminho por aqui é abrir um grau NOVO numa empresa que já tem
- * outros — isso segue no editor de cargo (painel de Cargo), que aceita
- * qualquer nível.
+ * ⚠️ **"Novo setor" NÃO está no canvas da Lista, e fica aqui de propósito.**
+ * O quadro desenha a criação de setor só na grade (a coluna fantasma). Mas a
+ * Lista é a única visão abaixo de 640px — segui-lo ao pé da letra tiraria do
+ * celular o único caminho para criar setor. Divergência deliberada, registrada.
  */
 export function ListaHierarquia({
   matriz,
@@ -375,6 +656,8 @@ export function ListaHierarquia({
   aoAbrirSetor,
   aoAbrirCargo,
   aoAbrirPessoa,
+  gastoPorSetorId = null,
+  mesRotulo = null,
 }: {
   matriz: MatrizDaHierarquia;
   /** As travas já resolvidas — o MESMO objeto que `GradeHierarquia` recebe. */
@@ -382,156 +665,71 @@ export function ListaHierarquia({
   aoAbrirSetor: (setorId: UUID) => void;
   aoAbrirCargo: (cargoId: UUID) => void;
   aoAbrirPessoa: (usuarioId: UUID) => void;
+  /** Gasto do período por setor — a MESMA fonte que a grade usa no cabeçalho
+   *  de coluna, nunca um segundo número. `null` enquanto está em voo. */
+  gastoPorSetorId?: ReadonlyMap<UUID | null, number> | null;
+  /** "agosto", "setembro"… — o mês ativo, para o gasto não ser um número sem
+   *  período. `null` = não mostra o sufixo. */
+  mesRotulo?: string | null;
 }) {
-  // `flatMap` com objeto novo, e não `filter`: é o que estreita `nivel` de
-  // `number | null` para `number` sem `as` — o estreitamento de propriedade se
-  // perde na fronteira da closure do `aoCriar` (achado da auto-revisão da
-  // Tarefa 2, mesma armadilha).
-  const grausQueOferecemCargo = matriz.faixas.flatMap((faixa) =>
-    faixa.nivel !== null && criacao.podeCriarCargoNoGrau(faixa.nivel)
-      ? [{ nivel: faixa.nivel, cargos: faixa.cargos }]
-      : [],
-  );
-
   return (
-    <div className="flex flex-col gap-5">
-      {/* O bloco só existe quando há pelo menos um grau que ACEITA cargo novo:
-          sem isso ele seria uma lista de faixas sem ação nenhuma — as "faixas
-          vazias" que o dono reclamou, reintroduzidas na lista. Quem não pode
-          criar cargo vê a lista exatamente como a Tarefa 1 a entregou. */}
-      {grausQueOferecemCargo.length > 0 && (
-        <section data-graus-hierarquia aria-label="Graus e cargos" className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold tracking-wide text-text-muted uppercase">Graus e cargos</h3>
-          <ul className="flex flex-col gap-1.5">
-            {grausQueOferecemCargo.map((grau) => (
-              <li key={grau.nivel} className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <span className="font-numero text-sm font-bold text-text-primary">Grau {grau.nivel}</span>
-                <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">
-                  {grau.cargos.length > 0
-                    ? grau.cargos.map((cargo) => cargo.nome).join(' · ')
-                    : 'nenhum cargo ainda'}
-                </span>
-                <CriacaoInline
-                  rotulo="cargo"
-                  aoCriar={(nome) => criacao.aoCriarCargo(grau.nivel, nome)}
-                  // ⚠️ O gatilho é o ÚLTIMO item de uma linha `flex-wrap` cujo
-                  // meio é `min-w-0 flex-1` — ou seja, ele cola na borda
-                  // DIREITA. Ancorado à esquerda (o padrão), o painel de
-                  // `w-[min(288px,92vw)]` começa perto da borda e TERMINA FORA
-                  // DA TELA num telefone de 375px. E abaixo de 640px a lista é
-                  // a ÚNICA visão (`useVisaoDaHierarquia`), então este é o caso
-                  // mais exposto que existe, não um canto. Mesmo conserto de uma
-                  // linha que a Tarefa 2 aplicou à coluna fantasma da grade.
-                  // Medido em `estados-hierarquia.spec.ts` a 375px: sem isto o
-                  // painel estoura a borda direita.
-                  ancora={{ x: 'direita' }}
-                  renderGatilho={(abrir) => (
-                    <button
-                      type="button"
-                      onClick={abrir}
-                      data-criacao="cargo"
-                      // WCAG 2.5.3 "Label in Name": o texto visível ("Novo
-                      // cargo neste grau") é subconjunto do nome acessível — a
-                      // posição vem depois, como no gatilho irmão da grade.
-                      aria-label={`Novo cargo neste grau, Grau ${grau.nivel}`}
-                      className={cn(
-                        'flex min-h-11 shrink-0 items-center gap-1 px-2.5 text-[11.5px] font-medium',
-                        GATILHO_DE_CRIACAO_NA_LISTA,
-                      )}
-                    >
-                      <Plus size={12} className="shrink-0" aria-hidden />
-                      Novo cargo neste grau
-                    </button>
-                  )}
+    <div className="flex flex-col items-start gap-4 lg:flex-row">
+      <div className="flex w-full min-w-0 flex-col gap-3">
+        <ul data-lista-hierarquia className="flex flex-col gap-3">
+          {matriz.colunas.map((coluna) => {
+            // Ordenado por grau: `matriz.faixas` já vem ascendente por nível
+            // (`montarMatriz.ts`, `niveisUsados.sort`), com "sem cargo" por
+            // último -- iterar nesta ordem e concatenar é o mesmo "ordenado
+            // por grau dentro do grupo" que o spec B5 pede.
+            const pessoasDoSetor = matriz.faixas.flatMap((faixa) =>
+              matriz.pessoasEm(coluna.setorId, faixa.nivel).map((pessoa) => ({ pessoa, nivel: faixa.nivel })),
+            );
+
+            return (
+              <li key={coluna.setorId ?? 'sem-setor'}>
+                <CartaoDeSetor
+                  coluna={coluna}
+                  pessoas={pessoasDoSetor}
+                  gasto={gastoPorSetorId === null ? null : (gastoPorSetorId.get(coluna.setorId) ?? 0)}
+                  mesRotulo={mesRotulo}
+                  criacao={criacao}
+                  aoAbrirSetor={aoAbrirSetor}
+                  aoAbrirPessoa={aoAbrirPessoa}
                 />
               </li>
-            ))}
-          </ul>
-        </section>
-      )}
+            );
+          })}
 
-      <ul data-lista-hierarquia className="flex flex-col gap-5">
-        {matriz.colunas.map((coluna) => {
-          // Ordenado por grau: `matriz.faixas` já vem ascendente por nível
-          // (`montarMatriz.ts`, `niveisUsados.sort`), com "sem cargo" por
-          // último -- iterar nesta ordem e concatenar é o mesmo "ordenado por
-          // grau dentro do grupo" que o spec B5 pede, sem reordenar nada aqui.
-          const pessoasDoSetor = matriz.faixas.flatMap((faixa) => matriz.pessoasEm(coluna.setorId, faixa.nivel));
-          const corDoAnel = corDoSetor({ id: coluna.setorId, cor: coluna.cor });
-
-          return (
-            <li key={coluna.setorId ?? 'sem-setor'} data-grupo-setor={coluna.setorId ?? 'sem-setor'}>
-              <CabecalhoDoGrupo coluna={coluna} aoAbrirSetor={aoAbrirSetor} />
-              {pessoasDoSetor.length === 0 ? (
-                <p className="px-1 pt-2 text-xs text-text-muted">Ninguém aqui ainda.</p>
-              ) : (
-                <ul className="flex flex-col gap-1.5 pt-2" aria-label={`Pessoas de ${coluna.nome}`}>
-                  {pessoasDoSetor.map((pessoa) => (
-                    <li key={pessoa.usuarioId}>
-                      <LinhaDePessoa
-                        pessoa={pessoa}
-                        nomeDoSetor={coluna.nome}
-                        corDoAnel={corDoAnel}
-                        aoAbrirPessoa={aoAbrirPessoa}
-                        aoAbrirCargo={aoAbrirCargo}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {/* "Nova pessoa" ao FIM do grupo — FORA da `<ul>` de pessoas, que
-                  é uma lista de gente e não deve conter um convite. O setor da
-                  posição vai preenchido; o cargo, não (ver o docblock acima).
-                  A trava é a mesma da grade: `podeCriarPessoa` espelha a guarda
-                  da Edge Function `criar-funcionario`. */}
-              {criacao.podeCriarPessoa && (
-                <div className="pt-1.5">
+          {/* "Novo setor" no FIM da coluna de cartões. Privilégio do DONO
+              (`setores_insert`, 0030): sem ele o `<li>` inteiro não existe,
+              nunca um botão desabilitado. */}
+          {criacao.podeCriarSetor && (
+            <li className="flex flex-col">
+              <CriacaoInline
+                rotulo="setor"
+                aoCriar={criacao.aoCriarSetor}
+                renderGatilho={(abrir) => (
                   <button
                     type="button"
-                    onClick={() => criacao.aoCriarPessoa(coluna.setorId, null)}
-                    data-criacao="pessoa"
-                    aria-label={`Nova pessoa em ${coluna.nome}`}
+                    onClick={abrir}
+                    data-criacao="setor"
                     className={cn(
-                      'flex min-h-11 w-full items-center justify-center gap-1 text-xs font-medium',
-                      GATILHO_DE_CRIACAO_NA_LISTA,
+                      'flex min-h-12 w-full items-center justify-center gap-1.5',
+                      'font-display text-[13px] font-semibold',
+                      GATILHO_ACENTO,
                     )}
                   >
                     <Plus size={12} className="shrink-0" aria-hidden />
-                    Nova pessoa
+                    Novo setor
                   </button>
-                </div>
-              )}
+                )}
+              />
             </li>
-          );
-        })}
+          )}
+        </ul>
+      </div>
 
-        {/* "Novo setor" no FIM da lista de grupos — o equivalente da coluna
-            fantasma da grade. Privilégio do DONO (`setores_insert`, 0030): sem
-            ele o `<li>` inteiro não existe, nunca um botão desabilitado. */}
-        {criacao.podeCriarSetor && (
-          <li>
-            <CriacaoInline
-              rotulo="setor"
-              aoCriar={criacao.aoCriarSetor}
-              renderGatilho={(abrir) => (
-                <button
-                  type="button"
-                  onClick={abrir}
-                  data-criacao="setor"
-                  className={cn(
-                    'flex min-h-11 items-center gap-1.5 px-3.5 text-[13px] font-semibold whitespace-nowrap',
-                    GATILHO_DE_CRIACAO_NA_LISTA,
-                  )}
-                >
-                  <Plus size={14} aria-hidden />
-                  Novo setor
-                </button>
-              )}
-            />
-          </li>
-        )}
-      </ul>
+      <PainelDeCargosPorGrau matriz={matriz} criacao={criacao} aoAbrirCargo={aoAbrirCargo} />
     </div>
   );
 }

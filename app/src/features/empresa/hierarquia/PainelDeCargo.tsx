@@ -80,6 +80,12 @@ export interface PainelDeCargoProps {
    *  quantas pessoas ficariam sem cargo ao apagar o selecionado (mesmo texto
    *  de `AbaCargos.apagar`). */
   vinculos: VinculoDoMembro[];
+  /** Os nomes de quem ATIVAMENTE ocupa este cargo, para o subtítulo do painel
+   *  ("2 pessoas usam este cargo — Carla e Gabriela", canvas
+   *  `PainelCargo.dc.html:29`). Vem pronto de `HierarquiaPage`, lido da MESMA
+   *  `matriz` que a grade e a lista desenham — nunca de uma consulta nova, que
+   *  poderia mostrar aqui gente que o recorte por quem olha esconde lá. */
+  nomesQueUsam?: string[];
   /** Chamado com o id do cargo recém-criado depois de "Duplicar" ter sucesso
    *  — permite ao chamador trocar a seleção do painel para o cargo novo
    *  (mesmo UX de `AbaCargos.duplicar`, que seleciona o cargo criado na
@@ -117,6 +123,7 @@ function ConteudoDoPainelDeCargo({
   permissoesPermitidas,
   escoposPermitidos,
   vinculos,
+  nomesQueUsam = [],
   aoCargoDuplicado,
   cargo,
 }: PainelDeCargoProps & { cargo: Cargo }) {
@@ -181,45 +188,65 @@ function ConteudoDoPainelDeCargo({
   // número contaria gente que já não usa cargo nenhum há tempo).
   const afetados = vinculos.filter((v) => v.cargo_id === cargo.id && v.ativo).length;
 
+  /**
+   * "Apagar cargo", pequeno, com a consequência ESCRITA AO LADO (canvas
+   * `PainelCargo.dc.html:139-145`) — não mais um bloco solto embaixo do
+   * editor. Vai para dentro do rodapé fixo do `EditorDeCargo` via
+   * `rodapeExtra`: o canvas desenha UM rodapé com as três ações, e a
+   * autoridade de apagar continua morando aqui (`possoMexerEm`, calculado
+   * uma vez em `HierarquiaPage`), nunca no editor.
+   */
+  const rodapeDeApagar = (
+    <>
+      {erroApagar && (
+        <p role="alert" className="text-sm text-negative">
+          {erroApagar}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => setParaApagar(true)}
+          className="px-2 text-[12.5px] font-semibold text-negative hover:text-negative"
+        >
+          <Trash2 size={13} aria-hidden />
+          Apagar cargo
+        </Button>
+        <span className="text-[10.5px] text-text-muted">
+          as pessoas ficam sem cargo; ninguém sai da empresa
+        </span>
+      </div>
+    </>
+  );
+
   return (
-    <div className="flex flex-col gap-5">
-      {/* Nome do cargo em texto plano -- o cabeçalho de `PainelHierarquia` só
-          mostra o rótulo genérico "Cargo" (spec A4: conteúdo é desta
-          Tarefa, não da moldura). Mesmo padrão de `PainelDeSetor.tsx:211`:
-          identifica QUAL cargo está aberto mesmo antes de olhar dentro do
-          `EditorDeCargo` (cujo campo "Nome do cargo" é editável, não um
-          rótulo fixo). */}
-      <p className="text-base font-semibold text-text-primary">{cargo.nome}</p>
+    <div className="flex flex-col gap-4">
+      {/* O cabeçalho do canvas (`:28-29`): o nome do cargo grande, e embaixo
+          quem o ocupa. O cabeçalho de `PainelHierarquia` só mostra o rótulo
+          genérico "Cargo" (spec A4: conteúdo é desta Tarefa, não da moldura),
+          então é aqui que se identifica QUAL cargo está aberto — e o campo
+          "Nome do cargo" do editor é editável, não um rótulo fixo. */}
+      <div className="flex flex-col gap-0.5">
+        <h3 className="font-display text-[21px] leading-[1.15] font-bold tracking-[-0.018em] text-text-primary">
+          {cargo.nome}
+        </h3>
+        <p className="text-[12px] text-text-secondary">{textoDeQuemUsa(afetados, nomesQueUsam)}</p>
+      </div>
 
       {editavel ? (
-        <>
-          <EditorDeCargo
-            key={cargo.id}
-            cargo={cargo}
-            aoSalvar={salvar}
-            salvando={atualizarCargoMutation.isPending}
-            aoDuplicar={duplicar}
-            duplicando={criarCargoMutation.isPending}
-            nivelMinimo={nivelMinimo}
-            permissoesPermitidas={permissoesPermitidas}
-            escoposPermitidos={escoposPermitidos}
-          />
-
-          {/* Apagar não existia dentro do painel -- vive junto do editor,
-              atrás do mesmo espelho de autoridade (`possoMexerEm`), mesmo
-              padrão de `AbaCargos`/`PainelDeSetor`. */}
-          <div className="border-t border-border-glass pt-4">
-            {erroApagar && (
-              <p role="alert" className="mb-2 text-sm text-negative">
-                {erroApagar}
-              </p>
-            )}
-            <Button type="button" variant="ghost" onClick={() => setParaApagar(true)}>
-              <Trash2 size={14} aria-hidden />
-              Apagar cargo
-            </Button>
-          </div>
-        </>
+        <EditorDeCargo
+          key={cargo.id}
+          cargo={cargo}
+          aoSalvar={salvar}
+          salvando={atualizarCargoMutation.isPending}
+          aoDuplicar={duplicar}
+          duplicando={criarCargoMutation.isPending}
+          nivelMinimo={nivelMinimo}
+          permissoesPermitidas={permissoesPermitidas}
+          escoposPermitidos={escoposPermitidos}
+          rodapeExtra={rodapeDeApagar}
+        />
       ) : (
         <DetalheCargoSomenteLeitura cargo={cargo} />
       )}
@@ -240,6 +267,29 @@ function ConteudoDoPainelDeCargo({
       />
     </div>
   );
+}
+
+/**
+ * "2 pessoas usam este cargo — Carla Mendes e Gabriela Lima" (canvas `:29`).
+ *
+ * A CONTAGEM vem de `vinculos` (a mesma que o diálogo de apagar usa, filtrada
+ * por `ativo`), não de `nomes.length`: os nomes chegam da `matriz`, que é
+ * RECORTADA por quem olha (`recortePorQuemOlha.ts`) — um gerente de setor vê
+ * dois dos cinco ocupantes, e dizer "2 pessoas" a ele seria mentir sobre a
+ * empresa. Com menos nomes que gente, a frase corta com "e mais N", nunca
+ * inventa.
+ */
+function textoDeQuemUsa(afetados: number, nomes: string[]): string {
+  if (afetados === 0) return 'Ninguém usa este cargo ainda.';
+  const cabecalho = afetados === 1 ? '1 pessoa usa este cargo' : `${afetados} pessoas usam este cargo`;
+  if (nomes.length === 0) return `${cabecalho}.`;
+  const listados = nomes.slice(0, 3);
+  const restantes = afetados - listados.length;
+  const juntos =
+    listados.length === 1
+      ? listados[0]
+      : `${listados.slice(0, -1).join(', ')} e ${listados[listados.length - 1]}`;
+  return restantes > 0 ? `${cabecalho} — ${juntos} e mais ${restantes}.` : `${cabecalho} — ${juntos}.`;
 }
 
 /** O que alguém sem autoridade sobre ESTE cargo vê ao abri-lo -- mesma
