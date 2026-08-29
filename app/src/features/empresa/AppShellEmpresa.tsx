@@ -673,7 +673,32 @@ export function AppShellEmpresa() {
           <span className="sr-only">Abrir navegação</span>
         </button>
       )}
-      <main className="min-w-0 flex-1 bg-canvas">
+      {/* ── `flex flex-col`: a topbar deixa de contar na altura da PÁGINA ─────
+          Achado medido em 29/08 (1280×800): a `TopbarEmpresa` é renderizada
+          DENTRO deste `<main>`, acima do `<Outlet />` — o conteúdo da rota
+          começa a 117px do topo da janela. Enquanto o `<main>` era um bloco,
+          uma tela que quisesse dizer "ocupo exatamente o que sobra" só tinha
+          `h-svh` ou `calc(100svh - 117px)`: o primeiro fazia o DOCUMENTO medir
+          917px numa janela de 800 (barra de rolagem vestigial ao lado das
+          rolagens internas), e o segundo é número mágico — 117 é
+          `pt-8` (32) + a topbar (~61, dirigida por CONTEÚDO) + `mb-6` (24), e
+          o termo do meio muda se o nome da empresa quebrar linha.
+
+          Com o `<main>` virando coluna flex, os filhos dele (a faixa da topbar
+          e a página) viram itens: a página pede `lg:flex-1 lg:min-h-0` e recebe
+          EXATAMENTE o que sobra, sem número nenhum. Hoje só a Hierarquia pede
+          (`HierarquiaPage`, visão Lista).
+
+          ⚠️ **Por que isto NÃO muda as outras telas.** Item flex com
+          `flex-basis: auto` e `min-height: auto` (o padrão) tem a mesma altura
+          que teria em fluxo de bloco, e o `align-items: stretch` do eixo
+          cruzado dá a mesma largura que `display: block` já dava. A única
+          diferença real de caixa é o COLAPSO DE MARGEM: o `mb-6` da
+          `TopbarEmpresa` escapava do wrapper como margem dele, e agora fica
+          contido dentro (item flex estabelece contexto de formatação próprio).
+          A distância entre a topbar e o conteúdo continua 24px nos dois casos
+          — medido: o topo do `[data-hierarquia]` segue em 117px. */}
+      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
         {/* Suspense próprio — mesmo padrão de `AppLayout` (app pessoal): as
             telas desta seção passaram a ter página `lazy()` de verdade
             (`PessoasPage`, achado da revisão da T7 — Importante 3, o pacote
