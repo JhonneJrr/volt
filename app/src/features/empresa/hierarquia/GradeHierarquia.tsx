@@ -419,21 +419,13 @@ export function GradeHierarquia({
           </tr>
         </thead>
         <tbody>
-          {matriz.faixas.map((faixa, indiceDaFaixa) => {
+          {matriz.faixas.map((faixa) => {
             const escala = escalaDaFaixa(faixa);
             const rotuloFaixa = faixa.nivel === null ? 'Sem cargo definido' : `Grau ${faixa.nivel}`;
             // `const` local, e não `faixa.nivel` direto: é o que deixa o
             // TypeScript estreitar `number | null` para `number` DENTRO do
-            // callback de `aoCriar`.
+            // callback do gatilho.
             const nivelDaFaixa = faixa.nivel;
-            // Mesmo problema do gatilho de setor, no eixo VERTICAL: o wrapper
-            // `overflow-x-auto` da tabela também clipa embaixo, e a altura do
-            // container é a da própria tabela — um painel aberto para baixo nas
-            // faixas do FIM não tem tabela abaixo dele para ocupar. A régua é o
-            // espaço que sobra: o painel mede ~155px e uma faixa ~70px, então
-            // com menos de TRÊS faixas abaixo ele não cabe para baixo.
-            const faixasAbaixo = matriz.faixas.length - 1 - indiceDaFaixa;
-            const abrirParaCima = faixasAbaixo < 3;
             return (
               <tr key={faixa.nivel ?? 'sem-cargo'}>
                 {/* `aria-label` no `<th>` dá o nome acessível conciso do
@@ -470,10 +462,9 @@ export function GradeHierarquia({
                     >
                       {faixa.nivel ?? '—'}
                     </span>
-                    {/* `<div>`, não `<span>`: o gatilho de cargo é um
-                        `CriacaoInline`, cuja raiz é um `<div class="relative
-                        inline-block">` — `<div>` dentro de `<span>` é
-                        aninhamento inválido. */}
+                    {/* `<div>`, não `<span>`: os chips de cargo e o gatilho
+                        "+ Cargo" formam uma linha que quebra, e `<div>` dentro
+                        de `<span>` seria aninhamento inválido. */}
                     <div className="flex min-w-0 flex-wrap items-center gap-x-1">
                       {faixa.cargos.map((cargo) => (
                         <button
@@ -511,33 +502,31 @@ export function GradeHierarquia({
                           faixa 2 não pode oferecer o gatilho — nem a faixa
                           "Sem cargo definido", que não é grau nenhum. */}
                       {nivelDaFaixa !== null && criacao.podeCriarCargoNoGrau(nivelDaFaixa) && (
-                        <CriacaoInline
-                          rotulo="cargo"
-                          aoCriar={(nome) => criacao.aoCriarCargo(nivelDaFaixa, nome)}
-                          ancora={abrirParaCima ? { y: 'acima' } : undefined}
-                          renderGatilho={(abrir) => (
-                            <button
-                              type="button"
-                              onClick={abrir}
-                              data-criacao="cargo"
-                              // WCAG 2.5.3: o texto visível ("Cargo") é
-                              // PREFIXO do nome acessível.
-                              aria-label={`Cargo novo neste grau, ${rotuloFaixa}`}
-                              className={ALVO_DO_CHIP}
-                            >
-                              <span
-                                className={cn(
-                                  'inline-flex h-7 items-center gap-1.5 px-2.5',
-                                  'text-[11.5px] font-semibold',
-                                  GATILHO_DISCRETO,
-                                )}
-                              >
-                                <Plus size={10} className="shrink-0" aria-hidden />
-                                Cargo
-                              </span>
-                            </button>
-                          )}
-                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            criacao.aoCriarCargo({
+                              nivel: nivelDaFaixa,
+                              de: `da faixa do grau ${nivelDaFaixa}`,
+                            })
+                          }
+                          data-criacao="cargo"
+                          // WCAG 2.5.3: o texto visível ("Cargo") é
+                          // PREFIXO do nome acessível.
+                          aria-label={`Cargo novo neste grau, ${rotuloFaixa}`}
+                          className={ALVO_DO_CHIP}
+                        >
+                          <span
+                            className={cn(
+                              'inline-flex h-7 items-center gap-1.5 px-2.5',
+                              'text-[11.5px] font-semibold',
+                              GATILHO_DISCRETO,
+                            )}
+                          >
+                            <Plus size={10} className="shrink-0" aria-hidden />
+                            Cargo
+                          </span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -656,9 +645,6 @@ function FaixaDeGrauNovo({
     <GatilhoDeGrauNovo
       matriz={matriz}
       criacao={criacao}
-      // A faixa é a ÚLTIMA linha da tabela: não há nada abaixo dela para o
-      // painel ocupar, e o wrapper `overflow-x-auto` clipa nos dois eixos.
-      ancora={{ y: 'acima' }}
       renderGatilho={(abrir) => (
         <button
           type="button"

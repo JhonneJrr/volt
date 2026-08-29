@@ -36,7 +36,9 @@ import {
   autoridadeDeCriacao,
   podeCriarCargoNoGrau,
   type CriacaoNaHierarquia,
+  type OrigemDoCargoNovo,
 } from '../hierarquia/autoridadeDeCriacao';
+import { DialogoCriarCargo } from '../hierarquia/DialogoCriarCargo';
 import { FaixaDePrimeiroUso, hierarquiaEmPrimeiroUso } from '../hierarquia/EstadosDaHierarquia';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import { ListaHierarquia, useVisaoDaHierarquia } from '../hierarquia/ListaHierarquia';
@@ -246,6 +248,12 @@ export function HierarquiaPage() {
     setorId: UUID | null;
     cargoId: UUID | null;
   } | null>(null);
+  // A posição de onde o diálogo de CARGO foi aberto — `null` = fechado, mesmo
+  // formato de `criarPessoaEm` acima. O redesign B trocou o popover de nome
+  // por um diálogo de uma etapa; o estado subiu para cá porque é aqui que as
+  // travas de outorga (`escoposPermitidos`/`permissoesPermitidas`) já estão
+  // calculadas uma vez só.
+  const [criarCargoEm, setCriarCargoEm] = useState<OrigemDoCargoNovo | null>(null);
 
   /**
    * O cargo da POSIÇÃO só vale se `DialogoCriarFuncionario` fosse mesmo
@@ -269,16 +277,11 @@ export function HierarquiaPage() {
     podeCriarCargoNoGrau: (nivel) => espacoId !== null && podeCriarCargoNoGrau(autoridade, nivel),
     podeCriarPessoa: espacoId !== null && autoridade.pessoa,
     aoCriarSetor: (nome) => criarSetorNaGrade.mutateAsync({ nome }).then(() => {}),
-    // O `nivel` vem da FAIXA, sempre — é o ponto do A3. `permissoes: []` só
-    // para o delegado, pela mesma razão registrada em `ListaCargos.aoCriar`: o
-    // default do banco traz três verbos, e a contenção `permissoes <@` da 0045
-    // recusaria a criação de um gerente que não tenha algum deles. O `escopo`
-    // nunca vai no corpo — o default (`proprios`) é o mais estreito que
-    // existe, então nunca é mais largo que o de quem cria (0047).
-    aoCriarCargo: (nivel, nome) =>
-      criarCargoNaGrade
-        .mutateAsync(souDono ? { nome, nivel } : { nome, nivel, permissoes: [] })
-        .then(() => {}),
+    // ABRE o diálogo de uma etapa com o grau da POSIÇÃO já preenchido — quem
+    // grava é `DialogoCriarCargo`, abaixo. Antes do redesign B esta linha
+    // criava o cargo direto, com só o nome, e ele nascia com os defaults do
+    // banco; ver o docblock de `aoCriarCargo` em `autoridadeDeCriacao.ts`.
+    aoCriarCargo: (origem) => setCriarCargoEm(origem),
     aoCriarPessoa: (setorId, cargoId) =>
       setCriarPessoaEm({ setorId, cargoId: cargoOfertavel(cargoId) }),
   };
@@ -559,6 +562,25 @@ export function HierarquiaPage() {
           cargoInicialId={criarPessoaEm?.cargoId ?? null}
         />
       )}
+
+      {/* Criar cargo em UMA ETAPA (redesign B, canvas `CriarCargo.dc.html`) —
+          o diálogo que substituiu o popover de só-o-nome nos QUATRO gatilhos
+          de cargo (faixa da grade, linha da lista, "novo grau" e a faixa de
+          primeiro uso). Vive aqui, e não dentro de cada visão, pelo mesmo
+          motivo do diálogo de funcionário logo acima: os quatro abrem o MESMO
+          diálogo, e as travas de outorga já estão calculadas nesta página.
+
+          ⚠️ `escopo` e `permissoes` vão EXPLÍCITOS no corpo — é o que faz o
+          cargo nascer com o que a pessoa escolheu em vez do default do banco
+          (0030:80-87). Omiti-los era o que deixava o default valer. */}
+      <DialogoCriarCargo
+        origem={criarCargoEm}
+        criacao={criacaoNaHierarquia}
+        escoposPermitidos={escoposPermitidos}
+        permissoesPermitidas={permissoesPermitidas}
+        aoFechar={() => setCriarCargoEm(null)}
+        aoCriar={(cargo) => criarCargoNaGrade.mutateAsync(cargo).then(() => {})}
+      />
     </div>
   );
 }

@@ -36,18 +36,20 @@
  *
  * - **Cargo** não tem outro caminho neste estado. O gatilho de cargo da lista
  *   vive no bloco "Graus e cargos", que itera as faixas de `montarMatriz` — e
- *   sem cargo nenhum não há faixa nenhuma. Sem este formulário, criar o
- *   primeiro cargo seria impossível pela Hierarquia. Ele fica aqui, com um
- *   `<select>` de grau, que é a única peça deste arquivo que não deriva a
- *   posição da tela.
+ *   sem cargo nenhum não há faixa nenhuma. Sem este gatilho, criar o primeiro
+ *   cargo seria impossível pela Hierarquia.
  * - **Setor e pessoa** têm caminho: são os gatilhos que a lista logo abaixo já
  *   desenha ("Novo setor" no fim dos grupos, "Nova pessoa" em cada grupo).
  *   Repeti-los aqui seria a mesma ação duas vezes na mesma tela.
  *
- * E os campos ficam DIRETO na faixa, sem o popover do `CriacaoInline`: numa
- * grade de 2-3 faixas o painel (~155px + margens) é mais alto que a tabela
- * inteira e não cabe de lado nenhum (medido na Tarefa 2). O portal em
- * `CriacaoInline` foi oferecido ao dono e RECUSADO nesta fase.
+ * ── O formulário virou GATILHO (redesign B, 29/08) ─────────────────────────
+ * Até aqui a faixa hospedava um formulário inline (nome + `<select>` de grau),
+ * e o cargo nascia com os defaults do banco. Agora ela abre o MESMO
+ * `DialogoCriarCargo` da grade e da lista, com o grau sugerido pré-preenchido
+ * — uma etapa, um formulário só na aba inteira, e o cargo nasce configurado.
+ * O popover do `CriacaoInline` continua fora daqui pela razão medida na
+ * Tarefa 2 (numa grade de 2-3 faixas ele não cabe de lado nenhum); o diálogo
+ * é modal e centralizado, então não tem esse problema.
  *
  * ── As travas são as MESMAS da grade e da lista ─────────────────────────────
  * Nada de autoridade é decidido aqui: tudo vem de `CriacaoNaHierarquia`
@@ -59,10 +61,8 @@
  * ── O mockup NÃO cobre este estado ──────────────────────────────────────────
  * `matriz-v2.html` desenha só a matriz povoada — não há primeiro uso, erro nem
  * carregamento nele. A linguagem visual daqui é derivada do que está ao redor:
- * `GlassCard` (a superfície que `AbaCargos`/`AbaSetores` já usam), `Input`/
- * `Button` do design system e `CLASSE_SELECT_VIDRO` (o mesmo `<select>` nativo
- * de `AddMetaDialog`/`DialogoCriarFuncionario`). Nenhum vocabulário visual novo
- * foi inventado.
+ * `GlassCard` (a superfície que `AbaCargos`/`AbaSetores` já usam) e o `Button`
+ * do design system. Nenhum vocabulário visual novo foi inventado.
  *
  * ── Prazo de validade, registrado de propósito ──────────────────────────────
  * O dono decidiu que toda empresa vai passar a nascer com um cargo "Admin"
@@ -71,12 +71,9 @@
  * inalcançável e some com evidência. Até lá ele protege as empresas que já
  * existem hoje com zero cargos.
  */
-import { useId, useState } from 'react';
-import { Button, GlassCard, Input, cn } from '../../../components/ui';
-import { CLASSE_SELECT_VIDRO } from '../../../components/ui/utils';
-import { mensagemDoBanco } from '../../../lib/onboarding';
+import { Button, GlassCard, cn } from '../../../components/ui';
 import { EstadoVazio } from '../components/EstadosDaTela';
-import type { CriacaoNaHierarquia } from './autoridadeDeCriacao';
+import type { CriacaoNaHierarquia, OrigemDoCargoNovo } from './autoridadeDeCriacao';
 import { corDoSetor } from './corDoSetor';
 import type { MatrizDaHierarquia } from './montarMatriz';
 
@@ -125,91 +122,44 @@ export function hierarquiaEmPrimeiroUso(matriz: MatrizDaHierarquia): boolean {
   return hierarquiaSemGraus(matriz);
 }
 
-function FormularioDeCargo({
-  graus,
-  aoCriar,
+/**
+ * O gatilho do PRIMEIRO cargo. Era um formulário inline (nome + `<select>` de
+ * grau + "Criar cargo") que criava o cargo com os DEFAULTS DO BANCO; virou um
+ * gatilho para o MESMO `DialogoCriarCargo` que a grade e a lista abrem —
+ * redesign B, "criar cargo em uma etapa".
+ *
+ * ⚠️ **O `<select>` de grau não se perdeu, mudou de casa.** O diálogo abre com
+ * o stepper no grau sugerido aqui (o mais forte da escada que quem olha
+ * alcança) e deixa trocar, inclusive para um grau fora da escada — o que este
+ * `<select>` de cinco degraus não permitia. E o cargo nasce com escopo e
+ * permissões escolhidos, que era o defeito de fluxo que o dono apontou.
+ */
+function GatilhoDePrimeiroCargo({
+  grau,
+  aoAbrir,
 }: {
-  graus: number[];
-  aoCriar: (nivel: number, nome: string) => Promise<void>;
+  /** O grau que vai pré-preenchido — o mais forte da escada ao alcance. */
+  grau: number;
+  aoAbrir: (origem: OrigemDoCargoNovo) => void;
 }) {
-  const [nome, setNome] = useState('');
-  // `?? ESCADA_DE_GRAUS[0]` só existe para o TypeScript: o componente só é
-  // montado com `graus.length > 0` (ver `ofereceCargo` no chamador).
-  const [nivel, setNivel] = useState<number>(graus[0] ?? ESCADA_DE_GRAUS[0]);
-  const [erro, setErro] = useState<string | null>(null);
-  const [criando, setCriando] = useState(false);
-  const idNome = useId();
-  const idGrau = useId();
-
-  async function salvar() {
-    if (criando) return; // trava de voo — mesmo padrão de `CriacaoInline`.
-    const limpo = nome.trim();
-    if (limpo === '') {
-      setErro('Informe o nome do cargo.');
-      return;
-    }
-    setCriando(true);
-    try {
-      await aoCriar(nivel, limpo);
-      setNome('');
-      setErro(null);
-    } catch (e) {
-      setErro(mensagemDoBanco(e));
-    } finally {
-      setCriando(false);
-    }
-  }
-
   return (
-    <form
-      className="flex flex-wrap items-start gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void salvar();
-      }}
-    >
-      <div className="min-w-[12rem] flex-1">
-        <Input
-          id={idNome}
-          label="Nome do cargo"
-          value={nome}
-          autoComplete="off"
-          disabled={criando}
-          placeholder="Diretora"
-          onChange={(e) => {
-            setNome(e.target.value);
-            if (erro) setErro(null);
-          }}
-          error={erro ?? undefined}
-        />
-      </div>
-      <div className="flex min-w-[11rem] flex-col gap-1.5">
-        <label htmlFor={idGrau} className="text-sm font-medium text-text-secondary">
-          Grau
-        </label>
-        <select
-          id={idGrau}
-          className={CLASSE_SELECT_VIDRO}
-          value={String(nivel)}
-          disabled={criando}
-          onChange={(e) => setNivel(Number(e.target.value))}
-        >
-          {graus.map((g) => (
-            <option key={g} value={g}>
-              {rotuloDoGrau(g)}
-            </option>
-          ))}
-        </select>
-      </div>
+    <div className="flex flex-col items-start gap-1.5">
       {/* `data-criacao` pela MESMA convenção dos gatilhos da grade e da lista —
           é um ponto de criação como os outros. Não há colisão com as varreduras
           `[data-hierarquia] [data-criacao]`: a da grade só roda em modo grade
           (onde esta faixa não existe, porque grade e faixa são exclusivas), e a
           da lista ancora numa contagem que inclui esta. */}
-      <Button type="submit" className="self-end" disabled={criando} data-criacao="cargo">
-        {criando ? 'Criando…' : 'Criar cargo'}
+      <Button
+        type="button"
+        data-criacao="cargo"
+        onClick={() => aoAbrir({ nivel: grau, de: 'do primeiro cargo da empresa' })}
+      >
+        Criar o primeiro cargo
       </Button>
-    </form>
+      <p data-apoio-gatilho className="text-[11px] text-text-secondary">
+        Abre com o {rotuloDoGrau(grau).toLowerCase()} — nome, grau e permissões numa etapa só.
+      </p>
+    </div>
   );
 }
 
@@ -252,8 +202,8 @@ export function FaixaDePrimeiroUso({
           dos gatilhos da grade e da lista ("se o servidor vai negar, não
           aparece"). Sobra a frase honesta, no idioma de estado vazio que o A2
           extraiu, sem inventar um quarto. */}
-      {ofereceCargo ? (
-        <FormularioDeCargo graus={[...grausOfertados]} aoCriar={criacao.aoCriarCargo} />
+      {ofereceCargo && grausOfertados[0] !== undefined ? (
+        <GatilhoDePrimeiroCargo grau={grausOfertados[0]} aoAbrir={criacao.aoCriarCargo} />
       ) : (
         <EstadoVazio>
           Peça a quem é dono da empresa para criar o primeiro cargo.

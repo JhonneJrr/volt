@@ -314,19 +314,24 @@ test('o painel de "Novo setor" nao estoura o container nem faz a grade saltar', 
 });
 
 /**
- * O MESMO defeito no eixo vertical: o painel aberto para baixo a partir de uma
- * faixa do FIM não tem tabela abaixo dele para ocupar, estoura a borda de baixo
- * do container e faz a grade rolar quando o `focus()` o traz para a vista.
- * MEDIDO antes do conserto: 73px de estouro com uma faixa abaixo.
+ * ⚠️ **Este teste mudou de gramática no redesign B (criar cargo em UMA etapa).**
  *
- * A fixture aqui tem CINCO graus de propósito — é o formato real da Torres (17
- * setores, vários graus), e é onde a régua de "abre para cima quando sobram
- * menos de três faixas abaixo" tem espaço para funcionar. O limite dela numa
- * grade curta está medido e reportado; ver o comentário em `GradeHierarquia`.
+ * O que ele protegia: o popover de "Novo cargo" era ancorado NA FAIXA, dentro
+ * do wrapper `overflow-x-auto` da tabela (que clipa nos dois eixos). Aberto a
+ * partir de uma faixa do FIM ele estourava a borda de baixo (73px medidos) e a
+ * grade SALTAVA quando o `focus()` do campo o trazia para a vista.
  *
- * As duas pontas são testadas na mesma passada: a faixa mais BAIXA (que abre
- * para cima) e uma do TOPO (que continua abrindo para baixo) — senão "abre
- * sempre para cima" passaria igual e quebraria o topo.
+ * O que ele protege agora: criar cargo virou um DIÁLOGO MODAL centralizado na
+ * viewport (`DialogoCriarCargo`), então "estourar o container da tabela" deixou
+ * de existir como categoria de defeito. Sobrou a metade que continua sendo
+ * verdade e continua sendo possível regredir: **abrir o diálogo não pode fazer
+ * a grade rolar**, e o diálogo tem de caber na TELA. Se alguém voltar a ancorar
+ * o formulário de cargo dentro da tabela, as duas asserções reprovam.
+ *
+ * A fixture com CINCO graus fica: é o formato real da Torres (17 setores,
+ * vários graus), e as duas pontas (a faixa mais baixa e a do topo) continuam
+ * sendo testadas na mesma passada — um diálogo que só se comportasse numa
+ * delas passaria com uma só.
  */
 const CARGOS_CINCO_GRAUS = [
   { id: 'cg-g1', nome: 'Grau Um', escopo: 'tudo', permissoes: ['lancar'], nivel: 1 },
@@ -337,10 +342,10 @@ const CARGOS_CINCO_GRAUS = [
 ];
 
 for (const caso of [
-  { grau: 'Grau 9', onde: 'a faixa mais baixa -- abre para cima' },
-  { grau: 'Grau 1', onde: 'a faixa do topo -- continua abrindo para baixo' },
+  { grau: 'Grau 9', onde: 'a faixa mais baixa' },
+  { grau: 'Grau 1', onde: 'a faixa do topo' },
 ] as const) {
-  test(`o painel de "Novo cargo" em ${caso.onde} nao estoura o container nem faz a grade saltar`, async ({
+  test(`o dialogo de criar cargo aberto por ${caso.onde} cabe na tela e nao faz a grade saltar`, async ({
     page,
   }) => {
     await interceptarRest(page, 'cargos', CARGOS_CINCO_GRAUS);
@@ -354,16 +359,34 @@ for (const caso of [
     });
 
     await page.getByRole('button', { name: `Cargo novo neste grau, ${caso.grau}` }).click();
-    await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Criar cargo' })).toBeVisible();
 
-    const estouro = await estouroDoPainel(page, 'Novo cargo');
+    const medida = await page.evaluate(() => {
+      const painel = document.querySelector('[role="dialog"][aria-modal="true"]');
+      const w = document.querySelector('[data-hierarquia] .overflow-x-auto');
+      if (painel === null) throw new Error('o diálogo não está no DOM');
+      const p = painel.getBoundingClientRect();
+      return {
+        foraDaTela: {
+          esquerda: Math.max(0, Math.round(-p.left)),
+          direita: Math.max(0, Math.round(p.right - window.innerWidth)),
+          acima: Math.max(0, Math.round(-p.top)),
+          abaixo: Math.max(0, Math.round(p.bottom - window.innerHeight)),
+        },
+        scrollLeft: Math.round(w?.scrollLeft ?? -1),
+        scrollTop: Math.round(w?.scrollTop ?? -1),
+      };
+    });
+
+    expect(medida.foraDaTela, 'o diálogo saiu da viewport (px por borda)').toEqual({
+      esquerda: 0,
+      direita: 0,
+      acima: 0,
+      abaixo: 0,
+    });
     expect(
-      { esquerda: estouro.esquerda, direita: estouro.direita, acima: estouro.acima, abaixo: estouro.abaixo },
-      'o painel estourou a borda do container de rolagem (px por borda)',
-    ).toEqual({ esquerda: 0, direita: 0, acima: 0, abaixo: 0 });
-    expect(
-      { scrollLeft: estouro.scrollLeft, scrollTop: estouro.scrollTop },
-      'abrir o painel fez o container rolar -- é o "salto" que o conserto tira',
+      { scrollLeft: medida.scrollLeft, scrollTop: medida.scrollTop },
+      'abrir o diálogo fez a grade rolar -- o "salto" que o modal existe para não ter',
     ).toEqual(antes);
   });
 }
@@ -396,6 +419,13 @@ test('a coluna fantasma cria setor de verdade', async ({ page }) => {
  * criações no mesmo teste de propósito -- provar `nivel: 3` sozinho passaria
  * igual com um `nivel` constante em qualquer lugar do código; o que prova que
  * ele vem da POSIÇÃO é a faixa 1 mandar 1 e a faixa 3 mandar 3.
+ *
+ * ⚠️ **A última asserção INVERTEU no redesign B**, e é a inversão que o dono
+ * pediu. Antes: `escopo`/`permissoes` NÃO iam no corpo, porque omiti-los é o
+ * que deixa o default do banco valer (0030:80-87) -- e por isso o cargo nascia
+ * genérico e exigia reabrir o Painel de Cargo para configurar ("o fluxo é
+ * estranho"). Agora o diálogo pergunta os dois na mesma etapa, então eles vão
+ * EXPLÍCITOS: o cargo nasce com o que a pessoa escolheu.
  */
 test('criar cargo na faixa nasce com o grau daquela faixa, nao um grau fixo', async ({ page }) => {
   const criados = await capturarInsercoes(
@@ -408,21 +438,20 @@ test('criar cargo na faixa nasce com o grau daquela faixa, nao um grau fixo', as
 
   await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 3' }).click();
   await page.getByLabel('Nome do cargo').fill('Coordenador');
-  await page.getByRole('button', { name: 'Salvar cargo' }).click();
-  await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Criar cargo no grau 3' }).click();
+  await expect(page.getByRole('dialog', { name: 'Criar cargo' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 1' }).click();
   await page.getByLabel('Nome do cargo').fill('Presidente');
-  await page.getByRole('button', { name: 'Salvar cargo' }).click();
-  await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Criar cargo no grau 1' }).click();
+  await expect(page.getByRole('dialog', { name: 'Criar cargo' })).toHaveCount(0);
 
   expect(criados).toHaveLength(2);
   expect(criados[0]).toMatchObject({ espaco_id: EMPRESA_ID, nome: 'Coordenador', nivel: 3 });
   expect(criados[1]).toMatchObject({ espaco_id: EMPRESA_ID, nome: 'Presidente', nivel: 1 });
-  // O DONO deixa os defaults do banco valerem -- `escopo`/`permissoes` não vão
-  // no corpo (mesma regra de `ListaCargos.aoCriar`, migration 0030:80-87).
-  expect(criados[0]).not.toHaveProperty('permissoes');
-  expect(criados[0]).not.toHaveProperty('escopo');
+  // Uma etapa só: o cargo nasce configurado, então os dois campos VÃO no corpo.
+  expect(criados[0]).toHaveProperty('escopo');
+  expect(criados[0]).toHaveProperty('permissoes');
 });
 
 test('a faixa "Sem cargo definido" nao oferece criar cargo -- ela nao e um grau', async ({ page }) => {

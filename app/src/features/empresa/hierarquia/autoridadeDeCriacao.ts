@@ -74,6 +74,27 @@ export function podeCriarCargoNoGrau(autoridade: AutoridadeDeCriacao, nivel: num
 }
 
 /**
+ * De onde o clique de "criar cargo" partiu. O `nivel` PRÉ-PREENCHE o diálogo
+ * (é o ponto do spec A3: criar é onde você clica, e a posição já é o dado); o
+ * `de` é a frase que a pill do diálogo mostra, para quem abriu saber de qual
+ * faixa veio antes de mexer no grau.
+ *
+ * ⚠️ **`nivel` é o valor INICIAL, não o valor final.** Desde o redesign B o
+ * grau é EDITÁVEL dentro do diálogo — é assim que se cria cargo num grau que
+ * ainda não existe (a queixa do dono: "só tem 2 graus, não tem onde criar
+ * mais"). Logo, a trava do grau tem de ser reavaliada contra o valor
+ * ESCOLHIDO; conferi-la só aqui, na origem, deixaria um delegado do grau 3
+ * abrir pela faixa 7 e criar no grau 1. Quem faz essa reavaliação é
+ * `DialogoCriarCargo`, chamando `podeCriarCargoNoGrau` de novo.
+ */
+export interface OrigemDoCargoNovo {
+  /** O grau da posição clicada — valor INICIAL do stepper. */
+  nivel: number;
+  /** "da faixa do grau 3", "da linha do grau 3", "de um grau novo"… */
+  de: string;
+}
+
+/**
  * O contrato que a Grade (Tarefa 2) e a Lista (Tarefa 3) recebem da página:
  * as travas já resolvidas + o que fazer quando o gatilho é acionado. As duas
  * visões desenham o MESMO objeto — é o que garante que "quem pode criar o
@@ -85,8 +106,19 @@ export interface CriacaoNaHierarquia {
   podeCriarCargoNoGrau: (nivel: number | null) => boolean;
   podeCriarPessoa: boolean;
   aoCriarSetor: (nome: string) => Promise<void>;
-  /** O grau vem da POSIÇÃO do gatilho (spec A3), nunca de um formulário. */
-  aoCriarCargo: (nivel: number, nome: string) => Promise<void>;
+  /**
+   * ABRE o diálogo de criar cargo com o contexto da POSIÇÃO já preenchido —
+   * mesmo formato de `aoCriarPessoa` abaixo, e pela mesma razão: quem grava é
+   * a página, que é onde as travas de outorga (`escoposPermitidos`,
+   * `permissoesPermitidas`) já estão calculadas uma vez só.
+   *
+   * Até o redesign B isto CRIAVA o cargo direto, com só o nome de um popover
+   * minúsculo — e o cargo nascia com os defaults do banco, exigindo reabrir o
+   * Painel de Cargo para configurar. Duas visitas para uma intenção; o dono
+   * chamou o fluxo de "estranho". Agora é UMA etapa: nome, grau, escopo e
+   * permissões no mesmo diálogo, e o cargo nasce configurado.
+   */
+  aoCriarCargo: (origem: OrigemDoCargoNovo) => void;
   /**
    * Abre o diálogo de conta de funcionário com o contexto da POSIÇÃO já
    * preenchido. `cargoId` é `null` quando a posição não determina um cargo

@@ -254,20 +254,22 @@ test('criar cargo na lista nasce com o grau daquela linha, nao um grau fixo', as
 
   await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 7' }).click();
   await page.getByLabel('Nome do cargo').fill('Assistente');
-  await page.getByRole('button', { name: 'Salvar cargo' }).click();
-  await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Criar cargo no grau 7' }).click();
+  await expect(page.getByRole('dialog', { name: 'Criar cargo' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 1' }).click();
   await page.getByLabel('Nome do cargo').fill('Presidente');
-  await page.getByRole('button', { name: 'Salvar cargo' }).click();
-  await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Criar cargo no grau 1' }).click();
+  await expect(page.getByRole('dialog', { name: 'Criar cargo' })).toHaveCount(0);
 
   expect(criados).toHaveLength(2);
   expect(criados[0]).toMatchObject({ espaco_id: EMPRESA_ID, nome: 'Assistente', nivel: 7 });
   expect(criados[1]).toMatchObject({ espaco_id: EMPRESA_ID, nome: 'Presidente', nivel: 1 });
-  // O DONO deixa os defaults do banco valerem (0030) -- mesma regra da grade.
-  expect(criados[0]).not.toHaveProperty('permissoes');
-  expect(criados[0]).not.toHaveProperty('escopo');
+  // ⚠️ INVERTIDO no redesign B, igual ao teste irmão da grade: agora o diálogo
+  // pergunta escopo e permissões na MESMA etapa, então os dois vão explícitos e
+  // o cargo nasce configurado em vez de cair no default do banco.
+  expect(criados[0]).toHaveProperty('escopo');
+  expect(criados[0]).toHaveProperty('permissoes');
 });
 
 /**
@@ -482,13 +484,20 @@ test('B7.1: empresa POVOADA e sem cargo nenhum mostra todo mundo, nao uma frase 
 });
 
 /**
- * A decisão do dono: no primeiro uso o campo de cargo fica DIRETO na faixa,
- * sem popover ancorado em célula — numa grade curta o painel do `CriacaoInline`
- * não cabe de lado nenhum. E é o ÚNICO caminho para criar cargo neste estado:
- * o gatilho de cargo da lista vive no bloco "Graus e cargos", que itera as
- * faixas de `montarMatriz` — sem cargo nenhum não há faixa nenhuma.
+ * A faixa é o ÚNICO caminho para criar cargo neste estado: o gatilho de cargo
+ * da lista vive no bloco "Graus e cargos", que itera as faixas de
+ * `montarMatriz` — sem cargo nenhum não há faixa nenhuma.
+ *
+ * ⚠️ **Mudou de forma no redesign B.** Antes o par nome+`<select>` de grau
+ * ficava DIRETO na faixa (o popover do `CriacaoInline` não cabia numa grade
+ * curta) e o cargo nascia com os defaults do banco. Agora a faixa abre o MESMO
+ * `DialogoCriarCargo` da grade e da lista — modal e centralizado, então o
+ * problema de caber não existe — e o cargo nasce configurado. O que o teste
+ * protege é o mesmo: **existe caminho para o primeiro cargo neste estado, o
+ * grau escolhido chega ao servidor, e não há um segundo formulário de cargo na
+ * tela.**
  */
-test('B7.1: a faixa cria o primeiro cargo com o grau escolhido, sem abrir popover', async ({ page }) => {
+test('B7.1: a faixa cria o primeiro cargo com o grau escolhido', async ({ page }) => {
   await empresaRecemCriada(page);
   const criados = await capturarInsercoes(page, 'cargos', [], {
     id: 'cargo-primeiro-eh',
@@ -500,12 +509,18 @@ test('B7.1: a faixa cria o primeiro cargo com o grau escolhido, sem abrir popove
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Grade', exact: true }).click();
 
-  // Sem clicar em gatilho nenhum: o campo já está na tela.
+  // Nada aberto de saída, e o painel "Cargos por grau" (o outro caminho para
+  // cargo) não existe neste estado -- é o que garante que a faixa é o único.
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('[data-graus-hierarquia]')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Criar o primeiro cargo' }).click();
+  await expect(page.getByRole('dialog', { name: 'Criar cargo' })).toBeVisible();
   await page.getByLabel('Nome do cargo').fill('Diretora');
-  await page.getByLabel('Grau').selectOption('3');
-  await page.getByRole('button', { name: 'Criar cargo' }).click();
+  // O grau vem pré-preenchido no mais forte ao alcance (1, para o dono); o
+  // teste TROCA para 3, que é o ponto: o campo é editável.
+  await page.getByLabel('Grau', { exact: true }).fill('3');
+  await page.getByRole('button', { name: 'Criar cargo no grau 3' }).click();
 
   await expect.poll(() => criados.length).toBe(1);
   expect(criados[0]).toMatchObject({ espaco_id: EMPRESA_ID, nome: 'Diretora', nivel: 3 });
@@ -789,7 +804,11 @@ for (const tema of ['claro', 'escuro'] as const) {
 const TEXTOS_DO_PRIMEIRO_USO = [
   { nome: 'titulo "Sua empresa ainda nao tem cargos."', seletor: '[data-primeiro-uso] h2' },
   { nome: 'paragrafo de orientacao', seletor: '[data-primeiro-uso] p.text-text-secondary' },
-  { nome: 'rotulo dos campos', seletor: '[data-primeiro-uso] label' },
+  // O "rotulo dos campos" saiu com o formulário inline (redesign B): a faixa
+  // agora tem um GATILHO, e os campos vivem no diálogo. O texto de apoio ao
+  // lado do gatilho ocupa o lugar dele nesta varredura -- é o `text-muted` de
+  // pior caso da faixa, que era o que aquele alvo media.
+  { nome: 'apoio do gatilho de primeiro cargo', seletor: '[data-primeiro-uso] [data-apoio-gatilho]' },
   { nome: 'rotulo "Setores ja criados:"', seletor: '[data-primeiro-uso] > p.text-text-muted > span:first-child' },
   { nome: 'nome do setor no chip', seletor: '[data-primeiro-uso] [data-setor-criado]' },
 ] as const;
@@ -825,7 +844,7 @@ for (const tema of ['claro', 'escuro'] as const) {
   });
 }
 
-/** Piso de 44px também nos campos e botões da faixa — é formulário de verdade. */
+/** Piso de 44px também no gatilho da faixa — é ponto de criação de verdade. */
 test('B7.1: todo alvo da faixa respeita o piso de 44px', async ({ page }) => {
   await empresaRecemCriada(page);
   await page.goto('/empresa/pessoas');
@@ -834,10 +853,11 @@ test('B7.1: todo alvo da faixa respeita o piso de 44px', async ({ page }) => {
 
   const alvos = page.locator('[data-primeiro-uso] input, [data-primeiro-uso] select, [data-primeiro-uso] button');
   const total = await alvos.count();
-  // Contagem exata contra a fixture: a faixa hospeda UM formulário, o do cargo
-  // -- nome + grau + "Criar cargo" = 3 alvos. Setor e pessoa têm gatilho na
+  // Contagem exata contra a fixture: UM alvo, o gatilho "Criar o primeiro
+  // cargo". Eram 3 (nome + grau + botão) enquanto o formulário morava aqui; o
+  // redesign B moveu os campos para o diálogo. Setor e pessoa têm gatilho na
   // lista logo abaixo e não se repetem aqui.
-  expect(total, 'a faixa não desenhou o formulário de cargo').toBe(3);
+  expect(total, 'a faixa não desenhou o gatilho do primeiro cargo').toBe(1);
   for (let i = 0; i < total; i += 1) {
     const caixa = await alvos.nth(i).boundingBox();
     const nome = (await alvos.nth(i).getAttribute('aria-label')) ?? (await alvos.nth(i).textContent()) ?? '(campo)';
@@ -850,24 +870,26 @@ test('B7.1: todo alvo da faixa respeita o piso de 44px', async ({ page }) => {
 
 /**
  * ── ACHADO DA REVISÃO, e o teste que faltava ────────────────────────────────
- * O gatilho "Novo cargo neste grau" é o ÚLTIMO item de uma linha `flex-wrap`
- * cujo meio é `min-w-0 flex-1` — ele cola na borda DIREITA. Ancorado à
- * esquerda (o padrão de `CriacaoInline`), o painel de `w-[min(288px,92vw)]`
- * começa perto da borda e TERMINA FORA DA TELA num telefone de 375px.
+ * O gatilho de criação da lista é o ÚLTIMO item de uma linha `flex-wrap` cujo
+ * meio é `min-w-0 flex-1` — ele cola na borda DIREITA. Ancorado à esquerda (o
+ * padrão de `CriacaoInline`), o painel de `w-[min(288px,92vw)]` começa perto da
+ * borda e TERMINA FORA DA TELA num telefone de 375px.
  *
  * E abaixo de 640px a lista é a ÚNICA visão (decisão da Tarefa 1): este é o
  * caso mais exposto que existe, não um canto. Nenhum teste abria a lista em
  * viewport estreito, então nada guardava isso.
  *
  * A régua mede a POSIÇÃO do painel contra a largura da janela — não "o painel
- * abriu". Os dois gatilhos que abrem popover na lista entram na mesma passada:
- * o de cargo (que precisou de `ancora`) e o de setor (que não precisou, e é a
- * âncora negativa que impede "ancorar tudo à direita" de passar igual).
+ * abriu".
+ *
+ * ⚠️ **O caso do CARGO saiu daqui no redesign B**: criar cargo virou diálogo
+ * modal (`DialogoCriarCargo`), que não é ancorado em gatilho nenhum e por isso
+ * não pode sair da tela por âncora errada. O caso equivalente dele vive em
+ * `criar-cargo-uma-etapa.spec.ts` ("o diálogo cabe em 375px"). Sobra "Novo
+ * setor", que continua sendo popover ancorado — e é ele que guarda a régua
+ * para o próximo popover que alguém acrescentar à lista.
  */
-for (const gatilho of [
-  { rotulo: 'Cargo novo neste grau, Grau 1', dialogo: 'Novo cargo' },
-  { rotulo: 'Novo setor', dialogo: 'Novo setor' },
-] as const) {
+for (const gatilho of [{ rotulo: 'Novo setor', dialogo: 'Novo setor' }] as const) {
   test(`em 375px, o painel de "${gatilho.dialogo}" da lista nao sai da tela`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/empresa/pessoas');

@@ -11,6 +11,18 @@ export type DialogProps = {
   children: ReactNode;
   /** Rodapé fixo (ações) — fica fora da área de rolagem. */
   footer?: ReactNode;
+  /**
+   * Largura máxima do painel no desktop. `md` (448px) é o padrão histórico de
+   * todos os diálogos do app; `lg` (512px) existe para o diálogo de criar
+   * cargo, cujo canvas (`CriarCargo.dc.html`) mede 512px e põe as permissões
+   * em DUAS colunas — que não cabem em 448.
+   *
+   * É um enum, e não um `className` solto, de propósito: `cn()` deste projeto
+   * é `join(' ')` puro, então uma classe passada por fora não venceria o
+   * `sm:max-w-md` da base de forma previsível (quem ganha é a ordem NA FOLHA
+   * de estilo, não a ordem no atributo). A escolha tem de ser feita aqui.
+   */
+  largura?: 'md' | 'lg';
 };
 
 const FOCAVEIS =
@@ -21,7 +33,15 @@ const FOCAVEIS =
  * Cuida de foco (trap + restauração), Escape para fechar, `aria-modal`/`role` e
  * trava o scroll do body enquanto aberto.
  */
-export function Dialog({ open, onClose, titulo, descricao, children, footer }: DialogProps) {
+export function Dialog({
+  open,
+  onClose,
+  titulo,
+  descricao,
+  children,
+  footer,
+  largura = 'md',
+}: DialogProps) {
   const painelRef = useRef<HTMLDivElement>(null);
   const tituloId = `dialog-titulo-${titulo.replace(/\s+/g, '-').toLowerCase()}`;
   const descricaoId = descricao ? `${tituloId}-desc` : undefined;
@@ -41,9 +61,16 @@ export function Dialog({ open, onClose, titulo, descricao, children, footer }: D
     const overflowAnterior = body.style.overflow;
     body.style.overflow = 'hidden';
 
-    // Foca o primeiro campo focável do painel.
+    // Foca o primeiro campo focável do painel — ou o que o conteúdo marcar
+    // como `data-foco-inicial`. Sem essa preferência o primeiro focável é
+    // SEMPRE o "Fechar" do cabeçalho (ele vem antes de `children` no DOM), e
+    // um diálogo de formulário abre com o foco no botão de desistir. O canvas
+    // de criar cargo pede o campo de nome em foco ao abrir; um `autoFocus` no
+    // conteúdo não resolveria, porque este efeito roda DEPOIS dos efeitos dos
+    // filhos e roubaria o foco de volta.
     const painel = painelRef.current;
-    const primeiro = painel?.querySelector<HTMLElement>(FOCAVEIS);
+    const preferido = painel?.querySelector<HTMLElement>('[data-foco-inicial]');
+    const primeiro = preferido ?? painel?.querySelector<HTMLElement>(FOCAVEIS);
     primeiro?.focus();
 
     function onKeyDown(event: KeyboardEvent) {
@@ -106,7 +133,8 @@ export function Dialog({ open, onClose, titulo, descricao, children, footer }: D
         className={cn(
           'relative z-10 flex max-h-[92svh] w-full flex-col',
           'rounded-t-glass-lg border border-border-glass bg-surface-strong shadow-glass-lg backdrop-blur-2xl',
-          'sm:m-4 sm:max-w-md sm:rounded-glass-lg',
+          'sm:m-4 sm:rounded-glass-lg',
+          largura === 'lg' ? 'sm:max-w-lg' : 'sm:max-w-md',
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-border-glass p-5">
