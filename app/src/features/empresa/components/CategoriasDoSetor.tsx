@@ -43,6 +43,7 @@ import type { Categoria, UUID } from '../../../types';
 import { AddCategoriaDialog } from '../../ajustes/components/AddCategoriaDialog';
 import type { CategoriaInput } from '../../ajustes/useAjustesData';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
+import { ROLAGEM_DE_REGIAO } from '../hierarquia/rolagemDeRegiao';
 import { CriacaoInline } from './CriacaoInline';
 
 export type CategoriasDoSetorProps = {
@@ -61,6 +62,19 @@ export type CategoriasDoSetorProps = {
    * para o banco recusar em silêncio. `null` = sem cargo atribuído, o caso
    * mais restritivo. */
   meuEscopo: Escopo | null;
+  /**
+   * Teto de altura + rolagem própria na LISTA (só na lista: o cabeçalho e o
+   * gatilho "Nova categoria" ficam sempre à vista, senão a ação principal
+   * some rolando).
+   *
+   * Opt-in, e `false` por padrão, de propósito: o painel de Setor
+   * (`PainelDeSetor.tsx`) continua exatamente como está — ele já vive dentro
+   * de um painel com rolagem própria, e um segundo teto lá dentro seria
+   * rolagem aninhada sem motivo. Quem liga é o cartão "Categorias" da Lista
+   * (`CartaoDeCategorias`), onde o dono pediu que cada região role sozinha
+   * para uma não empurrar a outra (29/08).
+   */
+  listaComRolagemPropria?: boolean;
 };
 
 function ItemCategoria({
@@ -242,6 +256,7 @@ export function CategoriasDoSetor({
   souDono,
   meuSetorId,
   meuEscopo,
+  listaComRolagemPropria = false,
 }: CategoriasDoSetorProps) {
   void espacoId; // `useCategorias()` já lê o espaço ativo do contexto — o parâmetro documenta a dependência para quem chama.
   const categorias = useCategorias();
@@ -344,7 +359,23 @@ export function CategoriasDoSetor({
           {ehBasica ? 'Nenhuma categoria básica ainda.' : 'Nenhuma categoria neste setor ainda.'}
         </p>
       ) : (
-        <ul className="flex flex-col divide-y divide-border-glass">
+        <ul
+          data-lista-categorias
+          className={cn(
+            'flex flex-col divide-y divide-border-glass',
+            // A CONTA do teto (`listaComRolagemPropria`, ver o prop): cada
+            // `<li>` mede `py-1.5` (6+6) mais o botão `size-11` = 44px -> 56px
+            // por linha, e as linhas a partir da segunda ganham 1px de
+            // `divide-y`. Três categorias visíveis antes de rolar:
+            // 3x56 + 2 = 170px. `scroll-py-1` dá o respiro do foco na borda
+            // recortada. Tudo em `lg:` — abaixo disso a coluna da Lista
+            // empilha e teto virava rolagem aninhada. O acabamento da rolagem
+            // (barra fina do tema, `overscroll-contain`, suave só no
+            // programático) vem de `ROLAGEM_DE_REGIAO`, o MESMO das outras
+            // duas regiões da coluna.
+            listaComRolagemPropria && cn('lg:max-h-[170px] lg:scroll-py-1', ROLAGEM_DE_REGIAO),
+          )}
+        >
           {minhas.map((c) => (
             <ItemCategoria
               key={c.id}

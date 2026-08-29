@@ -21,6 +21,10 @@
  *    cenário do gerente fica vermelho.
  * 4. **Piso de 44px e WCAG 2.5.3** em tudo que o cartão desenha — o cartão vive
  *    dentro de `[data-hierarquia]`, onde os dois valem.
+ * 5. **Três regiões, três rolagens independentes** (pedido do dono, 29/08).
+ *    A prova é de COMPORTAMENTO, não de classe: cada região rola por dentro
+ *    (`scrollHeight > clientHeight`) e, quando uma cresce, **a caixa das
+ *    outras duas não muda de posição** — que é literalmente o que ele pediu.
  *
  * Mesma rede de contenção + guarda de rota dos outros arquivos de hierarquia:
  * `RotaHierarquia` exige dono OU `gerir_pessoas` (`espacos_onde_posso`) antes
@@ -28,6 +32,7 @@
  */
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
+import { corDeFundoDe, razaoDeContraste } from '../visual/helpers/contraste';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -379,3 +384,359 @@ test('todo alvo do cartao tem o texto visivel contido no nome acessivel (WCAG 2.
     .map((p) => `visível "${p.visivel}" não cabe no acessível "${p.acessivel}"`);
   expect(problemas, 'WCAG 2.5.3: comando de voz pelo texto da tela não casaria').toEqual([]);
 });
+
+// ── 6. Três regiões, três rolagens independentes ───────────────────────────
+
+/** As três caixas com teto. Os seletores são de MARCAÇÃO (não de classe): o
+ *  que se mede é o comportamento de cada uma. */
+const GRAUS = '[data-graus-hierarquia] ul';
+const BASICAS = '[data-lista-categorias]';
+const POR_SETOR = '[data-por-setor]';
+
+function setores(quantos: number) {
+  return Array.from({ length: quantos }, (_, i) => ({
+    id: `set-${i}-cc`,
+    espaco_id: EMPRESA_ID,
+    nome: `Setor ${i + 1}`,
+    cor: null,
+    icone: null,
+  }));
+}
+
+function basicas(quantas: number) {
+  return Array.from({ length: quantas }, (_, i) => categoria(`Básica ${i + 1}`, null, `cat-b${i}-cc`));
+}
+
+/** Um cargo por grau — é `nivel` que vira faixa em `montarMatriz`. */
+function cargos(quantos: number) {
+  return Array.from({ length: quantos }, (_, i) => ({
+    id: `cargo-${i}-cc`,
+    espaco_id: EMPRESA_ID,
+    nome: `Cargo ${i + 1}`,
+    escopo: 'setor',
+    permissoes: ['lancar'],
+    nivel: i + 1,
+  }));
+}
+
+function medirCaixa(page: Page, seletor: string) {
+  return page.locator(seletor).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      topo: Math.round(r.top),
+      altura: Math.round(r.height),
+      rola: el.scrollHeight > el.clientHeight,
+    };
+  });
+}
+
+/**
+ * A prova de que cada região rola SOZINHA: com itens de sobra nas três, as
+ * três acusam `scrollHeight > clientHeight` ao mesmo tempo. Sem isto, um teto
+ * que só valesse para uma delas passaria nos testes de deslocamento abaixo.
+ */
+test('as tres regioes da coluna rolam por dentro, cada uma na sua', async ({ page }) => {
+  await comoDono(page);
+  await interceptarRest(page, 'setores', setores(10));
+  await interceptarRest(page, 'cargos', cargos(8));
+  await interceptarRest(page, 'categorias', basicas(10));
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await irParaLista(page);
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+
+  expect((await medirCaixa(page, GRAUS)).rola, '"Cargos por grau" não rola por dentro').toBe(true);
+  expect((await medirCaixa(page, BASICAS)).rola, '"Básicas da empresa" não rola por dentro').toBe(true);
+  expect((await medirCaixa(page, POR_SETOR)).rola, '"Por setor" não rola por dentro').toBe(true);
+});
+
+/**
+ * ── O PEDIDO, MEDIDO ───────────────────────────────────────────────────────
+ * "Crescer um não desloca os outros." A comparação é entre DOIS estados que já
+ * passaram do teto (10 e 40 categorias): se o teto valesse, mas a caixa ainda
+ * crescesse, as posições das outras duas mudariam. Comparar "poucas x muitas"
+ * não serviria — abaixo do teto a caixa cresce mesmo, e deve crescer.
+ */
+test('crescer as basicas nao move "Cargos por grau" nem "Por setor"', async ({ page }) => {
+  await comoDono(page);
+  await interceptarRest(page, 'setores', setores(10));
+  await interceptarRest(page, 'cargos', cargos(8));
+
+  await interceptarRest(page, 'categorias', basicas(10));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await irParaLista(page);
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+  const antes = {
+    graus: await medirCaixa(page, GRAUS),
+    basicas: await medirCaixa(page, BASICAS),
+    porSetor: await medirCaixa(page, POR_SETOR),
+  };
+
+  // 4x mais categorias, mesma tela (rota nova vence a antiga -- LIFO).
+  await interceptarRest(page, 'categorias', basicas(40));
+  await page.reload();
+  await page.getByRole('button', { name: 'Lista', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+  const depois = {
+    graus: await medirCaixa(page, GRAUS),
+    basicas: await medirCaixa(page, BASICAS),
+    porSetor: await medirCaixa(page, POR_SETOR),
+  };
+
+  // A região que cresceu não cresceu: o teto segurou.
+  expect(depois.basicas.altura, 'a caixa das básicas cresceu com mais itens -- o teto não segurou').toBe(
+    antes.basicas.altura,
+  );
+  // E as outras duas não saíram do lugar.
+  expect(depois.porSetor.topo, '"Por setor" foi empurrado para baixo').toBe(antes.porSetor.topo);
+  expect(depois.graus.topo, '"Cargos por grau" saiu do lugar').toBe(antes.graus.topo);
+});
+
+test('crescer "Por setor" nao move "Cargos por grau" nem as basicas', async ({ page }) => {
+  await comoDono(page);
+  await interceptarRest(page, 'cargos', cargos(8));
+  await interceptarRest(page, 'categorias', basicas(10));
+
+  await interceptarRest(page, 'setores', setores(8));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await irParaLista(page);
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+  const antes = {
+    graus: await medirCaixa(page, GRAUS),
+    basicas: await medirCaixa(page, BASICAS),
+    porSetor: await medirCaixa(page, POR_SETOR),
+  };
+
+  await interceptarRest(page, 'setores', setores(30));
+  await page.reload();
+  await page.getByRole('button', { name: 'Lista', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+  const depois = {
+    graus: await medirCaixa(page, GRAUS),
+    basicas: await medirCaixa(page, BASICAS),
+    porSetor: await medirCaixa(page, POR_SETOR),
+  };
+
+  expect(depois.porSetor.altura, 'a caixa de "Por setor" cresceu -- o teto não segurou').toBe(antes.porSetor.altura);
+  expect(depois.basicas.topo, 'as básicas foram empurradas').toBe(antes.basicas.topo);
+  expect(depois.graus.topo, '"Cargos por grau" saiu do lugar').toBe(antes.graus.topo);
+});
+
+test('crescer os graus nao empurra o cartao de Categorias para baixo', async ({ page }) => {
+  await comoDono(page);
+  await interceptarRest(page, 'setores', setores(10));
+  await interceptarRest(page, 'categorias', basicas(10));
+
+  await interceptarRest(page, 'cargos', cargos(6));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await irParaLista(page);
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+  const antes = {
+    graus: await medirCaixa(page, GRAUS),
+    cartao: await medirCaixa(page, '[data-categorias-hierarquia]'),
+  };
+
+  await interceptarRest(page, 'cargos', cargos(20));
+  await page.reload();
+  await page.getByRole('button', { name: 'Lista', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+  const depois = {
+    graus: await medirCaixa(page, GRAUS),
+    cartao: await medirCaixa(page, '[data-categorias-hierarquia]'),
+  };
+
+  expect(depois.graus.altura, 'a lista de graus cresceu -- o teto não segurou').toBe(antes.graus.altura);
+  expect(depois.cartao.topo, 'o cartão de Categorias foi empurrado para baixo').toBe(antes.cartao.topo);
+});
+
+/**
+ * Foco não pode ficar preso atrás da borda recortada: dentro de uma região
+ * rolável, o alvo que recebe `Tab` tem de entrar na área visível DELA (é o que
+ * o `scroll-p` do container garante quando o navegador rola para o foco).
+ */
+test('o ultimo alvo de cada regiao rolavel entra na area visivel ao receber foco', async ({ page }) => {
+  await comoDono(page);
+  await interceptarRest(page, 'setores', setores(10));
+  await interceptarRest(page, 'cargos', cargos(8));
+  await interceptarRest(page, 'categorias', basicas(10));
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await irParaLista(page);
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+
+  for (const seletor of [GRAUS, BASICAS, POR_SETOR]) {
+    const regiao = page.locator(seletor);
+    expect(
+      await regiao.evaluate((el) => el.scrollHeight > el.clientHeight),
+      `a região ${seletor} nem rola nesta fixture -- o teste perdeu o alvo`,
+    ).toBe(true);
+
+    const ultimo = regiao.locator('button').last();
+    await ultimo.focus();
+    // `expect.poll` e não uma medida seca: desde o polimento a rolagem
+    // PROGRAMÁTICA é suave (`motion-safe:scroll-smooth`), então medir no
+    // instante seguinte ao `focus()` pega a animação no meio do caminho. O
+    // contrato é onde o alvo TERMINA, não onde ele está a 10ms do gesto.
+    await expect
+      .poll(
+        () =>
+          ultimo.evaluate((el, sel) => {
+            const alvo = el.getBoundingClientRect();
+            const caixa = (el.closest(sel) as HTMLElement).getBoundingClientRect();
+            return alvo.top >= caixa.top - 1 && alvo.bottom <= caixa.bottom + 1;
+          }, seletor),
+        { message: `o alvo focado ficou fora da área visível de ${seletor}` },
+      )
+      .toBe(true);
+  }
+});
+
+/**
+ * ⚠️ O celular não pode regredir. Abaixo de 1024px a coluna deixa de ser
+ * coluna (o container é `lg:flex-row`) e vira um bloco empilhado; três caixas
+ * de altura limitada dentro da rolagem da página seria um acordeão de rolagens
+ * aninhadas — pior que teto nenhum. Medido pelo COMPORTAMENTO: com os mesmos
+ * itens que estouram as três regiões no desktop, nenhuma delas rola por dentro
+ * no telefone.
+ */
+test('em 390px nenhuma das tres regioes ganha teto -- a pagina inteira rola', async ({ page }) => {
+  await comoDono(page);
+  await interceptarRest(page, 'setores', setores(10));
+  await interceptarRest(page, 'cargos', cargos(8));
+  await interceptarRest(page, 'categorias', basicas(10));
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/empresa/pessoas');
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+
+  for (const seletor of [GRAUS, BASICAS, POR_SETOR]) {
+    const medida = await medirCaixa(page, seletor);
+    expect(medida.rola, `a região ${seletor} ganhou rolagem própria no celular`).toBe(false);
+  }
+});
+
+// ── 7. O acabamento das rolagens (`rolagemDeRegiao.ts`) ────────────────────
+
+/** A fixture que estoura as três regiões — usada por todo este bloco. */
+async function comAsTresRegioesCheias(page: Page) {
+  await comoDono(page);
+  await interceptarRest(page, 'setores', setores(10));
+  await interceptarRest(page, 'cargos', cargos(8));
+  await interceptarRest(page, 'categorias', basicas(10));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await irParaLista(page);
+  await expect(page.getByRole('region', { name: 'Categorias' })).toBeVisible();
+}
+
+/**
+ * `overscroll-behavior: contain` CONTENDO de verdade: a roda do mouse sobre
+ * uma região, depois que ela chegou ao fim, não pode empurrar a página atrás
+ * dela. Medido pelo `scrollY` do documento, não pela classe — é o pedaço do
+ * polimento que o dono descreveu como "seco".
+ */
+test('rolar ate o fim de uma regiao nao sacode a pagina atras dela', async ({ page }) => {
+  await comAsTresRegioesCheias(page);
+
+  for (const seletor of [GRAUS, BASICAS, POR_SETOR]) {
+    // A região precisa estar na vista para a roda cair sobre ela -- e é a
+    // PÁGINA que rola para isso, então o marco é o `scrollY` de ANTES da
+    // roda, não zero.
+    await page.locator(seletor).scrollIntoViewIfNeeded();
+    const antes = await page.evaluate(() => window.scrollY);
+    const caixa = await page.locator(seletor).boundingBox();
+    if (caixa === null) throw new Error(`região ${seletor} sem caixa`);
+    await page.mouse.move(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2);
+    // Roda bem além do fim da região: sem `overscroll-contain`, o excedente
+    // vazaria para a janela.
+    for (let i = 0; i < 4; i += 1) await page.mouse.wheel(0, 600);
+
+    expect(
+      await page.locator(seletor).evaluate((el) => el.scrollTop > 0),
+      `a região ${seletor} nem rolou -- o teste perdeu o alvo`,
+    ).toBe(true);
+    expect(
+      await page.evaluate(() => window.scrollY),
+      `rolar ${seletor} até o fim arrastou a página junto`,
+    ).toBe(antes);
+  }
+});
+
+/**
+ * Suave só no PROGRAMÁTICO (foco por `Tab`, `scrollIntoView`) — e desligado
+ * sob `prefers-reduced-motion: reduce`, sem exceção. `motion-safe:` é o que
+ * garante isto sem depender da ordem de duas regras concorrentes no CSS
+ * gerado (`cn()` deste projeto é `join(' ')` puro).
+ */
+/**
+ * ⚠️ **`page.emulateMedia`, e NÃO `test.use({ reducedMotion })`.** Medido aqui
+ * em 29/08: com `test.use`, `matchMedia('(prefers-reduced-motion: reduce)')`
+ * dentro da página respondia **false** — a emulação simplesmente não chegava,
+ * e um teste escrito assim passaria dizendo que mediu o que não mediu.
+ * `emulateMedia` chega (o mesmo par de asserções vira `true`/`auto`).
+ */
+test('o suave existe com movimento permitido e SOME sob prefers-reduced-motion', async ({ page }) => {
+  await comAsTresRegioesCheias(page);
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(
+    await page.evaluate(() => window.matchMedia('(prefers-reduced-motion: no-preference)').matches),
+    'a emulação de movimento permitido não chegou na página',
+  ).toBe(true);
+  for (const seletor of [GRAUS, BASICAS, POR_SETOR]) {
+    const comportamento = await page.locator(seletor).evaluate((el) => getComputedStyle(el).scrollBehavior);
+    expect(comportamento, `${seletor} não ficou suave`).toBe('smooth');
+  }
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(
+    await page.evaluate(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches),
+    'a emulação de redução de movimento não chegou na página',
+  ).toBe(true);
+  for (const seletor of [GRAUS, BASICAS, POR_SETOR]) {
+    const comportamento = await page.locator(seletor).evaluate((el) => getComputedStyle(el).scrollBehavior);
+    expect(comportamento, `${seletor} continuou suave sob prefers-reduced-motion`).toBe('auto');
+  }
+});
+
+/**
+ * A barra fina do tema: `scrollbar-width`/`scrollbar-color` PADRÃO (nada de
+ * `::-webkit-scrollbar`), então o polegar continua sendo o do navegador e a
+ * área de agarre é a que ele dá em `thin`.
+ *
+ * O contraste é MEDIDO, não estimado: a cor resolvida do polegar contra o
+ * fundo real do bloco, nos dois temas. A régua é 3:1 (WCAG 1.4.11, componente
+ * de interface) — a barra não é texto.
+ */
+for (const tema of ['claro', 'escuro'] as const) {
+  test(`a barra de rolagem das regioes tem contraste de componente (3:1) -- tema ${tema}`, async ({ page }) => {
+    await page.addInitScript(
+      (valor) => window.localStorage.setItem('theme', valor),
+      tema === 'escuro' ? 'dark' : 'light',
+    );
+    await comAsTresRegioesCheias(page);
+
+    const medidos: string[] = [];
+    for (const seletor of [GRAUS, BASICAS, POR_SETOR]) {
+      const estilo = await page.locator(seletor).evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { largura: s.scrollbarWidth, cor: s.scrollbarColor };
+      });
+      expect(estilo.largura, `${seletor} não usa a barra fina`).toBe('thin');
+
+      // `scrollbar-color: <polegar> <pista>` -- o polegar é a primeira cor.
+      const polegar = estilo.cor.match(/rgba?\([^)]+\)|#[0-9a-f]{3,8}/i)?.[0];
+      expect(polegar, `${seletor} não resolveu a cor do polegar (${estilo.cor})`).toBeTruthy();
+      const [r, g, b] = (polegar as string).match(/[\d.]+/g)!.map(Number);
+
+      const fundo = await corDeFundoDe(page, seletor);
+      const razao = razaoDeContraste([r, g, b], fundo);
+      medidos.push(`${seletor}: ${razao.toFixed(2)}:1`);
+      expect(
+        razao,
+        `(${tema}) polegar rgb(${r} ${g} ${b}) sobre o bloco rgb(${fundo}) -- ` +
+          'barra invisível é barra que ninguém agarra',
+      ).toBeGreaterThanOrEqual(3);
+    }
+    test.info().annotations.push({ type: `barra-${tema}`, description: medidos.join(' | ') });
+  });
+}

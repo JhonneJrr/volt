@@ -55,6 +55,7 @@ import { CriacaoInline } from '../components/CriacaoInline';
 import type { CriacaoNaHierarquia } from './autoridadeDeCriacao';
 import { corDoSetor } from './corDoSetor';
 import { GatilhoDeGrauNovo, menorGrauAoAlcance } from './GatilhoDeGrauNovo';
+import { ROLAGEM_DE_REGIAO } from './rolagemDeRegiao';
 import type { ColunaDeSetor, FaixaDeGrau, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
 
 // ── A lista ──────────────────────────────────────────────────────────────
@@ -402,7 +403,32 @@ function PainelDeCargosPorGrau({
         <span className="text-[11px] text-text-muted">1 é o mais forte</span>
       </div>
 
-      <ul className="flex flex-col">
+      {/* ── ROLAGEM PRÓPRIA (pedido do dono, 29/08) ────────────────────────
+          "Cargos por grau e categorias devem ter suas rolagens separadas."
+          Sem o teto, um grau novo empurra o cartão de categorias para baixo
+          indefinidamente; com ele, crescer aqui não desloca mais nada.
+
+          A CONTA do teto (não é número mágico): cada `<li>` mede `py-2`
+          (8+8) mais o alvo do chip, que é `min-h-11` = 44px -> 60px por
+          linha, e as linhas a partir da segunda ganham `border-t` de 1px.
+          Três graus visíveis antes de rolar: 3x60 + 2 = **182px**. Três é o
+          ponto em que a coluna ainda cabe numa tela de notebook junto com as
+          outras duas regiões (ver o relatório da tarefa).
+
+          `scroll-py-2` é o respiro do FOCO: com rolagem local, o alvo que
+          recebe `Tab` é trazido para dentro da caixa, e sem scroll-padding
+          ele encosta na borda recortada. Container em vez de item a item —
+          mesmo objetivo do `scroll-mb-32` de `CamposDeCargo`, um lugar só.
+          `overscroll-contain` evita que o fim desta lista continue rolando a
+          PÁGINA. Nada de `scroll-behavior: smooth` (o projeto não usa em
+          lugar nenhum), então não há o que reduzir sob
+          `prefers-reduced-motion`.
+
+          ⚠️ Tudo em `lg:`: abaixo de 1024px o container é `flex-col` (a
+          coluna vira um bloco empilhado), e três caixas de altura limitada
+          dentro da rolagem da página é um acordeão de rolagens aninhadas —
+          pior que teto nenhum. */}
+      <ul className={cn('flex flex-col lg:max-h-[182px] lg:scroll-py-2', ROLAGEM_DE_REGIAO)}>
         {graus.map(({ nivel, faixa }, indice) => {
           const escala = escalaNaLista(faixa);
           return (
@@ -561,6 +587,19 @@ function PainelDeCargosPorGrau({
  * cabeçalho do `CartaoDeSetor` (barra de cor de 4px, nome truncado, alvo de
  * 44px com `hover:bg-surface-hover`); o crachá de contagem é o mesmo crachá
  * de "Grau N" da `PastilhaDePessoa`.
+ *
+ * ── TRÊS REGIÕES, TRÊS ROLAGENS (pedido do dono, 29/08) ────────────────────
+ * "Cargos por grau e categorias devem ter suas rolagens separadas; básicas da
+ * empresa devem ter sua rolagem, assim como por setor deve ter a sua." Sem
+ * teto, crescer uma região empurra as outras para baixo indefinidamente —
+ * quem tem 20 setores perde os cargos de vista. Com teto, cada uma rola no
+ * próprio espaço e as outras **não saem do lugar**.
+ *
+ * As três caixas são a `<ul>` dos graus (`PainelDeCargosPorGrau`), a `<ul>`
+ * das básicas (dentro de `CategoriasDoSetor`, via `listaComRolagemPropria`) e
+ * a `<ul>` de "Por setor" logo abaixo. Cada teto tem a conta escrita ao lado.
+ * Nada disso toca o modelo de rolagem da página: quem rola continua sendo a
+ * `window`.
  */
 function CartaoDeCategorias({
   espacoId,
@@ -622,12 +661,24 @@ function CartaoDeCategorias({
         souDono={souDono}
         meuSetorId={meuSetorId}
         meuEscopo={meuEscopo}
+        // A segunda das três regiões com rolagem própria (pedido do dono,
+        // 29/08). Opt-in: o painel de Setor não liga isso e continua igual.
+        listaComRolagemPropria
       />
 
       {setores.length > 0 && (
         <div className="flex flex-col gap-1">
           <h4 className="text-[11px] font-semibold tracking-wide text-text-secondary uppercase">Por setor</h4>
-          <ul className="flex flex-col">
+          {/* A terceira região com rolagem própria (pedido do dono, 29/08) —
+              e a que mais cresce: setor é o eixo que a empresa multiplica.
+              A CONTA: cada linha é `min-h-11` = 44px, com `border-t` de 1px a
+              partir da segunda. Quatro setores visíveis antes de rolar:
+              4x44 + 3 = **179px**. Quatro (e não três, como nas outras duas)
+              porque a linha aqui é a mais baixa das três e porque é a lista
+              que o dono citou primeiro.
+              Mesmos `scroll-py`/`overscroll-contain`/`lg:` do painel de
+              cargos — ver o comentário longo lá. */}
+          <ul data-por-setor className={cn('flex flex-col lg:max-h-[179px] lg:scroll-py-1', ROLAGEM_DE_REGIAO)}>
             {setores.map(({ setorId, nome, cor }, indice) => {
               const quantidade = quantidadePorSetor.get(setorId) ?? 0;
               return (
