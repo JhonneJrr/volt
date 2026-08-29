@@ -100,6 +100,44 @@ const CHIP_DE_CARGO = cn(
 const ALVO_DO_CHIP = cn('inline-flex min-h-11 items-center rounded-[8px]', FOCO_VISIVEL);
 
 /**
+ * ── A MOLDURA DOS DOIS BLOCOS DA COLUNA LATERAL ────────────────────────────
+ * Um lugar só, porque os dois blocos ("Cargos por grau" e "Categorias") são
+ * lidos como um par: qualquer degrau de padding entre eles apareceria.
+ *
+ * ⚠️ **Estes números são um TETO, e existe teste que os prende.** Medido em
+ * 29/08 numa janela de 1280×800 com as quatro regiões cheias: a coluna tinha
+ * 518px, dos quais **356 eram moldura e 162 eram conteúdo** — 69% do espaço
+ * vertical sem mostrar nada, e a lista de "Básicas da empresa" com 38px (dois
+ * terços de uma linha). O dono viu a proposta de REMOVER elementos e recusou:
+ * "gostei do design atual, mas concordo que ficou muito apertado, acho que só
+ * precisamos polir o espaçamento geral". Então nada saiu daqui (a única
+ * remoção aprovada foi a legenda repetida do gatilho de grau novo) — o que
+ * mudou foi o espaço que se SOMAVA sem comunicar nada:
+ *
+ *   - `pt-3.5 pb-3` (14/12) -> `pt-3 pb-2.5` (12/10): -4px por bloco;
+ *   - `gap-3` (12) -> `gap-2` (8) entre as partes de cada bloco: -8px por
+ *     bloco, e o mesmo entre os dois blocos na coluna;
+ *   - a rubrica com `leading-[1.25]` em vez da entrelinha do corpo (~1.5).
+ *
+ * O ritmo ENTRE AS LINHAS das listas não foi tocado — é ele que dá a leveza
+ * que o dono aprovou. `altura-fixa-hierarquia.spec.ts` prende o resultado
+ * ("a moldura da coluna lateral não voltou a inflar").
+ */
+const MOLDURA_DO_BLOCO_LATERAL = cn(
+  'flex w-full flex-col gap-2 rounded-[14px] border border-border-glass',
+  'bg-surface px-3.5 pt-3 pb-2.5 shadow-glass-sm',
+);
+
+/** A rubrica de cada bloco lateral. `leading-[1.25]` no lugar da entrelinha
+ *  herdada do corpo (~1.5): 14px x 1.5 = 21px de linha para um texto de uma
+ *  linha só é moldura disfarçada de tipografia, e ainda sobra folga para os
+ *  descendentes de "Cargos por grau". */
+const RUBRICA_DO_BLOCO = cn(
+  'font-display text-[14px] leading-[1.25] font-semibold tracking-[-0.012em]',
+  'text-text-primary',
+);
+
+/**
  * A escala de força do painel lateral (canvas `Lista.dc.html:236-292`): um
  * degrau menor que a da grade, porque a coluna é mais estreita. Mesma
  * gramática — numeral que encolhe, barra que afina e desbota —, e a mesma
@@ -396,16 +434,10 @@ function PainelDeCargosPorGrau({
     <aside
       data-graus-hierarquia
       aria-label="Cargos por grau"
-      className={cn(
-        'flex w-full flex-col gap-3 rounded-[14px] border border-border-glass',
-        'bg-surface px-3.5 pt-3.5 pb-3 shadow-glass-sm',
-        alturaFixa && 'lg:min-h-0',
-      )}
+      className={cn(MOLDURA_DO_BLOCO_LATERAL, alturaFixa && 'lg:min-h-0')}
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h3 className="font-display text-[14px] font-semibold tracking-[-0.012em] text-text-primary">
-          Cargos por grau
-        </h3>
+        <h3 className={RUBRICA_DO_BLOCO}>Cargos por grau</h3>
         <span className="text-[11px] text-text-muted">1 é o mais forte</span>
       </div>
 
@@ -533,34 +565,38 @@ function PainelDeCargosPorGrau({
       </ul>
 
       {/* "Cargo num grau novo" (canvas `:294-298`) — o equivalente da faixa
-          "+ Novo grau" da grade. Some inteiro (junto com a legenda) para quem
-          não alcança grau nenhum: é `GatilhoDeGrauNovo` que decide, com o
-          MESMO `podeCriarCargoNoGrau`. */}
+          "+ Novo grau" da grade. Some inteiro para quem não alcança grau
+          nenhum: é `GatilhoDeGrauNovo` que decide, com o MESMO
+          `podeCriarCargoNoGrau`.
+
+          ⚠️ A legenda "o grau você escolhe ao criar — 4, 6, 7…" ficava aqui,
+          embaixo do gatilho, e SAIU na passada de espaçamento (29/08, única
+          remoção que o dono aprovou): ela repetia, em 10,5px, o que o próprio
+          rótulo do botão já diz, e custava 18px de moldura (a linha mais o
+          `gap-1` do invólucro) numa coluna onde o conteúdo tinha 162px de 518.
+          O invólucro `<div>` saiu junto — com um filho só ele não fazia nada.
+          A escolha do grau continua explicada onde ela acontece: no `<select>`
+          do próprio painel de criação. */}
       {ofereceGrauNovo && (
-        <div className="flex flex-col gap-1">
-          <GatilhoDeGrauNovo
-            matriz={matriz}
-            criacao={criacao}
-            renderGatilho={(abrir) => (
-              <button
-                type="button"
-                onClick={abrir}
-                data-criacao="grau"
-                className={cn(
-                  'flex min-h-11 w-full items-center justify-center gap-1.5',
-                  'font-display text-[12.5px] font-semibold',
-                  GATILHO_ACENTO,
-                )}
-              >
-                <Plus size={12} className="shrink-0" aria-hidden />
-                Cargo num grau novo
-              </button>
-            )}
-          />
-          <p className="text-center text-[10.5px] text-text-muted">
-            o grau você escolhe ao criar — 4, 6, 7…
-          </p>
-        </div>
+        <GatilhoDeGrauNovo
+          matriz={matriz}
+          criacao={criacao}
+          renderGatilho={(abrir) => (
+            <button
+              type="button"
+              onClick={abrir}
+              data-criacao="grau"
+              className={cn(
+                'flex min-h-11 w-full items-center justify-center gap-1.5',
+                'font-display text-[12.5px] font-semibold',
+                GATILHO_ACENTO,
+              )}
+            >
+              <Plus size={12} className="shrink-0" aria-hidden />
+              Cargo num grau novo
+            </button>
+          )}
+        />
       )}
     </aside>
   );
@@ -657,17 +693,10 @@ function CartaoDeCategorias({
     <section
       data-categorias-hierarquia
       aria-labelledby="categorias-hierarquia-titulo"
-      className={cn(
-        'flex w-full flex-col gap-3 rounded-[14px] border border-border-glass',
-        'bg-surface px-3.5 pt-3.5 pb-3 shadow-glass-sm',
-        alturaFixa && 'lg:min-h-0',
-      )}
+      className={cn(MOLDURA_DO_BLOCO_LATERAL, alturaFixa && 'lg:min-h-0')}
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h3
-          id="categorias-hierarquia-titulo"
-          className="font-display text-[14px] font-semibold tracking-[-0.012em] text-text-primary"
-        >
+        <h3 id="categorias-hierarquia-titulo" className={RUBRICA_DO_BLOCO}>
           Categorias
         </h3>
         <span className="text-[11px] text-text-muted">as do setor ficam no painel dele</span>
@@ -689,11 +718,20 @@ function CartaoDeCategorias({
         // A corrente de `min-h-0` atravessando o `GlassCard` deste bloco —
         // ver o docblock da prop lá.
         alturaFlexivel={alturaFixa}
+        // Cartão dentro de cartão: o `p-4` dele somava com o `px-3.5 pt-3`
+        // deste. Ver `molduraCompacta` e `MOLDURA_DO_BLOCO_LATERAL`. Ligado
+        // SEMPRE (não só sob altura fixa) — o aninhamento existe nas duas
+        // situações, e o painel de Setor não passa esta prop.
+        molduraCompacta
       />
 
       {setores.length > 0 && (
         <div className={cn('flex flex-col gap-1', alturaFixa && 'lg:min-h-0')}>
-          <h4 className="text-[11px] font-semibold tracking-wide text-text-secondary uppercase">Por setor</h4>
+          {/* `leading-[1.3]` pelo mesmo motivo do `RUBRICA_DO_BLOCO`: 11px com
+              a entrelinha do corpo dava 17px de linha para uma palavra só. */}
+          <h4 className="text-[11px] leading-[1.3] font-semibold tracking-wide text-text-secondary uppercase">
+            Por setor
+          </h4>
           {/* A terceira região com rolagem própria (pedido do dono, 29/08) —
               e a que mais cresce: setor é o eixo que a empresa multiplica.
               A CONTA: cada linha é `min-h-11` = 44px, com `border-t` de 1px a
@@ -934,9 +972,13 @@ export function ListaHierarquia({
           para os dois blocos ficarem exatamente do mesmo tamanho; empilhados
           com larguras próprias, um degrau de alguns pixels apareceria entre
           eles. */}
+      {/* `gap-2` (e não o `gap-3` da coluna de cartões à esquerda): a distância
+          entre os DOIS blocos da lateral é moldura pura — os dois já têm borda
+          e sombra próprias, que é o que os separa. Ver
+          `MOLDURA_DO_BLOCO_LATERAL`. */}
       <div
         className={cn(
-          'flex w-full shrink-0 flex-col gap-3 lg:w-[332px]',
+          'flex w-full shrink-0 flex-col gap-2 lg:w-[332px]',
           alturaFixa && 'lg:min-h-0',
         )}
       >

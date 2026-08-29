@@ -88,6 +88,27 @@ export type CategoriasDoSetorProps = {
    * `false` por padrão: o painel de Setor continua byte-idêntico.
    */
   alturaFlexivel?: boolean;
+  /**
+   * A moldura do cartão "Básicas da empresa" apertada — só onde ele vive
+   * DENTRO de outro cartão que já tem padding e borda (o cartão "Categorias"
+   * da coluna lateral da Lista).
+   *
+   * ⚠️ **É padding aninhado somando com padding.** Ali o `p-4` (16px) do
+   * `GlassCard` cai logo depois do `px-3.5 pt-3` do cartão de fora: 28px de
+   * borda até o texto, num bloco cuja lista tinha 38px de altura na janela de
+   * 800px. Com `padding="none"` + `px-3 py-2.5` são 20px verticais em vez de
+   * 32, e os 12px voltam para a lista.
+   *
+   * Por que uma prop nova, e não `alturaFlexivel`: os dois outros chamadores
+   * deste componente — o painel de Setor e o bloco de topo de
+   * `HierarquiaPage` — precisam ficar **byte-idênticos**, e ali o cartão está
+   * sozinho na página, sem padding de ninguém somando com o dele. `false` por
+   * padrão é o que garante isso.
+   *
+   * Nada aqui muda a altura de alvo focável: o `min-h-11` de "Nova categoria"
+   * e o `size-11` dos botões de linha estão nos próprios elementos.
+   */
+  molduraCompacta?: boolean;
 };
 
 function ItemCategoria({
@@ -271,6 +292,7 @@ export function CategoriasDoSetor({
   meuEscopo,
   listaComRolagemPropria = false,
   alturaFlexivel = false,
+  molduraCompacta = false,
 }: CategoriasDoSetorProps) {
   void espacoId; // `useCategorias()` já lê o espaço ativo do contexto — o parâmetro documenta a dependência para quem chama.
   const categorias = useCategorias();
@@ -480,7 +502,19 @@ export function CategoriasDoSetor({
     // Os dois elos do meio da corrente de `min-h-0` (ver `alturaFlexivel`):
     // sem o `GlassCard` virando coluna flex encolhível, a `<ul>` lá dentro não
     // tem como saber que a caixa ao redor dela encolheu.
-    <GlassCard padding="sm" className={cn(alturaFlexivel && 'lg:flex lg:min-h-0 lg:flex-col')}>
+    // ⚠️ O padding compacto entra por `padding="none"` + classe explícita, e
+    // NÃO por um `p-3` passado no `className` por cima do `p-4` da base: o
+    // `cn()` deste projeto é `join(' ')` puro, e entre duas utilitárias do
+    // mesmo shorthand quem ganha é a ordem da FOLHA (onde `p-3` vem antes de
+    // `p-4`) — o `p-4` venceria em silêncio. Ver a armadilha do `cn()` no
+    // CLAUDE.md.
+    <GlassCard
+      padding={molduraCompacta ? 'none' : 'sm'}
+      className={cn(
+        molduraCompacta && 'px-3 py-2.5',
+        alturaFlexivel && 'lg:flex lg:min-h-0 lg:flex-col',
+      )}
+    >
       <div
         role="group"
         aria-labelledby="categorias-basicas-heading"

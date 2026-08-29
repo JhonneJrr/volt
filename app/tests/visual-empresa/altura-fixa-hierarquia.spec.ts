@@ -212,6 +212,96 @@ test('a coluna lateral cheia cabe na janela de 800px, encolhendo por dentro', as
   expect(altura, 'a coluna lateral não encolheu -- continua no tamanho natural').toBeLessThan(887);
 });
 
+/**
+ * ⚠️ **A MOLDURA NÃO PODE VOLTAR A INFLAR** (passada de espaçamento, 29/08).
+ *
+ * Com a Hierarquia virando tela de altura fixa, a coluna lateral passou a ter
+ * um orçamento vertical FECHADO — e tudo que a moldura come sai do conteúdo.
+ * Medido aqui, nesta mesma janela de 1280×800 com as quatro regiões cheias:
+ * a coluna tinha 518px, dos quais **356 de moldura e 162 de conteúdo** — 69%
+ * do espaço vertical sem mostrar nada, com "Básicas da empresa" em 38px (dois
+ * terços de uma linha).
+ *
+ * Um conselho adversarial propôs resolver REMOVENDO elementos (o cartão
+ * aninhado, a rubrica "Categorias"). O dono recusou — "gostei do design
+ * atual, mas concordo que ficou muito apertado, acho que só precisamos polir
+ * o espaçamento geral" — e aprovou uma remoção só: a legenda repetida do
+ * gatilho de grau novo. O resto veio de apertar espaço que se SOMAVA sem
+ * comunicar nada (padding dentro de padding, gaps de moldura, entrelinha de
+ * rubrica): **356 -> 287px, 69px devolvidos ao conteúdo**.
+ *
+ * O teto de 300 é o medido mais ~13px de folga para variação de métrica de
+ * fonte entre plataformas. Ele é apertado de propósito: reinflar qualquer um
+ * dos termos que a passada apertou (o menor deles vale 8px) ou trazer a
+ * legenda de volta (18px) estoura o número. Se este teste ficar vermelho, a
+ * pergunta é "o que voltou a engordar a moldura?", não "aumenta o teto".
+ */
+test('a moldura da coluna lateral nao voltou a inflar -- o conteudo tem o espaco de volta', async ({
+  page,
+}) => {
+  await comTudoCheio(page);
+  await page.setViewportSize(NOTEBOOK);
+  await irParaLista(page);
+
+  const m = await page.evaluate(() => {
+    const altura = (seletor: string) => {
+      const el = document.querySelector(seletor);
+      if (!el) throw new Error(`não achei ${seletor}`);
+      return el.getBoundingClientRect().height;
+    };
+    const coluna = document.querySelector('[data-graus-hierarquia]')?.parentElement as HTMLElement;
+    const graus = altura('[data-graus-hierarquia] ul');
+    const basicas = altura('[data-lista-categorias]');
+    const porSetor = altura('[data-por-setor]');
+    return {
+      graus: Math.round(graus),
+      basicas: Math.round(basicas),
+      porSetor: Math.round(porSetor),
+      moldura: Math.round(coluna.getBoundingClientRect().height - (graus + basicas + porSetor)),
+    };
+  });
+
+  expect(
+    m.moldura,
+    `a moldura da coluna lateral voltou a ${m.moldura}px (era 356 antes da passada, ` +
+      `287 depois) -- as três regiões estão em ${m.graus}/${m.basicas}/${m.porSetor}px`,
+  ).toBeLessThanOrEqual(300);
+
+  // O outro lado da mesma moeda: nenhuma das três pode voltar a mostrar menos
+  // de uma linha inteira. A menor linha das três é a de categoria básica,
+  // 56px (`py-1.5` + `size-11`) — "Básicas" mostrava 38px antes.
+  expect(m.basicas, 'a lista de "Básicas da empresa" voltou a cortar a primeira linha').toBeGreaterThanOrEqual(56);
+});
+
+/**
+ * O PISO DO DEDO, medido em vez de prometido: apertar padding não pode
+ * derrubar nenhum alvo focável abaixo de 44px (WCAG 2.5.5 / o padrão do
+ * projeto). É a trava dura da passada de espaçamento — o limite que diz até
+ * onde a moldura pode encolher.
+ */
+test('nenhum alvo focavel da Hierarquia caiu abaixo de 44px', async ({ page }) => {
+  await comTudoCheio(page);
+  await page.setViewportSize(NOTEBOOK);
+  await irParaLista(page);
+
+  const baixinhos = await page.evaluate(() => {
+    const alvos = document.querySelectorAll<HTMLElement>(
+      '[data-hierarquia] button, [data-hierarquia] a[href], [data-hierarquia] input, [data-hierarquia] select',
+    );
+    return Array.from(alvos)
+      // `offsetParent` nulo = escondido (nada a medir num alvo que não existe
+      // na tela); alvo de altura 0 idem.
+      .filter((el) => el.offsetParent !== null)
+      .map((el) => ({
+        altura: Math.round(el.getBoundingClientRect().height),
+        nome: (el.getAttribute('aria-label') ?? el.textContent ?? '(sem nome)').trim().slice(0, 40),
+      }))
+      .filter((a) => a.altura > 0 && a.altura < 44);
+  });
+
+  expect(baixinhos, `alvos abaixo do piso de 44px: ${JSON.stringify(baixinhos)}`).toEqual([]);
+});
+
 // ── 3. O efeito colateral que a altura fixa criou, e o conserto ─────────────
 
 /**
