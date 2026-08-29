@@ -179,6 +179,80 @@ banco. Então continuam obrigatórios:
 
 # PARTE 2 — ESTADO MEDIDO
 
+## Hierarquia A3a — lista, criação e corte das abas — EM ANDAMENTO em 28/08
+
+Plano: `docs/superpowers/plans/2026-08-28-hierarquia-a3a-lista-criacao-corte.md`.
+Ledger: `.superpowers/sdd/2026-08-28-hierarquia-a3a-lista-criacao-corte/progress.md`.
+
+⚠️ **NADA desta fase está em produção.** `origin/master..HEAD` são quatro
+commits no worktree `empresa-polimento`. A grade que está no ar é a **anterior ao
+realinhamento** — a que o dono viu e reprovou.
+
+| | Estado |
+|---|---|
+| **T1 · a visão em lista** | ✅ `a3fbc9e`, 11 testes novos |
+| **Passada de design** (fora do plano) | ✅ `9be1915`, 6 de 7 divergências corrigidas |
+| **T2 · criação na grade** | 🔄 em execução |
+| **T3 · criação na lista + estados B7** | ⏳ |
+| **T4 · cortar as abas** | ⏳ portão por **diff estrutural** |
+
+**Decisão da T1, do implementador:** abaixo de 640px a visão é **sempre lista**,
+mesmo com "grade" guardado — largura é limite físico da tela atual e vence sobre
+preferência de sessão anterior. Acima do tablet a escolha lembrada volta a valer.
+
+### ⭐ A lição de método que esta fase comprou: o mockup ficou fora dos briefs
+
+O dono olhou a tela e disse que estava **"muito diferente do nosso brainstorm"**.
+Investigado: a implementação divergiu do mockup aprovado em **sete pontos
+medidos**, e um deles causou defeito de acessibilidade (a placa de cargo usou
+cores de acento que o mockup nunca pediu, reprovando **3,96:1**).
+
+**A causa é do controlador, não dos implementadores.** Os planos foram escritos a
+partir do spec em **texto**, e o spec descreve a matriz em prosa. O mockup, que
+tinha as medidas — `min-height: 56px` da célula, o chip afundado da placa, as
+setas do canto, a tinta que desbota por grau — **ficou fora dos briefs**. Nenhum
+implementador nem revisor tinha como saber. Construíram exatamente o que
+receberam.
+
+> **Regra: todo brief de tarefa que desenha UI carrega o caminho do mockup.**
+> E carrega **no arquivo do brief**, não no despacho — o `task-brief` extrai só a
+> seção da tarefa, então a complementação é a mão, depois do script.
+
+**O mockup aprovado:** `.superpowers/brainstorm/87005-1787842641/content/matriz-v2.html`
+(e `tela-completa-v2.html`, ao lado).
+⚠️ **`.superpowers/` é git-ignored — esses arquivos só existem na máquina do
+dono.** Se sumirem, a referência do que ele aprovou some junto.
+
+Resultado do realinhamento (`9be1915`): canto com as setas · densidade da célula ·
+fundo por grau · largura igual para "Sem setor" · coluna "+ Novo setor" (sem
+handler — ligar é a T2). Contraste da placa depois: **5,41 claro / 9,94 escuro**.
+A divergência #4 foi **parcialmente refutada**: a barra da faixa já variava; o
+defeito real era **colapso de cauda acima de 4 graus**, corrigido para 5 baldes.
+
+### ⚠️ Dois erros de processo desta fase, os dois do controlador
+
+1. **Afirmar sem medir.** Um implementador disse que a placa da Grade *"pode ter a
+   mesma dívida latente"* — hipótese. O controlador **endureceu isso em afirmação**
+   e contou ao dono como fato. Medido depois por dois agentes independentes: a
+   Grade media **5,34 claro / 6,90 escuro** — já passava. O 3,96:1 era da **Lista**.
+   Foi o **terceiro** erro da mesma família no mesmo dia (o `3,13:1` da tabela de
+   contraste e o `grep -l` lido como "importa" foram os outros dois).
+2. **Dois implementadores no mesmo arquivo ao mesmo tempo.** O conserto de um bug
+   e a passada de design foram despachados **em paralelo**, e os dois editavam
+   `GradeHierarquia.tsx`. O commit `9be1915` varreu o trabalho dos dois. **Deu
+   certo por acaso** — chegaram à mesma solução de forma independente. A regra que
+   a skill já traz e que foi quebrada sob pressão de prazo: **nunca dois
+   implementadores no mesmo arquivo, nem com escopos "diferentes".**
+
+### O risco vigiado desta fase: a mesma trava em duas gramáticas
+
+As três travas de autoridade (`souDono` para setor, `podeCriar` para cargo,
+`possoCriarFuncionario` para pessoa) aparecem na **grade** (T2) e na **lista**
+(T3). Não é conflito de arquivo — é conflito de **verdade**: duas cópias de regra
+de segurança divergem em silêncio, alguém conserta uma e esquece a outra, e a UI
+passa a oferecer numa visão o que nega na outra. O plano manda **extrair se
+couber e justificar se não couber**; a revisão da T3 confere.
+
 ## Hierarquia A2 — os painéis — fechado em 28/08 com CINCO tarefas, não seis
 
 Plano: `docs/superpowers/plans/2026-08-28-hierarquia-a2-paineis.md`.
@@ -836,12 +910,16 @@ fast-forward; só falta um `git pull` no checkout principal.
 código do `tail`. Investigado antes de publicar: não era regressão (ver a dívida
 na PARTE 6). Foi o que ensinou a rodar projeto por projeto.
 
-### A autorização de merge/push NÃO se estende às fases seguintes
+### ~~A autorização de merge/push NÃO se estende às fases seguintes~~ — SUPERADA em 28/08
 
-Ela foi deste trabalho, destes 27 commits. O protocolo de ausência do dono
-("assuma o recomendado e siga") **não cobre ação irreversível ou voltada para
-fora** — merge e push seguem exigindo palavra explícita dele, uma por vez. O que
-for construído na ausência dele fica commitado e esperando.
+⚠️ **Esta seção descrevia o regime do A1 e ficou obsoleta no mesmo dia.** Ela
+dizia que merge e push exigiam palavra explícita do dono, uma por vez.
+
+**Não exigem mais.** O dono autorizou merge e push **de forma permanente** em
+28/08. O que resta é **disciplina, não permissão**: publicar só **fase fechada e
+medida**, com a suíte rodada **projeto por projeto**. Ver a seção "Como decidir no
+lugar do dono" logo abaixo, que já registrava isso — o texto acima a contradizia
+dentro do mesmo documento.
 
 ### ⚠️ O que está em produção e ainda não faz nada — decisão do dono em 28/08: DEIXAR
 
@@ -888,11 +966,20 @@ seguir"*.
 1. ~~Consertar o `--text-muted` do `.tema-empresa`~~ — ✅ **FEITO em 28/08**, e
    virou fase própria porque eram **três** tokens, não um. Ver a seção dela na
    PARTE 2.
-2. **AQUI → A2 · painéis + corte das abas** — a continuação normal da campanha.
-   É quem faz a grade EDITAR e quem apaga as abas.
+2. ~~**A2 · painéis + corte das abas**~~ — ✅ **FECHADO e PUBLICADO em 28/08**,
+   com **cinco** tarefas. O corte das abas **não** foi executado: o portão de
+   cobertura disparou e a tarefa migrou para o A3a.
+3. **AQUI → A3a · lista + criação + corte** — a fase em execução. Ver a seção
+   dela no topo da PARTE 2.
 
-Depois disso seguem A3 (fecha a Fase A), e as Fases B (DRE) e C (Análises +
-Painel), com spec pronto e plano não escrito.
+Depois do A3a: **A3b · arrastar** (B6, com `dnd-kit`), fatiado como fase própria
+por decisão do dono, porque é refinamento e traz dependência nova. Isso fecha a
+Fase A. Depois seguem as Fases **B** (DRE) e **C** (Análises + Painel), com spec
+pronto e plano não escrito.
+
+⚠️ **O dono pediu a skill `/design` para o que ainda não tem mockup** — o A3b e
+as Fases B e C. É a resposta direta ao que custou a passada de design: desenhar
+antes, e o brief carregar o desenho.
 
 ### ✅ RESOLVIDAS em 28/08 — as três viram DÍVIDA, por decisão do dono
 

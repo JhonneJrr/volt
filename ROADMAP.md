@@ -84,8 +84,13 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 ## Trilha D — Modo Empresa
 
 > 📍 **A fonte da verdade desta trilha é [`docs/ROADMAP-EMPRESA.md`](docs/ROADMAP-EMPRESA.md).**
-> Ela já tem três fases encadeadas (E1, 2A, 2B) e um estado de produção que
+> A tabela abaixo cobre até a Fase 6; **de 27/08 em diante a trilha virou uma
+> campanha de reestruturação de UI/UX de 4 telas** (Hierarquia, DRE, Análises,
+> Painel), fatiada em planos A1/A2/A3a/A3b + Fases B e C. O estado de produção
 > **diverge da branch** — o detalhe mora lá, medido, com data.
+>
+> **Em 28/08:** A1, contraste AA e A2 publicados em `origin/master`; **A3a em
+> execução** num worktree, ainda **não publicado**.
 >
 > ⚠️ **A entrada 21 da linha do tempo, mais abaixo, está DESATUALIZADA**: ela diz
 > que `consultar-cnpj`, `verificar-cpf` e a `consultor-ia` corrigida não subiram.
