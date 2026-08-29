@@ -18,6 +18,7 @@ import type { VinculoDoMembro } from '../../../lib/services/espacos';
 import type { MembroDoEspaco, UUID } from '../../../types';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { DialogoCriarFuncionario } from '../components/DialogoCriarFuncionario';
+import { autoridadeDeCriacao } from '../hierarquia/autoridadeDeCriacao';
 import { membrosVisiveis } from '../hierarquia/recortePorQuemOlha';
 
 /** Nome nulo NÃO é caso raro: informar o nome é opcional, e o perfil nasce NULL
@@ -482,7 +483,12 @@ export function PessoasPage() {
   // servidor recusa" que esta fase corrigiu em todos os outros controles
   // desta mesma tela (Novo cargo, Novo setor, os dois `<select>`, Desligar/
   // Religar) — este ficou de fora.
-  const possoCriarFuncionario = souDono || temVerbo(meuCargo, 'gerir_pessoas');
+  //
+  // A fórmula saiu daqui para `autoridadeDeCriacao.ts` na Tarefa 2 do A3a
+  // (nada mudou nela): a grade e a lista da Hierarquia passaram a oferecer o
+  // MESMO gatilho de criar pessoa, e três cópias de uma trava de autoridade
+  // divergem em silêncio — alguém aperta uma e esquece as outras.
+  const possoCriarFuncionario = autoridadeDeCriacao(souDono, meuCargo).pessoa;
 
   // Extraído para `recortePorQuemOlha.ts` na correção da Tarefa 6 do plano
   // Hierarquia A1: a Grade (visão alternativa às três abas) precisa do MESMO

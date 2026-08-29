@@ -150,11 +150,13 @@ test('todo alvo focavel da grade respeita o piso de 44px', async ({ page }) => {
   // E a contagem é EXATA contra a fixture, não `> 0`: 2 cabeçalhos de setor
   // (Comercial e Operações -- "Sem setor" é <div>, não botão) + 3 placas de
   // cargo (Gerente e Gerente de Ops no grau 3, Analista no grau 7) + 5
-  // cartões de pessoa (Dono Teste, Bruno, Diego, Marcos, Tiago) + 1 botão
-  // "+ Novo setor" (divergência #7 do realinhamento ao mockup, 28/08) --
-  // ele conta AQUI de propósito: `disabled` continua sendo um `<button>`
-  // que o seletor casa e que precisa do MESMO piso de 44px que teria ligado.
-  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(11);
+  // cartões de pessoa (Dono Teste, Bruno, Diego, Marcos, Tiago) = 10, mais os
+  // TRÊS pontos de criação da Tarefa 2 do A3a, que quem olha aqui (o dono)
+  // alcança todos: 1 "Novo setor" (coluna fantasma) + 2 "Novo cargo neste
+  // grau" (faixas 3 e 7 -- a faixa "Sem cargo definido" não é grau e não
+  // recebe gatilho) + 6 "Nova pessoa" (as 6 células VAZIAS das 9 da matriz:
+  // ocupadas são Comercial×3, Comercial×7 e Sem setor×sem cargo).
+  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(19);
   for (let i = 0; i < total; i += 1) {
     const caixa = await focaveis.nth(i).boundingBox();
     if (!caixa) continue;
@@ -219,7 +221,14 @@ test('a celula vazia da grade nao incha -- guarda a densidade do mockup', async 
   // arquivo). Pega o `<div>` que carrega a densidade, não o `<td>` em volta.
   const celulaVazia = linhaGrau3.locator('td').nth(1).locator('> div');
   await expect(celulaVazia).toBeVisible();
-  await expect(celulaVazia.getByRole('button')).toHaveCount(0); // confirma que está mesmo vazia.
+  // Confirma que está mesmo vazia DE GENTE. Desde a Tarefa 2 do A3a a célula
+  // vazia hospeda o gatilho "Nova pessoa" (spec B4, "célula vazia oferece
+  // '+ pessoa'"), então "zero botões" deixou de ser o sinal de vazio -- o
+  // sinal é não haver cartão de pessoa, e o único botão ser o convite.
+  await expect(celulaVazia.getByRole('button')).toHaveCount(1);
+  await expect(celulaVazia.getByRole('button', { name: /^Nova pessoa em / })).toBeVisible();
+  // E o gatilho de 44px cabe nos 56px do mockup sem inchar a célula -- é
+  // exatamente isso que as duas medidas abaixo continuam guardando.
   const caixa = await celulaVazia.boundingBox();
   if (caixa === null) throw new Error('caixa nao encontrada -- celula vazia sem boundingBox');
   expect(caixa.height, 'a celula vazia inchou alem dos 56px do mockup').toBeLessThanOrEqual(58);
@@ -249,16 +258,21 @@ test('a coluna "Sem setor" tem o mesmo min-width das colunas de setor real', asy
 });
 
 /**
- * "+ Novo setor" (divergência #7): só a coluna e o botão, no piso do mockup
- * (`.plus`, `matriz-v2.html:75` -- 44px, borda tracejada). `disabled` prova
- * que NENHUM ponto de criação funcional foi construído aqui -- ligar o "+" é
- * a Tarefa 2 do A3a, tarefa seguinte a esta.
+ * "+ Novo setor" (divergência #7): a coluna fantasma e o botão, no piso do
+ * mockup (`.plus`, `matriz-v2.html:75` -- 44px, borda tracejada).
+ *
+ * Nasceu `disabled` na tarefa de realinhamento visual (28/08) e a Tarefa 2 do
+ * A3a o LIGOU -- por isso a asserção de `disabled` saiu daqui: o que ela
+ * protegia ("nenhum ponto de criação funcional foi construído na tarefa de
+ * design") é uma verdade daquela tarefa, não do produto, e o comportamento
+ * ligado é agora coberto por `criacao-na-grade.spec.ts` (o gatilho abre o
+ * formulário, cria de verdade e só aparece para o dono). O que ficou aqui é a
+ * geometria, que continua sendo desta suíte.
  */
-test('a coluna "+ Novo setor" existe, no piso de 44px, mas sem ligar nada ainda', async ({ page }) => {
+test('a coluna "+ Novo setor" existe, no piso de 44px', async ({ page }) => {
   await abrirGrade(page);
   const botaoNovoSetor = page.getByRole('button', { name: 'Novo setor' });
   await expect(botaoNovoSetor).toBeVisible();
-  await expect(botaoNovoSetor).toBeDisabled();
   const caixa = await botaoNovoSetor.boundingBox();
   if (caixa === null) throw new Error('caixa nao encontrada -- botao "Novo setor" sem boundingBox');
   expect(caixa.height, 'o botao "Novo setor" abaixo do piso de 44px').toBeGreaterThanOrEqual(44);

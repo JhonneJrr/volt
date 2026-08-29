@@ -195,6 +195,24 @@ export interface DialogoCriarFuncionarioProps {
   onClose: () => void;
   /** Espaço de empresa em que a conta nasce — sempre não-nulo (quem chama garante). */
   espacoId: UUID;
+  /**
+   * Setor e cargo já preenchidos pela POSIÇÃO de onde o diálogo foi aberto
+   * (spec A3, "criar é onde você clica" — Tarefa 2 do plano A3a): a célula da
+   * grade sabe os dois, e perguntar de novo o que o clique já respondeu é
+   * exatamente o que o A3 proíbe. Ausentes (a aba Pessoas, cujo botão fica no
+   * topo da tela e não representa posição nenhuma) o formulário abre vazio,
+   * como sempre abriu.
+   *
+   * São valores INICIAIS, não controlados: quem abriu escolhe o ponto de
+   * partida, e a partir daí o `<select>` é do usuário. Quem passa o cargo é
+   * responsável por passar um que o próprio `cargosOfertados` abaixo
+   * ofereceria — `<select>` com `value` fora das `<option>` não seleciona nada
+   * na tela e mandaria ao servidor um cargo que ele recusa
+   * (`HierarquiaPage.cargoOfertavel` faz esse filtro, onde a lista de cargos
+   * já está carregada).
+   */
+  setorInicialId?: UUID | null;
+  cargoInicialId?: UUID | null;
 }
 
 /**
@@ -249,7 +267,13 @@ export interface DialogoCriarFuncionarioProps {
  * qualquer membro; o recorte aqui é só sobre o que É OFERECIDO, não sobre o
  * que pode ser LIDO.
  */
-export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCriarFuncionarioProps) {
+export function DialogoCriarFuncionario({
+  open,
+  onClose,
+  espacoId,
+  setorInicialId = null,
+  cargoInicialId = null,
+}: DialogoCriarFuncionarioProps) {
   const queryClient = useQueryClient();
   const copiarRef = useRef<HTMLButtonElement>(null);
 
@@ -306,13 +330,20 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
   // quanto ao FECHAR (ver o comentário da senha acima). SEM guarda de `open`
   // de propósito: rodar nas duas transições é o que garante que o estado já
   // está limpo antes de o usuário conseguir reabrir o diálogo.
+  //
+  // "Zerar" setor/cargo passou a significar VOLTAR AO INICIAL, não à string
+  // vazia (Tarefa 2 do A3a): abrir pela célula da grade já traz os dois da
+  // posição. Sem pré-preenchimento os iniciais são `null` e o efeito faz o que
+  // sempre fez. Os dois entram nas dependências porque o valor inicial muda de
+  // uma abertura para a outra (cada célula tem o seu) — e só muda junto com
+  // `open`, então nenhum formulário meio preenchido é zerado no caminho.
   useEffect(() => {
     setNome('');
     setEmail('');
     setCpf('');
     setNascimento('');
-    setSetorId('');
-    setCargoId('');
+    setSetorId(setorInicialId ?? '');
+    setCargoId(cargoInicialId ?? '');
     setErroNome(null);
     setErroEmail(null);
     setErroCpf(null);
@@ -321,7 +352,7 @@ export function DialogoCriarFuncionario({ open, onClose, espacoId }: DialogoCria
     setEnviando(false);
     setCriado(null);
     setCopiado(false);
-  }, [open]);
+  }, [open, setorInicialId, cargoInicialId]);
 
   // O `Dialog` compartilhado foca o primeiro elemento FOCÁVEL DO PAINEL
   // INTEIRO — que é o botão "Fechar" do cabeçalho, porque ele vem antes do

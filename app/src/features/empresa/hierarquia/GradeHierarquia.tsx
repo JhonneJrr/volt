@@ -16,10 +16,13 @@
  * (`ListaHierarquia.tsx`, comentário junto da placa de cargo lá). O `<button>`
  * que a contém leva o piso de 44px; a placa, menor, vive dentro dele.
  */
+import { Plus } from 'lucide-react';
 import { cn } from '../../../components/ui/utils';
 import { formatBRLSemCentavos } from '../../../lib/format';
+import { CriacaoInline } from '../components/CriacaoInline';
 import { CartaoDePessoa } from './CartaoDePessoa';
 import { corDoSetor } from './corDoSetor';
+import type { CriacaoNaHierarquia } from './autoridadeDeCriacao';
 import type { FaixaDeGrau, MatrizDaHierarquia } from './montarMatriz';
 import type { UUID } from '../../../types';
 
@@ -126,17 +129,96 @@ function escalaDaFaixa(faixa: FaixaDeGrau): { numeral: string; placa: string; ba
   };
 }
 
+/**
+ * O visual comum aos três gatilhos de criação: caixa TRACEJADA com texto em
+ * `text-text-muted` — tradução direta do `--t3` que o mockup dá a `.plus`,
+ * `.addcg` e `.addp` (`matriz-v2.html:75,92,120`), e o mesmo vocabulário que a
+ * coluna "Sem setor" já usa nesta grade (e a Lista no cabeçalho de grupo) para
+ * "aqui ainda não há entidade nenhuma". No hover/foco acende em acento, que é
+ * o `.plus.on` / `.addp.show` do mockup (`:77,122`).
+ *
+ * ⚠️ **O ponto mais apertado de AA da tela nova é o gatilho de PESSOA**: ele
+ * vive DENTRO da célula, e o fundo dela é a tinta de acento que fica mais
+ * forte quanto mais alto o grau (`escalaDaFaixa.fundo`). MEDIDO sobre a tinta
+ * mais forte (`bg-accent-soft` cheio, faixa de topo): **4,72:1 no claro /
+ * 5,47:1 no escuro** — passa, com pouca margem no claro. Se essa tinta
+ * escurecer, REMEÇA antes de assumir que continua passando;
+ * `criacao-na-grade.spec.ts` mede os três nos dois temas a cada rodada.
+ *
+ * A cor mora AQUI, uma vez, e nunca sobreposta por fora: `cn()` deste projeto
+ * é `join(' ')` puro, então um `text-*` passado por cima desta constante NÃO
+ * vence — quem decide entre duas utilitárias de `color` é a ordem no CSS
+ * gerado, não a ordem na string.
+ *
+ * O piso de 44px também não está aqui: a caixa que precisa medir 44px é
+ * diferente em cada gatilho (o `<button>` inteiro no setor e na pessoa; no
+ * cargo, o `<button>` em volta do chip pequeno, exatamente como as placas de
+ * cargo vizinhas já fazem).
+ */
+const GATILHO_DE_CRIACAO = cn(
+  'rounded-glass-sm border border-dashed border-border-glass-strong text-text-muted',
+  'transition-colors duration-[var(--duration-fast)] ease-glass',
+  'hover:border-accent hover:bg-accent-soft hover:text-accent-strong',
+);
+
+/** Foco visível, idêntico ao dos alvos que já existem na grade. */
+const FOCO_VISIVEL = 'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2';
+
+/**
+ * `data-criacao="setor|cargo|pessoa"` nos três gatilhos — mesma família do
+ * `data-hierarquia` da raiz da página. Não é enfeite de teste: o piso de AA
+ * é medido por `corDoTextoPintadoDe`, que recebe um SELETOR CSS (não um
+ * `Locator`), e sem uma âncora estável o alvo do contraste teria de ser uma
+ * cadeia de `>` sobre a estrutura interna do `CriacaoInline` — que quebra na
+ * primeira mudança daquele componente e mede outra coisa em silêncio.
+ */
+
+/**
+ * O cargo que a POSIÇÃO determina, para o pré-preenchimento do diálogo de
+ * pessoa. Uma faixa é um GRAU, e um grau pode ter vários cargos (0044 permite
+ * empate) — com dois, "aquele cargo" simplesmente não existe, e chutar o
+ * primeiro seria inventar dado que o clique não disse. Nesse caso o diálogo
+ * abre com o setor preenchido e o cargo em aberto, que é a leitura honesta da
+ * posição. Zero cargos (a faixa "Sem cargo definido") cai no mesmo `null`.
+ */
+function cargoDeterminadoPelaFaixa(faixa: FaixaDeGrau): UUID | null {
+  return faixa.cargos.length === 1 ? faixa.cargos[0].id : null;
+}
+
+/**
+ * ── OS TRÊS PONTOS DE CRIAÇÃO (spec A3, "criar é onde você clica") ──────────
+ * Cada eixo cria o seu, e a POSIÇÃO já é o dado: setor na coluna fantasma à
+ * direita do cabeçalho, cargo no fim da faixa do grau (que já sabe o nível), e
+ * pessoa dentro da célula (que já sabe o setor e — quando a faixa tem um cargo
+ * só — o cargo). Nenhum formulário pergunta de novo o que o clique respondeu.
+ *
+ * **Todo gatilho leva rótulo em TEXTO.** O mockup aprovado usa um "+" mudo
+ * (`.plus`/`.addcg`/`.addp`, `matriz-v2.html:75,92,120`); o spec A3 registra o
+ * corolário medido com o próprio dono, DEPOIS do mockup: um "+" sem rótulo
+ * **não é descoberto** — ele não achou o de criar setor e perguntou onde
+ * ficava. Onde os dois discordam, o achado medido vence, e é a única
+ * divergência deliberada desta tarefa em relação ao mockup (a coluna fantasma
+ * deixa de ter os 56px fixos de lá, porque o rótulo não cabe neles).
+ *
+ * As travas de autoridade NÃO moram aqui: chegam prontas em `criacao`
+ * (`autoridadeDeCriacao.ts`), o mesmo objeto que a Lista recebe — duas cópias
+ * de uma regra de segurança divergiriam em silêncio. Se quem olha não pode, o
+ * gatilho não é renderizado (nem `disabled`, nem escondido por CSS).
+ */
 export function GradeHierarquia({
   matriz,
   aoAbrirSetor,
   aoAbrirCargo,
   aoAbrirPessoa,
   gastoPorSetorId,
+  criacao,
 }: {
   matriz: MatrizDaHierarquia;
   aoAbrirSetor: (setorId: UUID) => void;
   aoAbrirCargo: (cargoId: UUID) => void;
   aoAbrirPessoa: (usuarioId: UUID) => void;
+  /** Os três pontos de criação, já com as travas resolvidas — ver acima. */
+  criacao: CriacaoNaHierarquia;
   /**
    * Gasto do período (reais, só SAÍDAS) por `setorId` -- `null` = a coluna
    * "Sem setor" também usa a chave `null` (mesmo balde de `gastoPorSetor`,
@@ -265,29 +347,43 @@ export function GradeHierarquia({
                 )}
               </th>
             ))}
-            {/* Coluna "+ Novo setor" (divergência #7): só a coluna e o botão,
-                no piso de 44px do mockup (`.plus`, `matriz-v2.html:75`) --
-                SEM handler. Ligar o "+" é a Tarefa 2 do A3a, que vem depois
-                desta tarefa de realinhamento visual; construir o fluxo aqui
-                atropelaria essa tarefa. `disabled` deixa a intenção
-                inequívoca (não é "esqueceram o onClick"), e o teste do piso
-                de 44px (`grade-hierarquia.spec.ts`) mede a caixa de todo
-                `button`/`a` da tabela, disabled ou não -- o botão precisa do
-                mesmo tamanho que teria ligado. */}
-            <th scope="col" className="w-14 pb-3 pl-1.5 align-bottom">
-              <button
-                type="button"
-                disabled
-                aria-label="Novo setor"
-                title="Novo setor"
-                className={cn(
-                  'flex size-11 items-center justify-center rounded-glass-sm border border-dashed',
-                  'border-border-glass-strong text-lg text-text-muted disabled:cursor-not-allowed',
-                )}
-              >
-                +
-              </button>
-            </th>
+            {/* A COLUNA FANTASMA "Novo setor" (divergência #7 do
+                realinhamento ao mockup + Tarefa 2 do A3a). A coluna nasceu na
+                tarefa de design com o botão `disabled`; aqui ela ganha o
+                handler e o RÓTULO EM TEXTO.
+
+                Duas divergências deliberadas do mockup, as duas registradas
+                no docblock do componente: o `.plus` de lá é um "+" mudo de
+                56px de coluna (`matriz-v2.html:74-76,205`), e (1) o spec A3
+                exige rótulo em texto, que não cabe em 56px -- a coluna passa
+                a ser dimensionada pelo conteúdo; (2) o botão deixa de existir
+                para quem não é dono, em vez de aparecer desabilitado:
+                `setores_insert` (0030) é privilégio do dono, e um botão morto
+                na tela é a mesma promessa falsa que "oferecer o que o
+                servidor recusa". */}
+            {criacao.podeCriarSetor && (
+              <th scope="col" className="pb-3 pl-1.5 align-bottom">
+                <CriacaoInline
+                  rotulo="setor"
+                  aoCriar={criacao.aoCriarSetor}
+                  renderGatilho={(abrir) => (
+                    <button
+                      type="button"
+                      onClick={abrir}
+                      data-criacao="setor"
+                      className={cn(
+                        'flex min-h-11 items-center gap-1.5 px-3 text-[13px] font-semibold whitespace-nowrap',
+                        GATILHO_DE_CRIACAO,
+                        FOCO_VISIVEL,
+                      )}
+                    >
+                      <Plus size={14} aria-hidden />
+                      Novo setor
+                    </button>
+                  )}
+                />
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -337,7 +433,15 @@ export function GradeHierarquia({
                     >
                       {faixa.nivel ?? '—'}
                     </span>
-                    <span className="min-w-0">
+                    {/* `<div>`, não `<span>` (Tarefa 2): o gatilho "Novo cargo
+                        neste grau" é um `CriacaoInline`, cuja raiz é um
+                        `<div class="relative inline-block">` — `<div>` dentro
+                        de `<span>` é aninhamento inválido. Como este elemento
+                        é filho de um container `flex`, ele já era blockificado
+                        antes: a troca não move um pixel, e os seletores dos
+                        testes miram `th > div > span` (a barra) e
+                        `th button > span` (a placa), nenhum dos dois este nó. */}
+                    <div className="min-w-0">
                       {faixa.cargos.map((cargo) => (
                         <button
                           key={cargo.id}
@@ -372,42 +476,120 @@ export function GradeHierarquia({
                           </span>
                         </button>
                       ))}
-                    </span>
+
+                      {/* "Novo cargo neste grau" — o gatilho de cargo, no FIM
+                          da faixa (`.addcg` do mockup, `matriz-v2.html:92`,
+                          que vem logo depois dos chips de cargo). O grau JÁ
+                          VEM PREENCHIDO: é o ponto da decisão A3 — criar aqui
+                          sabe o nível, e nenhum formulário volta a perguntar.
+
+                          `podeCriarCargoNoGrau` (não um booleano solto) porque
+                          a trava tem DOIS eixos: o verbo e o grau. Um delegado
+                          de grau 3 pode criar no grau 4 e não no 2, então a
+                          faixa 2 não pode oferecer o gatilho — nem a faixa
+                          "Sem cargo definido", que não é grau nenhum. */}
+                      {criacao.podeCriarCargoNoGrau(faixa.nivel) && faixa.nivel !== null && (
+                        <CriacaoInline
+                          rotulo="cargo"
+                          aoCriar={(nome) => criacao.aoCriarCargo(faixa.nivel as number, nome)}
+                          renderGatilho={(abrir) => (
+                            <button
+                              type="button"
+                              onClick={abrir}
+                              data-criacao="cargo"
+                              aria-label={`Novo cargo no ${rotuloFaixa}`}
+                              className={cn(
+                                'mr-1.5 mb-0.5 inline-flex min-h-11 items-center rounded-glass-sm',
+                                FOCO_VISIVEL,
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  'inline-flex items-center gap-1 px-2.5 py-1 text-left',
+                                  'font-display text-[11.5px] font-medium',
+                                  GATILHO_DE_CRIACAO,
+                                )}
+                              >
+                                <Plus size={12} className="shrink-0" aria-hidden />
+                                Novo cargo neste grau
+                              </span>
+                            </button>
+                          )}
+                        />
+                      )}
+                    </div>
                   </div>
                 </th>
 
-                {matriz.colunas.map((coluna) => (
-                  <td key={coluna.setorId ?? 'sem-setor'} className="px-1 py-[5px] align-top">
-                    {/* Densidade (divergência #2): `min-h-14` = 56px e
-                        `p-[5px]` batem exatamente com `.cell` do mockup
-                        (`matriz-v2.html:98`), contra os 52px/4px de antes --
-                        era o "muito espaço morto" que o dono apontou.
-                        `escala.fundo` (divergência #3) troca o chapado
-                        `bg-accent-soft/25` fixo por uma tinta que desbota
-                        com o grau, igual a barra ao lado. */}
-                    <div
-                      className={cn(
-                        'flex min-h-14 flex-col gap-[5px] rounded-glass-sm p-[5px]',
-                        escala.fundo,
-                      )}
-                    >
-                      {matriz.pessoasEm(coluna.setorId, faixa.nivel).map((pessoa) => (
-                        <CartaoDePessoa
-                          key={pessoa.usuarioId}
-                          pessoa={pessoa}
-                          nomeDoSetor={coluna.nome}
-                          corDoAnel={corDoSetor({ id: coluna.setorId, cor: coluna.cor })}
-                          aoAbrir={aoAbrirPessoa}
-                        />
-                      ))}
-                    </div>
-                  </td>
-                ))}
-                {/* Célula vazia sob a coluna "+ Novo setor" (divergência #7)
-                    -- mantém uma célula por linha do cabeçalho, como o
-                    mockup faz (`matriz-v2.html:218` etc.); sem conteúdo
-                    algum, porque a linha não tem ação de setor. */}
-                <td aria-hidden="true" />
+                {matriz.colunas.map((coluna) => {
+                  const pessoas = matriz.pessoasEm(coluna.setorId, faixa.nivel);
+                  return (
+                    <td key={coluna.setorId ?? 'sem-setor'} className="px-1 py-[5px] align-top">
+                      {/* Densidade (divergência #2): `min-h-14` = 56px e
+                          `p-[5px]` batem exatamente com `.cell` do mockup
+                          (`matriz-v2.html:98`), contra os 52px/4px de antes --
+                          era o "muito espaço morto" que o dono apontou.
+                          `escala.fundo` (divergência #3) troca o chapado
+                          `bg-accent-soft/25` fixo por uma tinta que desbota
+                          com o grau, igual a barra ao lado. */}
+                      <div
+                        className={cn(
+                          'flex min-h-14 flex-col gap-[5px] rounded-glass-sm p-[5px]',
+                          escala.fundo,
+                        )}
+                      >
+                        {pessoas.map((pessoa) => (
+                          <CartaoDePessoa
+                            key={pessoa.usuarioId}
+                            pessoa={pessoa}
+                            nomeDoSetor={coluna.nome}
+                            corDoAnel={corDoSetor({ id: coluna.setorId, cor: coluna.cor })}
+                            aoAbrir={aoAbrirPessoa}
+                          />
+                        ))}
+
+                        {/* "Nova pessoa" — o terceiro gatilho, DENTRO da
+                            célula, que já sabe o setor e (quando a faixa tem
+                            um cargo só) o cargo. Só na célula VAZIA, verbatim
+                            do spec B4: "Célula vazia oferece '+ pessoa'". Com
+                            gente dentro, o convite viraria ruído em toda
+                            célula da matriz — e o caminho de admitir alguém
+                            para um lugar já ocupado continua sendo o mesmo
+                            gatilho na célula vizinha vazia ou a aba Pessoas.
+
+                            Cabe nos 56px do mockup sem inchar a célula: 44
+                            (piso do dedo) + 2×5 de `p-[5px]` = 54. A densidade
+                            que o dono aprovou fica de pé, e o buraco da matriz
+                            deixa de ser espaço morto. */}
+                        {pessoas.length === 0 && criacao.podeCriarPessoa && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              criacao.aoCriarPessoa(coluna.setorId, cargoDeterminadoPelaFaixa(faixa))
+                            }
+                            data-criacao="pessoa"
+                            aria-label={`Nova pessoa em ${coluna.nome}, ${rotuloFaixa}`}
+                            className={cn(
+                              'flex min-h-11 w-full items-center justify-center gap-1',
+                              'text-[11.5px] font-medium',
+                              GATILHO_DE_CRIACAO,
+                              FOCO_VISIVEL,
+                            )}
+                          >
+                            <Plus size={12} className="shrink-0" aria-hidden />
+                            Nova pessoa
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  );
+                })}
+                {/* Célula vazia sob a coluna fantasma "Novo setor"
+                    (divergência #7) -- mantém uma célula por linha do
+                    cabeçalho, como o mockup faz (`matriz-v2.html:218` etc.).
+                    Some junto com a coluna quando quem olha não é dono: uma
+                    `<td>` a mais que o `<thead>` desalinha a tabela inteira. */}
+                {criacao.podeCriarSetor && <td aria-hidden="true" />}
               </tr>
             );
           })}

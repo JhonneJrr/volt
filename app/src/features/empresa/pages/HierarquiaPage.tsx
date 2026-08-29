@@ -28,9 +28,15 @@ import type { VinculoDoMembro } from '../../../lib/services/espacos';
 import type { UUID } from '../../../types';
 import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
 import { CriacaoInline } from '../components/CriacaoInline';
+import { DialogoCriarFuncionario } from '../components/DialogoCriarFuncionario';
 import { EditorDeCargo } from '../components/EditorDeCargo';
 import { EstadoCarregando, EstadoErro, EstadoVazio } from '../components/EstadosDaTela';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
+import {
+  autoridadeDeCriacao,
+  podeCriarCargoNoGrau,
+  type CriacaoNaHierarquia,
+} from '../hierarquia/autoridadeDeCriacao';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import { ListaHierarquia, useVisaoDaHierarquia } from '../hierarquia/ListaHierarquia';
 import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
@@ -164,8 +170,16 @@ export function HierarquiaPage() {
     if (cargo.nivel <= meuNivel) return false;
     return cargoNaoMaiorQue(cargo, meuCargo);
   }
-  const possoCriarCargo = souDono || (gerirCargos && meuNivel !== null);
-  const nivelMinimo = souDono || meuNivel === null ? 1 : meuNivel + 1;
+  /**
+   * As TRÊS travas de criação, num lugar só (`autoridadeDeCriacao.ts`, Tarefa
+   * 2 do A3a). Antes desta tarefa a de cargo e o `nivelMinimo` viviam aqui
+   * inline e a de pessoa vivia em `PessoasPage`; a Tarefa 3 repete as três na
+   * gramática da LISTA, e duas cópias de regra de segurança divergem em
+   * silêncio. As fórmulas não mudaram — só mudaram de casa.
+   */
+  const autoridade = autoridadeDeCriacao(souDono, meuCargo);
+  const possoCriarCargo = autoridade.cargo;
+  const nivelMinimo = autoridade.nivelMinimoDeCargo;
   /** `null` para o dono (sem restrição); para um delegado, os escopos que não
    *  são mais largos que o dele — mirror da perna de escopo da 0047. */
   const escoposPermitidos = souDono ? null : escoposAoAlcance(meuCargo?.escopo ?? null);
@@ -216,6 +230,57 @@ export function HierarquiaPage() {
   // `GradeHierarquia`, SUBSTITUEM os `() => {}` que só não quebravam nada —
   // este é o ponto do A2 que mata os ~15 botões mudos da grade.
   const [selecao, setSelecao] = useState<SelecaoDoPainel>(null);
+
+  // ── Os três pontos de criação (Tarefa 2 do A3a, spec A3) ──────────────────
+  // `espacoId as UUID`: os três gatilhos só são OFERECIDOS com `espacoId !==
+  // null` (ver `podeCriar*` logo abaixo), então nenhuma mutação parte com o
+  // espaço nulo. As Regras dos Hooks não deixam condicionar a CHAMADA do hook
+  // por isso — é o mesmo `as UUID` que `PessoasPage` já usa ao passar o espaço
+  // para cada linha da tabela.
+  const criarSetorNaGrade = useCriarSetor(espacoId as UUID);
+  const criarCargoNaGrade = useCriarCargo(espacoId as UUID);
+  // A posição de onde o diálogo de conta foi aberto — `null` = fechado. É o
+  // contexto que o spec A3 manda não perguntar de novo.
+  const [criarPessoaEm, setCriarPessoaEm] = useState<{
+    setorId: UUID | null;
+    cargoId: UUID | null;
+  } | null>(null);
+
+  /**
+   * O cargo da POSIÇÃO só vale se `DialogoCriarFuncionario` fosse mesmo
+   * oferecê-lo a quem olha: `cargosOfertados` de lá filtra por
+   * `cargoNaoMaiorQue` (mirror da Edge Function `criar-funcionario`), e um
+   * `<select>` com `value` fora das suas `<option>` não seleciona NADA na tela
+   * enquanto o estado segue apontando para o cargo — o envio mandaria ao
+   * servidor exatamente o cargo que ele recusa com 400. Filtrar aqui (onde a
+   * lista de cargos já está carregada) e não lá dentro é de propósito: com o
+   * diálogo fechado as queries dele estão desabilitadas, e a lista chega
+   * vazia no instante em que o valor inicial é aplicado.
+   */
+  function cargoOfertavel(cargoId: UUID | null): UUID | null {
+    if (cargoId === null || souDono) return cargoId;
+    const cargo = cargos.data?.find((c) => c.id === cargoId) ?? null;
+    return cargo !== null && cargoNaoMaiorQue(cargo, meuCargo) ? cargoId : null;
+  }
+
+  const criacaoNaHierarquia: CriacaoNaHierarquia = {
+    podeCriarSetor: espacoId !== null && autoridade.setor,
+    podeCriarCargoNoGrau: (nivel) => espacoId !== null && podeCriarCargoNoGrau(autoridade, nivel),
+    podeCriarPessoa: espacoId !== null && autoridade.pessoa,
+    aoCriarSetor: (nome) => criarSetorNaGrade.mutateAsync({ nome }).then(() => {}),
+    // O `nivel` vem da FAIXA, sempre — é o ponto do A3. `permissoes: []` só
+    // para o delegado, pela mesma razão registrada em `ListaCargos.aoCriar`: o
+    // default do banco traz três verbos, e a contenção `permissoes <@` da 0045
+    // recusaria a criação de um gerente que não tenha algum deles. O `escopo`
+    // nunca vai no corpo — o default (`proprios`) é o mais estreito que
+    // existe, então nunca é mais largo que o de quem cria (0047).
+    aoCriarCargo: (nivel, nome) =>
+      criarCargoNaGrade
+        .mutateAsync(souDono ? { nome, nivel } : { nome, nivel, permissoes: [] })
+        .then(() => {}),
+    aoCriarPessoa: (setorId, cargoId) =>
+      setCriarPessoaEm({ setorId, cargoId: cargoOfertavel(cargoId) }),
+  };
 
   return (
     <div data-hierarquia className="flex flex-col gap-5">
@@ -268,6 +333,7 @@ export function HierarquiaPage() {
               aoAbrirCargo={(cargoId) => setSelecao({ tipo: 'cargo', id: cargoId })}
               aoAbrirPessoa={(usuarioId) => setSelecao({ tipo: 'pessoa', id: usuarioId })}
               gastoPorSetorId={gastoPorSetorId}
+              criacao={criacaoNaHierarquia}
             />
           )}
         </div>
@@ -402,6 +468,25 @@ export function HierarquiaPage() {
           </>
         )}
       </PainelHierarquia>
+
+      {/* O diálogo de conta de funcionário, aberto pela CÉLULA da grade
+          (Tarefa 2) — o mesmo componente que a aba Pessoas já usa, agora com o
+          setor e o cargo da posição pré-preenchidos. Vive na página, e não
+          dentro do branch da grade, porque a Tarefa 3 abre o mesmo diálogo
+          pela lista.
+
+          Duas instâncias coexistem enquanto as abas existirem (esta e a de
+          `PessoasPage`), e isso é inócuo: `Dialog` devolve `null` fechado, e
+          esta só abre por `criarPessoaEm`, que só a grade escreve. */}
+      {espacoId !== null && (
+        <DialogoCriarFuncionario
+          open={criarPessoaEm !== null}
+          onClose={() => setCriarPessoaEm(null)}
+          espacoId={espacoId}
+          setorInicialId={criarPessoaEm?.setorId ?? null}
+          cargoInicialId={criarPessoaEm?.cargoId ?? null}
+        />
+      )}
     </div>
   );
 }
