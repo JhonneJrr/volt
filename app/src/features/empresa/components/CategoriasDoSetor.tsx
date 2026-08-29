@@ -373,7 +373,20 @@ export function CategoriasDoSetor({
             />
           }
           renderGatilho={(abrir) => (
-            <Button type="button" variant="secondary" size="sm" className="self-start" onClick={abrir}>
+            // `min-h-11` = o piso de 44px do dedo, que `size="sm"` (h-9, 36px)
+            // não alcança sozinho: `cn()` deste projeto é `join(' ')` puro,
+            // então trocar a altura por fora não funcionaria — mas `min-height`
+            // e `height` são propriedades DIFERENTES, e a maior vence no
+            // cálculo da caixa. Entrou quando este componente passou a viver
+            // dentro de `[data-hierarquia]` (o cartão "Categorias" da Lista),
+            // onde o piso é medido; vale igual no painel de Setor.
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="min-h-11 self-start"
+              onClick={abrir}
+            >
               <Plus size={14} aria-hidden />
               Nova {rotuloGatilho}
             </Button>

@@ -41,7 +41,8 @@ import {
 import { DialogoCriarCargo } from '../hierarquia/DialogoCriarCargo';
 import { FaixaDePrimeiroUso, hierarquiaEmPrimeiroUso } from '../hierarquia/EstadosDaHierarquia';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
-import { ListaHierarquia, useVisaoDaHierarquia } from '../hierarquia/ListaHierarquia';
+import { ListaHierarquia } from '../hierarquia/ListaHierarquia';
+import { useVisaoDaHierarquia } from '../hierarquia/visaoDaHierarquia';
 import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
 import { PainelDeCargo } from '../hierarquia/PainelDeCargo';
 import { PainelDePessoa } from '../hierarquia/PainelDePessoa';
@@ -317,6 +318,13 @@ export function HierarquiaPage() {
         aoAbrirSetor={aoAbrirSetor}
         aoAbrirCargo={aoAbrirCargo}
         aoAbrirPessoa={aoAbrirPessoa}
+        // O cartão "Categorias" (a casa das categorias SEM setor, que o corte
+        // das abas deixou órfãs) — os MESMOS três valores que o painel de
+        // Setor já passa para `CategoriasDoSetor` logo abaixo.
+        espacoId={espacoId}
+        souDono={souDono}
+        meuSetorId={meuVinculo?.setor_id ?? null}
+        meuEscopo={meuCargo?.escopo ?? null}
         gastoPorSetorId={gastoPorSetorId}
         mesRotulo={mesRotulo}
       />
@@ -418,6 +426,12 @@ export function HierarquiaPage() {
               aoAbrirSetor={aoAbrirSetor}
               aoAbrirCargo={aoAbrirCargo}
               aoAbrirPessoa={aoAbrirPessoa}
+              // O cartão "Categorias" — mesmos valores de `faixaMaisLista`
+              // acima, e os mesmos que o painel de Setor passa adiante.
+              espacoId={espacoId}
+              souDono={souDono}
+              meuSetorId={meuVinculo?.setor_id ?? null}
+              meuEscopo={meuCargo?.escopo ?? null}
               // A MESMA fonte de gasto que a grade usa no cabeçalho de coluna
               // — uma busca só, dois desenhos, nunca dois números que podem
               // divergir.

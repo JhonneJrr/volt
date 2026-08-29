@@ -11,7 +11,12 @@ import { expect, test } from 'playwright/test';
 import { corDeFundoDe, corDoTextoPintadoDe, razaoDeContraste } from '../visual/helpers/contraste';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
-import { CHAVE_VISAO_HIERARQUIA } from '../../src/features/empresa/hierarquia/ListaHierarquia';
+// ⚠️ A chave vem de `visaoDaHierarquia.ts`, não mais de `ListaHierarquia.tsx`:
+// desde que a Lista monta o cartão "Categorias", importar o COMPONENTE aqui
+// arrastaria `lib/hooks` → `lib/supabase` para dentro do Node do runner, e
+// `import.meta.env` é `undefined` lá (o arquivo inteiro morria antes do
+// primeiro `test()`). Ver o docblock do módulo novo.
+import { CHAVE_VISAO_HIERARQUIA } from '../../src/features/empresa/hierarquia/visaoDaHierarquia';
 
 const EMPRESA_ID = 'empresa-lista-hierarquia';
 const DONO_ID = 'dono-lista-hierarquia';

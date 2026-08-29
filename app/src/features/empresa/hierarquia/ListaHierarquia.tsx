@@ -18,6 +18,10 @@
  *    MESMOS chips de 28px da grade — é por ele que se abre o painel de Cargo.
  *  - **"Cargo num grau novo"** fecha o painel lateral: o equivalente da faixa
  *    "+ Novo grau" da grade (`GatilhoDeGrauNovo`).
+ *  - **O cartão "Categorias" entra ABAIXO do painel lateral, na mesma coluna**
+ *    (29/08, fora do canvas — ver `CartaoDeCategorias`): é onde as categorias
+ *    SEM setor voltaram a ser gerenciáveis depois que o corte das abas as
+ *    deixou órfãs.
  *
  * ⚠️ **O canvas é de DESKTOP.** Abaixo de 640px a Lista continua sendo a única
  * visão (decisão da Tarefa 1, `useVisaoDaHierarquia` abaixo) e o layout
@@ -40,131 +44,18 @@
  * prático de "mostrar gente a mais". `lista-hierarquia.spec.ts` prova essa
  * costura por mutação.
  */
-import { useState, useSyncExternalStore } from 'react';
-import { Plus } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { cn } from '../../../components/ui/utils';
 import { formatBRLSemCentavos } from '../../../lib/format';
+import { useCategorias } from '../../../lib/hooks';
+import type { Escopo } from '../../../lib/permissoes';
 import type { UUID } from '../../../types';
+import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
 import { CriacaoInline } from '../components/CriacaoInline';
 import type { CriacaoNaHierarquia } from './autoridadeDeCriacao';
 import { corDoSetor } from './corDoSetor';
 import { GatilhoDeGrauNovo, menorGrauAoAlcance } from './GatilhoDeGrauNovo';
 import type { ColunaDeSetor, FaixaDeGrau, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
-
-// ── A escolha lembrada + o padrão por largura (Step 4 e Step 5 do brief) ────
-
-export type VisaoDaHierarquia = 'abas' | 'grade' | 'lista';
-
-/**
- * Mesmo padrão de `navEmpresaEstado.ts` (`volt.nav.empresa.recolhida`):
- * chave nomeada com o prefixo `volt.`, leitura/escrita cercadas de
- * `try/catch` porque em Safari com navegação privada o próprio ACESSOR
- * `localStorage` lança antes de chamar `getItem`/`setItem` — um throw aqui
- * subiria até o render de `HierarquiaPage` por causa de uma preferência
- * cosmética. Falhar em silêncio é a degradação certa.
- */
-export const CHAVE_VISAO_HIERARQUIA = 'volt.hierarquia.visao';
-
-function armazenamento(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function ehVisaoValida(valor: string | null): valor is VisaoDaHierarquia {
-  return valor === 'abas' || valor === 'grade' || valor === 'lista';
-}
-
-/** `null` sem valor guardado, ou com valor ilegível/corrompido. */
-// oxlint-disable-next-line react/only-export-components -- helper de localStorage reexportado de propósito (mesmo padrão de `useAbaixoDoBreakpointLg` em NavEmpresa.tsx) para o teste de mutação da persistência poder ler/gravar sem passar pelo React.
-export function lerVisaoLembrada(): VisaoDaHierarquia | null {
-  try {
-    const valor = armazenamento()?.getItem(CHAVE_VISAO_HIERARQUIA) ?? null;
-    return ehVisaoValida(valor) ? valor : null;
-  } catch {
-    return null;
-  }
-}
-
-// oxlint-disable-next-line react/only-export-components -- mesmo par de `lerVisaoLembrada` acima.
-export function gravarVisaoLembrada(visao: VisaoDaHierarquia): void {
-  try {
-    armazenamento()?.setItem(CHAVE_VISAO_HIERARQUIA, visao);
-  } catch {
-    // Preferência cosmética não vale uma exceção que sobe até o render.
-  }
-}
-
-/**
- * O breakpoint `sm:` do Tailwind deste projeto é `min-width: 640px` (sem
- * override de `screens`, mesma base que `NavEmpresa.tsx` documenta para o
- * `lg:`) — "abaixo do tablet" é o complemento `max-width: 639.98px`, na
- * mesma convenção (0,02px de folga) que `CONSULTA_ABAIXO_DO_BREAKPOINT_LG`
- * já usa ali para não haver 1px de sobreposição/lacuna entre as duas
- * consultas.
- *
- * `useSyncExternalStore` + `matchMedia`, não `useEffect`+`useState`: o mesmo
- * raciocínio de `useAbaixoDoBreakpointLg` — sem isso o primeiro paint
- * pintaria com o valor errado até o efeito rodar.
- */
-const CONSULTA_ABAIXO_DO_BREAKPOINT_SM = '(max-width: 639.98px)';
-
-function useAbaixoDoBreakpointSm(): boolean {
-  return useSyncExternalStore(
-    (notificarMudanca) => {
-      const consulta = window.matchMedia(CONSULTA_ABAIXO_DO_BREAKPOINT_SM);
-      consulta.addEventListener('change', notificarMudanca);
-      return () => consulta.removeEventListener('change', notificarMudanca);
-    },
-    () => window.matchMedia(CONSULTA_ABAIXO_DO_BREAKPOINT_SM).matches,
-    // Server snapshot: SPA puro (Vite), sem SSR -- nunca servido de verdade.
-    () => false,
-  );
-}
-
-/**
- * ── QUEM VENCE QUANDO A ESCOLHA LEMBRADA E O PADRÃO POR LARGURA DISCORDAM ──
- *
- * DECISÃO: abaixo do breakpoint tablet (`sm`, 640px), a visão é SEMPRE lista —
- * mesmo que o usuário tenha uma escolha lembrada de "grade". A escolha
- * lembrada só vale a partir do tablet.
- *
- * PORQUÊ: a grade é uma `<table>` com `min-w-[860px]` que PRECISA rolar
- * horizontalmente pra caber qualquer coisa, e a Lista existe exatamente para
- * não depender dessa rolagem em tela pequena. Largura é um limite físico da
- * tela atual; escolha lembrada é uma preferência sobre uma tela que pode caber
- * os dois jeitos. O limite físico vence.
- *
- * ── O PADRÃO PASSOU A SER "GRADE" (redesign de 29/08) ──────────────────────
- * Era `'abas'`. O canvas aprovado desenha um alternador de DUAS opções (Grade
- * e Lista) — o dono aposentou as abas antigas —, e um padrão que aponta para
- * uma visão que o alternador não oferece deixaria toda sessão nova caindo
- * numa tela que o desenho não descreve.
- *
- * ⚠️ **`'abas'` continua sendo um valor VÁLIDO de propósito.** O código das
- * abas (`BarraDeAbas`, `AbaCargos`, `AbaSetores`) não foi apagado — só ficou
- * inalcançável pelo alternador. O inventário que provaria que grade+lista+
- * painéis cobrem tudo o que as abas faziam não foi rodado nesta passada;
- * enquanto isso, restaurar é reverter uma linha no alternador em vez de
- * recuperar 400 linhas de um commit. É também por isso que os testes que
- * exercitam as abas por dentro continuam válidos: eles gravam `'abas'` em
- * `localStorage` antes de navegar.
- */
-// oxlint-disable-next-line react/only-export-components -- hook reexportado de propósito: `HierarquiaPage.tsx` precisa dele, mesmo padrão de `useAbaixoDoBreakpointLg`/`lerVisaoLembrada` acima.
-export function useVisaoDaHierarquia(): [VisaoDaHierarquia, (visao: VisaoDaHierarquia) => void] {
-  const [escolha, setEscolha] = useState<VisaoDaHierarquia>(() => lerVisaoLembrada() ?? 'grade');
-  const abaixoDoTablet = useAbaixoDoBreakpointSm();
-
-  function escolher(visao: VisaoDaHierarquia): void {
-    setEscolha(visao);
-    gravarVisaoLembrada(visao);
-  }
-
-  const visaoEfetiva: VisaoDaHierarquia = abaixoDoTablet ? 'lista' : escolha;
-  return [visaoEfetiva, escolher];
-}
 
 // ── A lista ──────────────────────────────────────────────────────────────
 
@@ -500,8 +391,8 @@ function PainelDeCargosPorGrau({
       data-graus-hierarquia
       aria-label="Cargos por grau"
       className={cn(
-        'flex w-full shrink-0 flex-col gap-3 rounded-[14px] border border-border-glass',
-        'bg-surface px-3.5 pt-3.5 pb-3 shadow-glass-sm lg:w-[332px]',
+        'flex w-full flex-col gap-3 rounded-[14px] border border-border-glass',
+        'bg-surface px-3.5 pt-3.5 pb-3 shadow-glass-sm',
       )}
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -635,6 +526,160 @@ function PainelDeCargosPorGrau({
 }
 
 /**
+ * O cartão "Categorias", logo abaixo do painel "Cargos por grau" — a casa que
+ * as categorias SEM setor perderam quando o redesign de 29/08 aposentou as
+ * abas.
+ *
+ * ── O BURACO QUE ISTO FECHA ────────────────────────────────────────────────
+ * O bloco "Básicas da empresa" (`CategoriasDoSetor` com `setorId={null}`) só
+ * era montado dentro do ramo `visao === 'abas'` de `HierarquiaPage`, que o
+ * alternador não oferece mais. Nenhum DADO se perdeu — `listarCategorias`
+ * (`lib/services/categorias.ts`) nunca filtrou por setor, então as categorias
+ * sem setor seguiram aparecendo em Lançamentos/DRE/Orçamento/Análises. O que
+ * sumiu foi a TELA de gerenciá-las: criar, renomear, apagar.
+ *
+ * ── UM LUGAR SÓ GERENCIA CADA COISA (decisão do dono, vendo o desenho) ─────
+ * Este cartão **gerencia** as categorias SEM setor e apenas **atalha** as de
+ * setor: cada linha de "Por setor" mostra a contagem e abre o Painel daquele
+ * setor, onde `CategoriasDoSetor` (com o setor real) já as gerencia desde a
+ * Tarefa 3 do plano A2. Duas telas editando o mesmo dado divergem.
+ *
+ * ── A TRAVA É A DO COMPONENTE REUSADO, NÃO UMA CÓPIA ───────────────────────
+ * `CategoriasDoSetor` é montado por INTEIRO, com `setorId={null}` — o mesmo
+ * uso que `HierarquiaPage.tsx:1025` fazia no ramo `abas`. Quem decide se o
+ * gatilho de criar existe continua sendo o `podeEscrever` de lá
+ * (`ehBasica ? souDono : …`), espelho das policies `categorias_insert/update/
+ * delete` da 0040 Bloco C: **categoria sem setor é DONO-SÓ, sem exceção
+ * nenhuma** (nem `gerir_pessoas`, nem escopo `tudo`). Não há um segundo
+ * predicado aqui — só o repasse de `souDono`, e é isso que impede as duas
+ * regras de divergirem.
+ *
+ * ── DE ONDE VEIO O VISUAL (o canvas NÃO desenha esta UI) ───────────────────
+ * O dono foi avisado e aceitou. Nada de linguagem nova: a moldura, o título e
+ * a legenda são os do `PainelDeCargosPorGrau` logo acima (mesma borda,
+ * `rounded-[14px]`, mesma tipografia de `h3`); a linha de setor reusa o
+ * cabeçalho do `CartaoDeSetor` (barra de cor de 4px, nome truncado, alvo de
+ * 44px com `hover:bg-surface-hover`); o crachá de contagem é o mesmo crachá
+ * de "Grau N" da `PastilhaDePessoa`.
+ */
+function CartaoDeCategorias({
+  espacoId,
+  matriz,
+  souDono,
+  meuSetorId,
+  meuEscopo,
+  aoAbrirSetor,
+}: {
+  espacoId: UUID;
+  matriz: MatrizDaHierarquia;
+  souDono: boolean;
+  meuSetorId: UUID | null;
+  meuEscopo: Escopo | null;
+  aoAbrirSetor: (setorId: UUID) => void;
+}) {
+  // A MESMA query que `CategoriasDoSetor` consome (react-query dedupe, uma
+  // requisição só) — usada aqui apenas para CONTAR por setor. A lista de
+  // setores vem da `matriz`, já recortada por quem olha: contar a partir de
+  // `categorias` e desenhar a partir da matriz é o que impede este cartão de
+  // revelar um setor que o recorte escondeu.
+  const categorias = useCategorias();
+  const quantidadePorSetor = new Map<UUID, number>();
+  for (const categoria of categorias.data ?? []) {
+    if (categoria.setor_id === null) continue;
+    quantidadePorSetor.set(categoria.setor_id, (quantidadePorSetor.get(categoria.setor_id) ?? 0) + 1);
+  }
+
+  const setores = matriz.colunas.flatMap((coluna) =>
+    coluna.setorId === null ? [] : [{ setorId: coluna.setorId, nome: coluna.nome, cor: coluna.cor }],
+  );
+
+  return (
+    <section
+      data-categorias-hierarquia
+      aria-labelledby="categorias-hierarquia-titulo"
+      className={cn(
+        'flex w-full flex-col gap-3 rounded-[14px] border border-border-glass',
+        'bg-surface px-3.5 pt-3.5 pb-3 shadow-glass-sm',
+      )}
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h3
+          id="categorias-hierarquia-titulo"
+          className="font-display text-[14px] font-semibold tracking-[-0.012em] text-text-primary"
+        >
+          Categorias
+        </h3>
+        <span className="text-[11px] text-text-muted">as do setor ficam no painel dele</span>
+      </div>
+
+      {/* Reaproveitado por INTEIRO, com o MESMO `setorId={null}` do ramo
+          `abas` — leitura, criação com ícone/cor e edição/exclusão vêm de lá,
+          e a trava dono-só junto. */}
+      <CategoriasDoSetor
+        espacoId={espacoId}
+        setorId={null}
+        nomeSetor={null}
+        souDono={souDono}
+        meuSetorId={meuSetorId}
+        meuEscopo={meuEscopo}
+      />
+
+      {setores.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-[11px] font-semibold tracking-wide text-text-secondary uppercase">Por setor</h4>
+          <ul className="flex flex-col">
+            {setores.map(({ setorId, nome, cor }, indice) => {
+              const quantidade = quantidadePorSetor.get(setorId) ?? 0;
+              return (
+                <li key={setorId} className={cn(indice > 0 && 'border-t border-border-glass')}>
+                  <button
+                    type="button"
+                    onClick={() => aoAbrirSetor(setorId)}
+                    // WCAG 2.5.3: o texto visível ("Comercial") é PREFIXO do
+                    // nome acessível; a contagem é `aria-hidden` na tela e
+                    // entra aqui por extenso, mesmo par que o crachá "Grau N"
+                    // da pastilha de pessoa já faz.
+                    //
+                    // ⚠️ O nome NÃO começa com "Setor ": esse prefixo é do
+                    // botão do cartão de setor (`Setor Comercial, 2 pessoas`),
+                    // e repeti-lo aqui daria dois alvos para o mesmo nome —
+                    // ambiguidade para quem navega por voz e violação de modo
+                    // estrito para quem testa.
+                    aria-label={`${nome}, ${quantidade === 1 ? '1 categoria' : `${quantidade} categorias`}`}
+                    className={cn(
+                      '-mx-1.5 flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left',
+                      'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
+                      FOCO_VISIVEL,
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className="h-[22px] w-1 shrink-0 rounded-[2px]"
+                      style={{ backgroundColor: corDoSetor({ id: setorId, cor }) }}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-text-primary">{nome}</span>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'shrink-0 rounded-[7px] bg-surface-sunken px-2 py-1',
+                        'font-numero text-[10.5px] font-semibold text-text-secondary',
+                      )}
+                    >
+                      {quantidade}
+                    </span>
+                    <ChevronRight size={14} className="shrink-0 text-text-muted" aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
  * ── ONDE CADA EIXO CRIA, NA GRAMÁTICA DA LISTA (spec A3) ───────────────────
  *
  *   | Eixo   | Na grade                  | Na lista                          |
@@ -663,6 +708,10 @@ export function ListaHierarquia({
   aoAbrirSetor,
   aoAbrirCargo,
   aoAbrirPessoa,
+  espacoId = null,
+  souDono = false,
+  meuSetorId = null,
+  meuEscopo = null,
   gastoPorSetorId = null,
   mesRotulo = null,
 }: {
@@ -672,6 +721,16 @@ export function ListaHierarquia({
   aoAbrirSetor: (setorId: UUID) => void;
   aoAbrirCargo: (cargoId: UUID) => void;
   aoAbrirPessoa: (usuarioId: UUID) => void;
+  /** Espaço ativo. `null` = ainda carregando: sem ele o cartão "Categorias"
+   *  não é montado (é o mesmo `espacoId !== null` que `HierarquiaPage` já
+   *  exige para oferecer qualquer gatilho de criação). */
+  espacoId?: UUID | null;
+  /** Repassados TAL E QUAL para `CategoriasDoSetor` — quem decide o que pode
+   *  ser escrito é o `podeEscrever` de lá, nunca um segundo predicado aqui.
+   *  Ver o docblock de `CartaoDeCategorias`. */
+  souDono?: boolean;
+  meuSetorId?: UUID | null;
+  meuEscopo?: Escopo | null;
   /** Gasto do período por setor — a MESMA fonte que a grade usa no cabeçalho
    *  de coluna, nunca um segundo número. `null` enquanto está em voo. */
   gastoPorSetorId?: ReadonlyMap<UUID | null, number> | null;
@@ -736,7 +795,25 @@ export function ListaHierarquia({
         </ul>
       </div>
 
-      <PainelDeCargosPorGrau matriz={matriz} criacao={criacao} aoAbrirCargo={aoAbrirCargo} />
+      {/* A coluna da direita: o painel de cargos e, ABAIXO dele, o cartão de
+          categorias — onde sobra espaço, e onde o dono aprovou o desenho. A
+          largura de 332px subiu para esta coluna (o `aside` era quem a tinha)
+          para os dois blocos ficarem exatamente do mesmo tamanho; empilhados
+          com larguras próprias, um degrau de alguns pixels apareceria entre
+          eles. */}
+      <div className="flex w-full shrink-0 flex-col gap-3 lg:w-[332px]">
+        <PainelDeCargosPorGrau matriz={matriz} criacao={criacao} aoAbrirCargo={aoAbrirCargo} />
+        {espacoId !== null && (
+          <CartaoDeCategorias
+            espacoId={espacoId}
+            matriz={matriz}
+            souDono={souDono}
+            meuSetorId={meuSetorId}
+            meuEscopo={meuEscopo}
+            aoAbrirSetor={aoAbrirSetor}
+          />
+        )}
+      </div>
     </div>
   );
 }
