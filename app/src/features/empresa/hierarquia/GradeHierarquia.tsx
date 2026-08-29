@@ -292,7 +292,15 @@ export function GradeHierarquia({
                         {coluna.nome}
                       </span>
                       <span className="mt-px flex items-baseline gap-[7px] text-[10.5px] text-text-muted">
-                        {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
+                        {/* Contagem e gasto dividem UMA linha, empurrados para
+                            as pontas por um espaçador — nunca dois `<span>`
+                            inline soltos, que em coluna larga colavam ("1
+                            pessoaR$ 2.301.296", Bug 1 de 28/08). Cada um no
+                            próprio `<span>` também é o que dá alvo estável de
+                            medição para o teste de layout. */}
+                        <span>
+                          {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
+                        </span>
                         <span className="flex-1" />
                         {gastoPorSetorId !== null && (
                           <span className="font-numero text-[11px] font-semibold text-text-secondary">
@@ -339,7 +347,15 @@ export function GradeHierarquia({
                           imediato do nome (`.truncate + span`), e um
                           container sem cor própria mediria a herdada. */}
                       <span className="mt-px flex items-baseline gap-[7px] text-[10.5px] text-text-muted">
-                        {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
+                        {/* Contagem e gasto dividem UMA linha, empurrados para
+                            as pontas por um espaçador — nunca dois `<span>`
+                            inline soltos, que em coluna larga colavam ("1
+                            pessoaR$ 2.301.296", Bug 1 de 28/08). Cada um no
+                            próprio `<span>` também é o que dá alvo estável de
+                            medição para o teste de layout. */}
+                        <span>
+                          {coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`}
+                        </span>
                         <span className="flex-1" />
                         {gastoPorSetorId !== null && (
                           <span className="font-numero text-[11px] font-semibold text-text-secondary">

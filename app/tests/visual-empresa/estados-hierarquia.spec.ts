@@ -155,16 +155,24 @@ async function entrarComoDelegado(page: Page, permissoes: string[]) {
  * `textContent` (o que se vê na tela), e não o nome acessível: um "+" mudo com
  * `aria-label` passaria numa busca por papel e reprova aqui.
  */
-test('os tres gatilhos aparecem na lista para o dono, cada um com rotulo em texto', async ({ page }) => {
+test('os quatro gatilhos aparecem na lista para o dono, cada um com rotulo em texto', async ({ page }) => {
   await abrirLista(page);
 
   const textos = await page
     .locator('[data-hierarquia] [data-criacao]')
     .evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()));
 
+  // Os rótulos encurtaram no redesign de 29/08 ("Cargo"/"Pessoa"), pela mesma
+  // razão da grade: o canvas põe os chips todos com a mesma altura, e uma
+  // frase inteira dentro de um deles desfaz a uniformidade. O que este teste
+  // guarda continua idêntico -- RÓTULO EM TEXTO, nunca um "+" mudo -- e o
+  // contexto segue no nome acessível, provado pelo teste de WCAG logo abaixo.
   expect(textos).toContain('Novo setor');
-  expect(textos).toContain('Novo cargo neste grau');
-  expect(textos).toContain('Nova pessoa');
+  expect(textos).toContain('Cargo');
+  expect(textos).toContain('Pessoa');
+  // O quarto gatilho, novo no redesign: criar cargo num grau que ainda não
+  // existe, no rodapé do painel "Cargos por grau".
+  expect(textos).toContain('Cargo num grau novo');
 });
 
 /**
@@ -185,9 +193,11 @@ test('todo gatilho da lista tem o texto visivel CONTIDO no nome acessivel (WCAG 
     })),
   );
   // Âncora exata contra a fixture: 3 cargos (graus 1, 3 e 7 -- a faixa "Sem
-  // cargo definido" do dono não é grau e não entra no bloco) + 3 pessoas (um
-  // por grupo: Comercial, Operações e "Sem setor") + 1 setor.
-  expect(pares.length, 'a lista não desenhou os gatilhos -- o teste perdeu o alvo').toBe(7);
+  // cargo definido" do dono não é grau e não entra no painel) + 3 pessoas (um
+  // por cartão: Comercial, Operações e "Sem setor") + 1 setor + 1 "Cargo num
+  // grau novo" (o quarto ponto de criação, que o redesign de 29/08 pôs no
+  // rodapé do painel "Cargos por grau").
+  expect(pares.length, 'a lista não desenhou os gatilhos -- o teste perdeu o alvo').toBe(8);
 
   const problemas = pares
     .filter((p) => !p.acessivel.toLowerCase().includes(p.visivel.toLowerCase()))
@@ -199,7 +209,7 @@ test('todo gatilho de criacao da lista respeita o piso de 44px', async ({ page }
   await abrirLista(page);
   const gatilhos = page.locator('[data-hierarquia] [data-criacao]');
   const total = await gatilhos.count();
-  expect(total, 'a lista não desenhou os gatilhos que a fixture manda').toBe(7);
+  expect(total, 'a lista não desenhou os gatilhos que a fixture manda').toBe(8);
   for (let i = 0; i < total; i += 1) {
     const caixa = await gatilhos.nth(i).boundingBox();
     const texto = (await gatilhos.nth(i).textContent())?.trim() ?? '(sem texto)';
@@ -242,12 +252,12 @@ test('criar cargo na lista nasce com o grau daquela linha, nao um grau fixo', as
   );
   await abrirLista(page);
 
-  await page.getByRole('button', { name: 'Novo cargo neste grau, Grau 7' }).click();
+  await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 7' }).click();
   await page.getByLabel('Nome do cargo').fill('Assistente');
   await page.getByRole('button', { name: 'Salvar cargo' }).click();
   await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Novo cargo neste grau, Grau 1' }).click();
+  await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 1' }).click();
   await page.getByLabel('Nome do cargo').fill('Presidente');
   await page.getByRole('button', { name: 'Salvar cargo' }).click();
   await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
@@ -270,7 +280,7 @@ test('"Nova pessoa" no grupo abre o dialogo com o setor daquele grupo e o cargo 
 }) => {
   await abrirLista(page);
 
-  await page.getByRole('button', { name: 'Nova pessoa em Operações' }).click();
+  await page.getByRole('button', { name: 'Pessoa nova em Operações' }).click();
 
   await expect(page.getByRole('dialog', { name: /Criar conta de funcionário/ })).toBeVisible();
   await expect(page.locator('#funcionario-setor')).toHaveValue(SETOR_OPERACOES.id);
@@ -280,7 +290,7 @@ test('"Nova pessoa" no grupo abre o dialogo com o setor daquele grupo e o cargo 
 test('o grupo "Sem setor" cria pessoa sem setor -- nulo tambem e posicao', async ({ page }) => {
   await abrirLista(page);
 
-  await page.getByRole('button', { name: 'Nova pessoa em Sem setor' }).click();
+  await page.getByRole('button', { name: 'Pessoa nova em Sem setor' }).click();
 
   await expect(page.getByRole('dialog', { name: /Criar conta de funcionário/ })).toBeVisible();
   await expect(page.locator('#funcionario-setor')).toHaveValue('');
@@ -309,8 +319,19 @@ test('trava do cargo na lista: sem gerir_cargos o bloco de graus nem existe', as
   await entrarComoDelegado(page, ['lancar', 'gerir_pessoas']);
 
   await expect(page.locator('[data-criacao="cargo"]')).toHaveCount(0);
-  // O bloco inteiro some, não fica uma lista de graus sem ação nenhuma.
-  await expect(page.locator('[data-graus-hierarquia]')).toHaveCount(0);
+  // ⚠️ **O painel "Cargos por grau" CONTINUA na tela, e isso é o redesign de
+  // 29/08, não um afrouxamento.** Antes ele era o bloco "Graus e cargos", uma
+  // lista de faixas cuja única razão de existir era hospedar o gatilho — sem
+  // autoridade para criar, sobrava texto morto, e por isso ele sumia inteiro.
+  // Agora ele é a superfície de LEITURA dos cargos na Lista: é por aqueles
+  // chips que se abre o painel de Cargo, desde que o cargo saiu da linha da
+  // pessoa. Esconder o painel de quem não pode criar tiraria a leitura junto
+  // com a escrita.
+  //
+  // O que a trava garante é que NENHUM gatilho de criação existe ali dentro —
+  // e é isso que as duas asserções abaixo medem, no lugar do "some inteiro".
+  await expect(page.locator('[data-graus-hierarquia]')).toBeVisible();
+  await expect(page.locator('[data-graus-hierarquia] [data-criacao]')).toHaveCount(0);
   await expect(page.locator('[data-criacao="pessoa"]').first()).toBeVisible();
 });
 
@@ -324,9 +345,9 @@ test('trava do cargo na lista: sem gerir_cargos o bloco de graus nem existe', as
 test('trava do cargo na lista: o delegado so cria cargo em grau ABAIXO do proprio', async ({ page }) => {
   await entrarComoDelegado(page, ['lancar', 'gerir_cargos', 'gerir_pessoas']);
 
-  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 7' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 3' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 1' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cargo novo neste grau, Grau 7' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cargo novo neste grau, Grau 3' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cargo novo neste grau, Grau 1' })).toHaveCount(0);
 });
 
 /** Trava 3 — PESSOA: a Edge Function `criar-funcionario` exige dono OU `gerir_pessoas`. */
@@ -456,7 +477,7 @@ test('B7.1: empresa POVOADA e sem cargo nenhum mostra todo mundo, nao uma frase 
   await expect(grupo.getByRole('button', { name: /^Pessoa 12/ })).toBeVisible();
   // E os caminhos de criação da lista seguem alcançáveis -- é o que a T4
   // (que corta as abas) vai depender.
-  await expect(page.getByRole('button', { name: 'Nova pessoa em Comercial' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pessoa nova em Comercial' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Novo setor' })).toBeVisible();
 });
 
@@ -661,7 +682,7 @@ test('B7.2: com 9 setores, o cabecalho de faixa continua na vista depois de rola
   // Âncora: se a tabela couber na tela, o teste não estaria medindo nada.
   expect(medida.scrollLeft, 'a grade não rolou -- 9 setores precisam estourar 1280px').toBeGreaterThan(0);
   expect(medida.faixaForaAEsquerda, 'o cabeçalho de faixa saiu pela borda esquerda ao rolar (px)').toBe(0);
-  expect(medida.cantoForaAEsquerda, 'o canto "Grau ↓ · Setor →" saiu pela borda esquerda ao rolar (px)').toBe(0);
+  expect(medida.cantoForaAEsquerda, 'o canto "Graus" saiu pela borda esquerda ao rolar (px)').toBe(0);
   expect(medida.fundoDaFaixa, 'cabeçalho fixo e transparente: as células passam visíveis por baixo').not.toBe(
     'rgba(0, 0, 0, 0)',
   );
@@ -727,11 +748,12 @@ for (const visao of ['Grade', 'Lista'] as const) {
  * flake por desenho.
  */
 const TEXTOS_NOVOS_DA_LISTA = [
-  { nome: 'titulo do bloco "Graus e cargos"', seletor: '[data-graus-hierarquia] > h3' },
-  { nome: 'rotulo "Grau N" do bloco', seletor: '[data-graus-hierarquia] li > span.text-text-primary' },
-  { nome: 'nomes dos cargos do bloco', seletor: '[data-graus-hierarquia] li > span.text-text-secondary' },
-  { nome: 'gatilho "Novo cargo neste grau" (lista)', seletor: '[data-graus-hierarquia] [data-criacao="cargo"]' },
-  { nome: 'gatilho "Nova pessoa" (lista)', seletor: '[data-lista-hierarquia] [data-criacao="pessoa"]' },
+  { nome: 'titulo do painel "Cargos por grau"', seletor: '[data-graus-hierarquia] h3' },
+  { nome: 'legenda "1 e o mais forte"', seletor: '[data-graus-hierarquia] h3 + span' },
+  { nome: 'numeral do grau no painel', seletor: '[data-graus-hierarquia] li > span.font-numero' },
+  { nome: 'gatilho "+ Cargo" (lista)', seletor: '[data-graus-hierarquia] [data-criacao="cargo"] > span' },
+  { nome: 'gatilho "Cargo num grau novo"', seletor: '[data-graus-hierarquia] [data-criacao="grau"]' },
+  { nome: 'gatilho "+ Pessoa" (lista)', seletor: '[data-lista-hierarquia] [data-criacao="pessoa"] > span' },
   { nome: 'gatilho "Novo setor" (lista)', seletor: '[data-lista-hierarquia] [data-criacao="setor"]' },
 ] as const;
 
@@ -843,7 +865,7 @@ test('B7.1: todo alvo da faixa respeita o piso de 44px', async ({ page }) => {
  * âncora negativa que impede "ancorar tudo à direita" de passar igual).
  */
 for (const gatilho of [
-  { rotulo: 'Novo cargo neste grau, Grau 1', dialogo: 'Novo cargo' },
+  { rotulo: 'Cargo novo neste grau, Grau 1', dialogo: 'Novo cargo' },
   { rotulo: 'Novo setor', dialogo: 'Novo setor' },
 ] as const) {
   test(`em 375px, o painel de "${gatilho.dialogo}" da lista nao sai da tela`, async ({ page }) => {

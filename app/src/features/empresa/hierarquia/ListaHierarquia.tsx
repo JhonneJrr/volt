@@ -488,10 +488,12 @@ function PainelDeCargosPorGrau({
   );
   const ofereceGrauNovo = menorGrauAoAlcance(criacao) !== null;
 
-  // Sem nenhum grau E sem poder abrir um, o painel seria uma caixa vazia. (A
-  // empresa sem grau nenhum cai na faixa de primeiro uso, que `HierarquiaPage`
-  // monta acima desta lista.)
-  if (graus.length === 0 && !ofereceGrauNovo) return null;
+  // Sem nenhum grau, o painel não existe. Não é só "seria uma caixa vazia": a
+  // empresa sem grau nenhum cai na FAIXA DE PRIMEIRO USO, que `HierarquiaPage`
+  // monta logo acima desta lista e que já tem o formulário de primeiro cargo
+  // com o `<select>` de grau. Oferecer "Cargo num grau novo" aqui seria a
+  // MESMA ação duas vezes na mesma tela.
+  if (graus.length === 0) return null;
 
   return (
     <aside

@@ -345,7 +345,10 @@ test('os alvos tocaveis novos do painel passam do piso de 44px', async ({ page }
   await abrirPainelDoCargo(page, 'Gerente');
 
   const alvos = await medirAlvosTocaveis(page, '[role="dialog"][aria-modal="true"]');
-  const nomeados = ['Salvar', 'Duplicar', 'Apagar cargo'];
+  // "Salvar alterações", e não "Salvar": o canvas do redesign
+  // (`PainelCargo.dc.html:133`) põe a ação principal num rodapé fixo, com o
+  // rótulo dizendo o que ela salva. `medirAlvosTocaveis` casa o nome EXATO.
+  const nomeados = ['Salvar alterações', 'Duplicar', 'Apagar cargo'];
   for (const nome of nomeados) {
     const alvo = alvos.find((a) => a.nome === nome);
     expect(alvo, `botão "${nome}" não foi medido`).toBeTruthy();

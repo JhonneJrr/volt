@@ -260,37 +260,62 @@ test('a escolha de "Grade" sobrevive a um reload', async ({ page }) => {
 
 const RENATA_ID = 'renata-desligada-lh';
 
-/** Todo texto que a lista desenha, e onde ele mora. */
+/**
+ * Todo texto que a lista desenha, e onde ele mora.
+ *
+ * ⚠️ Os seletores mudaram no redesign de 29/08 porque a MARCAÇÃO mudou: o
+ * grupo virou um `<section>` com cartão, o cabeçalho ganhou a barra de cor e o
+ * gasto, a pessoa virou uma pastilha com crachá de grau, e o cargo saiu de um
+ * segundo `<button>` ao lado de cada pessoa para o painel lateral "Cargos por
+ * grau". O que a lista GUARDA não mudou: todo texto visível continua medido em
+ * pixel real, nos dois temas.
+ */
 const TEXTOS_DA_LISTA = [
   {
-    // Filho DIRETO de `> li > button` -- o cabeçalho do grupo, não a linha da
-    // pessoa (que também tem um span `.text-text-primary`, mas mais fundo na
-    // árvore: `li > ul > li > div > button > span.min-w-0 > span`).
-    nome: 'nome do setor no cabecalho do grupo',
-    seletor: '[data-lista-hierarquia] > li > button > span.text-text-primary',
+    nome: 'nome do setor no cabecalho do cartao',
+    seletor: '[data-lista-hierarquia] section > div > button > span.truncate',
   },
   {
-    nome: 'contagem de pessoas no cabecalho do grupo',
-    seletor: '[data-lista-hierarquia] > li > button > span.text-xs.text-text-muted',
+    nome: 'contagem de pessoas no cabecalho do cartao',
+    seletor: '[data-lista-hierarquia] section > div > button > span.truncate + span',
   },
   {
-    nome: 'nome da coluna "Sem setor"',
-    seletor: '[data-grupo-setor="sem-setor"] > div > span:first-child',
+    nome: 'nome do cartao "Sem setor"',
+    seletor: '[data-grupo-setor="sem-setor"] > div > span > span:first-child',
   },
   {
-    nome: 'contagem da coluna "Sem setor"',
-    seletor: '[data-grupo-setor="sem-setor"] > div > span:last-child',
+    nome: 'contagem do cartao "Sem setor"',
+    seletor: '[data-grupo-setor="sem-setor"] > div > span > span:last-child',
   },
   {
     nome: 'nome da pessoa ativa',
     seletor: '[data-lista-hierarquia] li li button:not(:has(span.text-negative)) span.text-text-primary',
   },
   {
+    nome: 'cargo da pessoa ativa',
+    seletor: '[data-lista-hierarquia] li li button:not(:has(span.text-negative)) span.text-text-primary + span',
+  },
+  {
     nome: 'nome da pessoa desligada',
     seletor: '[data-lista-hierarquia] li li button:has(span.text-negative) span.text-text-primary',
   },
-  { nome: 'rotulo "Desligada" na linha', seletor: '[data-lista-hierarquia] li li button span.text-negative' },
-  { nome: 'rotulo do cargo (placa)', seletor: '[data-lista-hierarquia] li li button + button' },
+  { nome: 'rotulo "Desligada" na pastilha', seletor: '[data-lista-hierarquia] li li button span.text-negative' },
+  {
+    // O crachá de grau, texto NOVO do redesign: era o dado que a lista antiga
+    // não mostrava em lugar nenhum.
+    nome: 'crachá "Grau N" na pastilha',
+    seletor: '[data-lista-hierarquia] li li button > span.font-numero',
+  },
+  {
+    // O cargo mudou de casa: virou o chip do painel lateral "Cargos por grau",
+    // que é por onde se abre o painel de Cargo desde o redesign.
+    nome: 'nome do cargo no chip do painel lateral',
+    seletor: '[data-graus-hierarquia] button > span > span.truncate',
+  },
+  {
+    nome: 'contagem de pessoas no chip do painel lateral',
+    seletor: '[data-graus-hierarquia] button > span > span.font-numero',
+  },
 ] as const;
 
 for (const tema of ['claro', 'escuro'] as const) {

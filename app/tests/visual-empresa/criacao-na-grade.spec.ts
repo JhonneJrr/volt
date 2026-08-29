@@ -176,16 +176,32 @@ async function entrarComoDelegado(page: Page, permissoes: string[]) {
  * um botão qualquer: um "+" mudo com `aria-label` passaria numa busca por
  * papel e reprova aqui, porque `textContent` é o que se lê na tela.
  */
-test('os tres gatilhos aparecem para o dono, cada um com rotulo em texto', async ({ page }) => {
+test('os quatro gatilhos aparecem para o dono, cada um com rotulo em texto', async ({ page }) => {
   await abrirGrade(page);
 
   const textos = await page
     .locator('[data-hierarquia] [data-criacao]')
     .evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()));
 
-  expect(textos).toContain('Novo setor');
-  expect(textos).toContain('Novo cargo neste grau');
-  expect(textos).toContain('Nova pessoa');
+  // Os rótulos encurtaram no redesign de 29/08 ("Cargo"/"Pessoa" em vez de
+  // "Novo cargo neste grau"/"Nova pessoa"): o canvas aprovado põe os chips de
+  // cargo todos com 28px de altura, e uma frase inteira dentro de um deles
+  // desfazia justamente a uniformidade que o dono pediu. O que este teste
+  // guarda continua idêntico — RÓTULO EM TEXTO, nunca um "+" mudo — e o
+  // contexto (o grau, o setor) segue no nome acessível, provado pelo teste de
+  // WCAG 2.5.3 logo abaixo.
+  //
+  // "Novo setor" usa `startsWith` porque o gatilho dele tem uma segunda linha
+  // ("vira uma coluna") e `textContent` cola as duas sem espaço.
+  expect(
+    textos.some((t) => t.startsWith('Novo setor')),
+    'o gatilho de setor perdeu o rótulo em texto',
+  ).toBe(true);
+  expect(textos).toContain('Cargo');
+  expect(textos).toContain('Pessoa');
+  // O quarto gatilho, novo no redesign: criar cargo num grau que ainda não
+  // existe (a reclamação "só tem 2 graus, não tem onde criar mais").
+  expect(textos).toContain('Novo grau');
 });
 
 /**
@@ -210,7 +226,9 @@ test('todo gatilho tem o texto visivel CONTIDO no nome acessivel (WCAG 2.5.3)', 
     })),
   );
   // Âncora: sem ela, uma lista vazia passaria com zero gatilhos na tela.
-  expect(pares.length, 'a grade não desenhou os gatilhos -- o teste perdeu o alvo').toBe(10);
+  // 11, e não 10: o redesign de 29/08 acrescentou o gatilho "Novo grau" que
+  // fecha a grade.
+  expect(pares.length, 'a grade não desenhou os gatilhos -- o teste perdeu o alvo').toBe(11);
 
   const problemas = pares
     .filter((p) => !p.acessivel.toLowerCase().includes(p.visivel.toLowerCase()))
@@ -225,8 +243,9 @@ test('todo gatilho de criacao respeita o piso de 44px', async ({ page }) => {
   // Contagem exata contra a fixture, nunca `> 0`: 1 setor + 2 cargos (faixas
   // 1 e 3 -- a faixa "Sem cargo definido" do dono não é grau e não recebe
   // gatilho) + 7 pessoas (as células VAZIAS: 3 colunas × 3 faixas = 9, menos
-  // Comercial×Grau 1 (Ana) e Sem setor×Sem cargo (o dono)).
-  expect(total, 'a grade não desenhou os gatilhos que a fixture manda').toBe(10);
+  // Comercial×Grau 1 (Ana) e Sem setor×Sem cargo (o dono)) + 1 "Novo grau"
+  // (o gatilho que o redesign de 29/08 acrescentou no fim da grade).
+  expect(total, 'a grade não desenhou os gatilhos que a fixture manda').toBe(11);
   for (let i = 0; i < total; i += 1) {
     const caixa = await gatilhos.nth(i).boundingBox();
     const texto = (await gatilhos.nth(i).textContent())?.trim() ?? '(sem texto)';
@@ -327,14 +346,14 @@ for (const caso of [
     await interceptarRest(page, 'cargos', CARGOS_CINCO_GRAUS);
     await page.goto('/empresa/pessoas');
     await page.getByRole('button', { name: 'Grade' }).click();
-    await expect(page.getByRole('button', { name: `Novo cargo neste grau, ${caso.grau}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: `Cargo novo neste grau, ${caso.grau}` })).toBeVisible();
 
     const antes = await page.evaluate(() => {
       const w = document.querySelector('[data-hierarquia] .overflow-x-auto');
       return { scrollLeft: Math.round(w?.scrollLeft ?? -1), scrollTop: Math.round(w?.scrollTop ?? -1) };
     });
 
-    await page.getByRole('button', { name: `Novo cargo neste grau, ${caso.grau}` }).click();
+    await page.getByRole('button', { name: `Cargo novo neste grau, ${caso.grau}` }).click();
     await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toBeVisible();
 
     const estouro = await estouroDoPainel(page, 'Novo cargo');
@@ -387,12 +406,12 @@ test('criar cargo na faixa nasce com o grau daquela faixa, nao um grau fixo', as
   );
   await abrirGrade(page);
 
-  await page.getByRole('button', { name: 'Novo cargo neste grau, Grau 3' }).click();
+  await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 3' }).click();
   await page.getByLabel('Nome do cargo').fill('Coordenador');
   await page.getByRole('button', { name: 'Salvar cargo' }).click();
   await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Novo cargo neste grau, Grau 1' }).click();
+  await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 1' }).click();
   await page.getByLabel('Nome do cargo').fill('Presidente');
   await page.getByRole('button', { name: 'Salvar cargo' }).click();
   await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
@@ -409,7 +428,7 @@ test('criar cargo na faixa nasce com o grau daquela faixa, nao um grau fixo', as
 test('a faixa "Sem cargo definido" nao oferece criar cargo -- ela nao e um grau', async ({ page }) => {
   await abrirGrade(page);
   // Âncora positiva: as faixas de grau numerado OFERECEM.
-  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 1' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cargo novo neste grau, Grau 1' })).toBeVisible();
   const faixaSemCargo = page
     .locator('[data-hierarquia] tbody tr')
     .filter({ has: page.locator('th[aria-label="Sem cargo definido"]') });
@@ -424,7 +443,7 @@ test('criar pessoa na celula abre o dialogo com o setor e o cargo daquela posica
 
   // Operações × grau 1: célula vazia, e o grau 1 tem UM cargo só (Diretora) --
   // a posição determina os dois.
-  await page.getByRole('button', { name: 'Nova pessoa em Operações, Grau 1' }).click();
+  await page.getByRole('button', { name: 'Pessoa nova em Operações, Grau 1' }).click();
 
   await expect(page.getByRole('dialog', { name: /Criar conta de funcionário/ })).toBeVisible();
   await expect(page.locator('#funcionario-setor')).toHaveValue(SETOR_OPERACOES.id);
@@ -443,7 +462,7 @@ test('com dois cargos no mesmo grau, a celula preenche o setor e deixa o cargo e
 }) => {
   await abrirGrade(page);
 
-  await page.getByRole('button', { name: 'Nova pessoa em Operações, Grau 3' }).click();
+  await page.getByRole('button', { name: 'Pessoa nova em Operações, Grau 3' }).click();
 
   await expect(page.getByRole('dialog', { name: /Criar conta de funcionário/ })).toBeVisible();
   await expect(page.locator('#funcionario-setor')).toHaveValue(SETOR_OPERACOES.id);
@@ -453,7 +472,7 @@ test('com dois cargos no mesmo grau, a celula preenche o setor e deixa o cargo e
 test('a celula da coluna "Sem setor" cria pessoa sem setor -- nulo tambem e posicao', async ({ page }) => {
   await abrirGrade(page);
 
-  await page.getByRole('button', { name: 'Nova pessoa em Sem setor, Grau 1' }).click();
+  await page.getByRole('button', { name: 'Pessoa nova em Sem setor, Grau 1' }).click();
 
   await expect(page.getByRole('dialog', { name: /Criar conta de funcionário/ })).toBeVisible();
   await expect(page.locator('#funcionario-setor')).toHaveValue('');
@@ -465,7 +484,7 @@ test('celula OCUPADA nao oferece criar pessoa -- o convite e do buraco da matriz
   const celulaDaAna = page.locator('td').filter({ has: page.getByRole('button', { name: /Ana/ }) });
   await expect(celulaDaAna.locator('[data-criacao="pessoa"]')).toHaveCount(0);
   // Âncora positiva: a célula vizinha, vazia, OFERECE.
-  await expect(page.getByRole('button', { name: 'Nova pessoa em Operações, Grau 1' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pessoa nova em Operações, Grau 1' })).toBeVisible();
 });
 
 // ── As três travas de autoridade, provadas por MUTAÇÃO ───────────────────────
@@ -503,8 +522,8 @@ test('trava do cargo: sem gerir_cargos o gatilho de criar cargo nao aparece', as
 test('trava do cargo: o delegado so cria cargo em grau ABAIXO do proprio', async ({ page }) => {
   await entrarComoDelegado(page, ['lancar', 'gerir_cargos', 'gerir_pessoas']);
 
-  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 7' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 3' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cargo novo neste grau, Grau 7' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cargo novo neste grau, Grau 3' })).toHaveCount(0);
 });
 
 /**
@@ -543,8 +562,8 @@ test('trava da pessoa: sem gerir_pessoas o gatilho de criar pessoa nao aparece',
  */
 const TEXTOS_DOS_GATILHOS = [
   { nome: 'gatilho "Novo setor"', seletor: '[data-hierarquia] [data-criacao="setor"]' },
-  { nome: 'gatilho "Novo cargo neste grau"', seletor: '[data-hierarquia] [data-criacao="cargo"] > span' },
-  { nome: 'gatilho "Nova pessoa"', seletor: '[data-hierarquia] [data-criacao="pessoa"]' },
+  { nome: 'gatilho "+ Cargo"', seletor: '[data-hierarquia] [data-criacao="cargo"] > span' },
+  { nome: 'gatilho "+ Pessoa"', seletor: '[data-hierarquia] [data-criacao="pessoa"]' },
 ] as const;
 
 for (const tema of ['claro', 'escuro'] as const) {

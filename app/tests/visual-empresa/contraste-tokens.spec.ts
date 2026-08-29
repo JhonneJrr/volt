@@ -698,13 +698,15 @@ for (const tema of ['claro', 'escuro'] as const) {
       '[data-hierarquia] thead button > span.truncate + span + span',
     );
     // O buraco de cobertura desta tarefa: o NOME do cargo na placa (não o
-    // headcount, já coberto em `grade-hierarquia.spec.ts`). Rótulo describe
-    // o par ATUAL (`surface-sunken`/`text-secondary`), pós-realinhamento.
+    // headcount, já coberto em `grade-hierarquia.spec.ts`). O par mudou no
+    // redesign de 29/08: o chip virou `bg-surface` + borda (o cartão branco do
+    // canvas), com o nome em `text-primary` -- antes era `text-secondary`
+    // sobre `surface-sunken`.
     await medir(
       page,
       tema,
       medidos,
-      'nome do cargo na placa (text-secondary sobre surface-sunken)',
+      'nome do cargo na placa (text-primary sobre surface)',
       '[data-hierarquia] tbody th button > span',
     );
 
@@ -792,22 +794,25 @@ for (const tema of ['claro', 'escuro'] as const) {
       'legenda "O que ela vê" (text-muted uppercase sobre bg-surface-strong)',
       'legend:has-text("O que ela vê")',
     );
-    // Uma linha de permissão MARCADA -- fundo `bg-accent-soft`, par novo.
+    // Uma linha de permissão MARCADA. O canvas do redesign tirou o fundo de
+    // acento das linhas de permissão (só o escopo ATIVO fica destacado, para a
+    // escolha única se distinguir da múltipla): o par agora é `text-primary`
+    // sobre a própria moldura do painel.
     await medir(
       page,
       tema,
       medidos,
-      'permissão marcada "Lançar despesa e receita" (text-primary sobre bg-accent-soft)',
+      'permissão marcada "Lançar despesa e receita" (text-primary sobre bg-surface-strong)',
       'label:has-text("Lançar despesa e receita")',
     );
-    // Uma linha de escopo NÃO marcada -- a própria label desenha `bg-surface`
-    // (`CLASSE_LINHA`), par novo (o cargo do dono é `setor`, então "tudo"
-    // fica desmarcado).
+    // Uma linha de escopo NÃO marcada -- sem fundo próprio desde o redesign
+    // (só a ATIVA acende em `bg-accent-soft`), então ela compõe direto sobre a
+    // moldura do painel.
     await medir(
       page,
       tema,
       medidos,
-      'escopo não marcado "Vê os lançamentos de toda a empresa" (text-secondary sobre bg-surface)',
+      'escopo não marcado "Vê os lançamentos de toda a empresa" (text-primary sobre bg-surface-strong)',
       'label:has-text("Vê os lançamentos de toda a empresa")',
     );
 

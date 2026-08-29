@@ -154,9 +154,11 @@ test('todo alvo focavel da grade respeita o piso de 44px', async ({ page }) => {
   // TRÊS pontos de criação da Tarefa 2 do A3a, que quem olha aqui (o dono)
   // alcança todos: 1 "Novo setor" (coluna fantasma) + 2 "Novo cargo neste
   // grau" (faixas 3 e 7 -- a faixa "Sem cargo definido" não é grau e não
-  // recebe gatilho) + 6 "Nova pessoa" (as 6 células VAZIAS das 9 da matriz:
-  // ocupadas são Comercial×3, Comercial×7 e Sem setor×sem cargo).
-  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(19);
+  // recebe gatilho) + 6 "Pessoa" (as 6 células VAZIAS das 9 da matriz:
+  // ocupadas são Comercial×3, Comercial×7 e Sem setor×sem cargo), mais o
+  // QUARTO ponto de criação que o redesign de 29/08 acrescentou: 1 "Novo
+  // grau", a faixa tracejada que fecha a grade.
+  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(20);
   for (let i = 0; i < total; i += 1) {
     const caixa = await focaveis.nth(i).boundingBox();
     if (!caixa) continue;
@@ -226,7 +228,7 @@ test('a celula vazia da grade nao incha -- guarda a densidade do mockup', async 
   // '+ pessoa'"), então "zero botões" deixou de ser o sinal de vazio -- o
   // sinal é não haver cartão de pessoa, e o único botão ser o convite.
   await expect(celulaVazia.getByRole('button')).toHaveCount(1);
-  await expect(celulaVazia.getByRole('button', { name: /^Nova pessoa em / })).toBeVisible();
+  await expect(celulaVazia.getByRole('button', { name: /^Pessoa nova em / })).toBeVisible();
   // E o gatilho de 44px cabe nos 56px do mockup sem inchar a célula -- é
   // exatamente isso que as duas medidas abaixo continuam guardando.
   const caixa = await celulaVazia.boundingBox();
@@ -280,15 +282,31 @@ test('a coluna "+ Novo setor" existe, no piso de 44px', async ({ page }) => {
 });
 
 /**
- * Canto "Grau ↓ · Setor →" (divergência #1): o mockup usa as setas
- * (`matriz-v2.html:199`) para o rótulo ler como os DOIS eixos da matriz, não
- * como uma etiqueta única. Sem elas ("Grau · Setor") o texto passava
- * despercebido como decoração; as setas são o que faz alguém ler "grau desce
- * pra baixo, setor anda pro lado" batendo o olho.
+ * Os dois eixos, rotulados (redesign de 29/08). O dono disse que o canto
+ * "Grau ↓ · Setor →" "não faz sentido" -- uma etiqueta única com setas, longe
+ * do que ela rotulava. O canvas aprovado troca por DOIS rótulos, cada um
+ * colado no seu eixo: "Setores" numa linha de legenda que flui por cima dos
+ * cartões de setor, e "Graus" no CANTO, na mesma linha e altura dos cartões,
+ * imediatamente acima do primeiro numeral de grau.
+ *
+ * O que o teste guarda não mudou: os dois eixos continuam NOMEADOS na tela, e
+ * quem chega sabe o que a linha e a coluna significam. O que mudou foi o texto
+ * e a posição, que são o desenho aprovado.
  */
-test('o canto do cabecalho mostra os dois eixos com as setas do mockup', async ({ page }) => {
+test('o cabecalho nomeia os dois eixos -- "Setores" em cima e "Graus" no canto', async ({ page }) => {
   await abrirGrade(page);
-  await expect(page.getByText('Grau ↓ · Setor →')).toBeVisible();
+  const canto = page.locator('[data-hierarquia] thead th:first-child');
+  await expect(canto).toHaveText('Graus');
+  await expect(page.locator('[data-hierarquia] thead th[scope="colgroup"]')).toHaveText('Setores');
+  // O canto fica na MESMA linha dos cartões de setor (é o que "colado no que
+  // rotula" quer dizer), nunca numa faixa própria acima deles.
+  const caixaCanto = await canto.boundingBox();
+  const caixaSetor = await page.getByRole('button', { name: /Setor Comercial/ }).boundingBox();
+  if (caixaCanto === null || caixaSetor === null) throw new Error('caixa nao encontrada -- canto ou cartao de setor');
+  expect(
+    Math.abs(caixaCanto.y + caixaCanto.height / 2 - (caixaSetor.y + caixaSetor.height / 2)),
+    '"Graus" saiu da linha dos cartões de setor',
+  ).toBeLessThanOrEqual(12);
 });
 
 /**
@@ -340,9 +358,15 @@ test('a barra da faixa varia em cinco opacidades distintas quando ha cinco graus
  * UM setor cadastrado, então a tabela tem só 2 colunas de dados (o setor +
  * "Sem setor") e cada uma herda boa parte da largura da tabela (`w-full`) --
  * exatamente a largura generosa que colava as duas linhas antes do conserto.
- * A prova é de LAYOUT em cada ramo: o `<span>` do gasto precisa começar numa
- * linha (`y` da caixa) estritamente abaixo da linha da contagem, não que o
- * texto esteja certo.
+ *
+ * ⚠️ **O EIXO DA PROVA MUDOU no redesign de 29/08, o que ela protege não.** O
+ * canvas aprovado (`Main.dc.html:72-76`) põe contagem e gasto na MESMA linha,
+ * empurrados para as pontas do cartão por um espaçador `flex-1` -- então
+ * "cada um na sua linha" deixou de ser o desenho. O defeito continua sendo o
+ * mesmo (os dois textos ENCOSTANDO um no outro), e é ele que a asserção mede
+ * agora: o `x` do gasto tem de começar depois de onde a contagem TERMINA, nos
+ * dois ramos. Com o espaçador no meio isso é estrutural; sem ele, volta a
+ * colar e o teste reprova, como reprovava antes.
  */
 test('a contagem e o gasto do cabecalho nao colam mesmo em coluna larga -- cada um fica na sua linha, nos dois ramos', async ({
   page,
@@ -391,8 +415,8 @@ test('a contagem e o gasto do cabecalho nao colam mesmo em coluna larga -- cada 
 
   // Ramo do `<div>` -- coluna "Sem setor".
   const colunaSemSetor = page.locator('[data-hierarquia] thead th').filter({ hasText: 'Sem setor' });
-  const contagemSemSetor = colunaSemSetor.locator('div > span').nth(1);
-  const gastoSemSetor = colunaSemSetor.locator('div > span').nth(2);
+  const contagemSemSetor = colunaSemSetor.locator('div > span > span > span').first();
+  const gastoSemSetor = colunaSemSetor.locator('div > span > span > span').last();
   await expect(contagemSemSetor).toBeVisible();
   await expect(gastoSemSetor, 'a coluna "Sem setor" nao desenhou o gasto -- o teste perdeu o alvo').toBeVisible();
   await expect(gastoSemSetor).toContainText('R$');
@@ -402,14 +426,14 @@ test('a contagem e o gasto do cabecalho nao colam mesmo em coluna larga -- cada 
     throw new Error('caixa nao encontrada -- contagem ou gasto de "Sem setor" sem boundingBox');
   }
   expect(
-    caixaGastoSemSetor.y,
-    '"Sem setor": o gasto colou na mesma linha da contagem em coluna larga',
-  ).toBeGreaterThanOrEqual(caixaContagemSemSetor.y + caixaContagemSemSetor.height - 2);
+    caixaGastoSemSetor.x,
+    '"Sem setor": o gasto colou na contagem em coluna larga',
+  ).toBeGreaterThan(caixaContagemSemSetor.x + caixaContagemSemSetor.width);
 
   // Ramo do `<button>` -- coluna com setor real.
   const botaoComercial = page.getByRole('button', { name: /Setor Comercial/ });
-  const contagemComercial = botaoComercial.locator('span.truncate + span');
-  const gastoComercial = botaoComercial.locator('span.truncate + span + span');
+  const contagemComercial = botaoComercial.locator('span.truncate + span > span').first();
+  const gastoComercial = botaoComercial.locator('span.truncate + span > span').last();
   await expect(contagemComercial).toBeVisible();
   await expect(gastoComercial, 'a coluna Comercial nao desenhou o gasto -- o teste perdeu o alvo').toBeVisible();
   await expect(gastoComercial).toContainText('R$');
@@ -419,9 +443,9 @@ test('a contagem e o gasto do cabecalho nao colam mesmo em coluna larga -- cada 
     throw new Error('caixa nao encontrada -- contagem ou gasto do Comercial sem boundingBox');
   }
   expect(
-    caixaGastoComercial.y,
-    'Comercial: o gasto colou na mesma linha da contagem em coluna larga',
-  ).toBeGreaterThanOrEqual(caixaContagemComercial.y + caixaContagemComercial.height - 2);
+    caixaGastoComercial.x,
+    'Comercial: o gasto colou na contagem em coluna larga',
+  ).toBeGreaterThan(caixaContagemComercial.x + caixaContagemComercial.width);
 });
 
 /**
@@ -587,7 +611,14 @@ test('cargo que ninguem visivel ocupa, e que o gerente delegado nao pode gerenci
   // "Diretora", continuava desenhando barra, numeral e células vazias. Uma
   // faixa sem cargo e sem gente é ruído puro, e o gerente delegado a via
   // sempre, no topo da grade.
-  const faixas = page.locator('[data-hierarquia] tbody tr');
+  // Filtrado por `th[aria-label^="Grau "]`, e não `tbody tr` cru: desde o
+  // redesign de 29/08 o `tbody` termina com a faixa tracejada "+ Novo grau",
+  // que não é uma faixa de dado. Contar linhas cruas passaria a contar o
+  // gatilho junto -- o alvo desta guarda é a faixa VAZIA que não devia
+  // aparecer, não a linha de criação.
+  const faixas = page
+    .locator('[data-hierarquia] tbody tr')
+    .filter({ has: page.locator('th[aria-label^="Grau "]') });
   await expect(faixas.filter({ hasText: 'Grau 1' }), 'a faixa vazia do grau 1 continua na tela').toHaveCount(0);
   // Âncoras positivas: sem elas, "não há linha do grau 1" passaria igual com
   // a grade inteira vazia. Sobram exatamente as duas faixas que têm conteúdo.
@@ -618,19 +649,30 @@ const TEXTOS_DA_GRADE = [
   // `tbody`, não `table`: no `thead` o primeiro `th button > span` é a barra
   // de cor do setor -- um span DECORATIVO, sem texto, cuja medida não
   // significa nada (e que passava por acaso no tema claro).
-  { nome: 'nome do cargo na placa', seletor: '[data-hierarquia] tbody th button > span' },
-  { nome: 'contagem de pessoas na placa', seletor: '[data-hierarquia] tbody th button > span > span' },
-  { nome: 'rotulo "Grau · Setor" do canto', seletor: '[data-hierarquia] thead th:first-child span' },
-  { nome: 'nome do setor no cabecalho da coluna', seletor: '[data-hierarquia] thead button > span.truncate' },
+  // O chip de cargo virou `button > span.chip > span.truncate` (nome) +
+  // `> span.font-numero` (contagem) -- o nome ganhou o próprio `<span>` para
+  // poder truncar dentro do chip de 28px sem empurrar a contagem para fora.
+  { nome: 'nome do cargo na placa', seletor: '[data-hierarquia] tbody th button > span > span.truncate' },
+  { nome: 'contagem de pessoas na placa', seletor: '[data-hierarquia] tbody th button > span > span.font-numero' },
+  { nome: 'rotulo "Graus" do canto', seletor: '[data-hierarquia] thead th:first-child span' },
+  { nome: 'rotulo "Setores" da legenda', seletor: '[data-hierarquia] thead th[scope="colgroup"] span' },
+  { nome: 'nome do setor no cabecalho da coluna', seletor: '[data-hierarquia] thead button span.truncate' },
   {
     // Estrutural, não pela classe sob teste: o span da contagem é sempre o
     // irmao seguinte ao nome do setor (`.truncate`), qualquer que seja o
     // token de cor usado nele.
     nome: 'contagem de pessoas no cabecalho da coluna',
-    seletor: '[data-hierarquia] thead button > span.truncate + span',
+    seletor: '[data-hierarquia] thead button span.truncate + span',
   },
-  { nome: 'nome da coluna "Sem setor"', seletor: '[data-hierarquia] thead th > div > span:first-child' },
-  { nome: 'contagem da coluna "Sem setor"', seletor: '[data-hierarquia] thead th > div > span:last-child' },
+  {
+    nome: 'gasto do periodo no cabecalho da coluna',
+    seletor: '[data-hierarquia] thead button span.truncate + span > span.font-numero',
+  },
+  { nome: 'nome da coluna "Sem setor"', seletor: '[data-hierarquia] thead th > div > span > span:first-child' },
+  {
+    nome: 'contagem da coluna "Sem setor"',
+    seletor: '[data-hierarquia] thead th > div > span > span:nth-child(2) > span:first-child',
+  },
   {
     nome: 'nome da pessoa ativa',
     seletor: '[data-hierarquia] td button:not(:has(span.text-negative)) span.text-text-primary',

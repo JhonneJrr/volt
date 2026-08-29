@@ -53,7 +53,37 @@ const SETOR_FINANCEIRO = { id: '44444444-4444-4444-8444-444444444444', nome: 'Fi
 
 const USUARIO_MOCK = 'usuario-mock'; // fixo pela rota `/__preview/empresa-hierarquia` (router.tsx).
 
+/**
+ * ── POR QUE ESTES TESTES GRAVAM "abas" ANTES DE NAVEGAR (redesign de 29/08) ──
+ * O alternador da Hierarquia passou a ter DUAS opções (Grade e Lista) e o
+ * padrão de uma sessão nova virou **Grade** — é o que o canvas aprovado
+ * desenha. O código das abas (`BarraDeAbas`, `AbaCargos`, `AbaSetores`, a
+ * `PessoasPage` embutida) **não foi apagado**: ficou inalcançável pelo
+ * alternador enquanto o inventário estrutural do corte não roda.
+ *
+ * Os testes abaixo exercitam exatamente esse código, e continuam valendo — o
+ * que mudou não foi a capacidade, foi o caminho até ela. Gravar a escolha
+ * `'abas'` em `localStorage` (o MESMO mecanismo de preferência que a tela usa,
+ * `CHAVE_VISAO_HIERARQUIA` em `ListaHierarquia.tsx`) reabre esse caminho sem
+ * afrouxar asserção nenhuma.
+ *
+ * O teste do piso de 44px é a exceção deliberada: ele passou a medir a GRADE e
+ * o painel de Cargo, que são as superfícies que o redesign refez. Ver o
+ * comentário dele.
+ */
+async function forcarVisao(page: import('playwright/test').Page, visao: 'abas' | 'grade' | 'lista') {
+  await page.addInitScript((v) => {
+    try {
+      window.localStorage.setItem('volt.hierarquia.visao', v);
+    } catch {
+      // Safari em navegação privada lança no próprio acessor — o teste que
+      // depender disso falharia por si, não vale derrubar a suíte aqui.
+    }
+  }, visao);
+}
+
 test.beforeEach(async ({ page }) => {
+  await forcarVisao(page, 'abas');
   await page.route('**/auth/v1/**', (r) => r.fulfill({ status: 200, body: '{}' }));
   // Catch-all PRIMEIRO — rota específica registrada depois ganha precedência
   // (regra dura do projeto; ver `criar-funcionario-cargo.spec.ts`).
@@ -133,9 +163,21 @@ test('anexar_nota diz, na propria tela, que ainda nao impede nada (seção 5 do 
 
 test('nao estoura a largura em 1024px e todo alvo tem 44px de dedo', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 800 });
-  // EditorDeCargo ABERTO antes de medir (seção 3 do brief): com o editor
-  // fechado, checkboxes/radios nem existem no DOM e o teste mediria tela vazia.
-  await abrirCargosEclicarAnalista(page);
+  // ⚠️ Este é o ÚNICO teste do arquivo que NÃO roda sobre as abas — de
+  // propósito. O piso de 44px tem de proteger a superfície que as pessoas de
+  // fato usam, e desde o redesign de 29/08 ela é a GRADE mais o painel de
+  // Cargo. Medir só as abas (inalcançáveis pelo alternador) deixaria os chips
+  // de cargo de 28px, o stepper de grau e as linhas de permissão do painel
+  // novo sem rede nenhuma.
+  //
+  // O painel de Cargo ABERTO antes de medir, pela MESMA razão que o editor
+  // precisava estar aberto antes: com ele fechado, checkboxes/radios/stepper
+  // nem existem no DOM e o teste mediria meia tela.
+  await forcarVisao(page, 'grade');
+  await page.goto('/__preview/empresa-hierarquia');
+  await expect(page.locator('[data-hierarquia]')).toBeVisible(); // âncora positiva
+  await page.getByRole('button', { name: /^Cargo Analista/ }).click();
+  await expect(page.getByLabel('Nome do cargo')).toBeVisible();
 
   const larguras = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
