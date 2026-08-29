@@ -13,6 +13,7 @@
  */
 import type { Cargo, Setor } from '../../../lib/services/hierarquia';
 import type { UUID } from '../../../types';
+import type { PapelEspaco } from '../../../types/espaco';
 
 export interface PessoaNaMatriz {
   usuarioId: UUID;
@@ -23,6 +24,13 @@ export interface PessoaNaMatriz {
   cargoNome: string | null;
   setorId: UUID | null;
   ativo: boolean;
+  /**
+   * O papel no espaço, carregado até aqui SÓ para o arrasto (A3b): a pessoa
+   * dona não muda de cargo por esta tela, e sem o papel na matriz cada visão
+   * calcularia isso por conta própria — a divergência que
+   * `autoridadeDeCriacao.ts` existe para impedir.
+   */
+  papel: PapelEspaco;
 }
 
 export interface ColunaDeSetor {

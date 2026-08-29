@@ -107,6 +107,7 @@ export function useMatrizDaHierarquia(espacoId: UUID | null): ResultadoDaMatrizD
           cargoId: vinculo?.cargo_id ?? null,
           setorId: vinculo?.setor_id ?? null,
           ativo: vinculo?.ativo ?? true,
+          papel: m.papel,
         };
       }),
     });

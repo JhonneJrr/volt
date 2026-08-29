@@ -10,6 +10,7 @@ const c = (id: string, nome: string, nivel: number): Cargo => ({
 const p = (nome: string, setorId: string | null, cargoId: string | null, ativo = true) => ({
   usuarioId: `u-${nome}` as UUID, nome, avatarUrl: null,
   setorId: setorId as UUID | null, cargoId: cargoId as UUID | null, ativo,
+  papel: 'membro' as const,
 });
 
 const SETORES = [s('s1', 'Comercial'), s('s2', 'Operações')];
