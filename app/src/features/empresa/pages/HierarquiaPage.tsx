@@ -37,6 +37,7 @@ import {
   podeCriarCargoNoGrau,
   type CriacaoNaHierarquia,
 } from '../hierarquia/autoridadeDeCriacao';
+import { hierarquiaEmPrimeiroUso, PrimeiroUsoDaHierarquia } from '../hierarquia/EstadosDaHierarquia';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import { ListaHierarquia, useVisaoDaHierarquia } from '../hierarquia/ListaHierarquia';
 import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
@@ -321,6 +322,16 @@ export function HierarquiaPage() {
             <EstadoCarregando texto="Carregando a grade…" />
           ) : erroGrade ? (
             <EstadoErro erro={erroGrade} />
+          ) : hierarquiaEmPrimeiroUso(matriz) ? (
+            // B7.1: sem nenhum grau a matriz é casca -- colunas cruzando uma
+            // faixa "Sem cargo definido". Era isso que fazia a empresa
+            // recém-criada parecer quebrada. Ver a régua e a decisão do dono
+            // (campos direto na tela, sem popover) em `EstadosDaHierarquia.tsx`.
+            <PrimeiroUsoDaHierarquia
+              matriz={matriz}
+              criacao={criacaoNaHierarquia}
+              aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
+            />
           ) : (
             <GradeHierarquia
               matriz={matriz}
@@ -346,9 +357,20 @@ export function HierarquiaPage() {
             <EstadoCarregando texto="Carregando a lista…" />
           ) : erroGrade ? (
             <EstadoErro erro={erroGrade} />
+          ) : hierarquiaEmPrimeiroUso(matriz) ? (
+            // O MESMO estado de primeiro uso da grade -- a casca é da matriz,
+            // não do desenho dela, então as duas visões caem no mesmo convite.
+            <PrimeiroUsoDaHierarquia
+              matriz={matriz}
+              criacao={criacaoNaHierarquia}
+              aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
+            />
           ) : (
             <ListaHierarquia
               matriz={matriz}
+              // O MESMO objeto que a grade recebe -- nunca uma segunda cópia
+              // das travas (`autoridadeDeCriacao.ts`, Tarefa 2 do A3a).
+              criacao={criacaoNaHierarquia}
               aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
               aoAbrirCargo={(cargoId) => setSelecao({ tipo: 'cargo', id: cargoId })}
               aoAbrirPessoa={(usuarioId) => setSelecao({ tipo: 'pessoa', id: usuarioId })}
