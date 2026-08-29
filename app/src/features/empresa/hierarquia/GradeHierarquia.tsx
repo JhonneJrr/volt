@@ -366,6 +366,14 @@ export function GradeHierarquia({
                 <CriacaoInline
                   rotulo="setor"
                   aoCriar={criacao.aoCriarSetor}
+                  // A coluna fantasma é a MAIS À DIREITA da tabela, e a tabela
+                  // vive num wrapper `overflow-x-auto` (que por CSS clipa nos
+                  // dois eixos). Um painel de 288px ancorado à esquerda estoura
+                  // a borda direita do container, que ganha rolagem e salta de
+                  // lado quando o `focus()` do campo o traz para a vista —
+                  // justo no gatilho que o dono não conseguia achar. Ancorado
+                  // pela direita, ele cresce para dentro da tabela.
+                  ancora={{ x: 'direita' }}
                   renderGatilho={(abrir) => (
                     <button
                       type="button"
@@ -387,7 +395,7 @@ export function GradeHierarquia({
           </tr>
         </thead>
         <tbody>
-          {matriz.faixas.map((faixa) => {
+          {matriz.faixas.map((faixa, indiceDaFaixa) => {
             const escala = escalaDaFaixa(faixa);
             const rotuloFaixa = faixa.nivel === null ? 'Sem cargo definido' : `Grau ${faixa.nivel}`;
             // `const` local, e não `faixa.nivel` direto: é o que deixa o
@@ -395,6 +403,23 @@ export function GradeHierarquia({
             // callback de `aoCriar` -- com a propriedade, o estreitamento se
             // perde na fronteira da closure e sobraria um `as number`.
             const nivelDaFaixa = faixa.nivel;
+            // Mesmo problema do gatilho de setor, no eixo VERTICAL: o wrapper
+            // `overflow-x-auto` da tabela também clipa embaixo, e a altura do
+            // container é a da própria tabela — um painel aberto para baixo nas
+            // faixas do FIM não tem tabela abaixo dele para ocupar.
+            //
+            // A régua é o espaço que sobra, não "é a última": o painel mede
+            // ~155px e uma faixa ~70px, então com menos de TRÊS faixas abaixo
+            // ele não cabe para baixo. (Medido: com uma faixa abaixo, o painel
+            // estourava a borda de baixo em 73px.)
+            //
+            // ⚠️ Não é solução geral, e o limite está medido em
+            // `criacao-na-grade.spec.ts`: numa grade de 2-3 faixas a tabela
+            // inteira é mais curta que o painel e ele não cabe de lado nenhum.
+            // A solução geral é ancorar fora do fluxo (portal), que mexeria em
+            // componente compartilhado e está fora do escopo desta fase.
+            const faixasAbaixo = matriz.faixas.length - 1 - indiceDaFaixa;
+            const abrirParaCima = faixasAbaixo < 3;
             return (
               <tr key={faixa.nivel ?? 'sem-cargo'}>
                 {/* `aria-label` no `<th>` dá o nome acessível conciso do
@@ -497,12 +522,22 @@ export function GradeHierarquia({
                         <CriacaoInline
                           rotulo="cargo"
                           aoCriar={(nome) => criacao.aoCriarCargo(nivelDaFaixa, nome)}
+                          ancora={abrirParaCima ? { y: 'acima' } : undefined}
                           renderGatilho={(abrir) => (
                             <button
                               type="button"
                               onClick={abrir}
                               data-criacao="cargo"
-                              aria-label={`Novo cargo no ${rotuloFaixa}`}
+                              // WCAG 2.5.3 "Label in Name" (nível A): o nome
+                              // acessível tem de CONTER o texto visível, senão
+                              // quem usa controle por voz diz o que lê na tela
+                              // ("novo cargo neste grau") e o comando não casa.
+                              // Era `Novo cargo no ${rotuloFaixa}` — o visível
+                              // não era subconjunto do acessível. O gatilho
+                              // irmão de pessoa sempre acertou ("Nova pessoa
+                              // em X, Grau N" contém "Nova pessoa"); este é o
+                              // mesmo formato: texto visível, depois a posição.
+                              aria-label={`Novo cargo neste grau, ${rotuloFaixa}`}
                               className={cn(
                                 'mr-1.5 mb-0.5 inline-flex min-h-11 items-center rounded-glass-sm',
                                 FOCO_VISIVEL,

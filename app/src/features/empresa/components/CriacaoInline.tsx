@@ -47,11 +47,38 @@ function focaveisVisiveis(painel: HTMLElement): HTMLElement[] {
   );
 }
 
+/**
+ * De que canto do gatilho o painel cresce. O padrão (`esquerda`/`abaixo`) é o
+ * que os três chamadores originais sempre tiveram e continua valendo sem
+ * ninguém passar nada.
+ *
+ * Existe por causa da GRADE da Hierarquia (Tarefa 2 do A3a): a tabela dela vive
+ * num wrapper `overflow-x-auto`, e por CSS isso faz `overflow-y` computar
+ * `auto` também — os DOIS eixos clipam. O gatilho "Novo setor" é a coluna mais
+ * à direita: um painel de 288px ancorado em `left-0` estoura a borda direita do
+ * container, que então ganha rolagem e SALTA de lado quando o `focus()` do
+ * campo traz o painel para a vista. Ancorar pelo canto oposto (`right-0`) faz o
+ * painel crescer para DENTRO da tabela, e o salto some.
+ *
+ * ⚠️ Não é solução geral: um gatilho no meio de um container muito apertado
+ * ainda pode não ter espaço de nenhum dos dois lados — a solução geral é
+ * ancorar fora do fluxo (portal), o que mexeria em componente compartilhado e
+ * está fora do escopo desta fase. `criacao-na-grade.spec.ts` mede a posição do
+ * painel contra a borda do container e acende se isso mudar.
+ */
+export interface AncoraDoPopover {
+  /** `direita` alinha a BORDA DIREITA do painel à do gatilho. */
+  x?: 'esquerda' | 'direita';
+  /** `acima` faz o painel crescer para cima em vez de para baixo. */
+  y?: 'abaixo' | 'acima';
+}
+
 export function CriacaoInline({
   rotulo,
   artigo = 'o',
   aoCriar,
   className,
+  ancora,
   renderGatilho,
   camposExtras,
 }: {
@@ -61,6 +88,8 @@ export function CriacaoInline({
   artigo?: 'o' | 'a';
   aoCriar: (nome: string) => Promise<void>;
   className?: string;
+  /** Ver `AncoraDoPopover` acima. Omitido = abaixo, alinhado à esquerda. */
+  ancora?: AncoraDoPopover;
   renderGatilho: (abrir: () => void) => ReactNode;
   /** Campos extras renderizados entre o Input de nome e os botões
    * Salvar/Cancelar — usado por Categoria (ícone+cor, ver
@@ -177,8 +206,16 @@ export function CriacaoInline({
           aria-label={`Novo${artigo === 'a' ? 'a' : ''} ${rotulo}`}
           aria-modal="true"
           className={cn(
-            'absolute left-0 top-full z-40 mt-2 flex w-[min(288px,92vw)] flex-col gap-3 rounded-glass-sm',
+            'absolute z-40 flex w-[min(288px,92vw)] flex-col gap-3 rounded-glass-sm',
             'border border-border-glass bg-surface-strong p-4 shadow-glass-lg',
+            // As duas âncoras saíram da string base porque `cn()` deste
+            // projeto é `join(' ')` puro: passar `right-0` por fora NÃO
+            // venceria um `left-0` da base — com `left`, `right` e `width` os
+            // três definidos, o CSS IGNORA o `right` (e `top`+`bottom`+altura
+            // automática esticariam o painel). A escolha tem de ser feita
+            // aqui, uma vez, não sobreposta depois.
+            ancora?.x === 'direita' ? 'right-0' : 'left-0',
+            ancora?.y === 'acima' ? 'bottom-full mb-2' : 'top-full mt-2',
             className,
           )}
         >

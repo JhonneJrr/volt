@@ -188,6 +188,36 @@ test('os tres gatilhos aparecem para o dono, cada um com rotulo em texto', async
   expect(textos).toContain('Nova pessoa');
 });
 
+/**
+ * WCAG 2.5.3 "Label in Name" (nível A): o nome ACESSÍVEL de um controle tem de
+ * conter o texto VISÍVEL dele. Quem usa controle por voz diz o que lê na tela
+ * ("novo cargo neste grau"); se o `aria-label` for outra frase, o comando não
+ * casa com controle nenhum e a pessoa fica sem caminho.
+ *
+ * Achado da revisão desta tarefa: o gatilho de cargo dizia "Novo cargo neste
+ * grau" e se chamava "Novo cargo no Grau 3" — o visível não era subconjunto do
+ * acessível. `oxlint`/`jsx-a11y` não pega isso: é comparação de duas strings em
+ * runtime, e por isso a guarda tem de morar aqui. A régua é genérica de
+ * propósito — vale para qualquer gatilho que a grade ganhe depois.
+ */
+test('todo gatilho tem o texto visivel CONTIDO no nome acessivel (WCAG 2.5.3)', async ({ page }) => {
+  await abrirGrade(page);
+
+  const pares = await page.locator('[data-hierarquia] [data-criacao]').evaluateAll((els) =>
+    els.map((el) => ({
+      visivel: (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      acessivel: (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    })),
+  );
+  // Âncora: sem ela, uma lista vazia passaria com zero gatilhos na tela.
+  expect(pares.length, 'a grade não desenhou os gatilhos -- o teste perdeu o alvo').toBe(10);
+
+  const problemas = pares
+    .filter((p) => !p.acessivel.toLowerCase().includes(p.visivel.toLowerCase()))
+    .map((p) => `visível "${p.visivel}" não cabe no acessível "${p.acessivel}"`);
+  expect(problemas, 'WCAG 2.5.3: comando de voz pelo texto da tela não casaria').toEqual([]);
+});
+
 test('todo gatilho de criacao respeita o piso de 44px', async ({ page }) => {
   await abrirGrade(page);
   const gatilhos = page.locator('[data-hierarquia] [data-criacao]');
@@ -204,6 +234,120 @@ test('todo gatilho de criacao respeita o piso de 44px', async ({ page }) => {
     expect(caixa.height, `gatilho "${texto}" abaixo de 44px`).toBeGreaterThanOrEqual(44);
   }
 });
+
+// ── A posição do painel de criação dentro do container de rolagem ────────────
+
+/**
+ * Mede o painel aberto contra a caixa VISÍVEL do wrapper `overflow-x-auto` da
+ * tabela, e devolve o quanto ele estoura em cada borda (0 = dentro). Devolve
+ * também a rolagem do container, para provar que abrir não fez a grade SALTAR.
+ */
+async function estouroDoPainel(page: Page, nomeDoDialogo: string) {
+  return page.evaluate((nome) => {
+    const wrapper = document.querySelector('[data-hierarquia] .overflow-x-auto');
+    const painel = document.querySelector(`[role="dialog"][aria-label="${nome}"]`);
+    if (wrapper === null || painel === null) throw new Error('wrapper ou painel não encontrado');
+    const c = wrapper.getBoundingClientRect();
+    const p = painel.getBoundingClientRect();
+    return {
+      esquerda: Math.max(0, Math.round(c.left - p.left)),
+      direita: Math.max(0, Math.round(p.right - c.right)),
+      acima: Math.max(0, Math.round(c.top - p.top)),
+      abaixo: Math.max(0, Math.round(p.bottom - c.bottom)),
+      scrollLeft: Math.round(wrapper.scrollLeft),
+      scrollTop: Math.round(wrapper.scrollTop),
+    };
+  }, nomeDoDialogo);
+}
+
+/**
+ * Achado Important da revisão: a tabela vive num wrapper `overflow-x-auto`, e
+ * por CSS isso faz `overflow-y` computar `auto` — os DOIS eixos clipam. O
+ * gatilho "Novo setor" é a coluna MAIS À DIREITA e ancorava um painel de 288px
+ * por `left-0`: ele estourava a borda direita, o container ganhava rolagem, e o
+ * `focus()` do campo o trazia para a vista SALTANDO a grade de lado. Justo no
+ * gatilho que o dono não conseguia achar.
+ *
+ * Nenhum teste cobria isso — os outros preenchem e salvam, o que o `focus()`
+ * resolve sozinho. Este mede a POSIÇÃO, que é o que o conserto muda: o painel
+ * não estoura nenhuma borda, e a rolagem do container não se mexe.
+ */
+test('o painel de "Novo setor" nao estoura o container nem faz a grade saltar', async ({ page }) => {
+  await abrirGrade(page);
+
+  const antes = await page.evaluate(() => {
+    const w = document.querySelector('[data-hierarquia] .overflow-x-auto');
+    return { scrollLeft: Math.round(w?.scrollLeft ?? -1), scrollTop: Math.round(w?.scrollTop ?? -1) };
+  });
+
+  await page.getByRole('button', { name: 'Novo setor' }).click();
+  await expect(page.getByRole('dialog', { name: 'Novo setor' })).toBeVisible();
+
+  const estouro = await estouroDoPainel(page, 'Novo setor');
+  expect(
+    { esquerda: estouro.esquerda, direita: estouro.direita, acima: estouro.acima, abaixo: estouro.abaixo },
+    'o painel estourou a borda do container de rolagem (px por borda)',
+  ).toEqual({ esquerda: 0, direita: 0, acima: 0, abaixo: 0 });
+  expect(
+    { scrollLeft: estouro.scrollLeft, scrollTop: estouro.scrollTop },
+    'abrir o painel fez o container rolar -- é o "salto" que o conserto tira',
+  ).toEqual(antes);
+});
+
+/**
+ * O MESMO defeito no eixo vertical: o painel aberto para baixo a partir de uma
+ * faixa do FIM não tem tabela abaixo dele para ocupar, estoura a borda de baixo
+ * do container e faz a grade rolar quando o `focus()` o traz para a vista.
+ * MEDIDO antes do conserto: 73px de estouro com uma faixa abaixo.
+ *
+ * A fixture aqui tem CINCO graus de propósito — é o formato real da Torres (17
+ * setores, vários graus), e é onde a régua de "abre para cima quando sobram
+ * menos de três faixas abaixo" tem espaço para funcionar. O limite dela numa
+ * grade curta está medido e reportado; ver o comentário em `GradeHierarquia`.
+ *
+ * As duas pontas são testadas na mesma passada: a faixa mais BAIXA (que abre
+ * para cima) e uma do TOPO (que continua abrindo para baixo) — senão "abre
+ * sempre para cima" passaria igual e quebraria o topo.
+ */
+const CARGOS_CINCO_GRAUS = [
+  { id: 'cg-g1', nome: 'Grau Um', escopo: 'tudo', permissoes: ['lancar'], nivel: 1 },
+  { id: 'cg-g3', nome: 'Grau Tres', escopo: 'setor', permissoes: ['lancar'], nivel: 3 },
+  { id: 'cg-g5', nome: 'Grau Cinco', escopo: 'setor', permissoes: ['lancar'], nivel: 5 },
+  { id: 'cg-g7', nome: 'Grau Sete', escopo: 'proprios', permissoes: ['lancar'], nivel: 7 },
+  { id: 'cg-g9', nome: 'Grau Nove', escopo: 'proprios', permissoes: ['lancar'], nivel: 9 },
+];
+
+for (const caso of [
+  { grau: 'Grau 9', onde: 'a faixa mais baixa -- abre para cima' },
+  { grau: 'Grau 1', onde: 'a faixa do topo -- continua abrindo para baixo' },
+] as const) {
+  test(`o painel de "Novo cargo" em ${caso.onde} nao estoura o container nem faz a grade saltar`, async ({
+    page,
+  }) => {
+    await interceptarRest(page, 'cargos', CARGOS_CINCO_GRAUS);
+    await page.goto('/empresa/pessoas');
+    await page.getByRole('button', { name: 'Grade' }).click();
+    await expect(page.getByRole('button', { name: `Novo cargo neste grau, ${caso.grau}` })).toBeVisible();
+
+    const antes = await page.evaluate(() => {
+      const w = document.querySelector('[data-hierarquia] .overflow-x-auto');
+      return { scrollLeft: Math.round(w?.scrollLeft ?? -1), scrollTop: Math.round(w?.scrollTop ?? -1) };
+    });
+
+    await page.getByRole('button', { name: `Novo cargo neste grau, ${caso.grau}` }).click();
+    await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toBeVisible();
+
+    const estouro = await estouroDoPainel(page, 'Novo cargo');
+    expect(
+      { esquerda: estouro.esquerda, direita: estouro.direita, acima: estouro.acima, abaixo: estouro.abaixo },
+      'o painel estourou a borda do container de rolagem (px por borda)',
+    ).toEqual({ esquerda: 0, direita: 0, acima: 0, abaixo: 0 });
+    expect(
+      { scrollLeft: estouro.scrollLeft, scrollTop: estouro.scrollTop },
+      'abrir o painel fez o container rolar -- é o "salto" que o conserto tira',
+    ).toEqual(antes);
+  });
+}
 
 // ── Setor: a coluna fantasma ─────────────────────────────────────────────────
 
@@ -243,12 +387,12 @@ test('criar cargo na faixa nasce com o grau daquela faixa, nao um grau fixo', as
   );
   await abrirGrade(page);
 
-  await page.getByRole('button', { name: 'Novo cargo no Grau 3' }).click();
+  await page.getByRole('button', { name: 'Novo cargo neste grau, Grau 3' }).click();
   await page.getByLabel('Nome do cargo').fill('Coordenador');
   await page.getByRole('button', { name: 'Salvar cargo' }).click();
   await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Novo cargo no Grau 1' }).click();
+  await page.getByRole('button', { name: 'Novo cargo neste grau, Grau 1' }).click();
   await page.getByLabel('Nome do cargo').fill('Presidente');
   await page.getByRole('button', { name: 'Salvar cargo' }).click();
   await expect(page.getByRole('dialog', { name: 'Novo cargo' })).toHaveCount(0);
@@ -265,7 +409,7 @@ test('criar cargo na faixa nasce com o grau daquela faixa, nao um grau fixo', as
 test('a faixa "Sem cargo definido" nao oferece criar cargo -- ela nao e um grau', async ({ page }) => {
   await abrirGrade(page);
   // Âncora positiva: as faixas de grau numerado OFERECEM.
-  await expect(page.getByRole('button', { name: 'Novo cargo no Grau 1' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 1' })).toBeVisible();
   const faixaSemCargo = page
     .locator('[data-hierarquia] tbody tr')
     .filter({ has: page.locator('th[aria-label="Sem cargo definido"]') });
@@ -359,8 +503,8 @@ test('trava do cargo: sem gerir_cargos o gatilho de criar cargo nao aparece', as
 test('trava do cargo: o delegado so cria cargo em grau ABAIXO do proprio', async ({ page }) => {
   await entrarComoDelegado(page, ['lancar', 'gerir_cargos', 'gerir_pessoas']);
 
-  await expect(page.getByRole('button', { name: 'Novo cargo no Grau 7' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Novo cargo no Grau 3' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 7' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Novo cargo neste grau, Grau 3' })).toHaveCount(0);
 });
 
 /**
