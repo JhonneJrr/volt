@@ -1,26 +1,49 @@
 /**
  * A gestão de categorias dentro do setor (Task 14, spec §7, dívida 22) —
- * `CategoriasDoSetor.tsx`, embutido em `AbaSetores` (`HierarquiaPage.tsx`).
+ * `CategoriasDoSetor.tsx`.
  *
- * O vínculo categoria↔setor é de LAYOUT, não de rota: nada aqui abre uma aba
- * nova, o teste navega direto para `/empresa/pessoas?aba=setores` (Task 14
- * ensinou `HierarquiaPage` a ler `?aba=`, mesmo padrão de
- * `PendenciasPage.tsx`).
+ * ── RE-APONTADO em 2026-08-29 (portão de cobertura do corte das abas) ──────
+ * Este arquivo navegava para `/empresa/pessoas?aba=setores` e contava com o
+ * ramo `visao === 'abas'` de `HierarquiaPage`. O redesign de 29/08 deixou o
+ * alternador com Grade | Lista: `?aba=` continua sendo lido, mas o ramo que
+ * o consome só é alcançável por quem tem `volt.hierarquia.visao = 'abas'`
+ * gravado no `localStorage` — que este arquivo nunca semeou. Resultado: seis
+ * cenários vermelhos, e DOIS verdes falsos (os que só tinham asserções
+ * negativas passavam contra uma tela que não renderizava nada do assunto).
+ *
+ * A casa nova de `CategoriasDoSetor` **por setor** é `PainelDeSetor.tsx:284`
+ * (Tarefa 3 do plano A2), aberto clicando na coluna/cartão do setor — o
+ * componente inteiro, não uma casca. Todos os cenários abaixo foram
+ * re-apontados para lá, com os `expect` de contrato (o `setor_id` no corpo,
+ * as três ausências de controle de escrita, o alerta inline) intactos.
+ *
+ * ⚠️ **EXCEÇÃO — o primeiro teste continua VERMELHO de propósito.** O bloco
+ * "Básicas da empresa" (`CategoriasDoSetor` com `setorId={null}`) só é
+ * montado em `HierarquiaPage.tsx:1025`, dentro do ramo `abas`.
+ * `PainelDeSetor` só monta o componente com um setor REAL, e a coluna "Sem
+ * setor" não abre painel por decisão de desenho
+ * (`ListaHierarquia.tsx:362-369`). A capacidade perdeu o caminho no produto;
+ * onde ela passa a morar é decisão do dono, e re-apontar o teste apagaria o
+ * sinal. Ver `portao-abas-2-report.md`.
  *
  * Mesma rede de contenção + guarda de rota de `hierarquia-autoridade.spec.ts`:
  * `RotaHierarquia` exige dono OU `gerir_pessoas` (`espacos_onde_posso`) antes
  * de montar `HierarquiaPage` — sem liberar a RPC, TODOS os cenários (dono
  * incluso) cairiam no redirect para o Painel.
+ *
+ * `nivel` entrou nos cargos mockados (mesma correção de fidelidade do portão
+ * anterior): `montarMatriz` deriva as faixas de grau de `cargos.nivel`.
  */
 import { expect, test } from 'playwright/test';
+import type { Page } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const EMPRESA_ID = 'empresa-categorias-por-setor';
 const USUARIO_MOCK = 'usuario-categorias-por-setor';
 
-const SETOR_COMERCIAL = { id: 'set-com', espaco_id: EMPRESA_ID, nome: 'Comercial' };
-const SETOR_OPERACOES = { id: 'set-ope', espaco_id: EMPRESA_ID, nome: 'Operações' };
+const SETOR_COMERCIAL = { id: 'set-com', espaco_id: EMPRESA_ID, nome: 'Comercial', cor: null, icone: null };
+const SETOR_OPERACOES = { id: 'set-ope', espaco_id: EMPRESA_ID, nome: 'Operações', cor: null, icone: null };
 
 const CARGO_GERENTE = {
   id: 'cargo-gerente-cps',
@@ -28,6 +51,7 @@ const CARGO_GERENTE = {
   nome: 'Gerente',
   escopo: 'setor',
   permissoes: ['lancar', 'gerir_pessoas'],
+  nivel: 3,
 };
 
 // I2 da revisão final: `gerir_pessoas` sem escopo `setor`/`tudo` -- a RLS
@@ -38,6 +62,7 @@ const CARGO_GERENTE_ESCOPO_PROPRIOS = {
   nome: 'Gerente (escopo estreito)',
   escopo: 'proprios',
   permissoes: ['lancar', 'gerir_pessoas'],
+  nivel: 3,
 };
 
 test.beforeEach(async ({ page }) => {
@@ -54,6 +79,35 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+/**
+ * O caminho novo até as categorias de um setor: a Hierarquia → o
+ * cartão/coluna do setor → o painel único (`PainelHierarquia`,
+ * `role="dialog"` de nome "Setor"), que monta `CategoriasDoSetor` por
+ * inteiro. Mesmo helper de `painel-setor.spec.ts` — os dois arquivos nunca
+ * podem divergir sobre como se chega lá.
+ */
+async function abrirPainelDoSetor(page: Page, nome: string) {
+  await page.getByRole('button', { name: new RegExp(`^Setor ${nome}`) }).click();
+  return page.getByRole('dialog', { name: 'Setor' });
+}
+
+async function irParaHierarquia(page: Page) {
+  await page.goto('/empresa/pessoas');
+  await page.getByRole('button', { name: 'Grade' }).click();
+}
+
+/**
+ * ⚠️ VERMELHO DE PROPÓSITO — não re-aponte este teste.
+ *
+ * O bloco "Básicas da empresa" (`CategoriasDoSetor` com `setorId={null}`, as
+ * categorias de `setor_id is null`) não tem caminho no produto novo: ver o
+ * docblock do topo. As três asserções abaixo são todas sobre esse bloco, e
+ * fazê-las verdes hoje exigiria ou inventar um lugar novo na UI (decisão de
+ * produto, do dono) ou reescrever o teste para asseverar outra coisa — que é
+ * exatamente como uma proteção morta vira suíte verde mentindo.
+ *
+ * Enquanto este teste estiver vermelho, o sinal está de pé.
+ */
 test('cada setor lista as categorias dele, e as basicas ficam num bloco a parte', async ({ page }) => {
   await interceptarRest(page, 'espaco_membros', [
     { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
@@ -64,12 +118,39 @@ test('cada setor lista as categorias dele, e as basicas ficam num bloco a parte'
     { id: 'c2', espaco_id: EMPRESA_ID, nome: 'Comissão', setor_id: 'set-com', tipo: 'despesa', icone: 'percent', cor: '#6d5efc', arquivada: false },
   ]);
 
-  await page.goto('/empresa/pessoas?aba=setores');
+  await irParaHierarquia(page);
 
   await expect(page.getByRole('heading', { name: /Básicas da empresa/i })).toBeVisible();
   const basicas = page.getByRole('group', { name: /Básicas da empresa/i });
   await expect(basicas.getByText('Aluguel')).toBeVisible();
   await expect(basicas.getByText('Comissão')).toHaveCount(0);
+});
+
+/**
+ * A metade VIVA do teste acima: o painel de um setor lista as categorias
+ * DELE e nenhuma de fora (nem a básica de `setor_id` nulo, nem a de outro
+ * setor). O filtro é `c.setor_id === setorId` em `CategoriasDoSetor.tsx:282`
+ * — a mesma linha que o bloco das básicas usava do outro lado.
+ * `painel-setor.spec.ts` prova que o componente está montado, mas com a
+ * lista VAZIA; esta é a prova com dado real, que ficaria descoberta.
+ */
+test('o painel do setor lista so as categorias dele -- nem basica, nem de outro setor', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_OPERACOES]);
+  await interceptarRest(page, 'categorias', [
+    { id: 'c1', espaco_id: EMPRESA_ID, nome: 'Aluguel', setor_id: null, tipo: 'despesa', icone: 'house', cor: '#6d5efc', arquivada: false },
+    { id: 'c2', espaco_id: EMPRESA_ID, nome: 'Comissão', setor_id: 'set-com', tipo: 'despesa', icone: 'percent', cor: '#6d5efc', arquivada: false },
+    { id: 'c3', espaco_id: EMPRESA_ID, nome: 'Frota', setor_id: 'set-ope', tipo: 'despesa', icone: 'truck', cor: '#6d5efc', arquivada: false },
+  ]);
+
+  await irParaHierarquia(page);
+  const painel = await abrirPainelDoSetor(page, 'Comercial');
+
+  await expect(painel.getByText('Comissão')).toBeVisible();
+  await expect(painel.getByText('Aluguel')).toHaveCount(0);
+  await expect(painel.getByText('Frota')).toHaveCount(0);
 });
 
 test('criar categoria no setor manda setor_id no corpo -- nao null', async ({ page }) => {
@@ -88,17 +169,23 @@ test('criar categoria no setor manda setor_id no corpo -- nao null', async ({ pa
     return rota.fallback();
   });
 
-  await page.goto('/empresa/pessoas?aba=setores');
+  await irParaHierarquia(page);
+  const painel = await abrirPainelDoSetor(page, 'Comercial');
 
-  await page.getByRole('button', { name: /nova categoria em Comercial/i }).click();
-  await page.getByRole('textbox', { name: /nome/i }).fill('Frete');
-  await page.getByRole('button', { name: /salvar/i }).click();
+  await painel.getByRole('button', { name: /nova categoria em Comercial/i }).click();
+  // O popover de criação (`CriacaoInline.tsx`) tem `role="dialog"` PRÓPRIO, e
+  // é obrigatório escopar nele: `PainelDeSetor` tem o seu próprio campo
+  // "Nome do setor" e o seu próprio "Salvar" logo acima, que casariam os
+  // mesmos regex.
+  const popover = page.getByRole('dialog', { name: /categoria em Comercial/ });
+  await popover.getByRole('textbox', { name: /nome/i }).fill('Frete');
+  await popover.getByRole('button', { name: /salvar/i }).click();
 
   await expect.poll(() => corpo).not.toBeNull();
   expect((corpo as unknown as Record<string, unknown>).setor_id).toBe('set-com');
 });
 
-test('gerente NAO ve o botao de criar categoria BASICA', async ({ page }) => {
+test('gerente ve o gatilho de categoria no PROPRIO setor -- e nenhum de categoria basica', async ({ page }) => {
   await interceptarRest(page, 'espaco_membros', [
     { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_GERENTE.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
   ]);
@@ -106,10 +193,21 @@ test('gerente NAO ve o botao de criar categoria BASICA', async ({ page }) => {
   await interceptarRest(page, 'setores', [SETOR_COMERCIAL]);
   await interceptarRest(page, 'categorias', []);
 
-  await page.goto('/empresa/pessoas?aba=setores');
+  await irParaHierarquia(page);
+  const painel = await abrirPainelDoSetor(page, 'Comercial');
 
+  // A metade VIVA: `podeEscrever` de `CategoriasDoSetor.tsx:269` — dono OU
+  // membro do PRÓPRIO setor com escopo que a RLS aceita.
+  await expect(painel.getByRole('button', { name: /nova categoria em Comercial/i })).toBeVisible();
+
+  // ⚠️ Asserção hoje VÁCUA, mantida de propósito como guarda LATENTE: o
+  // gatilho de categoria básica não existe em lugar nenhum do caminho novo
+  // (nem para o dono — ver o primeiro teste deste arquivo, vermelho de
+  // propósito). Ela não prova nada agora; passa a provar no dia em que o
+  // bloco das básicas voltar, se alguém o trouxer de volta sem a trava
+  // dono-só. A busca é de PÁGINA inteira, não do painel, exatamente para
+  // pegá-lo onde quer que ele reapareça.
   await expect(page.getByRole('button', { name: /nova categoria básica/i })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /nova categoria em Comercial/i })).toBeVisible();
 });
 
 test('gerente nem enxerga o setor alheio -- entao nao ha onde criar categoria nele', async ({ page }) => {
@@ -120,8 +218,13 @@ test('gerente nem enxerga o setor alheio -- entao nao ha onde criar categoria ne
   await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_OPERACOES]);
   await interceptarRest(page, 'categorias', []);
 
-  await page.goto('/empresa/pessoas?aba=setores');
+  await irParaHierarquia(page);
 
+  // Âncora POSITIVA primeiro: sem ela as duas ausências abaixo passariam
+  // numa tela que não desenhou setor nenhum -- foi assim que este teste
+  // ficou verde falso enquanto o produto perdia a aba
+  // (`setoresVisiveis`, `recortePorQuemOlha.ts`).
+  await expect(page.getByRole('button', { name: /^Setor Comercial/ })).toBeVisible();
   await expect(page.getByText('Operações')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /nova categoria em Operações/i })).toHaveCount(0);
 });
@@ -151,15 +254,22 @@ test('gerir_pessoas com escopo PROPRIOS nao ve controles de escrita no proprio s
     },
   ]);
 
-  await page.goto('/empresa/pessoas?aba=setores');
+  await irParaHierarquia(page);
+  const painel = await abrirPainelDoSetor(page, 'Comercial');
+
+  // Âncora POSITIVA: a categoria é LIDA (a RLS libera a leitura a qualquer
+  // membro do espaço) -- sem isto as três ausências abaixo passariam numa
+  // lista que nem chegou a renderizar, que é como este teste ficou verde
+  // falso depois do corte das abas.
+  await expect(painel.getByText('Comissão')).toBeVisible();
 
   // A RLS (`meus_setores()`, 0032) só devolve o setor de quem tem escopo
   // `setor`/`tudo` -- com `proprios`, `podeEscrever` tem de recusar mesmo
   // sendo o próprio setor, senão o botão oferece uma escrita que o banco
   // recusaria em silêncio (I2).
-  await expect(page.getByRole('button', { name: /nova categoria em Comercial/i })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /editar categoria comissão/i })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /excluir categoria comissão/i })).toHaveCount(0);
+  await expect(painel.getByRole('button', { name: /nova categoria em Comercial/i })).toHaveCount(0);
+  await expect(painel.getByRole('button', { name: /editar categoria comissão/i })).toHaveCount(0);
+  await expect(painel.getByRole('button', { name: /excluir categoria comissão/i })).toHaveCount(0);
 });
 
 test('erro ao EXCLUIR categoria aparece inline -- nao falha em silencio (I1)', async ({ page }) => {
@@ -190,9 +300,10 @@ test('erro ao EXCLUIR categoria aparece inline -- nao falha em silencio (I1)', a
     return rota.fallback();
   });
 
-  await page.goto('/empresa/pessoas?aba=setores');
+  await irParaHierarquia(page);
+  const painel = await abrirPainelDoSetor(page, 'Comercial');
 
-  await page.getByRole('button', { name: /excluir categoria comissão/i }).click();
+  await painel.getByRole('button', { name: /excluir categoria comissão/i }).click();
   await page.getByRole('button', { name: 'Excluir', exact: true }).click();
 
   // Antes do I1: `mutateAsync` sem try/catch virava rejeição não tratada e o
@@ -207,8 +318,13 @@ test('erro ao EXCLUIR categoria aparece inline -- nao falha em silencio (I1)', a
   // que o dialog fechou (deixando de existir sobre a página) ANTES de
   // afirmar que o alerta está visível -- só assim a asserção prova que um
   // usuário vidente realmente vê o erro, sem precisar fechar nada.
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('alert')).toBeVisible();
+  //
+  // ⚠️ Re-apontado sem afrouxar: o alvo continua sendo O DIALOG DE
+  // CONFIRMAÇÃO, agora nomeado. `getByRole('dialog')` sem nome não serve
+  // mais, porque o PRÓPRIO painel de Setor é um `role="dialog"` (nome
+  // "Setor") -- e é ele que CONTÉM o alerta, não quem o esconde.
+  await expect(page.getByRole('dialog', { name: /^Excluir "Comissão"\?$/ })).toHaveCount(0);
+  await expect(painel.getByRole('alert')).toBeVisible();
 });
 
 test('erro ao EDITAR categoria fecha o dialog e aparece inline -- nao fica atras do modal', async ({ page }) => {
@@ -239,15 +355,20 @@ test('erro ao EDITAR categoria fecha o dialog e aparece inline -- nao fica atras
     return rota.fallback();
   });
 
-  await page.goto('/empresa/pessoas?aba=setores');
+  await irParaHierarquia(page);
+  const painel = await abrirPainelDoSetor(page, 'Comercial');
 
-  await page.getByRole('button', { name: /editar categoria comissão/i }).click();
-  await page.getByRole('button', { name: /salvar/i }).click();
+  await painel.getByRole('button', { name: /editar categoria comissão/i }).click();
+  const edicao = page.getByRole('dialog', { name: 'Editar categoria' });
+  // Escopado no dialog de edição: o painel de Setor tem o SEU "Salvar"
+  // (nome/cor/ícone do setor) atrás do modal.
+  await edicao.getByRole('button', { name: /salvar/i }).click();
 
-  // Mesma exigência do teste de exclusão acima: o dialog de edição some da
-  // tela (não fica sobrepondo o alerta) antes do erro ficar visível.
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('alert')).toBeVisible();
+  // Mesma exigência do teste de exclusão acima, com a mesma correção de
+  // alvo: o dialog de EDIÇÃO some da tela (não fica sobrepondo o alerta)
+  // antes do erro ficar visível.
+  await expect(page.getByRole('dialog', { name: 'Editar categoria' })).toHaveCount(0);
+  await expect(painel.getByRole('alert')).toBeVisible();
 });
 
 test('o DONO ve os dois setores e pode criar categoria em cada um', async ({ page }) => {
@@ -257,9 +378,20 @@ test('o DONO ve os dois setores e pode criar categoria em cada um', async ({ pag
   await interceptarRest(page, 'setores', [SETOR_COMERCIAL, SETOR_OPERACOES]);
   await interceptarRest(page, 'categorias', []);
 
-  await page.goto('/empresa/pessoas?aba=setores');
+  await irParaHierarquia(page);
 
-  await expect(page.getByRole('button', { name: /nova categoria em Comercial/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /nova categoria em Operações/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /nova categoria básica/i })).toBeVisible();
+  // Um painel por vez: o gatilho de cada setor vive DENTRO do painel dele
+  // (`PainelDeSetor.tsx:284`), então a prova de "em cada um" é abrir os dois.
+  const comercial = await abrirPainelDoSetor(page, 'Comercial');
+  await expect(comercial.getByRole('button', { name: /nova categoria em Comercial/i })).toBeVisible();
+  await comercial.getByRole('button', { name: 'Fechar', exact: true }).click();
+
+  const operacoes = await abrirPainelDoSetor(page, 'Operações');
+  await expect(operacoes.getByRole('button', { name: /nova categoria em Operações/i })).toBeVisible();
+
+  // A terceira asserção original -- `nova categoria básica` visível para o
+  // dono -- NÃO foi re-apontada: o bloco das básicas perdeu o caminho no
+  // produto (ver o docblock do topo). O sinal disso é o primeiro teste
+  // deste arquivo, mantido vermelho; repeti-lo aqui só duplicaria o
+  // vermelho e esconderia a metade viva que este cenário protege.
 });
