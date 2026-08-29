@@ -390,6 +390,11 @@ export function GradeHierarquia({
           {matriz.faixas.map((faixa) => {
             const escala = escalaDaFaixa(faixa);
             const rotuloFaixa = faixa.nivel === null ? 'Sem cargo definido' : `Grau ${faixa.nivel}`;
+            // `const` local, e não `faixa.nivel` direto: é o que deixa o
+            // TypeScript estreitar `number | null` para `number` DENTRO do
+            // callback de `aoCriar` -- com a propriedade, o estreitamento se
+            // perde na fronteira da closure e sobraria um `as number`.
+            const nivelDaFaixa = faixa.nivel;
             return (
               <tr key={faixa.nivel ?? 'sem-cargo'}>
                 {/* `aria-label` no `<th>` dá o nome acessível conciso do
@@ -488,10 +493,10 @@ export function GradeHierarquia({
                           de grau 3 pode criar no grau 4 e não no 2, então a
                           faixa 2 não pode oferecer o gatilho — nem a faixa
                           "Sem cargo definido", que não é grau nenhum. */}
-                      {criacao.podeCriarCargoNoGrau(faixa.nivel) && faixa.nivel !== null && (
+                      {nivelDaFaixa !== null && criacao.podeCriarCargoNoGrau(nivelDaFaixa) && (
                         <CriacaoInline
                           rotulo="cargo"
-                          aoCriar={(nome) => criacao.aoCriarCargo(faixa.nivel as number, nome)}
+                          aoCriar={(nome) => criacao.aoCriarCargo(nivelDaFaixa, nome)}
                           renderGatilho={(abrir) => (
                             <button
                               type="button"
