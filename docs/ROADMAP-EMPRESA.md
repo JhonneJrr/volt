@@ -894,7 +894,22 @@ seguir"*.
 Depois disso seguem A3 (fecha a Fase A), e as Fases B (DRE) e C (Análises +
 Painel), com spec pronto e plano não escrito.
 
-### ⏳ Duas decisões de DESIGN esperando o dono — as duas se julgam vendo, não lendo
+### ✅ RESOLVIDAS em 28/08 — as três viram DÍVIDA, por decisão do dono
+
+Ele foi perguntado nas três e respondeu: *"por enquanto sem, dívida futura"* e
+*"dívida tbm"*. Nenhuma bloqueia a campanha; nas três o piso de qualidade já foi
+alcançado e o que falta é refinamento.
+
+| Dívida | Estado hoje | O que falta |
+|---|---|---|
+| **A rampa de texto do tema claro** | AA cumprido. `--text-muted` e `--text-secondary` a **1,08:1** no claro — indistinguíveis | Escurecer o `--text-secondary` (proposta medida: `#5b5770` → `#3f3c52`, dando 1,74/1,67). ⭐ **O tema escuro já tem a rampa certa** (1,85/1,49) — o claro é o desvio, e o conserto é fazer o claro parecer com o escuro |
+| **O `--alerta` próprio do Empresa** | `#8b5c13` passa AA (5,17:1) | O dono **escolheu a direção**: desenhar um âmbar pensado para a paleta do Empresa, em vez de herdar do Pessoal e escurecer. Três candidatos medidos e vistos: `#9a5b00` (4,87), `#8b5c13` (5,18), `#7a4a05` (6,70) |
+| **O e-mail no painel de Pessoa** | Ausente | O spec B4 pede, mas a RPC `membros_do_espaco` o omite **de propósito** (PII, emenda #15 da auditoria) e nenhuma leitura em `lib/` o devolve. Exigiria RPC nova, reabrindo uma decisão de privacidade já fechada. **Não foi fabricado um caminho** |
+
+A comparação visual das duas primeiras foi publicada como artefato, com as
+amostras pintadas sobre os fundos reais do app nos dois temas.
+
+
 
 Nenhuma bloqueia o A2, e as duas são reversíveis numa linha.
 
