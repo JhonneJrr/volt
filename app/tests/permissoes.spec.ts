@@ -135,6 +135,15 @@ const ZONA_DE_MOTOR = [
 const DECLARACOES = [
   join('supabase', 'migrations', '0030_setores_e_cargos.sql'),
   join('supabase', 'migrations', '0042_verbos_de_gestao.sql'),
+  // A 0050 escreve os NOVE verbos, um a um, no `insert` do cargo Admin (o
+  // brief exige explícito: o default da coluna é `proprios` + três verbos, e um
+  // Admin assim mentiria sobre o que é). Isso é PAYLOAD — a lista de verbos que
+  // um cargo recebe —, nunca ponto de aplicação: nenhum `if` da 0050 pergunta
+  // se alguém TEM um verbo. Sem esta linha os dois testes abaixo perdem a força
+  // de uma vez: `usar_consultor` e `anexar_nota` ganhariam "ponto de aplicação"
+  // de mentira (a exceção declarada viraria falsa), e todo verbo futuro
+  // passaria no primeiro teste só por estar nesta lista.
+  join('supabase', 'migrations', '0050_cargo_admin_protegido.sql'),
   join('app', 'src', 'lib', 'permissoes.ts'),
 ];
 
