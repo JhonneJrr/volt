@@ -32,6 +32,7 @@ import { EditorDeCargo } from '../components/EditorDeCargo';
 import { EstadoCarregando, EstadoErro, EstadoVazio } from '../components/EstadosDaTela';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
+import { ListaHierarquia, useVisaoDaHierarquia } from '../hierarquia/ListaHierarquia';
 import type { MatrizDaHierarquia } from '../hierarquia/montarMatriz';
 import { PainelDeCargo } from '../hierarquia/PainelDeCargo';
 import { PainelDePessoa } from '../hierarquia/PainelDePessoa';
@@ -174,11 +175,15 @@ export function HierarquiaPage() {
    *  — antes desta tarefa só `AbaCargos` existia, e calculava isto inline. */
   const permissoesPermitidas = souDono ? null : (meuCargo?.permissoes ?? []);
 
-  // Alternador temporário: a grade entra ao lado das abas, e as ABAS SEGUEM
-  // SENDO O PADRÃO. Trocar o padrão e remover as abas é o plano A2, quando os
-  // painéis de edição existirem — antes disso, a grade não sabe editar nada, e
-  // torná-la padrão tiraria capacidade do produto no meio da campanha.
-  const [visao, setVisao] = useState<'abas' | 'grade'>('abas');
+  // Alternador: Abas segue sendo o padrão NO DESKTOP quando nada foi
+  // escolhido ainda — trocar esse padrão e cortar as abas é a Tarefa 4, não
+  // esta. A Lista entra aqui (plano A3a, Tarefa 1) como a terceira opção, e
+  // dona de uma regra própria de largura: `useVisaoDaHierarquia` (Step 5 do
+  // brief, docblock em `ListaHierarquia.tsx`) força Lista abaixo do
+  // breakpoint tablet mesmo se a escolha lembrada for outra — a grade não
+  // cabe em 390px, e a escolha lembrada só faz sentido numa largura onde as
+  // duas visões cabem.
+  const [visao, escolherVisao] = useVisaoDaHierarquia();
 
   // O `useMemo` de ~50 linhas que montava a matriz (setores/membros/vínculos/
   // cargos + o recorte por quem olha) saiu para `useMatrizDaHierarquia`
@@ -219,11 +224,11 @@ export function HierarquiaPage() {
         <Eyebrow codigo="3.1" texto="matriz de alçadas" />
 
         <div className="flex items-center gap-1 self-start rounded-glass-sm border border-border-glass p-0.5">
-          {(['abas', 'grade'] as const).map((v) => (
+          {(['abas', 'grade', 'lista'] as const).map((v) => (
             <button
               key={v}
               type="button"
-              onClick={() => setVisao(v)}
+              onClick={() => escolherVisao(v)}
               aria-pressed={visao === v}
               className={cn(
                 'min-h-11 rounded-glass-sm px-3.5 text-sm font-semibold transition-colors',
@@ -234,7 +239,7 @@ export function HierarquiaPage() {
                   : 'text-text-secondary hover:bg-surface-hover',
               )}
             >
-              {v === 'abas' ? 'Abas' : 'Grade'}
+              {v === 'abas' ? 'Abas' : v === 'grade' ? 'Grade' : 'Lista'}
             </button>
           ))}
         </div>
@@ -263,6 +268,24 @@ export function HierarquiaPage() {
               aoAbrirCargo={(cargoId) => setSelecao({ tipo: 'cargo', id: cargoId })}
               aoAbrirPessoa={(usuarioId) => setSelecao({ tipo: 'pessoa', id: usuarioId })}
               gastoPorSetorId={gastoPorSetorId}
+            />
+          )}
+        </div>
+      ) : visao === 'lista' ? (
+        <div className="px-6 pb-8 lg:px-8">
+          {/* Mesma dupla de estados que o branch da grade acima -- a Lista
+              consome a MESMA `matriz`/`carregandoGrade`/`erroGrade`, sem
+              busca própria (docblock de `ListaHierarquia.tsx`). */}
+          {carregandoGrade ? (
+            <EstadoCarregando texto="Carregando a lista…" />
+          ) : erroGrade ? (
+            <EstadoErro erro={erroGrade} />
+          ) : (
+            <ListaHierarquia
+              matriz={matriz}
+              aoAbrirSetor={(setorId) => setSelecao({ tipo: 'setor', id: setorId })}
+              aoAbrirCargo={(cargoId) => setSelecao({ tipo: 'cargo', id: cargoId })}
+              aoAbrirPessoa={(usuarioId) => setSelecao({ tipo: 'pessoa', id: usuarioId })}
             />
           )}
         </div>
