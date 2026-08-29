@@ -167,6 +167,11 @@ function FormularioDeSetor({ aoCriar }: { aoCriar: (nome: string) => Promise<voi
           />
         </div>
         {/* `self-end` alinha o botão à base do campo, que tem rótulo acima. */}
+        {/* `data-criacao` pela MESMA convenção dos gatilhos da grade e da
+            lista — é um ponto de criação como os outros. Não há colisão com as
+            varreduras `[data-hierarquia] [data-criacao]` daqueles dois: as três
+            superfícies são mutuamente exclusivas por construção (o convite só
+            existe quando não há grau, e aí nem grade nem lista são montadas). */}
         <Button type="submit" className="self-end" disabled={criando} data-criacao="setor">
           {criando ? 'Criando…' : 'Criar setor'}
         </Button>
@@ -283,7 +288,15 @@ export function PrimeiroUsoDaHierarquia({
   aoAbrirSetor: (setorId: UUID) => void;
 }) {
   const semSetores = hierarquiaSemSetores(matriz);
-  const setoresJaCriados = matriz.colunas.filter((coluna) => coluna.setorId !== null);
+  // `flatMap` com objeto novo, e não `filter`: é o que estreita `setorId` de
+  // `UUID | null` para `UUID` sem `as` — `filter` não muda o tipo do elemento,
+  // e um cast num `| null` é exatamente onde um nulo passa calado (achado da
+  // auto-revisão da Tarefa 2, mesma armadilha).
+  const setoresJaCriados = matriz.colunas.flatMap((coluna) =>
+    coluna.setorId !== null
+      ? [{ setorId: coluna.setorId, nome: coluna.nome, cor: coluna.cor, quantidade: coluna.quantidade }]
+      : [],
+  );
   const pessoas = totalDePessoas(matriz);
   const ofereceSetor = semSetores && criacao.podeCriarSetor;
   const grausOfertados = ESCADA_DE_GRAUS.filter((g) => criacao.podeCriarCargoNoGrau(g));
@@ -333,15 +346,14 @@ export function PrimeiroUsoDaHierarquia({
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-text-primary">Setores já criados</h3>
           <ul className="flex flex-wrap gap-1.5">
-            {setoresJaCriados.map((coluna) => {
-              const setorId = coluna.setorId as UUID;
-              const rotuloQuantidade = coluna.quantidade === 1 ? '1 pessoa' : `${coluna.quantidade} pessoas`;
+            {setoresJaCriados.map((setor) => {
+              const rotuloQuantidade = setor.quantidade === 1 ? '1 pessoa' : `${setor.quantidade} pessoas`;
               return (
-                <li key={setorId}>
+                <li key={setor.setorId}>
                   <button
                     type="button"
-                    onClick={() => aoAbrirSetor(setorId)}
-                    aria-label={`Setor ${coluna.nome}, ${rotuloQuantidade}`}
+                    onClick={() => aoAbrirSetor(setor.setorId)}
+                    aria-label={`Setor ${setor.nome}, ${rotuloQuantidade}`}
                     className={cn(
                       'flex min-h-11 items-center gap-2 rounded-glass-sm border border-border-glass',
                       'bg-surface px-3 py-2 text-left shadow-glass-sm transition-colors',
@@ -352,9 +364,9 @@ export function PrimeiroUsoDaHierarquia({
                     <span
                       aria-hidden
                       className="h-2.5 w-2.5 shrink-0 rounded-pill"
-                      style={{ backgroundColor: corDoSetor({ id: setorId, cor: coluna.cor }) }}
+                      style={{ backgroundColor: corDoSetor({ id: setor.setorId, cor: setor.cor }) }}
                     />
-                    <span className="text-sm font-semibold text-text-primary">{coluna.nome}</span>
+                    <span className="text-sm font-semibold text-text-primary">{setor.nome}</span>
                     <span className="text-xs text-text-muted">{rotuloQuantidade}</span>
                   </button>
                 </li>
