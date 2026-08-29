@@ -239,7 +239,12 @@ test('(E) todo controle é alcançável por Tab e mostra anel de foco de verdade
 // ── (F) Movimento reduzido — com trava contra passar à toa ──────────────────
 
 test.describe('(F) movimento reduzido', () => {
-  test.use({ reducedMotion: 'reduce' });
+  // `test.use({ reducedMotion })` direto NÃO chega na página nesta versão do
+  // Playwright (1.61.1) -- `reducedMotion` só existe aninhado em
+  // `contextOptions`. Medido em 29/08: com a forma direta,
+  // `matchMedia('(prefers-reduced-motion: reduce)')` respondia `false`
+  // dentro da página. Ver `tests/sem-reducedmotion-fora-de-contextoptions.spec.ts`.
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
   test('nada anima — e a régua olhou para elementos de verdade', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });

@@ -474,7 +474,12 @@ test('quem já tem empresa NÃO vê o botão "Criar empresa" convidando — fica
 });
 
 test.describe('movimento reduzido', () => {
-  test.use({ reducedMotion: 'reduce' });
+  // `test.use({ reducedMotion })` direto NÃO chega na página nesta versão do
+  // Playwright (1.61.1) -- `reducedMotion` só existe aninhado em
+  // `contextOptions`. Medido em 29/08: com a forma direta,
+  // `matchMedia('(prefers-reduced-motion: reduce)')` respondia `false`
+  // dentro da página. Ver `tests/sem-reducedmotion-fora-de-contextoptions.spec.ts`.
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
   test('as telas de espaço não animam nada — não há o que desligar', async ({ page }) => {
     await preparar(page, { espacoAtivo: EMPRESA });

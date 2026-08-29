@@ -390,7 +390,12 @@ test('o foco do botão principal é visível', async ({ page }) => {
 });
 
 test.describe('movimento reduzido', () => {
-  test.use({ reducedMotion: 'reduce' });
+  // `test.use({ reducedMotion })` direto NÃO chega na página nesta versão do
+  // Playwright (1.61.1) -- `reducedMotion` só existe aninhado em
+  // `contextOptions`. Medido em 29/08: com a forma direta,
+  // `matchMedia('(prefers-reduced-motion: reduce)')` respondia `false`
+  // dentro da página. Ver `tests/sem-reducedmotion-fora-de-contextoptions.spec.ts`.
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
   test('a tela não anima nada — não há o que desligar', async ({ page }) => {
     await preparar(page, { marca: 'criar-empresa' });
