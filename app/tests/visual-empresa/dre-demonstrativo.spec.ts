@@ -17,10 +17,15 @@ import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const EMPRESA_ID = 'empresa-dre-demonstrativo';
 
+// Datado, não o relógio real -- ver o comentário de topo em
+// `dre-por-setor.spec.ts` (mesmo mal, mesmo remédio).
+const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa DRE', pessoal: false }]);
   await interceptarRest(page, 'categorias', [

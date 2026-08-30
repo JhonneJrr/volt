@@ -2,7 +2,10 @@
  * Fase B, Task 7 — a parte PURA da exportação CSV do Demonstrativo:
  * `csvDoDemonstrativo` é uma função de texto, testável em `unit` (sem
  * navegador) — a parte suja (Blob + `URL.createObjectURL` + `<a download>`)
- * fica em `ControlesDaDre.tsx`, coberta pelos specs de `visual-empresa`.
+ * fica em `ControlesDaDre.tsx`. Achado da revisão final da Fase B: essa
+ * parte suja NÃO tem teste de browser dedicado nesta fase — nenhum spec de
+ * `visual-empresa` clica em "Exportar CSV" nem confere o download; só a
+ * função pura, aqui, com os 4 testes abaixo.
  */
 import { expect, test } from 'playwright/test';
 import { csvDoDemonstrativo } from '../src/features/empresa/dre/csvDaDre';

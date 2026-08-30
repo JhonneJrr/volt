@@ -22,10 +22,17 @@ import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const EMPRESA_ID = 'empresa-dre-por-setor';
 
+// Os mocks abaixo são datados de agosto/2026 e o rótulo "mês anterior" que
+// alguns testes conferem ("julho") vem da matemática de datas sobre o
+// relógio REAL -- sem congelar, os testes apodrecem sozinhos assim que o mês
+// corrente passar de agosto/2026 (mesmo padrão de `tests/visual/helpers/gastos.ts`).
+const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa DRE', pessoal: false }]);
   await interceptarRest(page, 'setores', [

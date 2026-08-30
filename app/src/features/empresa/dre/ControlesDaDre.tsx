@@ -28,6 +28,14 @@ export interface ControlesDaDreProps {
   rotuloPeriodo: string;
   /** `AAAA-MM` do mês ativo, para o nome do arquivo: `dre-2026-08.csv`. */
   mesReferencia: string;
+  /**
+   * `true` durante carregando/erro/vazio (achado da revisão final da Fase
+   * B) — sem isto, "Exportar CSV" ficava clicável nesses três estados e
+   * baixava `dre-2026-08.csv` com Receita/Despesa/Resultado todos zerados
+   * (`itens ?? []`) — um artefato financeiro plausível e FALSO, o mesmo
+   * princípio que `EstadoVazioDaDre` já defende para a tela.
+   */
+  csvDesabilitado?: boolean;
 }
 
 const VISOES: ReadonlyArray<{ id: VisaoDaDre; rotulo: string }> = [
@@ -120,12 +128,15 @@ interface OpcaoDeSetor {
  * O filtro é botão + listbox no padrão ARIA APG (`aria-activedescendant`,
  * roving via `<ul tabIndex={-1}>`) — a MESMA técnica de `IconeSelect`
  * (`components/ui/IconeSelect.tsx`), mas não é reaproveitado: `IconeSelect`
- * SEMPRE desenha um `<span>` de rótulo persistente e visível acima do
- * controle (ex.: "Setor"), e o canvas pede um chip compacto, sem esse
- * rótulo — só a bolinha de cor + o valor + o chevron, na faixa de controles.
- * (`IconeSelect` já é dinâmico no nome acessível quando usado sem
- * `aria-label` — via `aria-labelledby`, que inclui o próprio texto do botão;
- * a razão de não reaproveitar é o rótulo fixo obrigatório, não isso.)
+ * só oferece duas combinações de rótulo — (1) sem a prop `aria-label`: o
+ * `<span>` de rótulo visível é desenhado (ex.: "Categoria"); (2) COM
+ * `aria-label`: esse `<span>` some, e o nome acessível vira a string fixa
+ * que quem chama passar. Nenhuma das duas é "sem rótulo visível, com nome
+ * acessível que muda sozinho conforme a seleção" — que é o que o chip do
+ * canvas pede aqui (só a bolinha de cor + o valor + o chevron, sem rótulo,
+ * mas anunciando o setor escolhido para o leitor de tela). É essa
+ * combinação ausente, não um rótulo fixo obrigatório, que faz este chip
+ * implementar o próprio listbox em vez de reaproveitar `IconeSelect`.
  *
  * A escolha de SETOR não é lembrada em `localStorage` — é uma pergunta do
  * momento, nunca um estado que sobrevive à troca de mês ou de aba. A escolha
@@ -142,8 +153,10 @@ export function ControlesDaDre({
   linhasParaCsv,
   rotuloPeriodo,
   mesReferencia,
+  csvDesabilitado,
 }: ControlesDaDreProps) {
   function aoExportarCsv() {
+    if (csvDesabilitado) return;
     const csv = csvDoDemonstrativo(linhasParaCsv, rotuloPeriodo);
     baixarArquivo(`dre-${mesReferencia}.csv`, csv, 'text/csv;charset=utf-8');
   }
@@ -319,11 +332,14 @@ export function ControlesDaDre({
       <button
         type="button"
         onClick={aoExportarCsv}
+        disabled={csvDesabilitado}
+        aria-disabled={csvDesabilitado}
         className={cn(
           'flex h-[34px] min-h-11 items-center gap-1.5 rounded-control border border-border-glass bg-surface px-3',
           'text-xs font-semibold text-text-primary outline-none',
           'transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
           'hover:bg-surface-hover focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40',
+          'disabled:pointer-events-none disabled:opacity-50',
         )}
       >
         <Download aria-hidden size={13} />

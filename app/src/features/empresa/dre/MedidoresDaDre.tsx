@@ -15,6 +15,16 @@ export interface MedidoresDaDreProps {
   /** Rótulo do mês de comparação, minúsculo: "julho". */
   rotuloAnterior: string;
   quantidadeDeSetores: number;
+  /**
+   * A consulta do mês anterior (`itensAnteriores`, `DrePage`) ainda não
+   * resolveu ou falhou — achado da revisão final da Fase B. Sem este flag, o
+   * medidor "Resultado" mostra `VS. JULHO R$ 0,00` (o valor anterior chega
+   * `0` porque a query falhou, não porque o mês anterior fechou zerado) — um
+   * número FALSO. Com o flag, a nota vira `VS. JULHO —`. Os selos de
+   * variação não precisam do flag: `variacao(atual, 0)` já devolve `null`
+   * sozinho, e `SeloVariacao` já trata `null` como "—".
+   */
+  comparacaoIndisponivel?: boolean;
 }
 
 /** Ponto percentual, sempre em módulo: `0,026` → "2,6 p.p.". A margem compara em
@@ -134,7 +144,7 @@ export function MedidoresDaDre(p: MedidoresDaDreProps) {
             formatar={(v) => formatPercent(Math.abs(v))}
           />
         }
-        nota={`VS. ${p.rotuloAnterior.toUpperCase()} ${formatBRL(p.saldoAnterior)}`}
+        nota={`VS. ${p.rotuloAnterior.toUpperCase()} ${p.comparacaoIndisponivel ? '—' : formatBRL(p.saldoAnterior)}`}
       />
       <Medidor
         testId="dre-medidor-margem"

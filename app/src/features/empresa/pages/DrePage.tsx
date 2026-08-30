@@ -147,10 +147,23 @@ export function DrePage() {
   // diferente da consulta acima, então o TanStack Query já a mantém à parte.
   const anterior = useMemo(() => periodoAnterior(ano, mes), [ano, mes]);
   const periodoAnt = useMemo(() => periodoDoMes(anterior.ano, anterior.mes), [anterior]);
-  const { data: itensAnteriores } = useTransacoes({
+  const {
+    data: itensAnteriores,
+    isPending: itensAnterioresPending,
+    isError: itensAnterioresError,
+    refetch: refetchAnteriores,
+  } = useTransacoes({
     dataInicio: periodoAnt.dataInicio,
     dataFim: periodoAnt.dataFim,
   });
+  // Achado da revisão final da Fase B: sem este flag, uma falha SÓ nesta
+  // consulta (ou nas três juntas, com `refetch()` reanimando só a primeira)
+  // deixava `itensAnteriores` em `undefined` -- `totaisAnteriores` virava
+  // `{receita:0, despesa:0, saldo:0}` e a tela mentia "VS. JULHO R$ 0,00" no
+  // medidor / "R$ 0" na coluna "Período anterior" do Demonstrativo, como se
+  // o mês anterior tivesse fechado zerado. `MedidoresDaDre`/`Demonstrativo`
+  // trocam esses números por "—" quando o flag está `true`.
+  const comparacaoIndisponivel = itensAnterioresPending || itensAnterioresError;
 
   // A série de seis meses precisa de uma janela larga, não só do mês ativo --
   // terceira consulta. `serieMensal` ignora em silêncio o que cai fora da
@@ -162,7 +175,10 @@ export function DrePage() {
     for (let i = 0; i < 5; i += 1) cursor = periodoAnterior(cursor.ano, cursor.mes);
     return periodoDoMes(cursor.ano, cursor.mes).dataInicio;
   }, [ano, mes]);
-  const { data: itensDaSerie } = useTransacoes({ dataInicio: inicioDaSerie, dataFim: periodo.dataFim });
+  const { data: itensDaSerie, refetch: refetchSerie } = useTransacoes({
+    dataInicio: inicioDaSerie,
+    dataFim: periodo.dataFim,
+  });
   const serie = useMemo(() => serieMensal(itensDaSerie ?? [], { ano, mes }, 6), [itensDaSerie, ano, mes]);
 
   const totais = useMemo(() => resultado(itens ?? []), [itens]);
@@ -314,6 +330,7 @@ export function DrePage() {
           linhasParaCsv={linhasDemonstrativo}
           rotuloPeriodo={periodo.rotulo}
           mesReferencia={mesReferencia}
+          csvDesabilitado={!dadosResolvidos || vazio}
         />
       </div>
 
@@ -329,7 +346,17 @@ export function DrePage() {
       {isPending ? (
         <EsqueletoDaDre />
       ) : isError ? (
-        <EstadoErroDaDre aoTentarNovamente={() => void refetch()} />
+        // Achado da revisão final da Fase B: o cenário comum é as TRÊS
+        // consultas falharem juntas (mesmo endpoint fora do ar) -- reanimar
+        // só a primeira (`refetch()`) deixava as outras duas presas em erro
+        // mesmo depois do usuário clicar "Tentar de novo".
+        <EstadoErroDaDre
+          aoTentarNovamente={() => {
+            void refetch();
+            void refetchAnteriores();
+            void refetchSerie();
+          }}
+        />
       ) : (
         <>
           <div className="flex flex-col gap-4">
@@ -342,6 +369,7 @@ export function DrePage() {
               saldoAnterior={totaisAnteriores.saldo}
               rotuloAnterior={rotuloAnteriorCurto}
               quantidadeDeSetores={quantidadeDeSetores}
+              comparacaoIndisponivel={comparacaoIndisponivel}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
               <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
@@ -394,7 +422,12 @@ export function DrePage() {
                     rotuloAnterior={rotuloAnteriorCurto}
                   />
                 ) : (
-                  <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={nomeDoSetorEmFoco} />
+                  <Demonstrativo
+                    linhas={linhasDemonstrativo}
+                    rotuloAnterior={rotuloAnteriorCurto}
+                    nomeDoSetorEmFoco={nomeDoSetorEmFoco}
+                    comparacaoIndisponivel={comparacaoIndisponivel}
+                  />
                 )}
               </GlassCard>
               <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-barras">

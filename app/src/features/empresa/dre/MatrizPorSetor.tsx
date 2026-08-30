@@ -70,6 +70,18 @@ function celulaMargem(receita: number, saldo: number): string {
 }
 
 /**
+ * `setorEmFoco === null` tem DOIS significados diferentes na tela: em
+ * `DrePage`, é "Todos os setores" (filtro global, ninguém em foco); em
+ * `ColunaDaMatriz.setorId`, é "Sem setor" (o balde de transação sem setor
+ * cadastrado). Sem o guard `setorEmFoco !== null`, a comparação nua
+ * `coluna.setorId === setorEmFoco` casava os dois `null`s e nascia com a
+ * coluna "Sem setor" marcada EM FOCO mesmo sem clique nenhum.
+ */
+function estaEmFoco(setorIdDaColuna: UUID | null, setorEmFoco: UUID | null): boolean {
+  return setorEmFoco !== null && setorIdDaColuna === setorEmFoco;
+}
+
+/**
  * A Matriz por setor (microprocesso `2.3`, Fase B Task 6) — a segunda visão
  * do alternador, ao lado do Demonstrativo: cada setor vira uma COLUNA, para
  * responder "que setor está drenando a empresa" numa olhada só — pergunta
@@ -103,7 +115,26 @@ export function MatrizPorSetor({ colunas, total, setorEmFoco, aoFocarSetor, rotu
             Setor
           </th>
           {colunas.map((coluna) => {
-            const emFoco = coluna.setorId === setorEmFoco;
+            const emFoco = estaEmFoco(coluna.setorId, setorEmFoco);
+            // A coluna "Sem setor" (`setorId === null`) não tem sentinela
+            // próprio para focar de verdade (fora do escopo deste conserto —
+            // `aoFocarSetor(null)` já significa "Todos os setores"), então o
+            // cabeçalho dela não é interativo: um `<span>`, não um `<button>`
+            // que pareceria clicável e seria sempre um no-op.
+            const semSetor = coluna.setorId === null;
+            const conteudo = (
+              <>
+                <span aria-hidden className="h-[3px] w-full shrink-0 rounded-full" style={{ background: coluna.cor }} />
+                <span className="inline-flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-text-primary">
+                  {coluna.nome}
+                  {emFoco && (
+                    <span className="num font-dado rounded-pill bg-accent px-1.5 py-0.5 text-[8.5px] font-bold tracking-[0.06em] text-accent-contrast">
+                      EM FOCO
+                    </span>
+                  )}
+                </span>
+              </>
+            );
             return (
               <th
                 key={coluna.setorId ?? 'sem-setor'}
@@ -111,25 +142,23 @@ export function MatrizPorSetor({ colunas, total, setorEmFoco, aoFocarSetor, rotu
                 aria-label={coluna.nome}
                 className={cn('px-3.5 py-2.5 align-bottom font-normal', emFoco && 'bg-accent-soft')}
               >
-                <button
-                  type="button"
-                  onClick={() => aoFocarSetor(coluna.setorId)}
-                  aria-pressed={emFoco}
-                  className={cn(
-                    'flex min-h-11 w-full flex-col items-start gap-1.5 rounded-glass-sm px-0.5 py-1 text-left outline-none',
-                    'focus-visible:ring-2 focus-visible:ring-accent/40',
-                  )}
-                >
-                  <span aria-hidden className="h-[3px] w-full shrink-0 rounded-full" style={{ background: coluna.cor }} />
-                  <span className="inline-flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-text-primary">
-                    {coluna.nome}
-                    {emFoco && (
-                      <span className="num font-dado rounded-pill bg-accent px-1.5 py-0.5 text-[8.5px] font-bold tracking-[0.06em] text-accent-contrast">
-                        EM FOCO
-                      </span>
-                    )}
+                {semSetor ? (
+                  <span className="flex min-h-11 w-full flex-col items-start gap-1.5 rounded-glass-sm px-0.5 py-1 text-left">
+                    {conteudo}
                   </span>
-                </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => aoFocarSetor(coluna.setorId)}
+                    aria-pressed={emFoco}
+                    className={cn(
+                      'flex min-h-11 w-full flex-col items-start gap-1.5 rounded-glass-sm px-0.5 py-1 text-left outline-none',
+                      'focus-visible:ring-2 focus-visible:ring-accent/40',
+                    )}
+                  >
+                    {conteudo}
+                  </button>
+                )}
               </th>
             );
           })}
@@ -149,7 +178,7 @@ export function MatrizPorSetor({ colunas, total, setorEmFoco, aoFocarSetor, rotu
           {colunas.map((coluna) => (
             <td
               key={coluna.setorId ?? 'sem-setor'}
-              className={cn('num font-dado px-3.5 py-2.5 text-text-primary', coluna.setorId === setorEmFoco && 'bg-accent-soft')}
+              className={cn('num font-dado px-3.5 py-2.5 text-text-primary', estaEmFoco(coluna.setorId, setorEmFoco) && 'bg-accent-soft')}
             >
               {formatBRLSemCentavos(coluna.receita)}
             </td>
@@ -166,7 +195,7 @@ export function MatrizPorSetor({ colunas, total, setorEmFoco, aoFocarSetor, rotu
           {colunas.map((coluna) => (
             <td
               key={coluna.setorId ?? 'sem-setor'}
-              className={cn('num font-dado px-3.5 py-2.5 text-text-primary', coluna.setorId === setorEmFoco && 'bg-accent-soft')}
+              className={cn('num font-dado px-3.5 py-2.5 text-text-primary', estaEmFoco(coluna.setorId, setorEmFoco) && 'bg-accent-soft')}
             >
               {formatBRLSemCentavos(coluna.despesa)}
             </td>
@@ -184,7 +213,7 @@ export function MatrizPorSetor({ colunas, total, setorEmFoco, aoFocarSetor, rotu
             <td
               key={coluna.setorId ?? 'sem-setor'}
               aria-label={`${formatBRLSemCentavos(coluna.saldo)}, ${celulaMargem(coluna.receita, coluna.saldo)}`}
-              className={cn('px-3.5 py-2.5', coluna.setorId === setorEmFoco && 'bg-accent-soft')}
+              className={cn('px-3.5 py-2.5', estaEmFoco(coluna.setorId, setorEmFoco) && 'bg-accent-soft')}
             >
               <div className="flex flex-col gap-0.5">
                 <span className={cn('num font-numero text-[17px] font-bold', coluna.saldo >= 0 ? 'text-positive' : 'text-negative')}>
@@ -218,7 +247,7 @@ export function MatrizPorSetor({ colunas, total, setorEmFoco, aoFocarSetor, rotu
           {colunas.map((coluna) => (
             <td
               key={coluna.setorId ?? 'sem-setor'}
-              className={cn('px-3.5 py-2.5', coluna.setorId === setorEmFoco && 'bg-accent-soft')}
+              className={cn('px-3.5 py-2.5', estaEmFoco(coluna.setorId, setorEmFoco) && 'bg-accent-soft')}
             >
               <SeloDeVariacao valor={variacao(coluna.saldo, coluna.saldoAnterior)} />
             </td>

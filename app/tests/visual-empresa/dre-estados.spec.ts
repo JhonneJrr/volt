@@ -16,10 +16,15 @@ import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
+// Datado, não o relógio real -- ver o comentário de topo em
+// `dre-por-setor.spec.ts` (mesmo mal, mesmo remédio).
+const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: 'empresa-dre-estados', nome: 'Empresa DRE', pessoal: false }]);
   await injetarSessaoFake(page, 'usuario-dre-estados');

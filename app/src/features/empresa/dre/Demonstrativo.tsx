@@ -22,6 +22,18 @@ export interface DemonstrativoProps {
   rotuloAnterior: string;
   /** `null` = empresa inteira. */
   nomeDoSetorEmFoco: string | null;
+  /**
+   * A consulta do mês anterior (`itensAnteriores`, `DrePage`) ainda não
+   * resolveu ou falhou — achado da revisão final da Fase B. Sem este flag,
+   * `linha.valorAnterior`/`filho.valorAnterior` chegam como `0` (a query
+   * falhou, `itensAnteriores` é `undefined`, `resultado(undefined ?? [])` é
+   * zero) e a coluna "Período anterior" mostra "R$ 0" — um número FALSO,
+   * nunca apurado. Com o flag, ela mostra "—" em vez disso. O selo de
+   * Variação não precisa do flag: `variacao(atual, 0)` já devolve `null`
+   * sozinho, e os dois selos (`SeloPill`/`SeloTexto`) já tratam `null` como
+   * "—".
+   */
+  comparacaoIndisponivel?: boolean;
 }
 
 /** Crescer é bom em Receita/Resultado; em Despesas crescer é ruim. Os filhos
@@ -86,7 +98,7 @@ const CLASSE_TH =
  * de `agregarPorCategoria`/`resultado`); este componente só formata e decide
  * cor — nenhuma soma acontece aqui, mesma disciplina de `MedidoresDaDre`.
  */
-export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco }: DemonstrativoProps) {
+export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco, comparacaoIndisponivel }: DemonstrativoProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
 
@@ -103,6 +115,14 @@ export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco }: Dem
         ) : null}
       </div>
 
+      {/*
+       * Sem este contêiner a tabela (`min-w-[560px]`) estoura a largura da
+       * tela abaixo de ~600px — mesmo padrão de `MatrizPorSetor.tsx`
+       * (construída depois, no Lote B) e da versão antiga desta página
+       * (`GlassCard className="overflow-x-auto"`), regressão pega na
+       * revisão final da Fase B.
+       */}
+      <div className="overflow-x-auto">
       <table data-testid="dre-demonstrativo" className="w-full min-w-[560px] border-collapse text-sm">
         <caption className="sr-only">
           Demonstrativo — {nomeDoSetorEmFoco ?? 'empresa inteira'}, comparado a {rotuloAnterior}
@@ -182,7 +202,7 @@ export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco }: Dem
                   {linha.pctReceita !== null ? formatPercent(linha.pctReceita) : '—'}
                 </td>
                 <td className="num font-dado px-3 py-2.5 text-right text-text-secondary">
-                  {formatBRLSemCentavos(linha.valorAnterior)}
+                  {comparacaoIndisponivel ? '—' : formatBRLSemCentavos(linha.valorAnterior)}
                 </td>
                 <td className="px-3 py-2.5 text-right">
                   <SeloPill valor={variacao(linha.valor, linha.valorAnterior)} cresceEhBom={cresceEhBom} />
@@ -204,7 +224,7 @@ export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco }: Dem
                       {filho.pctReceita !== null ? formatPercent(filho.pctReceita) : '—'}
                     </td>
                     <td className="num font-dado px-3 py-2 text-right text-[11px] text-text-secondary">
-                      {formatBRLSemCentavos(filho.valorAnterior)}
+                      {comparacaoIndisponivel ? '—' : formatBRLSemCentavos(filho.valorAnterior)}
                     </td>
                     <td className="px-3 py-2 text-right">
                       <SeloTexto valor={variacao(filho.valor, filho.valorAnterior)} cresceEhBom={cresceEhBom} />
@@ -215,6 +235,7 @@ export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco }: Dem
           );
         })}
       </table>
+      </div>
     </div>
   );
 }
