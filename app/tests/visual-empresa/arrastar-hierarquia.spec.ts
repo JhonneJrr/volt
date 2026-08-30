@@ -402,3 +402,124 @@ test('o grau com UM cargo nao pergunta nada', async ({ page }) => {
   expect(chamadas).toHaveLength(1);
   expect(JSON.parse(chamadas[0]).p_cargo).toBe(CARGO_COORDENADORA.id);
 });
+
+/**
+ * Task 4 do plano A3b -- "Desfazer": depois de um movimento bem-sucedido, uma
+ * faixa mostra "Nome → Setor · Cargo" com um botão que devolve a pessoa ao
+ * setor/cargo de ANTES. `moverPessoa` (`ArrastarNaHierarquia.tsx`) é o ÚNICO
+ * caminho de sucesso -- o clique em Desfazer chama a MESMA função de novo,
+ * com os valores antigos.
+ */
+test('depois de mover, Desfazer devolve a pessoa ao setor e ao cargo antigos', async ({ page }) => {
+  await abrirHierarquia(page);
+  const chamadas: Array<{ p_setor: string | null; p_cargo: string | null }> = [];
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+    chamadas.push(JSON.parse(rota.request().postData() ?? '{}'));
+    await rota.fulfill({ status: 204, body: '' });
+  });
+
+  await arrastar(page, page.locator(`[data-alca="${CARLA_ID}"]`), page.locator(celula(SETOR_FINANCEIRO.id, 3)));
+  // Escopado em `[data-desfazer-arrasto]` -- a grade inteira (nomes de
+  // pessoa nas células + nomes de setor no cabeçalho de coluna) também
+  // combina com um `getByText` desta amplitude assim que a fixture cresce
+  // (achado ao escrever o teste do Diego, logo abaixo: violação de modo
+  // estrito contra o `<tbody>`).
+  await expect(page.locator('[data-desfazer-arrasto]').getByText(/Carla Mendes.*Financeiro/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Desfazer' }).click();
+  // A volta é OUTRA escrita assíncrona (mesmo motivo dos testes de arrasto
+  // acima) -- o clique devolve antes da rede responder; sincroniza pelo
+  // anúncio ("Carla Mendes movida.", agora de volta) antes de ler `chamadas`.
+  await expect(page.locator('[data-anuncio-arrasto]')).toHaveText(/movida/);
+
+  expect(chamadas).toHaveLength(2);
+  expect(chamadas[1].p_setor).toBe(SETOR_COMERCIAL.id);
+  expect(chamadas[1].p_cargo).toBe(CARGO_COORDENADORA.id);
+  // âncora positiva: a primeira chamada tinha ido para o Financeiro
+  expect(chamadas[0].p_setor).toBe(SETOR_FINANCEIRO.id);
+});
+
+/**
+ * ── Por que quem se move a segunda vez aqui é DIEGO, não a MESMA Carla ─────
+ * O brief permite as duas construções ("mova a mesma Carla duas vezes para
+ * lugares diferentes" OU acrescente uma segunda pessoa) e pede para
+ * documentar a escolha -- esta é ela, e o porquê:
+ *
+ * A REST mockada (`espaco_membros`/`membros_do_espaco`) é ESTÁTICA -- o
+ * `onSuccess` de `useDefinirCargoDoMembro` só faz `invalidateQueries`
+ * (`useEspacoGestao.ts`), sem `setQueryData` nenhum, então um refetch depois
+ * do "movimento" continua devolvendo a MESMA fixture original. Isso significa
+ * que "mover a mesma Carla de volta para Comercial×3" -- a construção que o
+ * rascunho do brief mostrava -- solta ela numa célula onde `resolverSoltura`
+ * a vê CONTINUAR (mesmo setor, mesmo grau, vindos da fixture nunca mudada):
+ * bate no ramo `'sem-efeito'`, que não chama a RPC nem mexe na faixa. Provaria
+ * o teste errado (a asserção final nunca ficaria verde de verdade, ou ficaria
+ * por um motivo que não é o gesto sendo testado).
+ *
+ * Trazer Diego para a fixture do dono (mesmo padrão do teste "o grau com UM
+ * cargo nao pergunta nada", logo acima) e movê-lo de verdade é o que prova
+ * "a faixa antiga NÃO sobrevive" sem depender de nenhum estado que o mock não
+ * reflete -- a segunda faixa troca de NOME e de conteúdo, não só de texto.
+ *
+ * As asserções de texto abaixo são escopadas em `[data-desfazer-arrasto]` --
+ * um `getByText` solto contra a página inteira combina com o `<tbody>` da
+ * grade também (a linha do grau 3 tem "Carla Mendes" seguido, mais adiante,
+ * de "Pessoa nova em Financeiro" -- o mesmo par de substrings do regex),
+ * violação de modo estrito medida ao escrever este teste.
+ */
+test('a faixa de desfazer troca de dono quando outra pessoa e movida', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: OTAVIO_ID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: CARLA_ID, papel: 'membro', cargo_id: CARGO_COORDENADORA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: DIEGO_ID, papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: OTAVIO_ID, nome: 'Otávio Dono', avatar_url: null, papel: 'dono' },
+    { usuario_id: CARLA_ID, nome: 'Carla Mendes', avatar_url: null, papel: 'membro' },
+    { usuario_id: DIEGO_ID, nome: 'Diego', avatar_url: null, papel: 'membro' },
+  ]);
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', (rota) => rota.fulfill({ status: 204, body: '' }));
+
+  await abrirHierarquia(page);
+  await arrastar(page, page.locator(`[data-alca="${CARLA_ID}"]`), page.locator(celula(SETOR_FINANCEIRO.id, 3)));
+  await expect(page.getByRole('button', { name: 'Desfazer' })).toBeVisible();
+  const faixa = page.locator('[data-desfazer-arrasto]');
+  await expect(faixa.getByText(/Carla Mendes.*Financeiro/)).toBeVisible();
+
+  // move o Diego -- prova que a faixa antiga (da Carla) não sobrevive ao novo movimento
+  await arrastar(page, page.locator(`[data-alca="${DIEGO_ID}"]`), page.locator(celula(SETOR_FINANCEIRO.id, 3)));
+
+  await expect(faixa.getByText(/Diego.*Financeiro/)).toBeVisible();
+  // âncora positiva do sumiço: só existe UMA faixa/botão por vez, e é a do Diego
+  await expect(page.getByRole('button', { name: 'Desfazer' })).toHaveCount(1);
+  await expect(faixa.getByText(/Carla Mendes.*Financeiro/)).toHaveCount(0);
+});
+
+/**
+ * O terceiro caso do brief ("a faixa some... ao trocar de visão") não veio
+ * com código pronto no Step 1 -- só a exigência no Step 3 e no checklist de
+ * auto-revisão. `ArrastarNaHierarquia` é UM SÓ `DndContext` para Grade e
+ * Lista (docblock do arquivo): trocar de visão NUNCA desmonta este
+ * componente sozinho, por isso a faixa precisa de um sinal explícito
+ * (`visao` como prop) para saber que deve fechar -- sem teste, essa limpeza
+ * ficaria sem prova.
+ */
+test('a faixa de desfazer some ao trocar de visao', async ({ page }) => {
+  await abrirHierarquia(page);
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', (r) => r.fulfill({ status: 204, body: '' }));
+  await arrastar(page, page.locator(`[data-alca="${CARLA_ID}"]`), page.locator(celula(SETOR_FINANCEIRO.id, 3)));
+  await expect(page.getByRole('button', { name: 'Desfazer' })).toBeVisible();
+
+  // `exact: true` -- por default `getByRole` casa por SUBSTRING (sem
+  // distinguir maiúscula/minúscula), e "Analista"/"Analista Financeiro" (os
+  // cargos da fixture) CONTÊM "lista" -- achado ao escrever este teste
+  // (`getByRole('button', { name: 'Lista' })` sem `exact` resolvia a três
+  // botões, violação de modo estrito).
+  const botaoLista = page.getByRole('button', { name: 'Lista', exact: true });
+  await botaoLista.click();
+  // âncora positiva: a troca de visão realmente aconteceu -- não é ausência
+  // do botão por falha silenciosa em outro lugar da tela.
+  await expect(botaoLista).toHaveAttribute('aria-pressed', 'true');
+
+  await expect(page.getByRole('button', { name: 'Desfazer' })).toHaveCount(0);
+});

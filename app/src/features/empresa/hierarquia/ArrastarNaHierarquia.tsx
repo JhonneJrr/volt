@@ -34,7 +34,7 @@
  * a decisão de AUTORIDADE (quais cargos aparecem) já veio pronta de
  * `resolverSoltura`/`cargosOutorgaveis`, nunca recalculada aqui.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -51,6 +51,7 @@ import { mensagemDoBanco } from '../../../lib/onboarding';
 import { DialogoCargoDoDestino, type PerguntaDeCargo } from './DialogoCargoDoDestino';
 import { resolverSoltura, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
 import type { FaixaDeGrau, PessoaNaMatriz } from './montarMatriz';
+import type { VisaoDaHierarquia } from './visaoDaHierarquia';
 import type { UUID } from '../../../types';
 
 /** As quatro vozes do dnd-kit, todas caladas -- ver o bloco de cima. Devolver
@@ -70,13 +71,44 @@ const INSTRUCAO_DA_ALCA =
   'Para mover uma pessoa, pressione a barra de espaço. Use as setas para ' +
   'escolher o destino. Pressione espaço de novo para soltar, ou Esc para cancelar.';
 
+/**
+ * O que a faixa "Desfazer" (Task 4) precisa guardar depois de um movimento
+ * bem-sucedido. `pessoa` é o MESMO objeto `PessoaNaMatriz` que `moverPessoa`
+ * recebeu -- de ANTES do movimento --, guardado inteiro (não recortado em
+ * `usuarioId`/`nome`) porque é isso que permite o clique em Desfazer chamar
+ * `moverPessoa` de novo, o único caminho de sucesso, sem fabricar uma pessoa
+ * falsa só para satisfazer o tipo.
+ */
+interface EstadoDesfazer {
+  pessoa: PessoaNaMatriz;
+  setorAnterior: UUID | null;
+  cargoAnterior: UUID | null;
+  /** "Nome → Setor · Cargo", já pronto para a faixa -- ver `moverPessoa`. */
+  texto: string;
+}
+
+/** Nome do cargo de destino, para o texto da faixa "Desfazer" -- procura na
+ *  MESMA `faixa` que `resolverSoltura` usou para decidir o cargo (nunca uma
+ *  segunda busca por id cru numa lista à parte). `null` cobre os dois casos
+ *  sem cargo: a faixa "sem cargo definido" e um `cargoId` que não é desta
+ *  faixa (não deveria acontecer, mas não é motivo para quebrar a faixa). */
+function nomeDoCargoNaFaixa(faixa: FaixaDeGrau, cargoId: UUID | null): string | null {
+  if (cargoId === null) return null;
+  return faixa.cargos.find((c) => c.id === cargoId)?.nome ?? null;
+}
+
 export function ArrastarNaHierarquia({
   quem,
   espacoId,
+  visao,
   children,
 }: {
   quem: QuemOlha;
   espacoId: UUID;
+  /** Só para saber quando LIMPAR a faixa "Desfazer" -- ver o `useEffect`
+   *  abaixo. Este componente não desenha nada diferente por visão; a Grade e
+   *  a Lista continuam decisão de `HierarquiaPage`. */
+  visao: VisaoDaHierarquia;
   children: React.ReactNode;
 }) {
   const definirCargo = useDefinirCargoDoMembro();
@@ -88,6 +120,21 @@ export function ArrastarNaHierarquia({
   // (ver `aoEscolherCargoDaPergunta`/`aoCancelarPergunta` abaixo), o que
   // também é o que zera o latch `data-pergunta-arrasto` de volta a "nao".
   const [pergunta, setPergunta] = useState<PerguntaDeCargo | null>(null);
+  // Preenchido pelo movimento bem-sucedido mais recente (dentro de
+  // `moverPessoa`); `null` esconde a faixa. Task 4.
+  const [desfazer, setDesfazer] = useState<EstadoDesfazer | null>(null);
+
+  /**
+   * A faixa "Desfazer" não sobrevive a uma troca de visão. Este componente
+   * fica montado o tempo todo -- é UM SÓ `DndContext` para Grade e Lista
+   * (docblock do topo do arquivo), então trocar de visão nunca desmonta nem
+   * reseta o estado sozinho. `visao` chega por prop (de `HierarquiaPage`)
+   * só para este sinal; a Grade/Lista em si continuam desenhadas por quem
+   * chama.
+   */
+  useEffect(() => {
+    setDesfazer(null);
+  }, [visao]);
 
   const sensores = useSensors(
     // Sem a distância mínima, um clique na alça vira um arrasto de 0px e a
@@ -133,8 +180,22 @@ export function ArrastarNaHierarquia({
    * `PainelDePessoa.trocar` já usa para este erro -- não inventa texto novo.
    * A faixa `recusa` é o lugar certo: já existe para a mesma frase visual de
    * "não deu".
+   *
+   * `destino`, quando presente, é o que abastece a faixa "Desfazer" (Task 4):
+   * nome do setor/cargo de CHEGADA, já prontos por quem chama (`aoSoltar` e
+   * `aoEscolherCargoDaPergunta` já têm essa informação à mão -- não é
+   * recalculada aqui). Omitido é o clique em Desfazer chamando de volta este
+   * MESMO caminho: um retorno bem-sucedido FECHA a faixa em vez de abrir uma
+   * nova -- desfazer o desfazer não é o contrato desta tarefa. Uma recusa do
+   * servidor também fecha a faixa (`setDesfazer(null)` no `catch`): duas
+   * faixas fixas na mesma posição (`bottom-16`) sobreporiam o texto.
    */
-  async function moverPessoa(pessoa: PessoaNaMatriz, setorId: UUID | null, cargoId: UUID | null) {
+  async function moverPessoa(
+    pessoa: PessoaNaMatriz,
+    setorId: UUID | null,
+    cargoId: UUID | null,
+    destino?: { nomeDoSetor: string; nomeDoCargo: string | null },
+  ) {
     try {
       await definirCargo.mutateAsync({
         espacoId,
@@ -144,10 +205,21 @@ export function ArrastarNaHierarquia({
         setorId,
       });
       setAnuncio(`${pessoa.nome} movida.`);
+      setDesfazer(
+        destino
+          ? {
+              pessoa,
+              setorAnterior: pessoa.setorId,
+              cargoAnterior: pessoa.cargoId,
+              texto: `${pessoa.nome} → ${destino.nomeDoSetor}${destino.nomeDoCargo ? ` · ${destino.nomeDoCargo}` : ''}`,
+            }
+          : null,
+      );
     } catch (erro) {
       const mensagem = mensagemDoBanco(erro);
       setRecusa(mensagem);
       setAnuncio(`Não foi possível mover ${pessoa.nome}. ${mensagem}`);
+      setDesfazer(null);
     }
   }
 
@@ -167,6 +239,10 @@ export function ArrastarNaHierarquia({
       case 'recusado':
         setRecusa(ROTULO_RECUSA[soltura.motivo]);
         setAnuncio(`Recusado. ${ROTULO_RECUSA[soltura.motivo]}`);
+        // Ver o docblock de `moverPessoa`: as duas faixas fixas dividem a
+        // mesma posição -- uma recusa fecha um "Desfazer" que sobrou de um
+        // movimento anterior.
+        setDesfazer(null);
         return;
       case 'sem-efeito':
         setAnuncio(`${pessoa.nome} continua onde estava.`);
@@ -182,7 +258,10 @@ export function ArrastarNaHierarquia({
         setAnuncio(`O grau de destino tem ${soltura.cargos.length} cargos. Escolha um.`);
         return;
       case 'mover':
-        await moverPessoa(pessoa, soltura.setorId, soltura.cargoId);
+        await moverPessoa(pessoa, soltura.setorId, soltura.cargoId, {
+          nomeDoSetor: alvo.nomeDoSetor,
+          nomeDoCargo: nomeDoCargoNaFaixa(alvo.faixa, soltura.cargoId),
+        });
         return;
     }
   }
@@ -195,12 +274,28 @@ export function ArrastarNaHierarquia({
     const atual = pergunta;
     if (!atual) return;
     setPergunta(null);
-    await moverPessoa(atual.pessoa, atual.setorId, cargoId);
+    await moverPessoa(atual.pessoa, atual.setorId, cargoId, {
+      nomeDoSetor: atual.nomeDoSetor,
+      nomeDoCargo: atual.cargos.find((c) => c.id === cargoId)?.nome ?? null,
+    });
   }
 
   /** Cancelar a pergunta: ninguém se move, nada é chamado -- só fecha. */
   function aoCancelarPergunta() {
     setPergunta(null);
+  }
+
+  /**
+   * O clique em "Desfazer" -- chama `moverPessoa` de volta para o setor/cargo
+   * de ANTES, pelo MESMO caminho de sucesso e de erro (mesma RPC, mesma
+   * faixa `recusa` se o servidor recusar o retorno). Sem `destino`: um
+   * retorno bem-sucedido fecha a faixa em vez de abrir uma nova (docblock de
+   * `moverPessoa`) -- desfazer o desfazer não é o contrato desta tarefa.
+   */
+  async function aoDesfazer() {
+    const atual = desfazer;
+    if (!atual) return;
+    await moverPessoa(atual.pessoa, atual.setorAnterior, atual.cargoAnterior);
   }
 
   return (
@@ -241,6 +336,27 @@ export function ArrastarNaHierarquia({
         >
           {recusa}
         </p>
+      ) : null}
+      {/* A faixa "Desfazer" (Task 4) -- independente de `recusa` (uma some ao
+          próximo `onDragStart`, a outra ao mover de novo/trocar de
+          visão/clicar Desfazer), mas as duas competem pela MESMA posição
+          fixa; o docblock de `moverPessoa` explica onde uma fecha a outra.
+          Mesma família visual da `recusa` (`fixed bottom-16`, cantos e sombra
+          de vidro), com o botão embutido -- canvas `Main`. */}
+      {desfazer ? (
+        <div
+          data-desfazer-arrasto
+          className="fixed bottom-16 left-1/2 flex -translate-x-1/2 items-center gap-3.5 rounded-glass border border-border-glass bg-surface py-2.5 pl-4 pr-2.5 shadow-glass-lg"
+        >
+          <span className="text-sm font-medium text-text-primary">{desfazer.texto}</span>
+          <button
+            type="button"
+            onClick={() => void aoDesfazer()}
+            className="h-8 rounded-control border border-accent/35 bg-accent-soft px-3 text-xs font-semibold text-accent-strong transition-colors duration-[var(--duration-fast)] ease-glass hover:brightness-105 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          >
+            Desfazer
+          </button>
+        </div>
       ) : null}
       {/* `dropAnimation={null}`: sem isto o dnd-kit anima o cartão em voo de
           volta à origem por ~250ms DEPOIS de `pega` já ter virado `null` --

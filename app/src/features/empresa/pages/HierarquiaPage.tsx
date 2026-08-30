@@ -435,8 +435,14 @@ export function HierarquiaPage() {
           instância, para o cartão em voo não sumir se alguém trocar de visão
           no meio do gesto (docblock de `ArrastarNaHierarquia.tsx`). O ramo
           `abas` (legado, inalcançável pelo alternador) fica dentro por
-          simplicidade: sem `[data-alca]` nele, o contexto é inerte lá. */}
-      <ArrastarNaHierarquia espacoId={espacoId as UUID} quem={quemOlha}>
+          simplicidade: sem `[data-alca]` nele, o contexto é inerte lá.
+
+          `visao` (Tarefa 4 do plano A3b, "Desfazer"): como o `DndContext`
+          fica montado o tempo todo, ele não sabe sozinho quando a visão
+          trocou por baixo dele -- é este componente quem decide `grade` vs
+          `lista`. A única linha nova aqui é essa prop; `ArrastarNaHierarquia`
+          só a usa para fechar a faixa "Desfazer" numa troca de visão. */}
+      <ArrastarNaHierarquia espacoId={espacoId as UUID} quem={quemOlha} visao={visao}>
       {visao === 'grade' ? (
         <div className="px-6 pb-8 lg:px-8">
           {/* Achado da revisão: a tablist das abas NÃO pode ficar viva em modo
