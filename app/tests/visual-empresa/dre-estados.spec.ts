@@ -33,7 +33,15 @@ test('carregando: o esqueleto reserva a altura, o conteudo nao pula', async ({ p
     await rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
   await page.goto('/empresa/dre');
-  const esqueleto = page.getByRole('status');
+  // Escopado pelo nome acessível ("Carregando a DRE…", o `sr-only` de
+  // `EsqueletoDaDre`): achado ao rodar este teste ANTES de implementar o
+  // esqueleto -- `getByRole('status')` sem escopo já passava, porque
+  // `ProtectedRoute.tsx` tem o PRÓPRIO `role="status"` ("Verificando sua
+  // conta…", `min-h-dvh`) durante a checagem de sessão, antes da DrePage
+  // montar. Sem o nome, o teste provava o spinner de login, não o conserto
+  // desta tarefa -- exatamente o "verde falso" que a suíte deste projeto já
+  // pegou antes.
+  const esqueleto = page.getByRole('status', { name: /carregando a dre/i });
   await expect(esqueleto).toBeVisible();
   const caixa = await esqueleto.boundingBox();
   expect(caixa!.height).toBeGreaterThan(200); // reserva de verdade, nao um traco de 24px

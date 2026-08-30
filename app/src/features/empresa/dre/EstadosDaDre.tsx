@@ -32,9 +32,27 @@ import { paths } from '../../../routes/paths';
  */
 export function EsqueletoDaDre() {
   const osso = 'animate-pulse rounded-glass bg-surface-sunken motion-reduce:animate-none';
+  // Quatro alturas, cada uma copiada da peça REAL que ela substitui — não
+  // valor solto:
+  // - 98px = a altura FIXA de cada cartão de `MedidoresDaDre.tsx`
+  //   (`Medidor`: `className="flex h-[98px] ..."`, geometria do canvas).
+  // - 236px = série (SVG de 176px + rótulos de mês + o `Eyebrow` do card) e
+  //   anel (144px de círculo + legenda) dentro do `p-5` do `GlassCard` —
+  //   as duas peças da MESMA fileira, medidas com folga generosa para não
+  //   estourar por baixo em nenhum dos dois lados.
+  // - 280px = Demonstrativo (3 linhas contábeis + cabeçalho) e as barras
+  //   (até 6 linhas: 5 categorias + "Outras"), mesma folga.
   return (
-    <div className="flex flex-col gap-4" role="status" aria-live="polite">
-      <span className="sr-only">Carregando a DRE…</span>
+    // `aria-label` (não só o `<span class="sr-only">` de conteúdo) porque o
+    // nome acessível do papel `status` NÃO vem do conteúdo da subárvore por
+    // padrão (`namefrom: author` na ARIA in HTML AAM) — sem o `aria-label`
+    // explícito, `getByRole('status', { name: … })` nunca encontra este
+    // elemento, mesmo com o texto certo dentro. Achado rodando
+    // `dre-estados.spec.ts`: sem o `aria-label`, o teste "carregando"
+    // acabava casando por acidente com OUTRO `role="status"` da página
+    // (`AguardandoPorta`, `routes/ProtectedRoute.tsx`) — um verde que não
+    // provava nada sobre este componente.
+    <div className="flex flex-col gap-4" role="status" aria-live="polite" aria-label="Carregando a DRE…">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <span aria-hidden className={cn(osso, 'h-[98px]')} />
         <span aria-hidden className={cn(osso, 'h-[98px]')} />
