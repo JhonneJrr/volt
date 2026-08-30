@@ -188,6 +188,28 @@ test('o alternador troca do Demonstrativo para a Matriz', async ({ page }) => {
   await expect(page.getByTestId('dre-demonstrativo')).toHaveCount(0);
 });
 
+// Achado Importante da revisão do fix round: o trio `id`/`aria-controls`/
+// `role="tabpanel"`/`aria-labelledby` -- o mesmo padrão de `HierarquiaPage.tsx`
+// que o docblock de `AlternadorDeVisao` já dizia seguir, mas faltava.
+test('o alternador tem o trio ARIA completo de tabs (id/aria-controls/tabpanel)', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  const tabDemonstrativo = page.getByRole('tab', { name: /^demonstrativo$/i });
+  const tabMatriz = page.getByRole('tab', { name: /matriz por setor/i });
+  const painel = page.getByTestId('dre-secao-demonstrativo');
+
+  await expect(tabDemonstrativo).toHaveAttribute('id', 'dre-tab-demonstrativo');
+  await expect(tabMatriz).toHaveAttribute('id', 'dre-tab-matriz');
+  await expect(tabDemonstrativo).toHaveAttribute('aria-controls', 'dre-painel-visao');
+  await expect(tabMatriz).toHaveAttribute('aria-controls', 'dre-painel-visao');
+
+  await expect(painel).toHaveAttribute('id', 'dre-painel-visao');
+  await expect(painel).toHaveAttribute('role', 'tabpanel');
+  await expect(painel).toHaveAttribute('aria-labelledby', 'dre-tab-demonstrativo');
+
+  await tabMatriz.click();
+  await expect(painel).toHaveAttribute('aria-labelledby', 'dre-tab-matriz');
+});
+
 test('a escolha de visao sobrevive a recarga', async ({ page }) => {
   await page.goto('/empresa/dre');
   await page.getByRole('tab', { name: /matriz por setor/i }).click();

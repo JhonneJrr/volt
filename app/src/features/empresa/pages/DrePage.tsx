@@ -9,7 +9,7 @@ import type { Categoria, Transacao, UUID } from '../../../types';
 import { corDoSetor } from '../hierarquia/corDoSetor';
 import { AnelPorSetor, type FatiaDoAnel } from '../dre/AnelPorSetor';
 import { BarrasDeCategoria, type ItemDeBarra } from '../dre/BarrasDeCategoria';
-import { ControlesDaDre } from '../dre/ControlesDaDre';
+import { ControlesDaDre, ID_PAINEL_VISAO, ID_TAB_DEMONSTRATIVO, ID_TAB_MATRIZ } from '../dre/ControlesDaDre';
 import { Demonstrativo, type LinhaDoDemonstrativo } from '../dre/Demonstrativo';
 import { EsqueletoDaDre, EstadoErroDaDre, EstadoVazioDaDre } from '../dre/EstadosDaDre';
 import { MatrizPorSetor, type ColunaDaMatriz, type TotalDaMatriz } from '../dre/MatrizPorSetor';
@@ -368,7 +368,22 @@ export function DrePage() {
              * trocar de visão nunca perde o setor em foco.
              */
             <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
-              <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-demonstrativo">
+              {/*
+               * O trio `id`/`role="tabpanel"`/`aria-labelledby` que fecha o
+               * padrão ARIA de tabs do alternador (`AlternadorDeVisao`,
+               * `ControlesDaDre.tsx`) -- achado Importante da revisão do
+               * fix round. UM painel só (não um por aba, como
+               * `HierarquiaPage.tsx` tem): o conteúdo já alterna
+               * condicionalmente (Demonstrativo OU Matriz), então
+               * `aria-labelledby` é quem muda, apontando pro tab ativo.
+               */}
+              <GlassCard
+                className="flex flex-col gap-3 p-5"
+                data-testid="dre-secao-demonstrativo"
+                id={ID_PAINEL_VISAO}
+                role="tabpanel"
+                aria-labelledby={visao === 'matriz' ? ID_TAB_MATRIZ : ID_TAB_DEMONSTRATIVO}
+              >
                 <Eyebrow codigo="2.3" texto={visao === 'matriz' ? 'matriz por setor' : 'demonstrativo'} />
                 {visao === 'matriz' ? (
                   <MatrizPorSetor

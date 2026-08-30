@@ -36,12 +36,40 @@ const VISOES: ReadonlyArray<{ id: VisaoDaDre; rotulo: string }> = [
 ];
 
 /**
+ * Ids do trio `id`/`aria-controls`/`role="tabpanel"`/`aria-labelledby` —
+ * EXPORTADOS porque o painel de verdade (o `GlassCard` que hospeda o
+ * Demonstrativo/Matriz) mora em `DrePage.tsx`, não aqui. Mesmo par de ids
+ * de `HierarquiaPage.tsx` (`aba-X`/`painel-X`), com o prefixo `dre-` para
+ * não colidir se as duas telas algum dia compartilharem página (não
+ * compartilham hoje, mas `id` é global no documento).
+ *
+ * UM painel só, não um por aba: o conteúdo já alterna condicionalmente
+ * (`DrePage` monta OU o Demonstrativo OU a Matriz, nunca os dois) — ao
+ * contrário de `HierarquiaPage`, que tem três `<div id="painel-X">`
+ * DIFERENTES (uma por aba), aqui as duas abas apontam pro MESMO
+ * `aria-controls`, e é o `aria-labelledby` do painel que muda para
+ * apontar pro tab ativo.
+ */
+export const ID_TAB_DEMONSTRATIVO = 'dre-tab-demonstrativo';
+export const ID_TAB_MATRIZ = 'dre-tab-matriz';
+export const ID_PAINEL_VISAO = 'dre-painel-visao';
+
+const ID_DO_TAB: Record<VisaoDaDre, string> = {
+  demonstrativo: ID_TAB_DEMONSTRATIVO,
+  matriz: ID_TAB_MATRIZ,
+};
+
+/**
  * O alternador de visão (Task 6, Fase B) — `role="tablist"`/`role="tab"`,
  * porque as duas visões são conteúdo mutuamente exclusivo da MESMA seção
  * (não duas configurações independentes, que seria o par `aria-pressed` que
  * o alternador Grade/Lista da Hierarquia usa). Mesmo par `aria-selected`/
- * `aria-controls` de `BarraDeAbas` (`HierarquiaPage.tsx`), sem navegação por
- * seta — clique/Enter/Espaço bastam para duas opções lado a lado.
+ * `aria-controls` de `BarraDeAbas` (`HierarquiaPage.tsx`) — e, achado da
+ * revisão do fix round, o MESMO trio completo: `id` no `<button role="tab">`,
+ * `aria-controls` apontando para o painel, e `role="tabpanel"` +
+ * `aria-labelledby` no painel (`DrePage.tsx`, ver `ID_PAINEL_VISAO` acima).
+ * Sem navegação por seta — clique/Enter/Espaço bastam para duas opções lado
+ * a lado.
  *
  * `min-h-11` em cada `<button>` (não no contêiner) força o piso de 44px do
  * dedo mesmo com a altura visual de 34px do canvas — mesmo padrão do
@@ -60,7 +88,9 @@ function AlternadorDeVisao({ visao, aoMudarVisao }: { visao: VisaoDaDre; aoMudar
           key={v.id}
           type="button"
           role="tab"
+          id={ID_DO_TAB[v.id]}
           aria-selected={visao === v.id}
+          aria-controls={ID_PAINEL_VISAO}
           onClick={() => aoMudarVisao(v.id)}
           className={cn(
             'flex min-h-11 items-center rounded-[7px] px-3 text-xs font-semibold whitespace-nowrap',
