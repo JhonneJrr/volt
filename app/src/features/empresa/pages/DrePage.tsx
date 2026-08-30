@@ -1,13 +1,17 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import { GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { formatBRL, formatPercent, periodoAnterior, periodoDoMes } from '../../../lib/format';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useMesAtivo } from '../mesAtivoContexto';
-import { useCategorias, useTransacoes } from '../../../lib/hooks';
+import { useCategorias, useSetores, useTransacoes } from '../../../lib/hooks';
 import { agregarPorCategoria, nomeDaCategoria, resultado, resultadoPorSetor, serieMensal } from '../../../lib/agregacao';
-import type { Categoria, Transacao } from '../../../types';
+import type { Categoria, Transacao, UUID } from '../../../types';
+import { corDoSetor } from '../hierarquia/corDoSetor';
 import { CascataDre } from '../components/graficos/CascataDre';
+import { AnelPorSetor, type FatiaDoAnel } from '../dre/AnelPorSetor';
+import { ControlesDaDre } from '../dre/ControlesDaDre';
 import { Demonstrativo, type LinhaDoDemonstrativo } from '../dre/Demonstrativo';
 import { MedidoresDaDre } from '../dre/MedidoresDaDre';
 import { SerieDeResultado } from '../dre/SerieDeResultado';
@@ -169,6 +173,15 @@ export function DrePage() {
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending } = useCategorias();
 
+  // Task 4, Fase B: o filtro de setor. `setorId` é `null` = "Todos os
+  // setores" -- uma pergunta do momento, nunca lembrada em `localStorage`
+  // (só a VISÃO é, na Task 6). Governa a tabela (Demonstrativo) e o cartão
+  // de despesa (Task 5); os quatro medidores e o anel de receita NUNCA -- ver
+  // o docblock de `MedidoresDaDre`/`AnelPorSetor`.
+  const { espacoId } = useEspacoAtivo();
+  const { data: setores } = useSetores(espacoId);
+  const [setorId, setSetorId] = useState<UUID | null>(null);
+
   // Período de comparação: o mês anterior -- alimenta os selos de variação
   // da faixa de medidores (Task 2, Fase B). Query separada: filtro (data)
   // diferente da consulta acima, então o TanStack Query já a mantém à parte.
@@ -217,25 +230,74 @@ export function DrePage() {
   // medidores e o Demonstrativo querem só o nome do mês, minúsculo: "julho".
   const rotuloAnteriorCurto = periodoAnt.rotulo.split(' de ')[0]?.toLowerCase() ?? periodoAnt.rotulo;
 
-  // Task 3, Fase B: as três linhas do Demonstrativo. `nomeDoSetorEmFoco` é
-  // sempre `null` até a Task 4 ligar o filtro de setor -- por ora o recorte é
-  // sempre a empresa inteira, então `itens`/`itensAnteriores` (não filtrados)
-  // já são o recorte certo.
-  const linhasDemonstrativo = useMemo(
-    () => construirLinhasDoDemonstrativo(itens ?? [], itensAnteriores ?? [], categorias, categoriasPending),
-    [itens, itensAnteriores, categorias, categoriasPending],
+  // Task 4, Fase B: o RECORTE que a tabela e o cartão de despesa enxergam --
+  // a empresa inteira quando `setorId` é `null`, só as transações do setor
+  // em foco senão. Os medidores/anel/série continuam lendo `itens`/
+  // `itensAnteriores` (não filtrados) diretamente -- são sempre a empresa.
+  const itensDoRecorte = useMemo(
+    () => (setorId === null ? (itens ?? []) : (itens ?? []).filter((t) => t.setor_id === setorId)),
+    [itens, setorId],
   );
+  const itensAnterioresDoRecorte = useMemo(
+    () => (setorId === null ? (itensAnteriores ?? []) : (itensAnteriores ?? []).filter((t) => t.setor_id === setorId)),
+    [itensAnteriores, setorId],
+  );
+  const nomeDoSetorEmFoco = useMemo(
+    () => (setorId === null ? null : (setores?.find((s) => s.id === setorId)?.nome ?? 'Setor removido')),
+    [setorId, setores],
+  );
+
+  // Task 3, Fase B: as três linhas do Demonstrativo, do RECORTE em foco.
+  const linhasDemonstrativo = useMemo(
+    () => construirLinhasDoDemonstrativo(itensDoRecorte, itensAnterioresDoRecorte, categorias, categoriasPending),
+    [itensDoRecorte, itensAnterioresDoRecorte, categorias, categoriasPending],
+  );
+
+  // Task 4, Fase B: as fatias do anel -- SEMPRE da empresa inteira (`itens`
+  // não filtrado), nunca do setor em foco. `null` (Sem setor) nunca é
+  // descartado, mesma disciplina de `resultadoPorSetor`. Fatia sem receita
+  // nenhuma não teria o que desenhar ("de onde vem a receita" não responde
+  // com 0), por isso o filtro `s.receita > 0`.
+  const fatiasPorSetor = useMemo<FatiaDoAnel[]>(() => {
+    const porSetor = resultadoPorSetor(itens ?? []).filter((s) => s.receita > 0);
+    const receitaTotalSetores = porSetor.reduce((acc, s) => acc + s.receita, 0);
+    return porSetor
+      .map((s) => {
+        const setor = s.setorId === null ? null : (setores?.find((x) => x.id === s.setorId) ?? null);
+        return {
+          setorId: s.setorId,
+          nome: s.setorId === null ? 'Sem setor' : (setor?.nome ?? 'Setor removido'),
+          cor: corDoSetor({ id: s.setorId, cor: setor?.cor ?? null }),
+          receita: s.receita,
+          pct: receitaTotalSetores > 0 ? s.receita / receitaTotalSetores : 0,
+        };
+      })
+      .sort((a, b) => b.receita - a.receita);
+  }, [itens, setores]);
 
   return (
     <div data-dre className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
 
       {/*
+       * A faixa de controles (Task 4, Fase B): por ora só o filtro de setor
+       * -- `ControlesDaDre` nasce aqui e a Task 6 completa com o alternador
+       * de visão/"vs. mês"/CSV que o canvas já desenha na mesma faixa.
+       */}
+      <div className="flex flex-none items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <Eyebrow codigo="2.3" texto="dre gerencial · apuração" />
+        </div>
+        <ControlesDaDre setores={setores ?? []} setorId={setorId} aoMudarSetor={setSetorId} />
+      </div>
+
+      {/*
        * O TOPO NOVO da DRE (Task 2, Fase B): quatro medidores + a série de
-       * seis meses, SEMPRE da empresa inteira -- ver o docblock de
-       * `MedidoresDaDre`. Gateado no mesmo `dadosResolvidos` da cascata logo
-       * abaixo (mesma disciplina: nunca desenhar R$ 0,00 como se fosse
-       * resolvido durante `isPending`/`isError`).
+       * seis meses + o anel de receita por setor (Task 4), SEMPRE da empresa
+       * inteira -- ver o docblock de `MedidoresDaDre`/`AnelPorSetor`.
+       * Gateado no mesmo `dadosResolvidos` da cascata logo abaixo (mesma
+       * disciplina: nunca desenhar R$ 0,00 como se fosse resolvido durante
+       * `isPending`/`isError`).
        */}
       {dadosResolvidos && (
         <div className="flex flex-col gap-4">
@@ -249,23 +311,29 @@ export function DrePage() {
             rotuloAnterior={rotuloAnteriorCurto}
             quantidadeDeSetores={quantidadeDeSetores}
           />
-          <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
-            <Eyebrow codigo="2.3" texto="resultado — seis meses" />
-            <SerieDeResultado serie={serie} />
-          </GlassCard>
+          <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
+            <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
+              <Eyebrow codigo="2.3" texto="resultado — seis meses" />
+              <SerieDeResultado serie={serie} />
+            </GlassCard>
+            <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-anel">
+              <Eyebrow codigo="2.3" texto="receita por setor" />
+              <AnelPorSetor fatias={fatiasPorSetor} receitaTotal={totais.receita} />
+            </GlassCard>
+          </div>
         </div>
       )}
 
       {/*
        * O Demonstrativo (Task 3, Fase B): as três linhas contábeis, com a
-       * linha-mãe expansível para as categorias. `nomeDoSetorEmFoco` fica
-       * `null` (empresa inteira) até a Task 4 ligar o filtro de setor.
+       * linha-mãe expansível para as categorias. `nomeDoSetorEmFoco` (Task 4)
+       * troca a tabela para o setor filtrado -- nunca o topo acima.
        */}
       {dadosResolvidos && (
         <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
           <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-demonstrativo">
             <Eyebrow codigo="2.3" texto="demonstrativo" />
-            <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={null} />
+            <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={nomeDoSetorEmFoco} />
           </GlassCard>
         </div>
       )}

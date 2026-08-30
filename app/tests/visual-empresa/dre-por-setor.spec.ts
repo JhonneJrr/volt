@@ -1,0 +1,97 @@
+/**
+ * Fase B, Task 4 — o recorte por setor da DRE (microprocesso `2.3`): o filtro
+ * (`ControlesDaDre`) e o anel de receita por setor (`AnelPorSetor`).
+ *
+ * Task 5 acrescenta 3 testes a este MESMO arquivo (as barras de despesa) —
+ * mesmo mock, reaproveitado.
+ *
+ * ⚠️ Mesmo molde de mock de `dre-medidores.spec.ts`/`dre-demonstrativo.spec.ts`:
+ * `interceptarRest` devolve o MESMO array pra qualquer query, então "mês
+ * ativo" e "mês anterior" recebem os mesmos lançamentos por igual.
+ *
+ * Receita: 78.400 (Comercial) + 60.000 (Operações) + 30.000 (Financeiro) +
+ * 9.620 (sem setor) = 178.020 — o mesmo total que `dre-medidores.spec.ts` já
+ * trava, então o medidor de receita continua batendo aqui.
+ *
+ * Despesa: 7 categorias (Folha é a maior, de longe) espalhadas pelos setores —
+ * o suficiente pra Task 5 provar "a partir da 6ª categoria vira Outras N".
+ */
+import { expect, test } from 'playwright/test';
+import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+
+const EMPRESA_ID = 'empresa-dre-por-setor';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa DRE', pessoal: false }]);
+  await interceptarRest(page, 'setores', [
+    { id: 's-comercial', nome: 'Comercial', cor: '#4C6FE0', icone: 'briefcase' },
+    { id: 's-operacoes', nome: 'Operações', cor: '#12A594', icone: 'settings' },
+    { id: 's-financeiro', nome: 'Financeiro', cor: '#E8663C', icone: 'coins' },
+  ]);
+  await interceptarRest(page, 'categorias', [
+    { id: 'cat-vendas', nome: 'Vendas', tipo: 'receita', cor: '#4C6FE0', icone: 'coins', arquivada: false, setor_id: null },
+    { id: 'cat-servicos', nome: 'Serviços', tipo: 'receita', cor: '#12A594', icone: 'briefcase', arquivada: false, setor_id: null },
+    { id: 'cat-consultoria-receita', nome: 'Consultoria', tipo: 'receita', cor: '#E8663C', icone: 'coins', arquivada: false, setor_id: null },
+    { id: 'cat-outras-receitas', nome: 'Outras receitas', tipo: 'receita', cor: '#9d99b4', icone: 'coins', arquivada: false, setor_id: null },
+    { id: 'cat-folha', nome: 'Folha', tipo: 'despesa', cor: '#8b7fff', icone: 'users', arquivada: false, setor_id: null },
+    { id: 'cat-comissoes', nome: 'Comissões', tipo: 'despesa', cor: '#8b7fff', icone: 'percent', arquivada: false, setor_id: null },
+    { id: 'cat-software', nome: 'Software', tipo: 'despesa', cor: '#8b7fff', icone: 'laptop', arquivada: false, setor_id: null },
+    { id: 'cat-marketing', nome: 'Marketing', tipo: 'despesa', cor: '#8b7fff', icone: 'megaphone', arquivada: false, setor_id: null },
+    { id: 'cat-viagens', nome: 'Viagens', tipo: 'despesa', cor: '#8b7fff', icone: 'plane', arquivada: false, setor_id: null },
+    { id: 'cat-treinamento', nome: 'Treinamento', tipo: 'despesa', cor: '#8b7fff', icone: 'graduation-cap', arquivada: false, setor_id: null },
+    { id: 'cat-consultoria-despesa', nome: 'Consultoria', tipo: 'despesa', cor: '#8b7fff', icone: 'coins', arquivada: false, setor_id: null },
+  ]);
+  await interceptarRest(page, 'transacoes', [
+    // Receita, uma categoria por setor + uma sem setor -- soma 178.020.
+    { id: 'r1', tipo: 'entrada', valor: 78400, categoria_id: 'cat-vendas', setor_id: 's-comercial', conta_id: 'c1', data: '2026-08-05', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'r2', tipo: 'entrada', valor: 60000, categoria_id: 'cat-servicos', setor_id: 's-operacoes', conta_id: 'c1', data: '2026-08-06', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'r3', tipo: 'entrada', valor: 30000, categoria_id: 'cat-consultoria-receita', setor_id: 's-financeiro', conta_id: 'c1', data: '2026-08-07', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'r4', tipo: 'entrada', valor: 9620, categoria_id: 'cat-outras-receitas', setor_id: null, conta_id: 'c1', data: '2026-08-08', efetivada: true, criado_em: new Date().toISOString() },
+    // Despesa, 7 categorias -- Folha é a maior, de longe.
+    { id: 'd1', tipo: 'saida', valor: 74900, categoria_id: 'cat-folha', setor_id: 's-comercial', conta_id: 'c1', data: '2026-08-10', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'd2', tipo: 'saida', valor: 17200, categoria_id: 'cat-comissoes', setor_id: 's-comercial', conta_id: 'c1', data: '2026-08-11', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'd3', tipo: 'saida', valor: 14600, categoria_id: 'cat-software', setor_id: 's-operacoes', conta_id: 'c1', data: '2026-08-12', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'd4', tipo: 'saida', valor: 11900, categoria_id: 'cat-marketing', setor_id: 's-operacoes', conta_id: 'c1', data: '2026-08-13', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'd5', tipo: 'saida', valor: 5000, categoria_id: 'cat-viagens', setor_id: 's-financeiro', conta_id: 'c1', data: '2026-08-14', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'd6', tipo: 'saida', valor: 3000, categoria_id: 'cat-treinamento', setor_id: 's-financeiro', conta_id: 'c1', data: '2026-08-15', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 'd7', tipo: 'saida', valor: 2000, categoria_id: 'cat-consultoria-despesa', setor_id: null, conta_id: 'c1', data: '2026-08-16', efetivada: true, criado_em: new Date().toISOString() },
+  ]);
+  await injetarSessaoFake(page, 'usuario-dre-por-setor');
+  await page.setViewportSize({ width: 1280, height: 900 });
+});
+
+test('o anel desenha uma fatia por setor, mais a legenda com o percentual', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  const anel = page.getByTestId('dre-anel-setores');
+  await expect(anel).toHaveAttribute('aria-label', /receita por setor/i);
+  await expect(anel.getByTestId('dre-anel-fatia')).toHaveCount(4);
+  await expect(page.getByTestId('dre-anel-legenda').getByRole('listitem')).toHaveCount(4);
+});
+
+test('o setor sem cadastro de cor aparece como "Sem setor", nunca sumido', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  await expect(page.getByTestId('dre-anel-legenda')).toContainText(/sem setor/i);
+});
+
+test('filtrar por setor troca a tabela mas NAO o topo', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  await expect(page.getByTestId('dre-medidor-receita')).toHaveText(/178\.020/);
+  await page.getByRole('button', { name: /todos os setores/i }).click();
+  await page.getByRole('option', { name: 'Comercial' }).click();
+  // A tabela passou a ser do Comercial...
+  await expect(page.getByTestId('dre-linha-receita')).toContainText(/78\.400/);
+  // ...e o medidor continua sendo a empresa inteira. E ESTA a regra.
+  await expect(page.getByTestId('dre-medidor-receita')).toHaveText(/178\.020/);
+});
+
+test('com o filtro em Todos, o anel continua na tela — nada some', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  // O filtro comeca em "Todos os setores"; o anel e da EMPRESA, entao aparece.
+  await expect(page.getByRole('button', { name: /todos os setores/i })).toBeVisible();
+  await expect(page.getByTestId('dre-anel-setores')).toBeVisible();
+});
