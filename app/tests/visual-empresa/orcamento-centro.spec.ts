@@ -331,8 +331,10 @@ test('DRE não renderiza mais o orçado x realizado (Ruling 12 revertido, Task 1
 
   await page.goto('/__preview/empresa-dre');
 
-  // Âncora positiva: a DRE em si está de pé (a tabela dela é outra coisa).
-  await expect(page.getByTestId('dre-secao-tabela')).toBeVisible();
+  // Âncora positiva: a DRE em si está de pé (a tabela por categoria antiga
+  // -- `dre-secao-tabela` -- saiu na Task 8 da Fase B; a faixa de medidores
+  // é o equivalente atual "a tela carregou de verdade").
+  await expect(page.getByTestId('dre-faixa-medidores')).toBeVisible();
 
   // O bloco do comparativo — pelo `data-testid` do `GlassCard` que o
   // envolve, e pelo heading que só ele desenha — não existe mais nesta rota.

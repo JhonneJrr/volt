@@ -224,27 +224,34 @@ test('DRE agrega por categoria e mostra os totais do período, sem misturar rece
 
   await page.goto(`${BASE}/__preview/empresa-dre`);
 
-  // Ancora positiva ANTES de qualquer asserção de contagem/valor.
+  // Ancora positiva ANTES de qualquer asserção de contagem/valor. "Vendas"/
+  // "Sem categoria" já aparecem sem precisar expandir nada: são as barras
+  // "para onde vai a despesa" (`BarrasDeCategoria`, Fase B Task 5).
   await expect(page.getByText('Vendas')).toBeVisible();
   await expect(page.getByText('Sem categoria')).toBeVisible();
 
-  await expect(page.getByTestId('dre-total-receita')).toHaveText('R$ 1.000,00');
-  await expect(page.getByTestId('dre-total-despesa')).toHaveText('R$ 350,00');
-  await expect(page.getByTestId('dre-total-saldo')).toHaveText('R$ 650,00');
+  // Fase B reformulou a DRE (Tasks 1-8): os três cartões `dre-total-*` e a
+  // cascata (`dre-secao-cascata`/`dre-margem-liquida`) saíram na Task 8; os
+  // MESMOS totais agora vêm dos quatro medidores (`MedidoresDaDre`) — 2ª
+  // parte da prova da "tubulação" que este teste sempre quis fazer.
+  await expect(page.getByTestId('dre-medidor-receita')).toHaveText('R$ 1.000,00');
+  await expect(page.getByTestId('dre-medidor-despesas')).toHaveText('R$ 350,00');
+  await expect(page.getByTestId('dre-medidor-resultado')).toHaveText('R$ 650,00');
+  await expect(page.getByTestId('dre-medidor-margem')).toHaveText('65,0%'); // 650/1000
 
-  // Cascata (Task 8): renderiza só depois de resolvido (mesma seção da
-  // margem líquida no rodapé) -- 650/1000 = 65,0%.
-  await expect(page.getByTestId('dre-secao-cascata')).toBeVisible();
-  await expect(page.getByTestId('dre-margem-liquida')).toHaveText('65,0%');
+  // O Demonstrativo prova "sem misturar receita e despesa" por categoria:
+  // expande as duas linhas-mãe e confere que "Vendas" tem receita (1.000)
+  // E despesa (300) em linhas SEPARADAS, e que "Sem categoria" (t3, sem
+  // `categoria_id`) nunca se soma à de Vendas.
+  await page.getByRole('button', { name: 'Receita' }).click();
+  await page.getByRole('button', { name: 'Despesas' }).click();
 
-  const linhaVendas = page.getByRole('row', { name: /Vendas/ });
-  await expect(linhaVendas).toContainText('R$ 1.000,00');
-  await expect(linhaVendas).toContainText('R$ 300,00');
-  await expect(linhaVendas).toContainText('R$ 700,00');
+  const filhosReceita = page.getByTestId('dre-filho-receita');
+  await expect(filhosReceita.filter({ hasText: 'Vendas' })).toContainText('R$ 1.000');
 
-  const linhaSemCategoria = page.getByRole('row', { name: /Sem categoria/ });
-  await expect(linhaSemCategoria).toContainText('R$ 0,00'); // receita da linha, não some com a de Vendas
-  await expect(linhaSemCategoria).toContainText('R$ 50,00');
+  const filhosDespesa = page.getByTestId('dre-filho-despesas');
+  await expect(filhosDespesa.filter({ hasText: 'Vendas' })).toContainText('R$ 300');
+  await expect(filhosDespesa.filter({ hasText: 'Sem categoria' })).toContainText('R$ 50');
 });
 
 // Achado da revisão da Task 5 (Important): os 3 cartões do cabeçalho
@@ -263,33 +270,22 @@ test('DRE em erro de carga: o cabeçalho não mostra R$ 0,00 fabricado (Importan
   await page.goto(`${BASE}/__preview/empresa-dre`);
 
   // Ancora positiva ANTES de qualquer asserção negativa: a tela reagiu ao
-  // erro (a mensagem da tabela apareceu), não ficou em branco/carregando.
-  // Escopado a `dre-secao-tabela` (achado da revisão da Task 9, quando
-  // `OrcadoXRealizado` ainda renderizava dentro da DRE e mostrava a MESMA
-  // frase — um locator page-wide ficava ambíguo, 2 elementos, strict mode).
-  // Desde a Task 14, `OrcadoXRealizado` mudou para a aba própria Orçamento
-  // (reverteu o Ruling 12) e a ambiguidade não existe mais nesta página — o
-  // escopo continua aqui por ser mais preciso, não por necessidade.
-  await expect(
-    page.getByTestId('dre-secao-tabela').getByText('Não consegui carregar agora. Recarregue a página.'),
-  ).toBeVisible();
+  // erro, não ficou em branco/carregando. Fase B Task 8 trocou o `<p
+  // role="alert">` da tabela por `EstadoErroDaDre` (`role="alert"` também,
+  // texto próprio) — mesma disciplina, endereço novo.
+  const alerta = page.getByRole('alert');
+  await expect(alerta).toContainText(/não consegui carregar/i);
 
-  // Os 3 valores resolvidos (`data-testid`) não devem existir no DOM: o
-  // `data-testid` só é escrito no ramo "resolvido" de `CartaoTotal`.
-  await expect(page.getByTestId('dre-total-receita')).toHaveCount(0);
-  await expect(page.getByTestId('dre-total-despesa')).toHaveCount(0);
-  await expect(page.getByTestId('dre-total-saldo')).toHaveCount(0);
+  // Os quatro medidores (`data-testid`) não devem existir no DOM: Task 8
+  // troca a seção INTEIRA (medidores + série + anel + demonstrativo/matriz +
+  // barras) por `EstadoErroDaDre` durante `isError` -- nenhuma delas monta.
+  await expect(page.getByTestId('dre-medidor-receita')).toHaveCount(0);
+  await expect(page.getByTestId('dre-medidor-despesas')).toHaveCount(0);
+  await expect(page.getByTestId('dre-medidor-resultado')).toHaveCount(0);
 
-  // Cascata (Task 8): mesmo gate -- não deve renderizar durante erro, senão
-  // repete o mesmo bug de novo escopo (Task 7: dado fabricado enquanto a
-  // query de origem não resolveu de verdade).
-  await expect(page.getByTestId('dre-secao-cascata')).toHaveCount(0);
-  await expect(page.getByTestId('dre-margem-liquida')).toHaveCount(0);
-
-  // E nenhum cartão do cabeçalho mostra "R$" (nem "R$ 0,00" fabricado, nem
-  // qualquer outro valor) — só a mensagem de erro.
+  // E nada na tela mostra "R$" (nem "R$ 0,00" fabricado, nem qualquer outro
+  // valor) — só a mensagem de erro.
   await expect(page.getByText(/R\$/)).toHaveCount(0);
-  await expect(page.getByText('Não consegui carregar').first()).toBeVisible();
 });
 
 // Painel (12.5 fluxo de caixa, Task 7 — virou o dashboard). QUATRO queries de
