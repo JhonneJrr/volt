@@ -269,6 +269,55 @@ export function projecaoFimDoMes(
   };
 }
 
+/** Uma coluna da Matriz por setor — o balde `null` é "Sem setor". */
+export interface ResultadoDeSetor {
+  setorId: UUID | null;
+  receita: number;
+  despesa: number;
+  saldo: number;
+}
+
+/**
+ * Receita, despesa e saldo de CADA setor — a matéria-prima da Matriz por setor
+ * e do anel de receita da DRE (Fase B, microprocesso `2.3`).
+ *
+ * Irmã de {@link gastoPorSetor}, que soma só saídas: esta guarda receita e
+ * despesa separadas, porque a Matriz mostra as três linhas. O balde `null` é
+ * "Sem setor" — uma escolha real do usuário, nunca descartada.
+ *
+ * Função pura: o RLS já recortou quais transações chegaram aqui.
+ */
+export function resultadoPorSetor(itens: ReadonlyArray<Pick<Transacao, 'valor' | 'tipo' | 'setor_id'>>): ResultadoDeSetor[] {
+  const mapa = new Map<UUID | null, { receita: number; despesa: number }>();
+  for (const t of itens) {
+    const atual = mapa.get(t.setor_id) ?? { receita: 0, despesa: 0 };
+    if (t.tipo === 'entrada') atual.receita += emCentavos(t.valor);
+    else atual.despesa += emCentavos(t.valor);
+    mapa.set(t.setor_id, atual);
+  }
+  return [...mapa.entries()].map(([setorId, v]) => ({
+    setorId,
+    receita: v.receita / 100,
+    despesa: v.despesa / 100,
+    saldo: (v.receita - v.despesa) / 100,
+  }));
+}
+
+/**
+ * Variação de `atual` contra `anterior`, como fração (0,184 = +18,4%).
+ *
+ * Duas decisões que a tela depende:
+ * 1. **Anterior zero devolve `null`**, não `Infinity` — não existe "cresceu
+ *    infinito por cento"; a UI pinta "—".
+ * 2. **Divide pelo MÓDULO do anterior.** Sem isso, um prejuízo que piora de
+ *    −2.252 para −3.340 apareceria como +48,3% (melhora), porque dois
+ *    negativos se cancelam. Com o módulo, dá −48,3%: piorou.
+ */
+export function variacao(atual: number, anterior: number): number | null {
+  if (anterior === 0) return null;
+  return (emCentavos(atual) - emCentavos(anterior)) / Math.abs(emCentavos(anterior));
+}
+
 /** Receita, despesa e saldo totais do conjunto de transações — o cabeçalho da DRE. */
 export function resultado(itens: Transacao[]): { receita: number; despesa: number; saldo: number } {
   let receita = 0;

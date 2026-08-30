@@ -201,6 +201,17 @@ export function periodoDoMes(ano: number, mes: number): { dataInicio: string; da
 }
 
 /**
+ * O mês anterior a `ano`/`mes` (1-12), virando o ano corretamente em janeiro.
+ * A DRE usa para montar a segunda consulta, a do período de comparação.
+ * Conta em meses absolutos pelo mesmo motivo de `derivarValorMesAtivo`: evita
+ * todo o acidente de borda de uma subtração ingênua de ano.
+ */
+export function periodoAnterior(ano: number, mes: number): { ano: number; mes: number } {
+  const absoluto = ano * 12 + (mes - 1) - 1;
+  return { ano: Math.floor(absoluto / 12), mes: (absoluto % 12) + 1 };
+}
+
+/**
  * Primeiro e último dia do mês corrente, mais o rótulo pt-BR do mês
  * ("Agosto de 2026"). Extraído de `DrePage.tsx` e `PainelPage.tsx` (Volt
  * Empresa): as duas telas calculavam o mesmo período ("o mês que a empresa
