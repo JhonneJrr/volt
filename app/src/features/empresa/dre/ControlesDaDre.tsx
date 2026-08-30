@@ -28,10 +28,12 @@ interface OpcaoDeSetor {
  * O filtro é botão + listbox no padrão ARIA APG (`aria-activedescendant`,
  * roving via `<ul tabIndex={-1}>`) — a MESMA técnica de `IconeSelect`
  * (`components/ui/IconeSelect.tsx`), mas não é reaproveitado: `IconeSelect`
- * amarra o nome acessível do botão a um rótulo ESTÁTICO (`aria-label`), nunca
- * ao valor selecionado. Aqui o botão PRECISA anunciar "Todos os
- * setores"/"Comercial" no próprio nome acessível — é o que
- * `getByRole('button', { name: /todos os setores/i })` do teste cobra.
+ * SEMPRE desenha um `<span>` de rótulo persistente e visível acima do
+ * controle (ex.: "Setor"), e o canvas pede um chip compacto, sem esse
+ * rótulo — só a bolinha de cor + o valor + o chevron, na faixa de controles.
+ * (`IconeSelect` já é dinâmico no nome acessível quando usado sem
+ * `aria-label` — via `aria-labelledby`, que inclui o próprio texto do botão;
+ * a razão de não reaproveitar é o rótulo fixo obrigatório, não isso.)
  *
  * A escolha NÃO é lembrada em `localStorage` — só a visão é (Task 6); o setor
  * em foco é uma pergunta do momento, nunca um estado que sobrevive à troca de
@@ -130,7 +132,13 @@ export function ControlesDaDre({ setores, setorId, aoMudarSetor }: ControlesDaDr
         onClick={() => setAberto((v) => !v)}
         onKeyDown={onKeyDownBotao}
         className={cn(
-          'flex h-[34px] items-center gap-2 rounded-control border border-border-glass bg-surface px-3',
+          // `min-h-11` = o piso de 44px do dedo, que a altura visual de 34px
+          // (o chip do canvas) não alcança sozinha -- mesmo conserto de
+          // `CategoriasDoSetor.tsx` (`renderGatilho`): `min-height` e
+          // `height` são propriedades DIFERENTES, a maior vence na caixa, e
+          // `cn()` deste projeto não faz merge (é `join(' ')` puro), então
+          // as duas classes convivem sem conflito.
+          'flex h-[34px] min-h-11 items-center gap-2 rounded-control border border-border-glass bg-surface px-3',
           'text-xs font-semibold text-text-primary outline-none',
           'transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
           'focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40',

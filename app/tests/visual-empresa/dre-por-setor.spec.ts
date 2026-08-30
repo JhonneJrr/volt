@@ -126,3 +126,51 @@ test('sem setor filtrado o cartao soma a empresa inteira, e diz isso', async ({ 
   await expect(page.getByTestId('dre-barras-categoria')).toBeVisible();
   await expect(page.getByTestId('dre-barras-categoria')).toContainText(/empresa inteira/i);
 });
+
+/**
+ * Fix round (achado Importante 1 da revisão do Lote A) — `maiorValor` em
+ * `BarrasDeCategoria` é o valor da MAIOR CATEGORIA INDIVIDUAL, não o maior
+ * valor exibido: "Outras N categorias" soma uma cauda inteira e pode superar
+ * a líder sozinha. Sobrescreve `transacoes` SÓ nesta prova (o `page.route`
+ * mais recente vence sobre o do `beforeEach`): 7 categorias de despesa, a
+ * líder (Folha) com 10.000 e a cauda (Treinamento + Consultoria, os dois
+ * agrupados em "Outras") somando 11.000 — mais que a líder.
+ */
+test('a barra "Outras" nao estoura 100% mesmo quando a cauda supera a lider', async ({ page }) => {
+  await page.route('**/rest/v1/transacoes*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 'r1', tipo: 'entrada', valor: 100000, categoria_id: 'cat-vendas', setor_id: null, conta_id: 'c1', data: '2026-08-05', efetivada: true, criado_em: new Date().toISOString() },
+        { id: 'd1', tipo: 'saida', valor: 10000, categoria_id: 'cat-folha', setor_id: null, conta_id: 'c1', data: '2026-08-10', efetivada: true, criado_em: new Date().toISOString() },
+        { id: 'd2', tipo: 'saida', valor: 9000, categoria_id: 'cat-comissoes', setor_id: null, conta_id: 'c1', data: '2026-08-11', efetivada: true, criado_em: new Date().toISOString() },
+        { id: 'd3', tipo: 'saida', valor: 8000, categoria_id: 'cat-software', setor_id: null, conta_id: 'c1', data: '2026-08-12', efetivada: true, criado_em: new Date().toISOString() },
+        { id: 'd4', tipo: 'saida', valor: 7000, categoria_id: 'cat-marketing', setor_id: null, conta_id: 'c1', data: '2026-08-13', efetivada: true, criado_em: new Date().toISOString() },
+        { id: 'd5', tipo: 'saida', valor: 6500, categoria_id: 'cat-viagens', setor_id: null, conta_id: 'c1', data: '2026-08-14', efetivada: true, criado_em: new Date().toISOString() },
+        { id: 'd6', tipo: 'saida', valor: 5500, categoria_id: 'cat-treinamento', setor_id: null, conta_id: 'c1', data: '2026-08-15', efetivada: true, criado_em: new Date().toISOString() },
+        { id: 'd7', tipo: 'saida', valor: 5500, categoria_id: 'cat-consultoria-despesa', setor_id: null, conta_id: 'c1', data: '2026-08-16', efetivada: true, criado_em: new Date().toISOString() },
+      ]),
+    }),
+  );
+  await page.goto('/empresa/dre');
+  const barras = page.getByTestId('dre-barras-categoria');
+  const linhaOutras = barras.locator('li', { hasText: /outras \d+ categorias/i });
+  // Âncora positiva: a linha "Outras" existe e está lá com o rótulo certo,
+  // ANTES de medir a largura do preenchimento dela.
+  await expect(linhaOutras).toBeVisible();
+  await expect(linhaOutras).toContainText(/outras 2 categorias/i);
+
+  const larguras = await barras.getByTestId('dre-barra-preenchimento').evaluateAll((els) =>
+    els.map((el) => parseFloat((el as HTMLElement).style.width)),
+  );
+  for (const largura of larguras) {
+    expect(largura).toBeLessThanOrEqual(100);
+  }
+  // A cauda (11.000) supera a líder (10.000): sem o clamp, "Outras" desenharia
+  // 110% de largura. Com o conserto, ela bate o teto exato de 100%.
+  const larguraOutras = await linhaOutras.getByTestId('dre-barra-preenchimento').evaluate(
+    (el) => parseFloat((el as HTMLElement).style.width),
+  );
+  expect(larguraOutras).toBe(100);
+});

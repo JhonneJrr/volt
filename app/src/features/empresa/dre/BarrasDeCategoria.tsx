@@ -77,7 +77,14 @@ export function BarrasDeCategoria({ itens, total, nomeDoSetor, corDaBarra }: Bar
 
       <ul className="flex flex-col gap-3">
         {linhas.map((linha) => {
-          const larguraPct = maiorValor > 0 ? (linha.valor / maiorValor) * 100 : 0;
+          // `maiorValor` é o valor da MAIOR CATEGORIA INDIVIDUAL (linhas[0]),
+          // não necessariamente o maior valor exibido: "Outras N categorias"
+          // soma uma CAUDA inteira e pode superar a líder sozinha (achado
+          // Importante 1 da revisão do Lote A). `Math.min(100, …)` é o
+          // conserto; `overflow-hidden` na trilha (abaixo) é defesa em
+          // profundidade -- mesmo par usado em `AnalisesEmpresaPage.tsx:179`
+          // pra essa mesma classe de barra de proporção.
+          const larguraPct = maiorValor > 0 ? Math.min(100, (linha.valor / maiorValor) * 100) : 0;
           return (
             <li key={linha.chave} className="flex flex-col gap-1.5">
               <div className="flex items-baseline gap-2">
@@ -92,8 +99,9 @@ export function BarrasDeCategoria({ itens, total, nomeDoSetor, corDaBarra }: Bar
                   {formatPercent(linha.pct)}
                 </span>
               </div>
-              <span aria-hidden className="block h-1.5 rounded-full bg-surface-sunken">
+              <span aria-hidden className="block h-1.5 overflow-hidden rounded-full bg-surface-sunken">
                 <span
+                  data-testid="dre-barra-preenchimento"
                   className="block h-1.5 rounded-full"
                   style={{ width: `${larguraPct}%`, background: linha.cor }}
                 />

@@ -155,7 +155,12 @@ export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco }: Dem
                       aria-expanded={aberta}
                       aria-controls={idFilhos}
                       onClick={() => setAbertos((atual) => ({ ...atual, [linha.chave]: !atual[linha.chave] }))}
-                      className="flex items-center gap-2 rounded-glass-sm font-semibold text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                      // `min-h-11` = o piso de 44px do dedo (conserto Importante 2
+                      // da revisão do Lote A) -- mesmo padrão de
+                      // `CategoriasDoSetor.tsx`/`ControlesDaDre.tsx`: o texto sozinho
+                      // não bate 44px, `min-height` força o piso sem mexer na
+                      // densidade visual da tabela (a célula cresce pra caber).
+                      className="flex min-h-11 items-center gap-2 rounded-glass-sm font-semibold text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                     >
                       <ChevronRight
                         aria-hidden
