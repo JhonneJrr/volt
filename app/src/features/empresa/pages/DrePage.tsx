@@ -6,9 +6,79 @@ import { formatBRL, formatPercent, periodoAnterior, periodoDoMes } from '../../.
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { agregarPorCategoria, nomeDaCategoria, resultado, resultadoPorSetor, serieMensal } from '../../../lib/agregacao';
+import type { Categoria, Transacao } from '../../../types';
 import { CascataDre } from '../components/graficos/CascataDre';
+import { Demonstrativo, type LinhaDoDemonstrativo } from '../dre/Demonstrativo';
 import { MedidoresDaDre } from '../dre/MedidoresDaDre';
 import { SerieDeResultado } from '../dre/SerieDeResultado';
+
+/**
+ * As três linhas contábeis do Demonstrativo (Task 3, Fase B) a partir das
+ * mesmas funções puras que o resto da DRE já usa (`resultado`/
+ * `agregarPorCategoria`/`nomeDaCategoria`) — nenhuma soma nova aqui, só
+ * remontagem no formato `LinhaDoDemonstrativo` que o componente pede. A
+ * variação (`variacao()`) é calculada DENTRO de `Demonstrativo.tsx`, não
+ * aqui: esta função só entrega valor atual + valor anterior.
+ *
+ * `itens`/`itensAnteriores` já chegam recortados pelo setor em foco (Task 4)
+ * — é por isso que "% da receita" aqui embaixo é sempre sobre a receita do
+ * RECORTE, nunca a da empresa: `totais.receita` já É a do recorte.
+ */
+function construirLinhasDoDemonstrativo(
+  itens: Transacao[],
+  itensAnteriores: Transacao[],
+  categorias: Categoria[] | undefined,
+  categoriasPending: boolean,
+): LinhaDoDemonstrativo[] {
+  const totais = resultado(itens);
+  const totaisAnteriores = resultado(itensAnteriores);
+  const porCategoria = agregarPorCategoria(itens);
+  const porCategoriaAnterior = agregarPorCategoria(itensAnteriores);
+
+  function pctDaReceita(valor: number): number | null {
+    return totais.receita > 0 ? valor / totais.receita : null;
+  }
+
+  function filhosDe(campo: 'receita' | 'despesa'): LinhaDoDemonstrativo['filhos'] {
+    return porCategoria
+      .filter((l) => l[campo] > 0)
+      .map((l) => ({
+        id: l.categoriaId,
+        rotulo: nomeDaCategoria(l.categoriaId, categorias, categoriasPending),
+        valor: l[campo],
+        pctReceita: pctDaReceita(l[campo]),
+        valorAnterior: porCategoriaAnterior.find((a) => a.categoriaId === l.categoriaId)?.[campo] ?? 0,
+      }))
+      .sort((a, b) => b.valor - a.valor);
+  }
+
+  return [
+    {
+      chave: 'receita',
+      rotulo: 'Receita',
+      valor: totais.receita,
+      pctReceita: pctDaReceita(totais.receita),
+      valorAnterior: totaisAnteriores.receita,
+      filhos: filhosDe('receita'),
+    },
+    {
+      chave: 'despesas',
+      rotulo: 'Despesas',
+      valor: totais.despesa,
+      pctReceita: pctDaReceita(totais.despesa),
+      valorAnterior: totaisAnteriores.despesa,
+      filhos: filhosDe('despesa'),
+    },
+    {
+      chave: 'resultado',
+      rotulo: 'Resultado',
+      valor: totais.saldo,
+      pctReceita: pctDaReceita(totais.saldo),
+      valorAnterior: totaisAnteriores.saldo,
+      filhos: [],
+    },
+  ];
+}
 
 function ValorComSinal({ valor }: { valor: number }) {
   return <span className={cn('num', valor >= 0 ? 'text-positive' : 'text-negative')}>{formatBRL(valor)}</span>;
@@ -143,6 +213,19 @@ export function DrePage() {
   const dadosResolvidos = !isPending && !isError;
   const margem = totais.receita > 0 ? formatPercent(totais.saldo / totais.receita) : '—';
 
+  // `periodoAnt.rotulo` é "Julho de 2026" (formato de `periodoDoMes`); os
+  // medidores e o Demonstrativo querem só o nome do mês, minúsculo: "julho".
+  const rotuloAnteriorCurto = periodoAnt.rotulo.split(' de ')[0]?.toLowerCase() ?? periodoAnt.rotulo;
+
+  // Task 3, Fase B: as três linhas do Demonstrativo. `nomeDoSetorEmFoco` é
+  // sempre `null` até a Task 4 ligar o filtro de setor -- por ora o recorte é
+  // sempre a empresa inteira, então `itens`/`itensAnteriores` (não filtrados)
+  // já são o recorte certo.
+  const linhasDemonstrativo = useMemo(
+    () => construirLinhasDoDemonstrativo(itens ?? [], itensAnteriores ?? [], categorias, categoriasPending),
+    [itens, itensAnteriores, categorias, categoriasPending],
+  );
+
   return (
     <div data-dre className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
@@ -163,14 +246,26 @@ export function DrePage() {
             receitaAnterior={totaisAnteriores.receita}
             despesaAnterior={totaisAnteriores.despesa}
             saldoAnterior={totaisAnteriores.saldo}
-            // `periodoAnt.rotulo` é "Julho de 2026" (formato de `periodoDoMes`);
-            // o medidor quer só o nome do mês, minúsculo: "julho".
-            rotuloAnterior={periodoAnt.rotulo.split(' de ')[0]?.toLowerCase() ?? periodoAnt.rotulo}
+            rotuloAnterior={rotuloAnteriorCurto}
             quantidadeDeSetores={quantidadeDeSetores}
           />
           <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
             <Eyebrow codigo="2.3" texto="resultado — seis meses" />
             <SerieDeResultado serie={serie} />
+          </GlassCard>
+        </div>
+      )}
+
+      {/*
+       * O Demonstrativo (Task 3, Fase B): as três linhas contábeis, com a
+       * linha-mãe expansível para as categorias. `nomeDoSetorEmFoco` fica
+       * `null` (empresa inteira) até a Task 4 ligar o filtro de setor.
+       */}
+      {dadosResolvidos && (
+        <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
+          <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-demonstrativo">
+            <Eyebrow codigo="2.3" texto="demonstrativo" />
+            <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={null} />
           </GlassCard>
         </div>
       )}
