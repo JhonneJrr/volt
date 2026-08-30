@@ -176,6 +176,11 @@ export function DrePage() {
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending } = useCategorias();
 
+  // Task 7, Fase B: `AAAA-MM` do mês ativo -- o nome do arquivo CSV
+  // (`dre-2026-08.csv`). Mesmo `padStart` de `periodoDoMes`, para o zero à
+  // esquerda em meses de um dígito (agosto = "08", não "8").
+  const mesReferencia = `${ano}-${String(mes).padStart(2, '0')}`;
+
   // Task 4, Fase B: o filtro de setor. `setorId` é `null` = "Todos os
   // setores" -- uma pergunta do momento, nunca lembrada em `localStorage`
   // (só a VISÃO é, na Task 6). Governa a tabela (Demonstrativo) e o cartão
@@ -364,6 +369,9 @@ export function DrePage() {
           aoMudarSetor={setSetorId}
           visao={visao}
           aoMudarVisao={aoMudarVisao}
+          linhasParaCsv={linhasDemonstrativo}
+          rotuloPeriodo={periodo.rotulo}
+          mesReferencia={mesReferencia}
         />
       </div>
 

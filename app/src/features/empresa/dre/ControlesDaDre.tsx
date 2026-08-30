@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Download } from 'lucide-react';
 import { cn } from '../../../components/ui/utils';
+import { baixarArquivo } from '../../consultor/exportar';
 import { corDoSetor } from '../hierarquia/corDoSetor';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { UUID } from '../../../types';
+import { csvDoDemonstrativo } from './csvDaDre';
+import type { LinhaDoDemonstrativo } from './Demonstrativo';
 import type { VisaoDaDre } from './visaoDaDre';
 
 export interface ControlesDaDreProps {
@@ -15,6 +18,16 @@ export interface ControlesDaDreProps {
   /** Task 6, Fase B — o alternador Demonstrativo/Matriz. */
   visao: VisaoDaDre;
   aoMudarVisao: (visao: VisaoDaDre) => void;
+  /**
+   * Task 7, Fase B — o que o botão "Exportar CSV" baixa: as MESMAS linhas do
+   * Demonstrativo (já recortadas pelo setor/período ativos, Task 4) — o CSV
+   * é sempre "o que está na tela", nunca uma consulta paralela.
+   */
+  linhasParaCsv: LinhaDoDemonstrativo[];
+  /** Rótulo do período ativo, para o cabeçalho do CSV: "Agosto de 2026". */
+  rotuloPeriodo: string;
+  /** `AAAA-MM` do mês ativo, para o nome do arquivo: `dre-2026-08.csv`. */
+  mesReferencia: string;
 }
 
 const VISOES: ReadonlyArray<{ id: VisaoDaDre; rotulo: string }> = [
@@ -90,7 +103,21 @@ interface OpcaoDeSetor {
  * chave lembrada; `ControlesDaDre` só recebe o valor e o `setter` prontos de
  * `DrePage`, sem saber de `localStorage`.
  */
-export function ControlesDaDre({ setores, setorId, aoMudarSetor, visao, aoMudarVisao }: ControlesDaDreProps) {
+export function ControlesDaDre({
+  setores,
+  setorId,
+  aoMudarSetor,
+  visao,
+  aoMudarVisao,
+  linhasParaCsv,
+  rotuloPeriodo,
+  mesReferencia,
+}: ControlesDaDreProps) {
+  function aoExportarCsv() {
+    const csv = csvDoDemonstrativo(linhasParaCsv, rotuloPeriodo);
+    baixarArquivo(`dre-${mesReferencia}.csv`, csv, 'text/csv;charset=utf-8');
+  }
+
   const baseId = useId();
   const listaId = `${baseId}-lista`;
   const optId = (i: number) => `${baseId}-opt-${i}`;
@@ -252,6 +279,26 @@ export function ControlesDaDre({ setores, setorId, aoMudarSetor, visao, aoMudarV
         </ul>
       ) : null}
       </div>
+
+      {/*
+       * Task 7, Fase B — "Exportar CSV". A parte suja (Blob + `<a download>`)
+       * mora no `onClick` (`aoExportarCsv`, definido acima); a parte pura
+       * (o texto do CSV) é `csvDoDemonstrativo`, testada sozinha em `unit`.
+       * `min-h-11`: mesmo piso de 44px dos outros dois controles desta faixa.
+       */}
+      <button
+        type="button"
+        onClick={aoExportarCsv}
+        className={cn(
+          'flex h-[34px] min-h-11 items-center gap-1.5 rounded-control border border-border-glass bg-surface px-3',
+          'text-xs font-semibold text-text-primary outline-none',
+          'transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
+          'hover:bg-surface-hover focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40',
+        )}
+      >
+        <Download aria-hidden size={13} />
+        Exportar CSV
+      </button>
     </div>
   );
 }
