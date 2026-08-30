@@ -52,7 +52,15 @@ import {
 import { useDefinirCargoDoMembro } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { DialogoCargoDoDestino, type PerguntaDeCargo } from './DialogoCargoDoDestino';
-import { celulaAceita, idDaCelula, podeArrastar, resolverSoltura, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
+import {
+  celulaAceita,
+  idDaCelula,
+  podeArrastar,
+  podeReceberNoSetor,
+  resolverSoltura,
+  ROTULO_RECUSA,
+  type QuemOlha,
+} from './destinosDoArrasto';
 import type { FaixaDeGrau, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
 import type { VisaoDaHierarquia } from './visaoDaHierarquia';
 import type { UUID } from '../../../types';
@@ -277,6 +285,29 @@ export function ArrastarNaHierarquia({
     setDesfazer(null);
   }, [visao]);
 
+  /**
+   * A faixa de recusa (Important 2 da revisão final do A3b): sem isto, ela só
+   * era limpa dentro de `aoPegar` (no próximo `onDragStart`) -- quem provoca
+   * uma recusa e nunca mais arrasta (clica em outra coisa, abre um painel,
+   * navega) via o banner vermelho `fixed bottom-16` preso na tela pelo resto
+   * da sessão. A faixa "Desfazer", irmã dela na mesma posição, pelo menos tem
+   * um botão de ação -- a de recusa não tem nenhum, então o auto-limpar é o
+   * único jeito dela ser transitória.
+   *
+   * `useEffect` que observa `recusa` (não um `setTimeout` inline dentro de
+   * `setRecusa`): é o padrão que já rege `desfazer` duas linhas acima, e evita
+   * espalhar `setTimeout` cru pelos quatro lugares que chamam `setRecusa`
+   * (`moverPessoa`, `aoSoltar` no `case 'recusado'`, `aoSoltarNaLista` nos
+   * dois ramos de recusa). 5s é o mesmo tempo de leitura que toasts do resto
+   * do app já usam para uma frase curta -- longo o bastante para ler
+   * `ROTULO_RECUSA`, curto o bastante para não virar lixo visual permanente.
+   */
+  useEffect(() => {
+    if (recusa === null) return;
+    const id = setTimeout(() => setRecusa(null), 5000);
+    return () => clearTimeout(id);
+  }, [recusa]);
+
   // Índice reverso `id do droppable → { setorId, faixa }`, para o
   // `coordinateGetter` (Task 5) achar de volta o que uma célula É a partir do
   // `id` que `idDaCelula` produziu (o MESMO id que `CelulaDaGrade.tsx:43`
@@ -368,9 +399,10 @@ export function ArrastarNaHierarquia({
     if (!bruto) return;
 
     if ('tipo' in bruto) {
-      // Na Lista o eixo é só o setor -- a mesma régua simplificada de
-      // `aoSoltarNaLista` (não há faixa para `celulaAceita` consultar).
-      const aceita = quem.souDono || bruto.setorId === quem.meuSetorId;
+      // Na Lista o eixo é só o setor -- a mesma régua de `aoSoltarNaLista`,
+      // extraída para `podeReceberNoSetor` (não há faixa para `celulaAceita`
+      // consultar).
+      const aceita = podeReceberNoSetor(bruto.setorId, quem);
       setAnuncio(
         aceita
           ? `Sobre ${bruto.nomeDoSetor}. Enter para mover.`
@@ -511,9 +543,9 @@ export function ArrastarNaHierarquia({
    *
    * A autoridade É `podeArrastar` (quem pode ser pego) mais uma checagem de
    * DESTINO simplificada -- não `resolverSoltura`/`celulaAceita`, que giram em
-   * torno de uma `faixa` que a Lista não tem. `quem.souDono || setorId ===
-   * quem.meuSetorId` é a mesma régua que `podeOutorgar` aplicaria com cargo
-   * nulo (não há grau para checar, só "este setor é seu"). Reusa
+   * torno de uma `faixa` que a Lista não tem. `podeReceberNoSetor`
+   * (`destinosDoArrasto.ts`) é a mesma régua que `podeOutorgar` aplicaria com
+   * cargo nulo (não há grau para checar, só "este setor é seu"). Reusa
    * `moverPessoa` -- o único caminho de sucesso -- em vez de duplicar o
    * `try/catch`/`mensagemDoBanco`.
    */
@@ -525,7 +557,7 @@ export function ArrastarNaHierarquia({
       setDesfazer(null);
       return;
     }
-    if (!quem.souDono && alvo.setorId !== quem.meuSetorId) {
+    if (!podeReceberNoSetor(alvo.setorId, quem)) {
       setRecusa(ROTULO_RECUSA['fora-do-setor']);
       setAnuncio(`Recusado. ${ROTULO_RECUSA['fora-do-setor']}`);
       setDesfazer(null);

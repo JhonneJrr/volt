@@ -32,6 +32,17 @@ export interface QuemOlha {
 }
 
 /**
+ * A régua da Lista: aceita um setor se a pessoa é dona OU se é exatamente o
+ * próprio setor. Extraída depois da revisão final do A3b encontrar a mesma
+ * conta escrita em TRÊS lugares independentes (visual, anúncio, autoridade)
+ * -- exatamente o tipo de divergência silenciosa que este módulo existe para
+ * prevenir.
+ */
+export function podeReceberNoSetor(setorId: UUID | null, quem: QuemOlha): boolean {
+  return quem.souDono || setorId === quem.meuSetorId;
+}
+
+/**
  * ⚠️ `cargo-acima` é sobre o CARGO, nunca sobre o grau. `podeOutorgar` compara
  * escopo (`proprios < setor < tudo`) e permissões (as do alvo ⊆ as minhas); o
  * `nivel` NÃO entra nessa conta. Um cargo de grau 3 pode estar ao alcance de

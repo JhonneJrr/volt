@@ -57,7 +57,7 @@ import { CriacaoInline } from '../components/CriacaoInline';
 import type { CriacaoNaHierarquia } from './autoridadeDeCriacao';
 import type { EstadoDeArrasto } from './CelulaDaGrade';
 import { corDoSetor } from './corDoSetor';
-import { podeArrastar, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
+import { podeArrastar, podeReceberNoSetor, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
 import { GatilhoDeGrauNovo, menorGrauAoAlcance } from './GatilhoDeGrauNovo';
 import { ROLAGEM_DE_REGIAO } from './rolagemDeRegiao';
 import type { ColunaDeSetor, FaixaDeGrau, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
@@ -365,11 +365,11 @@ function CartaoDeSetorQueRecebe({
   });
   // Na Lista o eixo é só o setor: a régua é `podeOutorgar` com cargo nulo,
   // exatamente o que `celulaAceita` já faz para a faixa "sem cargo" -- aqui
-  // simplificada porque não há faixa nenhuma para consultar (não é
-  // `celulaAceita` reusada, é a MESMA régua que `aoSoltarNaLista` aplica no
-  // destino, em `ArrastarNaHierarquia.tsx` -- um lugar decide, o outro
-  // desenha).
-  const aceita = quem !== undefined && (quem.souDono || setorId === quem.meuSetorId);
+  // simplificada porque não há faixa nenhuma para consultar. `podeReceberNoSetor`
+  // (`destinosDoArrasto.ts`) é a MESMA régua que `aoSoltarNaLista` e
+  // `aoPassarSobre` aplicam no destino, em `ArrastarNaHierarquia.tsx` -- um
+  // lugar decide, os outros desenham.
+  const aceita = quem !== undefined && podeReceberNoSetor(setorId, quem);
   const estado: EstadoDeArrasto = !arrastando
     ? 'parado'
     : !aceita

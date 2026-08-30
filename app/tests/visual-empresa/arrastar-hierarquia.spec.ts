@@ -528,6 +528,45 @@ test('uma recusa fecha o banner de Desfazer que ja estava aberto', async ({ page
 });
 
 /**
+ * Important 2 da revisão final do A3b: até este conserto, `data-recusa-arrasto`
+ * só era limpo dentro de `aoPegar` (no próximo `onDragStart`) -- quem provoca
+ * uma recusa e depois nunca mais arrasta (clica em outra coisa, abre um
+ * painel, navega) ficava com o banner vermelho `fixed bottom-16` preso na
+ * tela pelo resto da sessão. Reusa a mesma fixture Gerente+Diego dos testes
+ * de recusa acima ("fora do alcance") para produzir uma recusa real, sem
+ * nenhum arrasto novo depois dela.
+ *
+ * Tempo REAL, não `page.clock`: o gesto de arrastar em si não usa timer
+ * nenhum (`PointerSensor` ativa por DISTÂNCIA, não por tempo -- ver
+ * `andarPelasCelulas`/sensores acima no componente), mas instalar um clock
+ * falso ANTES do arrasto arriscaria capturar timers internos do dnd-kit que
+ * este arquivo já documentou como frágeis (closures do `KeyboardSensor`,
+ * `dropAnimation`); o auto-limpar em si é só 5s -- curto o bastante para não
+ * pesar a suíte com tempo real.
+ */
+test('a faixa de recusa se auto-limpa sozinha, sem precisar de outro arrasto', async ({ page }) => {
+  await abrirHierarquiaComoGerente(page);
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', (rota) => rota.fulfill({ status: 204, body: '' }));
+
+  // "Sem setor" -- fora do alcance da Gerente (mesmo motivo dos testes de
+  // recusa acima).
+  await arrastar(page, page.locator(`[data-alca="${DIEGO_ID}"]`), page.locator(celula(null, 5)));
+
+  const banner = page.locator('[data-recusa-arrasto]');
+  // âncora positiva 1: o banner aparece IMEDIATAMENTE após a recusa.
+  await expect(banner).toBeVisible();
+
+  // âncora positiva 2: 3s depois ele AINDA está lá -- não some rápido demais
+  // para a pessoa nem ler.
+  await page.waitForTimeout(3000);
+  await expect(banner).toBeVisible();
+
+  // Sem nenhum arrasto novo, o banner some sozinho (5s do disparo -- já
+  // passaram 3s reais acima, o resto do prazo cobre a folga do teste).
+  await expect(banner).toHaveCount(0, { timeout: 4000 });
+});
+
+/**
  * O terceiro caso do brief ("a faixa some... ao trocar de visão") não veio
  * com código pronto no Step 1 -- só a exigência no Step 3 e no checklist de
  * auto-revisão. `ArrastarNaHierarquia` é UM SÓ `DndContext` para Grade e
