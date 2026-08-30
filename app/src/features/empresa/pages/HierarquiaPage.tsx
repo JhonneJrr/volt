@@ -510,6 +510,12 @@ export function HierarquiaPage() {
               // Nunca ligada no ramo do primeiro uso (`faixaMaisLista`), que
               // usa o MESMO componente sem esta prop.
               alturaFixa
+              // O gesto de arrastar entre cartões de setor (Tarefa 6 do plano
+              // A3b) — o MESMO `quemOlha` que a Grade já recebe. Nunca ligado
+              // no ramo do primeiro uso (`faixaMaisLista`): sem cargo nenhum
+              // formado ali, a Tarefa 6 optou por não estender o gesto para
+              // esse recorte (ver o relatório da tarefa).
+              quem={quemOlha}
             />
           )}
         </div>

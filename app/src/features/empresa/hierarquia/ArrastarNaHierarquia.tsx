@@ -52,7 +52,7 @@ import {
 import { useDefinirCargoDoMembro } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { DialogoCargoDoDestino, type PerguntaDeCargo } from './DialogoCargoDoDestino';
-import { celulaAceita, idDaCelula, resolverSoltura, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
+import { celulaAceita, idDaCelula, podeArrastar, resolverSoltura, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
 import type { FaixaDeGrau, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
 import type { VisaoDaHierarquia } from './visaoDaHierarquia';
 import type { UUID } from '../../../types';
@@ -61,6 +61,16 @@ import type { UUID } from '../../../types';
  *  (`CelulaDaGrade.tsx:44`) — um tipo só, para `aoSoltar` e `aoPassarSobre`
  *  (Task 5) nunca descreverem o mesmo formato duas vezes. */
 type AlvoDeCelula = { setorId: UUID | null; faixa: FaixaDeGrau; nomeDoSetor: string };
+
+/**
+ * O que `over.data.current`/`useDroppable` de um CARTÃO DE SETOR da Lista
+ * carregam (Task 6, `ListaHierarquia.tsx`) — `tipo: 'setor'` é o discriminador
+ * que separa este formato do de `AlvoDeCelula` em `aoSoltar`/`aoPassarSobre`:
+ * a Lista não tem faixa nenhuma (o grau lá é pastilha, não lugar), então seu
+ * alvo NUNCA pode ser tratado como `AlvoDeCelula` nem passar por
+ * `resolverSoltura` (que exige `faixa`).
+ */
+type AlvoDaLista = { tipo: 'setor'; setorId: UUID | null; nomeDoSetor: string };
 
 /** "grau 5" ou "sem cargo definido" -- o mesmo texto nos dois lugares que
  *  precisam nomear uma faixa em voz (`aoPassarSobre`, abaixo). */
@@ -344,12 +354,32 @@ export function ArrastarNaHierarquia({
    * `KeyboardSensor`, docblock do `ref` acima -- mas o mesmo `ref` serve aos
    * dois lugares, e ter DOIS relógios para "onde a pessoa começou" é o tipo
    * de duplicação que diverge sozinha.)
+   *
+   * ⚠️ **Task 6**: `over.data.current` agora também pode ser um `AlvoDaLista`
+   * (cartão de setor da Lista), que não tem `faixa` nenhuma -- ler
+   * `alvo.faixa.nivel` sem checar o discriminador `tipo` quebraria aqui
+   * (`TypeError`) assim que alguém pairasse sobre um cartão de setor durante
+   * um arrasto. O mesmo discriminador de `aoSoltar` protege este handler.
    */
   function aoPassarSobre(evento: DragOverEvent) {
     const overId = evento.over ? String(evento.over.id) : null;
     if (overId === null || overId === origemIdRef.current) return;
-    const alvo = evento.over?.data.current as AlvoDeCelula | undefined;
-    if (!alvo) return;
+    const bruto = evento.over?.data.current as AlvoDeCelula | AlvoDaLista | undefined;
+    if (!bruto) return;
+
+    if ('tipo' in bruto) {
+      // Na Lista o eixo é só o setor -- a mesma régua simplificada de
+      // `aoSoltarNaLista` (não há faixa para `celulaAceita` consultar).
+      const aceita = quem.souDono || bruto.setorId === quem.meuSetorId;
+      setAnuncio(
+        aceita
+          ? `Sobre ${bruto.nomeDoSetor}. Enter para mover.`
+          : `Recusado: ${ROTULO_RECUSA['fora-do-setor']}`,
+      );
+      return;
+    }
+
+    const alvo = bruto;
     const veredito = celulaAceita(alvo.setorId, alvo.faixa, quem);
     setAnuncio(
       veredito.pode
@@ -421,11 +451,27 @@ export function ArrastarNaHierarquia({
   async function aoSoltar(evento: DragEndEvent) {
     const pessoa = pega;
     setPega(null);
-    const alvo = evento.over?.data.current as AlvoDeCelula | undefined;
-    if (!pessoa || !alvo) {
+    const bruto = evento.over?.data.current as AlvoDeCelula | AlvoDaLista | undefined;
+    if (!pessoa || !bruto) {
       setAnuncio('Movimento cancelado.');
       return;
     }
+
+    // Task 6: o alvo da Lista é um formato DIFERENTE (`AlvoDaLista`, sem
+    // faixa) -- checado ANTES de `resolverSoltura`, que exige `faixa` e
+    // quebraria se recebesse o alvo da Lista. Um `in` SÓ (sem `&&
+    // bruto.tipo === 'setor'`): `AlvoDaLista.tipo` só tem o literal
+    // `'setor'`, então checar a CHAVE já discrimina por completo -- e é o que
+    // deixa o TypeScript estreitar `bruto` para `AlvoDeCelula` no ramo de
+    // baixo (`alvo = bruto`). A versão composta com `&&` compila no ramo
+    // `true`, mas NÃO estreita o `else` implícito (o `return` acima) --
+    // achado ao rodar `tsc -b` (TS2339 em toda leitura de `alvo.faixa`
+    // adiante).
+    if ('tipo' in bruto) {
+      await aoSoltarNaLista(pessoa, bruto);
+      return;
+    }
+    const alvo = bruto;
 
     const soltura = resolverSoltura(pessoa, alvo.setorId, alvo.faixa, quem);
     switch (soltura.tipo) {
@@ -457,6 +503,42 @@ export function ArrastarNaHierarquia({
         });
         return;
     }
+  }
+
+  /**
+   * Na Lista o único eixo é o setor -- sem faixa, sem pergunta de cargo. O
+   * cargo ATUAL vai junto (nulo apagaria) -- mesmo raciocínio de `moverPessoa`.
+   *
+   * A autoridade É `podeArrastar` (quem pode ser pego) mais uma checagem de
+   * DESTINO simplificada -- não `resolverSoltura`/`celulaAceita`, que giram em
+   * torno de uma `faixa` que a Lista não tem. `quem.souDono || setorId ===
+   * quem.meuSetorId` é a mesma régua que `podeOutorgar` aplicaria com cargo
+   * nulo (não há grau para checar, só "este setor é seu"). Reusa
+   * `moverPessoa` -- o único caminho de sucesso -- em vez de duplicar o
+   * `try/catch`/`mensagemDoBanco`.
+   */
+  async function aoSoltarNaLista(pessoa: PessoaNaMatriz, alvo: AlvoDaLista) {
+    const veredito = podeArrastar(pessoa, quem);
+    if (!veredito.pode) {
+      setRecusa(ROTULO_RECUSA[veredito.motivo!]);
+      setAnuncio(`Recusado. ${ROTULO_RECUSA[veredito.motivo!]}`);
+      setDesfazer(null);
+      return;
+    }
+    if (!quem.souDono && alvo.setorId !== quem.meuSetorId) {
+      setRecusa(ROTULO_RECUSA['fora-do-setor']);
+      setAnuncio(`Recusado. ${ROTULO_RECUSA['fora-do-setor']}`);
+      setDesfazer(null);
+      return;
+    }
+    if (alvo.setorId === pessoa.setorId) {
+      setAnuncio(`${pessoa.nome} continua onde estava.`);
+      return;
+    }
+    await moverPessoa(pessoa, alvo.setorId, pessoa.cargoId, {
+      nomeDoSetor: alvo.nomeDoSetor,
+      nomeDoCargo: pessoa.cargoNome,
+    });
   }
 
   /** O clique num cargo do `DialogoCargoDoDestino` -- fecha a pergunta (e o

@@ -139,7 +139,12 @@ test('a lista mostra o mesmo recorte que a grade -- gerente delegado nao ve cole
 
   await abrirLista(page);
 
-  await expect(page.getByRole('button', { name: /Colega Mesmo Setor/ })).toBeVisible();
+  // ⚠️ `— ` no fim do padrão: desde a Tarefa 6 (arrastar na Lista) a pastilha
+  // de pessoa também tem uma ALÇA com `aria-label="Mover <nome>"` -- sem o
+  // travessão, `/Colega Mesmo Setor/` casaria com os DOIS controles (a alça e
+  // o botão que abre o painel), violação de modo estrito. Mesmo precedente já
+  // usado em `grade-hierarquia.spec.ts` desde a Tarefa 2 do plano A3b.
+  await expect(page.getByRole('button', { name: /Colega Mesmo Setor —/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Colega Outro Setor/ })).toHaveCount(0);
   // O mesmo recorte vale para o GRUPO do setor alheio -- não só para a
   // pessoa: `AbaSetores`/a Grade também escondem o setor que não é o do
@@ -164,16 +169,20 @@ test('recorte por grupo: pessoa do Comercial nao aparece dentro do grupo Operaco
   const grupoComercial = page.locator('[data-grupo-setor="setor-comercial-lh"]');
   const grupoOperacoes = page.locator('[data-grupo-setor="setor-operacoes-lh"]');
 
-  await expect(grupoComercial.getByRole('button', { name: /Bruno/ })).toBeVisible();
+  // Ver o docblock do teste anterior sobre o travessão -- desambigua a alça
+  // (Tarefa 6) do botão que abre o painel.
+  await expect(grupoComercial.getByRole('button', { name: /Bruno —/ })).toBeVisible();
   await expect(grupoOperacoes.getByRole('button', { name: /Bruno/ })).toHaveCount(0);
 
-  await expect(grupoOperacoes.getByRole('button', { name: /Fernanda/ })).toBeVisible();
+  await expect(grupoOperacoes.getByRole('button', { name: /Fernanda —/ })).toBeVisible();
   await expect(grupoComercial.getByRole('button', { name: /Fernanda/ })).toHaveCount(0);
 });
 
 test('quem nao tem cargo nem setor aparece na lista, nao some', async ({ page }) => {
   await abrirLista(page);
-  await expect(page.locator('[data-grupo-setor="sem-setor"]').getByRole('button', { name: /Tiago/ })).toBeVisible();
+  await expect(
+    page.locator('[data-grupo-setor="sem-setor"]').getByRole('button', { name: /Tiago —/ }),
+  ).toBeVisible();
 });
 
 test('cada pessoa abre o painel de Pessoa, cada cabecalho o de Setor, cada cargo o de Cargo', async ({ page }) => {
@@ -353,7 +362,8 @@ for (const tema of ['claro', 'escuro'] as const) {
     ]);
 
     await abrirLista(page);
-    await expect(page.getByRole('button', { name: /Renata/ })).toBeVisible();
+    // Travessão: desambigua da alça (Tarefa 6) -- ver o docblock mais acima.
+    await expect(page.getByRole('button', { name: /Renata —/ })).toBeVisible();
 
     const medidos: string[] = [];
     for (const alvo of TEXTOS_DA_LISTA) {

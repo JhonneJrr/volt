@@ -44,7 +44,9 @@
  * prático de "mostrar gente a mais". `lista-hierarquia.spec.ts` prova essa
  * costura por mutação.
  */
+import { useDndContext, useDraggable, useDroppable } from '@dnd-kit/core';
 import { ChevronRight, Plus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { cn } from '../../../components/ui/utils';
 import { formatBRLSemCentavos } from '../../../lib/format';
 import { useCategorias } from '../../../lib/hooks';
@@ -53,7 +55,9 @@ import type { UUID } from '../../../types';
 import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
 import { CriacaoInline } from '../components/CriacaoInline';
 import type { CriacaoNaHierarquia } from './autoridadeDeCriacao';
+import type { EstadoDeArrasto } from './CelulaDaGrade';
 import { corDoSetor } from './corDoSetor';
+import { podeArrastar, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
 import { GatilhoDeGrauNovo, menorGrauAoAlcance } from './GatilhoDeGrauNovo';
 import { ROLAGEM_DE_REGIAO } from './rolagemDeRegiao';
 import type { ColunaDeSetor, FaixaDeGrau, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
@@ -172,13 +176,31 @@ function iniciais(nome: string): string {
   return (primeira + ultima).toUpperCase();
 }
 
-/** Uma pessoa dentro do cartão do setor — a pastilha de duas colunas. */
+/**
+ * Uma pessoa dentro do cartão do setor — a pastilha de duas colunas.
+ *
+ * ── A ALÇA (Tarefa 6 do plano A3b) ──────────────────────────────────────────
+ * A raiz virou `<div>` (era `<button>`): um `<button>` dentro de outro
+ * `<button>` é HTML inválido, e o `jsx-a11y` reclama -- mesmo conserto que
+ * `CartaoDePessoa.tsx` já aplicou na Grade (Task 2). A alça é o primeiro
+ * filho (`useDraggable`, `@dnd-kit/core`); o botão que já existia (abre o
+ * painel de Pessoa) vira o irmão que ocupa o espaço restante, com o MESMO
+ * conteúdo interno de antes -- nada dentro dele mudou de posição.
+ *
+ * Este componente NÃO recalcula autoridade nem decide o gesto: `podeMover`/
+ * `motivoDeNaoMover` vêm de `podeArrastar` (`destinosDoArrasto.ts`, a MESMA
+ * função que a Grade usa), e `mostrarAlca` vem de `ListaHierarquia` (Ruling 6
+ * do controlador -- ponteiro grosso nunca mostra alça).
+ */
 function PastilhaDePessoa({
   pessoa,
   nivel,
   nomeDoSetor,
   corDoAnel,
   aoAbrirPessoa,
+  podeMover,
+  motivoDeNaoMover,
+  mostrarAlca,
 }: {
   pessoa: PessoaNaMatriz;
   /** O grau da faixa em que ela está; `null` = "Sem cargo definido". */
@@ -186,7 +208,22 @@ function PastilhaDePessoa({
   nomeDoSetor: string;
   corDoAnel: string;
   aoAbrirPessoa: (usuarioId: UUID) => void;
+  /** Vem de `podeArrastar` -- `false` fora de um contexto de arrasto (`quem`
+   *  ausente, primeiro uso). */
+  podeMover: boolean;
+  /** `ROTULO_RECUSA[motivo]` quando `podeMover` é falso; `null` quando pode. */
+  motivoDeNaoMover: string | null;
+  /** Ruling 6 do controlador (ver `ArrastarNaHierarquia.tsx`): `false` em
+   *  ponteiro grosso (toque) OU fora de um contexto de arrasto -- a alça NÃO
+   *  é renderizada, não só escondida por CSS. */
+  mostrarAlca: boolean;
 }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: pessoa.usuarioId,
+    disabled: !podeMover,
+    data: { pessoa },
+  });
+
   // Mesma composição de `descricao` que `CartaoDePessoa.tsx` usa no
   // `aria-label` — cargo/setor/situação continuam anunciados no nome acessível.
   // O grau entra junto: ele é VISÍVEL na pastilha (o crachá à direita), e um
@@ -201,55 +238,168 @@ function PastilhaDePessoa({
     .join(', ');
 
   return (
-    <button
-      type="button"
-      onClick={() => aoAbrirPessoa(pessoa.usuarioId)}
-      aria-label={`${pessoa.nome} — ${descricao}`}
+    <div
+      data-cartao={pessoa.usuarioId}
+      data-arrastando={isDragging ? 'sim' : 'nao'}
       className={cn(
-        'flex min-h-12 w-full items-center gap-[9px] rounded-[10px] border',
-        'bg-surface-hover px-[11px] py-2 text-left transition-colors',
-        'duration-[var(--duration-fast)] ease-glass hover:bg-surface',
-        FOCO_VISIVEL,
+        'flex min-h-12 w-full items-center gap-1 rounded-[10px] border',
+        'bg-surface-hover transition-colors duration-[var(--duration-fast)] ease-glass',
+        // O canvas (artboard NaLista) especifica a origem apagada em
+        // `opacity .34` durante o arrasto -- literal, não arredondado para o
+        // `opacity-35` que a Grade usa (o canvas é o contrato visual).
+        isDragging ? 'opacity-[.34]' : undefined,
         pessoa.ativo ? 'border-border-glass' : 'border-dashed border-border-glass-strong',
       )}
     >
-      <span
-        aria-hidden
-        className={cn(
-          'grid size-[30px] shrink-0 place-items-center rounded-pill bg-text-muted',
-          'text-[11px] font-bold text-white',
-          // `opacity` aqui é legítima: o avatar é decorativo de ponta a ponta
-          // (`aria-hidden`), e as iniciais dentro dele são um eco do nome que
-          // está ao lado em contraste cheio.
-          pessoa.ativo ? undefined : 'opacity-45',
-        )}
-        style={{ boxShadow: `0 0 0 1.5px var(--color-surface), 0 0 0 3.5px ${corDoAnel}` }}
-      >
-        {iniciais(pessoa.nome)}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-semibold text-text-primary">{pessoa.nome}</span>
+      {/* A ALÇA. 44px de alvo tocável, mesmas dimensões de `CartaoDePessoa.tsx`
+          na Grade -- um alvo de arrasto não muda de tamanho por visão. */}
+      {mostrarAlca && (
         <span
+          ref={setNodeRef}
+          {...(podeMover ? listeners : {})}
+          {...attributes}
+          data-alca={pessoa.usuarioId}
+          role="button"
+          aria-disabled={!podeMover}
+          aria-label={podeMover ? `Mover ${pessoa.nome}` : `${pessoa.nome}: ${motivoDeNaoMover}`}
           className={cn(
-            'block truncate text-[11px]',
-            pessoa.ativo ? 'text-text-muted' : 'font-medium text-negative',
+            'grid h-11 w-6 shrink-0 place-items-center touch-none',
+            FOCO_VISIVEL,
+            podeMover ? 'cursor-grab' : 'cursor-default',
           )}
         >
-          {pessoa.ativo ? (pessoa.cargoNome ?? 'Sem cargo') : 'Desligada'}
+          <span aria-hidden className={cn('grid grid-cols-2 gap-[2px]', podeMover ? 'opacity-40' : 'opacity-15')}>
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <span key={i} className="size-[2px] rounded-full bg-text-primary" />
+            ))}
+          </span>
         </span>
-      </span>
-      {/* O crachá de grau (canvas `:77`): o dado que a lista antiga escondia
-          — a ordem por grau existia, mas nada na tela dizia qual era. */}
-      <span
-        aria-hidden
+      )}
+      <button
+        type="button"
+        onClick={() => aoAbrirPessoa(pessoa.usuarioId)}
+        aria-label={`${pessoa.nome} — ${descricao}`}
         className={cn(
-          'shrink-0 rounded-[7px] bg-surface-sunken px-2 py-1',
-          'font-numero text-[10.5px] font-semibold text-text-secondary',
+          'flex min-h-12 min-w-0 flex-1 items-center gap-[9px] rounded-[10px]',
+          'px-[11px] py-2 text-left transition-colors',
+          'duration-[var(--duration-fast)] ease-glass hover:bg-surface',
+          FOCO_VISIVEL,
         )}
       >
-        {nivel === null ? 'Sem grau' : `Grau ${nivel}`}
-      </span>
-    </button>
+        <span
+          aria-hidden
+          className={cn(
+            'grid size-[30px] shrink-0 place-items-center rounded-pill bg-text-muted',
+            'text-[11px] font-bold text-white',
+            // `opacity` aqui é legítima: o avatar é decorativo de ponta a ponta
+            // (`aria-hidden`), e as iniciais dentro dele são um eco do nome que
+            // está ao lado em contraste cheio.
+            pessoa.ativo ? undefined : 'opacity-45',
+          )}
+          style={{ boxShadow: `0 0 0 1.5px var(--color-surface), 0 0 0 3.5px ${corDoAnel}` }}
+        >
+          {iniciais(pessoa.nome)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold text-text-primary">{pessoa.nome}</span>
+          <span
+            className={cn(
+              'block truncate text-[11px]',
+              pessoa.ativo ? 'text-text-muted' : 'font-medium text-negative',
+            )}
+          >
+            {pessoa.ativo ? (pessoa.cargoNome ?? 'Sem cargo') : 'Desligada'}
+          </span>
+        </span>
+        {/* O crachá de grau (canvas `:77`): o dado que a lista antiga escondia
+            — a ordem por grau existia, mas nada na tela dizia qual era. */}
+        <span
+          aria-hidden
+          className={cn(
+            'shrink-0 rounded-[7px] bg-surface-sunken px-2 py-1',
+            'font-numero text-[10.5px] font-semibold text-text-secondary',
+          )}
+        >
+          {nivel === null ? 'Sem grau' : `Grau ${nivel}`}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * O `<section>` de um cartão de setor QUANDO recebe um arrasto -- Tarefa 6.
+ * Vive fora de `CartaoDeSetor` porque `useDroppable` é um hook e precisa de
+ * UM componente por cartão (mesmo motivo de `CelulaDaGrade` na Grade). O
+ * `data.tipo: 'setor'` é o discriminador que `ArrastarNaHierarquia.aoSoltar`/
+ * `aoPassarSobre` usam para saber que este NÃO é um `AlvoDeCelula` da Grade
+ * (a Lista não tem faixa nenhuma).
+ *
+ * Renderiza o `<section>` RAIZ do cartão (não um `<div>` por dentro dele): os
+ * testes de contraste (`lista-hierarquia.spec.ts`) miram
+ * `[data-grupo-setor] > div > button`, um nível só entre a seção e o
+ * cabeçalho -- uma `<div>` extra para os estilos de estado quebraria essa
+ * cadeia. As classes de estado entram na MESMA `className` do `<section>`,
+ * igual ao que o brief da Tarefa 6 já desenhava.
+ */
+function CartaoDeSetorQueRecebe({
+  setorId,
+  nomeDoSetor,
+  quem,
+  arrastando,
+  semSetor,
+  children,
+}: {
+  setorId: UUID | null;
+  nomeDoSetor: string;
+  /** `undefined` fora de um contexto de arrasto (primeiro uso) -- ver o
+   *  docblock da prop homônima em `ListaHierarquia`. */
+  quem: QuemOlha | undefined;
+  arrastando: boolean;
+  semSetor: boolean;
+  children: React.ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `setor::${setorId ?? '@sem-setor'}`,
+    data: { tipo: 'setor' as const, setorId, nomeDoSetor },
+  });
+  // Na Lista o eixo é só o setor: a régua é `podeOutorgar` com cargo nulo,
+  // exatamente o que `celulaAceita` já faz para a faixa "sem cargo" -- aqui
+  // simplificada porque não há faixa nenhuma para consultar (não é
+  // `celulaAceita` reusada, é a MESMA régua que `aoSoltarNaLista` aplica no
+  // destino, em `ArrastarNaHierarquia.tsx` -- um lugar decide, o outro
+  // desenha).
+  const aceita = quem !== undefined && (quem.souDono || setorId === quem.meuSetorId);
+  const estado: EstadoDeArrasto = !arrastando
+    ? 'parado'
+    : !aceita
+      ? (isOver ? 'recusado' : 'apagado')
+      : (isOver ? 'sobre' : 'aceso');
+
+  return (
+    <section
+      ref={setNodeRef}
+      data-grupo-setor={setorId ?? 'sem-setor'}
+      data-setor-alvo={setorId}
+      data-estado-arrasto={estado}
+      aria-label={nomeDoSetor}
+      className={cn(
+        'rounded-[14px] border',
+        semSetor
+          ? 'border-dashed border-border-glass-strong bg-surface'
+          : 'border-border-glass bg-surface shadow-glass-sm',
+        // Mesma gramática visual dos 4 estados de `CelulaDaGrade.tsx`: o que
+        // ACENDE é o que se pode fazer, o que não se pode apenas APAGA. O
+        // canvas (artboard NaLista) desenha o destino aceso com `outline`
+        // sólido -- o mesmo tratamento do estado 'sobre' abaixo.
+        estado === 'aceso' && 'outline outline-[1.5px] outline-dashed outline-accent/45 -outline-offset-1',
+        estado === 'sobre' && 'outline outline-2 outline-accent -outline-offset-1 ring-[6px] ring-accent/10',
+        estado === 'apagado' && 'opacity-45',
+        estado === 'recusado' && 'outline outline-2 outline-negative/55 -outline-offset-1',
+      )}
+    >
+      {children}
+    </section>
   );
 }
 
@@ -261,6 +411,9 @@ function CartaoDeSetor({
   gasto,
   mesRotulo,
   criacao,
+  quem,
+  arrastando,
+  ponteiroFino,
   aoAbrirSetor,
   aoAbrirPessoa,
 }: {
@@ -271,6 +424,11 @@ function CartaoDeSetor({
   gasto: number | null;
   mesRotulo: string | null;
   criacao: CriacaoNaHierarquia;
+  /** `undefined` fora de um contexto de arrasto -- ver o docblock da prop
+   *  homônima em `ListaHierarquia`. */
+  quem: QuemOlha | undefined;
+  arrastando: boolean;
+  ponteiroFino: boolean;
   aoAbrirSetor: (setorId: UUID) => void;
   aoAbrirPessoa: (usuarioId: UUID) => void;
 }) {
@@ -278,15 +436,12 @@ function CartaoDeSetor({
   const semSetor = coluna.setorId === null;
 
   return (
-    <section
-      data-grupo-setor={coluna.setorId ?? 'sem-setor'}
-      aria-label={coluna.nome}
-      className={cn(
-        'rounded-[14px] border',
-        semSetor
-          ? 'border-dashed border-border-glass-strong bg-surface'
-          : 'border-border-glass bg-surface shadow-glass-sm',
-      )}
+    <CartaoDeSetorQueRecebe
+      setorId={coluna.setorId}
+      nomeDoSetor={coluna.nome}
+      quem={quem}
+      arrastando={arrastando}
+      semSetor={semSetor}
     >
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-[11px]">
         {semSetor ? (
@@ -369,20 +524,28 @@ function CartaoDeSetor({
           aria-label={`Pessoas de ${coluna.nome}`}
           className="grid grid-cols-1 gap-2 px-3 pb-3 sm:grid-cols-2"
         >
-          {pessoas.map(({ pessoa, nivel }) => (
-            <li key={pessoa.usuarioId}>
-              <PastilhaDePessoa
-                pessoa={pessoa}
-                nivel={nivel}
-                nomeDoSetor={coluna.nome}
-                corDoAnel={corDoSetor({ id: coluna.setorId, cor: coluna.cor })}
-                aoAbrirPessoa={aoAbrirPessoa}
-              />
-            </li>
-          ))}
+          {pessoas.map(({ pessoa, nivel }) => {
+            // Calculado uma vez por pessoa, não a cada leitura -- `podeMover`
+            // e `motivoDeNaoMover` vêm do MESMO veredito.
+            const veredito = quem !== undefined ? podeArrastar(pessoa, quem) : null;
+            return (
+              <li key={pessoa.usuarioId}>
+                <PastilhaDePessoa
+                  pessoa={pessoa}
+                  nivel={nivel}
+                  nomeDoSetor={coluna.nome}
+                  corDoAnel={corDoSetor({ id: coluna.setorId, cor: coluna.cor })}
+                  aoAbrirPessoa={aoAbrirPessoa}
+                  podeMover={veredito?.pode ?? false}
+                  motivoDeNaoMover={veredito && !veredito.pode ? ROTULO_RECUSA[veredito.motivo!] : null}
+                  mostrarAlca={quem !== undefined && ponteiroFino}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
-    </section>
+    </CartaoDeSetorQueRecebe>
   );
 }
 
@@ -836,6 +999,7 @@ export function ListaHierarquia({
   gastoPorSetorId = null,
   mesRotulo = null,
   alturaFixa = false,
+  quem,
 }: {
   matriz: MatrizDaHierarquia;
   /** As travas já resolvidas — o MESMO objeto que `GradeHierarquia` recebe. */
@@ -882,7 +1046,39 @@ export function ListaHierarquia({
    * notebook de 800 sobram ~683 para a página inteira.
    */
   alturaFixa?: boolean;
+  /**
+   * Quem está olhando (Tarefa 6 do plano A3b) — habilita o arrasto entre
+   * cartões de setor (troca só o setor, mantém o cargo; sem pergunta nenhuma,
+   * ao contrário da Grade). `undefined` no PRIMEIRO USO (`faixaMaisLista` em
+   * `HierarquiaPage.tsx`): ali a hierarquia ainda não tem cargo nenhum, e a
+   * decisão desta tarefa foi não ligar o gesto nesse recorte -- ver o
+   * relatório da Tarefa 6 para a lista completa de motivos. Com `quem`
+   * ausente, nenhuma pastilha desenha alça (independente de ponteiro) e
+   * nenhum cartão de setor reage a arrasto.
+   */
+  quem?: QuemOlha;
 }) {
+  // Ruling 6 do controlador (Tarefa 2, revisão): a alça NÃO some por largura
+  // de tela -- some por tipo de PONTEIRO. Um tablet sem trackpad também não
+  // tem alça, mesmo que a tela seja larga; mover no toque é dívida (dono,
+  // 29/08). Repetido aqui (não importado de `ArrastarNaHierarquia.tsx`)
+  // porque a Lista tem sua própria pastilha (`PastilhaDePessoa`), que não
+  // reusa `CartaoDePessoa.tsx` da Grade -- ver a Decisão 2 do relatório.
+  const [ponteiroFino, setPonteiroFino] = useState(() =>
+    typeof window === 'undefined' ? true : window.matchMedia('(any-pointer: fine)').matches,
+  );
+  useEffect(() => {
+    const consulta = window.matchMedia('(any-pointer: fine)');
+    const ouvir = (e: MediaQueryListEvent) => setPonteiroFino(e.matches);
+    consulta.addEventListener('change', ouvir);
+    return () => consulta.removeEventListener('change', ouvir);
+  }, []);
+
+  // Há alguém pego agora? O `DndContext` (`ArrastarNaHierarquia`) é o único
+  // dono desse estado -- mesmo padrão de `GradeHierarquia.tsx`.
+  const { active } = useDndContext();
+  const arrastando = active !== null;
+
   return (
     <div
       className={cn(
@@ -920,6 +1116,9 @@ export function ListaHierarquia({
                   gasto={gastoPorSetorId === null ? null : (gastoPorSetorId.get(coluna.setorId) ?? 0)}
                   mesRotulo={mesRotulo}
                   criacao={criacao}
+                  quem={quem}
+                  arrastando={arrastando}
+                  ponteiroFino={ponteiroFino}
                   aoAbrirSetor={aoAbrirSetor}
                   aoAbrirPessoa={aoAbrirPessoa}
                 />
