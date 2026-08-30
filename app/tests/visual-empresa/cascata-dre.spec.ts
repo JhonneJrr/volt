@@ -26,9 +26,13 @@ test.beforeEach(async ({ page }) => {
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Cascata', pessoal: false }]);
   // Transações com valores grandes o bastante para expor vazamento de texto
   // no componente SVG antigo (a régua de rótulo do "topo" saía do viewBox).
+  // `data` é exigido desde a Task 2 (Fase B): a `DrePage` agora também chama
+  // `serieMensal`, que faz `t.data.slice(0, 7)` -- sem o campo, a série
+  // inteira quebrava a página (o texto grande abaixo continua sendo o ponto
+  // do teste, não a data em si, por isso um valor fixo qualquer basta aqui).
   await interceptarRest(page, 'transacoes', [
-    { id: 't1', tipo: 'entrada', valor: 987654.32, categoria_id: null, conta_id: 'c1', criado_em: new Date().toISOString() },
-    { id: 't2', tipo: 'saida', valor: 123456.78, categoria_id: null, conta_id: 'c1', criado_em: new Date().toISOString() },
+    { id: 't1', tipo: 'entrada', valor: 987654.32, categoria_id: null, conta_id: 'c1', data: '2026-08-10', criado_em: new Date().toISOString() },
+    { id: 't2', tipo: 'saida', valor: 123456.78, categoria_id: null, conta_id: 'c1', data: '2026-08-11', criado_em: new Date().toISOString() },
   ]);
   await injetarSessaoFake(page, 'usuario-cascata-dre');
   await page.setViewportSize({ width: 1280, height: 800 });

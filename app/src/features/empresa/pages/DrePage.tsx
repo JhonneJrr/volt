@@ -2,11 +2,13 @@ import { useMemo } from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import { GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
-import { formatBRL, formatPercent } from '../../../lib/format';
+import { formatBRL, formatPercent, periodoAnterior, periodoDoMes } from '../../../lib/format';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
-import { agregarPorCategoria, nomeDaCategoria, resultado } from '../../../lib/agregacao';
+import { agregarPorCategoria, nomeDaCategoria, resultado, resultadoPorSetor, serieMensal } from '../../../lib/agregacao';
 import { CascataDre } from '../components/graficos/CascataDre';
+import { MedidoresDaDre } from '../dre/MedidoresDaDre';
+import { SerieDeResultado } from '../dre/SerieDeResultado';
 
 function ValorComSinal({ valor }: { valor: number }) {
   return <span className={cn('num', valor >= 0 ? 'text-positive' : 'text-negative')}>{formatBRL(valor)}</span>;
@@ -92,9 +94,33 @@ function CartaoTotal({
  * aqui dentro.
  */
 export function DrePage() {
-  const { dataInicio, dataFim, rotulo } = useMesAtivo().periodo;
+  const { ano, mes, periodo } = useMesAtivo();
+  const { dataInicio, dataFim, rotulo } = periodo;
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending } = useCategorias();
+
+  // Período de comparação: o mês anterior -- alimenta os selos de variação
+  // da faixa de medidores (Task 2, Fase B). Query separada: filtro (data)
+  // diferente da consulta acima, então o TanStack Query já a mantém à parte.
+  const anterior = useMemo(() => periodoAnterior(ano, mes), [ano, mes]);
+  const periodoAnt = useMemo(() => periodoDoMes(anterior.ano, anterior.mes), [anterior]);
+  const { data: itensAnteriores } = useTransacoes({
+    dataInicio: periodoAnt.dataInicio,
+    dataFim: periodoAnt.dataFim,
+  });
+
+  // A série de seis meses precisa de uma janela larga, não só do mês ativo --
+  // terceira consulta. `serieMensal` ignora em silêncio o que cai fora da
+  // janela dela. ⚠️ Cinco chamadas de `periodoAnterior`, NUNCA `mes - 5`:
+  // subtrair direto devolve mês 0, -1, -2… em janeiro-maio, e `periodoDoMes`
+  // produz uma data inválida sem reclamar.
+  const inicioDaSerie = useMemo(() => {
+    let cursor = { ano, mes };
+    for (let i = 0; i < 5; i += 1) cursor = periodoAnterior(cursor.ano, cursor.mes);
+    return periodoDoMes(cursor.ano, cursor.mes).dataInicio;
+  }, [ano, mes]);
+  const { data: itensDaSerie } = useTransacoes({ dataInicio: inicioDaSerie, dataFim: periodo.dataFim });
+  const serie = useMemo(() => serieMensal(itensDaSerie ?? [], { ano, mes }, 6), [itensDaSerie, ano, mes]);
 
   const linhas = useMemo(() => {
     const brutas = agregarPorCategoria(itens ?? []);
@@ -109,12 +135,46 @@ export function DrePage() {
   }, [itens, categorias, categoriasPending]);
 
   const totais = useMemo(() => resultado(itens ?? []), [itens]);
+  const totaisAnteriores = useMemo(() => resultado(itensAnteriores ?? []), [itensAnteriores]);
+  const quantidadeDeSetores = useMemo(
+    () => resultadoPorSetor(itens ?? []).filter((s) => s.setorId !== null).length,
+    [itens],
+  );
   const dadosResolvidos = !isPending && !isError;
   const margem = totais.receita > 0 ? formatPercent(totais.saldo / totais.receita) : '—';
 
   return (
     <div data-dre className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
+
+      {/*
+       * O TOPO NOVO da DRE (Task 2, Fase B): quatro medidores + a série de
+       * seis meses, SEMPRE da empresa inteira -- ver o docblock de
+       * `MedidoresDaDre`. Gateado no mesmo `dadosResolvidos` da cascata logo
+       * abaixo (mesma disciplina: nunca desenhar R$ 0,00 como se fosse
+       * resolvido durante `isPending`/`isError`).
+       */}
+      {dadosResolvidos && (
+        <div className="flex flex-col gap-4">
+          <MedidoresDaDre
+            receita={totais.receita}
+            despesa={totais.despesa}
+            saldo={totais.saldo}
+            receitaAnterior={totaisAnteriores.receita}
+            despesaAnterior={totaisAnteriores.despesa}
+            saldoAnterior={totaisAnteriores.saldo}
+            // `periodoAnt.rotulo` é "Julho de 2026" (formato de `periodoDoMes`);
+            // o medidor quer só o nome do mês, minúsculo: "julho".
+            rotuloAnterior={periodoAnt.rotulo.split(' de ')[0]?.toLowerCase() ?? periodoAnt.rotulo}
+            quantidadeDeSetores={quantidadeDeSetores}
+          />
+          <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
+            <Eyebrow codigo="2.3" texto="resultado — seis meses" />
+            <SerieDeResultado serie={serie} />
+          </GlassCard>
+        </div>
+      )}
+
       {/*
        * Cascata SÓ renderiza quando `itens` já resolveu (não durante
        * `isPending`/`isError`) -- mesma disciplina dos 3 cartões abaixo e da

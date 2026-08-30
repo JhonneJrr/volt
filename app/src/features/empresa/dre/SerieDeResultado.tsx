@@ -1,0 +1,141 @@
+import { useId } from 'react';
+import type { PontoMensal } from '../../../lib/agregacao';
+import { formatBRL, formatBRLCompacto } from '../../../lib/format';
+
+export interface SerieDeResultadoProps {
+  serie: PontoMensal[];
+}
+
+/* Geometria portada do canvas aprovado (quadro "Demonstrativo"). */
+const W = 660;
+const H = 176;
+const MARGEM_ESQ = 40;
+const MARGEM_DIR = 12;
+
+/**
+ * O resultado dos seis meses, em área — a peça grande do topo da DRE
+ * (microprocesso `2.3`, Fase B). Cada ponto carrega o próprio valor escrito,
+ * como o canvas pede: sem hover não se perde nada.
+ *
+ * ⚠️ Os rótulos são HTML posicionado por cima do SVG, nunca `<text>`: o
+ * desenho depende da tipografia real (`num font-dado`), e texto dentro do
+ * SVG não a herda de forma confiável.
+ *
+ * A linha do ZERO está sempre no domínio, mesmo quando todos os meses são
+ * positivos — é ela que deixa um mês negativo legível quando aparecer.
+ */
+export function SerieDeResultado({ serie }: SerieDeResultadoProps) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const valores = serie.map((p) => p.entradas - p.saidas);
+  const maximo = Math.max(0, ...valores);
+  const minimo = Math.min(0, ...valores);
+  const folga = (maximo - minimo) * 0.14 || 1;
+  const topo = maximo + folga;
+  const base = minimo - folga;
+
+  const y = (v: number) => ((topo - v) / (topo - base)) * H;
+  const espacamento = serie.length > 1 ? (W - MARGEM_ESQ - MARGEM_DIR) / (serie.length - 1) : 0;
+  const x = (i: number) => MARGEM_ESQ + i * espacamento;
+
+  const pontos = valores.map((v, i) => `${x(i)},${y(v)}`).join(' L');
+  const linha = `M${pontos}`;
+  const area = `${linha} L${x(serie.length - 1)},${H} L${x(0)},${H} Z`;
+  const yZero = y(0);
+
+  const rotuloPrimeiro = serie[0]?.rotulo ?? '';
+  const rotuloUltimo = serie.at(-1)?.rotulo ?? '';
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/*
+       * ⚠️ `dre-serie-mes` mora DENTRO deste `role="img"` (não como irmão):
+       * o teste (`dre-medidores.spec.ts`) busca `serie.getByTestId('dre-serie-mes')`
+       * escopado ao próprio `dre-serie-resultado`. A tabela `sr-only` abaixo
+       * fica de FORA de propósito -- `role="img"` acha a árvore de
+       * acessibilidade dos descendentes (fica só o `aria-label`), e é
+       * exatamente a tabela que o leitor de tela precisa enxergar inteira.
+       */}
+      <div
+        data-testid="dre-serie-resultado"
+        role="img"
+        aria-label={`Resultado mensal dos seis meses de ${rotuloPrimeiro} a ${rotuloUltimo}.`}
+        className="flex flex-col gap-2"
+      >
+        <div className="relative">
+          <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none" aria-hidden className="block">
+            <defs>
+              <linearGradient id={`area-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--color-positive)" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="var(--color-positive)" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+            <path d={area} fill={`url(#area-${uid})`} />
+            <path d={linha} fill="none" stroke="var(--color-positive)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+            <line
+              x1={MARGEM_ESQ}
+              y1={yZero}
+              x2={W - MARGEM_DIR}
+              y2={yZero}
+              stroke="var(--color-negative)"
+              strokeWidth="1.2"
+              strokeDasharray="4 5"
+              opacity="0.7"
+            />
+            {valores.map((v, i) => (
+              <circle
+                key={serie[i]!.mesRef}
+                cx={x(i)}
+                cy={y(v)}
+                r={i === valores.length - 1 ? 5 : 4}
+                fill={i === valores.length - 1 ? 'var(--color-positive)' : 'var(--color-surface)'}
+                stroke={v < 0 ? 'var(--color-negative)' : 'var(--color-positive)'}
+                strokeWidth="2.5"
+              />
+            ))}
+          </svg>
+
+          <span data-testid="dre-serie-zero" className="num font-dado absolute left-0 text-[9px] text-negative" style={{ top: `${(yZero / H) * 100}%` }}>
+            {formatBRLCompacto(0)}
+          </span>
+
+          {valores.map((v, i) => (
+            <span
+              key={serie[i]!.mesRef}
+              className={`num font-dado absolute -translate-x-1/2 text-[10px] font-semibold ${v < 0 ? 'text-negative' : 'text-text-secondary'}`}
+              style={{
+                left: `${(x(i) / W) * 100}%`,
+                top: `${((v < 0 ? y(v) + 8 : y(v) - 18) / H) * 100}%`,
+              }}
+            >
+              {formatBRLCompacto(v)}
+            </span>
+          ))}
+        </div>
+
+        <div className="flex" style={{ paddingLeft: `${(MARGEM_ESQ / W) * 100}%` }}>
+          {serie.map((p) => (
+            <span
+              key={p.mesRef}
+              data-testid="dre-serie-mes"
+              className="num font-dado flex-1 text-center text-[9.5px] font-semibold tracking-[0.1em] text-text-muted uppercase"
+            >
+              {p.rotulo}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Leitor de tela lê a tabela, não o desenho. */}
+      <table className="sr-only" aria-label="Resultado mensal dos últimos seis meses">
+        <thead>
+          <tr><th>Mês</th><th>Resultado</th></tr>
+        </thead>
+        <tbody>
+          {serie.map((p, i) => (
+            <tr key={p.mesRef}><td>{p.rotulo}</td><td>{formatBRL(valores[i]!)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
