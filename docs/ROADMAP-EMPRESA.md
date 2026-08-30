@@ -1172,7 +1172,7 @@ Fecha a Fase A. Próximas: **B** (DRE) e **C** (Análises + Painel), com spec
 pronto e plano não escrito — desenho antes de código, como nas fases
 anteriores.
 
-### ✅ Fase B (DRE) — FECHADA em 30/08. Código pronto, push PENDENTE de decisão do dono
+### ✅ Fase B (DRE) — FECHADA e PUBLICADA em 30/08
 
 **O canvas foi aprovado** (*"AGORA SIM, está perfeito"*) depois de **quatro**
 rodadas de gráfico reprovadas: barras soltas, um Sankey, o "rio que drena" e o
@@ -1202,12 +1202,20 @@ UMA vez só, no fecho).
 **Canvas (o contrato):** https://claude.ai/code/artifact/4f820cca-efbe-4e3d-bf36-09353bafb492
 Arquivos de trabalho locais (git-ignored): `scratchpad/design-dre/`.
 
-**Commits:** worktree `worktree-empresa-polimento`, `b55de76..c583c48` (16
-commits — 9 de tarefa/lote, 3 de fix round, 1 de fix wave final, mais os 3 de
-plano/docs). **NÃO estão em `master`** — nem no local nem no `origin` — porque
-`master` local (`d9840e5`) e `origin/master` (`fdb1ba1`) estão divergidos entre
-si por um motivo anterior a esta sessão, não investigado. Push/merge ficam
-pendentes da decisão do dono sobre qual `master` é o certo.
+**Commits:** `b55de76..1f2f865` (19 commits — 9 de tarefa/lote, 3 de fix round,
+1 de fix wave final, 2 de docs, mais os 2 do achado residual consertado depois
+da autorização do dono). Publicado em `origin/master` via fast-forward
+(a branch já descendia direto do `fdb1ba1` que era o topo do `origin/master`).
+
+⚠️ **O `master` LOCAL deste repositório continua desatualizado** (fica em
+`d9840e5`, 118 commits atrás do `origin/master` agora) — investigado e é
+seguro (os 2 commits exclusivos dele são idênticos a conteúdo que já existe
+em `origin/master`), mas não pôde ser corrigido nesta sessão: está com
+checkout ativo no diretório raiz do repositório
+(`C:/Users/felip/Documents/app financ`), fora de qualquer worktree, e o git
+recusa atualizar um branch checado fora daquele diretório. Quem abrir o
+diretório raiz precisa rodar `git fetch && git merge --ff-only origin/master`
+lá (não é destrutivo — é fast-forward puro).
 
 **Portão de fecho medido, projeto por projeto, verde:** `unit` **802 passed**
 (790 + 7 T1 + 1 T6 + 4 T7); `visual-empresa` **445 passed** (uma falha inicial
@@ -1222,10 +1230,13 @@ Importantes de INTEGRAÇÃO entre as 8 tarefas (invisíveis por revisão fatiada
 todos com fix barato. Um fix wave só, como o processo manda: **6 dos 7 itens do
 wave fechados e re-confirmados**; **1 ficou parcial** — o gate de erro das
 queries de transação cobriu a coluna "período anterior" (o "R$ 0,00" mentiroso
-virou "—"), mas não a query da janela de 6 meses, que ainda pode desenhar a
-série inteira em zero como se fosse dado real se só ela falhar. Registrado como
-achado residual aberto — não virou 2º fix wave (o processo não permite), fica
-para o dono decidir no fecho.
+virou "—"), mas não a query da janela de 6 meses. O processo não permite um
+2º fix wave sem autorização — ficou registrado como achado residual, o dono
+autorizou consertar (*"resolve esses 2 problemas ai"*), e foi fechado em duas
+rodadas: o gate em si (`b240f8c`) e um ajuste de texto que a revisão pegou
+depois (`1f2f865` — o aviso dizia "não consegui carregar", uma falha
+específica, mesmo cobrindo também o caso de a consulta ainda estar carregando;
+trocado por texto neutro, igual ao `aria-label` que já existia).
 
 **Fora do escopo, virou dívida nova:** o seletor de comparação de período
 (spec C7 prometia 4 controles próprios, a fase entregou 3 — comparação é

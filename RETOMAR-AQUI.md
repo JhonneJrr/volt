@@ -1,11 +1,10 @@
 # RETOMAR AQUI
 
-**Campanha de reestruturação de UI/UX do Volt Empresa.** A Fase A está fechada
-e publicada. **A Fase B (DRE) está fechada — código pronto, mas o push está
-PENDENTE**: o `master` local e o `origin/master` deste repositório estão
-divergidos por um motivo anterior a esta sessão, não investigado. O trabalho
-inteiro da Fase B vive no worktree `worktree-empresa-polimento`, commit
-`c583c48`.
+**Campanha de reestruturação de UI/UX do Volt Empresa.** As Fases A e B estão
+fechadas e publicadas em `origin/master`. ⚠️ O `master` LOCAL deste repositório
+continua desatualizado (118 commits atrás) — é seguro, mas só pode ser
+corrigido de dentro do diretório raiz (`C:/Users/felip/Documents/app financ`,
+fora de qualquer worktree): `git fetch && git merge --ff-only origin/master`.
 
 📍 **`docs/ROADMAP-EMPRESA.md` é a fonte da verdade.** Este arquivo é ponteiro.
 
@@ -21,7 +20,7 @@ inteiro da Fase B vive no worktree `worktree-empresa-polimento`, commit
 | **A3a + REDESIGN da Hierarquia** | `origin/master`, `b283f67..fe17105`, 33 commits (29/08) |
 | **A3b · arrastar** | `origin/master`, `27e1d54..72a8eca`, 9 commits (30/08) — **fecha a Fase A** |
 | **Migrations `0048`, `0049`, `0050`** | aplicadas e **provadas por comportamento** |
-| **Fase B · DRE** | worktree `worktree-empresa-polimento`, `b55de76..c583c48`, 16 commits (30/08) — **fechada, push PENDENTE** (ver aviso no topo) |
+| **Fase B · DRE** | `origin/master`, `b55de76..1f2f865`, 19 commits (30/08) — **fechada e publicada** |
 
 A Hierarquia hoje é a tela redesenhada, com arrastar-e-soltar completo: mover
 pessoa por mouse ou teclado, na Grade e na Lista, com pergunta de cargo quando
@@ -178,18 +177,7 @@ do `mare.spec.ts`/`nota-fiscal.spec.ts`** — ambiental, dependente de CPU
 disputada, documentado e não uma regressão —, e as duas novas da Fase B: **o
 DRE no celular (46)** e **o seletor de comparação de período (47)**.
 
-⚠️ **Achado residual da Fase B, aberto de propósito:** a query da janela de 6
-meses da DRE (`itensDaSerie`, `DrePage.tsx`) não tem `isPending`/`isError`
-próprios — se só ela falhar (as outras duas OK), `SerieDeResultado` desenha 6
-meses em R$ 0,00 como se fosse apuração real, sem nenhum "—" ou aviso. É a
-mesma classe de defeito que o achado 4 da revisão final consertou na coluna de
-período anterior, mas a query da série ficou de fora — o processo SDD não
-permite um segundo fix wave depois da revisão final, então isto fica para o
-dono decidir: publicar com esta dívida registrada, ou pedir mais uma rodada.
-Detalhe completo: `.superpowers/sdd/2026-08-30-dre-fase-b/progress.md`.
-
-⚠️ **`master` local e `origin/master` estão divergidos**, por um motivo
-anterior a esta sessão (não investigado): `master` local aponta pra
-`d9840e5`, `origin/master` pra `fdb1ba1`. A Fase B partiu de `fdb1ba1`, não do
-`master` local — então nem merge nem push são triviais até essa divergência
-ser entendida. Não mexi nisso; fica para o dono.
+✅ **O achado residual da Fase B foi consertado e publicado** (`b240f8c` +
+`1f2f865`): a query da janela de 6 meses da DRE agora tem seu próprio gate de
+erro, igual ao que a coluna de período anterior já tinha. Detalhe completo:
+`.superpowers/sdd/2026-08-30-dre-fase-b/progress.md`.
