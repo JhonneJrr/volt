@@ -1,19 +1,17 @@
 import { useMemo, useState } from 'react';
-import { TrendingDown, TrendingUp } from 'lucide-react';
 import { GlassCard } from '../../../components/ui';
-import { cn } from '../../../components/ui/utils';
-import { formatBRL, formatPercent, periodoAnterior, periodoDoMes } from '../../../lib/format';
+import { periodoAnterior, periodoDoMes } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useCategorias, useSetores, useTransacoes } from '../../../lib/hooks';
 import { agregarPorCategoria, nomeDaCategoria, resultado, resultadoPorSetor, serieMensal } from '../../../lib/agregacao';
 import type { Categoria, Transacao, UUID } from '../../../types';
 import { corDoSetor } from '../hierarquia/corDoSetor';
-import { CascataDre } from '../components/graficos/CascataDre';
 import { AnelPorSetor, type FatiaDoAnel } from '../dre/AnelPorSetor';
 import { BarrasDeCategoria, type ItemDeBarra } from '../dre/BarrasDeCategoria';
 import { ControlesDaDre } from '../dre/ControlesDaDre';
 import { Demonstrativo, type LinhaDoDemonstrativo } from '../dre/Demonstrativo';
+import { EsqueletoDaDre, EstadoErroDaDre, EstadoVazioDaDre } from '../dre/EstadosDaDre';
 import { MatrizPorSetor, type ColunaDaMatriz, type TotalDaMatriz } from '../dre/MatrizPorSetor';
 import { MedidoresDaDre } from '../dre/MedidoresDaDre';
 import { SerieDeResultado } from '../dre/SerieDeResultado';
@@ -87,14 +85,10 @@ function construirLinhasDoDemonstrativo(
   ];
 }
 
-function ValorComSinal({ valor }: { valor: number }) {
-  return <span className={cn('num', valor >= 0 ? 'text-positive' : 'text-negative')}>{formatBRL(valor)}</span>;
-}
-
 /**
  * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
- * `PainelPage.tsx`/`PendenciasPage.tsx` já usam, reaproveitado aqui para a
- * seção da cascata.
+ * `PainelPage.tsx`/`PendenciasPage.tsx` já usam, aqui para as seções da DRE
+ * (medidores, série, anel, demonstrativo/matriz, barras).
  */
 function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
   return (
@@ -107,73 +101,27 @@ function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
 }
 
 /**
- * Um dos 3 cartões do cabeçalho (Receita/Despesa/Saldo). Gateado nos MESMOS
- * `isPending`/`isError` que a tabela abaixo já usa. Antes, os três cartões
- * desenhavam `resultado(itens ?? [])` incondicionalmente: durante a carga —
- * e pior, durante um erro de carga — o cabeçalho mostrava "R$ 0,00" como se
- * fosse o resultado real e resolvido, indefinidamente no caso de erro.
- */
-function CartaoTotal({
-  label,
-  testId,
-  valor,
-  isPending,
-  isError,
-  corPorSinal = false,
-}: {
-  label: string;
-  testId: string;
-  valor: number;
-  isPending: boolean;
-  isError: boolean;
-  /** Cartão Saldo: borda e texto tingidos pelo sinal do valor, mas só quando resolvido. */
-  corPorSinal?: boolean;
-}) {
-  const resolvido = !isPending && !isError;
-  const positivo = valor >= 0;
-  return (
-    <GlassCard
-      className="flex flex-col gap-1.5 p-5"
-      style={
-        resolvido && corPorSinal
-          ? { borderColor: positivo ? 'var(--color-positive)' : 'var(--color-negative)' }
-          : undefined
-      }
-    >
-      <span className="text-sm font-medium text-text-secondary">{label}</span>
-      {isError ? (
-        <span className="text-sm text-negative">Não consegui carregar</span>
-      ) : isPending ? (
-        <span aria-hidden="true" className="num text-2xl font-bold text-text-muted">
-          —
-        </span>
-      ) : (
-        <span
-          data-testid={testId}
-          className={cn(
-            'num text-2xl font-bold',
-            corPorSinal ? (positivo ? 'text-positive' : 'text-negative') : 'text-text-primary',
-          )}
-        >
-          {formatBRL(valor)}
-        </span>
-      )}
-    </GlassCard>
-  );
-}
-
-/**
  * DRE gerencial (microprocesso `2.3`, apuração da DRE gerencial — ver
- * `docs/MAPA-DE-PROCESSOS.md`) do mês corrente: receita, despesa e saldo por
- * categoria. A agregação é a função pura `agregarPorCategoria`/`resultado`
- * (`lib/agregacao.ts`, Task 5) — esta tela só busca as transações do período
- * via `useTransacoes` e desenha o que a função devolve, sem lógica de soma
- * aqui dentro.
+ * `docs/MAPA-DE-PROCESSOS.md`) do mês corrente: quatro medidores, a série de
+ * seis meses, o anel de receita por setor, e o Demonstrativo (ou a Matriz
+ * por setor, Task 6) + barras de despesa. Toda soma é função pura
+ * (`agregarPorCategoria`/`resultado`/`resultadoPorSetor`, `lib/agregacao.ts`)
+ * — esta tela só busca as transações do período via `useTransacoes` e
+ * desenha o que as funções devolvem.
+ *
+ * Os TRÊS ESTADOS (Task 8) são mutuamente exclusivos: `isPending` mostra
+ * `EsqueletoDaDre`, `isError` mostra `EstadoErroDaDre` (com `refetch`, nunca
+ * `location.reload()`), e só então o conteúdo real decide entre "vazio"
+ * (`itens` resolvido e vazio — `EstadoVazioDaDre`) e a tela cheia. Os quatro
+ * medidores continuam visíveis no estado vazio (eles gateiam só em
+ * `dadosResolvidos`, nunca em "tem lançamento") — só o par
+ * Demonstrativo/Matriz + barras vira o cartão de vazio, porque é ali que uma
+ * tabela de zeros afirmaria um resultado que ninguém apurou.
  */
 export function DrePage() {
   const { ano, mes, periodo } = useMesAtivo();
   const { dataInicio, dataFim, rotulo } = periodo;
-  const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
+  const { data: itens, isPending, isError, refetch } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending } = useCategorias();
 
   // Task 7, Fase B: `AAAA-MM` do mês ativo -- o nome do arquivo CSV
@@ -183,8 +131,8 @@ export function DrePage() {
 
   // Task 4, Fase B: o filtro de setor. `setorId` é `null` = "Todos os
   // setores" -- uma pergunta do momento, nunca lembrada em `localStorage`
-  // (só a VISÃO é, na Task 6). Governa a tabela (Demonstrativo) e o cartão
-  // de despesa (Task 5); os quatro medidores e o anel de receita NUNCA -- ver
+  // (só a VISÃO é, na Task 6). Governa o Demonstrativo/Matriz e as barras de
+  // despesa (Task 5); os quatro medidores e o anel de receita NUNCA -- ver
   // o docblock de `MedidoresDaDre`/`AnelPorSetor`.
   const { espacoId } = useEspacoAtivo();
   const { data: setores } = useSetores(espacoId);
@@ -217,18 +165,6 @@ export function DrePage() {
   const { data: itensDaSerie } = useTransacoes({ dataInicio: inicioDaSerie, dataFim: periodo.dataFim });
   const serie = useMemo(() => serieMensal(itensDaSerie ?? [], { ano, mes }, 6), [itensDaSerie, ano, mes]);
 
-  const linhas = useMemo(() => {
-    const brutas = agregarPorCategoria(itens ?? []);
-    return [...brutas].sort((a, b) => {
-      if (a.categoriaId === null) return 1;
-      if (b.categoriaId === null) return -1;
-      return nomeDaCategoria(a.categoriaId, categorias, categoriasPending).localeCompare(
-        nomeDaCategoria(b.categoriaId, categorias, categoriasPending),
-        'pt-BR',
-      );
-    });
-  }, [itens, categorias, categoriasPending]);
-
   const totais = useMemo(() => resultado(itens ?? []), [itens]);
   const totaisAnteriores = useMemo(() => resultado(itensAnteriores ?? []), [itensAnteriores]);
   const quantidadeDeSetores = useMemo(
@@ -236,7 +172,13 @@ export function DrePage() {
     [itens],
   );
   const dadosResolvidos = !isPending && !isError;
-  const margem = totais.receita > 0 ? formatPercent(totais.saldo / totais.receita) : '—';
+  // Task 8, Fase B: "vazio" é a EMPRESA inteira sem lançamento nenhum no mês
+  // -- não o recorte de setor (um setor sem movimento com a empresa cheia é
+  // um resultado zerado LEGÍTIMO daquele recorte, não o estado vazio da
+  // tela). Só decide algo depois de `dadosResolvidos`: `itens` ainda é
+  // `undefined` durante `isPending`, e `[]` aqui em cima seria "vazio" por
+  // engano antes da consulta sequer voltar.
+  const vazio = dadosResolvidos && (itens ?? []).length === 0;
 
   // `periodoAnt.rotulo` é "Julho de 2026" (formato de `periodoDoMes`); os
   // medidores e o Demonstrativo querem só o nome do mês, minúsculo: "julho".
@@ -376,170 +318,83 @@ export function DrePage() {
       </div>
 
       {/*
-       * O TOPO NOVO da DRE (Task 2, Fase B): quatro medidores + a série de
-       * seis meses + o anel de receita por setor (Task 4), SEMPRE da empresa
-       * inteira -- ver o docblock de `MedidoresDaDre`/`AnelPorSetor`.
-       * Gateado no mesmo `dadosResolvidos` da cascata logo abaixo (mesma
-       * disciplina: nunca desenhar R$ 0,00 como se fosse resolvido durante
-       * `isPending`/`isError`).
+       * Task 8, Fase B — os três estados são mutuamente exclusivos:
+       * carregando (esqueleto que reserva a altura final de cada peça) →
+       * erro (com "tentar de novo", nunca `location.reload()`) → conteúdo.
+       * Dentro do conteúdo, um QUARTO ramo: vazio (a empresa inteira sem
+       * lançamento no mês) troca só o par Demonstrativo/Matriz + barras por
+       * `EstadoVazioDaDre` -- os medidores continuam de pé, ver o docblock
+       * de `DrePage` no topo do arquivo.
        */}
-      {dadosResolvidos && (
-        <div className="flex flex-col gap-4">
-          <MedidoresDaDre
-            receita={totais.receita}
-            despesa={totais.despesa}
-            saldo={totais.saldo}
-            receitaAnterior={totaisAnteriores.receita}
-            despesaAnterior={totaisAnteriores.despesa}
-            saldoAnterior={totaisAnteriores.saldo}
-            rotuloAnterior={rotuloAnteriorCurto}
-            quantidadeDeSetores={quantidadeDeSetores}
-          />
-          <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
-            <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
-              <Eyebrow codigo="2.3" texto="resultado — seis meses" />
-              <SerieDeResultado serie={serie} />
-            </GlassCard>
-            <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-anel">
-              <Eyebrow codigo="2.3" texto="receita por setor" />
-              <AnelPorSetor fatias={fatiasPorSetor} receitaTotal={totais.receita} />
-            </GlassCard>
-          </div>
-        </div>
-      )}
-
-      {/*
-       * O Demonstrativo (Task 3) OU a Matriz por setor (Task 6, alternador)
-       * + as barras de despesa por categoria (Task 5), lado a lado: as
-       * barras leem o MESMO recorte (`nomeDoSetorEmFoco`/Task 4) nas DUAS
-       * visões -- a Matriz também PÕE o recorte em foco (clique numa
-       * coluna chama `setSetorId`, a MESMA função que `ControlesDaDre`
-       * usa), então trocar de visão nunca perde o setor em foco.
-       */}
-      {dadosResolvidos && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
-          <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-demonstrativo">
-            <Eyebrow codigo="2.3" texto={visao === 'matriz' ? 'matriz por setor' : 'demonstrativo'} />
-            {visao === 'matriz' ? (
-              <MatrizPorSetor
-                colunas={colunasDaMatriz}
-                total={totalDaMatriz}
-                setorEmFoco={setorId}
-                aoFocarSetor={setSetorId}
-                rotuloAnterior={rotuloAnteriorCurto}
-              />
-            ) : (
-              <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={nomeDoSetorEmFoco} />
-            )}
-          </GlassCard>
-          <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-barras">
-            <Eyebrow codigo="2.3" texto="despesa por categoria" />
-            <BarrasDeCategoria
-              itens={barrasDeDespesa}
-              total={despesaDoRecorte}
-              nomeDoSetor={nomeDoSetorEmFoco}
-              corDaBarra={corDaBarraDoRecorte}
+      {isPending ? (
+        <EsqueletoDaDre />
+      ) : isError ? (
+        <EstadoErroDaDre aoTentarNovamente={() => void refetch()} />
+      ) : (
+        <>
+          <div className="flex flex-col gap-4">
+            <MedidoresDaDre
+              receita={totais.receita}
+              despesa={totais.despesa}
+              saldo={totais.saldo}
+              receitaAnterior={totaisAnteriores.receita}
+              despesaAnterior={totaisAnteriores.despesa}
+              saldoAnterior={totaisAnteriores.saldo}
+              rotuloAnterior={rotuloAnteriorCurto}
+              quantidadeDeSetores={quantidadeDeSetores}
             />
-          </GlassCard>
-        </div>
-      )}
-
-      {/*
-       * Cascata SÓ renderiza quando `itens` já resolveu (não durante
-       * `isPending`/`isError`) -- mesma disciplina dos 3 cartões abaixo e da
-       * tabela por categoria. O bug corrigido na Task 7 (`RioFluxo`/
-       * `FitaCaixa` desenhando dado fabricado enquanto a query ainda estava
-       * `isPending`, travados só por `isError`) não se repete aqui: a
-       * cascata recebe números já calculados por `resultado()`, mas o gate
-       * é de quem chama, não do componente -- e este `dadosResolvidos`
-       * cobre os dois casos (carregando E erro), não só o erro.
-       */}
-      {dadosResolvidos && (
-        <GlassCard className="flex flex-col gap-4 p-5" data-testid="dre-secao-cascata">
-          <Eyebrow codigo="2.3" texto="dre gerencial" />
-          <CascataDre receita={totais.receita} despesa={totais.despesa} />
-          <div className="flex items-center gap-2 border-t border-border-glass pt-3 text-sm text-text-secondary">
-            {totais.saldo >= 0 ? (
-              <TrendingUp aria-hidden className="size-4 text-positive" />
-            ) : (
-              <TrendingDown aria-hidden className="size-4 text-negative" />
-            )}
-            <span>
-              Margem líquida{' '}
-              <span
-                data-testid="dre-margem-liquida"
-                className={cn('num font-semibold', totais.receita > 0 && (totais.saldo >= 0 ? 'text-positive' : 'text-negative'))}
-              >
-                {margem}
-              </span>
-            </span>
+            <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
+              <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
+                <Eyebrow codigo="2.3" texto="resultado — seis meses" />
+                <SerieDeResultado serie={serie} />
+              </GlassCard>
+              <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-anel">
+                <Eyebrow codigo="2.3" texto="receita por setor" />
+                <AnelPorSetor fatias={fatiasPorSetor} receitaTotal={totais.receita} />
+              </GlassCard>
+            </div>
           </div>
-        </GlassCard>
+
+          {vazio ? (
+            <EstadoVazioDaDre rotuloPeriodo={rotulo} />
+          ) : (
+            /*
+             * O Demonstrativo (Task 3) OU a Matriz por setor (Task 6,
+             * alternador) + as barras de despesa por categoria (Task 5),
+             * lado a lado: as barras leem o MESMO recorte
+             * (`nomeDoSetorEmFoco`/Task 4) nas DUAS visões -- a Matriz
+             * também PÕE o recorte em foco (clique numa coluna chama
+             * `setSetorId`, a MESMA função que `ControlesDaDre` usa), então
+             * trocar de visão nunca perde o setor em foco.
+             */
+            <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
+              <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-demonstrativo">
+                <Eyebrow codigo="2.3" texto={visao === 'matriz' ? 'matriz por setor' : 'demonstrativo'} />
+                {visao === 'matriz' ? (
+                  <MatrizPorSetor
+                    colunas={colunasDaMatriz}
+                    total={totalDaMatriz}
+                    setorEmFoco={setorId}
+                    aoFocarSetor={setSetorId}
+                    rotuloAnterior={rotuloAnteriorCurto}
+                  />
+                ) : (
+                  <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={nomeDoSetorEmFoco} />
+                )}
+              </GlassCard>
+              <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-barras">
+                <Eyebrow codigo="2.3" texto="despesa por categoria" />
+                <BarrasDeCategoria
+                  itens={barrasDeDespesa}
+                  total={despesaDoRecorte}
+                  nomeDoSetor={nomeDoSetorEmFoco}
+                  corDaBarra={corDaBarraDoRecorte}
+                />
+              </GlassCard>
+            </div>
+          )}
+        </>
       )}
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <CartaoTotal label="Receita" testId="dre-total-receita" valor={totais.receita} isPending={isPending} isError={isError} />
-        <CartaoTotal label="Despesa" testId="dre-total-despesa" valor={totais.despesa} isPending={isPending} isError={isError} />
-        <CartaoTotal
-          label="Saldo"
-          testId="dre-total-saldo"
-          valor={totais.saldo}
-          isPending={isPending}
-          isError={isError}
-          corPorSinal
-        />
-      </div>
-
-      <GlassCard padding="none" className="overflow-x-auto" data-testid="dre-secao-tabela">
-        {isError ? (
-          <p role="alert" className="p-5 text-sm text-negative">
-            Não consegui carregar agora. Recarregue a página.
-          </p>
-        ) : isPending ? (
-          <div className="h-24 animate-pulse" role="status" aria-live="polite">
-            <span className="sr-only">Carregando a DRE…</span>
-          </div>
-        ) : linhas.length === 0 ? (
-          <p className="p-5 text-sm text-text-secondary">Nenhum lançamento em {rotulo}.</p>
-        ) : (
-          <table data-testid="tabela-dre" className="w-full min-w-[640px] border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-border-glass text-left text-xs tracking-wide text-text-muted uppercase">
-                <th scope="col" className="px-5 py-3 font-semibold">
-                  Categoria
-                </th>
-                <th scope="col" className="px-5 py-3 text-right font-semibold">
-                  Receita
-                </th>
-                <th scope="col" className="px-5 py-3 text-right font-semibold">
-                  Despesa
-                </th>
-                <th scope="col" className="px-5 py-3 text-right font-semibold">
-                  Saldo
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {linhas.map((l) => (
-                <tr key={l.categoriaId ?? '(sem-categoria)'} className="border-b border-border-glass last:border-0">
-                  <td className="px-5 py-3 text-text-primary">
-                    {nomeDaCategoria(l.categoriaId, categorias, categoriasPending)}
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <span className="num text-text-primary">{formatBRL(l.receita)}</span>
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <span className="num text-text-primary">{formatBRL(l.despesa)}</span>
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <ValorComSinal valor={l.saldo} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </GlassCard>
     </div>
   );
 }
