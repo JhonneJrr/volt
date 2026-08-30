@@ -1172,7 +1172,7 @@ Fecha a Fase A. Próximas: **B** (DRE) e **C** (Análises + Painel), com spec
 pronto e plano não escrito — desenho antes de código, como nas fases
 anteriores.
 
-### ▶️ Fase B (DRE) — canvas APROVADO e plano ESCRITO em 30/08. Em execução
+### ✅ Fase B (DRE) — FECHADA em 30/08. Código pronto, push PENDENTE de decisão do dono
 
 **O canvas foi aprovado** (*"AGORA SIM, está perfeito"*) depois de **quatro**
 rodadas de gráfico reprovadas: barras soltas, um Sankey, o "rio que drena" e o
@@ -1189,18 +1189,48 @@ de dado técnico e a Sora a de número de destaque — **nenhuma cor nova foi
 inventada**. Por isso o canvas carrega um quadro "tema claro": o padrão do app é
 o claro, e a direção tem de sobreviver nos dois.
 
-⚠️ **A CASCATA MORREU.** `CascataDre.tsx` sai inteiro e leva junto os 2 testes
-de `cascata-dre.spec.ts`. Com ela, morre também a regra de C5 ("sem setor em
+⚠️ **A CASCATA MORREU.** `CascataDre.tsx` saiu inteiro e levou junto os 2 testes
+de `cascata-dre.spec.ts`. Com ela, morreu também a regra de C5 ("sem setor em
 foco a cascata não aparece"): **nada some** — com o filtro em "Todos os
 setores", o cartão de despesa passa a somar a empresa inteira.
 
-**Plano:** `docs/superpowers/plans/2026-08-30-dre-fase-b.md` (9 tarefas).
+**Plano:** `docs/superpowers/plans/2026-08-30-dre-fase-b.md` (9 tarefas, executadas
+por `superpowers:subagent-driven-development` com o corte de processo que o dono
+pediu em voo: portão por tarefa cortado para só o spec da própria tarefa + lint +
+build, tarefas agrupadas em 2 lotes, revisão em Sonnet — a suíte inteira rodou
+UMA vez só, no fecho).
 **Canvas (o contrato):** https://claude.ai/code/artifact/4f820cca-efbe-4e3d-bf36-09353bafb492
 Arquivos de trabalho locais (git-ignored): `scratchpad/design-dre/`.
 
-**Fora do escopo:** o celular virou a **dívida 46** (decisão do dono, mesmo
-movimento do A3b) — o desenho está pronto no canvas, mas não há tarefa para ele.
-Dívidas 42 (cascata contábil) e 43 (PDF) seguem fora, como o spec manda.
+**Commits:** worktree `worktree-empresa-polimento`, `b55de76..c583c48` (16
+commits — 9 de tarefa/lote, 3 de fix round, 1 de fix wave final, mais os 3 de
+plano/docs). **NÃO estão em `master`** — nem no local nem no `origin` — porque
+`master` local (`d9840e5`) e `origin/master` (`fdb1ba1`) estão divergidos entre
+si por um motivo anterior a esta sessão, não investigado. Push/merge ficam
+pendentes da decisão do dono sobre qual `master` é o certo.
+
+**Portão de fecho medido, projeto por projeto, verde:** `unit` **802 passed**
+(790 + 7 T1 + 1 T6 + 4 T7); `visual-empresa` **445 passed** (uma falha inicial
+em `arrastar-hierarquia.spec.ts`, teste da Hierarquia sem relação com esta
+fase, confirmada flake de contenção por reprodução isolada); `visual` **215
+passed + 2 skipped** (duas falhas iniciais em `mare.spec.ts`, o flake NOMEADO
+no topo deste arquivo — `waitForTimeout` fixo, CPU disputada —, confirmadas
+por reprodução isolada).
+
+**Revisão final de branch inteiro (Opus):** "Com consertos" — achou 6
+Importantes de INTEGRAÇÃO entre as 8 tarefas (invisíveis por revisão fatiada),
+todos com fix barato. Um fix wave só, como o processo manda: **6 dos 7 itens do
+wave fechados e re-confirmados**; **1 ficou parcial** — o gate de erro das
+queries de transação cobriu a coluna "período anterior" (o "R$ 0,00" mentiroso
+virou "—"), mas não a query da janela de 6 meses, que ainda pode desenhar a
+série inteira em zero como se fosse dado real se só ela falhar. Registrado como
+achado residual aberto — não virou 2º fix wave (o processo não permite), fica
+para o dono decidir no fecho.
+
+**Fora do escopo, virou dívida nova:** o seletor de comparação de período
+(spec C7 prometia 4 controles próprios, a fase entregou 3 — comparação é
+sempre "mês anterior", fixo) é a **dívida 47**. O celular continua a **dívida
+46**. Dívidas 42 (cascata contábil) e 43 (PDF) seguem fora, como o spec manda.
 
 <details>
 <summary>Histórico — como o canvas chegou aqui (as quatro reprovações)</summary>
@@ -1976,6 +2006,20 @@ polimento visual da aba Cargo (Task 9).
     ⚠️ **Consequência viva enquanto não for feito:** abaixo de `sm` (640px) a
     DRE fica apertada, e isso é **aceito** — o que a Fase B garante é só que
     nada estoura na horizontal. Não é bug a reportar; é esta dívida.
+
+47. **O seletor de comparação da DRE — dívida aberta, achado da revisão final
+    (30/08).** O spec (PARTE C, §C7) promete quatro controles próprios da
+    DRE: filtro de setor, **seletor de comparação**, alternador de visão,
+    exportar. A Fase B entregou três — a comparação ficou fixa em "mês
+    anterior" (`periodoAnterior()`), sem controle para escolher outro
+    período (mesmo mês do ano passado, um período arbitrário). Não foi corte
+    silencioso do implementador: é decisão de escopo que a revisão final
+    achou sem registro — a tabela de auto-revisão do plano marcava C7 como
+    "coberto" antes da correção. Construir um seletor de verdade exige uma
+    QUARTA consulta de transação (o período escolhido), fora do "nenhuma
+    dependência/query nova" que a Fase B fixou como restrição global.
+    Candidato a Fase C, ou fase própria se a Torres pedir "comparar com o
+    mesmo mês do ano passado" na prática.
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 

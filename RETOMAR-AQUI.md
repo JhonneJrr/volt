@@ -1,7 +1,11 @@
 # RETOMAR AQUI
 
-**Campanha de reestruturação de UI/UX do Volt Empresa.** Quatro fases publicadas —
-a última em 30/08, o arrastar na Hierarquia. A Fase A está fechada.
+**Campanha de reestruturação de UI/UX do Volt Empresa.** A Fase A está fechada
+e publicada. **A Fase B (DRE) está fechada — código pronto, mas o push está
+PENDENTE**: o `master` local e o `origin/master` deste repositório estão
+divergidos por um motivo anterior a esta sessão, não investigado. O trabalho
+inteiro da Fase B vive no worktree `worktree-empresa-polimento`, commit
+`c583c48`.
 
 📍 **`docs/ROADMAP-EMPRESA.md` é a fonte da verdade.** Este arquivo é ponteiro.
 
@@ -17,6 +21,7 @@ a última em 30/08, o arrastar na Hierarquia. A Fase A está fechada.
 | **A3a + REDESIGN da Hierarquia** | `origin/master`, `b283f67..fe17105`, 33 commits (29/08) |
 | **A3b · arrastar** | `origin/master`, `27e1d54..72a8eca`, 9 commits (30/08) — **fecha a Fase A** |
 | **Migrations `0048`, `0049`, `0050`** | aplicadas e **provadas por comportamento** |
+| **Fase B · DRE** | worktree `worktree-empresa-polimento`, `b55de76..c583c48`, 16 commits (30/08) — **fechada, push PENDENTE** (ver aviso no topo) |
 
 A Hierarquia hoje é a tela redesenhada, com arrastar-e-soltar completo: mover
 pessoa por mouse ou teclado, na Grade e na Lista, com pergunta de cargo quando
@@ -52,17 +57,20 @@ CAMPANHA (4 telas)
 │   ├── A2 · os três painéis                ✅ publicado
 │   ├── A3a + REDESIGN                      ✅ publicado 29/08
 │   └── A3b · arrastar (dnd-kit)            ✅ publicado 30/08
-├── Fase B · DRE                            ⏳ spec pronto, plano não escrito
+├── Fase B · DRE                            ✅ FECHADA em 30/08 — push pendente
 └── Fase C · Análises + Painel              ⏳ spec pronto, plano não escrito
 ```
 
-⚠️ **Nas duas que faltam, o DESENHO VEM ANTES DO CÓDIGO.** Ordem explícita do
+⚠️ **Na que falta, o DESENHO VEM ANTES DO CÓDIGO.** Ordem explícita do
 dono em 29/08, depois de o redesign custar retrabalho: usar a `/design` para
-gerar o canvas, e só então implementar contra ele. O canvas do A3b (link
-abaixo) é a prova de que o método funciona — e desta vez o canvas **não é
+gerar o canvas, e só então implementar contra ele. Os canvas do A3b e da Fase B
+(links abaixo) são a prova de que o método funciona — e o canvas **não é
 git-ignored**, é um Artifact publicado que sobrevive à máquina.
 
-Canvas do A3b (referência de como fazer o próximo): https://claude.ai/code/artifact/1f9b54eb-751c-44c2-9cb6-9aff02380b73
+Canvas do A3b (referência): https://claude.ai/code/artifact/1f9b54eb-751c-44c2-9cb6-9aff02380b73
+Canvas da Fase B (DRE, aprovado depois de 4 rodadas de gráfico reprovadas — a
+lição: quando o dono reprova um CONCEITO, pare de iterar a execução e peça a
+referência dele): https://claude.ai/code/artifact/4f820cca-efbe-4e3d-bf36-09353bafb492
 
 ---
 
@@ -143,13 +151,45 @@ complete a mão depois do script.
 6. **Um agente pode parar sem seguir o contrato de status** ("vou esperar os
    testes terminar" e encerrar o turno) — cobre por `SendMessage` pedindo o
    status real antes de aceitar qualquer coisa como fechado.
-7. **Um processo "completed" pode continuar vivo** — ver lição 3 acima.
+7. **Um processo "completed" pode continuar vivo** — ver lição 3 acima. Achado
+   de novo na Fase B: um `TaskStop` marcou uma tarefa como parada, mas o par
+   node/vite na porta 5184 sobreviveu e só morreu com `Stop-Process -Force`.
+8. **Quando o dono reprova um CONCEITO, pare de iterar a execução dele.**
+   Custou 4 rodadas na Fase B: 2 gráficos reprovados por execução ruim de um
+   conceito já aceito, mas as 2 seguintes ("rio que drena", waterfall em
+   degraus) foram reprovações do CONCEITO — e cada uma foi respondida com mais
+   uma versão do MESMO conceito, mais arrumada. O que destravou foi parar de
+   desenhar e pedir a referência visual do dono.
+9. **Revisão fatiada (por tarefa/lote) não vê integração entre as peças.** A
+   revisão final de branch inteiro da Fase B achou 6 defeitos que as 3
+   revisões por lote, cada uma vendo só a própria fatia, não tinham como ver:
+   um sentinela `null` sobrecarregado com dois significados em módulos
+   diferentes, uma regressão de `overflow-x-auto` que um lote perdeu e outro
+   (construído depois) já tinha corrigido do lado, um botão de export ativo
+   durante erro. Portão por tarefa não substitui a revisão do conjunto.
 
 ### Dívidas abertas
 
 Lista completa na PARTE 6 do `ROADMAP-EMPRESA.md`. As que mais mordem: o **código
 das abas dormente** (vivo por `localStorage`, com **três contratos de criação de
 cargo** convivendo), o **deep link `?aba=setores` inerte**, **mover no toque +
-a Lista no celular** (desenho pronto no canvas do A3b, página 2), e o **flake
+a Lista no celular** (desenho pronto no canvas do A3b, página 2), o **flake
 do `mare.spec.ts`/`nota-fiscal.spec.ts`** — ambiental, dependente de CPU
-disputada, documentado e não uma regressão.
+disputada, documentado e não uma regressão —, e as duas novas da Fase B: **o
+DRE no celular (46)** e **o seletor de comparação de período (47)**.
+
+⚠️ **Achado residual da Fase B, aberto de propósito:** a query da janela de 6
+meses da DRE (`itensDaSerie`, `DrePage.tsx`) não tem `isPending`/`isError`
+próprios — se só ela falhar (as outras duas OK), `SerieDeResultado` desenha 6
+meses em R$ 0,00 como se fosse apuração real, sem nenhum "—" ou aviso. É a
+mesma classe de defeito que o achado 4 da revisão final consertou na coluna de
+período anterior, mas a query da série ficou de fora — o processo SDD não
+permite um segundo fix wave depois da revisão final, então isto fica para o
+dono decidir: publicar com esta dívida registrada, ou pedir mais uma rodada.
+Detalhe completo: `.superpowers/sdd/2026-08-30-dre-fase-b/progress.md`.
+
+⚠️ **`master` local e `origin/master` estão divergidos**, por um motivo
+anterior a esta sessão (não investigado): `master` local aponta pra
+`d9840e5`, `origin/master` pra `fdb1ba1`. A Fase B partiu de `fdb1ba1`, não do
+`master` local — então nem merge nem push são triviais até essa divergência
+ser entendida. Não mexi nisso; fica para o dono.
