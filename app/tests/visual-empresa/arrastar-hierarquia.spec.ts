@@ -496,6 +496,38 @@ test('a faixa de desfazer troca de dono quando outra pessoa e movida', async ({ 
 });
 
 /**
+ * Achado da rodada 1 de revisão da Task 4: `moverPessoa`/`aoSoltar` fecham a
+ * faixa "Desfazer" numa recusa (`setDesfazer(null)` no `case 'recusado'` e
+ * no `catch` -- docblock de `moverPessoa`) porque as duas faixas fixas
+ * (`recusa` e "Desfazer") dividem a MESMA posição (`fixed bottom-16`); sem
+ * isso, um banner de sucesso ficaria sobreposto a um banner de recusa
+ * seguinte. Esse gatilho não tinha teste próprio -- é o que este teste
+ * cobre. Reusa a mesma fixture Gerente+Diego que "soltar numa celula
+ * recusada NAO chama a RPC" (acima) já usa para produzir uma recusa real
+ * ("fora do alcance"), e o mesmo destino "permitida" (Comercial×3) que
+ * aquele teste também usa para um movimento de verdade.
+ */
+test('uma recusa fecha o banner de Desfazer que ja estava aberto', async ({ page }) => {
+  await abrirHierarquiaComoGerente(page);
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', (rota) => rota.fulfill({ status: 204, body: '' }));
+
+  // move o Diego de verdade primeiro -- Comercial×5 (Analista) para
+  // Comercial×3 (Coordenadora), destino "permitida" da Gerente.
+  await arrastar(page, page.locator(`[data-alca="${DIEGO_ID}"]`), page.locator(celula(SETOR_COMERCIAL.id, 3)));
+  // âncora positiva: o banner de Desfazer estava mesmo visível ANTES da recusa
+  await expect(page.getByRole('button', { name: 'Desfazer' })).toBeVisible();
+
+  // "Sem setor" -- fora do alcance da Gerente (mesmo motivo do teste "a
+  // celula recusada SOB O CURSOR..." acima). A fixture mockada é estática
+  // (docblock do teste "troca de dono", acima), então a alça do Diego
+  // continua em Comercial×5 para este segundo arrasto.
+  await arrastar(page, page.locator(`[data-alca="${DIEGO_ID}"]`), page.locator(celula(null, 5)));
+
+  await expect(page.locator('[data-recusa-arrasto]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Desfazer' })).toHaveCount(0);
+});
+
+/**
  * O terceiro caso do brief ("a faixa some... ao trocar de visão") não veio
  * com código pronto no Step 1 -- só a exigência no Step 3 e no checklist de
  * auto-revisão. `ArrastarNaHierarquia` é UM SÓ `DndContext` para Grade e
