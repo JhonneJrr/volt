@@ -175,10 +175,22 @@ export function DrePage() {
     for (let i = 0; i < 5; i += 1) cursor = periodoAnterior(cursor.ano, cursor.mes);
     return periodoDoMes(cursor.ano, cursor.mes).dataInicio;
   }, [ano, mes]);
-  const { data: itensDaSerie, refetch: refetchSerie } = useTransacoes({
+  const {
+    data: itensDaSerie,
+    isPending: itensDaSeriePending,
+    isError: itensDaSerieError,
+    refetch: refetchSerie,
+  } = useTransacoes({
     dataInicio: inicioDaSerie,
     dataFim: periodo.dataFim,
   });
+  // Mesma classe de defeito de `comparacaoIndisponivel` acima, achado na
+  // MESMA revisão final: sem este flag, uma falha SÓ nesta consulta (as
+  // outras duas OK) deixava `itensDaSerie` em `undefined` -- `serieMensal`
+  // recebia `[]` e desenhava os seis meses do gráfico em R$ 0,00, como se
+  // fosse apuração real. `SerieDeResultado` troca o desenho por um aviso
+  // quando o flag está `true`.
+  const serieIndisponivel = itensDaSeriePending || itensDaSerieError;
   const serie = useMemo(() => serieMensal(itensDaSerie ?? [], { ano, mes }, 6), [itensDaSerie, ano, mes]);
 
   const totais = useMemo(() => resultado(itens ?? []), [itens]);
@@ -374,7 +386,7 @@ export function DrePage() {
             <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
               <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
                 <Eyebrow codigo="2.3" texto="resultado — seis meses" />
-                <SerieDeResultado serie={serie} />
+                <SerieDeResultado serie={serie} indisponivel={serieIndisponivel} />
               </GlassCard>
               <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-anel">
                 <Eyebrow codigo="2.3" texto="receita por setor" />

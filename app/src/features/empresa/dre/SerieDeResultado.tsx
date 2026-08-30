@@ -4,6 +4,16 @@ import { formatBRL, formatBRLCompacto } from '../../../lib/format';
 
 export interface SerieDeResultadoProps {
   serie: PontoMensal[];
+  /**
+   * Achado residual da revisão final da Fase B: a consulta da janela de 6
+   * meses (`itensDaSerie`, `DrePage.tsx`) só tinha `refetch`, nunca
+   * `isPending`/`isError` -- uma falha SÓ nela virava `serieMensal([], ...)`
+   * e este componente desenhava os seis meses achatados em R$ 0,00, como se
+   * fosse apuração real (mesma classe de defeito que `comparacaoIndisponivel`
+   * já corrigiu nos medidores/Demonstrativo). `true` troca o desenho pelo
+   * aviso; `undefined`/`false` (o padrão) mantém o caminho feliz idêntico.
+   */
+  indisponivel?: boolean;
 }
 
 /* Geometria portada do canvas aprovado (quadro "Demonstrativo"). */
@@ -24,8 +34,27 @@ const MARGEM_DIR = 12;
  * A linha do ZERO está sempre no domínio, mesmo quando todos os meses são
  * positivos — é ela que deixa um mês negativo legível quando aparecer.
  */
-export function SerieDeResultado({ serie }: SerieDeResultadoProps) {
+export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResultadoProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+
+  // Nem o gráfico achatado em zero, nem os rótulos de mês sozinhos: os dois
+  // afirmariam uma forma (seis meses fechando exatamente em zero) que pode
+  // não ser verdade. Mesma altura fixa (`H`) do desenho de sempre, para não
+  // deslocar o resto da tela -- é o mesmo motivo do gate de estados da Task 8.
+  if (indisponivel) {
+    return (
+      <div
+        data-testid="dre-serie-resultado"
+        role="img"
+        aria-label="Resultado mensal indisponível no momento."
+        className="flex flex-col items-center justify-center gap-1 text-center"
+        style={{ height: H }}
+      >
+        <p className="text-sm text-text-secondary">Não consegui carregar o resultado dos últimos seis meses.</p>
+      </div>
+    );
+  }
+
   const valores = serie.map((p) => p.entradas - p.saidas);
   const maximo = Math.max(0, ...valores);
   const minimo = Math.min(0, ...valores);

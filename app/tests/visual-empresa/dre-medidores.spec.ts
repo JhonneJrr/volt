@@ -55,3 +55,46 @@ test('a serie tem tabela sr-only com os valores mes a mes', async ({ page }) => 
   const tabela = page.getByRole('table', { name: /resultado mensal/i });
   await expect(tabela.locator('tbody tr')).toHaveCount(6);
 });
+
+// Achado residual da revisão final da Fase B: `itensAnteriores` já ganhou
+// `isPending`/`isError` (`comparacaoIndisponivel`), mas `itensDaSerie` só
+// tinha `refetch` -- uma falha ISOLADA nela (as outras duas OK) caía em
+// `serieMensal([], ...)` e desenhava os seis meses em R$ 0,00 como se fosse
+// apuração real. Mesmo padrão de roteamento de `empresa-vistas.spec.ts`
+// ("enquanto a janela de 6 meses carrega"): a query da série é a única com
+// `data=gte.2026-03-01` (mês ativo, agosto/2026, menos 5 -- ver
+// `inicioDaSerie` em `DrePage.tsx`), as outras duas (mês ativo, mês
+// anterior) respondem com o corpo do `interceptarRest` do `beforeEach`.
+test('serie de seis meses: falha isolada mostra indisponibilidade, nunca R$ 0 fingido', async ({ page }) => {
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    const url = new URL(route.request().url());
+    const ehSerie = url.searchParams.getAll('data').includes('gte.2026-03-01');
+    if (ehSerie) {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 't1', tipo: 'entrada', valor: 178020, categoria_id: null, setor_id: null, conta_id: 'c1', data: '2026-08-10', efetivada: true, criado_em: new Date().toISOString() },
+        { id: 't2', tipo: 'saida', valor: 135840, categoria_id: null, setor_id: null, conta_id: 'c1', data: '2026-08-11', efetivada: true, criado_em: new Date().toISOString() },
+      ]),
+    });
+  });
+  await page.goto('/empresa/dre');
+
+  // As outras duas consultas resolveram com dado real: prova que só a série
+  // está indisponível, não a tela inteira em erro.
+  await expect(page.getByTestId('dre-medidor-receita')).toHaveText(/178\.020/);
+
+  const serie = page.getByTestId('dre-serie-resultado');
+  await expect(serie).toBeVisible();
+  await expect(serie).toHaveAttribute('aria-label', /indisponível/i);
+  await expect(serie).toContainText(/não consegui carregar/i);
+
+  // Ancora negativa COM ancora positiva acima: nenhum "R$ 0" fabricado, nem
+  // rotulo de mes que sozinho sugeriria um grafico real.
+  await expect(serie).not.toContainText(/R\$\s*0/);
+  await expect(serie.getByTestId('dre-serie-mes')).toHaveCount(0);
+});
