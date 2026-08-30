@@ -1172,6 +1172,43 @@ Fecha a Fase A. Próximas: **B** (DRE) e **C** (Análises + Painel), com spec
 pronto e plano não escrito — desenho antes de código, como nas fases
 anteriores.
 
+### ▶️ Fase B (DRE) — ESCOLHIDA pelo dono em 30/08. Canvas em iteração, plano NÃO escrito
+
+**O canvas está publicado e sobrevive à máquina:**
+**https://claude.ai/code/artifact/4f820cca-efbe-4e3d-bf36-09353bafb492**
+Arquivos de trabalho (git-ignored, só nesta máquina): `scratchpad/design-dre/`.
+Base: spec PARTE C + o levantamento já feito em
+`.superpowers/dre-redesign/levantamento-dre-atual.md` (fatos medidos do código
+atual — leia antes de replanejar qualquer coisa).
+
+**O que já está desenhado e não foi contestado:** o herói comum às duas visões
+(substitui os 3 cartões; `serieMensal` já existe, custo zero), o Demonstrativo
+com linha expansível, a Matriz por setor (a peça que mostra qual setor dá
+prejuízo — hoje impossível, a tela ignora `setor_id`), os três estados
+(consertando o layout shift medido em `DrePage.tsx:128`), e o celular.
+Decisão do dono: **mockup parado**, não protótipo — exceto o gráfico.
+
+**A cascata está em ITERAÇÃO com o dono, e é o item aberto.** Duas rodadas já
+reprovadas: (1) três barras soltas — *"essa parte do grafico eu acho feia"*;
+(2) um Sankey por setor — *"acho que voce n entendeu, olha o grafico do painel,
+ele é lindo"*. A referência dele é o **`RioFluxo.tsx` do Painel** (aprovado
+10/10): SVG puro, Bézier suavizada, gradiente + hachura diagonal, partículas de
+correnteza via `animateMotion`. A terceira versão — **o rio que drena** (a
+receita entra cheia, cada despesa é um afluente que rouba altura, o que chega
+na outra margem é o resultado; no prejuízo o rio SECA antes do fim e o leito
+exposto é hachurado) — usa a MESMA fórmula `suavizar()` do RioFluxo e está no
+quadro "▶ O FLUXO" do canvas, com hover/dica funcionando e cenário trocável
+(Comercial/Financeiro). **Aguarda o veredito do dono.**
+
+⚠️ Armadilha aprendida nesta iteração: `<text>` dentro do SVG não pinta neste
+runtime de canvas — os rótulos das despesas são HTML posicionado por cima
+(que também dá a tipografia real). Vale para qualquer artboard futuro.
+
+⚠️ O que o desenho já decidiu e o plano vai ter que honrar: a cascata passa a
+mostrar o SETOR EM FOCO, nunca o total — isso quebra `cascata-dre.spec.ts` DE
+PROPÓSITO (o `aria-label` passa a nomear o setor). Dívidas 42 (cascata contábil
+de verdade) e 43 (PDF) ficam fora, como o spec manda.
+
 ---
 
 <details>
