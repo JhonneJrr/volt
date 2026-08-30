@@ -91,7 +91,12 @@ test('serie de seis meses: falha isolada mostra indisponibilidade, nunca R$ 0 fi
   const serie = page.getByTestId('dre-serie-resultado');
   await expect(serie).toBeVisible();
   await expect(serie).toHaveAttribute('aria-label', /indisponível/i);
-  await expect(serie).toContainText(/não consegui carregar/i);
+  // Texto NEUTRO, não "não consegui carregar": `indisponivel` é
+  // `isPending || isError` sem distinguir os dois -- ver o comentário em
+  // `SerieDeResultado.tsx`. Este teste força `isError` (500), mas o texto
+  // visível não pode afirmar falha, porque no caso comum (só `isPending`,
+  // a janela é 6x maior que as outras duas consultas) nada falhou de fato.
+  await expect(serie).toContainText(/indisponível no momento/i);
 
   // Ancora negativa COM ancora positiva acima: nenhum "R$ 0" fabricado, nem
   // rotulo de mes que sozinho sugeriria um grafico real.

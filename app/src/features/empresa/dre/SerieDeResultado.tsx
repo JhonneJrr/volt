@@ -41,6 +41,14 @@ export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResulta
   // afirmariam uma forma (seis meses fechando exatamente em zero) que pode
   // não ser verdade. Mesma altura fixa (`H`) do desenho de sempre, para não
   // deslocar o resto da tela -- é o mesmo motivo do gate de estados da Task 8.
+  //
+  // Achado da revisão de código: `indisponivel` é `isPending || isError`
+  // (`DrePage.tsx`) -- as duas coisas, sem distinguir. Um texto de FALHA
+  // ("não consegui carregar") afirmaria erro mesmo no caso comum de só
+  // ainda estar pendente (a janela da série é 6x maior que as outras duas
+  // consultas, sem stagger/dedupe entre elas -- plausível ela ainda estar
+  // em voo quando o resto da tela já resolveu). O texto fica NEUTRO, no
+  // mesmo tom do `aria-label` -- não assevera nem falha nem pendência.
   if (indisponivel) {
     return (
       <div
@@ -50,7 +58,7 @@ export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResulta
         className="flex flex-col items-center justify-center gap-1 text-center"
         style={{ height: H }}
       >
-        <p className="text-sm text-text-secondary">Não consegui carregar o resultado dos últimos seis meses.</p>
+        <p className="text-sm text-text-secondary">Resultado mensal indisponível no momento.</p>
       </div>
     );
   }
