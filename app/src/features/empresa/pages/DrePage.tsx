@@ -11,6 +11,7 @@ import type { Categoria, Transacao, UUID } from '../../../types';
 import { corDoSetor } from '../hierarquia/corDoSetor';
 import { CascataDre } from '../components/graficos/CascataDre';
 import { AnelPorSetor, type FatiaDoAnel } from '../dre/AnelPorSetor';
+import { BarrasDeCategoria, type ItemDeBarra } from '../dre/BarrasDeCategoria';
 import { ControlesDaDre } from '../dre/ControlesDaDre';
 import { Demonstrativo, type LinhaDoDemonstrativo } from '../dre/Demonstrativo';
 import { MedidoresDaDre } from '../dre/MedidoresDaDre';
@@ -253,6 +254,29 @@ export function DrePage() {
     [itensDoRecorte, itensAnterioresDoRecorte, categorias, categoriasPending],
   );
 
+  // Task 5, Fase B: "para onde vai a despesa" -- categorias de despesa do
+  // MESMO recorte que o Demonstrativo (`itensDoRecorte`), nunca a empresa.
+  // `pct` é sobre o total de despesa do recorte, não da empresa -- mesma
+  // regra da coluna "% da receita" do Demonstrativo, mas com o próprio total
+  // de despesa como base (é o que faz a soma das linhas fechar em 100%).
+  const despesaDoRecorte = useMemo(() => resultado(itensDoRecorte).despesa, [itensDoRecorte]);
+  const barrasDeDespesa = useMemo<ItemDeBarra[]>(() => {
+    const porCategoria = agregarPorCategoria(itensDoRecorte).filter((l) => l.despesa > 0);
+    return porCategoria.map((l) => ({
+      id: l.categoriaId,
+      rotulo: nomeDaCategoria(l.categoriaId, categorias, categoriasPending),
+      valor: l.despesa,
+      pct: despesaDoRecorte > 0 ? l.despesa / despesaDoRecorte : 0,
+    }));
+  }, [itensDoRecorte, categorias, categoriasPending, despesaDoRecorte]);
+  // A cor da barra é a do setor em foco (`corDoSetor()`, sempre) -- ou o
+  // token de acento único do app quando o recorte é a empresa inteira.
+  const corDaBarraDoRecorte = useMemo(() => {
+    if (setorId === null) return 'var(--color-accent)';
+    const setor = setores?.find((s) => s.id === setorId) ?? null;
+    return corDoSetor({ id: setorId, cor: setor?.cor ?? null });
+  }, [setorId, setores]);
+
   // Task 4, Fase B: as fatias do anel -- SEMPRE da empresa inteira (`itens`
   // não filtrado), nunca do setor em foco. `null` (Sem setor) nunca é
   // descartado, mesma disciplina de `resultadoPorSetor`. Fatia sem receita
@@ -325,15 +349,25 @@ export function DrePage() {
       )}
 
       {/*
-       * O Demonstrativo (Task 3, Fase B): as três linhas contábeis, com a
-       * linha-mãe expansível para as categorias. `nomeDoSetorEmFoco` (Task 4)
-       * troca a tabela para o setor filtrado -- nunca o topo acima.
+       * O Demonstrativo (Task 3) + as barras de despesa por categoria
+       * (Task 5), lado a lado: as duas peças leem o MESMO recorte
+       * (`nomeDoSetorEmFoco`/Task 4) -- troca com a tabela, nunca com o topo
+       * acima.
        */}
       {dadosResolvidos && (
         <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
           <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-demonstrativo">
             <Eyebrow codigo="2.3" texto="demonstrativo" />
             <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={nomeDoSetorEmFoco} />
+          </GlassCard>
+          <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-barras">
+            <Eyebrow codigo="2.3" texto="despesa por categoria" />
+            <BarrasDeCategoria
+              itens={barrasDeDespesa}
+              total={despesaDoRecorte}
+              nomeDoSetor={nomeDoSetorEmFoco}
+              corDaBarra={corDaBarraDoRecorte}
+            />
           </GlassCard>
         </div>
       )}

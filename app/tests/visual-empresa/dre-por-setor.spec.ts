@@ -95,3 +95,34 @@ test('com o filtro em Todos, o anel continua na tela — nada some', async ({ pa
   await expect(page.getByRole('button', { name: /todos os setores/i })).toBeVisible();
   await expect(page.getByTestId('dre-anel-setores')).toBeVisible();
 });
+
+/**
+ * Fase B, Task 5 — as barras "para onde vai a despesa" (`BarrasDeCategoria`).
+ * MESMO mock deste arquivo: 7 categorias de despesa (Folha é a maior, de
+ * longe — 74.900 contra 17.200 da segunda), o suficiente pra provar a regra
+ * "a partir da 6ª categoria vira Outras N" (top 5 individuais + 2 agrupadas).
+ */
+test('as barras listam as categorias de despesa, da maior para a menor', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  const barras = page.getByTestId('dre-barras-categoria');
+  // Âncora auto-retentante ANTES do `allTextContents()` (que lê uma vez só,
+  // sem retry) -- mesma armadilha já documentada em `paleta.spec.ts`: sob
+  // consulta ainda em voo, a leitura corre na frente do React e devolve [].
+  await expect(barras.getByTestId('dre-barra-rotulo').first()).toBeVisible();
+  const rotulos = await barras.getByTestId('dre-barra-rotulo').allTextContents();
+  expect(rotulos.length).toBeGreaterThan(1);
+  expect(rotulos[0]).toBe('Folha');
+});
+
+test('a partir da sexta categoria vira "Outras N categorias"', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  await expect(page.getByTestId('dre-barras-categoria')).toContainText(/outras \d+ categorias/i);
+});
+
+test('sem setor filtrado o cartao soma a empresa inteira, e diz isso', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  // A outra metade da prova de que NADA some com o filtro em "Todos"
+  // (a primeira metade, o anel, esta na Task 4).
+  await expect(page.getByTestId('dre-barras-categoria')).toBeVisible();
+  await expect(page.getByTestId('dre-barras-categoria')).toContainText(/empresa inteira/i);
+});
