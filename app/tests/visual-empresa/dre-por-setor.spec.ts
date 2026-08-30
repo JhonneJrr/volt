@@ -174,3 +174,39 @@ test('a barra "Outras" nao estoura 100% mesmo quando a cauda supera a lider', as
   );
   expect(larguraOutras).toBe(100);
 });
+
+/**
+ * Fase B, Task 6 — o alternador de visão (Demonstrativo/Matriz) e a Matriz
+ * por setor. MESMO mock deste arquivo: 3 setores nomeados + "Sem setor"
+ * (via `r4`/`d7`, sem `setor_id`) — os "4 setores" que a Matriz desenha.
+ */
+test('o alternador troca do Demonstrativo para a Matriz', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  await expect(page.getByTestId('dre-demonstrativo')).toBeVisible();
+  await page.getByRole('tab', { name: /matriz por setor/i }).click();
+  await expect(page.getByTestId('dre-matriz')).toBeVisible();
+  await expect(page.getByTestId('dre-demonstrativo')).toHaveCount(0);
+});
+
+test('a escolha de visao sobrevive a recarga', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  await page.getByRole('tab', { name: /matriz por setor/i }).click();
+  await expect(page.getByTestId('dre-matriz')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('dre-matriz')).toBeVisible();
+});
+
+test('a matriz tem uma coluna por setor mais a coluna Total', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  await page.getByRole('tab', { name: /matriz por setor/i }).click();
+  const matriz = page.getByTestId('dre-matriz');
+  await expect(matriz.getByRole('columnheader')).toHaveCount(6); // Setor + 4 setores + Total
+  await expect(matriz).toContainText(/total/i);
+});
+
+test('clicar numa coluna poe aquele setor em foco, e as barras seguem', async ({ page }) => {
+  await page.goto('/empresa/dre');
+  await page.getByRole('tab', { name: /matriz por setor/i }).click();
+  await page.getByRole('button', { name: /financeiro/i }).click();
+  await expect(page.getByTestId('dre-barras-categoria')).toContainText(/financeiro/i);
+});

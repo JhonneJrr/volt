@@ -5,12 +5,62 @@ import { cn } from '../../../components/ui/utils';
 import { corDoSetor } from '../hierarquia/corDoSetor';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { UUID } from '../../../types';
+import type { VisaoDaDre } from './visaoDaDre';
 
 export interface ControlesDaDreProps {
   setores: Setor[];
   /** `null` = "Todos os setores". */
   setorId: UUID | null;
   aoMudarSetor: (setorId: UUID | null) => void;
+  /** Task 6, Fase B — o alternador Demonstrativo/Matriz. */
+  visao: VisaoDaDre;
+  aoMudarVisao: (visao: VisaoDaDre) => void;
+}
+
+const VISOES: ReadonlyArray<{ id: VisaoDaDre; rotulo: string }> = [
+  { id: 'demonstrativo', rotulo: 'Demonstrativo' },
+  { id: 'matriz', rotulo: 'Matriz por setor' },
+];
+
+/**
+ * O alternador de visão (Task 6, Fase B) — `role="tablist"`/`role="tab"`,
+ * porque as duas visões são conteúdo mutuamente exclusivo da MESMA seção
+ * (não duas configurações independentes, que seria o par `aria-pressed` que
+ * o alternador Grade/Lista da Hierarquia usa). Mesmo par `aria-selected`/
+ * `aria-controls` de `BarraDeAbas` (`HierarquiaPage.tsx`), sem navegação por
+ * seta — clique/Enter/Espaço bastam para duas opções lado a lado.
+ *
+ * `min-h-11` em cada `<button>` (não no contêiner) força o piso de 44px do
+ * dedo mesmo com a altura visual de 34px do canvas — mesmo padrão do
+ * alternador Grade/Lista da Hierarquia (`HierarquiaPage.tsx`): o contêiner
+ * cresce para caber o botão maior, sem precisar de uma altura fixa própria.
+ */
+function AlternadorDeVisao({ visao, aoMudarVisao }: { visao: VisaoDaDre; aoMudarVisao: (v: VisaoDaDre) => void }) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Visão da DRE"
+      className="inline-flex items-center gap-0.5 rounded-control border border-border-glass bg-surface p-0.5"
+    >
+      {VISOES.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          role="tab"
+          aria-selected={visao === v.id}
+          onClick={() => aoMudarVisao(v.id)}
+          className={cn(
+            'flex min-h-11 items-center rounded-[7px] px-3 text-xs font-semibold whitespace-nowrap',
+            'transition-colors duration-[var(--duration-fast)] ease-glass',
+            'outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+            visao === v.id ? 'bg-accent-soft text-accent-strong' : 'text-text-secondary hover:bg-surface-hover',
+          )}
+        >
+          {v.rotulo}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 interface OpcaoDeSetor {
@@ -20,10 +70,9 @@ interface OpcaoDeSetor {
 }
 
 /**
- * A faixa de controles da DRE (microprocesso `2.3`, Fase B) — criada aqui na
- * Task 4 com só o filtro de setor; a Task 6 completa com o alternador de
- * visão (Demonstrativo/Matriz), o "vs. mês" e o CSV, que o canvas já desenha
- * na mesma faixa.
+ * A faixa de controles da DRE (microprocesso `2.3`, Fase B) — nasceu na
+ * Task 4 com só o filtro de setor; a Task 6 acrescenta o alternador de
+ * visão (Demonstrativo/Matriz), que o canvas desenha na mesma faixa.
  *
  * O filtro é botão + listbox no padrão ARIA APG (`aria-activedescendant`,
  * roving via `<ul tabIndex={-1}>`) — a MESMA técnica de `IconeSelect`
@@ -35,11 +84,13 @@ interface OpcaoDeSetor {
  * `aria-label` — via `aria-labelledby`, que inclui o próprio texto do botão;
  * a razão de não reaproveitar é o rótulo fixo obrigatório, não isso.)
  *
- * A escolha NÃO é lembrada em `localStorage` — só a visão é (Task 6); o setor
- * em foco é uma pergunta do momento, nunca um estado que sobrevive à troca de
- * mês ou de aba.
+ * A escolha de SETOR não é lembrada em `localStorage` — é uma pergunta do
+ * momento, nunca um estado que sobrevive à troca de mês ou de aba. A escolha
+ * de VISÃO é o oposto: `useVisaoDaDre` (`visaoDaDre.ts`) já grava e lê a
+ * chave lembrada; `ControlesDaDre` só recebe o valor e o `setter` prontos de
+ * `DrePage`, sem saber de `localStorage`.
  */
-export function ControlesDaDre({ setores, setorId, aoMudarSetor }: ControlesDaDreProps) {
+export function ControlesDaDre({ setores, setorId, aoMudarSetor, visao, aoMudarVisao }: ControlesDaDreProps) {
   const baseId = useId();
   const listaId = `${baseId}-lista`;
   const optId = (i: number) => `${baseId}-opt-${i}`;
@@ -122,7 +173,9 @@ export function ControlesDaDre({ setores, setorId, aoMudarSetor }: ControlesDaDr
   }
 
   return (
-    <div className="relative inline-flex" ref={raizRef}>
+    <div className="flex flex-wrap items-center gap-2">
+      <AlternadorDeVisao visao={visao} aoMudarVisao={aoMudarVisao} />
+      <div className="relative inline-flex" ref={raizRef}>
       <button
         ref={botaoRef}
         type="button"
@@ -198,6 +251,7 @@ export function ControlesDaDre({ setores, setorId, aoMudarSetor }: ControlesDaDr
           })}
         </ul>
       ) : null}
+      </div>
     </div>
   );
 }

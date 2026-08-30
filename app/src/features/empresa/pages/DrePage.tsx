@@ -14,8 +14,10 @@ import { AnelPorSetor, type FatiaDoAnel } from '../dre/AnelPorSetor';
 import { BarrasDeCategoria, type ItemDeBarra } from '../dre/BarrasDeCategoria';
 import { ControlesDaDre } from '../dre/ControlesDaDre';
 import { Demonstrativo, type LinhaDoDemonstrativo } from '../dre/Demonstrativo';
+import { MatrizPorSetor, type ColunaDaMatriz, type TotalDaMatriz } from '../dre/MatrizPorSetor';
 import { MedidoresDaDre } from '../dre/MedidoresDaDre';
 import { SerieDeResultado } from '../dre/SerieDeResultado';
+import { useVisaoDaDre } from '../dre/visaoDaDre';
 
 /**
  * As três linhas contábeis do Demonstrativo (Task 3, Fase B) a partir das
@@ -183,6 +185,10 @@ export function DrePage() {
   const { data: setores } = useSetores(espacoId);
   const [setorId, setSetorId] = useState<UUID | null>(null);
 
+  // Task 6, Fase B: o alternador de visão (Demonstrativo/Matriz), lembrado
+  // em `localStorage` -- ver `visaoDaDre.ts`.
+  const [visao, aoMudarVisao] = useVisaoDaDre();
+
   // Período de comparação: o mês anterior -- alimenta os selos de variação
   // da faixa de medidores (Task 2, Fase B). Query separada: filtro (data)
   // diferente da consulta acima, então o TanStack Query já a mantém à parte.
@@ -299,20 +305,66 @@ export function DrePage() {
       .sort((a, b) => b.receita - a.receita);
   }, [itens, setores]);
 
+  // Task 6, Fase B: as colunas da Matriz por setor -- SEMPRE da empresa
+  // inteira (`itens`/`itensAnteriores` não filtrados: a Matriz É o recorte
+  // "todos os setores lado a lado", filtrar entraria em conflito com o que
+  // ela existe para mostrar). `resultadoPorSetor` já inclui o balde `null`
+  // ("Sem setor") quando há transação sem setor no período -- mesma
+  // disciplina de `fatiasPorSetor`, sem o filtro `receita > 0` (a Matriz
+  // também mostra setor que só tem despesa).
+  const colunasDaMatriz = useMemo<ColunaDaMatriz[]>(() => {
+    const atual = resultadoPorSetor(itens ?? []);
+    const anteriorPorSetor = resultadoPorSetor(itensAnteriores ?? []);
+    return atual
+      .map((s) => {
+        const setor = s.setorId === null ? null : (setores?.find((x) => x.id === s.setorId) ?? null);
+        const ant = anteriorPorSetor.find((a) => a.setorId === s.setorId);
+        return {
+          setorId: s.setorId,
+          nome: s.setorId === null ? 'Sem setor' : (setor?.nome ?? 'Setor removido'),
+          cor: corDoSetor({ id: s.setorId, cor: setor?.cor ?? null }),
+          receita: s.receita,
+          despesa: s.despesa,
+          saldo: s.saldo,
+          receitaAnterior: ant?.receita ?? 0,
+          despesaAnterior: ant?.despesa ?? 0,
+          saldoAnterior: ant?.saldo ?? 0,
+        };
+      })
+      .sort((a, b) => b.receita - a.receita);
+  }, [itens, itensAnteriores, setores]);
+
+  const totalDaMatriz = useMemo<TotalDaMatriz>(
+    () => ({
+      receita: totais.receita,
+      despesa: totais.despesa,
+      saldo: totais.saldo,
+      receitaAnterior: totaisAnteriores.receita,
+      despesaAnterior: totaisAnteriores.despesa,
+      saldoAnterior: totaisAnteriores.saldo,
+    }),
+    [totais, totaisAnteriores],
+  );
+
   return (
     <div data-dre className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
 
       {/*
-       * A faixa de controles (Task 4, Fase B): por ora só o filtro de setor
-       * -- `ControlesDaDre` nasce aqui e a Task 6 completa com o alternador
-       * de visão/"vs. mês"/CSV que o canvas já desenha na mesma faixa.
+       * A faixa de controles (Task 4, Fase B): o filtro de setor + o
+       * alternador de visão (Task 6) -- `ControlesDaDre` monta os dois.
        */}
-      <div className="flex flex-none items-center gap-3">
+      <div className="flex flex-none flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <Eyebrow codigo="2.3" texto="dre gerencial · apuração" />
         </div>
-        <ControlesDaDre setores={setores ?? []} setorId={setorId} aoMudarSetor={setSetorId} />
+        <ControlesDaDre
+          setores={setores ?? []}
+          setorId={setorId}
+          aoMudarSetor={setSetorId}
+          visao={visao}
+          aoMudarVisao={aoMudarVisao}
+        />
       </div>
 
       {/*
@@ -349,16 +401,28 @@ export function DrePage() {
       )}
 
       {/*
-       * O Demonstrativo (Task 3) + as barras de despesa por categoria
-       * (Task 5), lado a lado: as duas peças leem o MESMO recorte
-       * (`nomeDoSetorEmFoco`/Task 4) -- troca com a tabela, nunca com o topo
-       * acima.
+       * O Demonstrativo (Task 3) OU a Matriz por setor (Task 6, alternador)
+       * + as barras de despesa por categoria (Task 5), lado a lado: as
+       * barras leem o MESMO recorte (`nomeDoSetorEmFoco`/Task 4) nas DUAS
+       * visões -- a Matriz também PÕE o recorte em foco (clique numa
+       * coluna chama `setSetorId`, a MESMA função que `ControlesDaDre`
+       * usa), então trocar de visão nunca perde o setor em foco.
        */}
       {dadosResolvidos && (
         <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
           <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-demonstrativo">
-            <Eyebrow codigo="2.3" texto="demonstrativo" />
-            <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={nomeDoSetorEmFoco} />
+            <Eyebrow codigo="2.3" texto={visao === 'matriz' ? 'matriz por setor' : 'demonstrativo'} />
+            {visao === 'matriz' ? (
+              <MatrizPorSetor
+                colunas={colunasDaMatriz}
+                total={totalDaMatriz}
+                setorEmFoco={setorId}
+                aoFocarSetor={setSetorId}
+                rotuloAnterior={rotuloAnteriorCurto}
+              />
+            ) : (
+              <Demonstrativo linhas={linhasDemonstrativo} rotuloAnterior={rotuloAnteriorCurto} nomeDoSetorEmFoco={nomeDoSetorEmFoco} />
+            )}
           </GlassCard>
           <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-barras">
             <Eyebrow codigo="2.3" texto="despesa por categoria" />
