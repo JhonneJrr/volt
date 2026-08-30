@@ -1110,7 +1110,72 @@ preso ao Admin** (renomear funciona; trocar, não). E o comentário logo acima
 
 ## Depois disso, a campanha continua
 
-### ▶️ A3b · arrastar — ESCOLHIDO pelo dono em 29/08. Canvas aprovado, plano escrito, código não começou
+### ✅ A3b · arrastar — FECHADO em 30/08, `27e1d54..72a8eca`, 9 commits
+
+**Plano executado por `subagent-driven-development`, 7 tarefas + revisão final
+whole-branch, todas revisadas** (T1, T3, T5, T6 limpas de saída; T2 e T4 com
+uma rodada de conserto cada, 3 e 1 Important; a revisão final whole-branch —
+o diff agregado das 8 tarefas juntas, lido depois de tudo pronto — achou 2
+Important que só uma leitura do branch INTEIRO pegaria, corrigidos numa
+rodada só). Ledger completo em
+`.superpowers/sdd/2026-08-29-hierarquia-a3b-arrastar/progress.md`.
+
+**O que a revisão final achou que nenhuma revisão por tarefa via:** a regra
+"só o próprio setor" da Lista estava escrita em TRÊS lugares independentes
+(visual, anúncio, autoridade) sem função compartilhada — cada tarefa que a
+tocou (T2, T6) a escreveu de novo, cada uma isolada parecia limpa. Extraída
+em `podeReceberNoSetor()`. E a faixa de recusa nunca se apagava sozinha —
+Tasks 2 e 4 introduziram duas faixas irmãs na mesma família visual, uma com
+botão de ação (Desfazer) e outra sem nada (recusa); só ficou visível lendo o
+ciclo de vida do componente inteiro.
+
+**Portão medido projeto por projeto:**
+
+| | |
+|---|---|
+| `unit` | **790 passed**, exit 0 (baseline 775 + 15 novos de `destinos-do-arrasto.spec.ts`) |
+| `visual-empresa` | **420/420** depois de isolar o único flake (`contraste-tokens.spec.ts`, ambiental, confirmado 22/22 isolado) |
+| `visual` | **217 passed + 2 skipped** (contagem real do projeto), com `mare.spec.ts`/`nota-fiscal.spec.ts` como flakes pré-existentes e JÁ DOCUMENTADOS — nenhum tocado pelo A3b (`git diff` vazio nos dois), e os dois passam 100% (27/27) quando isolados. Seis rodadas do projeto inteiro convergiram sempre para o MESMO par de arquivos, nunca para código novo |
+| lint | exit 0, **zero `jsx-a11y`** |
+| build | exit 0, `tsc -b` strict incluído |
+
+⭐ **Achado do fecho: uma rodada travada mascarava contenção real.** Entre as
+tentativas de fechar `visual`, achei 8 processos `node.exe` órfãos —
+incluindo um `playwright test --project=visual-empresa` que o próprio harness
+já tinha marcado "completed" havia várias rodadas, mas continuava vivo e
+respondendo. Encerrados (`Stop-Process -Force`), preservando só os 4
+processos legítimos dos servidores de dev. Depois disso, o padrão de falha
+convergiu de 9 → 3 (sempre o mesmo par de arquivos).
+
+**O que foi para produção:** arrastar uma pessoa entre setor/grau na Grade
+(mouse e teclado, com `dnd-kit`), a pergunta de cargo quando o grau de destino
+tem mais de um, desfazer o último movimento, e o mesmo gesto na Lista (que
+troca só o setor). Sem migration nesta fase — `definir_cargo_do_membro` já
+fazia a escrita.
+
+**Achado que mordeu de verdade durante a execução:** a Ruling 2 do próprio
+controlador (pré-flight scan, antes de despachar) estava errada — "não passe
+`accessibility.announcements`" deixava o dnd-kit falar INGLÊS com o
+`usuarioId` cru (`defaultAnnouncements` do `@dnd-kit/core`, que só entra
+quando a prop está AUSENTE, não quando preenchida). Achado e corrigido na
+rodada de conserto da Task 2; a Task 5 quase reintroduziu o mesmo bug porque o
+rascunho do plano ainda tinha o código velho — o brief foi reescrito contra o
+estado real do arquivo antes de despachar.
+
+**Dívida do A3b:** mover no toque (celular e tablet) e a Lista no celular —
+decisão do dono em 29/08, *"deixa como divida igual a outra"*. O desenho já
+está pronto no canvas, página "Publicado e adiado".
+
+Nota de sessão: `Sessoes/2026-08-30-a3b-arrastar-hierarquia.md` no vault.
+
+Fecha a Fase A. Próximas: **B** (DRE) e **C** (Análises + Painel), com spec
+pronto e plano não escrito — desenho antes de código, como nas fases
+anteriores.
+
+---
+
+<details>
+<summary>Histórico — como o A3b foi desenhado (29/08, antes da execução)</summary>
 
 **O canvas é o contrato, e desta vez ele NÃO morre com a máquina:**
 **https://claude.ai/code/artifact/1f9b54eb-751c-44c2-9cb6-9aff02380b73**
@@ -1159,6 +1224,8 @@ para gerar o canvas, e só então implementar contra ele.
 ⚠️ **O dono pediu a skill `/design` para o que ainda não tem mockup** — o A3b e
 as Fases B e C. É a resposta direta ao que custou a passada de design: desenhar
 antes, e o brief carregar o desenho.
+
+</details>
 
 ### ✅ RESOLVIDAS em 28/08 — as três viram DÍVIDA, por decisão do dono
 
