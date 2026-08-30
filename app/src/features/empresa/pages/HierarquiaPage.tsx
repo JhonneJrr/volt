@@ -442,7 +442,7 @@ export function HierarquiaPage() {
           trocou por baixo dele -- é este componente quem decide `grade` vs
           `lista`. A única linha nova aqui é essa prop; `ArrastarNaHierarquia`
           só a usa para fechar a faixa "Desfazer" numa troca de visão. */}
-      <ArrastarNaHierarquia espacoId={espacoId as UUID} quem={quemOlha} visao={visao}>
+      <ArrastarNaHierarquia espacoId={espacoId as UUID} quem={quemOlha} visao={visao} matriz={matriz}>
       {visao === 'grade' ? (
         <div className="px-6 pb-8 lg:px-8">
           {/* Achado da revisão: a tablist das abas NÃO pode ficar viva em modo

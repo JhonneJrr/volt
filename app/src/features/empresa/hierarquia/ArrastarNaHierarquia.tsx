@@ -34,25 +34,117 @@
  * a decisão de AUTORIDADE (quais cargos aparecem) já veio pronta de
  * `resolverSoltura`/`cargosOutorgaveis`, nunca recalculada aqui.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
+  KeyboardCode,
   KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
   type DragCancelEvent,
   type DragEndEvent,
+  type DragOverEvent,
   type DragStartEvent,
+  type KeyboardCoordinateGetter,
 } from '@dnd-kit/core';
 import { useDefinirCargoDoMembro } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { DialogoCargoDoDestino, type PerguntaDeCargo } from './DialogoCargoDoDestino';
-import { resolverSoltura, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
-import type { FaixaDeGrau, PessoaNaMatriz } from './montarMatriz';
+import { celulaAceita, idDaCelula, resolverSoltura, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
+import type { FaixaDeGrau, MatrizDaHierarquia, PessoaNaMatriz } from './montarMatriz';
 import type { VisaoDaHierarquia } from './visaoDaHierarquia';
 import type { UUID } from '../../../types';
+
+/** O que `over.data.current`/`useDroppable` de uma célula carregam
+ *  (`CelulaDaGrade.tsx:44`) — um tipo só, para `aoSoltar` e `aoPassarSobre`
+ *  (Task 5) nunca descreverem o mesmo formato duas vezes. */
+type AlvoDeCelula = { setorId: UUID | null; faixa: FaixaDeGrau; nomeDoSetor: string };
+
+/** "grau 5" ou "sem cargo definido" -- o mesmo texto nos dois lugares que
+ *  precisam nomear uma faixa em voz (`aoPassarSobre`, abaixo). */
+function textoDoGrau(nivel: number | null): string {
+  return nivel === null ? 'sem cargo definido' : `grau ${nivel}`;
+}
+
+/**
+ * Anda de célula em célula, pulando o que a autoridade recusa (Task 5).
+ *
+ * `droppableContainers` traz todos os `useDroppable` registrados, cada um com
+ * o `rect` medido -- `.getEnabled()` (`DroppableContainersMap`, não um array
+ * puro) já deixa de fora quem está `disabled`, então nenhuma célula inerte
+ * disputa a distância. Em vez de somar pixels (o `coordinateGetter` padrão do
+ * dnd-kit anda 25px por tecla -- não chega à célula vizinha nesta grade),
+ * achamos a célula VÁLIDA mais próxima na direção pedida -- assim uma coluna
+ * estreita e uma larga andam igual, e a célula fora do alcance nem entra na
+ * fila. "Pular a recusada" é o Critical da Fase 6 outra vez: oferecer um
+ * destino ao teclado e negá-lo só na hora de soltar é pior que nunca
+ * oferecer -- por isso `podeCair` filtra ANTES de qualquer candidata entrar
+ * na disputa por distância. (Consequência medida ao escrever o teste: uma
+ * célula recusada nunca vira `over` por navegação de teclado -- só o mouse
+ * alcança essa célula, e é por isso que o terceiro teste do arquivo de teste
+ * prova a frase "Recusado" arrastando de mouse, não com as setas.)
+ *
+ * ⚠️ **`currentCoordinates` é o canto superior esquerdo da ALÇA (24px), não o
+ * CENTRO da célula de origem** (`context.current.collisionRect`, que o
+ * dnd-kit deriva do `rect` do item arrastado, não do droppable). Numa célula
+ * larga com a alça encostada na esquerda, o CENTRO da própria célula de
+ * origem cai à DIREITA desse canto -- ou seja, sem excluir a origem, ela
+ * "vence" a disputa de distância contra a célula vizinha de verdade sempre
+ * que estiver mais perto do canto da alça do que a vizinha está (achado ao
+ * escrever o teste: `ArrowRight` "ficava parado" na própria origem). É por
+ * isso que quem chama passa em `podeCair` um id que já exclui a origem
+ * (`id !== origemId`, na composição feita no componente) -- filtrar por
+ * `celulaAceita` sozinho não bastava.
+ */
+const andarPelasCelulas =
+  (podeCair: (id: string) => boolean): KeyboardCoordinateGetter =>
+  (evento, { currentCoordinates, context: { droppableContainers } }) => {
+    const direcoes: Record<string, [number, number]> = {
+      [KeyboardCode.Right]: [1, 0],
+      [KeyboardCode.Left]: [-1, 0],
+      [KeyboardCode.Down]: [0, 1],
+      [KeyboardCode.Up]: [0, -1],
+    };
+    const passo = direcoes[evento.code];
+    if (!passo) return undefined;
+    evento.preventDefault();
+
+    const [dx, dy] = passo;
+
+    // `reduce`, não `forEach` + variável mutada por fora: TypeScript não
+    // acompanha a reatribuição de uma `let` de dentro de um callback para
+    // fins de estreitamento de tipo -- o `melhor` sairia preso ao tipo da
+    // DECLARAÇÃO (`null`) na leitura de depois, e `melhor ? melhor.x : ...`
+    // vira `never.x`, mesmo com o valor de verdade certo em runtime. `reduce`
+    // devolve o tipo do acumulador direto, sem esse problema.
+    const melhor = droppableContainers.getEnabled().reduce<{ x: number; y: number; distancia: number } | null>(
+      (atual, container) => {
+        if (!container.rect.current) return atual;
+        if (!podeCair(String(container.id))) return atual;
+        const centro = {
+          x: container.rect.current.left + container.rect.current.width / 2,
+          y: container.rect.current.top + container.rect.current.height / 2,
+        };
+        const deltaX = centro.x - currentCoordinates.x;
+        const deltaY = centro.y - currentCoordinates.y;
+        // só o que está de fato na direção pedida
+        if (dx !== 0 && Math.sign(deltaX) !== dx) return atual;
+        if (dy !== 0 && Math.sign(deltaY) !== dy) return atual;
+        // e alinhado no outro eixo, senão "→" saltaria na diagonal
+        if (dx !== 0 && Math.abs(deltaY) > container.rect.current.height) return atual;
+        if (dy !== 0 && Math.abs(deltaX) > container.rect.current.width) return atual;
+
+        const distancia = Math.hypot(deltaX, deltaY);
+        return !atual || distancia < atual.distancia ? { x: centro.x, y: centro.y, distancia } : atual;
+      },
+      null,
+    );
+
+    if (!melhor) return undefined;
+    return { x: melhor.x, y: melhor.y };
+  };
 
 /** As quatro vozes do dnd-kit, todas caladas -- ver o bloco de cima. Devolver
  *  `undefined` (em vez de omitir `announcements`) é o que impede o inglês de
@@ -97,10 +189,25 @@ function nomeDoCargoNaFaixa(faixa: FaixaDeGrau, cargoId: UUID | null): string | 
   return faixa.cargos.find((c) => c.id === cargoId)?.nome ?? null;
 }
 
+/** O grau (nível) do cargo ATUAL da pessoa, procurado nas faixas da matriz
+ *  inteira -- usado só para achar a CÉLULA DE ORIGEM do arrasto
+ *  (`aoPegar`/`aoPassarSobre`, Task 5), nunca para decidir autoridade (isso é
+ *  `destinosDoArrasto.ts`, que resolve o grau contra a faixa de DESTINO, um
+ *  problema diferente). `null` cobre "sem cargo" e "cargo que sumiu da
+ *  matriz visível". */
+function nivelDaPessoa(pessoa: PessoaNaMatriz, matriz: MatrizDaHierarquia): number | null {
+  if (pessoa.cargoId === null) return null;
+  for (const faixa of matriz.faixas) {
+    if (faixa.cargos.some((c) => c.id === pessoa.cargoId)) return faixa.nivel;
+  }
+  return null;
+}
+
 export function ArrastarNaHierarquia({
   quem,
   espacoId,
   visao,
+  matriz,
   children,
 }: {
   quem: QuemOlha;
@@ -109,6 +216,11 @@ export function ArrastarNaHierarquia({
    *  abaixo. Este componente não desenha nada diferente por visão; a Grade e
    *  a Lista continuam decisão de `HierarquiaPage`. */
   visao: VisaoDaHierarquia;
+  /** Prop nova da Task 5 -- só para o `coordinateGetter` do teclado achar de
+   *  volta setor/faixa a partir do `id` do droppable (`idDaCelula`), sem
+   *  reimplementar esse índice a partir de uma segunda fonte. `HierarquiaPage`
+   *  já tem `matriz` em mãos (de `useMatrizDaHierarquia`). */
+  matriz: MatrizDaHierarquia;
   children: React.ReactNode;
 }) {
   const definirCargo = useDefinirCargoDoMembro();
@@ -123,6 +235,25 @@ export function ArrastarNaHierarquia({
   // Preenchido pelo movimento bem-sucedido mais recente (dentro de
   // `moverPessoa`); `null` esconde a faixa. Task 4.
   const [desfazer, setDesfazer] = useState<EstadoDesfazer | null>(null);
+  // A célula de onde a pessoa pega partiu (Task 5) -- `aoPassarSobre` usa
+  // isto para NÃO anunciar quando `over` ainda é a própria origem (a colisão
+  // inicial do dnd-kit já aponta para a célula de origem no instante do
+  // pickup, mouse OU teclado, antes de qualquer movimento de verdade; sem
+  // este filtro "Sobre X, grau Y" atropelava "Pegou fulano" quase no mesmo
+  // tick) -- e o `coordinateGetter` do `KeyboardSensor` (abaixo) usa para
+  // NUNCA oferecer a própria origem como "vizinha mais próxima" (docblock de
+  // `andarPelasCelulas`).
+  //
+  // `useRef`, não `useState`: achado ao escrever o teste de `ArrowRight`. O
+  // `KeyboardSensor` congela o `coordinateGetter` (e tudo que ele fecha por
+  // closure) no instante em que o Espaço ATIVA o arrasto -- reatribuições de
+  // estado feitas DEPOIS disso (mesmo dentro do `onDragStart` da MESMA tecla)
+  // não chegam a essa closure já capturada; o `coordinateGetter` de uma tecla
+  // seguinte (a seta) via sempre `origemId` preso ao valor de ANTES do
+  // pickup (`null`). Um `ref` resolve porque é o MESMO objeto mutável em
+  // toda closure, capturada antes ou depois -- só a MUTAÇÃO de `.current`
+  // precisa acontecer a tempo, nunca uma nova identidade de variável.
+  const origemIdRef = useRef<string | null>(null);
 
   /**
    * A faixa "Desfazer" não sobrevive a uma troca de visão. Este componente
@@ -136,11 +267,37 @@ export function ArrastarNaHierarquia({
     setDesfazer(null);
   }, [visao]);
 
+  // Índice reverso `id do droppable → { setorId, faixa }`, para o
+  // `coordinateGetter` (Task 5) achar de volta o que uma célula É a partir do
+  // `id` que `idDaCelula` produziu (o MESMO id que `CelulaDaGrade.tsx:43`
+  // monta) -- nunca uma segunda leitura do formato da chave.
+  const celulasPorId = useMemo(() => {
+    const mapa = new Map<string, { setorId: UUID | null; faixa: FaixaDeGrau }>();
+    for (const coluna of matriz.colunas) {
+      for (const faixa of matriz.faixas) {
+        mapa.set(idDaCelula(coluna.setorId, faixa.nivel), { setorId: coluna.setorId, faixa });
+      }
+    }
+    return mapa;
+  }, [matriz]);
+
   const sensores = useSensors(
     // Sem a distância mínima, um clique na alça vira um arrasto de 0px e a
     // pessoa "se move" para onde já estava.
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor), // o coordinateGetter próprio entra na Task 5
+    useSensor(KeyboardSensor, {
+      coordinateGetter: andarPelasCelulas((id) => {
+        // `id !== origemIdRef.current` primeiro: a própria célula de origem
+        // SEMPRE passaria em `celulaAceita` (você já está nela) -- sem
+        // excluí-la, o `andarPelasCelulas` podia escolhê-la de volta como
+        // "vizinha mais próxima" (ver o docblock dele sobre
+        // `currentCoordinates`, e o docblock do `useRef` acima sobre por que
+        // não é um `useState`).
+        if (id === origemIdRef.current) return false;
+        const alvo = celulasPorId.get(id);
+        return alvo ? celulaAceita(alvo.setorId, alvo.faixa, quem).pode : false;
+      }),
+    }),
   );
 
   function aoPegar(evento: DragStartEvent) {
@@ -148,6 +305,10 @@ export function ArrastarNaHierarquia({
     if (!pessoa) return;
     setPega(pessoa);
     setRecusa(null);
+    // Mutação direta do `ref` (não `setState`) -- ver o docblock dele: o
+    // `KeyboardSensor` que esta MESMA tecla ativa já congelou seu
+    // `coordinateGetter`, e só a mutação de `.current` chega à closure presa.
+    origemIdRef.current = idDaCelula(pessoa.setorId, nivelDaPessoa(pessoa, matriz));
     setAnuncio(`Pegou ${pessoa.nome}. Solte numa célula para trocar setor ou cargo.`);
   }
 
@@ -161,6 +322,40 @@ export function ArrastarNaHierarquia({
   function aoCancelar(_evento: DragCancelEvent) {
     setPega(null);
     setAnuncio('Movimento cancelado.');
+  }
+
+  /**
+   * `onDragOver` (Task 5) -- o handler que faltava. Fala pela MESMA voz que
+   * os vizinhos (`setAnuncio`), nunca pelo `announcements` do dnd-kit (ver o
+   * docblock do topo do arquivo). Cobre os DOIS jeitos de "estar sobre uma
+   * célula": o mouse, que sobrevoa QUALQUER célula -- inclusive recusada, é
+   * assim que `CelulaDaGrade` já mostra a hachura desde a Task 2 -- e o
+   * teclado, cujo `coordinateGetter` (`andarPelasCelulas`, acima) só OFERECE
+   * célula aceita. Por isso, andando só de teclado, este handler nunca
+   * anuncia "Recusado" -- essa frase só nasce de um `over` que o mouse
+   * alcançou (ver o teste correspondente).
+   *
+   * `origemIdRef` (acima): a colisão do dnd-kit já resolve `over` para a
+   * PRÓPRIA célula de origem no instante do pickup, antes de qualquer
+   * movimento -- sem este filtro, o primeiro disparo deste handler atropelava
+   * "Pegou fulano" com "Sobre X, grau Y" antes de a pessoa ouvir o PEGOU.
+   * (Aqui um `useState` teria funcionado -- `onDragOver` é prop de um
+   * componente React que recebe closures frescas a cada render, diferente do
+   * `KeyboardSensor`, docblock do `ref` acima -- mas o mesmo `ref` serve aos
+   * dois lugares, e ter DOIS relógios para "onde a pessoa começou" é o tipo
+   * de duplicação que diverge sozinha.)
+   */
+  function aoPassarSobre(evento: DragOverEvent) {
+    const overId = evento.over ? String(evento.over.id) : null;
+    if (overId === null || overId === origemIdRef.current) return;
+    const alvo = evento.over?.data.current as AlvoDeCelula | undefined;
+    if (!alvo) return;
+    const veredito = celulaAceita(alvo.setorId, alvo.faixa, quem);
+    setAnuncio(
+      veredito.pode
+        ? `Sobre ${alvo.nomeDoSetor}, ${textoDoGrau(alvo.faixa.nivel)}. Enter para mover.`
+        : `Recusado: ${ROTULO_RECUSA[veredito.motivo!]}`,
+    );
   }
 
   /**
@@ -226,9 +421,7 @@ export function ArrastarNaHierarquia({
   async function aoSoltar(evento: DragEndEvent) {
     const pessoa = pega;
     setPega(null);
-    const alvo = evento.over?.data.current as
-      | { setorId: UUID | null; faixa: FaixaDeGrau; nomeDoSetor: string }
-      | undefined;
+    const alvo = evento.over?.data.current as AlvoDeCelula | undefined;
     if (!pessoa || !alvo) {
       setAnuncio('Movimento cancelado.');
       return;
@@ -302,6 +495,7 @@ export function ArrastarNaHierarquia({
     <DndContext
       sensors={sensores}
       onDragStart={aoPegar}
+      onDragOver={aoPassarSobre}
       onDragEnd={aoSoltar}
       onDragCancel={aoCancelar}
       accessibility={{
@@ -365,7 +559,19 @@ export function ArrastarNaHierarquia({
           sequência via teclado/mouse rápido monta um SEGUNDO overlay em cima
           do primeiro ainda animando: dois cartões em voo ao mesmo tempo,
           achado ao escrever `arrastar-hierarquia.spec.ts` (a soltura recusada
-          seguida de uma soltura permitida, no mesmo teste). */}
+          seguida de uma soltura permitida, no mesmo teste).
+
+          ⚠️ **Decisão da Task 5**: o rascunho do brief pedia `dropAnimation={
+          menosMovimento ? null : undefined}` (só desligar sob
+          `prefers-reduced-motion`). NÃO foi isso que entrou -- deixar
+          `undefined` no caso comum REABRIRIA o bug do parágrafo acima para
+          quem NÃO pediu movimento reduzido, que é a maioria. `null`
+          incondicional já satisfaz "respeita `prefers-reduced-motion` na
+          animação de arrastar" (spec B6) da forma mais forte possível: não há
+          animação nenhuma para a preferência desligar, em nenhum dos dois
+          casos. O teste `com movimento reduzido` (Task 5) prova que o GESTO
+          continua funcionando sob `reducedMotion: 'reduce'` -- não que a
+          animação muda, porque ela nunca existiu. */}
       <DragOverlay dropAnimation={null}>
         {pega ? (
           <div

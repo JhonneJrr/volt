@@ -555,3 +555,130 @@ test('a faixa de desfazer some ao trocar de visao', async ({ page }) => {
 
   await expect(page.getByRole('button', { name: 'Desfazer' })).toHaveCount(0);
 });
+
+/**
+ * ── Task 5 do plano A3b -- mover sem mouse (spec B6) ────────────────────────
+ * Tab/Espaço/setas/Enter/Esc, o `onDragOver` que faltava, e o `dropAnimation`
+ * sob `prefers-reduced-motion`.
+ */
+test('Tab chega na alca, Espaco pega, setas andam e Enter solta', async ({ page }) => {
+  await abrirHierarquia(page);
+  const chamadas: string[] = [];
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+    chamadas.push(rota.request().postData() ?? '');
+    await rota.fulfill({ status: 204, body: '' });
+  });
+
+  await page.locator(`[data-alca="${CARLA_ID}"]`).focus();
+  await page.keyboard.press('Space');
+  // `:not([data-cartao])` -- `[data-arrastando="sim"]` existe em DOIS
+  // lugares durante o arrasto (o cartão de ORIGEM esmaecido E o `DragOverlay`
+  // em voo, ver o docblock de `pegar()` acima); sem o filtro, violação de
+  // modo estrito (achado ao rodar este teste).
+  await expect(page.locator('[data-arrastando="sim"]:not([data-cartao])')).toBeVisible();
+  // Carla está em Comercial×3 -- o DONO (Otávio) não recorta nada
+  // (`celulaAceita` sempre `SIM` para `souDono`), então TODA célula é
+  // candidata do `coordinateGetter`, e a mais próxima à direita, alinhada na
+  // mesma linha, é Financeiro×3 (o mesmo grau, coluna vizinha).
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+
+  // A escrita é ASSÍNCRONA (mesmo motivo dos testes de mouse acima) -- espera
+  // o anúncio de sucesso ANTES de ler `chamadas`, senão a asserção corre
+  // contra a rede em voo.
+  await expect(page.locator('[data-anuncio-arrasto]')).toHaveText(/movida/);
+  expect(chamadas).toHaveLength(1);
+  expect(JSON.parse(chamadas[0]).p_setor).toBe(SETOR_FINANCEIRO.id);
+});
+
+test('Esc cancela e devolve o foco a alca', async ({ page }) => {
+  await abrirHierarquia(page);
+  const chamadas: string[] = [];
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+    chamadas.push(rota.request().postData() ?? '');
+    await rota.fulfill({ status: 204, body: '' });
+  });
+  await page.locator(`[data-alca="${CARLA_ID}"]`).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+
+  expect(chamadas).toHaveLength(0);
+  await expect(page.locator(`[data-alca="${CARLA_ID}"]`)).toBeFocused();
+});
+
+/**
+ * ── Por que a metade "Recusado" é de MOUSE, não de setas ───────────────────
+ * O brief pedia para confirmar, contra a fixture real, que a primeira seta a
+ * partir de Diego (Comercial×5, no papel de Gerente) encontra uma célula
+ * recusada -- e mandava ajustar direção/destino se não fosse o caso.
+ * Não é o caso, e a razão é estrutural, não de geometria: o `coordinateGetter`
+ * (`andarPelasCelulas`) filtra `podeCair` ANTES de qualquer célula virar
+ * candidata -- "pular a recusada" é o próprio contrato do Step 3 (nunca
+ * oferecer ao teclado um destino que a solta negaria). Para a Gerente, a
+ * grade renderizada tem só duas colunas (Comercial -- a dela -- e "Sem
+ * setor"; Financeiro nem MONTA, por `setoresVisiveis`) e dois graus (3 e 5).
+ * Comercial×3 e Comercial×5 são ACEITAS (a Coordenadora outorga a própria
+ * Coordenadora E a Analista, `cargoNaoMaiorQue`); as DUAS células de "Sem
+ * setor" são recusadas (`fora-do-setor`) e por isso NUNCA entram na lista de
+ * candidatas -- em NENHUMA direção a partir de Diego. `ArrowUp` (a única
+ * seta com candidata: Comercial×3, acima de Diego) prova PEGAR e ANDAR; a
+ * metade RECUSAR usa `pegar`/`pairarSobre` (mouse), que já prova a hachura
+ * visual desde a Task 2 e agora prova a frase também -- o MESMO handler
+ * (`aoPassarSobre`) atende os dois jeitos de entrada.
+ */
+test('a regiao aria-live anuncia pegar, andar, recusar e mover', async ({ page }) => {
+  await abrirHierarquiaComoGerente(page);
+  const live = page.locator('[data-anuncio-arrasto]');
+  await expect(live).toHaveAttribute('aria-live', 'polite');
+
+  // PEGAR e ANDAR -- fase de teclado.
+  await page.locator(`[data-alca="${DIEGO_ID}"]`).focus();
+  await page.keyboard.press('Space');
+  await expect(live).toHaveText(/Pegou Diego/);
+  await page.keyboard.press('ArrowUp');
+  await expect(live).toHaveText(/Comercial.*grau 3/i);
+  await page.keyboard.press('Escape');
+  // âncora positiva: o cancelamento não moveu ninguém e devolveu o foco --
+  // mesma prova do teste "Esc cancela", agora dentro do fluxo de 4 anúncios.
+  await expect(page.locator(`[data-alca="${DIEGO_ID}"]`)).toBeFocused();
+
+  // RECUSAR -- fase de mouse (ver o docblock acima sobre por que não é seta).
+  await pegar(page, page.locator(`[data-alca="${DIEGO_ID}"]`));
+  await pairarSobre(page, page.locator(celula(null, 5)));
+  await expect(live).toHaveText(/Recusado.*dentro do seu setor/i);
+  await page.mouse.up();
+
+  // MOVER -- um arrasto de mouse completo, sobre a célula aceita.
+  const chamadas: string[] = [];
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+    chamadas.push(rota.request().postData() ?? '');
+    await rota.fulfill({ status: 204, body: '' });
+  });
+  await arrastar(page, page.locator(`[data-alca="${DIEGO_ID}"]`), page.locator(celula(SETOR_COMERCIAL.id, 3)));
+  await expect(live).toHaveText(/movida/);
+  expect(chamadas).toHaveLength(1);
+});
+
+test.describe('com movimento reduzido', () => {
+  // ⚠️ `test.use({ reducedMotion })` NÃO existe como opção de topo no
+  // Playwright 1.61.1 -- é aceita e IGNORADA em silêncio. O tripwire
+  // `tests/sem-reducedmotion-fora-de-contextoptions.spec.ts` pega quem errar.
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  test('o cartao ainda move, sem animacao de queda', async ({ page }) => {
+    await abrirHierarquia(page);
+    const chamadas: string[] = [];
+    await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+      chamadas.push(rota.request().postData() ?? '');
+      await rota.fulfill({ status: 204, body: '' });
+    });
+    await arrastar(page, page.locator(`[data-alca="${CARLA_ID}"]`), page.locator(celula(SETOR_FINANCEIRO.id, 3)));
+    // A escrita é ASSÍNCRONA (mesmo motivo dos outros testes de arrasto no
+    // arquivo) -- espera o anúncio antes de ler `chamadas`, senão a asserção
+    // corre contra a rede em voo.
+    await expect(page.locator('[data-anuncio-arrasto]')).toHaveText(/movida/);
+    // âncora positiva: o gesto FUNCIONA -- reduzir movimento não pode desligá-lo
+    expect(chamadas).toHaveLength(1);
+  });
+});
