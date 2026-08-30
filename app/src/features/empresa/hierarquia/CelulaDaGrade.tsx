@@ -20,12 +20,20 @@ export type EstadoDeArrasto = 'parado' | 'aceso' | 'sobre' | 'apagado' | 'recusa
 
 export function CelulaDaGrade({
   setorId,
+  nomeDoSetor,
   faixa,
   quem,
   arrastando,
   children,
 }: {
   setorId: UUID | null;
+  /**
+   * Nome da coluna -- viaja no `data` do `useDroppable` só para a Task 3
+   * (`ArrastarNaHierarquia`) montar a frase do diálogo de pergunta de cargo
+   * ("Fulana vai para o Financeiro") sem duplicar a lista de setores num
+   * segundo lugar. Não decide autoridade nenhuma.
+   */
+  nomeDoSetor: string;
   faixa: FaixaDeGrau;
   quem: QuemOlha;
   /** Há alguém pego agora? Só então os estados de arrasto existem. */
@@ -33,7 +41,7 @@ export function CelulaDaGrade({
   children: React.ReactNode;
 }) {
   const id = idDaCelula(setorId, faixa.nivel);
-  const { setNodeRef, isOver } = useDroppable({ id, data: { setorId, faixa } });
+  const { setNodeRef, isOver } = useDroppable({ id, data: { setorId, faixa, nomeDoSetor } });
   const aceita = celulaAceita(setorId, faixa, quem);
 
   const estado: EstadoDeArrasto = !arrastando

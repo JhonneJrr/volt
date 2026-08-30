@@ -29,8 +29,10 @@
  * continua montada e MUDA, e o inglês nunca sai dela. `screenReaderInstructions`
  * troca a descrição da alça para português.
  *
- * O caso `'perguntar'` (grau com mais de um cargo outorgável) só guarda estado
- * nesta tarefa — a Task 3 monta o diálogo em cima dele.
+ * O caso `'perguntar'` (grau com mais de um cargo outorgável) monta
+ * `DialogoCargoDoDestino` (Task 3) em cima do estado que este arquivo guarda —
+ * a decisão de AUTORIDADE (quais cargos aparecem) já veio pronta de
+ * `resolverSoltura`/`cargosOutorgaveis`, nunca recalculada aqui.
  */
 import { useState } from 'react';
 import {
@@ -46,9 +48,9 @@ import {
 } from '@dnd-kit/core';
 import { useDefinirCargoDoMembro } from '../../../lib/hooks';
 import { mensagemDoBanco } from '../../../lib/onboarding';
+import { DialogoCargoDoDestino, type PerguntaDeCargo } from './DialogoCargoDoDestino';
 import { resolverSoltura, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
 import type { FaixaDeGrau, PessoaNaMatriz } from './montarMatriz';
-import type { Cargo } from '../../../lib/services/hierarquia';
 import type { UUID } from '../../../types';
 
 /** As quatro vozes do dnd-kit, todas caladas -- ver o bloco de cima. Devolver
@@ -81,12 +83,11 @@ export function ArrastarNaHierarquia({
   const [pega, setPega] = useState<PessoaNaMatriz | null>(null);
   const [recusa, setRecusa] = useState<string | null>(null);
   const [anuncio, setAnuncio] = useState('');
-  // Preenchido no caso 'perguntar'; a Task 3 monta o diálogo sobre ele.
-  const [pergunta, setPergunta] = useState<{
-    pessoa: PessoaNaMatriz;
-    setorId: UUID | null;
-    cargos: Cargo[];
-  } | null>(null);
+  // Preenchido no caso 'perguntar'; `DialogoCargoDoDestino` desenha em cima
+  // dele. `null` fecha o diálogo -- escolher OU cancelar volta para `null`
+  // (ver `aoEscolherCargoDaPergunta`/`aoCancelarPergunta` abaixo), o que
+  // também é o que zera o latch `data-pergunta-arrasto` de volta a "nao".
+  const [pergunta, setPergunta] = useState<PerguntaDeCargo | null>(null);
 
   const sensores = useSensors(
     // Sem a distância mínima, um clique na alça vira um arrasto de 0px e a
@@ -115,10 +116,47 @@ export function ArrastarNaHierarquia({
     setAnuncio('Movimento cancelado.');
   }
 
+  /**
+   * O envio de verdade para `definir_cargo_do_membro` -- único lugar que
+   * chama a mutação, para o caso `'mover'` direto E para a escolha no
+   * `DialogoCargoDoDestino` caírem no MESMO `try/catch`. Antes da Task 3
+   * existia uma cópia só (dentro do `case 'mover'`); duplicá-la para o
+   * caminho do diálogo era o risco concreto que o brief apontou ("não deixe
+   * esse caminho mudo de novo") -- uma segunda cópia diverge em silêncio se
+   * `mensagemDoBanco` ou a faixa `recusa` mudarem um dia.
+   *
+   * Único caminho da fase em que o servidor pode dizer NÃO depois de a UI já
+   * ter dito sim (RLS, 42883, conexão caindo…) -- sem o `try/catch` a
+   * promessa rejeitava dentro de um handler assíncrono, a pessoa voltava para
+   * a origem, e ninguém via aviso nenhum (`useDefinirCargoDoMembro` só tem
+   * `onSuccess`, nunca `onError`). `mensagemDoBanco` é a MESMA tradução que
+   * `PainelDePessoa.trocar` já usa para este erro -- não inventa texto novo.
+   * A faixa `recusa` é o lugar certo: já existe para a mesma frase visual de
+   * "não deu".
+   */
+  async function moverPessoa(pessoa: PessoaNaMatriz, setorId: UUID | null, cargoId: UUID | null) {
+    try {
+      await definirCargo.mutateAsync({
+        espacoId,
+        usuarioId: pessoa.usuarioId,
+        // Os DOIS campos, sempre: a RPC não aceita omissão e nulo apaga.
+        cargoId,
+        setorId,
+      });
+      setAnuncio(`${pessoa.nome} movida.`);
+    } catch (erro) {
+      const mensagem = mensagemDoBanco(erro);
+      setRecusa(mensagem);
+      setAnuncio(`Não foi possível mover ${pessoa.nome}. ${mensagem}`);
+    }
+  }
+
   async function aoSoltar(evento: DragEndEvent) {
     const pessoa = pega;
     setPega(null);
-    const alvo = evento.over?.data.current as { setorId: UUID | null; faixa: FaixaDeGrau } | undefined;
+    const alvo = evento.over?.data.current as
+      | { setorId: UUID | null; faixa: FaixaDeGrau; nomeDoSetor: string }
+      | undefined;
     if (!pessoa || !alvo) {
       setAnuncio('Movimento cancelado.');
       return;
@@ -134,36 +172,35 @@ export function ArrastarNaHierarquia({
         setAnuncio(`${pessoa.nome} continua onde estava.`);
         return;
       case 'perguntar':
-        // Nesta tarefa o diálogo ainda não existe: o estado é guardado e NADA
-        // é chamado. A Task 3 monta a caixa em cima deste mesmo estado.
-        setPergunta({ pessoa, setorId: soltura.setorId, cargos: soltura.cargos });
+        setPergunta({
+          pessoa,
+          setorId: soltura.setorId,
+          nomeDoSetor: alvo.nomeDoSetor,
+          cargos: soltura.cargos,
+          faixa: alvo.faixa,
+        });
         setAnuncio(`O grau de destino tem ${soltura.cargos.length} cargos. Escolha um.`);
         return;
       case 'mover':
-        // Único caminho da fase em que o servidor pode dizer NÃO depois de a
-        // UI já ter dito sim (RLS, 42883, conexão caindo…) -- sem o
-        // `try/catch` a promessa rejeitava dentro de um handler assíncrono, a
-        // pessoa voltava para a origem, e ninguém via aviso nenhum
-        // (`useDefinirCargoDoMembro` só tem `onSuccess`, nunca `onError`).
-        // `mensagemDoBanco` é a MESMA tradução que `PainelDePessoa.trocar` já
-        // usa para este erro -- não inventa texto novo. A faixa `recusa` é o
-        // lugar certo: já existe para a mesma frase visual de "não deu".
-        try {
-          await definirCargo.mutateAsync({
-            espacoId,
-            usuarioId: pessoa.usuarioId,
-            // Os DOIS campos, sempre: a RPC não aceita omissão e nulo apaga.
-            cargoId: soltura.cargoId,
-            setorId: soltura.setorId,
-          });
-          setAnuncio(`${pessoa.nome} movida.`);
-        } catch (erro) {
-          const mensagem = mensagemDoBanco(erro);
-          setRecusa(mensagem);
-          setAnuncio(`Não foi possível mover ${pessoa.nome}. ${mensagem}`);
-        }
+        await moverPessoa(pessoa, soltura.setorId, soltura.cargoId);
         return;
     }
+  }
+
+  /** O clique num cargo do `DialogoCargoDoDestino` -- fecha a pergunta (e o
+   *  latch `data-pergunta-arrasto` junto, via o mesmo `pergunta ? 'sim' :
+   *  'nao'` que já existia) e só ENTÃO chama a mutação, pelo mesmo caminho de
+   *  erro do caso 'mover'. */
+  async function aoEscolherCargoDaPergunta(cargoId: UUID) {
+    const atual = pergunta;
+    if (!atual) return;
+    setPergunta(null);
+    await moverPessoa(atual.pessoa, atual.setorId, cargoId);
+  }
+
+  /** Cancelar a pergunta: ninguém se move, nada é chamado -- só fecha. */
+  function aoCancelarPergunta() {
+    setPergunta(null);
   }
 
   return (
@@ -181,11 +218,21 @@ export function ArrastarNaHierarquia({
       <div data-anuncio-arrasto aria-live="polite" className="sr-only">
         {anuncio}
       </div>
-      {/* Marcador oculto do caso 'perguntar' -- sem diálogo nesta tarefa (a
-          Task 3 monta a caixa em cima do MESMO estado), mas o estado precisa
-          ser verificável: prova que a soltura ambígua ficou guardada, em vez
-          de silenciosamente descartada, sem esperar a Task 3 para provar. */}
+      {/* Marcador oculto do caso 'perguntar', da Task 2 -- criado ANTES de
+          `DialogoCargoDoDestino` existir, para provar que a soltura ambígua
+          ficava guardada em vez de silenciosamente descartada. Continua útil
+          ao lado do diálogo de verdade: é um sinal por atributo, sem
+          precisar resolver `getByRole('dialog')` -- e é o que o teste de
+          Task 2 já lê. `pergunta ? 'sim' : 'nao'` sempre foi reativo ao
+          estado; o bug era `pergunta` nunca voltar a `null` depois de aberto
+          -- `aoEscolherCargoDaPergunta`/`aoCancelarPergunta` (acima) fecham
+          os dois jeitos de sair do diálogo, e o marcador some junto. */}
       <span data-pergunta-arrasto={pergunta ? 'sim' : 'nao'} aria-hidden="true" className="sr-only" />
+      <DialogoCargoDoDestino
+        pergunta={pergunta}
+        aoEscolher={(cargoId) => void aoEscolherCargoDaPergunta(cargoId)}
+        aoFechar={aoCancelarPergunta}
+      />
       {recusa ? (
         <p
           data-recusa-arrasto

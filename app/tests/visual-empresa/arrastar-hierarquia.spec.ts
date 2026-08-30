@@ -307,3 +307,98 @@ test('a alca tem 44px de alvo tocavel', async ({ page }) => {
   expect(caixa!.height).toBeGreaterThanOrEqual(44);
   expect(caixa!.width).toBeGreaterThanOrEqual(24);
 });
+
+/**
+ * Task 3 do plano A3b -- o diálogo em cima do estado 'perguntar' que a Task 2
+ * só guardava (`[data-pergunta-arrasto]`, sem UI nenhuma). Soltar Carla no
+ * grau 5 do Financeiro é o caso ambíguo real da fixture: Analista + Analista
+ * Financeiro, os DOIS grau 5, os DOIS outorgáveis pelo dono.
+ *
+ * A escrita é ASSÍNCRONA (mesmo motivo dos testes de arrasto acima) --
+ * espera o anúncio de sucesso ANTES de ler `chamadas`, em vez de checar logo
+ * depois do `click()` (que corre contra a rede em voo).
+ */
+test('soltar num grau com DOIS cargos pergunta qual, e so move depois da escolha', async ({ page }) => {
+  await abrirHierarquia(page);
+  const chamadas: string[] = [];
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+    chamadas.push(rota.request().postData() ?? '');
+    await rota.fulfill({ status: 204, body: '' });
+  });
+
+  await arrastar(page, page.locator(`[data-alca="${CARLA_ID}"]`), page.locator(celula(SETOR_FINANCEIRO.id, 5)));
+
+  // nada foi chamado ainda -- a escolha é da pessoa
+  expect(chamadas).toHaveLength(0);
+  const dialogo = page.getByRole('dialog', { name: /Qual cargo do grau 5/i });
+  await expect(dialogo).toBeVisible();
+  await expect(dialogo.getByRole('button', { name: /^Analista/ })).toHaveCount(2);
+
+  await dialogo.getByRole('button', { name: /Analista Financeiro/ }).click();
+
+  await expect(page.locator('[data-anuncio-arrasto]')).toHaveText(/movida/);
+  expect(chamadas).toHaveLength(1);
+  expect(JSON.parse(chamadas[0]).p_cargo).toBe(CARGO_ANALISTA_FINANCEIRO.id);
+  // âncora positiva: o marcador de teste que a Task 2 nunca limpava volta a
+  // 'nao' quando o diálogo fecha por escolha -- não fica travado em 'sim'.
+  await expect(page.locator('[data-pergunta-arrasto]')).toHaveAttribute('data-pergunta-arrasto', 'nao');
+});
+
+test('cancelar a pergunta nao move ninguem', async ({ page }) => {
+  await abrirHierarquia(page);
+  const chamadas: string[] = [];
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+    chamadas.push(rota.request().postData() ?? '');
+    await rota.fulfill({ status: 204, body: '' });
+  });
+  await arrastar(page, page.locator(`[data-alca="${CARLA_ID}"]`), page.locator(celula(SETOR_FINANCEIRO.id, 5)));
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
+
+  expect(chamadas).toHaveLength(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // âncora positiva: ela continua onde estava
+  await expect(page.locator(celula(SETOR_COMERCIAL.id, 3)).getByText('Carla Mendes')).toBeVisible();
+  // âncora positiva: o marcador some junto com o diálogo, também no cancelamento
+  await expect(page.locator('[data-pergunta-arrasto]')).toHaveAttribute('data-pergunta-arrasto', 'nao');
+});
+
+/**
+ * ── Por que quem se move aqui é DIEGO, não Carla ───────────────────────────
+ * Carla já ocupa Coordenadora (grau 3) -- soltá-la em QUALQUER célula de
+ * grau 3 (Financeiro incluído, já que uma faixa é o MESMO grau em toda
+ * coluna, `montarMatriz.ts`) bate no ramo `mesmoGrau` de `resolverSoltura`
+ * (ela reafirma o cargo que já tem) e NUNCA chega a olhar `cargosOutorgaveis`
+ * -- um teste "grau com 1 cargo não pergunta" escrito assim passaria mesmo
+ * que o ramo `opcoes.length === 1` estivesse quebrado (falso verde). Diego
+ * (Comercial × grau 5, Analista) muda de GRAU de verdade ao ir para o grau 3
+ * (só Coordenadora) -- é isso que exercita o ramo real. Ele é trazido para a
+ * fixture do DONO só aqui, sobrescrevendo o `espaco_membros`/`membros_do_espaco`
+ * do `beforeEach` (mesmo padrão de `abrirHierarquiaComoGerente`).
+ */
+test('o grau com UM cargo nao pergunta nada', async ({ page }) => {
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: OTAVIO_ID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: CARLA_ID, papel: 'membro', cargo_id: CARGO_COORDENADORA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+    { usuario_id: DIEGO_ID, papel: 'membro', cargo_id: CARGO_ANALISTA.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: OTAVIO_ID, nome: 'Otávio Dono', avatar_url: null, papel: 'dono' },
+    { usuario_id: CARLA_ID, nome: 'Carla Mendes', avatar_url: null, papel: 'membro' },
+    { usuario_id: DIEGO_ID, nome: 'Diego', avatar_url: null, papel: 'membro' },
+  ]);
+  const chamadas: string[] = [];
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+    chamadas.push(rota.request().postData() ?? '');
+    await rota.fulfill({ status: 204, body: '' });
+  });
+
+  await abrirHierarquia(page);
+  await arrastar(page, page.locator(`[data-alca="${DIEGO_ID}"]`), page.locator(celula(SETOR_FINANCEIRO.id, 3)));
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // âncora positiva: o movimento aconteceu de verdade, com o único cargo da
+  // faixa -- não é ausência de diálogo por o gesto ter falhado silenciosamente.
+  await expect(page.locator('[data-anuncio-arrasto]')).toHaveText(/movida/);
+  expect(chamadas).toHaveLength(1);
+  expect(JSON.parse(chamadas[0]).p_cargo).toBe(CARGO_COORDENADORA.id);
+});

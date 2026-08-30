@@ -554,6 +554,7 @@ export function GradeHierarquia({
                     <CelulaDaGrade
                       key={coluna.setorId ?? 'sem-setor'}
                       setorId={coluna.setorId}
+                      nomeDoSetor={coluna.nome}
                       faixa={faixa}
                       quem={quem}
                       arrastando={arrastando}
