@@ -1172,6 +1172,39 @@ Fecha a Fase A. Próximas: **B** (DRE) e **C** (Análises + Painel), com spec
 pronto e plano não escrito — desenho antes de código, como nas fases
 anteriores.
 
+### ▶️ Fase B (DRE) — canvas APROVADO e plano ESCRITO em 30/08. Em execução
+
+**O canvas foi aprovado** (*"AGORA SIM, está perfeito"*) depois de **quatro**
+rodadas de gráfico reprovadas: barras soltas, um Sankey, o "rio que drena" e o
+waterfall em degraus. O que destravou não foi mais uma iteração do gráfico: foi
+o dono mandar **repensar a aba inteira** a partir de uma referência visual que
+ele escolheu — um dashboard financeiro escuro, estilo sala de controle.
+
+**A direção aprovada, e de onde cada peça veio:** os quatro medidores do topo
+(Resultado, Margem, Receita, Despesas), a área de seis meses com o valor escrito
+em cada ponto, o anel de receita por setor com legenda, as barras horizontais de
+despesa e a tabela com selos de variação em pill. Nada disso é estrangeiro ao
+app: o escuro é o `.tema-empresa` que já existe, a JetBrains Mono já é a fonte
+de dado técnico e a Sora a de número de destaque — **nenhuma cor nova foi
+inventada**. Por isso o canvas carrega um quadro "tema claro": o padrão do app é
+o claro, e a direção tem de sobreviver nos dois.
+
+⚠️ **A CASCATA MORREU.** `CascataDre.tsx` sai inteiro e leva junto os 2 testes
+de `cascata-dre.spec.ts`. Com ela, morre também a regra de C5 ("sem setor em
+foco a cascata não aparece"): **nada some** — com o filtro em "Todos os
+setores", o cartão de despesa passa a somar a empresa inteira.
+
+**Plano:** `docs/superpowers/plans/2026-08-30-dre-fase-b.md` (9 tarefas).
+**Canvas (o contrato):** https://claude.ai/code/artifact/4f820cca-efbe-4e3d-bf36-09353bafb492
+Arquivos de trabalho locais (git-ignored): `scratchpad/design-dre/`.
+
+**Fora do escopo:** o celular virou a **dívida 46** (decisão do dono, mesmo
+movimento do A3b) — o desenho está pronto no canvas, mas não há tarefa para ele.
+Dívidas 42 (cascata contábil) e 43 (PDF) seguem fora, como o spec manda.
+
+<details>
+<summary>Histórico — como o canvas chegou aqui (as quatro reprovações)</summary>
+
 ### ▶️ Fase B (DRE) — ESCOLHIDA pelo dono em 30/08. Canvas em iteração, plano NÃO escrito
 
 **O canvas está publicado e sobrevive à máquina:**
@@ -1208,6 +1241,16 @@ runtime de canvas — os rótulos das despesas são HTML posicionado por cima
 mostrar o SETOR EM FOCO, nunca o total — isso quebra `cascata-dre.spec.ts` DE
 PROPÓSITO (o `aria-label` passa a nomear o setor). Dívidas 42 (cascata contábil
 de verdade) e 43 (PDF) ficam fora, como o spec manda.
+
+**Como terminou:** o "rio que drena" foi reprovado (*"conceito errado,
+repensar"*), e a rodada seguinte — um waterfall em degraus, na gramática dos
+templates financeiros — também (*"pq vc continua revivendo esse modelo cascata
+do grafico? é muito feio, eu n aprovei"*). **A lição, e ela custou quatro
+rodadas:** quando o dono reprova um CONCEITO, iterar a execução do mesmo
+conceito é desperdício — por mais arrumado que fique, continua sendo a peça que
+ele recusou. O que resolveu foi parar de desenhar e **pedir a referência dele**.
+
+</details>
 
 ---
 
@@ -1919,6 +1962,20 @@ polimento visual da aba Cargo (Task 9).
     via endpoint compatível com OpenAI, com `GEMINI_API_KEY`. Documentação que
     mente sobre o provedor faz quem for mexer procurar a chave errada. Correção
     de uma linha, agendada para a Fase C da reestruturação.
+
+46. **O DRE no celular — dívida aberta por decisão do dono (30/08).** Mesmo
+    movimento do A3b, que adiou mover-no-toque e a Lista no celular: a Fase B é
+    **desktop e tablet**, e o celular sai do plano. **O desenho já existe** —
+    quadro "Celular" do canvas
+    (https://claude.ai/code/artifact/4f820cca-efbe-4e3d-bf36-09353bafb492):
+    quatro medidores viram dois, a tabela esconde a coluna do período anterior e
+    mantém valor + variação, a série guarda rótulo só nos extremos, as barras
+    mostram as 3 maiores mais "Outras", e **não há alternador** — a Matriz cai
+    para o Demonstrativo com o setor como filtro (é o que C8.4 do spec já
+    mandava). Alvos de toque de 44px.
+    ⚠️ **Consequência viva enquanto não for feito:** abaixo de `sm` (640px) a
+    DRE fica apertada, e isso é **aceito** — o que a Fase B garante é só que
+    nada estoura na horizontal. Não é bug a reportar; é esta dívida.
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
