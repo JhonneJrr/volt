@@ -166,20 +166,33 @@ test('todo alvo focavel da grade respeita o piso de 44px', async ({ page }) => {
   // button` pegava também os botões "Abas"/"Grade" do alternador, que vivem
   // FORA do branch da grade -- com a grade renderizando nada, `total` seria 2
   // e a sentinela `> 0` passaria verde num teste que promete a grade.
-  const focaveis = page.locator('[data-hierarquia] table button, [data-hierarquia] table a');
+  //
+  // ⚠️ Correção da rodada 1 de revisão da Tarefa 2 (plano A3b): a ALÇA de
+  // arrastar (`CartaoDePessoa.tsx`) é `<span role="button" tabindex="0">`, não
+  // `<button>` nem `<a>` -- sem `[role="button"]` neste locator, os cinco
+  // alvos alcançáveis por teclado que ela acrescentou eram INVISÍVEIS para
+  // esta guarda, e a contagem exata (20) continuava batendo por estar 5
+  // curta, não por estar certa. Isso incluiria uma alça abaixo de 44px sem
+  // vermelho nenhum -- a mesma classe de furo que a contagem exata existe
+  // para fechar.
+  const focaveis = page.locator(
+    '[data-hierarquia] table button, [data-hierarquia] table a, [data-hierarquia] table [role="button"]',
+  );
   const total = await focaveis.count();
   // E a contagem é EXATA contra a fixture, não `> 0`: 2 cabeçalhos de setor
   // (Comercial e Operações -- "Sem setor" é <div>, não botão) + 3 placas de
   // cargo (Gerente e Gerente de Ops no grau 3, Analista no grau 7) + 5
-  // cartões de pessoa (Dono Teste, Bruno, Diego, Marcos, Tiago) = 10, mais os
-  // TRÊS pontos de criação da Tarefa 2 do A3a, que quem olha aqui (o dono)
-  // alcança todos: 1 "Novo setor" (coluna fantasma) + 2 "Novo cargo neste
-  // grau" (faixas 3 e 7 -- a faixa "Sem cargo definido" não é grau e não
-  // recebe gatilho) + 6 "Pessoa" (as 6 células VAZIAS das 9 da matriz:
-  // ocupadas são Comercial×3, Comercial×7 e Sem setor×sem cargo), mais o
-  // QUARTO ponto de criação que o redesign de 29/08 acrescentou: 1 "Novo
-  // grau", a faixa tracejada que fecha a grade.
-  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(20);
+  // cartões de pessoa (Dono Teste, Bruno, Diego, Marcos, Tiago) + 5 ALÇAS
+  // (uma por pessoa, inclusive a do Dono Teste -- `aria-disabled`, mas ainda
+  // `role="button" tabindex="0"`) = 15, mais os TRÊS pontos de criação da
+  // Tarefa 2 do A3a, que quem olha aqui (o dono) alcança todos: 1 "Novo
+  // setor" (coluna fantasma) + 2 "Novo cargo neste grau" (faixas 3 e 7 -- a
+  // faixa "Sem cargo definido" não é grau e não recebe gatilho) + 6 "Pessoa"
+  // (as 6 células VAZIAS das 9 da matriz: ocupadas são Comercial×3,
+  // Comercial×7 e Sem setor×sem cargo), mais o QUARTO ponto de criação que o
+  // redesign de 29/08 acrescentou: 1 "Novo grau", a faixa tracejada que fecha
+  // a grade.
+  expect(total, 'a grade não desenhou o que a fixture manda -- o teste perdeu o alvo').toBe(25);
   for (let i = 0; i < total; i += 1) {
     const caixa = await focaveis.nth(i).boundingBox();
     if (!caixa) continue;

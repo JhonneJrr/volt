@@ -162,6 +162,48 @@ test('arrastar Carla para o Financeiro no MESMO grau move sem perguntar', async 
 });
 
 /**
+ * Achado Important da rodada 1 de revisão: o único caminho da fase em que o
+ * SERVIDOR pode dizer não DEPOIS de a UI já ter dito sim (RLS, 42883, conexão
+ * caindo…) não tinha `try/catch` nenhum -- a pessoa voltava para a origem e
+ * ninguém via aviso algum. `definir_cargo_do_membro` respondendo com erro é
+ * exatamente esse caminho: mesma soltura "permitida" da UI, recusada pelo
+ * banco por uma razão que a tela não podia prever (aqui, simulada com um
+ * corpo de erro cru, no formato que o Postgrest devolve).
+ */
+test('um movimento recusado pelo SERVIDOR mostra a mensagem, nao fica silencioso', async ({ page }) => {
+  await abrirHierarquia(page);
+  const chamadas: string[] = [];
+  await page.route('**/rest/v1/rpc/definir_cargo_do_membro', async (rota) => {
+    chamadas.push(rota.request().postData() ?? '');
+    await rota.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: '42501', message: 'permissao negada pela politica de linha', details: null, hint: null }),
+    });
+  });
+
+  await arrastar(
+    page,
+    page.locator(`[data-alca="${CARLA_ID}"]`),
+    page.locator(celula(SETOR_FINANCEIRO.id, 3)),
+  );
+
+  // A escrita é ASSÍNCRONA (mesmo motivo do teste de sucesso acima) -- espera
+  // o anúncio de erro ANTES de ler `chamadas`, senão a asserção corre contra
+  // a rede em voo.
+  await expect(page.locator('[data-anuncio-arrasto]')).toContainText('Não foi possível mover Carla Mendes');
+  // `mensagemDoBanco` (o mesmo tradutor que `PainelDePessoa.trocar` usa) devolve
+  // a mensagem crua quando não é um dos casos especiais (P0002, sessão, rede) --
+  // é ela que tem de aparecer na faixa `recusa` também. `[data-recusa-arrasto]`
+  // (não `getByText`) porque o texto é SUBSTRING do anúncio acima -- os dois
+  // casam por texto, só o atributo próprio desambigua.
+  await expect(page.locator('[data-recusa-arrasto]')).toHaveText('permissao negada pela politica de linha');
+  // âncora positiva: a RPC FOI chamada -- o silêncio de antes não era por
+  // falta de tentativa, era por falta de tratar a resposta.
+  expect(chamadas).toHaveLength(1);
+});
+
+/**
  * O caso 'perguntar' NÃO tem diálogo nesta tarefa (a Task 3 monta a caixa) --
  * mas o estado que `resolverSoltura` devolve tem de ficar guardado, não
  * descartado em silêncio. Soltar Carla no grau 5 (Analista + Analista

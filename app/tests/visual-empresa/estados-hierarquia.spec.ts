@@ -743,9 +743,12 @@ for (const visao of ['Grade', 'Lista'] as const) {
 
     // `.filter({ hasText })` desambigua da `<LiveRegion>` que o `DndContext`
     // (`ArrastarNaHierarquia`, Tarefa 2 do plano A3b) monta por conta própria
-    // -- `role="status"` também, sempre vazia até o primeiro arrasto, mesmo
-    // sem passar `accessibility.announcements` (comportamento padrão do
-    // dnd-kit; Ruling 2 do brief da Tarefa 2).
+    // -- `role="status"` também. Ela fica vazia SÓ ANTES do primeiro arrasto
+    // (que é o caso deste teste, que nunca arrasta ninguém); a correção da
+    // rodada 1 de revisão da Tarefa 2 é o que garante que, depois de um
+    // arrasto, ela continue muda -- sem `accessibility.announcements`
+    // explícito (`ArrastarNaHierarquia.tsx`), o dnd-kit cai nos próprios
+    // anúncios padrão e fala INGLÊS com o `usuarioId` cru.
     const status = page.locator('[data-hierarquia]').getByRole('status').filter({ hasText: 'Carregando' });
     await expect(status).toBeVisible();
     await expect(status).toContainText(/Carregando a (grade|lista)/);
