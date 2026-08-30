@@ -38,7 +38,9 @@ import {
   type CriacaoNaHierarquia,
   type OrigemDoCargoNovo,
 } from '../hierarquia/autoridadeDeCriacao';
+import { ArrastarNaHierarquia } from '../hierarquia/ArrastarNaHierarquia';
 import { DialogoCriarCargo } from '../hierarquia/DialogoCriarCargo';
+import type { QuemOlha } from '../hierarquia/destinosDoArrasto';
 import { FaixaDePrimeiroUso, hierarquiaEmPrimeiroUso } from '../hierarquia/EstadosDaHierarquia';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import { ListaHierarquia } from '../hierarquia/ListaHierarquia';
@@ -192,6 +194,21 @@ export function HierarquiaPage() {
    *  para `AbaCargos` E `PainelDeCargo` nunca divergirem nesse terceiro eixo
    *  — antes desta tarefa só `AbaCargos` existia, e calculava isto inline. */
   const permissoesPermitidas = souDono ? null : (meuCargo?.permissoes ?? []);
+
+  /**
+   * Quem está olhando o ARRASTO (Tarefa 2 do plano A3b) — os MESMOS quatro
+   * valores que os painéis já calculam acima, no formato que
+   * `destinosDoArrasto.ts` consome. Uma leitura só, passada para
+   * `ArrastarNaHierarquia` (decide) e para `GradeHierarquia` (Ruling 3 do
+   * controlador — ela repassa para `CartaoDePessoa`/`CelulaDaGrade`, nunca
+   * recalcula).
+   */
+  const quemOlha: QuemOlha = {
+    souDono,
+    meuUsuarioId: meuVinculo?.usuario_id ?? null,
+    meuCargo,
+    meuSetorId: meuVinculo?.setor_id ?? null,
+  };
 
   // Alternador: Abas segue sendo o padrão NO DESKTOP quando nada foi
   // escolhido ainda — trocar esse padrão e cortar as abas é a Tarefa 4, não
@@ -413,6 +430,13 @@ export function HierarquiaPage() {
         </div>
       </div>
 
+      {/* O `DndContext` do arrasto (Tarefa 2 do plano A3b) envolve as DUAS
+          visões, acima do alternador que já decidiu qual desenhar -- uma só
+          instância, para o cartão em voo não sumir se alguém trocar de visão
+          no meio do gesto (docblock de `ArrastarNaHierarquia.tsx`). O ramo
+          `abas` (legado, inalcançável pelo alternador) fica dentro por
+          simplicidade: sem `[data-alca]` nele, o contexto é inerte lá. */}
+      <ArrastarNaHierarquia espacoId={espacoId as UUID} quem={quemOlha}>
       {visao === 'grade' ? (
         <div className="px-6 pb-8 lg:px-8">
           {/* Achado da revisão: a tablist das abas NÃO pode ficar viva em modo
@@ -439,6 +463,7 @@ export function HierarquiaPage() {
               aoAbrirPessoa={(usuarioId) => setSelecao({ tipo: 'pessoa', id: usuarioId })}
               gastoPorSetorId={gastoPorSetorId}
               criacao={criacaoNaHierarquia}
+              quem={quemOlha}
             />
           )}
         </div>
@@ -544,6 +569,7 @@ export function HierarquiaPage() {
           )}
         </>
       )}
+      </ArrastarNaHierarquia>
 
       {/* A região única do painel (spec A4) — sempre no mesmo lugar,
           independente de `visao`/`aba`. As três seleções (`setor`, Tarefa 3;

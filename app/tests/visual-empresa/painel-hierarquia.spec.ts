@@ -83,7 +83,9 @@ test('clicar na placa do cargo abre o painel com o nome do cargo', async ({ page
 
 test('clicar no cartao da pessoa abre o painel com o nome da pessoa', async ({ page }) => {
   await abrirGrade(page);
-  await page.getByRole('button', { name: /Bruno/ }).click();
+  // `— ` desambigua do `role="button"` da ALÇA de arrastar ("Mover Bruno",
+  // Tarefa 2 do plano A3b) -- só o cartão de CONTEÚDO abre o painel.
+  await page.getByRole('button', { name: /Bruno —/ }).click();
 
   const painel = page.getByRole('dialog', { name: 'Pessoa' });
   await expect(painel).toBeVisible();

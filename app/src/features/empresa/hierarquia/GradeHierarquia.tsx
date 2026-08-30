@@ -41,12 +41,15 @@
  * nada aqui usa cor literal — só o token equivalente, que continua correto no
  * tema escuro.
  */
+import { useDndContext } from '@dnd-kit/core';
 import { Plus } from 'lucide-react';
 import { cn } from '../../../components/ui/utils';
 import { formatBRLSemCentavos } from '../../../lib/format';
 import { CriacaoInline } from '../components/CriacaoInline';
 import { CartaoDePessoa } from './CartaoDePessoa';
+import { CelulaDaGrade } from './CelulaDaGrade';
 import { corDoSetor } from './corDoSetor';
+import { podeArrastar, ROTULO_RECUSA, type QuemOlha } from './destinosDoArrasto';
 import { GatilhoDeGrauNovo, menorGrauAoAlcance } from './GatilhoDeGrauNovo';
 import type { CriacaoNaHierarquia } from './autoridadeDeCriacao';
 import type { FaixaDeGrau, MatrizDaHierarquia } from './montarMatriz';
@@ -209,6 +212,7 @@ export function GradeHierarquia({
   aoAbrirPessoa,
   gastoPorSetorId,
   criacao,
+  quem,
 }: {
   matriz: MatrizDaHierarquia;
   aoAbrirSetor: (setorId: UUID) => void;
@@ -223,9 +227,21 @@ export function GradeHierarquia({
    * ser dado real, não afirmar "R$ 0,00" que pode não ser verdade.
    */
   gastoPorSetorId: ReadonlyMap<UUID | null, number> | null;
+  /**
+   * Quem está olhando (Ruling 3 do controlador, Tarefa 2 do plano A3b) — o
+   * `CartaoDePessoa` precisa de `podeMover`/`motivoDeNaoMover` e a
+   * `CelulaDaGrade` precisa de `quem` para `celulaAceita`; nenhum dos dois é
+   * recalculado aqui, só repassado.
+   */
+  quem: QuemOlha;
 }) {
   /** Quantas colunas de dado a legenda "Setores" precisa cobrir. */
   const colunasDeSetor = matriz.colunas.length;
+  // Há alguém pego agora? O `DndContext` (`ArrastarNaHierarquia`) é o único
+  // dono desse estado; `useDndContext` é o jeito de perguntar sem duplicá-lo
+  // aqui dentro.
+  const { active } = useDndContext();
+  const arrastando = active !== null;
 
   return (
     <div className="overflow-x-auto">
@@ -535,33 +551,49 @@ export function GradeHierarquia({
                 {matriz.colunas.map((coluna) => {
                   const pessoas = matriz.pessoasEm(coluna.setorId, faixa.nivel);
                   return (
-                    <td key={coluna.setorId ?? 'sem-setor'} className="px-1 py-1.5 align-top">
-                      {/* Densidade do canvas (`:141`): 56px de piso, 5px de
-                          respiro, 4px entre cartões, e a tinta de fundo que
-                          desbota com o grau — igual a barra ao lado. */}
-                      <div
-                        className={cn(
-                          'flex h-full min-h-14 flex-col gap-1 rounded-[11px] p-[5px]',
-                          escala.fundo,
-                        )}
-                      >
-                        {pessoas.map((pessoa) => (
-                          <CartaoDePessoa
-                            key={pessoa.usuarioId}
-                            pessoa={pessoa}
-                            nomeDoSetor={coluna.nome}
-                            corDoAnel={corDoSetor({ id: coluna.setorId, cor: coluna.cor })}
-                            aoAbrir={aoAbrirPessoa}
-                          />
-                        ))}
+                    <CelulaDaGrade
+                      key={coluna.setorId ?? 'sem-setor'}
+                      setorId={coluna.setorId}
+                      faixa={faixa}
+                      quem={quem}
+                      arrastando={arrastando}
+                    >
+                      {/* Densidade do canvas (`:141`): 56px de piso, 4px
+                          entre cartões, e a tinta de fundo que desbota com o
+                          grau — igual a barra ao lado. O PISO e o RESPIRO
+                          (`min-h-14`/`p-1.5`) agora vêm de `CelulaDaGrade`
+                          (Tarefa 2 do A3b) -- duplicá-los aqui empilhava dois
+                          `min-h-14`, e a célula vazia inchava para 68px em vez
+                          dos 56px do mockup (`grade-hierarquia.spec.ts`,
+                          "a celula vazia da grade nao incha"). Este `<div>`
+                          só sobra para a tinta de fundo por faixa. */}
+                      <div className={cn('flex h-full flex-col gap-1 rounded-[11px]', escala.fundo)}>
+                        {pessoas.map((pessoa) => {
+                          const veredito = podeArrastar(pessoa, quem);
+                          return (
+                            <CartaoDePessoa
+                              key={pessoa.usuarioId}
+                              pessoa={pessoa}
+                              nomeDoSetor={coluna.nome}
+                              corDoAnel={corDoSetor({ id: coluna.setorId, cor: coluna.cor })}
+                              aoAbrir={aoAbrirPessoa}
+                              podeMover={veredito.pode}
+                              motivoDeNaoMover={veredito.motivo === null ? null : ROTULO_RECUSA[veredito.motivo]}
+                            />
+                          );
+                        })}
 
                         {/* "+ Pessoa" — o gatilho DENTRO da célula, que já sabe
                             o setor e (quando a faixa tem um cargo só) o cargo.
                             Só na célula VAZIA, verbatim do spec B4: com gente
                             dentro, o chamado viraria ruído em toda célula da
                             matriz. Cabe nos 56px sem inchar a célula: 44 (piso
-                            do dedo) + 2×5 de respiro = 54. */}
-                        {pessoas.length === 0 && criacao.podeCriarPessoa && (
+                            do dedo) + 2×5 de respiro = 54.
+
+                            Some enquanto há alguém pego (Tarefa 2 do A3b): um
+                            alvo de CLIQUE dentro de um alvo de SOLTURA confunde
+                            os dois gestos — está no canvas. */}
+                        {pessoas.length === 0 && criacao.podeCriarPessoa && !arrastando && (
                           <button
                             type="button"
                             onClick={() =>
@@ -583,7 +615,7 @@ export function GradeHierarquia({
                           </button>
                         )}
                       </div>
-                    </td>
+                    </CelulaDaGrade>
                   );
                 })}
                 {/* Célula vazia sob a coluna fantasma "Novo setor" — mantém

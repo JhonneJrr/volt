@@ -741,7 +741,12 @@ for (const visao of ['Grade', 'Lista'] as const) {
     await page.goto('/empresa/pessoas');
     await page.getByRole('button', { name: visao, exact: true }).click();
 
-    const status = page.locator('[data-hierarquia]').getByRole('status');
+    // `.filter({ hasText })` desambigua da `<LiveRegion>` que o `DndContext`
+    // (`ArrastarNaHierarquia`, Tarefa 2 do plano A3b) monta por conta própria
+    // -- `role="status"` também, sempre vazia até o primeiro arrasto, mesmo
+    // sem passar `accessibility.announcements` (comportamento padrão do
+    // dnd-kit; Ruling 2 do brief da Tarefa 2).
+    const status = page.locator('[data-hierarquia]').getByRole('status').filter({ hasText: 'Carregando' });
     await expect(status).toBeVisible();
     await expect(status).toContainText(/Carregando a (grade|lista)/);
     await expect(page.getByRole('table', { name: /por setor e por grau/i })).toHaveCount(0);

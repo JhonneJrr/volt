@@ -138,19 +138,24 @@ test('duas pessoas do mesmo setor e grau empilham', async ({ page }) => {
   // Escopado à MESMA célula (achado da revisão): checar só "os dois cartões
   // existem em algum lugar" passaria igual se `pessoasEm` os pusesse em
   // células diferentes -- os dois continuariam visíveis na página.
-  const celulaDeDiego = page.locator('td').filter({ has: page.getByRole('button', { name: /Diego/ }) });
-  await expect(celulaDeDiego.getByRole('button', { name: /Marcos/ })).toBeVisible();
+  // `— ` (o separador do nome acessível do CARTÃO, `CartaoDePessoa.tsx`)
+  // desambigua do `role="button"` da ALÇA ("Mover Diego") que a Tarefa 2 do
+  // plano A3b acrescentou -- os dois casam por `/Diego/` sozinho.
+  const celulaDeDiego = page.locator('td').filter({ has: page.getByRole('button', { name: /Diego —/ }) });
+  await expect(celulaDeDiego.getByRole('button', { name: /Marcos —/ })).toBeVisible();
 });
 
 test('quem nao tem cargo aparece, nao some', async ({ page }) => {
   await abrirGrade(page);
-  await expect(page.getByRole('button', { name: /Tiago/ })).toBeVisible();
+  // `— ` desambigua da alça ("Mover Tiago") -- ver o comentário acima.
+  await expect(page.getByRole('button', { name: /Tiago —/ })).toBeVisible();
   await expect(page.getByText('Sem cargo definido')).toBeVisible();
 });
 
 test('o cartao de pessoa leva setor e cargo no nome acessivel, nao so na cor', async ({ page }) => {
   await abrirGrade(page);
-  const rotulo = await page.getByRole('button', { name: /Bruno/ }).getAttribute('aria-label');
+  // `— ` desambigua da alça ("Mover Bruno") -- ver o comentário acima.
+  const rotulo = await page.getByRole('button', { name: /Bruno —/ }).getAttribute('aria-label');
   expect(rotulo).toMatch(/Gerente/);
   expect(rotulo).toMatch(/Comercial/);
 });
@@ -514,7 +519,9 @@ test('recorte por quem olha: gerente delegado nao ve pessoa nem setor de fora do
 
   await abrirGrade(page);
 
-  await expect(page.getByRole('button', { name: /Colega Mesmo Setor/ })).toBeVisible();
+  // `— ` desambigua da alça ("Mover Colega Mesmo Setor") -- ver o comentário
+  // no topo do arquivo sobre a alça da Tarefa 2 do plano A3b.
+  await expect(page.getByRole('button', { name: /Colega Mesmo Setor —/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Colega Outro Setor/ })).toHaveCount(0);
   // O mesmo recorte vale para a COLUNA do setor alheio -- não só para a
   // pessoa: `AbaSetores` também esconde o setor que não é o do chamador.
@@ -563,7 +570,9 @@ test('colega com cargo mais forte que o do gerente delegado aparece com o cargo 
 
   await abrirGrade(page);
 
-  const cartao = page.getByRole('button', { name: /Colega Diretora/ });
+  // `— ` desambigua da alça ("Mover Colega Diretora") -- ver o comentário
+  // no topo do arquivo sobre a alça da Tarefa 2 do plano A3b.
+  const cartao = page.getByRole('button', { name: /Colega Diretora —/ });
   await expect(cartao).toBeVisible();
   const rotulo = await cartao.getAttribute('aria-label');
   expect(rotulo).toMatch(/Diretora/);
@@ -616,7 +625,9 @@ test('cargo que ninguem visivel ocupa, e que o gerente delegado nao pode gerenci
 
   await abrirGrade(page);
 
-  await expect(page.getByRole('button', { name: /Colega Analista/ })).toBeVisible();
+  // `— ` desambigua da alça ("Mover Colega Analista") -- ver o comentário
+  // no topo do arquivo sobre a alça da Tarefa 2 do plano A3b.
+  await expect(page.getByRole('button', { name: /Colega Analista —/ })).toBeVisible();
   // "Diretora" não tem ninguém visível ocupando E é maior que o grau do
   // gerente delegado -- nem `cargosVisiveis` nem "ocupado" a autorizam.
   await expect(page.getByRole('button', { name: /Cargo Diretora,/ })).toHaveCount(0);
@@ -744,7 +755,9 @@ for (const tema of ['claro', 'escuro'] as const) {
     await abrirGrade(page);
     // Âncora de que a fixture chegou: sem ela, um seletor que não casa nada
     // faria o teste morrer por timeout em vez de dizer o que faltou.
-    await expect(page.getByRole('button', { name: /Renata/ })).toBeVisible();
+    // `— ` desambigua da alça ("Mover Renata") -- ver o comentário no topo
+    // do arquivo sobre a alça da Tarefa 2 do plano A3b.
+    await expect(page.getByRole('button', { name: /Renata —/ })).toBeVisible();
 
     const medidos: string[] = [];
     for (const alvo of TEXTOS_DA_GRADE) {
