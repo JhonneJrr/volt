@@ -159,3 +159,30 @@ test('sem o verbo usar_consultor, o botao nao aparece — e a tela continua util
   await expect(page.getByTestId('analises-painel-fatos')).toBeVisible();
   await expect(page.getByRole('button', { name: /analisar este período/i })).toHaveCount(0);
 });
+
+test('membro COM o verbo usar_consultor no cargo ve o botao — variante positiva do gate', async ({ page }) => {
+  // Mesma estrutura de mock do teste "sem o verbo" acima, resultado invertido:
+  // um GERENTE (nao dono) cujo cargo TEM `usar_consultor` em `permissoes`. E o
+  // unico caminho que importa de verdade para o sistema de cargos da Fase C —
+  // "dono libera" e "sem o verbo bloqueia" ja estavam cobertos, mas nenhum
+  // teste exercitava a plumbing de `useMeuVinculo` (cargo?.permissoes) levando
+  // o verbo ATE o botao. Se essa ligacao regredir amanha, esta e a asserção
+  // que denuncia.
+  await interceptarRest(page, 'setores', [{ id: 'setor-comercial', nome: 'Comercial' }]);
+  await interceptarRest(page, 'cargos', [
+    { id: 'cargo-gerente', nome: 'Gerente', escopo: 'tudo', permissoes: ['lancar', 'usar_consultor'] },
+  ]);
+  await interceptarRest(page, 'espaco_membros', [
+    {
+      usuario_id: USUARIO_MOCK,
+      papel: 'membro',
+      cargo_id: 'cargo-gerente',
+      setor_id: 'setor-comercial',
+      ativo: true,
+    },
+  ]);
+
+  await page.goto('/empresa/analises');
+  await expect(page.getByTestId('analises-painel-fatos')).toBeVisible();
+  await expect(page.getByRole('button', { name: /analisar este período/i })).toBeVisible();
+});
