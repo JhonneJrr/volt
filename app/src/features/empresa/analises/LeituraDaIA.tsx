@@ -33,8 +33,13 @@ export function LeituraDaIA({ fatos }: { fatos: FatosDoPeriodo | null }) {
     estado.fase === 'pronta' ? 'Gerar de novo' : estado.fase === 'falhou' ? 'Tentar de novo' : 'Analisar este período';
 
   return (
-    <GlassCard className="flex flex-col gap-3">
-      <h2 className="text-sm font-semibold text-text-primary">Leitura</h2>
+    <GlassCard className="cartao-terminal flex flex-col gap-3">
+      <div>
+        <h2 className="text-[13px] font-bold uppercase tracking-[0.08em] text-text-primary">
+          <span className="num font-dado text-accent-strong">(1.5)</span> Leitura do resultado
+        </h2>
+        <p className="mt-0.5 text-[11px] text-text-muted">O app calcula. A IA narra. Ela nunca soma nada.</p>
+      </div>
 
       {estado.fase === 'ociosa' && (
         <p className="text-sm text-text-secondary">

@@ -108,6 +108,19 @@ export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResulta
                 <stop offset="100%" stopColor="var(--color-positive)" stopOpacity="0.02" />
               </linearGradient>
             </defs>
+            {/* Grade horizontal (Fase C, Task 6 — vocabulário de terminal
+                financeiro): três linhas de referência, atrás do desenho. */}
+            {[0.25, 0.5, 0.75].map((f) => (
+              <line
+                key={f}
+                x1={MARGEM_ESQ}
+                y1={H * f}
+                x2={W - MARGEM_DIR}
+                y2={H * f}
+                stroke="var(--color-border-glass)"
+                strokeWidth="1"
+              />
+            ))}
             <path d={area} fill={`url(#area-${uid})`} />
             <path d={linha} fill="none" stroke="var(--color-positive)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
             <line
@@ -133,7 +146,7 @@ export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResulta
             ))}
           </svg>
 
-          <span data-testid="dre-serie-zero" className="num font-dado absolute left-0 text-[9px] text-negative" style={{ top: `${(yZero / H) * 100}%` }}>
+          <span data-testid="dre-serie-zero" className="num font-dado absolute left-0 text-[9.5px] text-negative" style={{ top: `${(yZero / H) * 100}%` }}>
             {formatBRLCompacto(0)}
           </span>
 

@@ -14,22 +14,8 @@ import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
 import { ID_LINHA_RAPIDA_DESCRICAO, LinhaRapidaLancamento } from '../components/LinhaRapidaLancamento';
 import { DrawerDetalhes } from '../components/DrawerDetalhes';
 import { removerNota, subirNota } from '../../../lib/services/anexos';
+import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import type { Transacao } from '../../../types';
-
-/**
- * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
- * `PainelPage.tsx`/`DrePage.tsx`/`PendenciasPage.tsx` já usam, reaproveitado
- * aqui para o cartão principal desta aba (Task 12).
- */
-function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
-  return (
-    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-      <span className="text-accent-strong">{codigo}</span>
-      <span>{texto}</span>
-      <span aria-hidden className="h-px flex-1 bg-border-glass" />
-    </div>
-  );
-}
 
 /**
  * Divide o mês em quinzenas pelo DIA (1–15 / 16–fim) — o mesmo corte que
@@ -340,7 +326,7 @@ export function LancamentosPage() {
             <LinhaRapidaLancamento categorias={categorias} contas={contas} aoCriar={adicionarGasto} />
 
             <GlassCard className="flex flex-col gap-3">
-              <Eyebrow codigo="13.1" texto="lançamentos" />
+              <RotuloDeMicroprocesso codigo="13.1" texto="lançamentos" />
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold text-text-primary">{rotulo}</h2>
                 <span className="text-sm text-text-secondary">

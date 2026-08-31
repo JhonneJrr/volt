@@ -3,6 +3,7 @@ import { serieMensal } from '../../../lib/agregacao';
 import { hojeBrasilISO, inicioDaJanela, periodoAnterior, periodoDoMes } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useOrcamentos, useSetores, useTransacoes } from '../../../lib/hooks';
+import { useNomeDoEspacoAtivo } from '../../espacos/useNomeDoEspacoAtivo';
 import { montarFatosDoPeriodo } from '../analises/fatosDoPeriodo';
 import { LeituraDaIA } from '../analises/LeituraDaIA';
 import { PainelDeFatos } from '../analises/PainelDeFatos';
@@ -42,6 +43,7 @@ import type { UUID } from '../../../types';
 export function AnalisesEmpresaPage() {
   const { ano, mes, periodo } = useMesAtivo();
   const { espacoId } = useEspacoAtivo();
+  const nomeDoEspaco = useNomeDoEspacoAtivo();
 
   const anterior = useMemo(() => periodoAnterior(ano, mes), [ano, mes]);
   const periodoAnt = useMemo(() => periodoDoMes(anterior.ano, anterior.mes), [anterior]);
@@ -107,23 +109,40 @@ export function AnalisesEmpresaPage() {
   }, [erro, carregando, periodo, rotuloAnteriorCurto, doMes.data, doAnterior.data, pendentes, orcamentosQuery.data, serie, nomeDoSetor]);
 
   return (
-    <div className="grid gap-4 p-6 lg:grid-cols-[1fr_380px] lg:p-8">
-      {erro ? (
-        <p role="alert" className="py-4 text-center text-sm text-negative">
-          Não consegui carregar os fatos do período agora. Recarregue a página.
-        </p>
-      ) : carregando || fatos === null ? (
-        <p className="py-4 text-center text-sm text-text-muted">Carregando…</p>
-      ) : (
-        <PainelDeFatos fatos={fatos} />
-      )}
+    <div className="flex flex-col gap-4 p-6 lg:p-8">
+      {/* Barra de status técnica (Fase C, Task 6) -- espaço · período ativo ·
+          contagem de lançamentos do mês, no vocabulário de terminal financeiro. */}
+      <div
+        data-testid="barra-de-status"
+        className="num font-dado flex flex-wrap items-center gap-3 border-y border-border-glass py-1.5 text-[9.5px] uppercase tracking-[0.14em] text-text-muted"
+      >
+        <span>{nomeDoEspaco ?? 'Empresa'}</span>
+        <span aria-hidden>·</span>
+        <span>{periodo.rotulo}</span>
+        <span aria-hidden>·</span>
+        <span>
+          {doMes.data?.length ?? 0} lançamento{(doMes.data?.length ?? 0) === 1 ? '' : 's'}
+        </span>
+      </div>
 
-      {/* Coluna da leitura por IA -- Task 4: geração SOB DEMANDA (spec D4),
-          nenhuma chamada acontece ao abrir a aba. `fatos` chega possivelmente
-          `null` (consultas ainda em voo); `LeituraDaIA` já trata isso. */}
-      <aside>
-        <LeituraDaIA fatos={fatos} />
-      </aside>
+      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+        {erro ? (
+          <p role="alert" className="py-4 text-center text-sm text-negative">
+            Não consegui carregar os fatos do período agora. Recarregue a página.
+          </p>
+        ) : carregando || fatos === null ? (
+          <p className="py-4 text-center text-sm text-text-muted">Carregando…</p>
+        ) : (
+          <PainelDeFatos fatos={fatos} />
+        )}
+
+        {/* Coluna da leitura por IA -- Task 4: geração SOB DEMANDA (spec D4),
+            nenhuma chamada acontece ao abrir a aba. `fatos` chega possivelmente
+            `null` (consultas ainda em voo); `LeituraDaIA` já trata isso. */}
+        <aside>
+          <LeituraDaIA fatos={fatos} />
+        </aside>
+      </div>
     </div>
   );
 }

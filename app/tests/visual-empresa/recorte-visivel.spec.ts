@@ -188,7 +188,11 @@ test('Gasto por setor: barras horizontais com % do total, balde "Sem setor" para
   // Comercial é 800 de 1100 (~73%) -- prova que o % é calculado, não fixo.
   await expect(bloco).toContainText('73%');
 
-  await expect(bloco).toHaveAttribute('href', paths.empresaLancamentos);
+  // Achado A-3 (Fase C, Task 5): o destino do cartão passou de Lançamentos
+  // para a DRE -- `to={paths.empresaDre}` em `GastoPorSetor.tsx`, commit
+  // 0c4b41d. Este teste ficou órfão dessa migração; conserta a asserção,
+  // não o comportamento.
+  await expect(bloco).toHaveAttribute('href', paths.empresaDre);
 
   // Dono enxerga a empresa inteira -- não deve aparecer o rodapé de recorte.
   await expect(page.getByTestId('gasto-por-setor-rodape')).toHaveCount(0);

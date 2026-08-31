@@ -42,6 +42,7 @@ import { ArrastarNaHierarquia } from '../hierarquia/ArrastarNaHierarquia';
 import { DialogoCriarCargo } from '../hierarquia/DialogoCriarCargo';
 import type { QuemOlha } from '../hierarquia/destinosDoArrasto';
 import { FaixaDePrimeiroUso, hierarquiaEmPrimeiroUso } from '../hierarquia/EstadosDaHierarquia';
+import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import { GradeHierarquia } from '../hierarquia/GradeHierarquia';
 import { ListaHierarquia } from '../hierarquia/ListaHierarquia';
 import { useVisaoDaHierarquia } from '../hierarquia/visaoDaHierarquia';
@@ -92,21 +93,6 @@ import { PessoasPage } from './PessoasPage';
  * `cargo_id`/`setor_id` vêm da leitura direta de `espaco_membros`, que não
  * tem PII nenhuma e por isso não precisa da mesma proteção.
  */
-
-/**
- * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
- * `PainelPage.tsx`/`DrePage.tsx`/`PendenciasPage.tsx` já usam, reaproveitado
- * aqui para o cabeçalho principal desta aba (Task 12).
- */
-function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
-  return (
-    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-      <span className="text-accent-strong">{codigo}</span>
-      <span>{texto}</span>
-      <span aria-hidden className="h-px flex-1 bg-border-glass" />
-    </div>
-  );
-}
 
 export function HierarquiaPage() {
   const { espacoId, usuarioId } = useEspacoAtivo();
@@ -390,7 +376,7 @@ export function HierarquiaPage() {
     >
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
         {/* h1 removido -- título vem da Topbar (AppShellEmpresa) */}
-        <Eyebrow codigo="3.1" texto="matriz de alçadas" />
+        <RotuloDeMicroprocesso codigo="3.1" texto="matriz de alçadas" />
 
         {/* ── O ALTERNADOR TEM DUAS OPÇÕES (canvas `Main.dc.html:44-47`) ─────
             Grade e Lista. "Abas" saiu: o dono aposentou as abas antigas no

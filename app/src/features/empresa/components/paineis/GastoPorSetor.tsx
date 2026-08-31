@@ -9,6 +9,7 @@ import type { Setor } from '../../../../lib/services/hierarquia';
 import { useMeuVinculo, useSetores } from '../../../../lib/hooks';
 import { paths } from '../../../../routes/paths';
 import { EstadoVazioRecorte } from '../EstadoVazioRecorte';
+import { RotuloDeMicroprocesso } from '../RotuloDeMicroprocesso';
 import type { Transacao, UUID } from '../../../../types';
 
 /**
@@ -47,20 +48,6 @@ function TooltipDoSetor({ active, payload }: { active?: boolean; payload?: Array
       <p className="mb-1.5 font-semibold text-text-primary">{l.nome}</p>
       <ChartTooltipRow rotulo="Valor" valor={formatBRL(l.valor)} secundario={`${l.percentual.toFixed(0)}%`} />
     </ChartTooltipShell>
-  );
-}
-
-/**
- * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão de
- * `PainelPage.tsx`/`OrcadoCompacto.tsx`.
- */
-function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
-  return (
-    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-      <span className="text-accent-strong">{codigo}</span>
-      <span>{texto}</span>
-      <span aria-hidden className="h-px flex-1 bg-border-glass" />
-    </div>
   );
 }
 
@@ -145,7 +132,7 @@ export function GastoPorSetor({
       aria-label={`Gasto por setor, ${mesLabel}. Ver DRE completa.`}
       data-testid="gasto-por-setor"
       className={cn(
-        'flex flex-col gap-4 rounded-glass border border-border-glass bg-surface p-6',
+        'cartao-terminal flex flex-col gap-4 rounded-glass border border-border-glass bg-surface p-6',
         'text-text-primary shadow-boia',
         'transition-[transform,box-shadow,background-color,border-color] duration-[var(--duration-base)] ease-glass',
         'motion-reduce:transition-none',
@@ -155,7 +142,7 @@ export function GastoPorSetor({
         'active:translate-y-0 active:scale-[0.99]',
       )}
     >
-      <Eyebrow codigo="2.4" texto="por setor" />
+      <RotuloDeMicroprocesso codigo="2.4" texto="por setor" />
 
       {isError ? (
         <p className="py-4 text-center text-sm text-text-muted">Não consegui carregar os setores agora.</p>

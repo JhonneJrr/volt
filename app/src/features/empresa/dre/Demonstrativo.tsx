@@ -44,11 +44,15 @@ const CRESCE_EH_BOM: Record<LinhaDoDemonstrativo['chave'], boolean> = {
   resultado: true,
 };
 
-/** O selo de variação das linhas-mãe: pill (geometria fixada pelo canvas aprovado). */
+/** O selo retangular de variação das linhas-mãe (Fase C, Task 6 — substitui o
+ * `rounded-pill` da Fase B pelo vocabulário de terminal financeiro). */
 function SeloPill({ valor, cresceEhBom }: { valor: number | null; cresceEhBom: boolean }) {
   if (valor === null) {
     return (
-      <span className="num font-dado inline-block rounded-pill bg-surface-sunken px-1.5 py-0.5 text-[10px] font-bold text-text-muted">
+      <span
+        data-testid="dre-selo-variacao"
+        className="num font-dado inline-block rounded-[3px] border border-border-glass bg-surface-sunken px-1.5 py-0.5 text-[9.5px] font-bold tracking-[0.08em] text-text-muted uppercase"
+      >
         —
       </span>
     );
@@ -56,9 +60,10 @@ function SeloPill({ valor, cresceEhBom }: { valor: number | null; cresceEhBom: b
   const bom = (valor >= 0) === cresceEhBom;
   return (
     <span
+      data-testid="dre-selo-variacao"
       className={cn(
-        'num font-dado inline-block rounded-pill px-1.5 py-0.5 text-[10px] font-bold',
-        bom ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative',
+        'num font-dado inline-block rounded-[3px] border px-1.5 py-0.5 text-[9.5px] font-bold tracking-[0.08em] uppercase',
+        bom ? 'border-positive/40 bg-positive-soft text-positive' : 'border-negative/40 bg-negative-soft text-negative',
       )}
     >
       {formatPercent(valor, { sinal: true })}

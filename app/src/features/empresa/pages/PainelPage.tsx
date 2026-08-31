@@ -9,28 +9,14 @@ import { projecaoFimDoMes, resultado, serieMensal } from '../../../lib/agregacao
 import { paths } from '../../../routes/paths';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useInsightProativo } from '../../consultor/useInsightProativo';
+import { useNomeDoEspacoAtivo } from '../../espacos/useNomeDoEspacoAtivo';
 import { RioFluxo } from '../components/graficos/RioFluxo';
 import { AgendaVencimentos } from '../components/graficos/AgendaVencimentos';
 import { FitaCaixa } from '../components/graficos/FitaCaixa';
 import { MiniDre } from '../components/paineis/MiniDre';
 import { OrcadoCompacto } from '../components/paineis/OrcadoCompacto';
 import { GastoPorSetor } from '../components/paineis/GastoPorSetor';
-
-/**
- * Rótulo pequeno "código do microprocesso · nome", com a linha divisória que
- * ancora o cartão ao `docs/MAPA-DE-PROCESSOS.md` -- mesmo padrão que
- * `PendenciasPage.tsx` já usa (`12.1–12.4 · pendências`), reaproveitado aqui
- * para os 4 cartões do Painel.
- */
-function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
-  return (
-    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-      <span className="text-accent-strong">{codigo}</span>
-      <span>{texto}</span>
-      <span aria-hidden className="h-px flex-1 bg-border-glass" />
-    </div>
-  );
-}
+import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 
 /**
  * Conta de `0` (ou do valor anterior) até `alvoCentavos` via
@@ -101,6 +87,7 @@ function useContagemAnimada(alvoCentavos: number, pronto: boolean): number {
 export function PainelPage() {
   const { ano, mes: mesAtivo, periodo, mesReferencia } = useMesAtivo();
   const { espacoId } = useEspacoAtivo();
+  const nomeDoEspaco = useNomeDoEspacoAtivo();
 
   // Início da janela de 6 meses: primeiro dia de (mês ativo − 5), normalizado
   // com `Date` (nunca `mes - 5` cru, que vira 0/negativo perto da virada de
@@ -174,6 +161,21 @@ export function PainelPage() {
     <div data-painel className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
 
+      {/* Barra de status técnica (Fase C, Task 6) -- espaço · período ativo ·
+          contagem de lançamentos do mês, no vocabulário de terminal financeiro. */}
+      <div
+        data-testid="barra-de-status"
+        className="num font-dado flex flex-wrap items-center gap-3 border-y border-border-glass py-1.5 text-[9.5px] uppercase tracking-[0.14em] text-text-muted"
+      >
+        <span>{nomeDoEspaco ?? 'Empresa'}</span>
+        <span aria-hidden>·</span>
+        <span>{periodo.rotulo}</span>
+        <span aria-hidden>·</span>
+        <span>
+          {transacoesDoMes.data?.length ?? 0} lançamento{(transacoesDoMes.data?.length ?? 0) === 1 ? '' : 's'}
+        </span>
+      </div>
+
       {algumErro ? (
         <p role="alert" className="text-sm text-negative">
           Não consegui carregar tudo agora. Recarregue a página.
@@ -181,9 +183,9 @@ export function PainelPage() {
       ) : null}
 
       {/* Hero (saldo do mês ativo) + rio de fluxo de caixa */}
-      <GlassCard className="flex flex-col gap-6 lg:flex-row lg:items-stretch">
+      <GlassCard className="cartao-terminal flex flex-col gap-6 lg:flex-row lg:items-stretch">
         <div className="flex flex-col gap-5 lg:w-[280px] lg:shrink-0">
-          <Eyebrow codigo="12.5" texto="fluxo de caixa" />
+          <RotuloDeMicroprocesso codigo="12.5" texto="fluxo de caixa" />
 
           <div>
             <p
@@ -312,8 +314,8 @@ export function PainelPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Agenda de vencimentos */}
-        <GlassCard className="flex flex-col gap-4">
-          <Eyebrow codigo="12.1–12.3" texto="vencimentos" />
+        <GlassCard className="cartao-terminal flex flex-col gap-4">
+          <RotuloDeMicroprocesso codigo="12.1–12.3" texto="vencimentos" />
           {titulosComErro ? (
             <p className="text-sm text-text-muted">Não consegui carregar os títulos agora.</p>
           ) : titulosCarregando ? (
@@ -324,8 +326,8 @@ export function PainelPage() {
         </GlassCard>
 
         {/* Consultor */}
-        <GlassCard className="flex flex-col gap-4">
-          <Eyebrow codigo="1.5" texto="consultor" />
+        <GlassCard className="cartao-terminal flex flex-col gap-4">
+          <RotuloDeMicroprocesso codigo="1.5" texto="consultor" />
 
           <div className="flex items-center gap-3">
             <span
@@ -365,7 +367,7 @@ export function PainelPage() {
 
       {/* Fita de caixa: últimos lançamentos */}
       <div className="flex flex-col gap-3">
-        <Eyebrow codigo="13.1" texto="lançamentos" />
+        <RotuloDeMicroprocesso codigo="13.1" texto="lançamentos" />
         {janela.isError ? (
           <p className="rounded-glass border-y-2 border-dashed border-border-glass bg-surface px-4 py-3 text-center text-sm text-text-muted">
             Não consegui carregar os lançamentos agora.

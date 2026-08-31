@@ -41,13 +41,17 @@ export interface MatrizPorSetorProps {
 const CLASSE_TH =
   'num font-dado px-3.5 py-2.5 text-[9px] font-semibold tracking-[0.14em] text-text-muted uppercase';
 
-/** O selo de variação da linha "vs. período anterior" — pill, mesmo molde de
- * `SeloPill` em `Demonstrativo.tsx`. Crescer é sempre bom aqui: a linha
- * inteira é sobre o RESULTADO (saldo), nunca sobre despesa isolada. */
+/** O selo retangular de variação da linha "vs. período anterior" (Fase C,
+ * Task 6 — mesmo molde de `SeloPill` em `Demonstrativo.tsx`, substituindo o
+ * `rounded-pill` da Fase B). Crescer é sempre bom aqui: a linha inteira é
+ * sobre o RESULTADO (saldo), nunca sobre despesa isolada. */
 function SeloDeVariacao({ valor }: { valor: number | null }) {
   if (valor === null) {
     return (
-      <span className="num font-dado inline-block rounded-pill bg-surface-sunken px-1.5 py-0.5 text-[10px] font-bold text-text-muted">
+      <span
+        data-testid="dre-selo-variacao"
+        className="num font-dado inline-block rounded-[3px] border border-border-glass bg-surface-sunken px-1.5 py-0.5 text-[9.5px] font-bold tracking-[0.08em] text-text-muted uppercase"
+      >
         —
       </span>
     );
@@ -55,9 +59,10 @@ function SeloDeVariacao({ valor }: { valor: number | null }) {
   const bom = valor >= 0;
   return (
     <span
+      data-testid="dre-selo-variacao"
       className={cn(
-        'num font-dado inline-block rounded-pill px-1.5 py-0.5 text-[10px] font-bold',
-        bom ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative',
+        'num font-dado inline-block rounded-[3px] border px-1.5 py-0.5 text-[9.5px] font-bold tracking-[0.08em] uppercase',
+        bom ? 'border-positive/40 bg-positive-soft text-positive' : 'border-negative/40 bg-negative-soft text-negative',
       )}
     >
       {formatPercent(valor, { sinal: true })}

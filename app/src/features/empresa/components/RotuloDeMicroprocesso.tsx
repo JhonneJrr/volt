@@ -1,0 +1,34 @@
+export interface RotuloDeMicroprocessoProps {
+  /** O número do Mapa de Processos, ex.: `2.4` ou `12.1–12.3`. */
+  codigo: string;
+  texto: string;
+}
+
+/**
+ * O rótulo micro que indexa cada bloco do Volt Empresa pelo microprocesso que
+ * ele atende (`docs/MAPA-DE-PROCESSOS.md`) — Fase C, Task 6.
+ *
+ * Substitui as SETE cópias locais da função `Eyebrow` que existiam desde a
+ * Onda B. A duplicação era decisão registrada de uma fase encerrada; a partir
+ * daqui o formato — parênteses no código, 9.5px, `tracking-[0.16em]` — é
+ * vocabulário entre telas, e sete cópias divergiriam na primeira mudança.
+ *
+ * ⚠️ A COR é `text-text-muted` e não muda: `contraste-tokens.spec.ts` mede
+ * este rótulo sobre `bg-base` exigindo 4,5:1. Mexer na cor aqui repinta a
+ * medição do app inteiro.
+ */
+export function RotuloDeMicroprocesso({ codigo, texto }: RotuloDeMicroprocessoProps) {
+  return (
+    <div
+      data-testid="rotulo-microprocesso"
+      className="num font-dado flex items-center gap-2 text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase"
+    >
+      {/* Espaço explícito (nó de texto), não só o `gap-2` do flex: o
+          `gap` é geometria visual, não caractere -- `textContent` juntaria
+          "(2.4)resultado" sem ele, e é textContent que testes e leitores de
+          tela enxergam. */}
+      <span className="text-accent-strong">({codigo})</span> <span>{texto}</span>
+      <span aria-hidden className="h-px flex-1 bg-border-glass" />
+    </div>
+  );
+}

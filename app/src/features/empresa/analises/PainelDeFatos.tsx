@@ -4,22 +4,8 @@ import { classificarOrcamento } from '../../../lib/orcamento';
 import { useMeuVinculo } from '../../../lib/hooks';
 import { corDoSetor } from '../hierarquia/corDoSetor';
 import { EstadoVazioRecorte } from '../components/EstadoVazioRecorte';
+import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import type { FatosDoPeriodo } from './fatosDoPeriodo';
-
-/**
- * Rótulo pequeno "código do microprocesso · nome" -- cópia local de 9 linhas,
- * mesmo padrão de `PainelPage.tsx`/`DrePage.tsx` (Global Constraint da Fase
- * C: `Eyebrow` NÃO é componente compartilhado).
- */
-function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
-  return (
-    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-      <span className="text-accent-strong">{codigo}</span>
-      <span>{texto}</span>
-      <span aria-hidden className="h-px flex-1 bg-border-glass" />
-    </div>
-  );
-}
 
 export interface PainelDeFatosProps {
   fatos: FatosDoPeriodo;
@@ -54,39 +40,46 @@ export function PainelDeFatos({ fatos: f }: PainelDeFatosProps) {
 
   return (
     <div data-testid="analises-painel-fatos" className="flex flex-col gap-4">
-      {/* 1.5 — veredito do período: o herói da tela. */}
-      <GlassCard data-testid="analises-bloco" className="flex flex-col gap-4">
-        <Eyebrow codigo="1.5" texto="veredito do período" />
-        <div data-testid="analises-veredito" className="flex flex-col gap-3">
-          <div>
-            <p className="num font-numero text-[32px] font-bold leading-tight text-text-primary">
-              {formatBRL(f.saldo)}
-            </p>
-            <p className="mt-1 text-sm text-text-secondary">Resultado de {f.rotuloPeriodo}</p>
+      {/* 1.5 — veredito do período: o herói da tela.
+          ⚠️ O testid "analises-bloco" fica no wrapper, e "analises-veredito"
+          vai DIRETO no `GlassCard` (não num filho): é o `GlassCard` que carrega
+          `cartao-terminal`, e o teste de raio (`linguagem-terminal.spec.ts`)
+          mede `getComputedStyle` do próprio elemento com o testid — um filho
+          sem a classe mediria 0px, mentindo que o cartão não mudou. */}
+      <div data-testid="analises-bloco">
+        <GlassCard data-testid="analises-veredito" className="cartao-terminal flex flex-col gap-4">
+          <RotuloDeMicroprocesso codigo="1.5" texto="veredito do período" />
+          <div className="flex flex-col gap-3">
+            <div>
+              <p className="num font-numero text-[32px] font-bold leading-tight text-text-primary">
+                {formatBRL(f.saldo)}
+              </p>
+              <p className="mt-1 text-sm text-text-secondary">Resultado de {f.rotuloPeriodo}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {f.margem !== null ? (
+                <span className="inline-flex items-center rounded-pill bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent-strong">
+                  margem {formatPercent(f.margem)}
+                </span>
+              ) : null}
+              {f.variacaoDoSaldo !== null ? (
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-pill px-2.5 py-1 text-xs font-medium',
+                    f.variacaoDoSaldo >= 0 ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative',
+                  )}
+                >
+                  {formatPercent(f.variacaoDoSaldo, { sinal: true })} vs. {f.rotuloAnterior}
+                </span>
+              ) : null}
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {f.margem !== null ? (
-              <span className="inline-flex items-center rounded-pill bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent-strong">
-                margem {formatPercent(f.margem)}
-              </span>
-            ) : null}
-            {f.variacaoDoSaldo !== null ? (
-              <span
-                className={cn(
-                  'inline-flex items-center rounded-pill px-2.5 py-1 text-xs font-medium',
-                  f.variacaoDoSaldo >= 0 ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative',
-                )}
-              >
-                {formatPercent(f.variacaoDoSaldo, { sinal: true })} vs. {f.rotuloAnterior}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      </GlassCard>
+        </GlassCard>
+      </div>
 
       {/* 2.4 — resultado por setor: do que mais pesa para o que mais sustenta. */}
-      <GlassCard data-testid="analises-bloco" className="flex flex-col gap-4">
-        <Eyebrow codigo="2.4" texto="resultado por setor" />
+      <GlassCard data-testid="analises-bloco" className="cartao-terminal flex flex-col gap-4">
+        <RotuloDeMicroprocesso codigo="2.4" texto="resultado por setor" />
         <div data-testid="analises-por-setor">
           {f.porSetor.length === 0 ? (
             explicarRecorteSetor ? (
@@ -131,8 +124,8 @@ export function PainelDeFatos({ fatos: f }: PainelDeFatosProps) {
 
       {/* 2.6 — orçado × realizado por centro. Reusa `classificarOrcamento`
           (lib/orcamento.ts) -- nunca reinventa o LIMIAR_QUASE_ORCAMENTO. */}
-      <GlassCard data-testid="analises-bloco" className="flex flex-col gap-4">
-        <Eyebrow codigo="2.6" texto="orçado × realizado por centro" />
+      <GlassCard data-testid="analises-bloco" className="cartao-terminal flex flex-col gap-4">
+        <RotuloDeMicroprocesso codigo="2.6" texto="orçado × realizado por centro" />
         <div data-testid="analises-orcado">
           {f.porCentro.length === 0 ? (
             <p className="py-4 text-center text-sm text-text-muted">Nenhum orçamento definido.</p>
@@ -167,8 +160,8 @@ export function PainelDeFatos({ fatos: f }: PainelDeFatosProps) {
       </GlassCard>
 
       {/* 12.1–12.3 — sinais de caixa: aging + a receber/a pagar. */}
-      <GlassCard data-testid="analises-bloco" className="flex flex-col gap-4">
-        <Eyebrow codigo="12.1–12.3" texto="sinais de caixa" />
+      <GlassCard data-testid="analises-bloco" className="cartao-terminal flex flex-col gap-4">
+        <RotuloDeMicroprocesso codigo="12.1–12.3" texto="sinais de caixa" />
         <div data-testid="analises-caixa" className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-4">
             <span className="text-sm text-text-secondary">
@@ -197,8 +190,8 @@ export function PainelDeFatos({ fatos: f }: PainelDeFatosProps) {
 
       {/* 2.5 — memória e projeção: os seis pontos de `serieMensal` +
           `projecaoFimDoMes`, o único forecast real do produto (spec D5). */}
-      <GlassCard data-testid="analises-bloco" className="flex flex-col gap-4">
-        <Eyebrow codigo="2.5" texto="memória e projeção" />
+      <GlassCard data-testid="analises-bloco" className="cartao-terminal flex flex-col gap-4">
+        <RotuloDeMicroprocesso codigo="2.5" texto="memória e projeção" />
         <div data-testid="analises-memoria" className="flex flex-col gap-4">
           <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6">
             {f.memoria.map((m, i) => (

@@ -13,24 +13,8 @@ import {
 import { CartaoConta } from '../../carteira/components/CartaoConta';
 import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
 import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
+import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import type { Conta, ContaInput } from '../../../types';
-
-/**
- * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
- * `PainelPage.tsx`/`DrePage.tsx`/`LancamentosPage.tsx`/`HierarquiaPage.tsx`
- * já usam. Copiada como função local de propósito (Global Constraint desta
- * fase): `Eyebrow` NÃO é um componente compartilhado, é uma cópia de 9 linhas
- * em cada página que a usa.
- */
-function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
-  return (
-    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-      <span className="text-accent-strong">{codigo}</span>
-      <span>{texto}</span>
-      <span aria-hidden className="h-px flex-1 bg-border-glass" />
-    </div>
-  );
-}
 
 /**
  * Contas (Task 8, microprocessos `12.4`–`12.5` — ver
@@ -156,7 +140,7 @@ export function ContasPage() {
       </header>
 
       <GlassCard className="flex flex-col gap-4">
-        <Eyebrow codigo="12.4–12.5" texto="contas" />
+        <RotuloDeMicroprocesso codigo="12.4–12.5" texto="contas" />
 
         {algumErro ? (
           <p role="alert" className="text-sm text-negative">

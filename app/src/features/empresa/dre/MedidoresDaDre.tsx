@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { Badge, GlassCard } from '../../../components/ui';
+import { GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { formatBRL, formatPercent } from '../../../lib/format';
 import { variacao } from '../../../lib/agregacao';
@@ -35,10 +35,16 @@ function formatPP(fracao: number): string {
 }
 
 /**
- * O selo de variação em pill de cada medidor. `cresceEhBom` decide a cor: em
- * Despesas crescer é RUIM, então um `+1,9%` pinta vermelho — a MESMA seta
- * para cima que em Receita pintaria verde. `null` (de `variacao()`, anterior
- * zero) pinta "—", nunca `Infinity%`.
+ * O selo retangular de variação de cada medidor (Fase C, Task 6 — o
+ * vocabulário de terminal financeiro substitui o `rounded-pill` da Fase B).
+ * `cresceEhBom` decide a cor: em Despesas crescer é RUIM, então um `+1,9%`
+ * pinta vermelho — a MESMA seta para cima que em Receita pintaria verde.
+ * `null` (de `variacao()`, anterior zero) pinta "—", nunca `Infinity%`.
+ *
+ * Não usa `Badge` (`components/ui`) de propósito: a base dele carrega
+ * `rounded-pill`, e `cn()` não faz tailwind-merge — um `rounded-[3px]` por
+ * `className` não venceria de forma confiável (mesma armadilha do
+ * `.cartao-terminal`/`rounded-glass`, ver `index.css`).
  */
 function SeloVariacao({
   valor,
@@ -51,19 +57,28 @@ function SeloVariacao({
 }) {
   if (valor === null) {
     return (
-      <Badge variant="neutral" className="px-2 py-0.5 text-[10px] font-bold">
+      <span
+        data-testid="dre-selo-variacao"
+        className="num font-dado inline-flex items-center rounded-[3px] border border-border-glass px-1.5 py-0.5 text-[9.5px] font-bold tracking-[0.08em] text-text-muted uppercase"
+      >
         —
-      </Badge>
+      </span>
     );
   }
   const cresceu = valor >= 0;
   const bom = cresceu === cresceEhBom;
   const Icone = cresceu ? ArrowUp : ArrowDown;
   return (
-    <Badge variant={bom ? 'positive' : 'negative'} className="gap-[3px] px-2 py-0.5 text-[10px] font-bold">
+    <span
+      data-testid="dre-selo-variacao"
+      className={cn(
+        'num font-dado inline-flex items-center gap-[3px] rounded-[3px] border px-1.5 py-0.5 text-[9.5px] font-bold tracking-[0.08em] uppercase',
+        bom ? 'border-positive/40 bg-positive-soft text-positive' : 'border-negative/40 bg-negative-soft text-negative',
+      )}
+    >
       <Icone aria-hidden className="size-[9px]" strokeWidth={2.5} />
       {formatar(valor)}
-    </Badge>
+    </span>
   );
 }
 
@@ -95,7 +110,7 @@ function Medidor({
     // Altura fixa (98px) medida no canvas aprovado -- os quatro cartões
     // ficam no mesmo grid, sem o conteúdo variável de cada um "respirar"
     // alturas diferentes.
-    <GlassCard padding="none" className="flex h-[98px] overflow-hidden">
+    <GlassCard padding="none" className="cartao-terminal flex h-[98px] overflow-hidden">
       <span aria-hidden className={cn('w-[3px] shrink-0', FAIXA_CLASSES[faixa])} />
       <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 px-4 py-3">
         <span className="num font-dado text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">

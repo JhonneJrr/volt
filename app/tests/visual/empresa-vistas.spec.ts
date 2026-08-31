@@ -410,15 +410,18 @@ test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (1
   await expect(fita).toContainText('pendente');
 
   // Consultor: sem insight do dia (as 4 rotas de dependência vieram vazias),
-  // o card convida a perguntar em vez de ficar quebrado/vazio. Os 2 chips são
-  // `<Link>` reais para `paths.empresaConsultor`.
+  // o card convida a perguntar em vez de ficar quebrado/vazio. O 1º chip é
+  // `<Link>` para `paths.empresaConsultor`; o 2º, desde a Fase C Task 5, leva
+  // à leitura da Análises (`paths.empresaAnalises`), não mais "Ver conversa
+  // completa"/`paths.empresaConsultor` -- este teste ficou órfão dessa
+  // migração (commit 0c4b41d); conserta a asserção, não o comportamento.
   await expect(page.getByText('Pergunte ao Consultor')).toBeVisible();
   const chipAbrirConsultor = page.getByRole('link', { name: 'Abrir o Consultor' });
   await expect(chipAbrirConsultor).toBeVisible();
   await expect(chipAbrirConsultor).toHaveAttribute('href', '/empresa/consultor');
-  await expect(page.getByRole('link', { name: 'Ver conversa completa' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Ver a leitura do mês' })).toHaveAttribute(
     'href',
-    '/empresa/consultor',
+    '/empresa/analises',
   );
 
   // Piso de 44px: toda linha da agenda + os 2 chips do Consultor. Mesmo

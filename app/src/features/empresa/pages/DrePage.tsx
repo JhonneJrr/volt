@@ -7,6 +7,7 @@ import { useCategorias, useSetores, useTransacoes } from '../../../lib/hooks';
 import { agregarPorCategoria, nomeDaCategoria, resultado, resultadoPorSetor, serieMensal } from '../../../lib/agregacao';
 import type { Categoria, Transacao, UUID } from '../../../types';
 import { corDoSetor } from '../hierarquia/corDoSetor';
+import { useNomeDoEspacoAtivo } from '../../espacos/useNomeDoEspacoAtivo';
 import { AnelPorSetor, type FatiaDoAnel } from '../dre/AnelPorSetor';
 import { BarrasDeCategoria, type ItemDeBarra } from '../dre/BarrasDeCategoria';
 import { ControlesDaDre, ID_PAINEL_VISAO, ID_TAB_DEMONSTRATIVO, ID_TAB_MATRIZ } from '../dre/ControlesDaDre';
@@ -17,6 +18,7 @@ import { MedidoresDaDre } from '../dre/MedidoresDaDre';
 import { SeletorDeJanela, type JanelaDaSerie } from '../dre/SeletorDeJanela';
 import { SerieDeResultado } from '../dre/SerieDeResultado';
 import { useVisaoDaDre } from '../dre/visaoDaDre';
+import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 
 /**
  * As três linhas contábeis do Demonstrativo (Task 3, Fase B) a partir das
@@ -87,21 +89,6 @@ function construirLinhasDoDemonstrativo(
 }
 
 /**
- * Rótulo pequeno "código do microprocesso · nome" -- mesmo padrão que
- * `PainelPage.tsx`/`PendenciasPage.tsx` já usam, aqui para as seções da DRE
- * (medidores, série, anel, demonstrativo/matriz, barras).
- */
-function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
-  return (
-    <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-      <span className="text-accent-strong">{codigo}</span>
-      <span>{texto}</span>
-      <span aria-hidden className="h-px flex-1 bg-border-glass" />
-    </div>
-  );
-}
-
-/**
  * DRE gerencial (microprocesso `2.3`, apuração da DRE gerencial — ver
  * `docs/MAPA-DE-PROCESSOS.md`) do mês corrente: quatro medidores, a série de
  * resultado com janela 3/6/12 (Fase C, Task 1 — `SeletorDeJanela.tsx`), o
@@ -125,6 +112,7 @@ export function DrePage() {
   const { dataInicio, dataFim, rotulo } = periodo;
   const { data: itens, isPending, isError, refetch } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending } = useCategorias();
+  const nomeDoEspaco = useNomeDoEspacoAtivo();
 
   // Task 7, Fase B: `AAAA-MM` do mês ativo -- o nome do arquivo CSV
   // (`dre-2026-08.csv`). Mesmo `padStart` de `periodoDoMes`, para o zero à
@@ -330,13 +318,28 @@ export function DrePage() {
     <div data-dre className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
 
+      {/* Barra de status técnica (Fase C, Task 6) -- espaço · período ativo ·
+          contagem de lançamentos do mês, no vocabulário de terminal financeiro. */}
+      <div
+        data-testid="barra-de-status"
+        className="num font-dado flex flex-wrap items-center gap-3 border-y border-border-glass py-1.5 text-[9.5px] uppercase tracking-[0.14em] text-text-muted"
+      >
+        <span>{nomeDoEspaco ?? 'Empresa'}</span>
+        <span aria-hidden>·</span>
+        <span>{periodo.rotulo}</span>
+        <span aria-hidden>·</span>
+        <span>
+          {(itens ?? []).length} lançamento{(itens ?? []).length === 1 ? '' : 's'}
+        </span>
+      </div>
+
       {/*
        * A faixa de controles (Task 4, Fase B): o filtro de setor + o
        * alternador de visão (Task 6) -- `ControlesDaDre` monta os dois.
        */}
       <div className="flex flex-none flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <Eyebrow codigo="2.3" texto="dre gerencial · apuração" />
+          <RotuloDeMicroprocesso codigo="2.3" texto="dre gerencial · apuração" />
         </div>
         <ControlesDaDre
           setores={setores ?? []}
@@ -389,17 +392,17 @@ export function DrePage() {
               comparacaoIndisponivel={comparacaoIndisponivel}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
-              <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
+              <GlassCard className="cartao-terminal flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <Eyebrow codigo="2.3" texto={`resultado — ${janela} meses`} />
+                    <RotuloDeMicroprocesso codigo="2.3" texto={`resultado — ${janela} meses`} />
                   </div>
                   <SeletorDeJanela janela={janela} aoMudar={setJanela} />
                 </div>
                 <SerieDeResultado serie={serie} indisponivel={serieIndisponivel} />
               </GlassCard>
-              <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-anel">
-                <Eyebrow codigo="2.3" texto="receita por setor" />
+              <GlassCard className="cartao-terminal flex flex-col gap-3 p-5" data-testid="dre-secao-anel">
+                <RotuloDeMicroprocesso codigo="2.3" texto="receita por setor" />
                 <AnelPorSetor fatias={fatiasPorSetor} receitaTotal={totais.receita} />
               </GlassCard>
             </div>
@@ -428,13 +431,13 @@ export function DrePage() {
                * `aria-labelledby` é quem muda, apontando pro tab ativo.
                */}
               <GlassCard
-                className="flex flex-col gap-3 p-5"
+                className="cartao-terminal flex flex-col gap-3 p-5"
                 data-testid="dre-secao-demonstrativo"
                 id={ID_PAINEL_VISAO}
                 role="tabpanel"
                 aria-labelledby={visao === 'matriz' ? ID_TAB_MATRIZ : ID_TAB_DEMONSTRATIVO}
               >
-                <Eyebrow codigo="2.3" texto={visao === 'matriz' ? 'matriz por setor' : 'demonstrativo'} />
+                <RotuloDeMicroprocesso codigo="2.3" texto={visao === 'matriz' ? 'matriz por setor' : 'demonstrativo'} />
                 {visao === 'matriz' ? (
                   <MatrizPorSetor
                     colunas={colunasDaMatriz}
@@ -452,8 +455,8 @@ export function DrePage() {
                   />
                 )}
               </GlassCard>
-              <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-barras">
-                <Eyebrow codigo="2.3" texto="despesa por categoria" />
+              <GlassCard className="cartao-terminal flex flex-col gap-3 p-5" data-testid="dre-secao-barras">
+                <RotuloDeMicroprocesso codigo="2.3" texto="despesa por categoria" />
                 <BarrasDeCategoria
                   itens={barrasDeDespesa}
                   total={despesaDoRecorte}

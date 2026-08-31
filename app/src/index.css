@@ -353,6 +353,24 @@
   --nav-empresa-largura: 3rem; /* 48px — Trilha, só a partir de lg: */
 }
 
+/* Fase C — vocabulário de terminal financeiro (canvas de 31/08). Regra
+   composta, não utilitário: `cn()` não faz tailwind-merge, então um
+   `rounded-[20px]` passado por className perde para o `rounded-glass` da base
+   do GlassCard de forma imprevisível. Fica ANTES de `@layer base` (linha 543)
+   de propósito — sem camada, vence a `@layer utilities` do Tailwind por
+   cascade layer, não só por especificidade (mesmo truque de `.tema-empresa
+   .num`, seção 5 mais abaixo). */
+.tema-empresa .cartao-terminal { position: relative; border-radius: 20px; }
+.tema-empresa .cartao-terminal::before,
+.tema-empresa .cartao-terminal::after {
+  content: '+';
+  position: absolute; right: 10px;
+  font-family: var(--font-dado); font-size: 11px; line-height: 1;
+  color: var(--color-text-muted); opacity: .55; pointer-events: none;
+}
+.tema-empresa .cartao-terminal::before { top: 8px; }
+.tema-empresa .cartao-terminal::after { bottom: 8px; }
+
 .dark .tema-empresa {
   --bg-base: #0b0a12;
   --bg-canvas:
