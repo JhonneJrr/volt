@@ -45,7 +45,7 @@ test('a serie de seis meses desenha seis rotulos de mes e a linha do zero', asyn
   const serie = page.getByTestId('dre-serie-resultado');
   await expect(serie).toBeVisible();
   // Ancora positiva antes de qualquer contagem: a peca existe e nomeia o que mostra.
-  await expect(serie).toHaveAttribute('aria-label', /seis meses/i);
+  await expect(serie).toHaveAttribute('aria-label', /últimos 6 meses/i);
   await expect(serie.getByTestId('dre-serie-mes')).toHaveCount(6);
   await expect(serie.getByTestId('dre-serie-zero')).toBeVisible();
 });
@@ -62,13 +62,14 @@ test('a serie tem tabela sr-only com os valores mes a mes', async ({ page }) => 
 // `serieMensal([], ...)` e desenhava os seis meses em R$ 0,00 como se fosse
 // apuração real. Mesmo padrão de roteamento de `empresa-vistas.spec.ts`
 // ("enquanto a janela de 6 meses carrega"): a query da série é a única com
-// `data=gte.2026-03-01` (mês ativo, agosto/2026, menos 5 -- ver
-// `inicioDaSerie` em `DrePage.tsx`), as outras duas (mês ativo, mês
-// anterior) respondem com o corpo do `interceptarRest` do `beforeEach`.
+// `data=gte.2025-09-01` (mês ativo, agosto/2026, menos 11 -- Fase C Task 1
+// passou a buscar SEMPRE 12 meses e fatiar no cliente; ver `inicioDaSerie`
+// em `DrePage.tsx`), as outras duas (mês ativo, mês anterior) respondem com
+// o corpo do `interceptarRest` do `beforeEach`.
 test('serie de seis meses: falha isolada mostra indisponibilidade, nunca R$ 0 fingido', async ({ page }) => {
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
-    const ehSerie = url.searchParams.getAll('data').includes('gte.2026-03-01');
+    const ehSerie = url.searchParams.getAll('data').includes('gte.2025-09-01');
     if (ehSerie) {
       await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
       return;

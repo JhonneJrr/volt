@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright/test';
-import { resultadoPorSetor, variacao } from '../src/lib/agregacao';
-import { periodoAnterior } from '../src/lib/format';
+import { resultadoPorSetor, serieMensal, variacao } from '../src/lib/agregacao';
+import { inicioDaJanela, periodoAnterior } from '../src/lib/format';
 import type { Transacao } from '../src/types';
 
 function t(p: Partial<Transacao>): Transacao {
@@ -53,4 +53,29 @@ test('variacao usa o MODULO do anterior: piorar um prejuizo e negativo', () => {
 test('periodoAnterior volta um mes, e vira o ano em janeiro', () => {
   expect(periodoAnterior(2026, 8)).toEqual({ ano: 2026, mes: 7 });
   expect(periodoAnterior(2026, 1)).toEqual({ ano: 2025, mes: 12 });
+});
+
+test('inicioDaJanela devolve o primeiro dia do mes que abre a janela', () => {
+  expect(inicioDaJanela(2026, 8, 6)).toBe('2026-03-01');
+  expect(inicioDaJanela(2026, 8, 12)).toBe('2025-09-01');
+});
+
+test('inicioDaJanela vira o ano sem produzir mes 0 ou negativo', () => {
+  // `mes - 5` cru daria mes -2 aqui, e `periodoDoMes` produziria data
+  // invalida SEM reclamar. A conta em meses absolutos e o que impede isso.
+  expect(inicioDaJanela(2026, 3, 6)).toBe('2025-10-01');
+  expect(inicioDaJanela(2026, 1, 12)).toBe('2025-02-01');
+});
+
+test('janela de um mes e o proprio mes', () => {
+  expect(inicioDaJanela(2026, 8, 1)).toBe('2026-08-01');
+});
+
+test('a janela de 12 cobre exatamente 12 chaves com serieMensal', () => {
+  // Ancora positiva do casamento entre a CONSULTA e a AGREGACAO: o inicio
+  // que a pagina pede e o primeiro ponto que `serieMensal` devolve.
+  const serie = serieMensal([], { ano: 2026, mes: 8 }, 12);
+  expect(serie).toHaveLength(12);
+  expect(serie[0]!.mesRef).toBe('2025-09');
+  expect(inicioDaJanela(2026, 8, 12)).toBe('2025-09-01');
 });

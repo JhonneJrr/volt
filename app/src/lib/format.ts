@@ -212,6 +212,25 @@ export function periodoAnterior(ano: number, mes: number): { ano: number; mes: n
 }
 
 /**
+ * Primeiro dia do mês que ABRE uma janela de `meses` terminando em
+ * `ano`/`mes` (inclusive). `inicioDaJanela(2026, 8, 6)` é `'2026-03-01'` —
+ * março a agosto são seis meses.
+ *
+ * Existe para casar a CONSULTA com a AGREGAÇÃO: `serieMensal(itens, {ano,
+ * mes}, meses)` monta exatamente as mesmas chaves, então quem busca por este
+ * `dataInicio` traz nem uma linha a mais nem uma a menos do que o gráfico usa.
+ *
+ * ⚠️ Anda mês a mês por `periodoAnterior`, NUNCA `mes - (meses - 1)`:
+ * subtrair direto devolve mês 0, −1, −2… e `periodoDoMes` produz uma data
+ * inválida sem reclamar.
+ */
+export function inicioDaJanela(ano: number, mes: number, meses: number): string {
+  let cursor = { ano, mes };
+  for (let i = 0; i < meses - 1; i += 1) cursor = periodoAnterior(cursor.ano, cursor.mes);
+  return periodoDoMes(cursor.ano, cursor.mes).dataInicio;
+}
+
+/**
  * Primeiro e último dia do mês corrente, mais o rótulo pt-BR do mês
  * ("Agosto de 2026"). Extraído de `DrePage.tsx` e `PainelPage.tsx` (Volt
  * Empresa): as duas telas calculavam o mesmo período ("o mês que a empresa

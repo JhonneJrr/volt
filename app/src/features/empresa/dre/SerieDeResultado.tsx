@@ -23,9 +23,11 @@ const MARGEM_ESQ = 40;
 const MARGEM_DIR = 12;
 
 /**
- * O resultado dos seis meses, em área — a peça grande do topo da DRE
- * (microprocesso `2.3`, Fase B). Cada ponto carrega o próprio valor escrito,
- * como o canvas pede: sem hover não se perde nada.
+ * O resultado da janela (3/6/12 meses, `SeletorDeJanela.tsx`, Fase C Task 1),
+ * em área — a peça grande do topo da DRE (microprocesso `2.3`). Cada ponto
+ * carrega o próprio valor escrito, como o canvas pede: sem hover não se
+ * perde nada — exceto acima de 6 pontos, onde os valores escritos rareiam de
+ * dois em dois (o rótulo de MÊS embaixo continua em todos) para não colidir.
  *
  * ⚠️ Os rótulos são HTML posicionado por cima do SVG, nunca `<text>`: o
  * desenho depende da tipografia real (`num font-dado`), e texto dentro do
@@ -95,7 +97,7 @@ export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResulta
       <div
         data-testid="dre-serie-resultado"
         role="img"
-        aria-label={`Resultado mensal dos seis meses de ${rotuloPrimeiro} a ${rotuloUltimo}.`}
+        aria-label={`Resultado mensal dos últimos ${serie.length} meses, de ${rotuloPrimeiro} a ${rotuloUltimo}.`}
         className="flex flex-col gap-2"
       >
         <div className="relative">
@@ -135,18 +137,20 @@ export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResulta
             {formatBRLCompacto(0)}
           </span>
 
-          {valores.map((v, i) => (
-            <span
-              key={serie[i]!.mesRef}
-              className={`num font-dado absolute -translate-x-1/2 text-[10px] font-semibold ${v < 0 ? 'text-negative' : 'text-text-secondary'}`}
-              style={{
-                left: `${(x(i) / W) * 100}%`,
-                top: `${((v < 0 ? y(v) + 8 : y(v) - 18) / H) * 100}%`,
-              }}
-            >
-              {formatBRLCompacto(v)}
-            </span>
-          ))}
+          {valores.map((v, i) =>
+            serie.length > 6 && i % 2 === 1 ? null : (
+              <span
+                key={serie[i]!.mesRef}
+                className={`num font-dado absolute -translate-x-1/2 text-[10px] font-semibold ${v < 0 ? 'text-negative' : 'text-text-secondary'}`}
+                style={{
+                  left: `${(x(i) / W) * 100}%`,
+                  top: `${((v < 0 ? y(v) + 8 : y(v) - 18) / H) * 100}%`,
+                }}
+              >
+                {formatBRLCompacto(v)}
+              </span>
+            ),
+          )}
         </div>
 
         <div className="flex" style={{ paddingLeft: `${(MARGEM_ESQ / W) * 100}%` }}>
@@ -163,7 +167,7 @@ export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResulta
       </div>
 
       {/* Leitor de tela lê a tabela, não o desenho. */}
-      <table className="sr-only" aria-label="Resultado mensal dos últimos seis meses">
+      <table className="sr-only" aria-label={`Resultado mensal dos últimos ${serie.length} meses`}>
         <thead>
           <tr><th>Mês</th><th>Resultado</th></tr>
         </thead>

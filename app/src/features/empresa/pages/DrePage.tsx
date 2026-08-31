@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { GlassCard } from '../../../components/ui';
-import { periodoAnterior, periodoDoMes } from '../../../lib/format';
+import { inicioDaJanela, periodoAnterior, periodoDoMes } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useCategorias, useSetores, useTransacoes } from '../../../lib/hooks';
@@ -14,6 +14,7 @@ import { Demonstrativo, type LinhaDoDemonstrativo } from '../dre/Demonstrativo';
 import { EsqueletoDaDre, EstadoErroDaDre, EstadoVazioDaDre } from '../dre/EstadosDaDre';
 import { MatrizPorSetor, type ColunaDaMatriz, type TotalDaMatriz } from '../dre/MatrizPorSetor';
 import { MedidoresDaDre } from '../dre/MedidoresDaDre';
+import { SeletorDeJanela, type JanelaDaSerie } from '../dre/SeletorDeJanela';
 import { SerieDeResultado } from '../dre/SerieDeResultado';
 import { useVisaoDaDre } from '../dre/visaoDaDre';
 
@@ -103,7 +104,8 @@ function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
 /**
  * DRE gerencial (microprocesso `2.3`, apuração da DRE gerencial — ver
  * `docs/MAPA-DE-PROCESSOS.md`) do mês corrente: quatro medidores, a série de
- * seis meses, o anel de receita por setor, e o Demonstrativo (ou a Matriz
+ * resultado com janela 3/6/12 (Fase C, Task 1 — `SeletorDeJanela.tsx`), o
+ * anel de receita por setor, e o Demonstrativo (ou a Matriz
  * por setor, Task 6) + barras de despesa. Toda soma é função pura
  * (`agregarPorCategoria`/`resultado`/`resultadoPorSetor`, `lib/agregacao.ts`)
  * — esta tela só busca as transações do período via `useTransacoes` e
@@ -165,16 +167,16 @@ export function DrePage() {
   // trocam esses números por "—" quando o flag está `true`.
   const comparacaoIndisponivel = itensAnterioresPending || itensAnterioresError;
 
-  // A série de seis meses precisa de uma janela larga, não só do mês ativo --
-  // terceira consulta. `serieMensal` ignora em silêncio o que cai fora da
-  // janela dela. ⚠️ Cinco chamadas de `periodoAnterior`, NUNCA `mes - 5`:
-  // subtrair direto devolve mês 0, -1, -2… em janeiro-maio, e `periodoDoMes`
-  // produz uma data inválida sem reclamar.
-  const inicioDaSerie = useMemo(() => {
-    let cursor = { ano, mes };
-    for (let i = 0; i < 5; i += 1) cursor = periodoAnterior(cursor.ano, cursor.mes);
-    return periodoDoMes(cursor.ano, cursor.mes).dataInicio;
-  }, [ano, mes]);
+  // Fase C, Task 1: o seletor 3/6/12 mora no cabeçalho do card da série.
+  // Pergunta do momento, não lembrada em `localStorage` -- ver o docblock de
+  // `SeletorDeJanela.tsx`.
+  const [janela, setJanela] = useState<JanelaDaSerie>(6);
+
+  // A consulta é SEMPRE de 12 meses -- a maior janela possível. Trocar
+  // 3↔6↔12 vira fatiamento no cliente (`serieMensal` ignora em silêncio o
+  // que cai fora da janela dela), sem `queryKey` nova, sem piscar
+  // "carregando" no card. Ver o plano da Task 1 (Fase C).
+  const inicioDaSerie = useMemo(() => inicioDaJanela(ano, mes, 12), [ano, mes]);
   const {
     data: itensDaSerie,
     isPending: itensDaSeriePending,
@@ -191,7 +193,10 @@ export function DrePage() {
   // fosse apuração real. `SerieDeResultado` troca o desenho por um aviso
   // quando o flag está `true`.
   const serieIndisponivel = itensDaSeriePending || itensDaSerieError;
-  const serie = useMemo(() => serieMensal(itensDaSerie ?? [], { ano, mes }, 6), [itensDaSerie, ano, mes]);
+  const serie = useMemo(
+    () => serieMensal(itensDaSerie ?? [], { ano, mes }, janela),
+    [itensDaSerie, ano, mes, janela],
+  );
 
   const totais = useMemo(() => resultado(itens ?? []), [itens]);
   const totaisAnteriores = useMemo(() => resultado(itensAnteriores ?? []), [itensAnteriores]);
@@ -385,7 +390,12 @@ export function DrePage() {
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
               <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-serie">
-                <Eyebrow codigo="2.3" texto="resultado — seis meses" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Eyebrow codigo="2.3" texto={`resultado — ${janela} meses`} />
+                  </div>
+                  <SeletorDeJanela janela={janela} aoMudar={setJanela} />
+                </div>
                 <SerieDeResultado serie={serie} indisponivel={serieIndisponivel} />
               </GlassCard>
               <GlassCard className="flex flex-col gap-3 p-5" data-testid="dre-secao-anel">
