@@ -147,6 +147,17 @@ export function OrcadoCompacto({
       >
         {dentroDoOrcado} de {centros.length} centros dentro do orçado
       </p>
+
+      {/* Rótulo de destino (achado A-3, Task 5): redundante com o `aria-label`
+          acima ("Ver orçamento completo") -- `aria-hidden` para o leitor de
+          tela não ouvir duas vezes. */}
+      <p
+        data-testid="destino-do-cartao"
+        aria-hidden
+        className="text-right font-dado text-[10px] font-semibold tracking-[0.14em] text-accent-strong uppercase"
+      >
+        Ver o orçamento →
+      </p>
     </Link>
   );
 }

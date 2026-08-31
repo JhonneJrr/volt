@@ -17,7 +17,7 @@ import type { Transacao, UUID } from '../../../../types';
  * setor", não "Sem centro definido". São o mesmo dado (`setor_id`), mas
  * `OrcadoCompacto` fala de CENTRO DE CUSTO (o vocabulário do orçamento,
  * microprocesso `2.6`) e este bloco fala de SETOR (o vocabulário da
- * hierarquia, microprocesso `1.2`) — o brief da Task 6 pede o termo próprio
+ * Análises, microprocesso `2.4`) — o brief da Task 6 pede o termo próprio
  * desta tela, não o herdado do orçamento.
  */
 function nomeDoSetor(setorId: UUID | null, setores: Setor[] | undefined, setoresPending: boolean): string {
@@ -65,7 +65,7 @@ function Eyebrow({ codigo, texto }: { codigo: string; texto: string }) {
 }
 
 /**
- * Gasto por setor (microprocesso `1.2` — ver `docs/MAPA-DE-PROCESSOS.md`) —
+ * Gasto por setor (microprocesso `2.4` — ver `docs/MAPA-DE-PROCESSOS.md`) —
  * a segunda etapa do Painel-hub (Onda B, Task 6): barras horizontais do %
  * que cada setor consumiu do total de SAÍDAS do mês, com o balde "Sem
  * setor" para o que não tem centro atribuído.
@@ -141,8 +141,8 @@ export function GastoPorSetor({
 
   return (
     <Link
-      to={paths.empresaLancamentos}
-      aria-label={`Gasto por setor, ${mesLabel}. Ver lançamentos.`}
+      to={paths.empresaDre}
+      aria-label={`Gasto por setor, ${mesLabel}. Ver DRE completa.`}
       data-testid="gasto-por-setor"
       className={cn(
         'flex flex-col gap-4 rounded-glass border border-border-glass bg-surface p-6',
@@ -155,7 +155,7 @@ export function GastoPorSetor({
         'active:translate-y-0 active:scale-[0.99]',
       )}
     >
-      <Eyebrow codigo="1.2" texto="por setor" />
+      <Eyebrow codigo="2.4" texto="por setor" />
 
       {isError ? (
         <p className="py-4 text-center text-sm text-text-muted">Não consegui carregar os setores agora.</p>
@@ -229,6 +229,19 @@ export function GastoPorSetor({
           Você vê o setor {meuSetorNome}
         </p>
       )}
+
+      {/* Rótulo de destino (achado A-3, Task 5): "Ver na DRE", não "Ver a
+          matriz" -- o deep link `?visao=matriz` foi considerado e REJEITADO
+          (sobrescreveria a memória de visão que `visaoDaDre.ts` guarda em
+          `localStorage`). Redundante com o `aria-label` acima -- `aria-hidden`
+          para o leitor de tela não ouvir duas vezes. */}
+      <p
+        data-testid="destino-do-cartao"
+        aria-hidden
+        className="text-right font-dado text-[10px] font-semibold tracking-[0.14em] text-accent-strong uppercase"
+      >
+        Ver na DRE →
+      </p>
     </Link>
   );
 }

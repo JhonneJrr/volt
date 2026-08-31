@@ -13,6 +13,8 @@
 import { expect, test } from 'playwright/test';
 import { paths } from '../../src/routes/paths';
 import { formatBRL } from '../../src/lib/format';
+import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 
@@ -415,4 +417,88 @@ test('sem nenhum pendente de mês anterior, o RioFluxo NÃO desenha um 7º ponto
   const tabela = page.getByRole('table', { name: 'Fluxo de caixa mensal, entradas, saídas e saldo' });
   await expect(tabela.locator('tbody tr')).toHaveCount(6);
   await expect(tabela.locator('tbody tr').last()).not.toContainText('(projetado)');
+});
+
+// Task 5 (Onda B, Painel virando hub): os três cartões-resumo já eram
+// `<Link>` inteiros (achado A-3) -- o que faltava era dizer PARA ONDE levam,
+// e consertar dois destinos/códigos errados (`GastoPorSetor` apontava para
+// Lançamentos com o código `1.2`, que é de Diretoria, não de Análises).
+test('os tres cartoes-resumo dizem para onde levam (2.3, 2.4, 2.6)', async ({ page }) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  await mockarTransacoes(page);
+  await mockarCategoriasESetores(page);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([orcamento('orc-comercial', 1000, SETOR_COMERCIAL.id)]),
+    }),
+  );
+
+  await page.goto('/__preview/empresa');
+  await expect(page.locator('[data-painel]')).toBeVisible();
+
+  const destinos = page.getByTestId('destino-do-cartao');
+  await expect(destinos).toHaveCount(3);
+  await expect(destinos.nth(0)).toContainText(/ver a dre/i);
+});
+
+test('o cartao "por setor" leva a DRE, nao a Lancamentos', async ({ page }) => {
+  // Clique de verdade precisa de sessão real (mesmo raciocínio do comentário
+  // acima, em "Mini-DRE mostra...leva à DRE": fora do preview, a rota real
+  // `/empresa/dre` exige `ProtectedRoute` + `RequerModoEmpresa`) -- mesmo
+  // padrão de `gasto-por-setor-grafico.spec.ts`.
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [{ id: 'empresa-painel-hub', nome: 'Empresa Painel Hub', pessoal: false }]);
+  await injetarSessaoFake(page, 'usuario-painel-hub');
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  await mockarTransacoes(page);
+  await mockarCategoriasESetores(page);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+
+  await page.goto('/empresa');
+  await page.getByTestId('gasto-por-setor').click();
+  await expect(page).toHaveURL(/\/empresa\/dre$/);
+});
+
+test('o cartao "por setor" declara 2.4, nunca mais 1.2', async ({ page }) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  await mockarTransacoes(page);
+  await mockarCategoriasESetores(page);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+
+  await page.goto('/__preview/empresa');
+  const cartao = page.getByTestId('gasto-por-setor');
+  // Ancora positiva primeiro: o codigo certo esta la.
+  await expect(cartao).toContainText('2.4');
+  await expect(cartao).not.toContainText('1.2');
+});
+
+test('o bloco do Consultor oferece DOIS destinos diferentes: o chat e a leitura', async ({ page }) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  await mockarTransacoes(page);
+  await mockarCategoriasESetores(page);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+
+  await page.goto('/__preview/empresa');
+  await expect(page.locator('[data-painel]')).toBeVisible();
+
+  await expect(page.getByRole('link', { name: /abrir o consultor|perguntar sobre isso/i })).toHaveAttribute(
+    'href',
+    /\/empresa\/consultor$/,
+  );
+  await expect(page.getByRole('link', { name: /ver a leitura do mês/i })).toHaveAttribute(
+    'href',
+    /\/empresa\/analises$/,
+  );
 });

@@ -79,6 +79,17 @@ export function MiniDre({ transacoes }: { transacoes: Transacao[] }) {
           </p>
         </div>
       </div>
+
+      {/* Rótulo de destino (achado A-3, Task 5): redundante com o `aria-label`
+          acima ("Ver DRE completa") -- `aria-hidden` para o leitor de tela
+          não ouvir duas vezes. */}
+      <p
+        data-testid="destino-do-cartao"
+        aria-hidden
+        className="text-right font-dado text-[10px] font-semibold tracking-[0.14em] text-accent-strong uppercase"
+      >
+        Ver a DRE →
+      </p>
     </Link>
   );
 }

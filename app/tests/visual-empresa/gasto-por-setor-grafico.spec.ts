@@ -51,10 +51,10 @@ test('o painel "por setor" mostra um gráfico de barras com tooltip, não divs d
   await expect(page.locator('.recharts-tooltip-wrapper, [role="tooltip"]')).toBeVisible();
 });
 
-test('clicar no gráfico ainda navega para Lançamentos (o card continua um link)', async ({ page }) => {
+test('clicar no gráfico navega para a DRE (o card continua um link)', async ({ page }) => {
   await page.goto('/empresa/painel');
   const painel = page.getByTestId('gasto-por-setor');
   const barra = painel.locator('svg .recharts-bar-rectangle').first();
   await barra.click({ force: true });
-  await expect(page).toHaveURL(/\/empresa\/lancamentos$/);
+  await expect(page).toHaveURL(/\/empresa\/dre$/);
 });

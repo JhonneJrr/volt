@@ -301,7 +301,7 @@ export function PainelPage() {
         />
       </div>
 
-      {/* Gasto por setor (1.2) e o vazio que explica o recorte -- Painel-hub etapa 2 (Onda B, Task 6) */}
+      {/* Gasto por setor (2.4) e o vazio que explica o recorte -- Painel-hub etapa 2 (Onda B, Task 6) */}
       <GastoPorSetor
         espacoId={espacoId}
         itens={transacoesDoMes.data ?? []}
@@ -354,10 +354,10 @@ export function PainelPage() {
               {insight ? 'Perguntar sobre isso' : 'Abrir o Consultor'}
             </Link>
             <Link
-              to={paths.empresaConsultor}
+              to={paths.empresaAnalises}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-pill border border-border-glass px-3.5 text-xs font-medium text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
             >
-              Ver conversa completa
+              Ver a leitura do mês
             </Link>
           </div>
         </GlassCard>
