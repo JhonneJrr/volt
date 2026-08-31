@@ -218,10 +218,12 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // `espacos_onde_posso('gerir_pessoas')` e aceita dono OU o verbo. Foi o teste
   // logo abaixo ("a exceção declarada continua sendo verdade") que exigiu a
   // remoção — é para isso que ele existe.
-  usar_consultor:
-    'Task futura (ainda sem número no plano) que constrói o portão em `consultor-ia` — ' +
-    'a Task 6 real é trocar cargo na `PessoasPage` e não encosta na `consultor-ia` ' +
-    '(achado da revisão da Task 4, corrigido em 2026-08-22).',
+  // `usar_consultor` SAIU daqui na Task 4 da Fase C: `consultor-ia/permissao.ts`
+  // agora consulta `espacos_onde_posso('usar_consultor')` e aceita dono OU o
+  // verbo, antes de qualquer chamada ao modelo. Foi o teste logo abaixo ("a
+  // exceção declarada continua sendo verdade") que exigiu a remoção — é para
+  // isso que ele existe. E a entrada apontava para uma "Task 6" que nunca
+  // existiu (divergência registrada em ROADMAP PARTE 5.1, agora resolvida).
   // `gerir_categorias` SAIU daqui na Tarefa 2 (Fase Empresa 6): a 0043 agora
   // exige o verbo nas três policies de escrita de `categorias`. Foi o teste
   // logo abaixo ("a exceção declarada continua sendo verdade") que exigiu a

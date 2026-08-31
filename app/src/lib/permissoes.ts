@@ -8,8 +8,11 @@
  * O mesmo spec cobra algo mais duro que a ordem: **todo verbo precisa de ponto
  * de aplicação**. Verbo que não é consultado em `supabase/migrations/`,
  * `supabase/functions/` ou `app/src/lib/` só passa se estiver DECLARADO lá,
- * com o motivo escrito. Hoje há uma exceção permanente (`anexar_nota`, abaixo)
- * e uma temporária: `usar_consultor` (cujo motor chega na Task 6). O
+ * com o motivo escrito. Hoje há uma exceção permanente (`anexar_nota`, abaixo).
+ * `usar_consultor` já saiu da lista temporária: desde a Task 4 da Fase C a
+ * Edge Function `consultor-ia` consulta `espacos_onde_posso('usar_consultor')`
+ * e aceita dono OU o verbo, antes de qualquer chamada ao modelo (ver
+ * `supabase/functions/consultor-ia/permissao.ts`). O
  * `gerir_pessoas` já saiu da lista: desde a Task 5 a Edge Function
  * `criar-funcionario` consulta `espacos_onde_posso('gerir_pessoas')` e aceita
  * dono OU o verbo. O `gerir_categorias` também já saiu: a 0043 (Tarefa 2 da

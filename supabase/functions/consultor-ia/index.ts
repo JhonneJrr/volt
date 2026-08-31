@@ -66,6 +66,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders, json, respostaPreflight } from '../_shared/cors.ts';
 import { ERRO_ESPACO_INVALIDO, ERRO_ESPACO_SEM_ACESSO, lerEspacoId } from './espaco.ts';
 import { calcularProjecaoMeta } from './metas.ts';
+import { ERRO_SEM_PERMISSAO_CONSULTOR, podeUsarConsultor } from './permissao.ts';
 import { calcularSaudeFinanceira, type EntradasSaude } from './saude.ts';
 
 // ─────────────────────────── Configuração do modelo ──────────────────────────
@@ -1852,6 +1853,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // Mensagem genérica de propósito: não distingue "espaço não existe" de "existe
   // e você não entra" — a diferença é um oráculo de enumeração.
   if (!vinculo) return json({ erro: ERRO_ESPACO_SEM_ACESSO }, 403);
+
+  // ── O verbo `usar_consultor`, DEPOIS do vínculo ───────────────────────────
+  // Ordem deliberada: quem não é membro leva 403 genérico (não vaza se o espaço
+  // existe); só quem é membro chega a saber que o problema é o cargo.
+  const { data: espacosComOVerbo, error: eVerbo } = await sb.rpc('espacos_onde_posso', {
+    p_permissao: 'usar_consultor',
+  });
+  if (eVerbo) {
+    console.error('Falha ao consultar espacos_onde_posso(usar_consultor)', eVerbo);
+    return json({ erro: 'Não consegui validar sua permissão agora. Tente de novo.' }, 500);
+  }
+  if (!podeUsarConsultor(vinculo.papel, espacosComOVerbo, espacoId)) {
+    return json({ erro: ERRO_SEM_PERMISSAO_CONSULTOR }, 403);
+  }
 
   const hoje = hojeISO();
   // Memória de longo prazo: injeta os fatos do usuário no system prompt (best-effort —

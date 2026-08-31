@@ -1,7 +1,7 @@
 import { useEspacoAtivo } from '../espacoAtivoContexto';
 import { useCargos, useSetores } from './useHierarquia';
 import { useVinculos } from './useEspacoGestao';
-import type { Escopo } from '../permissoes';
+import type { Escopo, Permissao } from '../permissoes';
 import type { PapelEspaco, UUID } from '../../types';
 
 /**
@@ -38,6 +38,14 @@ import type { PapelEspaco, UUID } from '../../types';
  * distinção: `MenuAvatar.tsx` (renderizaria "— · —" como fato) e
  * `GastoPorSetor.tsx` (a frase "você vê o setor X" desapareceria sem
  * explicação exatamente para o funcionário que ela deveria tranquilizar).
+ *
+ * `permissoes` (Fase C, Task 4) espelha `cargo?.permissoes` — mesmo padrão de
+ * `escopo` logo abaixo. Existe para telas em `features/` decidirem se MOSTRAM
+ * um botão de ação de verbo (ex.: "Analisar este período" em `LeituraDaIA`),
+ * nunca para decidir AUTORIZAÇÃO de verdade: quem decide isso é sempre o
+ * servidor (RLS ou, no caso de `usar_consultor`, `consultor-ia/permissao.ts`
+ * chamando `espacos_onde_posso`). `null` quando não há cargo (dono sem cargo
+ * atribuído, ou vínculo ainda sem cargo).
  */
 export interface MeuVinculo {
   papel: PapelEspaco | null;
@@ -45,6 +53,7 @@ export interface MeuVinculo {
   setorNome: string | null;
   cargoNome: string | null;
   escopo: Escopo | null;
+  permissoes: Permissao[] | null;
 }
 
 export function useMeuVinculo(): { vinculo: MeuVinculo | null; isPending: boolean; isError: boolean } {
@@ -74,6 +83,7 @@ export function useMeuVinculo(): { vinculo: MeuVinculo | null; isPending: boolea
     setorNome: setor?.nome ?? null,
     cargoNome: cargo?.nome ?? null,
     escopo: meu.papel === 'dono' ? 'tudo' : (cargo?.escopo ?? null),
+    permissoes: cargo?.permissoes ?? null,
   };
   return { vinculo, isPending: false, isError: false };
 }

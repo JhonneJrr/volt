@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
-import { GlassCard } from '../../../components/ui';
 import { serieMensal } from '../../../lib/agregacao';
 import { hojeBrasilISO, inicioDaJanela, periodoAnterior, periodoDoMes } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useOrcamentos, useSetores, useTransacoes } from '../../../lib/hooks';
 import { montarFatosDoPeriodo } from '../analises/fatosDoPeriodo';
+import { LeituraDaIA } from '../analises/LeituraDaIA';
 import { PainelDeFatos } from '../analises/PainelDeFatos';
 import { useMesAtivo } from '../mesAtivoContexto';
 import type { UUID } from '../../../types';
@@ -118,15 +118,11 @@ export function AnalisesEmpresaPage() {
         <PainelDeFatos fatos={fatos} />
       )}
 
-      {/* Coluna da leitura por IA -- placeholder inerte nesta task (Task 4
-          conecta a leitura de verdade). Sem botão, sem chamada de rede. */}
+      {/* Coluna da leitura por IA -- Task 4: geração SOB DEMANDA (spec D4),
+          nenhuma chamada acontece ao abrir a aba. `fatos` chega possivelmente
+          `null` (consultas ainda em voo); `LeituraDaIA` já trata isso. */}
       <aside>
-        <GlassCard className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold text-text-primary">Leitura</h2>
-          <p className="text-sm text-text-secondary">
-            A leitura por IA deste período ainda não está ligada aqui.
-          </p>
-        </GlassCard>
+        <LeituraDaIA fatos={fatos} />
       </aside>
     </div>
   );

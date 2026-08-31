@@ -1,8 +1,15 @@
 # Edge Function `consultor-ia`
 
-Ponte **segura** entre o app "Meus Gastos" e a API do **GitHub Models** (compatível com
-OpenAI), com **tool-calling** sobre os dados reais do usuário. É o backend da 5ª aba
-(Consultor IA). A UI de chat consome esta function — não fala com o GitHub Models direto.
+Ponte **segura** entre o app "Meus Gastos" e a API do **Gemini** (Google AI Studio, pelo
+endpoint **compatível com OpenAI**), com **tool-calling** sobre os dados reais do usuário. É
+o backend da 5ª aba (Consultor IA). A UI de chat consome esta function — não fala com o
+Gemini direto.
+
+> O provedor era o **GitHub Models** até 30/07/2026, quando ele foi aposentado (o endpoint
+> passou a responder 410 `github_models_retirement_brownout`). Desde 31/07/2026 a function
+> fala com o **Gemini** — mesmo corpo de requisição, mesmas `tools`, mesmo `tool_calls`, o
+> loop agêntico não mudou. Se você achar `GITHUB_MODELS_TOKEN` no código, é a chave antiga,
+> lida só como reserva — não a fonte de verdade.
 
 > A chave da IA nunca vai para o bundle do app (PWA = código visível). Ela vive como
 > **secret** desta function. E toda consulta ao banco usa o **JWT do próprio usuário**, então
@@ -36,6 +43,12 @@ sozinho em `functions.invoke`). Body JSON:
   não é membro do espaço → **403**, com mensagem genérica (não distingue "não existe" de
   "existe e você não entra"). No app, quem monta o corpo é
   `app/src/lib/services/consultor.ts`, que lê o espaço ativo de `useEspacoAtivo()`.
+- **O verbo `usar_consultor` é exigido** (Fase C, Task 4). Depois de confirmado o vínculo com
+  o espaço, a function chama `espacos_onde_posso('usar_consultor')` (migration 0032) com o
+  cliente do usuário e aceita **dono OU quem tem o verbo no cargo** — quem não tem nenhum dos
+  dois leva **403** com `{ "erro": "Seu cargo não tem permissão para falar com o Consultor." }`.
+  O veredito puro mora em [`permissao.ts`](./permissao.ts) (`podeUsarConsultor`), testado em
+  `app/tests/consultor-permissao.spec.ts`.
 
 > **Por que o espaço vem no corpo.** Depois da 0024, `contas`, `categorias`, `transacoes`,
 > `orcamentos`, `metas` e `aportes` são chaveadas por `espaco_id`, e o RLS delas significa
@@ -101,7 +114,8 @@ final em texto.
 
 | Variável | Origem | Descrição |
 |---|---|---|
-| `GITHUB_MODELS_TOKEN` | **secret manual** | PAT do GitHub com permissão `models: read`. |
+| `GEMINI_API_KEY` | **secret manual** | Chave do Google AI Studio. Fonte de verdade do modelo. |
+| `GITHUB_MODELS_TOKEN` | **secret manual (reserva)** | Chave antiga do GitHub Models, lida só se `GEMINI_API_KEY` faltar. O provedor foi aposentado em 30/07/2026 — não conte com ela. |
 | `SUPABASE_URL` | injetada pelo runtime | URL do projeto. |
 | `SUPABASE_ANON_KEY` | injetada pelo runtime | Anon key (segura: o RLS protege). |
 
@@ -112,12 +126,15 @@ final em texto.
 
 ## Modelo
 
-- **Default:** `openai/gpt-4o-mini` (tier grátis mais generoso, ~150 req/dia).
-- **Alternativa mais forte:** `openai/gpt-4.1` (~50 req/dia). Troque a constante `MODELO`
-  no topo de [`index.ts`](./index.ts).
-- Limites do tier grátis: 8K tokens de entrada / 4K de saída por request. As ferramentas
-  agregam server-side e devolvem JSON enxuto para não estourar o contexto. `max_tokens` de
-  saída fixado em 1500. **429** (rate limit) é tratado com mensagem amigável, sem retry.
+- **Default:** `gemini-3.5-flash-lite`, pelo endpoint do Gemini compatível com OpenAI
+  (`https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`). Medido no
+  tier grátis (2026-07-31, com as 19 tools reais): ~15 requisições/minuto.
+- **Alternativa mais forte:** `gemini-3.6-flash` (~7 requisições/minuto, respostas melhores).
+  Troque a constante `MODELO` no topo de [`index.ts`](./index.ts).
+- Uma resposta agêntica gasta 3–5 requisições (uma por volta do loop), então o limite que
+  aperta é o de MINUTO, não o de dia — por isso o `lite` é o default. `max_tokens` de saída
+  fixado em 1500. **429** (rate limit) é tratado com mensagem amigável, sem retry.
+  `reasoning_effort` não é aceito por este endpoint — não adicione ao corpo.
 
 ---
 
@@ -126,15 +143,13 @@ final em texto.
 Pré-requisito: [Supabase CLI](https://supabase.com/docs/guides/cli) instalada e logada
 (`supabase login`), projeto linkado (`supabase link --project-ref ngqebrprfnxbkrcbptns`).
 
-1. **Gerar o PAT do GitHub** com escopo de modelos:
-   - GitHub → Settings → Developer settings → **Fine-grained personal access tokens** →
-     Generate new token.
-   - Em **Permissions**, marque **Models: Read-only** (`models: read`).
-   - Gere e **copie o token** (só aparece uma vez).
+1. **Gerar a chave do Gemini** no Google AI Studio:
+   - [aistudio.google.com](https://aistudio.google.com/) → **Get API key** → Create API key.
+   - Copie a chave (`AIza...`).
 
-2. **Registrar o secret** na function (não commite o token em lugar nenhum):
+2. **Registrar o secret** na function (não commite a chave em lugar nenhum):
    ```bash
-   supabase secrets set GITHUB_MODELS_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
+   supabase secrets set GEMINI_API_KEY=AIzaxxxxxxxxxxxxxxxxxxxx
    ```
 
 3. **Deploy** da function:
@@ -169,10 +184,12 @@ const { data, error } = await conversarComConsultor<RespostaConsultor>({
 
 ## Segurança — checklist
 
-- [x] `GITHUB_MODELS_TOKEN` só como secret da function (nunca no app).
+- [x] `GEMINI_API_KEY` só como secret da function (nunca no app).
 - [x] Cliente Supabase criado com o **JWT do usuário** (header `Authorization`) → RLS ativo.
 - [x] Nada de `service_role` nesta function.
 - [x] CORS: responde `OPTIONS` e libera `authorization`, `apikey`, `content-type`.
 - [x] `propor_transacao` **não grava** — a escrita real exige confirmação do usuário no app.
 - [x] `espaco_id` obrigatório + associação validada em `espaco_membros` **antes** de qualquer
       query de dado; as seis tabelas financeiras filtram por `espaco_id` explicitamente.
+- [x] Verbo `usar_consultor` exigido **depois** do vínculo (dono OU quem tem o verbo no
+      cargo, decidido por `espacos_onde_posso` no banco) — Fase C, Task 4.
