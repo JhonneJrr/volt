@@ -476,11 +476,11 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <OrcamentoPage /> }],
   },
-  // Preview de DEV: a aba Análises (Task 16), sem auth/realtime. Mesmo
+  // Preview de DEV: a aba Análises (Fase C, Task 3), sem auth/realtime. Mesmo
   // raciocínio das rotas de preview acima — `AnalisesEmpresaPage` chama
-  // `useAnalisesEmpresa` (que compõe `useTransacoes`/`useOrcamentos`/
-  // `useSetores`/`useCategorias`) de verdade, então sem um ESPAÇO ATIVO aqui
-  // ela ficaria com `espacoId: null` e nunca consultaria nada.
+  // `useTransacoes`/`useOrcamentos`/`useSetores` diretos (nenhum hook
+  // composto), então sem um ESPAÇO ATIVO aqui ela ficaria com
+  // `espacoId: null` e nunca consultaria nada.
   {
     path: paths.previewEmpresaAnalises,
     element: (
