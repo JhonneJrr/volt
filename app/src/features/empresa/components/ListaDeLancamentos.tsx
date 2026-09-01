@@ -414,7 +414,15 @@ export function ListaDeLancamentos({
                           )}
                         >
                           <span aria-hidden>{ehEntrada ? '+' : '−'}</span>{' '}
-                          <span className="w-24">
+                          {/* `min-w-24`, não `w-24`: com largura FIXA de 96px
+                              qualquer valor de quatro dígitos ("R$ 1.000,00" já
+                              tem 100px em JetBrains Mono 14px + `px-1`) perdia
+                              o último dígito -- "R$ 12.000,0" na produção
+                              (auditoria visual de 01/09). Em leitura a coluna
+                              cresce com o valor; em edição o `<input>` (que é
+                              `w-full`, e num pai de largura automática viraria
+                              ~211px) fica nos MESMOS 96px de antes, medido. */}
+                          <span className="min-w-24 [&>input]:w-24">
                             <CelulaEditavel
                               valor={String(t.valor)}
                               formato="dinheiro"

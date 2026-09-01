@@ -41,7 +41,11 @@ export function MiniDre({ transacoes }: { transacoes: Transacao[] }) {
     >
       <RotuloDeMicroprocesso codigo="2.3" texto="resultado do mês" />
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      {/* Sempre 2 colunas, nunca 4: em 4 colunas a célula fica com ~113px em
+          1440px, e `formatBRL` só tem um NBSP entre "R$" e o número (nenhum
+          ponto de quebra) -- "R$ 14.200,00" (130px) vazava por cima do valor
+          vizinho, sem espaço nenhum entre eles (auditoria visual de 01/09). */}
+      <div className="grid grid-cols-2 gap-4">
         <div>
           <p className="text-xs text-text-muted">Receita</p>
           <p data-testid="mini-dre-receita" className="num font-dado text-lg font-semibold text-positive">

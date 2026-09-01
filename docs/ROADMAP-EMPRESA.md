@@ -2190,6 +2190,101 @@ polimento visual da aba Cargo (Task 9).
 50. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `368576e`).
 51. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `42cf2a9`, 31/08).
 
+## Novas — abertas pela auditoria visual de produção (01/09)
+
+Auditoria de 8 telas autenticadas na produção real (Fable, screenshots +
+medição de `getBoundingClientRect` via Playwright). Regra do dono: **bug de
+layout objetivo se conserta; o que depende de gosto ou decisão de produto vira
+dívida.** Os quatro consertos mecânicos foram feitos e medidos na mesma leva
+(commit `fix(empresa): quatro bugs de layout da auditoria visual`): (1) o
+`MiniDre` do Painel ficou em 2 colunas sempre — em 4 colunas a célula tinha
+113,5px e "R$ 14.200,00" (130px, sem ponto de quebra por causa do NBSP do
+`Intl.NumberFormat`) vazava colado no valor vizinho; (2) o valor de "(2.5)
+memória e projeção" ganhou `w-full text-center` + `title` — o `items-center`
+do `<li>` deixava o `<span>` com largura de conteúdo e o `truncate` nunca
+disparava (o dado sujo `-R$ 2.300.969.011,04`, 144px num `<li>` de 102px,
+vazava sobre os dois meses vizinhos; agora corta com reticências, medido
+`scrollWidth 144 > clientWidth 102` sem `span.width > li.width`); (3) o valor
+da linha de Lançamentos em modo edição inline perdia o último dígito ("R$
+12.000,0") porque o `<span className="w-24">` que envolve a `CelulaEditavel`
+tinha 96px fixos e QUALQUER valor de quatro dígitos já pede 100px em JetBrains
+Mono 14px — virou `min-w-24 [&>input]:w-24` (leitura cresce com o valor,
+edição fica nos mesmos 96px, os dois medidos); (4) "(1.5) Leitura do
+resultado" era o único bloco do módulo com título próprio (`<h2>` 13px sans)
+em vez do `RotuloDeMicroprocesso` que a Task 6 da Fase C unificou — nenhum
+teste ancorava nesse heading, trocado direto. Nenhuma dessas quatro
+correspondia a dívida numerada; as que ficam são as abaixo.
+
+52. **DRE, o rótulo do medidor "Resultado do período · empresa inteira" quebra
+    em 2 linhas e o `overflow-hidden` corta o selo.** `MedidoresDaDre.tsx`
+    (`Medidor`, linha ~113): altura fixa `h-[98px] overflow-hidden`, medida do
+    canvas aprovado da Fase B (o comentário do código diz isso). Dos 4
+    medidores, só esse rótulo é longo o bastante para quebrar dentro dos
+    ~271px do cartão em 1440px de viewport (medido ao vivo: `rotuloBox` em 2
+    linhas, 29px, empurrando o valor para `y=293` com o cartão terminando em
+    `y≈345` — sobram <13px para selo + nota, que pedem ~20px). Não é
+    mecânico porque qualquer conserto mexe em algo já decidido: encurtar o
+    texto (mas o docblock do arquivo diz que o rótulo existe DE PROPÓSITO
+    para deixar por escrito que o topo é sempre a empresa inteira, nunca o
+    setor filtrado — tirar seria mentir por omissão), aumentar a altura fixa
+    (desvia do canvas) ou reduzir o tracking só desse rótulo (quebra a
+    paridade com os outros 3). Precisa da palavra do dono sobre qual troca ele
+    aceita.
+53. **A cor categórica do setor colide com a cor semântica de dinheiro.**
+    `hierarquia/corDoSetor.ts` deriva a cor do setor de `CATEGORICAL_PALETTE`
+    (`components/charts/palette.ts`), que inclui `#D65763` (vermelho-rosado,
+    índice 7) e `#5A9E4B` (verde, índice 6). No Empresa, vermelho e verde já
+    significam saiu/entrou (`--negative`/`--positive`). No QA de produção o
+    setor "Vendas" caiu no índice 7 e aparece VERMELHO tanto no anel "Receita
+    por setor" da DRE quanto na barra "Resultado por setor" da Análises — um
+    setor de receita pintado da cor que no resto da tela é despesa. Não é
+    mecânico porque a paleta de 10 foi curada com critério de acessibilidade
+    (o arquivo explica) e é COMPARTILHADA com o lado Pessoal (`contas` usa o
+    índice 7); uma sub-paleta sem vermelho/verde só para setores é decisão de
+    design sobre infraestrutura de mais de uma tela.
+54. **O vocabulário "terminal financeiro" (aprovado em 31/08) cobre 3 telas
+    de 8; o resto do módulo fala outras duas línguas.** Candidato a uma fase
+    de nivelamento visual, não a fix pontual — cada item abaixo é escolha de
+    produto:
+    - Lançamentos, Pendências, Orçamento e Consultor seguem a linguagem MARÉ
+      (pílulas, ícones circulares, cartões de 24px); a barra de status
+      técnica (`EMPRESA · MÊS · N LANÇAMENTOS`) só existe em Painel/DRE/
+      Análises.
+    - Hierarquia é um terceiro sistema (nem terminal, nem MARÉ: o Kanban
+      próprio do A3a).
+    - Três estilos de selo/badge diferentes entre DRE, Painel e Análises;
+      dois seletores segmentados diferentes dentro da própria DRE, e mais
+      dois em Hierarquia/Lançamentos/Pendências; botões sem escala única
+      (pílula, retangular 8px e retangular 12px convivendo).
+    - Cor semântica de receita/despesa inconsistente: a DRE usa preto nos
+      KPIs de receita/despesa, Painel e Análises usam verde/vermelho (não é
+      a 53 — aqui são os próprios números, não a paleta de setor).
+    - Densidade de informação muito desigual (telas com 70%+ de vazio ao
+      lado de telas cheias).
+55. **Os marcadores `+` do `.cartao-terminal` ficam só no canto direito.**
+    `src/index.css` ~linha 363: `::before` e `::after` ambos em `right: 10px`
+    (top-right e bottom-right). A referência aprovada fala em "marcadores nos
+    cantos" sem dizer 2 ou 4. Ambíguo — o dono precisa dizer a intenção antes
+    de alguém desenhar os outros dois.
+56. **A topbar muda de forma entre telas** (o "Buscar ou comandar…" quebra
+    linha em algumas capturas; o título parece um pouco maior em outras). A
+    hipótese é FOUT das fontes web: `index.html` carrega Inter/Space
+    Grotesk/Sora/JetBrains Mono do Google Fonts com `display=swap`, ou seja,
+    o texto é pintado na fonte de fallback e TROCA quando a web font chega —
+    a diferença de métrica entre as duas é exatamente o que muda a quebra.
+    Não foi consertado porque não está confirmado que é isso (pode ser só a
+    largura da busca contra o título de cada tela), e o remédio real —
+    self-host com `preload`, ou `font-display: optional` — tem custo próprio
+    (o `optional` pode deixar a fonte de fallback na primeira visita). Medir
+    antes de mexer: capturar a mesma tela com a fonte já em cache e sem.
+57. **A fita "(13.1) lançamentos" do Painel é o único bloco da página fora
+    de um `cartao-terminal`.** `PainelPage.tsx` ~linha 369 + `FitaCaixa.tsx`.
+    Não foi envolvida porque a fita é desenho PROPOSITAL do protótipo v4
+    aprovado (fita de caixa registradora com bordas tracejadas, marquee e a
+    tesoura em `-top-[11px]` sobre a borda de cima) — pôr um cartão em volta
+    aninha dois vocabulários e a tesoura colidiria com o marcador `+` do
+    canto. Precisa o dono dizer se a fita continua fita ou vira cartão.
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão

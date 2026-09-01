@@ -19,13 +19,18 @@ Raciocínio completo (o que foi descartado, os becos sem saída):
 combinado só escrever/aplicar com autorização explícita do dono. Ainda não
 pedida.
 
-⚠️ **Auditoria visual com o modelo Fable foi pedida, disparada e CANCELADA**
-no mesmo turno (o dono foi atualizar o Claude Code antes). Os 10 screenshots
-já capturados (login + 8 telas autenticadas, produção real) estão em pasta
-**temporária de sessão** — se a sessão foi limpa/reiniciada desde então,
-**precisa recapturar antes de rodar a auditoria de novo** (script Playwright
-ad-hoc já escrito e testado, ver a nota de sessão acima pro caminho e o
-login contra `https://volt-empresa.vercel.app`).
+**01/09 — auditoria visual de produção (Fable) feita, e a leva de consertos
+publicada.** Regra do dono: bug de layout objetivo se conserta; gosto e
+decisão de produto viram dívida. Quatro consertos, cada um medido antes
+(produção) e depois (dev server com rede mockada): o `MiniDre` do Painel em
+2 colunas sempre (em 4 os valores colavam um no outro), o valor da "memória e
+projeção" da Análises trunca em vez de vazar, o valor da linha de Lançamentos
+em edição inline mostra todos os dígitos ("R$ 12.000,0" era o sintoma), e
+"(1.5) Leitura do resultado" usa o `RotuloDeMicroprocesso` como os outros
+blocos. **Seis dívidas novas, 52–57**, na PARTE 6 do ROADMAP — as duas que
+mais pedem decisão: o rótulo do medidor "Resultado do período · empresa
+inteira" da DRE quebra em 2 linhas e o `overflow-hidden` corta o selo (52), e
+a paleta de setor pode pintar um setor de RECEITA de vermelho (53).
 
 ⚠️ **Achado solto, ainda não é dívida no ROADMAP:** o gráfico "Fluxo de
 Caixa" do Painel estourou escala pra bilhões num dos screenshots — a conta de

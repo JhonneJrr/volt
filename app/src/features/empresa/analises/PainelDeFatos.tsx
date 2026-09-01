@@ -230,7 +230,17 @@ export function PainelDeFatos({ fatos: f }: PainelDeFatosProps) {
                 data-testid="analises-memoria-ponto"
                 className="flex min-w-0 flex-col items-center gap-1 text-center"
               >
-                <span className="num truncate font-dado text-xs font-semibold text-text-primary">{formatBRL(m.resultado)}</span>
+                {/* `w-full`: o `items-center` do `<li>` deixava o span com
+                    largura de conteúdo, e o `truncate` nunca disparava -- um
+                    valor largo vazava por cima dos meses vizinhos (auditoria
+                    visual de 01/09). Esticado ao `<li>`, ele corta com
+                    reticências e o `title` guarda o valor inteiro. */}
+                <span
+                  title={formatBRL(m.resultado)}
+                  className="num w-full truncate text-center font-dado text-xs font-semibold text-text-primary"
+                >
+                  {formatBRL(m.resultado)}
+                </span>
                 <span className="font-dado text-[10px] uppercase tracking-wide text-text-muted">{m.rotulo}</span>
               </li>
             ))}

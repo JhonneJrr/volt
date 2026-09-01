@@ -1,5 +1,6 @@
 import { GlassCard, Button } from '../../../components/ui';
 import { useMeuVinculo } from '../../../lib/hooks/useMeuVinculo';
+import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import type { FatosDoPeriodo } from './fatosDoPeriodo';
 import { useLeituraDaIA } from './useLeituraDaIA';
 
@@ -34,11 +35,12 @@ export function LeituraDaIA({ fatos }: { fatos: FatosDoPeriodo | null }) {
 
   return (
     <GlassCard className="cartao-terminal flex flex-col gap-3">
-      <div>
-        <h2 className="text-[13px] font-bold uppercase tracking-[0.08em] text-text-primary">
-          <span className="num font-dado text-accent-strong">(1.5)</span> Leitura do resultado
-        </h2>
-        <p className="mt-0.5 text-[11px] text-text-muted">O app calcula. A IA narra. Ela nunca soma nada.</p>
+      {/* Mesmo rótulo indexado dos outros blocos da Análises -- este era o
+          único cartão do módulo com um título próprio (13px, sans), fora do
+          padrão que a Task 6 unificou (auditoria visual de 01/09). */}
+      <div className="flex flex-col gap-1">
+        <RotuloDeMicroprocesso codigo="1.5" texto="leitura do resultado" />
+        <p className="text-[11px] text-text-muted">O app calcula. A IA narra. Ela nunca soma nada.</p>
       </div>
 
       {estado.fase === 'ociosa' && (
