@@ -1788,6 +1788,21 @@ Models; a função usa **Gemini `gemini-3.5-flash-lite`** via endpoint
 compatível com OpenAI, com `GEMINI_API_KEY`. Correção de uma linha, como o
 próprio ROADMAP já tinha agendado.
 
+**50. Condição de corrida rara na leitura da IA, achada na revisão final.**
+`useLeituraDaIA` reseta o estado quando o período muda, mas a chamada
+assíncrona de uma geração já em voo não é cancelada: gerar uma leitura,
+trocar de mês **antes** da resposta voltar, e a resposta chegando depois
+sobrescreve o estado já resetado com o texto do mês errado. Resolvida em
+01/09, commit `368576e`: um `useRef` (`rotuloAtualRef`) espelha o período
+mais recente a cada render; `gerar()` captura o rótulo no momento do clique
+e, quando a chamada assíncrona volta, confere esse rótulo contra o ref
+ANTES de qualquer `setEstado` (sucesso, erro de negócio ou falha de
+transporte) — se o período mudou enquanto a chamada estava em voo, a
+resposta inteira é descartada. Coberto por teste novo em
+`analises-leitura.spec.ts` que atrasa a function, navega de mês antes da
+resposta voltar, e confirma que o texto do mês antigo nunca chega a
+aparecer.
+
 **26. Clipe/drawer de anexo de NF continuavam desligados no código.**
 Resolvida pela Fase 5, Task 1 (commits `5b355be..f0be82c`): o clipe em
 `ListaDeLancamentos.tsx` e o drawer em `DrawerDetalhes.tsx` passaram a chamar
@@ -2127,14 +2142,7 @@ polimento visual da aba Cargo (Task 9).
     da aba (`useLeituraDaIA`): recarregar a página zera o estado para "antes
     de gerar", mesmo que a leitura anterior ainda seja válida. Persistir
     exigiria uma tabela nova (migration), fora do escopo desta fase.
-50. **Condição de corrida rara na leitura da IA, achada na revisão final.**
-    `useLeituraDaIA` reseta o estado quando o período muda, mas a chamada
-    assíncrona de uma geração já em voo não é cancelada: gerar uma leitura,
-    trocar de mês **antes** da resposta voltar, e a resposta chegando depois
-    sobrescreve o estado já resetado com o texto do mês errado. Não é
-    regressão desta fase (o código antigo não tinha reset nenhum) — é uma
-    borda do mesmo defeito que o fix wave da revisão final (achado 3) não
-    cobria explicitamente.
+50. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `368576e`).
 51. **Thinning da série de 12 meses da DRE perde o valor errado, achado
     Minor da revisão final.** Com mais de 6 pontos na série, `SerieDeResultado`
     esconde o valor escrito de um ponto a cada dois para não apertar o
