@@ -1788,6 +1788,37 @@ Models; a função usa **Gemini `gemini-3.5-flash-lite`** via endpoint
 compatível com OpenAI, com `GEMINI_API_KEY`. Correção de uma linha, como o
 próprio ROADMAP já tinha agendado.
 
+**27. Dois `<h1>` na tela `/empresa/pessoas`.** Resolvida fora de plano (31/08,
+lote de dívidas rápidas, commit `f9aca88`): `PessoasPage.tsx` desceu para
+`<h2>` — nunca monta em rota própria, só como aba dentro do casco de
+`HierarquiaPage`, que já tem `<h1>` da Topbar.
+
+**32. Dois `<h1>` na tela `/empresa/consultor`.** Resolvida no mesmo lote
+(commit `f9aca88`): `ConsultorPage.tsx` condiciona o heading pela prop
+`naCascaDeEmpresa` já existente — `<h2>` sob o casco Empresa (que já tem
+`<h1>` na Topbar), `<h1>` no lado Pessoal (sem outro mecanismo de título).
+Specs `consultor-empresa.spec.ts`/`porta-empresa.spec.ts` atualizados;
+`ditado-voz.spec.ts` (rota Pessoal) corretamente deixado intacto.
+
+**39. Indentação divergente em `empresa-vistas.spec.ts`.** Resolvida no
+mesmo lote (commit `29b1d7f`) — 3 linhas voltaram a 4 espaços, sem mudança
+de conteúdo.
+
+**40. Comentário impreciso de `SeletorDeIconeECor`.** Resolvida no mesmo
+lote (commit `669cc5e`) — o docblock agora descreve certo que
+`AddContaDialog.tsx`/`AddCategoriaDialog.tsx` põem `role="radiogroup"` no
+`<div>` interno, não no `<fieldset>`.
+
+**31. Frase confusa na derivação do hex em `2026-08-27-polimento-visual-direcao.md` §3.1.**
+Resolvida no mesmo lote (commit `443008f`) — só o texto explicativo mudou,
+os valores das tabelas continuam os mesmos.
+
+**51. Thinning da série de 12 meses da DRE perdia o valor do mês mais
+recente.** Resolvida no mesmo lote (commit `42cf2a9`): a condição de
+esconder valor escrito passou a contar do FIM da série
+(`(serie.length - 1 - i) % 2 === 1`), preservando sempre o ponto mais
+recente. Rótulo de mês não mudou, só o número escrito em cima.
+
 **50. Condição de corrida rara na leitura da IA, achada na revisão final.**
 `useLeituraDaIA` reseta o estado quando o período muda, mas a chamada
 assíncrona de uma geração já em voo não é cancelada: gerar uma leitura,
@@ -1865,13 +1896,7 @@ Ledger: `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/progress.md`.
 Números do portão de fecho (Task 7) e os 16 critérios do spec §8 conferidos
 um a um, com evidência: `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/task-7-report.md`.
 
-27. **Dois `<h1>` na tela `/empresa/pessoas`.** `HierarquiaPage` monta
-    `PessoasPage` dentro de um `tabpanel`, e as duas trazem `<h1>`. É defeito
-    de estrutura **anterior a esta rodada** (o `oxlint`/`jsx-a11y` não o pega:
-    a regra olha o elemento, não a árvore). O conserto correto é `PessoasPage`
-    descer para `<h2>` quando montada dentro do casco. Não entrou nesta
-    rodada de propósito: mexer em hierarquia de headings é mudança semântica
-    com risco de arrastar `hierarquia.spec.ts`.
+27. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `f9aca88`, 31/08).
 28. **Os subtítulos de Ajustes e Análises do lado Pessoal.** Adiados por dois
     motivos independentes: o lado Pessoal está fora desta rodada, e o
     subtítulo de Ajustes é **protegido por decisão escrita**
@@ -1879,24 +1904,16 @@ um a um, com evidência: `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/
     informação existente removida"*). Removê-los reverte um spec aprovado —
     só sai com palavra nova e explícita do dono.
 29. **Itens menores de acessibilidade e precisão**, levantados nas revisões
-    das Tarefas 3, 5 e 6 desta rodada (ledger completo em
-    `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/progress.md`,
-    linhas `minor (deferred)`), todos confirmados contra o código real na
-    Task 7:
-    - Botão "Fechar navegação" da Gaveta é `size-9` (36×36,
-      `NavEmpresa.tsx:174-185`) — abaixo do piso de 44px de alvo tocável, no
-      único modo que só existe no toque.
-    - Colisão de nome acessível entre "Fechar navegação" (botão do cabeçalho
-      da Gaveta, `NavEmpresa.tsx:184`) e "Fechar navegação (véu)"
-      (`AppShellEmpresa.tsx:653`) — nomes distintos, mas um é prefixo literal
-      do outro.
-    - `data-modo` no `<nav>` reporta `'aberta'` também na Gaveta
-      (`NavEmpresa.tsx:109` não tem ramo para Gaveta) — sem consequência
-      funcional, mas engana quem depurar no celular.
-    - Falta `aria-expanded`/`aria-controls` nos botões "Menu" que abrem a
-      Gaveta (`TopbarEmpresa.tsx:58-69`, `AppShellEmpresa.tsx:660-673`) — só
-      o botão recolher/expandir da Trilha (`NavEmpresa.tsx:158-172`) tem os
-      dois atributos.
+    das Tarefas 3, 5 e 6 desta rodada. **Quatro dos seis resolvidos fora de
+    plano em 31/08** (lote de dívidas rápidas, commit `ef8d895`): o botão
+    "Fechar navegação" da Gaveta foi de `size-9` para `size-11` (44px); o véu
+    trocou de nome acessível para "Fechar menu ao tocar fora" (fim da colisão
+    de prefixo); `data-modo` ganhou o ramo `'gaveta'`; os botões "Menu" que
+    abrem a Gaveta ganharam `aria-expanded`/`aria-controls`, copiando o padrão
+    que o botão da Trilha já usava (confirmado pela revisão: o bloco da
+    Trilha não foi tocado).
+
+    **Os dois que seguem abertos:**
     - Cobertura do acessor `localStorage` que lança (Safari privado) só nos
       testes unitários da Tarefa 4 — não duplicada em teste de browser de
       `nav-retratil.spec.ts`.
@@ -1950,21 +1967,8 @@ round); criar categoria em um passo só — nome, ícone e cor juntos, entregue
 via um retarget de "Setor" para "Categoria" decidido em ruling (Task 8); e o
 polimento visual da aba Cargo (Task 9).
 
-31. **Task 1, minor (deferred):** a frase que deriva o hex na seção §3.1 do
-    documento de direção visual do polimento está mal construída (confusa de
-    ler). Não afeta os valores finais nas tabelas do próprio documento — que
-    são o que as Tarefas 2 e 3 de fato copiaram. Cosmético, só no texto do
-    documento, não no produto.
-32. **Task 3, Important parked:** duplicidade de `<h1>` em
-    `/empresa/consultor`. `ConsultorPage` é compartilhada com o lado Pessoal
-    (mora fora de `app/src/features/empresa/`) e mantém seu próprio
-    `<h1>Consultor</h1>`, que colide com o `<h1>` novo da Topbar consolidada
-    nessa rota. Não corrigido nesta tarefa: tocar `ConsultorPage.tsx` estaria
-    fora do Global Constraint de arquivos do plano, sem autorização explícita
-    do dono — mesmo padrão que a rodada anterior (nav-retrátil) já aplicou a
-    essa página. Custo se errado: um título duplicado visível numa única
-    tela, cosmético, não funcional. Candidata a tarefa de acompanhamento se o
-    dono quiser resolver.
+31. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `443008f`, 31/08).
+32. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `f9aca88`, 31/08).
 33. **Task 4, minor (deferred):** o teste de vazamento da cascata do DRE
     (`cascata-dre.spec.ts`) cobre só o eixo vertical, não o horizontal.
     Fragilidade de metodologia de teste, não risco de regressão conhecido — o
@@ -2037,21 +2041,8 @@ polimento visual da aba Cargo (Task 9).
     lista de arquivos deste plano (`FaixaDeAging`, `AgendaVencimentos`,
     `FitaCaixa`, `OrcadoXRealizado`, e o `Eyebrow` compartilhado). Candidatos
     a uma tarefa de acessibilidade propria.
-39. **Achado da revisão final do branch, minor (deferred):**
-    `app/tests/visual/empresa-vistas.spec.ts` (~linha 575) tem indentação de
-    2 espaços em 3 linhas dentro do bloco `test.describe('Painel, movimento
-    reduzido')`, divergindo das ~6 edições idênticas em outros pontos do
-    mesmo arquivo (que mantiveram 4 espaços). Cosmético — `oxlint` não
-    aplica formatação, não afeta o portão.
-40. **Achado da re-revisão do fix final, minor (deferred):** o docblock de
-    `SeletorDeIconeECor` (`CategoriasDoSetor.tsx`, por volta da linha
-    126-129) diz que `role="radiogroup"` no `<fieldset>` é "o que
-    `AddContaDialog.tsx`/`AddCategoriaDialog.tsx` já usam" — impreciso: os
-    dois arquivos citados colocam `role="radiogroup"` + `aria-label`
-    descritivo no `<div>` interno, não no `<fieldset>`. Equivalente
-    funcional (confirmado por teste real de accessibility tree), mas o
-    comentário superestima a paridade estrutural. Corrigir o texto do
-    comentário quando alguém tocar esse arquivo de novo.
+39. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `29b1d7f`, 31/08).
+40. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `669cc5e`, 31/08).
 41. **Achado do dono ao usar em produção, 27/08 (não corrigido, fora de
     qualquer plano até aqui):** em `EditorDeCargo.tsx` (linha Nome/Grau/
     Duplicar, ~260-289), o container usa `items-end` (alinha pelo rodapé),
@@ -2143,13 +2134,7 @@ polimento visual da aba Cargo (Task 9).
     de gerar", mesmo que a leitura anterior ainda seja válida. Persistir
     exigiria uma tabela nova (migration), fora do escopo desta fase.
 50. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `368576e`).
-51. **Thinning da série de 12 meses da DRE perde o valor errado, achado
-    Minor da revisão final.** Com mais de 6 pontos na série, `SerieDeResultado`
-    esconde o valor escrito de um ponto a cada dois para não apertar o
-    layout — mas o algoritmo perde o valor do mês mais **recente** em vez do
-    mais **antigo**. O rótulo do mês continua aparecendo em todos os pontos
-    (só o número em cima rareia); o efeito prático é o ponto mais atual da
-    série, o que mais importa, às vezes ficar sem o número escrito.
+51. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `42cf2a9`, 31/08).
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
