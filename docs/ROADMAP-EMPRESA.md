@@ -1913,13 +1913,13 @@ um a um, com evidência: `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/
     que o botão da Trilha já usava (confirmado pela revisão: o bloco da
     Trilha não foi tocado).
 
-    **Os dois que seguem abertos:**
-    - Cobertura do acessor `localStorage` que lança (Safari privado) só nos
-      testes unitários da Tarefa 4 — não duplicada em teste de browser de
-      `nav-retratil.spec.ts`.
-    - Important 4 da Tarefa 6 (botão Menu morto durante
-      `aindaResolvendoNav`) sem teste de regressão dedicado — a correção
-      está certa, só falta o teste.
+    **O que segue aberto:** cobertura do acessor `localStorage` que lança
+    (Safari privado) só nos testes unitários da Tarefa 4 — não duplicada em
+    teste de browser de `nav-retratil.spec.ts`.
+
+    (Important 4 da Tarefa 6 — botão Menu morto durante `aindaResolvendoNav`
+    — ganhou teste de regressão dedicado em 01/09:
+    `tests/visual-empresa/topbar-durante-resolucao-nav.spec.ts`.)
 30. **Dois critérios do spec §8 sem teste de browser dedicado** — achado da
     própria Task 7, não do ledger de revisões:
     - Critério 6 (largura do `<main>` não muda com a Gaveta **aberta**):
