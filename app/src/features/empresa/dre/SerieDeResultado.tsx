@@ -151,7 +151,7 @@ export function SerieDeResultado({ serie, indisponivel = false }: SerieDeResulta
           </span>
 
           {valores.map((v, i) =>
-            serie.length > 6 && i % 2 === 1 ? null : (
+            serie.length > 6 && (serie.length - 1 - i) % 2 === 1 ? null : (
               <span
                 key={serie[i]!.mesRef}
                 className={`num font-dado absolute -translate-x-1/2 text-[10px] font-semibold ${v < 0 ? 'text-negative' : 'text-text-secondary'}`}
