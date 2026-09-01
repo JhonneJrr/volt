@@ -150,6 +150,17 @@ concluir.
 Isto é irmão do 1.9: lá o agente cai, aqui ele congela. Nos dois casos, quem
 perde é o trabalho não commitado.
 
+## 1.9d Subagente pode entrar num loop de verificação e nunca parar para commitar
+
+**Medido na Task 6 da Fase C (31/08).** Diferente do 1.9c (que congela em
+silêncio esperando notificação): aqui o subagente ficou **ativo de verdade**,
+rodando `npx playwright test --project=visual-empresa` repetidas vezes por
+mais de 4 horas, sem nunca dar o passo de commitar o que já estava verde. Só
+parou quando cutucado por mensagem direta pedindo **status real e commit
+imediato**. O sintoma que denuncia isso de longe: turnos consecutivos rodando
+o mesmo comando de teste, sem `git commit` entre eles. Tratamento é o mesmo do
+1.9c — mandar fechar, não ampliar, e cobrar o commit explicitamente.
+
 ## 1.9b Cortes que o dono AUTORIZOU — e os três que ele não cortou
 
 Autorizados em 21/08, para ganhar tempo até o prazo:
@@ -1295,6 +1306,69 @@ ele recusou. O que resolveu foi parar de desenhar e **pedir a referência dele**
 
 ---
 
+### ✅ Fase C (Análises + Painel) — FECHADA em 31/08
+
+**Fecha a campanha de 4 telas** (Fase A · Hierarquia + Fase B · DRE + Fase C ·
+Análises/Painel). Trocou a `/empresa/analises` — que repetia números que outras
+três telas já davam, ancorada no relógio real em vez do mês ativo — por uma
+tela que **explica** o período: fatos determinísticos à esquerda (`FatosDoPeriodo`,
+montado a partir das mesmas funções puras de `lib/agregacao.ts`/`lib/aging.ts`
+que o resto do produto usa), leitura da IA sob demanda à direita (uma chamada,
+uma resposta, contrato `{reply, acoes?, erro?}` já existente da `consultor-ia`),
+o seletor 3/6/12 levado para a série da DRE (a função que a Análises perdia), e
+o Painel fechado como hub — os três cartões-resumo agora dizem para onde levam.
+
+**Plano:** `docs/superpowers/plans/2026-08-31-fase-c-analises.md` (7 tasks, 4
+lotes via `superpowers:subagent-driven-development` + Task 7 conduzida pelo
+controlador — portão de fecho, decisão de deploy, revisão ampla, documentos).
+**Spec:** `docs/superpowers/specs/2026-08-27-reestruturacao-ui-ux-empresa-design.md`
+(Partes D/E/F) junto com `docs/superpowers/specs/2026-08-31-fase-c-decisoes-de-desenho.md`
+— em conflito, o arquivo de decisões vence. **Canvas (o contrato visual):**
+https://claude.ai/code/artifact/aa114c2e-2a8f-414f-9ff2-8d9bb4470120 (três
+quadros: Análises, DRE, Painel). Ledger completo:
+`.superpowers/sdd/2026-08-31-fase-c-analises/progress.md`.
+
+**Commits:** `0283ebc`, `18b322a`, `7483745`, `f2b2fa7`, `fd7ed7f`, `0c4b41d`,
+`2746fe0`, `f777500`.
+
+**Portão de fecho, medido projeto por projeto (Task 7 Step 1-2):**
+
+| | Antes do fix wave | Depois do fix wave |
+|---|---|---|
+| `unit` | 817 passed | **819 passed** (achou e corrigiu uma regressão própria no meio do fix — variação com sinal invertia o próprio tripwire de D5) |
+| `visual-empresa` | 468 passed | **470 passed** (1 failed no full-suite, `contraste-tokens.spec.ts`, confirmado flake ambiental isolado 2x limpo, arquivo não tocado pela fase) |
+| `visual` | **217 passed + 2 skipped** | sem mudança (fora do escopo do fix wave) |
+| lint / build | exit 0 | exit 0 |
+
+**Revisão ampla final (Opus, branch inteira `fd721b6..2746fe0`):** "Com
+consertos" — achou o que as revisões por lote não conseguiam ver (integração
+entre tasks): 1 Critical (`AnalisesEmpresaPage.tsx` somava orçamento de todos
+os meses contra o gasto de um mês só, reintroduzindo o próprio defeito D1.3
+que a fase existe para matar) + 4 Important, todos com fix barato, código-only.
+Fix wave despachado e fechado no commit `f777500`; re-revisão (Sonnet)
+confirmou os 5 achados **ADDRESSED**, sem nova quebra Critical/Important.
+
+**A `consultor-ia` foi PUBLICADA em produção** (deploy real via
+`npx supabase functions deploy consultor-ia --project-ref ngqebrprfnxbkrcbptns`,
+não só código no repositório). Antes de publicar, o controlador mediu no banco
+de produção quantos membros ativos não-donos perderiam o chat do Consultor por
+não terem o verbo `usar_consultor` em nenhum cargo: **2 membros**, contra 14
+vínculos que são donos (sempre passam, `espacos_onde_posso` também devolve os
+espaços onde a pessoa é dono). Levado ao dono via `AskUserQuestion` com o
+número em mãos — **o dono decidiu publicar aceitando o corte de acesso dos 2
+membros**, reversível a qualquer momento (o cargo deles ganhar o verbo) sem
+nova migration. Provado por comportamento: `curl` sem JWT válido devolveu
+`401`, não `500` — função viva, código novo rodando sem quebrar.
+
+⚠️ **Um achado da revisão final (Important 5) ficou com o código no fix wave,
+mas o redeploy pendente de autorização:** a mensagem do erro 403 de
+`usar_consultor` ainda não chega ao usuário (`supabase-js` descarta o corpo
+JSON de respostas não-2xx — mesmo problema que a Task 4 já tinha corrigido para
+o 429, réplica não feita para o 403 novo). O código já está corrigido no
+repositório; publicar essa correção em produção exige um novo deploy da
+`consultor-ia`, que não aconteceu nesta fase (ação de produção não acontece por
+conta própria).
+
 <details>
 <summary>Histórico — como o A3b foi desenhado (29/08, antes da execução)</summary>
 
@@ -1547,6 +1621,19 @@ saiu com a Fase 6 (ver PARTE 6):
 | g | Hierarquia para funcionário comum | **Esconder a aba inteira** — só dono e `gerir_pessoas` veem |
 | h | Forecast | Entra no produto — versão **aritmética honesta**, sem modelo estatístico |
 
+## Fase C (31/08) — as decisões do plano
+
+| # | Decisão | Consequência |
+|---|---|---|
+| 1 | **`usar_consultor` ganha motor de verdade na Task 4.** O verbo estava em `MOTOR_PENDENTE` (PARTE 5.1) apontando para uma "Task 6" que não existia. Esta fase constrói o veredito puro em `supabase/functions/consultor-ia/permissao.ts`, aplicado dentro da Edge Function logo depois da validação de vínculo, no mesmo molde de `criar-funcionario/autorizacao.ts` | A divergência da PARTE 5.1 está resolvida: o verbo saiu de `MOTOR_PENDENTE`, e a entrada correspondente foi apagada de lá (ver PARTE 5.1) |
+| 2 | **`2.1` é definir orçamento; `2.6` é comparar orçado × realizado.** O conflito: `OrcadoCompacto` já declarava `2.6`, mas o mapa nomeia `2.1` como "orçamento por centro". A regra é o verbo, não o objeto: **definir** o orçamento por centro é `2.1` (reservado para a aba Orçamento, fora desta fase); **comparar** orçado × realizado é `2.6` (`OrcadoCompacto` no Painel e o bloco novo da Análises) | `OrcadoCompacto` não mudou de código nem de comportamento. O `1.2` que `GastoPorSetor` declarava era defeito (`1.2` é "metas e budget", da Diretoria) e virou `2.4` — o código que a Análises já usava para "gasto por setor" |
+
+**E a decisão de deploy da `consultor-ia`:** publicar em produção aceitando o
+corte de acesso dos 2 membros ativos não-donos sem o verbo `usar_consultor` em
+nenhum cargo — número medido em produção **antes** de perguntar ao dono, e a
+pergunta feita via `AskUserQuestion` com o número em mãos, nunca em prosa. Ver
+a seção da Fase C na PARTE 3 para os detalhes da medição e do deploy.
+
 ## Decisões anteriores que continuam valendo
 
 - **Mês ativo** contextualiza as telas que precisam dele (fase 3).
@@ -1579,13 +1666,6 @@ funcionando** — o conserto é tirar da lista, **nunca** afrouxar o teste.
 
 A varredura ignora `app/src/features` de propósito: o texto de uma tela citando
 um verbo não é mecanismo.
-
-⚠️ **Divergência conhecida:** a entrada de `usar_consultor` em `MOTOR_PENDENTE`
-diz que o motor chega na "Task 6", mas a Task 6 real é sobre trocar cargo na
-`PessoasPage` e **não toca a `consultor-ia`**. Quem terminar a Task 6 como
-descrita vai encontrar `usar_consultor` preso na lista sem entender por quê —
-ou o verbo ganha mecanismo em outra task, ou a entrada precisa nomear a task
-certa. Decidir antes de fechar a Task 6.
 
 ## 5.2 Ordem de deploy: frontend primeiro, migration depois
 
@@ -1701,6 +1781,12 @@ Task 7 (commit `c832a8e..638bf12`): `PainelPorFaixas` organiza Pendências em
 faixas de aging (`lib/aging.ts`) e a `ListaDeLancamentos` compartilhada ganhou
 a prop `edicaoInline` também na tela de Pendências — dar baixa sem trocar de
 aba.
+
+**45. `supabase/functions/consultor-ia/README.md` estava desatualizado.**
+Resolvida pela Fase C, Task 4 (commit `f2b2fa7`): o README descrevia GitHub
+Models; a função usa **Gemini `gemini-3.5-flash-lite`** via endpoint
+compatível com OpenAI, com `GEMINI_API_KEY`. Correção de uma linha, como o
+próprio ROADMAP já tinha agendado.
 
 **26. Clipe/drawer de anexo de NF continuavam desligados no código.**
 Resolvida pela Fase 5, Task 1 (commits `5b355be..f0be82c`): o clipe em
@@ -1998,11 +2084,6 @@ polimento visual da aba Cargo (Task 9).
     segurança. A reformulação da Análises contorna isso gerando a leitura só
     sob demanda, mas o chat do Consultor continua exposto. Candidato a resolver
     antes de qualquer crescimento de base de usuários.
-45. **`supabase/functions/consultor-ia/README.md` está desatualizado (27/08).**
-    Ele descreve GitHub Models; a função usa **Gemini `gemini-3.5-flash-lite`**
-    via endpoint compatível com OpenAI, com `GEMINI_API_KEY`. Documentação que
-    mente sobre o provedor faz quem for mexer procurar a chave errada. Correção
-    de uma linha, agendada para a Fase C da reestruturação.
 
 46. **O DRE no celular — dívida aberta por decisão do dono (30/08).** Mesmo
     movimento do A3b, que adiou mover-no-toque e a Lista no celular: a Fase B é
@@ -2031,6 +2112,36 @@ polimento visual da aba Cargo (Task 9).
     dependência/query nova" que a Fase B fixou como restrição global.
     Candidato a Fase C, ou fase própria se a Torres pedir "comparar com o
     mesmo mês do ano passado" na prática.
+
+## Novas — abertas pela Fase C (31/08)
+
+48. **Detector determinístico de insights para o lado empresa não existe.**
+    O spec D6 pedia o encadeamento "as regras acham, a IA explica" (o mesmo
+    que já roda no lado Pessoal, `detectarInsights`/`useInsightProativo`), mas
+    esses dois só conhecem dados do Pessoal (achado A-2 do arquivo de decisões
+    da fase) — nenhum arquivo em `features/empresa/` os importa. Fora desta
+    fase por decisão do dono (D-2): a leitura da Análises narra sozinha as
+    fontes determinísticas de `FatosDoPeriodo`, sem um detector de regras
+    empresa-específico alimentando o prompt.
+49. **A leitura da IA da Análises não é persistida.** Ela vive só na memória
+    da aba (`useLeituraDaIA`): recarregar a página zera o estado para "antes
+    de gerar", mesmo que a leitura anterior ainda seja válida. Persistir
+    exigiria uma tabela nova (migration), fora do escopo desta fase.
+50. **Condição de corrida rara na leitura da IA, achada na revisão final.**
+    `useLeituraDaIA` reseta o estado quando o período muda, mas a chamada
+    assíncrona de uma geração já em voo não é cancelada: gerar uma leitura,
+    trocar de mês **antes** da resposta voltar, e a resposta chegando depois
+    sobrescreve o estado já resetado com o texto do mês errado. Não é
+    regressão desta fase (o código antigo não tinha reset nenhum) — é uma
+    borda do mesmo defeito que o fix wave da revisão final (achado 3) não
+    cobria explicitamente.
+51. **Thinning da série de 12 meses da DRE perde o valor errado, achado
+    Minor da revisão final.** Com mais de 6 pontos na série, `SerieDeResultado`
+    esconde o valor escrito de um ponto a cada dois para não apertar o
+    layout — mas o algoritmo perde o valor do mês mais **recente** em vez do
+    mais **antigo**. O rótulo do mês continua aparecendo em todos os pontos
+    (só o número em cima rareia); o efeito prático é o ponto mais atual da
+    série, o que mais importa, às vezes ficar sem o número escrito.
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 

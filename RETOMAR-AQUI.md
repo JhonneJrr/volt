@@ -1,8 +1,14 @@
 # RETOMAR AQUI
 
-**Campanha de reestruturação de UI/UX do Volt Empresa.** As Fases A e B estão
-fechadas e publicadas em `origin/master`. ⚠️ O `master` LOCAL deste repositório
-continua desatualizado (118 commits atrás) — é seguro, mas só pode ser
+**Campanha de reestruturação de UI/UX do Volt Empresa — FECHADA.** As Fases A,
+B e C estão todas fechadas. A e B estão publicadas em `origin/master`; a Fase
+C tem o código fechado, o portão de fecho medido verde e a `consultor-ia` já
+publicada em produção (deploy da Edge Function, separado do `git push`), mas
+⚠️ **os 8 commits da Fase C ainda não foram enviados para `origin/master`** —
+confirmado em 31/08 (`git fetch` mostra `origin/master` parado em `fd721b6`,
+o fecho da Fase B). Merge e push estão autorizados de forma permanente pelo
+dono; falta só o `git push origin master` desta sessão. ⚠️ O `master` LOCAL
+deste repositório continua desatualizado — é seguro, mas só pode ser
 corrigido de dentro do diretório raiz (`C:/Users/felip/Documents/app financ`,
 fora de qualquer worktree): `git fetch && git merge --ff-only origin/master`.
 
@@ -21,6 +27,7 @@ fora de qualquer worktree): `git fetch && git merge --ff-only origin/master`.
 | **A3b · arrastar** | `origin/master`, `27e1d54..72a8eca`, 9 commits (30/08) — **fecha a Fase A** |
 | **Migrations `0048`, `0049`, `0050`** | aplicadas e **provadas por comportamento** |
 | **Fase B · DRE** | `origin/master`, `b55de76..1f2f865`, 19 commits (30/08) — **fechada e publicada** |
+| **Fase C · Análises + Painel** | fechada em 31/08, 8 commits (`0283ebc..f777500`) — código commitado, portão verde, `consultor-ia` **publicada em produção**; ⚠️ `git push origin master` ainda pendente |
 
 A Hierarquia hoje é a tela redesenhada, com arrastar-e-soltar completo: mover
 pessoa por mouse ou teclado, na Grade e na Lista, com pergunta de cargo quando
@@ -29,6 +36,14 @@ o grau tem mais de um, desfazer, e recusa visível quando a RLS não permitiria.
 ⚠️ **Merge e push estão autorizados de forma permanente** pelo dono (28/08). A
 disciplina que fica: publicar só **fase fechada e medida**, com a suíte rodada
 **projeto por projeto**.
+
+⚠️ **A `consultor-ia` publicada na Fase C corta o chat de 2 membros.** O verbo
+`usar_consultor` ganhou motor de verdade nesta fase; medido em produção antes
+de perguntar, **2 membros ativos não-donos** não têm o verbo em nenhum cargo e
+perdem acesso ao chat do Consultor. O dono foi perguntado com o número em mãos
+e decidiu publicar aceitando o corte — reversível a qualquer momento dando o
+verbo ao cargo deles. Detalhe completo: PARTE 3 e PARTE 4 do
+`docs/ROADMAP-EMPRESA.md`.
 
 ---
 
@@ -50,26 +65,26 @@ oposto do que o código faz**. Conserto é uma migration nova de uma linha
 ## Onde a campanha está
 
 ```
-CAMPANHA (4 telas)
+CAMPANHA (4 telas) — ✅ FECHADA em 31/08
 ├── Fase A · Hierarquia                    ✅ FECHADA em 30/08
 │   ├── A1 · fundação + grade               ✅ publicado
 │   ├── A2 · os três painéis                ✅ publicado
 │   ├── A3a + REDESIGN                      ✅ publicado 29/08
 │   └── A3b · arrastar (dnd-kit)            ✅ publicado 30/08
-├── Fase B · DRE                            ✅ FECHADA em 30/08 — push pendente
-└── Fase C · Análises + Painel              ⏳ spec pronto, plano não escrito
+├── Fase B · DRE                            ✅ FECHADA em 30/08 — publicada
+└── Fase C · Análises + Painel              ✅ FECHADA em 31/08 — push pendente
 ```
 
-⚠️ **Na que falta, o DESENHO VEM ANTES DO CÓDIGO.** Ordem explícita do
-dono em 29/08, depois de o redesign custar retrabalho: usar a `/design` para
-gerar o canvas, e só então implementar contra ele. Os canvas do A3b e da Fase B
-(links abaixo) são a prova de que o método funciona — e o canvas **não é
-git-ignored**, é um Artifact publicado que sobrevive à máquina.
+A campanha inteira (A + B + C) está fechada. O que resta não é trabalho de
+produto: é publicar os 8 commits da Fase C em `origin/master` (ver aviso no
+topo deste arquivo).
 
 Canvas do A3b (referência): https://claude.ai/code/artifact/1f9b54eb-751c-44c2-9cb6-9aff02380b73
 Canvas da Fase B (DRE, aprovado depois de 4 rodadas de gráfico reprovadas — a
 lição: quando o dono reprova um CONCEITO, pare de iterar a execução e peça a
 referência dele): https://claude.ai/code/artifact/4f820cca-efbe-4e3d-bf36-09353bafb492
+Canvas da Fase C (Análises/DRE/Painel, três quadros num artifact só):
+https://claude.ai/code/artifact/aa114c2e-2a8f-414f-9ff2-8d9bb4470120
 
 ---
 
