@@ -94,6 +94,26 @@ test('abaixo de 1024px a Gaveta fica fora da tela por padrão, e o conteúdo ocu
   expect(caixaConteudo!.width).toBeGreaterThanOrEqual(790);
 });
 
+// Dívida 30, critério 6 do spec (achado da própria Tarefa 7): o teste acima só
+// mede o `<main>` com a Gaveta FECHADA. A garantia arquitetural existe — a
+// Gaveta é `fixed`/sobreposta, fora do fluxo (§4.3) — mas nada media o
+// `<main>` com o painel ABERTO. Prova direta: abrir a Gaveta não deve encolher
+// a área de conteúdo, porque ela nunca reparte espaço com ela.
+test('a Gaveta ABERTA não reparte a largura do <main> — ela é sobreposta, fora do fluxo', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto('/__preview/empresa');
+
+  const conteudo = page.locator('main');
+  const larguraFechada = (await conteudo.boundingBox())!.width;
+
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  await expect(page.locator('[data-nav-empresa]')).toBeInViewport();
+
+  const larguraAberta = (await conteudo.boundingBox())!.width;
+  expect(larguraAberta, 'o <main> encolheu quando a Gaveta abriu').toBe(larguraFechada);
+  expect(larguraAberta).toBeGreaterThanOrEqual(790);
+});
+
 // A Fase 7b já foi mordida por um cheque cego aqui: o overflow do documento não
 // via a bottom nav (que é `fixed`), e um item de 32px de alvo tocável passava
 // verde. Por isso medimos ITEM A ITEM, nos dois viewports (coluna ≥1024px e a

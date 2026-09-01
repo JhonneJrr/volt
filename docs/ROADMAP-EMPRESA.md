@@ -1843,6 +1843,63 @@ ficou registrado no ledger: `LancamentosPage.tsx` ainda passava
 `aoAnexar`/`aoRemoverAnexo` no-op num resquício do degradado da Fase 4;
 corrigido antes do commit final, mesma task.
 
+**29 (resto). Cobertura do acessor `localStorage` que lança, em teste de
+browser.** Resolvida em 01/09, fora de plano (leva de dívidas curtas): novo
+teste em `nav-retratil.spec.ts` troca o ACESSOR `window.localStorage` (não
+`getItem`/`setItem`) por um getter que lança `SecurityError`, DEPOIS da
+página já autenticada e com a nav montada — isola exatamente a degradação de
+`armazenamento()` (`navEmpresaEstado.ts:27-33`) sem cair no ramo de
+persistência de sessão do `@supabase/auth-js` (que reagiria ao mesmo acessor
+lançando desde o `addInitScript`, testando outra coisa). Prova: recolher a
+nav continua funcionando (`?.setItem` vira no-op silencioso), a UI muda de
+estado igual, e os 9 links seguem íntegros no DOM.
+
+**30. Dois critérios do spec §8 sem teste de browser dedicado.** Resolvida em
+01/09, fora de plano (leva de dívidas curtas):
+- Critério 6 (`<main>` não muda de largura com a Gaveta **aberta**): novo
+  teste em `tests/visual/empresa-shell.spec.ts` mede o `<main>` a 800px antes
+  e depois de abrir a Gaveta pelo botão "Abrir navegação" — a largura não
+  muda, confirmando que a Gaveta (`fixed`, fora do fluxo) nunca reparte
+  espaço com o conteúdo.
+- Critério 7 (`prefers-reduced-motion: reduce` na navegação): novo par de
+  testes em `nav-retratil.spec.ts` mede `getComputedStyle().transitionProperty`
+  do `<nav>`/Gaveta, do véu e do tooltip da Trilha (`[data-dica]`), com e sem
+  `contextOptions.reducedMotion: 'reduce'`. Achado no caminho: `transition-none`
+  do Tailwind zera `transitionProperty`, não `transitionDuration` — a primeira
+  versão do teste checava a propriedade errada e dava falso vermelho mesmo com
+  o código correto (medir a duração não prova nada quando é a PROPRIEDADE que
+  vira `none`). Corrigido antes do commit final. Âncora positiva incluída: um
+  teste separado, sem `reducedMotion`, prova que as três `transitionProperty`
+  são não-`none` no modo normal — sem ele, o teste reduzido passaria igual se
+  a classe `motion-reduce:` nunca tivesse sido escrita.
+
+**34. Teste de clique do gráfico "por setor" usava `force: true`.** Resolvida
+em 01/09, fora de plano (leva de dívidas curtas): removido o `force: true` de
+`gasto-por-setor-grafico.spec.ts` — a checagem real de actionability do
+Playwright (`receives events`) passa sem ele, confirmando que o comportamento
+manual já verificado (o `<Link>` recebe o clique através do `Tooltip` do
+Recharts) também é verdade pelo caminho automatizado, não só por atalho de
+teste.
+
+**41. `EditorDeCargo.tsx`: hint do campo "Grau" desalinhava a linha
+`items-end`.** ⚠️ Achada JÁ RESOLVIDA em 01/09 (leva de dívidas curtas), sem
+fix dedicado: o redesign de 29/08 (canvas `PainelCargo.dc.html`, A3a — ver
+docblock de `EditorDeCargo.tsx`) reestruturou o painel inteiro antes desta
+dívida ser endereçada. "Nome" virou campo de largura inteira sozinho; "Grau"
+ganhou bloco próprio com `items-baseline` (não mais `items-end`); "Duplicar"
+saiu da linha e foi para o rodapé fixo. A linha `items-end` com os três
+campos brigando por espaço, que a dívida descrevia, não existe mais no
+código — confirmado por grep (`items-end` não aparece em `EditorDeCargo.tsx`
+nem em `CamposDeCargo.tsx`).
+
+**33. Teste de vazamento da cascata do DRE cobria só o eixo vertical.**
+⚠️ **OBSOLETA, não resolvida por fix.** `cascata-dre.spec.ts` e o componente
+`CascataDre.tsx` que ela testava não existem mais — a Fase B (DRE, 30/08)
+substituiu a visualização em waterfall/recharts por um demonstrativo
+tabular expansível (`Demonstrativo.tsx`, testado por `dre-demonstrativo.spec.ts`).
+O risco que a dívida descrevia (vazamento num eixo de um gráfico) não tem
+mais superfície de código para existir.
+
 ## Abertas — seguem valendo, sem mudança de natureza
 
 1. **`auth.users` tem FK de 8 tabelas, 7 em `ON DELETE CASCADE`.** Apagar um
@@ -1859,7 +1916,15 @@ corrigido antes do commit final, mesma task.
 6. **SMTP embutido: 2 e-mails/hora no projeto inteiro.** O admin master depende
    dele para confirmar o próprio cadastro.
 7. **`gate-frontend-design.sh` tem matcher só `Write`** — cego para UI nova em
-   arquivo existente. Escreva a skill no brief; não confie no hook.
+   arquivo existente. Escreva a skill no brief; não confie no hook. ⚠️
+   **Busca em 01/09 não achou o arquivo** — nem no worktree, nem no repo
+   principal, nem em `git log --all`, nem em `.claude/hooks/` (que hoje só
+   tem `antes-de-compactar.sh`, `guarda-oraculo.sh`, `sessao-inicio.sh`), nem
+   referenciado em `settings.json`. Ou o hook foi removido/renomeado numa
+   reorganização não registrada aqui, ou nunca chegou a ser commitado. Sem
+   confirmação do dono sobre o que aconteceu com ele, não dá pra saber se a
+   dívida foi resolvida por remoção do próprio mecanismo (pior: nenhum gate
+   de frontend-design existe mais) ou se só mudou de nome/lugar.
 8. **Testes não passam por type-check no portão:** `tsconfig.app.json` inclui
    só `src`.
 10. **`setores`/`cargos` UPDATE e DELETE sem prova de comportamento.** As
@@ -1913,25 +1978,12 @@ um a um, com evidência: `.superpowers/sdd/2026-08-26-nav-retratil-e-cabecalhos/
     que o botão da Trilha já usava (confirmado pela revisão: o bloco da
     Trilha não foi tocado).
 
-    **O que segue aberto:** cobertura do acessor `localStorage` que lança
-    (Safari privado) só nos testes unitários da Tarefa 4 — não duplicada em
-    teste de browser de `nav-retratil.spec.ts`.
+    ✅ **RESOLVIDA** em 01/09 — ver "Resolvidas" acima (dívida 29 (resto)).
 
     (Important 4 da Tarefa 6 — botão Menu morto durante `aindaResolvendoNav`
     — ganhou teste de regressão dedicado em 01/09:
     `tests/visual-empresa/topbar-durante-resolucao-nav.spec.ts`.)
-30. **Dois critérios do spec §8 sem teste de browser dedicado** — achado da
-    própria Task 7, não do ledger de revisões:
-    - Critério 6 (largura do `<main>` não muda com a Gaveta **aberta**):
-      `empresa-shell.spec.ts:78` só mede o `<main>` com a Gaveta fechada
-      (fora da tela). A garantia arquitetural existe (Gaveta é
-      `fixed`/sobreposta, fora do fluxo), mas nenhum teste mede o `<main>`
-      com o painel aberto.
-    - Critério 7 (`prefers-reduced-motion: reduce` na navegação): o código
-      tem `motion-reduce:transition-none` em `<nav>`, painel da Gaveta, véu
-      e tooltip, mas nenhum teste de browser emula
-      `prefers-reduced-motion: reduce` e confere — só `recepcao.spec.ts`
-      (tela de recepção, não a navegação) tem teste desse tipo.
+30. ✅ **RESOLVIDA** em 01/09 — ver "Resolvidas" acima (dívida 30).
 
 **Duas notas para o dono ver no ar** (não são dívidas — são pontos a validar
 quando ele usar a barra e os cabeçalhos de verdade, spec §6.3/§4.3):
@@ -1969,16 +2021,10 @@ polimento visual da aba Cargo (Task 9).
 
 31. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `443008f`, 31/08).
 32. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `f9aca88`, 31/08).
-33. **Task 4, minor (deferred):** o teste de vazamento da cascata do DRE
-    (`cascata-dre.spec.ts`) cobre só o eixo vertical, não o horizontal.
-    Fragilidade de metodologia de teste, não risco de regressão conhecido — o
-    revisor testou magnitudes extras manualmente no componente novo e não
-    achou vazamento no eixo que o teste não cobre.
-34. **Task 5, minor (deferred):** o teste de clique do gráfico "por setor"
-    usa `force: true` (pula a checagem "receives events" do Playwright). Não
-    é dívida de funcionalidade — o comportamento real do `<Link>` do card com
-    o gráfico `recharts` dentro FOI confirmado funcionando, clique real
-    incluso; só o teste automatizado toma o atalho.
+33. ⚠️ **OBSOLETA** em 01/09 (não resolvida por fix) — ver "Resolvidas" acima:
+    `cascata-dre.spec.ts`/`CascataDre.tsx` não existem mais, substituídos pelo
+    demonstrativo tabular da Fase B.
+34. ✅ **RESOLVIDA** em 01/09 — ver "Resolvidas" acima (dívida 34).
 35. **Task 8, Important parked:** duplicação de markup quase verbatim da
     grade de seleção de ícone/cor entre `SeletorDeIconeECor` (novo, em
     `CategoriasDoSetor.tsx`) e o já existente em `AddCategoriaDialog.tsx`
@@ -1995,6 +2041,19 @@ polimento visual da aba Cargo (Task 9).
     que pode voltar a divergir com o tempo sem um único lugar de correção.
     Candidata a tarefa futura de extração para `components/ui/`, compartilhada
     entre as duas telas.
+
+    ⚠️ **Investigada em 01/09, extração ADIADA (achado que muda o escopo):**
+    os dois grids **não são mais cópia byte-a-byte** — divergem em pelo menos
+    quatro pontos reais: tamanho do ícone (16px em `SeletorDeIcone` vs 20px em
+    `AddCategoriaDialog`), colunas do grid (`grid-cols-5` com
+    `max-h-[148px] overflow-y-auto` vs `grid-cols-6 sm:grid-cols-8` sem
+    scroll), `gap` da paleta de cor (`gap-2` vs `gap-2.5`), e onde o
+    `role="radiogroup"` vive (no `<fieldset>` num caso, num `<div>` interno
+    com `aria-label` no outro). Extrair sem parametrizar essas quatro
+    diferenças arriscaria regressão visual em duas telas já testadas; extrair
+    PARAMETRIZANDO é trabalho real, não a tarefa mecânica que o resto desta
+    leva era. Fica como candidata de refactor própria, com as quatro
+    diferenças já mapeadas para quem pegar.
 36. **Task 8, decisão de produto pendente de validação com o dono:** a Task 8
     foi RETARGETADA de "Setor" para "Categoria" (ruling do controlador, ver
     ledger) porque `public.setores` nunca teve colunas `icone`/`cor` em
@@ -2043,17 +2102,12 @@ polimento visual da aba Cargo (Task 9).
     a uma tarefa de acessibilidade propria.
 39. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `29b1d7f`, 31/08).
 40. ✅ **RESOLVIDA** — ver "Resolvidas" acima (commit `669cc5e`, 31/08).
-41. **Achado do dono ao usar em produção, 27/08 (não corrigido, fora de
-    qualquer plano até aqui):** em `EditorDeCargo.tsx` (linha Nome/Grau/
-    Duplicar, ~260-289), o container usa `items-end` (alinha pelo rodapé),
-    mas só o campo "Grau" tem um `hint` (texto de ajuda) que "Nome do cargo"
-    e o botão "Duplicar" não têm — isso desalinha visualmente o campo Grau
-    em relação aos outros. Pré-existente da Fase Empresa 6 (26/08, Task 6),
-    não tocado pela rodada de polimento visual (o doc de direção da Tarefa 1
-    dizia explicitamente "nada em EditorDeCargo.tsx muda"). Fix provável:
-    mover o `hint` para fora da linha `items-end` (abaixo dela, ocupando a
-    largura toda) ou usar `items-start` com um wrapper que reserve altura
-    fixa para o hint nos três campos.
+41. ✅ **RESOLVIDA (por superação)** em 01/09 — ver "Resolvidas" acima. O
+    achado original (linha `items-end` com Nome/Grau/Duplicar brigando por
+    espaço, ~260-289) descrevia o `EditorDeCargo.tsx` de 26/08; o redesign de
+    29/08 (canvas `PainelCargo.dc.html`, A3a) reestruturou o painel inteiro
+    antes de qualquer fix dedicado a esta dívida — a linha que causava o
+    desalinhamento não existe mais.
 
 42. **DRE contábil completa, com níveis — dívida aberta por decisão do dono
     (27/08).** Ao escolher o escopo da reformulação do DRE, o dono optou pela

@@ -181,6 +181,78 @@ test('com localStorage indisponível a página carrega ABERTA e não quebra', as
   await expect(page.getByRole('button', { name: 'Recolher navegação' })).toBeVisible();
 });
 
+test('com o ACESSOR localStorage lançando em pleno uso, recolher a nav não quebra — só não persiste', async ({ page }) => {
+  // Prova em browser real de `armazenamento()` (navEmpresaEstado.ts:27-33):
+  // o caso central do docblock (linhas 5-10) é o próprio ACESSOR
+  // `localStorage` lançando — não `getItem`/`setItem` sendo chamados e
+  // lançando (isso já está coberto acima, no teste "com localStorage
+  // indisponível..."). É o que acontece de verdade no Safari em navegação
+  // privada: `window.localStorage` lança ANTES de qualquer método.
+  //
+  // Por que a troca da propriedade acontece AQUI (depois do `goto`, via
+  // `page.evaluate`) e não em `addInitScript` antes de navegar: foi tentado
+  // primeiro do outro jeito e descartado com evidência. `src/lib/supabase.ts`
+  // cria o cliente com `persistSession: true` e SEM `storage` customizado —
+  // o SDK do `@supabase/auth-js` decide entre `localStorage` e um storage EM
+  // MEMÓRIA chamando `supportsLocalStorage()` na CONSTRUÇÃO do cliente
+  // (`GoTrueClient.js`), e essa função por sua vez também lê
+  // `globalThis.localStorage`. Com o acessor lançando desde o carregamento
+  // da página (via `addInitScript`), o SDK cai para o storage em memória —
+  // comportamento correto e documentado do próprio SDK — e a sessão fake
+  // gravada pelo `injetarSessaoFake` no `localStorage` REAL nunca é
+  // encontrada: a página cai na tela de login ("Entrar") em vez de montar
+  // `AppShellEmpresa`. Rodado e confirmado: o teste falha em
+  // `expect(nav).toBeVisible()` porque a nav nunca existe — só o formulário
+  // de login. Isso prova algo verdadeiro (Safari privado também quebra a
+  // PERSISTÊNCIA de sessão), mas não é o que este teste quer medir, que é
+  // especificamente a degradação da NAV quando ela já está montada e em uso.
+  //
+  // Trocando a propriedade só DEPOIS que a página carregou e autenticou —
+  // usando a sessão fake normalmente, como todo teste deste arquivo — isola
+  // exatamente o comportamento de `armazenamento()` sem essa interferência,
+  // e ainda cobre um caso real: alguém pode ficar SEM acesso ao
+  // `localStorage` no meio do uso (ex.: o navegador reforça o modo privado,
+  // ou uma extensão de privacidade some com a API depois do carregamento).
+  await page.goto('/empresa/pendencias');
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recolher navegação' })).toBeVisible();
+
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+      configurable: true,
+    });
+  });
+
+  // Âncora positiva: confirma que o ACESSOR (não um método) está lançando de
+  // verdade, ANTES de afirmar que a ação de recolher sobrevive a isso — sem
+  // isto o teste passaria igual se a substituição da propriedade não tivesse
+  // pegado.
+  const acessoLanca = await page.evaluate(() => {
+    try {
+      return `existe: ${typeof window.localStorage}`;
+    } catch {
+      return 'lancou';
+    }
+  });
+  expect(acessoLanca).toBe('lancou');
+
+  // A ação de recolher continua funcionando NESTA sessão — `gravarNavRecolhida`
+  // chama `armazenamento()`, que captura o SecurityError do acessor e devolve
+  // `null`; o `?.setItem(...)` vira no-op silencioso, e a UI muda de estado
+  // igual — só não sobrevive a um reload (o que este teste não afirma).
+  await page.getByRole('button', { name: 'Recolher navegação' }).click();
+  await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
+  await expect.poll(async () => (await nav.boundingBox())!.width).toBeLessThanOrEqual(52);
+
+  // …e a nav segue íntegra: os 9 links continuam no DOM e nomeados.
+  await expect(nav.locator('a')).toHaveCount(9);
+  await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
+});
+
 test('o item ativo mantém aria-current e a régua de acento nos DOIS modos', async ({ page }) => {
   await page.goto('/empresa/pendencias');
 
@@ -199,4 +271,61 @@ test('o item ativo mantém aria-current e a régua de acento nos DOIS modos', as
     expect(boxShadow).toContain('3px');
     expect(boxShadow).toContain('91, 79, 232');
   }
+});
+
+// ── Dívida 30, critério 7 do spec — prefers-reduced-motion na navegação ────
+//
+// O código tem `motion-reduce:transition-none` em três lugares (`<nav>`/
+// Gaveta, véu e tooltip da Trilha — `NavEmpresa.tsx:146,318`,
+// `AppShellEmpresa.tsx:662`), mas nenhum teste de browser emulava
+// `prefers-reduced-motion: reduce` e conferia. Âncora positiva OBRIGATÓRIA
+// (lição das "cinco verdes falsos"): sem medir a duração > 0 no modo normal,
+// o teste de duração === 0 não prova que a variante do Tailwind está sendo
+// exercitada — passaria igual se `motion-reduce:` nunca tivesse sido escrito.
+
+// `motion-reduce:transition-none` do Tailwind zera só `transition-property`
+// (vira `none`) — NÃO `transition-duration`, que continua com o valor de
+// `duration-[...]` (propriedade CSS separada). Medir `transitionDuration`
+// não provaria nada: é `transitionProperty` que precisa virar `'none'`.
+async function medirPropriedadesDeTransicao(page: import('playwright/test').Page) {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto('/empresa/pendencias');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toBeInViewport();
+  const veu = page.getByRole('button', { name: 'Fechar menu ao tocar fora' });
+  await expect(veu).toBeVisible();
+  const propNav = await nav.evaluate((el) => getComputedStyle(el).transitionProperty);
+  const propVeu = await veu.evaluate((el) => getComputedStyle(el).transitionProperty);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'Recolher navegação' }).click();
+  await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
+  const dica = page.locator('[data-dica]').first();
+  const propDica = await dica.evaluate((el) => getComputedStyle(el).transitionProperty);
+
+  return { propNav, propVeu, propDica };
+}
+
+test('sem prefers-reduced-motion, nav/véu/tooltip TÊM propriedade de transição declarada (âncora positiva)', async ({
+  page,
+}) => {
+  const { propNav, propVeu, propDica } = await medirPropriedadesDeTransicao(page);
+  expect(propNav, 'nav/Gaveta deveria ter transitionProperty declarado no modo normal').not.toBe('none');
+  expect(propVeu, 'véu deveria ter transitionProperty declarado no modo normal').not.toBe('none');
+  expect(propDica, 'tooltip da Trilha deveria ter transitionProperty declarado no modo normal').not.toBe('none');
+});
+
+test.describe('com prefers-reduced-motion: reduce', () => {
+  // Mesma ressalva de `recepcao.spec.ts`: `test.use({ reducedMotion })` direto
+  // não chega na página nesta versão do Playwright — precisa de
+  // `contextOptions`.
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  test('nav (Gaveta), véu e tooltip da Trilha desligam transitionProperty', async ({ page }) => {
+    const { propNav, propVeu, propDica } = await medirPropriedadesDeTransicao(page);
+    expect(propNav).toBe('none');
+    expect(propVeu).toBe('none');
+    expect(propDica).toBe('none');
+  });
 });

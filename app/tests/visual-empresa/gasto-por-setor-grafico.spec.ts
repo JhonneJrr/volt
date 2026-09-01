@@ -55,6 +55,6 @@ test('clicar no gráfico navega para a DRE (o card continua um link)', async ({ 
   await page.goto('/empresa/painel');
   const painel = page.getByTestId('gasto-por-setor');
   const barra = painel.locator('svg .recharts-bar-rectangle').first();
-  await barra.click({ force: true });
+  await barra.click();
   await expect(page).toHaveURL(/\/empresa\/dre$/);
 });
