@@ -146,9 +146,15 @@ export function ConsultorPage({ naCascaDeEmpresa = false }: ConsultorPageProps) 
     >
       <header className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
-            Consultor
-          </h1>
+          {naCascaDeEmpresa ? (
+            <h2 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
+              Consultor
+            </h2>
+          ) : (
+            <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
+              Consultor
+            </h1>
+          )}
           <div className="flex items-center gap-1">
             <button
               type="button"

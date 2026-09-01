@@ -501,7 +501,7 @@ export function PessoasPage() {
     <div className="flex flex-col gap-6 p-6 lg:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-text-primary">Pessoas</h1>
+          <h2 className="text-xl font-bold text-text-primary">Pessoas</h2>
           {/* Task 9a, item 6: SÓ afirma a contagem quando ela é dado de verdade
               — nem em erro, nem em carregamento (achado da auditoria 2026-08-19,
               Grupo 4: `lista = membros ?? []` fazia "0 pessoas têm acesso"
