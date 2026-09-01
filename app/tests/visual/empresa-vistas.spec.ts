@@ -572,9 +572,9 @@ test.describe('Painel, movimento reduzido', () => {
 
     await page.goto(`${BASE}/__preview/empresa`);
     // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
-  // (raiz da página) é a âncora "carregou" que sobra.
-  await expect(page.locator('[data-painel]')).toBeVisible();
+    // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
+    // (raiz da página) é a âncora "carregou" que sobra.
+    await expect(page.locator('[data-painel]')).toBeVisible();
 
     // Nenhum elemento do Painel usa `animation` sob movimento reduzido --
     // nem a fita (`.fita-marquee`), nem a correnteza do rio (ausente do DOM,
