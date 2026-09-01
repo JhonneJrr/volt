@@ -114,11 +114,12 @@ mesmo peso visual que o par vermelho tem naquele tema, em vez de um peso própri
 
 O RGB `240 167 59` **não é inventado**: é o mesmo de `--alerta-soft`
 (`index.css:74` e `:162`) e do terceiro `radial-gradient` do `--bg-canvas` do
-Empresa (`:206`, `:318`). O âmbar claro `#a4500a` é `rgb(180 83 9)` — o
-`--agua-alerta` que já está no arquivo (`:80`, `:91`) — **escurecido um passo**
-para cruzar AA também contra o canvas (ver a tabela abaixo). Escurecer um token
-existente por medição, com o motivo escrito ao lado, é o que este arquivo já fez
-duas vezes com `--text-muted` (`index.css:53-57`).
+Empresa (`:206`, `:318`). O âmbar claro `#a4500a` parte do `--agua-alerta` que
+já está no arquivo (`:80`, `:91`) — `rgb(180 83 9)`, ou seja `#b45309` —
+**escurecido um passo** para cruzar AA também contra o canvas (ver a tabela
+abaixo). Escurecer um token existente por medição, com o motivo escrito ao
+lado, é o que este arquivo já fez duas vezes com `--text-muted`
+(`index.css:53-57`).
 
 #### Contraste conferido — calculado, não estimado
 
