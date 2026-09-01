@@ -1,16 +1,37 @@
 # RETOMAR AQUI
 
-**Campanha de reestruturação de UI/UX do Volt Empresa — FECHADA.** As Fases A,
-B e C estão todas fechadas. A e B estão publicadas em `origin/master`; a Fase
-C tem o código fechado, o portão de fecho medido verde e a `consultor-ia` já
-publicada em produção (deploy da Edge Function, separado do `git push`), mas
-⚠️ **os 8 commits da Fase C ainda não foram enviados para `origin/master`** —
-confirmado em 31/08 (`git fetch` mostra `origin/master` parado em `fd721b6`,
-o fecho da Fase B). Merge e push estão autorizados de forma permanente pelo
-dono; falta só o `git push origin master` desta sessão. ⚠️ O `master` LOCAL
-deste repositório continua desatualizado — é seguro, mas só pode ser
-corrigido de dentro do diretório raiz (`C:/Users/felip/Documents/app financ`,
-fora de qualquer worktree): `git fetch && git merge --ff-only origin/master`.
+**Campanha de reestruturação de UI/UX do Volt Empresa — FECHADA e PUBLICADA.**
+As Fases A, B e C estão todas fechadas e em `origin/master` (o aviso antigo
+sobre "8 commits da Fase C não enviados" é histórico — já foi enviado).
+
+**01/09 — leva de dívidas curtas do ROADMAP (PARTE 6), fechada e publicada.**
+Commit `54a963d`, enviado a pedido explícito do dono ("deixa online pra eu
+testar"). Resolveu 29(resto)/30/34 (teste novo, sem tocar produto), achou
+41/33 já resolvidas por acidente (código substituído por rodadas posteriores,
+sem fix dedicado), documentou 35 (extração adiada — os dois grids de
+ícone/cor divergem de verdade hoje) e 7 (`gate-frontend-design.sh` não
+localizado em lugar nenhum do repo) como abertas. Portão: `lint`/`build`
+limpos, `unit` 819, `visual-empresa` 476/476 efetivo, `visual` 218+2skip.
+Raciocínio completo (o que foi descartado, os becos sem saída):
+`Sessoes/2026-09-01-leva-de-dividas-curtas-e-deploy.md` no vault.
+
+⚠️ **Dívida 11 (migration SQL em produção) ficou de fora de propósito** —
+combinado só escrever/aplicar com autorização explícita do dono. Ainda não
+pedida.
+
+⚠️ **Auditoria visual com o modelo Fable foi pedida, disparada e CANCELADA**
+no mesmo turno (o dono foi atualizar o Claude Code antes). Os 10 screenshots
+já capturados (login + 8 telas autenticadas, produção real) estão em pasta
+**temporária de sessão** — se a sessão foi limpa/reiniciada desde então,
+**precisa recapturar antes de rodar a auditoria de novo** (script Playwright
+ad-hoc já escrito e testado, ver a nota de sessão acima pro caminho e o
+login contra `https://volt-empresa.vercel.app`).
+
+⚠️ **Achado solto, ainda não é dívida no ROADMAP:** o gráfico "Fluxo de
+Caixa" do Painel estourou escala pra bilhões num dos screenshots — a conta de
+teste tem dado sujo acumulado (nomes tipo "dsadada", um lançamento de ~R$2,3
+bi). Não investigado se é só sujeira pra limpar ou se o componente merece
+defesa contra outlier.
 
 📍 **`docs/ROADMAP-EMPRESA.md` é a fonte da verdade.** Este arquivo é ponteiro.
 
