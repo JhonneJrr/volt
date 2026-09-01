@@ -92,9 +92,11 @@ test('desatualizada: um lancamento novo faz a tela avisar que a leitura envelhec
   // a assinatura dos fatos muda e a leitura vira "desatualizada". `useTransacoes`
   // usa `staleTime: 30s` e `refetchOnWindowFocus: false` (query-client.ts) — sem
   // um gatilho de verdade a query não busca de novo sozinha. Avança o relógio
-  // falso além do `staleTime` e sai/volta do mês ativo (Mês anterior → Próximo
-  // mês, sem sair da página — a `LeituraDaIA` continua montada, com o estado
-  // 'pronta' intacto) para forçar o refetch da MESMA chave, já stale.
+  // falso além do `staleTime` e alterna offline/online (`refetchOnReconnect`,
+  // default do React Query) para forçar o refetch da MESMA chave, já stale --
+  // SEM navegar de mês: navegar mudaria `fatos.rotuloPeriodo` e, pelo Achado 3
+  // da revisão final, resetaria a leitura para 'ociosa' de propósito (o mesmo
+  // comportamento que o teste "trocar de mes reseta a leitura" cobre).
   await interceptarRest(page, 'transacoes', [
     {
       id: 't-nova',
@@ -109,10 +111,10 @@ test('desatualizada: um lancamento novo faz a tela avisar que a leitura envelhec
     },
   ]);
   await page.clock.setFixedTime(new Date(MOMENTO_DO_MOCK.getTime() + 35_000));
-  await page.getByRole('button', { name: 'Mês anterior' }).click();
-  await page.getByRole('button', { name: 'Próximo mês' }).click();
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
 
-  await expect(page.getByTestId('analises-leitura-desatualizada')).toContainText(/depois desta leitura/i);
+  await expect(page.getByTestId('analises-leitura-desatualizada')).toContainText(/depois desta leitura/i, { timeout: 10_000 });
   // Ancora positiva: o texto ANTIGO continua na tela — ele nao e apagado, so
   // marcado. Apagar seria perder a unica coisa que o usuario ja pagou.
   await expect(page.getByTestId('analises-leitura-texto')).toBeVisible();
@@ -158,6 +160,29 @@ test('sem o verbo usar_consultor, o botao nao aparece — e a tela continua util
   await page.goto('/empresa/analises');
   await expect(page.getByTestId('analises-painel-fatos')).toBeVisible();
   await expect(page.getByRole('button', { name: /analisar este período/i })).toHaveCount(0);
+});
+
+test('trocar de mes reseta a leitura -- nao mostra o texto nem o aviso mentiroso do mes anterior', async ({ page }) => {
+  // Achado 3 da revisao final: `useLeituraDaIA` so comparava a ASSINATURA dos
+  // numeros, que tambem muda quando o mes ativo muda -- entao navegar de mes
+  // deixava o texto de agosto na tela com o aviso "entraram lancamentos depois
+  // desta leitura", MENTINDO sobre o motivo (foi navegacao, nao lancamento novo).
+  await page.route('**/functions/v1/consultor-ia', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reply: 'Agosto fechou positivo.' }) }),
+  );
+  await page.goto('/empresa/analises');
+  await page.getByRole('button', { name: /analisar este período/i }).click();
+  // Ancora positiva: a leitura de agosto gerou de verdade antes de navegar.
+  await expect(page.getByTestId('analises-leitura-texto')).toContainText('Agosto fechou positivo.');
+
+  await page.getByRole('button', { name: 'Mês anterior' }).click();
+  await expect(page.getByTestId('analises-veredito')).toContainText(/julho de 2026/i);
+
+  // A leitura volta ao estado ocioso: nem o texto antigo, nem o aviso com o
+  // motivo errado -- so o botao "Analisar este período" de novo.
+  await expect(page.getByTestId('analises-leitura-texto')).toHaveCount(0);
+  await expect(page.getByTestId('analises-leitura-desatualizada')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /analisar este período/i })).toBeVisible();
 });
 
 test('membro COM o verbo usar_consultor no cargo ve o botao — variante positiva do gate', async ({ page }) => {

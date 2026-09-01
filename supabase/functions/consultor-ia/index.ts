@@ -1865,7 +1865,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ erro: 'Não consegui validar sua permissão agora. Tente de novo.' }, 500);
   }
   if (!podeUsarConsultor(vinculo.papel, espacosComOVerbo, espacoId)) {
-    return json({ erro: ERRO_SEM_PERMISSAO_CONSULTOR }, 403);
+    // Achado 5 da revisão final: `supabase-js` DESCARTA o corpo JSON em toda
+    // resposta não-2xx -- um 403 aqui nunca chegava ao cliente com a mensagem
+    // específica, só um erro genérico. Mesmo padrão que o caso do rate limit
+    // (429) já usa logo abaixo: 200 com `erro` no corpo.
+    return json({ erro: ERRO_SEM_PERMISSAO_CONSULTOR, reply: '' }, 200);
   }
 
   const hoje = hojeISO();

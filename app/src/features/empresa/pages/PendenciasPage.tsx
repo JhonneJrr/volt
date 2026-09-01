@@ -9,6 +9,7 @@ import { useAtualizarTransacao, useSetores, useTransacoes } from '../../../lib/h
 import type { NovoGastoInput } from '../../gastos/useGastosData';
 import { FaixaDeAging } from '../components/FaixaDeAging';
 import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
+import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 
 /**
  * Pendências (Task 3) — o que "A pagar", "A receber" e "Conferência" viram:
@@ -185,11 +186,7 @@ export function PendenciasPage() {
     <div data-pendencias className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 px-6 pt-6 lg:px-8 lg:pt-8">
         {/* h1 removido -- título vem da Topbar (AppShellEmpresa) */}
-        <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-          <span className="text-accent-strong">12.1–12.4</span>
-          <span>pendências</span>
-          <span aria-hidden className="h-px flex-1 bg-border-glass" />
-        </div>
+        <RotuloDeMicroprocesso codigo="12.1–12.4" texto="pendências" />
         {/* Achado #7 da revisão final: esta página, ao contrário das outras 4
             (Painel/Lançamentos/DRE/Orçamento), já tem um `Eyebrow` de PÁGINA
             logo acima ("12.1–12.4 · pendências") -- reusar o MESMO tratamento

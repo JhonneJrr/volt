@@ -3,6 +3,7 @@ import { cn } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
 import { resultado } from '../../../../lib/agregacao';
 import { paths } from '../../../../routes/paths';
+import { RotuloDeMicroprocesso } from '../RotuloDeMicroprocesso';
 import type { Transacao } from '../../../../types';
 
 /**
@@ -28,7 +29,7 @@ export function MiniDre({ transacoes }: { transacoes: Transacao[] }) {
       to={paths.empresaDre}
       aria-label={`Mini-DRE, resultado do mês: ${formatBRL(saldo)}. Ver DRE completa.`}
       className={cn(
-        'flex flex-col gap-4 rounded-glass border border-border-glass bg-surface p-6',
+        'cartao-terminal flex flex-col gap-4 rounded-glass border border-border-glass bg-surface p-6',
         'text-text-primary shadow-boia',
         'transition-[transform,box-shadow,background-color,border-color] duration-[var(--duration-base)] ease-glass',
         'motion-reduce:transition-none',
@@ -38,11 +39,7 @@ export function MiniDre({ transacoes }: { transacoes: Transacao[] }) {
         'active:translate-y-0 active:scale-[0.99]',
       )}
     >
-      <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-        <span className="text-accent-strong">2.3</span>
-        <span>resultado do mês</span>
-        <span aria-hidden className="h-px flex-1 bg-border-glass" />
-      </div>
+      <RotuloDeMicroprocesso codigo="2.3" texto="resultado do mês" />
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div>

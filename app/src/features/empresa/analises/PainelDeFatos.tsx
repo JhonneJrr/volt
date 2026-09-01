@@ -56,6 +56,23 @@ export function PainelDeFatos({ fatos: f }: PainelDeFatosProps) {
               </p>
               <p className="mt-1 text-sm text-text-secondary">Resultado de {f.rotuloPeriodo}</p>
             </div>
+            {/* Achado 2 da revisão final: receita/despesa entram no prompt via
+                `numerosVisiveis` -- sem aparecer aqui, a IA podia citar um
+                número que ninguém via onde conferir (quebra da garantia D5). */}
+            <div className="flex flex-wrap gap-4 text-sm text-text-secondary">
+              <span>
+                Receita:{' '}
+                <b data-testid="analises-veredito-receita" className="num font-semibold text-positive">
+                  {formatBRL(f.receita)}
+                </b>
+              </span>
+              <span>
+                Despesa:{' '}
+                <b data-testid="analises-veredito-despesa" className="num font-semibold text-negative">
+                  {formatBRL(f.despesa)}
+                </b>
+              </span>
+            </div>
             <div className="flex flex-wrap gap-2">
               {f.margem !== null ? (
                 <span className="inline-flex items-center rounded-pill bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent-strong">
@@ -69,7 +86,14 @@ export function PainelDeFatos({ fatos: f }: PainelDeFatosProps) {
                     f.variacaoDoSaldo >= 0 ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative',
                   )}
                 >
-                  {formatPercent(f.variacaoDoSaldo, { sinal: true })} vs. {f.rotuloAnterior}
+                  {/* Achado 2 da revisão final: `{ sinal: true }` ("+12,3%")
+                      divergia da forma que `numerosVisiveis`/`promptDaLeitura`
+                      geram ("12,3%", sem sinal) -- strings DIFERENTES para o
+                      MESMO número, o que deixava a garantia D5 (todo número do
+                      prompt tem que estar visível aqui) sem valer de verdade.
+                      A cor do selo (positivo/negativo) já comunica o sentido;
+                      o sinal explícito era redundante. */}
+                  {formatPercent(f.variacaoDoSaldo)} vs. {f.rotuloAnterior}
                 </span>
               ) : null}
             </div>
@@ -102,6 +126,12 @@ export function PainelDeFatos({ fatos: f }: PainelDeFatosProps) {
                         {formatBRL(s.saldo)}
                       </span>
                     </div>
+                    {/* Achado 2 da revisão final: mesma companhia natural do
+                        saldo -- receita/despesa por setor entram no prompt
+                        (`numerosVisiveis`) e precisam aparecer aqui também. */}
+                    <p className="num font-dado text-[11px] text-text-muted">
+                      receita {formatBRL(s.receita)} · despesa {formatBRL(s.despesa)}
+                    </p>
                     <div
                       aria-hidden
                       className="h-1.5 overflow-hidden rounded-pill bg-surface-hover"

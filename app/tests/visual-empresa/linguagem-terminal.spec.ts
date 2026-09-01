@@ -36,9 +36,22 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('o rotulo de microprocesso vem indexado entre parenteses nas tres telas', async ({ page }) => {
+  // Achado 4 da revisão final: medir só `.first()` escondeu que `MiniDre` e
+  // `OrcadoCompacto` (Painel-hub, `/empresa`) ainda tinham o rótulo antigo
+  // inline -- todos os rótulos de CADA tela precisam casar o formato, não só
+  // o primeiro.
   for (const rota of ['/empresa', '/empresa/dre', '/empresa/analises']) {
     await page.goto(rota);
-    await expect(page.getByTestId('rotulo-microprocesso').first()).toHaveText(/^\(\d+\.\d+(–\d+\.\d+)?\)\s+\S/);
+    const rotulos = page.getByTestId('rotulo-microprocesso');
+    // `count()` não espera render nenhum (ao contrário de `expect(locator)`,
+    // que faz polling) -- sem isto o teste corre contra a tela ainda vazia,
+    // logo depois do `goto`, e conta zero antes das queries resolverem.
+    await expect(rotulos.first()).toBeVisible();
+    const total = await rotulos.count();
+    expect(total).toBeGreaterThan(0);
+    for (let i = 0; i < total; i++) {
+      await expect(rotulos.nth(i)).toHaveText(/^\(\d+\.\d+(–\d+\.\d+)?\)\s+\S/);
+    }
   }
 });
 

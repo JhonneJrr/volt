@@ -5,6 +5,7 @@ import { formatBRL } from '../../../../lib/format';
 import { agregarOrcadoPorCentro, nomeDoCentro } from '../../../../lib/agregacao';
 import { useOrcamentos, useSetores } from '../../../../lib/hooks';
 import { paths } from '../../../../routes/paths';
+import { RotuloDeMicroprocesso } from '../RotuloDeMicroprocesso';
 import type { Transacao, UUID } from '../../../../types';
 
 /**
@@ -81,7 +82,7 @@ export function OrcadoCompacto({
       aria-label={`Orçado por centro de custo, ${mesLabel}: ${dentroDoOrcado} de ${centros.length} centros dentro do orçado. Ver orçamento completo.`}
       data-testid="orcado-compacto"
       className={cn(
-        'flex flex-col gap-4 rounded-glass border border-border-glass bg-surface p-6',
+        'cartao-terminal flex flex-col gap-4 rounded-glass border border-border-glass bg-surface p-6',
         'text-text-primary shadow-boia',
         'transition-[transform,box-shadow,background-color,border-color] duration-[var(--duration-base)] ease-glass',
         'motion-reduce:transition-none',
@@ -91,11 +92,7 @@ export function OrcadoCompacto({
         'active:translate-y-0 active:scale-[0.99]',
       )}
     >
-      <div className="flex items-center gap-2 font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">
-        <span className="text-accent-strong">2.6</span>
-        <span>orçado × realizado</span>
-        <span aria-hidden className="h-px flex-1 bg-border-glass" />
-      </div>
+      <RotuloDeMicroprocesso codigo="2.6" texto="orçado × realizado" />
 
       <ul className="flex flex-col gap-3">
         {emDestaque.map((c) => {

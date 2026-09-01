@@ -35,6 +35,20 @@ const FALHA_GENERICA = 'Não consegui gerar a leitura agora.';
 export function useLeituraDaIA(fatos: FatosDoPeriodo | null) {
   const { espacoId } = useEspacoAtivo();
   const [estado, setEstado] = useState<EstadoDaLeitura>({ fase: 'ociosa' });
+  const [ultimoRotulo, setUltimoRotulo] = useState<string | null>(null);
+
+  // Achado 3 da revisão final: `desatualizada` compara a ASSINATURA dos
+  // números, que também muda quando o mês ativo muda -- então trocar de mês
+  // fazia o aviso continuar mostrando o texto do mês anterior com o motivo
+  // ERRADO ("entraram lançamentos depois desta leitura", quando na verdade
+  // foi o usuário que navegou). Ajuste de estado durante a renderização
+  // (padrão documentado do React para resetar estado quando uma prop muda),
+  // não `useEffect` -- a regra do arquivo continua valendo: nenhuma geração
+  // acontece sozinha, só o reset para `ociosa`.
+  if (fatos !== null && fatos.rotuloPeriodo !== ultimoRotulo) {
+    setUltimoRotulo(fatos.rotuloPeriodo);
+    if (estado.fase !== 'ociosa') setEstado({ fase: 'ociosa' });
+  }
 
   const desatualizada =
     estado.fase === 'pronta' && fatos !== null && estado.assinatura !== assinaturaDosFatos(fatos);

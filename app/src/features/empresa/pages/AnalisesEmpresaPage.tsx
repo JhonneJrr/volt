@@ -41,7 +41,7 @@ import type { UUID } from '../../../types';
  * REAL-PARECENDO em vez de dizer que falhou.
  */
 export function AnalisesEmpresaPage() {
-  const { ano, mes, periodo } = useMesAtivo();
+  const { ano, mes, periodo, mesReferencia } = useMesAtivo();
   const { espacoId } = useEspacoAtivo();
   const nomeDoEspaco = useNomeDoEspacoAtivo();
 
@@ -55,7 +55,11 @@ export function AnalisesEmpresaPage() {
   const daSerie = useTransacoes({ dataInicio: inicioSerie, dataFim: periodo.dataFim });
   const aPagar = useTransacoes({ tipo: 'saida', efetivada: false });
   const aReceber = useTransacoes({ tipo: 'entrada', efetivada: false });
-  const orcamentosQuery = useOrcamentos();
+  // Achado 1 da revisão final: sem o filtro, `listarOrcamentos` devolve TODAS
+  // as linhas do espaço (todos os meses), e `agregarOrcadoPorCentro` somava o
+  // `limite` de cada uma -- o orçado inflava por qualquer mês com orçamento
+  // cadastrado, não só o mês ativo. Mesmo padrão de `OrcadoCompacto.tsx`.
+  const orcamentosQuery = useOrcamentos({ mesReferencia });
   const setoresQuery = useSetores(espacoId);
 
   const erro =

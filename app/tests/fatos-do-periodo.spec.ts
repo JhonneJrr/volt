@@ -5,6 +5,7 @@ import {
   numerosVisiveis,
   type EntradaDosFatos,
 } from '../src/features/empresa/analises/fatosDoPeriodo';
+import { formatPercent } from '../src/lib/format';
 import type { Transacao } from '../src/types';
 
 function t(p: Partial<Transacao>): Transacao {
@@ -95,6 +96,23 @@ test('a assinatura muda quando um numero muda, e NAO muda quando nada muda', () 
     entrada({ itens: [t({ tipo: 'entrada', valor: 100001, setor_id: 'com' }), t({ tipo: 'saida', valor: 40000, setor_id: 'com' })] }),
   );
   expect(assinaturaDosFatos(c)).not.toBe(assinaturaDosFatos(a));
+});
+
+test('numerosVisiveis usa a MESMA forma que o painel e o prompt pintam na variacao', () => {
+  // Achado 2 da revisao final: o painel mostrava a variacao COM sinal
+  // (`{ sinal: true }`, "+12,3%") enquanto `numerosVisiveis` E o prompt
+  // (`promptDaLeitura.ts`) usavam a forma SEM sinal ("12,3%") -- strings
+  // DIFERENTES para o MESMO numero, o que deixava a garantia D5 (todo numero
+  // do prompt tem que estar visivel no painel) sem valer de verdade. Fix:
+  // `PainelDeFatos.tsx` tambem passou a usar a forma sem sinal (a cor do selo
+  // ja comunica o sentido) -- as tres fontes convergem nesta forma.
+  const f = montarFatosDoPeriodo(entrada()); // saldo 60.000, anterior 30.000 -> 100,0%
+  expect(f.variacaoDoSaldo).not.toBeNull();
+  const visiveis = numerosVisiveis(f);
+  const formaSemSinal = formatPercent(f.variacaoDoSaldo!);
+  const formaComSinal = formatPercent(f.variacaoDoSaldo!, { sinal: true });
+  expect(visiveis).toContain(formaSemSinal);
+  expect(visiveis).not.toContain(formaComSinal);
 });
 
 test('numerosVisiveis lista o que a tela pinta, formatado em pt-BR', () => {

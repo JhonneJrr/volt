@@ -69,6 +69,27 @@ test('o veredito mostra resultado, margem e a variacao contra o mes anterior', a
   await expect(veredito).toContainText(/julho/i);
 });
 
+test('receita e despesa aparecem no painel — todo numero do prompt tem onde ser conferido', async ({ page }) => {
+  // Achado 2 (IMPORTANTE) da revisao final: `numerosVisiveis` manda receita e
+  // despesa (do veredito e de cada setor) para o prompt da IA, mas o painel
+  // nunca os PINTAVA -- a IA podia citar um numero que ninguem via onde
+  // conferir, quebrando a garantia D5 na direcao que mais importa.
+  await interceptarRest(page, 'transacoes', [
+    { id: 't1', tipo: 'entrada', valor: 178020, categoria_id: null, setor_id: 'setor-comercial', conta_id: 'c1', data: '2026-08-10', efetivada: true, criado_em: new Date().toISOString() },
+    { id: 't2', tipo: 'saida', valor: 135840, categoria_id: null, setor_id: 'setor-comercial', conta_id: 'c1', data: '2026-08-11', efetivada: true, criado_em: new Date().toISOString() },
+  ]);
+  await interceptarRest(page, 'setores', [{ id: 'setor-comercial', nome: 'Comercial' }]);
+
+  await page.goto('/empresa/analises');
+  const veredito = page.getByTestId('analises-veredito');
+  await expect(veredito.getByTestId('analises-veredito-receita')).toContainText('178.020');
+  await expect(veredito.getByTestId('analises-veredito-despesa')).toContainText('135.840');
+
+  const porSetor = page.getByTestId('analises-por-setor');
+  await expect(porSetor).toContainText('178.020');
+  await expect(porSetor).toContainText('135.840');
+});
+
 test('o orcado x realizado usa a conta do Orcamento, casando setor E categoria', async ({ page }) => {
   // Mock: orcamento de 1.000 no centro Comercial/categoria X, uma saida de
   // 800 nesse centro e uma de 999 em OUTRO centro na mesma categoria.
@@ -83,6 +104,35 @@ test('o orcado x realizado usa a conta do Orcamento, casando setor E categoria',
   const bloco = page.getByTestId('analises-orcado');
   await expect(bloco).toContainText(/800/);
   await expect(bloco).not.toContainText(/1\.799/); // a soma bruta que a tela velha fazia
+});
+
+test('orcado x realizado soma so o MES ATIVO -- nao todos os orcamentos cadastrados', async ({ page }) => {
+  // Achado 1 (CRITICO) da revisao final: `useOrcamentos()` sem `mesReferencia`
+  // devolve TODAS as linhas do espaco, de qualquer mes. `interceptarRest` (o
+  // mock padrao) ignora a query string e sempre devolve o array inteiro, entao
+  // este teste registra a PROPRIA rota, filtrando por `mes_referencia` como o
+  // PostgREST faria de verdade -- e a razao de existir: sem o filtro no CODIGO
+  // (`useOrcamentos({ mesReferencia })`), a soma capturaria julho E agosto.
+  await page.route('**/rest/v1/orcamentos*', (rota) => {
+    const url = new URL(rota.request().url());
+    const filtroMes = url.searchParams.get('mes_referencia'); // ex.: "eq.2026-08"
+    const todos = [
+      { id: 'orc-jul', setor_id: 'setor-comercial', categoria_id: 'cat-x', limite: 1000, mes_referencia: '2026-07' },
+      { id: 'orc-ago', setor_id: 'setor-comercial', categoria_id: 'cat-x', limite: 500, mes_referencia: '2026-08' },
+    ];
+    const dados = filtroMes ? todos.filter((o) => filtroMes === `eq.${o.mes_referencia}`) : todos;
+    return rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(dados) });
+  });
+  await interceptarRest(page, 'transacoes', [
+    { id: 't1', tipo: 'saida', valor: 300, categoria_id: 'cat-x', setor_id: 'setor-comercial', conta_id: 'c1', data: '2026-08-05', efetivada: true, criado_em: new Date().toISOString() },
+  ]);
+
+  await page.goto('/empresa/analises');
+  const bloco = page.getByTestId('analises-orcado');
+  // Ancora positiva: o orcado de AGOSTO (500) aparece.
+  await expect(bloco).toContainText(/500/);
+  // Ancora negativa: a soma bruta de julho+agosto (1.500) e o defeito antigo.
+  await expect(bloco).not.toContainText(/1\.500/);
 });
 
 test('a serie mensal e a de lib/agregacao — seis pontos, o ultimo e o mes ativo', async ({ page }) => {
