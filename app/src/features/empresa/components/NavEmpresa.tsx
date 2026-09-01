@@ -106,7 +106,7 @@ export function NavEmpresa({
     <nav
       id={ID_NAV_EMPRESA}
       data-nav-empresa
-      data-modo={recolhida ? 'trilha' : 'aberta'}
+      data-modo={abaixoDoBreakpointLg ? 'gaveta' : recolhida ? 'trilha' : 'aberta'}
       aria-label="Navegação principal"
       inert={gavetaInalcancavel ? true : undefined}
       className={cn(
@@ -181,12 +181,15 @@ export function NavEmpresa({
           <IconeDoBotao size={16} aria-hidden />
           <span className="sr-only">{recolhida ? 'Expandir navegação' : 'Recolher navegação'}</span>
         </button>
-        {/* Só na Gaveta: fechar sem depender do véu nem do Esc (Tarefa 6). */}
+        {/* Só na Gaveta: fechar sem depender do véu nem do Esc (Tarefa 6).
+            `size-11` = 44px, o piso de alvo tocável que o resto do app usa
+            (achado dívida 29 do ROADMAP — este botão nascia `size-9`, 36px,
+            abaixo do piso). */}
         <button
           type="button"
           onClick={aoFecharGaveta}
           className={cn(
-            'flex size-9 items-center justify-center rounded-lg text-text-secondary lg:hidden',
+            'flex size-11 items-center justify-center rounded-lg text-text-secondary lg:hidden',
             'hover:bg-surface-hover',
             'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
           )}

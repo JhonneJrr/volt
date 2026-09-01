@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { itensParaNav } from '../itensDeNavegacao';
 import { MenuAvatar } from './MenuAvatar';
+import { ID_NAV_EMPRESA } from './NavEmpresa';
 import { cn } from '../../../components/ui';
 
 /**
@@ -34,9 +35,23 @@ export interface TopbarEmpresaProps {
    * bifurcação completa.
    */
   aoAbrirNavegacao?: () => void;
+  /**
+   * Estado atual da Gaveta — só usado para `aria-expanded` do botão "Menu"
+   * (achado dívida 29 do ROADMAP: faltava esse par com `aria-controls`,
+   * mesmo padrão que o botão de recolher/expandir da Trilha já usa em
+   * `NavEmpresa.tsx`). Sem valor, o botão assume fechado (`false`) — o caso
+   * de quem nunca abriu a Gaveta ainda.
+   */
+  gavetaAberta?: boolean;
 }
 
-export function TopbarEmpresa({ nomeEmpresa, podeGerirPessoas, aoBuscar, aoAbrirNavegacao }: TopbarEmpresaProps) {
+export function TopbarEmpresa({
+  nomeEmpresa,
+  podeGerirPessoas,
+  aoBuscar,
+  aoAbrirNavegacao,
+  gavetaAberta = false,
+}: TopbarEmpresaProps) {
   const { periodo, podeAvancar, anterior, proximo } = useMesAtivo();
   const { pathname } = useLocation();
   // A mesma fonte que a barra lateral e a paleta usam -- o título da página
@@ -63,6 +78,8 @@ export function TopbarEmpresa({ nomeEmpresa, podeGerirPessoas, aoBuscar, aoAbrir
         <button
           type="button"
           onClick={aoAbrirNavegacao}
+          aria-expanded={gavetaAberta}
+          aria-controls={ID_NAV_EMPRESA}
           className={cn(
             'flex size-11 shrink-0 items-center justify-center rounded-glass-sm text-text-secondary lg:hidden',
             'hover:bg-surface-hover',

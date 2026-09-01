@@ -584,6 +584,7 @@ export function AppShellEmpresa() {
         <TopbarEmpresa
           nomeEmpresa={empresaDoUsuario.nome}
           podeGerirPessoas={podeGerirPessoas}
+          gavetaAberta={gavetaAberta}
           aoBuscar={() => setPaletaAberta(true)}
           // Fix round 1 (Important 4 da revisão): a topbar monta neste ramo
           // ("app funcionando", `espacoId === empresaDoUsuario.id`) mesmo
@@ -651,7 +652,11 @@ export function AppShellEmpresa() {
       {!semNavegacao && gavetaAberta && (
         <button
           type="button"
-          aria-label="Fechar navegação (véu)"
+          // Nome distinto do botão "Fechar navegação" do cabeçalho da Gaveta
+          // (achado dívida 29 do ROADMAP): "Fechar navegação (véu)" era
+          // literalmente um prefixo do outro nome, o que confundia leitor de
+          // tela por colisão de nome acessível.
+          aria-label="Fechar menu ao tocar fora"
           tabIndex={-1}
           onClick={() => setGavetaAberta(false)}
           className="fixed inset-0 cursor-default bg-[rgb(8_10_20/0.45)] backdrop-blur-sm transition-opacity duration-[var(--duration-slow)] ease-glass motion-reduce:transition-none lg:hidden"
@@ -663,6 +668,8 @@ export function AppShellEmpresa() {
         <button
           type="button"
           onClick={() => setGavetaAberta(true)}
+          aria-expanded={gavetaAberta}
+          aria-controls={ID_NAV_EMPRESA}
           className={cn(
             'fixed top-6 left-6 z-30 flex size-11 items-center justify-center rounded-glass-sm text-text-secondary lg:hidden',
             'bg-surface-strong shadow-glass-sm hover:bg-surface-hover',

@@ -41,7 +41,7 @@ test('o véu cobre o conteúdo e o clique nele fecha a Gaveta', async ({ page })
   // Volt Empresa abre pela ESQUERDA (`left-0`, spec §4.3/documento §3.3), e o
   // painel mede 288px — então o clique precisa mirar um ponto que o painel
   // comprovadamente não cobre. A 800px de viewport, x=700 sobra folgado.
-  await page.getByRole('button', { name: 'Fechar navegação (véu)' }).click({ position: { x: 700, y: 5 } });
+  await page.getByRole('button', { name: 'Fechar menu ao tocar fora' }).click({ position: { x: 700, y: 5 } });
   await expect(nav).not.toBeInViewport();
 });
 
