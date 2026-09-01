@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { conversarComConsultor } from '../../../lib/services/consultor';
 import type { RespostaConsultor } from '../../consultor/types';
@@ -37,6 +37,13 @@ export function useLeituraDaIA(fatos: FatosDoPeriodo | null) {
   const [estado, setEstado] = useState<EstadoDaLeitura>({ fase: 'ociosa' });
   const [ultimoRotulo, setUltimoRotulo] = useState<string | null>(null);
 
+  // Dívida 50: espelha o período mais atual a cada render (não em useEffect,
+  // não dentro de `gerar`) para que a chamada assíncrona em voo consiga
+  // conferir, quando a resposta voltar, se o mês ainda é o mesmo em que ela
+  // foi disparada.
+  const rotuloAtualRef = useRef<string | null>(null);
+  rotuloAtualRef.current = fatos?.rotuloPeriodo ?? null;
+
   // Achado 3 da revisão final: `desatualizada` compara a ASSINATURA dos
   // números, que também muda quando o mês ativo muda -- então trocar de mês
   // fazia o aviso continuar mostrando o texto do mês anterior com o motivo
@@ -58,6 +65,9 @@ export function useLeituraDaIA(fatos: FatosDoPeriodo | null) {
     // uma leitura sobre zeros — e cobrada.
     if (fatos === null || espacoId === null) return;
     const assinatura = assinaturaDosFatos(fatos);
+    // Dívida 50: capturado NO MOMENTO DO CLIQUE, antes da chamada assíncrona
+    // — é o período contra o qual a resposta em voo será conferida.
+    const rotuloDaGeracao = fatos.rotuloPeriodo;
     setEstado({ fase: 'gerando' });
 
     void (async () => {
@@ -67,6 +77,12 @@ export function useLeituraDaIA(fatos: FatosDoPeriodo | null) {
           espacoId,
           conversaId: null,
         });
+        // Dívida 50: o período pode ter mudado enquanto a chamada estava em
+        // voo (o reset das linhas ~55-58 já levou `estado` de volta para
+        // 'ociosa'). Se mudou, a resposta inteira é descartada — nenhum dos
+        // `setEstado` abaixo pode sobrescrever o estado já resetado com o
+        // texto do mês errado.
+        if (rotuloAtualRef.current !== rotuloDaGeracao) return;
         // A MESMA ordem de `useConsultor.ts:241-265`: falha de transporte,
         // depois erro de negócio da function, depois a resposta.
         if (error) return setEstado({ fase: 'falhou', mensagem: error.message || FALHA_GENERICA });
@@ -80,6 +96,9 @@ export function useLeituraDaIA(fatos: FatosDoPeriodo | null) {
           assinatura,
         });
       } catch {
+        // Dívida 50: a mesma checagem também vale no caminho de erro — não
+        // sobrescrever com 'falhou' se o período já mudou.
+        if (rotuloAtualRef.current !== rotuloDaGeracao) return;
         setEstado({ fase: 'falhou', mensagem: FALHA_GENERICA });
       }
     })();

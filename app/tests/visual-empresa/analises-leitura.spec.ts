@@ -185,6 +185,44 @@ test('trocar de mes reseta a leitura -- nao mostra o texto nem o aviso mentiroso
   await expect(page.getByRole('button', { name: /analisar este período/i })).toBeVisible();
 });
 
+test('divida 50: resposta atrasada de um periodo antigo e descartada apos trocar de mes', async ({ page }) => {
+  // Dívida 50, condição de corrida achada na revisão final da Fase C:
+  // `useLeituraDaIA` reseta o estado quando o período muda (Achado 3), mas a
+  // chamada assíncrona de uma geração já em voo não era cancelada -- então a
+  // resposta do mês ANTIGO, chegando depois do reset, sobrescrevia o estado
+  // já ocioso com o texto errado. Molde de atraso herdado do teste "gerando"
+  // acima; molde de navegação de mês herdado do teste "trocar de mes reseta".
+  await page.route('**/functions/v1/consultor-ia', async (rota) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ reply: 'Agosto fechou positivo.' }),
+    });
+  });
+
+  await page.goto('/empresa/analises');
+  await page.getByRole('button', { name: /analisar este período/i }).click();
+  // A chamada disparou mas ainda não respondeu (1500ms de atraso).
+  await expect(page.getByRole('status')).toBeVisible();
+
+  // ANTES da resposta voltar, troca de mês.
+  await page.getByRole('button', { name: 'Mês anterior' }).click();
+  // Ancora positiva: a tela REALMENTE navegou para julho antes de seguir.
+  await expect(page.getByTestId('analises-veredito')).toContainText(/julho de 2026/i);
+  // E o reset das linhas 55-58 já rodou: nem texto, nem aviso, só o botão.
+  await expect(page.getByTestId('analises-leitura-texto')).toHaveCount(0);
+
+  // Espera o suficiente para a resposta atrasada (do mês antigo) chegar.
+  await page.waitForTimeout(2000);
+
+  // A resposta de agosto foi descartada: nao aparece o texto do mes errado,
+  // e a tela continua no estado ocioso -- o botao "Analisar este periodo"
+  // (para julho) esta de volta.
+  await expect(page.getByTestId('analises-leitura-texto')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /analisar este período/i })).toBeVisible();
+});
+
 test('membro COM o verbo usar_consultor no cargo ve o botao — variante positiva do gate', async ({ page }) => {
   // Mesma estrutura de mock do teste "sem o verbo" acima, resultado invertido:
   // um GERENTE (nao dono) cujo cargo TEM `usar_consultor` em `permissoes`. E o
