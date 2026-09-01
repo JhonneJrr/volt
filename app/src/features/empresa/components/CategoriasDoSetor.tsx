@@ -175,9 +175,12 @@ function ItemCategoria({
  * um `<fieldset role="radiogroup">` por campo, alinhado ao padrão do doc de
  * direção visual (`docs/superpowers/plans/2026-08-27-polimento-visual-direcao.md`
  * §3.3/§4): `radiogroup` é o papel correto para escolha única entre opções
- * mutuamente exclusivas, e é o que `AddContaDialog.tsx`/`AddCategoriaDialog.tsx`
- * já usam — `role="group"` foi um desvio corrigido na revisão final do
- * polimento. `categoria-criacao-um-passo.spec.ts` procura via
+ * mutuamente exclusivas. Aqui o papel fica no `<fieldset>`; em
+ * `AddContaDialog.tsx`/`AddCategoriaDialog.tsx` ele fica no `<div>` INTERNO
+ * (com o `aria-label`), não no `<fieldset>` — mesma semântica de
+ * `radiogroup`, marcação em elemento diferente. `role="group"` foi um desvio
+ * corrigido na revisão final do polimento. `categoria-criacao-um-passo.spec.ts`
+ * procura via
  * `getByRole('radiogroup', ...)`. Mesmos dados (`ICONES_CATEGORIA`,
  * `CATEGORICAL_PALETTE`) e mesmo padrão de marcação (`role="radio"`,
  * `aria-label` "Ícone {nome}"/"Cor {hex}") de `AddCategoriaDialog.tsx` — o
