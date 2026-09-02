@@ -13,6 +13,7 @@ import {
   useSetores,
   useVinculos,
 } from '../../../lib/hooks';
+import { avisar } from '../../../lib/avisos';
 import { normalizarDocumento, validarCPF } from '../../../lib/documento';
 import { MSG_DV_INVALIDO, mensagemDoBanco } from '../../../lib/onboarding';
 import { cargoNaoMaiorQue } from '../../../lib/permissoes';
@@ -442,6 +443,10 @@ export function DialogoCriarFuncionario({
         queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
       ]);
       setCriado({ nome: nomeLimpo, senhaProvisoria: resultado.senhaProvisoria });
+      // Toast de sucesso (spec avisos §3.4, "caso à parte"): criar pessoa não
+      // passa por hook. O erro continua em `setErroServidor` — inline, com o
+      // formulário aberto. NUNCA passe a senha para o aviso.
+      avisar.sucesso('Pessoa adicionada');
     } catch (e) {
       // `mensagemDoBanco` devolve a mensagem como veio — inclusive as quatro
       // específicas da function (409 e-mail, 409 CPF, 429 teto, 403 não-admin),

@@ -12,6 +12,7 @@ import {
   type EntradaDeSetor,
 } from '../services/hierarquia';
 import { CHAVE_MEMBROS, CHAVE_VINCULOS } from './useEspacoGestao';
+import { avisar } from '../avisos';
 import type { UUID } from '../../types';
 
 /**
@@ -55,6 +56,9 @@ export function useCriarSetor(espacoId: UUID) {
     mutationFn: (entrada: EntradaDeSetor) => criarSetor(espacoId, entrada),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [...CHAVE_SETORES, espacoId] });
+      // Aviso flutuante (spec 2026-09-01-avisos §3.4). SEM `onError` aqui: quem
+      // chama já mostra o erro inline, com o formulário aberto.
+      avisar.sucesso('Setor criado');
     },
   });
 }
@@ -66,6 +70,8 @@ export function useAtualizarSetor(espacoId: UUID) {
       atualizarSetor(v.setorId, v.entrada),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [...CHAVE_SETORES, espacoId] });
+      // spec avisos §3.4
+      avisar.sucesso('Setor atualizado');
     },
   });
 }
@@ -86,6 +92,8 @@ export function useApagarSetor(espacoId: UUID) {
         queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
         queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
       ]);
+      // spec avisos §3.4
+      avisar.sucesso('Setor apagado');
     },
   });
 }
@@ -96,6 +104,8 @@ export function useCriarCargo(espacoId: UUID) {
     mutationFn: (entrada: EntradaDeCargo) => criarCargo(espacoId, entrada),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [...CHAVE_CARGOS, espacoId] });
+      // spec avisos §3.4
+      avisar.sucesso('Cargo criado');
     },
   });
 }
@@ -107,6 +117,8 @@ export function useAtualizarCargo(espacoId: UUID) {
       atualizarCargo(v.cargoId, v.entrada),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [...CHAVE_CARGOS, espacoId] });
+      // spec avisos §3.4
+      avisar.sucesso('Cargo atualizado');
     },
   });
 }
@@ -136,6 +148,8 @@ export function useApagarCargo(espacoId: UUID) {
         queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
         queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
       ]);
+      // spec avisos §3.4
+      avisar.sucesso('Cargo apagado');
     },
   });
 }

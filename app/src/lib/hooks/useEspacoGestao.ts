@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { servicoEspacos, servicoIdentidade, servicoVinculo } from '../services';
+import { avisar } from '../avisos';
 import { useSessao } from './useAuth';
 import type { VinculoDoMembro } from '../services/espacos';
 import type { MembroDoEspaco, UUID } from '../../types';
@@ -112,6 +113,8 @@ export function useDefinirCargoDoMembro() {
         queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
         queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
       ]);
+      // spec avisos §3.4
+      avisar.sucesso('Cargo alterado');
     },
   });
 }
@@ -141,11 +144,13 @@ export function useDefinirAtivoDoMembro() {
       usuarioId: UUID;
       ativo: boolean;
     }): Promise<void> => servicoEspacos.definirAtivoDoMembro(espacoId, usuarioId, ativo),
-    onSuccess: async (_dados, { espacoId }) => {
+    onSuccess: async (_dados, { espacoId, ativo }) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
         queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
       ]);
+      // spec avisos §3.4
+      avisar.sucesso(ativo ? 'Pessoa reativada' : 'Pessoa desligada');
     },
   });
 }
@@ -173,6 +178,8 @@ export function useRemoverMembro() {
         queryClient.invalidateQueries({ queryKey: [...CHAVE_MEMBROS, espacoId] }),
         queryClient.invalidateQueries({ queryKey: [...CHAVE_VINCULOS, espacoId] }),
       ]);
+      // spec avisos §3.4
+      avisar.sucesso('Pessoa removida');
     },
   });
 }
