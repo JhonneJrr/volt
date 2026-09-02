@@ -407,11 +407,15 @@ test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (1
   const linhaReceber = page.getByRole('link', { name: /Cliente Y/ });
   await expect(linhaReceber).toHaveAttribute('href', '/empresa/pendencias?aba=receber');
 
-  // Fita de caixa: os últimos lançamentos aparecem, com o selo "pendente"
-  // para quem ainda não foi efetivado.
+  // Fita de caixa (fase FitaCaixa, 02/09): mostra o MÊS ATIVO, com a DATA do
+  // lançamento ("05 AGO"), não mais a hora de registro. O pendente de julho
+  // ("Cliente atrasado") saiu da fita junto com a janela de 6 meses — ele
+  // continua na agenda acima; o selo "pendente" da fita é coberto por
+  // `visual-empresa/fita-caixa.spec.ts`.
   const fita = page.locator('[aria-label="Últimos lançamentos"]');
   await expect(fita).toContainText('Venda do mês');
-  await expect(fita).toContainText('pendente');
+  await expect(fita).toContainText('05 AGO');
+  await expect(fita).not.toContainText('Cliente atrasado');
 
   // Consultor: sem insight do dia (as 4 rotas de dependência vieram vazias),
   // o card convida a perguntar em vez de ficar quebrado/vazio. O 1º chip é
@@ -490,19 +494,16 @@ test('Painel: enquanto a janela de 6 meses carrega, rio e fita mostram carregand
   // já resolvido enquanto a janela segue pendurada.
   await expect(page.getByTestId('painel-saldo-mes')).toHaveText('R$ 2.000,00');
 
-  // Rio e fita mostram "carregando" -- nem dado zerado (rio), nem vazio
-  // fabricado (fita).
+  // O rio mostra "carregando" -- nem dado zerado. (A fita, desde a fase
+  // FitaCaixa de 02/09, lê `transacoesDoMes` e não a janela: ela já está
+  // resolvida aqui, junto com o hero.)
   await expect(page.getByText('Carregando o gráfico…')).toBeVisible();
   await expect(page.locator('[data-painel] svg[role="img"]')).toHaveCount(0);
-  await expect(page.locator('[aria-label="Últimos lançamentos"]')).toHaveCount(0);
-  await expect(page.getByText('Nenhum lançamento recente.')).toHaveCount(0);
+  await expect(page.locator('[aria-label="Últimos lançamentos"]')).toContainText('Venda do mês');
 
-  // Libera a resposta: rio e fita aparecem com o dado real.
+  // Libera a resposta: o rio aparece com o dado real.
   liberarJanela();
   await expect(page.locator('[data-painel] svg[role="img"]')).toBeVisible();
-  const fita = page.locator('[aria-label="Últimos lançamentos"]');
-  await expect(fita).toBeVisible();
-  await expect(fita).toContainText('Venda do mês');
 });
 
 // Mesma disciplina da DRE (achado da revisão da T5): cada bloco de dado é

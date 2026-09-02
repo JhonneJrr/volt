@@ -110,6 +110,13 @@ export interface ListaDeLancamentosProps {
    * Ausente = sempre `true` (mesma família opt-in das props acima).
    */
   podeEditar?: (t: Transacao) => boolean;
+  /**
+   * Fase FitaCaixa (02/09): o `id` da linha a DESTACAR — quem chega por
+   * `/empresa/lancamentos?item=<id>` (clique na fita do Painel) vê a linha
+   * rolada até o centro e com um anel na cor do Volt por ~2 s. Toda linha
+   * ganha `data-id` para o destino achá-la. Ausente = nada muda.
+   */
+  destacarId?: string | null;
 }
 
 /**
@@ -289,6 +296,7 @@ export function ListaDeLancamentos({
   anexos,
   setores,
   podeEditar,
+  destacarId,
 }: ListaDeLancamentosProps) {
   const buscaPropriaHabilitada = itensPreCarregados === undefined;
   const {
@@ -370,7 +378,16 @@ export function ListaDeLancamentos({
                 const editavel = podeEditar ? podeEditar(t) : true;
                 const edicaoInline = editavel ? edicaoInlineDaLista : undefined;
                 return (
-                  <li key={t.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                  <li
+                    key={t.id}
+                    data-id={t.id}
+                    data-destacado={destacarId === t.id ? 'true' : undefined}
+                    className={cn(
+                      'flex items-center gap-3 py-3 first:pt-0 last:pb-0',
+                      'rounded-glass-sm transition-[box-shadow] duration-[var(--duration-base)] motion-reduce:transition-none',
+                      destacarId === t.id && 'ring-2 ring-accent ring-offset-2 ring-offset-surface',
+                    )}
+                  >
                     <span
                       aria-hidden
                       className="flex size-10 shrink-0 items-center justify-center rounded-glass-sm"

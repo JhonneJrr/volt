@@ -6,6 +6,7 @@ import { formatBRL, periodoDoMes } from '../../../lib/format';
 import { useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { projecaoFimDoMes, resultado, serieMensal } from '../../../lib/agregacao';
+import { itensDaFita } from '../../../lib/fitaCaixa';
 import { paths } from '../../../routes/paths';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useInsightProativo } from '../../consultor/useInsightProativo';
@@ -160,10 +161,11 @@ export function PainelPage() {
   );
   const projecaoResolvida = heroResolvido && !titulosCarregando && !titulosComErro;
 
-  const fitaItens = useMemo(
-    () => [...(janela.data ?? [])].sort((a, b) => b.criado_em.localeCompare(a.criado_em)).slice(0, 8),
-    [janela.data],
-  );
+  // Fase FitaCaixa (02/09): a fita mostra o MÊS ATIVO (a mesma
+  // `transacoesDoMes` do hero -- nenhuma query nova), até 40 itens, do
+  // registrado mais recente ao mais antigo. Antes eram os 8 últimos da janela
+  // de 6 meses.
+  const fitaItens = useMemo(() => itensDaFita(transacoesDoMes.data ?? []), [transacoesDoMes.data]);
 
   const { insight } = useInsightProativo();
 
@@ -417,11 +419,11 @@ export function PainelPage() {
       {/* Fita de caixa: últimos lançamentos */}
       <div className="flex flex-col gap-3">
         <RotuloDeMicroprocesso codigo="13.1" texto="lançamentos" />
-        {janela.isError ? (
+        {transacoesDoMes.isError ? (
           <p className="rounded-glass border-y-2 border-dashed border-border-glass bg-surface px-4 py-3 text-center text-sm text-text-muted">
             Não consegui carregar os lançamentos agora.
           </p>
-        ) : janela.isPending ? (
+        ) : transacoesDoMes.isPending ? (
           <p className="rounded-glass border-y-2 border-dashed border-border-glass bg-surface px-4 py-3 text-center text-sm text-text-muted">
             Carregando…
           </p>

@@ -57,16 +57,17 @@ também? Empresas têm metas a bater, e assim eles podem acompanhar."
    **some** quando `metaCent === 0` no mês. Os 4 blocos do cartão continuam
    sendo só de gasto.
 
-## Teste de browser (um só)
+## Teste de browser: um de FUMAÇA só
 
-`tests/visual-empresa/metas-de-receita.spec.ts`, rede mockada como
-`orcado-realizado` já existente: um orçamento de despesa estourado e uma
-meta de receita batida no mesmo mês → o cartão "Tetos de gasto" mostra
-"estourou" (âncora), o cartão "Metas de receita" mostra "meta batida" e **não**
-mostra "estourou"; o Painel (`/__preview/empresa`) mostra a linha "Meta de
-receita" com o percentual. Testes existentes do orçamento só se ajustam se
-quebrarem (a assinatura de `agregarOrcadoPorCentro` muda — o `spec` unit
-dela vai precisar do terceiro parâmetro).
+Decisão do dono (02/09): "testes bem menores; o resto eu testo no browser".
+`tests/visual-empresa/metas-de-receita.spec.ts`, rede mockada como o spec
+existente do orçado × realizado, UMA prova: com uma meta de receita batida
+no mês, o cartão "Metas de receita" aparece e mostra "meta batida". Nada de
+Painel, nada do cartão de gasto, nada de formulário. O dono valida à mão:
+criar meta pela tela, "faltam R$ X" abaixo, linha no Painel. Testes
+existentes do orçamento só se ajustam se quebrarem (a assinatura de
+`agregarOrcadoPorCentro` muda — o `spec` unit dela precisa do terceiro
+parâmetro).
 
 ## Fecho
 

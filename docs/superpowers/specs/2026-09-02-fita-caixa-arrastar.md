@@ -60,12 +60,14 @@ num lançamento me joga para a aba Lançamentos certinha naquele lançamento."
 
 - **Um** unit: `itensDaFita` — ordem, teto de 40 e rótulo "12 AGO" a partir
   de `data`, num teste só.
-- **Um** teste de browser (`tests/visual-empresa/fita-caixa.spec.ts`, rede
-  mockada como `painel-hub.spec.ts`), numa prova só: a fita mostra o rótulo
-  de data e a descrição (âncora), arrastar 80px não navega, clicar sem
-  arrastar navega para `/empresa/lancamentos?item=<id>` e a linha certa ganha
-  o destaque. Nada além disso. Testes existentes que leem a fita só se
-  ajustam se quebrarem.
+- **Um teste de FUMAÇA só** (decisão do dono, 02/09: "testes bem menores;
+  o resto eu testo no browser"): `tests/visual-empresa/fita-caixa.spec.ts`,
+  rede mockada como `painel-hub.spec.ts`, UMA prova: a fita mostra "12 AGO" e
+  a descrição do item (âncora), e clicar nele leva a
+  `/empresa/lancamentos?item=<id>` com a linha `data-id` visível. **Sem
+  simular arrasto nem ponteiro.** O dono valida à mão: pausa no hover,
+  arrastar rola e retoma, arrastar não abre nada. Testes existentes que leem
+  a fita só se ajustam se quebrarem.
 
 ## Fecho
 

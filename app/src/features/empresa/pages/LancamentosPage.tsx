@@ -229,6 +229,38 @@ export function LancamentosPage() {
     );
   }, [searchParams, setSearchParams, loading]);
 
+  // `?item=<id>` — fase FitaCaixa (02/09): quem clica num lançamento na fita
+  // do Painel chega aqui e precisa VER aquela linha. Mesmo mecanismo do
+  // `?novo=1` acima: espera a lista montar (`loading` nas deps), rola a linha
+  // (`data-id`, em `ListaDeLancamentos`) até o centro, acende o destaque por
+  // ~2 s e limpa o parâmetro. Item que não está na lista (apagado, ou fora
+  // do recorte de quinzena/categoria): só limpa o parâmetro — nunca erro. A
+  // fita é do MÊS ATIVO, então o mês já é o certo; se um dia ela cruzar
+  // meses, `useMesAtivo` precisa de um `irPara(ano, mes)` (dívida no ROADMAP).
+  const [itemDestacado, setItemDestacado] = useState<string | null>(null);
+  useEffect(() => {
+    const item = searchParams.get('item');
+    if (!item || loading) return;
+    const linha = document.querySelector<HTMLElement>(`[data-lancamentos-lista] [data-id="${CSS.escape(item)}"]`);
+    if (linha) {
+      linha.scrollIntoView({ block: 'center', behavior: 'auto' });
+      setItemDestacado(item);
+    }
+    setSearchParams(
+      (atual) => {
+        const proximo = new URLSearchParams(atual);
+        proximo.delete('item');
+        return proximo;
+      },
+      { replace: true },
+    );
+  }, [searchParams, setSearchParams, loading]);
+  useEffect(() => {
+    if (itemDestacado === null) return;
+    const timer = setTimeout(() => setItemDestacado(null), 2000);
+    return () => clearTimeout(timer);
+  }, [itemDestacado]);
+
   const { dataInicio, dataFim, rotulo } = useMesAtivo().periodo;
 
   const doMes = useMemo(
@@ -351,6 +383,7 @@ export function LancamentosPage() {
               anexos={{ aoAbrirDetalhes: abrirDetalhes }}
               setores={setores}
               podeEditar={podeEditar}
+              destacarId={itemDestacado}
             />
           </div>
         </>
