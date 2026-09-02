@@ -1,15 +1,40 @@
 # RETOMAR AQUI
 
-**🎯 EM ANDAMENTO (02/09, tarde) — "Ajustes pós-teste em produção", 4 itens
-aprovados pelo dono, NENHUM implementado ainda.** Nota completa, com decisões,
-causas raiz e file:line: `docs/superpowers/specs/2026-09-02-ajustes-pos-teste-producao.md`.
-Caminho *bounded*: sem plano SDD, implementar direto item a item (A senha 6 →
-B permissão/PGRST116 → C selo da DRE → D acumulado do ano), TDD **enxuto** por
-ordem do dono ("corta os testes exagerados"): unit nas funções puras, 1 teste
-de browser por item visual. Os dois lançamentos sujos (R$ 2,3 bi de 30/08 e
-R$ 230 mi de set/2000) já foram apagados do banco em 02/09. Dados de teste do
-dia (orçamento R$ 500; funcionário "Teste Toast QA") ficam até o dono decidir.
-Não usar o MCP do Chrome nesta fase (pedido do dono: gasta token).
+**✅ FECHADA e PUBLICADA (02/09, noite) — "Ajustes pós-teste em produção", os
+4 itens da spec `docs/superpowers/specs/2026-09-02-ajustes-pos-teste-producao.md`
+implementados, um commit por item, push em `origin/master`:**
+- **A** `de2d3c2` — senha mínima 12→6 no cliente (`senhaPolitica.ts`) E no
+  Supabase Auth (`PATCH password_min_length=6`, relido com GET; caracteres
+  obrigatórios mantidos).
+- **B** `d0d08a6` — `mensagemDoBanco` traduz `PGRST116`; `podeEditarTransacao`
+  (`lib/permissoes.ts`) é o espelho de exibição da policy `transacoes_update`;
+  `ListaDeLancamentos` ganhou `podeEditar` (linha não editável = só leitura:
+  sem "Conferir", sem inline, sem clipe); Pendências e Lançamentos passam o
+  predicado, **fail-closed** enquanto o vínculo não resolve. Isso derrubou 20
+  testes que não mockavam `espaco_membros` — todos consertados com o helper
+  novo `tests/helpers/vinculoDoDono.ts` (11 arquivos). ⚠️ O dono ainda precisa
+  dar `editar_alheio` ao cargo pela tela de Cargo para o funcionário conferir.
+- **C** `52862af` — `compararPeriodos` em `lib/agregacao.ts`; selo do medidor
+  Resultado e da linha Resultado do Demonstrativo mostram "SAIU/ENTROU NO
+  VERMELHO" quando o sinal inverte. **Decisão nova do dono (02/09):** o rótulo
+  "Resultado do período" virou **"Resultado do mês"** — ele leu "período" como a
+  janela 3/6/12, que governa só a série. Os 4 medidores continuam sendo o mês
+  ativo; "medidores seguem a janela" foi oferecido e recusado por agora.
+- **D** `a91bd37` — bloco "Acumulado em {ano} (jan–{mês})" no hero do Painel,
+  quinta query (`1º/jan → fim do mês ativo`), gate isPending/isError → "—",
+  `data-testid="painel-acumulado-ano"`.
+
+**Portão (projeto por projeto, 02/09):** `lint`/`build` limpos; `unit` **841
+passed** (832 + 9 novos); `visual-empresa` **492 passed / 1 failed** →
+`arrastar-hierarquia.spec.ts` (teclado no dnd, arquivo não tocado) passou
+**20/20 isolado** = 493 (488 + 5 novos); `visual` **218 passed / 2 skipped /
+1 failed** → `mare.spec.ts` (o flake documentado no CLAUDE.md) passou **14/14
+isolado**. Achado de harness repetido: a rodada de `unit` que estourou o timeout
+do harness continuou VIVA (4 workers + 2 dev servers) e teve de ser morta à mão
+antes de re-rodar — lição 3 abaixo segue valendo.
+
+Dados de teste do dia (orçamento R$ 500; funcionário "Teste Toast QA") ficam
+até o dono decidir. Não usar o MCP do Chrome (pedido do dono: gasta token).
 
 ---
 
