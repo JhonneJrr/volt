@@ -336,8 +336,11 @@ test('a lista de membros vem da RPC — `perfis` não é consultada sobre OUTRA 
   // de todo colega — é por isso que a RPC existe. Desde a Task 8, `perfis` PODE
   // ser consultada — mas só pelo gate da porta/senha provisória
   // (`usePerfilAcesso`), sempre sobre a PRÓPRIA linha (`id=eq.<uid>`) e só as
-  // duas colunas neutras do gate (`tipo_conta`, `senha_provisoria`). O que este
-  // teste continua provando: NUNCA sobre o colega, NUNCA uma coluna sensível.
+  // colunas neutras do gate (`tipo_conta`, `senha_provisoria` e, desde a fase
+  // Perfil de 02/09, `nome` — o avatar da topbar lê as iniciais daqui em vez
+  // de ligar a RPC de membros em toda tela). `nome` da PRÓPRIA linha não é
+  // dado sensível: é o que a pessoa mesma edita no Perfil. O que este teste
+  // continua provando: NUNCA sobre o colega, NUNCA CPF/nascimento/e-mail.
   const chamadasPerfis = rede.rest.filter((url) => url.includes('/rest/v1/perfis'));
   // NÃO-VACUIDADE, primeiro: o laço abaixo é vazio se `chamadasPerfis` for
   // vazio, e um teste vazio passa. Isso não é hipotético — o mock de `perfis`
@@ -353,7 +356,7 @@ test('a lista de membros vem da RPC — `perfis` não é consultada sobre OUTRA 
   ).toBeGreaterThan(0);
   for (const url of chamadasPerfis) {
     expect(url, `perfis consultada fora do próprio id: ${url}`).toContain(`id=eq.${UID}`);
-    expect(url, `perfis consultada com coluna sensível: ${url}`).not.toMatch(/cpf|nascimento|nome|email/i);
+    expect(url, `perfis consultada com coluna sensível: ${url}`).not.toMatch(/cpf|nascimento|email/i);
   }
   expect(chamadasPerfis.some((url) => url.includes(COLEGA)), 'perfis consultada com o id do colega').toBe(false);
 });

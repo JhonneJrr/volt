@@ -2313,6 +2313,20 @@ Spec: `docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`.
 
 62. ✅ **RESOLVIDA** em 01/09 — ver "Resolvidas" acima (dívida 62).
 
+### Da fase Perfil (02/09)
+
+Spec: `docs/superpowers/specs/2026-09-02-perfil-design.md` · plano:
+`docs/superpowers/plans/2026-09-02-perfil.md`. A página `/empresa/perfil`
+substituiu o `PerfilDialog`; zero backend nesta fase.
+
+| # | Dívida | Por quê ficou |
+|---|---|---|
+| 63 | **Troca de e-mail** no Perfil | Supabase Auth exige confirmação nos DOIS endereços e a conta de funcionário nasce com e-mail dado pelo dono; a página mostra o e-mail e diz "fale com quem gere pessoas" (decisão do dono, 02/09) |
+| 64 | **Foto de perfil** — bucket `avatares` (público para LEITURA, escrita só em `<usuario_id>/`) + `perfis.avatar_url` (já existe, grant de update já cobre) + redimensionar no navegador para 256px antes de subir | Dono preferiu iniciais ("mais profissional"); único item da fase que exigiria SQL em produção (bucket + 3 policies, mesmo molde do bucket `notas`) |
+| 65 | **Tema e moeda** no Perfil (colunas `perfis.tema`/`moeda` já existem) | Fora do escopo pedido |
+| 66 | **Polimento do gráfico da DRE (`SerieDeResultado.tsx`)** | Decisão do dono (02/09): "está funcional, não é tão importante". Se entrar um dia: pedir a REFERÊNCIA visual dele antes de desenhar (4 reprovações de conceito na Fase B) |
+| 67 | **`<Avatar>` nas listas de Pessoas/Hierarquia** (`CartaoDePessoa.tsx`, `ListaHierarquia.tsx`) | Os dois têm anel de cor por setor e `bg-text-muted` próprios; só a função `iniciais()` foi unificada (`lib/nomes.ts`). Trocar o círculo pelo componente é tarefa de consistência, não de comportamento |
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão

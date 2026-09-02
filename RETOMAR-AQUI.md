@@ -1,5 +1,38 @@
 # RETOMAR AQUI
 
+**✅ FECHADA (02/09, noite) — fase "Perfil": a página `/empresa/perfil`
+substituiu o `PerfilDialog`.** Spec
+`docs/superpowers/specs/2026-09-02-perfil-design.md`, plano
+`docs/superpowers/plans/2026-09-02-perfil.md`. Zero backend. Commits (branch
+`worktree-empresa-polimento`): T1 `11ce579` (`lib/nomes.ts` + `<Avatar>`,
+Grade/Lista param de duplicar `iniciais`), T2 `91e8da2`
+(`FormularioNovaSenha` extraído de `TrocarSenhaPage`), T3 `d11f092` (a página,
+`descreverCargo` puro, rota/lazy/topbar, `criado_em` no select de vínculos,
+`cnpj`/`razao_social` no select de espaços), T4+T5 `177ee79` (menu do avatar
+navega e mostra iniciais; `PerfilDialog` apagado; `perfil.spec.ts`).
+Conserto do portão `2ceb335`: as iniciais da topbar vinham de `useMembros`
+sempre ligado — a RPC `membros_do_espaco` em toda tela quebrou
+`nav-por-permissao.spec.ts` (usa essa RPC como prova de que a Hierarquia não
+montou) e `onboarding-c1b` (`.find` sobre mock não-array). Agora o nome vem
+de `perfis.nome` pela MESMA leitura do gate de acesso (`obterPerfilAcesso`),
+zero query nova; `espacos.spec.ts` (auditoria de privacidade de `perfis`)
+passou a aceitar `nome` da PRÓPRIA linha — `id=eq.<uid>`, CPF/nascimento/
+e-mail continuam proibidos.
+Decisões do dono no caminho: sem foto (iniciais), e-mail adiado, gráfico da
+DRE vira dívida 66. Dívidas 63–67 na PARTE 6 do ROADMAP.
+**Portão (projeto por projeto, 02/09):** lint/build limpos (pre-commit em
+todo commit); `unit` **845 passed** (841 + 4); `visual-empresa` **492
+passed / 0 failed** (493 − 3 testes do diálogo antigo + 1 `perfil.spec` + 1
+migrado no `menu-avatar-foco`); `visual` **218 passed / 2 skipped / 1
+failed** → a falha era a auditoria de `perfis` acima, consertada e re-rodada
+isolada **19/19**. Publicada em `origin/master` (ver o hash do push no log).
+Fila que o dono já pediu (brainstorm ainda por fazer): **FitaCaixa** do
+Painel (arrastar nos dois sentidos, mostrar o dia, clique leva ao lançamento)
+e **metas de receita** no Orçamento (spec já rascunhada em
+`docs/superpowers/specs/2026-09-02-metas-de-receita.md`).
+
+---
+
 **✅ FECHADA e PUBLICADA (02/09, noite) — "Ajustes pós-teste em produção", os
 4 itens da spec `docs/superpowers/specs/2026-09-02-ajustes-pos-teste-producao.md`
 implementados, um commit por item, push em `origin/master`:**
