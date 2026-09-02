@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, UserRound } from 'lucide-react';
-import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useMembros, useMeuVinculo, useSair } from '../../../lib/hooks';
+import { useMeuVinculo, usePerfilAcesso, useSair } from '../../../lib/hooks';
 import { cn } from '../../../components/ui';
 import { paths } from '../../../routes/paths';
 import { Avatar } from './Avatar';
@@ -12,8 +11,11 @@ import { Avatar } from './Avatar';
  * (Task 9, Onda C) também a porta de "Perfil". Desde a fase Perfil (02/09)
  * "Perfil" NAVEGA para `/empresa/perfil` (página própria) em vez de abrir o
  * `PerfilDialog`, que foi apagado; e o botão do avatar mostra as INICIAIS do
- * nome (`<Avatar>`) em vez do gradiente vazio — por isso `useMembros` roda
- * sempre que há espaço, não só com o menu aberto.
+ * nome (`<Avatar>`) em vez do gradiente vazio. O nome vem de
+ * `usePerfilAcesso()` (`perfis.nome`, a MESMA leitura que o gate já faz em
+ * toda rota protegida) — não de `useMembros`: ligar a RPC
+ * `membros_do_espaco` em toda tela quebrava `nav-por-permissao.spec.ts`, que
+ * usa essa RPC como prova de que a Hierarquia nunca montou (medido em 02/09).
  *
  * Achado real (não hipotético): até a task que criou este arquivo, o Volt
  * Empresa não tinha NENHUM jeito de encerrar a sessão a partir da própria
@@ -34,10 +36,9 @@ import { Avatar } from './Avatar';
  * a MESMA disciplina defensiva do hook (nunca um bloco pela metade enquanto
  * setor/cargo ainda não resolveram).
  *
- * O nome vem de `useMembros` (a RPC `membros_do_espaco`) filtrando a PRÓPRIA
- * linha (`usuario_id === usuarioId`) — é a MESMA fonte que `PessoasPage` já
- * lê para "nome visível", e é ela que `PerfilPage` invalida depois de
- * salvar (ver o cabeçalho de lá).
+ * O nome vem de `perfis.nome` via `usePerfilAcesso` (ver acima); `PerfilPage`
+ * refetcha `CHAVE_PERFIL_ACESSO` depois de salvar o nome, então o avatar e
+ * este bloco acompanham a troca sem recarregar a página.
  *
  * ── "Perfil" antes de "Sair", e o foco de ativação segue o primeiro item ───
  * O brief pede "Perfil" ANTES de "Sair" na lista visível. O
@@ -80,13 +81,8 @@ export function MenuAvatar() {
    */
   const [focoPendente, setFocoPendente] = useState(false);
   const sair = useSair();
-  const { espacoId, usuarioId } = useEspacoAtivo();
   const { vinculo } = useMeuVinculo();
-  // Sem gate por `aberto` desde a fase Perfil: as iniciais no botão do avatar
-  // precisam do nome ANTES de o menu abrir. É a MESMA query (mesma chave) que
-  // `PessoasPage`/`PerfilPage` já disparam — o React Query dedup.
-  const membros = useMembros(espacoId);
-  const meuNome = membros.data?.find((m) => m.usuario_id === usuarioId)?.nome ?? null;
+  const meuNome = usePerfilAcesso().data?.nome ?? null;
   const containerRef = useRef<HTMLDivElement>(null);
   const primeiroItemRef = useRef<HTMLButtonElement>(null);
   const fechamentoAdiado = useRef<ReturnType<typeof setTimeout> | null>(null);

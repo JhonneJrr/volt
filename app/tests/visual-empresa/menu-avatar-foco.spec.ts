@@ -40,7 +40,9 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
-  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  // `nome` (fase Perfil): as iniciais do avatar vêm de `perfis.nome`, pelo
+  // gate de acesso — não da RPC de membros.
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho', nome: 'Maria Teste' });
   await interceptarRest(page, 'espacos', [{ id: 'empresa-menu-avatar', nome: 'Empresa Menu Avatar', pessoal: false }]);
   await injetarSessaoFake(page, 'usuario-teste');
 });

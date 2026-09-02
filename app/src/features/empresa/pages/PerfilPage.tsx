@@ -3,7 +3,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, KeyRound } from 'lucide-react';
 import { Button, GlassCard, Input } from '../../../components/ui';
 import { useEspacoAtivo, useEspacos } from '../../../lib/espacoAtivoContexto';
-import { CHAVE_MEMBROS, useMembros, useMeuVinculo, useSessao, useTrocarSenha } from '../../../lib/hooks';
+import {
+  CHAVE_MEMBROS,
+  CHAVE_PERFIL_ACESSO,
+  useMembros,
+  useMeuVinculo,
+  useSessao,
+  useTrocarSenha,
+} from '../../../lib/hooks';
 import { avisar } from '../../../lib/avisos';
 import { descreverCargo } from '../../../lib/descricaoDoCargo';
 import { formatarCNPJ } from '../../../lib/documento';
@@ -49,7 +56,9 @@ export function PerfilPage() {
   const { vinculo, isPending: vinculoPending, isError: vinculoError } = useMeuVinculo();
   const espacos = useEspacos();
   const membros = useMembros(espacoId);
-  const meuMembro = membros.data?.find((m) => m.usuario_id === usuarioId) ?? null;
+  // `Array.isArray`: um mock genérico pode devolver objeto no lugar da lista
+  // da RPC — `.find` num objeto derruba a página inteira (medido em 02/09).
+  const meuMembro = (Array.isArray(membros.data) ? membros.data : []).find((m) => m.usuario_id === usuarioId) ?? null;
   const nomeAtual = meuMembro?.nome ?? '';
   const empresa = espacos.data?.find((e) => e.id === espacoId) ?? null;
 
@@ -70,7 +79,12 @@ export function PerfilPage() {
     onSuccess: async () => {
       // Prefixo, não a chave inteira: invalida todos os espaços em cache de
       // uma vez (mesmo padrão de `useDefinirCargoDoMembro`).
-      await queryClient.invalidateQueries({ queryKey: CHAVE_MEMBROS });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: CHAVE_MEMBROS }),
+        // O avatar da topbar lê `perfis.nome` pelo gate de acesso — refetch
+        // para as iniciais acompanharem o nome novo sem recarregar.
+        queryClient.refetchQueries({ queryKey: CHAVE_PERFIL_ACESSO }),
+      ]);
       avisar.sucesso('Nome salvo');
     },
     onError: (e) => setErroNome(mensagemDoBanco(e)),

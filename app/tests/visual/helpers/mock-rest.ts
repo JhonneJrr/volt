@@ -38,16 +38,18 @@ export async function interceptarPerfilAcesso(
   opcoes: {
     tipoConta?: 'pessoal' | 'trabalho';
     senhaProvisoria?: boolean;
+    /** `perfis.nome` (fase Perfil): as iniciais do avatar da topbar vêm daqui. */
+    nome?: string | null;
     aoChamar?: (url: string) => void;
   } = {},
 ): Promise<void> {
-  const { tipoConta = 'pessoal', senhaProvisoria = false, aoChamar } = opcoes;
+  const { tipoConta = 'pessoal', senhaProvisoria = false, nome = null, aoChamar } = opcoes;
   await page.route('**/rest/v1/perfis*', (route) => {
     aoChamar?.(route.request().url());
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ tipo_conta: tipoConta, senha_provisoria: senhaProvisoria }),
+      body: JSON.stringify({ tipo_conta: tipoConta, senha_provisoria: senhaProvisoria, nome }),
     });
   });
 }

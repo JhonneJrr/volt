@@ -28,7 +28,7 @@ async function prepararRede(page: Page) {
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
-  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho', nome: 'Maria Teste' });
   await interceptarRest(page, 'espacos', [EMPRESA]);
   await injetarSessaoFake(page, 'usuario-teste');
 }
@@ -116,7 +116,7 @@ test('perfil: funcionaria ve empresa/setor/cargo/desde e SO os verbos que tem; t
     return rota.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ tipo_conta: 'trabalho', senha_provisoria: false }),
+      body: JSON.stringify({ tipo_conta: 'trabalho', senha_provisoria: false, nome: 'Maria Teste' }),
     });
   });
 

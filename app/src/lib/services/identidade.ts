@@ -129,11 +129,20 @@ export interface PerfilAcesso {
    * que o gate consulta os dois. Nunca decida por este campo isolado.
    */
   senhaProvisoria: boolean;
+  /**
+   * `perfis.nome` (fase Perfil, 02/09/2026) — carona na MESMA leitura que o
+   * gate já faz em toda rota protegida, para o avatar da topbar mostrar as
+   * iniciais SEM query nova (a RPC `membros_do_espaco` continua sendo só da
+   * Hierarquia e da página de Perfil — `nav-por-permissao.spec.ts` usa essa
+   * exclusividade como prova de que a Hierarquia não montou). `null` quando
+   * não veio.
+   */
+  nome: string | null;
 }
 
 /**
- * Lê `tipo_conta` e `senha_provisoria` do PRÓPRIO perfil (RLS `perfis_select`:
- * `id = auth.uid()`, ver 0020).
+ * Lê `tipo_conta`, `senha_provisoria` e `nome` do PRÓPRIO perfil (RLS
+ * `perfis_select`: `id = auth.uid()`, ver 0020).
  *
  * DEFENSIVO de propósito, e SEM default fixo de `tipoConta`: um corpo que não
  * bate com o esperado — ou a AUSÊNCIA de linha — vira `tipoConta: null`, o
@@ -150,12 +159,12 @@ export interface PerfilAcesso {
 export async function obterPerfilAcesso(usuarioId: UUID): Promise<PerfilAcesso> {
   const { data, error } = await supabase
     .from('perfis')
-    .select('tipo_conta, senha_provisoria')
+    .select('tipo_conta, senha_provisoria, nome')
     .eq('id', usuarioId)
     .maybeSingle();
   if (error) throw error;
 
-  const bruto = data as { tipo_conta?: unknown; senha_provisoria?: unknown } | null;
+  const bruto = data as { tipo_conta?: unknown; senha_provisoria?: unknown; nome?: unknown } | null;
   let tipoConta: PerfilAcesso['tipoConta'];
   if (bruto?.tipo_conta === 'trabalho') tipoConta = 'trabalho';
   else if (bruto?.tipo_conta === 'pessoal') tipoConta = 'pessoal';
@@ -179,6 +188,7 @@ export async function obterPerfilAcesso(usuarioId: UUID): Promise<PerfilAcesso> 
   return {
     tipoConta,
     senhaProvisoria: bruto?.senha_provisoria === true,
+    nome: typeof bruto?.nome === 'string' && bruto.nome.trim() !== '' ? bruto.nome : null,
   };
 }
 
