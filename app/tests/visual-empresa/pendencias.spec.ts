@@ -10,6 +10,7 @@
  * qualquer query string não provaria que cada sub-aba pede o filtro certo.
  */
 import { expect, test } from 'playwright/test';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
 
@@ -133,6 +134,10 @@ async function mockarDependencias(page: import('playwright/test').Page) {
   await page.route('**/rest/v1/setores*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  // Ajustes pós-teste (02/09): "Conferir" só é OFERECIDO a quem pode alterar
+  // a linha (`podeEditarTransacao`) -- o preview olha como dono. O caso do
+  // funcionário está em `conferir-por-permissao.spec.ts`.
+  await mockarVinculoDoDono(page);
 }
 
 test('as 3 sub-abas renderizam e os totalizadores do cabeçalho somam certo (Task 3)', async ({ page }) => {

@@ -78,6 +78,7 @@ import { expect, test } from 'playwright/test';
 import { corDeFundoDe, corDoTextoPintadoDe, razaoDeContraste } from '../visual/helpers/contraste';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 const PISO = 4.5;
@@ -213,6 +214,10 @@ async function mockarDependenciasComuns(page: import('playwright/test').Page) {
   await page.route('**/rest/v1/aportes*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  // Ajustes pós-teste (02/09): o crachá de tipo medido abaixo só existe
+  // dentro de `edicaoInline`, que a lista só OFERECE a quem pode alterar a
+  // linha -- o preview olha como dono (`usuario-mock`).
+  await mockarVinculoDoDono(page);
 }
 
 // Uma entrada EFETIVADA dentro do mês ativo (alimenta "Entradas do mês", o

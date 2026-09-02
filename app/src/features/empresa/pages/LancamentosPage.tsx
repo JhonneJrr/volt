@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { GlassCard } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useSetores } from '../../../lib/hooks';
+import { useMeuVinculo, useSetores } from '../../../lib/hooks';
+import { podeEditarTransacao } from '../../../lib/permissoes';
 import { queryKeys } from '../../../lib/query-keys';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useGastosData } from '../../gastos/useGastosData';
@@ -128,8 +129,14 @@ export function LancamentosPage() {
   // Task 8: mesmo hook que `GastoPorSetor.tsx` já usa — `data` some enquanto
   // pendente/erro, e `ListaDeLancamentos` já trata `setores` ausente como "não
   // desenhe chip nenhum" (a MESMA regra que já vale pro `undefined` inicial).
-  const { espacoId } = useEspacoAtivo();
+  const { espacoId, usuarioId } = useEspacoAtivo();
   const { data: setores } = useSetores(espacoId);
+
+  // Ajustes pós-teste (02/09): mesma regra de `PendenciasPage` — a linha só
+  // oferece edição inline/clipe de anexo a quem a policy `transacoes_update`
+  // deixaria alterar (fail-closed enquanto o vínculo não resolveu).
+  const { vinculo, isPending: vinculoPending } = useMeuVinculo();
+  const podeEditar = (t: Transacao) => !vinculoPending && podeEditarTransacao(t, vinculo, usuarioId);
 
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>('mes');
@@ -343,6 +350,7 @@ export function LancamentosPage() {
               edicaoInline={{ aoEditar: editarCampo }}
               anexos={{ aoAbrirDetalhes: abrirDetalhes }}
               setores={setores}
+              podeEditar={podeEditar}
             />
           </div>
         </>

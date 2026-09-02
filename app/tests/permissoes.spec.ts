@@ -26,7 +26,14 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { expect, test } from 'playwright/test';
-import { ESCOPOS, PERMISSOES, podeOutorgar, ROTULO_ESCOPO, ROTULO_PERMISSAO } from '../src/lib/permissoes';
+import {
+  ESCOPOS,
+  PERMISSOES,
+  podeEditarTransacao,
+  podeOutorgar,
+  ROTULO_ESCOPO,
+  ROTULO_PERMISSAO,
+} from '../src/lib/permissoes';
 
 /** Sobe a partir do cwd até achar a raiz do repositório (npm test roda de `app/`). */
 function raizDoRepoParaEnum(): string {
@@ -327,6 +334,39 @@ test('podeOutorgar: gerente TROCA setor implicito (nulo) e cargo dentro do propr
   // que ele mesmo) dentro do próprio setor -- é o caso comum da tela.
   expect(podeOutorgar(CARGO_GERENTE, CARGO_GERENTE, SETOR_COMERCIAL, SETOR_COMERCIAL, false)).toBe(true);
   expect(podeOutorgar(CARGO_GERENTE, null, SETOR_COMERCIAL, null, false)).toBe(true);
+});
+
+// ─── `podeEditarTransacao` — o espelho CLIENTE da policy de UPDATE da 0032 ──
+//
+// Ajustes pós-teste (02/09): a policy `transacoes_update` libera dono,
+// `editar_alheio`, ou autor com `editar_proprio`. Quem não passa recebe 0
+// linhas (PGRST116). Este espelho decide só o que a lista OFERECE.
+
+const EU = 'usuario-eu';
+const COLEGA = 'usuario-colega';
+
+test('podeEditarTransacao: dono edita qualquer lançamento, mesmo sem cargo', () => {
+  expect(podeEditarTransacao({ criado_por: COLEGA }, { papel: 'dono', permissoes: null }, EU)).toBe(true);
+});
+
+test('podeEditarTransacao: editar_alheio libera o lançamento do colega', () => {
+  expect(
+    podeEditarTransacao({ criado_por: COLEGA }, { papel: 'lancador', permissoes: ['lancar', 'editar_alheio'] }, EU),
+  ).toBe(true);
+});
+
+test('podeEditarTransacao: editar_proprio so libera o que EU lancei -- o do colega fica fechado', () => {
+  const vinculo = { papel: 'lancador' as const, permissoes: ['lancar', 'editar_proprio'] as const };
+  expect(podeEditarTransacao({ criado_por: EU }, { ...vinculo, permissoes: [...vinculo.permissoes] }, EU)).toBe(true);
+  expect(podeEditarTransacao({ criado_por: COLEGA }, { ...vinculo, permissoes: [...vinculo.permissoes] }, EU)).toBe(
+    false,
+  );
+});
+
+test('podeEditarTransacao: sem vinculo resolvido (null) nunca oferece -- fail-closed', () => {
+  expect(podeEditarTransacao({ criado_por: EU }, null, EU)).toBe(false);
+  // Autor sem `editar_proprio` também não: o verbo é o que libera, não a autoria.
+  expect(podeEditarTransacao({ criado_por: EU }, { papel: 'lancador', permissoes: ['lancar'] }, EU)).toBe(false);
 });
 
 test('o varredor esta lendo codigo de verdade (ancora)', () => {

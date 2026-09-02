@@ -268,6 +268,16 @@ test('a mensagem do banco é EXIBIDA como veio quando é mensagem de usuário', 
   );
 });
 
+test('PGRST116 (UPDATE que a RLS deixou em 0 linhas) vira frase de permissão em PT, não o inglês cru', () => {
+  // Ajustes pós-teste (02/09): funcionário sem `editar_alheio` clicava em
+  // "Conferir" no lançamento do colega e via "Cannot coerce the result to a
+  // single JSON object" — o `.single()` de `atualizarTransacao` sobre zero
+  // linhas. A causa é permissão; a mensagem tem de dizer isso.
+  expect(
+    mensagemDoBanco({ code: 'PGRST116', message: 'Cannot coerce the result to a single JSON object' }),
+  ).toBe('Você não tem permissão para alterar este lançamento.');
+});
+
 test('só o erro de programador e a falha de rede são substituídos', () => {
   expect(mensagemDoBanco({ message: 'não autenticado' })).toContain('sessão expirou');
   expect(mensagemDoBanco(new TypeError('Failed to fetch'))).toContain('Sem conexão');

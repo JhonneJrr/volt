@@ -31,6 +31,7 @@
  * rodar essa rede isolada é o portão desta task.
  */
 import { expect, test } from 'playwright/test';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 // Congela o relógio no mês dos mocks: `LancamentosPage` recorta pelo MÊS
 // CORRENTE (`periodoDoMesCorrente`) — sem isto o teste apodrece sozinho
@@ -146,6 +147,9 @@ async function mockarDependenciasDeLancamentos(page: import('playwright/test').P
   await page.route('**/rest/v1/setores*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  // Ajustes pós-teste (02/09): a edição inline só é OFERECIDA a quem pode
+  // alterar a linha -- o preview olha como dono.
+  await mockarVinculoDoDono(page);
 }
 
 test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em Lançamentos, A receber e no Painel (Task 17)', async ({

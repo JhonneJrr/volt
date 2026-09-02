@@ -29,6 +29,7 @@ import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const HOJE = new Date('2026-08-25T12:00:00');
 
@@ -143,6 +144,9 @@ async function montarPagina(
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: 'empresa-aging', nome: 'Empresa Aging', pessoal: false }]);
   await injetarSessaoFake(page, 'usuario-teste');
+  // Ajustes pós-teste (02/09): a edição inline só é OFERECIDA a quem pode
+  // alterar a linha -- quem olha aqui é o dono.
+  await mockarVinculoDoDono(page, 'usuario-teste');
   await page.clock.setFixedTime(HOJE);
   await interceptarRest(page, 'categorias', [CATEGORIA_DESPESA, CATEGORIA_RECEITA]);
   await interceptarRest(page, 'contas', [CONTA]);

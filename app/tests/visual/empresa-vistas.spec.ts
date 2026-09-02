@@ -1,5 +1,6 @@
 import { expect, test } from 'playwright/test';
 import { medirAlvosTocaveis } from './helpers/piso';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const PORTA = process.env.VOLT_PORTA_EMPRESA ?? '5184';
 const BASE = `http://localhost:${PORTA}`;
@@ -17,6 +18,9 @@ async function mockarSetoresVazio(page: import('playwright/test').Page) {
   await page.route('**/rest/v1/setores*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  // Ajustes pós-teste (02/09): "Conferir" só é OFERECIDO a quem pode alterar
+  // a linha -- o preview olha como dono.
+  await mockarVinculoDoDono(page);
 }
 
 test('Pendências (sub-aba Pagar) lista so saida pendente, e o total confere', async ({ page }) => {

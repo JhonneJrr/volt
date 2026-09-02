@@ -5,7 +5,9 @@ import { GlassCard, cn } from '../../../components/ui';
 import { agruparPorFaixa } from '../../../lib/aging';
 import { formatBRL, hojeBrasilISO } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useAtualizarTransacao, useSetores, useTransacoes } from '../../../lib/hooks';
+import { useAtualizarTransacao, useMeuVinculo, useSetores, useTransacoes } from '../../../lib/hooks';
+import { podeEditarTransacao } from '../../../lib/permissoes';
+import type { Transacao } from '../../../types';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
 import { FaixaDeAging } from '../components/FaixaDeAging';
 import { ListaDeLancamentos } from '../components/ListaDeLancamentos';
@@ -114,8 +116,15 @@ export function PendenciasPage() {
   }
 
   // Task 8: mesmo hook que `LancamentosPage`/`GastoPorSetor` já usam.
-  const { espacoId } = useEspacoAtivo();
+  const { espacoId, usuarioId } = useEspacoAtivo();
   const { data: setores } = useSetores(espacoId);
+
+  // Ajustes pós-teste (02/09): a lista só OFERECE "Conferir"/edição para a
+  // linha que a policy `transacoes_update` deixaria alterar. Enquanto o
+  // vínculo não resolveu (ou falhou), ninguém recebe a ação — nunca oferecer
+  // o que pode ser recusado; quem decide de verdade continua sendo o RLS.
+  const { vinculo, isPending: vinculoPending } = useMeuVinculo();
+  const podeEditar = (t: Transacao) => !vinculoPending && podeEditarTransacao(t, vinculo, usuarioId);
 
   // "Conferir" funciona a partir das 3 sub-abas — mesma mutação de
   // `ConferenciaPage.tsx`, uma instância só, compartilhada.
@@ -226,6 +235,7 @@ export function PendenciasPage() {
               acao={acaoConferir}
               setores={setores}
               edicaoInline={edicaoInline}
+              podeEditar={podeEditar}
             />
           </EstadoDaBusca>
         </div>
@@ -241,6 +251,7 @@ export function PendenciasPage() {
               acao={acaoConferir}
               setores={setores}
               edicaoInline={edicaoInline}
+              podeEditar={podeEditar}
             />
           </EstadoDaBusca>
         </div>
@@ -256,6 +267,7 @@ export function PendenciasPage() {
               acao={acaoConferir}
               setores={setores}
               edicaoInline={edicaoInline}
+              podeEditar={podeEditar}
             />
           </EstadoDaBusca>
         </div>
@@ -318,6 +330,7 @@ function PainelPorFaixas({
   acao,
   setores,
   edicaoInline,
+  podeEditar,
 }: {
   faixas: ReturnType<typeof agruparPorFaixa>;
   vazio: string;
@@ -325,6 +338,7 @@ function PainelPorFaixas({
   acao: { rotulo: string; aoClicar: (t: { id: string }) => void };
   setores: { id: string; nome: string }[] | undefined;
   edicaoInline: { aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void };
+  podeEditar: (t: Transacao) => boolean;
 }) {
   if (faixas.length === 0) {
     return (
@@ -336,6 +350,7 @@ function PainelPorFaixas({
         acao={acao}
         setores={setores}
         edicaoInline={edicaoInline}
+        podeEditar={podeEditar}
       />
     );
   }
@@ -363,6 +378,7 @@ function PainelPorFaixas({
             acao={acao}
             setores={setores}
             edicaoInline={edicaoInline}
+            podeEditar={podeEditar}
           />
         </div>
       ))}

@@ -99,6 +99,17 @@ export interface ListaDeLancamentosProps {
    * espaço e o chip é decoração, não a informação central da linha.
    */
   setores?: Array<{ id: string; nome: string }>;
+  /**
+   * Ajustes pós-teste (02/09): "posso ALTERAR esta linha?" — o espelho de
+   * exibição da policy `transacoes_update` (`podeEditarTransacao`,
+   * `lib/permissoes.ts`). Quando devolve `false` para uma linha, ela é
+   * desenhada SÓ LEITURA: nada de `CelulaEditavel`/seletor de categoria,
+   * nem o par tipo/pendência, nem o clipe de anexo, nem a `acao`
+   * ("Conferir") — tudo o que por baixo é o MESMO UPDATE que o RLS
+   * recusaria com 0 linhas (PGRST116). "Ver detalhes" fica (é leitura).
+   * Ausente = sempre `true` (mesma família opt-in das props acima).
+   */
+  podeEditar?: (t: Transacao) => boolean;
 }
 
 /**
@@ -274,9 +285,10 @@ export function ListaDeLancamentos({
   idDoTotal,
   acao,
   itensPreCarregados,
-  edicaoInline,
+  edicaoInline: edicaoInlineDaLista,
   anexos,
   setores,
+  podeEditar,
 }: ListaDeLancamentosProps) {
   const buscaPropriaHabilitada = itensPreCarregados === undefined;
   const {
@@ -352,6 +364,11 @@ export function ListaDeLancamentos({
                 const cor = categoria?.cor ?? '#8A90A6';
                 const ehEntrada = t.tipo === 'entrada';
                 const nomeDoSetor = t.setor_id ? setorPorId.get(t.setor_id) : undefined;
+                // Linha só leitura quando quem olha não pode alterá-la: o
+                // `edicaoInline` e o clipe viram `undefined` SÓ para esta
+                // linha, e os ramos `: (` de sempre desenham o texto.
+                const editavel = podeEditar ? podeEditar(t) : true;
+                const edicaoInline = editavel ? edicaoInlineDaLista : undefined;
                 return (
                   <li key={t.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                     <span
@@ -507,7 +524,10 @@ export function ListaDeLancamentos({
                     </div>
                     {anexos ? (
                       <div className="flex shrink-0 items-center gap-1">
-                        <ClipeDeAnexo transacao={t} espacoId={espacoId} />
+                        {/* O clipe é um UPDATE em `transacoes` (`boleto_url`) por
+                            baixo — mesma policy que a edição; "Ver detalhes" é
+                            só leitura e fica para todo mundo. */}
+                        {editavel ? <ClipeDeAnexo transacao={t} espacoId={espacoId} /> : null}
                         <button
                           type="button"
                           aria-label={`Ver detalhes de ${t.descricao || 'lançamento'}`}
@@ -522,7 +542,7 @@ export function ListaDeLancamentos({
                         </button>
                       </div>
                     ) : null}
-                    {acao ? (
+                    {acao && editavel ? (
                       <Button type="button" variant="secondary" size="md" onClick={() => acao.aoClicar(t)}>
                         {acao.rotulo}
                       </Button>

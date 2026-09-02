@@ -34,6 +34,8 @@
  * declarado: o checkbox existe, é gravado, e hoje não impede ninguém de
  * fotografar nota. Isso vai escrito na tela do editor de cargo, não só aqui.
  */
+import type { PapelEspaco, UUID } from '../types';
+
 export const PERMISSOES = [
   'lancar',
   'anexar_nota',
@@ -191,5 +193,34 @@ export function podeOutorgar(
   if (cargoAlvo === null) return true;
 
   return cargoNaoMaiorQue(cargoAlvo, meuCargo);
+}
+
+/**
+ * "Posso alterar ESTE lançamento?" — o espelho de EXIBIÇÃO da policy
+ * `transacoes_update` (migration 0032): dono do espaço, OU o verbo
+ * `editar_alheio`, OU autor (`criado_por = auth.uid()`) com `editar_proprio`.
+ * Mesma família de `cargoNaoMaiorQue`/`podeOutorgar` acima: decide o que a
+ * lista OFERECE (o botão "Conferir", as células editáveis, o clipe de anexo),
+ * nunca a defesa — quem decide é o RLS.
+ *
+ * Nasceu nos ajustes pós-teste de 02/09: um funcionário com escopo `setor`
+ * VÊ o lançamento do colega (policy de SELECT), mas o UPDATE afeta 0 linhas e
+ * o `.single()` vira `PGRST116` — a tela oferecia o que o servidor recusava.
+ *
+ * `vinculo === null` (ainda carregando, erro, ou sem linha) é fail-closed:
+ * nunca oferecer o que pode ser recusado. O dono passa por cima de tudo, com
+ * ou sem cargo (0029/0032), igual em `podeOutorgar`.
+ */
+export function podeEditarTransacao(
+  t: { criado_por: UUID | null },
+  vinculo: { papel: PapelEspaco | null; permissoes: readonly Permissao[] | null } | null,
+  usuarioId: UUID | null,
+): boolean {
+  if (vinculo === null) return false;
+  if (vinculo.papel === 'dono') return true;
+  const verbos = vinculo.permissoes ?? [];
+  if (verbos.includes('editar_alheio')) return true;
+  const souAutor = usuarioId !== null && t.criado_por === usuarioId;
+  return souAutor && verbos.includes('editar_proprio');
 }
 
