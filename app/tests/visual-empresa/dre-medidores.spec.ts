@@ -38,6 +38,52 @@ test('os quatro medidores mostram resultado, margem, receita e despesas', async 
 test('o topo diz por escrito que e a empresa inteira, nao o setor filtrado', async ({ page }) => {
   await page.goto('/empresa/dre');
   await expect(page.getByTestId('dre-faixa-medidores')).toContainText(/empresa inteira/i);
+  // Ajustes pós-teste (02/09): "do mês", não "do período" — o dono leu
+  // "período" como a janela 3/6/12 da série, que governa só o gráfico.
+  await expect(page.getByTestId('dre-faixa-medidores')).toContainText(/Resultado do mês/i);
+});
+
+// Ajustes pós-teste (02/09), item C: quando o resultado troca de sinal entre
+// os dois meses (caso real da base: -R$ 1.150 em julho → +R$ 324.202 em
+// agosto), o selo do medidor Resultado vira TEXTO. Um "+28.195%" ali não é
+// informação, é susto. Receita/despesa continuam em %.
+test('resultado que inverte o sinal mostra "saiu do vermelho" no lugar do percentual (ajustes pós-teste)', async ({
+  page,
+}) => {
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    const url = new URL(route.request().url());
+    const datas = url.searchParams.getAll('data');
+    // Mês anterior (julho): prejuízo de 1.150. Mês ativo (agosto): lucro de 324.202.
+    const ehJulho = datas.includes('gte.2026-07-01') && datas.includes('lte.2026-07-31');
+    const itens = ehJulho
+      ? [
+          { id: 'j1', tipo: 'entrada', valor: 100, categoria_id: null, setor_id: null, conta_id: 'c1', data: '2026-07-10', efetivada: true, criado_em: '' },
+          { id: 'j2', tipo: 'saida', valor: 1250, categoria_id: null, setor_id: null, conta_id: 'c1', data: '2026-07-11', efetivada: true, criado_em: '' },
+        ]
+      : [
+          { id: 'a1', tipo: 'entrada', valor: 330000, categoria_id: null, setor_id: null, conta_id: 'c1', data: '2026-08-10', efetivada: true, criado_em: '' },
+          { id: 'a2', tipo: 'saida', valor: 5798, categoria_id: null, setor_id: null, conta_id: 'c1', data: '2026-08-11', efetivada: true, criado_em: '' },
+        ];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(itens) });
+  });
+  await page.goto('/empresa/dre');
+
+  const medidor = page.getByTestId('dre-medidor-resultado');
+  await expect(medidor).toHaveText(/324\.202/); // âncora positiva: o mês ativo apurou
+  const cartao = page.getByTestId('dre-faixa-medidores').locator('.cartao-terminal').first();
+  await expect(cartao).toContainText(/VS\. JULHO/);
+  await expect(cartao).toContainText(/-R\$\s*1\.150,00/);
+  const selo = cartao.getByTestId('dre-selo-variacao');
+  await expect(selo).toHaveText(/saiu do vermelho/i);
+  await expect(selo).not.toContainText('%');
+
+  // Receita continua em percentual: 100 → 330.000 é crescimento, com "%".
+  const receita = page.getByTestId('dre-faixa-medidores').locator('.cartao-terminal').nth(2);
+  await expect(receita).toContainText(/330\.000/);
+  await expect(receita.getByTestId('dre-selo-variacao')).toContainText('%');
+
+  // A linha Resultado do Demonstrativo usa o MESMO texto.
+  await expect(page.getByTestId('dre-linha-resultado').getByTestId('dre-selo-variacao')).toHaveText(/saiu do vermelho/i);
 });
 
 test('a serie de seis meses desenha seis rotulos de mes e a linha do zero', async ({ page }) => {

@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import { formatBRL, formatPercent } from '../../../lib/format';
-import { variacao } from '../../../lib/agregacao';
+import { compararPeriodos, variacao } from '../../../lib/agregacao';
+import type { Comparacao } from '../../../lib/agregacao';
 
 export interface MedidoresDaDreProps {
   receita: number;
@@ -50,11 +51,35 @@ function SeloVariacao({
   valor,
   cresceEhBom,
   formatar,
+  inversao,
 }: {
   valor: number | null;
   cresceEhBom: boolean;
   formatar: (valor: number) => string;
+  /**
+   * Ajustes pós-teste (02/09): só o medidor Resultado passa isto. Quando o
+   * sinal inverteu entre os dois meses, o selo vira TEXTO — sem seta, sem
+   * "%" — porque "+28.195%" num prejuízo que virou lucro não informa nada
+   * (ver `compararPeriodos`, `lib/agregacao.ts`).
+   */
+  inversao?: Extract<Comparacao, { tipo: 'inversao' }>;
 }) {
+  if (inversao) {
+    const saiuDoVermelho = inversao.para > 0;
+    return (
+      <span
+        data-testid="dre-selo-variacao"
+        className={cn(
+          'num font-dado inline-flex items-center rounded-[3px] border px-1.5 py-0.5 text-[9.5px] font-bold tracking-[0.08em] uppercase',
+          saiuDoVermelho
+            ? 'border-positive/40 bg-positive-soft text-positive'
+            : 'border-negative/40 bg-negative-soft text-negative',
+        )}
+      >
+        {saiuDoVermelho ? 'Saiu do vermelho' : 'Entrou no vermelho'}
+      </span>
+    );
+  }
   if (valor === null) {
     return (
       <span
@@ -143,18 +168,25 @@ export function MedidoresDaDre(p: MedidoresDaDreProps) {
   const margemAnterior = p.receitaAnterior > 0 ? p.saldoAnterior / p.receitaAnterior : null;
   const deltaMargemPP = margem !== null && margemAnterior !== null ? margem - margemAnterior : null;
   const despesaSobreReceita = p.receita > 0 ? p.despesa / p.receita : null;
+  // Só o Resultado inverte sinal (receita e despesa nunca ficam negativas).
+  const comparacaoDoResultado = compararPeriodos(p.saldo, p.saldoAnterior);
 
   return (
     <div data-testid="dre-faixa-medidores" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {/* "do mês", não "do período" (ajustes pós-teste, 02/09): o dono leu
+          "período" como a janela 3/6/12 do seletor da série — que governa SÓ
+          o gráfico (ver `SeletorDeJanela.tsx`). Os quatro medidores são
+          sempre o mês ativo da topbar, comparado ao mês anterior. */}
       <Medidor
         testId="dre-medidor-resultado"
         faixa="accent"
-        rotulo="Resultado do período · empresa inteira"
+        rotulo="Resultado do mês · empresa inteira"
         valor={formatBRL(p.saldo)}
         valorClasse={p.saldo >= 0 ? 'text-positive' : 'text-negative'}
         selo={
           <SeloVariacao
-            valor={variacao(p.saldo, p.saldoAnterior)}
+            valor={comparacaoDoResultado.tipo === 'percentual' ? comparacaoDoResultado.fracao : null}
+            inversao={comparacaoDoResultado.tipo === 'inversao' ? comparacaoDoResultado : undefined}
             cresceEhBom
             formatar={(v) => formatPercent(Math.abs(v))}
           />

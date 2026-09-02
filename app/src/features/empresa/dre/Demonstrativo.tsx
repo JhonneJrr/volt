@@ -2,7 +2,8 @@ import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '../../../components/ui/utils';
 import { formatBRLSemCentavos, formatPercent } from '../../../lib/format';
-import { variacao } from '../../../lib/agregacao';
+import { compararPeriodos, variacao } from '../../../lib/agregacao';
+import type { Comparacao } from '../../../lib/agregacao';
 
 /** Uma linha CONTÁBIL do Demonstrativo — Receita/Despesas expandem para as
  * categorias delas; Resultado é o fecho, nunca expande (`filhos: []`). */
@@ -46,7 +47,32 @@ const CRESCE_EH_BOM: Record<LinhaDoDemonstrativo['chave'], boolean> = {
 
 /** O selo retangular de variação das linhas-mãe (Fase C, Task 6 — substitui o
  * `rounded-pill` da Fase B pelo vocabulário de terminal financeiro). */
-function SeloPill({ valor, cresceEhBom }: { valor: number | null; cresceEhBom: boolean }) {
+function SeloPill({
+  valor,
+  cresceEhBom,
+  inversao,
+}: {
+  valor: number | null;
+  cresceEhBom: boolean;
+  /** Só a linha Resultado passa isto — mesmos textos do medidor (`MedidoresDaDre.tsx`). */
+  inversao?: Extract<Comparacao, { tipo: 'inversao' }>;
+}) {
+  if (inversao) {
+    const saiuDoVermelho = inversao.para > 0;
+    return (
+      <span
+        data-testid="dre-selo-variacao"
+        className={cn(
+          'num font-dado inline-block rounded-[3px] border px-1.5 py-0.5 text-[9.5px] font-bold tracking-[0.08em] uppercase',
+          saiuDoVermelho
+            ? 'border-positive/40 bg-positive-soft text-positive'
+            : 'border-negative/40 bg-negative-soft text-negative',
+        )}
+      >
+        {saiuDoVermelho ? 'Saiu do vermelho' : 'Entrou no vermelho'}
+      </span>
+    );
+  }
   if (valor === null) {
     return (
       <span
@@ -164,6 +190,8 @@ export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco, compa
           const expansivel = linha.filhos.length > 0;
           const cresceEhBom = CRESCE_EH_BOM[linha.chave];
           const ehResultado = linha.chave === 'resultado';
+          // Só o Resultado inverte sinal; receita/despesa seguem com `variacao`.
+          const comparacao = ehResultado ? compararPeriodos(linha.valor, linha.valorAnterior) : null;
           return (
             <tbody key={linha.chave} id={idFilhos}>
               <tr
@@ -210,7 +238,11 @@ export function Demonstrativo({ linhas, rotuloAnterior, nomeDoSetorEmFoco, compa
                   {comparacaoIndisponivel ? '—' : formatBRLSemCentavos(linha.valorAnterior)}
                 </td>
                 <td className="px-3 py-2.5 text-right">
-                  <SeloPill valor={variacao(linha.valor, linha.valorAnterior)} cresceEhBom={cresceEhBom} />
+                  <SeloPill
+                    valor={variacao(linha.valor, linha.valorAnterior)}
+                    cresceEhBom={cresceEhBom}
+                    inversao={comparacao?.tipo === 'inversao' ? comparacao : undefined}
+                  />
                 </td>
               </tr>
               {aberta &&

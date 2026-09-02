@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { resultadoPorSetor, serieMensal, variacao } from '../src/lib/agregacao';
+import { compararPeriodos, resultadoPorSetor, serieMensal, variacao } from '../src/lib/agregacao';
 import { inicioDaJanela, periodoAnterior } from '../src/lib/format';
 import type { Transacao } from '../src/types';
 
@@ -48,6 +48,28 @@ test('variacao usa o MODULO do anterior: piorar um prejuizo e negativo', () => {
   // -3340 contra -2252 é uma PIORA de 48,3%. Sem o modulo, o sinal inverte
   // e a tela diria que o setor melhorou.
   expect(variacao(-3340, -2252)).toBeCloseTo(-0.4831, 4);
+});
+
+// ── compararPeriodos (ajustes pós-teste, 02/09) ──────────────────────────────
+// O selo do medidor Resultado deixa de mostrar "+28.195%" quando o sinal
+// inverte (prejuízo de -1.150 → lucro de 324.202, caso real da base): vira
+// texto. `variacao()` não muda — csv, fatos e a matriz continuam com ela.
+
+test('compararPeriodos: anterior zero e "sem base" (o mesmo null de variacao)', () => {
+  expect(compararPeriodos(100, 0)).toEqual({ tipo: 'sem-base' });
+});
+
+test('compararPeriodos: sinais opostos viram "inversao", com os dois valores', () => {
+  expect(compararPeriodos(324202, -1150)).toEqual({ tipo: 'inversao', de: -1150, para: 324202 });
+  expect(compararPeriodos(-500, 200)).toEqual({ tipo: 'inversao', de: 200, para: -500 });
+});
+
+test('compararPeriodos: mesmo sinal e o percentual de sempre (variacao)', () => {
+  const c = compararPeriodos(42180, 35630);
+  expect(c.tipo).toBe('percentual');
+  if (c.tipo === 'percentual') expect(c.fracao).toBeCloseTo(0.18384, 4);
+  // Atual zero com anterior positivo NÃO é inversão (zero não tem sinal): -100%.
+  expect(compararPeriodos(0, 500)).toEqual({ tipo: 'percentual', fracao: -1 });
 });
 
 test('periodoAnterior volta um mes, e vira o ano em janeiro', () => {

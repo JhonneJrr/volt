@@ -318,6 +318,33 @@ export function variacao(atual: number, anterior: number): number | null {
   return (emCentavos(atual) - emCentavos(anterior)) / Math.abs(emCentavos(anterior));
 }
 
+/**
+ * A comparação do RESULTADO entre dois períodos, para o selo (ajustes
+ * pós-teste, 02/09). `variacao()` continua servindo receita/despesa/csv/matriz
+ * — esta só existe porque o resultado é a única linha que troca de sinal, e
+ * "+28.195%" (prejuízo de -1.150 → lucro de 324.202, caso real da base) não
+ * é uma informação, é um susto. Terceira via do `/conselho` de 02/09: "—" já
+ * significa "anterior era zero" E "consulta falhou" na mesma tela — não
+ * empilhar um terceiro sentido; inversão vira TEXTO ("saiu/entrou no
+ * vermelho"), que é o que o dono quer saber. Limiares (10×, ±100%) ficaram
+ * de fora: zero ocorrências reais.
+ *
+ * Zero não tem sinal: `0 → 500` e `500 → 0` NÃO são inversão (o primeiro é
+ * `sem-base`, o segundo é -100%).
+ */
+export type Comparacao =
+  | { tipo: 'sem-base' }
+  | { tipo: 'inversao'; de: number; para: number }
+  | { tipo: 'percentual'; fracao: number };
+
+export function compararPeriodos(atual: number, anterior: number): Comparacao {
+  const fracao = variacao(atual, anterior);
+  if (fracao === null) return { tipo: 'sem-base' };
+  const inverteu = (anterior < 0 && atual > 0) || (anterior > 0 && atual < 0);
+  if (inverteu) return { tipo: 'inversao', de: anterior, para: atual };
+  return { tipo: 'percentual', fracao };
+}
+
 /** Receita, despesa e saldo totais do conjunto de transações — o cabeçalho da DRE. */
 export function resultado(itens: Transacao[]): { receita: number; despesa: number; saldo: number } {
   let receita = 0;
