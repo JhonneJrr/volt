@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { KeyRound, ShieldAlert } from 'lucide-react';
-import { Button, GlassCard, Input } from '../../../components/ui';
+import { Button, GlassCard } from '../../../components/ui';
 import { useModo, usePerfilAcesso, useSair, useTrocarSenha } from '../../../lib/hooks';
 import { raizDoModo } from '../../../routes/paths';
-import { DICA_POLITICA_SENHA, SENHA_MIN_CARACTERES, senhaAtendePolitica } from '../senhaPolitica';
+import { FormularioNovaSenha } from '../components/FormularioNovaSenha';
 
 /**
  * Gate da troca obrigatória de senha (Task 8, spec D5). Alcançada pelo redirect
@@ -35,6 +34,8 @@ import { DICA_POLITICA_SENHA, SENHA_MIN_CARACTERES, senhaAtendePolitica } from '
  *        para um gesto inútil, então a saída é "Tentar de novo" (refetch) e
  *        "Sair".
  *
+ * O formulário em si é `FormularioNovaSenha` (`../components`, fase Perfil,
+ * 02/09/2026 — compartilhado com o cartão "Senha" de `/empresa/perfil`):
  * `senhaAtendePolitica` bloqueia ANTES da rede, como em `LoginPage`. No
  * sucesso, chama só `supabase.auth.updateUser({ password })` (pela camada de
  * `lib/`, em `useTrocarSenha`) — NUNCA escreve em `perfis.senha_provisoria`.
@@ -48,8 +49,6 @@ export function TrocarSenhaPage() {
   const sair = useSair();
   const perfil = usePerfilAcesso();
 
-  const [senha, setSenha] = useState('');
-  const [erroSenha, setErroSenha] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
   // Esta tela é a ÚNICA que o guard renderiza sem esperar a leitura de
@@ -74,26 +73,6 @@ export function TrocarSenhaPage() {
   useEffect(() => {
     if (jaPodeSair) navigate(destino, { replace: true });
   }, [jaPodeSair, navigate, destino]);
-
-  async function aoEnviar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    setErro(null);
-    setErroSenha(null);
-
-    if (!senhaAtendePolitica(senha)) {
-      setErroSenha(DICA_POLITICA_SENHA);
-      return;
-    }
-
-    try {
-      await trocar.mutateAsync(senha);
-      // Raiz do MODO, não `/gastos` fixo: uma conta de trabalho não tem
-      // espaço pessoal (0026) — mandá-la para `/gastos` encontraria o vazio.
-      navigate(destino, { replace: true });
-    } catch {
-      setErro('Não foi possível trocar a senha agora. Tente de novo.');
-    }
-  }
 
   // Achado da revisão (Menor 2, rodada de correção 1): `useSair` lança em
   // erro (sem `onError`) — um `void sair.mutateAsync()` direto no `onClick`
@@ -175,24 +154,15 @@ export function TrocarSenhaPage() {
             </Button>
           </div>
         ) : (
-          <form onSubmit={aoEnviar} className="flex flex-col gap-4" noValidate>
-            <Input
-              label="Nova senha"
-              type="password"
-              name="senha"
-              autoComplete="new-password"
-              placeholder="••••••••"
-              required
-              minLength={SENHA_MIN_CARACTERES}
-              value={senha}
-              onChange={(e) => {
-                setSenha(e.target.value);
-                if (erroSenha) setErroSenha(null);
-              }}
-              hint={DICA_POLITICA_SENHA}
-              error={erroSenha ?? undefined}
+          <div className="flex flex-col gap-4">
+            <FormularioNovaSenha
+              aoTrocar={(nova) => trocar.mutateAsync(nova)}
+              // Raiz do MODO, não `/gastos` fixo: uma conta de trabalho não tem
+              // espaço pessoal (0026) — mandá-la para `/gastos` encontraria o vazio.
+              aoConcluir={() => navigate(destino, { replace: true })}
             />
-
+            {/* O `erro` daqui é só o do "Sair" (abaixo); o erro da troca em si
+                mora dentro do formulário. */}
             {erro && (
               <p
                 role="alert"
@@ -201,11 +171,7 @@ export function TrocarSenhaPage() {
                 {erro}
               </p>
             )}
-
-            <Button type="submit" fullWidth size="lg" disabled={trocar.isPending} aria-busy={trocar.isPending}>
-              {trocar.isPending ? 'Trocando…' : 'Trocar senha'}
-            </Button>
-          </form>
+          </div>
         )}
 
         <div className="mt-6 flex justify-center">
