@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, Sparkles } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, CalendarRange, Sparkles } from 'lucide-react';
 import { cn, GlassCard } from '../../../components/ui';
 import { formatBRL, periodoDoMes } from '../../../lib/format';
 import { useTransacoes } from '../../../lib/hooks';
@@ -74,11 +74,13 @@ function useContagemAnimada(alvoCentavos: number, pronto: boolean): number {
  * componentes que as Tasks 2 e 6 já deixaram prontos (`useMesAtivo`,
  * `serieMensal`, `RioFluxo`).
  *
- * QUATRO queries de `useTransacoes`, cada uma com seu próprio gate de
+ * CINCO queries de `useTransacoes`, cada uma com seu próprio gate de
  * `isPending`/`isError` -- mesma disciplina do `CartaoTotal` (`DrePage.tsx`)
  * e do Painel anterior: nunca um "R$ 0,00" fabricado enquanto o dado ainda
  * está em voo ou falhou.
  * - `transacoesDoMes`: só o mês ativo -- alimenta o hero e as mini-stats.
+ * - `acumuladoAno` (ajustes pós-teste, 02/09): 1º de janeiro do ano ativo até
+ *   o fim do mês ativo -- o bloco "Acumulado em {ano}" abaixo de "Saídas do mês".
  * - `janela`: os 6 meses terminando no mês ativo (mês ativo − 5 até o fim do
  *   mês ativo) -- alimenta `RioFluxo` (via `serieMensal`) e `FitaCaixa`.
  * - `aPagar`/`aReceber`: os pendentes (`efetivada: false`) de cada tipo --
@@ -101,11 +103,21 @@ export function PainelPage() {
   const janela = useTransacoes({ dataInicio: inicioJanela, dataFim: periodo.dataFim });
   const aPagar = useTransacoes({ tipo: 'saida', efetivada: false });
   const aReceber = useTransacoes({ tipo: 'entrada', efetivada: false });
+  // Ajustes pós-teste (02/09), item D: QUINTA query -- 1º de janeiro do ano
+  // ativo até o fim do mês ativo, para o bloco "Acumulado em {ano}" do hero.
+  // Não reaproveita `janela` de propósito: ela cobre 6 meses e um ano tem
+  // até 12. Mesmo gate `isPending`/`isError` das outras quatro.
+  const acumuladoAno = useTransacoes({ dataInicio: periodoDoMes(ano, 1).dataInicio, dataFim: periodo.dataFim });
 
   const { receita, despesa, saldo } = useMemo(
     () => resultado(transacoesDoMes.data ?? []),
     [transacoesDoMes.data],
   );
+  const anoApurado = useMemo(() => resultado(acumuladoAno.data ?? []), [acumuladoAno.data]);
+  const anoResolvido = !acumuladoAno.isPending && !acumuladoAno.isError;
+  // "jan–ago": três letras do mês ativo, em minúsculas, a partir do rótulo
+  // que `periodoDoMes` já monta ("Agosto de 2026").
+  const mesCurto = periodo.rotulo.slice(0, 3).toLowerCase();
   const heroResolvido = !transacoesDoMes.isPending && !transacoesDoMes.isError;
   const heroCentavos = useContagemAnimada(Math.round(saldo * 100), heroResolvido);
 
@@ -155,7 +167,8 @@ export function PainelPage() {
 
   const { insight } = useInsightProativo();
 
-  const algumErro = transacoesDoMes.isError || janela.isError || aPagar.isError || aReceber.isError;
+  const algumErro =
+    transacoesDoMes.isError || janela.isError || aPagar.isError || aReceber.isError || acumuladoAno.isError;
 
   return (
     <div data-painel className="flex flex-col gap-6 p-6 lg:p-8">
@@ -247,6 +260,42 @@ export function PainelPage() {
                 >
                   {heroResolvido ? formatBRL(despesa) : '—'}
                 </span>
+              </span>
+            </div>
+            {/* Acumulado do ano (ajustes pós-teste, item D). O filete acima
+                não é enfeite: as duas linhas de cima falam do MÊS, esta fala
+                do ANO -- a régua marca a troca de escopo. Mesmo desenho das
+                linhas acima (ícone 36px + rótulo + valor); a linha secundária
+                abre a soma em entradas/saídas, para o saldo não ser um número
+                sem origem. */}
+            <div
+              data-testid="painel-acumulado-ano"
+              className="flex items-center gap-3 border-t border-border-glass pt-3"
+            >
+              <span
+                aria-hidden
+                className="flex size-9 shrink-0 items-center justify-center rounded-glass-sm bg-accent-soft text-accent-strong"
+              >
+                <CalendarRange size={16} strokeWidth={2} />
+              </span>
+              <span className="flex min-w-0 flex-col">
+                <span className="text-xs text-text-muted">
+                  Acumulado em {ano} (jan–{mesCurto})
+                </span>
+                <span
+                  data-testid="painel-acumulado-ano-saldo"
+                  className={cn(
+                    'num font-dado text-sm font-semibold',
+                    anoResolvido ? (anoApurado.saldo >= 0 ? 'text-positive' : 'text-negative') : 'text-text-primary',
+                  )}
+                >
+                  {anoResolvido ? formatBRL(anoApurado.saldo) : '—'}
+                </span>
+                {anoResolvido ? (
+                  <span className="num font-dado text-[11px] text-text-muted">
+                    entradas {formatBRL(anoApurado.receita)} · saídas {formatBRL(anoApurado.despesa)}
+                  </span>
+                ) : null}
               </span>
             </div>
           </div>
