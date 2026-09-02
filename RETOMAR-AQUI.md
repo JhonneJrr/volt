@@ -1,42 +1,29 @@
 # RETOMAR AQUI
 
-**Campanha de reestruturação de UI/UX do Volt Empresa — FECHADA e PUBLICADA.**
-As Fases A, B e C estão todas fechadas e em `origin/master` (o aviso antigo
-sobre "8 commits da Fase C não enviados" é histórico — já foi enviado).
-
-**01/09 — leva de dívidas curtas do ROADMAP (PARTE 6), fechada e publicada.**
-Commit `54a963d`, enviado a pedido explícito do dono ("deixa online pra eu
-testar"). Resolveu 29(resto)/30/34 (teste novo, sem tocar produto), achou
-41/33 já resolvidas por acidente (código substituído por rodadas posteriores,
-sem fix dedicado), documentou 35 (extração adiada — os dois grids de
-ícone/cor divergem de verdade hoje) e 7 (`gate-frontend-design.sh` não
-localizado em lugar nenhum do repo) como abertas. Portão: `lint`/`build`
-limpos, `unit` 819, `visual-empresa` 476/476 efetivo, `visual` 218+2skip.
-Raciocínio completo (o que foi descartado, os becos sem saída):
-`Sessoes/2026-09-01-leva-de-dividas-curtas-e-deploy.md` no vault.
-
-⚠️ **Dívida 11 (migration SQL em produção) ficou de fora de propósito** —
-combinado só escrever/aplicar com autorização explícita do dono. Ainda não
-pedida.
-
-**01/09 — auditoria visual de produção (Fable) feita, e a leva de consertos
-publicada.** Regra do dono: bug de layout objetivo se conserta; gosto e
-decisão de produto viram dívida. Quatro consertos, cada um medido antes
-(produção) e depois (dev server com rede mockada): o `MiniDre` do Painel em
-2 colunas sempre (em 4 os valores colavam um no outro), o valor da "memória e
-projeção" da Análises trunca em vez de vazar, o valor da linha de Lançamentos
-em edição inline mostra todos os dígitos ("R$ 12.000,0" era o sintoma), e
-"(1.5) Leitura do resultado" usa o `RotuloDeMicroprocesso` como os outros
-blocos. **Seis dívidas novas, 52–57**, na PARTE 6 do ROADMAP — as duas que
-mais pedem decisão: o rótulo do medidor "Resultado do período · empresa
-inteira" da DRE quebra em 2 linhas e o `overflow-hidden` corta o selo (52), e
-a paleta de setor pode pintar um setor de RECEITA de vermelho (53).
-
-⚠️ **Achado solto, ainda não é dívida no ROADMAP:** o gráfico "Fluxo de
-Caixa" do Painel estourou escala pra bilhões num dos screenshots — a conta de
-teste tem dado sujo acumulado (nomes tipo "dsadada", um lançamento de ~R$2,3
-bi). Não investigado se é só sujeira pra limpar ou se o componente merece
-defesa contra outlier.
+**01/09 (noite) — fase Avisos (toast de sucesso/erro nas gravações do Volt
+Empresa) ENTREGUE no branch `worktree-empresa-polimento`.** Spec
+`docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`,
+plano `docs/superpowers/plans/2026-09-01-avisos-feedback-de-gravacao.md`, 5
+tarefas. Store puro (`lib/avisos.ts`), renderer só no `AppShellEmpresa`,
+`criarHooksCrud({ avisos })` nas 4 entidades da empresa, sucesso nos hooks da
+Hierarquia; erro em formulário aberto continua inline (regra §3.4). Dívidas 58–61 na
+PARTE 6 do ROADMAP. Portão: `lint`/`build` limpos, `unit` 830 passed, `visual`
+219 passed/2 skipped/0 failed. ⚠️ **`visual-empresa` NÃO fechou verde: 484
+passed/4 failed** (esperado 488/0) — as 4 quebras são
+`contraste-tokens.spec.ts` ("Painel de Setor"/"Painel de Cargo: contraste AA
+dos estados de erro e sucesso", claro e escuro). Causa raiz identificada, não
+corrigida (fora do escopo desta task, que não toca código de produção): a
+Task 4 (commit `fd272dc`) passou a disparar o toast de `avisos` NO MESMO
+evento que já mostrava a mensagem inline ("Setor salvo."/"Cargo salvo.")
+nesses dois painéis — o teste amostra a cor por PIXEL na tela real, e o
+toast (fixo, canto inferior direito) cobre visualmente esse pixel, medindo a
+própria superfície do toast (texto e fundo idênticos: 255,255,255 sobre
+255,255,255 no claro, 30,28,41 sobre 30,28,41 no escuro — reproduzido 2x
+isolado). Não é falha de medição de tempo (não é o padrão do `mare.spec.ts`).
+Fica registrado para o dono decidir: os dois avisos são redundantes de
+propósito, ou o inline devia sair quando o toast existe?
+⚠️ Merge/push: autorização permanente do dono (28/08) vale — publicar só com o
+portão verde projeto por projeto.
 
 📍 **`docs/ROADMAP-EMPRESA.md` é a fonte da verdade.** Este arquivo é ponteiro.
 

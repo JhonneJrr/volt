@@ -2285,6 +2285,30 @@ correspondia a dívida numerada; as que ficam são as abaixo.
     aninha dois vocabulários e a tesoura colidiria com o marcador `+` do
     canto. Precisa o dono dizer se a fita continua fita ou vira cartão.
 
+### Da fase Avisos — feedback de gravação (01/09)
+
+Spec: `docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`.
+
+| # | Dívida | Por quê ficou |
+|---|---|---|
+| 58 | Migrar a faixa de recusa/"Desfazer" do arrastar (`ArrastarNaHierarquia.tsx:639-668`) para `<Avisos>` | Exige ação embutida no toast (botão) — feature própria (spec §6.1) |
+| 59 | Ligar o lado pessoal: montar `<Avisos>` no `routes/AppShell.tsx` e declarar `avisos` em `useMetas`/`useAportes`/`useFatos`/`useAtivos` | Decisão de escopo do dono (D-1); poucas linhas quando for a hora |
+| 60 | Componente `<Alerta>` inline compartilhado para as ~28 cópias de `role="alert"` do lado empresa | Refactor de consistência, não muda comportamento (spec §6.3) |
+| 61 | Ação embutida ("Desfazer", "Ver") no toast | Pré-requisito da 58 (spec §6.4) |
+
+⚠️ **62. O portão de fecho (Task 5) achou uma quebra real: o toast de sucesso
+sobrepõe visualmente a mensagem inline "Setor salvo."/"Cargo salvo." nos
+painéis de Setor e Cargo da Hierarquia**, derrubando 4 testes de
+`contraste-tokens.spec.ts` (claro/escuro × Setor/Cargo) — o teste amostra a
+cor por PIXEL na tela real, e o toast (fixo, canto inferior direito) cobre
+esse pixel, medindo a própria superfície do toast (texto = fundo, 1:1,
+reproduzido 2x isolado). Causa: a Task 4 (commit `fd272dc`) passou a disparar
+`avisos.sucesso()` no MESMO evento que já mostrava a mensagem inline nesses
+dois painéis — os dois feedbacks (toast + inline) coexistem hoje. Não
+corrigida aqui (fora do escopo da Task 5, que não toca código de produção).
+Decisão do dono: os dois avisos são redundantes de propósito, ou o inline
+some quando o toast existe (e daí o teste de contraste mede outro alvo)?
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão
