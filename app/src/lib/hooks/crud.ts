@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { DataHoraISO } from '../../types';
 import { atualizarListasCacheadas } from './optimisticList';
+import { avisarErroDe, avisarSucessoDe, type AvisosCrud } from './avisosDeCrud';
 
 interface ComId {
   id: string;
@@ -83,6 +84,11 @@ export interface ServicoCrud<T extends ComId, TNovo, TAtualizar> {
   montarOtimista: (novo: TNovo) => T;
 }
 
+export interface OpcoesCrud {
+  /** Textos dos avisos flutuantes (spec Avisos §3.3). Sem isto, nenhum aviso é emitido. */
+  avisos?: AvisosCrud;
+}
+
 /**
  * Gera o trio de hooks de mutação (criar/atualizar/remover) com updates otimistas
  * sobre o cache do React Query. Toda mutação faz rollback em erro e revalida no fim,
@@ -90,8 +96,10 @@ export interface ServicoCrud<T extends ComId, TNovo, TAtualizar> {
  */
 export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object>(
   servico: ServicoCrud<T, TNovo, TAtualizar>,
+  opcoes: OpcoesCrud = {},
 ) {
   const { baseKey, criar, atualizar, remover, montarOtimista } = servico;
+  const { avisos } = opcoes;
 
   function useCriar() {
     const queryClient = useQueryClient();
@@ -103,7 +111,12 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
         const rollback = atualizarListasCacheadas<T>(queryClient, baseKey, (lista) => [otimista, ...lista]);
         return { rollback };
       },
-      onError: (_erro, _novo, contexto) => contexto?.rollback(),
+      onSuccess: () => avisarSucessoDe(avisos, 'criar'),
+      // Rollback PRIMEIRO, aviso depois: a linha otimista some e o toast explica por quê.
+      onError: (erro, _novo, contexto) => {
+        contexto?.rollback();
+        avisarErroDe(avisos, erro);
+      },
       onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
     });
   }
@@ -119,7 +132,11 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
         );
         return { rollback };
       },
-      onError: (_erro, _vars, contexto) => contexto?.rollback(),
+      onSuccess: () => avisarSucessoDe(avisos, 'atualizar'),
+      onError: (erro, _vars, contexto) => {
+        contexto?.rollback();
+        avisarErroDe(avisos, erro);
+      },
       onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
     });
   }
@@ -135,7 +152,11 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
         );
         return { rollback };
       },
-      onError: (_erro, _id, contexto) => contexto?.rollback(),
+      onSuccess: () => avisarSucessoDe(avisos, 'remover'),
+      onError: (erro, _id, contexto) => {
+        contexto?.rollback();
+        avisarErroDe(avisos, erro);
+      },
       onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
     });
   }

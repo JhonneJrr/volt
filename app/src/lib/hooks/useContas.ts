@@ -22,13 +22,18 @@ export function useContas() {
  * runtime em vez de constante de módulo.
  */
 function crudDoEspaco(espacoId: string | null) {
-  return criarHooksCrud<Conta, NovaConta, AtualizarConta>({
-    baseKey: queryKeys.contas.porEspaco(espacoId),
-    criar: (novo) => criarConta(novo, exigirEspaco(espacoId)),
-    atualizar: (id, alteracoes) => atualizarConta(id, alteracoes, exigirEspaco(espacoId)),
-    remover: (id) => removerConta(id, exigirEspaco(espacoId)),
-    montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), ...novo }),
-  });
+  return criarHooksCrud<Conta, NovaConta, AtualizarConta>(
+    {
+      baseKey: queryKeys.contas.porEspaco(espacoId),
+      criar: (novo) => criarConta(novo, exigirEspaco(espacoId)),
+      atualizar: (id, alteracoes) => atualizarConta(id, alteracoes, exigirEspaco(espacoId)),
+      remover: (id) => removerConta(id, exigirEspaco(espacoId)),
+      montarOtimista: (novo) => ({ ...baseOtimistaEspaco(espacoId ?? ''), ...novo }),
+    },
+    // Avisos flutuantes (spec 2026-09-01-avisos §3.3). O renderer só existe no
+    // lado empresa; no pessoal isto dispara para o vazio, de propósito.
+    { avisos: { criar: 'Conta criada', atualizar: 'Conta atualizada', remover: 'Conta removida' } },
+  );
 }
 
 export function useCriarConta() {

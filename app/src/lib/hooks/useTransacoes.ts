@@ -28,31 +28,35 @@ export function useTransacoes(filtro: FiltroTransacoes = {}, opcoes: { enabled?:
 
 /** Ver o comentário equivalente em `useContas.ts`. */
 function crudDoEspaco(espacoId: string | null, usuarioId: string | null) {
-  return criarHooksCrud<Transacao, NovaTransacao, AtualizarTransacao>({
-    baseKey: queryKeys.transacoes.porEspaco(espacoId),
-    criar: (novo) => criarTransacao(novo, exigirEspaco(espacoId)),
-    atualizar: (id, alteracoes) => atualizarTransacao(id, alteracoes, exigirEspaco(espacoId)),
-    remover: (id) => removerTransacao(id, exigirEspaco(espacoId)),
-    // `criado_por` não está em `CamposEspacoOtimistas` (é específico de
-    // `transacoes`): o valor otimista é o uid da sessão, que é EXATAMENTE o que
-    // o `default auth.uid()` vai gravar. Com o placeholder `null` de antes, uma
-    // lista filtrada por autor esconderia a própria linha recém-criada até o
-    // `onSettled` revalidar.
-    //
-    // `setor_id` também não está em `CamposEspacoOtimistas` (0031, só
-    // `transacoes` tem a coluna): o valor otimista é `null` porque quem
-    // preenche de verdade é o GATILHO `preencher_setor_da_transacao`
-    // (0031:124-143), que só roda no banco — o cliente não conhece o
-    // `setor_id` do próprio vínculo aqui. Uma lista filtrada por setor pode não
-    // enxergar a linha otimista até o `onSettled` revalidar; é a mesma
-    // imprecisão transitória que já existe para outros campos calculados.
-    montarOtimista: (novo) => ({
-      ...baseOtimistaEspaco(espacoId ?? ''),
-      criado_por: usuarioId,
-      setor_id: null,
-      ...novo,
-    }),
-  });
+  return criarHooksCrud<Transacao, NovaTransacao, AtualizarTransacao>(
+    {
+      baseKey: queryKeys.transacoes.porEspaco(espacoId),
+      criar: (novo) => criarTransacao(novo, exigirEspaco(espacoId)),
+      atualizar: (id, alteracoes) => atualizarTransacao(id, alteracoes, exigirEspaco(espacoId)),
+      remover: (id) => removerTransacao(id, exigirEspaco(espacoId)),
+      // `criado_por` não está em `CamposEspacoOtimistas` (é específico de
+      // `transacoes`): o valor otimista é o uid da sessão, que é EXATAMENTE o que
+      // o `default auth.uid()` vai gravar. Com o placeholder `null` de antes, uma
+      // lista filtrada por autor esconderia a própria linha recém-criada até o
+      // `onSettled` revalidar.
+      //
+      // `setor_id` também não está em `CamposEspacoOtimistas` (0031, só
+      // `transacoes` tem a coluna): o valor otimista é `null` porque quem
+      // preenche de verdade é o GATILHO `preencher_setor_da_transacao`
+      // (0031:124-143), que só roda no banco — o cliente não conhece o
+      // `setor_id` do próprio vínculo aqui. Uma lista filtrada por setor pode não
+      // enxergar a linha otimista até o `onSettled` revalidar; é a mesma
+      // imprecisão transitória que já existe para outros campos calculados.
+      montarOtimista: (novo) => ({
+        ...baseOtimistaEspaco(espacoId ?? ''),
+        criado_por: usuarioId,
+        setor_id: null,
+        ...novo,
+      }),
+    },
+    // Avisos flutuantes (spec 2026-09-01-avisos §3.3).
+    { avisos: { criar: 'Lançamento salvo', atualizar: 'Lançamento atualizado', remover: 'Lançamento removido' } },
+  );
 }
 
 export function useCriarTransacao() {
