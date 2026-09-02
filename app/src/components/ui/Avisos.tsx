@@ -85,7 +85,7 @@ function CartaoAviso({ aviso, apagado }: { aviso: Aviso; apagado: boolean }) {
         type="button"
         aria-label="Fechar aviso"
         onClick={() => dispensar(aviso.id)}
-        className="grid size-8 flex-none place-items-center rounded-control text-text-muted transition-colors duration-[var(--duration-fast)] ease-glass hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="grid size-11 flex-none place-items-center rounded-control text-text-muted transition-colors duration-[var(--duration-fast)] ease-glass hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <X className="size-4" aria-hidden="true" />
       </button>
