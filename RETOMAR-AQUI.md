@@ -1,5 +1,18 @@
 # RETOMAR AQUI
 
+**🎯 EM ANDAMENTO (02/09, tarde) — "Ajustes pós-teste em produção", 4 itens
+aprovados pelo dono, NENHUM implementado ainda.** Nota completa, com decisões,
+causas raiz e file:line: `docs/superpowers/specs/2026-09-02-ajustes-pos-teste-producao.md`.
+Caminho *bounded*: sem plano SDD, implementar direto item a item (A senha 6 →
+B permissão/PGRST116 → C selo da DRE → D acumulado do ano), TDD **enxuto** por
+ordem do dono ("corta os testes exagerados"): unit nas funções puras, 1 teste
+de browser por item visual. Os dois lançamentos sujos (R$ 2,3 bi de 30/08 e
+R$ 230 mi de set/2000) já foram apagados do banco em 02/09. Dados de teste do
+dia (orçamento R$ 500; funcionário "Teste Toast QA") ficam até o dono decidir.
+Não usar o MCP do Chrome nesta fase (pedido do dono: gasta token).
+
+---
+
 **02/09 — fase Avisos (toast de sucesso/erro nas gravações do Volt Empresa)
 FECHADA de verdade no branch `worktree-empresa-polimento`.** Spec
 `docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`,
