@@ -1,5 +1,75 @@
 # RETOMAR AQUI
 
+**✅ FECHADAS, commitadas no branch `worktree-empresa-polimento`, PUSH RETIDO
+por ordem do dono (02/09, apresentação ao vivo em produção) — duas fases:
+FitaCaixa + Metas de receita.**
+
+- **FitaCaixa** (Painel) — `03ff29d`. Arrastar a fita de lançamentos do mês
+  ativo nos dois sentidos (mouse), mostrar a data de cada lançamento, e o
+  clique numa linha leva até ela em Lançamentos.
+- **Metas de receita** (Orçamento) — `3cd99f1`. O orçamento por centro de
+  custo ganha um segundo cartão, "Metas de receita", ao lado do "Tetos de
+  gasto" de sempre — mesma granularidade (categoria + setor + mês), zero
+  mudança de banco. `agregarOrcadoPorCentro` (`lib/agregacao.ts`) ganhou o
+  3º parâmetro `categorias` e separa cada orçamento pelo tipo (despesa =
+  teto, receita = meta); `OrcadoXRealizado.tsx` ganhou a prop `lado`
+  (`gasto`/`receita`); `OrcadoCompacto.tsx` (Painel) ganhou a linha "Meta de
+  receita" no rodapé; `OrcamentoPage.tsx` renderiza os dois cartões.
+  Spec: `docs/superpowers/specs/2026-09-02-metas-de-receita.md`.
+
+**Portão (projeto por projeto, 02/09):**
+- `lint`/`build` limpos (pre-commit rodou os dois no commit `3cd99f1`).
+- `unit` **847 passed / 0 failed** (845 de piso + o novo unit de
+  `dre-agregacao.spec.ts`).
+- `visual-empresa` **493 passed** (piso) **+ 1 novo** (`metas-de-receita.spec.ts`,
+  fumaça única: meta batida aparece no cartão) **/ 1 failed conhecido, NÃO
+  desta fase** — `eixo-saida-entrada.spec.ts:155` (`"+ Entrada"` grava…),
+  strict-mode violation por dois links batendo no mesmo nome acessível
+  "Venda de setembro" no Painel. Confirmado **pré-existente**: falha do
+  mesmo jeito rodada isolada e rodada com `git stash` voltando ao `03ff29d`
+  puro, sem nenhuma mudança desta sessão — não é flake de contenção (é
+  determinístico), mas também não é regressão de FitaCaixa nem de Metas de
+  receita. Fica registrado como dívida nova a investigar; não consertado
+  aqui (fora do escopo das duas fases).
+- `visual` **218 passed / 2 skipped** (piso) — a primeira rodada acusou 1
+  falha em `mare.spec.ts` (o flake documentado no CLAUDE.md, item 2 das
+  "Armadilhas conhecidas"); isolado rodou **14/14** limpo.
+
+**⚠️ PUSH NÃO FEITO — ordem explícita do dono (02/09): "não faz deploy de
+nada", o app em produção está numa apresentação ao vivo.** Trabalho
+commitado localmente em `worktree-empresa-polimento`, `origin/master`
+continua no que já estava publicado antes desta sessão. Quando o dono
+autorizar: `git push origin worktree-empresa-polimento:master` — o portão
+já está verde (com a única falha pré-existente documentada acima).
+
+**Roteiro pra validar à mão em `volt-empresa.vercel.app` (só depois do
+push):**
+
+*FitaCaixa (Painel):*
+1. Abrir o Painel do mês ativo, achar a fita de lançamentos (visual de fita
+   de caixa registradora, bordas tracejadas).
+2. Arrastar a fita com o mouse pros dois lados — deve rolar suave, sem
+   travar numa ponta.
+3. Conferir que cada cartão da fita mostra a data do lançamento.
+4. Clicar num cartão da fita — deve levar para a linha certa em
+   Lançamentos (não só abrir a aba, a linha específica).
+
+*Metas de receita (Orçamento):*
+1. Abrir a aba Orçamento — devem aparecer DOIS cartões: "Tetos de gasto"
+   (o de sempre) em cima, "Metas de receita" embaixo.
+2. Clicar "Definir meta" no cartão de baixo, escolher uma categoria de
+   RECEITA, um centro de custo (ou "Sem centro definido") e um valor —
+   salvar.
+3. Lançar uma entrada (receita) nessa categoria/centro que ultrapasse a
+   meta — o bloco deve virar verde com "meta batida — R$ X acima".
+4. Lançar uma entrada abaixo da meta — texto deve ser "X% da meta — faltam
+   R$ Y", sem alerta (a menos que o dia do mês já esteja ≥ 20 e abaixo de
+   50%).
+5. No Painel, conferir a linha "Meta de receita" no rodapé do cartão
+   compacto — some quando não há nenhuma meta no mês.
+
+---
+
 **✅ FECHADA (02/09, noite) — fase "Perfil": a página `/empresa/perfil`
 substituiu o `PerfilDialog`.** Spec
 `docs/superpowers/specs/2026-09-02-perfil-design.md`, plano
