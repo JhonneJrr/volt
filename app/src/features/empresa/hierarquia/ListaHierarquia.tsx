@@ -50,6 +50,7 @@ import { useEffect, useState } from 'react';
 import { cn } from '../../../components/ui/utils';
 import { formatBRLSemCentavos } from '../../../lib/format';
 import { useCategorias } from '../../../lib/hooks';
+import { iniciais } from '../../../lib/nomes';
 import type { Escopo } from '../../../lib/permissoes';
 import type { UUID } from '../../../types';
 import { CategoriasDoSetor } from '../components/CategoriasDoSetor';
@@ -163,17 +164,6 @@ function escalaNaLista(faixa: FaixaDeGrau): { numeral: string; barra: string } {
     return { numeral: 'pt-[6px] text-[16px] text-text-secondary', barra: 'w-[3px] opacity-50' };
   }
   return { numeral: 'pt-[7px] text-[15px] text-text-secondary', barra: 'w-[3px] opacity-[32%]' };
-}
-
-/** Duplicado de propósito de `CartaoDePessoa.tsx` — a função é 4 linhas puras,
- *  e reusar o componente inteiro (um `<button>` com outra caixa e outro
- *  tamanho de avatar) obrigaria a parametrizá-lo para servir a duas
- *  gramáticas. A Grade segue intocada. */
-function iniciais(nome: string): string {
-  const partes = nome.trim().split(/\s+/);
-  const primeira = partes[0]?.[0] ?? '?';
-  const ultima = partes.length > 1 ? (partes.at(-1)?.[0] ?? '') : '';
-  return (primeira + ultima).toUpperCase();
 }
 
 /**

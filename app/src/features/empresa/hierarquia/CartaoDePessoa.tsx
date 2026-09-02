@@ -19,13 +19,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { cn } from '../../../components/ui/utils';
 import type { PessoaNaMatriz } from './montarMatriz';
 import type { UUID } from '../../../types';
-
-function iniciais(nome: string): string {
-  const partes = nome.trim().split(/\s+/);
-  const primeira = partes[0]?.[0] ?? '?';
-  const ultima = partes.length > 1 ? (partes.at(-1)?.[0] ?? '') : '';
-  return (primeira + ultima).toUpperCase();
-}
+import { iniciais } from '../../../lib/nomes';
 
 export function CartaoDePessoa({
   pessoa,
