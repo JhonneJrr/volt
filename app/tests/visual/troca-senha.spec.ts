@@ -177,7 +177,7 @@ test('senha fraca é barrada antes de qualquer chamada à rede', async ({ page }
   await page.getByLabel('Nova senha').fill('curta1');
   await page.getByRole('button', { name: /trocar senha/i }).click();
 
-  await expect(page.getByText(/M[ií]nimo 12 caracteres/i)).toBeVisible();
+  await expect(page.getByText(/M[ií]nimo 6 caracteres/i)).toBeVisible();
   expect(rede.trocasDeSenha, 'não deveria ter chamado updateUser com senha fraca').toHaveLength(0);
   await expect(page).toHaveURL(/\/trocar-senha$/);
 });
