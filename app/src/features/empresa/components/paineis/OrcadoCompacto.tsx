@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { cn } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
 import { agregarOrcadoPorCentro, nomeDoCentro } from '../../../../lib/agregacao';
-import { useOrcamentos, useSetores } from '../../../../lib/hooks';
+import { useCategorias, useOrcamentos, useSetores } from '../../../../lib/hooks';
 import { paths } from '../../../../routes/paths';
 import { RotuloDeMicroprocesso } from '../RotuloDeMicroprocesso';
 import type { Transacao, UUID } from '../../../../types';
@@ -48,21 +48,40 @@ export function OrcadoCompacto({
 }) {
   const setoresQuery = useSetores(espacoId);
   const orcamentosQuery = useOrcamentos({ mesReferencia });
+  // Fase Metas de receita (02/09): a mesma `useCategorias` que o resto do
+  // Painel já dispara (dedupe pela chave) — precisa dela para separar teto
+  // de meta em `agregarOrcadoPorCentro`.
+  const categoriasQuery = useCategorias();
 
-  const isPending = itensPending || setoresQuery.isPending || orcamentosQuery.isPending;
-  const isError = itensError || setoresQuery.isError || orcamentosQuery.isError;
+  const isPending = itensPending || setoresQuery.isPending || orcamentosQuery.isPending || categoriasQuery.isPending;
+  const isError = itensError || setoresQuery.isError || orcamentosQuery.isError || categoriasQuery.isError;
 
-  const centros = useMemo(() => {
+  const todosOsCentros = useMemo(() => {
     if (isPending || isError) return [];
-    return agregarOrcadoPorCentro(orcamentosQuery.data ?? [], itens).sort((a, b) =>
-      nomeDoCentro(a.setorId, setoresQuery.data, setoresQuery.isPending).localeCompare(
-        nomeDoCentro(b.setorId, setoresQuery.data, setoresQuery.isPending),
-        'pt-BR',
-      ),
-    );
-  }, [isPending, isError, orcamentosQuery.data, itens, setoresQuery.data, setoresQuery.isPending]);
+    return agregarOrcadoPorCentro(orcamentosQuery.data ?? [], itens, categoriasQuery.data ?? []);
+  }, [isPending, isError, orcamentosQuery.data, itens, categoriasQuery.data]);
 
-  if (isPending || isError || centros.length === 0) return null;
+  // Os 4 blocos do cartão continuam sendo só de GASTO (centros com teto).
+  const centros = useMemo(
+    () =>
+      todosOsCentros
+        .filter((c) => c.orcadoCent > 0)
+        .sort((a, b) =>
+          nomeDoCentro(a.setorId, setoresQuery.data, setoresQuery.isPending).localeCompare(
+            nomeDoCentro(b.setorId, setoresQuery.data, setoresQuery.isPending),
+            'pt-BR',
+          ),
+        ),
+    [todosOsCentros, setoresQuery.data, setoresQuery.isPending],
+  );
+
+  // A meta de receita da EMPRESA inteira: soma de todos os centros com meta.
+  const metaCent = todosOsCentros.reduce((s, c) => s + c.metaCent, 0);
+  const alcancadoCent = todosOsCentros.reduce((s, c) => s + c.alcancadoCent, 0);
+  const metaBatida = metaCent > 0 && alcancadoCent >= metaCent;
+  const percentualMeta = metaCent > 0 ? Math.round((alcancadoCent / metaCent) * 100) : 0;
+
+  if (isPending || isError || (centros.length === 0 && metaCent === 0)) return null;
 
   const dentroDoOrcado = centros.filter((c) => c.realizadoCent <= c.orcadoCent).length;
 
@@ -138,12 +157,32 @@ export function OrcadoCompacto({
         })}
       </ul>
 
-      <p
-        data-testid="orcado-compacto-rodape"
-        className="border-t border-border-glass pt-3 text-xs text-text-secondary"
-      >
-        {dentroDoOrcado} de {centros.length} centros dentro do orçado
-      </p>
+      {centros.length > 0 ? (
+        <p
+          data-testid="orcado-compacto-rodape"
+          className="border-t border-border-glass pt-3 text-xs text-text-secondary"
+        >
+          {dentroDoOrcado} de {centros.length} centros dentro do orçado
+        </p>
+      ) : null}
+
+      {/* Fase Metas de receita (02/09): uma linha só, somando a empresa;
+          some quando não há meta no mês. Verde ao bater. */}
+      {metaCent > 0 ? (
+        <p
+          data-testid="orcado-compacto-meta"
+          className={cn(
+            'num font-dado text-xs',
+            centros.length > 0 ? 'text-text-secondary' : 'border-t border-border-glass pt-3 text-text-secondary',
+          )}
+        >
+          Meta de receita:{' '}
+          <b className={cn('font-semibold', metaBatida ? 'text-positive' : 'text-text-primary')}>
+            {formatBRL(alcancadoCent / 100)}
+          </b>{' '}
+          de {formatBRL(metaCent / 100)} ({percentualMeta}%)
+        </p>
+      ) : null}
 
       {/* Rótulo de destino (achado A-3, Task 5): redundante com o `aria-label`
           acima ("Ver orçamento completo") -- `aria-hidden` para o leitor de

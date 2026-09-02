@@ -99,8 +99,17 @@ export function nomeDoCentro(
  */
 export interface CentroOrcado {
   setorId: UUID | null;
+  /** Teto de gasto: soma dos orçamentos de categorias de DESPESA do centro. */
   orcadoCent: number;
+  /** Gasto realizado contra esse teto. */
   realizadoCent: number;
+  /**
+   * Meta de receita (fase Metas de receita, 02/09, `1.2`): soma dos
+   * orçamentos de categorias de RECEITA do centro. Zero quando não há meta.
+   */
+  metaCent: number;
+  /** Receita alcançada contra essa meta. */
+  alcancadoCent: number;
 }
 
 /**
@@ -115,21 +124,35 @@ export interface CentroOrcado {
  * pelo `setor_id` do orçamento, somado em centavos inteiros), só mudou de
  * endereço. O CRUD/mutação (criar orçamento) continua inteiro dentro do
  * componente — esta função não sabe nada sobre diálogos nem `mutate`.
+ *
+ * Fase Metas de receita (02/09, `1.2`): o terceiro parâmetro, `categorias`,
+ * separa cada orçamento pelo TIPO da categoria — despesa vira teto de gasto
+ * (`orcadoCent`/`realizadoCent`, a conta de sempre, intocada), receita vira
+ * meta (`metaCent`/`alcancadoCent`, lendo o lado de receita da agregação).
+ * Sem a lista (chamadores antigos) ou categoria desconhecida (lista ainda
+ * em voo), tudo conta como teto de gasto — exatamente como antes.
  */
 export function agregarOrcadoPorCentro(
   orcamentos: ReadonlyArray<{ setor_id: UUID | null; categoria_id: string | null; limite: number }>,
   itens: Transacao[],
+  categorias?: ReadonlyArray<{ id: string; tipo: 'despesa' | 'receita' }>,
 ): CentroOrcado[] {
-  const mapa = new Map<UUID | null, { orcadoCent: number; realizadoCent: number }>();
+  const tipoPorCategoria = new Map((categorias ?? []).map((c) => [c.id, c.tipo]));
+  const mapa = new Map<UUID | null, { orcadoCent: number; realizadoCent: number; metaCent: number; alcancadoCent: number }>();
   for (const orc of orcamentos) {
     // Só as transações do MESMO centro de custo do orçamento — sem isto, o
     // gasto de um setor vazaria para o comparativo de outro.
     const doCentro = itens.filter((t) => t.setor_id === orc.setor_id);
     const agregado = agregarPorCategoria(doCentro).find((l) => l.categoriaId === orc.categoria_id);
-    const realizado = agregado?.despesa ?? 0;
-    const atual = mapa.get(orc.setor_id) ?? { orcadoCent: 0, realizadoCent: 0 };
-    atual.orcadoCent += emCentavos(orc.limite);
-    atual.realizadoCent += emCentavos(realizado);
+    const atual = mapa.get(orc.setor_id) ?? { orcadoCent: 0, realizadoCent: 0, metaCent: 0, alcancadoCent: 0 };
+    const ehMeta = orc.categoria_id !== null && tipoPorCategoria.get(orc.categoria_id) === 'receita';
+    if (ehMeta) {
+      atual.metaCent += emCentavos(orc.limite);
+      atual.alcancadoCent += emCentavos(agregado?.receita ?? 0);
+    } else {
+      atual.orcadoCent += emCentavos(orc.limite);
+      atual.realizadoCent += emCentavos(agregado?.despesa ?? 0);
+    }
     mapa.set(orc.setor_id, atual);
   }
   return [...mapa.entries()].map(([setorId, v]) => ({ setorId, ...v }));

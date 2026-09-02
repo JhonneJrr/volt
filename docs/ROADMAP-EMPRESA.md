@@ -2246,6 +2246,11 @@ correspondia a dívida numerada; as que ficam são as abaixo.
     paridade com os outros 3). Precisa da palavra do dono sobre qual troca ele
     aceita.
 53. **A cor categórica do setor colide com a cor semântica de dinheiro.**
+    ⏳ Decisão do dono em 02/09 (conselho duplo — ver abaixo): fica como dívida
+    por enquanto, sem prazo. Confirmado que qualquer troca de paleta toca o
+    app Pessoal também (`contas` usa o mesmo índice 7) — não é conserto
+    mecânico, e continua exigindo escolha explícita de design quando ele
+    quiser.
     `hierarquia/corDoSetor.ts` deriva a cor do setor de `CATEGORICAL_PALETTE`
     (`components/charts/palette.ts`), que inclui `#D65763` (vermelho-rosado,
     índice 7) e `#5A9E4B` (verde, índice 6). No Empresa, vermelho e verde já
@@ -2276,11 +2281,13 @@ correspondia a dívida numerada; as que ficam são as abaixo.
       a 53 — aqui são os próprios números, não a paleta de setor).
     - Densidade de informação muito desigual (telas com 70%+ de vazio ao
       lado de telas cheias).
-55. **Os marcadores `+` do `.cartao-terminal` ficam só no canto direito.**
-    `src/index.css` ~linha 363: `::before` e `::after` ambos em `right: 10px`
-    (top-right e bottom-right). A referência aprovada fala em "marcadores nos
-    cantos" sem dizer 2 ou 4. Ambíguo — o dono precisa dizer a intenção antes
-    de alguém desenhar os outros dois.
+55. ✅ **RESOLVIDA em 02/09.** Decisão do dono: mantém só 2 marcadores (canto
+    direito, como já está) — não são 4. Nenhuma mudança de código.
+    <details><summary>texto original</summary>Os marcadores `+` do
+    `.cartao-terminal` ficam só no canto direito. `src/index.css` ~linha 363:
+    `::before` e `::after` ambos em `right: 10px` (top-right e bottom-right).
+    A referência aprovada fala em "marcadores nos cantos" sem dizer 2 ou
+    4.</details>
 56. **A topbar muda de forma entre telas** (o "Buscar ou comandar…" quebra
     linha em algumas capturas; o título parece um pouco maior em outras). A
     hipótese é FOUT das fontes web: `index.html` carrega Inter/Space
@@ -2292,13 +2299,16 @@ correspondia a dívida numerada; as que ficam são as abaixo.
     self-host com `preload`, ou `font-display: optional` — tem custo próprio
     (o `optional` pode deixar a fonte de fallback na primeira visita). Medir
     antes de mexer: capturar a mesma tela com a fonte já em cache e sem.
-57. **A fita "(13.1) lançamentos" do Painel é o único bloco da página fora
-    de um `cartao-terminal`.** `PainelPage.tsx` ~linha 369 + `FitaCaixa.tsx`.
-    Não foi envolvida porque a fita é desenho PROPOSITAL do protótipo v4
-    aprovado (fita de caixa registradora com bordas tracejadas, marquee e a
-    tesoura em `-top-[11px]` sobre a borda de cima) — pôr um cartão em volta
-    aninha dois vocabulários e a tesoura colidiria com o marcador `+` do
-    canto. Precisa o dono dizer se a fita continua fita ou vira cartão.
+57. ✅ **RESOLVIDA em 02/09.** Decisão do dono: continua fita (não vira
+    cartão terminal) — confirmado depois da fase FitaCaixa (arrasto + data)
+    mudar o visual dela no mesmo dia. Nenhuma mudança de código.
+    <details><summary>texto original</summary>A fita "(13.1) lançamentos" do
+    Painel é o único bloco da página fora de um `cartao-terminal`.
+    `PainelPage.tsx` ~linha 369 + `FitaCaixa.tsx`. Não foi envolvida porque a
+    fita é desenho PROPOSITAL do protótipo v4 aprovado (fita de caixa
+    registradora com bordas tracejadas, marquee e a tesoura em `-top-[11px]`
+    sobre a borda de cima) — pôr um cartão em volta aninha dois vocabulários
+    e a tesoura colidiria com o marcador `+` do canto.</details>
 
 ### Da fase Avisos — feedback de gravação (01/09)
 
@@ -2326,6 +2336,22 @@ substituiu o `PerfilDialog`; zero backend nesta fase.
 | 65 | **Tema e moeda** no Perfil (colunas `perfis.tema`/`moeda` já existem) | Fora do escopo pedido |
 | 66 | **Polimento do gráfico da DRE (`SerieDeResultado.tsx`)** | Decisão do dono (02/09): "está funcional, não é tão importante". Se entrar um dia: pedir a REFERÊNCIA visual dele antes de desenhar (4 reprovações de conceito na Fase B) |
 | 67 | **`<Avatar>` nas listas de Pessoas/Hierarquia** (`CartaoDePessoa.tsx`, `ListaHierarquia.tsx`) | Os dois têm anel de cor por setor e `bg-text-muted` próprios; só a função `iniciais()` foi unificada (`lib/nomes.ts`). Trocar o círculo pelo componente é tarefa de consistência, não de comportamento |
+
+### Achado ao popular dados de demonstração (02/09)
+
+68. **O aviso de recorte por setor (`EstadoVazioRecorte`, "Você está vendo só
+    o setor X") só existe em `GastoPorSetor.tsx`.** Medido em produção com
+    login real de funcionário (`Empresa Teste QA`, escopo `setor`): o hero do
+    `PainelPage.tsx` (Saldo do mês, Fluxo, mini-DRE) e o `DrePage.tsx`
+    mostram o saldo já recortado pelo RLS (`transacoes_select`, 0032) **sem
+    nenhum rótulo** dizendo que é só do setor de quem está olhando — um
+    Supervisor de Operações vê "Saldo do mês: −R$ 20.432" com a MESMA cara de
+    "saldo da empresa inteira". O dado está certo (é o RLS fazendo o trabalho
+    dele); falta só estender o mesmo componente `EstadoVazioRecorte`/um selo
+    equivalente ao hero do Painel e aos medidores da DRE, para quem tem
+    escopo `setor` ou `proprios` ver a mesma honestidade que `GastoPorSetor`
+    já mostra. Não é urgente — só importa quando alguém demonstra a visão de
+    um funcionário sem narrar o contexto ao vivo.
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 

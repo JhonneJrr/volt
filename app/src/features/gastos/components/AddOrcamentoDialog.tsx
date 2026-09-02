@@ -47,6 +47,21 @@ export type AddOrcamentoDialogProps = {
    * (mesma razão do caso 1 da nota da 0031).
    */
   setoresDisponiveis?: Setor[];
+  /**
+   * Fase Metas de receita (02/09, só no Volt Empresa): o MESMO formulário
+   * serve para definir uma META por categoria de receita — muda só o que se
+   * lê (título, descrição, rótulo do valor, botão, vazio). Ausente = os
+   * textos de sempre ("Definir orçamento", "Limite mensal"…); o app pessoal
+   * nunca passa isto.
+   */
+  rotulos?: Partial<{
+    titulo: string;
+    descricao: string;
+    valor: string;
+    erroValor: string;
+    salvar: string;
+    semCategorias: string;
+  }>;
 };
 
 type Erros = Partial<Record<'limite' | 'categoria', string>>;
@@ -61,8 +76,19 @@ export function AddOrcamentoDialog({
   categoriaEmEdicao = null,
   onExcluir,
   setoresDisponiveis,
+  rotulos,
 }: AddOrcamentoDialogProps) {
   const formId = useId();
+  const texto = {
+    titulo: rotulos?.titulo ?? 'Definir orçamento',
+    descricao: rotulos?.descricao ?? `Defina um teto de gasto por categoria para ${mesLabel}.`,
+    valor: rotulos?.valor ?? 'Limite mensal',
+    erroValor: rotulos?.erroValor ?? 'Informe um limite maior que zero.',
+    salvar: rotulos?.salvar ?? 'Salvar orçamento',
+    semCategorias:
+      rotulos?.semCategorias ??
+      `Todas as categorias de despesa já têm orçamento definido para ${mesLabel}. Edite um orçamento existente ou crie uma nova categoria de despesa.`,
+  };
   const editando = registroEmEdicao !== null;
   // Na criação, só há como orçar se sobrou ao menos uma categoria de despesa.
   const semCategorias = !editando && categoriasDisponiveis.length === 0;
@@ -97,8 +123,7 @@ export function AddOrcamentoDialog({
     const limiteNum = parseValorBRL(limite);
     const novosErros: Erros = {};
     if (!editando && !categoriaId) novosErros.categoria = 'Escolha uma categoria.';
-    if (!Number.isFinite(limiteNum) || limiteNum <= 0)
-      novosErros.limite = 'Informe um limite maior que zero.';
+    if (!Number.isFinite(limiteNum) || limiteNum <= 0) novosErros.limite = texto.erroValor;
 
     if (Object.keys(novosErros).length > 0) {
       setErros(novosErros);
@@ -123,12 +148,8 @@ export function AddOrcamentoDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      titulo={editando ? 'Editar orçamento' : 'Definir orçamento'}
-      descricao={
-        editando
-          ? `Ajuste o limite planejado para ${mesLabel}.`
-          : `Defina um teto de gasto por categoria para ${mesLabel}.`
-      }
+      titulo={editando ? 'Editar orçamento' : texto.titulo}
+      descricao={editando ? `Ajuste o limite planejado para ${mesLabel}.` : texto.descricao}
       footer={
         <div className="flex flex-col gap-3">
           <div className="flex gap-3">
@@ -137,7 +158,7 @@ export function AddOrcamentoDialog({
             </Button>
             {podeSalvar ? (
               <Button type="submit" form={formId} fullWidth>
-                {editando ? 'Salvar alterações' : 'Salvar orçamento'}
+                {editando ? 'Salvar alterações' : texto.salvar}
               </Button>
             ) : null}
           </div>
@@ -148,10 +169,7 @@ export function AddOrcamentoDialog({
       }
     >
       {semCategorias ? (
-        <p className="py-4 text-center text-sm text-text-secondary">
-          Todas as categorias de despesa já têm orçamento definido para {mesLabel}. Edite um
-          orçamento existente ou crie uma nova categoria de despesa.
-        </p>
+        <p className="py-4 text-center text-sm text-text-secondary">{texto.semCategorias}</p>
       ) : (
         <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
           {editando ? (
@@ -226,7 +244,7 @@ export function AddOrcamentoDialog({
           ) : null}
 
           <InputMoeda
-            label="Limite mensal"
+            label={texto.valor}
             leadingSlot="R$"
             placeholder="0,00"
             value={limite}

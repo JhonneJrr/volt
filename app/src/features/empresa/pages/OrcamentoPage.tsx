@@ -16,6 +16,11 @@ import { OrcadoXRealizado } from '../components/OrcadoXRealizado';
  * mesmo mês — esta página só move ONDE ela é consumida. A agregação em si
  * continua inteira dentro de `OrcadoXRealizado` (Task 9); esta task não
  * mexeu nela.
+ *
+ * Fase Metas de receita (02/09, `1.2` metas e budget): a página passou a ter
+ * DOIS cartões do mesmo componente — tetos de gasto em cima (o de sempre) e
+ * metas de receita embaixo (`lado="receita"`). Mesmas queries; nada novo de
+ * banco (`orcamentos.limite` já aceita categoria de receita).
  */
 export function OrcamentoPage() {
   const { espacoId } = useEspacoAtivo();
@@ -24,21 +29,24 @@ export function OrcamentoPage() {
   const { data: itens, isPending, isError } = useTransacoes({ dataInicio, dataFim });
   const { data: categorias, isPending: categoriasPending, isError: categoriasError } = useCategorias();
 
+  const comum = {
+    espacoId,
+    itens: itens ?? [],
+    itensPending: isPending,
+    itensError: isError,
+    categorias,
+    categoriasPending,
+    categoriasError,
+    mesReferencia,
+    mesLabel: rotulo,
+  };
+
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
 
-      <OrcadoXRealizado
-        espacoId={espacoId}
-        itens={itens ?? []}
-        itensPending={isPending}
-        itensError={isError}
-        categorias={categorias}
-        categoriasPending={categoriasPending}
-        categoriasError={categoriasError}
-        mesReferencia={mesReferencia}
-        mesLabel={rotulo}
-      />
+      <OrcadoXRealizado {...comum} lado="gasto" />
+      <OrcadoXRealizado {...comum} lado="receita" />
     </div>
   );
 }

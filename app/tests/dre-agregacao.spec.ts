@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { compararPeriodos, resultadoPorSetor, serieMensal, variacao } from '../src/lib/agregacao';
+import { agregarOrcadoPorCentro, compararPeriodos, resultadoPorSetor, serieMensal, variacao } from '../src/lib/agregacao';
 import { inicioDaJanela, periodoAnterior } from '../src/lib/format';
 import type { Transacao } from '../src/types';
 
@@ -33,6 +33,34 @@ test('centavos: a soma por setor nao herda erro de float', () => {
     t({ setor_id: 'com', tipo: 'entrada', valor: 0.2 }),
   ]);
   expect(linhas[0]!.receita).toBe(0.3);
+});
+
+// Fase Metas de receita (02/09): UM unit — o mesmo centro com um TETO
+// (categoria de despesa) e uma META (categoria de receita) devolve os quatro
+// números certos, e a soma de gasto de sempre não muda.
+test('agregarOrcadoPorCentro separa teto de gasto e meta de receita pelo tipo da categoria', () => {
+  const categorias = [
+    { id: 'cat-aluguel', tipo: 'despesa' as const },
+    { id: 'cat-vendas', tipo: 'receita' as const },
+  ];
+  const orcamentos = [
+    { setor_id: 'com', categoria_id: 'cat-aluguel', limite: 1000 },
+    { setor_id: 'com', categoria_id: 'cat-vendas', limite: 5000 },
+  ];
+  const itens = [
+    t({ setor_id: 'com', categoria_id: 'cat-aluguel', tipo: 'saida', valor: 1200.5 }),
+    t({ setor_id: 'com', categoria_id: 'cat-vendas', tipo: 'entrada', valor: 6100 }),
+    // Receita de OUTRA categoria não conta para a meta de Vendas.
+    t({ setor_id: 'com', categoria_id: null, tipo: 'entrada', valor: 900 }),
+  ];
+  expect(agregarOrcadoPorCentro(orcamentos, itens, categorias)).toEqual([
+    { setorId: 'com', orcadoCent: 100000, realizadoCent: 120050, metaCent: 500000, alcancadoCent: 610000 },
+  ]);
+  // Sem a lista de categorias (chamadores antigos), tudo é teto de gasto —
+  // exatamente a conta de sempre.
+  expect(agregarOrcadoPorCentro([orcamentos[0]!], itens)).toEqual([
+    { setorId: 'com', orcadoCent: 100000, realizadoCent: 120050, metaCent: 0, alcancadoCent: 0 },
+  ]);
 });
 
 test('variacao devolve a fracao de mudanca contra o periodo anterior', () => {
