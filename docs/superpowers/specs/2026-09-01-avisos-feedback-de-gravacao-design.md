@@ -105,7 +105,7 @@ interface OpcoesCrud {
 Consequências:
 - **Família A** (linha rápida, checkbox, `ContasPage` que fecha o dialog antes de saber): erro em **toast**, via `crud.ts`. Nenhuma tela muda.
 - **Família B** (dialogs de criar funcionário/cargo/setor, painéis de pessoa/cargo/setor, `PessoasPage`): erro **continua inline**, como hoje. Cada `useMutation` desses hooks ganha **só** `onSuccess → avisar.sucesso('…')`. **Sem `onError` de toast** — evitaria mensagem dupla.
-- **Exceção a tratar:** `pages/HierarquiaPage.tsx:830-844` fecha o dialog de confirmação **antes** do resultado e mostra o `role="alert"` na página (comentário em `:833-835`). Sem formulário aberto → vira **toast de erro**, e o alerta inline **sai**. Mesma análise para `components/CategoriasDoSetor.tsx:371,385` e `pages/PessoasPage.tsx:215-241`: onde o alerta é renderizado **fora** de um dialog/painel aberto, migra pra toast; onde está dentro, fica.
+- **Nenhuma migração inline → toast nesta fase** (corrigido ao escrever o plano, 01/09). Os três candidatos que este spec listou na primeira versão não passam pela regra: `pages/HierarquiaPage.tsx:830-844` (`AbaCargos.apagar`) e as ações da tabela de `pages/PessoasPage.tsx:215-241` (`LinhaDeMembro`) são **código dormente das abas** — só alcançável com `volt.hierarquia.visao = 'abas'` no `localStorage` (dívida "código das abas dormente", PARTE 6) — e não há caminho de browser para provar a migração; e o alerta de `components/CategoriasDoSetor.tsx:391` é renderizado **dentro do painel de Setor, que continua aberto** — exatamente o caso "há formulário aberto → inline". O mesmo vale para `PainelDeCargo.confirmarApagar` (`:171-183`), `PainelDeSetor` e `PainelDePessoa`: o `ConfirmDialog` fecha antes do resultado, mas o **painel** fica, e é nele que o erro aparece. A regra fica provada pela prova 5 (§5.2): erro em formulário aberto → só o alerta inline, nenhum toast.
 - **Textos de sucesso da Família B:** Pessoa adicionada · Cargo criado · Cargo atualizado · Cargo apagado · Setor criado · Setor atualizado · Setor apagado · Cargo alterado (definir cargo do membro) · Pessoa desligada / Pessoa reativada (definir ativo) · Pessoa removida.
 
 ### 3.5 Tom dos textos
@@ -173,11 +173,9 @@ negativo tem âncora positiva na mesma prova** (lição do RETOMAR-AQUI).
 6. **Pilha:** três POSTs 201 em sequência (< 4 s) → `[data-avisos] [role="status"]` `toHaveCount(3)`; um 4º → ainda 3 e o texto do 1º não está mais.
 7. **Dispensar:** clicar × remove aquele aviso (`toHaveCount(2)`) e os outros ficam (âncora: seus textos).
 8. **Escopo:** `AppShell` **pessoal** (`VITE_MODO` padrão, projeto `visual`): `[data-avisos]` `toHaveCount(0)` — com âncora positiva de que a tela renderizou (`getByRole('heading')`). Este vai em `tests/visual/`, não em `visual-empresa`.
-9. **Reduced motion:** com `emulateMedia({ reducedMotion: 'reduce' })` (a **opção de contexto** — `test.use({ reducedMotion })` de topo é aceita e ignorada no Playwright 1.61.1; lição do RETOMAR-AQUI), o aviso aparece com `transition-duration` `0s` medido por `getComputedStyle`.
+9. **Reduced motion:** com `page.emulateMedia({ reducedMotion: 'reduce' })` (nunca `test.use({ reducedMotion })` de topo — aceita e ignorada no Playwright 1.61.1; guarda `sem-reducedmotion-fora-de-contextoptions.spec.ts`), o aviso aparece com `transition-property` `none` medido por `getComputedStyle` (é o que `motion-reduce:transition-none` produz; a duração continua declarada, mas nada transiciona).
 
-Os specs afetados pela migração inline→toast da 3.4 (`HierarquiaPage`
-apagar cargo; `CategoriasDoSetor`; `PessoasPage`) têm os `expect` do alerta
-inline **movidos** para o toast, não apagados.
+Nenhum spec existente muda de asserção: não há migração inline→toast (§3.4).
 
 ## 6. Fora do escopo — dívidas registradas, não feitas
 
@@ -199,4 +197,4 @@ Entram na PARTE 6 do `docs/ROADMAP-EMPRESA.md` ao fechar a fase:
 
 ## 8. Como este spec vira trabalho
 
-`superpowers:writing-plans` → plano em `docs/superpowers/plans/2026-09-01-avisos-feedback-de-gravacao.md`, executado por `superpowers:subagent-driven-development` com os templates verbatim. Ordem sugerida: store + testes unit → renderer + montagem no shell → `crud.ts` + declarações → Família B → migrações da 3.4 → portão de fecho.
+`superpowers:writing-plans` → plano em `docs/superpowers/plans/2026-09-01-avisos-feedback-de-gravacao.md`, executado por `superpowers:subagent-driven-development` com os templates verbatim. Ordem: store + testes unit → renderer + montagem no shell → `crud.ts` + declarações → Família B → escopo do pessoal, dívidas e portão de fecho.
