@@ -262,11 +262,6 @@ function ConteudoDoPainelDeSetor({
                 {erro}
               </p>
             )}
-            {salvo && !erro && (
-              <p role="status" className="text-sm text-positive">
-                Setor salvo.
-              </p>
-            )}
             <Button type="button" onClick={() => void salvar()} disabled={atualizarSetor.isPending || !hasMudanca}>
               {atualizarSetor.isPending ? 'Salvando…' : 'Salvar'}
             </Button>

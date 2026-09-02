@@ -586,8 +586,13 @@ for (const tema of ['claro', 'escuro'] as const) {
 // Medido aqui de verdade: as duas mensagens vivem direto sobre
 // `bg-surface-strong` (o fundo do PRÓPRIO painel -- nenhum wrapper `bg-*`
 // entre elas e a moldura, diferente do bloco de gasto acima).
+// A metade de SUCESSO deste teste saiu (fase dos avisos flutuantes, spec
+// `docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`):
+// a mensagem "Setor salvo." foi removida por ficar redundante com o toast
+// global -- decisão do dono, 01/09 -- então o par `--positive` sobre
+// `bg-surface-strong` que ela media não tem mais uso real no app para medir.
 for (const tema of ['claro', 'escuro'] as const) {
-  test(`Painel de Setor: contraste AA dos estados de erro e sucesso (tema ${tema})`, async ({ page }) => {
+  test(`Painel de Setor: contraste AA do estado de erro (tema ${tema})`, async ({ page }) => {
     await abrirPainelDeSetorParaMedicao(page, tema);
     const painel = page.getByRole('dialog', { name: 'Setor' });
     const medidos: string[] = [];
@@ -601,18 +606,6 @@ for (const tema of ['claro', 'escuro'] as const) {
     await painel.getByRole('button', { name: 'Salvar' }).click();
     const mensagemErroCor = 'text=Cor inválida — use o formato #RRGGBB (ex.: #7C6FE8).';
     await medir(page, tema, medidos, 'mensagem de erro "Cor inválida..." (negative sobre bg-surface-strong)', mensagemErroCor);
-
-    // Corrige a cor e salva de verdade -- estado de SUCESSO.
-    await painel.getByRole('textbox', { name: 'Cor (hex)' }).fill('#7C6FE8');
-    await painel.getByRole('button', { name: 'Salvar' }).click();
-    await expect(painel.getByText('Setor salvo.')).toBeVisible();
-    await medir(
-      page,
-      tema,
-      medidos,
-      'mensagem "Setor salvo." (positive sobre bg-surface-strong)',
-      '[role="dialog"] p[role="status"]',
-    );
 
     test.info().annotations.push({ type: `contraste-painel-setor-estados-${tema}`, description: medidos.join(' | ') });
   });
@@ -823,8 +816,13 @@ for (const tema of ['claro', 'escuro'] as const) {
   });
 }
 
+// A metade de SUCESSO deste teste saiu (fase dos avisos flutuantes, spec
+// `docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`):
+// a mensagem "Cargo salvo." foi removida por ficar redundante com o toast
+// global -- decisão do dono, 01/09 -- então o par `--positive` sobre
+// `bg-surface-strong` que ela media não tem mais uso real no app para medir.
 for (const tema of ['claro', 'escuro'] as const) {
-  test(`Painel de Cargo: contraste AA dos estados de erro e sucesso (tema ${tema})`, async ({ page }) => {
+  test(`Painel de Cargo: contraste AA do estado de erro (tema ${tema})`, async ({ page }) => {
     await abrirPainelDeCargoParaMedicao(page, tema, 'dono');
     const painel = page.getByRole('dialog', { name: 'Cargo' });
     const medidos: string[] = [];
@@ -840,29 +838,6 @@ for (const tema of ['claro', 'escuro'] as const) {
       medidos,
       'mensagem de erro "Informe o nome do cargo." (negative sobre bg-surface-strong)',
       'text=Informe o nome do cargo.',
-    );
-
-    // Corrige o nome (para um valor DIFERENTE do original -- "Salvar" só fica
-    // habilitado quando algo mudou, `EditorDeCargo.tsx:256`) e salva de
-    // verdade -- estado de SUCESSO. O PATCH precisa de uma resposta explícita
-    // (`.single()` em `atualizarCargo` rejeitaria a rede de contenção `[]`).
-    await page.route('**/rest/v1/cargos*', async (rota) => {
-      if (rota.request().method() !== 'PATCH') return rota.fallback();
-      await rota.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ...CARGO_GERENTE_PC, nome: 'Gerente Editado' }),
-      });
-    });
-    await painel.getByRole('textbox', { name: 'Nome do cargo' }).fill('Gerente Editado');
-    await painel.getByRole('button', { name: 'Salvar' }).click();
-    await expect(painel.getByText('Cargo salvo.')).toBeVisible();
-    await medir(
-      page,
-      tema,
-      medidos,
-      'mensagem "Cargo salvo." (positive sobre bg-surface-strong)',
-      '[role="dialog"] p[role="status"]',
     );
 
     test.info().annotations.push({ type: `contraste-painel-cargo-estados-${tema}`, description: medidos.join(' | ') });

@@ -248,12 +248,6 @@ export function EditorDeCargo({
             {erro}
           </p>
         )}
-        {salvo && !erro && (
-          <p className="text-sm text-positive" role="status">
-            Cargo salvo.
-          </p>
-        )}
-
         {rodapeExtra}
       </div>
     </div>

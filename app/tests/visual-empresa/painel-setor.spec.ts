@@ -151,7 +151,7 @@ test('editar o nome e a cor grava por atualizarSetor', async ({ page }) => {
   await painel.getByRole('textbox', { name: 'Cor (hex)' }).fill('#7C6FE8');
   await painel.getByRole('button', { name: 'Salvar' }).click();
 
-  await expect(painel.getByText('Setor salvo.')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="status"]')).toContainText('Setor atualizado');
   expect(corpoRecebido, 'o PATCH chegou com nome e cor').not.toBeNull();
   expect((corpoRecebido as unknown as Record<string, unknown>).nome).toBe('Comercial Novo');
   expect((corpoRecebido as unknown as Record<string, unknown>).cor).toBe('#7C6FE8');
@@ -237,7 +237,7 @@ test('editar so o nome NAO grava um icone que o usuario nunca escolheu', async (
   await painel.getByRole('textbox', { name: 'Nome do setor' }).fill('Comercial Novo');
   await painel.getByRole('button', { name: 'Salvar' }).click();
 
-  await expect(painel.getByText('Setor salvo.')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="status"]')).toContainText('Setor atualizado');
   expect(corpoRecebido, 'o PATCH chegou').not.toBeNull();
   expect(
     corpoRecebido && 'icone' in corpoRecebido,

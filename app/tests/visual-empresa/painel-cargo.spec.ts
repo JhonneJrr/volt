@@ -151,7 +151,7 @@ test('editar o nome e o grau grava por atualizarCargo', async ({ page }) => {
   await painel.getByRole('spinbutton', { name: 'Grau' }).fill('2');
   await painel.getByRole('button', { name: 'Salvar' }).click();
 
-  await expect(painel.getByText('Cargo salvo.')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="status"]')).toContainText('Cargo atualizado');
   expect(corpoRecebido, 'o PATCH chegou com nome e grau').not.toBeNull();
   expect((corpoRecebido as unknown as Record<string, unknown>).nome).toBe('Gerente Novo');
   expect((corpoRecebido as unknown as Record<string, unknown>).nivel).toBe(2);
@@ -218,7 +218,7 @@ test('editar so o nome preserva escopo, grau e permissoes originais no PATCH', a
   await painel.getByRole('textbox', { name: 'Nome do cargo' }).fill('Gerente Novo');
   await painel.getByRole('button', { name: 'Salvar' }).click();
 
-  await expect(painel.getByText('Cargo salvo.')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="status"]')).toContainText('Cargo atualizado');
   expect(corpoRecebido, 'o PATCH chegou').not.toBeNull();
   const corpo = corpoRecebido as unknown as Record<string, unknown>;
   expect(corpo.escopo, 'escopo nao deveria ter mudado').toBe(CARGO_GERENTE.escopo);

@@ -4,24 +4,17 @@
 Empresa) ENTREGUE no branch `worktree-empresa-polimento`.** Spec
 `docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`,
 plano `docs/superpowers/plans/2026-09-01-avisos-feedback-de-gravacao.md`, 5
-tarefas. Store puro (`lib/avisos.ts`), renderer só no `AppShellEmpresa`,
-`criarHooksCrud({ avisos })` nas 4 entidades da empresa, sucesso nos hooks da
-Hierarquia; erro em formulário aberto continua inline (regra §3.4). Dívidas 58–61 na
-PARTE 6 do ROADMAP. Portão: `lint`/`build` limpos, `unit` 830 passed, `visual`
-219 passed/2 skipped/0 failed. ⚠️ **`visual-empresa` NÃO fechou verde: 484
-passed/4 failed** (esperado 488/0) — as 4 quebras são
-`contraste-tokens.spec.ts` ("Painel de Setor"/"Painel de Cargo: contraste AA
-dos estados de erro e sucesso", claro e escuro). Causa raiz identificada, não
-corrigida (fora do escopo desta task, que não toca código de produção): a
-Task 4 (commit `fd272dc`) passou a disparar o toast de `avisos` NO MESMO
-evento que já mostrava a mensagem inline ("Setor salvo."/"Cargo salvo.")
-nesses dois painéis — o teste amostra a cor por PIXEL na tela real, e o
-toast (fixo, canto inferior direito) cobre visualmente esse pixel, medindo a
-própria superfície do toast (texto e fundo idênticos: 255,255,255 sobre
-255,255,255 no claro, 30,28,41 sobre 30,28,41 no escuro — reproduzido 2x
-isolado). Não é falha de medição de tempo (não é o padrão do `mare.spec.ts`).
-Fica registrado para o dono decidir: os dois avisos são redundantes de
-propósito, ou o inline devia sair quando o toast existe?
+tarefas (+ Task 6, achado real da Task 5). Store puro (`lib/avisos.ts`),
+renderer só no `AppShellEmpresa`, `criarHooksCrud({ avisos })` nas 4
+entidades da empresa, sucesso nos hooks da Hierarquia; erro em formulário
+aberto continua inline (regra §3.4). A mensagem inline "Setor salvo."/"Cargo
+salvo." que cobria o pixel medido pelos testes de contraste (achado da Task
+5) foi REMOVIDA (decisão do dono, 01/09) — o toast global é agora a única
+confirmação de sucesso desses dois painéis; o erro inline continua (Família
+B não mudou). Dívidas 58–61 na PARTE 6 do ROADMAP; a dívida 62 (redundância
+toast/inline) está resolvida. Portão: `lint`/`build` limpos, `unit` 830
+passed, `visual` 219 passed/2 skipped/0 failed, `visual-empresa` **488
+passed/0 failed** (Task 6 fechou o portão).
 ⚠️ Merge/push: autorização permanente do dono (28/08) vale — publicar só com o
 portão verde projeto por projeto.
 

@@ -373,7 +373,7 @@ test('GERENTE DELEGADO (gerir_cargos) edita e duplica um cargo mais fraco -- flu
 
   await page.getByLabel('Nome do cargo').fill('Analista Sênior');
   await page.getByRole('button', { name: 'Salvar' }).click();
-  await expect(page.getByText('Cargo salvo.')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="status"]')).toContainText('Cargo atualizado');
   expect(corpoPatch).toMatchObject({ nome: 'Analista Sênior' });
 
   // Duplicar herda o NÍVEL do original (Step 2.3 da Task 7) -- não o
@@ -626,7 +626,7 @@ test('atualizarCargo: Salvar de fato atualiza o cargo, e a tela confirma', async
   await page.getByLabel('Nome do cargo').fill('Analista Sênior');
   await page.getByRole('button', { name: 'Salvar' }).click();
 
-  await expect(page.getByText('Cargo salvo.')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="status"]')).toContainText('Cargo atualizado');
   expect(corpoPatch).toMatchObject({ nome: 'Analista Sênior' });
 });
 
@@ -672,7 +672,7 @@ test('atualizarCargo: mudar so o Grau habilita Salvar e manda "nivel" no PATCH; 
 
   await botaoSalvar.click();
 
-  await expect(page.getByText('Cargo salvo.')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="status"]')).toContainText('Cargo atualizado');
   expect(corpoPatch).toMatchObject({ nivel: 3 });
 });
 
@@ -703,8 +703,8 @@ test('atualizarCargo: uma falha (PGRST116, o "0 linhas" que o .single() transfor
   await page.getByLabel('Nome do cargo').fill('Analista Sênior');
   await page.getByRole('button', { name: 'Salvar' }).click();
 
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByText('Cargo salvo.')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toBeVisible(); // mantém — âncora positiva já existente
+  await expect(page.locator('[data-avisos] [role="status"]')).toHaveCount(0);
 });
 
 // ── Zero cargos não pode esconder o gatilho de criação (rodada 2, achado 1) ─
