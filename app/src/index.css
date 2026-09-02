@@ -361,8 +361,14 @@
    cascade layer, não só por especificidade (mesmo truque de `.tema-empresa
    .num`, seção 5 mais abaixo). */
 .tema-empresa .cartao-terminal { position: relative; border-radius: 20px; }
+/* Miniatura do mesmo vocabulário para os avisos flutuantes (spec Avisos §4):
+   mesmas marcas `+`, cantos mais justos. Sem `border-radius` aqui — o raio
+   é do componente. */
+.tema-empresa .cartao-terminal-sm { position: relative; }
 .tema-empresa .cartao-terminal::before,
-.tema-empresa .cartao-terminal::after {
+.tema-empresa .cartao-terminal::after,
+.tema-empresa .cartao-terminal-sm::before,
+.tema-empresa .cartao-terminal-sm::after {
   content: '+';
   position: absolute; right: 10px;
   font-family: var(--font-dado); font-size: 11px; line-height: 1;
@@ -370,6 +376,8 @@
 }
 .tema-empresa .cartao-terminal::before { top: 8px; }
 .tema-empresa .cartao-terminal::after { bottom: 8px; }
+.tema-empresa .cartao-terminal-sm::before { top: 4px; right: 8px; }
+.tema-empresa .cartao-terminal-sm::after { bottom: 4px; right: 8px; }
 
 .dark .tema-empresa {
   --bg-base: #0b0a12;

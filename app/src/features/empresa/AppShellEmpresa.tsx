@@ -10,7 +10,7 @@ import {
   lerMarcaPrimeiraPessoa,
   limparPrimeiraPessoa,
 } from '../../lib/primeiraPessoa';
-import { Button, cn } from '../../components/ui';
+import { Avisos, Button, cn } from '../../components/ui';
 import { PrimeiraPessoa } from './components/PrimeiraPessoa';
 import { ProvedorMesAtivo } from './MesAtivoEmpresa';
 import { TopbarEmpresa } from './components/TopbarEmpresa';
@@ -715,6 +715,11 @@ export function AppShellEmpresa() {
             casca (a protegida e a `__preview`), num lugar só. */}
         <Suspense fallback={<RouteFallback />}>{conteudo}</Suspense>
       </main>
+      {/* Avisos flutuantes (spec 2026-09-01-avisos): montado AQUI, dentro do
+          `.tema-empresa`, e em lugar nenhum do app pessoal — é a ausência lá
+          que mantém o escopo (D-1). Fora do `<main>` para não entrar no fluxo
+          nem no Suspense do conteúdo. */}
+      <Avisos />
     </div>
     </ProvedorMesAtivo>
   );
