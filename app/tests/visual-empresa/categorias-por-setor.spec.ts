@@ -309,7 +309,7 @@ test('gerir_pessoas com escopo PROPRIOS nao ve controles de escrita no proprio s
   await expect(painel.getByRole('button', { name: /excluir categoria comissão/i })).toHaveCount(0);
 });
 
-test('erro ao EXCLUIR categoria aparece inline -- nao falha em silencio (I1)', async ({ page }) => {
+test('erro ao EXCLUIR categoria vira toast -- nao falha em silencio, nao duplica inline', async ({ page }) => {
   await interceptarRest(page, 'espaco_membros', [
     { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
   ]);
@@ -344,27 +344,26 @@ test('erro ao EXCLUIR categoria aparece inline -- nao falha em silencio (I1)', a
   await page.getByRole('button', { name: 'Excluir', exact: true }).click();
 
   // Antes do I1: `mutateAsync` sem try/catch virava rejeição não tratada e o
-  // dialog de confirmação fechava como se tivesse dado certo. Agora o erro
-  // fica visível inline, `role="alert"`.
+  // dialog de confirmação fechava como se tivesse dado certo.
   //
-  // Achado NOVO da re-revisão: o `role="alert"` já estava no DOM antes deste
-  // fix, mas o dialog de confirmação continuava ABERTO por cima dele (o
-  // `Dialog` é `fixed inset-0 z-50` com backdrop opaco) -- `toBeVisible()`
-  // sozinho não detecta essa ocultação por sobreposição, porque só olha
-  // display/visibility/opacity do próprio elemento. Confirma explicitamente
-  // que o dialog fechou (deixando de existir sobre a página) ANTES de
-  // afirmar que o alerta está visível -- só assim a asserção prova que um
-  // usuário vidente realmente vê o erro, sem precisar fechar nada.
+  // Achado da revisão final de branch inteiro (Task 7, achado 1): o erro NÃO
+  // fica mais inline dentro do painel -- `useRemoverCategoria` passa por
+  // `criarHooksCrud({ avisos })`, que já dispara toast via `onError` de
+  // `crud.ts`. O `<p role="alert">` inline foi removido para não duplicar o
+  // sinal (o mesmo raciocínio do "Setor/Cargo salvo." que o dono já mandou
+  // tirar).
   //
-  // ⚠️ Re-apontado sem afrouxar: o alvo continua sendo O DIALOG DE
-  // CONFIRMAÇÃO, agora nomeado. `getByRole('dialog')` sem nome não serve
-  // mais, porque o PRÓPRIO painel de Setor é um `role="dialog"` (nome
-  // "Setor") -- e é ele que CONTÉM o alerta, não quem o esconde.
+  // Âncora positiva primeiro: confirma que o dialog fechou e que o toast
+  // realmente apareceu com o texto do erro mockado -- só depois de provar
+  // que o sinal existe em algum lugar é que a ausência dele no painel (a
+  // âncora negativa) prova a duplicação sumida, em vez de provar só que
+  // nada renderizou.
   await expect(page.getByRole('dialog', { name: /^Excluir "Comissão"\?$/ })).toHaveCount(0);
-  await expect(painel.getByRole('alert')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="alert"]')).toContainText('permission denied');
+  await expect(painel.getByRole('alert')).toHaveCount(0);
 });
 
-test('erro ao EDITAR categoria fecha o dialog e aparece inline -- nao fica atras do modal', async ({ page }) => {
+test('erro ao EDITAR categoria fecha o dialog e vira toast -- nao duplica inline', async ({ page }) => {
   await interceptarRest(page, 'espaco_membros', [
     { usuario_id: USUARIO_MOCK, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
   ]);
@@ -401,11 +400,12 @@ test('erro ao EDITAR categoria fecha o dialog e aparece inline -- nao fica atras
   // (nome/cor/ícone do setor) atrás do modal.
   await edicao.getByRole('button', { name: /salvar/i }).click();
 
-  // Mesma exigência do teste de exclusão acima, com a mesma correção de
-  // alvo: o dialog de EDIÇÃO some da tela (não fica sobrepondo o alerta)
-  // antes do erro ficar visível.
+  // Mesma correção da Task 7 aplicada ao teste de exclusão acima: âncora
+  // positiva (dialog fechou, toast apareceu com o texto do erro) antes da
+  // negativa (o alerta inline dentro do painel NÃO existe mais).
   await expect(page.getByRole('dialog', { name: 'Editar categoria' })).toHaveCount(0);
-  await expect(painel.getByRole('alert')).toBeVisible();
+  await expect(page.locator('[data-avisos] [role="alert"]')).toContainText('permission denied');
+  await expect(painel.getByRole('alert')).toHaveCount(0);
 });
 
 test('o DONO ve os dois setores e pode criar categoria em cada um', async ({ page }) => {

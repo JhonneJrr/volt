@@ -144,3 +144,37 @@ test('dispensar(id) remove só aquele; limpar() remove todos e cancela os timers
   relogio.avancar(60_000);
   expect(lerAvisos()).toEqual([]);
 });
+
+test('achado 3 (revisão final): a fila esvaziar por dispensar() destrava a pausa -- aviso seguinte expira sozinho', () => {
+  // Reproduz o cenário real: hover/foco pausa (`pausarExpiracao(true)`), e o
+  // elemento com foco é removido do DOM sem disparar blur (ex.: Enter/Espaço
+  // no botão × que se apaga a si mesmo) -- então `pausarExpiracao(false)`
+  // NUNCA roda. `dispensar` de tudo esvazia a fila; sem o conserto, `pausado`
+  // ficava travado em `true` e o próximo `avisar()` nascia com `cancelar:
+  // null` (nenhum timer armado), nunca expirando sozinho.
+  const a = avisar.sucesso('um');
+  pausarExpiracao(true);
+  dispensar(a);
+  expect(lerAvisos()).toEqual([]); // fila vazia, a pausa deveria ter zerado sozinha
+
+  // Âncora positiva: um aviso emitido DEPOIS da fila esvaziar recebe um
+  // timer de verdade e expira no tempo esperado -- não fica preso pra
+  // sempre.
+  avisar.sucesso('depois');
+  expect(lerAvisos()).toHaveLength(1);
+  relogio.avancar(DURACAO_MS.sucesso - 1);
+  expect(lerAvisos()).toHaveLength(1); // ainda não expirou
+  relogio.avancar(1);
+  expect(lerAvisos()).toEqual([]); // expirou sozinho -- a pausa não travou
+});
+
+test('achado 3 (revisão final): limpar() também zera a pausa', () => {
+  avisar.sucesso('um');
+  pausarExpiracao(true);
+  limpar();
+  expect(lerAvisos()).toEqual([]);
+
+  avisar.sucesso('depois');
+  relogio.avancar(DURACAO_MS.sucesso);
+  expect(lerAvisos()).toEqual([]); // expirou sozinho
+});

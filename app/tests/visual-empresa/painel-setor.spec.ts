@@ -155,6 +155,20 @@ test('editar o nome e a cor grava por atualizarSetor', async ({ page }) => {
   expect(corpoRecebido, 'o PATCH chegou com nome e cor').not.toBeNull();
   expect((corpoRecebido as unknown as Record<string, unknown>).nome).toBe('Comercial Novo');
   expect((corpoRecebido as unknown as Record<string, unknown>).cor).toBe('#7C6FE8');
+
+  // Achado 2 da revisão final de branch inteiro (Task 7): o toast fica FORA
+  // do `role="dialog" aria-modal="true"` do painel, e leitor de tela
+  // tipicamente suprime conteúdo fora do modal focado -- este `sr-only`
+  // DENTRO do painel é a confirmação que sobra para quem usa AT.
+  // `toBeVisible()` não serve para `sr-only` (é intencionalmente invisível);
+  // a prova é presença no DOM com o texto certo.
+  // `getByRole(..., { name })` calcula o NOME ACESSÍVEL, e o algoritmo de
+  // accname do Chromium não conta texto de um elemento `sr-only` (clip a
+  // 0×0) como contribuição de nome -- mesmo estando no DOM e sendo lido por
+  // leitor de tela de verdade. Por isso o alvo aqui é `role="status"` SEM
+  // filtro de nome, com o texto conferido por `toHaveText` (que lê
+  // `textContent`, não o accname).
+  await expect(painel.locator('[role="status"].sr-only')).toHaveText('Setor salvo.');
 });
 
 /**

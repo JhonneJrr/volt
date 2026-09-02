@@ -125,9 +125,17 @@ function ConteudoDoPainelDeSetor({
   const [erro, setErro] = useState<string | null>(null);
   const [paraApagar, setParaApagar] = useState(false);
   const [erroApagar, setErroApagar] = useState<string | null>(null);
+  // Achado 2 da revisão final de branch inteiro (Task 7): a Task 6 removeu a
+  // pill visível "Setor salvo." confiando no toast, mas o toast vive FORA do
+  // `role="dialog" aria-modal="true"` deste painel -- leitor de tela
+  // tipicamente suprime conteúdo fora do modal focado. `anuncioSucesso`
+  // reintroduz só a confirmação para quem usa AT, sem caixa visível
+  // nenhuma (`sr-only`), sem repetir o texto para quem enxerga.
+  const [anuncioSucesso, setAnuncioSucesso] = useState(false);
 
   function limparFeedback() {
     if (erro) setErro(null);
+    if (anuncioSucesso) setAnuncioSucesso(false);
   }
 
   async function salvar() {
@@ -167,6 +175,7 @@ function ConteudoDoPainelDeSetor({
     };
     try {
       await atualizarSetor.mutateAsync({ setorId: setor.id, entrada });
+      setAnuncioSucesso(true);
     } catch (e) {
       setErro(mensagemDoBanco(e));
     }
@@ -256,6 +265,11 @@ function ConteudoDoPainelDeSetor({
             {erro && (
               <p role="alert" className="text-sm text-negative">
                 {erro}
+              </p>
+            )}
+            {anuncioSucesso && (
+              <p role="status" className="sr-only">
+                Setor salvo.
               </p>
             )}
             <Button type="button" onClick={() => void salvar()} disabled={atualizarSetor.isPending || !hasMudanca}>

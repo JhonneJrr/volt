@@ -122,9 +122,17 @@ export function EditorDeCargo({
   // `erro` vive AQUI (não no chamador) para reiniciar sozinho ao trocar de
   // cargo — o `key={cargo.id}` do chamador remonta este componente.
   const [erro, setErro] = useState<string | null>(null);
+  // Achado 2 da revisão final de branch inteiro (Task 7): a Task 6 removeu a
+  // pill visível "Cargo salvo." confiando no toast, mas o toast vive FORA do
+  // `role="dialog" aria-modal="true"` deste painel -- leitor de tela
+  // tipicamente suprime conteúdo fora do modal focado. `anuncioSucesso`
+  // reintroduz só a confirmação para quem usa AT, sem caixa visível
+  // nenhuma (`sr-only`), sem repetir o texto para quem enxerga.
+  const [anuncioSucesso, setAnuncioSucesso] = useState(false);
 
   function limparFeedback() {
     if (erro) setErro(null);
+    if (anuncioSucesso) setAnuncioSucesso(false);
   }
 
   function alternarPermissao(valor: Permissao, marcado: boolean) {
@@ -151,6 +159,7 @@ export function EditorDeCargo({
     setErro(null);
     try {
       await aoSalvar({ nome, escopo, nivel, permissoes: PERMISSOES.filter((p) => permissoes.has(p)) });
+      setAnuncioSucesso(true);
     } catch (e) {
       setErro(mensagemDoBanco(e));
     }
@@ -241,6 +250,11 @@ export function EditorDeCargo({
         {erro && (
           <p role="alert" className="text-sm text-negative">
             {erro}
+          </p>
+        )}
+        {anuncioSucesso && (
+          <p role="status" className="sr-only">
+            Cargo salvo.
           </p>
         )}
         {rodapeExtra}

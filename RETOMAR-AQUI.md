@@ -1,20 +1,42 @@
 # RETOMAR AQUI
 
-**01/09 (noite) — fase Avisos (toast de sucesso/erro nas gravações do Volt
-Empresa) ENTREGUE no branch `worktree-empresa-polimento`.** Spec
+**02/09 — fase Avisos (toast de sucesso/erro nas gravações do Volt Empresa)
+FECHADA de verdade no branch `worktree-empresa-polimento`.** Spec
 `docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`,
 plano `docs/superpowers/plans/2026-09-01-avisos-feedback-de-gravacao.md`, 5
-tarefas (+ Task 6, achado real da Task 5). Store puro (`lib/avisos.ts`),
-renderer só no `AppShellEmpresa`, `criarHooksCrud({ avisos })` nas 4
-entidades da empresa, sucesso nos hooks da Hierarquia; erro em formulário
-aberto continua inline (regra §3.4). A mensagem inline "Setor salvo."/"Cargo
-salvo." que cobria o pixel medido pelos testes de contraste (achado da Task
-5) foi REMOVIDA (decisão do dono, 01/09) — o toast global é agora a única
-confirmação de sucesso desses dois painéis; o erro inline continua (Família
-B não mudou). Dívidas 58–61 na PARTE 6 do ROADMAP; a dívida 62 (redundância
-toast/inline) está resolvida. Portão: `lint`/`build` limpos, `unit` 830
-passed, `visual` 219 passed/2 skipped/0 failed, `visual-empresa` **488
-passed/0 failed** (Task 6 fechou o portão).
+tarefas (+ Task 6, achado real da Task 5) + **Task 7 (correções da revisão
+final de branch inteiro, sobre os 8 commits `6619a2d..35e83ed`)**. Store puro
+(`lib/avisos.ts`), renderer só no `AppShellEmpresa`, `criarHooksCrud({ avisos
+})` nas 4 entidades da empresa, sucesso nos hooks da Hierarquia; erro em
+formulário aberto continua inline (regra §3.4).
+
+**Task 7 fechou os 3 achados Important da revisão final (nenhum Critical):**
+1. **Categorias mostrava erro duas vezes** (inline + toast) —
+   `CategoriasDoSetor.tsx` (`salvarEdicao`/`confirmarExclusao`) parou de
+   tratar erro por conta própria; o hook já passa por `criarHooksCrud({
+   avisos })`, que já disparava o toast sozinho. O `useState` de erro/o `<p
+   role="alert">` inline saíram (nenhum uso sobrando, conferido com grep).
+2. **Confirmação de sucesso sumia para leitor de tela** dentro dos painéis
+   modais — a Task 6 removeu "Setor salvo."/"Cargo salvo." confiando no
+   toast, mas o toast vive FORA do `role="dialog" aria-modal="true"`, que
+   leitor de tela tipicamente suprime. Voltou como `<p role="status"
+   className="sr-only">` DENTRO de `PainelDeSetor.tsx`/`EditorDeCargo.tsx` —
+   sem caixa visível, sem redundância para quem enxerga (decisão do dono).
+3. **A pausa da expiração podia travar em `true` para sempre** — em
+   `lib/avisos.ts`, se o elemento com foco fosse removido do DOM (o botão ×
+   se apagando a si mesmo), o Chrome não dispara `blur`, `pausado` ficava
+   travado e avisos seguintes nunca expiravam sozinhos. `dispensar()` e
+   `limpar()` agora zeram `pausado` sempre que a fila esvazia (bug mecânico,
+   sem precisar perguntar ao dono).
+
+Dívidas 58–61 na PARTE 6 do ROADMAP; a dívida 62 (redundância toast/inline)
+está resolvida. **Portão real da Task 7 (as três suítes rodadas por inteiro,
+síncronas):** `lint`/`tsc -b` limpos (zero `jsx-a11y` novo), `unit` **832
+passed** (830 + 2 novos, o teste de regressão do achado 3), `visual-empresa`
+**488 passed/0 failed** (testes editados, nenhum novo — a primeira rodada
+mostrou 3 falhas isoladas de contenção pelo dev server, confirmadas como
+flake numa segunda rodada limpa, mesmo padrão já documentado no CLAUDE.md),
+`visual` **219 passed/2 skipped/0 failed** (inalterado).
 ⚠️ Merge/push: autorização permanente do dono (28/08) vale — publicar só com o
 portão verde projeto por projeto.
 

@@ -591,6 +591,11 @@ for (const tema of ['claro', 'escuro'] as const) {
 // a mensagem "Setor salvo." foi removida por ficar redundante com o toast
 // global -- decisão do dono, 01/09 -- então o par `--positive` sobre
 // `bg-surface-strong` que ela media não tem mais uso real no app para medir.
+// Achado 2 da revisão final de branch inteiro (Task 7): "Setor salvo."
+// voltou como `<p role="status" className="sr-only">`, mas sem caixa
+// visível nenhuma (`sr-only` = `position: absolute; width: 1px...`) -- não
+// tem par de cor sobre superfície para medir aqui; a prova dela é presença
+// no DOM (`painel-setor.spec.ts`), não contraste.
 for (const tema of ['claro', 'escuro'] as const) {
   test(`Painel de Setor: contraste AA do estado de erro (tema ${tema})`, async ({ page }) => {
     await abrirPainelDeSetorParaMedicao(page, tema);
@@ -821,6 +826,10 @@ for (const tema of ['claro', 'escuro'] as const) {
 // a mensagem "Cargo salvo." foi removida por ficar redundante com o toast
 // global -- decisão do dono, 01/09 -- então o par `--positive` sobre
 // `bg-surface-strong` que ela media não tem mais uso real no app para medir.
+// Achado 2 da revisão final de branch inteiro (Task 7): "Cargo salvo." voltou
+// como `<p role="status" className="sr-only">`, sem caixa visível nenhuma --
+// não tem par de cor sobre superfície para medir aqui; a prova dela é
+// presença no DOM (`painel-cargo.spec.ts`), não contraste.
 for (const tema of ['claro', 'escuro'] as const) {
   test(`Painel de Cargo: contraste AA do estado de erro (tema ${tema})`, async ({ page }) => {
     await abrirPainelDeCargoParaMedicao(page, tema, 'dono');

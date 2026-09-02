@@ -113,12 +113,20 @@ export function dispensar(id: string): void {
   if (i < 0) return;
   entradas[i].cancelar?.();
   entradas.splice(i, 1);
+  // Achado 3 da revisão final de branch inteiro (Task 7): se o elemento com
+  // foco for removido do DOM (ex.: Enter/Espaço no botão × que se apaga a si
+  // mesmo), o Chrome não dispara `blur`/`focusout` -- `onBlurCapture` nunca
+  // roda e `pausado` ficaria `true` para sempre, travando o timer de
+  // qualquer aviso adicionado depois. Zera aqui sempre que a fila esvazia:
+  // é o momento em que não há mais nada para "estar em hover/foco".
+  if (entradas.length === 0) pausado = false;
   publicar();
 }
 
 export function limpar(): void {
   for (const e of entradas) e.cancelar?.();
   entradas = [];
+  pausado = false;
   publicar();
 }
 

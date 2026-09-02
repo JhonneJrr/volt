@@ -305,7 +305,6 @@ export function CategoriasDoSetor({
 
   const [emEdicao, setEmEdicao] = useState<Categoria | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Categoria | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
   // Personalização já escolhida no popover de CRIAÇÃO (Tarefa 8) — vive
   // aqui, no PAI do `CriacaoInline`, porque ele não sabe nada de ícone/cor,
   // só encaixa o que `camposExtras` manda (mesmo desenho do brief original).
@@ -356,43 +355,28 @@ export function CategoriasDoSetor({
     const id = emEdicao.id;
     // I1 da revisão final: sem tratar o catch, uma recusa da RLS (42501)
     // virava promessa não tratada e o dialog fechava como se tivesse dado
-    // certo. Achado NOVO da re-revisão: fechar o dialog SÓ no catch (como a
-    // versão anterior fazia no try) deixava o alerta `role="alert"` sobre a
-    // página, mas por BAIXO do dialog ainda aberto — invisível para quem
-    // enxerga (só o leitor de tela via). Por isso o dialog fecha aqui, ANTES
-    // do resultado da mutation: em caso de erro o alerta já aparece sobre a
-    // página vazia, sem precisar fechar nada — mesmo padrão de
-    // `PessoasPage.tsx` (`confirmarRemover`).
-    setErro(null);
+    // certo. Achado da re-revisão: fechar o dialog ANTES do resultado da
+    // mutation evita o alerta ficar escondido atrás do dialog ainda aberto —
+    // mesmo padrão de `PessoasPage.tsx` (`confirmarRemover`). Achado da
+    // revisão final de branch inteiro (Task 7): o hook já passa por
+    // `criarHooksCrud({ avisos })` (`useCategorias.ts`), que dispara o toast
+    // via `onError` de `crud.ts` — sem `.catch()` aqui, o erro sobe e vira
+    // toast sozinho, sem duplicar em `role="alert"` inline.
     setEmEdicao(null);
-    try {
-      await atualizarCategoria.mutateAsync({ id, alteracoes: input });
-    } catch (e) {
-      setErro(mensagemDoBanco(e));
-    }
+    await atualizarCategoria.mutateAsync({ id, alteracoes: input });
   }
 
   async function confirmarExclusao() {
     if (!paraExcluir) return;
     const id = paraExcluir.id;
     // Mesmo raciocínio de `salvarEdicao` acima: fecha antes de saber o
-    // resultado, para o alerta de erro não ficar escondido atrás do dialog.
-    setErro(null);
+    // resultado, e o erro sobe pro toast de `crud.ts` sem catch local.
     setParaExcluir(null);
-    try {
-      await removerCategoria.mutateAsync(id);
-    } catch (e) {
-      setErro(mensagemDoBanco(e));
-    }
+    await removerCategoria.mutateAsync(id);
   }
 
   const conteudo = (
     <>
-      {erro && (
-        <p role="alert" className="text-xs text-negative">
-          {erro}
-        </p>
-      )}
       {minhas.length === 0 ? (
         <p className="text-sm text-text-muted">
           {ehBasica ? 'Nenhuma categoria básica ainda.' : 'Nenhuma categoria neste setor ainda.'}
