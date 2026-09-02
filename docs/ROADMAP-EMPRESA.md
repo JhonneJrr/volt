@@ -1900,6 +1900,21 @@ tabular expansível (`Demonstrativo.tsx`, testado por `dre-demonstrativo.spec.ts
 O risco que a dívida descrevia (vazamento num eixo de um gráfico) não tem
 mais superfície de código para existir.
 
+**62. O portão de fecho (Task 5, fase Avisos) achou uma quebra real: o toast
+de sucesso sobrepunha visualmente a mensagem inline "Setor salvo."/"Cargo
+salvo." nos painéis de Setor e Cargo da Hierarquia**, derrubando 4 testes de
+`contraste-tokens.spec.ts` (claro/escuro × Setor/Cargo) — o teste amostrava a
+cor por PIXEL na tela real, e o toast (fixo, canto inferior direito) cobria
+esse pixel, medindo a própria superfície do toast (texto = fundo, 1:1,
+reproduzido 2x isolado). Causa: a Task 4 (commit `fd272dc`) passou a disparar
+`avisos.sucesso()` no MESMO evento que já mostrava a mensagem inline nesses
+dois painéis. Resolvida pela Task 6 (01/09): perguntado o dono ("ficou
+redundante então? se pode consertar"), a mensagem inline "Setor salvo."/"Cargo
+salvo." saiu de `PainelDeSetor.tsx` e `EditorDeCargo.tsx` — o toast global
+passou a ser a única confirmação de sucesso desses dois painéis (o erro
+inline continua, Família B não mudou). Portão fechou: `visual-empresa` 488
+passed/0 failed.
+
 ## Abertas — seguem valendo, sem mudança de natureza
 
 1. **`auth.users` tem FK de 8 tabelas, 7 em `ON DELETE CASCADE`.** Apagar um
@@ -2296,20 +2311,7 @@ Spec: `docs/superpowers/specs/2026-09-01-avisos-feedback-de-gravacao-design.md`.
 | 60 | Componente `<Alerta>` inline compartilhado para as ~28 cópias de `role="alert"` do lado empresa | Refactor de consistência, não muda comportamento (spec §6.3) |
 | 61 | Ação embutida ("Desfazer", "Ver") no toast | Pré-requisito da 58 (spec §6.4) |
 
-**62. O portão de fecho (Task 5) achou uma quebra real: o toast de sucesso
-sobrepunha visualmente a mensagem inline "Setor salvo."/"Cargo salvo." nos
-painéis de Setor e Cargo da Hierarquia**, derrubando 4 testes de
-`contraste-tokens.spec.ts` (claro/escuro × Setor/Cargo) — o teste amostrava a
-cor por PIXEL na tela real, e o toast (fixo, canto inferior direito) cobria
-esse pixel, medindo a própria superfície do toast (texto = fundo, 1:1,
-reproduzido 2x isolado). Causa: a Task 4 (commit `fd272dc`) passou a disparar
-`avisos.sucesso()` no MESMO evento que já mostrava a mensagem inline nesses
-dois painéis. Resolvida pela Task 6 (01/09): perguntado o dono ("ficou
-redundante então? se pode consertar"), a mensagem inline "Setor salvo."/"Cargo
-salvo." saiu de `PainelDeSetor.tsx` e `EditorDeCargo.tsx` — o toast global
-passou a ser a única confirmação de sucesso desses dois painéis (o erro
-inline continua, Família B não mudou). Portão fechou: `visual-empresa` 488
-passed/0 failed.
+62. ✅ **RESOLVIDA** em 01/09 — ver "Resolvidas" acima (dívida 62).
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 

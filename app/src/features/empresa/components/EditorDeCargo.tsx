@@ -119,14 +119,12 @@ export function EditorDeCargo({
   // Falha em silêncio é a assinatura desta fase — achado Importante 6 da
   // revisão: `aoSalvar`/`aoDuplicar` eram disparadas com `void` no chamador e
   // uma rejeição virava unhandled rejection, sem texto nenhum na tela.
-  // `erro`/`salvo` vivem AQUI (não no chamador) para reiniciar sozinhos ao
-  // trocar de cargo — o `key={cargo.id}` do chamador remonta este componente.
+  // `erro` vive AQUI (não no chamador) para reiniciar sozinho ao trocar de
+  // cargo — o `key={cargo.id}` do chamador remonta este componente.
   const [erro, setErro] = useState<string | null>(null);
-  const [salvo, setSalvo] = useState(false);
 
   function limparFeedback() {
     if (erro) setErro(null);
-    if (salvo) setSalvo(false);
   }
 
   function alternarPermissao(valor: Permissao, marcado: boolean) {
@@ -142,7 +140,7 @@ export function EditorDeCargo({
   /**
    * O stepper (`StepperDeGrau`, em `CamposDeCargo.tsx`) já pergunta ao piso
    * antes de oferecer o clique — `nivelMinimo` é o MESMO espelho da 0045 que o
-   * `min` do input carrega. Aqui só sobra limpar o feedback de salvo/erro.
+   * `min` do input carrega. Aqui só sobra limpar o feedback de erro.
    */
   function ajustarNivel(proximo: number) {
     limparFeedback();
@@ -151,10 +149,8 @@ export function EditorDeCargo({
 
   async function salvar() {
     setErro(null);
-    setSalvo(false);
     try {
       await aoSalvar({ nome, escopo, nivel, permissoes: PERMISSOES.filter((p) => permissoes.has(p)) });
-      setSalvo(true);
     } catch (e) {
       setErro(mensagemDoBanco(e));
     }
@@ -162,7 +158,6 @@ export function EditorDeCargo({
 
   async function duplicar() {
     setErro(null);
-    setSalvo(false);
     try {
       await aoDuplicar();
     } catch (e) {

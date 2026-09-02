@@ -123,13 +123,11 @@ function ConteudoDoPainelDeSetor({
   const [erroNome, setErroNome] = useState<string | null>(null);
   const [erroCor, setErroCor] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [salvo, setSalvo] = useState(false);
   const [paraApagar, setParaApagar] = useState(false);
   const [erroApagar, setErroApagar] = useState<string | null>(null);
 
   function limparFeedback() {
     if (erro) setErro(null);
-    if (salvo) setSalvo(false);
   }
 
   async function salvar() {
@@ -156,7 +154,6 @@ function ConteudoDoPainelDeSetor({
     }
     setErroCor(null);
     setErro(null);
-    setSalvo(false);
     // `icone` só entra no corpo quando o usuário de fato MUDOU o seletor
     // (achado M3 da revisão): sem isto, quem só editava o NOME de um setor
     // sem ícone escolhido gravava o ícone default (`ICONES_CATEGORIA[0]`)
@@ -170,7 +167,6 @@ function ConteudoDoPainelDeSetor({
     };
     try {
       await atualizarSetor.mutateAsync({ setorId: setor.id, entrada });
-      setSalvo(true);
     } catch (e) {
       setErro(mensagemDoBanco(e));
     }
