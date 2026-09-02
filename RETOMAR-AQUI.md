@@ -40,6 +40,10 @@ flake numa segunda rodada limpa, mesmo padrão já documentado no CLAUDE.md),
 ⚠️ Merge/push: autorização permanente do dono (28/08) vale — publicar só com o
 portão verde projeto por projeto.
 
+**Publicada em 02/09** — `git push origin worktree-empresa-polimento:master`,
+fast-forward `d3f5d00..30f7ce5`, sem conflito. `origin/master` está em
+`30f7ce5`; a Vercel faz auto-deploy dela. Não há decisão de merge pendente.
+
 📍 **`docs/ROADMAP-EMPRESA.md` é a fonte da verdade.** Este arquivo é ponteiro.
 
 ---
