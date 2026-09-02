@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { LogOut, UserRound } from 'lucide-react';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useMembros, useMeuVinculo, useSair } from '../../../lib/hooks';
 import { cn } from '../../../components/ui';
-import { PerfilDialog } from './PerfilDialog';
+import { paths } from '../../../routes/paths';
+import { Avatar } from './Avatar';
 
 /**
  * O menu do avatar — a única porta de SAIR da casca de Empresa, e agora
- * (Task 9, Onda C) também a porta de "Perfil".
+ * (Task 9, Onda C) também a porta de "Perfil". Desde a fase Perfil (02/09)
+ * "Perfil" NAVEGA para `/empresa/perfil` (página própria) em vez de abrir o
+ * `PerfilDialog`, que foi apagado; e o botão do avatar mostra as INICIAIS do
+ * nome (`<Avatar>`) em vez do gradiente vazio — por isso `useMembros` roda
+ * sempre que há espaço, não só com o menu aberto.
  *
  * Achado real (não hipotético): até a task que criou este arquivo, o Volt
  * Empresa não tinha NENHUM jeito de encerrar a sessão a partir da própria
@@ -30,7 +36,7 @@ import { PerfilDialog } from './PerfilDialog';
  *
  * O nome vem de `useMembros` (a RPC `membros_do_espaco`) filtrando a PRÓPRIA
  * linha (`usuario_id === usuarioId`) — é a MESMA fonte que `PessoasPage` já
- * lê para "nome visível", e é ela que `PerfilDialog` invalida depois de
+ * lê para "nome visível", e é ela que `PerfilPage` invalida depois de
  * salvar (ver o cabeçalho de lá).
  *
  * ── "Perfil" antes de "Sair", e o foco de ativação segue o primeiro item ───
@@ -53,7 +59,7 @@ interface ItemMenu {
 
 export function MenuAvatar() {
   const [aberto, setAberto] = useState(false);
-  const [perfilAberto, setPerfilAberto] = useState(false);
+  const navigate = useNavigate();
   /**
    * Achado Important #5 da revisão final: o hover abria o menu E roubava o
    * foco do teclado (o `useEffect` abaixo focava "Sair" sempre que `aberto`
@@ -76,11 +82,10 @@ export function MenuAvatar() {
   const sair = useSair();
   const { espacoId, usuarioId } = useEspacoAtivo();
   const { vinculo } = useMeuVinculo();
-  // Gate por `aberto`: o menu fechado não precisa da lista de membros (mesmo
-  // raciocínio de `DialogoCriarFuncionario`, que só busca setores/cargos com
-  // o diálogo aberto) — `enabled: espacoId !== null` dentro do hook já cuida
-  // do resto.
-  const membros = useMembros(aberto ? espacoId : null);
+  // Sem gate por `aberto` desde a fase Perfil: as iniciais no botão do avatar
+  // precisam do nome ANTES de o menu abrir. É a MESMA query (mesma chave) que
+  // `PessoasPage`/`PerfilPage` já disparam — o React Query dedup.
+  const membros = useMembros(espacoId);
   const meuNome = membros.data?.find((m) => m.usuario_id === usuarioId)?.nome ?? null;
   const containerRef = useRef<HTMLDivElement>(null);
   const primeiroItemRef = useRef<HTMLButtonElement>(null);
@@ -92,7 +97,7 @@ export function MenuAvatar() {
       Icone: UserRound,
       aoClicar: () => {
         setAberto(false);
-        setPerfilAberto(true);
+        navigate(paths.empresaPerfil);
       },
     },
     {
@@ -149,7 +154,6 @@ export function MenuAvatar() {
   useEffect(() => () => cancelarFechamentoAdiado(), []);
 
   return (
-    <>
     <div
       ref={containerRef}
       className="relative"
@@ -181,8 +185,9 @@ export function MenuAvatar() {
           'size-11 shrink-0 rounded-pill',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
         )}
-        style={{ background: 'linear-gradient(135deg, var(--accent), #e14f9a)' }}
-      />
+      >
+        <Avatar nome={meuNome} tamanho="md" />
+      </button>
       {aberto && (
         <div
           role="menu"
@@ -224,7 +229,5 @@ export function MenuAvatar() {
         </div>
       )}
     </div>
-    <PerfilDialog open={perfilAberto} onClose={() => setPerfilAberto(false)} />
-    </>
   );
 }

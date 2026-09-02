@@ -205,59 +205,24 @@ test('cargos falhando: o bloco de contexto do avatar some (nunca um "— · —"
   await expect(menu.getByText('— · —')).toHaveCount(0);
 });
 
-test('item "Perfil" abre o diálogo, sem acionar "Sair"', async ({ page }) => {
+// Fase Perfil (02/09): "Perfil" deixou de abrir um diálogo e passou a
+// NAVEGAR para a página `/empresa/perfil`; o botão do avatar mostra as
+// iniciais do nome. Os três testes do diálogo (abrir, Esc, PATCH do nome)
+// viraram este e o de `perfil.spec.ts` (o PATCH do nome mora lá agora).
+test('item "Perfil" navega para /empresa/perfil, sem acionar "Sair"; o avatar mostra as iniciais', async ({ page }) => {
   await mockarVinculoDeMembro(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/empresa/painel');
 
-  await page.getByRole('button', { name: 'Menu da conta' }).click();
+  // Iniciais de "Maria Teste" no botão, SEM abrir o menu.
+  const avatar = page.getByRole('button', { name: 'Menu da conta' });
+  await expect(avatar.getByTestId('avatar-iniciais')).toHaveText('MT');
+
+  await avatar.click();
   await page.getByRole('menuitem', { name: 'Perfil' }).click();
 
-  await expect(page.getByRole('dialog', { name: 'Perfil' })).toBeVisible();
-  // Sair não foi acionado: continuamos na casca de empresa, com sessão de pé.
-  await expect(page).toHaveURL(/\/empresa/);
-});
-
-test('Esc fecha o diálogo de Perfil', async ({ page }) => {
-  await mockarVinculoDeMembro(page);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/empresa/painel');
-
-  await page.getByRole('button', { name: 'Menu da conta' }).click();
-  await page.getByRole('menuitem', { name: 'Perfil' }).click();
-  await expect(page.getByRole('dialog', { name: 'Perfil' })).toBeVisible();
-
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Perfil' })).toBeHidden();
-});
-
-test('salvar um nome mudado no Perfil dispara PATCH em perfis com o corpo {nome} e nada mais', async ({ page }) => {
-  await mockarVinculoDeMembro(page);
-  const patches: Record<string, unknown>[] = [];
-  await page.route('**/rest/v1/perfis*', (rota) => {
-    if (rota.request().method() === 'PATCH') {
-      patches.push(JSON.parse(rota.request().postData() ?? '{}') as Record<string, unknown>);
-      return rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-    }
-    return rota.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ tipo_conta: 'trabalho', senha_provisoria: false }),
-    });
-  });
-
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/empresa/painel');
-
-  await page.getByRole('button', { name: 'Menu da conta' }).click();
-  await page.getByRole('menuitem', { name: 'Perfil' }).click();
-
-  const campoNome = page.getByLabel('Nome', { exact: true });
-  await expect(campoNome).toHaveValue('Maria Teste');
-  await campoNome.fill('Maria Nova');
-
-  await page.getByRole('button', { name: 'Salvar' }).click();
-
-  await expect.poll(() => patches.length).toBeGreaterThan(0);
-  expect(patches[0]).toEqual({ nome: 'Maria Nova' });
+  await expect(page).toHaveURL(/\/empresa\/perfil$/);
+  await expect(page.getByRole('heading', { name: 'Perfil' })).toBeVisible();
+  // Nada de diálogo: é página. E "Sair" não foi acionado (sessão de pé).
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
