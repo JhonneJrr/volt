@@ -95,3 +95,10 @@ export const ContasPage = lazy(() =>
 export const AnalisesEmpresaPage = lazy(() =>
   import('./pages/AnalisesEmpresaPage').then((m) => ({ default: m.AnalisesEmpresaPage })),
 );
+
+/**
+ * `PerfilPage` (fase Perfil, 02/09/2026) — serve `empresaPerfil`. Página
+ * própria que substituiu o `PerfilDialog` do menu do avatar. Mesmo regime de
+ * code-splitting das páginas acima: fora do barril estático, `lazy()` próprio.
+ */
+export const PerfilPage = lazy(() => import('./pages/PerfilPage').then((m) => ({ default: m.PerfilPage })));

@@ -35,7 +35,10 @@ export async function membrosDoEspaco(espacoId: UUID): Promise<MembroDoEspaco[]>
 }
 
 /** O vínculo (cargo/setor/situação) de um membro, sem nome nem avatar. */
-export type VinculoDoMembro = Pick<EspacoMembro, 'usuario_id' | 'papel' | 'cargo_id' | 'setor_id' | 'ativo'>;
+export type VinculoDoMembro = Pick<
+  EspacoMembro,
+  'usuario_id' | 'papel' | 'cargo_id' | 'setor_id' | 'ativo' | 'criado_em'
+>;
 
 /**
  * Troca cargo/setor de um membro que JÁ existe (migration 0035, achado C2 da
@@ -92,7 +95,8 @@ export async function definirCargoDoMembro(
 export async function vinculosDoEspaco(espacoId: UUID): Promise<VinculoDoMembro[]> {
   const { data, error } = await supabase
     .from('espaco_membros')
-    .select('usuario_id, papel, cargo_id, setor_id, ativo')
+    // `criado_em` (fase Perfil, 02/09): "na empresa desde" do próprio vínculo.
+    .select('usuario_id, papel, cargo_id, setor_id, ativo, criado_em')
     .eq('espaco_id', espacoId);
   if (error) throw error;
   return data ?? [];

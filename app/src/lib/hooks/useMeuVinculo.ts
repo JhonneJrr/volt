@@ -2,7 +2,7 @@ import { useEspacoAtivo } from '../espacoAtivoContexto';
 import { useCargos, useSetores } from './useHierarquia';
 import { useVinculos } from './useEspacoGestao';
 import type { Escopo, Permissao } from '../permissoes';
-import type { PapelEspaco, UUID } from '../../types';
+import type { DataHoraISO, PapelEspaco, UUID } from '../../types';
 
 /**
  * O PRÓPRIO vínculo de quem está olhando a tela — papel, setor e o escopo de
@@ -54,6 +54,8 @@ export interface MeuVinculo {
   cargoNome: string | null;
   escopo: Escopo | null;
   permissoes: Permissao[] | null;
+  /** `espaco_membros.criado_em` — "na empresa desde" (fase Perfil). `null` se o select não trouxe. */
+  desde: DataHoraISO | null;
 }
 
 export function useMeuVinculo(): { vinculo: MeuVinculo | null; isPending: boolean; isError: boolean } {
@@ -84,6 +86,7 @@ export function useMeuVinculo(): { vinculo: MeuVinculo | null; isPending: boolea
     cargoNome: cargo?.nome ?? null,
     escopo: meu.papel === 'dono' ? 'tudo' : (cargo?.escopo ?? null),
     permissoes: cargo?.permissoes ?? null,
+    desde: meu.criado_em ?? null,
   };
   return { vinculo, isPending: false, isError: false };
 }

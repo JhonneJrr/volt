@@ -26,6 +26,7 @@ import {
   OrcamentoPage,
   PainelPage,
   PendenciasPage,
+  PerfilPage,
 } from '../features/empresa/lazy';
 import App from '../App';
 
@@ -413,6 +414,25 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <PendenciasPage /> }],
   },
+  // Preview de DEV: a página de Perfil (fase Perfil, 02/09), sem auth/realtime.
+  // Mesmo raciocínio das rotas de preview acima.
+  {
+    path: paths.previewEmpresaPerfil,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <PerfilPage /> }],
+  },
   // Preview de DEV: a aba Contas (Task 8), sem auth/realtime. Mesmo raciocínio
   // das rotas de preview acima — `ContasPage` chama `useContas`/`useTransacoes`
   // de verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com `espacoId: null`
@@ -574,6 +594,9 @@ export const router = createBrowserRouter([
           // substitui o placeholder `EstadoEmConstrucao` que a Task 12 pôs aqui.
           { path: paths.empresaConsultor, element: <ConsultorPage naCascaDeEmpresa /> },
           { path: paths.empresaPessoas, element: <RotaHierarquia /> },
+          // Perfil (fase Perfil, 02/09) — a pessoa olhando para si; chega
+          // pelo menu do avatar, não pela nav.
+          { path: paths.empresaPerfil, element: <PerfilPage /> },
         ],
       },
     ],

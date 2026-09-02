@@ -1,5 +1,6 @@
-import { ChevronLeft, ChevronRight, Menu, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Menu, Search, UserRound } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
+import { paths } from '../../../routes/paths';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { itensParaNav } from '../itensDeNavegacao';
 import { MenuAvatar } from './MenuAvatar';
@@ -69,8 +70,12 @@ export function TopbarEmpresa({
   const itemAtual = [...itensParaNav(podeGerirPessoas)]
     .sort((a, b) => b.para.length - a.para.length)
     .find((item) => pathname.startsWith(item.para));
-  const TituloIcone = itemAtual?.Icone;
-  const tituloDaPagina = itemAtual?.rotulo ?? 'Empresa';
+  // Perfil (fase Perfil, 02/09) não é item da nav — chega pelo menu do
+  // avatar —, então o `.find()` acima não o acha. Sem este fallback explícito
+  // a topbar diria "Empresa" numa tela que se chama Perfil.
+  const ehPerfil = pathname.startsWith(paths.empresaPerfil);
+  const TituloIcone = ehPerfil ? UserRound : itemAtual?.Icone;
+  const tituloDaPagina = ehPerfil ? 'Perfil' : (itemAtual?.rotulo ?? 'Empresa');
 
   return (
     <div className="mb-6 flex items-center gap-4">

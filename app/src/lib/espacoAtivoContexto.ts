@@ -58,7 +58,10 @@ export function useEspacoAtivo(): ValorEspacoAtivo {
 }
 
 /** O que o seletor de espaço (T8) e a validação do valor salvo precisam saber. */
-export type EspacoResumo = Pick<Espaco, 'id' | 'nome' | 'pessoal'>;
+export type EspacoResumo = Pick<Espaco, 'id' | 'nome' | 'pessoal'> &
+  // Fase Perfil (02/09): a página de Perfil mostra razão social e CNPJ da
+  // empresa ativa. Opcionais para os mocks/consumidores antigos não mudarem.
+  Partial<Pick<Espaco, 'cnpj' | 'razao_social'>>;
 
 /**
  * Espaços de que o usuário é membro. A consulta é `select id, nome, pessoal from
@@ -75,7 +78,7 @@ export function useEspacos() {
     queryFn: async (): Promise<EspacoResumo[]> => {
       const { data, error } = await supabase
         .from('espacos')
-        .select('id, nome, pessoal')
+        .select('id, nome, pessoal, cnpj, razao_social')
         .order('pessoal', { ascending: false })
         .order('nome', { ascending: true });
       if (error) throw error;

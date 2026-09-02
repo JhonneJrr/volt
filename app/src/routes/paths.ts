@@ -115,6 +115,14 @@ export const paths = {
   empresaOrcamento: '/empresa/orcamento',
   empresaConsultor: '/empresa/consultor',
   empresaPessoas: '/empresa/pessoas',
+  /**
+   * Perfil da própria pessoa (fase Perfil, 02/09/2026, microprocesso `14.2`)
+   * — aberto pelo item "Perfil" do menu do avatar, FORA de
+   * `itensDeNavegacao.ts`: não é aba, é a pessoa olhando para si.
+   */
+  empresaPerfil: '/empresa/perfil',
+  /** Preview de DEV da página de Perfil (Volt Empresa), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaPerfil: '/__preview/empresa-perfil',
   /** Preview de DEV da casca de empresa, sem sessão. Igual às outras `__preview`. */
   previewEmpresa: '/__preview/empresa',
   /** Preview de DEV da tela de Pessoas (Volt Empresa), sem sessão. Igual às outras `__preview`. */
