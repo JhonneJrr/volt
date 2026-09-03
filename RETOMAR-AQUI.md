@@ -1,5 +1,84 @@
 # RETOMAR AQUI
 
+**✅ FECHADA (03/09) — fase 1 de Projetos: ficha de investimento × retorno,
+sub-aba nova do Orçamento.** Spec `docs/superpowers/specs/2026-09-03-projetos-fase1-design.md`,
+plano `docs/superpowers/plans/2026-09-03-projetos-fase1.md`. Commits (branch
+`worktree-empresa-polimento`): T1 `1868aa4` (migration 0051 -- tabela
+`projetos`, RLS lê-todos/escreve-dono, provada em PGlite), T2 `02adb10`
+(`resultadoDoProjeto`/`resultadoDaCarteira`, centavos inteiros, margem `null`
+sem receita), T3 `0ce782b` (service -- listar/criar/atualizar
+parcial/apagar, sem checagem de permissão no cliente), T4 `9d00599`
+(`useProjetos`, chave por espaço, toasts nas três mutações) + `921684a`
+(ajuste do dono: migration-0051 com 3 casos, não 5), T5 `acbb2fc` (diálogo
+com linha viva de saldo/margem a cada tecla), T6 `71d07df` (painel com ficha
+por linha, selo de encerrado, rodapé da carteira), T7 `ee00dcd` (Orçamento em
+três sub-abas, estado na URL), T8 `d0a5ae5` (smoke de metas de receita
+ancorado no cartão de gasto), T9 `9af3dd0` (smoke de Projetos -- saldo,
+margem, selo na linha certa).
+
+**Consertos da revisão de código (03/09), um commit por item:** `dfc9bea`
+(excluir projeto NUNCA era direto no clique -- agora só ABRE um
+`ConfirmDialog`, mesmo padrão de `CategoriasDoSetor`/`GastosPage`; RED
+confirmado antes do conserto, GREEN depois, provado em
+`projetos.spec.ts`), `ace2f27` (`apagarProjeto` ficava mudo quando a RLS
+recusava o DELETE -- zero linhas sem erro viravam toast de sucesso falso;
+agora `.select('id')` + `throw` quando vem vazio, e `useApagarProjeto`
+ganhou `onError`), `d6028d9` (`isPending` → `isLoading` no esqueleto --
+com `enabled: espacoId !== null` o React Query v5 fica `pending` para
+sempre sem espaço), `8a87803` (docblock de `migration-0051.spec.ts` mentia
+que `rls-invariante.spec.ts` cobria isolamento entre espaços para
+`projetos` -- reescrito como dívida honesta, item 69 do ROADMAP), `b4e7570`
+(`mensagemDoBanco(PGRST116)` dizia "este lançamento" mesmo quando quem
+falhava era `atualizarProjeto` -- frase neutra "este registro"), `5b36e95`
++ `000809a` (minors: refetch falho não apaga mais tabela boa, classe `num
+font-dado` redundante tirada dos arquivos novos -- o `aria-hidden` do `<td>`
+vazio foi DEVOLVIDO num segundo commit depois que o lint acusou o aviso
+`jsx-a11y` que ele existia pra evitar).
+
+**Portão (projeto por projeto, 03/09):**
+- `lint`/`build` limpos (pre-commit rodou os dois em cada commit acima).
+- `unit` **857 passed / 0 failed** (piso, sem unit novo nesta rodada de
+  consertos -- os itens 2 e 4 ficaram cobertos por build + smoke, ver
+  relatório da sessão).
+- `visual-empresa` **494 passed / 1 failed conhecido, NÃO desta fase** --
+  `eixo-saida-entrada.spec.ts:155`, strict-mode violation por dois links
+  batendo no mesmo nome acessível "Venda de setembro" no Painel. Dívida
+  pré-existente, já registrada antes desta fase. `projetos.spec.ts` ganhou
+  uma asserção nova (excluir abre confirmação, não some a linha) sem virar
+  arquivo novo -- por isso o total de testes não muda, só o conteúdo.
+- `visual` **218 passed / 2 skipped** (piso) -- a rodada cheia acusou 1
+  falha em `mare.spec.ts` (`toBeGreaterThan(0)` após `waitForTimeout(400)`
+  fixo, o flake já documentado no CLAUDE.md), isolado rodou **14/14**
+  limpo -- confirmado não-regressão.
+
+**⚠️ A migration `0051` NÃO está aplicada em produção — a tabela `projetos`
+não existe lá.** A Tarefa 11 do plano (aplicar em produção) **aguarda
+autorização explícita do dono na hora**, dada NAQUELA conversa -- este
+plano não é autorização, nem a fase estar fechada. Enquanto isso, a aba
+Projetos degrada para "ainda não foi publicada" e esconde "Novo projeto".
+
+**⚠️ PUSH RETIDO** -- mesma ordem do dono de 02/09 ("não faz deploy de
+nada"), ainda vigente. Trabalho commitado localmente em
+`worktree-empresa-polimento`; `origin/master` não muda até autorização.
+
+**Roteiro pra validar à mão a aba Projetos, quando a `0051` for aplicada em
+produção (T11) e o push for autorizado:**
+1. Abrir **Orçamento**, trocar para a sub-aba **Projetos** (ao lado de Gasto
+   e Receita) e clicar **Novo projeto** -- digitar um nome e os dois
+   valores, olhando a **linha viva** recalcular saldo e margem a cada tecla.
+2. Salvar e conferir a linha na ficha: investido, receita prevista, saldo,
+   margem e o toast "Projeto criado".
+3. Editar o projeto, pôr uma **data de fim no passado**, salvar, e ver o
+   selo **encerrado** aparecer sem a linha sair do lugar.
+4. Clicar no projeto, depois **"Excluir projeto"** -- confirmar que aparece
+   uma CONFIRMAÇÃO antes de qualquer coisa sumir, e que cancelar deixa a
+   linha intacta; só então confirmar de verdade e ver a linha sumir com o
+   toast "Projeto apagado".
+5. Cadastrar um segundo projeto e conferir o **rodapé "carteira"**:
+   investido, previsto, saldo e margem da carteira inteira.
+
+---
+
 **✅ FECHADAS, commitadas no branch `worktree-empresa-polimento`, PUSH RETIDO
 por ordem do dono (02/09, apresentação ao vivo em produção) — duas fases:
 FitaCaixa + Metas de receita.**

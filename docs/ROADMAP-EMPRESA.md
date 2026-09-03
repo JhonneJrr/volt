@@ -2397,6 +2397,21 @@ substituiu o `PerfilDialog`; zero backend nesta fase.
 |---|---|---|
 | 69 | **`projetos` sem prova commitada de isolamento entre espaços, cascade-delete do espaço nem rollback `0051_down.sql`.** O docblock de `migration-0051.spec.ts` chegou a afirmar que `rls-invariante.spec.ts` cobria isolamento para "toda tabela multi-tenant do projeto" — falso: aquele arquivo roda só as migrations 0001→0019 e itera uma lista fixa de seis tabelas financeiras, sem `projetos` | Corte de 5 para 3 casos foi ordem do dono em 03/09 (ver `migration-0051.spec.ts`); o docblock foi corrigido para dívida honesta nesta revisão, o teste em si não |
 
+### Da fase Projetos — ficha de investimento × retorno (03/09)
+
+Spec: `docs/superpowers/specs/2026-09-03-projetos-fase1-design.md` · plano:
+`docs/superpowers/plans/2026-09-03-projetos-fase1.md`. Abre o setor 7 do mapa
+(Operações — projetos e OS), que não tinha cobertura nenhuma.
+
+| # | Dívida | Por quê ficou |
+|---|---|---|
+| 70 | **A migration `0051` NÃO está aplicada em produção** — a tabela `projetos` não existe lá. A aba degrada para o cartão "ainda não foi publicada" e esconde "Novo projeto" | Aplicar exige autorização explícita do dono na hora + ensaio a seco + prova por comportamento (Tarefa 11 do plano). A ordem vigente é não publicar |
+| 71 | **Fase 2 — "medir"**: carimbar `transacoes.projeto_id` (FK composta `(espaco_id, projeto_id) → projetos (espaco_id, id)`, `on delete set null` na forma de lista, molde `0031:97-103`), seletor de projeto no lançamento, `resultadoPorProjeto` em `lib/agregacao.ts` (molde de `resultadoPorSetor`, `agregacao.ts:313-327`) e a ficha mostrando previsto × realizado | O `uq_projetos_espaco_id` já foi criado pela `0051` como alvo. Nasce de brainstorm próprio, quando o dono escolher a fase |
+| 72 | **Projeto é transversal**: funcionário de escopo `setor` vê TODOS os projetos da empresa | Desenho, não vazamento (spec §4) — informação agregada, sem nome de pessoa e sem lançamento. Conserto, se um dia virar problema: uma coluna de escopo + policy |
+| 73 | **Escrita só do dono** — não há verbo `gerir_projetos` | Verbo custaria duas migrations (55P04) e `permissoes.spec.ts` reprova verbo sem mecanismo real. Reversível em UMA migration de três policies |
+| 74 | **Lista sem busca nem paginação** | Empresa pequena (uma a duas dezenas de projetos). O comentário no componente diz quando isso muda |
+| 75 | **Sem `atualizado_em` em `projetos`** | O gatilho `set_atualizado_em` é aplicado por lista fixa (`schema.sql:449`) que não inclui a tabela nova; coluna sem gatilho seria coluna que mente. Mesma escolha de `setores`/`cargos` |
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão
