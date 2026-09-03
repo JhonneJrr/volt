@@ -17,3 +17,4 @@ export * from './usePerfilAcesso';
 export * from './useCadastroPendente';
 export * from './useHierarquia';
 export * from './useMeuVinculo';
+export * from './useProjetos';
