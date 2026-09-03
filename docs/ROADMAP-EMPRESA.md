@@ -2391,6 +2391,12 @@ substituiu o `PerfilDialog`; zero backend nesta fase.
     já mostra. Não é urgente — só importa quando alguém demonstra a visão de
     um funcionário sem narrar o contexto ao vivo.
 
+### Achado na revisão de código pós-implementação da fase Projetos (03/09)
+
+| # | Dívida | Por quê ficou |
+|---|---|---|
+| 69 | **`projetos` sem prova commitada de isolamento entre espaços, cascade-delete do espaço nem rollback `0051_down.sql`.** O docblock de `migration-0051.spec.ts` chegou a afirmar que `rls-invariante.spec.ts` cobria isolamento para "toda tabela multi-tenant do projeto" — falso: aquele arquivo roda só as migrations 0001→0019 e itera uma lista fixa de seis tabelas financeiras, sem `projetos` | Corte de 5 para 3 casos foi ordem do dono em 03/09 (ver `migration-0051.spec.ts`); o docblock foi corrigido para dívida honesta nesta revisão, o teste em si não |
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão

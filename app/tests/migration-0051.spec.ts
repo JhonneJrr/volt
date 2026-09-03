@@ -11,11 +11,19 @@ import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe } from './he
  *
  * Ajuste do dono (03/09): tres casos, nao cinco -- leitura pelo membro, CRUD
  * completo do dono, e escrita recusada do membro (insert/update/delete, com
- * ancora positiva do dono na mesma prova). Saem daqui o isolamento entre
- * espacos (mesmo padrao que `rls-invariante.spec.ts` ja cobre para toda
- * tabela multi-tenant do projeto) e a checagem avulsa dos CHECKs de coluna
- * (nome vazio, NaN, periodo invertido) -- a constraint ja fica provada
- * implicitamente pelo insert valido do dono no segundo teste.
+ * ancora positiva do dono na mesma prova). Sai daqui a checagem avulsa dos
+ * CHECKs de coluna (nome vazio, NaN, periodo invertido) -- a constraint ja
+ * fica provada implicitamente pelo insert valido do dono no segundo teste.
+ *
+ * DIVIDA HONESTA (achado da revisao pos-implementacao, 03/09): `projetos` NAO
+ * tem prova commitada de isolamento entre espacos. `rls-invariante.spec.ts`
+ * roda so as migrations 0001->0019 e itera uma lista FIXA de seis tabelas
+ * financeiras (`FINANCEIRAS`, `rls-invariante.spec.ts:36-52`) -- `projetos`
+ * (0051) nao esta nessa lista e nunca vai estar sem editar aquele arquivo.
+ * Tambem faltam: cascade-delete do espaco (apagar `espacos` deve levar
+ * `projetos` junto) e o rollback `0051_down.sql` provado de volta. Corte de
+ * 5 para 3 casos foi ordem do dono em 03/09 -- registrado como divida 69 no
+ * ROADMAP-EMPRESA.md, nao consertado aqui.
  *
  * Molde enxuto da `migration-0049.spec.ts`. Ler: qualquer membro do espaco.
  * Escrever: so o dono -- exatamente a decisao da 0030:108-114 para
