@@ -62,7 +62,7 @@ async function prepararRede(
   return registro;
 }
 
-test('RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — 8 itens, não 9', async ({ page }) => {
+test('RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — 9 itens, não 10', async ({ page }) => {
   await prepararRede(page, { podeGerirPessoas: false });
 
   await page.goto('/empresa');
@@ -92,7 +92,7 @@ test('RPC devolve [] (sem gerir_pessoas): deep link em /empresa/pessoas redireci
   expect(rede.chamouMembros, 'a guarda deixou a tela montar e disparar rede antes de redirecionar').toBe(false);
 });
 
-test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 9 itens, e a tela abre', async ({
+test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 10 itens, e a tela abre', async ({
   page,
 }) => {
   await prepararRede(page, { podeGerirPessoas: true });

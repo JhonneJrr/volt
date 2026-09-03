@@ -163,7 +163,7 @@ test('?novo=1 foca o primeiro campo da linha rápida em Lançamentos e limpa o p
   await expect(page).not.toHaveURL(/novo=1/);
 });
 
-test('sem gerir_pessoas: a paleta lista os 8 destinos da barra, na MESMA ordem do DOM real, e NÃO oferece Hierarquia', async ({
+test('sem gerir_pessoas: a paleta lista os 9 destinos da barra, na MESMA ordem do DOM real, e NÃO oferece Hierarquia', async ({
   page,
 }) => {
   await page.goto('/empresa/lancamentos');

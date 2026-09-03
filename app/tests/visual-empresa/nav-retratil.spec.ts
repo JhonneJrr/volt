@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
-test('sem nada no localStorage: barra ABERTA, 256px, 9 itens com rótulo visível', async ({ page }) => {
+test('sem nada no localStorage: barra ABERTA, 256px, 10 itens com rótulo visível', async ({ page }) => {
   await page.goto('/empresa/pendencias');
 
   const nav = page.locator('[data-nav-empresa]');
@@ -43,7 +43,7 @@ test('sem nada no localStorage: barra ABERTA, 256px, 9 itens com rótulo visíve
   await expect(nav.getByText('Pendências', { exact: true })).toBeVisible();
 });
 
-test('o botão recolhe para a TRILHA de 48px, com os 9 links ainda no DOM e nomeados', async ({ page }) => {
+test('o botão recolhe para a TRILHA de 48px, com os 10 links ainda no DOM e nomeados', async ({ page }) => {
   await page.goto('/empresa/pendencias');
 
   const nav = page.locator('[data-nav-empresa]');
