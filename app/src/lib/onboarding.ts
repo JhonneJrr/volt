@@ -302,12 +302,19 @@ export function mensagemDoBanco(erro: unknown): string {
   // `PGRST116` ("Cannot coerce the result to a single JSON object") é o que o
   // PostgREST devolve quando um `.update(...).select().single()` afeta ZERO
   // linhas — e o Postgres afeta zero linhas, sem erro, exatamente quando a
-  // policy de UPDATE recusa (`transacoes_update`, 0032: dono, `editar_alheio`,
-  // ou autor com `editar_proprio`). Medido em produção em 02/09 (ajustes
-  // pós-teste): funcionário conferindo o lançamento do colega via o inglês
-  // cru. A causa é permissão; a frase tem de dizer isso.
+  // policy de UPDATE recusa. Medido em produção em 02/09 (ajustes pós-teste):
+  // funcionário conferindo o lançamento do colega via o inglês cru
+  // (`transacoes_update`, 0032: dono, `editar_alheio`, ou autor com
+  // `editar_proprio`). A causa é permissão; a frase tem de dizer isso.
+  //
+  // Frase NEUTRA desde 03/09: `atualizarProjeto` (`services/projetos.ts`)
+  // também usa `.single()` e cai no MESMO código quando a policy de UPDATE de
+  // `projetos` recusa (só o dono escreve) — "este lançamento" mentiria para
+  // quem estava editando um projeto. `mensagemDoBanco` é a fonte única de
+  // tradução; não dá para diferenciar a entidade aqui sem contexto que o erro
+  // do PostgREST não carrega.
   if (codigo === 'PGRST116') {
-    return 'Você não tem permissão para alterar este lançamento.';
+    return 'Você não tem permissão para alterar este registro.';
   }
 
   const bruta =
