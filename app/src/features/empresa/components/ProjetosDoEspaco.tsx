@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { Button, GlassCard, cn } from '../../../components/ui';
 import { RotuloDeMicroprocesso } from './RotuloDeMicroprocesso';
 import { AddProjetoDialog } from './AddProjetoDialog';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import {
   useApagarProjeto,
   useAtualizarProjeto,
@@ -54,6 +55,11 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
   const [aberto, setAberto] = useState(false);
   const [emEdicao, setEmEdicao] = useState<Projeto | null>(null);
   const [erroForm, setErroForm] = useState<string | null>(null);
+  // Excluir NUNCA e direto no clique -- so ABRE o ConfirmDialog. Mesmo padrao
+  // de `CategoriasDoSetor.tsx`/`GastosPage.tsx`: fecha o dialogo de edicao
+  // primeiro, guarda o alvo, e so no "Excluir projeto" do ConfirmDialog a
+  // mutation dispara de verdade.
+  const [projetoParaExcluir, setProjetoParaExcluir] = useState<Projeto | null>(null);
 
   const lista = projetos.data ?? [];
   const hoje = hojeBrasilISO();
@@ -85,6 +91,13 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
     } else {
       criar.mutate(entrada, { onSuccess: aoConcluir, onError: aoErrar });
     }
+  }
+
+  function confirmarExclusao() {
+    if (!projetoParaExcluir) return;
+    const id = projetoParaExcluir.id;
+    setProjetoParaExcluir(null);
+    apagar.mutate(id);
   }
 
   return (
@@ -255,7 +268,10 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
           onExcluir={
             emEdicao
               ? () => {
-                  apagar.mutate(emEdicao.id, { onSuccess: () => setAberto(false) });
+                  const alvo = emEdicao;
+                  setAberto(false);
+                  setEmEdicao(null);
+                  setProjetoParaExcluir(alvo);
                 }
               : undefined
           }
@@ -263,6 +279,15 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
           erro={erroForm}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={projetoParaExcluir !== null}
+        onClose={() => setProjetoParaExcluir(null)}
+        onConfirm={confirmarExclusao}
+        titulo={`Excluir "${projetoParaExcluir?.nome ?? ''}"?`}
+        descricao="Esta ação não pode ser desfeita."
+        confirmLabel="Excluir projeto"
+      />
     </GlassCard>
   );
 }

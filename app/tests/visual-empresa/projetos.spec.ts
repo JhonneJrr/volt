@@ -11,6 +11,15 @@
  * Molde de mock de rede idêntico a `metas-de-receita.spec.ts` (mesma suíte),
  * mais `**\/rest/v1/projetos*`. `espaco_id` `'usuario-mock'` é o que a rota de
  * preview injeta (`router.tsx`, `previewEmpresaOrcamento`).
+ *
+ * UMA asserção a mais (conserto pós-revisão, 03/09): excluir projeto NUNCA é
+ * direto no clique -- "Excluir projeto" só ABRE o `ConfirmDialog`, e a linha
+ * continua na tabela até a confirmação. Precisa de mock de `espaco_membros`
+ * (`papel: 'dono'`, `usuario_id: 'usuario-mock'` -- o mesmo id que
+ * `useEspacoAtivo` injeta na rota de preview) E de `cargos` -- `useMeuVinculo`
+ * lê as TRÊS (`vinculos`/`setores`/`cargos`); faltando qualquer uma, ele nunca
+ * sai de `isPending` (medido: sem `cargos` mockada o clique trava 30s à toa) e
+ * "Novo projeto"/a edição nem aparecem.
  */
 import { expect, test } from 'playwright/test';
 
@@ -42,7 +51,7 @@ test('Projetos: a ficha mostra saldo e margem, e o selo "encerrado" cai só na l
   page,
 }) => {
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
-  for (const tabela of ['categorias', 'setores', 'orcamentos', 'transacoes']) {
+  for (const tabela of ['categorias', 'setores', 'cargos', 'orcamentos', 'transacoes']) {
     await page.route(`**/rest/v1/${tabela}*`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
@@ -52,6 +61,24 @@ test('Projetos: a ficha mostra saldo e margem, e o selo "encerrado" cai só na l
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify([PROJETO_ABERTO, PROJETO_ENCERRADO]),
+    }),
+  );
+  // `useMeuVinculo` -- sem isto o dono nunca é reconhecido e "Excluir
+  // projeto" nem chega a existir na tela.
+  await page.route('**/rest/v1/espaco_membros*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          usuario_id: 'usuario-mock',
+          papel: 'dono',
+          cargo_id: null,
+          setor_id: null,
+          ativo: true,
+          criado_em: '2026-01-01T00:00:00Z',
+        },
+      ]),
     }),
   );
 
@@ -76,4 +103,12 @@ test('Projetos: a ficha mostra saldo e margem, e o selo "encerrado" cai só na l
   await expect(linhaEncerrada).toContainText('encerrado');
   await expect(linhaAberta).toContainText('Obra Cliente Norte');
   await expect(linhaAberta).not.toContainText('encerrado');
+
+  // Excluir NUNCA é direto: abre o projeto, clica "Excluir projeto" e o
+  // ConfirmDialog aparece -- âncora positiva no texto de confirmação -- SEM
+  // que a linha suma da tabela (ninguém confirmou nada ainda).
+  await page.getByRole('button', { name: 'Obra Cliente Norte' }).click();
+  await page.getByRole('button', { name: 'Excluir projeto' }).click();
+  await expect(page.getByText('Excluir "Obra Cliente Norte"?')).toBeVisible();
+  await expect(linhaAberta).toContainText('Obra Cliente Norte');
 });
