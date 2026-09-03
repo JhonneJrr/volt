@@ -26,6 +26,11 @@ import type { MembroDoEspaco } from '../../../types';
  *    o estagio, porque o idioma de UPDATE parcial deste repo grava campo a
  *    campo. Voltando o estagio para um aberto, a data e LIMPA (`null`) -- senao
  *    ficaria uma data de fechamento num negocio que nao fechou.
+ * 4. MOTIVO DA PERDA NAO E ZERADO ao trocar de estagio. O campo so aparece na
+ *    tela quando o estagio e `perdido` (regra 2), mas o texto ja digitado
+ *    continua sendo enviado independente do estagio atual -- sair de `perdido`
+ *    por engano (ou pra corrigir outra coisa) nao pode apagar em silencio o
+ *    que o usuario escreveu.
  *
  * O RESPONSAVEL vem de `membros_do_espaco` (a RPC), unico caminho: a RLS de
  * `perfis` nao deixa ler a linha do colega. E metadado -- NAO entra em policy
@@ -122,7 +127,8 @@ export function AddOportunidadeDialog({
       // Regra 3 do docblock: a UI e quem carimba a data de fechamento.
       data_fechamento: fechado ? (registroEmEdicao?.data_fechamento ?? hojeBrasilISO()) : null,
       responsavel_id: responsavel === '' ? null : (responsavel as EntradaDeOportunidade['responsavel_id']),
-      motivo_perda: estagio === 'perdido' && motivoPerda.trim() !== '' ? motivoPerda.trim() : null,
+      // Regra 4 do docblock: o texto NAO e zerado ao trocar de estagio.
+      motivo_perda: motivoPerda.trim() !== '' ? motivoPerda.trim() : null,
       observacoes: observacoes.trim() === '' ? null : observacoes.trim(),
     });
   }
