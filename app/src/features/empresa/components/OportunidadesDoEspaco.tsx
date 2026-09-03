@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { Button, GlassCard } from '../../../components/ui';
+import { Button, GlassCard, cn } from '../../../components/ui';
 import { RotuloDeMicroprocesso } from './RotuloDeMicroprocesso';
 import { AddOportunidadeDialog } from './AddOportunidadeDialog';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
@@ -166,7 +166,16 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
                     {grupo.itens.length === 1 ? '1 negócio' : `${grupo.itens.length} negócios`}
                   </span>
                 </th>
-                <td className="num font-dado px-3 py-2 text-right font-semibold text-text-secondary">
+                <td
+                  className={cn(
+                    'num font-dado px-3 py-2 text-right font-semibold',
+                    grupo.estagio === 'ganho'
+                      ? 'text-positive'
+                      : grupo.estagio === 'perdido'
+                        ? 'text-negative'
+                        : 'text-text-secondary',
+                  )}
+                >
                   {formatBRL(grupo.totalCent / 100)}
                 </td>
                 <td aria-hidden="true" className="px-3 py-2" />
