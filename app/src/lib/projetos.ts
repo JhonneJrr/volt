@@ -73,21 +73,9 @@ export function projetoEncerrado(dataFim: DataISO | null, hojeISO: string): bool
 }
 
 /**
- * O erro e "a tabela `projetos` ainda nao existe neste banco"?
- *
- * Enquanto a 0051 nao for aplicada em producao, o PostgREST responde `PGRST205`
- * ("Could not find the table ... in the schema cache") -- a mesma familia que
- * mordeu o `setor_id` antes da 0037. Isso NAO e a mesma coisa que "a rede
- * caiu", e o painel diz frases diferentes para os dois casos: uma manda falar
- * com quem cuida do sistema, a outra manda tentar de novo. Confundir os dois
- * seria mandar o dono esperar por algo que nunca vai chegar sozinho.
- *
- * `42P01` entra porque e o codigo do Postgres cru (o que o PGlite devolve e o
- * que uma RPC propagaria); `PGRST204` e o irmao de COLUNA ausente, que apareceria
- * se a 0051 fosse aplicada pela metade.
+ * Re-export: a funcao mora em `lib/tabelaAusente.ts` desde a fase Comercial
+ * (03/09) -- ela e generica, e a aba Comercial degrada por ela do mesmo jeito.
+ * Continua exportada daqui de proposito, para `ProjetosDoEspaco.tsx` e
+ * `tests/projetos.spec.ts` seguirem intactos.
  */
-export function ehTabelaAusente(erro: unknown): boolean {
-  if (typeof erro !== 'object' || erro === null) return false;
-  const codigo = (erro as { code?: unknown }).code;
-  return codigo === 'PGRST205' || codigo === 'PGRST204' || codigo === '42P01';
-}
+export { ehTabelaAusente } from './tabelaAusente';
