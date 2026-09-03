@@ -66,7 +66,7 @@ export async function listarOportunidades(espacoId: UUID): Promise<Oportunidade[
     .eq('espaco_id', espacoId)
     .order('criado_em', { ascending: false });
   if (error) throw error;
-  return (data ?? []) as unknown as Oportunidade[];
+  return data ?? [];
 }
 
 function payload(entrada: AlteracaoDeOportunidade) {
@@ -98,7 +98,7 @@ export async function criarOportunidade(
     .select(COLUNAS)
     .single();
   if (error) throw error;
-  return data as unknown as Oportunidade;
+  return data;
 }
 
 export async function atualizarOportunidade(
@@ -112,7 +112,7 @@ export async function atualizarOportunidade(
     .select(COLUNAS)
     .single();
   if (error) throw error;
-  return data as unknown as Oportunidade;
+  return data;
 }
 
 export async function apagarOportunidade(oportunidadeId: UUID): Promise<void> {

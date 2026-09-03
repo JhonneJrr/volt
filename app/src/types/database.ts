@@ -294,7 +294,17 @@ export interface Database {
         Row: LinhaOportunidade;
         Insert: NovaOportunidade;
         Update: AtualizarOportunidade;
-        Relationships: [];
+        // FK composta da 0052: e o que permite o select aninhado
+        // `cliente:clientes(nome)` em `services/oportunidades.ts`.
+        Relationships: [
+          {
+            foreignKeyName: 'fk_oportunidade_cliente';
+            columns: ['espaco_id', 'cliente_id'];
+            isOneToOne: false;
+            referencedRelation: 'clientes';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
       };
       cargos: {
         Row: LinhaCargo;
