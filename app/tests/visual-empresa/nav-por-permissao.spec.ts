@@ -68,7 +68,7 @@ test('RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — 8 itens, não 9
   await page.goto('/empresa');
   await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(8);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toHaveCount(0);
 });
 
@@ -100,7 +100,7 @@ test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 9 it
   await page.goto('/empresa/pessoas');
 
   await expect(page).toHaveURL(/\/empresa\/pessoas$/);
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(10);
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible();
 });

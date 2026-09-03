@@ -95,7 +95,7 @@ test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funci
   // a empresa, então "Hierarquia" entra) — âncora positiva de que o app saiu
   // da janela de resolução e chegou ao estado normal.
   const nav = page.locator('[data-nav-empresa]');
-  await expect(nav.locator('a')).toHaveCount(9);
+  await expect(nav.locator('a')).toHaveCount(10);
 
   // E o botão "Abrir navegação" voltou — desta vez de verdade: clicar nele
   // abre a Gaveta. Mesma prova de "abriu" que `nav-gaveta.spec.ts` usa

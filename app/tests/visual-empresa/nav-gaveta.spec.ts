@@ -157,11 +157,11 @@ test('com a Gaveta FECHADA, o nav fica inalcançável por teclado (inert/aria-hi
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).not.toBeInViewport();
   // `not.toBeInViewport()` acima passa mesmo ANTES do React terminar de
-  // montar os 9 links (vacuamente verdadeiro para um elemento ainda sem
+  // montar os 10 links (vacuamente verdadeiro para um elemento ainda sem
   // filhos) — sem esperar os itens existirem, o `page.evaluate` abaixo corre
   // risco de rodar contra um `<nav>` ainda vazio (`querySelector` devolvendo
-  // `null`). Ancorar nos 9 `<a>` antes de medir torna o teste determinístico.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
+  // `null`). Ancorar nos 10 `<a>` antes de medir torna o teste determinístico.
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(10);
 
   // O primeiro item da barra não deve ser alcançável por Tab a partir do topo.
   const primeiroItemFocavel = await page.evaluate(() => {
@@ -268,9 +268,11 @@ test('em viewport baixa (360×600), a Gaveta rola internamente e o toggle de tem
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeInViewport();
-  // 9 itens (Hierarquia incluída — o `beforeEach` deste arquivo concede
-  // `gerir_pessoas`): o pior caso, 608px, o que a tabela do documento mede.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
+  // 10 itens (Hierarquia incluída — o `beforeEach` deste arquivo concede
+  // `gerir_pessoas`): o pior caso ficou MAIOR que os 608px que a tabela do
+  // documento mediu com 9, o que só reforça o transbordamento que este teste
+  // reproduz em 360×600.
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(10);
 
   // O `<nav>` precisa ter `overflow-y: auto` computado — sem isso o
   // transbordamento não tem para onde ir.
@@ -285,7 +287,7 @@ test('em viewport baixa (360×600), a Gaveta rola internamente e o toggle de tem
   await toggle.scrollIntoViewIfNeeded();
   await expect(toggle).toBeInViewport();
 
-  // E o item "Hierarquia" (9º, o outro apontado no achado) também.
+  // E o item "Hierarquia" (10º, o outro apontado no achado) também.
   const hierarquia = page.getByRole('link', { name: 'Hierarquia' });
   await hierarquia.scrollIntoViewIfNeeded();
   await expect(hierarquia).toBeInViewport();

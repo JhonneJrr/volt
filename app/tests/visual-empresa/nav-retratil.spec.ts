@@ -37,7 +37,7 @@ test('sem nada no localStorage: barra ABERTA, 256px, 9 itens com rótulo visíve
   expect(caixa!.width).toBeLessThanOrEqual(262);
 
   const itens = nav.locator('a');
-  await expect(itens).toHaveCount(9);
+  await expect(itens).toHaveCount(10);
   // Rótulo visível de verdade (não só no DOM) — é o que separa Aberta de Trilha.
   await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
   await expect(nav.getByText('Pendências', { exact: true })).toBeVisible();
@@ -58,7 +58,7 @@ test('o botão recolhe para a TRILHA de 48px, com os 9 links ainda no DOM e nome
 
   // O nome acessível SOBREVIVE — `sr-only`, não removido do DOM.
   const itens = nav.locator('a');
-  await expect(itens).toHaveCount(9);
+  await expect(itens).toHaveCount(10);
   await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
   // …mas o rótulo já não ocupa caixa visível: `sr-only` colapsa a caixa a
   // 1×1px (a técnica padrão de rótulo-só-para-leitor-de-tela) — a caixa
@@ -79,7 +79,7 @@ test('na TRILHA cada item continua com pelo menos 44px de altura', async ({ page
 
   const itens = page.locator('[data-nav-empresa] a');
   const total = await itens.count();
-  expect(total).toBe(9);
+  expect(total).toBe(10);
   for (let i = 0; i < total; i += 1) {
     const caixa = await itens.nth(i).boundingBox();
     expect(caixa).not.toBeNull();
@@ -177,7 +177,7 @@ test('com localStorage indisponível a página carrega ABERTA e não quebra', as
   }, CHAVE);
   await page.goto('/empresa/pendencias');
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(9);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(10);
   await expect(page.getByRole('button', { name: 'Recolher navegação' })).toBeVisible();
 });
 
@@ -248,8 +248,8 @@ test('com o ACESSOR localStorage lançando em pleno uso, recolher a nav não que
   await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
   await expect.poll(async () => (await nav.boundingBox())!.width).toBeLessThanOrEqual(52);
 
-  // …e a nav segue íntegra: os 9 links continuam no DOM e nomeados.
-  await expect(nav.locator('a')).toHaveCount(9);
+  // …e a nav segue íntegra: os 10 links continuam no DOM e nomeados.
+  await expect(nav.locator('a')).toHaveCount(10);
   await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
 });
 
