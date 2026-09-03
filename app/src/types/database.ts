@@ -28,6 +28,10 @@ import type { AtualizarTransacao, NovaTransacao, Transacao } from './transacao';
 // "verbo declarado" de "verbo aplicado". `permissoes.ts` não importa nada, então
 // não há ciclo.
 import type { Escopo, Permissao } from '../lib/permissoes';
+// `EstagioOportunidade` vem de `lib/comercial.ts` porque é lá que mora a ORDEM
+// dos estágios, que é contrato de apresentação (`agruparPorEstagio`). O módulo
+// não importa nada, então não há ciclo.
+import type { EstagioOportunidade } from '../lib/comercial';
 
 /**
  * `public.setores` (migration 0030) — a área da empresa, criada pelo admin
@@ -80,6 +84,68 @@ type NovoProjeto = Pick<LinhaProjeto, 'espaco_id' | 'nome'> & Partial<LinhaProje
 /** Update parcial — campo omitido não mexe na coluna (ver `EntradaDeProjeto`). */
 type AtualizarProjeto = Partial<
   Pick<LinhaProjeto, 'nome' | 'valor_investido' | 'receita_prevista' | 'data_inicio' | 'data_fim'>
+>;
+
+/**
+ * `public.clientes` e `public.oportunidades` (migration 0052) — a carteira e o
+ * funil (fase 1 de Comercial, setor 4 do mapa). Tabelas transversais ao
+ * espaço, sem `setor_id`. Ler é de qualquer membro; escrever é só do dono.
+ *
+ * `EstagioOportunidade` vem de `lib/comercial.ts` porque é lá que mora a ORDEM
+ * dos estágios, que é contrato de apresentação (`agruparPorEstagio`). O módulo
+ * não importa nada, então não há ciclo.
+ *
+ * SEM `documento` e SEM `endereco`/`municipio` de propósito — ver o cabeçalho
+ * da `0052`.
+ */
+type LinhaCliente = {
+  id: UUID;
+  espaco_id: UUID;
+  nome: string;
+  email: string | null;
+  telefone: string | null;
+  observacoes: string | null;
+  criado_em: DataHoraISO;
+};
+
+/** `id` e `criado_em` têm default no banco; `espaco_id` e `nome` são de quem escreve. */
+type NovoCliente = Pick<LinhaCliente, 'espaco_id' | 'nome'> & Partial<LinhaCliente>;
+
+/** Update parcial — campo omitido não mexe na coluna. */
+type AtualizarCliente = Partial<Pick<LinhaCliente, 'nome' | 'email' | 'telefone' | 'observacoes'>>;
+
+type LinhaOportunidade = {
+  id: UUID;
+  espaco_id: UUID;
+  cliente_id: UUID;
+  titulo: string;
+  estagio: EstagioOportunidade;
+  valor_estimado: number;
+  data_prevista: DataISO | null;
+  data_fechamento: DataISO | null;
+  responsavel_id: UUID | null;
+  observacoes: string | null;
+  motivo_perda: string | null;
+  criado_em: DataHoraISO;
+};
+
+/** `estagio` e `valor_estimado` têm default no banco (`'lead'` e `0`). */
+type NovaOportunidade = Pick<LinhaOportunidade, 'espaco_id' | 'cliente_id' | 'titulo'> &
+  Partial<LinhaOportunidade>;
+
+type AtualizarOportunidade = Partial<
+  Pick<
+    LinhaOportunidade,
+    | 'cliente_id'
+    | 'titulo'
+    | 'estagio'
+    | 'valor_estimado'
+    | 'data_prevista'
+    | 'data_fechamento'
+    | 'responsavel_id'
+    | 'observacoes'
+    | 'motivo_perda'
+  >
 >;
 
 /**
@@ -212,6 +278,22 @@ export interface Database {
         Row: LinhaProjeto;
         Insert: NovoProjeto;
         Update: AtualizarProjeto;
+        Relationships: [];
+      };
+      // ── Comercial (0052) ───────────────────────────────────────────────────
+      // Mesma forma de `projetos`: LER é de qualquer membro, ESCREVER é só do
+      // dono (policies da 0052). INSERT/UPDATE existem no tipo porque o app
+      // tenta — é o RLS que recusa quem não pode, não o compilador.
+      clientes: {
+        Row: LinhaCliente;
+        Insert: NovoCliente;
+        Update: AtualizarCliente;
+        Relationships: [];
+      };
+      oportunidades: {
+        Row: LinhaOportunidade;
+        Insert: NovaOportunidade;
+        Update: AtualizarOportunidade;
         Relationships: [];
       };
       cargos: {
