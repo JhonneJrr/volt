@@ -118,7 +118,7 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
         </div>
       </div>
 
-      {projetos.isPending ? (
+      {projetos.isLoading ? (
         <div className="p-5 sm:p-6" role="status" aria-live="polite">
           <span className="sr-only">Carregando os projetos…</span>
           <div className="h-24 animate-pulse rounded-glass-sm bg-surface-sunken" />
