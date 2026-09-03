@@ -2110,5 +2110,3 @@ O teste de fumaça cobre a montagem e a conta; o resto é dele. Entregue estes c
 **Um implementador por arquivo** — `0051_projetos.sql`/`0051_down.sql`/`migration-0051.spec.ts` (T1) · `lib/projetos.ts`/`tests/projetos.spec.ts` (T2) · `services/projetos.ts` (T3) · `useProjetos.ts`+`hooks/index.ts` (T4) · `AddProjetoDialog.tsx` (T5) · `ProjetosDoEspaco.tsx` (T6) · `OrcamentoPage.tsx` (T7) · `metas-de-receita.spec.ts` (T8) · `visual-empresa/projetos.spec.ts` (T9) · docs e memória (T10). **Nenhum arquivo aparece em duas tarefas.**
 
 **Consistência de tipos** — `ResultadoDoProjeto` com `investidoCent`/`previstoCent`/`saldoCent`/`margem` é usado com esses nomes exatos em T5 e T6. `Projeto` e `EntradaDeProjeto` nascem em T3 e são consumidos com esses nomes em T4, T5 e T6. `CHAVE_PROJETOS` nasce em T4 e não é referenciada em nenhum outro lugar. `ehTabelaAusente` nasce em T2 e é consumida só em T6.
-</content>
-</invoke>
