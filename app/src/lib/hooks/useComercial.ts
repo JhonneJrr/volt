@@ -94,8 +94,17 @@ function crudDeClientes(espacoId: string | null) {
         criado_em: new Date().toISOString(),
       }),
     },
-    // Textos declarados UMA vez (spec Avisos §3.3).
-    { avisos: { criar: 'Cliente criado', atualizar: 'Cliente salvo', remover: 'Cliente apagado' } },
+    // Textos declarados UMA vez (spec Avisos §3.3). `erroDeSalvarInline`:
+    // erro de criar/atualizar fica so no formulario do dialogo (spec §7.4);
+    // erro de apagar continua toast (nao ha dialogo aberto para mostrar).
+    {
+      avisos: {
+        criar: 'Cliente criado',
+        atualizar: 'Cliente salvo',
+        remover: 'Cliente apagado',
+        erroDeSalvarInline: true,
+      },
+    },
   );
 }
 
@@ -129,6 +138,9 @@ function crudDeOportunidades(espacoId: string | null) {
         criar: 'Oportunidade criada',
         atualizar: 'Oportunidade salva',
         remover: 'Oportunidade apagada',
+        // Mesmo motivo de `crudDeClientes`: erro de salvar fica inline no
+        // dialogo (spec §7.4); apagar continua toast.
+        erroDeSalvarInline: true,
       },
     },
   );

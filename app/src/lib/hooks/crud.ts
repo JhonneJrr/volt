@@ -115,7 +115,7 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
       // Rollback PRIMEIRO, aviso depois: a linha otimista some e o toast explica por quê.
       onError: (erro, _novo, contexto) => {
         contexto?.rollback();
-        avisarErroDe(avisos, erro);
+        avisarErroDe(avisos, 'criar', erro);
       },
       onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
     });
@@ -135,7 +135,7 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
       onSuccess: () => avisarSucessoDe(avisos, 'atualizar'),
       onError: (erro, _vars, contexto) => {
         contexto?.rollback();
-        avisarErroDe(avisos, erro);
+        avisarErroDe(avisos, 'atualizar', erro);
       },
       onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
     });
@@ -155,7 +155,7 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
       onSuccess: () => avisarSucessoDe(avisos, 'remover'),
       onError: (erro, _id, contexto) => {
         contexto?.rollback();
-        avisarErroDe(avisos, erro);
+        avisarErroDe(avisos, 'remover', erro);
       },
       onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
     });

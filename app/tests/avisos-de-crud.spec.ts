@@ -39,14 +39,14 @@ test('operacao sem texto declarado nao emite sucesso; mas o erro sai se `avisos`
   const avisos = { criar: 'Orçamento salvo' }; // só criar
   avisarSucessoDe(avisos, 'remover', emissor);
   expect(chamadas).toEqual([]);
-  avisarErroDe(avisos, { code: '42501', message: 'permission denied' }, emissor);
+  avisarErroDe(avisos, 'criar', { code: '42501', message: 'permission denied' }, emissor);
   expect(chamadas).toEqual([{ tipo: 'erro', texto: 'permission denied' }]);
 });
 
 test('erro passa por mensagemDoBanco: rede vira texto em PT, corpo vazio vira o fallback', () => {
   const { emissor, chamadas } = emissorFalso();
-  avisarErroDe({ criar: 'x' }, new TypeError('Failed to fetch'), emissor);
-  avisarErroDe({ criar: 'x' }, {}, emissor);
+  avisarErroDe({ criar: 'x' }, 'criar', new TypeError('Failed to fetch'), emissor);
+  avisarErroDe({ criar: 'x' }, 'criar', {}, emissor);
   expect(chamadas.map((c) => c.texto)).toEqual([
     'Sem conexão com o servidor. Verifique sua internet.',
     'Não foi possível salvar agora. Tente de novo.',
@@ -58,6 +58,21 @@ test('SEM `avisos` (undefined) nada e emitido — nem sucesso, nem erro', () => 
   avisarSucessoDe(undefined, 'criar', emissor);
   avisarSucessoDe(undefined, 'atualizar', emissor);
   avisarSucessoDe(undefined, 'remover', emissor);
-  avisarErroDe(undefined, new Error('qualquer coisa'), emissor);
+  avisarErroDe(undefined, 'criar', new Error('qualquer coisa'), emissor);
   expect(chamadas).toEqual([]);
+});
+
+test('com `erroDeSalvarInline`: erro de criar/atualizar NAO emite toast, e o de remover CONTINUA emitindo', () => {
+  const { emissor, chamadas } = emissorFalso();
+  const avisos = {
+    criar: 'Cliente criado',
+    atualizar: 'Cliente salvo',
+    remover: 'Cliente apagado',
+    erroDeSalvarInline: true,
+  };
+  avisarErroDe(avisos, 'criar', { code: '42501', message: 'sem permissao' }, emissor);
+  avisarErroDe(avisos, 'atualizar', { code: '42501', message: 'sem permissao' }, emissor);
+  expect(chamadas).toEqual([]); // âncora: nenhum toast de erro de salvar saiu.
+  avisarErroDe(avisos, 'remover', { code: '42501', message: 'sem permissao' }, emissor);
+  expect(chamadas).toEqual([{ tipo: 'erro', texto: 'sem permissao' }]); // âncora positiva: apagar continua emitindo.
 });

@@ -12,6 +12,14 @@ export interface AvisosCrud {
   criar?: string;
   atualizar?: string;
   remover?: string;
+  /**
+   * Quando `true`, erro de CRIAR/ATUALIZAR nao vira toast -- o dialogo de
+   * cadastro continua aberto e mostra o erro inline (spec Comercial §7.4:
+   * "sucesso avisa por toast, erro fica inline"). Erro de REMOVER continua
+   * toast: o `ConfirmDialog` ja fechou, nao ha formulario aberto para mostrar
+   * nada inline. Sem esta flag, comportamento identico a antes (toast sempre).
+   */
+  erroDeSalvarInline?: boolean;
 }
 
 export type OperacaoCrud = 'criar' | 'atualizar' | 'remover';
@@ -32,8 +40,19 @@ export function avisarSucessoDe(avisos: AvisosCrud | undefined, operacao: Operac
  * dos três textos): a Família A não tem formulário aberto para mostrar o
  * erro inline — a linha otimista já sumiu. `mensagemDoBanco` é a tradução
  * única do projeto (RLS, sessão expirada, rede).
+ *
+ * Exceção: `avisos.erroDeSalvarInline` cala o toast para `criar`/`atualizar`
+ * — o diálogo aberto já mostra o mesmo erro inline, e as duas frases juntas
+ * seriam a mesma informação duas vezes. `remover` nunca é calado por essa
+ * flag: apagar não tem diálogo de formulário aberto para exibir nada inline.
  */
-export function avisarErroDe(avisos: AvisosCrud | undefined, erro: unknown, emissor: Emissor = avisar): void {
+export function avisarErroDe(
+  avisos: AvisosCrud | undefined,
+  operacao: OperacaoCrud,
+  erro: unknown,
+  emissor: Emissor = avisar,
+): void {
   if (!avisos) return;
+  if (avisos.erroDeSalvarInline && operacao !== 'remover') return;
   emissor.erro(mensagemDoBanco(erro));
 }
