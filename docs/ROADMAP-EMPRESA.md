@@ -1776,6 +1776,21 @@ sempre; ficam fora do escopo da Fase 4. **A Fase 5 também não tocou esses trê
 caminhos** (são do lado Pessoal, fora do recorte da fase) — segue
 **parcialmente aberta**, exatamente na mesma forma.
 
+⚠️ **Correção de LEITURA, 03/09 (fase Comercial).** Esta entrada está certa; o
+que circula errado é o resumo dela. O brief da fase Comercial chegou afirmando
+*"nada grava `efetivada: false`"* — **falso desde a Fase 4**, como o parágrafo
+acima já dizia. E `docs/MAPA-DE-PROCESSOS.md:112-114` **ainda repete a versão
+vencida** ("a Dívida 19 prova que […] nada grava `efetivada: false`") — vira a
+dívida 85. **Consequência prática, medida na exploração de Comercial:** gerar um
+título a receber a partir de uma oportunidade `ganho` é **tecnicamente viável
+hoje**; o impedimento real é outro e é mais forte — o gatilho
+`trg_preencher_setor`
+(`supabase/migrations/0031_vinculo_e_setor_na_transacao.sql:115-159`, gatilho em
+`:156-159`) carimba `transacoes.setor_id` com o setor de **quem inseriu**,
+`BEFORE INSERT`, sempre. O título nasceria no setor Comercial e poluiria a DRE e
+o recorte por setor. A decisão (nada automático) permanece, agora pelo motivo
+certo — ver `docs/superpowers/specs/2026-09-03-comercial-fase1-design.md` §10.1.
+
 **14. O gerente CRIA com cargo, mas não TROCA cargo — assimetria de
 autoridade.** Resolvida pela Fase 5: a migration `0039_autoridade_de_pessoas.sql`
 (Task 2, commit `f0be82c..f5c85d0`, e Task 3, commit `f5c85d0..938707e`) leva
@@ -2411,6 +2426,27 @@ Spec: `docs/superpowers/specs/2026-09-03-projetos-fase1-design.md` · plano:
 | 73 | **Escrita só do dono** — não há verbo `gerir_projetos` | Verbo custaria duas migrations (55P04) e `permissoes.spec.ts` reprova verbo sem mecanismo real. Reversível em UMA migration de três policies |
 | 74 | **Lista sem busca nem paginação** | Empresa pequena (uma a duas dezenas de projetos). O comentário no componente diz quando isso muda |
 | 75 | **Sem `atualizado_em` em `projetos`** | O gatilho `set_atualizado_em` é aplicado por lista fixa (`schema.sql:449`) que não inclui a tabela nova; coluna sem gatilho seria coluna que mente. Mesma escolha de `setores`/`cargos` |
+| 76 | **Dois Minors da re-revisão (03/09):** (a) `ProjetosDoEspaco.tsx` com `espacoId === null` cai no ramo vazio e afirma "Nenhum projeto cadastrado ainda." antes de a empresa resolver — o padrão do repo é o guarda `espacoId === null \|\| isLoading` (`HierarquiaPage.tsx:532`); (b) refetch que falha com dado em cache fica mudo (só "Novo projeto" some) — falta um selo "não consegui atualizar" | Não bloqueiam; duas linhas cada. Entram na próxima passada que tocar o componente (fase 2 de Projetos, dívida 71) |
+
+### Da fase Comercial — clientes e oportunidades (03/09) — SPEC, ainda não implementada
+
+Spec: `docs/superpowers/specs/2026-09-03-comercial-fase1-design.md`. Abre o setor
+4 do mapa (Comercial — CRM e prospecção), que não tinha cobertura nenhuma.
+Decisões do `/conselho` de 03/09. **O dono estava AUSENTE: toda decisão de
+produto está `assumida, revisar na volta do dono`** — a §13 da spec as reúne em
+formato de entrevista. O plano ainda não foi escrito.
+
+| # | Dívida | Por quê ficou |
+|---|---|---|
+| 77 | **A migration `0052` NÃO será aplicada em produção pela fase** — a fila de migrations locais não aplicadas passa a **DUAS** (`0051` + `0052`). A aba Comercial degrada para o cartão "ainda não foi publicada" e esconde os botões de cadastro, pelo mesmo `ehTabelaAusente` (`PGRST205`/`42P01`) de Projetos | Mesma regra da dívida 70: aplicar exige autorização explícita do dono na hora + ensaio a seco + prova por comportamento. A ordem vigente é não publicar |
+| 78 | **`documento` (CPF/CNPJ) ficou FORA da fase 1** — e com ele o mascaramento e o `unique` parcial por documento | Decisão do conselho: sob RLS lê-todos-do-espaço, o CPF de um cliente **pessoa física** ficaria legível por todo membro — a regra dura "RLS é por LINHA, não por coluna" do `CLAUDE.md`, a mesma que obrigou a RPC `membros_do_espaco`. Não é só uma coluna: é decidir quem pode ver CPF de cliente. Fase 2 |
+| 79 | **Cliente da fase 1 é cadastro PROVISÓRIO** (`5.5` do mapa é o cadastro *definitivo*) — `endereco`/`municipio`, que `10.4` (fatura) e `11.4` (NFS-e) vão exigir, chegam por `ALTER TABLE` + retrabalho de tela | Escolha, não esquecimento. Escrito no cabeçalho da `0052` para ninguém descobrir lendo código |
+| 80 | **Nome de cliente NÃO é único**: colisão vira **aviso** na UI ("já existe cliente com esse nome"), nunca bloqueio — e esta fase **não entrega ferramenta de mesclar clientes** | Conselho, invertendo a Q3 da exploração: duas "Padaria Central" reais coexistem, e um `unique` viraria um fato do mundo em erro sem conserto pelo produto. Duplicatas vão existir; o aviso é prevenção, não conserto |
+| 81 | **Escrita só do dono** — não há verbo `gerir_comercial` | Verbo custaria duas migrations (aqui o `55P04` SE APLICA: seria `add value` em enum existente) e `permissoes.spec.ts:246-257` reprova verbo sem mecanismo. ⚠️ **Risco MAIOR que em Projetos e o mais provável de ser cobrado:** um projeto se cadastra por trimestre, uma oportunidade um vendedor mexe todo dia. Reversível em UMA migration de três policies |
+| 82 | **Funil transversal** (sem `setor_id`): funcionário de escopo `setor` vê TODAS as oportunidades da empresa, **com valores** | Dívida 72 repetida, com dado mais sensível (valor de negócio em aberto é informação comercial). Segue sendo desenho, não vazamento — a linha inteira pode ser lida e não há dado pessoal nela; é justamente por isso que `documento` ficou de fora (dívida 78) |
+| 83 | **Fase 2 do Comercial, o pacote:** histórico de estágio (`oportunidade_eventos`, o que `4.6` realmente pede); botão manual "criar projeto a partir desta oportunidade ganha"; `transacoes.cliente_id` (a ponte para `10` e para a régua `12.2`); atividades/follow-up; kanban com arrastar; estágios configuráveis; `taxaDeConversao` | `uq_oportunidades_espaco_id` e `uq_clientes_espaco_id` já nascem na `0052` como alvos de FK — mesmo truque de `0030:71-72` para a `0031` e da `0051` para a fase 2 de Projetos. Nasce de brainstorm próprio |
+| 84 | **Sem `atualizado_em` em `clientes` nem em `oportunidades`** | Mesma razão da dívida 75: o gatilho `set_atualizado_em` é aplicado por lista fixa (`schema.sql:449`) que não inclui tabelas novas; coluna sem gatilho é coluna que mente |
+| 85 | **`docs/MAPA-DE-PROCESSOS.md:112-114` repete a leitura VENCIDA da dívida 19** — afirma que "nada grava `efetivada: false`", falso desde a Fase 4 | O mapa está fora do recorte da fase Comercial. Corrigir na próxima vez que alguém tocar o arquivo; a nota de correção já está na dívida 19 |
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
