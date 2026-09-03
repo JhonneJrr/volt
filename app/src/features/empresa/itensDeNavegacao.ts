@@ -1,5 +1,5 @@
 import {
-  BarChart3, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, Users,
+  BarChart3, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, Target, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 
@@ -55,6 +55,11 @@ export interface ItemDeNavegacao {
  * A ordem preservada é a de 26/08/2026 (DRE · Análises · Orçamento dentro do
  * grupo Análise). O spec §4.9 lista "DRE · Orçamento · Análises" ao descrever
  * o RECORTE dos grupos — descrição, não pedido de reordenação.
+ *
+ * O 10º item, "Comercial", entrou em 03/09 ao FIM do grupo `operacao` (fase 1
+ * de Comercial, setor 4 do mapa). Ao fim do grupo, e não intercalado: assim
+ * nenhum item existente muda de posição — só "Hierarquia" desliza do índice 8
+ * para o 9, e as asserções de contagem foram ajustadas na mesma fase.
  */
 export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
   const itens: ItemDeNavegacao[] = [
@@ -62,6 +67,7 @@ export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
     { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt,       grupo: 'operacao' },
     { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass,     grupo: 'operacao' },
     { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao', emDesenvolvimento: true },
+    { para: paths.empresaComercial,   rotulo: 'Comercial',   Icone: Target,        grupo: 'operacao' },
     { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3,     grupo: 'analise'  },
     { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart,     grupo: 'analise'  },
     { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale,         grupo: 'analise'  },

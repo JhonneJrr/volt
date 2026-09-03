@@ -97,6 +97,13 @@ export const paths = {
    * nesta task — criar/editar/apagar conta é a Task 9.
    */
   empresaContas: '/empresa/contas',
+  /**
+   * Comercial (fase 1 de Comercial, 03/09/2026) — a 10ª aba. Carteira de
+   * clientes (`4.1`) e funil de oportunidades (`4.2`/`4.7`), o setor 4 do
+   * `docs/MAPA-DE-PROCESSOS.md`, que não tinha cobertura nenhuma. Duas
+   * sub-abas em `?aba=`, default `oportunidades`.
+   */
+  empresaComercial: '/empresa/comercial',
   empresaDre: '/empresa/dre',
   /**
    * Análises (Task 16, microprocessos `2.4`–`2.6`) — a ÚNICA tela do Volt
@@ -137,6 +144,8 @@ export const paths = {
   previewEmpresaPendencias: '/__preview/empresa-pendencias',
   /** Preview de DEV da aba Contas (Volt Empresa, Task 8), sem sessão. Igual às outras `__preview`. */
   previewEmpresaContas: '/__preview/empresa-contas',
+  /** Preview de DEV da aba Comercial (fase 1 de Comercial), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaComercial: '/__preview/empresa-comercial',
   /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
   previewEmpresaDre: '/__preview/empresa-dre',
   /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */

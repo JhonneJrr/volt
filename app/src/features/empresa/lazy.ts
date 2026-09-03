@@ -102,3 +102,14 @@ export const AnalisesEmpresaPage = lazy(() =>
  * code-splitting das páginas acima: fora do barril estático, `lazy()` próprio.
  */
 export const PerfilPage = lazy(() => import('./pages/PerfilPage').then((m) => ({ default: m.PerfilPage })));
+
+/**
+ * `ComercialPage` (fase 1 de Comercial, 03/09) — serve `empresaComercial`. Aba
+ * nova: carteira de clientes + funil de oportunidades, em duas sub-abas. Mesmo
+ * raciocínio de code-splitting das páginas acima: fora do barril estático
+ * (`features/empresa/index.ts` reexporta de forma ESTÁTICA e traria o chunk
+ * inteiro), `lazy()` próprio.
+ */
+export const ComercialPage = lazy(() =>
+  import('./pages/ComercialPage').then((m) => ({ default: m.ComercialPage })),
+);
