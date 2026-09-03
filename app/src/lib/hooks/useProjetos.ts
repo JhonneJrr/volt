@@ -7,6 +7,7 @@ import {
   type EntradaDeProjeto,
 } from '../services/projetos';
 import { avisar } from '../avisos';
+import { mensagemDoBanco } from '../onboarding';
 import type { UUID } from '../../types';
 
 /**
@@ -81,5 +82,10 @@ export function useApagarProjeto(espacoId: UUID) {
       // spec avisos §3.4
       avisar.sucesso('Projeto apagado');
     },
+    // Excluir dispara pelo ConfirmDialog, sem formulario aberto para mostrar
+    // erro inline -- diferente de criar/atualizar (comentario acima). Sem
+    // este onError, uma recusa da RLS (ou o `Error` novo de `apagarProjeto`
+    // quando o delete afeta zero linhas) sumia sem avisar ninguem.
+    onError: (erro: unknown) => avisar.erro(mensagemDoBanco(erro)),
   });
 }

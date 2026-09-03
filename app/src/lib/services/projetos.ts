@@ -101,7 +101,17 @@ export async function atualizarProjeto(projetoId: UUID, entrada: EntradaDeProjet
   return data;
 }
 
+/**
+ * O `.select('id')` NAO e decorativo: sem ele, um DELETE que a policy recusa
+ * (nao-dono) afeta ZERO linhas e o PostgREST devolve `error: null` -- sucesso
+ * mudo. `data` vazio e o unico jeito de distinguir "apagou" de "a policy
+ * recortou pra zero linhas", mesma forma de `apagarCargo`
+ * (`services/hierarquia.ts:323-344`).
+ */
 export async function apagarProjeto(projetoId: UUID): Promise<void> {
-  const { error } = await supabase.from('projetos').delete().eq('id', projetoId);
+  const { data, error } = await supabase.from('projetos').delete().eq('id', projetoId).select('id');
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Você não tem permissão para apagar este projeto, ou ele já não existe mais.');
+  }
 }
