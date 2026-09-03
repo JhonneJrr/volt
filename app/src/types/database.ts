@@ -1,7 +1,7 @@
 import type { AtualizarAporte, Aporte, NovoAporte } from './aporte';
 import type { AtualizarAtivo, Ativo, NovoAtivo } from './ativo';
 import type { AtualizarCategoria, Categoria, NovaCategoria } from './categoria';
-import type { DataHoraISO, UUID } from './common';
+import type { DataHoraISO, DataISO, UUID } from './common';
 import type { AtualizarConta, Conta, NovaConta } from './conta';
 import type { AtualizarConversa, Conversa, NovaConversa } from './conversa';
 import type {
@@ -56,6 +56,31 @@ type NovoSetor = Pick<LinhaSetor, 'espaco_id' | 'nome'> & Partial<LinhaSetor>;
  * impediria de qualquer jeito.
  */
 type AtualizarSetor = Partial<Pick<LinhaSetor, 'nome' | 'cor' | 'icone'>>;
+
+/**
+ * `public.projetos` (migration 0051) — a ficha de investimento x retorno
+ * (fase 1 de Projetos, microprocessos `1.6` e `7.7`). Tabela transversal ao
+ * espaço, sem `setor_id` — decisão do dono em 03/09. Ler é de qualquer
+ * membro; escrever é só do dono (`lib/services/projetos.ts`).
+ */
+type LinhaProjeto = {
+  id: UUID;
+  espaco_id: UUID;
+  nome: string;
+  valor_investido: number;
+  receita_prevista: number;
+  data_inicio: DataISO | null;
+  data_fim: DataISO | null;
+  criado_em: DataHoraISO;
+};
+
+/** `id` e `criado_em` têm default no banco; `espaco_id` e `nome` são de quem escreve. */
+type NovoProjeto = Pick<LinhaProjeto, 'espaco_id' | 'nome'> & Partial<LinhaProjeto>;
+
+/** Update parcial — campo omitido não mexe na coluna (ver `EntradaDeProjeto`). */
+type AtualizarProjeto = Partial<
+  Pick<LinhaProjeto, 'nome' | 'valor_investido' | 'receita_prevista' | 'data_inicio' | 'data_fim'>
+>;
 
 /**
  * `public.cargos` (migration 0030) — o cargo REUTILIZÁVEL do espaço. Editar o
@@ -177,6 +202,16 @@ export interface Database {
         Row: LinhaSetor;
         Insert: NovoSetor;
         Update: AtualizarSetor;
+        Relationships: [];
+      };
+      // ── Projetos (0051) ────────────────────────────────────────────────────
+      // Mesma forma de `setores`: LER é de qualquer membro, ESCREVER é só do
+      // dono (policies da 0051). INSERT/UPDATE existem no tipo porque o app
+      // tenta — é o RLS que recusa quem não pode, não o compilador.
+      projetos: {
+        Row: LinhaProjeto;
+        Insert: NovoProjeto;
+        Update: AtualizarProjeto;
         Relationships: [];
       };
       cargos: {
