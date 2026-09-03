@@ -171,7 +171,7 @@ export function AddProjetoDialog({
         <p
           data-testid="projeto-linha-viva"
           aria-live="polite"
-          className="num font-dado rounded-control border border-border-glass bg-surface px-3 py-2.5 text-sm text-text-secondary"
+          className="num rounded-control border border-border-glass bg-surface px-3 py-2.5 text-sm text-text-secondary"
         >
           {previa.margem === null ? (
             'sem receita prevista — margem indefinida'

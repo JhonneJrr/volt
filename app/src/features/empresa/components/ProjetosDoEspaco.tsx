@@ -123,7 +123,10 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
           <span className="sr-only">Carregando os projetos…</span>
           <div className="h-24 animate-pulse rounded-glass-sm bg-surface-sunken" />
         </div>
-      ) : projetos.isError ? (
+      ) : projetos.isError && lista.length === 0 ? (
+        // So substitui a tabela pelo alerta quando NAO ha dado bom para
+        // mostrar -- um refetch que falha nao pode apagar uma lista que ja
+        // carregou com sucesso (a mesma `lista` de baixo, via `?? []`).
         // Nunca uma tabela pela metade com "—" que se le como fato.
         <p role="alert" className="p-5 text-sm text-negative sm:p-6">
           {tabelaAusente
@@ -146,7 +149,7 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
             Projetos da empresa, com valor investido, receita prevista, saldo previsto e margem.
           </caption>
           <thead>
-            <tr className="num font-dado border-b border-border-glass text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+            <tr className="num border-b border-border-glass text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
               <th scope="col" className="px-5 py-3 text-left sm:px-6">Projeto</th>
               <th scope="col" className="px-3 py-3 text-right">Investido</th>
               <th scope="col" className="px-3 py-3 text-right">Receita prevista</th>
@@ -179,21 +182,21 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
                         p.nome
                       )}
                       {encerrado ? (
-                        <span className="num font-dado rounded-pill bg-surface px-2 py-0.5 text-[10px] tracking-[0.1em] text-text-muted uppercase">
+                        <span className="num rounded-pill bg-surface px-2 py-0.5 text-[10px] tracking-[0.1em] text-text-muted uppercase">
                           encerrado
                         </span>
                       ) : null}
                     </span>
                   </th>
-                  <td className="num font-dado px-3 py-3 text-right text-text-secondary">
+                  <td className="num px-3 py-3 text-right text-text-secondary">
                     {formatBRL(p.valor_investido)}
                   </td>
-                  <td className="num font-dado px-3 py-3 text-right text-text-secondary">
+                  <td className="num px-3 py-3 text-right text-text-secondary">
                     {formatBRL(p.receita_prevista)}
                   </td>
                   <td
                     className={cn(
-                      'num font-dado px-3 py-3 text-right font-semibold',
+                      'num px-3 py-3 text-right font-semibold',
                       r.saldoCent >= 0 ? 'text-positive' : 'text-negative',
                     )}
                   >
@@ -201,7 +204,7 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
                   </td>
                   <td
                     className={cn(
-                      'num font-dado px-3 py-3 text-right',
+                      'num px-3 py-3 text-right',
                       r.margem === null
                         ? 'text-text-muted'
                         : r.margem >= 0
@@ -213,7 +216,7 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
                         fatos diferentes. */}
                     {r.margem === null ? '—' : formatPercent(r.margem)}
                   </td>
-                  <td className="num font-dado px-5 py-3 text-right text-text-muted sm:px-6">
+                  <td className="num px-5 py-3 text-right text-text-muted sm:px-6">
                     {periodo}
                   </td>
                 </tr>
@@ -225,18 +228,18 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
               data-testid="projetos-carteira"
               className="border-t border-border-glass bg-surface-sunken/40"
             >
-              <th scope="row" className="num font-dado px-5 py-3 text-left text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase sm:px-6">
+              <th scope="row" className="num px-5 py-3 text-left text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase sm:px-6">
                 carteira
               </th>
-              <td className="num font-dado px-3 py-3 text-right text-text-secondary">
+              <td className="num px-3 py-3 text-right text-text-secondary">
                 {formatBRL(carteira.investidoCent / 100)}
               </td>
-              <td className="num font-dado px-3 py-3 text-right text-text-secondary">
+              <td className="num px-3 py-3 text-right text-text-secondary">
                 {formatBRL(carteira.previstoCent / 100)}
               </td>
               <td
                 className={cn(
-                  'num font-dado px-3 py-3 text-right font-semibold',
+                  'num px-3 py-3 text-right font-semibold',
                   carteira.saldoCent >= 0 ? 'text-positive' : 'text-negative',
                 )}
               >
@@ -244,7 +247,7 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
               </td>
               <td
                 className={cn(
-                  'num font-dado px-3 py-3 text-right',
+                  'num px-3 py-3 text-right',
                   carteira.margem === null
                     ? 'text-text-muted'
                     : carteira.margem >= 0
@@ -254,7 +257,7 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
               >
                 {carteira.margem === null ? '—' : formatPercent(carteira.margem)}
               </td>
-              <td aria-hidden="true" className="px-5 py-3 sm:px-6" />
+              <td className="px-5 py-3 sm:px-6" />
             </tr>
           </tfoot>
         </table>
