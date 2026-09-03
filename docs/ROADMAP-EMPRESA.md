@@ -1604,6 +1604,44 @@ saiu com a Fase 6 (ver PARTE 6):
   lista de verbos nomeados (fase própria, se o dono decidir que a
   customização de cargos precisa ir além do nível numérico).
 
+## 5.1 Decisão de 03/09 — cobertura completa do mapa de processos (menos TI e Jurídico)
+
+Depois da apresentação de 02/09 (o cliente gostou do produto, mas achou
+incompleto — pediu especificamente "colocar o valor investido em um projeto
+e ver quanto dá pra lucrar", setor `7`), o dono decidiu ir atrás de todos os
+setores do mapa que ainda estão zerados, **exceto** `16` (TI e
+infraestrutura) e `17` (Jurídico) — decisão dele: esses dois não cabem no
+escopo de um produto financeiro, mesmo revendido, e ficam **fora do produto**,
+não só adiados.
+
+Levantamento completo (108 microprocessos, 17 setores) feito em 03/09: uns 12
+✅ cobertos de verdade, uns 12 🟡 parciais/proxy, mais de 80 ⬜ ausentes.
+Setores inteiramente zerados: `4` Comercial, `5` Vendas, `6` Contratos, `7`
+Operações (projetos e OS), `8` Suporte, `9` Renovação e CS, `11` Fiscal, `16`
+TI (fora de escopo), `17` Jurídico (fora de escopo).
+
+**Ordem de ataque (fluxo do negócio — como o dinheiro de um cliente novo
+percorre a empresa), uma fase própria por vez, cada uma com seu próprio
+brainstorm → spec → plano → implementação:**
+
+1. ✅ **`7` Operações (Projetos e OS)** — EM ANDAMENTO. Fase 1 (ficha de
+   investimento × retorno) com spec em
+   `docs/superpowers/specs/2026-09-03-projetos-fase1-design.md`.
+2. `4` Comercial (CRM e prospecção) — leads, qualificação, proposta.
+3. `5` Vendas (pedido e comissão).
+4. `6` Contratos (vigência e SLA).
+5. `10` Faturamento (cobrança e recorrência) — já parcialmente tocado (`12.5`
+   fluxo de caixa via Painel), mas emissão de fatura de verdade não existe.
+6. `11` Fiscal (tributos e NFS-e) — relevante de verdade para empresa
+   brasileira, mesmo pequena.
+7. `8` Suporte (tickets e SLA).
+8. `9` Renovação e CS (retenção e expansão).
+
+Sem prazo entre uma fase e outra — o dono escolhe quando entrar em cada uma,
+igual sempre foi neste projeto. Esta lista substitui a leitura antiga de
+"recorte deliberado do produto" (linhas 94-121 acima) só para os setores
+listados; `16` e `17` continuam recorte deliberado.
+
 ---
 
 # PARTE 4 — DECISÕES DO DONO
