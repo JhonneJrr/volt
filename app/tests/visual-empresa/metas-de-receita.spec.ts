@@ -10,6 +10,12 @@
  * Molde de mock de rede idêntico a `orcamento-centro.spec.ts` (mesma suíte):
  * `page.route` em categorias/setores/orcamentos/transacoes, `espaco_id`
  * `'usuario-mock'`, relógio congelado no mês dos mocks.
+ *
+ * ⚠️ Fase Projetos (03/09): os dois cartões deixaram de conviver na mesma
+ * rolagem -- `OrcamentoPage` passou a ter três sub-abas (Gasto | Receita |
+ * Projetos). O teste agora ancora no cartão de GASTO na carga (sub-aba padrão)
+ * e chega ao de receita com UM clique. A afirmação antiga ("os dois visíveis ao
+ * mesmo tempo") deixou de ser verdade por decisão de produto, não por defeito.
  */
 import { expect, test } from 'playwright/test';
 
@@ -58,7 +64,7 @@ const TRANSACAO_VENDA = {
   atualizado_em: '',
 };
 
-test('Metas de receita: meta batida aparece no cartão próprio, ao lado do de gasto (1.2/2.6)', async ({ page }) => {
+test('Metas de receita: meta batida aparece na sub-aba Receita, com o cartão de gasto na carga (1.2/2.6)', async ({ page }) => {
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await page.route('**/rest/v1/categorias*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CATEGORIA_VENDAS]) }),
@@ -75,9 +81,14 @@ test('Metas de receita: meta batida aparece no cartão próprio, ao lado do de g
 
   await page.goto('/__preview/empresa-orcamento');
 
-  // Âncora positiva: o cartão de GASTO (o de sempre) continua de pé ao lado
-  // do novo -- a fase não trocou um pelo outro, os dois convivem na página.
+  // Âncora positiva: na carga, a sub-aba padrão é "Gasto" e o cartão de gasto
+  // (o de sempre) está de pé — a fase Projetos não trocou um pelo outro, só
+  // separou os dois em sub-abas. Sem esta âncora, o teste passaria numa página
+  // que não renderizou nada.
   await expect(page.getByTestId('orcado-realizado')).toBeVisible();
+
+  // UM clique -- o teto do teste de fumaça (política do dono, 02/09).
+  await page.getByRole('tab', { name: 'Receita' }).click();
 
   const cartaoMetas = page.getByTestId('metas-receita');
   await expect(cartaoMetas).toBeVisible();
