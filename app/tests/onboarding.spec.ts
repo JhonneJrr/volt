@@ -288,3 +288,30 @@ test('só o erro de programador e a falha de rede são substituídos', () => {
   expect(mensagemDoBanco({})).toBe('Não foi possível salvar agora. Tente de novo.');
   expect(mensagemDoBanco(null)).toBe('Não foi possível salvar agora. Tente de novo.');
 });
+
+test('a FK do cliente vira frase em PT -- mas so quando a constraint e a dela', () => {
+  // 23001 = restrict_violation, o que `on delete restrict` levanta de verdade
+  // (medido em PGlite, 03/09; a 0049:25 diz 23503 para OUTRO cenario).
+  expect(
+    mensagemDoBanco({
+      code: '23001',
+      message:
+        'update or delete on table "clientes" violates foreign key constraint "fk_oportunidade_cliente" on table "oportunidades"',
+    }),
+  ).toBe('Este cliente tem oportunidades registradas — encerre-as antes de apagar.');
+
+  // 23503 entra junto porque um NO ACTION postergado o produziria, e a frase
+  // certa e a mesma -- desde que seja a MESMA constraint.
+  expect(
+    mensagemDoBanco({
+      code: '23503',
+      message: 'violates foreign key constraint "fk_oportunidade_cliente"',
+    }),
+  ).toBe('Este cliente tem oportunidades registradas — encerre-as antes de apagar.');
+
+  // A ANCORA que prova que a guarda funciona: `23503` de OUTRA constraint (a
+  // FK composta da 0031, no vinculo de funcionario) NAO pode falar em
+  // oportunidades -- `mensagemDoBanco` serve sete telas.
+  const outra = 'insert or update on table "espaco_membros" violates foreign key constraint "fk_membro_cargo"';
+  expect(mensagemDoBanco({ code: '23503', message: outra })).toBe(outra);
+});

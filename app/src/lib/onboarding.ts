@@ -323,6 +323,21 @@ export function mensagemDoBanco(erro: unknown): string {
       : '';
   const minuscula = bruta.toLowerCase();
 
+  // A FK do cliente (fase Comercial, 03/09, migration 0052). `on delete
+  // restrict` levanta `23001` (restrict_violation) -- NAO `23503`, que e
+  // `foreign_key_violation`, o que um NO ACTION postergado da. Medido em
+  // PGlite pelo conselho de 03/09; a `0049:25` afirma `23503` para `restrict`
+  // descrevendo o cenario DELA (FKs preexistentes), nao este.
+  //
+  // ATENCAO: a condicao e o codigo E O NOME DA CONSTRAINT, e isso nao e zelo:
+  // esta funcao serve SETE telas, e `23503` ja e produzido por outras FKs (a
+  // composta da 0031 no vinculo de funcionario, com tripwire em
+  // `criar-funcionario.spec.ts:781-789`; e `espacos.ts:52`). Sem a guarda, a
+  // tela de cargos passaria a falar em "oportunidades".
+  if ((codigo === '23001' || codigo === '23503') && bruta.includes('fk_oportunidade_cliente')) {
+    return 'Este cliente tem oportunidades registradas — encerre-as antes de apagar.';
+  }
+
   if (minuscula.includes('não autenticado') || minuscula.includes('jwt')) {
     return 'Sua sessão expirou. Entre de novo para continuar.';
   }
