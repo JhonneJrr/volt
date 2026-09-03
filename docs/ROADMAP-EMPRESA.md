@@ -1624,11 +1624,16 @@ TI (fora de escopo), `17` Jurídico (fora de escopo).
 percorre a empresa), uma fase própria por vez, cada uma com seu próprio
 brainstorm → spec → plano → implementação:**
 
-1. ✅ **`7` Operações (Projetos e OS)** — EM ANDAMENTO. Fase 1 (ficha de
-   investimento × retorno) com spec em
+1. ✅ **`7` Operações (Projetos e OS)** — fase 1 FECHADA em 03/09 (ficha de
+   investimento × retorno), commitada, migration `0051` aplicada em produção,
+   push retido. Spec em
    `docs/superpowers/specs/2026-09-03-projetos-fase1-design.md`.
-2. `4` Comercial (CRM e prospecção) — leads, qualificação, proposta.
-3. `5` Vendas (pedido e comissão).
+2. ✅ **`4` Comercial (CRM e prospecção)** — fase 1 FECHADA em 03/09 (carteira
+   de clientes + funil de oportunidades), commitada, migration `0052` aplicada
+   em produção, push retido. Spec em
+   `docs/superpowers/specs/2026-09-03-comercial-fase1-design.md`.
+3. ⏭️ **`5` Vendas (pedido e comissão)** — PRÓXIMA DA FILA. Sem brainstorm feito
+   ainda.
 4. `6` Contratos (vigência e SLA).
 5. `10` Faturamento (cobrança e recorrência) — já parcialmente tocado (`12.5`
    fluxo de caixa via Painel), mas emissão de fatura de verdade não existe.
@@ -2420,7 +2425,7 @@ Spec: `docs/superpowers/specs/2026-09-03-projetos-fase1-design.md` · plano:
 
 | # | Dívida | Por quê ficou |
 |---|---|---|
-| 70 | **A migration `0051` NÃO está aplicada em produção** — a tabela `projetos` não existe lá. A aba degrada para o cartão "ainda não foi publicada" e esconde "Novo projeto" | Aplicar exige autorização explícita do dono na hora + ensaio a seco + prova por comportamento (Tarefa 11 do plano). A ordem vigente é não publicar |
+| 70 | ~~A migration `0051` NÃO está aplicada em produção~~ **CORRIGIDO em 03/09: a `0051` FOI aplicada em produção** (autorização explícita do dono, catálogo conferido, cache do PostgREST recarregado; o ensaio a seco listou **18** instruções, não as 16 registradas numa sessão anterior). A tabela `projetos` existe no banco; o código que a usa só existe no worktree — **push continua retido** | Registrado aqui para quem ler esta linha isolada não repetir o erro: aplicada ≠ publicada. O push de `worktree-empresa-polimento` aguarda ordem do dono |
 | 71 | **Fase 2 — "medir"**: carimbar `transacoes.projeto_id` (FK composta `(espaco_id, projeto_id) → projetos (espaco_id, id)`, `on delete set null` na forma de lista, molde `0031:97-103`), seletor de projeto no lançamento, `resultadoPorProjeto` em `lib/agregacao.ts` (molde de `resultadoPorSetor`, `agregacao.ts:313-327`) e a ficha mostrando previsto × realizado | O `uq_projetos_espaco_id` já foi criado pela `0051` como alvo. Nasce de brainstorm próprio, quando o dono escolher a fase |
 | 72 | **Projeto é transversal**: funcionário de escopo `setor` vê TODOS os projetos da empresa | Desenho, não vazamento (spec §4) — informação agregada, sem nome de pessoa e sem lançamento. Conserto, se um dia virar problema: uma coluna de escopo + policy |
 | 73 | **Escrita só do dono** — não há verbo `gerir_projetos` | Verbo custaria duas migrations (55P04) e `permissoes.spec.ts` reprova verbo sem mecanismo real. Reversível em UMA migration de três policies |
@@ -2428,17 +2433,18 @@ Spec: `docs/superpowers/specs/2026-09-03-projetos-fase1-design.md` · plano:
 | 75 | **Sem `atualizado_em` em `projetos`** | O gatilho `set_atualizado_em` é aplicado por lista fixa (`schema.sql:449`) que não inclui a tabela nova; coluna sem gatilho seria coluna que mente. Mesma escolha de `setores`/`cargos` |
 | 76 | **Dois Minors da re-revisão (03/09):** (a) `ProjetosDoEspaco.tsx` com `espacoId === null` cai no ramo vazio e afirma "Nenhum projeto cadastrado ainda." antes de a empresa resolver — o padrão do repo é o guarda `espacoId === null \|\| isLoading` (`HierarquiaPage.tsx:532`); (b) refetch que falha com dado em cache fica mudo (só "Novo projeto" some) — falta um selo "não consegui atualizar" | Não bloqueiam; duas linhas cada. Entram na próxima passada que tocar o componente (fase 2 de Projetos, dívida 71) |
 
-### Da fase Comercial — clientes e oportunidades (03/09) — SPEC, ainda não implementada
+### Da fase Comercial — clientes e oportunidades (03/09) — FECHADA
 
-Spec: `docs/superpowers/specs/2026-09-03-comercial-fase1-design.md`. Abre o setor
+Spec: `docs/superpowers/specs/2026-09-03-comercial-fase1-design.md` · plano:
+`docs/superpowers/plans/2026-09-03-comercial-fase1.md`. Abre o setor
 4 do mapa (Comercial — CRM e prospecção), que não tinha cobertura nenhuma.
 Decisões do `/conselho` de 03/09. **O dono estava AUSENTE: toda decisão de
 produto está `assumida, revisar na volta do dono`** — a §13 da spec as reúne em
-formato de entrevista. O plano ainda não foi escrito.
+formato de entrevista, e o roteiro manual de validação está no `RETOMAR-AQUI.md`.
 
 | # | Dívida | Por quê ficou |
 |---|---|---|
-| 77 | **A migration `0052` NÃO será aplicada em produção pela fase** — a fila de migrations locais não aplicadas passa a **DUAS** (`0051` + `0052`). A aba Comercial degrada para o cartão "ainda não foi publicada" e esconde os botões de cadastro, pelo mesmo `ehTabelaAusente` (`PGRST205`/`42P01`) de Projetos | Mesma regra da dívida 70: aplicar exige autorização explícita do dono na hora + ensaio a seco + prova por comportamento. A ordem vigente é não publicar |
+| 77 | ~~A migration `0052` NÃO será aplicada em produção pela fase~~ **CORRIGIDO em 03/09: a `0052` FOI aplicada em produção** junto com a `0051` (autorização explícita do dono, catálogo conferido, cache do PostgREST recarregado). As tabelas `clientes`/`oportunidades` existem no banco; o código que as usa só existe no worktree — **push continua retido** | Registrado aqui para quem ler esta linha isolada não repetir o erro: aplicada ≠ publicada. O push de `worktree-empresa-polimento` aguarda ordem do dono |
 | 78 | **`documento` (CPF/CNPJ) ficou FORA da fase 1** — e com ele o mascaramento e o `unique` parcial por documento | Decisão do conselho: sob RLS lê-todos-do-espaço, o CPF de um cliente **pessoa física** ficaria legível por todo membro — a regra dura "RLS é por LINHA, não por coluna" do `CLAUDE.md`, a mesma que obrigou a RPC `membros_do_espaco`. Não é só uma coluna: é decidir quem pode ver CPF de cliente. Fase 2 |
 | 79 | **Cliente da fase 1 é cadastro PROVISÓRIO** (`5.5` do mapa é o cadastro *definitivo*) — `endereco`/`municipio`, que `10.4` (fatura) e `11.4` (NFS-e) vão exigir, chegam por `ALTER TABLE` + retrabalho de tela | Escolha, não esquecimento. Escrito no cabeçalho da `0052` para ninguém descobrir lendo código |
 | 80 | **Nome de cliente NÃO é único**: colisão vira **aviso** na UI ("já existe cliente com esse nome"), nunca bloqueio — e esta fase **não entrega ferramenta de mesclar clientes** | Conselho, invertendo a Q3 da exploração: duas "Padaria Central" reais coexistem, e um `unique` viraria um fato do mundo em erro sem conserto pelo produto. Duplicatas vão existir; o aviso é prevenção, não conserto |
@@ -2447,6 +2453,37 @@ formato de entrevista. O plano ainda não foi escrito.
 | 83 | **Fase 2 do Comercial, o pacote:** histórico de estágio (`oportunidade_eventos`, o que `4.6` realmente pede); botão manual "criar projeto a partir desta oportunidade ganha"; `transacoes.cliente_id` (a ponte para `10` e para a régua `12.2`); atividades/follow-up; kanban com arrastar; estágios configuráveis; `taxaDeConversao` | `uq_oportunidades_espaco_id` e `uq_clientes_espaco_id` já nascem na `0052` como alvos de FK — mesmo truque de `0030:71-72` para a `0031` e da `0051` para a fase 2 de Projetos. Nasce de brainstorm próprio |
 | 84 | **Sem `atualizado_em` em `clientes` nem em `oportunidades`** | Mesma razão da dívida 75: o gatilho `set_atualizado_em` é aplicado por lista fixa (`schema.sql:449`) que não inclui tabelas novas; coluna sem gatilho é coluna que mente |
 | 85 | **`docs/MAPA-DE-PROCESSOS.md:112-114` repete a leitura VENCIDA da dívida 19** — afirma que "nada grava `efetivada: false`", falso desde a Fase 4 | O mapa está fora do recorte da fase Comercial. Corrigir na próxima vez que alguém tocar o arquivo; a nota de correção já está na dívida 19 |
+
+### Do fecho da fase Comercial — revisão de branch inteiro e re-revisão dos consertos (03/09)
+
+Achadas depois da implementação (T1-T13) e dos 5 commits de conserto, revisando
+o branch inteiro e depois re-revisando os próprios consertos. Nenhuma bloqueou o
+fecho — todas são polimento ou risco documentado, não regressão.
+
+| # | Dívida | Por quê ficou |
+|---|---|---|
+| 86 | **A spec §7.2/§14 prometia um `<select>` de estágio na LINHA da oportunidade; a implementação move de estágio abrindo o diálogo pelo TÍTULO** (`OportunidadesDoEspaco.tsx:196-204` abre `AddOportunidadeDialog`, que tem o `<select>` de estágio dentro de si, `:211-222`) — o roteiro manual de 5 passos da §14 ("movê-la de estágio pelo `<select>`") precisa ser lido com essa correção, ou quem validar à mão procura um controle que não existe na linha | Decisão tomada durante as Tarefas 8/10, não revisitada contra a spec depois. Resolveria: ou um `<select>` inline na linha (como a spec pedia), ou atualizar a spec para registrar a mudança — o que for mais barato quando o componente for tocado de novo |
+| 87 | **A spec §7.0 pedia que o smoke provasse a topbar mostrando "Comercial" numa rota REAL; a prova migrou para `paleta.spec.ts:191`, que só afirma o RÓTULO DA BARRA LATERAL** (`rotulosDaBarra[4]`), não o título que `TopbarEmpresa.tsx` deriva da rota ativa — `comercial.spec.ts:12-15` documenta a troca e o porquê (`__preview` nunca casa `pathname.startsWith(item.para)`) | A derivação do título em rota real (`/empresa/comercial`) segue sem nenhuma asserção. Resolveria: um teste em rota real (molde `empresa-shell-item-ativo.spec.ts`) navegando para `/empresa/comercial` e lendo o texto da topbar |
+| 88 | **`AddOportunidadeDialog.tsx:183-198`: em edição, se a lista de clientes falhou (`clientes` chega vazia), o `<select>` mostra a primeira opção ("Escolha o cliente…") enquanto `clienteId` (o estado real) continua com o id do cliente de verdade** — o campo MENTE pra quem olha, mesmo sem corromper nada: `onSalvar` envia o `clienteId` certo, não o que a tela mostra | Salvar nunca corrompe o dado, então não bloqueou o fecho. Resolveria: uma opção extra com o id/nome já conhecido quando `clientes.find` não encontra o `clienteId` atual, em vez de deixar o `<select>` cair na primeira |
+| 89 | **`app/src/lib/hooks/crud.ts:118,138,158`: a operação (`'criar'`/`'atualizar'`/`'remover'`) passada a `avisarErroDe` em cada `onError` é um literal digitado à mão, sem teste nenhum amarrando a ligação entre o hook e a string.** Trocar `'remover'` por `'criar'` na linha 158 apagaria em silêncio o único aviso de erro do caminho de apagar em Comercial — com `unit`, `visual-empresa` e `visual` inteiros verdes | Nenhum teste de mutação cobre essa ligação hoje. Resolveria: um teste que force erro em cada uma das três mutações de uma entidade real e confira qual operação chegou ao emissor de aviso |
+| 90 | **`AddOportunidadeDialog.tsx:131` + regra 4 do docblock: `motivo_perda` agora sobrevive à troca de estágio** — uma oportunidade que passou por `perdido`, foi reaberta e depois ganha pode carregar motivo de perda gravado. Nenhuma tela mostra isso hoje | Decisão deliberada (regra 4): apagar em silêncio o texto do usuário ao trocar de estágio seria pior. Resolveria: um relatório futuro que agrupe por `motivo_perda` precisa filtrar `estagio = 'perdido'` no código, porque o schema não obriga isso |
+| 91 | **`app/src/lib/hooks/avisosDeCrud.ts:22`: `erroDeSalvarInline` é uma FLAG DE COMPORTAMENTO morando dentro de `AvisosCrud`, objeto que o docblock de `crud.ts:88` descreve como "textos dos avisos flutuantes"** — a interface mistura os dois papéis sem dizer isso no lugar que alguém vai ler primeiro | Funciona; só o docblock de `OpcoesCrud` engana quem lê só `crud.ts`. Resolveria: uma linha no docblock de `crud.ts:88` apontando que `AvisosCrud` também carrega uma flag de comportamento, não só texto |
+| 92 | **Cobertura: o contrato "erro de salvar fica inline, erro de apagar continua toast" está provado só na função pura (`avisarErroDe`)** — nada nas telas de Comercial (`ClientesDoEspaco.tsx`/`OportunidadesDoEspaco.tsx`) exercita essa ponta em `visual-empresa` | O smoke único da fase (política do dono) não cobre erro nenhum. Resolveria: um teste de fumaça adicional que force erro de salvar num diálogo aberto e confira que fica inline, não em toast |
+| 93 | **`app/src/types/database.ts:117`: `LinhaOportunidade` é escrita À MÃO** — bate com a `0052` hoje, mas se a tabela mudar em produção sem alguém editar este arquivo, o compilador volta a validar o código contra um schema que já não existe no banco | Gerar tipos automaticamente exigiria rodar `supabase gen types` contra produção, fora do escopo desta fase. Resolveria: um passo (manual ou de CI) que compare `LinhaOportunidade` contra o catálogo real periodicamente |
+
+### Do fecho da fase Comercial — auditoria externa da spec e do plano (03/09)
+
+Vieram de uma auditoria externa da spec e do plano; cada uma foi conferida no
+código antes de entrar aqui.
+
+| # | Dívida | Por quê ficou |
+|---|---|---|
+| 94 | **`AddOportunidadeDialog.tsx:128` congela a data de fechamento na reedição**: `data_fechamento: fechado ? (registroEmEdicao?.data_fechamento ?? hojeBrasilISO()) : null` — uma oportunidade perdida em janeiro, reaberta e ganha hoje, grava a data de JANEIRO, não a de hoje. A spec §4.3 só cobre a transição para um estágio fechado, nunca reedição nem troca entre dois estágios fechados | Precisa de decisão do dono: recarimbar a data a cada transição de fechamento, ou preservar a primeira |
+| 95 | **A data de fechamento nunca aparece em nenhuma tela** — só existe como cálculo dentro do diálogo; a tabela do funil (`OportunidadesDoEspaco.tsx:144-151`) mostra "Prevista", não "Fechamento". A spec §1 promete "quais foram aprovados, com valor e data de fechamento" e a §4.3 justifica a coluna dizendo que sem ela "ganhamos R$ X este mês" é impossível de responder | Promessa da spec não entregue na tela. Resolveria: uma coluna "Fechamento" (ou um filtro) na tabela, na próxima vez que o componente for tocado |
+| 96 | **`supabase/migrations/0052_comercial.sql:172-173`: a FK `fk_oportunidade_responsavel` referencia `auth.users(id)` sem nenhuma restrição a membro do espaço** — uma requisição direta à API (fora da UI) pode atribuir uma oportunidade a QUALQUER usuário existente na instância, não só a um colega do espaço. A UI filtra pela lista de `membros_do_espaco`; o banco não | Mesmo padrão já usado em `transacoes.criado_por` (0023) e `metas.responsavel_id` (0038:131-136) — não é regressão, mas nunca tinha sido registrado como dívida. Migration `0052` está aplicada e imutável: o conserto é uma migration futura com validação por gatilho |
+| 97 | **Nenhum teste toca o aviso de colisão de nome de cliente** (`AddClienteDialog.tsx`, `data-testid="cliente-colisao"`), que a própria spec §7.2b chama de "o elemento memorável desta fase" — nem a normalização do nome, nem o texto do aviso, nem o fato de o botão de salvar continuar habilitado passam por `visual-empresa` ou por `unit` | Política de smoke único da fase não cobriu o elemento mais ousado dela. Resolveria: estender o smoke de Comercial (ou um teste pontual novo) cadastrando dois clientes com o mesmo nome e conferindo o aviso + botão habilitado |
+| 98 | **A coluna "Em aberto" da carteira de clientes (`ClientesDoEspaco.tsx:167-169`) não tem asserção nenhuma** — o comentário do próprio componente (linhas 35-38) é explícito que a célula deve mostrar "—", nunca "0", quando a consulta de oportunidades ainda não respondeu ou falhou (zero ali seria afirmação falsa), mas nada no smoke prova esse comportamento | Mesma causa da 92 e da 97: o smoke único não alcança. Resolveria: um caso que force a query de oportunidades a falhar e confira "—" na coluna, não "0" |
+| 99 | **E-mail e telefone de cliente são legíveis por qualquer membro do espaço** (`clientes_select`, RLS lê-todos) — a mesma decisão que excluiu `documento` (dívida 78) da fase 1 exatamente para não expor dado pessoal sob leitura ampla deixou passar dois outros dados de contato de pessoa física | O argumento que tirou CPF/CNPJ da fase 1 (RLS é por linha, não por coluna) vale igual para e-mail/telefone; não foi levado até o fim. Resolveria: mascaramento ou RPC dedicada, no mesmo pacote da fase 2 que vai tratar `documento` (dívida 78) |
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 

@@ -1,5 +1,129 @@
 # RETOMAR AQUI
 
+## Decisões tomadas sem o dono
+
+A fase Comercial foi escrita e implementada com o dono AUSENTE (spec
+`docs/superpowers/specs/2026-09-03-comercial-fase1-design.md`, §13, formato
+entrevista — 9 decisões, todas `assumida, revisar na volta dele`). As duas que
+mais merecem 5 minutos dele antes de qualquer coisa:
+
+1. **Escrita só do dono, sem verbo `gerir_comercial`** (§13.6) — é a decisão da
+   spec com **maior chance de ele reverter**: um projeto se cadastra por
+   trimestre, uma oportunidade um vendedor mexe **todo dia**. Se a empresa tiver
+   equipe comercial de verdade, "só o dono edita" é inviável na semana 1.
+   Reverter custa UMA migration reescrevendo três policies — nenhum dado migra.
+2. **`documento` (CPF/CNPJ) ficou fora da fase 1** (§13.2) — decisão de
+   privacidade (RLS é por linha; o CPF do cliente ficaria legível por todo
+   membro), não falta de tempo. A pergunta junto é a difícil: quem pode ver CPF
+   de cliente, quando a fase 2 trouxer a coluna.
+
+As outras sete (cliente é tabela própria, nome não é único, `on delete
+restrict` no `23001`, nada automático ao ganhar, onde a aba mora, `data_fechamento`
+sem check acoplado, os dois ajustes da auto-revisão) estão detalhadas na §13 da
+spec — reversíveis a custo baixo, exceto a primeira da lista acima.
+
+**Roteiro de validação manual da aba Comercial (spec §14), 5 passos:**
+1. Cadastrar um cliente.
+2. Tentar cadastrar outro com o MESMO nome e ver o **aviso** de colisão
+   (`AddClienteDialog`) — não o bloqueio; o botão de salvar continua habilitado.
+3. Criar uma oportunidade e movê-la de estágio **abrindo a oportunidade pelo
+   título e trocando o `<select>` de Estágio dentro do diálogo** (a spec §7.2/
+   §14 descrevia um `<select>` na própria linha da tabela; a implementação usa o
+   diálogo — dívida 86 no ROADMAP).
+4. Conferir o rodapé "pipeline: R$ X em N oportunidades abertas" mudando quando
+   ela vira `ganho` (some da conta) ou `perdido` (idem).
+5. Tentar apagar o cliente com a oportunidade ainda viva e ver a frase
+   "Este cliente tem oportunidades registradas — encerre-as antes de apagar."
+   (tradução do `23001`); apagar a oportunidade primeiro e repetir — agora
+   sucede.
+
+---
+
+**✅ FECHADA (03/09) — fase 1 de Comercial: carteira de clientes (`4.1`) +
+funil de oportunidades agrupado por estágio (`4.2`/`4.7`).** Spec
+`docs/superpowers/specs/2026-09-03-comercial-fase1-design.md`, plano
+`docs/superpowers/plans/2026-09-03-comercial-fase1.md`. Abre o setor 4 do mapa,
+que não tinha cobertura nenhuma. Commits de implementação (branch
+`worktree-empresa-polimento`, T1-T13, **13** commits): `ec132f7` (T1 — migration
+`0052`, `clientes`/`oportunidades`, FK composta `restrict`, RLS lê-todos/
+escreve-dono, provada em PGlite), `c5e5633` (T2 — funções puras do funil em
+`lib/comercial.ts`: agrupar por estágio com grupos vazios, total das abertas em
+centavos), `41994d3` (T3 — `ehTabelaAusente` extraída para módulo próprio, com
+re-export em `lib/projetos.ts`), `190edb4` (T4 — `mensagemDoBanco` traduz
+`23001`/`23503` da FK, guardada pelo nome da constraint), `903f42d` (T5 —
+services de clientes/oportunidades, update parcial, join do nome do cliente),
+`fae31e5` (T6 — `useComercial.ts` com `criarHooksCrud({ avisos })`, otimista
+com rollback), `34f4e5d` (T7 — `AddClienteDialog` com o aviso de nome repetido
+que não bloqueia), `8bb8f81` (T8 — `AddOportunidadeDialog` com estágio, cliente
+obrigatório, motivo da perda condicional), `580ae34` (T9 — `ClientesDoEspaco`,
+coluna "Em aberto", degradação honesta), `bedf1bc` (T10 — `OportunidadesDoEspaco`,
+tabela agrupada por estágio, subtotal por grupo, rodapé do pipeline), `b5d77f6`
+(T11 — a 10ª aba: rota, preview, item de navegação), `97bb863` (T12 — as 13
+asserções de contagem de nav, 9→10 e 8→9), `ce57291` (T13 — smoke de fumaça da
+fase).
+
+**Consertos da revisão de código (03/09), um commit por item — 5 commits:**
+`b06e781` (tipar a relação FK de `oportunidades` e tirar casts do service),
+`9e084c4` (erro de salvar cliente/oportunidade não duplica mais em toast —
+inline E toast ao mesmo tempo), `c131b40` (atualiza o número de itens de nav em
+5 testes que ainda citavam a contagem antiga), `ff47833` (aplica
+`text-positive`/`text-negative` aos subtotais de ganho e perdido no funil),
+`e7c0bcf` (`motivo_perda` não é mais apagado ao trocar de estágio — regra 4 do
+docblock de `AddOportunidadeDialog.tsx`).
+
+*(Nota de contagem: o brief desta sessão citava "14 commits de implementação";
+o `git log` confere 13 — T1 a T13, um por tarefa do plano. Registrado aqui em
+vez de silenciado.)*
+
+**Portão (projeto por projeto, 03/09):**
+- `lint`/`build` limpos (pre-commit rodou os dois em cada commit acima).
+- `unit` **869 passed / 0 failed** (piso da fase era ≥868: 4 da migration `0052`
+  + 5 das puras de `comercial.ts` + 1 de `ehTabelaAusente` + 1 de
+  `mensagemDoBanco`).
+- `visual-empresa` **495 passed / 1 failed conhecido, NÃO desta fase** —
+  `eixo-saida-entrada.spec.ts:155`, strict-mode violation por dois links
+  homônimos no Painel, dívida pré-existente já registrada antes desta fase.
+- `visual` **217 passed / 2 skipped / 2 failed** na rodada cheia — as duas
+  falhas caíram em `tests/visual/mare.spec.ts` (o flake documentado no
+  CLAUDE.md, `waitForTimeout` fixo sob CPU disputada); isolado (`mare.spec.ts`
+  sozinho) rodou **14/14 limpo**, confirmando não-regressão. Piso da fase:
+  218 passed + 2 skip — batido (217 limpos + 2 confirmados flake = 219 reais).
+
+**✅ As migrations `0051` (Projetos) e `0052` (Comercial) FORAM APLICADAS EM
+PRODUÇÃO em 03/09/2026**, com autorização explícita do dono na hora, provadas
+pelo catálogo (as tabelas `projetos`, `clientes` e `oportunidades` existem no
+banco de produção), e o cache do PostgREST foi recarregado depois. O ensaio a
+seco da `0051` listou **18** instruções — não 16, como uma sessão anterior
+tinha registrado; a lista foi conferida contra o arquivo antes de aplicar.
+
+**⚠️ PUSH CONTINUA RETIDO** — mesma ordem do dono ("não faz deploy de nada"),
+ainda vigente. O banco de produção já tem as quatro fases (FitaCaixa, Metas de
+receita, Perfil, Ajustes pós-teste — publicadas antes — mais Projetos e
+Comercial, cujas migrations foram aplicadas mas cujo CÓDIGO só existe no
+worktree). `origin/master` não muda até o dono autorizar. Enquanto o código não
+sobe, as tabelas `projetos`/`clientes`/`oportunidades` existem em produção sem
+nenhuma tela que as use — inofensivo (nenhuma FK de tabela existente aponta pra
+elas), mas é o estado real.
+
+**Pendente do dono:**
+- Autorizar o push das quatro fases pendentes (FitaCaixa+Metas já estavam
+  prontas; Perfil e os Ajustes pós-teste já foram publicados — ver histórico
+  abaixo; **Projetos e Comercial são as duas que faltam subir**).
+- Dar `editar_alheio` a um cargo, se quiser que funcionários confiram
+  lançamentos de colegas (pendência antiga, PARTE 7 do ROADMAP, não desta
+  fase).
+- As duas decisões de maior risco de reversão da fase Comercial (ver "Decisões
+  tomadas sem o dono", acima).
+
+**Fila que vem a seguir (ROADMAP `docs/ROADMAP-EMPRESA.md`, §5.1):** setor `5`
+Vendas (pedido e comissão) — sem brainstorm feito ainda. Depois: `6` Contratos,
+`10` Faturamento, `11` Fiscal, `8` Suporte, `9` Renovação e CS.
+
+Dívidas 86–99 (revisão de branch inteiro + re-revisão dos consertos + auditoria
+externa da spec) na PARTE 6 do `docs/ROADMAP-EMPRESA.md`.
+
+---
+
 **✅ FECHADA (03/09) — fase 1 de Projetos: ficha de investimento × retorno,
 sub-aba nova do Orçamento.** Spec `docs/superpowers/specs/2026-09-03-projetos-fase1-design.md`,
 plano `docs/superpowers/plans/2026-09-03-projetos-fase1.md`. Commits (branch
@@ -51,18 +175,22 @@ vazio foi DEVOLVIDO num segundo commit depois que o lint acusou o aviso
   fixo, o flake já documentado no CLAUDE.md), isolado rodou **14/14**
   limpo -- confirmado não-regressão.
 
-**⚠️ A migration `0051` NÃO está aplicada em produção — a tabela `projetos`
-não existe lá.** A Tarefa 11 do plano (aplicar em produção) **aguarda
-autorização explícita do dono na hora**, dada NAQUELA conversa -- este
-plano não é autorização, nem a fase estar fechada. Enquanto isso, a aba
-Projetos degrada para "ainda não foi publicada" e esconde "Novo projeto".
+**✅ ATUALIZADO em 03/09: a migration `0051` FOI aplicada em produção** — a
+tabela `projetos` existe no banco, autorização explícita do dono na hora,
+catálogo conferido, cache do PostgREST recarregado (ver o bloco da fase
+Comercial no topo deste arquivo, que aplicou a `0051` e a `0052` juntas). A
+frase abaixo (histórico do fecho de 03/09, antes da aplicação) fica riscada de
+propósito, para quem ler esta seção isolada não repetir o erro:
+~~a migration `0051` NÃO está aplicada em produção — a tabela `projetos` não
+existe lá~~. O que **continua** verdade: o **código** que lê `projetos` só
+existe no worktree.
 
 **⚠️ PUSH RETIDO** -- mesma ordem do dono de 02/09 ("não faz deploy de
 nada"), ainda vigente. Trabalho commitado localmente em
 `worktree-empresa-polimento`; `origin/master` não muda até autorização.
 
-**Roteiro pra validar à mão a aba Projetos, quando a `0051` for aplicada em
-produção (T11) e o push for autorizado:**
+**Roteiro pra validar à mão a aba Projetos, depois que o push for
+autorizado (a migration já está aplicada):**
 1. Abrir **Orçamento**, trocar para a sub-aba **Projetos** (ao lado de Gasto
    e Receita) e clicar **Novo projeto** -- digitar um nome e os dois
    valores, olhando a **linha viva** recalcular saldo e margem a cada tecla.
