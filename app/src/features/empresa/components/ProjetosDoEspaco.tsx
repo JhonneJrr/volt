@@ -257,7 +257,7 @@ export function ProjetosDoEspaco({ espacoId }: { espacoId: UUID | null }) {
               >
                 {carteira.margem === null ? '—' : formatPercent(carteira.margem)}
               </td>
-              <td className="px-5 py-3 sm:px-6" />
+              <td aria-hidden="true" className="px-5 py-3 sm:px-6" />
             </tr>
           </tfoot>
         </table>
