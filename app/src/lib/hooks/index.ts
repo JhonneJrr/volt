@@ -18,3 +18,4 @@ export * from './useCadastroPendente';
 export * from './useHierarquia';
 export * from './useMeuVinculo';
 export * from './useProjetos';
+export * from './useComercial';
