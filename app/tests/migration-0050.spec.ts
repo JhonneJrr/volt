@@ -60,6 +60,25 @@ const VERBOS_DO_ADMIN = [
   'gerir_cargos',
 ];
 
+/**
+ * Os verbos do Admin **hoje**, com o banco na última migration.
+ *
+ * A lista acima é a que a **0050 escreve**, e ela continua valendo para o teste
+ * de época 49 (que aplica a 0050 à mão sobre um banco onde o enum ainda tem
+ * nove valores). Esta é a lista de **agora**: a 0053 acrescentou
+ * `aprovar_desconto` ao enum e a 0054 o concedeu ao Admin protegido, nos dois
+ * lugares que criam o cargo — o backfill dos que já existem e a v7 de
+ * `criar_espaco_empresa`, para os que ainda vão nascer.
+ *
+ * **Por que o Admin recebe todo verbo novo:** o cargo é `nivel 1`, `escopo
+ * tudo` e `protegido` — ele é o que a empresa entende por "pode tudo", e um
+ * Admin a quem falta um verbo é um cargo mentindo sobre o que é (o mesmo
+ * argumento que a 0050:197-199 usa contra o default). Quem acrescentar o
+ * décimo primeiro verbo ao enum tem de vir aqui e à migration que o concede —
+ * é para isso que o teste logo abaixo existe.
+ */
+const VERBOS_DO_ADMIN_HOJE = [...VERBOS_DO_ADMIN, 'aprovar_desconto'];
+
 function arquivoRollback(nome: string): string {
   return readFileSync(join(pastaDasMigrations(), 'rollback', nome), 'utf8');
 }
@@ -234,8 +253,8 @@ test('a RPC cria o Admin com os QUATRO campos EXPLÍCITOS e vincula o dono na me
   // O default de `escopo` é `proprios` (0030:80-87) — um Admin assim mentiria.
   expect(admin.escopo, "escopo EXPLÍCITO 'tudo', nunca o default 'proprios'").toBe('tudo');
   expect(admin.protegido).toBe(true);
-  expect(admin.permissoes, 'os nove verbos, nunca os três do default').toEqual(
-    [...VERBOS_DO_ADMIN].sort(),
+  expect(admin.permissoes, 'os verbos de hoje, nunca os três do default').toEqual(
+    [...VERBOS_DO_ADMIN_HOJE].sort(),
   );
 
   const { rows: vinculo } = await db.query<{ cargo_id: string; papel: string }>(
@@ -247,16 +266,22 @@ test('a RPC cria o Admin com os QUATRO campos EXPLÍCITOS e vincula o dono na me
 });
 
 test('os verbos do Admin cobrem o enum INTEIRO -- o guarda da lista fixa', async () => {
-  // A migration escreve os nove verbos à mão (o brief exige explícito). O
-  // custo disso é que um `alter type ... add value` futuro NÃO entra sozinho no
+  // A migration escreve os verbos à mão (o brief exige explícito). O custo
+  // disso é que um `alter type ... add value` futuro NÃO entra sozinho no
   // Admin. Este teste é o guarda: ele fica vermelho no dia em que o enum
   // crescer, o que é o sinal certo — uma checagem DENTRO da migration
   // quebraria a reaplicação dela depois desse dia.
+  //
+  // Foi exatamente o que aconteceu com `aprovar_desconto` (0053): este teste
+  // ficou vermelho, e o conserto NÃO foi só acrescentar o nome à lista — foi a
+  // 0054 conceder o verbo ao Admin protegido, nos dois lugares que o criam. O
+  // teste acima (`admin.permissoes`) é quem prova essa metade; sem ela, esta
+  // lista passaria a mentir sobre o cargo que existe no banco.
   const db = await bancoComMigrationsReais();
   const { rows } = await db.query<{ verbo: string }>(
     `select unnest(enum_range(null::public.permissao_cargo))::text as verbo`,
   );
-  expect(rows.map((r) => r.verbo).sort()).toEqual([...VERBOS_DO_ADMIN].sort());
+  expect(rows.map((r) => r.verbo).sort()).toEqual([...VERBOS_DO_ADMIN_HOJE].sort());
 });
 
 test('a v6 não regride a v5 nem a v4: tipo_conta promovido e seed PJ intactos', async () => {
@@ -602,11 +627,11 @@ test('O ADMIN É INALCANÇÁVEL: um delegado forte NÃO apaga nem edita o cargo 
   const admin = (await adminDo(db, espaco))!;
 
   // O delegado MAIS FORTE que pode existir abaixo do dono: nível 2, escopo
-  // `tudo`, todos os nove verbos.
+  // `tudo`, TODOS os verbos do enum de hoje.
   const { rows: cg } = await db.query<{ id: string }>(
     `insert into public.cargos (espaco_id, nome, escopo, permissoes, nivel)
      values ($1,'Braço Direito','tudo',$2,2) returning id`,
-    [espaco, `{${VERBOS_DO_ADMIN.join(',')}}`],
+    [espaco, `{${VERBOS_DO_ADMIN_HOJE.join(',')}}`],
   );
   const braco = await criarUsuario(db, { email: 'braco@a3a.local' });
   await db.query(
