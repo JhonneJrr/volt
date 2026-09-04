@@ -741,12 +741,12 @@ create or replace trigger trg_cliente_documento_valido
 em constantes `declare` e vão por `'%'`. Cuidado herdado 3: `raise exception
 U&'...'` **não compila** (`42601`, medido no PGlite em 04/09).
 
-⚠️ **Confirmar `cpf_dv_valido` e `cnpj_dv_valido` antes de escrever a
-migration.** A auditoria de 04/09 apontou que o `revoke` dessas duas funções é
-leitura de código, não medição. Se elas **não** forem `security definer` ou
-tiverem assinatura diferente da suposta, este bloco inteiro muda. **Abrir
-`0021:340-360` e `0022:460-480` é a primeira tarefa do plano**, antes de
-qualquer linha da `0055`.
+✅ **Premissa CONFERIDA em 04/09**, abrindo os dois arquivos:
+`revoke all on function public.cpf_dv_valido(text) from public, anon,
+authenticated` (`0021:357`) e a linha idêntica para
+`cnpj_dv_valido(text)` (`0022:476`). As assinaturas são as supostas —
+`(p_cpf text)` em `0021:306` e `(p_cnpj text)` em `0022:425`. **O gatilho
+`security definer` é obrigatório, e não preferência.**
 
 **A marca de existência — e por que ela não é enfeite.** A §9.5 promete que a
 tela diga *"sem acesso a este dado"* e nunca *"sem documento cadastrado"* quando
@@ -787,20 +787,34 @@ create or replace trigger trg_cliente_documento_marca
   after insert or delete on public.cliente_documentos
   for each row execute function public.cliente_documento_marca();
 
--- E o grant fino, DEPOIS do martelo (cuidado herdado 4): `authenticated`
--- perde o update DESTA coluna e mantem o das outras. Molde literal de
--- 0021:215-218, e a mesma fragilidade: um `grant ... on all tables` futuro
--- desfaz isto sem erro nenhum.
-revoke update (tem_documento) on public.clientes from authenticated;
+-- O grant fino, DEPOIS do martelo (cuidado herdado 4). NAO e
+-- `revoke update (tem_documento)`: a 0052:269 concedeu `update` na TABELA
+-- INTEIRA, e revogar uma coluna sob grant de tabela NAO TEM EFEITO no
+-- Postgres. O caminho e o da 0021:215-218 -- derrubar o update amplo e
+-- reconceder a LISTA das colunas que o cliente escreve.
+revoke update on table public.clientes from authenticated;
+revoke update on table public.clientes from anon;
+grant update (nome, email, telefone, observacoes,
+              logradouro, numero, complemento, bairro, municipio, uf, cep)
+  on table public.clientes to authenticated;
 ```
 
-⚠️ **`revoke update (coluna)` sozinho não basta** — se a `0052` concedeu
-`update` na tabela inteira, o Postgres precisa que o grant seja **reemitido
-coluna a coluna** para que o revoke fino tenha efeito. O molde da `0021` faz
-exatamente isso e **tem de ser lido antes**, não copiado de memória: revogar o
-`update` amplo e reconceder a lista explícita das colunas que o cliente
-escreve. Errar aqui tem duas caras — deixar a coluna escrevível (e a marca
-mente) ou revogar demais (e o cadastro do cliente para de salvar).
+🔴 **A lista acima é a coisa mais fácil de errar desta migration, e o erro é
+silencioso nos dois sentidos.** Ela tem **onze** colunas: as quatro que a
+`0052` já tinha (`nome`, `email`, `telefone`, `observacoes`) mais as sete de
+endereço criadas acima. Ficam **de fora**, de propósito: `id`, `espaco_id` e
+`criado_em` (identidade e dados do banco, mesmo critério de `0021:208-210`) e
+`tem_documento` (a marca).
+
+- **Esquecer uma coluna de endereço** → o cadastro para de salvar aquele campo,
+  com `42501`, e só aparece quando alguém tenta editar.
+- **Incluir `tem_documento`** → a marca vira escrevível, e a distinção entre
+  "sem acesso" e "sem cadastro" passa a poder mentir.
+
+⚠️ **E a fragilidade herdada, que a `0021` também tem:** um `grant ... on all
+tables` futuro devolve o `update` de tabela cheia e desfaz este bloco **sem
+erro nenhum**. O comentário da `0021:212-214` manda reaplicá-la se a `0016`
+rodar de novo; **a `0055` entra na mesma lista**.
 
 ### 4.10 Bloco I — RLS de tudo que é novo
 
