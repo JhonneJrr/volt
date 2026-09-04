@@ -20,3 +20,4 @@ export * from './useMeuVinculo';
 export * from './useProjetos';
 export * from './useComercial';
 export * from './useVendas';
+export * from './useComissoes';

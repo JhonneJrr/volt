@@ -1,13 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   apagarCliente,
+  apagarDocumento,
   atualizarCliente,
   criarCliente,
+  lerDocumento,
   listarClientes,
+  salvarDocumento,
   type AlteracaoDeCliente,
   type Cliente,
+  type DocumentoDeCliente,
   type EntradaDeCliente,
 } from '../services/clientes';
+import { avisarErroDe, avisarSucessoDe } from './avisosDeCrud';
 import {
   apagarOportunidade,
   atualizarOportunidade,
@@ -91,6 +96,17 @@ function crudDeClientes(espacoId: string | null) {
         email: novo.email ?? null,
         telefone: novo.telefone ?? null,
         observacoes: novo.observacoes ?? null,
+        logradouro: novo.logradouro ?? null,
+        numero: novo.numero ?? null,
+        complemento: novo.complemento ?? null,
+        bairro: novo.bairro ?? null,
+        municipio: novo.municipio ?? null,
+        uf: novo.uf ?? null,
+        cep: novo.cep ?? null,
+        // O cadastro definitivo (0055) nunca envia documento na criacao do
+        // cliente -- ele mora em `cliente_documentos`, tabela irma, gravado
+        // so por `salvarDocumento`. A linha otimista nasce sem documento.
+        tem_documento: false,
         criado_em: new Date().toISOString(),
       }),
     },
@@ -169,6 +185,62 @@ export function useAtualizarCliente(espacoId: UUID | null) {
  */
 export function useApagarCliente(espacoId: UUID | null) {
   return crudDeClientes(espacoId).useRemover();
+}
+
+/** Base da chave do documento de UM cliente -- fora de `query-keys.ts`, mesmo motivo das demais desta fase. */
+export const CHAVE_DOCUMENTO_CLIENTE = ['clientes', 'documento'] as const;
+
+/**
+ * `null` legitimo (sem documento OU RLS recortou -- este hook nao distingue,
+ * mesma doutrina de `services/clientes.ts`). `enabled` so com `clienteId`.
+ */
+export function useDocumentoDoCliente(clienteId: UUID | null) {
+  return useQuery({
+    queryKey: [...CHAVE_DOCUMENTO_CLIENTE, clienteId],
+    queryFn: () => lerDocumento(clienteId as UUID),
+    enabled: clienteId !== null,
+  });
+}
+
+/**
+ * SEM `onMutate`: a marca `tem_documento` e do banco (gatilho
+ * `cliente_documento_marca`), e uma linha otimista aqui estaria adivinhando
+ * um `22023`/`23505` que so o gatilho sabe recusar. Invalida o documento
+ * DESTE cliente e a LISTA de clientes (a marca mudou).
+ */
+export function useSalvarDocumento(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      clienteId,
+      documento,
+      tipo,
+    }: {
+      clienteId: UUID;
+      documento: string;
+      tipo: DocumentoDeCliente['tipo'];
+    }) => salvarDocumento(exigirEspaco(espacoId) as UUID, clienteId, documento, tipo),
+    onSuccess: (_dados, { clienteId }) => {
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_DOCUMENTO_CLIENTE, clienteId] });
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_CLIENTES, espacoId] });
+      avisarSucessoDe({ atualizar: 'Documento salvo' }, 'atualizar');
+    },
+    onError: (erro) => avisarErroDe({ atualizar: 'Documento salvo' }, 'atualizar', erro),
+  });
+}
+
+/** Mesmas duas invalidacoes de `useSalvarDocumento`, mesmo motivo. */
+export function useApagarDocumento(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (clienteId: UUID) => apagarDocumento(clienteId),
+    onSuccess: (_dados, clienteId) => {
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_DOCUMENTO_CLIENTE, clienteId] });
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_CLIENTES, espacoId] });
+      avisarSucessoDe({ remover: 'Documento removido' }, 'remover');
+    },
+    onError: (erro) => avisarErroDe({ remover: 'Documento removido' }, 'remover', erro),
+  });
 }
 
 export function useCriarOportunidade(espacoId: UUID | null) {

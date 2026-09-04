@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  abrirProjetoDoPedido,
   apagarPedido,
   aprovarPedido,
   atualizarPedido,
@@ -13,6 +14,7 @@ import {
   type Pedido,
 } from '../services/pedidos';
 import { criarHooksCrud, exigirEspaco } from './crud';
+import { CHAVE_PROJETOS } from './useProjetos';
 import { queryKeys } from '../query-keys';
 import type { UUID } from '../../types';
 
@@ -113,6 +115,10 @@ function crudDePedidos(espacoId: string | null) {
         // Nenhuma parcela existe antes da aprovacao -- a linha otimista de um
         // RASCUNHO nunca tem parcela.
         parcelas: [],
+        // O handoff so existe depois de aprovado E de alguem abrir o projeto
+        // -- um rascunho otimista nunca tem vinculo. Array vazio, nao null:
+        // e a FORMA que o PostgREST devolve para a relacao reversa (T5).
+        projeto: [],
       }),
     },
     {
@@ -183,6 +189,26 @@ export function useCancelarPedido(espacoId: UUID | null) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
       queryClient.invalidateQueries({ queryKey: queryKeys.transacoes.all });
+    },
+  });
+}
+
+/**
+ * O handoff (`5.7`). SEM `onMutate`, mesmo motivo de `useAprovarPedido`:
+ * mostrar "projeto aberto" e reverter depois que o banco recusou por alcada
+ * seria MENTIR SOBRE AUTORIZACAO. Invalida a lista de PEDIDOS (o vinculo
+ * aninhado mudou) E a de PROJETOS (uma linha nova pode ter sido criada) no
+ * `onSuccess` -- as DUAS chaves, sempre, mesmo no clique duplo (noop
+ * deliberado da RPC): invalidar so quando algo muda exigiria a funcao saber
+ * distinguir os dois casos, que ela nao sabe.
+ */
+export function useAbrirProjetoDoPedido(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (pedidoId: string) => abrirProjetoDoPedido(pedidoId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_PROJETOS, espacoId] });
     },
   });
 }
