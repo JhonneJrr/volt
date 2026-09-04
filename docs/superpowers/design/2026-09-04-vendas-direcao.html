@@ -1,0 +1,2348 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Volt Empresa — Direção Visual · Vendas (Fase 1)</title>
+  <style>
+    /* ==========================================================================
+       Volt Empresa — Tokens e Sistema Visual de Alta Fidelidade
+       Estética: Terminal Financeiro Corporativo · Tema Claro · Roxo Volt
+       Herança direta de app/src/index.css e docs/superpowers/specs/2026-09-04
+       ========================================================================== */
+    :root {
+      color-scheme: light;
+      
+      /* Canvas & Atmosfera */
+      --bg-base: #f3f0fc;
+      --bg-canvas: radial-gradient(at 10% 12%, rgba(91, 79, 232, 0.12) 0, transparent 50%),
+                   radial-gradient(at 88% 8%, rgba(225, 79, 154, 0.08) 0, transparent 45%),
+                   radial-gradient(at 50% 95%, rgba(12, 116, 71, 0.06) 0, transparent 55%),
+                   #f3f0fc;
+
+      /* Superfícies de Precisão */
+      --glass-bg: #ffffff;
+      --glass-bg-strong: #ffffff;
+      --glass-bg-hover: #f8f6fe;
+      --glass-bg-sunken: #f1eff9;
+      --glass-border: rgba(26, 23, 44, 0.09);
+      --glass-border-strong: rgba(26, 23, 44, 0.18);
+      --glass-border-hairline: rgba(26, 23, 44, 0.06);
+
+      /* Tipografia & Hierarquia */
+      --text-primary: #121021;
+      --text-secondary: #534f69;
+      --text-muted: #5e5a73; /* Conforme index.css: 4.6:1 sobre branco/canvas */
+
+      /* Acento da Marca Volt (Violeta Elétrico) */
+      --accent: #5b4fe8;
+      --accent-strong: #4739d4;
+      --accent-light: #7b70f0;
+      --accent-soft: rgba(91, 79, 232, 0.10);
+      --accent-glow: 0 10px 28px -6px rgba(91, 79, 232, 0.38);
+
+      /* Semânticas Financeiras Rigorosas (Entrou / Saiu Dinheiro) */
+      --positive: #087443;
+      --positive-soft: rgba(8, 116, 67, 0.10);
+      --positive-border: rgba(8, 116, 67, 0.28);
+
+      --negative: #b42338;
+      --negative-soft: rgba(180, 35, 56, 0.10);
+      --negative-border: rgba(180, 35, 56, 0.25);
+
+      --warning: #9e4a06;
+      --warning-soft: rgba(180, 83, 9, 0.10);
+      --warning-border: rgba(180, 83, 9, 0.30);
+
+      /* Sombras com Amortecimento Físico */
+      --shadow-sm: 0 1px 3px rgba(20, 18, 31, 0.06), 0 1px 2px rgba(20, 18, 31, 0.04);
+      --shadow-glass: 0 10px 30px -10px rgba(26, 23, 44, 0.14), 0 1px 0 #ffffff inset;
+      --shadow-glass-lg: 0 24px 56px -16px rgba(26, 23, 44, 0.22), 0 1px 0 #ffffff inset;
+
+      /* Geometria e Controles */
+      --radius-sm: 6px;
+      --radius-control: 8px;
+      --radius-card: 14px;
+      --radius-pill: 9999px;
+
+      /* Fontes */
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, -apple-system, "SF Pro Text", Helvetica, Arial, sans-serif;
+      --font-dado: "JetBrains Mono", "SF Mono", "Cascadia Code", "Courier New", monospace;
+
+      --ease-glass: cubic-bezier(0.16, 1, 0.3, 1);
+      --duration-fast: 140ms;
+      --duration-base: 220ms;
+    }
+
+    /* Reset & Base */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      border-color: var(--glass-border);
+    }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg-canvas);
+      background-attachment: fixed;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow-x: hidden;
+      caret-color: var(--accent);
+    }
+
+    ::selection {
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Scrollbars temáticas */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background-color: rgba(94, 90, 115, 0.35);
+      border-radius: var(--radius-pill);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--text-secondary);
+    }
+
+    /* Tipografia de Terminal */
+    .num, .font-dado {
+      font-family: var(--font-dado);
+      font-variant-numeric: tabular-nums slashed-zero;
+    }
+
+    /* Cartão com Grade de Terminal e Mira Técnica (+) */
+    .terminal-panel {
+      position: relative;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-glass);
+      transition: box-shadow var(--duration-base) var(--ease-glass);
+    }
+    .terminal-panel::before {
+      content: "+";
+      position: absolute;
+      top: 10px;
+      right: 14px;
+      font-family: var(--font-dado);
+      font-size: 11px;
+      color: var(--text-muted);
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    /* Showcase Topbar */
+    .showcase-bar {
+      background: #ffffff;
+      border-bottom: 1px solid var(--glass-border-strong);
+      padding: 10px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 70;
+    }
+    .showcase-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .tag-referencia {
+      background: var(--accent);
+      color: #ffffff;
+      font-family: var(--font-dado);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .showcase-title-txt {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .showcase-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .nav-anchor-btn {
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--glass-bg-sunken);
+      border: 1px solid var(--glass-border);
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all var(--duration-fast) var(--ease-glass);
+      text-decoration: none;
+    }
+    .nav-anchor-btn:hover {
+      background: #ffffff;
+      color: var(--accent-strong);
+      border-color: var(--accent);
+    }
+
+    /* Rótulo de Microprocesso Oficial (Rastreabilidade da Spec) */
+    .micro-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-dado);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .micro-label .cod {
+      color: var(--accent-strong);
+      background: var(--accent-soft);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .micro-label .trace {
+      flex: 1;
+      height: 1px;
+      background: var(--glass-border);
+    }
+
+    /* Botões Padrão Volt */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 7px 15px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: var(--radius-control);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all var(--duration-base) var(--ease-glass);
+      text-decoration: none;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 2px 8px -1px rgba(91, 79, 232, 0.45);
+    }
+    .btn-primary:hover {
+      background: var(--accent-strong);
+      box-shadow: var(--accent-glow);
+    }
+    .btn-secondary {
+      background: #ffffff;
+      color: var(--text-primary);
+      border-color: var(--glass-border-strong);
+    }
+    .btn-secondary:hover {
+      background: var(--glass-bg-hover);
+      border-color: var(--text-secondary);
+    }
+    .btn-danger-ghost {
+      background: transparent;
+      color: var(--negative);
+      border-color: var(--negative-border);
+    }
+    .btn-danger-ghost:hover {
+      background: var(--negative-soft);
+    }
+    .btn-sm {
+      padding: 4px 10px;
+      font-size: 11.5px;
+      border-radius: var(--radius-sm);
+    }
+
+    /* Layout Shell */
+    .app-layout {
+      display: flex;
+      min-height: calc(100vh - 49px);
+    }
+
+    /* Sidebar Volt Empresa */
+    .sidebar {
+      width: 248px;
+      background: #ffffff;
+      border-right: 1px solid var(--glass-border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      padding: 18px 12px;
+      z-index: 30;
+    }
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px 16px 8px;
+      border-bottom: 1px solid var(--glass-border);
+      margin-bottom: 14px;
+    }
+    .logo-box {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #5b4fe8 0%, #3f32c9 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px -2px rgba(91, 79, 232, 0.45);
+    }
+    .logo-text-col {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+    .logo-name {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+    .logo-sub {
+      font-size: 9.5px;
+      font-family: var(--font-dado);
+      font-weight: 700;
+      color: var(--accent-strong);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .nav-section-title {
+      font-family: var(--font-dado);
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      padding: 8px 10px 4px 10px;
+    }
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-bottom: 10px;
+    }
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: all var(--duration-fast);
+      cursor: pointer;
+    }
+    .nav-link:hover {
+      background: var(--glass-bg-hover);
+      color: var(--text-primary);
+    }
+    .nav-link.active {
+      background: var(--glass-bg-hover);
+      color: var(--accent-strong);
+      font-weight: 700;
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .nav-link .badge-new {
+      margin-left: auto;
+      font-family: var(--font-dado);
+      font-size: 9px;
+      font-weight: 700;
+      background: var(--accent);
+      color: #ffffff;
+      padding: 1px 5px;
+      border-radius: 4px;
+      letter-spacing: 0.05em;
+    }
+    .nav-link .led-dev {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--warning);
+      margin-left: auto;
+    }
+    .sidebar-user {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--glass-border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+    .avatar-circle {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-dado);
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid rgba(91, 79, 232, 0.25);
+    }
+
+    /* Conteúdo Principal */
+    .main-viewport {
+      flex: 1;
+      padding: 24px 32px 64px 32px;
+      overflow-y: auto;
+      max-width: 1440px;
+    }
+
+    /* Topbar Contextual da Empresa */
+    .page-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .page-title-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .page-title-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: var(--radius-control);
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid rgba(91, 79, 232, 0.2);
+    }
+    .page-headings h1 {
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+    }
+    .page-headings p {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .period-navigator {
+      display: inline-flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-pill);
+      padding: 2px 4px;
+      box-shadow: var(--shadow-sm);
+    }
+    .period-nav-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .period-nav-btn:hover {
+      background: var(--glass-bg-hover);
+      color: var(--text-primary);
+    }
+    .period-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      padding: 0 10px;
+      min-width: 116px;
+      text-align: center;
+    }
+
+    /* Sub-abas (Tabs conforme Seção 7.3) */
+    .tabs-line {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      border-bottom: 1px solid var(--glass-border);
+      margin-bottom: 20px;
+    }
+    .tab-item {
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: -1px;
+      transition: all var(--duration-fast);
+    }
+    .tab-item:hover {
+      color: var(--text-primary);
+    }
+    .tab-item.active {
+      color: var(--accent-strong);
+      border-bottom-color: var(--accent);
+    }
+    .tab-badge {
+      font-family: var(--font-dado);
+      font-size: 10.5px;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
+    }
+
+    /* Tabela de Pedidos Rigorosa */
+    .table-card {
+      padding: 20px 24px;
+      margin-bottom: 24px;
+    }
+    .table-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 14px 0 18px 0;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .table-scroll {
+      overflow-x: auto;
+      margin: 0 -24px;
+      padding: 0 24px;
+    }
+    .volt-table {
+      width: 100%;
+      min-width: 860px;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .volt-table thead tr {
+      background: var(--glass-bg-sunken);
+      border-top: 1px solid var(--glass-border);
+      border-bottom: 1px solid var(--glass-border-strong);
+    }
+    .volt-table th {
+      padding: 9px 14px;
+      font-family: var(--font-dado);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      text-align: left;
+    }
+    .volt-table td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--glass-border-hairline);
+      vertical-align: middle;
+    }
+    .volt-table tbody tr {
+      cursor: pointer;
+      transition: background var(--duration-fast) var(--ease-glass);
+    }
+    .volt-table tbody tr:hover {
+      background: rgba(91, 79, 232, 0.03);
+    }
+    .volt-table tbody tr.selected {
+      background: rgba(91, 79, 232, 0.06);
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+    .volt-table tfoot tr {
+      background: var(--glass-bg-sunken);
+      border-top: 1px solid var(--glass-border-strong);
+      font-size: 12.5px;
+    }
+
+    /* Rótulo de Status Conforme Regra de Não Usar Cor Categórica (§7.3 e Dívida 53) */
+    .status-order-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-dado);
+      font-size: 10.5px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .status-order-tag.aprovado {
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+    .status-order-tag.aprovado::before {
+      content: "●";
+      color: var(--text-primary);
+    }
+    .status-order-tag.rascunho {
+      font-weight: 600;
+      color: var(--text-muted);
+      font-style: italic;
+    }
+    .status-order-tag.rascunho::before {
+      content: "○";
+      color: var(--text-muted);
+    }
+    .status-order-tag.cancelado {
+      font-weight: 500;
+      color: var(--text-muted);
+      text-decoration: line-through;
+    }
+    .status-order-tag.cancelado::before {
+      content: "×";
+      text-decoration: none;
+    }
+
+    /* OS 5 ESTADOS DE RECEBÍVEL NA FICHA (DISTINÇÃO RADICAL DE RELANCE) */
+    .recebivel-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-family: var(--font-dado);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      line-height: 1.2;
+    }
+    /* 1. Pendente: Normalidade de fluxo */
+    .st-pendente {
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      border: 1px solid rgba(91, 79, 232, 0.3);
+    }
+    /* 2. Recebido: Dinheiro no caixa real */
+    .st-recebido {
+      background: var(--positive-soft);
+      color: var(--positive);
+      border: 1px solid var(--positive-border);
+    }
+    /* 3. Recebível Removido: Incidente / Órfão de transação */
+    .st-removido {
+      background: var(--warning-soft);
+      color: var(--warning);
+      border: 1.5px dashed var(--warning-border);
+    }
+    /* 4. Fora do seu Alcance: Blindagem de Escopo / RLS */
+    .st-fora-alcance {
+      background: var(--glass-bg-sunken);
+      color: var(--text-muted);
+      border: 1px dashed rgba(26, 23, 44, 0.25);
+    }
+    /* 5. Recebível Cancelado: Pedido desfeito */
+    .st-cancelado {
+      background: rgba(20, 18, 31, 0.05);
+      color: var(--text-muted);
+      border: 1px solid var(--glass-border);
+      text-decoration: line-through;
+    }
+
+    /* Layout Split: Ficha do Pedido e Laboratório dos 5 Estados */
+    .dossier-layout {
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 22px;
+      margin-top: 24px;
+    }
+    @media (max-width: 1180px) {
+      .dossier-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .ficha-box {
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .ficha-top-split {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 1px solid var(--glass-border);
+      padding-bottom: 14px;
+    }
+    .meta-dossier-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      background: var(--glass-bg-sunken);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+    }
+    .meta-col {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .meta-label {
+      font-family: var(--font-dado);
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .meta-val {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    /* Tabela de Itens na Ficha */
+    .itens-fita {
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-sm);
+      background: #ffffff;
+      overflow: hidden;
+    }
+    .item-fita-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--glass-border-hairline);
+      font-size: 12.5px;
+    }
+    .item-fita-row:last-child {
+      border-bottom: none;
+    }
+
+    /* Cartão de Parcela com Anatomia Bancária */
+    .parcela-ledger-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      background: #ffffff;
+      border: 1px solid var(--glass-border);
+      margin-bottom: 8px;
+      box-shadow: var(--shadow-sm);
+      position: relative;
+    }
+    .parcela-ledger-card.is-incident {
+      border-color: var(--warning-border);
+      background: rgba(180, 83, 9, 0.02);
+    }
+    .parcela-ledger-card.is-scoped {
+      border-style: dashed;
+      background: var(--glass-bg-sunken);
+    }
+    .parcela-ledger-card.is-received {
+      border-color: var(--positive-border);
+      background: rgba(8, 116, 67, 0.02);
+    }
+    .parcela-ledger-card.is-canceled {
+      opacity: 0.65;
+      background: rgba(20, 18, 31, 0.02);
+    }
+
+    /* Inspetor dos 5 Estados */
+    .inspector-card {
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .interactive-state-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: #ffffff;
+      border: 1px solid var(--glass-border);
+      cursor: pointer;
+      text-align: left;
+      transition: all var(--duration-fast);
+      width: 100%;
+    }
+    .interactive-state-btn:hover {
+      border-color: var(--accent);
+      background: var(--glass-bg-hover);
+    }
+    .interactive-state-btn.active {
+      border-color: var(--accent-strong);
+      background: var(--glass-bg-hover);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    /* SEÇÃO DE ARQUITETURA D1–D5 */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .arch-card {
+      background: #ffffff;
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .arch-card h3 {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin: 4px 0 6px 0;
+    }
+    .arch-card p {
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+    .arch-card code {
+      font-family: var(--font-dado);
+      font-size: 11px;
+      background: var(--glass-bg-sunken);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    /* SIMULADOR / PRÉVIA AO VIVO (O ELEMENTO MEMORÁVEL) */
+    .live-sim-box {
+      background: #ffffff;
+      border: 1.5px solid var(--accent);
+      border-radius: var(--radius-card);
+      padding: 20px;
+      box-shadow: var(--shadow-glass);
+      position: relative;
+    }
+    .sim-header-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--accent);
+      color: #ffffff;
+      font-family: var(--font-dado);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+
+    /* Régua Temporal e Fita de Parcelas */
+    .timeline-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin: 14px 0;
+    }
+    .tape-installment-card {
+      background: var(--glass-bg-sunken);
+      border: 1px solid rgba(91, 79, 232, 0.22);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      position: relative;
+      transition: transform var(--duration-fast);
+    }
+    .tape-installment-card.has-centavo::after {
+      content: "+1¢ ajuste";
+      position: absolute;
+      top: 6px;
+      right: 8px;
+      font-family: var(--font-dado);
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--accent-strong);
+      background: #ffffff;
+      border: 1px solid rgba(91, 79, 232, 0.3);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    /* Modal / Diálogo AddPedidoDialog */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(18, 16, 33, 0.45);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--duration-base) var(--ease-glass);
+    }
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .modal-window {
+      background: #ffffff;
+      border-radius: var(--radius-card);
+      width: 100%;
+      max-width: 880px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-glass-lg);
+      border: 1px solid var(--glass-border-strong);
+      transform: translateY(16px) scale(0.98);
+      transition: transform var(--duration-base) var(--ease-glass);
+      overflow: hidden;
+    }
+    .modal-backdrop.open .modal-window {
+      transform: translateY(0) scale(1);
+    }
+    .modal-head {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--glass-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-content {
+      padding: 22px 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .modal-foot {
+      padding: 14px 24px;
+      border-top: 1px solid var(--glass-border);
+      background: var(--glass-bg-sunken);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Formulários e Entradas */
+    .form-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 680px) {
+      .form-row { grid-template-columns: 1fr; }
+    }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: flex;
+      justify-content: space-between;
+    }
+    .field-input, .field-select {
+      width: 100%;
+      padding: 7px 11px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--glass-border-strong);
+      background: #ffffff;
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--text-primary);
+      transition: border var(--duration-fast);
+    }
+    .field-input:focus, .field-select:focus {
+      border-color: var(--accent);
+      outline: none;
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .field-input[readonly] {
+      background: var(--glass-bg-sunken);
+      color: var(--text-secondary);
+      cursor: not-allowed;
+    }
+
+    .preset-chips {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+    .preset-btn {
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-sunken);
+      color: var(--text-secondary);
+      font-family: var(--font-dado);
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .preset-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent-strong);
+      background: #ffffff;
+    }
+
+    /* Caixa de Alçada */
+    .alcada-box {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .alcada-box.zero {
+      background: rgba(8, 116, 67, 0.07);
+      border: 1px solid var(--positive-border);
+      color: var(--positive);
+    }
+    .alcada-box.required {
+      background: rgba(158, 74, 6, 0.08);
+      border: 1px solid var(--warning-border);
+      color: var(--warning);
+    }
+
+    /* Toast Flutuante */
+    .toast-shelf {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast-msg {
+      background: #141221;
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: var(--radius-control);
+      font-size: 12.5px;
+      font-weight: 500;
+      box-shadow: var(--shadow-glass-lg);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transform: translateY(16px);
+      opacity: 0;
+      transition: all var(--duration-base) var(--ease-glass);
+      pointer-events: auto;
+    }
+    .toast-msg.visible {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    /* Acessibilidade Motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- BARRA SUPERIOR DE APRESENTAÇÃO DE REFERÊNCIA -->
+  <header class="showcase-bar">
+    <div class="showcase-brand">
+      <span class="tag-referencia">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        DIREÇÃO VISUAL DE REFERÊNCIA
+      </span>
+      <span class="showcase-title-txt">Volt Empresa · Vendas (Fase 1)</span>
+    </div>
+    <div class="showcase-actions">
+      <a href="#pedidos-section" class="nav-anchor-btn">1. Tela de Pedidos</a>
+      <a href="#ficha-section" class="nav-anchor-btn">2. Ficha & 5 Estados</a>
+      <a href="#simulador-section" class="nav-anchor-btn">3. Prévia ao Vivo</a>
+      <a href="#regras-section" class="nav-anchor-btn">4. Diretrizes D1–D5</a>
+      <button type="button" class="btn btn-primary btn-sm" onclick="abrirModalAdd()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Testar Diálogo
+      </button>
+    </div>
+  </header>
+
+  <!-- APP SHELL -->
+  <div class="app-layout">
+
+    <!-- BARRA LATERAL (NAVEMPRESA) -->
+    <nav class="sidebar" aria-label="Navegação Lateral">
+      <div class="sidebar-header">
+        <div class="logo-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        </div>
+        <div class="logo-text-col">
+          <span class="logo-name">Volt</span>
+          <span class="logo-sub">Empresa</span>
+        </div>
+      </div>
+
+      <div class="nav-section-title">Operação</div>
+      <div class="nav-list">
+        <a class="nav-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+          Painel
+        </a>
+        <a class="nav-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>
+          Lançamentos
+        </a>
+        <a class="nav-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v20"/><path d="m17 5-5-3-5 3"/><path d="m17 19-5 3-5-3"/></svg>
+          Pendências
+        </a>
+        <a class="nav-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>
+          Contas
+          <span class="led-dev" title="Em desenvolvimento"></span>
+        </a>
+        <a class="nav-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+          Comercial
+        </a>
+        <!-- A 11ª ABA DO SISTEMA: VENDAS (AO FIM DE OPERACAO) -->
+        <a class="nav-link active" aria-current="page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+          Vendas
+          <span class="badge-new">Fase 1</span>
+        </a>
+      </div>
+
+      <div class="nav-section-title">Análise</div>
+      <div class="nav-list">
+        <a class="nav-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/></svg>
+          DRE
+        </a>
+        <a class="nav-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          Análises
+        </a>
+        <a class="nav-link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="m10 15 5-3-5-3v6Z"/></svg>
+          Orçamento
+        </a>
+      </div>
+
+      <div class="sidebar-user">
+        <div class="avatar-circle">FR</div>
+        <div>
+          <div style="font-weight: 700; font-size: 12px; color: var(--text-primary);">Felipe Ramos</div>
+          <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-dado);">Diretoria · Escopo Geral</div>
+        </div>
+      </div>
+    </nav>
+
+    <!-- ÁREA DE CONTEÚDO PRINCIPAL -->
+    <main class="main-viewport">
+
+      <!-- TOPBAR DO ESPAÇO -->
+      <div class="page-header">
+        <div class="page-title-row">
+          <div class="page-title-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+          </div>
+          <div class="page-headings">
+            <h1>Vendas</h1>
+            <p>Torres & Valença Engenharia e Automação S/A · CNPJ 42.109.812/0001-90</p>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div class="period-navigator" aria-label="Seletor de Mês">
+            <button type="button" class="period-nav-btn" title="Mês anterior">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <span class="period-label">Setembro 2026</span>
+            <button type="button" class="period-nav-btn" title="Próximo mês">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-ABAS (CONFORME §7.3: SUB-ABA ÚNICA PEDIDOS NA FASE 1) -->
+      <div class="tabs-line" role="tablist">
+        <button class="tab-item active" role="tab" aria-selected="true">
+          Pedidos de Venda
+          <span class="tab-badge">4</span>
+        </button>
+      </div>
+
+      <!-- SEÇÃO 1: TABELA DE PEDIDOS -->
+      <section id="pedidos-section" class="terminal-panel table-card">
+        <div class="micro-label">
+          <span class="cod">5.1 · 5.3 · 5.4</span>
+          <span>pedido de venda · emissão, desconto por alçada e prazo comercial</span>
+          <span class="trace"></span>
+        </div>
+
+        <div class="table-toolbar">
+          <div>
+            <h2 style="font-size: 16px; font-weight: 800; color: var(--text-primary);">Pedidos do Espaço</h2>
+            <p style="font-size: 12.5px; color: var(--text-secondary); margin-top: 1px;">
+              Origem exclusiva em oportunidades ganhas do Comercial (D2). Clique numa linha para inspecionar a ficha.
+            </p>
+          </div>
+          <button type="button" class="btn btn-primary" onclick="abrirModalAdd()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Novo Pedido de Venda
+          </button>
+        </div>
+
+        <div class="table-scroll">
+          <table class="volt-table" aria-label="Listagem de Pedidos">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 75px;">Nº</th>
+                <th scope="col">Cliente / Oportunidade</th>
+                <th scope="col" style="width: 65px; text-align: center;">Itens</th>
+                <th scope="col" style="text-align: right; width: 140px;">Total Líquido</th>
+                <th scope="col">Desconto & Alçada</th>
+                <th scope="col" style="width: 100px;">Condição</th>
+                <th scope="col" style="width: 110px;">Status</th>
+                <th scope="col" style="width: 120px; text-align: right;">Ação</th>
+              </tr>
+            </thead>
+            <tbody id="lista-pedidos-body">
+              <!-- Linha 1: Pedido #001 (Selecionado) -->
+              <tr class="selected" onclick="selecionarPedido(1, this)">
+                <td class="num" style="font-weight: 800; color: var(--accent-strong);">#001</td>
+                <td>
+                  <div style="font-weight: 700; color: var(--text-primary);">Construtora Andrade & Silva Ltda.</div>
+                  <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Op. #402 · "Implantação Obras Metrô Leste"</div>
+                </td>
+                <td style="text-align: center;"><span class="num" style="font-size: 11.5px; background: var(--glass-bg-sunken); padding: 1px 6px; border-radius: 4px;">3</span></td>
+                <td class="num" style="text-align: right; font-weight: 800; font-size: 14px;">R$ 57.600,00</td>
+                <td>
+                  <span class="num" style="font-weight: 700; color: var(--warning);">10%</span>
+                  <span style="font-size: 11.5px; color: var(--text-muted);">· Carlos Eduardo (Diretoria)</span>
+                </td>
+                <td><span class="num" style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">30/60</span></td>
+                <td><span class="status-order-tag aprovado">Aprovado</span></td>
+                <td style="text-align: right;">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); selecionarPedido(1, this.closest('tr'));">Ficha</button>
+                </td>
+              </tr>
+
+              <!-- Linha 2: Pedido #002 -->
+              <tr onclick="selecionarPedido(2, this)">
+                <td class="num" style="font-weight: 800; color: var(--accent-strong);">#002</td>
+                <td>
+                  <div style="font-weight: 700; color: var(--text-primary);">Hospital Sírio-Libanês S/A</div>
+                  <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Op. #408 · "Modernização Painéis Cirúrgicos"</div>
+                </td>
+                <td style="text-align: center;"><span class="num" style="font-size: 11.5px; background: var(--glass-bg-sunken); padding: 1px 6px; border-radius: 4px;">2</span></td>
+                <td class="num" style="text-align: right; font-weight: 800; font-size: 14px;">R$ 124.000,00</td>
+                <td>
+                  <span class="num" style="font-weight: 600; color: var(--text-muted);">0%</span>
+                  <span style="font-size: 11.5px; color: var(--text-muted);">· Felipe Ramos (Autor)</span>
+                </td>
+                <td><span class="num" style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">30/60/90</span></td>
+                <td><span class="status-order-tag aprovado">Aprovado</span></td>
+                <td style="text-align: right;">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); selecionarPedido(2, this.closest('tr'));">Ficha</button>
+                </td>
+              </tr>
+
+              <!-- Linha 3: Rascunho -->
+              <tr onclick="selecionarPedido(3, this)">
+                <td class="num" style="font-weight: 600; color: var(--text-muted); font-style: italic;">rascunho</td>
+                <td>
+                  <div style="font-weight: 700; color: var(--text-primary);">NexTech Inovações Digitais</div>
+                  <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Op. #412 · "Integração Hub Logístico"</div>
+                </td>
+                <td style="text-align: center;"><span class="num" style="font-size: 11.5px; background: var(--glass-bg-sunken); padding: 1px 6px; border-radius: 4px;">1</span></td>
+                <td class="num" style="text-align: right; font-weight: 700; font-size: 14px; color: var(--text-secondary);">R$ 38.250,00</td>
+                <td>
+                  <span class="num" style="font-weight: 700; color: var(--warning);">15%</span>
+                  <span style="font-size: 11.5px; color: var(--warning); font-weight: 600;">· Aguarda alçada</span>
+                </td>
+                <td><span class="num" style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">15/30/45</span></td>
+                <td><span class="status-order-tag rascunho">Rascunho</span></td>
+                <td style="text-align: right;">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="event.stopPropagation(); aprovarRascunhoDemo();">Aprovar</button>
+                </td>
+              </tr>
+
+              <!-- Linha 4: Cancelado -->
+              <tr onclick="selecionarPedido(4, this)">
+                <td class="num" style="color: var(--text-muted); text-decoration: line-through;">#003</td>
+                <td>
+                  <div style="font-weight: 600; color: var(--text-muted); text-decoration: line-through;">Votorantim Cimentos S/A</div>
+                  <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Op. #415 · Cancelado por renegociação</div>
+                </td>
+                <td style="text-align: center;"><span class="num" style="font-size: 11.5px; opacity: 0.6;">2</span></td>
+                <td class="num" style="text-align: right; font-size: 14px; color: var(--text-muted); text-decoration: line-through;">R$ 45.000,00</td>
+                <td>
+                  <span class="num" style="color: var(--text-muted);">0%</span>
+                  <span style="font-size: 11.5px; color: var(--text-muted);">· Cancelado em 03/09</span>
+                </td>
+                <td><span class="num" style="font-size: 12px; color: var(--text-muted);">30 dias</span></td>
+                <td><span class="status-order-tag cancelado">Cancelado</span></td>
+                <td style="text-align: right;">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); duplicarPedidoDemo();">Duplicar</button>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="8" style="padding: 12px 14px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                    <div>
+                      <strong>2 pedidos aprovados</strong> em Setembro de 2026
+                      <span style="color: var(--text-muted); margin-left: 6px;">(1 rascunho em alçada de desconto)</span>
+                    </div>
+                    <div>
+                      Total lançado no Caixa a Receber: 
+                      <strong class="num" style="color: var(--positive); font-size: 14.5px; margin-left: 4px;">R$ 181.600,00</strong>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- SEÇÃO 2: DOSSIÊ DO PEDIDO & OS 5 ESTADOS DE RECEBÍVEL -->
+      <div id="ficha-section" class="dossier-layout">
+        
+        <!-- Ficha do Pedido Selecionado -->
+        <section class="terminal-panel ficha-box">
+          <div class="ficha-top-split">
+            <div>
+              <div class="micro-label" style="margin-bottom: 4px;">
+                <span class="cod">DOSSIÊ DO PEDIDO</span>
+                <span id="ficha-status-header"><span class="status-order-tag aprovado">Aprovado</span></span>
+              </div>
+              <h3 style="font-size: 17px; font-weight: 800; color: var(--text-primary);" id="ficha-nome-cliente">
+                Construtora Andrade & Silva Ltda.
+              </h3>
+              <p style="font-size: 12px; color: var(--text-secondary); margin-top: 1px;" id="ficha-sub-info">
+                Pedido #001 · Oportunidade Ganha #402
+              </p>
+            </div>
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-cancelar-pedido" onclick="cancelarPedidoSelecionado()">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+              Cancelar Pedido
+            </button>
+          </div>
+
+          <!-- Metadados de Autoridade e Setor (D5) -->
+          <div class="meta-dossier-grid">
+            <div class="meta-col">
+              <span class="meta-label">Setor da Venda (D5)</span>
+              <span class="meta-val" id="ficha-setor">Engenharia & Projetos</span>
+            </div>
+            <div class="meta-col">
+              <span class="meta-label">Conta Destino</span>
+              <span class="meta-val">Itaú Empresas CC 48201-9</span>
+            </div>
+            <div class="meta-col">
+              <span class="meta-label">Emitido por</span>
+              <span class="meta-val" id="ficha-autor">Felipe Ramos (04/09/2026)</span>
+            </div>
+            <div class="meta-col">
+              <span class="meta-label">Alçada de Desconto (D3)</span>
+              <span class="meta-val" id="ficha-aprovador">Carlos Eduardo (Diretoria)</span>
+            </div>
+          </div>
+
+          <!-- Itens do Pedido -->
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;">
+              <span class="meta-label">Itens & Serviços Faturados</span>
+              <span class="num" style="font-size: 11px; color: var(--text-muted);" id="ficha-qtd-itens">3 itens</span>
+            </div>
+            <div class="itens-fita" id="ficha-itens-container">
+              <div class="item-fita-row">
+                <div>
+                  <div style="font-weight: 600; color: var(--text-primary);">Licenciamento do Módulo Obras Pro</div>
+                  <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">1 un × R$ 36.000,00</div>
+                </div>
+                <div class="num" style="font-weight: 700; color: var(--text-primary);">R$ 36.000,00</div>
+              </div>
+              <div class="item-fita-row">
+                <div>
+                  <div style="font-weight: 600; color: var(--text-primary);">Parametrização e Migração de Dados</div>
+                  <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">1 un × R$ 18.000,00</div>
+                </div>
+                <div class="num" style="font-weight: 700; color: var(--text-primary);">R$ 18.000,00</div>
+              </div>
+              <div class="item-fita-row">
+                <div>
+                  <div style="font-weight: 600; color: var(--text-primary);">Treinamento de Equipes de Campo</div>
+                  <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">40 horas × R$ 250,00/h</div>
+                </div>
+                <div class="num" style="font-weight: 700; color: var(--text-primary);">R$ 10.000,00</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Apuração de Totais com Desconto -->
+          <div style="background: var(--glass-bg-sunken); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;">
+            <div style="display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-secondary);">
+              <span>Subtotal dos itens:</span>
+              <span class="num font-dado" id="ficha-subtotal">R$ 64.000,00</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 12.5px; color: var(--warning);">
+              <span>Desconto comercial (10%):</span>
+              <span class="num font-dado" id="ficha-desconto">- R$ 6.400,00</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 800; color: var(--text-primary); border-top: 1px dashed var(--glass-border-strong); padding-top: 6px; margin-top: 2px;">
+              <span>Total Líquido Faturado:</span>
+              <span class="num font-dado" style="color: var(--accent-strong);" id="ficha-total">R$ 57.600,00</span>
+            </div>
+          </div>
+
+          <!-- Parcelas Materializadas no Caixa (Decisão D4) -->
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
+              <span class="meta-label">Parcelas & Recebíveis no Caixa (D4)</span>
+              <span style="font-family: var(--font-dado); font-size: 10px; color: var(--text-muted);">1 TRANSAÇÃO / PARCELA</span>
+            </div>
+            <div id="ficha-parcelas-container">
+              <!-- Montado dinamicamente -->
+            </div>
+          </div>
+        </section>
+
+        <!-- Coluna de Demonstração e Auditoria dos 5 Estados de Recebível -->
+        <section class="terminal-panel inspector-card">
+          <div>
+            <div class="micro-label">
+              <span class="cod">SPEC §7.3</span>
+              <span>AUDITORIA DE ESTADOS</span>
+            </div>
+            <h3 style="font-size: 15px; font-weight: 800; color: var(--text-primary); margin-top: 4px;">
+              Os 5 Estados de Recebível
+            </h3>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;">
+              A spec exige que cada estado seja distinguível de relance. Clique para testar o comportamento visual exato:
+            </p>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <!-- Estado 1: Pendente -->
+            <button type="button" class="interactive-state-btn active" id="btn-st-pendente" onclick="demonstrarEstado('pendente')">
+              <span class="recebivel-badge st-pendente">pendente</span>
+              <div>
+                <div style="font-size: 12px; font-weight: 700; color: var(--text-primary);">Previsão de Caixa Normal</div>
+                <div style="font-size: 10.5px; color: var(--text-muted); font-family: var(--font-dado);">transacao.efetivada = false</div>
+              </div>
+            </button>
+
+            <!-- Estado 2: Recebido -->
+            <button type="button" class="interactive-state-btn" id="btn-st-recebido" onclick="demonstrarEstado('recebido')">
+              <span class="recebivel-badge st-recebido">recebido</span>
+              <div>
+                <div style="font-size: 12px; font-weight: 700; color: var(--text-primary);">Liquidado no Extrato</div>
+                <div style="font-size: 10.5px; color: var(--text-muted); font-family: var(--font-dado);">transacao.efetivada = true</div>
+              </div>
+            </button>
+
+            <!-- Estado 3: Recebível Removido -->
+            <button type="button" class="interactive-state-btn" id="btn-st-removido" onclick="demonstrarEstado('removido')">
+              <span class="recebivel-badge st-removido">recebível removido</span>
+              <div>
+                <div style="font-size: 12px; font-weight: 700; color: var(--warning);">Incidente de Inconsistência</div>
+                <div style="font-size: 10.5px; color: var(--text-muted); font-family: var(--font-dado);">transacao_id is null (§5.6)</div>
+              </div>
+            </button>
+
+            <!-- Estado 4: Lançamento Fora do Alcance -->
+            <button type="button" class="interactive-state-btn" id="btn-st-fora-alcance" onclick="demonstrarEstado('fora-alcance')">
+              <span class="recebivel-badge st-fora-alcance">fora do seu alcance</span>
+              <div>
+                <div style="font-size: 12px; font-weight: 700; color: var(--text-primary);">Blindagem RLS de Setor</div>
+                <div style="font-size: 10.5px; color: var(--text-muted); font-family: var(--font-dado);">transacao is null (escopo restrito)</div>
+              </div>
+            </button>
+
+            <!-- Estado 5: Recebível Cancelado -->
+            <button type="button" class="interactive-state-btn" id="btn-st-cancelado" onclick="demonstrarEstado('cancelado')">
+              <span class="recebivel-badge st-cancelado">recebível cancelado</span>
+              <div>
+                <div style="font-size: 12px; font-weight: 700; color: var(--text-secondary);">Pedido Desfeito (§5.6)</div>
+                <div style="font-size: 10.5px; color: var(--text-muted); font-family: var(--font-dado);">pedido.status = 'cancelado'</div>
+              </div>
+            </button>
+          </div>
+
+          <!-- Alerta de Precedência Técnica -->
+          <div style="background: var(--glass-bg-sunken); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); padding: 12px; font-size: 11.5px; line-height: 1.45; color: var(--text-secondary);">
+            <strong style="color: var(--text-primary); display: block; margin-bottom: 2px;">Regra de Precedência de Avaliação:</strong>
+            A tela avalia de cima para baixo: se o pedido for cancelado, toda parcela é "recebível cancelado", impedindo que uma parcela com <code>transacao_id null</code> seja erroneamente reportada como incidente.
+          </div>
+        </section>
+      </div>
+
+      <!-- SEÇÃO 3: O ELEMENTO MEMORÁVEL — SIMULADOR & PRÉVIA AO VIVO DA FASE -->
+      <section id="simulador-section" class="terminal-panel" style="padding: 24px; margin-top: 28px;">
+        <div class="micro-label" style="margin-bottom: 8px;">
+          <span class="cod">ELEMENTO MEMORÁVEL · SEÇÃO 7.4</span>
+          <span>SIMULADOR E PRÉVIA AO VIVO DO RATEIO</span>
+          <span class="trace"></span>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 14px; margin-bottom: 16px;">
+          <div>
+            <h2 style="font-size: 17px; font-weight: 800; color: var(--text-primary);">
+              Motor Matemático de Rateio ao Vivo
+            </h2>
+            <p style="font-size: 12.5px; color: var(--text-secondary); margin-top: 2px;">
+              Digite qualquer valor e condição comercial para ver as datas e o centavo ímpar distribuídos em tempo real.
+            </p>
+          </div>
+          <div style="text-align: right;">
+            <span style="font-size: 11.5px; color: var(--text-muted); display: block;">Data-base de referência:</span>
+            <span class="num font-dado" style="font-size: 13px; font-weight: 700; color: var(--accent-strong);">2026-09-04 ("se aprovar hoje")</span>
+          </div>
+        </div>
+
+        <!-- Controles Interativos Rápidos -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; background: var(--glass-bg-sunken); padding: 16px; border-radius: var(--radius-sm); border: 1px solid var(--glass-border); margin-bottom: 16px;">
+          <div class="field-group">
+            <label class="field-label" for="sim-valor-input">Valor Bruto do Pedido (R$)</label>
+            <input type="number" id="sim-valor-input" class="field-input num font-dado" value="100000" step="100" oninput="recalcularSimuladorAoVivo()" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="sim-desconto-input">Desconto (%)</label>
+            <input type="number" id="sim-desconto-input" class="field-input num font-dado" value="10" min="0" max="90" oninput="recalcularSimuladorAoVivo()" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="sim-condicao-input">Condição Comercial (prazos)</label>
+            <input type="text" id="sim-condicao-input" class="field-input num font-dado" value="30/60/90" oninput="recalcularSimuladorAoVivo()" />
+          </div>
+        </div>
+
+        <!-- O Box de Prévia ao Vivo -->
+        <div class="live-sim-box">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div class="sim-header-pill">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+              PRÉVIA DAS TRANSAÇÕES PROJETADAS NO CAIXA
+            </div>
+            <div style="font-size: 12px; color: var(--text-secondary);">
+              Total Líquido Apurado: <strong class="num font-dado" style="font-size: 16px; color: var(--accent-strong); margin-left: 4px;" id="sim-total-liquido">R$ 90.000,00</strong>
+            </div>
+          </div>
+
+          <!-- Fita de Parcelas Calculadas -->
+          <div class="timeline-strip" id="sim-parcelas-grid">
+            <!-- Gerado via script -->
+          </div>
+
+          <!-- Invariante Matemático de Centavos -->
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--glass-border-strong); font-size: 12px;">
+            <div style="display: flex; align-items: center; gap: 6px; color: var(--positive); font-weight: 700;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+              <span>Invariante do Rateio (§6): Soma das parcelas fecha no centavo exato</span>
+            </div>
+            <div class="num font-dado" style="color: var(--text-muted);">
+              Soma: <strong style="color: var(--text-primary);" id="sim-soma-conferencia">R$ 90.000,00</strong> · Resto: <strong style="color: var(--positive);">R$ 0,00</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SEÇÃO 4: ARQUITETURA E DECISÕES FECHADAS (D1 A D5) -->
+      <section id="regras-section" style="margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--glass-border-strong);">
+        <div class="micro-label">
+          <span class="cod">DECISÕES FECHADAS (04/09)</span>
+          <span>DIRETRIZES DE ENGENHARIA PARA O PRÓXIMO AGENTE</span>
+          <span class="trace"></span>
+        </div>
+
+        <div class="arch-grid">
+          <div class="arch-card">
+            <span class="micro-label"><span class="cod">D1</span> ESCOPO</span>
+            <h3>Fase 1: Pedido & Desconto</h3>
+            <p>
+              Microprocessos 5.1 (emissão), 5.3 (alçada) e 5.4 (condição). Comissões e conferências profundas ficam para a Fase 2.
+            </p>
+          </div>
+
+          <div class="arch-card">
+            <span class="micro-label"><span class="cod">D2</span> ORIGEM</span>
+            <h3>Costura com Comercial</h3>
+            <p>
+              Todo pedido nasce obrigatoriamente de uma oportunidade <code>ganho</code> do CRM. Não há pedido avulso no sistema.
+            </p>
+          </div>
+
+          <div class="arch-card">
+            <span class="micro-label"><span class="cod">D3</span> ALÇADA</span>
+            <h3>Verbo aprovar_desconto</h3>
+            <p>
+              Desconto &gt; 0% exige o verbo <code>aprovar_desconto</code>. Desconto 0% dispensa o verbo, mas <strong>exige autoria</strong> (o próprio autor aprova).
+            </p>
+          </div>
+
+          <div class="arch-card">
+            <span class="micro-label"><span class="cod">D4</span> CAIXA</span>
+            <h3>1 Transação por Parcela</h3>
+            <p>
+              Escreve em <code>transacoes</code> com <code>efetivada: false</code> e data calculada a partir de <code>current_date</code> na aprovação.
+            </p>
+          </div>
+
+          <div class="arch-card">
+            <span class="micro-label"><span class="cod">D5</span> ESCOPO</span>
+            <h3>pedidos.setor_id Travado</h3>
+            <p>
+              A receita gerada no caixa pertence ao setor indicado no pedido (sugerido pelo autor), e não ao do aprovador.
+            </p>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- DIÁLOGO AddPedidoDialog (COM PRÉVIA AO VIVO EMBUTIDA) -->
+  <div class="modal-backdrop" id="dialog-add-pedido" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <div class="modal-window">
+      
+      <div class="modal-head">
+        <div>
+          <div class="micro-label" style="margin-bottom: 2px;">
+            <span class="cod">NOVO PEDIDO</span>
+            <span>EMISSÃO E APROVAÇÃO</span>
+          </div>
+          <h2 id="dialog-title" style="font-size: 16px; font-weight: 800; color: var(--text-primary);">
+            Emissão de Pedido de Venda
+          </h2>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="fecharModalAdd()" aria-label="Fechar diálogo">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-content">
+        
+        <div class="form-row">
+          <div class="field-group">
+            <label class="field-label" for="dlg-cliente">Cliente (Oportunidade Comercial)</label>
+            <select id="dlg-cliente" class="field-select" onchange="atualizarModalAoVivo()">
+              <option value="Andrade">Construtora Andrade & Silva Ltda. (Op. #402 - Ganho)</option>
+              <option value="Sirio">Hospital Sírio-Libanês S/A (Op. #408 - Ganho)</option>
+              <option value="NexTech">NexTech Inovações Digitais (Op. #412 - Ganho)</option>
+              <option value="Votorantim">Votorantim Cimentos S/A (Op. #415 - Ganho)</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="dlg-setor">Setor da Venda (D5)</label>
+            <select id="dlg-setor" class="field-select">
+              <option value="Engenharia">Engenharia & Projetos (Meu Setor)</option>
+              <option value="Comercial">Comercial / Vendas Diretas</option>
+              <option value="Consultoria">Consultoria e Integrações</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="dlg-conta">Conta de Recebimento</label>
+            <select id="dlg-conta" class="field-select">
+              <option value="Itau">Itaú Empresas — CC 48201-9 (Principal)</option>
+              <option value="Bradesco">Bradesco PJ — CC 10294-2</option>
+              <option value="BTG">BTG Pactual Empresas — CC 00921-1</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="dlg-condicao">
+              <span>Condição Comercial (dias)</span>
+              <span class="num" style="color: var(--accent-strong); font-size: 11px;" id="dlg-condicao-count">2 parcelas</span>
+            </label>
+            <input type="text" id="dlg-condicao" class="field-input num font-dado" value="30/60" oninput="atualizarModalAoVivo()" />
+            <div class="preset-chips">
+              <span style="font-size: 10px; color: var(--text-muted); align-self: center;">Padrões:</span>
+              <button type="button" class="preset-btn" onclick="aplicarPreset('0')">À vista (0)</button>
+              <button type="button" class="preset-btn" onclick="aplicarPreset('30')">30 d</button>
+              <button type="button" class="preset-btn" onclick="aplicarPreset('30/60')">30/60</button>
+              <button type="button" class="preset-btn" onclick="aplicarPreset('30/60/90')">30/60/90</button>
+              <button type="button" class="preset-btn" onclick="aplicarPreset('15/30/45/60')">15/30/45/60</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabela de Itens Editáveis -->
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <label class="field-label" style="margin: 0;">Itens e Serviços do Pedido</label>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="adicionarItemModal()">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Adicionar Item
+            </button>
+          </div>
+          <div style="border: 1px solid var(--glass-border); border-radius: var(--radius-sm); overflow: hidden;">
+            <table class="volt-table" style="min-width: 100%;">
+              <thead>
+                <tr>
+                  <th style="text-align: left;">Descrição</th>
+                  <th style="width: 90px; text-align: right;">Qtd</th>
+                  <th style="width: 130px; text-align: right;">Unitário (R$)</th>
+                  <th style="width: 130px; text-align: right;">Subtotal</th>
+                  <th style="width: 40px;"></th>
+                </tr>
+              </thead>
+              <tbody id="dlg-itens-tbody">
+                <!-- Itens inseridos dinamicamente -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Controle de Desconto e Alçada de Aprovação -->
+        <div style="display: grid; grid-template-columns: 220px 1fr; gap: 14px; align-items: center; background: var(--glass-bg-sunken); padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--glass-border);">
+          <div class="field-group">
+            <label class="field-label" for="dlg-desconto">Desconto Solicitado (%)</label>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <input type="number" id="dlg-desconto" class="field-input num font-dado" min="0" max="90" value="10" oninput="atualizarModalAoVivo()" style="text-align: right; font-weight: 700;" />
+              <span class="num font-dado" style="font-weight: 700; color: var(--text-secondary);">%</span>
+            </div>
+          </div>
+
+          <div id="dlg-box-alcada" class="alcada-box required">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0; margin-top: 1px;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+            <div>
+              <strong id="dlg-alcada-title">Exige Alçada de Aprovação (D3)</strong>
+              <div id="dlg-alcada-desc" style="font-size: 11px; opacity: 0.9;">
+                Desconto &gt; 0% exige o verbo <code>aprovar_desconto</code> (Diretoria/Gerência).
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Prévia ao Vivo dentro do Diálogo -->
+        <div class="live-sim-box" style="padding: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div class="sim-header-pill" style="margin-bottom: 0;">
+              PRÉVIA DO RATEIO (SE APROVAR HOJE: 04/09/2026)
+            </div>
+            <div class="num font-dado" style="font-size: 15px; font-weight: 800; color: var(--accent-strong);" id="dlg-total-preview">
+              R$ 57.600,00
+            </div>
+          </div>
+
+          <div class="timeline-strip" id="dlg-cards-preview" style="margin-top: 12px; margin-bottom: 6px;">
+            <!-- Gerado via script -->
+          </div>
+        </div>
+
+      </div>
+
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" onclick="fecharModalAdd()">Descartar Rascunho</button>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-secondary" onclick="gravarRascunhoModal()">
+            Salvar Rascunho
+          </button>
+          <button type="button" class="btn btn-primary" onclick="aprovarPedidoModal()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            Aprovar e Lançar no Caixa
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- CONTAINER DE TOASTS FLUTUANTES -->
+  <div class="toast-shelf" id="toast-shelf" aria-live="polite"></div>
+
+  <!-- SCRIPTS CLIENT-SIDE -->
+  <script>
+    const DATA_HOJE = '2026-09-04';
+
+    function formatBRL(valor) {
+      return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function interpretarCondicao(texto) {
+      if (!texto || typeof texto !== 'string') return null;
+      const limpo = texto.trim();
+      if (limpo === '' || limpo === '0' || limpo.toLowerCase() === 'à vista' || limpo.toLowerCase() === 'a vista') {
+        return [0];
+      }
+      const partes = limpo.split(/[/,\s-]+/).filter(Boolean);
+      if (partes.length === 0) return null;
+      const numeros = [];
+      for (const p of partes) {
+        const n = parseInt(p, 10);
+        if (isNaN(n) || n < 0) return null;
+        if (numeros.includes(n)) return null;
+        numeros.push(n);
+      }
+      numeros.sort((a, b) => a - b);
+      return numeros;
+    }
+
+    function somarDias(dataIso, dias) {
+      const d = new Date(dataIso + 'T12:00:00Z');
+      d.setUTCDate(d.getUTCDate() + dias);
+      const dia = String(d.getUTCDate()).padStart(2, '0');
+      const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const ano = d.getUTCFullYear();
+      return `${dia}/${mes}/${ano}`;
+    }
+
+    function ratearParcelas(totalCent, dias, dataBaseIso) {
+      const n = dias.length;
+      if (n === 0) return [];
+      const base = Math.floor(totalCent / n);
+      const resto = totalCent % n;
+
+      return dias.map((dia, idx) => {
+        const centavos = idx === 0 ? base + resto : base;
+        return {
+          numero: idx + 1,
+          total: n,
+          dias: dia,
+          vencimento: somarDias(dataBaseIso, dia),
+          valorCent: centavos,
+          valorReais: centavos / 100,
+          absorveuCentavo: idx === 0 && resto > 0
+        };
+      });
+    }
+
+    /* Estado do Diálogo */
+    let dialogState = {
+      descontoPct: 10,
+      itens: [
+        { id: 1, desc: 'Licenciamento do Módulo Obras Pro', qtd: 1, unit: 36000 },
+        { id: 2, desc: 'Parametrização e Migração de Dados', qtd: 1, unit: 18000 },
+        { id: 3, desc: 'Treinamento de Equipes de Campo', qtd: 40, unit: 250 }
+      ]
+    };
+
+    function renderItensModal() {
+      const tbody = document.getElementById('dlg-itens-tbody');
+      tbody.innerHTML = '';
+      dialogState.itens.forEach((it, idx) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>
+            <input type="text" class="field-input" value="${it.desc}" oninput="dialogState.itens[${idx}].desc=this.value" style="font-size: 12px; padding: 4px 7px;" />
+          </td>
+          <td>
+            <input type="number" class="field-input num font-dado" value="${it.qtd}" min="1" oninput="dialogState.itens[${idx}].qtd=parseFloat(this.value)||0; atualizarModalAoVivo();" style="font-size: 12px; padding: 4px 7px; text-align: right;" />
+          </td>
+          <td>
+            <input type="number" class="field-input num font-dado" value="${it.unit}" min="0" step="50" oninput="dialogState.itens[${idx}].unit=parseFloat(this.value)||0; atualizarModalAoVivo();" style="font-size: 12px; padding: 4px 7px; text-align: right;" />
+          </td>
+          <td class="num font-dado" style="text-align: right; font-weight: 700; font-size: 12.5px;">
+            ${formatBRL(it.qtd * it.unit)}
+          </td>
+          <td style="text-align: center;">
+            <button type="button" class="btn btn-sm" onclick="removerItemModal(${idx})" style="background: transparent; border: none; color: var(--text-muted); cursor: pointer;" title="Remover item">✕</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function adicionarItemModal() {
+      dialogState.itens.push({ id: Date.now(), desc: 'Consultoria Especializada em Obras', qtd: 1, unit: 5000 });
+      renderItensModal();
+      atualizarModalAoVivo();
+    }
+
+    function removerItemModal(idx) {
+      if (dialogState.itens.length <= 1) {
+        showToast('O pedido deve conter pelo menos 1 item faturado.');
+        return;
+      }
+      dialogState.itens.splice(idx, 1);
+      renderItensModal();
+      atualizarModalAoVivo();
+    }
+
+    function aplicarPreset(cond) {
+      document.getElementById('dlg-condicao').value = cond;
+      atualizarModalAoVivo();
+    }
+
+    function atualizarModalAoVivo() {
+      const condTexto = document.getElementById('dlg-condicao').value;
+      const descVal = parseFloat(document.getElementById('dlg-desconto').value) || 0;
+      dialogState.descontoPct = Math.max(0, Math.min(90, descVal));
+
+      const boxAlcada = document.getElementById('dlg-box-alcada');
+      const alcadaTitle = document.getElementById('dlg-alcada-title');
+      const alcadaDesc = document.getElementById('dlg-alcada-desc');
+
+      if (dialogState.descontoPct === 0) {
+        boxAlcada.className = 'alcada-box zero';
+        alcadaTitle.textContent = 'Sem Desconto — Alçada Dispensada';
+        alcadaDesc.textContent = 'O próprio autor aprova sem necessidade do cargo aprovar_desconto.';
+      } else {
+        boxAlcada.className = 'alcada-box required';
+        alcadaTitle.textContent = `Desconto de ${dialogState.descontoPct}% Exige Alçada (D3)`;
+        alcadaDesc.innerHTML = 'Aprovação reservada a cargos com o verbo <code>aprovar_desconto</code>.';
+      }
+
+      const dias = interpretarCondicao(condTexto);
+      const countLabel = document.getElementById('dlg-condicao-count');
+      const grid = document.getElementById('dlg-cards-preview');
+
+      if (!dias) {
+        countLabel.textContent = 'Condição inválida';
+        countLabel.style.color = 'var(--negative)';
+        grid.innerHTML = '<div style="grid-column: 1/-1; padding: 14px; text-align: center; color: var(--negative);">Formato inválido. Use prazos em dias (ex: 30/60).</div>';
+        return;
+      } else {
+        countLabel.textContent = `${dias.length} parcela${dias.length > 1 ? 's' : ''}`;
+        countLabel.style.color = 'var(--positive)';
+      }
+
+      let subtotalCent = 0;
+      dialogState.itens.forEach(it => {
+        subtotalCent += Math.round((it.qtd * it.unit) * 100);
+      });
+      const fator = (100 - dialogState.descontoPct) / 100;
+      const totalLiquidoCent = Math.round(subtotalCent * fator);
+
+      document.getElementById('dlg-total-preview').textContent = formatBRL(totalLiquidoCent / 100);
+
+      const parcelas = ratearParcelas(totalLiquidoCent, dias, DATA_HOJE);
+      grid.innerHTML = '';
+      parcelas.forEach(p => {
+        const div = document.createElement('div');
+        div.className = `tape-installment-card ${p.absorveuCentavo ? 'has-centavo' : ''}`;
+        div.innerHTML = `
+          <div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: var(--accent-strong);">
+            <span>Parcela ${p.numero}/${p.total}</span>
+            <span class="num font-dado" style="color: var(--text-muted);">${p.dias === 0 ? 'À vista' : '+' + p.dias + 'd'}</span>
+          </div>
+          <div class="num font-dado" style="font-size: 15px; font-weight: 800; color: var(--text-primary); margin: 2px 0;">
+            ${formatBRL(p.valorReais)}
+          </div>
+          <div style="display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-secondary); border-top: 1px dashed var(--glass-border); padding-top: 3px;">
+            <span>Vencimento:</span>
+            <strong class="font-dado">${p.vencimento}</strong>
+          </div>
+        `;
+        grid.appendChild(div);
+      });
+    }
+
+    function abrirModalAdd() {
+      renderItensModal();
+      atualizarModalAoVivo();
+      document.getElementById('dialog-add-pedido').classList.add('open');
+    }
+    function fecharModalAdd() {
+      document.getElementById('dialog-add-pedido').classList.remove('open');
+    }
+
+    /* Simulador de Página (Seção 3) */
+    function recalcularSimuladorAoVivo() {
+      const valor = parseFloat(document.getElementById('sim-valor-input').value) || 0;
+      const desconto = parseFloat(document.getElementById('sim-desconto-input').value) || 0;
+      const condTexto = document.getElementById('sim-condicao-input').value;
+
+      const dias = interpretarCondicao(condTexto);
+      const grid = document.getElementById('sim-parcelas-grid');
+      const totalLiqEl = document.getElementById('sim-total-liquido');
+      const somaConfEl = document.getElementById('sim-soma-conferencia');
+
+      if (!dias) {
+        grid.innerHTML = '<div style="grid-column: 1/-1; padding: 14px; text-align: center; color: var(--negative);">Condição comercial inválida.</div>';
+        return;
+      }
+
+      const totalCentBruto = Math.round(valor * 100);
+      const totalLiquidoCent = Math.round(totalCentBruto * ((100 - Math.min(90, Math.max(0, desconto))) / 100));
+
+      totalLiqEl.textContent = formatBRL(totalLiquidoCent / 100);
+
+      const parcelas = ratearParcelas(totalLiquidoCent, dias, DATA_HOJE);
+      grid.innerHTML = '';
+      let somaCent = 0;
+
+      parcelas.forEach(p => {
+        somaCent += p.valorCent;
+        const div = document.createElement('div');
+        div.className = `tape-installment-card ${p.absorveuCentavo ? 'has-centavo' : ''}`;
+        div.innerHTML = `
+          <div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: var(--accent-strong);">
+            <span>Parcela ${p.numero}/${p.total}</span>
+            <span class="num font-dado" style="color: var(--text-muted);">${p.dias === 0 ? 'À vista' : '+' + p.dias + ' dias'}</span>
+          </div>
+          <div class="num font-dado" style="font-size: 15px; font-weight: 800; color: var(--text-primary); margin: 3px 0;">
+            ${formatBRL(p.valorReais)}
+          </div>
+          <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); border-top: 1px dashed var(--glass-border); padding-top: 3px;">
+            <span>Vencimento:</span>
+            <strong class="font-dado">${p.vencimento}</strong>
+          </div>
+          <div style="font-size: 10px; color: var(--positive); font-weight: 600; margin-top: 2px;">
+            ● Projeção no Caixa
+          </div>
+        `;
+        grid.appendChild(div);
+      });
+
+      somaConfEl.textContent = formatBRL(somaCent / 100);
+    }
+
+    /* Mock de Pedidos */
+    const bancoPedidos = {
+      1: {
+        cliente: 'Construtora Andrade & Silva Ltda.',
+        sub: 'Pedido #001 · Oportunidade Ganha #402 (Engenharia)',
+        statusTag: '<span class="status-order-tag aprovado">Aprovado</span>',
+        setor: 'Engenharia & Projetos',
+        autor: 'Felipe Ramos (04/09/2026)',
+        aprovador: 'Carlos Eduardo (Diretoria)',
+        qtdItens: '3 itens',
+        subtotal: 'R$ 64.000,00',
+        desconto: '- R$ 6.400,00 (10%)',
+        total: 'R$ 57.600,00'
+      },
+      2: {
+        cliente: 'Hospital Sírio-Libanês S/A',
+        sub: 'Pedido #002 · Oportunidade Ganha #408 (Modernização)',
+        statusTag: '<span class="status-order-tag aprovado">Aprovado</span>',
+        setor: 'Consultoria e Integrações',
+        autor: 'Felipe Ramos (04/09/2026)',
+        aprovador: 'Felipe Ramos (Autor - Desconto 0%)',
+        qtdItens: '2 itens',
+        subtotal: 'R$ 124.000,00',
+        desconto: 'R$ 0,00 (0%)',
+        total: 'R$ 124.000,00'
+      },
+      3: {
+        cliente: 'NexTech Inovações Digitais',
+        sub: 'Rascunho de Venda · Aguarda Alçada de Desconto',
+        statusTag: '<span class="status-order-tag rascunho">Rascunho</span>',
+        setor: 'Comercial / Vendas Diretas',
+        autor: 'Felipe Ramos (04/09/2026)',
+        aprovador: 'Pendente (Aguardando Diretoria)',
+        qtdItens: '1 item',
+        subtotal: 'R$ 45.000,00',
+        desconto: '- R$ 6.750,00 (15%)',
+        total: 'R$ 38.250,00'
+      },
+      4: {
+        cliente: 'Votorantim Cimentos S/A',
+        sub: 'Pedido #003 · Cancelado por renegociação',
+        statusTag: '<span class="status-order-tag cancelado">Cancelado</span>',
+        setor: 'Engenharia & Projetos',
+        autor: 'Mariana Souza (01/09/2026)',
+        aprovador: 'Carlos Eduardo (Diretoria)',
+        qtdItens: '2 itens',
+        subtotal: 'R$ 45.000,00',
+        desconto: 'R$ 0,00',
+        total: 'R$ 45.000,00'
+      }
+    };
+
+    function selecionarPedido(id, rowEl) {
+      document.querySelectorAll('#lista-pedidos-body tr').forEach(tr => tr.classList.remove('selected'));
+      if (rowEl) rowEl.classList.add('selected');
+
+      const p = bancoPedidos[id];
+      if (!p) return;
+
+      document.getElementById('ficha-nome-cliente').textContent = p.cliente;
+      document.getElementById('ficha-sub-info').textContent = p.sub;
+      document.getElementById('ficha-status-header').innerHTML = p.statusTag;
+      document.getElementById('ficha-setor').textContent = p.setor;
+      document.getElementById('ficha-autor').textContent = p.autor;
+      document.getElementById('ficha-aprovador').textContent = p.aprovador;
+      document.getElementById('ficha-qtd-itens').textContent = p.qtdItens;
+      document.getElementById('ficha-subtotal').textContent = p.subtotal;
+      document.getElementById('ficha-desconto').textContent = p.desconto;
+      document.getElementById('ficha-total').textContent = p.total;
+
+      if (id === 4) {
+        demonstrarEstado('cancelado');
+      } else if (id === 3) {
+        document.getElementById('ficha-parcelas-container').innerHTML = `
+          <div style="padding: 16px; text-align: center; color: var(--text-muted); background: var(--glass-bg-sunken); border-radius: 6px; border: 1px dashed var(--glass-border); font-size: 12px;">
+            Rascunho não possui parcelas materializadas no caixa. Elas são escritas atômica e exclusivamente na aprovação (D4).
+          </div>
+        `;
+      } else {
+        demonstrarEstado('misto');
+      }
+    }
+
+    function demonstrarEstado(tipo) {
+      document.querySelectorAll('.interactive-state-btn').forEach(b => b.classList.remove('active'));
+      const activeBtn = document.getElementById(`btn-st-${tipo}`);
+      if (activeBtn) activeBtn.classList.add('active');
+
+      const container = document.getElementById('ficha-parcelas-container');
+
+      if (tipo === 'misto') {
+        container.innerHTML = `
+          <div class="parcela-ledger-card is-received">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">Parcela 1 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Vencimento: 04/10/2026 (+30 dias)</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-recebido">recebido</span>
+                <span style="font-size: 11px; color: var(--positive); margin-left: 6px; font-family: var(--font-dado);">Conciliado no Extrato</span>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--positive);">R$ 28.800,00</div>
+              <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-dado);">TX #91823</div>
+            </div>
+          </div>
+          <div class="parcela-ledger-card">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">Parcela 2 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Vencimento: 03/11/2026 (+60 dias)</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-pendente">pendente</span>
+                <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px; font-family: var(--font-dado);">Aguardando vencimento</span>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--text-primary);">R$ 28.800,00</div>
+              <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-dado);">TX #91824</div>
+            </div>
+          </div>
+        `;
+      } else if (tipo === 'pendente') {
+        container.innerHTML = `
+          <div class="parcela-ledger-card">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">Parcela 1 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Vencimento: 04/10/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-pendente">pendente</span>
+                <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px; font-family: var(--font-dado);">transacao.efetivada = false</span>
+              </div>
+            </div>
+            <div class="num font-dado" style="font-size: 14.5px; font-weight: 800;">R$ 28.800,00</div>
+          </div>
+          <div class="parcela-ledger-card">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">Parcela 2 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Vencimento: 03/11/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-pendente">pendente</span>
+                <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px; font-family: var(--font-dado);">transacao.efetivada = false</span>
+              </div>
+            </div>
+            <div class="num font-dado" style="font-size: 14.5px; font-weight: 800;">R$ 28.800,00</div>
+          </div>
+        `;
+      } else if (tipo === 'recebido') {
+        container.innerHTML = `
+          <div class="parcela-ledger-card is-received">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">Parcela 1 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Liquidado em 04/10/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-recebido">recebido</span>
+                <span style="font-size: 11px; color: var(--positive); margin-left: 6px; font-family: var(--font-dado);">Crédito confirmado em conta</span>
+              </div>
+            </div>
+            <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--positive);">R$ 28.800,00</div>
+          </div>
+          <div class="parcela-ledger-card is-received">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">Parcela 2 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Liquidado em 03/11/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-recebido">recebido</span>
+                <span style="font-size: 11px; color: var(--positive); margin-left: 6px; font-family: var(--font-dado);">Crédito confirmado em conta</span>
+              </div>
+            </div>
+            <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--positive);">R$ 28.800,00</div>
+          </div>
+        `;
+      } else if (tipo === 'removido') {
+        container.innerHTML = `
+          <div class="parcela-ledger-card is-incident">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--warning);">Parcela 1 de 2 (Órfã de Transação)</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Vencimento original: 04/10/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-removido">recebível removido</span>
+                <span style="font-size: 11px; color: var(--warning); margin-left: 6px; font-weight: 600;">Lançamento foi apagado na tela de Lançamentos!</span>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--warning);">R$ 28.800,00</div>
+              <div style="font-size: 10px; color: var(--negative); font-family: var(--font-dado);">transacao_id: null</div>
+            </div>
+          </div>
+          <div class="parcela-ledger-card">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">Parcela 2 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Vencimento: 03/11/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-pendente">pendente</span>
+              </div>
+            </div>
+            <div class="num font-dado" style="font-size: 14.5px; font-weight: 800;">R$ 28.800,00</div>
+          </div>
+        `;
+      } else if (tipo === 'fora-alcance') {
+        container.innerHTML = `
+          <div class="parcela-ledger-card is-scoped">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-secondary);">Parcela 1 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Vencimento: 04/10/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-fora-alcance">lançamento fora do seu alcance</span>
+                <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px;">Ocultado pela política de escopo de setor</span>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--text-muted);">R$ 28.800,00</div>
+              <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-dado);">ID blindado</div>
+            </div>
+          </div>
+          <div class="parcela-ledger-card is-scoped">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-secondary);">Parcela 2 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado);">Vencimento: 03/11/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-fora-alcance">lançamento fora do seu alcance</span>
+              </div>
+            </div>
+            <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--text-muted);">R$ 28.800,00</div>
+          </div>
+        `;
+      } else if (tipo === 'cancelado') {
+        container.innerHTML = `
+          <div class="parcela-ledger-card is-canceled">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-muted); text-decoration: line-through;">Parcela 1 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado); text-decoration: line-through;">Vencimento: 04/10/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-cancelado">recebível cancelado</span>
+                <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px;">Transação expurgada do caixa (§5.6)</span>
+              </div>
+            </div>
+            <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--text-muted); text-decoration: line-through;">R$ 28.800,00</div>
+          </div>
+          <div class="parcela-ledger-card is-canceled">
+            <div>
+              <div style="font-weight: 700; font-size: 13px; color: var(--text-muted); text-decoration: line-through;">Parcela 2 de 2</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-dado); text-decoration: line-through;">Vencimento: 03/11/2026</div>
+              <div style="margin-top: 4px;">
+                <span class="recebivel-badge st-cancelado">recebível cancelado</span>
+              </div>
+            </div>
+            <div class="num font-dado" style="font-size: 14.5px; font-weight: 800; color: var(--text-muted); text-decoration: line-through;">R$ 28.800,00</div>
+          </div>
+        `;
+      }
+    }
+
+    /* Toasts */
+    function showToast(msg) {
+      const shelf = document.getElementById('toast-shelf');
+      const t = document.createElement('div');
+      t.className = 'toast-msg';
+      t.innerHTML = `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: var(--accent);"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
+        <span>${msg}</span>
+      `;
+      shelf.appendChild(t);
+      setTimeout(() => t.classList.add('visible'), 20);
+      setTimeout(() => {
+        t.classList.remove('visible');
+        setTimeout(() => t.remove(), 250);
+      }, 3500);
+    }
+
+    function gravarRascunhoModal() {
+      fecharModalAdd();
+      showToast('Rascunho gravado com sucesso no espaço.');
+    }
+
+    function aprovarPedidoModal() {
+      fecharModalAdd();
+      showToast('Pedido aprovado! 2 títulos materializados no Contas a Receber.');
+    }
+
+    function aprovarRascunhoDemo() {
+      showToast('Alçada autorizada: Rascunho aprovado e 3 parcelas geradas no Caixa!');
+    }
+
+    function duplicarPedidoDemo() {
+      showToast('Pedido duplicado em novo rascunho com desconto zerado (§5.5).');
+    }
+
+    function cancelarPedidoSelecionado() {
+      if (confirm('Deseja realmente cancelar este pedido? As transações ainda não efetivadas serão expurgadas do caixa gerencial (§5.6).')) {
+        demonstrarEstado('cancelado');
+        showToast('Pedido #001 cancelado. Previsões não liquidadas foram excluídas do Caixa.');
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      recalcularSimuladorAoVivo();
+      demonstrarEstado('misto');
+    });
+  </script>
+</body>
+</html>
