@@ -61,13 +61,20 @@ export function PoliticaDoEspaco({ espacoId }: { espacoId: UUID | null }) {
 
   const [tetoTexto, setTetoTexto] = useState('');
   const [comissaoTexto, setComissaoTexto] = useState('');
-  const [valoresCarregados, setValoresCarregados] = useState(false);
+  // Guarda DE QUAL espaço os campos foram carregados, não um booleano.
+  //
+  // Com booleano, trocar de empresa no seletor NÃO remontava o componente: os
+  // campos seguiam com o teto da empresa anterior, e "Salvar política" gravava
+  // a política de uma empresa em cima da outra. Achado da revisão externa da
+  // branch (04/09) -- e é corrupção de dado silenciosa, não incômodo visual.
+  //
+  // ⚠️ Sincroniza na TROCA DE ESPAÇO, e só. Não re-sincroniza a cada refetch
+  // de propósito: o TanStack revalida ao focar a janela, e sobrescrever o
+  // campo enquanto a pessoa digita seria pior que o problema que resolve.
+  const [carregadoDe, setCarregadoDe] = useState<string | null>(null);
 
-  // Sincroniza os campos com o servidor UMA VEZ, quando a política chega --
-  // sem otimismo (T6): depois de salvar, a query invalida e este efeito de
-  // render volta a rodar com o valor confirmado.
-  if (politica.isSuccess && !valoresCarregados) {
-    setValoresCarregados(true);
+  if (politica.isSuccess && carregadoDe !== espacoId) {
+    setCarregadoDe(espacoId);
     setTetoTexto(politica.data?.desconto_teto_pct === null || politica.data?.desconto_teto_pct === undefined ? '' : String(politica.data.desconto_teto_pct));
     setComissaoTexto(politica.data?.comissao_pct_padrao === null || politica.data?.comissao_pct_padrao === undefined ? '' : String(politica.data.comissao_pct_padrao));
   }

@@ -143,8 +143,20 @@ export function VendasPage() {
             limparNovo={limparNovo}
           />
         )}
-        {aba === 'comissoes' && <ComissoesDoEspaco espacoId={espacoId} />}
-        {aba === 'politica' && <PoliticaDoEspaco espacoId={espacoId} />}
+        {/*
+          `key={espacoId}` NAO e enfeite: trocar de empresa no seletor nao
+          remonta estes componentes sozinho, e `PoliticaDoEspaco` guarda os
+          campos do formulario em estado local. Sem a chave, os campos ficavam
+          com o teto da empresa ANTERIOR e "Salvar politica" gravava a politica
+          de uma empresa em cima da outra -- corrupcao de dado silenciosa,
+          achada pela revisao externa da branch em 04/09.
+
+          O componente tambem se defende por dentro (guarda `carregadoDe`), e as
+          duas defesas existem de proposito: a chave e estrutural e nao depende
+          de ninguem lembrar da regra ao mexer no componente depois.
+        */}
+        {aba === 'comissoes' && <ComissoesDoEspaco key={espacoId ?? 'sem-espaco'} espacoId={espacoId} />}
+        {aba === 'politica' && <PoliticaDoEspaco key={espacoId ?? 'sem-espaco'} espacoId={espacoId} />}
       </PainelQueEntra>
     </div>
   );
