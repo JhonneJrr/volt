@@ -4,8 +4,10 @@
 `docs/MAPA-DE-PROCESSOS.md:59-60` · **Microprocessos:** `5.2` conferência da
 política comercial · `5.5` cadastro definitivo do cliente · `5.6` apuração de
 comissão · `5.7` handoff para operações · **Caminho:** arquitetural (uma
-migration, quatro tabelas novas, dois `ALTER TABLE`, um gatilho `AFTER UPDATE`,
-duas funções `security definer`, duas sub-abas) · **Base:** as cinco decisões do
+migration, **cinco** tabelas novas, **oito** colunas novas em `clientes`,
+**três** gatilhos — um `AFTER UPDATE` em `pedidos` e dois em
+`cliente_documentos` —, **quatro** funções `security definer`, duas sub-abas
+novas e o diálogo de cliente reformulado) · **Base:** as cinco decisões do
 dono de 04/09 (§2), sobre a fase 1 de Vendas já entregue e **aplicada em
 produção** (`supabase/migrations/0054_vendas.sql`, dívida 100,
 `docs/ROADMAP-EMPRESA.md:2514`).
@@ -372,6 +374,15 @@ alter table public.pedido_comissoes
   add constraint fk_comissao_pedido
   foreign key (espaco_id, pedido_id) references public.pedidos (espaco_id, id)
   on delete cascade;
+
+-- E A SEGUNDA FK, a que o comentario de `beneficiario_id` promete e que sem
+-- esta linha NAO EXISTIRIA. Sem ela a coluna e um uuid solto: apagar a conta
+-- pelo `auth.admin.deleteUser` NAO poe null aqui, e a tela de comissoes fica
+-- com um id fantasma em vez do "beneficiario removido" que a §6.3 promete.
+alter table public.pedido_comissoes
+  add constraint fk_comissao_beneficiario
+  foreign key (beneficiario_id) references auth.users (id)
+  on delete set null;
 ```
 
 `cascade` e não `restrict`: a apuração **não existe** fora do pedido — mesma
@@ -392,7 +403,7 @@ create index if not exists idx_pedido_comissoes_beneficiario
 -- NAO criar um terceiro indice redundante.
 ```
 
-⚠️ **Sem `atualizado_em`**, nas quatro tabelas novas. O gatilho
+⚠️ **Sem `atualizado_em`**, nas **cinco** tabelas novas. O gatilho
 `set_atualizado_em` é aplicado por **lista fixa** em `supabase/schema.sql:449`,
 que não inclui tabela nova; coluna sem gatilho é coluna que mente. Mesma escolha
 da `0051`, da `0052` e da `0054` (dívidas 75, 84 e 109).
@@ -412,13 +423,47 @@ create table if not exists public.pedido_projetos (
 );
 ```
 
-As duas FKs compostas, com os alvos que **já existem**:
+As três FKs, com os alvos que **já existem** — e **o SQL, não só a tabela**. A
+tabela acima descreve; o bloco abaixo é o que a migration executa. Sem ele, um
+implementador que siga os blocos de código cria `pedido_projetos` **sem
+integridade referencial nenhuma**:
 
 | Constraint | Alvo | Alvo já existe em | Ação |
 |---|---|---|---|
 | `fk_pedido_projeto_pedido` | `pedidos (espaco_id, id)` | `0054:242` | `on delete cascade` |
 | `fk_pedido_projeto_projeto` | `projetos (espaco_id, id)` | `0051:74-75` | `on delete cascade` |
 | `fk_pedido_projeto_autor` | `auth.users (id)` | — | `on delete set null` |
+
+```sql
+-- Idempotente pelo molde do Bloco C: `if not exists` no catalogo, porque
+-- `alter table ... add constraint` nao aceita `if not exists` no PG 17.
+do $$
+begin
+  if not exists (select 1 from pg_constraint
+                  where conname = 'fk_pedido_projeto_pedido') then
+    alter table public.pedido_projetos
+      add constraint fk_pedido_projeto_pedido
+      foreign key (espaco_id, pedido_id)
+      references public.pedidos (espaco_id, id) on delete cascade;
+  end if;
+
+  if not exists (select 1 from pg_constraint
+                  where conname = 'fk_pedido_projeto_projeto') then
+    alter table public.pedido_projetos
+      add constraint fk_pedido_projeto_projeto
+      foreign key (espaco_id, projeto_id)
+      references public.projetos (espaco_id, id) on delete cascade;
+  end if;
+
+  if not exists (select 1 from pg_constraint
+                  where conname = 'fk_pedido_projeto_autor') then
+    alter table public.pedido_projetos
+      add constraint fk_pedido_projeto_autor
+      foreign key (criado_por)
+      references auth.users (id) on delete set null;
+  end if;
+end $$;
+```
 
 **`cascade` nos dois lados, e a assimetria dita por extenso:** apagar o pedido
 (coisa que só acontece em rascunho, e rascunho não tem projeto) ou apagar o
@@ -645,9 +690,121 @@ create unique index if not exists uq_cliente_documento_por_espaco
   on public.cliente_documentos (espaco_id, documento);
 ```
 
+**A validação do documento — a função e o gatilho que a §8.2 promete.** Sem
+este bloco, `cliente_documentos` nasce aceitando CPF com dígito verificador
+inválido, e a §8.2 vira texto sem efeito.
+
+```sql
+-- SECURITY DEFINER e obrigatorio aqui, e o motivo e concreto: `cpf_dv_valido`
+-- e `cnpj_dv_valido` tem `revoke all ... from authenticated` (0021:357,
+-- 0022:476). Um `check` que as chamasse seria avaliado com o privilegio de
+-- QUEM ESCREVE e morreria com 42501. O gatilho roda como `postgres` e alcanca
+-- as duas. E por isso que a validacao e gatilho, e nao constraint.
+create or replace function public.cliente_documento_valido()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_msg_dv   constant text := 'Documento invalido: digito verificador nao confere';
+  v_msg_tam  constant text := 'Documento invalido: tamanho incompativel com o tipo';
+begin
+  -- Normaliza ANTES de validar: so alfanumerico, maiusculo. Molde 0054:1247.
+  new.documento := upper(regexp_replace(new.documento, '[^a-zA-Z0-9]', '', 'g'));
+
+  if new.tipo = 'cpf' then
+    if length(new.documento) <> 11 then
+      raise exception '%', v_msg_tam using errcode = '22023';
+    end if;
+    if not public.cpf_dv_valido(new.documento) then
+      raise exception '%', v_msg_dv using errcode = '22023';
+    end if;
+  else
+    if length(new.documento) <> 14 then
+      raise exception '%', v_msg_tam using errcode = '22023';
+    end if;
+    if not public.cnpj_dv_valido(new.documento) then
+      raise exception '%', v_msg_dv using errcode = '22023';
+    end if;
+  end if;
+
+  return new;
+end $$;
+
+create or replace trigger trg_cliente_documento_valido
+  before insert or update on public.cliente_documentos
+  for each row execute function public.cliente_documento_valido();
+```
+
+⚠️ **Texto acentuado NÃO entra em `raise exception`** — as duas mensagens moram
+em constantes `declare` e vão por `'%'`. Cuidado herdado 3: `raise exception
+U&'...'` **não compila** (`42601`, medido no PGlite em 04/09).
+
+⚠️ **Confirmar `cpf_dv_valido` e `cnpj_dv_valido` antes de escrever a
+migration.** A auditoria de 04/09 apontou que o `revoke` dessas duas funções é
+leitura de código, não medição. Se elas **não** forem `security definer` ou
+tiverem assinatura diferente da suposta, este bloco inteiro muda. **Abrir
+`0021:340-360` e `0022:460-480` é a primeira tarefa do plano**, antes de
+qualquer linha da `0055`.
+
+**A marca de existência — e por que ela não é enfeite.** A §9.5 promete que a
+tela diga *"sem acesso a este dado"* e nunca *"sem documento cadastrado"* quando
+a RLS recortou. **Isso é impossível de cumprir só com a tabela recortada:** para
+quem não enxerga, a consulta volta vazia nos dois casos, e a tela teria de
+adivinhar a permissão inspecionando o cargo no frontend — exatamente o que a
+§9.5 proíbe na frase seguinte.
+
+A resposta é uma coluna **na tabela que todo mundo já lê**:
+
+```sql
+-- Diz SE existe documento, nunca QUAL. Quem nao pode ver o documento pode
+-- saber que ele existe -- e essa e a diferenca entre "sem acesso" e "sem
+-- cadastro". `clientes` ja e legivel por todo membro do espaco (0052:218-221).
+alter table public.clientes
+  add column if not exists tem_documento boolean not null default false;
+
+-- Mantida SO por gatilho. Uma coluna que o cliente pudesse escrever mentiria.
+create or replace function public.cliente_documento_marca()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    update public.clientes set tem_documento = false
+     where espaco_id = old.espaco_id and id = old.cliente_id;
+    return old;
+  end if;
+
+  update public.clientes set tem_documento = true
+   where espaco_id = new.espaco_id and id = new.cliente_id;
+  return new;
+end $$;
+
+create or replace trigger trg_cliente_documento_marca
+  after insert or delete on public.cliente_documentos
+  for each row execute function public.cliente_documento_marca();
+
+-- E o grant fino, DEPOIS do martelo (cuidado herdado 4): `authenticated`
+-- perde o update DESTA coluna e mantem o das outras. Molde literal de
+-- 0021:215-218, e a mesma fragilidade: um `grant ... on all tables` futuro
+-- desfaz isto sem erro nenhum.
+revoke update (tem_documento) on public.clientes from authenticated;
+```
+
+⚠️ **`revoke update (coluna)` sozinho não basta** — se a `0052` concedeu
+`update` na tabela inteira, o Postgres precisa que o grant seja **reemitido
+coluna a coluna** para que o revoke fino tenha efeito. O molde da `0021` faz
+exatamente isso e **tem de ser lido antes**, não copiado de memória: revogar o
+`update` amplo e reconceder a lista explícita das colunas que o cliente
+escreve. Errar aqui tem duas caras — deixar a coluna escrevível (e a marca
+mente) ou revogar demais (e o cadastro do cliente para de salvar).
+
 ### 4.10 Bloco I — RLS de tudo que é novo
 
-Quatro tabelas novas, e **três moldes diferentes**, cada um com um motivo.
+**Cinco** tabelas novas, e **três moldes diferentes**, cada um com um motivo.
 
 ```sql
 alter table public.vendas_politica      enable row level security;
@@ -804,9 +961,21 @@ revoke all on public.cliente_documentos   from anon;
    mesma contagem que a `0054:1370-1375` usa para `pedido_parcelas`, e é **a
    proteção real**;
 3. `pedido_projetos` tem **exatamente 1** policy, de `select`;
-4. as **duas** funções novas existem, `PUBLIC`/`anon` **não** têm `EXECUTE`, e
-   `authenticated` tem (molde literal de `0054:1340-1356`);
-5. o gatilho `trg_pedido_apura` existe em `pedidos` e é `after update`;
+4. as **quatro** funções novas existem — `apurar_pedido_aprovado()`,
+   `abrir_projeto_do_pedido()`, `cliente_documento_valido()` e
+   `cliente_documento_marca()` (§4.9) — e o
+   `EXECUTE` é conferido **só nas que o cliente chama**:
+   `abrir_projeto_do_pedido` tem `EXECUTE` para `authenticated` e **não** para
+   `PUBLIC`/`anon` (molde literal de `0054:1340-1356`). ⚠️ **As duas funções de
+   gatilho são o caso oposto:** `authenticated` **não** precisa de `EXECUTE`
+   nelas — gatilho roda como dono da tabela, não como quem chamou —, e conceder
+   `EXECUTE` numa função de gatilho `security definer` é abrir uma porta que
+   ninguém pediu. A asserção verifica **as duas coisas**, não uma só;
+5. os **três** gatilhos existem: `trg_pedido_apura` em `pedidos`, `after
+   update`; `trg_cliente_documento_valido` em `cliente_documentos`, `before
+   insert or update`; e `trg_cliente_documento_marca` na mesma tabela, `after
+   insert or delete`. **E `clientes.tem_documento` não é escrevível por
+   `authenticated`** — a marca que mente é pior que marca nenhuma;
 6. o enum `permissao_cargo` continua com **dez** valores — a prova negativa de
    que esta fase não acrescentou verbo, com **âncora positiva** na mesma
    verificação: `aprovar_desconto` continua entre eles;
@@ -987,6 +1156,18 @@ Para o pedido P, com comissão de valor V e base B, e parcelas p_1..p_n
 `ratearParcelas` (`app/src/lib/vendas.ts:79-111`: *"quem paga a entrada absorve
 o centavo, e é a que o usuário confere primeiro"*) e da guarda 8 de
 `aprovar_pedido` (`0054:620-625`). Três lugares, uma regra.
+
+🔴 **E quando a apuração está cancelada, o `liberado` é calculado do mesmo
+jeito.** A RPC **não** trata cancelamento: ela devolve `liberado` numérico
+sempre, e `cancelada_em` ao lado. **Quem decide mostrar "—" é a tela** (§9.2).
+
+O motivo de fixar isto por escrito: dois implementadores competentes leriam a
+§9.2 de formas incompatíveis — um faria a RPC devolver `0`, outro `null`, um
+terceiro deixaria para a tela. **`null` seria o pior dos três**: a coluna é
+`numeric` na assinatura tabular (§4.8), e um nulo ali quebra o consumo tipado e
+o mock do smoke. **A RPC nunca devolve nulo em `liberado`** — com base zero ou
+sem parcela recebida, devolve `0.00`. O `coalesce` é obrigatório e a asserção
+está no caso 4.
 
 ⚠️ **Invariante que o teste prende:** com **todas** as parcelas recebidas,
 `liberado = valor` **exatamente**. É o análogo do invariante de soma do rateio
@@ -1188,18 +1369,31 @@ dono.
    não abre nada.
 4. **Status é `aprovado`** → senão `42501`. Rascunho não vira projeto (não há
    dinheiro nem número); cancelado, menos ainda.
-5. **A ALÇADA — o MESMO predicado, palavra por palavra, das duas funções da fase
-   1** (`0054:550-556` e `:810-816`):
+5. **A ALÇADA — o predicado da fase 1 MENOS a terceira perna.** Duas pernas,
+   não três:
 
    ```sql
    if not (
         v_espaco in (select public.espacos_meus_como_dono())
      or v_espaco in (select public.espacos_onde_posso('aprovar_desconto'::public.permissao_cargo))
-     or ( v_pedido.desconto_pct = 0 and v_pedido.criado_por = v_uid )
    ) then
      raise exception '%', c_sem_alcada using errcode = '42501';
    end if;
    ```
+
+   🔴 **A perna que NÃO vem, e por quê.** As duas funções da fase 1 têm uma
+   terceira: `or (v_pedido.desconto_pct = 0 and v_pedido.criado_por = v_uid)`
+   (`0054:550-556`, `:810-816`). Lá ela é certa — *"pedido sem desconto, o
+   próprio autor aprova"* é o caso em que **não há desconto para alçar**.
+   Copiada para cá, ela diria outra coisa: **qualquer vendedor, sem cargo
+   nenhum, criaria linha em `projetos`** bastando que a venda dele tivesse 0%
+   de desconto. Isso não é a expansão de privilégio que a §2.1 descreve e que a
+   dívida 124 registra — aquela é *"quem tem `aprovar_desconto` passa a criar
+   projeto"*, e um vendedor comum **não tem o verbo**.
+
+   ⚠️ **É o mesmo erro de copiar predicado que a fase 1 cometeu em outro
+   lugar**: o molde é literal só enquanto o que ele protege é o mesmo. Aqui não
+   é — lá o eixo é *aprovar desconto*, aqui é *criar projeto*.
 
 6. **O ALCANCE DE SETOR — a segunda perna, e ela é obrigatória**, idêntica a
    `0054:568-573` e `:826-831`:
@@ -1224,9 +1418,9 @@ coisa que a `0051` reservava ao dono. Não é escalada acidental — é o preço
 handoff, e é limitado: a função cria **um** projeto, com nome e valores que
 **ela** decide (§7.2), ligado a **um** pedido que a pessoa já podia aprovar.
 Ela **não** dá `update` nem `delete` em `projetos`, que continuam do dono.
-**Dívida 124.** ⚠️ Se o dono não quiser isso, a alternativa é cortar as pernas
-2 e 3 da guarda 5 (só dono abre projeto) — uma linha, e o handoff volta a ser
-tarefa dele.
+**Dívida 124.** ⚠️ Se o dono não quiser isso, a alternativa é cortar **a perna
+2** da guarda 5 (só dono abre projeto) — uma linha, e o handoff volta a ser
+tarefa dele. A perna 3 já não existe, pelo motivo escrito na guarda.
 
 ### 7.5 O clique duplo
 
@@ -1451,6 +1645,19 @@ tabela de **percentual por pessoa** (D4), com as pessoas vindas de `useMembros`.
   devolve aquelas linhas, então a tabela mostra só a linha dele. **A tela não
   filtra nada** — de novo, ela mostra o que voltou.
 - Salvar em cima da política do espaço é `upsert` por `espaco_id` (PK).
+- 🔴 **Campo vazio vira `null`, NUNCA `0`.** O caminho natural em React é
+  `Number(e.target.value)`, e `Number('')` é **`0`** — o que gravaria
+  `desconto_teto_pct = 0.00`. Isso não é "sem teto": é **"nenhum desconto é
+  permitido"**, e faria toda venda com 1% de desconto nascer carimbada como
+  violação da política, retroativamente, para sempre. A §4.2 diz isso do lado do
+  banco (*"NAO cair para zero"*); esta linha é a mesma regra do lado do
+  formulário.
+
+  A conversão é explícita e vale para os **dois** campos:
+  `campo.trim() === '' ? null : Number(campo)`. **É função pura, mora em
+  `app/src/lib/vendas.ts` e é testada em `10.1`** — com os dois casos que
+  importam: string vazia → `null`, e `'0'` → `0` (o dono que **quer** proibir
+  desconto tem de conseguir).
 
 ### 9.4 O handoff na aba Pedidos
 
@@ -1464,6 +1671,60 @@ link.
 **exatamente** as que a RPC exige (§7.4). ⚠️ **Conveniência, não segurança**
 (`PedidosDoEspaco.tsx:59-62`): quem decide é o banco.
 
+### 9.4.1 O cadastro definitivo na aba Clientes (`5.5`) — a tela que faltava
+
+🔴 **Sem esta subseção o microprocesso `5.5` não é entregue.** A migration cria
+sete colunas de endereço e a tabela do documento, e **nenhuma tela as mostra** —
+o passo 6 do roteiro manual (§15) pede *"abrir o cliente e preencher documento,
+município e UF"*, e não havia onde. Um plano escrito sobre a versão anterior
+desta spec nasceria sem tarefa nenhuma de frontend para clientes.
+
+**Onde mora:** `AddClienteDialog.tsx` (o diálogo que já cria e edita cliente) e
+`ClientesDoEspaco.tsx` (a lista) — **na aba Comercial**, não em Vendas. O
+cadastro é do cliente, e é lá que ele vive.
+
+**O diálogo ganha duas seções, abaixo dos campos que já existem:**
+
+1. **Endereço** — logradouro, número, complemento, bairro, município, UF, CEP.
+   Tudo opcional (cadastro incompleto é estado legítimo, §4.9). **UF é um
+   `select` das 27 unidades**, não campo livre: o `check` do banco exige duas
+   maiúsculas, e digitar "sp" minúsculo devolveria `23514` — erro do banco por
+   uma coisa que a tela sabia evitar. **CEP tem máscara na exibição e é gravado
+   sem máscara** (§4.9); a normalização é função pura em `lib/documento.ts` ou
+   `lib/vendas.ts`, testada em `10.1`.
+2. **Documento** — um `select` de tipo (CPF/CNPJ) e o campo. Grava em
+   `cliente_documentos`, **não** em `clientes` — tabela separada, RLS
+   recortada (§8.2). A validação de dígito verificador **já existe no bundle**
+   (`app/src/lib/documento.ts`) e roda **antes de enviar**, para o usuário ver o
+   erro no campo em vez de receber `22023` do gatilho. ⚠️ **A validação da tela
+   é conveniência; a do banco é a que vale** — as duas existem de propósito, e
+   a do banco não sai.
+
+**Os três estados do documento**, pela tabela de decisão da §9.5 — e a tela
+**não** inspeciona cargo para escolher entre eles:
+
+| Situação | O que aparece |
+|---|---|
+| `tem_documento = false` | campo vazio, editável pelo dono, rótulo "sem documento cadastrado" |
+| `tem_documento = true` e a linha veio | o documento formatado |
+| `tem_documento = true` e a linha **não** veio | **"sem acesso a este dado"**, campo desabilitado |
+
+**O erro de duplicidade tem texto próprio.** O índice único
+`uq_cliente_documento_por_espaco` (§4.9) devolve `23505` quando dois clientes
+recebem o mesmo documento na mesma empresa — e a mensagem certa é **"já existe
+um cliente com este documento nesta empresa"**, não o erro cru. É o mesmo
+tratamento que a fase 1 deu ao `23505` de pedido por oportunidade.
+
+**Na lista (`ClientesDoEspaco.tsx`):** uma coluna discreta indicando cadastro
+completo — e o critério é `tem_documento` **e** município preenchido, que são
+exatamente os dois campos que `10.4` (fatura) e `11.4` (NFS-e) vão exigir.
+**Função pura, `cadastroEstaCompleto(cliente)`, testada em `10.1`** — sem ela a
+regra nasce duplicada entre a lista e o diálogo.
+
+⚠️ **Quem edita continua sendo só o dono** (§8.4, dívida 121). Para os demais,
+as duas seções aparecem **em leitura**. Isso não é escolha desta subseção: é a
+policy da `0052`, e mudá-la é a dívida 81.
+
 ### 9.5 Serviços e hooks
 
 - **`app/src/lib/services/comissoes.ts`** — `listarComissoes(espacoId)` via
@@ -1474,6 +1735,18 @@ link.
 - **`services/pedidos.ts`** ganha `abrirProjetoDoPedido(pedidoId)` via
   `supabase.rpc(...)`, e o `select` de `listarPedidos` ganha **um** nível
   aninhado: `projeto:pedido_projetos(projeto:projetos(id, nome))`.
+
+  🔴 **E isso volta como ARRAY, não como objeto.** A relação é reversa, a partir
+  de chave composta `(espaco_id, pedido_id)` — o PostgREST serializa como lista,
+  então o retorno é `projeto: [{ projeto: { id, nome } }]` ou `[]`, nunca
+  `{ projeto: {...} } | null`. Quem tipar como objeto e escrever
+  `pedido.projeto?.projeto?.nome` recebe `undefined` **em tempo de execução,
+  com o TypeScript verde**, e o link para o projeto simplesmente nunca aparece
+  na lista. **A interface `Pedido` declara array e o consumo é
+  `pedido.projeto[0]?.projeto`** — ou um derivado nomeado que faça esse `[0]`
+  num lugar só. A cardinalidade real é 1:1 (a PK garante), mas a **forma do
+  JSON** é lista, e é a forma que o código enxerga.
+
   ⚠️ **A string do `select` é UMA literal só, sem concatenação com `+`** — o
   comentário de `services/pedidos.ts:118-120` explica: `'a' + 'b'` larga o tipo
   para `string` e o PostgREST-js perde o parse em tempo de compilação.
@@ -1481,13 +1754,47 @@ link.
   (`:54`), em `Cliente` (`:25-34`) e em `EntradaDeCliente` (`:40-45`), com
   spread condicional; e `lerDocumento`/`salvarDocumento`/`apagarDocumento` para
   `cliente_documentos`. ⚠️ **Ler o documento de um cliente pode voltar vazio
-  legitimamente** (a RLS recortou) — isso **não** é erro, e a tela diz "sem
-  acesso a este dado", nunca "sem documento cadastrado". Confundir os dois é a
+  legitimamente** (a RLS recortou) — isso **não** é erro. Confundir os dois é a
   mesma família do estado "fora do seu alcance" da ficha de parcelas
   (`services/pedidos.ts:48-54`).
-- **Hooks:** CRUD de política e de comissionados por
-  `criarHooksCrud(servico, { avisos })` (`app/src/lib/hooks/crud.ts:97-165`).
-  ⚠️ **Abrir projeto NÃO passa por `criarHooksCrud`** e **não pode ter update
+
+  **E quem decide entre as duas frases é `clientes.tem_documento`** (§4.9), não
+  o app inspecionando cargo. A regra é de três linhas e cabe numa função pura,
+  testada em `10.1`:
+
+  | `tem_documento` | linha em `cliente_documentos` | A tela diz |
+  |---|---|---|
+  | `false` | ausente | **"sem documento cadastrado"** |
+  | `true` | presente | o documento, formatado |
+  | `true` | ausente (a RLS recortou) | **"sem acesso a este dado"** |
+
+  A quarta combinação — `false` com linha presente — **é impossível**: o gatilho
+  `trg_cliente_documento_marca` mantém a marca, e `authenticated` não escreve
+  nela. Se ela aparecer, é defeito do gatilho, e a função pura devolve "sem
+  acesso" (o lado conservador: não afirmar ausência do que talvez exista).
+- 🔴 **Hooks: `criarHooksCrud` NÃO serve para estas duas tabelas, e isso
+  quebraria a compilação.** A assinatura é
+  `criarHooksCrud<T extends ComId, ...>` com `interface ComId { id: string }`
+  (`app/src/lib/hooks/crud.ts:6-8, 97`) — **exige chave primária de coluna
+  única chamada `id`**. `vendas_politica` tem `espaco_id` como PK (§4.2) e
+  `vendas_comissionados` tem `(espaco_id, usuario_id)` composta (§4.3).
+  **Nenhuma das duas satisfaz `T extends ComId`**: o `tsc -b` do portão de
+  fecho reprova antes de qualquer teste rodar, e em execução toda mutação
+  falharia ao ler `item.id`.
+
+  **O que fazer em vez disso:** `useMutation` próprio para as duas, com
+  `queryClient.invalidateQueries` no `onSuccess` e os avisos por
+  `avisarSucessoDe`/`avisarErroDe` (`app/src/lib/hooks/avisosDeCrud.ts`) — os
+  mesmos avisos, sem o update otimista. **Perde-se o otimismo, e isso é aceito:**
+  política e percentual são telas de configuração do dono, salvas uma vez e
+  raramente; o otimismo existe para lista que se digita em sequência.
+
+  ⚠️ **Não "resolver" isto acrescentando uma coluna `id`** às duas tabelas só
+  para caber no helper: a PK por espaço é o que garante **uma** política por
+  empresa, e a composta é o que garante **um** percentual por pessoa. Trocar
+  regra de integridade do banco para agradar a um helper de frontend é a
+  inversão exata que a doutrina deste repo evita.
+- ⚠️ **Abrir projeto NÃO passa por `criarHooksCrud`** e **não pode ter update
   otimista**: mostrar "projeto aberto" e reverter depois que o banco recusou por
   alçada seria mentir sobre autorização — a mesma regra que a fase 1 aplicou a
   aprovar/cancelar. É `useMutation` próprio, invalidando a chave de pedidos
@@ -1527,6 +1834,23 @@ O que é **função pura** nesta fase é pouco, de propósito (§6.6):
   **"beneficiário removido"**; `null` → **"beneficiário removido"** — e o caso
   que casa continua devolvendo o nome na mesma prova.
 
+- **`percentualDoCampo(texto)`** (§9.3), a pura que impede o pior defeito
+  silencioso desta fase: `''` → **`null`**; `'  '` → `null`; `'0'` → **`0`**;
+  `'12,5'` → `12.5`. 🔴 **O par `''` → `null` contra `'0'` → `0` é a prova
+  inteira**: sem ele, `Number('')` grava zero, e "ninguém configurou teto" vira
+  "nenhum desconto é permitido" — carimbando toda venda futura como violação.
+- **`estadoDoDocumento(temDocumento, linha)`** (§9.5), a pura que escolhe entre
+  as três frases: `false` + ausente → `'sem-cadastro'`; `true` + presente →
+  `'visivel'`; `true` + ausente → `'sem-acesso'`. E a quarta combinação,
+  impossível pelo gatilho, → `'sem-acesso'` (o lado conservador: nunca afirmar
+  ausência do que talvez exista).
+- **`cadastroEstaCompleto(cliente)`** (§9.4.1): com documento e município →
+  `true`; faltando qualquer um dos dois → `false`; **e** um cliente completo na
+  mesma prova (âncora).
+- **`normalizarCep(texto)`**: `'01310-100'` → `'01310100'`; `'01310100'` →
+  inalterado; `''` → `null`. É a função que evita o `23514` que a §9.4.1
+  descreve.
+
 ⚠️ **`ratearParcelas` de `lib/vendas.ts` NÃO ganha caso novo** e **não é
 reusada** para comissão: a regra da comissão vive no banco (§6.6). Um teste que
 sugerisse o contrário criaria a duplicação que esta fase existe para não ter.
@@ -1541,7 +1865,7 @@ O cenário base é o **mesmo** da fase 1 (dono, um vendedor sem o verbo, um
 gerente com o verbo, dois setores) **mais** uma linha de `vendas_politica` e uma
 de `vendas_comissionados` — reusar a montagem é o que mantém o teste enxuto.
 
-**Seis casos, e o teto é este.**
+**Nove casos, e o teto é este.**
 
 1. 🔴 **A apuração nasce na aprovação, e a base é a soma das parcelas.**
    Pedido de R$ 30.000,00, condição 30/60, desconto 0, vendedor com 5%:
@@ -1551,6 +1875,18 @@ de `vendas_comissionados` — reusar a montagem é o que mantém o teste enxuto.
    `sum(pedido_parcelas.valor)` daquele pedido — a asserção que prova que a base
    não foi recalculada (§6.2). Mais o caso do resto: R$ 100,00 em 3 parcelas,
    com 10%, dá `base = 100.00` e `valor = 10.00`.
+
+   🔴 **E as DUAS outras pernas do `coalesce` do percentual** (§4.6), que sem
+   isto nunca rodam em teste nenhum:
+   - vendedor **sem** linha em `vendas_comissionados`, com
+     `vendas_politica.comissao_pct_padrao = 3` → `percentual = 3`. É o caso do
+     **recém-cadastrado**, que é o mais comum de todos na vida real;
+   - vendedor sem linha **e** sem política no espaço → `percentual = 0` e
+     `valor = 0.00`, **e a linha existe assim mesmo** (a apuração de valor zero
+     é um fato; a ausência de linha seria um buraco no histórico).
+
+   Sem estas duas, quebrar a hierarquia do `coalesce` — ou consultar
+   `vendas_politica` errado — passa verde, e só o vendedor novo descobre.
 2. 🔴 **D5, o líquido — e ela nasce vermelha.** Mesmo pedido com
    `desconto_pct = 10`: `base = 27000.00` e `valor = 1350.00`, **não**
    `30000.00`/`1500.00`. **E a âncora positiva na mesma prova:** o mesmo pedido
@@ -1565,9 +1901,12 @@ de `vendas_comissionados` — reusar a montagem é o que mantém o teste enxuto.
    e o resto está na **primeira**.
 4. 🔴 **Cancelar depois da comissão existir.** `cancelar_pedido` no pedido
    aprovado → a linha de `pedido_comissoes` **continua existindo** (não foi
-   apagada) e ganha `cancelada_em` **não nulo**; a RPC deixa de contá-la nos
-   totais **e** continua a devolvendo com o carimbo (âncora: a linha aparece,
-   riscada, e não some do histórico). **E a recusa que protege:** com uma
+   apagada) e ganha `cancelada_em` **não nulo**; **a RPC continua devolvendo a
+   linha, com `cancelada_em` preenchido e `liberado` numérico — nunca nulo**
+   (§6.4). ⚠️ **A RPC não soma nada**: a assinatura dela é tabular (§4.8), e
+   quem descarta as canceladas do total é o TypeScript da tela (§6.6). Asserir
+   "total" no retorno da RPC é asserir coisa que ela não devolve — e foi o que
+   a redação anterior deste caso induzia. **E a recusa que protege:** com uma
    parcela `efetivada = true`, `cancelar_pedido` **levanta exceção**
    (`0054:851-854`), a comissão **continua sem `cancelada_em`** e as duas
    transações continuam lá.
@@ -1587,7 +1926,14 @@ de `vendas_comissionados` — reusar a montagem é o que mantém o teste enxuto.
      **vendedor** de escopo `setor` **não** lê (zero linhas) **e** lê o
      `clientes` do mesmo cliente normalmente na mesma prova — a âncora que prova
      que o recorte é do documento, não do cliente. E o `insert` do vendedor →
-     `42501`; o do dono → passa.
+     `42501`; o do dono → passa;
+   - 🔴 **`vendas_politica` e `vendas_comissionados` — a escrita que ninguém
+     estava provando.** O **vendedor comum** tenta `insert`, `update` **e**
+     `delete` nas duas → **`42501` nos seis**, e o `select` dele **funciona**
+     (âncora: ele tem de enxergar o teto, §9.3). O **dono** sucede nas seis
+     (âncora positiva). Sem este bloco, um erro de sintaxe que deixasse a
+     escrita aberta daria a qualquer vendedor o poder de **mudar a política
+     comercial e o próprio percentual de comissão** — e nenhum teste falharia.
 6. 🔴 **O handoff, e as quatro provas no mesmo caso.**
    - **O caminho feliz:** o gerente com o verbo chama
      `abrir_projeto_do_pedido` no pedido aprovado do setor dele → devolve um
@@ -1601,8 +1947,12 @@ de `vendas_comissionados` — reusar a montagem é o que mantém o teste enxuto.
      chama num pedido de **outro setor** → **`42501`**, e o mesmo gerente
      **sucede** no pedido do setor dele (âncora positiva). Sem esse par, a quarta
      cópia do predicado nasce sem a perna de setor e ninguém percebe.
-   - 🔴 **O status:** a RPC sobre um **rascunho** → **`42501`**, e o rascunho
-     **continua rascunho**; **e** sobre o aprovado → sucede (âncora).
+   - 🔴 **O status, e são TRÊS, não dois:** a RPC sobre um **rascunho** →
+     **`42501`**, e o rascunho continua rascunho; sobre um **cancelado** →
+     **`42501`** também; **e** sobre o aprovado → sucede (âncora). ⚠️ **O
+     cancelado é o que pega o erro provável:** a guarda escrita como
+     `if v_pedido.status = 'rascunho'` em vez de `<> 'aprovado'` passa nos
+     outros dois e **deixa abrir projeto a partir de venda cancelada**.
    - 🔴 **A prova negativa que documenta a §7.3:** um `update pedidos set
      observacoes = 'x'` numa linha `aprovado` → **`42501`** pelo gatilho da
      `0054`, **e** o mesmo update num **rascunho** passa (âncora). É a asserção
@@ -1629,7 +1979,48 @@ de `vendas_comissionados` — reusar a montagem é o que mantém o teste enxuto.
      causa raiz é a do §11, no catálogo de produção, e isso vai **escrito no
      docblock** para ninguém supor cobertura que não existe.
 
-⚠️ **Os casos 2, 3, 4, 5, 6 e 7 DEVEM nascer vermelhos** — escrever a asserção
+8. 🔴 **O snapshot da política — o caso que prova o risco 5, e que não existia.**
+   É a única prova de que mudar o teto **não reescreve o passado**:
+   - com `vendas_politica.desconto_teto_pct = 15`, aprovar um pedido com
+     `desconto_pct = 20` → a linha de `pedido_comissoes` nasce com
+     `teto_pct_vigente = 15` e `acima_da_politica = true`;
+   - **âncora positiva no mesmo cenário:** aprovar outro pedido com
+     `desconto_pct = 10` → `teto_pct_vigente = 15` e
+     `acima_da_politica = false`. Sem ela, um gatilho que carimbasse `true`
+     sempre passaria;
+   - 🔴 **e então o teto MUDA:** `update vendas_politica set
+     desconto_teto_pct = 25`. As duas linhas já gravadas continuam
+     **idênticas** — `15`/`true` e `15`/`false`. **É a asserção inteira.** Se o
+     flag for derivado na leitura em vez de lido da coluna, o primeiro pedido
+     vira `false` aqui e o teste fica vermelho;
+   - **o espaço sem política:** aprovar com qualquer desconto →
+     `teto_pct_vigente` **nulo** e `acima_da_politica = false`. Nulo é "ninguém
+     configurou", e ninguém configurou não é violação (§4.2).
+
+9. 🔴 **As validações do cadastro definitivo**, que hoje só existem como
+   `check` e gatilho sem prova nenhuma:
+   - **UF:** `'SP'` passa; `'sp'` → **`23514`**; `'SPO'` → `23514`; nulo passa
+     (cadastro incompleto é legítimo, §4.9);
+   - **CEP:** `'01310100'` passa; `'01310-100'` → **`23514`** (é o caso que a
+     tela tem de normalizar antes, §9.4.1); `'0131010'` → `23514`;
+   - 🔴 **o dígito verificador:** um CPF com DV inválido → **`22023`** pelo
+     gatilho, e **um CPF válido passa** (âncora — sem ela, um gatilho que
+     recusasse tudo passaria verde). O mesmo par para CNPJ;
+   - 🔴 **a normalização acontece:** inserir `'123.456.789-09'` (com máscara,
+     DV válido) e ler de volta → **`'12345678909'`**, sem pontuação. O gatilho
+     normaliza `new.documento` **antes** de validar (§4.9); se alguém trocar a
+     ordem, o DV é calculado sobre a string com máscara e nada passa;
+   - **a duplicidade:** dois clientes com o mesmo documento no mesmo espaço →
+     **`23505`**; o **mesmo** documento em **outro** espaço → **passa** (âncora:
+     o unique é por espaço, não global — errar isso impediria a mesma pessoa de
+     ser cliente de duas empresas);
+   - 🔴 **e a marca:** depois do `insert`, `clientes.tem_documento` é `true`;
+     depois do `delete` da linha do documento, volta a `false`. **E o vendedor
+     que não enxerga o documento enxerga a marca** — é ela que sustenta a
+     distinção entre "sem acesso" e "sem cadastro" (§9.5), e sem esta asserção
+     a promessa da tela fica sem lastro.
+
+⚠️ **Os casos 2, 3, 4, 5, 6, 7, 8 e 9 DEVEM nascer vermelhos** — escrever a asserção
 antes da guarda existir. Regra 1 do `docs/HARNESS.md:144`: *"Teste escrito
 depois do conserto não prova nada sobre o conserto"*, e o vermelho pré-guarda
 vai **colado literalmente** no relatório da fase.
@@ -1810,7 +2201,7 @@ função) — mas se alguma passar a gerar, é `extensions.`, não `public.`.
 
 ## 13. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **120–132** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **120–135** (a última hoje é a
 119, `:2533`), em seção nova *"Da fase Vendas 2 — política, cadastro, comissão e
 handoff (04/09)"*.
 
@@ -1829,6 +2220,9 @@ handoff (04/09)"*.
 | 130 | 🔴 **Toda migration futura passa a PRECISAR declarar o grant de escrita.** O Bloco 0 (§4.0.1) tirou `insert/update/delete` do privilégio padrão; uma tabela nova destinada à escrita pelo cliente que esqueça `grant select, insert, update, delete ... to authenticated` falha **em tempo de execução** com `42501`, não na aplicação da migration. Vale para os seis setores restantes; a defesa é a asserção 8 do Bloco K virar molde |
 | 131 | ⚠️ **O `grant ... on all tables in schema public` continua sendo o martelo que reabre tudo.** O Bloco 0 rege só tabela **futura**; ele não protege `pedido_parcelas` nem `perfis` de um grant em massa. A única defesa continua sendo a proibição escrita no `CLAUDE.md` — nenhum código a impõe |
 | 132 | **As tabelas anteriores à `0016` não foram auditadas linha a linha.** A análise de 04/09 confirmou que `pedido_parcelas` é a **única** tabela pós-`0016` com o defeito, e que das 11 tabelas originais só `perfis` tem restrição fina. As outras 10 nunca pretenderam restrição — mas isso foi lido da intenção das migrations, não medido no catálogo de produção |
+| 133 | **`clientes.tem_documento` é uma coluna derivada mantida por gatilho** — o segundo dado do repo nessa categoria (o primeiro é `metas.status`, `0017`). Se a marca divergir da tabela, a tela mente. A defesa é o `revoke update (tem_documento)` e o caso 9; **não há reconciliação periódica**, e ela cai junto com qualquer `grant ... on all tables` |
+| 134 | ⚠️ **A política comercial e o percentual de comissão perdem o update otimista** (§9.5, porque `criarHooksCrud` exige PK `id` e estas tabelas não têm). Salvar mostra o valor só depois da volta do servidor. Aceito para tela de configuração; **se incomodar, o conserto é generalizar `criarHooksCrud` para chave composta**, não pôr `id` nas tabelas |
+| 135 | **A validação de documento existe em DOIS lugares** — `lib/documento.ts` no bundle (§9.4.1) e `cliente_documento_valido()` no banco (§4.9). É duplicação **deliberada** (uma é mensagem no campo, outra é a que vale), mas é duplicação: mudar a regra exige mexer nos dois |
 
 ---
 
