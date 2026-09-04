@@ -102,8 +102,12 @@ type AtualizarProjeto = Partial<
  * dos estágios, que é contrato de apresentação (`agruparPorEstagio`). O módulo
  * não importa nada, então não há ciclo.
  *
- * SEM `documento` e SEM `endereco`/`municipio` de propósito — ver o cabeçalho
- * da `0052`.
+ * `documento` e `endereco`/`municipio` chegaram na fase 2 de Vendas (0055,
+ * Bloco H, microprocesso `5.5`): sete colunas de endereço mais a marca
+ * `tem_documento` (mantida pelo gatilho `trg_cliente_documento_marca`, sem
+ * grant de escrita para `authenticated` — nunca sai daqui em `Insert`/
+ * `Update`). O documento em si mora em `cliente_documentos` (tabela irmã,
+ * RLS recortada), não em `clientes`.
  */
 type LinhaCliente = {
   id: UUID;
@@ -112,14 +116,43 @@ type LinhaCliente = {
   email: string | null;
   telefone: string | null;
   observacoes: string | null;
+  /** `numero` é TEXTO, não integer: "s/n" e "123-A" são endereços reais. */
+  logradouro: string | null;
+  numero: string | null;
+  complemento: string | null;
+  bairro: string | null;
+  municipio: string | null;
+  uf: string | null;
+  cep: string | null;
+  tem_documento: boolean;
   criado_em: DataHoraISO;
 };
 
-/** `id` e `criado_em` têm default no banco; `espaco_id` e `nome` são de quem escreve. */
-type NovoCliente = Pick<LinhaCliente, 'espaco_id' | 'nome'> & Partial<LinhaCliente>;
+/**
+ * `id` e `criado_em` têm default no banco; `espaco_id` e `nome` são de quem
+ * escreve. `tem_documento` fica de fora — `authenticated` não tem grant de
+ * escrita nessa coluna (0055).
+ */
+type NovoCliente = Pick<LinhaCliente, 'espaco_id' | 'nome'> &
+  Partial<Omit<LinhaCliente, 'espaco_id' | 'nome' | 'tem_documento'>>;
 
-/** Update parcial — campo omitido não mexe na coluna. */
-type AtualizarCliente = Partial<Pick<LinhaCliente, 'nome' | 'email' | 'telefone' | 'observacoes'>>;
+/** Update parcial — campo omitido não mexe na coluna. `tem_documento` não é escrivel pelo app. */
+type AtualizarCliente = Partial<
+  Pick<
+    LinhaCliente,
+    | 'nome'
+    | 'email'
+    | 'telefone'
+    | 'observacoes'
+    | 'logradouro'
+    | 'numero'
+    | 'complemento'
+    | 'bairro'
+    | 'municipio'
+    | 'uf'
+    | 'cep'
+  >
+>;
 
 type LinhaOportunidade = {
   id: UUID;

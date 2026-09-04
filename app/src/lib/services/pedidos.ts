@@ -77,6 +77,14 @@ export interface Pedido {
   cliente: { nome: string } | null;
   itens: ItemDePedido[];
   parcelas: ParcelaDePedido[];
+  /**
+   * Vinculo do handoff (`5.7`, `pedido_projetos`). A relacao e REVERSA a
+   * partir de chave composta -- o PostgREST serializa como LISTA, nunca como
+   * objeto: `[{ projeto: { id, nome } }]` ou `[]`. A cardinalidade real e 1:1
+   * (a PK garante), mas a FORMA DO JSON e lista, e e a forma que o codigo
+   * enxerga -- consumo sempre `pedido.projeto[0]?.projeto` (spec §9.5).
+   */
+  projeto: { projeto: { id: UUID; nome: string } }[];
 }
 
 /**
@@ -125,7 +133,7 @@ export interface EntradaDeItem {
 // contra), e so quebrou quando uma variavel local ganhou o tipo `Pedido[]`.
 // Molde de `services/oportunidades.ts:58-59` -- tambem literal unico.
 const COLUNAS =
-  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, cliente:clientes(nome), itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor))';
+  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, cliente:clientes(nome), itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor)), projeto:pedido_projetos(projeto:projetos(id, nome))';
 
 /** Mais recente primeiro. */
 export async function listarPedidos(espacoId: UUID): Promise<Pedido[]> {
@@ -308,6 +316,19 @@ export async function cancelarPedido(pedidoId: string): Promise<number> {
   const { data, error } = await supabase.rpc('cancelar_pedido', { p_pedido: pedidoId });
   if (error) throw error;
   return data ?? 0;
+}
+
+/**
+ * `supabase.rpc(...)` -- o handoff (`5.7`). NENHUMA checagem de permissao do
+ * lado do app: quem recusa e o banco (`abrir_projeto_do_pedido`, `security
+ * definer`, 0055 Bloco F -- duas pernas de alcada, dono ou `aprovar_desconto`,
+ * mais o alcance de setor). Devolve o id do projeto -- novo, ou o ja
+ * existente no clique duplo (noop deliberado).
+ */
+export async function abrirProjetoDoPedido(pedidoId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('abrir_projeto_do_pedido', { p_pedido: pedidoId });
+  if (error) throw error;
+  return data;
 }
 
 export { ehTabelaAusente } from '../tabelaAusente';

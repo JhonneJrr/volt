@@ -1,9 +1,12 @@
 import { supabase } from '../supabase';
+import { normalizarDocumento } from '../documento';
 import type { DataHoraISO, UUID } from '../../types';
 
 /**
  * Clientes -- a carteira da empresa (fase 1 de Comercial, 03/09/2026,
- * microprocesso `4.1`; migration 0052).
+ * microprocesso `4.1`; migration 0052) mais o cadastro definitivo (fase 2 de
+ * Vendas, microprocesso `5.5`, migration 0055: sete colunas de endereco e a
+ * marca `tem_documento`, mais a tabela irma `cliente_documentos`).
  *
  * ── Quem pode escrever ──────────────────────────────────────────────────────
  * Ler e de qualquer membro do espaco; criar, editar e apagar e SO do dono
@@ -20,6 +23,13 @@ import type { DataHoraISO, UUID } from '../../types';
  * ATENCAO: `apagarCliente` pode rejeitar com `23001` (restrict_violation) quando o
  * cliente ainda tem oportunidade viva. `mensagemDoBanco` traduz, guardada pelo
  * nome da constraint `fk_oportunidade_cliente`.
+ *
+ * ATENCAO: `tem_documento` e LIDA, nunca ESCRITA por este arquivo -- o banco
+ * ja fecha as duas portas (revoke de coluna, 0055). Quem grava o CPF/CNPJ e
+ * `salvarDocumento`, em `cliente_documentos`, NUNCA em `clientes`. Ler o
+ * documento de um cliente pode voltar vazio legitimamente (a RLS recortou
+ * porque quem le nao tem escopo `tudo`) -- isso NAO e erro, mesma familia do
+ * estado "fora do seu alcance" de `PedidosDoEspaco.tsx:505-523`.
  */
 
 export interface Cliente {
@@ -30,18 +40,36 @@ export interface Cliente {
   telefone: string | null;
   /** Diagnostico do cliente (`4.3`) em texto livre. */
   observacoes: string | null;
+  /** `numero` e TEXTO, nao integer: "s/n" e "123-A" sao enderecos reais (0055). */
+  logradouro: string | null;
+  numero: string | null;
+  complemento: string | null;
+  bairro: string | null;
+  municipio: string | null;
+  uf: string | null;
+  cep: string | null;
+  /** Marca mantida pelo gatilho `trg_cliente_documento_marca` -- lida, nunca escrita aqui. */
+  tem_documento: boolean;
   criado_em: DataHoraISO;
 }
 
 /**
  * O que o formulario envia na CRIACAO. Campo omitido deixa o default do banco
- * valer (`null` nos tres opcionais).
+ * valer (`null` nos opcionais). SEM `tem_documento`: ela e lida, nunca
+ * escrita pelo app (0055).
  */
 export interface EntradaDeCliente {
   nome: string;
   email?: string | null;
   telefone?: string | null;
   observacoes?: string | null;
+  logradouro?: string | null;
+  numero?: string | null;
+  complemento?: string | null;
+  bairro?: string | null;
+  municipio?: string | null;
+  uf?: string | null;
+  cep?: string | null;
 }
 
 /**
@@ -51,7 +79,10 @@ export interface EntradaDeCliente {
  */
 export type AlteracaoDeCliente = Partial<EntradaDeCliente>;
 
-const COLUNAS = 'id, espaco_id, nome, email, telefone, observacoes, criado_em';
+// UMA STRING LITERAL SO, sem concatenacao com `+` -- mesmo motivo de
+// `services/pedidos.ts:118-126`.
+const COLUNAS =
+  'id, espaco_id, nome, email, telefone, observacoes, logradouro, numero, complemento, bairro, municipio, uf, cep, tem_documento, criado_em';
 
 /** Mais recente primeiro. */
 export async function listarClientes(espacoId: UUID): Promise<Cliente[]> {
@@ -64,13 +95,24 @@ export async function listarClientes(espacoId: UUID): Promise<Cliente[]> {
   return data ?? [];
 }
 
-/** Spread condicional: campo omitido deixa o banco decidir, em vez de gravar `undefined`. */
+/**
+ * Spread condicional: campo omitido deixa o banco decidir, em vez de gravar
+ * `undefined` -- campo omitido NAO zera coluna (spec §9.5). `tem_documento`
+ * fica de fora de proposito: nunca vai neste payload.
+ */
 function payload(entrada: AlteracaoDeCliente) {
   return {
     ...(entrada.nome !== undefined ? { nome: entrada.nome.trim() } : {}),
     ...(entrada.email !== undefined ? { email: entrada.email } : {}),
     ...(entrada.telefone !== undefined ? { telefone: entrada.telefone } : {}),
     ...(entrada.observacoes !== undefined ? { observacoes: entrada.observacoes } : {}),
+    ...(entrada.logradouro !== undefined ? { logradouro: entrada.logradouro } : {}),
+    ...(entrada.numero !== undefined ? { numero: entrada.numero } : {}),
+    ...(entrada.complemento !== undefined ? { complemento: entrada.complemento } : {}),
+    ...(entrada.bairro !== undefined ? { bairro: entrada.bairro } : {}),
+    ...(entrada.municipio !== undefined ? { municipio: entrada.municipio } : {}),
+    ...(entrada.uf !== undefined ? { uf: entrada.uf } : {}),
+    ...(entrada.cep !== undefined ? { cep: entrada.cep } : {}),
   };
 }
 
@@ -102,5 +144,57 @@ export async function atualizarCliente(clienteId: UUID, alteracoes: AlteracaoDeC
 
 export async function apagarCliente(clienteId: UUID): Promise<void> {
   const { error } = await supabase.from('clientes').delete().eq('id', clienteId);
+  if (error) throw error;
+}
+
+/** O que `cliente_documentos` guarda -- CPF/CNPJ ja normalizado pelo gatilho do banco. */
+export interface DocumentoDeCliente {
+  documento: string;
+  tipo: 'cpf' | 'cnpj';
+}
+
+/**
+ * `null` significa "nao vi nada" -- e isso cobre DOIS casos que a tela
+ * distingue por `tem_documento` (`estadoDoDocumento`, `lib/vendas.ts`): o
+ * cliente genuinamente nao tem documento cadastrado, OU tem e a RLS recortou
+ * a leitura (so quem tem escopo `tudo` le `cliente_documentos`). Este arquivo
+ * NAO decide qual e qual -- so devolve o que voltou.
+ */
+export async function lerDocumento(clienteId: UUID): Promise<DocumentoDeCliente | null> {
+  const { data, error } = await supabase
+    .from('cliente_documentos')
+    .select('documento, tipo')
+    .eq('cliente_id', clienteId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Grava em `cliente_documentos`, NUNCA em `clientes` -- tabela separada, RLS
+ * recortada (§8.2). Normaliza com `normalizarDocumento` antes de enviar; o
+ * banco normaliza de novo no gatilho `cliente_documento_valido`, e e a dele
+ * que vale. `upsert` por `(espaco_id, cliente_id)` -- a PK composta da tabela.
+ */
+export async function salvarDocumento(
+  espacoId: UUID,
+  clienteId: UUID,
+  documento: string,
+  tipo: DocumentoDeCliente['tipo'],
+): Promise<DocumentoDeCliente> {
+  const { data, error } = await supabase
+    .from('cliente_documentos')
+    .upsert(
+      { espaco_id: espacoId, cliente_id: clienteId, documento: normalizarDocumento(documento), tipo },
+      { onConflict: 'espaco_id,cliente_id' },
+    )
+    .select('documento, tipo')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function apagarDocumento(clienteId: UUID): Promise<void> {
+  const { error } = await supabase.from('cliente_documentos').delete().eq('cliente_id', clienteId);
   if (error) throw error;
 }
