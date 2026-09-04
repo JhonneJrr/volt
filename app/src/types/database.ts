@@ -35,7 +35,10 @@ import type { EstagioOportunidade } from '../lib/comercial';
 // `StatusPedido` vem de `lib/vendas.ts` pelo mesmo motivo de `EstagioOportunidade`
 // — é lá que mora a ORDEM (contrato de apresentação com o enum do banco,
 // migration 0054). O módulo não importa nada, então não há ciclo.
-import type { StatusPedido } from '../lib/vendas';
+// `LinhaDeComissao` (fase Vendas 2, migration 0055) também vem de lá — é o
+// retorno tabular da RPC `comissoes_do_espaco`, e duas declarações do mesmo
+// retorno divergiriam na primeira coluna que mudasse.
+import type { LinhaDeComissao, StatusPedido } from '../lib/vendas';
 
 /**
  * `public.setores` (migration 0030) — a área da empresa, criada pelo admin
@@ -258,6 +261,106 @@ type NovoCargo = Pick<LinhaCargo, 'espaco_id' | 'nome'> & Partial<LinhaCargo>;
 
 /** O que o editor de cargo escreve. `espaco_id` fica de fora pelo mesmo motivo dos setores. */
 type AtualizarCargo = Partial<Pick<LinhaCargo, 'nome' | 'escopo' | 'permissoes' | 'nivel'>>;
+
+/**
+ * `public.vendas_politica` (migration 0055, fase Vendas 2, microprocesso
+ * `5.2`) — a política comercial do espaço. PK é `espaco_id`: UMA linha por
+ * espaço. `desconto_teto_pct`/`comissao_pct_padrao` são NULLABLE de propósito
+ * — nulo é "ninguém configurou", NÃO cai para zero ("nenhum desconto é
+ * permitido" é outra coisa). Ler é de qualquer membro; escrever é só do dono.
+ */
+type LinhaVendasPolitica = {
+  espaco_id: UUID;
+  desconto_teto_pct: number | null;
+  comissao_pct_padrao: number | null;
+  criado_em: DataHoraISO;
+};
+
+/** `espaco_id` é a PK — sempre presente. Os dois percentuais são opcionais/nulos (upsert). */
+type NovaVendasPolitica = Pick<LinhaVendasPolitica, 'espaco_id'> &
+  Partial<Pick<LinhaVendasPolitica, 'desconto_teto_pct' | 'comissao_pct_padrao'>>;
+
+/** Update parcial. `null` explícito limpa o campo — ver `percentualDoCampo` (`lib/vendas.ts`). */
+type AtualizarVendasPolitica = Partial<Pick<LinhaVendasPolitica, 'desconto_teto_pct' | 'comissao_pct_padrao'>>;
+
+/**
+ * `public.vendas_comissionados` (migration 0055, D4) — o percentual de
+ * comissão por pessoa, por espaço. PK composta `(espaco_id, usuario_id)`.
+ * `percentual` é `not null` — limpar o percentual de alguém é APAGAR a linha
+ * (`apagarComissionado`), nunca gravar `null`/`0` aqui.
+ */
+type LinhaVendasComissionado = {
+  espaco_id: UUID;
+  usuario_id: UUID;
+  percentual: number;
+  criado_em: DataHoraISO;
+};
+
+type NovoVendasComissionado = Pick<LinhaVendasComissionado, 'espaco_id' | 'usuario_id' | 'percentual'>;
+
+/** `espaco_id`/`usuario_id` não mudam (são a PK) — só o percentual se atualiza. */
+type AtualizarVendasComissionado = Pick<LinhaVendasComissionado, 'percentual'>;
+
+/**
+ * `public.pedido_comissoes` (migration 0055, microprocesso `5.6`) — a
+ * apuração, UMA linha por pedido aprovado. SEM POLICY DE ESCRITA nenhuma: só
+ * o gatilho `apurar_pedido_aprovado()` grava aqui. `Insert`/`Update: never` —
+ * o cliente nunca escreve nesta tabela pela porta normal, mesma forma de
+ * `pedido_parcelas`. `liberado` NÃO mora aqui — é derivado na leitura pela RPC
+ * `comissoes_do_espaco` (D3), nunca gravado.
+ */
+type LinhaPedidoComissao = {
+  id: UUID;
+  espaco_id: UUID;
+  pedido_id: UUID;
+  /** `null` quando a conta do beneficiário foi apagada (`on delete set null`). */
+  beneficiario_id: UUID | null;
+  base: number;
+  percentual: number;
+  valor: number;
+  desconto_pct: number;
+  /** Snapshot do teto no instante da aprovação. `null` = não havia política. */
+  teto_pct_vigente: number | null;
+  acima_da_politica: boolean;
+  /** `null` enquanto o pedido não foi cancelado — cancelamento carimba, nunca apaga a linha. */
+  cancelada_em: DataHoraISO | null;
+  criado_em: DataHoraISO;
+};
+
+/**
+ * `public.pedido_projetos` (migration 0055, microprocesso `5.7`) — o vínculo
+ * do handoff. `Insert`/`Update: never`: escrita SÓ pela RPC
+ * `abrir_projeto_do_pedido` (`security definer`). Ler é de qualquer membro do
+ * espaço (o vínculo em si não é sensível).
+ */
+type LinhaPedidoProjeto = {
+  espaco_id: UUID;
+  pedido_id: UUID;
+  projeto_id: UUID;
+  criado_por: UUID | null;
+  criado_em: DataHoraISO;
+};
+
+/**
+ * `public.cliente_documentos` (migration 0055, microprocesso `5.5`) — CPF/CNPJ
+ * do cliente, em tabela IRMÃ de `clientes` porque RLS é por LINHA, não por
+ * coluna (`CLAUDE.md`): só quem tem escopo `tudo` lê. PK composta
+ * `(espaco_id, cliente_id)`. `documento` chega normalizado pelo gatilho
+ * `cliente_documento_valido()` (só alfanumérico, maiúsculo) — o app normaliza
+ * de novo antes de enviar (`normalizarDocumento`), mas quem vale é o banco.
+ */
+type LinhaClienteDocumento = {
+  espaco_id: UUID;
+  cliente_id: UUID;
+  documento: string;
+  tipo: 'cpf' | 'cnpj';
+  criado_em: DataHoraISO;
+};
+
+type NovoClienteDocumento = Pick<LinhaClienteDocumento, 'espaco_id' | 'cliente_id' | 'documento' | 'tipo'>;
+
+/** Update parcial — na prática o app apaga e recria, mas o tipo permite corrigir sem apagar. */
+type AtualizarClienteDocumento = Partial<Pick<LinhaClienteDocumento, 'documento' | 'tipo'>>;
 
 /**
  * Descrição do schema `public` do Supabase, escrita à mão como fundação para
@@ -495,6 +598,89 @@ export interface Database {
         Update: AtualizarAtivo;
         Relationships: [];
       };
+      // ── Vendas fase 2 (0055) ────────────────────────────────────────────────
+      // LER é de qualquer membro (o teto precisa ser legível por quem cria
+      // pedido); ESCREVER é só do dono. PK é `espaco_id` — não `id`, então
+      // `criarHooksCrud` não serve aqui (`hooks/useComissoes.ts`, T6).
+      vendas_politica: {
+        Row: LinhaVendasPolitica;
+        Insert: NovaVendasPolitica;
+        Update: AtualizarVendasPolitica;
+        Relationships: [];
+      };
+      // PK composta `(espaco_id, usuario_id)`. LER a própria linha sempre, a
+      // dos outros só com escopo `tudo`; ESCREVER é só do dono.
+      vendas_comissionados: {
+        Row: LinhaVendasComissionado;
+        Insert: NovoVendasComissionado;
+        Update: AtualizarVendasComissionado;
+        Relationships: [];
+      };
+      // SEM policy de escrita nenhuma (Bloco I da 0055) — só o gatilho
+      // `apurar_pedido_aprovado()` toca esta tabela. `Insert`/`Update: never`:
+      // o cliente nunca grava aqui pela porta normal, mesma forma de
+      // `pedido_parcelas`.
+      pedido_comissoes: {
+        Row: LinhaPedidoComissao;
+        Insert: never;
+        Update: never;
+        // `fk_comissao_pedido` é o que permitiria um select REVERSO a partir
+        // de `pedidos`, se algum dia precisar (hoje a leitura é pela RPC
+        // `comissoes_do_espaco`, não por select aninhado).
+        Relationships: [
+          {
+            foreignKeyName: 'fk_comissao_pedido';
+            columns: ['espaco_id', 'pedido_id'];
+            isOneToOne: false;
+            referencedRelation: 'pedidos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      // SEM policy de escrita nenhuma — só a RPC `abrir_projeto_do_pedido`
+      // (`security definer`) toca esta tabela. `Insert`/`Update: never`.
+      // As DUAS relações que `projeto:pedido_projetos(projeto:projetos(id, nome))`
+      // precisa (T5): `fk_pedido_projeto_pedido` para o select REVERSO a
+      // partir de `pedidos`, e `fk_pedido_projeto_projeto` para o segundo
+      // nível aninhado (`projeto:projetos(...)`).
+      pedido_projetos: {
+        Row: LinhaPedidoProjeto;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_pedido_projeto_pedido';
+            columns: ['espaco_id', 'pedido_id'];
+            isOneToOne: false;
+            referencedRelation: 'pedidos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_pedido_projeto_projeto';
+            columns: ['espaco_id', 'projeto_id'];
+            isOneToOne: false;
+            referencedRelation: 'projetos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      // A ÚNICA com leitura recortada (só escopo `tudo`); escrever é só do
+      // dono. `fk_cliente_documento_cliente` é o que permitiria o select
+      // aninhado a partir de `clientes`, se precisar.
+      cliente_documentos: {
+        Row: LinhaClienteDocumento;
+        Insert: NovoClienteDocumento;
+        Update: AtualizarClienteDocumento;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_cliente_documento_cliente';
+            columns: ['espaco_id', 'cliente_id'];
+            isOneToOne: true;
+            referencedRelation: 'clientes';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
     };
     Views: Record<string, never>;
     // As RPCs `security definer` que a UI chama. Só entram aqui as que o
@@ -594,6 +780,30 @@ export interface Database {
       cancelar_pedido: {
         Args: { p_pedido: string };
         Returns: number;
+      };
+      /**
+       * 0055 (fase Vendas 2, Bloco F, microprocesso `5.7`) — cria UM projeto a
+       * partir de um pedido APROVADO e grava o vínculo em `pedido_projetos`.
+       * `security definer`, duas pernas de alçada (dono OU `aprovar_desconto`)
+       * mais o alcance de setor. Devolve o id do projeto — novo, ou o já
+       * existente no clique duplo (noop deliberado, não silencioso).
+       */
+      abrir_projeto_do_pedido: {
+        Args: { p_pedido: string };
+        Returns: string;
+      };
+      /**
+       * 0055 (fase Vendas 2, Bloco G, microprocesso `5.6`) — as apurações de
+       * comissão do espaço, com `liberado` DERIVADO das parcelas já recebidas
+       * (D3) — nunca gravado, calculado uma única vez dentro desta função.
+       * `security definer`: um vendedor de escopo `proprios` não vê as
+       * transações do próprio pedido, então o `liberado` calculado no cliente
+       * seria sempre zero para exatamente a pessoa cujo dinheiro está em
+       * jogo. `liberado` NUNCA é nulo (`coalesce` no banco).
+       */
+      comissoes_do_espaco: {
+        Args: { p_espaco: string };
+        Returns: LinhaDeComissao[];
       };
     };
     Enums: {
