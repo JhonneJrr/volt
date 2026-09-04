@@ -201,7 +201,18 @@ create table if not exists public.pedidos (
                     check (desconto_pct >= 0 and desconto_pct <= 100)
                     check (desconto_pct <> 'NaN'::numeric),
   observacoes     text,
-  criado_por      uuid        not null default auth.uid(),
+  -- CONDICAO COMERCIAL (5.4). Mora AQUI, no rascunho, porque `pedido_parcelas`
+  -- so nasce na aprovacao (§4.6: a tabela nao tem policy de escrita). Sem esta
+  -- coluna o rascunho nao tem onde guardar o "30/60", a tela nao tem de onde
+  -- derivar a coluna Condicao, e `aprovar_pedido(p_pedido)` -- que recebe um
+  -- unico argumento de proposito (§4.5, guarda 2) -- nao tem de onde ler os
+  -- prazos. Ver a nota "A origem da condicao comercial", abaixo.
+  condicao_dias   integer[]   not null default array[0]
+                    check (cardinality(condicao_dias) between 1 and 12)
+                    check (0 <= all (condicao_dias))
+                    check (3650 >= all (condicao_dias))
+                    check (array_position(condicao_dias, null) is null),
+  criado_por      uuid                 default auth.uid(),   -- NULLABLE: ver a nota abaixo
   aprovado_por    uuid,
   aprovado_em     timestamptz,
   cancelado_em    timestamptz,
@@ -219,14 +230,52 @@ molde `0031:97-103`, com o porquê da forma em `0031:67-72`:**
 | `fk_pedido_conta` | `contas (espaco_id, id)` | `restrict` | ⚠️ **`restrict`, e não o `cascade` que `transacoes_conta_fkey` usa** (`schema.sql:231-232`). Apagar uma conta que tem pedido não pode sumir com o pedido |
 | `fk_pedido_criado_por` / `_aprovado_por` | `auth.users (id)` | `set null` no `aprovado_por`, e ver a nota abaixo no `criado_por` | Sem FK composta: `auth.users` não tem `espaco_id` para casar — mesmo padrão de `transacoes.criado_por` (`0023`) e `oportunidades.responsavel_id` (`0052:170-175`) |
 
-⚠️ **`criado_por` é `NOT NULL` aqui, ao contrário de `transacoes.criado_por`.**
-Isso obriga `on delete restrict` na FK para `auth.users` — e isso **quebraria o
-`auth.admin.deleteUser`**, que é a armadilha inteira do Bloco B2 da `0032`
-(`0032:451-463`: apagar um usuário passou a estourar `42501` para toda pessoa que
-já tinha lançado). **Decisão: `criado_por` é NULLABLE, com `on delete set null`**,
-igual a `transacoes.criado_por` (`schema.sql:230`). O `default auth.uid()` fica; o
-`not null` sai. Escrever isso no cabeçalho da migration, porque a tentação de pôr
-`not null` num campo de autoria é grande e o custo só aparece meses depois.
+⚠️ **`criado_por` é NULLABLE, com `on delete set null`** — igual a
+`transacoes.criado_por` (`schema.sql:230`), e é por isso que o DDL acima **não**
+traz `not null` na coluna. `not null` obrigaria `on delete restrict` na FK para
+`auth.users`, e isso **quebraria o `auth.admin.deleteUser`**, que é a armadilha
+inteira do Bloco B2 da `0032` (`0032:451-463`: apagar um usuário passou a estourar
+`42501` para toda pessoa que já tinha lançado). O `default auth.uid()` fica; o
+`not null` nunca entra. Escrever isso no cabeçalho da migration, porque a tentação
+de pôr `not null` num campo de autoria é grande e o custo só aparece meses depois.
+
+#### A origem da condição comercial — `pedidos.condicao_dias`
+
+O usuário digita **"30/60"** no diálogo; `interpretarCondicao` (§6) transforma
+isso em `[30, 60]` **antes** de qualquer coisa sair da tela, e é esse array que
+vai para `pedidos.condicao_dias`. Um só lugar guarda a condição, e os três
+consumidores leem dele:
+
+| Quem | Lê de onde |
+|---|---|
+| A **prévia ao vivo** no diálogo (§7.4) | do que está no formulário, via `ratearParcelas` |
+| A **coluna "Condição"** da lista (§7.3) | `condicao_dias` do próprio pedido — **inclusive no rascunho**, que não tem parcela nenhuma |
+| `aprovar_pedido()` (§4.5, guarda 8) | `condicao_dias` da linha lida na guarda 2 |
+
+**Por que array de dias, e não texto "30/60".** Texto obrigaria o plpgsql a
+*parsear* string — uma terceira implementação da mesma regra, depois das duas que
+a §8.4 já tem de prender por teste. O array é o dado já estruturado: o banco só
+itera.
+
+**O que valida o formato, em três camadas, e o que cada uma faz com o inválido:**
+
+1. **`interpretarCondicao` na tela** — devolve `null` para negativo, texto,
+   repetido ou vazio-com-lixo; a tela mostra erro inline e **nada é enviado**. É a
+   única camada que o usuário vê.
+2. **Os `check` da coluna** — 1 a 12 parcelas, cada dia entre 0 e 3650, sem
+   `null` no array. Quem contorna a tela e escreve direto pelo PostgREST leva
+   **`23514`** (`check_violation`), não uma linha aceita. Note o que os `check`
+   **não** cobrem: repetição e ordem, que exigiriam subconsulta (proibida em
+   `check`).
+3. **`aprovar_pedido()`, guarda 8a** — antes de materializar, recusa
+   `condicao_dias` com **dia repetido** e ordena o array ascendente para numerar
+   as parcelas (`22023`, `invalid_parameter_value`, com frase própria). É a camada
+   que fecha o que o `check` não alcança, e ela roda **onde o dinheiro nasce**.
+
+⚠️ **`array_position(x, null) is null` é a forma de dizer "sem nulo dentro do
+array" em `check`** — `0 <= all (array[null])` devolve `null`, e `check` com
+resultado `null` **passa**. Mesmo gênero de armadilha do `NaN >= 0` da §4.1: o
+predicado óbvio não barra o valor esquisito.
 
 **Índices:**
 
@@ -248,7 +297,21 @@ create index if not exists idx_pedidos_oportunidade  on public.pedidos (espaco_i
 create index if not exists idx_pedidos_conta         on public.pedidos (espaco_id, conta_id);
 -- A lista agrupa/filtra por status.
 create index if not exists idx_pedidos_status        on public.pedidos (espaco_id, status);
+
+-- UM pedido VIVO por oportunidade. Parcial em `status <> cancelado` de proposito:
+-- cancelar libera a oportunidade para um pedido novo (§5.5), e o historico do
+-- cancelado nao atrapalha. Colisao devolve 23505.
+create unique index if not exists uq_pedidos_oportunidade_viva
+  on public.pedidos (espaco_id, oportunidade_id)
+  where status <> 'cancelado'::public.status_pedido;
 ```
+
+**Quantos pedidos uma oportunidade ganha gera? Um vivo por vez.** O índice
+parcial acima é a regra, e ela está no banco, não na tela: dois cliques
+simultâneos em "Gerar pedido" (§7.2) devolvem `23505` para o segundo. A tela
+esconde a ação quando já existe pedido não-cancelado da oportunidade — conveniência,
+não segurança. Cancelar o pedido #7 libera a oportunidade para o pedido #8, que é
+exatamente o caminho que a §5.5 manda usar no lugar de editar um aprovado.
 
 **Três escolhas que precisam do porquê escrito:**
 
@@ -413,11 +476,33 @@ Molde literal de `pode_outorgar_cargo` (`0039`) e das guardas da `0041`:
    aqui geraria parcelas duplicadas na segunda chamada.
 5. **Há pelo menos um item.** Pedido sem item aprovaria um total zero.
 6. **A ALÇADA (§5.2)** — a guarda que a D3 existe para criar.
+6a. **A oportunidade está `ganho` E é do mesmo cliente do pedido.** Uma leitura
+   só, em `oportunidades` pela FK composta `(espaco_id, oportunidade_id)`:
+   `estagio = 'ganho'::public.estagio_oportunidade` e
+   `o.cliente_id = v_pedido.cliente_id`. Falhou → `42501`, com a frase dizendo
+   qual das duas. **Por que no banco e não só na tela:** a D2 é a costura entre
+   os dois setores, e uma premissa que só a UI impõe é uma premissa que o
+   PostgREST não tem — foi assim que a brecha 1 da §5.4 aconteceu (a RPC chamada
+   direto, independente do que a UI filtra). Aqui o custo de fechar é **um
+   `select`** na função que já está aberta; deixar aberto seria criar recebível
+   de negócio não ganho, ou de um cliente que não é o do negócio.
 7. **Recalcular o total DO LADO DO SERVIDOR**, a partir de `pedido_itens`, e
    ignorar qualquer número vindo do cliente. O cliente manda só o id do pedido;
    nada mais atravessa a fronteira.
 8. **Materializar as parcelas** (rateio de centavos, §6 — a mesma regra, escrita
-   duas vezes, é a §8.4).
+   duas vezes, é a §8.4), lendo `condicao_dias` **da linha do pedido** (§4.3).
+   **8a**, antes do rateio: recusar dia repetido (`22023`) e ordenar o array
+   ascendente — é a camada 3 da validação de formato (§4.3).
+   ⚠️ **A data-base do vencimento é `current_date` NO INSTANTE DA APROVAÇÃO**, e
+   **não** `pedidos.criado_em::date`. Duas razões, e a segunda é a que decide:
+   (a) a parcela é uma **previsão de caixa**, e "30 dias" que um cliente entende
+   conta do aceite, não do dia em que alguém começou a digitar um rascunho;
+   (b) `criado_em` faria um rascunho de duas semanas nascer aprovado com a
+   primeira parcela **vencida no passado** — dado errado em produção, no
+   primeiro dia. O custo aceito: a prévia do diálogo (§7.4) é calculada com o
+   **hoje do navegador**, então ela só bate com o banco se a aprovação for hoje.
+   Por isso a prévia é rotulada **"se aprovar hoje"** (§7.4), e o teste da §8.4
+   compara TS × plpgsql passando **a mesma `dataBase` explícita** aos dois.
 9. **Inserir as transações** (`tipo = 'entrada'`, `efetivada = false`,
    `data = vencimento`, `conta_id` do pedido, `setor_id` explícito,
    `descricao` = `'Pedido #N - parcela i/n'` com o nome do cliente,
@@ -504,14 +589,28 @@ create policy pedidos_delete on public.pedidos
 Quem muda status é `aprovar_pedido()`/`cancelar_pedido()`, e só. Isso é
 deliberado e é a peça que fecha a §5.5.
 
-`pedido_itens` e `pedido_parcelas` seguem o mesmo molde, com o predicado
-delegado ao pedido-pai via `exists` — a forma que a `0040` já usa para `aportes`
-herdarem visibilidade de `metas` (`docs/ROADMAP-EMPRESA.md:961`):
+**As duas filhas NÃO seguem o mesmo molde uma da outra, e a diferença é
+deliberada:**
+
+| Tabela | `select` | `insert` / `update` / `delete` |
+|---|---|---|
+| `pedido_itens` | delegado ao pai via `exists` | **as três existem**, delegadas ao pai, exigindo `status = 'rascunho'` |
+| `pedido_parcelas` | delegado ao pai via `exists` | **nenhuma** — só as funções `security definer` escrevem |
+
+A delegação ao pai via `exists` é a forma que a `0040` já usa para `aportes`
+herdarem visibilidade de `metas` (`docs/ROADMAP-EMPRESA.md:961`). Para
+`pedido_parcelas` ela vale **só para o `select`**.
+
+**`pedido_itens` — as três de escrita, escritas por extenso.** O predicado é o
+mesmo nas três (é a autorização do pedido-pai, e uma cópia por policy é como se
+descobre, meses depois, que uma delas esqueceu um eixo — §5.4):
 
 ```sql
-create policy pedido_itens_update on public.pedido_itens
-  for update to authenticated
-  using (
+-- O MESMO predicado nas tres. Le-se: o item pertence a um pedido que EU poderia
+-- editar agora -- meu espaco, ainda rascunho, e meu ou eu sou dono do espaco.
+create policy pedido_itens_insert on public.pedido_itens
+  for insert to authenticated
+  with check (
     espaco_id in (select public.espacos_meus())
     and exists (
       select 1 from public.pedidos p
@@ -521,16 +620,33 @@ create policy pedido_itens_update on public.pedido_itens
          and ( p.criado_por = (select auth.uid())
                or p.espaco_id in (select public.espacos_meus_como_dono()) )
     )
-  )
-  with check ( ... o mesmo ... );
+  );
+
+create policy pedido_itens_update on public.pedido_itens
+  for update to authenticated
+  using        ( ... o mesmo predicado ... )
+  with check   ( ... o mesmo predicado ... );
+
+create policy pedido_itens_delete on public.pedido_itens
+  for delete to authenticated
+  using        ( ... o mesmo predicado ... );
 ```
+
+⚠️ **Sem a perna `p.status = 'rascunho'` no `insert` e no `delete`, o pedido
+aprovado deixa de ser imutável pela porta da filha:** acrescentar um item de
+R$ 50.000 a um pedido já aprovado não muda as transações já geradas, mas faz a
+tela mostrar um total que não corresponde ao dinheiro lançado — e a coluna
+"quem aprovou" passa a mentir sobre o que foi aprovado. É a mesma família de
+fabricação de precondição da §4.7, um nível abaixo.
 
 ⚠️ **`pedido_parcelas` NÃO tem policy de escrita para `authenticated` — nem
 insert, nem update, nem delete.** Ela é escrita **só** pelas funções
 `security definer`. Motivo: uma parcela editável à mão é a porta lateral para
 mudar o valor de um recebível sem passar por alçada nenhuma. O `grant` da
 tabela reflete isso: `grant select on public.pedido_parcelas to authenticated`
-e nada mais.
+e nada mais. **Esta é a leitura que vale** — onde qualquer outro trecho sugerir
+que a tabela tem policy de escrita "no mesmo molde", é este parágrafo que
+governa, e é o caso 5 da §8.2 que prova.
 
 **Bloco de grants, sempre DEPOIS de qualquer martelo** — regra do `CLAUDE.md`
 (*"`revoke update on table` é desfeito pelo grant em massa da 0016"*), e o
@@ -563,11 +679,54 @@ Dois, e cada um fecha uma fabricação de precondição. A lição está escrita
    `errcode = '42501'`. As policies já barram isso; o gatilho é a segunda
    camada, porque `aprovar_pedido()` roda como `definer` e **não** passa por
    policy — sem o gatilho, um bug futuro dentro de uma função `definer` mexeria
-   num pedido aprovado sem nada reclamar. O discriminador para deixar as funções
-   legítimas passarem é `pg_trigger_depth()`, exatamente como
-   `autoria_e_imutavel()` (`0032:484-497`) — **e não `current_user`, que é
-   `postgres` nos dois casos porque a função é `security definer`**
-   (`0032:468-469`).
+   num pedido aprovado sem nada reclamar.
+
+   🔴 **O discriminador NÃO pode ser `pg_trigger_depth()`, e isto foi medido.**
+   `0032:465-467` diz o que a função dele mede: *"1 no UPDATE que veio do
+   usuario, 2 no que veio da integridade referencial"*. Lá o caminho legítimo é
+   uma **ação referencial** — sempre aninhada, sempre profundidade 2. Aqui o
+   caminho legítimo é `cancelar_pedido()`, uma **RPC chamada direto pelo
+   PostgREST**: o `update pedidos set status = 'cancelado'` dela roda em
+   profundidade **1**, sobre uma linha cujo `old.status` é `'aprovado'` — ou
+   seja, **exatamente indistinguível** do usuário que o gatilho existe para
+   barrar. Copiar o discriminador da `0032` aqui faria o gatilho abortar a
+   própria função de cancelamento com `42501`, e o defeito só apareceria no
+   passo 5 do roteiro manual (§14).
+
+   **O discriminador é um sinalizador de transação, conjugado com a forma da
+   transição** — as duas condições, pela mesma doutrina de `0032:471-483`
+   (*"por que as DUAS condicoes, e nao so uma"*):
+
+   ```sql
+   -- Dentro de aprovar_pedido() e de cancelar_pedido(), imediatamente antes do
+   -- update em `pedidos` e DEPOIS de todas as guardas:
+   perform set_config('vendas.motor', 'on', true);   -- true = LOCAL a transacao
+
+   -- E no gatilho:
+   if old.status <> 'rascunho'::public.status_pedido
+      and not (
+            coalesce(current_setting('vendas.motor', true), '') = 'on'
+        and old.status = 'aprovado'::public.status_pedido
+        and new.status = 'cancelado'::public.status_pedido
+      ) then
+     raise exception U&'um pedido aprovado n\00E3o pode ser alterado'
+       using errcode = '42501';
+   end if;
+   ```
+
+   **Por que funciona, e por que as duas pernas.** (a) `set_config(..., true)`
+   é **local à transação** e só existe dentro das duas funções desta fase; o
+   PostgREST não dá ao cliente nenhum caminho para definir GUC arbitrária — ele
+   expõe `select`/`insert`/`update`/`delete` e `rpc`, nunca SQL livre, e as
+   GUCs que ele mesmo injeta vivem sob o prefixo `request.`. (b) Sozinha, a
+   perna do sinalizador reabriria a classe inteira **para dentro** das próprias
+   funções — um bug futuro em `aprovar_pedido()` que mexesse noutro pedido
+   aprovado passaria batido. Por isso a segunda perna prende a **forma exata**
+   da única transição legítima sobre linha não-rascunho:
+   `aprovado → cancelado`, e nenhuma outra. `rascunho → aprovado` nem chega ao
+   `if`, porque `old.status` é `'rascunho'`.
+   **E não `current_user`, que é `postgres` nos dois casos porque a função é
+   `security definer`** (`0032:468-469`).
 2. **`trg_autoria_do_pedido_e_imutavel`** (`before update on pedidos`):
    `criado_por` não muda. Sem ele, quem consegue editar rascunho alheio (o dono)
    poderia reescrever a autoria — e `pedidos_update` confere alçada olhando
@@ -734,7 +893,53 @@ fecha, e o usuário redigita os itens.
 > exatamente qual parcela está no caminho.**
 
 `cancelar_pedido(p_pedido uuid)`, `security definer`, mesmas guardas 1–3 de
-§4.5, e depois:
+§4.5, **mais a guarda de alçada abaixo**, e depois:
+
+#### Quem pode cancelar — a guarda que faltava
+
+🔴 **Sem esta guarda, `cancelar_pedido` é escalada de privilégio pela porta dos
+fundos:** ela é `security definer`, ignora RLS, e as guardas 1–3 só checam
+sessão, existência e vínculo ativo. Qualquer membro comum chamaria a RPC direto
+pelo PostgREST e cancelaria um pedido aprovado pela gerência, **apagando as
+transações geradas** — a mesma forma das duas brechas da §5.4 (*"a autorização
+olhou o objeto que estava sendo escrito e não olhou o objeto de onde a autoridade
+vinha"*).
+
+> **A regra: cancelar exige a mesma alçada que aprovar aquele pedido exigiu.**
+> Cancelamento é o inverso da aprovação, e uma inversa mais barata que a direta é
+> um caminho para desfazer o que não se poderia ter feito.
+
+Em plpgsql, guarda **3a**, depois do vínculo ativo e antes de qualquer leitura de
+transação:
+
+```sql
+if not (
+     v_espaco in (select public.espacos_meus_como_dono())
+  or v_espaco in (select public.espacos_onde_posso('aprovar_desconto'::public.permissao_cargo))
+  or ( v_pedido.desconto_pct = 0 and v_pedido.criado_por = (select auth.uid()) )
+) then
+  raise exception U&'voc\00EA n\00E3o tem al\00E7ada para cancelar este pedido'
+    using errcode = '42501';
+end if;
+```
+
+As três pernas, e por que cada uma:
+
+- **dono** — perna redundante de propósito, blindagem, exatamente como em §5.2.
+- **`aprovar_desconto`** — quem tem a alçada de aprovar desconto tem a de
+  desfazer qualquer pedido, com ou sem desconto. É o cargo que a D3 cria.
+- **`desconto_pct = 0` e autor** — a simetria completa: um pedido sem desconto
+  **pôde** ser aprovado pelo próprio autor sem verbo nenhum (§5.2), então ele
+  pode desfazer o próprio. O que ele **não** pode é tocar em pedido de terceiro,
+  nem em pedido com desconto — inclusive um que ele mesmo criou e a gerência
+  aprovou, porque aí a decisão que se está desfazendo é da gerência.
+
+⚠️ **Isto NÃO é um verbo novo.** Um `cancelar_pedido` no enum seria o quarto
+risco de primeira vez da fase (§5.3); a alçada de cancelar é **derivada** da de
+aprovar, e essa derivação está escrita aqui e provada nos dois sentidos pelo caso
+6 da §8.2.
+
+Depois da guarda:
 
 1. Para cada parcela com `transacao_id` não nulo, ler a transação.
 2. Se **alguma** estiver `efetivada = true` → **exceção**, nomeando a parcela
@@ -798,7 +1003,10 @@ export function totalCent(subtotalCent: number, descontoPct: number): number;
 export function ratearParcelas(
   totalCent: number,
   dias: readonly number[],
-  dataBase: string,          // 'AAAA-MM-DD'
+  dataBase: string,          // 'AAAA-MM-DD' -- SEMPRE explicita, nunca `new Date()`
+                             // por dentro: no banco e o `current_date` DA
+                             // APROVACAO (§4.5, guarda 8); na previa da tela e o
+                             // hoje do navegador, rotulado "se aprovar hoje"
 ): { numero: number; dias: number; vencimento: string; valorCent: number }[];
 
 /** '30/60' → [30, 60]. '' → [0]. Recusa negativo, texto e repetido. */
@@ -888,17 +1096,44 @@ hairline.
 | Cliente | `nome` do cliente (join do PostgREST, molde de `oportunidades.ts:59`) |
 | Itens | quantidade de itens |
 | Total | `formatBRL(total)`, `font-dado`/`num`, à direita |
-| Desconto | `desconto_pct`, e **quem aprovou** — a coluna que faz o controle detectivo de §5.3 existir |
-| Condição | "30/60", derivado das parcelas |
+| Desconto | `desconto_pct`, e **quem aprovou** — a coluna que faz o controle detectivo de §5.3 existir. **O nome vem de `useMembros`**, ver abaixo |
+| Condição | `condicao_dias.join('/')` → "30/60" — **do próprio pedido** (§4.3), e não das parcelas: rascunho não tem parcela, e a coluna precisa dizer alguma coisa antes da aprovação |
 | Status | `rotuloDoStatus`, com **peso tipográfico e ordem, não cor** — dívida 53 (`docs/ROADMAP-EMPRESA.md:2306`) segue aberta: a paleta categórica de setor já colide com a semântica de dinheiro |
 
 **Rodapé (`<tfoot>`):** *"N pedidos aprovados, R$ X"* — só os aprovados, porque
 rascunho não é venda.
 
+**De onde sai o nome de quem aprovou.** `aprovado_por` é um UUID, e **não há join
+que o resolva**: a RLS de `perfis` é por linha e não deixa ler a linha do colega
+(`CLAUDE.md`; `OportunidadesDoEspaco.tsx:47-48` registra o mesmo achado para o
+responsável da oportunidade). O nome vem do **mesmo caminho que o Comercial já
+usa**: a RPC `security definer` `membros_do_espaco`, pelo hook `useMembros`, e a
+tela casa `aprovado_por` com o id do membro em memória. Sem cair para o UUID cru
+quando o membro não está na lista (alguém que saiu da empresa): o rótulo vira
+**"membro removido"**. Um hash em tela é pior que uma frase honesta.
+
 **Na ficha do pedido, uma linha por parcela**, com o vencimento, o valor e o
-estado do recebível: **"pendente"**, **"recebido"**, ou **"recebível removido"**
-quando `transacao_id is null` num pedido aprovado (a borda de §5.6). Este último
-é o estado que a tela existe para não esconder.
+estado do recebível — **quatro** estados, e cada um tem origem de dado escrita:
+
+| Estado | Como a tela sabe |
+|---|---|
+| **pendente** | `transacao.efetivada === false` |
+| **recebido** | `transacao.efetivada === true` |
+| **recebível removido** | `transacao_id is null` num pedido aprovado (a borda de §5.6) |
+| **lançamento fora do seu alcance** | `transacao_id` não é nulo **e** o objeto aninhado veio `null` |
+
+⚠️ **`efetivada` mora em `transacoes`, não em `pedido_parcelas`** — sem o embed,
+a ficha não consegue distinguir "pendente" de "recebido", e a promessa acima é
+vazia. `listarPedidos` (§7.4) traz o aninhado de terceiro nível
+`parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor))`.
+
+⚠️ **E o quarto estado existe porque o embed pode voltar `null` legitimamente:**
+`transacoes_select` (`0032:271-417`) recorta por escopo, então um funcionário de
+escopo `proprios` **vê o pedido e não vê o lançamento dele**. Colapsar esse caso
+em "recebível removido" seria a tela **inventando um incidente** para uma pessoa
+que só não tem alcance. Os dois se distinguem por `transacao_id`, que a parcela
+sempre entrega. Este e o "recebível removido" são os estados que a tela existe
+para não esconder.
 
 **Estados**, na disciplina de `ProjetosDoEspaco.tsx:122-145`: `isPending` →
 skeleton `role="status" aria-live="polite"`; `isError` **com lista vazia** →
@@ -919,19 +1154,44 @@ lugar que o atacante controla"*). A prova disso é o teste de §8.2, não a tela
   `Input` + `InputMoeda` + `useId` no form + o `useEffect` que sincroniza ao abrir
   + objeto `Erros` inline. Campos: Cliente (travado quando vem da oportunidade),
   Conta de recebimento (`<select>`), Condição ("30/60", validada por
-  `interpretarCondicao`), Desconto (%), Observações, e a **lista de itens**
-  (descrição, quantidade, valor unitário, com adicionar/remover linha).
+  `interpretarCondicao`, gravada em `condicao_dias` — §4.3), Desconto (%),
+  Observações, e a **lista de itens** (descrição, quantidade, valor unitário, com
+  adicionar/remover linha).
   **Prévia ao vivo do rateio** abaixo dos itens — é o elemento memorável da fase:
   o usuário vê as duas parcelas com data e valor **antes** de aprovar.
+  ⚠️ A prévia é rotulada **"se aprovar hoje"**: a data-base real é o
+  `current_date` da aprovação (§4.5, guarda 8), e um rascunho aprovado semana que
+  vem terá outras datas. Rotular é mais barato — e mais honesto — que fingir que
+  a prévia é promessa.
 - **Excluir e aprovar nunca são diretos no clique** — os dois abrem
   `ConfirmDialog` (molde `ProjetosDoEspaco.tsx:58-60,286-293`). Aprovar é
   irreversível na prática (gera dinheiro); merece a confirmação mais que apagar.
 - **`app/src/lib/services/pedidos.ts`** — `Pedido`/`EntradaDePedido`,
   `listarPedidos(espacoId)` com `.order('criado_em', { ascending: false })` e
   `select` aninhado (`cliente:clientes(nome)`, `itens:pedido_itens(*)`,
-  `parcelas:pedido_parcelas(*)`), `criarPedido`, `atualizarPedido` (spread
-  condicional), `apagarPedido`, e **`aprovarPedido`/`cancelarPedido` via
+  **`parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor))`**
+  — o terceiro nível é o que faz os quatro estados da ficha existirem, §7.3),
+  `criarPedido`, `atualizarPedido` (spread condicional), `apagarPedido`,
+  **`duplicarPedido`**, e **`aprovarPedido`/`cancelarPedido` via
   `supabase.rpc(...)`**. **Nenhuma checagem de permissão do lado do app.**
+- **`duplicarPedido(pedido)`** cumpre a promessa da §5.5, e é **do lado do
+  cliente**, sem função nova no banco: lê o pedido e os itens que a lista já tem
+  em memória, chama `criarPedido` com a mesma oportunidade, o mesmo cliente, a
+  mesma conta, a mesma `condicao_dias` e **`desconto_pct = 0`**, depois insere os
+  itens. As policies de §4.6 já autorizam exatamente isso — é um rascunho novo,
+  do próprio autor. **Não é atômico:** se o insert dos itens falhar, sobra um
+  rascunho vazio, que o usuário apaga. Trocar isso por uma função `security
+  definer` seria uma sexta função dessas na fase mais perigosa do projeto, para
+  economizar um estado que o usuário resolve com um clique.
+- ⚠️ **`aprovarPedido` retenta UMA vez em `23505`.** A numeração é carimbada sob
+  o `unique` parcial (§4.3) e duas aprovações simultâneas no mesmo espaço colidem;
+  sem a retentativa, o segundo usuário vê um erro de restrição cru e clica de
+  novo à mão. Uma retentativa, não um laço: se a segunda também colide, o erro
+  sobe para a tela — laço de retentativa em cima de função que escreve dinheiro é
+  como se transformam duas linhas em quatro. ⚠️ O `23505` de
+  `uq_pedidos_oportunidade_viva` (§4.3) **não** se retenta: ali a colisão é
+  legítima ("essa oportunidade já tem pedido"), e a mensagem é essa. Os dois se
+  distinguem pelo nome da constraint em `error.details`.
 - **Hooks com `criarHooksCrud(servico, { avisos })`**
   (`app/src/lib/hooks/crud.ts:97-165`) para o CRUD de rascunho.
   ⚠️ **Aprovar e cancelar NÃO passam por `criarHooksCrud`**: elas não são CRUD de
@@ -986,7 +1246,7 @@ O cenário base precisa de um espaço com **dono, um vendedor com cargo SEM o
 verbo, e um gerente com cargo COM o verbo** — é mais montagem que a `0052` pedia,
 e é o preço de D3.
 
-**Seis casos**, e o teto é este:
+**Sete casos**, e o teto é este:
 
 1. **Rascunho e leitura.** O vendedor cria pedido + itens; o dono e o gerente
    **leem**; o vendedor **não** edita o rascunho do gerente (`42501`) **e** edita
@@ -1009,17 +1269,49 @@ e é o preço de D3.
    status = 'aprovado'` → **0 linhas ou `42501`** — **e** o mesmo update num
    rascunho **sucede** (âncora). Idem para `criado_por`. Idem para o insert direto
    com `status = 'aprovado'`, que o `WITH CHECK` recusa **e** o mesmo insert com
-   `'rascunho'` passa.
+   `'rascunho'` passa. **Mais o `delete` direto** — `delete from pedidos where
+   status = 'aprovado'` → **0 linhas**, **e** o `delete` do rascunho do próprio
+   autor **apaga 1** (âncora). Sem este par, uma `pedidos_delete` escrita sem a
+   perna `status = 'rascunho'` passa verde e a exclusão de pedido aprovado fica
+   aberta pela API. **E o `insert` direto em `pedido_itens` de pedido aprovado**
+   → `42501`, **e** o mesmo insert no rascunho passa (a perna que a §4.6
+   acrescentou).
 5. 🔴 **Escrita direta em `pedido_parcelas` é recusada** para qualquer um dos três
    (`42501`) — **e** o `select` na mesma tabela funciona para os três (âncora: a
    tabela existe e é legível, o teste não está passando por engano).
-6. 🔴 **Cancelamento.** Com as duas parcelas pendentes: `cancelar_pedido` apaga as
-   **duas** transações e o status vira `cancelado`. Depois, num segundo pedido com
-   **uma parcela já `efetivada = true`**: `cancelar_pedido` **levanta exceção** e
-   **nenhuma** das transações some (a prova de que a recusa é atômica, não
-   parcial).
+6. 🔴 **Cancelamento — quatro provas no mesmo caso.**
+   - **A alçada, nos dois sentidos** (a guarda 3a de §5.6): o **vendedor sem o
+     verbo** chama `cancelar_pedido` no pedido de 10% que o gerente aprovou →
+     **`42501`**, o status continua `aprovado` **e as duas transações continuam
+     lá** (a recusa não pode ter efeito colateral); o **gerente com o verbo**
+     cancela o **mesmo** pedido → **sucede** (âncora positiva); e o **vendedor**
+     cancela um pedido **de desconto 0 que ele mesmo criou e aprovou** →
+     **sucede** (segunda âncora: a alçada de cancelar é a de aprovar aquele
+     pedido, §5.6).
+   - **O caminho feliz:** com as duas parcelas pendentes, `cancelar_pedido` apaga
+     as **duas** transações e o status vira `cancelado`.
+   - **A parcela já recebida:** num pedido com **uma parcela `efetivada = true`**,
+     `cancelar_pedido` **levanta exceção** e **nenhuma** das transações some (a
+     recusa é atômica, não parcial).
+   - 🔴 **A transação editada à mão** — a prova que faltava para a regra 3 de
+     §5.6 existir: num pedido aprovado, `update transacoes set valor = valor + 1`
+     numa das duas (ainda `efetivada = false`), então `cancelar_pedido` →
+     **exceção nomeando a parcela**, e **as duas transações continuam lá**. Sem
+     este caso, quem esquecer de implementar a comparação de `valor`/`data` passa
+     verde e a automação apaga silenciosamente o que uma pessoa tinha corrigido
+     à mão.
+7. 🔴 **A premissa D2, pelo banco** (guarda 6a de §4.5). Pedido montado sobre uma
+   oportunidade de estágio `proposta` → `aprovar_pedido` devolve **`42501`** e
+   **zero linhas novas em `transacoes`**; mover a oportunidade para `ganho` e
+   chamar de novo → **sucede** (âncora positiva, a mesma linha). E, com a
+   oportunidade `ganho`, um pedido cujo `cliente_id` aponta para **outro** cliente
+   → **`42501`** também. Mais a **condição inválida**: `update pedidos set
+   condicao_dias = array[30,30]` num rascunho passa pelo `check` e é a
+   guarda 8a que recusa na aprovação (`22023`), **e** `array[30,60]` aprova
+   (âncora); já `array[-5]` é recusado pelo próprio `check` (**`23514`**) — os
+   dois códigos são diferentes de propósito, e o teste prende os dois.
 
-⚠️ **Os casos 2, 4, 5 e 6 DEVEM nascer vermelhos** — escrever a asserção antes da
+⚠️ **Os casos 2, 4, 5, 6 e 7 DEVEM nascer vermelhos** — escrever a asserção antes da
 guarda existir. É a regra 1 do `docs/HARNESS.md:144`: *"Teste escrito depois do
 conserto não prova nada sobre o conserto"*, e o vermelho pré-guarda vai **colado
 literalmente** no relatório da fase.
@@ -1194,7 +1486,11 @@ de coluna não sofrem do `search_path` da função) — mas se alguma passar a g
 1. 🔴 **A função `security definer` escrevendo em `transacoes` de produção.** Um
    erro nas guardas 2–3 escreve dinheiro no espaço errado. É o maior risco que
    uma fase deste projeto já aceitou. Defesa: as guardas de §4.5 na ordem escrita,
-   o parâmetro único, e os casos 2/3/6 do teste.
+   o parâmetro único, e os casos 2/3/6/7 do teste.
+   🔴 **`cancelar_pedido` é a segunda função `definer`, e ela APAGA** — a guarda
+   de alçada 3a (§5.6) é o que a separa de "qualquer membro apaga o financeiro de
+   um pedido da gerência". Ela nasceu faltando; se sumir de novo num refactor, o
+   caso 6 fica vermelho.
 2. 🔴 **O verbo binário sem teto** (§5.3) — quem tem alçada aprova 100%. Controle
    detectivo (a coluna "quem aprovou") em vez de preventivo.
 3. 🔴 **A duplicação da regra de rateio** entre TS e plpgsql (§6). Presa por §8.4;
@@ -1212,7 +1508,7 @@ de coluna não sofrem do `search_path` da função) — mas se alguma passar a g
 
 ## 12. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–110** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–112** (a última hoje é a
 99, `:735`), em seção nova *"Da fase Vendas — pedido, desconto e parcelas
 (04/09)"*.
 
@@ -1229,13 +1525,32 @@ Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–110** (a última hoje
 | 108 | **Não há pedido avulso** (D2): todo pedido nasce de oportunidade ganha |
 | 109 | **Sem `atualizado_em`** nas três tabelas novas (mesma razão das dívidas 75 e 84) |
 | 110 | **Os tipos das três tabelas em `app/src/types/database.ts` são escritos à mão** — dívida 93 repetida com três tabelas a mais |
+| 111 | **O gatilho de imutabilidade discrimina por GUC de transação (`vendas.motor`)**, e não por `pg_trigger_depth()` como a `0032` — porque `cancelar_pedido` é RPC direta e roda em profundidade 1 (§4.7). Toda função futura que precise mexer em pedido não-rascunho tem de conhecer e ligar o sinalizador |
+| 112 | **A alçada de cancelar é derivada da de aprovar**, não um verbo próprio (§5.6, §13 item 9) — se o dono quiser separar "quem aprova" de "quem desfaz", é um 11º verbo |
 
 ## 13. Assumido, revisar — o que o dono **não** decidiu
 
 > Cada bloco é uma pergunta que teria ido a `AskUserQuestion`. Reverter antes da
 > implementação é barato; o custo depois está anotado.
 
-**1. Quem escreve um pedido em rascunho?**
+**1. 🔴 Qual `setor_id` as transações geradas recebem? — A PRIMEIRA A LEVAR AO
+DONO, porque é a única aqui que muda o que uma pessoa VÊ na DRE.**
+· Assumido: **nulo** — receita da empresa, não de um setor. Descartados: o setor
+do aprovador (é o defeito que a spec do Comercial nomeou, `:902-910`) e o setor
+do cliente (não existe tal coluna).
+· **Opção A — nulo (o assumido).** Custa: **todo funcionário de escopo `setor`
+deixa de ver a receita da venda** (`transacoes_select`, `0032:286-296`, não
+entrega linha de setor nulo). O vendedor não vê na DRE o dinheiro que ele mesmo
+vendeu, e ninguém vai suspeitar do motivo — vai parecer que a venda não entrou.
+· **Opção B — o setor de quem aprovou.** Custa: a receita aparece para o setor do
+aprovador, e **a DRE de Comercial/Vendas engorda com receita que é da empresa**;
+trocar de aprovador troca o setor, então o mesmo negócio cai em lugares
+diferentes conforme quem clicou.
+· **O que decide:** se o dono usa a DRE por setor para medir gente, B; se usa
+para medir onde o dinheiro nasce, A. Nenhuma das duas é reversível de graça
+depois — mudar exige `update` em `transacoes` de produção.
+
+**2. Quem escreve um pedido em rascunho?**
 · Assumido: **qualquer membro ativo do espaço**, com autoria fixada; editar só o
 próprio (o dono edita qualquer um).
 · Descartado: "só o dono", que é o que Comercial e Projetos fizeram.
@@ -1243,19 +1558,11 @@ próprio (o dono edita qualquer um).
 tudo. **A D3 exige esta abertura para fazer sentido.**
 · Custo de reverter: uma migration de policies. Mas reverter esta **esvazia a D3**.
 
-**2. O desconto é percentual ou valor absoluto?**
+**3. O desconto é percentual ou valor absoluto?**
 · Assumido: **percentual** (`numeric(5,2)`, 0–100).
 · Por quê: a alçada de `3.1` do mapa é percentual, e valor absoluto é
 incomparável entre pedidos de tamanhos diferentes.
 · Custo de reverter: baixo hoje (tabela vazia), alto depois.
-
-**3. Qual `setor_id` as transações geradas recebem?**
-· Assumido: **nulo** — receita da empresa, não de um setor.
-· Descartado: o setor do aprovador (é o defeito que a spec do Comercial nomeou,
-`:902-910`) e o setor do cliente (não existe tal coluna).
-· 🔴 **É decisão de negócio, e muda a DRE.** Um funcionário de escopo `setor` não
-vê linha de setor nulo (`0032:286-296`), então a receita de venda fica invisível
-para ele. Isso pode ser certo ou errado — o dono decide.
 
 **4. Onde Vendas mora: aba nova (11ª) ou sub-aba dentro de Comercial?**
 · Assumido: **aba nova**, fim do grupo `operacao`.
@@ -1266,8 +1573,9 @@ para ele. Isso pode ser certo ou errado — o dono decide.
 · Custo de reverter: médio (o `unique` parcial muda de colunas).
 
 **6. O botão "Duplicar em novo rascunho" entra na fase 1?**
-· Assumido: **sim** (§5.5) — sem ele, "editar um pedido aprovado" vira redigitar
-tudo.
+· Assumido: **sim** (§5.5, §7.4) — sem ele, "editar um pedido aprovado" vira
+redigitar tudo. É `duplicarPedido` no serviço, do lado do cliente, sem função
+nova no banco.
 · Cortar é a economia mais barata da fase, se ela ficar grande.
 
 **7. O verbo ganha grupo próprio no editor de cargo?**
@@ -1275,7 +1583,22 @@ tudo.
 (`CamposDeCargo.tsx:64-66`).
 · Um terceiro grupo "Vendas" é uma linha, mais o ajuste do teste de grupos.
 
-**8. `criado_por` do pedido é nullable?**
+**8. Uma oportunidade ganha gera quantos pedidos?**
+· Assumido: **um vivo por vez** — `uq_pedidos_oportunidade_viva`, índice parcial
+em `status <> 'cancelado'` (§4.3). Cancelar libera para um novo.
+· Descartado: livre (recebível duplicado por clique duplo) e travar para sempre
+(o cancelamento legítimo deixaria a oportunidade sem saída).
+· Custo de reverter: baixo (um índice), nos dois sentidos.
+
+**9. Quem pode cancelar um pedido aprovado?**
+· Assumido: **a mesma alçada que aprovar aquele pedido exigiu** — dono, quem tem
+`aprovar_desconto`, ou o autor quando o desconto é zero (§5.6).
+· Descartado: um verbo `cancelar_pedido` próprio (quarto risco de primeira vez na
+fase, §5.3) e "qualquer membro" (é escalada de privilégio: cancelar apaga
+transações).
+· Custo de reverter: baixo — é uma guarda dentro da função.
+
+**10. `criado_por` do pedido é nullable?**
 · Assumido: **sim**, `on delete set null`, igual a `transacoes.criado_por`.
 · Por quê: `not null` + `restrict` quebraria `auth.admin.deleteUser` — a
 armadilha medida em `0032:451-463`. **Esta eu recomendo não reverter.**
@@ -1283,7 +1606,7 @@ armadilha medida em `0032:451-463`. **Esta eu recomendo não reverter.**
 ## 14. Fecho
 
 Portão verde (§8.7), `RETOMAR-AQUI.md` e a memória da temporada atualizados, as
-dívidas 100–110 registradas (§12), a divergência de plano (se houver) numa seção
+dívidas 100–112 registradas (§12), a divergência de plano (se houver) numa seção
 própria do relatório (regra 4 do `docs/HARNESS.md:147`). **Push e aplicação em
 produção só com o dono mandando.**
 
@@ -1303,8 +1626,11 @@ produção só com o dono mandando.**
    frase de alçada — e o pedido continua rascunho. Depois, com o dono (ou com um
    cargo que tenha "Aprovar pedido com desconto"), aprovar o **mesmo** pedido:
    tem de passar. **Se o primeiro passar, pare a fase.**
-5. **Cancelar.** Cancelar um pedido aprovado e conferir que as duas linhas
-   pendentes **sumiram** de Lançamentos.
+5. **Cancelar, e a alçada de cancelar.** Com a conta de funcionário **sem** o
+   verbo, tentar cancelar o pedido de 10% que a gerência aprovou: tem de ser
+   **recusado**, e as duas linhas continuam em Lançamentos. Depois, com quem tem
+   a alçada, cancelar o mesmo pedido e conferir que as duas linhas pendentes
+   **sumiram**.
 6. **A recusa que protege dado.** Marcar uma parcela como recebida (efetivar a
    transação em Lançamentos) e então tentar cancelar o pedido. Tem de ser
    **recusado**, nomeando a parcela — e **nenhuma** das duas linhas pode sumir.
