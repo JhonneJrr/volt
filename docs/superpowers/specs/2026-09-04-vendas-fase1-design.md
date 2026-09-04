@@ -383,7 +383,9 @@ create table if not exists public.pedido_parcelas (
   vencimento   date         not null,
   valor        numeric(14,2) not null
                  check (valor >= 0) check (valor <> 'NaN'::numeric),
-  transacao_id uuid,                       -- preenchida na aprovacao; ver abaixo
+  -- FK SIMPLES para transacoes (id), NAO composta por espaco: `transacoes` nao
+  -- tem unique cobrindo (espaco_id, id) e criar um la e proibido. Ver abaixo.
+  transacao_id uuid references public.transacoes (id) on delete set null,
   criado_em    timestamptz  not null default now(),
   constraint uq_parcela_por_pedido unique (pedido_id, numero)
 );
@@ -399,8 +401,56 @@ leitura da tela.
 #### O ponto de desenho mais consequente: **`transacoes` não ganha coluna nenhuma**
 
 A ligação pedido↔transação mora em **`pedido_parcelas.transacao_id`**, com
-`foreign key (espaco_id, transacao_id) → transacoes (espaco_id, id)`
-`on delete set null (transacao_id)` — forma de lista, molde `0031:97-103`.
+**chave estrangeira SIMPLES** `transacao_id → transacoes (id)`
+`on delete set null` — e **não** composta por espaço.
+
+🔴 **Por que simples aqui, quando todas as outras FKs desta fase são compostas —
+e a correção que este parágrafo registra.** A primeira versão desta spec mandava
+`foreign key (espaco_id, transacao_id) → transacoes (espaco_id, id)`, na forma de
+lista do molde `0031:97-103`. **Isso é impossível, e a migration abortaria na
+primeira execução.** O Postgres exige que o alvo de uma FK de N colunas tenha
+`unique`/`primary key` cobrindo **exatamente** essas N colunas; `transacoes` tem
+**só** a primária simples `id` (`supabase/schema.sql:215-235`) e **um** índice
+único, o de deduplicação, sobre `(espaco_id, dedupe_key)` — **nada** cobre
+`(espaco_id, id)`. O erro seria `42830`, *there is no unique constraint matching
+given keys for referenced table "transacoes"*, e ele viria antes de qualquer
+linha da `0054` rodar.
+
+**E a saída NÃO é criar `unique (espaco_id, id)` em `transacoes`.** Seria um
+índice único novo na maior tabela do banco, em produção — exatamente a operação
+que a razão 1 abaixo existe para evitar, e o contrário da premissa desta seção
+inteira (*"`transacoes` não ganha coluna nenhuma"*). Entre a FK simples e
+nenhuma FK, escolho **a FK simples**: ela ainda entrega as duas coisas que
+importam de verdade — o `on delete set null` automático quando alguém apaga a
+transação pela tela de Lançamentos (a borda de §5.6, que é o caminho real), e a
+recusa de gravar um `transacao_id` que não existe.
+
+**O que se perde, dito por extenso:** a garantia estrutural de que a parcela e a
+transação vivem no **mesmo espaço**. Com a FK composta, o banco recusaria
+`pedido_parcelas` do espaço A apontando para `transacoes` do espaço B; com a
+simples, o banco aceita. **Três coisas fecham essa porta no lugar da FK, e as
+três já são exigidas por esta spec:**
+
+1. **`pedido_parcelas` não tem policy de escrita nenhuma** (§4.6): RLS ligada,
+   deny-default, `grant select` e nada mais. **Nenhum usuário escreve
+   `transacao_id`** — nem pela tela, nem pelo PostgREST.
+2. **As duas únicas escritoras são `aprovar_pedido()` e `cancelar_pedido()`**, e
+   a primeira **cria** a transação que grava, com `espaco_id` vindo da **linha do
+   pedido já travada na guarda 2** (§4.5). Os dois lados nascem do mesmo
+   `espaco_id`, na mesma transação, por construção — não há caminho no código
+   desta fase que produza o par cruzado.
+3. **Um caso de teste prende a invariante** (§8.2, caso 3): para toda parcela
+   gravada, `transacoes.espaco_id = pedido_parcelas.espaco_id`. É a asserção que
+   substitui a constraint, e ela é barata porque roda no caso que já existe.
+
+**Índice na coluna que referencia:** `create index if not exists
+idx_pedido_parcelas_transacao on public.pedido_parcelas (transacao_id);` — sem
+ele, cada `delete` em `transacoes` varre `pedido_parcelas` inteira para aplicar o
+`set null`. É o mesmo raciocínio de `0031:105-111`, do lado de cá.
+
+**Dívida** (§12): a integridade de espaço desta ligação é garantida por policy +
+função + teste, não por constraint. Se um dia `transacoes` ganhar
+`unique (espaco_id, id)` por outro motivo, esta FK deve virar composta.
 
 O caminho óbvio seria o inverso: `transacoes.pedido_id`, no molde do que a
 dívida 71 planeja para `transacoes.projeto_id`
@@ -423,7 +473,7 @@ de pedido?" exige `join` por `pedido_parcelas`, e não um `where` direto em
 irrelevante; se um dia deixar de ser, `transacoes.pedido_id` continua possível —
 `uq_pedidos_espaco_id` já nasce como alvo. **Registrado como dívida** (§12).
 
-`on delete set null (transacao_id)` e não `cascade`: se alguém apagar a transação
+`on delete set null` e não `cascade`: se alguém apagar a transação
 pela tela de Lançamentos, a **parcela continua existindo** com
 `transacao_id = null` — e a tela mostra isso como "recebível removido à mão"
 (§7.3). Apagar a parcela junto destruiria o registro de que o pedido tinha aquela
@@ -455,6 +505,59 @@ as $$ ... $$;
    A função resolve isso **carimbando `setor_id` explicitamente** — e o gatilho
    respeita, porque a primeira linha dele é `if new.setor_id is not null then
    return new; end if;` (`0031:123-125`).
+
+   🔴 **Isso vale para o setor NÃO NULO, e SÓ para ele. Com `pedidos.setor_id`
+   nulo, o gatilho anula a D5 inteira — e o desenho tem de dizer o que faz.**
+   Lendo `0031:113-149` com o caso nulo na mão: o curto-circuito de `:124-126`
+   **não** acontece, o espaço da empresa não é `pessoal`, e `:143-146` executa
+   `select m.setor_id into new.setor_id from public.espaco_membros m where
+   m.espaco_id = new.espaco_id and m.usuario_id = (select auth.uid())`. Dentro
+   de `aprovar_pedido()` **quem insere é o aprovador** — então a transação
+   nasceria **no setor de quem aprovou**, que é literalmente o que a D5 existe
+   para impedir, e **sem ninguém perceber**: nenhuma exceção, nenhum aviso, uma
+   receita na DRE do setor errado. O gatilho **não tem discriminador de motor**;
+   ele não sabe distinguir esta função de um lançamento manual.
+
+   **O conserto, e ele é explícito: a guarda 9a de §4.5 — um `update` de
+   correção logo depois dos inserts, dentro da mesma transação.**
+
+   ```sql
+   -- Guarda 9a, imediatamente depois do insert das transacoes:
+   if v_pedido.setor_id is null then
+     update public.transacoes
+        set setor_id = null
+      where id = any (v_ids_das_transacoes);
+   end if;
+   ```
+
+   **Por que funciona, provado por leitura do gatilho e dos vizinhos dele:**
+
+   - `trg_preencher_setor` é **`before INSERT`** e nada mais
+     (`0031:156-159`: `before insert on public.transacoes`). Um `update` **não o
+     dispara**. Não há segunda cópia dele em `before update`.
+   - O **único** gatilho de `before update` em `transacoes` é
+     `trg_autoria_imutavel` (`0032:509-512`), e a função dele
+     (`0032:484-497`) recusa **exclusivamente** troca de `criado_por`. Mexer em
+     `setor_id` passa por ele sem tocar em nada.
+   - A função é `security definer`: o `update` não passa por
+     `transacoes_update`, então **nenhuma policy de `transacoes` é lida nem
+     reescrita** — a promessa do parágrafo seguinte continua de pé.
+   - O `where id = any (...)` usa **os ids que a própria função acabou de
+     inserir**, guardados parcela a parcela (guarda 9). Nenhuma outra linha da
+     tabela é alcançável por essa instrução.
+
+   **As duas alternativas que recusei, e por quê.** (a) *Republicar
+   `preencher_setor_da_transacao()` com um discriminador `vendas.motor`*: é
+   mexer numa função de produção pela qual passa **todo lançamento manual do
+   app**, para resolver um caso desta fase — um bug ali quebra o sistema
+   inteiro, não só Vendas. (b) *Carimbar um setor sentinela e corrigir depois*:
+   inventa um estado que não existe no domínio. O `update` de correção mexe **só
+   nas linhas que esta função criou**, e é a menor superfície das três.
+
+   ⚠️ **E ele é TESTÁVEL, o que a versão anterior não era:** o caso 3 de §8.2
+   passa a exigir que **o aprovador da borda TENHA setor** — se o teste aprovar
+   com um usuário sem setor, o gatilho produziria nulo sozinho e a prova ficaria
+   vazia (verde falso do molde de 29/08).
 
    **O que se carimba está resolvido pela D5: `pedidos.setor_id`, a coluna do
    próprio pedido** (§4.3) — o setor que quem criou o rascunho escolheu, com o
@@ -552,6 +655,11 @@ Molde literal de `pode_outorgar_cargo` (`0039`) e das guardas da `0041`:
    setor**,
    `descricao` = `'Pedido #N - parcela i/n'` com o nome do cliente,
    `criado_por = auth.uid()`), guardar cada `id` na parcela.
+    **9a.** 🔴 **Se `pedidos.setor_id` é NULO, desfazer o gatilho:**
+    `update public.transacoes set setor_id = null where id = any (<os ids que
+    esta função acabou de inserir>)`. Sem isto, `trg_preencher_setor`
+    (`0031:143-146`) gravou o setor **do aprovador** e a D5 foi anulada em
+    silêncio — a prova por leitura do gatilho está na razão 2, acima.
 10. **Carimbar** `numero`, `status = 'aprovado'`, `aprovado_por = auth.uid()`,
     `aprovado_em = now()`.
 
@@ -827,20 +935,48 @@ Dentro de `aprovar_pedido()`, guarda 6, **depois** de o total ter sido recalcula
 do servidor:
 
 ```sql
--- ALCADA. Desconto zero nao exige verbo nenhum: `5.3` do mapa e "aprovacao de
--- DESCONTO", nao "aprovacao de pedido".
-if v_desconto_pct > 0 then
-  if not (
-       v_espaco in (select public.espacos_meus_como_dono())
-    or v_espaco in (select public.espacos_onde_posso('aprovar_desconto'::public.permissao_cargo))
-  ) then
-    raise exception U&'voc\00EA n\00E3o tem al\00E7ada para aprovar desconto neste pedido'
-      using errcode = '42501';
-  end if;
+-- ALCADA. Desconto zero nao exige o VERBO -- `5.3` do mapa e "aprovacao de
+-- DESCONTO", nao "aprovacao de pedido" -- mas exige AUTORIA: sem desconto,
+-- quem aprova sem verbo nenhum e o proprio autor, e mais ninguem.
+-- ESTE PREDICADO E LITERALMENTE O MESMO DA GUARDA 3a DE `cancelar_pedido`
+-- (§5.6). Se um dos dois mudar, o outro muda junto -- e o caso 6 de §8.2
+-- prova os dois com a mesma tabela de atores.
+if not (
+     v_espaco in (select public.espacos_meus_como_dono())
+  or v_espaco in (select public.espacos_onde_posso('aprovar_desconto'::public.permissao_cargo))
+  or ( v_pedido.desconto_pct = 0 and v_pedido.criado_por = (select auth.uid()) )
+) then
+  raise exception U&'voc\00EA n\00E3o tem al\00E7ada para aprovar este pedido'
+    using errcode = '42501';
+end if;
+
+-- ALCANCE DE SETOR, a segunda perna, e ela e OBRIGATORIA. Sem ela, um gerente
+-- com o verbo e escopo `setor` restrito ao setor A aprova um pedido do setor B
+-- e gera receita LA DENTRO -- contornando exatamente o recorte que a trava do
+-- WITH CHECK (§4.6) existe para impor na criacao. O predicado e o MESMO de
+-- `pedidos_insert` e de `transacoes_insert` (0032:311), palavra por palavra.
+if not (
+     v_espaco in (select public.espacos_escopo_tudo())
+  or v_pedido.setor_id is not distinct from (select public.meu_setor_no(v_espaco))
+) then
+  raise exception U&'este pedido \00E9 de outro setor'
+    using errcode = '42501';
 end if;
 ```
 
-Quatro coisas nessa forma, e nenhuma é decorativa:
+🔴 **A primeira perna mudou depois da auditoria de 04/09, e a mudança tem
+consequência de produto.** A forma anterior era `if v_desconto_pct > 0 then ...`
+— desconto zero dispensava a alçada **e não exigia autoria**, então **qualquer
+membro aprovava pedido de terceiro sem desconto**. Como `cancelar_pedido` sempre
+exigiu autoria no mesmo caso (§5.6), as duas funções **não eram simétricas**,
+apesar de a §5.6 afirmar que eram. Escolhi **apertar a aprovação**, e não afrouxar
+o cancelamento, pelas duas razões de sempre: a escolha *fail-closed* é a que erra
+para o lado seguro, e aprovar **gera dinheiro** — é o lado que menos pode aceitar
+um estranho. **A consequência aceita, escrita para o dono:** um membro comum
+**não aprova mais o pedido sem desconto de um colega**; ou ele é o autor, ou
+alguém com o verbo (ou o dono) aprova. **Dívida** (§12).
+
+Quatro coisas na forma do predicado, e nenhuma é decorativa:
 
 - **`espacos_onde_posso` já resolve o dono por dentro** (`0032:108-109`: o ramo
   `m.papel = 'dono'` curto-circuita). A perna explícita de dono é **redundante**
@@ -956,8 +1092,44 @@ fecha, e o usuário redigita os itens.
 > alterada à mão — NÃO é apagada: o cancelamento é recusado com uma frase que diz
 > exatamente qual parcela está no caminho.**
 
+**A assinatura, fixada** (a versão anterior não a declarava, e dois
+implementadores escolheriam retornos diferentes):
+
+```sql
+create or replace function public.cancelar_pedido(p_pedido uuid)
+returns integer                    -- QUANTAS transacoes foram apagadas
+language plpgsql
+security definer
+set search_path = ''
+as $$ ... $$;
+```
+
+`returns integer`, e não `void`/`boolean`, pelo mesmo motivo que `aprovar_pedido`
+devolve o número carimbado: o chamador precisa de **um fato conferível** de volta.
+Aqui o fato é **quantas linhas sumiram do caixa** — é o que a UI mostra no aviso e
+é o que o caso 6 de §8.2 compara. Zero é resposta legítima (pedido aprovado cujas
+parcelas já tinham ficado órfãs, a borda desta mesma seção). `database.ts` e
+`supabase.rpc('cancelar_pedido')` (§7.4) leem `number`.
+
 `cancelar_pedido(p_pedido uuid)`, `security definer`, mesmas guardas 1–3 de
-§4.5, **mais a guarda de alçada abaixo**, e depois:
+§4.5, **mais a guarda de status e a de alçada abaixo**, e depois:
+
+#### Guarda 3z — o pedido tem de estar **aprovado**
+
+```sql
+if v_pedido.status <> 'aprovado'::public.status_pedido then
+  raise exception U&'s\00F3 um pedido aprovado pode ser cancelado'
+    using errcode = '42501';
+end if;
+```
+
+**Ela faltava, e a ausência abria um caminho que o desenho proíbe:** sem esta
+guarda, chamar a RPC sobre um **rascunho** marcaria o rascunho como `cancelado` —
+e §4.2 diz que rascunho se **exclui** (`pedidos_delete`), não se cancela. O
+estado resultante seria um pedido `cancelado` que nunca gerou dinheiro nenhum,
+poluindo o histórico que `5.2` (fase 2) vai ler. Sobre um pedido **já
+cancelado**, a mesma guarda torna a segunda chamada um erro em vez de um noop
+silencioso — a mesma doutrina da guarda 4 de §4.5.
 
 #### Quem pode cancelar — a guarda que faltava
 
@@ -977,6 +1149,9 @@ Em plpgsql, guarda **3a**, depois do vínculo ativo e antes de qualquer leitura 
 transação:
 
 ```sql
+-- PERNA 1 -- A ALCADA. Predicado IDENTICO ao da guarda 6 de `aprovar_pedido`
+-- (§5.2), palavra por palavra. E dessa identidade que a simetria desta secao
+-- deixou de ser so uma afirmacao: as duas funcoes leem a MESMA condicao.
 if not (
      v_espaco in (select public.espacos_meus_como_dono())
   or v_espaco in (select public.espacos_onde_posso('aprovar_desconto'::public.permissao_cargo))
@@ -985,18 +1160,53 @@ if not (
   raise exception U&'voc\00EA n\00E3o tem al\00E7ada para cancelar este pedido'
     using errcode = '42501';
 end if;
+
+-- PERNA 2 -- O ALCANCE DE SETOR, e ela e a que FALTAVA. Tambem identica a de
+-- `aprovar_pedido` e ao WITH CHECK de `pedidos_insert` (0032:311).
+if not (
+     v_espaco in (select public.espacos_escopo_tudo())
+  or v_pedido.setor_id is not distinct from (select public.meu_setor_no(v_espaco))
+) then
+  raise exception U&'este pedido \00E9 de outro setor'
+    using errcode = '42501';
+end if;
 ```
 
-As três pernas, e por que cada uma:
+🔴 **Por que a perna 2 não é zelo: sem ela, `cancelar_pedido` é a porta lateral
+para apagar dinheiro de outro setor.** A função é `security definer` e **ignora
+RLS**, e a perna da alçada não olha setor nenhum. Um gerente com
+`aprovar_desconto` e escopo `setor` restrito ao setor A chamaria a RPC direto
+pelo PostgREST sobre um pedido do **setor B** e o `delete` desta função apagaria
+**transações do setor B** — contornando `transacoes_delete` (`0032`), que jamais
+o deixaria apagar aquelas mesmas linhas pela tela de Lançamentos. É a forma
+exata das duas brechas de §5.4: *a autorização olhou o objeto escrito e não olhou
+o eixo de onde a autoridade vinha* — aqui, o eixo **escopo**, que é o mesmo que
+a brecha 2 (`0047`) custou uma migration para fechar.
+
+**A borda do pedido sem setor:** `null is not distinct from null` é verdadeiro,
+então quem também não tem setor (tipicamente o autor) passa; quem tem setor X
+não decide sobre pedido sem setor, e precisa de escopo `tudo`. É fail-closed e é
+o **mesmo** comportamento da trava de criação (§4.6) — um eixo, uma regra, os
+três lugares concordando.
+
+As três pernas da alçada, e por que cada uma:
 
 - **dono** — perna redundante de propósito, blindagem, exatamente como em §5.2.
 - **`aprovar_desconto`** — quem tem a alçada de aprovar desconto tem a de
   desfazer qualquer pedido, com ou sem desconto. É o cargo que a D3 cria.
-- **`desconto_pct = 0` e autor** — a simetria completa: um pedido sem desconto
-  **pôde** ser aprovado pelo próprio autor sem verbo nenhum (§5.2), então ele
+- **`desconto_pct = 0` e autor** — a simetria, e desde 04/09 ela é **real e não
+  só afirmada**: um pedido sem desconto **pôde** ser aprovado pelo próprio autor
+  sem verbo nenhum (§5.2, guarda 6, com a mesma exigência de autoria), então ele
   pode desfazer o próprio. O que ele **não** pode é tocar em pedido de terceiro,
   nem em pedido com desconto — inclusive um que ele mesmo criou e a gerência
   aprovou, porque aí a decisão que se está desfazendo é da gerência.
+
+  ⚠️ **A auditoria de 04/09 mediu que a simetria era falsa.** A guarda 6 de
+  §5.2 dispensava a alçada por `desconto_pct = 0` **sem exigir autoria**, e
+  esta guarda exigia — resultado: quem podia aprovar o pedido sem desconto de um
+  colega **não podia** cancelá-lo. A correção foi feita **do lado da aprovação**
+  (§5.2), e agora o predicado é **o mesmo texto** nas duas funções. **Quem mexer
+  em um tem de mexer no outro**, e o caso 6 de §8.2 falha se só um mudar.
 
 ⚠️ **Isto NÃO é um verbo novo.** Um `cancelar_pedido` no enum seria o quarto
 risco de primeira vez da fase (§5.3); a alçada de cancelar é **derivada** da de
@@ -1013,7 +1223,8 @@ Depois da guarda:
    pelo mesmo motivo: alguém mexeu à mão, e a intenção dessa pessoa vence a
    automação.
 4. Só então: `delete` das transações, `transacao_id = null` nas parcelas,
-   `status = 'cancelado'`, `cancelado_em = now()`.
+   `status = 'cancelado'`, `cancelado_em = now()` — e **`return` da quantidade de
+   transações apagadas** (a assinatura fixada acima).
 
 **Por que apagar, e não estornar com contra-lançamento.** Um contra-lançamento é
 o certo em contabilidade (setor 13) e é o **errado** aqui: `transacoes` é a
@@ -1177,13 +1388,19 @@ quando o membro não está na lista (alguém que saiu da empresa): o rótulo vir
 **"membro removido"**. Um hash em tela é pior que uma frase honesta.
 
 **Na ficha do pedido, uma linha por parcela**, com o vencimento, o valor e o
-estado do recebível — **quatro** estados, e cada um tem origem de dado escrita:
+estado do recebível — **cinco** estados, e cada um tem origem de dado escrita.
+⚠️ **A ordem de avaliação é a da tabela, de cima para baixo**, e a primeira linha
+existe por causa disso: num pedido **cancelado**, toda parcela tem
+`transacao_id is null` (§5.6, passo 4), e sem uma regra própria a tela diria
+**"recebível removido"** — anunciando um incidente para o estado normal de um
+cancelamento:
 
 | Estado | Como a tela sabe |
 |---|---|
+| **recebível cancelado** | o **pedido** está `cancelado` — vale para **todas** as parcelas dele, e é a **primeira** pergunta que a tela faz |
 | **pendente** | `transacao.efetivada === false` |
 | **recebido** | `transacao.efetivada === true` |
-| **recebível removido** | `transacao_id is null` num pedido aprovado (a borda de §5.6) |
+| **recebível removido** | `transacao_id is null` num pedido **aprovado** (a borda de §5.6) |
 | **lançamento fora do seu alcance** | `transacao_id` não é nulo **e** o objeto aninhado veio `null` |
 
 ⚠️ **`efetivada` mora em `transacoes`, não em `pedido_parcelas`** — sem o embed,
@@ -1191,7 +1408,8 @@ a ficha não consegue distinguir "pendente" de "recebido", e a promessa acima é
 vazia. `listarPedidos` (§7.4) traz o aninhado de terceiro nível
 `parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor))`.
 
-⚠️ **E o quarto estado existe porque o embed pode voltar `null` legitimamente:**
+⚠️ **E o estado "fora do seu alcance" existe porque o embed pode voltar `null`
+legitimamente:**
 `transacoes_select` (`0032:271-417`) recorta por escopo, então um funcionário de
 escopo `proprios` **vê o pedido e não vê o lançamento dele**. Colapsar esse caso
 em "recebível removido" seria a tela **inventando um incidente** para uma pessoa
@@ -1205,8 +1423,9 @@ skeleton `role="status" aria-live="polite"`; `isError` **com lista vazia** →
 frase. Refetch que falha **não** apaga uma lista já carregada.
 
 **Gating por papel/verbo:** o botão "Aprovar" só aparece quando a pessoa pode —
-`vinculo.permissoes` inclui `aprovar_desconto`, ou é dono, ou o desconto é zero —
-e **enquanto o vínculo não resolveu, ninguém recebe a ação**
+`vinculo.permissoes` inclui `aprovar_desconto`, ou é dono, ou **o desconto é zero
+E o pedido é dela** (`criado_por === usuário atual`) — e **enquanto o vínculo não
+resolveu, ninguém recebe a ação**
 (`const podeAprovar = !vinculoPending && ...`, molde `ProjetosDoEspaco.tsx:46-49`).
 ⚠️ **Isso é conveniência, não segurança.** Quem decide é o banco
 (`app/src/lib/services/hierarquia.ts:9-15`: *"um `if` daqui duplicaria a regra num
@@ -1239,10 +1458,47 @@ lugar que o atacante controla"*). A prova disso é o teste de §8.2, não a tela
   `listarPedidos(espacoId)` com `.order('criado_em', { ascending: false })` e
   `select` aninhado (`cliente:clientes(nome)`, `itens:pedido_itens(*)`,
   **`parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor))`**
-  — o terceiro nível é o que faz os quatro estados da ficha existirem, §7.3),
+  — o terceiro nível é o que faz os cinco estados da ficha existirem, §7.3),
   `criarPedido`, `atualizarPedido` (spread condicional), `apagarPedido`,
   **`duplicarPedido`**, e **`aprovarPedido`/`cancelarPedido` via
   `supabase.rpc(...)`**. **Nenhuma checagem de permissão do lado do app.**
+- 🔴 **Como os itens são persistidos — fixado, porque a versão anterior deixava
+  em aberto e dois implementadores fariam duas coisas incompatíveis.**
+  **Os itens NÃO viajam dentro de `EntradaDePedido`.** Eles têm chamada própria,
+  no mesmo serviço, e as assinaturas são estas:
+
+  ```ts
+  export type EntradaDeItem = { descricao: string; quantidade: number;
+                                valor_unitario: number; ordem: number };
+
+  criarPedido(entrada: EntradaDePedido, itens: readonly EntradaDeItem[]): Promise<Pedido>
+  atualizarPedido(id: string, alteracao: AlteracaoDePedido,
+                  itens?: readonly EntradaDeItem[]): Promise<Pedido>
+  ```
+
+  - **`criarPedido`** insere a linha de `pedidos`, lê o `id` de volta e então
+    insere os itens em **um** `insert` de lista, com `espaco_id` e `pedido_id`
+    preenchidos por ele. **Não é atômico** — as policies de `pedido_itens`
+    (§4.6) só autorizam item de rascunho do próprio autor, e o pedido tem de
+    existir antes. Se o segundo insert falhar, sobra um rascunho sem item, que a
+    tela mostra com "0 itens" e o usuário apaga. Mesma honestidade já escrita
+    para `duplicarPedido`.
+  - **`atualizarPedido` com `itens` OMITIDO não toca em item nenhum** — é o
+    mesmo contrato do spread condicional dos campos: omitir não é zerar.
+  - **`atualizarPedido` com `itens` PRESENTE substitui a lista inteira**:
+    `delete` de todos os itens daquele pedido e `insert` da lista nova. Recusei
+    o *diff* por id porque ele triplica o código do serviço para economizar duas
+    instruções num rascunho de dez linhas, e porque o item não tem identidade
+    para o usuário — a `ordem` é posicional.
+  - **A porta única continua sendo `lib/`**: quem grava `pedido_itens` é este
+    arquivo, e mais ninguém.
+- **Como o diálogo envia** (§7.4, `AddPedidoDialog`): o formulário tem **um só**
+  submit. Ele monta `EntradaDePedido` **e** o array de `EntradaDeItem` a partir
+  do mesmo estado local e chama `useCriarPedido` (ou `useAtualizarPedido`)
+  **uma vez**, passando os dois. **Não há mutação separada de item, nem botão
+  "salvar item"** — adicionar e remover linha mexem em estado local até o
+  submit. Os hooks de §7.4 recebem `{ entrada, itens }` num objeto só, porque
+  `criarHooksCrud` passa **um** argumento à função do serviço.
 - **`duplicarPedido(pedido)`** cumpre a promessa da §5.5, e é **do lado do
   cliente**, sem função nova no banco: lê o pedido e os itens que a lista já tem
   em memória, chama `criarPedido` com a mesma oportunidade, o mesmo cliente, a
@@ -1315,11 +1571,21 @@ O cenário base precisa de um espaço com **dono, um vendedor com cargo SEM o
 verbo, e um gerente com cargo COM o verbo** — é mais montagem que a `0052` pedia,
 e é o preço de D3.
 
-**Sete casos**, e o teto é este:
+**Sete casos**, e o teto é este. ⚠️ Continuam **sete** depois da auditoria de
+04/09: as correções entraram **dentro** dos casos que já existiam (1, 2, 3 e 6),
+e nenhum caso novo foi aberto — o teto de teste desta fase não se mexe.
 
 1. **Rascunho e leitura.** O vendedor cria pedido + itens; o dono e o gerente
    **leem**; o vendedor **não** edita o rascunho do gerente (`42501`) **e** edita
    o próprio na mesma prova.
+   🔴 **Mais a trava de setor no UPDATE, que não tinha caso nenhum** (§4.6,
+   `WITH CHECK` de `pedidos_update`): o **vendedor**, de escopo `setor`, faz
+   `update pedidos set setor_id = <o outro setor>` no **próprio rascunho** →
+   **`42501`** (ou zero linhas), **e** o mesmo `update` pondo de volta o setor
+   **dele** passa, na mesma prova (âncora positiva). Sem este par, quem esquecer
+   a perna de setor no `WITH CHECK` do update passa **inteiro verde** e a porta
+   lateral de mover a venda de setor **por edição** fica aberta em produção — a
+   trava do insert sozinha não a fecha.
 2. 🔴 **A alçada, nos dois sentidos — o caso que D3 existe para provar.**
    Mesmo pedido, `desconto_pct = 10`:
    - o **vendedor** chama `aprovar_pedido` → **`42501`**, e o pedido continua
@@ -1327,8 +1593,14 @@ e é o preço de D3.
      efeito colateral);
    - o **gerente com o verbo** chama a mesma função no mesmo pedido → **sucede**
      (âncora positiva), status `aprovado`, `aprovado_por` = ele;
-   - o **vendedor** aprova um pedido com `desconto_pct = 0` → **sucede** (a
-     segunda âncora: o verbo governa desconto, não pedido).
+   - o **vendedor** aprova um pedido com `desconto_pct = 0` **que ele mesmo
+     criou** → **sucede** (a segunda âncora: o verbo governa desconto, não
+     pedido);
+   - 🔴 **e a autoria, que a auditoria de 04/09 acrescentou:** o **vendedor**
+     tenta aprovar um pedido com `desconto_pct = 0` **do gerente** →
+     **`42501`**, e o pedido continua `rascunho`. É a metade que faltava para a
+     simetria com `cancelar_pedido` ser verdade (§5.2, §5.6); sem ela, quem
+     afrouxar a guarda 6 de volta passa verde.
 3. 🔴 **As parcelas, o caso literal da D4.** Pedido de R$ 30.000,00, condição
    30/60: exatamente **duas** linhas em `transacoes`, `tipo = 'entrada'`,
    `efetivada = false`, `conta_id` = a do pedido, `data` = base+30 e base+60, e a
@@ -1343,8 +1615,20 @@ e é o preço de D3.
      `setor`, tenta gravar um pedido com `setor_id` de **outro** setor direto
      pelo `insert` — **recusado pelo banco** (`42501`, a trava de §4.6); **e o
      mesmo insert com o setor DELE passa**, na mesma prova (âncora positiva);
-   - **a borda:** autor sem setor e ninguém escolheu → transação com `setor_id`
-     **nulo**, o estado legítimo de §4.5.
+   - 🔴 **a borda do setor nulo, e ela é a prova da guarda 9a** (§4.5): pedido
+     do **dono** (que não tem setor) **sem setor escolhido**, aprovado **por um
+     usuário QUE TEM setor** — as duas transações nascem com `setor_id`
+     **nulo**. ⚠️ **O aprovador com setor não é detalhe, é a prova inteira:**
+     aprovando com um usuário sem setor, `trg_preencher_setor` produziria nulo
+     sozinho e o teste passaria mesmo sem a guarda 9a — verde falso do molde de
+     29/08. Com aprovador **com** setor, quem esquecer a 9a vê a transação nascer
+     **no setor do aprovador** e o caso fica vermelho. **E a âncora positiva na
+     mesma prova:** o mesmo aprovador, num pedido **com** setor escolhido, gera
+     transação **naquele** setor — não no dele.
+   - 🔴 **a invariante de espaço que substitui a FK composta** (§4.4): para toda
+     parcela gravada, `transacoes.espaco_id = pedido_parcelas.espaco_id`. É
+     **uma** asserção dentro deste caso, e é o que segura a integridade que a
+     chave estrangeira simples não segura.
 4. 🔴 **Imutabilidade do aprovado.** `update pedidos set desconto_pct = 40 where
    status = 'aprovado'` → **0 linhas ou `42501`** — **e** o mesmo update num
    rascunho **sucede** (âncora). Idem para `criado_por`. Idem para o insert direto
@@ -1359,7 +1643,18 @@ e é o preço de D3.
 5. 🔴 **Escrita direta em `pedido_parcelas` é recusada** para qualquer um dos três
    (`42501`) — **e** o `select` na mesma tabela funciona para os três (âncora: a
    tabela existe e é legível, o teste não está passando por engano).
-6. 🔴 **Cancelamento — quatro provas no mesmo caso.**
+6. 🔴 **Cancelamento — seis provas no mesmo caso.**
+   - 🔴 **O alcance de setor** (perna 2 da guarda 3a, §5.6): o **gerente com o
+     verbo**, de escopo `setor`, tenta cancelar um pedido **de outro setor** →
+     **`42501`**, e as transações daquele setor **continuam todas lá**; **e o
+     mesmo gerente cancela um pedido do setor DELE** → sucede, na mesma prova
+     (âncora positiva). Sem este par, um gerente restrito ao setor A apaga o
+     financeiro do setor B pela RPC, contornando `transacoes_delete`.
+   - 🔴 **O status** (guarda 3z, §5.6): `cancelar_pedido` sobre um **rascunho**
+     → **`42501`**, e o pedido **continua `rascunho`** (não vira `cancelado`);
+     **e** o mesmo chamador cancela um pedido **aprovado** que ele pode → sucede
+     (âncora). E a segunda chamada sobre o **já cancelado** → **`42501`**, não
+     um noop silencioso.
    - **A alçada, nos dois sentidos** (a guarda 3a de §5.6): o **vendedor sem o
      verbo** chama `cancelar_pedido` no pedido de 10% que o gerente aprovou →
      **`42501`**, o status continua `aprovado` **e as duas transações continuam
@@ -1369,7 +1664,8 @@ e é o preço de D3.
      **sucede** (segunda âncora: a alçada de cancelar é a de aprovar aquele
      pedido, §5.6).
    - **O caminho feliz:** com as duas parcelas pendentes, `cancelar_pedido` apaga
-     as **duas** transações e o status vira `cancelado`.
+     as **duas** transações, o status vira `cancelado` — **e a função devolve
+     `2`**, o inteiro da assinatura fixada em §5.6.
    - **A parcela já recebida:** num pedido com **uma parcela `efetivada = true`**,
      `cancelar_pedido` **levanta exceção** e **nenhuma** das transações some (a
      recusa é atômica, não parcial).
@@ -1445,7 +1741,21 @@ Asserções:
 2. o pedido mockado aparece com o **número** e o **total** exatos;
 3. as **duas parcelas** aparecem com as datas certas — a prova visual da D4;
 4. o pedido `rascunho` mostra **"rascunho"** na coluna Nº e o aprovado mostra o
-   número (âncora positiva do mesmo teste).
+   número (âncora positiva do mesmo teste);
+5. 🔴 **a costura com Comercial, que não tinha prova nenhuma** (§7.2): `goto` em
+   `/__preview/empresa-vendas?novo=<id da oportunidade mockada>` e **o diálogo
+   abre já preenchido**, com cliente e oportunidade **travados** — **e** o mesmo
+   `goto` **sem** `?novo=` **não** abre diálogo nenhum (âncora positiva na mesma
+   prova). É leitura de URL e render, **sem clique de mutação**: cabe na política
+   de fumaça vigente e **não abre suíte nova**.
+
+**E a outra ponta da costura vai para o smoke que já existe**, não para um
+arquivo novo: `app/tests/visual-empresa/comercial.spec.ts` ganha **uma**
+asserção — na linha de uma oportunidade `ganho`, a ação **"Gerar pedido"**
+aparece e aponta para `/empresa/vendas?novo=<id>`; na linha de uma oportunidade
+que **não** está em `ganho`, ela **não** aparece (âncora positiva na mesma
+prova). Estender um smoke existente com uma asserção é o que a política permite;
+um segundo arquivo de browser para a fase, não.
 
 ⚠️ **A dívida 87** (`docs/ROADMAP-EMPRESA.md:715`) registra que `__preview` nunca
 casa `pathname.startsWith(item.para)`, então a topbar **não** é prova de nada aqui
@@ -1588,9 +1898,9 @@ de coluna não sofrem do `search_path` da função) — mas se alguma passar a g
 
 ## 12. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–113** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–116** (a última hoje é a
 99, `:735`), em seção nova *"Da fase Vendas — pedido, desconto e parcelas
-(04/09)"*.
+(04/09)"*. As três últimas nasceram da **auditoria externa de 04/09**.
 
 | # | Resumo |
 |---|---|
@@ -1608,6 +1918,9 @@ Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–113** (a última hoje
 | 111 | **O gatilho de imutabilidade discrimina por GUC de transação (`vendas.motor`)**, e não por `pg_trigger_depth()` como a `0032` — porque `cancelar_pedido` é RPC direta e roda em profundidade 1 (§4.7). Toda função futura que precise mexer em pedido não-rascunho tem de conhecer e ligar o sinalizador |
 | 112 | **A alçada de cancelar é derivada da de aprovar**, não um verbo próprio (§5.6, §13 item 9) — se o dono quiser separar "quem aprova" de "quem desfaz", é um 11º verbo |
 | 113 | **O pedido carrega o próprio setor (D5), e a receita da DRE vem dele** — não de quem aprovou. A borda aceita: autor sem setor e ninguém escolhendo gera transação **sem setor**, que **some da visão de todo escopo `setor`** (a tela sugere o setor do autor justamente para isso ser raro). O pedido e as parcelas, esses, todo membro ativo já vê — o recorte de setor governa **só a linha na DRE** (§4.5, §4.6) |
+| 114 | **A ligação `pedido_parcelas.transacao_id` é FK SIMPLES para `transacoes (id)`**, e não composta por espaço: `transacoes` não tem `unique (espaco_id, id)` e criar um lá está proibido (§4.4). A integridade de espaço é garantida por **ausência de policy de escrita + a função `definer` + o teste do caso 3**, não por constraint. Se um dia `transacoes` ganhar aquele índice por outro motivo, esta FK deve virar composta |
+| 115 | **`aprovar_pedido` carimba o setor e, quando o pedido não tem setor, DESFAZ o gatilho de produção com um `update`** (guarda 9a, §4.5). `trg_preencher_setor` (`0031`) não tem discriminador de motor: sem a 9a ele grava o setor **do aprovador** e anula a D5 em silêncio. Toda função futura que insira em `transacoes` querendo setor nulo tem de conhecer isto |
+| 116 | **Aprovar pedido sem desconto passou a exigir AUTORIA** (§5.2), para bater com `cancelar_pedido`: um membro comum **não aprova mais o pedido sem desconto de um colega**. As duas funções carregam o **mesmo predicado**, e ambas ganharam a perna de **alcance de setor** — sem ela, quem tem o verbo decidiria sobre pedido de outro setor |
 
 ## 13. Assumido, revisar — o que o dono **não** decidiu
 
@@ -1672,7 +1985,14 @@ em `status <> 'cancelado'` (§4.3). Cancelar libera para um novo.
 
 **9. Quem pode cancelar um pedido aprovado?**
 · Assumido: **a mesma alçada que aprovar aquele pedido exigiu** — dono, quem tem
-`aprovar_desconto`, ou o autor quando o desconto é zero (§5.6).
+`aprovar_desconto`, ou o autor quando o desconto é zero (§5.6) — **mais o
+alcance de setor**: escopo `tudo`, ou o pedido é do setor de quem chama. As duas
+pernas são **o mesmo texto** nas duas funções desde a auditoria de 04/09.
+· ⚠️ **Consequência do "mesmo texto", e ela é de produto:** aprovar pedido **sem
+desconto de um colega** deixou de ser possível para membro comum (dívida 116).
+Era a assimetria que a auditoria pegou; consertei **apertando a aprovação**, que
+é o lado que gera dinheiro. Reverter é trocar a perna de autoria de lugar — mas
+aí a assimetria volta, e o cancelamento tem de afrouxar junto.
 · Descartado: um verbo `cancelar_pedido` próprio (quarto risco de primeira vez na
 fase, §5.3) e "qualquer membro" (é escalada de privilégio: cancelar apaga
 transações).
@@ -1700,12 +2020,24 @@ produção só com o dono mandando.**
    linhas, com as datas de hoje+30 e hoje+60, somando o total exato.
 3. **Aprovar sem desconto.** Confirmar. O pedido ganha número, vira "aprovado", e
    **duas linhas pendentes aparecem em Lançamentos**, nas datas certas.
-4. 🔴 **A prova da alçada.** Entrar com a conta de teste de funcionário
-   (`Empresa Teste QA`, memória `project-volt-empresa-conta-teste`), criar um
-   pedido com **10% de desconto** e tentar aprovar. Tem de ser **recusado**, com a
-   frase de alçada — e o pedido continua rascunho. Depois, com o dono (ou com um
-   cargo que tenha "Aprovar pedido com desconto"), aprovar o **mesmo** pedido:
-   tem de passar. **Se o primeiro passar, pare a fase.**
+4. 🔴 **A prova da alçada, pelo caminho que existe na tela.** ⚠️ **A versão
+   anterior deste passo mandava "tentar aprovar e ser recusado", e isso é
+   impossível de executar:** a tela **esconde** o botão "Aprovar" de quem não
+   pode (§7.3), então não há o que clicar, e o dono ficaria parado procurando um
+   botão que o desenho manda não existir. A recusa **pelo banco** (`42501`) é
+   provada pelo caso 2 de §8.2, **pela API** — é lá que ela vive, e não na mão.
+   O que se prova na tela é o **gating**, e assim:
+   · Entrar com a conta de teste de funcionário (`Empresa Teste QA`, memória
+   `project-volt-empresa-conta-teste`) e criar um pedido **dele** com **0% de
+   desconto**: o botão **"Aprovar pedido" aparece**, e aprovar **funciona**
+   (âncora positiva — sem ela, "o botão não apareceu" pode ser a tela quebrada).
+   · No mesmo pedido de um colega — ou pondo **10% de desconto** num rascunho
+   dele —, o botão **tem de sumir**.
+   · Depois, com o dono (ou com um cargo que tenha "Aprovar pedido com
+   desconto"), abrir o **mesmo** pedido de 10%: o botão **aparece** e a
+   aprovação **passa**.
+   **Se o funcionário sem o verbo vir o botão "Aprovar" num pedido de 10%, pare a
+   fase.**
 5. **Cancelar, e a alçada de cancelar.** Com a conta de funcionário **sem** o
    verbo, tentar cancelar o pedido de 10% que a gerência aprovou: tem de ser
    **recusado**, e as duas linhas continuam em Lançamentos. Depois, com quem tem
