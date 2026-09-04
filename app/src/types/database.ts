@@ -32,6 +32,10 @@ import type { Escopo, Permissao } from '../lib/permissoes';
 // dos estágios, que é contrato de apresentação (`agruparPorEstagio`). O módulo
 // não importa nada, então não há ciclo.
 import type { EstagioOportunidade } from '../lib/comercial';
+// `StatusPedido` vem de `lib/vendas.ts` pelo mesmo motivo de `EstagioOportunidade`
+// — é lá que mora a ORDEM (contrato de apresentação com o enum do banco,
+// migration 0054). O módulo não importa nada, então não há ciclo.
+import type { StatusPedido } from '../lib/vendas';
 
 /**
  * `public.setores` (migration 0030) — a área da empresa, criada pelo admin
@@ -147,6 +151,84 @@ type AtualizarOportunidade = Partial<
     | 'motivo_perda'
   >
 >;
+
+/**
+ * `public.pedidos`, `public.pedido_itens` e `public.pedido_parcelas`
+ * (migration 0054) — o pedido de venda (fase 1 de Vendas, setor 5 do mapa,
+ * microprocessos `5.1`/`5.3`/`5.4`). Tabelas TRANSVERSAIS ao setor: `pedidos`
+ * tem `setor_id` PRÓPRIO (D5), escolhido por quem cria o rascunho — não o do
+ * autor. Ler é de qualquer membro; escrever rascunho é de qualquer membro
+ * (autoria travada); `status` só muda pelas RPCs `aprovar_pedido`/
+ * `cancelar_pedido` (§4.5/§4.6 da spec), nunca por UPDATE direto.
+ *
+ * `pedido_itens`/`pedido_parcelas` NÃO têm `Update` client-side: itens se
+ * reescrevem por `delete` + `insert` (§7.4, sem diff por id) e parcelas só as
+ * duas RPCs `security definer` tocam (`pedido_parcelas` não tem policy de
+ * escrita nenhuma).
+ */
+type LinhaPedido = {
+  id: UUID;
+  espaco_id: UUID;
+  cliente_id: UUID;
+  oportunidade_id: UUID;
+  conta_id: UUID;
+  /** D5: o setor da VENDA. `null` é estado legítimo (autor sem setor). */
+  setor_id: UUID | null;
+  /** Nulo em rascunho; carimbado por `aprovar_pedido`. */
+  numero: number | null;
+  status: StatusPedido;
+  desconto_pct: number;
+  observacoes: string | null;
+  /** `'30/60'` → `{30,60}`. `interpretarCondicao` (`lib/vendas.ts`) faz o texto ↔ array. */
+  condicao_dias: number[];
+  criado_por: UUID | null;
+  aprovado_por: UUID | null;
+  aprovado_em: DataHoraISO | null;
+  cancelado_em: DataHoraISO | null;
+  criado_em: DataHoraISO;
+};
+
+/** `status`/`numero`/`aprovado_*`/`cancelado_*` nunca vêm do cliente — default/RPC cuidam disso. */
+type NovoPedido = Pick<LinhaPedido, 'espaco_id' | 'cliente_id' | 'oportunidade_id' | 'conta_id'> &
+  Partial<Pick<LinhaPedido, 'setor_id' | 'desconto_pct' | 'observacoes' | 'condicao_dias'>>;
+
+/**
+ * `oportunidade_id` NÃO é editável (o vínculo com a oportunidade que originou
+ * o pedido é fixo); `status`/`numero`/`aprovado_*`/`cancelado_*` só mudam
+ * pelas RPCs. Update parcial — campo omitido não mexe na coluna.
+ */
+type AtualizarPedido = Partial<
+  Pick<LinhaPedido, 'cliente_id' | 'conta_id' | 'setor_id' | 'desconto_pct' | 'condicao_dias' | 'observacoes'>
+>;
+
+type LinhaPedidoItem = {
+  id: UUID;
+  espaco_id: UUID;
+  pedido_id: UUID;
+  ordem: number;
+  descricao: string;
+  quantidade: number;
+  valor_unitario: number;
+  criado_em: DataHoraISO;
+};
+
+type NovoPedidoItem = Pick<
+  LinhaPedidoItem,
+  'espaco_id' | 'pedido_id' | 'ordem' | 'descricao' | 'quantidade' | 'valor_unitario'
+>;
+
+type LinhaPedidoParcela = {
+  id: UUID;
+  espaco_id: UUID;
+  pedido_id: UUID;
+  numero: number;
+  dias: number;
+  vencimento: DataISO;
+  valor: number;
+  /** FK SIMPLES para `transacoes(id)` — não composta (a composta é impossível, 42830). */
+  transacao_id: UUID | null;
+  criado_em: DataHoraISO;
+};
 
 /**
  * `public.cargos` (migration 0030) — o cargo REUTILIZÁVEL do espaço. Editar o
@@ -306,6 +388,76 @@ export interface Database {
           },
         ];
       };
+      // ── Vendas (0054) ───────────────────────────────────────────────────────
+      // LER é de qualquer membro ativo do espaço (a linha do pedido E as
+      // parcelas); ESCREVER o rascunho é de qualquer membro (autoria travada
+      // pelo WITH CHECK). `status` só muda por `aprovar_pedido`/
+      // `cancelar_pedido` — nenhuma policy alcança essa transição.
+      pedidos: {
+        Row: LinhaPedido;
+        Insert: NovoPedido;
+        Update: AtualizarPedido;
+        // `fk_pedido_cliente` é o que permite o select aninhado
+        // `cliente:clientes(nome)` em `services/pedidos.ts`.
+        Relationships: [
+          {
+            foreignKeyName: 'fk_pedido_cliente';
+            columns: ['espaco_id', 'cliente_id'];
+            isOneToOne: false;
+            referencedRelation: 'clientes';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      // `Update: never` — itens nunca se editam linha a linha: `atualizarPedido`
+      // reescreve a lista inteira por `delete` + `insert` (§7.4).
+      pedido_itens: {
+        Row: LinhaPedidoItem;
+        Insert: NovoPedidoItem;
+        Update: never;
+        // `fk_pedido_item_pedido` é o que permite o select REVERSO
+        // `itens:pedido_itens(*)` a partir de `pedidos` (`services/pedidos.ts`).
+        Relationships: [
+          {
+            foreignKeyName: 'fk_pedido_item_pedido';
+            columns: ['espaco_id', 'pedido_id'];
+            isOneToOne: false;
+            referencedRelation: 'pedidos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      // SEM policy de escrita nenhuma (0054, Bloco G) — só `aprovar_pedido`/
+      // `cancelar_pedido` (`security definer`) tocam esta tabela. `Insert`/
+      // `Update: never`: o cliente nunca grava aqui pela porta normal.
+      pedido_parcelas: {
+        Row: LinhaPedidoParcela;
+        Insert: never;
+        Update: never;
+        // As DUAS relações que `parcelas:pedido_parcelas(*, transacao:transacoes(...))`
+        // precisa: `fk_pedido_parcela_pedido` para o select REVERSO a partir de
+        // `pedidos`, e a FK simples de `transacao_id` para o segundo nível
+        // aninhado (`transacao:transacoes(...)`), no molde do aviso 2 da 0054 —
+        // nome de constraint AUTOGERADO pelo Postgres (`<tabela>_<coluna>_fkey`),
+        // porque a FK nasceu inline (`references public.transacoes (id)`), sem
+        // `constraint <nome>` explícito.
+        Relationships: [
+          {
+            foreignKeyName: 'fk_pedido_parcela_pedido';
+            columns: ['espaco_id', 'pedido_id'];
+            isOneToOne: false;
+            referencedRelation: 'pedidos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'pedido_parcelas_transacao_id_fkey';
+            columns: ['transacao_id'];
+            isOneToOne: false;
+            referencedRelation: 'transacoes';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       cargos: {
         Row: LinhaCargo;
         Insert: NovoCargo;
@@ -420,6 +572,29 @@ export interface Database {
         Args: { p_espaco: string; p_usuario: string };
         Returns: void;
       };
+      /**
+       * 0054 (fase Vendas, Bloco E) — aprova um rascunho: recalcula o total no
+       * servidor, materializa `pedido_parcelas` e cria UMA transação de entrada
+       * pendente por parcela. `security definer`, oito guardas de alçada/setor/
+       * premissa. Devolve o NÚMERO carimbado do pedido — não booleano/void, o
+       * chamador precisa de um fato conferível de volta.
+       * `services/pedidos.ts` retenta UMA vez em `23505` (colisão de
+       * `uq_pedidos_numero` sob aprovações concorrentes).
+       */
+      aprovar_pedido: {
+        Args: { p_pedido: string };
+        Returns: number;
+      };
+      /**
+       * 0054 (fase Vendas, Bloco F) — cancela um pedido APROVADO e apaga as
+       * transações pendentes que ele gerou. `security definer`, mesma alçada e
+       * mesmo alcance de setor de `aprovar_pedido`. Devolve QUANTAS transações
+       * foram apagadas (inteiro, zero é resposta legítima) — não boolean/void.
+       */
+      cancelar_pedido: {
+        Args: { p_pedido: string };
+        Returns: number;
+      };
     };
     Enums: {
       tipo_conta: Conta['tipo'];
@@ -434,6 +609,8 @@ export interface Database {
       // `lib/permissoes.ts`, e o spec dela cobra a ordem contra a migration.
       escopo_cargo: Escopo;
       permissao_cargo: Permissao;
+      // 0054 — a ORDEM espelha `STATUS_PEDIDO` de `lib/vendas.ts`, valor a valor.
+      status_pedido: StatusPedido;
     };
     CompositeTypes: Record<string, never>;
   };
