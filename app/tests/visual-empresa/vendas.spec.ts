@@ -70,6 +70,7 @@ const OPORTUNIDADE_GANHA = {
   motivo_perda: null,
   criado_em: '2026-09-01T11:00:00Z',
   cliente: { nome: 'Padaria Central' },
+  projeto: [],
 };
 
 /** `numero: null` -- ainda não passou por `aprovar_pedido`. Sem parcela nenhuma. */
@@ -91,6 +92,7 @@ const PEDIDO_RASCUNHO = {
   cancelado_em: null,
   criado_em: '2026-09-14T10:00:00Z',
   cliente: { nome: 'Padaria Central' },
+  projeto: [],
   itens: [
     {
       id: 'item-1',
@@ -125,6 +127,7 @@ const PEDIDO_APROVADO = {
   cancelado_em: null,
   criado_em: '2026-09-10T10:00:00Z',
   cliente: { nome: 'Padaria Central' },
+  projeto: [],
   itens: [
     {
       id: 'item-2',
@@ -184,6 +187,7 @@ const PEDIDO_CANCELADO = {
   cancelado_em: '2026-09-12T09:00:00Z',
   criado_em: '2026-09-04T10:00:00Z',
   cliente: { nome: 'Padaria Central' },
+  projeto: [],
   itens: [
     {
       id: 'item-3',

@@ -374,7 +374,7 @@ export function PedidosDoEspaco({
                           Cancelar pedido
                         </Button>
                       ) : null}
-                      {p.status === 'aprovado' && p.projeto[0] ? (
+                      {p.status === 'aprovado' && p.projeto?.[0] ? (
                         <Link
                           to={`${paths.empresaOrcamento}?aba=projetos`}
                           className="inline-flex h-9 items-center text-sm font-medium text-accent-strong underline underline-offset-2 hover:no-underline"
