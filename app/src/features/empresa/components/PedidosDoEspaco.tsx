@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, GlassCard, cn } from '../../../components/ui';
 import { RotuloDeMicroprocesso } from './RotuloDeMicroprocesso';
 import { AddPedidoDialog } from './AddPedidoDialog';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import {
+  useAbrirProjetoDoPedido,
   useApagarPedido,
   useAprovarPedido,
   useAtualizarPedido,
@@ -20,9 +22,10 @@ import {
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { avisar } from '../../../lib/avisos';
 import { ehTabelaAusente, type AlteracaoDePedido, type EntradaDeItem, type EntradaDePedido, type Pedido } from '../../../lib/services/pedidos';
-import { pedidoEditavel, rotuloDoStatus, subtotalCent, totalCent } from '../../../lib/vendas';
+import { pedidoEditavel, podeAbrirProjeto, rotuloDoStatus, subtotalCent, totalCent } from '../../../lib/vendas';
 import { formatBRL, formatData } from '../../../lib/format';
 import { mensagemDoBanco } from '../../../lib/onboarding';
+import { paths } from '../../../routes/paths';
 import type { UUID } from '../../../types';
 
 /**
@@ -105,6 +108,7 @@ export function PedidosDoEspaco({
   const duplicar = useDuplicarPedido(espacoId);
   const aprovarMut = useAprovarPedido(espacoId);
   const cancelarMut = useCancelarPedido(espacoId);
+  const abrirProjetoMut = useAbrirProjetoDoPedido(espacoId);
 
   const [aberto, setAberto] = useState(false);
   const [emEdicao, setEmEdicao] = useState<Pedido | null>(null);
@@ -113,6 +117,7 @@ export function PedidosDoEspaco({
   const [paraExcluir, setParaExcluir] = useState<Pedido | null>(null);
   const [paraAprovar, setParaAprovar] = useState<Pedido | null>(null);
   const [paraCancelar, setParaCancelar] = useState<Pedido | null>(null);
+  const [paraAbrirProjeto, setParaAbrirProjeto] = useState<Pedido | null>(null);
   const [selecionadoId, setSelecionadoId] = useState<string | null>(null);
 
   // Chegou um `?novo=` novo (T9): abre a criação já travada nesse cliente/oportunidade.
@@ -161,6 +166,23 @@ export function PedidosDoEspaco({
 
   const podeAprovar = podeAgirSobrePedido;
   const podeCancelar = podeAgirSobrePedido;
+
+  /**
+   * Predicado IRMAO de `podeAgirSobrePedido`, nao o mesmo -- de proposito.
+   * `podeAbrirProjeto` (`lib/vendas.ts`) tem DUAS pernas de alcada (dono ou
+   * `aprovar_desconto`), sem a terceira (desconto zero + autoria propria) que
+   * `podeAgirSobrePedido` tem: a RPC do handoff nao concede essa terceira
+   * perna (spec §7.4/§9.4), e reusar o predicado de aprovar/cancelar mostraria
+   * o botao ao vendedor comum no proprio pedido com 0% de desconto, so para o
+   * clique voltar `42501`. Nao "simplifique" os dois de volta num so.
+   */
+  function podeAbrirProjetoDoPedido(p: Pedido): boolean {
+    if (vinculo === null) return false;
+    return podeAbrirProjeto(
+      { papel: vinculo.papel ?? '', permissoes: vinculo.permissoes, escopo: vinculo.escopo ?? '', setorId: vinculo.setorId },
+      p,
+    );
+  }
 
   function podeEditar(p: Pedido): boolean {
     if (!pedidoEditavel(p.status) || vinculoPending || vinculo === null) return false;
@@ -232,6 +254,16 @@ export function PedidosDoEspaco({
     setParaCancelar(null);
     cancelarMut.mutate(alvo.id, {
       onSuccess: () => avisar.sucesso('Pedido cancelado'),
+      onError: (e) => avisar.erro(mensagemDoBanco(e)),
+    });
+  }
+
+  function confirmarAberturaDeProjeto() {
+    if (!paraAbrirProjeto) return;
+    const alvo = paraAbrirProjeto;
+    setParaAbrirProjeto(null);
+    abrirProjetoMut.mutate(alvo.id, {
+      onSuccess: () => avisar.sucesso('Projeto aberto'),
       onError: (e) => avisar.erro(mensagemDoBanco(e)),
     });
   }
@@ -342,6 +374,18 @@ export function PedidosDoEspaco({
                           Cancelar pedido
                         </Button>
                       ) : null}
+                      {p.status === 'aprovado' && p.projeto[0] ? (
+                        <Link
+                          to={`${paths.empresaOrcamento}?aba=projetos`}
+                          className="inline-flex h-9 items-center text-sm font-medium text-accent-strong underline underline-offset-2 hover:no-underline"
+                        >
+                          Projeto aberto: {p.projeto[0].projeto.nome}
+                        </Link>
+                      ) : p.status === 'aprovado' && podeAbrirProjetoDoPedido(p) ? (
+                        <Button type="button" variant="secondary" size="sm" onClick={() => setParaAbrirProjeto(p)}>
+                          Abrir projeto
+                        </Button>
+                      ) : null}
                       {p.status === 'cancelado' ? (
                         <Button type="button" variant="secondary" size="sm" onClick={() => duplicarECorrigir(p)}>
                           Duplicar em novo rascunho
@@ -416,6 +460,16 @@ export function PedidosDoEspaco({
         titulo="Cancelar pedido"
         descricao="Isso apaga as parcelas ainda pendentes deste pedido e libera a oportunidade para um pedido novo. Uma parcela já recebida, ou alterada a mão no caixa, trava o cancelamento até ser ajustada."
         confirmLabel="Cancelar pedido"
+      />
+
+      {/* Handoff (5.7): cria uma linha em `projetos` e o vinculo em `pedido_projetos` -- sem update otimista, quem decide e o banco. */}
+      <ConfirmDialog
+        open={paraAbrirProjeto !== null}
+        onClose={() => setParaAbrirProjeto(null)}
+        onConfirm={confirmarAberturaDeProjeto}
+        titulo="Abrir projeto"
+        descricao="Isso cria um projeto em Orçamento com a receita prevista deste pedido, para a operação acompanhar a execução."
+        confirmLabel="Abrir projeto"
       />
     </GlassCard>
   );
