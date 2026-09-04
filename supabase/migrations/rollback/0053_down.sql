@@ -1,0 +1,20 @@
+-- ============================================================================
+-- ROLLBACK DA 0053 -- ESTE ARQUIVO NAO E UMA MIGRATION.
+--
+-- ATENCAO -- ELE NAO DESFAZ NADA, E ISSO E UMA LIMITACAO DO POSTGRES, NAO UM
+-- ESQUECIMENTO. Nao existe `alter type ... drop value`. Um valor acrescentado
+-- a um enum e permanente; a unica forma de remove-lo seria recriar o tipo
+-- inteiro (drop type + create type), o que exigiria derrubar e recriar TODAS
+-- as colunas e funcoes que o referenciam -- `cargos.permissoes`,
+-- `espacos_onde_posso(permissao_cargo)`, `pode_outorgar_cargo` e as policies
+-- de `transacoes`/`categorias`/`cargos`. Isso e destrutivo demais para um
+-- rollback e nao esta implementado aqui de proposito. Mesmo precedente do
+-- rollback/0042_down.sql.
+--
+-- O que fazer se a fase Vendas for revertida: rode o rollback da 0054
+-- primeiro. O valor de enum fica no banco sem nenhuma policy consultando-o --
+-- inerte, exatamente como `usar_consultor` ja ficou antes de ganhar motor.
+-- Isso nao abre buraco: verbo sem ponto de aplicacao nao concede nada.
+-- ============================================================================
+
+-- Intencionalmente vazio. Ver o cabecalho.

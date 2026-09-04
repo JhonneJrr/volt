@@ -18,7 +18,11 @@
  * dono OU o verbo. O `gerir_categorias` também já saiu: a 0043 (Tarefa 2 da
  * Fase Empresa 6) o consome nas três policies de escrita de `categorias`. O
  * `gerir_cargos` também já saiu: a 0045 (Tarefa 4 da Fase Empresa 6) o
- * consome nas três policies de escrita de `cargos`.
+ * consome nas três policies de escrita de `cargos`. O `aprovar_desconto`
+ * ainda está PENDENTE: a T1 da fase Vendas só acrescenta o valor ao enum
+ * (0053) e a este arquivo; o ponto de aplicação (`aprovar_pedido()`) nasce
+ * na T2, migration 0054. Até lá o verbo fica em `MOTOR_PENDENTE`
+ * (`tests/permissoes.spec.ts`).
  *
  * ── Por que este conjunto e não os dez do mockup ──────────────────────────────
  * "Aprovar pagamento", "Ver a DRE" e "Conciliar banco" aparecem no mockup
@@ -46,6 +50,7 @@ export const PERMISSOES = [
   'usar_consultor',
   'gerir_categorias',
   'gerir_cargos',
+  'aprovar_desconto',
 ] as const;
 
 export type Permissao = (typeof PERMISSOES)[number];
@@ -70,6 +75,7 @@ export const ROTULO_PERMISSAO: Record<Permissao, string> = {
   usar_consultor: 'Falar com o Consultor',
   gerir_categorias: 'Criar e apagar categorias do setor',
   gerir_cargos: 'Criar e apagar cargos abaixo do dela',
+  aprovar_desconto: 'Aprovar pedido com desconto',
 };
 
 /** "Vê" e "pode" são coisas separadas — o mockup insiste nisso, e a tela também. */

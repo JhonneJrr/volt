@@ -1,0 +1,24 @@
+-- ============================================================================
+-- 0053 -- Um verbo novo em `permissao_cargo`, e SO isso.
+--
+-- ## Por que uma migration so para isto
+-- O Postgres NAO permite USAR um valor de enum na MESMA transacao em que ele
+-- foi acrescentado (erro 55P04, "unsafe use of new value of enum type"). A
+-- policy/funcao que consome este verbo (`aprovar_pedido`) vive na migration
+-- 0054, entao o `alter type` tem de ficar sozinho, numa migration anterior.
+-- Nao acrescente NADA a este arquivo: qualquer policy, funcao ou update que
+-- mencione 'aprovar_desconto' aqui quebra a aplicacao. Mesmo precedente da
+-- 0042_verbos_de_gestao.sql:1-14.
+--
+-- ## O verbo
+-- `aprovar_desconto` -- governa SO a aprovacao de um pedido de venda com
+-- desconto percentual MAIOR que zero (fase Vendas, setor 5 do mapa). Quem nao
+-- tem o verbo so aprova pedido do proprio desconto zero; quem tem, aprova
+-- qualquer desconto dentro do alcance de setor do cargo. O ponto de aplicacao
+-- e a funcao `aprovar_pedido(uuid)`, que nasce na 0054.
+--
+-- Idempotente (`if not exists`). PG 17.6 (Supabase); provado no PGlite via
+-- app/tests/permissoes.spec.ts.
+-- ============================================================================
+
+alter type public.permissao_cargo add value if not exists 'aprovar_desconto';
