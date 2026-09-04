@@ -104,6 +104,13 @@ export const paths = {
    * sub-abas em `?aba=`, default `oportunidades`.
    */
   empresaComercial: '/empresa/comercial',
+  /**
+   * Vendas (fase 1 de Vendas, 04/09/2026) — a 11ª aba. Pedido que nasce de uma
+   * oportunidade `ganho`, com itens, desconto sob alçada e, ao ser aprovado,
+   * uma conta a receber por parcela em `transacoes` — o setor 5 do
+   * `docs/MAPA-DE-PROCESSOS.md`. Uma sub-aba em `?aba=`, default `pedidos`.
+   */
+  empresaVendas: '/empresa/vendas',
   empresaDre: '/empresa/dre',
   /**
    * Análises (Task 16, microprocessos `2.4`–`2.6`) — a ÚNICA tela do Volt
@@ -146,6 +153,8 @@ export const paths = {
   previewEmpresaContas: '/__preview/empresa-contas',
   /** Preview de DEV da aba Comercial (fase 1 de Comercial), sem sessão. Igual às outras `__preview`. */
   previewEmpresaComercial: '/__preview/empresa-comercial',
+  /** Preview de DEV da aba Vendas (fase 1 de Vendas), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaVendas: '/__preview/empresa-vendas',
   /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
   previewEmpresaDre: '/__preview/empresa-dre',
   /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */

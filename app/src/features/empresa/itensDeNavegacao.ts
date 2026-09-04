@@ -1,5 +1,5 @@
 import {
-  BarChart3, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, Target, Users,
+  BarChart3, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, ShoppingCart, Target, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 
@@ -60,6 +60,11 @@ export interface ItemDeNavegacao {
  * de Comercial, setor 4 do mapa). Ao fim do grupo, e não intercalado: assim
  * nenhum item existente muda de posição — só "Hierarquia" desliza do índice 8
  * para o 9, e as asserções de contagem foram ajustadas na mesma fase.
+ *
+ * O 11º item, "Vendas", entrou em 04/09 pelo mesmo motivo: ao FIM do grupo
+ * `operacao`, logo depois de "Comercial" (fase 1 de Vendas, setor 5 do mapa).
+ * Nasce funcional (pedido, itens, desconto sob alçada, conta a receber por
+ * parcela) — sem `emDesenvolvimento`.
  */
 export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
   const itens: ItemDeNavegacao[] = [
@@ -68,6 +73,7 @@ export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
     { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass,     grupo: 'operacao' },
     { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao', emDesenvolvimento: true },
     { para: paths.empresaComercial,   rotulo: 'Comercial',   Icone: Target,        grupo: 'operacao' },
+    { para: paths.empresaVendas,      rotulo: 'Vendas',      Icone: ShoppingCart,  grupo: 'operacao' },
     { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3,     grupo: 'analise'  },
     { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart,     grupo: 'analise'  },
     { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale,         grupo: 'analise'  },

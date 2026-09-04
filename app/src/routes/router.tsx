@@ -28,6 +28,7 @@ import {
   PainelPage,
   PendenciasPage,
   PerfilPage,
+  VendasPage,
 } from '../features/empresa/lazy';
 import App from '../App';
 
@@ -540,6 +541,27 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <ComercialPage /> }],
   },
+  // Preview de DEV: a aba Vendas (fase 1 de Vendas), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima — `VendasPage` chama `usePedidos`
+  // de verdade, então sem um ESPAÇO ATIVO aqui ela ficaria com
+  // `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaVendas,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <VendasPage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -605,6 +627,10 @@ export const router = createBrowserRouter([
           // Comercial (fase 1 de Comercial, 03/09) — a 10ª aba: carteira de
           // clientes e funil de oportunidades, o setor 4 do mapa.
           { path: paths.empresaComercial, element: <ComercialPage /> },
+          // Vendas (fase 1 de Vendas, 04/09) — a 11ª aba: pedido de venda com
+          // itens, desconto sob alçada e conta a receber por parcela, o setor
+          // 5 do mapa.
+          { path: paths.empresaVendas, element: <VendasPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
           // Análises (Task 16) — janela de tendência (3/6/12 meses), entre
           // DRE e Orçamento (apurar → analisar → planejar na navegação).
