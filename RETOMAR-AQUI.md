@@ -1,49 +1,40 @@
 # RETOMAR AQUI
 
-## ⏸️ PAUSADO NO MEIO DA FASE 2 DE VENDAS — 04/09, a pedido do dono
+## ✅ FASE 2 DE VENDAS FECHADA E PUBLICADA — 04/09
 
-**Onde parou:** 8 das 14 tarefas do plano feitas e commitadas. HEAD `102b18e`.
+**Setor 5 — Vendas está COMPLETO.** Os quatro microprocessos que faltavam
+(`5.2` política, `5.5` cadastro definitivo, `5.6` comissão, `5.7` handoff)
+estão no ar.
 
-| Tarefa | Situação | Commit |
-|---|---|---|
-| T1 `ehTabelaAusente` + PGRST202/42883 | feita | `cf210a9` |
-| T2 migration `0055` + 9 casos em PGlite | feita | `4391f82` |
-| T3 as OITO puras | feita | `b230904` |
-| T4 tipos + `services/comissoes.ts` | feita | `7ab356e` |
-| T5 `services/pedidos.ts` + `clientes.ts` | feita | `9933857` |
-| T6 hooks | feita | `75e1ba7` |
-| T7 aba Comissões | feita | `1de21ff` |
-| T8 aba Política | feita | `102b18e` |
-| **T9 sub-abas da `VendasPage`** | ⚠️ **INTERROMPIDA** | — |
-| T10 a T14 | não começadas | — |
+| O que | Prova |
+|---|---|
+| **30 commits publicados** | `1831712 → e7deb96`, avanço direto em `master` |
+| **`0055` aplicada em produção** | 103 de 103 instruções, ensaio a seco com contagem cruzada por dois caminhos |
+| **Portão verde** | lint 0 avisos · build limpo · `unit` 900/900 · `visual-empresa` 498/499 |
+| **PostgREST recarregado** | as 3 tabelas novas dão **401**, uma inventada dá **404** — prova por contraste |
 
-✅ **ATUALIZAÇÃO (2ª pausa):** o código da T9 está COMPLETO e correto — as três
-abas (`pedidos`, `comissoes`, `politica`) no `ABAS`, no `ehAbaId` e nos painéis.
-**`visual-empresa` rodou: 497 passaram, 1 falhou** — e a falha é a dívida
-PRÉ-EXISTENTE de sempre (`eixo-saida-entrada.spec.ts`, dois links "Venda de
-setembro" na Agenda), não foi a T9. **Falta só rodar `unit`** (foi interrompida
-no meio, sem resultado) **e commitar.**
+**A causa raiz que a `0055` corrigiu, e vale para TODA fase futura:** o
+privilégio padrão do papel `postgres` em `public` passou de `arwd` para **`r`**
+— medido no catálogo, antes e depois. Tabela nova nasce **só com leitura**;
+**toda migration futura que criar tabela para o cliente escrever tem de
+declarar o `grant`** (dívida 130).
 
-🔴 **`app/src/features/empresa/VendasPage.tsx` continua MODIFICADO e NÃO commitado.**
-O agente da T9 foi parado logo depois de o build passar, **antes de rodar os
-testes**. Ao retomar: `git diff app/src/features/empresa/VendasPage.tsx` para ver
-o que existe, rodar `unit` e `visual-empresa` **projeto por projeto**, e só
-então commitar. ⚠️ **A T9 mexe em navegação, e a fase 1 quebrou 17
-asserções de contagem fazendo isso** — se um teste contar abas ou itens de nav,
-conserte o TESTE para o número novo, não o código para caber no teste velho.
+### 🔴 O QUE PRECISA DE VOCÊ — em ordem
 
-**Autorizações que o dono deu e continuam valendo:** aplicar a `0055` em
-produção **e** fazer push, depois do portão verde. Nada disso foi feito ainda —
-**a `0055` NÃO está aplicada e nada foi publicado.** O rito da aplicação está na
-T15 do plano, e a prova do catálogo **antes e depois** é obrigatória (a
-alteração de privilégio por coluna em `clientes` é a única parte que mexe em
-estado que já existe com dado real).
+1. **A prova do gatilho em produção não foi feita.** É o passo 7 do rito
+   (T15): aprovar **um pedido de teste** e conferir que nasceu **uma linha em
+   `pedido_comissoes`**. Eu não fiz porque cria dado real na sua base, e você
+   não estava para decidir. **Nenhum `select` de catálogo prova gatilho
+   funcionando** — só a PGlite (9 casos verdes) e o seu roteiro.
+2. **O roteiro manual de 6 passos** está na §15 da spec. 🔴 **No passo 6, se o
+   CPF aparecer para o funcionário de escopo `setor`, PARE A FASE** — é a
+   dívida 78 voltando.
+3. **Revisar as decisões assumidas** (§14 da spec), em especial: comissão sobre
+   o líquido (D5, dívida 122) e a ficha do cliente passando a abrir para todo
+   membro em leitura (dívida 138).
 
-**Onde está o resto:** plano em `docs/superpowers/plans/2026-09-04-vendas-fase2.md`
-(15 tarefas, cada uma com Steps e critério de pronto); spec em
-`docs/superpowers/specs/2026-09-04-vendas-fase2-design.md` (4 auditorias externas,
-36 defeitos consertados antes de existir código); dívidas 120–139 na §13 da spec,
-**ainda não transcritas para o ROADMAP** (é tarefa da T14).
+**Dívidas 120–140** estão no `docs/ROADMAP-EMPRESA.md`.
+**Próxima da fila:** Contratos (setor 6).
 
 ---
 
