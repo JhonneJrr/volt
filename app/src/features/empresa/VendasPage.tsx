@@ -4,7 +4,9 @@ import { useSearchParams } from 'react-router-dom';
 import { cn } from '../../components/ui';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 import { useOportunidades } from '../../lib/hooks';
+import { ComissoesDoEspaco } from './components/ComissoesDoEspaco';
 import { PedidosDoEspaco } from './components/PedidosDoEspaco';
+import { PoliticaDoEspaco } from './components/PoliticaDoEspaco';
 
 /**
  * Vendas (fase 1 de Vendas, 04/09/2026) — a 11ª aba do Volt Empresa, abrindo o
@@ -35,17 +37,27 @@ import { PedidosDoEspaco } from './components/PedidosDoEspaco';
  * -- a montagem do componente lê `?novo=` do zero e não distingue "primeira
  * vez" de "usuário já fechou e recarregou a página".
  *
- * Mecanismo de sub-abas copiado de `ComercialPage.tsx:31-94` — **uma** aba só
- * (`Pedidos`), porque `5.6` (comissão) é a segunda e reformar depois custa
- * mais que já nascer com a estrutura de `?aba=`.
+ * Mecanismo de sub-abas copiado de `ComercialPage.tsx:31-94` — nasceu com
+ * **uma** aba só (`Pedidos`) porque `5.6` (comissão) seria a segunda e
+ * reformar depois custaria mais que já nascer com a estrutura de `?aba=`.
+ *
+ * ── T9 fecha o setor 5 com as outras duas sub-abas ───────────────────────────
+ * `Comissões` (`5.6` apuração de comissão) e `Política` (`5.2` conferência da
+ * política comercial) chegam como painéis irmãos de `Pedidos`, no mesmo
+ * mecanismo -- `ComissoesDoEspaco` e `PoliticaDoEspaco` (T7/T8) já existiam
+ * prontos, esta tarefa só os encaixa. Continua abrindo em `pedidos`.
  */
 
-const ABAS = [{ id: 'pedidos', rotulo: 'Pedidos' }] as const;
+const ABAS = [
+  { id: 'pedidos', rotulo: 'Pedidos' },
+  { id: 'comissoes', rotulo: 'Comissões' },
+  { id: 'politica', rotulo: 'Política' },
+] as const;
 
 type AbaId = (typeof ABAS)[number]['id'];
 
 function ehAbaId(valor: string | null): valor is AbaId {
-  return valor === 'pedidos';
+  return valor === 'pedidos' || valor === 'comissoes' || valor === 'politica';
 }
 
 export function VendasPage() {
@@ -131,6 +143,8 @@ export function VendasPage() {
             limparNovo={limparNovo}
           />
         )}
+        {aba === 'comissoes' && <ComissoesDoEspaco espacoId={espacoId} />}
+        {aba === 'politica' && <PoliticaDoEspaco espacoId={espacoId} />}
       </PainelQueEntra>
     </div>
   );
