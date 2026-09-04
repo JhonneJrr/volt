@@ -7,6 +7,7 @@ import {
   useApagarPedido,
   useAprovarPedido,
   useAtualizarPedido,
+  useCancelarPedido,
   useClientes,
   useContas,
   useCriarPedido,
@@ -54,17 +55,25 @@ import type { UUID } from '../../../types';
  * colapsam: colapsar inventaria um incidente para quem só não tem alcance.
  *
  * ── Gating por verbo é conveniência, não segurança ───────────────────────────
- * Quem decide é o banco (`aprovar_pedido`, oito guardas, migration 0054). O
- * `podeAprovar` daqui só evita OFERECER um botão que a policy vai recusar --
- * a prova de verdade é o teste PGlite da T2. A guarda 6 do banco tem DUAS
- * pernas -- alçada (verbo/autoria) E alcance de setor (escopo `tudo` OU
- * mesmo setor do vínculo, comparação null-safe) -- e `podeAprovar` precisa
- * das duas: só o verbo deixava o botão aparecer para quem o banco recusaria
- * por setor.
+ * Quem decide é o banco (`aprovar_pedido`/`cancelar_pedido`, migration 0054).
+ * `podeAgirSobrePedido` daqui só evita OFERECER um botão que a policy vai
+ * recusar -- a prova de verdade é o teste PGlite da T2. As duas guardas do
+ * banco (alçada -- dono, OU `aprovar_desconto`, OU desconto zero + autoria --
+ * E alcance de setor -- escopo `tudo` OU mesmo setor do vínculo) são o MESMO
+ * predicado nas duas funções (o comentário de `cancelar_pedido` na 0054 chama
+ * isso de "predicado idêntico, palavra por palavra"), então uma função só
+ * decide as duas ações.
+ *
+ * ── Cancelar um pedido aprovado é reversão real, não decoração ──────────────
+ * `cancelar_pedido` (0054, provada em PGlite) apaga as transações pendentes
+ * que a aprovação gerou e libera a oportunidade (`uq_pedidos_oportunidade_viva`
+ * é parcial em `status <> cancelado`) para um pedido novo. Sem o botão aqui a
+ * RPC ficava inacessível da tela -- achado C1 da revisão do branch.
  */
 export function PedidosDoEspaco({
   espacoId,
   oportunidadeParaNovoPedido = null,
+  limparNovo,
 }: {
   espacoId: UUID | null;
   /**
@@ -74,6 +83,13 @@ export function PedidosDoEspaco({
    * cliente e oportunidade travados. `null` fora desse fluxo.
    */
   oportunidadeParaNovoPedido?: { oportunidadeId: UUID; clienteId: UUID; clienteNome: string } | null;
+  /**
+   * Tira `?novo=` da URL (`VendasPage`) quando o diálogo de criação fecha --
+   * sem isto um F5 depois de fechar reabre o diálogo sozinho, porque o
+   * parâmetro continua lá e o efeito abaixo dispara de novo na remontagem.
+   * Opcional só para não quebrar quem monta este componente sem `VendasPage`.
+   */
+  limparNovo?: () => void;
 }) {
   const pedidos = usePedidos(espacoId);
   const clientes = useClientes(espacoId);
@@ -88,6 +104,7 @@ export function PedidosDoEspaco({
   const apagar = useApagarPedido(espacoId);
   const duplicar = useDuplicarPedido(espacoId);
   const aprovarMut = useAprovarPedido(espacoId);
+  const cancelarMut = useCancelarPedido(espacoId);
 
   const [aberto, setAberto] = useState(false);
   const [emEdicao, setEmEdicao] = useState<Pedido | null>(null);
@@ -95,6 +112,7 @@ export function PedidosDoEspaco({
   const [erroForm, setErroForm] = useState<string | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Pedido | null>(null);
   const [paraAprovar, setParaAprovar] = useState<Pedido | null>(null);
+  const [paraCancelar, setParaCancelar] = useState<Pedido | null>(null);
   const [selecionadoId, setSelecionadoId] = useState<string | null>(null);
 
   // Chegou um `?novo=` novo (T9): abre a criação já travada nesse cliente/oportunidade.
@@ -122,16 +140,27 @@ export function PedidosDoEspaco({
     return (membros.data ?? []).find((m) => m.usuario_id === id)?.nome ?? 'membro removido';
   }
 
-  function podeAprovar(p: Pedido): boolean {
+  /**
+   * O predicado das guardas 6/3a de `aprovar_pedido`/`cancelar_pedido`
+   * (0054), palavra por palavra: PERNA 1 alçada (dono, OU `aprovar_desconto`,
+   * OU desconto zero + autoria) E PERNA 2 alcance de setor (escopo `tudo` OU
+   * o MESMO setor do vínculo -- `null === null` cobre "sem setor" dos dois
+   * lados, o par null-safe de `is not distinct from` no banco). Faltava a
+   * perna 2 aqui (achado C4 da revisão do branch): o botão aparecia para quem
+   * o banco ia recusar por setor, e a recusa só vinha depois do clique.
+   */
+  function podeAgirSobrePedido(p: Pedido): boolean {
     if (vinculoPending || vinculo === null) return false;
     const temAlcada =
       vinculo.papel === 'dono' ||
       vinculo.permissoes?.includes('aprovar_desconto') === true ||
       (p.desconto_pct === 0 && p.criado_por === usuarioId);
     if (!temAlcada) return false;
-    // GUARDA 6, PERNA 2 de `aprovar_pedido` (0054) -- alcance de setor.
     return vinculo.escopo === 'tudo' || p.setor_id === vinculo.setorId;
   }
+
+  const podeAprovar = podeAgirSobrePedido;
+  const podeCancelar = podeAgirSobrePedido;
 
   function podeEditar(p: Pedido): boolean {
     if (!pedidoEditavel(p.status) || vinculoPending || vinculo === null) return false;
@@ -148,6 +177,7 @@ export function PedidosDoEspaco({
   function fecharDialogo() {
     setAberto(false);
     setOrigem(null);
+    limparNovo?.();
   }
 
   function salvar(entrada: EntradaDePedido, itens: EntradaDeItem[]) {
@@ -156,6 +186,7 @@ export function PedidosDoEspaco({
     const aoConcluir = () => {
       setAberto(false);
       setOrigem(null);
+      limparNovo?.();
     };
     if (emEdicao) {
       const alteracao: AlteracaoDePedido = {
@@ -191,6 +222,16 @@ export function PedidosDoEspaco({
     setParaAprovar(null);
     aprovarMut.mutate(alvo.id, {
       onSuccess: () => avisar.sucesso('Pedido aprovado'),
+      onError: (e) => avisar.erro(mensagemDoBanco(e)),
+    });
+  }
+
+  function confirmarCancelamento() {
+    if (!paraCancelar) return;
+    const alvo = paraCancelar;
+    setParaCancelar(null);
+    cancelarMut.mutate(alvo.id, {
+      onSuccess: () => avisar.sucesso('Pedido cancelado'),
       onError: (e) => avisar.erro(mensagemDoBanco(e)),
     });
   }
@@ -296,6 +337,11 @@ export function PedidosDoEspaco({
                           Aprovar
                         </Button>
                       ) : null}
+                      {p.status === 'aprovado' && podeCancelar(p) ? (
+                        <Button type="button" variant="secondary" size="sm" onClick={() => setParaCancelar(p)}>
+                          Cancelar pedido
+                        </Button>
+                      ) : null}
                       {p.status === 'cancelado' ? (
                         <Button type="button" variant="secondary" size="sm" onClick={() => duplicarECorrigir(p)}>
                           Duplicar em novo rascunho
@@ -357,8 +403,18 @@ export function PedidosDoEspaco({
         onClose={() => setParaAprovar(null)}
         onConfirm={confirmarAprovacao}
         titulo="Aprovar pedido"
-        descricao="Isso carimba o número, materializa as parcelas e lança uma conta a receber por parcela. Não pode ser desfeito por esta tela."
+        descricao="Isso carimba o número, materializa as parcelas e lança uma conta a receber por parcela. Dá para cancelar depois, por esta mesma tela, enquanto nenhuma parcela tiver sido recebida ou alterada a mão."
         confirmLabel="Aprovar pedido"
+      />
+
+      {/* Cancelar apaga dinheiro (as parcelas ainda pendentes) -- mesmo peso da aprovação. */}
+      <ConfirmDialog
+        open={paraCancelar !== null}
+        onClose={() => setParaCancelar(null)}
+        onConfirm={confirmarCancelamento}
+        titulo="Cancelar pedido"
+        descricao="Isso apaga as parcelas ainda pendentes deste pedido e libera a oportunidade para um pedido novo. Uma parcela já recebida, ou alterada a mão no caixa, trava o cancelamento até ser ajustada."
+        confirmLabel="Cancelar pedido"
       />
     </GlassCard>
   );
