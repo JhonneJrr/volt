@@ -8,7 +8,15 @@
 
 **Tech Stack:** Postgres 17.6 (Supabase) + PGlite para provar SQL; React 19 + TypeScript strict, TanStack Query, react-router (`useSearchParams`), Tailwind (tokens do tema empresa), Playwright (`playwright/test`, projetos `unit`, `visual-empresa`, `visual`).
 
-**Spec:** `docs/superpowers/specs/2026-09-04-vendas-fase1-design.md` (a partir do commit `a9084d5`, com a **D5** escrita depois). **Não re-litigar** nada da §2 (D1–D5) nem da §2.1. O que o dono **não** decidiu está na §13 e continua `assumido, revisar`.
+**Spec:** `docs/superpowers/specs/2026-09-04-vendas-fase1-design.md` (a partir do commit `8c670b7`, que traz as correções da **segunda auditoria externa**, de 04/09).
+
+> 🔴 **O que a segunda auditoria mudou, e que este plano já incorpora** — leia antes da T2:
+> 1. **A FK de `pedido_parcelas.transacao_id` é SIMPLES**, `→ transacoes (id)` `on delete set null`. A composta `(espaco_id, transacao_id) → transacoes (espaco_id, id)` que a versão anterior mandava **abortaria a migration com `42830`**: `transacoes` não tem `unique` cobrindo `(espaco_id, id)`, e **criar um lá está proibido** (spec §4.4).
+> 2. **`aprovar_pedido` ganha a guarda 9a**: com `pedidos.setor_id` nulo, o gatilho de produção `trg_preencher_setor` gravaria o setor **do aprovador** e anularia a D5 em silêncio. A 9a desfaz isso com um `update` nas linhas que a própria função acabou de inserir (spec §4.5, razão 2).
+> 3. **`aprovar_pedido` e `cancelar_pedido` carregam o MESMO predicado de alçada** (com autoria no caso de desconto zero) **e o mesmo de alcance de setor**. A assimetria anterior era real, e a correção foi do lado da aprovação (spec §5.2, §5.6).
+> 4. **`cancelar_pedido(uuid) returns integer`** (quantas transações apagou) e **exige `status = 'aprovado'`** (guarda 3z).
+> 5. **A persistência dos itens está fixada** nas assinaturas do serviço (T4) e no envio do diálogo (T6).
+> 6. **Cinco** estados de recebível na ficha, não quatro — o primeiro é `recebível cancelado` (T7). **Não re-litigar** nada da §2 (D1–D5) nem da §2.1. O que o dono **não** decidiu está na §13 e continua `assumido, revisar`.
 
 > ⚠️ **A D5 é a única decisão da §2 marcada `assumida na ausência do dono, revisar na volta`.** Ele levantou a consequência (um gerente de outro setor não veria a venda que ele mesmo puxou), mandou resolvê-la e autorizou **a opção completa**; o desenho — coluna própria de setor no pedido, trava no `WITH CHECK` e sugestão do setor do autor na tela — é da spec. **O plano executa; ele não ratifica.** A T12 é obrigada a apontar isso no `RETOMAR-AQUI.md`.
 
@@ -119,7 +127,7 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 | Rótulo do campo de setor | `Setor da venda` |
 | Ajuda do campo de setor (abaixo dele) | `A receita desta venda entra na DRE deste setor.` |
 | Rótulo da prévia de parcelas | `Parcelas, se aprovar hoje` |
-| Estados do recebível (ficha) | `pendente` · `recebido` · `recebível removido` · `lançamento fora do seu alcance` |
+| Estados do recebível (ficha), **na ordem de avaliação** | `recebível cancelado` (pedido `cancelado`) · `pendente` · `recebido` · `recebível removido` · `lançamento fora do seu alcance` |
 | Nome de aprovador que saiu da empresa | `membro removido` |
 | Erros de formulário | `Descreva o item.` · `Quantidade inválida — use um número maior que zero.` · `Valor inválido — use um número maior ou igual a zero.` · `Condição inválida — use dias separados por barra, como 30/60.` · `Escolha a conta de recebimento.` · `Adicione pelo menos um item.` |
 | Rodapé da lista | `N pedidos aprovados, R$ X` |
@@ -134,7 +142,7 @@ A fila de migrations locais não aplicadas passa a **quatro** (`0051`, `0052`, `
 | Suíte | Piso hoje | Depois desta fase |
 |---|---|---|
 | `unit` | o número medido no início da T12 | **+ 6 das puras + 7 (ou 8, com a §8.4) da migration `0054`** |
-| `visual-empresa` | idem | **+1** (o smoke novo) |
+| `visual-empresa` | idem | **+1** (o smoke novo). A asserção da costura no `comercial.spec.ts` entra **dentro** de um teste que já existe — se você preferir um `test()` próprio ali, o piso vira **+2**, e é preciso dizer qual dos dois foi feito |
 | `visual` | idem | **igual** (só mudam números dentro de asserções existentes) |
 
 ⚠️ **Medir o piso ANTES de começar** (T12, Step 1) e comparar; não copiar número de plano antigo.
@@ -241,7 +249,7 @@ git commit -m "feat(db): migration 0053 -- verbo aprovar_desconto sozinho no enu
 - Test: `app/tests/migration-0054.spec.ts`
 
 **Interfaces:**
-- Consumes: `public.permissao_cargo` **já com** `aprovar_desconto` (T1); `espacos_meus()`, `espacos_meus_como_dono()`, `espacos_onde_posso()`, **`espacos_escopo_tudo()` e `meu_setor_no(uuid)`** (`0032:116,184`, para a trava da D5); `setores (espaco_id, id)`; `uq_clientes_espaco_id` (`0052:96-97`), `uq_oportunidades_espaco_id` (`0052:181-182`), `contas (espaco_id, id)`, `transacoes (espaco_id, id)`; `ratearParcelas` de `app/src/lib/vendas.ts` (T3) **só no caso extra da §8.4**.
+- Consumes: `public.permissao_cargo` **já com** `aprovar_desconto` (T1); `espacos_meus()`, `espacos_meus_como_dono()`, `espacos_onde_posso()`, **`espacos_escopo_tudo()` e `meu_setor_no(uuid)`** (`0032:116,184`, para a trava da D5); `setores (espaco_id, id)`; `uq_clientes_espaco_id` (`0052:96-97`), `uq_oportunidades_espaco_id` (`0052:181-182`), `contas (espaco_id, id)`, **`transacoes (id)` — a primária SIMPLES, que é a única chave que existe lá para referenciar**; `ratearParcelas` de `app/src/lib/vendas.ts` (T3) **só no caso extra da §8.4**.
 - Produces: enum `public.status_pedido` (`rascunho`, `aprovado`, `cancelado`, **nesta ordem**); tabelas `public.pedidos`, `public.pedido_itens`, `public.pedido_parcelas`; as FKs compostas e os índices da spec §4.3/§4.4; **as policies** de §4.6 (quatro em `pedidos`, quatro em `pedido_itens`, **uma só — o `select`** — em `pedido_parcelas`); os dois gatilhos de §4.7; `public.aprovar_pedido(uuid) returns integer` e `public.cancelar_pedido(uuid)`, ambas `security definer` `set search_path = ''`; os três `revoke`/`grant` por função e o bloco de grants de tabela.
 
 🔴 **Esta tarefa NÃO toca produção.** Escreve arquivos e os prova em PGlite. A aplicação é a T13.
@@ -252,15 +260,17 @@ git commit -m "feat(db): migration 0053 -- verbo aprovar_desconto sozinho no enu
 |---|---|---|
 | Enum `status_pedido` | §4.2 | `create type` + uso na **mesma** migration é permitido (`0030:41,80`); a **ordem** é contrato de apresentação |
 | `pedidos` | §4.3 | **`setor_id` (D5), nullable, com `fk_pedido_setor` composta `(espaco_id, setor_id) → setores (espaco_id, id)` `on delete set null (setor_id)` e índice `(espaco_id, setor_id)`**; `oportunidade_id` e `conta_id` **not null**; `numero` **nulo em rascunho**; `condicao_dias integer[]` com os **quatro** checks (cardinalidade 1–12, `0 <= all`, `3650 >= all`, `array_position(x, null) is null`); `criado_por` **NULLABLE** com `on delete set null` (o `not null` **quebra `auth.admin.deleteUser`**, `0032:451-463`); o par `check (x >= 0)` **e** `check (x <> 'NaN'::numeric)` em toda coluna de dinheiro |
-| FKs | §4.3, §4.4 | Todas **compostas por espaço, em forma de lista** (molde `0031:97-103`): cliente/oportunidade/conta com `restrict`; itens e parcelas com `cascade`; `pedido_parcelas.transacao_id` com `on delete set null (transacao_id)` |
-| Índices | §4.3 | `uq_pedidos_espaco_id`; `uq_pedidos_numero` **parcial** (`where numero is not null`); `uq_pedidos_oportunidade_viva` **parcial** (`where status <> 'cancelado'`); os quatro de manutenção de FK/filtro |
+| FKs | §4.3, §4.4 | **Compostas por espaço, em forma de lista** (molde `0031:97-103`): cliente/oportunidade/conta com `restrict`; itens e parcelas com `cascade`. 🔴 **A ÚNICA exceção é `pedido_parcelas.transacao_id`, que é FK SIMPLES** — `references public.transacoes (id) on delete set null`. **NÃO escreva a composta:** `transacoes` não tem `unique`/`primary key` cobrindo `(espaco_id, id)` (só a PK simples `id` e o único de dedupe sobre `(espaco_id, dedupe_key)`), e o Postgres **aborta a migration inteira com `42830`** — *there is no unique constraint matching given keys*. 🔴 **E NÃO crie índice único novo em `transacoes` para viabilizá-la**: é a maior tabela do banco, em produção, e a premissa desta fase é não tocá-la. A integridade de espaço fica por conta da **ausência de policy de escrita em `pedido_parcelas` + as duas funções `definer` + a asserção do caso 3** |
+| Índices | §4.3, §4.4 | `uq_pedidos_espaco_id`; `uq_pedidos_numero` **parcial** (`where numero is not null`); `uq_pedidos_oportunidade_viva` **parcial** (`where status <> 'cancelado'`); os quatro de manutenção de FK/filtro; **e `idx_pedido_parcelas_transacao on public.pedido_parcelas (transacao_id)`**, para o `set null` não varrer a tabela a cada `delete` em `transacoes` |
 | **A trava da D5** | **§4.6** | 🔴 O `WITH CHECK` de `pedidos_insert` **e** o de `pedidos_update` exigem `espaco_id in (select public.espacos_escopo_tudo()) or setor_id is not distinct from (select public.meu_setor_no(espaco_id))` — **o mesmo predicado de `transacoes_insert`, `0032:311`, palavra por palavra**. Sem ela, quem tem escopo `proprios` empurra receita para dentro de qualquer setor **pela porta do pedido**, coisa que a policy de lançamento não deixa fazer pela porta do lançamento. **Nenhuma policy de `transacoes` é tocada** — as duas brechas históricas nasceram de reescrever policy dessa tabela (achados C1 em `0032:274-284` e I1 em `0032:315-367`) |
 | RLS | §4.6 | `pedidos_insert` com `status = 'rascunho'` no `WITH CHECK`; `pedidos_update`/`_delete` com `status = 'rascunho'` **nos dois lados**; `pedido_itens` com as **três** de escrita, o **mesmo predicado** nas três, **incluindo a perna `p.status = 'rascunho'` no insert e no delete**; `pedido_parcelas` **sem nenhuma policy de escrita** |
 | Grants | §4.6 | **Depois** de qualquer martelo; `pedido_parcelas` recebe **só `select`**, e o cabeçalho registra que a proteção real é a **ausência de policy**, não o grant (a `0016` devolve grants sem erro) |
 | Gatilhos | §4.7 | `trg_pedido_aprovado_e_imutavel` discrimina por **GUC de transação** `vendas.motor` **conjugada com a forma da transição** `aprovado → cancelado` — 🔴 **NÃO** por `pg_trigger_depth()`, que aqui abortaria a própria `cancelar_pedido` (RPC direta roda em profundidade 1); `trg_autoria_do_pedido_e_imutavel` com a exceção de `pg_trigger_depth() > 1` para o `set null` referencial |
-| `aprovar_pedido` | §4.5, §5.2 | As guardas **na ordem escrita** (1 sessão → 2 linha `for update`, e **todo `espaco_id` vem DA LINHA** → 3 vínculo ativo → 4 status rascunho → 5 tem item → 6 **alçada** → 6a oportunidade `ganho` **e** mesmo cliente → 7 total recalculado **no servidor** → 8 parcelas com `current_date` da aprovação, 8a recusa dia repetido (`22023`) e ordena → 9 insert das transações → 10 carimbo). **Parâmetro único**, de propósito |
-| **`setor_id` das transações** | **§2 D5, §4.5 razão 2** | 🔴 **É `pedidos.setor_id`, a coluna do próprio pedido** — carimbado **explicitamente** a partir da linha já travada na guarda 2 (o gatilho `trg_preencher_setor` respeita, `0031:123-125`). **Não** o setor de quem aprovou: assim quem clica em "Aprovar" não move a receita de lugar. **Se ninguém escolheu e o autor não tinha setor, fica NULO — estado legítimo, sem exceção, e NÃO cair para "o primeiro setor do espaço"** (`0031:135-146`); a consequência é que a linha some da visão de todo escopo `setor`, e a tela sugere o setor do autor para isso ser raro |
-| `cancelar_pedido` | §5.6 | Guardas 1–3 iguais, **mais a 3a de alçada** (dono **ou** `aprovar_desconto` **ou** `desconto_pct = 0` e autor); recusa **fail-closed** e **atômica** se alguma parcela estiver `efetivada = true` **ou** com `valor`/`data` diferentes do que a parcela diz; só então apaga as transações, zera `transacao_id`, marca `cancelado` |
+| `aprovar_pedido` | §4.5, §5.2 | As guardas **na ordem escrita** (1 sessão → 2 linha `for update`, e **todo `espaco_id` vem DA LINHA** → 3 vínculo ativo → 4 status rascunho → 5 tem item → 6 **alçada + alcance de setor** → 6a oportunidade `ganho` **e** mesmo cliente → 7 total recalculado **no servidor** → 8 parcelas com `current_date` da aprovação, 8a recusa dia repetido (`22023`) e ordena → 9 insert das transações → **9a o `update` que desfaz o gatilho quando o pedido não tem setor** → 10 carimbo). **Parâmetro único**, de propósito |
+| 🔴 **A guarda 6, palavra por palavra** | **§5.2** | **NÃO é `if v_desconto_pct > 0 then ...`** — essa forma deixava **qualquer membro aprovar pedido de terceiro sem desconto**, e quebrava a simetria com `cancelar_pedido`. São **duas** condições, e o texto das duas é **idêntico** ao da guarda 3a de `cancelar_pedido`: (a) `dono OR espacos_onde_posso('aprovar_desconto') OR (desconto_pct = 0 AND criado_por = auth.uid())` → senão `42501`; (b) `espacos_escopo_tudo() OR v_pedido.setor_id is not distinct from meu_setor_no(v_espaco)` → senão `42501`. Sem (b), quem tem o verbo com escopo `setor` gera receita dentro de setor alheio |
+| 🔴 **A guarda 9a** | **§4.5 razão 2** | `if v_pedido.setor_id is null then update public.transacoes set setor_id = null where id = any (<os ids recém-inseridos>); end if;` **Sem ela a D5 é anulada em silêncio:** `trg_preencher_setor` (`0031:143-146`) é `before insert`, não faz curto-circuito com setor nulo e grava o setor **de quem inseriu** — que dentro desta função é **o aprovador**. Funciona porque o gatilho é **só de insert** (`0031:156-159`) e o único `before update` de `transacoes` (`trg_autoria_imutavel`, `0032:509-512`) só olha `criado_por` (`0032:484-497`). 🔴 **NÃO republique `preencher_setor_da_transacao()`**: por ela passa todo lançamento manual do app |
+| **`setor_id` das transações** | **§2 D5, §4.5 razão 2** | 🔴 **É `pedidos.setor_id`, a coluna do próprio pedido** — carimbado **explicitamente** a partir da linha já travada na guarda 2 (o gatilho `trg_preencher_setor` respeita, `0031:123-125`). **Não** o setor de quem aprovou: assim quem clica em "Aprovar" não move a receita de lugar. **Se ninguém escolheu e o autor não tinha setor, fica NULO — estado legítimo, sem exceção, e NÃO cair para "o primeiro setor do espaço"** (`0031:135-146`); a consequência é que a linha some da visão de todo escopo `setor`, e a tela sugere o setor do autor para isso ser raro. 🔴 **E o nulo NÃO sai de graça:** com `setor_id` nulo o gatilho **não** faz curto-circuito e grava o setor do aprovador — é a **guarda 9a** (linha acima) que o desfaz |
+| `cancelar_pedido` | §5.6 | **Assinatura fixada: `public.cancelar_pedido(p_pedido uuid) returns integer`** — o inteiro é **quantas transações foram apagadas** (zero é resposta legítima). Guardas 1–3 iguais, **mais a 3z de status** (`v_pedido.status <> 'aprovado'` → `42501`: rascunho se **exclui**, não se cancela, e a segunda chamada sobre um já cancelado é erro, não noop) **e a 3a de alçada, com as DUAS pernas idênticas às da guarda 6 de `aprovar_pedido`** — alçada (dono **ou** `aprovar_desconto` **ou** `desconto_pct = 0` e autor) **e alcance de setor** (`espacos_escopo_tudo()` **ou** `setor_id is not distinct from meu_setor_no(...)`). 🔴 **A perna de setor não é zelo:** sem ela, um gerente com o verbo e escopo `setor` restrito ao setor A apaga transações do **setor B** pela RPC, contornando `transacoes_delete`. Depois: recusa **fail-closed** e **atômica** se alguma parcela estiver `efetivada = true` **ou** com `valor`/`data` diferentes do que a parcela diz; só então apaga as transações, zera `transacao_id`, marca `cancelado` e **devolve a contagem** |
 | Privilégio | §4.5 | **`revoke` antes do `grant`**, nas duas funções (a lição que a `0046` teve de existir para consertar, `0047:52-56`), mais a **auto-verificação no fim da migration** no molde de `0047:150-196` |
 
 - [ ] **Step 1: Escrever `app/tests/migration-0054.spec.ts` com os SETE casos — antes de qualquer SQL**
@@ -273,14 +283,16 @@ Molde: `app/tests/migration-0052.spec.ts` (214 linhas), com `bancoComMigrationsR
 Os sete casos, literalmente como a §8.2 da spec os define:
 
 1. **Rascunho e leitura.** O vendedor cria pedido + itens; dono e gerente **leem**; o vendedor **não** edita o rascunho do gerente (`42501`) **e** edita o próprio na mesma prova.
-2. 🔴 **A alçada, nos dois sentidos.** Mesmo pedido, `desconto_pct = 10`: vendedor → **`42501`**, pedido continua `rascunho` **e zero linhas novas em `transacoes`**; gerente com o verbo → **sucede**, status `aprovado`, `aprovado_por` = ele; vendedor aprova pedido de `desconto_pct = 0` → **sucede** (o verbo governa desconto, não pedido).
+   🔴 **Mais a trava de setor no UPDATE**, que na versão anterior deste plano não tinha caso nenhum: o vendedor, de escopo `setor`, faz `update pedidos set setor_id = <o outro setor>` **no próprio rascunho** → **`42501`** (ou zero linhas), **e** o mesmo `update` pondo de volta o setor **dele** passa, na mesma prova. Sem este par, esquecer a perna de setor no `WITH CHECK` de `pedidos_update` **passa verde** e a porta lateral de mover a venda de setor **por edição** fica aberta.
+2. 🔴 **A alçada, nos dois sentidos.** Mesmo pedido, `desconto_pct = 10`: vendedor → **`42501`**, pedido continua `rascunho` **e zero linhas novas em `transacoes`**; gerente com o verbo → **sucede**, status `aprovado`, `aprovado_por` = ele; vendedor aprova pedido de `desconto_pct = 0` **que ele mesmo criou** → **sucede** (o verbo governa desconto, não pedido). 🔴 **Mais a autoria:** o vendedor tenta aprovar um pedido de `desconto_pct = 0` **do gerente** → **`42501`**, e o pedido continua `rascunho`. É a metade que faltava para a simetria com `cancelar_pedido`; sem ela, quem afrouxar a guarda 6 de volta para `if v_desconto_pct > 0` passa verde.
 3. 🔴 **As parcelas (D4) e o setor (D5), este último NOS DOIS SENTIDOS.** Pedido de R$ 30.000,00, condição 30/60: exatamente **duas** linhas em `transacoes`, `tipo = 'entrada'`, `efetivada = false`, `conta_id` = a do pedido, `data` = base+30 e base+60, **soma = 30.000,00**; mais R$ 100,00 em 3 fechando em 100,00. **E o `setor_id` das duas linhas é o de `pedidos.setor_id`**, provado assim:
    - **positivo:** o **dono** (escopo `tudo`) grava um pedido com `setor_id` **diferente do dele**, aprova, as duas transações nascem **naquele** setor, **e o gerente daquele setor LÊ** as linhas em `transacoes` — o recorte funcionando a favor, não só contra;
    - **negativo, PELA API e não pela tela:** o **vendedor**, de escopo `setor`, tenta `insert` de pedido com `setor_id` de **outro** setor → **`42501`** (a trava de §4.6); **e o mesmo insert com o setor dele passa**, na mesma prova (âncora positiva);
-   - **borda:** pedido criado pelo **dono sem escolher setor** (e ele não tem setor) → as duas transações nascem com `setor_id` **nulo**.
+   - 🔴 **borda (a prova da guarda 9a):** pedido criado pelo **dono sem escolher setor** (e ele não tem setor), **aprovado pelo GERENTE, que TEM setor** → as duas transações nascem com `setor_id` **nulo**. ⚠️ **O aprovador com setor é a prova inteira:** se o teste aprovar com alguém sem setor, `trg_preencher_setor` produz nulo sozinho e o caso passa **mesmo sem a 9a** — verde falso do molde de 29/08. Âncora positiva na mesma prova: o **mesmo** gerente, num pedido **com** setor escolhido, gera transação **naquele** setor, e não no dele.
+   - 🔴 **a invariante de espaço que substitui a FK composta** (§4.4): para toda parcela gravada, `transacoes.espaco_id = pedido_parcelas.espaco_id`. **Uma** asserção dentro deste caso, e é ela que segura o que a chave estrangeira simples não segura.
 4. 🔴 **Imutabilidade do aprovado.** `update pedidos set desconto_pct = 40` em aprovado → **0 linhas ou `42501`**, **e** o mesmo update no rascunho **sucede**. Idem `criado_por`. Idem o insert direto com `status = 'aprovado'` recusado **e** o mesmo com `'rascunho'` aceito. **Mais o `delete` direto**: em aprovado → **0 linhas**, **e** o delete do rascunho do próprio autor **apaga 1**. **E o insert direto em `pedido_itens` de pedido aprovado** → `42501`, **e** o mesmo no rascunho passa.
 5. 🔴 **Escrita direta em `pedido_parcelas` recusada** para os três (`42501`) — **e** o `select` na mesma tabela funciona para os três (âncora: a tabela existe e é legível).
-6. 🔴 **Cancelamento — quatro provas no mesmo caso.** (a) **alçada nos dois sentidos**: vendedor sem o verbo cancela o pedido de 10% aprovado pelo gerente → **`42501`**, status continua `aprovado` **e as duas transações continuam lá**; o gerente cancela o **mesmo** pedido → **sucede**; o vendedor cancela um pedido de desconto 0 que ele mesmo criou e aprovou → **sucede**. (b) **caminho feliz**: duas parcelas pendentes → apaga as **duas** transações, status `cancelado`. (c) **parcela já recebida** (`efetivada = true`) → **exceção**, e **nenhuma** transação some. (d) **transação editada à mão** (`valor + 1`, ainda pendente) → **exceção nomeando a parcela**, e as duas continuam lá.
+6. 🔴 **Cancelamento — seis provas no mesmo caso.** (a) **alçada nos dois sentidos**: vendedor sem o verbo cancela o pedido de 10% aprovado pelo gerente → **`42501`**, status continua `aprovado` **e as duas transações continuam lá**; o gerente cancela o **mesmo** pedido → **sucede**; o vendedor cancela um pedido de desconto 0 que ele mesmo criou e aprovou → **sucede**. (b) 🔴 **alcance de setor**: o **gerente com o verbo**, de escopo `setor`, tenta cancelar um pedido de **outro** setor → **`42501`** e as transações daquele setor **continuam todas lá**; **e** o mesmo gerente cancela um pedido **do setor dele** → sucede (âncora). (c) 🔴 **status**: `cancelar_pedido` sobre um **rascunho** → **`42501`** e ele **continua `rascunho`**; a segunda chamada sobre o **já cancelado** → **`42501`**, não noop; **e** o cancelamento do aprovado sucede (âncora). (d) **caminho feliz**: duas parcelas pendentes → apaga as **duas** transações, status `cancelado`, **e a função devolve `2`**. (e) **parcela já recebida** (`efetivada = true`) → **exceção**, e **nenhuma** transação some. (f) **transação editada à mão** (`valor + 1`, ainda pendente) → **exceção nomeando a parcela**, e as duas continuam lá.
 7. 🔴 **A premissa D2, pelo banco.** Pedido sobre oportunidade em `proposta` → `aprovar_pedido` devolve **`42501`** e **zero linhas novas em `transacoes`**; mover para `ganho` e chamar de novo → **sucede** (mesma linha). Com a oportunidade `ganho`, pedido cujo `cliente_id` aponta para **outro** cliente → **`42501`**. Mais a condição inválida: `condicao_dias = array[30,30]` num rascunho passa pelo `check` e é a **guarda 8a** que recusa na aprovação (**`22023`**), **e** `array[30,60]` aprova; já `array[-5]` é recusado pelo próprio **`check` (`23514`)** — os dois códigos são diferentes de propósito e o teste prende os dois.
 
 **Mais o caso da §8.4, no mesmo arquivo:** calcular `ratearParcelas` (T3) em TypeScript e conferir **valor a valor** contra as linhas que `aprovar_pedido()` gravou, para a tabela de casos da §8.1, **passando a mesma `dataBase` explícita aos dois**. É a única defesa contra a regra do rateio existir em dois idiomas.
@@ -296,16 +308,16 @@ Esperado: **todos vermelhos** com `relation "public.pedidos" does not exist` (`4
 
 - [ ] **Step 3: Escrever a `0054` SEM as três guardas de alçada e SEM a trava de setor — o RED que interessa**
 
-Ficam **de fora** nesta passada: a guarda **6** e a **6a** de `aprovar_pedido`, a guarda **3a** de `cancelar_pedido`, e **a perna de setor no `WITH CHECK` de `pedidos_insert`/`pedidos_update`** (a trava da D5). Tudo o mais entra: enum, tabelas, índices, o resto da RLS, grants, gatilhos, as duas funções, os `revoke`/`grant`, a auto-verificação.
+Ficam **de fora** nesta passada: as **duas pernas** da guarda **6** de `aprovar_pedido` (alçada e alcance de setor), a **6a**, **a guarda 9a** (o `update` que desfaz o gatilho de setor), as guardas **3z** e **3a** de `cancelar_pedido`, e **a perna de setor no `WITH CHECK` de `pedidos_insert`/`pedidos_update`** (a trava da D5). Tudo o mais entra: enum, tabelas, índices, o resto da RLS, grants, gatilhos, as duas funções, os `revoke`/`grant`, a auto-verificação.
 
 ```
 cd app && npx playwright test --project=unit tests/migration-0054.spec.ts
 ```
-Esperado: os casos **1, 4, 5** passam; **2, 3, 6 e 7 falham** — porque quem não tem alçada **consegue**, e o vendedor de escopo `setor` **consegue** gravar setor alheio. 🔴 **Se o caso 2 ou a metade negativa do caso 3 passarem neste ponto, PARE: a guarda entrou sem querer e a prova está vazia.** Cole o vermelho literal no relatório (regra 1 do `docs/HARNESS.md:144`).
+Esperado: os casos **4 e 5** passam; **1, 2, 3, 6 e 7 falham** — porque a trava de setor não existe (metade negativa do caso 1 e do caso 3), quem não tem alçada **consegue**, o aprovador **carimba o próprio setor** na borda do nulo (a 9a ausente), e o rascunho **aceita ser cancelado** (a 3z ausente). 🔴 **Se o caso 2, a metade negativa do caso 1 ou do caso 3, a borda do setor nulo, ou as provas (b) e (c) do caso 6 passarem neste ponto, PARE: a guarda entrou sem querer e a prova está vazia.** Cole o vermelho literal no relatório (regra 1 do `docs/HARNESS.md:144`).
 
 - [ ] **Step 4: Acrescentar as guardas e a trava — o GREEN**
 
-Guarda **6** de `aprovar_pedido` (spec §5.2, com a perna redundante de dono de propósito e a exceção `42501` com frase em escape Unicode), guarda **6a** (oportunidade `ganho` **e** mesmo cliente), guarda **3a** de `cancelar_pedido` (spec §5.6, as três pernas) e **a perna de setor nos dois `WITH CHECK`** (spec §4.6, o predicado literal de `0032:311`).
+Guarda **6** de `aprovar_pedido` — **as duas pernas** (spec §5.2: alçada com autoria no desconto zero, e alcance de setor; a perna redundante de dono de propósito; exceções `42501` com frase em escape Unicode) —, guarda **6a** (oportunidade `ganho` **e** mesmo cliente), **guarda 9a** (o `update` de correção do setor, spec §4.5 razão 2), guardas **3z** e **3a** de `cancelar_pedido` (spec §5.6 — o predicado da 3a é **copiado da guarda 6**, palavra por palavra) e **a perna de setor nos dois `WITH CHECK`** (spec §4.6, o predicado literal de `0032:311`).
 
 ```
 cd app && npx playwright test --project=unit tests/migration-0054.spec.ts
@@ -335,7 +347,7 @@ git add supabase/migrations/0054_vendas.sql supabase/migrations/rollback/0054_do
 git commit -m "feat(db): migration 0054 -- pedidos, itens e parcelas com RLS, gatilhos de imutabilidade e as funcoes aprovar_pedido/cancelar_pedido, provadas em PGlite (fase Vendas, T2)"
 ```
 
-**Critério de pronto:** os sete casos verdes, mais o caso da §8.4; **os casos 2, 3, 6 e 7 foram vistos VERMELHOS no Step 3** e o vermelho literal está no relatório; `pedido_parcelas` **não tem policy de escrita**; as duas funções têm `revoke` antes do `grant` e a auto-verificação passou; o gatilho de imutabilidade usa a **GUC `vendas.motor`** e **não** `pg_trigger_depth()`; o `setor_id` gravado vem de `pedidos.setor_id`, com a **trava** nos dois `WITH CHECK` e a invariante provada **nos dois sentidos** (positivo, negativo pela API com âncora, e a borda do nulo); **nenhuma policy de `transacoes` foi tocada**; os arquivos são ASCII puro; a suíte `unit` inteira está verde; **nada foi enviado a produção**.
+**Critério de pronto:** os sete casos verdes, mais o caso da §8.4; **os casos 1, 2, 3, 6 e 7 foram vistos VERMELHOS no Step 3** e o vermelho literal está no relatório; **`pedido_parcelas.transacao_id` é FK SIMPLES** e **nenhum índice único novo foi criado em `transacoes`**; a **guarda 9a** existe e a borda do setor nulo foi provada **com aprovador que TEM setor**; `aprovar_pedido` e `cancelar_pedido` carregam **o mesmo texto** nas duas pernas de autorização; `cancelar_pedido` **retorna `integer`** e recusa pedido que não esteja `aprovado`; `pedido_parcelas` **não tem policy de escrita**; as duas funções têm `revoke` antes do `grant` e a auto-verificação passou; o gatilho de imutabilidade usa a **GUC `vendas.motor`** e **não** `pg_trigger_depth()`; o `setor_id` gravado vem de `pedidos.setor_id`, com a **trava** nos dois `WITH CHECK` e a invariante provada **nos dois sentidos** (positivo, negativo pela API com âncora, e a borda do nulo); **nenhuma policy de `transacoes` foi tocada**; os arquivos são ASCII puro; a suíte `unit` inteira está verde; **nada foi enviado a produção**.
 
 ---
 
@@ -416,7 +428,23 @@ git commit -m "feat(empresa): funcoes puras de vendas -- subtotal, desconto e ra
 
 **Interfaces:**
 - Consumes: `StatusPedido` de `lib/vendas.ts` (T3); `ehTabelaAusente` de `lib/tabelaAusente.ts`.
-- Produces: `Pedido`, `ItemDePedido`, `ParcelaDePedido`, `EntradaDePedido`, `AlteracaoDePedido`; `listarPedidos(espacoId)`, `criarPedido`, `atualizarPedido` (spread condicional — campo omitido **não** zera coluna), `apagarPedido`, `duplicarPedido(pedido)`, `aprovarPedido(pedidoId)`, `cancelarPedido(pedidoId)`.
+- Produces: `Pedido`, `ItemDePedido`, `ParcelaDePedido`, `EntradaDePedido`, **`EntradaDeItem`**, `AlteracaoDePedido`; `listarPedidos(espacoId)`, `criarPedido`, `atualizarPedido` (spread condicional — campo omitido **não** zera coluna), `apagarPedido`, `duplicarPedido(pedido)`, `aprovarPedido(pedidoId)`, `cancelarPedido(pedidoId)`.
+
+🔴 **As assinaturas dos itens, fixadas pela spec §7.4 — não improvise.** A versão anterior deste plano deixava a persistência de `pedido_itens` indefinida, e dois implementadores fariam duas coisas incompatíveis:
+
+```ts
+export type EntradaDeItem = { descricao: string; quantidade: number;
+                              valor_unitario: number; ordem: number };
+
+criarPedido(entrada: EntradaDePedido, itens: readonly EntradaDeItem[]): Promise<Pedido>
+atualizarPedido(id: string, alteracao: AlteracaoDePedido,
+                itens?: readonly EntradaDeItem[]): Promise<Pedido>
+```
+
+- **Os itens NÃO viajam dentro de `EntradaDePedido`.** Chamada própria, no mesmo serviço.
+- `criarPedido` insere a linha de `pedidos`, lê o `id` e então insere os itens em **um** `insert` de lista, preenchendo `espaco_id` e `pedido_id`. **Não é atômico** — as policies de `pedido_itens` exigem o pedido-pai existindo, em rascunho e do próprio autor. Se o segundo insert falhar, sobra rascunho sem item; **escreva isso no docblock**, como já se escreve para `duplicarPedido`.
+- `atualizarPedido` **com `itens` omitido não toca em item nenhum**; **com `itens` presente substitui a lista inteira** (`delete` dos itens daquele pedido + `insert` da lista nova). **Sem diff por id:** o item não tem identidade para o usuário, a `ordem` é posicional.
+- `cancelarPedido(pedidoId)` devolve **`number`** — `cancelar_pedido` é `returns integer` (quantas transações foram apagadas, spec §5.6). O tipo entra em `database.ts` junto com o de `aprovar_pedido`.
 
 **O que a spec §7.4 exige, e não é negociável:**
 
@@ -444,7 +472,7 @@ git add app/src/types/database.ts app/src/lib/services/pedidos.ts
 git commit -m "feat(empresa): tipos das tres tabelas de vendas e o servico de pedidos, com o select aninhado das parcelas e as duas RPCs (fase Vendas, T4)"
 ```
 
-**Critério de pronto:** `npm run build` limpo; **nenhum `if` de permissão** no arquivo; `atualizarPedido` faz UPDATE parcial; a consulta traz o aninhado de **três** níveis; a retentativa do `23505` é **uma** e distingue as duas constraints pelo nome.
+**Critério de pronto:** `npm run build` limpo; **nenhum `if` de permissão** no arquivo; `atualizarPedido` faz UPDATE parcial **e trata `itens` como "omitido não mexe, presente substitui a lista"**; `criarPedido` aceita os itens como **segundo argumento** e não dentro de `EntradaDePedido`; `cancelarPedido` devolve `number`; a consulta traz o aninhado de **três** níveis; a retentativa do `23505` é **uma** e distingue as duas constraints pelo nome.
 
 ⚠️ **Se você precisar de um `as` para o resultado da consulta compilar, NÃO o acrescente em silêncio: anote no relatório com o erro literal do `tsc`.** A T12 vai remover cada um e conferir o que grita — e a causa raiz de 03/09 estava no arquivo de tipos, não no serviço (`docs/HARNESS.md:106-133`).
 
@@ -463,6 +491,7 @@ git commit -m "feat(empresa): tipos das tres tabelas de vendas e o servico de pe
 - Produces: `usePedidos(espacoId)`, `useCriarPedido`, `useAtualizarPedido`, `useApagarPedido`, `useDuplicarPedido`, `useAprovarPedido`, `useCancelarPedido`, e `CHAVE_PEDIDOS` **local ao módulo**.
 
 - **CRUD de rascunho** por `criarHooksCrud(servico, { avisos })`.
+- 🔴 **Os itens entram junto do pedido, num objeto só.** `criarHooksCrud` passa **um** argumento à função do serviço, então `useCriarPedido` recebe `{ entrada, itens }` e `useAtualizarPedido` recebe `{ id, alteracao, itens? }`, e o adaptador do hook desdobra isso nas assinaturas de T4. **Não existe hook de item** — nada de `useCriarItem`/`useApagarItem`: adicionar e remover linha é estado local do diálogo até o submit (spec §7.4).
 - 🔴 **Aprovar e cancelar NÃO passam por `criarHooksCrud` e NÃO têm update otimista**: mostrar "aprovado" e reverter depois que o banco recusou por alçada seria **mentir sobre autorização**. São `useMutation` próprios, invalidando `[...CHAVE_PEDIDOS, espacoId]` **e** a chave de transações no `onSuccess` (o saldo mudou).
 - **`montarOtimista` próprio, não `baseOtimistaEspaco`** — o helper (`crud.ts:51-59`) preenche `atualizado_em`, que estas tabelas **não têm** (§4.3, dívida 109).
 - **`CHAVE_PEDIDOS` fica fora de `app/src/lib/query-keys.ts`** — mesma decisão de `CHAVE_SETORES` (`useHierarquia.ts:32`) e das chaves do Comercial.
@@ -499,6 +528,8 @@ git commit -m "feat(empresa): hooks de vendas -- CRUD de rascunho com avisos, e 
 
 **Validação:** `interpretarCondicao` devolvendo `null` mostra erro inline e **nada é enviado**.
 
+🔴 **Como os itens são enviados (spec §7.4, fixado):** o formulário tem **um só** submit. Ele monta `EntradaDePedido` **e** o array de `EntradaDeItem` a partir do mesmo estado local e chama `useCriarPedido` (ou `useAtualizarPedido`) **uma vez**, passando os dois no mesmo objeto (T5). **Não há mutação por item, nem botão "salvar item"** — "Novo item" e "Remover item" mexem só em estado local, e `ordem` é o índice na lista.
+
 - [ ] **Step 1: Implementar** · [ ] **Step 2: `cd app && npm run lint && npm run build`** (limpo, zero avisos `jsx-a11y`) · [ ] **Step 3: Commit**
 
 ```bash
@@ -528,11 +559,13 @@ git commit -m "feat(empresa): dialogo de pedido com itens, condicao comercial e 
 
 ⚠️ **De onde sai o nome de quem aprovou:** `aprovado_por` é UUID e **não há join que o resolva** (a RLS de `perfis` é por linha). O nome vem da RPC `membros_do_espaco` pelo hook `useMembros`, casando em memória. **Sem cair para o UUID cru** quando a pessoa saiu da empresa: o rótulo vira **"membro removido"**.
 
-**Na ficha, uma linha por parcela**, com os **quatro** estados e a origem de dado de cada um (§7.3): `pendente` (`transacao.efetivada === false`) · `recebido` (`=== true`) · `recebível removido` (`transacao_id is null` num pedido aprovado) · `lançamento fora do seu alcance` (`transacao_id` **não** nulo **e** o objeto aninhado veio `null`). 🔴 **Os dois últimos NÃO se colapsam:** o quarto existe porque `transacoes_select` recorta por escopo, e um funcionário de escopo `proprios` vê o pedido e não vê o lançamento — colapsar seria a tela **inventando um incidente**.
+**Na ficha, uma linha por parcela**, com os **cinco** estados, **nesta ordem de avaliação**, e a origem de dado de cada um (§7.3): 🔴 `recebível cancelado` (o **pedido** está `cancelado` — a **primeira** pergunta que a tela faz, e ela existe porque cancelar zera `transacao_id` de todas as parcelas: sem esta regra a ficha diria "recebível removido" e anunciaria um incidente para o estado normal de um cancelamento) · `pendente` (`transacao.efetivada === false`) · `recebido` (`=== true`) · `recebível removido` (`transacao_id is null` num pedido **aprovado**) · `lançamento fora do seu alcance` (`transacao_id` **não** nulo **e** o objeto aninhado veio `null`). 🔴 **Os dois últimos NÃO se colapsam:** o último existe porque `transacoes_select` recorta por escopo, e um funcionário de escopo `proprios` vê o pedido e não vê o lançamento — colapsar seria a tela **inventando um incidente**.
+
+🔴 **O botão "Duplicar em novo rascunho", que a versão anterior desta tarefa não descrevia** (spec §5.5, §13 item 6 — o plano o prometia e a T7 não o entregava): **na linha de um pedido `cancelado`** aparece a ação **"Duplicar em novo rascunho"**, que chama `useDuplicarPedido` (T5) e, ao voltar, **abre o `AddPedidoDialog` já preenchido** com o rascunho novo — mesmos itens, mesma oportunidade, mesmo cliente, mesma conta, mesma condição e **`desconto_pct` zerado** (o desconto é re-aprovado, nunca herdado). É a única forma de "editar um pedido aprovado" que o desenho oferece (§5.5), e **sem ela o usuário redigita tudo à mão**. Toast: `Pedido criado`. **Não** aparece em rascunho nem em aprovado.
 
 **Estados**, na disciplina de `ProjetosDoEspaco.tsx:122-145`: `isPending` → skeleton `role="status" aria-live="polite"`; `isError` **com lista vazia** → `role="alert"` com **duas frases distintas** (tabela ausente × rede); vazio → frase. **Refetch que falha não apaga uma lista já carregada.**
 
-**Gating por papel/verbo:** "Aprovar" só aparece quando a pessoa pode (`vinculo.permissoes` inclui `aprovar_desconto`, ou é dono, ou o desconto é zero) e **enquanto o vínculo não resolveu, ninguém recebe a ação** (`const podeAprovar = !vinculoPending && ...`, molde `ProjetosDoEspaco.tsx:46-49`). ⚠️ **Isso é conveniência, não segurança** — a prova é o teste da T2, não a tela.
+**Gating por papel/verbo:** "Aprovar" só aparece quando a pessoa pode (`vinculo.permissoes` inclui `aprovar_desconto`, ou é dono, **ou o desconto é zero E o pedido é dela** — `criado_por === usuário atual`; a autoria entrou junto com a guarda 6 do banco, senão a tela ofereceria um botão que o banco recusa) e **enquanto o vínculo não resolveu, ninguém recebe a ação** (`const podeAprovar = !vinculoPending && ...`, molde `ProjetosDoEspaco.tsx:46-49`). ⚠️ **Isso é conveniência, não segurança** — a prova é o teste da T2, não a tela.
 
 **Aprovar e excluir nunca são diretos no clique:** os dois abrem `ConfirmDialog` (molde `ProjetosDoEspaco.tsx:58-60,286-293`). **Aprovar merece a confirmação mais que apagar**, porque gera dinheiro.
 
@@ -540,10 +573,10 @@ git commit -m "feat(empresa): dialogo de pedido com itens, condicao comercial e 
 
 ```bash
 git add app/src/features/empresa/components/PedidosDoEspaco.tsx
-git commit -m "feat(empresa): lista de pedidos com quem aprovou e a ficha de parcelas com os quatro estados do recebivel (fase Vendas, T7)"
+git commit -m "feat(empresa): lista de pedidos com quem aprovou, a ficha de parcelas com os cinco estados do recebivel e o botao de duplicar pedido cancelado (fase Vendas, T7)"
 ```
 
-**Critério de pronto:** lint e build limpos; com `espacoId === null` a tela mostra **skeleton**, não vazio; os quatro estados do recebível existem e **não** se colapsam; nenhuma cor por status; o rodapé soma **só os aprovados**; "Aprovar" some enquanto o vínculo não resolveu.
+**Critério de pronto:** lint e build limpos; com `espacoId === null` a tela mostra **skeleton**, não vazio; os **cinco** estados do recebível existem, na ordem de avaliação certa, e **não** se colapsam; o botão **"Duplicar em novo rascunho"** aparece **só** no pedido cancelado e abre o diálogo com o rascunho novo; nenhuma cor por status; o rodapé soma **só os aprovados**; "Aprovar" some enquanto o vínculo não resolveu.
 
 ---
 
@@ -600,7 +633,7 @@ git add app/src/features/empresa/components/OportunidadesDoEspaco.tsx app/src/fe
 git commit -m "feat(empresa): acao Gerar pedido na oportunidade ganha, abrindo o dialogo de Vendas ja preenchido (fase Vendas, T9)"
 ```
 
-**Critério de pronto:** lint e build limpos; a ação só aparece em oportunidade `ganho` **e** sem pedido vivo; `?novo=` abre o diálogo com cliente e oportunidade travados; nenhum gatilho de banco foi criado.
+**Critério de pronto:** lint e build limpos; a ação só aparece em oportunidade `ganho` **e** sem pedido vivo; `?novo=` abre o diálogo com cliente e oportunidade travados; nenhum gatilho de banco foi criado. ⚠️ **A prova automatizada desta tarefa vive na T11** (asserção 5 do smoke de Vendas + a asserção nova no smoke do Comercial) — sem ela, a costura inteira passaria sem rede.
 
 ---
 
@@ -659,17 +692,21 @@ git commit -am "test: nav de 10 para 11 itens e editor de cargo de 9 para 10 ver
 
 **Files:**
 - Create: `app/tests/visual-empresa/vendas.spec.ts`
+- Modify: `app/tests/visual-empresa/comercial.spec.ts` (**uma** asserção nova — ver o fim desta tarefa)
 
 Rede mockada no molde de `metas-de-receita.spec.ts:67-80` (`page.clock.setFixedTime` + `page.route` por endpoint), acrescentando `**/rest/v1/pedidos*`, `**/rest/v1/pedido_itens*` e `**/rest/v1/pedido_parcelas*`. `goto` em `/__preview/empresa-vendas`.
 
 🔴 **Nenhum clique de aprovação** — aprovar chama RPC, e a política de smoke não cobre erro nem mutação.
 
-**As quatro asserções (§8.5):**
+**As cinco asserções (§8.5):**
 
 1. a aba monta e a tabela de pedidos aparece;
 2. o pedido mockado aparece com o **número** e o **total** exatos;
 3. as **duas parcelas** aparecem com as datas certas — a prova visual da D4;
-4. o pedido `rascunho` mostra **"rascunho"** na coluna Nº **e** o aprovado mostra o número (âncora positiva do mesmo teste).
+4. o pedido `rascunho` mostra **"rascunho"** na coluna Nº **e** o aprovado mostra o número (âncora positiva do mesmo teste);
+5. 🔴 **a costura com Comercial, que não tinha prova automatizada nenhuma:** `goto` em `/__preview/empresa-vendas?novo=<id da oportunidade mockada>` **abre o diálogo já preenchido**, com cliente e oportunidade **travados** — **e** o mesmo `goto` **sem** `?novo=` **não** abre diálogo nenhum (âncora positiva na mesma prova). É leitura de URL e render: **sem clique de mutação**, dentro da política de fumaça, **sem suíte nova**.
+
+🔴 **E a outra ponta vai para o smoke que JÁ EXISTE**, `app/tests/visual-empresa/comercial.spec.ts` — **uma** asserção acrescentada, não um arquivo novo: na linha de uma oportunidade `ganho`, a ação **"Gerar pedido"** aparece e aponta para `/empresa/vendas?novo=<id>`; na linha de uma oportunidade que **não** está em `ganho`, ela **não** aparece (âncora positiva na mesma prova). Sem isto, quebrar a leitura de `?novo=`, o travamento dos campos ou a ação na oportunidade `ganho` **não acusa falha nenhuma no CI** — a T9 não tinha teste algum.
 
 ⚠️ **A dívida 87** registra que `__preview` nunca casa `pathname.startsWith(item.para)`: a topbar **não** é prova de nada aqui — não repetir a asserção que a fase Comercial teve de mover.
 
@@ -677,17 +714,18 @@ Rede mockada no molde de `metas-de-receita.spec.ts:67-80` (`page.clock.setFixedT
 
 ```
 cd app && npx playwright test --project=visual-empresa tests/visual-empresa/vendas.spec.ts
+cd app && npx playwright test --project=visual-empresa tests/visual-empresa/comercial.spec.ts
 ```
-Esperado: **1 passed**.
+Esperado: **1 passed** no novo, e o de Comercial verde com a asserção a mais.
 
 - [ ] **Step 2: Commit**
 
 ```bash
-git add app/tests/visual-empresa/vendas.spec.ts
-git commit -m "test(empresa): fumaca da aba Vendas -- pedido com numero, total e as duas parcelas nas datas certas (fase Vendas, T11)"
+git add app/tests/visual-empresa/vendas.spec.ts app/tests/visual-empresa/comercial.spec.ts
+git commit -m "test(empresa): fumaca da aba Vendas -- pedido com numero, total, as duas parcelas nas datas certas e a abertura por novo= na URL; mais a acao Gerar pedido provada no smoke do Comercial (fase Vendas, T11)"
 ```
 
-**Critério de pronto:** 1 passed; **zero** cliques de mutação; nenhuma simulação de ponteiro; a asserção 4 tem âncora positiva na mesma prova; nenhuma asserção sobre a topbar.
+**Critério de pronto:** 1 passed no arquivo novo e o smoke do Comercial verde; **zero** cliques de mutação; nenhuma simulação de ponteiro; as asserções 4 e 5 têm âncora positiva na mesma prova; a costura Comercial↔Vendas tem prova automatizada nos dois lados; nenhuma asserção sobre a topbar; **nenhum arquivo de browser além destes dois**.
 
 ---
 
@@ -696,7 +734,7 @@ git commit -m "test(empresa): fumaca da aba Vendas -- pedido com numero, total e
 **Modelo: `sonnet`** (`docs/HARNESS.md:29` põe a sonda de compilação explicitamente no barato).
 
 **Files:**
-- Modify: `docs/ROADMAP-EMPRESA.md` (cabeçalho da seção das dívidas **100–113**)
+- Modify: `docs/ROADMAP-EMPRESA.md` (cabeçalho da seção das dívidas **100–116**)
 - Modify: `RETOMAR-AQUI.md` (bloco no topo)
 - Create: `C:\Users\felip\.claude\projects\C--Users-felip\memory\project_volt_fase_vendas.md`
 - Modify: `C:\Users\felip\.claude\projects\C--Users-felip\memory\MEMORY.md` (uma linha)
@@ -739,8 +777,8 @@ O procedimento, sem atalho:
 
 - [ ] **Step 4: `docs/ROADMAP-EMPRESA.md`**
 
-Registrar as dívidas **100–113** da §12 da spec em seção nova *"Da fase Vendas — pedido, desconto e parcelas (04/09)"*, com o cabeçalho dizendo **IMPLEMENTADA, sem publicar**: as `0053`/`0054` foram escritas e provadas **só em PGlite**, a ordem entre elas é obrigatória (`55P04`), e não houve `push`.
-Se a execução tiver deixado dívida nova, acrescente como **114**, no mesmo formato.
+Registrar as dívidas **100–116** da §12 da spec em seção nova *"Da fase Vendas — pedido, desconto e parcelas (04/09)"*, com o cabeçalho dizendo **IMPLEMENTADA, sem publicar**: as `0053`/`0054` foram escritas e provadas **só em PGlite**, a ordem entre elas é obrigatória (`55P04`), e não houve `push`.
+As **114, 115 e 116** vieram da segunda auditoria (FK simples em vez de composta; a guarda 9a desfazendo o gatilho de setor; aprovar sem desconto passando a exigir autoria, com alcance de setor nas duas funções). Se a execução tiver deixado dívida nova, acrescente como **117**, no mesmo formato.
 
 - [ ] **Step 5: `RETOMAR-AQUI.md` — bloco no topo**
 
@@ -749,7 +787,7 @@ Com: fase fechada, os hashes das tarefas, os três números do portão, a falha 
 Mais duas seções que **não são opcionais**:
 
 1. **"O que o dono ainda não decidiu"** — apontando para a **§13 da spec** (as decisões de produto que continuam `assumidas`), com a nota de que a §2 traz **D1–D4 fechadas por ele** e a **D5 `assumida na ausência dele, revisar na volta`**: o pedido ganhou coluna própria de setor, escolhida por quem cria o rascunho e travada no `WITH CHECK`, e a receita da DRE vem dela — com a borda aceita de que venda sem setor **some da visão de todo escopo `setor`**.
-2. **O roteiro manual do dono, 6 passos**, copiado da §14 da spec — incluindo o passo 4, que é a prova da alçada: *"Se o primeiro passar, pare a fase."*
+2. **O roteiro manual do dono, 6 passos**, copiado da §14 da spec — incluindo o passo 4, que é a prova da alçada. ⚠️ **Copie a versão corrigida:** a tela **esconde** o botão "Aprovar" de quem não pode, então o passo 4 prova o **gating** (o botão aparece no pedido sem desconto do próprio funcionário e **funciona**; some quando o desconto vira 10% ou o pedido é de um colega; volta a aparecer para quem tem o verbo) — a recusa `42501` **pelo banco** é o caso 2 do teste da T2, não algo que se faça à mão. A frase de parada mudou: *"Se o funcionário sem o verbo vir o botão Aprovar num pedido de 10%, pare a fase."*
 
 - [ ] **Step 6: Memória**
 
@@ -789,7 +827,7 @@ Os três números do portão por escrito, a falha pré-existente nomeada, **a sa
 - [ ] **Passo 3 — Conexão.** Pooler `aws-1-sa-east-1.pooler.supabase.com:5432` (note **`aws-1`**, não `aws-0`), usuário `postgres.<ref>`, via `pg`, com o script **ao lado do `node_modules` que tem o `pg`** (`NODE_PATH` não funciona com ESM). Credenciais pelo **`tail -1`** do arquivo de credenciais — ele tem DOIS `sbp_` e o **primeiro é o revogado**. Nenhum token em arquivo versionado.
 - [ ] **Passo 4 — Instrução por instrução, dentro de `BEGIN/COMMIT`** (o pooler 5432 é session mode), **conferindo o `rowCount` de cada uma**. **NUNCA o arquivo inteiro numa query só**: em 31/07 a `0018` foi enviada assim, o Postgres respondeu **COMMIT ok** e **nada mudou**.
 - [ ] **Passo 5 — Prova por COMPORTAMENTO, não por log.** Reler o banco: as **três** tabelas existem; `relrowsecurity` ligado nas três; as policies contadas em `pg_policy` (e `pedido_parcelas` com **uma só**); o enum `permissao_cargo` com **dez** valores em `pg_enum`; as **duas** funções com `EXECUTE` só para `authenticated` (e **não** para `PUBLIC`/`anon`). Depois, pelo PostgREST: um `select` que devolve lista, e um `rpc('aprovar_pedido')` como **não-autorizado** devolvendo **`42501`**. As provas positivas e as negativas juntas — ou não está provado.
-- [ ] **Passo 6 — Conferir a tela**, rodando o **roteiro manual de 6 passos** da §14 da spec inteiro. 🔴 **No passo 4, se o funcionário SEM o verbo conseguir aprovar o pedido com desconto, PARE A FASE.**
+- [ ] **Passo 6 — Conferir a tela**, rodando o **roteiro manual de 6 passos** da §14 da spec inteiro. 🔴 **No passo 4, se o funcionário SEM o verbo vir o botão "Aprovar" num pedido de 10% — ou conseguir aprovar por qualquer caminho —, PARE A FASE.**
 
 **Se o Passo 1 acusar divergência (menos instruções do que o arquivo tem): PARE.** Não contorne o separador. Conserte o aplicador, refaça o ensaio a seco e só então aplique.
 
@@ -798,6 +836,8 @@ Os três números do portão por escrito, a falha pré-existente nomeada, **a sa
 ## Self-review
 
 **Cobertura da spec** — §2 D1 (escopo: T2 tabelas, T6/T7 UI) · D2 (`oportunidade_id` not null em T2; guarda 6a em T2; botão em T9) · D3 (verbo em T1; alçada em T2; gating de conveniência em T7) · D4 (guardas 8–9 em T2; rateio em T3; prévia em T6) · **D5 (coluna `pedidos.setor_id` + a trava do `WITH CHECK` em T2, o campo com sugestão em T6, o carimbo na aprovação em T2, a invariante nos dois sentidos no caso 3)** · §2.1 (T2 abre a escrita de rascunho a qualquer membro ativo) · §3 fronteira (T9) · §4.0 as duas migrations e a ordem (T1, T2, T13) · §4.1–§4.4 schema (T2) · §4.5 função de aprovação e privilégios (T2) · §4.6 RLS (T2) · §4.7 gatilhos (T2) · §5.1–§5.3 o verbo (T1, T2, T7) · §5.4 os vetores das duas brechas (T2, casos 2/4/5/6/7) · §5.5 imutabilidade e duplicar (T2, T4, T7) · §5.6 cancelamento (T2 caso 6) · §6 puras (T3) · §7.1 a 11ª aba (T8) · §7.2 costura (T9) · §7.3 lista e ficha (T7) · §7.4 diálogo, serviço e hooks (T6, T4, T5) · §8.1 unit (T3) · §8.2 os sete casos (T2) · §8.3 o enum de permissão (T1 e T2) · §8.4 rateio TS × plpgsql (T2) · §8.5 smoke (T11) · §8.6 as 17 asserções (T10) · §8.7 portão e sonda (T12) · §9 aplicação (T13) · §12 dívidas 100–113 (T12) · §13 o que o dono não decidiu (T12, seção obrigatória do `RETOMAR-AQUI`) · §14 fecho e roteiro manual (T12, T13).
+
+**As correções da segunda auditoria, e onde cada uma caiu** — FK simples + índice em `pedido_parcelas (transacao_id)` + a invariante de espaço no caso 3 (T2) · guarda 9a e a borda provada com aprovador **com** setor (T2, caso 3) · predicado único de alçada **com autoria** e a perna de alcance de setor nas duas funções (T2, casos 2 e 6) · guarda 3z de status e `returns integer` (T2 caso 6, T4) · trava de setor no UPDATE com caso próprio (T2, caso 1) · persistência dos itens fixada (T4, T5, T6) · botão "Duplicar em novo rascunho" descrito (T7) · quinto estado `recebível cancelado` (T7, textos fixos) · prova automatizada da costura (T11, nos dois arquivos) · roteiro manual do passo 4 pelo caminho que existe (T12, T13) · dívidas **114–116** (T12). **Nenhuma tarefa nova, e o teste de migração continua com sete casos.**
 
 **Um implementador por arquivo** — `0053` + `rollback/0053_down.sql` + `lib/permissoes.ts` (T1) · `0054` + `rollback/0054_down.sql` + `tests/migration-0054.spec.ts` (T2) · `lib/vendas.ts` + `tests/vendas.spec.ts` (T3) · `types/database.ts` + `services/pedidos.ts` (T4) · `hooks/useVendas.ts` + `hooks/index.ts` (T5) · `AddPedidoDialog.tsx` (T6) · `PedidosDoEspaco.tsx` (T7) · `VendasPage.tsx` + `paths.ts` + `lazy.ts` + `router.tsx` + `itensDeNavegacao.ts` (T8) · `OportunidadesDoEspaco.tsx` (T9) · os onze arquivos de teste de contagem (T10) · `visual-empresa/vendas.spec.ts` (T11) · docs e memória (T12). **Nenhum arquivo de produção aparece em duas tarefas**, com uma exceção declarada: `VendasPage.tsx` nasce na T8 e recebe a leitura de `?novo=` na T9 — as duas não podem rodar em paralelo.
 
