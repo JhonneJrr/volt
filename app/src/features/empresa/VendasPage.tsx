@@ -29,6 +29,12 @@ import { PedidosDoEspaco } from './components/PedidosDoEspaco';
  * ou o id não bate com nenhuma, o valor é `null` -- sem `?novo=`, o diálogo de
  * criação simplesmente não abre sozinho.
  *
+ * `limparNovo` desce junto: `PedidosDoEspaco` chama de volta quando o diálogo
+ * fecha (salvo ou cancelado), tirando `?novo=` da URL. Sem isso o parâmetro
+ * sobrevive ao fechamento e um F5 depois reabre o diálogo de criação sozinho
+ * -- a montagem do componente lê `?novo=` do zero e não distingue "primeira
+ * vez" de "usuário já fechou e recarregou a página".
+ *
  * Mecanismo de sub-abas copiado de `ComercialPage.tsx:31-94` — **uma** aba só
  * (`Pedidos`), porque `5.6` (comissão) é a segunda e reformar depois custa
  * mais que já nascer com a estrutura de `?aba=`.
@@ -75,6 +81,20 @@ export function VendasPage() {
         }
       : null;
 
+  // Achado (investigação) da rodada de consertos da fase 1: sem isto, `?novo=`
+  // sobrevive ao fechamento do diálogo e um F5 reabre a criação sozinha.
+  function limparNovo() {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('novo')) return prev;
+        const proximo = new URLSearchParams(prev);
+        proximo.delete('novo');
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
@@ -105,7 +125,11 @@ export function VendasPage() {
 
       <PainelQueEntra aba={aba}>
         {aba === 'pedidos' && (
-          <PedidosDoEspaco espacoId={espacoId} oportunidadeParaNovoPedido={oportunidadeParaNovoPedido} />
+          <PedidosDoEspaco
+            espacoId={espacoId}
+            oportunidadeParaNovoPedido={oportunidadeParaNovoPedido}
+            limparNovo={limparNovo}
+          />
         )}
       </PainelQueEntra>
     </div>
