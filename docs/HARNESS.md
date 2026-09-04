@@ -278,6 +278,28 @@ Em `C:\Users\felip\.claude\hooks\`, registrados no `settings.json` global.
    "I'll report back"); substantivos soltos saíram depois de um falso positivo.
 5. Se der falso positivo, o subagente recebe o motivo e reescreve o fecho —
    custa um turno, não trava. Desligar: `/hooks` na UI.
+6. **Correção de 04/09 no (1):** ele testava o texto cru do comando, então uma
+   MENÇÃO à suíte dentro de aspas era lida como execução — um comando que só
+   procurava processos foi bloqueado. Agora o conteúdo entre aspas é
+   neutralizado antes do teste, e comandos que começam com verbo de inspeção
+   (`Get-Process`, `Get-CimInstance`, `grep`, `rg`, `Select-String`, `echo`…)
+   passam direto. Provado com 6 casos de bloqueio e 8 de liberação.
+
+### 8.1 O defeito oposto: subagente que não sabe parar
+
+Os dois hooks acima cobrem o subagente que para CEDO DEMAIS, encerrando o turno
+à espera de algo. Em 04/09 apareceu o inverso, e ele não tem hook: um subagente
+gravou o arquivo pedido, **continuou trabalhando por mais 29 minutos** refinando
+o que ninguém leria, e no meio disso **criou um agente derivado** para revisar
+as próprias correções. O artefato julgado tinha sido congelado 15 minutos antes;
+todo o trabalho extra foi descartado, o gasto não.
+
+Não há hook para isso: o harness não sabe distinguir "ainda trabalhando" de
+"trabalhando à toa". A defesa é contratual, e vai em **todo** despacho de
+subagente: o bloco pronto está em
+`C:\Users\felip\.claude\scripts\moldes\contrato-de-encerramento.txt`. As cinco
+regras dele, em resumo: entregue e pare; não crie subagentes; não amplie o
+escopo; uma rodada de verificação, não duas; não encerre anunciando espera.
 
 ---
 
