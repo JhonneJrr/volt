@@ -17,7 +17,14 @@
 | **T9 sub-abas da `VendasPage`** | ⚠️ **INTERROMPIDA** | — |
 | T10 a T14 | não começadas | — |
 
-🔴 **`app/src/features/empresa/VendasPage.tsx` está MODIFICADO e NÃO commitado.**
+✅ **ATUALIZAÇÃO (2ª pausa):** o código da T9 está COMPLETO e correto — as três
+abas (`pedidos`, `comissoes`, `politica`) no `ABAS`, no `ehAbaId` e nos painéis.
+**`visual-empresa` rodou: 497 passaram, 1 falhou** — e a falha é a dívida
+PRÉ-EXISTENTE de sempre (`eixo-saida-entrada.spec.ts`, dois links "Venda de
+setembro" na Agenda), não foi a T9. **Falta só rodar `unit`** (foi interrompida
+no meio, sem resultado) **e commitar.**
+
+🔴 **`app/src/features/empresa/VendasPage.tsx` continua MODIFICADO e NÃO commitado.**
 O agente da T9 foi parado logo depois de o build passar, **antes de rodar os
 testes**. Ao retomar: `git diff app/src/features/empresa/VendasPage.tsx` para ver
 o que existe, rodar `unit` e `visual-empresa` **projeto por projeto**, e só
