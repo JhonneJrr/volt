@@ -139,3 +139,147 @@ export function interpretarCondicao(texto: string): number[] | null {
 
   return dias;
 }
+
+/* =========================================================================
+ * As OITO puras da fase Vendas 2 (`5.2` conferencia da politica, `5.5`
+ * cadastro definitivo, `5.6` apuracao de comissao, `5.7` handoff). Mesma
+ * doutrina do topo do arquivo: nada de React, nada de Supabase.
+ * ========================================================================= */
+
+/**
+ * Uma linha do retorno tabular da RPC `comissoes_do_espaco` (`5.6`). Os
+ * valores de dinheiro e percentual vem do banco em REAIS (nao em centavos --
+ * a RPC devolve `numeric`), e `liberado` NUNCA e nulo (o `coalesce` do banco
+ * garante `0` com base zero ou nenhuma parcela recebida).
+ */
+export interface LinhaDeComissao {
+  pedido_id: string;
+  numero: number;
+  cliente: string;
+  beneficiario_id: string | null;
+  base: number;
+  percentual: number;
+  valor: number;
+  liberado: number;
+  acima_da_politica: boolean;
+  cancelada_em: string | null;
+}
+
+/**
+ * `true` quando o desconto do pedido PASSA do teto configurado. `10 > 10` e
+ * `false` -- "ate o teto" inclui o proprio teto (D2, §5.3). `tetoPct` nulo
+ * significa "ninguem configurou" e NUNCA e "acima": sem teto nao ha o que
+ * comparar.
+ */
+export function acimaDaPolitica(descontoPct: number, tetoPct: number | null): boolean {
+  if (tetoPct === null) return false;
+  return descontoPct > tetoPct;
+}
+
+/**
+ * Soma `valor` (devido) e `liberado` das linhas de comissao, em CENTAVOS
+ * inteiros -- descartando as que tem `cancelada_em` preenchido. A regra do
+ * rateio em si NAO mora aqui (vive no banco, §6.6); esta funcao so agrega o
+ * que a RPC ja devolveu pronto.
+ */
+export function somarComissoes(
+  linhas: readonly LinhaDeComissao[],
+): { devidoCent: number; liberadoCent: number } {
+  let devidoCent = 0;
+  let liberadoCent = 0;
+  for (const linha of linhas) {
+    if (linha.cancelada_em !== null) continue;
+    devidoCent += Math.round(linha.valor * 100);
+    liberadoCent += Math.round(linha.liberado * 100);
+  }
+  return { devidoCent, liberadoCent };
+}
+
+/**
+ * O nome do beneficiario, ou `'beneficiário removido'` quando o id e nulo
+ * (sem beneficiario apurado) ou nao casa com nenhum membro atual (a conta foi
+ * apagada -- `fk_comissao_beneficiario` poe `null`... mas o texto fixo cobre
+ * os dois casos com a mesma frase, molde `nomeDoMembro` de `PedidosDoEspaco.tsx:138-141`).
+ */
+export function rotuloDoBeneficiario(
+  id: string | null,
+  membros: readonly { usuario_id: string; nome: string }[],
+): string {
+  if (id === null) return 'beneficiário removido';
+  return membros.find((m) => m.usuario_id === id)?.nome ?? 'beneficiário removido';
+}
+
+/**
+ * Converte o texto de um campo de percentual em numero, ou `null`. `null` E
+ * O ESTADO "NAO CONFIGURADO" -- diferente de `0`, que significa "nenhum
+ * desconto e permitido" (§4.2). Por isso `''`/`'  '` viram `null`, mas `'0'`
+ * vira `0`: `Number('')` sozinho seria `0` e apagaria essa distincao.
+ * A virgula do teclado brasileiro vira ponto ANTES da conversao -- sem isso
+ * `Number('12,5')` e `NaN`.
+ */
+export function percentualDoCampo(texto: string): number | null {
+  const limpo = texto.trim().replace(',', '.');
+  if (limpo === '') return null;
+  const numero = Number(limpo);
+  return Number.isNaN(numero) ? null : numero;
+}
+
+/**
+ * Os tres estados do documento do cliente (§9.5), pela marca
+ * `clientes.tem_documento` cruzada com a linha efetivamente lida de
+ * `cliente_documentos` (que a RLS pode ter recortado). A quarta combinacao
+ * (`temDocumento = false` com `linha` presente) e IMPOSSIVEL pelo gatilho do
+ * banco -- se aparecer e defeito, e o lado conservador vence: `'sem-acesso'`,
+ * nunca afirmar ausencia do que talvez exista.
+ */
+export function estadoDoDocumento(
+  temDocumento: boolean,
+  linha: unknown | null,
+): 'sem-cadastro' | 'visivel' | 'sem-acesso' {
+  if (!temDocumento) return linha === null ? 'sem-cadastro' : 'sem-acesso';
+  return linha === null ? 'sem-acesso' : 'visivel';
+}
+
+/**
+ * O cadastro do cliente esta completo (§9.4.1) quando tem documento E
+ * municipio preenchido -- os dois campos que `10.4` (fatura) e `11.4`
+ * (NFS-e) vao exigir. Funcao pura para a lista e o dialogo nao duplicarem a
+ * regra.
+ */
+export function cadastroEstaCompleto(cliente: {
+  tem_documento?: boolean;
+  municipio?: string | null;
+}): boolean {
+  return cliente.tem_documento === true && Boolean(cliente.municipio);
+}
+
+/** Tira mascara do CEP (so os digitos). Vazio (apos trim) vira `null`. */
+export function normalizarCep(texto: string): string | null {
+  const digitos = texto.replace(/\D/g, '');
+  return digitos === '' ? null : digitos;
+}
+
+/**
+ * `true` quando o vinculo pode disparar o handoff (`abrir_projeto_do_pedido`,
+ * `5.7`) sobre o pedido dado. DUAS pernas de alcada -- dono OU
+ * `aprovar_desconto` -- e a MESMA perna de setor de `podeAgirSobrePedido`
+ * (`PedidosDoEspaco.tsx:152-160`).
+ *
+ * NAO E `podeAgirSobrePedido`, e a diferenca e proposital: aquele tem uma
+ * TERCEIRA perna (desconto zero + autoria propria) que serve para
+ * aprovar/cancelar, mas a RPC do handoff NAO a tem (§7.4) -- copia-la aqui
+ * faria o botao aparecer para o vendedor comum no proprio pedido com 0% de
+ * desconto, e o clique voltaria `42501`. So exige STATUS aprovado: rascunho e
+ * cancelado ficam de fora.
+ */
+export function podeAbrirProjeto(
+  vinculo: { papel: string; permissoes?: readonly string[] | null; escopo: string; setorId: string | null } | null,
+  pedido: { status: string; setor_id: string | null },
+): boolean {
+  if (vinculo === null) return false;
+  if (pedido.status !== 'aprovado') return false;
+  const temAlcada =
+    vinculo.papel === 'dono' || vinculo.permissoes?.includes('aprovar_desconto') === true;
+  if (!temAlcada) return false;
+  return vinculo.escopo === 'tudo' || pedido.setor_id === vinculo.setorId;
+}
