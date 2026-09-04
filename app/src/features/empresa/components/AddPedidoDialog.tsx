@@ -5,6 +5,7 @@ import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../compone
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
 import {
+  acimaDaPolitica,
   interpretarCondicao,
   ratearParcelas,
   subtotalCent,
@@ -15,6 +16,7 @@ import type { Cliente } from '../../../lib/services/clientes';
 import type { EntradaDeItem, EntradaDePedido, Pedido } from '../../../lib/services/pedidos';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
+import { usePolitica } from '../../../lib/hooks';
 import type { UUID } from '../../../types';
 
 /**
@@ -75,6 +77,16 @@ import type { UUID } from '../../../types';
  * `EntradaDeItem` juntos, montados do MESMO estado local. "Novo item" e
  * "Remover item" só mexem em estado local -- não existe mutação por item, nem
  * botão "salvar item". `ordem` é o índice na lista.
+ *
+ * ── T10: o aviso de teto, abaixo do Desconto -- REGISTRA, não recusa (D2) ───
+ * `acimaDaPolitica` (T3, pura) compara o desconto digitado com
+ * `vendas_politica.desconto_teto_pct` -- nunca um recálculo próprio. Sem teto
+ * configurado (`null`), nada aparece: nunca se afirma "dentro da política" por
+ * não se saber se existe uma. Se a leitura falhar ou a tabela ainda não
+ * existir (`ehTabelaAusente`, antes da 0055), o aviso também some -- fail-quiet
+ * é o certo aqui, porque ele é conveniência e o botão de salvar NUNCA é
+ * desabilitado por causa dele. Molde: o aviso de colisão de nome de cliente em
+ * `AddClienteDialog.tsx` (`data-testid="cliente-colisao"`).
  */
 
 type Erros = {
@@ -105,6 +117,7 @@ export function AddPedidoDialog({
   contas,
   setores,
   vinculo,
+  espacoId = null,
   erro = null,
 }: {
   open: boolean;
@@ -118,6 +131,8 @@ export function AddPedidoDialog({
   contas: readonly { id: UUID; nome: string }[];
   setores: readonly Setor[];
   vinculo: MeuVinculo | null;
+  /** Le o teto de `vendas_politica` (T10). `null` = aviso nunca aparece. */
+  espacoId?: UUID | null;
   erro?: string | null;
 }) {
   const formId = useId();
@@ -176,6 +191,13 @@ export function AddPedidoDialog({
   }, [open, registroEmEdicao?.id, origemOportunidade?.oportunidadeId]);
 
   const oportunidadeId = registroEmEdicao?.oportunidade_id ?? origemOportunidade?.oportunidadeId ?? null;
+
+  // T10: `vendas_politica` e legivel por todo membro. Falha de leitura (ou
+  // tabela ainda ausente) deixa `teto` como `undefined` -- `?? null` cai no
+  // mesmo "sem teto configurado" que `acimaDaPolitica` ja trata, entao o
+  // aviso simplesmente nao aparece (fail-quiet).
+  const politica = usePolitica(espacoId);
+  const teto = politica.data?.desconto_teto_pct ?? null;
 
   const itensParaCalculo = itens.map((item) => ({
     quantidade: parseQuantidade(item.quantidade) || 0,
@@ -354,21 +376,35 @@ export function AddPedidoDialog({
             }}
             error={erros.condicao}
           />
-          <Input
-            label="Desconto (%)"
-            id={idDesconto}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={100}
-            step="0.01"
-            value={descontoTexto}
-            onChange={(e) => {
-              setDescontoTexto(e.target.value);
-              if (erros.desconto) setErros((p) => ({ ...p, desconto: undefined }));
-            }}
-            error={erros.desconto}
-          />
+          <div className="flex flex-col gap-1.5">
+            <Input
+              label="Desconto (%)"
+              id={idDesconto}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={100}
+              step="0.01"
+              value={descontoTexto}
+              onChange={(e) => {
+                setDescontoTexto(e.target.value);
+                if (erros.desconto) setErros((p) => ({ ...p, desconto: undefined }));
+              }}
+              error={erros.desconto}
+            />
+            {/* T10: registra, nao recusa (D2) -- o salvar segue habilitado em
+                qualquer caminho. Sem teto configurado, nada aparece aqui. */}
+            {acimaDaPolitica(descontoNum, teto) ? (
+              <p
+                data-testid="pedido-acima-da-politica"
+                role="status"
+                aria-live="polite"
+                className="rounded-control border border-border-glass bg-surface px-3 py-2 text-sm text-text-secondary"
+              >
+                Acima da política da empresa (teto de {teto}%). Vai precisar de aprovação com alçada.
+              </p>
+            ) : null}
+          </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={idSetor} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
               Setor da venda

@@ -385,6 +385,7 @@ export function PedidosDoEspaco({
         contas={contas.data ?? []}
         setores={setores.data ?? []}
         vinculo={vinculo}
+        espacoId={espacoId}
         erro={erroForm}
       />
 
