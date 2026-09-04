@@ -2065,7 +2065,7 @@ O que é **função pura** nesta fase é pouco, de propósito (§6.6):
   respondesse `true` sempre passaria). ⚠️ **Sem este caso, a §11 promete uma
   prova que não existe**, e a aba Comissões volta a dizer "a rede caiu" antes
   da migration.
-- **`podeAbrirProjeto(vinculo, pedido, usuarioId)`** (§9.4), a pura que separa
+- **`podeAbrirProjeto(vinculo, pedido)`** (§9.4) — ⚠️ **dois parâmetros, não três**: uma versão anterior desta linha pedia `usuarioId`, e ele **não tem uso** — a função só tem as duas pernas de alçada (dono **ou** `aprovar_desconto`) e nunca compara autoria; é exatamente a ausência da terceira perna que a distingue de `podeAgirSobrePedido`. Implementada assim em `lib/vendas.ts:275`. É a pura que separa
   o handoff de aprovar/cancelar: vendedor comum no **pedido dele com desconto
   0** → **`false`** (é a perna removida, e o par decisivo); o mesmo vendedor
   com `aprovar_desconto` → `true` (âncora); dono → `true`; gerente com o verbo
