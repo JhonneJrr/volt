@@ -11,12 +11,14 @@ import { ehTabelaAusente as ehTabelaAusenteViaProjetos } from '../src/lib/projet
  * `projetos.spec.ts` e `ProjetosDoEspaco.tsx` intactos.
  */
 
-test('a familia PGRST205/PGRST204/42P01 e SO ela -- e o re-export aponta para a mesma funcao', () => {
+test('os cinco codigos de ausencia -- tabela, coluna e funcao -- e o re-export aponta para a mesma funcao', () => {
   expect(ehTabelaAusente({ code: 'PGRST205' })).toBe(true);
   expect(ehTabelaAusente({ code: 'PGRST204' })).toBe(true);
   expect(ehTabelaAusente({ code: '42P01' })).toBe(true);
+  expect(ehTabelaAusente({ code: 'PGRST202' })).toBe(true);
+  expect(ehTabelaAusente({ code: '42883' })).toBe(true);
 
-  // Os negativos, com as tres ancoras positivas acima na MESMA prova.
+  // Os negativos, com as cinco ancoras positivas acima na MESMA prova.
   expect(ehTabelaAusente({ code: 'PGRST116' })).toBe(false);
   expect(ehTabelaAusente(new Error('rede caiu'))).toBe(false);
   expect(ehTabelaAusente(null)).toBe(false);
