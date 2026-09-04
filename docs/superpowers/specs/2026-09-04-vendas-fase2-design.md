@@ -661,9 +661,14 @@ alter table public.clientes add column if not exists uf          text;
 alter table public.clientes add column if not exists cep         text;
 ```
 
-Os dois `check` vão **separados**, com `do $$ ... exception when duplicate_object
-then null; end $$;` para idempotência (molde `0054:182-188`), e **aceitam nulo**
-(cadastro incompleto é estado legítimo — `10.4` e `11.4` é que vão exigir):
+Os dois `check` vão **separados** e **no mesmo molde idempotente dos blocos C e
+D** — `if not exists (select 1 from pg_constraint where conname = ...)`, e
+**não** `exception when duplicate_object`. ⚠️ **Os dois padrões funcionam; usar
+os dois no mesmo arquivo não.** Uma versão anterior desta seção pedia o segundo
+enquanto a §4.4 mandava o primeiro para *"TODA `add constraint` da `0055`"` —
+duas doutrinas de idempotência na mesma migration é convite para a terceira.
+Ambos **aceitam nulo** (cadastro incompleto é estado legítimo — `10.4` e `11.4`
+é que vão exigir):
 
 ```sql
 -- UF: duas maiusculas, ou nulo. `numero` e TEXTO e nao integer -- "s/n" e
@@ -1008,6 +1013,35 @@ revoke all on public.pedido_comissoes     from anon;
 revoke all on public.pedido_projetos      from anon;
 revoke all on public.cliente_documentos   from anon;
 ```
+
+🔴 **E OS GRANTS DAS FUNÇÕES, que sem estas linhas fazem a migration ABORTAR.**
+No Postgres, **toda função nasce com `EXECUTE` para `PUBLIC`** — é o default, e
+não há `alter default privileges` neste repo que o desligue. Então:
+
+- as **três de gatilho** nasceriam executáveis por qualquer um como RPC, e a
+  **asserção 4 do Bloco K derrubaria a própria migration** ao encontrar o que
+  ela proíbe. Não é risco teórico: é o comportamento padrão do banco, todas as
+  vezes;
+- as **duas chamadas pelo cliente** nasceriam abertas a `anon` — e uma delas
+  devolve dado remuneratório de qualquer espaço passado por parâmetro.
+
+```sql
+-- As TRES de gatilho: ninguem executa como RPC. Gatilho nao precisa de grant.
+revoke all on function public.apurar_pedido_aprovado()   from public, anon, authenticated;
+revoke all on function public.cliente_documento_valido() from public, anon, authenticated;
+revoke all on function public.cliente_documento_marca()  from public, anon, authenticated;
+
+-- As DUAS que o cliente chama: fecha tudo, abre so para `authenticated`.
+-- Molde literal de 0054:1340-1356 -- e a ORDEM importa (revoke antes do grant).
+revoke all on function public.abrir_projeto_do_pedido(uuid) from public, anon, authenticated;
+revoke all on function public.comissoes_do_espaco(uuid)     from public, anon, authenticated;
+grant execute on function public.abrir_projeto_do_pedido(uuid) to authenticated;
+grant execute on function public.comissoes_do_espaco(uuid)     to authenticated;
+```
+
+⚠️ **A assinatura vai completa no `revoke`/`grant`** (`(uuid)`, `()`) — sem ela
+o comando falha se houver sobrecarga, e falha silenciosa é o que este bloco
+existe para evitar.
 
 **Bloco K — auto-verificação no fim da migration**, molde de `0054:1322-1385` e
 `0047:150-196`. Aplicar migration **não é prova** de que ela fez efeito — a
@@ -1769,7 +1803,24 @@ tabela de **percentual por pessoa** (D4), com as pessoas vindas de `useMembros`.
   ```
 
   E `NaN` que sobrar (o usuário digitou `'abc'`) vira **`null`**, não zero —
-  mesma doutrina do campo vazio. **É função pura, mora em
+  mesma doutrina do campo vazio.
+
+  🔴 **E `null` significa coisas DIFERENTES nos dois lugares — não aplique a
+  mesma conversão às cegas.** Os dois campos da política (`desconto_teto_pct` e
+  `comissao_pct_padrao`) são **nulos permitidos** (§4.2): gravar `null` é a
+  operação certa, e quer dizer "não configurado". Mas
+  **`vendas_comissionados.percentual` é `not null`** (§4.3, `:304`) — mandar
+  `null` ali devolve **`23502`**.
+
+  | Campo | Limpar significa | O que o app faz |
+  |---|---|---|
+  | teto de desconto | "esta empresa não tem teto" | grava `null` |
+  | comissão padrão | "não há padrão" | grava `null` |
+  | **percentual de uma pessoa** | **"esta pessoa volta ao padrão"** | 🔴 **`apagarComissionado`** — apaga a LINHA |
+
+  Apagar a linha é o que faz o `coalesce` do gatilho (§4.6) cair para o padrão
+  do espaço. Gravar zero seria "esta pessoa não ganha comissão", que é outra
+  coisa — e é a mesma armadilha do teto, num campo diferente. **É função pura, mora em
   `app/src/lib/vendas.ts` e é testada em `10.1`** — com os dois casos que
   importam: string vazia → `null`, e `'0'` → `0` (o dono que **quer** proibir
   desconto tem de conseguir).
@@ -1781,10 +1832,23 @@ Na linha do pedido **aprovado**, ao lado de "Cancelar pedido"
 vínculo já existe, o lugar do botão mostra **"Projeto aberto: <nome>"**, como
 link.
 
-**Gating:** o mesmo `podeAgirSobrePedido` que já existe
-(`PedidosDoEspaco.tsx:152-162`) — as duas pernas (alçada e alcance de setor) são
-**exatamente** as que a RPC exige (§7.4). ⚠️ **Conveniência, não segurança**
-(`PedidosDoEspaco.tsx:59-62`): quem decide é o banco.
+🔴 **Gating: NÃO é `podeAgirSobrePedido`.** Aquele existe e serve a aprovar e
+cancelar, mas tem **três** pernas de alçada — dono, `aprovar_desconto`, **ou
+desconto zero com autoria própria** (`PedidosDoEspaco.tsx:157-159`). A RPC do
+handoff perdeu justamente a terceira (§7.4). Reusar o predicado inteiro
+**mostraria o botão habilitado ao vendedor comum no pedido dele com 0% de
+desconto**, e o clique voltaria `42501` — o exato defeito que o gating existe
+para evitar, e que a fase 1 já pagou uma vez (achado C4 da revisão do branch,
+citado no docblock daquela função).
+
+**O que fazer:** um predicado irmão, `podeAbrirProjeto(p)`, no mesmo arquivo e
+logo abaixo, com **duas** pernas de alçada (dono **ou** `aprovar_desconto`) e a
+**mesma** perna de setor. O comentário dele diz, em uma linha, por que existe
+separado — senão o próximo leitor "simplifica" os dois de volta num só.
+
+⚠️ **Conveniência, não segurança** (`PedidosDoEspaco.tsx:59-62`): quem decide é
+o banco. O gating errado não abre brecha; ele **mente para o usuário** sobre o
+que ele pode fazer.
 
 ### 9.4.1 O cadastro definitivo na aba Clientes (`5.5`) — a tela que faltava
 
@@ -1836,9 +1900,30 @@ exatamente os dois campos que `10.4` (fatura) e `11.4` (NFS-e) vão exigir.
 **Função pura, `cadastroEstaCompleto(cliente)`, testada em `10.1`** — sem ela a
 regra nasce duplicada entre a lista e o diálogo.
 
-⚠️ **Quem edita continua sendo só o dono** (§8.4, dívida 121). Para os demais,
-as duas seções aparecem **em leitura**. Isso não é escolha desta subseção: é a
-policy da `0052`, e mudá-la é a dívida 81.
+⚠️ **Quem edita continua sendo só o dono** (§8.4, dívida 121). Isso não é
+escolha desta subseção: é a policy da `0052`, e mudá-la é a dívida 81.
+
+🔴 **Mas "para os demais, em leitura" NÃO acontece de graça — hoje eles não
+abrem a ficha.** Conferido em `ClientesDoEspaco.tsx:153-163`: o nome do cliente
+só vira botão quando `ehDono`; para os outros é texto puro. E o diálogo só é
+montado sob `podeCadastrar || emEdicao` (`:189`). Sem mexer nisso, o passo 6 do
+roteiro manual (§15) — *"entrar como funcionário e abrir o mesmo cliente"* — é
+**impossível de executar**, e a promessa de leitura é letra morta.
+
+**O que muda, e é pouco:** o nome vira botão para **todo membro**; o diálogo
+monta para todo membro; e **`ehDono` passa a controlar os CAMPOS, não o
+acesso** — para quem não é dono, os campos vêm `readOnly` e o botão de salvar
+não existe. É o molde que a própria fase 1 usa na aba Política (§9.3): mesma
+tela, dois modos.
+
+⚠️ **Isso amplia o que o não-dono enxerga** — antes ele via nome, e-mail e
+telefone na lista; agora vê também observações e endereço, na ficha. **Nenhum
+deles é dado novo**: as sete colunas de endereço já são legíveis por
+`clientes_select` (`0052:218-221`), que é por espaço. O **documento** continua
+recortado, porque mora em outra tabela com outra RLS (§8.2) — e é exatamente
+esse contraste que o passo 6 verifica. **Fica registrado como decisão assumida
+(§14) e como dívida 138**, porque é mudança de superfície visível que o dono
+não pediu explicitamente.
 
 ### 9.5 Serviços e hooks
 
@@ -1973,6 +2058,20 @@ O que é **função pura** nesta fase é pouco, de propósito (§6.6):
 - **`normalizarCep(texto)`**: `'01310-100'` → `'01310100'`; `'01310100'` →
   inalterado; `''` → `null`. É a função que evita o `23514` que a §9.4.1
   descreve.
+- **`ehTabelaAusente(erro)`** (§11), que **muda** nesta fase: os **cinco**
+  códigos devolvem `true` — `PGRST205`, `PGRST204`, `42P01` (os que ela já
+  tinha) e 🔴 **`PGRST202` e `42883`** (função ausente, os novos) — **e um erro
+  de rede genérico devolve `false`** (âncora, sem a qual uma função que
+  respondesse `true` sempre passaria). ⚠️ **Sem este caso, a §11 promete uma
+  prova que não existe**, e a aba Comissões volta a dizer "a rede caiu" antes
+  da migration.
+- **`podeAbrirProjeto(vinculo, pedido, usuarioId)`** (§9.4), a pura que separa
+  o handoff de aprovar/cancelar: vendedor comum no **pedido dele com desconto
+  0** → **`false`** (é a perna removida, e o par decisivo); o mesmo vendedor
+  com `aprovar_desconto` → `true` (âncora); dono → `true`; gerente com o verbo
+  em pedido de **outro setor** → `false`. 🔴 **O primeiro caso é o que impede a
+  regressão**: `podeAgirSobrePedido` devolve `true` ali, e é dele que o
+  predicado novo tem de divergir.
 
 ⚠️ **`ratearParcelas` de `lib/vendas.ts` NÃO ganha caso novo** e **não é
 reusada** para comissão: a regra da comissão vive no banco (§6.6). Um teste que
@@ -2148,7 +2247,16 @@ de `vendas_comissionados` — reusar a montagem é o que mantém o teste enxuto.
      depois do `delete` da linha do documento, volta a `false`. **E o vendedor
      que não enxerga o documento enxerga a marca** — é ela que sustenta a
      distinção entre "sem acesso" e "sem cadastro" (§9.5), e sem esta asserção
-     a promessa da tela fica sem lastro.
+     a promessa da tela fica sem lastro;
+   - 🔴 **a marca é ESCRITA SÓ PELO GATILHO — e isso precisa da prova
+     direta.** O dono tenta `update clientes set tem_documento = true` num
+     cliente sem documento → **`42501`**; tenta `insert into clientes (..., 
+     tem_documento) values (..., true)` → **`42501`**. **E as duas âncoras na
+     mesma prova:** o mesmo dono **consegue** editar `nome` e `municipio`, e
+     **consegue** criar cliente sem citar a coluna. Sem este par, a lista de
+     onze/doze colunas do Bloco H pode estar errada nos dois sentidos e a suíte
+     inteira passa verde — o gatilho continua marcando certo, e é só isso que os
+     itens acima provam.
 
 ⚠️ **Os casos 2, 3, 4, 5, 6, 7, 8 e 9 DEVEM nascer vermelhos** — escrever a asserção
 antes da guarda existir. Regra 1 do `docs/HARNESS.md:144`: *"Teste escrito
@@ -2189,11 +2297,17 @@ Asserções:
    do mock — a prova visual da D3;
 2. uma apuração **cancelada** aparece riscada **e não entra** no total (as duas
    coisas na mesma prova);
-3. 🔴 **o aviso da política** (§5.4): com teto mockado em 10% e um pedido de
-   12%, o **selo aparece** na coluna Desconto; num pedido de 5%, **não aparece**
-   (âncora positiva na mesma prova). ⚠️ **É a asserção que a dívida 97 diz que
-   faltou na fase Comercial** para o aviso equivalente — o elemento memorável
-   ganha teste desta vez;
+3. 🔴 **o aviso da política** (§5.4) — **no diálogo, não na lista.** Com teto
+   mockado em 10%, abrir o `AddPedidoDialog` e digitar desconto **12%**: o
+   aviso `role="status"` aparece **e o botão de salvar continua habilitado**
+   (as duas coisas na mesma prova — um aviso que bloqueasse seria outra
+   feature). Trocar para **5%**: o aviso some (âncora positiva).
+   ⚠️ **NÃO testar selo na coluna Desconto da lista** — ele não existe, e a
+   §5.4 explica por quê. Uma versão anterior desta seção mandava testá-lo, e
+   quem seguisse teria reintroduzido na tela o que a spec proíbe, só para o
+   teste passar. ⚠️ **É a asserção que a dívida 97 diz que faltou na fase
+   Comercial** para o aviso equivalente — o elemento memorável ganha teste
+   desta vez;
 4. `?aba=politica` mostra os dois campos com os valores; `?aba=pedidos`
    continua mostrando a tabela de pedidos (âncora: as sub-abas novas não
    quebraram a antiga).
@@ -2353,7 +2467,7 @@ função) — mas se alguma passar a gerar, é `extensions.`, não `public.`.
 
 ## 13. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **120–137** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **120–138** (a última hoje é a
 119, `:2533`), em seção nova *"Da fase Vendas 2 — política, cadastro, comissão e
 handoff (04/09)"*.
 
@@ -2377,6 +2491,7 @@ handoff (04/09)"*.
 | 135 | **A validação de documento existe em DOIS lugares** — `lib/documento.ts` no bundle (§9.4.1) e `cliente_documento_valido()` no banco (§4.9). É duplicação **deliberada** (uma é mensagem no campo, outra é a que vale), mas é duplicação: mudar a regra exige mexer nos dois |
 | 136 | ⚠️ **A lista de pedidos NÃO mostra `acima_da_politica`** (§5.4): a coluna vive em `pedido_comissoes`, que não tem linha para rascunho e tem RLS por beneficiário. O registro histórico aparece só na aba Comissões. Levar o selo para a lista exige coluna em `pedidos` escrita por gatilho que atravessa `trg_pedido_aprovado_e_imutavel` — é uma fase, não uma linha |
 | 137 | **`ehTabelaAusente` passou a reconhecer `PGRST202` e `42883`** (função ausente), além dos três de tabela/coluna. O nome ficou estreito para o que ela faz; renomear para `ehAreaNaoPublicada` mexe em três telas e não foi feito aqui |
+| 138 | 🔴 **A ficha do cliente passa a abrir para TODO membro, em modo leitura** (§9.4.1) — hoje só o dono clica no nome (`ClientesDoEspaco.tsx:153-163`). Sem isso o passo 6 do roteiro manual é impossível. Amplia o que o não-dono vê (observações e endereço, já legíveis pela policy da `0052`), e **o dono não pediu isso explicitamente** |
 
 ---
 
