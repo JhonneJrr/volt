@@ -1,5 +1,45 @@
 # RETOMAR AQUI
 
+## ⏸️ PAUSADO NO MEIO DA FASE 2 DE VENDAS — 04/09, a pedido do dono
+
+**Onde parou:** 8 das 14 tarefas do plano feitas e commitadas. HEAD `102b18e`.
+
+| Tarefa | Situação | Commit |
+|---|---|---|
+| T1 `ehTabelaAusente` + PGRST202/42883 | feita | `cf210a9` |
+| T2 migration `0055` + 9 casos em PGlite | feita | `4391f82` |
+| T3 as OITO puras | feita | `b230904` |
+| T4 tipos + `services/comissoes.ts` | feita | `7ab356e` |
+| T5 `services/pedidos.ts` + `clientes.ts` | feita | `9933857` |
+| T6 hooks | feita | `75e1ba7` |
+| T7 aba Comissões | feita | `1de21ff` |
+| T8 aba Política | feita | `102b18e` |
+| **T9 sub-abas da `VendasPage`** | ⚠️ **INTERROMPIDA** | — |
+| T10 a T14 | não começadas | — |
+
+🔴 **`app/src/features/empresa/VendasPage.tsx` está MODIFICADO e NÃO commitado.**
+O agente da T9 foi parado logo depois de o build passar, **antes de rodar os
+testes**. Ao retomar: `git diff app/src/features/empresa/VendasPage.tsx` para ver
+o que existe, rodar `unit` e `visual-empresa` **projeto por projeto**, e só
+então commitar. ⚠️ **A T9 mexe em navegação, e a fase 1 quebrou 17
+asserções de contagem fazendo isso** — se um teste contar abas ou itens de nav,
+conserte o TESTE para o número novo, não o código para caber no teste velho.
+
+**Autorizações que o dono deu e continuam valendo:** aplicar a `0055` em
+produção **e** fazer push, depois do portão verde. Nada disso foi feito ainda —
+**a `0055` NÃO está aplicada e nada foi publicado.** O rito da aplicação está na
+T15 do plano, e a prova do catálogo **antes e depois** é obrigatória (a
+alteração de privilégio por coluna em `clientes` é a única parte que mexe em
+estado que já existe com dado real).
+
+**Onde está o resto:** plano em `docs/superpowers/plans/2026-09-04-vendas-fase2.md`
+(15 tarefas, cada uma com Steps e critério de pronto); spec em
+`docs/superpowers/specs/2026-09-04-vendas-fase2-design.md` (4 auditorias externas,
+36 defeitos consertados antes de existir código); dívidas 120–139 na §13 da spec,
+**ainda não transcritas para o ROADMAP** (é tarefa da T14).
+
+---
+
 ## Decisões tomadas sem o dono
 
 A fase Vendas foi decidida em conjunto com o dono (spec
