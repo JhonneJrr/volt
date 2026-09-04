@@ -1,0 +1,252 @@
+/**
+ * Vendas -- pedido que nasce de uma oportunidade ganha, com itens, desconto
+ * sob alçada e, ao ser aprovado, uma conta a receber por parcela em
+ * `transacoes` (fase 1, 04/09, setor 5 do `docs/MAPA-DE-PROCESSOS.md`;
+ * microprocessos `5.1`/`5.3`/`5.4`).
+ *
+ * UM teste de FUMAÇA só (política do dono -- "testes bem menores"): a aba
+ * monta, o pedido aparece com número e total, as duas parcelas caem nas datas
+ * certas, e a costura com o Comercial (T9) abre. NENHUM clique de aprovação
+ * -- aprovar chama RPC, e a política de fumaça não cobre erro nem mutação. O
+ * formulário e o rateio ao vivo o dono valida à mão pelo roteiro do relatório
+ * final.
+ *
+ * Molde de mock de rede idêntico a `metas-de-receita.spec.ts` (mesma suíte),
+ * mais `**\/rest/v1/pedidos*`, `**\/rest/v1/pedido_itens*` e
+ * `**\/rest/v1/pedido_parcelas*`. `espaco_id` `'usuario-mock'` é o que a rota
+ * de preview injeta (`router.tsx`, `previewEmpresaVendas`).
+ *
+ * `cargos` entra no laço de mocks junto de `espaco_membros`/`setores`: é onde
+ * `useMeuVinculo` (usado por `PedidosDoEspaco`) busca o vínculo do usuário --
+ * sem mockar, a query fica pendente/erro e a tela nunca decide o papel dele
+ * (aprendido na fase Projetos, mordeu de novo se esquecido aqui).
+ *
+ * ── A ordem do array em `PEDIDOS` importa ────────────────────────────────────
+ * `PedidosDoEspaco` seleciona `lista[0]` por padrão (nenhum clique de linha
+ * necessário para a ficha abrir) -- o pedido APROVADO vem primeiro de
+ * propósito, para as asserções 2 e 3 lerem a ficha dele sem simular ponteiro.
+ *
+ * ── A asserção 5 -- a costura com Comercial, sem prova antes desta fase ─────
+ * `goto` com `?novo=<oportunidade_id>` e `goto` sem o parâmetro são as DUAS
+ * metades da mesma prova: é leitura de URL e render, não clique de mutação --
+ * dentro da política de fumaça.
+ */
+import { expect, test } from 'playwright/test';
+
+const MOMENTO_DOS_MOCKS = new Date('2026-09-15T12:00:00');
+
+const CLIENTE = {
+  id: 'cli-1',
+  espaco_id: 'usuario-mock',
+  nome: 'Padaria Central',
+  email: 'contato@padaria.local',
+  telefone: '(11) 90000-0000',
+  observacoes: null,
+  criado_em: '2026-09-02T10:00:00Z',
+};
+
+/** A oportunidade ganha que alimenta a asserção 5 (o botão "Gerar pedido" do Comercial navega para cá). */
+const OPORTUNIDADE_GANHA = {
+  id: 'opo-2',
+  espaco_id: 'usuario-mock',
+  cliente_id: 'cli-1',
+  titulo: 'Reforma do salao',
+  estagio: 'ganho',
+  valor_estimado: 40000,
+  data_prevista: null,
+  data_fechamento: '2026-09-10',
+  responsavel_id: null,
+  observacoes: null,
+  motivo_perda: null,
+  criado_em: '2026-09-01T11:00:00Z',
+  cliente: { nome: 'Padaria Central' },
+};
+
+/** `numero: null` -- ainda não passou por `aprovar_pedido`. Sem parcela nenhuma. */
+const PEDIDO_RASCUNHO = {
+  id: 'ped-1',
+  espaco_id: 'usuario-mock',
+  cliente_id: 'cli-1',
+  oportunidade_id: 'opo-1',
+  conta_id: 'conta-1',
+  setor_id: null,
+  numero: null,
+  status: 'rascunho',
+  desconto_pct: 0,
+  observacoes: null,
+  condicao_dias: [0],
+  criado_por: 'usuario-mock',
+  aprovado_por: null,
+  aprovado_em: null,
+  cancelado_em: null,
+  criado_em: '2026-09-14T10:00:00Z',
+  cliente: { nome: 'Padaria Central' },
+  itens: [
+    {
+      id: 'item-1',
+      espaco_id: 'usuario-mock',
+      pedido_id: 'ped-1',
+      ordem: 0,
+      descricao: 'Licenciamento anual',
+      quantidade: 1,
+      valor_unitario: 500,
+      criado_em: '2026-09-14T10:00:00Z',
+    },
+  ],
+  parcelas: [],
+};
+
+/** Carimbado -- `numero` e as DUAS parcelas nascidas da aprovação (D4). */
+const PEDIDO_APROVADO = {
+  id: 'ped-2',
+  espaco_id: 'usuario-mock',
+  cliente_id: 'cli-1',
+  oportunidade_id: 'opo-0',
+  conta_id: 'conta-1',
+  setor_id: null,
+  numero: 1001,
+  status: 'aprovado',
+  desconto_pct: 0,
+  observacoes: null,
+  condicao_dias: [30, 60],
+  criado_por: 'usuario-mock',
+  aprovado_por: null,
+  aprovado_em: '2026-09-15T09:00:00Z',
+  cancelado_em: null,
+  criado_em: '2026-09-10T10:00:00Z',
+  cliente: { nome: 'Padaria Central' },
+  itens: [
+    {
+      id: 'item-2',
+      espaco_id: 'usuario-mock',
+      pedido_id: 'ped-2',
+      ordem: 0,
+      descricao: 'Consultoria de implantação',
+      quantidade: 2,
+      valor_unitario: 6000,
+      criado_em: '2026-09-10T10:00:00Z',
+    },
+  ],
+  parcelas: [
+    {
+      id: 'parc-1',
+      espaco_id: 'usuario-mock',
+      pedido_id: 'ped-2',
+      numero: 1,
+      dias: 30,
+      vencimento: '2026-10-15',
+      valor: 6000,
+      transacao_id: 't-1',
+      criado_em: '2026-09-15T09:00:00Z',
+      transacao: { id: 't-1', efetivada: false, data: '2026-10-15', valor: 6000 },
+    },
+    {
+      id: 'parc-2',
+      espaco_id: 'usuario-mock',
+      pedido_id: 'ped-2',
+      numero: 2,
+      dias: 60,
+      vencimento: '2026-11-14',
+      valor: 6000,
+      transacao_id: 't-2',
+      criado_em: '2026-09-15T09:00:00Z',
+      transacao: { id: 't-2', efetivada: false, data: '2026-11-14', valor: 6000 },
+    },
+  ],
+};
+
+/** `usuario_id: 'usuario-mock'` -- o id que `useEspacoAtivo` injeta na rota de preview. */
+const MEMBRO_DONO = {
+  usuario_id: 'usuario-mock',
+  papel: 'dono',
+  cargo_id: null,
+  setor_id: null,
+  ativo: true,
+  criado_em: '2026-01-01T00:00:00Z',
+};
+
+async function mockarRede(page: import('playwright/test').Page) {
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  for (const tabela of ['categorias', 'setores', 'cargos', 'orcamentos', 'transacoes', 'pedido_itens', 'pedido_parcelas']) {
+    await page.route(`**/rest/v1/${tabela}*`, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+  }
+  await page.route('**/rest/v1/rpc/membros_do_espaco*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/rest/v1/espaco_membros*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([MEMBRO_DONO]) }),
+  );
+  await page.route('**/rest/v1/contas*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ id: 'conta-1', nome: 'Conta Principal' }]),
+    }),
+  );
+  await page.route('**/rest/v1/clientes*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CLIENTE]) }),
+  );
+  await page.route('**/rest/v1/oportunidades*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([OPORTUNIDADE_GANHA]) }),
+  );
+  await page.route('**/rest/v1/pedidos*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      // APROVADO primeiro -- é `lista[0]`, a ficha padrão, sem clique de linha.
+      body: JSON.stringify([PEDIDO_APROVADO, PEDIDO_RASCUNHO]),
+    }),
+  );
+}
+
+test('Vendas: o pedido aprovado mostra número/total/parcelas, o rascunho fica sem número, e ?novo= abre o diálogo preenchido (5.1/5.3/5.4)', async ({
+  page,
+}) => {
+  await mockarRede(page);
+
+  await page.goto('/__preview/empresa-vendas');
+
+  // Asserção 1 -- a aba monta e a tabela de pedidos aparece.
+  const pedidos = page.getByTestId('pedidos');
+  await expect(pedidos).toBeVisible();
+
+  // Asserção 2 -- o pedido aprovado aparece com o NÚMERO e o TOTAL exatos.
+  // Subtotal: 2 x R$ 6.000,00 = R$ 12.000,00, sem desconto.
+  const linhaAprovado = pedidos.getByTestId('pedido-1001');
+  await expect(linhaAprovado).toBeVisible();
+  await expect(linhaAprovado).toContainText('#1001');
+  await expect(linhaAprovado).toContainText('R$ 12.000,00');
+
+  // Asserção 4 (metade positiva) -- o rascunho mostra "rascunho" na coluna Nº.
+  const linhaRascunho = pedidos.getByTestId('pedido-rascunho');
+  await expect(linhaRascunho).toBeVisible();
+  await expect(linhaRascunho).toContainText('rascunho');
+  // Asserção 4 (âncora positiva, mesma prova) -- e o aprovado, ao lado, mostra
+  // o número -- os dois estados convivem na MESMA tabela, um não mascara o outro.
+  await expect(linhaAprovado).not.toContainText('rascunho');
+
+  // Asserção 3 -- as DUAS parcelas aparecem com as datas certas (prova visual da D4).
+  // O pedido aprovado é `lista[0]`: a ficha dele já está aberta, sem clique.
+  const parcelas = page.getByTestId('parcelas');
+  await expect(parcelas).toContainText('Parcela 1 · 15/10/2026');
+  await expect(parcelas).toContainText('Parcela 2 · 14/11/2026');
+  await expect(parcelas).toContainText('R$ 6.000,00');
+
+  // Asserção 5 (metade positiva) -- `?novo=<oportunidade_id>` abre o diálogo
+  // JÁ com cliente e oportunidade travados (não é `<select>`, é texto fixo).
+  await page.goto(`/__preview/empresa-vendas?novo=${OPORTUNIDADE_GANHA.id}`);
+  const dialogo = page.getByRole('dialog');
+  await expect(dialogo).toBeVisible();
+  await expect(dialogo).toContainText('Pedido para Padaria Central, a partir da oportunidade ganha.');
+  // O campo Cliente TRAVADO (texto fixo, não `<select>`) -- a descrição acima
+  // já contém "Padaria Central" uma vez, então esta é a SEGUNDA ocorrência.
+  await expect(dialogo.getByText('Padaria Central', { exact: true })).toBeVisible();
+
+  // Asserção 5 (âncora negativa, MESMA prova) -- o MESMO `goto`, sem `?novo=`,
+  // não abre diálogo nenhum. Sem a metade positiva acima, isto sozinho só
+  // provaria "a tela não quebra", não que a leitura de `?novo=` é o gatilho.
+  await page.goto('/__preview/empresa-vendas');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

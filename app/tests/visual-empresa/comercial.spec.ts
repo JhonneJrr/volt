@@ -22,6 +22,12 @@
  * `useMeuVinculo` (usado por ClientesDoEspaco e OportunidadesDoEspaco) busca
  * o vinculo do usuario -- sem mockar, a query fica pendente/erro e a tela
  * nunca decide se e dono. Aprendido na fase anterior (Projetos).
+ *
+ * ⚠️ `pedidos` entrou no mesmo laço em 04/09 (T11, costura com Vendas):
+ * `OportunidadesDoEspaco` agora chama `usePedidos` para decidir se "Gerar
+ * pedido" aparece (some quando a oportunidade já tem pedido vivo). A última
+ * asserção deste arquivo prova essa costura do lado do Comercial -- o outro
+ * lado, a abertura do diálogo por `?novo=`, é o `vendas.spec.ts` novo.
  */
 import { expect, test } from 'playwright/test';
 
@@ -68,7 +74,7 @@ test('Comercial: o negócio cai sob o grupo do estágio dele e o pipeline soma s
   page,
 }) => {
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
-  for (const tabela of ['categorias', 'setores', 'cargos', 'orcamentos', 'transacoes', 'contas', 'espaco_membros']) {
+  for (const tabela of ['categorias', 'setores', 'cargos', 'orcamentos', 'transacoes', 'contas', 'espaco_membros', 'pedidos']) {
     await page.route(`**/rest/v1/${tabela}*`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
@@ -116,4 +122,48 @@ test('Comercial: o negócio cai sob o grupo do estágio dele e o pipeline soma s
   await expect(carteira).toBeVisible();
   await expect(carteira).toContainText('Padaria Central');
   await expect(carteira).toContainText('1 cliente');
+});
+
+test('Comercial: "Gerar pedido" aponta para Vendas só na oportunidade ganha (T9, costura com Vendas)', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  for (const tabela of ['categorias', 'setores', 'cargos', 'orcamentos', 'transacoes', 'contas', 'espaco_membros', 'pedidos']) {
+    await page.route(`**/rest/v1/${tabela}*`, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+  }
+  await page.route('**/rest/v1/rpc/membros_do_espaco*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await page.route('**/rest/v1/clientes*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CLIENTE]) }),
+  );
+  await page.route('**/rest/v1/oportunidades*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([OPORTUNIDADE_ABERTA, OPORTUNIDADE_GANHA]),
+    }),
+  );
+
+  await page.goto('/__preview/empresa-comercial');
+
+  const funil = page.getByTestId('oportunidades');
+  await expect(funil).toBeVisible();
+
+  // Âncora positiva: a oportunidade GANHA tem o link, e ele aponta para o
+  // lugar certo -- `<Link>` de verdade (não `onClick`+`navigate`), então o
+  // `href` se lê sem clicar (clicar de verdade bateria no `ProtectedRoute`,
+  // que redireciona pra `/login` nesta página de preview sem sessão).
+  const linhaGanha = funil.getByRole('row').filter({ hasText: 'Reforma do salao' });
+  const linkGerarPedido = linhaGanha.getByRole('link', { name: 'Gerar pedido' });
+  await expect(linkGerarPedido).toBeVisible();
+  await expect(linkGerarPedido).toHaveAttribute('href', `/empresa/vendas?novo=${OPORTUNIDADE_GANHA.id}`);
+
+  // O negativo, na MESMA prova: a oportunidade que não está em `ganho` não
+  // tem a ação -- sem isso, "Gerar pedido" poderia estar em toda linha e o
+  // teste ainda passaria.
+  const linhaAberta = funil.getByRole('row').filter({ hasText: 'Fornecimento mensal' });
+  await expect(linhaAberta.getByRole('link', { name: 'Gerar pedido' })).toHaveCount(0);
 });
