@@ -56,7 +56,11 @@ import type { UUID } from '../../../types';
  * ── Gating por verbo é conveniência, não segurança ───────────────────────────
  * Quem decide é o banco (`aprovar_pedido`, oito guardas, migration 0054). O
  * `podeAprovar` daqui só evita OFERECER um botão que a policy vai recusar --
- * a prova de verdade é o teste PGlite da T2.
+ * a prova de verdade é o teste PGlite da T2. A guarda 6 do banco tem DUAS
+ * pernas -- alçada (verbo/autoria) E alcance de setor (escopo `tudo` OU
+ * mesmo setor do vínculo, comparação null-safe) -- e `podeAprovar` precisa
+ * das duas: só o verbo deixava o botão aparecer para quem o banco recusaria
+ * por setor.
  */
 export function PedidosDoEspaco({
   espacoId,
@@ -120,9 +124,13 @@ export function PedidosDoEspaco({
 
   function podeAprovar(p: Pedido): boolean {
     if (vinculoPending || vinculo === null) return false;
-    if (vinculo.papel === 'dono') return true;
-    if (vinculo.permissoes?.includes('aprovar_desconto')) return true;
-    return p.desconto_pct === 0 && p.criado_por === usuarioId;
+    const temAlcada =
+      vinculo.papel === 'dono' ||
+      vinculo.permissoes?.includes('aprovar_desconto') === true ||
+      (p.desconto_pct === 0 && p.criado_por === usuarioId);
+    if (!temAlcada) return false;
+    // GUARDA 6, PERNA 2 de `aprovar_pedido` (0054) -- alcance de setor.
+    return vinculo.escopo === 'tudo' || p.setor_id === vinculo.setorId;
   }
 
   function podeEditar(p: Pedido): boolean {
