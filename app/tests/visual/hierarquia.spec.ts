@@ -124,7 +124,7 @@ test('o editor lista os 10 verbos e nenhum a mais', async ({ page }) => {
   await expect(page.getByLabel('Apagar lançamento')).not.toBeChecked();
 });
 
-test('a tela NAO promete aprovacao, DRE nem conciliacao', async ({ page }) => {
+test('a tela so promete aprovacao onde o verbo e real, nunca DRE nem conciliacao', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   // Achado Importante 3 da revisão: a âncora sozinha ("Hierarquia" visível)
   // não bastava — como cada `tabpanel` é DESMONTADO enquanto a aba dele não
@@ -141,7 +141,18 @@ test('a tela NAO promete aprovacao, DRE nem conciliacao', async ({ page }) => {
   // (`paths.empresaDre`, fora de escopo desta task) — sem o escopo, o teste
   // reprovaria por causa de uma tela que esta task nem toca.
   const conteudo = page.getByRole('main');
-  await expect(conteudo.getByText(/aprovar/i)).toHaveCount(0);
+
+  // A REGRESSÃO REAL, e por que a asserção mudou (não afrouxou): a fase
+  // Vendas (04/09) deu ao verbo `aprovar_desconto` um RLS/RPC de verdade
+  // (migrations 0053/0054) — não é mais vaporware, é a única promessa de
+  // aprovação que esta tela pode fazer honestamente hoje. `toHaveCount(0)`
+  // no `/aprovar/i` cego passou a reprovar a FEATURE, não a falta dela. O que
+  // este teste existe para provar continua provado, só que de forma
+  // específica: nenhuma OUTRA promessa de aprovação aparece — nem uma
+  // segunda entrada de "aprovar" nem o "Aprovar pagamento" genérico que a
+  // Divergência 2 original temia.
+  await expect(conteudo.getByText(/aprovar/i)).toHaveCount(1);
+  await expect(page.getByLabel('Aprovar pedido com desconto')).toBeVisible();
   await expect(conteudo.getByText(/DRE/)).toHaveCount(0);
   await expect(conteudo.getByText(/concilia/i)).toHaveCount(0);
 });
