@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../../components/ui';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
+import { useOportunidades } from '../../lib/hooks';
 import { PedidosDoEspaco } from './components/PedidosDoEspaco';
 
 /**
@@ -16,9 +17,17 @@ import { PedidosDoEspaco } from './components/PedidosDoEspaco';
  * ── T7 encaixou o miolo ──────────────────────────────────────────────────────
  * O painel `'pedidos'` é `<PedidosDoEspaco espacoId={espacoId} />` -- a tabela,
  * a ficha dos cinco estados de recebível e o diálogo de criação/edição vivem
- * lá dentro (T6/T7). `oportunidadeParaNovoPedido` (o botão "Gerar pedido" da
- * T9, lido de `?novo=` nesta URL) ainda não é lido aqui -- fica para a T9, que
- * também mexe neste arquivo.
+ * lá dentro (T6/T7).
+ *
+ * ── `?novo=` -- a costura com Comercial (T9) ─────────────────────────────────
+ * O botão "Gerar pedido" da oportunidade `ganho` (`OportunidadesDoEspaco.tsx`)
+ * navega para `paths.empresaVendas?novo=<oportunidade_id>`. Esta página lê o
+ * parâmetro, acha a oportunidade em `useOportunidades` (mesma lista que o
+ * Comercial já busca -- nenhuma porta nova ao backend) e monta
+ * `oportunidadeParaNovoPedido` com cliente e oportunidade resolvidos, que desce
+ * para `PedidosDoEspaco`. Enquanto a lista de oportunidades ainda não chegou,
+ * ou o id não bate com nenhuma, o valor é `null` -- sem `?novo=`, o diálogo de
+ * criação simplesmente não abre sozinho.
  *
  * Mecanismo de sub-abas copiado de `ComercialPage.tsx:31-94` — **uma** aba só
  * (`Pedidos`), porque `5.6` (comissão) é a segunda e reformar depois custa
@@ -51,6 +60,21 @@ export function VendasPage() {
 
   const { espacoId } = useEspacoAtivo();
 
+  // `?novo=<oportunidade_id>` -- a costura com o botão "Gerar pedido" do
+  // Comercial (T9). Resolve cliente e oportunidade AQUI, uma vez, em vez de
+  // `PedidosDoEspaco` importar `useOportunidades` só para isso.
+  const novoParam = searchParams.get('novo');
+  const oportunidades = useOportunidades(espacoId);
+  const oportunidadeOrigem = oportunidades.data?.find((o) => o.id === novoParam) ?? null;
+  const oportunidadeParaNovoPedido =
+    novoParam !== null && oportunidadeOrigem !== null
+      ? {
+          oportunidadeId: oportunidadeOrigem.id,
+          clienteId: oportunidadeOrigem.cliente_id,
+          clienteNome: oportunidadeOrigem.cliente?.nome ?? '—',
+        }
+      : null;
+
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
       {/* header removido -- título vem da Topbar (AppShellEmpresa) */}
@@ -80,7 +104,9 @@ export function VendasPage() {
       </div>
 
       <PainelQueEntra aba={aba}>
-        {aba === 'pedidos' && <PedidosDoEspaco espacoId={espacoId} />}
+        {aba === 'pedidos' && (
+          <PedidosDoEspaco espacoId={espacoId} oportunidadeParaNovoPedido={oportunidadeParaNovoPedido} />
+        )}
       </PainelQueEntra>
     </div>
   );

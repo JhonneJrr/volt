@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, ShoppingCart } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Button, GlassCard, cn } from '../../../components/ui';
 import { RotuloDeMicroprocesso } from './RotuloDeMicroprocesso';
 import { AddOportunidadeDialog } from './AddOportunidadeDialog';
@@ -12,11 +13,13 @@ import {
   useMembros,
   useMeuVinculo,
   useOportunidades,
+  usePedidos,
 } from '../../../lib/hooks';
 import { agruparPorEstagio, rotuloDoEstagio, totalDoFunil } from '../../../lib/comercial';
 import { ehTabelaAusente } from '../../../lib/tabelaAusente';
 import { formatBRL, formatData } from '../../../lib/format';
 import { mensagemDoBanco } from '../../../lib/onboarding';
+import { paths } from '../../../routes/paths';
 import type { EntradaDeOportunidade, Oportunidade } from '../../../lib/services/oportunidades';
 import type { UUID } from '../../../types';
 
@@ -46,11 +49,30 @@ import type { UUID } from '../../../types';
  *
  * O RESPONSAVEL vem da RPC `membros_do_espaco` (`useMembros`), unico caminho:
  * a RLS de `perfis` nao deixa ler a linha do colega.
+ *
+ * ── "Gerar pedido" -- a costura com Vendas (T9, 04/09/2026) ─────────────────
+ * Na oportunidade `ganho`, a acao e um `<Link>` DE VERDADE para
+ * `paths.empresaVendas?novo=<id>` (nao `onClick` + `navigate`) -- proposital:
+ * um `<a href>` real e o que deixa a T11 provar o destino LENDO o atributo,
+ * sem precisar clicar e atravessar o `ProtectedRoute` (que redireciona pra
+ * `/login` sem sessao -- clicar de verdade nesta pagina de preview levaria o
+ * smoke a correr atras de um redirecionamento, nao a provar a costura). A
+ * `VendasPage` quem le esse parametro e abre `AddPedidoDialog` ja com cliente
+ * e oportunidade travados (spec §7.2). LINK, nao gatilho de banco: automatico
+ * levantaria "o que acontece se a oportunidade voltar de ganho para
+ * proposta?", e aqui o automatico escreveria em `transacoes`.
+ *
+ * A acao SOME quando ja existe pedido nao-cancelado da oportunidade --
+ * CONVENIENCIA, nao seguranca: quem decide de verdade e o indice parcial
+ * `uq_pedidos_oportunidade_viva`, que devolve `23505` no segundo clique. Por
+ * isso `usePedidos` entra aqui tambem, so para esconder o que a policy ja
+ * recusaria.
  */
 export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
   const oportunidades = useOportunidades(espacoId);
   const clientes = useClientes(espacoId);
   const membros = useMembros(espacoId);
+  const pedidos = usePedidos(espacoId);
   const { vinculo, isPending: vinculoPending } = useMeuVinculo();
   const ehDono = !vinculoPending && vinculo?.papel === 'dono';
 
@@ -70,6 +92,12 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
   // Sem cliente cadastrado nao ha o que cadastrar: `cliente_id` e NOT NULL.
   const temCliente = (clientes.data ?? []).length > 0;
   const podeCadastrar = ehDono && !oportunidades.isError && temCliente;
+
+  // `uq_pedidos_oportunidade_viva` (0054): so ha um pedido VIVO por
+  // oportunidade. Cancelado nao conta -- e por isso que ele libera de novo.
+  const oportunidadesComPedidoVivo = new Set(
+    (pedidos.data ?? []).filter((p) => p.status !== 'cancelado').map((p) => p.oportunidade_id),
+  );
 
   function abrirNovo() {
     setEmEdicao(null);
@@ -147,7 +175,8 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
               <th scope="col" className="px-3 py-3 text-left">Cliente</th>
               <th scope="col" className="px-3 py-3 text-right">Valor estimado</th>
               <th scope="col" className="px-3 py-3 text-left">Responsável</th>
-              <th scope="col" className="px-5 py-3 text-right sm:px-6">Prevista</th>
+              <th scope="col" className="px-3 py-3 text-right">Prevista</th>
+              <th scope="col" className="px-5 py-3 text-right sm:px-6">Ação</th>
             </tr>
           </thead>
 
@@ -179,12 +208,13 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
                   {formatBRL(grupo.totalCent / 100)}
                 </td>
                 <td aria-hidden="true" className="px-3 py-2" />
+                <td aria-hidden="true" className="px-3 py-2" />
                 <td aria-hidden="true" className="px-5 py-2 sm:px-6" />
               </tr>
 
               {grupo.itens.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-3 text-sm text-text-muted sm:px-6">
+                  <td colSpan={6} className="px-5 py-3 text-sm text-text-muted sm:px-6">
                     {/* O grupo VAZIO fica na tela de proposito: e ele que
                         mostra o buraco do funil. */}
                     nenhum negócio nesta etapa
@@ -213,8 +243,23 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
                     <td className="px-3 py-3 text-left text-text-secondary">
                       {nomeDoResponsavel(o.responsavel_id)}
                     </td>
-                    <td className="num font-dado px-5 py-3 text-right text-text-muted sm:px-6">
+                    <td className="num font-dado px-3 py-3 text-right text-text-muted">
                       {o.data_prevista === null ? '—' : formatData(o.data_prevista)}
+                    </td>
+                    <td className="px-5 py-3 text-right sm:px-6">
+                      {o.estagio === 'ganho' && !oportunidadesComPedidoVivo.has(o.id) ? (
+                        <Link
+                          to={`${paths.empresaVendas}?novo=${o.id}`}
+                          className={cn(
+                            'inline-flex h-9 items-center justify-center gap-2 rounded-control px-3 text-sm font-medium',
+                            'border border-border-glass bg-surface text-text-primary backdrop-blur-xl',
+                            'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:border-border-glass-strong',
+                            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                          )}
+                        >
+                          <ShoppingCart size={14} aria-hidden /> Gerar pedido
+                        </Link>
+                      ) : null}
                     </td>
                   </tr>
                 ))
@@ -226,7 +271,7 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
             <tr data-testid="funil-total" className="border-t border-border-glass bg-surface-sunken/40">
               <th
                 scope="row"
-                colSpan={5}
+                colSpan={6}
                 className="num font-dado px-5 py-3 text-left text-text-secondary sm:px-6"
               >
                 {/* A resposta de uma linha a pergunta que um funil existe para
