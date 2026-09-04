@@ -33,13 +33,25 @@ import type { UUID } from '../../../types';
  * `onSalvar` nunca dispara -- a validação recusa com a mesma disciplina do
  * resto do formulário, em vez de mandar `oportunidade_id` vazio ao banco.
  *
- * ── Cliente travado quando vem da oportunidade (spec §7.4) ──────────────────
+ * ── Cliente SEMPRE travado -- na criação E na edição (achado C2 da revisão
+ *    do branch) ────────────────────────────────────────────────────────────
  * `origemOportunidade` é a ÚNICA forma de criar: cliente e oportunidade vêm
  * prontos e o campo Cliente aparece como texto, não `<select>` -- escolher de
  * novo um dado que a costura com o Comercial já decidiu seria a tela
- * duvidando da navegação que a trouxe aqui. Em EDIÇÃO (`registroEmEdicao`) o
- * cliente volta a ser editável: a policy permite trocar o cliente de um
- * rascunho (`AlteracaoDePedido.cliente_id`), só `oportunidade_id` é fixo.
+ * duvidando da navegação que a trouxe aqui.
+ *
+ * Em EDIÇÃO (`registroEmEdicao`) o campo trava DA MESMA FORMA, e não porque a
+ * policy proibiria a troca -- ela permite (`AlteracaoDePedido.cliente_id`
+ * chega até o banco). O problema é a guarda 6a de `aprovar_pedido` (0054):
+ * ela exige `oportunidade.cliente_id = pedido.cliente_id`, e `oportunidade_id`
+ * NUNCA muda depois de criado o rascunho. Trocar o cliente aqui salva sem
+ * erro nenhum e só quebra na hora de aprovar (42501, "o cliente do pedido não
+ * é o da oportunidade") -- tarde demais para o usuário entender o que fez.
+ * Travar o campo, em vez de deixar a troca e validar depois, é a escolha:
+ * nenhuma tela deste produto oferece uma ação que o banco vai recusar sem
+ * dizer o motivo na hora (mesma doutrina do "gating por verbo é conveniência"
+ * de `PedidosDoEspaco.tsx`) -- aqui o motivo é ainda mais forte, porque o erro
+ * só aparece numa ação SEGUINTE, não na mesma tela.
  *
  * ── Setor da venda -- D5 na tela ─────────────────────────────────────────────
  * `<select>` pré-selecionado com o setor do PRÓPRIO autor (`vinculo.setorId`)
@@ -120,7 +132,12 @@ export function AddPedidoDialog({
   const [itens, setItens] = useState<LinhaItem[]>([linhaVazia()]);
   const [erros, setErros] = useState<Erros>({});
 
-  const clienteTravadoNome = editando ? null : origemOportunidade?.clienteNome ?? null;
+  // Travado nos dois modos (achado C2): em criação vem de `origemOportunidade`,
+  // em edição vem do próprio registro -- nunca um `<select>` que deixaria
+  // divergir do cliente da oportunidade vinculada (guarda 6a de `aprovar_pedido`).
+  const clienteTravadoNome = editando
+    ? (registroEmEdicao?.cliente?.nome ?? '—')
+    : (origemOportunidade?.clienteNome ?? null);
   // Não tem escopo `tudo` -> só o próprio setor é aceito pelo banco (D5). O
   // campo nasce travado nessa hora -- nunca oferecendo o que seria recusado.
   const setorTravado = vinculo !== null && vinculo.escopo !== 'tudo';
