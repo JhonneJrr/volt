@@ -1091,14 +1091,23 @@ begin
   --    o Bloco 0 pediu. ESTA E A ASSERCAO QUE A 0054 NAO TINHA -- se existisse
   --    la, o defeito de `pedido_parcelas` teria abortado a migration em vez de
   --    virar auditoria depois de ja estar em producao.
+  --    ATENCAO ao escopo: em PRODUCAO existem DOIS default ACL de tabela em
+  --    `public` -- o do papel `postgres` (o nosso, que o Bloco 0 altera) e um
+  --    do `supabase_admin` (da plataforma, que nao e nosso e nao mexemos).
+  --    No PGlite so existe o primeiro, entao uma assercao que exigisse "um so"
+  --    passa no teste e DERRUBA a migration em producao -- foi o que aconteceu
+  --    na primeira tentativa de aplicar, em 04/09. A assercao mira o papel.
+  --    O default do `supabase_admin` continua concedendo escrita a tabela que
+  --    ELE cria; nenhuma migration deste repo cria tabela por aquele papel.
   select count(*) into v_n
     from pg_default_acl d
     cross join unnest(d.defaclacl) as acl
    where d.defaclnamespace = 'public'::regnamespace
      and d.defaclobjtype = 'r'
+     and d.defaclrole = 'postgres'::regrole
      and acl::text like 'authenticated=%';
   if v_n <> 1 then
-    raise exception '0055: esperava 1 default ACL de authenticated em public, achei %', v_n;
+    raise exception '0055: esperava 1 default ACL de authenticated do papel postgres, achei %', v_n;
   end if;
 
   select split_part(split_part(acl::text, '=', 2), '/', 1) into v_acl
@@ -1106,6 +1115,7 @@ begin
     cross join unnest(d.defaclacl) as acl
    where d.defaclnamespace = 'public'::regnamespace
      and d.defaclobjtype = 'r'
+     and d.defaclrole = 'postgres'::regrole
      and acl::text like 'authenticated=%';
   if position('r' in v_acl) = 0 then
     raise exception '0055: o default privilege de authenticated perdeu o select (%)', v_acl;
