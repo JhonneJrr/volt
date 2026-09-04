@@ -25,6 +25,7 @@ Decisão final, depois de duas propostas e duas críticas cruzadas
 | Auditoria de spec e plano | auditor externo (Gemini Flash 3.8 via agy) | achou dois defeitos reais que a revisão cara não achou |
 | Implementação, consertos, portão, fecho | subagente barato (Sonnet) | mecânico, exige escrever e rodar |
 | Revisão do branch no fecho | auditor externo | igualou o resultado do Opus no teste ancorado no HEAD |
+| **Direção visual de tela nova** | **auditor externo, em ciclo de 3 passadas** | ganhou do Opus no julgamento cego do dono; ver seção 11 |
 | Sonda de compilação no fecho | subagente barato | substitui a segunda passada cara; ver seção 4 |
 | Passada cara (Opus) | só em fase que mexe em permissão (RLS), migração ou tipo de fronteira | classe de defeito que já escapou duas vezes |
 | Triagem dos achados externos | orquestrador, estratificada | ver seção 3 |
@@ -331,3 +332,59 @@ escopo; uma rodada de verificação, não duas; não encerre anunciando espera.
 precisa de uma cópia na raiz. O caminho que funciona para reaproveitar pacote do
 Claude é apontar o `install` para `~/.claude/plugins/cache/...`.
 **Instalar no lado errado é erro a corrigir na hora.**
+
+---
+
+## 11. Design de interface: quem desenha e quem implementa
+
+Decidido em 04/09, depois de **quatro rodadas de julgamento cego** do dono
+(landing de fabricante, de revenda de luxo, de ERP, e uma final). Os arquivos e
+as notas ficaram no scratchpad da sessão.
+
+### 11.1 A regra
+
+| Trabalho | Quem | Por quê |
+|---|---|---|
+| **Direção visual de tela nova** (folha em branco) | auditor externo com `impeccable`, em **ciclo de 3 passadas** | ganhou do Opus no julgamento cego, custando uma fração |
+| **Implementação dentro do produto** | subagente Claude | precisa ler o que existe, escrever no lugar certo e passar no portão |
+| **Ajuste pequeno de UI já existente** | subagente Claude com `impeccable` | uma passada resolve; despachar para fora não paga o handoff |
+
+**`impeccable` é a skill padrão de interface deste projeto.** Ela venceu nos
+dois motores. `frontend-design` fica como piso seguro (nunca brilhou, nunca
+quebrou). **`taste-skill` sai do caminho padrão** — foi a mais instável das
+três: tirou a maior nota de uma rodada e a única desclassificação de outra.
+
+### 11.2 Por que ciclo de 3 passadas, e não uma
+
+A medição que decidiu tudo: na rodada do ERP, o auditor externo entregou em
+**5 min** e perdeu por "falta de identidade"; o Opus levou **13 min** e ganhou.
+Repetida a disputa **com o mesmo tempo de relógio** (915 s em 3 passadas contra
+os 780 s do Opus), o auditor externo **ganhou da campeã do Claude**.
+
+Não era o modelo, era o número de passadas. Modelo sem noção de relógio não
+"trabalha mais tempo" porque o prompt pede: ele itera. O script que faz isso é
+`C:\Users\felip\.claude\scripts\agy-ciclo-refinamento.ps1` — passada 1 gera,
+passadas seguintes mandam ele **ler a própria entrega, criticá-la como um
+diretor de arte que nunca a viu, escolher no máximo três mudanças que aumentem a
+distância para uma página genérica, e reescrever inteiro**. Para quando o tempo
+acumulado bate o alvo. O HTML **não viaja no prompt** (estoura a linha de
+comando do Windows): fica em arquivo e ele lê.
+
+### 11.3 O cuidado que decide se isso funciona
+
+**A página que ele devolve é uma ilha.** Ela nasce autocontida, com paleta,
+espaçamento e componentes próprios, sem os nossos tokens. Implementar **não é
+copiar**: é traduzir para o sistema existente — a paleta do Volt, os componentes
+compartilhados, o `cn()` que não faz merge, os testes visuais. Copiar o CSS dele
+direto reintroduz o defeito que a auditoria de 01/09 chamou de "mosaico de 2,5
+sistemas".
+
+Por isso a proposta aprovada entra no plano da fase **como referência visual**,
+com a ordem explícita de traduzir para os nossos tokens, nunca como código a
+colar.
+
+### 11.4 O que NÃO delegar ao auditor externo, em design
+
+Implementação no produto (ele não escreve arquivo e nasce sem saber o que já
+existe), decisão de aprovar direção (é do dono, olhando), e qualquer coisa que
+dependa de rodar o portão.
