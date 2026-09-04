@@ -15,6 +15,7 @@ import {
 import { oportunidadeAberta } from '../../../lib/comercial';
 import { ehTabelaAusente } from '../../../lib/tabelaAusente';
 import { mensagemDoBanco } from '../../../lib/onboarding';
+import { cadastroEstaCompleto } from '../../../lib/vendas';
 import type { Cliente, EntradaDeCliente } from '../../../lib/services/clientes';
 import type { UUID } from '../../../types';
 
@@ -40,6 +41,19 @@ import type { UUID } from '../../../types';
  * DEGRADACAO ENQUANTO A 0052 NAO ESTIVER EM PRODUCAO: o select volta PGRST205 e
  * o painel mostra a frase de "ainda nao publicada", diferente da de rede caida
  * -- e ESCONDE "Novo cliente", porque nao se oferece um insert que vai falhar.
+ *
+ * ── A FICHA ABRE PARA TODO MEMBRO, em leitura (fase 2 de Vendas, `5.5`) ─────
+ * O nome do cliente e botao para QUALQUER membro (nao so o dono) -- sem isso
+ * o cadastro definitivo (endereco + documento) fica letra morta para quem nao
+ * e dono. `ehDono` continua controlando quem ESCREVE: e passado ao dialogo,
+ * que troca os campos para `readOnly`/`disabled` e tira o botao de salvar
+ * quando quem abriu nao e dono. "Novo cliente" continua so do dono -- criar
+ * client nao mudou (divida 121).
+ *
+ * A COLUNA "Cadastro" e discreta de proposito (sem cor por status, doutrina
+ * da fase): usa `cadastroEstaCompleto` (T3), o MESMO criterio que o dialogo
+ * usa para os tres estados do documento -- a regra nao se duplica entre lista
+ * e dialogo.
  */
 export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
   const clientes = useClientes(espacoId);
@@ -136,36 +150,37 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
       ) : (
         <table className="w-full min-w-[720px] border-collapse text-sm">
           <caption className="sr-only">
-            Clientes da empresa, com e-mail, telefone e quantas oportunidades em aberto cada um tem.
+            Clientes da empresa, com e-mail, telefone, quantas oportunidades em aberto cada um tem e se o
+            cadastro (documento e município) está completo.
           </caption>
           <thead>
             <tr className="num border-b border-border-glass text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
               <th scope="col" className="px-5 py-3 text-left sm:px-6">Cliente</th>
               <th scope="col" className="px-3 py-3 text-left">E-mail</th>
               <th scope="col" className="px-3 py-3 text-left">Telefone</th>
-              <th scope="col" className="px-5 py-3 text-right sm:px-6">Em aberto</th>
+              <th scope="col" className="px-3 py-3 text-right">Em aberto</th>
+              <th scope="col" className="px-5 py-3 text-right sm:px-6">Cadastro</th>
             </tr>
           </thead>
           <tbody>
             {lista.map((c) => (
               <tr key={c.id} className="border-b border-border-glass/60 last:border-0">
                 <th scope="row" className="px-5 py-3 text-left font-medium text-text-primary sm:px-6">
-                  {ehDono ? (
-                    <button
-                      type="button"
-                      onClick={() => abrirEdicao(c)}
-                      className="rounded-control text-left underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-                    >
-                      {c.nome}
-                    </button>
-                  ) : (
-                    c.nome
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => abrirEdicao(c)}
+                    className="rounded-control text-left underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                  >
+                    {c.nome}
+                  </button>
                 </th>
                 <td className="px-3 py-3 text-left text-text-secondary">{c.email ?? '—'}</td>
                 <td className="px-3 py-3 text-left text-text-secondary">{c.telefone ?? '—'}</td>
-                <td className="num font-dado px-5 py-3 text-right text-text-secondary sm:px-6">
+                <td className="num font-dado px-3 py-3 text-right text-text-secondary">
                   {funilConfiavel ? abertasDoCliente(c.id) : '—'}
+                </td>
+                <td className="px-5 py-3 text-right text-text-muted sm:px-6">
+                  {cadastroEstaCompleto(c) ? 'completo' : '—'}
                 </td>
               </tr>
             ))}
@@ -180,6 +195,7 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
               </th>
               <td aria-hidden="true" className="px-3 py-3" />
               <td aria-hidden="true" className="px-3 py-3" />
+              <td aria-hidden="true" className="px-3 py-3" />
               <td aria-hidden="true" className="px-5 py-3 sm:px-6" />
             </tr>
           </tfoot>
@@ -192,7 +208,7 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
           onClose={() => setAberto(false)}
           onSalvar={salvar}
           onExcluir={
-            emEdicao
+            ehDono && emEdicao
               ? () => {
                   setAberto(false);
                   setParaExcluir(emEdicao);
@@ -202,6 +218,8 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
           registroEmEdicao={emEdicao}
           clientes={lista}
           erro={erroForm}
+          ehDono={ehDono}
+          espacoId={espacoId}
         />
       ) : null}
 
