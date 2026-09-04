@@ -50,7 +50,7 @@ Regra do `docs/HARNESS.md:9-11,30`: **o modelo da sessão só orquestra**; execu
 |---|---|---|
 | T1 — `ehTabelaAusente` reconhece `PGRST202` e `42883` | `sonnet` | Uma função de cinco linhas e um caso de teste. Mecânico, e é pré-requisito da degradação honesta da aba Comissões (spec §11) |
 | **T2 — a `0055` inteira: Bloco 0, cinco tabelas, cinco funções, três gatilhos, RLS, grants, Bloco K e os NOVE casos em PGlite** | 🔴 **`opus`** | **É permissão, é privilégio e é gatilho na tabela por onde passa a aprovação que gera dinheiro.** Duas funções `definer` chamadas pelo cliente (uma delas cria linha em `projetos` contornando policy dono-only), três de gatilho, um `alter default privileges` que rege **toda migration futura**, e um `revoke`/`grant` por coluna em tabela com dado real. É a faixa que o `docs/HARNESS.md:30` manda tratar como cara, e a única tarefa deste plano nela |
-| T3 — as sete puras de `lib/vendas.ts` e `lib/clientes` | `sonnet` | Aritmética e decisão de três linhas, sem I/O, presas por teste unitário |
+| T3 — as OITO puras de `lib/vendas.ts` | `sonnet` | Aritmética e decisão de três linhas, sem I/O, presas por teste unitário |
 | T4 — `types/database.ts` + `services/comissoes.ts` | `sonnet` | Tradução de schema para TS |
 | T5 — `services/pedidos.ts` + `services/clientes.ts` | `sonnet` | Idem, em arquivos que já existem |
 | T6 — hooks (`useComissoes.ts`, `useVendas.ts`, `useComercial.ts`) | `sonnet` | Molde existente, **sem** `criarHooksCrud` nas duas tabelas de PK não-`id` |
@@ -139,7 +139,7 @@ A fila de migrations locais não aplicadas passa a **uma** (`0055`; `0051`–`00
 
 | Suíte | Piso hoje | Depois desta fase |
 |---|---|---|
-| `unit` | o número medido no início da T14 | **+ 7 das puras (T3) + 1 do `ehTabelaAusente` (T1, dentro do teste que já existe) + 9 da migration `0055` (T2)** |
+| `unit` | o número medido no início da T14 | **+ 8 das puras (T3) + 0 do `ehTabelaAusente` (T1 acrescenta ASSERÇÕES dentro do `test()` que já existe — o contador conta blocos `test()`, não `expect`) + 9 da migration `0055` (T2)** |
 | `visual-empresa` | idem | **+1** (o smoke novo da T13) |
 | `visual` | idem | **igual** — ⚠️ **nenhuma asserção de contagem quebra nesta fase**: a nav continua com **11** itens e o enum com **10** verbos (spec §9.1). Não existe tarefa equivalente à T10 da fase 1 |
 
@@ -274,6 +274,13 @@ Os nove casos, literalmente como a §10.2 os define:
 7. 🔴 **O privilégio do Bloco 0, provado por COMPORTAMENTO.** Crie a policy permissiva de propósito — `create policy furo on public.pedido_parcelas for all to authenticated using (true) with check (true)` — e tente inserir parcela como `authenticated`. **Tem de continuar `42501`**: com policy liberada, o **grant** segura. **Âncora positiva no mesmo caso:** o `select` das parcelas continua devolvendo linha e `aprovar_pedido` continua materializando parcelas. ⚠️ **Sinal de falso verde, escrito no teste:** apague as duas linhas de `revoke` do Bloco 0 e este caso **tem de ficar vermelho**; se ficar verde sem elas, ele está provando a ausência de policy — a proteção de uma perna só que a correção veio substituir. **E o que ele NÃO prova:** o `alter default privileges` (`pg_default_acl` depende dos papéis do Supabase e não sobrevive ao PGlite) — **isso vai escrito no docblock**.
 8. 🔴 **O snapshot da política.** Com teto 15, aprovar pedido de 20% → `teto_pct_vigente = 15`, `acima_da_politica = true`; **âncora no mesmo cenário:** outro pedido de 10% → `15`/`false`. 🔴 **E então o teto MUDA para 25:** as duas linhas continuam **idênticas**. **É a asserção inteira** — se o flag for derivado na leitura, o primeiro vira `false` aqui. **E o espaço sem política:** `teto_pct_vigente` nulo e `acima_da_politica = false`.
 9. 🔴 **As validações do cadastro definitivo.** UF: `'SP'` passa, `'sp'` → `23514`, `'SPO'` → `23514`, nulo passa. CEP: `'01310100'` passa, `'01310-100'` → `23514`, `'0131010'` → `23514`. **DV:** CPF inválido → **`22023`**, **e um CPF válido passa** (âncora); o mesmo par para CNPJ. **Normalização:** inserir `'123.456.789-09'` e ler de volta → `'12345678909'` (se alguém trocar a ordem e validar antes de normalizar, nada passa). **Duplicidade:** mesmo documento no mesmo espaço → `23505`; **em outro espaço → passa** (âncora). 🔴 **E a marca:** depois do `insert`, `clientes.tem_documento` é `true`; depois do `delete`, volta a `false`; **e o vendedor que não enxerga o documento enxerga a marca**.
+
+   🔴 **E a PROVA DIRETA da revogação, que é outra coisa e não pode faltar.** Os itens acima provam que **o gatilho marca certo** — nada mais. Se a lista de onze/doze colunas do Bloco H estiver errada, o gatilho continua funcionando e **a suíte inteira passa verde** com a coluna escrevível pelo cliente. Então, no mesmo caso:
+   - o **dono** tenta `update clientes set tem_documento = true` num cliente sem documento → **`42501`**;
+   - o **dono** tenta `insert into clientes (..., tem_documento) values (..., true)` → **`42501`**;
+   - **e as duas âncoras positivas na mesma prova:** o mesmo dono **consegue** editar `nome` e `municipio`, e **consegue** criar cliente sem citar a coluna.
+
+   ⚠️ **Sem esse par de âncoras o teste não vale**: um `revoke` largo demais (que quebrasse o cadastro inteiro) passaria pelas duas primeiras asserções sem ninguém notar.
 
 **No docblock, escrever o que o arquivo NÃO prova** (dívida 69, corte do dono em 03/09): isolamento entre espaços, cascade de `espacos`, os arquivos de rollback **e o `alter default privileges` do caso 7**. Foi exatamente o erro que o docblock da `migration-0051.spec.ts` cometeu.
 
@@ -445,7 +452,7 @@ git commit -m "feat(empresa): tipos das cinco tabelas da fase 2 e o servico de c
 
 ⚠️ **`tem_documento` NÃO entra em `EntradaDeCliente` (`:40-45`)**: ela é **lida, nunca escrita** pelo app — e o banco já fecha as duas portas (T2). As sete de endereço entram nas duas, com spread condicional (campo omitido **não** zera coluna).
 
-⚠️ **Ler o documento de um cliente pode voltar vazio legitimamente** (a RLS recortou) — isso **não é erro**. Confundir os dois é a mesma família do estado *"lançamento fora do seu alcance"* de `services/pedidos.ts:48-54`.
+⚠️ **Ler o documento de um cliente pode voltar vazio legitimamente** (a RLS recortou) — isso **não é erro**. Confundir os dois é a mesma família do estado *"lançamento fora do seu alcance"* de `PedidosDoEspaco.tsx:505-523`.
 
 ⚠️ **`salvarDocumento` grava em `cliente_documentos`, nunca em `clientes`** — tabela separada, RLS recortada (§8.2). Ele **normaliza antes de enviar** com `normalizarDocumento` de `app/src/lib/documento.ts:18` (o banco normaliza de novo; as duas existem de propósito, e a do banco é a que vale).
 
@@ -504,7 +511,7 @@ git commit -m "feat(empresa): hooks de comissao, politica e handoff -- mutation 
 
 **Interfaces:**
 - Consumes: `useComissoes` (T6), `somarComissoes`/`rotuloDoBeneficiario` (T3), `ehTabelaAusente` (T1), `useMembros`, `formatBRL`.
-- Produces: `data-testid` **cravados**: `comissoes`, `comissoes-devido`, `comissoes-liberado`, `comissoes-total`, `comissao-cancelada` — **exatamente os que a T13 procura**.
+- Produces: `data-testid` **cravados**: `comissoes`, `comissoes-devido`, `comissoes-liberado`, `comissoes-total`, `comissao-cancelada`, 🔴 **`comissao-acima-da-politica`** (o selo da §5.4 — a T13 procura por ele **e pela ausência dele**, e T7 e T13 rodam em sessões separadas: batizar de `selo-politica` aqui quebra o smoke lá) — **exatamente os que a T13 procura**.
 
 🔴 **O elemento memorável da fase:** no topo, **dois** totais lado a lado — `DEVIDO` e `JÁ LIBERADO` — com a diferença explicada em uma linha (texto fixo na tabela acima). Toda a ousadia da fase mora aqui.
 
@@ -734,7 +741,7 @@ Rede mockada no molde de `app/tests/visual-empresa/vendas.spec.ts` (`page.clock.
 
 1. a aba Comissões monta e os **dois números** aparecem, com os valores exatos do mock — a prova visual da D3;
 2. uma apuração **cancelada** aparece riscada **e não entra no total** (as duas coisas na mesma prova);
-3. 🔴 **o selo de política, NA ABA COMISSÕES** — que é onde ele vive (§5.4): uma apuração mockada com `acima_da_politica = true` mostra o selo; outra com `false` **não** mostra (âncora positiva na mesma prova). **Render puro a partir do mock, sem interação nenhuma.**
+3. 🔴 **o selo de política, NA ABA COMISSÕES** — que é onde ele vive (§5.4): uma apuração mockada com `acima_da_politica = true` mostra **`[data-testid="comissao-acima-da-politica"]`**; outra com `false` **não** mostra (âncora positiva na mesma prova). ⚠️ **O nome do seletor é esse, cravado na T7** — T7 e T13 rodam em sessões separadas e não negociam nome de atributo. **Render puro a partir do mock, sem interação nenhuma.**
 
    ⚠️ **NÃO testar o aviso do `AddPedidoDialog` aqui.** Ele só aparece **depois de digitar** um desconto, e digitar é formulário — o que a política de fumaça desta casa proíbe. A **decisão** daquele aviso está provada pela pura `acimaDaPolitica` (T3, com a borda da igualdade e o caso do teto nulo); o que **não** tem teste automatizado é a renderização dele no diálogo, e isso vai **explícito na dívida 139** em vez de ser coberto por um teste que não pode existir. ⚠️ **A dívida 97** registra que na fase Comercial o aviso equivalente ficou **sem teste nenhum** — aqui a lógica tem, e a lacuna que resta está nomeada;
 4. `?aba=politica` mostra os dois campos com os valores; `?aba=pedidos` **continua mostrando a tabela de pedidos** (âncora: as sub-abas novas não quebraram a antiga).
@@ -829,7 +836,7 @@ Criar `project_volt_fase_vendas2.md` (frontmatter no molde dos outros arquivos d
 
 ```bash
 git add docs/ROADMAP-EMPRESA.md RETOMAR-AQUI.md
-git commit -m "docs: fecho da fase Vendas 2 -- dividas 120 a 137, retomada e roteiro manual; a 0055 fica sem aplicar em producao (fase Vendas 2, T14)"
+git commit -m "docs: fecho da fase Vendas 2 -- dividas 120 a 139, retomada e roteiro manual; a 0055 fica sem aplicar em producao (fase Vendas 2, T14)"
 ```
 
 - [ ] **Step 8: Relatório final ao dono**

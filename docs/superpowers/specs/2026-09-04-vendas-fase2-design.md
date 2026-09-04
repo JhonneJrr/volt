@@ -1307,7 +1307,7 @@ próprio pedido — quem as criou foi o **aprovador** (`criado_por = v_uid` dent
 de `aprovar_pedido`, `0054:654`), e o setor delas é o do pedido, não o dele. A
 fase 1 já registrou esse efeito como um dos cinco estados da ficha:
 *"lançamento fora do seu alcance"*
-(`2026-09-04-vendas-fase1-design.md:1404`, `services/pedidos.ts:48-54`).
+(`2026-09-04-vendas-fase1-design.md:1404`, `PedidosDoEspaco.tsx:505-523`).
 
 Consequência direta: **calculado no cliente, o "liberado" do próprio vendedor
 seria sempre zero** — ele não enxerga o `efetivada` das parcelas dele. A tela
@@ -1963,7 +1963,7 @@ não pediu explicitamente.
   `cliente_documentos`. ⚠️ **Ler o documento de um cliente pode voltar vazio
   legitimamente** (a RLS recortou) — isso **não** é erro. Confundir os dois é a
   mesma família do estado "fora do seu alcance" da ficha de parcelas
-  (`services/pedidos.ts:48-54`).
+  (`PedidosDoEspaco.tsx:505-523`).
 
   **E quem decide entre as duas frases é `clientes.tem_documento`** (§4.9), não
   o app inspecionando cargo. A regra é de três linhas e cabe numa função pura,
