@@ -388,3 +388,45 @@ colar.
 Implementação no produto (ele não escreve arquivo e nasce sem saber o que já
 existe), decisão de aprovar direção (é do dono, olhando), e qualquer coisa que
 dependa de rodar o portão.
+
+---
+
+## 12. As duas contas do auditor externo, e a cota na statusline
+
+### 12.1 Dois assentos independentes (04/09)
+
+| Conta | Onde | Credencial |
+|---|---|---|
+| 1 | `agy.exe` do Windows | Gerenciador de Credenciais do Windows, alvo `gemini:antigravity` — **uma por usuário do Windows** |
+| 2 | `~/.local/bin/agy` no Ubuntu do WSL | arquivo dentro do WSL |
+
+**Por que WSL e não perfil separado no Windows:** foi testado apontar
+`JETSKI_APP_DATA_DIR` e trocar `USERPROFILE`/`HOME` para outro diretório. Nos
+dois casos ele criou a estrutura nova **e continuou usando a mesma credencial do
+cofre**. No Linux a credencial é arquivo, então o isolamento é real. Docker e VM
+resolveriam igual e são mais pesados; o WSL já estava de pé.
+
+**O que os dois assentos dão:** cota dobrada. **Não** dão mais paralelismo —
+duas chamadas simultâneas na mesma conta já funcionavam.
+
+### 12.2 Esforço: sempre o máximo
+
+Ordem do dono (04/09): o auditor externo roda **sempre** com `--effort high`,
+que agora é o padrão do envelope. Ele é barato o bastante para não valer
+economizar aqui, e a medição do dia mostrou que a qualidade vem de **esforço e
+número de passadas**, não de trocar de modelo. Modelo padrão segue
+`gemini-3.8-flash-high`.
+
+### 12.3 A cota na statusline
+
+`~/.claude/scripts/coleta-cota-agy.ps1` consulta `/usage` nas duas contas e grava
+`~/.claude/cota-agy.txt`; a statusline **apenas lê o cache** e mostra
+`agy 5h 50·100` e `agy 7d 91·100` — quanto RESTA em cada janela, por conta.
+Consultar ao vivo travaria a UI e gastaria chamada.
+
+**Rodar o coletor ao fim de toda tarefa grande.** É pedido explícito do dono.
+
+**Pegadinha do `/usage`:** a linha "Five Hour" **só aparece quando há consumo**
+naquela janela. Ausência = janela intacta → grava 100, **mas só quando a linha
+semanal veio junto**, que é a prova de que a consulta funcionou. Consulta que
+falha grava `?`; nunca inventar 100 em cima de erro.
