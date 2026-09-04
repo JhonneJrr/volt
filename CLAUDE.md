@@ -154,6 +154,12 @@ Rodar de dentro de `app/`:
 | `/dossie "<assunto>"` | Antes de mexer numa área desconhecida ou ao retomar depois de limpar contexto. Junta código (graphify) + decisões (specs/planos) + memória num retrato só. |
 | `/sessao` | Antes de limpar o contexto. Registra o **raciocínio** da sessão (alternativas descartadas, becos sem saída) como nota no vault do Obsidian. |
 
+## Harness
+
+**O modelo da sessão só orquestra** — execução, teste e revisão vão para `Agent`
+com `model` explícito, nunca `fork`. Papel → executor, moldes de despacho, triagem
+dos achados e lista de negação: **`docs/HARNESS.md`**, antes de despachar qualquer um.
+
 ## Skills — qual usar e quando
 
 As skills não são opcionais quando se aplicam: elas trazem o processo que este
