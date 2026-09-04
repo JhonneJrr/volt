@@ -2532,6 +2532,45 @@ confundir com "aplicada" só porque as duas fases anteriores já estão**.
 | 118 | **`visual-empresa` precisou de CINCO rodadas para vir limpa no fecho** — arquivos diferentes falhando a cada rodada, todos passando isolados. Contenção de processador, já documentada no `CLAUDE.md` | Não é regressão, mas o custo em TEMPO por fase está crescendo à medida que a suíte cresce. Sem conserto óbvio dentro do escopo desta fase — candidato a investigar (paralelismo do runner, máquina dedicada) se continuar piorando |
 | 119 | **A lista de verbos do cargo administrativo aparece em TRÊS lugares do teste de migração**, em épocas diferentes do banco (o cargo Admin nasceu numa migration, ganhou verbos em outras) — uma lista só não serve para as três | Verbo novo (como `aprovar_desconto`) vai exigir esse mesmo cuidado de novo: conferir e atualizar as três listas, não só uma |
 
+
+## Da fase Vendas 2 — política, cadastro definitivo, comissão e handoff (04/09)
+
+**Estado: IMPLEMENTADA e PUBLICADA em 04/09.** Fecha o setor **5 — Vendas**: os
+quatro microprocessos que faltavam (`5.2` conferência da política, `5.5` cadastro
+definitivo do cliente, `5.6` apuração de comissão, `5.7` handoff para operações).
+
+Spec: `docs/superpowers/specs/2026-09-04-vendas-fase2-design.md` ·
+Plano: `docs/superpowers/plans/2026-09-04-vendas-fase2.md` ·
+Migration: `supabase/migrations/0055_vendas_fase2.sql`.
+
+⚠️ **A `0055` corrige uma causa raiz que vale para TODAS as fases futuras:** o
+`alter default privileges` da `0016` fazia toda tabela nova nascer com escrita
+liberada para `authenticated`. A partir da `0055`, tabela nova nasce só com
+`select` — **toda migration futura que criar tabela para o cliente escrever tem
+de declarar o `grant` explicitamente** (dívida 130). As migrations `0030`, `0051`,
+`0052` e `0054` já faziam isso; a mudança apenas deixa de perdoar quem esquecer.
+
+| 120 | **A `0055` não está aplicada em produção.** Ela altera `clientes` (tabela com dado real) e cria um gatilho em `pedidos` — a prova de que o gatilho funciona é comportamental (§11, passo 5), não de catálogo |
+| 121 | 🔴 **O "cadastro definitivo" (`5.5`) continua sendo escrita SÓ DO DONO** — o vendedor que fechou a venda não completa o cadastro do cliente. É a dívida 81 encostando; conserto é uma migration de três policies, e é decisão de produto (§8.4) |
+| 122 | ⚠️ **A comissão incide sobre o LÍQUIDO (D5), e isso foi ASSUMIDO, não decidido pelo dono.** Bruto × líquido vira configuração do espaço numa fase futura — uma coluna em `vendas_politica` e um `case` na apuração |
+| 123 | **O teto de desconto é por ESPAÇO, não por cargo nem por produto.** Por cargo seria um quarto eixo na hierarquia (§4.2); por produto é impossível hoje — `pedido_itens.descricao` é texto livre, não há catálogo |
+| 124 | 🔴 **`abrir_projeto_do_pedido` deixa quem tem `aprovar_desconto` CRIAR projeto**, contornando a policy dono-only da `0051`. Limitado a um projeto por pedido, com nome e valores que a própria função decide; `update`/`delete` em `projetos` continuam do dono (§7.4) |
+| 125 | **Esta fase não escreve em `transacoes`, e por isso não conhece a guarda 9a.** Uma fase futura que lance a comissão como despesa reabre o problema inteiro do `trg_preencher_setor` (`0031:113-159`) e tem de ler `0054:665-690` antes de escrever a primeira linha |
+| 126 | **Percentual de comissão é FIXO por pessoa (D4)** — escalonamento por faixa de valor ou de meta é fase futura |
+| 127 | **Um pedido tem UM comissionado** (`pedidos.criado_por`) — rateio entre duas pessoas não tem tela, não tem dado e não foi pedido (§6.3) |
+| 128 | ⚠️ **A parcela órfã (dívida 105) alcança a comissão:** se a transação de uma parcela recebida for apagada pela tela de Lançamentos, o cancelamento do pedido passa (`0054:847-849`) e houve comissão liberada sobre dinheiro que já não existe. Nada nesta fase conserta (§6.7) |
+| 129 | **Falta o código IBGE do município** para a NFS-e (`11.4`) — o endereço desta fase tem nome de município, e a nota exige o código (§8.3) |
+| 130 | 🔴 **Toda migration futura passa a PRECISAR declarar o grant de escrita.** O Bloco 0 (§4.0.1) tirou `insert/update/delete` do privilégio padrão; uma tabela nova destinada à escrita pelo cliente que esqueça `grant select, insert, update, delete ... to authenticated` falha **em tempo de execução** com `42501`, não na aplicação da migration. Vale para os seis setores restantes; a defesa é a asserção 8 do Bloco K virar molde |
+| 131 | ⚠️ **O `grant ... on all tables in schema public` continua sendo o martelo que reabre tudo.** O Bloco 0 rege só tabela **futura**; ele não protege `pedido_parcelas` nem `perfis` de um grant em massa. A única defesa continua sendo a proibição escrita no `CLAUDE.md` — nenhum código a impõe |
+| 132 | **As tabelas anteriores à `0016` não foram auditadas linha a linha.** A análise de 04/09 confirmou que `pedido_parcelas` é a **única** tabela pós-`0016` com o defeito, e que das 11 tabelas originais só `perfis` tem restrição fina. As outras 10 nunca pretenderam restrição — mas isso foi lido da intenção das migrations, não medido no catálogo de produção |
+| 133 | **`clientes.tem_documento` é uma coluna derivada mantida por gatilho** — o segundo dado do repo nessa categoria (o primeiro é `metas.status`, `0017`). Se a marca divergir da tabela, a tela mente. A defesa é o `revoke update (tem_documento)` e o caso 9; **não há reconciliação periódica**, e ela cai junto com qualquer `grant ... on all tables` |
+| 134 | ⚠️ **A política comercial e o percentual de comissão perdem o update otimista** (§9.5, porque `criarHooksCrud` exige PK `id` e estas tabelas não têm). Salvar mostra o valor só depois da volta do servidor. Aceito para tela de configuração; **se incomodar, o conserto é generalizar `criarHooksCrud` para chave composta**, não pôr `id` nas tabelas |
+| 135 | **A validação de documento existe em DOIS lugares** — `lib/documento.ts` no bundle (§9.4.1) e `cliente_documento_valido()` no banco (§4.9). É duplicação **deliberada** (uma é mensagem no campo, outra é a que vale), mas é duplicação: mudar a regra exige mexer nos dois |
+| 136 | ⚠️ **A lista de pedidos NÃO mostra `acima_da_politica`** (§5.4): a coluna vive em `pedido_comissoes`, que não tem linha para rascunho e tem RLS por beneficiário. O registro histórico aparece só na aba Comissões. Levar o selo para a lista exige coluna em `pedidos` escrita por gatilho que atravessa `trg_pedido_aprovado_e_imutavel` — é uma fase, não uma linha |
+| 137 | **`ehTabelaAusente` passou a reconhecer `PGRST202` e `42883`** (função ausente), além dos três de tabela/coluna. O nome ficou estreito para o que ela faz; renomear para `ehAreaNaoPublicada` mexe em três telas e não foi feito aqui |
+| 138 | 🔴 **A ficha do cliente passa a abrir para TODO membro, em modo leitura** (§9.4.1) — hoje só o dono clica no nome (`ClientesDoEspaco.tsx:153-163`). Sem isso o passo 6 do roteiro manual é impossível. Amplia o que o não-dono vê (observações e endereço, já legíveis pela policy da `0052`), e **o dono não pediu isso explicitamente** |
+| 139 | ⚠️ **O aviso de teto no `AddPedidoDialog` fica sem teste de RENDERIZAÇÃO** (§10.4): ele só aparece depois de digitar um desconto, e o teste de fumaça desta casa não preenche formulário. A **decisão** está provada pela pura `acimaDaPolitica`; a aparição do elemento na tela o dono valida à mão (passo 2 do roteiro). É a dívida 97 reduzida, não quitada |
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão
