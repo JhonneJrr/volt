@@ -30,6 +30,16 @@
  * `goto` com `?novo=<oportunidade_id>` e `goto` sem o parâmetro são as DUAS
  * metades da mesma prova: é leitura de URL e render, não clique de mutação --
  * dentro da política de fumaça.
+ *
+ * ── A asserção 6 -- o botão de cancelar, âncora positiva E negativa ─────────
+ * Achado C3 da revisão do branch: a suíte ficou verde sobre uma tela que não
+ * oferecia `cancelar_pedido()` nenhuma (achado C1). NENHUM clique aqui
+ * também -- cancelar chama RPC, mesma política de fumaça da aprovação -- só a
+ * PRESENÇA do botão. Positiva: aparece na linha do pedido APROVADO. Negativa,
+ * MESMA prova: não aparece na linha do RASCUNHO (que oferece "Aprovar", não
+ * "Cancelar") nem na do CANCELADO (que oferece "Duplicar em novo rascunho").
+ * Uma prova só positiva teria passado mesmo se o botão vazasse para toda
+ * linha -- a negativa é o que amarra a condição ao status certo.
  */
 import { expect, test } from 'playwright/test';
 
@@ -155,6 +165,40 @@ const PEDIDO_APROVADO = {
   ],
 };
 
+/** Cancelado -- alimenta a metade negativa da asserção 6: nem "Aprovar" nem "Cancelar pedido" aparecem aqui, só "Duplicar em novo rascunho". */
+const PEDIDO_CANCELADO = {
+  id: 'ped-3',
+  espaco_id: 'usuario-mock',
+  cliente_id: 'cli-1',
+  oportunidade_id: 'opo-3',
+  conta_id: 'conta-1',
+  setor_id: null,
+  numero: 1000,
+  status: 'cancelado',
+  desconto_pct: 0,
+  observacoes: null,
+  condicao_dias: [0],
+  criado_por: 'usuario-mock',
+  aprovado_por: null,
+  aprovado_em: '2026-09-05T09:00:00Z',
+  cancelado_em: '2026-09-12T09:00:00Z',
+  criado_em: '2026-09-04T10:00:00Z',
+  cliente: { nome: 'Padaria Central' },
+  itens: [
+    {
+      id: 'item-3',
+      espaco_id: 'usuario-mock',
+      pedido_id: 'ped-3',
+      ordem: 0,
+      descricao: 'Pedido cancelado antes da entrega',
+      quantidade: 1,
+      valor_unitario: 1000,
+      criado_em: '2026-09-04T10:00:00Z',
+    },
+  ],
+  parcelas: [],
+};
+
 /** `usuario_id: 'usuario-mock'` -- o id que `useEspacoAtivo` injeta na rota de preview. */
 const MEMBRO_DONO = {
   usuario_id: 'usuario-mock',
@@ -196,7 +240,7 @@ async function mockarRede(page: import('playwright/test').Page) {
       status: 200,
       contentType: 'application/json',
       // APROVADO primeiro -- é `lista[0]`, a ficha padrão, sem clique de linha.
-      body: JSON.stringify([PEDIDO_APROVADO, PEDIDO_RASCUNHO]),
+      body: JSON.stringify([PEDIDO_APROVADO, PEDIDO_RASCUNHO, PEDIDO_CANCELADO]),
     }),
   );
 }
@@ -226,6 +270,17 @@ test('Vendas: o pedido aprovado mostra número/total/parcelas, o rascunho fica s
   // Asserção 4 (âncora positiva, mesma prova) -- e o aprovado, ao lado, mostra
   // o número -- os dois estados convivem na MESMA tabela, um não mascara o outro.
   await expect(linhaAprovado).not.toContainText('rascunho');
+
+  // Asserção 6 (âncora positiva) -- "Cancelar pedido" aparece na linha do
+  // pedido APROVADO (achado C1: o botão não existia antes desta rodada).
+  await expect(linhaAprovado.getByRole('button', { name: 'Cancelar pedido' })).toBeVisible();
+  // Asserção 6 (âncora negativa, MESMA prova) -- não aparece no RASCUNHO nem
+  // no CANCELADO, que não têm "Cancelar pedido" nenhuma ação de status errado.
+  await expect(linhaRascunho.getByRole('button', { name: 'Cancelar pedido' })).toHaveCount(0);
+  const linhaCancelado = pedidos.getByTestId('pedido-1000');
+  await expect(linhaCancelado).toBeVisible();
+  await expect(linhaCancelado.getByRole('button', { name: 'Cancelar pedido' })).toHaveCount(0);
+  await expect(linhaCancelado.getByRole('button', { name: 'Duplicar em novo rascunho' })).toBeVisible();
 
   // Asserção 3 -- as DUAS parcelas aparecem com as datas certas (prova visual da D4).
   // O pedido aprovado é `lista[0]`: a ficha dele já está aberta, sem clique.
