@@ -2,6 +2,138 @@
 
 ## Decisões tomadas sem o dono
 
+A fase Vendas foi decidida em conjunto com o dono (spec
+`docs/superpowers/specs/2026-09-04-vendas-fase1-design.md`, §2 — D1 a D4
+**fechadas por ele**, na hora, com o risco na mão). Uma única decisão ficou
+**assumida na ausência dele**, e é a que mais merece revisão:
+
+1. **D5 — o setor da receita.** O pedido ganhou **coluna própria de setor**
+   (`pedidos.setor_id`), escolhida por quem cria o rascunho (com o setor do
+   autor como sugestão), travada no `WITH CHECK` das policies de escrita. A
+   receita que a aprovação lança na DRE vem **dessa coluna**, não do setor de
+   quem aprovou. O dono levantou a consequência original (um gerente de outro
+   setor não veria a venda que ele mesmo puxou), mandou resolvê-la e
+   **autorizou escolher a opção completa** — mas o *desenho* (coluna + trava +
+   sugestão) é meu, não dele. ⚠️ **Marcar para ele revisar na volta.** Borda
+   aceita: pedido sem setor (autor sem setor, ninguém escolhendo) some da
+   visão de todo escopo `setor` na DRE — o pedido e as parcelas continuam
+   visíveis a qualquer membro ativo; só a linha da DRE some.
+
+As demais decisões que a spec deixou **assumidas, revisar** (quem escreve um
+pedido em rascunho, desconto percentual vs. valor absoluto, onde a aba mora, a
+numeração do pedido, o botão de duplicar, o grupo do verbo no editor de cargo,
+quantos pedidos por oportunidade, quem cancela) estão na §13 da spec —
+reversíveis a custo baixo ou médio, exceto a D5 acima, cujo custo de reverter
+**depois** de haver dado real em `transacoes` é alto.
+
+**Roteiro de validação manual da aba Vendas (spec §14), 6 passos:**
+1. Numa oportunidade `ganho` do Comercial, clicar **"Gerar pedido"** — a aba
+   Vendas abre com cliente e oportunidade já preenchidos e travados.
+2. Montar o pedido: dois itens, uma conta de recebimento, condição **"30/60"**,
+   desconto **0%** — conferir a prévia das parcelas (duas linhas, hoje+30 e
+   hoje+60, somando o total exato).
+3. Aprovar sem desconto: o pedido ganha número, vira "aprovado", e duas linhas
+   pendentes aparecem em Lançamentos, nas datas certas.
+4. 🔴 **A prova da alçada (gating, não a recusa do banco — essa é o caso 2 de
+   §8.2, provada pela API):** com a conta de funcionário (`Empresa Teste QA`),
+   criar um pedido dele com 0% de desconto — o botão **"Aprovar pedido"
+   aparece e funciona** (âncora positiva). No mesmo pedido de um colega, ou com
+   10% de desconto, o botão **tem de sumir**. Com o dono (ou cargo com
+   "Aprovar pedido com desconto"), o mesmo pedido de 10%: o botão **aparece e
+   passa**. **Se o funcionário sem o verbo vir o botão num pedido de 10%, pare
+   a fase.**
+5. Cancelar, e a alçada de cancelar: com a conta de funcionário **sem** o
+   verbo, tentar cancelar o pedido de 10% que a gerência aprovou — tem de ser
+   **recusado**, as duas linhas continuam em Lançamentos. Com quem tem a
+   alçada, cancelar o mesmo pedido e conferir que as duas linhas **sumiram**.
+6. A recusa que protege dado: marcar uma parcela como recebida (efetivar a
+   transação em Lançamentos) e tentar cancelar o pedido — tem de ser
+   **recusado**, nomeando a parcela, e nenhuma das duas linhas some.
+
+---
+
+**✅ FECHADA (04/09) — fase 1 de Vendas: pedido de venda com itens, desconto
+por alçada e parcelas a receber (`5.1`/`5.3`/`5.4`).** Spec
+`docs/superpowers/specs/2026-09-04-vendas-fase1-design.md`, plano
+`docs/superpowers/plans/2026-09-04-vendas-fase1.md`. Abre o setor 5 do mapa —
+**a primeira fase de setor que escreve em `transacoes`**. Commits de
+implementação (branch `worktree-empresa-polimento`, T1-T11, **12** commits):
+`fda926e` (T1 — migration `0053`, verbo `aprovar_desconto` sozinho no enum,
+`55P04`), `c0ce2d6` (T3 — funções puras de vendas: subtotal, desconto e rateio
+de parcelas em centavos com resto na primeira), `a5298ad` (T2 — migration
+`0054`, pedidos/itens/parcelas com RLS, gatilhos de imutabilidade,
+`aprovar_pedido`/`cancelar_pedido`, provadas em PGlite), `0370182` (T4 — tipos
+das três tabelas e o serviço de pedidos, select aninhado das parcelas, as duas
+RPCs), `1b284de` (T5 — hooks de vendas, CRUD de rascunho com avisos, aprovar/
+cancelar sem otimismo), `bdfa9f1` (T8 — aba Vendas ao fim do grupo operação,
+rota, preview, sub-aba Pedidos), `8d9e5a9` (T10 — nav de 10 para 11 itens,
+editor de cargo de 9 para 10 verbos), `50a31f0` (T6 — diálogo de pedido com
+itens, condição comercial, prévia ao vivo das parcelas), `ce006cb` (T7 — lista
+de pedidos com quem aprovou, ficha de parcelas com os cinco estados,
+duplicar pedido cancelado), `886df67` (fix — asserção de "não promete
+aprovação" escopada ao rótulo real do verbo novo), `d9366d6` (T9 — ação
+"Gerar pedido" na oportunidade ganha), `a65e921` (T11 — fumaça da aba Vendas +
+costura com o smoke do Comercial).
+
+**Consertos da revisão externa (04/09), um commit por item — 5 commits:**
+`8f2bdbc` (alinha o gating de aprovar com o alcance de setor do banco),
+`5cd424c` (oferece cancelar pedido aprovado, corrige a fala do diálogo de
+aprovar), `ba78799` (trava o campo Cliente também na edição do pedido),
+`74a23a8` (prova a presença do botão de cancelar, e sua ausência fora do
+aprovado — dívida 117), `4e1fcc1` (limpa `?novo=` da URL quando o diálogo de
+criação fecha). **Re-revisão depois dos 5 consertos: nenhum achado, veredito
+de pronto para fechar.**
+
+**Sonda de compilação:** rodou sobre os 34 arquivos da fase e não achou nenhum
+cast sobre resultado de consulta. Provada por contraste: quebrar a declaração
+de relacionamento fez o compilador gritar em seis pontos do serviço de
+pedidos, e restaurar deixou o repositório sem diferença — âncora positiva de
+que a sonda de fato rodou.
+
+**Portão (projeto por projeto, 04/09):**
+- `unit` **883 passed / 0 failed**.
+- `visual-empresa` **497 passed / 1 failed conhecido, NÃO desta fase** —
+  `eixo-saida-entrada.spec.ts:155`, strict-mode violation por dois links
+  homônimos, dívida pré-existente já registrada antes desta fase. A rodada
+  precisou de **cinco tentativas** para vir limpa — arquivos diferentes
+  falhando a cada vez, todos passando isolados: contenção de processador já
+  documentada no `CLAUDE.md`, mas o custo em tempo por fase está crescendo
+  (dívida 118).
+- `visual` **219 passed / 0 failed**.
+
+**⚠️ As migrations `0053` e `0054` AINDA NÃO estão aplicadas em produção** —
+diferente de `0051`/`0052` (Projetos/Comercial), que estão em produção desde
+03/09. Estão escritas e provadas **só em PGlite**, com a ordem entre elas
+obrigatória (`55P04`). A aplicação é a próxima ação, **fora desta sessão**,
+com autorização do dono já dada (Task 13 do plano) — **nada foi aplicado nem
+publicado aqui**.
+
+**Pendente do dono:**
+- Revisar a **D5** (setor da receita) — ver "Decisões tomadas sem o dono",
+  acima.
+- Autorizar o push das cinco fases pendentes (Projetos, Comercial e agora
+  Vendas são as três que faltam subir; Perfil e Ajustes pós-teste já foram
+  publicados — ver histórico abaixo).
+- Rodar o roteiro manual de 6 passos acima, **depois** que as migrations
+  `0053`/`0054` forem aplicadas.
+- Dar `editar_alheio` a um cargo (pendência antiga, PARTE 7 do ROADMAP, não
+  desta fase).
+
+**Fila que vem a seguir (ROADMAP `docs/ROADMAP-EMPRESA.md`, §5.1):** setor `6`
+Contratos (vigência e SLA) — sem brainstorm feito ainda. Depois: `10`
+Faturamento, `11` Fiscal, `8` Suporte, `9` Renovação e CS. ⚠️ **O setor 5
+(Vendas) só fecha de verdade com a fase 2** (`5.2` teto de desconto, `5.5`
+cadastro definitivo do cliente, `5.6` comissão, `5.7` handoff para operações).
+
+Dívidas 100–119 (as 100–116 da spec + três achadas na execução: smoke sem
+cobrir cancelar, `visual-empresa` em cinco rodadas, lista de verbos do cargo
+administrativo em três lugares do teste de migração) na PARTE 6 do
+`docs/ROADMAP-EMPRESA.md`.
+
+---
+
+## Decisões tomadas sem o dono (fase Comercial, 03/09)
+
 A fase Comercial foi escrita e implementada com o dono AUSENTE (spec
 `docs/superpowers/specs/2026-09-03-comercial-fase1-design.md`, §13, formato
 entrevista — 9 decisões, todas `assumida, revisar na volta dele`). As duas que

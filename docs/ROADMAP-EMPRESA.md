@@ -1632,9 +1632,17 @@ brainstorm → spec → plano → implementação:**
    de clientes + funil de oportunidades), commitada, migration `0052` aplicada
    em produção, push retido. Spec em
    `docs/superpowers/specs/2026-09-03-comercial-fase1-design.md`.
-3. ⏭️ **`5` Vendas (pedido e comissão)** — PRÓXIMA DA FILA. Sem brainstorm feito
+3. ✅ **`5` Vendas (pedido e comissão)** — fase 1 FECHADA em 04/09 (pedido com
+   itens, desconto por alçada e parcelas a receber), commitada, migrations
+   `0053`/`0054` provadas em PGlite mas **ainda não aplicadas em produção**
+   (aplicação autorizada, é a próxima ação depois deste fecho), push retido.
+   Spec em `docs/superpowers/specs/2026-09-04-vendas-fase1-design.md`.
+   ⚠️ **O setor 5 só fecha de verdade com a fase 2**, que cobre `5.2`
+   conferência da política (teto de desconto), `5.5` cadastro definitivo do
+   cliente, `5.6` apuração de comissão e `5.7` handoff para operações — todos
+   fora do escopo desta fase 1 (D1, §2 da spec).
+4. ⏭️ **`6` Contratos (vigência e SLA)** — PRÓXIMA DA FILA. Sem brainstorm feito
    ainda.
-4. `6` Contratos (vigência e SLA).
 5. `10` Faturamento (cobrança e recorrência) — já parcialmente tocado (`12.5`
    fluxo de caixa via Painel), mas emissão de fatura de verdade não existe.
 6. `11` Fiscal (tributos e NFS-e) — relevante de verdade para empresa
@@ -2484,6 +2492,45 @@ código antes de entrar aqui.
 | 97 | **Nenhum teste toca o aviso de colisão de nome de cliente** (`AddClienteDialog.tsx`, `data-testid="cliente-colisao"`), que a própria spec §7.2b chama de "o elemento memorável desta fase" — nem a normalização do nome, nem o texto do aviso, nem o fato de o botão de salvar continuar habilitado passam por `visual-empresa` ou por `unit` | Política de smoke único da fase não cobriu o elemento mais ousado dela. Resolveria: estender o smoke de Comercial (ou um teste pontual novo) cadastrando dois clientes com o mesmo nome e conferindo o aviso + botão habilitado |
 | 98 | **A coluna "Em aberto" da carteira de clientes (`ClientesDoEspaco.tsx:167-169`) não tem asserção nenhuma** — o comentário do próprio componente (linhas 35-38) é explícito que a célula deve mostrar "—", nunca "0", quando a consulta de oportunidades ainda não respondeu ou falhou (zero ali seria afirmação falsa), mas nada no smoke prova esse comportamento | Mesma causa da 92 e da 97: o smoke único não alcança. Resolveria: um caso que force a query de oportunidades a falhar e confira "—" na coluna, não "0" |
 | 99 | **E-mail e telefone de cliente são legíveis por qualquer membro do espaço** (`clientes_select`, RLS lê-todos) — a mesma decisão que excluiu `documento` (dívida 78) da fase 1 exatamente para não expor dado pessoal sob leitura ampla deixou passar dois outros dados de contato de pessoa física | O argumento que tirou CPF/CNPJ da fase 1 (RLS é por linha, não por coluna) vale igual para e-mail/telefone; não foi levado até o fim. Resolveria: mascaramento ou RPC dedicada, no mesmo pacote da fase 2 que vai tratar `documento` (dívida 78) |
+
+### Da fase Vendas — pedido, desconto e parcelas (04/09)
+
+Spec: `docs/superpowers/specs/2026-09-04-vendas-fase1-design.md` · plano:
+`docs/superpowers/plans/2026-09-04-vendas-fase1.md`. Abre o setor 5 do mapa
+(Vendas — pedido e comissão), que não tinha cobertura nenhuma. **IMPLEMENTADA
+no worktree, sem publicar:** as migrations `0053` (verbo `aprovar_desconto`,
+sozinho no enum por causa do `55P04`) e `0054` (tabelas `pedidos`/
+`pedido_itens`/`pedido_parcelas`, RLS, gatilhos de imutabilidade,
+`aprovar_pedido`/`cancelar_pedido`) estão escritas e provadas **só em PGlite**
+— a ordem entre elas é obrigatória. ⚠️ **Diferente das fases Projetos e
+Comercial (`0051`/`0052`, aplicadas em produção desde 03/09), a `0053` e a
+`0054` AINDA NÃO foram aplicadas** quando esta seção foi escrita; a aplicação
+é a próxima ação depois deste fecho, com autorização do dono já dada
+(`docs/superpowers/plans/2026-09-04-vendas-fase1.md:812`, Task 13) — **não
+confundir com "aplicada" só porque as duas fases anteriores já estão**.
+
+| # | Dívida | Por quê ficou |
+|---|---|---|
+| 100 | **As migrations `0053`/`0054` não estão aplicadas em produção**; a ordem entre elas é obrigatória (`55P04`) | Aplicação é a Task 13 do plano, fora da execução — exige autorização do dono na hora. Já concedida; aplicação vem logo depois deste fecho |
+| 101 | **`aprovar_desconto` é binário, sem teto percentual** — controle detectivo, não preventivo. O teto é `5.2`, fase 2 | Sem a tabela de política comercial (fase 2), não há número para o banco comparar; o verbo só registra QUEM aprovou |
+| 102 | **Quem tem `aprovar_desconto` + `gerir_cargos` pode delegar a alçada de desconto para baixo** — contenção da `0047`, não escalada, mas é o primeiro verbo com consequência financeira direta | Mesmo padrão aceito para os demais verbos; primeira vez que a delegação alcança dinheiro. Registrado, não é regressão |
+| 103 | **A regra de rateio de centavos existe em dois idiomas** (TS e plpgsql), presa só pelo teste de §8.4 | Duplicação necessária: o cliente precisa da prévia ao vivo, o banco precisa da verdade na aprovação. Sem o teste, é um centavo esperando meses |
+| 104 | **`transacoes` não ganhou `pedido_id`**: consultar pelo lado da transação exige join por `pedido_parcelas` | Adicionar a coluna é fase 2, se a consulta pelo lado da transação passar a importar |
+| 105 | **Parcela órfã**: apagar a transação pela tela de Lançamentos deixa `transacao_id` nulo num pedido aprovado. A tela mostra; nada conserta | Comportamento aceito nesta fase; consertar exigiria travar a exclusão de transação vinda de pedido, fora do escopo |
+| 106 | **A oportunidade continua editável** depois de gerar pedido — pode voltar de `ganho` a `proposta` com pedido aprovado pendurado | Nenhuma trava cruzada entre Comercial e Vendas nesta fase. Fase 2 pode fechar o ciclo |
+| 107 | **Pedido aprovado é imutável e não volta a rascunho** — editar exige cancelar e refazer | Decisão de desenho (§5.5): edição de pedido aprovado é reversão de dinheiro, não edição de formulário |
+| 108 | **Não há pedido avulso** (D2): todo pedido nasce de oportunidade ganha | Decisão do dono, fechada — não re-litigar nesta fase |
+| 109 | **Sem `atualizado_em`** nas três tabelas novas | Mesma razão das dívidas 75 e 84: o gatilho `set_atualizado_em` é aplicado por lista fixa que não inclui as tabelas novas |
+| 110 | **Os tipos das três tabelas em `app/src/types/database.ts` são escritos à mão** | Dívida 93 repetida com três tabelas a mais; gerar tipos automaticamente exigiria rodar `supabase gen types` contra produção |
+| 111 | **O gatilho de imutabilidade discrimina por GUC de transação (`vendas.motor`)**, e não por `pg_trigger_depth()` como a `0032` — porque `cancelar_pedido` é RPC direta e roda em profundidade 1 | Toda função futura que precise mexer em pedido não-rascunho tem de conhecer e ligar o sinalizador |
+| 112 | **A alçada de cancelar é derivada da de aprovar**, não um verbo próprio | Se o dono quiser separar "quem aprova" de "quem desfaz", é um 11º verbo — custo baixo, uma guarda dentro da função |
+| 113 | **O pedido carrega o próprio setor (D5), e a receita da DRE vem dele** — não de quem aprovou. Autor sem setor e ninguém escolhendo gera transação **sem setor**, que **some da visão de todo escopo `setor`** | Borda aceita pelo dono (D5); a tela sugere o setor do autor justamente para isso ser raro |
+| 114 | **A ligação `pedido_parcelas.transacao_id` é FK SIMPLES para `transacoes (id)`**, não composta por espaço — `transacoes` não tem `unique (espaco_id, id)` e criar um lá está proibido | A integridade de espaço é garantida por ausência de policy de escrita + a função `definer` + o teste do caso 3, não por constraint. Se `transacoes` ganhar aquele índice por outro motivo, a FK deve virar composta |
+| 115 | **`aprovar_pedido` carimba o setor e, quando o pedido não tem setor, DESFAZ o gatilho de produção com um `update`** (guarda 9a) — `trg_preencher_setor` (`0031`) não distingue motor, e sem a 9a gravaria o setor do aprovador, anulando a D5 em silêncio | Toda função futura que insira em `transacoes` querendo setor nulo tem de conhecer isto |
+| 116 | **Aprovar pedido sem desconto passou a exigir AUTORIA**, para bater com `cancelar_pedido`: um membro comum não aprova mais o pedido sem desconto de um colega. As duas funções carregam o mesmo predicado, com alcance de setor nas duas | Consequência de produto da auditoria externa de 04/09 — apertar a aprovação (o lado que gera dinheiro) em vez de afrouxar o cancelamento |
+| 117 | **O smoke de fumaça não cobria a ação de cancelar** — a suíte ficou VERDE sobre uma funcionalidade ausente até `74a23a8` provar a presença do botão. Já consertado nesta fase | Padrão que vale registro: funcionalidade sem asserção no smoke é funcionalidade que pode não existir. Vigiar em toda fase futura que adicionar ação nova a uma tela já coberta |
+| 118 | **`visual-empresa` precisou de CINCO rodadas para vir limpa no fecho** — arquivos diferentes falhando a cada rodada, todos passando isolados. Contenção de processador, já documentada no `CLAUDE.md` | Não é regressão, mas o custo em TEMPO por fase está crescendo à medida que a suíte cresce. Sem conserto óbvio dentro do escopo desta fase — candidato a investigar (paralelismo do runner, máquina dedicada) se continuar piorando |
+| 119 | **A lista de verbos do cargo administrativo aparece em TRÊS lugares do teste de migração**, em épocas diferentes do banco (o cargo Admin nasceu numa migration, ganhou verbos em outras) — uma lista só não serve para as três | Verbo novo (como `aprovar_desconto`) vai exigir esse mesmo cuidado de novo: conferir e atualizar as três listas, não só uma |
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
