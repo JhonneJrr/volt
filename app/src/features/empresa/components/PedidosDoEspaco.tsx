@@ -1,0 +1,480 @@
+import { useEffect, useState } from 'react';
+import { Button, GlassCard, cn } from '../../../components/ui';
+import { RotuloDeMicroprocesso } from './RotuloDeMicroprocesso';
+import { AddPedidoDialog } from './AddPedidoDialog';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
+import {
+  useApagarPedido,
+  useAprovarPedido,
+  useAtualizarPedido,
+  useClientes,
+  useContas,
+  useCriarPedido,
+  useDuplicarPedido,
+  useMembros,
+  useMeuVinculo,
+  usePedidos,
+  useSetores,
+} from '../../../lib/hooks';
+import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
+import { avisar } from '../../../lib/avisos';
+import { ehTabelaAusente, type AlteracaoDePedido, type EntradaDeItem, type EntradaDePedido, type Pedido } from '../../../lib/services/pedidos';
+import { pedidoEditavel, rotuloDoStatus, subtotalCent, totalCent } from '../../../lib/vendas';
+import { formatBRL, formatData } from '../../../lib/format';
+import { mensagemDoBanco } from '../../../lib/onboarding';
+import type { UUID } from '../../../types';
+
+/**
+ * A lista de pedidos e a ficha de recebíveis (fase 1 de Vendas, 04/09/2026 --
+ * microprocessos `5.1` emissão, `5.3` desconto sob alçada, `5.4` prazo
+ * comercial). Casco reusado de `OportunidadesDoEspaco.tsx`.
+ *
+ * ── NÃO HÁ "Novo pedido" AVULSO AQUI ─────────────────────────────────────────
+ * Todo pedido nasce de uma oportunidade `ganho` do Comercial (`oportunidade_id`
+ * é `NOT NULL`, D2). O único ponto de criação é `oportunidadeParaNovoPedido`
+ * (o botão "Gerar pedido" da T9, via `?novo=` na URL que a `VendasPage` lê) e
+ * o botão "Duplicar em novo rascunho" abaixo -- os dois entregam cliente E
+ * oportunidade já resolvidos para `AddPedidoDialog`.
+ *
+ * ── Quem aprovou não tem join (spec §7.3) ────────────────────────────────────
+ * `aprovado_por` é UUID e a RLS de `perfis` não deixa ler a linha do colega. O
+ * nome vem de `membros_do_espaco` (`useMembros`), casando em memória. Sem
+ * cair para o UUID cru quando a pessoa saiu da empresa -- o rótulo vira
+ * "membro removido".
+ *
+ * ── Os cinco estados do recebível, na ordem que a spec fixa ─────────────────
+ * `recebível cancelado` (o PEDIDO está cancelado -- pergunta feita ANTES de
+ * olhar `transacao_id`, porque cancelar zera o `transacao_id` de toda
+ * parcela) · `pendente` (`efetivada === false`) · `recebido`
+ * (`efetivada === true`) · `recebível removido` (`transacao_id is null` num
+ * pedido APROVADO -- a FK de `pedido_parcelas.transacao_id` é `on delete set
+ * null`: alguém apagou o lançamento pela tela de Lançamentos) · `lançamento
+ * fora do seu alcance` (`transacao_id` não é nulo e o embed veio `null` -- a
+ * RLS de `transacoes_select` recortou por escopo). Os dois últimos NÃO se
+ * colapsam: colapsar inventaria um incidente para quem só não tem alcance.
+ *
+ * ── Gating por verbo é conveniência, não segurança ───────────────────────────
+ * Quem decide é o banco (`aprovar_pedido`, oito guardas, migration 0054). O
+ * `podeAprovar` daqui só evita OFERECER um botão que a policy vai recusar --
+ * a prova de verdade é o teste PGlite da T2.
+ */
+export function PedidosDoEspaco({
+  espacoId,
+  oportunidadeParaNovoPedido = null,
+}: {
+  espacoId: UUID | null;
+  /**
+   * Contexto de criação vindo de FORA -- o botão "Gerar pedido" na
+   * oportunidade `ganho` (T9), lido da URL `?novo=` pela `VendasPage`. Quando
+   * muda para um valor não-nulo, abre `AddPedidoDialog` já em criação, com
+   * cliente e oportunidade travados. `null` fora desse fluxo.
+   */
+  oportunidadeParaNovoPedido?: { oportunidadeId: UUID; clienteId: UUID; clienteNome: string } | null;
+}) {
+  const pedidos = usePedidos(espacoId);
+  const clientes = useClientes(espacoId);
+  const contas = useContas();
+  const setores = useSetores(espacoId);
+  const membros = useMembros(espacoId);
+  const { vinculo, isPending: vinculoPending } = useMeuVinculo();
+  const { usuarioId } = useEspacoAtivo();
+
+  const criar = useCriarPedido(espacoId);
+  const atualizar = useAtualizarPedido(espacoId);
+  const apagar = useApagarPedido(espacoId);
+  const duplicar = useDuplicarPedido(espacoId);
+  const aprovarMut = useAprovarPedido(espacoId);
+
+  const [aberto, setAberto] = useState(false);
+  const [emEdicao, setEmEdicao] = useState<Pedido | null>(null);
+  const [origem, setOrigem] = useState<{ oportunidadeId: UUID; clienteId: UUID; clienteNome: string } | null>(null);
+  const [erroForm, setErroForm] = useState<string | null>(null);
+  const [paraExcluir, setParaExcluir] = useState<Pedido | null>(null);
+  const [paraAprovar, setParaAprovar] = useState<Pedido | null>(null);
+  const [selecionadoId, setSelecionadoId] = useState<string | null>(null);
+
+  // Chegou um `?novo=` novo (T9): abre a criação já travada nesse cliente/oportunidade.
+  useEffect(() => {
+    if (oportunidadeParaNovoPedido === null) return;
+    setEmEdicao(null);
+    setOrigem(oportunidadeParaNovoPedido);
+    setErroForm(null);
+    setAberto(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [oportunidadeParaNovoPedido?.oportunidadeId]);
+
+  const lista = pedidos.data ?? [];
+  const tabelaAusente = pedidos.isError && ehTabelaAusente(pedidos.error);
+  const aprovados = lista.filter((p) => p.status === 'aprovado');
+  const totalAprovadoCent = aprovados.reduce(
+    (soma, p) => soma + totalCent(subtotalCent(p.itens), p.desconto_pct),
+    0,
+  );
+
+  const selecionado = lista.find((p) => p.id === selecionadoId) ?? lista[0] ?? null;
+
+  function nomeDoMembro(id: UUID | null): string | null {
+    if (id === null) return null;
+    return (membros.data ?? []).find((m) => m.usuario_id === id)?.nome ?? 'membro removido';
+  }
+
+  function podeAprovar(p: Pedido): boolean {
+    if (vinculoPending || vinculo === null) return false;
+    if (vinculo.papel === 'dono') return true;
+    if (vinculo.permissoes?.includes('aprovar_desconto')) return true;
+    return p.desconto_pct === 0 && p.criado_por === usuarioId;
+  }
+
+  function podeEditar(p: Pedido): boolean {
+    if (!pedidoEditavel(p.status) || vinculoPending || vinculo === null) return false;
+    return vinculo.papel === 'dono' || p.criado_por === usuarioId;
+  }
+
+  function abrirEdicao(p: Pedido) {
+    setEmEdicao(p);
+    setOrigem(null);
+    setErroForm(null);
+    setAberto(true);
+  }
+
+  function fecharDialogo() {
+    setAberto(false);
+    setOrigem(null);
+  }
+
+  function salvar(entrada: EntradaDePedido, itens: EntradaDeItem[]) {
+    setErroForm(null);
+    const aoErrar = (e: unknown) => setErroForm(mensagemDoBanco(e));
+    const aoConcluir = () => {
+      setAberto(false);
+      setOrigem(null);
+    };
+    if (emEdicao) {
+      const alteracao: AlteracaoDePedido = {
+        cliente_id: entrada.cliente_id,
+        conta_id: entrada.conta_id,
+        setor_id: entrada.setor_id,
+        desconto_pct: entrada.desconto_pct,
+        condicao_dias: entrada.condicao_dias,
+        observacoes: entrada.observacoes,
+      };
+      atualizar.mutate({ id: emEdicao.id, alteracoes: { alteracao, itens } }, { onSuccess: aoConcluir, onError: aoErrar });
+    } else {
+      criar.mutate({ entrada, itens }, { onSuccess: aoConcluir, onError: aoErrar });
+    }
+  }
+
+  function duplicarECorrigir(p: Pedido) {
+    duplicar.mutate(p, {
+      onSuccess: (novo) => {
+        avisar.sucesso('Pedido criado');
+        setEmEdicao(novo);
+        setOrigem(null);
+        setErroForm(null);
+        setAberto(true);
+      },
+      onError: (e) => avisar.erro(mensagemDoBanco(e)),
+    });
+  }
+
+  function confirmarAprovacao() {
+    if (!paraAprovar) return;
+    const alvo = paraAprovar;
+    setParaAprovar(null);
+    aprovarMut.mutate(alvo.id, {
+      onSuccess: () => avisar.sucesso('Pedido aprovado'),
+      onError: (e) => avisar.erro(mensagemDoBanco(e)),
+    });
+  }
+
+  function confirmarExclusao() {
+    if (!paraExcluir) return;
+    const id = paraExcluir.id;
+    setParaExcluir(null);
+    apagar.mutate(id);
+  }
+
+  return (
+    <GlassCard padding="none" data-testid="pedidos" className="overflow-x-auto">
+      <div className="flex flex-col gap-1 px-5 pt-5 sm:px-6 sm:pt-6">
+        <RotuloDeMicroprocesso codigo="5.1 · 5.3 · 5.4" texto="pedido de venda" />
+        <h2 className="text-lg font-semibold text-text-primary">Pedidos</h2>
+      </div>
+
+      {espacoId === null || pedidos.isLoading ? (
+        <div className="p-5 sm:p-6" role="status" aria-live="polite">
+          <span className="sr-only">Carregando os pedidos…</span>
+          <div className="h-24 animate-pulse rounded-glass-sm bg-surface-sunken" />
+        </div>
+      ) : pedidos.isError && lista.length === 0 ? (
+        <p role="alert" className="p-5 text-sm text-negative sm:p-6">
+          {tabelaAusente
+            ? 'A tela de pedidos ainda não foi publicada nesta empresa. Fale com quem cuida do sistema.'
+            : 'Não consegui carregar os pedidos agora.'}
+        </p>
+      ) : lista.length === 0 ? (
+        <div className="p-5 sm:p-6">
+          <p className="text-sm text-text-secondary">Nenhum pedido registrado ainda.</p>
+          <p className="pt-1 text-sm text-text-muted">
+            Um pedido nasce de uma oportunidade ganha, na sub-aba Oportunidades do Comercial.
+          </p>
+        </div>
+      ) : (
+        <table className="w-full min-w-[720px] border-collapse text-sm">
+          <caption className="sr-only">
+            Pedidos de venda da empresa, com número, cliente, total líquido, desconto e quem
+            aprovou, condição comercial e status.
+          </caption>
+          <thead>
+            <tr className="num border-b border-border-glass text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+              <th scope="col" className="px-5 py-3 text-left sm:px-6">Nº</th>
+              <th scope="col" className="px-3 py-3 text-left">Cliente</th>
+              <th scope="col" className="px-3 py-3 text-right">Itens</th>
+              <th scope="col" className="px-3 py-3 text-right">Total</th>
+              <th scope="col" className="px-3 py-3 text-left">Desconto</th>
+              <th scope="col" className="px-3 py-3 text-left">Condição</th>
+              <th scope="col" className="px-3 py-3 text-left">Status</th>
+              <th scope="col" className="px-5 py-3 text-right sm:px-6">Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.map((p) => {
+              const total = totalCent(subtotalCent(p.itens), p.desconto_pct);
+              const aprovadorNome = nomeDoMembro(p.aprovado_por);
+              const selecionadaLinha = selecionado?.id === p.id;
+              return (
+                <tr
+                  key={p.id}
+                  data-testid={`pedido-${p.numero ?? 'rascunho'}`}
+                  onClick={() => setSelecionadoId(p.id)}
+                  className={cn(
+                    'cursor-pointer border-b border-border-glass/60 last:border-0',
+                    selecionadaLinha ? 'bg-accent-soft/40' : 'hover:bg-surface-hover',
+                  )}
+                >
+                  <th scope="row" className="num px-5 py-3 text-left font-medium text-text-primary sm:px-6">
+                    {p.numero === null ? (
+                      <span className="text-text-muted italic">rascunho</span>
+                    ) : (
+                      `#${p.numero}`
+                    )}
+                  </th>
+                  <td className="px-3 py-3 text-left text-text-secondary">{p.cliente?.nome ?? '—'}</td>
+                  <td className="num px-3 py-3 text-right text-text-secondary">{p.itens.length}</td>
+                  <td className="num font-dado px-3 py-3 text-right font-semibold text-text-primary">
+                    {formatBRL(total / 100)}
+                  </td>
+                  <td className="px-3 py-3 text-left text-text-secondary">
+                    <span className="num">{p.desconto_pct}%</span>
+                    {aprovadorNome !== null ? (
+                      <span className="text-text-muted"> · {aprovadorNome}</span>
+                    ) : p.status === 'rascunho' && p.desconto_pct > 0 ? (
+                      <span className="text-text-muted"> · aguarda alçada</span>
+                    ) : null}
+                  </td>
+                  <td className="num px-3 py-3 text-left text-text-secondary">{p.condicao_dias.join('/')}</td>
+                  <td className="px-3 py-3 text-left">
+                    <StatusPedido status={p.status} />
+                  </td>
+                  <td className="px-5 py-3 text-right sm:px-6" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex justify-end gap-2">
+                      {podeEditar(p) ? (
+                        <Button type="button" variant="secondary" size="sm" onClick={() => abrirEdicao(p)}>
+                          Editar
+                        </Button>
+                      ) : null}
+                      {p.status === 'rascunho' && podeAprovar(p) ? (
+                        <Button type="button" size="sm" onClick={() => setParaAprovar(p)}>
+                          Aprovar
+                        </Button>
+                      ) : null}
+                      {p.status === 'cancelado' ? (
+                        <Button type="button" variant="secondary" size="sm" onClick={() => duplicarECorrigir(p)}>
+                          Duplicar em novo rascunho
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr data-testid="pedidos-total" className="border-t border-border-glass bg-surface-sunken/40">
+              <th scope="row" colSpan={8} className="num font-dado px-5 py-3 text-left text-text-secondary sm:px-6">
+                {aprovados.length === 1 ? '1 pedido aprovado' : `${aprovados.length} pedidos aprovados`}, {formatBRL(totalAprovadoCent / 100)}
+              </th>
+            </tr>
+          </tfoot>
+        </table>
+      )}
+
+      {selecionado ? <FichaDoPedido pedido={selecionado} /> : null}
+
+      <AddPedidoDialog
+        open={aberto}
+        onClose={fecharDialogo}
+        onSalvar={salvar}
+        onExcluir={
+          emEdicao
+            ? () => {
+                const alvo = emEdicao;
+                setAberto(false);
+                setEmEdicao(null);
+                setParaExcluir(alvo);
+              }
+            : undefined
+        }
+        registroEmEdicao={emEdicao}
+        origemOportunidade={origem}
+        clientes={clientes.data ?? []}
+        contas={contas.data ?? []}
+        setores={setores.data ?? []}
+        vinculo={vinculo}
+        erro={erroForm}
+      />
+
+      <ConfirmDialog
+        open={paraExcluir !== null}
+        onClose={() => setParaExcluir(null)}
+        onConfirm={confirmarExclusao}
+        titulo="Excluir pedido"
+        descricao="Este rascunho é apagado — o que já foi aprovado nunca chega aqui. Isso não pode ser desfeito."
+        confirmLabel="Excluir pedido"
+      />
+
+      {/* Aprovar merece a confirmação mais que apagar: gera dinheiro. */}
+      <ConfirmDialog
+        open={paraAprovar !== null}
+        onClose={() => setParaAprovar(null)}
+        onConfirm={confirmarAprovacao}
+        titulo="Aprovar pedido"
+        descricao="Isso carimba o número, materializa as parcelas e lança uma conta a receber por parcela. Não pode ser desfeito por esta tela."
+        confirmLabel="Aprovar pedido"
+      />
+    </GlassCard>
+  );
+}
+
+/** Peso tipográfico e ordem, NUNCA cor -- a paleta categórica de setor já colide com dinheiro (spec §7.3, dívida 53). */
+function StatusPedido({ status }: { status: Pedido['status'] }) {
+  return (
+    <span
+      className={cn(
+        'num text-xs tracking-wide uppercase',
+        status === 'aprovado' && 'font-bold text-text-primary',
+        status === 'rascunho' && 'font-medium text-text-muted italic',
+        status === 'cancelado' && 'font-normal text-text-muted line-through',
+      )}
+    >
+      {rotuloDoStatus(status)}
+    </span>
+  );
+}
+
+/**
+ * A ficha do pedido selecionado: itens, totais e uma linha por parcela com os
+ * CINCO estados de recebível, avaliados nesta ordem (spec §7.3).
+ */
+function FichaDoPedido({ pedido }: { pedido: Pedido }) {
+  const subtotal = subtotalCent(pedido.itens);
+  const total = totalCent(subtotal, pedido.desconto_pct);
+
+  return (
+    <div className="border-t border-border-glass p-5 sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-base font-semibold text-text-primary">
+          {pedido.numero === null ? 'Rascunho' : `Pedido #${pedido.numero}`} · {pedido.cliente?.nome ?? '—'}
+        </h3>
+        <span className="num font-dado text-sm text-text-secondary">Total líquido: {formatBRL(total / 100)}</span>
+      </div>
+
+      {pedido.itens.length > 0 ? (
+        <ul className="mt-3 flex flex-col gap-1 text-sm text-text-secondary">
+          {[...pedido.itens]
+            .sort((a, b) => a.ordem - b.ordem)
+            .map((item) => (
+              <li key={item.id} className="flex justify-between gap-3">
+                <span>
+                  {item.descricao} <span className="text-text-muted">· {item.quantidade}×</span>
+                </span>
+                <span className="num font-dado">{formatBRL(item.quantidade * item.valor_unitario)}</span>
+              </li>
+            ))}
+        </ul>
+      ) : null}
+
+      <div className="mt-4">
+        <span className="text-xs font-semibold tracking-wide text-text-muted uppercase">Parcelas</span>
+        <div data-testid="parcelas" className="mt-2 flex flex-col gap-2">
+          {pedido.parcelas.length === 0 ? (
+            <p className="text-sm text-text-muted">
+              {pedido.status === 'rascunho'
+                ? 'Ainda não há parcelas — elas nascem na aprovação.'
+                : 'Nenhuma parcela registrada.'}
+            </p>
+          ) : (
+            [...pedido.parcelas]
+              .sort((a, b) => a.numero - b.numero)
+              .map((parcela) => (
+                <div
+                  key={parcela.id}
+                  className="flex items-center justify-between gap-3 rounded-control border border-border-glass bg-surface px-3 py-2 text-sm"
+                >
+                  <span className="text-text-secondary">
+                    Parcela {parcela.numero} · {formatData(parcela.vencimento)}
+                  </span>
+                  <span className="num font-dado font-semibold text-text-primary">
+                    {formatBRL(parcela.valor)}
+                  </span>
+                  <EstadoDoRecebivel pedido={pedido} parcela={parcela} />
+                </div>
+              ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Os CINCO estados, na ordem de avaliação que a spec fixa: primeiro pergunta
+ * se o PEDIDO foi cancelado (senão uma parcela órfã de um cancelamento normal
+ * seria lida como incidente), só depois olha `efetivada`, e só por fim
+ * distingue "removido" (o embed é null porque a FK apagou) de "fora do seu
+ * alcance" (o embed é null porque a RLS recortou por escopo) -- os dois NUNCA
+ * se colapsam.
+ */
+function EstadoDoRecebivel({
+  pedido,
+  parcela,
+}: {
+  pedido: Pedido;
+  parcela: Pedido['parcelas'][number];
+}) {
+  const rotulo = (() => {
+    if (pedido.status === 'cancelado') return 'recebível cancelado' as const;
+    if (parcela.transacao !== null) return parcela.transacao.efetivada ? ('recebido' as const) : ('pendente' as const);
+    if (parcela.transacao_id === null) return 'recebível removido' as const;
+    return 'lançamento fora do seu alcance' as const;
+  })();
+
+  const classe: Record<typeof rotulo, string> = {
+    pendente: 'border-accent/40 bg-accent-soft text-accent-strong',
+    recebido: 'border-positive/40 bg-positive-soft text-positive',
+    'recebível removido': 'border-warning/40 border-dashed bg-warning-soft text-warning',
+    'lançamento fora do seu alcance': 'border-border-glass border-dashed bg-surface-sunken text-text-muted',
+    'recebível cancelado': 'border-border-glass bg-surface-sunken text-text-muted line-through',
+  };
+
+  return (
+    <span
+      className={cn(
+        'num rounded-control border px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase',
+        classe[rotulo],
+      )}
+    >
+      {rotulo}
+    </span>
+  );
+}

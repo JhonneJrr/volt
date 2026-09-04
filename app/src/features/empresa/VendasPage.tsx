@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../../components/ui';
-import { GlassCard } from '../../components/ui';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
-import { usePedidos } from '../../lib/hooks/useVendas';
-import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
+import { PedidosDoEspaco } from './components/PedidosDoEspaco';
 
 /**
  * Vendas (fase 1 de Vendas, 04/09/2026) — a 11ª aba do Volt Empresa, abrindo o
@@ -15,15 +13,12 @@ import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
  *
  * Microprocessos: `5.1`/`5.3`/`5.4` — pedido de venda.
  *
- * ── Esqueleto desta task (T8) ────────────────────────────────────────────────
- * `AddPedidoDialog.tsx` (T6) e `PedidosDoEspaco.tsx` (T7) ainda não existem —
- * são de outro agente, em paralelo. Esta task só encaixa a aba na estrutura
- * (rota, item de navegação, preview, carregamento tardio): o painel
- * `'pedidos'` monta o estado vazio contratado (`vazio` na tabela de textos
- * fixos do plano) direto, sem os componentes visuais. Quando T6/T7 chegarem,
- * troque o miolo do painel por `<PedidosDoEspaco espacoId={espacoId} />` (e o
- * botão "Novo pedido" que abre `AddPedidoDialog`) — nada na rota, no item de
- * nav ou no preview muda.
+ * ── T7 encaixou o miolo ──────────────────────────────────────────────────────
+ * O painel `'pedidos'` é `<PedidosDoEspaco espacoId={espacoId} />` -- a tabela,
+ * a ficha dos cinco estados de recebível e o diálogo de criação/edição vivem
+ * lá dentro (T6/T7). `oportunidadeParaNovoPedido` (o botão "Gerar pedido" da
+ * T9, lido de `?novo=` nesta URL) ainda não é lido aqui -- fica para a T9, que
+ * também mexe neste arquivo.
  *
  * Mecanismo de sub-abas copiado de `ComercialPage.tsx:31-94` — **uma** aba só
  * (`Pedidos`), porque `5.6` (comissão) é a segunda e reformar depois custa
@@ -55,7 +50,6 @@ export function VendasPage() {
   }
 
   const { espacoId } = useEspacoAtivo();
-  const pedidos = usePedidos(espacoId);
 
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
@@ -86,23 +80,7 @@ export function VendasPage() {
       </div>
 
       <PainelQueEntra aba={aba}>
-        {aba === 'pedidos' && (
-          <GlassCard className="flex flex-col gap-4">
-            <RotuloDeMicroprocesso codigo="5.1 · 5.3 · 5.4" texto="pedido de venda" />
-            {(pedidos.data?.length ?? 0) === 0 ? (
-              <p className="text-sm text-text-muted">Nenhum pedido registrado ainda.</p>
-            ) : (
-              // `PedidosDoEspaco.tsx` (T7) substitui esta lista crua quando chegar.
-              <ul className="flex flex-col gap-2">
-                {pedidos.data?.map((pedido) => (
-                  <li key={pedido.id} className="text-sm text-text-secondary">
-                    {pedido.numero ?? pedido.id}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </GlassCard>
-        )}
+        {aba === 'pedidos' && <PedidosDoEspaco espacoId={espacoId} />}
       </PainelQueEntra>
     </div>
   );
