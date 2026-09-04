@@ -101,21 +101,41 @@ que a sonda de fato rodou.
   (dívida 118).
 - `visual` **219 passed / 0 failed**.
 
-**⚠️ As migrations `0053` e `0054` AINDA NÃO estão aplicadas em produção** —
-diferente de `0051`/`0052` (Projetos/Comercial), que estão em produção desde
-03/09. Estão escritas e provadas **só em PGlite**, com a ordem entre elas
-obrigatória (`55P04`). A aplicação é a próxima ação, **fora desta sessão**,
-com autorização do dono já dada (Task 13 do plano) — **nada foi aplicado nem
-publicado aqui**.
+## ✅ TUDO PUBLICADO EM 04/09 — este bloco corrige o que está escrito acima
+
+O parágrafo original dizia que as migrations não estavam aplicadas e que o push
+seguia retido. **Ele foi escrito ANTES da publicação, no mesmo dia, e está
+superado.** O que de fato aconteceu, em ordem:
+
+1. **`0053` e `0054` APLICADAS em produção** (ref `ngqebrprfnxbkrcbptns`), com
+   ensaio a seco (1 instrução na `0053`, **83** na `0054`) e prova pelo
+   catálogo, não pelo "COMMIT ok". A `0053` foi sozinha e primeiro, por causa
+   do `55P04`. Depois, `notify pgrst, 'reload schema'`.
+2. **Prova por contraste na API**: `pedidos`, `pedido_itens` e `pedido_parcelas`
+   respondem **401 / `42501`** (permissão negada) ao anônimo, enquanto uma
+   tabela inexistente responde **404 / `PGRST205`**. Isso prova as duas coisas
+   ao mesmo tempo: as tabelas existem e o anônimo não alcança.
+3. **PUSH FEITO**: `b05dec3 → 1831712`, **74 commits**, publicando **cinco
+   fases** de uma vez — FitaCaixa, Metas de receita, Projetos, Comercial e
+   Vendas — mais a documentação do harness. O site publicado responde.
+4. Os três cargos Admin dos espaços de empresa receberam o verbo novo; a
+   auto-verificação da própria `0054` devolve zero cargos protegidos sem ele.
+
+**Achado da publicação, já analisado e ainda NÃO corrigido:** `pedido_parcelas`
+ficou com escrita para `authenticated`, apesar de a `0054` conceder só leitura.
+A causa é um `alter default privileges` da `0016` que dá DML a toda tabela nova.
+**Não é brecha hoje** — a proteção real é a ausência de policy de escrita, e ela
+está intacta —, mas o mecanismo é frágil. A análise completa, com o SQL proposto,
+está em `docs/superpowers/analises/2026-09-04-privilegios-padrao-e-pedido-parcelas.md`.
+**Por ordem do dono, a correção entra na fase 2 de Vendas**, não numa migration
+avulsa.
 
 **Pendente do dono:**
-- Revisar a **D5** (setor da receita) — ver "Decisões tomadas sem o dono",
-  acima.
-- Autorizar o push das cinco fases pendentes (Projetos, Comercial e agora
-  Vendas são as três que faltam subir; Perfil e Ajustes pós-teste já foram
-  publicados — ver histórico abaixo).
-- Rodar o roteiro manual de 6 passos acima, **depois** que as migrations
-  `0053`/`0054` forem aplicadas.
+- Revisar a **D5** (setor da receita) — ver "Decisões tomadas sem o dono".
+- Revisar a **base de cálculo da comissão** da fase 2 (assumida: valor do pedido
+  DEPOIS do desconto; a lei presume o bruto, a prática aceita o líquido).
+- Rodar o roteiro manual de 6 passos acima — **agora é possível**, as migrations
+  estão aplicadas e o código está no ar.
 - Dar `editar_alheio` a um cargo (pendência antiga, PARTE 7 do ROADMAP, não
   desta fase).
 
