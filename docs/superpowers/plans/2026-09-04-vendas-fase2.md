@@ -248,13 +248,13 @@ git commit -m "fix(empresa): ehTabelaAusente reconhece PGRST202 e 42883 -- funca
 | Guarda 7 — clique duplo | §7.5 | `select projeto_id ... if found then return v_projeto; end if;` — **noop deliberado**, e ele **diverge da doutrina da fase 1** de propósito: lá o silêncio duplicaria dinheiro; aqui o **erro** é que criaria um segundo projeto |
 | Bloco G — `comissoes_do_espaco(p_espaco uuid)` | §4.8, §6.4, §6.5 | `returns table (pedido_id, numero, cliente, beneficiario_id, base, percentual, valor, liberado, acima_da_politica, cancelada_em)`, `security definer`. Guardas: 1 sessão (`28000`) → **2 vínculo ATIVO no espaço pedido (`42501`) — é ela que impede a função de ser um leitor universal** → 3 recorte das linhas com o **mesmo** predicado da policy: `beneficiario_id = auth.uid() or p_espaco in (select espacos_escopo_tudo())`. 🔴 **`liberado` NUNCA é nulo** — `coalesce` obrigatório: base zero ou nenhuma parcela recebida devolve `0.00`. **A RPC não soma nada e não trata cancelamento** — devolve `liberado` numérico sempre e `cancelada_em` ao lado; quem decide mostrar "—" é a tela |
 | 🔴 **A regra do rateio da comissão** | **§6.4** | `fatia_i = round(V * p_i / B, 2)` para `i = 2..n`; **`fatia_1 = V − soma(fatia_2..fatia_n)`** — o resto na **PRIMEIRA**, mesma doutrina de `ratearParcelas` (`app/src/lib/vendas.ts:79-111`) e da guarda 8 de `aprovar_pedido` (`0054:620-625`). `liberado` = soma das fatias cujas parcelas têm `transacao_id` não nulo **e** `transacao.efetivada = true`. Com `B = 0`, `liberado = 0` **sem divisão** |
-| Bloco H — `clientes` + `cliente_documentos` | §4.9, §8 | Sete `alter table ... add column if not exists` (`logradouro`, `numero` **text, não integer**, `complemento`, `bairro`, `municipio`, `uf`, `cep`); os dois `check` (`uf ~ '^[A-Z]{2}$'`, `cep ~ '^[0-9]{8}$'`, **os dois aceitando nulo**) em blocos `exception when duplicate_object`; a tabela `cliente_documentos` com PK `(espaco_id, cliente_id)`, `tipo in ('cpf','cnpj')`, FK composta idempotente para `clientes (espaco_id, id)`, e o **unique por espaço** `(espaco_id, documento)` — ⚠️ **por espaço, não global**: a mesma pessoa pode ser cliente de duas empresas |
+| Bloco H — `clientes` + `cliente_documentos` | §4.9, §8 | Sete `alter table ... add column if not exists` (`logradouro`, `numero` **text, não integer**, `complemento`, `bairro`, `municipio`, `uf`, `cep`); os dois `check` (`uf ~ '^[A-Z]{2}$'`, `cep ~ '^[0-9]{8}$'`, **os dois aceitando nulo**) em blocos `do $$ ... if not exists (select 1 from pg_constraint where conname = ...) ...` — ⚠️ **o MESMO molde dos blocos C e D, não `exception when duplicate_object`**: os dois padrões funcionam, mas usar os dois no mesmo arquivo convida o terceiro (§4.9, conserto da 3ª auditoria); a tabela `cliente_documentos` com PK `(espaco_id, cliente_id)`, `tipo in ('cpf','cnpj')`, FK composta idempotente para `clientes (espaco_id, id)`, e o **unique por espaço** `(espaco_id, documento)` — ⚠️ **por espaço, não global**: a mesma pessoa pode ser cliente de duas empresas |
 | 🔴 **`cliente_documento_valido()` é gatilho e NÃO check** | **§4.9, §8.2** | **Motivo concreto:** `cpf_dv_valido` e `cnpj_dv_valido` têm `revoke all ... from authenticated` (`0021:357`, `0022:476`) — um `check` que as chamasse seria avaliado com o privilégio de **quem escreve** e morreria com `42501` para todo usuário comum. O gatilho `before insert or update` `security definer` roda como `postgres` e alcança as duas. Ele **normaliza ANTES de validar** (`upper(regexp_replace(..., '[^a-zA-Z0-9]', '', 'g'))`, molde de `0054:1247`) e recusa com **`22023`**. As duas mensagens acentuadas moram em constantes `declare` |
 | 🔴 **`tem_documento` e o `revoke`/`grant` por coluna** | **§4.9** | A coluna `boolean not null default false` em `clientes`, mantida **só** por `cliente_documento_marca()` (`after insert or delete` em `cliente_documentos`). **E o revoke cobre UPDATE E INSERT, as duas metades.** Não é `revoke update (tem_documento)`: a `0052:269` concedeu `update` na **tabela inteira**, e revogar coluna sob grant de tabela **não tem efeito** no Postgres. O caminho é o de `0021:215-218` — derrubar o amplo e reconceder a **lista**. `update` tem **onze** colunas; `insert` tem **doze** (as mesmas + `espaco_id`). Ficam de fora das duas: `id`, `criado_em` e **`tem_documento`**. ⚠️ **Fechar só o `update` não basta** — criar cliente já é a operação em que se escolheria o valor |
 | Bloco I — RLS | §4.10 | `enable row level security` nas **cinco**, e **três moldes**: `vendas_politica` (ler todo membro, escrever só dono, quatro policies); `vendas_comissionados` (ler a própria linha **ou** escopo `tudo`; escrever só dono) e `pedido_comissoes` (**UMA** policy, de `select`, com o mesmo recorte — **nenhuma de escrita**, molde literal de `pedido_parcelas`, `0054:1049-1062`); `pedido_projetos` (**UMA** policy de `select` por espaço); `cliente_documentos` (**select só para escopo `tudo`**, escrita só do dono) |
 | Bloco J — grants | §4.10 | **Depois** de qualquer martelo. `select, insert, update, delete` para `vendas_politica`, `vendas_comissionados` e `cliente_documentos`; **só `select`** para `pedido_comissoes` e `pedido_projetos`; `revoke all ... from anon` nas cinco. **Mais os dois `revoke insert, update, delete` nas tabelas seladas** — hoje **no-op** graças ao Bloco 0, e é exatamente por isso que ficam: se alguém reordenar a migration, eles são a diferença entre a tabela selada e a repetição do defeito |
 | 🔴 **Bloco K — auto-verificação** | **§4.10** | As **oito** asserções, molde de `0054:1322-1385` e `0047:150-196`. 🔴 **A asserção 4 tem regras OPOSTAS para os dois grupos de função:** as **duas** chamadas pelo cliente (`abrir_projeto_do_pedido`, **`comissoes_do_espaco`**) têm `EXECUTE` para `authenticated` e **não** para `PUBLIC`/`anon`; as **três** de gatilho (`apurar_pedido_aprovado`, `cliente_documento_valido`, `cliente_documento_marca`) **NÃO podem ter `EXECUTE` para `authenticated`** — gatilho roda como dono da tabela, e conceder ali é abrir porta que ninguém pediu; **a asserção verifica que elas não têm.** A asserção 7 prova os privilégios do Bloco 0 com **as duas pernas** (`select` presente; `insert/update/delete` ausentes; `anon` sem `select`) nas **três** tabelas. A asserção 8 lê `pg_default_acl` e exige `r` sem `a`/`w`/`d`. ⚠️ **Esta é a asserção que a `0054` não tinha** — se existisse lá, o defeito de `pedido_parcelas` teria abortado a migration em vez de virar auditoria |
-| Privilégio das funções | §4.7 | **`revoke` ANTES do `grant`**, nas duas funções chamadas pelo cliente — a lição que a `0046` teve de existir para consertar (`0047:52-56`, repetida em `0054:709-711`). `create or replace` de função nova nasce com `EXECUTE` para `PUBLIC`; sem o `revoke`, `anon` alcança |
+| 🔴 **Privilégio das CINCO funções — sem ele a migration ABORTA** | **§4.10, Bloco J** | Toda função nasce com `EXECUTE` para `PUBLIC` — é o default do Postgres, e não há `alter default privileges` neste repo que o desligue. **Consequência se faltar: a asserção 4 do Bloco K derruba a própria migration** ao encontrar `EXECUTE` nas funções de gatilho. Não é risco teórico; é o comportamento do banco todas as vezes. **As três de gatilho:** `revoke all on function <nome>() from public, anon, authenticated` — e **nenhum grant**. **As duas chamadas pelo cliente:** `revoke all ... from public, anon, authenticated` **e então** `grant execute ... to authenticated` — **`revoke` ANTES do `grant`**, a lição que a `0046` teve de existir para consertar (`0047:52-56`, repetida em `0054:709-711`). ⚠️ **Assinatura completa em todos** (`(uuid)`, `()`): sem ela o comando falha se houver sobrecarga |
 | ⚠️ Sem `atualizado_em` | §4.4 | Nas **cinco** tabelas. O gatilho `set_atualizado_em` é aplicado por **lista fixa** em `supabase/schema.sql:449`, que não inclui tabela nova; coluna sem gatilho é coluna que mente. Mesma escolha da `0051`, `0052` e `0054` (dívidas 75, 84, 109) |
 
 - [ ] **Step 1: Escrever `app/tests/migration-0055.spec.ts` com os NOVE casos — antes de qualquer SQL**
@@ -355,7 +355,13 @@ export function percentualDoCampo(texto: string): number | null;
 export function estadoDoDocumento(temDocumento: boolean, linha: unknown | null): 'sem-cadastro' | 'visivel' | 'sem-acesso';
 export function cadastroEstaCompleto(cliente: { tem_documento?: boolean; municipio?: string | null }): boolean;
 export function normalizarCep(texto: string): string | null;
+export function podeAbrirProjeto(
+  vinculo: { papel: string; permissoes?: readonly string[] | null; escopo: string; setorId: string | null } | null,
+  pedido: { status: string; setor_id: string | null },
+): boolean;
 ```
+
+🔴 **`podeAbrirProjeto` é a OITAVA, e ela existe para NÃO ser `podeAgirSobrePedido`** (§9.4, conserto da 3ª auditoria). Aquele predicado já existe em `PedidosDoEspaco.tsx:152-162` e tem **três** pernas de alçada — dono, `aprovar_desconto`, **ou desconto zero com autoria própria**. A RPC do handoff perdeu justamente a terceira (§7.4). Reusar o predicado inteiro **mostraria o botão habilitado ao vendedor comum no pedido dele com 0% de desconto**, e o clique voltaria `42501`. ⚠️ **É o mesmo defeito que a fase 1 já pagou** (achado C4 da revisão do branch, citado no docblock daquela função) — com o sinal trocado: lá faltava uma perna, aqui sobra uma.
 
 🔴 **`percentualDoCampo` é a pura que impede o pior defeito silencioso desta fase.** O caminho natural em React é `Number(e.target.value)`, e `Number('')` é **`0`** — o que gravaria `desconto_teto_pct = 0.00`. Isso não é "sem teto": é **"nenhum desconto é permitido"**, e faria toda venda com 1% nascer carimbada como violação, retroativamente. **E `Number` sozinho não serve:** o teclado brasileiro digita `12,5`, e `Number('12,5')` é `NaN`. A conversão é `campo.trim().replace(',', '.')`, vazio → `null`, `NaN` → `null`.
 
@@ -363,7 +369,7 @@ export function normalizarCep(texto: string): string | null;
 
 - [ ] **Step 1: Escrever `app/tests/vendas-fase2.spec.ts` que falha**
 
-Os sete testes da §10.1, com âncora positiva em cada negativo:
+Os OITO testes da §10.1, com âncora positiva em cada negativo:
 
 - `acimaDaPolitica`: `12 > 10` → `true`; `10 > 10` → **`false`** (a borda: "até 10%" **inclui** 10); `teto = null` → `false` **e** `12 > 10` continua `true` na mesma prova.
 - `somarComissoes`: descarta as que têm `cancelada_em`, **e uma cancelada entre duas válidas não muda a soma das duas** (âncora na mesma prova).
@@ -372,20 +378,21 @@ Os sete testes da §10.1, com âncora positiva em cada negativo:
 - `estadoDoDocumento`: `false` + ausente → `'sem-cadastro'`; `true` + presente → `'visivel'`; `true` + ausente → `'sem-acesso'`; **e a quarta combinação (`false` + presente, impossível pelo gatilho) → `'sem-acesso'`** — o lado conservador: nunca afirmar ausência do que talvez exista.
 - `cadastroEstaCompleto`: com documento e município → `true`; faltando qualquer um dos dois → `false`; **e um cliente completo na mesma prova**.
 - `normalizarCep`: `'01310-100'` → `'01310100'`; `'01310100'` inalterado; `''` → `null`.
+- 🔴 `podeAbrirProjeto`: vendedor comum no **pedido dele, aprovado, com desconto 0** → **`false`** — **é o par decisivo**, porque `podeAgirSobrePedido` devolve `true` exatamente ali; o mesmo vendedor **com** `aprovar_desconto` → `true` (âncora); dono → `true`; gerente com o verbo em pedido de **outro setor** → `false`; pedido em **rascunho** → `false`.
 
 ```
 cd app && npx playwright test --project=unit tests/vendas-fase2.spec.ts
 ```
 Esperado: **FAIL** — as funções não existem.
 
-- [ ] **Step 2: Implementar** · [ ] **Step 3: rodar e ver os sete verdes** · [ ] **Step 4: Commit**
+- [ ] **Step 2: Implementar** · [ ] **Step 3: rodar e ver os oito verdes** · [ ] **Step 4: Commit**
 
 ```bash
 git add app/src/lib/vendas.ts app/tests/vendas-fase2.spec.ts
 git commit -m "feat(empresa): puras da fase 2 -- aviso de teto, soma de comissoes, percentual do campo com virgula e o estado do documento (fase Vendas 2, T3)"
 ```
 
-**Critério de pronto:** 7 testes verdes; nenhum import de React ou Supabase; **`percentualDoCampo('')` é `null` e `percentualDoCampo('0')` é `0`**, provados no mesmo teste; `ratearParcelas` **não** foi tocada.
+**Critério de pronto:** 8 testes verdes; nenhum import de React ou Supabase; **`percentualDoCampo('')` é `null` e `percentualDoCampo('0')` é `0`**, provados no mesmo teste; `ratearParcelas` **não** foi tocada.
 
 ---
 
@@ -539,7 +546,15 @@ git commit -m "feat(empresa): aba Comissoes com o devido e o liberado lado a lad
 - 🔴 **A lista de linhas depende de QUEM olha, e as duas regras não são a mesma:**
   - **para o dono:** a tabela itera sobre **`useMembros`**, e quem ainda não tem percentual aparece com o campo vazio. **Tem de ser assim** — iterar só sobre `vendas_comissionados` tornaria impossível atribuir o primeiro percentual a alguém, que é a operação que essa tela existe para fazer;
   - **para os demais:** a tabela itera sobre **as linhas que voltaram** (no máximo uma, a dele). Iterar sobre `useMembros` aqui listaria colegas em branco — sugerindo *"ninguém tem comissão"* onde a verdade é *"você não pode ver"*. É a mesma confusão que a marca de documento resolve, e ela não pode voltar por outra porta.
-- 🔴 **Campo vazio vira `null`, NUNCA `0`** — e a conversão é **`percentualDoCampo`** (T3), nos **dois** campos. `Number('')` é `0`, e zero não é "sem teto": é "nenhum desconto é permitido", carimbando toda venda futura como violação, retroativamente, para sempre.
+- 🔴 **Campo vazio vira `null`, NUNCA `0`** — e a conversão é **`percentualDoCampo`** (T3), nos **dois campos da política**. `Number('')` é `0`, e zero não é "sem teto": é "nenhum desconto é permitido", carimbando toda venda futura como violação, retroativamente, para sempre.
+- 🔴 **MAS `percentualDoCampo` NÃO se aplica ao percentual DA PESSOA** (§9.3, conserto da 3ª auditoria). `vendas_comissionados.percentual` é **`not null`** (§4.3): mandar `null` ali devolve **`23502`**. Limpar aquele campo significa outra coisa — *"esta pessoa volta ao padrão da empresa"* — e a operação certa é **`useApagarComissionado`**, que apaga a linha e faz o `coalesce` do gatilho (§4.6) cair para o padrão do espaço. Gravar zero seria *"esta pessoa não ganha comissão"*, que é uma terceira coisa.
+
+  | Campo | Limpar significa | O que o app faz |
+  |---|---|---|
+  | teto de desconto | "esta empresa não tem teto" | `percentualDoCampo` → grava `null` |
+  | comissão padrão | "não há padrão" | `percentualDoCampo` → grava `null` |
+  | **percentual de uma pessoa** | **"volta ao padrão"** | 🔴 **`apagarComissionado`** — apaga a LINHA |
+
 - Salvar a política é `upsert` por `espaco_id`.
 
 - [ ] **Step 1: Implementar** · [ ] **Step 2: `cd app && npm run lint && npm run build`** · [ ] **Step 3: Commit**
@@ -549,7 +564,7 @@ git add app/src/features/empresa/components/PoliticaDoEspaco.tsx
 git commit -m "feat(empresa): aba Politica com teto de desconto, comissao padrao e o percentual por pessoa, campo vazio virando nulo (fase Vendas 2, T8)"
 ```
 
-**Critério de pronto:** lint e build limpos; **os dois campos passam por `percentualDoCampo`** e nenhum `Number(e.target.value)` cru sobrou; a tabela itera sobre `useMembros` **para o dono** e sobre as linhas retornadas **para os demais**; a tela **não filtra** nada por cargo — mostra o que voltou; para quem não é dono os campos ficam em leitura.
+**Critério de pronto:** lint e build limpos; **os dois campos da política passam por `percentualDoCampo`** e nenhum `Number(e.target.value)` cru sobrou; 🔴 **limpar o percentual de uma pessoa chama `apagarComissionado`, e não grava `null` nem `0`**; a tabela itera sobre `useMembros` **para o dono** e sobre as linhas retornadas **para os demais**; a tela **não filtra** nada por cargo — mostra o que voltou; para quem não é dono os campos ficam em leitura.
 
 ---
 
@@ -636,7 +651,11 @@ Na linha do pedido **aprovado**, ao lado de "Cancelar pedido" (`PedidosDoEspaco.
 
 🔴 **O nome do projeto vem de `pedido.projeto[0]?.projeto`** — o aninhado volta como **array** (T5). Tipar como objeto compila verde e o link **nunca aparece**.
 
-**Gating:** o mesmo `podeAgirSobrePedido` que já existe (`PedidosDoEspaco.tsx:152-162`) — as duas pernas (alçada e alcance de setor) são **exatamente** as que a RPC exige. ⚠️ **Conveniência, não segurança** (`PedidosDoEspaco.tsx:59-62`): quem decide é o banco, e a prova é o caso 6 da T2.
+🔴 **Gating: NÃO é `podeAgirSobrePedido`** (§9.4, conserto da 3ª auditoria). Aquele tem **três** pernas de alçada, incluindo *"desconto zero + autoria própria"* (`PedidosDoEspaco.tsx:157-159`), e a RPC do handoff perdeu exatamente essa. Reusá-lo **mostra o botão habilitado ao vendedor comum no pedido dele com 0% de desconto**, e o clique volta `42501`.
+
+**O que fazer:** um predicado irmão no mesmo arquivo, logo abaixo, chamando a pura `podeAbrirProjeto` da T3 — **duas** pernas de alçada (dono **ou** `aprovar_desconto`) e a **mesma** perna de setor. ⚠️ **O comentário dele diz em uma linha por que existe separado**, senão o próximo leitor "simplifica" os dois de volta num só e reintroduz o defeito.
+
+⚠️ **Conveniência, não segurança** (`PedidosDoEspaco.tsx:59-62`): quem decide é o banco, e a prova é o caso 6 da T2. **O gating errado não abre brecha — ele mente para o usuário** sobre o que ele pode fazer.
 
 ⚠️ **Sem update otimista** (T6): mostrar "projeto aberto" e reverter depois que o banco recusou por alçada seria mentir sobre autorização.
 
@@ -647,7 +666,7 @@ git add app/src/features/empresa/components/PedidosDoEspaco.tsx
 git commit -m "feat(empresa): acao Abrir projeto no pedido aprovado, com link para a sub-aba de projetos do Orcamento (fase Vendas 2, T11)"
 ```
 
-**Critério de pronto:** lint e build limpos; a ação aparece **só** em pedido `aprovado` e some quando o vínculo existe; o link aponta para **`/empresa/orcamento?aba=projetos`**; o nome do projeto é lido do **array**; há `ConfirmDialog`; **nenhum update otimista**; o gating reusa `podeAgirSobrePedido` sem duplicar predicado.
+**Critério de pronto:** lint e build limpos; a ação aparece **só** em pedido `aprovado` e some quando o vínculo existe; o link aponta para **`/empresa/orcamento?aba=projetos`**; o nome do projeto é lido do **array**; há `ConfirmDialog`; **nenhum update otimista**; 🔴 **o gating usa `podeAbrirProjeto` (duas pernas), NÃO `podeAgirSobrePedido` (três)** — e o teste da T3 prova que os dois divergem no pedido próprio com desconto 0.
 
 ---
 
@@ -678,7 +697,16 @@ git commit -m "feat(empresa): acao Abrir projeto no pedido aprovado, com link pa
 
 **Na lista (`ClientesDoEspaco.tsx`):** uma coluna discreta de cadastro completo, pelo critério de **`cadastroEstaCompleto`** (T3) — documento **e** município, que são exatamente os dois campos que `10.4` (fatura) e `11.4` (NFS-e) vão exigir. **A regra não se duplica entre a lista e o diálogo.**
 
-⚠️ **Quem edita continua sendo só o dono** (`clientes_insert`/`_update` exigem `espacos_meus_como_dono()`, `0052:223-235`), e **esta fase não abre isso** — é a dívida 81, encostada como **dívida 121**. Para os demais, as duas seções aparecem **em leitura**.
+⚠️ **Quem edita continua sendo só o dono** (`clientes_insert`/`_update` exigem `espacos_meus_como_dono()`, `0052:223-235`), e **esta fase não abre isso** — é a dívida 81, encostada como **dívida 121**.
+
+🔴 **MAS "para os demais, em leitura" NÃO acontece de graça — hoje eles nem abrem a ficha** (§9.4.1, conserto da 3ª auditoria). Conferido: o nome do cliente só vira botão quando `ehDono` (`ClientesDoEspaco.tsx:153-163`); para os outros é texto puro. E o diálogo só monta sob `podeCadastrar || emEdicao` (`:189`). **Sem mexer nisso, o passo 6 do roteiro manual é impossível de executar** e a promessa de leitura é letra morta.
+
+**O que muda, e é pouco:**
+- o nome vira botão para **todo membro** (sai o ternário do `ehDono` em `:153`);
+- o diálogo monta para todo membro (a condição de `:189` deixa de ser sobre permissão);
+- 🔴 **`ehDono` passa a controlar os CAMPOS, não o acesso** — para quem não é dono, os campos vêm `readOnly` e **o botão de salvar não existe**. É o molde que a T8 usa na aba Política: mesma tela, dois modos.
+
+⚠️ **Isso amplia o que o não-dono enxerga** — antes via nome, e-mail e telefone na lista; agora vê também observações e endereço, na ficha. **Nenhum é dado novo**: as sete colunas de endereço já são legíveis por `clientes_select` (`0052:218-221`), que é por espaço. O **documento** continua recortado, porque mora em outra tabela com outra RLS — e é esse contraste que o passo 6 verifica. **Registrado como dívida 138**, porque é mudança de superfície visível que o dono não pediu explicitamente.
 
 - [ ] **Step 1: Implementar** · [ ] **Step 2: `cd app && npm run lint && npm run build`** · [ ] **Step 3: Commit**
 
@@ -687,7 +715,7 @@ git add app/src/features/empresa/components/AddClienteDialog.tsx app/src/feature
 git commit -m "feat(empresa): cadastro definitivo do cliente -- endereco com UF em select, documento em tabela recortada e a coluna de cadastro completo (fase Vendas 2, T12)"
 ```
 
-**Critério de pronto:** lint e build limpos; **UF é `select`** e o CEP é gravado sem máscara; o documento vai para `cliente_documentos`; os **três** estados saem de `estadoDoDocumento` e a tela **não** olha cargo; `23505` tem texto próprio; a coluna da lista usa `cadastroEstaCompleto`; para quem não é dono tudo aparece **em leitura**.
+**Critério de pronto:** lint e build limpos; **UF é `select`** e o CEP é gravado sem máscara; o documento vai para `cliente_documentos`; os **três** estados saem de `estadoDoDocumento` e a tela **não** olha cargo; `23505` tem texto próprio; a coluna da lista usa `cadastroEstaCompleto`; 🔴 **o nome do cliente é clicável para TODO membro e o diálogo monta para todos**, com os campos `readOnly` e sem botão de salvar para quem não é dono — abrir a ficha como funcionário tem de funcionar, senão o passo 6 do roteiro não roda.
 
 ---
 
@@ -706,7 +734,9 @@ Rede mockada no molde de `app/tests/visual-empresa/vendas.spec.ts` (`page.clock.
 
 1. a aba Comissões monta e os **dois números** aparecem, com os valores exatos do mock — a prova visual da D3;
 2. uma apuração **cancelada** aparece riscada **e não entra no total** (as duas coisas na mesma prova);
-3. 🔴 **o aviso da política:** com teto mockado em 10% e um pedido de 12%, o aviso **aparece**; num pedido de 5%, **não aparece** (âncora positiva na mesma prova). ⚠️ **É a asserção que a dívida 97 diz que faltou na fase Comercial** para o aviso equivalente — o elemento memorável ganha teste desta vez;
+3. 🔴 **o selo de política, NA ABA COMISSÕES** — que é onde ele vive (§5.4): uma apuração mockada com `acima_da_politica = true` mostra o selo; outra com `false` **não** mostra (âncora positiva na mesma prova). **Render puro a partir do mock, sem interação nenhuma.**
+
+   ⚠️ **NÃO testar o aviso do `AddPedidoDialog` aqui.** Ele só aparece **depois de digitar** um desconto, e digitar é formulário — o que a política de fumaça desta casa proíbe. A **decisão** daquele aviso está provada pela pura `acimaDaPolitica` (T3, com a borda da igualdade e o caso do teto nulo); o que **não** tem teste automatizado é a renderização dele no diálogo, e isso vai **explícito na dívida 139** em vez de ser coberto por um teste que não pode existir. ⚠️ **A dívida 97** registra que na fase Comercial o aviso equivalente ficou **sem teste nenhum** — aqui a lógica tem, e a lacuna que resta está nomeada;
 4. `?aba=politica` mostra os dois campos com os valores; `?aba=pedidos` **continua mostrando a tabela de pedidos** (âncora: as sub-abas novas não quebraram a antiga).
 
 ⚠️ **A dívida 87** registra que `__preview` nunca casa `pathname.startsWith(item.para)`: a topbar **não** é prova de nada aqui — não repetir a asserção que a fase Comercial teve de mover.
@@ -735,7 +765,7 @@ git commit -m "test(empresa): fumaca da aba Comissoes -- os dois numeros, a canc
 **Modelo: `sonnet`** (`docs/HARNESS.md:29` põe a sonda de compilação explicitamente no barato).
 
 **Files:**
-- Modify: `docs/ROADMAP-EMPRESA.md` (seção nova das dívidas **120–137**)
+- Modify: `docs/ROADMAP-EMPRESA.md` (seção nova das dívidas **120–139**)
 - Modify: `RETOMAR-AQUI.md` (bloco no topo)
 - Create: `C:\Users\felip\.claude\projects\C--Users-felip\memory\project_volt_fase_vendas2.md`
 - Modify: `C:\Users\felip\.claude\projects\C--Users-felip\memory\MEMORY.md` (uma linha)
@@ -778,7 +808,7 @@ cd app && npx playwright test --project=visual
 
 - [ ] **Step 4: `docs/ROADMAP-EMPRESA.md`**
 
-Registrar as dívidas **120–137** da §13 da spec em seção nova *"Da fase Vendas 2 — política, cadastro, comissão e handoff (04/09)"*, logo depois da 119 (`:2533`), com o cabeçalho dizendo **IMPLEMENTADA, sem publicar**. Se a execução tiver deixado dívida nova, acrescente como **138**, no mesmo formato.
+Registrar as dívidas **120–139** da §13 da spec em seção nova *"Da fase Vendas 2 — política, cadastro, comissão e handoff (04/09)"*, logo depois da 119 (`:2533`), com o cabeçalho dizendo **IMPLEMENTADA, sem publicar**. Se a execução tiver deixado dívida nova, acrescente como **138**, no mesmo formato.
 
 🔴 **As três que não podem ser resumidas em uma linha genérica**, porque mudam o comportamento de quem codar depois: a **130** (toda migration futura passa a **precisar declarar** o grant de escrita — o Bloco 0 tirou `insert/update/delete` do default, e o esquecimento falha **em tempo de execução** com `42501`, não na aplicação); a **124** (quem tem `aprovar_desconto` passa a **criar projeto**); e a **133** (`clientes.tem_documento` é derivada mantida por gatilho, **sem reconciliação periódica**, e cai junto com qualquer `grant ... on all tables`).
 
@@ -808,7 +838,7 @@ Os três números do portão por escrito, a falha pré-existente nomeada, **a sa
 
 ⚠️ **Rodar `~/.claude/scripts/coleta-cota-agy.ps1` ao fim** — pedido explícito do dono para toda tarefa grande (`docs/HARNESS.md:427`).
 
-**Critério de pronto:** os três números anotados; a sonda rodada e **colada literal**, com âncora positiva; zero TODO órfão; ROADMAP (120–137), `RETOMAR-AQUI` e memória atualizados; **nenhum `git push`**; **nenhuma migration aplicada em produção**; `scratchpad/` intocado.
+**Critério de pronto:** os três números anotados; a sonda rodada e **colada literal**, com âncora positiva; zero TODO órfão; ROADMAP (120–139), `RETOMAR-AQUI` e memória atualizados; **nenhum `git push`**; **nenhuma migration aplicada em produção**; `scratchpad/` intocado.
 
 ---
 
@@ -854,7 +884,7 @@ A entrada de `authenticated` para `defaclobjtype = 'r'` tem de mostrar `r/postgr
 
 ## Self-review
 
-**Cobertura da spec** — §2 D1 (escopo: T2, T7–T12) · D2 (a política registra e não recusa: T2 gatilho sem `raise`, T10 botão sempre habilitado, T13 asserção 3) · D3 (devido materializado / liberado derivado: T2 Blocos E e G, T7) · D4 (`vendas_politica` + `vendas_comissionados`: T2 Blocos A e B, T8) · D5 (comissão sobre o líquido: T2 caso 2 do teste) · §2.1 (as quatro assumidas vão para o `RETOMAR-AQUI`, T14 Step 5) · §3 (o que é imutável: constraint global "não republicar") · §4.0 uma migration só, sem verbo novo (T2) · **§4.0.1 o Bloco 0 antes de todo `create table` (T2, Steps 3–5, e o caso 7 do teste)** · §4.1–§4.5 schema das cinco tabelas (T2) · §4.6 o gatilho de apuração (T2) · §4.7/§4.8 as duas RPCs e seus privilégios (T2) · §4.9 `clientes` + `cliente_documentos` + a marca + o revoke por coluna **em update E insert** (T2) · §4.10 RLS, grants e o Bloco K de oito asserções (T2) · §5 a política e o aviso (T8, T10) · §6 a comissão (T2, T7, e §6.6 respeitada: nenhum rateio em TS) · §7 o handoff (T2, T11) · §8 o cadastro definitivo (T2, T12) · §9.1 as sub-abas (T9) · §9.2 a aba Comissões (T7) · §9.3 a aba Política (T8) · §9.4 o handoff na lista (T11) · **§9.4.1 o cadastro na aba Comercial (T12)** · §9.5 serviços e hooks, com `criarHooksCrud` recusado (T4, T5, T6) · §10.1 as sete puras (T3) · §10.2 os nove casos (T2) · §10.4 o smoke (T13) · §10.5 portão e sonda (T14) · **§11 `ehTabelaAusente` com `PGRST202`/`42883` (T1)** · §12 os sete riscos (T2 os três primeiros; T12 o quarto; T10 o quinto) · §13 dívidas 120–137 (T14) · §14 o que o dono não decidiu (T14, seção obrigatória) · §15 fecho e roteiro manual (T14, T15).
+**Cobertura da spec** — §2 D1 (escopo: T2, T7–T12) · D2 (a política registra e não recusa: T2 gatilho sem `raise`, T10 botão sempre habilitado, T13 asserção 3) · D3 (devido materializado / liberado derivado: T2 Blocos E e G, T7) · D4 (`vendas_politica` + `vendas_comissionados`: T2 Blocos A e B, T8) · D5 (comissão sobre o líquido: T2 caso 2 do teste) · §2.1 (as quatro assumidas vão para o `RETOMAR-AQUI`, T14 Step 5) · §3 (o que é imutável: constraint global "não republicar") · §4.0 uma migration só, sem verbo novo (T2) · **§4.0.1 o Bloco 0 antes de todo `create table` (T2, Steps 3–5, e o caso 7 do teste)** · §4.1–§4.5 schema das cinco tabelas (T2) · §4.6 o gatilho de apuração (T2) · §4.7/§4.8 as duas RPCs e seus privilégios (T2) · §4.9 `clientes` + `cliente_documentos` + a marca + o revoke por coluna **em update E insert** (T2) · §4.10 RLS, grants e o Bloco K de oito asserções (T2) · §5 a política e o aviso (T8, T10) · §6 a comissão (T2, T7, e §6.6 respeitada: nenhum rateio em TS) · §7 o handoff (T2, T11) · §8 o cadastro definitivo (T2, T12) · §9.1 as sub-abas (T9) · §9.2 a aba Comissões (T7) · §9.3 a aba Política (T8) · §9.4 o handoff na lista (T11) · **§9.4.1 o cadastro na aba Comercial (T12)** · §9.5 serviços e hooks, com `criarHooksCrud` recusado (T4, T5, T6) · §10.1 as sete puras (T3) · §10.2 os nove casos (T2) · §10.4 o smoke (T13) · §10.5 portão e sonda (T14) · **§11 `ehTabelaAusente` com `PGRST202`/`42883` (T1)** · §12 os sete riscos (T2 os três primeiros; T12 o quarto; T10 o quinto) · §13 dívidas 120–139 (T14) · §14 o que o dono não decidiu (T14, seção obrigatória) · §15 fecho e roteiro manual (T14, T15).
 
 **Os pontos que a spec marcou como mais fáceis de errar, e onde cada um ficou preso** — Bloco 0 fora de ordem → **T2 Step 4 manda ele para o topo, e o caso 7 do teste falha se os revokes sumirem** · a terceira perna do predicado copiada da fase 1 → **T2, caso 6 (c), no cenário exato que a faria casar** · `add constraint` cru → **constraint global + a tabela de blocos da T2** · `criarHooksCrud` nas tabelas de PK composta → **T6, com o motivo de compilação escrito** · o `revoke` só no `update` de `clientes` → **T2, Bloco H, com as duas listas contadas (onze e doze)** · `Number('')` virando zero → **T3 (`percentualDoCampo`) e T8 (uso obrigatório)** · o aninhado do projeto tratado como objeto → **T5 e T11** · a rota `/empresa/projetos` que não existe → **T11** · o `EXECUTE` concedido às três funções de gatilho → **T2, asserção 4 do Bloco K, que verifica a ausência**.
 

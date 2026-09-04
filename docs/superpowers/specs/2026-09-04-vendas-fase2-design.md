@@ -2297,17 +2297,25 @@ Asserções:
    do mock — a prova visual da D3;
 2. uma apuração **cancelada** aparece riscada **e não entra** no total (as duas
    coisas na mesma prova);
-3. 🔴 **o aviso da política** (§5.4) — **no diálogo, não na lista.** Com teto
-   mockado em 10%, abrir o `AddPedidoDialog` e digitar desconto **12%**: o
-   aviso `role="status"` aparece **e o botão de salvar continua habilitado**
-   (as duas coisas na mesma prova — um aviso que bloqueasse seria outra
-   feature). Trocar para **5%**: o aviso some (âncora positiva).
-   ⚠️ **NÃO testar selo na coluna Desconto da lista** — ele não existe, e a
-   §5.4 explica por quê. Uma versão anterior desta seção mandava testá-lo, e
-   quem seguisse teria reintroduzido na tela o que a spec proíbe, só para o
-   teste passar. ⚠️ **É a asserção que a dívida 97 diz que faltou na fase
-   Comercial** para o aviso equivalente — o elemento memorável ganha teste
-   desta vez;
+3. 🔴 **o selo de política — NA ABA COMISSÕES**, que é onde ele vive (§5.4).
+   Uma apuração mockada com `acima_da_politica = true` mostra o selo; outra com
+   `false` **não** mostra (âncora positiva na mesma prova). **Render puro a
+   partir do mock, sem interação nenhuma.**
+
+   ⚠️ **NÃO testar selo na lista de pedidos** — ele não existe, e a §5.4
+   explica por quê. Uma versão anterior desta seção mandava testá-lo lá, e quem
+   seguisse teria reintroduzido na tela o que a spec proíbe, só para o teste
+   passar.
+
+   ⚠️ **E NÃO testar o aviso do `AddPedidoDialog` aqui:** ele só aparece
+   **depois de digitar** um desconto, e digitar é formulário — o que a política
+   de fumaça desta casa proíbe. A **decisão** daquele aviso está provada pela
+   pura `acimaDaPolitica` (§10.1, com a borda da igualdade e o teto nulo); o
+   que fica sem teste automatizado é a **renderização** dele no diálogo, e isso
+   vai **explícito na dívida 139** em vez de virar um teste que não pode
+   existir. ⚠️ **A dívida 97** registra que na fase Comercial o aviso
+   equivalente ficou **sem teste nenhum** — aqui a lógica tem, e a lacuna que
+   resta está nomeada;
 4. `?aba=politica` mostra os dois campos com os valores; `?aba=pedidos`
    continua mostrando a tabela de pedidos (âncora: as sub-abas novas não
    quebraram a antiga).
@@ -2467,7 +2475,7 @@ função) — mas se alguma passar a gerar, é `extensions.`, não `public.`.
 
 ## 13. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **120–138** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **120–139** (a última hoje é a
 119, `:2533`), em seção nova *"Da fase Vendas 2 — política, cadastro, comissão e
 handoff (04/09)"*.
 
@@ -2492,6 +2500,7 @@ handoff (04/09)"*.
 | 136 | ⚠️ **A lista de pedidos NÃO mostra `acima_da_politica`** (§5.4): a coluna vive em `pedido_comissoes`, que não tem linha para rascunho e tem RLS por beneficiário. O registro histórico aparece só na aba Comissões. Levar o selo para a lista exige coluna em `pedidos` escrita por gatilho que atravessa `trg_pedido_aprovado_e_imutavel` — é uma fase, não uma linha |
 | 137 | **`ehTabelaAusente` passou a reconhecer `PGRST202` e `42883`** (função ausente), além dos três de tabela/coluna. O nome ficou estreito para o que ela faz; renomear para `ehAreaNaoPublicada` mexe em três telas e não foi feito aqui |
 | 138 | 🔴 **A ficha do cliente passa a abrir para TODO membro, em modo leitura** (§9.4.1) — hoje só o dono clica no nome (`ClientesDoEspaco.tsx:153-163`). Sem isso o passo 6 do roteiro manual é impossível. Amplia o que o não-dono vê (observações e endereço, já legíveis pela policy da `0052`), e **o dono não pediu isso explicitamente** |
+| 139 | ⚠️ **O aviso de teto no `AddPedidoDialog` fica sem teste de RENDERIZAÇÃO** (§10.4): ele só aparece depois de digitar um desconto, e o teste de fumaça desta casa não preenche formulário. A **decisão** está provada pela pura `acimaDaPolitica`; a aparição do elemento na tela o dono valida à mão (passo 2 do roteiro). É a dívida 97 reduzida, não quitada |
 
 ---
 
