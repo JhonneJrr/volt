@@ -50,6 +50,16 @@ aprovou o desconto. Não sabe **quanto a empresa deve de comissão**, **quanto j
 pode pagar**, **se aquele desconto passou do teto** nem **qual projeto nasceu
 dali**. Ao fim desta fase, sabe as quatro.
 
+**E uma quinta coisa, que não é microprocesso e entrou por ordem do dono em
+04/09** (*"integra na fase 2 então, fica mais organizado"*): a **correção do
+privilégio padrão** (§4.0.1). A auditoria daquele dia mostrou que
+`pedido_parcelas` está em produção com `insert`, `update` e `delete` liberados
+para `authenticated` — protegida só pela ausência de policy — e que a causa é um
+`alter default privileges` da `0016` que faz **toda tabela nova nascer aberta à
+escrita**. Ela entra aqui em vez de virar migration própria por um motivo que
+não é organização: **esta fase cria duas tabelas seladas** (`pedido_comissoes`,
+`pedido_projetos`), e sem a correção elas nasceriam com o mesmo defeito.
+
 ---
 
 ## 2. As cinco decisões do dono (04/09) — **fechadas, não re-litigar**
@@ -134,6 +144,72 @@ no pior momento possível.
   problema inteiro** e tem de ler a guarda 9a antes (dívida 125);
 - **não** toca policy nenhuma de `transacoes`, de `pedidos`, de
   `pedido_itens` nem de `pedido_parcelas`.
+
+⚠️ **Uma exceção, e só uma:** a `0055` **revoga privilégio de escrita** em
+`pedido_parcelas` (§4.0.1). Isso não é policy — é `grant`/`revoke`, o outro
+eixo. A tabela continua sem policy de escrita nenhuma, exatamente como a `0054`
+a deixou; o que muda é que agora a ausência de policy deixa de ser a **única**
+linha de defesa.
+
+### 4.0.1 Bloco 0 — a correção do privilégio padrão, e ela vem PRIMEIRO
+
+Origem: a análise de 04/09, `docs/superpowers/analises/2026-09-04-privilegios-padrao-e-pedido-parcelas.md`,
+que o dono mandou integrar nesta fase em vez de virar migration própria.
+
+**O defeito, em uma frase:** a `0016:95-96` deixou armado um
+`alter default privileges ... grant select, insert, update, delete on tables to
+authenticated`, então **toda tabela criada depois nasce com escrita liberada** —
+e a `0054:1071` escreveu `grant select on pedido_parcelas`, acreditando que um
+grant fino subtraía o que o default já tinha concedido. Não subtrai. Hoje, em
+produção, `authenticated` tem `insert`, `update` e `delete` em `pedido_parcelas`.
+A tabela só não é escrita porque **não tem policy** — a proteção é de uma perna
+só, e o `CLAUDE.md` já avisava que essa perna quebra sozinha.
+
+**Por que isto importa AQUI e não numa migration separada:** esta fase cria duas
+tabelas com a mesma intenção de `pedido_parcelas` — `pedido_comissoes` e
+`pedido_projetos`, ambas escritas só por gatilho ou RPC (§4.10). Sem esta
+correção, **as duas nasceriam com o mesmo defeito**, e a `0055` estaria
+repetindo o erro da `0054` no mesmo dia em que ele foi descoberto.
+
+**Por isso o bloco vem ANTES de qualquer `create table` da migration:**
+`alter default privileges` só rege tabela criada **depois** dele. Colocado no
+topo, as cinco tabelas novas nascem `select`-only e recebem escrita apenas onde
+o Bloco J a concede de propósito.
+
+```sql
+-- === Bloco 0: privilegio padrao, ANTES de qualquer create table =============
+-- Causa raiz: 0016:95-96 concedia DML completo a toda tabela futura.
+-- A partir daqui, tabela nova nasce so com `select` para `authenticated`;
+-- escrita pelo cliente passa a ser DECLARACAO EXPLICITA de cada migration.
+alter default privileges for role postgres in schema public
+  revoke insert, update, delete on tables from authenticated;
+
+-- `anon` continua sem privilegio nenhum por default (reafirmacao, ja era assim).
+alter default privileges for role postgres in schema public
+  revoke all on tables from anon;
+
+-- Correcao cirurgica do caso ja materializado (0054:1071 concedeu `select` mas
+-- nao revogou o que o default tinha dado). `select` fica intacto -- o app le
+-- parcelas de forma aninhada, e as duas RPCs que escrevem aqui sao
+-- `security definer`, entao rodam como `postgres` e nao sentem este revoke.
+revoke insert, update, delete on table public.pedido_parcelas from authenticated;
+revoke all                   on table public.pedido_parcelas from anon;
+```
+
+**O que isto custa às próximas fases, escrito para ninguém descobrir por
+`42501` em produção:** toda migration futura que criar tabela destinada à
+escrita pelo cliente **tem de declarar** `grant select, insert, update, delete
+on public.<tabela> to authenticated`. As migrations `0030:165`, `0051:133`,
+`0052:269` e `0054:1069` **já fazem isso** — a mudança não inventa disciplina
+nova, ela apenas para de perdoar quem esquecer. O risco fica registrado como
+dívida (§13): uma tabela de escrita legítima criada sem o grant explícito falha
+em tempo de execução, não na aplicação da migration.
+
+**O que esta correção NÃO protege:** um `grant ... on all tables in schema
+public to authenticated` futuro reabre `pedido_parcelas` e tudo mais, sem erro
+nenhum — exatamente como reabriria a proteção de coluna de `perfis` (`0021`).
+`alter default privileges` rege **o futuro**; não é escudo contra o martelo em
+massa. A proibição do `CLAUDE.md` continua sendo a única defesa contra isso.
 
 **Arquivo em ASCII puro**, sem acento em lugar nenhum — inclusive nos
 `comment on`. Cuidado herdado 3, na forma exata em que a fase 1 o registrou:
@@ -702,6 +778,16 @@ grant select, insert, update, delete on public.vendas_comissionados to authentic
 grant select, insert, update, delete on public.cliente_documentos   to authenticated;
 grant select                         on public.pedido_comissoes     to authenticated;
 grant select                         on public.pedido_projetos      to authenticated;
+
+-- CINTO E SUSPENSORIO nas duas tabelas seladas. O Bloco 0 (§4.0.1) ja fez elas
+-- nascerem sem escrita, entao estes dois revokes sao NO-OP hoje -- e e
+-- exatamente por isso que ficam: se alguem reordenar a migration e o Bloco 0
+-- cair depois dos `create table`, ESTES revokes sao a diferenca entre a tabela
+-- selada e uma repeticao literal do defeito de `pedido_parcelas`.
+-- A assercao 7 do Bloco K prova o resultado nos dois casos.
+revoke insert, update, delete on public.pedido_comissoes from authenticated;
+revoke insert, update, delete on public.pedido_projetos  from authenticated;
+
 revoke all on public.vendas_politica      from anon;
 revoke all on public.vendas_comissionados from anon;
 revoke all on public.pedido_comissoes     from anon;
@@ -723,7 +809,28 @@ revoke all on public.cliente_documentos   from anon;
 5. o gatilho `trg_pedido_apura` existe em `pedidos` e é `after update`;
 6. o enum `permissao_cargo` continua com **dez** valores — a prova negativa de
    que esta fase não acrescentou verbo, com **âncora positiva** na mesma
-   verificação: `aprovar_desconto` continua entre eles.
+   verificação: `aprovar_desconto` continua entre eles;
+7. **os privilégios do Bloco 0**, com as duas pernas, por
+   `has_table_privilege('authenticated', '<tabela>', '<verbo>')`:
+   - **âncora positiva** — `authenticated` **tem** `select` em
+     `pedido_parcelas`, `pedido_comissoes` e `pedido_projetos`. Sem esta perna,
+     um `revoke all` acidental passaria verde e quebraria a leitura do app;
+   - **perna negativa** — `authenticated` **não tem** `insert`, `update` nem
+     `delete` em nenhuma das três, e `anon` não tem `select` em nenhuma delas.
+
+   Cada divergência aborta a transação com o verbo e a tabela na mensagem —
+   `raise exception` com `%`, nunca texto acentuado (cuidado herdado 3).
+
+   ⚠️ **Esta é a asserção que a `0054` não tinha.** Se ela existisse lá, o
+   defeito de `pedido_parcelas` teria abortado a migration em 04/09 em vez de
+   ser descoberto por auditoria depois de já estar em produção.
+
+8. o **default privileges** ficou como o Bloco 0 pediu, lido em
+   `pg_default_acl` (`defaclnamespace` = `public`, `defaclobjtype` = `'r'`):
+   o ACL de `authenticated` contém `r` (select) e **não** contém `a`/`w`/`d`
+   (insert/update/delete). Sem isto, provaríamos o caso particular
+   (`pedido_parcelas`) e deixaríamos a causa raiz sem prova nenhuma — que é
+   precisamente o erro que esta fase está corrigindo.
 
 ---
 
@@ -1501,7 +1608,28 @@ de `vendas_comissionados` — reusar a montagem é o que mantém o teste enxuto.
      `0054`, **e** o mesmo update num **rascunho** passa (âncora). É a asserção
      que deixa registrado, em teste, **por que** o vínculo não é coluna.
 
-⚠️ **Os casos 2, 3, 4, 5 e 6 DEVEM nascer vermelhos** — escrever a asserção
+7. 🔴 **O privilégio do Bloco 0, provado por comportamento e não por catálogo.**
+   O PGlite não tem os papéis do Supabase, então a prova aqui é a que o
+   ambiente permite — e o **caso decisivo** é este:
+   - crie a policy permissiva de propósito —
+     `create policy furo on public.pedido_parcelas for all to authenticated
+     using (true) with check (true)` — e então tente inserir uma parcela como
+     `authenticated`. **Tem de continuar `42501`.** É a prova de que a defesa
+     deixou de ser de uma perna só: com policy liberada, o `grant` segura.
+   - **âncora positiva no mesmo caso:** o `select` das parcelas continua
+     devolvendo linha, e `aprovar_pedido` (que é `security definer`) continua
+     materializando as parcelas. Sem esta perna, um `revoke all` acidental
+     passaria verde.
+   - ⚠️ **Apague as duas linhas de `revoke` do Bloco 0 e este caso tem de ficar
+     vermelho.** Se ficar verde sem elas, ele está provando a ausência de
+     policy — que é exatamente a proteção de uma perna só que esta correção
+     veio substituir.
+   - **O que ele NÃO prova:** o `alter default privileges`. `pg_default_acl`
+     depende dos papéis do Supabase e não sobrevive ao PGlite — a prova da
+     causa raiz é a do §11, no catálogo de produção, e isso vai **escrito no
+     docblock** para ninguém supor cobertura que não existe.
+
+⚠️ **Os casos 2, 3, 4, 5, 6 e 7 DEVEM nascer vermelhos** — escrever a asserção
 antes da guarda existir. Regra 1 do `docs/HARNESS.md:144`: *"Teste escrito
 depois do conserto não prova nada sobre o conserto"*, e o vermelho pré-guarda
 vai **colado literalmente** no relatório da fase.
@@ -1612,6 +1740,35 @@ Quando o dono autorizar, o rito não tem atalho:
    prova estar funcionando.
 6. Arquivo em **ASCII puro**, pooler `aws-1-sa-east-1`, credenciais pelo
    `tail -1` do arquivo de credenciais (o primeiro `sbp_` é o revogado).
+7. 🔴 **A prova do Bloco 0, e ela é ANTES e DEPOIS.** Esta é a única parte da
+   migration que muda estado que **já existe** em produção, então o catálogo
+   tem de ser lido nos dois momentos:
+
+   ```sql
+   -- rodar ANTES de aplicar (a foto do defeito) e DEPOIS (a foto do conserto)
+   select grantee, privilege_type
+     from information_schema.table_privileges
+    where table_schema = 'public'
+      and table_name in ('pedido_parcelas','pedido_comissoes','pedido_projetos')
+    order by table_name, grantee, privilege_type;
+   ```
+
+   **Antes:** `pedido_parcelas` traz `authenticated` com `SELECT`, `INSERT`,
+   `UPDATE` e `DELETE` — quatro linhas. **Depois:** traz **uma só**, `SELECT`,
+   e as duas tabelas novas idem. Sem a foto de antes, um "depois" com uma linha
+   não prova nada: seria igualmente compatível com a hipótese de que o defeito
+   nunca existiu e o `revoke` não fez efeito. Mesma doutrina da `0018`.
+
+   E o default, que é a causa raiz e não aparece na consulta acima:
+
+   ```sql
+   select defaclrole::regrole, defaclobjtype, defaclacl
+     from pg_default_acl
+    where defaclnamespace = 'public'::regnamespace;
+   ```
+
+   Depois de aplicar, a entrada de `authenticated` para `defaclobjtype = 'r'`
+   tem de mostrar `r/postgres` — **`r` sozinho**, sem `a`, `w` nem `d`.
 
 ⚠️ **`pgcrypto` vive em `extensions` na produção e em `public` no PGlite**
 (`CLAUDE.md`): as funções desta fase **não** geram uuid por dentro (os defaults
@@ -1653,7 +1810,7 @@ função) — mas se alguma passar a gerar, é `extensions.`, não `public.`.
 
 ## 13. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **120–129** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **120–132** (a última hoje é a
 119, `:2533`), em seção nova *"Da fase Vendas 2 — política, cadastro, comissão e
 handoff (04/09)"*.
 
@@ -1669,6 +1826,9 @@ handoff (04/09)"*.
 | 127 | **Um pedido tem UM comissionado** (`pedidos.criado_por`) — rateio entre duas pessoas não tem tela, não tem dado e não foi pedido (§6.3) |
 | 128 | ⚠️ **A parcela órfã (dívida 105) alcança a comissão:** se a transação de uma parcela recebida for apagada pela tela de Lançamentos, o cancelamento do pedido passa (`0054:847-849`) e houve comissão liberada sobre dinheiro que já não existe. Nada nesta fase conserta (§6.7) |
 | 129 | **Falta o código IBGE do município** para a NFS-e (`11.4`) — o endereço desta fase tem nome de município, e a nota exige o código (§8.3) |
+| 130 | 🔴 **Toda migration futura passa a PRECISAR declarar o grant de escrita.** O Bloco 0 (§4.0.1) tirou `insert/update/delete` do privilégio padrão; uma tabela nova destinada à escrita pelo cliente que esqueça `grant select, insert, update, delete ... to authenticated` falha **em tempo de execução** com `42501`, não na aplicação da migration. Vale para os seis setores restantes; a defesa é a asserção 8 do Bloco K virar molde |
+| 131 | ⚠️ **O `grant ... on all tables in schema public` continua sendo o martelo que reabre tudo.** O Bloco 0 rege só tabela **futura**; ele não protege `pedido_parcelas` nem `perfis` de um grant em massa. A única defesa continua sendo a proibição escrita no `CLAUDE.md` — nenhum código a impõe |
+| 132 | **As tabelas anteriores à `0016` não foram auditadas linha a linha.** A análise de 04/09 confirmou que `pedido_parcelas` é a **única** tabela pós-`0016` com o defeito, e que das 11 tabelas originais só `perfis` tem restrição fina. As outras 10 nunca pretenderam restrição — mas isso foi lido da intenção das migrations, não medido no catálogo de produção |
 
 ---
 
