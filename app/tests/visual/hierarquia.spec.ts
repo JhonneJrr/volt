@@ -114,12 +114,12 @@ async function abrirCargosEclicarAnalista(page: import('playwright/test').Page) 
   await page.getByRole('button', { name: 'Analista' }).click();
 }
 
-test('o editor lista os 9 verbos e nenhum a mais', async ({ page }) => {
+test('o editor lista os 10 verbos e nenhum a mais', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await abrirCargosEclicarAnalista(page);
 
   const caixas = page.getByRole('checkbox');
-  await expect(caixas).toHaveCount(9);
+  await expect(caixas).toHaveCount(10);
   await expect(page.getByLabel('Lançar despesa e receita')).toBeChecked();
   await expect(page.getByLabel('Apagar lançamento')).not.toBeChecked();
 });

@@ -35,16 +35,17 @@ test('a barra lateral cabe em 1280px sem overflow horizontal', async ({ page }) 
   expect(larguras.scroll).toBeLessThanOrEqual(larguras.cliente);
 });
 
-test('os dez itens da navegação estão visíveis ao mesmo tempo', async ({ page }) => {
+test('os onze itens da navegação estão visíveis ao mesmo tempo', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/__preview/empresa');
 
   const itens = page.locator('[data-nav-empresa] a');
-  // 10 desde a fase Comercial (03/09) — eram 9 desde a Task 16 (Análises), 8
-  // desde a Task 8 (Contas), 7 desde a Task 4 (A pagar/A receber/Conferência
-  // viraram um item só, "Pendências") — antes eram 9 (por outro motivo).
-  await expect(itens).toHaveCount(10);
-  for (let i = 0; i < 10; i += 1) {
+  // 11 desde a fase Vendas (04/09) — eram 10 desde a fase Comercial (03/09), 9
+  // desde a Task 16 (Análises), 8 desde a Task 8 (Contas), 7 desde a Task 4
+  // (A pagar/A receber/Conferência viraram um item só, "Pendências") — antes
+  // eram 9 (por outro motivo).
+  await expect(itens).toHaveCount(11);
+  for (let i = 0; i < 11; i += 1) {
     await expect(itens.nth(i)).toBeVisible();
   }
 });
@@ -131,7 +132,7 @@ test('cada item de navegação tem pelo menos 44px de altura, na coluna ≥1024p
     await page.setViewportSize({ width: largura, height: 800 });
     await page.goto('/__preview/empresa');
 
-    // A 800px a Gaveta nasce fechada/fora da tela — sem abrir, os 10 links
+    // A 800px a Gaveta nasce fechada/fora da tela — sem abrir, os 11 links
     // não têm caixa visível para medir (spec §5.3).
     if (largura === 800) {
       await page.getByRole('button', { name: 'Abrir navegação' }).click();
@@ -140,7 +141,7 @@ test('cada item de navegação tem pelo menos 44px de altura, na coluna ≥1024p
 
     const itens = page.locator('[data-nav-empresa] a');
     const total = await itens.count();
-    expect(total).toBe(10); // 10 desde a fase Comercial (03/09) — 9 desde a Task 16 (Análises) — 8 desde a Task 8 (Contas) — 7 desde a Task 4 (Pendências absorveu 3 itens).
+    expect(total).toBe(11); // 11 desde a fase Vendas (04/09) — 10 desde a fase Comercial (03/09) — 9 desde a Task 16 (Análises) — 8 desde a Task 8 (Contas) — 7 desde a Task 4 (Pendências absorveu 3 itens).
     for (let i = 0; i < total; i += 1) {
       const caixa = await itens.nth(i).boundingBox();
       expect(caixa).not.toBeNull();

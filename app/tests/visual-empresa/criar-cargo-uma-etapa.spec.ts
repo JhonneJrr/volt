@@ -169,8 +169,8 @@ test('o dialogo abre com nome, grau, escopo e permissoes nos dois grupos', async
   // Os DOIS grupos do canvas, nomeados.
   await expect(dialogo.getByText('Lançamentos', { exact: true })).toBeVisible();
   await expect(dialogo.getByText('Gestão e equipe', { exact: true })).toBeVisible();
-  // Os nove verbos, nenhum a mais (mesma contagem de `hierarquia.spec.ts`).
-  await expect(dialogo.getByRole('checkbox')).toHaveCount(9);
+  // Os dez verbos, nenhum a mais (mesma contagem de `hierarquia.spec.ts`).
+  await expect(dialogo.getByRole('checkbox')).toHaveCount(10);
 
   // O botão NOMEIA o contexto — é o pedido do canvas (`:131`).
   await expect(dialogo.getByRole('button', { name: 'Criar cargo no grau 3' })).toBeVisible();
@@ -489,9 +489,9 @@ test('todo alvo do dialogo respeita o piso de 44px', async ({ page }) => {
   );
   const total = await alvos.count();
   // Âncora: 2 campos de texto (nome, grau) + 2 rótulos de campo ("Nome do
-  // cargo", "Grau") + 3 linhas de escopo + 9 linhas de verbo + 2 setas do
-  // stepper + "Criar cargo no grau 3" + "Cancelar" = 20.
-  expect(total, 'o diálogo não desenhou os campos -- o teste perdeu o alvo').toBe(20);
+  // cargo", "Grau") + 3 linhas de escopo + 10 linhas de verbo + 2 setas do
+  // stepper + "Criar cargo no grau 3" + "Cancelar" = 21.
+  expect(total, 'o diálogo não desenhou os campos -- o teste perdeu o alvo').toBe(21);
   for (let i = 0; i < total; i += 1) {
     const alvo = alvos.nth(i);
     const nome =
