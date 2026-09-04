@@ -4,7 +4,7 @@
 `docs/MAPA-DE-PROCESSOS.md:59-60` · **Microprocessos:** `5.1` emissão do pedido ·
 `5.3` aprovação de desconto · `5.4` condição comercial e prazo ·
 **Caminho:** arquitetural (duas migrations, três tabelas, uma função
-`security definer` que escreve em `transacoes`, aba nova) · **Base:** as quatro
+`security definer` que escreve em `transacoes`, aba nova) · **Base:** as cinco
 decisões do dono de 04/09 (§2) sobre a fase 1 de Comercial já entregue
 (`supabase/migrations/0052_comercial.sql`, aplicada em produção — dívida 77,
 `docs/ROADMAP-EMPRESA.md:696`).
@@ -54,10 +54,16 @@ nenhum vínculo com o negócio que as originou.
 numerado, com itens, com o desconto concedido e **quem o aprovou**, e as contas a
 receber correspondentes já lançadas como pendentes, com as datas certas.
 
-## 2. As quatro decisões do dono (04/09) — **fechadas, não re-litigar**
+## 2. As cinco decisões do dono (04/09) — **fechadas, não re-litigar**
 
 Diferente da fase Comercial, cujas decisões todas foram tomadas **sem** o dono
-(§13 daquela spec), estas quatro vieram dele, hoje, com o risco na mão.
+(§13 daquela spec), as **quatro primeiras** vieram dele, hoje, com o risco na
+mão. A **D5** entrou depois, respondendo à pergunta que a §13 tinha aberto como
+*"a primeira a levar ao dono"*: ele levantou a consequência (um gerente de outro
+setor não veria a venda que ele mesmo puxou), mandou resolvê-la e **autorizou
+escolher a opção completa**. Por isso a D5 é a única marcada **assumida na
+ausência do dono, revisar na volta** — o *desenho* é meu; a ordem de resolver e o
+aval para a opção completa são dele.
 
 | # | Decisão | Consequência que a spec carrega |
 |---|---|---|
@@ -65,8 +71,9 @@ Diferente da fase Comercial, cujas decisões todas foram tomadas **sem** o dono
 | **D2** | **O pedido nasce de uma oportunidade GANHA do Comercial.** É a costura entre os dois setores | `pedidos.oportunidade_id` é `NOT NULL` (§4.3) e a UI entra pelo botão na linha da oportunidade `ganho` (§7.2). Consequência dura: **não há pedido avulso** nesta fase |
 | **D3** | **Aprovação de desconto vai por VERBO NOVO na hierarquia de cargos** (`aprovar_desconto`), **não** pela regra "só o dono" | O dono escolheu ciente de que é mais fiel à matriz de alçadas (`3.1` do mapa) e **mais arriscado**. É a decisão que governa §5 inteira, e a que a auditoria externa deve atacar primeiro |
 | **D4** | **Pedido aprovado gera conta a receber, UMA TRANSAÇÃO POR PARCELA**, conforme a condição comercial. 30 e 60 dias → duas transações pendentes com as datas certas | Escreve em `transacoes`, em produção com dado real. Governa §4.5 (a função `security definer`), §6 (o rateio de centavos) e §5.6 (a reversibilidade) |
+| **D5** ⚠️ *assumida na ausência do dono, revisar na volta* | **O pedido ganha uma COLUNA PRÓPRIA de setor (`pedidos.setor_id`), escolhida por quem cria o rascunho, com o setor do autor como sugestão. As transações geradas na aprovação recebem ESSE setor.** Não é o setor do aprovador, não é nulo por padrão | O dono autorizou escolher **a opção completa**, e esta é ela: o negócio diz a que setor pertence, e quem clica em "Aprovar" deixa de mover a receita de lugar. 🔴 **Vem com uma TRAVA obrigatória**: o `WITH CHECK` de `pedidos_insert`/`pedidos_update` exige escopo `tudo` **ou** o setor do próprio autor — sem ela, um membro de escopo `proprios` empurraria receita para dentro de qualquer setor **pela porta do pedido** (§4.6). Governa §4.3 (a coluna), §4.5 (razão 2 e guarda 9), §4.6 (a trava), §7.4 (o campo) e §8.2 (caso 3) |
 
-### 2.1 O que estas quatro decisões **não** decidiram
+### 2.1 O que estas cinco decisões **não** decidiram
 
 Tudo o mais nesta spec é meu, e está marcado **assumido, revisar** no ponto e
 reunido em §13. As três de maior consequência, para ele não descobrir lendo
@@ -195,6 +202,15 @@ create table if not exists public.pedidos (
   cliente_id      uuid        not null,
   oportunidade_id uuid        not null,     -- D2: nao ha pedido avulso nesta fase
   conta_id        uuid        not null,     -- onde as parcelas caem (ver o porque abaixo)
+  -- D5: A QUE SETOR ESTA VENDA PERTENCE. Escolhido por quem cria o rascunho, com
+  -- o setor do autor como sugestao na tela. E DESTA coluna que a aprovacao
+  -- carimba `transacoes.setor_id` (§4.5). NULLABLE: autor sem setor e ninguem
+  -- escolheu e um estado legitimo -- ver a consequencia escrita na §4.5.
+  -- ⚠️ A COLUNA SO E SEGURA COM A TRAVA DO WITH CHECK DA §4.6. Sem ela, quem tem
+  -- escopo `proprios` empurra receita para dentro de qualquer setor pela porta
+  -- do pedido, coisa que `transacoes_insert` (0032:309-312) nao deixa fazer
+  -- pela porta do lancamento.
+  setor_id        uuid,
   numero          integer,                  -- nulo em rascunho; carimbado na aprovacao
   status          public.status_pedido not null default 'rascunho',
   desconto_pct    numeric(5,2) not null default 0
@@ -228,6 +244,7 @@ molde `0031:97-103`, com o porquê da forma em `0031:67-72`:**
 | `fk_pedido_cliente` | `clientes (espaco_id, id)` | `restrict` | Mesma decisão da `0052:158-164`: apagar um cliente não pode apagar o histórico de venda. O alvo `uq_clientes_espaco_id` já existe (`0052:96-97`) |
 | `fk_pedido_oportunidade` | `oportunidades (espaco_id, id)` | `restrict` | O alvo `uq_oportunidades_espaco_id` **já foi criado pela `0052:181-182` exatamente para isto** — a `0052` o chamou de "alvo da fase 2", e é esta fase |
 | `fk_pedido_conta` | `contas (espaco_id, id)` | `restrict` | ⚠️ **`restrict`, e não o `cascade` que `transacoes_conta_fkey` usa** (`schema.sql:231-232`). Apagar uma conta que tem pedido não pode sumir com o pedido |
+| `fk_pedido_setor` | `setores (espaco_id, id)` | **`on delete set null (setor_id)`** | D5. Forma de lista, molde literal de `0031:97-103` — a mesma que `transacoes.setor_id` usa. Apagar um setor não pode apagar o pedido; a venda fica sem setor e a DRE volta a não recortá-la. Índice `(espaco_id, setor_id)` junto, para a manutenção do `set null` (mesmo raciocínio de `0031:105-111`) |
 | `fk_pedido_criado_por` / `_aprovado_por` | `auth.users (id)` | `set null` no `aprovado_por`, e ver a nota abaixo no `criado_por` | Sem FK composta: `auth.users` não tem `espaco_id` para casar — mesmo padrão de `transacoes.criado_por` (`0023`) e `oportunidades.responsavel_id` (`0052:170-175`) |
 
 ⚠️ **`criado_por` é NULLABLE, com `on delete set null`** — igual a
@@ -437,11 +454,37 @@ as $$ ... $$;
    aprovado por um vendedor entraria na DRE como receita do setor **Comercial**.
    A função resolve isso **carimbando `setor_id` explicitamente** — e o gatilho
    respeita, porque a primeira linha dele é `if new.setor_id is not null then
-   return new; end if;` (`0031:123-125`). **Assumido, revisar:** o setor gravado é
-   o do **cliente do pedido**? o do aprovador? nenhum (nulo)? Proponho **nulo**
-   (receita da empresa, não de um setor), que é o estado que `transacoes_select`
-   trata como legítimo e que o dono já vê hoje nas próprias receitas — mas isto é
-   decisão de negócio, e está em §13.
+   return new; end if;` (`0031:123-125`).
+
+   **O que se carimba está resolvido pela D5: `pedidos.setor_id`, a coluna do
+   próprio pedido** (§4.3) — o setor que quem criou o rascunho escolheu, com o
+   setor do autor como sugestão na tela. **Não** o setor de quem aprovou: assim
+   quem clica em "Aprovar" **não move a receita de lugar**, e o mesmo negócio cai
+   sempre no mesmo setor, independentemente de quem estava disponível para
+   aprovar. A função lê o valor da **linha do pedido** já travada na guarda 2, e
+   **não** vai buscar vínculo nenhum para isso.
+
+   **Nenhuma policy de `transacoes` é tocada, e isso é deliberado.** As duas
+   brechas históricas deste repo nasceram exatamente de reescrever policy dessa
+   tabela, e estão registradas dentro da própria `0032`: o achado **C1**
+   (`0032:274-284`, o `or setor_id is null` sem gate expondo pró-labore e folha a
+   qualquer funcionário) e o achado **I1** (`0032:315-367`). A D5 se resolve
+   inteiramente do lado de `pedidos`.
+
+   ⚠️ **A borda do setor nulo, dita por extenso.** Se o autor não tem setor (o
+   caso do **dono do espaço**, cujo vínculo nasce sem `setor_id`, `0029:338-339`)
+   **e ninguém escolheu**, a transação nasce **sem setor** — e aí ela **some da
+   visão de todo escopo `setor`** (`transacoes_select`, `0032:286-296`: nulo de
+   autor sem setor só volta por `criado_por`). A função **não** levanta exceção
+   por isso: é o mesmo estado que todo lançamento manual do dono já tem hoje.
+   **É por essa borda que a tela sugere o setor do autor** (§7.4) — para que ela
+   seja rara, e não o caminho comum. **Consequência aceita; dívida** (§12).
+
+   **O que já vem de graça, e resolve metade do problema:** `pedidos_select` é
+   **por espaço** e `pedido_parcelas` herda a visibilidade do pai (§4.6), então
+   **todo membro ativo já vê o pedido e as parcelas com valor na aba de Vendas**,
+   qualquer que seja o setor. O que o recorte de setor governa é **só a linha na
+   DRE**.
 3. **O `WITH CHECK` de `transacoes_insert` exige `criado_por = auth.uid()`**
    (`0032:308`) **e** o verbo `lancar` (`:307`). Um vendedor com alçada de
    desconto e sem `lancar` seria recusado ao aprovar o próprio pedido — a alçada
@@ -504,7 +547,9 @@ Molde literal de `pode_outorgar_cargo` (`0039`) e das guardas da `0041`:
    Por isso a prévia é rotulada **"se aprovar hoje"** (§7.4), e o teste da §8.4
    compara TS × plpgsql passando **a mesma `dataBase` explícita** aos dois.
 9. **Inserir as transações** (`tipo = 'entrada'`, `efetivada = false`,
-   `data = vencimento`, `conta_id` do pedido, `setor_id` explícito,
+   `data = vencimento`, `conta_id` do pedido, **`setor_id` explícito =
+   `pedidos.setor_id` (D5), nulo quando ninguém escolheu e o autor não tinha
+   setor**,
    `descricao` = `'Pedido #N - parcela i/n'` com o nome do cliente,
    `criado_por = auth.uid()`), guardar cada `id` na parcela.
 10. **Carimbar** `numero`, `status = 'aprovado'`, `aprovado_por = auth.uid()`,
@@ -546,15 +591,28 @@ create policy pedidos_select on public.pedidos
   for select to authenticated
   using (espaco_id in (select public.espacos_meus()));
 
--- CRIAR RASCUNHO: qualquer membro ativo, com autoria fixada e status travado.
+-- CRIAR RASCUNHO: qualquer membro ativo, com autoria fixada, status travado E
+-- SETOR TRAVADO.
 -- `status = 'rascunho'` no WITH CHECK e o que impede alguem inserir um pedido
 -- JA APROVADO, pulando aprovar_pedido() e toda a alcada junto.
+--
+-- 🔴 A ULTIMA PERNA E A TRAVA DA D5, E ELA NAO PODE FALTAR. Hoje ninguem
+-- escolhe o setor de uma transacao: `transacoes_insert` (0032:309-312) so deixa
+-- escopo `tudo` gravar setor diferente do proprio. Como `pedidos.setor_id` vira
+-- `transacoes.setor_id` na aprovacao (§4.5), sem esta perna um membro de escopo
+-- `proprios` passaria a empurrar receita para dentro de QUALQUER setor pela
+-- porta do pedido -- exatamente o eixo que a policy de lancamento fecha. O
+-- predicado abaixo e o MESMO de 0032:311, palavra por palavra.
 create policy pedidos_insert on public.pedidos
   for insert to authenticated
   with check (
     espaco_id in (select public.espacos_meus())
     and criado_por = (select auth.uid())
     and status = 'rascunho'::public.status_pedido
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or setor_id is not distinct from (select public.meu_setor_no(espaco_id))
+    )
   );
 
 -- EDITAR: so o proprio rascunho, e ele CONTINUA rascunho depois.
@@ -572,6 +630,12 @@ create policy pedidos_update on public.pedidos
     and status = 'rascunho'::public.status_pedido
     and ( criado_por = (select auth.uid())
           or espaco_id in (select public.espacos_meus_como_dono()) )
+    -- A MESMA trava de setor do insert, e pelo mesmo motivo: sem ela, editar o
+    -- rascunho seria a porta lateral para mover a venda de setor.
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or setor_id is not distinct from (select public.meu_setor_no(espaco_id))
+    )
   );
 
 create policy pedidos_delete on public.pedidos
@@ -1155,7 +1219,12 @@ lugar que o atacante controla"*). A prova disso é o teste de §8.2, não a tela
   + objeto `Erros` inline. Campos: Cliente (travado quando vem da oportunidade),
   Conta de recebimento (`<select>`), Condição ("30/60", validada por
   `interpretarCondicao`, gravada em `condicao_dias` — §4.3), Desconto (%),
-  Observações, e a **lista de itens** (descrição, quantidade, valor unitário, com
+  **Setor da venda** (`<select>` dos setores do espaço, **pré-selecionado com o
+  setor do próprio autor** — D5; é a sugestão que faz a borda do setor nulo ser
+  rara, §4.5. Molde do seletor de setor que `AddLancamentoDialog` já usa. ⚠️ Quem
+  **não** tem escopo `tudo` só consegue gravar o próprio setor: a policy recusa o
+  resto (§4.6), então para essa pessoa o campo é **exibido travado**, não uma
+  escolha que o banco vai negar depois), Observações, e a **lista de itens** (descrição, quantidade, valor unitário, com
   adicionar/remover linha).
   **Prévia ao vivo do rateio** abaixo dos itens — é o elemento memorável da fase:
   o usuário vê as duas parcelas com data e valor **antes** de aprovar.
@@ -1264,7 +1333,18 @@ e é o preço de D3.
    30/60: exatamente **duas** linhas em `transacoes`, `tipo = 'entrada'`,
    `efetivada = false`, `conta_id` = a do pedido, `data` = base+30 e base+60, e a
    **soma dos valores = 30.000,00**. Mais o caso do resto: R$ 100,00 em 3 fecha em
-   100,00.
+   100,00. **E o `setor_id` das duas linhas é o de `pedidos.setor_id` (D5)** — a
+   invariante provada **nos dois sentidos**, no mesmo caso, sem caso novo:
+   - **positivo:** o **dono** (escopo `tudo`) grava um pedido com `setor_id`
+     **diferente do dele**; a transação nasce **naquele** setor, e o **gerente
+     daquele setor lê** a linha em `transacoes` (a prova de que o recorte
+     funciona a favor, não só contra);
+   - **negativo, e ele vai PELA API, não pela tela:** o **vendedor**, de escopo
+     `setor`, tenta gravar um pedido com `setor_id` de **outro** setor direto
+     pelo `insert` — **recusado pelo banco** (`42501`, a trava de §4.6); **e o
+     mesmo insert com o setor DELE passa**, na mesma prova (âncora positiva);
+   - **a borda:** autor sem setor e ninguém escolheu → transação com `setor_id`
+     **nulo**, o estado legítimo de §4.5.
 4. 🔴 **Imutabilidade do aprovado.** `update pedidos set desconto_pct = 40 where
    status = 'aprovado'` → **0 linhas ou `42501`** — **e** o mesmo update num
    rascunho **sucede** (âncora). Idem para `criado_por`. Idem para o insert direto
@@ -1508,7 +1588,7 @@ de coluna não sofrem do `search_path` da função) — mas se alguma passar a g
 
 ## 12. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–112** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–113** (a última hoje é a
 99, `:735`), em seção nova *"Da fase Vendas — pedido, desconto e parcelas
 (04/09)"*.
 
@@ -1527,28 +1607,28 @@ Entram em `docs/ROADMAP-EMPRESA.md` na numeração **100–112** (a última hoje
 | 110 | **Os tipos das três tabelas em `app/src/types/database.ts` são escritos à mão** — dívida 93 repetida com três tabelas a mais |
 | 111 | **O gatilho de imutabilidade discrimina por GUC de transação (`vendas.motor`)**, e não por `pg_trigger_depth()` como a `0032` — porque `cancelar_pedido` é RPC direta e roda em profundidade 1 (§4.7). Toda função futura que precise mexer em pedido não-rascunho tem de conhecer e ligar o sinalizador |
 | 112 | **A alçada de cancelar é derivada da de aprovar**, não um verbo próprio (§5.6, §13 item 9) — se o dono quiser separar "quem aprova" de "quem desfaz", é um 11º verbo |
+| 113 | **O pedido carrega o próprio setor (D5), e a receita da DRE vem dele** — não de quem aprovou. A borda aceita: autor sem setor e ninguém escolhendo gera transação **sem setor**, que **some da visão de todo escopo `setor`** (a tela sugere o setor do autor justamente para isso ser raro). O pedido e as parcelas, esses, todo membro ativo já vê — o recorte de setor governa **só a linha na DRE** (§4.5, §4.6) |
 
 ## 13. Assumido, revisar — o que o dono **não** decidiu
 
 > Cada bloco é uma pergunta que teria ido a `AskUserQuestion`. Reverter antes da
 > implementação é barato; o custo depois está anotado.
 
-**1. 🔴 Qual `setor_id` as transações geradas recebem? — A PRIMEIRA A LEVAR AO
-DONO, porque é a única aqui que muda o que uma pessoa VÊ na DRE.**
-· Assumido: **nulo** — receita da empresa, não de um setor. Descartados: o setor
-do aprovador (é o defeito que a spec do Comercial nomeou, `:902-910`) e o setor
-do cliente (não existe tal coluna).
-· **Opção A — nulo (o assumido).** Custa: **todo funcionário de escopo `setor`
-deixa de ver a receita da venda** (`transacoes_select`, `0032:286-296`, não
-entrega linha de setor nulo). O vendedor não vê na DRE o dinheiro que ele mesmo
-vendeu, e ninguém vai suspeitar do motivo — vai parecer que a venda não entrou.
-· **Opção B — o setor de quem aprovou.** Custa: a receita aparece para o setor do
-aprovador, e **a DRE de Comercial/Vendas engorda com receita que é da empresa**;
-trocar de aprovador troca o setor, então o mesmo negócio cai em lugares
-diferentes conforme quem clicou.
-· **O que decide:** se o dono usa a DRE por setor para medir gente, B; se usa
-para medir onde o dinheiro nasce, A. Nenhuma das duas é reversível de graça
-depois — mudar exige `update` em `transacoes` de produção.
+**1. Qual `setor_id` as transações geradas recebem? — virou a **D5** da §2, e ela
+é ⚠️ *assumida na ausência do dono, revisar na volta*.**
+· Assumido: **o pedido tem coluna própria de setor**, escolhida por quem cria o
+rascunho, com o setor do autor como sugestão; a transação herda **dela**.
+· Descartados: **nulo** (o vendedor não veria na DRE o dinheiro que vendeu, e
+ninguém suspeitaria do motivo), **o setor de quem aprovou** (trocar de aprovador
+trocaria o setor do mesmo negócio, e um gerente de outro setor não veria a venda
+que ele mesmo puxou) e **o setor do cliente**, que não existe como coluna.
+· O dono levantou a consequência da opção "aprovador", mandou resolvê-la e
+autorizou **a opção completa** — esta. O desenho (coluna + trava + sugestão) é
+meu.
+· A trava de §4.6 **não é opcional**: sem ela a coluna vira caminho para escopo
+`proprios` empurrar receita para dentro de qualquer setor.
+· Custo de reverter: **alto depois** — mudar exige `update` em `transacoes` de
+produção. Hoje, com tabela vazia, é uma migration.
 
 **2. Quem escreve um pedido em rascunho?**
 · Assumido: **qualquer membro ativo do espaço**, com autoria fixada; editar só o
@@ -1606,7 +1686,7 @@ armadilha medida em `0032:451-463`. **Esta eu recomendo não reverter.**
 ## 14. Fecho
 
 Portão verde (§8.7), `RETOMAR-AQUI.md` e a memória da temporada atualizados, as
-dívidas 100–112 registradas (§12), a divergência de plano (se houver) numa seção
+dívidas 100–113 registradas (§12), a divergência de plano (se houver) numa seção
 própria do relatório (regra 4 do `docs/HARNESS.md:147`). **Push e aplicação em
 produção só com o dono mandando.**
 
