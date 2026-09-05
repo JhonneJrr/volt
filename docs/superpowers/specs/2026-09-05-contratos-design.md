@@ -136,7 +136,7 @@ Toda afirmação abaixo vem de arquivo aberto.
 | Tabela nova nasce **só com `select`** desde a `0055` | `0055:98-99`, dívida 130 | **Todo grant desta fase é declaração explícita** (§4.11) |
 | Em produção existem **DOIS** default ACL de tabela em `public` (`postgres` e `supabase_admin`); no PGlite, um | `0055:1094-1101` (o comentário que a correção `e7deb96` deixou) | **A asserção de catálogo desta fase mira `postgres`** — §4.12, asserção 9 |
 | `alter table ... add constraint` **não** aceita `if not exists` no PG 17 | `0055:67-70` | **Toda** constraint desta fase vai em `do $$ ... if not exists (select 1 from pg_constraint) ...` (§4.4) |
-| Toda função nasce com `EXECUTE` para `PUBLIC` | `0055:1017-1044` (o bloco que a fase anterior teve de escrever) | **As sete funções desta fase** (seis RPCs + o gatilho) levam `revoke`/`grant` explícitos, e a asserção derruba a migration se faltar (§4.11, §4.12) |
+| Toda função nasce com `EXECUTE` para `PUBLIC` | `0055:1017-1044` (o bloco que a fase anterior teve de escrever) | **As OITO funções desta fase** (seis RPCs + `posso_gerir_contrato` + o gatilho) levam `revoke`/`grant` explícitos, e a asserção derruba a migration se faltar (§4.11, §4.12) |
 | `criar_espaco_empresa` monta o Admin com `enum_range`, não com lista literal | `0054:1167-1168` | 🔴 **O verbo novo entra sozinho nos espaços FUTUROS.** O que **não** entra sozinho é nos Admins que **já existem** — §4.1 |
 | O enum `permissao_cargo` tem **dez** valores | `0030` + `0042` + `0053:24`; espelho em `app/src/lib/permissoes.ts:43-54` | **Passa a ter onze** (§4.1) |
 | `ehTabelaAusente` já reconhece `PGRST202` e `42883` | `app/src/lib/tabelaAusente.ts:27-36` | **Reusada sem mudança** — as RPCs desta fase degradam por ela (§10.6) |
@@ -263,8 +263,9 @@ frase:
 > que exige motivo, data e obrigações sobreviventes — **impossível de gravar**.
 
 E o inverso também: um contrato **vencido** cuja renovação está em conversa não
-está encerrado. §7.2 separa os dois — **"vencido" é derivado** (`data_fim <
-hoje and status = 'vigente'`) e **"encerrado" é gravado**. É a mesma distinção
+está encerrado. §7.1 separa os dois — **"vencido" é derivado** (`data_fim <
+hoje and status = 'vigente'`, mais a perna de `vigente_desde`) e **"encerrado"
+é gravado**. É a mesma distinção
 que a `0051` fez, só que aqui ela precisa **dos dois lados**, não de um só.
 
 **Os três que NÃO viram enum**, com `check (x in (...))` no molde de
@@ -382,25 +383,49 @@ create table if not exists public.contratos (
   constraint contratos_periodo_coerente
     check (data_fim is null or data_fim >= data_inicio),
 
-  -- 🔴 O CHECK QUE PRENDE A D3: encerrado tem motivo e data; nao-encerrado nao
-  -- tem nenhum dos dois. Sem ele, `status = 'encerrado'` com motivo nulo e um
-  -- historico que nao responde "por que acabou" -- que e METADE do que a D3
-  -- pediu.
+  -- 🔴 O CHECK QUE PRENDE A D3: desfecho tem motivo e data; quem ainda nao
+  -- desfechou nao tem nenhum dos dois. Sem ele, um contrato desfechado com
+  -- motivo nulo e um historico que nao responde "por que acabou" -- que e
+  -- METADE do que a D3 pediu.
+  --
+  -- 🔴 SAO OS DOIS STATUS TERMINAIS, E NAO SO 'encerrado'. Ver o paragrafo
+  -- abaixo: `encerrar_contrato` grava 'cancelado' com data e motivo tambem.
   constraint contratos_encerramento_coerente
-    check ( (status = 'encerrado'::public.status_contrato)
+    check ( (status in ('encerrado'::public.status_contrato,
+                        'cancelado'::public.status_contrato))
             = (encerrado_em is not null and motivo_encerramento is not null) )
 );
 ```
 
-⚠️ **Este último `check` acopla `status` a duas colunas, e a `0052:104-107`
-avisa que isso é perigoso** — lá, um `check` acoplando `estagio` a
-`data_fechamento` devolveria `23514` na cara do usuário, *"porque o idioma de
-UPDATE parcial deste repo grava CAMPO A CAMPO"*. **Aqui é seguro, e o motivo é
-mecânico:** `status = 'encerrado'` só é alcançável **dentro de
-`encerrar_contrato`** (§9.1), que grava as três colunas **na mesma instrução**.
-O cliente **não consegue** escrever `status = 'encerrado'` — nem pela policy
-(§4.10) nem pelo grant de coluna (§4.11). O update parcial que quebraria o check
-**não existe como caminho**.
+🔴 **Por que o `check` cita DOIS status, e a versão que citava só `'encerrado'`
+estava errada.** A redação anterior era
+`(status = 'encerrado') = (encerrado_em is not null and motivo_encerramento is not null)`,
+e ela **matava todo cancelamento pré-vigência com `23514`**: `encerrar_contrato`
+(§9.1) grava `status = 'cancelado'` **junto com** `encerrado_em` e
+`motivo_encerramento` quando o contrato nunca vigorou — o lado esquerdo dava
+`false`, o direito `true`, e a instrução morria. O caminho quebrado é o mais
+comum dos dois: contrato que o cliente desistiu antes de assinar.
+
+⚠️ **Conserta-se a RESTRIÇÃO, nunca a função.** A distinção
+`encerrado`/`cancelado` é **do domínio** (§9.1): um compromisso que nunca vigorou
+não foi encerrado, e apagar essa diferença faria o relatório de rescisões mentir
+sobre a saúde da carteira. Quem tinha de mudar era o `check`, que descrevia
+*um* desfecho quando o desenho sempre teve **dois**.
+
+⚠️ **Este `check` acopla `status` a duas colunas, e a `0052:104-107` avisa que
+isso é perigoso** — lá, um `check` acoplando `estagio` a `data_fechamento`
+devolveria `23514` na cara do usuário, *"porque o idioma de UPDATE parcial deste
+repo grava CAMPO A CAMPO"*. **Aqui é seguro, e o motivo é mecânico:** os **dois**
+status terminais só são alcançáveis **dentro de `encerrar_contrato`** (§9.1), que
+grava as três colunas **na mesma instrução**. O cliente **não consegue** escrever
+`'encerrado'` nem `'cancelado'` — nem pela policy (§4.10, cujo `WITH CHECK` só
+admite `rascunho` e `em_analise`) nem pelo grant de coluna (§4.11). O update
+parcial que quebraria o check **não existe como caminho**.
+
+⚠️ **E é exatamente por isso que a versão anterior do check era um bug de
+produção esperando:** o mecanismo que a torna segura — *só a RPC escreve status
+terminal* — é o mesmo que garantia que **ninguém** descobriria o defeito antes de
+o primeiro cliente desistir de um contrato não assinado.
 
 ⚠️ **Sem `atualizado_em`**, nas **quatro** tabelas novas. O gatilho
 `set_atualizado_em` é aplicado por **lista fixa** em `supabase/schema.sql:449`,
@@ -460,6 +485,11 @@ begin
   -- nao tem espaco_id para casar -- 0054:221-224). `not null` em qualquer uma
   -- QUEBRARIA `auth.admin.deleteUser` (a armadilha do Bloco B2 da 0032,
   -- 0032:451-463).
+  -- 🔴 E ATENCAO: `set null` E UM UPDATE, e portanto passa pelo gatilho de
+  -- congelamento (§4.8). As SEIS colunas zeradas por FK nesta tabela --
+  -- pedido_id, setor_id e estas quatro -- estao nomeadas em `c_vinculos` la;
+  -- FK `set null` nova sem entrada naquela lista faz `deleteUser` voltar a
+  -- falhar com 42501. Divida 166.
   if not exists (select 1 from pg_constraint where conname = 'fk_contrato_criado_por') then
     alter table public.contratos add constraint fk_contrato_criado_por
       foreign key (criado_por) references auth.users (id) on delete set null;
@@ -595,6 +625,38 @@ create table if not exists public.contrato_aditivos (
 );
 ```
 
+**FKs, no bloco idempotente** — e elas **faltavam** na redação anterior desta
+seção, que declarava a tabela e parava aí:
+
+```sql
+do $$ begin
+  -- COMPOSTA para `contratos (espaco_id, id)`, `on delete cascade` -- identica
+  -- a `fk_assinatura_contrato` (§4.5).
+  if not exists (select 1 from pg_constraint where conname = 'fk_aditivo_contrato') then
+    alter table public.contrato_aditivos
+      add constraint fk_aditivo_contrato
+      foreign key (espaco_id, contrato_id) references public.contratos (espaco_id, id)
+      on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_aditivo_criado_por') then
+    alter table public.contrato_aditivos
+      add constraint fk_aditivo_criado_por
+      foreign key (criado_por) references auth.users (id) on delete set null;
+  end if;
+end $$;
+```
+
+🔴 **Por que a ausência era um defeito e não uma omissão inofensiva.** §4.4 diz
+que `uq_contratos_espaco_id` *"é USADO AGORA, pelas TRÊS tabelas filhas"* — e
+só `contrato_assinaturas` o usava. Sem a FK, `contrato_id` era um `uuid` solto:
+a tabela aceitaria uma linha apontando para contrato **inexistente** ou **de
+outro espaço**, e apagar a empresa deixaria... nada, porque o `cascade` de
+`espacos` salva o caso extremo — mas apagar **um contrato** deixaria aditivos
+órfãos que a ficha nunca mais mostraria e que nenhum `select` reconciliaria.
+Hoje só a RPC escreve, o que torna a linha órfã improvável; **a FK é o que faz
+disso impossível em vez de improvável**, que é a diferença que este repo cobra
+em toda tabela filha desde a `0054:318-335`.
+
 ⚠️ **`percentual` aceita negativo (até `-100`)** — e isso não é descuido.
 Redução de escopo com redução de preço é aditivo comum, e um `check (>= 0)`
 copiado do resto do repo obrigaria o usuário a registrar a redução como tipo
@@ -631,8 +693,27 @@ create table if not exists public.contrato_cobrancas (
   cancelada_em timestamptz,
   criado_em    timestamptz   not null default now(),
   constraint uq_cobranca_numero_por_contrato unique (espaco_id, contrato_id, numero),
+  -- A COMPETENCIA E UM ROTULO DE MES, e o dia 1 e como um mes se escreve numa
+  -- coluna `date`. ATENCAO: e por isso que a guarda 7 de
+  -- `gerar_plano_de_cobranca` compara com `date_trunc('month', data_inicio)` e
+  -- NAO com `data_inicio` -- ver §8.2, a nota "as duas regras nao podem se
+  -- excluir".
   constraint contrato_cobrancas_competencia_dia_1 check (extract(day from competencia) = 1)
 );
+
+-- A FK PARA O PAI -- composta, cascade, no mesmo molde das outras duas filhas.
+-- Ela FALTAVA na redacao anterior desta secao: sem ela, `contrato_id` e um
+-- uuid solto e a tabela aceita cobranca de contrato inexistente ou de outro
+-- espaco. A regra do §4.4 ("as TRES filhas usam o alvo composto") so passou a
+-- ser verdade com esta constraint e com `fk_aditivo_contrato` (§4.6).
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'fk_cobranca_contrato') then
+    alter table public.contrato_cobrancas
+      add constraint fk_cobranca_contrato
+      foreign key (espaco_id, contrato_id) references public.contratos (espaco_id, id)
+      on delete cascade;
+  end if;
+end $$;
 
 -- ALVO DE FK COMPOSTA DA FASE DE FATURAMENTO (`faturas.cobranca_id`). NAO
 -- serve a nada nesta fase -- entra agora porque custa uma linha e poupa uma
@@ -661,12 +742,35 @@ as $$
 declare
   c_congelado constant text :=
     U&'um contrato que saiu do rascunho s\00F3 muda por a\00E7\00E3o do sistema';
+  -- AS SEIS COLUNAS QUE UMA FK `on delete set null` ZERA (§4.4). Se esta lista
+  -- divergir das FKs, apagar usuario/setor/pedido volta a falhar com 42501.
+  c_vinculos constant text[] := array[
+    'pedido_id','setor_id','criado_por','analisado_por','aprovado_por','encerrado_por'];
+  v_so_apagou_vinculo boolean;
 begin
-  if old.status <> 'rascunho'::public.status_contrato
-     and coalesce(pg_catalog.current_setting('contratos.motor', true), '') <> 'on' then
-    raise exception '%', c_congelado using errcode = '42501';
+  if old.status = 'rascunho'::public.status_contrato
+     or coalesce(pg_catalog.current_setting('contratos.motor', true), '') = 'on' then
+    return new;
   end if;
-  return new;
+
+  -- 🔴 A SEGUNDA PERNA: o `set null` de uma FK E UM UPDATE, e ele chega aqui
+  -- SEM a GUC -- ninguem "chamou" nada, foi o Postgres desfazendo um vinculo.
+  -- Deixo passar UM caso e so um: a linha e identica em tudo, menos numa ou
+  -- mais das seis colunas de vinculo, e cada uma que mudou virou NULA.
+  v_so_apagou_vinculo :=
+       (pg_catalog.to_jsonb(new) - c_vinculos) = (pg_catalog.to_jsonb(old) - c_vinculos)
+   and (new.pedido_id     is null or new.pedido_id     is not distinct from old.pedido_id)
+   and (new.setor_id      is null or new.setor_id      is not distinct from old.setor_id)
+   and (new.criado_por    is null or new.criado_por    is not distinct from old.criado_por)
+   and (new.analisado_por is null or new.analisado_por is not distinct from old.analisado_por)
+   and (new.aprovado_por  is null or new.aprovado_por  is not distinct from old.aprovado_por)
+   and (new.encerrado_por is null or new.encerrado_por is not distinct from old.encerrado_por);
+
+  if v_so_apagou_vinculo then
+    return new;
+  end if;
+
+  raise exception '%', c_congelado using errcode = '42501';
 end $$;
 
 drop trigger if exists trg_contrato_congelado on public.contratos;
@@ -675,7 +779,7 @@ create trigger trg_contrato_congelado
   for each row execute function public.contrato_congelado();
 ```
 
-**As três diferenças em relação ao molde de `pedido_aprovado_e_imutavel`
+**As quatro diferenças em relação ao molde de `pedido_aprovado_e_imutavel`
 (`0054:365-388`), e cada uma tem motivo:**
 
 1. **A segunda perna do `and not (...)` não existe aqui.** Lá, a exceção é a
@@ -699,6 +803,37 @@ create trigger trg_contrato_congelado
    reaproveita conexão: a próxima requisição de **outro usuário** herdaria o
    motor ligado. **Isto não é hipótese — é o modo de operação do pooler deste
    projeto.**
+4. 🔴 **A exceção do `set null`, que a versão anterior deste gatilho NÃO tinha —
+   e essa ausência era a armadilha do Bloco B2 da `0032` voltando por outra
+   porta.** Lá (`0032:451-463`), um `not null` numa FK para `auth.users` fazia
+   `auth.admin.deleteUser` falhar; aqui o `not null` não existe, mas o efeito é
+   o mesmo por um caminho diferente: **`on delete set null` É UM UPDATE.** Três
+   FKs desta fase são `set null` — `pedidos`, `setores` e as **quatro** para
+   `auth.users` (§4.4). Com o gatilho recusando todo `update` em linha
+   não-rascunho sem a GUC, **apagar um usuário, um setor ou um pedido passaria a
+   devolver `42501`** sempre que existisse um contrato `aprovado`, `vigente`,
+   `encerrado` ou `cancelado` apontando para ele — e ninguém liga GUC de motor
+   ao deletar um usuário no painel do Supabase, porque **não há função nossa
+   nesse caminho**.
+
+   **A saída, e por que é esta.** Descartadas duas: (a) ligar a GUC — não há
+   onde, o `delete` vem do GoTrue ou de um `delete` cru em `setores`; (b) trocar
+   as FKs para `restrict` — transformaria "apagar um usuário" em erro
+   permanente, que é **exatamente** o que a `0032` proibiu. Sobra reconhecer o
+   `set null` **pela forma da linha**: se tudo, fora as seis colunas de vínculo,
+   é idêntico, e cada uma que mudou virou **nula**, então o que passou por aqui
+   foi o Postgres desfazendo um vínculo — não uma edição. O `to_jsonb(new) -
+   c_vinculos` é o que torna isso uma comparação de **linha inteira**, e não uma
+   lista de `if`s que envelhece com a próxima coluna.
+
+   ⚠️ **O preço, dito por extenso:** uma função `definer` que quisesse burlar o
+   congelamento conseguiria **zerar** um dos seis vínculos sem a GUC (nunca
+   trocá-lo por outro valor, nunca mexer em valor, status ou data). É uma brecha
+   de *apagar rastro de autoria*, não de *mudar compromisso* — e o mesmo
+   `delete` de usuário que o gatilho tem de deixar passar já apagaria esse
+   rastro de qualquer jeito. **Dívida 166**, que também registra o acoplamento:
+   `c_vinculos` tem de listar **exatamente** as colunas com FK `set null`, e uma
+   FK nova sem entrada na lista ressuscita o `42501`.
 
 ⚠️ **O gatilho é a SEGUNDA perna, não a primeira.** A primeira é a policy de
 `update` (§4.10), que prende `status = 'rascunho'` no `USING`. As duas juntas
@@ -733,6 +868,19 @@ GUARDA 4 -- ALCADA E SETOR, numa chamada so:
            if not public.posso_gerir_contrato(v_espaco, v_setor) then 42501.
 GUARDA 5 -- O STATUS EXIGIDO POR ESTA RPC (a unica que difere entre elas).
 ```
+
+**E a guarda 5 das seis, em um lugar só** — porque "o status exigido por esta
+RPC" **não é uma especificação** enquanto o status não estiver escrito, e uma
+delas (o aditivo) ficou sem ele até 04/09:
+
+| RPC | Guarda 5 | Onde o porquê está |
+|---|---|---|
+| `criar_contrato_do_pedido` | `v_pedido.status <> 'aprovado'` → `42501` | §5.2 |
+| `analisar_contrato` | `status <> 'em_analise'` → `42501` | §6.2 |
+| `registrar_assinatura_de_contrato` | `status not in ('aprovado','vigente')` → `42501` | §6.4 |
+| `registrar_aditivo_de_contrato` | `status <> 'vigente'` → `42501` | §7.2 |
+| `gerar_plano_de_cobranca` | `status not in ('aprovado','vigente')` → `42501` | §8.2 |
+| `encerrar_contrato` | `status in ('encerrado','cancelado')` → `42501` | §9.1 |
 
 #### 4.9.1 A função auxiliar `posso_gerir_contrato` — e por que ela existe aqui e não nas policies
 
@@ -781,7 +929,7 @@ lista de 300 contratos, é a diferença entre quatro varreduras e mil e duzentas
 linha (as policies).** Dívida 156 registra a assimetria para quem for
 "simplificar" depois.
 
-#### 4.9.2 Privilégio das sete funções
+#### 4.9.2 Privilégio das OITO funções
 
 ```sql
 -- A DE GATILHO: ninguem executa como RPC. Gatilho nao precisa de grant, e
@@ -882,19 +1030,47 @@ create policy contratos_update on public.contratos
           or setor_id is not distinct from (select public.meu_setor_no(espaco_id)) )
   );
 
--- APAGAR: so rascunho, so com alcada, so no setor. Contrato que passou da
--- analise NAO SE APAGA -- ele se cancela (status), e isso e a D3 aplicada
--- antes do encerramento: o historico comeca quando o compromisso comeca.
+-- APAGAR: so rascunho NUNCA ANALISADO, so com alcada, so no setor. Contrato
+-- que passou da analise NAO SE APAGA -- ele se cancela (status), e isso e a D3
+-- aplicada antes do encerramento: o historico comeca quando o compromisso
+-- comeca.
 create policy contratos_delete on public.contratos
   for delete to authenticated
   using (
     status = 'rascunho'::public.status_contrato
+    -- 🔴 A PERNA QUE FALTAVA: rascunho DEVOLVIDO nao se apaga. Ver abaixo.
+    and analisado_em is null
     and ( espaco_id in (select public.espacos_meus_como_dono())
           or espaco_id in (select public.espacos_onde_posso('gerir_contratos'::public.permissao_cargo)) )
     and ( espaco_id in (select public.espacos_escopo_tudo())
           or setor_id is not distinct from (select public.meu_setor_no(espaco_id)) )
   );
 ```
+
+🔴 **Por que `analisado_em is null`, e por que a versão anterior — só
+`status = 'rascunho'` — apagava o parecer da reprovação.** O ramo devolvido de
+`analisar_contrato` (§6.2) grava **`status = 'rascunho'`** junto com `parecer`,
+`analisado_por` e `analisado_em`. Sem esta perna, o autor que recebeu *"reprovado:
+a cláusula de multa está acima da alçada"* **apagava a linha** e criava outra
+igual, limpa — e a reprovação, que é o único registro de que alguém disse não,
+sumia sem deixar rastro em lugar nenhum (a trilha mora **na própria linha**,
+§4.3; não há tabela de histórico). É a D3 furada uma etapa antes do
+encerramento: *o histórico começa quando alguém se pronuncia*, não quando o
+contrato vigora.
+
+**É `analisado_em`, e não `parecer is null`:** o parecer é texto e poderia vir
+vazio de uma RPC futura; `analisado_em` é carimbado pela função em **todo**
+desfecho da análise, positivo ou negativo. Um rascunho que nunca foi analisado
+tem os três nulos e continua apagável — que é o caso comum, e o caso 3 de §11.2
+o prova como âncora positiva.
+
+⚠️ **O custo:** um rascunho devolvido **nunca mais some da lista** por vontade do
+autor — o caminho para se livrar dele é `encerrar_contrato`, que o deixa
+`'cancelado'` com motivo e data (§9.1) e o manda para o recorte "Encerrados".
+Isso é mais ritual do que apagar, e é de propósito: *o que foi analisado vira
+histórico*. A tela troca o botão **"Apagar"** por **"Cancelar contrato"** quando
+`analisado_em` não é nulo — nunca um botão que devolve zero linhas afetadas.
+**Dívida 170.**
 
 **2. As três filhas — ler todo mundo, escrever ninguém.**
 
@@ -946,9 +1122,10 @@ grant select on public.contrato_cobrancas   to authenticated;
 revoke insert, update, delete on table public.contratos from authenticated;
 revoke all                    on table public.contratos from anon;
 
--- INSERT -- DEZESSEIS colunas. `espaco_id` ENTRA (criar exige dizer em qual
--- empresa, e a policy valida qual).
-grant insert (espaco_id, cliente_id, pedido_id, setor_id, titulo, objeto,
+-- INSERT -- QUINZE colunas. `espaco_id` ENTRA (criar exige dizer em qual
+-- empresa, e a policy valida qual). `pedido_id` NAO ENTRA -- ver o bloco
+-- vermelho logo abaixo: o vinculo nasce na RPC ou nao nasce, NOS DOIS VERBOS.
+grant insert (espaco_id, cliente_id, setor_id, titulo, objeto,
               status, valor_periodo, periodicidade, dia_vencimento,
               data_inicio, data_fim, renovacao_automatica, aviso_dias,
               sla_horas, indice_reajuste)
@@ -956,8 +1133,7 @@ grant insert (espaco_id, cliente_id, pedido_id, setor_id, titulo, objeto,
 
 -- UPDATE -- QUATORZE. `espaco_id` SAI (mover contrato de empresa nao e
 -- operacao que exista -- mesma assimetria de 0055:842-846 para `clientes`) e
--- `pedido_id` SAI (vincular um contrato avulso a um pedido depois nao e
--- operacao que exista: o vinculo nasce na RPC ou nao nasce).
+-- `pedido_id` SAI pela mesma razao do insert.
 grant update (cliente_id, setor_id, titulo, objeto, status, valor_periodo,
               periodicidade, dia_vencimento, data_inicio, data_fim,
               renovacao_automatica, aviso_dias, sla_horas, indice_reajuste)
@@ -980,16 +1156,39 @@ revoke all on public.contrato_aditivos    from anon;
 revoke all on public.contrato_cobrancas   from anon;
 ```
 
-🔴 **As DOZE colunas que ficam de fora das duas listas, nomeadas uma a uma** —
+🔴 **As QUINZE colunas que ficam de fora das duas listas, nomeadas uma a uma** —
 porque incluir qualquer uma delas por engano transforma a trilha de auditoria
 numa ficção que ninguém consegue distinguir de um registro verdadeiro:
 
 `id` e `criado_em` (têm `default`) · `criado_por` (o `default auth.uid()` é
-quem preenche; nomeá-la no insert seria forjar autoria) · `numero` (carimbado na
-aprovação) · `parecer`, `analisado_por`, `analisado_em` (a RPC de análise) ·
+quem preenche; nomeá-la no insert seria forjar autoria) · **`pedido_id`** (o
+vínculo com a venda; ver o bloco abaixo) · `numero` (carimbado na aprovação) ·
+`parecer`, `analisado_por`, `analisado_em` (a RPC de análise) ·
 `aprovado_por`, `aprovado_em` (idem) · `vigente_desde` (a RPC de assinatura) ·
 `encerrado_por`, `encerrado_em`, `motivo_encerramento`,
 `obrigacoes_sobreviventes` (a RPC de encerramento).
+
+🔴 **`pedido_id` FORA DO INSERT — e a redação anterior, que o incluía, era um
+buraco de autorização, não um detalhe de estilo.** Com ele na lista, quem tem
+`gerir_contratos` criava, **por chamada direta ao PostgREST**, um contrato
+avulso já vinculado a **um pedido qualquer**: cancelado, de outro setor, de
+outro cliente, ou de um pedido que já tinha contrato — porque a policy
+`contratos_insert` (§4.10) valida espaço, setor e `status = 'rascunho'`, e
+**nada** naquelas três pernas olha para `pedido_id`. Todas as guardas de
+`criar_contrato_do_pedido` (§5.2) — pedido `aprovado`, setor herdado **do
+pedido**, valor somado das parcelas, noop do clique duplo — ficavam
+**contornáveis por quem não usasse o botão**. E a própria migration já se
+contradizia: o `grant update` **excluía** `pedido_id` dizendo *"o vínculo nasce
+na RPC ou não nasce"*, o que só é verdade se ele estiver fora **dos dois**
+verbos.
+
+⚠️ **O que sobra de defesa depois do conserto, e por que basta:** a única porta
+para `pedido_id` passa a ser `criar_contrato_do_pedido`, que é `security
+definer` e lê o pedido da **linha travada**; o índice
+`uq_contrato_por_pedido_vivo` (§4.4) continua sendo a última linha; e o caminho
+avulso perde **exatamente nada** — ele nunca soube herdar valor, setor nem
+título (§5.3). Um contrato avulso que "deveria" apontar para um pedido é um
+contrato que deveria ter nascido pelo botão.
 
 ⚠️ **`status` ENTRA nas duas listas, e isso é deliberado** — é a única forma de
 o cliente executar "enviar para análise" sem uma sétima RPC. Quem o contém é a
@@ -1016,10 +1215,20 @@ efeito — a `0018` respondeu `COMMIT ok` e não mudou nada (`CLAUDE.md`).
    entre eles. ⚠️ **É a asserção que prova que a `0056` rodou antes** — se
    alguém aplicar a `0057` sozinha, ela morre aqui, com a mensagem certa, em vez
    de morrer com `55P04` no meio;
-6. as **sete** funções novas existem, e os dois grupos têm regras **opostas**:
-   as **seis** RPCs (mais `posso_gerir_contrato`) têm `EXECUTE` para
-   `authenticated` e **não** para `PUBLIC`/`anon`; a de **gatilho**
-   (`contrato_congelado`) **não tem EXECUTE para ninguém**;
+6. as **OITO** funções novas existem, e os dois grupos têm regras **opostas**:
+   as **sete** que se chamam — as **seis** RPCs **mais** `posso_gerir_contrato`
+   — têm `EXECUTE` para `authenticated` e **não** para `PUBLIC`/`anon`; a de
+   **gatilho** (`contrato_congelado`) **não tem EXECUTE para ninguém**.
+
+   🔴 **São OITO, e a redação anterior dizia SETE — o que faria a migration
+   abortar a si mesma.** A conta é `6 + 1 + 1`: seis RPCs (§4.9),
+   `posso_gerir_contrato` (§4.9.1) e `contrato_congelado` (§4.8). Um
+   `count(*) = 7` sobre `pg_proc` encontraria **oito** e derrubaria a
+   transação — e não por hipótese: é **exatamente** o que a `0055` fez em
+   produção em 04/09, uma asserção de contagem exata matando a própria
+   migration que ela deveria proteger (`0055:1017-1027`). A asserção fica
+   **exata** (contagem, não `>=`), porque é ela que pega função esquecida; o
+   que muda é o número estar certo;
 7. o gatilho `trg_contrato_congelado` existe em `contratos`, `before update`;
 8. **os privilégios**, com as duas pernas, por
    `has_table_privilege` e `has_column_privilege`:
@@ -1029,8 +1238,10 @@ efeito — a `0018` respondeu `COMMIT ok` e não mudou nada (`CLAUDE.md`).
      passaria verde e quebraria a aba inteira (é o mesmo par que `0055:1050-1056`
      teve de acrescentar);
    - **perna negativa** — `authenticated` **não** tem `insert` nem `update` em
-     `contratos.numero`, `contratos.aprovado_por` e
-     `contratos.motivo_encerramento`; **não** tem `insert`/`update`/`delete` em
+     `contratos.numero`, `contratos.aprovado_por`,
+     `contratos.motivo_encerramento` e **`contratos.pedido_id`** (esta é a que
+     fecha o buraco de §4.11: sem ela, `pedido_id` volta ao `grant insert` no
+     primeiro refactor e nada grita); **não** tem `insert`/`update`/`delete` em
      nenhuma das três filhas; e `anon` **não** tem `select` em nenhuma das
      quatro;
 9. **o default privileges continua como a `0055` deixou**, lido em
@@ -1135,7 +1346,8 @@ Tudo o que a RPC garantiria por guarda, aqui tem de vir de **outro mecanismo**:
 | O cliente é do mesmo espaço | **FK composta** `fk_contrato_cliente` (§4.4). Sem ela, um `cliente_id` de outra empresa entraria |
 | O setor é alcançável | **Policy**, perna (b) — a trava do `WITH CHECK` |
 | Nasce rascunho | **Policy**, perna (c) |
-| `numero` nulo, trilha vazia | **Grant de coluna** (§4.11) — as doze colunas fora da lista |
+| `numero` nulo, trilha vazia | **Grant de coluna** (§4.11) — as quinze colunas fora da lista |
+| **O contrato avulso NÃO se vincula a um pedido** | **Grant de coluna** — `pedido_id` está entre as quinze de fora. É o que impede o caminho avulso de fingir ser o caminho A sem passar por nenhuma das guardas dele (§4.11) |
 | A autoria é de quem criou | `default auth.uid()` **mais** a ausência de `criado_por` no grant |
 | Valores coerentes | Os **`check`** da tabela (§4.3) — `valor_periodo >= 0` e `<> 'NaN'`, `data_fim >= data_inicio`, `dia_vencimento between 1 and 28`, `periodicidade in (...)` |
 
@@ -1196,15 +1408,29 @@ seria o mesmo que não registrar.
 **Guarda 5:** `if v_contrato.status <> 'em_analise' then 42501`. Aprovar direto
 do rascunho **não existe**: a etapa de análise é o microprocesso.
 
+🔴 **`set_config('contratos.motor', 'on', true)` vem ANTES do `if`, e não dentro
+do ramo aprovado.** A redação anterior o punha como primeiro passo do ramo
+aprovado, e o ramo **devolvido** ficava sem ele: devolver atualiza um contrato
+que está em **`'em_analise'`** — não-rascunho — e o gatilho de §4.8 recusaria a
+instrução com **`42501`**. Ou seja, **metade do microprocesso `6.2` não
+funcionava**: aprovar passava, devolver morria. O ramo negativo é *tão registro
+quanto o positivo* (é o que esta mesma seção diz para justificar uma função só),
+e ligar o motor é condição dos **dois**.
+
+⚠️ **E a regra geral que sai daqui, para as outras cinco RPCs:** o motor liga-se
+**uma vez, no começo do efeito**, nunca por ramo. Toda RPC desta fase que
+escreva em `contratos` sob qualquer condição liga a GUC antes de decidir **o
+quê** vai escrever. Custa nada quando o ramo não escreve — a GUC é local à
+transação (§4.8, item 3) e morre no `commit`.
+
 **No ramo aprovado**, e nesta ordem:
 
-1. `set_config('contratos.motor', 'on', true)`;
-2. `numero := coalesce(max(numero), 0) + 1` **por espaço**, e o `insert` corre
+1. `numero := coalesce(max(numero), 0) + 1` **por espaço**, e o `insert` corre
    sob `uq_contratos_numero`. ⚠️ **Colisão concorrente devolve `23505` e o app
    RETENTA** — molde e advertência literais de `pedidos.numero`
    (`0054:133-135`). O comentário da coluna diz isso, para o próximo leitor não
    "consertar" a corrida com um `lock table`;
-3. `status = 'aprovado'`, `aprovado_por = auth.uid()`, `aprovado_em = now()`,
+2. `status = 'aprovado'`, `aprovado_por = auth.uid()`, `aprovado_em = now()`,
    `parecer = p_parecer`, `analisado_por`, `analisado_em`.
 
 **No ramo devolvido:** `status = 'rascunho'`, `parecer`, `analisado_por/em` — e
@@ -1306,6 +1532,43 @@ contrato com início em 01/10 assinado em 20/09 **passa a vigorar em 01/10**, n�
 em 20/09. Gravar a data de hoje faria a régua de cobrança começar um mês antes
 do combinado — e ninguém perceberia até a primeira fatura.
 
+🔴 **E é `vigente_desde` — não `status` — que responde "desde quando".** A
+redação anterior prometia isso no comentário acima e **entregava o contrário na
+tela**: `status` vira `'vigente'` no ato da segunda assinatura, e todo o recorte
+de §7.1 (**"vencido"**, **"a vencer"**) e o filtro "em andamento" (§9.3) leem
+`status`. O contrato assinado em 20/09 para começar em 01/10 aparecia como
+**vigente hoje** — a promessa do comentário e o que o usuário via divergiam por
+onze dias.
+
+**A escolha: o estado derivado, e NÃO um valor novo no enum.** O enum ganharia
+`'a_iniciar'` de graça (ele nasce nesta mesma migration, sem `55P04`), e ainda
+assim a resposta é não: **quem faria a transição `a_iniciar → vigente` no dia
+01/10?** Não há agendador neste projeto — nenhum cron, nenhuma Edge Function
+periódica (§7.1) — e um contrato ficaria `'a_iniciar'` **para sempre**, até
+alguém clicar em algo. Seria a mesma armadilha de `metas.status`
+(`CLAUDE.md`): estado materializado sem quem o reconcilie. O derivado, ao
+contrário, muda sozinho quando o calendário vira.
+
+**Como fica, concretamente:**
+
+- `status` continua `'vigente'` no ato da segunda assinatura, e `vigente_desde`
+  guarda **quando** — as duas colunas dizem coisas diferentes, e é isso que se
+  espera delas;
+- `situacaoDoContrato` (§11.1) ganha **`'a_iniciar'`**, derivado de
+  `status = 'vigente' and vigente_desde > hoje`, com o selo **"inicia em
+  DD/MM"** na lista e na ficha;
+- **"vencido"** e **"a vencer"** ganham a mesma perna (`vigente_desde <= hoje`),
+  senão um contrato que ainda nem começou apareceria "a vencer";
+- o recorte **"em andamento"** (§9.3) **não muda** — quem vai começar está em
+  andamento, e é justamente o que precisa aparecer.
+
+⚠️ **O custo, dito por extenso:** `status = 'vigente'` deixa de ser lido
+literalmente. **Todo** consumidor — inclusive a fase de **Faturamento**, que vai
+ler daqui (§8.5) — tem de olhar `vigente_desde` antes de tratar o contrato como
+ativo hoje; um `where status = 'vigente'` cru numa fase futura fatura um
+contrato que ainda não começou. Fica no `comment on column` de `vigente_desde` e
+na **dívida 169**.
+
 ### 6.5 O documento assinado — e o gate do Storage
 
 **Bucket `contratos`, privado**, com as três policies de `storage.objects` no
@@ -1336,8 +1599,9 @@ bucket, sem NENHUMA linha apontando para ele"*.
 | Coisa | Onde vive | Por quê |
 |---|---|---|
 | Início, fim, renovação automática, dias de aviso, SLA | **colunas** (§4.3) | São o combinado |
-| **"vencido"** | **derivado**: `status = 'vigente' and data_fim < hoje` | Vencer é consequência do calendário. Materializar exigiria um gatilho que ninguém dispara |
-| **"a vencer"** | **derivado**: `status = 'vigente' and data_fim between hoje and hoje + aviso_dias` | O D-90 do `9.3` do mapa |
+| **"a iniciar"** | **derivado**: `status = 'vigente' and vigente_desde > hoje` | Contrato assinado hoje para começar em 01/10 **não** está em vigor hoje (§6.4). Um sétimo valor no enum exigiria alguém para virar a chave em 01/10 — e **não há agendador** |
+| **"vencido"** | **derivado**: `status = 'vigente' and vigente_desde <= hoje and data_fim < hoje` | Vencer é consequência do calendário. Materializar exigiria um gatilho que ninguém dispara |
+| **"a vencer"** | **derivado**: `status = 'vigente' and vigente_desde <= hoje and data_fim between hoje and hoje + aviso_dias` | O D-90 do `9.3` do mapa. A perna de `vigente_desde` impede que um contrato que ainda não começou apareça "a vencer" |
 | **"encerrado"** | **coluna `status`** | §4.2 — rescisão é decisão, não data |
 
 🔴 **Não há agendador neste projeto.** Nenhum cron, nenhuma Edge Function
@@ -1357,6 +1621,37 @@ tela como **texto informativo na ficha**, nunca como uma ação. Dívida 163.
 (`8.2` classificação e SLA), que não existe. Idem: informativo.
 
 ### 7.2 O reajuste (`6.5`) — e por que o cálculo mora só no banco
+
+**Guarda 5 (a que difere entre as RPCs, §4.9):**
+`if v_contrato.status <> 'vigente' then 42501`, com a mensagem *"só um contrato
+vigente pode receber aditivo"*.
+
+🔴 **Isto precisou ser DECIDIDO, e a redação anterior não decidia** — §4.9 dizia
+"o status exigido por esta RPC" e esta seção nunca dizia qual. Três
+implementações incompatíveis cabiam na omissão, e cada uma daria um sistema
+diferente: (a) só `'vigente'`; (b) `'aprovado'` **e** `'vigente'`; (c) qualquer
+status que não fosse `'encerrado'`/`'cancelado'` — que deixaria **aditar um
+rascunho**, isto é, registrar "o valor mudou de X para Y" num compromisso que
+ninguém assumiu ainda.
+
+**É (a), e o motivo é o significado da palavra.** Aditivo é **alteração de
+contrato em vigor**: ele existe para dizer que o combinado **mudou depois de
+valer**. Enquanto o contrato é rascunho, mudar o valor é **editar** (a policy de
+`update` permite, §4.10) e não aditar; enquanto está `em_analise` ou
+`'aprovado'`, o texto ainda não vigora e "o valor anterior" que o aditivo
+materializa (§4.6) seria um valor que **nunca cobrou nada**. Um aditivo assim
+poluiria a numeração por contrato e o relatório de reajustes com alterações que
+não são história.
+
+⚠️ **O que isso custa, dito por extenso:** um contrato **`'aprovado'` e ainda não
+assinado** com o valor errado fica **sem caminho de conserto** — o cliente não
+alcança a linha (o `USING` da policy exige `rascunho`), nenhuma RPC volta de
+`'aprovado'` para `'rascunho'`, e o aditivo agora o recusa. O único caminho é
+`encerrar_contrato` (que o deixa `'cancelado'`, §9.1) e redigir outro. É
+aceitável porque a janela é curta — entre aprovar e assinar — e porque a
+alternativa (b) compraria esse conserto ao preço de aditivos sobre contratos que
+nunca vigoraram. **Dívida 168**, e ela nomeia o conserto certo para uma fase
+futura: uma transição `aprovado → rascunho` com parecer, e não um aditivo.
 
 `registrar_aditivo_de_contrato` com `p_tipo = 'reajuste'`:
 
@@ -1426,7 +1721,13 @@ GUARDA 5 -- status in ('aprovado','vigente'). Rascunho nao tem plano.
 GUARDA 6 -- periodicidade <> 'unica', senao 22023 com a mensagem
             "contrato de cobranca unica nao tem plano de recorrencia".
             🔴 E a guarda que impede a DUPLA CONTAGEM do §8.4.
-GUARDA 7 -- p_primeira_competencia >= data_inicio, senao 22023.
+GUARDA 7 -- p_primeira_competencia >= date_trunc('month', data_inicio)::date,
+            senao 22023. 🔴 E `date_trunc`, NAO `data_inicio` puro -- ver a
+            nota abaixo.
+GUARDA 8 -- extract(day from p_primeira_competencia) = 1, senao 22023 com a
+            mensagem "a competencia e um mes: use o dia 1". Sem ela, o dia
+            errado so aparece como 23514 do check da tabela, no meio do laco,
+            depois de a funcao ja ter cancelado o plano antigo (passo 1).
 
 1. CANCELA o que sera refeito -- nunca apaga (D3):
      update contrato_cobrancas set cancelada_em = now()
@@ -1452,6 +1753,35 @@ GUARDA 7 -- p_primeira_competencia >= data_inicio, senao 22023.
 6. Devolve a contagem.
 ```
 
+🔴 **A nota que a guarda 7 exige: as duas regras não podiam se excluir, e na
+redação anterior elas se excluíam.** A guarda dizia
+`p_primeira_competencia >= data_inicio` e o `check` da tabela (§4.7) exige
+`extract(day from competencia) = 1`. Num contrato que começa **dia 10**, o mês
+de início ficava **sem competência possível**: o dia 1 daquele mês é *menor* que
+`data_inicio` e a guarda o recusava; o dia 10 é maior e o `check` o recusava.
+O resultado não era um erro visível — era **o primeiro mês de todo contrato que
+não começa dia 1 sumindo do plano**, e a diferença só apareceria na conciliação
+de Faturamento, meses depois.
+
+**A escolha, e o que ela custa.** Compara-se com o **mês** de `data_inicio`
+(`date_trunc`), porque `competencia` **é um rótulo de mês**, não a data do
+serviço — a NFS-e do `11.4` descreve *"setembro"*, não *"10 a 30 de setembro"*.
+Descartado: afrouxar o `check` para aceitar qualquer dia, o que faria a mesma
+mensalidade ser gravada como `01/09` num contrato e `10/09` noutro e destruiria
+todo agrupamento por competência — o `check` é o que torna a coluna comparável
+entre contratos.
+
+⚠️ **O preço, dito por extenso:** a **primeira** cobrança pode vencer **antes**
+de `data_inicio` — contrato que começa em 20/09 com `dia_vencimento = 10` gera a
+competência `01/09` vencendo em `10/09`, dez dias antes de o serviço existir.
+Isso é **combinado legítimo** em parte dos contratos (mensalidade antecipada) e
+erro de operação noutra parte, e o sistema não tem como distinguir. Por isso: o
+diálogo de geração **propõe** `date_trunc('month', data_inicio)` como primeira
+competência, mas **avisa** quando o vencimento resultante é anterior a
+`data_inicio` — *"a primeira cobrança vence em 10/09, antes do início da
+vigência"* — e deixa a pessoa escolher o mês seguinte com um clique.
+**Dívida 167.**
+
 **A decisão do vencimento, que precisa ser uma só:** `vencimento :=
 competencia + (dia_vencimento - 1)`. Ou seja, **a mensalidade de setembro vence
 em setembro**, no dia combinado. O arranjo "competência de setembro vencendo em
@@ -1469,7 +1799,10 @@ Rodar duas vezes seguidas com a mesma `p_primeira_competencia`: a primeira gera
 N, a segunda **cancela as N** e gera **N novas**. O resultado visível é o mesmo;
 o histórico registra as duas rodadas. ⚠️ **Isso não é um noop** — e a tela diz,
 antes de confirmar: *"isto vai substituir N cobranças previstas ainda não
-faturadas"*.
+faturadas"*, com o **N calculado na tela** por
+`cobrancasAtingidasPor(cobrancas, p_primeira_competencia, 'regerar')` (§11.1) —
+**nunca** chamando a RPC para contar, pelo mesmo motivo de §9.1: a chamada
+*faria* o que a caixa está perguntando se pode fazer.
 
 🔴 **E "ainda não faturadas" é uma promessa que esta fase NÃO consegue
 cumprir**, porque `faturas` não existe: o cancelamento acerta **todas** as
@@ -1560,8 +1893,16 @@ anterior a `data_fim` (é exatamente o que rescisão significa).
    `obrigacoes_sobreviventes`, `encerrado_por`;
 2. o cancelamento das cobranças **futuras** (`vencimento > p_data`,
    `cancelada_em is null`) — **marcadas, nunca apagadas** (§4.7). A função
-   devolve **quantas** foram, e a tela mostra o número na confirmação: *"5
-   cobranças previstas serão canceladas"*, **antes** do clique.
+   devolve **quantas** foram, e o toast de sucesso mostra esse número.
+
+⚠️ **E o número que a confirmação mostra ANTES do clique não vem daqui.** *"5
+cobranças previstas serão canceladas"* é calculado na tela por
+`cobrancasAtingidasPor` (§11.1), sobre a lista que a ficha já carregou. 🔴 **Não
+existe RPC de prévia, e chamar `encerrar_contrato` para contar é o erro que esta
+frase existe para impedir** — ela **encerra o contrato** e só depois devolve o
+número: quem a usasse para preencher o diálogo teria encerrado o contrato antes
+de o usuário confirmar. O retorno `integer` serve para **conferir depois**, não
+para perguntar antes.
 
 ### 9.2 As obrigações que sobrevivem — por que texto livre
 
@@ -1596,8 +1937,10 @@ duas semanas é justamente o que precisa aparecer. Assumido (§14 item 10).
 
 **O que garante que nunca some**, mecanicamente, e não por promessa:
 
-- **nenhum caminho da aplicação apaga contrato encerrado**: a policy de `delete`
-  exige `status = 'rascunho'` (§4.10);
+- **nenhum caminho da aplicação apaga contrato encerrado** — nem contrato que
+  **alguém já analisou**: a policy de `delete` exige `status = 'rascunho'`
+  **e `analisado_em is null`** (§4.10). A segunda perna é o que impede o autor
+  de apagar a própria reprovação;
 - **`fk_contrato_cliente` é `restrict`**: apagar um cliente com histórico
   contratual devolve `23001` — a tela traduz para *"este cliente tem contratos e
   não pode ser removido"*;
@@ -1677,7 +2020,7 @@ e o `ehSituacao` valida os três valores como `ehAbaId` valida os três de lá.
 |---|---|
 | Nº | `#numero`, ou **"sem número"** em rascunho/análise — nunca vazio |
 | Contrato | `titulo` + nome do cliente |
-| Situação | selo do `status` **mais** os derivados: **"vence em N dias"** (dentro de `aviso_dias`) e **"vencido"** (§7.1) |
+| Situação | selo do `status` **mais** os derivados: **"inicia em DD/MM"** (`vigente_desde` no futuro), **"vence em N dias"** (dentro de `aviso_dias`) e **"vencido"** (§7.1) |
 | Vigência | `data_inicio` – `data_fim`, ou **"indeterminada"** |
 | Valor | `formatBRL(valor_periodo)` + a periodicidade por extenso (*"/mês"*), `font-dado`, à direita |
 | Setor | nome do setor, ou "sem setor" |
@@ -1708,11 +2051,14 @@ Um diálogo (molde do que a fase anterior usa para a ficha de parcelas), com:
    quando o gate do Storage estiver aberto; e o botão **"Registrar
    assinatura"**.
 4. **Plano de cobrança** (`6.6`) — a tabela das competências, com as canceladas
-   **riscadas**, e o botão **"Gerar plano"** (desabilitado, com o motivo em
-   texto, quando `periodicidade = 'unica'`).
+   **riscadas**, o **total previsto** (`totalPrevistoDoContrato`, §11.1) ou
+   *"plano não gerado"* quando não há nenhuma, e o botão **"Gerar plano"**
+   (desabilitado, com o motivo em texto, quando `periodicidade = 'unica'`).
 5. **Encerramento** (`6.7`) — em contrato vigente, o botão **"Encerrar"** com
    `ConfirmDialog` que pede motivo, data e obrigações, e **mostra quantas
-   cobranças futuras serão canceladas** antes do clique. Em contrato encerrado,
+   cobranças futuras serão canceladas** antes do clique — o número sai de
+   `cobrancasAtingidasPor` sobre a lista já carregada na seção 4, **nunca** de
+   uma chamada à RPC (§9.1). Em contrato encerrado,
    o **registro**: motivo, data, quem encerrou, e as obrigações — que é o que a
    D3 existe para preservar.
 
@@ -1798,6 +2144,11 @@ hover.
   ontem → `'vencido'`; `status = 'encerrado'` com `data_fim` no futuro →
   **`'encerrado'`** (o gravado vence o derivado — é §4.2 inteira); `data_fim`
   nulo → `'vigente'`, **nunca** `'vencido'`.
+  🔴 **E o par de `vigente_desde` (§6.4):** `'vigente'` com `vigente_desde`
+  daqui a 11 dias → **`'a_iniciar'`**, e o **mesmo** contrato com
+  `vigente_desde = hoje` → `'vigente'` (âncora). Mais a borda que o derivado
+  existe para pegar: `vigente_desde` no futuro **e** `data_fim` dentro do
+  `aviso_dias` → **`'a_iniciar'`**, nunca `'a_vencer'`.
 - **`podeGerirContrato(vinculo, contrato)`** (§10.4): membro comum → `false`;
   o mesmo com `gerir_contratos` → `true` (âncora); dono → `true`; **quem tem
   `aprovar_desconto` e NÃO `gerir_contratos` → `false`** 🔴 (é o par que impede
@@ -1806,9 +2157,45 @@ hover.
 - **`rotuloDePeriodicidade`** e **`rotuloDeMotivo`**: cada valor → o texto; um
   valor desconhecido → o **próprio valor**, nunca string vazia (a tela não
   esconde dado que não entendeu).
-- **`totalPrevistoDoContrato(valorPeriodo, cobrancas)`**: soma **só** as não
-  canceladas — e uma cancelada **entre** duas válidas não muda a soma das duas
-  (âncora positiva na mesma prova).
+- **`totalPrevistoDoContrato(cobrancas)`**: soma **só** as não canceladas — e
+  uma cancelada **entre** duas válidas não muda a soma das duas (âncora positiva
+  na mesma prova). **Lista vazia → `0`**, e o teste diz isso explicitamente.
+
+  🔴 **A assinatura perdeu `valorPeriodo`, e é esse o conserto.** Com os dois
+  parâmetros, o retorno para lista vazia era **indefinido**: um implementador
+  devolveria `valorPeriodo` (*"o contrato vale um período"*), outro devolveria
+  `0` (*"nada previsto"*), e os dois passariam num teste que só olhasse listas
+  cheias — com a tela mostrando **R$ 1.000,00 de total previsto** num contrato
+  mensal de doze meses sem plano gerado, que é o número mais enganoso possível.
+  Tirar o parâmetro **elimina a pergunta**: a função soma uma lista, e lista
+  vazia soma zero. **Quem não tem plano não mostra total** — a ficha (§10.3,
+  seção 4) escreve *"plano não gerado"* no lugar do valor, e é a tela, não a
+  função pura, que decide isso.
+
+- **`cobrancasAtingidasPor(cobrancas, corte, modo)`** — a prévia **do lado do
+  cliente** que §9.1 e §8.3 prometem, sem nenhuma RPC: com `modo = 'encerrar'`
+  conta as não canceladas com `vencimento > corte`; com `modo = 'regerar'`, as
+  não canceladas com `competencia >= corte`. Provas: uma lista com três futuras,
+  duas passadas e uma já cancelada → **3** no modo `'encerrar'`; a mesma lista
+  com `corte` **depois** da última → **0** (âncora); e a já cancelada **nunca**
+  entra em nenhum dos dois modos.
+
+  🔴 **Por que uma função pura, e não uma RPC de prévia.** A tela promete *"5
+  cobranças previstas serão canceladas"* **antes** do clique (§9.1, §10.3) e
+  *"isto vai substituir N cobranças"* antes de regerar (§8.3), e a spec não
+  dizia de onde vinha o N. Sem isto escrito, o caminho que um implementador
+  acha primeiro é **chamar a própria RPC para contar** — e `encerrar_contrato`
+  **encerra o contrato** e devolve o número depois do fato: a confirmação
+  perguntaria sobre algo que já aconteceu. Não é preciso servidor nenhum para
+  esta conta: `contrato_cobrancas` é legível pela policy de `select` (§4.10) e a
+  ficha **já carregou a lista inteira** para desenhar a seção 4. A prévia é
+  aritmética sobre dado que está na tela.
+
+  ⚠️ **O preço:** a contagem da tela pode divergir da que o servidor aplica, se
+  alguém gerar plano noutra aba entre a leitura e o clique. O número **volta**
+  no retorno da RPC (`integer`, §4.9) e o toast de sucesso mostra o número
+  **real** — *"6 cobranças canceladas"* —, que é o que fecha a diferença.
+  **Dívida 171.**
 - **`ehTabelaAusente`** — reafirmação: os cinco códigos → `true`, **e** um erro
   de rede genérico → `false` (âncora, sem a qual uma função que respondesse
   `true` sempre passaria).
@@ -1849,13 +2236,33 @@ gerente com `gerir_contratos` — reusar a montagem é o que mantém o teste enx
      sentidos e a suíte passa verde);
    - `insert` citando `aprovado_por` → **`42501`**; **e** o mesmo insert **sem**
      citá-la → **passa** (âncora);
+   - 🔴 **`insert` citando `pedido_id` → `42501`** (grant de coluna, §4.11),
+     **e** o mesmo insert sem citá-la → passa (âncora). ⚠️ **É a prova de que a
+     porta lateral está fechada:** sem ela, quem tem `gerir_contratos` cria um
+     avulso vinculado a pedido arbitrário e pula todas as guardas de
+     `criar_contrato_do_pedido`;
    - `delete` de rascunho → passa; de contrato `vigente` → **zero linhas
-     afetadas** (a policy recorta) **e** a linha continua lá.
+     afetadas** (a policy recorta) **e** a linha continua lá;
+   - 🔴 **`delete` de rascunho DEVOLVIDO** (o que voltou de
+     `analisar_contrato(false)`, com `parecer` e `analisado_em` preenchidos) →
+     **zero linhas afetadas**, e a linha — **com o parecer** — continua lá. O
+     par que prende a perna nova da policy é este contra o `delete` de rascunho
+     nunca analisado, que passa.
 4. 🔴 **O gatilho de congelamento, e o sinal de verde falso.** Com a GUC
    desligada, um `update` numa linha `aprovado` **por dentro do banco** (fora de
    policy, como `postgres`) → **`42501`**; a mesma instrução **com**
    `set_config('contratos.motor','on',true)` → **passa** (âncora).
    ⚠️ **Apague o corpo do gatilho e este caso tem de ficar vermelho.**
+   - 🔴 **E a exceção do `set null`, que é o outro lado do mesmo gatilho:**
+     com um contrato **`vigente`** apontando para um pedido, um setor e um
+     usuário, **e sem GUC nenhuma**, `delete from setores where id = ...`,
+     `delete from pedidos where id = ...` e o `delete` da linha de `auth.users`
+     **todos passam**, e a linha do contrato fica com as três colunas **nulas**,
+     com valor, status e datas **intactos**. Contra eles, a âncora negativa na
+     mesma prova: um `update contratos set setor_id = <outro setor>` sem GUC na
+     mesma linha → **`42501`**. 🔴 **Sem este par, o gatilho volta a quebrar
+     `auth.admin.deleteUser`** — a armadilha do Bloco B2 da `0032` por outra
+     porta (§4.8, item 4).
 5. 🔴 **`criar_contrato_do_pedido`, e as quatro provas no mesmo caso:**
    - **o status, e são TRÊS:** sobre um **rascunho** → `42501`; sobre um
      **cancelado** → `42501`; sobre o **aprovado** → sucede (âncora).
@@ -1878,6 +2285,11 @@ gerente com `gerir_contratos` — reusar a montagem é o que mantém o teste enx
    NULO** — e o próximo aprovado ganha `numero = 3`? **Não: ganha `2`** se o
    devolvido nunca foi numerado. 🔴 **É esta a asserção:** a sequência **não**
    tem buraco. E aprovar um `rascunho` direto → `42501`.
+   ⚠️ **A devolução tem de SUCEDER, e isso é asserção própria** — não um efeito
+   colateral do caso: ela atualiza uma linha `em_analise`, que é **não-rascunho**,
+   e sem `set_config('contratos.motor','on',true)` **antes do `if`** (§6.2) o
+   gatilho a mata com `42501`. Um teste que só exercitasse o ramo aprovado
+   passaria verde com metade do `6.2` quebrada.
 7. 🔴 **Assinatura, vigência e o `greatest`.** Registrar a assinatura da
    `'empresa'` num contrato `aprovado` → status continua `'aprovado'`;
    registrar a do `'cliente'` → `'vigente'`, e `vigente_desde` = **`data_inicio`
@@ -1899,18 +2311,57 @@ gerente com `gerir_contratos` — reusar a montagem é o que mantém o teste enx
      `cancelada_em` **não nulo** e 12 novas; `count(*) = 24` e
      `count(*) where cancelada_em is null = 12`. 🔴 **Nenhuma foi apagada** — é
      a D3 aplicada ao plano;
+   - 🔴 **a competência do mês de início, que é a borda que as duas regras de
+     §4.7/§8.2 quase tornaram impossível:** contrato com `data_inicio = 10/01`
+     e plano gerado com `p_primeira_competencia = 01/01` → **sucede**, e a
+     primeira linha tem `competencia = 01/01` (o mês do início **não** some do
+     plano). Contra ela, as duas negativas: `p_primeira_competencia = 01/12`
+     do ano anterior → **`22023`** (guarda 7), e `p_primeira_competencia =
+     10/01` → **`22023`** (guarda 8, e **não** um `23514` vindo do meio do laço
+     depois de o plano antigo já ter sido cancelado);
    - 🔴 **o SNAPSHOT:** depois de `registrar_aditivo_de_contrato` com
      `tipo = 'reajuste'` e `percentual = 10`, `contratos.valor_periodo` vira
      `1100.00` **e as 12 cobranças já geradas continuam `1000.00`**. **É a
      asserção inteira.** Se o valor for derivado na leitura em vez de lido da
      coluna, ela fica vermelha;
+   - 🔴 **os OUTROS TRÊS tipos de aditivo, que a redação anterior deste caso
+     deixava passar verdes sem prova nenhuma** — o `check` de §4.6 admite
+     `'reajuste'`, `'valor'`, `'prazo'` e `'escopo'`, e a tabela de §7.2 dá
+     efeitos **diferentes** a cada um; testar só o reajuste deixaria uma
+     implementação que aplicasse `valor_periodo` nos quatro (ou em nenhum) sem
+     ninguém para notar. Cada um com a sua âncora, sobre o mesmo contrato de
+     `valor_periodo = 1100.00` e `data_fim = 31/12`:
+     - **`'valor'`** com `p_valor_novo = 900.00` → `valor_periodo = 900.00`,
+       `data_fim` **inalterada**, e a linha do aditivo com
+       `valor_anterior = 1100.00`;
+     - **`'prazo'`** com `p_data_fim_nova = 30/06 do ano seguinte` → `data_fim`
+       muda, **`valor_periodo` continua `900.00`** (âncora: prazo não mexe em
+       dinheiro), e o aditivo guarda `data_fim_anterior`;
+     - **`'escopo'`** com `p_observacao` → **nem `valor_periodo` nem `data_fim`
+       mudam**, e ainda assim **existe a linha do aditivo** com
+       `numero = 4` (âncora positiva: registrar é o efeito dele, e o `numero`
+       prova que a sequência por contrato não pulou);
+     - e a guarda 5 (§7.2) nos quatro: o mesmo `'valor'` sobre um contrato
+       **`aprovado`** e não assinado → **`42501`**, zero aditivos;
    - **encerrar** em 30/06 → `status = 'encerrado'`, `encerrado_em`,
      `motivo_encerramento = 'rescisao'`, e as cobranças com vencimento **depois**
      de 30/06 marcadas — a função devolve **6**; as **anteriores continuam sem
      `cancelada_em`** (âncora: encerrar não apaga o passado);
-   - **encerrar um contrato `aprovado` que nunca vigorou** → `status =
-     'cancelado'`, não `'encerrado'` (§9.1);
-   - **encerrar duas vezes** → **`42501`** na segunda, e a primeira intacta.
+   - 🔴 **encerrar um contrato `aprovado` que nunca vigorou** → `status =
+     'cancelado'`, não `'encerrado'` (§9.1) — **e a instrução SUCEDE**, com
+     `encerrado_em` e `motivo_encerramento` preenchidos. ⚠️ **É a asserção que
+     prende o `check` `contratos_encerramento_coerente` (§4.3):** escrito só
+     sobre `'encerrado'`, este caso morre com **`23514`** e **todo cancelamento
+     pré-vigência do sistema morre junto**. Sem ele, o defeito só apareceria no
+     primeiro cliente que desistisse antes de assinar;
+   - **encerrar duas vezes** → **`42501`** na segunda, e a primeira intacta;
+   - 🔴 **as filhas não aceitam órfão** (§4.6, §4.7): por dentro do banco (como
+     `postgres`, fora de policy), um `insert` em `contrato_aditivos` e outro em
+     `contrato_cobrancas` com `contrato_id` inexistente → **`23503`** nos dois;
+     e o mesmo `insert` com o `contrato_id` **real** → passa (âncora). ⚠️ **Sem
+     este par, a ausência das duas FKs volta em silêncio no primeiro refactor**
+     — era exatamente o estado da redação anterior, com §4.4 afirmando que as
+     três filhas usavam o alvo composto e só uma usando.
 
 ⚠️ **Os casos 3, 4, 5, 6, 7 e 8 DEVEM nascer vermelhos** — asserção antes da
 guarda existir. Regra 1 do `docs/HARNESS.md:144`; o vermelho pré-guarda vai
@@ -2009,8 +2460,9 @@ Quando ele autorizar, o rito não tem atalho:
    query só** — a `0018` respondeu `COMMIT ok` sem mudar nada.
 4. **Prova por comportamento, não por log:** reler o banco (as quatro tabelas,
    `relrowsecurity` ligado, as policies contadas em `pg_policy` — **quatro** em
-   `contratos` e **uma** em cada filha —, o gatilho em `pg_trigger`, as sete
-   funções com `EXECUTE` só para `authenticated`) e, pelo PostgREST, um `select`
+   `contratos` e **uma** em cada filha —, o gatilho em `pg_trigger`, as **oito**
+   funções: **sete** com `EXECUTE` só para `authenticated` e a de gatilho
+   **sem `EXECUTE` para ninguém**) e, pelo PostgREST, um `select`
    que devolve lista e um `rpc('encerrar_contrato')` como não-autorizado que
    devolve `42501`.
 5. 🔴 **As duas provas que só esta fase precisa:**
@@ -2030,9 +2482,9 @@ Quando ele autorizar, o rito não tem atalho:
     order by privilege_type, column_name;
    ```
 
-   **Espera-se:** `INSERT` em **16** colunas, `UPDATE` em **14**, e
-   **`numero`, `aprovado_por`, `motivo_encerramento` em nenhuma das duas**.
-   `anon` não aparece.
+   **Espera-se:** `INSERT` em **15** colunas, `UPDATE` em **14**, e
+   **`numero`, `aprovado_por`, `motivo_encerramento` e `pedido_id` em nenhuma
+   das duas**. `anon` não aparece.
 7. **Arquivos em ASCII puro**, pooler `aws-1-sa-east-1`, credenciais pelo
    `tail -1` do arquivo de credenciais (o primeiro `sbp_` é o revogado).
 8. **O gate do Storage é SEPARADO** (§6.5) e pode ficar para depois — a fase
@@ -2069,6 +2521,11 @@ das tabelas fazem isso) — mas se alguma passar a gerar, é `extensions.`.
    alteração vinda de qualquer função `definer` desta fase. Um bug dentro de uma
    delas que mexesse noutro contrato passa. Defesa: as seis RPCs mexem **só** na
    linha que travaram com `for update`, e o caso 4 prova a fronteira.
+   ⚠️ **E ele tem uma segunda saída, pequena e nomeada:** a exceção do
+   `set null` (item 4 de §4.8), sem a qual apagar usuário, setor ou pedido
+   devolveria `42501`. Ela deixa passar **zerar** um dos seis vínculos, nunca
+   trocá-lo nem mexer em valor, status ou data. Dívida 166, e o caso 4 prova os
+   dois lados.
 6. **O registro de assinatura sem provedor** (§6.3) pode ser **lido como prova**
    por quem não leu esta spec. Defesa: a dívida 144, o texto **na própria tela**
    (*"registro interno — não substitui assinatura eletrônica qualificada"*) e o
@@ -2086,9 +2543,11 @@ das tabelas fazem isso) — mas se alguma passar a gerar, é `extensions.`.
 
 ## 13. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **141–165** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **141–171** (a última hoje é a
 140, `ROADMAP:2573`), em seção nova *"Da fase Contratos — o setor 6 inteiro
-(05/09)"*.
+(05/09)"*. As **166–171** nasceram da revisão de 04/09 que consertou os doze
+defeitos desta spec — cada uma é o **preço** de um conserto, não um defeito
+remanescente.
 
 | # | Resumo |
 |---|---|
@@ -2117,6 +2576,12 @@ Entram em `docs/ROADMAP-EMPRESA.md` na numeração **141–165** (a última hoje
 | 163 | **`renovacao_automatica` é um booleano que não renova nada** — registro do combinado, insumo do `9.4` (setor 9, fora desta fase) |
 | 164 | **Não há versionamento de minuta nem cláusula padrão** (`17.1`) — o setor 17 (Jurídico) está **fora de escopo** por decisão do dono |
 | 165 | **`supabase/schema.sql` continua desatualizado** e a lacuna cresce com quatro tabelas |
+| 166 | 🔴 **O gatilho de congelamento tem uma exceção para o `set null` das FKs (§4.8, item 4)**, e ela é acoplada por lista: `c_vinculos` precisa nomear **exatamente** as colunas com FK `on delete set null`. FK nova sem entrada lá faz `auth.admin.deleteUser`, apagar setor e apagar pedido voltarem a falhar com `42501`. A brecha aceita em troca: uma função `definer` pode **zerar** um vínculo sem a GUC (nunca trocá-lo, nunca mexer em valor ou status) |
+| 167 | **A primeira cobrança pode vencer antes de `data_inicio`** (§8.2): a competência é rótulo de mês, então um contrato que começa em 20/09 com vencimento dia 10 gera `01/09` vencendo em `10/09`. A tela avisa e deixa escolher o mês seguinte; o banco não distingue mensalidade antecipada de erro de operação |
+| 168 | **Contrato `'aprovado'` e não assinado com valor errado não tem conserto** (§7.2): o cliente não alcança a linha, nenhuma RPC volta a `'rascunho'` e o aditivo exige `'vigente'`. Sai por `encerrar_contrato` (vira `'cancelado'`) e redigir outro. O conserto certo é uma transição `aprovado → rascunho` com parecer, numa fase futura |
+| 169 | 🔴 **`status = 'vigente'` não quer dizer "em vigor hoje"** (§6.4, §7.1): quem começa no futuro fica `'vigente'` com `vigente_desde` à frente, e "a iniciar" é **derivado** porque não há agendador para virar a chave. **Todo consumidor — Faturamento inclusive — tem de ler `vigente_desde`**; um `where status = 'vigente'` cru fatura contrato que ainda não começou |
+| 170 | **Rascunho devolvido não se apaga** (§4.10): a policy de `delete` exige `analisado_em is null`, para o autor não apagar a própria reprovação. Livrar-se dele exige `encerrar_contrato` (vira `'cancelado'`), e a tela troca "Apagar" por "Cancelar contrato" |
+| 171 | **A prévia de "N cobranças serão canceladas" é calculada na tela** (§11.1, §9.1, §8.3), sobre a lista já carregada — **não há RPC de prévia**, e não pode haver uma que seja a própria RPC de efeito. O número pode divergir se alguém gerar plano noutra aba; o retorno da RPC mostra o número real depois |
 
 ---
 
@@ -2203,12 +2668,47 @@ combinado (§8.2).
 · Por quê: rascunho parado é o que precisa aparecer.
 · Custo de reverter: baixo (é uma lista de status no serviço).
 
+> As **três** abaixo entraram em 04/09, na revisão que consertou os doze
+> defeitos desta spec. Elas não são desenho novo: são perguntas que a redação
+> anterior **deixava em aberto**, e que um implementador responderia sozinho —
+> cada uma de um jeito diferente do outro implementador.
+
+**11. Aditivo só em contrato `'vigente'`?** (§7.2)
+· Assumido: **sim** — guarda 5 é `status <> 'vigente'` → `42501`.
+· Por quê: aditivo é alteração de contrato **em vigor**; antes disso, mudar o
+valor é editar o rascunho, e o "valor anterior" que o aditivo materializa seria
+um valor que nunca cobrou nada.
+· Descartado: `('aprovado','vigente')`, que compraria o conserto do contrato
+aprovado-e-errado ao preço de aditivos sobre contratos que nunca vigoraram; e
+"qualquer um menos os terminais", que deixaria **aditar rascunho**.
+· Custo de reverter: **baixo** — é um `in (...)` na guarda, e nenhum dado
+gravado muda de significado. Dívida 168.
+
+**12. "A iniciar" é derivado, e não um sétimo valor do enum?** (§6.4, §7.1)
+· Assumido: **derivado** de `status = 'vigente' and vigente_desde > hoje`.
+· Por quê, em uma frase: **não há agendador** para virar a chave no dia do
+início, e estado materializado sem quem o reconcilie é a armadilha de
+`metas.status`.
+· Custo de reverter: **baixo hoje** (o enum nasce nesta migration; acrescentar
+valor antes de aplicar não custa nada), **alto depois** (`alter type add value`
+= outro par de migrations, `55P04`) — **e continuaria sem quem virasse a
+chave**, que é a objeção de fundo. Dívida 169.
+
+**13. A primeira competência pode ser o mês do início, mesmo começando dia 10?**
+(§8.2)
+· Assumido: **sim** — a guarda compara com `date_trunc('month', data_inicio)`.
+· Por quê: competência é **rótulo de mês**; a alternativa fazia o mês de início
+de todo contrato que não começa dia 1 sumir do plano.
+· ⚠️ Custo: a primeira cobrança pode vencer antes do início da vigência, e o
+banco não distingue isso de mensalidade antecipada — a tela avisa. Dívida 167.
+· Custo de reverter: baixo (é a guarda e o texto do aviso).
+
 ---
 
 ## 15. Fecho
 
 Portão verde (§11.5), `RETOMAR-AQUI.md` e a memória da temporada atualizados, as
-dívidas 141–165 registradas (§13), a divergência de plano (se houver) numa seção
+dívidas 141–171 registradas (§13), a divergência de plano (se houver) numa seção
 própria do relatório (regra 4 do `docs/HARNESS.md:147`). **Push e aplicação em
 produção só com o dono mandando.**
 
