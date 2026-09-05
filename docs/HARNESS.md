@@ -387,6 +387,15 @@ uma chamada curta** (`--print 'carregue a skill X e responda em uma linha'`)
 ⚠️ `--effort low` **conflita** com `gemini-3.8-flash-high` no CLI; a sonda de
 verificação vai com `--effort high` mesmo sendo curta.
 
+**O assento do WSL foi espelhado em 04/09** — `~/.gemini/config/plugins/` com
+`impeccable`, `ag-kit`, `code-simplifier` e `agentic-awesome-skills` (110 MB),
+mais o `settings.json` com as mesmas `permissions` do Windows.
+
+🔴 **`frontend-design` e `taste-skill` NÃO foram copiadas, de propósito.**
+O dono baniu as duas, e **ausência é controle mais forte que instrução** — no
+mesmo dia eu tinha a regra escrita e escolhi errado mesmo assim. O que não
+está instalado não se usa por engano. 
+
 ### 11.2 Por que ciclo de 3 passadas, e não uma
 
 A medição que decidiu tudo: na rodada do ERP, o auditor externo entregou em
