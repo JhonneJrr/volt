@@ -2596,7 +2596,7 @@ o banco. Gating errado não abre brecha; ele **mente para o usuário**.
   armadilha literal que `0055` documentou para `pedido_projetos` (§9.5 daquela
   spec).
   ⚠️ **A string do `select` é UMA literal, sem concatenação com `+`**
-  (`services/pedidos.ts:118-120`).
+  (`services/pedidos.ts:126-136`).
 
   🔴 **E o consumo é `contratoVivoDoPedido(p.contrato)`, NUNCA `p.contrato[0]`.**
   Este é um conserto, e o defeito era real: `uq_contrato_por_pedido_vivo` é um
@@ -3413,7 +3413,7 @@ só existe **depois** da análise.
 **13. `contratoVivoDoPedido` filtra no cliente, e não no PostgREST?** (§9.5)
 · Assumido: **sim** — função pura, `find(status !== 'cancelado')`.
 · Por quê: o filtro embarcado do PostgREST exigiria um segundo parâmetro de
-consulta fora da string literal do `select` (`services/pedidos.ts:118-120`), e
+consulta fora da string literal do `select` (`services/pedidos.ts:126-136`), e
 mudaria o comportamento do pai conforme o `!inner`; a função pura é **testável
 sem rede** e diz a regra no mesmo idioma do índice parcial.
 · ⚠️ Custo: nada no banco impede um `[0]` de voltar; só o teste dela. Dívida 166.
