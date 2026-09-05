@@ -39,6 +39,11 @@ import type { EstagioOportunidade } from '../lib/comercial';
 // retorno tabular da RPC `comissoes_do_espaco`, e duas declarações do mesmo
 // retorno divergiriam na primeira coluna que mudasse.
 import type { LinhaDeComissao, StatusPedido } from '../lib/vendas';
+// `StatusContrato` vem de `lib/contratos.ts` (fase Contratos 1, migration
+// 0057) pelo mesmo motivo de `StatusPedido` — é lá que mora a ORDEM que
+// espelha o enum `status_contrato` do banco. O módulo não importa nada, então
+// não há ciclo.
+import type { StatusContrato } from '../lib/contratos';
 
 /**
  * `public.setores` (migration 0030) — a área da empresa, criada pelo admin
@@ -396,6 +401,134 @@ type NovoClienteDocumento = Pick<LinhaClienteDocumento, 'espaco_id' | 'cliente_i
 type AtualizarClienteDocumento = Partial<Pick<LinhaClienteDocumento, 'documento' | 'tipo'>>;
 
 /**
+ * `public.contratos` (migration 0057, fase Contratos 1, setor 6 do mapa) — o
+ * contrato como entidade: geração pelos dois caminhos (`6.1`), análise e
+ * aprovação (`6.2`), assinatura sem provedor (`6.3`), vigência e SLA (`6.4`),
+ * encerramento e rescisão (`6.7`). 34 colunas — a trilha (`parecer`,
+ * `analisado_*`, `aprovado_*`, `vigente_desde`, `encerrado_*`,
+ * `motivo_encerramento`, `obrigacoes_sobreviventes`) e o aviso de
+ * encerramento (`aviso_encerramento_*`) só mudam por RPC `security definer`,
+ * NUNCA pelo grant de coluna do cliente (Bloco H da 0057).
+ *
+ * `valor_periodo` é o valor de CADA COBRANÇA, não o total do contrato — ver
+ * `Contrato.valor_periodo` em `services/contratos.ts`.
+ */
+type LinhaContrato = {
+  id: UUID;
+  espaco_id: UUID;
+  /** Nulo em rascunho/em análise; carimbado por `analisar_contrato` na aprovação. */
+  numero: number | null;
+  cliente_id: UUID;
+  /** Nulo = contrato avulso (caminho B). Não-nulo = nasceu de um pedido aprovado (caminho A). */
+  pedido_id: UUID | null;
+  setor_id: UUID | null;
+  titulo: string;
+  objeto: string | null;
+  status: StatusContrato;
+  valor_periodo: number;
+  periodicidade: 'unica' | 'mensal' | 'trimestral' | 'semestral' | 'anual';
+  dia_vencimento: number;
+  data_inicio: DataISO;
+  data_fim: DataISO | null;
+  renovacao_automatica: boolean;
+  aviso_dias: number;
+  sla_horas: number | null;
+  indice_reajuste: string | null;
+  parecer: string | null;
+  analisado_por: UUID | null;
+  analisado_em: DataHoraISO | null;
+  aprovado_por: UUID | null;
+  aprovado_em: DataHoraISO | null;
+  /** Desde quando o contrato vigora DE FATO — pode ficar no futuro. Divída 163. */
+  vigente_desde: DataISO | null;
+  encerrado_por: UUID | null;
+  encerrado_em: DataISO | null;
+  motivo_encerramento: 'vencimento' | 'rescisao' | 'distrato' | null;
+  obrigacoes_sobreviventes: string | null;
+  /** A INTENÇÃO de encerrar numa data futura — não muda `status` nem `encerrado_em`. */
+  aviso_encerramento_em: DataISO | null;
+  aviso_encerramento_motivo: 'vencimento' | 'rescisao' | 'distrato' | null;
+  aviso_encerramento_obrigacoes: string | null;
+  aviso_encerramento_por: UUID | null;
+  criado_por: UUID | null;
+  criado_em: DataHoraISO;
+};
+
+/**
+ * As QUINZE colunas do `grant insert` (Bloco H da 0057) — `espaco_id` entra
+ * (criar exige dizer em qual empresa). A trilha, `pedido_id` e `numero` ficam
+ * de fora: `pedido_id` só nasce por `criar_contrato_do_pedido`, e incluí-lo
+ * aqui seria o buraco de autorização que o comentário do Bloco H descreve.
+ * `status` fica de fora do tipo de entrada porque a policy `contratos_insert`
+ * só aceita `'rascunho'` — mandar qualquer outro valor é `42501`, nunca um
+ * caminho que o app deveria oferecer na criação.
+ */
+type NovoContrato = Pick<LinhaContrato, 'espaco_id' | 'cliente_id' | 'titulo'> &
+  Partial<
+    Pick<
+      LinhaContrato,
+      | 'setor_id'
+      | 'objeto'
+      | 'valor_periodo'
+      | 'periodicidade'
+      | 'dia_vencimento'
+      | 'data_inicio'
+      | 'data_fim'
+      | 'renovacao_automatica'
+      | 'aviso_dias'
+      | 'sla_horas'
+      | 'indice_reajuste'
+    >
+  >;
+
+/**
+ * As QUATORZE colunas do `grant update` (Bloco H da 0057) — `espaco_id` sai
+ * (mover contrato de empresa não existe). `status` ENTRA de propósito: é a
+ * única forma de o cliente executar "enviar para análise" sem uma sexta RPC —
+ * quem contém a transição é a policy `contratos_update`, não o grant. Update
+ * parcial — campo omitido não mexe na coluna.
+ */
+type AtualizarContrato = Partial<
+  Pick<
+    LinhaContrato,
+    | 'cliente_id'
+    | 'setor_id'
+    | 'titulo'
+    | 'objeto'
+    | 'status'
+    | 'valor_periodo'
+    | 'periodicidade'
+    | 'dia_vencimento'
+    | 'data_inicio'
+    | 'data_fim'
+    | 'renovacao_automatica'
+    | 'aviso_dias'
+    | 'sla_horas'
+    | 'indice_reajuste'
+  >
+>;
+
+/**
+ * `public.contrato_assinaturas` (migration 0057, `6.3`) — UMA linha por
+ * parte, PK `(espaco_id, contrato_id, parte)`. SELADA: nenhuma policy de
+ * escrita (molde de `pedido_parcelas`) — só `registrar_assinatura_de_contrato`
+ * (`security definer`) toca esta tabela. `Insert`/`Update: never`.
+ */
+type LinhaContratoAssinatura = {
+  espaco_id: UUID;
+  contrato_id: UUID;
+  parte: 'empresa' | 'cliente';
+  nome_signatario: string;
+  via: 'presencial' | 'email' | 'whatsapp' | 'correios' | 'outro';
+  assinado_em: DataHoraISO;
+  /** Caminho no bucket privado `contratos`, nunca URL. Nulo até o gate do Storage abrir (dívida 143). */
+  arquivo_path: string | null;
+  observacao: string | null;
+  registrado_por: UUID | null;
+  registrado_em: DataHoraISO;
+};
+
+/**
  * Descrição do schema `public` do Supabase, escrita à mão como fundação para
  * `createClient<Database>(...)`.
  *
@@ -714,6 +847,60 @@ export interface Database {
           },
         ];
       };
+      // ── Contratos fase 1 (0057) ────────────────────────────────────────────
+      // LER é por espaço (`espacos_meus()`); ESCREVER o rascunho avulso passa
+      // pela policy `contratos_insert`/`contratos_update`/`contratos_delete` —
+      // a trilha e o aviso de encerramento só mudam por RPC. `fk_contrato_cliente`
+      // e `fk_contrato_setor` são o que permitem os selects aninhados
+      // `cliente:clientes(nome)` e `setor:setores(nome)` em
+      // `services/contratos.ts`; `fk_contrato_pedido` é o que permite o select
+      // REVERSO `contrato:contratos(id, numero, status)` a partir de `pedidos`
+      // (T4, `services/pedidos.ts`).
+      contratos: {
+        Row: LinhaContrato;
+        Insert: NovoContrato;
+        Update: AtualizarContrato;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_contrato_cliente';
+            columns: ['espaco_id', 'cliente_id'];
+            isOneToOne: false;
+            referencedRelation: 'clientes';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_contrato_pedido';
+            columns: ['espaco_id', 'pedido_id'];
+            isOneToOne: false;
+            referencedRelation: 'pedidos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_contrato_setor';
+            columns: ['espaco_id', 'setor_id'];
+            isOneToOne: false;
+            referencedRelation: 'setores';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      // SEM policy de escrita nenhuma (Bloco G da 0057) — só
+      // `registrar_assinatura_de_contrato` (`security definer`) toca esta
+      // tabela. `Insert`/`Update: never`, mesma forma de `pedido_parcelas`.
+      contrato_assinaturas: {
+        Row: LinhaContratoAssinatura;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_assinatura_contrato';
+            columns: ['espaco_id', 'contrato_id'];
+            isOneToOne: false;
+            referencedRelation: 'contratos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
     };
     Views: Record<string, never>;
     // As RPCs `security definer` que a UI chama. Só entram aqui as que o
@@ -838,6 +1025,85 @@ export interface Database {
         Args: { p_espaco: string };
         Returns: LinhaDeComissao[];
       };
+      /**
+       * 0057 (fase Contratos 1, Bloco F, `6.1` caminho A da D1) — gera UM
+       * contrato em rascunho a partir de um pedido APROVADO. `security
+       * definer`. Devolve o id — novo, ou o já existente no clique duplo
+       * (noop deliberado, molde de `abrir_projeto_do_pedido`). NÃO aprova
+       * nada. Chamada em `services/pedidos.ts` (T4).
+       */
+      criar_contrato_do_pedido: {
+        Args: { p_pedido: string };
+        Returns: string;
+      };
+      /**
+       * 0057 (Bloco F, `6.2`) — os DOIS desfechos da análise numa função só.
+       * `p_aprovado` é `boolean`, NUNCA `undefined`/nulo na chamada — a
+       * guarda 7 recusa nulo com `22023`. Aprovado carimba `numero` por
+       * espaço (colisão concorrente devolve `23505` sob `uq_contratos_numero`
+       * — `services/contratos.ts` retenta UMA vez, molde de `aprovarPedido`).
+       * `security definer`.
+       */
+      analisar_contrato: {
+        Args: { p_contrato: string; p_aprovado: boolean; p_parecer: string };
+        Returns: void;
+      };
+      /**
+       * 0057 (Bloco F, `6.3`, D2 sem provedor) — registra a assinatura de UMA
+       * parte, idempotente por construção (PK `(espaco_id, contrato_id,
+       * parte)`). `security definer`. Devolve o `status` RESULTANTE do
+       * contrato (não um genérico `text`) — vira `'vigente'` quando as duas
+       * partes já assinaram.
+       */
+      registrar_assinatura_de_contrato: {
+        Args: {
+          p_contrato: string;
+          p_parte: string;
+          p_nome: string;
+          p_via: string;
+          p_assinado_em: string;
+          p_arquivo: string | null;
+          p_observacao: string | null;
+        };
+        Returns: StatusContrato;
+      };
+      /**
+       * 0057 (Bloco F, `6.7`, o aviso) — registra a INTENÇÃO de encerrar numa
+       * data futura, sem mudar `status` nem `encerrado_em`. `security
+       * definer`. 🔴 **NENHUM dos quatro parâmetros tem `default`** — o
+       * PostgREST resolve a sobrecarga pelo CONJUNTO DE NOMES que o corpo
+       * traz, então toda chamada manda os quatro nomeados. `p_data` NULA é a
+       * ÚNICA exceção da doutrina do nulo desta fase (§8.3 da spec):
+       * desfaz o aviso — por isso `p_motivo` e `p_obrigacoes` também aceitam
+       * `null` aqui (o modo de desfazer manda os dois nulos e a guarda 6 nem
+       * chega a olhá-los). `desfazerAvisoDeEncerramento`
+       * (`services/contratos.ts`) é a ÚNICA chamadora que envia `p_data: null`.
+       */
+      programar_encerramento: {
+        Args: {
+          p_contrato: string;
+          p_motivo: string | null;
+          p_data: string | null;
+          p_obrigacoes: string | null;
+        };
+        Returns: void;
+      };
+      /**
+       * 0057 (Bloco F, `6.7`, o desfecho, D3) — grava `'encerrado'` quando o
+       * contrato já vigorou e `'cancelado'` quando nunca vigorou (a distinção
+       * é do domínio, não da tela). `security definer`. `p_obrigacoes` é
+       * nullable (nenhuma guarda a exige); `p_motivo`/`p_data` são
+       * obrigatórios — a guarda 6/7 recusa nulo com `22023`.
+       */
+      encerrar_contrato: {
+        Args: {
+          p_contrato: string;
+          p_motivo: string;
+          p_data: string;
+          p_obrigacoes: string | null;
+        };
+        Returns: void;
+      };
     };
     Enums: {
       tipo_conta: Conta['tipo'];
@@ -854,6 +1120,8 @@ export interface Database {
       permissao_cargo: Permissao;
       // 0054 — a ORDEM espelha `STATUS_PEDIDO` de `lib/vendas.ts`, valor a valor.
       status_pedido: StatusPedido;
+      // 0057 — a ORDEM espelha `StatusContrato` de `lib/contratos.ts`, valor a valor.
+      status_contrato: StatusContrato;
     };
     CompositeTypes: Record<string, never>;
   };
