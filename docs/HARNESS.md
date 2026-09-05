@@ -349,10 +349,43 @@ as notas ficaram no scratchpad da sessão.
 | **Implementação dentro do produto** | subagente Claude | precisa ler o que existe, escrever no lugar certo e passar no portão |
 | **Ajuste pequeno de UI já existente** | subagente Claude com `impeccable` | uma passada resolve; despachar para fora não paga o handoff |
 
-**`impeccable` é a skill padrão de interface deste projeto.** Ela venceu nos
-dois motores. `frontend-design` fica como piso seguro (nunca brilhou, nunca
-quebrou). **`taste-skill` sai do caminho padrão** — foi a mais instável das
-três: tirou a maior nota de uma rodada e a única desclassificação de outra.
+🔴 **`impeccable` é a ÚNICA skill de interface — ordem do dono em 04/09:**
+*"usa sempre impeccable em todos os projetos, tanto aqui quanto nos geminis"*.
+Ela venceu nos dois motores. **`frontend-design` e `taste-skill` saem de vez**,
+inclusive como contraste ou segunda opinião: a primeira nunca brilhou, e a
+segunda foi a mais instável das três — tirou a maior nota de uma rodada e a
+única desclassificação de outra.
+
+⚠️ **Quando quiser duas opções para escolher, rode `impeccable` DUAS VEZES**,
+uma por assento (Windows e WSL), com o mesmo brief. São duas leituras da mesma
+doutrina, não uma competição — e é o que o dono pediu.
+
+🔴 **Esta decisão é CONSULTADA, não re-derivada.** Em 04/09 eu escolhi
+`taste-skill` como principal por raciocínio no momento, deixei a vencedora de
+fora e **inventei uma justificativa plausível** para isso ("`impeccable` é a de
+implementar, não a de propor") — que soa razoável e contradiz este parágrafo,
+escrito por mim no dia anterior. Raciocínio que produz explicação boa para
+escolha errada é pior que não ter explicação. **Decisão medida e registrada se
+lê antes de escolher.**
+
+### 11.1b O assento do WSL precisa ser preparado — ele NÃO herda nada
+
+Descoberto em 04/09, depois de um ciclo inteiro entregar vazio (8 passes, 87s,
+"sem html" em todos). O segundo assento é um ambiente Linux **independente**:
+
+| O que | Windows | WSL |
+|---|---|---|
+| `settings.json` com `permissions` | tinha | **não tinha** — tudo auto-negado |
+| plugins (`impeccable` etc.) | 6 pacotes | **nenhum** |
+
+**Sem permissão, o `agy` responde uma linha de erro e sai em segundos** — o
+ciclo roda os 8 passes, cada um falhando rápido, e o log diz só "sem html".
+Sintoma que parece problema de prompt e é de ambiente. **Confira o assento com
+uma chamada curta** (`--print 'carregue a skill X e responda em uma linha'`)
+**antes de lançar um ciclo longo.**
+
+⚠️ `--effort low` **conflita** com `gemini-3.8-flash-high` no CLI; a sonda de
+verificação vai com `--effort high` mesmo sendo curta.
 
 ### 11.2 Por que ciclo de 3 passadas, e não uma
 
