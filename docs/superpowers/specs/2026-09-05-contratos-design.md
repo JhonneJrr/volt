@@ -1498,6 +1498,16 @@ doze — e a empresa cobra duas vezes.
    primeira em 10/10, a última em 10/09). Gerar plano de cobrança aqui pode
    cobrar o mesmo valor duas vezes."* — com os números lidos de
    `pedido_parcelas`, não inventados;
+
+   🔴 **E o aviso repete no momento de GERAR O PLANO, não só ao trocar o
+   campo.** Trocar a periodicidade é reversível e pode acontecer minutos (ou
+   dias) antes; **gerar o plano é o ato que cria as cobranças**. Avisar só na
+   troca deixa o caminho aberto para quem mudou o campo ontem, fechou a tela e
+   voltou hoje — que é exatamente o operador distraído que a defesa 2 existe
+   para pegar. **O aviso vive no `ConfirmDialog` da geração**, com os mesmos
+   números de `pedido_parcelas`, e o botão continua habilitado (defesa 3).
+   Conferido pelo orquestrador em 04/09 ao revisar o risco de dinheiro desta
+   spec — a redação anterior prendia o aviso ao `onChange` do campo;
 3. **O banco NÃO bloqueia.** E isso é escolha, na mesma doutrina da D2 da fase
    anterior (*a política registra, não recusa*): existe o caso legítimo — um
    pedido de implantação **mais** um contrato de manutenção mensal vendidos
