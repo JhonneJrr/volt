@@ -142,6 +142,24 @@ de brief ou item de relatório, não processo novo.
 | # | Regra | Dor que ataca | Como entra |
 |---|---|---|---|
 | 1 | **Vermelho pré-conserto colado no relatório.** Teste de regressão roda ANTES do conserto e o vermelho vai literal no relatório. | Teste escrito depois do conserto não prova nada sobre o conserto. | Uma linha no brief do implementador; sem o vermelho colado, a tarefa não fecha. |
+
+🔴 **A exceção que a regra 1 tem em migration — e ela já apareceu DUAS vezes,
+em fases diferentes (04 e 05/09).** Quando a passada deliberadamente incompleta
+é uma **migration**, o **bloco de auto-verificação NÃO pode estar na forma
+final**. Motivo mecânico: migration roda como **uma transação**, e uma asserção
+que falha dá `raise exception` → **rollback de tudo**. Nenhuma tabela é criada,
+o helper que monta o banco de teste estoura, e **todos** os casos ficam
+vermelhos pelo mesmo motivo — apagando exatamente o sinal que a passada existe
+para colher.
+
+**O certo:** na passada incompleta, o bloco afere **só o que existe naquele
+momento**; ele é completado no passe seguinte, junto com as guardas. "O bloco
+vai reclamar nesta passada" **não** é instrução aceitável — reclamar, para ele,
+é derrubar a migration inteira.
+
+⚠️ **Quem escreve plano de fase com migration tem de ler isto.** Em 04/09 o
+executor descobriu sozinho, no meio da tarefa; em 05/09 o plano nasceu com o
+mesmo defeito e só a auditoria externa pegou.
 | 2 | **Catálogo de falso verde com sinal de detecção.** O sinal canônico: *apague o corpo da função e o teste continua passando*. | Cinco verdes falsos numa noite (29/08); nenhum denunciado por contagem de "N passed". | Item do checklist de revisão de teste. |
 | 3 | **Julgar o código como ele está; o diff só diz onde olhar.** | Mudança limpa linha a linha que deixa o componente incoerente. | Uma frase no prompt de revisão (interna e externa). |
 | 4 | **Divergência registrada é plano, não desvio.** Quem se afasta do plano registra a divergência; quem lê depois lê o registro, não adivinha. | Plano e código divergindo em silêncio; revisor auditando ficção. | Seção "divergências" no relatório de fase. |
