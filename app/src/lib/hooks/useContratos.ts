@@ -1,0 +1,285 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  analisarContrato,
+  apagarContrato,
+  atualizarContrato,
+  criarContrato,
+  desfazerAvisoDeEncerramento,
+  encerrarContrato,
+  listarContratos,
+  programarEncerramento,
+  registrarAssinatura,
+  traduzirErroDeContrato,
+  type AlteracaoDeContrato,
+  type Contrato,
+  type EntradaDeContrato,
+  type FiltroDeContrato,
+  type MotivoDeEncerramento,
+  type ParteDeAssinatura,
+  type ViaDeAssinatura,
+} from '../services/contratos';
+import { CHAVE_PEDIDOS } from './useVendas';
+import { criarHooksCrud, exigirEspaco } from './crud';
+import { avisar } from '../avisos';
+import type { DataHoraISO, DataISO, UUID } from '../../types';
+
+/**
+ * Contratos -- o ciclo de vida do compromisso (setor 6 do mapa, fase 1,
+ * migration 0057). Microprocessos `6.1` geracao, `6.2` analise e aprovacao,
+ * `6.3` assinatura sem provedor, `6.4` vigencia e SLA, `6.7` encerramento e
+ * rescisao. Molde: `useComissoes.ts` para o trio de RPC sem otimismo, e
+ * `useVendas.ts` para o CRUD com `criarHooksCrud`.
+ *
+ * `CHAVE_CONTRATOS` fica FORA de `app/src/lib/query-keys.ts` -- mesma decisao
+ * de `CHAVE_PEDIDOS` (`useVendas.ts:59`) e `CHAVE_COMISSOES` (`useComissoes.ts`).
+ *
+ * ⚠️ A SITUACAO (`FiltroDeContrato`) faz parte da chave de query: trocar o
+ * seletor da D3 refaz a consulta, nunca filtra em memoria.
+ *
+ * ── `criarHooksCrud` SERVE aqui, ao contrario da fase anterior de Vendas ────
+ * `contratos` tem PK `id` de coluna unica e satisfaz `T extends ComId`
+ * (`hooks/crud.ts:6-8`). **Mas `montarOtimista` e PROPRIO**: `baseOtimistaEspaco`
+ * (`crud.ts:51-59`) preenche `atualizado_em`, coluna que esta tabela nao tem
+ * (`services/contratos.ts` nao a lista em `Contrato`).
+ *
+ * ── As CINCO RPCs NAO passam por `criarHooksCrud` e NAO tem `onMutate` ──────
+ * Mostrar "aprovado"/"assinado"/"encerrado" e reverter depois que o banco
+ * recusou por alcada seria MENTIR SOBRE AUTORIZACAO -- mesma regra da fase 1
+ * de Vendas (`useAprovarPedido`/`useCancelarPedido`). Cada uma invalida a
+ * chave de CONTRATOS e a de PEDIDOS no `onSuccess` (a de pedidos porque o
+ * botao "Gerar contrato"/"Contrato #N" muda de estado). O erro passa por
+ * `traduzirErroDeContrato` (T3), NUNCA por `mensagemDoBanco`: essas RPCs
+ * levantam `22023` com textos de dominio proprios (doutrina do nulo, §4.7.0
+ * da spec) que so aquele tradutor conhece.
+ *
+ * ⚠️ `useEncerrarContrato` serve TANTO o botao "Encerrar" quanto "Cancelar
+ * contrato" -- e a MESMA RPC (`encerrar_contrato`) para os dois: o banco
+ * decide se grava `'encerrado'` ou `'cancelado'` por `v_ja_vigorou`
+ * (`services/contratos.ts`, docblock de `encerrarContrato`). O chamador (a
+ * ficha, T9) ja sabe qual dos dois e, porque e a MESMA pura
+ * `desfechoDoContrato` (`lib/contratos.ts`, T1) que decidiu mostrar um botao
+ * ou outro -- por isso a mutacao recebe esse resultado como `desfecho` e
+ * escolhe o toast por ele, em vez de inventar uma sexta RPC so para devolver
+ * o status.
+ */
+
+export const CHAVE_CONTRATOS = ['contratos'] as const;
+
+export function useContratos(espacoId: UUID | null, situacao: FiltroDeContrato) {
+  return useQuery({
+    queryKey: [...CHAVE_CONTRATOS, espacoId, situacao],
+    queryFn: () => listarContratos(espacoId as UUID, situacao),
+    enabled: espacoId !== null,
+  });
+}
+
+function invalidarContratosEPedidos(
+  queryClient: ReturnType<typeof useQueryClient>,
+  espacoId: UUID | null,
+): void {
+  // Prefixo, sem a situacao: invalida TODOS os recortes (D3) de uma vez.
+  queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, espacoId] });
+  queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
+}
+
+/** A fabrica roda a cada render -- barato, mesmo padrao de `useVendas.ts:73`. */
+function crudDeContratos(espacoId: UUID | null, situacao: FiltroDeContrato) {
+  return criarHooksCrud<Contrato, EntradaDeContrato, AlteracaoDeContrato>(
+    {
+      baseKey: [...CHAVE_CONTRATOS, espacoId, situacao],
+      criar: (novo) => criarContrato(exigirEspaco(espacoId) as UUID, novo),
+      atualizar: (id, alteracoes) => atualizarContrato(id, alteracoes),
+      remover: (id) => apagarContrato(id),
+      // Nasce SEMPRE 'rascunho', caminho AVULSO (`pedido_id` nulo) -- o
+      // caminho A (T4/T11) nao passa por aqui. Os defaults espelham o Bloco B
+      // da 0057, documentados no docblock de `EntradaDeContrato`
+      // (`services/contratos.ts`): 0/'unica'/10/hoje/false/90/null.
+      montarOtimista: (novo) => ({
+        id: crypto.randomUUID(),
+        espaco_id: espacoId ?? '',
+        numero: null,
+        cliente_id: novo.cliente_id,
+        pedido_id: null,
+        setor_id: novo.setor_id ?? null,
+        titulo: novo.titulo,
+        objeto: novo.objeto ?? null,
+        status: 'rascunho',
+        valor_periodo: novo.valor_periodo ?? 0,
+        periodicidade: novo.periodicidade ?? 'unica',
+        dia_vencimento: novo.dia_vencimento ?? 10,
+        data_inicio: novo.data_inicio ?? (new Date().toISOString().slice(0, 10) as DataISO),
+        data_fim: novo.data_fim ?? null,
+        renovacao_automatica: novo.renovacao_automatica ?? false,
+        aviso_dias: novo.aviso_dias ?? 90,
+        sla_horas: novo.sla_horas ?? null,
+        indice_reajuste: novo.indice_reajuste ?? null,
+        parecer: null,
+        analisado_por: null,
+        analisado_em: null,
+        aprovado_por: null,
+        aprovado_em: null,
+        vigente_desde: null,
+        encerrado_por: null,
+        encerrado_em: null,
+        motivo_encerramento: null,
+        obrigacoes_sobreviventes: null,
+        aviso_encerramento_em: null,
+        aviso_encerramento_motivo: null,
+        aviso_encerramento_obrigacoes: null,
+        aviso_encerramento_por: null,
+        criado_por: null,
+        criado_em: new Date().toISOString() as DataHoraISO,
+        // O nome de cliente/setor so o servidor resolve (join) -- mesmo
+        // molde de `useVendas.ts:101-104`.
+        cliente: null,
+        setor: null,
+      }),
+    },
+    {
+      // ⚠️ "Enviado para analise" (a transicao de status pela mesma
+      // `atualizarContrato`) NAO nasce aqui -- e decisao de quem chama a
+      // mutacao (a ficha, T8/T9), fora do escopo desta tarefa de hooks.
+      avisos: {
+        criar: 'Contrato salvo',
+        atualizar: 'Contrato salvo',
+        remover: 'Contrato apagado',
+      },
+    },
+  );
+}
+
+export function useCriarContrato(espacoId: UUID | null, situacao: FiltroDeContrato) {
+  return crudDeContratos(espacoId, situacao).useCriar();
+}
+
+export function useAtualizarContrato(espacoId: UUID | null, situacao: FiltroDeContrato) {
+  return crudDeContratos(espacoId, situacao).useAtualizar();
+}
+
+export function useApagarContrato(espacoId: UUID | null, situacao: FiltroDeContrato) {
+  return crudDeContratos(espacoId, situacao).useRemover();
+}
+
+/**
+ * `6.2` -- aprova ou devolve o contrato em analise. SEM `onMutate`: ver
+ * docblock do topo do arquivo. O toast depende do RESULTADO ('aprovado'`
+ * ou `'devolvido'`), nao de um texto estatico.
+ */
+export function useAnalisarContrato(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      contratoId,
+      aprovado,
+      parecer,
+    }: {
+      contratoId: UUID;
+      aprovado: boolean;
+      parecer: string;
+    }) => analisarContrato(contratoId, aprovado, parecer),
+    onSuccess: (_dado, variaveis) => {
+      invalidarContratosEPedidos(queryClient, espacoId);
+      avisar.sucesso(variaveis.aprovado ? 'Contrato aprovado' : 'Contrato devolvido');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
+  });
+}
+
+/** `6.3` -- registra a assinatura de UMA parte (empresa OU cliente). SEM `onMutate`. */
+export function useRegistrarAssinatura(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      contratoId,
+      parte,
+      nome,
+      via,
+      assinadoEm,
+      arquivo,
+      observacao,
+    }: {
+      contratoId: UUID;
+      parte: ParteDeAssinatura;
+      nome: string;
+      via: ViaDeAssinatura;
+      assinadoEm: DataHoraISO;
+      arquivo: string | null;
+      observacao: string | null;
+    }) => registrarAssinatura(contratoId, parte, nome, via, assinadoEm, arquivo, observacao),
+    onSuccess: () => {
+      invalidarContratosEPedidos(queryClient, espacoId);
+      avisar.sucesso('Assinatura registrada');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
+  });
+}
+
+/** `6.7` -- a INTENCAO de encerrar numa data futura (o aviso). SEM `onMutate`. */
+export function useProgramarEncerramento(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      contratoId,
+      motivo,
+      data,
+      obrigacoes,
+    }: {
+      contratoId: UUID;
+      motivo: MotivoDeEncerramento;
+      data: DataISO;
+      obrigacoes: string | null;
+    }) => programarEncerramento(contratoId, motivo, data, obrigacoes),
+    onSuccess: () => {
+      invalidarContratosEPedidos(queryClient, espacoId);
+      avisar.sucesso('Aviso registrado');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
+  });
+}
+
+/**
+ * `6.7` -- desfaz o aviso de encerramento. SEM `onMutate`.
+ * `desfazerAvisoDeEncerramento` (T3) ja manda os QUATRO parametros nomeados,
+ * com os TRES nulos -- este hook so encaminha o `contratoId`.
+ */
+export function useDesfazerAviso(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (contratoId: UUID) => desfazerAvisoDeEncerramento(contratoId),
+    onSuccess: () => {
+      invalidarContratosEPedidos(queryClient, espacoId);
+      avisar.sucesso('Aviso desfeito');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
+  });
+}
+
+/**
+ * `6.7` -- o DESFECHO. SEM `onMutate`. `desfecho` vem do CHAMADOR (a ficha,
+ * T9), que ja rodou `desfechoDoContrato` (T1) para decidir se mostra o botao
+ * "Encerrar" ou "Cancelar contrato" -- ver docblock do topo do arquivo.
+ */
+export function useEncerrarContrato(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      contratoId,
+      motivo,
+      data,
+      obrigacoes,
+    }: {
+      contratoId: UUID;
+      motivo: MotivoDeEncerramento;
+      data: DataISO;
+      obrigacoes: string | null;
+      desfecho: 'encerrar' | 'cancelar';
+    }) => encerrarContrato(contratoId, motivo, data, obrigacoes),
+    onSuccess: (_dado, variaveis) => {
+      invalidarContratosEPedidos(queryClient, espacoId);
+      avisar.sucesso(variaveis.desfecho === 'cancelar' ? 'Contrato cancelado' : 'Contrato encerrado');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
+  });
+}
+
+export { ehTabelaAusente } from '../tabelaAusente';

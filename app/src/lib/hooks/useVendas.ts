@@ -5,6 +5,7 @@ import {
   aprovarPedido,
   atualizarPedido,
   cancelarPedido,
+  criarContratoDoPedido,
   criarPedido,
   duplicarPedido,
   listarPedidos,
@@ -13,8 +14,11 @@ import {
   type EntradaDePedido,
   type Pedido,
 } from '../services/pedidos';
+import { traduzirErroDeContrato } from '../services/contratos';
 import { criarHooksCrud, exigirEspaco } from './crud';
 import { CHAVE_PROJETOS } from './useProjetos';
+import { CHAVE_CONTRATOS } from './useContratos';
+import { avisar } from '../avisos';
 import { queryKeys } from '../query-keys';
 import type { UUID } from '../../types';
 
@@ -215,5 +219,28 @@ export function useAbrirProjetoDoPedido(espacoId: UUID | null) {
       queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
       queryClient.invalidateQueries({ queryKey: [...CHAVE_PROJETOS, espacoId] });
     },
+  });
+}
+
+/**
+ * `6.1`, caminho A -- gera o contrato a partir de um pedido APROVADO
+ * (`criar_contrato_do_pedido`, T4). SEM `onMutate`, mesmo motivo das outras
+ * RPCs de contrato (`useContratos.ts`): mostrar "gerado" e reverter depois
+ * que o banco recusou por alcada seria MENTIR SOBRE AUTORIZACAO. Invalida
+ * PEDIDOS (o aninhado `contrato` mudou) E CONTRATOS (uma linha nova nasceu).
+ * Clique duplo e noop na RPC -- devolve o MESMO id, e as duas chaves sao
+ * invalidadas do mesmo jeito. Erro por `traduzirErroDeContrato`, nao por
+ * `mensagemDoBanco` -- mesma razao do resto da familia de contratos.
+ */
+export function useCriarContratoDoPedido(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (pedidoId: string) => criarContratoDoPedido(pedidoId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, espacoId] });
+      avisar.sucesso('Contrato gerado');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
   });
 }
