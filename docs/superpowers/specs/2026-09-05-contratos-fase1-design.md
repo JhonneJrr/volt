@@ -1022,7 +1022,10 @@ nomeada como **dívida 168**. A diferença entre a exceção e o defeito é escr
 ramo que executa sem que ninguém tenha decidido nada.**
 
 ⚠️ **E a prova mora no teste, não na revisão:** cada perna de nulo acrescentada
-tem uma negativa própria em §10.2 (casos 6 e 8), com a âncora positiva ao lado.
+tem uma negativa própria em §10.2 (casos 6, **7** e 8), com a âncora positiva ao
+lado. ⚠️ **O caso 7 entrou nesta lista depois**, e a ausência dele era a própria
+doutrina descumprida: `registrar_assinatura_de_contrato` não tinha guarda de
+argumento nenhuma (§6.4, guardas 6–9) **nem** negativa no teste.
 Sem a negativa, remover a perna num refactor deixa a suíte **verde**.
 
 #### 4.7.1 A função auxiliar `posso_gerir_contrato` — e por que ela existe aqui e não nas policies
@@ -1162,7 +1165,9 @@ create policy contratos_insert on public.contratos
 --   CHECK  status in ('rascunho','em_analise') -> a UNICA transicao que o
 --          cliente faz e "enviar para analise" (§6.1).
 -- De 'em_analise' em diante o cliente nao alcanca a linha por nenhuma via --
--- o `USING` recusa antes de o gatilho precisar falar.
+-- o `USING` a RECORTA antes de o gatilho precisar falar. E RECORTAR NAO E
+-- RECUSAR: o comando volta com ZERO LINHAS AFETADAS e SUCESSO, nunca 42501.
+-- Quem levanta e o WITH CHECK. Ver §10.2, caso 3, e o CLAUDE.md.
 create policy contratos_update on public.contratos
   for update to authenticated
   using (
@@ -1748,6 +1753,63 @@ Assinar rascunho não existe; assinar encerrado, menos ainda. `'vigente'` entra
 para o caso de **correção** (re-registrar a assinatura da mesma parte com a via
 certa), que o `on conflict` abaixo resolve.
 
+🔴 **Guardas 6 a 9 — OS ARGUMENTOS, e elas correm ANTES do `insert`.** São a
+aplicação literal da doutrina do nulo (§4.7.0) a esta RPC, e a ordem é a da
+doutrina: **a perna de nulo primeiro, em cada uma.**
+
+```
+-- 6. A PARTE, e ela vem primeiro porque e ela que decide QUAL LINHA o
+--    `on conflict (espaco_id, contrato_id, parte)` acerta.
+if p_parte is null or p_parte not in ('empresa','cliente') then
+  raise exception '%', c_parte_invalida using errcode = '22023';
+end if;
+-- 7. O NOME DE QUEM ASSINOU -- `btrim`, nao `is not null` (§4.7.0, regra 3):
+--    a tela devolve string vazia quando o usuario apaga o campo.
+if coalesce(pg_catalog.btrim(p_nome), '') = '' then
+  raise exception '%', c_sem_signatario using errcode = '22023';
+end if;
+-- 8. A VIA -- a mesma lista do `check` de §4.5, e `outro` ja e a valvula.
+if p_via is null
+   or p_via not in ('presencial','email','whatsapp','correios','outro') then
+  raise exception '%', c_via_invalida using errcode = '22023';
+end if;
+-- 9. A DATA DO ATO. `is null` basta -- date/timestamptz nao tem "vazio".
+if p_assinado_em is null then
+  raise exception '%', c_sem_data using errcode = '22023';
+end if;
+```
+
+com as mensagens *"a assinatura precisa dizer qual parte assinou"*, *"a
+assinatura precisa de quem assinou"*, *"a assinatura precisa da via"* e *"a
+assinatura precisa da data do ato"*.
+
+🔴 **Por que a versão anterior estava errada — e ela era uma promessa quebrada
+dentro da própria spec.** A §6.2 justifica o `btrim` do parecer dizendo que ele
+é *"o mesmo molde do `check` de `titulo` (§4.3) e **da guarda de
+`nome_signatario`**"* — e **essa guarda não existia**: esta RPC ia da guarda 5
+direto para o `insert`. O efeito, argumento por argumento: `p_nome` nulo morria
+no `not null` da coluna com **`23502`**; `p_nome = '  '` morria no `check`
+`contrato_assinaturas_nome_nao_vazio` com **`23514`**; `p_parte` e `p_via`
+inválidos morriam nos `check` de §4.5 com **`23514`**, e nulos com **`23502`**;
+`p_assinado_em` nulo, **`23502`**. É exatamente o que a doutrina proíbe na regra
+2: **constraint é rede, não porta.** Quando a constraint fala primeiro, o
+usuário lê *"contrato_assinaturas_nome_nao_vazio"* onde deveria ler *"a
+assinatura precisa de quem assinou"*, e a camada de serviço não tem `22023`
+nenhum para traduzir — ela traduz `22023`, não `23514`.
+
+⚠️ **E não é só mensagem: `p_parte` decide a identidade da linha.** A transição
+para `'vigente'`, logo abaixo, é disparada por `count(*) = 2` em
+`contrato_assinaturas`. A parte é a terceira coluna da PK, e é ela que garante
+que essas duas linhas sejam **a da empresa e a do cliente** — nunca duas de
+qualquer outra coisa. Deixar a validação só no `check` da coluna é amarrar o
+gatilho da vigência a uma constraint que uma migration futura pode afrouxar sem
+ninguém olhar para esta RPC. A guarda 6 é o lugar onde a regra fica ao lado de
+quem depende dela.
+
+⚠️ **As quatro guardas correm antes de qualquer escrita**, e a asserção que
+prova isso é *"zero linhas em `contrato_assinaturas` e o contrato continua
+`'aprovado'`"* (§10.2, caso 7).
+
 ```
 insert into public.contrato_assinaturas
   (espaco_id, contrato_id, parte, nome_signatario, via, assinado_em,
@@ -1861,6 +1923,16 @@ bucket, sem NENHUMA linha apontando para ele"*.
 | **"a vencer"** | **derivado**: `status = 'vigente' and vigente_desde <= hoje and data_fim between hoje and hoje + aviso_dias` | O D-90 do `9.3` do mapa. A perna de `vigente_desde` impede que um contrato que ainda não começou apareça "a vencer" |
 | **"encerramento avisado"** | **derivado**: `aviso_encerramento_em is not null` (§8.3) | O aviso é uma **intenção datada**, e ela não muda estado nenhum. O selo diz **"encerra em DD/MM"**, ou **"encerramento vencido — efetive"** quando a data já passou e ninguém efetivou |
 | **"encerrado"** | **coluna `status`** | §4.2 — rescisão é decisão, não data |
+| 🔴 **"rascunho", "em análise", "aprovado" e "cancelado"** | **coluna `status`** — `situacaoDoContrato` **devolve o próprio valor de `status`** | Nenhum dos quatro depende do calendário: não há derivado possível, e por isso o gravado passa reto. É a **mesma** regra da linha acima (o gravado vence o derivado, §4.2), escrita para os quatro que faltavam |
+
+🔴 **Os SEIS estados têm retorno fixado, e a versão anterior fixava DOIS.**
+`situacaoDoContrato` só tinha comportamento escrito para `'vigente'` (com os
+cinco derivados) e para `'encerrado'`. Os outros quatro ficavam sem contrato de
+retorno — e uma implementação que caísse num `default` errado, ou devolvesse
+`'vigente'` para um rascunho, **passaria a suíte inteira**, porque não havia
+asserção sobre eles. É o mesmo buraco que §10.1 acabou de fechar em
+`desfechoDoContrato` (o caso `'em_analise'` que faltava): *estado sem prova é
+estado sem comportamento*. Os quatro casos novos estão em §10.1.
 
 🔴 **Não há agendador neste projeto.** Nenhum cron, nenhuma Edge Function
 periódica, nenhum `pg_cron`. **Consequência dita por extenso, para o dono não
@@ -2318,7 +2390,7 @@ e o `ehSituacao` valida os três valores como `ehAbaId` valida os três de lá.
 |---|---|
 | Nº | `#numero`, ou **"sem número"** em rascunho/análise — nunca vazio |
 | Contrato | `titulo` + nome do cliente |
-| Situação | selo do `status` **mais** os derivados: **"inicia em DD/MM"** (`vigente_desde` no futuro), **"vence em N dias"** (dentro de `aviso_dias`), **"vencido"**, e **"encerra em DD/MM"** / **"encerramento vencido"** quando há aviso (§7.1) |
+| Situação | **um** selo, e quem o decide é `situacaoDoContrato` (§7.1, §10.1) — nunca um `if` no JSX. Nos quatro estados que não dependem do calendário (`'rascunho'`, `'em_analise'`, `'aprovado'`, `'cancelado'`) e no `'encerrado'`, ela devolve **o próprio `status`** e o selo é `rotuloDeSituacao(status)`; só em `'vigente'` entram os derivados: **"inicia em DD/MM"** (`vigente_desde` no futuro), **"vence em N dias"** (dentro de `aviso_dias`), **"vencido"**, e **"encerra em DD/MM"** / **"encerramento vencido"** quando há aviso (§7.1) |
 | Vigência | `data_inicio` – `data_fim`, ou **"indeterminada"** |
 | Valor | `formatBRL(valor_periodo)` + a periodicidade por extenso (*"/mês"*), `font-dado`, à direita |
 | Setor | nome do setor, ou "sem setor" |
@@ -2365,6 +2437,13 @@ Um diálogo (molde do que a fase anterior usa para a ficha de parcelas), com:
    quando o gate do Storage estiver aberto; o botão **"Registrar assinatura"**;
    e a frase que a dívida 144 exige: *"registro interno — não substitui
    assinatura eletrônica qualificada"*.
+   ⚠️ **E o diálogo espelha as guardas 6–9 (§6.4), como a seção 2 espelha as 6/7
+   de §6.2:** parte vem de **dois botões fixos** (empresa/cliente), via de um
+   `select` com **os cinco valores da lista**, e nome e data são obrigatórios,
+   com o botão desabilitado enquanto o nome estiver em branco. O `22023` que
+   voltaria é traduzido para a frase do domínio — *"a assinatura precisa de quem
+   assinou"* —, e essa é a rede; a porta é a tela não oferecer um caminho que
+   produza nulo.
 4. **Desfecho** (`6.7`) — 🔴 **a seção existe em TODO status, e tem quatro
    caras.** A regra que decide qual é literalmente a de §8.2, para o botão nunca
    prometer o que a RPC recusa:
@@ -2623,6 +2702,25 @@ docblock do arquivo diz isso na primeira linha.
   mesma linha** — um contrato que vence em 30 dias **e** tem aviso para daqui a
   10 mostra o aviso, porque é a informação que muda o que alguém faz hoje. O
   teste fixa essa precedência com um contrato que satisfaz os dois.
+  🔴 **E os QUATRO ESTADOS QUE FALTAVAM, um caso cada** (§7.1): `'rascunho'` →
+  **`'rascunho'`**; `'em_analise'` → **`'em_analise'`**; `'aprovado'` →
+  **`'aprovado'`**; `'cancelado'` → **`'cancelado'`**. Em todos, **com
+  `data_fim` ONTEM na mesma linha** — é essa metade que faz a asserção valer
+  alguma coisa: sem ela, uma implementação que calculasse o derivado antes de
+  olhar o `status` devolveria `'vencido'` para um rascunho e o caso passaria
+  igual.
+  ⚠️ **Por que a versão anterior estava errada:** ela fixava o retorno de
+  **dois** dos seis estados — `'vigente'` (com os cinco derivados) e
+  `'encerrado'`. Nos outros quatro a função não tinha comportamento
+  especificado **nem prova**, e um `switch` sem os `case` (ou um `default`
+  devolvendo `'vigente'`) passaria a suíte inteira — o defeito só apareceria na
+  coluna Situação da lista (§9.2), com um contrato cancelado exibindo selo de
+  vigência. É literalmente o buraco que o caso `'em_analise'` de
+  `desfechoDoContrato` fechou logo abaixo, e a irmã dele tinha **quatro**.
+  🔴 **Com estes quatro, `situacaoDoContrato` passa a ter os SEIS estados do
+  enum fixados**, no mesmo padrão que `desfechoDoContrato` já cumpria — e é essa
+  simetria entre as duas puras que o próximo leitor confere quando o enum
+  crescer.
 - **`podeGerirContrato(vinculo, contrato)`** (§9.4): membro comum → `false`;
   o mesmo com `gerir_contratos` → `true` (âncora); dono → `true`; **quem tem
   `aprovar_desconto` e NÃO `gerir_contratos` → `false`** 🔴 (é o par que impede
@@ -2717,7 +2815,19 @@ gerente com `gerir_contratos` — reusar a montagem é o que mantém o teste enx
      **passa** (é a única transição do cliente);
    - `update ... set status = 'vigente'` num rascunho → **`42501`** (o
      `WITH CHECK`), e o status continua `'rascunho'`;
-   - `update` qualquer coisa numa linha `em_analise` → **`42501`** (o `USING`);
+   - 🔴 **`update` qualquer coisa numa linha `em_analise` → ZERO LINHAS
+     AFETADAS e SUCESSO** (o `USING` **recorta a linha**), **e a releitura na
+     mesma prova mostra o campo com o valor ANTIGO**;
+     ⚠️ **a redação anterior esperava `42501` aqui, e ela nasceria vermelha na
+     primeira execução.** RLS **filtra** em `update` e `delete` — o `USING` tira
+     a linha do alcance do comando e o Postgres responde sucesso com
+     `affectedRows = 0`; **só o `WITH CHECK` levanta**. Está registrado como
+     armadilha do projeto no `CLAUDE.md` (05/09) porque o mesmo erro apareceu
+     **duas vezes em dois dias, em specs diferentes**. E as **duas** metades são
+     obrigatórias: sem a releitura, um `update` que falhou por **outro** motivo
+     (coluna fora do grant, predicado de setor, gatilho) também devolve zero
+     linhas e o teste passa verde pela razão errada. É exatamente o par que o
+     `delete` de contrato `vigente`, abaixo, já escrevia certo;
    - `update contratos set numero = 7` num rascunho → **`42501`** (grant de
      coluna), **e** o mesmo usuário **consegue** editar `titulo` na mesma prova
      (âncora — sem ela, a lista de quatorze colunas pode estar errada nos dois
@@ -2829,8 +2939,29 @@ gerente com `gerir_contratos` — reusar a montagem é o que mantém o teste enx
    `current_date`). Re-registrar a `'empresa'` com outra via → **uma** linha
    (o `on conflict`), com a via nova **e o `arquivo_path` antigo preservado**
    quando o novo vem nulo. `insert` direto em `contrato_assinaturas` por
-   qualquer um dos atores → **`42501`** (nenhuma policy de escrita), **e** o
+   qualquer um dos atores → **`42501`** (nenhuma policy de escrita, e `insert`
+   sem policy **levanta** — é o `WITH CHECK` ausente, não um `USING`), **e** o
    `select` funciona para os três (âncora: a tabela existe e é legível).
+   - 🔴 **AS NEGATIVAS DE ARGUMENTO — quatro guardas, CINCO provas** (guardas
+     6–9 de §6.4, a doutrina de §4.7.0), todas no contrato `'aprovado'`:
+     `p_parte = 'testemunha'` → **`22023`**; `p_nome = null` → **`22023`**;
+     `p_nome = '   '` (só espaços) → **`22023`**; `p_via = 'pombo'` →
+     **`22023`**; `p_assinado_em = null` → **`22023`**. **O nome tem duas
+     provas** porque a guarda é `btrim`, e sem a dos espaços um
+     `p_nome is not null` passa verde — é o mesmo par que o parecer do caso 6.
+     Em todas as cinco, **`count(*) = 0` em `contrato_assinaturas` e o contrato
+     continua `'aprovado'`** — é essa segunda metade que prova que a guarda
+     correu **antes** do `insert`. A âncora positiva é a primeira asserção deste
+     caso, que já está aqui.
+     ⚠️ **É `erroDe(...)` comparando `22023`, nunca `toBeTruthy()`:** sem as
+     guardas as cinco chamadas falham do mesmo jeito — o nome nulo e a data nula
+     com **`23502`**, o nome em branco e as duas listas inválidas com
+     **`23514`** —, e um teste escrito como *"deu erro"* **passa verde com as
+     quatro guardas ausentes**. É o código do erro que prende o conserto.
+     🔴 **Por que este caso precisava disto:** ele era o único da suíte **sem
+     negativa nenhuma de parâmetro**, num arquivo cujo §4.7.0 exige *"cada perna
+     de nulo com negativa própria em §10.2, senão remover a perna num refactor
+     deixa a suíte verde"*. A spec violava a própria doutrina no caso 7.
 8. 🔴 **Encerramento, cancelamento e o aviso — o caso que concentra o que a
    terceira auditoria pegou.** ⚠️ **Nenhuma data literal aqui:** `hoje` é
    `current_date`, e tudo o mais é `hoje ± interval`.
@@ -3059,7 +3190,8 @@ das tabelas fazem isso) — mas se alguma passar a gerar, é `extensions.`.
    que está escrita e não roda, porque o parâmetro veio nulo.** Ela é pior que a
    guarda ausente — passa em revisão. Defesa: a **doutrina do nulo (§4.7.0)**,
    que manda a perna `is null` vir explícita e primeiro, e as negativas de nulo
-   dos casos 6 e 8, que comparam o **código** do erro (`22023`) e não só "falhou".
+   dos casos 6, 7 e 8, que comparam o **código** do erro (`22023`) e não só
+   "falhou".
 3. 🔴 **O grant de coluna de `contratos`**, e ele falha **silenciosamente nos
    dois sentidos**: coluna esquecida na lista → o campo para de salvar com
    `42501`; coluna a mais → a trilha de auditoria vira ficção. Defesa: a
