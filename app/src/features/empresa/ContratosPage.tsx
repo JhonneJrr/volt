@@ -206,8 +206,14 @@ function LinhaDeContrato({ contrato, hoje }: { contrato: Contrato; hoje: Date })
   return (
     <tr data-testid="contrato-linha" className="border-b border-border-glass/60 last:border-0">
       <th scope="row" className="num px-5 py-3 text-left font-medium text-text-primary sm:px-6">
+        {/*
+          `sem número` (minúsculo, sem a palavra "Contrato") é o rótulo DESTA
+          coluna -- o plano o separa de propósito do `Contrato sem número` do
+          botão na aba Pedidos: lá o texto é o rótulo inteiro de um link, aqui é
+          o conteúdo de uma célula que já vive sob o cabeçalho "Nº".
+        */}
         {contrato.numero === null ? (
-          <span className="text-text-muted italic">Contrato sem número</span>
+          <span className="text-text-muted italic">sem número</span>
         ) : (
           `#${contrato.numero}`
         )}
