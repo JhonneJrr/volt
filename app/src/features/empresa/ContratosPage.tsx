@@ -1,0 +1,300 @@
+import { useSearchParams } from 'react-router-dom';
+import { GlassCard, cn } from '../../components/ui';
+import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
+import { ehTabelaAusente, useContratos } from '../../lib/hooks';
+import { rotuloDePeriodicidade, rotuloDeSituacao, situacaoDoContrato } from '../../lib/contratos';
+import type { Contrato, FiltroDeContrato } from '../../lib/services/contratos';
+import { formatBRL } from '../../lib/format';
+import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
+
+/**
+ * Contratos (fase 1, 05/09/2026) -- a 12ª aba do Volt Empresa, abrindo o setor
+ * 6 do mapa. `6.1` geração de contrato. Casco reusado de `PedidosDoEspaco.tsx`
+ * e `ComissoesDoEspaco.tsx`.
+ *
+ * ⚠️ Esta tarefa (T6) cria a lista SEM o botão "Novo contrato" e SEM a ficha
+ * por linha -- o diálogo avulso é T7 e a ficha é T8/T9. A página ainda NÃO é
+ * roteada (T10) -- um componente não referenciado compila, um `import` para
+ * arquivo ausente não.
+ *
+ * ── O elemento memorável da fase: um lugar só, dois recortes (D3) ───────────
+ * O seletor `Em andamento` · `Encerrados` · `Todos` é a ÚNICA ousadia desta
+ * tela -- o resto é quieto de propósito (spec §8.5, "Direção de design" do
+ * plano). `?situacao=` é a mesma máquina de `?aba=` em `VendasPage.tsx` --
+ * `useSearchParams` + `{ replace: true }`, padrão `'andamento'`.
+ *
+ * Os TRÊS recortes são chamadas SEPARADAS de `useContratos` -- não um filtro
+ * em memória por cima de uma única busca: o docblock de `useContratos.ts`
+ * exige que trocar o seletor REFAÇA a consulta, porque a situação faz parte
+ * da chave da query. As contagens dos dois recortes que não estão na tela
+ * (para o número ao lado de cada botão) vêm dessas mesmas duas buscas --
+ * ambas leves e cacheadas, nunca um quarto endpoint.
+ *
+ * ── A coluna Situação é a `situacaoDoContrato` (T1), NUNCA um `if` no JSX ──
+ * O gravado vence o derivado (§4.2): só `'vigente'` ganha selo derivado
+ * ("inicia em DD/MM" · "vence em N dias" · "vencido" · "encerra em DD/MM" ·
+ * "encerramento vencido — efetive"). Os outros cinco status devolvem o
+ * próprio `rotuloDeSituacao(status)`.
+ *
+ * ── A coluna Valor NUNCA soma um total ───────────────────────────────────────
+ * `valor_periodo` é o valor de CADA cobrança, e quem calcularia o total
+ * previsto é o plano de cobrança, que é a fase 2 (§4.3, §9.2).
+ */
+export function ContratosPage() {
+  const { espacoId } = useEspacoAtivo();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const situacaoParam = searchParams.get('situacao');
+  const situacao: FiltroDeContrato = ehSituacao(situacaoParam) ? situacaoParam : 'andamento';
+
+  function irPara(nova: FiltroDeContrato) {
+    setSearchParams(
+      (prev) => {
+        const proximo = new URLSearchParams(prev);
+        proximo.set('situacao', nova);
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
+
+  // As TRES chamadas -- ver docblock do topo. Cada uma e a fonte da verdade
+  // do PROPRIO recorte, e as duas que nao estao ativas alimentam so a
+  // contagem ao lado do botao.
+  const andamento = useContratos(espacoId, 'andamento');
+  const encerrados = useContratos(espacoId, 'encerrados');
+  const todos = useContratos(espacoId, 'todos');
+  const ativa = situacao === 'andamento' ? andamento : situacao === 'encerrados' ? encerrados : todos;
+
+  const lista = ativa.data ?? [];
+  const tabelaAusente = ativa.isError && ehTabelaAusente(ativa.error);
+  const hoje = new Date();
+
+  const contagens: Record<FiltroDeContrato, number | null> = {
+    andamento: andamento.data?.length ?? null,
+    encerrados: encerrados.data?.length ?? null,
+    todos: todos.data?.length ?? null,
+  };
+
+  return (
+    <GlassCard padding="none" data-testid="contratos" className="overflow-x-auto">
+      <div className="flex flex-col gap-4 px-5 pt-5 sm:px-6 sm:pt-6">
+        <div className="flex flex-col gap-1">
+          <RotuloDeMicroprocesso codigo="6.1" texto="geração de contrato" />
+          <h2 className="text-lg font-semibold text-text-primary">Contratos</h2>
+        </div>
+
+        <SeletorDeSituacao situacao={situacao} contagens={contagens} aoMudar={irPara} />
+      </div>
+
+      {espacoId === null || ativa.isLoading ? (
+        <div className="p-5 sm:p-6" role="status" aria-live="polite">
+          <span className="sr-only">Carregando os contratos…</span>
+          <div className="h-24 animate-pulse rounded-glass-sm bg-surface-sunken" />
+        </div>
+      ) : ativa.isError && lista.length === 0 ? (
+        <p role="alert" className="p-5 text-sm text-negative sm:p-6">
+          {tabelaAusente
+            ? 'Esta área ainda não foi publicada nesta empresa. Fale com quem cuida do sistema.'
+            : 'Não consegui carregar os contratos agora.'}
+        </p>
+      ) : lista.length === 0 ? (
+        <div className="p-5 sm:p-6">
+          <p className="text-sm text-text-secondary">
+            {situacao === 'andamento'
+              ? 'Nenhum contrato em andamento.'
+              : situacao === 'encerrados'
+                ? 'Nenhum contrato encerrado ainda.'
+                : 'Nenhum contrato registrado ainda.'}
+          </p>
+          <p className="pt-1 text-sm text-text-muted">
+            Um contrato nasce de um pedido aprovado, na aba Vendas, ou avulso, por aqui.
+          </p>
+        </div>
+      ) : (
+        <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-reduce:transition-none">
+          <table className="w-full min-w-[720px] border-collapse text-sm">
+            <caption className="sr-only">
+              Contratos da empresa, com número, título, cliente, situação, vigência, valor do
+              período e setor.
+            </caption>
+            <thead>
+              <tr className="num border-b border-border-glass text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+                <th scope="col" className="px-5 py-3 text-left sm:px-6">Nº</th>
+                <th scope="col" className="px-3 py-3 text-left">Contrato</th>
+                <th scope="col" className="px-3 py-3 text-left">Situação</th>
+                <th scope="col" className="px-3 py-3 text-left">Vigência</th>
+                <th scope="col" className="px-3 py-3 text-right">Valor</th>
+                <th scope="col" className="px-5 py-3 text-left sm:px-6">Setor</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map((c) => (
+                <LinhaDeContrato key={c.id} contrato={c} hoje={hoje} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </GlassCard>
+  );
+}
+
+function ehSituacao(valor: string | null): valor is FiltroDeContrato {
+  return valor === 'andamento' || valor === 'encerrados' || valor === 'todos';
+}
+
+const OPCOES_DE_SITUACAO: { id: FiltroDeContrato; rotulo: string }[] = [
+  { id: 'andamento', rotulo: 'Em andamento' },
+  { id: 'encerrados', rotulo: 'Encerrados' },
+  { id: 'todos', rotulo: 'Todos' },
+];
+
+/**
+ * O elemento memorável da fase (§8.5, D3): "um lugar só, dois recortes". A
+ * contagem ao lado de cada botão vem da busca CORRESPONDENTE (ver docblock do
+ * topo) -- `null` enquanto ela ainda não voltou, nunca `0` por adivinhação.
+ */
+function SeletorDeSituacao({
+  situacao,
+  contagens,
+  aoMudar,
+}: {
+  situacao: FiltroDeContrato;
+  contagens: Record<FiltroDeContrato, number | null>;
+  aoMudar: (nova: FiltroDeContrato) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Situação dos contratos"
+      data-testid="contratos-situacao"
+      className="inline-flex w-fit items-center gap-0.5 rounded-[8px] border border-border-glass bg-surface-sunken p-0.5"
+    >
+      {OPCOES_DE_SITUACAO.map((opcao) => {
+        const ativa = opcao.id === situacao;
+        const contagem = contagens[opcao.id];
+        return (
+          <button
+            key={opcao.id}
+            type="button"
+            aria-pressed={ativa}
+            onClick={() => aoMudar(opcao.id)}
+            className={cn(
+              'flex min-h-9 items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-semibold',
+              'transition-colors duration-[var(--duration-fast)] ease-glass',
+              'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+              ativa
+                ? 'bg-accent-strong text-accent-contrast'
+                : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+            )}
+          >
+            {opcao.rotulo}
+            {contagem !== null ? (
+              <span className={cn('num font-dado text-[10px] tabular-nums', ativa ? 'text-accent-contrast/80' : 'text-text-muted')}>
+                {contagem}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Uma linha da lista -- os `data-testid` são contrato com o smoke da T12, cravados no plano. */
+function LinhaDeContrato({ contrato, hoje }: { contrato: Contrato; hoje: Date }) {
+  return (
+    <tr data-testid="contrato-linha" className="border-b border-border-glass/60 last:border-0">
+      <th scope="row" className="num px-5 py-3 text-left font-medium text-text-primary sm:px-6">
+        {contrato.numero === null ? (
+          <span className="text-text-muted italic">Contrato sem número</span>
+        ) : (
+          `#${contrato.numero}`
+        )}
+      </th>
+      <td className="px-3 py-3 text-left text-text-secondary">
+        {contrato.titulo} <span className="text-text-muted">· {contrato.cliente?.nome ?? '—'}</span>
+      </td>
+      <td className="px-3 py-3 text-left">
+        <SeloDeSituacao contrato={contrato} hoje={hoje} />
+      </td>
+      <td className="px-3 py-3 text-left text-text-secondary">
+        {contrato.data_inicio ? formatDiaMesAno(contrato.data_inicio) : '—'}
+        {' – '}
+        {contrato.data_fim === null ? 'indeterminada' : formatDiaMesAno(contrato.data_fim)}
+      </td>
+      <td className="num font-dado px-3 py-3 text-right text-text-primary">
+        <span className="font-semibold">{formatBRL(contrato.valor_periodo)}</span>{' '}
+        <span className="text-text-muted">· {rotuloDePeriodicidade(contrato.periodicidade)}</span>
+      </td>
+      <td className="px-5 py-3 text-left text-text-secondary sm:px-6">
+        {contrato.setor?.nome ?? 'sem setor'}
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * O selo de situação -- decidido pela pura `situacaoDoContrato` (T1), NUNCA
+ * por um `if` daqui. Os cinco textos derivados são os literais do plano
+ * (Global Constraints, "Textos fixos"); os seis status gravados usam
+ * `rotuloDeSituacao`.
+ */
+function SeloDeSituacao({ contrato, hoje }: { contrato: Contrato; hoje: Date }) {
+  const situacao = situacaoDoContrato(contrato, hoje);
+
+  const texto = (() => {
+    switch (situacao) {
+      case 'a_iniciar':
+        return `inicia em ${formatDiaMesBarra(contrato.vigente_desde as string)}`;
+      case 'a_vencer':
+        return `vence em ${diasAte(contrato.data_fim as string, hoje)} dias`;
+      case 'vencido':
+        return 'vencido';
+      case 'encerramento_avisado':
+        return `encerra em ${formatDiaMesBarra(contrato.aviso_encerramento_em as string)}`;
+      case 'encerramento_vencido':
+        return 'encerramento vencido — efetive';
+      default:
+        return rotuloDeSituacao(situacao);
+    }
+  })();
+
+  return (
+    <span
+      data-testid="contrato-selo"
+      className={cn(
+        'num text-xs tracking-wide',
+        situacao === 'vigente' ? 'font-bold text-text-primary' : 'font-medium text-text-secondary',
+        situacao === 'rascunho' && 'text-text-muted italic',
+        situacao === 'cancelado' && 'text-text-muted line-through',
+      )}
+    >
+      {texto}
+    </span>
+  );
+}
+
+/** `DD/MM`, sem ano -- os selos derivados (§9.2) não levam ano. */
+function formatDiaMesBarra(iso: string): string {
+  const [, mes, dia] = iso.split('-');
+  return `${dia}/${mes}`;
+}
+
+/** `DD/MM/AAAA` -- a coluna Vigência leva ano, ao contrário do selo. */
+function formatDiaMesAno(iso: string): string {
+  const [ano, mes, dia] = iso.split('-');
+  return `${dia}/${mes}/${ano}`;
+}
+
+/**
+ * Dias inteiros até `dataFimIso`, a partir da meia-noite UTC de `hoje` --
+ * MESMO corte de dia que `situacaoDoContrato` usa (`lib/contratos.ts`), para
+ * o número aqui nunca discordar de qual selo foi escolhido.
+ */
+function diasAte(dataFimIso: string, hoje: Date): number {
+  const hojeUtc = Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate());
+  const [ano, mes, dia] = dataFimIso.split('-').map(Number);
+  const fimUtc = Date.UTC(ano, mes - 1, dia);
+  return Math.round((fimUtc - hojeUtc) / (24 * 60 * 60 * 1000));
+}
