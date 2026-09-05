@@ -1,9 +1,19 @@
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GlassCard, cn } from '../../components/ui';
+import { Plus } from 'lucide-react';
+import { Button, GlassCard, cn } from '../../components/ui';
 import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
-import { ehTabelaAusente, useContratos } from '../../lib/hooks';
-import { rotuloDePeriodicidade, rotuloDeSituacao, situacaoDoContrato } from '../../lib/contratos';
-import type { Contrato, FiltroDeContrato } from '../../lib/services/contratos';
+import { AddContratoDialog } from './components/AddContratoDialog';
+import {
+  ehTabelaAusente,
+  useClientes,
+  useContratos,
+  useCriarContrato,
+  useMeuVinculo,
+  useSetores,
+} from '../../lib/hooks';
+import { podeGerirContrato, rotuloDePeriodicidade, rotuloDeSituacao, situacaoDoContrato } from '../../lib/contratos';
+import { traduzirErroDeContrato, type Contrato, type EntradaDeContrato, type FiltroDeContrato } from '../../lib/services/contratos';
 import { formatBRL } from '../../lib/format';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 
@@ -12,10 +22,18 @@ import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
  * 6 do mapa. `6.1` geração de contrato. Casco reusado de `PedidosDoEspaco.tsx`
  * e `ComissoesDoEspaco.tsx`.
  *
- * ⚠️ Esta tarefa (T6) cria a lista SEM o botão "Novo contrato" e SEM a ficha
- * por linha -- o diálogo avulso é T7 e a ficha é T8/T9. A página ainda NÃO é
- * roteada (T10) -- um componente não referenciado compila, um `import` para
- * arquivo ausente não.
+ * ⚠️ T6 criou a lista sem o botão "Novo contrato" e sem a ficha por linha; T7
+ * (esta tarefa) acrescenta o botão e o diálogo do caminho AVULSO da D1 -- a
+ * ficha (por linha) continua sendo T8/T9. A página ainda NÃO é roteada
+ * (T10) -- um componente não referenciado compila, um `import` para arquivo
+ * ausente não.
+ *
+ * ── O botão "Novo contrato" -- gating por `podeGerirContrato` (T1) ──────────
+ * Conveniência, não segurança: quem não tem `gerir_contratos` no alcance do
+ * setor nunca vê o botão, mas quem decide de verdade é a policy
+ * `contratos_insert` (§4.8 da spec). O `setor_id` testado é o PRÓPRIO setor
+ * de quem olha -- é nele que o diálogo pré-preenche e trava o campo (D5),
+ * então é essa combinação que a policy aceitaria.
  *
  * ── O elemento memorável da fase: um lugar só, dois recortes (D3) ───────────
  * O seletor `Em andamento` · `Encerrados` · `Todos` é a ÚNICA ousadia desta
@@ -42,6 +60,9 @@ import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
  */
 export function ContratosPage() {
   const { espacoId } = useEspacoAtivo();
+  const { vinculo } = useMeuVinculo();
+  const clientes = useClientes(espacoId);
+  const setores = useSetores(espacoId);
   const [searchParams, setSearchParams] = useSearchParams();
   const situacaoParam = searchParams.get('situacao');
   const situacao: FiltroDeContrato = ehSituacao(situacaoParam) ? situacaoParam : 'andamento';
@@ -75,12 +96,48 @@ export function ContratosPage() {
     todos: todos.data?.length ?? null,
   };
 
+  // `podeGerirContrato` (T1) -- o `setor_id` testado e o PROPRIO setor de
+  // quem olha, porque e nele que `AddContratoDialog` pre-preenche e trava o
+  // campo (D5) quando o escopo nao e `tudo`. Conveniencia, nao seguranca: a
+  // policy `contratos_insert` e quem decide de verdade.
+  const podeCriarContrato = podeGerirContrato(
+    vinculo
+      ? { papel: vinculo.papel ?? '', permissoes: vinculo.permissoes, escopo: vinculo.escopo ?? '', setorId: vinculo.setorId }
+      : null,
+    { setor_id: vinculo?.setorId ?? null },
+  );
+
+  const [dialogoAberto, setDialogoAberto] = useState(false);
+  const [erroForm, setErroForm] = useState<string | null>(null);
+  const criar = useCriarContrato(espacoId, situacao);
+
+  function salvar(entrada: EntradaDeContrato) {
+    setErroForm(null);
+    criar.mutate(entrada, {
+      onSuccess: () => setDialogoAberto(false),
+      onError: (e) => setErroForm(traduzirErroDeContrato(e)),
+    });
+  }
+
+  function fecharDialogo() {
+    setDialogoAberto(false);
+    setErroForm(null);
+  }
+
   return (
     <GlassCard padding="none" data-testid="contratos" className="overflow-x-auto">
       <div className="flex flex-col gap-4 px-5 pt-5 sm:px-6 sm:pt-6">
-        <div className="flex flex-col gap-1">
-          <RotuloDeMicroprocesso codigo="6.1" texto="geração de contrato" />
-          <h2 className="text-lg font-semibold text-text-primary">Contratos</h2>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <RotuloDeMicroprocesso codigo="6.1" texto="geração de contrato" />
+            <h2 className="text-lg font-semibold text-text-primary">Contratos</h2>
+          </div>
+
+          {podeCriarContrato ? (
+            <Button size="sm" onClick={() => setDialogoAberto(true)}>
+              <Plus size={14} aria-hidden /> Novo contrato
+            </Button>
+          ) : null}
         </div>
 
         <SeletorDeSituacao situacao={situacao} contagens={contagens} aoMudar={irPara} />
@@ -135,6 +192,16 @@ export function ContratosPage() {
           </table>
         </div>
       )}
+
+      <AddContratoDialog
+        open={dialogoAberto}
+        onClose={fecharDialogo}
+        onSalvar={salvar}
+        clientes={clientes.data ?? []}
+        setores={setores.data ?? []}
+        vinculo={vinculo}
+        erro={erroForm}
+      />
     </GlassCard>
   );
 }
