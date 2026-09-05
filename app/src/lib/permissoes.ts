@@ -51,6 +51,7 @@ export const PERMISSOES = [
   'gerir_categorias',
   'gerir_cargos',
   'aprovar_desconto',
+  'gerir_contratos',
 ] as const;
 
 export type Permissao = (typeof PERMISSOES)[number];
@@ -76,6 +77,7 @@ export const ROTULO_PERMISSAO: Record<Permissao, string> = {
   gerir_categorias: 'Criar e apagar categorias do setor',
   gerir_cargos: 'Criar e apagar cargos abaixo do dela',
   aprovar_desconto: 'Aprovar pedido com desconto',
+  gerir_contratos: 'Criar e aprovar contratos',
 };
 
 /** "Vê" e "pode" são coisas separadas — o mockup insiste nisso, e a tela também. */

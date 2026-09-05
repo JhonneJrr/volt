@@ -1,0 +1,39 @@
+-- ============================================================================
+-- 0056 -- Um verbo novo em `permissao_cargo`, e SO isso.
+--
+-- ## Por que uma migration so para isto
+-- O Postgres NAO permite USAR um valor de enum na MESMA transacao em que ele
+-- foi acrescentado (erro 55P04, "unsafe use of new value of enum type"). As
+-- policies e as funcoes que consomem este verbo vivem na migration 0057 -- tres
+-- policies de `contratos` e seis funcoes --, entao o `alter type` tem de ficar
+-- sozinho, numa migration anterior. Nao acrescente NADA a este arquivo: qualquer
+-- policy, funcao, `update` de cargo ou ate um `comment on` que MENCIONE
+-- 'gerir_contratos' aqui quebra a aplicacao. Instrucao literal de 0053:9-11,
+-- mesmo precedente de 0042_verbos_de_gestao.sql:1-14.
+--
+-- ## O verbo
+-- `gerir_contratos` -- governa o ciclo de vida do CONTRATO (fase Contratos 1,
+-- setor 6 do mapa): gerar do pedido aprovado ou do zero, enviar para analise,
+-- analisar, registrar assinatura, avisar encerramento e encerrar. Quem nao tem
+-- o verbo LE os contratos do espaco e nao escreve nenhum. O ponto de aplicacao
+-- sao as policies de `contratos` e as seis funcoes da 0057.
+--
+-- ATENCAO -- ELE E UM SO PARA AS DUAS FASES. A fase 2 de Contratos (`6.5`
+-- aditivos e `6.6` plano de cobranca) NAO acrescenta verbo nenhum: aditar e
+-- gerar plano de cobranca sao atos de quem GERE contrato, e um segundo verbo
+-- custaria outro par de migrations pelo mesmo 55P04.
+--
+-- ATENCAO -- REAPLICAR A 0055 SOZINHA NUM BANCO QUE JA TEM ESTA MIGRATION
+-- DERRUBA A TRANSACAO. A assercao 6 do Bloco K da 0055 (0055:1058-1068) afirma
+-- que `permissao_cargo` tem DEZ valores; com este arquivo aplicado sao ONZE, e
+-- ela levanta. Nao e defeito da 0055: e o preco de uma assercao de contagem
+-- exata, e ele vale a pena. A suite aplica as migrations EM ORDEM, entao quando
+-- a 0055 roda o enum ainda tem dez -- o problema so existe para quem reaplicar
+-- a 0055 isolada. Nesse caso, aplique a 0055 antes da 0056 ou pule a assercao
+-- conscientemente; nao "conserte" o numero la.
+--
+-- Idempotente (`if not exists`). PG 17.6 (Supabase); provado no PGlite via
+-- app/tests/migration-0057.spec.ts (caso 1) e app/tests/permissoes.spec.ts.
+-- ============================================================================
+
+alter type public.permissao_cargo add value if not exists 'gerir_contratos';

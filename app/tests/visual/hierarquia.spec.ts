@@ -114,12 +114,12 @@ async function abrirCargosEclicarAnalista(page: import('playwright/test').Page) 
   await page.getByRole('button', { name: 'Analista' }).click();
 }
 
-test('o editor lista os 10 verbos e nenhum a mais', async ({ page }) => {
+test('o editor lista os 11 verbos e nenhum a mais', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await abrirCargosEclicarAnalista(page);
 
   const caixas = page.getByRole('checkbox');
-  await expect(caixas).toHaveCount(10);
+  await expect(caixas).toHaveCount(11);
   await expect(page.getByLabel('Lançar despesa e receita')).toBeChecked();
   await expect(page.getByLabel('Apagar lançamento')).not.toBeChecked();
 });
@@ -151,8 +151,16 @@ test('a tela so promete aprovacao onde o verbo e real, nunca DRE nem conciliacao
   // específica: nenhuma OUTRA promessa de aprovação aparece — nem uma
   // segunda entrada de "aprovar" nem o "Aprovar pagamento" genérico que a
   // Divergência 2 original temia.
-  await expect(conteudo.getByText(/aprovar/i)).toHaveCount(1);
+  //
+  // ⚠️ E SÃO DUAS desde a fase Contratos (05/09), pelo MESMO motivo: a 0056/0057
+  // deu ao verbo `gerir_contratos` policies e RPCs de verdade, e o rótulo dele é
+  // "Criar e aprovar contratos". As duas promessas de aprovação desta tela são
+  // as duas que o banco cumpre, e as duas estão NOMEADAS logo abaixo — é isso
+  // que impede a contagem de virar um número solto que qualquer texto novo
+  // satisfaz. Quem acrescentar um verbo cujo rótulo diga "aprovar" vem aqui.
+  await expect(conteudo.getByText(/aprovar/i)).toHaveCount(2);
   await expect(page.getByLabel('Aprovar pedido com desconto')).toBeVisible();
+  await expect(page.getByLabel('Criar e aprovar contratos')).toBeVisible();
   await expect(conteudo.getByText(/DRE/)).toHaveCount(0);
   await expect(conteudo.getByText(/concilia/i)).toHaveCount(0);
 });

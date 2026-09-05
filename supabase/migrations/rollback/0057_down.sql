@@ -1,0 +1,51 @@
+-- supabase/migrations/rollback/0057_down.sql
+-- ============================================================================
+-- ROLLBACK DA 0057 -- ESTE ARQUIVO NAO E UMA MIGRATION.
+--
+-- Derruba as DUAS tabelas da fase 1 de Contratos (`contrato_assinaturas` e
+-- `contratos`), as SETE funcoes (o gatilho `trg_contrato_congelado` cai junto
+-- com a tabela em que vive) e o tipo `status_contrato`.
+--
+-- E DESTRUTIVO: todo contrato, toda trilha de analise e aprovacao, todo
+-- registro de assinatura e todo desfecho somem, e nao ha copia em lugar nenhum.
+-- So rode isto se a fase tiver sido revertida junto e o dono tiver dito,
+-- naquela conversa, que os dados podem ir.
+--
+-- ATENCAO -- ELE NAO REMOVE O VALOR 'gerir_contratos' DO ENUM
+-- `permissao_cargo`, E NAO E ESQUECIMENTO: o Postgres NAO TEM
+-- `alter type ... drop value`. O verbo fica no enum, fica nos cargos
+-- protegidos que o backfill da 0057 tocou e fica na lista `PERMISSOES` do app.
+-- A consequencia pratica e um verbo sem ponto de aplicacao -- o que deixa
+-- `app/tests/permissoes.spec.ts` vermelho ate alguem declarar a excecao ou
+-- reaplicar a fase. Nao ha saida melhor, e por isso ela esta escrita aqui.
+--
+-- ELE TAMBEM NAO DESFAZ:
+--  - o `alter default privileges` (Bloco 0 da 0055): esta fase nao o tocou;
+--  - os PEDIDOS que geraram contrato. `pedidos` nao tem coluna nenhuma desta
+--    fase; o vinculo morava em `contratos.pedido_id` e cai com a tabela.
+--
+-- A ORDEM DAS QUEDAS IMPORTA: a filha antes do pai (a FK composta
+-- `fk_assinatura_contrato` e `on delete cascade`), as funcoes depois das tabelas
+-- (as cinco RPCs referenciam `public.contratos%rowtype` e
+-- `public.pedidos%rowtype`), e o TIPO por ultimo, depois de a coluna `status`
+-- que o usa ter sumido junto com a tabela.
+--
+-- ATENCAO: ESTE ARQUIVO NAO TEM TESTE. O corte de casos do teste de migration
+-- foi ordem do dono em 03/09 (divida 69) e vale igual aqui. Nao suponha
+-- cobertura.
+--
+-- Idempotente (`if exists`). PG 17.6 (Supabase). ASCII puro.
+-- ============================================================================
+
+drop table if exists public.contrato_assinaturas;
+drop table if exists public.contratos;
+
+drop function if exists public.contrato_congelado();
+drop function if exists public.posso_gerir_contrato(uuid, uuid);
+drop function if exists public.criar_contrato_do_pedido(uuid);
+drop function if exists public.analisar_contrato(uuid, boolean, text);
+drop function if exists public.registrar_assinatura_de_contrato(uuid, text, text, text, timestamptz, text, text);
+drop function if exists public.programar_encerramento(uuid, text, date, text);
+drop function if exists public.encerrar_contrato(uuid, text, date, text);
+
+drop type if exists public.status_contrato;

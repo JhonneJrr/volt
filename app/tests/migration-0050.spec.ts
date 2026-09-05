@@ -68,16 +68,22 @@ const VERBOS_DO_ADMIN = [
  * nove valores). Esta é a lista de **agora**: a 0053 acrescentou
  * `aprovar_desconto` ao enum e a 0054 o concedeu ao Admin protegido, nos dois
  * lugares que criam o cargo — o backfill dos que já existem e a v7 de
- * `criar_espaco_empresa`, para os que ainda vão nascer.
+ * `criar_espaco_empresa`, para os que ainda vão nascer. E a **0056**
+ * acrescentou `gerir_contratos`, o **décimo primeiro**, com o backfill na
+ * **0057** — a v7 de `criar_espaco_empresa` **não** precisou ser republicada
+ * desta vez, porque ela concede `enum_range(null::public.permissao_cargo)`
+ * desde a 0054 (`0054:1140-1168`), e esta foi a primeira fase a colher esse
+ * investimento.
  *
  * **Por que o Admin recebe todo verbo novo:** o cargo é `nivel 1`, `escopo
  * tudo` e `protegido` — ele é o que a empresa entende por "pode tudo", e um
  * Admin a quem falta um verbo é um cargo mentindo sobre o que é (o mesmo
  * argumento que a 0050:197-199 usa contra o default). Quem acrescentar o
- * décimo primeiro verbo ao enum tem de vir aqui e à migration que o concede —
- * é para isso que o teste logo abaixo existe.
+ * **décimo segundo** verbo ao enum tem de vir aqui e à migration que o
+ * concede — é para isso que o teste logo abaixo existe, e foi exatamente assim
+ * que ele cobrou o décimo primeiro.
  */
-const VERBOS_DO_ADMIN_HOJE = [...VERBOS_DO_ADMIN, 'aprovar_desconto'];
+const VERBOS_DO_ADMIN_HOJE = [...VERBOS_DO_ADMIN, 'aprovar_desconto', 'gerir_contratos'];
 
 function arquivoRollback(nome: string): string {
   return readFileSync(join(pastaDasMigrations(), 'rollback', nome), 'utf8');
