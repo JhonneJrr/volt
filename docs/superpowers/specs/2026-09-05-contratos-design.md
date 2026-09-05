@@ -406,6 +406,18 @@ e ela **matava todo cancelamento pré-vigência com `23514`**: `encerrar_contrat
 `false`, o direito `true`, e a instrução morria. O caminho quebrado é o mais
 comum dos dois: contrato que o cliente desistiu antes de assinar.
 
+🔴 **E NÃO existe `check (encerrado_em >= data_inicio)`, deliberadamente.** A
+tentação é óbvia — "a data do desfecho não pode ser anterior ao início" — e ela
+**mataria o cancelamento pré-vigência pela segunda vez**, por outra porta:
+`data_inicio` de um contrato que nunca vigorou está **no futuro**, e o
+cancelamento é datado **hoje** (§9.1, guarda 7). O `check` daria `23514` em cima
+do caminho que o `check` acima acabou de abrir. **A regra de data é do desfecho,
+não da linha**, porque ela depende de *qual* desfecho é — e um `check` de tabela
+não sabe distinguir encerramento de cancelamento sem repetir o predicado
+`vigente_desde <= current_date`, que **não é imutável** e por isso é proibido
+dentro de `check` (`current_date` é `stable`, não `immutable`). Quem guarda a
+data é a RPC, em §9.1, e é o único lugar onde ela pode ser guardada.
+
 ⚠️ **Conserta-se a RESTRIÇÃO, nunca a função.** A distinção
 `encerrado`/`cancelado` é **do domínio** (§9.1): um compromisso que nunca vigorou
 não foi encerrado, e apagar essa diferença faria o relatório de rescisões mentir
@@ -609,7 +621,10 @@ create table if not exists public.contrato_aditivos (
   -- "antes" muda depois nao e registro.
   valor_anterior    numeric(14,2) check (valor_anterior <> 'NaN'::numeric),
   valor_novo        numeric(14,2) check (valor_novo <> 'NaN'::numeric),
-  percentual        numeric(5,2)
+  -- numeric(7,2) E DELIBERADO, e nao o (5,2) da redacao anterior: ver a nota.
+  -- A PRECISAO tem de ser MAIOR que o teto do check, senao o TIPO recusa antes
+  -- de a REGRA opinar, e com um codigo que a tela nao sabe traduzir.
+  percentual        numeric(7,2)
                       check (percentual is null or (percentual >= -100 and percentual <= 1000))
                       check (percentual <> 'NaN'::numeric),
   indice            text,
@@ -663,6 +678,38 @@ copiado do resto do repo obrigaria o usuário a registrar a redução como tipo
 `'valor'` com o percentual em branco — perdendo justamente a informação de
 quanto caiu. O teto de `1000` existe para barrar o dedo escorregado (um `10000`
 digitado onde ia `100`).
+
+🔴 **Por que o tipo mudou de `numeric(5,2)` para `numeric(7,2)`, e por que a
+redação anterior era um defeito e não uma folga.** `numeric(5,2)` guarda no
+máximo **999,99** — e o `check` admitia `percentual <= 1000`. **O valor do teto
+não cabia no tipo.** Quem digitasse exatamente `1000` levava **`22003`**
+(*numeric field overflow*) **antes** de o `check` ser avaliado: o Postgres faz o
+*cast* para o tipo da coluna primeiro e a constraint depois. Pior: **o dedo
+escorregado que o teto existe para barrar era justamente o que nunca chegava
+nele** — o `10000` do parágrafo acima estourava o tipo, e o usuário via um erro
+de plataforma em vez da mensagem da regra. A barreira estava escrita numa porta
+que ninguém alcançava.
+
+**A escolha: alargar o tipo, não baixar o teto.** Baixar para `999,99` compraria
+a coerência ao preço de um número que **não é uma decisão de domínio** —
+ninguém escreve "reajuste de até 999,99%" numa política; `1000%` é um redondo que
+uma pessoa reconhece como limite arbitrário, e limite arbitrário só serve se for
+legível. `numeric(7,2)` (até **99.999,99**) faz o oposto: **todo valor que uma
+pessoa consegue digitar por engano chega ao `check`**, e o que ela recebe é
+`23514` — que §10.3 traduz para *"o percentual precisa estar entre -100 e
+1000"*. **O tipo passa a ser armazenamento, e o `check` volta a ser a única
+coisa que decide.** Custo: nada mensurável — `numeric` é de comprimento
+variável, dois dígitos a mais não ocupam espaço fixo nenhum.
+
+⚠️ **E foi conferido nas outras colunas numéricas desta spec:** `valor_periodo`
+(§4.3), `valor_anterior`/`valor_novo` (aqui) e `contrato_cobrancas.valor` (§4.7)
+são todas `numeric(14,2)`, e **nenhuma** tem `check` de teto — só `>= 0` e
+`<> 'NaN'`. Sem teto não há como o teto não caber: a incoerência era **desta
+coluna só**, porque ela é a única que tem um limite superior escrito.
+⚠️ **Acima de 99.999,99 o `22003` volta** — e aí a defesa é a tela, que põe
+`max` no campo do diálogo de reajuste. **Dívida 172**, e ela nomeia a regra geral
+que sai daqui: *coluna com `check` de teto tem de ter precisão maior que o teto,
+senão o tipo fala primeiro e fala errado.*
 
 ### 4.7 Bloco F — `contrato_cobrancas` (`6.6`)
 
@@ -1070,7 +1117,9 @@ autor — o caminho para se livrar dele é `encerrar_contrato`, que o deixa
 Isso é mais ritual do que apagar, e é de propósito: *o que foi analisado vira
 histórico*. A tela troca o botão **"Apagar"** por **"Cancelar contrato"** quando
 `analisado_em` não é nulo — nunca um botão que devolve zero linhas afetadas.
-**Dívida 170.**
+🔴 **E o endereço dessa troca é §10.3, seção 5**, que a escreve linha a linha: a
+promessa aqui ficou sem lugar na tela até 05/09, e um rascunho devolvido não
+tinha por onde sair da lista. **Dívida 170.**
 
 **2. As três filhas — ler todo mundo, escrever ninguém.**
 
@@ -1378,19 +1427,29 @@ que `0054:449-451` manda não construir.
 
 ## 6. `6.2` Análise e aprovação · `6.3` Assinatura sem provedor
 
-### 6.1 A máquina de estados, inteira, em seis linhas
+### 6.1 A máquina de estados, inteira, em sete linhas
 
 ```
 rascunho  --(cliente, policy)-->  em_analise
 em_analise --(analisar_contrato, p_aprovado = true)-->  aprovado   [+ numero]
 em_analise --(analisar_contrato, p_aprovado = false)--> rascunho   [+ parecer]
 aprovado  --(registrar_assinatura_de_contrato, 2 partes)--> vigente [+ vigente_desde]
-qualquer um antes de 'vigente' --(encerrar_contrato, motivo)--> cancelado
-vigente   --(encerrar_contrato, motivo)--> encerrado
+qualquer um antes de 'vigente'      --(encerrar_contrato, motivo)--> cancelado
+vigente com vigente_desde  > hoje   --(encerrar_contrato, motivo)--> cancelado
+vigente com vigente_desde <= hoje   --(encerrar_contrato, motivo)--> encerrado
 ```
 
 🔴 **Toda seta acima é uma RPC, exceto a primeira.** A primeira é a policy
-(§4.10). Não há sétima transição, e o gatilho de §4.8 é o que garante isso.
+(§4.10). Não há oitava transição, e o gatilho de §4.8 é o que garante isso.
+
+🔴 **As três últimas linhas são a MESMA RPC com desfechos diferentes, e a linha
+do meio é nova.** A redação anterior tinha seis linhas e mandava todo contrato
+`'vigente'` para `'encerrado'` — ignorando que `status = 'vigente'` **não
+significa "em vigor hoje"** (§6.4, dívida 169). Um contrato assinado para começar
+no mês que vem já é `'vigente'`; desistir dele antes da largada é
+**cancelamento**, e a versão anterior o registraria como contrato encerrado em
+operação. **Quem decide é `vigente_desde`, não o `status`** — a regra inteira,
+com o porquê e as guardas de data que ela arrasta, está em §9.1.
 
 ### 6.2 `analisar_contrato` — uma RPC para os dois desfechos
 
@@ -1647,7 +1706,9 @@ não são história.
 assinado** com o valor errado fica **sem caminho de conserto** — o cliente não
 alcança a linha (o `USING` da policy exige `rascunho`), nenhuma RPC volta de
 `'aprovado'` para `'rascunho'`, e o aditivo agora o recusa. O único caminho é
-`encerrar_contrato` (que o deixa `'cancelado'`, §9.1) e redigir outro. É
+`encerrar_contrato` (que o deixa `'cancelado'`, §9.1) e redigir outro —
+🔴 **e esse caminho é um BOTÃO**, "Cancelar contrato", na seção 5 da ficha
+(§10.3): sem ele a frase acima seria uma saída que só existe por `curl`. É
 aceitável porque a janela é curta — entre aprovar e assinar — e porque a
 alternativa (b) compraria esse conserto ao preço de aditivos sobre contratos que
 nunca vigoraram. **Dívida 168**, e ela nomeia o conserto certo para uma fase
@@ -1680,7 +1741,43 @@ teste para prendê-la.** Dívida 150 registra o custo de UX.
 | `'reajuste'` | `valor_periodo` e, se vier, `indice_reajuste` |
 | `'valor'` | `valor_periodo` |
 | `'prazo'` | `data_fim` |
-| `'escopo'` | **nada** — só `objeto`, se `p_observacao` vier; é registro, não alteração de número |
+| `'escopo'` | 🔴 **NADA. Nem `objeto`.** O texto vive só em `contrato_aditivos.observacao` — ver a decisão abaixo |
+
+🔴 **A decisão que a redação anterior não tomava, e o estrago que ela permitia.**
+A linha dizia *"nada — só `objeto`, se `p_observacao` vier"*, e essas duas
+metades se contradizem: ou muda nada, ou muda `objeto`. Três implementações
+cabiam na frase — **substituir** `objeto` pela observação, **concatenar** a
+observação ao fim de `objeto`, ou **não tocar** em `objeto` — e a primeira delas
+**apaga o objeto legal do contrato assinado** e o troca por uma nota pontual do
+tipo *"incluir o módulo de relatórios"*. Nada neste banco versiona `objeto`: não
+há `atualizado_em` na tabela (§4.3, dívida 157), não há trilha de edição
+(dívida 159) e o gatilho de §4.8 autoriza a escrita porque ela vem de dentro de
+uma RPC. **O texto original não voltaria de lugar nenhum.**
+
+**É a terceira: `objeto` fica INTACTO.** O motivo é o que a palavra "aditivo"
+significa (o mesmo argumento da guarda 5, acima): o aditivo é um **documento que
+soma** ao contrato, não uma correção do contrato. O objeto vigente hoje é *"o
+objeto original mais os aditivos de escopo"* — e isso é uma **leitura**, não uma
+coluna. Concatenar foi descartado pelo motivo oposto ao de substituir, e é o
+descarte menos óbvio dos dois: `objeto` viraria um blocão crescente em que,
+depois do terceiro aditivo, **ninguém separa mais** qual frase veio do contrato
+e qual veio de qual aditivo — a informação de *quando* cada alteração entrou
+(que é `vigencia_a_partir_de`, §4.6) ficaria fora do texto, e o registro deixaria
+de responder a pergunta que um contrato de escopo alterado sempre gera: *"isso
+já valia em março?"*.
+
+**Onde o escopo de hoje aparece, então:** na ficha (§10.3, seção 1), que mostra
+`objeto` **mais** a lista dos aditivos de `'escopo'` com data e observação, sob
+o rótulo *"objeto original + N alterações de escopo"*. ⚠️ **O preço:** quem
+consultar `contratos.objeto` direto no SQL lê o texto **original**, não o escopo
+vigente — e nenhuma coluna guarda o vigente. **Dívida 174.**
+
+⚠️ **E por isso `p_observacao` passa a ser OBRIGATÓRIA neste tipo** — guarda 6
+de `registrar_aditivo_de_contrato`: `if p_tipo = 'escopo' and
+coalesce(btrim(p_observacao), '') = '' then 22023`, com a mensagem *"um aditivo
+de escopo precisa dizer o que mudou"*. Sem `objeto` para escrever e sem
+observação, um aditivo de escopo seria uma linha que **não registra nada** —
+consome um `numero` da sequência do contrato para não dizer coisa alguma.
 
 **`numero` do aditivo:** `coalesce(max(numero), 0) + 1` **por contrato**, sob
 `uq_aditivo_numero_por_contrato`. Mesma corrida e mesma resposta do número do
@@ -1737,9 +1834,14 @@ GUARDA 8 -- extract(day from p_primeira_competencia) = 1, senao 22023 com a
      mensal = 1 mes, trimestral = 3, semestral = 6, anual = 12.
      Sem o `else`, um valor novo no check viraria NULL silencioso e o laco
      nao terminaria nunca.
-3. O FIM: `data_fim` quando existe; senao DOZE MESES a partir da primeira
-   competencia -- vigencia indeterminada nao pode gerar plano infinito, e
-   "um ano" e o horizonte que a tela promete por escrito.
+3. O FIM -- E UMA COMPETENCIA, e o criterio de parada e `<=` contra ela:
+     v_fim := case when data_fim is not null
+                   then date_trunc('month', data_fim)::date          -- o MES do fim
+                   else (p_primeira_competencia + interval '11 months')::date
+              end;
+   ... while v_competencia <= v_fim and v_geradas < 120 loop
+   🔴 ONZE meses, e nao doze -- a primeira competencia JA E a primeira das
+   doze. Ver a nota abaixo.
 4. O TETO: 120 linhas por geracao (dez anos de mensal). Alcancado o teto, o
    laco para e a funcao devolve 120 -- a tela diz ate que competencia foi.
    Divida 148.
@@ -1752,6 +1854,36 @@ GUARDA 8 -- extract(day from p_primeira_competencia) = 1, senao 22023 com a
      numero      := coalesce(max(numero),0) + 1     -- por contrato, continua
 6. Devolve a contagem.
 ```
+
+🔴 **A nota que o passo 3 exige: 12 ou 13 cobranças?** A redação anterior dizia
+*"DOZE MESES a partir da primeira competência"* e **não dizia se a parada era
+`<` ou `<=`** — e as duas leituras dão sistemas diferentes. `+ 12 months` a
+partir de `01/01` é `01/01` do ano seguinte; com o `while v <= v_fim` que
+qualquer implementador escreve primeiro, o laço emite **treze** linhas —
+janeiro a janeiro. E o caso 8 de §11.2 afirma **doze**. **A spec continha as
+duas respostas ao mesmo tempo**, e a divergência não daria erro nenhum: daria
+uma décima terceira mensalidade cobrada de um contrato de um ano, descoberta
+pelo cliente.
+
+**O critério, sem ambiguidade possível:** `v_fim` é uma **competência** — dia 1
+de um mês —, a comparação é **`<=`**, e o horizonte da vigência indeterminada é
+**`+ 11 months`**, porque `p_primeira_competencia` **já é a primeira das doze**.
+De `01/01`: `v_fim = 01/12`, o laço emite `01/01 … 01/12` = **12**. Com
+`data_fim`, `v_fim = date_trunc('month', data_fim)` — `data_fim = 31/12` dá o
+mesmo `01/12`, e as duas pernas convergem no mesmo número pelo mesmo caminho.
+
+⚠️ **Os dois lados da comparação têm de ser a MESMA coisa, e é isso que fecha o
+buraco:** competência contra competência, nunca competência contra `data_fim`.
+Comparar `v_competencia <= data_fim` funciona por acidente quando o mês fecha
+dia 31 e falha em fevereiro — `01/02 <= 28/02` passa, mas um contrato terminando
+em `15/02` perderia a competência de fevereiro sem ninguém decidir isso.
+`date_trunc` responde a pergunta certa: *"o mês do fim entra no plano?"* Sim,
+sempre — a competência é o mês inteiro (§8.2, a mesma doutrina da guarda 7).
+
+⚠️ **E vale para as quatro periodicidades**, sem caso especial: trimestral a
+partir de `01/01` com `v_fim = 01/12` dá `01/01, 01/04, 01/07, 01/10` = **4**;
+anual dá **1**. O horizonte é *um ano*, e quantas cobranças cabem num ano é a
+periodicidade que responde.
 
 🔴 **A nota que a guarda 7 exige: as duas regras não podiam se excluir, e na
 redação anterior elas se excluíam.** A guarda dizia
@@ -1877,16 +2009,81 @@ com a mensagem *"este contrato já foi encerrado"*. ⚠️ **É `in (...)`, e n�
 "encerrado" por cima, e o histórico ganharia um segundo desfecho para o mesmo
 compromisso.
 
+🔴 **Antes das guardas 6 e 7, UM predicado — e ele NÃO é o `status`.** Calculado
+uma vez, logo depois da guarda 5, porque **as duas guardas seguintes e o efeito
+dependem dele**:
+
+```
+v_ja_vigorou := (v_contrato.status = 'vigente'
+                 and v_contrato.vigente_desde <= current_date)
+```
+
+⚠️ **É `vigente_desde`, e a dívida 169 é exatamente o motivo.** `status =
+'vigente'` **não quer dizer "em vigor hoje"** (§6.4): um contrato assinado em
+20/09 para começar em 01/10 fica `'vigente'` no ato da segunda assinatura, com
+`vigente_desde` onze dias à frente. Ler só o `status` faria esse contrato — que
+não cobrou nada, não prestou nada e não vigorou um dia — ser gravado como
+**`'encerrado'`**, e o relatório de rescisões contaria como contrato perdido em
+operação o que foi desistência antes da largada. `encerrar_contrato` é mais um
+consumidor da advertência da 169, e é o primeiro a pagá-la por escrito.
+
 **Guarda 6 — o motivo é obrigatório e fechado:**
 `if p_motivo not in ('vencimento','rescisao','distrato') then 22023`.
-**Guarda 7 — a data:** `p_data` não pode ser **anterior** a `data_inicio`
-(`22023`); pode ser **futura** (encerramento programado é comum) e pode ser
-anterior a `data_fim` (é exatamente o que rescisão significa).
+**E uma segunda perna:** `if p_motivo = 'vencimento' and not v_ja_vigorou then
+22023`, com a mensagem *"um contrato que nunca vigorou não pode encerrar por
+vencimento"*. Um compromisso que não começou não tem prazo para vencer, e deixar
+o motivo passar faria o relatório de encerramentos contar como "vencimento" o
+que foi desistência — e é a mesma mentira de carteira que o parágrafo acima
+descreve, entrando por outra coluna.
+
+**Guarda 7 — a data, e ela tem DUAS pernas, porque as duas saídas medem coisas
+diferentes:**
+
+```
+if v_ja_vigorou then
+    -- ENCERRAMENTO: o piso e o inicio REAL da vigencia, nao `data_inicio`.
+    if p_data < v_contrato.vigente_desde then 22023
+    -- Pode ser FUTURA (encerramento programado e comum) e pode ser anterior a
+    -- `data_fim` (e exatamente o que rescisao significa). Sem teto.
+else
+    -- CANCELAMENTO PRE-VIGENCIA: `data_inicio` aqui e PLANO, nao fato.
+    if p_data < v_contrato.criado_em::date then 22023
+    if p_data > current_date              then 22023
+end if;
+```
+
+🔴 **Por que a redação anterior — `p_data` não pode ser anterior a `data_inicio`
+— estava errada, e por que ela foi CRIADA pelo conserto anterior.** A rodada de
+04/09 abriu o caminho do cancelamento pré-vigência (§4.3: o `check` passou a
+citar os dois status terminais) e **deixou a guarda da data medindo o caminho
+antigo**. Um contrato que nunca vigorou tem `data_inicio` **no futuro** por
+construção — é redigido dia 05 para começar dia 01 do mês seguinte. O cliente
+desiste dia 10, a tela chama `encerrar_contrato` com `p_data = hoje`, e a guarda
+devolve **`22023`**. **É o caminho mais comum dos dois** — o cliente desistiu
+antes de assinar —, e o `check` de §4.3 tinha acabado de ser consertado
+justamente para ele passar. O conserto de uma restrição foi anulado por uma
+guarda que ninguém releu.
+
+⚠️ **E a saída errada, dita por extenso para ninguém a tomar:** gravar
+`p_data = data_inicio` (a data futura) para satisfazer a guarda escreveria em
+`encerrado_em` um dia em que **nada aconteceu**, e o histórico da D3 passaria a
+mentir a data do único fato que ele existe para guardar. `encerrado_em` é
+`date`, não tem gatilho e ninguém o corrige depois.
+
+**Por que o piso de cada perna é o que é.** No encerramento, `vigente_desde` é o
+dia em que o compromisso começou a correr — encerrar antes dele é encerrar algo
+que não estava em curso. No cancelamento, o piso é `criado_em`: **não se desiste
+do que ainda não existia**. E o **teto de hoje**, que só a segunda perna tem, é
+deliberado: encerramento programado faz sentido (há vigência correndo para
+parar numa data), **cancelamento programado não faz nenhum** — não há nada em
+curso para interromper depois, e uma data futura em `encerrado_em` seria
+exatamente a mentira do parágrafo acima. Quem combinou a desistência para a
+semana que vem registra na semana que vem. **Dívida 173.**
 
 **O efeito, em duas instruções sob a GUC:**
 
-1. `status = 'encerrado'` se o contrato estava `vigente`; **`'cancelado'`** se
-   ainda não vigorava. 🔴 **A distinção importa e é do domínio:** um compromisso
+1. `status = 'encerrado'` **se `v_ja_vigorou`**; **`'cancelado'`** caso
+   contrário. 🔴 **A distinção importa e é do domínio:** um compromisso
    que nunca vigorou não foi *encerrado* — ele foi *cancelado*, e chamar os dois
    pelo mesmo nome faria o relatório de rescisões mentir sobre a saúde da
    carteira. Mais `encerrado_em`, `motivo_encerramento`,
@@ -1940,7 +2137,11 @@ duas semanas é justamente o que precisa aparecer. Assumido (§14 item 10).
 - **nenhum caminho da aplicação apaga contrato encerrado** — nem contrato que
   **alguém já analisou**: a policy de `delete` exige `status = 'rascunho'`
   **e `analisado_em is null`** (§4.10). A segunda perna é o que impede o autor
-  de apagar a própria reprovação;
+  de apagar a própria reprovação — 🔴 **e o que ela deixa sem saída, o botão
+  "Cancelar contrato" resolve** (§10.3, seção 5): a linha vira `'cancelado'`,
+  com motivo e data, e muda de recorte em vez de sumir. **Recortar não é
+  apagar**, e é isso que faz a D3 se sustentar sem prender ninguém a uma lista
+  que só cresce;
 - **`fk_contrato_cliente` é `restrict`**: apagar um cliente com histórico
   contratual devolve `23001` — a tela traduz para *"este cliente tem contratos e
   não pode ser removido"*;
@@ -2043,6 +2244,11 @@ Um diálogo (molde do que a fase anterior usa para a ficha de parcelas), com:
    SLA, renovação automática, índice. Editável **só em rascunho**; nos demais
    status vem `readOnly`, no molde "mesma tela, dois modos" da aba Política
    (`0055`, §9.3 daquela spec).
+   🔴 **E o `objeto` vem com os aditivos de escopo embaixo** (§7.2): o texto da
+   coluna sob o rótulo *"objeto original"*, e, quando houver aditivos de
+   `tipo = 'escopo'`, a lista deles com `vigencia_a_partir_de` e `observacao`,
+   sob *"+ N alterações de escopo"*. **É aqui, e só aqui, que o escopo vigente
+   existe** — nenhuma coluna o guarda, por decisão de §7.2.
 2. **Análise e aprovação** (`6.2`) — quem redigiu, quem analisou, quando, o
    parecer. Em `em_analise`, os dois botões: **"Aprovar"** e **"Devolver"**,
    ambos exigindo parecer.
@@ -2054,13 +2260,54 @@ Um diálogo (molde do que a fase anterior usa para a ficha de parcelas), com:
    **riscadas**, o **total previsto** (`totalPrevistoDoContrato`, §11.1) ou
    *"plano não gerado"* quando não há nenhuma, e o botão **"Gerar plano"**
    (desabilitado, com o motivo em texto, quando `periodicidade = 'unica'`).
-5. **Encerramento** (`6.7`) — em contrato vigente, o botão **"Encerrar"** com
-   `ConfirmDialog` que pede motivo, data e obrigações, e **mostra quantas
-   cobranças futuras serão canceladas** antes do clique — o número sai de
-   `cobrancasAtingidasPor` sobre a lista já carregada na seção 4, **nunca** de
-   uma chamada à RPC (§9.1). Em contrato encerrado,
-   o **registro**: motivo, data, quem encerrou, e as obrigações — que é o que a
-   D3 existe para preservar.
+5. **Desfecho** (`6.7`) — 🔴 **a seção existe em TODO status, e tem quatro
+   caras.** A regra que decide qual é literalmente a de §9.1, para o botão nunca
+   prometer o que a RPC recusa:
+
+   **Quem decide é `desfechoDoContrato(contrato, hoje)`** (§11.1), pura e
+   testada — não um `if` no JSX:
+
+   | Estado da linha | O que a seção 5 mostra |
+   |---|---|
+   | `'vigente'` com `vigente_desde <= hoje` | botão **"Encerrar"** |
+   | `'vigente'` com `vigente_desde` no futuro, `'aprovado'`, `'em_analise'`, e **rascunho com `analisado_em` não nulo** | botão **"Cancelar contrato"** |
+   | rascunho **nunca analisado** (`analisado_em is null`) | **nada aqui** — quem se livra dele é o **"Apagar"** da seção 1, que a policy permite (§4.10) |
+   | `'encerrado'` / `'cancelado'` | o **registro**, `readOnly` |
+
+   **"Encerrar"** abre `ConfirmDialog` pedindo motivo (os três), data (**livre,
+   pode ser futura** — encerramento programado, §9.1) e obrigações, e **mostra
+   quantas cobranças futuras serão canceladas** antes do clique — o número sai
+   de `cobrancasAtingidasPor` sobre a lista já carregada na seção 4, **nunca** de
+   uma chamada à RPC (§9.1).
+
+   **"Cancelar contrato"** chama **a mesma RPC**, com três diferenças que a
+   guarda de §9.1 impõe e que a tela tem de espelhar para não gerar `22023` na
+   cara do usuário: **(a)** a data vem **travada em hoje** (cancelamento
+   programado não existe); **(b)** o motivo oferece **só `'rescisao'` e
+   `'distrato'`** — `'vencimento'` some, porque o que não começou não vence
+   (guarda 6); **(c)** o campo de obrigações continua lá, mas **vazio por
+   padrão e sem as três sugestões** da §9.2 — contrato que não vigorou raramente
+   deixa obrigação sobrevivente. O diálogo diz, em uma linha, o que vai
+   acontecer: *"o contrato passa a 'cancelado' e some da lista de em andamento;
+   ele continua no recorte 'Encerrados'"*.
+
+   **O registro**, nos dois status terminais: motivo, data, quem, e as
+   obrigações — que é o que a D3 existe para preservar. ⚠️ **O rótulo segue o
+   status**: *"Encerrado em DD/MM"* × *"Cancelado em DD/MM"*. Escrever
+   "encerrado" na ficha de um cancelado desfaria na tela a distinção que §9.1
+   pagou uma guarda inteira para gravar no banco.
+
+🔴 **Por que a redação anterior desta seção estava errada, e não apenas
+incompleta.** Ela oferecia o botão **só em contrato `'vigente'`**, e duas outras
+seções desta mesma spec prometiam o contrário: a §7.2 diz que a **única saída**
+de um contrato `'aprovado'` com valor errado é `encerrar_contrato` (dívida 168),
+e a §4.10 diz que a tela *"troca o botão 'Apagar' por 'Cancelar contrato' quando
+`analisado_em` não é nulo"* (dívida 170). **Sem o botão, as duas promessas não
+tinham endereço**: o contrato aprovado com o valor errado e o rascunho devolvido
+ficavam presos na lista para sempre — visíveis, não editáveis, não apagáveis e
+sem desfecho —, e a única saída documentada exigia um `curl` na RPC. A RPC já
+aceitava os dois casos desde §9.1; **o que faltava era o único lugar por onde uma
+pessoa a alcança.**
 
 ### 10.4 Gating — e o predicado que NÃO se reusa
 
@@ -2154,6 +2401,18 @@ hover.
   `aprovar_desconto` e NÃO `gerir_contratos` → `false`** 🔴 (é o par que impede
   a regressão de reusar o predicado de Vendas); com o verbo, em contrato de
   **outro setor** → `false`.
+- 🔴 **`desfechoDoContrato(contrato, hoje)`** — a tabela da seção 5 da ficha
+  (§10.3) como função pura, devolvendo `'encerrar' | 'cancelar' | 'apagar' |
+  'registro'`. **Ela existe porque a regra tem quatro ramos e é a MESMA de §9.1**
+  — deixá-la solta no JSX é o convite para a tela e a RPC divergirem, que é o
+  defeito que §10.4 chama de *"mentir para o usuário"*. Provas, uma por ramo
+  **mais** as duas bordas que importam: `'vigente'` com `vigente_desde` ontem →
+  `'encerrar'`; **o mesmo contrato com `vigente_desde` amanhã → `'cancelar'`**
+  🔴 (o par que prende a dívida 169 na tela, espelho do que §11.2 caso 8 prende
+  no banco); `'aprovado'` → `'cancelar'`; rascunho com `analisado_em` preenchido
+  → `'cancelar'`; rascunho com `analisado_em` **nulo** → `'apagar'` (âncora: sem
+  ela, um `return 'cancelar'` para todo rascunho passaria); `'encerrado'` e
+  `'cancelado'` → `'registro'`.
 - **`rotuloDePeriodicidade`** e **`rotuloDeMotivo`**: cada valor → o texto; um
   valor desconhecido → o **próprio valor**, nunca string vazia (a tela não
   esconde dado que não entendeu).
@@ -2305,8 +2564,15 @@ gerente com `gerir_contratos` — reusar a montagem é o que mantém o teste enx
      01/01`, `data_fim = 31/12`, `dia_vencimento = 10`, `valor_periodo = 1000`
      → **12 linhas**, competências dia 1 de cada mês, vencimentos dia 10, e
      `sum(valor) = 12000.00` **exatamente**;
-   - **vigência indeterminada** (`data_fim` nulo) → **12 linhas**, não mais
-     (o horizonte de um ano do §8.2);
+   - 🔴 **vigência indeterminada** (`data_fim` nulo, `p_primeira_competencia =
+     01/01`) → **12 linhas**, e a asserção **não para na contagem**: a última
+     competência é **`01/12`**, e **não existe linha com `competencia = 01/01`
+     do ano seguinte**. ⚠️ **É esse par que pega o 13º** (§8.2): um `v_fim`
+     escrito como `+ 12 months` com parada `<=` dá **treze** linhas, e um teste
+     que só olhasse `count(*) = 12` ficaria vermelho sem dizer por quê —
+     enquanto um que só olhasse "a primeira é 01/01" ficaria **verde com o bug
+     dentro**. Contagem, borda superior e ausência do mês seguinte, na mesma
+     prova;
    - **regenerar** com a mesma primeira competência → as 12 antigas com
      `cancelada_em` **não nulo** e 12 novas; `count(*) = 24` e
      `count(*) where cancelada_em is null = 12`. 🔴 **Nenhuma foi apagada** — é
@@ -2341,19 +2607,53 @@ gerente com `gerir_contratos` — reusar a montagem é o que mantém o teste enx
        mudam**, e ainda assim **existe a linha do aditivo** com
        `numero = 4` (âncora positiva: registrar é o efeito dele, e o `numero`
        prova que a sequência por contrato não pulou);
+       🔴 **e `contratos.objeto` continua EXATAMENTE o texto original** — a
+       asserção compara a string inteira, não `is not null` (§7.2). ⚠️ **É a
+       prova contra as duas implementações que a redação anterior permitia:**
+       substituir o objeto pela observação e concatenar a observação ao objeto
+       **passariam as outras três asserções deste item**, e a destruição do
+       objeto legal só apareceria quando alguém fosse ler o contrato.
+       Mais a negativa que fecha a guarda 6 nova (§7.2): o mesmo `'escopo'`
+       **sem `p_observacao`** (nula ou só espaços) → **`22023`**, zero aditivos,
+       e o `numero` do próximo aditivo **continua 5** (a sequência não consumiu
+       número numa linha que não nasceu);
      - e a guarda 5 (§7.2) nos quatro: o mesmo `'valor'` sobre um contrato
        **`aprovado`** e não assinado → **`42501`**, zero aditivos;
    - **encerrar** em 30/06 → `status = 'encerrado'`, `encerrado_em`,
      `motivo_encerramento = 'rescisao'`, e as cobranças com vencimento **depois**
      de 30/06 marcadas — a função devolve **6**; as **anteriores continuam sem
      `cancelada_em`** (âncora: encerrar não apaga o passado);
-   - 🔴 **encerrar um contrato `aprovado` que nunca vigorou** → `status =
-     'cancelado'`, não `'encerrado'` (§9.1) — **e a instrução SUCEDE**, com
-     `encerrado_em` e `motivo_encerramento` preenchidos. ⚠️ **É a asserção que
-     prende o `check` `contratos_encerramento_coerente` (§4.3):** escrito só
-     sobre `'encerrado'`, este caso morre com **`23514`** e **todo cancelamento
-     pré-vigência do sistema morre junto**. Sem ele, o defeito só apareceria no
-     primeiro cliente que desistisse antes de assinar;
+   - 🔴 **encerrar um contrato `aprovado` que nunca vigorou, E COM
+     `data_inicio` NO FUTURO** — que é a forma do caso real: redigido hoje para
+     começar dia 1 do mês que vem, cliente desiste hoje. `p_data = current_date`
+     (**anterior** a `data_inicio`) → `status = 'cancelado'`, não `'encerrado'`
+     (§9.1), **e a instrução SUCEDE**, com `encerrado_em = hoje` e
+     `motivo_encerramento` preenchidos. ⚠️ **A data futura em `data_inicio` é a
+     metade da asserção, não cenário decorativo:** a redação anterior deste caso
+     não a fixava, e com `data_inicio` no passado ele passaria verde **por cima
+     da guarda 7 quebrada** — que exigia `p_data >= data_inicio` e matava com
+     `22023` justamente o caminho mais comum. **Um teste que não escolhe a borda
+     não prova a borda.** Este caso prende **duas** coisas de uma vez: o `check`
+     `contratos_encerramento_coerente` (§4.3), que escrito só sobre
+     `'encerrado'` mata isto com `23514`, e a guarda 7 (§9.1), que escrita sobre
+     `data_inicio` mata com `22023`;
+   - 🔴 **e a terceira porta do mesmo caminho: um contrato `'vigente'` com
+     `vigente_desde` no FUTURO** (assinado em 20/09 para começar em 01/10),
+     encerrado em 25/09 → **`'cancelado'`**, não `'encerrado'` (§9.1, §6.1). ⚠️
+     **É a asserção que prende a dívida 169 dentro desta RPC:** quem lesse
+     `status = 'vigente'` literalmente gravaria `'encerrado'` num contrato que
+     não vigorou um único dia, e o relatório de rescisões contaria como perda de
+     carteira o que foi desistência. Contra ela, a âncora: o **mesmo** contrato
+     com `vigente_desde` no passado → **`'encerrado'`**;
+   - **as duas negativas da guarda 7**, uma por perna: no contrato **vigente e
+     em curso**, `p_data` **anterior a `vigente_desde`** → **`22023`**; no
+     contrato que **nunca vigorou**, `p_data` **no futuro** → **`22023`** (não
+     existe cancelamento programado, §9.1). E as duas âncoras positivas na mesma
+     prova: data **futura** no vigente em curso → **passa** (encerramento
+     programado), e `p_data = hoje` no que nunca vigorou → **passa**;
+   - **a segunda perna da guarda 6:** `p_motivo = 'vencimento'` num contrato
+     `'aprovado'` → **`22023`**, e o mesmo `'vencimento'` num contrato vigente e
+     em curso → **passa** (âncora);
    - **encerrar duas vezes** → **`42501`** na segunda, e a primeira intacta;
    - 🔴 **as filhas não aceitam órfão** (§4.6, §4.7): por dentro do banco (como
      `postgres`, fora de policy), um `insert` em `contrato_aditivos` e outro em
@@ -2543,11 +2843,16 @@ das tabelas fazem isso) — mas se alguma passar a gerar, é `extensions.`.
 
 ## 13. Dívidas que esta fase registra
 
-Entram em `docs/ROADMAP-EMPRESA.md` na numeração **141–171** (a última hoje é a
+Entram em `docs/ROADMAP-EMPRESA.md` na numeração **141–174** (a última hoje é a
 140, `ROADMAP:2573`), em seção nova *"Da fase Contratos — o setor 6 inteiro
 (05/09)"*. As **166–171** nasceram da revisão de 04/09 que consertou os doze
-defeitos desta spec — cada uma é o **preço** de um conserto, não um defeito
-remanescente.
+defeitos desta spec, e as **172–174** da **segunda** revisão, de 05/09 — cada uma
+é o **preço** de um conserto, não um defeito remanescente.
+
+⚠️ **E a 168 e a 170 mudaram de tamanho nessa segunda revisão** (não de número):
+as duas prometiam uma saída — "Cancelar contrato" — que **não existia em tela
+nenhuma** até §10.3 ganhar a seção 5 inteira. O que sobra nelas é o conserto
+futuro, não o beco.
 
 | # | Resumo |
 |---|---|
@@ -2578,10 +2883,13 @@ remanescente.
 | 165 | **`supabase/schema.sql` continua desatualizado** e a lacuna cresce com quatro tabelas |
 | 166 | 🔴 **O gatilho de congelamento tem uma exceção para o `set null` das FKs (§4.8, item 4)**, e ela é acoplada por lista: `c_vinculos` precisa nomear **exatamente** as colunas com FK `on delete set null`. FK nova sem entrada lá faz `auth.admin.deleteUser`, apagar setor e apagar pedido voltarem a falhar com `42501`. A brecha aceita em troca: uma função `definer` pode **zerar** um vínculo sem a GUC (nunca trocá-lo, nunca mexer em valor ou status) |
 | 167 | **A primeira cobrança pode vencer antes de `data_inicio`** (§8.2): a competência é rótulo de mês, então um contrato que começa em 20/09 com vencimento dia 10 gera `01/09` vencendo em `10/09`. A tela avisa e deixa escolher o mês seguinte; o banco não distingue mensalidade antecipada de erro de operação |
-| 168 | **Contrato `'aprovado'` e não assinado com valor errado não tem conserto** (§7.2): o cliente não alcança a linha, nenhuma RPC volta a `'rascunho'` e o aditivo exige `'vigente'`. Sai por `encerrar_contrato` (vira `'cancelado'`) e redigir outro. O conserto certo é uma transição `aprovado → rascunho` com parecer, numa fase futura |
+| 168 | **Contrato `'aprovado'` e não assinado com valor errado não tem conserto** (§7.2): o cliente não alcança a linha, nenhuma RPC volta a `'rascunho'` e o aditivo exige `'vigente'`. **Não fica preso** — a ficha oferece "Cancelar contrato" (§10.3, seção 5) —, mas a saída é **cancelar e redigir outro**, perdendo o número e a trilha. O conserto certo é uma transição `aprovado → rascunho` com parecer, numa fase futura |
 | 169 | 🔴 **`status = 'vigente'` não quer dizer "em vigor hoje"** (§6.4, §7.1): quem começa no futuro fica `'vigente'` com `vigente_desde` à frente, e "a iniciar" é **derivado** porque não há agendador para virar a chave. **Todo consumidor — Faturamento inclusive — tem de ler `vigente_desde`**; um `where status = 'vigente'` cru fatura contrato que ainda não começou |
-| 170 | **Rascunho devolvido não se apaga** (§4.10): a policy de `delete` exige `analisado_em is null`, para o autor não apagar a própria reprovação. Livrar-se dele exige `encerrar_contrato` (vira `'cancelado'`), e a tela troca "Apagar" por "Cancelar contrato" |
+| 170 | **Rascunho devolvido não se apaga** (§4.10): a policy de `delete` exige `analisado_em is null`, para o autor não apagar a própria reprovação. Livrar-se dele exige `encerrar_contrato` (vira `'cancelado'`), e a tela troca "Apagar" por "Cancelar contrato" — **e o endereço dessa troca é §10.3, seção 5**, escrita em 05/09. O que resta de dívida é o ritual: sair de um rascunho devolvido custa motivo e data, e o registro fica para sempre |
 | 171 | **A prévia de "N cobranças serão canceladas" é calculada na tela** (§11.1, §9.1, §8.3), sobre a lista já carregada — **não há RPC de prévia**, e não pode haver uma que seja a própria RPC de efeito. O número pode divergir se alguém gerar plano noutra aba; o retorno da RPC mostra o número real depois |
+| 172 | **Precisão de coluna × teto de `check`:** `contrato_aditivos.percentual` era `numeric(5,2)` com `check (<= 1000)` — o valor do teto **não cabia no tipo**, e `1000` (ou o `10000` do dedo escorregado) dava `22003` antes de a regra falar. Corrigido para `numeric(7,2)` (§4.6); **acima de 99.999,99 o `22003` volta**, e a única defesa é o `max` do campo no diálogo. A regra que fica: coluna com teto escrito precisa de precisão maior que o teto |
+| 173 | **Não existe cancelamento programado** (§9.1, guarda 7): encerrar um contrato em curso aceita data futura, cancelar um que nunca vigorou **não** — o teto é hoje, porque uma data futura em `encerrado_em` seria a data de um fato que não aconteceu. Quem combinou a desistência para a semana que vem registra na semana que vem |
+| 174 | **O "escopo vigente" não é coluna** (§7.2): o aditivo de `'escopo'` **não toca `contratos.objeto`**, para não destruir o objeto legal original com uma nota pontual. O escopo de hoje é `objeto` + os aditivos de escopo, montado **na ficha** (§10.3, seção 1); quem consultar `contratos.objeto` em SQL lê o texto original. Uma coluna `objeto_vigente` materializada seria a fase que decide como versionar texto — ninguém pediu |
 
 ---
 
@@ -2703,12 +3011,49 @@ de todo contrato que não começa dia 1 sumir do plano.
 banco não distingue isso de mensalidade antecipada — a tela avisa. Dívida 167.
 · Custo de reverter: baixo (é a guarda e o texto do aviso).
 
+> As **três** abaixo entraram em 05/09, na **segunda** revisão. Duas delas
+> (14 e 16) são escolhas entre alternativas defensáveis; a 15 é a que mais
+> mudaria a cara do dado, e é a que eu levaria primeiro.
+
+**14. O teto de percentual do aditivo continua `1000`?** (§4.6)
+· Assumido: **sim, e o TIPO é que alargou** — `numeric(7,2)`, para o `check` ser
+o único a recusar.
+· Por quê: `1000%` é um redondo que uma pessoa reconhece como limite arbitrário;
+`999,99` (a alternativa, baixar o teto até caber em `numeric(5,2)`) não é
+decisão de domínio nenhuma, é o maior número que coube.
+· ⚠️ Custo: acima de 99.999,99 o `22003` cru volta, e a defesa passa a ser o
+`max` do campo na tela. Dívida 172.
+· Custo de reverter: **baixo hoje** (a coluna nasce nesta migration), **caro
+depois** — `alter column type` em tabela com dado.
+
+**15. O aditivo de escopo mexe em `contratos.objeto`?** (§7.2)
+· Assumido: **não, o objeto fica intacto** — o texto vive só em
+`contrato_aditivos.observacao`, e o escopo vigente é leitura da ficha.
+· Por quê: substituir destruiria o objeto legal original (nada versiona essa
+coluna), e concatenar faria um blocão em que, depois do terceiro aditivo,
+ninguém separa mais o que veio de qual documento nem desde quando vale.
+· ⚠️ Custo: **`contratos.objeto` lido em SQL é o texto original, não o vigente**
+— e é a coluna que uma fase futura (Faturamento, Jurídico) pegaria primeiro.
+Dívida 174.
+· Custo de reverter: **médio** — reverter para "concatena" é uma linha na RPC,
+mas só vale para os aditivos futuros; os já gravados não voltam para dentro do
+`objeto` sem uma migration de dado.
+
+**16. Vigência indeterminada gera 12 cobranças, não 13?** (§8.2)
+· Assumido: **12** — `v_fim := primeira_competencia + 11 meses`, parada `<=`.
+· Por quê: a primeira competência **já é a primeira das doze**, e "horizonte de
+um ano" com treze mensalidades é uma frase que se contradiz. A redação anterior
+dizia "doze meses a partir da primeira" e deixava o `<` × `<=` em aberto — as
+duas leituras estavam na spec ao mesmo tempo, e a errada não daria erro nenhum:
+daria uma 13ª mensalidade cobrada de um contrato de um ano.
+· Custo de reverter: baixo (é o `interval` e a asserção do caso 8).
+
 ---
 
 ## 15. Fecho
 
 Portão verde (§11.5), `RETOMAR-AQUI.md` e a memória da temporada atualizados, as
-dívidas 141–171 registradas (§13), a divergência de plano (se houver) numa seção
+dívidas 141–174 registradas (§13), a divergência de plano (se houver) numa seção
 própria do relatório (regra 4 do `docs/HARNESS.md:147`). **Push e aplicação em
 produção só com o dono mandando.**
 
