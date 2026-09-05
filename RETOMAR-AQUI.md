@@ -1,40 +1,55 @@
 # RETOMAR AQUI
 
-## ✅ FASE 2 DE VENDAS FECHADA E PUBLICADA — 04/09
+## ⏸️ PAUSADO NA FASE 1 DE CONTRATOS — 05/09, a pedido do dono
 
-**Setor 5 — Vendas está COMPLETO.** Os quatro microprocessos que faltavam
-(`5.2` política, `5.5` cadastro definitivo, `5.6` comissão, `5.7` handoff)
-estão no ar.
+**HEAD `30cebd1`. Worktree limpo** (só `scratchpad/`, que é descartável).
+**4 commits locais não publicados** — nada de Contratos foi ao ar, e **nenhuma
+migration nova foi aplicada em produção**.
 
-| O que | Prova |
+### Onde parou: 2 das 14 tarefas do plano
+
+| Tarefa | Situação | Commit |
+|---|---|---|
+| T1 — as dez puras de `lib/contratos.ts` | ✅ feita | `f01a152` |
+| T2 — as duas migrations + 8 casos em PGlite | ✅ feita | `30cebd1` |
+| **T3 a T13** | ⬜ **não começadas** | — |
+| T14 — aplicar em produção | ⬜ fora da execução, só depois do portão | — |
+
+**Plano:** `docs/superpowers/plans/2026-09-05-contratos-fase1.md` (914 linhas,
+14 tarefas, cada uma com Steps e critério de pronto). **Retome pela T3.**
+
+### 🔴 O que a T2 descobriu e que o plano NÃO diz
+
+**O 11º verbo (`gerir_contratos`) invalida OITO arquivos, não seis.** Os dois
+que o plano esqueceu só aparecem quando as suítes de navegador rodam:
+`visual-empresa/criar-cargo-uma-etapa.spec.ts:494` (conta alvos de 44px do
+diálogo — onze verbos mudam o total) e `visual/hierarquia.spec.ts:154` (contava
+`/aprovar/i` **uma** vez; o rótulo novo "Criar e aprovar contratos" faz virar
+duas). **Já consertados no `30cebd1`**, mas ficam de aviso: contagem de tela se
+move por motivo que ninguém associa a permissão.
+
+### Estado das suítes em 05/09 (medido, não suposto)
+
+| Suíte | Resultado |
 |---|---|
-| **30 commits publicados** | `1831712 → e7deb96`, avanço direto em `master` |
-| **`0055` aplicada em produção** | 103 de 103 instruções, ensaio a seco com contagem cruzada por dois caminhos |
-| **Portão verde** | lint 0 avisos · build limpo · `unit` 900/900 · `visual-empresa` 498/499 |
-| **PostgREST recarregado** | as 3 tabelas novas dão **401**, uma inventada dá **404** — prova por contraste |
+| `unit` | **918 passed**, 0 failed |
+| `visual-empresa` | 497 passed / 1 falha **pré-existente** (`eixo-saida-entrada.spec.ts:155`) |
+| `visual` | 215 passed / 4 falhas que **passam re-rodadas isoladas** (flake de tempo fixo, documentado no `CLAUDE.md`) |
 
-**A causa raiz que a `0055` corrigiu, e vale para TODA fase futura:** o
-privilégio padrão do papel `postgres` em `public` passou de `arwd` para **`r`**
-— medido no catálogo, antes e depois. Tabela nova nasce **só com leitura**;
-**toda migration futura que criar tabela para o cliente escrever tem de
-declarar o `grant`** (dívida 130).
+### O que a fase 1 já tem pronto
 
-### 🔴 O QUE PRECISA DE VOCÊ — em ordem
+Spec `docs/superpowers/specs/2026-09-05-contratos-fase1-design.md` — **seis
+auditorias externas** (três na versão grande antes do corte, duas na recortada,
+uma no plano), **38 defeitos consertados antes de existir código**. A fase 2
+(aditivos e plano de cobrança) está em arquivo próprio e **depende desta**.
 
-1. **A prova do gatilho em produção não foi feita.** É o passo 7 do rito
-   (T15): aprovar **um pedido de teste** e conferir que nasceu **uma linha em
-   `pedido_comissoes`**. Eu não fiz porque cria dado real na sua base, e você
-   não estava para decidir. **Nenhum `select` de catálogo prova gatilho
-   funcionando** — só a PGlite (9 casos verdes) e o seu roteiro.
-2. **O roteiro manual de 6 passos** está na §15 da spec. 🔴 **No passo 6, se o
-   CPF aparecer para o funcionário de escopo `setor`, PARE A FASE** — é a
-   dívida 78 voltando.
-3. **Revisar as decisões assumidas** (§14 da spec), em especial: comissão sobre
-   o líquido (D5, dívida 122) e a ficha do cliente passando a abrir para todo
-   membro em leitura (dívida 138).
+### 🔴 O que continua esperando o dono (de VENDAS, que JÁ ESTÁ no ar)
 
-**Dívidas 120–140** estão no `docs/ROADMAP-EMPRESA.md`.
-**Próxima da fila:** Contratos (setor 6).
+1. **Aprovar um pedido de teste em produção** e conferir que nasceu uma linha em
+   `pedido_comissoes` — nenhum `select` de catálogo prova gatilho funcionando.
+2. **O roteiro manual de 6 passos** (§15 da spec de Vendas fase 2). 🔴 **No passo
+   6, se o CPF aparecer para funcionário de escopo `setor`, PARE A FASE.**
+3. **Dar `editar_alheio` a um cargo.**
 
 ---
 
