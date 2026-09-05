@@ -110,6 +110,15 @@ Rodar de dentro de `app/`:
 - **Policy de UPDATE sem `WITH CHECK` não é buraco**: o Postgres aplica o
   `USING` à linha nova quando o `WITH CHECK` é omitido. Escrever o `with check`
   explícito é blindagem para quando o `USING` mudar, não conserto.
+- 🔴 **RLS FILTRA, não levanta erro — em `update` e `delete`.** O `USING` de uma
+  policy **recorta as linhas** do comando: quem não alcança recebe **zero linhas
+  afetadas e sucesso**, nunca `42501`. Só o `WITH CHECK` de `insert`/`update`
+  levanta. **Todo teste que espera `42501` num `update`/`delete` está errado** e
+  vai vermelho na primeira execução. Errado **duas vezes em dois dias** (04 e
+  05/09), em specs diferentes, sempre no mesmo formato: *"o vendedor tenta
+  atualizar → 42501"*. O certo é `affectedRows === 0` **mais uma releitura
+  provando que o valor não mudou** — sem a releitura, um `update` que falhou por
+  outro motivo passa igual.
 - **RLS é por LINHA, não por coluna.** Liberar a linha de um colega em `perfis`
   exporia CPF e data de nascimento junto; por isso a lista de membros é a RPC
   `security definer` `membros_do_espaco`, que devolve só nome/avatar/papel.
