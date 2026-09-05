@@ -2591,6 +2591,28 @@ justamente porque a `corDoTextoDe` ignorava `opacity` e teria aprovado o
 defeito). Não é conserto pontual: é decisão de design system que repinta todas as
 telas de uma vez, e por isso não entrou na onda de conserto do A1.
 
+**✅ O VALOR JÁ EXISTE, medido em 04-05/09.** Uma rodada de polimento (que o dono
+decidiu **não** aplicar por ora — ver abaixo) produziu o número:
+
+| | hoje | proposto |
+|---|---|---|
+| `--text-muted` claro | `#5f637b` | **`#43475d`** |
+| sobre `#ffffff` | 3,18:1 ❌ | **8,24:1** ✅ AAA |
+| sobre superfície de cartão | 3,18:1 ❌ | **7,35:1** ✅ AAA |
+
+⚠️ **Este conserto é INDEPENDENTE de redesenho** — é um valor de token, não
+identidade. Pode ir sozinho, em qualquer fase, sem esperar decisão de design.
+Falta só a varredura das telas com `corDoTextoPintadoDe` para confirmar que
+nenhuma superfície ficou de fora.
+
+**Decisão do dono em 05/09: o design NÃO muda por ora.** Duas rodadas foram
+exploradas e ficam registradas para quem retomar: (1) **identidade nova**, dois
+candidatos, **reprovada** — *"saiu muito da identidade atual"*; (2)
+**polimento** dentro da identidade aprovada (escala de espaço 4/8/12/16/24/32,
+alinhamento numérico na tabela, remoção de sombra decorativa), **não aplicado**,
+por decisão dele. Os arquivos viviam no scratchpad e **não sobrevivem à
+limpeza** — o que sobra desta exploração é a linha do contraste, acima.
+
 **Consequência enquanto não for feito:** a grade da Hierarquia usa
 `text-text-secondary` onde o resto do Empresa usa `text-text-muted`.
 Inconsistência **deliberada e reversível** — a grade está certa, o resto é que
