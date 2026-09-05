@@ -57,7 +57,7 @@ Regra do `docs/HARNESS.md:8-11,30`: **o modelo da sessão só orquestra**; execu
 | T3 — `types/database.ts` + `services/contratos.ts` | `sonnet` | Tradução de schema para TS |
 | T4 — `services/pedidos.ts`: a RPC do caminho A e o aninhado | `sonnet` | Arquivo que já existe, molde do handoff de projeto |
 | T5 — hooks (`useContratos.ts`, `index.ts`) | `sonnet` | Molde existente; `criarHooksCrud` **serve** aqui |
-| T6 — `ContratosPage.tsx`: a lista e o seletor da D3 | `sonnet` (+ skill `impeccable`) | UI dentro do produto (`docs/HARNESS.md:348-350`) |
+| T6 — `ContratosPage.tsx`: a lista e o seletor da D3 | `sonnet` (+ skill `impeccable`) | UI dentro do produto (`docs/HARNESS.md:366-372`; a citação anterior, `:348-350`, caía no bloco de `agy plugin install`) |
 | T7 — `AddContratoDialog.tsx`: o caminho avulso | `sonnet` (+ skill `impeccable`) | idem |
 | T8 — `FichaDoContrato.tsx`, seções 1 a 3 | `sonnet` (+ skill `impeccable`) | idem |
 | T9 — a seção 4 da ficha: desfecho e aviso | `sonnet` (+ skill `impeccable`) | A seção mais delicada da tela, separada de propósito: quatro caras decididas por **uma** pura |
@@ -86,7 +86,7 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 - 🔴 **DUAS migrations, nesta ordem: `0056_verbo_gerir_contratos.sql` e `0057_contratos.sql`.** A `0056` é **uma instrução só** — `alter type public.permissao_cargo add value if not exists 'gerir_contratos';`. **Não acrescente NADA a ela** — nem `update` de cargo, nem `comment on`: qualquer instrução que **mencione** o valor novo quebra a aplicação com `55P04`. Instrução literal de `0053:9-11`, precedente literal `0053`/`0054`.
 - ⚠️ **`create type` novo + uso na MESMA migration é PERMITIDO** (`0052:53` cria e `:119` usa). O `55P04` é sobre `alter type add value` em enum **existente**. Por isso o enum `status_contrato` fica na `0057` e **só o verbo** foi para a `0056`.
 - 🔴 **Toda tabela nova declara o grant explicitamente** (dívida 130, regime do Bloco 0 da `0055`, `0055:98-99`): sem `grant select`/`insert`/`update`/`delete`, a migration **aplica sem erro** e a tela leva `42501` **em tempo de execução**.
-- 🔴 **Toda função nasce com `EXECUTE` para `PUBLIC`** — é o default do Postgres e não há `alter default privileges` neste repo que o desligue. As **seis** chamadas (cinco RPCs + `posso_gerir_contrato`) levam `revoke all ... from public, anon, authenticated` **e então** `grant execute ... to authenticated` — **`revoke` ANTES do `grant`** (`0047:52-56`, `0055:1036-1039`). A de **gatilho** (`contrato_congelado`) leva **só o `revoke`, sem grant nenhum**. **Sem isso a asserção 6 do Bloco I derruba a própria migration** — aconteceu em produção em 04/09 (`0055:1017-1027`). **Assinatura completa em cada linha**, senão o comando falha se houver sobrecarga.
+- 🔴 **Toda função nasce com `EXECUTE` para `PUBLIC`** — é o default do Postgres e não há `alter default privileges` neste repo que o desligue. As **seis** chamadas (cinco RPCs + `posso_gerir_contrato`) levam `revoke all ... from public, anon, authenticated` **e então** `grant execute ... to authenticated` — **`revoke` ANTES do `grant`** (`0047:52-56`, `0055:946-949`; a citação anterior, `0055:1036-1039`, apontava para a asserção *"os TRES gatilhos existem"* do Bloco I, não para o bloco de privilégio de função). A de **gatilho** (`contrato_congelado`) leva **só o `revoke`, sem grant nenhum**. **Sem isso a asserção 6 do Bloco I derruba a própria migration** — aconteceu em produção em 04/09 (`0055:1017-1027`). **Assinatura completa em cada linha**, senão o comando falha se houver sobrecarga.
 - ⚠️ **`programar_encerramento` e `encerrar_contrato` têm a MESMA lista de tipos `(uuid, text, date, text)`.** Trocar o nome numa linha de `revoke`/`grant` e não na outra deixa uma função **aberta ao `PUBLIC`** e a outra sem grant nenhum — e só a asserção 6 pega.
 - ⚠️ **Em produção existem DOIS default ACL de tabela em `public`** (papel `postgres` e papel `supabase_admin`); **no PGlite existe um só**. A asserção 9 do Bloco I **mira o `postgres`** (`and d.defaclrole = 'postgres'::regrole`). 🔴 **Sem esse filtro a asserção passa no teste e ABORTA em produção** — foi o defeito que derrubou a `0055` em 04/09, consertado no commit `e7deb96` (`0055:1094-1101`). **Copiar a versão corrigida, não a original.**
 - 🔴 **Todo `alter table ... add constraint` vai dentro de `do $$ begin if not exists (select 1 from pg_constraint where conname = '...') then ... end if; end $$;`** — `add constraint` **não aceita `if not exists` no PG 17** (`0055:67-70`), e reaplicar o arquivo em dev/teste é rotina: sem o bloco, morre com `42710`. Vale para as **dez** constraints nomeadas da fase (8 FKs de `contratos`, 2 de `contrato_assinaturas`). O `create type` usa a outra forma idempotente, `do $$ ... exception when duplicate_object then null; end $$;`.
@@ -106,7 +106,7 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 - 🔴 **As cinco RPCs NÃO passam por `criarHooksCrud` e NÃO têm update otimista**: mostrar "aprovado" e reverter depois que o banco recusou por alçada seria **mentir sobre autorização**.
 - 🔴 **`podeGerirContrato` NÃO é `podeAgirSobrePedido` nem `podeAbrirProjeto`** — os dois olham `aprovar_desconto`, que é **outro verbo**. Reusar mostra o botão habilitado a quem levaria `42501` (o achado C4 citado em `PedidosDoEspaco.tsx:173`).
 - 🔴 **O aninhado do contrato volta como ARRAY, e ele pode ter DUAS linhas** — `uq_contrato_por_pedido_vivo` é índice **parcial**, então um pedido pode ter um cancelado e um vivo. **O consumo é `contratoVivoDoPedido(p.contrato)`, NUNCA `p.contrato[0]`** (dívida 166).
-- **A string do `select` é UMA literal só, sem concatenação com `+`** (`services/pedidos.ts:118-120`).
+- **A string do `select` é UMA literal só, sem concatenação com `+`** (`services/pedidos.ts:126-136` — o comentário que explica o motivo e a constante `COLUNAS` logo abaixo dele; a citação anterior, `:118-120`, caía na interface `EntradaDeItem`).
 - `cn()` **não** usa tailwind-merge: classe da base do componente vence a que você passa.
 - **Somas de dinheiro em centavos inteiros** (`Math.round(v * 100)`) — mas **nada nesta fase soma valores de contrato**: não há total previsto (é a fase 2).
 - TypeScript strict; zero avisos novos de `jsx-a11y`.
@@ -119,6 +119,7 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 - 🔴 **`update`/`delete` recortado por RLS dá `affectedRows === 0` e SUCESSO, nunca `42501`.** O `USING` **recorta as linhas** do comando; **só o `WITH CHECK` de `insert`/`update` levanta**. Toda asserção desse tipo exige **as duas metades**: zero linhas afetadas **mais uma releitura provando que o valor não mudou** — sem a releitura, um `update` que falhou por outro motivo (coluna fora do grant, predicado de setor, gatilho) passa verde pela razão errada. Errado **duas vezes em dois dias** (04 e 05/09), em specs diferentes; está no `CLAUDE.md` (commit `3233e2f`).
 - 🔴 **A doutrina do nulo (§4.7.0) tem prova, não revisão:** cada perna `is null` acrescentada a uma guarda tem **negativa própria** no teste, comparando o **código** `22023` com `erroDe(...)` — **nunca `toBeTruthy()`**. Sem as guardas, as mesmas chamadas falham com `23502` ou `23514`, e um teste escrito como *"deu erro"* **passa verde com a guarda ausente**.
 - 🔴 **Vermelho pré-guarda colado no relatório** (regra 1 do `docs/HARNESS.md:144`): os casos **3, 4, 5, 6, 7 e 8** do teste de migração **devem nascer vermelhos**, e a saída literal vai no relatório da T2.
+- 🔴 **A exceção que essa regra tem em migration** (`docs/HARNESS.md:146-162`): na passada deliberadamente incompleta, **o bloco de auto-verificação afere só o que já existe** e é completado no passe seguinte, junto com as guardas. Migration é **uma transação** — asserção que falha derruba o arquivo inteiro, nenhuma tabela nasce e **todos** os casos ficam vermelhos pelo mesmo motivo, apagando o sinal. *"O bloco vai reclamar nesta passada"* **não é instrução aceitável.**
 - Import é `from 'playwright/test'` — `@playwright/test` **não** está instalado.
 - **Nunca rodar duas suítes ao mesmo tempo** (nem `npm test`, que roda as três juntas). Contenção produziu 174 e 128 falsas falhas em 27/08 e uma falha sensível a tempo em 28/08. **Uma suíte por vez, em foreground, `timeout: 600000`.**
 - `| tail` mascara o exit code do Playwright. **Leia a linha `N failed`**, nunca o status.
@@ -144,7 +145,7 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 | Selos derivados | `inicia em DD/MM` · `vence em N dias` · `vencido` · `encerra em DD/MM` · `encerramento vencido — efetive` |
 | Botões da lista | `Novo contrato` |
 | Botões da ficha | `Enviar para análise` · `Aprovar` · `Devolver` · `Registrar assinatura` · `Encerrar` · `Avisar encerramento` · `Alterar aviso` · `Desfazer aviso` · `Cancelar contrato` · `Apagar` |
-| Botão na aba Pedidos | `Gerar contrato` · `Contrato #N` (quando já existe) |
+| Botão na aba Pedidos | `Gerar contrato` · `Contrato #N` (quando já existe **e já tem número**) · 🔴 `Contrato sem número` (quando já existe e `numero` é **nulo**) |
 | Assinatura ausente | `não registrada` |
 | A frase da dívida 144, na seção 3 | `registro interno — não substitui assinatura eletrônica qualificada` |
 | Sob o campo de periodicidade | `o plano de cobrança ainda não existe nesta versão` |
@@ -312,7 +313,7 @@ git commit -m "feat(empresa): puras de contratos -- situacao com os seis estados
 | `encerrar_contrato(uuid, text, date, text)` | §8.2 | Guarda 5: `status in ('encerrado','cancelado')` → `42501` (**`in`, não `= 'encerrado'`**). 🔴 **`v_ja_vigorou := (status = 'vigente' and vigente_desde <= current_date)`**, calculado uma vez — **é `vigente_desde`, não `status`** (dívida 163). Guarda 6: perna de nulo → `22023`; lista fechada → `22023`; **`'vencimento'` com `not v_ja_vigorou`** → `22023`. Guarda 7: perna de nulo primeiro; **teto COMUM** `p_data > current_date` → `22023`; piso `vigente_desde` no encerramento e **`criado_em::date`** no cancelamento — 🔴 **o piso NÃO é `data_inicio`**, que está no futuro por construção no caminho mais comum. O efeito numa instrução: `status` por `case`, as quatro colunas do desfecho **e as quatro do aviso zeradas** — esquecê-las devolve `23514` do `contratos_sem_aviso_apos_desfecho`. **Devolve `void`** |
 | Bloco G — RLS | §4.8 | `enable row level security` nas duas. **CINCO policies:** `contratos_select` (por espaço — consequência assumida: funcionário de escopo `setor` **vê todos os contratos com valores**, dívida 157); `contratos_insert` com **três** pernas (alçada, **trava de setor no `WITH CHECK`**, `status = 'rascunho'`); `contratos_update` com `USING status = 'rascunho'` e `WITH CHECK status in ('rascunho','em_analise')` — **é dessa assimetria que sai a máquina de estados do cliente**; `contratos_delete` com `status = 'rascunho'` 🔴 **e `analisado_em is null`** (sem ela, o autor apaga a própria reprovação); e **UMA** de `select` em `contrato_assinaturas` |
 | 🔴 **Bloco H — grants** | **§4.9** | `grant select` nas duas. Depois **`revoke insert, update, delete on table public.contratos from authenticated`** e `revoke all ... from anon`, **e então** as listas: **`grant insert` em QUINZE colunas** (com `espaco_id`) e **`grant update` em QUATORZE** (sem `espaco_id`), mais `grant delete` da tabela. 🔴 **`pedido_id` FICA FORA DOS DOIS** — com ele no insert, quem tem `gerir_contratos` cria por PostgREST um avulso vinculado a um pedido **qualquer**, pulando todas as guardas de `criar_contrato_do_pedido`. 🔴 **`cliente_id` FICA nos dois** — quem o protege é a **perna 0 do gatilho**, e tirá-lo quebraria o caminho avulso. **As DEZENOVE de fora**, nomeadas uma a uma no comentário. E os dois `revoke` de cinto-e-suspensório na tabela selada — hoje no-op, e é **por isso** que ficam |
-| 🔴 **Bloco I — as DEZ asserções** | **§4.10** | (1) as duas tabelas com `relrowsecurity`; (2) `contratos` com **exatamente 4** policies; (3) `contrato_assinaturas` com **exatamente 1**, de `select`; (4) `status_contrato` com **seis** valores **e `'encerrado'` entre eles** (âncora); (5) `permissao_cargo` com **onze** valores **e `'gerir_contratos'` entre eles** — ⚠️ **é a asserção que prova que a `0056` rodou antes**, e faz a `0057` morrer com mensagem legível em vez de `55P04`; (6) 🔴 **as SETE funções, com regras OPOSTAS: a conta é `5 + 1 + 1`** — as **seis** chamadas têm `EXECUTE` para `authenticated` e **não** para `PUBLIC`/`anon`; a de **gatilho** não tem `EXECUTE` para ninguém. **A contagem fica exata**, e o número tem de estar certo: um `count(*) = 7` sobre oito funções **aborta a própria migration**, que foi o que a `0055` fez em produção; (7) o gatilho em `pg_trigger`, `before update`; (8) os privilégios pelas **duas pernas** — âncora positiva (`select` nas duas, `insert` em `titulo`, `update` em `valor_periodo`) e negativa (`numero`, `aprovado_por`, `motivo_encerramento`, **`pedido_id`** e **`aviso_encerramento_em`** fora dos dois; nada de escrita em `contrato_assinaturas`; `anon` sem `select`); (9) `pg_default_acl` **com o filtro `defaclrole = 'postgres'::regrole`**; (10) **zero cargos `protegido` sem `gerir_contratos`**, molde de `0054:1376-1383` |
+| 🔴 **Bloco I — as DEZ asserções** | **§4.10** | (1) as duas tabelas com `relrowsecurity`; (2) `contratos` com **exatamente 4** policies; (3) `contrato_assinaturas` com **exatamente 1**, de `select`; (4) `status_contrato` com **seis** valores **e `'encerrado'` entre eles** (âncora); (5) `permissao_cargo` com **onze** valores **e `'gerir_contratos'` entre eles** — ⚠️ **é a asserção que prova que a `0056` rodou antes**, e faz a `0057` morrer com mensagem legível em vez de `55P04`; (6) 🔴 **as SETE funções, com regras OPOSTAS: a conta é `5 + 1 + 1`** — as **seis** chamadas têm `EXECUTE` para `authenticated` e **não** para `PUBLIC`/`anon`; a de **gatilho** não tem `EXECUTE` para ninguém. **A contagem fica exata**, e o número tem de estar certo: um `count(*) = 7` sobre oito funções **aborta a própria migration**, que foi o que a `0055` fez em produção; (7) o gatilho em `pg_trigger`, `before update`; (8) os privilégios pelas **duas pernas** — âncora positiva (`select` nas duas, `insert` em `titulo`, `update` em `valor_periodo`) e negativa (`numero`, `aprovado_por`, `motivo_encerramento`, **`pedido_id`** e **`aviso_encerramento_em`** fora dos dois; nada de escrita em `contrato_assinaturas`; `anon` sem `select`); (9) `pg_default_acl` **com o filtro `defaclrole = 'postgres'::regrole`**; (10) **zero cargos `protegido` sem `gerir_contratos`**, molde de `0054:1376-1383`. ⚠️ **Esta é a forma FINAL, do fim do Step 4.** No Step 3 o bloco nasce **parcial** — sem a 8, que afere um grant que aquele passe ainda não escreveu: asserção que falha numa migration dá **rollback de tudo** e cega a passada vermelha inteira (`docs/HARNESS.md:146-162`) |
 | ⚠️ Sem `atualizado_em` | §4.3 | Nas **duas** tabelas. O gatilho `set_atualizado_em` é aplicado por **lista fixa** em `supabase/schema.sql:449`; coluna sem gatilho é coluna que mente. Dívida 152 |
 
 - [ ] **Step 1: Escrever `app/tests/migration-0057.spec.ts` com os OITO casos — antes de qualquer SQL**
@@ -367,18 +368,22 @@ Esperado: **todos vermelhos** com `relation "public.contratos" does not exist` (
 
 - [ ] **Step 3: Escrever a `0056` e a `0057` SEM as guardas — o RED que interessa**
 
-Ficam **de fora** nesta passada: as guardas **4** (alçada/setor) e **5** (estado) das cinco RPCs; as guardas **6 e 7** de `analisar_contrato`; as **6 a 9** de `registrar_assinatura_de_contrato`; as **6 e 7** de `encerrar_contrato`; a guarda **6** de `programar_encerramento`; **a perna 0 e a exceção do `set null`** do gatilho; e **o `grant`/`revoke` por coluna** (fica o `grant insert, update, delete` de tabela inteira). Tudo o mais entra: o verbo, o backfill, o enum, as duas tabelas, as FKs, os índices, a RLS, o gatilho básico, as sete funções, os privilégios de função e o Bloco I.
+Ficam **de fora** nesta passada: as guardas **4** (alçada/setor) e **5** (estado) das cinco RPCs; as guardas **6 e 7** de `analisar_contrato`; as **6 a 9** de `registrar_assinatura_de_contrato`; as **6 e 7** de `encerrar_contrato`; a guarda **6** de `programar_encerramento`; **a perna 0 e a exceção do `set null`** do gatilho; **o `grant`/`revoke` por coluna** (fica o `grant insert, update, delete` de tabela inteira); e — **por consequência direta do anterior** — **a asserção 8 do Bloco I**. Tudo o mais entra: o verbo, o backfill, o enum, as duas tabelas, as FKs, os índices, a RLS, o gatilho básico, as sete funções, os privilégios de função e o Bloco I **na forma parcial** descrita abaixo.
+
+🔴 **O Bloco I NÃO vai completo nesta passada — ele afere SÓ o que existe neste momento.**
+
+**Por que a versão anterior deste step estava errada:** ela mandava escrever o bloco de auto-verificação **completo** e dizia *"o Bloco I vai reclamar nesta passada, isso confirma que o Bloco I funciona"*. Isso **destrói a passada inteira**. Migration roda como **uma transação**: a asserção 8 afere o grant por coluna que este step deliberadamente não escreveu, ela falha, o `raise exception` dá **rollback de tudo** — **nenhuma tabela é criada**, `bancoComMigrationsReais` estoura ao montar o banco, e **os oito casos** ficam vermelhos **pelo mesmo motivo**, apagando exatamente o sinal que esta passada existe para colher. O resultado prometido logo abaixo — *"casos 1 e 2 verdes, 3 a 8 vermelhos"* — seria **impossível** de obter. É a **exceção que a regra 1 tem em migration**, registrada em `docs/HARNESS.md:146-162`, e ela já apareceu **duas vezes**: em 04/09 o executor a descobriu sozinho no meio da tarefa; em 05/09 um plano nasceu com o mesmo defeito.
+
+**O que entra, então:** as asserções **1 a 7, 9 e 10** — cada uma afere coisa que este passe já criou (RLS nas duas tabelas, as contagens de policy, os dois enums, os privilégios das sete funções, o gatilho, o `pg_default_acl`, o backfill). **Fica de fora só a 8**, que nasce no Step 4 junto com o Bloco H que ela afere. 🔴 **Escreva na cabeça do Bloco I, em comentário, que a asserção 8 chega no passe seguinte** — para quem ler o arquivo no meio do caminho não a dar por esquecida. **Se qualquer asserção reclamar nesta passada, é defeito, não sinal:** conserte a asserção ou o que ela afere antes de rodar o teste.
 
 ```
 cd app && npx playwright test --project=unit tests/migration-0057.spec.ts
 ```
-Esperado: os casos **1 e 2** passam; **3, 4, 5, 6, 7 e 8 falham**. 🔴 **Se o caso 3, o 5, o 6, o 7 ou o 8 passarem neste ponto, PARE: a guarda entrou sem querer e a prova está vazia.** Cole o vermelho literal no relatório (regra 1 do `docs/HARNESS.md:144`).
+Esperado: os casos **1 e 2** passam; **3, 4, 5, 6, 7 e 8 falham**. 🔴 **Se o caso 3, o 5, o 6, o 7 ou o 8 passarem neste ponto, PARE: a guarda entrou sem querer e a prova está vazia.** 🔴 **E se TODOS os oito falharem com `relation ... does not exist` ou com o texto de uma asserção do Bloco I, PARE também: a migration deu rollback e a passada não mediu nada** — é o defeito descrito acima. Cole o vermelho literal no relatório (regra 1 do `docs/HARNESS.md:144`, com a exceção de `:146-162`).
 
-⚠️ **O Bloco I vai reclamar nesta passada** (a asserção 8 afere o grant que ainda não existe). Isso é esperado; a auto-verificação só precisa passar ao fim do Step 4.
+- [ ] **Step 4: Acrescentar as guardas, as duas pernas do gatilho, o grant por coluna e a asserção 8 — o GREEN**
 
-- [ ] **Step 4: Acrescentar as guardas, as duas pernas do gatilho e o grant por coluna — o GREEN**
-
-Na ordem da spec, e **conferindo a doutrina do nulo guarda por guarda**: a perna `is null` vem **primeiro** e devolve **`22023`**. Depois o Bloco H inteiro (revoke amplo → listas de 15 e 14 → `grant delete` → os dois revokes da selada).
+Na ordem da spec, e **conferindo a doutrina do nulo guarda por guarda**: a perna `is null` vem **primeiro** e devolve **`22023`**. Depois o Bloco H inteiro (revoke amplo → listas de 15 e 14 → `grant delete` → os dois revokes da selada) e, **imediatamente depois dele, a asserção 8 do Bloco I** — a que afere os privilégios pelas duas pernas. **É aqui que o Bloco I fica com as dez**, e o comentário de "chega no passe seguinte" sai do arquivo.
 
 ```
 cd app && npx playwright test --project=unit tests/migration-0057.spec.ts
@@ -390,7 +395,7 @@ Esperado: **oito verdes**, e o Bloco I sem reclamação.
 1. **Apague localmente o corpo do gatilho `contrato_congelado`** (deixe `return new;`), rode o **caso 4** e confirme que ele fica **VERMELHO**. Restaure.
 2. **Apague localmente a perna `p_aprovado is null`** da guarda 7, rode o **caso 6** e confirme que ele fica **VERMELHO**. Restaure.
 
-**Cole as quatro saídas no relatório** (antes e depois de cada uma). Sem isso, os dois casos podem estar provando outra coisa (`docs/HARNESS.md:177-178`).
+**Cole as quatro saídas no relatório** (antes e depois de cada uma). Sem isso, os dois casos podem estar provando outra coisa (regra 2 do `docs/HARNESS.md:163`, com o trecho literal em `:195-196`; a citação anterior, `:177-178`, é o trecho da regra 1).
 
 - [ ] **Step 6: Escrever `rollback/0057_down.sql`**
 
@@ -426,7 +431,7 @@ git add supabase/migrations/0056_verbo_gerir_contratos.sql supabase/migrations/0
 git commit -m "feat(db): migrations 0056 e 0057 -- verbo gerir_contratos sozinho, depois as duas tabelas do contrato, sete funcoes, cinco policies e o grant por coluna, provadas em PGlite (fase Contratos 1, T2)"
 ```
 
-**Critério de pronto:** os oito casos verdes; **os casos 3 a 8 foram vistos VERMELHOS no Step 3** e o vermelho literal está no relatório; **a `0056` tem UMA instrução e nada mais**; os dois sinais de falso verde do Step 5 estão colados nas duas direções; **duas** tabelas, **sete** funções, **um** gatilho, **cinco** policies e **dez** asserções existem; o Bloco I prova as regras **opostas** de `EXECUTE` e a conta `5 + 1 + 1`; a asserção 9 tem o filtro `defaclrole = 'postgres'::regrole`; **toda** `add constraint` está em bloco `do $$ ... pg_constraint ...`; `pedido_id` está **fora** das duas listas de grant e `cliente_id` **dentro** das duas; `c_vinculos` nomeia as **sete** colunas; nenhuma função da `0054`/`0055` foi republicada; nenhuma policy ou grant de `pedidos`/`clientes`/`transacoes` foi tocado; os arquivos são ASCII puro; **as três suítes verdes**; **nada foi enviado a produção**.
+**Critério de pronto:** os oito casos verdes; **os casos 3 a 8 foram vistos VERMELHOS no Step 3 — e os casos 1 e 2 VERDES na mesma rodada**, o que é a prova de que a migration do Step 3 **aplicou** em vez de dar rollback; o vermelho literal está no relatório; **o Bloco I nasceu PARCIAL no Step 3, sem a asserção 8, e foi completado no Step 4** (as dez ao fim); **a `0056` tem UMA instrução e nada mais**; os dois sinais de falso verde do Step 5 estão colados nas duas direções; **duas** tabelas, **sete** funções, **um** gatilho, **cinco** policies e **dez** asserções existem; o Bloco I prova as regras **opostas** de `EXECUTE` e a conta `5 + 1 + 1`; a asserção 9 tem o filtro `defaclrole = 'postgres'::regrole`; **toda** `add constraint` está em bloco `do $$ ... pg_constraint ...`; `pedido_id` está **fora** das duas listas de grant e `cliente_id` **dentro** das duas; `c_vinculos` nomeia as **sete** colunas; nenhuma função da `0054`/`0055` foi republicada; nenhuma policy ou grant de `pedidos`/`clientes`/`transacoes` foi tocado; os arquivos são ASCII puro; **as três suítes verdes**; **nada foi enviado a produção**.
 
 ---
 
@@ -444,6 +449,21 @@ git commit -m "feat(db): migrations 0056 e 0057 -- verbo gerir_contratos sozinho
 
 🔴 **`desfazerAvisoDeEncerramento` é função própria, NÃO um parâmetro opcional de `programarEncerramento`.** Ela é a **única** que passa `p_data: null`, e é assim que se garante que nenhuma outra chamada da tela caia na limpeza por acidente (§8.3, dívida 168).
 
+🔴 **E ela manda os QUATRO parâmetros, não só o `p_data`.** A assinatura é `programar_encerramento(p_contrato uuid, p_motivo text, p_data date, p_obrigacoes text)` (§8.3 da spec), e **nenhum dos quatro tem `default`**: o PostgREST resolve a sobrecarga pelo **conjunto de nomes que o corpo traz**, então um `rpc('programar_encerramento', { p_data: null })` não acha assinatura nenhuma e devolve **`PGRST202`** — erro de função ausente, que o `ehTabelaAusente` ainda por cima trata como *"área não publicada"*, escondendo o defeito atrás da tela de degradação. O desfazer vai **exatamente** assim:
+
+```ts
+await supabase.rpc('programar_encerramento', {
+  p_contrato: contratoId,
+  p_motivo: null,
+  p_data: null,
+  p_obrigacoes: null,
+});
+```
+
+`p_motivo` e `p_obrigacoes` vão **nulos e são ignorados de propósito**: no modo de desfazer, `p_data is null` é o **primeiro `if`** da guarda 6 (§8.3) — ela limpa as quatro colunas `aviso_encerramento_*` e **retorna antes** de olhar motivo e obrigações. ⚠️ **Por isso os tipos de `p_motivo` e `p_obrigacoes` em `database.ts` têm de aceitar `null`**; declarados como `string` puro, o `tsc` obrigaria a inventar `''`, e `''` **não** é nulo para a guarda do outro modo.
+
+**Por que a versão anterior estava errada:** ela dizia só *"a única que passa `p_data: null`"*, sem dizer o que vai nos outros três. A leitura natural dessa frase — mandar apenas `p_data` — produz uma chamada que **nunca chega à função**, e o `Desfazer aviso` da T9 falharia em produção com uma mensagem que aponta para o lugar errado.
+
 - **Nenhuma checagem de permissão do lado do app** — molde do docblock de `services/projetos.ts:8-16`.
 - **`listarContratos` recorta por `status`, e SÓ por `status`** (§8.5): `andamento` → `['rascunho','em_analise','aprovado','vigente']`; `encerrados` → `['encerrado','cancelado']`; `todos` → sem filtro. ⚠️ **Contrato com aviso continua em "em andamento"** — se o serviço acrescentar um `or` com data, a promessa da D3 vira três condições que divergem entre a lista e a contagem.
 - ⚠️ Os tipos são **escritos à mão** (dívidas 93/110/153 se repetindo — registradas de novo, não consertadas).
@@ -457,7 +477,7 @@ git add app/src/types/database.ts app/src/lib/services/contratos.ts
 git commit -m "feat(empresa): tipos das duas tabelas de contrato e o servico com as cinco RPCs, com o desfazer aviso em funcao propria (fase Contratos 1, T3)"
 ```
 
-**Critério de pronto:** build limpo; **nenhum `if` de permissão** no arquivo; as cinco RPCs estão tipadas em `database.ts`; **`desfazerAvisoDeEncerramento` existe e é o único caminho que passa `p_data: null`**; `listarContratos` filtra **só** por `status`; `atualizarContrato` não cita coluna fora das quatorze.
+**Critério de pronto:** build limpo; **nenhum `if` de permissão** no arquivo; as cinco RPCs estão tipadas em `database.ts`; **`desfazerAvisoDeEncerramento` existe, é o único caminho que passa `p_data: null` e manda os QUATRO parâmetros nomeados** (`p_contrato`, `p_motivo`, `p_data`, `p_obrigacoes`); `listarContratos` filtra **só** por `status`; `atualizarContrato` não cita coluna fora das quatorze.
 
 ⚠️ **Se você precisar de um `as` para a consulta compilar, NÃO o acrescente em silêncio: anote no relatório com o erro literal do `tsc`.** A T13 vai remover cada um e conferir o que grita — e a causa raiz de 03/09 estava no arquivo de tipos, não no serviço (`docs/HARNESS.md:106-133`).
 
@@ -484,7 +504,7 @@ git commit -m "feat(empresa): tipos das duas tabelas de contrato e o servico com
 
 🔴 **O aninhado volta como ARRAY, e ele pode ter DUAS linhas.** Tipar como objeto compila verde e o link **nunca aparece**; indexar `[0]` pega **arbitrariamente** o cancelado. **A interface `Pedido` declara array e o consumo é `contratoVivoDoPedido(p.contrato)`** — em um lugar só.
 
-⚠️ **A string do `select` é UMA literal, sem concatenação com `+`** (`services/pedidos.ts:118-120`): `'a' + 'b'` larga o tipo para `string` e o PostgREST-js perde o parse em tempo de compilação.
+⚠️ **A string do `select` é UMA literal, sem concatenação com `+`** (`services/pedidos.ts:126-136` — o comentário que explica o motivo e a constante `COLUNAS` logo abaixo dele; a citação anterior, `:118-120`, caía na interface `EntradaDeItem`): `'a' + 'b'` larga o tipo para `string` e o PostgREST-js perde o parse em tempo de compilação.
 
 - [ ] **Step 1: Implementar** · [ ] **Step 2: `cd app && npm run build`** (limpo) · [ ] **Step 3: Commit**
 
@@ -720,6 +740,12 @@ git commit -m "feat(empresa): aba Contratos na navegacao, com as 22 contagens, o
 
 Na linha do pedido **aprovado**, ao lado de "Abrir projeto": **`Gerar contrato`**, com `ConfirmDialog`. Quando já existe contrato vivo, o lugar do botão mostra **`Contrato #N`**, como link para `/empresa/contratos`.
 
+🔴 **E `Contrato #N` NÃO serve para todo contrato vivo — `numero` é obrigatoriamente NULO em `'rascunho'` e `'em_analise'`.** O carimbo do número acontece só no ramo aprovado de `analisar_contrato` (§6.2), e o caminho normal desta tela produz exatamente um rascunho: `criar_contrato_do_pedido` devolve `status = 'rascunho'` com `numero` nulo, **e é ele que o botão passa a mostrar no instante seguinte ao clique**. Um `` `Contrato #${c.numero}` `` renderiza **`Contrato #null`** — no caso mais comum, não no de borda.
+
+**O rótulo é UM só, e é este:** quando `numero` é nulo, o link mostra **`Contrato sem número`** (literal, na tabela de textos fixos). ⚠️ **Nada de inventar variante** — nem `Contrato #—`, nem `Contrato (rascunho)`, nem cair no `sem número` da coluna Nº da lista, que é outro rótulo para outro lugar: T6 e T11 rodam em sessões separadas e **não negociam texto**. O link continua apontando para `/empresa/contratos` nos dois casos.
+
+**Por que a versão anterior estava errada:** ela escrevia `Contrato #N` como se `numero` sempre existisse, e não dizia o que aparece quando não existe — deixando dois implementadores livres para inventar dois rótulos diferentes para o mesmo estado, ou nenhum.
+
 🔴 **O nome e o número vêm de `contratoVivoDoPedido(pedido.contrato)` (T1/T4), NUNCA de `pedido.contrato[0]`.** Um pedido pode ter um cancelado e um vivo, **em ordem não especificada**: o `[0]` mostraria *"contrato #12 — cancelado"* ao lado de um vigente que a tela não sabe que existe, e esconderia o botão apontando para o errado.
 
 🔴 **O gating é `podeGerirContrato` (T1), e NÃO `podeAgirSobrePedido` nem `podeAbrirProjeto`.** Os dois olham `aprovar_desconto`, que é **outro verbo**: quem aprova desconto decide **preço**, quem gera contrato assume **compromisso**. Reusá-los mostra o botão habilitado a quem levaria `42501`. ⚠️ **O comentário do predicado diz em uma linha por que ele existe separado**, senão o próximo leitor "simplifica" os três de volta num só.
@@ -735,7 +761,7 @@ git add app/src/features/empresa/components/PedidosDoEspaco.tsx
 git commit -m "feat(empresa): acao Gerar contrato no pedido aprovado, com o contrato vivo lido por predicado e alcada por gerir_contratos (fase Contratos 1, T11)"
 ```
 
-**Critério de pronto:** lint e build limpos; a ação aparece **só** em pedido `aprovado`; o link usa **`contratoVivoDoPedido`** e **nenhum `[0]`**; há `ConfirmDialog`; **nenhum update otimista**; 🔴 **o gating usa `podeGerirContrato`, e o teste da T1 prova que ele diverge de `podeAbrirProjeto`**.
+**Critério de pronto:** lint e build limpos; a ação aparece **só** em pedido `aprovado`; o link usa **`contratoVivoDoPedido`** e **nenhum `[0]`**; 🔴 **`numero` nulo mostra `Contrato sem número` e a string `#` não é interpolada nesse caso** — o rascunho recém-gerado é o caminho comum, não a borda; há `ConfirmDialog`; **nenhum update otimista**; 🔴 **o gating usa `podeGerirContrato`, e o teste da T1 prova que ele diverge de `podeAbrirProjeto`**.
 
 ---
 
@@ -823,7 +849,7 @@ cd app && npx playwright test --project=visual
 **Como se lê:** cast cujo `tsc` **não grita** é ruído e sai do código; cast cujo `tsc` **grita** revela tipo mal declarado, e o conserto vai **na fonte** (`app/src/types/database.ts`), **não no sintoma**.
 🔴 **Âncora positiva obrigatória na mesma rodada:** um `select` correto compila sem erro. Sem isso, "tsc não reclamou" pode ser "tsc nem rodou".
 
-- [ ] **Step 3: Grep de `TODO`/`FIXME` nos arquivos tocados** (regra 5 do `docs/HARNESS.md:148`). **Zero TODO órfão:** cada um casa com um item da PARTE 6 do `ROADMAP-EMPRESA.md`, ou sai.
+- [ ] **Step 3: Grep de `TODO`/`FIXME` nos arquivos tocados** (regra 5 do `docs/HARNESS.md:166`; a numeração antiga, `:148`, envelheceu com o bloco novo da exceção da regra 1). **Zero TODO órfão:** cada um casa com um item da PARTE 6 do `ROADMAP-EMPRESA.md`, ou sai.
 
 - [ ] **Step 4: `docs/ROADMAP-EMPRESA.md`**
 
@@ -853,9 +879,9 @@ git commit -m "docs: fecho da fase Contratos 1 -- dividas 141 a 169, retomada e 
 
 - [ ] **Step 8: Relatório final ao dono**
 
-Os três números do portão por escrito, a falha pré-existente nomeada, **a saída literal da sonda de compilação**, o estado das duas migrations, o ponteiro para a §13 da spec e o roteiro de 6 passos. Mais a seção **"divergências"** (regra 4 do `docs/HARNESS.md:147`). **Nada de `git push`.**
+Os três números do portão por escrito, a falha pré-existente nomeada, **a saída literal da sonda de compilação**, o estado das duas migrations, o ponteiro para a §13 da spec e o roteiro de 6 passos. Mais a seção **"divergências"** (regra 4 do `docs/HARNESS.md:165`; a numeração antiga, `:147`, envelheceu com o bloco novo da exceção da regra 1). **Nada de `git push`.**
 
-⚠️ **Rodar `~/.claude/scripts/coleta-cota-agy.ps1` ao fim** — pedido explícito do dono para toda tarefa grande (`docs/HARNESS.md:427`).
+⚠️ **Rodar `~/.claude/scripts/coleta-cota-agy.ps1` ao fim** — pedido explícito do dono para toda tarefa grande (`docs/HARNESS.md:480-486`, seção *12.3 A cota na statusline*; a citação anterior, `:427`, era linha do bloco do ciclo de refinamento e o HARNESS mudou hoje, no `272afc8`).
 
 **Critério de pronto:** os três números anotados; a sonda rodada e **colada literal**, com âncora positiva; zero TODO órfão; ROADMAP (141–169), `RETOMAR-AQUI` e memória atualizados; **nenhum `git push`**; **nenhuma migration aplicada em produção**; `scratchpad/` intocado.
 
