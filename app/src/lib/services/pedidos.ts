@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import type { StatusPedido } from '../vendas';
+import type { StatusContrato } from '../contratos';
 import type { DataHoraISO, DataISO, UUID } from '../../types';
 
 /**
@@ -85,6 +86,17 @@ export interface Pedido {
    * enxerga -- consumo sempre `pedido.projeto[0]?.projeto` (spec §9.5).
    */
   projeto: { projeto: { id: UUID; nome: string } }[];
+  /**
+   * Vinculo do caminho A (`6.1`, `criar_contrato_do_pedido`). Mesma familia do
+   * `projeto` acima: a relacao e REVERSA a partir de chave composta e o
+   * PostgREST serializa como LISTA. Mas aqui a lista pode ter DUAS linhas --
+   * `uq_contrato_por_pedido_vivo` (0057) e um indice PARCIAL
+   * (`status <> 'cancelado'`), entao um pedido pode ter um contrato cancelado
+   * E um vivo ao mesmo tempo. Consumo SEMPRE `contratoVivoDoPedido(p.contrato)`
+   * (`lib/contratos.ts`, T1), NUNCA `[0]` -- indexar posicao pegaria
+   * arbitrariamente o cancelado (spec §9.5, divida 166).
+   */
+  contrato: { id: UUID; numero: number | null; status: StatusContrato }[];
 }
 
 /**
@@ -133,7 +145,7 @@ export interface EntradaDeItem {
 // contra), e so quebrou quando uma variavel local ganhou o tipo `Pedido[]`.
 // Molde de `services/oportunidades.ts:58-59` -- tambem literal unico.
 const COLUNAS =
-  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, cliente:clientes(nome), itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor)), projeto:pedido_projetos(projeto:projetos(id, nome))';
+  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, cliente:clientes(nome), itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor)), projeto:pedido_projetos(projeto:projetos(id, nome)), contrato:contratos(id, numero, status)';
 
 /** Mais recente primeiro. */
 export async function listarPedidos(espacoId: UUID): Promise<Pedido[]> {
@@ -327,6 +339,19 @@ export async function cancelarPedido(pedidoId: string): Promise<number> {
  */
 export async function abrirProjetoDoPedido(pedidoId: string): Promise<string> {
   const { data, error } = await supabase.rpc('abrir_projeto_do_pedido', { p_pedido: pedidoId });
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * `supabase.rpc(...)` -- o caminho A da D1 (`6.1`). NENHUMA checagem de
+ * permissao do lado do app: quem recusa e o banco (`posso_gerir_contrato` +
+ * `v_pedido.status <> 'aprovado'`, `security definer`, 0057 Bloco F). Devolve
+ * o id do contrato -- novo, ou o ja existente no clique duplo (noop
+ * deliberado, mesma forma de `abrirProjetoDoPedido`).
+ */
+export async function criarContratoDoPedido(pedidoId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('criar_contrato_do_pedido', { p_pedido: pedidoId });
   if (error) throw error;
   return data;
 }

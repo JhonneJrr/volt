@@ -119,6 +119,11 @@ function crudDePedidos(espacoId: string | null) {
         // -- um rascunho otimista nunca tem vinculo. Array vazio, nao null:
         // e a FORMA que o PostgREST devolve para a relacao reversa (T5).
         projeto: [],
+        // Rascunho recem-criado nunca tem contrato -- o caminho A nasce de
+        // pedido APROVADO. Array pelo mesmo motivo de `projeto`: a relacao e
+        // reversa a partir de chave composta e o PostgREST serializa como
+        // lista (ver o comentario do tipo em services/pedidos.ts).
+        contrato: [],
       }),
     },
     {
