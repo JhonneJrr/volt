@@ -2,50 +2,62 @@
 
 ## ⏸️ PAUSADO NA FASE 1 DE CONTRATOS — 05/09, a pedido do dono
 
-**HEAD `30cebd1`. Worktree limpo** (só `scratchpad/`, que é descartável).
-**4 commits locais não publicados** — nada de Contratos foi ao ar, e **nenhuma
-migration nova foi aplicada em produção**.
+**HEAD `baca528`. Worktree LIMPO** (só `scratchpad/`, descartável).
+**11 commits locais não publicados.** Nada de Contratos foi ao ar; **nenhuma
+migration nova aplicada em produção**. Produção segue como estava: Vendas no ar.
 
-### Onde parou: 2 das 14 tarefas do plano
+### Onde parou: 7 das 14 tarefas
 
 | Tarefa | Situação | Commit |
 |---|---|---|
-| T1 — as dez puras de `lib/contratos.ts` | ✅ feita | `f01a152` |
-| T2 — as duas migrations + 8 casos em PGlite | ✅ feita | `30cebd1` |
-| **T3 a T13** | ⬜ **não começadas** | — |
-| T14 — aplicar em produção | ⬜ fora da execução, só depois do portão | — |
+| T1 — as dez puras de `lib/contratos.ts` | ✅ | `f01a152` |
+| T2 — as duas migrations + 8 casos em PGlite | ✅ | `30cebd1` |
+| T3 — tipos + `services/contratos.ts` | ✅ | `95b620d` |
+| T4 — `services/pedidos.ts` + o aninhado | ✅ | `3f6d516` |
+| T5 — hooks | ✅ | `6f48791` |
+| T6 — a lista (`ContratosPage`) | ✅ | `dd9acea` + `878f28f` |
+| T7 — diálogo do contrato avulso | ✅ | `baca528` |
+| **T8 — ficha, seções 1 a 3** | ⏹️ **interrompida antes de escrever qualquer arquivo** — nada perdido | — |
+| T9 a T13 | ⬜ não começadas | — |
+| T14 — produção | ⬜ fora da execução, só após portão verde | — |
 
-**Plano:** `docs/superpowers/plans/2026-09-05-contratos-fase1.md` (914 linhas,
-14 tarefas, cada uma com Steps e critério de pronto). **Retome pela T3.**
+**Retome pela T8.** Plano: `docs/superpowers/plans/2026-09-05-contratos-fase1.md`
+(914 linhas, cada tarefa com Steps e critério de pronto).
 
-### 🔴 O que a T2 descobriu e que o plano NÃO diz
+### 🔴 O que a execução ensinou e o plano NÃO diz
 
-**O 11º verbo (`gerir_contratos`) invalida OITO arquivos, não seis.** Os dois
-que o plano esqueceu só aparecem quando as suítes de navegador rodam:
-`visual-empresa/criar-cargo-uma-etapa.spec.ts:494` (conta alvos de 44px do
-diálogo — onze verbos mudam o total) e `visual/hierarquia.spec.ts:154` (contava
-`/aprovar/i` **uma** vez; o rótulo novo "Criar e aprovar contratos" faz virar
-duas). **Já consertados no `30cebd1`**, mas ficam de aviso: contagem de tela se
-move por motivo que ninguém associa a permissão.
+1. **O 11º verbo invalida OITO arquivos, não seis** (T2). Os dois esquecidos são
+   contagens de tela: `visual-empresa/criar-cargo-uma-etapa.spec.ts:494` (alvos
+   de 44px do diálogo) e `visual/hierarquia.spec.ts:154` (`/aprovar/i`, que o
+   rótulo "Criar e aprovar contratos" faz virar duas). **Já consertados.**
+2. **O defeito de ordenação VOLTOU na T4**, apesar da regra do plano: o campo
+   novo em `Pedido` quebrou `useVendas.ts`, fora da lista da tarefa. A regra
+   ("mudança que um único FATO invalida vai no mesmo commit") está certa; o que
+   falha é **enumerar os fatos**. ⚠️ **Rode `npm run build` e confira o repo
+   inteiro antes de cada commit.**
+3. **São DOIS rótulos diferentes:** a coluna Nº da lista usa `sem número`; o
+   botão na aba Pedidos usa `Contrato sem número`. O plano os separa de
+   propósito (linhas 142 e 148).
+4. ⚠️ **Não meça exit code com `| tail`** — ele mascara o resultado. Está no
+   `CLAUDE.md` e eu mesmo caí nisso hoje: quase concluí que o hook exagerava,
+   quando havia um erro real meu escondido entre 43 avisos antigos.
 
-### Estado das suítes em 05/09 (medido, não suposto)
+### Dívida nova a registrar no fecho (T13)
 
-| Suíte | Resultado |
-|---|---|
-| `unit` | **918 passed**, 0 failed |
-| `visual-empresa` | 497 passed / 1 falha **pré-existente** (`eixo-saida-entrada.spec.ts:155`) |
-| `visual` | 215 passed / 4 falhas que **passam re-rodadas isoladas** (flake de tempo fixo, documentado no `CLAUDE.md`) |
+A lista faz **três consultas** para mostrar a contagem ao lado de cada recorte
+(`ContratosPage.tsx`, T6). Funciona e é cacheado, mas é três vezes o tráfego
+para dois números que não estão na tela. Primeiro lugar a doer se a lista
+crescer.
 
-### O que a fase 1 já tem pronto
+### Estado das suítes (medido em 05/09)
 
-Spec `docs/superpowers/specs/2026-09-05-contratos-fase1-design.md` — **seis
-auditorias externas** (três na versão grande antes do corte, duas na recortada,
-uma no plano), **38 defeitos consertados antes de existir código**. A fase 2
-(aditivos e plano de cobrança) está em arquivo próprio e **depende desta**.
+`unit` **918 passed** · `visual-empresa` 497 passed + **1 falha pré-existente**
+(`eixo-saida-entrada.spec.ts:155`) · `visual` 215 passed + **4 flakes** de tempo
+fixo que passam re-rodados isolados.
 
 ### 🔴 O que continua esperando o dono (de VENDAS, que JÁ ESTÁ no ar)
 
-1. **Aprovar um pedido de teste em produção** e conferir que nasceu uma linha em
+1. **Aprovar um pedido de teste em produção** e ver nascer a linha em
    `pedido_comissoes` — nenhum `select` de catálogo prova gatilho funcionando.
 2. **O roteiro manual de 6 passos** (§15 da spec de Vendas fase 2). 🔴 **No passo
    6, se o CPF aparecer para funcionário de escopo `setor`, PARE A FASE.**
