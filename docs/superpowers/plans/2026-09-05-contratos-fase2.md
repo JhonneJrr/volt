@@ -18,6 +18,8 @@
 >
 > **3. Zero aba, zero verbo, zero asserção de contagem.** O preço da fase 1 (22 asserções de contagem em 9 arquivos, `VERBOS_DO_ADMIN_HOJE`, os dois contadores de checkbox, `permissoes.ts`) **não se repete**, e §9.1 diz isso por escrito. **Se alguma tarefa deste plano tocar em nav, verbo, checkbox ou `VERBOS_DO_ADMIN_HOJE`, ela está errada.**
 >
+> ⚠️ **E a distinção que essa frase NÃO faz sozinha, porque duas coisas se chamam "contagem".** *"Zero asserção de contagem"* é **§9.1 e é sobre TESTE**: nenhuma asserção de contagem de item de nav, de verbo ou de checkbox muda nesta fase. **Não tem nada a ver com o `count` embutido do PostgREST** (`cobrancas:contrato_cobrancas(count)`) que a **§9.5** manda usar para o selo *"sem plano"* da **lista** — aquilo é dado de tela, não asserção de suíte. 🔴 **§9.1 fala da ABA e da FICHA; o selo é da LISTA. Uma regra não proíbe a outra**, e nenhuma tarefa deve cortar o selo citando §9.1.
+>
 > **4. A suíte inteira é do ORQUESTRADOR.** `visual-empresa` leva ~10 minutos e **estoura a janela de 600s do harness**: **quatro agentes da fase 1 travaram exatamente nisso.** Subagente roda **por arquivo**; a suíte completa só no portão da T10, em foreground, pelo orquestrador.
 
 ---
@@ -68,11 +70,11 @@ Regra do `docs/HARNESS.md:8-11,30`: **o modelo da sessão só orquestra**; execu
 |---|---|---|
 | T1 — as **cinco** puras novas de `lib/contratos.ts` | `sonnet` | Decisão sem I/O, presa por teste unitário. Roda primeiro porque T6, T7, T8 e T9 dependem dela |
 | 🔴 **T2 — a `0058`, os dois rollbacks e os SETE casos em PGlite** | 🔴 **`opus`** | **É permissão, é privilégio e é a única tarefa que derruba uma função viva em produção.** Duas tabelas seladas, duas funções `security definer` novas com nove guardas cada, um `drop function` sobre a fase 1 aplicada, e **onze** asserções que **derrubam a própria migration** se erradas. É a faixa que o `docs/HARNESS.md:30` manda tratar como cara, e a **única** tarefa deste plano nela |
-| T3 — `types/database.ts` e `services/contratos.ts` (o que é NOVO) | `sonnet` | Tradução de schema para TS, mais as quatorze chaves de `TEXTOS_22023` |
+| T3 — `types/database.ts` e `services/contratos.ts` (o que é NOVO) | `sonnet` | Tradução de schema para TS, mais as quatorze chaves de `TEXTOS_22023`, o `count` embutido do selo e o resumo do pedido de origem |
 | T4 — hooks: `useAditivosDoContrato`, `useCobrancasDoContrato` e as duas mutações | `sonnet` | Molde existente (`useAssinaturasDoContrato`) |
 | 🔴 **T5 — a troca de assinatura de `encerrar_contrato` no CLIENTE: os TRÊS degraus** | `sonnet` | **Item próprio, não consequência de T3 nem de T4.** Três arquivos, um fato, e **o compilador não denuncia nenhum dos três** |
-| T6 — a seção 5, **bloco A**: o plano de cobrança | `sonnet` (+ skill `impeccable`) | UI dentro do produto (`docs/HARNESS.md:366-372`) |
-| T7 — a seção 5, **bloco B**: os aditivos e o escopo vigente | `sonnet` (+ skill `impeccable`) | idem |
+| T6 — a seção 5, **bloco A**: o plano de cobrança, **e o selo `sem plano` da lista** | `sonnet` (+ skill `impeccable`) | UI dentro do produto (`docs/HARNESS.md:381-395`) |
+| T7 — a seção 5, **bloco B**: os aditivos, o escopo vigente e **os três estados do botão de aditivo** | `sonnet` (+ skill `impeccable`) | idem |
 | T8 — a **prévia do desfecho** (§9.2.1), em `SecaoDesfecho` + `DialogoDesfecho` | `sonnet` (+ skill `impeccable`) | A segunda alteração desta fase na fase 1, separada de propósito: é a única prova de que o modo `'encerrar'` da pura tem consumidor |
 | T9 — o smoke de browser (arquivo **existente**, estendido) | `sonnet` | Um arquivo de teste, sem mutação |
 | T10 — fecho: portão, sonda de compilação, ROADMAP, `PENDENTE-DO-DONO`, `RETOMAR-AQUI`, memória | `sonnet` | `docs/HARNESS.md:29` põe a sonda explicitamente no barato |
@@ -161,7 +163,7 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 - **Um commit por tarefa**, mensagem em **pt-BR sem acento** (padrão do repo), **sem `Co-Authored-By`** e **sem nenhuma menção a IA**.
 - 🔴 **NENHUM `git push` neste plano.** Publicar exige a palavra do dono na hora.
 - **Não tocar `scratchpad/`** (aparece como `??` no `git status` e assim deve ficar).
-- **Índice do git é compartilhado no worktree** (`docs/HARNESS.md:254-260`): enquanto um agente commita, ninguém mais faz `git add`/`commit` aqui.
+- **Índice do git é compartilhado no worktree** (`docs/HARNESS.md:291-297`): enquanto um agente commita, ninguém mais faz `git add`/`commit` aqui.
 
 **Textos fixos (copiar literalmente)**
 
@@ -179,6 +181,9 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 | Plano vazio | `nenhuma cobrança prevista` |
 | Aviso da dupla contagem (dívida 173) | `este contrato veio do pedido #12, cujas 3 parcelas (R$ 30.000,00) já viraram contas a receber. O plano de cobrança é um segundo compromisso — confirme que não é o mesmo dinheiro.` |
 | Prévia da regeração (B16, dívida 186) | `N cobranças serão canceladas e substituídas, incluindo M já vencidas` |
+| 🔴 Prévia do **desfecho** (§9.2.1, T8) — **é outra frase, e a spec manda** | `N cobranças serão canceladas` |
+| Frase da vigência futura no bloco B (§9.2, T7) | `o contrato começa em DD/MM; aditivo só depois de ele estar em vigor` |
+| 🔴 Selo da **lista** (§9.5, T6) | `sem plano` |
 | Aviso da primeira competência (dívida 175) | `a primeira cobrança vence em 10/09, antes do início do contrato em 20/09` |
 | Aviso de B13, depois do aditivo | `há N cobranças futuras com o valor anterior — gerar plano de novo a partir de MM/AAAA` |
 | Cabeçalho do escopo vigente | `Objeto` |
@@ -188,9 +193,25 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 | 🔴 Toast do desfecho, **duas metades independentes** | a palavra vem de `desfecho` (`Contrato encerrado` / `Contrato cancelado`) **e o número vem do retorno** (`N cobranças canceladas`) — **o número nunca decide a palavra, e a palavra nunca decide o número** |
 | Vazio de célula | `—` |
 
+🔴 **As DUAS prévias são frases DIFERENTES, escritas por tarefas diferentes.** A da
+regeração (`… e substituídas, incluindo M já vencidas`) é do bloco A da seção 5,
+em `FichaDoContrato.tsx`, e nasce na **T6**; a do desfecho (`N cobranças serão
+canceladas`) é do `DialogoDesfecho`, no mesmo arquivo mas em outra função, e
+nasce na **T8**. ⚠️ **Uma revisão anterior desta tabela trazia só a primeira**, e
+quem lesse a linha *"prévia"* como se fosse uma só escreveria a frase da
+regeração no diálogo de desfecho — que promete *"substituídas"* onde nada é
+substituído. **A spec manda em cada uma: §9.2 para a de cima, §9.2.1 para a de
+baixo.**
+
 **Degradação enquanto a migration não estiver em produção**
 
 A fila local não aplicada passa a **uma** (`0058`). O mecanismo é `ehTabelaAusente` (`app/src/lib/tabelaAusente.ts:27-36`), que **já reconhece os cinco códigos**, `PGRST202`/`42883` de função ausente inclusive. ⚠️ **Nenhuma mudança é necessária ali; não estenda a função e não acrescente caso ao teste dela.** Com a query em erro, **os botões de escrita não aparecem** — nunca oferecer um insert que vai falhar.
+
+🔴 **E a consequência que o selo de §9.5 acrescenta, escrita porque ela NÃO é óbvia.** O `count` embutido entra em `COLUNAS` (T3), e `COLUNAS` é a consulta da **lista de contratos inteira**. **Enquanto a `0058` não estiver aplicada, o embed aponta para uma tabela que não existe** e o PostgREST responde **`PGRST200`** (*"could not find a relationship"*) — que **NÃO está entre os cinco códigos de `ehTabelaAusente`**. **Não é a seção 5 que degrada: é a lista.**
+
+- 🔴 **A regra que resolve isto já existe e é pré-condição 4 da T11: *front e migrations andam juntos*.** Esta fase **não publica** (nenhum `git push`, e a `0058` é aplicada pelo dono na T11), então a janela é **local**, entre o commit da T3 e a aplicação — e local é onde o dev roda `bancoComMigrationsReais` de qualquer jeito.
+- ⚠️ **O smoke da T9 não vê nada disso**: a rede é mockada, e o mock devolve `cobrancas` já preenchido.
+- 🔴 **Se o dono decidir publicar o front ANTES de aplicar a `0058`, o embed do `count` é a ÚNICA coisa deste plano que teria de sair primeiro** — e sai sozinho, tirando um membro de `COLUNAS` e o selo da `ContratosPage.tsx`. **Isto vai escrito no `PENDENTE-DO-DONO` da T10**, junto da aplicação da migration. ⚠️ **Estender `ehTabelaAusente` com `PGRST200` NÃO é a saída** — aquilo faria a lista de contratos inteira sumir em silêncio, que é bem pior que um selo a menos.
 
 **Pisos do portão de fecho**
 
@@ -216,6 +237,7 @@ O Volt Empresa **já tem** direção estética aprovada: dashboard de terminal f
 - **Sem cor categórica por status** — dívida 53, confirmada pelo dono em 02/09. `cancelada` e `faturada` são **selos tipográficos**, não cor. Cor semântica só sobre dinheiro de verdade.
 - **Tipo:** número **sempre** em `font-dado` + `num` (tabular), à direita. Competência como *"set/2026"*; vencimento `DD/MM/AAAA`; valor por `formatBRL`.
 - **Layout:** a seção 5 é a **quinta** e entra **depois de `SecaoDesfecho`** (`FichaDoContrato.tsx:138`) — **as quatro existentes não são renumeradas nem reordenadas**. A tabela é `<table>` com `<caption class="sr-only">` dentro de `GlassCard padding="none" className="overflow-x-auto"`, casco reusado das seções da fase 1.
+- 🔴 **O selo `sem plano` da lista (T6) é a MENOR coisa desta fase, e tem de continuar sendo:** texto em `text-text-muted` na célula de Valor, ao lado da periodicidade. **Sem `<Badge>`, sem cor, sem ícone, sem coluna nova** — a lista tem 300 linhas e já carrega `SeloDeSituacao`. ⚠️ **Ele não é o lugar da ousadia.**
 - 🔴 **A ousadia fica em UM lugar só: a linha do total previsto**, com as canceladas recolhidas num `<details>` fechado (*"N canceladas"*) quando passarem de três — um plano regerado duas vezes tem 36 linhas para 12 vigentes. Todo o resto é quieto de propósito.
 - **Movimento:** só o `<details>`, sem animação própria, com `motion-reduce:transition-none` onde houver transição.
 - **Piso de qualidade, sem anunciar:** foco visível, alvo de toque `min-h-11`, tabela rolável no mobile, `prefers-reduced-motion` respeitado.
@@ -397,7 +419,7 @@ Esperado: **sete verdes**, e o Bloco I sem reclamação.
 2. **Apague localmente a linha `set_config('contratos.motor','on',true)`** de `registrar_aditivo_de_contrato`, rode o **caso 4** e confirme que ele fica **VERMELHO** com `42501`. Restaure.
 3. 🔴 **Troque localmente `drop function` + `create` por `create or replace`**, rode a migration e confirme que ela morre com **`42P13`** — e depois **restaure**. ⚠️ **É a prova de que o par não é preferência de estilo**, e é o cenário que o risco 1 da §11 descreve como *"alguém comenta fora para destravar"*.
 
-**Cole as saídas de antes e depois de cada uma.** Sem isso, os casos podem estar provando outra coisa (regra 2 do `docs/HARNESS.md:163`).
+**Cole as saídas de antes e depois de cada uma.** Sem isso, os casos podem estar provando outra coisa (regra 2 do `docs/HARNESS.md:182`).
 
 - [ ] **Step 6: `rollback/0058_down.sql` e os dois `drop table` no `0057_down.sql`**
 
@@ -448,19 +470,65 @@ git commit -m "feat(db): migration 0058 -- as duas tabelas seladas do dinheiro d
 🔴 **Esta tarefa NÃO toca `encerrar_contrato` — nem o `Returns` em `database.ts`, nem o corpo do serviço.** Aquilo é o fato 1' e mora inteiro na **T5**. Tocar metade dele aqui é exatamente o defeito de ordenação que este plano existe para não repetir.
 
 **Interfaces:**
-- Consumes: `ehTabelaAusente`; os tipos da fase 1.
-- Produces: `listarAditivos(contratoId)`, `listarCobrancas(contratoId)`, `registrarAditivo(contratoId, entrada)`, `gerarPlanoDeCobranca(contratoId, primeiraCompetencia)`.
+- Consumes: `ehTabelaAusente`; os tipos da fase 1; `ParcelaDePedido` (`services/pedidos.ts:39`) **só como referência de forma** — nada é importado de lá.
+- Produces: `listarAditivos(contratoId)`, `listarCobrancas(contratoId)`, `registrarAditivo(contratoId, entrada)`, `gerarPlanoDeCobranca(contratoId, primeiraCompetencia)`, 🔴 **`resumoDoPedidoDeOrigem(pedidoId)`** (o insumo do aviso da dívida 173 — ver abaixo) e 🔴 **o `count` embutido em `COLUNAS`** (o insumo do selo *"sem plano"* de §9.5 — ver abaixo).
 
 - **`select` com colunas NOMEADAS, nunca `*`** (fase 1, §9.5): `*` faria trafegar coluna que a tela não mostra, e aqui isso é dinheiro (dívida 157).
 - ⚠️ Os tipos são **escritos à mão** (dívidas 93/110/153 se repetindo — registradas de novo, não consertadas).
 - 🔴 **`traduzirErroDeContrato` (`:410`) ganha QUATORZE chaves novas em `TEXTOS_22023` (`:379`) — uma por MENSAGEM, não uma por guarda.** O mapa casa o `message` **cru e exato** (`TEXTOS_22023[bruta]`, `:421`): toda mensagem sem chave própria cai no genérico *"Não foi possível salvar: verifique os dados informados"*, **sem erro nenhum que denuncie a falta**. ⚠️ **"Uma por guarda" contaria errado para menos** (a guarda 7 do aditivo tem **três** mensagens e a 8 tem **quatro**); ⚠️ **"uma por negativa do caso 3" contaria errado para mais** (as duas negativas da guarda 6 dividem `c_tipo_invalido`). **São nove do aditivo (1 + 3 + 4 + 1), quatro de `gerar_plano_de_cobranca` (guardas 6 a 9) e a do `raise` de periodicidade desconhecida.**
 - 🔴 **As chaves são os literais EXATOS das constantes `c_*` da `0058`** — copie do arquivo da T2, não da memória. Uma letra diferente e a frase nunca aparece.
 
+🔴 **O `count` embutido de §9.5 — o insumo do selo `sem plano`, e ele nasce AQUI.**
+
+`COLUNAS` (`services/contratos.ts:152-153`) ganha **um** membro no fim:
+`cobrancas:contrato_cobrancas(count)`, e a interface `Contrato` ganha o campo
+correspondente. ⚠️ **`COLUNAS` é UMA STRING LITERAL SÓ, sem concatenação com
+`+`** — acrescente dentro da mesma string, no molde de `services/pedidos.ts:148`.
+
+- 🔴 **O PostgREST devolve `count` embutido como ARRAY, não como objeto:** o
+  campo chega como `[{ count: 12 }]`, e num contrato sem cobrança nenhuma ele
+  chega como `[{ count: 0 }]`. **A tipagem tem de dizer isso** — em `database.ts`
+  e no `Contrato` de `services/contratos.ts` o campo é
+  `cobrancas: { count: number }[]`, **nunca `{ count: number }`**. ⚠️ **Este
+  formato já mordeu este projeto**: escrito como objeto, o `tsc` fica verde
+  (o cast do PostgREST não denuncia), `contrato.cobrancas.count` sai
+  `undefined`, e o selo aparece em **todo** contrato — inclusive nos que têm
+  plano. **A leitura certa é `contrato.cobrancas[0]?.count ?? 0`.**
+- ⚠️ **`count` NÃO traz as linhas**, e é por isso que ele cabe numa lista de 300
+  itens: a §9.5 recusou o embed de `(valor,cancelada_em)` exatamente porque
+  aquele traria até 120 linhas por contrato, com o dinheiro da dívida 157
+  viajando para uma tela que não o mostra. **Não "melhore" o embed para trazer
+  colunas** — a decisão está em §9.5 e no item 3 da §13.
+- ⚠️ **`COLUNAS` é usada pelas TRÊS consultas** deste arquivo — `listarContratos`
+  (`:163`), `criarContrato` (`:201`) e `atualizarContrato` (`:224`) —, então o
+  campo passa a existir também no retorno das duas mutações. **Isso é de graça e
+  não é problema**, mas o tipo `Contrato` é **um só**: declarar o campo como
+  opcional para "poupar" as mutações é o que faria o selo depender de `undefined`
+  na lista.
+
+🔴 **`resumoDoPedidoDeOrigem(pedidoId)` — e ele existe porque a T6 pede um número que NINGUÉM traz hoje.**
+
+O aviso da dupla contagem (dívida 173, §9.2) promete *"este contrato veio do
+pedido **#12**, cujas **3** parcelas (**R$ 30.000,00**) já viraram contas a
+receber"*. 🔴 **Os três números em negrito não existem em lugar nenhum do
+cliente hoje:** `Contrato` tem `pedido_id` (um uuid) e **mais nada** —
+`services/contratos.ts:28-71` não traz `numero` do pedido nem parcela alguma, e
+`ParcelaDePedido` só chega pela lista inteira de pedidos (`listarPedidos`), que a
+ficha de contrato não carrega. **Sem esta função a caixa da T6 não tem o que
+escrever.**
+
+- **Assinatura:** `resumoDoPedidoDeOrigem(pedidoId: UUID): Promise<{ numero: number; parcelas: readonly { valor: number }[] } | null>`.
+- **UMA consulta**, com **colunas nomeadas**: `from('pedidos').select('numero, parcelas:pedido_parcelas(valor)').eq('id', pedidoId).maybeSingle()`.
+  ⚠️ **`maybeSingle`, não `single`** — pedido apagado é estado legítimo, e `single` levantaria `PGRST116` numa tela que só queria avisar.
+- ⚠️ **Só `valor`, nunca `*`.** A caixa mostra **quantas** e **quanto**; `vencimento`, `dias` e `transacao_id` não têm consumidor e são dinheiro trafegando à toa (dívida 157).
+- 🔴 **A soma NÃO é feita aqui.** A função devolve as linhas; quem soma é a T6, **em centavos inteiros**, no mesmo molde do aviso de B13 — *"aritmética na tela"*, como §9.2 já manda para o outro aviso.
+- ⚠️ **`pedido_parcelas` não tem policy de escrita** (aviso 4 da `0054`) e é legível por membro do espaço. **Esta função não confere nada** — quem decide é o banco, como o resto do arquivo.
+
 - [ ] **Step 1: Implementar** · [ ] **Step 2: `cd app && npm run build`** (limpo) · [ ] **Step 3: a conferência do repositório**
 
 ```
 git status --short && git diff --stat
-grep -rn "TEXTOS_22023\|contrato_cobrancas\|contrato_aditivos" app/src app/tests | grep -v "^app/tests/migration-0058"
+grep -rn "TEXTOS_22023\|contrato_cobrancas\|contrato_aditivos\|pedido_parcelas" app/src app/tests | grep -v "^app/tests/migration-0058"
 ```
 🔴 **Se o `grep` achar arquivo fora da lista desta tarefa, ele entra no commit e o relatório diz isso.**
 
@@ -468,10 +536,10 @@ grep -rn "TEXTOS_22023\|contrato_cobrancas\|contrato_aditivos" app/src app/tests
 
 ```bash
 git add app/src/types/database.ts app/src/lib/services/contratos.ts
-git commit -m "feat(empresa): tipos das duas tabelas novas, os servicos de aditivo e plano de cobranca e as quatorze frases de 22023, uma por mensagem e nao por guarda (fase Contratos 2, T3)"
+git commit -m "feat(empresa): tipos das duas tabelas novas, os servicos de aditivo e plano de cobranca, o count embutido do selo sem plano tipado como ARRAY, o resumo do pedido de origem para o aviso da divida 173 e as quatorze frases de 22023, uma por mensagem e nao por guarda (fase Contratos 2, T3)"
 ```
 
-**Critério de pronto:** build limpo; **nenhum `if` de permissão** no arquivo; as duas RPCs novas tipadas em `database.ts`; os dois `select` citam **colunas nomeadas**; **quatorze** chaves novas em `TEXTOS_22023`, copiadas **literalmente** das constantes da `0058`; 🔴 **`encerrar_contrato` NÃO foi tocada em nenhum dos dois arquivos**.
+**Critério de pronto:** build limpo; **nenhum `if` de permissão** no arquivo; as duas RPCs novas tipadas em `database.ts`; **todos** os `select` deste commit citam **colunas nomeadas**; **quatorze** chaves novas em `TEXTOS_22023`, copiadas **literalmente** das constantes da `0058`; 🔴 **`encerrar_contrato` NÃO foi tocada em nenhum dos dois arquivos**; 🔴 **`COLUNAS` termina com `cobrancas:contrato_cobrancas(count)`, dentro da MESMA string literal**, e o campo está tipado como **array** (`{ count: number }[]`) nos **dois** lugares (`database.ts` e o `Contrato` do serviço) — **nunca como objeto**; 🔴 **`resumoDoPedidoDeOrigem` existe, usa `maybeSingle`, seleciona só `numero` e `parcelas:pedido_parcelas(valor)` e NÃO soma nada**.
 
 ⚠️ **Se você precisar de um `as` para a consulta compilar, NÃO o acrescente em silêncio: anote no relatório com o erro literal do `tsc`.** A T10 vai remover cada um e conferir o que grita.
 
@@ -488,23 +556,24 @@ git commit -m "feat(empresa): tipos das duas tabelas novas, os servicos de aditi
 🔴 **Esta tarefa NÃO toca `useEncerrarContrato`.** Ela é o fato 1' e mora na **T5** — mesmo estando no **mesmo arquivo**. ⚠️ **Duas tarefas no mesmo arquivo, sempre por adição e nunca por reescrita**, no molde da fase 1 (`ContratosPage.tsx` em três tarefas).
 
 **Interfaces:**
-- Consumes: os quatro serviços da T3.
-- Produces: `useAditivosDoContrato(contratoId)`, `useCobrancasDoContrato(contratoId)`, `useRegistrarAditivo(espacoId)`, `useGerarPlanoDeCobranca(espacoId)`.
+- Consumes: os **cinco** serviços novos da T3 (as quatro RPCs/listagens **e** `resumoDoPedidoDeOrigem`).
+- Produces: `useAditivosDoContrato(contratoId)`, `useCobrancasDoContrato(contratoId)`, `useRegistrarAditivo(espacoId)`, `useGerarPlanoDeCobranca(espacoId)` e 🔴 **`usePedidoDeOrigem(pedidoId)`**.
 
 - Molde: `useAssinaturasDoContrato` (`FichaDoContrato.tsx:18`).
 - ⚠️ **`useCobrancasDoContrato` tem DOIS consumidores na ficha** — o bloco A da seção 5 (T6) e **`SecaoDesfecho`** (T8), que precisa da lista para a prévia. **A chave é a mesma, então o segundo consumidor não custa consulta nova.**
 - 🔴 **As duas mutações são `useMutation` próprios, SEM update otimista** — mostrar *"aditivo registrado"* e reverter depois que o banco recusou por alçada seria **mentir sobre autorização**.
 - 🔴 **O `onSuccess` de `registrarAditivo` invalida TRÊS chaves:** a de **aditivos**, a de **contratos** (o aditivo muda `valor_periodo`/`data_fim` na linha) e a de **cobranças** (o aviso de B13 é calculado sobre elas). **Esquecer a segunda deixa a ficha mostrando o valor ANTIGO ao lado do aditivo que acabou de mudá-lo.**
 - **O `onSuccess` de `gerarPlanoDeCobranca`** invalida a de cobranças e mostra `N cobranças geradas` **com o número do retorno** — ⚠️ **e o número pode ser menor que o esperado**, porque o laço **pula** a competência já faturada e o teto de 120 **para em silêncio**. **A tela diz o que a RPC devolveu, nunca o que ela pediu.**
+- 🔴 **`usePedidoDeOrigem(pedidoId: UUID | null)` nasce com `enabled: pedidoId !== null`** e é o único insumo do aviso da dívida 173 (T6). ⚠️ **Contrato avulso (`pedido_id === null`) é o caso COMUM** — sem o `enabled`, a ficha dispara uma consulta por uuid nulo em toda abertura. **Sem mutação nenhuma:** este hook só lê.
 
 - [ ] **Step 1: Implementar** · [ ] **Step 2: `cd app && npm run build`** (limpo) · [ ] **Step 3: `git status --short && git diff --stat`** · [ ] **Step 4: Commit**
 
 ```bash
 git add app/src/lib/hooks/useContratos.ts app/src/lib/hooks/index.ts
-git commit -m "feat(empresa): hooks de aditivos e cobrancas do contrato e as duas mutacoes sem otimista, com o registrar aditivo invalidando as tres chaves (fase Contratos 2, T4)"
+git commit -m "feat(empresa): hooks de aditivos e cobrancas do contrato, o do pedido de origem gateado por enabled, e as duas mutacoes sem otimista com o registrar aditivo invalidando as tres chaves (fase Contratos 2, T4)"
 ```
 
-**Critério de pronto:** build limpo; `registrarAditivo` invalida **três** chaves, e a de **contratos** está entre elas; nenhuma mutação tem `onMutate`; o toast do plano usa **o número do retorno**; 🔴 **`useEncerrarContrato` continua exatamente como estava**.
+**Critério de pronto:** build limpo; `registrarAditivo` invalida **três** chaves, e a de **contratos** está entre elas; nenhuma mutação tem `onMutate`; o toast do plano usa **o número do retorno**; 🔴 **`usePedidoDeOrigem` tem `enabled: pedidoId !== null`**; 🔴 **`useEncerrarContrato` continua exatamente como estava**.
 
 ---
 
@@ -551,19 +620,22 @@ git commit -m "feat(empresa): encerrarContrato passa a devolver quantas cobranca
 
 ---
 
-### Task 6: A seção 5 da ficha — **bloco A**, o plano de cobrança
+### Task 6: A seção 5 da ficha — **bloco A**, o plano de cobrança — **e o selo `sem plano` da lista** (§9.5)
 
 **Modelo: `sonnet`** (+ REQUIRED SUB-SKILL `impeccable`).
 
 **Files:**
 - Modify: `app/src/features/empresa/components/FichaDoContrato.tsx` (a seção nova, **depois** de `SecaoDesfecho`, `:138`; e a **remoção** de `:406`)
 - 🔴 Modify: `app/src/features/empresa/components/AddContratoDialog.tsx` (`:303` **e** o docblock `:53-54`)
+- 🔴 Modify: `app/src/features/empresa/ContratosPage.tsx` (**só o selo `sem plano`** de §9.5, em `LinhaDeContrato` `:305`)
 
 🔴 **Por que `AddContratoDialog.tsx` está nesta tarefa.** É o **fato 3**: a frase do corte *"o plano de cobrança ainda não existe nesta versão"* está em **DOIS** arquivos, e a spec (§9.2, §10.5) nomeia **só** `FichaDoContrato.tsx:406`. A razão escrita para tirar uma vale inteira para a outra — *"mantê-la depois de a seção 5 existir seria a tela mentindo sobre o próprio produto"* —, e a asserção 4 do smoke (*"não aparece em lugar nenhum"*) **não abre o diálogo de criação**. ⚠️ **As duas saem no mesmo commit.** **Antes de remover, rode o `grep` do Step 3**: se algum teste afirmar a frase, aquele arquivo entra aqui também.
 
+🔴 **E por que `ContratosPage.tsx` está nesta tarefa.** É o **selo de §9.5**: a mesma revisão que fez a seção 5 existir tem de fazer a **lista** parar de calar sobre o plano — contrato recorrente **sem plano gerado** ganha *"sem plano"* em `text-text-muted`. ⚠️ **A spec desenha o selo em §9.5 e o plano NÃO o tinha em tarefa nenhuma** (a auto-revisão o dava como *"silêncio deliberado"*, que é o que §9.5 diz da **coluna de total**, não do selo). **Ele entra aqui, junto do bloco A, porque é a MESMA informação — "este contrato tem plano?" — vista de dois lugares.** ⚠️ **Isto NÃO é um quinto fato:** o `count` entra em `COLUNAS` na T3 e, até esta tarefa lê-lo, é um campo carregado e não renderizado — **compila e não quebra nada entre os dois commits**, ao contrário do fato 1'.
+
 **Interfaces:**
-- Consumes: `useCobrancasDoContrato` (T4), `totalPrevistoDoContrato`, `cobrancasAtingidasPor`, `venceAntesDoInicio` (T1), `podeGerirContrato` (fase 1, já calculado em `:111`), `useGerarPlanoDeCobranca` (T4).
-- Produces: a seção com `data-testid="contrato-secao-plano"`. **As quatro seções existentes não são renumeradas nem reordenadas.**
+- Consumes: `useCobrancasDoContrato` (T4), `totalPrevistoDoContrato`, `cobrancasAtingidasPor`, `venceAntesDoInicio` (T1), `podeGerirContrato` (fase 1, já calculado em `:111`), `useGerarPlanoDeCobranca` (T4), 🔴 **`usePedidoDeOrigem` (T4)** — o insumo do aviso da dívida 173 — e 🔴 **o campo `cobrancas` de `Contrato` (T3)**, o insumo do selo da lista.
+- Produces: a seção com `data-testid="contrato-secao-plano"` **e o selo `sem plano` na lista**. **As quatro seções existentes não são renumeradas nem reordenadas.**
 
 🔴 **A seção 5 recebe `podeGerir` como prop, exatamente como as quatro existentes** (`:130`, `:136`, `:137`, `:142`). **NENHUM dos botões aparece com `podeGerir === false`** — quem não tem `gerir_contratos` naquele setor veria o botão e levaria **`42501`** da guarda 4. ⚠️ **E `podeGerir === false` esconde o BOTÃO, não a seção**: o plano continua **visível em leitura** para todo membro do espaço (é a policy de `select` e a dívida 157 assumidas).
 
@@ -588,14 +660,31 @@ git commit -m "feat(empresa): encerrarContrato passa a devolver quantas cobranca
 
 - 🔴 **A prévia do "Gerar plano de novo"** (B16, dívida 186) abre com `cobrancasAtingidasPor(cobrancas, 'regerar', …)` já calculado e diz `N cobranças serão canceladas e substituídas, incluindo M já vencidas`, com o **M em destaque** quando maior que zero. ⚠️ **Sem esta linha na tela, a defesa do risco 5 e da dívida 186 não existe em lugar nenhum** — as duas dizem, por escrito, que *"a única defesa é a prévia"*. ⚠️ **E a competência já FATURADA não entra no N**, porque a pura a exclui nos dois modos: **a prévia promete o que o banco faz, e nada além.**
 - 🔴 **O aviso da dupla contagem (dívida 173) mora AQUI, e não só no campo de periodicidade.** Quando o contrato tem `pedido_id` **e** o pedido tem parcelas, a caixa traz **os números lidos de `pedido_parcelas`**. ⚠️ **Repetir no momento de gerar é o que a dívida 173 exige por escrito**, porque quem troca a periodicidade e quem gera o plano podem ser pessoas diferentes, em dias diferentes.
+  - 🔴 **A FONTE dos três números é `usePedidoDeOrigem(contrato.pedido_id)` (T4), sobre `resumoDoPedidoDeOrigem` (T3) — e ela existe porque NADA no cliente os trazia.** `Contrato` tem `pedido_id` e mais nada: nem o `numero` do pedido (o *"#12"*), nem as parcelas (o *"3"* e o *"R$ 30.000,00"*). **Sem essa fonte esta caixa não tem o que escrever**, e é exatamente assim que um aviso vira `#undefined`.
+  - **O `#12` é `resumo.numero`; o `3` é `resumo.parcelas.length`; o `R$ 30.000,00` é a soma de `resumo.parcelas`, feita AQUI, em centavos inteiros** (`Math.round(v * 100)`, somar, dividir) — **aritmética na tela**, o mesmo molde do aviso de B13 na T7.
+  - ⚠️ **A caixa só monta o aviso com `contrato.pedido_id !== null` E `resumo` carregado E `parcelas.length > 0`.** Contrato avulso e pedido sem parcela **não mostram nada** — e a ausência não bloqueia o botão: **o aviso é aviso, não guarda.**
+  - ⚠️ **Enquanto o `resumo` estiver carregando, o botão de confirmar não pode dizer o que não sabe:** ou o diálogo espera o resumo, ou omite o aviso. **O que não pode é confirmar mostrando zero parcelas num contrato que veio de pedido.**
 - 🔴 **O aviso da primeira competência (dívida 175):** quando `venceAntesDoInicio(...)` é verdadeiro, o diálogo diz `a primeira cobrança vence em 10/09, antes do início do contrato em 20/09` e oferece **o mês seguinte em um clique**.
 
-- [ ] **Step 1: Implementar a seção e remover a frase do corte nos DOIS arquivos**
+**🔴 O selo `sem plano` da lista (§9.5) — a terceira coisa desta tarefa, e a única fora da ficha**
+
+Em `LinhaDeContrato` (`ContratosPage.tsx:305`), na célula de **Valor** (`:349-352`),
+que hoje mostra `formatBRL(valor_periodo)` + `· ` + a periodicidade.
+
+- **A regra, e ela tem DUAS pernas:** o selo aparece quando `contrato.periodicidade !== 'unica'` **e** o `count` embutido é **zero**. 🔴 **A leitura é `(contrato.cobrancas[0]?.count ?? 0) === 0`** — o PostgREST devolve `count` embutido como **array** (T3), e `contrato.cobrancas.count` sai `undefined`, o que faria o selo aparecer em **todo** contrato.
+- ⚠️ **A perna da periodicidade não é decoração:** contrato `'unica'` **nunca** terá plano (é a guarda 6, B9), e chamá-lo de *"sem plano"* seria a lista acusando de falta o que a regra proíbe. **Aquele contrato já diz `· única` na mesma célula.**
+- **A forma:** texto simples em `text-text-muted`, **sem cor categórica** (dívida 53) e **sem `<Badge>` novo** — é a mesma disciplina de `SeloDeSituacao` (`:366`), que é tipografia e não cor.
+- 🔴 **Nenhuma consulta nova, e é isso que torna o selo aceitável numa lista de 300 linhas:** `count` embutido **não traz as linhas** (§9.5). **Se alguém precisar de um `useCobrancasDoContrato` aqui, a implementação está errada** — aquele hook é da ficha.
+- ⚠️ **Nada de total na lista.** §9.5 recusou a coluna de total previsto por escrito, e o item 3 da §13 registra a divergência. **O selo é a única informação de plano que a lista ganha nesta fase.**
+- ⚠️ **Nenhuma asserção de contagem de nav muda por causa disto** — §9.1 é sobre teste de nav/verbo, e o `count` do PostgREST não é aquilo (ver o bloco 3 do topo deste plano).
+
+- [ ] **Step 1: Implementar a seção, o selo da lista, e remover a frase do corte nos DOIS arquivos**
 - [ ] **Step 2: `cd app && npm run lint && npm run build`**
 - [ ] **Step 3: 🔴 A conferência do fato 3, no repositório inteiro**
 
 ```
 grep -rn "plano de cobran" app/src app/tests
+grep -rn "sem plano\|cobrancas\[0\]\|contrato_cobrancas(count)" app/src
 git status --short && git diff --stat
 ```
 Esperado: **nenhuma ocorrência da frase do corte** em `app/src`. 🔴 **Se o `grep` achar um teste que afirma a frase, ele entra NESTE commit** — senão a suíte fica vermelha entre duas tarefas, que é o defeito de ordenação da fase 1.
@@ -603,15 +692,15 @@ Esperado: **nenhuma ocorrência da frase do corte** em `app/src`. 🔴 **Se o `g
 - [ ] **Step 4: Commit**
 
 ```bash
-git add app/src/features/empresa/components/FichaDoContrato.tsx app/src/features/empresa/components/AddContratoDialog.tsx
-git commit -m "feat(empresa): secao 5 da ficha, bloco A -- o plano de cobranca com total previsto, canceladas recolhidas, os dois botoes gateados por alcada e estado no proprio predicado, a previa da regeracao e os avisos das dividas 173 e 175; a frase do corte sai dos DOIS lugares (fase Contratos 2, T6)"
+git add app/src/features/empresa/components/FichaDoContrato.tsx app/src/features/empresa/components/AddContratoDialog.tsx app/src/features/empresa/ContratosPage.tsx
+git commit -m "feat(empresa): secao 5 da ficha, bloco A -- o plano de cobranca com total previsto, canceladas recolhidas, os dois botoes gateados por alcada e estado no proprio predicado, a previa da regeracao e os avisos das dividas 173 e 175; o selo sem plano na lista pelo count embutido; a frase do corte sai dos DOIS lugares (fase Contratos 2, T6)"
 ```
 
-**Critério de pronto:** build e lint limpos; a seção é a **quinta** e as quatro anteriores não foram renumeradas; **os três botões gateiam por `podeGerir`**; **as duas linhas de botão citam o estado no próprio predicado**; a ordem do `if` é alçada → periodicidade → estado → botões; as canceladas **aparecem**, recolhidas acima de três; o total usa a pura e o vazio diz `nenhuma cobrança prevista`; as **três** caixas de aviso existem (regeração, dívida 173, dívida 175); 🔴 **a frase do corte não existe mais em `app/src`, nos DOIS arquivos**, e o `grep` está colado no relatório.
+**Critério de pronto:** build e lint limpos; a seção é a **quinta** e as quatro anteriores não foram renumeradas; **os três botões gateiam por `podeGerir`**; **as duas linhas de botão citam o estado no próprio predicado**; a ordem do `if` é alçada → periodicidade → estado → botões; as canceladas **aparecem**, recolhidas acima de três; o total usa a pura e o vazio diz `nenhuma cobrança prevista`; as **três** caixas de aviso existem (regeração, dívida 173, dívida 175); 🔴 **o aviso da dívida 173 lê os três números de `usePedidoDeOrigem` e soma em CENTAVOS INTEIROS**, e não mostra nada em contrato avulso; 🔴 **o selo `sem plano` existe em `ContratosPage.tsx`, lê `contrato.cobrancas[0]?.count ?? 0`, NÃO aparece em contrato `'unica'` e NÃO custa consulta nova** (nenhum hook de cobranças foi importado ali); 🔴 **a frase do corte não existe mais em `app/src`, nos DOIS arquivos**, e os dois `grep` estão colados no relatório.
 
 ---
 
-### Task 7: A seção 5 da ficha — **bloco B**, os aditivos e o escopo vigente
+### Task 7: A seção 5 da ficha — **bloco B**, os aditivos, o escopo vigente e **os TRÊS estados do botão de aditivo**
 
 **Modelo: `sonnet`** (+ REQUIRED SUB-SKILL `impeccable`).
 
@@ -622,6 +711,17 @@ git commit -m "feat(empresa): secao 5 da ficha, bloco A -- o plano de cobranca c
 - Consumes: `useAditivosDoContrato`, `useRegistrarAditivo` (T4), `podeAditarContrato`, `rotuloDeTipoDeAditivo`, `cobrancasAtingidasPor` (T1), `podeGerirContrato` (`:111`).
 
 - 🔴 **O botão `Registrar aditivo` gateia pela COMPOSIÇÃO das duas:** `podeGerir && podeAditarContrato(contrato, hoje)`. ⚠️ **`podeAditarContrato` NÃO olha alçada** — ela responde *"este contrato aceita aditivo hoje?"*, e quem lesse `podeAditar === true` como "pode" mostraria o botão a quem leva `42501` da guarda 4.
+- 🔴 **E são TRÊS estados, não dois — a frase da vigência futura é parte da regra, não enfeite (§9.2).** Esconder o botão sem dizer por quê é o que faz a pessoa achar que é bug:
+
+| Estado | O que o bloco B mostra no lugar do botão |
+|---|---|
+| `podeGerir && podeAditarContrato(contrato, hoje)` | o botão **`Registrar aditivo`** |
+| 🔴 `podeGerir` **e** contrato `'vigente'` que **ainda não começou** (`vigente_desde` no futuro) | **nenhum botão, e a frase** `o contrato começa em DD/MM; aditivo só depois de ele estar em vigor` |
+| 🔴 **sem `podeGerir`** | **nem botão, nem frase** — o bloco B é lista e nada mais |
+
+- 🔴 **A frase também exige `podeGerir`, e o motivo está escrito na spec:** dizer *"aditivo só depois de ele estar em vigor"* a quem não poderia aditar **nem depois** é prometer, com uma condição de **tempo**, o que a **alçada** nega para sempre. ⚠️ **É o erro fácil aqui** — a frase parece informação inofensiva, e um `{podeAditar ? botão : frase}` sem a alçada em volta a mostra ao espaço inteiro.
+- ⚠️ **A frase é só do caso da vigência futura**, não de todo `podeAditar === false`. Contrato `'aprovado'`, `'encerrado'` ou `'cancelado'` **não** ganha frase nenhuma — a condição dela é `contrato.status === 'vigente' && vigente_desde` no futuro, o **mesmo** par que a guarda 5 do aditivo e a T1 provam (`'vigente'` com `vigente_desde` amanhã → `false`).
+- 🔴 **A data sai por `formatDiaMesSoData` (`FichaDoContrato.tsx:831`), que já está no arquivo — NUNCA `new Date(iso)`.** ⚠️ **É o defeito que a revisão de branch da fase 1 achou:** um literal só-data vira meia-noite **UTC**, e em UTC-3 a formatação local **recua um dia** — a tela diria *"começa em 19/09"* de um contrato que começa em **20/09**. O helper faz certo **por `split` da string ISO**, e o docblock dele diz isso. **Formato `DD/MM`, sem ano, como a frase da spec.**
 - 🔴 **O escopo vigente (B11, dívida 178) é montado AQUI**, e é **o único lugar do sistema onde o escopo de hoje existe inteiro**: o bloco abre com `Objeto` — o `contratos.objeto` **original** — e, abaixo, os aditivos de escopo em ordem de `vigencia`, cada um com sua data. ⚠️ **`contratos.objeto` NÃO é alterado por aditivo nenhum.**
 - **Cada aditivo na lista** mostra o tipo, a data de vigência e, quando o valor mudou, `de X para Y` a partir do par de snapshot. **A chave de lista é `${contrato_id}-${numero}`** — **não há coluna `id`**.
 - 🔴 **O aviso de B13, depois de um aditivo que muda valor**, sobre a lista já carregada: `há N cobranças futuras com o valor anterior — gerar plano de novo a partir de MM/AAAA`, com o botão levando ao bloco A. ⚠️ **É aritmética na tela**, sem chamada nenhuma. ⚠️ **E o botão leva ao bloco A, ele não regenera sozinho** — a regeneração é **total** (§7.5, dívida 186) e passa pela caixa de confirmação da T6, com a prévia e o M em destaque.
@@ -631,10 +731,10 @@ git commit -m "feat(empresa): secao 5 da ficha, bloco A -- o plano de cobranca c
 
 ```bash
 git add app/src/features/empresa/components/FichaDoContrato.tsx
-git commit -m "feat(empresa): secao 5 da ficha, bloco B -- os aditivos com o par de snapshot, o escopo vigente montado na tela e o aviso de B13 levando ao bloco A (fase Contratos 2, T7)"
+git commit -m "feat(empresa): secao 5 da ficha, bloco B -- os aditivos com o par de snapshot, o escopo vigente montado na tela, os TRES estados do botao de aditivo com a frase da vigencia futura por split da ISO, e o aviso de B13 levando ao bloco A (fase Contratos 2, T7)"
 ```
 
-**Critério de pronto:** build e lint limpos; o botão compõe **`podeGerir && podeAditarContrato`**; o escopo vigente é `objeto` + os aditivos de escopo **em ordem de vigência**; a chave de lista é `${contrato_id}-${numero}`; o aviso de B13 existe e **leva ao bloco A sem chamar RPC**; 🔴 **nenhuma multiplicação por percentual em TypeScript**; nada da T6 foi reescrito.
+**Critério de pronto:** build e lint limpos; o botão compõe **`podeGerir && podeAditarContrato`**; 🔴 **os TRÊS estados existem** — botão · frase · nada —, **e a frase está dentro do gate de `podeGerir`**; 🔴 **a frase usa `formatDiaMesSoData` e NÃO há `new Date(` novo no arquivo** (confira com `grep -n "new Date(" app/src/features/empresa/components/FichaDoContrato.tsx` e cole a saída); o escopo vigente é `objeto` + os aditivos de escopo **em ordem de vigência**; a chave de lista é `${contrato_id}-${numero}`; o aviso de B13 existe e **leva ao bloco A sem chamar RPC**; 🔴 **nenhuma multiplicação por percentual em TypeScript**; nada da T6 foi reescrito.
 
 ---
 
@@ -661,6 +761,8 @@ git commit -m "feat(empresa): secao 5 da ficha, bloco B -- os aditivos com o par
 ⚠️ **`'avisar'` e `'alterar'` NÃO ganham prévia**, e a assimetria é real: `programar_encerramento` **não toca em cobrança nenhuma**. Uma prévia nesses dois modos anunciaria um efeito que a RPC não tem.
 ⚠️ **A prévia NÃO entra em `CONSEQUENCIA_DO_MODO`**, que é um mapa de **textos fixos**: ela é um número que muda com a lista **e com o campo de data**.
 
+🔴 **A frase é `N cobranças serão canceladas` (§9.2.1) — e ela NÃO é a da T6.** A prévia da **regeração** diz *"N cobranças serão canceladas **e substituídas, incluindo M já vencidas**"*, e reusar aquele texto aqui prometeria substituição onde nada é substituído: **o desfecho cancela e encerra, não regera.** ⚠️ **As duas moram no mesmo arquivo, em funções diferentes** — é exatamente a forma do defeito de *"uma frase em dois lugares"* que a T6 paga na frase do corte. **A tabela de textos fixos deste plano tem as duas, em linhas separadas.**
+
 - [ ] **Step 1: Implementar** · [ ] **Step 2: `cd app && npm run lint && npm run build`**
 - [ ] **Step 3: A conferência**
 
@@ -677,7 +779,7 @@ git add app/src/features/empresa/components/FichaDoContrato.tsx
 git commit -m "feat(empresa): a previa do desfecho no dialogo -- prop em funcao da data porque o estado dela e local, e renderizada fora do bloco da consequencia porque o modo encerrar nao tem uma (fase Contratos 2, T8)"
 ```
 
-**Critério de pronto:** build e lint limpos; a prop é **função da data** e é chamada com o estado **local** do diálogo; a prévia renderiza **fora** do ternário da consequência, **em todos os quatro modos que a recebem**; `'avisar'` e `'alterar'` **não** a recebem; o modo `'cancelar'` diz **todas**; o `grep` do Step 3 está colado, com o chamador de `'encerrar'` nomeado.
+**Critério de pronto:** build e lint limpos; a prop é **função da data** e é chamada com o estado **local** do diálogo; 🔴 **a prévia renderiza fora do ternário da consequência nos DOIS modos que a recebem — `'encerrar'` e `'cancelar'`** (os modos do diálogo são **quatro**; `'avisar'` e `'alterar'` **não** a recebem, porque `programar_encerramento` não toca em cobrança nenhuma); a frase é `N cobranças serão canceladas`, **não** a da regeração da T6; o modo `'cancelar'` diz **todas**; o `grep` do Step 3 está colado, com o chamador de `'encerrar'` nomeado.
 
 ---
 
@@ -697,6 +799,9 @@ git commit -m "feat(empresa): a previa do desfecho no dialogo -- prop em funcao 
 3. o bloco de **aditivos** mostra o aditivo do mock com `de X para Y` e a data de vigência;
 4. 🔴 **a frase do corte SUMIU** — **não aparece em lugar nenhum**. ⚠️ **Com âncora positiva na mesma prova** (a seção 5 está lá), senão uma ficha que não renderizasse **nada** passaria;
 5. 🔴 **os botões da seção 5 APARECEM nesta ficha** — `Gerar plano de novo` e `Registrar aditivo`. ⚠️ **É a âncora POSITIVA das lacunas de §10.3** (o gate de `podeGerir` e a ordem do `if` em contrato encerrado): as negativas delas não têm teste, e sem esta asserção uma seção 5 que **nunca** mostrasse botão nenhum ficaria indistinguível de uma que os esconde certo.
+6. 🔴 **O SELO `sem plano` da lista (§9.5), ANTES do clique — e com as duas metades na mesma prova.** O mock de `**/rest/v1/contratos*` traz **dois** contratos recorrentes: o da ficha, com `cobrancas: [{ count: 4 }]`, e um segundo, com `cobrancas: [{ count: 0 }]`. **A linha do segundo mostra `sem plano`; a do primeiro NÃO mostra** — a negativa é o que pega a leitura errada do `count` (lido como objeto, `undefined`, o selo aparece em todos), e a positiva é o que pega um selo que nunca renderiza.
+
+⚠️ **Esta sexta asserção é uma DIVERGÊNCIA declarada da §10.4, que lista cinco** — e a divergência é registro, não desvio (regra 4 do `docs/HARNESS.md:185`). **O motivo:** §10.4 descreve a **ficha**, e o selo é da **lista** (§9.5), que este arquivo já renderiza **antes** do único clique. 🔴 **Ela NÃO custa segunda navegação nem segundo clique** — que é o critério pelo qual §10.3 recusou as outras quatro lacunas —, e por isso cabe dentro de *"UM smoke, um clique"*. **O mock ganha um segundo contrato; a política não muda.**
 
 🔴 **O que este arquivo NÃO afere, e está declarado em §10.3 — não invente asserção para nenhum:** o gate de `podeGerir` (exigiria um segundo mock de vínculo), a ordem do `if` em contrato encerrado (exigiria um segundo mock e uma **segunda navegação**), a composição em JSX das duas prévias, e 🔴 **o espelho de B9 na tela** (o contrato `'unica'`), que exigiria um segundo contrato e uma segunda navegação. ⚠️ **A política é UM smoke, um clique**, e o roteiro manual do dono cobre os quatro.
 
@@ -713,10 +818,10 @@ cd app && npx playwright test --project=visual-empresa tests/visual-empresa/cont
 
 ```bash
 git add app/tests/visual-empresa/contratos.spec.ts
-git commit -m "test(empresa): fumaca da secao 5 -- o plano com o total ignorando a cancelada, o aditivo com de-para, a frase do corte sumida com ancora positiva e os botoes presentes (fase Contratos 2, T9)"
+git commit -m "test(empresa): fumaca da secao 5 -- o plano com o total ignorando a cancelada, o aditivo com de-para, a frase do corte sumida com ancora positiva, os botoes presentes e o selo sem plano na lista com as duas metades (fase Contratos 2, T9)"
 ```
 
-**Critério de pronto:** o arquivo passa isolado; **`page.clock.setFixedTime` está nele**; **zero** cliques de mutação; nenhuma simulação de ponteiro; a asserção 4 tem âncora positiva na mesma prova; **nenhuma asserção de contagem de nav**; **nenhum arquivo de browser novo**; **nenhuma asserção sobre contrato `'unica'`** (é lacuna declarada).
+**Critério de pronto:** o arquivo passa isolado; **`page.clock.setFixedTime` está nele**; **zero** cliques de mutação; nenhuma simulação de ponteiro; **um clique só e uma navegação só**, mesmo com a asserção 6; a asserção 4 tem âncora positiva na mesma prova; 🔴 **a asserção 6 tem as DUAS metades** (a linha com `count: 0` mostra o selo, a com `count: 4` não) **e o mock traz `cobrancas` como ARRAY**; a divergência da §10.4 (cinco asserções → seis) está **escrita no relatório**; **nenhuma asserção de contagem de nav**; **nenhum arquivo de browser novo**; **nenhuma asserção sobre contrato `'unica'`** (é lacuna declarada).
 
 ---
 
@@ -773,7 +878,7 @@ grep -rni "reajust" app/src
 ```
 **Nenhuma multiplicação por percentual em TypeScript.** ⚠️ **Não se escreve teste para provar que uma função não existe** — escreve-se a proibição e confere-se uma vez. **Cole a saída.**
 
-- [ ] **Step 4: Grep de `TODO`/`FIXME` nos arquivos tocados** (regra 5 do `docs/HARNESS.md:166`). **Zero TODO órfão:** cada um casa com um item da PARTE 6 do `ROADMAP-EMPRESA.md`, ou sai.
+- [ ] **Step 4: Grep de `TODO`/`FIXME` nos arquivos tocados** (regra 5 do `docs/HARNESS.md:186`). **Zero TODO órfão:** cada um casa com um item da PARTE 6 do `ROADMAP-EMPRESA.md`, ou sai.
 
 - [ ] **Step 5: `docs/ROADMAP-EMPRESA.md`**
 
@@ -783,7 +888,7 @@ Registrar as dívidas **170–186** da §12 da spec em seção nova *"Da fase Co
 
 - [ ] **Step 6: `docs/PENDENTE-DO-DONO.md`**
 
-Acrescentar, na forma da lista: **aplicar a `0058` em produção** (T11, com a janela do `drop function` e a instrução de aplicar **fora do expediente**); **o roteiro manual de 5 passos** com as frases de parada; e **as nove perguntas da §13 da spec**, começando pelas que mais mudam o produto. ⚠️ **Item resolvido SAI de lá** — é a lista do que está aberto, não histórico.
+Acrescentar, na forma da lista: **aplicar a `0058` em produção** (T11, com a janela do `drop function` e a instrução de aplicar **fora do expediente**); 🔴 **o acoplamento do selo `sem plano`** — o `count` embutido em `COLUNAS` faz a **lista de contratos** depender de `contrato_cobrancas`, então **publicar o front antes de aplicar a `0058` derruba a lista com `PGRST200`**, e a saída, se ele quiser essa ordem, é tirar o membro do `select` e o selo (ver *"Degradação"* nas Global Constraints); **o roteiro manual de 5 passos** com as frases de parada; e **as nove perguntas da §13 da spec**, começando pelas que mais mudam o produto. ⚠️ **Item resolvido SAI de lá** — é a lista do que está aberto, não histórico.
 
 - [ ] **Step 7: `RETOMAR-AQUI.md` — bloco no topo**
 
@@ -807,9 +912,9 @@ git commit -m "docs: fecho da fase Contratos 2 -- dividas 170 a 186 com as duas 
 
 - [ ] **Step 10: Relatório final ao dono**
 
-Os três números do portão por escrito, a falha pré-existente nomeada, **a saída literal da sonda de compilação**, **a saída do `grep` de ausência do reajuste**, o estado da migration, o ponteiro para a §13 da spec e o roteiro de 5 passos. Mais a seção **"divergências"** (regra 4 do `docs/HARNESS.md:165`). **Nada de `git push`.**
+Os três números do portão por escrito, a falha pré-existente nomeada, **a saída literal da sonda de compilação**, **a saída do `grep` de ausência do reajuste**, o estado da migration, o ponteiro para a §13 da spec e o roteiro de 5 passos. Mais a seção **"divergências"** (regra 4 do `docs/HARNESS.md:185`). **Nada de `git push`.**
 
-⚠️ **Rodar `~/.claude/scripts/coleta-cota-agy.ps1` ao fim** — pedido explícito do dono para toda tarefa grande (`docs/HARNESS.md:480-486`).
+⚠️ **Rodar `~/.claude/scripts/coleta-cota-agy.ps1` ao fim** — pedido explícito do dono para toda tarefa grande (`docs/HARNESS.md:501-507`).
 
 **Critério de pronto:** os três números anotados; a sonda rodada e **colada literal**, com âncora positiva; o `grep` de `reajust` colado e **sem multiplicação por percentual**; zero TODO órfão; ROADMAP (170–186, **com a 176 e a 183 estendidas e não renumeradas**), `PENDENTE-DO-DONO`, `RETOMAR-AQUI` e memória atualizados; **nenhum `git push`**; **nenhuma migration aplicada em produção**; `scratchpad/` intocado.
 
@@ -868,12 +973,16 @@ select grantee, privilege_type from information_schema.table_privileges
 
 ## Self-review
 
-**Cobertura da spec** — §1 o que fica para a fase (T1–T10) · §2 o que a fase 1 deixou pronto (constraint global: nada de verbo, nada de aba) · §3 as decisões B1–B16 que continuam valendo (T2 blocos A, B, D, E; T6 e T7 na tela) · §4.1 a decisão de 06/09 (T2 caso 7 e o alcance de §5.6; T8 a prévia do `'cancelar'` dizendo **todas**) · §4.2 a fronteira com Faturamento (T2 caso 6, as três pernas de `faturada_em`; T1 a pura que as espelha) · §4.3 as duas puras redesenhadas (T1) · §5.0 UMA migration e as oito armadilhas (constraints globais + T2) · §5.1–§5.3 schema, FKs e os cinco índices (T2 blocos A, B, C) · §5.4 e §6 o aditivo com nove guardas (T2 bloco D, casos 2, 3 e 4) · §5.5 e §7 o plano com nove guardas, o laço e o salto (T2 bloco E, casos 5 e 6) · §5.6 e §8 `encerrar_contrato` v2 (T2 bloco F e caso 7; **T5 os três degraus do cliente**) · §5.7 RLS (T2 bloco G, caso 1) · §5.8 grants (T2 bloco H, caso 1, T11 passo 8) · §5.9 as onze asserções (T2 bloco I, Steps 3 e 4) · §5.10 os dois rollbacks (T2 Step 6) · §6.3 o escopo vigente (T7) · §6.4 a conta no servidor (T2 + T10 Step 3, o `grep` de ausência) · §9.1 zero aba e zero contagem (constraint global) · §9.2 a seção 5 (T6 bloco A, T7 bloco B) · §9.2.1 a prévia do desfecho (T8) · §9.3 as cinco puras (T1) · §9.4 serviços, hooks e tipos (T3, T4, **T5**) · §9.5 a lista que não muda (nenhuma tarefa a toca — é o silêncio deliberado) · §10.1 unit das puras (T1) · §10.2 os sete casos (T2) · §10.3 as quatro lacunas declaradas (T9, que **não** inventa asserção para nenhuma; T10 Step 7, que as põe no roteiro do dono) · §10.4 o smoke (T9) · §10.5 o portão, a sonda e as SETE linhas obrigatórias (T10) · §10.6 a aplicação (T11) · §11 os nove riscos (T2 o 1º, o 2º e o 3º; T6 o 4º; T10 o 9º) · §12 dívidas 170–186 (T10 Step 5) · §13 o que o dono não decidiu (T10 Steps 6 e 7) · §14 fecho e roteiro manual (T10, T11).
+**Cobertura da spec** — §1 o que fica para a fase (T1–T10) · §2 o que a fase 1 deixou pronto (constraint global: nada de verbo, nada de aba) · §3 as decisões B1–B16 que continuam valendo (T2 blocos A, B, D, E; T6 e T7 na tela) · §4.1 a decisão de 06/09 (T2 caso 7 e o alcance de §5.6; T8 a prévia do `'cancelar'` dizendo **todas**) · §4.2 a fronteira com Faturamento (T2 caso 6, as três pernas de `faturada_em`; T1 a pura que as espelha) · §4.3 as duas puras redesenhadas (T1) · §5.0 UMA migration e as oito armadilhas (constraints globais + T2) · §5.1–§5.3 schema, FKs e os cinco índices (T2 blocos A, B, C) · §5.4 e §6 o aditivo com nove guardas (T2 bloco D, casos 2, 3 e 4) · §5.5 e §7 o plano com nove guardas, o laço e o salto (T2 bloco E, casos 5 e 6) · §5.6 e §8 `encerrar_contrato` v2 (T2 bloco F e caso 7; **T5 os três degraus do cliente**) · §5.7 RLS (T2 bloco G, caso 1) · §5.8 grants (T2 bloco H, caso 1, T11 passo 8) · §5.9 as onze asserções (T2 bloco I, Steps 3 e 4) · §5.10 os dois rollbacks (T2 Step 6) · §6.3 o escopo vigente (T7) · §6.4 a conta no servidor (T2 + T10 Step 3, o `grep` de ausência) · §9.1 zero aba e zero **asserção de contagem de nav** (constraint global) — ⚠️ **e isso não é o `count` embutido do selo de §9.5; ver o bloco 3 do topo** · §9.2 a seção 5 (T6 bloco A, T7 bloco B, **inclusive os três estados do botão de aditivo e a frase da vigência futura**) · §9.2.1 a prévia do desfecho (T8) · §9.3 as cinco puras (T1) · §9.4 serviços, hooks e tipos (T3, T4, **T5**) · 🔴 **§9.5 a lista: o que NÃO muda é a COLUNA DE TOTAL (esse é o silêncio deliberado); o SELO `sem plano` MUDA e tem dono — o `count` embutido em `COLUNAS` na T3, a renderização em `ContratosPage.tsx` na T6, e as duas metades da asserção 6 do smoke na T9** · §10.1 unit das puras (T1) · §10.2 os sete casos (T2) · §10.3 as quatro lacunas declaradas (T9, que **não** inventa asserção para nenhuma; T10 Step 7, que as põe no roteiro do dono) · §10.4 o smoke (T9, **com a sexta asserção — o selo de §9.5 — declarada como divergência da lista de cinco**) · §10.5 o portão, a sonda e as SETE linhas obrigatórias (T10) · §10.6 a aplicação (T11) · §11 os nove riscos (T2 o 1º, o 2º e o 3º; T6 o 4º; T10 o 9º) · §12 dívidas 170–186 (T10 Step 5) · §13 o que o dono não decidiu (T10 Steps 6 e 7) · §14 fecho e roteiro manual (T10, T11).
 
 **As SETE linhas obrigatórias de §10.5, e onde cada uma ficou presa** — a frase do corte sai da ficha → **T6** (🔴 **e do `AddContratoDialog`, que a spec não nomeia**) · `encerrarContrato` devolve `number` e o corpo para de descartar o `data` → **T5, degrau 2** · `useEncerrarContrato` **consome** o retorno → **T5, degrau 3** · a seção 5 recebe e respeita `podeGerir` → **T6 (bloco A) e T7 (bloco B)** · `SecaoDesfecho` lê as cobranças e `DialogoDesfecho` mostra a prévia → **T8** · `0057_down.sql` ganha os dois `drop table` → **T2 Step 6** · `database.ts` ganha 2 tabelas + 2 RPCs + o retorno trocado → **T3 (as quatro primeiras) e T5 (o retorno)**. ⚠️ **A tabela cresceu de quatro para SETE ao longo das revisões da spec, e as três que entraram são as três que o compilador NÃO denuncia** — um retorno ignorado, um botão sem alçada e uma prévia prometida em três seções e desenhada em nenhuma. **É por isso que T5, T6 e T8 são tarefas e não linhas.**
 
+⚠️ **E há uma OITAVA alteração de fase 1 que a §10.5 não lista, porque ela não vem de lá:** o selo *"sem plano"* de **§9.5**, que toca `services/contratos.ts` (o `count` em `COLUNAS`, T3) e `ContratosPage.tsx` (a renderização, T6). **A lista da §10.5 é a lista da §10.5** — não a lista de tudo o que esta fase muda na fase 1.
+
 **Os pontos que a spec marcou como mais fáceis de errar, e onde cada um ficou preso** — `create or replace` numa função que muda de retorno → **T2 bloco F e o sinal de falso verde nº 3, que exige ver o `42P13`** · o `grant` esquecido depois do `drop` → **T2, asserção 7 do Bloco I** · o `declare` copiado literal sem `v_canceladas` → **T2, bloco F, com o `42703` nomeado** · a bi-implicação do `check` de cancelamento derrubando `deleteUser` → **T2 bloco B, com o motivo DENTRO da DDL, e T2 caso 6** · `else raise` dentro do `case` escalar → **T2, o laço, com o `42883` nomeado** · o laço que não termina por passo nulo → **T2, o `if v_passo is null`** · `continue` no lugar do `if not exists` → **T2, o salto, com as duas cópias da aritmética nomeadas** · treze cobranças em vez de doze → **T2 caso 5, que confere a última competência e não só a contagem** · a guarda 8 comparando com `data_inicio` cru → **T2 caso 5, a âncora de B5** · a asserção de `pg_default_acl` sem filtro de papel → **constraint global e asserção 10 da T2** · `42501` esperado num `update` recortado → **constraint global e T2 caso 1, com a releitura obrigatória** · data literal em teste → **constraint global, docblock da T2 Step 1 e `setFixedTime` na T9** · o Bloco I completo na passada vermelha → **T2 Step 3, com o "por quê" escrito e o critério de parada** · a prévia congelada na abertura do diálogo → **T8, a prop em função da data** · a prévia aninhada no ternário da consequência → **T8, com `CONSEQUENCIA_DO_MODO` sendo `Partial`** · o botão "Gerar plano de novo" em contrato encerrado → **T6, com o estado no próprio predicado** · uma frase de corte em dois arquivos → **T6 Step 3, o `grep` no repositório inteiro**.
 
-**Um implementador por arquivo** — `lib/contratos.ts` + `contratos.spec.ts` (T1) · a migration, os dois rollbacks e `migration-0058.spec.ts` (T2) · `types/database.ts` + `services/contratos.ts` (T3, **e T5 muda uma linha de cada, declarado**) · `hooks/useContratos.ts` (T4, **e T5 muda o `onSuccess` de uma função, declarado**) · `FichaDoContrato.tsx` (T6, T7 e T8, **sempre por adição** — a T6 cria a seção, a T7 acrescenta o bloco B, a T8 mexe em `SecaoDesfecho`/`DialogoDesfecho`, que são outras funções do mesmo arquivo) · `AddContratoDialog.tsx` (T6) · o smoke (T9) · docs e memória (T10). 🔴 **Os três arquivos tocados por duas tarefas estão declarados aqui e no fato 1' da seção de ordenação, com o motivo — nunca por descuido.**
+**Um implementador por arquivo** — `lib/contratos.ts` + `contratos.spec.ts` (T1) · a migration, os dois rollbacks e `migration-0058.spec.ts` (T2) · `types/database.ts` + `services/contratos.ts` (T3, **e T5 muda uma linha de cada, declarado**) · `hooks/useContratos.ts` (T4, **e T5 muda o `onSuccess` de uma função, declarado**) · `FichaDoContrato.tsx` (T6, T7 e T8, **sempre por adição** — a T6 cria a seção, a T7 acrescenta o bloco B, a T8 mexe em `SecaoDesfecho`/`DialogoDesfecho`, que são outras funções do mesmo arquivo) · `AddContratoDialog.tsx` (T6) · 🔴 **`ContratosPage.tsx` (T6, e SÓ o selo `sem plano` de §9.5 — nenhuma outra tarefa o toca)** · o smoke (T9) · docs e memória (T10). 🔴 **Os três arquivos tocados por duas tarefas estão declarados aqui e no fato 1' da seção de ordenação, com o motivo — nunca por descuido.**
 
-**Consistência de tipos** — as cinco puras nascem na **T1** e são consumidas em **T6** (`totalPrevistoDoContrato`, `cobrancasAtingidasPor`, `venceAntesDoInicio`), **T7** (`podeAditarContrato`, `rotuloDeTipoDeAditivo`) e **T8** (`cobrancasAtingidasPor` no modo `'encerrar'`, que é o **único** consumidor daquele modo). `Cobranca` e `Aditivo` nascem em **T3** (`types/database.ts`) e são consumidos em T4, T6, T7 e T8. 🔴 **O `Returns` de `encerrar_contrato` nasce `number` na T5 e em lugar nenhum antes** — a T3 tem isso no critério de pronto. As chaves de query nascem em **T4** e não saem do módulo. Os `data-testid` cravados em **T6** são exatamente os que a **T9** procura.
+**Os arquivos por tarefa, na forma curta** — T1: 2 · T2: 4 · T3: 2 · T4: 2 · T5: 3 · 🔴 **T6: 3** (`FichaDoContrato.tsx`, `AddContratoDialog.tsx`, **`ContratosPage.tsx`**) · T7: 1 · T8: 1 · T9: 1 · T10: 5. ⚠️ **A T6 é a única tarefa de TELA com mais de um arquivo, e os dois "extras" têm motivo escrito no corpo dela**: `AddContratoDialog.tsx` é a segunda ocorrência da frase do corte (fato 3), e `ContratosPage.tsx` é o selo de §9.5. **Se o `git status` da T6 mostrar dois arquivos em vez de três, o selo ficou de fora** — foi exatamente assim que ele sumiu da primeira versão deste plano.
+
+**Consistência de tipos** — as cinco puras nascem na **T1** e são consumidas em **T6** (`totalPrevistoDoContrato`, `cobrancasAtingidasPor`, `venceAntesDoInicio`), **T7** (`podeAditarContrato`, `rotuloDeTipoDeAditivo`) e **T8** (`cobrancasAtingidasPor` no modo `'encerrar'`, que é o **único** consumidor daquele modo). `Cobranca` e `Aditivo` nascem em **T3** (`types/database.ts`) e são consumidos em T4, T6, T7 e T8. 🔴 **O campo `cobrancas: { count: number }[]` de `Contrato` nasce na T3 e tem UM consumidor, a T6** (o selo de §9.5, em `ContratosPage.tsx`) **e uma prova, a asserção 6 da T9** — ⚠️ **e o tipo é ARRAY porque o PostgREST devolve `count` embutido assim; declarado como objeto, o `tsc` fica verde e o selo aparece em todo contrato.** 🔴 **`resumoDoPedidoDeOrigem` nasce na T3, vira `usePedidoDeOrigem` na T4 e tem UM consumidor, o aviso da dívida 173 na T6** — sem os três, aquele aviso não tem de onde tirar `#12`, `3` e `R$ 30.000,00`, que era o buraco desta seção antes deste conserto. 🔴 **O `Returns` de `encerrar_contrato` nasce `number` na T5 e em lugar nenhum antes** — a T3 tem isso no critério de pronto. As chaves de query nascem em **T4** e não saem do módulo. Os `data-testid` cravados em **T6** são exatamente os que a **T9** procura.
