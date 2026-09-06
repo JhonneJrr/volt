@@ -2572,6 +2572,56 @@ de declarar o `grant` explicitamente** (dívida 130). As migrations `0030`, `005
 | 139 | ⚠️ **O aviso de teto no `AddPedidoDialog` fica sem teste de RENDERIZAÇÃO** (§10.4): ele só aparece depois de digitar um desconto, e o teste de fumaça desta casa não preenche formulário. A **decisão** está provada pela pura `acimaDaPolitica`; a aparição do elemento na tela o dono valida à mão (passo 2 do roteiro). É a dívida 97 reduzida, não quitada |
 | 140 | 🔴 **A retenção de estado do formulário de política entre empresas foi consertada, mas NÃO tem teste de regressão.** Achado pela revisão externa da branch (04/09): trocar de empresa mantinha os campos da anterior e salvar gravava a política de uma em cima da outra. Consertado por DUAS defesas — a guarda `carregadoDe` dentro do componente e o `key={espacoId}` em `VendasPage` — mas nenhuma é provada por teste: o defeito é de estado de componente e exigiria um teste de browser que troca de empresa, coisa que o smoke desta casa (um teste, sem formulário) não cobre. **Vale para toda tela futura que guarde formulário em estado local:** ou `key` pelo espaço, ou a mesma guarda |
 
+## Da fase Contratos 1 — o ciclo de vida (05/09)
+
+**Estado: IMPLEMENTADA, sem publicar e sem aplicar.** Abre o setor **6 —
+Contratos**: os cinco microprocessos do ciclo de vida (`6.1` geração pelos dois
+caminhos, `6.2` análise e aprovação, `6.3` assinatura sem provedor, `6.4`
+vigência e SLA, `6.7` encerramento e rescisão). O que fica de fora — `6.5`
+aditivos e `6.6` plano de cobrança — é a **fase 2**, com spec própria; ela
+continua na numeração **170**, e as duas listas não se cruzam.
+
+Spec: `docs/superpowers/specs/2026-09-05-contratos-fase1-design.md` ·
+Plano: `docs/superpowers/plans/2026-09-05-contratos-fase1.md` ·
+Migrations: `supabase/migrations/0056_verbo_gerir_contratos.sql` e
+`supabase/migrations/0057_contratos.sql`.
+
+⚠️ **As 165–169 nasceram do corte e da terceira auditoria**: são o **preço**
+dos consertos desta rodada, não defeitos remanescentes.
+
+| 141 | 🔴 **As `0056`/`0057` não estão aplicadas em produção**, e **a ordem entre elas é obrigatória** (`55P04`). A prova de que o verbo entrou no Admin é comportamental (§10.6, passo 5), não de catálogo |
+| 142 | 🔴 **`gerir_contratos` cria E aprova (`6.2`)** — não há segregação entre quem redige e quem aprova. O conserto é um segundo verbo, e um segundo verbo é **outro par de migrations**. É a primeira pergunta que eu levaria ao dono |
+| 143 | 🔴 **O bucket `contratos` do Storage é gate próprio do dono** — bucket + 3 policies, molde do `notas` (aplicado em 25/08). Sem ele, `arquivo_path` fica nulo e o anexo do documento assinado **não existe** |
+| 144 | 🔴 **Não há provedor de assinatura eletrônica (`6.3`)** — sem hash, sem carimbo de tempo, sem certificado, sem não-repúdio. O que existe é registro interno. A fase própria e exatamente o que mudaria estão em §6.3 da spec |
+| 145 | **Não há agendador:** o aviso D-90 (`6.4`) é derivado na leitura e **ninguém é notificado**. Nenhum e-mail, nenhum push |
+| 146 | **Nada encerra contrato sozinho no vencimento** (`6.7`): "vencido" é selo derivado; encerrar é ato humano com motivo |
+| 147 | **`dia_vencimento` é limitado a 28**, e um contrato vindo de pedido cuja primeira parcela vence dia 31 grava 28 — divergência silenciosa entre a parcela e o combinado. ⚠️ Ela só produz efeito na fase 2, quando alguém gerar cobrança |
+| 148 | 🔴 **Os grants de COLUNA de `contratos` evaporam com um `grant ... on all tables in schema public`**, sem erro nenhum — irmã da 131 e da advertência da `0021:212`. **Nenhum código impõe isso**; a defesa é a proibição escrita |
+| 149 | **A dívida 119 foi cobrada de novo:** o verbo novo obrigou a mexer na lista do Admin (`migration-0050.spec.ts:78`) e nas duas contagens de checkbox. Continua sem fonte única |
+| 150 | **22 asserções de contagem de nav em 9 arquivos, mais 1 limite de laço e 2 de posição** (§9.1 da spec) — o preço fixo de cada aba nova. Um helper `TOTAL_DE_ITENS_DA_NAV` resolveria; não foi feito aqui |
+| 151 | **O predicado de alçada+setor foi EXTRAÍDO para as RPCs e CONTINUA COPIADO nas policies** (§4.7.1), por performance (`in (select ...)` é InitPlan; função por linha não é). A assimetria é deliberada e tem de sobreviver ao próximo "simplificador" |
+| 152 | **Sem `atualizado_em`** nas duas tabelas novas — mesma razão das dívidas 75, 84, 109 |
+| 153 | **Os tipos das duas tabelas e das cinco RPCs em `database.ts` são escritos à mão** — dívidas 93/110/153 repetidas |
+| 154 | **Editar rascunho não deixa rastro.** A trilha começa na análise: quem mudou o valor de um rascunho três vezes antes de enviar não aparece em lugar nenhum |
+| 155 | **`indice_reajuste` é texto livre** — não há tabela de índices nem série histórica; o sistema **não calcula** reajuste. ⚠️ Nesta fase nem registra percentual: só o nome do índice, e nada o lê |
+| 156 | **Contrato não tem itens** — o objeto é texto livre, espelho de `pedido_itens.descricao` (dívida 123: não há catálogo de produtos neste banco) |
+| 157 | **`contratos` é legível por todo membro do espaço, com valores** — transversal como `projetos` e `oportunidades`, mas com o valor de cada cliente à vista |
+| 158 | **`renovacao_automatica` é um booleano que não renova nada** — registro do combinado, insumo do `9.4` (setor 9, fora desta fase) |
+| 159 | **Não há versionamento de minuta nem cláusula padrão** (`17.1`) — o setor 17 (Jurídico) está **fora de escopo** por decisão do dono |
+| 160 | **`supabase/schema.sql` continua desatualizado** e a lacuna cresce com duas tabelas |
+| 161 | 🔴 **O gatilho de congelamento tem uma exceção para o `set null` das FKs (§4.6), e ela é acoplada por lista:** `c_vinculos` precisa nomear **exatamente** as sete colunas com FK `on delete set null`. FK nova sem entrada lá faz `auth.admin.deleteUser`, apagar setor e apagar pedido voltarem a falhar com `42501`. A brecha aceita em troca: uma função `definer` pode **zerar** um vínculo sem a GUC (nunca trocá-lo, nunca mexer em valor ou status). ⚠️ E o gatilho ganhou uma SEGUNDA responsabilidade, a perna 0: contrato com `pedido_id` não troca de `cliente_id`. Corrigir um rascunho gerado do pedido errado é apagar e gerar de novo pelo pedido certo, não editar o cliente |
+| 162 | 🔴 **Contrato que passou do rascunho não tem conserto de valor nem de prazo** (§7.2, §9.3): o cliente não alcança a linha (o `USING` exige `rascunho`) e não há aditivo nesta fase. A saída é **cancelar e redigir outro**, perdendo o número e a trilha. ⚠️ É a maior restrição prática do corte; a fase 2 a desfaz com `registrar_aditivo_de_contrato` |
+| 163 | 🔴 **`status = 'vigente'` não quer dizer "em vigor hoje"** (§6.4, §7.1): quem começa no futuro fica `'vigente'` com `vigente_desde` à frente, e "a iniciar" é **derivado** porque não há agendador para virar a chave. **Todo consumidor futuro — a fase 2 e Faturamento inclusive — tem de ler `vigente_desde`**; um `where status = 'vigente'` cru fatura contrato que ainda não começou |
+| 164 | **Rascunho devolvido não se apaga** (§4.8): a policy de `delete` exige `analisado_em is null`, para o autor não apagar a própria reprovação. Livrar-se dele exige `encerrar_contrato` (vira `'cancelado'`), e a tela troca "Apagar" por "Cancelar contrato" |
+| 165 | 🔴 **Não existe desfecho datado no futuro** (§8.2, guarda 7): nem encerramento nem cancelamento aceitam `p_data > hoje`, porque `encerrado_em` é a data de um **fato**. A antecipação tem uma porta só — `programar_encerramento` (§8.3) —, e ela **não desfecha nada** |
+| 166 | 🔴 **A relação `pedido → contrato` volta como ARRAY e pode ter DUAS linhas** — um cancelado e um vivo, porque `uq_contrato_por_pedido_vivo` é índice **parcial** (§4.4). O consumo é `contratoVivoDoPedido` (§9.5), **nunca `[0]`**, e a única coisa que impede o `[0]` de voltar num refactor é o teste dela. Nada no banco nem no PostgREST recorta isso por nós |
+| 167 | 🔴 **Ninguém efetiva um encerramento avisado** (§8.3): chegada a data, o selo vira "encerramento vencido — efetive" e o contrato continua **vigente** até alguém clicar. É a dívida 145/146 pela terceira porta — neste sistema o calendário não age. A tela compensa entregando o formulário pré-preenchido |
+| 168 | **`programar_encerramento(p_contrato, ..., p_data := null)` DESFAZ o aviso** — sobrecarga de parâmetro em vez de uma sexta RPC (§8.3). Aceitável porque "aviso sem data" não é caso legítimo do domínio. ⚠️ E não há histórico de avisos: reprogramar sobrescreve, e quem avisou duas vezes só deixa o segundo |
+| 169 | 🔴 **Quatro colunas nascem SEM LEITOR:** `valor_periodo`, `periodicidade`, `dia_vencimento` e `indice_reajuste` são registro do combinado, e **nada no banco as lê** até a fase 2 (`6.5`/`6.6`). Coluna sem leitor é coluna que ninguém percebe estar errada |
+| 169-A | **A lista de contratos faz TRÊS consultas** para as contagens do seletor de situação (`ContratosPage.tsx`, T6) — uma por recorte (em andamento/encerrados/todos). Funciona e é cacheado pelo React Query, mas é três vezes o tráfego para dois números que ficam fora da tela (só o recorte ativo aparece de fato). Achado na execução, não estava na spec |
+| 169-B | **O 11º verbo (`gerir_contratos`) invalidou OITO arquivos, e o plano dizia seis** — os dois esquecidos eram contagens de tela: `criar-cargo-uma-etapa.spec.ts:494` e `hierarquia.spec.ts:154`. Achado na execução da T2/T10. Vale de aviso para **toda fase futura que acrescentar verbo**: a lista de "quem um fato invalida" do plano não é o teto — rodar as três suítes antes de fechar a tarefa é o que pega o resto |
+| 169-C | 🔴 **A suíte `visual-empresa` passou de 10 minutos**, o que estoura a janela de espera de subagente (600s) — travou **quatro agentes** nesta fase, deixando trabalho pronto sem commit. Já registrado no `docs/HARNESS.md` (§5, o bloco em destaque) com o contorno (rodar por arquivo, a suíte inteira fica com o orquestrador no fecho). Aqui entra como **custo crescente**: cada fase nova de UI soma testes a uma suíte que já não cabe no orçamento de tempo padrão |
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão

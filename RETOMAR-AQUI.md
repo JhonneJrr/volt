@@ -1,65 +1,55 @@
 # RETOMAR AQUI
 
-## ⏸️ PAUSADO NA FASE 1 DE CONTRATOS — 06/09, a pedido do dono
+## ✅ FASE 1 DE CONTRATOS IMPLEMENTADA — 06/09, sem publicar e sem aplicar
 
-**HEAD `133ee14`. 14 commits locais não publicados.** Nada de Contratos foi ao
-ar; **nenhuma migration nova aplicada**. Produção segue como estava: Vendas no ar.
+**HEAD `80f6f46`. Nada de Contratos foi ao ar; nenhuma migration nova
+aplicada.** Produção segue como estava: Vendas no ar. Setor **6** do mapa abre
+com os cinco microprocessos do ciclo de vida do contrato — geração pelos dois
+caminhos, análise e aprovação, assinatura sem provedor, vigência e SLA,
+encerramento e rescisão. `6.5`/`6.6` (aditivos e plano de cobrança) ficam para
+a fase 2, com spec própria.
 
-### 🔴 ATENÇÃO: há trabalho NÃO COMMITADO e a suíte está VERMELHA
-
-Quatro arquivos modificados, da **T10 interrompida no meio**:
-`app/src/features/empresa/itensDeNavegacao.ts` · `app/src/features/empresa/lazy.ts`
-· `app/src/routes/paths.ts` · `app/src/routes/router.tsx`
-
-A rota e a navegação **já foram escritas**; o que falta é consertar as
-asserções de contagem que o 12º item de nav quebrou. **Baseline medido antes da
-parada: `visual-empresa` com 14 falhas** (mais a pré-existente de
-`eixo-saida-entrada.spec.ts:155`). A suíte `visual` **não chegou a rodar**.
-
-**Ao retomar:** rode `unit`, `visual-empresa` e `visual` — projeto por projeto,
-em primeiro plano — e conserte **o TESTE para o número novo**, nunca o código
-para caber no teste velho. ⚠️ Onde a asserção for contagem solta
-(`toHaveCount(N)`), **nomeie o que se espera** em vez de só trocar o número —
-contagem solta é satisfeita por qualquer coisa nova que apareça. Tudo no
-**mesmo commit**: é um fato só (o 12º item de nav) invalidando vários arquivos.
-
-### Onde parou: 9 das 14 tarefas
-
-| Tarefa | Situação | Commit |
-|---|---|---|
-| T1 puras · T2 migrations · T3 tipos+serviço · T4 pedidos · T5 hooks | ✅ | `f01a152` `30cebd1` `95b620d` `3f6d516` `6f48791` |
-| T6 lista · T7 diálogo avulso · T8 ficha 1-3 · T9 ficha desfecho | ✅ | `dd9acea` `878f28f` `baca528` `ba083ed` `133ee14` |
-| **T10 — rota e navegação** | ⚠️ **NO MEIO, sem commit, suíte vermelha** | — |
-| T11 botão na aba Pedidos · T12/T13 smoke · T13 fecho | ⬜ | — |
-| T14 produção | ⬜ só após portão verde | — |
-
+Spec: `docs/superpowers/specs/2026-09-05-contratos-fase1-design.md` ·
 Plano: `docs/superpowers/plans/2026-09-05-contratos-fase1.md`.
 
-### 🔴 O que a execução ensinou e o plano NÃO diz
+### As 13 tarefas, todas fechadas
 
-1. **A lista de arquivos que um fato invalida fica INCOMPLETA.** Na T2 o plano
-   dizia seis e eram oito; na T4 o defeito de ordenação voltou apesar da regra.
-   **A defesa que funciona é rodar as três suítes e o build do repo inteiro
-   antes de cada commit**, não confiar na lista da tarefa.
-2. **Dois rótulos diferentes:** coluna Nº da lista usa `sem número`; botão na
-   aba Pedidos usa `Contrato sem número` (plano, linhas 142 e 148).
-3. ⚠️ **Não meça exit code com `| tail`** — mascara o resultado.
-4. ⚠️ **Dois agentes desta fase terminaram anunciando que iam esperar**, e
-   deixaram trabalho pronto sem commit. Os ganchos que deveriam pegar isso
-   **não pegaram** — conferir `git status` depois de todo agente.
+| Tarefa | O quê | Commit |
+|---|---|---|
+| T1 | puras de `lib/contratos.ts` | `f01a152` |
+| T2 | migrations `0056`+`0057`, verbo `gerir_contratos`, provadas em PGlite | `30cebd1` |
+| T3 | tipos + `services/contratos.ts`, cinco RPCs | `95b620d` |
+| T4 | `criarContratoDoPedido` + vínculo aninhado em `pedidos` | `3f6d516` |
+| T5 | hooks de contrato | `6f48791` |
+| T6 | lista com o seletor de situação | `dd9acea` |
+| — | fix: coluna Nº usa "sem número" | `878f28f` |
+| T7 | diálogo de contrato avulso | `baca528` |
+| T8 | ficha do contrato, seções 1-3 | `ba083ed` |
+| T9 | seção 4 — desfecho e aviso | `133ee14` |
+| T10 | rota, nav (12ª aba) e as contagens | `aa21926` |
+| T11 | ação "Gerar contrato" no pedido aprovado | `a4761b4` |
+| T12/T13 | smoke de Contratos (seletor, selos, item de nav) | `80f6f46` |
 
-### Dívida a registrar no fecho
+**T13 (este fecho)** — portão parcial + sonda de compilação + ROADMAP +
+`RETOMAR-AQUI` — vai no commit deste turno.
 
-A lista faz **três consultas** para as contagens do seletor (`ContratosPage`,
-T6). Funciona e é cacheado, mas é três vezes o tráfego para dois números fora
-da tela.
+### 🔴 O que ficou pendente
+
+- **T14 — aplicar as duas migrations em produção.** `0056` e `0057`, nesta
+  ordem obrigatória (`55P04` recusa usar um valor de enum na mesma transação em
+  que foi criado). **Exige autorização explícita do dono, na hora, naquela
+  conversa.** Nada neste fecho autoriza isso.
+- O portão completo (as três suítes) roda pelo orquestrador, fora deste
+  despacho — a suíte `visual-empresa` sozinha passa de 10 minutos e estoura a
+  janela de espera de subagente (dívida 169-C).
 
 ### 🔴 O que continua esperando o dono (de VENDAS, JÁ no ar)
 
 1. **Aprovar um pedido de teste em produção** e ver nascer a linha em
    `pedido_comissoes` — nenhum `select` de catálogo prova gatilho funcionando.
-2. **O roteiro manual de 6 passos.** 🔴 **No passo 6, se o CPF aparecer para
-   funcionário de escopo `setor`, PARE A FASE.**
+2. **O roteiro manual de 6 passos** (abaixo, na seção "Decisões tomadas sem o
+   dono (fase Vendas)"). 🔴 **No passo 6, se o CPF aparecer para funcionário de
+   escopo `setor`, PARE A FASE.**
 3. **Dar `editar_alheio` a um cargo.**
 
 ---
