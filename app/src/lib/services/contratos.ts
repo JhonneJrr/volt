@@ -517,20 +517,22 @@ export async function desfazerAvisoDeEncerramento(contratoId: UUID): Promise<voi
  * `supabase.rpc(...)` -- o DESFECHO (`6.7`, D3): grava `'encerrado'` quando o
  * contrato ja vigorou e `'cancelado'` quando nunca vigorou -- a distincao e
  * do dominio, feita pelo banco (`v_ja_vigorou`), nunca por este arquivo.
+ * Devolve o NUMERO de cobrancas canceladas (0058, Bloco F v2).
  */
 export async function encerrarContrato(
   contratoId: UUID,
   motivo: MotivoDeEncerramento,
   data: DataISO,
   obrigacoes: string | null,
-): Promise<void> {
-  const { error } = await supabase.rpc('encerrar_contrato', {
+): Promise<number> {
+  const { data: canceladas, error } = await supabase.rpc('encerrar_contrato', {
     p_contrato: contratoId,
     p_motivo: motivo,
     p_data: data,
     p_obrigacoes: obrigacoes,
   });
   if (error) throw error;
+  return canceladas;
 }
 
 /**

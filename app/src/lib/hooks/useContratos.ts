@@ -382,9 +382,16 @@ export function useEncerrarContrato(espacoId: UUID | null) {
       obrigacoes: string | null;
       desfecho: 'encerrar' | 'cancelar';
     }) => encerrarContrato(contratoId, motivo, data, obrigacoes),
-    onSuccess: (_dado, variaveis) => {
+    onSuccess: (canceladas, variaveis) => {
       invalidarContratosEPedidos(queryClient, espacoId);
-      avisar.sucesso(variaveis.desfecho === 'cancelar' ? 'Contrato cancelado' : 'Contrato encerrado');
+      // O desfecho cancelou linhas de `contrato_cobrancas` -- sem isto a
+      // seção 5 continuaria mostrando o plano antigo até um refetch por outro
+      // motivo.
+      queryClient.invalidateQueries({ queryKey: ['contratos', 'cobrancas', variaveis.contratoId] });
+      // A palavra vem de `desfecho` (domínio, fase 1) e o número vem do
+      // retorno (0058) -- metades independentes, nenhuma decide a outra.
+      const palavra = variaveis.desfecho === 'cancelar' ? 'Contrato cancelado' : 'Contrato encerrado';
+      avisar.sucesso(`${palavra} — ${canceladas} cobranças canceladas`);
     },
     onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
   });

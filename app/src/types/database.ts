@@ -1188,7 +1188,7 @@ export interface Database {
           p_data: string;
           p_obrigacoes: string | null;
         };
-        Returns: void;
+        Returns: number;
       };
       /**
        * 0058 (Bloco D, `6.5`) — registra um aditivo e aplica o efeito NO ATO,
