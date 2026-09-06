@@ -124,6 +124,13 @@ Rodar de dentro de `app/`:
   atualizar → 42501"*. O certo é `affectedRows === 0` **mais uma releitura
   provando que o valor não mudou** — sem a releitura, um `update` que falhou por
   outro motivo passa igual.
+  ⚠️ **A regra vale onde o papel TEM o privilégio.** Em tabela **selada** (as que
+  revogam `insert/update/delete` de `authenticated` — `contrato_assinaturas`,
+  `contrato_aditivos`, `contrato_cobrancas`, `pedido_parcelas`), o Postgres
+  recusa **antes** de olhar policy: aí `42501` é o certo, e `affectedRows === 0`
+  é que estaria errado. Medido em 06/09 sondando `contrato_assinaturas`, contra
+  o que a spec da fase 2 mandava. **Antes de escrever a asserção, veja se o
+  bloco de grants revoga o verbo** — é o grant que decide qual das duas vale.
 - **RLS é por LINHA, não por coluna.** Liberar a linha de um colega em `perfis`
   exporia CPF e data de nascimento junto; por isso a lista de membros é a RPC
   `security definer` `membros_do_espaco`, que devolve só nome/avatar/papel.
