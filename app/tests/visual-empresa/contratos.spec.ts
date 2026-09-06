@@ -95,9 +95,18 @@ const BASE_CONTRATO = {
   criado_em: '2026-01-01T10:00:00Z',
   cliente: { nome: 'Padaria Central' },
   setor: null,
+  /** `sem plano` por padrão (fase 2, §9.5) -- o embed do PostgREST chega como
+   * ARRAY, nunca objeto. `CONTRATO_A_VENCER`, abaixo, sobrescreve para `4`. */
+  cobrancas: [{ count: 0 }],
 };
 
-/** `data_fim` a 10 dias de `MOMENTO_DOS_MOCKS`, dentro do `aviso_dias: 30` -- ancora POSITIVA da asserção 3: "vence em 10 dias". */
+/**
+ * `data_fim` a 10 dias de `MOMENTO_DOS_MOCKS`, dentro do `aviso_dias: 30` --
+ * ancora POSITIVA da asserção 3: "vence em 10 dias". É também o contrato cuja
+ * ficha a fase 2 abre (T9): `vigente_desde` no passado + `status: 'vigente'`
+ * dá `podeAditarContrato === true`, e `cobrancas: [{ count: 4 }]` é a metade
+ * POSITIVA da asserção 6 (o seu selo "sem plano" NÃO aparece na lista).
+ */
 const CONTRATO_A_VENCER = {
   ...BASE_CONTRATO,
   id: 'ctr-1',
@@ -108,9 +117,15 @@ const CONTRATO_A_VENCER = {
   vigente_desde: '2026-01-10',
   data_fim: '2026-09-30',
   aviso_dias: 30,
+  cobrancas: [{ count: 4 }],
 };
 
-/** `data_fim` folgado (bem além do `aviso_dias: 30`) -- ancora NEGATIVA da asserção 3: nenhum "vence em" aqui. */
+/**
+ * `data_fim` folgado (bem além do `aviso_dias: 30`) -- ancora NEGATIVA da
+ * asserção 3: nenhum "vence em" aqui. Herda `cobrancas: [{ count: 0 }]` de
+ * `BASE_CONTRATO` -- é a metade NEGATIVA da asserção 6 (fase 2, §9.5): o selo
+ * "sem plano" APARECE nesta linha.
+ */
 const CONTRATO_FOLGADO = {
   ...BASE_CONTRATO,
   id: 'ctr-2',
@@ -178,6 +193,41 @@ const TODOS_OS_CONTRATOS = [
   CONTRATO_ENCERRADO,
 ];
 
+/**
+ * O plano de cobrança de `ctr-1` (fase 2, `6.6`) -- QUATRO linhas, uma
+ * cancelada (`cob-2`). `cobrancas: [{ count: 4 }]` em `CONTRATO_A_VENCER`
+ * conta as QUATRO linhas (o `count` embutido não filtra cancelada -- é
+ * `totalPrevistoDoContrato`, na tela, quem ignora `cob-2`). Total previsto das
+ * TRÊS vivas: R$ 1.000,00 × 3 = R$ 3.000,00 (asserção 2, T9).
+ */
+const COBRANCAS_CTR_1 = [
+  { id: 'cob-1', numero: 1, competencia: '2026-01-01', vencimento: '2026-01-10', valor: 1000, cancelada_em: null, faturada_em: '2026-01-10T09:00:00Z' },
+  { id: 'cob-2', numero: 2, competencia: '2026-02-01', vencimento: '2026-02-10', valor: 1000, cancelada_em: '2026-02-05T09:00:00Z', faturada_em: null },
+  { id: 'cob-3', numero: 3, competencia: '2026-03-01', vencimento: '2026-03-10', valor: 1000, cancelada_em: null, faturada_em: null },
+  { id: 'cob-4', numero: 4, competencia: '2026-04-01', vencimento: '2026-04-10', valor: 1000, cancelada_em: null, faturada_em: null },
+];
+
+/**
+ * O aditivo de `ctr-1` (fase 2, `6.5`) -- tipo `'valor'`, com `valor_novo !==
+ * valor_anterior` para exercitar o "de X para Y" (asserção 3, T9).
+ */
+const ADITIVOS_CTR_1 = [
+  {
+    numero: 1,
+    tipo: 'valor',
+    percentual: null,
+    valor_anterior: 1500,
+    valor_novo: 1800,
+    data_fim_anterior: null,
+    data_fim_nova: null,
+    vigencia: '2026-06-01',
+    indice: null,
+    observacao: null,
+    registrado_por: 'usuario-mock',
+    registrado_em: '2026-05-20T10:00:00Z',
+  },
+];
+
 async function mockarRede(page: import('playwright/test').Page) {
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   for (const tabela of [
@@ -204,6 +254,14 @@ async function mockarRede(page: import('playwright/test').Page) {
   );
   await page.route('**/rest/v1/contrato_assinaturas*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  // Só a ficha de `ctr-1` (a única aberta pelo clique da T9) consulta estas
+  // duas tabelas -- devolver a mesma lista para qualquer `contrato_id` basta.
+  await page.route('**/rest/v1/contrato_cobrancas*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(COBRANCAS_CTR_1) }),
+  );
+  await page.route('**/rest/v1/contrato_aditivos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ADITIVOS_CTR_1) }),
   );
   // `contratos` -- o filtro de verdade, lido da URL (ver docblock do topo).
   await page.route('**/rest/v1/contratos*', (route) => {
@@ -275,4 +333,58 @@ test('Contratos: a lista mostra numero/cliente/valor, o seletor da D3 separa and
   // de `espacos_onde_posso('gerir_pessoas')`, e este arquivo não controla
   // aquela RPC.
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
+
+  // ── Fase 2 (T9) -- Asserção 6, ANTES do clique: o selo "sem plano" da
+  // lista (§9.5). DIVERGÊNCIA DECLARADA da §10.4 (que lista cinco asserções):
+  // §10.4 descreve a FICHA, e este selo é da LISTA, já renderizada sem custar
+  // navegação nem clique extra -- ver docblock do topo do arquivo do plano.
+  // Positiva: `#3002` (cobrancas: [{ count: 0 }]) MOSTRA "sem plano".
+  await expect(linha3002).toContainText('sem plano');
+  // Negativa, MESMA prova: `#3001` (cobrancas: [{ count: 4 }]) NÃO mostra --
+  // é o que pega a leitura errada do `count` como objeto (`.count` vira
+  // `undefined`, e o selo apareceria nas duas linhas). `linha3001` já existe,
+  // da asserção 3 acima (mesma linha, mesmo filtro).
+  await expect(linha3001).not.toContainText('sem plano');
+
+  // ── Fase 2 (T9) -- UM clique só, e ele não é de mutação: abre a ficha de
+  // `ctr-1` (#3001), que já tem plano e um aditivo no mock.
+  await linha3001.click();
+  const ficha = page.getByTestId('contrato-ficha');
+  await expect(ficha).toBeVisible();
+  const secaoPlano = ficha.getByTestId('contrato-secao-plano');
+
+  // Asserção 1 (T9) -- a seção 5 aparece, com competência, vencimento e valor
+  // das cobranças do mock.
+  await expect(secaoPlano).toBeVisible();
+  await expect(secaoPlano).toContainText('jan/2026');
+  await expect(secaoPlano).toContainText('10/01/2026');
+  await expect(secaoPlano).toContainText('R$ 1.000,00');
+
+  // Asserção 2 (T9) -- o total previsto ignora a cancelada (`cob-2`): das
+  // quatro cobranças do mock, só as TRÊS vivas entram na soma e na contagem.
+  await expect(secaoPlano).toContainText('total previsto: R$ 3.000,00 em 3 cobranças');
+  // Âncora da outra metade, MESMA prova: a linha cancelada continua VISÍVEL
+  // e MARCADA -- B6 é cancelar, nunca apagar.
+  const linhaCancelada = secaoPlano.locator('tr', { hasText: 'fev/2026' });
+  await expect(linhaCancelada).toBeVisible();
+  await expect(linhaCancelada).toContainText('cancelada');
+
+  // Asserção 3 (T9) -- o bloco de aditivos mostra o aditivo do mock, com "de
+  // X para Y" e a data de vigência.
+  await expect(secaoPlano).toContainText('de R$ 1.500,00');
+  await expect(secaoPlano).toContainText('para R$ 1.800,00');
+  await expect(secaoPlano).toContainText('01/06/2026');
+
+  // Asserção 4 (T9) -- a frase do corte (`FichaDoContrato.tsx` antes da T6)
+  // SUMIU, em lugar nenhum da página. Âncora POSITIVA na MESMA prova: a
+  // seção 5 está visível (verificado acima) -- sem ela, uma ficha que não
+  // renderizasse nada também passaria aqui.
+  await expect(page.getByText('o plano de cobrança ainda não existe nesta versão')).toHaveCount(0);
+
+  // Asserção 5 (T9) -- os botões da seção 5 APARECEM nesta ficha: é a âncora
+  // POSITIVA das duas lacunas declaradas em §10.3 (o gate de `podeGerir` e a
+  // ordem do `if` em contrato encerrado) -- sem isto, uma seção que nunca
+  // mostrasse botão nenhum ficaria indistinguível de uma que os esconde certo.
+  await expect(secaoPlano.getByRole('button', { name: 'Gerar plano de novo' })).toBeVisible();
+  await expect(secaoPlano.getByRole('button', { name: 'Registrar aditivo' })).toBeVisible();
 });
