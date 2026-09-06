@@ -1,11 +1,23 @@
 # RETOMAR AQUI
 
-## ✅ FASE 2 DE CONTRATOS IMPLEMENTADA — 06/09, sem publicar e sem aplicar
+## ✅ FASE 2 DE CONTRATOS FECHADA E PUBLICADA — 06/09
 
-**HEAD `e6d645c`. Nada de Contratos 2 foi ao ar; a `0058` NÃO está aplicada em
-produção.** Produção segue como estava: fase 1 de Contratos e Vendas no ar,
-`0058` local. Fecha o setor **6** do mapa: `6.5` aditivos e `6.6` plano de
-cobrança.
+**A `0058` ESTÁ APLICADA EM PRODUÇÃO** (06/09, 20h30, domingo — fora do
+expediente, como a janela do `drop function` exige). 40 de 40 instruções, uma
+transação, provada por catálogo. Fecha o setor **6** do mapa: `6.5` aditivos e
+`6.6` plano de cobrança.
+
+**A prova que só esta fase tem:** `encerrar_contrato` fotografada **antes**
+devolvendo `void` e **depois** devolvendo `integer` — sem a foto de antes, o
+"integer" não provaria que o `drop` + `create` aconteceu.
+
+Provado também: RLS ligada nas duas tabelas, uma policy em cada, `contratos`
+ainda com quatro, enum `status_contrato` ainda com seis valores, as nove
+funções com `EXECUTE` só para `authenticated` (e `contrato_congelado`, que é de
+gatilho, **sem `EXECUTE` para ninguém**), as duas tabelas seladas com `SELECT` e
+nada mais para `authenticated` e `anon` ausente, e pelo PostgREST as duas
+tabelas e as duas RPCs respondendo `42501` a `anon` — que é conhecer e negar,
+não `PGRST205`, que seria não conhecer.
 
 Spec: `docs/superpowers/specs/2026-09-05-contratos-fase2-design.md` ·
 Plano: `docs/superpowers/plans/2026-09-05-contratos-fase2.md`.
@@ -46,18 +58,16 @@ Duas falhas, nenhuma regressão:
 
 ### 🔴 O que ficou pendente
 
-- **T11 — aplicar a `0058` em produção.** `docs/PENDENTE-DO-DONO.md`, item 12:
-  **exige autorização explícita do dono, na hora, naquela conversa.** Nada
-  neste fecho autoriza isso. A migration troca a assinatura de
-  `encerrar_contrato`, função **viva em produção** hoje (fase 1) — o par
-  `drop` + `create` + reconcessão de `EXECUTE` precisa de janela fora do
-  expediente.
-- 🔴 **A ORDEM É MIGRATION PRIMEIRO, DEPLOY DEPOIS.** Nenhum `git push` foi
-  feito nesta fase. Enquanto a `0058` não estiver aplicada, publicar o front
-  quebraria a **lista de contratos inteira**: o `count` embutido
-  `cobrancas:contrato_cobrancas(count)` em `COLUNAS` aponta para uma tabela
-  ausente e o PostgREST responde `PGRST200`, código que `ehTabelaAusente`
-  **não** reconhece (ver `PENDENTE-DO-DONO.md`, item 12).
+- ✅ **T11 — a `0058` foi aplicada em 06/09**, com autorização do dono naquela
+  conversa. A ordem foi respeitada: **migration primeiro, deploy depois** — o
+  `count` embutido `cobrancas:contrato_cobrancas(count)` em `COLUNAS` faz a
+  **lista de contratos inteira** depender de `contrato_cobrancas`, e o
+  PostgREST responderia `PGRST200`, código que `ehTabelaAusente` **não**
+  reconhece. Publicar antes teria sumido com a lista, não só com o selo.
+- 🔴 **O roteiro manual de 5 passos continua com o dono** (item 11 do
+  `PENDENTE-DO-DONO.md`), e ele tem condição de parada: **no passo 5, se sobrar
+  cobrança vencida ativa no contrato natimorto cancelado, PARE A FASE.**
+  Nenhuma suíte prova isso — é o achado que sumiu no corte de 05/09.
 
 ### O que o dono ainda não decidiu
 

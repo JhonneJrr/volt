@@ -84,35 +84,20 @@ fase.** Não é bug de tela, é vazamento.
 existe desde a fase de Hierarquia e **nenhum cargo o tem** — então a
 funcionalidade está no ar e inalcançável.
 
-### 12. Aplicar a `0058` em produção (Contratos fase 2, T11)
+### ~~12. Aplicar a `0058` em produção~~ ✅ FEITO em 06/09
 
-**O que fazer:** aplicar `supabase/migrations/0058_contratos_fase2.sql`
-(40 instruções) pelo pooler, instrução por instrução, **fora do expediente** —
-ela tem um `drop function` de `encerrar_contrato` seguido de `create` e
-**reconcessão** de `EXECUTE`, e a função é chamada pela tela hoje em produção
-(fase 1 de Contratos). A janela entre o `drop` e o `grant` é onde uma chamada
-concorrente levaria `42883`.
+Aplicada às 20h30 de domingo (fora do expediente, como a janela do
+`drop function` exige), 40 de 40 instruções numa transação, com foto de antes
+(`void`) e depois (`integer`) de `encerrar_contrato`, prova por catálogo e
+prova pelo PostgREST. **Nada aqui espera você.**
 
-**Por que só você:** aplicação em produção exige sua autorização explícita na
-hora — este plano não é autorização (Global Constraints da fase).
-
-**Custo de não fazer:** nenhum — a fase 2 fica só implementada, sem os dois
-microprocessos (`6.5`, `6.6`) ativos.
-
-🔴 **A ORDEM É MIGRATION PRIMEIRO, DEPLOY DEPOIS.** Enquanto a `0058` não
-estiver aplicada, **não publique o front desta fase** (nenhum `git push` foi
-feito): o `count` embutido `cobrancas:contrato_cobrancas(count)` que entrou em
-`COLUNAS` (`services/contratos.ts`, T3) faz a consulta da **lista de contratos
-inteira** apontar para uma tabela que ainda não existe, e o PostgREST responde
-`PGRST200` ("could not find a relationship") — código que **não** está entre
-os cinco que `ehTabelaAusente` trata. Não é a seção 5 (plano de cobrança) que
-degradaria: **é a lista inteira de contratos que sumiria**.
-
-⚠️ **Se você decidir publicar o front ANTES de aplicar a `0058`**, a única
-saída é tirar o embed do `count` de `COLUNAS` e o selo "sem plano" de
-`ContratosPage.tsx` antes do push — e eles voltam depois, junto da migration.
-**Não** é estender `ehTabelaAusente` com `PGRST200`: isso faria a lista inteira
-sumir em silêncio, pior que um selo a menos.
+⚠️ **A regra de ordem que valeu, e que vale de novo em toda fase que mexer na
+lista:** o `count` embutido `cobrancas:contrato_cobrancas(count)` em `COLUNAS`
+(`services/contratos.ts`) faz a consulta da **lista de contratos inteira**
+depender de `contrato_cobrancas`. Publicar o front antes da migration faria o
+PostgREST responder `PGRST200`, código que **não** está entre os cinco que
+`ehTabelaAusente` trata — e não é a seção 5 que degradaria, **é a lista inteira
+que sumiria**. Migration primeiro, deploy depois.
 
 ---
 
@@ -165,12 +150,12 @@ ir sozinho em qualquer fase. Detalhe no `ROADMAP-EMPRESA.md`.
 
 🔴 **Faturamento (setor 10) lê as cobranças que a fase 2 de Contratos cria.**
 Fazer Faturamento antes deixaria ele sem fonte de dado — a tabela
-`contrato_cobrancas` nasceu na fase 2 de Contratos (06/09), **implementada e
-não aplicada** (item 12 acima). Faturamento só encontra a régua pronta depois
-da `0058` estar em produção.
+`contrato_cobrancas` nasceu na fase 2 de Contratos (06/09) e **já está em
+produção** (item 12 acima). ✅ **A régua que Faturamento precisa está pronta** —
+a dependência deixou de bloquear.
 
-**Ordem que respeita a dependência:** Contratos fase 2 (aplicar `0058`) →
-Faturamento → Fiscal → Suporte → Renovação e CS.
+**Ordem que respeita a dependência:** ~~Contratos fase 2~~ → **Faturamento** →
+Fiscal → Suporte → Renovação e CS.
 
 ✅ **A pergunta sobre contrato cancelado antes de vigorar foi resolvida em
 06/09** (dívida 179 do `ROADMAP-EMPRESA.md`): o alcance do cancelamento
