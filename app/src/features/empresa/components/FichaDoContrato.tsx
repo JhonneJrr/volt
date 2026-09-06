@@ -129,6 +129,7 @@ export function FichaDoContrato({
         situacao={situacao}
         podeGerir={podeGerir}
         hoje={hoje}
+        vinculo={vinculo}
         clientes={clientes}
         setores={setores}
       />
@@ -156,11 +157,6 @@ const ROTULOS_VIA: Record<ViaDeAssinatura, string> = {
 
 const OPCOES_DE_PERIODICIDADE: Periodicidade[] = ['unica', 'mensal', 'trimestral', 'semestral', 'anual'];
 
-/** `DD/MM` a partir de um ISO com hora ou só data -- os selos e os registros desta ficha não levam ano nas linhas de assinatura. */
-function formatDiaMes(iso: string): string {
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(iso));
-}
-
 /** Campo numérico opcional: vazio vira `null`, nunca `0` -- mesmo motivo de `AddContratoDialog.tsx`. */
 function numeroOuNulo(texto: string): number | null {
   const t = texto.trim();
@@ -180,6 +176,7 @@ function SecaoIdentificacao({
   situacao,
   podeGerir,
   hoje,
+  vinculo,
   clientes,
   setores,
 }: {
@@ -188,6 +185,7 @@ function SecaoIdentificacao({
   situacao: FiltroDeContrato;
   podeGerir: boolean;
   hoje: Date;
+  vinculo: MeuVinculo | null;
   clientes: readonly Cliente[];
   setores: readonly Setor[];
 }) {
@@ -198,6 +196,17 @@ function SecaoIdentificacao({
   const [paraApagar, setParaApagar] = useState(false);
 
   const editavel = contrato.status === 'rascunho' && podeGerir;
+
+  // Perna 0 do gatilho `contratos_congelado` (0057:464-468): contrato nascido
+  // de pedido nao troca de cliente, mesmo em rascunho -- e le `old.pedido_id`,
+  // entao nem apagar o pedido reabre o campo. Travado aqui em vez de deixar o
+  // `update` estourar 42501.
+  const clienteTravado = contrato.pedido_id !== null;
+
+  // Perna (b) do `WITH CHECK` de `contratos_update` (0057:1231-1232): quem nao
+  // tem escopo 'tudo' so grava o proprio setor -- mesma trava de
+  // `AddContratoDialog.tsx` (D5), agora do lado da edicao.
+  const setorTravado = vinculo !== null && vinculo.escopo !== 'tudo';
 
   const [clienteId, setClienteId] = useState(contrato.cliente_id);
   const [titulo, setTitulo] = useState(contrato.titulo);
@@ -283,7 +292,7 @@ function SecaoIdentificacao({
             <label htmlFor={`${formId}-cliente`} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
               Cliente
             </label>
-            {editavel ? (
+            {editavel && !clienteTravado ? (
               <select
                 id={`${formId}-cliente`}
                 className={CLASSE_SELECT_VIDRO}
@@ -297,9 +306,14 @@ function SecaoIdentificacao({
                 ))}
               </select>
             ) : (
-              <p className="flex h-11 items-center rounded-control border border-border-glass bg-surface-sunken px-4 text-sm text-text-secondary">
-                {contrato.cliente?.nome ?? '—'}
-              </p>
+              <>
+                <p className="flex h-11 items-center rounded-control border border-border-glass bg-surface-sunken px-4 text-sm text-text-secondary">
+                  {contrato.cliente?.nome ?? '—'}
+                </p>
+                {editavel && clienteTravado ? (
+                  <span className="text-xs text-text-muted">contrato gerado de um pedido não troca de cliente</span>
+                ) : null}
+              </>
             )}
           </div>
 
@@ -331,7 +345,7 @@ function SecaoIdentificacao({
             <label htmlFor={`${formId}-setor`} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
               Setor
             </label>
-            {editavel ? (
+            {editavel && !setorTravado ? (
               <select
                 id={`${formId}-setor`}
                 className={CLASSE_SELECT_VIDRO}
@@ -346,9 +360,14 @@ function SecaoIdentificacao({
                 ))}
               </select>
             ) : (
-              <p className="flex h-11 items-center rounded-control border border-border-glass bg-surface-sunken px-4 text-sm text-text-secondary">
-                {contrato.setor?.nome ?? 'sem setor'}
-              </p>
+              <>
+                <p className="flex h-11 items-center rounded-control border border-border-glass bg-surface-sunken px-4 text-sm text-text-secondary">
+                  {contrato.setor?.nome ?? 'sem setor'}
+                </p>
+                {editavel && setorTravado ? (
+                  <span className="text-xs text-text-muted">seu acesso é restrito a um setor -- este contrato só grava no seu</span>
+                ) : null}
+              </>
             )}
           </div>
 
@@ -675,7 +694,7 @@ function SecaoAssinaturas({
                   <span className="text-text-muted italic">não registrada</span>
                 ) : (
                   <>
-                    assinada por {linha.nome_signatario}, em {formatDiaMes(linha.assinado_em)}, via{' '}
+                    assinada por {linha.nome_signatario}, em {formatDiaMesSoData(linha.assinado_em.slice(0, 10))}, via{' '}
                     {ROTULOS_VIA[linha.via]}
                   </>
                 )}
