@@ -62,13 +62,14 @@ async function prepararRede(
   return registro;
 }
 
-test('RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — 10 itens, não 11', async ({ page }) => {
+test('RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — 11 itens, não 12', async ({ page }) => {
   await prepararRede(page, { podeGerirPessoas: false });
 
   await page.goto('/empresa');
   await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(10);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(11);
+  await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toHaveCount(0);
 });
 
@@ -92,7 +93,7 @@ test('RPC devolve [] (sem gerir_pessoas): deep link em /empresa/pessoas redireci
   expect(rede.chamouMembros, 'a guarda deixou a tela montar e disparar rede antes de redirecionar').toBe(false);
 });
 
-test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 11 itens, e a tela abre', async ({
+test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 12 itens, e a tela abre', async ({
   page,
 }) => {
   await prepararRede(page, { podeGerirPessoas: true });
@@ -100,7 +101,8 @@ test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 11 i
   await page.goto('/empresa/pessoas');
 
   await expect(page).toHaveURL(/\/empresa\/pessoas$/);
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(11);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(12);
+  await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible();
 });

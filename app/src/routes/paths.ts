@@ -111,6 +111,14 @@ export const paths = {
    * `docs/MAPA-DE-PROCESSOS.md`. Uma sub-aba em `?aba=`, default `pedidos`.
    */
   empresaVendas: '/empresa/vendas',
+  /**
+   * Contratos (fase 1 de Contratos, setor 6 do `docs/MAPA-DE-PROCESSOS.md`) —
+   * a 12ª aba. Aba própria, não sub-aba de Vendas: o contrato nasce sem
+   * pedido em metade dos casos, sobrevive à venda por anos e é lido por
+   * Faturamento (spec §9.1). A MESMA aba serve a fase 2 (que só acrescenta
+   * seção à ficha e selo à lista).
+   */
+  empresaContratos: '/empresa/contratos',
   empresaDre: '/empresa/dre',
   /**
    * Análises (Task 16, microprocessos `2.4`–`2.6`) — a ÚNICA tela do Volt
@@ -155,6 +163,8 @@ export const paths = {
   previewEmpresaComercial: '/__preview/empresa-comercial',
   /** Preview de DEV da aba Vendas (fase 1 de Vendas), sem sessão. Igual às outras `__preview`. */
   previewEmpresaVendas: '/__preview/empresa-vendas',
+  /** Preview de DEV da aba Contratos (fase 1 de Contratos), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaContratos: '/__preview/empresa-contratos',
   /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
   previewEmpresaDre: '/__preview/empresa-dre',
   /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */

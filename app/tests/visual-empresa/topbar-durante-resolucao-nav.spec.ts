@@ -91,11 +91,12 @@ test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funci
   // ── Libera o portão: a RPC responde, a janela fecha ───────────────────────
   abrirPortao();
 
-  // A navegação nasce no tamanho final (11 itens: `espacos_onde_posso` devolveu
+  // A navegação nasce no tamanho final (12 itens: `espacos_onde_posso` devolveu
   // a empresa, então "Hierarquia" entra) — âncora positiva de que o app saiu
   // da janela de resolução e chegou ao estado normal.
   const nav = page.locator('[data-nav-empresa]');
-  await expect(nav.locator('a')).toHaveCount(11);
+  await expect(nav.locator('a')).toHaveCount(12);
+  await expect(nav.getByRole('link', { name: 'Contratos' })).toBeVisible();
 
   // E o botão "Abrir navegação" voltou — desta vez de verdade: clicar nele
   // abre a Gaveta. Mesma prova de "abriu" que `nav-gaveta.spec.ts` usa

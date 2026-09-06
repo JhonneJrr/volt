@@ -1,5 +1,6 @@
 import {
-  BarChart3, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, ShoppingCart, Target, Users,
+  BarChart3, FileText, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, Scale, ShoppingCart, Target,
+  Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
 
@@ -65,6 +66,10 @@ export interface ItemDeNavegacao {
  * `operacao`, logo depois de "Comercial" (fase 1 de Vendas, setor 5 do mapa).
  * Nasce funcional (pedido, itens, desconto sob alçada, conta a receber por
  * parcela) — sem `emDesenvolvimento`.
+ *
+ * O 12º item, "Contratos", entrou na fase 1 de Contratos pelo mesmo motivo: ao
+ * FIM do grupo `operacao`, logo depois de "Vendas" (setor 6 do mapa, spec
+ * §9.1). Nasce funcional — sem `emDesenvolvimento`.
  */
 export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
   const itens: ItemDeNavegacao[] = [
@@ -74,6 +79,7 @@ export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
     { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao', emDesenvolvimento: true },
     { para: paths.empresaComercial,   rotulo: 'Comercial',   Icone: Target,        grupo: 'operacao' },
     { para: paths.empresaVendas,      rotulo: 'Vendas',      Icone: ShoppingCart,  grupo: 'operacao' },
+    { para: paths.empresaContratos,   rotulo: 'Contratos',   Icone: FileText,      grupo: 'operacao' },
     { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3,     grupo: 'analise'  },
     { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart,     grupo: 'analise'  },
     { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale,         grupo: 'analise'  },

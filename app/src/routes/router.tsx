@@ -21,6 +21,7 @@ import {
   AnalisesEmpresaPage,
   ComercialPage,
   ContasPage,
+  ContratosPage,
   DrePage,
   HierarquiaPage,
   LancamentosPage,
@@ -562,6 +563,27 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <VendasPage /> }],
   },
+  // Preview de DEV: a aba Contratos (fase 1 de Contratos), sem auth/realtime.
+  // Mesmo raciocínio das rotas de preview acima — `ContratosPage` chama os
+  // hooks reais de contratos, então sem um ESPAÇO ATIVO aqui ela ficaria com
+  // `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaContratos,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <ContratosPage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -631,6 +653,9 @@ export const router = createBrowserRouter([
           // itens, desconto sob alçada e conta a receber por parcela, o setor
           // 5 do mapa.
           { path: paths.empresaVendas, element: <VendasPage /> },
+          // Contratos (fase 1 de Contratos) — a 12ª aba: lista de contratos com
+          // recorte em andamento/encerrados e selos derivados, o setor 6 do mapa.
+          { path: paths.empresaContratos, element: <ContratosPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
           // Análises (Task 16) — janela de tendência (3/6/12 meses), entre
           // DRE e Orçamento (apurar → analisar → planejar na navegação).

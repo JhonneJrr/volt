@@ -620,6 +620,14 @@ test('Tab chega na alca, Espaco pega, setas andam e Enter solta', async ({ page 
   // candidata do `coordinateGetter`, e a mais próxima à direita, alinhada na
   // mesma linha, é Financeiro×3 (o mesmo grau, coluna vizinha).
   await page.keyboard.press('ArrowRight');
+  // Âncora, não contagem: o `coordinateGetter` muda `currentCoordinates` num
+  // `setState` do dnd-kit, e `isOver`/`data-estado-arrasto` só viram "sobre"
+  // no re-render seguinte. Apertar Enter logo depois do ArrowRight, sem
+  // esperar esse re-render, é uma corrida -- Enter às vezes solta ainda sobre
+  // a célula de ORIGEM (`Comercial×3`), e a chamada vira "sem-efeito" em vez
+  // de "mover" (achado ao investigar a intermitência deste teste: verde e
+  // vermelho alternando entre rodadas idênticas, sem mudar nada no código).
+  await expect(page.locator(celula(SETOR_FINANCEIRO.id, 3))).toHaveAttribute('data-estado-arrasto', 'sobre');
   await page.keyboard.press('Enter');
 
   // A escrita é ASSÍNCRONA (mesmo motivo dos testes de mouse acima) -- espera

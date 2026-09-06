@@ -111,15 +111,20 @@ test('abre pelo botão da topbar, busca um lançamento pelo nome com valor assin
   await expect(paleta.getByRole('option', { name: 'Novo lançamento' })).toBeVisible();
   await expect(paleta.getByRole('option', { name: 'Alternar tema' })).toBeVisible();
 
-  // Painel(0) → Lançamentos(1) → Pendências(2) → Contas(3) → Comercial(4) →
-  // Vendas(5) → DRE(6). Contas entrou na paleta em 26/08/2026, quando ela
-  // passou a derivar os destinos da mesma lista da barra lateral — antes
-  // disso ela pulava de Pendências direto para DRE. Comercial entrou em
-  // 03/09 (fase Comercial), ao fim do grupo `operacao`, e empurrou DRE de 4
-  // para 5; Vendas entrou em 04/09 (fase Vendas), no mesmo fim de grupo, e
-  // empurrou DRE de 5 para 6.
-  for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowDown');
-  await expect(paleta.getByRole('option', { name: 'Ir para DRE' })).toHaveAttribute('aria-selected', 'true');
+  // Âncora, não contagem: cada fase nova (Comercial 03/09, Vendas 04/09,
+  // Contratos 05/09...) insere um item no fim do grupo `operacao` e empurra
+  // DRE uma posição -- um número fixo de `ArrowDown` já quebrou duas vezes
+  // por isso (a última, Contratos). Em vez de recontar toda fase, desce até
+  // a opção "Ir para DRE" ficar `aria-selected`, com um teto de segurança
+  // (não um `while` sem fim) só para um teste de verdade quebrado falhar por
+  // timeout em vez de travar a suíte.
+  const alvoDRE = paleta.getByRole('option', { name: 'Ir para DRE' });
+  const TETO_DE_SETAS = 20; // a lista real tem ~11-12 itens; a folga é só contra travar.
+  for (let i = 0; i < TETO_DE_SETAS; i += 1) {
+    if ((await alvoDRE.getAttribute('aria-selected')) === 'true') break;
+    await page.keyboard.press('ArrowDown');
+  }
+  await expect(alvoDRE).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
 
   await expect(paleta).toHaveCount(0); // seleção fecha a paleta
@@ -165,7 +170,7 @@ test('?novo=1 foca o primeiro campo da linha rápida em Lançamentos e limpa o p
   await expect(page).not.toHaveURL(/novo=1/);
 });
 
-test('sem gerir_pessoas: a paleta lista os 10 destinos da barra, na MESMA ordem do DOM real, e NÃO oferece Hierarquia', async ({
+test('sem gerir_pessoas: a paleta lista os 11 destinos da barra, na MESMA ordem do DOM real, e NÃO oferece Hierarquia', async ({
   page,
 }) => {
   await page.goto('/empresa/lancamentos');
@@ -182,7 +187,7 @@ test('sem gerir_pessoas: a paleta lista os 10 destinos da barra, na MESMA ordem 
   // pode acontecer antes dos 9 links existirem e devolver `[]` — corrida
   // medida na re-revisão do fix wave da revisão final (6/6 com RPC atrasada).
   const barraNaTela = page.locator('[data-nav-empresa] a');
-  await expect(barraNaTela).toHaveCount(10); // Hierarquia recolhida.
+  await expect(barraNaTela).toHaveCount(11); // Hierarquia recolhida.
   const rotulosDaBarra = await barraNaTela.allTextContents();
 
   // A aba nova, pelo NOME e na posição contratada (fim do grupo `operacao`,
@@ -190,20 +195,25 @@ test('sem gerir_pessoas: a paleta lista os 10 destinos da barra, na MESMA ordem 
   // prova em ROTA REAL: a rota de preview `/__preview/empresa-comercial` não
   // casa com `pathname.startsWith(item.para)` (`TopbarEmpresa.tsx:70-72`), então
   // o smoke da fase não consegue provar o título derivado da nav.
+  // NÃO muda com a fase Contratos (05/09): Contratos entra DEPOIS de Vendas
+  // (índice 6), não antes de Comercial — conferido item a item na spec da T10,
+  // não presumido por simetria.
   expect(rotulosDaBarra[4]).toBe('Comercial');
+  // Contratos, no índice contratado (fim do grupo `operacao`, depois de Vendas).
+  expect(rotulosDaBarra[6]).toBe('Contratos');
 
   await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
   const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
   await expect(paleta).toBeVisible();
 
   const destinos = paleta.getByRole('option', { name: /^Ir para / });
-  await expect(destinos).toHaveCount(10);
+  await expect(destinos).toHaveCount(11);
   const rotulosDaPaleta = (await destinos.allTextContents()).map((rotulo) => rotulo.replace(/^Ir para /, ''));
   expect(rotulosDaPaleta).toEqual(rotulosDaBarra);
   await expect(paleta.getByRole('option', { name: 'Ir para Hierarquia' })).toHaveCount(0);
 });
 
-test('com gerir_pessoas: a paleta ganha o 11º destino, Hierarquia, no fim da lista, na MESMA ordem do DOM real', async ({
+test('com gerir_pessoas: a paleta ganha o 12º destino, Hierarquia, no fim da lista, na MESMA ordem do DOM real', async ({
   page,
 }) => {
   // Sobrescreve a RPC que o `beforeEach` deixou em `[]` — o veredito do BANCO
@@ -219,15 +229,18 @@ test('com gerir_pessoas: a paleta ganha o 11º destino, Hierarquia, no fim da li
   // Âncora auto-retentante antes da leitura de um tiro só — mesma corrida do
   // teste acima, ver comentário lá.
   const barraNaTela = page.locator('[data-nav-empresa] a');
-  await expect(barraNaTela).toHaveCount(11);
+  await expect(barraNaTela).toHaveCount(12);
   const rotulosDaBarra = await barraNaTela.allTextContents();
-  expect(rotulosDaBarra[10]).toBe('Hierarquia');
+  // Índice 11, não mais 10: a fase Contratos (05/09) inseriu um item ANTES de
+  // Hierarquia (fim do grupo `operacao`, índice 6), empurrando-a uma posição.
+  expect(rotulosDaBarra[11]).toBe('Hierarquia');
+  expect(rotulosDaBarra[6]).toBe('Contratos');
 
   await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
   const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
   const destinos = paleta.getByRole('option', { name: /^Ir para / });
-  await expect(destinos).toHaveCount(11);
+  await expect(destinos).toHaveCount(12);
   const rotulosDaPaleta = (await destinos.allTextContents()).map((rotulo) => rotulo.replace(/^Ir para /, ''));
   expect(rotulosDaPaleta).toEqual(rotulosDaBarra);
-  await expect(destinos.nth(10)).toHaveText('Ir para Hierarquia');
+  await expect(destinos.nth(11)).toHaveText('Ir para Hierarquia');
 });

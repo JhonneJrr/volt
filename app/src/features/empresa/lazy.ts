@@ -122,3 +122,14 @@ export const ComercialPage = lazy(() =>
  * traria o chunk inteiro), `lazy()` próprio.
  */
 export const VendasPage = lazy(() => import('./VendasPage').then((m) => ({ default: m.VendasPage })));
+
+/**
+ * `ContratosPage` (fase 1 de Contratos) — serve `empresaContratos`. Aba nova:
+ * a lista de contratos, com o seletor de recorte (em andamento/encerrados) e
+ * os selos derivados. Mesmo raciocínio de code-splitting das páginas acima:
+ * fora do barril estático (`features/empresa/index.ts` reexporta de forma
+ * ESTÁTICA e traria o chunk inteiro), `lazy()` próprio.
+ */
+export const ContratosPage = lazy(() =>
+  import('./ContratosPage').then((m) => ({ default: m.ContratosPage })),
+);
