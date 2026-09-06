@@ -7,15 +7,18 @@ import {
   cobrancasAtingidasPor,
   desfechoDoContrato,
   normalizarDiaDeVencimento,
+  podeAditarContrato,
   podeGerirContrato,
   rotuloDeMotivo,
   rotuloDePeriodicidade,
+  rotuloDeTipoDeAditivo,
   situacaoDoContrato,
   totalPrevistoDoContrato,
   venceAntesDoInicio,
 } from '../../../lib/contratos';
 import { formatBRL, formatData, parseValorBRL } from '../../../lib/format';
 import {
+  useAditivosDoContrato,
   useAnalisarContrato,
   useApagarContrato,
   useAssinaturasDoContrato,
@@ -26,16 +29,20 @@ import {
   useGerarPlanoDeCobranca,
   usePedidoDeOrigem,
   useProgramarEncerramento,
+  useRegistrarAditivo,
   useRegistrarAssinatura,
 } from '../../../lib/hooks/useContratos';
 import type {
+  Aditivo,
   AlteracaoDeContrato,
   Cobranca,
   Contrato,
+  EntradaDeAditivo,
   FiltroDeContrato,
   MotivoDeEncerramento,
   ParteDeAssinatura,
   Periodicidade,
+  TipoDeAditivo,
   ViaDeAssinatura,
 } from '../../../lib/services/contratos';
 import { traduzirErroDeContrato } from '../../../lib/services/contratos';
@@ -1604,6 +1611,393 @@ function SecaoPlanoDeCobranca({
         espacoId={espacoId}
         hoje={hoje}
       />
+
+      <BlocoAditivos
+        contrato={contrato}
+        espacoId={espacoId}
+        podeGerir={podeGerir}
+        hoje={hoje}
+        cobrancas={cobrancas}
+        podeIrParaPlano={mostrarBotaoRegerar}
+        aoAbrirRegerarPlano={() => setDialogo('regerar')}
+      />
     </section>
+  );
+}
+
+const OPCOES_DE_TIPO_ADITIVO: TipoDeAditivo[] = ['reajuste', 'valor', 'prazo', 'escopo'];
+
+/** `MM/AAAA` a partir de `YYYY-MM-DD`, por split -- o "a partir de" do aviso de
+ * B13 (Global Constraints, "Textos fixos"). NUNCA `new Date(iso)`, mesmo
+ * motivo de `formatDiaMesSoData`/`formatCompetencia`. */
+function formatMesAnoNumerico(iso: string): string {
+  const [ano, mes] = iso.split('-');
+  return `${mes}/${ano}`;
+}
+
+/**
+ * O escopo vigente (B11, dívida 178, §6.3) -- `Objeto` é `contratos.objeto`
+ * ORIGINAL (nenhum aditivo o altera) mais os aditivos de tipo `'escopo'`, em
+ * ordem de `vigencia`, cada um com sua data. É o único lugar do sistema onde o
+ * escopo de hoje existe inteiro.
+ */
+function EscopoVigente({ contrato, aditivos }: { contrato: Contrato; aditivos: readonly Aditivo[] }) {
+  const aditivosDeEscopo = aditivos
+    .filter((a) => a.tipo === 'escopo')
+    .slice()
+    .sort((a, b) => (a.vigencia < b.vigencia ? -1 : a.vigencia > b.vigencia ? 1 : 0));
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-xs font-semibold tracking-wide text-text-muted uppercase">Objeto</span>
+      <p className="text-sm text-text-secondary">{contrato.objeto ?? '—'}</p>
+      {aditivosDeEscopo.map((a) => (
+        <p key={`${contrato.id}-${a.numero}`} className="text-sm text-text-secondary">
+          a partir de {formatDataCompleta(a.vigencia)}: {a.observacao}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Uma linha do bloco B -- tipo, vigência e, quando o valor mudou, o par de
+ * snapshot (`"de X para Y"`, Global Constraints). Número em `font-dado` + `num`,
+ * à direita como o resto da ficha. Chave de lista montada pelo CHAMADOR
+ * (`${contrato_id}-${numero}`) -- não há `id` (§5.1).
+ */
+function LinhaDeAditivo({ aditivo }: { aditivo: Aditivo }) {
+  const valorMudou = aditivo.valor_novo !== aditivo.valor_anterior;
+  return (
+    <li className="flex flex-col gap-0.5 rounded-control border border-border-glass bg-surface px-3 py-2 text-sm">
+      <span className="text-text-secondary">
+        <span className="font-medium text-text-primary">#{aditivo.numero}</span>
+        {' · '}
+        {rotuloDeTipoDeAditivo(aditivo.tipo).toLowerCase()}
+        {aditivo.tipo === 'reajuste' && aditivo.percentual !== null
+          ? ` de ${aditivo.percentual.toFixed(2).replace('.', ',')}%`
+          : ''}
+        {valorMudou ? (
+          <>
+            {' · de '}
+            <span className="num font-dado">{formatBRL(aditivo.valor_anterior)}</span>
+            {' para '}
+            <span className="num font-dado">{formatBRL(aditivo.valor_novo)}</span>
+          </>
+        ) : null}
+        {` · a partir de ${formatDataCompleta(aditivo.vigencia)}`}
+        {aditivo.indice !== null && aditivo.indice.trim() !== '' ? ` · ${aditivo.indice}` : ''}
+      </span>
+      {aditivo.observacao !== null && aditivo.observacao.trim() !== '' && aditivo.tipo !== 'escopo' ? (
+        <span className="text-text-muted">{aditivo.observacao}</span>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * O diálogo de "Registrar aditivo" (`6.5`, §9.2) -- os quatro tipos, com só o
+ * campo do tipo escolhido visível (percentual, valor, data ou observação).
+ * 🔴 Nenhuma prévia do valor novo (B14): a conta mora no servidor. SEM update
+ * otimista, mesma regra das outras RPCs desta ficha.
+ */
+function DialogoRegistrarAditivo({
+  aberto,
+  onClose,
+  contrato,
+  espacoId,
+  hoje,
+}: {
+  aberto: boolean;
+  onClose: () => void;
+  contrato: Contrato;
+  espacoId: UUID | null;
+  hoje: Date;
+}) {
+  const formId = useId();
+  const registrar = useRegistrarAditivo(espacoId);
+  const [tipo, setTipo] = useState<TipoDeAditivo>('reajuste');
+  const [vigencia, setVigencia] = useState('');
+  const [percentual, setPercentual] = useState('');
+  const [valorNovo, setValorNovo] = useState('');
+  const [indice, setIndice] = useState('');
+  const [dataFimNova, setDataFimNova] = useState('');
+  const [observacao, setObservacao] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!aberto) return;
+    setTipo('reajuste');
+    setVigencia(isoUtc(hoje));
+    setPercentual('');
+    setValorNovo('');
+    setIndice('');
+    setDataFimNova('');
+    setObservacao('');
+    setErro(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const campoDoTipoVazio =
+    (tipo === 'reajuste' && percentual.trim() === '') ||
+    (tipo === 'valor' && valorNovo.trim() === '') ||
+    (tipo === 'prazo' && dataFimNova === '') ||
+    (tipo === 'escopo' && observacao.trim() === '');
+  const desabilitado = registrar.isPending || vigencia === '' || campoDoTipoVazio;
+
+  function confirmar(e: FormEvent) {
+    e.preventDefault();
+    if (desabilitado) return;
+    setErro(null);
+    const entrada: EntradaDeAditivo = {
+      tipo,
+      vigencia: vigencia as EntradaDeAditivo['vigencia'],
+      percentual: tipo === 'reajuste' ? numeroOuNulo(percentual) : null,
+      valor_novo:
+        tipo === 'valor' && Number.isFinite(parseValorBRL(valorNovo)) ? parseValorBRL(valorNovo) : null,
+      data_fim_nova: tipo === 'prazo' ? (dataFimNova as EntradaDeAditivo['data_fim_nova']) : null,
+      indice: tipo === 'reajuste' && indice.trim() !== '' ? indice.trim() : null,
+      observacao: tipo === 'escopo' ? observacao.trim() : null,
+    };
+    registrar.mutate(
+      { contratoId: contrato.id, entrada },
+      { onSuccess: onClose, onError: (err) => setErro(traduzirErroDeContrato(err)) },
+    );
+  }
+
+  const idTipo = `${formId}-tipo`;
+  const idVigencia = `${formId}-vigencia`;
+  const idPercentual = `${formId}-percentual`;
+  const idIndice = `${formId}-indice`;
+  const idDataFimNova = `${formId}-data-fim-nova`;
+  const idObservacao = `${formId}-observacao`;
+
+  return (
+    <Dialog
+      open={aberto}
+      onClose={onClose}
+      titulo="Registrar aditivo"
+      footer={
+        <div className="flex gap-3">
+          <Button variant="secondary" fullWidth onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" form={formId} fullWidth disabled={desabilitado}>
+            Confirmar
+          </Button>
+        </div>
+      }
+    >
+      <form id={formId} onSubmit={confirmar} className="flex flex-col gap-4" noValidate>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={idTipo} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+            Tipo
+          </label>
+          <select
+            id={idTipo}
+            className={CLASSE_SELECT_VIDRO}
+            value={tipo}
+            onChange={(e) => setTipo(e.target.value as TipoDeAditivo)}
+          >
+            {OPCOES_DE_TIPO_ADITIVO.map((t) => (
+              <option key={t} value={t}>
+                {rotuloDeTipoDeAditivo(t)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <Input
+          label="Vigência"
+          id={idVigencia}
+          type="date"
+          value={vigencia}
+          onChange={(e) => setVigencia(e.target.value)}
+        />
+
+        {tipo === 'reajuste' ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label="Percentual (%)"
+              id={idPercentual}
+              type="number"
+              inputMode="decimal"
+              min={-100}
+              max={1000}
+              step="0.01"
+              value={percentual}
+              onChange={(e) => setPercentual(e.target.value)}
+            />
+            <Input
+              label="Índice"
+              id={idIndice}
+              value={indice}
+              placeholder="IPCA, IGP-M…"
+              onChange={(e) => setIndice(e.target.value)}
+            />
+          </div>
+        ) : null}
+
+        {tipo === 'valor' ? (
+          <InputMoeda label="Novo valor do período" value={valorNovo} leadingSlot="R$" onChange={setValorNovo} />
+        ) : null}
+
+        {tipo === 'prazo' ? (
+          <Input
+            label="Nova data de fim"
+            id={idDataFimNova}
+            type="date"
+            value={dataFimNova}
+            onChange={(e) => setDataFimNova(e.target.value)}
+          />
+        ) : null}
+
+        {tipo === 'escopo' ? (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={idObservacao} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+              Descrição do novo escopo
+            </label>
+            <textarea
+              id={idObservacao}
+              value={observacao}
+              rows={3}
+              onChange={(e) => setObservacao(e.target.value)}
+              className="min-h-20 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40"
+            />
+          </div>
+        ) : null}
+
+        {erro ? (
+          <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+            {erro}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+}
+
+/**
+ * Bloco B da seção 5 (`6.5`, §9.2) -- os aditivos, o escopo vigente e os TRÊS
+ * estados do botão de aditivo. Acrescentado à seção que a T6 criou -- MESMO
+ * `data-testid="contrato-secao-plano"`, sem `<section>` própria (é um `<div>`
+ * dentro dela).
+ *
+ * 🔴 Os TRÊS estados, e a frase da vigência futura é parte da regra, não
+ * enfeite (§9.2):
+ *   `podeGerir && podeAditarContrato(contrato, hoje)` -> o botão;
+ *   `podeGerir` e contrato `'vigente'` que ainda não começou -> a frase, SEM
+ *     botão nenhum;
+ *   sem `podeGerir` -> nem botão, nem frase -- o bloco B é lista e nada mais.
+ * A frase mora DENTRO do gate de `podeGerir`: `podeAditarContrato`
+ * (`lib/contratos.ts`) responde "este contrato aceita aditivo hoje?", não
+ * "esta pessoa pode aditar?" -- a segunda é `podeGerirContrato`, e é esta tela
+ * que compõe as duas.
+ */
+function BlocoAditivos({
+  contrato,
+  espacoId,
+  podeGerir,
+  hoje,
+  cobrancas,
+  podeIrParaPlano,
+  aoAbrirRegerarPlano,
+}: {
+  contrato: Contrato;
+  espacoId: UUID | null;
+  podeGerir: boolean;
+  hoje: Date;
+  cobrancas: readonly Cobranca[];
+  podeIrParaPlano: boolean;
+  aoAbrirRegerarPlano: () => void;
+}) {
+  const aditivosQuery = useAditivosDoContrato(contrato.id);
+  const aditivos = aditivosQuery.data ?? [];
+  const [aberto, setAberto] = useState(false);
+
+  const podeAditar = podeGerir && podeAditarContrato(contrato, hoje);
+  // O mesmo par que `desfechoDoContrato` usa para distinguir "encerrar" de
+  // "cancelar" ('vigente' com `vigente_desde` no futuro) -- aqui via
+  // `situacaoDoContrato`, que já devolve `'a_iniciar'` para exatamente este caso.
+  const aIniciar = situacaoDoContrato(contrato, hoje) === 'a_iniciar';
+  const mostrarFraseVigenciaFutura = podeGerir && !podeAditar && aIniciar;
+
+  const ultimoAditivo = aditivos.length > 0 ? aditivos[aditivos.length - 1] : null;
+  const ultimoMudouValor = ultimoAditivo !== null && ultimoAditivo.valor_novo !== ultimoAditivo.valor_anterior;
+  const hojeIso = isoUtc(hoje);
+  // O aviso de B13 -- aritmética NA TELA, sobre a lista já carregada, sem
+  // chamada nenhuma. Só quando há para onde "gerar de novo" levar
+  // (`podeIrParaPlano`): um botão sem ação seria pior que a ausência dele.
+  const cobrancasComValorAnterior =
+    ultimoMudouValor && podeIrParaPlano
+      ? cobrancas.filter(
+          (c) =>
+            c.cancelada_em === null &&
+            c.faturada_em === null &&
+            c.vencimento > hojeIso &&
+            c.valor !== contrato.valor_periodo,
+        )
+      : [];
+  const mostrarAvisoB13 = podeGerir && cobrancasComValorAnterior.length > 0;
+  const primeiraCompetenciaAfetada = mostrarAvisoB13
+    ? cobrancasComValorAnterior.reduce(
+        (min, c) => (c.competencia < min ? c.competencia : min),
+        cobrancasComValorAnterior[0].competencia,
+      )
+    : null;
+
+  return (
+    <>
+      <div className="flex flex-col gap-3 border-t border-border-glass pt-4">
+        <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">Aditivos</span>
+
+        <EscopoVigente contrato={contrato} aditivos={aditivos} />
+
+        {aditivos.length > 0 ? (
+          <ul className="flex flex-col gap-2">
+            {aditivos.map((a) => (
+              <LinhaDeAditivo key={`${contrato.id}-${a.numero}`} aditivo={a} />
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-text-muted">nenhum aditivo registrado</p>
+        )}
+
+        {mostrarAvisoB13 && primeiraCompetenciaAfetada !== null ? (
+          <div className="flex flex-col gap-2 rounded-glass-sm border border-border-glass bg-surface-sunken p-3.5 text-sm text-text-secondary">
+            <p>
+              há {cobrancasComValorAnterior.length} cobranças futuras com o valor anterior — gerar plano de novo a
+              partir de {formatMesAnoNumerico(primeiraCompetenciaAfetada)}
+            </p>
+            <div>
+              <Button type="button" variant="secondary" size="sm" onClick={aoAbrirRegerarPlano}>
+                Gerar plano de novo
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {podeAditar ? (
+          <div>
+            <Button type="button" size="sm" onClick={() => setAberto(true)}>
+              Registrar aditivo
+            </Button>
+          </div>
+        ) : mostrarFraseVigenciaFutura && contrato.vigente_desde !== null ? (
+          <p className="text-sm text-text-muted">
+            o contrato começa em {formatDiaMesSoData(contrato.vigente_desde)}; aditivo só depois de ele estar em
+            vigor
+          </p>
+        ) : null}
+      </div>
+
+      <DialogoRegistrarAditivo
+        aberto={aberto}
+        onClose={() => setAberto(false)}
+        contrato={contrato}
+        espacoId={espacoId}
+        hoje={hoje}
+      />
+    </>
   );
 }
