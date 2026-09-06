@@ -12,6 +12,7 @@ import {
   useCancelarPedido,
   useClientes,
   useContas,
+  useCriarContratoDoPedido,
   useCriarPedido,
   useDuplicarPedido,
   useMembros,
@@ -21,6 +22,7 @@ import {
 } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { avisar } from '../../../lib/avisos';
+import { contratoVivoDoPedido, podeGerirContrato } from '../../../lib/contratos';
 import { ehTabelaAusente, type AlteracaoDePedido, type EntradaDeItem, type EntradaDePedido, type Pedido } from '../../../lib/services/pedidos';
 import { pedidoEditavel, podeAbrirProjeto, rotuloDoStatus, subtotalCent, totalCent } from '../../../lib/vendas';
 import { formatBRL, formatData } from '../../../lib/format';
@@ -109,6 +111,7 @@ export function PedidosDoEspaco({
   const aprovarMut = useAprovarPedido(espacoId);
   const cancelarMut = useCancelarPedido(espacoId);
   const abrirProjetoMut = useAbrirProjetoDoPedido(espacoId);
+  const criarContratoMut = useCriarContratoDoPedido(espacoId);
 
   const [aberto, setAberto] = useState(false);
   const [emEdicao, setEmEdicao] = useState<Pedido | null>(null);
@@ -118,6 +121,7 @@ export function PedidosDoEspaco({
   const [paraAprovar, setParaAprovar] = useState<Pedido | null>(null);
   const [paraCancelar, setParaCancelar] = useState<Pedido | null>(null);
   const [paraAbrirProjeto, setParaAbrirProjeto] = useState<Pedido | null>(null);
+  const [paraGerarContrato, setParaGerarContrato] = useState<Pedido | null>(null);
   const [selecionadoId, setSelecionadoId] = useState<string | null>(null);
 
   // Chegou um `?novo=` novo (T9): abre a criação já travada nesse cliente/oportunidade.
@@ -181,6 +185,22 @@ export function PedidosDoEspaco({
     return podeAbrirProjeto(
       { papel: vinculo.papel ?? '', permissoes: vinculo.permissoes, escopo: vinculo.escopo ?? '', setorId: vinculo.setorId },
       p,
+    );
+  }
+
+  /**
+   * Predicado IRMAO de `podeAgirSobrePedido` e de `podeAbrirProjetoDoPedido`,
+   * NAO o mesmo -- de proposito (T11). Os dois olham `aprovar_desconto`, que
+   * decide PRECO; `podeGerirContrato` (T1) olha `gerir_contratos`, que decide
+   * COMPROMISSO. Reusar o errado mostraria o botao a quem o banco recusaria
+   * com `42501`. O setor de referencia e o do PEDIDO (D5), nao o do vinculo,
+   * espelhando `setor_id` que `criar_contrato_do_pedido` herda do pedido.
+   */
+  function podeGerarContrato(p: Pedido): boolean {
+    if (vinculo === null) return false;
+    return podeGerirContrato(
+      { papel: vinculo.papel ?? '', permissoes: vinculo.permissoes, escopo: vinculo.escopo ?? '', setorId: vinculo.setorId },
+      { setor_id: p.setor_id },
     );
   }
 
@@ -266,6 +286,13 @@ export function PedidosDoEspaco({
       onSuccess: () => avisar.sucesso('Projeto aberto'),
       onError: (e) => avisar.erro(mensagemDoBanco(e)),
     });
+  }
+
+  function confirmarGeracaoDeContrato() {
+    if (!paraGerarContrato) return;
+    const alvo = paraGerarContrato;
+    setParaGerarContrato(null);
+    criarContratoMut.mutate(alvo.id);
   }
 
   function confirmarExclusao() {
@@ -386,6 +413,31 @@ export function PedidosDoEspaco({
                           Abrir projeto
                         </Button>
                       ) : null}
+                      {p.status === 'aprovado' ? (() => {
+                        const contratoVivo = contratoVivoDoPedido(p.contrato);
+                        if (contratoVivo) {
+                          return (
+                            <Link
+                              to={paths.empresaContratos}
+                              data-testid={`contrato-do-pedido-${p.numero ?? 'rascunho'}`}
+                              className="inline-flex h-9 items-center text-sm font-medium text-accent-strong underline underline-offset-2 hover:no-underline"
+                            >
+                              {contratoVivo.numero === null ? 'Contrato sem número' : `Contrato #${contratoVivo.numero}`}
+                            </Link>
+                          );
+                        }
+                        return podeGerarContrato(p) ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            data-testid={`gerar-contrato-${p.numero ?? 'rascunho'}`}
+                            onClick={() => setParaGerarContrato(p)}
+                          >
+                            Gerar contrato
+                          </Button>
+                        ) : null;
+                      })() : null}
                       {p.status === 'cancelado' ? (
                         <Button type="button" variant="secondary" size="sm" onClick={() => duplicarECorrigir(p)}>
                           Duplicar em novo rascunho
@@ -470,6 +522,16 @@ export function PedidosDoEspaco({
         titulo="Abrir projeto"
         descricao="Isso cria um projeto em Orçamento com a receita prevista deste pedido, para a operação acompanhar a execução."
         confirmLabel="Abrir projeto"
+      />
+
+      {/* `6.1` caminho A (`criar_contrato_do_pedido`): sem update otimista, quem decide e o banco. */}
+      <ConfirmDialog
+        open={paraGerarContrato !== null}
+        onClose={() => setParaGerarContrato(null)}
+        onConfirm={confirmarGeracaoDeContrato}
+        titulo="Gerar contrato"
+        descricao="Isso cria um contrato em rascunho para este pedido, com cliente, objeto e valor herdados dele. A análise e a aprovação do contrato acontecem depois, na aba Contratos."
+        confirmLabel="Gerar contrato"
       />
     </GlassCard>
   );
