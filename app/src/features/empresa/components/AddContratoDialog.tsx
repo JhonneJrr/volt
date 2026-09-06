@@ -50,10 +50,10 @@ import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
  * mesmo problema (o primeiro aceita `0` de verdade, o `check` do segundo é
  * `between 0 and 365` e o campo nunca fica de fora do envio).
  *
- * ── O texto do plano de cobrança -- §2.2 dito na tela, não escondido dela ────
- * "O plano de cobrança ainda não existe nesta versão" é literal, sob o campo
- * de periodicidade -- `valor_periodo` é o valor de CADA cobrança, não o
- * total do contrato, e esta fase não soma nada disso.
+ * ── Sem o corte de §2.2 (fase 2, T6) ─────────────────────────────────────────
+ * "O plano de cobrança ainda não existe nesta versão" saiu daqui -- a seção 5
+ * da ficha (`FichaDoContrato.tsx`) já monta o plano de cobrança; mantê-la
+ * seria a tela mentindo sobre o próprio produto.
  */
 
 type Erros = { cliente?: string; titulo?: string };
@@ -298,9 +298,6 @@ export function AddContratoDialog({
             </select>
           </div>
         </div>
-
-        {/* O corte de §2.2, dito na tela -- literal, sob o campo de periodicidade. */}
-        <p className="text-xs text-text-muted">o plano de cobrança ainda não existe nesta versão</p>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input

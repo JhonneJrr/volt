@@ -4,12 +4,15 @@ import { Button, CLASSE_SELECT_VIDRO, GlassCard, Input, InputMoeda, cn } from '.
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { Dialog } from '../../gastos/components/Dialog';
 import {
+  cobrancasAtingidasPor,
   desfechoDoContrato,
   normalizarDiaDeVencimento,
   podeGerirContrato,
   rotuloDeMotivo,
   rotuloDePeriodicidade,
   situacaoDoContrato,
+  totalPrevistoDoContrato,
+  venceAntesDoInicio,
 } from '../../../lib/contratos';
 import { formatBRL, formatData, parseValorBRL } from '../../../lib/format';
 import {
@@ -17,13 +20,17 @@ import {
   useApagarContrato,
   useAssinaturasDoContrato,
   useAtualizarContrato,
+  useCobrancasDoContrato,
   useDesfazerAviso,
   useEncerrarContrato,
+  useGerarPlanoDeCobranca,
+  usePedidoDeOrigem,
   useProgramarEncerramento,
   useRegistrarAssinatura,
 } from '../../../lib/hooks/useContratos';
 import type {
   AlteracaoDeContrato,
+  Cobranca,
   Contrato,
   FiltroDeContrato,
   MotivoDeEncerramento,
@@ -142,6 +149,7 @@ export function FichaDoContrato({
         podeGerir={podeGerir}
         nomeDoMembro={nomeDoMembro}
       />
+      <SecaoPlanoDeCobranca contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} hoje={hoje} />
     </GlassCard>
   );
 }
@@ -401,9 +409,6 @@ function SecaoIdentificacao({
             )}
           </div>
         </div>
-
-        {/* O corte de §2.2, dito na tela -- literal, sob o campo de periodicidade. */}
-        <p className="text-xs text-text-muted">o plano de cobrança ainda não existe nesta versão</p>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input
@@ -1228,6 +1233,376 @@ function SecaoDesfecho({
         dataInicial={dialogo === 'alterar' ? ((contrato.aviso_encerramento_em as string) ?? amanhaIso) : amanhaIso}
         obrigacoesIniciais={dialogo === 'alterar' ? (contrato.aviso_encerramento_obrigacoes ?? '') : ''}
         dataMin={amanhaIso}
+      />
+    </section>
+  );
+}
+
+/** `jan/fev/.../dez` -- a competência é rótulo de MÊS (`"set/2026"`), por
+ * split de string, NUNCA `new Date(iso)` -- mesmo motivo de `formatDiaMesSoData`. */
+const MESES_ABREV = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+/** Competência (`"set/2026"`) a partir de `YYYY-MM-DD`, por split de string. */
+function formatCompetencia(iso: string): string {
+  const [ano, mes] = iso.split('-');
+  return `${MESES_ABREV[Number(mes) - 1]}/${ano}`;
+}
+
+/** `DD/MM/AAAA`, por split de string -- a tabela do plano leva ano no vencimento. */
+function formatDataCompleta(iso: string): string {
+  const [ano, mes, dia] = iso.split('-');
+  return `${dia}/${mes}/${ano}`;
+}
+
+/** `YYYY-MM` a partir de `YYYY-MM-DD`, por split -- o valor do `<input type="month">`. */
+function mesDaData(iso: string): string {
+  const [ano, mes] = iso.split('-');
+  return `${ano}-${mes}`;
+}
+
+/** O mês seguinte a `"YYYY-MM"`, sem `Date` -- aritmética inteira de ano/mês. */
+function mesSeguinte(mes: string): string {
+  const [ano, m] = mes.split('-').map(Number);
+  const proximoMes = m === 12 ? 1 : m + 1;
+  const proximoAno = m === 12 ? ano + 1 : ano;
+  return `${proximoAno}-${String(proximoMes).padStart(2, '0')}`;
+}
+
+/** `"YYYY-MM-DD"` a partir de `"YYYY-MM"` + o dia de vencimento, sem `Date`. */
+function competenciaComDia(mes: string, dia: number): string {
+  return `${mes}-${String(dia).padStart(2, '0')}`;
+}
+
+/**
+ * A soma do resumo do pedido de origem (dívida 173, §9.2) -- EM CENTAVOS
+ * INTEIROS (`Math.round(v * 100)`), a mesma aritmética de
+ * `totalPrevistoDoContrato` (`lib/contratos.ts`), feita AQUI porque a soma é
+ * da TELA, não de uma pura nova (Global Constraints: nenhuma pura nova para
+ * este aviso).
+ */
+function somaCentavos(parcelas: readonly { valor: number }[]): number {
+  const centavos = parcelas.reduce((soma, p) => soma + Math.round(p.valor * 100), 0);
+  return centavos / 100;
+}
+
+/**
+ * Uma linha da tabela do plano de cobrança -- competência, vencimento, valor
+ * (`font-dado` + `num`, à direita) e o selo tipográfico de `cancelada`/
+ * `faturada` (dívida 53: sem cor, sem `<Badge>`).
+ */
+function LinhaDeCobranca({ cobranca }: { cobranca: Cobranca }) {
+  const selo = cobranca.cancelada_em !== null ? 'cancelada' : cobranca.faturada_em !== null ? 'faturada' : null;
+  return (
+    <tr className="border-b border-border-glass/60 last:border-0">
+      <td className="px-4 py-2 text-left text-text-secondary">{formatCompetencia(cobranca.competencia)}</td>
+      <td className="px-4 py-2 text-left text-text-secondary">{formatDataCompleta(cobranca.vencimento)}</td>
+      <td className="num font-dado px-4 py-2 text-right text-text-primary">
+        {formatBRL(cobranca.valor)}
+        {selo ? <span className="ml-2 text-xs font-sans text-text-muted">{selo}</span> : null}
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * A tabela do plano, em leitura -- casco `GlassCard padding="none"
+ * className="overflow-x-auto"` (Direção de design). As canceladas SEMPRE
+ * aparecem (B6: cancelar, nunca apagar); passando de três, entram por um
+ * `<details>` fechado (`"N canceladas"`) -- é a ÚNICA ousadia desta tabela,
+ * o resto é quieto de propósito.
+ */
+function TabelaDePlano({ cobrancas }: { cobrancas: readonly Cobranca[] }) {
+  const vigentes = cobrancas.filter((c) => c.cancelada_em === null);
+  const canceladas = cobrancas.filter((c) => c.cancelada_em !== null);
+  const recolherCanceladas = canceladas.length > 3;
+
+  return (
+    <GlassCard padding="none" className="overflow-x-auto">
+      <table className="w-full min-w-[420px] border-collapse text-sm">
+        <caption className="sr-only">
+          Plano de cobrança: competência, vencimento e valor de cada parcela.
+        </caption>
+        <thead>
+          <tr className="border-b border-border-glass text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+            <th scope="col" className="px-4 py-2 text-left">
+              Competência
+            </th>
+            <th scope="col" className="px-4 py-2 text-left">
+              Vencimento
+            </th>
+            <th scope="col" className="px-4 py-2 text-right">
+              Valor
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {vigentes.map((c) => (
+            <LinhaDeCobranca key={c.id} cobranca={c} />
+          ))}
+          {!recolherCanceladas
+            ? canceladas.map((c) => <LinhaDeCobranca key={c.id} cobranca={c} />)
+            : null}
+        </tbody>
+      </table>
+      {recolherCanceladas ? (
+        <details className="border-t border-border-glass motion-reduce:transition-none">
+          <summary className="cursor-pointer select-none px-4 py-2 text-xs font-medium text-text-muted">
+            {canceladas.length} canceladas
+          </summary>
+          <table className="w-full min-w-[420px] border-collapse text-sm">
+            <caption className="sr-only">Cobranças canceladas deste plano.</caption>
+            <tbody>
+              {canceladas.map((c) => (
+                <LinhaDeCobranca key={c.id} cobranca={c} />
+              ))}
+            </tbody>
+          </table>
+        </details>
+      ) : null}
+    </GlassCard>
+  );
+}
+
+/**
+ * O diálogo de "Gerar plano de cobrança" / "Gerar plano de novo" (`6.6`,
+ * §9.2). As TRÊS caixas de aviso, todas condicionais e independentes: a
+ * prévia da regeração (B16, dívida 186, só no modo `'regerar'`), o da dupla
+ * contagem (dívida 173, só quando o contrato vem de um pedido com parcelas) e
+ * o da primeira competência (dívida 175, quando ela vence antes do início).
+ *
+ * ⚠️ Enquanto `usePedidoDeOrigem` ainda carrega e o contrato veio de pedido,
+ * o botão de confirmar espera -- nunca confirma mostrando "0 parcelas" num
+ * contrato que veio de pedido.
+ */
+function DialogoGerarPlano({
+  modo,
+  aberto,
+  onClose,
+  contrato,
+  cobrancas,
+  espacoId,
+  hoje,
+}: {
+  modo: 'gerar' | 'regerar' | null;
+  aberto: boolean;
+  onClose: () => void;
+  contrato: Contrato;
+  cobrancas: readonly Cobranca[];
+  espacoId: UUID | null;
+  hoje: Date;
+}) {
+  const formId = useId();
+  const gerarPlano = useGerarPlanoDeCobranca(espacoId);
+  const resumoPedido = usePedidoDeOrigem(contrato.pedido_id);
+  const [competencia, setCompetencia] = useState(mesDaData(contrato.data_inicio));
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!aberto) return;
+    setErro(null);
+    setCompetencia(
+      modo === 'regerar' && cobrancas.length > 0
+        ? mesDaData(cobrancas[0].competencia)
+        : mesDaData(contrato.data_inicio),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto, modo]);
+
+  if (modo === null) return null;
+
+  const competenciaIso = `${competencia}-01` as DataISO;
+  const antesDoInicio = venceAntesDoInicio(competenciaIso, contrato.dia_vencimento, contrato.data_inicio);
+
+  const hojeIso = isoUtc(hoje) as DataISO;
+  // A prévia da regeração (B16) só existe no modo 'regerar' -- ela promete o
+  // que o banco faz (§9.2), e o banco só regera, nunca "gera de novo" sobre
+  // um contrato sem plano.
+  const atingidas =
+    modo === 'regerar'
+      ? cobrancasAtingidasPor(cobrancas, 'regerar', { jaVigorou: true, data: hojeIso })
+      : [];
+  const vencidas = atingidas.filter((c) => c.vencimento < hojeIso).length;
+
+  const carregandoResumo = contrato.pedido_id !== null && resumoPedido.isLoading;
+  const resumo = resumoPedido.data;
+  const mostrarAvisoDuplaContagem = contrato.pedido_id !== null && (resumo?.parcelas.length ?? 0) > 0;
+
+  function confirmar() {
+    setErro(null);
+    gerarPlano.mutate(
+      { contratoId: contrato.id, primeiraCompetencia: competenciaIso },
+      { onSuccess: onClose, onError: (err) => setErro(traduzirErroDeContrato(err)) },
+    );
+  }
+
+  return (
+    <Dialog
+      open={aberto}
+      onClose={onClose}
+      titulo={modo === 'regerar' ? 'Gerar plano de novo' : 'Gerar plano de cobrança'}
+      footer={
+        <div className="flex gap-3">
+          <Button variant="secondary" fullWidth onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" form={formId} fullWidth disabled={gerarPlano.isPending || carregandoResumo}>
+            Confirmar
+          </Button>
+        </div>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(e) => {
+          e.preventDefault();
+          confirmar();
+        }}
+        className="flex flex-col gap-4"
+        noValidate
+      >
+        <Input
+          label="Primeira competência"
+          type="month"
+          value={competencia}
+          onChange={(e) => setCompetencia(e.target.value)}
+        />
+
+        {modo === 'regerar' ? (
+          <p className="text-sm text-text-secondary">
+            {atingidas.length} cobranças serão canceladas e substituídas, incluindo{' '}
+            <span className="font-semibold text-text-primary">{vencidas}</span> já vencidas
+          </p>
+        ) : null}
+
+        {mostrarAvisoDuplaContagem && resumo ? (
+          <p className="text-sm text-text-secondary">
+            este contrato veio do pedido #{resumo.numero}, cujas {resumo.parcelas.length} parcelas (
+            {formatBRL(somaCentavos(resumo.parcelas))}) já viraram contas a receber. O plano de cobrança é um
+            segundo compromisso — confirme que não é o mesmo dinheiro.
+          </p>
+        ) : null}
+
+        {antesDoInicio ? (
+          <div className="flex flex-col gap-2 rounded-glass-sm border border-border-glass bg-surface-sunken p-3.5 text-sm text-text-secondary">
+            <p>
+              a primeira cobrança vence em{' '}
+              {formatDiaMesSoData(competenciaComDia(competencia, contrato.dia_vencimento))}, antes do início do
+              contrato em {formatDiaMesSoData(contrato.data_inicio)}
+            </p>
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setCompetencia((atual) => mesSeguinte(atual))}
+              >
+                usar o mês seguinte
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {erro ? (
+          <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+            {erro}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+}
+
+/**
+ * Seção 5 da ficha (fase 2, §9.2) -- bloco A: o plano de cobrança (`6.6`). O
+ * bloco B (aditivos, `6.5`) é acrescentado pela T7 dentro do MESMO
+ * `data-testid="contrato-secao-plano"`. As quatro seções anteriores não são
+ * renumeradas nem reordenadas.
+ *
+ * 🔴 A ORDEM É A DOS VETOS (§9.2): alçada, depois periodicidade, depois
+ * estado -- e só então as duas linhas de botão, cada uma com o ESTADO
+ * repetido no próprio predicado (`podeGerarPlano`), nunca por confiar na
+ * posição de um `if`/`else` vizinho -- foi exatamente essa confiança que fez
+ * uma revisão anterior da spec mostrar "Gerar plano de novo" a um contrato
+ * encerrado com plano, e o clique levava `42501`.
+ *
+ * ⚠️ `podeGerir === false` esconde só o BOTÃO -- o plano continua visível em
+ * leitura para todo membro do espaço (policy de `select`, dívida 157).
+ */
+function SecaoPlanoDeCobranca({
+  contrato,
+  espacoId,
+  podeGerir,
+  hoje,
+}: {
+  contrato: Contrato;
+  espacoId: UUID | null;
+  podeGerir: boolean;
+  hoje: Date;
+}) {
+  const cobrancasQuery = useCobrancasDoContrato(contrato.id);
+  const cobrancas = cobrancasQuery.data ?? [];
+  const temCobrancas = cobrancas.length > 0;
+
+  const [dialogo, setDialogo] = useState<'gerar' | 'regerar' | null>(null);
+
+  // Os DOIS vetos que vencem qualquer estado, e as duas linhas de botão
+  // abaixo REPETEM esta mesma condição -- ver docblock.
+  const podeGerarPlano =
+    podeGerir &&
+    contrato.periodicidade !== 'unica' &&
+    (contrato.status === 'aprovado' || contrato.status === 'vigente');
+  const mostrarBotaoGerar = podeGerarPlano && !temCobrancas;
+  const mostrarBotaoRegerar = podeGerarPlano && temCobrancas;
+
+  return (
+    <section data-testid="contrato-secao-plano" className="flex flex-col gap-3 border-t border-border-glass p-5 sm:p-6">
+      <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+        Plano de cobrança
+      </span>
+
+      {contrato.periodicidade === 'unica' ? (
+        <>
+          {/* Se houver cobranças (periodicidade trocada depois de gerado o plano),
+              a tabela aparece em leitura ACIMA da linha -- B6, cancelar nunca apagar. */}
+          {temCobrancas ? <TabelaDePlano cobrancas={cobrancas} /> : null}
+          <p className="text-sm text-text-secondary">
+            cobrança única de {formatBRL(contrato.valor_periodo)} — contrato sem plano recorrente
+          </p>
+        </>
+      ) : temCobrancas ? (
+        <>
+          <TabelaDePlano cobrancas={cobrancas} />
+          <p className="num font-dado text-sm text-text-primary">
+            total previsto: {formatBRL(totalPrevistoDoContrato(cobrancas))} em {cobrancas.filter((c) => c.cancelada_em === null).length} cobranças
+          </p>
+        </>
+      ) : (
+        <p className="text-sm text-text-muted">nenhuma cobrança prevista</p>
+      )}
+
+      {mostrarBotaoGerar ? (
+        <div>
+          <Button type="button" size="sm" onClick={() => setDialogo('gerar')}>
+            Gerar plano de cobrança
+          </Button>
+        </div>
+      ) : null}
+      {mostrarBotaoRegerar ? (
+        <div>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setDialogo('regerar')}>
+            Gerar plano de novo
+          </Button>
+        </div>
+      ) : null}
+
+      <DialogoGerarPlano
+        modo={dialogo}
+        aberto={dialogo !== null}
+        onClose={() => setDialogo(null)}
+        contrato={contrato}
+        cobrancas={cobrancas}
+        espacoId={espacoId}
+        hoje={hoje}
       />
     </section>
   );

@@ -349,6 +349,17 @@ function LinhaDeContrato({
       <td className="num font-dado px-3 py-3 text-right text-text-primary">
         <span className="font-semibold">{formatBRL(contrato.valor_periodo)}</span>{' '}
         <span className="text-text-muted">· {rotuloDePeriodicidade(contrato.periodicidade)}</span>
+        {/*
+          O selo "sem plano" (fase 2, §9.5) -- SÓ para periodicidade recorrente
+          (a 'unica' já diz "· única" na mesma célula, e a guarda 6/B9 proíbe
+          plano para ela). O `count` embutido chega como ARRAY -- ler
+          `.count` direto sairia `undefined` e o selo apareceria em TODO
+          contrato. Texto simples, sem `<Badge>`, sem cor (dívida 53) -- nenhum
+          hook de cobranças é importado aqui, o `count` já veio com a lista.
+        */}
+        {contrato.periodicidade !== 'unica' && (contrato.cobrancas[0]?.count ?? 0) === 0 ? (
+          <span className="text-text-muted"> · sem plano</span>
+        ) : null}
       </td>
       <td className="px-5 py-3 text-left text-text-secondary sm:px-6">
         {contrato.setor?.nome ?? 'sem setor'}
