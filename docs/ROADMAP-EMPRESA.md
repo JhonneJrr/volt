@@ -2622,6 +2622,42 @@ dos consertos desta rodada, não defeitos remanescentes.
 | 169-B | **O 11º verbo (`gerir_contratos`) invalidou OITO arquivos, e o plano dizia seis** — os dois esquecidos eram contagens de tela: `criar-cargo-uma-etapa.spec.ts:494` e `hierarquia.spec.ts:154`. Achado na execução da T2/T10. Vale de aviso para **toda fase futura que acrescentar verbo**: a lista de "quem um fato invalida" do plano não é o teto — rodar as três suítes antes de fechar a tarefa é o que pega o resto |
 | 169-C | 🔴 **A suíte `visual-empresa` passou de 10 minutos**, o que estoura a janela de espera de subagente (600s) — travou **quatro agentes** nesta fase, deixando trabalho pronto sem commit. Já registrado no `docs/HARNESS.md` (§5, o bloco em destaque) com o contorno (rodar por arquivo, a suíte inteira fica com o orquestrador no fecho). Aqui entra como **custo crescente**: cada fase nova de UI soma testes a uma suíte que já não cabe no orçamento de tempo padrão |
 
+## Da fase Contratos 2 — o dinheiro do contrato (06/09)
+
+**Estado: IMPLEMENTADA, sem publicar e sem aplicar.** Fecha o setor **6 —
+Contratos**: os dois microprocessos que faltavam (`6.5` aditivos, `6.6` plano de
+cobrança). Dez commits, `81f5408..e6d645c`.
+
+Spec: `docs/superpowers/specs/2026-09-05-contratos-fase2-design.md` ·
+Plano: `docs/superpowers/plans/2026-09-05-contratos-fase2.md` ·
+Migration: `supabase/migrations/0058_contratos_fase2.sql` (40 instruções, **NÃO
+aplicada em produção** — é a T11, fora da execução).
+
+🔴 **A ordem é migration primeiro, deploy depois.** Enquanto a `0058` não
+estiver aplicada, o embed `cobrancas:contrato_cobrancas(count)` em `COLUNAS`
+(`services/contratos.ts`) faz a **lista de contratos inteira** responder
+`PGRST200`, que não está entre os cinco códigos que `ehTabelaAusente` trata —
+ver `PENDENTE-DO-DONO.md`.
+
+| 170 | **Teto de 120 cobranças por geração** e horizonte de **12 meses** para vigência indeterminada (B4, B8). Contrato de 15 anos exige gerar duas vezes; a RPC para em silêncio no teto e devolve o número gerado |
+| 171 | 🔴 **O aditivo NÃO regenera o plano** (B13) — reajustar muda `valor_periodo`, e as cobranças futuras já geradas guardam o valor antigo. Quem regenera é a pessoa, avisada pela tela |
+| 172 | **O reajuste não tem prévia no cliente** (B14) — o valor novo só aparece depois de gravar. É o preço de não duplicar a regra num segundo idioma (dívida 103) |
+| 173 | 🔴 **Dupla contagem `pedido → contrato → fatura`**: um contrato vindo de pedido, cujas parcelas já viraram contas a receber na aprovação (`0054`), com a periodicidade trocada à mão, planeja de novo o mesmo dinheiro. O banco não bloqueia, por escolha (existe o caso legítimo: implantação + manutenção mensal). As defesas são a guarda B9 e o aviso na tela — com os números lidos de `pedido_parcelas` — repetido no momento de gerar o plano, não só ao trocar o campo |
+| 174 | 🔴 **`contrato_cobrancas` não é fatura.** `uq_contrato_cobrancas_espaco_id` nasce sem uso (alvo da FK de Faturamento) e **`faturada_em` nasce sem escritor** — mas com três leitores: os dois cancelamentos (§5.6, §7.5) e o salto de competência do laço de geração (§7.5). ⚠️ Quem implementar Faturamento carimba `faturada_em` no mesmo ato em que emite; a nota de crédito (cobrança já paga) é do setor 10, não daqui |
+| 175 | **A primeira cobrança pode vencer antes de `data_inicio`** (B5): competência é rótulo de mês, então um contrato que começa em 20/09 com vencimento dia 10 gera `01/09` vencendo em `10/09`. A tela avisa e deixa escolher o mês seguinte; o banco não distingue mensalidade antecipada de erro de operação |
+| 176 | **A prévia de "N cobranças serão canceladas" é calculada na tela** (B16). O número pode divergir se alguém gerar plano noutra aba; o retorno da RPC mostra o número real depois. ⚠️ **ESTENDIDA em 06/09:** as duas prévias têm lugar de renderização escrito — a do desfecho em `DialogoDesfecho` (§9.2.1) e a da regeneração na confirmação do "Gerar plano de novo" (§9.2) —, e nenhuma das duas tem teste de browser: `cobrancasAtingidasPor` tem unit nos dois modos, a composição em JSX não (§10.3). 🔴 A do desfecho recalcula quando o campo de data muda; congelada na abertura, fabricaria a divergência que esta dívida descreve dentro da própria tela |
+| 177 | **Precisão de coluna × teto de `check`** (B12): coluna com teto escrito precisa de precisão maior que o teto, senão o tipo fala primeiro e fala errado. Acima de 99.999,99 o `22003` volta, e a defesa passa a ser o `max` do campo no diálogo |
+| 178 | 🔴 **O "escopo vigente" não é coluna** (B11): o escopo de hoje é `objeto` + os aditivos de escopo, montado na ficha. Quem consultar `contratos.objeto` em SQL — relatório, exportação, Faturamento — lê o texto **original** e não há `comment on column` dizendo isso, porque a `0057` é imutável |
+| 179 | ✅ **RESOLVIDA em 06/09** — contrato natimorto com cobranças vencidas ativas. A saída (a): o alcance do cancelamento depende de `v_ja_vigorou`. Fica registrada como resolvida, com o fundamento em §4.1, para ninguém "consertar" de novo |
+| 180 | 🔴 **Aditivo com `vigencia` futura tem efeito HOJE** — não há agendador (dívidas 145/146/167 pela quarta porta). "Reajuste a partir de 01/01" registrado em dezembro muda `valor_periodo` em dezembro. O que compensa é o plano, que guarda o valor antigo (B13) |
+| 181 | **`contrato_aditivos.tipo` tem quatro valores, e faltam três reais:** `'suspensao'`, `'renovacao'` e `'cessao'`. É `text` + `check` exatamente para que acrescentá-los custe **uma** migration |
+| 182 | 🔴 **Aditivo exige contrato EM CURSO, não só `'vigente'`** (§6.2, guarda 5 — extensão de B10). Um contrato assinado hoje para começar dia 1, com o valor errado, não tem conserto nenhum: nem RLS (o `USING` exige rascunho), nem aditivo. A saída é cancelar e redigir outro. Reduz a dívida 162 sem eliminá-la |
+| 183 | **Não há como tornar a vigência INDETERMINADA por aditivo** — `p_data_fim_nova` nula é recusada pela guarda 8, para não sobrecarregar o nulo com um segundo significado (o custo que a dívida 168 registra). Uma sobrecarga de nulo por fase é o teto. ⚠️ **ESTENDIDA em 06/09:** `data_fim_nova` é SNAPSHOT nos três tipos que não mexem no prazo (§5.4) — recebe `v_contrato.data_fim`, nunca `null`. 🔴 Logo `contrato_aditivos.data_fim_nova` NUNCA é nula num contrato com prazo, e um leitor futuro que interpretar nulo ali como "virou indeterminado" estará certo pela regra e nunca verá o caso: o nulo só aparece quando o contrato já era indeterminado antes. Quando a `'renovacao'` da dívida 181 entrar, é esta regra que decide o que ela grava |
+| 184 | **Não existe defasagem entre competência e vencimento** (B3): "mensalidade de setembro vencendo em 10/10" é arranjo real e este desenho não o suporta — exigiria uma coluna `meses_de_defasagem` que ninguém pediu |
+| 185 | 🔴 **Regerar PRESERVA as cobranças faturadas e PULA a competência delas** (§7.5) — a linha faturada sobrevive intacta, com o valor antigo, e o laço não cria uma segunda para o mesmo mês. ⚠️ O que fica aberto é o valor errado já emitido: se a fatura saiu com o valor de antes do reajuste, regerar não a conserta, e o conserto é nota de crédito, do setor 10. ⚠️ Uma versão anterior da spec recusava a regeneração por inteiro havendo qualquer faturada — saiu em 06/09 por contradizer cinco seções e matar a única remediação que B13/dívida 171 oferecem |
+| 186 | 🔴 **A regeneração é TOTAL, nunca parcial** (§7.5): cancela todas as vivas, e as competências passadas voltam com o valor de hoje. É o defeito mais provável de operação desta fase, e a única defesa é a prévia com o número de vencidas em destaque |
+| 186-A | ⚠️ **Achado na execução da T10 (fecho): `tests/visual/mare.spec.ts:305` é teste instável sob carga da suíte cheia.** Falhou uma vez em `npx playwright test --project=visual` (`.boia-balanco span.text-xs.text-text-muted` sem caixa visível em `helpers/contraste.ts:60`) e passou verde, isolado, em 20,2s (`14 passed`) logo depois. Não é regressão desta fase — `git diff --stat 8f00501..HEAD -- app/src` mostra que ela só tocou `features/empresa/*`, `lib/contratos.ts`, `lib/hooks/useContratos.ts`, `lib/services/contratos.ts` e `types/database.ts`, nada da tela pessoal. A causa provável é o helper de contraste depender de uma caixa já pintada, que sob carga pode não ter sido pintada ainda a tempo do `expect` |
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão

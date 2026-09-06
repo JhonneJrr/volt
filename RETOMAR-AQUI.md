@@ -1,56 +1,81 @@
 # RETOMAR AQUI
 
-## ✅ FASE 1 DE CONTRATOS IMPLEMENTADA — 06/09, sem publicar e sem aplicar
+## ✅ FASE 2 DE CONTRATOS IMPLEMENTADA — 06/09, sem publicar e sem aplicar
 
-**HEAD `80f6f46`. Nada de Contratos foi ao ar; nenhuma migration nova
-aplicada.** Produção segue como estava: Vendas no ar. Setor **6** do mapa abre
-com os cinco microprocessos do ciclo de vida do contrato — geração pelos dois
-caminhos, análise e aprovação, assinatura sem provedor, vigência e SLA,
-encerramento e rescisão. `6.5`/`6.6` (aditivos e plano de cobrança) ficam para
-a fase 2, com spec própria.
+**HEAD `e6d645c`. Nada de Contratos 2 foi ao ar; a `0058` NÃO está aplicada em
+produção.** Produção segue como estava: fase 1 de Contratos e Vendas no ar,
+`0058` local. Fecha o setor **6** do mapa: `6.5` aditivos e `6.6` plano de
+cobrança.
 
-Spec: `docs/superpowers/specs/2026-09-05-contratos-fase1-design.md` ·
-Plano: `docs/superpowers/plans/2026-09-05-contratos-fase1.md`.
+Spec: `docs/superpowers/specs/2026-09-05-contratos-fase2-design.md` ·
+Plano: `docs/superpowers/plans/2026-09-05-contratos-fase2.md`.
 
-### As 13 tarefas, todas fechadas
+### Dez tarefas, do `81f5408` ao `e6d645c`
 
 | Tarefa | O quê | Commit |
 |---|---|---|
-| T1 | puras de `lib/contratos.ts` | `f01a152` |
-| T2 | migrations `0056`+`0057`, verbo `gerir_contratos`, provadas em PGlite | `30cebd1` |
-| T3 | tipos + `services/contratos.ts`, cinco RPCs | `95b620d` |
-| T4 | `criarContratoDoPedido` + vínculo aninhado em `pedidos` | `3f6d516` |
-| T5 | hooks de contrato | `6f48791` |
-| T6 | lista com o seletor de situação | `dd9acea` |
-| — | fix: coluna Nº usa "sem número" | `878f28f` |
-| T7 | diálogo de contrato avulso | `baca528` |
-| T8 | ficha do contrato, seções 1-3 | `ba083ed` |
-| T9 | seção 4 — desfecho e aviso | `133ee14` |
-| T10 | rota, nav (12ª aba) e as contagens | `aa21926` |
-| T11 | ação "Gerar contrato" no pedido aprovado | `a4761b4` |
-| T12/T13 | smoke de Contratos (seletor, selos, item de nav) | `80f6f46` |
+| — | os sete achados da auditoria do plano | `0f3baa0` |
+| — | `CLAUDE.md`: exceção de RLS (tabela selada dá `42501`, o grant decide antes da policy) | `81f5408` |
+| T1 | as cinco puras | `c6e3627` |
+| T2 | migration `0058` (40 instruções), dois rollbacks, 7 casos PGlite | `2e3464a` |
+| T3 | tipos e serviços, `count` embutido, `resumoDoPedidoDeOrigem`, 14 chaves de `TEXTOS_22023` | `61d334b` |
+| T4 | os cinco hooks | `19d9b7e` |
+| T5 | os três degraus do retorno de `encerrar_contrato` | `a8764dc` |
+| T6 | plano de cobrança na ficha + o selo "sem plano" da lista | `410b545` |
+| T7 | aditivos, escopo vigente, os três estados do botão | `ffc1a08` |
+| T8 | a prévia do desfecho | `b8842dc` |
+| T9 | o smoke estendido | `e6d645c` |
+| T10 | este fecho | commit deste turno |
 
-**T13 (este fecho)** — portão parcial + sonda de compilação + ROADMAP +
-`RETOMAR-AQUI` — vai no commit deste turno.
+### O portão do fecho (rodado pelo orquestrador, em foreground)
+
+| Suíte | Resultado |
+|---|---|
+| `unit` | **930 passaram, zero falhas** (10,4 min) |
+| `visual` | **218 passaram, 2 pulados, 1 falha** |
+| `visual-empresa` | **499 passaram, 1 falha** |
+
+Duas falhas, nenhuma regressão:
+
+1. `tests/visual/mare.spec.ts:305` — instabilidade sob carga da suíte cheia
+   (`.boia-balanco span.text-xs.text-text-muted` sem caixa visível); **verde
+   isolado em 20,2s** (`14 passed`). Registrado como dívida **186-A**.
+2. `tests/visual-empresa/eixo-saida-entrada.spec.ts:155` — falha **pré-existente
+   já catalogada** (dois links "Venda de setembro" na Agenda); não é desta
+   fase.
 
 ### 🔴 O que ficou pendente
 
-- **T14 — aplicar as duas migrations em produção.** `0056` e `0057`, nesta
-  ordem obrigatória (`55P04` recusa usar um valor de enum na mesma transação em
-  que foi criado). **Exige autorização explícita do dono, na hora, naquela
-  conversa.** Nada neste fecho autoriza isso.
-- O portão completo (as três suítes) roda pelo orquestrador, fora deste
-  despacho — a suíte `visual-empresa` sozinha passa de 10 minutos e estoura a
-  janela de espera de subagente (dívida 169-C).
+- **T11 — aplicar a `0058` em produção.** `docs/PENDENTE-DO-DONO.md`, item 12:
+  **exige autorização explícita do dono, na hora, naquela conversa.** Nada
+  neste fecho autoriza isso. A migration troca a assinatura de
+  `encerrar_contrato`, função **viva em produção** hoje (fase 1) — o par
+  `drop` + `create` + reconcessão de `EXECUTE` precisa de janela fora do
+  expediente.
+- 🔴 **A ORDEM É MIGRATION PRIMEIRO, DEPLOY DEPOIS.** Nenhum `git push` foi
+  feito nesta fase. Enquanto a `0058` não estiver aplicada, publicar o front
+  quebraria a **lista de contratos inteira**: o `count` embutido
+  `cobrancas:contrato_cobrancas(count)` em `COLUNAS` aponta para uma tabela
+  ausente e o PostgREST responde `PGRST200`, código que `ehTabelaAusente`
+  **não** reconhece (ver `PENDENTE-DO-DONO.md`, item 12).
 
-### 🔴 O que continua esperando o dono (de VENDAS, JÁ no ar)
+### O que o dono ainda não decidiu
 
-1. **Aprovar um pedido de teste em produção** e ver nascer a linha em
-   `pedido_comissoes` — nenhum `select` de catálogo prova gatilho funcionando.
-2. **O roteiro manual de 6 passos** (abaixo, na seção "Decisões tomadas sem o
-   dono (fase Vendas)"). 🔴 **No passo 6, se o CPF aparecer para funcionário de
-   escopo `setor`, PARE A FASE.**
-3. **Dar `editar_alheio` a um cargo.**
+`docs/superpowers/specs/2026-09-05-contratos-fase2-design.md`, §13 — nove
+perguntas assumidas, revisão dele. Na ordem que a §14 manda, as quatro
+primeiras: **1** (aditivo exige contrato em curso, não só `'vigente'`), **4**
+(o plano de cobrança não aparece no financeiro), **3** (a lista sem coluna de
+total previsto) e **6** (`faturada_em` é coluna sem escritor — a mais barata de
+reverter hoje e a mais cara depois de Faturamento existir).
+
+### Roteiro manual do dono — 5 passos (§14 da spec)
+
+Copiado em `docs/PENDENTE-DO-DONO.md`, item 11. Frases de parada literais:
+**treze cobranças em vez de doze** (passo 2, que também abre a ficha de um
+contrato `'unica'`); **as cobranças mudando sozinhas depois do reajuste** ou **o
+`Objeto` sendo substituído** (passo 3); **as vencidas sumindo no encerramento**
+ou **um botão aparecendo na ficha do encerrado** (passo 4); e 🔴 **uma cobrança
+vencida ativa sobrando no contrato natimorto cancelado** (passo 5).
 
 ---
 
