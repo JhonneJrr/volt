@@ -6,6 +6,11 @@
    trabalho: ele diz qual foi a última entrega, o que está pendente do dono e qual
    é a próxima fase da fila.
 2. **O dono escolhe a próxima fase a cada fase.** Não emende uma na outra sozinho.
+   ⚠️ **`docs/PENDENTE-DO-DONO.md` é a lista do que só ele decide ou faz** —
+   provas em produção, roteiros manuais com condição de parada, decisões
+   assumidas a revisar e a ordem que respeita as dependências entre fases.
+   **Atualize ao fim de cada fase; item resolvido SAI de lá** e vira nota no
+   roadmap. É a lista do que está aberto, não histórico.
 3. **Commits vão direto no `master`**, sem branch — é a convenção do projeto, já
    consentida. A Vercel faz auto-deploy de `origin/master`, então todo push publica.
 4. **Trabalho no Volt Empresa: leia `docs/MAPA-DE-PROCESSOS.md` antes de
