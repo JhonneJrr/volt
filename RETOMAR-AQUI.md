@@ -1,66 +1,65 @@
 # RETOMAR AQUI
 
-## ⏸️ PAUSADO NA FASE 1 DE CONTRATOS — 05/09, a pedido do dono
+## ⏸️ PAUSADO NA FASE 1 DE CONTRATOS — 06/09, a pedido do dono
 
-**HEAD `baca528`. Worktree LIMPO** (só `scratchpad/`, descartável).
-**11 commits locais não publicados.** Nada de Contratos foi ao ar; **nenhuma
-migration nova aplicada em produção**. Produção segue como estava: Vendas no ar.
+**HEAD `133ee14`. 14 commits locais não publicados.** Nada de Contratos foi ao
+ar; **nenhuma migration nova aplicada**. Produção segue como estava: Vendas no ar.
 
-### Onde parou: 7 das 14 tarefas
+### 🔴 ATENÇÃO: há trabalho NÃO COMMITADO e a suíte está VERMELHA
+
+Quatro arquivos modificados, da **T10 interrompida no meio**:
+`app/src/features/empresa/itensDeNavegacao.ts` · `app/src/features/empresa/lazy.ts`
+· `app/src/routes/paths.ts` · `app/src/routes/router.tsx`
+
+A rota e a navegação **já foram escritas**; o que falta é consertar as
+asserções de contagem que o 12º item de nav quebrou. **Baseline medido antes da
+parada: `visual-empresa` com 14 falhas** (mais a pré-existente de
+`eixo-saida-entrada.spec.ts:155`). A suíte `visual` **não chegou a rodar**.
+
+**Ao retomar:** rode `unit`, `visual-empresa` e `visual` — projeto por projeto,
+em primeiro plano — e conserte **o TESTE para o número novo**, nunca o código
+para caber no teste velho. ⚠️ Onde a asserção for contagem solta
+(`toHaveCount(N)`), **nomeie o que se espera** em vez de só trocar o número —
+contagem solta é satisfeita por qualquer coisa nova que apareça. Tudo no
+**mesmo commit**: é um fato só (o 12º item de nav) invalidando vários arquivos.
+
+### Onde parou: 9 das 14 tarefas
 
 | Tarefa | Situação | Commit |
 |---|---|---|
-| T1 — as dez puras de `lib/contratos.ts` | ✅ | `f01a152` |
-| T2 — as duas migrations + 8 casos em PGlite | ✅ | `30cebd1` |
-| T3 — tipos + `services/contratos.ts` | ✅ | `95b620d` |
-| T4 — `services/pedidos.ts` + o aninhado | ✅ | `3f6d516` |
-| T5 — hooks | ✅ | `6f48791` |
-| T6 — a lista (`ContratosPage`) | ✅ | `dd9acea` + `878f28f` |
-| T7 — diálogo do contrato avulso | ✅ | `baca528` |
-| **T8 — ficha, seções 1 a 3** | ⏹️ **interrompida antes de escrever qualquer arquivo** — nada perdido | — |
-| T9 a T13 | ⬜ não começadas | — |
-| T14 — produção | ⬜ fora da execução, só após portão verde | — |
+| T1 puras · T2 migrations · T3 tipos+serviço · T4 pedidos · T5 hooks | ✅ | `f01a152` `30cebd1` `95b620d` `3f6d516` `6f48791` |
+| T6 lista · T7 diálogo avulso · T8 ficha 1-3 · T9 ficha desfecho | ✅ | `dd9acea` `878f28f` `baca528` `ba083ed` `133ee14` |
+| **T10 — rota e navegação** | ⚠️ **NO MEIO, sem commit, suíte vermelha** | — |
+| T11 botão na aba Pedidos · T12/T13 smoke · T13 fecho | ⬜ | — |
+| T14 produção | ⬜ só após portão verde | — |
 
-**Retome pela T8.** Plano: `docs/superpowers/plans/2026-09-05-contratos-fase1.md`
-(914 linhas, cada tarefa com Steps e critério de pronto).
+Plano: `docs/superpowers/plans/2026-09-05-contratos-fase1.md`.
 
 ### 🔴 O que a execução ensinou e o plano NÃO diz
 
-1. **O 11º verbo invalida OITO arquivos, não seis** (T2). Os dois esquecidos são
-   contagens de tela: `visual-empresa/criar-cargo-uma-etapa.spec.ts:494` (alvos
-   de 44px do diálogo) e `visual/hierarquia.spec.ts:154` (`/aprovar/i`, que o
-   rótulo "Criar e aprovar contratos" faz virar duas). **Já consertados.**
-2. **O defeito de ordenação VOLTOU na T4**, apesar da regra do plano: o campo
-   novo em `Pedido` quebrou `useVendas.ts`, fora da lista da tarefa. A regra
-   ("mudança que um único FATO invalida vai no mesmo commit") está certa; o que
-   falha é **enumerar os fatos**. ⚠️ **Rode `npm run build` e confira o repo
-   inteiro antes de cada commit.**
-3. **São DOIS rótulos diferentes:** a coluna Nº da lista usa `sem número`; o
-   botão na aba Pedidos usa `Contrato sem número`. O plano os separa de
-   propósito (linhas 142 e 148).
-4. ⚠️ **Não meça exit code com `| tail`** — ele mascara o resultado. Está no
-   `CLAUDE.md` e eu mesmo caí nisso hoje: quase concluí que o hook exagerava,
-   quando havia um erro real meu escondido entre 43 avisos antigos.
+1. **A lista de arquivos que um fato invalida fica INCOMPLETA.** Na T2 o plano
+   dizia seis e eram oito; na T4 o defeito de ordenação voltou apesar da regra.
+   **A defesa que funciona é rodar as três suítes e o build do repo inteiro
+   antes de cada commit**, não confiar na lista da tarefa.
+2. **Dois rótulos diferentes:** coluna Nº da lista usa `sem número`; botão na
+   aba Pedidos usa `Contrato sem número` (plano, linhas 142 e 148).
+3. ⚠️ **Não meça exit code com `| tail`** — mascara o resultado.
+4. ⚠️ **Dois agentes desta fase terminaram anunciando que iam esperar**, e
+   deixaram trabalho pronto sem commit. Os ganchos que deveriam pegar isso
+   **não pegaram** — conferir `git status` depois de todo agente.
 
-### Dívida nova a registrar no fecho (T13)
+### Dívida a registrar no fecho
 
-A lista faz **três consultas** para mostrar a contagem ao lado de cada recorte
-(`ContratosPage.tsx`, T6). Funciona e é cacheado, mas é três vezes o tráfego
-para dois números que não estão na tela. Primeiro lugar a doer se a lista
-crescer.
+A lista faz **três consultas** para as contagens do seletor (`ContratosPage`,
+T6). Funciona e é cacheado, mas é três vezes o tráfego para dois números fora
+da tela.
 
-### Estado das suítes (medido em 05/09)
-
-`unit` **918 passed** · `visual-empresa` 497 passed + **1 falha pré-existente**
-(`eixo-saida-entrada.spec.ts:155`) · `visual` 215 passed + **4 flakes** de tempo
-fixo que passam re-rodados isolados.
-
-### 🔴 O que continua esperando o dono (de VENDAS, que JÁ ESTÁ no ar)
+### 🔴 O que continua esperando o dono (de VENDAS, JÁ no ar)
 
 1. **Aprovar um pedido de teste em produção** e ver nascer a linha em
    `pedido_comissoes` — nenhum `select` de catálogo prova gatilho funcionando.
-2. **O roteiro manual de 6 passos** (§15 da spec de Vendas fase 2). 🔴 **No passo
-   6, se o CPF aparecer para funcionário de escopo `setor`, PARE A FASE.**
+2. **O roteiro manual de 6 passos.** 🔴 **No passo 6, se o CPF aparecer para
+   funcionário de escopo `setor`, PARE A FASE.**
 3. **Dar `editar_alheio` a um cargo.**
 
 ---
