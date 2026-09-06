@@ -148,6 +148,9 @@ function crudDeContratos(espacoId: UUID | null, situacao: FiltroDeContrato) {
         // molde de `useVendas.ts:101-104`.
         cliente: null,
         setor: null,
+        // Contrato novo, avulso: nenhuma cobranca gerada ainda -- o count
+        // embutido (fase 2) e um array vazio, nunca `undefined`.
+        cobrancas: [],
       }),
     },
     {

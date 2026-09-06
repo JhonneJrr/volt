@@ -69,6 +69,16 @@ export interface Contrato {
   cliente: { nome: string } | null;
   /** Join do PostgREST via `fk_contrato_setor`. `null` e estado legitimo (autor sem setor). */
   setor: { nome: string } | null;
+  /**
+   * 🔴 O `count` EMBUTIDO de `contrato_cobrancas` (fase 2, §9.5) -- o insumo
+   * do selo "sem plano" da lista. O PostgREST devolve `count` embutido como
+   * ARRAY, NUNCA como objeto: `[{ count: 12 }]`, e num contrato sem cobranca
+   * nenhuma `[{ count: 0 }]`. Tipar como objeto deixa o `tsc` verde e
+   * `.count` sai `undefined` -- a leitura certa e
+   * `contrato.cobrancas[0]?.count ?? 0`. Nao traz as linhas (nao cabe o
+   * dinheiro de `valor` numa lista de 300 itens -- divida 157, §9.5).
+   */
+  cobrancas: { count: number }[];
 }
 
 export type Periodicidade = 'unica' | 'mensal' | 'trimestral' | 'semestral' | 'anual';
@@ -148,9 +158,14 @@ const STATUS_POR_FILTRO: Record<FiltroDeContrato, readonly StatusContrato[] | nu
 };
 
 // UMA STRING LITERAL SO, sem concatenacao com `+` -- mesmo motivo de
-// `services/pedidos.ts:126-134`.
+// `services/pedidos.ts:126-134`. USADA PELAS TRES CONSULTAS deste arquivo
+// (`listarContratos`, `criarContrato`, `atualizarContrato`) -- o `count`
+// embutido de `contrato_cobrancas` passa a existir tambem no retorno das duas
+// mutacoes, de graca. `cobrancas:contrato_cobrancas(count)` NAO traz linha
+// nenhuma (fase 2, §9.5) -- so a contagem, que e o que cabe numa lista de 300
+// itens sem trafegar o dinheiro de `valor` (divida 157).
 const COLUNAS =
-  'id, espaco_id, numero, cliente_id, pedido_id, setor_id, titulo, objeto, status, valor_periodo, periodicidade, dia_vencimento, data_inicio, data_fim, renovacao_automatica, aviso_dias, sla_horas, indice_reajuste, parecer, analisado_por, analisado_em, aprovado_por, aprovado_em, vigente_desde, encerrado_por, encerrado_em, motivo_encerramento, obrigacoes_sobreviventes, aviso_encerramento_em, aviso_encerramento_motivo, aviso_encerramento_obrigacoes, aviso_encerramento_por, criado_por, criado_em, cliente:clientes(nome), setor:setores(nome)';
+  'id, espaco_id, numero, cliente_id, pedido_id, setor_id, titulo, objeto, status, valor_periodo, periodicidade, dia_vencimento, data_inicio, data_fim, renovacao_automatica, aviso_dias, sla_horas, indice_reajuste, parecer, analisado_por, analisado_em, aprovado_por, aprovado_em, vigente_desde, encerrado_por, encerrado_em, motivo_encerramento, obrigacoes_sobreviventes, aviso_encerramento_em, aviso_encerramento_motivo, aviso_encerramento_obrigacoes, aviso_encerramento_por, criado_por, criado_em, cliente:clientes(nome), setor:setores(nome), cobrancas:contrato_cobrancas(count)';
 
 /**
  * Mais recente primeiro. O recorte e SO por `status` (§8.5, D3) -- um
@@ -253,6 +268,160 @@ export async function listarAssinaturasDoContrato(contratoId: UUID): Promise<Ass
     .eq('contrato_id', contratoId);
   if (error) throw error;
   return data ?? [];
+}
+
+export type TipoDeAditivo = 'reajuste' | 'valor' | 'prazo' | 'escopo';
+
+/**
+ * Uma linha de `contrato_aditivos` (fase 2, §5.1) -- SELADA, so a RPC
+ * `registrar_aditivo_de_contrato` escreve. NAO ha `contrato_id` nem `id`
+ * aqui: quem chama `listarAditivos` ja sabe o `contratoId`, e a PK e
+ * composta -- a CHAVE DE LISTA DO REACT E `${contrato_id}-${numero}`, montada
+ * pelo chamador (dividia com o valor que ja tem em maos).
+ */
+export interface Aditivo {
+  numero: number;
+  tipo: TipoDeAditivo;
+  /** SO em 'reajuste'. */
+  percentual: number | null;
+  valor_anterior: number;
+  valor_novo: number;
+  data_fim_anterior: DataISO | null;
+  data_fim_nova: DataISO | null;
+  vigencia: DataISO;
+  indice: string | null;
+  observacao: string | null;
+  registrado_por: UUID | null;
+  registrado_em: DataHoraISO;
+}
+
+/**
+ * Uma linha de `contrato_cobrancas` (fase 2, §5.2) -- SELADA, so
+ * `gerar_plano_de_cobranca` e `encerrar_contrato` escrevem. `cancelada_em` e
+ * `faturada_em` sao o que as puras (`cobrancasAtingidasPor`,
+ * `totalPrevistoDoContrato`, `lib/contratos.ts`) usam para recortar a lista --
+ * NAO ha `contrato_id` aqui pelo mesmo motivo de `Aditivo`.
+ */
+export interface Cobranca {
+  id: UUID;
+  numero: number;
+  competencia: DataISO;
+  vencimento: DataISO;
+  valor: number;
+  cancelada_em: DataHoraISO | null;
+  faturada_em: DataHoraISO | null;
+}
+
+/** O que a tela envia para `registrarAditivo` -- os oito parametros da RPC, menos `p_contrato`. */
+export interface EntradaDeAditivo {
+  tipo: TipoDeAditivo;
+  percentual?: number | null;
+  valor_novo?: number | null;
+  data_fim_nova?: DataISO | null;
+  vigencia: DataISO;
+  indice?: string | null;
+  observacao?: string | null;
+}
+
+/**
+ * Os aditivos de UM contrato (`6.5`), mais antigo primeiro -- e a ordem
+ * natural de "1o aditivo, 2o aditivo" na ficha. Colunas NOMEADAS, nunca `*`
+ * (fase 1, §9.5).
+ */
+export async function listarAditivos(contratoId: UUID): Promise<Aditivo[]> {
+  const { data, error } = await supabase
+    .from('contrato_aditivos')
+    .select(
+      'numero, tipo, percentual, valor_anterior, valor_novo, data_fim_anterior, data_fim_nova, vigencia, indice, observacao, registrado_por, registrado_em',
+    )
+    .eq('contrato_id', contratoId)
+    .order('numero', { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+/**
+ * O plano de cobranca de UM contrato (`6.6`), competencia mais antiga
+ * primeiro -- a ordem em que a tabela da secao 5 mostra. Colunas NOMEADAS,
+ * nunca `*` -- `cancelada_por` e `gerada_por`/`gerada_em` nao tem consumidor
+ * nesta tela (divida 157).
+ */
+export async function listarCobrancas(contratoId: UUID): Promise<Cobranca[]> {
+  const { data, error } = await supabase
+    .from('contrato_cobrancas')
+    .select('id, numero, competencia, vencimento, valor, cancelada_em, faturada_em')
+    .eq('contrato_id', contratoId)
+    .order('competencia', { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+/**
+ * `supabase.rpc(...)` -- registra um aditivo (`6.5`) e aplica o efeito NO
+ * ATO. Devolve o NUMERO do aditivo criado. SEM update otimista (mostrar
+ * "aditivo registrado" e reverter depois que o banco recusou por alcada seria
+ * mentir sobre autorizacao -- mesma regra das RPCs da fase 1).
+ */
+export async function registrarAditivo(contratoId: UUID, entrada: EntradaDeAditivo): Promise<number> {
+  const { data, error } = await supabase.rpc('registrar_aditivo_de_contrato', {
+    p_contrato: contratoId,
+    p_tipo: entrada.tipo,
+    p_percentual: entrada.percentual ?? null,
+    p_valor_novo: entrada.valor_novo ?? null,
+    p_data_fim_nova: entrada.data_fim_nova ?? null,
+    p_vigencia: entrada.vigencia,
+    p_indice: entrada.indice ?? null,
+    p_observacao: entrada.observacao ?? null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * `supabase.rpc(...)` -- gera o plano de cobranca (`6.6`). Regerar CANCELA as
+ * vivas nao faturadas e recria (B6). Devolve QUANTAS cobrancas foram geradas
+ * (teto de 120, divida 170). SEM update otimista, mesma razao de
+ * `registrarAditivo`.
+ */
+export async function gerarPlanoDeCobranca(contratoId: UUID, primeiraCompetencia: DataISO): Promise<number> {
+  const { data, error } = await supabase.rpc('gerar_plano_de_cobranca', {
+    p_contrato: contratoId,
+    p_primeira_competencia: primeiraCompetencia,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** O insumo do aviso da dupla contagem (divida 173, §9.2) -- ver `resumoDoPedidoDeOrigem`. */
+export interface ResumoDePedido {
+  numero: number;
+  parcelas: readonly { valor: number }[];
+}
+
+/**
+ * O resumo do pedido de origem de um contrato do caminho A (`criar_contrato_do_pedido`).
+ * UMA consulta, colunas NOMEADAS (so `valor` das parcelas -- `vencimento`,
+ * `dias` e `transacao_id` nao tem consumidor aqui, divida 157).
+ * `maybeSingle`, NAO `single` -- pedido apagado e estado legitimo, e `single`
+ * levantaria `PGRST116` numa tela que so queria avisar. A SOMA NAO E FEITA
+ * AQUI -- quem soma (em centavos inteiros) e quem monta o aviso, no mesmo
+ * molde do aviso de B13.
+ *
+ * ⚠️ `as ResumoDePedido | null`: `pedidos.numero` e `number | null` no schema
+ * (nulo em rascunho, carimbado por `aprovarPedido`), mas um contrato do
+ * caminho A so nasce de `criar_contrato_do_pedido`, que so aceita pedido JA
+ * aprovado -- `numero` e sempre carimbado no pedido que chega aqui. Erro
+ * literal do `tsc` sem o cast: "Type 'number | null' is not assignable to
+ * type 'number'."
+ */
+export async function resumoDoPedidoDeOrigem(pedidoId: UUID): Promise<ResumoDePedido | null> {
+  const { data, error } = await supabase
+    .from('pedidos')
+    .select('numero, parcelas:pedido_parcelas(valor)')
+    .eq('id', pedidoId)
+    .maybeSingle();
+  if (error) throw error;
+  return data as ResumoDePedido | null;
 }
 
 /**
@@ -393,6 +562,31 @@ const TEXTOS_22023: Record<string, string> = {
     'A data do encerramento é anterior ao início do contrato.',
   'para encerrar hoje, use Encerrar; o aviso é para uma data futura':
     'Para encerrar hoje, use "Encerrar" — o aviso é para uma data futura.',
+
+  // ── Fase 2 (0058) -- registrar_aditivo_de_contrato, NOVE chaves ───────────
+  'tipo de aditivo inválido': 'Tipo de aditivo inválido.',
+  'o aditivo precisa da data a partir da qual vale': 'Informe a partir de quando o aditivo vale.',
+  'o aditivo não retroage para antes do início do contrato':
+    'O aditivo não pode valer antes do início do contrato.',
+  'o aditivo começaria a valer depois do fim do contrato':
+    'O aditivo começaria a valer depois do fim do contrato.',
+  'o reajuste precisa do percentual': 'Informe o percentual do reajuste.',
+  'o aditivo de valor precisa do novo valor': 'Informe o novo valor do contrato.',
+  'o aditivo de prazo precisa da nova data de fim': 'Informe a nova data de fim do contrato.',
+  'o aditivo de escopo precisa da descrição do novo escopo': 'Descreva o novo escopo.',
+  'o novo fim é anterior ao início do contrato ou ao início do aditivo':
+    'A nova data de fim é anterior ao início do contrato ou ao início do aditivo.',
+
+  // ── Fase 2 (0058) -- gerar_plano_de_cobranca, QUATRO chaves + a de periodicidade ──
+  'contrato de cobrança única não tem plano recorrente':
+    'Contrato de cobrança única não tem plano recorrente.',
+  'o plano precisa da primeira competência': 'Informe a primeira competência do plano.',
+  'a primeira competência é anterior ao mês de início do contrato':
+    'A primeira competência é anterior ao início do contrato.',
+  'a primeira competência é posterior ao fim do contrato':
+    'A primeira competência é posterior ao fim do contrato.',
+  'periodicidade sem passo definido para o plano de cobrança':
+    'Não foi possível calcular o plano para esta periodicidade.',
 };
 
 /**

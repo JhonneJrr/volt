@@ -529,6 +529,55 @@ type LinhaContratoAssinatura = {
 };
 
 /**
+ * `public.contrato_aditivos` (migration 0058, fase Contratos 2, `6.5`) — UM
+ * aditivo (reajuste/valor/prazo/escopo), PK `(espaco_id, contrato_id, numero)`
+ * -- NÃO há coluna `id` aqui (molde de `contrato_assinaturas`, 0057:400). O
+ * antes e o depois vêm sempre preenchidos, em TODOS os quatro tipos (snapshot
+ * do momento, não do campo). SELADA: nenhuma policy de escrita -- só
+ * `registrar_aditivo_de_contrato` (`security definer`) toca esta tabela.
+ * `Insert`/`Update: never`.
+ */
+type LinhaContratoAditivo = {
+  espaco_id: UUID;
+  contrato_id: UUID;
+  numero: number;
+  tipo: 'reajuste' | 'valor' | 'prazo' | 'escopo';
+  percentual: number | null;
+  valor_anterior: number;
+  valor_novo: number;
+  data_fim_anterior: DataISO | null;
+  data_fim_nova: DataISO | null;
+  vigencia: DataISO;
+  indice: string | null;
+  observacao: string | null;
+  registrado_por: UUID | null;
+  registrado_em: DataHoraISO;
+};
+
+/**
+ * `public.contrato_cobrancas` (migration 0058, `6.6`) — o plano de cobrança:
+ * uma linha por competência, com `id uuid` (a assimetria com os aditivos é
+ * deliberada -- `faturas.cobranca_id`, setor 10, vai apontar para cá).
+ * `faturada_em` nasce sempre nula e nada nesta fase a escreve. SELADA: só
+ * `gerar_plano_de_cobranca` e `encerrar_contrato` escrevem. `Insert`/`Update:
+ * never`.
+ */
+type LinhaContratoCobranca = {
+  id: UUID;
+  espaco_id: UUID;
+  contrato_id: UUID;
+  numero: number;
+  competencia: DataISO;
+  vencimento: DataISO;
+  valor: number;
+  cancelada_em: DataHoraISO | null;
+  cancelada_por: UUID | null;
+  faturada_em: DataHoraISO | null;
+  gerada_por: UUID | null;
+  gerada_em: DataHoraISO;
+};
+
+/**
  * Descrição do schema `public` do Supabase, escrita à mão como fundação para
  * `createClient<Database>(...)`.
  *
@@ -901,6 +950,43 @@ export interface Database {
           },
         ];
       };
+      // ── Contratos fase 2 (0058) ────────────────────────────────────────────
+      // SEM policy de escrita nenhuma (Bloco G da 0058) -- só
+      // `registrar_aditivo_de_contrato` (`security definer`) toca esta
+      // tabela. `Insert`/`Update: never`, mesma forma de `contrato_assinaturas`.
+      contrato_aditivos: {
+        Row: LinhaContratoAditivo;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_aditivo_contrato';
+            columns: ['espaco_id', 'contrato_id'];
+            isOneToOne: false;
+            referencedRelation: 'contratos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      // SEM policy de escrita nenhuma (Bloco G da 0058) -- só
+      // `gerar_plano_de_cobranca` e `encerrar_contrato` (`security definer`)
+      // tocam esta tabela. `fk_cobranca_contrato` é o que permite o embed de
+      // `count` em `COLUNAS` (`services/contratos.ts`, T3): o PostgREST
+      // devolve `[{ count: N }]`, um ARRAY, nunca um objeto.
+      contrato_cobrancas: {
+        Row: LinhaContratoCobranca;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_cobranca_contrato';
+            columns: ['espaco_id', 'contrato_id'];
+            isOneToOne: false;
+            referencedRelation: 'contratos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
     };
     Views: Record<string, never>;
     // As RPCs `security definer` que a UI chama. Só entram aqui as que o
@@ -1103,6 +1189,35 @@ export interface Database {
           p_obrigacoes: string | null;
         };
         Returns: void;
+      };
+      /**
+       * 0058 (Bloco D, `6.5`) — registra um aditivo e aplica o efeito NO ATO,
+       * mesmo com vigência futura (não há agendador -- dívida 180). Devolve o
+       * NÚMERO do aditivo (por contrato, não por espaço). `security definer`.
+       * NENHUM parâmetro tem `default` -- toda chamada manda os oito nomeados.
+       */
+      registrar_aditivo_de_contrato: {
+        Args: {
+          p_contrato: string;
+          p_tipo: string;
+          p_percentual: number | null;
+          p_valor_novo: number | null;
+          p_data_fim_nova: string | null;
+          p_vigencia: string;
+          p_indice: string | null;
+          p_observacao: string | null;
+        };
+        Returns: number;
+      };
+      /**
+       * 0058 (Bloco E, `6.6`) — gera o plano de cobrança do contrato, uma
+       * linha por competência. Regerar CANCELA as vivas não faturadas e
+       * recria (B6). Devolve QUANTAS foram geradas (teto de 120, dívida 170).
+       * `security definer`.
+       */
+      gerar_plano_de_cobranca: {
+        Args: { p_contrato: string; p_primeira_competencia: string };
+        Returns: number;
       };
     };
     Enums: {
