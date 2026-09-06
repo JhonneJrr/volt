@@ -1,20 +1,32 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, GlassCard, Input, InputMoeda, cn } from '../../../components/ui';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
-import { desfechoDoContrato, normalizarDiaDeVencimento, podeGerirContrato, rotuloDePeriodicidade } from '../../../lib/contratos';
+import { Dialog } from '../../gastos/components/Dialog';
+import {
+  desfechoDoContrato,
+  normalizarDiaDeVencimento,
+  podeGerirContrato,
+  rotuloDeMotivo,
+  rotuloDePeriodicidade,
+  situacaoDoContrato,
+} from '../../../lib/contratos';
 import { formatBRL, formatData, parseValorBRL } from '../../../lib/format';
 import {
   useAnalisarContrato,
   useApagarContrato,
   useAssinaturasDoContrato,
   useAtualizarContrato,
+  useDesfazerAviso,
+  useEncerrarContrato,
+  useProgramarEncerramento,
   useRegistrarAssinatura,
 } from '../../../lib/hooks/useContratos';
 import type {
   AlteracaoDeContrato,
   Contrato,
   FiltroDeContrato,
+  MotivoDeEncerramento,
   ParteDeAssinatura,
   Periodicidade,
   ViaDeAssinatura,
@@ -23,11 +35,11 @@ import { traduzirErroDeContrato } from '../../../lib/services/contratos';
 import type { Cliente } from '../../../lib/services/clientes';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
-import type { DataHoraISO, MembroDoEspaco, UUID } from '../../../types';
+import type { DataHoraISO, DataISO, MembroDoEspaco, UUID } from '../../../types';
 
 /**
- * A ficha do contrato selecionado (T8: seções 1 a 3; a seção 4 -- desfecho --
- * é a T9, que ACRESCENTA a este mesmo arquivo). Casco: `FichaDoPedido`
+ * A ficha do contrato selecionado, com as QUATRO seções do ciclo de vida
+ * (T8: 1 a 3; T9: a 4, desfecho). Casco: `FichaDoPedido`
  * (`PedidosDoEspaco.tsx`) -- um painel abaixo da tabela, aberto pela linha,
  * não um `Dialog` modal.
  *
@@ -65,6 +77,12 @@ import type { DataHoraISO, MembroDoEspaco, UUID } from '../../../types';
  * `select` com os CINCO valores, nome e data obrigatórios com o botão
  * desabilitado enquanto o nome estiver em branco. O campo de anexo NÃO
  * aparece -- o gate do Storage não está aberto (dívida 143).
+ *
+ * ── Seção 4: quatro caras, decididas por `desfechoDoContrato`, NUNCA um `if` ─
+ * `'encerrar'` → `Encerrar` + `Avisar encerramento`; `'cancelar'` →
+ * `Cancelar contrato`; `'apagar'` → `null` **explícito** (o botão mora na
+ * seção 1); `'registro'` → o registro, `readOnly`. Ver docblock de
+ * `SecaoDesfecho`, abaixo.
  *
  * ── Nenhum update otimista nas cinco RPCs ────────────────────────────────────
  * Ver docblock do topo de `useContratos.ts`: mostrar "aprovado"/"assinado" e
@@ -116,6 +134,13 @@ export function FichaDoContrato({
       />
       <SecaoAnalise contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} nomeDoMembro={nomeDoMembro} />
       <SecaoAssinaturas contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} />
+      <SecaoDesfecho
+        contrato={contrato}
+        espacoId={espacoId}
+        hoje={hoje}
+        podeGerir={podeGerir}
+        nomeDoMembro={nomeDoMembro}
+      />
     </GlassCard>
   );
 }
@@ -745,6 +770,446 @@ function SecaoAssinaturas({
           </div>
         </form>
       ) : null}
+    </section>
+  );
+}
+
+/** As três sugestões clicáveis de obrigações sobreviventes (§8.4) -- preenchem
+ * o campo sem restringi-lo (`text` livre). Some do diálogo de Cancelar
+ * (`mostrarSugestoes`, abaixo): contrato que nunca vigorou raramente deixa
+ * obrigação sobrevivente. */
+const SUGESTOES_OBRIGACOES = ['Confidencialidade', 'Garantia', 'Não-aliciamento'];
+
+/** Encerrar oferece os TRÊS motivos; Cancelar só `rescisao`/`distrato` --
+ * `vencimento` some porque o que não começou não vence (guarda 6, §8.2). */
+const OPCOES_MOTIVO_ENCERRAR: MotivoDeEncerramento[] = ['vencimento', 'rescisao', 'distrato'];
+const OPCOES_MOTIVO_CANCELAR: MotivoDeEncerramento[] = ['rescisao', 'distrato'];
+
+/**
+ * `YYYY-MM-DD` de um `Date`, no eixo UTC -- o MESMO eixo de `inicioDoDia`
+ * (`lib/contratos.ts`) e do `hojeUtc` de `ContratosPage.tsx:419`. Os limites
+ * `min`/`max` dos campos de data desta seção têm de nascer do mesmo eixo que
+ * as guardas do banco (que comparam contra `current_date`); um cálculo em
+ * fuso local divergiria bem na virada da meia-noite.
+ */
+function isoUtc(d: Date): string {
+  const ano = d.getUTCFullYear();
+  const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dia = String(d.getUTCDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
+/** O dia seguinte a `d`, no mesmo eixo UTC de `isoUtc` -- o `min` do campo de
+ * data de "Avisar encerramento"/"Alterar aviso" (guarda 6, §8.3). */
+function isoAmanhaUtc(d: Date): string {
+  return isoUtc(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)));
+}
+
+/** `DD/MM` a partir de uma data SÓ-DATA (`YYYY-MM-DD`) -- por split de string,
+ * NUNCA `new Date(iso)`: um literal sem hora vira meia-noite UTC, e um fuso
+ * negativo (Brasil) "recuaria" um dia na formatação local. Mesmo motivo do
+ * helper homônimo em `ContratosPage.tsx`. */
+function formatDiaMesSoData(iso: string): string {
+  const [, mes, dia] = iso.split('-');
+  return `${dia}/${mes}`;
+}
+
+type ModoDeDialogoDesfecho = 'encerrar' | 'cancelar' | 'avisar' | 'alterar';
+
+const TITULO_DO_MODO: Record<ModoDeDialogoDesfecho, string> = {
+  encerrar: 'Encerrar contrato',
+  cancelar: 'Cancelar contrato',
+  avisar: 'Avisar encerramento',
+  alterar: 'Alterar aviso',
+};
+
+/** A frase de consequência, literal (Global Constraints, "Textos fixos"). O
+ * `'encerrar'` não leva frase própria aqui -- a dele é o `hint` sob o campo
+ * de data, porque fala do CAMPO, não do ato inteiro. */
+const CONSEQUENCIA_DO_MODO: Partial<Record<ModoDeDialogoDesfecho, string>> = {
+  cancelar: "o contrato passa a 'cancelado' e some da lista de em andamento; ele continua no recorte 'Encerrados'",
+  avisar: 'o contrato continua vigente e em andamento; a ficha e a lista passam a mostrar "encerra em DD/MM"',
+  alterar: 'o contrato continua vigente e em andamento; a ficha e a lista passam a mostrar "encerra em DD/MM"',
+};
+
+/**
+ * O formulário dos QUATRO caminhos que terminam chamando `encerrar_contrato`
+ * ou `programar_encerramento` (Encerrar, Cancelar contrato, Avisar
+ * encerramento, Alterar aviso) -- um só componente porque os quatro pedem os
+ * MESMOS três campos (motivo, data, obrigações) e diferem só em quais
+ * motivos oferecer, se a data é editável e o texto de baixo. NÃO é um
+ * `ConfirmDialog` -- ele só aceita título/descrição, sem campo nenhum; molde
+ * `Dialog` + `AddContratoDialog.tsx`.
+ *
+ * `dataTravada` cobre DOIS casos: o de "Cancelar" (sempre hoje) e o de
+ * "Encerrar" quando o aviso já venceu (data travada no dia do aviso, que é
+ * passado -- dívida 167, §9.3).
+ */
+function DialogoDesfecho({
+  modo,
+  aberto,
+  onClose,
+  onConfirmar,
+  pendente,
+  erro,
+  motivoInicial,
+  dataInicial,
+  obrigacoesIniciais,
+  dataMin,
+  dataMax,
+  dataTravada = false,
+}: {
+  modo: ModoDeDialogoDesfecho;
+  aberto: boolean;
+  onClose: () => void;
+  onConfirmar: (motivo: MotivoDeEncerramento, data: DataISO, obrigacoes: string | null) => void;
+  pendente: boolean;
+  erro: string | null;
+  motivoInicial: MotivoDeEncerramento;
+  dataInicial: string;
+  obrigacoesIniciais: string;
+  dataMin?: string;
+  dataMax?: string;
+  dataTravada?: boolean;
+}) {
+  const formId = useId();
+  const [motivo, setMotivo] = useState<MotivoDeEncerramento>(motivoInicial);
+  const [data, setData] = useState(dataInicial);
+  const [obrigacoes, setObrigacoes] = useState(obrigacoesIniciais);
+
+  // Reabre com os presets do CHAMADOR -- "Encerrar" muda os dele conforme o
+  // aviso venceu ou não, "Alterar aviso" parte do aviso vigente.
+  useEffect(() => {
+    if (!aberto) return;
+    setMotivo(motivoInicial);
+    setData(dataInicial);
+    setObrigacoes(obrigacoesIniciais);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const opcoesMotivo = modo === 'cancelar' ? OPCOES_MOTIVO_CANCELAR : OPCOES_MOTIVO_ENCERRAR;
+  // Cancelar não oferece as sugestões (§8.4) -- ver docblock de SUGESTOES_OBRIGACOES.
+  const mostrarSugestoes = modo !== 'cancelar';
+  const consequencia = CONSEQUENCIA_DO_MODO[modo];
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (data === '') return;
+    onConfirmar(motivo, data as DataISO, obrigacoes.trim() === '' ? null : obrigacoes.trim());
+  }
+
+  const idMotivo = `${formId}-motivo`;
+  const idData = `${formId}-data`;
+  const idObrigacoes = `${formId}-obrigacoes`;
+
+  return (
+    <Dialog
+      open={aberto}
+      onClose={onClose}
+      titulo={TITULO_DO_MODO[modo]}
+      footer={
+        <div className="flex gap-3">
+          <Button variant="secondary" fullWidth onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" form={formId} fullWidth disabled={pendente || data === ''}>
+            Confirmar
+          </Button>
+        </div>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate data-testid="contrato-dialogo-desfecho">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={idMotivo} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+            Motivo
+          </label>
+          <select
+            id={idMotivo}
+            className={CLASSE_SELECT_VIDRO}
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value as MotivoDeEncerramento)}
+          >
+            {opcoesMotivo.map((m) => (
+              <option key={m} value={m}>
+                {rotuloDeMotivo(m)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {dataTravada ? (
+          <Input label="Data" value={formatData(data)} readOnly />
+        ) : (
+          <Input
+            label="Data"
+            id={idData}
+            type="date"
+            value={data}
+            min={dataMin}
+            max={dataMax}
+            hint={modo === 'encerrar' ? 'para registrar um encerramento futuro, use Avisar encerramento' : undefined}
+            onChange={(e) => setData(e.target.value)}
+          />
+        )}
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={idObrigacoes} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+            Obrigações sobreviventes
+          </label>
+          <textarea
+            id={idObrigacoes}
+            value={obrigacoes}
+            rows={3}
+            placeholder="Ex.: sigilo por 5 anos após o término."
+            onChange={(e) => setObrigacoes(e.target.value)}
+            className="min-h-20 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40"
+          />
+          {mostrarSugestoes ? (
+            <div className="flex flex-wrap gap-2">
+              {SUGESTOES_OBRIGACOES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setObrigacoes((prev) => (prev.trim() === '' ? s : `${prev}; ${s}`))}
+                  className="h-8 rounded-pill border border-border-glass bg-surface px-3 text-xs font-medium text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {consequencia ? <p className="text-xs text-text-muted">{consequencia}</p> : null}
+
+        {erro ? (
+          <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+            {erro}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+}
+
+/**
+ * Seção 4 -- Desfecho (`6.7`). A seção existe em TODO status; quem decide a
+ * cara é `desfechoDoContrato` (T1), NUNCA um `if` aqui (§9.3):
+ *
+ *   'encerrar' -> `Encerrar` + `Avisar encerramento` (ou o aviso já ativo)
+ *   'cancelar' -> `Cancelar contrato`
+ *   'apagar'   -> `null` EXPLÍCITO -- o botão mora na seção 1 (T8); repetir
+ *                 aqui duplicaria a policy `contratos_delete` que a pura
+ *                 existe para evitar (dívida 164)
+ *   'registro' -> o registro, `readOnly`, rotulado pelo `status`
+ *
+ * O registro (`'registro'`) é visível a qualquer membro (`contratos_select`);
+ * os botões de ação (`'encerrar'`/`'cancelar'`) só a quem `podeGerir` --
+ * conveniência, não segurança: quem decide de verdade são as RPCs
+ * `security definer` desta migration.
+ */
+function SecaoDesfecho({
+  contrato,
+  espacoId,
+  hoje,
+  podeGerir,
+  nomeDoMembro,
+}: {
+  contrato: Contrato;
+  espacoId: UUID | null;
+  hoje: Date;
+  podeGerir: boolean;
+  nomeDoMembro: (usuarioId: UUID | null) => string | null;
+}) {
+  const desfecho = desfechoDoContrato(contrato, hoje);
+
+  // As mesmas cinco RPCs de T5 -- SEM `onMutate`, ver docblock do topo do
+  // arquivo e de `useContratos.ts`.
+  const encerrar = useEncerrarContrato(espacoId);
+  const programar = useProgramarEncerramento(espacoId);
+  const desfazer = useDesfazerAviso(espacoId);
+
+  const [dialogo, setDialogo] = useState<ModoDeDialogoDesfecho | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  if (desfecho === 'apagar') return null; // Ver docblock -- o "Apagar" mora na seção 1.
+
+  const hojeIso = isoUtc(hoje) as DataISO;
+  const amanhaIso = isoAmanhaUtc(hoje) as DataISO;
+
+  function fechar() {
+    setDialogo(null);
+    setErro(null);
+  }
+
+  // Serve TANTO "Encerrar" quanto "Cancelar contrato" -- a MESMA RPC
+  // (`encerrarContrato`), com o `desfecho` que o CHAMADOR já sabia (a mesma
+  // pura que decidiu o botão), passado só para o toast escolher o texto.
+  function confirmarEncerrarOuCancelar(motivo: MotivoDeEncerramento, data: DataISO, obrigacoes: string | null) {
+    setErro(null);
+    encerrar.mutate(
+      { contratoId: contrato.id, motivo, data, obrigacoes, desfecho: desfecho === 'cancelar' ? 'cancelar' : 'encerrar' },
+      { onSuccess: fechar, onError: (err) => setErro(traduzirErroDeContrato(err)) },
+    );
+  }
+
+  // Serve TANTO "Avisar encerramento" quanto "Alterar aviso" -- avisar duas
+  // vezes REPROGRAMA (dívida 168, §8.3): não há RPC nem estado próprio para
+  // "alterar".
+  function confirmarAvisoOuAlteracao(motivo: MotivoDeEncerramento, data: DataISO, obrigacoes: string | null) {
+    setErro(null);
+    programar.mutate(
+      { contratoId: contrato.id, motivo, data, obrigacoes },
+      { onSuccess: fechar, onError: (err) => setErro(traduzirErroDeContrato(err)) },
+    );
+  }
+
+  // O ÚNICO caminho da tela que chama `desfazerAvisoDeEncerramento` -- que já
+  // manda os quatro parâmetros nomeados com os três nulos (T3); este handler
+  // só encaminha o `contratoId`.
+  function confirmarDesfazerAviso() {
+    setErro(null);
+    desfazer.mutate(contrato.id, { onError: (err) => setErro(traduzirErroDeContrato(err)) });
+  }
+
+  if (desfecho === 'registro') {
+    // O rótulo segue o STATUS, não uma palavra fixa -- escrever "Encerrado" na
+    // ficha de um cancelado desfaria na tela a distinção que a guarda inteira
+    // de §8.2 pagou para gravar no banco.
+    const rotulo = contrato.status === 'cancelado' ? 'Cancelado' : 'Encerrado';
+    return (
+      <section data-testid="contrato-secao-desfecho" className="flex flex-col gap-2 border-t border-border-glass p-5 sm:p-6">
+        <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">Desfecho</span>
+        <p className="text-sm text-text-secondary" data-testid="contrato-registro-desfecho">
+          <span className="font-medium text-text-primary">
+            {rotulo} em {contrato.encerrado_em !== null ? formatDiaMesSoData(contrato.encerrado_em) : '—'}
+          </span>
+          {contrato.motivo_encerramento !== null ? `, por ${rotuloDeMotivo(contrato.motivo_encerramento).toLowerCase()}` : ''}
+          {contrato.encerrado_por !== null ? ` — por ${nomeDoMembro(contrato.encerrado_por) ?? '—'}` : ''}
+        </p>
+        {contrato.obrigacoes_sobreviventes !== null && contrato.obrigacoes_sobreviventes.trim() !== '' ? (
+          <p className="text-sm text-text-secondary">
+            Obrigações sobreviventes: {contrato.obrigacoes_sobreviventes}
+          </p>
+        ) : null}
+      </section>
+    );
+  }
+
+  if (!podeGerir) return null;
+
+  if (desfecho === 'cancelar') {
+    return (
+      <section data-testid="contrato-secao-desfecho" className="flex flex-col gap-3 border-t border-border-glass p-5 sm:p-6">
+        <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">Desfecho</span>
+
+        <div>
+          <Button type="button" size="sm" onClick={() => setDialogo('cancelar')}>
+            Cancelar contrato
+          </Button>
+        </div>
+
+        <DialogoDesfecho
+          modo="cancelar"
+          aberto={dialogo === 'cancelar'}
+          onClose={fechar}
+          onConfirmar={confirmarEncerrarOuCancelar}
+          pendente={encerrar.isPending}
+          erro={erro}
+          motivoInicial="rescisao"
+          dataInicial={hojeIso}
+          obrigacoesIniciais=""
+          dataTravada
+        />
+      </section>
+    );
+  }
+
+  // desfecho === 'encerrar' -- 'vigente' com `vigente_desde <= hoje`.
+  const situacaoDerivada = situacaoDoContrato(contrato, hoje);
+  const temAviso = situacaoDerivada === 'encerramento_avisado' || situacaoDerivada === 'encerramento_vencido';
+  const avisoVencido = situacaoDerivada === 'encerramento_vencido';
+
+  return (
+    <section data-testid="contrato-secao-desfecho" className="flex flex-col gap-3 border-t border-border-glass p-5 sm:p-6">
+      <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">Desfecho</span>
+
+      {temAviso ? (
+        <p className="text-sm text-text-secondary" data-testid="contrato-aviso-info">
+          {avisoVencido
+            ? 'encerramento vencido — efetive'
+            : `encerra em ${formatDiaMesSoData(contrato.aviso_encerramento_em as string)}`}
+          {contrato.aviso_encerramento_motivo !== null
+            ? `, por ${rotuloDeMotivo(contrato.aviso_encerramento_motivo).toLowerCase()}`
+            : ''}
+          {contrato.aviso_encerramento_por !== null
+            ? ` — avisado por ${nomeDoMembro(contrato.aviso_encerramento_por) ?? '—'}`
+            : ''}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap gap-3">
+        <Button type="button" size="sm" onClick={() => setDialogo('encerrar')}>
+          Encerrar
+        </Button>
+
+        {temAviso ? (
+          <>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setDialogo('alterar')}>
+              Alterar aviso
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={desfazer.isPending}
+              onClick={confirmarDesfazerAviso}
+            >
+              Desfazer aviso
+            </Button>
+          </>
+        ) : (
+          <Button type="button" variant="secondary" size="sm" onClick={() => setDialogo('avisar')}>
+            Avisar encerramento
+          </Button>
+        )}
+      </div>
+
+      {erro && dialogo === null ? (
+        <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+          {erro}
+        </p>
+      ) : null}
+
+      <DialogoDesfecho
+        modo="encerrar"
+        aberto={dialogo === 'encerrar'}
+        onClose={fechar}
+        onConfirmar={confirmarEncerrarOuCancelar}
+        pendente={encerrar.isPending}
+        erro={erro}
+        // Aviso vencido: pré-preenchido com o motivo/obrigações do aviso e a
+        // data TRAVADA no dia do aviso (passado, aceito pela guarda 7) -- "o
+        // sistema não age, mas entrega o formulário pronto" (dívida 167).
+        motivoInicial={avisoVencido ? (contrato.aviso_encerramento_motivo ?? 'vencimento') : 'vencimento'}
+        dataInicial={avisoVencido ? (contrato.aviso_encerramento_em as string) : hojeIso}
+        obrigacoesIniciais={avisoVencido ? (contrato.aviso_encerramento_obrigacoes ?? '') : ''}
+        dataMax={hojeIso}
+        dataTravada={avisoVencido}
+      />
+
+      <DialogoDesfecho
+        modo={dialogo === 'alterar' ? 'alterar' : 'avisar'}
+        aberto={dialogo === 'avisar' || dialogo === 'alterar'}
+        onClose={fechar}
+        onConfirmar={confirmarAvisoOuAlteracao}
+        pendente={programar.isPending}
+        erro={erro}
+        motivoInicial={dialogo === 'alterar' ? (contrato.aviso_encerramento_motivo ?? 'rescisao') : 'rescisao'}
+        dataInicial={dialogo === 'alterar' ? ((contrato.aviso_encerramento_em as string) ?? amanhaIso) : amanhaIso}
+        obrigacoesIniciais={dialogo === 'alterar' ? (contrato.aviso_encerramento_obrigacoes ?? '') : ''}
+        dataMin={amanhaIso}
+      />
     </section>
   );
 }
