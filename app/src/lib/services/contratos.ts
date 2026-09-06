@@ -76,6 +76,21 @@ export type MotivoDeEncerramento = 'vencimento' | 'rescisao' | 'distrato';
 export type ParteDeAssinatura = 'empresa' | 'cliente';
 export type ViaDeAssinatura = 'presencial' | 'email' | 'whatsapp' | 'correios' | 'outro';
 
+/**
+ * Uma linha de `contrato_assinaturas` (§4.5) -- SELADA, só leitura pelo app
+ * (`contrato_assinaturas_select`); quem escreve é sempre
+ * `registrar_assinatura_de_contrato`. `arquivo_path` fica nulo até o gate do
+ * Storage abrir (dívida 143) -- a ficha mostra "documento não anexado".
+ */
+export interface Assinatura {
+  parte: ParteDeAssinatura;
+  nome_signatario: string;
+  via: ViaDeAssinatura;
+  assinado_em: DataHoraISO;
+  arquivo_path: string | null;
+  observacao: string | null;
+}
+
 /** O recorte da lista (D3, §8.5): "em andamento" e o default, com selo pro aviso. */
 export type FiltroDeContrato = 'andamento' | 'encerrados' | 'todos';
 
@@ -223,6 +238,21 @@ export async function apagarContrato(contratoId: UUID): Promise<void> {
   if (!data || data.length === 0) {
     throw new Error('Você não tem permissão para apagar este contrato, ou ele já não existe mais.');
   }
+}
+
+/**
+ * As DUAS linhas fixas (empresa/cliente) da seção 3 da ficha (T8). Tabela
+ * SELADA -- só `select` -- então este é um `.from(...)`, nunca uma RPC. Mais
+ * recente primeiro é irrelevante aqui (no máximo duas linhas, uma por parte,
+ * pela PK); a ordem não importa porque o consumo é sempre por `parte`.
+ */
+export async function listarAssinaturasDoContrato(contratoId: UUID): Promise<Assinatura[]> {
+  const { data, error } = await supabase
+    .from('contrato_assinaturas')
+    .select('parte, nome_signatario, via, assinado_em, arquivo_path, observacao')
+    .eq('contrato_id', contratoId);
+  if (error) throw error;
+  return data ?? [];
 }
 
 /**

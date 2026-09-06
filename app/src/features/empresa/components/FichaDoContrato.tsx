@@ -1,0 +1,750 @@
+import { useId, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Button, CLASSE_SELECT_VIDRO, GlassCard, Input, InputMoeda, cn } from '../../../components/ui';
+import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
+import { desfechoDoContrato, normalizarDiaDeVencimento, podeGerirContrato, rotuloDePeriodicidade } from '../../../lib/contratos';
+import { formatBRL, formatData, parseValorBRL } from '../../../lib/format';
+import {
+  useAnalisarContrato,
+  useApagarContrato,
+  useAssinaturasDoContrato,
+  useAtualizarContrato,
+  useRegistrarAssinatura,
+} from '../../../lib/hooks/useContratos';
+import type {
+  AlteracaoDeContrato,
+  Contrato,
+  FiltroDeContrato,
+  ParteDeAssinatura,
+  Periodicidade,
+  ViaDeAssinatura,
+} from '../../../lib/services/contratos';
+import { traduzirErroDeContrato } from '../../../lib/services/contratos';
+import type { Cliente } from '../../../lib/services/clientes';
+import type { Setor } from '../../../lib/services/hierarquia';
+import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
+import type { DataHoraISO, MembroDoEspaco, UUID } from '../../../types';
+
+/**
+ * A ficha do contrato selecionado (T8: seções 1 a 3; a seção 4 -- desfecho --
+ * é a T9, que ACRESCENTA a este mesmo arquivo). Casco: `FichaDoPedido`
+ * (`PedidosDoEspaco.tsx`) -- um painel abaixo da tabela, aberto pela linha,
+ * não um `Dialog` modal.
+ *
+ * ⚠️ Chamador remonta este componente por `key={contrato.id}` (`ContratosPage`
+ * -- ver o comentário lá): trocar de linha selecionada reresseta todo o
+ * estado local do formulário sem precisar do padrão `carregadoDe` de
+ * `PoliticaDoEspaco.tsx`. Dentro de uma mesma seleção, o refetch pós-mutação
+ * NÃO ressincroniza os campos digitados -- mesma doutrina daquele arquivo: a
+ * pessoa acabou de salvar o que está vendo.
+ *
+ * ── Seção 1: "mesma tela, dois modos" (molde `PoliticaDoEspaco.tsx`) ─────────
+ * Editável SÓ em rascunho E para quem `podeGerirContrato` -- as duas condições
+ * juntas, nunca uma sozinha: um dono de OUTRO setor não deveria ver os campos
+ * como editáveis, mesmo com o contrato em rascunho (a policy `contratos_update`
+ * recusaria depois, e a UI não oferece o que ela recusa). Fora dessas duas
+ * condições os campos vêm em leitura, lendo direto de `contrato` (nunca do
+ * estado local do formulário).
+ *
+ * `Enviar para análise` é a MESMA `atualizarContrato` (`AlteracaoDeContrato`
+ * aceita `status`) -- salva os campos editados e transiciona numa chamada só;
+ * `Salvar` só persiste os campos, sem tocar `status`.
+ *
+ * `Apagar` mora AQUI (não na seção 4) e é gated por
+ * `desfechoDoContrato(contrato, hoje) === 'apagar'` -- NÃO por um segundo
+ * predicado escrito no JSX (dívida 164): é a mesma pura que decide o que a
+ * seção 4 (T9) desenha para os outros três retornos.
+ *
+ * ── Seção 2: os dois botões passam `p_aprovado` LITERAL ──────────────────────
+ * `Aprovar` chama `analisar.mutate({ aprovado: true, ... })`, `Devolver` chama
+ * com `aprovado: false` -- nunca uma variável de estado que possa ser
+ * `undefined`. NÃO existe um terceiro caminho ("Analisar" + seletor).
+ *
+ * ── Seção 3: o diálogo espelha as guardas 6-9 (§6.4) ─────────────────────────
+ * Parte por DOIS botões fixos (empresa/cliente, nunca um `select`), via por um
+ * `select` com os CINCO valores, nome e data obrigatórios com o botão
+ * desabilitado enquanto o nome estiver em branco. O campo de anexo NÃO
+ * aparece -- o gate do Storage não está aberto (dívida 143).
+ *
+ * ── Nenhum update otimista nas cinco RPCs ────────────────────────────────────
+ * Ver docblock do topo de `useContratos.ts`: mostrar "aprovado"/"assinado" e
+ * reverter depois que o banco recusou por alçada seria mentir sobre
+ * autorização.
+ */
+export function FichaDoContrato({
+  contrato,
+  hoje,
+  espacoId,
+  situacao,
+  vinculo,
+  clientes,
+  setores,
+  membros,
+}: {
+  contrato: Contrato;
+  hoje: Date;
+  espacoId: UUID | null;
+  situacao: FiltroDeContrato;
+  vinculo: MeuVinculo | null;
+  clientes: readonly Cliente[];
+  setores: readonly Setor[];
+  membros: readonly MembroDoEspaco[];
+}) {
+  const podeGerir = podeGerirContrato(
+    vinculo
+      ? { papel: vinculo.papel ?? '', permissoes: vinculo.permissoes, escopo: vinculo.escopo ?? '', setorId: vinculo.setorId }
+      : null,
+    { setor_id: contrato.setor_id },
+  );
+
+  function nomeDoMembro(usuarioId: UUID | null): string | null {
+    if (usuarioId === null) return null;
+    const nome = membros.find((m) => m.usuario_id === usuarioId)?.nome;
+    return nome !== null && nome !== undefined && nome.trim() !== '' ? nome : 'membro removido';
+  }
+
+  return (
+    <GlassCard padding="none" data-testid="contrato-ficha" className="border-t border-border-glass">
+      <SecaoIdentificacao
+        contrato={contrato}
+        espacoId={espacoId}
+        situacao={situacao}
+        podeGerir={podeGerir}
+        hoje={hoje}
+        clientes={clientes}
+        setores={setores}
+      />
+      <SecaoAnalise contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} nomeDoMembro={nomeDoMembro} />
+      <SecaoAssinaturas contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} />
+    </GlassCard>
+  );
+}
+
+/** Rótulo em pt-BR de `ViaDeAssinatura`. Só desta ficha -- não é uma das oito puras de `lib/contratos.ts`. */
+const ROTULOS_VIA: Record<ViaDeAssinatura, string> = {
+  presencial: 'presencial',
+  email: 'e-mail',
+  whatsapp: 'WhatsApp',
+  correios: 'correios',
+  outro: 'outro',
+};
+
+const OPCOES_DE_PERIODICIDADE: Periodicidade[] = ['unica', 'mensal', 'trimestral', 'semestral', 'anual'];
+
+/** `DD/MM` a partir de um ISO com hora ou só data -- os selos e os registros desta ficha não levam ano nas linhas de assinatura. */
+function formatDiaMes(iso: string): string {
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(iso));
+}
+
+/** Campo numérico opcional: vazio vira `null`, nunca `0` -- mesmo motivo de `AddContratoDialog.tsx`. */
+function numeroOuNulo(texto: string): number | null {
+  const t = texto.trim();
+  if (t === '') return null;
+  const n = Number(t.replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Seção 1 -- Identificação e vigência (`6.1`, `6.4`). Editável só em rascunho
+ * E para quem `podeGerirContrato`; nos demais casos, leitura direta de
+ * `contrato`.
+ */
+function SecaoIdentificacao({
+  contrato,
+  espacoId,
+  situacao,
+  podeGerir,
+  hoje,
+  clientes,
+  setores,
+}: {
+  contrato: Contrato;
+  espacoId: UUID | null;
+  situacao: FiltroDeContrato;
+  podeGerir: boolean;
+  hoje: Date;
+  clientes: readonly Cliente[];
+  setores: readonly Setor[];
+}) {
+  const formId = useId();
+  const atualizar = useAtualizarContrato(espacoId, situacao);
+  const apagar = useApagarContrato(espacoId, situacao);
+  const [erro, setErro] = useState<string | null>(null);
+  const [paraApagar, setParaApagar] = useState(false);
+
+  const editavel = contrato.status === 'rascunho' && podeGerir;
+
+  const [clienteId, setClienteId] = useState(contrato.cliente_id);
+  const [titulo, setTitulo] = useState(contrato.titulo);
+  const [objeto, setObjeto] = useState(contrato.objeto ?? '');
+  const [setorId, setSetorId] = useState(contrato.setor_id ?? '');
+  const [valorPeriodo, setValorPeriodo] = useState(String(contrato.valor_periodo).replace('.', ','));
+  const [periodicidade, setPeriodicidade] = useState<Periodicidade>(contrato.periodicidade);
+  const [diaVencimento, setDiaVencimento] = useState(String(contrato.dia_vencimento));
+  const [dataInicio, setDataInicio] = useState(contrato.data_inicio);
+  const [dataFim, setDataFim] = useState(contrato.data_fim ?? '');
+  const [renovacaoAutomatica, setRenovacaoAutomatica] = useState(contrato.renovacao_automatica);
+  const [avisoDias, setAvisoDias] = useState(String(contrato.aviso_dias));
+  const [slaHoras, setSlaHoras] = useState(contrato.sla_horas === null ? '' : String(contrato.sla_horas));
+  const [indiceReajuste, setIndiceReajuste] = useState(contrato.indice_reajuste ?? '');
+
+  function payload(): AlteracaoDeContrato {
+    return {
+      cliente_id: clienteId as AlteracaoDeContrato['cliente_id'],
+      titulo: titulo.trim(),
+      setor_id: setorId === '' ? null : (setorId as AlteracaoDeContrato['setor_id']),
+      objeto: objeto.trim() === '' ? null : objeto.trim(),
+      valor_periodo: Number.isFinite(parseValorBRL(valorPeriodo)) ? parseValorBRL(valorPeriodo) : 0,
+      periodicidade,
+      dia_vencimento: normalizarDiaDeVencimento(numeroOuNulo(diaVencimento)),
+      data_inicio: dataInicio as AlteracaoDeContrato['data_inicio'],
+      data_fim: dataFim === '' ? null : (dataFim as AlteracaoDeContrato['data_fim']),
+      renovacao_automatica: renovacaoAutomatica,
+      aviso_dias: numeroOuNulo(avisoDias) ?? 90,
+      sla_horas: numeroOuNulo(slaHoras),
+      indice_reajuste: indiceReajuste.trim() === '' ? null : indiceReajuste.trim(),
+    };
+  }
+
+  function salvar(e: FormEvent) {
+    e.preventDefault();
+    setErro(null);
+    atualizar.mutate(
+      { id: contrato.id, alteracoes: payload() },
+      { onError: (err) => setErro(traduzirErroDeContrato(err)) },
+    );
+  }
+
+  function enviarParaAnalise() {
+    setErro(null);
+    atualizar.mutate(
+      { id: contrato.id, alteracoes: { ...payload(), status: 'em_analise' } },
+      { onError: (err) => setErro(traduzirErroDeContrato(err)) },
+    );
+  }
+
+  function confirmarApagar() {
+    setParaApagar(false);
+    apagar.mutate(contrato.id, { onError: (err) => setErro(traduzirErroDeContrato(err)) });
+  }
+
+  const mostrarApagar = desfechoDoContrato(contrato, hoje) === 'apagar' && podeGerir;
+
+  const idTitulo = `${formId}-titulo`;
+  const idObjeto = `${formId}-objeto`;
+  const idDiaVencimento = `${formId}-dia-vencimento`;
+  const idDataInicio = `${formId}-data-inicio`;
+  const idDataFim = `${formId}-data-fim`;
+  const idAvisoDias = `${formId}-aviso-dias`;
+  const idSlaHoras = `${formId}-sla-horas`;
+  const idIndiceReajuste = `${formId}-indice-reajuste`;
+
+  return (
+    <section data-testid="contrato-secao-identificacao" className="flex flex-col gap-4 p-5 sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-base font-semibold text-text-primary">
+          {contrato.numero === null ? 'Rascunho' : `Contrato #${contrato.numero}`} · {contrato.titulo}
+        </h3>
+        {mostrarApagar ? (
+          <Button type="button" variant="secondary" size="sm" onClick={() => setParaApagar(true)}>
+            Apagar
+          </Button>
+        ) : null}
+      </div>
+
+      <form onSubmit={salvar} className="flex flex-col gap-4" noValidate>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${formId}-cliente`} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+              Cliente
+            </label>
+            {editavel ? (
+              <select
+                id={`${formId}-cliente`}
+                className={CLASSE_SELECT_VIDRO}
+                value={clienteId}
+                onChange={(e) => setClienteId(e.target.value as UUID)}
+              >
+                {clientes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nome}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="flex h-11 items-center rounded-control border border-border-glass bg-surface-sunken px-4 text-sm text-text-secondary">
+                {contrato.cliente?.nome ?? '—'}
+              </p>
+            )}
+          </div>
+
+          <Input
+            label="Título"
+            id={idTitulo}
+            value={editavel ? titulo : contrato.titulo}
+            readOnly={!editavel}
+            onChange={(e) => setTitulo(e.target.value)}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={idObjeto} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+            Objeto
+          </label>
+          <textarea
+            id={idObjeto}
+            value={editavel ? objeto : (contrato.objeto ?? '')}
+            rows={3}
+            readOnly={!editavel}
+            onChange={(e) => setObjeto(e.target.value)}
+            className="min-h-20 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40 read-only:bg-surface-sunken"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${formId}-setor`} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+              Setor
+            </label>
+            {editavel ? (
+              <select
+                id={`${formId}-setor`}
+                className={CLASSE_SELECT_VIDRO}
+                value={setorId}
+                onChange={(e) => setSetorId(e.target.value)}
+              >
+                <option value="">Sem setor</option>
+                {setores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nome}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="flex h-11 items-center rounded-control border border-border-glass bg-surface-sunken px-4 text-sm text-text-secondary">
+                {contrato.setor?.nome ?? 'sem setor'}
+              </p>
+            )}
+          </div>
+
+          {editavel ? (
+            <InputMoeda label="Valor do período" value={valorPeriodo} leadingSlot="R$" onChange={setValorPeriodo} />
+          ) : (
+            <Input label="Valor do período" value={formatBRL(contrato.valor_periodo)} readOnly leadingSlot="R$" />
+          )}
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${formId}-periodicidade`} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+              Periodicidade
+            </label>
+            {editavel ? (
+              <select
+                id={`${formId}-periodicidade`}
+                className={CLASSE_SELECT_VIDRO}
+                value={periodicidade}
+                onChange={(e) => setPeriodicidade(e.target.value as Periodicidade)}
+              >
+                {OPCOES_DE_PERIODICIDADE.map((p) => (
+                  <option key={p} value={p}>
+                    {rotuloDePeriodicidade(p)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="flex h-11 items-center rounded-control border border-border-glass bg-surface-sunken px-4 text-sm text-text-secondary">
+                {rotuloDePeriodicidade(contrato.periodicidade)}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* O corte de §2.2, dito na tela -- literal, sob o campo de periodicidade. */}
+        <p className="text-xs text-text-muted">o plano de cobrança ainda não existe nesta versão</p>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Input
+            label="Dia de vencimento"
+            id={idDiaVencimento}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={28}
+            value={editavel ? diaVencimento : String(contrato.dia_vencimento)}
+            readOnly={!editavel}
+            onChange={(e) => setDiaVencimento(e.target.value)}
+          />
+          <Input
+            label="Data de início"
+            id={idDataInicio}
+            type="date"
+            value={editavel ? dataInicio : contrato.data_inicio}
+            readOnly={!editavel}
+            onChange={(e) => setDataInicio(e.target.value)}
+          />
+          <Input
+            label="Data de fim"
+            id={idDataFim}
+            type="date"
+            value={editavel ? dataFim : (contrato.data_fim ?? '')}
+            readOnly={!editavel}
+            hint={editavel ? 'Vazio = vigência indeterminada.' : undefined}
+            placeholder={editavel ? undefined : 'indeterminada'}
+            onChange={(e) => setDataFim(e.target.value)}
+          />
+        </div>
+
+        <label
+          aria-label="Renovação automática"
+          className={cn(
+            'flex items-start gap-3 rounded-glass-sm border border-border-glass bg-surface p-3.5',
+            editavel && 'cursor-pointer transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
+          )}
+        >
+          <input
+            type="checkbox"
+            checked={editavel ? renovacaoAutomatica : contrato.renovacao_automatica}
+            disabled={!editavel}
+            onChange={(e) => setRenovacaoAutomatica(e.target.checked)}
+            className="mt-0.5 size-4 shrink-0 accent-accent-strong focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          />
+          <span className="text-sm">
+            <span className="font-medium text-text-primary">Renovação automática</span>
+            <span className="mt-0.5 block text-text-muted">Registro do combinado — esta versão não age sobre isso.</span>
+          </span>
+        </label>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Input
+            label="Dias de aviso"
+            id={idAvisoDias}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={365}
+            value={editavel ? avisoDias : String(contrato.aviso_dias)}
+            readOnly={!editavel}
+            hint={editavel ? 'Quantos dias antes do fim a lista acende o aviso.' : undefined}
+            onChange={(e) => setAvisoDias(e.target.value)}
+          />
+          <Input
+            label="SLA (horas)"
+            id={idSlaHoras}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={editavel ? slaHoras : (contrato.sla_horas === null ? '' : String(contrato.sla_horas))}
+            readOnly={!editavel}
+            placeholder="Sem prazo prometido"
+            onChange={(e) => setSlaHoras(e.target.value)}
+          />
+          <Input
+            label="Índice de reajuste"
+            id={idIndiceReajuste}
+            value={editavel ? indiceReajuste : (contrato.indice_reajuste ?? '')}
+            readOnly={!editavel}
+            placeholder={editavel ? 'IPCA, IGP-M, sem reajuste…' : '—'}
+            onChange={(e) => setIndiceReajuste(e.target.value)}
+          />
+        </div>
+
+        {erro ? (
+          <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+            {erro}
+          </p>
+        ) : null}
+
+        {editavel ? (
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" size="sm" variant="secondary" disabled={atualizar.isPending}>
+              Salvar
+            </Button>
+            <Button type="button" size="sm" onClick={enviarParaAnalise} disabled={atualizar.isPending}>
+              Enviar para análise
+            </Button>
+          </div>
+        ) : null}
+      </form>
+
+      <ConfirmDialog
+        open={paraApagar}
+        onClose={() => setParaApagar(false)}
+        onConfirm={confirmarApagar}
+        titulo="Apagar contrato"
+        descricao="Este rascunho nunca foi analisado. Apagar é definitivo -- depois de enviado à análise, a única saída passa a ser cancelar."
+        confirmLabel="Apagar"
+      />
+    </section>
+  );
+}
+
+/**
+ * Seção 2 -- Análise e aprovação (`6.2`). Os dois botões passam `p_aprovado`
+ * LITERAL (`true`/`false`); o campo de parecer é obrigatório na tela ANTES de
+ * ser obrigatório no banco (guarda 6), e fica desabilitado enquanto vazio.
+ */
+function SecaoAnalise({
+  contrato,
+  espacoId,
+  podeGerir,
+  nomeDoMembro,
+}: {
+  contrato: Contrato;
+  espacoId: UUID | null;
+  podeGerir: boolean;
+  nomeDoMembro: (usuarioId: UUID | null) => string | null;
+}) {
+  const analisar = useAnalisarContrato(espacoId);
+  const [parecer, setParecer] = useState(contrato.parecer ?? '');
+  const [erro, setErro] = useState<string | null>(null);
+
+  const emAnalise = contrato.status === 'em_analise' && podeGerir;
+  const parecerVazio = parecer.trim() === '';
+
+  function decidir(aprovado: boolean) {
+    setErro(null);
+    analisar.mutate(
+      { contratoId: contrato.id, aprovado, parecer },
+      { onError: (err) => setErro(traduzirErroDeContrato(err)) },
+    );
+  }
+
+  const redator = nomeDoMembro(contrato.criado_por);
+  const analista = nomeDoMembro(contrato.analisado_por);
+  const aprovador = nomeDoMembro(contrato.aprovado_por);
+
+  return (
+    <section data-testid="contrato-secao-analise" className="flex flex-col gap-3 border-t border-border-glass p-5 sm:p-6">
+      <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+        Análise e aprovação
+      </span>
+
+      <p className="text-sm text-text-secondary">
+        {redator !== null ? `redigido por ${redator}` : 'redigido por —'}
+        {analista !== null ? ` · analisado por ${analista}` : ''}
+        {contrato.analisado_em !== null ? ` em ${formatData(contrato.analisado_em)}` : ''}
+        {aprovador !== null ? ` · aprovado por ${aprovador}` : ''}
+      </p>
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="contrato-parecer" className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+          Parecer
+        </label>
+        <textarea
+          id="contrato-parecer"
+          value={emAnalise ? parecer : (contrato.parecer ?? '')}
+          rows={3}
+          readOnly={!emAnalise}
+          onChange={(e) => setParecer(e.target.value)}
+          placeholder={emAnalise ? 'O parecer é obrigatório para aprovar ou devolver.' : '—'}
+          className="min-h-20 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40 read-only:bg-surface-sunken"
+        />
+      </div>
+
+      {erro ? (
+        <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+          {erro}
+        </p>
+      ) : null}
+
+      {emAnalise ? (
+        <div className="flex flex-wrap gap-3">
+          <Button type="button" size="sm" disabled={parecerVazio || analisar.isPending} onClick={() => decidir(true)}>
+            Aprovar
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={parecerVazio || analisar.isPending}
+            onClick={() => decidir(false)}
+          >
+            Devolver
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * Seção 3 -- Assinaturas (`6.3`, D2 sem provedor). Duas linhas fixas
+ * (empresa/cliente); o diálogo espelha as guardas 6-9 de
+ * `registrar_assinatura_de_contrato` (§6.4): parte por DOIS botões, via por
+ * `select` com os cinco valores, nome e data obrigatórios.
+ */
+function SecaoAssinaturas({
+  contrato,
+  espacoId,
+  podeGerir,
+}: {
+  contrato: Contrato;
+  espacoId: UUID | null;
+  podeGerir: boolean;
+}) {
+  const assinaturas = useAssinaturasDoContrato(contrato.id);
+  const registrar = useRegistrarAssinatura(espacoId);
+  const [aberto, setAberto] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const [parte, setParte] = useState<ParteDeAssinatura>('empresa');
+  const [nome, setNome] = useState('');
+  const [via, setVia] = useState<ViaDeAssinatura>('email');
+  const [assinadoEm, setAssinadoEm] = useState('');
+
+  // Assinar exige `status in ('aprovado','vigente')` (guarda 5, §6.4) -- a
+  // tela não oferece o botão fora dessa janela, mesmo para quem `podeGerir`.
+  const podeAssinar = podeGerir && (contrato.status === 'aprovado' || contrato.status === 'vigente');
+
+  function abrirParaAssinar(parteEscolhida: ParteDeAssinatura) {
+    setErro(null);
+    setParte(parteEscolhida);
+    setNome('');
+    setVia('email');
+    setAssinadoEm('');
+    setAberto(true);
+  }
+
+  function confirmar(e: FormEvent) {
+    e.preventDefault();
+    if (nome.trim() === '' || assinadoEm === '') return;
+    registrar.mutate(
+      {
+        contratoId: contrato.id,
+        parte,
+        nome: nome.trim(),
+        via,
+        assinadoEm: `${assinadoEm}T00:00:00.000Z` as DataHoraISO,
+        arquivo: null,
+        observacao: null,
+      },
+      {
+        onSuccess: () => setAberto(false),
+        onError: (err) => setErro(traduzirErroDeContrato(err)),
+      },
+    );
+  }
+
+  function linhaDe(parteAlvo: ParteDeAssinatura) {
+    return assinaturas.data?.find((a) => a.parte === parteAlvo) ?? null;
+  }
+
+  const OPCOES_DE_VIA: ViaDeAssinatura[] = ['presencial', 'email', 'whatsapp', 'correios', 'outro'];
+
+  return (
+    <section data-testid="contrato-secao-assinaturas" className="flex flex-col gap-3 border-t border-border-glass p-5 sm:p-6">
+      <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">Assinaturas</span>
+
+      <ul className="flex flex-col gap-2 text-sm">
+        {(['empresa', 'cliente'] as const).map((p) => {
+          const linha = linhaDe(p);
+          return (
+            <li
+              key={p}
+              data-testid={`contrato-assinatura-${p}`}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border-glass bg-surface px-3 py-2"
+            >
+              <span className="text-text-secondary">
+                <span className="font-medium text-text-primary capitalize">{p}</span>
+                {' — '}
+                {linha === null ? (
+                  <span className="text-text-muted italic">não registrada</span>
+                ) : (
+                  <>
+                    assinada por {linha.nome_signatario}, em {formatDiaMes(linha.assinado_em)}, via{' '}
+                    {ROTULOS_VIA[linha.via]}
+                  </>
+                )}
+              </span>
+              {podeAssinar ? (
+                <Button type="button" variant="secondary" size="sm" onClick={() => abrirParaAssinar(p)}>
+                  Registrar assinatura
+                </Button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* Gate do Storage fechado (dívida 143) -- nenhum campo de anexo aparece. */}
+      <p className="text-xs text-text-muted">documento não anexado</p>
+
+      <p className="text-xs text-text-muted">
+        registro interno — não substitui assinatura eletrônica qualificada
+      </p>
+
+      {aberto ? (
+        <form
+          onSubmit={confirmar}
+          className="flex flex-col gap-3 rounded-glass-sm border border-border-glass bg-surface-sunken p-4"
+        >
+          <div className="flex gap-2">
+            {(['empresa', 'cliente'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={parte === p}
+                onClick={() => setParte(p)}
+                className={cn(
+                  'h-9 flex-1 rounded-control border px-3 text-sm font-medium capitalize',
+                  parte === p
+                    ? 'border-accent bg-accent-strong text-accent-contrast'
+                    : 'border-border-glass bg-surface text-text-secondary hover:bg-surface-hover',
+                )}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+
+          <Input
+            label="Quem assinou"
+            value={nome}
+            autoComplete="off"
+            onChange={(e) => setNome(e.target.value)}
+          />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="contrato-assinatura-via" className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+                Via
+              </label>
+              <select
+                id="contrato-assinatura-via"
+                className={CLASSE_SELECT_VIDRO}
+                value={via}
+                onChange={(e) => setVia(e.target.value as ViaDeAssinatura)}
+              >
+                {OPCOES_DE_VIA.map((v) => (
+                  <option key={v} value={v}>
+                    {ROTULOS_VIA[v]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Input
+              label="Data do ato"
+              type="date"
+              value={assinadoEm}
+              onChange={(e) => setAssinadoEm(e.target.value)}
+            />
+          </div>
+
+          {erro ? (
+            <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+              {erro}
+            </p>
+          ) : null}
+
+          <div className="flex gap-3">
+            <Button type="button" variant="secondary" size="sm" onClick={() => setAberto(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" size="sm" disabled={nome.trim() === '' || assinadoEm === '' || registrar.isPending}>
+              Confirmar assinatura
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  );
+}

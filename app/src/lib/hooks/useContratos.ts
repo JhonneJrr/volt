@@ -6,6 +6,7 @@ import {
   criarContrato,
   desfazerAvisoDeEncerramento,
   encerrarContrato,
+  listarAssinaturasDoContrato,
   listarContratos,
   programarEncerramento,
   registrarAssinatura,
@@ -70,6 +71,20 @@ export function useContratos(espacoId: UUID | null, situacao: FiltroDeContrato) 
     queryKey: [...CHAVE_CONTRATOS, espacoId, situacao],
     queryFn: () => listarContratos(espacoId as UUID, situacao),
     enabled: espacoId !== null,
+  });
+}
+
+/**
+ * `6.3` -- as DUAS linhas fixas (empresa/cliente) da seção 3 da ficha (T8).
+ * Chave PRÓPRIA (não `CHAVE_CONTRATOS`): tabela SELADA, sem `criarHooksCrud`
+ * nenhum tocando nela. `enabled` cai fora enquanto não há contrato
+ * selecionado -- a ficha só monta este hook com um id de verdade.
+ */
+export function useAssinaturasDoContrato(contratoId: UUID | null) {
+  return useQuery({
+    queryKey: ['contratos', 'assinaturas', contratoId],
+    queryFn: () => listarAssinaturasDoContrato(contratoId as UUID),
+    enabled: contratoId !== null,
   });
 }
 
@@ -206,8 +221,11 @@ export function useRegistrarAssinatura(espacoId: UUID | null) {
       arquivo: string | null;
       observacao: string | null;
     }) => registrarAssinatura(contratoId, parte, nome, via, assinadoEm, arquivo, observacao),
-    onSuccess: () => {
+    onSuccess: (_dado, variaveis) => {
       invalidarContratosEPedidos(queryClient, espacoId);
+      // Chave PRÓPRIA de `useAssinaturasDoContrato` -- sem isto a seção 3
+      // continuaria mostrando "não registrada" até um refetch por outro motivo.
+      queryClient.invalidateQueries({ queryKey: ['contratos', 'assinaturas', variaveis.contratoId] });
       avisar.sucesso('Assinatura registrada');
     },
     onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),

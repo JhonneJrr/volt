@@ -4,11 +4,13 @@ import { Plus } from 'lucide-react';
 import { Button, GlassCard, cn } from '../../components/ui';
 import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { AddContratoDialog } from './components/AddContratoDialog';
+import { FichaDoContrato } from './components/FichaDoContrato';
 import {
   ehTabelaAusente,
   useClientes,
   useContratos,
   useCriarContrato,
+  useMembros,
   useMeuVinculo,
   useSetores,
 } from '../../lib/hooks';
@@ -63,9 +65,14 @@ export function ContratosPage() {
   const { vinculo } = useMeuVinculo();
   const clientes = useClientes(espacoId);
   const setores = useSetores(espacoId);
+  const membros = useMembros(espacoId);
   const [searchParams, setSearchParams] = useSearchParams();
   const situacaoParam = searchParams.get('situacao');
   const situacao: FiltroDeContrato = ehSituacao(situacaoParam) ? situacaoParam : 'andamento';
+  // A ficha abre PELA LINHA (T8), casco de `FichaDoPedido`/`PedidosDoEspaco.tsx`
+  // -- não é um `Dialog`. `key={selecionado.id}` no uso, abaixo, remonta a
+  // ficha inteira ao trocar de linha, em vez do padrão `carregadoDe`.
+  const [selecionadoId, setSelecionadoId] = useState<string | null>(null);
 
   function irPara(nova: FiltroDeContrato) {
     setSearchParams(
@@ -89,6 +96,7 @@ export function ContratosPage() {
   const lista = ativa.data ?? [];
   const tabelaAusente = ativa.isError && ehTabelaAusente(ativa.error);
   const hoje = new Date();
+  const selecionado = lista.find((c) => c.id === selecionadoId) ?? lista[0] ?? null;
 
   const contagens: Record<FiltroDeContrato, number | null> = {
     andamento: andamento.data?.length ?? null,
@@ -186,12 +194,33 @@ export function ContratosPage() {
             </thead>
             <tbody>
               {lista.map((c) => (
-                <LinhaDeContrato key={c.id} contrato={c} hoje={hoje} />
+                <LinhaDeContrato
+                  key={c.id}
+                  contrato={c}
+                  hoje={hoje}
+                  selecionada={selecionado?.id === c.id}
+                  onClick={() => setSelecionadoId(c.id)}
+                />
               ))}
             </tbody>
           </table>
         </div>
       )}
+
+      {/* `key={selecionado.id}` remonta a ficha ao trocar de linha -- ver docblock do componente. */}
+      {selecionado ? (
+        <FichaDoContrato
+          key={selecionado.id}
+          contrato={selecionado}
+          hoje={hoje}
+          espacoId={espacoId}
+          situacao={situacao}
+          vinculo={vinculo}
+          clientes={clientes.data ?? []}
+          setores={setores.data ?? []}
+          membros={membros.data ?? []}
+        />
+      ) : null}
 
       <AddContratoDialog
         open={dialogoAberto}
@@ -268,10 +297,31 @@ function SeletorDeSituacao({
   );
 }
 
-/** Uma linha da lista -- os `data-testid` são contrato com o smoke da T12, cravados no plano. */
-function LinhaDeContrato({ contrato, hoje }: { contrato: Contrato; hoje: Date }) {
+/**
+ * Uma linha da lista -- os `data-testid` são contrato com o smoke da T12,
+ * cravados no plano. Clicável (molde `PedidosDoEspaco.tsx`): abre a ficha
+ * (T8) do contrato desta linha, abaixo da tabela.
+ */
+function LinhaDeContrato({
+  contrato,
+  hoje,
+  selecionada,
+  onClick,
+}: {
+  contrato: Contrato;
+  hoje: Date;
+  selecionada: boolean;
+  onClick: () => void;
+}) {
   return (
-    <tr data-testid="contrato-linha" className="border-b border-border-glass/60 last:border-0">
+    <tr
+      data-testid="contrato-linha"
+      onClick={onClick}
+      className={cn(
+        'cursor-pointer border-b border-border-glass/60 last:border-0',
+        selecionada ? 'bg-accent-soft/40' : 'hover:bg-surface-hover',
+      )}
+    >
       <th scope="row" className="num px-5 py-3 text-left font-medium text-text-primary sm:px-6">
         {/*
           `sem número` (minúsculo, sem a palavra "Contrato") é o rótulo DESTA
