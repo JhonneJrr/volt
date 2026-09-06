@@ -37,6 +37,15 @@
 -- Idempotente (`if exists`). PG 17.6 (Supabase). ASCII puro.
 -- ============================================================================
 
+--  AS DUAS TABELAS DA FASE 2 CAEM PRIMEIRO, E ISTO NAO E ESCOPO ALHEIO: elas
+-- tem FK COMPOSTA para `contratos (espaco_id, id)` (`fk_aditivo_contrato` e
+-- `fk_cobranca_contrato`, 0058), entao o `drop table public.contratos` abaixo
+-- BATE NA FK enquanto elas existirem. Sem estas duas linhas este arquivo passou
+-- a MENTIR no instante em que a 0058 aplicou. Se a intencao for reverter SO a
+-- fase 2, o arquivo certo e `0058_down.sql`, que preserva `contratos`.
+drop table if exists public.contrato_cobrancas;
+drop table if exists public.contrato_aditivos;
+
 drop table if exists public.contrato_assinaturas;
 drop table if exists public.contratos;
 
