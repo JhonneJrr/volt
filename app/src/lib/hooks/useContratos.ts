@@ -6,13 +6,19 @@ import {
   criarContrato,
   desfazerAvisoDeEncerramento,
   encerrarContrato,
+  gerarPlanoDeCobranca,
+  listarAditivos,
   listarAssinaturasDoContrato,
+  listarCobrancas,
   listarContratos,
   programarEncerramento,
+  registrarAditivo,
   registrarAssinatura,
+  resumoDoPedidoDeOrigem,
   traduzirErroDeContrato,
   type AlteracaoDeContrato,
   type Contrato,
+  type EntradaDeAditivo,
   type EntradaDeContrato,
   type FiltroDeContrato,
   type MotivoDeEncerramento,
@@ -85,6 +91,46 @@ export function useAssinaturasDoContrato(contratoId: UUID | null) {
     queryKey: ['contratos', 'assinaturas', contratoId],
     queryFn: () => listarAssinaturasDoContrato(contratoId as UUID),
     enabled: contratoId !== null,
+  });
+}
+
+/**
+ * `6.5` -- os aditivos de UM contrato (T4/T6). Chave PROPRIA, mesmo molde de
+ * `useAssinaturasDoContrato`: tabela SELADA, sem `criarHooksCrud`. `enabled`
+ * cai fora enquanto nao ha contrato selecionado.
+ */
+export function useAditivosDoContrato(contratoId: UUID | null) {
+  return useQuery({
+    queryKey: ['contratos', 'aditivos', contratoId],
+    queryFn: () => listarAditivos(contratoId as UUID),
+    enabled: contratoId !== null,
+  });
+}
+
+/**
+ * `6.6` -- o plano de cobranca de UM contrato. Chave PROPRIA. DOIS
+ * consumidores na ficha (o bloco A da secao 5, T6, e `SecaoDesfecho`, T8) --
+ * a mesma chave faz o segundo nao custar consulta nova.
+ */
+export function useCobrancasDoContrato(contratoId: UUID | null) {
+  return useQuery({
+    queryKey: ['contratos', 'cobrancas', contratoId],
+    queryFn: () => listarCobrancas(contratoId as UUID),
+    enabled: contratoId !== null,
+  });
+}
+
+/**
+ * O resumo do pedido de origem (divida 173, §9.2) -- SO LEITURA, nenhuma
+ * mutacao. 🔴 `enabled: pedidoId !== null`: contrato avulso (`pedido_id`
+ * nulo) e o caso COMUM, e sem o `enabled` a ficha dispara uma consulta por
+ * uuid nulo em toda abertura.
+ */
+export function usePedidoDeOrigem(pedidoId: UUID | null) {
+  return useQuery({
+    queryKey: ['contratos', 'pedido-de-origem', pedidoId],
+    queryFn: () => resumoDoPedidoDeOrigem(pedidoId as UUID),
+    enabled: pedidoId !== null,
   });
 }
 
@@ -270,6 +316,47 @@ export function useDesfazerAviso(espacoId: UUID | null) {
     onSuccess: () => {
       invalidarContratosEPedidos(queryClient, espacoId);
       avisar.sucesso('Aviso desfeito');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
+  });
+}
+
+/**
+ * `6.5` -- registra um aditivo e aplica o efeito NO ATO. SEM `onMutate`
+ * (mesma regra do topo do arquivo). 🔴 Invalida TRES chaves: aditivos,
+ * CONTRATOS (o aditivo muda `valor_periodo`/`data_fim` na linha) e cobrancas
+ * (o aviso de B13 e calculado sobre elas). Esquecer a de contratos deixa a
+ * ficha mostrando o valor ANTIGO ao lado do aditivo que acabou de muda-lo.
+ */
+export function useRegistrarAditivo(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ contratoId, entrada }: { contratoId: UUID; entrada: EntradaDeAditivo }) =>
+      registrarAditivo(contratoId, entrada),
+    onSuccess: (_dado, variaveis) => {
+      queryClient.invalidateQueries({ queryKey: ['contratos', 'aditivos', variaveis.contratoId] });
+      invalidarContratosEPedidos(queryClient, espacoId);
+      queryClient.invalidateQueries({ queryKey: ['contratos', 'cobrancas', variaveis.contratoId] });
+      avisar.sucesso('Aditivo registrado');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
+  });
+}
+
+/**
+ * `6.6` -- gera o plano de cobranca. SEM `onMutate`. O toast usa o NUMERO DO
+ * RETORNO, nunca o que a tela pediu -- o laco pula competencia ja faturada e
+ * o teto de 120 para em silencio.
+ */
+export function useGerarPlanoDeCobranca(espacoId: UUID | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ contratoId, primeiraCompetencia }: { contratoId: UUID; primeiraCompetencia: DataISO }) =>
+      gerarPlanoDeCobranca(contratoId, primeiraCompetencia),
+    onSuccess: (geradas, variaveis) => {
+      queryClient.invalidateQueries({ queryKey: ['contratos', 'cobrancas', variaveis.contratoId] });
+      invalidarContratosEPedidos(queryClient, espacoId);
+      avisar.sucesso(`${geradas} cobranças geradas`);
     },
     onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),
   });
