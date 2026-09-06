@@ -1,13 +1,18 @@
 import { expect, test } from 'playwright/test';
 import {
+  cobrancasAtingidasPor,
   contratoVivoDoPedido,
   desfechoDoContrato,
   normalizarDiaDeVencimento,
+  podeAditarContrato,
   podeGerirContrato,
   rotuloDeMotivo,
   rotuloDePeriodicidade,
   rotuloDeSituacao,
+  rotuloDeTipoDeAditivo,
   situacaoDoContrato,
+  totalPrevistoDoContrato,
+  venceAntesDoInicio,
 } from '../src/lib/contratos';
 
 /**
@@ -280,4 +285,111 @@ test('rotuloDePeriodicidade, rotuloDeMotivo, rotuloDeSituacao: cada valor tem te
   expect(rotuloDeSituacao('vigente')).not.toBe('');
   expect(rotuloDeSituacao('a_vencer')).not.toBe('');
   expect(rotuloDeSituacao('valor-desconhecido')).toBe('valor-desconhecido');
+});
+
+// -- As cinco puras da fase Contratos 2 (secao 4.3/9.3 da spec) -------------
+
+test('totalPrevistoDoContrato: soma as nao canceladas, a cancelada sai da conta, vazio e nulo dao zero', () => {
+  const tres = [{ valor: 1000, cancelada_em: null }, { valor: 1000, cancelada_em: null }, { valor: 1000, cancelada_em: null }];
+  expect(totalPrevistoDoContrato(tres)).toBe(3000);
+
+  // A prova inteira: uma das tres cancelada tira exatamente ela da soma.
+  const comUmaCancelada = [
+    { valor: 1000, cancelada_em: null },
+    { valor: 1000, cancelada_em: null },
+    { valor: 1000, cancelada_em: '2026-01-01T00:00:00.000Z' },
+  ];
+  expect(totalPrevistoDoContrato(comUmaCancelada)).toBe(2000);
+
+  // 🔴 O par que o parametro valorPeriodo removido tornou definido: vazio e nulo dao zero, nunca indefinido.
+  expect(totalPrevistoDoContrato([])).toBe(0);
+  expect(totalPrevistoDoContrato(null)).toBe(0);
+
+  // Centavos inteiros: 3 x 416,67 tem de dar 1.250,01 exato, nunca 1250.0099999999998.
+  const tresParcelas = [
+    { valor: 416.67, cancelada_em: null },
+    { valor: 416.67, cancelada_em: null },
+    { valor: 416.67, cancelada_em: null },
+  ];
+  expect(totalPrevistoDoContrato(tresParcelas)).toBe(1250.01);
+});
+
+test('cobrancasAtingidasPor: os dois modos NAO sao o mesmo filtro, e a cancelada/faturada saem dos dois', () => {
+  const vencidaOntem = diasDepois(-1);
+  const venceAmanha = diasDepois(1);
+
+  const vencida = { id: 'venceu', vencimento: vencidaOntem, cancelada_em: null, faturada_em: null };
+  const futura = { id: 'futura', vencimento: venceAmanha, cancelada_em: null, faturada_em: null };
+  const cancelada = { id: 'cancelada', vencimento: venceAmanha, cancelada_em: '2026-01-01T00:00:00.000Z', faturada_em: null };
+  const faturada = { id: 'faturada', vencimento: venceAmanha, cancelada_em: null, faturada_em: '2026-01-01T00:00:00.000Z' };
+
+  const todas = [vencida, futura, cancelada, faturada];
+
+  // 'encerrar' com jaVigorou = true: so a de vencimento POSTERIOR entra -- a vencida (ancora) fica de fora.
+  const encerrarJaVigorou = cobrancasAtingidasPor(todas, 'encerrar', { jaVigorou: true, data: diasDepois(0) });
+  expect(encerrarJaVigorou).toEqual([futura]);
+  expect(encerrarJaVigorou.find((c) => c.id === 'venceu')).toBeUndefined();
+
+  // 🔴 'encerrar' com jaVigorou = false: TODAS as vivas entram, inclusive a vencida.
+  const encerrarNaoVigorou = cobrancasAtingidasPor(todas, 'encerrar', { jaVigorou: false, data: diasDepois(0) });
+  expect(encerrarNaoVigorou).toEqual([vencida, futura]);
+  expect(encerrarNaoVigorou.find((c) => c.id === 'venceu')).toBe(vencida);
+
+  // 'regerar': todas as vivas, e a vencida entra (divida 186).
+  const regerar = cobrancasAtingidasPor(todas, 'regerar', { jaVigorou: true, data: diasDepois(0) });
+  expect(regerar).toEqual([vencida, futura]);
+  expect(regerar.find((c) => c.id === 'venceu')).toBe(vencida);
+
+  // 🔴 a cancelada nao entra em nenhum dos dois modos.
+  expect(encerrarNaoVigorou.find((c) => c.id === 'cancelada')).toBeUndefined();
+  expect(regerar.find((c) => c.id === 'cancelada')).toBeUndefined();
+
+  // 🔴 a FATURADA nao entra em nenhum dos dois modos -- espelho da fronteira com Faturamento.
+  expect(encerrarNaoVigorou.find((c) => c.id === 'faturada')).toBeUndefined();
+  expect(regerar.find((c) => c.id === 'faturada')).toBeUndefined();
+
+  // null/[] -> [] nos dois modos.
+  expect(cobrancasAtingidasPor(null, 'encerrar', { jaVigorou: true, data: diasDepois(0) })).toEqual([]);
+  expect(cobrancasAtingidasPor([], 'regerar', { jaVigorou: true, data: diasDepois(0) })).toEqual([]);
+});
+
+test('podeAditarContrato: vigente que ja comecou aceita aditivo, o mesmo contrato no futuro nao', () => {
+  // Ancora: vigente com vigente_desde ontem -- ja vigorou -- aceita aditivo.
+  expect(podeAditarContrato({ status: 'vigente', vigente_desde: diasDepois(-1) }, HOJE)).toBe(true);
+
+  // 🔴 O par que prende a guarda 5 na tela: o MESMO contrato, so com vigente_desde amanha -- nao aceita.
+  expect(podeAditarContrato({ status: 'vigente', vigente_desde: diasDepois(1) }, HOJE)).toBe(false);
+
+  expect(podeAditarContrato({ status: 'aprovado', vigente_desde: null }, HOJE)).toBe(false);
+  expect(podeAditarContrato({ status: 'encerrado', vigente_desde: diasDepois(-100) }, HOJE)).toBe(false);
+});
+
+test('venceAntesDoInicio: vencimento antes do dia de inicio, so na competencia do proprio mes de inicio', () => {
+  function dataComDia(dia: number, deslocamentoMeses = 0): string {
+    const d = new Date(Date.UTC(HOJE.getUTCFullYear(), HOJE.getUTCMonth() + deslocamentoMeses, dia));
+    return d.toISOString().slice(0, 10);
+  }
+  function competenciaDoMes(deslocamentoMeses: number): string {
+    return dataComDia(1, deslocamentoMeses);
+  }
+
+  const inicioDia20 = dataComDia(20);
+
+  // Inicio dia 20, vencimento dia 10, na competencia do proprio mes de inicio: vence antes.
+  expect(venceAntesDoInicio(competenciaDoMes(0), 10, inicioDia20)).toBe(true);
+
+  // Ancora: a competencia SEGUINTE ja nao e mais a primeira -- nao vence antes.
+  expect(venceAntesDoInicio(competenciaDoMes(1), 10, inicioDia20)).toBe(false);
+
+  // Inicio dia 1: nenhum dia de vencimento (minimo 1) fica antes dele.
+  const inicioDia1 = dataComDia(1);
+  expect(venceAntesDoInicio(competenciaDoMes(0), 10, inicioDia1)).toBe(false);
+});
+
+test('rotuloDeTipoDeAditivo: os quatro tipos tem texto, desconhecido devolve o proprio valor', () => {
+  expect(rotuloDeTipoDeAditivo('reajuste')).not.toBe('');
+  expect(rotuloDeTipoDeAditivo('valor')).not.toBe('');
+  expect(rotuloDeTipoDeAditivo('prazo')).not.toBe('');
+  expect(rotuloDeTipoDeAditivo('escopo')).not.toBe('');
+  expect(rotuloDeTipoDeAditivo('valor-desconhecido')).toBe('valor-desconhecido');
 });

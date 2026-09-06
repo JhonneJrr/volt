@@ -186,6 +186,132 @@ export function rotuloDeMotivo(v: string): string {
   return ROTULOS_MOTIVO[v] ?? v;
 }
 
+/**
+ * As cinco puras da fase Contratos 2 (`6.5` aditivos, `6.6` plano de
+ * cobranca). Mesma regra do topo do arquivo: nada de React, nada de Supabase.
+ */
+
+/** Uma linha de `contrato_cobrancas` (§5.2 da spec), so os tres campos que as puras abaixo leem. */
+export interface Cobranca {
+  vencimento: string;
+  cancelada_em: string | null;
+  faturada_em: string | null;
+}
+
+/**
+ * O total previsto do plano de cobranca -- soma o `valor` das nao canceladas.
+ *
+ * 🔴 NAO recebe `valorPeriodo` de proposito (§4.3/§9.3 da spec): com esse
+ * parametro o retorno para lista vazia seria indefinido (valorPeriodo? zero?
+ * valorPeriodo x 12?), e a tela mostraria um total falso num contrato sem
+ * plano. Sem ele, "contrato sem plano" (lista vazia ou nula) tem UMA resposta:
+ * zero, que a tela exibe como "nenhuma cobranca prevista", nunca "R$ 0,00".
+ *
+ * Soma em CENTAVOS INTEIROS (`Math.round(v * 100)`) para bater com o
+ * `numeric` exato do Postgres -- em float, 3 x 416,67 dao 1250,0099999999998.
+ */
+export function totalPrevistoDoContrato(
+  cobrancas: readonly { valor: number; cancelada_em: string | null }[] | null | undefined,
+): number {
+  if (!cobrancas) return 0;
+  const centavos = cobrancas.reduce((soma, c) => {
+    if (c.cancelada_em !== null) return soma;
+    return soma + Math.round(c.valor * 100);
+  }, 0);
+  return centavos / 100;
+}
+
+/**
+ * A previa de quantas cobrancas um desfecho atinge (B16) -- e os dois modos
+ * NAO sao o mesmo filtro:
+ *
+ * - `'encerrar'`: nao canceladas, nao faturadas, e -- SO SE `jaVigorou` --
+ *   com `vencimento` posterior a `contexto.data`. Com `jaVigorou = false`,
+ *   todas as nao canceladas e nao faturadas.
+ * - `'regerar'`: TODAS as nao canceladas e nao faturadas (§7.5), vencida
+ *   inclusive (divida 186).
+ *
+ * ⚠️ A perna `faturada_em is null` esta nos DOIS modos, e e o espelho exato
+ * do SQL -- esquece-la prometeria cancelar o que o banco nao cancela.
+ */
+export function cobrancasAtingidasPor<T extends Cobranca>(
+  cobrancas: readonly T[] | null | undefined,
+  modo: 'encerrar' | 'regerar',
+  contexto: { jaVigorou: boolean; data: string },
+): T[] {
+  if (!cobrancas) return [];
+
+  const vivas = cobrancas.filter((c) => c.cancelada_em === null && c.faturada_em === null);
+
+  if (modo === 'regerar') return vivas;
+
+  if (!contexto.jaVigorou) return vivas;
+
+  const dataRef = paraData(contexto.data);
+  return vivas.filter((c) => paraData(c.vencimento) > dataRef);
+}
+
+/**
+ * "Este contrato aceita aditivo hoje?" -- o espelho da guarda 5 de
+ * `registrar_aditivo_de_contrato` (§6.2 da spec): 'vigente' e ja vigorou
+ * (`vigente_desde` hoje ou no passado).
+ *
+ * 🔴 NAO se deriva de `desfechoDoContrato`, de proposito: as duas leem
+ * `vigente_desde` e a tentacao de reusar e imediata, mas o aditivo tem
+ * pergunta propria -- reusar faria o botao de aditivo aparecer e sumir junto
+ * com o de encerrar, e a primeira mudanca numa das duas quebraria a outra em
+ * silencio.
+ *
+ * 🔴 E NAO OLHA ALCADA. Responde "este contrato aceita aditivo?", nao "esta
+ * pessoa pode aditar?" -- a segunda e `podeGerirContrato`, e a tela COMPOE as
+ * duas (`podeGerir && podeAditarContrato(...)`). Sem esta frase, o nome
+ * convida a leitura errada, e quem lesse `podeAditar === true` como "pode"
+ * mostraria o botao a quem leva `42501` da guarda 4.
+ */
+export function podeAditarContrato(
+  contrato: { status: StatusContrato; vigente_desde: string | null },
+  hoje: Date,
+): boolean {
+  if (contrato.status !== 'vigente') return false;
+  if (contrato.vigente_desde === null) return false;
+  return paraData(contrato.vigente_desde) <= inicioDoDia(hoje);
+}
+
+/**
+ * O aviso da primeira competencia (divida 175): a primeira cobranca do plano
+ * pode vencer ANTES do inicio do contrato (ex.: inicio dia 20, vencimento dia
+ * 10 -- a cobranca de outubro venceria em 10/10, antes do inicio em 20/10).
+ * So vale para a competencia do PROPRIO mes de inicio -- a partir do mes
+ * seguinte o contrato ja esta em curso havia muito, e a comparacao deixa de
+ * fazer sentido.
+ */
+export function venceAntesDoInicio(
+  competencia: string,
+  diaVencimento: number,
+  dataInicio: string,
+): boolean {
+  const dataComp = paraData(competencia);
+  const dataIni = paraData(dataInicio);
+
+  const mesmoMes =
+    dataComp.getUTCFullYear() === dataIni.getUTCFullYear() && dataComp.getUTCMonth() === dataIni.getUTCMonth();
+  if (!mesmoMes) return false;
+
+  return diaVencimento < dataIni.getUTCDate();
+}
+
+const ROTULOS_TIPO_ADITIVO: Record<string, string> = {
+  reajuste: 'Reajuste',
+  valor: 'Valor',
+  prazo: 'Prazo',
+  escopo: 'Escopo',
+};
+
+/** Rotulo em portugues do tipo de aditivo. Valor desconhecido devolve ele mesmo. */
+export function rotuloDeTipoDeAditivo(v: string): string {
+  return ROTULOS_TIPO_ADITIVO[v] ?? v;
+}
+
 const ROTULOS_SITUACAO: Record<string, string> = {
   rascunho: 'Rascunho',
   em_analise: 'Em análise',
