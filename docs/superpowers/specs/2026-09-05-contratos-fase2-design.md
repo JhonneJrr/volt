@@ -745,6 +745,26 @@ cobra as duas que faltavam na guarda 7** — cujas pernas de data têm
 justificativas diferentes em §6.2 (*"não retroage"* × *"depois do fim não altera
 nada"*) e, portanto, mensagens diferentes.
 
+🔴 **E há UMA exceção, escrita aqui para não ser reinventada nem "corrigida": a
+perna de NULO da guarda 6.** Ela divide o `if` **e** a mensagem
+(`c_tipo_invalido`) com a perna da lista, e mesmo assim tem negativa própria —
+são as **duas primeiras** do caso 3 (§10.2). **Por quê:** o modo de falhar dela é
+**o `if` inteiro não disparar**. Sem o `p_tipo is null or`, `null not in (...)` é
+`NULL`, `if NULL then` não entra no ramo (doutrina do nulo, fase 1 §4.7.0), o
+tipo nulo **passa** — e a negativa da lista continua **verde**, porque ela chega
+ao ramo. **Nenhuma outra negativa prova que aquele `or` foi escrito.**
+⚠️ **A perna a mais da guarda 9 NÃO é desse tipo** — as duas comparações dela
+falham do mesmo jeito visível, e uma prova que o `if` existe —, e por isso ela
+continua com **uma**. **A exceção é a doutrina do nulo, não uma segunda régua.**
+
+🔴 **A aritmética, para ninguém a refazer errado e "consertar" a contagem:**
+**NOVE `if`** de argumento (1 na guarda 6, 3 na 7, 4 na 8, 1 na 9), **NOVE
+mensagens `c_*` distintas** e **DEZ negativas** — a décima é a do nulo do tipo.
+⚠️ **Negativa não é mensagem:** quem contar mensagens pela lista de negativas de
+§10.2 acha dez e cria uma constante a mais; quem contar negativas pelos `if` acha
+nove e apaga a do nulo. **São nove e dez, e as duas contagens estão certas.**
+É esta linha que §9.4 usa para dimensionar `TEXTOS_22023`.
+
 **O efeito, e ele tem duas metades que não podem trocar de ordem:**
 
 ```
@@ -1258,7 +1278,8 @@ contrato que acaba antes de começar viola `contratos_periodo_coerente`
 (`0057:220-221`) e morreria com `23514`; um que acaba antes do aditivo valer é
 incoerente consigo mesmo.
 
-🔴 **E ela tem negativa própria no teste** (§10.2, caso 3, a oitava) — `'prazo'`
+🔴 **E ela tem negativa própria no teste** (§10.2, caso 3, a décima e última da
+lista) — `'prazo'`
 com `p_data_fim_nova` anterior a `p_vigencia`. ⚠️ **Ela era a única das nove sem
 negativa**, e a ausência era do tipo que não aparece: omitida ou com o limite
 trocado, **a suíte ficava verde** e a guarda só se manifestava em produção como
@@ -1899,10 +1920,31 @@ mudanças, e são as duas mínimas:**
 - **`SecaoDesfecho` (`:1030`) passa a ler as cobranças** — `useCobrancasDoContrato`
   (§9.4), o mesmo hook do bloco A — e a compor
   `cobrancasAtingidasPor(cobrancas, 'encerrar', { jaVigorou, data })` (§9.3);
-- **`DialogoDesfecho` ganha UMA prop de texto** (a prévia já montada) e a
-  renderiza **abaixo** da frase de consequência. ⚠️ **Ela não entra em
-  `CONSEQUENCIA_DO_MODO` (`:848`)**, que é um mapa de **textos fixos**: a prévia
-  é um número que muda com a lista **e com o campo de data**.
+- **`DialogoDesfecho` ganha UMA prop, e ela é uma FUNÇÃO da data** —
+  `previa: (data: DataISO) => string` —, chamada no corpo do diálogo com o `data`
+  do **estado local** dele (`:896`) e renderizada **num `<p>` próprio, IRMÃO e
+  DEPOIS do bloco `{consequencia ? … : null}` (`:1002`), nunca DENTRO dele**.
+
+🔴 **As duas metades da linha acima são conserto, e cada uma fecha um defeito que
+já estava escrito.**
+
+1. **Uma prop de texto já montado NÃO recalcula.** `p_data` é o campo do
+   formulário, e o estado dele é local do diálogo (`useState(dataInicial)`,
+   `:896`): `SecaoDesfecho` só alcança `dataInicial`, então uma prévia composta
+   lá em cima **congela na abertura** — exatamente o que o parágrafo abaixo
+   proíbe. **A função é a fronteira certa:** `SecaoDesfecho` continua dona das
+   cobranças e da regra (`cobrancasAtingidasPor`), o diálogo continua dono da
+   data, e **nenhum dos dois precisa do estado do outro**.
+2. 🔴 **`CONSEQUENCIA_DO_MODO` é `Partial` e `'encerrar'` NÃO TEM entrada**
+   (`:848`; o comentário de `:845-847` diz por quê — a frase do encerrar é o
+   `hint` sob o campo de data, que fala do CAMPO e não do ato). **Logo *"abaixo
+   da frase de consequência"* não descreve lugar nenhum no modo que mais precisa
+   da prévia:** aninhada no ternário, ela nunca renderiza no `'encerrar'`; solta
+   sem regra, cada modo a põe num lugar diferente. **A prévia é incondicional; a
+   consequência é que é opcional.**
+
+⚠️ **Ela não entra em `CONSEQUENCIA_DO_MODO`**, que é um mapa de **textos
+fixos**: a prévia é um número que muda com a lista **e com o campo de data**.
 
 🔴 **E ela recalcula quando o usuário mexe na data.** No modo `'encerrar'` o
 alcance é `vencimento > p_data` (§8.1), e `p_data` é o **campo do formulário**,
@@ -2084,10 +2126,21 @@ teste, porque não se testa a ausência de uma função).
   🔴 **E o `_` do nome do parâmetro sai junto**: `_dado` é o que faz o oxlint
   aceitar o argumento ignorado, e deixá-lo esconderia a mudança do próximo leitor.
 - **`traduzirErroDeContrato`** (`lib/services/contratos.ts:410`) ganha as frases
-  novas — uma por guarda de `22023` das duas RPCs, **mais a do `raise` de
+  novas. 🔴 **Uma por MENSAGEM — isto é, uma por constante `c_*` de `22023` —, e
+  NÃO uma por guarda.** `TEXTOS_22023` (`:379`) é um mapa cujas chaves são o
+  `message` **cru e exato** que a RPC levanta (`TEXTOS_22023[bruta]`, `:421`):
+  toda mensagem sem chave própria cai no genérico *"Não foi possível salvar:
+  verifique os dados informados"*, **sem erro nenhum que denuncie a falta**.
+  ⚠️ **"Uma por guarda" contaria errado para menos:** a guarda 7 do aditivo tem
+  **três** mensagens e a guarda 8 tem **quatro** (§6.2), e sete das nove frases
+  sumiriam. ⚠️ **"Uma por negativa do caso 3" contaria errado para mais:** as
+  duas negativas da guarda 6 dividem `c_tipo_invalido` (§5.4).
+  **São QUATORZE chaves novas:** **nove** do aditivo (1 da guarda 6, 3 da 7,
+  4 da 8, 1 da 9 — a aritmética de §5.4), **quatro** de
+  `gerar_plano_de_cobranca` (guardas 6 a 9, §7.2) e **a do `raise` de
   periodicidade desconhecida** (§7.3), que não é guarda mas usa o mesmo código.
-  **Sem elas o usuário lê o texto cru do Postgres**, que é o que a função existe
-  para evitar.
+  **Sem elas o usuário lê o texto genérico**, que é o que a função existe para
+  evitar.
 - **`app/src/types/database.ts`** ganha as duas tabelas e as duas RPCs, **e a
   assinatura mudada de `encerrar_contrato`**. ⚠️ **Escrito à mão** — dívidas
   93/110/153 se repetindo, registradas de novo e não consertadas.
@@ -2418,6 +2471,19 @@ ninguém supor cobertura que não existe.
   defesa é a forma** — cada linha da tabela de §9.2 carrega o estado no próprio
   predicado, em vez de depender da linha de cima —, **e o roteiro manual do dono
   (§14, passo 4)**, que abre a ficha de um contrato encerrado.
+- 🔴 **O espelho de B9 na tela** (§9.2, a linha `periodicidade = 'unica'`): a
+  frase *"cobrança única de R$ X — contrato sem plano recorrente"* e a **ausência
+  dos botões** naquele contrato. Pela mesma razão dos dois itens acima — o smoke
+  abre **uma** ficha, e o mock dela é **mensal** porque as asserções 1 e 2
+  dependem das quatro cobranças; um contrato `'unica'` exigiria um segundo mock e
+  uma segunda navegação. ⚠️ **Esta lacuna estava ESCONDIDA numa asserção do
+  §10.4** que ninguém conseguiria escrever no arquivo; declará-la aqui é o
+  conserto. **A defesa é tripla e nenhuma é a tela:** a negativa de banco do caso
+  5 (§10.2, `'unica'` → `22023`, zero linhas) prova que a RPC recusa; **a forma
+  da tabela de §9.2** põe a periodicidade **acima** das duas linhas que oferecem
+  botão, entre os vetos; e o roteiro manual do dono (§14, passo 2) olha a ficha
+  de um contrato `'unica'`. 🔴 **O que fica sem prova é só a composição em JSX**,
+  como nos dois itens acima — nunca a regra.
 - **A renderização das duas prévias** (§9.2.1 e a do "Gerar plano de novo").
   `cobrancasAtingidasPor` tem **seis provas de unidade** nos dois modos (§10.1);
   o que fica sem teste é a **composição em JSX** e o recálculo ao mexer no campo
@@ -2447,8 +2513,21 @@ asserções:
    cobrança ainda não existe nesta versão"*) **não aparece em lugar nenhum**.
    ⚠️ **Com âncora positiva na mesma prova** — a seção 5 está lá —, senão uma
    ficha que não renderizasse **nada** passaria;
-5. **num contrato `'unica'`**, a seção mostra *"cobrança única"* e **não** o
-   botão de gerar plano (o espelho de B9 na tela).
+5. 🔴 **os botões da seção 5 APARECEM nesta ficha** — *"Gerar plano de novo"* e
+   *"Registrar aditivo"* —, que é a linha *"com cobranças, `aprovado`/`vigente`,
+   com `podeGerir`"* de §9.2 na tela. ⚠️ **É a âncora POSITIVA das duas lacunas
+   de §10.3** (o gate de `podeGerir` e a ordem do `if` em contrato encerrado):
+   as negativas delas não têm teste, e sem esta asserção uma seção 5 que **nunca**
+   mostrasse botão nenhum ficaria indistinguível de uma que os esconde certo.
+
+🔴 **A quinta asserção MUDOU nesta revisão, e a que saiu era inexequível.** Ela
+dizia *"num contrato `'unica'`, a seção mostra 'cobrança única' e não o botão"* —
+e **este arquivo abre UMA ficha, de UM contrato**, cujo mock é mensal e tem as
+quatro cobranças de que as asserções 1 e 2 dependem. Aferir a antiga exigiria um
+segundo mock e uma **segunda navegação**, que é literalmente o que §10.3 recusa
+duas vezes (*"a política é UM smoke, um clique"*). **O espelho de B9 na tela
+virou lacuna declarada em §10.3**, com a defesa escrita — e não uma asserção que
+o implementador descobriria impossível no meio da tarefa.
 
 **Nenhuma asserção de contagem de nav** — §9.1, e repeti-la aqui é como se cria
 a 23ª asserção frágil.
@@ -2776,6 +2855,11 @@ tem de redescobri-la como bug.
    última no **mês corrente + 11**. 🔴 **Se aparecerem treze, pare a fase** — é a
    ambiguidade que B4 existe para matar, e o cliente descobre antes do sistema.
    Confira também que o vencimento de cada uma cai **no mês da competência**.
+   🔴 **E abra a ficha de um contrato de periodicidade `'unica'`** (todo contrato
+   vindo de pedido nasce assim): a seção 5 tem de dizer *"cobrança única … —
+   contrato sem plano recorrente"* e **não oferecer botão de gerar plano**. **Se
+   o botão aparecer, pare** — ele leva `22023` da guarda 6, e esta é uma das
+   quatro lacunas de tela declaradas em §10.3, todas sem teste automático.
 3. **Reajuste, e veja o que NÃO muda** (`6.5`, B1/B13). Registre um aditivo de
    **reajuste de 10%**. O valor do contrato sobe; 🔴 **as doze cobranças já
    geradas continuam com o valor ANTIGO**, e a tela tem de avisar que há N
