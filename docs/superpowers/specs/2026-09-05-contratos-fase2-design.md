@@ -143,6 +143,59 @@ explicitamente entre:
 - **(c)** deixar como está e tratar na conciliação de Faturamento — descartável,
   mas tem de ser descartado **por escrito**.
 
+### ✅ DECIDIDO em 06/09: a saida (a), com fundamento pesquisado
+
+O dono mandou **descobrir como o mercado faz** em vez de escolher no palpite. A
+pesquisa deu resposta e uma **fronteira que nenhuma das três opções via**.
+
+**O que o mercado faz**, e a distinção é contábil, não de tela:
+
+| Momento | O que se faz | Por quê |
+|---|---|---|
+| Nada foi pago ainda | **anula** a cobrança (fica no registro, saldo zero) | não houve movimento de dinheiro a desfazer |
+| Já foi pago | **nota de crédito** referenciando a original **+ devolução** | apagar destruiria a trilha do que entrou |
+
+E a regra que atravessa as duas: **nunca apagar** — nem anulada, nem creditada.
+Bate com a doutrina que este repo já aplica desde a fase 1 (a D3 do dono:
+encerramento vira histórico e nunca some).
+
+**A norma de reconhecimento de receita fecha o caso:** cliente que cancela antes
+do serviço — receita não reconhecida **não pode ser reconhecida**. Contrato que
+nunca vigorou não prestou serviço nenhum, **logo nada é devido**, vencido ou não.
+
+**Então:** o efeito de `encerrar_contrato` passa a depender do **mesmo
+predicado `v_ja_vigorou`** que já governa o status (fase 1, §8.2) — desfecho
+`'cancelado'` cancela **todas** as cobranças não faturadas; desfecho
+`'encerrado'` continua cancelando **só as futuras**, porque as passadas
+cobriram serviço que existiu.
+
+⚠️ **Um predicado, três consumidores.** `v_ja_vigorou` já decide o status e as
+guardas 6 e 7. Passa a decidir também o alcance do cancelamento. **Se ele mudar,
+mudam os três** — escrever isso no comentário da função é obrigatório.
+
+### 🔴 A FRONTEIRA que a pesquisa revelou — e que é a costura com Faturamento
+
+**`contrato_cobrancas` é PREVISÃO, não fatura emitida.** A fatura nasce no setor
+10. Isso significa que cancelar a linha do plano equivale ao **"anular"** da
+tabela acima — e **só funciona enquanto nada foi emitido**.
+
+🔴 **Se Faturamento já emitiu fatura a partir daquela linha, cancelar o plano
+NÃO desfaz nada.** Ali o caso vira **nota de crédito**, que pertence ao setor
+10 — e esta fase **não a implementa**.
+
+**O que esta fase DEVE fazer a respeito, ainda que não resolva:**
+1. `contrato_cobrancas` nasce com o alvo de FK que Faturamento vai usar para
+   dizer *"esta fatura veio desta cobrança"* — sem ele, ninguém consegue
+   descobrir depois se uma linha cancelada já virou fatura;
+2. o efeito de cancelamento **cancela só o que ainda não virou fatura**, e o
+   critério tem de ser legível no banco, não suposto;
+3. **fica escrito que a nota de crédito é do setor 10** — e que faturar sobre
+   cobrança cancelada é o defeito que aquela fase tem de barrar.
+
+⚠️ **Se isto não for escrito agora, Faturamento redescobre como bug**, com
+fatura viva de contrato cancelado — que é exatamente o cenário que esta
+pergunta existe para impedir.
+
 ⚠️ **Nenhuma das três está decidida.** Foi a tentativa de decidir isso **junto**
 com a pré-vigência e o encerramento programado que produziu a rodada de
 consertos que se contradiziam.
