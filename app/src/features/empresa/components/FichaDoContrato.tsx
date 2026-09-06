@@ -889,6 +889,7 @@ function DialogoDesfecho({
   dataMin,
   dataMax,
   dataTravada = false,
+  previa,
 }: {
   modo: ModoDeDialogoDesfecho;
   aberto: boolean;
@@ -902,6 +903,12 @@ function DialogoDesfecho({
   dataMin?: string;
   dataMax?: string;
   dataTravada?: boolean;
+  /** A prévia do desfecho (B16, §9.2.1) -- FUNÇÃO da data porque o campo é
+   * estado LOCAL deste diálogo: uma prop de texto já montado congelaria na
+   * abertura e divergiria do toast assim que a pessoa mexesse na data.
+   * Só `'encerrar'` e `'cancelar'` passam esta prop -- `programar_encerramento`
+   * ('avisar'/'alterar') não toca em cobrança nenhuma. */
+  previa?: (data: DataISO) => string;
 }) {
   const formId = useId();
   const [motivo, setMotivo] = useState<MotivoDeEncerramento>(motivoInicial);
@@ -1013,6 +1020,8 @@ function DialogoDesfecho({
 
         {consequencia ? <p className="text-xs text-text-muted">{consequencia}</p> : null}
 
+        {previa ? <p className="text-sm text-text-secondary">{previa(data as DataISO)}</p> : null}
+
         {erro ? (
           <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
             {erro}
@@ -1059,6 +1068,17 @@ function SecaoDesfecho({
   const encerrar = useEncerrarContrato(espacoId);
   const programar = useProgramarEncerramento(espacoId);
   const desfazer = useDesfazerAviso(espacoId);
+
+  // A prévia do desfecho (B16, §9.2.1) -- o MESMO hook do bloco A (a chave é
+  // a mesma `contrato.id`, então este segundo consumidor não custa consulta
+  // nova). `SecaoDesfecho` continua dona das cobranças e da regra
+  // (`cobrancasAtingidasPor`); o diálogo continua dono da data -- por isso a
+  // prévia desce como FUNÇÃO, nunca como texto já montado.
+  const cobrancas = useCobrancasDoContrato(contrato.id).data ?? [];
+  const previaDesfecho =
+    (jaVigorou: boolean) =>
+    (data: DataISO): string =>
+      `${cobrancasAtingidasPor(cobrancas, 'encerrar', { jaVigorou, data }).length} cobranças serão canceladas`;
 
   const [dialogo, setDialogo] = useState<ModoDeDialogoDesfecho | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -1151,6 +1171,9 @@ function SecaoDesfecho({
           dataInicial={hojeIso}
           obrigacoesIniciais=""
           dataTravada
+          // 'cancelar' trava a data em hoje e `jaVigorou` é sempre falso --
+          // a prévia diz TODAS (§4.1), dita ANTES do clique.
+          previa={previaDesfecho(false)}
         />
       </section>
     );
@@ -1227,6 +1250,10 @@ function SecaoDesfecho({
         obrigacoesIniciais={avisoVencido ? (contrato.aviso_encerramento_obrigacoes ?? '') : ''}
         dataMax={hojeIso}
         dataTravada={avisoVencido}
+        // Este contrato já vigorou (é o par que decidiu 'encerrar' em vez de
+        // 'cancelar' em `desfechoDoContrato`) -- a prévia recalcula a cada
+        // tecla no campo de data (§8.1: `vencimento > p_data`).
+        previa={previaDesfecho(true)}
       />
 
       <DialogoDesfecho
