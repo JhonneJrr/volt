@@ -143,6 +143,25 @@ de brief ou item de relatório, não processo novo.
 |---|---|---|---|
 | 1 | **Vermelho pré-conserto colado no relatório.** Teste de regressão roda ANTES do conserto e o vermelho vai literal no relatório. | Teste escrito depois do conserto não prova nada sobre o conserto. | Uma linha no brief do implementador; sem o vermelho colado, a tarefa não fecha. |
 
+🔴 **A suíte `visual-empresa` ESTOURA a janela de espera do harness — e isso
+quebra o contrato de encerramento do subagente.** Medido em 06/09, quatro vezes
+na mesma fase.
+
+Ela leva **~9,7 a 10+ minutos**, e o limite de primeiro plano é de **600s**:
+passando disso, o harness joga o comando para segundo plano e o subagente fica
+**sem o resultado**. Aí as duas regras se contradizem — ele não pode commitar
+sem a prova, e não pode encerrar anunciando espera. **Quatro agentes desta fase
+travaram exatamente aí**, deixando trabalho pronto e não commitado.
+
+**O que fazer no despacho:** mandar o subagente rodar **por ARQUIVO**
+(`--project=visual-empresa tests/visual-empresa/<arquivo>.spec.ts`), que leva
+segundos. **A suíte inteira é do orquestrador**, no portão de fecho, onde há
+quem espere a notificação.
+
+⚠️ **Não é indisciplina do agente** — é limite de ambiente. Cobrar o contrato
+de encerramento sem dar um caminho que caiba na janela só produz o mesmo
+resultado com mais culpa.
+
 🔴 **A exceção que a regra 1 tem em migration — e ela já apareceu DUAS vezes,
 em fases diferentes (04 e 05/09).** Quando a passada deliberadamente incompleta
 é uma **migration**, o **bloco de auto-verificação NÃO pode estar na forma
