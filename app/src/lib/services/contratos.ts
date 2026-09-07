@@ -600,6 +600,12 @@ const TEXTOS_22023: Record<string, string> = {
  * apagar um cliente com historico contratual. NAO e `23503` (essa e a
  * violacao de um FK `no action` postergado, nao `restrict`) -- mesma
  * distincao de `fk_oportunidade_cliente` em `onboarding.ts`.
+ * `23001` OU `23503` -- `fk_item_contrato` (`on delete restrict`, 0060 Bloco D):
+ * apagar um contrato faturado. Aqui o codigo DEPENDE DA VERSAO do Postgres,
+ * medido em 07/09: `23001` (`restrict_violation`) no PGlite 18.3, onde a
+ * suite roda, e `23503` (`foreign_key_violation`) em producao, PG 17.6 --
+ * os DOIS precisam de tratamento, ou a mensagem tecnica escapa hoje (preso a
+ * `23001`) ou no dia do upgrade do Supabase para o PG 18 (preso a `23503`).
  * Demais codigos: devolve a mensagem crua (ja escrita para o usuario pelas
  * RPCs desta migration) ou um texto generico quando ela vier vazia.
  */
@@ -618,6 +624,9 @@ export function traduzirErroDeContrato(erro: unknown): string {
   }
   if (codigo === '23001' && bruta.includes('fk_contrato_cliente')) {
     return 'Este cliente tem contratos e não pode ser removido.';
+  }
+  if ((codigo === '23001' || codigo === '23503') && bruta.includes('fk_item_contrato')) {
+    return 'Este contrato tem faturas emitidas e não pode ser removido.';
   }
   if (bruta.trim() !== '') return bruta;
   return 'Não foi possível salvar agora. Tente de novo.';

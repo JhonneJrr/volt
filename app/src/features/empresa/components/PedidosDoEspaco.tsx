@@ -48,16 +48,22 @@ import type { UUID } from '../../../types';
  * cair para o UUID cru quando a pessoa saiu da empresa -- o rótulo vira
  * "membro removido".
  *
- * ── Os cinco estados do recebível, na ordem que a spec fixa ─────────────────
+ * ── Os seis estados do recebível, na ordem que a spec fixa (§10.6) ──────────
  * `recebível cancelado` (o PEDIDO está cancelado -- pergunta feita ANTES de
  * olhar `transacao_id`, porque cancelar zera o `transacao_id` de toda
- * parcela) · `pendente` (`efetivada === false`) · `recebido`
+ * parcela) · `substituído pela fatura #N` (`substituida_por_fatura_id` não é
+ * nula -- a D3 apagou a transação da parcela E gravou a fatura que a
+ * substituiu no MESMO passo; pergunta feita ANTES de olhar `transacao_id`
+ * nulo, senão o recebível substituído seria lido como "alguém apagou o
+ * lançamento à mão") · `pendente` (`efetivada === false`) · `recebido`
  * (`efetivada === true`) · `recebível removido` (`transacao_id is null` num
- * pedido APROVADO -- a FK de `pedido_parcelas.transacao_id` é `on delete set
- * null`: alguém apagou o lançamento pela tela de Lançamentos) · `lançamento
- * fora do seu alcance` (`transacao_id` não é nulo e o embed veio `null` -- a
- * RLS de `transacoes_select` recortou por escopo). Os dois últimos NÃO se
- * colapsam: colapsar inventaria um incidente para quem só não tem alcance.
+ * pedido APROVADO, sem fatura substituta -- a FK de
+ * `pedido_parcelas.transacao_id` é `on delete set null`: alguém apagou o
+ * lançamento pela tela de Lançamentos) · `lançamento fora do seu alcance`
+ * (`transacao_id` não é nulo e o embed veio `null` -- a RLS de
+ * `transacoes_select` recortou por escopo). Os dois últimos NÃO se colapsam:
+ * colapsar inventaria um incidente para quem só não tem alcance -- mesma
+ * regra que separa "substituído" de "removido".
  *
  * ── Gating por verbo é conveniência, não segurança ───────────────────────────
  * Quem decide é o banco (`aprovar_pedido`/`cancelar_pedido`, migration 0054).
@@ -555,7 +561,7 @@ function StatusPedido({ status }: { status: Pedido['status'] }) {
 
 /**
  * A ficha do pedido selecionado: itens, totais e uma linha por parcela com os
- * CINCO estados de recebível, avaliados nesta ordem (spec §7.3).
+ * SEIS estados de recebível, avaliados nesta ordem (spec §7.3, §10.6).
  */
 function FichaDoPedido({ pedido }: { pedido: Pedido }) {
   const subtotal = subtotalCent(pedido.itens);
@@ -619,12 +625,15 @@ function FichaDoPedido({ pedido }: { pedido: Pedido }) {
 }
 
 /**
- * Os CINCO estados, na ordem de avaliação que a spec fixa: primeiro pergunta
- * se o PEDIDO foi cancelado (senão uma parcela órfã de um cancelamento normal
- * seria lida como incidente), só depois olha `efetivada`, e só por fim
- * distingue "removido" (o embed é null porque a FK apagou) de "fora do seu
- * alcance" (o embed é null porque a RLS recortou por escopo) -- os dois NUNCA
- * se colapsam.
+ * Os SEIS estados, na ordem de avaliação que a spec fixa (§10.6): primeiro
+ * pergunta se o PEDIDO foi cancelado (senão uma parcela órfã de um
+ * cancelamento normal seria lida como incidente); 🔴 SÓ DEPOIS pergunta se a
+ * fatura substituiu a parcela (`substituida_por_fatura_id` não nula) --
+ * ANTES de olhar `transacao_id`, porque uma parcela substituída também tem
+ * `transacao_id` nulo, e o `if` de "removido" venceria primeiro; só então
+ * olha `efetivada`, e só por fim distingue "removido" (o embed é null porque
+ * a FK apagou, sem fatura substituta) de "fora do seu alcance" (o embed é
+ * null porque a RLS recortou por escopo) -- os dois NUNCA se colapsam.
  */
 function EstadoDoRecebivel({
   pedido,
@@ -633,26 +642,43 @@ function EstadoDoRecebivel({
   pedido: Pedido;
   parcela: Pedido['parcelas'][number];
 }) {
-  const rotulo = (() => {
+  const estado = (() => {
     if (pedido.status === 'cancelado') return 'recebível cancelado' as const;
+    if (parcela.substituida_por_fatura_id !== null) return 'substituído pela fatura' as const;
     if (parcela.transacao !== null) return parcela.transacao.efetivada ? ('recebido' as const) : ('pendente' as const);
     if (parcela.transacao_id === null) return 'recebível removido' as const;
     return 'lançamento fora do seu alcance' as const;
   })();
 
-  const classe: Record<typeof rotulo, string> = {
+  // A coluna guarda um UUID; o rótulo promete o número da fatura, que só o
+  // embed `fatura_substituta:faturas(numero)` entrega. Sem número não se
+  // imprime `#`: o fallback é "substituído por uma fatura", nunca `#undefined`
+  // -- a coluna preenchida já prova o fato, o número só o nomeia (spec §10.6).
+  const numeroDaFaturaSubstituta = parcela.fatura_substituta?.numero;
+  const rotulo =
+    estado === 'substituído pela fatura'
+      ? numeroDaFaturaSubstituta !== undefined
+        ? `substituído pela fatura #${numeroDaFaturaSubstituta}`
+        : 'substituído por uma fatura'
+      : estado;
+
+  const classe: Record<typeof estado, string> = {
     pendente: 'border-accent/40 bg-accent-soft text-accent-strong',
     recebido: 'border-positive/40 bg-positive-soft text-positive',
     'recebível removido': 'border-warning/40 border-dashed bg-warning-soft text-warning',
     'lançamento fora do seu alcance': 'border-border-glass border-dashed bg-surface-sunken text-text-muted',
     'recebível cancelado': 'border-border-glass bg-surface-sunken text-text-muted line-through',
+    // Neutra, no molde de "recebível cancelado" (sem o line-through, que é
+    // específico do cancelamento): substituição é operação regular, não
+    // anomalia -- nunca a classe de aviso (spec §10.6).
+    'substituído pela fatura': 'border-border-glass bg-surface-sunken text-text-muted',
   };
 
   return (
     <span
       className={cn(
         'num rounded-control border px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase',
-        classe[rotulo],
+        classe[estado],
       )}
     >
       {rotulo}

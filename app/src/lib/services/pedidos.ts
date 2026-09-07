@@ -45,14 +45,22 @@ export interface ParcelaDePedido {
   vencimento: DataISO;
   valor: number;
   transacao_id: UUID | null;
+  /** Migration 0060, Bloco E -- preenchida por `emitir_fatura` (D3) quando a fatura substituiu esta parcela. NULA e o caso normal. */
+  substituida_por_fatura_id: UUID | null;
   criado_em: DataHoraISO;
   /**
    * Join do PostgREST. `null` quando a parcela ficou orfa (alguem apagou a
    * transacao pela tela de Lancamentos e a FK fez `set null` -- ver aviso 2
-   * da 0054) -- e o que distingue os CINCO estados da ficha (spec §7.3): sem
-   * este campo "pendente" e "recebido" seriam indistinguiveis.
+   * da 0054) -- e o que distingue os SEIS estados da ficha (spec §7.3, §10.6):
+   * sem este campo "pendente" e "recebido" seriam indistinguiveis.
    */
   transacao: { id: UUID; efetivada: boolean; data: DataISO; valor: number } | null;
+  /**
+   * Join do PostgREST, FK `fk_parcela_substituida_por_fatura` (T5) -- PARA UM
+   * (filho -> pai), por isso OBJETO, nao array (spec §10.6). `null` em toda
+   * parcela nao substituida, que e o caso comum -- `?.` continua obrigatorio.
+   */
+  fatura_substituta: { numero: number } | null;
 }
 
 export interface Pedido {
@@ -145,7 +153,7 @@ export interface EntradaDeItem {
 // contra), e so quebrou quando uma variavel local ganhou o tipo `Pedido[]`.
 // Molde de `services/oportunidades.ts:58-59` -- tambem literal unico.
 const COLUNAS =
-  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, cliente:clientes(nome), itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor)), projeto:pedido_projetos(projeto:projetos(id, nome)), contrato:contratos(id, numero, status)';
+  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, cliente:clientes(nome), itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor), fatura_substituta:faturas(numero)), projeto:pedido_projetos(projeto:projetos(id, nome)), contrato:contratos(id, numero, status)';
 
 /** Mais recente primeiro. */
 export async function listarPedidos(espacoId: UUID): Promise<Pedido[]> {

@@ -18,7 +18,7 @@ import { PoliticaDoEspaco } from './components/PoliticaDoEspaco';
  *
  * ── T7 encaixou o miolo ──────────────────────────────────────────────────────
  * O painel `'pedidos'` é `<PedidosDoEspaco espacoId={espacoId} />` -- a tabela,
- * a ficha dos cinco estados de recebível e o diálogo de criação/edição vivem
+ * a ficha dos seis estados de recebível e o diálogo de criação/edição vivem
  * lá dentro (T6/T7).
  *
  * ── `?novo=` -- a costura com Comercial (T9) ─────────────────────────────────
