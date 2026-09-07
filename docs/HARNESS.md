@@ -49,6 +49,16 @@ pwsh -File C:\Users\felip\.claude\scripts\agy-auditoria.ps1 `
 
 Modelo padrão `gemini-3.8-flash-high`. O envelope já embute `--mode plan` e as
 travas de permissão; `agy models` lista os outros modelos.
+
+🔴 **Chame-o pela ferramenta PowerShell, NUNCA pela Bash.** O `-Preencher` recebe
+uma *hashtable* (`@{ HEAD='...'; ... }`), e o bash a despedaça — o script morre
+em `Cannot convert the "@{" value ... to type Hashtable` e o shell ainda tenta
+executar `}` como comando. ⚠️ **E o hook devolve exit 0 nesse caso**, então a
+falha passa por auditoria limpa se ninguém abrir o arquivo. Medido em 07/09.
+
+⚠️ **Falha de rede sai como `exit=1` com poucos bytes gravados** e o próprio
+script avisa (*"exit diferente de zero, leia o arquivo antes de confiar"*). É só
+repetir — não é cota. Confira a cota com `coleta-cota-agy.ps1` antes de culpá-la.
 Pegadinhas da ponte: `~/.gemini/antigravity-cli/settings.json` (não
 `~/.gemini/settings.json`); regra de permissão precisa de alvo entre parênteses
 (`read_file(*)`, não `read_file`); `--disable-slash-commands` cancela
