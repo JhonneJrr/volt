@@ -379,6 +379,14 @@ afetado**, *"título a receber removido do caixa — o valor não aparece em nen
 previsão"*, em tom de aviso e não de nota de rodapé (§10.3). E **não há RPC de
 religação** nesta fase: refazer o título exigiria decidir conta, data e setor de
 novo — **dívida 190**.
+
+🔴 **E o aviso vale para o nulo ANÔMALO, não para todo nulo:** o efeito
+`'titulo_removido'` de uma nota de crédito **também** zera o `transacao_id` dos
+itens daquele título, **e de propósito** (§9.3). **Esse nulo tem documento por
+trás e não é falha nenhuma** — ele é o quinto estado de §10.3, *"creditado"*, e
+quem os separa é a linha de `fatura_creditos` com o seu snapshot do título
+(§5.4). ⚠️ **Um aviso que dispare nos dois é alarme falso**, e alarme falso
+ensina a ignorar o alarme verdadeiro — que é a dívida 190.
 🔴 **E com N4 o estrago é PARCIAL, o que é melhor e mais difícil de ver:** apagar
 um lançamento tira **um** título de uma fatura de três, e os outros dois
 continuam de pé. **A ficha mostra o estado POR TÍTULO, nunca um estado só para a
@@ -688,10 +696,22 @@ create table if not exists public.fatura_creditos (
                                   'devolucao_criada','sem_titulo')),
   --  CONTRA QUAL TITULO ESTE CREDITO INCIDE (N4). Com um titulo por
   -- vencimento, "creditar a fatura" nao e mais uma frase completa: uma fatura
-  -- de tres vencimentos tem tres saldos. Nulo SO no efeito 'sem_titulo'.
+  -- de tres vencimentos tem tres saldos. NASCE nulo so no efeito 'sem_titulo'.
   -- FK simples, `set null` -- o titulo pode ser apagado depois, e o credito
-  -- continua sendo o documento que foi.
+  -- continua sendo o documento que foi. ATENCAO: no efeito 'titulo_removido' o
+  -- `set null` dispara NA MESMA TRANSACAO, porque quem apaga a transacao e a
+  -- propria RPC. Logo este ponteiro NAO e a trilha -- a trilha sao as tres
+  -- colunas abaixo.
   titulo_id    uuid         references public.transacoes (id) on delete set null,
+  --  O TITULO CREDITADO, GRAVADO -- o que sobrevive ao apagamento (9.3).
+  -- Snapshot, no mesmo molde de fatura_itens.setor_id: e o par
+  -- (vencimento, setor) que IDENTIFICA um titulo (8.4), e `valor_antes` e o
+  -- saldo que ele tinha imediatamente antes deste credito. SEM FK para
+  -- `setores`: uma FK `set null` apagaria justamente a trilha que estas
+  -- colunas existem para guardar.
+  titulo_vencimento  date,
+  titulo_setor_id    uuid,
+  titulo_valor_antes numeric(14,2),
   --  A transacao de SAIDA, quando o dinheiro JA TINHA ENTRADO (9.3).
   -- Nula nos outros tres efeitos. FK simples, `set null`, mesmo motivo de 5.1.
   transacao_id uuid         references public.transacoes (id) on delete set null,
@@ -710,14 +730,56 @@ create table if not exists public.fatura_creditos (
     check ( transacao_id is null or efeito = 'devolucao_criada' ),
   --  CREDITO 'sem_titulo' NUNCA NASCE COM TITULO ALVO. Uma perna so, pelo
   -- mesmo motivo da constraint acima: o `set null` da FK pode zerar
-  -- `titulo_id` depois, e a bi-implicacao derrubaria o apagamento de um
-  -- lancamento com 23514. O nulo depois e legitimo; o nulo no NASCIMENTO de
-  -- um credito que tinha titulo e que nao pode existir -- e disso quem cuida
-  -- e a guarda 7 de 9.3, que e a porta.
+  -- `titulo_id` depois -- e no 'titulo_removido' zera DENTRO da propria RPC --,
+  -- e a bi-implicacao derrubaria tanto essa linha quanto o apagamento de um
+  -- lancamento a mao, com 23514. O nulo depois e legitimo; o nulo no
+  -- NASCIMENTO de um credito que tinha titulo e que nao pode existir -- e
+  -- disso quem cuida e a guarda 7 de 9.3, que e a porta.
   constraint fatura_creditos_titulo_coerente
-    check ( titulo_id is null or efeito <> 'sem_titulo' )
+    check ( titulo_id is null or efeito <> 'sem_titulo' ),
+  --  O TITULO CREDITADO CONTINUA NOMEADO DEPOIS DE APAGADO. E esta constraint,
+  -- e nao a FK, que garante a reconciliacao por titulo: ela olha colunas que
+  -- nenhum `set null` alcanca. `titulo_setor_id` NAO entra na exigencia --
+  -- nulo ali e estado legitimo (avulso, contrato sem setor, 5.3).
+  constraint fatura_creditos_titulo_gravado
+    check ( efeito = 'sem_titulo'
+            or (titulo_vencimento is not null and titulo_valor_antes > 0) )
 );
 ```
+
+> ### 🔴 `titulo_id` SE APAGA SOZINHO, e a trilha não pode morar nele
+>
+> ⚠️ **A versão anterior desta seção dizia *"nulo SÓ no efeito `'sem_titulo'`"* e
+> estava errada por uma transação de distância:** o efeito `'titulo_removido'`
+> **apaga a `transacao` dentro da própria RPC** (§9.3), o `on delete set null`
+> dispara **ali mesmo**, e o crédito recém-gravado fica com `titulo_id` **nulo**
+> antes de a chamada retornar. **A nota de crédito mais consequente da fase — a
+> que zerou um título — era a que perdia o vínculo com o que zerou.**
+>
+> 🔴 **O `check` NÃO derruba a RPC, e isso foi conferido perna a perna:**
+> `fatura_creditos_titulo_coerente` é `titulo_id is null or efeito <>
+> 'sem_titulo'`. No `insert` do crédito, `titulo_id` não é nulo e `efeito` é
+> `'titulo_removido'` → a segunda perna é verdadeira. No `update` implícito do
+> `set null`, `titulo_id` passa a nulo → a **primeira** perna é verdadeira.
+> **As duas passam, e é exatamente para isso que a constraint é de uma perna
+> só** (o comentário dela já dizia). ⚠️ **Fosse bi-implicação, a RPC morreria
+> em `23514` em todo crédito que zerasse um título** — que era o risco a
+> descartar antes de qualquer outra coisa.
+>
+> 🔴 **O conserto é gravar o dado que sobrevive, não fortalecer o ponteiro.** O
+> que identifica um título é o par **`(vencimento, setor)`** (§8.4) e o que
+> torna o crédito reconciliável é **quanto aquele título valia antes dele**.
+> As três colunas são **snapshot**, no mesmo molde de `fatura_itens.setor_id`, e
+> por isso não têm FK: **uma FK `set null` apagaria a trilha pela mesma porta.**
+> ⚠️ **`titulo_id` continua existindo e continua sendo a chave de junção
+> enquanto o título existe** — é ele que a guarda 9 e a guarda 10 de §9.3 usam
+> para somar *"os créditos deste título"*, e um título apagado não recebe
+> crédito novo. **O ponteiro serve ao cálculo; o snapshot serve ao histórico.**
+>
+> ⚠️ **E é por isso que a ordem de escrita da RPC é dura** (§9.3, o efeito):
+> **grava-se o crédito — com as três colunas preenchidas — ANTES do `delete`.**
+> Invertida, o `insert` apontaria para uma `transacao` que já não existe e
+> morreria em `23503`.
 
 🔴 **`efeito` é gravado, não deduzido.** A alternativa — a tela olhar
 `transacao_id` e o estado do título para adivinhar o que aconteceu — **erra no
@@ -732,7 +794,13 @@ indistinção que `faturada_em` existe para impedir do outro lado** (`0058`, §4
 comment on table public.fatura_creditos is
   'Nota de credito sobre UM TITULO de uma fatura (10.5 + N4). FATURADA NAO SE CANCELA, SE CREDITA -- o void (cancelar_fatura) so alcanca fatura sem NENHUM titulo recebido e sem credito nenhum. NAO HA REGUA DE CALENDARIO (N2): o void nao olha o mes da emissao. `numero` por fatura, PK composta: NADA APONTA PARA UM CREDITO.';
 comment on column public.fatura_creditos.titulo_id is
-  'O titulo (transacoes) contra o qual este credito incide (N4). Com um titulo por vencimento, creditar a fatura inteira nao e uma frase completa -- e a RPC RECUSA adivinhar: p_titulo nulo so vale quando a fatura tem um titulo so. Nulo aqui apenas no efeito sem_titulo, ou depois de alguem apagar o lancamento (set null).';
+  'O titulo (transacoes) contra o qual este credito incide (N4). Com um titulo por vencimento, creditar a fatura inteira nao e uma frase completa -- e a RPC RECUSA adivinhar: p_titulo nulo so vale quando a fatura tem um titulo so. NASCE nulo apenas no efeito sem_titulo; vira nulo depois em dois casos, e o segundo e a propria RPC: alguem apagou o lancamento a mao (divida 190), ou o efeito foi titulo_removido, que apaga a transacao na mesma transacao. QUEM GUARDA A TRILHA SAO titulo_vencimento/titulo_setor_id/titulo_valor_antes, nunca esta coluna.';
+comment on column public.fatura_creditos.titulo_vencimento is
+  'SNAPSHOT do vencimento do titulo creditado -- metade da identidade do titulo (8.4), e a metade que sobrevive ao apagamento. Nulo SO no efeito sem_titulo, e fatura_creditos_titulo_gravado prende isso.';
+comment on column public.fatura_creditos.titulo_setor_id is
+  'SNAPSHOT do setor do titulo creditado -- a outra metade da identidade (8.4), e o setor cuja alcada a guarda 8 de 9.3 exigiu. Nulo e estado legitimo (avulso, contrato sem setor), por isso ele NAO entra em fatura_creditos_titulo_gravado. Sem FK de proposito: set null apagaria a trilha.';
+comment on column public.fatura_creditos.titulo_valor_antes is
+  'SNAPSHOT do saldo que o titulo tinha imediatamente ANTES deste credito. E o que torna a reconciliacao possivel depois de o titulo deixar de existir: com ele, valor e efeito, a linha conta a historia inteira sem depender de nenhuma FK.';
 comment on column public.fatura_creditos.efeito is
   'O que aconteceu no caixa, GRAVADO e nao deduzido: titulo_reduzido (o pendente diminuiu) | titulo_removido (o pendente zerou e a linha sumiu) | devolucao_criada (o dinheiro JA TINHA ENTRADO: nasceu uma saida pendente) | sem_titulo (a fatura ja estava sem transacao). Deduzir isto na leitura confunde titulo_removido com sem_titulo, que sao fatos opostos.';
 ```
@@ -983,7 +1051,7 @@ create index if not exists idx_fatura_creditos_transacao
   on public.fatura_creditos (transacao_id);
 
 -- 9.  O TITULO ALVO (N4). Alem do `set null`, e a consulta do saldo POR
---    TITULO -- a guarda 8 de emitir_credito_de_fatura (9.3) roda em toda
+--    TITULO -- a guarda 9 de emitir_credito_de_fatura (9.3) roda em toda
 --    emissao de credito.
 create index if not exists idx_fatura_creditos_titulo
   on public.fatura_creditos (titulo_id)
@@ -1006,8 +1074,14 @@ silêncio da `0057` e da `0058`, e está escrito para não parecer omissão.**
 ⚠️ **Em `fatura_creditos` os únicos índices além da PK são os DOIS de
 transação** (8 e 9): a leitura *"os créditos desta fatura"* a PK
 `(espaco_id, fatura_id, numero)` já serve pelo prefixo, e a leitura *"os créditos
-DESTE TÍTULO"* — que N4 criou e a guarda 8 de §9.3 roda a cada crédito — é o
+DESTE TÍTULO"* — que N4 criou e a guarda 9 de §9.3 roda a cada crédito — é o
 índice 9.
+🔴 **E as três colunas de trilha de §5.4 (`titulo_vencimento`, `titulo_setor_id`,
+`titulo_valor_antes`) NÃO ganham índice**, e a ausência é decisão: elas são lidas
+**junto com a linha do crédito**, sempre pela mesma fatura que a PK já serve —
+tanto na ficha quanto na pura de estado do título (§10.4). ⚠️ **O saldo por
+título continua saindo do índice 9**, que é o caminho quente; a trilha é
+histórico, e histórico se lê por fatura.
 
 ### 5.6 🔴 Bloco E — a coluna nova em `pedido_parcelas`, e o sexto estado do recebível
 
@@ -1560,13 +1634,13 @@ recursão de RLS de §5.8):
 | 6 | as funções existem: as **nove** da `0058` **mais as sete** = **DEZESSEIS** | 🔴 **a conta é `9 + 7`** (🔴 **TRÊS** auxiliares — `posso_no_setor`, `fatura_emitida_por_mim` e `montar_linhas_de_fatura` — **mais quatro RPCs**), e um `count(*)` menor **aborta a própria migration**, que é o que a `0055` fez em produção. **A mensagem tem de dizer o número achado** |
 | 7 | privilégios das funções: as **catorze** chamáveis (as oito da `0058` mais `posso_no_setor`, 🔴 **`fatura_emitida_por_mim`** e as quatro RPCs) com `EXECUTE` para `authenticated` e **zero** linhas para `PUBLIC`/`anon`; 🔴 **`contrato_congelado` E `montar_linhas_de_fatura` continuam sem `EXECUTE` para ninguém** | pega o `grant` esquecido e a **sobrecarga** por assinatura errada (§5.9). 🔴 **A perna de `fatura_emitida_por_mim` tem as DUAS metades e nenhuma é opcional:** sem `EXECUTE` para `authenticated`, a policy de `fatura_itens` morre em `42501` na primeira leitura; com `EXECUTE` para `PUBLIC`, ela nasce aberta. ⚠️ **A perna de `montar_linhas_de_fatura` é nova e é a que mais custa se faltar:** ela é `security definer`, monta linhas de qualquer contrato do cliente e nasceria com `EXECUTE` para `PUBLIC` como toda função |
 | 8 | privilégios das tabelas, **com as duas pernas**: **âncora positiva** — `authenticated` tem `select` nas três novas **e continua tendo** `insert` em `contratos` e `select` em `pedido_parcelas`; **perna negativa** — `authenticated` **não** tem `insert`/`update`/`delete` em nenhuma das três **nem em `pedido_parcelas`** (o `alter table` de §5.6 não pode ter reaberto nada), e `anon` **não** tem `select` em nenhuma | 🔴 é ela que sustenta a armadilha 3 (§5.9): **é o grant que decide se a asserção do teste espera `42501` ou zero linhas** |
-| 9 | as **sete** constraints nomeadas existem, **pelo nome**, em `pg_constraint`: `faturas_total_positivo`, 🔴 **`faturas_status_conhecido`**, `fatura_itens_pro_rata_coerente`, 🔴 **`fatura_itens_cobranca_tem_contrato`** (N5), 🔴 **`uq_fatura_itens_cobranca`**, `fatura_creditos_valor_positivo`, 🔴 **`fatura_creditos_titulo_coerente`** (N4) | ⚠️ sem ela, um `create table if not exists` sobre uma tabela **pré-existente de dev** — o modo normal de reaplicar este arquivo — deixa a tabela **antiga** de pé e a migration passa verde sobre um schema errado. 🔴 **Com N4/N5 isso deixou de ser hipótese:** quem já tinha rodado a versão anterior desta spec tem `faturas` com `contrato_id` e `transacao_id`, e a asserção **15** é a que enxerga isso |
+| 9 | as **oito** constraints nomeadas existem, **pelo nome**, em `pg_constraint`: `faturas_total_positivo`, 🔴 **`faturas_status_conhecido`**, `fatura_itens_pro_rata_coerente`, 🔴 **`fatura_itens_cobranca_tem_contrato`** (N5), 🔴 **`uq_fatura_itens_cobranca`**, `fatura_creditos_valor_positivo`, 🔴 **`fatura_creditos_titulo_coerente`** (N4) e 🔴 **`fatura_creditos_titulo_gravado`** (a trilha do título creditado, §5.4) | ⚠️ sem ela, um `create table if not exists` sobre uma tabela **pré-existente de dev** — o modo normal de reaplicar este arquivo — deixa a tabela **antiga** de pé e a migration passa verde sobre um schema errado. 🔴 **Com N4/N5 isso deixou de ser hipótese:** quem já tinha rodado a versão anterior desta spec tem `faturas` com `contrato_id` e `transacao_id`, e a asserção **15** é a que enxerga isso |
 | 10 | 🔴 `pedido_parcelas.substituida_por_fatura_id` **existe e é `is_nullable = 'YES'`**, lida em `information_schema.columns` | **é a única prova de que o `alter table` de §5.6 rodou** — e de que ninguém a fez `not null`, o que derrubaria a migration numa tabela com linhas em produção |
 | 11 | o default privileges continua como a `0055` deixou, lido em `pg_default_acl` e ⚠️ **mirando `defaclrole = 'postgres'::regrole`** | 🔴 **sem o filtro por papel a asserção passa no PGlite e ABORTA em produção**, onde existem **dois** default ACL de tabela em `public`. **Não "simplifique" este filtro** |
 | 12 | 🔴 `uq_contrato_cobrancas_espaco_id` **existe** (em `pg_indexes`) **e** `contrato_cobrancas.faturada_em` **existe** | são os **dois presentes da `0058` que esta fase é a primeira a usar**, aferidos aqui **no fim** — *"nada do que a `0060` fez os derrubou"*. ⚠️ **Quem fala ANTES do `42830` é o Bloco 0, o pré-voo (§5.11-A)**, e não esta asserção: numa transação só, o que aborta no Bloco D leva o Bloco K junto e esta linha nunca roda |
 | 13 | `pg_get_function_result` é **`jsonb`** nas **três**: `emitir_fatura`, `emitir_credito_de_fatura` e 🔴 **`previa_de_fatura`** | 🔴 **a prova de que os retornos compostos de §5.7 foram escritos** — um executor que "simplificasse" para `integer` deixaria toda a composição de aviso da tela sem os números, **e todo o resto desta migration passaria verde**. ⚠️ **Na prévia é pior:** um retorno escalar ali significa que ela devolve só o total, e a metade que existe para N6 — o pro rata item a item e as parcelas da D3 — **não foi escrita** |
 | 14 | 🔴 **nenhum cargo `nivel = 1` e `protegido` sem `faturar` E `creditar_fatura`** (N1) | é a prova do Bloco J2. ⚠️ **Fail-closed e VACUAMENTE VERDADEIRA num banco sem cargos**, que é o caso do PGlite — por isso ela **não é a prova sozinha**: o caso 3 do teste e o passo 4 de §11.6 são as outras duas (§5.10-B) |
-| 15 | 🔴 **`faturas` NÃO tem as colunas `contrato_id`, `setor_id`, `transacao_id` nem `vencimento`**, e **tem** `cliente_id`, `primeiro_vencimento` e 🔴 **`emitida_do_contrato_id`** (§5.2); **`fatura_itens` TEM `contrato_id`, `setor_id`, `vencimento` e `transacao_id`** — tudo lido em `information_schema.columns` | 🔴 **é a única asserção que enxerga um banco de dev com o schema da versão ANTERIOR desta spec.** `create table if not exists` não recria nada, e **todas as outras quinze passam verdes** sobre uma `faturas` com `contrato_id` — enquanto `emitir_fatura` grava numa coluna que não existe mais e a fase morre em `42703` na primeira emissão. ⚠️ **A perna de `emitida_do_contrato_id` é a mesma armadilha um degrau adiante:** quem já rodou a versão de 06/09 tem a tabela **sem** ela, e a seção 6 da ficha volta a perder a fatura só de avulsos |
+| 15 | 🔴 **`faturas` NÃO tem as colunas `contrato_id`, `setor_id`, `transacao_id` nem `vencimento`**, e **tem** `cliente_id`, `primeiro_vencimento` e 🔴 **`emitida_do_contrato_id`** (§5.2); **`fatura_itens` TEM `contrato_id`, `setor_id`, `vencimento` e `transacao_id`**; 🔴 **e `fatura_creditos` TEM `titulo_vencimento`, `titulo_setor_id` e `titulo_valor_antes`** (§5.4) — tudo lido em `information_schema.columns` | 🔴 **é a única asserção que enxerga um banco de dev com o schema da versão ANTERIOR desta spec.** `create table if not exists` não recria nada, e **todas as outras quinze passam verdes** sobre uma `faturas` com `contrato_id` — enquanto `emitir_fatura` grava numa coluna que não existe mais e a fase morre em `42703` na primeira emissão. ⚠️ **A perna de `emitida_do_contrato_id` é a mesma armadilha um degrau adiante:** quem já rodou a versão de 06/09 tem a tabela **sem** ela, e a seção 6 da ficha volta a perder a fatura só de avulsos |
 | 🔴 **16** | 🔴 **NENHUMA policy de `fatura_itens` NOMEIA `public.faturas` nem `public.fatura_creditos`** — lida em `pg_policy` com `pg_get_expr(polqual, polrelid)` e ⚠️ **regex de PALAVRA INTEIRA** (`~ '\mfaturas\M'`), **nunca `like '%fatura%'`: `fatura_id` e `fatura_emitida_por_mim` estão no predicado e dariam falso positivo**, deixando a asserção vermelha sobre a policy CERTA. **Mais a âncora positiva na mesma asserção: o predicado NOMEIA `fatura_emitida_por_mim`** | 🔴 **é a asserção que a versão de 06/09 não tinha, e é por isso que a recursão passou.** `fatura_itens` é o **fim** da cadeia de §5.8: `fatura_creditos → faturas → fatura_itens → (nada)`. Qualquer referência de volta fecha o ciclo e produz `42P17` em **runtime**, onde nenhum `create policy` reclama — a migration aplica **verde** e toda leitura de faturamento morre depois. ⚠️ **A prosa da armadilha já existia em §5.8 e não impediu o defeito; esta linha aborta a migration.** 🔴 **A âncora positiva não é enfeite:** sem ela, apagar a quarta perna inteira (e com ela a visibilidade de quem emitiu) também passaria verde |
 
 > ### 🔴 A regra da passada vermelha, e ela vale para ESTE bloco
@@ -2628,11 +2702,14 @@ update`, vínculo ativo).
 setor distinto dos itens** (N1 + N5) → `42501`. ⚠️ **É `creditar_fatura`, e não
 `faturar`: anular é desfazer cobrança, e é disso que a segregação trata.**
 🔴 **E AQUI a alçada é sobre TODOS os setores, ao contrário da nota de crédito**
-(§9.3, guarda 4): **o void desfaz o documento INTEIRO** — apaga **todos** os
-títulos e descarimba **todas** as cobranças, de todos os setores. Quem alcança um
-setor só não pode apagar o título do outro. ⚠️ **A diferença entre as duas
-guardas 4 é o ALCANCE DO ATO, não uma inconsistência a "unificar por simetria":
-o void mexe em tudo; o crédito mexe em UM título.**
+(§9.3, 🔴 **guarda 8** — ela não é a 4 de lá, porque a alçada do crédito só pode
+correr **depois** de o título estar resolvido): **o void desfaz o documento
+INTEIRO** — apaga **todos** os títulos e descarimba **todas** as cobranças, de
+todos os setores. Quem alcança um setor só não pode apagar o título do outro.
+⚠️ **A diferença entre as duas guardas de alçada é o ALCANCE DO ATO, não uma
+inconsistência a "unificar por simetria": o void mexe em tudo; o crédito mexe em
+UM título** — 🔴 **e a exceção do `'sem_titulo'` é o crédito voltando a exigir
+todos os setores exatamente quando não há título para restringir o alcance.**
 **Guardas 5–7:** as três condições de §9.1.
 **Guarda 8:** `p_motivo` nulo ou só espaços → `22023`. **Anulação sem motivo não
 é documento.**
@@ -2695,12 +2772,57 @@ returns jsonb            --  {numero, efeito, saldo_do_titulo, saldo_da_fatura}
 language plpgsql security definer set search_path = '' as $$ ... $$;
 ```
 
-**São DEZ guardas** (eram nove; N4 trouxe a do título):
+**São DEZ guardas** (eram nove; N4 trouxe a do título) — e 🔴 **a ORDEM mudou na
+auditoria de 07/09**, ainda que a contagem não:
+
+> ### 🔴 A ALÇADA VEM DEPOIS DO ALVO — a doutrina do nulo aplicada à ORDEM
+>
+> ⚠️ **A versão anterior numerava a alçada como guarda 4 e a resolução de
+> `p_titulo` como guarda 7**, e nessa ordem a primeira é inexecutável: ela
+> pergunta *"o emissor alcança o setor **do título escolhido**?"* — e o título
+> escolhido **ainda não estava escolhido**. Com `p_titulo` **nulo** numa fatura
+> de três títulos, ou apontando para título de **outra** fatura, `s` era nulo ou
+> de fatura alheia, e a chamada saía com `42501` — *"você não tem permissão"* —
+> onde esta spec promete `22023` — *"esta fatura tem N títulos; escolha contra
+> qual o crédito incide"*. **O operador levava uma acusação de alçada por um erro
+> de digitação.**
+>
+> 🔴 **A regra é: resolver o alvo antes de perguntar quem pode tocá-lo** — e
+> **erro de argumento vem antes de erro de permissão** sempre que a permissão
+> depender do argumento. ⚠️ **`emitir_fatura` já faz exatamente isso** e o diz
+> com todas as letras em §8.2 (*"a guarda 4 só pode ser avaliada depois que as
+> linhas existem, porque é a linha que conhece o setor"*): lá o alvo é o
+> conjunto de linhas montado pela auxiliar; **aqui é o título escolhido**. **É a
+> mesma ordem, pela mesma razão, na segunda RPC.**
+>
+> ⚠️ **O que a renumeração NÃO muda:** a régua da alçada continua sendo a do
+> **título** e não a da fatura (o quadro abaixo), e as guardas **7** e **10**
+> **mantêm o número** — as citações delas espalhadas pela spec continuam
+> apontando certo. **Mudaram de número cinco:** `status` (5 → **4**), `p_valor`
+> (6 → **5**), `p_motivo` (9 → **6**), **a alçada (4 → 8)** e o teto (8 → **9**).
 
 **Guardas 1–3:** as comuns.
-**Guarda 4:** 🔴 **`posso_no_setor(v_espaco, s, 'creditar_fatura')` — e `s` é o
-setor DO TÍTULO ESCOLHIDO, não o conjunto dos setores da fatura** (N1 + N4 + N5)
-→ `42501`.
+**Guarda 4:** `status = 'emitida'` → senão `42501`. **Não se credita fatura
+anulada** — não há o que reduzir. ⚠️ **Ela é a primeira das específicas porque
+não depende de nada resolvido**: é o estado do documento que as guardas 1–3 já
+carregaram.
+**Guarda 5:** `p_valor` **nulo** → `22023`; `<= 0` → `22023` (mensagem própria).
+**Guarda 6:** `p_motivo` nulo ou só espaços → `22023`.
+**Guarda 7:** 🔴 **`p_titulo`** (N4) — **nulo numa fatura com MAIS DE UM título**
+→ `22023`: *"esta fatura tem N títulos; escolha contra qual o crédito incide"* ·
+**não é título desta fatura** → `22023` (mensagem própria). ⚠️ **Nulo numa
+fatura de um título só é LEGÍTIMO** — é o caso comum, e a RPC o resolve sozinha.
+🔴 **E nulo numa fatura com ZERO títulos também é LEGÍTIMO**, e é a única porta
+do efeito `'sem_titulo'`: *"mais de um"* é falso quando não há nenhum, e um
+`p_titulo` **não nulo** ali cai na segunda perna, que já tem mensagem.
+🔴 **É esta guarda que produz `v_titulo`** — o título resolvido, com o seu
+`vencimento` e o seu `setor_id` —, **e as guardas 8, 9 e 10 são todas leitoras
+dele**: a 8 pergunta pelo setor dele, a 9 calcula o saldo dele e a 10 compara o
+valor dele. ⚠️ **Quem a mover para depois de qualquer uma das três
+reintroduz o defeito de 07/09 inteiro.**
+**Guarda 8:** 🔴 **`posso_no_setor(v_espaco, s, 'creditar_fatura')` — e `s` é o
+setor DO TÍTULO RESOLVIDO PELA GUARDA 7, não o conjunto dos setores da fatura**
+(N1 + N4 + N5) → `42501`.
 
 > ### 🔴 A ALÇADA DO CRÉDITO É DO TÍTULO, e a do void é da fatura inteira
 >
@@ -2717,22 +2839,21 @@ setor DO TÍTULO ESCOLHIDO, não o conjunto dos setores da fatura** (N1 + N4 + N
 > por este crédito"*) → precisa **daquele** setor. **Exigir mais é exigir alçada
 > sobre dinheiro que o ato não alcança.**
 >
-> ⚠️ **A exceção é o efeito `'sem_titulo'`:** sem título não há setor de onde
-> partir, e aí a exigência **volta a ser sobre todos os setores dos itens** — o
-> crédito reduz o saldo da **fatura**, que é de todos eles. **Fail-closed onde o
-> alvo não existe.**
+> 🔴 **A exceção é o efeito `'sem_titulo'`, e ela é uma REGRA PRÓPRIA, não uma
+> dispensa:** sem título não há setor de onde partir, e aí a exigência **volta a
+> ser sobre TODOS os setores dos itens da fatura** — inclusive os itens **sem
+> setor**, que qualquer escopo alcança (§5.10, terceira perna). O crédito reduz
+> o saldo da **fatura**, que é de todos eles. **Fail-closed onde o alvo não
+> existe.** ⚠️ **Um setor fora do alcance basta para recusar**, exatamente como
+> na guarda 4 do void.
+>
+> 🔴 **É a única regra de alçada desta fase que nasceu sem prova, e agora tem
+> uma:** a asserção do `'sem_titulo'` no caso 8 (§11.2), **com as duas âncoras**.
+> ⚠️ **Sem ela, uma implementação que simplesmente PULASSE a guarda 8 quando não
+> há título passa em todo o resto do caso** — e o operador de um setor credita o
+> saldo de uma fatura que é de dois.
 
-**Guarda 5:** `status = 'emitida'` → senão `42501`. **Não se credita fatura
-anulada** — não há o que reduzir.
-**Guarda 6:** `p_valor` **nulo** → `22023`; `<= 0` → `22023` (mensagem própria).
-**Guarda 7:** 🔴 **`p_titulo`** (N4) — **nulo numa fatura com MAIS DE UM título**
-→ `22023`: *"esta fatura tem N títulos; escolha contra qual o crédito incide"* ·
-**não é título desta fatura** → `22023` (mensagem própria). ⚠️ **Nulo numa
-fatura de um título só é LEGÍTIMO** — é o caso comum, e a RPC o resolve sozinha.
-🔴 **E nulo numa fatura com ZERO títulos também é LEGÍTIMO**, e é a única porta
-do efeito `'sem_titulo'`: *"mais de um"* é falso quando não há nenhum, e um
-`p_titulo` **não nulo** ali cai na segunda perna, que já tem mensagem.
-**Guarda 8:** `p_valor` **maior que o TETO** → `22023`, com o teto na mensagem.
+**Guarda 9:** `p_valor` **maior que o TETO** → `22023`, com o teto na mensagem.
 🔴 **E o teto tem DUAS formas, uma por estado da fatura:**
 
 | Estado | Teto | Mensagem |
@@ -2744,7 +2865,7 @@ do efeito `'sem_titulo'`: *"mais de um"* é falso quando não há nenhum, e um
 >
 > ⚠️ **A versão de 06/09 media sempre contra *"o saldo do título escolhido"*.**
 > Numa fatura sem título nenhum esse saldo é **zero**, e **todo** crédito
-> positivo era recusado pela guarda 8 — o efeito `'sem_titulo'` estava previsto
+> positivo era recusado pelo teto — o efeito `'sem_titulo'` estava previsto
 > na tabela de efeitos, no `check` da coluna `efeito` (§5.4), na constraint
 > `fatura_creditos_titulo_coerente` e numa asserção do caso 8, **e nenhuma
 > chamada podia chegar até ele**.
@@ -2760,7 +2881,7 @@ do efeito `'sem_titulo'`: *"mais de um"* é falso quando não há nenhum, e um
 > ⚠️ **E o teto é do saldo da FATURA de propósito** — sem ele, uma fatura sem
 > título aceitaria crédito acima do que foi cobrado. **A porta continua fechada
 > do lado do dinheiro.**
-**Guarda 9:** `p_motivo` nulo ou só espaços → `22023`.
+
 **Guarda 10:** o título existe, não está efetivado e **foi alterado à mão** →
 `55000` (**mesma frase do void, NÃO a mesma expressão** — ver abaixo).
 
@@ -2782,7 +2903,7 @@ do efeito `'sem_titulo'`: *"mais de um"* é falso quando não há nenhum, e um
 🔴 **A expressão da guarda 10 é `transacoes.valor <> saldo_do_TÍTULO_antes_deste_crédito`,
 e NUNCA `<> faturas.total`.** O saldo do título é **a soma dos itens que apontam
 para ele** menos **os créditos já emitidos contra ele**
-(`fatura_creditos` com aquele `titulo_id`) — a mesma conta da guarda 8. A perna
+(`fatura_creditos` com aquele `titulo_id`) — a mesma conta da guarda 9. A perna
 da data compara com **o vencimento daquele título**, não com um vencimento da
 fatura, que não existe mais (§5.2).
 
@@ -2819,11 +2940,34 @@ são tocados por este crédito.**
 | existe, **`efetivada = false`**, e o crédito **zera** o pendente | 🔴 **apaga a `transacao`** (previsão não realizada) | `'titulo_removido'` |
 | existe, 🔴 **`efetivada = true`** (o dinheiro **entrou**) | 🔴 **cria uma `transacao` de SAÍDA, `efetivada = false`**, no valor do crédito, gravada em `fatura_creditos.transacao_id` | `'devolucao_criada'` |
 
-🔴 **A primeira linha só é alcançável por causa das guardas 7 e 8 corrigidas
+🔴 **A primeira linha só é alcançável por causa das guardas 7 e 9 corrigidas
 acima** — `p_titulo` nulo é legítimo na fatura de zero títulos, e o teto ali é o
 saldo da **fatura**. ⚠️ **Quem "endurecer" qualquer uma das duas de volta apaga
 esta linha da tabela sem apagar o valor `'sem_titulo'` do `check` de §5.4**, e a
 fase volta a ter um efeito documentado que nenhuma chamada produz.
+
+> ### 🔴 A ORDEM DE ESCRITA, e ela não é detalhe de implementação
+>
+> **Em toda perna, o `insert` em `fatura_creditos` vem ANTES de tocar o caixa**,
+> e as três colunas de trilha (§5.4) são preenchidas **do título como ele está
+> agora**: `titulo_vencimento` e `titulo_setor_id` do título resolvido pela
+> guarda 7, `titulo_valor_antes` = **o saldo que a guarda 9 acabou de calcular**.
+>
+> 🔴 **Na perna `'titulo_removido'` a ordem é obrigatória por duas razões
+> diferentes, e nenhuma delas é gosto:**
+> **(1)** invertida, o `insert` apontaria `titulo_id` para uma `transacao` já
+> apagada e morreria em **`23503`**;
+> **(2)** feita na ordem certa, o `delete` dispara o `on delete set null` e
+> **zera o `titulo_id` da linha recém-gravada** — o crédito continua sabendo
+> **qual** título zerou porque o snapshot já está lá. ⚠️ **Este `titulo_id` nulo
+> é ESPERADO e é o estado final da linha**, e é o que a asserção da trilha no
+> caso 8 (§11.2) prova.
+>
+> ⚠️ **Na perna `'devolucao_criada'` a saída nasce depois do crédito também**,
+> porque `fatura_creditos.transacao_id` é a coluna que a aponta — é `insert` e
+> depois `update`, ou o `id` da saída obtido por `returning` antes do `insert` do
+> crédito. **Qualquer das duas serve; o que não serve é gravar o crédito por
+> último e perder o vínculo por uma FK que já disparou.**
 
 #### 🔴 A `transacao` de saída da `'devolucao_criada'` — os cinco campos, escritos
 
@@ -3014,21 +3158,57 @@ uma cobrança gigante de um contrato pequeno.**
 Por fatura: número, data de emissão, total, **status**, os **títulos** e os
 créditos.
 
-🔴 **Os estados são POR TÍTULO (N4), e são quatro:**
+🔴 **Os estados são POR TÍTULO (N4), e são CINCO** — eram quatro até a auditoria
+de 07/09, **e o quinto existe para o aviso do quarto não mentir**:
 
 | Estado | Quando | Tom |
 |---|---|---|
 | *"a receber — vence em DD/MM"* | a transação daquele título existe, `efetivada = false` | neutro |
 | *"recebido"* | `efetivada = true` | positivo |
-| 🔴 *"título a receber removido do caixa — o valor não aparece em nenhuma previsão"* | `transacao_id` nulo nos itens daquele vencimento, numa fatura **`'emitida'`** | ⚠️ **aviso** (§5.1) |
+| 🔴 *"creditado — a nota de crédito N zerou este título"* | existe em `fatura_creditos` uma linha com `efeito = 'titulo_removido'` e `(titulo_vencimento, titulo_setor_id)` **iguais aos deste título** (§5.4) | recolhido |
+| 🔴 *"título a receber removido do caixa — o valor não aparece em nenhuma previsão"* | `transacao_id` nulo nos itens daquele vencimento, numa fatura **`'emitida'`**, 🔴 **e NENHUM crédito `'titulo_removido'` apontando para ele** | ⚠️ **aviso** (§5.1) |
 | *"anulada"* | `status = 'cancelada'` | recolhido |
+
+🔴 **A ORDEM DAS PERGUNTAS É PARTE DO ESTADO, e é a mesma lição de §10.6:**
+*"a fatura está anulada?"* → *"existe crédito que removeu este título?"* →
+*"o `transacao_id` é nulo?"*. **Depois do terceiro `if`, a pergunta do crédito
+nunca dispara** — os dois casos têm `transacao_id` nulo, o de cima vence, e a
+nota de crédito é lida como *"alguém apagou o lançamento à mão"*.
+
+> ### 🔴 SEM O QUINTO ESTADO, A TELA GRITA FALHA PARA UMA OPERAÇÃO REGULAR
+>
+> ⚠️ **O aviso do quarto estado dizia *"o valor não aparece em nenhuma
+> previsão"* para QUALQUER título sem transação numa fatura emitida** — e o
+> efeito `'titulo_removido'` de uma nota de crédito **apaga a transação de
+> propósito** (§9.3). **O operador que acabou de emitir um crédito integral,
+> pela porta da própria ficha, veria a tela acusar dinheiro sumido do caixa
+> pelo ato que ele mesmo acabou de fazer** — e o próximo leitor abriria um
+> chamado sobre uma operação correta.
+>
+> 🔴 **É o mesmo defeito que esta fase já consertou uma vez, em Vendas:** o
+> rótulo *"recebível removido"* passaria a mentir sobre a substituição da D3, e
+> o conserto foi **gravar o fato** — a coluna `substituida_por_fatura_id`
+> (§5.6). **Aqui é a mesma cura pela mesma razão: a distinção vem de DADO
+> GRAVADO — a linha de `fatura_creditos` com o seu `efeito` e o seu snapshot do
+> título —, nunca de adivinhação sobre um `transacao_id` nulo.**
+>
+> ⚠️ **E é por isso que o quinto estado depende do conserto de §5.4:** depois do
+> `delete`, `fatura_creditos.titulo_id` é **nulo**, e um `join` por ele não acha
+> nada. **Quem casa o crédito com o título é o par `(titulo_vencimento,
+> titulo_setor_id)`** — o mesmo par que identifica um título em §8.4. **Sem as
+> colunas de trilha, este estado é impossível de calcular.**
+>
+> 🔴 **O quarto estado continua existindo, e continua sendo aviso:** ele é a
+> dívida 190 — o lançamento apagado à mão pela tela de Lançamentos —, e **essa
+> continua sendo uma anomalia que merece alarme.** ⚠️ **O que mudou é que ele
+> deixou de acusar a nota de crédito.**
 
 🔴 **NÃO existe um estado agregado da fatura, e a ausência é decisão.** Uma
 fatura de três títulos pode ter um recebido, um pendente e um removido do caixa;
 qualquer palavra única ali seria falsa para dois terços do dinheiro. **A ficha
 lista os títulos, um por linha, com o vencimento na frente.**
 
-🔴 **O terceiro NÃO reusa o rótulo *"recebível removido"* de
+🔴 **O quarto NÃO reusa o rótulo *"recebível removido"* de
 `PedidosDoEspaco.tsx`**, e o motivo está em §5.1: lá é estado benigno, aqui é
 dinheiro que sumiu da previsão.
 
@@ -3071,9 +3251,9 @@ porta.
 | `totalDosItens(itens)` | soma em **centavos inteiros** (`Math.round(v * 100)`), devolvendo reais. `null`/`[]` → **0** |
 | `saldoCreditavelDaFatura(fatura, creditos)` | `total - soma dos créditos`, em centavos. Nunca negativo |
 | 🔴 `titulosDaFatura(itens)` (N4) | agrupa os itens por **`(vencimento, setor_id)`** e soma — a **mesma régua de §8.4**, e é a pura que a ficha e o diálogo de crédito usam para listar os títulos. ⚠️ **Agrupar só por vencimento aqui faz a tela mostrar UM título onde o banco criou DOIS**, e o crédito passa a apontar para o título errado |
-| 🔴 `saldoDoTitulo(titulo, creditos)` (N4) | soma dos itens daquele título **menos os créditos com aquele `titulo_id`** — é a conta da guarda 8 de §9.3, do lado da tela. ⚠️ **Numa fatura SEM título nenhum quem manda é `saldoCreditavelDaFatura`**, que é a segunda forma do teto da guarda 8 (§9.3): as duas puras são as duas linhas daquela tabela, e usar a errada faz o diálogo oferecer zero onde o banco aceita |
+| 🔴 `saldoDoTitulo(titulo, creditos)` (N4) | soma dos itens daquele título **menos os créditos com aquele `titulo_id`** — é a conta da guarda 9 de §9.3, do lado da tela. ⚠️ **Numa fatura SEM título nenhum quem manda é `saldoCreditavelDaFatura`**, que é a segunda forma do teto da guarda 9 (§9.3): as duas puras são as duas linhas daquela tabela, e usar a errada faz o diálogo oferecer zero onde o banco aceita |
 | `cobrancasFaturaveis(cobrancas, ate)` | as **não canceladas**, **não faturadas**, com `vencimento <= ate`. `null`/`[]` → `[]` |
-| `estadoDoTituloDaFatura(fatura, titulo, transacao)` | os quatro estados de §10.3, como união de strings — 🔴 **por título** |
+| 🔴 `estadoDoTituloDaFatura(fatura, titulo, transacao, creditos)` | os **cinco** estados de §10.3, como união de strings — 🔴 **por título**, e **na ordem de perguntas de lá**. ⚠️ **O quarto parâmetro é obrigatório e é o conserto do alarme falso:** sem os créditos da fatura, a função não tem como distinguir *"a nota de crédito zerou este título"* de *"alguém apagou o lançamento à mão"*, e chama a primeira de falha grave. 🔴 **O casamento é pelo par `(titulo_vencimento, titulo_setor_id)` do crédito**, nunca por `titulo_id` — que a própria RPC zera ao apagar a transação (§5.4). ⚠️ **`'titulo_reduzido'` NÃO produz estado novo:** o título continua existindo, com valor menor, e continua *"a receber"* |
 | `rotuloDeStatusDeFatura(status)` | o texto; **valor desconhecido devolve o próprio valor**, nunca string vazia — molde de `rotuloDeSituacao` (`lib/contratos.ts:330`) |
 | `podeAnularFatura(fatura, titulos, creditos)` | 🔴 **as TRÊS condições de §9.1** (N2 tirou a quarta), para gatear o botão. ⚠️ **O parâmetro `hoje` SAIU** — sem régua de calendário ele não tem o que fazer ali, e um parâmetro inerte é o próximo a ser usado errado |
 
@@ -3101,6 +3281,13 @@ decide é o banco**; a pura só evita oferecer um botão que a RPC vai recusar.
   `previaDeFatura`, `emitirFatura`, `cancelarFatura`, `emitirCreditoDeFatura`.
   🔴 **`select` com colunas nomeadas, nunca `*`** — `*` faria trafegar coluna
   que a tela não mostra;
+  ⚠️ **E `listarCreditosDaFatura` nomeia as TRÊS colunas de trilha**
+  (`titulo_vencimento`, `titulo_setor_id`, `titulo_valor_antes`, §5.4): é delas
+  que o quinto estado do título sai (§10.3). 🔴 **Esquecê-las não levanta erro
+  nenhum** — o crédito chega sem elas, o casamento por `(vencimento, setor)`
+  nunca acha nada, e a ficha volta a acusar *"removido do caixa"* em cima de uma
+  nota de crédito. **É a mesma família do embed lido com `?.[0]`: passa em toda
+  a suíte de rede mockada e só aparece na tela;**
 - 🔴 **As QUATRO RPCs consomem o retorno.** `previaDeFatura`, `emitirFatura` e
   `emitirCreditoDeFatura` devolvem **objetos**, não números: o corpo faz
   `const { data, error } = await supabase.rpc(...)` e **retorna o `data`
@@ -3247,6 +3434,20 @@ manual encontra a tela de Vendas vazia em vez do rótulo novo.
 documentação daqueles estados, e um docblock que diz "cinco" quando são seis é a
 mesma mentira de §2.1.
 
+> ### 🔴 E a nota de crédito NÃO cria um sétimo estado aqui — conferido em 07/09
+>
+> **A pergunta é obrigatória**, porque o quinto estado do título (§10.3) nasceu
+> exatamente do alarme falso que a nota de crédito criava do outro lado. **A
+> resposta é não, e ela é estrutural:** o que `'titulo_removido'` apaga é uma
+> `transacao` **de título de fatura**, nascida em §8.4 e apontada por
+> `fatura_itens.transacao_id`. **A transação de uma parcela de pedido nunca é
+> um título de fatura** — quem a apaga é a **D3**, e só ela (§8.5), que grava
+> `substituida_por_fatura_id` no mesmo passo.
+> ⚠️ **As duas listas não se cruzam**, e por isso *"recebível removido"* em
+> Vendas continua significando só o que sempre significou. 🔴 **O que os dois
+> consertos têm em comum é a regra, não o estado: rótulo que acusa anomalia
+> precisa de dado gravado que prove que houve anomalia.**
+
 ### 10.7 🔴 Migration primeiro, deploy depois
 
 **Se a consulta de alguma lista existente ganhar embed novo, a ordem é dura:**
@@ -3318,12 +3519,28 @@ nunca a data completa — comparar com `'2026-11-01'` é data fixa por outra por
 - **`cobrancasFaturaveis`**: a cancelada **não** entra; 🔴 **a faturada não
   entra**; a de vencimento **posterior** ao `ate` não entra; **e a âncora** — a
   viva, não faturada, vencendo antes, **entra**; `null`/`[]` → `[]`;
-- **`estadoDoTituloDaFatura`**: os **quatro** estados, um por prova, 🔴 **e o par
+- **`estadoDoTituloDaFatura`**: os **cinco** estados, um por prova, 🔴 **e o par
   que separa `'removido'` de `'anulada'`** — a mesma `transacao_id` nula com
   `status` diferente dá respostas diferentes. 🔴 **Mais a prova de N4: na MESMA
   fatura, um título recebido e outro pendente dão estados DIFERENTES** — sem
   ela, uma função que olhasse a fatura em vez do título passa em todas as
-  anteriores, porque todas têm um título só;
+  anteriores, porque todas têm um título só.
+  🔴 **E o PAR QUE CONSERTA O ALARME FALSO, que é a prova nova de 07/09:** duas
+  chamadas com **exatamente o mesmo título e a mesma `transacao_id` nula**, numa
+  fatura **`'emitida'`**, mudando **só** a lista de créditos — **(a)** sem
+  crédito nenhum → o estado de **aviso** (*"removido do caixa"*); **(b)** com um
+  crédito de `efeito = 'titulo_removido'` cujo `(titulo_vencimento,
+  titulo_setor_id)` é o daquele título → 🔴 **`'creditado'`**. ⚠️ **As duas
+  metades são obrigatórias e nenhuma vale sozinha:** só a (b) passaria numa
+  função que devolvesse *"creditado"* para todo título sem transação, e só a (a)
+  é o estado antigo. 🔴 **Mais as DUAS pernas que impedem o casamento
+  preguiçoso**, na mesma fatura de **dois** títulos: um crédito
+  `'titulo_removido'` do título de **outro vencimento** **não** credita este (ele
+  continua em aviso), e um crédito de `efeito = 'titulo_reduzido'` sobre **este**
+  título **não** o torna `'creditado'` — ele continua **a receber**.
+  ⚠️ **Sem essas duas, uma função que só perguntasse *"esta fatura tem algum
+  crédito?"* passa nas duas primeiras** e some com o aviso da dívida 190 em toda
+  fatura que tenha qualquer nota de crédito;
 - **`rotuloDeStatusDeFatura`**: os dois valores → o texto; valor desconhecido →
   **o próprio valor**, nunca string vazia;
 - **`podeAnularFatura`**: 🔴 **cinco provas, e a quarta INVERTEU com N2** —
@@ -3566,8 +3783,8 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
    porque o void apaga **todos** os títulos, de todos os setores (§9.2, guarda
    4). ⚠️ **Com a âncora: um emissor de escopo `tudo` anula a MESMA fatura.**
    🔴 **É este par, lido junto com o do caso 8** — onde o mesmo gestor **credita**
-   o título do setor A —, **que prova que as duas guardas 4 são diferentes de
-   propósito, e não uma inconsistência a "unificar".**
+   o título do setor A —, **que prova que a guarda 4 do void e a guarda 8 do
+   crédito são diferentes de propósito, e não uma inconsistência a "unificar".**
    🔴 **E a que INVERTEU com N2, e é a prova de que a régua de calendário saiu:
    a fatura emitida há DOIS MESES, não recebida e sem crédito, ANULA** — e as
    cobranças dela voltam ao plano. ⚠️ **Antes esta mesma chamada tinha de dar
@@ -3595,8 +3812,9 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
    `emitir_fatura`.
    🔴 **E a asserção que prova a mão única da D3: as parcelas neutralizadas
    continuam com `transacao_id` nulo depois do void.**
-8. 🔴 **`emitir_credito_de_fatura` — as quatro pernas, uma asserção cada, mais as
-   negativas.**
+8. 🔴 **`emitir_credito_de_fatura` — as quatro pernas do efeito, uma asserção
+   cada; mais a TRILHA do título creditado (§5.4), a ALÇADA — a do título e a do
+   `'sem_titulo'` — e as negativas.**
    - título pendente, crédito **parcial** → `efeito = 'titulo_reduzido'` e
      🔴 **`transacoes.valor` caiu exatamente pelo crédito**;
    - título pendente, crédito **total** → `efeito = 'titulo_removido'`, a
@@ -3605,6 +3823,20 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
      continuam apontando para o dele** (N4). ⚠️ **Sem esta segunda metade, uma
      RPC que apagasse todos os títulos da fatura passa** e destrói dinheiro que
      ninguém creditou;
+   - 🔴 **A TRILHA DEPOIS DO APAGAMENTO, e ela é a asserção nova de 07/09**
+     (§5.4): **na MESMA linha de crédito da perna acima**, `titulo_id` está
+     **NULO** — o `on delete set null` disparou dentro da própria RPC — **e
+     `titulo_vencimento`, `titulo_setor_id` e `titulo_valor_antes` continuam
+     nomeando o título que ela zerou**, com o vencimento e o setor daquele
+     título e `titulo_valor_antes` = o saldo dele antes do crédito.
+     ⚠️ **A âncora positiva é o crédito PARCIAL da primeira perna: lá o título
+     não foi apagado, logo `titulo_id` continua NÃO nulo, e as três colunas
+     dizem o mesmo que ele** — o par é o que separa *"o ponteiro caiu porque a
+     RPC apagou o título"* de *"o ponteiro nunca foi gravado"*.
+     🔴 **Sem esta prova, uma implementação que não gravasse as três colunas
+     passa em todas as outras pernas** e a nota de crédito mais consequente da
+     fase — a que zerou um título — vira um abatimento **sem alvo** no
+     histórico, indistinguível de um `'sem_titulo'` a não ser pelo `efeito`;
    - 🔴 **título RECEBIDO** (`efetivada = true`) → `efeito = 'devolucao_criada'`,
      🔴 **a entrada continua intacta, com o mesmo valor e ainda efetivada**, e
      **nasce UMA `transacao` de `tipo = 'saida'`, `efetivada = false`**, apontada
@@ -3630,9 +3862,33 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
      barata de esquecer e a única que enxerga aquele defeito;**
    - `transacao_id` nulo em **todos** os itens → `p_titulo` **nulo** →
      `efeito = 'sem_titulo'`, **nada muda em `transacoes`**,
-     🔴 **e `fatura_creditos.titulo_id` nasce NULO** — a única linha em que isso é
-     legítimo, e é o que `fatura_creditos_titulo_coerente` (§5.4) prende.
-     🔴 **E a NEGATIVA que prova a segunda forma do teto da guarda 8 (§9.3), sem
+     🔴 **e `fatura_creditos.titulo_id` NASCE nulo** — o único efeito em que
+     isso é legítimo **no nascimento**, e é o que
+     `fatura_creditos_titulo_coerente` (§5.4) prende. ⚠️ **Mais a outra metade,
+     que é o par da asserção de trilha acima: `titulo_vencimento`,
+     `titulo_setor_id` e `titulo_valor_antes` também são NULOS aqui** — é o único efeito em que
+     `fatura_creditos_titulo_gravado` permite isso, e sem esta metade uma
+     implementação que preenchesse a trilha com lixo (o primeiro vencimento da
+     fatura, por exemplo) passaria despercebida;
+   - 🔴 **A ALÇADA DO `'sem_titulo'`, e ela é a regra própria de §9.3 (guarda 8)
+     que a versão de 06/09 deixou SEM PROVA NENHUMA.** Numa fatura **sem título
+     nenhum** com itens de **DOIS setores**, o gestor que alcança **só o setor
+     A** → **`42501`**, **com a asserção de estado ao lado: `fatura_creditos`
+     continua sem linha nenhuma**. ⚠️ **E as DUAS âncoras, as duas
+     obrigatórias:** o emissor de escopo `tudo` emite **o mesmo crédito** sobre
+     **a mesma fatura** e recebe `efeito = 'sem_titulo'`; e o **mesmo gestor
+     setorial** credita, sem título, uma fatura cujos itens são **todos do setor
+     dele** — e **passa**.
+     🔴 **Sem a negativa, uma implementação que simplesmente PULE a alçada
+     quando não há título passa em tudo** — e o operador de um setor abate o
+     saldo de uma fatura consolidada que é de dois. **Sem a primeira âncora, uma
+     que recusasse todo crédito sem título passaria na negativa; sem a segunda,
+     uma que exigisse escopo `tudo` para o `'sem_titulo'` também** — e o efeito
+     voltaria a ser inalcançável para quem opera por setor, que é a maioria.
+     ⚠️ **É o mesmo par do caso 3 (b), na porta do crédito:** a régua é
+     *"todos os setores dos itens"*, e **item sem setor não é item fora do
+     alcance** (§5.10, terceira perna);
+   - 🔴 **E a NEGATIVA que prova a segunda forma do teto da guarda 9 (§9.3), sem
      a qual esta perna inteira é inalcançável:** na **mesma** fatura sem título,
      um crédito **maior que o saldo da FATURA** → `22023`, **e um crédito dentro
      dele PASSA**. ⚠️ **É o par que separa *"não há título, logo o teto é a
@@ -3640,7 +3896,7 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
      que era a da versão de 06/09, **recusa todo crédito positivo** e torna o
      valor `'sem_titulo'` do `check` de §5.4 impossível de gravar. **Sem a
      negativa, uma implementação que devolvesse o teto zero passa na asserção de
-     cima só quando o crédito é zero — que a guarda 6 já recusa;**
+     cima só quando o crédito é zero — que a guarda 5 já recusa;**
    - 🔴 **AS DUAS DE `p_titulo` (N4, guarda 7), e são o par que prova que a RPC
      não adivinha:** numa fatura de **dois** títulos, `p_titulo` **nulo** →
      `22023` (*"escolha contra qual"*), e um `p_titulo` que é título **de outra
@@ -3675,30 +3931,71 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
      fatura `'cancelada'` → `42501`; 🔴 **e a de N1: quem tem `faturar` e não tem
      `creditar_fatura` → `42501`**;
    - 🔴 **A ALÇADA DO CRÉDITO É DO TÍTULO, e este par é a prova** (§9.3, guarda
-     4): numa fatura com itens de **dois setores**, o gestor que alcança **só o
-     setor A** 🔴 **CREDITA o título do setor A** — e é **recusado com `42501`**
+     **8**): numa fatura com itens de **dois setores**, o gestor que alcança **só
+     o setor A** 🔴 **CREDITA o título do setor A** — e é **recusado com `42501`**
      no título do setor B, **com a asserção de estado ao lado: nada em
      `fatura_creditos` e `transacoes.valor` daquele título inalterado**.
-     ⚠️ **A metade que PASSA é a que importa**: uma guarda 4 copiada do void —
+     ⚠️ **A metade que PASSA é a que importa**: uma guarda de alçada copiada do void —
      que exige **todos** os setores da fatura, como a versão de 06/09 escrevia —
      **passa na negativa e reprova na âncora**, e o sintoma em produção é o
      gestor setorial sem conseguir creditar o próprio setor numa fatura
      consolidada. 🔴 **E a âncora do void ao lado, no caso 7: lá o MESMO gestor
      que alcança só o setor A é recusado ao ANULAR a fatura de dois setores** —
-     o par de casos é o que prova que a diferença entre as duas guardas 4 é
-     deliberada;
+     o par de casos é o que prova que a diferença entre a guarda 4 do void e a
+     guarda 8 do crédito é deliberada;
    - 🔴 **e a numeração: o segundo crédito da mesma fatura é `numero = 2`, e o
      primeiro crédito de OUTRA fatura é `numero = 1`** — o par que prova que o
      número é **por fatura** (sem ele, um `max` global passa).
 9. 🔴 **`previa_de_fatura` (N6) — e o caso inteiro é sobre ela CONCORDAR com a
    emissão.**
-   - 🔴 **A asserção que define o caso: a prévia e a emissão sobre EXATAMENTE a
-     mesma seleção devolvem o MESMO total, os MESMOS pro rata (dias e base, item
-     a item) e os MESMOS títulos (vencimentos e valores).** ⚠️ **A comparação é
-     entre as DUAS chamadas, na mesma prova** — não contra números escritos à mão
-     no teste. **Contra literais, as duas podem estar erradas juntas e o teste
-     fica verde; entre si, uma segunda implementação do pro rata aparece na
-     hora**, que é a única coisa que N6 pode quebrar em silêncio;
+   - 🔴 **A asserção que define o caso: a prévia, e depois a emissão sobre
+     EXATAMENTE a mesma seleção, na mesma prova — e o que a prévia disse é
+     comparado com o que a emissão GRAVOU.** Três metades, todas obrigatórias:
+     **(i)** `previa.total` = **`faturas.total`** da fatura que nasceu;
+     **(ii)** `previa.itens`, **item a item**, = as linhas de `fatura_itens`
+     daquela fatura em `valor`, `valor_integral`, `pro_rata_dias`,
+     `pro_rata_dias_base`, `competencia` e `vencimento` — **mesma contagem e
+     mesmos valores**, comparadas ordenadas por `(vencimento, descricao)` para
+     não depender da ordem de retorno;
+     **(iii)** `previa.titulos`, **título a título**, = as `transacoes` de
+     entrada que a emissão criou: o `vencimento` da prévia contra a `data` da
+     transação, o `valor` contra o `valor`, e o `setor` — que na prévia é
+     **nome** — contra `setores.nome` do `setor_id` da transação, 🔴 **com a
+     perna do NULO: título sem setor na prévia é `setor` nulo e `setor_id` nulo
+     na transação** (§8.4). **E a contagem bate com `retorno.titulos`**, que é a
+     chave escalar que a emissão devolve.
+     ⚠️ **A comparação é entre a prévia e o ESTADO GRAVADO, e nunca contra
+     números escritos à mão no teste.** **Contra literais, as duas podem estar
+     erradas juntas e o teste fica verde; contra o gravado, uma segunda
+     implementação do pro rata aparece na hora**, que é a única coisa que N6
+     pode quebrar em silêncio.
+
+     > 🔴 **Por que contra o GRAVADO, e não contra o retorno da emissão.** O
+     > retorno de `emitir_fatura` é **selado em cinco chaves escalares**
+     > (§5.7) — `numero`, `titulos`, `parcelas_neutralizadas`,
+     > `parcelas_mantidas`, `pro_rata` —, **sem `total`, sem itens e sem lista
+     > de títulos**: uma comparação escrita contra `retorno.total` lê `undefined`
+     > e ou trava a suíte, ou passa verde comparando nada com nada.
+     > ⚠️ **A saída NÃO é inchar o retorno**, e o motivo é de domínio, não de
+     > esforço: **o que a emissão promete ao operador é o aviso** (*"Fatura 47
+     > emitida — 3 títulos a receber"*), e **o que ela promete ao cliente é o
+     > documento** — que é o que ficou **gravado**. 🔴 **Um retorno que ecoasse os
+     > números calculados poderia concordar com a prévia e mesmo assim divergir
+     > do que foi escrito** — é justamente a divergência que o **passo 7** de
+     > §8.3 existe para pegar (*"conferir o total contra o que ficou gravado"*).
+     > **Comparar contra o gravado é a prova mais forte, e é a única que fecha as
+     > duas perguntas de uma vez: *"a prévia mentiu?"* e *"a emissão gravou o que
+     > calculou?"***
+     > 🔴 **E a defesa de §5.7 continua de pé sem uma linha de exceção:** as
+     > **cinco chaves existem SEMPRE**, e nenhuma chave nova entra — **chave
+     > ausente continua sendo o que transforma *"não houve"* em *"não sei"***;
+
+   - 🔴 **E a metade escalar, que é a que o retorno REALMENTE responde:**
+     `retorno.titulos` = **a contagem de `previa.titulos`**, e `retorno.pro_rata`
+     é **`true` se e só se algum item da prévia tem `pro_rata_dias` não nulo**.
+     ⚠️ **Sem este par, as duas chaves que a tela usa para compor o aviso podem
+     mentir sem que nada fique vermelho** — e o operador que emitiu três títulos
+     lê *"1 título a receber"*;
    - 🔴 **`parcelas_a_substituir` da prévia = `parcelas_neutralizadas` do retorno
      da emissão**, no cenário do caso 6, **e a lista `parcelas` nomeia as mesmas
      parcelas que ficaram com `substituida_por_fatura_id` preenchida.** ⚠️ **É a
@@ -4006,8 +4303,13 @@ Quando ele autorizar:
    sem volta. **Defesa estrutural:** as duas RPCs chamam
    `montar_linhas_de_fatura` (§8.3-A) e a **mesma** primeira varredura da D3 —
    não há segunda implementação para divergir. **Defesa de teste:** a primeira
-   asserção do caso 9, que compara **as duas chamadas entre si**, nunca contra
-   literais.
+   asserção do caso 9, que compara a prévia com **o que a emissão GRAVOU** —
+   `faturas.total`, as linhas de `fatura_itens` e as `transacoes` dos títulos —,
+   nunca contra literais. 🔴 **E é contra o gravado de propósito:** o retorno de
+   `emitir_fatura` é selado em cinco chaves escalares (§5.7) e **não tem total,
+   nem itens, nem lista de títulos** para comparar; **e mesmo que tivesse, ele
+   diria o que a RPC calculou, não o que ela escreveu** — que é a mesma
+   divergência que o passo 7 de §8.3 existe para pegar.
 7. 🔴 **A PRÉVIA VAZAR VALOR** (N6). Ela é `security definer` e devolve valor de
    contrato: **sem a guarda de alçada, ela lê contratos fora do alcance de quem
    chamou** — vazamento igual ao de uma listagem, numa tela em que ninguém
@@ -4297,6 +4599,18 @@ hoje** (dívida 204). `10.6` fica fora por decisão do dono (§1.1).
    **só aquele título muda de valor; o outro fica intacto.** **Se ele não
    perguntar, ou se os dois mudarem, PARE** — é a RPC decidindo dinheiro por
    você, e §9.3 recusa isso por escrito.
+   **(f)** 🔴 **O alarme falso, e é a prova nova de 07/09.** Numa fatura **não
+   recebida**, emita uma nota de crédito **pelo valor cheio de um título** — o
+   lançamento daquele título **some do caixa**, de propósito. **Volte à ficha:
+   aquele título tem de aparecer como *"creditado — a nota de crédito N zerou
+   este título"*.** 🔴 **Se ele aparecer como *"título a receber removido do
+   caixa — o valor não aparece em nenhuma previsão"*, PARE A FASE** — a tela
+   está acusando falha grave numa operação regular que você acabou de fazer, e é
+   o mesmo defeito que §10.6 consertou em Vendas com a coluna de substituição.
+   ⚠️ **A âncora do outro lado, na mesma passada:** apague **à mão**, pela tela
+   de **Lançamentos**, o título de **outra** fatura — **esse** tem de mostrar o
+   aviso, com o tom de aviso. **Se os dois disserem a mesma coisa, pare
+   também** — um rótulo que serve para os dois casos não distingue nenhum.
 6. **`10.6` não existe, e é para ser assim** (D1/D4). Percorra a aba, a ficha e o
    diálogo de emissão: 🔴 **não pode haver nenhum botão de enviar ao cliente —
    nem desabilitado, nem com "em breve".** **Se houver, pare**: é uma promessa de
