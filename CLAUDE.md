@@ -130,6 +130,12 @@ Rodar de dentro de `app/`:
   — a que impede o usuário trocar o próprio CPF — evapora sem erro nenhum se a
   0016 (ou o bloco de grants do `schema.sql`) rodar de novo. Grant fino sempre
   **depois** do martelo, no mesmo bloco.
+- 🔴 **O PGlite é PostgreSQL 18.3 e a produção é 17.6** (medido em 07/09 com
+  `select version()` nos dois). **O teste roda uma versão MAIOR que o alvo** —
+  então comportamento novo do 18 passa verde aqui e não existe lá. Já mordeu:
+  violação de `on delete restrict` devolve `23001` no PGlite e **`23503`** em
+  produção. Ao tratar código de erro, **trate os dois** e diga qual é de qual
+  versão. É a família do `pgcrypto` abaixo, invertida.
 - **pgcrypto vive em `extensions` na produção e em `public` no PGlite.** Função
   com `set search_path = ''` tem de chamar `extensions.gen_random_bytes`; o
   teste local passa verde e o 42883 só aparece em produção.
@@ -228,15 +234,13 @@ projeto já validou nas Fases 21 e 22. Invoque **antes** de agir, não depois.
 
 **Implementação (vêm depois do processo):**
 
-- `frontend-design` — **sempre** que for criar ou reformular UI. Ela impõe:
-  comprometer-se com uma direção estética antes de codar, concentrar a ousadia
-  num único elemento memorável, fugir dos clichês de "design gerado por IA", e
-  um piso de qualidade (responsivo, foco visível, `prefers-reduced-motion`).
+- 🔴 **`impeccable` é a ÚNICA skill de interface** — ordem do dono, 04/09,
+  valendo em todo projeto. **`frontend-design` e `taste-skill` estão banidas**,
+  inclusive como contraste ou segunda opinião. Detalhe em `docs/HARNESS.md` §11.
 
-**O companheiro visual do brainstorming** (mockups num navegador) vale a pena
-quando a pergunta é visual — o dono decide design **sentindo** a interação, não
-lendo descrição. Foi assim que o conceito FLUXO foi aprovado. Ofereça só quando
-surgir a primeira pergunta genuinamente visual, nunca de saída.
+**O companheiro visual do brainstorming** (mockups num navegador) vale quando a
+pergunta é visual — o dono decide design **sentindo** a interação, não lendo
+descrição. Ofereça só quando surgir a primeira pergunta genuinamente visual.
 
 ## graphify
 
