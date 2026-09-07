@@ -131,6 +131,15 @@ Rodar de dentro de `app/`:
   é que estaria errado. Medido em 06/09 sondando `contrato_assinaturas`, contra
   o que a spec da fase 2 mandava. **Antes de escrever a asserção, veja se o
   bloco de grants revoga o verbo** — é o grant que decide qual das duas vale.
+- 🔴 **Embed do PostgREST: a DIREÇÃO da FK decide a forma, não a chave
+  composta.** Relação **reversa** (pai → filhos) vira **array**; relação
+  **para-um** (filho → pai) vira **objeto**. As três leituras convivem na mesma
+  string `COLUNAS` de `services/pedidos.ts`: `parcela.transacao.efetivada` e
+  `p.cliente?.nome` são objeto; `p.projeto?.[0]` é array. ⚠️ **Chave composta
+  também volta objeto** se a direção for para-um, e `isOneToOne: false` no tipo
+  **não** muda isso — duas relações do repo estão assim e saem objeto. Ler
+  para-um com `?.[0]` dá `undefined` para sempre e **passa em toda a suíte**:
+  nenhum teste de rede mockada pega, só olhar a tela.
 - **RLS é por LINHA, não por coluna.** Liberar a linha de um colega em `perfis`
   exporia CPF e data de nascimento junto; por isso a lista de membros é a RPC
   `security definer` `membros_do_espaco`, que devolve só nome/avatar/papel.
