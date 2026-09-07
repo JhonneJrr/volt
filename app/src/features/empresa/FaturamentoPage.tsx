@@ -54,12 +54,6 @@ import type { DataISO, UUID } from '../../types';
  * ── Nenhuma conta de pro rata aqui, nenhum botão de enviar ao cliente ───────
  * A conta mora só no servidor (B14); o envio (`10.6`) é decisão do dono,
  * fora de escopo -- nem desabilitado, nem "em breve" (§1.1).
- *
- * ── O que ficou de fora, por dependência de um arquivo já commitado ─────────
- * O aviso "planejado por R$ X, valor em vigor é R$ Y" (§7.1) precisaria de
- * `contratos.valor_periodo`, que `listarCobrancasFaturaveis` (T5,
- * `lib/services/faturamento.ts`) não seleciona -- ver o docblock de
- * `DialogoEmitirFatura.tsx`. Fora da lista de arquivos desta tarefa.
  */
 export function FaturamentoPage() {
   const { espacoId } = useEspacoAtivo();

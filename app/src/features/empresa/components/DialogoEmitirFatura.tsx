@@ -26,13 +26,14 @@ import type { DataISO, UUID } from '../../../types';
  * Ela é irreversível (dívida 198); o resto do diálogo é quieto de propósito
  * (Direção de design do plano).
  *
- * ── O que ficou de fora, e por quê ───────────────────────────────────────────
- * O aviso "planejado por R$ X, valor em vigor é R$ Y" (§7.1) compara
- * `contrato_cobrancas.valor` com `contratos.valor_periodo` -- e
- * `listarCobrancasFaturaveis` (T5, `lib/services/faturamento.ts`, já
- * commitado) não seleciona `valor_periodo` no embed do contrato. Sem esse
- * dado nesta página, o aviso não tem como ser calculado aqui; mexer no
- * `select` de T5 está fora da lista de arquivos desta tarefa.
+ * ── O aviso de divergência (§7.1) ────────────────────────────────────────────
+ * Quando `contrato_cobrancas.valor` (o planejado, snapshot do plano) diverge
+ * de `contrato.valor_periodo` (o valor EM VIGOR, derivado dos aditivos ativos
+ * -- decisão fechada da fase anterior, não recalculada aqui), o diálogo AVISA
+ * e não conserta: a fatura sai com o valor planejado; quem quer cobrar o
+ * valor novo tem de regerar o plano antes de faturar (`0058` §7.5). Molde
+ * quieto de `BlocoAditivos`/aviso B13 (`FichaDoContrato.tsx`) -- tokens
+ * existentes, sem cor nova.
  */
 
 interface ItemAvulsoLinha {
@@ -119,6 +120,15 @@ export function DialogoEmitirFatura({
   }, [open]);
 
   const cobrancaIds = useMemo(() => cobrancas.map((c) => c.id), [cobrancas]);
+
+  // O aviso de divergência (§7.1) -- o planejado (`valor`, o snapshot do
+  // plano) contra o valor EM VIGOR do contrato (`contrato.valor_periodo`,
+  // já derivado dos aditivos). Aritmética na tela, sobre a lista já
+  // carregada, no molde do aviso B13 de `BlocoAditivos`.
+  const cobrancasDivergentes = useMemo(
+    () => cobrancas.filter((c) => c.valor !== c.contrato.valor_periodo),
+    [cobrancas],
+  );
 
   const itensAvulsosValidos = useMemo(
     () =>
@@ -271,6 +281,23 @@ export function DialogoEmitirFatura({
               ))}
             </ul>
           )}
+
+          {cobrancasDivergentes.length > 0 ? (
+            <div
+              data-testid="fatura-dialogo-aviso-divergencia"
+              className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-3.5 text-sm text-text-secondary"
+            >
+              {cobrancasDivergentes.map((c) => (
+                <p key={c.id}>
+                  {c.contrato.titulo}
+                  {c.contrato.numero !== null ? ` · #${c.contrato.numero}` : ''}: esta cobrança foi planejada por{' '}
+                  {formatBRL(c.valor)} e o valor em vigor do contrato é {formatBRL(c.contrato.valor_periodo)}. A
+                  fatura sairá com {formatBRL(c.valor)}. Para cobrar o valor novo, gere o plano de novo antes de
+                  faturar.
+                </p>
+              ))}
+            </div>
+          ) : null}
         </section>
 
         <section className="flex flex-col gap-2">
