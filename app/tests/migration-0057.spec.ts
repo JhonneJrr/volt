@@ -430,11 +430,24 @@ test('caso 1: `gerir_contratos` e o 11o valor do enum, todo cargo protegido o te
     `select unnest(enum_range(null::public.permissao_cargo))::text as v`,
   );
   const valores = enumRows.map((r) => r.v);
-  expect(valores).toHaveLength(11);
-  expect(valores).toContain('gerir_contratos');
-  // ANCORA: o verbo da fase anterior continua la — um `create type` divergente
-  // que perdesse valores nao passa por aqui.
-  expect(valores).toContain('aprovar_desconto');
+  // Os ONZE da epoca desta migration, na ordem, conferidos como PREFIXO.
+  // NAO se crava o total: toda fase que nasce acrescenta verbo ao fim (a 0059
+  // acrescentou `faturar` e `creditar_fatura`), e um `toHaveLength` fixo faria
+  // esta prova quebrar em toda fase futura sem que nada tenha se perdido.
+  // O prefixo prova mais que a contagem: ordem, conteudo e ausencia de perda.
+  expect(valores.slice(0, 11)).toEqual([
+    'lancar',
+    'anexar_nota',
+    'editar_proprio',
+    'editar_alheio',
+    'apagar_lancamento',
+    'gerir_pessoas',
+    'usar_consultor',
+    'gerir_categorias',
+    'gerir_cargos',
+    'aprovar_desconto',
+    'gerir_contratos',
+  ]);
 
   // O Admin PROTEGIDO nasce com o enum inteiro (`enum_range` na v7 de
   // `criar_espaco_empresa`, 0054) — esta fase e a primeira a colher aquilo.
