@@ -132,10 +132,9 @@ Rodar de dentro de `app/`:
   **depois** do martelo, no mesmo bloco.
 - 🔴 **O PGlite é PostgreSQL 18.3 e a produção é 17.6** (medido em 07/09 com
   `select version()` nos dois). **O teste roda uma versão MAIOR que o alvo** —
-  então comportamento novo do 18 passa verde aqui e não existe lá. Já mordeu:
-  violação de `on delete restrict` devolve `23001` no PGlite e **`23503`** em
-  produção. Ao tratar código de erro, **trate os dois** e diga qual é de qual
-  versão. É a família do `pgcrypto` abaixo, invertida.
+  logo comportamento novo do 18 passa verde aqui e não existe lá. Já mordeu:
+  `on delete restrict` viola com `23001` no PGlite e **`23503`** em produção —
+  **trate os dois códigos**. É a família do `pgcrypto` abaixo, invertida.
 - **pgcrypto vive em `extensions` na produção e em `public` no PGlite.** Função
   com `set search_path = ''` tem de chamar `extensions.gen_random_bytes`; o
   teste local passa verde e o 42883 só aparece em produção.
@@ -181,9 +180,8 @@ Rodar de dentro de `app/`:
 - **`metas.status` é do gatilho do banco** (migration 0017): o cliente só
   escreve `status_manual`. O critério de "concluída" na UI é sempre
   `metaEstaConcluida` de `lib/metas.ts`.
-- As rotas `/__preview/*` **não mostram mais dado mock** (caem em 401 + estado
-  vazio). Para QA visual, intercepte a rede como fazem os testes em
-  `app/tests/visual/`.
+- As rotas `/__preview/*` **não mostram mais dado mock** (401 + estado vazio);
+  para QA visual, intercepte a rede como `app/tests/visual/` faz.
 - **NUNCA rode a suíte concorrente com `npm run build` ou com outro Playwright.**
   Deu falso positivo duas vezes em 27/08: 174 falhas numa rodada, 128 em outra,
   ambas em `visual-empresa`, ambas sumindo na re-rodada isolada (196/196 e
@@ -276,8 +274,7 @@ Regras (medidas neste projeto, não teoria):
   Os **documentos** (`ROADMAP.md`, `PROJETO.md`, `DEPLOY.md`, planos em `docs/`)
   **não** estão indexados: isso exigiria extração semântica com LLM. Leia-os
   direto — o grafo não substitui o ROADMAP.
-- `graphify-out/` é **git-ignored** (1,3 MB de JSON gerado que mudaria a cada
-  commit). O hook `post-commit` reconstrói o grafo localmente; quem clonar o repo
+- `graphify-out/` é **git-ignored** (1,3 MB de JSON gerado); quem clonar o repo
   gera o seu com `graphify extract . --code-only`.
 - `.graphifyignore` existe para garantir que o arquivo de credenciais nunca seja
   indexado, mesmo se alguém rodar com `--no-gitignore`. **Não remova.**
