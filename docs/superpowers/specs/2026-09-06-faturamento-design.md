@@ -3350,12 +3350,12 @@ porta.
 |---|---|
 | `totalDosItens(itens)` | soma em **centavos inteiros** (`Math.round(v * 100)`), devolvendo reais. `null`/`[]` → **0** |
 | `saldoCreditavelDaFatura(fatura, creditos)` | `total - soma dos créditos`, em centavos. Nunca negativo |
-| 🔴 `titulosDaFatura(itens)` (N4) | agrupa os itens por **`(vencimento, setor_id)`** e soma — a **mesma régua de §8.4**, e é a pura que a ficha e o diálogo de crédito usam para listar os títulos. ⚠️ **Agrupar só por vencimento aqui faz a tela mostrar UM título onde o banco criou DOIS**, e o crédito passa a apontar para o título errado |
-| 🔴 `saldoDoTitulo(titulo, creditos)` (N4) | soma dos itens daquele título **menos os créditos com aquele `titulo_id`** — é a conta da guarda 9 de §9.3, do lado da tela. ⚠️ **Numa fatura SEM título nenhum quem manda é `saldoCreditavelDaFatura`**, que é a segunda forma do teto da guarda 9 (§9.3): as duas puras são as duas linhas daquela tabela, e usar a errada faz o diálogo oferecer zero onde o banco aceita |
+| 🔴 `titulosDaFatura(itens)` (N4) | agrupa os itens por **`(vencimento, setor_id)`** e soma — a **mesma régua de §8.4**, e é a pura que a ficha e o diálogo de crédito usam para listar os títulos. ⚠️ **Agrupar só por vencimento aqui faz a tela mostrar UM título onde o banco criou DOIS**, e o crédito passa a apontar para o título errado. 🔴 **O `TituloDaFatura` que ela devolve CARREGA `transacao_id` e `transacao: { efetivada } \| null`**, propagados do grupo: §8.4 carimba **o mesmo `transacao_id`** em todos os itens de um grupo, e a fonte na tela é o embed `transacao:transacoes(efetivada)` de `listarItensDaFatura` (§10.5, **para-um → OBJETO**). **O título É o recebível; separar o estado dele do título é o que obriga a tela a inventar conversão.** ⚠️ **Itens do mesmo grupo com `transacao_id` DIFERENTES devolvem o título com os dois campos NULOS** — dado incoerente vira o estado de aviso, nunca um palpite pelo primeiro item |
+| 🔴 `saldoDoTitulo(titulo, creditos)` (N4) | soma dos itens daquele título **menos os créditos cujo par `(titulo_vencimento, titulo_setor_id)` é o deste título** — 🔴 **na TELA a chave é o snapshot, NUNCA o `titulo_id`** (§5.4): o efeito `'titulo_removido'` apaga a transação e o `on delete set null` **zera o ponteiro**, então uma conta por `titulo_id` deixa de abater exatamente o crédito que a tela existe para explicar. ⚠️ **É a MESMA conta da guarda 9 de §9.3, com a chave do outro contexto** — *"o ponteiro serve ao cálculo, o snapshot serve ao histórico"*: **dentro da RPC o `titulo_id` vale, porque ali o título ainda existe; na tela ele já pode estar nulo.** ⚠️ **Numa fatura SEM título nenhum quem manda é `saldoCreditavelDaFatura`**, que é a segunda forma do teto da guarda 9 (§9.3): as duas puras são as duas linhas daquela tabela, e usar a errada faz o diálogo oferecer zero onde o banco aceita |
 | `cobrancasFaturaveis(cobrancas, ate)` | as **não canceladas**, **não faturadas**, com `vencimento <= ate`. `null`/`[]` → `[]` |
-| 🔴 `estadoDoTituloDaFatura(fatura, titulo, transacao, creditos)` | os **cinco** estados de §10.3, como união de strings — 🔴 **por título**, e **na ordem de perguntas de lá**. ⚠️ **O quarto parâmetro é obrigatório e é o conserto do alarme falso:** sem os créditos da fatura, a função não tem como distinguir *"a nota de crédito zerou este título"* de *"alguém apagou o lançamento à mão"*, e chama a primeira de falha grave. 🔴 **O casamento é pelo par `(titulo_vencimento, titulo_setor_id)` do crédito**, nunca por `titulo_id` — que a própria RPC zera ao apagar a transação (§5.4). ⚠️ **`'titulo_reduzido'` NÃO produz estado novo:** o título continua existindo, com valor menor, e continua *"a receber"* |
+| 🔴 `estadoDoTituloDaFatura(fatura, titulo, creditos)` | os **cinco** estados de §10.3, como união de strings — 🔴 **por título**, e **na ordem de perguntas de lá**. ⚠️ **O terceiro parâmetro (`creditos`) é obrigatório e é o conserto do alarme falso:** sem os créditos da fatura, a função não tem como distinguir *"a nota de crédito zerou este título"* de *"alguém apagou o lançamento à mão"*, e chama a primeira de falha grave. 🔴 **O casamento é pelo par `(titulo_vencimento, titulo_setor_id)` do crédito**, nunca por `titulo_id` — que a própria RPC zera ao apagar a transação (§5.4). 🔴 **A transação NÃO é parâmetro à parte: ela viaja dentro do `titulo`** (`titulo.transacao`), porque um recebível sem o próprio estado de recebimento é meio objeto — e um parâmetro que repete um campo do argumento ao lado é o mesmo defeito do `hoje` inerte, com dois chamadores e duas verdades. ⚠️ **`'titulo_reduzido'` NÃO produz estado novo:** o título continua existindo, com valor menor, e continua *"a receber"* |
 | `rotuloDeStatusDeFatura(status)` | o texto; **valor desconhecido devolve o próprio valor**, nunca string vazia — molde de `rotuloDeSituacao` (`lib/contratos.ts:330`) |
-| `podeAnularFatura(fatura, titulos, creditos)` | 🔴 **as TRÊS condições de §9.1** (N2 tirou a quarta), para gatear o botão. ⚠️ **O parâmetro `hoje` SAIU** — sem régua de calendário ele não tem o que fazer ali, e um parâmetro inerte é o próximo a ser usado errado |
+| `podeAnularFatura(fatura, titulos, creditos)` | 🔴 **as TRÊS condições de §9.1** (N2 tirou a quarta), para gatear o botão. 🔴 **`titulos` é `readonly TituloDaFatura[]` — o retorno de `titulosDaFatura`, sem transformação nenhuma**, e é dali que sai *"nenhum título recebido"* (`titulo.transacao?.efetivada`). ⚠️ **O parâmetro `hoje` SAIU** — sem régua de calendário ele não tem o que fazer ali, e um parâmetro inerte é o próximo a ser usado errado |
 
 🔴 **NÃO existe uma pura de pro rata.** A conta é do servidor (§7.4), e uma cópia
 dela no cliente seria a regra em dois idiomas — o que B14 proíbe e a dívida 103
@@ -3377,7 +3377,15 @@ decide é o banco**; a pura só evita oferecer um botão que a RPC vai recusar.
   `listarFaturasDoCliente`,
   `listarFaturasDoPeriodo` (🔴 **filtra por `fatura_itens.vencimento`, NUNCA por
   `emitida_em` nem por `primeiro_vencimento`** — §10.2),
-  `listarItensDaFatura`, `listarCreditosDaFatura`,
+  `listarItensDaFatura` — 🔴 **com o embed `transacao:transacoes(efetivada)`,
+  relação *para-um*, que volta como OBJETO.** É a **única** fonte do estado de
+  recebimento do título (`titulosDaFatura` o propaga para o `TituloDaFatura`,
+  §10.4), e sem ela a ficha não sabe o que já entrou.
+  ⚠️ **A `Relationships` de `fatura_itens` em `types/database.ts` tem de
+  declarar a FK `fatura_itens_transacao_id_fkey`** — sem ela o embed não resolve
+  no tipo e a saída vira `GenericStringError`, **e o conserto é no arquivo de
+  tipos, nunca um `as` no serviço**;
+  `listarCreditosDaFatura`,
   `previaDeFatura`, `emitirFatura`, `cancelarFatura`, `emitirCreditoDeFatura`.
   🔴 **`select` com colunas nomeadas, nunca `*`** — `*` faria trafegar coluna
   que a tela não mostra;
@@ -3617,22 +3625,42 @@ nunca a data completa — comparar com `'2026-11-01'` é data fixa por outra por
   ela, um agrupamento só por vencimento passa nas outras duas); **e o par de
   setor nulo**: dois itens avulsos do mesmo vencimento → **um** título (o
   agrupamento casa nulo com nulo, como o `is not distinct from` do banco);
+  🔴 **Mais a prova de que o PAR É CHAVE — a asserção que o casamento por
+  snapshot depende de ser verdadeira:** em toda saída, `(vencimento, setor_id)`
+  não se repete entre títulos (`new Set` dos pares tem o mesmo tamanho da
+  lista). **É verdade por construção** (§8.4 monta um título por grupo do
+  `group by`, e esta pura usa a mesma régua), **e a asserção é o que impede uma
+  reescrita do agrupamento de quebrá-la em silêncio.**
+  🔴 **E a PROPAGAÇÃO do recebível:** itens do mesmo grupo com o mesmo
+  `transacao_id` → o título sai com `transacao_id` e `transacao` preenchidos;
+  ⚠️ **itens do mesmo grupo com `transacao_id` DIFERENTES → o título sai com os
+  dois NULOS**, e nunca com o primeiro escolhido em silêncio;
 - 🔴 **`saldoDoTitulo`** (N4): título de 1.000 sem crédito → **1.000**; com um
   crédito de 300 **daquele título** → **700**; ⚠️ **e a asserção que separa os
   títulos: um crédito de 300 de OUTRO título não muda este** → **1.000**. **Sem
   ela, uma conta que somasse todos os créditos da fatura passa nas duas
-  primeiras** e mostra saldo a menos em toda fatura de mais de um título;
+  primeiras** e mostra saldo a menos em toda fatura de mais de um título.
+  🔴 **E o par que prende a CHAVE DO CONTEXTO DE TELA — o snapshot, e não o
+  ponteiro (§5.4):** **(a)** um crédito com `titulo_id` **NULO** cujo par
+  `(titulo_vencimento, titulo_setor_id)` é o deste título → **ABATE** (é o
+  crédito `'titulo_removido'` depois do `on delete set null`, e uma conta por
+  `titulo_id` deixa de abatê-lo exatamente aí); **(b)** um crédito com
+  `titulo_id` apontando para **este** título mas com o par de **outro** →
+  **NÃO abate**. ⚠️ **Nenhuma das duas metades vale sozinha**, e juntas são a
+  única prova de que a tela casa por snapshot enquanto a RPC casa por
+  `titulo_id`;
 - **`cobrancasFaturaveis`**: a cancelada **não** entra; 🔴 **a faturada não
   entra**; a de vencimento **posterior** ao `ate` não entra; **e a âncora** — a
   viva, não faturada, vencendo antes, **entra**; `null`/`[]` → `[]`;
 - **`estadoDoTituloDaFatura`**: os **cinco** estados, um por prova, 🔴 **e o par
-  que separa `'removido'` de `'anulada'`** — a mesma `transacao_id` nula com
-  `status` diferente dá respostas diferentes. 🔴 **Mais a prova de N4: na MESMA
+  que separa `'removido'` de `'anulada'`** — o mesmo `titulo.transacao_id` nulo
+  com `status` diferente dá respostas diferentes. 🔴 **Mais a prova de N4: na MESMA
   fatura, um título recebido e outro pendente dão estados DIFERENTES** — sem
   ela, uma função que olhasse a fatura em vez do título passa em todas as
   anteriores, porque todas têm um título só.
   🔴 **E o PAR QUE CONSERTA O ALARME FALSO, que é a prova nova de 07/09:** duas
-  chamadas com **exatamente o mesmo título e a mesma `transacao_id` nula**, numa
+  chamadas com **exatamente o mesmo título e o mesmo `titulo.transacao_id`
+  nulo**, numa
   fatura **`'emitida'`**, mudando **só** a lista de créditos — **(a)** sem
   crédito nenhum → o estado de **aviso** (*"removido do caixa"*); **(b)** com um
   crédito de `efeito = 'titulo_removido'` cujo `(titulo_vencimento,
@@ -3649,7 +3677,10 @@ nunca a data completa — comparar com `'2026-11-01'` é data fixa por outra por
   fatura que tenha qualquer nota de crédito;
 - **`rotuloDeStatusDeFatura`**: os dois valores → o texto; valor desconhecido →
   **o próprio valor**, nunca string vazia;
-- **`podeAnularFatura`**: 🔴 **cinco provas, e a quarta INVERTEU com N2** —
+- **`podeAnularFatura`** (🔴 **os `titulos` das cinco provas são montados
+  chamando `titulosDaFatura`, nunca escritos à mão — é assim que o teste
+  enxerga uma divergência de forma entre as duas puras**): 🔴 **cinco provas, e
+  a quarta INVERTEU com N2** —
   fatura não recebida e sem crédito → `true`; a **mesma** com **um dos títulos**
   recebido → `false` (🔴 **N4: basta um**, e a prova usa uma fatura de **dois**
   títulos com só o primeiro efetivado — com um título só, uma função que olhasse
@@ -3836,6 +3867,23 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
    guardas, as chamadas falham do mesmo jeito — a de conta com `23503`, as de
    nulo com `23502` —, e um teste escrito como *"deu erro"* **passa verde com as
    guardas todas ausentes**.
+   🔴 **E MAIS DUAS ASSERÇÕES, que são as únicas que provam a ORDEM de §8.2** —
+   as dezoito acima violam **uma guarda por chamada** e por isso **não veem
+   ordem nenhuma**: uma implementação que trocasse a checagem de argumento pela
+   de alçada passa **100% verde** e devolve `42501` onde esta spec promete
+   `22023`. **O molde é uma chamada que viola DUAS guardas ao mesmo tempo, com a
+   asserção sobre QUAL código sai, e cada uma leva a sua âncora:**
+   **(A)** operador **sem `faturar`** no setor dos itens **e** `p_cobrancas` com
+   **UUID repetido** → 🔴 **`22023`** (a guarda 10 roda **dentro da montagem**, e
+   a 4 só depois dela, porque é a montagem que revela o setor); **âncora:** a
+   mesma chamada **sem** a repetição → **`42501`**.
+   **(B)** operador **sem `faturar`** **e** `p_conta` **nula** → 🔴 **`42501`**
+   (a guarda 6 é do passo **1-B**, depois da auxiliar inteira); **âncora:** o
+   operador **com** o verbo e `p_conta` nula → **`22023`**.
+   🔴 **A regra que as duas escrevem — e a terceira, no caso 8, a completa:**
+   ***erro de ARGUMENTO vem antes de erro de PERMISSÃO sempre que a permissão
+   DEPENDER do argumento.*** ⚠️ **A asserção é sobre o CÓDIGO, nunca sobre o
+   texto da mensagem:** redação muda, código é contrato.
 5. 🔴 **O pro rata (`10.3`) — e as SEIS asserções.** Contrato **mensal** com
    `data_fim` no **dia 15** da competência do item: o item sai com
    `pro_rata_dias = 15` e `pro_rata_dias_base` = os dias reais daquele mês;
@@ -4076,7 +4124,17 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
      guarda 8 do crédito é deliberada;
    - 🔴 **e a numeração: o segundo crédito da mesma fatura é `numero = 2`, e o
      primeiro crédito de OUTRA fatura é `numero = 1`** — o par que prova que o
-     número é **por fatura** (sem ele, um `max` global passa).
+     número é **por fatura** (sem ele, um `max` global passa);
+   - 🔴 **A ASSERÇÃO DE ORDEM (C), e ela é a única prova de que a reordenação de
+     07/09 não volta atrás:** o gestor que **não alcança o setor do título**
+     (guarda **8**, `42501`) chama com **`p_titulo` NULO** numa fatura de **três**
+     títulos (guarda **7**, `22023`) → 🔴 **sai `22023`**, porque a guarda 7
+     **resolve o alvo** e as guardas 8, 9 e 10 são todas leitoras dele.
+     **Âncora:** o **mesmo** chamador com `p_titulo` preenchido e válido →
+     **`42501`**. ⚠️ **Sem este par, a ordem antiga — que devolvia *"você não tem
+     permissão"* onde a resposta certa é *"escolha contra qual título"* — passa
+     verde em todas as outras asserções deste caso.** **É o molde (A) e (B) do
+     caso 4, aplicado à RPC de crédito.**
 9. 🔴 **`previa_de_fatura` (N6) — e o caso inteiro é sobre ela CONCORDAR com a
    emissão.**
    - 🔴 **A asserção que define o caso: a prévia, e depois a emissão sobre
@@ -4276,8 +4334,8 @@ tem uma lista LONGA. Confira que está completa:**
 
 | O quê | Onde |
 |---|---|
-| 🔴 **A nav ganha o 13º item** e as **quatro** asserções de contagem sobem | `itensDeNavegacao.ts:82` e `nav-por-permissao.spec.ts:65,71,96,104` |
-| 🔴 **`grep` por outras contagens de nav** antes de dar por fechado | `nav-gaveta.spec.ts`, `empresa-shell.spec.ts` |
+| 🔴 **A nav ganha o 13º item** e **VINTE E UMA asserções de contagem em NOVE arquivos** sobem — ⚠️ **esta lista já esteve curta DUAS vezes; a tabela completa é a do plano da fase, seção *"Por que esta ordem"*** | `itensDeNavegacao.ts:82`, `nav-por-permissao.spec.ts:65,71,96,104` **e mais oito arquivos**, `paleta.spec.ts` (que afere também a **paleta de comandos** e **posições**) e `topbar-durante-resolucao-nav.spec.ts:98` inclusive |
+| 🔴 **O `grep` de contagens é DOIS, e o segundo é obrigatório** — o do seletor não enxerga localizador guardado em variável, e foi assim que a lista nasceu curta | `grep -rn "nav-empresa" app/tests --include=*.spec.ts \| grep -i count` **e** `grep -rn "toHaveCount(1[0-3])" app/tests --include=*.spec.ts` |
 | A rota `/empresa/faturamento` e o `paths.empresaFaturamento` | roteador e `paths` |
 | 🔴 **O sexto estado do recebível, o docblock que diz "cinco" e o embed do `#N`** | `PedidosDoEspaco.tsx:51-58`, o `if` da ordem em `:636-641` e o `COLUNAS` de `services/pedidos.ts` (§10.6) |
 | A seção **6** da ficha do contrato — **sem renumerar as cinco**, e 🔴 **com as DUAS pernas da leitura** (itens do contrato ∪ `emitida_do_contrato_id`, §10.3) | `FichaDoContrato.tsx` |

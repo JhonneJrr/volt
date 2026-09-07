@@ -22,7 +22,7 @@
 >
 > **3. A `0060` é UMA transação, e é isso que torna cada armadilha FATAL em vez de chata.** O Bloco D é a primeira candidata a abortar (três FKs compostas com alvo em índice único), e **numa transação só o que aborta no Bloco D leva o Bloco K junto** — por isso existe o **Bloco 0, o pré-voo** (§5.11-A), que fala **antes** de qualquer DDL.
 >
-> **4. 🔴 A contagem de nav e a contagem de VERBO mudam, e a lista da spec está INCOMPLETA.** §11.5 nomeia `nav-por-permissao.spec.ts` e manda "fazer um `grep`". **O `grep` foi feito neste plano** e achou **onze** asserções de nav em **oito** arquivos e **duas** de checkbox de verbo em **dois** — as duas últimas a spec **não menciona em lugar nenhum**. A tabela completa está na seção *"Por que esta ordem"*, e ela é a defesa contra o defeito que quebrou a fase 1 de Contratos duas vezes.
+> **4. 🔴 A contagem de nav e a contagem de VERBO mudam, e a lista da spec está INCOMPLETA.** §11.5 nomeia `nav-por-permissao.spec.ts` e manda "fazer um `grep`". **O `grep` foi refeito em 07/09** e achou 🔴 **vinte e uma** asserções de nav em **nove** arquivos — ⚠️ **a primeira versão desta seção dizia "onze em oito" e também estava curta** — mais **duas** de checkbox de verbo em **dois** arquivos, que a spec **não menciona em lugar nenhum**. A tabela completa está na seção *"Por que esta ordem"*, **com os DOIS `grep` que a produzem**, e ela é a defesa contra o defeito que quebrou a fase 1 de Contratos duas vezes.
 >
 > **5. A suíte inteira é do ORQUESTRADOR.** `visual-empresa` leva ~10 minutos e **estoura a janela de 600s** do harness (`docs/HARNESS.md:146-163`): **quatro agentes da fase 1 de Contratos travaram exatamente nisso.** Subagente roda **por arquivo**; a suíte completa só no portão da T11.
 >
@@ -125,28 +125,39 @@ Regra de `docs/HARNESS.md:8-11,30`: **o modelo da sessão só orquestra**; execu
 | 2 | **As três tabelas passam a existir** | `0060_faturamento.sql` · `rollback/0060_down.sql` · 🔴 **`rollback/0058_down.sql`** e 🔴 **`rollback/0057_down.sql`** (os três `drop table` no topo de cada, ou os dois passam a mentir) · `app/tests/migration-0060.spec.ts` | **T3** |
 | 3 | 🔴 **`pedido_parcelas` ganha `substituida_por_fatura_id`** | `0060` bloco E (T3) · `types/database.ts` (a coluna **e** a terceira entrada de `Relationships`, T5) · 🔴 **`services/pedidos.ts`** (o embed `fatura_substituta`) e 🔴 **`PedidosDoEspaco.tsx`** (o sexto estado, a ordem do `if` e o docblock que diz "cinco") — **T7** | **T3 + T5 + T7** |
 | 4 | 🔴 **`fk_item_contrato` é `on delete restrict`** — apagar contrato faturado passa a falhar | `0060` bloco D (T3) · 🔴 **`services/contratos.ts`, `traduzirErroDeContrato`: os DOIS códigos, `23001` (PGlite/PG 18) **e** `23503` (produção/PG 17)** — **T7** | **T3 + T7** |
-| 5 | 🔴 **A aba existe — o 13º item de nav** | `itensDeNavegacao.ts` · `routes/paths.ts` · `routes/router.tsx` · `features/empresa/lazy.ts` · a página nova · 🔴 **ONZE asserções de contagem em OITO arquivos de teste** (a tabela abaixo) | **T8** |
+| 5 | 🔴 **A aba existe — o 13º item de nav** | `itensDeNavegacao.ts` · `routes/paths.ts` · `routes/router.tsx` · `features/empresa/lazy.ts` · a página nova · 🔴 **VINTE E UMA asserções de contagem em NOVE arquivos de teste** (a tabela abaixo) | **T8** |
 | 6 | **As quatro RPCs existem e devolvem `jsonb`/`integer`** | `0060` blocos F0/F/G/H/H2 (T4) · `types/database.ts` (T5) · `services/faturamento.ts` (T5) · `useFaturamento.ts` (T6) | **T4 + T5 + T6** |
 
 🔴 **Os fatos 3 e 4 são os que a fase passada pagou caro:** eles são **mudança em código de fase anterior**, e **o compilador não denuncia nenhum dos dois**. Por isso a metade de cliente dos dois é a **T7**, tarefa própria, e não consequência de outra.
 
 ### 🔴 A tabela das contagens — o `grep` que a spec mandou fazer, feito
 
-⚠️ **§11.5 da spec nomeia `nav-por-permissao.spec.ts:65,71,96,104` e manda "fazer um `grep` por outras contagens em `nav-gaveta.spec.ts` e `empresa-shell.spec.ts`".** O `grep` foi rodado no HEAD `7963447` e achou **mais quatro arquivos**, além de **duas** contagens de checkbox de verbo que a spec **não menciona em lugar nenhum**. **Esta tabela é a lista completa; a da spec não é.**
+⚠️ **§11.5 da spec nomeia `nav-por-permissao.spec.ts:65,71,96,104` e manda "fazer um `grep` por outras contagens em `nav-gaveta.spec.ts` e `empresa-shell.spec.ts`".** 🔴 **O `grep` foi rodado de novo em 07/09, e a contagem que este plano anunciava — *"ONZE asserções em OITO arquivos"* — TAMBÉM estava errada, para MENOS.** São **VINTE E UMA asserções em NOVE arquivos**. **Os dois `grep` que produziram a tabela, e eles têm de ser rodados os DOIS:**
 
-**Contagem de NAV — 12 → 13 (a de `nav-por-permissao:71` é 11 → 12), fato 5, tarefa T8:**
+```
+grep -rn "nav-empresa" app/tests --include=*.spec.ts | grep -i count
+grep -rn "toHaveCount(1[0-3])" app/tests --include=*.spec.ts
+```
 
-| Arquivo | Linhas | Projeto |
-|---|---|---|
-| `app/tests/visual-empresa/nav-por-permissao.spec.ts` | `:65` (título **11 → 12**), `:71` (**11 → 12**), `:96` (título **12 → 13**), `:104` | `visual-empresa` |
-| `app/tests/visual-empresa/nav-gaveta.spec.ts` | `:164`, `:276` | `visual-empresa` |
-| 🔴 `app/tests/visual-empresa/cadastro-pendente.spec.ts` | `:171`, `:282` | `visual-empresa` |
-| 🔴 `app/tests/visual-empresa/espaco-ativo-admin.spec.ts` | `:243`, `:266` | `visual-empresa` |
-| 🔴 `app/tests/visual-empresa/nav-retratil.spec.ts` | `:189` — ⚠️ **e os títulos `:30` e `:50` dizem "12 itens"** | `visual-empresa` |
-| 🔴 `app/tests/visual-empresa/primeira-pessoa.spec.ts` | `:234`, `:252`, `:265` | `visual-empresa` |
-| 🔴 `app/tests/visual/empresa-shell.spec.ts` | `:38` (título *"os doze itens"*), o **comentário histórico** de `:42-45`, `:47` e 🔴 **o `for (let i = 0; i < 12; i += 1)` de `:49`** | 🔴 **`visual`** |
+🔴 **O primeiro sozinho MENTE**, e foi assim que a lista antiga nasceu curta: onde o teste guarda o localizador numa variável (`const nav = page.locator('[data-nav-empresa]'); ... nav.locator('a')`), a linha do `toHaveCount` **não contém a string `nav-empresa`**. **Foi o segundo `grep` que achou `paleta.spec.ts` inteiro, `topbar-durante-resolucao-nav.spec.ts:98` e TRÊS das quatro asserções de `nav-retratil.spec.ts`.**
 
-⚠️ **`espaco-ativo-admin.spec.ts:170,207` e `topbar-durante-resolucao-nav.spec.ts:82` são `toHaveCount(0)` sobre o CONTAINER `[data-nav-empresa]`, não sobre os links — NÃO se mexe neles.** É a distinção que um `sed` cego apagaria.
+**Contagem de NAV — 12 → 13 (onde a nav está sem Hierarquia, é 11 → 12), fato 5, tarefa T8:**
+
+| Arquivo | Asserções de contagem | Títulos, comentários e ÍNDICES que mudam junto | Projeto |
+|---|---|---|---|
+| `visual-empresa/nav-por-permissao.spec.ts` | `:71` (**11 → 12**), `:104` (**12 → 13**) | títulos `:65` e `:96` | `visual-empresa` |
+| `visual-empresa/nav-gaveta.spec.ts` | `:164`, `:276` | — | `visual-empresa` |
+| `visual-empresa/cadastro-pendente.spec.ts` | `:171`, `:282` | — | `visual-empresa` |
+| `visual-empresa/espaco-ativo-admin.spec.ts` | `:243`, `:266` | — | `visual-empresa` |
+| 🔴 `visual-empresa/nav-retratil.spec.ts` | **QUATRO**: `:43`, `:65`, `:189`, `:262` | títulos `:30` e `:50`; comentários `:40-42` e `:261` | `visual-empresa` |
+| `visual-empresa/primeira-pessoa.spec.ts` | `:234`, `:252`, `:265` | ⚠️ comentário `:198` diz `toHaveCount(11)` e o código já é **12** — **já estava desatualizado; conserte para 13 de uma vez** | `visual-empresa` |
+| 🔴 `visual-empresa/topbar-durante-resolucao-nav.spec.ts` | `:98` | comentário `:94` (*"12 itens"*) | `visual-empresa` |
+| 🔴 **`visual-empresa/paleta.spec.ts` — o arquivo que NINGUÉM tinha visto** | **QUATRO**: `:190` (barra, **11 → 12**), `:210` (**a PALETA**, 11 → 12), `:232` (barra, **12 → 13**), `:242` (**a PALETA**, 12 → 13) | títulos `:173` (*"os 11 destinos"*) e `:216` (*"o 12º destino"*); 🔴 **e os ÍNDICES POSICIONAIS: `:236` `rotulosDaBarra[11]` e `:245` `destinos.nth(11)` viram `[12]`/`nth(12)`**, porque Faturamento entra **antes** de Hierarquia. ⚠️ **`:201` (`[4]` = Comercial) e `:203`/`:237` (`[6]` = Contratos) NÃO mudam** — o item novo entra no índice **7** | `visual-empresa` |
+| 🔴 `visual/empresa-shell.spec.ts` | `:47` | título `:38` (*"os doze itens"*), o **comentário histórico** de `:42-45` (ganha a linha desta fase) e 🔴 **o `for (let i = 0; i < 12; i += 1)` de `:49`** | 🔴 **`visual`** |
+
+🔴 **`paleta.spec.ts` é o mais caro dos nove, e por dois motivos:** ele afere a **paleta de comandos** junto com a barra (`expect(rotulosDaPaleta).toEqual(rotulosDaBarra)` — a invariante *"barra e paleta na mesma ordem"*), e ele é o único que afere **POSIÇÃO**, não só quantidade. ⚠️ **Trocar só os números e deixar `rotulosDaBarra[11]` fica VERMELHO** — e trocar o índice sem entender por que ele andou é o caminho para congelar a ordem errada.
+
+⚠️ **`espaco-ativo-admin.spec.ts:170,207` e 🔴 `topbar-durante-resolucao-nav.spec.ts:82` são `toHaveCount(0)` sobre o CONTAINER `[data-nav-empresa]`, não sobre os links — NÃO se mexe neles.** É a distinção que um `sed` cego apagaria. 🔴 **Mas o ARQUIVO `topbar-durante-resolucao-nav.spec.ts` ENTRA na tarefa, por causa do `:98`** — a versão anterior desta tabela citava só o `:82` com um *"não se mexe"* ao lado, o que é o convite exato para pular o arquivo inteiro.
 
 **Contagem de VERBO (checkbox) — 11 → 13, fato 1, tarefa T2:**
 
@@ -295,10 +306,19 @@ O Volt Empresa **já tem** direção estética aprovada: dashboard de terminal f
 - Modify: `app/src/lib/index.ts` (o barrel, **se** o molde de `lib/contratos.ts` o exigir — confira antes, não invente export)
 
 **Interfaces:**
-- Consumes: **nada.** **Sem React, sem Supabase, sem TanStack Query** — é o que torna o teste barato.
+- Consumes: **nada.** **Sem React, sem Supabase, sem TanStack Query** — é o que torna o teste barato. 🔴 **Nem `types/database.ts`, que só nasce na T5:** `ItemDeFatura` e `CreditoDeFatura` são declarados **aqui**, na **forma mínima** de que estas oito precisam, e a T5 produz tipos de linha **estruturalmente compatíveis** com eles. ⚠️ **A forma mínima de `ItemDeFatura` inclui `vencimento`, `setor_id`, `valor`, `transacao_id` e `transacao: { efetivada: boolean } | null`; a de `CreditoDeFatura` inclui `numero`, `valor`, `efeito`, `titulo_id` e as três colunas de trilha.**
 - Produces, as oito de §10.4:
 
 ```ts
+// 🔴 O TÍTULO CARREGA O PRÓPRIO ESTADO DE RECEBIMENTO. Ver o bloco abaixo.
+export type TituloDaFatura = {
+  vencimento: string;
+  setor_id: string | null;
+  valor: number;                                  // soma dos itens do grupo
+  transacao_id: string | null;                    // do grupo, nao do item
+  transacao: { efetivada: boolean } | null;       // o embed para-um, OBJETO
+};
+
 export function totalDosItens(itens: readonly { valor: number }[] | null | undefined): number;
 export function saldoCreditavelDaFatura(fatura: { total: number }, creditos: readonly { valor: number }[] | null | undefined): number;
 export function titulosDaFatura(itens: readonly ItemDeFatura[] | null | undefined): TituloDaFatura[];
@@ -307,20 +327,44 @@ export function cobrancasFaturaveis<T extends Cobranca>(cobrancas: readonly T[] 
 export function estadoDoTituloDaFatura(
   fatura: { status: string },
   titulo: TituloDaFatura,
-  transacao: { efetivada: boolean } | null,
   creditos: readonly CreditoDeFatura[] | null | undefined,
 ): EstadoDoTitulo;   // uniao de CINCO strings
 export function rotuloDeStatusDeFatura(v: string): string;
 export function podeAnularFatura(
   fatura: { status: string },
-  titulos: readonly { transacao: { efetivada: boolean } | null }[],
+  titulos: readonly TituloDaFatura[],
   creditos: readonly unknown[] | null | undefined,
 ): boolean;
 ```
 
+> ### 🔴 DE ONDE SAI O ESTADO DE RECEBIMENTO DO TÍTULO, e por que ele mora DENTRO de `TituloDaFatura`
+>
+> **O título não é um agrupamento de tela: ele É o recebível.** §8.4 cria **uma linha de `transacoes` por `(vencimento, setor_id)`** e carimba o `transacao_id` dela em **todos** os itens daquele grupo (`is not distinct from` no `update`). 🔴 **Logo os itens de um grupo têm, por construção, o MESMO `transacao_id`** — e "o título está recebido?" é uma propriedade **do título**, nunca de um item escolhido a esmo.
+>
+> 🔴 **A origem do dado é o embed de `listarItensDaFatura` (T5): `transacao:transacoes(efetivada)`** — relação **para-um**, que o PostgREST devolve como **OBJETO**, nunca array. **Sem esse embed a T9 não tem como saber se o título foi recebido**, e a `Relationships` que o faz resolver no tipo é a da T5.
+>
+> 🔴 **`titulosDaFatura` PROPAGA `transacao_id` e `transacao` do grupo para o título**, e é isso que faz `podeAnularFatura(fatura, titulos, creditos)` e `estadoDoTituloDaFatura(fatura, titulo, creditos)` receberem **exatamente o que a tela tem em mãos**, sem conversão manual inventada na hora de implementar. ⚠️ **Uma assinatura que pedisse `{ transacao }[]` solto e recebesse `TituloDaFatura[]` NÃO COMPILA** — foi o defeito que a auditoria de 07/09 pegou entre a T1 e a T9.
+>
+> 🔴 **E se os itens de um grupo DISCORDAREM do `transacao_id`, a pura NÃO escolhe o primeiro em silêncio:** ela devolve o título com `transacao_id`/`transacao` **nulos**, que é o estado de aviso — dado incoerente vira alarme, nunca um palpite. **Há asserção para isso no Step 1.**
+>
+> 🔴 **`estadoDoTituloDaFatura` passa a ter TRÊS parâmetros, e o terceiro (`creditos`) continua OBRIGATÓRIO** — a substância do conserto do alarme falso é o parâmetro dos créditos, não a contagem. **A transação saiu da lista porque agora viaja dentro do título**, e um parâmetro que repete um campo do argumento ao lado é o mesmo defeito do `hoje` inerte: o próximo a ser usado errado (dois chamadores, duas verdades).
+
 🔴 **`titulosDaFatura` agrupa por `(vencimento, setor_id)`, e NUNCA só por vencimento.** É a **mesma régua de §8.4**, do lado da tela. ⚠️ **Agrupar só por vencimento faz a tela mostrar UM título onde o banco criou DOIS**, e o crédito passa a apontar para o título errado. **O agrupamento casa nulo com nulo** — é o `is not distinct from` do banco, em JavaScript.
 
-🔴 **`estadoDoTituloDaFatura` tem QUATRO parâmetros e o quarto NÃO é opcional.** Sem os créditos da fatura, a função não tem como distinguir *"a nota de crédito zerou este título"* de *"alguém apagou o lançamento à mão"* — e chama a primeira de **falha grave**. 🔴 **O casamento é pelo par `(titulo_vencimento, titulo_setor_id)` do crédito, NUNCA por `titulo_id`** — que a própria RPC zera ao apagar a transação (§5.4). ⚠️ **`'titulo_reduzido'` NÃO produz estado novo:** o título continua existindo, com valor menor, e continua *"a receber"*.
+🔴 **`estadoDoTituloDaFatura` tem TRÊS parâmetros e o terceiro (`creditos`) NÃO é opcional.** Sem os créditos da fatura, a função não tem como distinguir *"a nota de crédito zerou este título"* de *"alguém apagou o lançamento à mão"* — e chama a primeira de **falha grave**. ⚠️ **`'titulo_reduzido'` NÃO produz estado novo:** o título continua existindo, com valor menor, e continua *"a receber"*.
+
+> ### 🔴 O CASAMENTO CRÉDITO × TÍTULO TEM DOIS CONTEXTOS, E CADA UM TEM A SUA CHAVE
+>
+> **A spec diz as duas coisas, e as duas são verdadeiras — em momentos diferentes** (§5.4: *"o ponteiro serve ao cálculo; o snapshot serve ao histórico"*). **Escrito aqui para o implementador não ter de escolher:**
+>
+> | Contexto | Chave | Por quê |
+> |---|---|---|
+> | 🔴 **Dentro da RPC** — guardas **9 e 10** de `emitir_credito_de_fatura` (§9.3) | **`titulo_id`** | O título **ainda existe naquele instante**: o crédito novo só é aceito contra um título vivo, e os créditos anteriores daquele título ou são `'titulo_reduzido'` (o título continua lá) ou são `'titulo_removido'` (e aí não há segundo crédito). **O índice 9 (`idx_fatura_creditos_titulo`) é o caminho quente exatamente disto.** |
+> | 🔴 **Na tela** — `saldoDoTitulo` e `estadoDoTituloDaFatura` (§10.4) | **o par `(titulo_vencimento, titulo_setor_id)`** | O efeito `'titulo_removido'` **já apagou a transação**, e o `on delete set null` de `fatura_creditos.titulo_id` **zerou a coluna** (§5.4). Ler por `titulo_id` aqui não acha nada **exatamente no caso que a tela existe para explicar** — o quinto estado (§10.3). |
+>
+> 🔴 **A regra em uma linha: no banco, junção; na tela, snapshot.** ⚠️ **Trocar as duas de lugar não levanta erro nenhum:** por `titulo_id` na tela, o crédito integral volta a ser lido como *"alguém apagou o lançamento à mão"* (a dívida 190 gritando sobre operação regular); por snapshot no banco, a guarda 9 passa a somar créditos de faturas cujo par colidiu com este.
+>
+> 🔴 **E o par É CHAVE, por construção, dentro de uma fatura:** §8.4 monta os títulos com `group by vencimento, setor_id` sobre as linhas da fatura — **um grupo, um título** —, e `titulosDaFatura` usa a **mesma** régua do lado da tela. Como `fatura_creditos` é lido **sempre por fatura** (`listarCreditosDaFatura`), **o par identifica no máximo UM título no conjunto em que ele é procurado.** ⚠️ **Vários créditos podem trazer o mesmo par — são créditos parciais do mesmo título, e eles se SOMAM;** o que não pode existir são **dois títulos** com o mesmo par. **Há asserção para isso no Step 1** (a de `titulosDaFatura`, e a que casa por snapshot com `titulo_id` nulo).
 
 🔴 **A ORDEM DAS PERGUNTAS É PARTE DO ESTADO** (§10.3): *"a fatura está anulada?"* → *"existe crédito `'titulo_removido'` para ESTE título?"* → *"o `transacao_id` é nulo?"*. ⚠️ **Depois do terceiro `if`, a pergunta do crédito nunca dispara** — os dois casos têm `transacao_id` nulo, o de cima vence, e a nota de crédito é lida como *"alguém apagou o lançamento à mão"*.
 
@@ -337,17 +381,17 @@ export function podeAnularFatura(
 
 - **`totalDosItens`**: três de 1.000 → **3.000**; 🔴 **centavos** — 3 × 416,67 → **1.250,01** e nunca `1250.0099...`; `[]` → **0**; `null` → **0**.
 - **`saldoCreditavelDaFatura`**: 1.000 sem crédito → **1.000**; com 300 → **700**; créditos somando o total → **0**; 🔴 **crédito maior que o total → 0, nunca negativo**.
-- 🔴 **`titulosDaFatura`**: dois vencimentos → **dois** títulos com as somas certas; mesmo vencimento e **mesmo setor** → **um**; 🔴 **mesmo vencimento e SETORES DIFERENTES → DOIS** (a asserção que prende a régua `(vencimento, setor)` — **sem ela, um agrupamento só por vencimento passa nas outras duas**); **dois avulsos do mesmo vencimento, os dois com setor NULO → UM** (o nulo casa com nulo).
-- 🔴 **`saldoDoTitulo`**: 1.000 sem crédito → **1.000**; com um crédito de 300 **daquele título** → **700**; ⚠️ **e a que separa os títulos: um crédito de 300 de OUTRO título não muda este → 1.000**. **Sem ela, uma conta que somasse todos os créditos da fatura passa nas duas primeiras.**
+- 🔴 **`titulosDaFatura`**: dois vencimentos → **dois** títulos com as somas certas; mesmo vencimento e **mesmo setor** → **um**; 🔴 **mesmo vencimento e SETORES DIFERENTES → DOIS** (a asserção que prende a régua `(vencimento, setor)` — **sem ela, um agrupamento só por vencimento passa nas outras duas**); **dois avulsos do mesmo vencimento, os dois com setor NULO → UM** (o nulo casa com nulo); 🔴 **A PROVA DE QUE O PAR É CHAVE: em toda saída, `new Set(titulos.map((t) => `${t.vencimento}|${t.setor_id}`)).size === titulos.length`** — asserção sobre a saída dos casos acima, e é ela que pega um agrupamento que emitisse dois títulos com o mesmo par; 🔴 **a PROPAGAÇÃO: dois itens do mesmo grupo com o MESMO `transacao_id` e `transacao.efetivada = true` → o título sai com `transacao_id` preenchido e `transacao.efetivada === true`**; 🔴 **e a INCOERÊNCIA: dois itens do mesmo grupo com `transacao_id` DIFERENTES → o título sai com `transacao_id` e `transacao` NULOS** (⚠️ **sem ela, a pura escolhe o primeiro em silêncio e um título recebido pode ser lido como pendente — ou o contrário**).
+- 🔴 **`saldoDoTitulo`**: 1.000 sem crédito → **1.000**; com um crédito de 300 **daquele título** → **700**; ⚠️ **e a que separa os títulos: um crédito de 300 de OUTRO título não muda este → 1.000**. **Sem ela, uma conta que somasse todos os créditos da fatura passa nas duas primeiras.** 🔴 **E O PAR QUE PRENDE A CHAVE DO CONTEXTO DE TELA, e nenhuma metade vale sozinha: (a) um crédito com `titulo_id` NULO cujo par `(titulo_vencimento, titulo_setor_id)` é o deste título → ABATE** (é o crédito `'titulo_removido'` depois do `set null`, e uma conta por `titulo_id` deixa de abatê-lo); **(b) um crédito com `titulo_id` apontando para ESTE título mas com o par de OUTRO título → NÃO abate** (é o casamento errado que a asserção de cima sozinha não pega). ⚠️ **As duas juntas são a única prova de que a tela casa por snapshot, e não por ponteiro.**
 - **`cobrancasFaturaveis`**: a cancelada **não** entra; 🔴 **a faturada não entra**; a de vencimento **posterior** ao `ate` não entra; **e a âncora** — a viva, não faturada, vencendo antes, **entra**; `null`/`[]` → `[]`.
 - **`estadoDoTituloDaFatura`**, e este é o maior bloco:
   - os **cinco** estados, um por prova;
   - 🔴 **o par que separa `'removido'` de `'anulada'`** — a mesma `transacao_id` nula com `status` diferente dá respostas diferentes;
-  - 🔴 **a prova de N4: na MESMA fatura, um título recebido e outro pendente dão estados DIFERENTES** — sem ela, uma função que olhasse a **fatura** em vez do **título** passa em todas as anteriores, porque todas têm um título só;
-  - 🔴 **O PAR QUE CONSERTA O ALARME FALSO:** duas chamadas com **exatamente o mesmo título e a mesma `transacao_id` nula**, numa fatura **`'emitida'`**, mudando **só** a lista de créditos — **(a)** sem crédito nenhum → o estado de **aviso**; **(b)** com um crédito `efeito = 'titulo_removido'` cujo `(titulo_vencimento, titulo_setor_id)` é o daquele título → **`'creditado'`**. ⚠️ **As duas metades são obrigatórias e nenhuma vale sozinha.**
+  - 🔴 **a prova de N4: na MESMA fatura, um título recebido e outro pendente dão estados DIFERENTES** — ⚠️ **e agora a diferença mora nos PRÓPRIOS títulos** (`titulo.transacao.efetivada`), não num terceiro argumento: sem ela, uma função que olhasse a **fatura** em vez do **título** passa em todas as anteriores, porque todas têm um título só;
+  - 🔴 **O PAR QUE CONSERTA O ALARME FALSO:** duas chamadas com **exatamente o mesmo título e o mesmo `titulo.transacao_id` nulo**, numa fatura **`'emitida'`**, mudando **só** a lista de créditos — **(a)** sem crédito nenhum → o estado de **aviso**; **(b)** com um crédito `efeito = 'titulo_removido'` cujo `(titulo_vencimento, titulo_setor_id)` é o daquele título → **`'creditado'`**. ⚠️ **As duas metades são obrigatórias e nenhuma vale sozinha.**
   - 🔴 **As DUAS pernas que impedem o casamento preguiçoso**, na mesma fatura de **dois** títulos: um crédito `'titulo_removido'` do título de **outro vencimento** **não** credita este (ele continua em **aviso**), e um crédito de `efeito = 'titulo_reduzido'` sobre **este** título **não** o torna `'creditado'` (ele continua **a receber**). ⚠️ **Sem essas duas, uma função que só perguntasse *"esta fatura tem algum crédito?"* passa nas duas primeiras** e some com o aviso da dívida 190 em toda fatura que tenha qualquer nota de crédito.
 - **`rotuloDeStatusDeFatura`**: os dois valores → o texto; desconhecido → **o próprio valor**.
-- **`podeAnularFatura`, CINCO provas:** não recebida e sem crédito → `true`; a **mesma** com **um dos títulos** recebido → `false` (🔴 **a prova usa uma fatura de DOIS títulos com só o primeiro efetivado** — com um título só, *"algum"* e *"todos"* dariam a mesma resposta); a mesma com um crédito → `false`; 🔴 **a mesma emitida há DOIS MESES → `true`** (N2 — **esta prova é a que fica vermelha se alguém restaurar a régua de calendário**); `status = 'cancelada'` → `false`.
+- **`podeAnularFatura`, CINCO provas — e 🔴 os `titulos` são `TituloDaFatura[]`, os MESMOS que `titulosDaFatura` devolve** (a prova monta a lista chamando a pura, nunca escrevendo um objeto avulso à mão: é assim que o teste enxergaria uma divergência de forma entre as duas): não recebida e sem crédito → `true`; a **mesma** com **um dos títulos** recebido → `false` (🔴 **a prova usa uma fatura de DOIS títulos com só o primeiro efetivado** — com um título só, *"algum"* e *"todos"* dariam a mesma resposta); a mesma com um crédito → `false`; 🔴 **a mesma emitida há DOIS MESES → `true`** (N2 — **esta prova é a que fica vermelha se alguém restaurar a régua de calendário**); `status = 'cancelada'` → `false`.
 
 ```
 cd app && npx playwright test --project=unit tests/faturamento.spec.ts
@@ -367,10 +411,10 @@ grep -rn "faturamento\|totalDosItens\|titulosDaFatura\|estadoDoTituloDaFatura\|p
 
 ```bash
 git add app/src/lib/faturamento.ts app/tests/faturamento.spec.ts app/src/lib/index.ts
-git commit -m "feat(empresa): as oito puras de faturamento -- os titulos agrupados por vencimento E setor, o saldo por titulo, o estado do titulo com os creditos no quarto parametro (o conserto do alarme falso) e o podeAnularFatura sem regua de calendario (fase Faturamento, T1)"
+git commit -m "feat(empresa): as oito puras de faturamento -- os titulos agrupados por vencimento E setor, o saldo por titulo, o estado do titulo com os creditos no terceiro parametro (o conserto do alarme falso) e o podeAnularFatura sem regua de calendario, recebendo os TituloDaFatura que a propria titulosDaFatura devolve (fase Faturamento, T1)"
 ```
 
-**Critério de pronto:** as oito puras verdes; **nenhum import de React, Supabase ou TanStack Query**; **nenhuma data literal**; 🔴 **`titulosDaFatura` agrupa por `(vencimento, setor_id)`, com a prova dos setores diferentes**; 🔴 **`estadoDoTituloDaFatura` tem QUATRO parâmetros, o quarto obrigatório, e casa por `(titulo_vencimento, titulo_setor_id)`**; 🔴 **`podeAnularFatura` NÃO tem parâmetro `hoje`**; 🔴 **nenhuma função de pro rata foi criada** (`grep -in "pro_rata\|proRata" app/src/lib/faturamento.ts` → **nada**, cole a saída); `lib/contratos.ts` e `lib/vendas.ts` **não** foram tocadas.
+**Critério de pronto:** as oito puras verdes; **nenhum import de React, Supabase ou TanStack Query**; **nenhuma data literal**; 🔴 **`titulosDaFatura` agrupa por `(vencimento, setor_id)`, com a prova dos setores diferentes e a de que o par é ÚNICO na saída**; 🔴 **`TituloDaFatura` carrega `transacao_id` e `transacao`, propagados do grupo, e a prova da incoerência devolve os dois NULOS**; 🔴 **`estadoDoTituloDaFatura` tem TRÊS parâmetros, o terceiro (`creditos`) obrigatório, e casa por `(titulo_vencimento, titulo_setor_id)` — nunca por `titulo_id`, com as DUAS metades do par de `saldoDoTitulo` verdes**; 🔴 **`podeAnularFatura` recebe `readonly TituloDaFatura[]` e NÃO tem parâmetro `hoje`**; 🔴 **nenhuma função de pro rata foi criada** (`grep -in "pro_rata\|proRata" app/src/lib/faturamento.ts` → **nada**, cole a saída); `lib/contratos.ts` e `lib/vendas.ts` **não** foram tocadas.
 
 ---
 
@@ -636,12 +680,28 @@ Os oito casos, **literalmente como §11.2 os define**. **Não resuma nenhum**, e
 |---|---|---|
 | **2** | 🔴 **O caminho feliz e as SEIS asserções que o definem** | os **dois** títulos de vencimentos diferentes contra o **um** título do mesmo vencimento (o par que prende N4 nos dois sentidos) · `primeiro_vencimento` = **o MENOR** · 🔴 **a QUARTA asserção, as duas pernas do `setor_id`** — contrato **com** setor (âncora) e **contrato SEM setor emitido por usuário COM setor DIFERENTE** (⚠️ **sem essa diferença, a asserção passa verde com o `update ... set setor_id = null` AUSENTE**) · 🔴 **a QUINTA: dois setores no MESMO vencimento geram DOIS títulos** (a que enxerga o `if` içado para fora do laço) · 🔴 **a SEXTA: a fatura SÓ DE AVULSOS para cliente SEM CONTRATO**, com as pernas de `descricao`, de `pro_rata` **nulo** e de `valor_integral = valor` com **valores DIFERENTES** entre os dois elementos, e a âncora de alçada — **quem emite é um operador de escopo SETORIAL** |
 | **3** | 🔴 **A alçada e o estado** | 🔴 **quem tem `gerir_contratos` e NÃO tem `faturar` → `42501`** (⚠️ **é este cenário e não "vendedor sem verbo nenhum": com o outro, uma implementação que tivesse deixado a alçada em `gerir_contratos` passaria verde**) · `'aprovado'`, `'vigente'` com vigência futura e `'cancelado'` recusam, `'encerrado'` com cobrança vencida **EMITE** · **(a)** o verbo separado, com âncora dos dois lados · **(b)** a alçada multi-setor **com TRÊS âncoras**, e a terceira é 🔴 **a do NULO — o operador setorial emite a fatura de contrato SEM setor e a de item avulso, e continua recusado no setor que não alcança** · **(c)** o espaço criado **depois** da migration tem Admin com os dois verbos |
-| **4** | 🔴 **DEZOITO negativas de `22023`**, uma por `if` com mensagem própria | todas com `erroDe(...)` comparando o **código** e seguidas de `count(*) = 0` em `faturas`. 🔴 **As duas mais importantes são as da cobrança dupla** — *"já faturada"* e **UUID repetido** —, e a do UUID leva **asserção de VALOR**: na âncora sem repetição, `faturas.total` é a soma de **DUAS** linhas, não de quatro. 🔴 **A da competência fora da vigência tem cenário próprio** (aditivo de prazo encurtando o contrato) e **asserção dupla: o código é `22023` e NÃO `23514`** — se a constraint fizer o trabalho, um teste de *"deu erro"* fica verde com a guarda ausente. 🔴 **A da guarda 12 tem DUAS âncoras, e a que importa é `p_contrato_origem` NULO PASSAR** (é a porta B, o caminho do dia 1º) |
+| **4** | 🔴 **DEZOITO negativas de `22023`**, uma por `if` com mensagem própria | todas com `erroDe(...)` comparando o **código** e seguidas de `count(*) = 0` em `faturas`. 🔴 **As duas mais importantes são as da cobrança dupla** — *"já faturada"* e **UUID repetido** —, e a do UUID leva **asserção de VALOR**: na âncora sem repetição, `faturas.total` é a soma de **DUAS** linhas, não de quatro. 🔴 **A da competência fora da vigência tem cenário próprio** (aditivo de prazo encurtando o contrato) e **asserção dupla: o código é `22023` e NÃO `23514`** — se a constraint fizer o trabalho, um teste de *"deu erro"* fica verde com a guarda ausente. 🔴 **A da guarda 12 tem DUAS âncoras, e a que importa é `p_contrato_origem` NULO PASSAR** (é a porta B, o caminho do dia 1º). 🔴 **MAIS as DUAS asserções de ORDEM — ver o bloco logo abaixo** |
 | **5** | 🔴 **O pro rata, SEIS asserções** | `pro_rata_dias`/`_base` · `valor_integral` **intacto** · 🔴 **`contrato_cobrancas.valor` continua o ORIGINAL** (a prova de §7.3) · a âncora da competência inteira · 🔴 **a QUINTA: um contrato TRIMESTRAL** (⚠️ **é a única asserção que enxerga a periodicidade — sem ela a conta cobra até o triplo de todo cliente não mensal**) · 🔴 **a SEXTA: `data_fim` no dia 15 e `encerrado_em` no MÊS SEGUINTE, os dois preenchidos** (⚠️ **a única em que as duas datas de fim coexistem — sem ela, o `coalesce` que esteve escrito em §7.2 passa nas outras cinco**) |
 | **6** | 🔴 **A D3, SEIS asserções** | `parcelas_neutralizadas = 2` e `parcelas_mantidas = 2` · 🔴 **a EFETIVADA continua com transação, efetivada e com o mesmo valor** · 🔴 **as neutralizadas ficam com `transacao_id` nulo E `substituida_por_fatura_id` = a fatura, na MESMA asserção** (⚠️ **é a metade que pega a ORDEM invertida — `delete` antes do `update` deixa a coluna nula sem levantar erro, e todas as outras asserções passam**) · a **segunda** fatura devolve **0** · 🔴 **a SEXTA, de N5: a D3 POR CONTRATO** numa fatura consolidada de dois contratos, primeira de um e segunda do outro |
 | **7** | 🔴 **O void e o descarimbo** | fatura de **dois** títulos · 🔴 **as cobranças voltam com `faturada_em` NULA e a segunda emissão sobre a mesma cobrança PASSA** (a única prova que o descarimbo tem) · as **duas** `transacoes` somem e os **dois** `transacao_id` ficam nulos · os itens continuam lá · negativas com âncora · 🔴 **a da ALÇADA: quem alcança só o setor A é recusado ao ANULAR** (o par do caso 8) · 🔴 **a que INVERTEU com N2: a fatura de DOIS MESES ATRÁS ANULA** · 🔴 **as DUAS pernas da guarda 9 (valor e DATA), num título de uma fatura de DOIS, cada uma com asserção de ESTADO ao lado** · a mão única da D3 |
-| **8** | 🔴 **As quatro pernas do efeito, a TRILHA, as duas alçadas e as negativas** | ⚠️ **É o caso mais longo de §11.2 — leia-o inteiro.** Os destaques: 🔴 **a TRILHA depois do apagamento** (`titulo_id` **nulo** e as três colunas nomeando o título, com o crédito **parcial** como âncora) · 🔴 **o SEGUNDO crédito parcial sobre o mesmo título** (a única que enxerga a guarda 10 copiada do void) · 🔴 **as três metades do `'sem_titulo'`**: `titulo_id` nasce nulo, a trilha também é nula, **e `saldo_do_titulo` é `null` com a CHAVE PRESENTE** (as duas pernas, porque `null` e chave ausente viram o mesmo `undefined` em JS) · 🔴 **a ALÇADA do `'sem_titulo'` com as DUAS âncoras** · 🔴 **a negativa do teto da FATURA, sem a qual a perna inteira é inalcançável** · as duas de `p_titulo` com as duas âncoras · as duas da guarda 10 · a numeração **por fatura** |
+| **8** | 🔴 **As quatro pernas do efeito, a TRILHA, as duas alçadas e as negativas** | ⚠️ **É o caso mais longo de §11.2 — leia-o inteiro.** Os destaques: 🔴 **a TRILHA depois do apagamento** (`titulo_id` **nulo** e as três colunas nomeando o título, com o crédito **parcial** como âncora) · 🔴 **o SEGUNDO crédito parcial sobre o mesmo título** (a única que enxerga a guarda 10 copiada do void) · 🔴 **as três metades do `'sem_titulo'`**: `titulo_id` nasce nulo, a trilha também é nula, **e `saldo_do_titulo` é `null` com a CHAVE PRESENTE** (as duas pernas, porque `null` e chave ausente viram o mesmo `undefined` em JS) · 🔴 **a ALÇADA do `'sem_titulo'` com as DUAS âncoras** · 🔴 **a negativa do teto da FATURA, sem a qual a perna inteira é inalcançável** · as duas de `p_titulo` com as duas âncoras · as duas da guarda 10 · a numeração **por fatura** · 🔴 **e a asserção C de ORDEM (o bloco abaixo da tabela): `p_titulo` nulo MAIS alçada ausente → `22023`, com a âncora que devolve `42501`** |
 | **9** | 🔴 **A prévia CONCORDAR com a emissão** | 🔴 **a prévia e depois a emissão sobre EXATAMENTE a mesma seleção, e o que a prévia disse comparado com o que a emissão GRAVOU** — `faturas.total`, as linhas de `fatura_itens` **item a item** (ordenadas por `(vencimento, descricao)`) e as `transacoes` dos títulos, **com a perna do NULO no setor**. ⚠️ **NUNCA contra literais escritos no teste** — contra literais, as duas podem estar erradas juntas. 🔴 **E contra o GRAVADO, e não contra o retorno**: o retorno é selado em cinco chaves escalares e **não tem total, nem itens, nem lista de títulos** · a metade escalar (`retorno.titulos` = contagem, `retorno.pro_rata` = há algum item com pro rata) · `parcelas_a_substituir` = `parcelas_neutralizadas` · 🔴 **a prova de que ela NÃO ESCREVE: quatro contagens antes e depois** · as negativas, com a de alçada multi-setor |
+
+> ### 🔴 A ORDEM DAS GUARDAS É COMPORTAMENTO, E COMPORTAMENTO SEM ASSERÇÃO É PROMESSA
+>
+> **§8.2 se chama *"As guardas, na ordem exata"*, e as dezoito negativas do caso 4 NÃO a provam:** cada uma viola **uma** guarda só, então uma implementação que trocasse a checagem de argumento pela de alçada passa **100% verde** e devolve `42501` onde a spec promete `22023`. 🔴 **É o mesmo defeito que a auditoria de 07/09 achou dentro de `emitir_credito_de_fatura` — e lá ele foi consertado por reordenação, sem que nada passasse a enxergá-lo.**
+>
+> 🔴 **O molde é sempre o mesmo: UMA chamada que viola DUAS guardas ao mesmo tempo, e a asserção afere QUAL erro sai.** ⚠️ **Cada par leva a sua ÂNCORA — a chamada que viola só a guarda de baixo e devolve o erro dela.** Sem a âncora, uma RPC que recusasse tudo com o mesmo código passaria.
+>
+> | # | A chamada que viola DUAS | Sai | A âncora, ao lado |
+> |---|---|---|---|
+> | **A** | quem **NÃO tem `faturar`** no setor dos itens (guarda **4**, `42501`) **e** `p_cobrancas` com **UUID repetido** (guarda **10**, `22023`) | 🔴 **`22023`** — a guarda 10 roda **dentro da montagem**, e a 4 só depois dela, porque é a montagem que revela o setor | a **mesma** chamada **sem** a repetição → **`42501`** |
+> | **B** | quem **NÃO tem `faturar`** (guarda **4**, `42501`) **e** `p_conta` **nula** (guarda **6**, `22023`) | 🔴 **`42501`** — a 6 é do passo **1-B**, depois da auxiliar inteira | o operador **COM** o verbo e `p_conta` nula → **`22023`** (é ela que prova que a guarda 6 existe e dispara) |
+> | **C** | em `emitir_credito_de_fatura`: quem **não alcança o setor do título** (guarda **8**, `42501`) **e** `p_titulo` **nulo** numa fatura de **três** títulos (guarda **7**, `22023`) | 🔴 **`22023`** — **é literalmente o conserto de 07/09**, e sem esta asserção ele volta na primeira refatoração | o **mesmo** chamador com `p_titulo` **preenchido e válido** → **`42501`** |
+>
+> 🔴 **A regra que as três escrevem, e que a spec já enuncia:** ***erro de ARGUMENTO vem antes de erro de PERMISSÃO sempre que a permissão DEPENDER do argumento*** — e por isso a A e a C dão `22023` enquanto a B dá `42501`: na B a permissão **não** depende de `p_conta`. ⚠️ **A e B moram no caso 4; a C mora no caso 8** (é a RPC dele). **Nenhum caso novo — o teto de dez de §11.2 continua de pé.**
+>
+> ⚠️ **A asserção é sobre o CÓDIGO, nunca sobre o texto da mensagem** — mensagem muda de redação, código é contrato.
 
 ```
 cd app && npx playwright test --project=unit tests/migration-0060.spec.ts
@@ -696,7 +756,7 @@ git add supabase/migrations/0060_faturamento.sql supabase/migrations/rollback/00
 git commit -m "feat(db): migration 0060 parte 2 -- a auxiliar que monta as linhas e as quatro RPCs, com o titulo por vencimento E setor, a D3 por contrato com o update antes do delete, o void que descarimba, a nota de credito por titulo e a previa que nao grava nem trava; Bloco K com as dezessete assercoes (fase Faturamento, T4)"
 ```
 
-**Critério de pronto:** os **dez** casos verdes; **os casos 3 a 9 vistos VERMELHOS no Step 2 com 1, 2 e 10 verdes na mesma rodada**, e a saída colada; **o Bloco K nasceu sem a 7 no Step 2 e ficou com as DEZESSETE no Step 3**; os **quatro** sinais de falso verde do Step 4 colados nas duas direções; 🔴 **`montar_linhas_de_fatura` devolve `table(...)` com as ONZE colunas, `cobranca_id` e `descricao` inclusive, e NÃO tem `for update`**; 🔴 **as contagens de guarda são DEZ / DEZ / DOZE e as de mensagem QUINZE / QUINZE / DEZOITO** (diga os números no relatório); 🔴 **`emitir_fatura` tem o passo 0 com `perform ... for update` e ele é o ÚNICO da fase**; 🔴 **a guarda 7 de `emitir_credito_de_fatura` vem ANTES da 8, da 9 e da 10**; 🔴 **`saldo_do_titulo` é `null` no `'sem_titulo'`, com a chave presente**; 🔴 **as duas linhas de `update ... set setor_id = null` existem — a de §8.4 dentro do laço e a de §9.3 na devolução**; 🔴 **`montar_linhas_de_fatura` continua sem `EXECUTE` para ninguém e a asserção 7 prova**; arquivos em **ASCII puro**; `npm run build` verde; **nada foi enviado a produção**.
+**Critério de pronto:** os **dez** casos verdes; **os casos 3 a 9 vistos VERMELHOS no Step 2 com 1, 2 e 10 verdes na mesma rodada**, e a saída colada; **o Bloco K nasceu sem a 7 no Step 2 e ficou com as DEZESSETE no Step 3**; os **quatro** sinais de falso verde do Step 4 colados nas duas direções; 🔴 **`montar_linhas_de_fatura` devolve `table(...)` com as ONZE colunas, `cobranca_id` e `descricao` inclusive, e NÃO tem `for update`**; 🔴 **as contagens de guarda são DEZ / DEZ / DOZE e as de mensagem QUINZE / QUINZE / DEZOITO** (diga os números no relatório); 🔴 **`emitir_fatura` tem o passo 0 com `perform ... for update` e ele é o ÚNICO da fase**; 🔴 **a guarda 7 de `emitir_credito_de_fatura` vem ANTES da 8, da 9 e da 10 — e agora existe ASSERÇÃO que prova (a C), não só a prosa**; 🔴 **as TRÊS asserções de ordem (A e B no caso 4, C no caso 8) estão verdes, cada uma com a sua âncora, e nenhum caso novo foi criado**; 🔴 **`saldo_do_titulo` é `null` no `'sem_titulo'`, com a chave presente**; 🔴 **as duas linhas de `update ... set setor_id = null` existem — a de §8.4 dentro do laço e a de §9.3 na devolução**; 🔴 **`montar_linhas_de_fatura` continua sem `EXECUTE` para ninguém e a asserção 7 prova**; arquivos em **ASCII puro**; `npm run build` verde; **nada foi enviado a produção**.
 
 ---
 
@@ -705,7 +765,7 @@ git commit -m "feat(db): migration 0060 parte 2 -- a auxiliar que monta as linha
 **Modelo: `sonnet`.** Tradução de schema para TS e as dezoito chaves de `TEXTOS_22023`; mecânico, mas com **três** armadilhas de tipo declaradas.
 
 **Files:**
-- Modify: `app/src/types/database.ts` (as **três** tabelas, a **coluna nova** em `pedido_parcelas`, a **terceira entrada** de `Relationships` e as **quatro** RPCs)
+- Modify: `app/src/types/database.ts` (as **três** tabelas 🔴 **com as `Relationships` delas preenchidas — CINCO em `fatura_itens`**, a **coluna nova** em `pedido_parcelas`, a **terceira entrada** de `pedido_parcelas.Relationships` e as **quatro** RPCs)
 - Create: `app/src/lib/services/faturamento.ts`
 - Modify: `app/src/lib/services/index.ts` (o barrel, se o molde o exigir)
 
@@ -718,16 +778,47 @@ git commit -m "feat(db): migration 0060 parte 2 -- a auxiliar que monta as linha
 **As consultas, e cada uma tem uma régua que não é óbvia:**
 
 - 🔴 **`listarFaturasDoContrato` é a UNIÃO de DUAS pernas, deduplicada por `faturas.id`** (§10.3): (1) `fatura_itens.contrato_id = <este contrato>` (índice 3b) e (2) `faturas.emitida_do_contrato_id = <este contrato>` (índice 3c). ⚠️ **Uma perna só perde EXATAMENTE a fatura que esta ficha emitiu — a só de avulsos**, cujos itens têm `contrato_id` **nulo**: *emitiu e sumiu*. 🔴 **E a coluna *"quanto desta fatura é deste contrato"* continua sendo a soma dos ITENS deste contrato**, que numa fatura só de avulsos é **zero** — o rótulo ali é `nenhum item de plano — emitida desta ficha`, **nunca um `R$ 0,00` seco**.
+
+> ### 🔴 A MECÂNICA DA UNIÃO: DUAS CONSULTAS MESCLADAS NO CLIENTE, e não uma RPC
+>
+> ⚠️ **O PostgREST não faz `OR` cruzando tabela PAI e tabela FILHA.** `or=(...)` vive num nível só; `fatura_itens.contrato_id` é da filha e `faturas.emitida_do_contrato_id` é do pai, e não existe filtro único que alcance os dois. **Escrever isso não dá erro de compilação: dá lista incompleta em silêncio.**
+>
+> 🔴 **A decisão é DUAS consultas, disparadas em `Promise.all`, mescladas por `Map<faturas.id>`** — e **não** uma RPC `security definer`. **O motivo é de domínio, não de esforço:** a leitura desta seção é a leitura por setor de **N3**, e ela tem de continuar passando pela **RLS das três tabelas**. Uma RPC `security definer` teria de **reimplementar o recorte de setor por dentro** — a mesma regra em dois lugares, que é exatamente o defeito que N6 e §8.2 existem para não cometer. ⚠️ **A lista é de UM contrato: dezenas de linhas, nunca milhares. Não há caso de paginação aqui.**
+>
+> 🔴 **As colunas, NOMEADAS nas duas pernas — nunca `*`** (N3, dívida 157). **As mesmas em ambas, senão a mescla produz objeto de forma variável:**
+>
+> | Perna | De onde | `select` |
+> |---|---|---|
+> | **1 — cobra este contrato** | `fatura_itens`, `contrato_id = <contrato>` (índice 3b) | `fatura_id, valor, vencimento, setor_id, fatura:faturas(id, numero, emitida_em, total, status, primeiro_vencimento, emitida_do_contrato_id)` |
+> | **2 — emitida desta ficha** | `faturas`, `emitida_do_contrato_id = <contrato>` (índice 3c) | `id, numero, emitida_em, total, status, primeiro_vencimento, emitida_do_contrato_id` |
+>
+> 🔴 **O embed `fatura:faturas(...)` da perna 1 é PARA-UM e chega como OBJETO**, nunca array — lê-lo com `?.[0]` dá `undefined` para sempre e **passa em toda a suíte de rede mockada** (armadilha 3 desta tarefa, e o `CLAUDE.md` a nomeia).
+>
+> 🔴 **A mescla, e a ordem das duas coisas importa:** a perna 1 é agrupada por `fatura_id` **primeiro** — é dela que sai a soma *"quanto desta fatura é deste contrato"* (`totalDosItens` sobre os itens deste contrato) —, e só então a perna 2 acrescenta as faturas que ainda não estão no `Map`, **com essa soma em ZERO**. ⚠️ **Fatura que aparece nas DUAS pernas entra UMA vez, e quem vence é o registro da perna 1** — o da perna 2 não tem a soma. **Ordenação final no cliente: `emitida_em desc, numero desc`**, porque nenhuma das duas consultas sozinha ordena o conjunto mesclado.
+>
+> ⚠️ **Erro de qualquer uma das duas pernas é erro da leitura inteira** — mesclar o que voltou e engolir a outra metade reproduz o *"emitiu e sumiu"* pela porta de trás. 🔴 **E `ehTabelaAusente` continua sendo o degrade das duas**, sem uma linha nova.
 - 🔴 **`listarFaturasDoPeriodo` filtra por `fatura_itens.vencimento`, NUNCA por `emitida_em` nem por `primeiro_vencimento`** (§10.2). ⚠️ **As duas leituras erradas perdem um caso real cada uma:** `emitida_em` perde a fatura emitida em setembro com título vencendo em outubro; `primeiro_vencimento` perde os títulos de novembro e dezembro de uma fatura que começa em outubro. **`10.2` é apuração do PERÍODO, e período se mede pelo que VENCE nele.** A consulta parte de `fatura_itens` (índice 10), agrupa por `(fatura_id, vencimento, setor_id)` e traz a fatura por join, descartando `status = 'cancelada'`.
+- 🔴 **`listarItensDaFatura` TRAZ O EMBED DA TRANSAÇÃO: `transacao:transacoes(efetivada)`** — colunas nomeadas do item (`id, fatura_id, cobranca_id, contrato_id, setor_id, vencimento, descricao, valor, valor_integral, competencia, pro_rata_dias, pro_rata_dias_base, transacao_id`) **mais** o embed. 🔴 **É a ÚNICA fonte do estado de recebimento do título** (`titulosDaFatura` o propaga para `TituloDaFatura`, T1): sem ele, a T9 não tem como saber se o título foi recebido, `podeAnularFatura` fica cega e o botão *"Anular fatura"* aparece sobre fatura já recebida. ⚠️ **Ele é PARA-UM e chega como OBJETO** (`item.transacao?.efetivada`), nunca array.
 - 🔴 **`listarCreditosDaFatura` NOMEIA as três colunas de trilha** — `titulo_vencimento`, `titulo_setor_id`, `titulo_valor_antes`. ⚠️ **Esquecê-las não levanta erro nenhum:** o crédito chega sem elas, o casamento por `(vencimento, setor)` nunca acha nada, e a ficha volta a acusar *"removido do caixa"* em cima de uma nota de crédito. **É a mesma família do embed lido com `?.[0]`: passa em toda a suíte de rede mockada e só aparece na tela.**
 - 🔴 **`select` com colunas NOMEADAS, nunca `*`** — `*` faria trafegar coluna que a tela não mostra, e aqui isso é **dinheiro de cliente** (N3, dívida 157).
 - 🔴 **As QUATRO RPCs consomem o retorno.** `previaDeFatura`, `emitirFatura` e `emitirCreditoDeFatura` devolvem **objetos**, não números: `const { data, error } = await supabase.rpc(...)` **e retorna o `data` tipado**. ⚠️ **O TypeScript não reclama de quem ignora um retorno** — foi exatamente esse o defeito que a `0058` §9.4 pegou em `encerrarContrato`, **e ele volta aqui em triplo**.
 
-**As TRÊS armadilhas de tipo, e nenhuma delas quebra o build:**
+**As QUATRO armadilhas de tipo — 🔴 as três primeiras NÃO quebram o build; a quarta quebra, e é nesta tarefa:**
 
 1. 🔴 **`saldo_do_titulo: number | null`**, com o `| null` **obrigatório** (§9.3, efeito `'sem_titulo'`) — em `database.ts` **e** em `services/faturamento.ts`. ⚠️ **`saldo_da_fatura` é `number` puro**, porque a fatura sempre existe. **Tipar o primeiro como `number` faz a tela imprimir `R$ 0,00` ou `R$ NaN` sobre um título que nunca esteve no caixa, e o `strict` não reclama porque a mentira está no tipo escrito à mão.**
 2. 🔴 **A TERCEIRA entrada de `pedido_parcelas.Relationships`** (`types/database.ts:762-777`), molde **literal** das duas que já estão lá: `foreignKeyName: 'fk_parcela_substituida_por_fatura'`, `columns: ['espaco_id', 'substituida_por_fatura_id']`, `referencedRelation: 'faturas'`, `referencedColumns: ['espaco_id', 'id']`, e ⚠️ **`isOneToOne: false`**, como as outras duas. **Sem ela, o embed da T7 não resolve no tipo e a saída vira `GenericStringError`** — é literalmente o defeito de 03/09 que a sonda de compilação existe para pegar (`Relationships: []` impedindo o join e o `as unknown as` virando o contorno). 🔴 **O conserto é no arquivo de tipos, NUNCA um `as` no serviço.**
 3. 🔴 **`isOneToOne` NÃO é o que decide objeto × array.** `pedido_parcelas_transacao_id_fkey` está declarada com `isOneToOne: false` e `transacao:transacoes(...)` sai **objeto**; `fk_pedido_cliente` idem, e é **composta**, e `cliente:clientes(nome)` sai **objeto**. **Quem decide é o lado onde as `columns` moram:** declaradas **na tabela que consulta**, o embed é **objeto**. **Confundir isso é o caminho de volta para o defeito de §10.6.**
+4. 🔴 **A `Relationships` de `fatura_itens` NASCE COM CINCO ENTRADAS, e a que todo mundo esquece é a de `transacoes`.** As três tabelas são novas em `database.ts`, e **tabela nova nasce com `Relationships: []` no molde copiado** — que é literalmente o defeito de **03/09** registrado no `docs/HARNESS.md` (o `join` que não resolve e o `as unknown as` virando o contorno). **As cinco, na ordem do bloco D:**
+
+```ts
+{ foreignKeyName: 'fk_item_contrato',                columns: ['espaco_id', 'contrato_id'], isOneToOne: false, referencedRelation: 'contratos',          referencedColumns: ['espaco_id', 'id'] },
+{ foreignKeyName: 'fk_item_setor',                   columns: ['espaco_id', 'setor_id'],    isOneToOne: false, referencedRelation: 'setores',            referencedColumns: ['espaco_id', 'id'] },
+{ foreignKeyName: 'fk_item_fatura',                  columns: ['espaco_id', 'fatura_id'],   isOneToOne: false, referencedRelation: 'faturas',            referencedColumns: ['espaco_id', 'id'] },
+{ foreignKeyName: 'fk_item_cobranca',                columns: ['espaco_id', 'cobranca_id'], isOneToOne: false, referencedRelation: 'contrato_cobrancas', referencedColumns: ['espaco_id', 'id'] },
+{ foreignKeyName: 'fatura_itens_transacao_id_fkey',  columns: ['transacao_id'],             isOneToOne: false, referencedRelation: 'transacoes',         referencedColumns: ['id'] },
+```
+
+⚠️ **O nome da segunda é o AUTOMÁTICO do Postgres** — a FK de `fatura_itens.transacao_id` é declarada **inline e sem nome** (§5.3), exatamente como `pedido_parcelas.transacao_id`, cuja entrada no repo já se chama `pedido_parcelas_transacao_id_fkey`. **Copie do banco, não da memória: nome errado não resolve e não avisa.** 🔴 **Sem essa entrada, o embed `transacao:transacoes(efetivada)` de `listarItensDaFatura` não resolve no tipo e a saída vira `GenericStringError`** — e o conserto é **no arquivo de tipos, NUNCA um `as` no serviço**. ⚠️ **E é a mesma família do defeito de 03/09 e da armadilha 2: o compilador reclama do sintoma, não da causa, e o `as` faz o sintoma sumir com a causa intacta.**
 
 🔴 **`traduzirErroDeFatura` — uma chave por MENSAGEM, não por guarda.** O mapa casa o `message` **cru e exato** que a RPC levanta; **toda mensagem sem chave cai no genérico sem erro nenhum que denuncie a falta**.
 
@@ -764,7 +855,7 @@ git add app/src/types/database.ts app/src/lib/services/faturamento.ts app/src/li
 git commit -m "feat(empresa): tipos das tres tabelas novas, a coluna e o Relationships de pedido_parcelas para faturas, os servicos com a lista do contrato em DUAS pernas e a do periodo filtrando por vencimento do ITEM, e o traduzirErroDeFatura com uma chave por mensagem (fase Faturamento, T5)"
 ```
 
-**Critério de pronto:** build e lint limpos; **nenhum `if` de permissão** nos arquivos; as três tabelas e as **quatro** RPCs tipadas em `database.ts`; **todos** os `select` deste commit citam **colunas nomeadas**; 🔴 **`saldo_do_titulo` é `number | null` nos DOIS lugares e `saldo_da_fatura` é `number` puro**; 🔴 **`pedido_parcelas.Relationships` tem TRÊS entradas**; 🔴 **`listarFaturasDoContrato` tem as DUAS pernas, deduplicadas por `faturas.id`**; 🔴 **`listarFaturasDoPeriodo` filtra por `fatura_itens.vencimento`** (o `grep` colado prova); 🔴 **`listarCreditosDaFatura` nomeia as TRÊS colunas de trilha**; as três RPCs de retorno composto fazem `{ data, error }` **e retornam o `data`**; `traduzirErroDeFatura` tem as **dezoito** chaves de `22023` copiadas **literalmente** da `0060`, mais os ramos de `55000`, `42501` e `40001`; 🔴 **`services/pedidos.ts`, `PedidosDoEspaco.tsx` e `services/contratos.ts` NÃO foram tocados**; 🔴 **`ehTabelaAusente` NÃO foi tocada**.
+**Critério de pronto:** build e lint limpos; **nenhum `if` de permissão** nos arquivos; as três tabelas e as **quatro** RPCs tipadas em `database.ts`; **todos** os `select` deste commit citam **colunas nomeadas**; 🔴 **`saldo_do_titulo` é `number | null` nos DOIS lugares e `saldo_da_fatura` é `number` puro**; 🔴 **`pedido_parcelas.Relationships` tem TRÊS entradas**; 🔴 **`fatura_itens.Relationships` tem CINCO, a de `transacoes` inclusive, e NENHUMA das três tabelas novas ficou com `Relationships: []`**; 🔴 **`listarItensDaFatura` traz `transacao:transacoes(efetivada)` e o serviço o lê como OBJETO** (`grep -n "transacao:transacoes" app/src/lib/services/faturamento.ts` → uma linha, cole a saída; e **nenhum `?.[0]` sobre ela**); 🔴 **`listarFaturasDoContrato` tem as DUAS pernas, deduplicadas por `faturas.id`, em DUAS consultas mescladas no cliente — e nenhuma delas usa `or=(...)` cruzando `faturas` e `fatura_itens`**; 🔴 **`listarFaturasDoPeriodo` filtra por `fatura_itens.vencimento`** (o `grep` colado prova); 🔴 **`listarCreditosDaFatura` nomeia as TRÊS colunas de trilha**; as três RPCs de retorno composto fazem `{ data, error }` **e retornam o `data`**; `traduzirErroDeFatura` tem as **dezoito** chaves de `22023` copiadas **literalmente** da `0060`, mais os ramos de `55000`, `42501` e `40001`; 🔴 **`services/pedidos.ts`, `PedidosDoEspaco.tsx` e `services/contratos.ts` NÃO foram tocados**; 🔴 **`ehTabelaAusente` NÃO foi tocada**.
 
 ---
 
@@ -888,7 +979,7 @@ git commit -m "feat(empresa): as tres mudancas de fase anterior que o compilador
 
 ---
 
-### Task 8: A aba `/empresa/faturamento` — a tela, a nav, a rota e as ONZE contagens
+### Task 8: A aba `/empresa/faturamento` — a tela, a nav, a rota e as VINTE E UMA contagens
 
 **Modelo: `sonnet`** (+ REQUIRED SUB-SKILL `impeccable`).
 
@@ -898,9 +989,9 @@ git commit -m "feat(empresa): as tres mudancas de fase anterior que o compilador
 - Modify: `app/src/routes/paths.ts` (`empresaFaturamento: '/empresa/faturamento'`)
 - Modify: `app/src/routes/router.tsx`
 - Modify: `app/src/features/empresa/lazy.ts`
-- 🔴 Modify: **os OITO arquivos de teste da tabela de contagens de nav** — `visual-empresa/nav-por-permissao.spec.ts` · `visual-empresa/nav-gaveta.spec.ts` · `visual-empresa/cadastro-pendente.spec.ts` · `visual-empresa/espaco-ativo-admin.spec.ts` · `visual-empresa/nav-retratil.spec.ts` · `visual-empresa/primeira-pessoa.spec.ts` · 🔴 **`visual/empresa-shell.spec.ts`**
+- 🔴 Modify: **os NOVE arquivos de teste da tabela de contagens de nav** — `visual-empresa/nav-por-permissao.spec.ts` · `visual-empresa/nav-gaveta.spec.ts` · `visual-empresa/cadastro-pendente.spec.ts` · `visual-empresa/espaco-ativo-admin.spec.ts` · `visual-empresa/nav-retratil.spec.ts` · `visual-empresa/primeira-pessoa.spec.ts` · 🔴 **`visual-empresa/topbar-durante-resolucao-nav.spec.ts`** · 🔴 **`visual-empresa/paleta.spec.ts`** · 🔴 **`visual/empresa-shell.spec.ts`**
 
-🔴 **Por que os oito arquivos de teste estão NESTA tarefa.** É o **fato 5**: a nav ganha o 13º item **no instante** em que `itensDeNavegacao.ts` muda, e **onze asserções** ficam vermelhas no mesmo commit. ⚠️ **A spec (§11.5) nomeia UM desses arquivos e manda "fazer um `grep`" para dois outros — a lista completa está na seção *"Por que esta ordem"* deste plano, e ela tem SEIS arquivos que a spec não nomeia.** 🔴 **Rode o `grep` de novo mesmo assim, antes de commitar: a lista deste plano é ponto de partida, nunca teto.**
+🔴 **Por que os nove arquivos de teste estão NESTA tarefa.** É o **fato 5**: a nav ganha o 13º item **no instante** em que `itensDeNavegacao.ts` muda, e **vinte e uma asserções** ficam vermelhas no mesmo commit. ⚠️ **A spec (§11.5) nomeia UM desses arquivos e manda "fazer um `grep`" para dois outros; a versão de 06/09 desta tabela listava SETE e anunciava OITO.** 🔴 **A lista completa é a da seção *"Por que esta ordem"*, levantada pelos DOIS `grep` escritos lá — e o segundo é obrigatório, porque o primeiro não enxerga localizador guardado em variável.** 🔴 **Rode os dois de novo mesmo assim, antes de commitar: a lista deste plano é ponto de partida, nunca teto — ela já esteve errada duas vezes.**
 
 **Interfaces:**
 - Consumes: `useFaturasDoPeriodo`, `useCobrancasFaturaveis`, `usePreviaDeFatura`, `useEmitirFatura` (T6); `titulosDaFatura`, `estadoDoTituloDaFatura`, `cobrancasFaturaveis`, `rotuloDeStatusDeFatura`, `totalDosItens` (T1); `permissoes.ts` para o gate de `faturar` (T2).
@@ -941,19 +1032,24 @@ git commit -m "feat(empresa): as tres mudancas de fase anterior que o compilador
 
 ⚠️ **O item entra ao FIM do grupo `operacao`**, logo depois de `Contratos` (`itensDeNavegacao.ts:82`), **pelo mesmo motivo escrito ali para os 10º, 11º e 12º: para que nenhum item existente mude de posição.** **O docblock ganha o parágrafo do 13º item, no molde dos anteriores.**
 
-- [ ] **Step 2: 🔴 Ver o vermelho das ONZE contagens ANTES de consertá-las**
+- [ ] **Step 2: 🔴 Ver o vermelho das VINTE E UMA contagens ANTES de consertá-las**
 
-**Antes de tocar em teste nenhum**, rode os oito arquivos e **cole a saída literal**:
+**Antes de tocar em teste nenhum**, rode os nove arquivos e **cole a saída literal**:
 ```
 cd app && npx playwright test --project=visual-empresa tests/visual-empresa/nav-por-permissao.spec.ts tests/visual-empresa/nav-gaveta.spec.ts tests/visual-empresa/cadastro-pendente.spec.ts
 cd app && npx playwright test --project=visual-empresa tests/visual-empresa/espaco-ativo-admin.spec.ts tests/visual-empresa/nav-retratil.spec.ts tests/visual-empresa/primeira-pessoa.spec.ts
+cd app && npx playwright test --project=visual-empresa tests/visual-empresa/topbar-durante-resolucao-nav.spec.ts tests/visual-empresa/paleta.spec.ts
 cd app && npx playwright test --project=visual tests/visual/empresa-shell.spec.ts
 ```
 🔴 **Nunca `--project=visual-empresa` sem caminho de arquivo.**
 
-- [ ] **Step 3: Consertar as onze, e ver os oito arquivos verdes**
+- [ ] **Step 3: Consertar as vinte e uma, e ver os nove arquivos verdes**
 
-⚠️ **Não é só o número: em três lugares o TÍTULO ou o COMENTÁRIO também dizem a contagem** — `nav-por-permissao.spec.ts:65,96`, `nav-retratil.spec.ts:30,50` e 🔴 **`empresa-shell.spec.ts:38` (o título *"os doze itens"*), o comentário histórico de `:42-45` (que lista a genealogia da contagem e ganha a linha desta fase) e o `for (let i = 0; i < 12; i += 1)` de `:49`.**
+⚠️ **Não é só o número: em CINCO arquivos o TÍTULO ou o COMENTÁRIO também dizem a contagem** — `nav-por-permissao.spec.ts:65,96`, `nav-retratil.spec.ts:30,50` (+ comentários `:40-42` e `:262`), `primeira-pessoa.spec.ts:198` (⚠️ **já desatualizado hoje: diz 11 e o código é 12**), `topbar-durante-resolucao-nav.spec.ts:94`, `paleta.spec.ts:173,216` e 🔴 **`empresa-shell.spec.ts:38` (o título *"os doze itens"*), o comentário histórico de `:42-45` (que lista a genealogia da contagem e ganha a linha desta fase) e o `for (let i = 0; i < 12; i += 1)` de `:49`.**
+
+🔴 **E `paleta.spec.ts` tem DOIS ÍNDICES POSICIONAIS que andam junto:** `:236` (`rotulosDaBarra[11]` → `[12]`) e `:245` (`destinos.nth(11)` → `nth(12)`), porque o item novo entra **antes** de Hierarquia. ⚠️ **`:201` e `:203`/`:237` NÃO andam** (Comercial no `[4]` e Contratos no `[6]`): Faturamento entra no índice **7**, depois de Contratos, e é essa a prova de que nenhum item existente mudou de posição.
+
+⚠️ **A invariante de `paleta.spec.ts` é `expect(rotulosDaPaleta).toEqual(rotulosDaBarra)`** — barra e paleta na MESMA ordem. **Ela não se toca:** se ficar vermelha depois do conserto, o item novo entrou na barra e não na paleta (ou em posições diferentes), e isso é defeito de código, não de teste.
 
 🔴 **`espaco-ativo-admin.spec.ts:170,207` e `topbar-durante-resolucao-nav.spec.ts:82` são `toHaveCount(0)` sobre o CONTAINER, não sobre os links — NÃO SE MEXE NELES.** É a distinção que um `sed` cego apagaria.
 
@@ -962,23 +1058,25 @@ cd app && npx playwright test --project=visual tests/visual/empresa-shell.spec.t
 - [ ] **Step 4: `cd app && npm run lint && npm run build`** · [ ] **Step 5: A conferência do repositório inteiro**
 
 ```
-grep -rn "data-nav-empresa" app/tests | grep -i "count"
+grep -rn "nav-empresa" app/tests --include=*.spec.ts | grep -i "count"
+grep -rn "toHaveCount(1[0-3])" app/tests --include=*.spec.ts
 grep -rn "empresaFaturamento\|/empresa/faturamento\|'Faturamento'" app/src app/tests
-grep -rn "doze itens\|12 itens\|13 itens" app/tests
+grep -rn "doze itens\|12 itens\|13 itens\|11 destinos\|12º destino\|13º destino" app/tests
 git status --short && git diff --stat
 ```
-🔴 **Depois do conserto, o primeiro `grep` NÃO pode ter nenhum `toHaveCount(12)` sobre `[data-nav-empresa] a`.** Cole a saída. 🔴 **Se algum dos três achar arquivo fora da lista desta tarefa, ele ENTRA no commit e o relatório diz isso.**
+🔴 **Os DOIS primeiros `grep` são obrigatórios, e o segundo é o que enxerga localizador guardado em variável** — foi a ausência dele que fez esta tabela nascer curta duas vezes. **Depois do conserto, nenhum dos dois pode mostrar `toHaveCount(12)` sobre links de nav nem `toHaveCount(12)` de destino de paleta.** Cole as duas saídas. 🔴 **Se algum dos quatro achar arquivo fora da lista desta tarefa, ele ENTRA no commit e o relatório diz isso.**
 
-- [ ] **Step 6: Rodar a tela nova por arquivo** — ⚠️ **o smoke dela é da T10; aqui basta que os oito de contagem estejam verdes.**
+- [ ] **Step 6: Rodar a tela nova por arquivo** — ⚠️ **o smoke dela é da T10; aqui basta que os nove de contagem estejam verdes.**
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add app/src/features/empresa/FaturamentoPage.tsx app/src/features/empresa/components app/src/features/empresa/itensDeNavegacao.ts app/src/features/empresa/lazy.ts app/src/routes/paths.ts app/src/routes/router.tsx app/tests/visual-empresa app/tests/visual/empresa-shell.spec.ts
-git commit -m "feat(empresa): a aba Faturamento -- apuracao do periodo agrupada por cliente, o diretorio com o setor visivel porque e ele que decide a alcada, o dialogo com a previa que nomeia as parcelas antes de confirmar, e as ONZE contagens de nav em OITO arquivos (fase Faturamento, T8)"
+# 🔴 `app/tests/visual-empresa` cobre OITO dos nove; o nono e `visual/empresa-shell.spec.ts`, nomeado acima.
+git commit -m "feat(empresa): a aba Faturamento -- apuracao do periodo agrupada por cliente, o diretorio com o setor visivel porque e ele que decide a alcada, o dialogo com a previa que nomeia as parcelas antes de confirmar, e as VINTE E UMA contagens de nav em NOVE arquivos, a paleta de comandos inclusive (fase Faturamento, T8)"
 ```
 
-**Critério de pronto:** build e lint limpos; o item entra **ao fim do grupo `operacao`** e **nenhum item existente mudou de posição**; 🔴 **a aba NÃO tem `emDesenvolvimento`**; as **onze** contagens foram vistas **vermelhas no Step 2** e estão verdes no Step 3, com as duas saídas coladas; 🔴 **os TÍTULOS e COMENTÁRIOS que dizem "doze"/"11" mudaram junto com os números** (cole o `grep`); 🔴 **`toHaveCount(0)` sobre o container NÃO foi tocado**; a âncora positiva de `Faturamento` existe; 🔴 **o gate é o verbo `faturar`**; 🔴 **nenhum botão de enviar ao cliente em lugar nenhum** (`grep -in "enviar" app/src/features/empresa/FaturamentoPage.tsx` → nada sobre cliente, cole a saída); 🔴 **nenhum `new Date(` novo sobre string ISO** (cole o `grep`); o diálogo **mostra as parcelas da D3 nominalmente** e **não confirma enquanto a prévia não chegar**; a tela **não repete guarda do banco**.
+**Critério de pronto:** build e lint limpos; o item entra **ao fim do grupo `operacao`** e **nenhum item existente mudou de posição**; 🔴 **a aba NÃO tem `emDesenvolvimento`**; as **vinte e uma** contagens foram vistas **vermelhas no Step 2** e estão verdes no Step 3, com as duas saídas coladas; 🔴 **os NOVE arquivos aparecem no `git status`, `paleta.spec.ts` e `topbar-durante-resolucao-nav.spec.ts` inclusive**; 🔴 **os TÍTULOS e COMENTÁRIOS que dizem "doze"/"11"/"12º destino" mudaram junto com os números** (cole o `grep`); 🔴 **os DOIS índices posicionais de `paleta.spec.ts` (`:236` e `:245`) andaram para 12, e os de Comercial e Contratos NÃO andaram**; 🔴 **`expect(rotulosDaPaleta).toEqual(rotulosDaBarra)` continua verde SEM ter sido tocado**; 🔴 **`toHaveCount(0)` sobre o container NÃO foi tocado**; a âncora positiva de `Faturamento` existe; 🔴 **o gate é o verbo `faturar`**; 🔴 **nenhum botão de enviar ao cliente em lugar nenhum** (`grep -in "enviar" app/src/features/empresa/FaturamentoPage.tsx` → nada sobre cliente, cole a saída); 🔴 **nenhum `new Date(` novo sobre string ISO** (cole o `grep`); o diálogo **mostra as parcelas da D3 nominalmente** e **não confirma enquanto a prévia não chegar**; a tela **não repete guarda do banco**.
 
 ---
 
@@ -1000,6 +1098,8 @@ git commit -m "feat(empresa): a aba Faturamento -- apuracao do periodo agrupada 
 ⚠️ **A coluna de valor mostra DUAS coisas:** o **total da fatura** e **quanto dela é deste contrato**. **Mostrar só o total faria uma fatura consolidada parecer uma cobrança gigante de um contrato pequeno.** 🔴 **Numa fatura só de avulsos esse segundo número é ZERO, e o rótulo ali é `nenhum item de plano — emitida desta ficha`, nunca um `R$ 0,00` seco, que pareceria defeito.**
 
 🔴 **Os estados são POR TÍTULO, e são CINCO** (§10.3) — **e o quinto existe para o aviso do quarto não mentir**. A ordem das perguntas é a de `estadoDoTituloDaFatura` (T1), e **a tela não a reimplementa: ela chama a pura.**
+
+🔴 **A CADEIA DE DADOS DESTA SEÇÃO, escrita para não haver conversão inventada na hora:** `useItensDaFatura` traz os itens **com o embed `transacao:transacoes(efetivada)`** (T5, **OBJETO** — para-um) → `titulosDaFatura(itens)` devolve `TituloDaFatura[]`, **cada título já com `transacao_id` e `transacao` do seu grupo** → e esses **mesmos** títulos vão, sem transformação nenhuma, para `estadoDoTituloDaFatura(fatura, titulo, creditos)`, `saldoDoTitulo(titulo, creditos)` e `podeAnularFatura(fatura, titulos, creditos)`. ⚠️ **Se esta tela precisar montar um objeto novo para chamar qualquer uma das três, PARE: a assinatura da T1 está errada, e o conserto é lá, não um `map` aqui.**
 
 🔴 **NÃO existe um estado agregado da fatura, e a ausência é decisão.** Uma fatura de três títulos pode ter um recebido, um pendente e um removido do caixa; **qualquer palavra única ali seria falsa para dois terços do dinheiro.** **A ficha lista os títulos, um por linha, com o vencimento na frente.**
 
@@ -1065,7 +1165,7 @@ git commit -m "feat(empresa): secao 6 da ficha -- as faturas deste contrato pela
 
 🔴 **O que este arquivo NÃO afere, e está declarado em §11.3 — não invente asserção para nenhum:** o gate dos verbos nos botões (só um segundo smoke alcançaria); os **quatro** avisos de `efeito` (⚠️ **a lacuna mais cara da lista** — a de `'devolucao_criada'` é a única que o operador precisa **entender** para não emitir a devolução duas vezes); 🔴 **a leitura do embed `fatura_substituta` na tela de Vendas** (⚠️ **um `?.[0]?.numero` no lugar de `?.numero` passa em TODA a suíte** — é a segunda lacuna mais cara, e a defesa é a regra escrita na T7); e 🔴 **a TELA da prévia** (⚠️ **uma prévia que a tela chama e não exibe passa em toda a suíte** e devolve a fase ao estado da dívida 201 sem nada ficar vermelho). **Os quatro são condição de parada no roteiro manual do dono (T11, Step 7).**
 
-**Nenhuma asserção de contagem de nav aqui** — elas moram nos oito arquivos da T8, e repeti-la aqui é como se cria a 12ª asserção frágil.
+**Nenhuma asserção de contagem de nav aqui** — elas moram nos nove arquivos da T8, e repeti-la aqui é como se cria a 22ª asserção frágil.
 
 - [ ] **Step 1: Escrever e rodar — POR ARQUIVO**
 
@@ -1159,7 +1259,7 @@ Registrar as dívidas **187–209** (§13 da spec) em seção nova *"Da fase Fat
 
 🔴 **As CINCO que não podem ser resumidas em uma linha genérica**, porque mudam o comportamento de quem codar depois: a **188** (o comentário de `v_ja_vigorou` na `0058` diz *"quatro"* e são **cinco**, e a `0058` é imutável); a **190** (título apagado à mão não tem como religar — **e o aviso da tela agora distingue isso da nota de crédito**); a **205** (a fatura só de avulsos é **invisível** para quem não a emitiu); a **207** (a prévia **não reserva nada** — quem fecha a janela é o `40001`); e a **209** (contrato faturado não se apaga, **com DOIS códigos, e a diferença é de versão do Postgres**).
 
-**Dívida nova da execução entra como `209-A`**, no mesmo formato, com o motivo escrito. 🔴 **E há uma candidata já conhecida, que este plano descobriu e a spec não registra:** *"§11.5 da spec listava DUAS das oito contagens de nav e NENHUMA das duas de checkbox de verbo; a lista completa foi levantada no plano da fase"*. **Registre-a.**
+**Dívida nova da execução entra como `209-A`**, no mesmo formato, com o motivo escrito. 🔴 **E há uma candidata já conhecida, que este plano descobriu e a spec não registra:** *"a lista de contagens de nav esteve incompleta DUAS vezes: §11.5 da spec citava DUAS das vinte e uma asserções e NENHUMA das duas de checkbox de verbo, e a primeira versão do plano anunciava «onze em oito» quando são VINTE E UMA em NOVE. A causa é a mesma nas duas: o `grep` por `nav-empresa` não enxerga localizador guardado em variável, e por isso `paleta.spec.ts` inteiro, `topbar-durante-resolucao-nav.spec.ts:98` e três das quatro de `nav-retratil.spec.ts` ficaram de fora. O `grep` de contagem tem de ser DOIS: o do seletor e o de `toHaveCount(1[0-3])`"*. **Registre-a.**
 
 - [ ] **Step 7: `docs/PENDENTE-DO-DONO.md`**
 
@@ -1168,7 +1268,7 @@ Acrescentar, na forma da lista:
 2. 🔴 **O acoplamento de `pedidos.ts`:** o embed `fatura_substituta:faturas(numero)` faz a **lista de Vendas — em produção, em uso hoje** — depender da tabela `faturas`. **Publicar o front antes de aplicar a `0060` derruba a lista inteira com `PGRST200`**, que `ehTabelaAusente` **não** trata. **A saída, se ele quiser essa ordem, é tirar o membro do literal e o `#N` do rótulo** (o fallback *"substituído por uma fatura"* continua funcionando com a coluna sozinha);
 3. 🔴 **Um item que NÃO é de revisão, é de OPERAÇÃO:** *"dar `faturar` e/ou `creditar_fatura` aos cargos que não são o Admin"* (N1, dívida **208**). **O Admin recebe os dois pela migration; mais ninguém.** ⚠️ **É o mesmo tipo de item do `editar_alheio` pendente hoje — e a diferença é que este nasce com dono, prazo e uma tela onde ser feito;**
 4. **O roteiro manual de 8 passos** (§15) com as frases de parada;
-5. **As DEZ perguntas da §14**, na ordem que §15 manda: começando pela **3** (o título agrupado por vencimento *e setor*) e pela **4** (o crédito que exige escolher o título) — as duas que a colisão entre N4 e N5 produziu e as que mais mudam o produto —, e depois a **6** (a mais barata de reverter hoje e a que mais muda o código depois). ⚠️ **As QUATRO que ele JÁ respondeu não voltam** (§14, cabeçalho).
+5. **As DEZ perguntas da §14** (🔴 **conferido no arquivo em 07/09: os blocos numerados de §14 vão de `**1.` a `**10.` — são DEZ, e as QUATRO que saíram em 06/09 já haviam sido descontadas de uma lista que era de catorze**), na ordem que §15 manda: começando pela **3** (o título agrupado por vencimento *e setor*) e pela **4** (o crédito que exige escolher o título) — as duas que a colisão entre N4 e N5 produziu e as que mais mudam o produto —, e depois a **6** (a mais barata de reverter hoje e a que mais muda o código depois). ⚠️ **As QUATRO que ele JÁ respondeu não voltam** (§14, cabeçalho).
 
 ⚠️ **Item resolvido SAI de lá** — é a lista do que está aberto, não histórico.
 
@@ -1310,7 +1410,7 @@ select grantee, privilege_type from information_schema.table_privileges
 | §8.6 | `previa_de_fatura` | **T4** (a RPC) + **T6** (o `useMutation`) + **T8** (o diálogo) |
 | §9.1–§9.2 | Void | **T4** + **T1** (`podeAnularFatura`) + **T9** (o botão e o diálogo) |
 | §9.3 | Nota de crédito | **T4** + **T1** (`saldoDoTitulo`, `estadoDoTituloDaFatura`) + **T9** (o diálogo que pergunta o título) |
-| §10.1 | A aba e o que ela custa | 🔴 **T8** (a nav e as onze contagens) + **T2** (os dois checkboxes) |
+| §10.1 | A aba e o que ela custa | 🔴 **T8** (a nav e as vinte e uma contagens) + **T2** (os dois checkboxes) |
 | §10.2 | A aba `/empresa/faturamento` | **T8** |
 | §10.3 | A seção 6 da ficha | **T9** |
 | §10.4 | As oito puras | **T1** |
@@ -1330,7 +1430,7 @@ select grantee, privilege_type from information_schema.table_privileges
 
 ### 🔴 As seções que este plano toca de um jeito que a spec não previu — declaradas, não escondidas
 
-1. 🔴 **§11.5, a lista de atualizações obrigatórias, estava INCOMPLETA — e o plano a completou.** Ela nomeia `nav-por-permissao.spec.ts` e manda *"fazer um `grep`"* citando dois arquivos. O `grep` foi rodado no HEAD `7963447` e achou **onze** asserções de nav em **oito** arquivos (seis a mais que os citados) e 🔴 **duas contagens de checkbox de verbo que a spec não menciona em lugar nenhum** — `visual/hierarquia.spec.ts:117,122` e `visual-empresa/criar-cargo-uma-etapa.spec.ts:172,173`. **As duas últimas quebram no commit da T2, não no da T8**, porque `CamposDeCargo.tsx` deriva os checkboxes de `PERMISSOES` por descarte. **Isto vira a dívida `209-A`.**
+1. 🔴 **§11.5, a lista de atualizações obrigatórias, estava INCOMPLETA — e o plano a completou.** Ela nomeia `nav-por-permissao.spec.ts` e manda *"fazer um `grep`"* citando dois arquivos. O `grep` foi rodado no HEAD `7963447` e depois **REFEITO em 07/09 com um segundo padrão** — 🔴 **e só o segundo achou tudo**: são **vinte e uma** asserções de nav em **nove** arquivos (oito a mais que os citados na spec, e dois a mais do que a primeira versão deste plano listava) e 🔴 **duas contagens de checkbox de verbo que a spec não menciona em lugar nenhum** — `visual/hierarquia.spec.ts:117,122` e `visual-empresa/criar-cargo-uma-etapa.spec.ts:172,173`. **As duas últimas quebram no commit da T2, não no da T8**, porque `CamposDeCargo.tsx` deriva os checkboxes de `PERMISSOES` por descarte. **Isto vira a dívida `209-A`.**
 2. ⚠️ **§5.11 (asserção 9) diz "as OITO constraints nomeadas" e §5.2 diz que em `faturas` TODO `check` tem nome — as duas convivem, e o plano diz como.** A própria §5.2 escreve que a regra é **de piso, não de teto**: a asserção lê exatamente os oito nomes da lista de §5.11; nomear os outros é obrigatório e **não muda a asserção**. **Ambiguidade resolvida, não decidida em silêncio.**
 3. ⚠️ **A `0060` foi PARTIDA EM DUAS TAREFAS, e a spec fala dela como um arquivo só.** **O arquivo continua sendo um só e a transação também** — a partição é do trabalho, com a fronteira em *"o que se prova sem escrever uma linha de fatura"*, e a prova de que ela é segura é o caso 1 e o caso 10 ficarem verdes no fim da T3. **A ordem dos blocos dentro do arquivo não muda.**
 4. ⚠️ **A T2 e a T8 rodam arquivos de BROWSER, e a política da fase é "um smoke por fase".** **Não há conflito: elas não escrevem teste novo, elas atualizam contagem em teste existente** — e a alternativa (deixar a contagem para o fecho) é exatamente o defeito de ordenação que este plano existe para não repetir.
@@ -1362,9 +1462,9 @@ select grantee, privilege_type from information_schema.table_privileges
 
 T1: **3** · 🔴 **T2: 7** · T3: **5** · T4: **3** · T5: **3** · T6: **3** · 🔴 **T7: 3** · 🔴 **T8: 12** · T9: **1** · T10: **1** · T11: **6**.
 
-⚠️ **A T8 é a maior lista do plano, e onze dos doze arquivos são consequência de UM fato — o 13º item de nav.** 🔴 **Se o `git status` da T8 mostrar menos de oito arquivos de teste, uma contagem ficou de fora e a suíte fica vermelha no fecho** — foi exatamente assim que a fase 1 de Contratos quebrou duas vezes.
+⚠️ **A T8 é a maior lista do plano, e nove dos treze arquivos são consequência de UM fato — o 13º item de nav.** 🔴 **Se o `git status` da T8 mostrar menos de NOVE arquivos de teste, uma contagem ficou de fora e a suíte fica vermelha no fecho** — foi exatamente assim que a fase 1 de Contratos quebrou duas vezes, e é como esta tabela mesmo nasceu curta duas vezes.
 ⚠️ **E a T2 é a segunda maior pela mesma razão:** dois valores de enum invalidam **sete** arquivos, e **dois deles são de browser**.
 
 ### Consistência de tipos
 
-As oito puras nascem na **T1** e são consumidas em **T8** (`titulosDaFatura`, `estadoDoTituloDaFatura`, `cobrancasFaturaveis`, `rotuloDeStatusDeFatura`, `totalDosItens`) e **T9** (as mesmas mais `saldoDoTitulo`, `saldoCreditavelDaFatura`, `podeAnularFatura`). `Fatura`, `ItemDeFatura` e `CreditoDeFatura` nascem em **T5** (`types/database.ts`) e são consumidos em T6, T8 e T9. 🔴 **`saldo_do_titulo: number | null` nasce na T5 e em lugar nenhum antes** — a T4 escreve o `jsonb` do lado do banco, e o `| null` é a metade de cliente do mesmo fato. 🔴 **`substituida_por_fatura_id` e a terceira entrada de `Relationships` nascem na T5 e têm UM consumidor, a T7** — sem os dois, o embed `fatura_substituta` vira `GenericStringError` e alguém "conserta" com um `as`. As chaves de query nascem em **T6** e não saem do módulo. Os `data-testid` cravados em **T8** e **T9** são exatamente os que a **T10** procura.
+As oito puras nascem na **T1** e são consumidas em **T8** (`titulosDaFatura`, `estadoDoTituloDaFatura`, `cobrancasFaturaveis`, `rotuloDeStatusDeFatura`, `totalDosItens`) e **T9** (as mesmas mais `saldoDoTitulo`, `saldoCreditavelDaFatura`, `podeAnularFatura`). 🔴 **`TituloDaFatura` nasce na T1 e é o tipo que amarra a T1 à T9** — `titulosDaFatura` o produz e as outras três puras o consomem. ⚠️ **`ItemDeFatura` e `CreditoDeFatura` a T1 declara na FORMA MÍNIMA de que precisa, no próprio `lib/faturamento.ts`** (a T1 roda primeiro e **não importa nada**): os tipos de linha completos nascem em **T5** (`types/database.ts`) e são **estruturalmente compatíveis** com aqueles mínimos — é o TypeScript estrutural fazendo o trabalho, sem a T1 depender de arquivo que ainda não existe. 🔴 **A forma mínima de `ItemDeFatura` INCLUI `transacao_id` e `transacao: { efetivada: boolean } | null`**, porque é dali que a propagação sai; **se a T5 tipar o embed de outro jeito, o build da T9 grita — e o conserto é alinhar os dois, nunca um `as`.** `Fatura` nasce em **T5** e é consumido em T6, T8 e T9. 🔴 **`saldo_do_titulo: number | null` nasce na T5 e em lugar nenhum antes** — a T4 escreve o `jsonb` do lado do banco, e o `| null` é a metade de cliente do mesmo fato. 🔴 **`substituida_por_fatura_id` e a terceira entrada de `Relationships` nascem na T5 e têm UM consumidor, a T7** — sem os dois, o embed `fatura_substituta` vira `GenericStringError` e alguém "conserta" com um `as`. As chaves de query nascem em **T6** e não saem do módulo. Os `data-testid` cravados em **T8** e **T9** são exatamente os que a **T10** procura.
