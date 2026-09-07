@@ -100,7 +100,7 @@ frase de cobertura neste arquivo tem data e é conferida contra o código antes 
 ser repetida numa demonstração** — é a mesma lição do aviso sobre o setor 12,
 logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 
-**Retrato em 04/09/2026**, medido contra as migrations e as abas no ar:
+**Retrato em 07/09/2026**, medido contra as migrations e as abas no ar:
 
 | Setor | Cobertura | O que existe |
 |---|---|---|
@@ -112,12 +112,18 @@ logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 | **7** Operações | 🟡 parcial | projetos (`0051`) e a abertura da OS pelo handoff de vendas (`5.7` → `7.1`) |
 | **13** Contabilidade | 🟡 parcial | lançamentos (`13.1`) |
 | **14** Pessoas | 🟡 parcial | só cadastro e cargo (`14.2`) |
-| **6, 8, 9, 10, 11, 15** | ⬜ zerados | Contratos, Suporte, CS, Faturamento, Fiscal, Compras |
+| **6** Contratos | ✅ completo | os sete microprocessos, fases 1 e 2 (`0056`–`0058`) — **em produção desde 06/09** |
+| **10** Faturamento | 🟢 `10.1`–`10.5` | fatura, título a receber, pro rata, void e nota de crédito (`0059`/`0060`) — ⚠️ **implementado e NÃO aplicado**; `10.6` (envio) fora por decisão do dono |
+| **8, 9, 11, 15** | ⬜ zerados | Suporte, CS, Fiscal, Compras |
 | **16, 17** | ⛔ fora de escopo | TI e Jurídico, por decisão do dono |
 
-**Placar:** 4 completos, 4 parciais, 6 zerados, 2 fora — dos 15 que valem, pouco
-mais de um quarto fechado. **A ordem da fila** (decisão do dono em 03/09):
-Contratos → Faturamento → Fiscal → Suporte → Renovação e CS.
+**Placar:** 5 completos, 4 parciais, 1 quase (o 10, faltando aplicar), 4 zerados,
+2 fora — dos 15 que valem, **dois terços já têm alguma coisa**. **A ordem da
+fila** (decisão do dono em 03/09): ~~Contratos~~ → ~~Faturamento~~ → **Fiscal** →
+Suporte → Renovação e CS.
+
+⚠️ **O setor 10 só vira ✅ quando as migrations forem aplicadas** — implementado
+não é o mesmo que no ar, e este arquivo é lido em demonstração.
 
 **Isto não é uma lacuna a corrigir — é o recorte do produto.** Registrar serve
 para dois momentos concretos:
