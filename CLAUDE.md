@@ -94,17 +94,22 @@ Rodar de dentro de `app/`:
 
 ## Armadilhas conhecidas deste projeto
 
-- **Aplicar migration pelo pooler: NUNCA mande o arquivo inteiro numa query só.**
-  Em 2026-07-31 a 0018 foi enviada assim, o Postgres respondeu **COMMIT ok** e
-  **nada mudou** — nem a função, nem as linhas. Envie **instrução por instrução**
-  e confira o `rowCount` de cada uma; depois releia o banco. Um commit bem-sucedido
-  **não** é prova de que algo mudou.
-- **E LISTE as instruções antes de aplicar (ensaio a seco).** Em 2026-08-01, ao
-  aplicar a 0019, o separador de instruções **descartou em silêncio** todo
-  comando precedido por comentário — reportou 14 instruções quando eram 24. Se
-  tivesse rodado, criaria a tabela **sem RLS, sem policies e sem trigger**, com
-  o log dizendo "sucesso". O ensaio a seco (imprimir a lista e conferir contra o
-  arquivo) é o que pega isso. Mesma família da 0018, do lado do aplicador.
+- 🔴 **Doutrina do nulo — e ela já virou FAIL-OPEN de permissão.** Guarda escrita
+  como comparação **não** barra NULL (`null > x` é NULL, e `if` trata NULL como
+  falso). Toda guarda de parâmetro precisa de perna `is null` **explícita e
+  primeiro**, devolvendo `22023`. ⚠️ **A forma que mordeu em 07/09:** função
+  `language sql` cujo corpo é `x in (select ...)` devolve **NULL**, não `false` —
+  e `if not <null> then raise` **não entra no ramo**: a guarda de alçada não roda
+  e qualquer um passa. Use `coalesce(chamada(...), false)` em toda checagem de
+  permissão dentro de `if not`. **Constraint é rede, não porta.**
+- **Aplicar migration pelo pooler: NUNCA o arquivo inteiro numa query só.** Em
+  31/07 a 0018 foi enviada assim, o Postgres respondeu **COMMIT ok** e **nada
+  mudou**. Envie **instrução por instrução**, confira o `rowCount` de cada uma e
+  releia o banco: commit bem-sucedido **não** prova que algo mudou.
+- **E LISTE as instruções antes (ensaio a seco).** Em 01/08 o separador
+  **descartou em silêncio** todo comando precedido de comentário — 14 reportadas,
+  24 reais; teria criado a tabela **sem RLS, sem policies e sem trigger**, com o
+  log dizendo "sucesso". Conferir a lista contra o arquivo é o que pega isso.
 - **Acentos em migration: use escape Unicode, não o caractere.** Foi assim que
   "Alimentação" virou `Alimenta<FFFD><FFFD>o` no banco: o arquivo estava em UTF-8
   correto, mas a aplicação decodificou errado e gravou o caractere de substituição
@@ -115,10 +120,8 @@ Rodar de dentro de `app/`:
   usuário `postgres.<ref>` — note **`aws-1`**, não `aws-0`. O caminho pro banco
   é conexão direta via `pg`, com o script **ao lado do `node_modules` que tem o
   `pg`** (`NODE_PATH` não funciona com ESM).
-  ⚠️ **A Management API FUNCIONA** — medido em 23/08/2026 consultando as Edge
-  Functions. O texto anterior dizia que o token estava revogado e ficou **16 dias
-  desatualizado**, desencorajando quem lesse a nem tentar. **O arquivo de
-  credenciais tem DOIS `sbp_`, e o PRIMEIRO é o revogado — use `tail -1`.**
+  ⚠️ **A Management API FUNCIONA** (medido 23/08). **O arquivo de credenciais tem
+  DOIS `sbp_`, e o PRIMEIRO é o revogado — use `tail -1`.**
 - **O pooler 5432 é session mode: `BEGIN/COMMIT` funciona.** A regra "instrução
   por instrução" acima é sobre o *separador* que engole comandos (0019), não
   contra atomicidade. Migration destrutiva vai **dentro** de transação.
@@ -182,13 +185,10 @@ Rodar de dentro de `app/`:
   `metaEstaConcluida` de `lib/metas.ts`.
 - As rotas `/__preview/*` **não mostram mais dado mock** (401 + estado vazio);
   para QA visual, intercepte a rede como `app/tests/visual/` faz.
-- **NUNCA rode a suíte concorrente com `npm run build` ou com outro Playwright.**
-  Deu falso positivo duas vezes em 27/08: 174 falhas numa rodada, 128 em outra,
-  ambas em `visual-empresa`, ambas sumindo na re-rodada isolada (196/196 e
-  204/204). É contenção pelo mesmo dev server, não regressão. Duas ocorrências
-  independentes no mesmo dia fazem disso fato do ambiente — se a suíte de
-  empresa acusar dezenas de falhas de uma vez, **re-rode sozinha antes de
-  investigar qualquer coisa**.
+- **NUNCA rode a suíte concorrente com `npm run build` ou outro Playwright.** Em
+  27/08 deu falso positivo duas vezes (174 e 128 falhas em `visual-empresa`, as
+  duas sumindo na re-rodada isolada): é contenção pelo mesmo dev server, não
+  regressão. **Dezenas de falhas de uma vez? Re-rode sozinha antes de investigar.**
   ⚠️ **Duas correções medidas em 28/08.** (1) **O próprio `npm test` basta para
   disparar isso** — ele roda os três projetos juntos, e isso já é contenção;
   para veredito confiável rode **projeto por projeto**. (2) **A assinatura não é
