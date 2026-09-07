@@ -268,6 +268,8 @@ type LinhaPedidoParcela = {
   valor: number;
   /** FK SIMPLES para `transacoes(id)` — não composta (a composta é impossível, 42830). */
   transacao_id: UUID | null;
+  /** Migration 0060, Bloco E -- preenchida por `emitir_fatura` (D3) quando a PRIMEIRA fatura do contrato de origem substituiu esta parcela. Nula é o caso normal. Coluna NULÁVEL, sem `not null` e sem default (tabela viva). */
+  substituida_por_fatura_id: UUID | null;
   criado_em: DataHoraISO;
 };
 
@@ -577,6 +579,136 @@ type LinhaContratoCobranca = {
   gerada_em: DataHoraISO;
 };
 
+// ── Faturamento (migration 0060, setor 7 do mapa, `10.1` a `10.6`) ─────────
+// `faturas`/`fatura_itens`/`fatura_creditos` são SELADAS (Bloco J da 0060) --
+// só as quatro RPCs `security definer` escrevem. `Insert`/`Update: never` nas
+// três, mesma forma de `contrato_assinaturas`/`contrato_cobrancas`.
+/** `status` de `public.faturas` -- 'emitida' | 'cancelada'. NÃO existe 'creditada': crédito é leitura, nunca estado. */
+type StatusFatura = 'emitida' | 'cancelada';
+/** `efeito` de `public.fatura_creditos` (9.3) -- gravado como FATO, nunca deduzido na leitura. */
+type EfeitoDeCreditoDeFatura = 'titulo_reduzido' | 'titulo_removido' | 'devolucao_criada' | 'sem_titulo';
+
+/**
+ * `public.faturas` (Bloco A, `10.4`) -- a fatura do CLIENTE (N5): não tem
+ * `contrato_id`, `setor_id` nem `transacao_id` -- os três moram em
+ * `fatura_itens`. `total`/`primeiro_vencimento` são MATERIALIZADOS no
+ * servidor -- nunca derive na leitura (0054:299-302).
+ */
+type LinhaFatura = {
+  id: UUID;
+  espaco_id: UUID;
+  cliente_id: UUID;
+  numero: number;
+  emitida_em: DataHoraISO;
+  primeiro_vencimento: DataISO;
+  total: number;
+  status: StatusFatura;
+  observacao: string | null;
+  cancelada_em: DataHoraISO | null;
+  cancelada_por: UUID | null;
+  cancelamento_motivo: string | null;
+  emitida_por: UUID | null;
+  /** De qual ficha de contrato esta fatura saiu (porta A). NULA na porta B (aba Faturamento) -- e o nulo É DADO. TRILHA PURA (não é `contrato_id`: aquela coluna não existe aqui). */
+  emitida_do_contrato_id: UUID | null;
+};
+
+/**
+ * `public.fatura_itens` (Bloco B, `10.2`/`10.3`/`10.4`) -- a linha da fatura:
+ * OU uma cobrança do plano (`cobranca_id` não nulo), OU um evento avulso
+ * (`10.1`, `cobranca_id` nulo). É AQUI que moram `contrato_id`, `setor_id`,
+ * `vencimento` e `transacao_id` (N4/N5) -- a fatura é do cliente, o resto é
+ * da linha.
+ */
+type LinhaFaturaItem = {
+  id: UUID;
+  espaco_id: UUID;
+  fatura_id: UUID;
+  /** Nulo é DADO -- item avulso (`10.1`). */
+  cobranca_id: UUID | null;
+  /** O contrato desta LINHA (N5). Nulo no avulso. */
+  contrato_id: UUID | null;
+  /** Snapshot do setor do contrato desta linha. Nulo é estado legítimo (avulso, contrato sem setor). */
+  setor_id: UUID | null;
+  competencia: DataISO | null;
+  /** O vencimento DESTA LINHA (N4) -- é ele que agrupa os títulos. */
+  vencimento: DataISO;
+  descricao: string;
+  valor: number;
+  /** O que seria cobrado SEM pro rata -- sempre preenchido. */
+  valor_integral: number;
+  pro_rata_dias: number | null;
+  pro_rata_dias_base: number | null;
+  /** O título a receber desta linha (D2 + N4) -- `on delete set null`. */
+  transacao_id: UUID | null;
+  criado_em: DataHoraISO;
+};
+
+/**
+ * `public.fatura_creditos` (Bloco C, `10.5`) -- nota de crédito sobre UM
+ * TÍTULO de uma fatura. PK composta (`espaco_id, fatura_id, numero`) -- NADA
+ * aponta para um crédito, por isso a chave de lista do React é
+ * `${fatura_id}-${numero}`. `titulo_vencimento`/`titulo_setor_id`/
+ * `titulo_valor_antes` são o SNAPSHOT que sobrevive ao apagamento do título.
+ */
+type LinhaFaturaCredito = {
+  espaco_id: UUID;
+  fatura_id: UUID;
+  numero: number;
+  valor: number;
+  motivo: string;
+  efeito: EfeitoDeCreditoDeFatura;
+  titulo_id: UUID | null;
+  titulo_vencimento: DataISO | null;
+  titulo_setor_id: UUID | null;
+  titulo_valor_antes: number | null;
+  transacao_id: UUID | null;
+  emitido_por: UUID | null;
+  emitido_em: DataHoraISO;
+};
+
+/** O elemento de `p_itens_avulsos` (`10.1`, jsonb) -- `vencimento` é a chave nova do payload (N4), omitir cai em `p_vencimento`. */
+type FaturaItemAvulso = {
+  descricao: string;
+  valor: number;
+  vencimento?: DataISO | null;
+};
+
+/** O retorno de `previa_de_fatura` (Bloco H2, N6) -- SÓ LEITURA, as MESMAS guardas e a MESMA conta de `emitir_fatura`. */
+type PreviaDeFatura = {
+  total: number;
+  itens: Array<{
+    descricao: string;
+    contrato_numero: number | null;
+    setor: string | null;
+    competencia: DataISO | null;
+    vencimento: DataISO;
+    valor: number;
+    valor_integral: number;
+    pro_rata_dias: number | null;
+    pro_rata_dias_base: number | null;
+  }>;
+  titulos: Array<{ vencimento: DataISO; setor: string | null; valor: number }>;
+  parcelas_a_substituir: number;
+  parcelas: Array<{ pedido_numero: number; parcela_numero: number; vencimento: DataISO; valor: number }>;
+};
+
+/** O retorno de `emitir_fatura` (Bloco F, `10.4`) -- as CINCO chaves, sempre presentes. */
+type ResultadoEmissaoDeFatura = {
+  numero: number;
+  titulos: number;
+  parcelas_neutralizadas: number;
+  parcelas_mantidas: number;
+  pro_rata: boolean;
+};
+
+/** O retorno de `emitir_credito_de_fatura` (Bloco H, `10.5`) -- `saldo_do_titulo` é NULO só no efeito `sem_titulo`, com a CHAVE presente. */
+type ResultadoCreditoDeFatura = {
+  numero: number;
+  efeito: EfeitoDeCreditoDeFatura;
+  saldo_do_titulo: number | null;
+  saldo_da_fatura: number;
+};
+
 /**
  * Descrição do schema `public` do Supabase, escrita à mão como fundação para
  * `createClient<Database>(...)`.
@@ -773,6 +905,18 @@ export interface Database {
             isOneToOne: false;
             referencedRelation: 'transacoes';
             referencedColumns: ['id'];
+          },
+          // Migration 0060, Bloco E -- `fk_parcela_substituida_por_fatura`,
+          // sem a qual o embed `fatura_substituta:faturas(numero)` de
+          // `services/pedidos.ts` (T7) não resolve no tipo e a saída vira
+          // `GenericStringError`. `isOneToOne: false` como as outras duas --
+          // NÃO é o que decide objeto × array (a direção da FK decide).
+          {
+            foreignKeyName: 'fk_parcela_substituida_por_fatura';
+            columns: ['espaco_id', 'substituida_por_fatura_id'];
+            isOneToOne: false;
+            referencedRelation: 'faturas';
+            referencedColumns: ['espaco_id', 'id'];
           },
         ];
       };
@@ -983,6 +1127,91 @@ export interface Database {
             columns: ['espaco_id', 'contrato_id'];
             isOneToOne: false;
             referencedRelation: 'contratos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      // ── Faturamento (0060) -- SELADA: só as quatro RPCs escrevem ──────────
+      faturas: {
+        Row: LinhaFatura;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_fatura_cliente';
+            columns: ['espaco_id', 'cliente_id'];
+            isOneToOne: false;
+            referencedRelation: 'clientes';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_fatura_contrato_origem';
+            columns: ['espaco_id', 'emitida_do_contrato_id'];
+            isOneToOne: false;
+            referencedRelation: 'contratos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      // A TABELA MAIS IMPORTANTE DA FASE (Bloco B da 0060). `Relationships`
+      // NASCE COM CINCO ENTRADAS -- a de `transacoes` é a que todo mundo
+      // esquece, e o NOME é o AUTOMÁTICO do Postgres (`fatura_itens_transacao_id_fkey`):
+      // a FK de `transacao_id` é inline e sem nome (§5.3), molde de
+      // `pedido_parcelas_transacao_id_fkey`. Sem ela, o embed
+      // `transacao:transacoes(efetivada)` de `listarItensDaFatura` não
+      // resolve no tipo e a saída vira `GenericStringError`.
+      fatura_itens: {
+        Row: LinhaFaturaItem;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_item_contrato';
+            columns: ['espaco_id', 'contrato_id'];
+            isOneToOne: false;
+            referencedRelation: 'contratos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_item_setor';
+            columns: ['espaco_id', 'setor_id'];
+            isOneToOne: false;
+            referencedRelation: 'setores';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_item_fatura';
+            columns: ['espaco_id', 'fatura_id'];
+            isOneToOne: false;
+            referencedRelation: 'faturas';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_item_cobranca';
+            columns: ['espaco_id', 'cobranca_id'];
+            isOneToOne: false;
+            referencedRelation: 'contrato_cobrancas';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fatura_itens_transacao_id_fkey';
+            columns: ['transacao_id'];
+            isOneToOne: false;
+            referencedRelation: 'transacoes';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      fatura_creditos: {
+        Row: LinhaFaturaCredito;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_credito_fatura';
+            columns: ['espaco_id', 'fatura_id'];
+            isOneToOne: false;
+            referencedRelation: 'faturas';
             referencedColumns: ['espaco_id', 'id'];
           },
         ];
@@ -1218,6 +1447,65 @@ export interface Database {
       gerar_plano_de_cobranca: {
         Args: { p_contrato: string; p_primeira_competencia: string };
         Returns: number;
+      };
+      // ── Faturamento (0060, `10.4`/`10.5`/N6) ───────────────────────────────
+      /**
+       * 0060 (Bloco H2, `8.6`, N6) -- SÓ LÊ: mesmas dez guardas compartilhadas
+       * e a MESMA `montar_linhas_de_fatura` que `emitir_fatura` chama --
+       * garantia estrutural de que a prévia não diverge da emissão. Não
+       * numera, não grava, não carimba, não reserva e não trava linha
+       * nenhuma. `security definer`.
+       */
+      previa_de_fatura: {
+        Args: {
+          p_cliente: string;
+          p_cobrancas: string[] | null;
+          p_itens_avulsos: FaturaItemAvulso[] | null;
+          p_vencimento: string;
+        };
+        Returns: PreviaDeFatura;
+      };
+      /**
+       * 0060 (Bloco F, `10.4`, D2+N4+D3) -- emite a fatura do CLIENTE (N5):
+       * trava a linha do cliente, roda as dez guardas compartilhadas mais as
+       * suas duas (`p_conta`, `p_contrato_origem`), numera por espaço, grava
+       * a fatura já com o total, cria UM título a receber por
+       * `(vencimento, setor_id)` e roda a D3 por contrato. `security
+       * definer`. DOZE guardas, DEZOITO mensagens de `22023`.
+       */
+      emitir_fatura: {
+        Args: {
+          p_cliente: string;
+          p_conta: string;
+          p_cobrancas: string[] | null;
+          p_itens_avulsos: FaturaItemAvulso[] | null;
+          p_vencimento: string;
+          p_observacao: string | null;
+          p_contrato_origem: string | null;
+        };
+        Returns: ResultadoEmissaoDeFatura;
+      };
+      /**
+       * 0060 (Bloco G, `9.2`) -- o VOID: só alcança fatura sem título
+       * recebido e sem crédito nenhum. Apaga TODOS os títulos, descarimba
+       * TODAS as cobranças e marca `cancelada`. Devolve QUANTAS cobranças
+       * voltaram ao plano. `security definer`.
+       */
+      cancelar_fatura: {
+        Args: { p_fatura: string; p_motivo: string };
+        Returns: number;
+      };
+      /**
+       * 0060 (Bloco H, `10.5`) -- nota de crédito sobre UM título de uma
+       * fatura emitida (N4). QUATRO efeitos possíveis
+       * (`titulo_reduzido`/`titulo_removido`/`devolucao_criada`/`sem_titulo`).
+       * `security definer`. 🔴 `saldo_do_titulo` é `number | null` -- NULO no
+       * efeito `sem_titulo` (a chave existe, o valor não); `saldo_da_fatura`
+       * é `number` puro, porque a fatura sempre existe.
+       */
+      emitir_credito_de_fatura: {
+        Args: { p_fatura: string; p_titulo: string | null; p_valor: number; p_motivo: string };
+        Returns: ResultadoCreditoDeFatura;
       };
     };
     Enums: {
