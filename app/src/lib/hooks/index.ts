@@ -22,3 +22,4 @@ export * from './useComercial';
 export * from './useVendas';
 export * from './useComissoes';
 export * from './useContratos';
+export * from './useFaturamento';
