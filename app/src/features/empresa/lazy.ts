@@ -133,3 +133,16 @@ export const VendasPage = lazy(() => import('./VendasPage').then((m) => ({ defau
 export const ContratosPage = lazy(() =>
   import('./ContratosPage').then((m) => ({ default: m.ContratosPage })),
 );
+
+/**
+ * `FaturamentoPage` (fase Faturamento) -- serve `empresaFaturamento`. Aba
+ * nova: apuração do período por vencimento, agrupada por cliente, com o
+ * diálogo de emissão que traz a prévia (total, pro rata, títulos que vão
+ * nascer e as parcelas do pedido que a D3 vai substituir) antes de
+ * confirmar. Mesmo raciocínio de code-splitting das páginas acima: fora do
+ * barril estático (`features/empresa/index.ts` reexporta de forma ESTÁTICA
+ * e traria o chunk inteiro), `lazy()` próprio.
+ */
+export const FaturamentoPage = lazy(() =>
+  import('./FaturamentoPage').then((m) => ({ default: m.FaturamentoPage })),
+);

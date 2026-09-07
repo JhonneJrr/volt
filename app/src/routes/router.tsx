@@ -23,6 +23,7 @@ import {
   ContasPage,
   ContratosPage,
   DrePage,
+  FaturamentoPage,
   HierarquiaPage,
   LancamentosPage,
   OrcamentoPage,
@@ -584,6 +585,27 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <ContratosPage /> }],
   },
+  // Preview de DEV: a aba Faturamento (fase Faturamento), sem auth/realtime.
+  // Mesmo raciocínio das rotas de preview acima -- `FaturamentoPage` chama os
+  // hooks reais de faturamento, então sem um ESPAÇO ATIVO aqui ela ficaria
+  // com `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaFaturamento,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <FaturamentoPage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -656,6 +678,10 @@ export const router = createBrowserRouter([
           // Contratos (fase 1 de Contratos) — a 12ª aba: lista de contratos com
           // recorte em andamento/encerrados e selos derivados, o setor 6 do mapa.
           { path: paths.empresaContratos, element: <ContratosPage /> },
+          // Faturamento (fase Faturamento) -- a 13ª aba: apuração do período
+          // por vencimento, agrupada por cliente, com o diálogo de emissão
+          // que traz a prévia antes de confirmar, o setor 10 do mapa.
+          { path: paths.empresaFaturamento, element: <FaturamentoPage /> },
           { path: paths.empresaDre, element: <DrePage /> },
           // Análises (Task 16) — janela de tendência (3/6/12 meses), entre
           // DRE e Orçamento (apurar → analisar → planejar na navegação).

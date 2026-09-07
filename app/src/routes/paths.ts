@@ -119,6 +119,14 @@ export const paths = {
    * seção à ficha e selo à lista).
    */
   empresaContratos: '/empresa/contratos',
+  /**
+   * Faturamento (fase Faturamento, setor 10 do `docs/MAPA-DE-PROCESSOS.md`) —
+   * a 13ª aba. Apuração do período por vencimento (`10.2`), agrupada por
+   * CLIENTE (N5), com o diálogo de emissão que traz a prévia (total, pro
+   * rata, títulos que vão nascer e as parcelas do pedido que a D3 vai
+   * apagar) antes de confirmar. Nasce funcional — sem `emDesenvolvimento`.
+   */
+  empresaFaturamento: '/empresa/faturamento',
   empresaDre: '/empresa/dre',
   /**
    * Análises (Task 16, microprocessos `2.4`–`2.6`) — a ÚNICA tela do Volt
@@ -165,6 +173,8 @@ export const paths = {
   previewEmpresaVendas: '/__preview/empresa-vendas',
   /** Preview de DEV da aba Contratos (fase 1 de Contratos), sem sessão. Igual às outras `__preview`. */
   previewEmpresaContratos: '/__preview/empresa-contratos',
+  /** Preview de DEV da aba Faturamento (fase Faturamento), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaFaturamento: '/__preview/empresa-faturamento',
   /** Preview de DEV da aba DRE (Volt Empresa, Task 5), sem sessão. Igual às outras `__preview`. */
   previewEmpresaDre: '/__preview/empresa-dre',
   /** Preview de DEV da aba Orçamento (Volt Empresa, Task 14), sem sessão. Igual às outras `__preview`. */

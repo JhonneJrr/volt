@@ -240,7 +240,7 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
 
   // Estado inicial: app de pé, de verdade — nav e conteúdo.
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(12);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(13);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
 
   // Força um REFETCH da MESMA query (sem `page.reload` — isso apagaria o
@@ -263,7 +263,7 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
   // confirmar" e a navegação sumia (M3), mesmo com um app que funcionava
   // um instante atrás.
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(12);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(13);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.getByText(/não foi possível confirmar/i)).toHaveCount(0);
 });
