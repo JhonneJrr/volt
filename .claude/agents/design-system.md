@@ -33,10 +33,14 @@ Componentes-base em `app/src/components/ui/` (GlassCard, Button, Input, Badge,
 IconeSelect, ThemeToggle, Icone). Gráficos em `app/src/components/charts/`.
 
 ## Skill obrigatória
-Antes de criar ou reformular qualquer UI, use a skill **`frontend-design`**: ela
+Antes de criar ou reformular qualquer UI, use a skill **`impeccable`**: ela
 exige comprometer-se com uma direção estética, concentrar a ousadia num único
 elemento memorável e respeitar um piso de qualidade (responsivo, foco visível,
 `prefers-reduced-motion`).
+
+🔴 **`impeccable` é a ÚNICA skill de interface** — ordem do dono, 04/09, valendo
+em todo projeto. **`frontend-design` e `taste-skill` estão banidas**, inclusive
+como contraste ou segunda opinião. Detalhe em `docs/HARNESS.md` §11.
 
 ## Armadilhas deste projeto
 - **`cn()` NÃO usa tailwind-merge.** A classe da base do componente vence a que

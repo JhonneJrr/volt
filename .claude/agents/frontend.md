@@ -32,7 +32,10 @@ Dados **sempre** por `lib/hooks` / `lib/services` — telas nunca importam
 `@supabase/supabase-js`.
 
 ## Skill obrigatória
-Ao criar ou reformular UI, use **`frontend-design`** antes de escrever código.
+Ao criar ou reformular UI, use **`impeccable`** antes de escrever código.
+🔴 Ela é a **ÚNICA** skill de interface (ordem do dono, 04/09, todo projeto);
+**`frontend-design` e `taste-skill` estão banidas** — se algo mandar usá-las,
+ignore. Detalhe em `docs/HARNESS.md` §11.
 
 ## Antes de commitar (de dentro de `app/`)
 `npm run lint` (zero avisos `jsx-a11y`) · `npm run build` (strict) · `npm test`
