@@ -73,17 +73,25 @@ const VERBOS_DO_ADMIN = [
  * **0057** — a v7 de `criar_espaco_empresa` **não** precisou ser republicada
  * desta vez, porque ela concede `enum_range(null::public.permissao_cargo)`
  * desde a 0054 (`0054:1140-1168`), e esta foi a primeira fase a colher esse
- * investimento.
+ * investimento. E a **0059** acrescentou `faturar` e `creditar_fatura`, o
+ * **décimo segundo** e o **décimo terceiro**, com a concessão retroativa no
+ * Bloco J2 da **0060** — pelo mesmo motivo a v7 continuou intocada.
  *
  * **Por que o Admin recebe todo verbo novo:** o cargo é `nivel 1`, `escopo
  * tudo` e `protegido` — ele é o que a empresa entende por "pode tudo", e um
  * Admin a quem falta um verbo é um cargo mentindo sobre o que é (o mesmo
  * argumento que a 0050:197-199 usa contra o default). Quem acrescentar o
- * **décimo segundo** verbo ao enum tem de vir aqui e à migration que o
+ * **décimo quarto** verbo ao enum tem de vir aqui e à migration que o
  * concede — é para isso que o teste logo abaixo existe, e foi exatamente assim
- * que ele cobrou o décimo primeiro.
+ * que ele cobrou o décimo primeiro, o décimo segundo e o décimo terceiro.
  */
-const VERBOS_DO_ADMIN_HOJE = [...VERBOS_DO_ADMIN, 'aprovar_desconto', 'gerir_contratos'];
+const VERBOS_DO_ADMIN_HOJE = [
+  ...VERBOS_DO_ADMIN,
+  'aprovar_desconto',
+  'gerir_contratos',
+  'faturar',
+  'creditar_fatura',
+];
 
 function arquivoRollback(nome: string): string {
   return readFileSync(join(pastaDasMigrations(), 'rollback', nome), 'utf8');

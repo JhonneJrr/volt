@@ -1,0 +1,58 @@
+-- ============================================================================
+-- 0059 -- DOIS verbos novos em `permissao_cargo`, e SO isso.
+--
+-- ## Por que uma migration so para isto
+-- O Postgres NAO permite USAR um valor de enum na MESMA transacao em que ele
+-- foi acrescentado (erro 55P04, "unsafe use of new value of enum type"). As
+-- quatro RPCs que consomem estes verbos, a auxiliar `posso_no_setor` e a
+-- CONCESSAO retroativa aos cargos nivel 1 (Bloco J2) vivem todas na migration
+-- 0060, entao os dois `alter type` tem de ficar sozinhos, numa migration
+-- anterior. Nao acrescente NADA a este arquivo: qualquer policy, funcao,
+-- `update` de cargo ou ate um `comment on` que MENCIONE 'faturar' ou
+-- 'creditar_fatura' aqui quebra a aplicacao. Instrucao literal de 0053:9-11,
+-- mesmo precedente de 0042_verbos_de_gestao.sql:1-14 e de
+-- 0056_verbo_gerir_contratos.sql:1-12.
+--
+-- ## Os dois verbos, e por que sao DOIS
+-- O mercado separa quem cobra de quem abate: quem emite cobranca nao pode ser
+-- o unico a conceder desconto e dar baixa. E segregacao de funcoes, controle
+-- interno basico do ciclo de receita (fase Faturamento, setor 7 do mapa).
+--
+--   * `faturar`           -- emitir a fatura E ver a previa. A previa entra
+--                            aqui de proposito: ela e `security definer` e
+--                            devolve valor de contrato; aberta a quem nao pode
+--                            faturar, seria o mesmo vazamento pela porta de
+--                            tras. Pontos de aplicacao: `emitir_fatura` e
+--                            `previa_de_fatura`, na 0060.
+--   * `creditar_fatura`   -- anular (void) a fatura E emitir nota de credito.
+--                            Pontos de aplicacao: `cancelar_fatura` e
+--                            `emitir_credito_de_fatura`, na 0060.
+--
+-- A alcada por setor dos dois passa pela auxiliar `posso_no_setor(p_espaco,
+-- p_setor, p_verbo)` da 0060 -- `posso_gerir_contrato` (0057:529-547)
+-- generalizada pelo verbo, nao uma sexta copia.
+--
+-- ATENCAO -- `gerir_contratos` DEIXA de ser a alcada de Faturamento. Quem gere
+-- contratos e nao tem `faturar` passa a LER o faturamento e a nao emitir nada.
+--
+-- ATENCAO -- REAPLICAR A 0055 SOZINHA NUM BANCO QUE JA TEM ESTA MIGRATION
+-- DERRUBA A TRANSACAO. A assercao 6 do Bloco K da 0055 (0055:1058-1068) afirma
+-- que `permissao_cargo` tem DEZ valores; com a 0056 aplicada sao ONZE e com
+-- este arquivo sao TREZE, e ela levanta. Nao e defeito da 0055: e o preco de
+-- uma assercao de contagem exata, e ele vale a pena. A suite aplica as
+-- migrations EM ORDEM, entao quando a 0055 roda o enum ainda tem dez -- o
+-- problema so existe para quem reaplicar a 0055 isolada. Nesse caso, aplique a
+-- 0055 antes desta ou pule a assercao conscientemente; nao "conserte" o numero
+-- la. Mesmo aviso de 0056:26-34.
+--
+-- ORDEM DE APLICACAO -- esta migration vai numa transacao PROPRIA, ANTES da
+-- 0060. Sem ela, todo `posso_no_setor(..., 'faturar')` da 0060 morre em 22P02
+-- e a fase inteira cai.
+--
+-- Idempotente (`if not exists`). PG 17.6 (Supabase); provado no PGlite via
+-- app/tests/migration-0060.spec.ts e app/tests/permissoes.spec.ts.
+-- ============================================================================
+
+alter type public.permissao_cargo add value if not exists 'faturar';
+
+alter type public.permissao_cargo add value if not exists 'creditar_fatura';

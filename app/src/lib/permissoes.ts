@@ -22,7 +22,10 @@
  * ainda está PENDENTE: a T1 da fase Vendas só acrescenta o valor ao enum
  * (0053) e a este arquivo; o ponto de aplicação (`aprovar_pedido()`) nasce
  * na T2, migration 0054. Até lá o verbo fica em `MOTOR_PENDENTE`
- * (`tests/permissoes.spec.ts`).
+ * (`tests/permissoes.spec.ts`). `faturar` e `creditar_fatura` (fase
+ * Faturamento, T2) entram pela 0059 — que é só o `alter type`, sozinho numa
+ * transação própria por causa do `55P04` —; o ponto de aplicação dos dois são
+ * as quatro RPCs e a auxiliar `posso_no_setor` da 0060, na T3/T4.
  *
  * ── Por que este conjunto e não os dez do mockup ──────────────────────────────
  * "Aprovar pagamento", "Ver a DRE" e "Conciliar banco" aparecem no mockup
@@ -52,6 +55,8 @@ export const PERMISSOES = [
   'gerir_cargos',
   'aprovar_desconto',
   'gerir_contratos',
+  'faturar',
+  'creditar_fatura',
 ] as const;
 
 export type Permissao = (typeof PERMISSOES)[number];
@@ -78,6 +83,8 @@ export const ROTULO_PERMISSAO: Record<Permissao, string> = {
   gerir_cargos: 'Criar e apagar cargos abaixo do dela',
   aprovar_desconto: 'Aprovar pedido com desconto',
   gerir_contratos: 'Criar e aprovar contratos',
+  faturar: 'Emitir faturas',
+  creditar_fatura: 'Anular faturas e emitir notas de crédito',
 };
 
 /** "Vê" e "pode" são coisas separadas — o mockup insiste nisso, e a tela também. */
