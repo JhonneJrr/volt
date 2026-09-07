@@ -113,17 +113,16 @@ logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 | **13** Contabilidade | 🟡 parcial | lançamentos (`13.1`) |
 | **14** Pessoas | 🟡 parcial | só cadastro e cargo (`14.2`) |
 | **6** Contratos | ✅ completo | os sete microprocessos, fases 1 e 2 (`0056`–`0058`) — **em produção desde 06/09** |
-| **10** Faturamento | 🟢 `10.1`–`10.5` | fatura, título a receber, pro rata, void e nota de crédito (`0059`/`0060`) — ⚠️ **implementado e NÃO aplicado**; `10.6` (envio) fora por decisão do dono |
+| **10** Faturamento | ✅ `10.1`–`10.5` | fatura, título a receber, pro rata, void e nota de crédito (`0059`/`0060`) — **em produção desde 07/09**; `10.6` (envio) fora por decisão do dono |
 | **8, 9, 11, 15** | ⬜ zerados | Suporte, CS, Fiscal, Compras |
 | **16, 17** | ⛔ fora de escopo | TI e Jurídico, por decisão do dono |
 
-**Placar:** 5 completos, 4 parciais, 1 quase (o 10, faltando aplicar), 4 zerados,
-2 fora — dos 15 que valem, **dois terços já têm alguma coisa**. **A ordem da
+**Placar:** 6 completos, 4 parciais, 4 zerados, 2 fora — dos 15 que valem, **dois terços já têm alguma coisa**. **A ordem da
 fila** (decisão do dono em 03/09): ~~Contratos~~ → ~~Faturamento~~ → **Fiscal** →
 Suporte → Renovação e CS.
 
-⚠️ **O setor 10 só vira ✅ quando as migrations forem aplicadas** — implementado
-não é o mesmo que no ar, e este arquivo é lido em demonstração.
+⚠️ **A regra que gerou este aviso continua valendo:** implementado não é o mesmo
+que no ar, e este arquivo é lido em demonstração. Confira antes de repetir.
 
 **Isto não é uma lacuna a corrigir — é o recorte do produto.** Registrar serve
 para dois momentos concretos:

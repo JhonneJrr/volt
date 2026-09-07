@@ -45,16 +45,13 @@ significa vazamento de dado pessoal entre pessoas da mesma empresa.
 ⚠️ Mesma regra: **qualquer dado que apareça para quem não deveria ver para a
 fase.** Não é bug de tela, é vazamento.
 
-### 22. Aplicar a `0059` e a `0060` em produção (fase Faturamento)
+### ~~22. Aplicar a `0059` e a `0060` em produção~~ ✅ FEITO em 07/09
 
-**DUAS transações, NUNCA na mesma, nesta ordem: `0059` antes da `0060`.**
-`0059` cria os dois verbos (`faturar`, `creditar_fatura`) e nada mais — uma
-instrução por verbo, sem `comment on`, sem policy, sem qualquer texto que os
-mencione, senão levanta `55P04`. `0060` cria as três tabelas seladas, o RLS
-por setor e as quatro RPCs. **Aplicar fora do expediente** — o `alter table
-pedido_parcelas` abre janela de lock.
-
-**Detalhe:** `docs/superpowers/plans/2026-09-07-faturamento.md`, Task 12.
+Aplicadas às 20h (fora do expediente, pela janela de lock do `alter table` em
+`pedido_parcelas`). `0059` em transação própria, `0060` com **84 de 84**, as duas
+provadas por catálogo e pelo PostgREST, com foto de antes. O enum foi de 11 para
+13 e a concessão dos verbos alcançou os **3** cargos nível 1 protegidos.
+**Nada aqui espera você.**
 
 ### 23. O acoplamento de `pedidos.ts` (fase Faturamento)
 

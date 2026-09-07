@@ -1,20 +1,32 @@
 # RETOMAR AQUI
 
-## ✅ FASE FATURAMENTO FECHADA — 07/09 — 🔴 NÃO APLICADA, NÃO PUBLICADA
+## ✅ FASE FATURAMENTO FECHADA, APLICADA E PUBLICADA — 07/09
 
 Fecha o setor **10** do mapa: `10.1` a `10.5` cobertos, `10.6` (envio ao
 cliente) **NÃO COBERTO** por decisão do dono. Onze tarefas, do `597df30` ao
 `c0d3adb`.
 
-🔴 **As migrations `0059` e `0060` NÃO ESTÃO APLICADAS EM PRODUÇÃO.** 🔴 **NADA
-FOI PUBLICADO (sem `git push`).** 🔴 **MIGRATION PRIMEIRO, DEPLOY DEPOIS —** o
-embed `fatura_substituta:faturas(numero)` de `services/pedidos.ts` faz a
-**lista de Vendas, em produção, em uso hoje,** depender da tabela `faturas`;
-publicar o front antes de aplicar a `0060` derruba a lista inteira com
-`PGRST200`, código que `ehTabelaAusente` **não** trata. Ordem das migrations:
-🔴 **`0059` antes da `0060`, e nunca na mesma transação** — `0059` só cria os
-dois verbos (`faturar`, `creditar_fatura`), uma instrução por verbo, nada mais,
-senão levanta `55P04`.
+**AS DUAS MIGRATIONS ESTÃO EM PRODUÇÃO** (07/09, 20h, fora do expediente — a
+`0060` faz `alter table` em `pedido_parcelas`, que é tabela viva). `0059` em
+transação própria (2 instruções, uma por verbo — mais que isso levanta
+`55P04`), depois `0060` com **84 de 84**.
+
+**As provas, com a foto de antes ao lado:** o enum `permissao_cargo` foi de
+**11 para 13**; a instrução da concessão afetou **3 linhas**, que são exatamente
+os 3 cargos nível 1 protegidos que a foto contou antes; RLS ligada nas três
+tabelas com uma policy de leitura cada e **nenhuma de escrita**; `authenticated`
+com `SELECT` e nada mais, `anon` ausente; 🔴 **`montar_linhas_de_fatura` é a
+única função SEM `EXECUTE` para `authenticated`**, como desenhado; e 🔴 **zero
+pernas proibidas** na policy de `fatura_itens` — a recursão `42P17` que
+derrubaria toda a leitura de faturamento não existe. Pelo PostgREST, as três
+tabelas e as quatro RPCs respondem `42501` a `anon`: conhecer e negar, não
+`PGRST205`.
+
+⚠️ **A ordem que foi respeitada, e que vale de novo:** migration **antes** do
+deploy. O embed `fatura_substituta:faturas(numero)` de `services/pedidos.ts` faz
+a **lista de Vendas** depender da tabela `faturas`, e publicar o front antes
+derrubaria a lista inteira com `PGRST200`, código que `ehTabelaAusente` **não**
+trata.
 
 Spec: `docs/superpowers/specs/2026-09-06-faturamento-design.md` ·
 Plano: `docs/superpowers/plans/2026-09-07-faturamento.md`.
