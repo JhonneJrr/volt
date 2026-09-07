@@ -43,6 +43,21 @@
 -- BATE NA FK enquanto elas existirem. Sem estas duas linhas este arquivo passou
 -- a MENTIR no instante em que a 0058 aplicou. Se a intencao for reverter SO a
 -- fase 2, o arquivo certo e `0058_down.sql`, que preserva `contratos`.
+--  E AS TRES DA FASE FATURAMENTO CAEM ANTES DE TODAS, PELO MESMO MOTIVO
+-- ELEVADO: `fatura_itens` tem FK COMPOSTA `on delete RESTRICT` para
+-- `contratos (espaco_id, id)` (`fk_item_contrato`) E para
+-- `contrato_cobrancas (espaco_id, id)` (`fk_item_cobranca`) -- as duas da 0060
+-- --, entao tanto o `drop table public.contratos` quanto o
+-- `drop table public.contrato_cobrancas` BATEM NA CONSTRAINT enquanto elas
+-- existirem. Sem estas linhas este arquivo passou a MENTIR no instante em que
+-- a 0060 aplicou. Para reverter SO a fase Faturamento, use `0060_down.sql`.
+--  O `drop column` de `pedido_parcelas` vem antes das tabelas: a coluna tem
+-- FK para `faturas`.
+alter table public.pedido_parcelas drop column if exists substituida_por_fatura_id;
+drop table if exists public.fatura_creditos;
+drop table if exists public.fatura_itens;
+drop table if exists public.faturas;
+
 drop table if exists public.contrato_cobrancas;
 drop table if exists public.contrato_aditivos;
 

@@ -1,0 +1,67 @@
+-- supabase/migrations/rollback/0060_down.sql
+-- ============================================================================
+-- ROLLBACK DA 0060 -- ESTE ARQUIVO NAO E UMA MIGRATION.
+--
+-- Derruba as TRES tabelas da fase Faturamento (`fatura_creditos`,
+-- `fatura_itens` e `faturas`), a coluna nova em `pedido_parcelas` e as funcoes
+-- da fase.
+--
+-- ATENCAO -- ELE E DESTRUTIVO E NAO TEM TESTE. Nenhum arquivo de rollback tem
+-- teste neste repo (divida 69, corte do dono em 03/09). Toda fatura emitida,
+-- todo item e toda nota de credito somem, e nao ha copia em lugar nenhum. So
+-- rode isto se a fase tiver sido revertida junto e o dono tiver dito, naquela
+-- conversa, que os dados podem ir.
+--
+--  E O PASSO 2 DESTROI DADO ALEM DAS TABELAS DESTA FASE: a informacao de
+-- QUAIS PARCELAS DE PEDIDO FORAM SUBSTITUIDAS POR FATURA (D3, 8.5) mora na
+-- coluna `pedido_parcelas.substituida_por_fatura_id`, e ela cai aqui. Um
+-- rollback desta fase e IRREVERSIVEL DESTE LADO: reaplicar a 0060 recria a
+-- coluna VAZIA, e as parcelas afetadas voltam a ser lidas como "recebivel
+-- removido" -- que e outro fato, e o rotulo passa a mentir de novo.
+--
+--  E O `update` DO BLOCO J2 NAO SE DESFAZ AQUI. Tirar `faturar` e
+-- `creditar_fatura` dos cargos nivel 1 protegidos exigiria saber QUEM OS TINHA
+-- ANTES, e ninguem guardou. Os dois verbos ficam nos cargos; sem as funcoes
+-- desta fase eles nao tem ponto de aplicacao, exatamente como `gerir_contratos`
+-- ficaria depois do 0057_down.sql.
+--
+-- ELE TAMBEM NAO DESFAZ:
+--  - o `alter default privileges` (Bloco 0 da 0055): esta fase nao o tocou;
+--  - os DOIS VALORES DE ENUM da 0059 -- o Postgres NAO TEM
+--    `alter type ... drop value`. Ver `0059_down.sql`;
+--  - nada da 0057 nem da 0058: esta fase nao criou nenhuma das duas.
+--
+-- A ORDEM DAS QUEDAS IMPORTA, E NAO E GOSTO:
+--  - o `drop column` de `pedido_parcelas` vem ANTES dos `drop table`, porque a
+--    coluna tem FK COMPOSTA para `faturas (espaco_id, id)` e derrubar a tabela
+--    primeiro bate na constraint;
+--  - `fatura_creditos` e `fatura_itens` antes de `faturas` (FK cascade);
+--  - e `fatura_emitida_por_mim` DEPOIS DAS TABELAS: `fatura_itens_select`
+--    DEPENDE dela, e o Postgres recusa o `drop function` enquanto a policy
+--    existir. Derrubada a tabela, a policy vai junto.
+--
+-- Idempotente (`if exists`). PG 17.6 (Supabase). ASCII puro.
+-- ============================================================================
+
+--  MARCADOR PARA A T4 -- os `drop function` das QUATRO RPCs e de
+-- `montar_linhas_de_fatura` entram AQUI, no topo, nesta ordem:
+--    drop function if exists public.previa_de_fatura(uuid, uuid[], jsonb, date);
+--    drop function if exists public.emitir_credito_de_fatura(uuid, uuid, numeric, text);
+--    drop function if exists public.cancelar_fatura(uuid, text);
+--    drop function if exists public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid);
+--    drop function if exists public.montar_linhas_de_fatura(uuid, uuid[], jsonb, date);
+
+-- 1. A auxiliar de alcada. Nenhuma policy depende dela.
+drop function if exists public.posso_no_setor(uuid, uuid, public.permissao_cargo);
+
+-- 2. A COLUNA, ANTES DAS TABELAS -- ela tem FK para `faturas`. E ELA DESTROI
+--    DADO: ver o cabecalho.
+alter table public.pedido_parcelas drop column if exists substituida_por_fatura_id;
+
+-- 3 a 5. As tres tabelas, filha antes de pai.
+drop table if exists public.fatura_creditos;
+drop table if exists public.fatura_itens;
+drop table if exists public.faturas;
+
+-- 6. A AUXILIAR DA POLICY, DEPOIS DAS TABELAS. Ver o cabecalho.
+drop function if exists public.fatura_emitida_por_mim(uuid, uuid);

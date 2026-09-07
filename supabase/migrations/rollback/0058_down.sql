@@ -43,6 +43,20 @@
 -- Idempotente (`if exists`). PG 17.6 (Supabase). ASCII puro.
 -- ============================================================================
 
+--  AS TRES TABELAS DA FASE FATURAMENTO CAEM PRIMEIRO, E ISTO NAO E ESCOPO
+-- ALHEIO: `fatura_itens` tem FK COMPOSTA `on delete RESTRICT` para
+-- `contrato_cobrancas (espaco_id, id)` (`fk_item_cobranca`, 0060), entao o
+-- `drop table public.contrato_cobrancas` abaixo BATE NA CONSTRAINT enquanto
+-- elas existirem. Sem estas tres linhas este arquivo passou a MENTIR no
+-- instante em que a 0060 aplicou. Se a intencao for reverter SO a fase
+-- Faturamento, o arquivo certo e `0060_down.sql`, que preserva a 0058.
+--  E o `drop column` da coluna que `pedido_parcelas` ganhou na 0060 vem
+-- ANTES delas, pela mesma razao de la: ela tem FK para `faturas`.
+alter table public.pedido_parcelas drop column if exists substituida_por_fatura_id;
+drop table if exists public.fatura_creditos;
+drop table if exists public.fatura_itens;
+drop table if exists public.faturas;
+
 drop table if exists public.contrato_cobrancas;
 drop table if exists public.contrato_aditivos;
 
