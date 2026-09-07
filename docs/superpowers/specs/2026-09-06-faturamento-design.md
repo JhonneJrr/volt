@@ -11,44 +11,78 @@ fatura · `10.5` créditos e estornos ·
 (`docs/superpowers/specs/2026-09-05-contratos-fase2-design.md`), cuja migration
 `0058` está 🔴 **APLICADA EM PRODUÇÃO em 06/09 — 40 de 40 instruções numa
 transação** (commit `a1fda0f`) ·
-**Caminho:** arquitetural (**uma** migration — `0059_faturamento.sql` —, **três**
-tabelas novas, **uma** coluna nova numa tabela da fase de Vendas, **nenhum** enum
-novo, **nenhum** verbo novo, **três** RPCs `security definer` novas, **uma** aba
+**Caminho:** arquitetural (**um PAR de migrations** — `0059_verbos_de_faturamento.sql`
+e `0060_faturamento.sql` —, **três** tabelas novas, **uma** coluna nova numa tabela
+da fase de Vendas, 🔴 **DOIS verbos novos** (`faturar` e `creditar_fatura`),
+**quatro** RPCs `security definer` novas **mais duas auxiliares**, **uma** aba
 nova) · **Estado:** ✅ **DESENHADA.** Nada implementado.
+
+> 🔴 **Esta spec foi REESCRITA em 06/09 por SEIS decisões do dono**, depois de ele
+> ler a primeira versão: *"você precisa tomar escolhas de acordo com o mercado,
+> sem querer resumir ou ganhar tempo na implementação."* As seis estão em §1.2
+> como **N1–N6**, e elas tornam a fase **maior** de propósito. Onde uma delas
+> colidiu com uma decisão anterior, a colisão está escrita no lugar em que mora
+> — nunca resolvida por omissão.
 
 > ## 🔴 O que esta fase é, em uma frase
 >
 > **Ela transforma previsão em dívida do cliente.** `contrato_cobrancas` (a
 > régua da `0058`) é **previsão**; `transacoes` é o caixa gerencial. Faturamento
 > é a ponte entre as duas, e a ponte tem **três** direções: emitir (a fatura
-> nasce e o título a receber com ela), anular (a fatura nunca existiu e o título
-> some) e creditar (a fatura existiu, o dinheiro volta ou some do que se deve).
+> nasce e **os títulos a receber** com ela — 🔴 **um por vencimento**, N4),
+> anular (a fatura nunca existiu e os títulos somem) e creditar (a fatura
+> existiu, o dinheiro volta ou some do que se deve). **Mais uma quarta porta que
+> não é direção nenhuma: a PRÉVIA** (N6), que só lê e não escreve.
 >
 > 🔴 **Nada foi implementado.** Nenhuma migration escrita, nenhum teste rodado.
 > Esta spec **não** é o plano — o plano vem depois, em
 > `docs/superpowers/plans/`.
 
-**Mapa das seções:** §1 escopo e as quatro decisões do dono · §2 o que a `0058`
-deixou pronto · §3 a arquitetura, e por que três tabelas · §4 as cinco perguntas
-que esta spec responde · §5 schema (`0059`) · §6 `10.1` e `10.2` · §7 `10.3`
-reajuste e pro rata · §8 `10.4` emissão · §9 `10.5` créditos e estornos ·
-§10 UI · §11 verificação e aplicação · §12 riscos · §13 dívidas ·
-§14 assumido, revisar · §15 fecho e roteiro manual.
+**Mapa das seções:** §1 escopo, as decisões do dono e **as seis de 06/09** ·
+§2 o que a `0058` deixou pronto · §3 a arquitetura, e por que três tabelas ·
+§4 as perguntas que esta spec responde · §5 schema (`0059` + `0060`) ·
+§6 `10.1` e `10.2` · §7 `10.3` reajuste e pro rata · §8 `10.4` emissão ·
+§9 `10.5` créditos e estornos · §10 UI · §11 verificação e aplicação ·
+§12 riscos · §13 dívidas · §14 assumido, revisar · §15 fecho e roteiro manual.
 
 ---
 
-## 1. Escopo — as quatro decisões do dono, fechadas em 06/09
+## 1. Escopo — as decisões do dono, fechadas em 06/09
 
-> ⚠️ **Estas quatro não se reabrem, não se "melhoram" e não recebem
-> alternativa.** O que esta spec decide sozinha está em §14, com o custo de
-> reverter.
+> ⚠️ **Nenhuma delas se reabre, se "melhora" ou recebe alternativa.** O que esta
+> spec decide sozinha está em §14, com o custo de reverter.
+
+### 1.0 As quatro da primeira rodada
 
 | # | A decisão | Onde ela vira desenho |
 |---|---|---|
 | **D1** | **Escopo é `10.1` a `10.5`.** Identificação do evento, apuração do período, reajuste e pro rata, emissão da fatura, créditos e estornos | §6, §7, §8, §9 |
-| **D2** | 🔴 **Emitir a fatura GRAVA um título a receber** — nasce uma `transacao` com `efetivada: false`, no mesmo molde que `pedido_parcelas.transacao_id` já usa | §5.1, §8.4 |
-| **D3** | 🔴 **A primeira fatura do contrato CANCELA as parcelas não efetivadas do pedido de origem** — e as **já efetivadas ficam intactas, sempre** | §8.5 |
+| **D2** | 🔴 **Emitir a fatura GRAVA título a receber** — nascem `transacoes` com `efetivada: false`, no mesmo molde que `pedido_parcelas.transacao_id` já usa. ⚠️ **N4 mudou a CARDINALIDADE: um título por vencimento, não um por fatura** | §5.1, §8.4 |
+| **D3** | 🔴 **A primeira fatura do contrato CANCELA as parcelas não efetivadas do pedido de origem** — e as **já efetivadas ficam intactas, sempre**. ⚠️ **N5 a tornou POR ITEM**: a régua é o contrato **do item**, não o da fatura | §8.5 |
 | **D4** | 🔴 **`10.6` (envio ao cliente) fica FORA** | §1.1 |
+
+### 1.2 🔴 As SEIS de 06/09, segunda rodada — e por que a fase ficou MAIOR
+
+O dono leu a spec inteira e mandou o critério: *"você precisa tomar escolhas de
+acordo com o mercado, sem querer resumir ou ganhar tempo na implementação."*
+**Seis escolhas tinham sido feitas pela via barata de implementar.** Elas mudam
+aqui, e **o custo em tabela, RPC, policy e migration é aceito**.
+
+| # | A decisão | O que ela derruba | Onde vira desenho |
+|---|---|---|---|
+| **N1** | 🔴 **Faturamento ganha DOIS verbos: `faturar` (emitir) e `creditar_fatura` (anular e creditar)** — segregação de funções, controle interno básico do ciclo de receita. 🔴 **E a migration CONCEDE os dois ao cargo nível 1 no mesmo par em que os cria**: o `editar_alheio` ficou inalcançável por **omissão**, não por impossibilidade | a **§14 item 1 ANTIGA** (*"sem verbo novo"*) e a dívida **191** | §5.0, §5.10, §5.10-B, §11.2 caso 3 |
+| **N2** | 🔴 **O void perde a régua de calendário.** Sai *"só fatura do mês corrente"*: o prazo de mercado é contado **em dias desde a emissão** (5 a 30, conforme o município), nunca por mês fechado — e o Volt **não emite documento fiscal** (dívida 202), então nenhum prazo municipal o vincula | a **§14 item 4 ANTIGA** e a condição 4 de §9.1 | §9.1, §9.2, §10.4 |
+| **N3** | 🔴 **A leitura de faturamento é restrita por SETOR**, no escopo que já existe (`tudo` / `setor` / `proprios`). Dado financeiro de cliente é acesso controlado; *"coerência com as fases anteriores"* não é argumento quando a coerência é com um defeito | a **§14 item 6 ANTIGA** e a parte de **157** que esta fase alargaria | §5.8 |
+| **N4** | 🔴 **Uma fatura gera UM TÍTULO POR VENCIMENTO**, não um título único. É o padrão de ERP (uma fatura, N duplicatas) e é o que torna **baixa parcial** possível | a dívida **197** | §5.1, §5.2, §5.3, §8.4, §9.2, §9.3 |
+| **N5** | 🔴 **A fatura é do CLIENTE.** `faturas.cliente_id` é a âncora; `contrato_id` e `setor_id` **descem para `fatura_itens`**. Faturamento consolidado de vários contratos do mesmo cliente é prática corrente em B2B recorrente | as dívidas **189** e **203**, e §3.3 inteira | §3.3, §5.2, §5.3, §7.2, §8.2, §8.5 |
+| **N6** | 🔴 **Nasce uma QUARTA RPC: `previa_de_fatura`**, só leitura — total, pro rata item a item, e **quantas parcelas do pedido a D3 vai substituir, e quais**. Operação de dinheiro **sem volta** (dívida 198) não se confirma às cegas | as dívidas **195** e **201** | §5.7, §8.6 |
+
+🔴 **O que NÃO mudou, e não se mexe:** o pro rata sobre os dias reais do
+**período** (não do mês); a nota de crédito sobre fatura recebida criando
+**saída pendente** de devolução; `pedido_parcelas.substituida_por_fatura_id`; o
+`efeito` do crédito **gravado** e não deduzido; a leitura do embed **para-um como
+OBJETO** (a direção da FK decide, não a chave composta); D5 (o valor em vigor vem
+dos aditivos da `0058`, imutável) e D6 (sem agendador — faturar é ato manual).
 
 ### 1.1 🔴 `10.6` envio ao cliente — FORA, e o motivo escrito
 
@@ -91,13 +125,15 @@ imutável** — não a spec que a descreve.
 | **`idx_contrato_cobrancas_vencimento`**, parcial em `cancelada_em is null` | `0058:250-256` | 🔴 **A consulta de `10.2` inteira** — *o que vence no intervalo, já sem as canceladas*. Ela nasceu rotulada *"a leitura de Faturamento (10.2)"* e esta fase é quem a usa |
 | **As duas instruções de cancelamento com a perna `faturada_em is null`** | `0058:826-830` (encerrar) e o `update` da regeneração | **A fronteira**: encerrar contrato e regerar plano **não alcançam** o que já virou fatura. Esta fase é quem torna essa perna verdadeira em vez de inerte |
 | **O salto de competência do laço de geração** | `0058:636-650` | Regerar plano **não cria uma segunda linha** para uma competência já faturada. É a defesa contra dupla cobrança, do lado de lá |
-| **`gerir_contratos`** (verbo) e **`posso_gerir_contrato(espaco, setor)`** | `0057:529-547` | 🔴 **Esta fase NÃO acrescenta verbo** — §5.10 e §14 item 1, **com o custo escrito** |
+| **`gerir_contratos`** (verbo) e **`posso_gerir_contrato(espaco, setor)`** | `0057:529-547` | 🔴 **É o MOLDE dos dois verbos novos** (N1): a auxiliar `posso_no_setor(espaco, setor, verbo)` de §5.10 é ela **generalizada pelo verbo**, e não uma sexta cópia. **Faturar deixa de ser ato de `gerir_contratos`** |
+| 🔴 **`criar_espaco_empresa` com `enum_range(null::permissao_cargo)`** | `0054:1140-1167`, `:1265-1275` | 🔴 **É por isso que a concessão de N1 só precisa ser RETROATIVA**: espaço novo já nasce com o Admin cobrindo o enum inteiro. **Quem não recebe nada sozinho são os cargos nível 1 que JÁ existem** — §5.10-B |
+| **`cargos.permissoes public.permissao_cargo[]`** | `0030:86-87` | 🔴 **É o que torna o par de migrations INEVITÁVEL** (§5.0): conceder o verbo é *usar* o valor do enum, e usar na mesma transação que o cria é `55P04` |
 | **`contratos.valor_periodo`**, mantido pelos aditivos | `0057:149-151`, `0058` bloco D | 🔴 **É o VALOR EM VIGOR** (D4/B13–B16 da fase anterior). O pro rata e o item avulso partem dele. **Não recalcule reajuste a partir de percentual** (§7.1) |
 | **`contratos.pedido_id`**, `on delete set null` | `0057:124`, `:291-292` | 🔴 **É o gatilho da D3** (§8.5): contrato com `pedido_id` não nulo tem parcelas de pedido vivas em `transacoes` |
 | **`pedido_parcelas` + `pedido_parcelas.transacao_id`**, FK **simples**, `on delete set null` | `0054:291-311`, aviso 2 do cabeçalho (`0054:22-35`) | 🔴 **É o precedente literal da ponte da D2** (§5.1). Leia o aviso 2 **antes** de escrever a FK de `faturas` |
 | **`aprovar_pedido`** — cria `transacao` de entrada pendente por parcela | `0054:637-665` | O molde do `insert` em `transacoes`: `efetivada = false`, `setor_id` **explícito**, `criado_por = v_uid` |
 | **`cancelar_pedido`** — apaga a previsão não realizada, fail-closed e atômico | `0054:714-880` | 🔴 **O molde de `cancelar_fatura` (§9.2), palavra por palavra** — inclusive a **primeira varredura que só lê** |
-| **`ehTabelaAusente`** | `app/src/lib/tabelaAusente.ts:27-36` | Reconhece `PGRST202`/`42883`; as três RPCs novas degradam por ela sem mudança |
+| **`ehTabelaAusente`** | `app/src/lib/tabelaAusente.ts:27-36` | Reconhece `PGRST202`/`42883`; as **quatro** RPCs novas degradam por ela sem mudança |
 | **`traduzirErroDeContrato`** | `lib/services/contratos.ts:606`, mapa `TEXTOS_22023` em `:550` | Molde do `traduzirErroDeFatura` desta fase (§10.5). ⚠️ **`:410` e `:379` são `resumoDoPedidoDeOrigem` e `gerarPlanoDeCobranca`** — as linhas antigas, conferidas e corrigidas em 06/09 |
 
 ### 2.1 🔴 O quinto consumidor de `v_ja_vigorou`, e o comentário que já nasce errado
@@ -135,17 +171,19 @@ próprio e histórico**, e é ela que está desenhada aqui.
    carimbo é 1:1 por construção.
 3. **Nota de crédito.** `10.5` credita **a fatura**, não a previsão. Sem
    entidade, o crédito não teria a que se referir.
-4. **A ponte com o financeiro.** A `transacao` da D2 é **uma por fatura**, não
-   uma por competência — e ela precisa de um dono que sobreviva ao
-   cancelamento do plano.
+4. **A ponte com o financeiro.** As `transacoes` da D2 são **uma por
+   vencimento** (N4) e precisam de um dono que sobreviva ao cancelamento do
+   plano. 🔴 **Com um carimbo elas não teriam dono nenhum:** um título que
+   agrupa duas competências do plano não cabe em nenhuma linha de
+   `contrato_cobrancas`.
 
 ### 3.2 As três tabelas, e o papel de cada uma
 
 | Tabela | Uma linha por | Chave | Selada? |
 |---|---|---|---|
-| **`faturas`** | documento emitido | `id uuid` + `numero` **por espaço** | 🔴 sim |
-| **`fatura_itens`** | linha da fatura — uma cobrança **ou** um evento avulso | `id uuid` | 🔴 sim |
-| **`fatura_creditos`** | nota de crédito sobre uma fatura | PK composta `(espaco_id, fatura_id, numero)` | 🔴 sim |
+| **`faturas`** | documento emitido **para um CLIENTE** (N5) | `id uuid` + `numero` **por espaço** | 🔴 sim |
+| **`fatura_itens`** | linha da fatura — uma cobrança **ou** um evento avulso. 🔴 **É aqui que moram `contrato_id`, `setor_id`, `vencimento` e `transacao_id`** (N4/N5) | `id uuid` | 🔴 sim |
+| **`fatura_creditos`** | nota de crédito sobre **um título** de uma fatura (N4) | PK composta `(espaco_id, fatura_id, numero)` | 🔴 sim |
 
 🔴 **A assimetria de chave é deliberada e tem o mesmo motivo da `0058`:**
 `fatura_creditos` tem PK composta porque **nada aponta para um crédito** — molde
@@ -155,65 +193,110 @@ porque `pedido_parcelas.substituida_por_fatura_id` aponta para a primeira
 `contrato_cobrancas`.
 
 ⚠️ **`fatura_itens` não é normalização por gosto.** Ela existe porque a fatura
-agrupa (§3.3) e porque o pro rata mora **na linha**, não na fatura: numa fatura
-de três competências, **uma** pode ser proporcional (§7.2).
+agrupa (§3.3), porque o pro rata mora **na linha** (numa fatura de três
+competências, **uma** pode ser proporcional, §7.2) e — desde N4/N5 — porque
+**o contrato, o setor, o vencimento e o título a receber também moram na
+linha**. 🔴 **`fatura_itens` é a tabela mais importante desta fase.** A fatura é
+a capa; o item é o fato.
 
-### 3.3 🔴 Uma fatura pode agrupar várias cobranças — com um limite duro
+### 3.3 🔴 Uma fatura agrupa várias cobranças, de vários CONTRATOS do mesmo cliente (N5)
 
-**Pode**, e é o caso comum de `10.2`: contrato com três meses em atraso, uma
-fatura com três itens. **Também pode** misturar competências diferentes e
-acrescentar linha avulsa.
+**A âncora é `faturas.cliente_id`, `not null`. `faturas.contrato_id` NÃO
+EXISTE** — ele desceu para `fatura_itens.contrato_id`, **nulável**, porque item
+avulso não tem contrato.
 
-🔴 **O limite: todas as linhas de uma fatura são do MESMO contrato.**
-`faturas.contrato_id` é `not null`.
+**Por quê, e é decisão do dono:** faturamento consolidado de vários contratos do
+mesmo cliente é **prática corrente em B2B recorrente**, e a fatura é um
+**documento do cliente** — é o cliente que a recebe, que a cita ao ligar e que a
+paga. Um cliente com dois contratos recebia **duas** faturas no mesmo dia, o que
+era comportamento de quem fatura por contrato porque faturar por contrato era
+mais fácil de escrever. **Isso mata as dívidas 189 e 203.**
 
-**Por que não agrupar contratos de um mesmo cliente**, que é a pergunta óbvia:
+🔴 **A alçada era a objeção, e ela se resolve por EXIGÊNCIA, não por proibição:**
 
-- `faturas.contrato_id` teria de ser **nulável**, e o pro rata (§7), o valor em
-  vigor (§7.1) e a alçada por **setor** (`posso_gerir_contrato(espaco,
-  setor_id)`) perderiam a fonte única — uma fatura com contratos de **dois
-  setores** não tem alçada definível;
-- a nota de crédito passaria a precisar dizer **qual parte** de qual contrato
-  está creditando;
-- a D3 (§8.5) precisaria decidir **qual** pedido de origem neutralizar.
+> **O emissor precisa alcançar TODOS os setores envolvidos nos itens.** Um item
+> por contrato, um setor por item: se qualquer setor distinto da fatura estiver
+> fora do alcance de quem emite, a emissão é **recusada por inteiro**, com
+> `42501` e o setor nomeado na mensagem. **Não há emissão parcial**, e não há
+> item silenciosamente descartado.
 
-⚠️ **O custo aceito:** um cliente com dois contratos recebe **duas** faturas no
-mesmo dia. É o comportamento de quem fatura por contrato, é o que a régua da
-`0058` já assume (o plano é **do contrato**), e está na **dívida 189**.
+É a guarda 4 de §8.2, e a prova é a asserção do caso 3 (§11.2): *fatura com
+itens de dois setores, emissor que alcança só um → recusa*.
+
+**As outras duas objeções, resolvidas do mesmo jeito — explicitamente:**
+
+| Objeção da versão anterior | Como N5 a resolve |
+|---|---|
+| *"a nota de crédito precisaria dizer qual parte de qual contrato está creditando"* | 🔴 **Ela diz.** Com N4 o crédito incide sobre **um título**, escolhido por `p_titulo`; nulo só é aceito quando a fatura tem **um** título. **Nada é distribuído sozinho** (§9.3, guarda 7) |
+| *"a D3 precisaria decidir qual pedido de origem neutralizar"* | 🔴 **Ela decide todos.** A D3 passa a rodar **por contrato distinto dos itens**, e só para aqueles em que esta é a **primeira** fatura daquele contrato (§8.5) |
+| *"o pro rata e o valor em vigor perderiam a fonte única"* | 🔴 **A fonte nunca foi a fatura: é a COBRANÇA e o CONTRATO DELA.** Cada item olha o seu próprio contrato (§7.2) |
+
+⚠️ **O custo aceito, e ele é novo:** uma fatura pode ter itens de setores
+diferentes, e então ela gera **um título por (vencimento, setor)** — §8.4, a
+colisão entre N4 e N5 resolvida onde ela mora.
 
 ---
 
 ## 4. As cinco perguntas que ninguém tinha decidido — respondidas aqui
 
-⚠️ **Estas são desta spec, não do dono.** Cada uma tem a entrada correspondente
-em §14, com o custo de reverter.
+⚠️ **Estas eram desta spec, não do dono — e TRÊS DELAS DEIXARAM DE SER em 06/09.**
+As respostas de **1** (agrupar), **3** (void × crédito, na metade do calendário) e
+**4** (a porta de emissão) foram substituídas por decisão do dono — **N5**, **N2** e
+**N5** de novo (§1.2). As que continuam sendo desta spec têm entrada em §14, com o
+custo de reverter; **as do dono não têm, e não voltam a ser pergunta**.
 
 | # | A pergunta | A resposta, em uma linha | Vira desenho em |
 |---|---|---|---|
-| 1 | Entidade própria ou carimbo? Uma fatura agrupa várias cobranças? | **Entidade**, três tabelas; **agrupa, desde que do mesmo contrato** | §3, §5 |
+| 1 | Entidade própria ou carimbo? Uma fatura agrupa várias cobranças? | **Entidade**, três tabelas; **agrupa, e desde N5 agrupa contratos do mesmo CLIENTE** | §3, §5 |
 | 2 | Pro rata: qual a regra? E a cobrança já gerada? | **Dias corridos sobre os dias reais do PERÍODO da cobrança** (1, 3, 6 ou 12 meses, conforme a periodicidade); a cobrança é carimbada e **nunca reescrita** — a diferença vive no item | §7.2, §7.3 |
-| 3 | Cancelamento (void) × nota de crédito: o que acontece com a `transacao`? | **Void apaga o título** (previsão não realizada); **crédito nunca apaga** — reduz o pendente ou cria uma **saída** quando o dinheiro já entrou | §9 |
-| 4 | O que dispara uma fatura? Ato manual ou lote? | **Sempre ato manual do gestor**, por duas portas: a ficha do contrato e a **apuração do período** (aba nova), que seleciona em lote e emite **uma fatura por contrato** | §6 |
+| 3 | Cancelamento (void) × nota de crédito: o que acontece com a `transacao`? | **Void apaga os títulos** (previsão não realizada); **crédito nunca apaga** — reduz o pendente **de um título** ou cria uma **saída** quando o dinheiro já entrou | §9 |
+| 4 | O que dispara uma fatura? Ato manual ou lote? | **Sempre ato manual do gestor**, por duas portas: a ficha do contrato e a **apuração do período** (aba nova), que seleciona em lote e emite **uma fatura por CLIENTE** (N5) | §6 |
 | 5 | Reajuste: de onde vem o valor? | 🔴 **Decisão fechada da fase anterior — `contratos.valor_periodo`, mantido pelos aditivos.** Esta fase **não a reabre e não a "conserta"** | §7.1 |
 
 ---
 
-## 5. Schema — **uma** migration: `0059_faturamento.sql`
+## 5. Schema — **um par** de migrations: `0059_verbos_de_faturamento.sql` e `0060_faturamento.sql`
 
-### 5.0 Por que UMA, e o que isso obriga
+### 5.0 🔴 Por que DUAS, e por que não há caminho dentro de uma
 
-Esta fase **não acrescenta valor a enum nenhum**:
+**N1 acrescenta dois valores a `permissao_cargo`** — `faturar` e
+`creditar_fatura` —, e isso **obriga** o par. A conta está feita, e não é
+preferência:
 
-- **nenhum verbo novo** — faturar é ato de `gerir_contratos` (§5.10);
+| O fato | Onde ele está medido |
+|---|---|
+| `cargos.permissoes` é `public.permissao_cargo[]` — o verbo **é** valor de enum, não texto | `0030:86-87` |
+| 🔴 **Conceder o verbo é USAR o valor**: `permissoes \|\| array['faturar','creditar_fatura']::public.permissao_cargo[]` | §5.10-B |
+| **Usar um valor de enum na transação que o criou levanta `55P04`** | `0056:1-14`, `0053:9-11`, `0042:1-14` |
+| ⚠️ **SQL dinâmico não escapa disso** — a restrição é de **execução**, não de análise: um `execute format(...)` com o valor novo levanta o mesmo `55P04` | — |
+| ⚠️ **E não há forma sem enum**: trocar o tipo da coluna `permissoes` seria `alter type` na tabela que **toda policy do repo lê**, em produção | — |
+
+🔴 **Logo: `0059` é UMA instrução por verbo e nada mais** — nem `comment on`, nem
+`update`, nem policy que mencione os nomes novos, exatamente como a `0056`
+manda. **E `0060` é o resto, numa transação só.**
+
+> 🔴 **A objeção que CAIU, e ela precisa ficar escrita.** A versão anterior desta
+> spec recusava o verbo com dois argumentos, e **o segundo era falso**:
+> *"verbo novo não é dado a nenhum cargo automaticamente, igual ao
+> `editar_alheio`"*. **O `editar_alheio` ficou inalcançável por OMISSÃO, não por
+> impossibilidade** — nenhuma migration se deu ao trabalho de concedê-lo. Aqui a
+> própria `0060` concede os dois ao **cargo nível 1** (§5.10-B), com a asserção
+> **14** do Bloco K provando que nenhum cargo nível 1 protegido ficou sem eles.
+> **O primeiro argumento — o par de migrations — era verdadeiro, e o preço está
+> pago acima.**
+
+O resto do enum continua fora:
+
 - **`faturas.status` é `text` + `check`, não enum** — molde da decisão 5 da fase
   1 de Contratos e da `0058` (`contrato_aditivos.tipo`): acrescentar valor a um
-  `check` é **uma** migration; a um enum, **um par** (`55P04`).
+  `check` é **uma** migration; a um enum, **um par**;
+- **`fatura_creditos.efeito` idem** (§5.4).
 
-🔴 **Logo: uma migration, uma transação.** E é isso que torna cada armadilha
+🔴 **E a `0060` continua sendo UMA transação.** É isso que torna cada armadilha
 abaixo **fatal** em vez de chata — qualquer uma derruba **tudo**, inclusive o
 vermelho deliberado.
 
-**As nove armadilhas, e onde cada uma é respondida:**
+**As DEZ armadilhas, e onde cada uma é respondida** (eram nove; N1 trouxe a décima):
 
 | # | Armadilha | Onde esta spec responde |
 |---|---|---|
@@ -226,11 +309,21 @@ vermelho deliberado.
 | 7 | 🔴 **A migration é UMA transação: o Bloco K nasce PARCIAL na passada vermelha** | §5.11, o bloco do fim |
 | 8 | ⚠️ **Somas de dinheiro em centavos inteiros** no cliente (`Math.round(v * 100)`) | §10.4 — e no servidor é `numeric` exato com `round(..., 2)`, nunca `float8` |
 | 9 | ⚠️ **`0057_down.sql` e `0058_down.sql` ficam desatualizados** no instante em que esta migration aplicar | §5.12 |
+| 10 | 🔴 **`55P04`: o verbo criado e usado na mesma transação** | §5.0 — **o par de migrations**, e a `0059` não diz uma palavra além do `alter type` |
 
-**Blocos, em ordem:** 🔴 **0 pré-voo** (§5.11-A) · A `faturas` ·
+**Blocos da `0060`, em ordem:** 🔴 **0 pré-voo** (§5.11-A) · A `faturas` ·
 B `fatura_itens` · C `fatura_creditos` · D FKs e índices · E a coluna nova em
-`pedido_parcelas` · F `emitir_fatura` · G `cancelar_fatura` ·
-H `emitir_credito_de_fatura` · I RLS · J grants · K auto-verificação.
+`pedido_parcelas` · 🔴 **F0 `posso_no_setor` e `montar_linhas_de_fatura`** (as
+duas auxiliares) · F `emitir_fatura` · G `cancelar_fatura` ·
+H `emitir_credito_de_fatura` · 🔴 **H2 `previa_de_fatura`** · I RLS · J grants ·
+🔴 **J2 a concessão dos dois verbos ao cargo nível 1** (§5.10-B) ·
+K auto-verificação.
+
+⚠️ **As letras `F0`, `H2` e `J2` são deliberadas e feias.** Renomear a fila para
+`A`–`N` empurraria a auto-verificação para outra letra, e **"Bloco K" é citado
+por nome em uma dúzia de lugares** desta spec, do teste e do roteiro. **Nome
+estável vale mais que alfabeto bonito** — a mesma razão pela qual §10.3 não
+renumera as cinco seções da ficha.
 
 🔴 **O Bloco 0 existe porque o Bloco K não alcança o que morre antes dele.** A
 migration é **uma transação**: uma instrução que aborta no Bloco D leva tudo
@@ -242,36 +335,56 @@ prontas (§2) são exatamente pré-requisitos do Bloco D. §5.11-A.
 mora em constante `declare` e sai por `'%'` — `raise exception U&'...'` **não
 compila** (`42601`, medido em 04/09; `0057:44-46`).
 
-### 5.1 🔴 A ponte com o financeiro (D2) — a FK e o `on delete`, e por que
+### 5.1 🔴 A ponte com o financeiro (D2 + N4) — a FK mora no ITEM, e é um-para-muitos
 
-**A pergunta do dono:** `pedido_parcelas.transacao_id` usa FK **simples** com
-`on delete set null` (documentado em `PedidosDoEspaco.tsx:55-57` e no aviso 2 de
-`0054:22-35`). **A fatura segue a mesma regra?**
+> 🔴 **N4 mudou a cardinalidade, e essa é a mudança mais profunda desta rodada.**
+> Antes: `faturas.transacao_id`, **uma** transação por fatura. Agora:
+> **`fatura_itens.transacao_id`**, e uma fatura tem **N** títulos — um por
+> vencimento (§8.4). `faturas.transacao_id` **NÃO EXISTE MAIS.**
 
-**Resposta: SIM nas duas metades, e pelos MESMOS motivos — mas a leitura na tela
-é outra.**
+**Por que o título desceu para o item, e não virou tabela nova.** O título é
+`transacoes` — a tabela já existe, já aparece na Agenda, na Fita de Caixa e no
+Painel, e é isso que faz metade do valor desta fase. O que faltava era **por onde
+o item aponta para o seu título**. Uma tabela intermediária (`fatura_titulos`)
+teria de duplicar valor, data e setor de `transacoes` para não mentir, e seria
+estado derivado sem reconciliador — a armadilha de `metas.status` de novo.
+🔴 **A coluna no item é o mesmo molde de `pedido_parcelas.transacao_id`, literal:
+a parcela aponta para o seu lançamento.** Aqui o item aponta para o seu título, e
+**vários itens do mesmo vencimento apontam para o MESMO título** — é isso que faz
+uma fatura de três competências gerar três títulos, e uma fatura de três itens do
+mesmo vencimento gerar um só.
 
-| Aspecto | `pedido_parcelas` | `faturas` | Por quê |
+**A pergunta do dono continua valendo, e a resposta continua sendo sim:**
+`pedido_parcelas.transacao_id` usa FK **simples** com `on delete set null`
+(`PedidosDoEspaco.tsx:55-57`, aviso 2 de `0054:22-35`).
+
+| Aspecto | `pedido_parcelas` | `fatura_itens` | Por quê |
 |---|---|---|---|
 | **FK simples, não composta por espaço** | sim | 🔴 **sim** | `transacoes` **não tem** `unique`/PK cobrindo `(espaco_id, id)` — só a primária simples e o único parcial de dedupe. A forma composta aborta a migration inteira com **`42830`** antes de qualquer linha rodar (`0054:24-29`) |
 | **Criar `unique (espaco_id, id)` em `transacoes` para poder usar a composta** | proibido | 🔴 **continua proibido** | Índice único novo na **maior tabela do banco, em produção**, é exatamente a operação que estas fases existem para evitar (`0054:29-32`) |
-| **`on delete`** | `set null` | 🔴 **`set null`** | `cascade` apagaria **a fatura** — um documento com número — porque alguém apagou um lançamento na tela de Lançamentos. `restrict` quebraria aquela tela |
-| **O que segura a integridade de espaço no lugar da constraint** | tabela sem policy de escrita + as duas escritoras nascem os dois lados do mesmo `espaco_id` | 🔴 **igual** | E o **caso 3** do teste (§11.2) prende a invariante `transacoes.espaco_id = faturas.espaco_id`, como `migration-0054.spec.ts` faz do lado de lá |
+| **`on delete`** | `set null` | 🔴 **`set null`** | `cascade` apagaria **uma linha da fatura** — de um documento com número — porque alguém apagou um lançamento na tela de Lançamentos, e o `total` da fatura passaria a mentir. `restrict` quebraria aquela tela |
+| **O que segura a integridade de espaço no lugar da constraint** | tabela sem policy de escrita + as duas escritoras nascem os dois lados do mesmo `espaco_id` | 🔴 **igual** | E o **caso 2** do teste (§11.2) prende a invariante `transacoes.espaco_id = fatura_itens.espaco_id`, como `migration-0054.spec.ts` faz do lado de lá |
 
 🔴 **A diferença que NÃO se copia: o significado do nulo na tela.** Em
 `pedido_parcelas`, `transacao_id is null` num pedido aprovado é
 *"recebível removido"* — estado benigno, documentado, cinco estados no total
-(`PedidosDoEspaco.tsx:51-58`). Em `faturas`, `transacao_id is null` é
-**uma fatura emitida sem título a receber**: o cliente deve e o caixa não sabe.
+(`PedidosDoEspaco.tsx:51-58`). Em `fatura_itens`, `transacao_id is null` numa
+fatura `'emitida'` é **uma linha de fatura sem título a receber**: o cliente deve
+e o caixa não sabe.
 
-⚠️ **Logo a tela NÃO reusa o rótulo.** A ficha da fatura mostra
-**"título a receber removido do caixa — o valor não aparece em nenhuma
-previsão"**, em tom de aviso e não de nota de rodapé (§10.3). E **não há RPC de
+⚠️ **Logo a tela NÃO reusa o rótulo.** A ficha da fatura mostra, **no título
+afetado**, *"título a receber removido do caixa — o valor não aparece em nenhuma
+previsão"*, em tom de aviso e não de nota de rodapé (§10.3). E **não há RPC de
 religação** nesta fase: refazer o título exigiria decidir conta, data e setor de
-novo, e isso é uma quarta RPC que ninguém pediu — **dívida 190**.
+novo — **dívida 190**.
+🔴 **E com N4 o estrago é PARCIAL, o que é melhor e mais difícil de ver:** apagar
+um lançamento tira **um** título de uma fatura de três, e os outros dois
+continuam de pé. **A ficha mostra o estado POR TÍTULO, nunca um estado só para a
+fatura inteira** (§10.3) — um rótulo agregado diria *"a receber"* numa fatura
+que perdeu um terço do dinheiro.
 
-⚠️ **E o índice que o `set null` obriga:** sem `idx_faturas_transacao`, cada
-`delete` em `transacoes` varre `faturas` inteira. Mesmo raciocínio de
+⚠️ **E o índice que o `set null` obriga:** sem `idx_fatura_itens_transacao`, cada
+`delete` em `transacoes` varre `fatura_itens` inteira. Mesmo raciocínio de
 `0054:340-344`, do lado de cá.
 
 ### 5.2 Bloco A — `faturas` (`10.4`)
@@ -280,20 +393,24 @@ novo, e isso é uma quarta RPC que ninguém pediu — **dívida 190**.
 create table if not exists public.faturas (
   id            uuid          primary key default gen_random_uuid(),
   espaco_id     uuid          not null references public.espacos (id) on delete cascade,
-  contrato_id   uuid          not null,
+  --  A ANCORA E O CLIENTE (N5). `contrato_id` e `setor_id` NAO MORAM AQUI --
+  -- eles desceram para fatura_itens, porque uma fatura pode cobrir varios
+  -- contratos do mesmo cliente e um item avulso nao tem contrato nenhum.
   cliente_id    uuid          not null,
-  setor_id      uuid,
 
-  --  O NUMERO E POR ESPACO, e nao por contrato -- e o que o cliente cita.
-  -- Molde de contratos.numero (0057:113-115) e pedidos.numero: colisao
-  -- concorrente devolve 23505 e O APP RETENTA.
+  --  O NUMERO E POR ESPACO, e nao por cliente nem por contrato -- e o que o
+  -- cliente cita. Molde de contratos.numero (0057:113-115) e pedidos.numero:
+  -- colisao concorrente devolve 23505 e O APP RETENTA.
   numero        integer       not null,
 
-  --  DUAS DATAS, e elas NAO se colapsam. `emitida_em` e o ato (timestamptz,
-  -- e a janela do void de 9.2 le o MES dela); `vencimento` e a promessa
-  -- (date, e e a data da transacao a receber).
+  --  DUAS DATAS, e elas NAO se colapsam. `emitida_em` e o ato (timestamptz).
+  --  `primeiro_vencimento` e MATERIALIZADO como o total: e o MENOR
+  -- fatura_itens.vencimento da fatura. Com N4 a fatura tem N vencimentos, e
+  -- uma coluna chamada `vencimento` passaria a mentir sobre qual deles e.
+  -- Ele existe para a LISTA (indice 4 de 5.5) e para a ordenacao -- a
+  -- promessa de pagamento vive no ITEM e no TITULO, nunca aqui.
   emitida_em    timestamptz   not null default now(),
-  vencimento    date          not null,
+  primeiro_vencimento date    not null,
 
   --  O TOTAL E MATERIALIZADO, calculado no servidor a partir dos itens.
   -- Nao e derivado na leitura: o pro rata tem arredondamento, e recalcular a
@@ -307,10 +424,10 @@ create table if not exists public.faturas (
                   constraint faturas_status_conhecido
                   check (status in ('emitida','cancelada')),
 
-  --  A PONTE COM O FINANCEIRO (D2). FK SIMPLES, `on delete set null` --
-  -- ver 5.1 e o aviso 2 de 0054:22-35. NAO troque por composta: 42830.
-  transacao_id  uuid          references public.transacoes (id) on delete set null,
-
+  --  NAO HA `transacao_id` AQUI (N4). A ponte com o financeiro mora em
+  -- fatura_itens.transacao_id, e uma fatura tem UM TITULO POR VENCIMENTO --
+  -- ver 5.1 e 8.4. Quem "restaurar por simetria" uma coluna de transacao
+  -- nesta tabela quebra a baixa parcial, que e a razao inteira de N4.
   observacao    text,
 
   cancelada_em    timestamptz,
@@ -364,15 +481,21 @@ ter nome** — nomear as outras é livre e várias já têm (`fatura_itens_pro_r
 `faturas_cancelamento_coerente`), **o que não pode é uma constraint que alguma
 asserção lê nascer com o nome que o banco inventa.**
 
-⚠️ **`cliente_id` é DUPLICADO de `contratos.cliente_id`, e isso é snapshot, não
-desnormalização por preguiça.** A fatura é documento: *"para quem foi emitida"*
-não pode mudar porque alguém corrigiu o contrato depois. **É a mesma doutrina de
-`contrato_cobrancas.valor` (B1)**: snapshot é do momento.
+🔴 **`cliente_id` é a ÂNCORA (N5), e é ele que a FK composta prende** — não mais
+um espelho de `contratos.cliente_id`. A fatura é documento **do cliente**:
+*"para quem foi emitida"* não pode mudar porque alguém corrigiu um contrato
+depois, e uma fatura que cobre dois contratos não teria de qual deles copiar.
+⚠️ **E ele obriga a guarda 10 de §8.2 a mudar de pergunta:** a cobrança tem de
+ser de um contrato **daquele cliente**, e não *"do contrato `p_contrato`"*, que
+nem existe mais como parâmetro.
 
-⚠️ **`setor_id` é nulável e é snapshot de `contratos.setor_id`**, pelo mesmo
-motivo — e porque o nulo ali é **estado legítimo**, exatamente como em
-`transacoes` (`0054:686-692`): a linha some da visão de todo escopo `setor`, e a
-consequência é aceita e nomeada.
+🔴 **`setor_id` NÃO MORA MAIS AQUI (N5)** — ele desceu para `fatura_itens`, um
+por item, snapshot do `contratos.setor_id` **do contrato daquele item** (nulo no
+avulso). **A fatura não tem um setor**: ela pode ter dois. ⚠️ **Toda leitura que
+precisava do setor da fatura — a alçada do void e do crédito (§9), a policy de
+`select` (§5.8) e o `setor_id` do título (§8.4) — passa a ler o CONJUNTO DOS
+SETORES DOS ITENS.** É a colisão de N5 com tudo o que supunha um setor só, e ela
+está resolvida em cada um daqueles lugares, não aqui.
 
 ⚠️ **Sem `atualizado_em`** — o gatilho `set_atualizado_em` é aplicado por **lista
 fixa** (`schema.sql:449`), que não inclui tabela nova. Coluna sem gatilho é
@@ -387,11 +510,11 @@ Materializá-lo seria **estado derivado sem quem o reconcilie** — a armadilha 
 
 ```sql
 comment on table public.faturas is
-  'A fatura emitida (10.4): numero por espaco, cliente e setor em SNAPSHOT, total materializado a partir dos itens. SELADA -- so emitir_fatura, cancelar_fatura e emitir_credito_de_fatura escrevem. NAO E A PREVISAO: a previsao e contrato_cobrancas (0058), e um item de fatura aponta para ela.';
-comment on column public.faturas.transacao_id is
-  'A PONTE COM O FINANCEIRO (D2): o titulo a receber, transacoes com efetivada=false. FK SIMPLES para transacoes (id) -- a composta por espaco e IMPOSSIVEL (42830) e criar unique novo em transacoes esta proibido (aviso 2 de 0054). `on delete set null`: apagar o lancamento na tela de Lancamentos NAO apaga a fatura, e a ficha passa a dizer TITULO REMOVIDO DO CAIXA. Divida 190.';
+  'A fatura emitida (10.4): numero por espaco, DO CLIENTE (N5 -- ela pode cobrir varios contratos dele), total materializado a partir dos itens. SELADA -- so emitir_fatura, cancelar_fatura e emitir_credito_de_fatura escrevem. NAO TEM contrato_id, setor_id nem transacao_id: os tres moram em fatura_itens. NAO E A PREVISAO: a previsao e contrato_cobrancas (0058), e um item de fatura aponta para ela.';
 comment on column public.faturas.total is
   'MATERIALIZADO no servidor, soma de fatura_itens.valor. Nao derive na leitura: o pro rata arredonda, e recalcular a cada consulta faz duas telas discordarem em um centavo.';
+comment on column public.faturas.primeiro_vencimento is
+  'MATERIALIZADO: o MENOR fatura_itens.vencimento. Serve a LISTA e a ordenacao, nunca a cobranca -- com N4 a fatura tem um titulo POR VENCIMENTO, e a promessa de pagamento vive no item e no titulo. Nao renomeie para `vencimento`: o nome curto mentiria sobre qual dos N.';
 comment on column public.faturas.status is
   'emitida | cancelada. NAO EXISTE creditada: credito e leitura (total - soma de fatura_creditos), nunca estado -- estado derivado sem reconciliador e a armadilha de metas.status.';
 ```
@@ -407,8 +530,23 @@ create table if not exists public.fatura_itens (
   --  NULO E DADO: item AVULSO (10.1, evento sem previsao no plano).
   -- Item com cobranca_id aponta para a regua da 0058; sem ele, e evento.
   cobranca_id     uuid,
+  --  O CONTRATO DESTE ITEM (N5). NULAVEL, e o nulo E DADO: item avulso nao
+  -- tem contrato. A fatura e do CLIENTE; o contrato e da LINHA. E daqui que
+  -- saem o pro rata (7.2), o valor em vigor e o pedido de origem da D3 (8.5).
+  contrato_id     uuid,
+  --  O SETOR DESTE ITEM (N5): snapshot de contratos.setor_id do contrato
+  -- acima. NULO no avulso e no contrato sem setor -- e o nulo e ESTADO
+  -- LEGITIMO, exatamente como em transacoes (0054:686-692). Ele decide TRES
+  -- coisas: a alcada da guarda 4 (8.2), o agrupamento dos titulos (8.4) e a
+  -- perna de setor da policy de leitura (5.8).
+  setor_id        uuid,
   --  SNAPSHOT da competencia, para o item avulso TAMBEM ter mes.
   competencia     date,
+  --  O VENCIMENTO DESTA LINHA (N4), e e ele que agrupa os titulos. Item de
+  -- cobranca: snapshot de contrato_cobrancas.vencimento. Item avulso: o
+  -- `vencimento` do proprio elemento do jsonb, ou p_vencimento se ele omitir.
+  -- NOT NULL: sem ele nao ha titulo em que a linha caiba.
+  vencimento      date          not null,
   descricao       text          not null check (length(btrim(descricao)) > 0),
 
   --  O VALOR COBRADO nesta linha. Com pro rata, e MENOR que valor_integral.
@@ -425,6 +563,12 @@ create table if not exists public.fatura_itens (
   pro_rata_dias       integer,
   pro_rata_dias_base  integer,
 
+  --  O TITULO A RECEBER DESTA LINHA (D2 + N4). FK SIMPLES, `on delete set
+  -- null` -- 5.1 e o aviso 2 de 0054:22-35. NAO troque por composta: 42830.
+  --  VARIOS ITENS COMPARTILHAM O MESMO TITULO quando compartilham
+  -- (vencimento, setor_id) -- e por isso ele NAO e unico aqui.
+  transacao_id    uuid          references public.transacoes (id) on delete set null,
+
   criado_em       timestamptz   not null default now(),
 
   constraint fatura_itens_pro_rata_coerente
@@ -436,7 +580,14 @@ create table if not exists public.fatura_itens (
                 and pro_rata_dias <= pro_rata_dias_base) ),
   --  ITEM DE COBRANCA TEM COMPETENCIA, SEMPRE. Item avulso pode nao ter.
   constraint fatura_itens_cobranca_tem_competencia
-    check ( cobranca_id is null or competencia is not null )
+    check ( cobranca_id is null or competencia is not null ),
+  --  ITEM DE COBRANCA TEM CONTRATO, SEMPRE (N5). O avulso pode nao ter, e e
+  -- so ELE que pode: cobranca vive dentro de um contrato, por construcao da
+  -- 0058. Sem este check, um item de cobranca com contrato_id nulo cairia
+  -- fora do pro rata, fora da alcada por setor e fora da D3 -- as tres em
+  -- silencio.
+  constraint fatura_itens_cobranca_tem_contrato
+    check ( cobranca_id is null or contrato_id is not null )
 );
 ```
 
@@ -454,12 +605,28 @@ alternativa (nulo quando não há proporcionalidade) obrigaria toda leitura a um
 lição de `contrato_aditivos.valor_anterior` (`0058:88-95`), literal.**
 
 ⚠️ **`cobranca_id` nulo é DADO, não ausência de dado** — é o item avulso de
-`10.1` (multa, hora extra, implantação). E `competencia` nula só é possível
-**nele**: o `check` obriga o item de cobrança a ter mês.
+`10.1` (multa, hora extra, implantação). E `competencia`, `contrato_id` e
+`setor_id` nulos só são possíveis **nele**: os dois `check` obrigam o item de
+cobrança a ter mês e contrato, e o setor vem do contrato.
+
+🔴 **O item avulso nasce SEM SETOR, e a consequência é nomeada.** Ele não tem
+contrato de onde copiar, e inventar um setor (*"o do emissor"*) é exatamente o
+defeito que `0054:686-692` descreve e §8.4 combate. **Logo o título do avulso
+nasce com `setor_id` nulo**, cai fora da DRE de todo setor e — com N3 — só é
+legível por escopo `tudo`, pelo emissor, ou num espaço sem setor nenhum.
+**Dívida 205.** ⚠️ **A saída para quem quiser o avulso dentro de um setor é
+lançá-lo como item de um contrato**, não um parâmetro novo: `contrato_id` no
+avulso reabriria a alçada por uma porta sem guarda.
 
 ```sql
 comment on table public.fatura_itens is
-  'Uma linha da fatura: OU uma cobranca do plano (cobranca_id nao nulo, aponta para contrato_cobrancas da 0058), OU um evento avulso (10.1). O pro rata (10.3) mora AQUI e nao na fatura: numa fatura de tres competencias, UMA pode ser proporcional.';
+  'Uma linha da fatura: OU uma cobranca do plano (cobranca_id nao nulo, aponta para contrato_cobrancas da 0058), OU um evento avulso (10.1). E AQUI QUE MORAM contrato_id, setor_id, vencimento e transacao_id (N4/N5): a fatura e do cliente, o resto e da linha. O pro rata (10.3) mora AQUI tambem: numa fatura de tres competencias, UMA pode ser proporcional.';
+comment on column public.fatura_itens.transacao_id is
+  'O TITULO A RECEBER desta linha (D2 + N4): transacoes com efetivada=false. UM TITULO POR (vencimento, setor_id) -- varias linhas compartilham o mesmo, e por isso nao ha unique aqui. FK SIMPLES para transacoes (id): a composta por espaco e IMPOSSIVEL (42830) e criar unique novo em transacoes esta proibido (aviso 2 de 0054). `on delete set null`: apagar o lancamento na tela de Lancamentos NAO apaga a linha da fatura, e a ficha passa a dizer TITULO REMOVIDO DO CAIXA naquele titulo. Divida 190.';
+comment on column public.fatura_itens.vencimento is
+  'O vencimento DESTA LINHA (N4), e e ele que agrupa os titulos. Item de cobranca: snapshot de contrato_cobrancas.vencimento. Item avulso: o do proprio elemento do jsonb, ou p_vencimento.';
+comment on column public.fatura_itens.setor_id is
+  'Snapshot do setor do CONTRATO DESTA LINHA (N5). Nulo no avulso e no contrato sem setor -- estado legitimo. Decide a alcada (guarda 4 de emitir_fatura), o agrupamento dos titulos (8.4) e a perna de setor da policy de leitura (5.8).';
 comment on column public.fatura_itens.valor_integral is
   'O que seria cobrado SEM pro rata. Sempre preenchido -- igual a `valor` quando nao ha proporcionalidade. A diferenca entre os dois E A EXPLICACAO do pro rata, e e o unico lugar onde ela existe: contrato_cobrancas.valor NUNCA e reescrito (B1 da 0058).';
 ```
@@ -485,6 +652,12 @@ create table if not exists public.fatura_creditos (
                 constraint fatura_creditos_efeito_conhecido
                 check (efeito in ('titulo_reduzido','titulo_removido',
                                   'devolucao_criada','sem_titulo')),
+  --  CONTRA QUAL TITULO ESTE CREDITO INCIDE (N4). Com um titulo por
+  -- vencimento, "creditar a fatura" nao e mais uma frase completa: uma fatura
+  -- de tres vencimentos tem tres saldos. Nulo SO no efeito 'sem_titulo'.
+  -- FK simples, `set null` -- o titulo pode ser apagado depois, e o credito
+  -- continua sendo o documento que foi.
+  titulo_id    uuid         references public.transacoes (id) on delete set null,
   --  A transacao de SAIDA, quando o dinheiro JA TINHA ENTRADO (9.3).
   -- Nula nos outros tres efeitos. FK simples, `set null`, mesmo motivo de 5.1.
   transacao_id uuid         references public.transacoes (id) on delete set null,
@@ -500,7 +673,15 @@ create table if not exists public.fatura_creditos (
   -- perna so: `set null` da FK pode zerar depois, e amarrar as duas pontas
   -- derrubaria auth.admin.deleteUser pela mesma porta de 0058:520-527.
   constraint fatura_creditos_transacao_coerente
-    check ( transacao_id is null or efeito = 'devolucao_criada' )
+    check ( transacao_id is null or efeito = 'devolucao_criada' ),
+  --  CREDITO 'sem_titulo' NUNCA NASCE COM TITULO ALVO. Uma perna so, pelo
+  -- mesmo motivo da constraint acima: o `set null` da FK pode zerar
+  -- `titulo_id` depois, e a bi-implicacao derrubaria o apagamento de um
+  -- lancamento com 23514. O nulo depois e legitimo; o nulo no NASCIMENTO de
+  -- um credito que tinha titulo e que nao pode existir -- e disso quem cuida
+  -- e a guarda 7 de 9.3, que e a porta.
+  constraint fatura_creditos_titulo_coerente
+    check ( titulo_id is null or efeito <> 'sem_titulo' )
 );
 ```
 
@@ -515,7 +696,9 @@ indistinção que `faturada_em` existe para impedir do outro lado** (`0058`, §4
 
 ```sql
 comment on table public.fatura_creditos is
-  'Nota de credito sobre uma fatura (10.5). FATURADA NAO SE CANCELA, SE CREDITA -- o void (cancelar_fatura) so alcanca fatura do mes, sem recebimento e sem credito. `numero` por fatura, PK composta: NADA APONTA PARA UM CREDITO.';
+  'Nota de credito sobre UM TITULO de uma fatura (10.5 + N4). FATURADA NAO SE CANCELA, SE CREDITA -- o void (cancelar_fatura) so alcanca fatura sem NENHUM titulo recebido e sem credito nenhum. NAO HA REGUA DE CALENDARIO (N2): o void nao olha o mes da emissao. `numero` por fatura, PK composta: NADA APONTA PARA UM CREDITO.';
+comment on column public.fatura_creditos.titulo_id is
+  'O titulo (transacoes) contra o qual este credito incide (N4). Com um titulo por vencimento, creditar a fatura inteira nao e uma frase completa -- e a RPC RECUSA adivinhar: p_titulo nulo so vale quando a fatura tem um titulo so. Nulo aqui apenas no efeito sem_titulo, ou depois de alguem apagar o lancamento (set null).';
 comment on column public.fatura_creditos.efeito is
   'O que aconteceu no caixa, GRAVADO e nao deduzido: titulo_reduzido (o pendente diminuiu) | titulo_removido (o pendente zerou e a linha sumiu) | devolucao_criada (o dinheiro JA TINHA ENTRADO: nasceu uma saida pendente) | sem_titulo (a fatura ja estava sem transacao). Deduzir isto na leitura confunde titulo_removido com sem_titulo, que sao fatos opostos.';
 ```
@@ -530,7 +713,7 @@ comment on column public.fatura_creditos.efeito is
 > têm alvo depois de `uq_faturas_espaco_id` existir**. Escritos na ordem
 > inversa, o primeiro `alter table ... add constraint` aborta com **`42830`**
 > (*there is no unique constraint matching given keys for referenced table
-> "faturas"*) e, **sendo a migration uma transação só, a `0059` inteira morre**
+> "faturas"*) e, **sendo a migration uma transação só, a `0060` inteira morre**
 > — o mesmo `42830` que §5.1 e a asserção 12 nomeiam, agora vindo de dentro
 > desta fase em vez de da anterior.
 >
@@ -562,18 +745,27 @@ begin
   --  AS COMPOSTAS para contratos/clientes/faturas -- molde literal de
   -- fk_cobranca_contrato (0058). Sem a composta, contrato_id seria um uuid
   -- solto e a tabela aceitaria linha apontando para contrato de OUTRO ESPACO.
-  if not exists (select 1 from pg_constraint where conname = 'fk_fatura_contrato') then
-    alter table public.faturas add constraint fk_fatura_contrato
-      foreign key (espaco_id, contrato_id) references public.contratos (espaco_id, id)
-      on delete cascade;
-  end if;
   if not exists (select 1 from pg_constraint where conname = 'fk_fatura_cliente') then
     alter table public.faturas add constraint fk_fatura_cliente
       foreign key (espaco_id, cliente_id) references public.clientes (espaco_id, id)
       on delete cascade;
   end if;
-  if not exists (select 1 from pg_constraint where conname = 'fk_fatura_setor') then
-    alter table public.faturas add constraint fk_fatura_setor
+  --  O CONTRATO DESCEU PARA O ITEM (N5), e com ele a FK. `on delete
+  -- RESTRICT`, e nao mais `cascade`: em `faturas` o cascade apagava a fatura
+  -- inteira junto com o contrato, o que ja era discutivel; num ITEM ele
+  -- apagaria UMA LINHA de um documento emitido e deixaria `faturas.total`
+  -- mentindo, sem erro nenhum. Contrato faturado NAO SE APAGA -- mesmo
+  -- veredito e mesmo motivo de fk_item_cobranca, logo abaixo. Divida 209.
+  --  `contrato_id` NULO nao e barrado: FK composta com MATCH SIMPLE (o
+  -- default) nao exige nada quando uma das colunas e nula -- e o item avulso
+  -- entra por ai, de propósito.
+  if not exists (select 1 from pg_constraint where conname = 'fk_item_contrato') then
+    alter table public.fatura_itens add constraint fk_item_contrato
+      foreign key (espaco_id, contrato_id) references public.contratos (espaco_id, id)
+      on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_item_setor') then
+    alter table public.fatura_itens add constraint fk_item_setor
       foreign key (espaco_id, setor_id) references public.setores (espaco_id, id)
       on delete set null (setor_id);
   end if;
@@ -644,11 +836,15 @@ quem prova que nada os derrubou no meio do caminho. **Uma verificação que só
 mora no Bloco K chega tarde: numa transação só, o que aborta no Bloco D leva o
 Bloco K junto.**
 
-🔴 **`on delete restrict` nesta FK, e é a única `restrict` das nove.** As outras
-duas opções são piores: `cascade` faria apagar uma cobrança apagar um **item de
-fatura emitida** (o documento perderia uma linha e o `total` passaria a mentir);
+🔴 **`on delete restrict` nesta FK, e desde N5 são DUAS as `restrict` do bloco**
+— esta e `fk_item_contrato`. As outras duas opções são piores nas duas:
+`cascade` faria apagar uma cobrança (ou um contrato) apagar um **item de fatura
+emitida** — o documento perderia uma linha e o `total` passaria a mentir;
 `set null` transformaria o item em avulso **em silêncio**, e a fatura passaria a
-dizer que cobrou um evento que nunca existiu.
+dizer que cobrou um evento que nunca existiu. ⚠️ **A diferença que N5 introduz
+é de ALCANCE:** `fk_item_contrato` põe um **restrict novo sobre `contratos`**, uma
+tabela em uso hoje — apagar contrato faturado passa a falhar com `23503`. **É
+comportamento novo em tela existente, e está na dívida 209.**
 
 ⚠️ **`faturas` NÃO ganha unicidade em `(espaco_id, id)`** — e sim: **ganha**, no
 índice 2 **do bloco acima**, porque `fatura_itens`, `fatura_creditos` e
@@ -666,22 +862,33 @@ vezes.
 **Os índices restantes:**
 
 ```sql
--- 3. A LISTA DE FATURAS DO CONTRATO (secao 6 da ficha), na ordem da emissao.
-create index if not exists idx_faturas_contrato
-  on public.faturas (espaco_id, contrato_id, emitida_em desc);
+-- 3.  A LISTA DE FATURAS DO CLIENTE (N5). A ancora e o cliente, nao o
+--    contrato.
+create index if not exists idx_faturas_cliente
+  on public.faturas (espaco_id, cliente_id, emitida_em desc);
+
+-- 3b.  AS FATURAS DE UM CONTRATO (secao 6 da ficha) SAIRAM DE `faturas` E
+--    VIERAM PARA O ITEM (N5): a pergunta agora e "quais itens sao deste
+--    contrato?", e a fatura vem por join. PARCIAL no lado que interessa --
+--    item avulso nao pertence a ficha de contrato nenhuma.
+create index if not exists idx_fatura_itens_contrato
+  on public.fatura_itens (espaco_id, contrato_id)
+  where contrato_id is not null;
 
 -- 4. A ABA DE FATURAMENTO: o que vence no intervalo, ja sem as canceladas.
 --    PARCIAL de proposito -- fatura cancelada nunca entra numa apuracao.
-create index if not exists idx_faturas_vencimento
-  on public.faturas (espaco_id, vencimento)
+create index if not exists idx_faturas_primeiro_vencimento
+  on public.faturas (espaco_id, primeiro_vencimento)
   where status = 'emitida';
 
--- 5. O `set null` de transacoes. Sem ele, cada `delete` em transacoes varre
---    `faturas` inteira. Mesmo raciocinio de 0054:340-344.
-create index if not exists idx_faturas_transacao
-  on public.faturas (transacao_id);
+-- 5.  O `set null` de transacoes, do lado do ITEM (N4). Sem ele, cada
+--    `delete` em transacoes varre `fatura_itens` inteira. Mesmo raciocinio de
+--    0054:340-344.
+create index if not exists idx_fatura_itens_transacao
+  on public.fatura_itens (transacao_id);
 
--- 6. OS ITENS DE UMA FATURA.
+-- 6. OS ITENS DE UMA FATURA. Serve tambem a perna de setor da policy de
+--    `faturas` (5.8), que pergunta "esta fatura tem item no meu setor?".
 create index if not exists idx_fatura_itens_fatura
   on public.fatura_itens (espaco_id, fatura_id);
 
@@ -693,8 +900,16 @@ create index if not exists idx_fatura_itens_cobranca
   where cobranca_id is not null;
 
 -- 8. O `set null` de transacoes, do lado dos creditos (mesmo motivo do 5).
+--    SAO DUAS COLUNAS e portanto DOIS indices: a devolucao e o titulo alvo.
 create index if not exists idx_fatura_creditos_transacao
   on public.fatura_creditos (transacao_id);
+
+-- 9.  O TITULO ALVO (N4). Alem do `set null`, e a consulta do saldo POR
+--    TITULO -- a guarda 8 de emitir_credito_de_fatura (9.3) roda em toda
+--    emissao de credito.
+create index if not exists idx_fatura_creditos_titulo
+  on public.fatura_creditos (titulo_id)
+  where titulo_id is not null;
 ```
 
 ⚠️ **Não há índice para `emitida_por`, `cancelada_por` e `emitido_por`** — as
@@ -703,9 +918,11 @@ por elas, e o único varrimento que a ausência custa é o de
 `auth.admin.deleteUser`, que é raro e não está em caminho de tela. **É o mesmo
 silêncio da `0057` e da `0058`, e está escrito para não parecer omissão.**
 
-⚠️ **Não há índice em `fatura_creditos` além da PK** — a única leitura é *"os
-créditos desta fatura"*, e a PK `(espaco_id, fatura_id, numero)` já a serve pelo
-prefixo.
+⚠️ **Em `fatura_creditos` os únicos índices além da PK são os DOIS de
+transação** (8 e 9): a leitura *"os créditos desta fatura"* a PK
+`(espaco_id, fatura_id, numero)` já serve pelo prefixo, e a leitura *"os créditos
+DESTE TÍTULO"* — que N4 criou e a guarda 8 de §9.3 roda a cada crédito — é o
+índice 9.
 
 ### 5.6 🔴 Bloco E — a coluna nova em `pedido_parcelas`, e o sexto estado do recebível
 
@@ -765,19 +982,34 @@ nulo?"*, exatamente como *"o pedido está cancelado?"* já vai
 dispara** — os dois casos têm
 `transacao_id` nulo, e o primeiro `if` vence.
 
-### 5.7 Blocos F, G, H — as três RPCs
+### 5.7 Blocos F0, F, G, H e H2 — as duas auxiliares e as QUATRO RPCs
 
-| Bloco | Função | Retorno | Desenho |
-|---|---|---|---|
-| F | `emitir_fatura(p_contrato uuid, p_conta uuid, p_cobrancas uuid[], p_itens_avulsos jsonb, p_vencimento date, p_observacao text)` | 🔴 **`jsonb`** | §8 |
-| G | `cancelar_fatura(p_fatura uuid, p_motivo text)` | `integer` — quantas cobranças voltaram ao plano | §9.2 |
-| H | `emitir_credito_de_fatura(p_fatura uuid, p_valor numeric, p_motivo text)` | 🔴 **`jsonb`** | §9.3 |
+| Bloco | Função | Retorno | `EXECUTE` | Desenho |
+|---|---|---|---|---|
+| F0 | 🔴 **`posso_no_setor(p_espaco uuid, p_setor uuid, p_verbo public.permissao_cargo)`** — `security invoker` | `boolean` | `authenticated` | §5.10 |
+| F0 | 🔴 **`montar_linhas_de_fatura(p_cliente uuid, p_cobrancas uuid[], p_itens_avulsos jsonb, p_vencimento date)`** — `security definer` | `setof record` (uma linha por item da fatura) | 🔴 **NINGUÉM** | §8.3-A |
+| F | `emitir_fatura(p_cliente uuid, p_conta uuid, p_cobrancas uuid[], p_itens_avulsos jsonb, p_vencimento date, p_observacao text)` | 🔴 **`jsonb`** | `authenticated` | §8 |
+| G | `cancelar_fatura(p_fatura uuid, p_motivo text)` | `integer` — quantas cobranças voltaram ao plano | `authenticated` | §9.2 |
+| H | `emitir_credito_de_fatura(p_fatura uuid, 🔴 **p_titulo uuid**, p_valor numeric, p_motivo text)` | 🔴 **`jsonb`** | `authenticated` | §9.3 |
+| H2 | 🔴 **`previa_de_fatura(p_cliente uuid, p_cobrancas uuid[], p_itens_avulsos jsonb, p_vencimento date)`** (N6) | 🔴 **`jsonb`** | `authenticated` | §8.6 |
+
+🔴 **`montar_linhas_de_fatura` é a garantia de N6, e ela é estrutural, não uma
+promessa de prosa.** A prévia **não reimplementa** guarda nenhuma nem conta
+nenhuma: as duas RPCs chamam **a mesma função**, que faz as guardas **e** monta
+as linhas. `emitir_fatura` grava o que ela devolveu; `previa_de_fatura` apenas
+agrega e formata. ⚠️ **É a resposta literal ao defeito que esta spec já recusa em
+§10.4** (*"a regra em dois idiomas"*), agora dentro do próprio banco — e sem ela
+a prévia seria uma segunda implementação do pro rata, que é exatamente o que a
+dívida 103 cobra. **Ela não recebe `EXECUTE` de ninguém**, como
+`contrato_congelado` (`0057:1343`): quem a chamasse direto pularia a numeração, a
+gravação e a D3.
 
 🔴 **`jsonb` é o primeiro retorno composto deste repositório, e ele é uma
 decisão, não um descuido.** Todas as RPCs anteriores devolvem `integer` porque
-tinham **um** fato a devolver. `emitir_fatura` tem **quatro**, e os quatro nascem
-na mesma transação: o número da fatura, quantas parcelas do pedido foram
-neutralizadas (D3), quantas **ficaram** de pé, e se houve pro rata.
+tinham **um** fato a devolver. `emitir_fatura` tem **cinco**, e os cinco nascem
+na mesma transação: o número da fatura, **quantos títulos nasceram** (N4),
+quantas parcelas do pedido foram neutralizadas (D3), quantas **ficaram** de pé, e
+se houve pro rata.
 
 **As alternativas, e por que perdem:**
 
@@ -793,16 +1025,34 @@ neutralizadas (D3), quantas **ficaram** de pé, e se houve pro rata.
 **A forma exata do retorno de `emitir_fatura`:**
 
 ```json
-{ "numero": 47, "parcelas_neutralizadas": 3, "parcelas_mantidas": 1, "pro_rata": true }
+{ "numero": 47, "titulos": 3, "parcelas_neutralizadas": 3, "parcelas_mantidas": 1, "pro_rata": true }
 ```
 
-⚠️ **As quatro chaves existem SEMPRE**, inclusive com zero e `false`. Chave
+⚠️ **As cinco chaves existem SEMPRE**, inclusive com zero e `false`. Chave
 ausente obriga o cliente a um `??` e transforma *"não houve"* em *"não sei"*.
-🔴 **E a asserção 13 do Bloco K prova que o retorno é `jsonb`**, pelo mesmo
-motivo que a `0058` provava `integer` em `encerrar_contrato`: é a única prova de
-que a função no banco é a desta fase.
+🔴 **`titulos` é de N4 e não é enfeite:** é ele que faz o aviso poder dizer
+*"Fatura 47 emitida — 3 títulos a receber"* em vez de *"um lançamento"*, que é o
+que a tela dizia quando o título era um só. **Sem ele, o operador que emitir uma
+fatura de três competências vai a Lançamentos procurar UMA linha e encontrar
+três — e não vai saber se é defeito.**
+🔴 **E a asserção 13 do Bloco K prova que os TRÊS retornos compostos são
+`jsonb`** (`emitir_fatura`, `emitir_credito_de_fatura` e `previa_de_fatura`),
+pelo mesmo motivo que a `0058` provava `integer` em `encerrar_contrato`: é a
+única prova de que a função no banco é a desta fase.
 
-### 5.8 Bloco I — RLS
+### 5.8 🔴 Bloco I — RLS, e ela é RESTRITA POR SETOR (N3)
+
+> 🔴 **Esta seção inteira mudou.** A versão anterior deixava as três tabelas
+> legíveis por **todo membro do espaço**, com o argumento de *"coerência com as
+> fases anteriores"*. **O dono derrubou o argumento:** dado financeiro de cliente
+> é acesso controlado, e **coerência com um defeito não é coerência** — a
+> dívida 157 é o defeito, e alargá-la em três tabelas novas era o caminho barato.
+
+**O predicado NÃO é novo, e é isso que importa.** Ele é o de
+`transacoes_select` (`0032:286-296`), **as mesmas quatro pernas, as mesmas três
+funções** — `espacos_escopo_tudo()`, `meus_setores()`, `espacos_sem_setor()` —
+mais a autoria. ⚠️ **Nenhuma sexta cópia divergente:** o que muda de tabela para
+tabela é **de onde sai o `setor_id`**, nunca a forma das pernas.
 
 ```sql
 alter table public.faturas         enable row level security;
@@ -812,33 +1062,96 @@ alter table public.fatura_creditos enable row level security;
 -- UMA policy por tabela, e as tres sao de SELECT. NENHUMA de escrita, de
 -- proposito: so as RPCs escrevem. A CONTAGEM E A PROTECAO REAL -- molde de
 -- contrato_cobrancas (0058:974-977).
+
+--  `faturas` NAO TEM setor_id (N5): o setor mora nos itens. Logo a perna de
+-- setor pergunta "esta fatura tem ALGUM item no meu setor?" -- quem alcanca
+-- uma linha alcanca o documento, porque o total e a soma de todas e esconder
+-- metade de uma fatura seria pior que mostra-la inteira.
 drop policy if exists faturas_select on public.faturas;
 create policy faturas_select on public.faturas
   for select to authenticated
-  using (espaco_id in (select public.espacos_meus()));
+  using (
+    espaco_id in (select public.espacos_meus())
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or emitida_por = (select auth.uid())
+      or exists (select 1 from public.fatura_itens i
+                  where i.espaco_id = faturas.espaco_id
+                    and i.fatura_id = faturas.id
+                    and i.setor_id in (select public.meus_setores()))
+      or ( espaco_id in (select public.espacos_sem_setor())
+           and not exists (select 1 from public.fatura_itens i
+                            where i.espaco_id = faturas.espaco_id
+                              and i.fatura_id = faturas.id
+                              and i.setor_id is not null) )
+    )
+  );
 
+--  O ITEM TEM setor_id PROPRIO, entao aqui e o predicado LITERAL de
+-- transacoes_select, so trocando `criado_por` por `emitida_por` (que mora na
+-- fatura -- por isso a perna de autoria consulta `faturas`).
+--  E ELE NAO PODE PERGUNTAR NADA MAIS A `faturas` ALEM DA AUTORIA: ver o
+-- aviso de recursao abaixo.
 drop policy if exists fatura_itens_select on public.fatura_itens;
 create policy fatura_itens_select on public.fatura_itens
   for select to authenticated
-  using (espaco_id in (select public.espacos_meus()));
+  using (
+    espaco_id in (select public.espacos_meus())
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or setor_id in (select public.meus_setores())
+      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+      or exists (select 1 from public.faturas f
+                  where f.espaco_id = fatura_itens.espaco_id
+                    and f.id        = fatura_itens.fatura_id
+                    and f.emitida_por = (select auth.uid()))
+    )
+  );
 
+--  O CREDITO NAO TEM SETOR NENHUM e nunca vai ter: ele e um ato sobre a
+-- fatura. Logo ele DELEGA -- quem enxerga a fatura enxerga os creditos dela.
 drop policy if exists fatura_creditos_select on public.fatura_creditos;
 create policy fatura_creditos_select on public.fatura_creditos
   for select to authenticated
-  using (espaco_id in (select public.espacos_meus()));
+  using (
+    espaco_id in (select public.espacos_meus())
+    and exists (select 1 from public.faturas f
+                 where f.espaco_id = fatura_creditos.espaco_id
+                   and f.id        = fatura_creditos.fatura_id)
+  );
 ```
 
-🔴 **As três são SELADAS, e aqui isso é mais forte que na `0058`.** Lá, uma
+> ### 🔴 A ARMADILHA DA RECURSÃO, e ela derruba a fase inteira se alguém "melhorar"
+>
+> **A policy de uma tabela referenciada dentro de outra policy É APLICADA** — é o
+> que produz o `infinite recursion detected in policy for relation` que qualquer
+> projeto Supabase já viu. A cadeia desta fase é
+> **`fatura_creditos` → `faturas` → `fatura_itens` → (nada)**, e ela **termina**.
+>
+> ⚠️ **Basta acrescentar a `fatura_itens_select` a perna óbvia
+> `exists (select 1 from faturas f where f.id = fatura_id)` — a que
+> `pedido_itens_select` (`0054:982-991`) usa e que parece a coisa certa a copiar
+> — para fechar o ciclo `faturas ⇄ fatura_itens` e derrubar TODA leitura das
+> duas tabelas em tempo de execução.** É por isso que a perna de autoria de
+> `fatura_itens_select` consulta `faturas` **por `emitida_por` e mais nada**: ela
+> é um campo, não uma delegação.
+> 🔴 **E é por isso que `pedido_itens_select` NÃO é molde aqui:** lá o pai não
+> pergunta nada ao filho. **Aqui pergunta — é o preço de N5.**
+
+🔴 **As três continuam SELADAS, e aqui isso é mais forte que na `0058`.** Lá, uma
 linha editável à mão seria mentira sobre *quanto se deve*. Aqui é mentira sobre
 **quanto foi cobrado**: um `update faturas set total = 0` numa fatura já enviada
 ao cliente é a diferença entre o documento e o registro, sem trilha nenhuma. **E
-`status` editável à mão dispensaria as três guardas do void** (§9.2) — bastaria
+`status` editável à mão dispensaria as guardas do void** (§9.2) — bastaria
 escrever `'cancelada'`.
 
-⚠️ **Consequência assumida, a mesma da dívida 157:** um funcionário de escopo
-`setor` **vê as faturas de todos os contratos da empresa**, com valores e
-clientes. O recorte é por espaço, como em `contratos` e `contrato_cobrancas`.
-Não é regressão: é a mesma linha aplicada a três tabelas novas — §14 item 6.
+**O que N3 custa, e é assumido:**
+
+| O custo | Por que é aceito |
+|---|---|
+| A fatura **só de avulsos** (todos os itens sem setor) é invisível a quem não é o emissor nem tem escopo `tudo` | É **exatamente** o que já acontece com uma `transacao` de setor nulo. **Dívida 205** |
+| A policy de `faturas` faz um `exists` **por linha**, e não um InitPlan | É o mesmo formato de `pedido_itens_select`, servido por `idx_fatura_itens_fatura`. ⚠️ **A proibição de forma correlacionada de `0032:216-224` é sobre FUNÇÃO que recebe coluna da linha**, não sobre `exists` — e a dívida 151 explica a diferença |
+| Um funcionário de escopo `setor` **deixa de ver** o faturamento dos outros setores | 🔴 **É a decisão.** Não é regressão de tela: a fase é nova |
 
 ### 5.9 Bloco J — grants
 
@@ -859,12 +1172,25 @@ revoke all on public.fatura_itens    from anon;
 revoke all on public.fatura_creditos from anon;
 
 -- AS FUNCOES. `revoke` ANTES do `grant`, assinatura COMPLETA em cada linha.
-revoke all on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text) from public, anon, authenticated;
-revoke all on function public.cancelar_fatura(uuid, text)                          from public, anon, authenticated;
-revoke all on function public.emitir_credito_de_fatura(uuid, numeric, text)        from public, anon, authenticated;
-grant execute on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text) to authenticated;
-grant execute on function public.cancelar_fatura(uuid, text)                          to authenticated;
-grant execute on function public.emitir_credito_de_fatura(uuid, numeric, text)        to authenticated;
+revoke all on function public.posso_no_setor(uuid, uuid, public.permissao_cargo)       from public, anon, authenticated;
+revoke all on function public.montar_linhas_de_fatura(uuid, uuid[], jsonb, date)       from public, anon, authenticated;
+revoke all on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text)     from public, anon, authenticated;
+revoke all on function public.cancelar_fatura(uuid, text)                              from public, anon, authenticated;
+revoke all on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text)      from public, anon, authenticated;
+revoke all on function public.previa_de_fatura(uuid, uuid[], jsonb, date)              from public, anon, authenticated;
+
+grant execute on function public.posso_no_setor(uuid, uuid, public.permissao_cargo)    to authenticated;
+grant execute on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text)  to authenticated;
+grant execute on function public.cancelar_fatura(uuid, text)                           to authenticated;
+grant execute on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text)   to authenticated;
+grant execute on function public.previa_de_fatura(uuid, uuid[], jsonb, date)           to authenticated;
+
+--  `montar_linhas_de_fatura` NAO GANHA `grant` NENHUM, e a ausencia e a
+-- decisao: molde literal de contrato_congelado (0057:1343). Ela e `security
+-- definer` e monta linhas de fatura de QUALQUER contrato do cliente -- as
+-- guardas dela protegem, mas chama-la direto pularia a numeracao, a gravacao
+-- e a D3. A assercao 7 do Bloco K prova que ela continua sem EXECUTE para
+-- ninguem, e ela e a SEGUNDA funcao do repo nessa condicao.
 ```
 
 🔴 **Sem estas linhas a fase nasce aberta**: toda função nasce com `EXECUTE` para
@@ -874,6 +1200,12 @@ o que aconteceu com a `0055` em produção em 04/09.
 ⚠️ **A assinatura de `emitir_fatura` tem SEIS tipos, um deles `uuid[]`.** Uma
 lista errada **não falha**: ela cria uma **sobrecarga** e deixa a função original
 aberta ao `PUBLIC`. **A asserção 7 pega; a leitura humana, não.**
+🔴 **E N1/N4 acrescentaram duas armadilhas novas exatamente aí:**
+`posso_no_setor` recebe **`public.permissao_cargo`** — escrever `text` na linha
+do `revoke` cria a sobrecarga silenciosa —, e
+`emitir_credito_de_fatura` **ganhou um `uuid` no meio** (`p_titulo`): a
+assinatura `(uuid, numeric, text)` da versão anterior **ainda compila**, e
+revogar por ela deixa a função nova aberta ao `PUBLIC`.
 
 🔴 **E é o bloco de grants que decide a asserção do teste (armadilha 3):** como
 ele **revoga `insert`, `update` e `delete`** de `authenticated` nas três tabelas,
@@ -883,32 +1215,88 @@ três verbos**, e `affectedRows === 0` seria a asserção **errada**. Medido em
 filtra e não levanta — continua valendo onde o papel TEM o privilégio; aqui ele
 não tem.**
 
-### 5.10 🔴 Verbo: NÃO — e o custo dos dois lados
+### 5.10 🔴 DOIS verbos novos (N1) — `faturar` e `creditar_fatura`
 
-**A decisão:** faturar, anular e creditar são atos de **`gerir_contratos`**
-(`0057:529-547`), pela RPC `posso_gerir_contrato(v_espaco, v_contrato.setor_id)`
-— **reusada sem republicar**, exatamente como a `0058` a reusou.
+**A decisão do dono, e ela inverte a da versão anterior:**
 
-**O custo de criar um `faturar` novo, e é por isso que ele não existe:**
+| Verbo | O que ele governa | Quem o exige |
+|---|---|---|
+| **`faturar`** | 🔴 **emitir fatura** — e a **prévia** (N6), que lê os mesmos valores | `emitir_fatura`, `previa_de_fatura` |
+| **`creditar_fatura`** | 🔴 **anular (void) e emitir nota de crédito** | `cancelar_fatura`, `emitir_credito_de_fatura` |
 
-1. 🔴 **Um par de migrations, não uma** — `alter type permissao_cargo add value`
-   tem de ficar **sozinho** numa migration anterior (`55P04`,
-   `0056:1-14`), e a `0059` deixaria de ser uma transação só;
-2. 🔴 **Verbo novo não é dado a nenhum cargo automaticamente.** A dívida do
-   `editar_alheio` é a prova viva: **ele existe e ninguém o tem** — a fase que o
-   criou terminou verde e a capacidade ficou inacessível até o dono agir. Um
-   `faturar` repetiria isso, e o sintoma seria *"o botão de emitir some para
-   todo mundo"*;
-3. **`VERBOS_DO_ADMIN_HOJE`, os checkboxes da tela de cargos e
-   `permissoes.spec.ts`** passariam a ter de mudar — §10.1 diz que **nada disso
-   muda** nesta fase.
+🔴 **Por que DOIS, e não um: porque o mercado separa.** Quem emite cobrança não
+pode ser o único a **dar baixa e conceder abatimento**; quem concede crédito ao
+cliente não pode ser quem **registra o pagamento**. É segregação de funções —
+controle interno básico do ciclo de receita, e a razão de a **dívida 191**
+deixar de existir.
 
-**O custo de NÃO criar, aceito e nomeado:** quem gere contratos passa a **emitir
-faturas e notas de crédito** — atos que mexem em dinheiro — sem uma segunda
-alçada. ⚠️ **A defesa que existe é o recorte de setor** (a mesma
-`posso_gerir_contrato`, que já olha `setor_id`) e **a trilha** (`emitida_por`,
-`emitido_por`, `cancelada_por`, todas gravadas). **A que não existe é
-segregação de funções**, e ela está na **dívida 191** e em §14 item 1.
+⚠️ **A prévia fica com `faturar`, e não sem verbo nenhum.** Ela é `security
+definer` e devolve **valor de contrato**: uma prévia aberta a quem não pode
+faturar é o mesmo vazamento pela porta de trás — e por isso ela roda **as mesmas
+guardas**, inclusive a de alçada por setor (§8.6).
+
+**A alçada é a auxiliar `posso_no_setor(p_espaco, p_setor, p_verbo)`**, molde
+**literal** de `posso_gerir_contrato` (`0057:529-547`) com o verbo como
+parâmetro: as mesmas duas pernas, as mesmas funções, `security invoker`.
+🔴 **É generalização, não a sexta cópia divergente** — `posso_gerir_contrato`
+continua existindo, intocada, e as fases anteriores continuam chamando-a.
+
+⚠️ **`gerir_contratos` deixa de ser a alçada de Faturamento.** Quem gere
+contratos e **não** tem `faturar` passa a **ler** o faturamento (dentro do
+recorte de setor de N3) e a não emitir nada. **É a mudança de comportamento mais
+visível de N1**, e é ela que a negativa do caso 3 (§11.2) prende.
+
+### 5.10-B 🔴 A concessão aos cargos nível 1 — o Bloco J2, e por que ele existe
+
+> 🔴 **O `editar_alheio` ficou inalcançável por OMISSÃO, não por
+> impossibilidade.** A fase que o criou terminou verde e **ninguém escreveu o
+> `update`**. Esta fase escreve.
+
+```sql
+--  BLOCO J2 -- A CONCESSAO. So pode viver na 0060: usar o valor do enum na
+-- transacao que o criou e 55P04 (5.0).
+--  RETROATIVO, e SO retroativo: espaco NOVO ja nasce com o Admin cobrindo o
+-- enum inteiro, porque criar_espaco_empresa usa
+-- `enum_range(null::public.permissao_cargo)` (0054:1140-1167). Quem nao recebe
+-- nada sozinho sao os cargos nivel 1 que JA EXISTEM em producao.
+--  `nivel = 1 and protegido` e o recorte, e ele e o mesmo da 0050: e o cargo
+-- Admin, o mais forte (0044 -- MENOR = MAIS FORTE), o que a 0050 criou e
+-- marcou. NAO alcanca cargo de cliente promovido a nivel 1 sem a marca --
+-- conceder verbo de dinheiro a cargo que o cliente montou seria escalar
+-- privilegio em silencio, que e o I3 que a 0050 documenta.
+--  `||` com de-duplicacao pelo `not (permissoes @> ...)`: idempotente, e
+-- reaplicar a migration nao duplica valor no array.
+update public.cargos
+   set permissoes = permissoes
+                 || array['faturar','creditar_fatura']::public.permissao_cargo[]
+ where nivel = 1
+   and protegido
+   and not (permissoes @> array['faturar','creditar_fatura']::public.permissao_cargo[]);
+```
+
+⚠️ **O que este bloco NÃO alcança, e está escrito para ninguém supor que
+alcança:** cargos de nível 2 em diante — o gerente, o financeiro, o vendedor.
+**Eles continuam dependendo de o dono marcar o checkbox na tela de cargos.**
+🔴 **A diferença para o `editar_alheio` é que agora existe alguém que TEM os
+verbos desde o primeiro dia** (o Admin), então a capacidade **nunca fica
+inacessível** — o sintoma *"o botão sumiu para todo mundo"* não pode acontecer.
+**O resíduo é a dívida 208.**
+
+🔴 **E a prova é a asserção 14 do Bloco K:** *nenhum cargo `nivel = 1` e
+`protegido` sem os dois verbos*. ⚠️ **Ela é FAIL-CLOSED e, num banco vazio,
+verdadeira por vacuidade** — no PGlite não existe cargo nenhum quando a
+migration roda. **Logo ela não é a prova sozinha**, e as outras duas estão
+escritas onde valem: o **caso 3** do teste (um espaço criado depois **tem** os
+dois verbos, provando o `enum_range`) e o **passo 4 de §11.6** (a foto de antes e
+depois em produção, onde os cargos existem). **Dizer que a asserção 14 prova a
+concessão seria o verde falso desta fase.**
+
+⚠️ **E três arquivos do cliente passam a ter de mudar, ao contrário do que a
+versão anterior prometia:** `VERBOS_DO_ADMIN_HOJE`
+(`app/tests/migration-0050.spec.ts:86`, que compara a lista com `enum_range` e
+**fica vermelho no dia em que o enum cresce** — é o guardião funcionando), os
+checkboxes da tela de cargos e `permissoes.spec.ts`. **§10.1 e §11.3 foram
+corrigidas.**
 
 ### 5.11-A 🔴 Bloco 0 — o pré-voo, e ele roda ANTES do Bloco A
 
@@ -952,13 +1340,13 @@ end $$;
 ```
 
 ⚠️ **O pré-voo NÃO substitui a asserção 12**, e a duplicação é escolhida: o
-pré-voo diz *"este banco não está pronto para receber a `0059`"* **antes de
-escrever qualquer coisa**; a asserção 12 diz *"nada do que a `0059` fez derrubou
+pré-voo diz *"este banco não está pronto para receber a `0060`"* **antes de
+escrever qualquer coisa**; a asserção 12 diz *"nada do que a `0060` fez derrubou
 os dois presentes"* **depois de escrever tudo**. São perguntas diferentes no
 mesmo par de objetos.
 
 🔴 **E ele NÃO é uma guarda de RPC nem uma asserção do Bloco K** — não entra na
-contagem de onze guardas de `emitir_fatura` (§8.2) nem na das treze asserções
+contagem de onze guardas de `emitir_fatura` (§8.2) nem na das quinze asserções
 (§5.11). É um bloco próprio, com nome próprio, na lista de blocos de §5.0.
 
 ⚠️ **Na passada vermelha ele é o ÚNICO bloco que nasce COMPLETO**, e é seguro
@@ -969,7 +1357,8 @@ que seja: ele não afere nada que esta fase constrói.
 Molde de `0058` §5.9. **Aplicar migration não é prova** de que ela fez efeito — a
 `0018` respondeu `COMMIT ok` e não mudou nada (`CLAUDE.md`).
 
-**São TREZE asserções:**
+**São QUINZE asserções** (eram treze; N1 trouxe a 14 e a mudança da 5, 6 e 7, e
+N4/N5 trouxeram a 15):
 
 | # | O que ela afere | Por que ela existe |
 |---|---|---|
@@ -977,15 +1366,17 @@ Molde de `0058` §5.9. **Aplicar migration não é prova** de que ela fez efeito
 | 2 | **cada uma** tem **exatamente 1** policy, e ela é de `select` (soma **3**) | 🔴 **a contagem É a proteção**, não o grant |
 | 3 | `contrato_cobrancas` continua com **exatamente 1** policy | 🔴 âncora de que esta migration **não mexeu na `0058`** — o `drop policy if exists ... ; create policy` do Bloco I está a duas linhas de distância |
 | 4 | `contratos` continua com **exatamente 4** policies | a mesma âncora, uma fase atrás |
-| 5 | `permissao_cargo` continua com **ONZE** valores | 🔴 **esta fase não acrescenta verbo** (§5.10), e a asserção é o que prova que ninguém o fez "de carona" |
-| 6 | as funções existem: as **nove** da `0058` **mais as três** = **DOZE** | 🔴 **a conta é `9 + 3`**, e um `count(*) = 11` **aborta a própria migration**, que é o que a `0055` fez em produção. **A mensagem tem de dizer o número achado** |
-| 7 | privilégios das funções: as **onze** chamáveis (as oito da `0058` mais as três novas) com `EXECUTE` para `authenticated` e **zero** linhas para `PUBLIC`/`anon`; `contrato_congelado` **continua sem `EXECUTE` para ninguém** | pega o `grant` esquecido e a **sobrecarga** por assinatura errada (§5.9) |
+| 5 | 🔴 **`permissao_cargo` tem TREZE valores**, e `'faturar'` e `'creditar_fatura'` estão entre eles | 🔴 **inverteu de sentido com N1**: antes provava que ninguém acrescentou verbo "de carona"; agora prova que a `0059` **rodou antes** — sem ela, todo `posso_no_setor('faturar')` da `0060` morre em `22P02` e a fase inteira cai. ⚠️ **Quem reaplicar a `0055` isolada num banco com esta fase encontra o mesmo choque de contagem que a `0056` documenta** (`0056:26-34`): não é defeito, é o preço da asserção exata |
+| 6 | as funções existem: as **nove** da `0058` **mais as seis** = **QUINZE** | 🔴 **a conta é `9 + 6`** (duas auxiliares + quatro RPCs), e um `count(*)` menor **aborta a própria migration**, que é o que a `0055` fez em produção. **A mensagem tem de dizer o número achado** |
+| 7 | privilégios das funções: as **treze** chamáveis (as oito da `0058` mais `posso_no_setor` e as quatro RPCs) com `EXECUTE` para `authenticated` e **zero** linhas para `PUBLIC`/`anon`; 🔴 **`contrato_congelado` E `montar_linhas_de_fatura` continuam sem `EXECUTE` para ninguém** | pega o `grant` esquecido e a **sobrecarga** por assinatura errada (§5.9). ⚠️ **A perna de `montar_linhas_de_fatura` é nova e é a que mais custa se faltar:** ela é `security definer`, monta linhas de qualquer contrato do cliente e nasceria com `EXECUTE` para `PUBLIC` como toda função |
 | 8 | privilégios das tabelas, **com as duas pernas**: **âncora positiva** — `authenticated` tem `select` nas três novas **e continua tendo** `insert` em `contratos` e `select` em `pedido_parcelas`; **perna negativa** — `authenticated` **não** tem `insert`/`update`/`delete` em nenhuma das três **nem em `pedido_parcelas`** (o `alter table` de §5.6 não pode ter reaberto nada), e `anon` **não** tem `select` em nenhuma | 🔴 é ela que sustenta a armadilha 3 (§5.9): **é o grant que decide se a asserção do teste espera `42501` ou zero linhas** |
-| 9 | as **cinco** constraints nomeadas existem, **pelo nome**, em `pg_constraint`: `faturas_total_positivo`, 🔴 **`faturas_status_conhecido`**, `fatura_itens_pro_rata_coerente`, 🔴 **`uq_fatura_itens_cobranca`**, `fatura_creditos_valor_positivo` | ⚠️ sem ela, um `create table if not exists` sobre uma tabela **pré-existente de dev** — o modo normal de reaplicar este arquivo — deixa a tabela **antiga** de pé e a migration passa verde sobre um schema errado |
+| 9 | as **sete** constraints nomeadas existem, **pelo nome**, em `pg_constraint`: `faturas_total_positivo`, 🔴 **`faturas_status_conhecido`**, `fatura_itens_pro_rata_coerente`, 🔴 **`fatura_itens_cobranca_tem_contrato`** (N5), 🔴 **`uq_fatura_itens_cobranca`**, `fatura_creditos_valor_positivo`, 🔴 **`fatura_creditos_titulo_coerente`** (N4) | ⚠️ sem ela, um `create table if not exists` sobre uma tabela **pré-existente de dev** — o modo normal de reaplicar este arquivo — deixa a tabela **antiga** de pé e a migration passa verde sobre um schema errado. 🔴 **Com N4/N5 isso deixou de ser hipótese:** quem já tinha rodado a versão anterior desta spec tem `faturas` com `contrato_id` e `transacao_id`, e a asserção **15** é a que enxerga isso |
 | 10 | 🔴 `pedido_parcelas.substituida_por_fatura_id` **existe e é `is_nullable = 'YES'`**, lida em `information_schema.columns` | **é a única prova de que o `alter table` de §5.6 rodou** — e de que ninguém a fez `not null`, o que derrubaria a migration numa tabela com linhas em produção |
 | 11 | o default privileges continua como a `0055` deixou, lido em `pg_default_acl` e ⚠️ **mirando `defaclrole = 'postgres'::regrole`** | 🔴 **sem o filtro por papel a asserção passa no PGlite e ABORTA em produção**, onde existem **dois** default ACL de tabela em `public`. **Não "simplifique" este filtro** |
-| 12 | 🔴 `uq_contrato_cobrancas_espaco_id` **existe** (em `pg_indexes`) **e** `contrato_cobrancas.faturada_em` **existe** | são os **dois presentes da `0058` que esta fase é a primeira a usar**, aferidos aqui **no fim** — *"nada do que a `0059` fez os derrubou"*. ⚠️ **Quem fala ANTES do `42830` é o Bloco 0, o pré-voo (§5.11-A)**, e não esta asserção: numa transação só, o que aborta no Bloco D leva o Bloco K junto e esta linha nunca roda |
-| 13 | `pg_get_function_result` de **`emitir_fatura`** é **`jsonb`** e o de **`emitir_credito_de_fatura`** é **`jsonb`** | 🔴 **a prova de que os retornos compostos de §5.7 foram escritos** — um executor que "simplificasse" para `integer` deixaria toda a composição de aviso da tela sem os números, **e todo o resto desta migration passaria verde** |
+| 12 | 🔴 `uq_contrato_cobrancas_espaco_id` **existe** (em `pg_indexes`) **e** `contrato_cobrancas.faturada_em` **existe** | são os **dois presentes da `0058` que esta fase é a primeira a usar**, aferidos aqui **no fim** — *"nada do que a `0060` fez os derrubou"*. ⚠️ **Quem fala ANTES do `42830` é o Bloco 0, o pré-voo (§5.11-A)**, e não esta asserção: numa transação só, o que aborta no Bloco D leva o Bloco K junto e esta linha nunca roda |
+| 13 | `pg_get_function_result` é **`jsonb`** nas **três**: `emitir_fatura`, `emitir_credito_de_fatura` e 🔴 **`previa_de_fatura`** | 🔴 **a prova de que os retornos compostos de §5.7 foram escritos** — um executor que "simplificasse" para `integer` deixaria toda a composição de aviso da tela sem os números, **e todo o resto desta migration passaria verde**. ⚠️ **Na prévia é pior:** um retorno escalar ali significa que ela devolve só o total, e a metade que existe para N6 — o pro rata item a item e as parcelas da D3 — **não foi escrita** |
+| 14 | 🔴 **nenhum cargo `nivel = 1` e `protegido` sem `faturar` E `creditar_fatura`** (N1) | é a prova do Bloco J2. ⚠️ **Fail-closed e VACUAMENTE VERDADEIRA num banco sem cargos**, que é o caso do PGlite — por isso ela **não é a prova sozinha**: o caso 3 do teste e o passo 4 de §11.6 são as outras duas (§5.10-B) |
+| 15 | 🔴 **`faturas` NÃO tem as colunas `contrato_id`, `setor_id`, `transacao_id` nem `vencimento`**, e **tem** `cliente_id` e `primeiro_vencimento`; **`fatura_itens` TEM `contrato_id`, `setor_id`, `vencimento` e `transacao_id`** — tudo lido em `information_schema.columns` | 🔴 **é a única asserção que enxerga um banco de dev com o schema da versão ANTERIOR desta spec.** `create table if not exists` não recria nada, e **todas as outras catorze passam verdes** sobre uma `faturas` com `contrato_id` — enquanto `emitir_fatura` grava numa coluna que não existe mais e a fase morre em `42703` na primeira emissão |
 
 > ### 🔴 A regra da passada vermelha, e ela vale para ESTE bloco
 >
@@ -1001,19 +1392,33 @@ Molde de `0058` §5.9. **Aplicar migration não é prova** de que ela fez efeito
 > migration inteira. ⚠️ **Este defeito já apareceu duas vezes, em fases
 > diferentes (04 e 05/09)**; na segunda, só a auditoria externa pegou.
 
-### 5.12 O rollback — `supabase/migrations/rollback/0059_down.sql`
+### 5.12 O rollback — `0060_down.sql`, e o `0059_down.sql` que NÃO desfaz nada
 
 Molde de `0058_down.sql`. **Ele não é uma migration**, e a ordem importa:
 
 ```
-1. drop function public.emitir_credito_de_fatura(uuid, numeric, text);
-2. drop function public.cancelar_fatura(uuid, text);
-3. drop function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text);
-4. alter table public.pedido_parcelas drop column if exists substituida_por_fatura_id;
-5. drop table public.fatura_creditos;
-6. drop table public.fatura_itens;      -- FK restrict para contrato_cobrancas
-7. drop table public.faturas;
+1. drop function public.previa_de_fatura(uuid, uuid[], jsonb, date);
+2. drop function public.emitir_credito_de_fatura(uuid, uuid, numeric, text);
+3. drop function public.cancelar_fatura(uuid, text);
+4. drop function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text);
+5. drop function public.montar_linhas_de_fatura(uuid, uuid[], jsonb, date);
+6. drop function public.posso_no_setor(uuid, uuid, public.permissao_cargo);
+7. alter table public.pedido_parcelas drop column if exists substituida_por_fatura_id;
+8. drop table public.fatura_creditos;
+9. drop table public.fatura_itens;      -- FK restrict para contrato_cobrancas e contratos
+10. drop table public.faturas;
+--  E o `update` do Bloco J2 NAO SE DESFAZ AQUI: tirar os verbos do cargo
+-- nivel 1 exigiria saber quem os tinha ANTES, e ninguem guardou. O arquivo
+-- diz isso no cabecalho.
 ```
+
+🔴 **`0059_down.sql` existe e não desfaz nada, e o arquivo tem de dizer por
+quê:** **o Postgres não remove valor de enum.** Não há `alter type ... drop
+value`; a única saída seria recriar o tipo, e ele é referenciado por
+`cargos.permissoes` e por toda policy do repo. **Um rollback desta fase deixa
+`faturar` e `creditar_fatura` no enum para sempre** — inertes, sem função que os
+leia. ⚠️ **Reaplicar a `0060` depois disso funciona**, porque a `0059` é
+`add value if not exists`.
 
 🔴 **O passo 4 vem ANTES dos `drop table`** — a coluna tem FK para `faturas`, e
 derrubar a tabela primeiro bate na constraint. ⚠️ **E o passo 4 destrói dado**:
@@ -1022,7 +1427,7 @@ rollback desta fase é irreversível deste lado, e o arquivo diz isso no cabeça
 
 ⚠️ **`0057_down.sql` e `0058_down.sql` ficam DESATUALIZADOS** no instante em que
 esta fase aplicar: os dois derrubam tabelas que agora têm FK vinda de cá
-(`fatura_itens` → `contrato_cobrancas`, `faturas` → `contratos`). **Ou a `0059`
+(`fatura_itens` → `contrato_cobrancas` e → `contratos`). **Ou a `0060`
 os atualiza, ou eles passam a mentir** — a escolha desta spec é **atualizar os
 dois**, acrescentando os três `drop table` desta fase no topo de cada um, com um
 comentário dizendo por quê. **Rollback não é migration**, então isso não toca em
@@ -1051,13 +1456,22 @@ faturado **assim que alguém abre**. **Dívida 192.**
 
 | Porta | Microprocesso | Onde | O que o gestor faz |
 |---|---|---|---|
-| **A ficha do contrato**, seção 6 | `10.1` | `FichaDoContrato.tsx`, seção nova | Vê o plano com as cobranças **faturáveis** marcadas, seleciona **zero ou mais**, acrescenta avulsos e emite — 🔴 **zero cobranças é a fatura só de avulsos** (§6.4, §10.3) |
-| **A aba Faturamento** | `10.2` | `/empresa/faturamento` (§10.2) | Vê **todas** as cobranças faturáveis do espaço num intervalo de vencimento, **agrupadas por contrato**, e emite **uma fatura por contrato** |
+| **A ficha do contrato**, seção 6 | `10.1` | `FichaDoContrato.tsx`, seção nova | Vê o plano com as cobranças **faturáveis** marcadas, seleciona **zero ou mais**, acrescenta avulsos e emite — 🔴 **zero cobranças é a fatura só de avulsos** (§6.4, §10.3). ⚠️ **A fatura que sai daí é do CLIENTE do contrato** (N5): ela pode ser aberta ali e sair com um item só |
+| **A aba Faturamento** | `10.2` | `/empresa/faturamento` (§10.2) | Vê **todas** as cobranças faturáveis do espaço num intervalo de vencimento, 🔴 **agrupadas por CLIENTE** (N5), e emite **uma fatura por cliente** — consolidando os contratos dele |
 
 🔴 **A aba não é conveniência: `10.2` é "apuração do PERÍODO", e período
 atravessa contratos.** Uma tela que só faturasse um contrato por vez faria o
 gestor abrir trinta fichas no dia 1º. **É por isso que esta fase paga uma aba
 nova**, com o custo de nav que §10.1 detalha.
+
+🔴 **E com N5 o agrupamento mudou de eixo, o que muda a tela e o número de
+faturas.** Antes: um cliente com três contratos gerava **três** faturas no mesmo
+dia. Agora: **uma**, com os itens dos três. ⚠️ **O agrupamento por cliente NÃO é
+uma soma cega:** o grupo mostra as cobranças **por contrato** dentro dele, com o
+setor de cada uma, porque é o setor que decide se o gestor pode emitir (§8.2,
+guarda 4). **Um grupo em que qualquer setor esteja fora do alcance vem com o
+botão de emitir desabilitado e o motivo escrito** — não com os itens
+silenciosamente escondidos, que faria o total do grupo mentir.
 
 ### 6.3 A consulta de `10.2`, e ela não custa índice nenhum
 
@@ -1087,8 +1501,18 @@ Nem tudo que se cobra estava previsto: **multa, hora extra, implantação, taxa 
 setup, reembolso de despesa**. O plano da `0058` não os tem e não deveria tê-los
 — ele é a régua da recorrência.
 
-**A forma:** `fatura_itens` com `cobranca_id` **nulo**, `descricao` livre e
-obrigatória, `valor` do gestor. Entram por `p_itens_avulsos jsonb`.
+**A forma:** `fatura_itens` com `cobranca_id` **nulo**, `contrato_id` **nulo**,
+`setor_id` **nulo**, `descricao` livre e obrigatória, `valor` do gestor e
+🔴 **`vencimento` próprio** (N4) — o do elemento do jsonb, ou `p_vencimento` se
+ele omitir. Entram por `p_itens_avulsos jsonb`:
+
+```json
+[{ "descricao": "Multa contratual", "valor": 500.00, "vencimento": "2026-10-10" }]
+```
+
+⚠️ **`vencimento` é a chave NOVA do payload**, e é ela que decide em qual título
+o avulso cai. **Omitir é legítimo** (cai no `p_vencimento`); **escrever lixo
+não** — é a sexta mensagem da guarda 9 (§8.2).
 
 🔴 **Uma fatura pode ser SÓ de avulsos** (zero cobranças) — é o caso da multa
 isolada. E **pode misturar** os dois, que é o caso do mês com hora extra.
@@ -1146,6 +1570,17 @@ combinado na hora da cobrança, que é a porta que `contrato_cobrancas` ser
 ### 7.2 🔴 Pro rata — a regra, em uma linha e sem ambiguidade
 
 **Dias corridos sobre os dias reais do PERÍODO DA COBRANÇA.**
+
+> 🔴 **A conta é POR ITEM, e cada item olha o SEU PRÓPRIO contrato (N5).** Onde
+> se lê `contrato` abaixo, leia **o contrato do item** — `fatura_itens.contrato_id`
+> —, nunca *"o contrato da fatura"*, que não existe mais. **A conta já estava
+> escrita assim** (ela sempre partiu de `cobranca.valor` e da periodicidade
+> daquele contrato); o que N5 muda é que **duas linhas da mesma fatura podem ter
+> periodicidades, vigências e datas de fim diferentes** — uma mensal e uma
+> trimestral, uma vigente e uma encerrada. ⚠️ **Logo `passo`, `dias_base` e
+> `dias` são variáveis DO LAÇO de §8.3 passo 2, e não valores calculados uma vez
+> antes dele.** Quem os içar para fora do laço "porque é o mesmo contrato" cobra
+> a periodicidade de um item em cima do outro.
 
 ```
 --  O PERIODO DA COBRANCA, e ele NEM SEMPRE E UM MES (ver abaixo).
@@ -1268,11 +1703,18 @@ mês, ou `data_fim`/`encerrado_em` no meio do mês.
 proíbe, e um pro rata opcional produziria duas faturas diferentes para o mesmo
 mês dependendo de quem clicou.
 
-⚠️ **O custo: não há prévia do valor proporcional antes de gravar** — o gestor
-vê o valor cheio no diálogo e o proporcional depois, no aviso e na ficha. **É o
-mesmo custo que a dívida 172 já registrou para o reajuste**, aceito pela mesma
-razão. **Dívida 195**, e é o `pro_rata: true` do retorno de §5.7 que faz o aviso
-poder dizê-lo na hora: *"Fatura 47 emitida — uma linha saiu proporcional"*.
+🔴 **E HÁ prévia do valor proporcional antes de gravar — é N6, e ela resolve a
+dívida 195.** `previa_de_fatura` (§8.6) devolve o pro rata **item a item, com os
+dias e a base**, calculado pela **mesma função** que a emissão usa. **O custo que
+a versão anterior aceitava — *"o gestor vê o valor cheio no diálogo e o
+proporcional depois"* — deixou de ser aceito**, e o motivo é o mesmo que vale
+para a D3: **conta de dinheiro não se confirma às cegas**.
+
+⚠️ **O que a prévia NÃO é: um interruptor.** Ela mostra; ela não deixa escolher
+outro valor. O pro rata continua automático e continua sem campo de UI — é B14, e
+N6 não o reabre. ⚠️ **E ela não reserva nada** (dívida 207): entre a prévia e a
+emissão alguém pode faturar a mesma cobrança, e quem fecha essa janela é a guarda
+10 mais o `get diagnostics` do passo 6 (§8.3), com `40001`.
 
 ---
 
@@ -1282,14 +1724,21 @@ poder dizê-lo na hora: *"Fatura 47 emitida — uma linha saiu proporcional"*.
 
 ```sql
 create or replace function public.emitir_fatura(
-  p_contrato uuid, p_conta uuid, p_cobrancas uuid[], p_itens_avulsos jsonb,
+  p_cliente uuid, p_conta uuid, p_cobrancas uuid[], p_itens_avulsos jsonb,
   p_vencimento date, p_observacao text)
-returns jsonb            --  {numero, parcelas_neutralizadas, parcelas_mantidas, pro_rata}
+returns jsonb  --  {numero, titulos, parcelas_neutralizadas, parcelas_mantidas, pro_rata}
 language plpgsql
 security definer
 set search_path = ''
 as $$ ... $$;
 ```
+
+🔴 **O primeiro parâmetro é `p_cliente`, e não `p_contrato` (N5).** A fatura é do
+cliente; os contratos vêm **das cobranças**, uma por item. ⚠️ **A troca é
+silenciosa no PostgREST se alguém errar o nome da chave no `rpc()`** — o
+parâmetro some, entra `null`, e a guarda 2 recusa com `P0002` dizendo *"cliente
+não encontrado"* em vez de *"você chamou errado"*. **É a única forma de esta
+mudança aparecer em runtime, e ela aparece cedo.**
 
 🔴 **`p_conta` é obrigatório e não tem default**, porque `contratos` **não tem
 `conta_id`** — só `pedidos` tem (`0054`). O título a receber precisa de conta, e
@@ -1297,25 +1746,56 @@ adivinhá-la ("a primeira conta do espaço") é o defeito que `0054:686-692`
 descreve para `setor_id` e recusa pelo mesmo motivo. ⚠️ **A tela lembra a última
 conta usada; o banco exige sempre.** **Dívida 196:** um `contratos.conta_id`
 resolveria isso e é uma migration futura.
+🔴 **E com N4 `p_conta` vale para TODOS os títulos da fatura**: uma conta por
+emissão, não uma por vencimento. **Títulos de vencimentos diferentes na mesma
+conta é o comportamento certo** — é a conta em que o cliente paga —, e um
+`p_contas uuid[]` seria parâmetro que ninguém pediu.
+
+🔴 **`p_vencimento` continua obrigatório, e MUDOU DE PAPEL (N4).** Ele não é mais
+*"o vencimento da fatura"*: é o **vencimento dos itens que não têm um**, isto é,
+dos avulsos que omitirem a chave. **Item de cobrança nunca o usa** — ele traz o
+vencimento do plano. ⚠️ **Quem "simplificar" fazendo todos os itens usarem
+`p_vencimento` volta a ter um título só e apaga N4 sem erro nenhum**, e é o caso
+9 do teste que enxerga isso.
 
 ### 8.2 As guardas, na ordem exata
 
 | # | Guarda | Erro |
 |---|---|---|
 | 1 | `auth.uid()` nulo | `28000` |
-| 2 | a linha do contrato, **`for update`**; não existe | `P0002` |
+| 2 | 🔴 **a linha do CLIENTE** (N5), **`for update`**; não existe | `P0002` |
 | 3 | vínculo **ativo** no espaço da linha | `42501` |
-| 4 | `posso_gerir_contrato(v_espaco, v_contrato.setor_id)` | `42501` |
-| 5 | 🔴 **o contrato tem de estar `'vigente'` E ter vigorado (`v_ja_vigorou`), OU estar `'encerrado'`** | `42501` |
+| 4 | 🔴 **`posso_no_setor(v_espaco, s, 'faturar')` para CADA setor distinto dos itens** (N1 + N5) — inclusive o **nulo** dos avulsos | `42501`, **com o setor nomeado** |
+| 5 | 🔴 **CADA contrato envolvido** tem de estar `'vigente'` E ter vigorado (`v_ja_vigorou`), OU estar `'encerrado'` | `42501` |
 | 6 | `p_conta` **nula**, ou de outro espaço, ou inexistente | `22023` |
 | 7 | `p_vencimento` **nula** | `22023` |
 | 8 | **nenhuma linha**: `p_cobrancas` nulo/vazio **e** `p_itens_avulsos` nulo/vazio | `22023` |
-| 9 | ⚠️ **quando `p_itens_avulsos` NÃO é nulo**: **não é array** · elemento sem `descricao` não-vazia · elemento com `valor` **nulo ou não numérico** · elemento com `valor` **negativo** · **mais de 20** elementos | `22023`, **uma mensagem por caso** (**cinco**) |
-| 10 | 🔴 **`p_cobrancas` tem UUID REPETIDO** (`array_length(p_cobrancas, 1) <> (select count(distinct x) from unnest(p_cobrancas) x)`) · e, por cobrança: **não existe** · é **de outro contrato** · está **cancelada** · 🔴 **já está faturada** · 🔴 **a competência ficou INTEIRAMENTE FORA da vigência** (`dias <= 0` pela conta de §7.2) | `22023`, **uma mensagem por caso** (**seis**) |
+| 9 | ⚠️ **quando `p_itens_avulsos` NÃO é nulo**: **não é array** · elemento sem `descricao` não-vazia · elemento com `valor` **nulo ou não numérico** · elemento com `valor` **negativo** · 🔴 **elemento com `vencimento` presente que NÃO é data** (N4) · **mais de 20** elementos | `22023`, **uma mensagem por caso** (**seis**) |
+| 10 | 🔴 **`p_cobrancas` tem UUID REPETIDO** (`array_length(p_cobrancas, 1) <> (select count(distinct x) from unnest(p_cobrancas) x)`) · e, por cobrança: **não existe** · 🔴 **é de um contrato que NÃO é de `p_cliente`** (N5) · está **cancelada** · 🔴 **já está faturada** · 🔴 **a competência ficou INTEIRAMENTE FORA da vigência** (`dias <= 0` pela conta de §7.2) | `22023`, **uma mensagem por caso** (**seis**) |
 | 11 | o **total** calculado é `<= 0` | `22023` |
 
-🔴 **A guarda 5 é o quinto consumidor de `v_ja_vigorou`** (§2.1), e a lista de
-status é **deliberadamente curta**:
+🔴 **As guardas 1–3 e 6–11 vivem em `montar_linhas_de_fatura`** (§8.3-A), e as
+**4 e 5 também** — logo **a prévia tem exatamente as mesmas onze**. ⚠️ **Nenhuma
+delas é repetida em `emitir_fatura`:** repetir seria a regra em dois lugares, que
+é o defeito que N6 existe para não cometer.
+
+> ### 🔴 A guarda 4 é a alçada de N5, e a ORDEM dela tem um porém honesto
+>
+> **Ela só pode ser avaliada depois que as linhas existem**, porque é a linha que
+> conhece o setor. ⚠️ **Logo ela roda DEPOIS da montagem — e antes de qualquer
+> `return` e de qualquer `insert`.** Nada é devolvido, nada é gravado e nada
+> vaza antes dela: a montagem acontece **dentro** da função, em memória.
+> **É a mesma ordem nas duas RPCs, porque é a mesma função.**
+>
+> **A mensagem nomeia o setor:** *"esta fatura tem itens do setor «Serviços», que
+> está fora do seu alcance — peça a quem responde por ele, ou emita duas
+> faturas."* 🔴 **E a recusa é INTEIRA:** não existe emitir os itens que dão e
+> descartar os outros. Descartar em silêncio produziria uma fatura que cobra
+> menos do que a tela mostrou.
+
+🔴 **A guarda 5 é o quinto consumidor de `v_ja_vigorou`** (§2.1) — **e agora ela
+roda uma vez por contrato distinto dos itens** (N5). A lista de status é
+**deliberadamente curta**:
 
 - **`'vigente'` sem ter vigorado** (`vigente_desde` no futuro) → **recusa**.
   Faturar antes de o contrato valer é cobrar por serviço que ainda não começou —
@@ -1328,6 +1808,11 @@ status é **deliberadamente curta**:
   pesquisa de 06/09 trouxe, e faturar aqui a desfaria;
 - **`'rascunho'`, `'em_analise'`, `'aprovado'`** → **recusa**. O combinado ainda
   muda.
+
+⚠️ **E a recusa da guarda 5 também é INTEIRA, pelo mesmo motivo da 4:** uma
+fatura com cobranças de dois contratos, um vigente e um cancelado, **não sai pela
+metade**. A mensagem nomeia o contrato, e o gestor tira aquela cobrança da
+seleção.
 
 ⚠️ **A guarda 6, 7, 8 e 11 têm perna `is null` EXPLÍCITA E PRIMEIRA**, com
 `22023`. **Guarda escrita como comparação não barra NULL** — `null <= 0` é
@@ -1390,35 +1875,49 @@ rodam na posição da tabela acima; **esta é a única que espera a conta**, e o
 
 🔴 **A régua das negativas do teste, e ela é a mesma da `0058`: uma negativa por
 `if` com mensagem própria.** Pernas que dividem `if` e mensagem dividem uma
-negativa; pernas com mensagem própria têm negativa própria. **São 16 negativas**
-(§11.2, caso 4) — **onze guardas, dezesseis mensagens de `22023`**, e a conta
-fecha assim: guarda 6 → **duas** · 7 → **uma** · 8 → **uma** · 9 → **cinco** ·
-10 → **seis** · 11 → **uma**. ⚠️ **A guarda 10 de `cancelar_fatura` (§9.2) tem
-duas pernas que DIVIDEM mensagem e por isso contam como UMA negativa** — e, de
-todo modo, é de outra RPC e não entra nesta soma.
+negativa; pernas com mensagem própria têm negativa própria. **São 17 negativas**
+(§11.2, caso 4) — **onze guardas, DEZESSETE mensagens de `22023`**, e a conta
+fecha assim: guarda 6 → **duas** · 7 → **uma** · 8 → **uma** · 9 → **seis** (a
+sexta é o `vencimento` inválido do avulso, N4) · 10 → **seis** · 11 → **uma**.
+⚠️ **Eram dezesseis antes de N4**; quem encontrar "dezesseis" em qualquer lugar
+desta spec achou um resto não propagado.
+⚠️ **As guardas 4 e 5 levantam `42501`, não `22023`, e por isso não entram nesta
+soma** — mas **têm negativa própria** no caso 3, e a de setor é a que prova N5.
+⚠️ **A guarda 9 de `cancelar_fatura` (§9.2) tem duas pernas que DIVIDEM mensagem
+e por isso contam como UMA negativa** — e, de todo modo, é de outra RPC e não
+entra nesta soma.
+
+### 8.3-A 🔴 `montar_linhas_de_fatura` — a função que as DUAS RPCs chamam (N6)
+
+**Ela é a fase inteira menos a escrita**, e é ela que torna a prévia impossível
+de divergir da emissão:
+
+| O que ela faz | Detalhe |
+|---|---|
+| **As onze guardas** de §8.2, na ordem | inclusive a 4 e a 5, **depois** da montagem e **antes** de devolver |
+| **Monta uma linha por item**, em memória | por cobrança: `contrato_id`, `setor_id` e `competencia` da cobrança, `vencimento` da cobrança, `valor_integral = cobranca.valor`, `valor` com o pro rata de §7.2, `pro_rata_dias`/`pro_rata_dias_base`. Por avulso: contrato, setor, competência e pro rata **nulos**, `vencimento` do payload ou `p_vencimento`, `valor_integral = valor` |
+| **Devolve `setof record`** | uma linha por item — nada agregado, nada formatado |
+
+🔴 **Ela NÃO numera, NÃO grava, NÃO carimba `faturada_em` e NÃO roda a D3.**
+Tudo isso é de `emitir_fatura`, e é exatamente por isso que a prévia pode chamar
+a mesma função sem escrever nada. ⚠️ **Um executor que "aproveitasse" para
+carimbar aqui transformaria a prévia numa emissão** — e o sintoma seria uma
+cobrança que some da lista de faturáveis só de o gestor abrir o diálogo.
 
 ### 8.3 O efeito, na ordem
 
-1. **numerar** — `coalesce(max(numero), 0) + 1` **por espaço**, sob
+1. 🔴 **chamar `montar_linhas_de_fatura`** — as onze guardas e todas as linhas
+   saem daqui, e `v_total` é a soma dos `valor` devolvidos. **É o mesmo cálculo
+   da guarda 11 e da prévia, feito uma vez**, nunca dois que possam divergir;
+2. **numerar** — `coalesce(max(numero), 0) + 1` **por espaço**, sob
    `uq_faturas_numero`; colisão devolve `23505` e **o app retenta** (molde de
    `contratos.numero`);
-2. 🔴 **MONTAR AS LINHAS EM MEMÓRIA E SOMAR — antes de qualquer `insert`.** Uma
-   estrutura local (array de registros) com uma entrada por cobrança de
-   `p_cobrancas` (`valor_integral = cobranca.valor`, `valor` com o **pro rata**
-   de §7.2, `pro_rata_dias`/`pro_rata_dias_base`) e uma por item avulso
-   (`valor_integral = valor`, pro rata **nulo**). `v_total` é a soma dos `valor`
-   dessa estrutura, e é **exatamente** a soma que a guarda 11 já avalia — **é o
-   mesmo cálculo, feito uma vez e reusado**, nunca dois cálculos que possam
-   divergir. 🔴 **É aqui também que a sexta perna da guarda 10 dispara**: se o
-   `dias` de alguma cobrança sair `<= 0` (competência fora da vigência, §7.2), o
-   `raise` com `22023` sai **deste laço**, ainda **antes** do primeiro `insert`
-   — **sobre o `dias` já calculado, sem recalcular**;
 3. **inserir `faturas`** 🔴 **já com `total = v_total`** (**nunca com `0`
    provisório**: `faturas_total_positivo` é `check`, e `check` **não é
    postergável** no Postgres — o `insert` com zero morre em `23514` e nenhuma
-   fatura nasce, §5.2), `cliente_id` e `setor_id` **em snapshot** do contrato,
-   `emitida_por = v_uid`;
-4. **inserir os itens de cobrança**, um por entrada da estrutura do passo 2 —
+   fatura nasce, §5.2), `cliente_id = p_cliente`, 🔴 **`primeiro_vencimento` = o
+   MENOR `vencimento` das linhas** (N4), `emitida_por = v_uid`;
+4. **inserir os itens de cobrança**, um por linha devolvida no passo 1 —
    **da estrutura, não recalculando o pro rata**;
 5. **inserir os itens avulsos**, pelo mesmo caminho;
 6. 🔴 **carimbar `faturada_em = now()`** nas cobranças —
@@ -1431,9 +1930,14 @@ todo modo, é de outra RPC e não entra nesta soma.
    própria (*"a soma dos itens gravados diverge do total da fatura"*), o que
    derruba a transação inteira. ⚠️ **É conferência, não guarda**: não entra na
    contagem de guardas nem na das mensagens de `22023` (§8.2);
-8. **criar a `transacao`** (§8.4);
-9. **a D3** (§8.5);
+8. 🔴 **criar UM TÍTULO POR `(vencimento, setor_id)`** e apontar os itens de
+   cada grupo para o seu (§8.4);
+9. **a D3, por contrato** (§8.5);
 10. **devolver o `jsonb`** de §5.7.
+
+⚠️ **O passo 1 mudou de dono, e a numeração dos passos mudou com ele.** Onde
+outras seções disserem *"o passo 2 monta as linhas"*, leia **passo 1**: a
+montagem saiu de dentro de `emitir_fatura` e virou `montar_linhas_de_fatura`.
 
 🔴 **Por que somar antes e conferir depois, em vez de gravar zero e atualizar.**
 O motivo original de *"a soma que vale é a que está gravada"* continua de pé — e
@@ -1448,36 +1952,82 @@ outras sessões vivas. **`get diagnostics` fecha a janela por conferência**, e 
 `40001` diz ao cliente que é para tentar de novo — não que os dados estavam
 errados.
 
-### 8.4 🔴 D2 — o título a receber
+### 8.4 🔴 D2 + N4 — os títulos a receber, um por vencimento
+
+> ### 🔴 A COLISÃO ENTRE N4 E N5, resolvida aqui e em nenhum outro lugar
+>
+> **N4 manda: um título por VENCIMENTO.** **N5 manda: a fatura pode ter itens de
+> setores diferentes.** Juntas, elas produzem um título que agruparia dois
+> setores — e **`transacoes.setor_id` é o eixo da DRE**: um título de dois
+> setores **não tem setor definível** e nasceria com `setor_id` nulo, caindo
+> **fora da DRE de todos**, em silêncio. **É exatamente o defeito que o
+> `update ... set setor_id = null` deste bloco existe para impedir**, entrando
+> pela porta da frente.
+>
+> 🔴 **A régua é `(vencimento, setor_id)`, e ela é MAIS granular que N4, nunca
+> menos.** Um título por vencimento continua verdadeiro em toda fatura de um
+> setor só — que é o caso comum. **Onde os setores divergem, o vencimento se
+> divide em dois títulos, cada um com o seu setor.** ⚠️ **A alternativa
+> descartada era o setor nulo no título misto**, e ela é indefensável: o dinheiro
+> existe, a DRE não o vê e ninguém descobre.
 
 ```sql
-insert into public.transacoes
-  (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, setor_id, criado_por)
-values (
-  v_espaco, p_conta, v_total,
-  'entrada'::public.tipo_transacao,
-  'Fatura #' || v_numero || coalesce(' - ' || v_cliente, ''),
-  p_vencimento,
-  false,                       --  PENDENTE. E o que a torna conta a receber.
-  v_contrato.setor_id,         --  EXPLICITO -- D5 de 0054
-  v_uid
-)
-returning id into v_tx;
+--  UM TITULO POR (vencimento, setor_id). O laco anda os GRUPOS das linhas
+-- montadas no passo 1, nunca as linhas uma a uma: duas competencias com o
+-- mesmo vencimento e o mesmo setor sao UM titulo, e e isso que faz a baixa
+-- ser por vencimento e nao por linha.
+for g in
+  select vencimento, setor_id, sum(valor) as valor
+    from v_linhas
+   group by vencimento, setor_id
+   order by vencimento
+loop
+  insert into public.transacoes
+    (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, setor_id, criado_por)
+  values (
+    v_espaco, p_conta, g.valor,
+    'entrada'::public.tipo_transacao,
+    --  O VENCIMENTO VAI NA DESCRICAO, e nao e enfeite: uma fatura de tres
+    -- meses gera tres linhas na tela de Lancamentos, e sem a data elas
+    -- ficam identicas. ASCII puro (5.0); `to_char` para nao depender de
+    -- locale.
+    'Fatura #' || v_numero || coalesce(' - ' || v_cliente, '')
+      || ' (venc. ' || to_char(g.vencimento, 'DD/MM/YYYY') || ')',
+    g.vencimento,
+    false,                     --  PENDENTE. E o que a torna conta a receber.
+    g.setor_id,                --  EXPLICITO -- D5 de 0054
+    v_uid
+  )
+  returning id into v_tx;
 
---  ATENCAO -- NAO E REDUNDANTE, E A OMISSAO E SILENCIOSA.
--- Com `contratos.setor_id` NULO o curto-circuito de `trg_preencher_setor`
--- (0031:123-125) NAO acontece e 0031:143-146 grava o setor de `auth.uid()`
--- -- que aqui e O EMISSOR. Sem estas duas linhas, toda fatura de contrato
--- sem setor cai na DRE do setor pessoal de quem emitiu, sem excecao e sem
--- aviso. Molde LITERAL da guarda 9a de aprovar_pedido (0054:667-694),
--- INCLUSIVE o `if`: incondicional, este update apagaria o snapshot
--- explicito do setor quando ele existe. Ver o item 2 abaixo.
-if v_contrato.setor_id is null then
-  update public.transacoes set setor_id = null where id = v_tx;
-end if;
+  --  ATENCAO -- NAO E REDUNDANTE, E A OMISSAO E SILENCIOSA.
+  -- Com o setor do grupo NULO o curto-circuito de `trg_preencher_setor`
+  -- (0031:123-125) NAO acontece e 0031:143-146 grava o setor de `auth.uid()`
+  -- -- que aqui e O EMISSOR. Sem estas duas linhas, todo titulo de item sem
+  -- setor (contrato sem setor, ou item AVULSO) cai na DRE do setor pessoal de
+  -- quem emitiu, sem excecao e sem aviso. Molde LITERAL da guarda 9a de
+  -- aprovar_pedido (0054:667-694), INCLUSIVE o `if`: incondicional, este
+  -- update apagaria o setor explicito quando ele existe.
+  --  E COM N4 ELE RODA DENTRO DO LACO: um `if` unico, fora, olharia um setor
+  -- so e deixaria os outros titulos com o setor do emissor.
+  if g.setor_id is null then
+    update public.transacoes set setor_id = null where id = v_tx;
+  end if;
 
-update public.faturas set transacao_id = v_tx where id = v_fatura;
+  --  OS ITENS DAQUELE GRUPO APONTAM PARA O TITULO. `is not distinct from`
+  -- no setor porque ele pode ser NULO nos dois lados, e `=` nao casa nulo --
+  -- com `=`, todo item de avulso ficaria com transacao_id NULO e a fatura
+  -- nasceria "sem titulo no caixa" sem erro nenhum.
+  update public.fatura_itens
+     set transacao_id = v_tx
+   where fatura_id  = v_fatura
+     and vencimento = g.vencimento
+     and setor_id is not distinct from g.setor_id;
+end loop;
 ```
+
+⚠️ **`faturas` NÃO recebe `update` nenhum aqui** — não há mais
+`faturas.transacao_id` (§5.2). Quem carrega o vínculo é o item.
 
 **Molde literal de `aprovar_pedido` (`0054:637-665`)**, com as três coisas que
 aquele bloco ensinou:
@@ -1485,9 +2035,9 @@ aquele bloco ensinou:
 1. 🔴 **`efetivada = false`** — é isto, e só isto, que faz a linha ser **conta a
    receber** e aparecer na **Agenda**, na **Fita de Caixa** e no **Painel**
    **sem construir nada novo nessas telas**. É a metade do valor desta fase;
-2. 🔴 **`setor_id` EXPLÍCITO**, vindo de `contratos.setor_id`. O gatilho
+2. 🔴 **`setor_id` EXPLÍCITO**, vindo de `fatura_itens.setor_id` (N5). O gatilho
    `trg_preencher_setor` respeita valor não nulo (`0031:123-125`) — mas **com
-   `contratos.setor_id` NULO o curto-circuito não acontece** e `0031:143-146`
+   o setor do grupo NULO o curto-circuito não acontece** e `0031:143-146`
    grava o setor de `auth.uid()`, **que aqui é o emissor**. ⚠️ **Logo o
    `update ... set setor_id = null` da guarda 9a de `aprovar_pedido`
    (`0054:667-694`) é OBRIGATÓRIO aqui também**, e pelo mesmo motivo: sem ele a
@@ -1501,10 +2051,23 @@ aquele bloco ensinou:
 3. **`criado_por = v_uid`**, e a autoria é imutável depois (`trg_autoria_imutavel`,
    `0032:509-512`).
 
-⚠️ **Uma `transacao` por FATURA, não uma por competência.** Uma fatura de três
-meses em atraso gera **um** título — é o que o cliente vai pagar, num boleto só.
-**Dívida 197:** quem quiser baixa parcial de uma fatura agrupada não tem como
-hoje; a saída é emitir três faturas.
+🔴 **UM TÍTULO POR VENCIMENTO (N4), e é isso que dá BAIXA PARCIAL.** Uma fatura
+de três meses em atraso gera **três** títulos, e o cliente que pagar um mês tem
+**um** deles efetivado — os outros dois continuam a receber, com os valores
+certos. **A versão anterior gerava um título só e proibia isso** (dívida 197,
+resolvida): *"quem quiser baixa parcial emite três faturas"* era resumo de
+implementação, não desenho de mercado. **Uma fatura, N duplicatas, é o padrão de
+ERP.**
+
+⚠️ **O custo aceito, e ele é de tela:** a lista de Lançamentos ganha **N** linhas
+por fatura em vez de uma. **É por isso que a descrição carrega o vencimento** —
+sem ele, três linhas idênticas de R$ 5.000 no mesmo dia parecem defeito de
+emissão duplicada, e alguém apagaria duas.
+
+⚠️ **E o que N4 NÃO dá:** baixa parcial **dentro** de um vencimento. Um cliente
+que pague metade de um título continua sem forma de registrar isso — o título é
+efetivado inteiro ou não é. **Dívida 197 fica aberta só nessa metade**, e a
+saída de mercado para ela é `12.x` (régua de cobrança), não esta fase.
 
 ### 8.5 🔴 D3 — a primeira fatura cancela as parcelas não efetivadas do pedido
 
@@ -1515,18 +2078,36 @@ nascer sem mexer nelas, **o mesmo dinheiro está lançado duas vezes**.
 
 🔴 **A `0058` só AVISAVA. Esta fase RESOLVE.**
 
-**Quando dispara:** `v_contrato.pedido_id is not null` **e** esta é a **primeira**
-fatura do contrato — `v_primeira` calculado **antes** do `insert` da fatura:
+🔴 **Com N5 a D3 é POR CONTRATO DOS ITENS, e não mais "o contrato da fatura".**
+Uma fatura que consolida três contratos do mesmo cliente pode neutralizar
+parcelas de **três pedidos diferentes** — ou de nenhum, ou de um só. **O laço
+anda os `contrato_id` DISTINTOS e não nulos dos itens**, e para cada um pergunta
+as duas coisas de sempre.
+
+**Quando dispara, para cada contrato `c` dos itens:** `c.pedido_id is not null`
+**e** esta é a **primeira** fatura **daquele contrato**:
 
 ```sql
+--  "PRIMEIRA FATURA DESTE CONTRATO" agora se pergunta pelo ITEM (N5), porque
+-- `faturas.contrato_id` nao existe mais. E o `<> v_fatura` e OBRIGATORIO: os
+-- itens desta fatura ja estao gravados quando a D3 roda (passo 9 vem depois
+-- do 4), e sem ele TODA fatura seria "nao primeira" e a D3 nunca rodaria --
+-- a dupla contagem voltaria inteira, sem erro nenhum.
 v_primeira := not exists (
-  select 1 from public.faturas f
-   where f.espaco_id = v_espaco and f.contrato_id = p_contrato);
+  select 1 from public.fatura_itens i
+   where i.espaco_id   = v_espaco
+     and i.contrato_id = c.id
+     and i.fatura_id  <> v_fatura);
 ```
+
+⚠️ **Fatura ANULADA continua contando como "primeira já houve"** — é o mesmo
+comportamento de antes, e o mesmo custo: a D3 dispara uma vez só, e se a primeira
+fatura for anulada a segunda não a refaz. **Risco 1 de §12, e ele não mudou.**
 
 **A operação, atômica, no molde de `cancelar_pedido` (`0054:834-869`):**
 
 ```
+PARA CADA CONTRATO DISTINTO DOS ITENS (N5), com pedido_id e primeira fatura:
 PRIMEIRA VARREDURA -- SO LE. Nada e apagado enquanto houver duvida.
   para cada pedido_parcelas do pedido de origem com transacao_id nao nulo:
     le a transacao;
@@ -1539,12 +2120,18 @@ SO ENTAO escreve --  E A ORDEM E O UPDATE PRIMEIRO, O DELETE DEPOIS:
   update public.pedido_parcelas
      set transacao_id = null,
          substituida_por_fatura_id = v_fatura
-   where pedido_id = v_contrato.pedido_id
+   where pedido_id = c.pedido_id
      and transacao_id = any (v_ids);
-  get diagnostics v_neutralizadas = row_count;
+  get diagnostics v_n = row_count;
+  v_neutralizadas := v_neutralizadas + v_n;   --  ACUMULA entre contratos
 
   delete from public.transacoes where id = any (v_ids);
 ```
+
+⚠️ **`v_neutralizadas` e `v_mantidas` ACUMULAM ao longo do laço de contratos** e
+são zerados **antes** dele, não dentro. Zerar dentro faz o retorno contar só o
+último contrato — **e o número parece plausível**, que é o pior tipo de erro
+desta fase.
 
 🔴 **A ORDEM É `update` E DEPOIS `delete`, E INVERTÊ-LA APAGA A D3 EM SILÊNCIO.**
 `pedido_parcelas.transacao_id` é FK **`on delete set null`** (`0054:308`). Com o
@@ -1599,10 +2186,82 @@ encerrado × cancelado ao ver um zero.
 (§9.2). Apagar transação é irreversível, e recriá-la exigiria inventar conta,
 data e setor. **Dívida 198**, e a tela do void diz isso **antes** de confirmar.
 
-⚠️ **E ela dispara UMA VEZ, na primeira fatura.** Faturas seguintes não olham o
-pedido — `v_primeira` é falso, e o bloco inteiro é pulado. **Um contrato cujo
-pedido ganhe parcelas novas depois (o que nada faz hoje) ficaria com dupla
-contagem outra vez** — dívida 199.
+⚠️ **E ela dispara UMA VEZ POR CONTRATO, na primeira fatura daquele contrato**
+(N5). Faturas seguintes não olham aquele pedido — `v_primeira` é falso para ele,
+e o bloco é pulado **para ele**. 🔴 **Numa fatura consolidada isso significa que
+a D3 pode rodar para um contrato e não rodar para o outro, na MESMA emissão** —
+e o retorno traz a soma. **Um contrato cujo pedido ganhe parcelas novas depois (o
+que nada faz hoje) ficaria com dupla contagem outra vez** — dívida 199.
+
+🔴 **E é por isso que N6 existe.** Com N5, *"quantas parcelas esta emissão vai
+apagar?"* deixou de ter resposta óbvia mesmo para quem conhece o sistema: são
+parcelas de **pedidos diferentes**, escolhidas por uma regra que roda por
+contrato. **A prévia (§8.6) diz quantas e QUAIS, antes de confirmar** — e a D3 é
+irreversível (dívida 198).
+
+### 8.6 🔴 N6 — `previa_de_fatura`, a quarta RPC, e ela só lê
+
+```sql
+create or replace function public.previa_de_fatura(
+  p_cliente uuid, p_cobrancas uuid[], p_itens_avulsos jsonb, p_vencimento date)
+returns jsonb
+language plpgsql
+security definer          --  E POR ISSO ELA TEM AS MESMAS GUARDAS
+set search_path = ''
+as $$ ... $$;
+```
+
+**Por que ela existe, e não é conforto:** a **D3 é irreversível e de mão única**
+(dívida 198) — ela apaga transações de parcelas de pedido, e anular a fatura
+**não as ressuscita**. Antes de N6, o gestor descobria quantas tinham sido
+apagadas **no aviso, depois de emitir** (dívida 201). 🔴 **Operação de dinheiro
+sem volta não se confirma às cegas.** E o pro rata tinha o mesmo problema pela
+outra porta (dívida 195): o valor cheio no diálogo, o proporcional só depois.
+
+**O retorno, e as três metades:**
+
+```json
+{
+  "total": 12500.00,
+  "itens": [
+    { "descricao": "Mensalidade 09/2026", "contrato_numero": 12, "setor": "Servicos",
+      "competencia": "2026-09-01", "vencimento": "2026-10-10",
+      "valor": 2500.00, "valor_integral": 5000.00,
+      "pro_rata_dias": 15, "pro_rata_dias_base": 30 }
+  ],
+  "titulos": [ { "vencimento": "2026-10-10", "setor": "Servicos", "valor": 2500.00 } ],
+  "parcelas_a_substituir": 3,
+  "parcelas": [
+    { "pedido_numero": 8, "parcela_numero": 2, "vencimento": "2026-10-05", "valor": 1500.00 }
+  ]
+}
+```
+
+| Metade | O que ela responde | Qual dívida ela paga |
+|---|---|---|
+| `total` + `itens` com `pro_rata_dias`/`pro_rata_dias_base` | *"quanto vai sair, e por que esta linha saiu menor"* | **195** |
+| `titulos` | 🔴 *"quantos lançamentos vão nascer no caixa, e em que datas"* — a pergunta que **N4 criou** | (nova) |
+| `parcelas_a_substituir` + `parcelas` | 🔴 *"o que a D3 vai apagar, nominalmente"* | **201**, e é a metade que **não pode faltar** |
+
+🔴 **Como a garantia de "nunca uma segunda implementação" é dada, e ela é
+estrutural:** as três primeiras metades saem **inteiras** de
+`montar_linhas_de_fatura` (§8.3-A) — a mesma função que `emitir_fatura` chama, com
+as mesmas onze guardas e a mesma conta de pro rata. **A quarta é a PRIMEIRA
+VARREDURA da D3** (§8.5), a que *"só lê"*, rodada sem a escrita que vem depois.
+⚠️ **Ela também é uma função só, e é o mesmo laço por contrato** — se a prévia
+tivesse a sua própria varredura, ela diria *"3 parcelas"* e a emissão apagaria
+duas, e ninguém saberia qual das duas mentiu.
+
+🔴 **`security definer` + leitura de valor = as MESMAS guardas, e a de alçada
+principalmente.** Uma prévia que devolvesse o valor de um contrato fora do
+alcance do chamador é **vazamento igual** ao de uma listagem — pior, porque
+ninguém procura vazamento numa tela que "não faz nada". ⚠️ **A guarda 4 usa o
+verbo `faturar`** (§5.10): quem não pode emitir não pode espiar.
+
+⚠️ **O que ela NÃO faz, escrito para ninguém "otimizar":** não numera, não grava,
+não carimba `faturada_em`, **não reserva nada** e não trava linha nenhuma. Entre
+a prévia e a emissão o mundo muda, e quem fecha essa janela é a guarda 10 mais o
+`get diagnostics` do passo 6 (§8.3), com `40001`. **Dívida 207.**
 
 ---
 
@@ -1621,25 +2280,46 @@ E a regra que atravessa as duas: **nunca apagar o documento** — nem anulado, n
 creditado.
 
 🔴 **"Faturada não se cancela, se credita" precisa de uma régua que o banco
-possa conferir**, senão vira estilo. **A régua desta fase, e são três condições
-CUMULATIVAS para o void:**
+possa conferir**, senão vira estilo. **A régua desta fase, e são TRÊS condições
+CUMULATIVAS para o void — todas FATOS, nenhuma calendário:**
 
 | # | Condição para `cancelar_fatura` | Se falhar |
 |---|---|---|
 | 1 | `status = 'emitida'` | `42501` — segunda chamada é **erro**, não noop |
-| 2 | **o título não foi recebido** — `transacao_id` nulo, ou a transação com `efetivada = false` | `55000`: *"o título desta fatura já foi recebido; emita uma nota de crédito"* |
+| 2 | 🔴 **NENHUM título foi recebido** (N4) — todo `fatura_itens.transacao_id` distinto ou é nulo, ou aponta para transação com `efetivada = false` | `55000`: *"esta fatura já teve título recebido; emita uma nota de crédito"* |
 | 3 | **nenhum crédito emitido** sobre ela | `55000`: *"esta fatura já tem nota de crédito; não se anula o que já foi creditado"* |
-| 4 | 🔴 **a fatura é do mês corrente** — `date_trunc('month', emitida_em) = date_trunc('month', current_date)` | `55000`: *"esta fatura é de competência fechada; emita uma nota de crédito"* |
 
-🔴 **A condição 4 é a tradução operacional de "faturada não se cancela".** Sem
-ela, "void" e "crédito" seriam escolha de humor: qualquer fatura antiga poderia
-sumir do histórico, e o mês fechado passaria a mudar depois de fechado. **Com
-ela, o void é o desfazer de um engano do mesmo mês**, que é o que ele é no
-mercado.
-
-⚠️ **É a decisão desta spec com mais chance de estar errada para este dono** —
-uma empresa pequena que fatura no dia 30 e percebe o erro no dia 2 fica sem void.
-**Está em §14 item 4, com o custo de reverter: baixo (uma condição a menos).**
+> ### 🔴 N2 — a QUARTA condição CAIU, e o motivo é de mercado
+>
+> A versão anterior exigia que **a fatura fosse do mês corrente**
+> (`date_trunc('month', emitida_em) = date_trunc('month', current_date)`). **Sai.**
+>
+> **Por quê, e são três razões independentes:**
+>
+> 1. 🔴 **O prazo de mercado é contado EM DIAS DESDE A EMISSÃO** — 5 a 30,
+>    conforme o município —, **nunca por mês fechado**. A régua de mês fazia quem
+>    emitiu no dia 30 perder o void **no dia seguinte**, e quem emitiu no dia 1º
+>    ter trinta dias. **É incoerente com o que ela dizia estar traduzindo;**
+> 2. 🔴 **O Volt não emite documento fiscal** (dívida 202): ele emite o
+>    **documento de cobrança**. **Nenhum prazo municipal o vincula**, então a
+>    régua importava uma restrição de um documento que esta fase não produz;
+> 3. 🔴 **E o risco que ela dizia cobrir já estava coberto — por construção.** O
+>    void só alcança fatura **sem nenhum título recebido** (condição 2): os
+>    títulos que ele apaga são todos `efetivada = false`, isto é **previsão não
+>    realizada**. 🔴 **Previsão pendente não está em mês fechado nenhum** — ela
+>    não entrou em resultado, não entrou em DRE fechada e não entrou em conciliação.
+>    **A condição 2 é a defesa real; a 4 era uma régua por cima dela.**
+>
+> ⚠️ **O que se perde, e é aceito:** uma fatura de dois anos atrás, nunca
+> recebida e nunca creditada, agora **pode ser anulada**. É o caso da cobrança
+> que o cliente nunca pagou e que ninguém quer mais cobrar — e anulá-la é o
+> **certo**: ela descarimba as competências, que voltam ao plano, e o título
+> fantasma some da previsão. ⚠️ **E `cancelamento_motivo` é obrigatório
+> (guarda 8): a trilha continua inteira.**
+>
+> 🔴 **A régua de tempo que resta é a do PRODUTO, não do banco:** a tela do void
+> mostra há quantos dias a fatura foi emitida, e avisa quando passa de 30. **Ela
+> avisa; não impede.**
 
 ### 9.2 `cancelar_fatura` — o void
 
@@ -1649,26 +2329,42 @@ returns integer          --  QUANTAS COBRANCAS VOLTARAM AO PLANO
 language plpgsql security definer set search_path = '' as $$ ... $$;
 ```
 
-**Guardas 1–4:** as comuns (`28000`, `P0002` na linha da fatura com `for
-update`, vínculo ativo, `posso_gerir_contrato` sobre `faturas.setor_id`).
-**Guardas 5–8:** as quatro condições de §9.1.
-**Guarda 9:** `p_motivo` nulo ou só espaços → `22023`. **Anulação sem motivo não
-é documento.**
-**Guarda 10:** o título existe e **foi alterado à mão** (`valor <> faturas.total`
-ou `data <> faturas.vencimento`) → `55000`, com a frase de `cancelar_pedido`:
-*"o título desta fatura foi alterado à mão no caixa; ajuste-o antes de anular"*.
+**São NOVE guardas** (eram dez; N2 tirou a do calendário):
 
-⚠️ **`valor <> faturas.total` só é uma comparação honesta AQUI**, e por causa da
-condição 3 (**nenhum crédito emitido**): sem créditos, o pendente **é** o total.
+**Guardas 1–3:** as comuns (`28000`, `P0002` na linha da fatura com `for
+update`, vínculo ativo).
+**Guarda 4:** 🔴 **`posso_no_setor(v_espaco, s, 'creditar_fatura')` para CADA
+setor distinto dos itens** (N1 + N5) → `42501`. ⚠️ **É `creditar_fatura`, e não
+`faturar`: anular é desfazer cobrança, e é disso que a segregação trata.**
+**Guardas 5–7:** as três condições de §9.1.
+**Guarda 8:** `p_motivo` nulo ou só espaços → `22023`. **Anulação sem motivo não
+é documento.**
+**Guarda 9:** 🔴 **algum título foi alterado à mão** — por título:
+`valor <> a soma dos itens daquele título` ou `data <> o vencimento daquele
+título` → `55000`, com a frase de `cancelar_pedido`: *"o título desta fatura foi
+alterado à mão no caixa; ajuste-o antes de anular"*.
+
+🔴 **A guarda 9 mudou de conta com N4, e a conta antiga passaria a mentir.**
+`valor <> faturas.total` só valia quando o título era **um**. Com N títulos, o
+total da fatura é a soma de todos, e comparar cada título contra ele acusaria
+adulteração em **toda** fatura de mais de um vencimento. ⚠️ **A comparação certa
+é POR TÍTULO, contra a soma dos itens que apontam para ele** — e o `where` é o
+mesmo do `update` de §8.4.
+
+⚠️ **A comparação continua honesta aqui por causa da condição 3** (nenhum crédito
+emitido): sem créditos, o pendente de cada título **é** a soma dos itens dele.
 🔴 **`emitir_credito_de_fatura` NÃO pode copiar esta expressão** — lá existem
-créditos por definição, e a comparação certa é contra o **saldo** (§9.3,
-guarda 9). **A frase é a mesma; a conta, não.**
+créditos por definição, e a comparação certa desconta os créditos **daquele
+título** (§9.3, guarda 10). **A frase é a mesma; a conta, não.**
 
 **O efeito, na ordem:**
 
-1. **apagar a `transacao`** — `delete from public.transacoes where id =
-   v_fatura.transacao_id`, e `faturas.transacao_id` fica nulo pelo `set null` da
-   FK. 🔴 **Apagar, e não contra-lançar**, e a justificativa é literal de
+1. 🔴 **apagar TODOS os títulos** (N4) — `delete from public.transacoes where id
+   in (select distinct i.transacao_id from public.fatura_itens i where
+   i.fatura_id = p_fatura and i.transacao_id is not null)`, e os
+   `fatura_itens.transacao_id` ficam nulos pelo `set null` da FK. ⚠️ **Todos
+   são pendentes por construção — é a condição 2**, e é isso que faz o passo ser
+   seguro. 🔴 **Apagar, e não contra-lançar**, e a justificativa é literal de
    `0054:725-732`: `transacoes` é o caixa **gerencial**, não um livro-razão; duas
    linhas de R$ 15.000 que se anulam inflam receita bruta em toda análise. **A
    linha que se apaga é uma PREVISÃO NÃO REALIZADA;**
@@ -1688,53 +2384,90 @@ linhas que tinha — *"nunca apagar"* é a regra que atravessa a tabela de §9.1
 🔴 **E as parcelas do pedido neutralizadas pela D3 NÃO voltam** (§8.5). O void
 desfaz a fatura, **não** o passado. A tela diz isso **antes** de confirmar:
 *"⚠️ As parcelas do pedido de origem substituídas por esta fatura não voltam."*
+⚠️ **Com N5 a frase precisa do plural certo:** uma fatura consolidada pode ter
+substituído parcelas de **vários** pedidos, e a tela nomeia quais — ela lê
+`pedido_parcelas` por `substituida_por_fatura_id`, que é o índice
+`idx_pedido_parcelas_substituida` (§5.6) sendo usado pela segunda vez.
 
 ### 9.3 `emitir_credito_de_fatura` — a nota de crédito
 
 ```sql
 create or replace function public.emitir_credito_de_fatura(
-  p_fatura uuid, p_valor numeric, p_motivo text)
-returns jsonb            --  {numero, efeito, saldo}
+  p_fatura uuid, p_titulo uuid, p_valor numeric, p_motivo text)
+returns jsonb            --  {numero, efeito, saldo_do_titulo, saldo_da_fatura}
 language plpgsql security definer set search_path = '' as $$ ... $$;
 ```
 
-**Guardas 1–4:** as comuns.
+**São DEZ guardas** (eram nove; N4 trouxe a do título):
+
+**Guardas 1–3:** as comuns.
+**Guarda 4:** 🔴 **`posso_no_setor(v_espaco, s, 'creditar_fatura')` para CADA
+setor distinto dos itens** (N1 + N5) → `42501`.
 **Guarda 5:** `status = 'emitida'` → senão `42501`. **Não se credita fatura
 anulada** — não há o que reduzir.
 **Guarda 6:** `p_valor` **nulo** → `22023`; `<= 0` → `22023` (mensagem própria).
-**Guarda 7:** `p_valor` **maior que o saldo creditável**
-(`total - coalesce(sum(creditos.valor), 0)`) → `22023`, com o saldo na mensagem:
-*"o crédito não pode passar do saldo da fatura, que é R$ X"*.
-**Guarda 8:** `p_motivo` nulo ou só espaços → `22023`.
-**Guarda 9:** o título existe, não está efetivado e **foi alterado à mão** →
+**Guarda 7:** 🔴 **`p_titulo`** (N4) — **nulo numa fatura com MAIS DE UM título**
+→ `22023`: *"esta fatura tem N títulos; escolha contra qual o crédito incide"* ·
+**não é título desta fatura** → `22023` (mensagem própria). ⚠️ **Nulo numa
+fatura de um título só é LEGÍTIMO** — é o caso comum, e a RPC o resolve sozinha.
+**Guarda 8:** `p_valor` **maior que o saldo do TÍTULO escolhido** → `22023`, com
+o saldo na mensagem: *"o crédito não pode passar do saldo deste título, que é
+R$ X"*.
+**Guarda 9:** `p_motivo` nulo ou só espaços → `22023`.
+**Guarda 10:** o título existe, não está efetivado e **foi alterado à mão** →
 `55000` (**mesma frase do void, NÃO a mesma expressão** — ver abaixo).
 
-🔴 **A expressão da guarda 9 é `transacoes.valor <> saldo_antes_deste_credito`,
-e NUNCA `<> faturas.total`.** O saldo é
-`faturas.total - coalesce(sum(fatura_creditos.valor), 0)` **antes** deste
-crédito — a mesma conta da guarda 7. A perna da data continua igual
-(`transacoes.data <> faturas.vencimento`).
+> ### 🔴 N4 obriga a escolher o título, e a RPC RECUSA distribuir sozinha
+>
+> Com um título por vencimento, *"creditar a fatura"* deixou de ser uma frase
+> completa: uma fatura de três vencimentos tem **três saldos**. **As três saídas
+> possíveis, e por que só uma serve:**
+>
+> | Saída | Veredito |
+> |---|---|
+> | **Distribuir o crédito entre os títulos** (proporcional, ou do mais antigo para o mais novo) | 🔴 **Recusada.** É a RPC **decidindo dinheiro pelo operador** — e as duas regras plausíveis dão resultados diferentes, sem que ninguém tenha escolhido. Pior: um crédito distribuído produz **N efeitos diferentes** (um título reduzido, outro removido), e `fatura_creditos.efeito` é **um** valor |
+> | **Creditar sempre a fatura inteira** | 🔴 **Recusada.** Volta a proibir o abatimento parcial, que é a razão de N4 existir |
+> | 🔴 **Exigir o título** | **É esta.** `p_titulo` é obrigatório onde há ambiguidade e dispensável onde não há |
+>
+> ⚠️ **Quem quiser creditar dois títulos emite DUAS notas de crédito** — o que é
+> o certo: são dois abatimentos, com dois números e dois motivos. **Dívida 206.**
+
+🔴 **A expressão da guarda 10 é `transacoes.valor <> saldo_do_TÍTULO_antes_deste_crédito`,
+e NUNCA `<> faturas.total`.** O saldo do título é **a soma dos itens que apontam
+para ele** menos **os créditos já emitidos contra ele**
+(`fatura_creditos` com aquele `titulo_id`) — a mesma conta da guarda 8. A perna
+da data compara com **o vencimento daquele título**, não com um vencimento da
+fatura, que não existe mais (§5.2).
 
 ⚠️ **Copiar a expressão do void torna o SEGUNDO crédito impossível, e o erro
-acusa uma edição que ninguém fez.** Um crédito parcial de R$ 300 sobre uma fatura
+acusa uma edição que ninguém fez.** Um crédito parcial de R$ 300 sobre um título
 de R$ 1.000 **reduz `transacoes.valor` para 700** — é a segunda linha da tabela
 de efeitos, logo abaixo. A partir daí `valor <> total` é **verdade permanente e
 legítima**, e um segundo crédito legítimo morreria em `55000` dizendo *"o título
 desta fatura foi alterado à mão no caixa"* sobre um valor que **a própria RPC
 escreveu**.
 
+🔴 **E N4 acrescentou uma SEGUNDA forma de errar a mesma guarda:** comparar o
+título contra `faturas.total` numa fatura de três títulos acusa adulteração em
+**todos os três, sempre, desde a emissão** — a fase pararia de creditar
+completamente. **A conta é sempre por título.**
+
 🔴 **A razão de a expressão do void poder ser mais simples é uma condição que só
 ele tem:** `cancelar_fatura` exige **nenhum crédito emitido** (§9.1, condição 3),
-logo lá o saldo **é** o total, sempre. **Aqui não é, e é justamente por isso que
-a nota de crédito existe.** ⚠️ **Quem "unificar por simetria" as duas expressões
-quebra a de cá** — é a mesma advertência do fim de §9.3, agora também na guarda.
+logo lá o saldo de cada título **é** a soma dos itens dele, sempre. **Aqui não é,
+e é justamente por isso que a nota de crédito existe.** ⚠️ **Quem "unificar por
+simetria" as duas expressões quebra a de cá.**
 
 🔴 **O efeito no dinheiro — as quatro pernas, e é aqui que a distinção do
 mercado vira código:**
 
+⚠️ **A tabela abaixo lê "o título" como o TÍTULO ESCOLHIDO** (`p_titulo`, ou o
+único da fatura), nunca a fatura inteira. **Os outros títulos da mesma fatura não
+são tocados por este crédito.**
+
 | Estado do título | O que a RPC faz | `efeito` gravado |
 |---|---|---|
-| `transacao_id` **nulo** | nada no caixa | `'sem_titulo'` |
+| o título escolhido **não existe** — todos os `fatura_itens.transacao_id` da fatura são nulos | nada no caixa | `'sem_titulo'` |
 | existe, **`efetivada = false`**, e o crédito **é menor** que o valor pendente | 🔴 **reduz** `transacoes.valor` pelo crédito | `'titulo_reduzido'` |
 | existe, **`efetivada = false`**, e o crédito **zera** o pendente | 🔴 **apaga a `transacao`** (previsão não realizada) | `'titulo_removido'` |
 | existe, 🔴 **`efetivada = true`** (o dinheiro **entrou**) | 🔴 **cria uma `transacao` de SAÍDA, `efetivada = false`**, no valor do crédito, gravada em `fatura_creditos.transacao_id` | `'devolucao_criada'` |
@@ -1748,15 +2481,15 @@ assinatura:** todos os cinco campos saem do que a fatura já tem.
 | Campo | Valor | Por quê |
 |---|---|---|
 | `conta_id` | 🔴 **a `conta_id` da própria `transacao` de ENTRADA** que está sendo creditada | o dinheiro entrou naquela conta; devolver por outra faria o saldo das duas mentir. **É a única perna em que a devolução tem fonte, e é por isso que ela só existe quando o título existe** |
-| `data` | 🔴 **`current_date`** — e **não** `faturas.vencimento` | a devolução é uma obrigação que **nasce hoje**, não uma promessa antiga. Datá-la no vencimento da fatura a jogaria no passado, onde ela apareceria como conta a pagar **já vencida** no instante em que nasce |
+| `data` | 🔴 **`current_date`** — e **não** o vencimento do título creditado | a devolução é uma obrigação que **nasce hoje**, não uma promessa antiga. Datá-la no vencimento a jogaria no passado, onde ela apareceria como conta a pagar **já vencida** no instante em que nasce |
 | `descricao` | `'Devolucao - Fatura #' \|\| v_numero \|\| coalesce(' - ' \|\| v_cliente, '')` | molde literal da entrada (§8.4), com o verbo trocado. ⚠️ **ASCII puro** (§5.0) |
 | `tipo` / `efetivada` | `'saida'::public.tipo_transacao`, `efetivada = false` | é **conta a pagar**: aparece nas contas a pagar e some quando alguém a pagar |
 | `criado_por` | `v_uid` | trilha, imutável depois (`trg_autoria_imutavel`) |
-| `setor_id` | 🔴 **`faturas.setor_id`, EXPLÍCITO** — mais o `update ... set setor_id = null` quando ele for nulo | idêntico a §8.4, e **pelo mesmo motivo** |
+| `setor_id` | 🔴 **o `setor_id` do TÍTULO creditado, EXPLÍCITO** (N5 — a fatura não tem setor) — mais o `update ... set setor_id = null` quando ele for nulo | idêntico a §8.4, e **pelo mesmo motivo**. ⚠️ **A devolução tem de cair no setor que recebeu a receita**, e é o título que sabe qual é |
 
 🔴 **A compensação de `setor_id` nulo é OBRIGATÓRIA aqui também, e o erro custa
 mais que na entrada.** `trg_preencher_setor` respeita valor não nulo
-(`0031:123-125`), mas **com `faturas.setor_id` nulo o curto-circuito não
+(`0031:123-125`), mas **com o setor do título nulo o curto-circuito não
 acontece** e `0031:143-146` grava o setor de `auth.uid()` — **que aqui é quem
 emitiu o crédito**. ⚠️ **O efeito é uma DESPESA lançada no setor do emissor**: a
 DRE dele ganha uma devolução que não é dele, e a do setor certo não a vê. **É o
@@ -1777,13 +2510,20 @@ exatamente o que a tabela de §9.1 proíbe. 🔴 **Quem "unificar por simetria" 
 duas regras quebra uma das duas** — está escrito dentro da função, e não só
 aqui.
 
-**O retorno:** `{numero, efeito, saldo}`, onde `saldo` é o **creditável restante
-depois deste crédito**. A tela compõe o aviso a partir de `efeito`:
+**O retorno:** `{numero, efeito, saldo_do_titulo, saldo_da_fatura}` — 🔴 **os
+DOIS saldos, e a chave `saldo` sozinha não existe mais** (N4). `saldo_do_titulo`
+é o que sobra **naquele** título depois deste crédito; `saldo_da_fatura` é
+`total` menos **todos** os créditos. ⚠️ **Uma chave só obrigaria a tela a
+adivinhar de qual saldo ela está falando**, e as duas frases são diferentes: *"o
+título de outubro ficou em R$ 700"* não é *"a fatura ainda tem R$ 4.700 a
+creditar"*.
+
+A tela compõe o aviso a partir de `efeito`:
 
 | `efeito` | Aviso |
 |---|---|
-| `'titulo_reduzido'` | *"Crédito 1 emitido — o título a receber caiu para R$ X."* |
-| `'titulo_removido'` | *"Crédito 1 emitido — o título a receber foi removido do caixa."* |
+| `'titulo_reduzido'` | *"Crédito 1 emitido — o título que vence em DD/MM caiu para R$ X."* |
+| `'titulo_removido'` | *"Crédito 1 emitido — o título que vence em DD/MM foi removido do caixa."* ⚠️ **e, se a fatura tiver outros títulos, a segunda metade:** *"os demais títulos desta fatura continuam a receber."* |
 | `'devolucao_criada'` | *"Crédito 1 emitido — a fatura já tinha sido recebida: uma **devolução de R$ X** entrou nas contas a pagar."* |
 | `'sem_titulo'` | *"Crédito 1 emitido — esta fatura não tinha título no caixa; nada mudou nas contas."* |
 
@@ -1815,7 +2555,17 @@ mudar duas linhas** — `nav-gaveta.spec.ts` e `empresa-shell.spec.ts` também
 tocam a nav, e uma contagem esquecida é vermelho no fecho, não na tarefa.
 
 🔴 **A aba nasce FUNCIONAL — sem `emDesenvolvimento`.** Ela tem apuração,
-seleção e emissão desde o primeiro dia.
+seleção, **prévia** e emissão desde o primeiro dia.
+
+🔴 **E a tela de CARGOS ganha dois checkboxes (N1), ao contrário do que esta
+seção prometia.** `faturar` e `creditar_fatura` entram na lista de verbos com
+rótulo em linguagem de gente — *"Emitir faturas"* e *"Anular faturas e emitir
+notas de crédito"* — e **`permissoes.spec.ts` e `VERBOS_DO_ADMIN_HOJE`
+(`app/tests/migration-0050.spec.ts:86`) mudam junto** (§5.10-B). ⚠️ **Este é o
+item da lista de fecho (§11.5) que o compilador não denuncia de jeito nenhum:**
+o verbo existe no banco, o Admin o tem, e a tela simplesmente **não o oferece a
+mais ninguém** — o sintoma é *"não consigo dar permissão de faturar ao meu
+financeiro"*, meses depois.
 
 ### 10.2 A aba `/empresa/faturamento` — `10.2`
 
@@ -1825,12 +2575,17 @@ seleção e emissão desde o primeiro dia.
    *"vencimento até o fim deste mês"*. 🔴 **Datas montadas por `split` da string
    ISO, nunca `new Date(iso)`** — em UTC-3 o `new Date` desloca um dia, e a
    competência de janeiro vira dezembro;
-2. **A lista, agrupada por contrato** — por grupo: cliente, número do contrato,
-   as cobranças faturáveis com competência, vencimento e valor, o **total do
-   grupo**, e um botão **"Emitir fatura"**. Seleção por checkbox, com o grupo
-   inteiro pré-selecionado;
+2. 🔴 **A lista, agrupada por CLIENTE** (N5) — por grupo: o cliente, e **dentro
+   dele as cobranças faturáveis quebradas por contrato**, cada uma com
+   competência, vencimento, **setor** e valor; o **total do grupo**; e um botão
+   **"Emitir fatura"**. Seleção por checkbox, com o grupo inteiro
+   pré-selecionado. ⚠️ **O setor aparece na linha porque é ele que decide a
+   alçada** (§8.2, guarda 4): um grupo com um setor fora do alcance vem com o
+   botão **desabilitado e o motivo escrito**, nunca com as linhas escondidas —
+   esconder faria o total do grupo mentir;
 3. **O bloco de faturas do período** — o que já foi emitido no intervalo, com
-   status, total e o estado do título.
+   status, total e 🔴 **o estado de CADA TÍTULO** (N4), nunca um estado só para
+   a fatura.
 
 ⚠️ **Estado vazio honesto:** *"Nenhuma cobrança a faturar neste período."* — e
 **não** *"nada encontrado"*, que confunde filtro vazio com base vazia.
@@ -1844,18 +2599,30 @@ códigos que `ehTabelaAusente` trata — ver §10.7.
 **A `0058` acrescentou a seção 5** (plano de cobrança + aditivos). **Esta fase
 acrescenta a 6, e NÃO renumera as cinco.**
 
-**O que ela mostra:** as faturas daquele contrato, mais recentes primeiro —
-número, data de emissão, vencimento, total, **status**, o **estado do título** e
-os créditos de cada uma.
+🔴 **O que ela mostra, e a leitura mudou de eixo com N5:** as faturas que
+**contêm ao menos um item deste contrato** — não mais *"as faturas do
+contrato"*, porque `faturas.contrato_id` não existe. A consulta parte de
+`fatura_itens` por `contrato_id` (índice 3b de §5.5) e traz a fatura por join.
+⚠️ **E a coluna de valor mostra DUAS coisas:** o total da fatura **e** quanto
+dela é deste contrato. **Mostrar só o total faria uma fatura consolidada parecer
+uma cobrança gigante de um contrato pequeno.**
 
-**Os estados do título, e são quatro:**
+Por fatura: número, data de emissão, total, **status**, os **títulos** e os
+créditos.
+
+🔴 **Os estados são POR TÍTULO (N4), e são quatro:**
 
 | Estado | Quando | Tom |
 |---|---|---|
-| *"a receber — vence em DD/MM"* | transação existe, `efetivada = false` | neutro |
+| *"a receber — vence em DD/MM"* | a transação daquele título existe, `efetivada = false` | neutro |
 | *"recebido"* | `efetivada = true` | positivo |
-| 🔴 *"título a receber removido do caixa — o valor não aparece em nenhuma previsão"* | `transacao_id` nulo numa fatura **`'emitida'`** | ⚠️ **aviso** (§5.1) |
+| 🔴 *"título a receber removido do caixa — o valor não aparece em nenhuma previsão"* | `transacao_id` nulo nos itens daquele vencimento, numa fatura **`'emitida'`** | ⚠️ **aviso** (§5.1) |
 | *"anulada"* | `status = 'cancelada'` | recolhido |
+
+🔴 **NÃO existe um estado agregado da fatura, e a ausência é decisão.** Uma
+fatura de três títulos pode ter um recebido, um pendente e um removido do caixa;
+qualquer palavra única ali seria falsa para dois terços do dinheiro. **A ficha
+lista os títulos, um por linha, com o vencimento na frente.**
 
 🔴 **O terceiro NÃO reusa o rótulo *"recebível removido"* de
 `PedidosDoEspaco.tsx`**, e o motivo está em §5.1: lá é estado benigno, aqui é
@@ -1866,9 +2633,15 @@ dependendo da linha de cima**, que é a lição da segunda auditoria da `0058`:
 
 | Botão | Só aparece se |
 |---|---|
-| **"Emitir fatura"** (na seção 5, sobre as cobranças) | `podeGerir` **e** contrato em curso **ou** `'encerrado'` — 🔴 **e NADA MAIS** |
-| **"Anular fatura"** | `podeGerir` **e** `status = 'emitida'` **e** título não recebido **e** sem créditos **e** fatura do mês corrente |
-| **"Emitir nota de crédito"** | `podeGerir` **e** `status = 'emitida'` **e** saldo creditável > 0 |
+| **"Emitir fatura"** (na seção 5, sobre as cobranças) | 🔴 **`podeFaturar`** (verbo `faturar`, N1) **e** contrato em curso **ou** `'encerrado'` — 🔴 **e NADA MAIS** |
+| **"Anular fatura"** | 🔴 **`podeCreditarFatura`** (verbo `creditar_fatura`, N1) **e** `status = 'emitida'` **e** 🔴 **NENHUM título recebido** (N4) **e** sem créditos — ⚠️ **e NÃO mais "fatura do mês corrente"** (N2) |
+| **"Emitir nota de crédito"** | 🔴 **`podeCreditarFatura`** **e** `status = 'emitida'` **e** saldo creditável > 0 |
+
+🔴 **Os dois verbos separam os botões, e é a segregação de N1 aparecendo na
+tela:** quem tem `faturar` e não tem `creditar_fatura` vê *"Emitir fatura"* e
+**não vê** os outros dois. ⚠️ **`podeGerir` (de `gerir_contratos`) não gateia
+mais nenhum destes três** — quem ficar com ele nos botões deixa a segregação
+inteira só no banco, e o sintoma é um botão que sempre recusa.
 
 🔴 **"Emitir fatura" NÃO exige cobrança faturável, e a exigência que estava aqui
 contradizia §6.4.** Uma fatura pode ser **só de avulsos** — multa isolada, taxa de
@@ -1893,10 +2666,12 @@ porta.
 |---|---|
 | `totalDosItens(itens)` | soma em **centavos inteiros** (`Math.round(v * 100)`), devolvendo reais. `null`/`[]` → **0** |
 | `saldoCreditavelDaFatura(fatura, creditos)` | `total - soma dos créditos`, em centavos. Nunca negativo |
+| 🔴 `titulosDaFatura(itens)` (N4) | agrupa os itens por **`(vencimento, setor_id)`** e soma — a **mesma régua de §8.4**, e é a pura que a ficha e o diálogo de crédito usam para listar os títulos. ⚠️ **Agrupar só por vencimento aqui faz a tela mostrar UM título onde o banco criou DOIS**, e o crédito passa a apontar para o título errado |
+| 🔴 `saldoDoTitulo(titulo, creditos)` (N4) | soma dos itens daquele título **menos os créditos com aquele `titulo_id`** — é a conta da guarda 8 de §9.3, do lado da tela |
 | `cobrancasFaturaveis(cobrancas, ate)` | as **não canceladas**, **não faturadas**, com `vencimento <= ate`. `null`/`[]` → `[]` |
-| `estadoDoTituloDaFatura(fatura, transacao)` | os quatro estados de §10.3, como união de strings |
+| `estadoDoTituloDaFatura(fatura, titulo, transacao)` | os quatro estados de §10.3, como união de strings — 🔴 **por título** |
 | `rotuloDeStatusDeFatura(status)` | o texto; **valor desconhecido devolve o próprio valor**, nunca string vazia — molde de `rotuloDeSituacao` (`lib/contratos.ts:330`) |
-| `podeAnularFatura(fatura, transacao, creditos, hoje)` | as quatro condições de §9.1, para gatear o botão |
+| `podeAnularFatura(fatura, titulos, creditos)` | 🔴 **as TRÊS condições de §9.1** (N2 tirou a quarta), para gatear o botão. ⚠️ **O parâmetro `hoje` SAIU** — sem régua de calendário ele não tem o que fazer ali, e um parâmetro inerte é o próximo a ser usado errado |
 
 🔴 **NÃO existe uma pura de pro rata.** A conta é do servidor (§7.4), e uma cópia
 dela no cliente seria a regra em dois idiomas — o que B14 proíbe e a dívida 103
@@ -1904,46 +2679,57 @@ já cobra. ⚠️ **A verificação disso é um `grep` no fecho**, não um teste
 `grep` por `pro_rata`/`proRata` em `app/src/` que **não** ache nenhuma divisão
 por dias. **Não se escreve teste para provar que uma função não existe.**
 
-⚠️ **`podeAnularFatura` DUPLICA as guardas 5–8 do banco**, e a duplicação é
-consciente — é a mesma classe de `podeAditarContrato` (`0058`, §9.3). **Quem
+⚠️ **`podeAnularFatura` DUPLICA as guardas 5–7 do banco** (eram 5–8 antes de N2),
+e a duplicação é consciente — é a mesma classe de `podeAditarContrato` (`0058`, §9.3). **Quem
 decide é o banco**; a pura só evita oferecer um botão que a RPC vai recusar.
 **Dívida 200.**
 
 ### 10.5 Serviços, hooks e tipos
 
-- **`services/faturamento.ts`** (novo): `listarFaturasDoContrato`,
+- **`services/faturamento.ts`** (novo): `listarFaturasDoContrato` (🔴 **por
+  `fatura_itens.contrato_id`**, N5), `listarFaturasDoCliente`,
   `listarFaturasDoPeriodo`, `listarItensDaFatura`, `listarCreditosDaFatura`,
-  `emitirFatura`, `cancelarFatura`, `emitirCreditoDeFatura`. 🔴 **`select` com
-  colunas nomeadas, nunca `*`** — `*` faria trafegar coluna que a tela não
-  mostra;
-- 🔴 **As três RPCs consomem o retorno.** `emitirFatura` e
+  `previaDeFatura`, `emitirFatura`, `cancelarFatura`, `emitirCreditoDeFatura`.
+  🔴 **`select` com colunas nomeadas, nunca `*`** — `*` faria trafegar coluna
+  que a tela não mostra;
+- 🔴 **As QUATRO RPCs consomem o retorno.** `previaDeFatura`, `emitirFatura` e
   `emitirCreditoDeFatura` devolvem **objetos**, não números: o corpo faz
   `const { data, error } = await supabase.rpc(...)` e **retorna o `data`
   tipado**. ⚠️ **O TypeScript não reclama de quem ignora um retorno** — foi
   exatamente esse o defeito que a `0058` §9.4 pegou em `encerrarContrato`, e ele
-  volta aqui em dobro;
-- **Hooks:** `useFaturasDoContrato(contratoId)`,
-  `useFaturasDoPeriodo(de, ate)`, `useCobrancasFaturaveis(de, ate)`, e as três
+  volta aqui em triplo;
+- **Hooks:** `useFaturasDoContrato(contratoId)`, `useFaturasDoCliente(clienteId)`,
+  `useFaturasDoPeriodo(de, ate)`, `useCobrancasFaturaveis(de, ate)`, e as
   mutações, **sem update otimista** (mostrar "fatura emitida" e reverter depois
-  que o banco recusou por alçada seria mentir sobre autorização);
-- 🔴 **`onSuccess` de `emitirFatura` invalida QUATRO chaves:** faturas do
-  contrato, **cobranças do contrato** (`faturada_em` mudou), **contratos** (o
-  selo *"sem plano"* e os totais) e 🔴 **pedidos** (a D3 apagou transações e
-  escreveu `substituida_por_fatura_id`). **Esquecer a quarta deixa a tela de
-  Vendas mostrando recebíveis que não existem mais**;
-- **`onSuccess` de `cancelarFatura`** invalida as mesmas quatro **menos**
+  que o banco recusou por alçada seria mentir sobre autorização).
+  🔴 **A prévia é `useMutation`, e NÃO `useQuery`.** Ela é `security definer`,
+  tem guardas que levantam `42501` e depende de uma seleção que o usuário está
+  montando: como query ela dispararia a cada clique de checkbox, encheria o cache
+  de resultados que o próximo clique invalida e transformaria uma recusa de
+  alçada em erro de tela sem ninguém ter pedido nada;
+- 🔴 **`onSuccess` de `emitirFatura` invalida CINCO chaves:** faturas do
+  contrato, **faturas do cliente** (N5), **cobranças** (`faturada_em` mudou),
+  **contratos** (o selo *"sem plano"* e os totais) e 🔴 **pedidos** (a D3 apagou
+  transações e escreveu `substituida_por_fatura_id`). **Esquecer a última deixa a
+  tela de Vendas mostrando recebíveis que não existem mais**;
+- **`onSuccess` de `cancelarFatura`** invalida as mesmas cinco **menos**
   pedidos (a D3 não volta, §9.2);
 - **`traduzirErroDeFatura`** — novo, no molde de `traduzirErroDeContrato`
   (`lib/services/contratos.ts:606`, mapa em `:550`), com o mapa `TEXTOS_22023`
   cuja chave é o **`message` cru e exato** que a RPC levanta. 🔴 **Uma chave por
-  MENSAGEM, não por guarda:** `emitir_fatura` tem **11 guardas** e **16
+  MENSAGEM, não por guarda:** `emitir_fatura` tem **11 guardas** e 🔴 **17
   mensagens** de `22023` (a guarda 10 tem **seis** — a sexta é a da competência
-  fora da vigência, §8.2 —; a 9, **cinco**; a 6, duas; a 7, a 8 e a 11, uma cada).
+  fora da vigência, §8.2 —; a 9, **seis** — a sexta é o `vencimento` inválido do
+  avulso, N4 —; a 6, duas; a 7, a 8 e a 11, uma cada).
   **Toda mensagem sem chave cai no genérico
-  sem erro nenhum que denuncie a falta.** Mais as de `55000` das duas outras
-  RPCs, que têm o próprio ramo;
+  sem erro nenhum que denuncie a falta.** Mais as **duas** mensagens novas de
+  `p_titulo` em `emitir_credito_de_fatura` (§9.3, guarda 7) e as de `55000` das
+  outras RPCs, que têm o próprio ramo. 🔴 **E as de `42501` das guardas 4 e 5
+  ganham ramo próprio também**, porque a de setor **nomeia o setor** e o texto
+  genérico *"você não tem permissão"* esconderia justamente o que o gestor
+  precisa saber para agir;
 - **`app/src/types/database.ts`** ganha as três tabelas, a coluna nova em
-  `pedido_parcelas` e as três RPCs. ⚠️ **Escrito à mão** — dívidas
+  `pedido_parcelas` e as **quatro** RPCs. ⚠️ **Escrito à mão** — dívidas
   93/110/153 se repetindo, registradas e não consertadas.
   🔴 **E ganha o `Relationships` de `pedido_parcelas` → `faturas`**, sem o qual o
   embed `fatura_substituta:faturas(numero)` de §10.6 **não resolve no tipo** e a
@@ -2081,11 +2867,18 @@ hover.
 ⚠️ **Regra dura em todo `expect` negativo: âncora positiva na mesma prova.**
 "Foi recusado" só vale acompanhado de "e quem devia conseguir, conseguiu".
 
-🔴 **NENHUMA DATA FIXA.** Esta fase é sobre competência, vencimento e **mês
-corrente** (a condição 4 do void, §9.1): `current_date`,
-`date_trunc('month', current_date)`, `date_trunc('month', current_date) -
-interval '2 months'`; `page.clock.setFixedTime` no smoke. ⚠️ **Vale para as
-fixtures**, e o docblock do arquivo diz isso na primeira linha.
+🔴 **NENHUMA DATA FIXA.** Esta fase é sobre competência e vencimento:
+`current_date`, `date_trunc('month', current_date)`,
+`date_trunc('month', current_date) - interval '2 months'`;
+`page.clock.setFixedTime` no smoke. ⚠️ **Vale para as fixtures**, e o docblock do
+arquivo diz isso na primeira linha.
+⚠️ **N2 tirou a razão MAIS forte desta regra e ela continua valendo por si.** O
+void não olha mais o mês da emissão, então o teste não precisa mais fabricar
+*"fatura do mês passado"* para a condição 4 — **mas continua precisando de datas
+relativas** para o pro rata, para o vencimento dos títulos e para a competência.
+🔴 **E a fatura emitida há dois meses passou a ser uma ÂNCORA POSITIVA em vez de
+uma negativa:** ela **anula**, e é assim que o caso 7 prova que a régua de
+calendário saiu.
 🔴 **E a regra da `0058` continua: toda asserção de competência compara o MÊS**,
 nunca a data completa — comparar com `'2026-11-01'` é data fixa por outra porta.
 
@@ -2098,31 +2891,54 @@ nunca a data completa — comparar com `'2026-11-01'` é data fixa por outra por
   crédito de 300 → **700**; com créditos somando o total → **0**; 🔴 **nunca
   negativo** (com um crédito maior que o total, que o banco recusa mas a tela
   pode ver por dado velho) → **0**;
+- 🔴 **`titulosDaFatura`** (N4): itens de **dois vencimentos** → **dois**
+  títulos, com as somas certas; itens do **mesmo vencimento e mesmo setor** →
+  **um**; 🔴 **itens do mesmo vencimento e SETORES DIFERENTES → DOIS** (a
+  asserção que prende a régua `(vencimento, setor)` de §8.4 do lado da tela — sem
+  ela, um agrupamento só por vencimento passa nas outras duas); **e o par de
+  setor nulo**: dois itens avulsos do mesmo vencimento → **um** título (o
+  agrupamento casa nulo com nulo, como o `is not distinct from` do banco);
+- 🔴 **`saldoDoTitulo`** (N4): título de 1.000 sem crédito → **1.000**; com um
+  crédito de 300 **daquele título** → **700**; ⚠️ **e a asserção que separa os
+  títulos: um crédito de 300 de OUTRO título não muda este** → **1.000**. **Sem
+  ela, uma conta que somasse todos os créditos da fatura passa nas duas
+  primeiras** e mostra saldo a menos em toda fatura de mais de um título;
 - **`cobrancasFaturaveis`**: a cancelada **não** entra; 🔴 **a faturada não
   entra**; a de vencimento **posterior** ao `ate` não entra; **e a âncora** — a
   viva, não faturada, vencendo antes, **entra**; `null`/`[]` → `[]`;
 - **`estadoDoTituloDaFatura`**: os **quatro** estados, um por prova, 🔴 **e o par
   que separa `'removido'` de `'anulada'`** — a mesma `transacao_id` nula com
-  `status` diferente dá respostas diferentes;
+  `status` diferente dá respostas diferentes. 🔴 **Mais a prova de N4: na MESMA
+  fatura, um título recebido e outro pendente dão estados DIFERENTES** — sem
+  ela, uma função que olhasse a fatura em vez do título passa em todas as
+  anteriores, porque todas têm um título só;
 - **`rotuloDeStatusDeFatura`**: os dois valores → o texto; valor desconhecido →
   **o próprio valor**, nunca string vazia;
-- **`podeAnularFatura`**: 🔴 **cinco provas, uma por condição mais a âncora** —
-  fatura do mês, não recebida, sem crédito → `true`; a **mesma** fatura recebida
-  → `false`; a **mesma** com um crédito → `false`; a **mesma** com
-  `emitida_em` no **mês passado** → `false`; `status = 'cancelada'` → `false`.
+- **`podeAnularFatura`**: 🔴 **cinco provas, e a quarta INVERTEU com N2** —
+  fatura não recebida e sem crédito → `true`; a **mesma** com **um dos títulos**
+  recebido → `false` (🔴 **N4: basta um**, e a prova usa uma fatura de **dois**
+  títulos com só o primeiro efetivado — com um título só, uma função que olhasse
+  *"algum"* e outra que olhasse *"todos"* dariam a mesma resposta); a **mesma**
+  com um crédito → `false`; 🔴 **a mesma emitida há DOIS MESES → `true`** (N2: a
+  régua de calendário saiu, e esta prova é a que fica vermelha se alguém a
+  restaurar); `status = 'cancelada'` → `false`.
 
 ⚠️ **Verificação de ausência, no fecho e não como teste:** o `grep` por
 `pro_rata`/`proRata` de §10.4.
 
-### 11.2 Migração em PGlite — `app/tests/migration-0059.spec.ts`
+### 11.2 Migração em PGlite — `app/tests/migration-0060.spec.ts`
 
 Molde de `migration-0058.spec.ts`, com `bancoComMigrationsReais()` (sem `ate` —
 o disco inteiro), `criarUsuario`, `comoUsuario`, `erroDe`. **Cenário base
 reusado das fases anteriores**, mais uma fábrica que leva um contrato até
-`'vigente'` **com plano gerado** — o pré-requisito de quase todo caso daqui — e
-uma que cria um contrato **vindo de pedido aprovado** (para a D3).
+`'vigente'` **com plano gerado** — o pré-requisito de quase todo caso daqui —,
+uma que cria um contrato **vindo de pedido aprovado** (para a D3) e 🔴 **uma que
+dá ao MESMO cliente dois contratos em SETORES diferentes** (para N5).
 
-**Oito casos, e o teto é este.**
+🔴 **DEZ casos, e o teto é este.** Eram oito; N6 trouxe o caso 9 (a prévia) e N3
+trouxe o caso 10 (a leitura por setor). ⚠️ **Nenhum dos dois cabia num caso
+existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
+única coisa desta fase que se prova **sem escrever nada**.
 
 1. 🔴 **As três tabelas existem, são SELADAS e legíveis.** `select` funciona para
    os três atores (**âncora positiva**); 🔴 **`insert`, `update` E `delete`
@@ -2133,15 +2949,23 @@ uma que cria um contrato **vindo de pedido aprovado** (para a D3).
    **Mais uma âncora:** `select` em `pedido_parcelas` continua funcionando e
    `insert` nela continua dando `42501` (o `alter table` de §5.6 não reabriu
    nada).
-2. 🔴 **`emitir_fatura` — o caminho feliz e as QUATRO asserções que o definem.**
-   O gestor com `gerir_contratos` emite sobre **duas** cobranças: o retorno é um
-   **objeto** com `numero = 1`; a fatura tem `total` = soma das duas; **as duas
-   cobranças ficam com `faturada_em` NÃO NULA**. Segunda emissão sobre outra
-   cobrança → `numero = 2` (numeração **por espaço**). 🔴 **E a terceira
-   asserção é a ponte (D2): existe UMA `transacao` de `tipo = 'entrada'`,
-   `efetivada = false`, `valor` = total, `data` = `p_vencimento`, e
-   `faturas.transacao_id` aponta para ela.** ⚠️ **Mais a invariante de espaço:
-   `transacoes.espaco_id = faturas.espaco_id`** — a prova que substitui a FK
+2. 🔴 **`emitir_fatura` — o caminho feliz e as CINCO asserções que o definem.**
+   O gestor 🔴 **com `faturar`** (N1) emite sobre **duas** cobranças **de
+   vencimentos diferentes**: o retorno é um **objeto** com `numero = 1`; a fatura
+   tem `total` = soma das duas e 🔴 **`primeiro_vencimento` = o MENOR dos dois**
+   (N4 — nem o `p_vencimento`, nem o maior); **as duas cobranças ficam com
+   `faturada_em` NÃO NULA**. Segunda emissão sobre outra cobrança → `numero = 2`
+   (numeração **por espaço**). 🔴 **E a terceira asserção é a ponte (D2 + N4):
+   nascem DUAS `transacoes` de `tipo = 'entrada'`, `efetivada = false`, cada uma
+   com o `valor` do seu item e a `data` do SEU vencimento; `retorno.titulos = 2`;
+   e os dois `fatura_itens.transacao_id` apontam cada um para o seu.**
+   ⚠️ **A metade "dois" é a prova inteira de N4, e ela só existe porque os
+   vencimentos diferem:** com duas cobranças do mesmo vencimento, uma
+   implementação que gerasse um título só passaria verde. 🔴 **Logo o caso tem
+   uma TERCEIRA emissão, de duas cobranças do MESMO vencimento e do mesmo setor,
+   que devolve `titulos = 1`** — o par é o que prende a régua nos dois sentidos.
+   ⚠️ **Mais a invariante de espaço:
+   `transacoes.espaco_id = fatura_itens.espaco_id`** — a prova que substitui a FK
    composta impossível (§5.1), molde do caso 3 de `migration-0054.spec.ts`.
    🔴 **E a QUARTA asserção, que é a única defesa automática do risco 2 (§12): o
    `setor_id` da `transacao`.** Duas pernas, no mesmo caso:
@@ -2156,23 +2980,52 @@ uma que cria um contrato **vindo de pedido aprovado** (para a D3).
    `update ... set setor_id = null` da guarda 9a (§8.4) AUSENTE** — que é
    exatamente o defeito que ela existe para pegar. **É a mesma família do teste
    verde falso: expect negativo sem âncora.**
-3. 🔴 **A alçada e o estado.** Negativas: o gerente com **`aprovar_desconto` e
-   não `gerir_contratos`** → `42501`, **zero faturas** (é este cenário e não
-   "vendedor sem verbo nenhum": com o outro, um implementador que copiasse o
-   predicado de Vendas passaria verde); contrato **`'aprovado'`** → `42501`;
+   🔴 **E a QUINTA asserção, nova com N4/N5: a fatura com DOIS SETORES no MESMO
+   vencimento gera DOIS títulos**, um por setor, cada um com o seu `setor_id` e a
+   soma dos seus itens. ⚠️ **Sem ela, um agrupamento só por vencimento passa em
+   (a) e em (b)** — as duas têm um setor só — **e produz um título de dois
+   setores que nasce com o setor de um deles**, jogando metade da receita na DRE
+   errada, ou com nulo, jogando tudo fora da DRE.
+3. 🔴 **A alçada e o estado.** Negativas: 🔴 **quem tem `gerir_contratos` e NÃO
+   tem `faturar`** → `42501`, **zero faturas** (N1 — é este cenário e não
+   "vendedor sem verbo nenhum": **com o outro, uma implementação que tivesse
+   deixado a alçada em `gerir_contratos` passaria verde**, e essa é exatamente a
+   troca que N1 fez); contrato **`'aprovado'`** → `42501`;
    🔴 **contrato `'vigente'` com `vigente_desde` no FUTURO → `42501`** (a guarda
    5, o quinto consumidor de `v_ja_vigorou`); 🔴 **contrato `'cancelado'` →
    `42501`**; **e a âncora do outro lado: contrato `'encerrado'` com uma cobrança
    vencida viva → EMITE** (sem ela, uma guarda escrita como `status = 'vigente'`
    passa em todas as negativas e mata o caso de uso real).
-4. 🔴 **As guardas de argumento — DEZESSEIS negativas, uma por `if` com mensagem
+   🔴 **E as TRÊS de N1 e N5, que são o coração desta rodada:**
+   **(a)** o **verbo separado**: quem tem `faturar` e **não** tem
+   `creditar_fatura` **emite** e, sobre a fatura que acabou de emitir,
+   `cancelar_fatura` e `emitir_credito_de_fatura` devolvem **`42501`** — com a
+   âncora do outro lado, quem tem `creditar_fatura` **anula**. ⚠️ **Sem o par, um
+   executor que desse os dois atos ao mesmo verbo passa em tudo, e a segregação
+   de funções — que é a razão inteira de N1 — não existe;**
+   **(b)** 🔴 **a ALÇADA MULTI-SETOR (N5): fatura com itens de DOIS setores,
+   emissor que alcança só UM → `42501`, zero faturas** — e **a mensagem nomeia o
+   setor**. ⚠️ **Mais as DUAS âncoras, e as duas são obrigatórias:** o mesmo
+   emissor emitindo **só os itens do setor que ele alcança** → **passa**; e um
+   emissor de escopo `tudo` emitindo **os dois setores juntos** → **passa**. **Sem
+   a primeira âncora, uma RPC que recusasse toda fatura multi-contrato passaria
+   na negativa; sem a segunda, uma que recusasse toda fatura multi-setor
+   também.**
+   **(c)** 🔴 **a concessão de N1: um espaço criado por `criar_espaco_empresa`
+   DEPOIS da migration tem o cargo Admin com `faturar` e `creditar_fatura`** —
+   é a prova do `enum_range` (`0054:1140-1167`) e a segunda das três de §5.10-B.
+   ⚠️ **Ela NÃO prova o retroativo do Bloco J2** (no PGlite não há cargo
+   pré-existente): esse é o passo 4 de §11.6, em produção, com foto de antes.
+4. 🔴 **As guardas de argumento — DEZESSETE negativas, uma por `if` com mensagem
    própria**, todas com `erroDe(...)` comparando **`22023`** e todas seguidas de
    **`count(*) = 0` em `faturas`**: `p_conta` nula · `p_conta` de outro espaço ·
    `p_vencimento` nula · **nenhuma linha** (cobranças e avulsos vazios) ·
    `p_itens_avulsos` **não é array** · avulso com `descricao` só de espaços ·
-   avulso com `valor` nulo · avulso com `valor` negativo · **21 avulsos** (o
+   avulso com `valor` nulo · avulso com `valor` negativo · 🔴 **avulso com
+   `vencimento` que não é data** (N4) · **21 avulsos** (o
    teto) · 🔴 **`p_cobrancas` com o MESMO UUID DUAS VEZES** · cobrança
-   **inexistente** · cobrança **de outro contrato** · cobrança **cancelada** ·
+   **inexistente** · 🔴 **cobrança de um contrato de OUTRO CLIENTE** (N5 — era
+   "de outro contrato", que deixou de ser erro) · cobrança **cancelada** ·
    🔴 **cobrança JÁ FATURADA** · 🔴 **cobrança com a COMPETÊNCIA FORA DA
    VIGÊNCIA** · **total zero**.
    🔴 **A da competência fora da vigência é a que prova a sexta perna da guarda
@@ -2194,8 +3047,8 @@ uma que cria um contrato **vindo de pedido aprovado** (para a D3).
    repetido leva asserção de VALOR, e não só de código:** com o array repetido a
    RPC recusa, e **na âncora — o mesmo par de cobranças sem repetição — o
    `faturas.total` é a soma de DUAS linhas, não de quatro**.
-   ⚠️ **A âncora positiva das dezesseis é o caso 2** — sem ela, uma RPC que
-   recusasse **tudo** passaria nas dezesseis.
+   ⚠️ **A âncora positiva das dezessete é o caso 2** — sem ela, uma RPC que
+   recusasse **tudo** passaria nas dezessete.
    🔴 **É `erroDe(...)` comparando o código, nunca `toBeTruthy()`:** sem as
    guardas, as chamadas falham do mesmo jeito — a de conta com `23503`, as de
    nulo com `23502` —, e um teste escrito como *"deu erro"* **passa verde com as
@@ -2241,19 +3094,40 @@ uma que cria um contrato **vindo de pedido aprovado** (para a D3).
    contrato devolve `parcelas_neutralizadas = 0`** (dispara uma vez só, §8.5).
    ⚠️ **Sem a última, uma implementação que rodasse a D3 em toda fatura passaria
    nas quatro primeiras** e apagaria recebíveis a cada mês.
-7. 🔴 **`cancelar_fatura` — o void e o descarimbo.** Fatura do mês, não recebida,
-   sem crédito: a RPC devolve **o número de cobranças descarimbadas**; 🔴 **as
-   cobranças voltam com `faturada_em` NULA e podem ser faturadas de novo** (a
-   segunda emissão sobre a mesma cobrança **passa** — a âncora que prova o
-   descarimbo); a `transacao` **não existe mais**; `faturas.transacao_id` é nulo;
+   🔴 **E a SEXTA, nova com N5 — a D3 POR CONTRATO.** Uma fatura consolidada com
+   itens de **dois** contratos do mesmo cliente, **os dois vindos de pedido**,
+   sendo esta a primeira fatura de **um** deles e a segunda do outro:
+   `parcelas_neutralizadas` conta **só as do primeiro**, e as parcelas do segundo
+   pedido **continuam intactas**. ⚠️ **Sem ela, duas implementações erradas
+   passam nas cinco anteriores**: a que decide `v_primeira` uma vez para a fatura
+   (e apaga parcelas de um contrato já faturado antes) e a que zera o contador
+   dentro do laço (e reporta só o último). **É a asserção mais barata de não
+   escrever e a que enxerga a colisão de N5 com a D3.**
+7. 🔴 **`cancelar_fatura` — o void e o descarimbo.** Fatura de **dois títulos**,
+   nenhum recebido, sem crédito: a RPC devolve **o número de cobranças
+   descarimbadas**; 🔴 **as cobranças voltam com `faturada_em` NULA e podem ser
+   faturadas de novo** (a segunda emissão sobre a mesma cobrança **passa** — a
+   âncora que prova o descarimbo); 🔴 **as DUAS `transacoes` não existem mais e
+   os DOIS `fatura_itens.transacao_id` ficaram nulos** (N4 — com um título só, um
+   `delete` que apagasse "o primeiro" passaria verde);
    `status = 'cancelada'` **e os itens continuam lá** (`count(*)` inalterado).
-   As negativas, **todas com âncora**: segunda chamada → `42501`; fatura com
-   título **recebido** → `55000`; fatura **com crédito** → `55000`; 🔴 **fatura
-   emitida no MÊS PASSADO → `55000`** (a condição 4, §9.1) — e a âncora é a
-   mesma fatura emitida **neste** mês, que anula; `p_motivo` vazio → `22023`.
-   🔴 **E as DUAS da guarda 10 — o título ALTERADO À MÃO no caixa, `55000`, uma
-   asserção por perna.** Antes da chamada, um `update` direto em `transacoes`
-   sobre o título da fatura, simulando o financeiro que o ajustou pela tela de
+   As negativas, **todas com âncora**: segunda chamada → `42501`; 🔴 **fatura com
+   UM dos dois títulos recebido → `55000`** (N4: basta um, §9.1 condição 2 — com
+   a asserção de estado ao lado: **o outro título continua existindo**, porque
+   uma RPC que apagasse antes de levantar passaria só no código); fatura **com
+   crédito** → `55000`; `p_motivo` vazio → `22023`.
+   🔴 **E a que INVERTEU com N2, e é a prova de que a régua de calendário saiu:
+   a fatura emitida há DOIS MESES, não recebida e sem crédito, ANULA** — e as
+   cobranças dela voltam ao plano. ⚠️ **Antes esta mesma chamada tinha de dar
+   `55000`.** **Uma implementação que mantivesse a condição 4 falha aqui e em
+   nenhum outro lugar.**
+   🔴 **E as DUAS da guarda 9 — o título ALTERADO À MÃO no caixa, `55000`, uma
+   asserção por perna** (era a guarda 10; N2 tirou uma da frente). ⚠️ **E o
+   `update` que simula a adulteração vai num título de uma fatura de DOIS**, para
+   exercer a comparação POR TÍTULO de §9.2: uma guarda que comparasse contra
+   `faturas.total` acusaria adulteração nos dois **desde a emissão** e nunca
+   deixaria anular nada. Antes da chamada, um `update` direto em `transacoes`
+   sobre **um** dos títulos daquela fatura, simulando o financeiro que o ajustou pela tela de
    Lançamentos: **(a)** `valor = valor + 10` → `55000`; **(b)** `data = data + 1`
    → `55000`. ⚠️ **A perna da DATA é a que ninguém escreve**, e sem ela uma guarda
    que só compare valor passa nas duas provas de código. 🔴 **E cada uma leva a
@@ -2265,7 +3139,7 @@ uma que cria um contrato **vindo de pedido aprovado** (para a D3).
    10 escrita estas duas chamadas não levantam nada**: o void roda feliz sobre um
    título editado, e um teste que só afirmasse *"recusou"* ficaria verde com a
    guarda inteira ausente. ⚠️ **As duas pernas dividem a MESMA mensagem**, logo
-   elas **não** mexem na contagem de dezesseis negativas de §8.2, que é de
+   elas **não** mexem na contagem de dezessete negativas de §8.2, que é de
    `emitir_fatura`.
    🔴 **E a asserção que prova a mão única da D3: as parcelas neutralizadas
    continuam com `transacao_id` nulo depois do void.**
@@ -2274,7 +3148,11 @@ uma que cria um contrato **vindo de pedido aprovado** (para a D3).
    - título pendente, crédito **parcial** → `efeito = 'titulo_reduzido'` e
      🔴 **`transacoes.valor` caiu exatamente pelo crédito**;
    - título pendente, crédito **total** → `efeito = 'titulo_removido'`, a
-     `transacao` **não existe mais**, `faturas.transacao_id` nulo;
+     `transacao` **não existe mais**, os `fatura_itens.transacao_id` **daquele
+     título** ficaram nulos — 🔴 **e os itens do OUTRO título da mesma fatura
+     continuam apontando para o dele** (N4). ⚠️ **Sem esta segunda metade, uma
+     RPC que apagasse todos os títulos da fatura passa** e destrói dinheiro que
+     ninguém creditou;
    - 🔴 **título RECEBIDO** (`efetivada = true`) → `efeito = 'devolucao_criada'`,
      🔴 **a entrada continua intacta, com o mesmo valor e ainda efetivada**, e
      **nasce UMA `transacao` de `tipo = 'saida'`, `efetivada = false`**, apontada
@@ -2283,20 +3161,33 @@ uma que cria um contrato **vindo de pedido aprovado** (para a D3).
      apagasse a entrada passa na primeira e falha aqui. 🔴 **Mais os campos da
      saída, que a spec fixa e ninguém adivinha** (§9.3): `conta_id` **igual ao da
      entrada**, `data = current_date` (**não** o vencimento da fatura) e
-     `setor_id` **da fatura** — com a **perna do setor nulo**, no mesmo molde da
-     quarta asserção do caso 2: fatura **sem setor**, creditada por usuário **com
-     setor**, e a saída nasce com `setor_id` **NULO**;
+     `setor_id` 🔴 **do TÍTULO creditado** (N5 — a fatura não tem setor) — com a
+     **perna do setor nulo**, no mesmo molde da quarta asserção do caso 2: título
+     **sem setor**, creditado por usuário **com setor**, e a saída nasce com
+     `setor_id` **NULO**. ⚠️ **E a asserção que N5 obriga: numa fatura de dois
+     setores, a devolução nasce com o setor do título ESCOLHIDO**, não com o do
+     primeiro item da fatura;
    - 🔴 **O SEGUNDO crédito parcial sobre o MESMO título pendente — e ele é o par
-     que prova a guarda 9 (§9.3).** Sobre a fatura de 1.000 já reduzida a 700 por
-     um crédito de 300, um segundo crédito de 200 **PASSA**, devolve
-     `efeito = 'titulo_reduzido'`, `saldo = 500`, e `transacoes.valor` cai para
-     **500**. ⚠️ **Sem esta asserção, uma guarda 9 que compare
+     que prova a guarda 10 (§9.3).** Sobre um título de 1.000 já reduzido a 700
+     por um crédito de 300, um segundo crédito de 200 **PASSA**, devolve
+     `efeito = 'titulo_reduzido'`, `saldo_do_titulo = 500`, e `transacoes.valor`
+     cai para **500**. ⚠️ **Sem esta asserção, uma guarda 10 que compare
      `transacoes.valor <> faturas.total` — a expressão do void — passa em todas
      as outras provas deste caso e recusa o segundo crédito em produção com
      `55000`, acusando edição manual que a própria RPC fez.** **É a asserção mais
      barata de esquecer e a única que enxerga aquele defeito;**
-   - `transacao_id` nulo → `efeito = 'sem_titulo'`, **nada muda em `transacoes`**;
-   - 🔴 **AS DUAS DA GUARDA 9 — o título alterado à mão, `55000`, uma por perna.**
+   - `transacao_id` nulo → `efeito = 'sem_titulo'`, **nada muda em `transacoes`**,
+     🔴 **e `fatura_creditos.titulo_id` nasce NULO** — a única linha em que isso é
+     legítimo, e é o que `fatura_creditos_titulo_coerente` (§5.4) prende;
+   - 🔴 **AS DUAS DE `p_titulo` (N4, guarda 7), e são o par que prova que a RPC
+     não adivinha:** numa fatura de **dois** títulos, `p_titulo` **nulo** →
+     `22023` (*"escolha contra qual"*), e um `p_titulo` que é título **de outra
+     fatura** → `22023` com mensagem própria. ⚠️ **As duas âncoras:** numa fatura
+     de **um** título, `p_titulo` nulo **PASSA** (é o caso comum, e sem esta
+     âncora uma RPC que exigisse sempre o título passaria nas duas negativas e
+     quebraria a emissão do dia a dia); e na fatura de dois, `p_titulo` correto
+     **PASSA e reduz SÓ aquele**;
+   - 🔴 **AS DUAS DA GUARDA 10 — o título alterado à mão, `55000`, uma por perna.**
      Sobre uma fatura de 1.000 **sem crédito nenhum**, um `update` direto em
      `transacoes` antes da chamada: **(a)** `valor = 950` → um crédito de 100
      morre em `55000`; **(b)** `data = vencimento + 1` → o mesmo `55000`. 🔴 **Com
@@ -2309,18 +3200,72 @@ uma que cria um contrato **vindo de pedido aprovado** (para a D3).
      contra um `total` de 1.000: as duas provas juntas são o que separa *"o título
      não bate com o SALDO"* (adulteração) de *"o título não bate com o TOTAL"* (a
      própria RPC trabalhando) — a distinção inteira de §9.3. ⚠️ **Sem estas duas,
-     uma implementação SEM a guarda 9 passa nas quatro pernas do efeito e em todas
-     as outras negativas deste caso**, e títulos ajustados à mão são corrompidos
-     em silêncio;
+     uma implementação SEM a guarda 10 passa nas quatro pernas do efeito e em
+     todas as outras negativas deste caso**, e títulos ajustados à mão são
+     corrompidos em silêncio;
    - as negativas: `p_valor` nulo → `22023`; `p_valor = 0` → `22023`;
-     🔴 **`p_valor` maior que o saldo → `22023`**, com a âncora do outro lado —
-     **o crédito exatamente igual ao saldo PASSA**; `p_motivo` vazio → `22023`;
-     fatura `'cancelada'` → `42501`;
+     🔴 **`p_valor` maior que o saldo DO TÍTULO → `22023`** (N4), com a âncora do
+     outro lado — **o crédito exatamente igual ao saldo do título PASSA**.
+     ⚠️ **E a asserção que separa os dois saldos: numa fatura de dois títulos de
+     1.000 cada, um crédito de 1.500 contra UM deles é RECUSADO** — mesmo cabendo
+     no total da fatura. **Sem ela, uma guarda que comparasse com
+     `faturas.total` passa em todas as outras;** `p_motivo` vazio → `22023`;
+     fatura `'cancelada'` → `42501`; 🔴 **e a de N1: quem tem `faturar` e não tem
+     `creditar_fatura` → `42501`**;
    - 🔴 **e a numeração: o segundo crédito da mesma fatura é `numero = 2`, e o
      primeiro crédito de OUTRA fatura é `numero = 1`** — o par que prova que o
      número é **por fatura** (sem ele, um `max` global passa).
+9. 🔴 **`previa_de_fatura` (N6) — e o caso inteiro é sobre ela CONCORDAR com a
+   emissão.**
+   - 🔴 **A asserção que define o caso: a prévia e a emissão sobre EXATAMENTE a
+     mesma seleção devolvem o MESMO total, os MESMOS pro rata (dias e base, item
+     a item) e os MESMOS títulos (vencimentos e valores).** ⚠️ **A comparação é
+     entre as DUAS chamadas, na mesma prova** — não contra números escritos à mão
+     no teste. **Contra literais, as duas podem estar erradas juntas e o teste
+     fica verde; entre si, uma segunda implementação do pro rata aparece na
+     hora**, que é a única coisa que N6 pode quebrar em silêncio;
+   - 🔴 **`parcelas_a_substituir` da prévia = `parcelas_neutralizadas` do retorno
+     da emissão**, no cenário do caso 6, **e a lista `parcelas` nomeia as mesmas
+     parcelas que ficaram com `substituida_por_fatura_id` preenchida.** ⚠️ **É a
+     metade que paga a dívida 201**, e sem ela a prévia pode dizer "3" e a
+     emissão apagar 2;
+   - 🔴 **A PROVA DE QUE ELA NÃO ESCREVE, e são quatro contagens antes e depois:**
+     `faturas`, `fatura_itens`, `transacoes` e as cobranças com `faturada_em`
+     **não nula** ficam **inalteradas** depois de chamar a prévia. ⚠️ **Sem esta
+     asserção, uma prévia que carimbasse `faturada_em` passa em todas as outras**
+     — e o sintoma em produção seria uma cobrança que some da lista de faturáveis
+     só de o gestor abrir o diálogo;
+   - **as negativas, e são as mesmas guardas:** cobrança **já faturada** →
+     `22023`; **nenhuma linha** → `22023`; 🔴 **quem não tem `faturar` →
+     `42501`**; 🔴 **e a de alçada multi-setor: emissor que alcança um dos dois
+     setores → `42501`, sem devolver valor nenhum** — ⚠️ **esta é a que impede a
+     prévia de virar porta de vazamento**, e ela não tem substituto: a RPC é
+     `security definer` e leria os dois contratos sem reclamar.
+   ⚠️ **A âncora positiva de todas elas é a primeira asserção deste caso.**
+10. 🔴 **A leitura por SETOR (N3) — e este é o único caso que não escreve nada.**
+    Cenário: um espaço com **dois setores**, uma fatura com itens **só do setor
+    A**, e três atores — o **dono** (escopo `tudo`), um funcionário de escopo
+    `setor` **no setor A** e um de escopo `setor` **no setor B**.
+    - **âncoras positivas:** o dono **vê** a fatura, os itens e os créditos; o do
+      **setor A vê os três** também;
+    - 🔴 **a negativa que é a decisão inteira: o do setor B NÃO vê a fatura, NÃO
+      vê os itens e NÃO vê os créditos** — `count(*) = 0` nas três, e **não
+      `42501`**: é `select`, e RLS **filtra** (`CLAUDE.md`);
+    - 🔴 **a perna da AUTORIA: uma fatura emitida PELO funcionário do setor B, com
+      itens do setor A, É VISÍVEL PARA ELE** (`emitida_por`). ⚠️ **Sem ela, a
+      quarta perna do predicado de §5.8 pode estar ausente e todas as outras
+      asserções passam** — e quem emitiu perde de vista o que emitiu;
+    - 🔴 **a fatura SÓ DE AVULSOS (itens sem setor): o do setor A NÃO a vê, e o
+      emissor vê** — é a dívida 205 escrita como asserção, para que ela seja um
+      fato conhecido e não uma descoberta;
+    - ⚠️ **e a prova de que a cadeia de policies NÃO RECURSA**: as três leituras
+      acima **retornam**, em vez de levantar
+      `infinite recursion detected in policy for relation`. **É a armadilha de
+      §5.8, e ela não falha em código nenhum — falha em runtime, na primeira
+      leitura.**
 
-⚠️ **Os casos 2 a 8 DEVEM nascer vermelhos** — asserção antes da guarda existir
+⚠️ **Os casos 2 a 9 DEVEM nascer vermelhos**  — e o **10 também**, que é de
+leitura mas depende das policies de N3 — — asserção antes da guarda existir
 (regra 1 do `docs/HARNESS.md:144`), com o vermelho pré-conserto **colado
 literalmente** no relatório. 🔴 **E o Bloco K na passada vermelha afere só o que
 existe** (§5.11) — senão o rollback da transação deixa **todos** os casos
@@ -2328,20 +3273,27 @@ vermelhos pelo mesmo motivo e apaga o sinal.
 
 **O que este arquivo NÃO prova, de propósito** (dívida 69, corte do dono em
 03/09, mantido): isolamento entre espaços, cascade de `espacos`, o
-`0059_down.sql`, e o `alter default privileges` — `pg_default_acl` depende dos
+`0060_down.sql`, e o `alter default privileges` — `pg_default_acl` depende dos
 papéis do Supabase e não sobrevive ao PGlite. **Escrito no docblock**, para
 ninguém supor cobertura que não existe.
 
 ### 11.3 O que **não** ganha teste, e por quê
 
 - **A ordem dos gatilhos.** As três tabelas novas **não têm gatilho nenhum**;
-- **`permissoes.spec.ts`.** **Não há verbo novo** (§5.10); nada a atualizar;
-- **A conta do pro rata no cliente.** Ela não existe (§10.4);
-- 🔴 **O gate de `podeGerir` nos botões da seção 6 e da aba.** Decisão
-  consciente: `podeGerirContrato` já tem unit, o lado do banco tem a negativa do
-  caso 3, e o que sobra é a **composição em JSX** — que só um segundo smoke
-  alcançaria. **A política é UM smoke por fase.** ⚠️ **A defesa é a forma** (cada
-  linha da tabela de §10.3 carrega o próprio estado) **e o roteiro manual**;
+- 🔴 **`permissoes.spec.ts` MUDA, e esta linha era o oposto disso.** N1 traz dois
+  verbos: aquele arquivo e `VERBOS_DO_ADMIN_HOJE`
+  (`app/tests/migration-0050.spec.ts:86`) **têm de crescer**, e o segundo **fica
+  vermelho sozinho** quando o enum cresce — é o guardião da `0050` funcionando
+  como foi desenhado (`0054:1155-1162`). ⚠️ **Não é teste novo desta fase: é
+  atualização obrigatória de teste existente**, e está na lista de §11.5;
+- **A conta do pro rata no cliente.** Ela não existe (§10.4) — 🔴 **e N6 não a
+  cria**: a prévia é do **servidor**, e a tela só exibe o que ela devolveu;
+- 🔴 **O gate dos verbos nos botões da seção 6 e da aba.** Decisão
+  consciente: os predicados de verbo já têm unit, o lado do banco tem as
+  negativas do caso 3, e o que sobra é a **composição em JSX** — que só um
+  segundo smoke alcançaria. **A política é UM smoke por fase.** ⚠️ **A defesa é a
+  forma** (cada linha da tabela de §10.3 carrega o próprio estado) **e o roteiro
+  manual**;
 - 🔴 **Os quatro avisos de `efeito`** (§9.3). São quatro composições de string; o
   banco prova os quatro `efeito` no caso 8, e a tela não tem prova. ⚠️ **É a
   lacuna mais cara desta lista**, porque a de `'devolucao_criada'` é a única que
@@ -2354,26 +3306,36 @@ ninguém supor cobertura que não existe.
   `?.[0]?.numero` no lugar de `?.numero` passa em TODA a suíte** e só aparece no
   **passo 3 do roteiro manual** (§15), que é condição de parada. **É a segunda
   lacuna mais cara desta lista**, e a defesa é a regra escrita em §10.6;
-- **A prévia de "N parcelas serão substituídas" antes de emitir.** 🔴 **Ela nem
-  existe** — a D3 é decidida no servidor e contada no retorno, e uma prévia na
-  tela repetiria a primeira varredura em JavaScript. **Dívida 201:** o gestor só
-  sabe quantas parcelas foram substituídas **depois** de emitir.
+- 🔴 **A TELA da prévia** (N6). O banco prova a RPC inteira no caso 9 — os
+  números, a concordância com a emissão e o fato de ela não escrever —, mas
+  **nenhum teste prova que o diálogo mostra as parcelas antes de confirmar**. O
+  smoke desta fase abre a aba e não emite nada (§11.4). ⚠️ **Uma prévia que a
+  tela chama e não exibe passa em toda a suíte** e devolve a fase ao estado da
+  dívida 201 sem que nada fique vermelho. **A defesa é o passo 3 do roteiro
+  manual, que agora exige ver o número ANTES de confirmar.**
 
 ### 11.4 UM smoke de browser — `app/tests/visual-empresa/faturamento.spec.ts`
 
 **Arquivo novo** (a aba é nova). Rede mockada no molde de `contratos.spec.ts`,
 com `**/rest/v1/faturas*`, `**/rest/v1/fatura_itens*`,
 `**/rest/v1/contrato_cobrancas*` e `page.clock.setFixedTime` **obrigatório** (o
-período e a condição do void são função do relógio).
+período padrão é função do relógio). ⚠️ **A condição do void deixou de ser** —
+N2 tirou a régua de calendário —, **e o relógio continua obrigatório pelo
+período.**
 
 **Um clique só, e ele não é de mutação:** abrir a aba Faturamento. As asserções:
 
 1. a aba aparece na nav e a tela abre **com o período padrão preenchido**;
-2. 🔴 **a lista agrupa por contrato**, e o **total do grupo** é a soma **das
+2. 🔴 **a lista agrupa por CLIENTE** (N5), e o **total do grupo** é a soma **das
    faturáveis** — com uma cobrança **já faturada** no mock que **não aparece**
-   (as duas metades na mesma asserção: é a fronteira de `faturada_em` na tela);
-3. o bloco de faturas do período mostra **status** e **estado do título**, com
-   uma fatura **anulada** visível e marcada;
+   (as duas metades na mesma asserção: é a fronteira de `faturada_em` na tela).
+   ⚠️ **E o mock traz um cliente com DOIS contratos**, senão *"agrupa por
+   cliente"* e *"agrupa por contrato"* renderizam igual e a asserção não decide
+   nada;
+3. o bloco de faturas do período mostra **status** e 🔴 **UM ESTADO POR TÍTULO**
+   (N4) — o mock traz uma fatura de **dois** títulos com estados diferentes, e a
+   asserção exige **as duas linhas** —, com uma fatura **anulada** visível e
+   marcada;
 4. 🔴 **nenhum botão de "Enviar ao cliente" em lugar nenhum da tela** (§1.1) —
    `toHaveCount(0)`, **com âncora positiva na mesma prova**: o botão *"Emitir
    fatura"* **existe**.
@@ -2402,19 +3364,26 @@ tem uma lista LONGA. Confira que está completa:**
 | 🔴 **O sexto estado do recebível, o docblock que diz "cinco" e o embed do `#N`** | `PedidosDoEspaco.tsx:51-58`, o `if` da ordem em `:636-641` e o `COLUNAS` de `services/pedidos.ts` (§10.6) |
 | A seção **6** da ficha do contrato — **sem renumerar as cinco** | `FichaDoContrato.tsx` |
 | `0057_down.sql` e `0058_down.sql` ganham os três `drop table` no topo | `supabase/migrations/rollback/` |
-| `database.ts` ganha 3 tabelas + 1 coluna + 3 RPCs | `app/src/types/` |
+| `database.ts` ganha 3 tabelas + 1 coluna + 🔴 **4 RPCs** | `app/src/types/` |
 | 🔴 **`docs/MAPA-DE-PROCESSOS.md`: `10.6` marcado como NÃO COBERTO** | linha 73 |
+| 🔴 **N1 — os dois verbos na tela de cargos, em `VERBOS_DO_ADMIN_HOJE` e em `permissoes.spec.ts`** | tela de cargos, `app/tests/migration-0050.spec.ts:86`, `permissoes.spec.ts` |
+| 🔴 **N1 — a ORDEM de aplicação: `0059` (enum) ANTES da `0060`, em transações separadas** | `supabase/migrations/`, e §11.6 |
 
-⚠️ **Duas destas o compilador não denuncia:** o docblock que diz "cinco" e a
-ordem do `if` de §10.6. **A terceira que ele não denuncia é o `10.6` do mapa** —
-e ela é a única entrega textual de uma decisão do dono.
+⚠️ **Três destas o compilador não denuncia:** o docblock que diz "cinco", a
+ordem do `if` de §10.6 e 🔴 **os dois checkboxes da tela de cargos** — o verbo
+existe, o Admin o tem, e ninguém mais consegue recebê-lo. **A quarta que ele não
+denuncia é o `10.6` do mapa**, e ela é a única entrega textual de uma decisão do
+dono.
 
 Mais a **sonda de compilação** do `docs/HARNESS.md:106-133`: listar todo
 `as unknown as` e todo `as X` sobre resultado de consulta nos arquivos da fase,
 removê-los, rodar `npx tsc -b` de dentro de `app/`, colar o que gritou e
 restaurar, **com âncora positiva na mesma rodada**. 🔴 **Alvo garantido aqui: os
-dois retornos `jsonb`** — o PostgREST os entrega como `unknown`, e um `as` mal
+TRÊS retornos `jsonb`** — o PostgREST os entrega como `unknown`, e um `as` mal
 posto ali esconde exatamente a mudança que a asserção 13 existe para provar.
+⚠️ **O da prévia é o mais perigoso dos três**, porque o retorno dela é aninhado
+(`itens[]`, `titulos[]`, `parcelas[]`): um `as` no topo apaga o erro de **todas**
+as chaves de dentro de uma vez.
 
 ### 11.6 Aplicação em produção
 
@@ -2426,17 +3395,22 @@ Quando ele autorizar:
 1. **Ensaio a seco primeiro** — imprimir a lista de instruções que o aplicador
    separou e conferir **uma a uma** contra o arquivo (a `0019` descartou em
    silêncio 10 comandos precedidos de comentário);
-2. **UMA transação** (não há enum novo, §5.0), **instrução por instrução**,
-   conferindo `rowCount`, dentro de `BEGIN/COMMIT`. **Nunca o arquivo inteiro
-   numa query só** — a `0018` respondeu `COMMIT ok` sem mudar nada;
+2. 🔴 **DUAS transações, nesta ordem, e NUNCA na mesma** (N1, §5.0): primeiro a
+   `0059` — **duas instruções, só os `alter type`** —, e **só depois** a `0060`,
+   **instrução por instrução**, conferindo `rowCount`, dentro de `BEGIN/COMMIT`.
+   ⚠️ **Juntá-las é `55P04` e a fase inteira aborta**; e **conferir entre as
+   duas** que `permissao_cargo` já tem treze valores é o que separa *"a `0059`
+   rodou"* de *"o `COMMIT` respondeu ok"*, que a `0018` ensinou não serem a mesma
+   coisa. **Nunca o arquivo inteiro numa query só;**
 3. 🔴 **A janela de risco desta fase é o `alter table pedido_parcelas`** (§5.6).
    É `add column` **nulável, sem default** — o Postgres não reescreve a tabela e
    o lock é de metadados, mas ele **espera** as transações em curso. Aplicar
    **fora do expediente é instrução, não preferência**;
 4. **Prova por comportamento, não por log:** reler o banco — as três tabelas com
-   `relrowsecurity`, **uma** policy em cada, as **doze** funções, **onze** com
-   `EXECUTE` só para `authenticated`, `contrato_congelado` sem `EXECUTE` para
-   ninguém — e, 🔴 **as duas provas que só esta fase tem**:
+   `relrowsecurity`, **uma** policy em cada, as 🔴 **quinze** funções, 🔴 **treze**
+   com `EXECUTE` só para `authenticated`, `contrato_congelado` **e
+   `montar_linhas_de_fatura`** sem `EXECUTE` para ninguém — e, 🔴 **as TRÊS
+   provas que só esta fase tem**:
 
    ```sql
    select column_name, is_nullable from information_schema.columns
@@ -2447,14 +3421,24 @@ Quando ele autorizar:
    select p.proname, pg_catalog.pg_get_function_result(p.oid) from pg_proc p
      join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
-      and p.proname in ('emitir_fatura','emitir_credito_de_fatura');
-   -- espera-se: jsonb nas duas
+      and p.proname in ('emitir_fatura','emitir_credito_de_fatura','previa_de_fatura');
+   -- espera-se: jsonb nas TRES
+
+   --  A TERCEIRA PROVA, e ela e a de N1: a concessao do Bloco J2 (5.10-B).
+   -- E A UNICA QUE SO PRODUCAO PODE DAR -- no PGlite nao ha cargo nenhum
+   -- quando a migration roda, e a assercao 14 passa por vacuidade.
+   select id, nome, nivel, permissoes from public.cargos
+    where nivel = 1 and protegido;
+   -- espera-se: TODOS com 'faturar' E 'creditar_fatura' no array
    ```
 
-   **Com a foto de ANTES** (a coluna **não existe**), senão "existe" não prova
-   nada — é a disciplina do `void` → `integer` da fase anterior;
+   🔴 **Com a foto de ANTES nas três** — a coluna **não existe**, as funções
+   **não existem**, e 🔴 **os cargos nível 1 NÃO têm os dois verbos** —, senão
+   "existe" não prova nada. **É a disciplina do `void` → `integer` da fase
+   anterior**, e na terceira ela é o **único** lugar em que o retroativo de N1
+   pode ser provado;
 5. **Pelo PostgREST:** um `select` em `faturas` que devolve lista vazia, e um
-   `rpc('emitir_fatura')` como usuário sem verbo que devolve `42501`;
+   `rpc('emitir_fatura')` como usuário **sem `faturar`** que devolve `42501`;
 6. **A prova de que as três tabelas são seladas:**
 
    ```sql
@@ -2474,12 +3458,18 @@ Quando ele autorizar:
 ## 12. Riscos, em ordem de dano
 
 1. 🔴 **A dupla contagem resolvida pela metade.** A D3 (§8.5) apaga as parcelas
-   pendentes **na primeira fatura** e nunca mais. Se ela **não** rodar — porque
+   pendentes **na primeira fatura de cada contrato** (N5) e nunca mais. Se ela
+   **não** rodar — porque
    `pedido_id` era nulo, porque a primeira fatura foi anulada e a segunda não
    dispara, ou porque o executor a pôs no lugar errado do fluxo —, o Volt passa a
    contar o mesmo dinheiro duas vezes **e ninguém vê**, porque as duas linhas
-   são plausíveis. **Defesa:** o caso 6 do teste, com as cinco asserções e o par
-   *primeira × segunda fatura*, e o passo 3 do roteiro manual.
+   são plausíveis. **Defesa:** o caso 6 do teste, com as **seis** asserções e o
+   par *primeira × segunda fatura*, o **caso 9** (a prévia diz o número **antes**)
+   e o passo 3 do roteiro manual.
+   🔴 **E N5 abriu uma porta nova neste mesmo risco:** numa fatura consolidada, a
+   D3 tem de decidir **por contrato**. Uma implementação que decidisse uma vez
+   para a fatura ou apaga parcelas de um contrato já faturado antes, ou não apaga
+   nenhuma. **Defesa:** a sexta asserção do caso 6.
    🔴 **E a variante silenciosa deste mesmo risco é a ORDEM das duas escritas**
    (§8.5): `delete` antes do `update` faz o `on delete set null` de `0054:308`
    zerar `transacao_id` primeiro, o `update` casar **zero linhas** e
@@ -2492,13 +3482,17 @@ Quando ele autorizar:
    **Defesa:** a quinta perna da guarda 10 (§8.2), a constraint
    `uq_fatura_itens_cobranca` (§5.5) e a negativa correspondente do caso 4.
 2. 🔴 **A `transacao` com `setor_id` errado.** Se o `update ... set setor_id =
-   null` da guarda 9a (§8.4) for omitido — e ele **parece redundante** —, toda
-   fatura de contrato **sem setor** cai na DRE do **setor do emissor**, em
-   silêncio. **É o defeito que `0054:667-694` documenta em vinte linhas porque
+   null` da guarda 9a (§8.4) for omitido — e ele **parece redundante** —, todo
+   título de item **sem setor** (contrato sem setor, ou **avulso**) cai na DRE do
+   **setor do emissor**, em silêncio. 🔴 **E N4 acrescentou uma segunda forma de
+   errar exatamente isto: pôr o `if` FORA do laço dos títulos** — ele olharia um
+   setor só e deixaria os outros títulos com o setor do emissor. **É o defeito que `0054:667-694` documenta em vinte linhas porque
    ele custou caro**, e ele volta inteiro aqui. **Defesa:** a leitura daquele
    bloco e a **quarta asserção do caso 2** (§11.2), com as **duas pernas** —
    contrato **com** setor (âncora) e 🔴 **contrato SEM setor emitido por usuário
-   com setor DIFERENTE**, que é a única forma de o teste enxergar a omissão.
+   com setor DIFERENTE**, que é a única forma de o teste enxergar a omissão —
+   🔴 **mais a quinta asserção do caso 2** (dois setores no mesmo vencimento),
+   que é a que enxerga o `if` içado para fora do laço.
 3. 🔴 **O descarimbo esquecido no void.** Se `cancelar_fatura` não devolver
    `faturada_em` a nulo (§9.2, passo 2), as competências da fatura anulada ficam
    **impossíveis de cobrar para sempre** — e nada acusa: a tela simplesmente não
@@ -2521,19 +3515,37 @@ Quando ele autorizar:
    de `uq_faturas_espaco_id`, dão o **mesmo `42830`** — agora por defeito desta
    fase, e não da anterior. **Defesa:** a ordem escrita e justificada em §5.5, os
    dois índices únicos **antes** do `do $$`.
-6. **O pro rata sem prévia** (§7.4, dívida 195). O gestor vê o valor cheio e
-   descobre o proporcional depois. **Defesa:** o `pro_rata: true` do retorno, que
-   deixa o aviso dizê-lo na hora.
-7. **A ausência de agendador** (§6.1, dívida 192). Ninguém é lembrado de faturar.
+6. 🔴 **A PRÉVIA DIVERGIR DA EMISSÃO** (N6). Uma prévia que dissesse um total,
+   um pro rata ou um número de parcelas **diferente do que a emissão faz** é pior
+   que prévia nenhuma: ela é consultada justamente para confirmar uma operação
+   sem volta. **Defesa estrutural:** as duas RPCs chamam
+   `montar_linhas_de_fatura` (§8.3-A) e a **mesma** primeira varredura da D3 —
+   não há segunda implementação para divergir. **Defesa de teste:** a primeira
+   asserção do caso 9, que compara **as duas chamadas entre si**, nunca contra
+   literais.
+7. 🔴 **A PRÉVIA VAZAR VALOR** (N6). Ela é `security definer` e devolve valor de
+   contrato: **sem a guarda de alçada, ela lê contratos fora do alcance de quem
+   chamou** — vazamento igual ao de uma listagem, numa tela em que ninguém
+   procura vazamento porque *"ela não faz nada"*. **Defesa:** as guardas
+   compartilhadas e a negativa multi-setor do caso 9.
+8. 🔴 **A RECURSÃO DE POLICY** (N3). Acrescentar a `fatura_itens_select` a perna
+   `exists (... from faturas ...)` — a que `pedido_itens_select` usa e que parece
+   a coisa certa a copiar — fecha o ciclo com `faturas_select` e **derruba toda
+   leitura das duas tabelas em runtime**. **Defesa:** o aviso dentro de §5.8 e a
+   última asserção do caso 10, que é a única que a executa.
+9. **A ausência de agendador** (§6.1, dívida 192). Ninguém é lembrado de faturar.
    **Defesa:** a aba, que mostra o vencido assim que alguém abre.
-8. **Três tabelas legíveis por todo membro do espaço, com valores e clientes**
-   (§5.8). A dívida 157 de novo, agora com o faturamento inteiro à vista.
-9. **`supabase/schema.sql` continua desatualizado** (reflete até a `0025`) e a
-   lacuna cresce com mais três tabelas. PARTE 7 do roadmap; não bloqueia.
+10. 🔴 **O contrário do risco antigo: alguém RESTAURAR a leitura aberta** (§5.8).
+    A versão anterior desta spec deixava as três tabelas legíveis por todo membro
+    do espaço, e o texto que justificava isso era persuasivo. **N3 derrubou.**
+    **Defesa:** o caso 10, cuja negativa fica vermelha no instante em que a
+    policy voltar a ser `espaco_id in (espacos_meus())`.
+11. **`supabase/schema.sql` continua desatualizado** (reflete até a `0025`) e a
+    lacuna cresce com mais três tabelas. PARTE 7 do roadmap; não bloqueia.
 
 ---
 
-## 13. Dívidas que esta fase registra — **187 em diante**
+## 13. Dívidas que esta fase registra — **187 a 209**
 
 A fase Contratos 2 usou **170–186** (mais a `186-A`). Entram em seção nova
 *"Da fase Faturamento — a fatura e o título a receber (06/09)"*.
@@ -2542,55 +3554,47 @@ A fase Contratos 2 usou **170–186** (mais a `186-A`). Entram em seção nova
 |---|---|
 | 187 | 🔴 **`10.6` (envio ao cliente) NÃO é coberto** — decisão do dono (D1/D4). Enviar de verdade exige provedor de e-mail, domínio verificado (SPF/DKIM/DMARC) e fila de reenvio, mais um agendador que este sistema não tem. **A fatura existe e ninguém a envia:** quem manda é a pessoa, pelo canal que já usa. Registrado também em `docs/MAPA-DE-PROCESSOS.md` |
 | 188 | 🔴 **O comentário de `v_ja_vigorou` na `0058` diz "QUATRO consumidores" e são CINCO** — `emitir_fatura` é o quinto, numa terceira função. A `0058` está aplicada e é **imutável**; o único conserto possível é o comentário de `emitir_fatura` dizer onde está a mentira (§2.1) |
-| 189 | **Uma fatura não agrupa contratos diferentes** (§3.3): `faturas.contrato_id` é `not null`. Cliente com dois contratos recebe **duas** faturas no mesmo dia. Nulá-lo custaria a alçada por setor, a fonte do pro rata e o alvo da D3 |
-| 190 | 🔴 **Fatura com `transacao_id` nulo não tem como religar título** — se alguém apagar o lançamento pela tela de Lançamentos, a fatura fica emitida **sem conta a receber**, e a única saída é anular e emitir de novo (o que só é possível no mês corrente). A tela avisa em tom de aviso (§10.3); a RPC de religação é uma quarta que ninguém pediu |
-| 191 | 🔴 **Não há segregação de funções em Faturamento** (§5.10): quem tem `gerir_contratos` emite fatura, anula e emite nota de crédito. O verbo `faturar` custaria **um par de migrations** (`55P04`) e — pior — **não seria dado a nenhum cargo automaticamente**, exatamente como o `editar_alheio`, que existe e ninguém tem |
+| ~~189~~ | ✅ **RESOLVIDA por N5.** A fatura é do cliente e agrupa contratos dele; `faturas.contrato_id` não existe (desceu para o item). A alçada virou *"o emissor alcança TODOS os setores dos itens"* (§8.2, guarda 4), o pro rata é por item e a D3 é por contrato. **Fica registrada como resolvida, não some**: o argumento que a sustentava ("a alçada não seria definível") reaparece em toda revisão |
+| 190 | 🔴 **Título apagado à mão não tem como religar** — se alguém apagar o lançamento pela tela de Lançamentos, aquele **título** da fatura fica sem conta a receber (`fatura_itens.transacao_id` nulo), e a única saída é anular a fatura e emitir de novo. ⚠️ **Com N2 isso ficou MENOS grave** (o void não depende mais do mês) e **com N4 mais parcial** (só o título afetado). A tela avisa por título (§10.3); a RPC de religação é uma quinta que ninguém pediu |
+| ~~191~~ | ✅ **RESOLVIDA por N1.** São dois verbos — `faturar` e `creditar_fatura` —, e a `0060` **concede os dois ao cargo nível 1** (§5.10-B). 🔴 **O argumento que a sustentava era falso e isso fica escrito:** o `editar_alheio` ficou inalcançável por **omissão**, não por impossibilidade. O par de migrations, esse era real, e foi pago |
 | 192 | **Não há emissão automática nem lembrete** (§6.1): não existe agendador neste sistema (dívidas 145/146/167/180 pela quinta porta). Quem esquece de faturar, esquece; a defesa é a aba mostrar o vencido ao abrir |
 | 193 | **Teto de 20 itens avulsos por fatura** (§6.4). Não é limite de domínio: é payload e erro de digitação em massa |
 | 194 | 🔴 **Nada impede um item avulso de duplicar uma mensalidade que o plano já tem** (§6.4). O avulso não carimba nada e não entra na apuração. A defesa é a tela mostrar as cobranças faturáveis **ao lado** do campo de avulso |
-| 195 | **O pro rata não tem prévia** (§7.4) — o valor proporcional só aparece depois de gravar. Mesmo preço que a dívida 172 paga para o reajuste, pela mesma razão (não duplicar a regra num segundo idioma) |
+| ~~195~~ | ✅ **RESOLVIDA por N6.** `previa_de_fatura` devolve o pro rata **item a item, com dias e base**, antes de emitir — e **sem duplicar a regra**, porque é a **mesma** `montar_linhas_de_fatura` que a emissão usa (§8.3-A). **O medo que sustentava a dívida — "a regra em dois idiomas" — era legítimo, e a saída foi uma função só, não um segundo cálculo** |
 | 196 | **`contratos` não tem `conta_id`** (§8.1): `emitir_fatura` exige `p_conta` a cada emissão, e a tela lembra a última usada. Uma coluna em `contratos` resolveria, e é migration futura |
-| 197 | **Uma `transacao` por fatura, não por competência** (§8.4). Uma fatura agrupando três meses gera **um** título: não há baixa parcial. Quem precisar dela emite três faturas |
+| 197 | 🔴 **RESOLVIDA PELA METADE por N4** (§8.4). Uma fatura agrupando três vencimentos gera **três** títulos, e cada um baixa sozinho — **a baixa parcial POR VENCIMENTO existe**. ⚠️ **O que continua sem existir é a baixa parcial DENTRO de um título**: quem pagar metade de um vencimento não tem como registrar. **A saída de mercado para essa metade é `12.x` (régua de cobrança), não esta fase** |
 | 198 | 🔴 **A D3 é de MÃO ÚNICA** (§8.5, §9.2): anular a fatura **não ressuscita** as parcelas do pedido que ela substituiu. Apagar transação é irreversível e recriá-la exigiria inventar conta, data e setor. A tela do void diz isso antes de confirmar |
 | 199 | **A D3 dispara UMA VEZ, na primeira fatura** (§8.5). Um pedido que ganhasse parcelas novas depois — o que nada faz hoje — voltaria a duplicar |
-| 200 | **`podeAnularFatura` duplica as guardas 5–8 do banco** (§10.4), como `podeAditarContrato` já duplica a guarda 5 da `0058`. Quem decide é o banco; a pura só evita oferecer botão que a RPC recusa. Mesma classe da dívida 103 |
-| 201 | **Não há prévia de "N parcelas serão substituídas"** antes de emitir (§11.3): a D3 é decidida no servidor e contada no retorno. O gestor só sabe **depois**. Uma prévia repetiria a primeira varredura em JavaScript |
+| 200 | **`podeAnularFatura` duplica as guardas 5–7 do banco** (§10.4, eram 5–8 antes de N2), como `podeAditarContrato` já duplica a guarda 5 da `0058`. Quem decide é o banco; a pura só evita oferecer botão que a RPC recusa. Mesma classe da dívida 103 |
+| ~~201~~ | ✅ **RESOLVIDA por N6.** A prévia devolve `parcelas_a_substituir` **e a lista nominal** antes de confirmar. **Não repete nada em JavaScript:** é a **mesma primeira varredura** da D3 (§8.5), rodada sem a escrita que vem depois. ⚠️ **A tela ainda não tem prova automática de que EXIBE o número** — §11.3, e o passo 3 do roteiro manual é a condição de parada |
 | 202 | 🔴 **Fatura não gera NFS-e** — `11.4` é do setor Fiscal e não desta fase. O Volt emite o **documento de cobrança**, não o **documento fiscal**, e nada no sistema diz isso ao operador hoje além do rótulo "fatura" |
-| 203 | **Não há fatura sem contrato** — `faturas.contrato_id` é `not null`, logo não se fatura um cliente avulso. É recorte de escopo desta fase, e a saída é criar um contrato |
+| ~~203~~ | ✅ **RESOLVIDA por N5.** A âncora é `cliente_id`: **fatura só de itens avulsos, para um cliente sem contrato nenhum, é caso previsto** (§6.4). ⚠️ **O que ela deixa como resíduo é a dívida 205:** essa fatura nasce com todos os itens **sem setor** |
 | 204 | 🔴 **A régua de cobrança (`12.2`) e a inadimplência (`12.6`) continuam sem dono.** A fatura vencida e não recebida **não dispara nada**: nem lembrete, nem juros, nem multa. É o próximo buraco visível depois desta fase |
+| **205** | 🔴 **A fatura só de avulsos é INVISÍVEL para quem não a emitiu** (N3 + N5, §5.8). Item avulso não tem contrato, logo não tem setor; a fatura toda de avulsos não tem nenhuma perna de setor, e só escopo `tudo` e o emissor a alcançam. **É o mesmo comportamento de uma `transacao` de setor nulo**, e a saída para quem quiser o avulso dentro de um setor é lançá-lo como item de um contrato |
+| **206** | **O crédito não distribui entre títulos** (N4, §9.3): `p_titulo` é obrigatório onde há mais de um. Distribuir sozinho seria a RPC decidindo dinheiro pelo operador — e um crédito distribuído teria **N efeitos** onde `fatura_creditos.efeito` guarda **um**. Quem quiser creditar dois títulos emite **duas** notas |
+| **207** | 🔴 **A prévia não reserva nada** (N6, §8.6). Entre a prévia e a emissão alguém pode faturar a mesma cobrança, e o número de parcelas da D3 pode mudar. Quem fecha a janela é a guarda 10 mais o `get diagnostics` do passo 6 (§8.3), com `40001` — **o gestor vê "tente de novo", não um dado errado** |
+| **208** | 🔴 **Os dois verbos novos só chegam sozinhos ao cargo nível 1** (N1, §5.10-B). Cargo de nível 2 em diante — o gerente, o financeiro — **depende de o dono marcar o checkbox**. ⚠️ **É o resíduo do `editar_alheio`, reduzido e não eliminado:** a diferença é que agora **alguém tem os verbos desde o primeiro dia**, então a capacidade nunca fica inacessível |
+| **209** | **Contrato faturado não se apaga** (N5, §5.5): `fk_item_contrato` é `on delete restrict`, e apagar um contrato com item de fatura passa a devolver `23503`. **É comportamento novo numa tela existente**, e é o certo — as outras duas opções apagam uma linha de um documento emitido ou a transformam em avulso em silêncio |
 
 ---
 
 ## 14. Assumido, revisar — o que o dono **não** decidiu
 
 > Cada bloco é uma pergunta que teria ido a `AskUserQuestion`. Reverter antes da
-> implementação é barato; o custo depois está anotado. ⚠️ **As quatro decisões
-> D1–D4 (§1) NÃO estão aqui** — aquelas são dele. **E a decisão de que a fatura
-> usa o valor em vigor mantido pelos aditivos (§7.1) também não está**: ela é da
-> fase anterior e não se reabre.
+> implementação é barato; o custo depois está anotado.
+>
+> ⚠️ **As decisões do dono NÃO estão aqui** — nem as quatro D1–D4 (§1.0), nem as
+> seis N1–N6 (§1.2). **E a decisão de que a fatura usa o valor em vigor mantido
+> pelos aditivos (§7.1) também não**: ela é da fase anterior e não se reabre.
+>
+> 🔴 **QUATRO ITENS SAÍRAM DESTA LISTA em 06/09, e é por isso que ela encolheu:**
+> *"sem verbo próprio"* (virou **N1**), *"uma fatura só agrupa o mesmo contrato"*
+> (virou **N5**), *"o void só no mês corrente"* (virou **N2**) e *"as três
+> tabelas são legíveis por todo membro"* (virou **N3**). ⚠️ **Nenhum deles volta
+> a ser pergunta.** Os itens que restam foram **renumerados** — quem procurar
+> "§14 item 4" numa nota antiga está procurando o void, que não mora mais aqui.
 
-**1. 🔴 Faturamento NÃO ganha verbo próprio?** (§5.10)
-· Assumido: **não ganha** — faturar, anular e creditar são atos de
-`gerir_contratos`.
-· Por quê: verbo novo custa **um par de migrations** (`55P04`) e, sobretudo,
-**não é dado a nenhum cargo automaticamente** — o `editar_alheio` existe e
-ninguém o tem. Um `faturar` repetiria isso, e o sintoma seria *"o botão sumiu
-para todo mundo"*.
-· ⚠️ Custo: **não há segregação de funções** — quem gere contrato mexe em
-dinheiro. A defesa que existe é o recorte de setor e a trilha (dívida 191).
-· Custo de reverter: **médio hoje** (um par de migrations, os checkboxes,
-`VERBOS_DO_ADMIN_HOJE` e `permissoes.spec.ts`), **alto depois** — e sempre com o
-passo manual do dono de dar o verbo a um cargo.
-
-**2. 🔴 Uma fatura só agrupa cobranças do MESMO contrato?** (§3.3)
-· Assumido: **sim** — `faturas.contrato_id` é `not null`.
-· Por quê: nulá-lo tira a fonte única do pro rata, do valor em vigor e — pior —
-**da alçada**: uma fatura com contratos de dois setores não tem alçada definível.
-· ⚠️ Custo: cliente com dois contratos recebe duas faturas (dívida 189).
-· Custo de reverter: **alto** — a coluna nulável arrasta a alçada, a D3 e o pro
-rata juntos.
-
-**3. 🔴 O pro rata é dias corridos sobre os dias REAIS do PERÍODO da
+**1. 🔴 O pro rata é dias corridos sobre os dias REAIS do PERÍODO da
 cobrança?** (§7.2)
 · Assumido: **sim**, e **inclusivo nas duas pontas**.
 · 🔴 **"Período" e não "mês":** a cobrança pode ser mensal, trimestral,
@@ -2606,19 +3610,7 @@ cobrar zero.
 contraintuitivo para quem olha só o valor do dia.
 · Custo de reverter: **baixo** — uma linha da conta e o caso 5 do teste.
 
-**4. 🔴 O void só alcança fatura do MÊS CORRENTE?** (§9.1, condição 4)
-· Assumido: **sim** — fora do mês, só nota de crédito.
-· Por quê: é a tradução operacional de *"faturada não se cancela, se credita"*.
-Sem ela, void e crédito viram escolha de humor e o mês fechado muda depois de
-fechado.
-· ⚠️ Custo: quem fatura no dia 30 e percebe o engano no dia 2 **fica sem void** —
-tem de emitir nota de crédito de 100%, que é um documento a mais no histórico.
-· 🔴 **É o item desta lista com mais chance de estar errado para este dono**, que
-opera uma empresa pequena.
-· Custo de reverter: **baixo** — uma condição a menos na guarda e uma negativa a
-menos no caso 7.
-
-**5. 🔴 Nota de crédito sobre fatura RECEBIDA cria uma SAÍDA pendente?** (§9.3)
+**2. 🔴 Nota de crédito sobre fatura RECEBIDA cria uma SAÍDA pendente?** (§9.3)
 · Assumido: **sim** — a entrada fica intacta e nasce a devolução a pagar.
 · Por quê: é a metade *"já foi pago"* da tabela de mercado que a pesquisa de
 06/09 trouxe, e é a mesma ordem que a D3 dá (*"dinheiro que entrou não se
@@ -2630,26 +3622,59 @@ alguém pagaria duas vezes, ou nenhuma).
 como certo. **Quem unificar as duas regras por simetria quebra uma das duas.**
 · Custo de reverter: **médio** — a perna do `efeito` e o caso 8 do teste.
 
-**6. As três tabelas são legíveis por todo membro do espaço?** (§5.8)
-· Assumido: **sim**, recorte por espaço, como `contratos` e `contrato_cobrancas`.
-· Por quê: coerência com as duas fases anteriores; um recorte por setor aqui e
-não lá seria a sexta cópia divergente do predicado de setor.
-· ⚠️ Custo: o faturamento de todos os clientes fica à vista de qualquer membro.
-Dívida 157 crescendo.
-· Custo de reverter: **médio** — três policies e a perna de setor por linha.
+**3. 🔴 O título agrupa por `(vencimento, SETOR)`, e não só por vencimento?**
+(§8.4) — 🔴 **é a colisão de N4 com N5, e a resposta é desta spec**
+· Assumido: **sim** — numa fatura de um setor só (o caso comum) isso é
+literalmente *"um título por vencimento"*, e onde os setores divergem o
+vencimento vira dois títulos.
+· Por quê: `transacoes.setor_id` é o eixo da DRE. Um título que somasse dois
+setores **não tem setor definível** e nasceria nulo — **fora da DRE de todos, em
+silêncio**, que é exatamente o defeito que §8.4 existe para impedir.
+· Descartado: **título misto com o setor do primeiro item** (metade da receita na
+DRE errada) e **título misto com setor nulo** (toda a receita fora dela).
+· ⚠️ Custo: uma fatura consolidada de dois setores no mesmo vencimento produz
+**dois lançamentos com a mesma data** na tela de Lançamentos. **A descrição
+carrega o vencimento, mas não o setor** — dois títulos do mesmo dia ficam
+distinguíveis só pelo valor e pela coluna de setor.
+· Custo de reverter: **médio** — o `group by` de §8.4, a quinta asserção do caso
+2 e a pura `titulosDaFatura`.
 
-**7. 🔴 As duas RPCs devolvem `jsonb`, e não `integer`?** (§5.7)
+**4. 🔴 O crédito EXIGE escolher o título, em vez de distribuir?** (§9.3)
+· Assumido: **exige** — `p_titulo` obrigatório onde há mais de um título, e
+dispensável onde há um só.
+· Por quê: distribuir é a RPC decidindo dinheiro pelo operador, e as duas regras
+plausíveis (proporcional × do mais antigo para o mais novo) dão resultados
+diferentes. Pior: um crédito distribuído produz **N efeitos** onde
+`fatura_creditos.efeito` guarda **um**.
+· ⚠️ Custo: creditar uma fatura inteira de três títulos são **três** notas de
+crédito, com três números. **Dívida 206.**
+· Custo de reverter: **médio** — a guarda 7, a coluna `titulo_id` e o caso 8.
+
+**5. 🔴 `faturas.primeiro_vencimento` é materializado, em vez de a fatura não ter
+data de vencimento nenhuma?** (§5.2)
+· Assumido: **materializado**, como o `total`, e nomeado para não mentir.
+· Por quê: a lista e a ordenação precisam de **uma** data por fatura, e derivá-la
+a cada consulta é a mesma armadilha do total recalculado (duas telas discordando).
+· Descartado: **manter o nome `vencimento`** — com N4 ele mentiria sobre qual dos
+N — e **não ter coluna nenhuma**, que obriga toda listagem a um join com
+agregação.
+· ⚠️ Custo: é a **segunda** coluna materializada da tabela, e ela tem o mesmo
+dever de conferência do total (§8.3, passo 7).
+· Custo de reverter: **baixo** — a coluna, o índice 4 e a ordenação da lista.
+
+**6. 🔴 As duas RPCs de escrita e a prévia devolvem `jsonb`, e não `integer`?** (§5.7)
 · Assumido: **sim**, e é o **primeiro retorno composto deste repositório**.
-· Por quê: `emitir_fatura` tem **quatro** fatos que nascem na mesma transação, e
+· Por quê: `emitir_fatura` tem **cinco** fatos que nascem na mesma transação, e
 reconstruí-los por consulta posterior daria uma resposta que **pode ter mudado**.
+**A prévia não teria sequer como devolver o que devolve sem isso.**
 · Descartado: três RPCs (três transações onde o domínio exige uma) e
 `out` parameters (mudam a forma da chamada sem ganhar legibilidade).
 · ⚠️ Custo: um padrão novo no repo, e um `as` mal posto no cliente esconde a
-mudança do compilador.
-· Custo de reverter: **baixo hoje** (nada aponta para o retorno), **médio
-depois** — a composição do aviso perde metades.
+mudança do compilador — **pior na prévia, cujo retorno é aninhado**.
+· Custo de reverter: **baixo hoje** (nada aponta para o retorno), **alto depois**
+— a prévia deixa de existir com ele.
 
-**8. 🔴 `pedido_parcelas` ganha coluna, em vez de a tela reusar o rótulo
+**7. 🔴 `pedido_parcelas` ganha coluna, em vez de a tela reusar o rótulo
 existente?** (§5.6)
 · Assumido: **ganha** — `substituida_por_fatura_id`, nulável, com FK composta.
 · Por quê: sem ela, *"substituída por fatura"* e *"alguém apagou o lançamento à
@@ -2659,19 +3684,29 @@ produção, e o `add column` tem janela de lock (§11.6, passo 3).
 · Custo de reverter: **baixo hoje** (a coluna some), **alto depois** — o dado de
 quais parcelas foram substituídas **não volta** (§5.12).
 
-**9. O `efeito` do crédito é GRAVADO, e não deduzido?** (§5.4)
+**8. O `efeito` do crédito é GRAVADO, e não deduzido?** (§5.4)
 · Assumido: **gravado**, em coluna com `check`.
 · Por quê: deduzir confunde `'titulo_removido'` com `'sem_titulo'`, que são fatos
 opostos, e a confusão só aparece meses depois.
 · Custo de reverter: **baixo em SQL, alto em consequência** — a coluna some e a
 distinção com ela.
 
-**10. Não existe `faturas.valor_creditado` nem status `'creditada'`?** (§5.2)
+**9. Não existe `faturas.valor_creditado` nem status `'creditada'`?** (§5.2)
 · Assumido: **não existem** — o saldo é calculado na leitura.
 · Por quê: estado derivado sem quem o reconcilie é a armadilha de `metas.status`,
 que este repo já pagou uma vez.
-· ⚠️ Custo: toda tela que mostra saldo carrega os créditos junto.
+· ⚠️ Custo: toda tela que mostra saldo carrega os créditos junto — **e com N4 ela
+carrega os itens também**, para saber o saldo de cada título.
 · Custo de reverter: **médio** — uma coluna e um gatilho que passaria a existir.
+
+**10. 🔴 `fk_item_contrato` é `on delete restrict`, e não `cascade`?** (§5.5)
+· Assumido: **restrict** — contrato faturado não se apaga.
+· Por quê: `cascade` apagaria **uma linha de um documento emitido** e deixaria
+`faturas.total` mentindo; `set null` a transformaria em avulso em silêncio.
+· ⚠️ Custo: **comportamento novo numa tela em produção** — apagar contrato passa
+a poder falhar com `23503`. **Dívida 209.**
+· Custo de reverter: **baixo** — uma palavra na constraint. ⚠️ **E a reversão é
+errada:** as duas alternativas corrompem documento.
 
 ---
 
@@ -2679,20 +3714,34 @@ que este repo já pagou uma vez.
 
 Portão verde (§11.5), `RETOMAR-AQUI.md`, `docs/PENDENTE-DO-DONO.md`,
 `docs/MAPA-DE-PROCESSOS.md` (o `10.6` como não coberto) e a memória da temporada
-atualizados, as dívidas **187–204** registradas (§13), a divergência de plano (se
-houver) numa seção própria do relatório (regra 4 do `docs/HARNESS.md:184`).
-**Push e aplicação em produção só com o dono mandando.**
+atualizados, as dívidas **187–209** registradas (§13) — 🔴 **com as SEIS
+resolvidas marcadas como tais: 189, 191, 195, 201, 203 e a metade de 197** —, e a
+divergência de plano (se houver) numa seção própria do relatório (regra 4 do
+`docs/HARNESS.md:184`). **Push e aplicação em produção só com o dono mandando.**
+
+🔴 **E `docs/PENDENTE-DO-DONO.md` ganha um item que não é de revisão, é de
+OPERAÇÃO:** *"dar `faturar` e/ou `creditar_fatura` aos cargos que não são o
+Admin"* (N1, dívida 208). **O Admin recebe os dois pela migration; mais ninguém.**
+⚠️ **É o mesmo tipo de item do `editar_alheio` pendente hoje** — e a diferença é
+que este nasce com dono, prazo e uma tela onde ser feito.
 
 E, antes de qualquer implementação: **a §14, uma pergunta por vez** — começando
-pela **4** (o void só no mês corrente), pela **1** (sem verbo próprio) e pela
-**5** (a saída pendente da devolução), que são as três que mais mudam o produto.
-A **7** é a mais barata de reverter hoje e a que mais muda o código depois.
+pela **3** (o título agrupado por vencimento *e setor*) e pela **4** (o crédito
+que exige escolher o título), que são as duas que a colisão entre N4 e N5
+produziu e as que mais mudam o produto. A **6** é a mais barata de reverter hoje
+e a que mais muda o código depois.
+⚠️ **As quatro perguntas que ele JÁ respondeu não voltam** (§14, cabeçalho).
 
 ⚠️ **E o que esta fase NÃO emenda:** `11.4` (NFS-e), `12.2` (régua de cobrança) e
 `12.6` (inadimplência) são fases próprias, e a fatura vencida **não dispara nada
 hoje** (dívida 204). `10.6` fica fora por decisão do dono (§1.1).
 
-### Roteiro manual do dono — 6 passos, um por decisão que a fase toma
+### Roteiro manual do dono — 8 passos, um por decisão que a fase toma
+
+> 🔴 **Eram 6. N1 trouxe o passo 7 (a segregação de verbos) e N3 o passo 8 (a
+> leitura por setor)** — as duas coisas que **nenhum teste automático desta fase
+> vê na TELA**, e as duas que, se estiverem erradas, são vazamento ou capacidade
+> perdida.
 
 > 🔴 **Condição de parada geral:** qualquer dado que apareça para quem não
 > deveria ver **para a fase**. Não é bug de tela, é vazamento.
@@ -2702,22 +3751,35 @@ hoje** (dívida 204). `10.6` fica fora por decisão do dono (§1.1).
    faturadas** que vencem no intervalo. 🔴 **Se aparecer uma cobrança de um
    contrato CANCELADO, pare a fase** — a `0058` cancela o plano do contrato que
    nunca vigorou, e ela não deveria estar ali.
-2. **Emita uma fatura de duas competências** (`10.4`, D2). Selecione **duas**
-   cobranças do mesmo contrato e emita. 🔴 **Vá a Lançamentos e confira que
-   nasceu UM lançamento de entrada, PENDENTE, no valor da soma e na data do
-   vencimento.** **Se não nascer nada, pare a fase** — a D2 é metade do valor
-   desta fase. Confira também que ele aparece na **Agenda** e na **Fita de
-   Caixa** sem você ter configurado nada. 🔴 **E volte à aba: as duas cobranças
-   sumiram da lista de faturáveis.** Se continuarem lá, pare — `faturada_em` não
-   foi carimbada, e a próxima emissão as cobra de novo.
+2. **Emita uma fatura de duas competências** (`10.4`, D2 + N4). Selecione
+   **duas** cobranças **de vencimentos diferentes** e emita. 🔴 **Vá a
+   Lançamentos e confira que nasceram DOIS lançamentos de entrada, PENDENTES,
+   cada um no valor da sua competência e na data do SEU vencimento** — e que a
+   descrição de cada um traz a data, senão eles ficam indistinguíveis.
+   **Se nascer um só, com a soma, PARE A FASE** — é N4 não implementado, e sem
+   ela não há baixa parcial. Confira também que eles aparecem na **Agenda** e na
+   **Fita de Caixa** sem você ter configurado nada. 🔴 **E volte à aba: as duas
+   cobranças sumiram da lista de faturáveis.** Se continuarem lá, pare —
+   `faturada_em` não foi carimbada, e a próxima emissão as cobra de novo.
+   🔴 **Depois marque UM dos dois como recebido e olhe a ficha da fatura:** ela
+   tem de mostrar **um título recebido e outro a receber**, lado a lado. **Se ela
+   disser uma coisa só para a fatura inteira, pare** — é o estado agregado que
+   §10.3 proíbe, e ele mente sobre metade do dinheiro.
 3. 🔴 **A dupla contagem (D3).** Pegue um contrato que **veio de pedido** e cujo
-   pedido tenha parcelas **pendentes** em Lançamentos. Emita a **primeira**
-   fatura dele. **O aviso tem de dizer quantas parcelas foram substituídas.** Vá
-   a **Vendas**, abra aquele pedido: 🔴 **as parcelas pendentes têm de aparecer
-   como "substituído pela fatura #N"**, e 🔴 **qualquer parcela JÁ RECEBIDA tem
-   de continuar recebida, com o mesmo valor**. **Se uma parcela recebida sumir ou
-   mudar de valor, PARE A FASE** — dinheiro que entrou não se desfaz, e é a ordem
-   explícita do dono.
+   pedido tenha parcelas **pendentes** em Lançamentos. Monte a emissão e
+   🔴 **PARE ANTES DE CONFIRMAR: a prévia (N6) tem de dizer quantas parcelas
+   serão substituídas E QUAIS, com número do pedido e valor.** **Se ela não
+   disser, PARE A FASE** — a D3 é irreversível (dívida 198), e confirmar sem ver
+   isso é exatamente o que N6 existe para acabar. 🔴 **Confira também que a
+   prévia mostra o total e o pro rata linha a linha, e ANOTE o total.**
+   Só então emita: **o aviso tem de repetir o mesmo número de parcelas
+   substituídas, e o total tem de bater com o que você anotou.** **Se
+   divergirem, PARE** — prévia que não bate com emissão é pior que prévia
+   nenhuma. Vá a **Vendas**, abra aquele pedido: 🔴 **as parcelas pendentes têm
+   de aparecer como "substituído pela fatura #N"**, e 🔴 **qualquer parcela JÁ
+   RECEBIDA tem de continuar recebida, com o mesmo valor**. **Se uma parcela
+   recebida sumir ou mudar de valor, PARE A FASE** — dinheiro que entrou não se
+   desfaz, e é a ordem explícita do dono.
 4. **O pro rata (`10.3`).** Fature a competência de um contrato que **acaba no
    meio do mês**. 🔴 **A linha tem de sair proporcional, com "N de M dias"
    visível.** Depois abra a **seção 5** (o plano) daquele contrato: 🔴 **o valor
@@ -2726,20 +3788,47 @@ hoje** (dívida 204). `10.6` fica fora por decisão do dono (§1.1).
    B1 da fase anterior sendo desfeita.
 5. 🔴 **Void × nota de crédito (`10.5`) — o passo mais importante deste
    roteiro.**
-   **(a)** Numa fatura **deste mês, não recebida**, clique em **Anular**: o
-   lançamento pendente **some do caixa**, e 🔴 **as cobranças voltam a aparecer
-   na aba de Faturamento**. **Se não voltarem, PARE A FASE** — aquelas
-   competências ficariam impossíveis de cobrar para sempre.
-   **(b)** Numa fatura **já recebida** (marque o lançamento como recebido antes),
+   **(a)** Numa fatura **não recebida**, clique em **Anular**: **TODOS** os
+   lançamentos pendentes dela **somem do caixa**, e 🔴 **as cobranças voltam a
+   aparecer na aba de Faturamento**. **Se não voltarem, PARE A FASE** — aquelas
+   competências ficariam impossíveis de cobrar para sempre. ⚠️ **Se sobrar um
+   lançamento pendente daquela fatura, pare também** — é N4 pela metade no void.
+   **(b)** 🔴 **A prova de N2, e ela é NOVA: pegue a fatura mais ANTIGA que você
+   tiver, de outro mês, não recebida e sem crédito, e anule.** **Ela tem de
+   anular.** **Se vier *"esta fatura é de competência fechada"*, PARE** — é a
+   régua de calendário que o dono mandou tirar, e ela está de volta.
+   **(c)** Numa fatura **já recebida** (marque o lançamento como recebido antes),
    tente **Anular**: 🔴 **o botão não pode nem aparecer**; se aparecer e você
-   clicar, tem de vir a frase *"o título desta fatura já foi recebido; emita uma
+   clicar, tem de vir a frase *"esta fatura já teve título recebido; emita uma
    nota de crédito"*. **Se ela anular, PARE A FASE** — receita recebida
    desaparecendo do caixa é o pior defeito possível aqui.
-   **(c)** Nessa mesma fatura recebida, emita uma **nota de crédito**: 🔴 **a
+   **(d)** Nessa mesma fatura recebida, emita uma **nota de crédito**: 🔴 **a
    entrada recebida continua lá, intacta**, e **nasce uma SAÍDA pendente** no
    valor do crédito. **Se a entrada mudar de valor ou sumir, PARE.**
+   **(e)** 🔴 **A prova de N4 no crédito: numa fatura de DOIS títulos, o diálogo
+   tem de PERGUNTAR contra qual título o crédito incide.** Escolha um e emita:
+   **só aquele título muda de valor; o outro fica intacto.** **Se ele não
+   perguntar, ou se os dois mudarem, PARE** — é a RPC decidindo dinheiro por
+   você, e §9.3 recusa isso por escrito.
 6. **`10.6` não existe, e é para ser assim** (D1/D4). Percorra a aba, a ficha e o
    diálogo de emissão: 🔴 **não pode haver nenhum botão de enviar ao cliente —
    nem desabilitado, nem com "em breve".** **Se houver, pare**: é uma promessa de
    data que ninguém fez, e a decisão do dono foi deixar `10.6` **fora**, com o
    motivo escrito no mapa de processos.
+7. 🔴 **A segregação de funções (N1) — e este passo é sobre o que você tem de
+   FAZER, não só conferir.** Abra a tela de **cargos**: 🔴 **os dois verbos novos
+   têm de estar lá, com nome de gente** — *"Emitir faturas"* e *"Anular faturas e
+   emitir notas de crédito"*. **Se não estiverem, PARE** — o verbo existe no
+   banco, só o Admin o tem, e ninguém mais consegue recebê-lo (dívida 208).
+   Depois: dê a um cargo **só `faturar`**, entre com alguém daquele cargo e
+   confira que ele 🔴 **emite fatura e NÃO vê os botões de anular e creditar**.
+   **Se ele conseguir anular, PARE** — quem emite cobrança não pode ser quem dá
+   baixa e concede abatimento, e essa separação é a razão inteira de N1.
+8. 🔴 **A leitura por setor (N3) — e a condição de parada geral se aplica
+   inteira aqui.** Com um funcionário de escopo **`setor`**, entre na aba
+   **Faturamento** e na **ficha de um contrato de OUTRO setor**: 🔴 **ele não
+   pode ver fatura, item nem crédito daquele setor.** **Se vir, PARE A FASE — é
+   vazamento**, e é exatamente o que N3 mandou fechar. ⚠️ **E a âncora do outro
+   lado, que é obrigatória: ele TEM de ver as do PRÓPRIO setor, e as que ELE
+   MESMO emitiu.** **Se a tela dele estiver vazia, pare também** — uma policy
+   que não deixa ninguém ver nada "passa" na primeira metade deste passo.
