@@ -1,5 +1,26 @@
 # Meus Gastos — instruções para o assistente
 
+## 🔴 A regra que governa todo desenho — ordem do dono, 06/09
+
+**TUDO neste projeto segue o modelo de mercado atual.** Domínio, schema, alçada,
+fluxo de tela e vocabulário. *"vc precisa tomar escolhas de acordo com o mercado,
+sem querer resumir ou ganhar tempo na implementação"* — e, logo depois, **"TUDO
+DO PROJETO PRECISA seguir o modelo de mercado atual"**.
+
+- **Pesquise antes de fechar decisão de desenho**, com busca de verdade, e **cite
+  a fonte na spec**. Não decida por intuição do que é razoável.
+- **Se o caminho de mercado for mais caro, ele é o escolhido.** A fase fica
+  maior e isso é aceito: **diga o tamanho, não corte o escopo sozinho.**
+- ⚠️ **O sintoma de que a escolha está errada:** a justificativa fala de
+  esforço, migration, tabela ou linha de código em vez de falar do negócio.
+  **Quando o motivo é o meu trabalho e não o domínio, refaça a decisão.**
+- ⚠️ **A objeção de custo às vezes tem conserto que ninguém procurou.** *"Verbo
+  novo não chega a cargo nenhum, igual ao `editar_alheio`"* caiu quando se notou
+  que a migration pode **conceder o verbo ao cargo nível 1 na mesma transação** —
+  aquele verbo ficou inalcançável por **omissão**, e o defeito virara lei.
+- 🔴 **Ao escrever "assumido, revisar", releia cada justificativa:** em
+  Faturamento, **seis das dez** citavam custo de construir, e as seis mudaram.
+
 ## Antes de qualquer coisa
 
 1. **`ROADMAP.md` é a fonte da verdade do progresso.** Leia-o antes de propor
