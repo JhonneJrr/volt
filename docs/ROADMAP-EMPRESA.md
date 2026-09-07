@@ -2658,6 +2658,111 @@ ver `PENDENTE-DO-DONO.md`.
 | 186 | 🔴 **A regeneração é TOTAL, nunca parcial** (§7.5): cancela todas as vivas, e as competências passadas voltam com o valor de hoje. É o defeito mais provável de operação desta fase, e a única defesa é a prévia com o número de vencidas em destaque |
 | 186-A | ⚠️ **Achado na execução da T10 (fecho): `tests/visual/mare.spec.ts:305` é teste instável sob carga da suíte cheia.** Falhou uma vez em `npx playwright test --project=visual` (`.boia-balanco span.text-xs.text-text-muted` sem caixa visível em `helpers/contraste.ts:60`) e passou verde, isolado, em 20,2s (`14 passed`) logo depois. Não é regressão desta fase — `git diff --stat 8f00501..HEAD -- app/src` mostra que ela só tocou `features/empresa/*`, `lib/contratos.ts`, `lib/hooks/useContratos.ts`, `lib/services/contratos.ts` e `types/database.ts`, nada da tela pessoal. A causa provável é o helper de contraste depender de uma caixa já pintada, que sob carga pode não ter sido pintada ainda a tempo do `expect` |
 
+## Da fase Faturamento — a fatura e o título a receber (07/09)
+
+**Estado: IMPLEMENTADA, sem publicar e sem aplicar.** Fecha o setor **10 —
+Faturamento**: `10.1` a `10.5` cobertos; `10.6` (envio ao cliente) marcado
+**NÃO COBERTO** por decisão do dono (`docs/MAPA-DE-PROCESSOS.md:73`).
+
+Spec: `docs/superpowers/specs/2026-09-06-faturamento-design.md` ·
+Plano: `docs/superpowers/plans/2026-09-07-faturamento.md` ·
+Migrations: `supabase/migrations/0059_verbos_de_faturamento.sql` e
+`supabase/migrations/0060_faturamento.sql` — **NENHUMA DAS DUAS aplicada em
+produção** (é a T12, fora da execução). 🔴 **Ordem obrigatória: `0059` antes
+da `0060`, e migrations antes do deploy** — ver `PENDENTE-DO-DONO.md`.
+
+🔴 **O par de migrations e o `55P04`:** a `0059` só cria os dois verbos
+(`faturar`, `creditar_fatura`) e nada mais — nem `comment on`, nem grant à
+`0060`; qualquer texto que os mencionasse fora da instrução própria derrubaria
+a aplicação com `55P04`. É a forma que toda fase com verbo novo repete desde
+`0056`.
+
+Do `d2232d9` ao `c0d3adb`:
+
+| Tarefa | O quê | Commit |
+|---|---|---|
+| — | as seis decisões de mercado na spec | `597df30` |
+| — | a regra "tudo segue o modelo de mercado" no `CLAUDE.md` | `a840dc3` |
+| — | as três auditorias da spec reescrita (22 achados) | `d587212`, `b57f1a2`, `7963447` |
+| — | o plano e os sete achados da auditoria dele | `af917c2`, `d2232d9` |
+| T1 | as oito puras | `21c7483` |
+| T2 | migration `0059` — os dois verbos, e os 8 arquivos de teste que o fato derruba | `4e2e3cf` |
+| T3 | migration `0060` parte 1 — três tabelas seladas, RLS por setor, grants, Bloco J2 | `30205a6` |
+| T4 | migration `0060` parte 2 — as quatro RPCs, 10 casos em PGlite, Bloco K completo | `e684e6b` |
+| T5 | tipos e serviços | `061a6c5` |
+| — | conserto: faltava o serviço de cobranças faturáveis (lacuna spec × plano) | `c53dbca` |
+| T6 | os hooks | `536ec4a` |
+| T7 | as três mudanças de fase anterior que o compilador não denuncia | `464faf3` |
+| T8 | a aba `/empresa/faturamento` + 22 contagens de nav em 9 arquivos | `36cf18e` |
+| T9 | a seção 6 da ficha do contrato | `bbabda1` |
+| — | conserto: o aviso de valor planejado × valor em vigor (§7.1) | `6053a72` |
+| T10 | o smoke | `690dd68` |
+| — | os dois agent files paravam de mandar a skill banida | `df8b056` |
+| — | conserto do enum de permissões (ver abaixo) | `c0d3adb` |
+
+🔴 **Uma regressão real, já consertada (`c0d3adb`):** `migration-0057.spec.ts:433`
+cravava `toHaveLength(11)` no enum de permissões, e a `0059` o levou a 13. O
+conserto **não foi trocar 11 por 13** — passou a conferir os **onze da época
+como PREFIXO** (`valores.slice(0, 11)` contra a lista literal), porque
+contagem fixa quebraria em toda fase futura que acrescentasse verbo, e o
+prefixo prova mais: ordem, conteúdo e ausência de perda.
+
+### O portão do fecho (rodado pelo orquestrador, em foreground)
+
+| Suíte | Resultado |
+|---|---|
+| `unit` | **951 passaram** (10,7 min) |
+| `visual` | **215 passaram, 2 pulados, 4 falhas** |
+| `visual-empresa` | **499 passaram, 2 falhas** |
+
+Seis falhas, nenhuma regressão desta fase:
+
+1. `tests/visual-empresa/eixo-saida-entrada.spec.ts:155` — falha **pré-existente
+   já catalogada** (dois links "Venda de setembro" na Agenda); não é desta fase.
+2. `tests/visual/mare.spec.ts:279` e `:305`, `tests/visual/nota-fiscal.spec.ts:317`,
+   `tests/visual/onboarding.spec.ts:182` (na `visual`) e
+   `tests/visual-empresa/contraste-tokens.spec.ts:787` (na `visual-empresa`) —
+   **quatro instáveis sob carga, todas VERDES isoladas.** Nenhum arquivo do app
+   pessoal foi tocado nesta fase (`git diff --stat` confirma: só
+   `features/empresa/*`, `lib/{contratos,faturamento}.ts`,
+   `lib/hooks/use{Contratos,Faturamento}.ts`, `lib/services/*`,
+   `types/database.ts`, `routes/*`). Registrado como dívida de teste instável,
+   junto da `186-A` (`mare.spec.ts`) já existente.
+
+| 187 | 🔴 **`10.6` (envio ao cliente) NÃO é coberto** — decisão do dono. Enviar de verdade exige provedor de e-mail, domínio verificado (SPF/DKIM/DMARC) e fila de reenvio, mais um agendador que este sistema não tem. **A fatura existe e ninguém a envia:** quem manda é a pessoa, pelo canal que já usa. Registrado também em `docs/MAPA-DE-PROCESSOS.md` |
+| 188 | 🔴 **O comentário de `v_ja_vigorou` na `0058` diz "QUATRO consumidores" e são CINCO** — `emitir_fatura` é o quinto, numa terceira função. A `0058` está aplicada e é **imutável**; o único conserto possível é o comentário de `emitir_fatura` dizer onde está a mentira |
+| ~~189~~ | ✅ **RESOLVIDA por N5.** A fatura é do cliente e agrupa contratos dele; `faturas.contrato_id` não existe (desceu para o item). A alçada virou *"o emissor alcança TODOS os setores dos itens"*, o pro rata é por item e a D3 é por contrato. **Fica registrada como resolvida, não some**: o argumento que a sustentava ("a alçada não seria definível") reaparece em toda revisão |
+| 190 | 🔴 **Título apagado à mão não tem como religar** — se alguém apagar o lançamento pela tela de Lançamentos, aquele **título** da fatura fica sem conta a receber, e a única saída é anular a fatura e emitir de novo. ⚠️ Com N2 isso ficou MENOS grave (o void não depende mais do mês) e com N4 mais parcial (só o título afetado). A tela avisa por título; a RPC de religação é uma quinta que ninguém pediu |
+| ~~191~~ | ✅ **RESOLVIDA por N1.** São dois verbos — `faturar` e `creditar_fatura` —, e a `0060` **concede os dois ao cargo nível 1**. 🔴 **O argumento que a sustentava era falso e isso fica escrito:** o `editar_alheio` ficou inalcançável por **omissão**, não por impossibilidade. O par de migrations, esse era real, e foi pago |
+| 192 | **Não há emissão automática nem lembrete** — não existe agendador neste sistema (dívidas 145/146/167/180 pela quinta porta). Quem esquece de faturar, esquece; a defesa é a aba mostrar o vencido ao abrir |
+| 193 | **Teto de 20 itens avulsos por fatura.** Não é limite de domínio: é payload e erro de digitação em massa |
+| 194 | 🔴 **Nada impede um item avulso de duplicar uma mensalidade que o plano já tem.** O avulso não carimba nada e não entra na apuração. A defesa é a tela mostrar as cobranças faturáveis **ao lado** do campo de avulso |
+| ~~195~~ | ✅ **RESOLVIDA por N6.** `previa_de_fatura` devolve o pro rata **item a item, com dias e base**, antes de emitir — e **sem duplicar a regra**, porque é a **mesma** `montar_linhas_de_fatura` que a emissão usa. **O medo que sustentava a dívida — "a regra em dois idiomas" — era legítimo, e a saída foi uma função só, não um segundo cálculo** |
+| 196 | **`contratos` não tem `conta_id`**: `emitir_fatura` exige `p_conta` a cada emissão, e a tela lembra a última usada. Uma coluna em `contratos` resolveria, e é migration futura |
+| 197 | 🔴 **RESOLVIDA PELA METADE por N4.** Uma fatura agrupando três vencimentos gera **três** títulos, e cada um baixa sozinho — **a baixa parcial POR VENCIMENTO existe**. ⚠️ **O que continua sem existir é a baixa parcial DENTRO de um título**: quem pagar metade de um vencimento não tem como registrar. **A saída de mercado para essa metade é `12.x` (régua de cobrança), não esta fase** |
+| 198 | 🔴 **A D3 é de MÃO ÚNICA:** anular a fatura **não ressuscita** as parcelas do pedido que ela substituiu. Apagar transação é irreversível e recriá-la exigiria inventar conta, data e setor. A tela do void diz isso antes de confirmar |
+| 199 | **A D3 dispara UMA VEZ, na primeira fatura.** Um pedido que ganhasse parcelas novas depois — o que nada faz hoje — voltaria a duplicar |
+| 200 | **`podeAnularFatura` duplica as guardas 5–7 do banco**, como `podeAditarContrato` já duplica a guarda 5 da `0058`. Quem decide é o banco; a pura só evita oferecer botão que a RPC recusa. Mesma classe da dívida 103 |
+| ~~201~~ | ✅ **RESOLVIDA por N6.** A prévia devolve `parcelas_a_substituir` **e a lista nominal** antes de confirmar. **Não repete nada em JavaScript:** é a **mesma primeira varredura** da D3, rodada sem a escrita que vem depois. ⚠️ **A tela ainda não tem prova automática de que EXIBE o número** — o passo 3 do roteiro manual é a condição de parada |
+| 202 | 🔴 **Fatura não gera NFS-e** — `11.4` é do setor Fiscal e não desta fase. O Volt emite o **documento de cobrança**, não o **documento fiscal**, e nada no sistema diz isso ao operador hoje além do rótulo "fatura" |
+| ~~203~~ | ✅ **RESOLVIDA por N5.** A âncora é `cliente_id`: **fatura só de itens avulsos, para um cliente sem contrato nenhum, é caso previsto**. ⚠️ **O que ela deixa como resíduo é a dívida 205:** essa fatura nasce com todos os itens **sem setor** |
+| 204 | 🔴 **A régua de cobrança (`12.2`) e a inadimplência (`12.6`) continuam sem dono.** A fatura vencida e não recebida **não dispara nada**: nem lembrete, nem juros, nem multa. É o próximo buraco visível depois desta fase |
+| 205 | 🔴 **A fatura só de avulsos é INVISÍVEL para quem não a emitiu** (N3 + N5). Item avulso não tem contrato, logo não tem setor; a fatura toda de avulsos não tem nenhuma perna de setor, e só escopo `tudo` e o emissor a alcançam. **É o mesmo comportamento de uma `transacao` de setor nulo**, e a saída para quem quiser o avulso dentro de um setor é lançá-lo como item de um contrato |
+| 206 | **O crédito não distribui entre títulos** (N4): `p_titulo` é obrigatório onde há mais de um. Distribuir sozinho seria a RPC decidindo dinheiro pelo operador — e um crédito distribuído teria **N efeitos** onde `fatura_creditos.efeito` guarda **um**. Quem quiser creditar dois títulos emite **duas** notas |
+| 207 | 🔴 **A prévia não reserva nada** (N6). Entre a prévia e a emissão alguém pode faturar a mesma cobrança, e o número de parcelas da D3 pode mudar. Quem fecha a janela é a guarda 10 mais o `get diagnostics` do passo 6, com `40001` — **o gestor vê "tente de novo", não um dado errado** |
+| 208 | 🔴 **Os dois verbos novos só chegam sozinhos ao cargo nível 1** (N1). Cargo de nível 2 em diante — o gerente, o financeiro — **depende de o dono marcar o checkbox**. ⚠️ **É o resíduo do `editar_alheio`, reduzido e não eliminado:** a diferença é que agora **alguém tem os verbos desde o primeiro dia**, então a capacidade nunca fica inacessível |
+| 209 | **Contrato faturado não se apaga** (N5): `fk_item_contrato` é `on delete restrict`, e apagar um contrato com item de fatura passa a falhar. 🔴 **Com DOIS códigos, e a diferença é de versão do Postgres** (medido 07/09): `23503` em produção (PG 17.6) e `23001` no PGlite (PG 18.3), que é onde a suíte roda. `traduzirErroDeContrato` trata os dois. **É comportamento novo numa tela existente**, e é o certo — as outras duas opções apagam uma linha de um documento emitido ou a transformam em avulso em silêncio |
+| 209-A | ⚠️ **Achado na execução da T11 (fecho):** a lista de arquivos afetados nasceu curta **seis vezes** nesta fase, e o `grep`/build obrigatório pegou todas. Na última, o que faltava era um `.count()` guardado em variável comparado com `.toBe()`, que nenhum `grep` de `toHaveCount` alcança. E a lista de contagens de nav esteve incompleta DUAS vezes: §11.5 da spec citava DUAS das vinte e uma asserções e NENHUMA das duas de checkbox de verbo, e a primeira versão do plano anunciava "onze em oito" quando são VINTE E UMA em NOVE. A causa é a mesma nas duas: o `grep` por `nav-empresa` não enxerga localizador guardado em variável, e por isso `paleta.spec.ts` inteiro, `topbar-durante-resolucao-nav.spec.ts:98` e três das quatro de `nav-retratil.spec.ts` ficaram de fora. **O `grep` de contagem tem de ser DOIS: o do seletor e o de `toHaveCount(1[0-3])`** |
+
+⚠️ **Achados fora da lista de dívidas, mas registrados:**
+- 🔴 **Um FAIL-OPEN de permissão**, achado por sonda: `posso_no_setor` é
+  `language sql` e devolve **NULL** quando o setor não casa; `if not NULL then
+  raise` **não entra no ramo**, então a guarda de alçada não rodava. Conserto:
+  `coalesce(..., false)` nas sete chamadas. Já está no `CLAUDE.md` (`cff9213`).
+- **PGlite é PG 18.3 e a produção 17.6** — já no `CLAUDE.md` (`363463f`).
+- Um hook global mandava carregar a skill banida há três dias; corrigido fora
+  deste repo (`df8b056`).
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão

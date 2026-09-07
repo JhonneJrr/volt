@@ -45,6 +45,75 @@ significa vazamento de dado pessoal entre pessoas da mesma empresa.
 ⚠️ Mesma regra: **qualquer dado que apareça para quem não deveria ver para a
 fase.** Não é bug de tela, é vazamento.
 
+### 22. Aplicar a `0059` e a `0060` em produção (fase Faturamento)
+
+**DUAS transações, NUNCA na mesma, nesta ordem: `0059` antes da `0060`.**
+`0059` cria os dois verbos (`faturar`, `creditar_fatura`) e nada mais — uma
+instrução por verbo, sem `comment on`, sem policy, sem qualquer texto que os
+mencione, senão levanta `55P04`. `0060` cria as três tabelas seladas, o RLS
+por setor e as quatro RPCs. **Aplicar fora do expediente** — o `alter table
+pedido_parcelas` abre janela de lock.
+
+**Detalhe:** `docs/superpowers/plans/2026-09-07-faturamento.md`, Task 12.
+
+### 23. O acoplamento de `pedidos.ts` (fase Faturamento)
+
+🔴 **O embed `fatura_substituta:faturas(numero)` faz a lista de Vendas — em
+produção, em uso hoje — depender da tabela `faturas`.** Publicar o front
+**antes** de aplicar a `0060` derruba a lista inteira com `PGRST200`, que
+`ehTabelaAusente` **não** trata (não é um dos cinco códigos que ela reconhece).
+**A saída, se o dono quiser essa ordem, é tirar o membro do literal `COLUNAS`
+e o `#N` do rótulo** — o fallback "substituído por uma fatura" continua
+funcionando com a coluna sozinha. ⚠️ **Estender `ehTabelaAusente` com
+`PGRST200` NÃO é a saída** — faria a lista de Vendas sumir em silêncio, que é
+pior. **Regra geral: migration primeiro, deploy depois.**
+
+### 24. Dar `faturar` e/ou `creditar_fatura` aos cargos que não são o Admin
+
+**É de OPERAÇÃO, não de revisão.** O Admin recebe os dois verbos pela
+migration `0060`; mais ninguém. Mesmo tipo de item do `editar_alheio` (item 4,
+"Configuração que só o dono faz", abaixo), com a diferença de que este nasce
+com dono, prazo e uma tela onde ser feito (a tela de cargos). Detalhe: dívida 208.
+
+### 25. Roteiro de Faturamento (8 passos)
+
+**Detalhe:** §15 da spec (`docs/superpowers/specs/2026-09-06-faturamento-design.md`).
+
+🔴 **Condição de parada geral:** qualquer dado que apareça para quem não
+deveria ver **para a fase**. Não é bug de tela, é vazamento.
+
+1. **Confira a régua ANTES de faturar** (`10.2`). 🔴 Se aparecer uma cobrança
+   de um contrato CANCELADO, pare a fase.
+2. **Emita uma fatura de duas competências** (`10.4`, N4). 🔴 Se nascer um
+   lançamento só, com a soma, PARE — é N4 não implementado. Confira também que
+   as duas cobranças somem da lista de faturáveis, e que a ficha mostre um
+   título recebido e outro a receber lado a lado depois de marcar um deles.
+3. 🔴 **A dupla contagem (D3) — irreversível.** PARE ANTES DE CONFIRMAR: a
+   prévia tem de dizer quantas parcelas serão substituídas e QUAIS. Se não
+   disser, PARE A FASE. Depois de emitir, confira em Vendas: parcela
+   **recebida** tem de continuar recebida, com o mesmo valor. **Se uma parcela
+   recebida sumir ou mudar de valor, PARE A FASE.**
+4. **O pro rata** (`10.3`). 🔴 Se o **plano mudar sozinho** depois de faturar
+   a competência que termina no meio do mês, pare a fase.
+5. 🔴 **Void × nota de crédito (`10.5`) — o passo mais importante.** (a) anular
+   fatura não recebida devolve as cobranças à aba. (b) a fatura mais antiga,
+   de outro mês, ainda anula (prova de N2). (c) **fatura recebida não pode ser
+   anulada** — se conseguir, PARE A FASE. (d) nota de crédito sobre fatura
+   recebida: a entrada continua intacta, nasce uma saída pendente. (e) fatura
+   de dois títulos: o diálogo tem de perguntar contra qual título o crédito
+   incide. (f) 🔴 **o alarme falso:** um título creditado pelo valor cheio tem
+   de aparecer como "creditado — a nota de crédito N zerou este título", nunca
+   como "removido do caixa". **Se aparecer como "removido", PARE A FASE.**
+6. **`10.6` não existe, e é para ser assim.** 🔴 Nenhum botão de enviar ao
+   cliente, nem desabilitado. Se houver, pare.
+7. 🔴 **A segregação de funções (N1).** Os dois verbos têm de aparecer na tela
+   de cargos com nome de gente. Dê a um cargo só `faturar` e confira que ele
+   NÃO vê os botões de anular e creditar. Se conseguir anular, PARE.
+8. 🔴 **A leitura por setor (N3).** Funcionário de escopo `setor` não pode ver
+   fatura, item nem crédito de OUTRO setor. Se vir, PARE A FASE — é vazamento.
+   E tem de ver as do próprio setor e as que ele mesmo emitiu; se a tela dele
+   estiver vazia, pare também.
+
 ### 11. Roteiro de Contratos fase 2 (5 passos)
 
 **Detalhe:** §14 da spec de Contratos fase 2
@@ -121,6 +190,16 @@ que sumiria**. Migration primeiro, deploy depois.
 | 19 | A regeneração do plano é TOTAL, nunca a partir de uma competência | Contratos 2, §13.7 | Médio — um parâmetro a mais na RPC e a prévia da tela mudando junto |
 | 20 | `contrato_aditivos` tem PK composta; `contrato_cobrancas` tem `id` (assimetria deliberada) | Contratos 2, §13.8 | Baixo — acrescentar `id uuid` a uma tabela ainda não aplicada |
 | 21 | O `check` de cancelamento não amarra `cancelada_por` (evita quebrar `auth.admin.deleteUser`) | Contratos 2, §13.9 | Baixo em SQL, alto em consequência — "corrigir por simetria" quebra exclusão de usuário |
+| 26 | 🔴 **O pro rata é dias corridos sobre os dias REAIS do período da cobrança**, inclusivo nas duas pontas | Faturamento, §14.1 | Baixo — uma linha da conta e o caso 5 do teste |
+| 27 | 🔴 **Nota de crédito sobre fatura RECEBIDA cria uma SAÍDA pendente** — a entrada fica intacta | Faturamento, §14.2 | Médio — a perna do `efeito` e o caso 8 do teste |
+| 28 | 🔴 **O título agrupa por `(vencimento, SETOR)`, não só por vencimento** — colisão entre N4 e N5 | Faturamento, §14.3 | Médio — o `group by` de §8.4, a quinta asserção do caso 2 e a pura `titulosDaFatura` |
+| 29 | 🔴 **O crédito EXIGE escolher o título**, em vez de a RPC distribuir | Faturamento, §14.4 | Médio — a guarda 7, a coluna `titulo_id` e o caso 8 |
+| 30 | `faturas.primeiro_vencimento` é MATERIALIZADO, como o `total` | Faturamento, §14.5 | Baixo — a coluna, o índice 4 e a ordenação da lista |
+| 31 | 🔴 **As duas RPCs de escrita e a prévia devolvem `jsonb`**, não `integer` — primeiro retorno composto do repositório | Faturamento, §14.6 | Baixo hoje (nada aponta para o retorno), alto depois — a prévia deixa de existir com ele |
+| 32 | 🔴 **`pedido_parcelas` ganha coluna** (`substituida_por_fatura_id`), em vez de reusar rótulo existente — altera tabela de Vendas já em produção | Faturamento, §14.7 | Baixo hoje (a coluna some), alto depois — o dado de quais parcelas foram substituídas não volta |
+| 33 | O `efeito` do crédito é GRAVADO em coluna com `check`, não deduzido | Faturamento, §14.8 | Baixo em SQL, alto em consequência — a coluna some e a distinção com ela |
+| 34 | Não existe `faturas.valor_creditado` nem status `'creditada'` — saldo calculado na leitura | Faturamento, §14.9 | Médio — uma coluna e um gatilho que passaria a existir |
+| 35 | 🔴 **`fk_item_contrato` é `on delete restrict`, não `cascade`** — contrato faturado não se apaga | Faturamento, §14.10 | Baixo — uma palavra na constraint, **e a reversão é errada**: as duas alternativas corrompem documento |
 
 ⚠️ **A número 8 é a que mais alcança o futuro:** um `where status = 'vigente'`
 cru numa fase futura fatura contrato que ainda não começou.
@@ -130,6 +209,15 @@ manda revisar primeiro: a 13** (aditivo exige contrato em curso), **a 14** (o
 plano não aparece no financeiro) **e a 15** (a lista sem coluna de total). **A
 16 é a mais barata de reverter hoje e a mais cara depois** — decida-a antes de
 qualquer fase de Faturamento.
+
+⚠️ **Das dez de Faturamento (26–35), na ordem que a spec manda revisar
+primeiro — começando pelas duas que a colisão entre N4 e N5 produziu, e que
+mais mudam o produto: a 28** (título agrupado por vencimento e setor) **e a
+29** (o crédito que exige escolher o título). **A 31 é a mais barata de
+reverter hoje e a mais cara depois** (a prévia deixa de existir com ela).
+⚠️ **As quatro perguntas que a spec já tinha antes de 06/09 não voltam a ser
+pergunta** — viraram as decisões N1, N2, N3 e N5 da spec, e ficam registradas
+no `ROADMAP-EMPRESA.md`, não aqui.
 
 ---
 
@@ -148,14 +236,14 @@ ir sozinho em qualquer fase. Detalhe no `ROADMAP-EMPRESA.md`.
 
 ## Sequência: o que depende do quê
 
-🔴 **Faturamento (setor 10) lê as cobranças que a fase 2 de Contratos cria.**
-Fazer Faturamento antes deixaria ele sem fonte de dado — a tabela
-`contrato_cobrancas` nasceu na fase 2 de Contratos (06/09) e **já está em
-produção** (item 12 acima). ✅ **A régua que Faturamento precisa está pronta** —
-a dependência deixou de bloquear.
+✅ **Faturamento (setor 10) foi implementado em 07/09**, sobre as cobranças que
+a fase 2 de Contratos criou (`contrato_cobrancas`, já em produção). 🔴 **As
+migrations `0059`/`0060` NÃO estão aplicadas** (item 22 acima) — Faturamento
+não entra em produção até isso acontecer, e a ordem migration-antes-de-deploy
+vale em dobro aqui por causa do acoplamento de `pedidos.ts` (item 23).
 
-**Ordem que respeita a dependência:** ~~Contratos fase 2~~ → **Faturamento** →
-Fiscal → Suporte → Renovação e CS.
+**Ordem que respeita a dependência:** ~~Contratos fase 2~~ → ~~Faturamento~~ →
+**Fiscal** → Suporte → Renovação e CS.
 
 ✅ **A pergunta sobre contrato cancelado antes de vigorar foi resolvida em
 06/09** (dívida 179 do `ROADMAP-EMPRESA.md`): o alcance do cancelamento

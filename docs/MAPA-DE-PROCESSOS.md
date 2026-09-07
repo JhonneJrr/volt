@@ -70,7 +70,7 @@ e `escopo`. A fase que acabou não foi um desvio; foi o setor 3 inteiro.
 ### Grupo C — financeiro e fiscal (10–13)
 
 - **10. Faturamento** *(cobrança e recorrência)* → fatura e título a receber
-  `10.1` identificação do evento · `10.2` apuração do período · `10.3` reajuste e pro rata · `10.4` emissão da fatura · `10.5` créditos e estornos · `10.6` envio ao cliente
+  `10.1` identificação do evento ✅ · `10.2` apuração do período ✅ · `10.3` reajuste e pro rata ✅ · `10.4` emissão da fatura ✅ · `10.5` créditos e estornos ✅ · `10.6` envio ao cliente — **NÃO COBERTO** (decisão do dono, fase Faturamento 07/09): enviar de verdade exige provedor de e-mail, domínio verificado (SPF/DKIM/DMARC), fila de reenvio e um agendador que este sistema não tem; a fatura existe e ninguém a envia — quem manda é a pessoa, pelo canal que já usa
 - **11. Fiscal** *(tributos e NFS-e)* → NFS-e e tributos apurados
   `11.1` parametrização fiscal · `11.2` cálculo de tributos · `11.3` retenções na fonte · `11.4` emissão da NFS-e · `11.5` escrituração e apuração · `11.6` obrigações acessórias
 - **12. Financeiro** *(CR, CP e caixa)* → baixa e caixa conciliado

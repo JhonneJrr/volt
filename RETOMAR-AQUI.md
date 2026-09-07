@@ -1,5 +1,112 @@
 # RETOMAR AQUI
 
+## ✅ FASE FATURAMENTO FECHADA — 07/09 — 🔴 NÃO APLICADA, NÃO PUBLICADA
+
+Fecha o setor **10** do mapa: `10.1` a `10.5` cobertos, `10.6` (envio ao
+cliente) **NÃO COBERTO** por decisão do dono. Onze tarefas, do `597df30` ao
+`c0d3adb`.
+
+🔴 **As migrations `0059` e `0060` NÃO ESTÃO APLICADAS EM PRODUÇÃO.** 🔴 **NADA
+FOI PUBLICADO (sem `git push`).** 🔴 **MIGRATION PRIMEIRO, DEPLOY DEPOIS —** o
+embed `fatura_substituta:faturas(numero)` de `services/pedidos.ts` faz a
+**lista de Vendas, em produção, em uso hoje,** depender da tabela `faturas`;
+publicar o front antes de aplicar a `0060` derruba a lista inteira com
+`PGRST200`, código que `ehTabelaAusente` **não** trata. Ordem das migrations:
+🔴 **`0059` antes da `0060`, e nunca na mesma transação** — `0059` só cria os
+dois verbos (`faturar`, `creditar_fatura`), uma instrução por verbo, nada mais,
+senão levanta `55P04`.
+
+Spec: `docs/superpowers/specs/2026-09-06-faturamento-design.md` ·
+Plano: `docs/superpowers/plans/2026-09-07-faturamento.md`.
+
+### Onze tarefas, do `597df30` ao `c0d3adb`
+
+| Tarefa | O quê | Commit |
+|---|---|---|
+| — | as seis decisões de mercado na spec | `597df30` |
+| — | a regra "tudo segue o modelo de mercado" no `CLAUDE.md` | `a840dc3` |
+| — | as três auditorias da spec reescrita (22 achados) | `d587212`, `b57f1a2`, `7963447` |
+| — | o plano e os sete achados da auditoria dele | `af917c2`, `d2232d9` |
+| T1 | as oito puras | `21c7483` |
+| T2 | migration `0059` — os dois verbos, 8 arquivos de teste derrubados pelo fato | `4e2e3cf` |
+| T3 | `0060` parte 1 — três tabelas seladas, RLS por setor, grants, Bloco J2 | `30205a6` |
+| T4 | `0060` parte 2 — as quatro RPCs, 10 casos PGlite, Bloco K completo | `e684e6b` |
+| T5 | tipos e serviços | `061a6c5` |
+| — | conserto: faltava o serviço de cobranças faturáveis | `c53dbca` |
+| T6 | os hooks | `536ec4a` |
+| T7 | as três mudanças de fase anterior que o compilador não denuncia | `464faf3` |
+| T8 | a aba `/empresa/faturamento` + 22 contagens de nav em 9 arquivos | `36cf18e` |
+| T9 | a seção 6 da ficha do contrato | `bbabda1` |
+| — | conserto: aviso de valor planejado × valor em vigor (§7.1) | `6053a72` |
+| T10 | o smoke | `690dd68` |
+| — | os dois agent files paravam de mandar a skill banida | `df8b056` |
+| — | conserto do enum de permissões (11 vira PREFIXO, não 11→13) | `c0d3adb` |
+| T11 | este fecho | commit deste turno |
+
+### O portão do fecho (rodado pelo orquestrador, em foreground)
+
+| Suíte | Resultado |
+|---|---|
+| `unit` | **951 passaram** (10,7 min) |
+| `visual` | **215 passaram, 2 pulados, 4 falhas** |
+| `visual-empresa` | **499 passaram, 2 falhas** |
+
+Seis falhas, nenhuma regressão:
+
+1. `tests/visual-empresa/eixo-saida-entrada.spec.ts:155` — pré-existente já
+   catalogada; não é desta fase.
+2. `tests/visual/mare.spec.ts:279` e `:305`, `tests/visual/nota-fiscal.spec.ts:317`,
+   `tests/visual/onboarding.spec.ts:182`, `tests/visual-empresa/contraste-tokens.spec.ts:787`
+   — quatro instáveis sob carga, **todas VERDES isoladas**. Nenhum arquivo do
+   app pessoal foi tocado nesta fase. Registrado como dívida de teste
+   instável, junto da `186-A`.
+
+### 🔴 Achados desta fase
+
+- 🔴 **Uma regressão real, já consertada** (`c0d3adb`): `migration-0057.spec.ts:433`
+  cravava `toHaveLength(11)` no enum de permissões; a `0059` levou a 13. O
+  conserto **não** foi trocar o número — passou a conferir os onze da época
+  como **prefixo** da lista literal (`valores.slice(0, 11)`), porque contagem
+  fixa quebraria em toda fase futura que acrescentasse verbo.
+- 🔴 **Um FAIL-OPEN de permissão**, achado por sonda: `posso_no_setor` é
+  `language sql` e devolve NULL quando o setor não casa; `if not NULL then
+  raise` não entra no ramo, e a guarda de alçada não rodava. Conserto:
+  `coalesce(..., false)` nas sete chamadas. Já no `CLAUDE.md`.
+- **PGlite é PG 18.3, produção é 17.6** — já no `CLAUDE.md`.
+- A lista de arquivos afetados nasceu curta **seis vezes** nesta fase; o
+  `grep`/build obrigatório pegou todas.
+
+### O que o dono ainda não decidiu
+
+`docs/superpowers/specs/2026-09-06-faturamento-design.md`, §14 — dez
+perguntas assumidas. Na ordem que a §15 manda revisar primeiro: a **3** (o
+título agrupado por vencimento **e setor** — a colisão de N4 com N5), a **4**
+(o crédito que EXIGE escolher o título, em vez de distribuir) e a **6** (as
+duas RPCs de escrita e a prévia devolvem `jsonb`, não `integer` — mais barata
+de reverter hoje, mais cara depois). ⚠️ **As quatro perguntas que ele já
+respondeu (06/09) não voltam** — viraram N1, N2, N3 e N5.
+
+### Roteiro manual do dono — 8 passos (§15 da spec)
+
+Copiado em `docs/PENDENTE-DO-DONO.md`, item 25. 🔴 **Condição de parada geral:
+qualquer dado que apareça para quem não deveria ver.** As quatro condições
+mais duras: **passo 3** — uma parcela **recebida** sumindo ou mudando de
+valor (a D3 é irreversível); **passo 4** — o **plano mudando sozinho** depois
+do pro rata; **passo 5c** — uma fatura **recebida** conseguindo ser anulada;
+🔴 e **o alarme falso do passo 5f** — um título **creditado** aparecendo como
+*"removido do caixa"* em vez de *"creditado — a nota de crédito N zerou este
+título"*.
+
+🔴 **Quatro lacunas de tela que NENHUM teste desta fase vê — declaradas, não
+esquecimento:**
+1. O gate dos verbos nos botões (Emitir/Anular/Creditar) — passo 7 do roteiro.
+2. Os quatro avisos de `efeito` da nota de crédito — passo 5.
+3. O `#N` do embed `fatura_substituta` em Vendas — passo 3.
+4. A tela da prévia (o `useMutation` que mostra parcelas a substituir e
+   pro rata antes de confirmar) — passo 3.
+
+---
+
 ## ✅ FASE 2 DE CONTRATOS FECHADA E PUBLICADA — 06/09
 
 **A `0058` ESTÁ APLICADA EM PRODUÇÃO** (06/09, 20h30, domingo — fora do
