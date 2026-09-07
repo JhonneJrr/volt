@@ -43,13 +43,20 @@
 -- Idempotente (`if exists`). PG 17.6 (Supabase). ASCII puro.
 -- ============================================================================
 
---  MARCADOR PARA A T4 -- os `drop function` das QUATRO RPCs e de
--- `montar_linhas_de_fatura` entram AQUI, no topo, nesta ordem:
---    drop function if exists public.previa_de_fatura(uuid, uuid[], jsonb, date);
---    drop function if exists public.emitir_credito_de_fatura(uuid, uuid, numeric, text);
---    drop function if exists public.cancelar_fatura(uuid, text);
---    drop function if exists public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid);
---    drop function if exists public.montar_linhas_de_fatura(uuid, uuid[], jsonb, date);
+--  0. AS QUATRO RPCs E A AUXILIAR QUE ELAS CHAMAM, NESTA ORDEM: as chamadoras
+--    antes da chamada. `montar_linhas_de_fatura` vem por ULTIMO das cinco --
+--    `emitir_fatura` e `previa_de_fatura` dependem dela, e derrubar a auxiliar
+--    primeiro deixaria as duas apontando para uma funcao inexistente.
+--     A ASSINATURA VAI COMPLETA EM CADA LINHA, e isso nao e zelo: a de SEIS
+--    tipos de `emitir_fatura` (sem `p_contrato_origem`) e a de TRES de
+--    `emitir_credito_de_fatura` (sem `p_titulo`) AINDA COMPILAM -- um `drop`
+--    pela assinatura errada nao acha nada, sai em silencio com `if exists`, e
+--    deixa a funcao viva.
+drop function if exists public.previa_de_fatura(uuid, uuid[], jsonb, date);
+drop function if exists public.emitir_credito_de_fatura(uuid, uuid, numeric, text);
+drop function if exists public.cancelar_fatura(uuid, text);
+drop function if exists public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid);
+drop function if exists public.montar_linhas_de_fatura(uuid, uuid[], jsonb, date);
 
 -- 1. A auxiliar de alcada. Nenhuma policy depende dela.
 drop function if exists public.posso_no_setor(uuid, uuid, public.permissao_cargo);
