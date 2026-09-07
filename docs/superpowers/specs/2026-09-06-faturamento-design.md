@@ -1208,6 +1208,13 @@ se houve pro rata.
 
 ⚠️ **As cinco chaves existem SEMPRE**, inclusive com zero e `false`. Chave
 ausente obriga o cliente a um `??` e transforma *"não houve"* em *"não sei"*.
+🔴 **E a regra "a chave existe sempre" NÃO quer dizer "o valor é sempre um
+número":** ela proíbe a chave sumir, não obriga a inventar um valor onde o fato
+não existe. **O único lugar onde as duas coisas se separam é
+`saldo_do_titulo`** no efeito `'sem_titulo'` de `emitir_credito_de_fatura`:
+chave **presente**, valor **`null`** — e o porquê está em §9.3. ⚠️ **Nas cinco
+chaves acima isso nunca acontece:** zero e `false` ali são fatos aferidos, não
+ausências.
 🔴 **`titulos` é de N4 e não é enfeite:** é ele que faz o aviso poder dizer
 *"Fatura 47 emitida — 3 títulos a receber"* em vez de *"um lançamento"*, que é o
 que a tela dizia quando o título era um só. **Sem ele, o operador que emitir uma
@@ -1609,7 +1616,7 @@ os dois presentes"* **depois de escrever tudo**. São perguntas diferentes no
 mesmo par de objetos.
 
 🔴 **E ele NÃO é uma guarda de RPC nem uma asserção do Bloco K** — não entra na
-contagem de doze guardas de `emitir_fatura` (§8.2) nem na das dezesseis asserções
+contagem de doze guardas de `emitir_fatura` (§8.2) nem na das dezessete asserções
 (§5.11). É um bloco próprio, com nome próprio, na lista de blocos de §5.0.
 
 ⚠️ **Na passada vermelha ele é o ÚNICO bloco que nasce COMPLETO**, e é seguro
@@ -1620,9 +1627,9 @@ que seja: ele não afere nada que esta fase constrói.
 Molde de `0058` §5.9. **Aplicar migration não é prova** de que ela fez efeito — a
 `0018` respondeu `COMMIT ok` e não mudou nada (`CLAUDE.md`).
 
-**São DEZESSEIS asserções** (eram treze; N1 trouxe a 14 e a mudança da 5, 6 e 7,
+**São DEZESSETE asserções** (eram treze; N1 trouxe a 14 e a mudança da 5, 6 e 7,
 N4/N5 trouxeram a 15, e 🔴 **a auditoria de 07/09 trouxe a 16** — a que enxerga a
-recursão de RLS de §5.8):
+recursão de RLS de §5.8 — 🔴 **e a 17**, a que enxerga a trava na prévia):
 
 | # | O que ela afere | Por que ela existe |
 |---|---|---|
@@ -1640,8 +1647,9 @@ recursão de RLS de §5.8):
 | 12 | 🔴 `uq_contrato_cobrancas_espaco_id` **existe** (em `pg_indexes`) **e** `contrato_cobrancas.faturada_em` **existe** | são os **dois presentes da `0058` que esta fase é a primeira a usar**, aferidos aqui **no fim** — *"nada do que a `0060` fez os derrubou"*. ⚠️ **Quem fala ANTES do `42830` é o Bloco 0, o pré-voo (§5.11-A)**, e não esta asserção: numa transação só, o que aborta no Bloco D leva o Bloco K junto e esta linha nunca roda |
 | 13 | `pg_get_function_result` é **`jsonb`** nas **três**: `emitir_fatura`, `emitir_credito_de_fatura` e 🔴 **`previa_de_fatura`** | 🔴 **a prova de que os retornos compostos de §5.7 foram escritos** — um executor que "simplificasse" para `integer` deixaria toda a composição de aviso da tela sem os números, **e todo o resto desta migration passaria verde**. ⚠️ **Na prévia é pior:** um retorno escalar ali significa que ela devolve só o total, e a metade que existe para N6 — o pro rata item a item e as parcelas da D3 — **não foi escrita** |
 | 14 | 🔴 **nenhum cargo `nivel = 1` e `protegido` sem `faturar` E `creditar_fatura`** (N1) | é a prova do Bloco J2. ⚠️ **Fail-closed e VACUAMENTE VERDADEIRA num banco sem cargos**, que é o caso do PGlite — por isso ela **não é a prova sozinha**: o caso 3 do teste e o passo 4 de §11.6 são as outras duas (§5.10-B) |
-| 15 | 🔴 **`faturas` NÃO tem as colunas `contrato_id`, `setor_id`, `transacao_id` nem `vencimento`**, e **tem** `cliente_id`, `primeiro_vencimento` e 🔴 **`emitida_do_contrato_id`** (§5.2); **`fatura_itens` TEM `contrato_id`, `setor_id`, `vencimento` e `transacao_id`**; 🔴 **e `fatura_creditos` TEM `titulo_vencimento`, `titulo_setor_id` e `titulo_valor_antes`** (§5.4) — tudo lido em `information_schema.columns` | 🔴 **é a única asserção que enxerga um banco de dev com o schema da versão ANTERIOR desta spec.** `create table if not exists` não recria nada, e **todas as outras quinze passam verdes** sobre uma `faturas` com `contrato_id` — enquanto `emitir_fatura` grava numa coluna que não existe mais e a fase morre em `42703` na primeira emissão. ⚠️ **A perna de `emitida_do_contrato_id` é a mesma armadilha um degrau adiante:** quem já rodou a versão de 06/09 tem a tabela **sem** ela, e a seção 6 da ficha volta a perder a fatura só de avulsos |
+| 15 | 🔴 **`faturas` NÃO tem as colunas `contrato_id`, `setor_id`, `transacao_id` nem `vencimento`**, e **tem** `cliente_id`, `primeiro_vencimento` e 🔴 **`emitida_do_contrato_id`** (§5.2); **`fatura_itens` TEM `contrato_id`, `setor_id`, `vencimento` e `transacao_id`**; 🔴 **e `fatura_creditos` TEM `titulo_vencimento`, `titulo_setor_id` e `titulo_valor_antes`** (§5.4) — tudo lido em `information_schema.columns` | 🔴 **é a única asserção que enxerga um banco de dev com o schema da versão ANTERIOR desta spec.** `create table if not exists` não recria nada, e **todas as outras dezesseis passam verdes** sobre uma `faturas` com `contrato_id` — enquanto `emitir_fatura` grava numa coluna que não existe mais e a fase morre em `42703` na primeira emissão. ⚠️ **A perna de `emitida_do_contrato_id` é a mesma armadilha um degrau adiante:** quem já rodou a versão de 06/09 tem a tabela **sem** ela, e a seção 6 da ficha volta a perder a fatura só de avulsos |
 | 🔴 **16** | 🔴 **NENHUMA policy de `fatura_itens` NOMEIA `public.faturas` nem `public.fatura_creditos`** — lida em `pg_policy` com `pg_get_expr(polqual, polrelid)` e ⚠️ **regex de PALAVRA INTEIRA** (`~ '\mfaturas\M'`), **nunca `like '%fatura%'`: `fatura_id` e `fatura_emitida_por_mim` estão no predicado e dariam falso positivo**, deixando a asserção vermelha sobre a policy CERTA. **Mais a âncora positiva na mesma asserção: o predicado NOMEIA `fatura_emitida_por_mim`** | 🔴 **é a asserção que a versão de 06/09 não tinha, e é por isso que a recursão passou.** `fatura_itens` é o **fim** da cadeia de §5.8: `fatura_creditos → faturas → fatura_itens → (nada)`. Qualquer referência de volta fecha o ciclo e produz `42P17` em **runtime**, onde nenhum `create policy` reclama — a migration aplica **verde** e toda leitura de faturamento morre depois. ⚠️ **A prosa da armadilha já existia em §5.8 e não impediu o defeito; esta linha aborta a migration.** 🔴 **A âncora positiva não é enfeite:** sem ela, apagar a quarta perna inteira (e com ela a visibilidade de quem emitiu) também passaria verde |
+| 🔴 **17** | 🔴 **O corpo de `montar_linhas_de_fatura` NÃO contém `for update`**, lido em `pg_get_functiondef(...)::text` com regex de palavra inteira e **insensível a maiúsculas** (`!~* '\mfor\s+update\M'`); **mais a âncora positiva na mesma asserção: o corpo de `emitir_fatura` CONTÉM `for update`** | 🔴 **é a prova de que a prévia não trava a linha do cliente** (§8.6) e de que a emissão trava (passo 0, §8.3). Sem ela, devolver o `for update` para dentro da guarda 2 compartilhada — que é onde ele estava até 07/09 — passa **verde em toda a suíte**: nenhum teste de PGlite enxerga contenção, porque ele roda numa conexão só e um lock que ninguém disputa nunca espera. **O sintoma só aparece em produção, com dois operadores na mesma tela.** 🔴 **A âncora positiva não é enfeite:** sem ela, apagar o passo 0 e ficar **sem trava nenhuma** também passaria verde, e aí duas emissões simultâneas do mesmo cliente correriam lado a lado |
 
 > ### 🔴 A regra da passada vermelha, e ela vale para ESTE bloco
 >
@@ -2044,7 +2052,7 @@ vencimento do plano. ⚠️ **Quem "simplificar" fazendo todos os itens usarem
 | # | Guarda | Erro | Onde ela vive |
 |---|---|---|---|
 | 1 | `auth.uid()` nulo | `28000` | compartilhada |
-| 2 | 🔴 **a linha do CLIENTE** (N5), **`for update`**; não existe | `P0002` | compartilhada |
+| 2 | 🔴 **a linha do CLIENTE** (N5) existe e é do espaço — 🔴 **leitura pura, SEM `for update`** | `P0002` | compartilhada |
 | 3 | vínculo **ativo** no espaço da linha | `42501` | compartilhada |
 | 4 | 🔴 **`posso_no_setor(v_espaco, s, 'faturar')` para CADA setor distinto dos itens** (N1 + N5) — inclusive o **nulo** dos avulsos, que §5.10 resolve na terceira perna | `42501`, **com o setor nomeado** | compartilhada |
 | 5 | 🔴 **CADA contrato envolvido** tem de estar `'vigente'` E ter vigorado (`v_ja_vigorou`), OU estar `'encerrado'` | `42501` | compartilhada |
@@ -2087,7 +2095,35 @@ vencimento do plano. ⚠️ **Quem "simplificar" fazendo todos os itens usarem
 > escrita), e **só depois** avalia a 6 e a 12 — **antes de numerar, de inserir e
 > de tocar em qualquer coisa**. ⚠️ **`v_espaco` sai das próprias linhas
 > devolvidas** (elas carregam `espaco_id`, §8.3-A): a 6 e a 12 não reabrem a
-> guarda 2 para descobrir o espaço, e por isso não há segunda leitura do cliente.
+> guarda 2 para descobrir o espaço, e por isso elas não leem o cliente de novo.
+
+> ### 🔴 A TRAVA saiu da guarda 2 — quem grava trava, quem só lê não
+>
+> ⚠️ **A versão anterior punha `for update` DENTRO da guarda 2, e a guarda 2 é
+> compartilhada** — logo a prévia travava a linha do cliente. **A prévia é
+> disparada pela interface a cada abertura do diálogo de emissão e a cada
+> mudança da seleção** (§8.6, §10.5): um lock pessimista ali enfileiraria toda
+> emissão concorrente daquele cliente, todo recálculo de outro operador e **até
+> a edição cadastral do cliente**, enquanto §8.6 promete em letra que ela *"não
+> trava linha nenhuma"*.
+> **Duas seções diziam coisas opostas sobre o mesmo `select`.**
+>
+> 🔴 **O conserto é de domínio, e é a régua da 6 e da 12 outra vez: a trava
+> pertence a quem ESCREVE.** A prévia **não grava nada**, então não tem o que
+> proteger de escrita concorrente; `emitir_fatura` grava, e precisa.
+>
+> | O que | Onde vive |
+> |---|---|
+> | 🔴 **a verificação de EXISTÊNCIA do cliente** (`P0002`) e o `espaco_id` que sai dela | **guarda 2, compartilhada** — a prévia continua recusando cliente inexistente, e é dessa linha que sai o espaço da guarda 3 |
+> | 🔴 **o `for update` sobre aquela mesma linha** | **SÓ `emitir_fatura`**, no **passo 0** de §8.3, **antes** de chamar a auxiliar |
+>
+> ⚠️ **Sai a TRAVA, fica a CHECAGEM** — quem "simplificar" tirando a guarda 2
+> inteira da prévia deixa `previa_de_fatura` sem saber o espaço e a guarda 3 sem
+> âncora, e um cliente inexistente passaria a devolver prévia vazia em vez de
+> `P0002`. 🔴 **E o passo 0 NÃO é guarda nova:** ele não valida nada e não tem
+> mensagem própria — as contagens continuam **DEZ / DEZ / DOZE** e
+> **QUINZE / QUINZE / DEZOITO**. A prova de que ninguém devolveu o `for update`
+> para o lado compartilhado é a **asserção 17** do Bloco K (§5.11).
 
 > ### 🔴 A guarda 4 é a alçada de N5, e a ORDEM dela tem um porém honesto
 >
@@ -2191,8 +2227,11 @@ fecha assim: guarda 6 → **duas** · 7 → **uma** · 8 → **uma** · 9 → **
 sexta é o `vencimento` inválido do avulso, N4) · 10 → **seis** · 11 → **uma** ·
 🔴 **12 → uma** (a origem que não é do cliente).
 ⚠️ **Eram dezesseis antes de N4 e dezessete antes da guarda 12**; quem encontrar
-"dezesseis" ou "dezessete" em qualquer lugar desta spec achou um resto não
-propagado.
+"dezesseis" ou "dezessete" **falando de MENSAGENS de `22023`** achou um resto
+não propagado. 🔴 **A régua é essa e não "o número solto":** esta spec tem
+outras contagens que caem nesses mesmos números **e estão certas** — as
+**DEZESSEIS** funções da asserção 6 e as **DEZESSETE** asserções do Bloco K
+(§5.11). **Confira o substantivo antes de "consertar" o número.**
 🔴 **E a prévia tem QUINZE, não dezoito** — ela não tem as guardas 6 e 12, que
 somam três mensagens. **Quem escrever as dezoito negativas contra a prévia
 encontra três que nunca disparam.**
@@ -2209,7 +2248,7 @@ de divergir da emissão:
 
 | O que ela faz | Detalhe |
 |---|---|
-| **As DEZ guardas compartilhadas** de §8.2 (1–5 e 7–11), na ordem | inclusive a 4 e a 5, **depois** da montagem e **antes** de devolver. 🔴 **A 6 e a 12 NÃO estão aqui** — elas são de `emitir_fatura` (§8.2): a 6 valida a conta do título, que a prévia não cria, e a 12 valida a trilha do documento, que a prévia não grava |
+| **As DEZ guardas compartilhadas** de §8.2 (1–5 e 7–11), na ordem | inclusive a 4 e a 5, **depois** da montagem e **antes** de devolver. 🔴 **A 6 e a 12 NÃO estão aqui** — elas são de `emitir_fatura` (§8.2): a 6 valida a conta do título, que a prévia não cria, e a 12 valida a trilha do documento, que a prévia não grava. 🔴 **E a guarda 2 aqui é `select` PURO, sem `for update`** — a trava da linha do cliente é o passo 0 de `emitir_fatura` (§8.3), fora desta função, porque quem grava trava e quem só lê não |
 | **Monta uma linha por item**, em memória | por cobrança: `contrato_id`, `setor_id` e `competencia` da cobrança, `vencimento` da cobrança, `valor_integral = cobranca.valor`, `valor` com o pro rata de §7.2, `pro_rata_dias`/`pro_rata_dias_base`. Por avulso: contrato, setor, competência e pro rata **nulos**, `vencimento` do payload ou `p_vencimento`, `valor_integral = valor` |
 | 🔴 **Devolve `table(...)` com ONZE colunas** | uma linha por item — nada agregado, nada formatado |
 
@@ -2256,6 +2295,14 @@ cobrança que some da lista de faturáveis só de o gestor abrir o diálogo.
 
 ### 8.3 O efeito, na ordem
 
+0. 🔴 **TRAVAR a linha do cliente** —
+   `perform 1 from public.clientes where id = p_cliente for update;`, e **só
+   aqui**. ⚠️ **`perform`, e não `select`**: em plpgsql um `select` sem `into`
+   não compila (`42601`), e é o erro que quem copiar a linha de dentro de uma
+   guarda vai encontrar. ⚠️ **Ela não é guarda e não levanta nada**: cliente
+   inexistente simplesmente não trava linha alguma, e quem recusa com `P0002` é
+   a guarda 2, no passo 1. **A trava vem ANTES da montagem** para que as guardas
+   10 e 11 leiam sob ela; ⚠️ **a prévia não tem este passo** (§8.6);
 1. 🔴 **chamar `montar_linhas_de_fatura`** — as **dez guardas compartilhadas** e
    todas as linhas saem daqui, `v_espaco` sai do `espaco_id` das linhas e
    `v_total` é a soma dos `valor` devolvidos. **É o mesmo cálculo
@@ -2299,6 +2346,10 @@ montagem saiu de dentro de `emitir_fatura` e virou `montar_linhas_de_fatura`.
 ⚠️ **E o passo 1-B tem letra em vez de número de propósito:** ele é o único que
 não existe do lado da prévia, e renumerar de 1 a 11 faria toda citação de
 *"passo 6"* e *"passo 7"* desta spec apontar para o passo errado.
+⚠️ **O passo 0 começa em ZERO pelo mesmo motivo**, e há um segundo: **ele não é
+guarda** — numerá-lo como 1 empurraria tudo e ainda sugeriria que a contagem de
+guardas de §8.2 subiu, que é justamente o que não aconteceu. 🔴 **O 0 e o 1-B
+são os DOIS passos que a prévia não tem**, e é essa a lista inteira.
 
 🔴 **Por que somar antes e conferir depois, em vez de gravar zero e atualizar.**
 O motivo original de *"a soma que vale é a que está gravada"* continua de pé — e
@@ -2405,9 +2456,15 @@ aquele bloco ensinou:
    receita cai na DRE do setor errado, **em silêncio**. **É a linha mais fácil de
    omitir desta fase**, porque ela parece redundante — 🔴 **e por isso ela está
    ESCRITA NO SNIPPET acima**, e não só nesta prosa: quem implementa copia o
-   bloco SQL, não o parágrafo. ⚠️ **E ela vai sob `if v_contrato.setor_id is null
-   then`**, como na `0054`: incondicional, o `update` apagaria o snapshot
-   explícito do setor sempre que ele existisse — trocando um defeito por outro.
+   bloco SQL, não o parágrafo. ⚠️ **E ela vai sob `if g.setor_id is null then`**
+   — o setor do **agrupamento** do título, dentro do laço. 🔴 **Não existe
+   `v_contrato` aqui**: com N5 a fatura é do cliente e os contratos estão
+   desagregados nas linhas dos itens, então qualquer `v_contrato.setor_id`
+   copiado da `0054` morre em `42703` na compilação da migration. O `if` é sobre
+   `g.setor_id` pelo mesmo motivo de negócio que na `0054` era sobre o contrato:
+   é o setor **daquele título** que decide. Incondicional, o `update` apagaria o
+   snapshot explícito do setor sempre que ele existisse — trocando um defeito
+   por outro.
    **As duas pernas têm asserção: a 4a e a 4b do caso 2 (§11.2);**
 3. **`criado_por = v_uid`**, e a autoria é imutável depois (`trg_autoria_imutavel`,
    `0032:509-512`).
@@ -2628,6 +2685,17 @@ não carimba `faturada_em`, **não reserva nada** e não trava linha nenhuma. En
 a prévia e a emissão o mundo muda, e quem fecha essa janela é a guarda 10 mais o
 `get diagnostics` do passo 6 (§8.3), com `40001`. **Dívida 207.**
 
+🔴 **"Não trava linha nenhuma" é literal, e é por isso que a trava mora fora da
+guarda 2.** A prévia roda **a cada abertura do diálogo de emissão e a cada
+mudança da seleção** (§10.5 — ela é `useMutation`, e é a seleção que o usuário
+está montando que a dispara) — se ela tomasse `for update` na linha do cliente,
+um diálogo aberto e esquecido na tela de um operador seguraria a emissão de
+todos os outros e a própria edição cadastral daquele cliente. **O `for update` é o passo
+0 de `emitir_fatura`** (§8.3), e a guarda 2 compartilhada continua fazendo aqui
+a metade que é legítima: **conferir que o cliente existe** e devolver o espaço
+dele. ⚠️ **Guarda 2 sem trava não é guarda 2 enfraquecida** — a prévia recusa
+cliente inexistente com `P0002` exatamente como antes.
+
 ---
 
 ## 9. `10.5` Créditos e estornos
@@ -2769,6 +2837,8 @@ substituído parcelas de **vários** pedidos, e a tela nomeia quais — ela lê
 create or replace function public.emitir_credito_de_fatura(
   p_fatura uuid, p_titulo uuid, p_valor numeric, p_motivo text)
 returns jsonb            --  {numero, efeito, saldo_do_titulo, saldo_da_fatura}
+                         -- 🔴 saldo_do_titulo e NULL no efeito 'sem_titulo' --
+                         --    a chave existe, o valor nao. Nunca 0.00 ali (9.3).
 language plpgsql security definer set search_path = '' as $$ ... $$;
 ```
 
@@ -3014,6 +3084,36 @@ DOIS saldos, e a chave `saldo` sozinha não existe mais** (N4). `saldo_do_titulo
 adivinhar de qual saldo ela está falando**, e as duas frases são diferentes: *"o
 título de outubro ficou em R$ 700"* não é *"a fatura ainda tem R$ 4.700 a
 creditar"*.
+
+> ### 🔴 `saldo_do_titulo` é `null` no `'sem_titulo'`, e NÃO `0.00`
+>
+> **A chave é obrigatória em todos os quatro efeitos** (§5.7 proíbe chave
+> ausente), **mas o valor dela não é o mesmo nos quatro**, e a régua é de
+> domínio: 🔴 **`saldo_do_titulo` responde *"quanto AQUELE título ainda é a
+> receber depois deste crédito"*** — e a pergunta **não tem resposta numérica
+> quando título nenhum existe**.
+>
+> | `efeito` | `saldo_do_titulo` | Por quê |
+> |---|---|---|
+> | `'titulo_reduzido'` | o **novo** `transacoes.valor`, ainda pendente | é o que sobrou a receber |
+> | `'titulo_removido'` | 🔴 **`0.00`** | o pendente **chegou a zero**, e foi isso que apagou a linha. **Zero aqui é fato, não ausência** |
+> | `'devolucao_criada'` | o `transacoes.valor` do título, **inalterado** | o título foi **recebido** e o crédito não o toca (§9.1): quem carrega o valor deste crédito é a devolução |
+> | `'sem_titulo'` | 🔴 **`null`** (JSON `null`, a chave **presente**) | não há título. **Não há saldo** |
+>
+> 🔴 **`0.00` no `'sem_titulo'` seria uma MENTIRA de tela**, e da pior espécie:
+> o aviso diria *"o saldo do título caiu para R$ 0,00"* sobre um título que
+> **nunca esteve no caixa** — indistinguível, para quem lê, do
+> `'titulo_removido'`, que é o fato oposto. **É a mesma confusão que §5.4 gasta
+> uma coluna inteira (`efeito`) para não deixar acontecer**, reintroduzida pela
+> porta do retorno.
+>
+> ⚠️ **E isso muda a ASSINATURA em TypeScript, não só o SQL:**
+> `saldo_do_titulo: number | null` em `types/database.ts` e em
+> `services/faturamento.ts` (§10.5). **Tipar como `number` com strict ligado faz
+> a tela tratar `null` como número** e imprimir `R$ 0,00` ou `R$ NaN`, que é
+> exatamente o defeito voltando pela porta do front. 🔴 **`saldo_da_fatura`
+> continua `number` puro nos quatro** — a fatura sempre existe.
+> **A prova é a asserção do `'sem_titulo'` no caso 8** (§11.2).
 
 A tela compõe o aviso a partir de `efeito`:
 
@@ -3330,6 +3430,12 @@ decide é o banco**; a pura só evita oferecer um botão que a RPC vai recusar.
 - **`app/src/types/database.ts`** ganha as três tabelas, a coluna nova em
   `pedido_parcelas` e as **quatro** RPCs. ⚠️ **Escrito à mão** — dívidas
   93/110/153 se repetindo, registradas e não consertadas.
+  🔴 **E o retorno de `emitir_credito_de_fatura` é `saldo_do_titulo: number |
+  null`**, com o `| null` obrigatório (§9.3, efeito `'sem_titulo'`).
+  ⚠️ **`saldo_da_fatura` é `number` puro** — a fatura sempre existe. **Tipar o
+  primeiro como `number` faz a tela imprimir `R$ 0,00` ou `R$ NaN` sobre um
+  título que nunca esteve no caixa**, e o `strict` não reclama porque a mentira
+  está no tipo escrito à mão, não no código que o usa.
   🔴 **E ganha o `Relationships` de `pedido_parcelas` → `faturas`**, sem o qual o
   embed `fatura_substituta:faturas(numero)` de §10.6 **não resolve no tipo** e a
   saída vira `GenericStringError` — é literalmente o defeito de 03/09 que a sonda
@@ -3628,6 +3734,21 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
    sem dizer por quê); nascem **DOIS títulos**, os dois com `setor_id` **NULO**;
    e 🔴 **`parcelas_neutralizadas = 0`** — não há contrato, logo a D3 não tem
    por onde rodar.
+   🔴 **E as DUAS pernas do avulso que faltavam, e são as que provam que o pro
+   rata NÃO encostou nele** (§8.3-A, §5.3): **`pro_rata_dias` e
+   `pro_rata_dias_base` NULOS nos dois itens**, e 🔴 **`valor_integral = valor`,
+   com o valor do payload em cada um** — ⚠️ **`valor_integral` é `not null` em
+   TODO item** (§5.3), logo a pergunta nunca é *"veio?"*, é *"veio o QUÊ?"*.
+   **A âncora positiva está na mesma asserção e não é opcional:** o par
+   `(valor, valor_integral)` é comparado ao **valor do payload**, item a item,
+   com os **dois elementos de valores DIFERENTES** — sem isso, uma
+   implementação que gravasse `valor_integral = valor` copiando **o valor
+   errado** (o do primeiro elemento nos dois, por exemplo) satisfaz a igualdade
+   e passa verde. 🔴 **Sem estas duas pernas, `montar_linhas_de_fatura` pode
+   aplicar a conta de pro rata de §7.2 ao avulso** — que não tem competência
+   nem vigência, logo `dias` sai de uma subtração de nulos e o `valor` vai a
+   nulo ou a zero — **ou gravar `valor_integral` zerado**, e este caso, o único
+   dedicado ao avulso, **não acusa nem um nem outro**.
    ⚠️ **A segunda âncora, e ela é de alçada: quem emite é um operador de escopo
    SETORIAL** (§5.10, terceira perna) — sem ela, uma `posso_no_setor` que copiasse
    `posso_gerir_contrato` literalmente recusaria **toda** fatura de avulso com
@@ -3870,6 +3991,16 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
      `fatura_creditos_titulo_gravado` permite isso, e sem esta metade uma
      implementação que preenchesse a trilha com lixo (o primeiro vencimento da
      fatura, por exemplo) passaria despercebida;
+     🔴 **E a terceira metade, no RETORNO: `saldo_do_titulo` é `null`**, com a
+     chave **presente** no `jsonb` (`'saldo_do_titulo' in retorno` verdadeiro e
+     `retorno.saldo_do_titulo === null`) — ⚠️ **as duas pernas, porque `null` e
+     chave ausente viram o mesmo `undefined` em JavaScript** e a asserção que só
+     olha o valor passa verde sobre a chave que sumiu, que é o que §5.7 proíbe.
+     **Mais a âncora positiva: `saldo_da_fatura` vem NÚMERO** (o `total` menos
+     este crédito) na mesma chamada — sem ela, um retorno todo nulo passaria. 🔴
+     **Sem esta asserção, a implementação que devolve `0.00` aqui passa verde** e
+     a tela dirá *"o saldo do título caiu para R$ 0,00"* sobre um título que
+     nunca existiu (§9.3);
    - 🔴 **A ALÇADA DO `'sem_titulo'`, e ela é a regra própria de §9.3 (guarda 8)
      que a versão de 06/09 deixou SEM PROVA NENHUMA.** Numa fatura **sem título
      nenhum** com itens de **DOIS setores**, o gestor que alcança **só o setor
@@ -4006,7 +4137,13 @@ existente**: a prévia é uma RPC que ninguém tinha, e a leitura por setor é a
      **não nula** ficam **inalteradas** depois de chamar a prévia. ⚠️ **Sem esta
      asserção, uma prévia que carimbasse `faturada_em` passa em todas as outras**
      — e o sintoma em produção seria uma cobrança que some da lista de faturáveis
-     só de o gestor abrir o diálogo;
+     só de o gestor abrir o diálogo.
+     ⚠️ **E a quinta coisa que a prévia não faz — TRAVAR — NÃO se prova aqui, e
+     é deliberado:** o PGlite roda numa conexão só, um `for update` que ninguém
+     disputa **nunca espera**, e um teste escrito para isso ficaria verde com a
+     trava presente. 🔴 **Quem prova é a asserção 17 do Bloco K** (§5.11), que
+     lê o corpo da função. **Não invente aqui um teste de contenção que o
+     runner não tem como observar;**
    - **as negativas, e são as mesmas guardas:** cobrança **já faturada** →
      `22023`; **nenhuma linha** → `22023`; 🔴 **quem não tem `faturar` →
      `42501`**; 🔴 **e a de alçada multi-setor: emissor que alcança um dos dois
