@@ -156,7 +156,14 @@ export function saldoDoTitulo(
   return (totalCent - creditadoCent) / 100;
 }
 
-/** As nao canceladas, nao faturadas, com `vencimento <= ate`. `null`/`[]` -> `[]`. */
+/**
+ * As nao canceladas, nao faturadas, com `vencimento <= ate`. `null`/`[]` -> `[]`.
+ *
+ * O RECORTE FINO, sobre uma lista JA EM MEMORIA. O recorte GROSSO -- a mesma
+ * regra, mas em SQL contra `espaco_id`/periodo -- e
+ * `listarCobrancasFaturaveis` (`services/faturamento.ts`, §6.3). As duas nao
+ * se sobrepoem: esta funcao nao le o banco nem repete `espaco_id`.
+ */
 export function cobrancasFaturaveis<T extends Cobranca>(
   cobrancas: readonly T[] | null | undefined,
   ate: string,

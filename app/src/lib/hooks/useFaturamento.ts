@@ -3,6 +3,7 @@ import {
   cancelarFatura,
   emitirCreditoDeFatura,
   emitirFatura,
+  listarCobrancasFaturaveis,
   listarCreditosDaFatura,
   listarFaturasDoCliente,
   listarFaturasDoContrato,
@@ -47,21 +48,11 @@ import type { DataISO, UUID } from '../../types';
  * escreve `substituida_por_fatura_id`) e de MAO UNICA (divida 198) -- anular a
  * fatura NAO ressuscita as parcelas, entao o void nao tem o que desfazer ali.
  *
- * ── `useCobrancasFaturaveis` -- LEITURA CONSCIENTE, registrada aqui ─────────
- * `services/faturamento.ts` (T5) tem DEZ funcoes, e nenhuma delas le
- * `contrato_cobrancas` no nivel do ESPACO (todas as que tocam essa tabela sao
- * de `services/contratos.ts`, POR CONTRATO). O plano (`§6.3`) cita
- * `listarFaturasDoPeriodo` e `useCobrancasFaturaveis` lado a lado para a MESMA
- * consulta de `10.2`, e esta tarefa (T6) so pode consumir os dez servicos da
- * T5 -- nao criar um servico novo em `services/contratos.ts` nem ler o
- * Supabase direto daqui (isso quebraria "lib/ e a unica porta", e faria a
- * leitura por CLIENTE fugir da RLS por setor de N3). Por isso
- * `useCobrancasFaturaveis` reusa `listarFaturasDoPeriodo` sob CHAVE PROPRIA:
- * mesma fonte (`fatura_itens.vencimento`, o eixo de `10.2`), consumidor
- * diferente. **Sinalizado no relatorio da T6 para a T8 confirmar** se o bloco
- * 2 da aba (cobrancas AINDA NAO faturadas, por cliente/contrato) precisa de
- * uma leitura propria -- se precisar, e servico novo, fora do escopo desta
- * tarefa de hooks.
+ * ── `useCobrancasFaturaveis` -- a consulta de `10.2`, bloco 2 (§6.3) ────────
+ * Consome `listarCobrancasFaturaveis` (`services/faturamento.ts`), que é a
+ * consulta PRÓPRIA de `contrato_cobrancas` -- diferente do eixo de
+ * `useFaturasDoPeriodo` (bloco 3, `fatura_itens.vencimento`): o bloco 2 é o
+ * que AINDA NÃO virou fatura, o bloco 3 é o que já virou.
  */
 
 export const CHAVE_FATURAS = ['faturas'] as const;
@@ -93,14 +84,14 @@ export function useFaturasDoPeriodo(de: DataISO | null, ate: DataISO | null) {
 
 /**
  * `10.2`, bloco 2 -- ver o docblock do topo do arquivo sobre a fonte desta
- * leitura. `enabled` cai fora enquanto o periodo ainda nao estiver montado --
- * molde de `usePedidoDeOrigem`.
+ * leitura. `enabled` cai fora sem espaço ou sem as duas pontas do periodo --
+ * molde de `usePedidoDeOrigem` (`useContratos.ts:129-135`).
  */
-export function useCobrancasFaturaveis(de: DataISO | null, ate: DataISO | null) {
+export function useCobrancasFaturaveis(espacoId: UUID | null, de: DataISO | null, ate: DataISO | null) {
   return useQuery({
-    queryKey: [...CHAVE_FATURAS, 'cobrancas-faturaveis', de, ate],
-    queryFn: () => listarFaturasDoPeriodo(de as DataISO, ate as DataISO),
-    enabled: de !== null && ate !== null,
+    queryKey: [...CHAVE_FATURAS, 'cobrancas-faturaveis', espacoId, de, ate],
+    queryFn: () => listarCobrancasFaturaveis(espacoId as UUID, de as DataISO, ate as DataISO),
+    enabled: espacoId !== null && de !== null && ate !== null,
   });
 }
 

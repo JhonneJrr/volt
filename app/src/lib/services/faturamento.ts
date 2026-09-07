@@ -187,6 +187,78 @@ export async function listarFaturasDoPeriodo(de: DataISO, ate: DataISO): Promise
   }));
 }
 
+/**
+ * Uma cobrança do plano (`contrato_cobrancas`) que ainda pode virar fatura --
+ * o RECORTE GROSSO do banco para `10.2`, bloco 2 (§6.3). Traz o CONTRATO
+ * (embed PARA-UM, filho → pai: objeto) e, aninhados nele, o CLIENTE e o SETOR
+ * -- é o que a tela precisa para agrupar por CLIENTE (N5) e quebrar por
+ * CONTRATO dentro do grupo, com o setor em cada linha porque é ele que decide
+ * a alçada (§8.2, guarda 4).
+ *
+ * ⚠️ **Grosso (banco) vs. fino (cliente):** esta função faz só o recorte do
+ * banco -- `cancelada_em is null and faturada_em is null and vencimento
+ * between de e ate` (§6.3). Qualquer refinamento na tela (ex.: excluir uma
+ * cobrança já marcada localmente) é `cobrancasFaturaveis` (`lib/faturamento.ts`),
+ * que continua valendo para o recorte fino sobre uma lista já em memória. As
+ * duas NÃO se sobrepõem: esta função não reimplementa `cobrancasFaturaveis`
+ * (ela roda no servidor, em SQL), e a pura não repete o `espaco_id`/período
+ * (isso é filtro de leitura, não de domínio).
+ */
+export interface CobrancaFaturavel {
+  id: UUID;
+  numero: number;
+  competencia: DataISO;
+  vencimento: DataISO;
+  valor: number;
+  contrato_id: UUID;
+  /** Embed PARA-UM (`contrato_cobrancas.contrato_id` → `contratos.id`) -- objeto, nunca array. */
+  contrato: {
+    numero: number | null;
+    titulo: string;
+    setor_id: UUID | null;
+    cliente_id: UUID;
+    /** Embed PARA-UM aninhado (`contratos.cliente_id` → `clientes.id`) -- objeto. */
+    cliente: { nome: string } | null;
+    /** Embed PARA-UM aninhado (`contratos.setor_id` → `setores.id`) -- objeto. Nulo no contrato sem setor (o caso do dono, 0029:338-339). */
+    setor: { nome: string } | null;
+  };
+}
+
+const COLUNAS_COBRANCA_FATURAVEL =
+  'id, numero, competencia, vencimento, valor, contrato_id, contrato:contratos(numero, titulo, setor_id, cliente_id, cliente:clientes(nome), setor:setores(nome))';
+
+/**
+ * A consulta de `10.2` (§6.3), exata: `contrato_cobrancas` do espaço, não
+ * cancelada, ainda não faturada, com vencimento no intervalo, por vencimento.
+ * 🔴 **NENHUM ÍNDICE NOVO** -- `idx_contrato_cobrancas_vencimento`
+ * (`0058:254-256`, `(espaco_id, vencimento)` parcial em `cancelada_em is
+ * null`) já nasceu rotulado para esta leitura, e `faturada_em is null` fica
+ * de propósito FORA do índice: no intervalo de um mês o volume é de dezenas,
+ * e um segundo predicado parcial custaria mais manutenção do que a filtragem
+ * evita (mesmo raciocínio de `0058:269-272`, do lado de cá).
+ */
+export async function listarCobrancasFaturaveis(
+  espacoId: UUID,
+  de: DataISO,
+  ate: DataISO,
+): Promise<CobrancaFaturavel[]> {
+  const { data, error } = await supabase
+    .from('contrato_cobrancas')
+    .select(COLUNAS_COBRANCA_FATURAVEL)
+    .eq('espaco_id', espacoId)
+    .is('cancelada_em', null)
+    .is('faturada_em', null)
+    .gte('vencimento', de)
+    .lte('vencimento', ate)
+    .order('vencimento');
+  if (error) throw error;
+  // Embed PARA-UM sobre FK `not null` -- defensivo, no molde de
+  // `listarFaturasDoContrato`/`listarFaturasDoPeriodo` acima: descarta a
+  // linha só se o embed vier nulo (RLS do contrato divergindo da RLS da
+  // cobrança), nunca lança.
+  return (data ?? []).filter((linha) => linha.contrato !== null) as CobrancaFaturavel[];
+}
+
 /** Os itens de UMA fatura -- a única fonte do estado de recebimento do título (embed `transacao`, campo `efetivada`). */
 export async function listarItensDaFatura(faturaId: UUID): Promise<ItemDeFaturaLinha[]> {
   const { data, error } = await supabase
