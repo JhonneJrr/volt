@@ -1,5 +1,6 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+import { Plus, X } from 'lucide-react';
 import { Button, CLASSE_SELECT_VIDRO, GlassCard, Input, InputMoeda, cn } from '../../../components/ui';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { Dialog } from '../../gastos/components/Dialog';
@@ -16,6 +17,17 @@ import {
   totalPrevistoDoContrato,
   venceAntesDoInicio,
 } from '../../../lib/contratos';
+import {
+  cobrancasFaturaveis,
+  estadoDoTituloDaFatura,
+  podeAnularFatura,
+  rotuloDeStatusDeFatura,
+  saldoCreditavelDaFatura,
+  saldoDoTitulo,
+  titulosDaFatura,
+  type CreditoDeFatura,
+  type TituloDaFatura,
+} from '../../../lib/faturamento';
 import { formatBRL, formatData, parseValorBRL } from '../../../lib/format';
 import {
   useAditivosDoContrato,
@@ -32,6 +44,18 @@ import {
   useRegistrarAditivo,
   useRegistrarAssinatura,
 } from '../../../lib/hooks/useContratos';
+import { useContas } from '../../../lib/hooks/useContas';
+import {
+  ehTabelaAusente,
+  useCancelarFatura,
+  useCreditosDaFatura,
+  useEmitirCreditoDeFatura,
+  useEmitirFatura,
+  useFaturasDoContrato,
+  useItensDaFatura,
+  usePreviaDeFatura,
+} from '../../../lib/hooks/useFaturamento';
+import { usePedidos } from '../../../lib/hooks/useVendas';
 import type {
   Aditivo,
   AlteracaoDeContrato,
@@ -46,9 +70,11 @@ import type {
   ViaDeAssinatura,
 } from '../../../lib/services/contratos';
 import { traduzirErroDeContrato } from '../../../lib/services/contratos';
+import { traduzirErroDeFatura, type FaturaDoContrato, type ItemAvulsoDeFatura } from '../../../lib/services/faturamento';
 import type { Cliente } from '../../../lib/services/clientes';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
+import type { Permissao } from '../../../lib/permissoes';
 import type { DataHoraISO, DataISO, MembroDoEspaco, UUID } from '../../../types';
 
 /**
@@ -156,9 +182,30 @@ export function FichaDoContrato({
         podeGerir={podeGerir}
         nomeDoMembro={nomeDoMembro}
       />
-      <SecaoPlanoDeCobranca contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} hoje={hoje} />
+      <SecaoPlanoDeCobranca contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} hoje={hoje} vinculo={vinculo} />
+      <SecaoFaturasDoContrato contrato={contrato} espacoId={espacoId} vinculo={vinculo} />
     </GlassCard>
   );
+}
+
+/** "Este vínculo tem o verbo `verbo`?" -- dono, ou o verbo no cargo. Conveniência de EXIBIÇÃO, nunca segurança: quem decide é o banco (molde de `temVerboFaturar`, `FaturamentoPage.tsx`). */
+function temVerbo(vinculo: MeuVinculo | null, verbo: Permissao): boolean {
+  if (vinculo === null) return false;
+  if (vinculo.papel === 'dono') return true;
+  return (vinculo.permissoes ?? []).includes(verbo);
+}
+
+/**
+ * `podeFaturar` DESTE contrato -- verbo `faturar` (N1) + alcance de setor,
+ * no MESMO molde de `podeGerirContrato` (alçada e escopo juntos, nunca um
+ * predicado a parte no JSX). É o "E NADA MAIS" de §10.3: o botão "Emitir
+ * fatura" da seção 5 checa só isto e o status -- `gerir_contratos` NÃO entra.
+ */
+function podeFaturarContrato(vinculo: MeuVinculo | null, contrato: { setor_id: UUID | null }): boolean {
+  if (!temVerbo(vinculo, 'faturar')) return false;
+  if (vinculo === null) return false;
+  if (contrato.setor_id === null) return true;
+  return vinculo.papel === 'dono' || vinculo.escopo === 'tudo' || contrato.setor_id === vinculo.setorId;
 }
 
 /** Rótulo em pt-BR de `ViaDeAssinatura`. Só desta ficha -- não é uma das oito puras de `lib/contratos.ts`. */
@@ -1567,17 +1614,20 @@ function SecaoPlanoDeCobranca({
   espacoId,
   podeGerir,
   hoje,
+  vinculo,
 }: {
   contrato: Contrato;
   espacoId: UUID | null;
   podeGerir: boolean;
   hoje: Date;
+  vinculo: MeuVinculo | null;
 }) {
   const cobrancasQuery = useCobrancasDoContrato(contrato.id);
   const cobrancas = cobrancasQuery.data ?? [];
   const temCobrancas = cobrancas.length > 0;
 
   const [dialogo, setDialogo] = useState<'gerar' | 'regerar' | null>(null);
+  const [dialogoFatura, setDialogoFatura] = useState(false);
 
   // Os DOIS vetos que vencem qualquer estado, e as duas linhas de botão
   // abaixo REPETEM esta mesma condição -- ver docblock.
@@ -1588,11 +1638,25 @@ function SecaoPlanoDeCobranca({
   const mostrarBotaoGerar = podeGerarPlano && !temCobrancas;
   const mostrarBotaoRegerar = podeGerarPlano && temCobrancas;
 
+  // 🔴 "Emitir fatura" -- `podeFaturar` (verbo `faturar`) e contrato em curso
+  // ou encerrado, e NADA MAIS (§10.3): NÃO exige cobrança faturável (§6.4) --
+  // o botão sobrevive exatamente no contrato encerrado com o plano todo
+  // faturado e uma multa avulsa a cobrar.
+  const mostrarBotaoEmitirFatura =
+    podeFaturarContrato(vinculo, contrato) && (contrato.status === 'vigente' || contrato.status === 'encerrado');
+
   return (
     <section data-testid="contrato-secao-plano" className="flex flex-col gap-3 border-t border-border-glass p-5 sm:p-6">
-      <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
-        Plano de cobrança
-      </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+          Plano de cobrança
+        </span>
+        {mostrarBotaoEmitirFatura ? (
+          <Button type="button" variant="secondary" size="sm" onClick={() => setDialogoFatura(true)}>
+            Emitir fatura
+          </Button>
+        ) : null}
+      </div>
 
       {contrato.periodicidade === 'unica' ? (
         <>
@@ -1637,6 +1701,14 @@ function SecaoPlanoDeCobranca({
         cobrancas={cobrancas}
         espacoId={espacoId}
         hoje={hoje}
+      />
+
+      <DialogoEmitirFaturaDoContrato
+        aberto={dialogoFatura}
+        onClose={() => setDialogoFatura(false)}
+        contrato={contrato}
+        espacoId={espacoId}
+        cobrancas={cobrancas}
       />
 
       <BlocoAditivos
@@ -2026,5 +2098,829 @@ function BlocoAditivos({
         hoje={hoje}
       />
     </>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Seção 6 -- as faturas deste contrato (T9, `10.4`/`10.5`/`10.6` do mapa)
+// ═══════════════════════════════════════════════════════════════════════════
+
+interface ItemAvulsoLinhaDaFicha {
+  descricao: string;
+  valor: string;
+  vencimento: string;
+}
+
+interface TituloDePreviaDaFicha {
+  vencimento: DataISO;
+  setor: string | null;
+  valor: number;
+}
+
+interface ParcelaDePreviaDaFicha {
+  pedido_numero: number | null;
+  parcela_numero: number;
+  vencimento: DataISO;
+  valor: number;
+}
+
+interface ResultadoPreviaDaFicha {
+  total: number;
+  titulos: TituloDePreviaDaFicha[];
+  parcelas_a_substituir: number;
+  parcelas: ParcelaDePreviaDaFicha[];
+}
+
+/**
+ * "Emitir fatura" a partir da ficha (porta A, §6.2) -- LOCAL a este arquivo
+ * (T9 não toca `DialogoEmitirFatura.tsx`, que é da aba/porta B e não recebe
+ * `contrato_origem_id`). A diferença que importa: `contrato_origem_id` vai
+ * SEMPRE como `contrato.id` -- é o que grava `emitida_do_contrato_id` e é o
+ * que faz a fatura só-de-avulsos (a multa isolada, §6.4) aparecer de volta
+ * nesta mesma seção (perna 2 da união, `listarFaturasDoContrato`).
+ *
+ * As cobranças oferecidas são o RECORTE FINO (`cobrancasFaturaveis`, T1)
+ * sobre a lista JÁ EM MEMÓRIA da seção 5 (`useCobrancasDoContrato`) --
+ * `espacoId`/contrato já filtrados por ela, então aqui é só "não cancelada,
+ * não faturada, vence até a data escolhida".
+ *
+ * Quieto por desenho: a prévia mostra total, títulos e a MESMA caixa de
+ * aviso das parcelas substituídas (D3, dívida 198) que `DialogoEmitirFatura`
+ * já usa -- é o sistema, não ousadia nova.
+ */
+function DialogoEmitirFaturaDoContrato({
+  aberto,
+  onClose,
+  contrato,
+  espacoId,
+  cobrancas,
+}: {
+  aberto: boolean;
+  onClose: () => void;
+  contrato: Contrato;
+  espacoId: UUID | null;
+  cobrancas: readonly Cobranca[];
+}) {
+  const formId = useId();
+  const contasQuery = useContas();
+  const contas = contasQuery.data ?? [];
+  const previa = usePreviaDeFatura();
+  const emitir = useEmitirFatura(espacoId);
+
+  const [vencimento, setVencimento] = useState('');
+  const [contaId, setContaId] = useState('');
+  const [observacao, setObservacao] = useState('');
+  const [itensAvulsos, setItensAvulsos] = useState<ItemAvulsoLinhaDaFicha[]>([]);
+
+  useEffect(() => {
+    if (!aberto) return;
+    setVencimento(isoUtc(new Date()));
+    setContaId(contas[0]?.id ?? '');
+    setObservacao('');
+    setItensAvulsos([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const cobrancasElegiveis = useMemo(
+    () => (vencimento === '' ? [] : cobrancasFaturaveis(cobrancas, vencimento as DataISO)),
+    [cobrancas, vencimento],
+  );
+  const cobrancaIds = useMemo(() => cobrancasElegiveis.map((c) => c.id), [cobrancasElegiveis]);
+
+  const itensAvulsosValidos: ItemAvulsoDeFatura[] = useMemo(
+    () =>
+      itensAvulsos
+        .filter((l) => l.descricao.trim() !== '' && l.valor.trim() !== '')
+        .map((l) => ({
+          descricao: l.descricao.trim(),
+          valor: Number.isFinite(parseValorBRL(l.valor)) ? parseValorBRL(l.valor) : 0,
+          vencimento: l.vencimento === '' ? null : (l.vencimento as DataISO),
+        })),
+    [itensAvulsos],
+  );
+
+  // A prévia rechama a cada mudança de vencimento/avulsos -- `cliente_id`
+  // sai do contrato, fixo. Debounce curto, mesmo molde de `DialogoEmitirFatura`.
+  useEffect(() => {
+    if (!aberto) return;
+    if (cobrancaIds.length === 0 && itensAvulsosValidos.length === 0) return;
+    if (vencimento === '') return;
+    const t = setTimeout(() => {
+      previa.mutate({
+        cliente_id: contrato.cliente_id,
+        cobrancas: cobrancaIds.length > 0 ? cobrancaIds : null,
+        itens_avulsos: itensAvulsosValidos.length > 0 ? itensAvulsosValidos : null,
+        vencimento: vencimento as DataISO,
+      });
+    }, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto, contrato.cliente_id, vencimento, JSON.stringify(cobrancaIds), JSON.stringify(itensAvulsosValidos)]);
+
+  const resultado = previa.data as ResultadoPreviaDaFicha | undefined;
+  const previaPronta = resultado !== undefined && !previa.isPending;
+  const semNadaSelecionado = cobrancaIds.length === 0 && itensAvulsosValidos.length === 0;
+
+  function adicionarAvulso() {
+    setItensAvulsos((prev) => [...prev, { descricao: '', valor: '', vencimento: '' }]);
+  }
+  function removerAvulso(indice: number) {
+    setItensAvulsos((prev) => prev.filter((_, i) => i !== indice));
+  }
+  function mudarAvulso(indice: number, campo: keyof ItemAvulsoLinhaDaFicha, valor: string) {
+    setItensAvulsos((prev) => prev.map((l, i) => (i === indice ? { ...l, [campo]: valor } : l)));
+  }
+
+  function confirmar() {
+    emitir.mutate(
+      {
+        cliente_id: contrato.cliente_id,
+        cobrancas: cobrancaIds.length > 0 ? cobrancaIds : null,
+        itens_avulsos: itensAvulsosValidos.length > 0 ? itensAvulsosValidos : null,
+        vencimento: vencimento as DataISO,
+        conta_id: contaId as UUID,
+        observacao: observacao.trim() === '' ? null : observacao.trim(),
+        // Porta A: SEMPRE o id deste contrato -- é o que grava
+        // `emitida_do_contrato_id` (perna 2 da união desta seção).
+        contrato_origem_id: contrato.id,
+      },
+      { onSuccess: () => onClose() },
+    );
+  }
+
+  const idVencimento = `${formId}-vencimento`;
+  const idConta = `${formId}-conta`;
+  const idObservacao = `${formId}-observacao`;
+
+  return (
+    <Dialog
+      open={aberto}
+      onClose={onClose}
+      titulo="Emitir fatura"
+      largura="lg"
+      footer={
+        <div className="flex flex-col gap-2">
+          {emitir.isError ? (
+            <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+              {traduzirErroDeFatura(emitir.error)}
+            </p>
+          ) : null}
+          <div className="flex gap-3">
+            <Button variant="secondary" fullWidth onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              fullWidth
+              disabled={!previaPronta || semNadaSelecionado || contaId === '' || emitir.isPending}
+              onClick={confirmar}
+            >
+              Emitir fatura
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input
+            label="Vencimento"
+            id={idVencimento}
+            type="date"
+            value={vencimento}
+            onChange={(e) => setVencimento(e.target.value)}
+          />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={idConta} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+              Conta em que o título nasce
+            </label>
+            <select
+              id={idConta}
+              className={CLASSE_SELECT_VIDRO}
+              value={contaId}
+              onChange={(e) => setContaId(e.target.value)}
+            >
+              {contas.length === 0 ? <option value="">Nenhuma conta cadastrada</option> : null}
+              {contas.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <section className="flex flex-col gap-2">
+          <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+            Cobranças deste contrato
+          </span>
+          {cobrancasElegiveis.length === 0 ? (
+            <p className="text-sm text-text-secondary" data-testid="fatura-ficha-sem-cobrancas">
+              Nenhuma cobrança a faturar — esta fatura sairá só com os itens avulsos que você lançar.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-3 text-sm">
+              {cobrancasElegiveis.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                  <span className="text-text-secondary">vence {formatDiaMesSoData(c.vencimento)}</span>
+                  <span className="num font-dado tabular-nums text-text-primary">{formatBRL(c.valor)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+              Itens avulsos
+            </span>
+            <Button type="button" variant="secondary" size="sm" onClick={adicionarAvulso}>
+              <Plus size={14} aria-hidden /> Item avulso
+            </Button>
+          </div>
+
+          {itensAvulsos.length === 0 ? (
+            <p className="text-sm text-text-muted">Nenhum item avulso lançado.</p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {itensAvulsos.map((linha, i) => (
+                <div
+                  key={i}
+                  className="grid grid-cols-1 gap-2 rounded-glass-sm border border-border-glass bg-surface p-3 sm:grid-cols-[1fr_auto_auto_auto]"
+                >
+                  <Input
+                    label="Descrição"
+                    value={linha.descricao}
+                    onChange={(e) => mudarAvulso(i, 'descricao', e.target.value)}
+                  />
+                  <InputMoeda
+                    label="Valor"
+                    leadingSlot="R$"
+                    value={linha.valor}
+                    onChange={(v) => mudarAvulso(i, 'valor', v)}
+                  />
+                  <Input
+                    label="Vencimento"
+                    type="date"
+                    value={linha.vencimento}
+                    hint="vazio = o da fatura"
+                    onChange={(e) => mudarAvulso(i, 'vencimento', e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remover item avulso"
+                    onClick={() => removerAvulso(i)}
+                    className="flex h-11 items-center justify-center self-end rounded-control border border-border-glass px-3 text-text-secondary transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:text-negative focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                  >
+                    <X size={16} aria-hidden />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={idObservacao} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+            Observação
+          </label>
+          <textarea
+            id={idObservacao}
+            value={observacao}
+            rows={2}
+            onChange={(e) => setObservacao(e.target.value)}
+            className="min-h-16 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40"
+          />
+        </div>
+
+        {semNadaSelecionado ? null : resultado === undefined ? (
+          <div role="status" aria-live="polite" className="rounded-glass-sm border border-border-glass bg-surface-sunken p-4">
+            <span className="sr-only">Calculando a prévia da fatura…</span>
+            <div className="h-16 animate-pulse rounded-glass-sm bg-surface" />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4" aria-busy={previa.isPending}>
+            <div className="flex items-baseline justify-between rounded-glass-sm border border-border-glass bg-surface-sunken px-4 py-3">
+              <span className="text-sm font-medium text-text-secondary">Total da fatura</span>
+              <span className="num font-dado text-lg font-bold tabular-nums text-text-primary">
+                {formatBRL(resultado.total)}
+              </span>
+            </div>
+
+            {resultado.titulos.length > 0 ? (
+              <section className="flex flex-col gap-1.5">
+                <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+                  Títulos que vão nascer
+                </span>
+                <ul className="flex flex-col gap-1 text-sm">
+                  {resultado.titulos.map((t, i) => (
+                    <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                      <span className="text-text-secondary">
+                        vence {formatDiaMesSoData(t.vencimento)}
+                        {t.setor !== null ? ` · ${t.setor}` : ''}
+                      </span>
+                      <span className="num font-dado tabular-nums text-text-primary">{formatBRL(t.valor)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            {/* Mesma caixa de aviso de `DialogoEmitirFatura.tsx` -- o sistema já
+                estabelecido para a D3, não ousadia nova (dívida 198/201). */}
+            {resultado.parcelas_a_substituir > 0 ? (
+              <section
+                data-testid="fatura-ficha-previa-parcelas"
+                className="flex flex-col gap-2 rounded-glass-sm border-2 border-warning/50 bg-warning-soft p-4"
+              >
+                <span className="text-sm font-bold text-warning">
+                  Esta emissão vai apagar {resultado.parcelas_a_substituir}{' '}
+                  {resultado.parcelas_a_substituir === 1 ? 'parcela' : 'parcelas'} do pedido de origem — para sempre
+                </span>
+                <ul className="flex flex-col gap-1 text-sm">
+                  {resultado.parcelas.map((p, i) => (
+                    <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                      <span className="text-text-primary">
+                        {p.pedido_numero !== null ? `Pedido #${p.pedido_numero}` : 'Pedido sem número'} · parcela{' '}
+                        {p.parcela_numero} · vence {formatDiaMesSoData(p.vencimento)}
+                      </span>
+                      <span className="num font-dado tabular-nums text-text-primary">{formatBRL(p.valor)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * Seção 6 (T9) -- as faturas deste contrato (§10.3). SEXTA seção, depois de
+ * `SecaoPlanoDeCobranca`; as CINCO anteriores não são renumeradas.
+ *
+ * 🔴 `useFaturasDoContrato` (T6) já é a UNIÃO das duas pernas, deduplicada
+ * por `faturas.id` -- esta tela só CONSOME (`services/faturamento.ts`,
+ * `listarFaturasDoContrato`). Nenhuma união reimplementada aqui.
+ */
+function SecaoFaturasDoContrato({
+  contrato,
+  espacoId,
+  vinculo,
+}: {
+  contrato: Contrato;
+  espacoId: UUID | null;
+  vinculo: MeuVinculo | null;
+}) {
+  const faturasQuery = useFaturasDoContrato(contrato.id);
+  const faturas = faturasQuery.data ?? [];
+  const tabelaAusente = faturasQuery.isError && ehTabelaAusente(faturasQuery.error);
+
+  const podeCreditar = temVerbo(vinculo, 'creditar_fatura');
+
+  const [faturaParaAnular, setFaturaParaAnular] = useState<FaturaDoContrato | null>(null);
+  const [faturaParaCreditar, setFaturaParaCreditar] = useState<FaturaDoContrato | null>(null);
+
+  return (
+    <section data-testid="contrato-secao-faturas" className="flex flex-col gap-3 border-t border-border-glass p-5 sm:p-6">
+      <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">Faturas</span>
+
+      {faturasQuery.isLoading ? (
+        <div role="status" aria-live="polite">
+          <span className="sr-only">Carregando as faturas deste contrato…</span>
+          <div className="h-16 animate-pulse rounded-glass-sm bg-surface-sunken" />
+        </div>
+      ) : faturasQuery.isError && faturas.length === 0 ? (
+        <p role="alert" className="text-sm text-negative">
+          {tabelaAusente
+            ? 'Esta área ainda não foi publicada nesta empresa. Fale com quem cuida do sistema.'
+            : 'Não consegui carregar as faturas agora.'}
+        </p>
+      ) : faturas.length === 0 ? (
+        <p className="text-sm text-text-muted">nenhuma fatura ainda</p>
+      ) : (
+        <ul className="flex flex-col gap-4">
+          {faturas.map((fatura) => (
+            <LinhaDeFaturaDoContrato
+              key={fatura.id}
+              fatura={fatura}
+              podeCreditar={podeCreditar}
+              onAnular={() => setFaturaParaAnular(fatura)}
+              onCreditar={() => setFaturaParaCreditar(fatura)}
+            />
+          ))}
+        </ul>
+      )}
+
+      <DialogoAnularFatura
+        fatura={faturaParaAnular}
+        aberto={faturaParaAnular !== null}
+        onClose={() => setFaturaParaAnular(null)}
+        espacoId={espacoId}
+      />
+      <DialogoEmitirCreditoDeFatura
+        fatura={faturaParaCreditar}
+        aberto={faturaParaCreditar !== null}
+        onClose={() => setFaturaParaCreditar(null)}
+      />
+    </section>
+  );
+}
+
+/**
+ * Uma fatura da seção 6 -- busca os PRÓPRIOS itens/créditos (dedup do React
+ * Query pela chave: a mesma fatura na aba e na ficha não custa consulta em
+ * dobro). 🔴 A coluna de valor mostra as DUAS quantias (§10.3): o total da
+ * fatura e quanto dela é DESTE contrato (`totalDesteContrato`, de T5) -- numa
+ * fatura só de avulsos emitida desta ficha o segundo número é ZERO, com
+ * rótulo próprio, nunca um `R$ 0,00` seco.
+ *
+ * 🔴 NÃO existe estado agregado: os títulos vêm um por linha, cada um com o
+ * PRÓPRIO estado (`estadoDoTituloDaFatura`, T1) -- nunca dependendo da linha
+ * de cima.
+ */
+function LinhaDeFaturaDoContrato({
+  fatura,
+  podeCreditar,
+  onAnular,
+  onCreditar,
+}: {
+  fatura: FaturaDoContrato;
+  podeCreditar: boolean;
+  onAnular: () => void;
+  onCreditar: () => void;
+}) {
+  const itens = useItensDaFatura(fatura.id);
+  const creditos = useCreditosDaFatura(fatura.id);
+  const titulos = titulosDaFatura(itens.data);
+
+  const mostrarAnular = podeCreditar && podeAnularFatura(fatura, titulos, creditos.data);
+  const saldoCreditavel = saldoCreditavelDaFatura(fatura, creditos.data);
+  const mostrarCreditar = podeCreditar && fatura.status === 'emitida' && saldoCreditavel > 0;
+
+  return (
+    <li data-testid="contrato-fatura-linha" className="flex flex-col gap-2.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-sm font-medium text-text-primary">
+            Fatura #{fatura.numero}{' '}
+            <span className="font-normal text-text-secondary">
+              · {rotuloDeStatusDeFatura(fatura.status)} · emitida em {formatDiaMesSoData(fatura.emitida_em.slice(0, 10))}
+            </span>
+          </span>
+        </div>
+        <div className="flex flex-col items-end gap-0.5">
+          <span className="num font-dado text-sm font-semibold tabular-nums text-text-primary">
+            {formatBRL(fatura.total)}
+          </span>
+          <span className="text-xs text-text-muted">
+            {fatura.totalDesteContrato > 0
+              ? `deste contrato: ${formatBRL(fatura.totalDesteContrato)}`
+              : 'nenhum item de plano — emitida desta ficha'}
+          </span>
+        </div>
+      </div>
+
+      <ul className="flex flex-col gap-1 text-sm">
+        {titulos.map((t, i) => (
+          <LinhaDeTituloDaFicha key={i} fatura={fatura} titulo={t} creditos={creditos.data} />
+        ))}
+      </ul>
+
+      {(creditos.data ?? []).length > 0 ? (
+        <details className="motion-reduce:transition-none">
+          <summary className="cursor-pointer text-xs font-medium text-text-muted hover:text-text-secondary">
+            {(creditos.data ?? []).length} {(creditos.data ?? []).length === 1 ? 'nota de crédito' : 'notas de crédito'}
+          </summary>
+          <ul className="mt-1.5 flex flex-col gap-1 text-sm">
+            {(creditos.data ?? []).map((c) => (
+              <li key={c.numero} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <span className="text-text-secondary">
+                  crédito {c.numero} — {c.motivo}
+                </span>
+                <span className="num font-dado tabular-nums text-text-primary">{formatBRL(c.valor)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
+      {mostrarAnular || mostrarCreditar ? (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {mostrarAnular ? (
+            <Button type="button" variant="secondary" size="sm" onClick={onAnular}>
+              Anular fatura
+            </Button>
+          ) : null}
+          {mostrarCreditar ? (
+            <Button type="button" variant="secondary" size="sm" onClick={onCreditar}>
+              Emitir nota de crédito
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * Uma linha de título -- os CINCO estados de §10.3, por `estadoDoTituloDaFatura`
+ * (T1), na MESMA ordem de perguntas da pura. 🔴 O quarto estado ("removido do
+ * caixa") é o ÚNICO com cor -- `text-warning` com borda tracejada, molde de
+ * `recebível removido` (`PedidosDoEspaco.tsx`), mas com o TEXTO próprio: aqui
+ * é dinheiro que sumiu da previsão, não um estado benigno (§5.1).
+ */
+function LinhaDeTituloDaFicha({
+  fatura,
+  titulo,
+  creditos,
+}: {
+  fatura: FaturaDoContrato;
+  titulo: TituloDaFatura;
+  creditos: readonly CreditoDeFatura[] | null | undefined;
+}) {
+  const estado = estadoDoTituloDaFatura(fatura, titulo, creditos);
+
+  const texto = (() => {
+    switch (estado) {
+      case 'a_receber':
+        return `a receber — vence em ${formatDiaMesSoData(titulo.vencimento)}`;
+      case 'recebido':
+        return 'recebido';
+      case 'creditado': {
+        const credito = (creditos ?? []).find(
+          (c) =>
+            c.efeito === 'titulo_removido' &&
+            c.titulo_vencimento === titulo.vencimento &&
+            c.titulo_setor_id === titulo.setor_id,
+        );
+        return `creditado — a nota de crédito ${credito?.numero ?? '—'} zerou este título`;
+      }
+      case 'removido_do_caixa':
+        return 'título a receber removido do caixa — o valor não aparece em nenhuma previsão';
+      default:
+        return 'anulada';
+    }
+  })();
+
+  return (
+    <li
+      className={cn(
+        'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-control px-2 py-1',
+        estado === 'removido_do_caixa' && 'border border-dashed border-warning/40 bg-warning-soft text-warning',
+      )}
+    >
+      <span className={cn(estado === 'removido_do_caixa' ? 'text-warning' : 'text-text-secondary')}>{texto}</span>
+      <span className="num font-dado tabular-nums text-text-primary">{formatBRL(titulo.valor)}</span>
+    </li>
+  );
+}
+
+/**
+ * O void (§9.2, botão "Anular fatura"). ⚠️ Com N5 o plural precisa estar
+ * certo: uma fatura consolidada pode ter substituído parcelas de VÁRIOS
+ * pedidos -- a tela NOMEIA quais, lendo `pedido_parcelas` por
+ * `substituida_por_fatura_id` (`usePedidos`, já carregado pela tela de
+ * Vendas -- React Query dedup pela chave). Quando nenhuma parcela foi
+ * substituída (fatura só de avulsos, por exemplo), o aviso fixo aparece
+ * sozinho: o void ainda é irreversível para os títulos.
+ */
+function DialogoAnularFatura({
+  fatura,
+  aberto,
+  onClose,
+  espacoId,
+}: {
+  fatura: FaturaDoContrato | null;
+  aberto: boolean;
+  onClose: () => void;
+  espacoId: UUID | null;
+}) {
+  const formId = useId();
+  const [motivo, setMotivo] = useState('');
+  const cancelar = useCancelarFatura(espacoId);
+  const pedidosQuery = usePedidos(espacoId);
+
+  useEffect(() => {
+    if (!aberto) return;
+    setMotivo('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const pedidosAfetados = useMemo(() => {
+    if (fatura === null) return [];
+    return (pedidosQuery.data ?? []).filter((p) => p.parcelas.some((parcela) => parcela.substituida_por_fatura_id === fatura.id));
+  }, [pedidosQuery.data, fatura]);
+
+  const idMotivo = `${formId}-motivo`;
+
+  function confirmar() {
+    if (fatura === null || motivo.trim() === '') return;
+    cancelar.mutate({ faturaId: fatura.id, motivo: motivo.trim() }, { onSuccess: () => onClose() });
+  }
+
+  const fraseParcelas =
+    pedidosAfetados.length === 0
+      ? '⚠️ As parcelas do pedido de origem substituídas por esta fatura não voltam.'
+      : pedidosAfetados.length === 1
+        ? `⚠️ As parcelas do pedido #${pedidosAfetados[0].numero ?? 'sem número'} substituídas por esta fatura não voltam.`
+        : `⚠️ As parcelas dos pedidos ${pedidosAfetados
+            .map((p) => `#${p.numero ?? 'sem número'}`)
+            .join(', ')} substituídas por esta fatura não voltam.`;
+
+  return (
+    <Dialog
+      open={aberto}
+      onClose={onClose}
+      titulo="Anular fatura"
+      footer={
+        <div className="flex gap-3">
+          <Button variant="secondary" fullWidth onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="button" fullWidth disabled={motivo.trim() === '' || cancelar.isPending} onClick={confirmar}>
+            Confirmar
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-4" data-testid="contrato-dialogo-anular-fatura">
+        <p className="text-sm text-warning">{fraseParcelas}</p>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={idMotivo} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+            Motivo
+          </label>
+          <textarea
+            id={idMotivo}
+            value={motivo}
+            rows={3}
+            onChange={(e) => setMotivo(e.target.value)}
+            className="min-h-20 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40"
+          />
+        </div>
+
+        {cancelar.isError ? (
+          <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+            {traduzirErroDeFatura(cancelar.error)}
+          </p>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * A nota de crédito (§9.3, §10.3). 🔴 Pergunta contra qual título quando a
+ * fatura tem MAIS DE UM (a chave é `transacao_id`, o ponteiro que a RPC ainda
+ * enxerga -- §9.3/§10.4: dentro dela o título existe, então o ponteiro vale).
+ * Fatura de um título só, ou sem título nenhum, não pergunta -- a RPC resolve
+ * sozinha.
+ *
+ * 🔴 O teto é `saldoDoTitulo` quando há título (um ou escolhido), e
+ * `saldoCreditavelDaFatura` quando não há título nenhum na fatura -- as duas
+ * linhas da tabela de teto de §9.3.
+ */
+function DialogoEmitirCreditoDeFatura({
+  fatura,
+  aberto,
+  onClose,
+}: {
+  fatura: FaturaDoContrato | null;
+  aberto: boolean;
+  onClose: () => void;
+}) {
+  const formId = useId();
+  const itens = useItensDaFatura(fatura?.id ?? null);
+  const creditos = useCreditosDaFatura(fatura?.id ?? null);
+  const emitirCredito = useEmitirCreditoDeFatura();
+
+  const todosOsTitulos = titulosDaFatura(itens.data);
+  // Só títulos AINDA no caixa (`transacao_id` não nulo) podem receber crédito.
+  const titulosCreditaveis = todosOsTitulos.filter((t) => t.transacao_id !== null);
+
+  const [tituloEscolhidoId, setTituloEscolhidoId] = useState<string>('');
+  const [valor, setValor] = useState('');
+  const [motivo, setMotivo] = useState('');
+
+  useEffect(() => {
+    if (!aberto) return;
+    setTituloEscolhidoId(titulosCreditaveis[0]?.transacao_id ?? '');
+    setValor('');
+    setMotivo('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto, fatura?.id]);
+
+  if (fatura === null) return null;
+
+  const perguntaTitulo = titulosCreditaveis.length > 1;
+  const tituloEscolhido = titulosCreditaveis.find((t) => t.transacao_id === tituloEscolhidoId) ?? null;
+
+  // A dupla linha do teto de §9.3: com título (um só, ou escolhido) usa
+  // `saldoDoTitulo`; sem título nenhum na fatura usa `saldoCreditavelDaFatura`.
+  const teto =
+    titulosCreditaveis.length === 0
+      ? saldoCreditavelDaFatura(fatura, creditos.data)
+      : tituloEscolhido !== null
+        ? saldoDoTitulo(tituloEscolhido, creditos.data)
+        : 0;
+
+  const idTitulo = `${formId}-titulo`;
+  const idMotivo = `${formId}-motivo`;
+
+  function confirmar() {
+    if (fatura === null) return;
+    const valorNumerico = parseValorBRL(valor);
+    if (!Number.isFinite(valorNumerico) || valorNumerico <= 0 || motivo.trim() === '') return;
+    // Nulo é legítimo: fatura de um título só (a RPC resolve sozinha) ou sem
+    // título nenhum (`efeito: 'sem_titulo'`) -- só título é explícito quando
+    // há mais de um e a pessoa escolheu.
+    const tituloIdParaEnviar = perguntaTitulo && tituloEscolhido !== null ? (tituloEscolhido.transacao_id as UUID) : null;
+    emitirCredito.mutate(
+      {
+        fatura_id: fatura.id,
+        titulo_id: tituloIdParaEnviar,
+        valor: valorNumerico,
+        motivo: motivo.trim(),
+        tituloVencimento: tituloEscolhido?.vencimento ?? null,
+        outrosTitulosNaFatura: todosOsTitulos.length > 1,
+      },
+      { onSuccess: () => onClose() },
+    );
+  }
+
+  return (
+    <Dialog
+      open={aberto}
+      onClose={onClose}
+      titulo="Emitir nota de crédito"
+      footer={
+        <div className="flex gap-3">
+          <Button variant="secondary" fullWidth onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            fullWidth
+            disabled={valor.trim() === '' || motivo.trim() === '' || emitirCredito.isPending}
+            onClick={confirmar}
+          >
+            Confirmar
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-4" data-testid="contrato-dialogo-credito-fatura">
+        {perguntaTitulo ? (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={idTitulo} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+              Contra qual título
+            </label>
+            <select
+              id={idTitulo}
+              className={CLASSE_SELECT_VIDRO}
+              value={tituloEscolhidoId}
+              onChange={(e) => setTituloEscolhidoId(e.target.value)}
+            >
+              {titulosCreditaveis.map((t) => (
+                <option key={t.transacao_id} value={t.transacao_id as string}>
+                  vence {formatDiaMesSoData(t.vencimento)} — {formatBRL(t.valor)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+
+        <InputMoeda
+          label="Valor da nota de crédito"
+          leadingSlot="R$"
+          hint={`até ${formatBRL(teto)}`}
+          value={valor}
+          onChange={setValor}
+        />
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={idMotivo} className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+            Motivo
+          </label>
+          <textarea
+            id={idMotivo}
+            value={motivo}
+            rows={3}
+            onChange={(e) => setMotivo(e.target.value)}
+            className="min-h-20 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40"
+          />
+        </div>
+
+        {emitirCredito.isError ? (
+          <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+            {traduzirErroDeFatura(emitirCredito.error)}
+          </p>
+        ) : null}
+      </div>
+    </Dialog>
   );
 }
