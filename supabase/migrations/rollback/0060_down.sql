@@ -66,6 +66,13 @@ drop function if exists public.posso_no_setor(uuid, uuid, public.permissao_cargo
 alter table public.pedido_parcelas drop column if exists substituida_por_fatura_id;
 
 -- 3 a 5. As tres tabelas, filha antes de pai.
+--  E `fatura_tributos` (0062) CAI ANTES DE TODAS ELAS, PELO MESMO MOTIVO
+-- ELEVADO MAIS UMA VEZ: ela tem FK COMPOSTA `on delete CASCADE` para
+-- `faturas (espaco_id, id)` (`fatura_tributos_fatura_fkey`), e o Postgres
+-- RECUSA derrubar tabela referenciada por FK de outra tabela, qualquer que seja
+-- o `on delete`. Sem esta linha este arquivo passou a MENTIR no instante em que
+-- a 0062 aplicou. Para reverter SO a fase Fiscal, use `0062_down.sql`.
+drop table if exists public.fatura_tributos;
 drop table if exists public.fatura_creditos;
 drop table if exists public.fatura_itens;
 drop table if exists public.faturas;
