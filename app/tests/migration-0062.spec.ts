@@ -698,6 +698,27 @@ test('caso 26-c: o nulls not distinct do indice do retido -- duas retencoes SEM 
     [fatura],
   );
   expect(rows[0].n).toBe(4);
+
+  //  E `fk_tributo_setor` ANULA SO `setor_id` -- a cobertura do achado
+  // Critical da revisao. Numa FK COMPOSTA, `on delete set null` SEM a lista de
+  // colunas anula TODAS as referenciadoras, inclusive `espaco_id`, que e
+  // `not null`: apagar um setor morreria com 23502 num caminho que a migration
+  // documenta como funcionando, e so em producao. Aqui a linha do setor B vira
+  // "sem setor" -- estado LEGITIMO, o mesmo do item avulso -- e a apuracao FICA.
+  const apagouSetor = await db.query(`delete from public.setores where id = $1`, [c.setorB]);
+  expect(apagouSetor.affectedRows).toBe(1);
+  const { rows: orfa } = await db.query<{ espaco_id: string; setor_id: string | null }>(
+    `select espaco_id, setor_id from public.fatura_tributos where id = $1`,
+    [b],
+  );
+  expect(orfa[0].setor_id).toBeNull();
+  expect(orfa[0].espaco_id).toBe(c.espaco);
+  // ANCORA POSITIVA: a linha do setor A continua com o setor dela.
+  const { rows: viva } = await db.query<{ setor_id: string | null }>(
+    `select setor_id from public.fatura_tributos where id = $1`,
+    [a],
+  );
+  expect(viva[0].setor_id).toBe(c.setorA);
 });
 
 // ── caso 30 ─────────────────────────────────────────────────────────────────
@@ -889,29 +910,31 @@ test('caso 36: gerir_clientes abre a ESCRITA de cliente_documentos e NAO abre a 
       ),
     );
 
+  //  A TOLERANCIA DAS DUAS FORMAS VALE SO AQUI, na perna COM `returning`:
+  // producao (17.6) e PGlite (18.3) podem recortar de jeitos diferentes. Mas
+  // "levantou" nao basta como asserção -- SE levantar, o codigo TEM de ser
+  // 42501; qualquer outro erro (coluna renomeada, alvo de `on conflict` que
+  // sumiu) deixaria esta perna verde sobre um comando quebrado.
   let vazou: unknown = null;
-  let recusou = false;
+  let codigo: string | null = null;
   try {
     const r = await upsert(true, CPF_VALIDO, alvo);
     vazou = r.rows[0] ?? null;
-  } catch {
-    recusou = true;
+  } catch (erro) {
+    codigo = (erro as { code?: string }).code ?? '';
   }
-  expect(recusou || vazou === null).toBe(true);
+  if (codigo !== null) expect(codigo).toBe('42501');
+  expect(codigo === '42501' || vazou === null).toBe(true);
 
   //  E O MESMO `upsert` SEM `returning` TAMBEM E RECUSADO, sobre uma linha que
-  // JA EXISTE -- a segunda metade do mesmo achado. `on conflict do update`
-  // exige que a linha em conflito seja VISIVEL sob a policy de `select`, e ela
-  // nao e. O erro e 42501 ("new row violates row-level security policy"), e ele
-  // aparece com ou sem `returning`: tirar o `returning` de `salvarDocumento`
-  // (4.5) resolve o caso de CRIAR, e nao o de SUBSTITUIR.
-  let recusouSemReturning = false;
-  try {
-    await upsert(false, CPF_VALIDO, alvo);
-  } catch {
-    recusouSemReturning = true;
-  }
-  expect(recusouSemReturning).toBe(true);
+  // JA EXISTE -- a segunda metade do mesmo achado, e AQUI A MEDICAO E
+  // CONCLUSIVA: nada de tolerar "qualquer erro". `on conflict do update` exige
+  // que a linha em conflito seja VISIVEL sob a policy de `select`, e ela nao e.
+  // O erro e 42501 ("new row violates row-level security policy") e ele aparece
+  // COM OU SEM `returning`: tirar o `returning` de `salvarDocumento` (4.5)
+  // resolve o caso de CRIAR, e nao o de SUBSTITUIR.
+  const semReturning = await erroDe(() => upsert(false, CPF_VALIDO, alvo));
+  expect(semReturning.code).toBe('42501');
   expect(await lerPeloDono()).toEqual({ documento: CNPJ_VALIDO, tipo: 'cnpj' });
 
   //  E O `on conflict` E RECUSADO ATE ONDE NAO HA CONFLITO NENHUM -- a
@@ -920,15 +943,11 @@ test('caso 36: gerir_clientes abre a ESCRITA de cliente_documentos e NAO abre a 
   // avalia a POLICY DE SELECT como um WITH CHECK sobre a LINHA NOVA: quem nao
   // pode LER a linha que acabou de escrever leva 42501. Como `upsert` do
   // PostgREST e exatamente `insert ... on conflict`, ELE E INUTILIZAVEL PARA A
-  // ESCRITA CEGA -- com ou sem `returning`, com ou sem linha previa.
+  // ESCRITA CEGA -- com ou sem `returning`, com ou sem linha previa. Medicao
+  // conclusiva tambem aqui: o codigo e afirmado.
   const semConflito = await novoCliente(db, c.espaco, 'Tomador novo, sem documento');
-  let recusouSemConflito = false;
-  try {
-    await upsert(false, '123.456.789-09', semConflito);
-  } catch {
-    recusouSemConflito = true;
-  }
-  expect(recusouSemConflito).toBe(true);
+  const recusaSemConflito = await erroDe(() => upsert(false, '123.456.789-09', semConflito));
+  expect(recusaSemConflito.code).toBe('42501');
 
   //  A ANCORA POSITIVA, e sem ela as pernas acima provariam so que "a escrita
   // esta quebrada": o MESMO operador cego GRAVA um documento NOVO por um

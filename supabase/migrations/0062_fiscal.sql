@@ -103,7 +103,8 @@ declare
     U&'0062: cliente_documentos sem a coluna tipo -- a r\00E9gua de PF x PJ sumiu';
   c_sem_052 constant text :=
     U&'0062: clientes n\00E3o existe -- a 0052 n\00E3o est\00E1 aplicada';
-  v_n integer;
+  v_n    integer;
+  v_nome text;
 begin
   -- 1. A 0060 aplicada: as tabelas e as QUATRO RPCs existem.
   if to_regclass('public.faturas')      is null
@@ -119,15 +120,26 @@ begin
     raise exception '0062: esperava as 4 RPCs da 0060, achei %', v_n;
   end if;
 
-  --  2. NENHUMA delas pode estar DUPLICADA por sobrecarga. Se estiver, o
+  --  2. NENHUMA DAS QUATRO pode estar DUPLICADA por sobrecarga. Se estiver, o
   --    `create or replace` do Bloco I republica UMA e deixa A OUTRA VIVA, com a
   --    regra antiga e CHAMAVEL. A 0060 documenta a armadilha (5.9); aqui ela e
   --    conferida ANTES de agir.
-  select count(*) into v_n
+  --     E ELA OLHA AS QUATRO, UMA A UMA, e nao so `emitir_fatura`. A
+  --    conferencia 1 acima soma os quatro nomes JUNTOS e NAO FECHA ESTE
+  --    BURACO: `cancelar_fatura` com duas assinaturas e `previa_de_fatura`
+  --    ausente tambem da QUATRO, e passaria pelas duas se esta aqui olhasse
+  --    uma so. `group by ... having count(*) <> 1`, com O NOME na mensagem --
+  --    saber QUAL delas esta duplicada e metade do conserto.
+  select p.proname, count(*) into v_nome, v_n
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public' and p.proname = 'emitir_fatura';
-  if v_n <> 1 then
-    raise exception '0062: emitir_fatura tem % assinaturas -- sobrecarga viva', v_n;
+   where n.nspname = 'public'
+     and p.proname in ('emitir_fatura','cancelar_fatura',
+                       'emitir_credito_de_fatura','previa_de_fatura')
+   group by p.proname
+  having count(*) <> 1
+   limit 1;
+  if v_nome is not null then
+    raise exception '0062: % tem % assinaturas -- sobrecarga viva', v_nome, v_n;
   end if;
 
   --  3. OS DOIS VERBOS DA 0061 EXISTEM, e a conferencia e POR `pg_enum` e
@@ -652,14 +664,22 @@ begin
       on delete set null;
   end if;
 
-  --  4. O SETOR. Molde literal de `fk_item_setor` (0060:404-406): apagar o
+  --  4. O SETOR. Molde literal de `fk_item_setor` (0060:404-407): apagar o
   --    setor nao apaga a apuracao, e a retencao passa a ser "sem setor" -- que
   --    e estado LEGITIMO, o mesmo do item avulso.
+  --     `set null (setor_id)` COM A LISTA DE COLUNAS, E ELA NAO E ENFEITE.
+  --    Numa FK COMPOSTA, `on delete set null` SEM lista anula TODAS as colunas
+  --    referenciadoras -- inclusive `espaco_id`, que e `not null`. O `delete`
+  --    do setor morreria com um 23502 CRU ("null value in column espaco_id"),
+  --    num caminho que este mesmo comentario documenta como funcionando -- e o
+  --    sintoma so apareceria em producao, porque nenhum caso desta suite apaga
+  --    setor. Medido no PGlite. A 0060 acertou isto em 0060:407, e o molde e
+  --    literal ate a lista.
   if not exists (select 1 from pg_constraint where conname = 'fk_tributo_setor') then
     alter table public.fatura_tributos
       add constraint fk_tributo_setor
       foreign key (espaco_id, setor_id) references public.setores (espaco_id, id)
-      on delete set null;
+      on delete set null (setor_id);
   end if;
 end $$;
 
@@ -1067,6 +1087,13 @@ begin
   --     A REGEX ACEITA A FORMA QUALIFICADA E A NAO QUALIFICADA: `pg_get_expr`
   --    nao repete o `public.` quando o schema esta no search_path, e uma regex
   --    so com `public\.` ficaria VERDE sobre a chamada crua.
+  --     E ELA E `~*` E NAO `~`, E ISSO NAO E ESTILO: `pg_get_expr` emite o
+  --    operador como `OR` MAIUSCULO, entao um `~` sensivel a caixa NUNCA
+  --    dispara -- nem sobre a chamada crua. Medido no PGlite com duas policies
+  --    lado a lado, uma com `coalesce` e outra sem. Com `~`, esta assercao --
+  --    que existe para pegar o FAIL-OPEN de 07/09 -- nao pegava NADA.
+  --     E A ANCORA POSITIVA NAO A SUBSTITUI: um predicado com `coalesce` numa
+  --    perna e chamada CRUA na outra tem `coalesce` no texto e passaria nela.
   --     E A ANCORA POSITIVA ESTA NA MESMA ASSERCAO: as quatro TEM de conter
   --    `coalesce`. Sem ela, apagar a perna do verbo inteira tambem passaria.
   for v_nome, v_pred in
@@ -1079,7 +1106,7 @@ begin
        and p.polname in ('clientes_insert', 'clientes_update',
                          'cliente_documentos_insert', 'cliente_documentos_update')
   loop
-    if v_pred ~ 'or[[:space:]]+(public\.)?posso_no_setor' then
+    if v_pred ~* 'or[[:space:]]+(public\.)?posso_no_setor' then
       raise exception
         '0062: % chama posso_no_setor sem coalesce -- FAIL-OPEN de permissao. Predicado: %',
         v_nome, v_pred;
