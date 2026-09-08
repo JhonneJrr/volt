@@ -989,16 +989,100 @@ com `gerir_clientes` e escopo `setor` passa a **gravar** o documento e continua
 **sem lê-lo**: `cliente_documentos_select` exige escopo `tudo`, e nada nesta fase
 a afrouxa. **É exatamente a assimetria que o negócio pede** — quem cadastra o
 tomador tem o CNPJ na mão, na nota que o cliente mandou; quem não cadastra não
-precisa dele para nada. A tela já sabe conviver com isso: `clientes.tem_documento`
-(`0055:735`) diz **se** existe documento sem dizer **qual**, e
-`estadoDoDocumento` (`lib/vendas.ts`) já distingue *"sem documento cadastrado"*
-de *"sem acesso a este dado"*. **Nenhuma linha nova de UI é necessária para o
-documento.**
-⚠️ **O preço, declarado:** `uq_cliente_documento_por_espaco` é único por espaço,
-então um `insert` que colida devolve **`23505`** — e isso revela a quem escreve
-que *algum* cliente daquela empresa já tem aquele documento, sem revelar qual.
-É um oráculo estreito sobre um número que quem escreve **já digitou**. **Dívida
-229.**
+precisa dele para nada. A base para a tela conviver com isso já existe:
+`clientes.tem_documento` (`0055:735`, `after insert or delete` em
+`cliente_documentos`) diz **se** existe documento sem dizer **qual**, **é lida
+por todo membro do espaço** (ela está na string `COLUNAS` de
+`services/clientes.ts`) e **não é escrevível pelo app**; e `estadoDoDocumento`
+(`lib/vendas.ts:235-240`) já distingue *"sem documento cadastrado"* de *"sem
+acesso a este dado"*.
+
+#### 🔴 ESCRITA CEGA — a decisão de 08/09, e sem ela o verbo é inalcançável
+
+⚠️ **Um rascunho desta seção dizia *"nenhuma linha nova de UI é necessária para o
+documento"*. Era falso, e o defeito era o `editar_alheio` pela quarta vez nesta
+campanha:** em `AddClienteDialog.tsx:492-493` o ramo `docEstado === 'sem-acesso'`
+**retorna antes dos botões** — quem cai nele não vê campo, não vê *"Salvar
+documento"* e não vê nada além da frase *"sem acesso a este dado"*. E quem cai
+nele é **exatamente** o operador de escopo `setor` para quem `gerir_clientes`
+foi criado. **A `0062` abriria a escrita no banco e a tela continuaria fechada:
+alçada que existe e não alcança ninguém.**
+
+🔴 **A decisão: quem tem `gerir_clientes` e NÃO tem escopo `tudo` escreve às
+cegas.** O modo vale onde, e só onde, `estadoDoDocumento` devolve
+`'sem-acesso'` **e** a pessoa pode editar o cliente. Nele:
+
+| O que ele vê | O que ele NÃO vê |
+|---|---|
+| o campo de número **vazio e editável**, e o seletor de tipo **sem valor pré-escolhido** | o valor atual, **nunca**, em nenhum momento |
+| um **aviso de existência** (§8.7): existe documento cadastrado, ou não existe nenhum | qualquer parte do valor — 🔴 **nada de máscara, nada de "termina em 45", nada de comprimento** |
+| um **alerta de substituição** (§8.7), **antes** de salvar | um "confirme o que você acabou de gravar" com o número dentro |
+| o botão **"Salvar documento"** | o botão **"Remover documento"** — `delete` continua do dono (bloco acima), e isso já está resolvido |
+
+🔴 **"Definir sem ver" é o padrão de mercado para dado sensível sob separação de
+funções** — é o mesmo princípio do campo de senha: quem administra **define** o
+valor e **não lê** o valor em vigor. E ele mantém a dívida 78 fechada por
+construção: **ler continua exigindo escopo `tudo`; só escrever foi delegado.**
+**`cliente_documentos_select` continua intocada, e a asserção 23 é o que impede
+alguém de afrouxá-la para "resolver" a cegueira.**
+
+🔴 **O seletor de tipo NÃO nasce em `'cpf'` no modo cego, e a razão é a mesma
+regra.** Hoje ele cai em `'cpf'` quando não há linha lida (`:232-233`) — e no
+modo cego isso seria a tela **afirmando que o tomador é pessoa física** sobre um
+documento que ela não leu. **Meia verdade inventada é vazamento com sinal
+trocado:** ela decide a retenção federal (§4.5, topo). No modo cego o seletor
+começa **sem escolha** e salvar exige escolher.
+
+⚠️ **E o `RETURNING` é uma armadilha real, não teórica.** `salvarDocumento`
+(`services/clientes.ts`) faz `upsert(...).select('documento, tipo').single()` — e
+o `RETURNING` de um `insert`/`update` **é submetido às policies de `select`**.
+Para quem escreve às cegas isso é, no melhor caso, zero linhas com `PGRST116`
+traduzido como falta de permissão; no pior, erro cru. **De um jeito ou de outro,
+a escrita cega com `RETURNING` quebra em produção com a migration tendo aplicado
+verde.** 🔴 **A decisão: `salvarDocumento` deixa de pedir retorno — para todo
+mundo —, passa a devolver `void`, e a tela relê pelo caminho único que já existe
+(`lerDocumento`, por invalidação).** Os dois chamadores já descartam o retorno
+(`useComercial.ts:220-226` e o `salvarDocMutation` do diálogo), então **não há
+segunda fonte da verdade a criar**: quem pode ler relê o valor **normalizado
+pelo gatilho**, e quem não pode continua recebendo `null`. **O comportamento
+medido está no caso 36-f (§9.2).**
+
+🔴 **E é assim que o operador cego sabe que gravou, sem ver nada:** o campo
+**volta a ficar vazio** depois do sucesso, e o aviso de existência **vira o de
+"existe documento cadastrado"** — porque o gatilho da `0055` acendeu
+`tem_documento` e a lista de clientes foi invalidada. **O sinal de sucesso é a
+mudança do aviso, nunca o eco do número.**
+
+⚠️ **Substituir às cegas APAGA o que estava lá, e a tela diz isso antes** —
+texto exato em §8.7. ⚠️ **E dois operadores salvando em sequência é
+última-escrita-vence sem que nenhum dos dois perceba:** o segundo sobrescreve o
+primeiro, `tem_documento` continua `true`, o aviso não muda de texto e não há
+trilha de quem gravou o quê. **Não é conserto desta fase** — o conserto é a
+mesma RPC `security definer` das dívidas 229 e 230, com registro de autoria —,
+e vai declarado como **dívida 231**.
+
+🔴 **E o `23505` deixa de ser um oráculo para quem escreve às cegas.**
+`uq_cliente_documento_por_espaco` é único por espaço, então gravar um documento
+que já está em outro cliente devolve **`23505`**, e a tela hoje o traduz como
+*"Já existe um cliente com este documento nesta empresa."*
+(`AddClienteDialog.tsx:133`). **Para quem LÊ, essa frase é útil e não revela
+nada que ele não pudesse ler.** 🔴 **Para quem escreve às cegas, ela vira um
+oráculo de sondagem:** digitando CPFs, ele descobre **quais pessoas são clientes
+daquela empresa** — um fato sobre terceiros que a policy de `select` existe para
+esconder, e que **não** é "um número que ele já digitou": o que ele aprende é a
+resposta, não a pergunta. **A decisão: no modo cego, TODO erro do servidor que
+não seja o `22023` do dígito verificador recebe o MESMO texto** (§8.7), e o
+`23505` deixa de ter frase própria — uma colisão fica indistinguível de qualquer
+outra recusa. O `22023` continua específico porque ele fala do número que a
+pessoa **acabou de digitar**, e não da base.
+⚠️ **O que sobra, declarado:** ele ainda aprende que *aquele valor* falhou.
+É um canal mais estreito e sem semântica, e o conserto real continua sendo a RPC
+`security definer` de gravação — **dívida 229**, reescrita.
+🔴 **A régua de quem recebe qual mensagem NÃO é uma checagem de permissão do
+lado do app:** é `estadoDoDocumento` = `'sem-acesso'`, que a tela deduz de um
+fato que o banco já lhe deu (`tem_documento` verdadeiro **e** linha lida nula).
+**Quem lê o documento daquele cliente nunca cai nessa perna**, e o dono continua
+com a frase informativa.
 
 🔴 **Os DOIS `delete` NÃO são tocados, e a ausência é decisão de domínio.** O
 rótulo do verbo na tela de cargos é **"Cadastrar e editar clientes"** (§8.1), e
@@ -2883,7 +2967,7 @@ vezes por mês. O lugar dela é **configuração**.
 | **Tela de cargos** (`/empresa/cargos`) | os **dois checkboxes novos**: `parametrizar_fiscal` → *"Definir os parâmetros fiscais da empresa"*, `gerir_clientes` → *"Cadastrar e editar clientes"*. 🔴 Os dois entram em `PERMISSOES` e em `ROTULO_PERMISSAO` de `app/src/lib/permissoes.ts` — sem isso o `Permissao` do TypeScript não os conhece e o checkbox não existe, com o verbo vivo no banco e invisível na tela |
 | **Ficha da fatura**, seção nova "Tributos e retenções" | `11.2` + `11.3`: o quadro completo |
 | **Diálogo de emissão** (a prévia da `0060`), bloco novo no rodapé | o bruto → retenções → líquido, **antes** de emitir |
-| **Cadastro do cliente**, seção nova "Dados fiscais" | 🔴 **TRÊS campos, e nenhum deles é o documento**: município (código IBGE), política de retenção federal e política de ISS retido. ⚠️ **O CPF/CNPJ NÃO nasce aqui — ele já existe na tela**, gravado por `salvarDocumento` em `cliente_documentos` (`AddClienteDialog.tsx`), com `estadoDoDocumento` distinguindo *"sem documento"* de *"sem acesso a este dado"*. **Nenhum campo de documento novo, nenhum campo de "tipo de pessoa": o `tipo` sai do documento que já se digita** (§4.5) |
+| **Cadastro do cliente**, seção nova "Dados fiscais" | 🔴 **TRÊS campos, e nenhum deles é o documento**: município (código IBGE), política de retenção federal e política de ISS retido. ⚠️ **O CPF/CNPJ NÃO nasce aqui — ele já existe na tela**, gravado por `salvarDocumento` em `cliente_documentos` (`AddClienteDialog.tsx`), com `estadoDoDocumento` distinguindo *"sem documento"* de *"sem acesso a este dado"*. **Nenhum campo de documento novo, nenhum campo de "tipo de pessoa": o `tipo` sai do documento que já se digita** (§4.5). 🔴 **O que muda no campo que já existe é o MODO: quem tem `gerir_clientes` e não tem escopo `tudo` passa a escrever às cegas — §8.7** |
 | **Lançamentos** | o título de retenção aparece como despesa pendente, com o nome que o §7.4 dá |
 
 ### 8.2 O quadro "Tributos e retenções" — a forma exata
@@ -3076,6 +3160,66 @@ em lugar nenhum do app: o usuário vê tela branca, não erro. §10.
 
 ---
 
+### 🔴 8.7 O campo de documento do cliente — os cinco modos, e a escrita cega
+
+⚠️ **Esta é a única mudança de comportamento de TELA que a fase faz numa tela
+de fase anterior.** Ela mora no
+`AddClienteDialog.tsx` que já existe, e **não cria campo nenhum** — muda o
+**modo** do campo que já está lá (§4.5).
+
+🔴 **Quem decide o modo é uma pura, não um `if` no JSX** —
+`modoDoCampoDeDocumento(docEstado, podeEditarCliente)` em `lib/vendas.ts`, ao
+lado de `estadoDoDocumento`, que é de onde sai a metade dela:
+
+| `docEstado` | pode editar | Modo | O campo | Os botões |
+|---|---|---|---|---|
+| `null` (cliente ainda não salvo) | — | `sem-registro` | não existe | *"Salve o cliente para cadastrar o documento."* |
+| `'visivel'` | **sim** | `edicao` | o valor, editável | Salvar · **Remover só se `ehDono`** |
+| `'visivel'` | não | `leitura` | o valor, `readOnly` | nenhum |
+| `'sem-cadastro'` | **sim** | `edicao` | vazio, editável, placeholder *"sem documento cadastrado"* | Salvar |
+| `'sem-cadastro'` | não | `leitura` | vazio, `readOnly`, mesmo placeholder | nenhum |
+| 🔴 `'sem-acesso'` | **sim** | 🔴 **`cega`** | **vazio e editável**, tipo **sem escolha inicial** | **Salvar** — 🔴 **e NUNCA Remover** |
+| `'sem-acesso'` | não | `oculto` | não existe | nada, e a frase *"sem acesso a este dado"* — **exatamente como hoje** |
+
+🔴 **Só a linha `cega` é comportamento novo.** As outras seis descrevem o que a
+tela já faz, e estão na tabela para que a mudança não as reescreva por acidente.
+⚠️ **`oculto` é a perna que preserva a tela de hoje para quem não tem o verbo** —
+se ela sumir, o não-editor passa a ver campo que não pode usar.
+
+#### Os textos exatos — copiar literalmente
+
+| Onde | Texto |
+|---|---|
+| 🔴 **Aviso de existência**, modo `cega` | **Este cliente tem documento cadastrado, e você não tem acesso ao valor. Você pode gravar um documento novo; ver o que está lá, não.** |
+| Aviso de existência, modo `edicao` vindo de `'sem-cadastro'` | **Este cliente ainda não tem documento cadastrado.** |
+| 🔴 **Alerta de substituição**, modo `cega`, ao lado do botão e **antes** de salvar | **Salvar substitui o documento que já está cadastrado. O valor antigo é apagado, você não vai vê-lo, e não há como desfazer. Confira o número na nota que o cliente enviou antes de salvar.** |
+| 🔴 **Erro do servidor**, modo `cega`, para **qualquer** código que não seja `22023` — **inclusive `23505`** | **Não foi possível salvar este documento. Fale com o dono da empresa.** |
+| Erro `22023` (dígito verificador), **em todos os modos** | o `MSG_DV_INVALIDO` que já existe — ele fala do número que a pessoa **acabou de digitar**, não da base |
+| Erro `23505`, nos modos `edicao` e `leitura` | **Já existe um cliente com este documento nesta empresa.** — **a frase de hoje, intocada** |
+| Sucesso, **todos os modos** | o `Documento salvo` que já existe |
+
+🔴 **As três regras que o texto acima obedece, e cada uma tem um jeito de ser
+violada por engano:**
+
+1. 🔴 **O aviso não diz NADA sobre o valor.** Nem os últimos dígitos, nem se é
+   CPF ou CNPJ, nem o comprimento, nem *"termina em 45"*. **Só a existência** —
+   e ela é pública para todo membro do espaço desde a `0055` (`tem_documento`).
+   ⚠️ **A tentação é "ajudar" com uma máscara.** Uma máscara é o vazamento que a
+   tabela irmã da `0055` existe para impedir.
+2. 🔴 **O alerta de substituição fala do dano, não do risco.** *"Apagado"*,
+   *"você não vai vê-lo"*, *"não há como desfazer"* — três fatos, na ordem em que
+   doem. ⚠️ **Ele aparece só no modo `cega`**: quem vê o valor não precisa ser
+   avisado de que vai trocá-lo.
+3. 🔴 **No modo `cega` os erros do servidor colapsam num texto só.** É o que
+   tira o oráculo do `23505` (§4.5). ⚠️ **Um `if (codigo === '23505')` deixado
+   antes do colapso reabre o oráculo inteiro em uma linha.**
+
+⚠️ **Depois do sucesso no modo `cega` o campo VOLTA A FICAR VAZIO** e o aviso de
+existência passa a ser o da primeira linha da tabela. **Não existe tela de
+confirmação com o número dentro**, nem `toast` com o valor: o sinal de que
+gravou é o aviso mudar (§4.5). 🔴 **Esse é o ponto em que a spec e o roteiro se
+encontram: o passo 8 do §15 é exatamente esta sequência, feita à mão.**
+
 ## 9. Verificação
 
 ### 9.1 🔴 As asserções de auto-verificação da `0062` (Bloco M)
@@ -3168,7 +3312,7 @@ O arquivo aplica as migrations **em ordem** (`0060` → `0061` → `0062`) e o
 | 33 | 🔴 **`dispensado_regime` × linha nenhuma** (§7.1) | Lucro Presumido, `irrf_aliquota` e `csrf_aliquota` preenchidas, e **três clientes**: (a) tomador com documento **`tipo='cpf'`** (PF) e `retencao_federal='automatico'` → linhas de `irrf` e `csrf` **existem**, com `recolhimento='dispensado_regime'`, `valor > 0`, `transacao_id is null`, e **zero** títulos de retenção; (b) tomador com documento **`tipo='cnpj'`** (PJ) e `retencao_federal='nunca'` → idem; (c) o mesmo espaço **no Simples** → **zero** linhas de `irrf` e de `csrf`, e não `'dispensado_regime'` (caso 5). **Âncoras positivas nos três:** o título principal continua com `valor = 10000.00`, o `liquido_previsto` da emissão é **igual ao bruto** em (a) e (b) — nada foi descontado —, e a `explicacao` de (a) nomeia `pessoa física` e a de (b) nomeia o cadastro do cliente |
 | 34 | 🔴 **O gestor setorial lê o quadro fiscal INTEIRO da fatura do setor dele** (§4.11) — o caso que a auditoria de 08/09 achou | operador **não-dono**, **sem** escopo tudo, alcance **só do setor A**, e uma fatura **emitida por outra pessoa** com item do setor A, Lucro Presumido, tomador PJ. **As duas metades, e nenhuma sozinha prova a regra:** (a) ele lê a linha **retida** de `irrf` com `setor_id` = **A** — âncora positiva no `valor`; (b) 🔴 ele lê **também** as linhas **incidentes** de `setor_id` **nulo** — `iss`, `pis`, `cofins`, `cbs` e `ibs`, as **cinco** —, com `regime` e `explicacao` preenchidos. ⚠️ **É a metade (b) que um `setor_id in (select meus_setores())` mataria**, e ela some **em silêncio**: `select` sob RLS filtra, e a tela mostraria um quadro fiscal pela metade sem uma linha de log. 🔴 **E a âncora oposta, obrigatória:** uma **segunda** fatura, do setor **B** e emitida por terceiro, devolve **zero linhas** para o mesmo usuário — o recorte continua existindo, e não virou `using (true)` |
 | **35** | 🔴 **CNPJ ALFANUMÉRICO é pessoa jurídica e sofre retenção** (§4.5) — o caso que nasceu com a decisão de usar `cliente_documentos` | cliente com documento **alfanumérico** válido (`^[0-9A-Z]{12}[0-9]{2}$`, DV conferido pelo gatilho da `0055`) e `tipo='cnpj'`, Lucro Presumido, R$ 10.000: a emissão grava `irrf` e `csrf` com `recolhimento='devido'`, `irrf.valor = 150.00`, `csrf.valor = 465.00`, e **2** títulos de retenção. 🔴 **A âncora que dá sentido ao caso:** o **mesmo** cenário com um CNPJ **só de dígitos** dá **exatamente os mesmos valores** — o documento não muda a conta, o `tipo` é que decide. ⚠️ **Este é o teste que uma régua de "contar dígitos" reprovaria**, e é por isso que ele existe: sem ele, `length(regexp_replace(documento,'[^0-9]','','g'))` passaria em toda a suíte e deixaria de reter em produção, em silêncio |
-| **36** | 🔴 **`gerir_clientes` abre a escrita de `cliente_documentos` e NÃO abre a leitura** (§4.5) | operador **não-dono**, **sem** escopo `tudo`, **com** `gerir_clientes`: (a) `insert` em `cliente_documentos` para um cliente do espaço → **sucesso**, e a releitura **pelo dono** prova que o documento está lá, normalizado; (b) 🔴 o **mesmo** operador faz `select` naquela linha → **zero linhas** — `cliente_documentos_select` não foi tocada e continua exigindo escopo `tudo`; (c) o mesmo operador lê `clientes.tem_documento` daquele cliente → **`true`**, que é como a tela sabe sem ver o documento; (d) o mesmo operador **SEM** o verbo tenta `update` no documento → **zero linhas afetadas e SUCESSO** (RLS **filtra**; o grant de tabela cheia da `0055:915` existe, logo **não** é `42501`) e a releitura pelo dono prova que **nada mudou**; (e) o operador **COM** o verbo tenta `delete` → **zero linhas afetadas e SUCESSO**, e a linha continua lá — `cliente_documentos_delete` não foi republicada. ⚠️ **A perna (b) é a que guarda a dívida 78**, e sem ela as outras quatro passariam num mundo em que o CPF vazou |
+| **36** | 🔴 **`gerir_clientes` abre a escrita de `cliente_documentos` e NÃO abre a leitura** (§4.5) | operador **não-dono**, **sem** escopo `tudo`, **com** `gerir_clientes`: (a) `insert` em `cliente_documentos` para um cliente do espaço → **sucesso**, e a releitura **pelo dono** prova que o documento está lá, normalizado; (b) 🔴 o **mesmo** operador faz `select` naquela linha → **zero linhas** — `cliente_documentos_select` não foi tocada e continua exigindo escopo `tudo`; (c) o mesmo operador lê `clientes.tem_documento` daquele cliente → **`true`**, que é como a tela sabe sem ver o documento; (d) o mesmo operador **SEM** o verbo tenta `update` no documento → **zero linhas afetadas e SUCESSO** (RLS **filtra**; o grant de tabela cheia da `0055:915` existe, logo **não** é `42501`) e a releitura pelo dono prova que **nada mudou**; (e) o operador **COM** o verbo tenta `delete` → **zero linhas afetadas e SUCESSO**, e a linha continua lá — `cliente_documentos_delete` não foi republicada; 🔴 **(f) o `RETURNING` da escrita cega, que é o que decide a forma de `salvarDocumento`** (§4.5): o mesmo operador faz o `upsert` **com** `returning documento, tipo` → 🔴 **o valor NÃO chega a ele** — o `RETURNING` é submetido às policies de `select`, e a asserção é essa, aceitando as **duas** formas de a policy recortar (erro levantado **ou** zero linhas), porque a forma pode divergir entre PGlite 18.3 e produção 17.6. **Âncora positiva no mesmo `it`:** o **mesmo** `upsert` **sem** `returning` **grava**, e a releitura **pelo dono** devolve o valor novo, normalizado. ⚠️ **Sem esta perna, a escrita cega quebraria em produção com a migration tendo aplicado verde** — e o sintoma seria *"salvei e deu erro de permissão"* num operador que tem o verbo. ⚠️ **A perna (b) é a que guarda a dívida 78**, e sem ela as outras cinco passariam num mundo em que o CPF vazou |
 | **37** | 🔴 **PF × PJ decidido por `cliente_documentos.tipo`, provado NA TAREFA QUE ESCREVE A REGRA** (§4.10.3) — pela `previa_fiscal`, que é a única superfície de cálculo que existe antes das RPCs serem republicadas | Lucro Presumido, R$ 10.000, três clientes do mesmo espaço: (a) documento `tipo='cnpj'` → `irrf` e `csrf` com `recolhimento='devido'`, `irrf.valor = 150.00` e `csrf.valor = 465.00`; (b) documento `tipo='cpf'` → as **mesmas duas linhas existem**, com `recolhimento='dispensado_regime'` e `valor > 0`, e o `liquido_previsto` **igual ao bruto**; (c) **sem** linha em `cliente_documentos` e `retencao_federal='automatico'` → **`22023`**, mensagem com o nome do cliente. ⚠️ **É a guarda 14 vista da porta que nasce primeiro**, e o caso 7 depois a vê das três. 🔴 **Sem ele, a T4 entrega a régua de PF × PJ com commit verde sem que ninguém tenha consultado `cliente_documentos` uma vez** — a asserção 24 prova que o texto está lá, não que ele lê a linha certa |
 | **38** | 🔴 **As bordas de `aliquota_efetiva_simples`** (§4.8) | `p_rbt12 is null` → **`22023`** com a mensagem da receita bruta; `p_rbt12 < 0` → **`22023`**, a mesma; 🔴 **`p_rbt12 = 0` → RESPONDE**, com alíquota > 0 e sem `22012` (divisão por zero) — é empresa nova, e o `if p_rbt12 = 0 then p_rbt12 := 1` é o que a protege. ⚠️ **A âncora positiva que dá sentido às três:** o mesmo anexo com `p_rbt12` de R$ 500.000 devolve a alíquota da faixa correspondente, e ela é **diferente** da de RBT12 zero — senão a função podia estar devolvendo constante. 🔴 **A perna `is null` PRIMEIRO é a doutrina do nulo**, e sem este caso ela é só prosa: `null <= receita_ate` é NULL, o `select` acha zero linhas e o `not found` culparia o teto do Simples por um campo em branco. ⚠️ **A chamada é DIRETA, pelo papel privilegiado do PGlite** — a auxiliar não tem `execute` para `authenticated` (asserção 9) e chamá-la `comoUsuario` daria `42501`, que é o comportamento certo e não o que este caso mede |
 
