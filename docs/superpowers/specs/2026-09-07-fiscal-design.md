@@ -1019,6 +1019,21 @@ inativação). **Corrigir cadastro é rotina; excluir contraparte não é.**
 ⚠️ **O preço, declarado:** o operador com o verbo que cadastrar um cliente
 duplicado **não consegue apagá-lo** — ele edita, ou chama o dono. §13, item 10.
 
+🔴 **E a consequência de TELA dos dois `delete`, porque a auditoria de 08/09
+achou o lugar exato em que ela morde.** No cadastro do cliente
+(`AddClienteDialog.tsx`), **"Salvar documento" e "Remover documento" vivem hoje
+dentro do MESMO `if` de dono** — e o segundo dispara `delete from
+cliente_documentos`. **Abrir o invólucro inteiro ao verbo abriria os dois.**
+🔴 **E `delete` sob RLS FILTRA, não levanta:** o não-dono receberia **zero linhas
+e sucesso**, a tela diria *"Documento removido"* e limparia o campo — **falsa
+sensação de ter apagado um CPF que continua no banco.** Isso é **pior que não
+oferecer o botão**: a pessoa deixa de procurar o dono porque acredita que já
+resolveu.
+**A regra, e ela é de uma linha:** **o gate segue o VERBO SQL do elemento, nunca
+o bloco em que ele mora.** Escrita (`insert`/`update`) → o verbo;
+**apagar → o dono, sempre.** ⚠️ **O mesmo vale para `onExcluir` do cliente**, e
+são esses **dois** os únicos pontos de `delete` das duas telas.
+
 🔴 **`coalesce(..., false)` em todas as pernas**, sem exceção — `posso_no_setor`
 é `language sql` e devolve **NULL** com subselect vazio, e NULL numa policy
 recorta como falso mas numa guarda `if not` **abre a porta** (§4.8). A asserção
@@ -1515,9 +1530,17 @@ escreve em lugar nenhum** — nem em `parametros_fiscais`, nem em
 | 2 | espaço não existe / não é meu | `P0002` | `empresa não encontrada` |
 | 3 | 🔴 `not coalesce(posso_no_setor(p_espaco, null, 'parametrizar_fiscal'), false)` | `42501` | `só quem tem a permissão de parametrização fiscal pode simular tributos` |
 | 4 | 🔴 `p_total <= 0` ou `p_total` é `NaN` | `22023` | `o valor a simular precisa ser positivo` |
-| 5 | 🔴 `p_parametros` é nulo **e** não há linha em vigor em `p_data` | `22023` | a **mesma** mensagem da §5.2: `esta empresa ainda não tem parâmetros fiscais para <dd/mm/aaaa> …` |
+| 5 | 🔴 `p_parametros` é nulo **e** não há linha em vigor em `p_data` — 🔴 **HERDADA: é a guarda 13, e ela NÃO é reescrita aqui** (§4.10.3) | `22023` | a **mesma** mensagem da §5.2: `esta empresa ainda não tem parâmetros fiscais para <dd/mm/aaaa> …` |
 | 6 | 🔴 chave desconhecida em `p_parametros` (a lista taxativa da §4.9) — **ou** `p_parametros` não-nulo **sem** a chave `regime` | `22023` | `o campo "<chave>" não existe nos parâmetros fiscais` · sem `regime`: `a simulação precisa do regime tributário` |
-| 7 | 🔴 regime ≠ Simples, `p_cliente` informado, **sem linha em `cliente_documentos`** **e** `retencao_federal = 'automatico'` | `22023` | a **mesma** mensagem da guarda 14 de `emitir_fatura` |
+| 7 | 🔴 regime ≠ Simples, `p_cliente` informado, **sem linha em `cliente_documentos`** **e** `retencao_federal = 'automatico'` — 🔴 **HERDADA: é a guarda 14, e ela NÃO é reescrita aqui** (§4.10.3) | `22023` | a **mesma** mensagem da guarda 14 de `emitir_fatura` |
+
+🔴 **As guardas 5 e 7 continuam numeradas e continuam sendo SETE recusas — mas
+`previa_fiscal` só ESCREVE cinco.** As duas bloqueantes moram em
+`calcular_tributos_da_fatura` (§4.10.3) e chegam aqui por herança, pelo mesmo ato
+de chamar a conta. ⚠️ **Reescrevê-las neste corpo é o defeito**, não o zelo: duas
+redações da mesma regra divergem no primeiro ajuste, e a asserção 25 reprova a
+migration se elas aparecerem aqui. **As cinco próprias (1, 2, 3, 4 e 6) rodam
+ANTES da chamada**, porque nenhuma delas é sobre a conta: são sobre a pergunta.
 
 🔴 **A guarda 3 usa o MESMO verbo da escrita, e isso é decisão.** Simular é ler
 a alíquota, a RBT12 e a folha em forma de resultado; quem não pode ver a linha
@@ -1539,6 +1562,12 @@ nada** (a política do cliente já decidiu), a emissão passa e grava
 faria o contador acreditar que a fatura não sai. **Paridade é nos DOIS sentidos:
 a prévia não pode responder o que a emissão recusa, nem recusar o que a emissão
 responde.** A âncora é o caso de teste 7.
+🔴 **E é por isso que a redação da guarda saiu daqui:** enquanto ela era um texto
+nesta seção e outro em `emitir_fatura`, "nem mais larga, nem mais estreita" era
+uma promessa que só a leitura humana cobrava — e **`previa_de_fatura`, a terceira
+porta, não tinha nem a promessa**. Com a guarda em `calcular_tributos_da_fatura`
+(§4.10.3), *mais larga* e *mais estreita* deixam de ser possíveis: **é a mesma
+linha de código nas três.**
 
 **Os parâmetros, e o que cada um resolve:**
 
@@ -1619,18 +1648,37 @@ reescrever o comentário fica com a função nova e o contrato antigo, e a
 migration aplica verde.
 
 🔴 **Mas a `0062` faz o `revoke`/`grant` explícito das quatro assim mesmo**, no
-Bloco K, com **a assinatura completa de sete tipos**. Motivo: se alguém *tiver*
+Bloco K, **cada linha com a assinatura completa DAQUELA função**. Motivo: se alguém *tiver*
 mudado a assinatura entre a escrita desta spec e a implementação, o
 `create or replace` vira **`create` de sobrecarga silenciosa** e a função antiga
 fica **aberta ao `PUBLIC`** — foi o defeito que derrubou a `0055` em 04/09. O
 pré-voo (§4.1, item 2) recusa antes; o `revoke` explícito é o cinto.
 
+🔴 **E as QUATRO assinaturas são DIFERENTES — só `emitir_fatura` tem sete tipos.**
+Escrever a lista de sete nas outras três não é zelo, é `42883`
+(*function does not exist*) no meio da migration, ou — pior, se alguém "consertar"
+tirando o `if exists` — um `grant` para uma assinatura que ninguém chama, deixando
+a função real **sem** o revoke defensivo que este bloco existe para dar. **As
+quatro, literais da `0060`, e cada linha de `revoke`/`grant` copia a sua:**
+
+| Função | Assinatura, como vai no `revoke`/`grant` |
+|---|---|
+| `emitir_fatura` | `(uuid, uuid, uuid[], jsonb, date, text, uuid)` — **sete** (`0060:1052`) |
+| `cancelar_fatura` | `(uuid, text)` — **dois** (`0060:1368`) |
+| `emitir_credito_de_fatura` | `(uuid, uuid, numeric, text)` — **quatro** (`0060:1534`) |
+| `previa_de_fatura` | `(uuid, uuid[], jsonb, date)` — **quatro** (`0060:1875`) |
+
+⚠️ **A asserção 10 é quem prova que o par `revoke`/`grant` acertou o alvo:** ela lê
+o catálogo por `oid`, não por texto, então uma linha que errou a assinatura
+aparece lá como *"a função perdeu o execute"* — e é assim que se distingue erro de
+assinatura de erro de grant.
+
 #### 4.10.2 O que muda em cada uma
 
 | RPC | Mudança | 🔴 O que quebra se for esquecida |
 |---|---|---|
-| `emitir_fatura` | Passo 6.5 novo, **entre o passo 8 (títulos) e o passo 9 (D3)**: apura tributos, grava `fatura_tributos` geração 1 e cria os títulos de retenção. Guarda 13 nova (parâmetro em vigor) e guarda 14 nova (tomador indefinido) | sem ela a fase não existe |
-| `previa_de_fatura` | Devolve **duas chaves novas** — `tributos` (a lista) e `liquido_previsto` — pela **mesma** função de cálculo, chamada com **`p_data_emissao := current_date`** (ver abaixo) | 🔴 **a prévia divergiria da emissão**, que é o defeito estrutural que N6 da `0060` existe para não cometer. **A conta mora numa função só, e as duas a chamam** |
+| `emitir_fatura` | Passo 6.5 novo, **entre o passo 8 (títulos) e o passo 9 (D3)**: apura tributos, grava `fatura_tributos` geração 1 e cria os títulos de retenção. Guarda 13 (parâmetro em vigor) e guarda 14 (tomador indefinido) passam a existir — 🔴 **mas nenhuma das duas é ESCRITA aqui: as duas são HERDADAS de `calcular_tributos_da_fatura` (§4.10.3), que o passo 6.5 chama** | sem ela a fase não existe |
+| `previa_de_fatura` | Devolve **duas chaves novas** — `tributos` (a lista) e `liquido_previsto` — pela **mesma** função de cálculo, chamada com **`p_data_emissao := current_date`** (ver abaixo). 🔴 **E herda as guardas 13 e 14 pelo mesmo ato de chamá-la** | 🔴 **a prévia divergiria da emissão**, que é o defeito estrutural que N6 da `0060` existe para não cometer. **A conta mora numa função só, e as duas a chamam** |
 | `cancelar_fatura` | **Guarda 10 nova** (nenhuma retenção já efetivada) e, passada ela, apaga os **títulos de retenção** da fatura junto com os títulos principais. As linhas de `fatura_tributos` **NÃO são apagadas** — ver abaixo | 🔴 **fatura anulada deixaria despesas de retenção fantasmas no caixa, para sempre**, e o dono veria imposto a pagar de uma fatura que não existe |
 | `emitir_credito_de_fatura` | **Reapura** sobre a base reduzida, grava **geração N+1** e ajusta os títulos de retenção — **inclusive o que fazer quando um deles já foi recolhido, §4.10.2.2** | a nota de crédito reduz o bruto e deixa a retenção do bruto inteiro: o líquido fica **menor que o correto** e o cliente reclama do valor que não bate |
 
@@ -1666,6 +1714,33 @@ cancelada":** uma coluna de estado em `fatura_tributos` seria estado derivado
 sem reconciliador — `faturas.status` **já** responde se a fatura vive, e é ele
 que a leitura consulta. É o mesmo motivo que recusou a coluna `vigente` (§4.6).
 O caso de teste 13 é a âncora disso.
+
+🔴 **E o `delete` é ESTE, escrito para não haver arbítrio** — os títulos de
+retenção **não estão em `fatura_itens`**, que é de onde a `0060` tira os ids das
+transações a apagar, então quem os aponta é `fatura_tributos.transacao_id`:
+
+```sql
+--  Os titulos de retencao de TODAS as geracoes desta fatura. A guarda 10 ja
+-- garantiu que nenhum deles esta efetivado.
+delete from public.transacoes t
+ where t.id in (select ft.transacao_id
+                  from public.fatura_tributos ft
+                 where ft.fatura_id = p_fatura
+                   and ft.transacao_id is not null);
+```
+
+| A decisão | Por quê |
+|---|---|
+| 🔴 **O critério é `fatura_tributos.transacao_id`, e não `origem_metadata`** | é a **FK**, não um texto: um `jsonb` com o `fatura_id` dentro depende de a emissão ter escrito a chave certa, e um `@>` que erre a forma apaga **zero linhas em silêncio**, deixando a despesa fantasma que esta regra existe para evitar. ⚠️ **`origem_metadata.fonte` continua sendo a marca de LEITURA** — é por ela que o `11.5` acha o que compensar, que o caso 13 confere e que o `0062_down` limpa órfão sem fatura; **achar não é apagar** |
+| 🔴 **TODAS as gerações, não só a vigente** | uma fatura que já sofreu nota de crédito tem gerações 1..N, e **só a última tem título vivo** — mas a `0060` não promete isso, e um recorte por `max(geracao)` deixaria órfão qualquer título que uma reapuração futura esquecesse de recriar. **`where fatura_id = p_fatura` é o recorte inteiro, e é o que a guarda 10 já varre** |
+| 🔴 **As linhas de `fatura_tributos` NÃO são apagadas, e a FK faz o resto** | `transacao_id` é `on delete set null` (§4.7): apagada a transação, a linha da apuração **fica, com `transacao_id` nulo**. É exatamente o estado que a história fiscal precisa — o valor destacado continua explicável, e o `11.5` sabe que ele não virou DARF porque **não há título**. ⚠️ **`titulo_so_no_retido` e as outras constraints do §4.6 aceitam o nulo**; nenhuma delas exige título |
+
+⚠️ **A âncora disso é o caso 13**, que confere quatro coisas: **antes** do void as
+linhas retidas têm `transacao_id` **não nulo** (senão o caso prova o void de uma
+fatura que nunca teve título, e passa por vacuidade); **depois**, zero transações
+de `fonte='retencao_fatura'`, o `count(*)` de `fatura_tributos` **idêntico** e
+🔴 **`transacao_id is null` em todas as linhas retidas** — que é a prova de que o
+`delete` alcançou **estes** títulos, e não de que ele não tinha o que alcançar.
 
 #### 4.10.2.1 🔴 A guarda 10 de `cancelar_fatura` — retenção efetivada
 
@@ -1886,6 +1961,64 @@ exista no banco — é dado que o contador digitou, não trilha.
 **`EXECUTE` para ninguém** (Bloco K) — ela é `security definer`, lê parâmetro
 fiscal de qualquer espaço e é chamada só de dentro das RPCs.
 
+##### 🔴 As DUAS guardas bloqueantes moram AQUI, e é isso que faz a paridade ser estrutural
+
+**São TRÊS as portas que chamam esta função** — `emitir_fatura`,
+`previa_de_fatura` e `previa_fiscal` —, e as duas recusas bloqueantes da fase
+(**parâmetro ausente** e **tomador indefinido**) valem para as três. Escritas
+**dentro de cada porta**, elas seriam três cópias, e a paridade viraria
+disciplina: bastava uma porta nova — ou um ajuste em duas das três — para a
+prévia prometer o que a emissão recusa. 🔴 **Escritas AQUI, elas são uma só, e a
+porta que esquecesse de herdá-las é a que não chamaria a função de cálculo —
+isto é, a que não calcularia nada.**
+
+⚠️ **É o mesmo raciocínio que pôs a conta numa função só, aplicado às recusas:**
+uma conta compartilhada com guardas privadas não é uma conta compartilhada.
+
+**As duas, na ordem, no topo da função — antes de qualquer cálculo:**
+
+| # | Guarda | Condição, literal | Código | Mensagem |
+|---|---|---|---|---|
+| **13** | **parâmetro ausente** | `p_parametro_simulado is null` **e** `parametro_fiscal_vigente(p_espaco, p_data_emissao)` não achou linha | `22023` | a da §5.2, primeira linha, com `p_data_emissao` formatada em `DD/MM/YYYY` |
+| **14** | **tomador indefinido** | `p_cliente is not null` **e** regime ≠ Simples **e** **não existe** linha em `cliente_documentos` para `p_cliente` **e** `coalesce(clientes.retencao_federal,'automatico') = 'automatico'` | `22023` | a da §5.2, quarta linha, nomeando o cliente |
+
+🔴 **A ORDEM é 13 e depois 14, e ela é obrigatória por dependência, não por
+gosto:** a 14 pergunta *"o regime é Simples?"*, e **quem responde isso é a linha
+de parâmetro** — a simulada ou a vigente. **A 13 é quem resolve essa linha.**
+Invertida, a 14 leria um regime nulo, `regime <> 'simples'` seria **NULL**, o
+`if` trataria como falso e **a guarda não rodaria**: tomador desconhecido
+passaria, sem retenção, prometendo o bruto inteiro. **É a doutrina do nulo
+(§5.2) na ordem das guardas.**
+
+🔴 **A guarda 14 tem `p_cliente is not null` como PRIMEIRA perna, e ela não é
+zelo:** a `previa_fiscal` aceita simular **sem tomador** (`p_cliente` nulo →
+`tomador_ausente: true`, §4.9.1). Sem essa perna, simular os tributos incidentes
+de uma empresa passaria a exigir um cliente que a pergunta não tem — a prévia
+ficaria **mais rígida** que a emissão, que é o outro lado do mesmo defeito.
+🔴 **E a perna `is null` do `p_parametro_simulado` vem antes da consulta**, nunca
+depois: a §4.9.1 simula **com nenhuma vigência no banco** (caso 28), e uma guarda
+13 que consultasse primeiro recusaria exatamente o uso que a prévia existe para
+servir.
+
+⚠️ **Onde o `22023` cai, porta por porta:** em `emitir_fatura`, dentro do passo
+6.5 — e como a função é **uma transação**, o `raise` desfaz a numeração, os
+títulos e tudo o que os passos anteriores gravaram; o operador vê a recusa e
+**nenhuma fatura nasce**. Em `previa_de_fatura` e `previa_fiscal`, que nada
+gravam, ele sobe direto.
+
+🔴 **As duas continuam se chamando "guarda 13" e "guarda 14" de `emitir_fatura`,
+e os números não mudam:** a emissão passa a ter **CATORZE** recusas — **doze
+próprias e as duas herdadas** — e **VINTE** mensagens de `22023`, que é o que os
+`comment on function` da §4.10.1 dizem e o que a asserção 14 lê. **Herdada é onde
+está escrita, não de quem é.**
+
+🔴 **E a asserção 25 (§9.1) é a que prova a herança nos DOIS sentidos**, porque
+prosa não segura isso: as duas mensagens existem **no corpo de
+`calcular_tributos_da_fatura` e em mais nenhum** das três portas (ninguém pode ser
+mais rígido), **e** as três portas nomeiam `calcular_tributos_da_fatura` (ninguém
+pode ser mais frouxo deixando de chamá-la). **A âncora de dado é o caso 7, que
+faz as três portas responderem à mesma pergunta.**
+
 ### 4.11 Bloco J — RLS
 
 ```sql
@@ -2101,9 +2234,19 @@ grant execute on function public.definir_parametros_fiscais(uuid, date, text, js
 grant execute on function public.previa_fiscal(uuid, jsonb, jsonb, numeric, uuid, date) to authenticated;
 
 --  AS QUATRO DA 0060, REPUBLICADAS -- cinto (4.10.1).
+--  AS QUATRO ASSINATURAS SAO DIFERENTES: so emitir_fatura tem SETE tipos.
+-- Repetir a lista de sete nas outras tres da 42883 no meio da migration.
 revoke all on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid) from public, anon, authenticated;
 grant execute on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid) to authenticated;
--- (idem cancelar_fatura, emitir_credito_de_fatura e previa_de_fatura)
+
+revoke all on function public.cancelar_fatura(uuid, text)                             from public, anon, authenticated;
+grant execute on function public.cancelar_fatura(uuid, text)                          to authenticated;
+
+revoke all on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text)     from public, anon, authenticated;
+grant execute on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text)  to authenticated;
+
+revoke all on function public.previa_de_fatura(uuid, uuid[], jsonb, date)             from public, anon, authenticated;
+grant execute on function public.previa_de_fatura(uuid, uuid[], jsonb, date)          to authenticated;
 ```
 
 🔴 **Toda função nasce com `EXECUTE` para `PUBLIC`** e não há `alter default
@@ -2253,10 +2396,10 @@ PostgreSQL**. Precedente literal de `0059_down`.
 
 | Campo nulo | O que acontece | Mensagem |
 |---|---|---|
-| **linha de parâmetro inteira** | 🔴 `emitir_fatura` **RECUSA** (`22023`) | `esta empresa ainda não tem parâmetros fiscais para <dd/mm/aaaa> — abra Perfil da empresa › Fiscal e informe o regime tributário antes de faturar` |
+| **linha de parâmetro inteira** | 🔴 **RECUSA** (`22023`) — 🔴 **nas TRÊS portas: `emitir_fatura`, `previa_de_fatura` e `previa_fiscal`**, porque a guarda mora em `calcular_tributos_da_fatura` (§4.10.3) | `esta empresa ainda não tem parâmetros fiscais para <dd/mm/aaaa> — abra Perfil da empresa › Fiscal e informe o regime tributário antes de faturar` |
 | `iss_aliquota` | ISS **não é calculado**; nenhuma linha de ISS aparece | banner na ficha: `ISS não parametrizado — nenhum ISS foi calculado nesta fatura` |
 | `irrf_aliquota` (fora do Simples) | IRRF **não é retido** | `IRRF não parametrizado — informe a alíquota (1,5% profissional ou 1% para limpeza, conservação, segurança, vigilância e locação de mão de obra)` |
-| 🔴 **cliente SEM linha em `cliente_documentos`** **e** regime ≠ Simples **e** `retencao_federal='automatico'` | 🔴 `emitir_fatura` **RECUSA** (`22023`) | `não dá para saber se <nome do cliente> é pessoa física ou jurídica, e é isso que decide a retenção na fonte. Abra o cadastro do cliente e informe o CNPJ ou o CPF` |
+| 🔴 **cliente SEM linha em `cliente_documentos`** **e** regime ≠ Simples **e** `retencao_federal='automatico'` | 🔴 **RECUSA** (`22023`) — 🔴 **nas TRÊS portas**, pelo mesmo motivo | `não dá para saber se <nome do cliente> é pessoa física ou jurídica, e é isso que decide a retenção na fonte. Abra o cadastro do cliente e informe o CNPJ ou o CPF` |
 | **cliente sem documento** **e** regime = Simples | **passa** — Simples não sofre retenção federal, o tomador não importa | — |
 | `simples_rbt12` | 🔴 impossível: `check` da tabela impede a linha existir | — |
 
@@ -2270,6 +2413,12 @@ avisa, e o cliente retém assim mesmo na hora de pagar. **Por isso a emissão
 recusa, e a mensagem ensina o caminho exato** — que agora **termina numa tela que
 o operador pode salvar** (§4.5, `gerir_clientes` nas policies de
 `cliente_documentos`).
+🔴 **E a recusa é a MESMA nas três portas, com a mesma mensagem, porque é a mesma
+linha de código** (§4.10.3): a prévia do diálogo de emissão
+(`previa_de_fatura`) **não** pode dizer um líquido para um documento que a
+emissão vai recusar dois cliques depois. **Uma prévia que promete o que a emissão
+nega é pior que prévia nenhuma** — ela transforma a recusa em surpresa, no único
+lugar em que o operador ainda podia desistir.
 ⚠️ **A guarda tem TRÊS pernas, e a terceira é a saída de emergência:** com
 `retencao_federal` em `'nunca'` ou `'sempre'`, o cadastro **já decidiu** e o
 documento não é consultado — a emissão passa. É como um condomínio ou um órgão
@@ -2960,9 +3109,16 @@ Ordem: do mais barato ao mais caro. Toda mensagem diz **o número achado**.
 | **23** | 🔴 **A `0055` só foi tocada onde esta fase declarou, e o LADO DA LEITURA não foi:** `cliente_documentos` continua com **4** policies; **`cliente_documentos_insert` e `cliente_documentos_update` nomeiam `gerir_clientes`**; 🔴 **`cliente_documentos_select` e `cliente_documentos_delete` NÃO o nomeiam**, e o `pg_get_expr` do `select` continua casando `\mespacos_escopo_tudo\M`. ⚠️ **É a asserção que guarda a dívida 78**, e ela é de catálogo por necessidade: afrouxar aquele `select` aplica **verde** e vaza CPF **em silêncio**, do jeito exato que a condição de parada do roteiro de Vendas descreve | `0062: esperava 4 policies em cliente_documentos, achei % -- a 0055 foi editada alem do declarado` / `0062: cliente_documentos_select perdeu espacos_escopo_tudo -- o CPF do cliente vazou para todo membro do espaco` |
 | **24** | 🔴 **A régua de PF × PJ é `cliente_documentos.tipo`, e nada conta dígito:** `pg_get_functiondef(calcular_tributos_da_fatura)` casa `\mcliente_documentos\M` **e NÃO** casa `'length('` junto de `documento`, nem `regexp_replace`, nem os literais `'11'`/`'14'` de comprimento. ⚠️ **Sem ela, um CNPJ alfanumérico vira "pessoa física" e a retenção some sem erro nenhum** (§4.5) | `0062: calcular_tributos_da_fatura nao le cliente_documentos -- de onde sai PF x PJ?` / `0062: a funcao conta digito do documento -- CNPJ alfanumerico seria lido como CPF` |
 
-⚠️ **São VINTE E QUATRO asserções**, e as duas últimas nasceram com a decisão de
+| **25** | 🔴 **As duas guardas bloqueantes têm UMA casa só, e as três portas chamam a conta** (§4.10.3) — **a asserção da paridade, e ela tem as duas metades**: (a) 🔴 **metade negativa** — `pg_get_functiondef` de **`emitir_fatura`, `previa_de_fatura` e `previa_fiscal`** **não** contém nenhuma das duas mensagens de `22023` (`esta empresa ainda n` e `o dá para saber se`), enquanto o de `calcular_tributos_da_fatura` contém **as duas**: ninguém pode ser mais **rígido** que os outros; (b) 🔴 **metade positiva** — o `pg_get_functiondef` das **três** portas casa `\mcalcular_tributos_da_fatura\M`: ninguém pode ser mais **frouxo** deixando de chamá-la. ⚠️ **Sem (b), uma porta que parasse de calcular passaria na metade (a) exatamente por não ter mais nada escrito** — é o molde das asserções 13 e 20 | `0062: <fn> reescreveu a guarda <13\|14> -- a previa e a emissao podem divergir` / `0062: <fn> nao chama calcular_tributos_da_fatura -- de onde sai a conta?` |
+
+⚠️ **São VINTE E CINCO asserções.** A **23** e a **24** nasceram com a decisão de
 usar `cliente_documentos` (§4.5): a **23** guarda o lado que **não** pode mudar
-(a leitura), a **24** guarda o lado que mudou (a régua).
+(a leitura), a **24** guarda o lado que mudou (a régua). 🔴 **A 25 nasceu na
+auditoria de 08/09**, com o achado de que `previa_de_fatura` — a porta do diálogo
+de emissão — **não tinha guarda nenhuma**: a prévia respondia com sucesso e sem
+retenções o documento que a emissão recusaria com `22023` dois cliques depois.
+**Ela é de catálogo por necessidade:** três cópias da mesma guarda aplicam
+**verde**, e a divergência só aparece no dia em que alguém edita uma das três.
 
 🔴 **A asserção 6 é a mais importante da lista** e não tem equivalente na fase
 anterior. Ela pega o cenário que mais assusta: **alguém reaplica a `0060`
@@ -2978,18 +3134,18 @@ O arquivo aplica as migrations **em ordem** (`0060` → `0061` → `0062`) e o
 | # | Caso | Assere |
 |---|---|---|
 | 1 | 🔴 **Os dois enums novos criados e USADOS na mesma transação** | a `0062` aplica sem `55P04`. **Se falhar, os enums descem para a `0061`** (§4.0) |
-| 2 | **Espaço sem parâmetro** tenta `emitir_fatura` | `22023`, e a mensagem contém `parâmetros fiscais` **e** a data formatada |
+| 2 | **Espaço sem parâmetro** — 🔴 **nas TRÊS portas** (§4.10.3) | `22023` com a mensagem contendo `parâmetros fiscais` **e** a data formatada, em `emitir_fatura`, em `previa_de_fatura` **e** em `previa_fiscal` (esta com `p_parametros` nulo) — **as três, com a mensagem idêntica**. 🔴 **Âncora positiva obrigatória:** gravada a vigência, **as três** respondem, e o `liquido_previsto` das duas prévias é o mesmo — senão o caso prova só que tudo está quebrado |
 | 3 | **Parâmetro de vigência FUTURA** (01/10) e emissão em 07/09 | `22023` — a vigência de 01/09 é que vale; com só a de 01/10 no banco, **não há linha em vigor** |
 | 4 | **Lucro Presumido, tomador PJ, R$ 10.000** | 5 incidentes + 2 retidos; `irrf.valor = 150.00`; `csrf.valor = 465.00`; título principal `valor = 10000.00`; **2 títulos de retenção** com 🔴 **`tipo = 'saida'`** (o enum `tipo_transacao` **não tem** `'despesa'`), `efetivada=false`, `data = vencimento`, `categoria.tipo = 'despesa'` e `descricao` contendo o número da fatura, o nome do cliente e o vencimento |
 | 5 | **Simples Nacional, mesmo cenário** | **1** linha (`das`), **zero** retidos, **zero** títulos de retenção, 🔴 **zero linhas de `cbs` e de `ibs`**; o título principal continua `10000.00` |
 | 6 | 🔴 **A dispensa dos R$ 10,00, pelo PAGAMENTO** | fatura de R$ 900 em 12 vencimentos de R$ 75 → CSRF de R$ 3,49 por vencimento → **12 linhas** com `recolhimento='dispensado_minimo'` e **zero** títulos de retenção. A mesma fatura em 3× R$ 300 → **3 títulos**, de R$ 13,95 cada (âncora positiva no valor) |
-| 7 | 🔴 **Cliente SEM linha em `cliente_documentos`, fora do Simples — o fail-closed do nulo** (§5.2) | com `retencao_federal='automatico'`: `22023`, mensagem contém o **nome do cliente** — **em `emitir_fatura` E em `previa_fiscal`**, com a mesma mensagem. 🔴 **Âncora positiva obrigatória, senão o caso é um verde falso:** o **mesmo** espaço, o **mesmo** valor e um cliente **COM** documento `'cnpj'` → a emissão **passa**, com `irrf.valor = 150.00` e `csrf.valor = 465.00` — prova que o `22023` veio da ausência do documento e não de qualquer outra guarda. 🔴 **E a metade que prova a paridade pelo outro lado** (§4.9.1, guarda 7): o **mesmo** cliente sem documento com `retencao_federal='nunca'` → `emitir_fatura` **emite** (linhas de `irrf`/`csrf` com `recolhimento='dispensado_regime'`) **e** `previa_fiscal` **responde**, com a mesma lista de tributos. ⚠️ **Sem esta segunda metade, uma prévia mais rígida que a emissão passa verde** — a prévia recusaria um documento que a emissão aceita, e o contador acharia que a fatura não sai |
+| 7 | 🔴 **Cliente SEM linha em `cliente_documentos`, fora do Simples — o fail-closed do nulo, e a PARIDADE DAS TRÊS PORTAS** (§5.2, §4.10.3) | 🔴 **O caso é uma MATRIZ de três cenários × três portas — `emitir_fatura`, `previa_de_fatura` e `previa_fiscal` —, e a asserção é que as três CONCORDAM em cada cenário.** **(a) sem documento, `retencao_federal='automatico'`:** as **três** levantam `22023`, com a **mesma** mensagem, contendo o **nome do cliente**. **(b) sem documento, `retencao_federal='nunca'`:** as **três respondem**, e a lista de tributos é a mesma — `irrf`/`csrf` com `recolhimento='dispensado_regime'`. **(c) COM documento `'cnpj'`:** as **três respondem**, com `irrf.valor = 150.00` e `csrf.valor = 465.00`, e o `liquido_previsto` das duas prévias é **igual** ao bruto menos as retenções da emissão. 🔴 **É o que prova a paridade nos DOIS sentidos:** (a) mostra que **nenhuma** prévia responde o que a emissão recusa; (b) e (c) mostram que **nenhuma** prévia recusa o que a emissão responde. ⚠️ **Escreva a matriz como um laço sobre as três portas, não como três `expect` copiados** — três blocos copiados é como a terceira porta ficou de fora até 08/09. 🔴 **E (c) é a âncora positiva sem a qual (a) é verde falso**: sem ela, um `22023` vindo de qualquer outra guarda passaria por prova do documento ausente |
 | 8 | **Cliente sem documento, no Simples** | emite normalmente — a ramificação de F2 reduz o bloqueio sozinha; âncora positiva: **1** linha `das`, `valor > 0` |
 | 9 | 🔴 **Arredondamento *half up* em `numeric`** | base tal que o tributo dê `X,XX5` → arredonda **para cima**; e o valor gravado tem **exatamente 2 casas** |
 | 10 | 🔴 **Alíquota versionada** | duas vigências (2026 com COFINS 3%, 2027 com COFINS 0%); fatura emitida em 28/12/2026 → **3%**; fatura de 02/01/2027 → **0%**; e depois **reler a primeira** continua 3% |
 | 11 | 🔴 **Vigência retroativa recusada, e a NÃO-retroativa aceita** (guarda 7, §4.9) | com fatura **apurada e viva** emitida em 10/09: vigência `2026-09-01` → `22023`, e a mensagem contém `10/09/2026` **e** `11/09/2026`; vigência `2026-09-10` (o próprio dia da emissão) → **`22023` também** (a vigência do dia já valeria para ela). 🔴 **Âncoras positivas, e sem elas o caso não prova nada:** (a) vigência `2026-09-11` → **aceita**, e a releitura acha **2** linhas em `parametros_fiscais`; (b) num espaço com fatura emitida em 10/09 **sem** `fatura_tributos` (fatura anterior à fase), vigência `2026-09-01` → **aceita**; (c) com a fatura de 10/09 **cancelada**, vigência `2026-09-01` → **aceita** — é o que a mensagem promete ao dizer *"ou cancele as faturas"* |
 | 12 | **CBS/IBS informativos** | `recolhimento='informativo'`, `valor > 0`, **`transacao_id is null`** |
-| 13 | 🔴 **`cancelar_fatura` apaga os títulos de retenção e PRESERVA a apuração** | depois do void: `count(*) from transacoes where origem_metadata->>'fonte' = 'retencao_fatura'` = **0**; **e** `count(*) from fatura_tributos where fatura_id = …` **idêntico ao de antes**, com `max(geracao)` também idêntico — a história fica, sem marca de cancelamento (§4.10.2); e `faturas.status = 'cancelada'` |
+| 13 | 🔴 **`cancelar_fatura` apaga os títulos de retenção e PRESERVA a apuração** | 🔴 **ANTES do void, a âncora positiva:** as linhas retidas da fatura têm `transacao_id` **não nulo** e existem **2** transações de `fonte='retencao_fatura'` — sem isso o caso anula uma fatura que nunca teve título e passa por vacuidade. **Depois:** `count(*) from transacoes where origem_metadata->>'fonte' = 'retencao_fatura'` = **0**; `count(*) from fatura_tributos where fatura_id = …` **idêntico ao de antes**, com `max(geracao)` também idêntico — a história fica, sem marca de cancelamento (§4.10.2); 🔴 **`transacao_id is null` em TODAS as linhas retidas da fatura** (o `on delete set null` do §4.7, e a prova de que o `delete` alcançou **estes** títulos); e `faturas.status = 'cancelada'` |
 | 14 | 🔴 **Nota de crédito de 50% reapura** — com os títulos **pendentes** | nasce `geracao=2`; `max(geracao)` tem IRRF de R$ 75,00; os títulos de retenção antigos sumiram e há **2 novos**; a `geracao=1` **continua no banco**. ⚠️ **E `retido_a_maior = 0` em todas as linhas da geração 2** — é a metade que separa este caso do 15: nada foi recolhido, logo nada foi recolhido a maior |
 | 15 | 🔴 **Nota de crédito com retenção já efetivada** (§4.10.2.2) — o caso que a auditoria de 08/09 achou | IRRF de **R$ 150,00** com o título `efetivada = true`; nota de crédito de **50%**, cujo reapurado é **R$ 75,00**. `retencoes_mantidas = 1` no retorno. 🔴 **E as DUAS metades, e nenhuma delas sozinha prova nada.** **(a) O título continua intacto:** existe **1** transação de `origem_metadata->>'fonte' = 'retencao_fatura'` para aquele `(tributo, vencimento, setor)`, com `valor = 150.00`, `efetivada = true` e **o mesmo `id` de antes** — âncora positiva no valor e no id, nunca só "não sumiu". **(b) A diferença existe e é nomeável:** a linha de `irrf` de `geracao = 2` tem `valor = 150.00`, `recolhimento = 'devido'`, **`retido_a_maior = 75.00`** e `transacao_id` **igual ao id daquele mesmo título** — nem nulo, nem de transação nova. 🔴 **E a âncora do dano:** `count(*)` de transações com `fonte='retencao_fatura'` na fatura é **1**, e não 2 — **nenhum segundo título de R$ 75 nasceu**; a soma das saídas de retenção da fatura é **exatamente R$ 150,00**. ⚠️ E a soma dos retidos `'devido'` da geração 2 é **150,00** — que é o que `liquidoPrevisto` (§8.5) deduz —, não 75,00 |
 | 16 | 🔴 **A prévia e a emissão dão o MESMO líquido** | `previa_de_fatura(...).liquido_previsto` == bruto − retenções da emissão. **É o teste estrutural de N6.** 🔴 **E a segunda metade, que trava o `p_data_emissao` da prévia (§4.10.2):** duas vigências no banco (2026 com COFINS 3%, 2027 com COFINS 0%), **`current_date` dentro de 2026** e um documento cujo **vencimento cai em 2027** → a prévia devolve COFINS **3%** (âncora positiva no valor da alíquota, não só "igual"), e a emissão do mesmo documento no mesmo dia devolve **3%** também. ⚠️ Se a prévia tivesse usado `p_vencimento`, ela diria **0%** e este `expect` seria vermelho |
@@ -3013,6 +3169,8 @@ O arquivo aplica as migrations **em ordem** (`0060` → `0061` → `0062`) e o
 | 34 | 🔴 **O gestor setorial lê o quadro fiscal INTEIRO da fatura do setor dele** (§4.11) — o caso que a auditoria de 08/09 achou | operador **não-dono**, **sem** escopo tudo, alcance **só do setor A**, e uma fatura **emitida por outra pessoa** com item do setor A, Lucro Presumido, tomador PJ. **As duas metades, e nenhuma sozinha prova a regra:** (a) ele lê a linha **retida** de `irrf` com `setor_id` = **A** — âncora positiva no `valor`; (b) 🔴 ele lê **também** as linhas **incidentes** de `setor_id` **nulo** — `iss`, `pis`, `cofins`, `cbs` e `ibs`, as **cinco** —, com `regime` e `explicacao` preenchidos. ⚠️ **É a metade (b) que um `setor_id in (select meus_setores())` mataria**, e ela some **em silêncio**: `select` sob RLS filtra, e a tela mostraria um quadro fiscal pela metade sem uma linha de log. 🔴 **E a âncora oposta, obrigatória:** uma **segunda** fatura, do setor **B** e emitida por terceiro, devolve **zero linhas** para o mesmo usuário — o recorte continua existindo, e não virou `using (true)` |
 | **35** | 🔴 **CNPJ ALFANUMÉRICO é pessoa jurídica e sofre retenção** (§4.5) — o caso que nasceu com a decisão de usar `cliente_documentos` | cliente com documento **alfanumérico** válido (`^[0-9A-Z]{12}[0-9]{2}$`, DV conferido pelo gatilho da `0055`) e `tipo='cnpj'`, Lucro Presumido, R$ 10.000: a emissão grava `irrf` e `csrf` com `recolhimento='devido'`, `irrf.valor = 150.00`, `csrf.valor = 465.00`, e **2** títulos de retenção. 🔴 **A âncora que dá sentido ao caso:** o **mesmo** cenário com um CNPJ **só de dígitos** dá **exatamente os mesmos valores** — o documento não muda a conta, o `tipo` é que decide. ⚠️ **Este é o teste que uma régua de "contar dígitos" reprovaria**, e é por isso que ele existe: sem ele, `length(regexp_replace(documento,'[^0-9]','','g'))` passaria em toda a suíte e deixaria de reter em produção, em silêncio |
 | **36** | 🔴 **`gerir_clientes` abre a escrita de `cliente_documentos` e NÃO abre a leitura** (§4.5) | operador **não-dono**, **sem** escopo `tudo`, **com** `gerir_clientes`: (a) `insert` em `cliente_documentos` para um cliente do espaço → **sucesso**, e a releitura **pelo dono** prova que o documento está lá, normalizado; (b) 🔴 o **mesmo** operador faz `select` naquela linha → **zero linhas** — `cliente_documentos_select` não foi tocada e continua exigindo escopo `tudo`; (c) o mesmo operador lê `clientes.tem_documento` daquele cliente → **`true`**, que é como a tela sabe sem ver o documento; (d) o mesmo operador **SEM** o verbo tenta `update` no documento → **zero linhas afetadas e SUCESSO** (RLS **filtra**; o grant de tabela cheia da `0055:915` existe, logo **não** é `42501`) e a releitura pelo dono prova que **nada mudou**; (e) o operador **COM** o verbo tenta `delete` → **zero linhas afetadas e SUCESSO**, e a linha continua lá — `cliente_documentos_delete` não foi republicada. ⚠️ **A perna (b) é a que guarda a dívida 78**, e sem ela as outras quatro passariam num mundo em que o CPF vazou |
+| **37** | 🔴 **PF × PJ decidido por `cliente_documentos.tipo`, provado NA TAREFA QUE ESCREVE A REGRA** (§4.10.3) — pela `previa_fiscal`, que é a única superfície de cálculo que existe antes das RPCs serem republicadas | Lucro Presumido, R$ 10.000, três clientes do mesmo espaço: (a) documento `tipo='cnpj'` → `irrf` e `csrf` com `recolhimento='devido'`, `irrf.valor = 150.00` e `csrf.valor = 465.00`; (b) documento `tipo='cpf'` → as **mesmas duas linhas existem**, com `recolhimento='dispensado_regime'` e `valor > 0`, e o `liquido_previsto` **igual ao bruto**; (c) **sem** linha em `cliente_documentos` e `retencao_federal='automatico'` → **`22023`**, mensagem com o nome do cliente. ⚠️ **É a guarda 14 vista da porta que nasce primeiro**, e o caso 7 depois a vê das três. 🔴 **Sem ele, a T4 entrega a régua de PF × PJ com commit verde sem que ninguém tenha consultado `cliente_documentos` uma vez** — a asserção 24 prova que o texto está lá, não que ele lê a linha certa |
+| **38** | 🔴 **As bordas de `aliquota_efetiva_simples`** (§4.8) | `p_rbt12 is null` → **`22023`** com a mensagem da receita bruta; `p_rbt12 < 0` → **`22023`**, a mesma; 🔴 **`p_rbt12 = 0` → RESPONDE**, com alíquota > 0 e sem `22012` (divisão por zero) — é empresa nova, e o `if p_rbt12 = 0 then p_rbt12 := 1` é o que a protege. ⚠️ **A âncora positiva que dá sentido às três:** o mesmo anexo com `p_rbt12` de R$ 500.000 devolve a alíquota da faixa correspondente, e ela é **diferente** da de RBT12 zero — senão a função podia estar devolvendo constante. 🔴 **A perna `is null` PRIMEIRO é a doutrina do nulo**, e sem este caso ela é só prosa: `null <= receita_ate` é NULL, o `select` acha zero linhas e o `not found` culparia o teto do Simples por um campo em branco. ⚠️ **A chamada é DIRETA, pelo papel privilegiado do PGlite** — a auxiliar não tem `execute` para `authenticated` (asserção 9) e chamá-la `comoUsuario` daria `42501`, que é o comportamento certo e não o que este caso mede |
 
 ### 9.3 Unit das puras — `app/tests/fiscal.spec.ts`
 
@@ -3339,6 +3497,20 @@ nível 2 para baixo, ninguém recebeu nada.
 🔴 **PARE e volte a este passo se alguém disser que "salvou o CNPJ do cliente e
 não mudou nada".** É o sintoma exato de RLS filtrando um `update` sem verbo:
 **zero linhas afetadas e sucesso**, sem erro na tela.
+
+🔴 **E a segunda pergunta deste passo, que é sobre APAGAR e não sobre salvar.**
+Com um usuário **não-dono que recebeu `gerir_clientes`**, abra o cadastro de um
+cliente que **tenha** documento e olhe os botões:
+1. **"Salvar documento" DEVE aparecer** — é o que o verbo veio dar.
+2. 🔴 **"Remover documento" NÃO PODE aparecer.** `cliente_documentos_delete`
+   continua sendo do dono (§4.5), e `delete` sob RLS **filtra em silêncio**: o
+   botão devolveria **zero linhas e sucesso**, a tela diria *"Documento removido"*
+   e o CPF continuaria no banco.
+3. O mesmo vale para **excluir o cliente**: o botão é do dono.
+🔴 **PARE e volte ao código se "Remover documento" aparecer para esse usuário** —
+é um botão que **finge apagar dado pessoal**, e o dano não é a permissão: é a
+pessoa acreditar que apagou. ⚠️ **A âncora positiva: com o DONO, os dois botões
+aparecem e o Remover apaga de verdade** (recarregue e confirme).
 
 **🔴 Passo 8 — a prova de que o documento NÃO vazou.** É o passo que guarda a
 dívida 78, e ele é do lado da leitura, não da escrita.
