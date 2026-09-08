@@ -3,6 +3,7 @@ import {
   acimaDaPolitica,
   cadastroEstaCompleto,
   estadoDoDocumento,
+  modoDoCampoDeDocumento,
   normalizarCep,
   percentualDoCampo,
   podeAbrirProjeto,
@@ -101,6 +102,22 @@ test('estadoDoDocumento: as quatro combinacoes, com a quarta (impossivel) caindo
   expect(estadoDoDocumento(true, null)).toBe('sem-acesso');
   // A quarta combinacao, impossivel pelo gatilho: false com linha presente. Lado conservador.
   expect(estadoDoDocumento(false, { documento: '12345678909', tipo: 'cpf' })).toBe('sem-acesso');
+});
+
+test('modoDoCampoDeDocumento: as sete linhas da tabela do §8.7, com as duas de sem-acesso no mesmo it', () => {
+  // null (cliente ainda nao salvo): sem-registro nos dois valores de podeEditarCliente.
+  expect(modoDoCampoDeDocumento(null, true)).toBe('sem-registro');
+  expect(modoDoCampoDeDocumento(null, false)).toBe('sem-registro');
+  // 'visivel': edicao para quem pode editar, leitura para quem nao pode.
+  expect(modoDoCampoDeDocumento('visivel', true)).toBe('edicao');
+  expect(modoDoCampoDeDocumento('visivel', false)).toBe('leitura');
+  // 'sem-cadastro': mesma regra de 'visivel'.
+  expect(modoDoCampoDeDocumento('sem-cadastro', true)).toBe('edicao');
+  expect(modoDoCampoDeDocumento('sem-cadastro', false)).toBe('leitura');
+  // 'sem-acesso' e o par que da sentido as duas: quem tem o verbo escreve as
+  // cegas (cega), quem nao tem nem sabe que o campo existe (oculto).
+  expect(modoDoCampoDeDocumento('sem-acesso', true)).toBe('cega');
+  expect(modoDoCampoDeDocumento('sem-acesso', false)).toBe('oculto');
 });
 
 test('cadastroEstaCompleto: exige documento E municipio -- falta qualquer um e incompleto', () => {

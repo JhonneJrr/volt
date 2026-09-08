@@ -240,6 +240,28 @@ export function estadoDoDocumento(
   return linha === null ? 'sem-acesso' : 'visivel';
 }
 
+export type ModoDoCampoDeDocumento = 'sem-registro' | 'edicao' | 'leitura' | 'cega' | 'oculto';
+
+/**
+ * O modo do campo de documento do cliente (§8.7), metade decidida por
+ * `estadoDoDocumento` (a metade de cima) e metade por quem esta olhando
+ * (`podeEditarCliente`). Fica ao lado de `estadoDoDocumento` de proposito:
+ * separar as duas poria a regua do mesmo campo em dois arquivos.
+ *
+ * As sete linhas da tabela, literal -- so a linha `cega` e comportamento
+ * novo, as outras seis descrevem o que a tela ja faz. A pura NAO decide o
+ * botao "Remover documento" (isso e `ehDono && docEstado === 'visivel'`,
+ * dois poderes diferentes).
+ */
+export function modoDoCampoDeDocumento(
+  docEstado: 'sem-cadastro' | 'visivel' | 'sem-acesso' | null,
+  podeEditarCliente: boolean,
+): ModoDoCampoDeDocumento {
+  if (docEstado === null) return 'sem-registro';
+  if (docEstado === 'sem-acesso') return podeEditarCliente ? 'cega' : 'oculto';
+  return podeEditarCliente ? 'edicao' : 'leitura';
+}
+
 /**
  * O cadastro do cliente esta completo (§9.4.1) quando tem documento E
  * municipio preenchido -- os dois campos que `10.4` (fatura) e `11.4`
