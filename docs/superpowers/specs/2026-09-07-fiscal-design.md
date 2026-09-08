@@ -1033,15 +1033,81 @@ documento que ela não leu. **Meia verdade inventada é vazamento com sinal
 trocado:** ela decide a retenção federal (§4.5, topo). No modo cego o seletor
 começa **sem escolha** e salvar exige escolher.
 
+#### 🔴 A MEDIÇÃO DE 08/09 QUE MATOU O CAMINHO DIRETO — a escrita cega passa por RPC
+
+⚠️ **Um rascunho desta seção mandava o operador cego gravar direto na tabela, pelo
+PostgREST. Foi MEDIDO em PGlite na T3 (caso 36) e não funciona.** As três medidas,
+com o mesmo operador (`gerir_clientes`, sem escopo `tudo`):
+
+| O comando | O que acontece |
+|---|---|
+| `insert` simples, cliente **sem** documento | ✅ **grava**, 1 linha, e o dono relê normalizado |
+| `update ... where cliente_id = $1` | 🔴 **ZERO linhas — mesmo COM o verbo** |
+| `insert ... on conflict do update` (o `upsert` do PostgREST) | 🔴 **recusado**, com ou sem `returning` |
+
+🔴 **A causa é do Postgres, não do desenho:** comando que **lê** uma coluna — o
+`where`, o `returning`, o `on conflict` — exige direito de `select`, e o Postgres
+aplica as **policies de `select`** na escolha das linhas. `cliente_documentos_select`
+exige escopo `tudo`, que esse operador não tem: **a linha que existe fica invisível
+para o comando**, e um `update` que não vê linha nenhuma afeta zero.
+
+🔴 **E a consequência que condena o desenho direto:** para quem não lê,
+`lerDocumento` sempre devolve `null`, então `estadoDoDocumento` só devolve
+`'sem-acesso'` quando `tem_documento` é **verdadeiro** — isto é, **o modo `cega`
+cobre exatamente e apenas o caso em que já EXISTE documento**, que é exatamente o
+caso que o caminho direto não consegue gravar. **Cliente sem documento cai em
+`'sem-cadastro'`, modo `edicao`, e ali o `insert` simples funciona.** ⚠️ **Pelo
+caminho direto, o modo `cega` seria um botão que só pode falhar.**
+
+🔴 **A DECISÃO (08/09): a escrita do documento passa a ser uma RPC
+`security definer`, e ela é o único caminho de gravação — para todo mundo, não só
+para o operador cego.** É o conserto que as dívidas 229 e 230 já nomeavam, trazido
+para esta fase em vez de adiado.
+
+**O contrato da função, e cada linha dele existe por um motivo:**
+
+| O que | Por quê |
+|---|---|
+| `returns void` | 🔴 **o valor NUNCA volta a quem chamou.** É o que mantém a assimetria escrever-sem-ler sem depender de `RETURNING` |
+| `security definer` + `set search_path = ''` | ela precisa **enxergar a linha** para substituí-la; é isso que o caminho direto não conseguia |
+| 🔴 a alçada conferida **por dentro**, com o **mesmo predicado** das policies `cliente_documentos_insert`/`_update` que esta fase escreve — dono do espaço **ou** o verbo `gerir_clientes` naquele espaço | ⚠️ **`security definer` desliga a RLS: a checagem interna É a fronteira de segurança.** Ela vai `coalesce(..., false)`, fail-closed, pela doutrina do nulo (§4.8) |
+| o `espaco_id` **derivado do cliente**, nunca recebido por parâmetro | parâmetro de espaço numa função que ignora RLS é convite a gravar no espaço alheio |
+| o gatilho `cliente_documento_valido` da `0055` continua valendo | é ele que normaliza e confere o dígito verificador, e a mensagem dele fala do **número que a pessoa acabou de digitar** |
+| `revoke all ... from public, anon, authenticated` **antes** do `grant execute ... to authenticated`, com **assinatura completa** | toda função nasce com `EXECUTE` para `PUBLIC` (Global Constraints) |
+
+🔴 **E é a RPC que decide quem ouve qual mensagem de colisão — não a tela.** Ao
+capturar `unique_violation`, ela pergunta se **quem chamou pode ler
+`cliente_documentos`** (o mesmo predicado de escopo `tudo` de
+`cliente_documentos_select`) e responde:
+
+- **pode ler** → a frase de sempre, *"Já existe um cliente com este documento nesta
+  empresa."*, que para ele não revela nada que ele não pudesse ler;
+- 🔴 **não pode ler** → a **mesma** recusa genérica de qualquer outro erro. **O
+  `23505` cru nunca chega a ele, nem pela rede.**
+
+⚠️ **Isso move o oráculo da tela para o servidor, e é o ponto todo.** A regra 3 da
+§8.7 (colapsar erros no modo cego) **continua valendo como segunda rede** — mas ela
+deixa de ser a única, e um `if` esquecido no JSX não reabre mais nada.
+🔴 **A dívida 229 é FECHADA por esta decisão, e a 230 também** (§12).
+
+⚠️ **O que a RPC NÃO faz, declarado:** ela **não** afrouxa
+`cliente_documentos_select` em byte nenhum — ler continua exigindo escopo `tudo`, a
+dívida 78 continua fechada, e a asserção 23 continua sendo o que impede alguém de
+"resolver" a cegueira pela porta errada. E ela **não** registra autoria: dois
+operadores gravando em sequência continuam sendo última-escrita-vence sem trilha —
+**dívida 231**, que exige coluna nova numa tabela de fase anterior e não é desta.
+
 ⚠️ **E o `RETURNING` é uma armadilha real, não teórica.** `salvarDocumento`
 (`services/clientes.ts`) faz `upsert(...).select('documento, tipo').single()` — e
 o `RETURNING` de um `insert`/`update` **é submetido às policies de `select`**.
 Para quem escreve às cegas isso é, no melhor caso, zero linhas com `PGRST116`
 traduzido como falta de permissão; no pior, erro cru. **De um jeito ou de outro,
 a escrita cega com `RETURNING` quebra em produção com a migration tendo aplicado
-verde.** 🔴 **A decisão: `salvarDocumento` deixa de pedir retorno — para todo
-mundo —, passa a devolver `void`, e a tela relê pelo caminho único que já existe
-(`lerDocumento`, por invalidação).** Os dois chamadores já descartam o retorno
+verde.** 🔴 **A decisão: `salvarDocumento` deixa de gravar na tabela e passa a
+chamar a RPC da subseção acima — devolvendo `void`, e a tela relê pelo caminho
+único que já existe (`lerDocumento`, por invalidação).** ⚠️ **O `RETURNING` some
+por consequência, não por conserto:** a RPC já devolve `void`, e é por isso que
+a armadilha desta seção deixa de existir em vez de ser contornada. Os dois chamadores já descartam o retorno
 (`useComercial.ts:220-226` e o `salvarDocMutation` do diálogo), então **não há
 segunda fonte da verdade a criar**: quem pode ler relê o valor **normalizado
 pelo gatilho**, e quem não pode continua recebendo `null`. **O comportamento
@@ -1054,12 +1120,13 @@ medido está no caso 36-f (§9.2).**
 mudança do aviso, nunca o eco do número.**
 
 ⚠️ **Substituir às cegas APAGA o que estava lá, e a tela diz isso antes** —
-texto exato em §8.7. ⚠️ **E dois operadores salvando em sequência é
+texto exato em §8.7. 🔴 **E substituir SÓ funciona pela RPC** (subseção acima): pelo
+caminho direto o `update` do operador cego afeta zero linhas, medido no caso 36.
+⚠️ **E dois operadores salvando em sequência é
 última-escrita-vence sem que nenhum dos dois perceba:** o segundo sobrescreve o
 primeiro, `tem_documento` continua `true`, o aviso não muda de texto e não há
-trilha de quem gravou o quê. **Não é conserto desta fase** — o conserto é a
-mesma RPC `security definer` das dívidas 229 e 230, com registro de autoria —,
-e vai declarado como **dívida 231**.
+trilha de quem gravou o quê. **Isso a RPC desta fase NÃO resolve** — resolver exige
+coluna de autoria numa tabela de fase anterior —, e vai declarado como **dívida 231**.
 
 🔴 **E o `23505` deixa de ser um oráculo para quem escreve às cegas.**
 `uq_cliente_documento_por_espaco` é único por espaço, então gravar um documento
@@ -1075,9 +1142,12 @@ não seja o `22023` do dígito verificador recebe o MESMO texto** (§8.7), e o
 `23505` deixa de ter frase própria — uma colisão fica indistinguível de qualquer
 outra recusa. O `22023` continua específico porque ele fala do número que a
 pessoa **acabou de digitar**, e não da base.
-⚠️ **O que sobra, declarado:** ele ainda aprende que *aquele valor* falhou.
-É um canal mais estreito e sem semântica, e o conserto real continua sendo a RPC
-`security definer` de gravação — **dívida 229**, reescrita.
+⚠️ **O que sobra na TELA, declarado:** ele ainda aprende que *aquele valor*
+falhou. É um canal mais estreito e sem semântica.
+🔴 **E o conserto real está nesta fase, não numa dívida:** a RPC escolhe a
+mensagem pelo alcance de leitura de quem chamou (subseção acima), então o
+`23505` cru **não chega ao operador cego nem pela aba de rede**. **O colapso na
+tela vira segunda rede, não a única** — e é assim que a **dívida 229 fecha**.
 🔴 **A régua de quem recebe qual mensagem NÃO é uma checagem de permissão do
 lado do app:** é `estadoDoDocumento` = `'sem-acesso'`, que a tela deduz de um
 fato que o banco já lhe deu (`tem_documento` verdadeiro **e** linha lida nula).
@@ -3167,6 +3237,12 @@ de fase anterior.** Ela mora no
 `AddClienteDialog.tsx` que já existe, e **não cria campo nenhum** — muda o
 **modo** do campo que já está lá (§4.5).
 
+🔴 **E o caminho de gravação, em TODOS os modos, é a RPC `security definer` de
+§4.5 — nunca a tabela.** A medição da T3 provou que pelo PostgREST o operador cego
+**cria** documento e **não substitui**; a RPC é o que faz o modo `cega` existir de
+verdade em vez de ser um botão que só pode falhar. ⚠️ **A tela não sabe disso:**
+ela chama `salvarDocumento` como sempre, e quem mudou foi o serviço (§4.5).
+
 🔴 **Quem decide o modo é uma pura, não um `if` no JSX** —
 `modoDoCampoDeDocumento(docEstado, podeEditarCliente)` em `lib/vendas.ts`, ao
 lado de `estadoDoDocumento`, que é de onde sai a metade dela:
@@ -3193,7 +3269,8 @@ se ela sumir, o não-editor passa a ver campo que não pode usar.
 | 🔴 **Aviso de existência**, modo `cega` | **Este cliente tem documento cadastrado, e você não tem acesso ao valor. Você pode gravar um documento novo; ver o que está lá, não.** |
 | Aviso de existência, modo `edicao` vindo de `'sem-cadastro'` | **Este cliente ainda não tem documento cadastrado.** |
 | 🔴 **Alerta de substituição**, modo `cega`, ao lado do botão e **antes** de salvar | **Salvar substitui o documento que já está cadastrado. O valor antigo é apagado, você não vai vê-lo, e não há como desfazer. Confira o número na nota que o cliente enviou antes de salvar.** |
-| 🔴 **Erro do servidor**, modo `cega`, para **qualquer** código que não seja `22023` — **inclusive `23505`** | **Não foi possível salvar este documento. Fale com o dono da empresa.** |
+| 🔴 **Erro do servidor**, modo `cega`, para **qualquer** código que não seja `22023` | **Não foi possível salvar este documento. Fale com o dono da empresa.** |
+| 🔴 **A colisão de documento**, modo `cega` | ⚠️ **a tela NÃO decide mais este texto** — a RPC (§4.5) já escolheu a frase pelo alcance de leitura de quem chamou, e ela chega como `22023`. **A tela mostra o que veio.** |
 | Erro `22023` (dígito verificador), **em todos os modos** | o `MSG_DV_INVALIDO` que já existe — ele fala do número que a pessoa **acabou de digitar**, não da base |
 | Erro `23505`, nos modos `edicao` e `leitura` | **Já existe um cliente com este documento nesta empresa.** — **a frase de hoje, intocada** |
 | Sucesso, **todos os modos** | o `Documento salvo` que já existe |
@@ -3210,9 +3287,12 @@ violada por engano:**
    *"você não vai vê-lo"*, *"não há como desfazer"* — três fatos, na ordem em que
    doem. ⚠️ **Ele aparece só no modo `cega`**: quem vê o valor não precisa ser
    avisado de que vai trocá-lo.
-3. 🔴 **No modo `cega` os erros do servidor colapsam num texto só.** É o que
-   tira o oráculo do `23505` (§4.5). ⚠️ **Um `if (codigo === '23505')` deixado
-   antes do colapso reabre o oráculo inteiro em uma linha.**
+3. 🔴 **No modo `cega` os erros do servidor colapsam num texto só** — e desde a
+   decisão da RPC (§4.5) isso é a **segunda rede**, não a única: o servidor já
+   escolheu a mensagem pelo alcance de leitura de quem chamou, então o `23505`
+   cru não chega à tela. ⚠️ **Ainda assim, um `if (codigo === '23505')` deixado
+   antes do colapso é achado de revisão** — a defesa em profundidade só protege
+   enquanto as duas camadas existirem.
 
 ⚠️ **Depois do sucesso no modo `cega` o campo VOLTA A FICAR VAZIO** e o aviso de
 existência passa a ser o da primeira linha da tabela. **Não existe tela de
@@ -3315,6 +3395,7 @@ O arquivo aplica as migrations **em ordem** (`0060` → `0061` → `0062`) e o
 | **36** | 🔴 **`gerir_clientes` abre a escrita de `cliente_documentos` e NÃO abre a leitura** (§4.5) | operador **não-dono**, **sem** escopo `tudo`, **com** `gerir_clientes`: (a) `insert` em `cliente_documentos` para um cliente do espaço → **sucesso**, e a releitura **pelo dono** prova que o documento está lá, normalizado; (b) 🔴 o **mesmo** operador faz `select` naquela linha → **zero linhas** — `cliente_documentos_select` não foi tocada e continua exigindo escopo `tudo`; (c) o mesmo operador lê `clientes.tem_documento` daquele cliente → **`true`**, que é como a tela sabe sem ver o documento; (d) o mesmo operador **SEM** o verbo tenta `update` no documento → **zero linhas afetadas e SUCESSO** (RLS **filtra**; o grant de tabela cheia da `0055:915` existe, logo **não** é `42501`) e a releitura pelo dono prova que **nada mudou**; (e) o operador **COM** o verbo tenta `delete` → **zero linhas afetadas e SUCESSO**, e a linha continua lá — `cliente_documentos_delete` não foi republicada; 🔴 **(f) o `RETURNING` da escrita cega, que é o que decide a forma de `salvarDocumento`** (§4.5): o mesmo operador faz o `upsert` **com** `returning documento, tipo` → 🔴 **o valor NÃO chega a ele** — o `RETURNING` é submetido às policies de `select`, e a asserção é essa, aceitando as **duas** formas de a policy recortar (erro levantado **ou** zero linhas), porque a forma pode divergir entre PGlite 18.3 e produção 17.6. **Âncora positiva no mesmo `it`:** o **mesmo** `upsert` **sem** `returning` **grava**, e a releitura **pelo dono** devolve o valor novo, normalizado. ⚠️ **Sem esta perna, a escrita cega quebraria em produção com a migration tendo aplicado verde** — e o sintoma seria *"salvei e deu erro de permissão"* num operador que tem o verbo. ⚠️ **A perna (b) é a que guarda a dívida 78**, e sem ela as outras cinco passariam num mundo em que o CPF vazou |
 | **37** | 🔴 **PF × PJ decidido por `cliente_documentos.tipo`, provado NA TAREFA QUE ESCREVE A REGRA** (§4.10.3) — pela `previa_fiscal`, que é a única superfície de cálculo que existe antes das RPCs serem republicadas | Lucro Presumido, R$ 10.000, três clientes do mesmo espaço: (a) documento `tipo='cnpj'` → `irrf` e `csrf` com `recolhimento='devido'`, `irrf.valor = 150.00` e `csrf.valor = 465.00`; (b) documento `tipo='cpf'` → as **mesmas duas linhas existem**, com `recolhimento='dispensado_regime'` e `valor > 0`, e o `liquido_previsto` **igual ao bruto**; (c) **sem** linha em `cliente_documentos` e `retencao_federal='automatico'` → **`22023`**, mensagem com o nome do cliente. ⚠️ **É a guarda 14 vista da porta que nasce primeiro**, e o caso 7 depois a vê das três. 🔴 **Sem ele, a T4 entrega a régua de PF × PJ com commit verde sem que ninguém tenha consultado `cliente_documentos` uma vez** — a asserção 24 prova que o texto está lá, não que ele lê a linha certa |
 | **38** | 🔴 **As bordas de `aliquota_efetiva_simples`** (§4.8) | `p_rbt12 is null` → **`22023`** com a mensagem da receita bruta; `p_rbt12 < 0` → **`22023`**, a mesma; 🔴 **`p_rbt12 = 0` → RESPONDE**, com alíquota > 0 e sem `22012` (divisão por zero) — é empresa nova, e o `if p_rbt12 = 0 then p_rbt12 := 1` é o que a protege. ⚠️ **A âncora positiva que dá sentido às três:** o mesmo anexo com `p_rbt12` de R$ 500.000 devolve a alíquota da faixa correspondente, e ela é **diferente** da de RBT12 zero — senão a função podia estar devolvendo constante. 🔴 **A perna `is null` PRIMEIRO é a doutrina do nulo**, e sem este caso ela é só prosa: `null <= receita_ate` é NULL, o `select` acha zero linhas e o `not found` culparia o teto do Simples por um campo em branco. ⚠️ **A chamada é DIRETA, pelo papel privilegiado do PGlite** — a auxiliar não tem `execute` para `authenticated` (asserção 9) e chamá-la `comoUsuario` daria `42501`, que é o comportamento certo e não o que este caso mede |
+| 🔴 **39** | 🔴 **A RPC de gravação do documento — a decisão de 08/09** (§4.5), e é ela que faz o modo `cega` existir | operador **não-dono**, **sem** escopo `tudo`, **com** `gerir_clientes`, chamando **sempre pela RPC**: (a) cliente **sem** documento → **grava**, e a releitura **pelo dono** devolve o valor **normalizado pelo gatilho**; (b) 🔴 **o mesmo operador, cliente COM documento → SUBSTITUI**, e o dono relê o valor **novo** — ⚠️ **é a perna que o caminho direto não conseguia, e sem ela a decisão desta fase não está provada**; (c) o mesmo operador faz `select` na tabela → **zero linhas**, antes e depois — a assimetria não se moveu; (d) operador **SEM** o verbo chama a RPC → **`22023`** com a mensagem de alçada, e a releitura pelo dono prova que **nada mudou** (⚠️ **não é `42501`**: a alçada é conferida **por dentro**, porque `security definer` desliga a RLS); (e) 🔴 **a colisão escolhe a mensagem pelo LEITOR**: o operador cego que gravar um documento já usado por outro cliente do espaço recebe a **recusa genérica**, e o **dono**, no mesmo cenário, recebe a frase específica *"Já existe um cliente com este documento nesta empresa."* — ⚠️ **as duas metades no mesmo `it`, senão nenhuma prova a régua**; (f) documento com **dígito verificador inválido** → **`22023`** do gatilho da `0055`, com a mensagem do número digitado, **em todos os papéis**. 🔴 **Âncora positiva que atravessa o caso:** em (a) e (b) o `clientes.tem_documento` daquele cliente é **`true`** lido **pelo operador cego**, que é como a tela sabe sem ver |
 
 ### 9.3 Unit das puras — `app/tests/fiscal.spec.ts`, 🔴 **e a NONA em `app/tests/vendas-fase2.spec.ts`**
 
@@ -3548,8 +3629,9 @@ sem perceber.**
 | **226** | ⚠️ **`previa_de_fatura` usa `current_date` como data de emissão** (§4.10.2), porque a assinatura não pode mudar (F6). Uma prévia aberta antes da meia-noite e emitida depois leria vigências diferentes — só morde na **virada de vigência**, e quem grava (a emissão) está sempre certo. Conserto real é a prévia devolver a data que usou e a tela recusar emitir se o dia virou |
 | **227** | ⚠️ **Operador com `gerir_clientes` não APAGA cliente nem documento** — `clientes_delete` e `cliente_documentos_delete` continuam só do dono (§4.5), porque o rótulo do verbo é *"Cadastrar e editar clientes"*. Cliente duplicado por engano se edita ou espera o dono; documento digitado errado se **corrige por `update`**, que o verbo abre. Conserto de mercado é **inativar** em vez de apagar, e isso é do cadastro definitivo (`5.5`) |
 | **228** | 🔴 **A retenção recolhida a maior é REGISTRADA, não compensada nem restituída.** `fatura_tributos.retido_a_maior` (§4.10.2.2) diz **quanto** sobrou de crédito em cada apuração, e o Volt para aí: não abate o excedente do tributo devido (isso é `11.5`, **dívida 219**) e não emite PER/DCOMP — quem faz isso é o contador, por fora. ⚠️ **E o caminho inverso não existe:** se um dia a reapuração ficasse **maior** que o retido, seria retenção **a menor** e exigiria título complementar; esta fase usa `greatest(retido − reapurado, 0)` e **não gera** esse título, porque a nota de crédito só reduz a base |
-| **229** | ⚠️ **PARCIALMENTE MITIGADA em 08/09, e o que sobrou é de rede, não de tela.** `gerir_clientes` ESCREVE em `cliente_documentos` sem LER (§4.5), e o índice único por espaço é um oráculo estreito: um `insert` que colida devolve **`23505`**, revelando que *algum* cliente daquela empresa já tem aquele documento — sem revelar qual, e sobre um número que quem escreve acabou de digitar. 🔴 **§8.7 tirou o oráculo DA TELA** (no modo `cega` todo erro que não seja `22023` vira um texto só), **mas o `23505` continua chegando cru pela rede** a quem sabe abrir a aba de rede. **Conserto é uma RPC `security definer` de gravação** que traduza a colisão no servidor. É do cadastro definitivo (`5.5`) |
-| **230** | ⚠️ **PARCIALMENTE MITIGADA em 08/09 — e a parte que sobrou é IRREDUTÍVEL enquanto a leitura exigir escopo `tudo`.** Corrigir o documento de um cliente é escrita CEGA para quem tem `gerir_clientes` e não tem escopo `tudo`: ele não vê o valor atual antes de sobrescrever. 🔴 **§8.7 deu o alerta de substituição** (*"o valor antigo é apagado, você não vai vê-lo, e não há como desfazer"*), o gatilho de DV recusa lixo, e o campo vazio deixa claro que ele não está editando nada. **O que continua faltando é a confirmação *"você está trocando X por Y"** — e X é exatamente o que essa pessoa não pode ver, então **nenhuma tela resolve isto**: o conserto é o mesmo da 229, no servidor |
+| **229** | ✅ **FECHADA em 08/09, e não por mitigação: pela RPC.** `gerir_clientes` ESCREVE em `cliente_documentos` sem LER (§4.5), e o índice único por espaço é um oráculo estreito: um `insert` que colida devolve **`23505`**, revelando que *algum* cliente daquela empresa já tem aquele documento — sem revelar qual, e sobre um número que quem escreve acabou de digitar. 🔴 **A T3 mediu que o caminho direto nem funcionava para substituir, e a decisão foi trazer a RPC `security definer` de gravação para ESTA fase** (§4.5): ela escolhe a mensagem de colisão pelo alcance de leitura de quem chamou, então o `23505` cru **não chega ao operador cego nem pela aba de rede**. O colapso de §8.7 fica como segunda rede. **Nada sobra para o `5.5`** |
+| **230** | ✅ **FECHADA em 08/09 no que era resolvível, e o resto virou a 231.** Corrigir o documento de um cliente é escrita CEGA para quem tem `gerir_clientes` e não tem escopo `tudo`: ele não vê o valor atual antes de sobrescrever. 🔴 **§8.7 deu o alerta de substituição** (*"o valor antigo é apagado, você não vai vê-lo, e não há como desfazer"*), o gatilho de DV recusa lixo, e o campo vazio deixa claro que ele não está editando nada. **O que continua faltando é a confirmação *"você está trocando X por Y"** — e X é exatamente o que essa pessoa não pode ver, então **nenhuma tela e nenhuma RPC resolvem isto sem furar a assimetria**. 🔴 **Fica declarado como limite do desenho, não como pendência:** quem não pode ler o valor não pode conferi-lo antes de trocar, e é por isso que o alerta de substituição fala do **dano** e não do valor. **O que sobra de acionável é a autoria — dívida 231** |
+| 🔴 **231** | ⚠️ **NOVA, e nasce da decisão da RPC.** Dois operadores gravando o documento do mesmo cliente em sequência é **última-escrita-vence sem trilha**: o segundo sobrescreve o primeiro, `tem_documento` continua `true`, o aviso de existência não muda de texto, e **não há registro de quem gravou o quê**. A RPC desta fase tinha onde escrever isso, mas registrar autoria exige **coluna nova em `cliente_documentos`**, que é tabela da `0055` e de fase anterior — **fora do escopo desta**. É do cadastro definitivo (`5.5`) |
 
 ---
 
