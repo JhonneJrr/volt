@@ -121,7 +121,7 @@ linhas), **duas tabelas novas** (`parametros_fiscais`, `fatura_tributos`), **uma
 tabela de referência** (`simples_faixas`), **dois enums**, **cinco colunas** em
 `clientes`, **dois verbos** novos com concessão retroativa (`parametrizar_fiscal`
 e `gerir_clientes` — §4.5), **quatro auxiliares**, **duas RPCs novas**, **quatro
-RPCs republicadas**, **três policies da `0052` republicadas**, **uma página
+RPCs republicadas**, **duas policies da `0052` republicadas**, **uma página
 nova** (sem aba nova — §8.1), e um bloco de retenção que multiplica lançamentos
 por fatura. **Isto é maior que Faturamento.** Está declarado.
 
@@ -223,6 +223,12 @@ Lei 10.833/2003, **art. 31, §3º**, com a redação da Lei 13.137/2015: *"fica
 dispensada a retenção de valor igual ou inferior a R$ 10,00, exceto na hipótese
 de DARF eletrônico efetuado por meio do Siafi"*. Aplica-se à **soma das três
 contribuições** (o 4,65% em código único), não a cada uma.
+🔴 **E o valor comparado é o do PAGAMENTO efetuado pelo tomador** (arts. 30 e 31,
+*caput*: *"pagamentos efetuados por pessoas jurídicas a outras pessoas
+jurídicas"*), **não o de nenhuma fatia interna do prestador.** O tomador não
+conhece o rateio por setor de quem lhe presta serviço: ele soma o que vai pagar
+naquela data ao mesmo CNPJ e retém sobre isso. **O que isso decide:** o teste do
+piso corre por `vencimento`, e o setor entra depois, só no rateio — §7.2.
 ⚠️ **Para o IRRF a norma é outra e a leitura de mercado diverge** — Lei
 9.430/1996, art. 68, §1º veda **DARF de valor inferior a R$ 10,00**, o que na
 prática produz **acumulação** e não dispensa. As duas leituras convivem no
@@ -491,8 +497,8 @@ Mesmo motivo da `0059`/`0060`, e ele não tem contorno: **o Postgres não permit
 usar um valor de enum na mesma transação em que ele foi acrescentado** (55P04,
 *"unsafe use of new value of enum type"*). A `0062` **usa**
 `'parametrizar_fiscal'` em `posso_no_setor(...)`, nas guardas e na concessão
-retroativa aos cargos nível 1, e **usa `'gerir_clientes'`** nas três policies de
-escrita de `clientes` (§4.5) e na concessão retroativa. Logo os `alter type`
+retroativa aos cargos nível 1, e **usa `'gerir_clientes'`** nas duas policies de
+escrita de `clientes` que ela republica (§4.5) e na concessão retroativa. Logo os `alter type`
 ficam sozinhos na `0061`.
 
 ⚠️ **`0061` não ganha nada além dos dois `alter type`** — nem um `comment on`
@@ -844,11 +850,11 @@ um CNPJ. **Nenhum ERP faz o cadastro do tomador depender do sócio.**
 ⚠️ **E as duas objeções que restavam caíram sozinhas:** o 55P04 já é pago — esta
 fase **já tem** a `0061` só para valores de enum (§4.0), que é exatamente o
 *"conserto que ninguém procurou"* do `CLAUDE.md`; e o verbo nasce **com ponto de
-aplicação**, nas três policies de escrita de `clientes`, dentro de
+aplicação**, nas duas policies de escrita de `clientes` que esta fase republica, dentro de
 `supabase/migrations`, que é zona de motor de `permissoes.spec.ts`.
 
-**Portanto: `0061` cria também o verbo `gerir_clientes`, e a `0062` republica as
-três policies de escrita de `clientes`:**
+**Portanto: `0061` cria também o verbo `gerir_clientes`, e a `0062` republica
+`clientes_insert` e `clientes_update` — DUAS, e não as três de escrita:**
 
 ```sql
 drop policy if exists clientes_insert on public.clientes;
@@ -865,12 +871,26 @@ create policy clientes_update on public.clientes
   with check (espaco_id in (select public.espacos_meus_como_dono())
               or coalesce(public.posso_no_setor(espaco_id, null, 'gerir_clientes'), false));
 
-drop policy if exists clientes_delete on public.clientes;
-create policy clientes_delete on public.clientes
-  for delete to authenticated
-  using (espaco_id in (select public.espacos_meus_como_dono())
-         or coalesce(public.posso_no_setor(espaco_id, null, 'gerir_clientes'), false));
+--  🔴 `clientes_delete` NAO E REPUBLICADA. Fica como a 0052 a escreveu: so o
+-- dono do espaco apaga cliente. Ver o bloco logo abaixo.
 ```
+
+🔴 **`clientes_delete` NÃO é tocada, e a ausência é decisão de domínio.** O
+rótulo do verbo na tela de cargos é **"Cadastrar e editar clientes"** (§8.1), e
+ele diz exatamente o que a pessoa pode. Um `delete` escondido atrás desse rótulo
+seria o administrador do espaço **concedendo apagar** enquanto lê **cadastrar e
+editar** — privilégio que ninguém pediu, na tela que existe para dizer quem pode
+o quê.
+
+⚠️ **E o domínio concorda com o rótulo, não o contrário.** A necessidade que
+abriu este bloco (§4.5, acima) é **uma só**: sem `tipo_pessoa` preenchido a
+emissão recusa, e o faturamento não pode depender de o sócio estar disponível
+para digitar um CNPJ. **Nada nela é sobre apagar.** Apagar um cliente remove uma
+contraparte do histórico — de faturas, de contratos, do funil —, é ato raro, e o
+mercado o trata como ato de administrador (quando não o substitui por
+inativação). **Corrigir cadastro é rotina; excluir contraparte não é.**
+⚠️ **O preço, declarado:** o operador com o verbo que cadastrar um cliente
+duplicado **não consegue apagá-lo** — ele edita, ou chama o dono. §13, item 10.
 
 🔴 **`coalesce(..., false)` em todas as pernas**, sem exceção — `posso_no_setor`
 é `language sql` e devolve **NULL** com subselect vazio, e NULL numa policy
@@ -923,16 +943,21 @@ create table if not exists public.fatura_tributos (
   -- vencimento tiver dois setores: ver `setor_id` logo abaixo).
   vencimento    date,
 
-  --  🔴 O SETOR DO PAGAMENTO A QUE ESTA RETENCAO PERTENCE. NULO no incidente
-  -- (o tributo devido e do DOCUMENTO, nao de um setor) e NULAVEL no retido (o
-  -- item avulso e o contrato sem setor nascem sem setor -- 0060:204-209).
-  --  ELE EXISTE PORQUE O PAGAMENTO E POR (vencimento, setor): a 0060 gera UM
-  -- TITULO POR (vencimento, setor_id) (0060, passo 8), e a retencao acontece
-  -- NO ATO DE CADA PAGAMENTO. Sem esta coluna, uma fatura com itens de dois
-  -- setores no MESMO vencimento produziria (a) colisao no indice unico do
-  -- retido e (b) a despesa de retencao dos dois setores lancada na DRE de UM
-  -- so -- distorcendo o resultado dos dois, em silencio. Mesmo defeito de
-  -- agrupamento que a 0060 resolveu descendo a regua para (vencimento, setor).
+  --  🔴 O SETOR DO TITULO A QUE ESTA RETENCAO PERTENCE -- EIXO DO RATEIO, E
+  -- NAO DO PISO (7.2). NULO no incidente (o tributo devido e do DOCUMENTO, nao
+  -- de um setor) e NULAVEL no retido (o item avulso e o contrato sem setor
+  -- nascem sem setor -- 0060:204-209).
+  --  ELE EXISTE PORQUE A DESPESA DE RETENCAO TEM DE CAIR NO SETOR CERTO DA
+  -- DRE: a 0060 gera UM TITULO POR (vencimento, setor_id) (0060, passo 8), e o
+  -- titulo de retencao segue o principal. Sem esta coluna, uma fatura com itens
+  -- de dois setores no MESMO vencimento produziria (a) colisao no indice unico
+  -- do retido e (b) a despesa de retencao dos dois setores lancada na DRE de UM
+  -- so -- distorcendo o resultado dos dois, em silencio.
+  --  🔴 E ELE NAO E EIXO DO PISO. Quem decide SE retem e a soma do vencimento
+  -- inteiro, de todos os setores -- e o pagamento do tomador (Lei 10.833 arts.
+  -- 30 e 31 par. 3). Comparar o piso por setor dispensa duas metades de R$ 150
+  -- enquanto o cliente retem sobre os R$ 300, e a conciliacao nao fecha sem
+  -- que nada no banco diga por que. Ver 7.2 e o caso de teste 31.
   setor_id      uuid,
 
   base          numeric(14,2) not null check (base >= 0 and base <> 'NaN'::numeric),
@@ -961,6 +986,27 @@ create table if not exists public.fatura_tributos (
   -- fatura foi apurada?" tem de ser respondida por UMA leitura.
   parametro_id  uuid not null,
   regime        public.regime_tributario not null,
+
+  --  🔴 O RESTO DO SNAPSHOT, E ELE E O QUE MATA O EMBED (8.6). `regime` ja
+  -- estava aqui pelo motivo acima; a vigencia e a frase seguem o MESMO motivo,
+  -- e sem elas a ficha da fatura precisaria fazer join em parametros_fiscais
+  -- -- tabela cuja RLS so libera quem tem `parametrizar_fiscal` (4.11). O
+  -- embed voltaria `null` para o operador financeiro, e RLS FILTRA em select:
+  -- nao levanta erro, some com o dado. Tela branca ou cabecalho mudo, sem uma
+  -- linha de log.
+  --  A DATA DE INICIO DA VIGENCIA QUE PRODUZIU ESTE NUMERO. Congelada de
+  -- proposito: e fato desta apuracao, nao estado atual do cadastro.
+  parametro_vigencia_inicio date not null,
+  --  A FRASE QUE A UI MOSTRA AO LADO DA LINHA (4.10.3), montada no servidor e
+  -- GRAVADA junto com o numero: "IRRF 1,5% sobre R$ 10.000,00 (RIR/2018 art.
+  -- 714) -- retido pelo cliente no pagamento", "ISS 3,00% -- Sao Paulo, item
+  -- 1.06". E ela que carrega o municipio e o item da LC 116 sem expor a linha
+  -- de parametro inteira.
+  --  🔴 GRAVADA, E NAO REMONTADA NA LEITURA. A regra e o texto mudam juntos
+  -- (4.10.3); remontar a frase tres anos depois a montaria pela regra de HOJE,
+  -- explicando a fatura antiga com uma lei que nao valia quando ela nasceu.
+  -- Mesma doutrina de `regime` e de `aliquota`: apuracao e historia gravada.
+  explicacao    text not null,
 
   --  O TITULO DE RETENCAO (3.2). SO existe em `natureza='retido'` E quando o
   -- recolhimento e 'devido' -- retencao dispensada NAO gera lancamento.
@@ -994,10 +1040,11 @@ natureza, e um único índice com `coalesce` esconderia isso:
 create unique index if not exists uq_fatura_tributos_incidente
   on public.fatura_tributos (espaco_id, fatura_id, geracao, tributo)
   where vencimento is null;
---  🔴 A CHAVE DO RETIDO E (…, vencimento, setor_id): a retencao e DO
--- PAGAMENTO, e o pagamento e o titulo, que a 0060 forma por (vencimento,
--- setor_id). Sem `setor_id` na chave, a segunda linha de uma fatura
--- multi-setor colide com 23505 e a emissao inteira aborta.
+--  🔴 A CHAVE DO RETIDO E (…, vencimento, setor_id) PORQUE A LINHA E POR
+-- TITULO: a decisao de reter e por vencimento (7.2), mas o VALOR se distribui
+-- pelos setores daquele vencimento e ha uma linha por setor. Sem `setor_id` na
+-- chave, a segunda linha de uma fatura multi-setor colide com 23505 e a
+-- emissao inteira aborta.
 --  `nulls not distinct` E OBRIGATORIO: `setor_id` e nulo em item avulso, e
 -- em indice unico comum NULO NUNCA COLIDE -- duas retencoes sem setor do
 -- mesmo vencimento passariam as duas, e a fatura nasceria com retencao em
@@ -1170,7 +1217,7 @@ depois, domínio por último.
 | 4 | `p_regime` fora do enum | `22023` | `regime tributário desconhecido: informe Simples Nacional, Lucro Presumido ou Lucro Real` |
 | 5 | 🔴 `p_vigencia > current_date + interval '1 year'` | `22023` | `a vigência não pode começar a mais de um ano no futuro` |
 | 6 | 🔴 já existe linha com **essa mesma** `vigencia_inicio` | `23505` (deixa subir) | a UI traduz: `já existe uma vigência começando em <data>. Vigência não se edita — escolha outra data de início, e a linha nova passa a valer dali em diante` |
-| 7 | 🔴 `p_vigencia <= (a vigência da última fatura já emitida)` **e** existe fatura apurada por linha anterior | `22023` | `há faturas já apuradas a partir de <data>: uma vigência retroativa mudaria o imposto de faturas emitidas. Crie a vigência a partir de <data seguinte> ou cancele as faturas` |
+| 7 | 🔴 **Existe fatura viva e já apurada cuja DATA DE EMISSÃO é `>= p_vigencia`** — a condição exata está abaixo | `22023` | `há faturas já apuradas a partir de <v_primeira>: uma vigência retroativa mudaria o imposto de faturas emitidas. Crie a vigência a partir de <v_ultima + 1 dia> ou cancele as faturas` |
 | 8 | regime = Simples e falta `rbt12`/`folha12` | `22023` | `o Simples Nacional precisa da receita bruta dos últimos 12 meses e da folha dos últimos 12 meses para calcular a alíquota efetiva` |
 | 9 | regime ≠ Simples e falta `pis_aliquota`/`cofins_aliquota` | `22023` | `informe as alíquotas de PIS e COFINS do regime escolhido` |
 | 10 | `iss_aliquota` presente e fora de `[0, 0.05]` | `22023` | `a alíquota de ISS fica entre 0% e 5% (LC 116/2003), e vai em FRAÇÃO: informe 0,03 para 3% — o número 3 seria 300%` |
@@ -1179,6 +1226,54 @@ depois, domínio por último.
 🔴 **A guarda 7 é a que protege §3.4** e é a mais fácil de esquecer. Sem ela um
 contador "corrige" a alíquota criando vigência retroativa e **toda fatura já
 apurada passa a divergir do que o cliente reteve**, sem erro nenhum.
+
+🔴 **E ela NÃO se escreve como "a vigência da última fatura emitida": FATURA NÃO
+TEM VIGÊNCIA.** A frase é ambígua e as duas leituras que ela permite estão as
+duas erradas — uma trava o mês corrente na primeira fatura emitida, a outra
+deixa passar a retroativa intermediária (vigência em 05/09 com faturas de 10/09
+apuradas pela linha de 01/09). **A condição é sobre a DATA DE EMISSÃO**, que é a
+mesma data com que a apuração leu o parâmetro (`p_data_emissao =
+faturas.emitida_em::date`, §4.10.3) — logo é exatamente ela que uma vigência
+nova reescreveria:
+
+```sql
+--  GUARDA 7 -- VIGENCIA RETROATIVA SOBRE FATURA JA APURADA.
+-- `>= p_vigencia`, e nao `>`: uma vigencia que COMECA no dia da emissao ja
+-- passa a valer para aquela fatura (parametro_fiscal_vigente usa
+-- `vigencia_inicio <= p_data`).
+select min(f.emitida_em::date), max(f.emitida_em::date)
+  into v_primeira, v_ultima
+  from public.faturas f
+ where f.espaco_id = p_espaco
+   and f.status <> 'cancelada'
+   and f.emitida_em::date >= p_vigencia
+   and exists (select 1 from public.fatura_tributos ft
+                where ft.espaco_id = p_espaco and ft.fatura_id = f.id);
+
+if v_primeira is not null then
+  raise exception '%', format(c_vigencia_retroativa,
+                              to_char(v_primeira, 'DD/MM/YYYY'),
+                              to_char(v_ultima + 1, 'DD/MM/YYYY'))
+    using errcode = '22023';
+end if;
+```
+
+**As três pernas, e cada uma responde a uma leitura errada:**
+
+| Perna | Por que ela está aí |
+|---|---|
+| `f.emitida_em::date >= p_vigencia` | 🔴 É o teste inteiro. **Não** compara com a *última* fatura, e sim com **cada uma**: a vigência de 05/09 é recusada pela fatura de 10/09, que é o caso que a redação antiga deixava passar |
+| `exists (… fatura_tributos …)` | Fatura **anterior a esta fase** não tem apuração e não é reescrita por vigência nenhuma — travar por causa dela seria bloquear sem dano |
+| `f.status <> 'cancelada'` | A mensagem oferece *"ou cancele as faturas"*, e ela tem de ser verdade. ⚠️ A apuração da cancelada **fica** no banco (§4.10.2) — se o `exists` fosse o único filtro, cancelar não destravaria nada e a mensagem estaria mentindo |
+
+⚠️ **O que ela NÃO bloqueia, e isso também é o desenho:** com faturas emitidas em
+10/09, criar a vigência de **11/09** passa. Nada foi apurado a partir dali, e o
+mês corrente **não** fica travado pela primeira fatura do mês — que era a outra
+leitura errada. **A âncora positiva disso é metade do caso de teste 11.**
+
+⚠️ **`v_primeira`/`v_ultima` num único `select … into`**, e não dois: duas
+consultas sobre a mesma condição podem discordar se alguém emitir entre elas, e
+a mensagem citaria uma data que a guarda não usou.
 
 ⚠️ **`p_valores` é `jsonb` e não 15 parâmetros.** Não é economia: **os campos
 variam com o regime** e uma assinatura fixa obrigaria o cliente a mandar `null`
@@ -1254,7 +1349,7 @@ mesma conta ou não há prévia.** Por isso as duas chamam
 | Parâmetro | O que é | Por quê |
 |---|---|---|
 | `p_parametros` | os valores da vigência **a simular**, no mesmo formato de `p_valores` da §4.9 (com a chave `regime`). **Nulo = usar a linha em vigor em `p_data`** | É o ponto inteiro: ver o número **antes** de gravar uma linha que não se apaga. Nulo serve ao outro uso — "quanto sai de imposto hoje, com o que já está cadastrado?" |
-| `p_base_por_titulo` | o documento hipotético, por `(vencimento, setor_id)`, no formato do §4.10.3. **Nulo = um único título, `vencimento = p_data`, `base = p_total`** | O piso dos R$ 10,00 é **por pagamento** (§7.2): simular 1× e 12× dá respostas diferentes, e é essa a diferença que o contador precisa ver |
+| `p_base_por_titulo` | o documento hipotético, por `(vencimento, setor_id)`, no formato do §4.10.3. **Nulo = um único título, `vencimento = p_data`, `base = p_total`** | O piso dos R$ 10,00 é **por pagamento — isto é, por `vencimento`** (§7.2): simular 1× e 12× dá respostas diferentes, e é essa a diferença que o contador precisa ver. ⚠️ **Simular 1× em dois setores dá a MESMA resposta que 1× em um só**, porque o setor não é eixo do piso — e é bom que o contador veja isso também |
 | `p_cliente` | o tomador a simular. **Nulo = simula só os tributos INCIDENTES**, e o retorno traz `tomador_ausente: true` | Quem sofre retenção é decidido pelo tomador (§7.1). Sem cliente, inventar um tomador PJ genérico seria a prévia respondendo por um cliente que não existe |
 | `p_data` | a data do fato gerador simulada | §2.1, decisão 2: nunca `now()` |
 
@@ -1262,7 +1357,7 @@ mesma conta ou não há prévia.** Por isso as duas chamam
 
 ```
 { regime, parametro_id, simulado, tomador_ausente,
-  tributos: [ … as 13 colunas de calcular_tributos_da_fatura … ],
+  tributos: [ … as 14 colunas de calcular_tributos_da_fatura … ],
   bruto, liquido_previsto }
 ```
 
@@ -1338,9 +1433,31 @@ pré-voo (§4.1, item 2) recusa antes; o `revoke` explícito é o cinto.
 | RPC | Mudança | 🔴 O que quebra se for esquecida |
 |---|---|---|
 | `emitir_fatura` | Passo 6.5 novo, **entre o passo 8 (títulos) e o passo 9 (D3)**: apura tributos, grava `fatura_tributos` geração 1 e cria os títulos de retenção. Guarda 13 nova (parâmetro em vigor) e guarda 14 nova (tomador indefinido) | sem ela a fase não existe |
-| `previa_de_fatura` | Devolve **duas chaves novas** — `tributos` (a lista) e `liquido_previsto` — pela **mesma** função de cálculo | 🔴 **a prévia divergiria da emissão**, que é o defeito estrutural que N6 da `0060` existe para não cometer. **A conta mora numa função só, e as duas a chamam** |
+| `previa_de_fatura` | Devolve **duas chaves novas** — `tributos` (a lista) e `liquido_previsto` — pela **mesma** função de cálculo, chamada com **`p_data_emissao := current_date`** (ver abaixo) | 🔴 **a prévia divergiria da emissão**, que é o defeito estrutural que N6 da `0060` existe para não cometer. **A conta mora numa função só, e as duas a chamam** |
 | `cancelar_fatura` | **Guarda 10 nova** (nenhuma retenção já efetivada) e, passada ela, apaga os **títulos de retenção** da fatura junto com os títulos principais. As linhas de `fatura_tributos` **NÃO são apagadas** — ver abaixo | 🔴 **fatura anulada deixaria despesas de retenção fantasmas no caixa, para sempre**, e o dono veria imposto a pagar de uma fatura que não existe |
 | `emitir_credito_de_fatura` | **Reapura** sobre a base reduzida, grava **geração N+1** e ajusta os títulos de retenção | a nota de crédito reduz o bruto e deixa a retenção do bruto inteiro: o líquido fica **menor que o correto** e o cliente reclama do valor que não bate |
+
+🔴 **`previa_de_fatura` não recebe data de emissão — e a que ela passa é
+`current_date`, escrita assim, sem alternativa.** A assinatura das quatro não
+muda (F6, §4.10.1), então a prévia **não pode** ganhar um parâmetro de data; e
+`calcular_tributos_da_fatura` exige `p_data_emissao`, porque é ele que escolhe a
+linha de vigência (§4.10.3). O valor tem de sair de algum lugar, e a spec o
+nomeia para que ninguém improvise:
+
+| Candidato | O que aconteceria |
+|---|---|
+| 🔴 **`current_date`** — **a escolha** | É **a mesma data que a emissão usaria**: `faturas.emitida_em` nasce `now()`, e `emitir_fatura` passa `v_fatura.emitida_em::date`. Prévia e emissão no mesmo dia leem a **mesma** vigência, que é o que N6 exige |
+| ❌ `p_vencimento` | **Quebra N6 em silêncio.** Documento simulado em 30/12/2026 com vencimento em 10/01/2027 buscaria a vigência de 2027 (onde CBS e IBS deixam de ser informativos e PIS/COFINS estão extintos), enquanto a emissão no mesmo dia usaria a de 2026. **A tela prometeria um líquido que a emissão não entrega** — exatamente o defeito que o caso de teste 16 existe para pegar |
+| ❌ `null` | A função cairia em "não há parâmetro em vigor" e a prévia recusaria documento algum |
+
+⚠️ **`current_date` não contradiz "nunca `now()`" (§2.1, decisão 2).** Aquela
+regra é sobre **a data do fato gerador de uma fatura**, que sai de `faturas`, e
+sobre a `previa_fiscal` (§4.9.1), em que o contador **escolhe** `p_data`. Aqui a
+pergunta é literalmente *"quanto sai se eu emitir agora"*, e a resposta de
+"agora" é o relógio.
+⚠️ **O resíduo, declarado:** prévia aberta em 31/12 às 23h59 e emitida em 01/01
+às 00h01 leria vigências diferentes. Só morde na virada de vigência, e a
+emissão — que é quem grava — está sempre certa. **Dívida 226.**
 
 **Sobre o cancelamento, sem a alternativa que a tabela abria:** os títulos de
 retenção são **apagados** (como a `0060` já faz com os principais), e as linhas
@@ -1427,27 +1544,39 @@ returns table (
   fato_gerador_regra text,
   parametro_id  uuid,
   regime        public.regime_tributario,
+  parametro_vigencia_inicio date,
   explicacao    text
 ) ...
 ```
 
-🔴 **`returns table(...)` com as TREZE colunas nomeadas, e não `setof record`.**
+🔴 **`returns table(...)` com as CATORZE colunas nomeadas, e não `setof record`.**
 Molde literal do raciocínio de `montar_linhas_de_fatura` (`0060`): `setof record`
 obriga cada chamador a repetir a lista no `from f(...) as t(...)`, e duas listas
 que divergirem produzem **colunas trocadas de posição** — alíquota no campo de
 valor, sem erro nenhum.
 
 🔴 **`p_base_por_titulo` é por `(vencimento, setor_id)`, não por vencimento.**
-É a mesma régua do passo 8 da `0060`: o título — o **pagamento** — nasce por
-`(vencimento, setor_id)`, e a retenção acontece **no ato de cada pagamento**.
-O formato é um array de objetos
+É a mesma régua do passo 8 da `0060`: o **título** nasce por
+`(vencimento, setor_id)`, e é ele que decide **em qual setor** a despesa de
+retenção cai. O formato é um array de objetos
 `[{"vencimento":"2026-10-10","setor_id":null,"base":5000.00}, …]`, montado pela
 emissão a partir do mesmo `group by fi.vencimento, fi.setor_id` que cria os
 títulos, e pela prévia a partir de `montar_linhas_de_fatura`.
-⚠️ **Consequência que já estava escrita e agora fecha:** o piso dos R$ 10,00
-(§7.2) é comparado **por título**, e uma fatura de dois setores no mesmo
-vencimento tem **dois** pagamentos — logo duas comparações, duas linhas de
-`fatura_tributos` retidas e dois títulos de retenção, cada um no seu setor.
+
+🔴 **Mas a função agrupa esse array por `vencimento` ANTES de testar o piso, e os
+dois eixos não se misturam** (§7.2):
+
+| | Régua | Para quê |
+|---|---|---|
+| **Teste do piso** | `group by vencimento` — soma **todos** os setores | é o **pagamento do tomador**, e a Lei 10.833 arts. 30 e 31 §3º fala dele. Uma comparação por vencimento, e o resultado vale para todas as linhas daquele vencimento |
+| **Rateio e títulos** | `(vencimento, setor_id)`, como veio no array | é o **rateio gerencial** do prestador: uma linha de `fatura_tributos` e um título de retenção por setor, cada um no seu |
+
+⚠️ **A ordem importa e é essa:** primeiro decide-se **se retém** (por vencimento),
+só depois se distribui **quanto cai em cada setor** (rateio do valor já
+arredondado, com o centavo do resto no setor de maior base — §7.2, passo 4).
+Invertida, uma fatura de dois setores de R$ 150 no mesmo vencimento dispensaria
+as duas metades enquanto o cliente retém sobre os R$ 300. **É o caso de teste
+31.**
 
 🔴 **Ela recebe a base já montada e NÃO lê `fatura_itens`.** A prévia chama antes
 de existir fatura; a emissão chama depois. Uma função que lesse a tabela **não
@@ -1471,6 +1600,18 @@ servidor: `IRRF 1,5% sobre R$ 10.000,00 (RIR/2018 art. 714) — retido pelo clie
 no pagamento`. Ela nasce no servidor de propósito: a regra e o texto que a
 explica **mudam juntos**, e separá-los garante que um dia a tela explique uma
 regra que não roda mais.
+🔴 **E a emissão a GRAVA, na coluna `explicacao` de `fatura_tributos` (§4.6)** —
+ela não é só retorno. Gravada, ela congela com o número (mesma doutrina de
+`regime`) **e carrega o município e o item da LC 116 até a ficha da fatura sem
+que a tela precise ler `parametros_fiscais`**, que é tabela que o operador
+financeiro não alcança (§8.6). ⚠️ **A linha do ISS diz o município e o item**:
+`ISS 3,00% sobre R$ 10.000,00 — São Paulo, item 1.06 da LC 116`.
+
+**`parametro_vigencia_inicio`** acompanha `regime` pela mesma razão e vai para a
+mesma coluna homônima: é o `vigencia_inicio` da linha usada, e é o que o
+cabeçalho da §8.2 mostra. Com `p_parametro_simulado` não-nulo (a prévia da
+§4.9.1), ele é o `vigencia_inicio` **da linha candidata**, ainda que ela não
+exista no banco — é dado que o contador digitou, não trilha.
 
 **`EXECUTE` para ninguém** (Bloco K) — ela é `security definer`, lê parâmetro
 fiscal de qualquer espaço e é chamada só de dentro das RPCs.
@@ -1501,14 +1642,26 @@ espaço.** RBT12 e folha de 12 meses são o faturamento e a folha da empresa
 inteira — o vendedor não precisa deles para vender. E **RLS é por linha, não por
 coluna**: liberar a linha para todos exporia os dois números juntos.
 
+🔴 **E esta restrição NÃO se afrouxa para servir à ficha da fatura.** O operador
+financeiro que tem `faturar` e não tem `parametrizar_fiscal` **não lê esta
+tabela**, ponto — e por isso a consulta de `fatura_tributos` **não faz embed
+nela** (§8.6): o regime, a vigência e o município chegam por **snapshot na
+própria `fatura_tributos`** (§4.6). ⚠️ **O motivo de o desenho ter de resolver
+isso do outro lado é que o defeito seria MUDO:** `select` sob RLS **filtra**, não
+levanta — o embed viria `null`, a tela quebraria em `TypeError` ou omitiria o
+regime em silêncio, e a asserção 17 (§9.1) e o caso 17 (§9.2), que provam a
+policy fechada, **continuariam verdes**. Quem prova o outro lado é o **caso de
+teste 32**.
+
 ⚠️ **Nenhuma policy de escrita nas três.** As três são **seladas**: quem escreve
 é RPC `security definer` e migration.
 
-🔴 **E as TRÊS policies de escrita de `clientes` são republicadas** (§4.5), com
-`gerir_clientes` ao lado do dono. É a única tabela de fase anterior cuja RLS
-esta migration toca, e o motivo é de negócio: a fase torna o cadastro do tomador
-**pré-requisito de faturar**. **`clientes_select`, `oportunidades` e tudo o mais
-da `0052` ficam intocados** — a asserção 19 é a âncora disso.
+🔴 **E DUAS policies de escrita de `clientes` são republicadas** (§4.5) —
+`clientes_insert` e `clientes_update` —, com `gerir_clientes` ao lado do dono. É
+a única tabela de fase anterior cuja RLS esta migration toca, e o motivo é de
+negócio: a fase torna o cadastro do tomador **pré-requisito de faturar**.
+**`clientes_delete` (só o dono apaga — §4.5), `clientes_select`, `oportunidades`
+e tudo o mais da `0052` ficam intocados** — a asserção 19 é a âncora disso.
 
 ### 4.12 Bloco K — grants
 
@@ -1525,7 +1678,8 @@ revoke all on public.fatura_tributos    from anon;
 revoke all on public.simples_faixas     from anon;
 
 --  AS COLUNAS NOVAS DE `clientes` PRECISAM DE GRANT EXPLICITO se o grant de
--- coluna da fase de Comercial for por lista. Conferido na assercao 10.
+-- coluna da fase de Comercial for por lista. Conferido na ASSERCAO 11 (9.1) --
+-- a 10 e a das QUATRO RPCs da 0060 que nao podem perder o execute no replace.
 grant update (documento, tipo_pessoa, municipio_ibge,
               retencao_federal, iss_retido) on public.clientes to authenticated;
 ```
@@ -1746,11 +1900,20 @@ DARF e guias. ⚠️ **Não é o `round()` do JavaScript nem o `numeric` do
 **2**. **Todo cálculo de tributo acontece em `numeric`, nunca em `double
 precision`**, e o teste 9 (§9.2) prova com `0,005` de base.
 
-⚠️ **O arredondamento é POR TRIBUTO E POR TÍTULO — `(vencimento, setor_id)` —,
-nunca sobre o total.** Arredondar o total e ratear devolveria um centavo que não
-corresponde a nenhuma guia. Uma fatura de 3 vencimentos com IRRF gera **três**
-arredondamentos independentes — e a soma deles pode diferir em centavos do IRRF sobre o total.
-**Isso é o certo:** cada pagamento gera sua própria retenção e sua própria guia.
+⚠️ **No tributo RETIDO o arredondamento é POR TRIBUTO E POR VENCIMENTO — o
+pagamento —, nunca sobre o total do documento e nunca por setor.** Uma fatura de
+3 vencimentos com IRRF gera **três** arredondamentos independentes, e a soma
+deles pode diferir em centavos do IRRF sobre o total. **Isso é o certo:** cada
+pagamento gera sua própria retenção, sua própria guia e seu próprio comprovante.
+🔴 **E o setor NÃO acrescenta um quarto arredondamento.** Dois setores no mesmo
+vencimento são **um** pagamento: o valor é arredondado **uma vez**, sobre a soma,
+e depois **rateado** entre os setores, com o centavo do resto no setor de maior
+base (§7.2, passo 4). **A soma das linhas de um vencimento fecha, ao centavo, com
+o valor daquele pagamento** — se ela pudesse divergir, o rateio teria virado um
+segundo cálculo, e é exatamente esse segundo cálculo que fazia o piso disparar
+errado.
+⚠️ **No tributo INCIDENTE nada disso se aplica:** ele é do documento inteiro
+(`vencimento` nulo, `setor_id` nulo), com **um** arredondamento sobre o total.
 
 ### 6.2 Ramo Simples Nacional
 
@@ -1905,36 +2068,133 @@ serviço). **A opção não faz o Volt adivinhar; ela deixa o operador dizer.** 
 conforme o serviço) e **esta fase não a implementa**: com `'sempre'`, aplicam-se
 as alíquotas do parâmetro. §13, item 5.
 
-### 7.2 🔴 A dispensa dos R$ 10,00 — é guarda
+#### 🔴 O que cada **não** da tabela grava — `'dispensado_regime'` × linha nenhuma
 
-Depois de calcular `valor`, **por título — `(vencimento, setor_id)` — e por
-tributo retido**:
+Os **não** da tabela acima não são todos o mesmo não, e a diferença é o que
+decide se `fatura_tributos` ganha linha. **A régua é uma frase:**
+
+> 🔴 **A linha existe quando existe NÚMERO. O `recolhimento` diz por que o número
+> não virou dinheiro.**
+
+| Situação | Grava linha? | `recolhimento` | Título? |
+|---|---|---|---|
+| Prestador no **Simples Nacional** | 🔴 **NÃO** — nenhuma linha de `irrf` nem de `csrf` | — | não |
+| `irrf_aliquota` (ou `csrf_aliquota`) **nula** no parâmetro, fora do Simples | 🔴 **NÃO** para aquele tributo | — | não |
+| Tomador **`pf`** com `retencao_federal='automatico'` | **SIM** | `'dispensado_regime'` | não |
+| `retencao_federal='nunca'`, qualquer tomador | **SIM** | `'dispensado_regime'` | não |
+| Retém, mas o valor do pagamento ≤ o piso (§7.2) | **SIM** | `'dispensado_minimo'` | não |
+| Retém | **SIM** | `'devido'` | **sim** |
+
+**Por que o Simples não grava, e o tomador PF grava** — e é domínio, não gosto:
+
+- 🔴 **No Simples não há número a gravar.** O `check
+  parametros_fiscais_retencao_so_fora_do_simples` (§4.3) **proíbe** a linha de
+  parâmetro ter `irrf_aliquota` e `csrf_aliquota`; sem alíquota não há base ×
+  alíquota, e uma linha com `valor = 0` seria **um zero inventado**, que na ficha
+  se lê como "calculamos e deu zero". É o mesmo motivo que recusou linha de CBS
+  no Simples (§6.2): **obrigação que não existe não ganha linha.** Caso de
+  teste 5.
+- **Com o tomador PF, o número EXISTE.** A alíquota está parametrizada, a base é
+  a do pagamento, e o que impediu a retenção foi **um fato do cadastro do
+  tomador** — que muda. `'dispensado_regime'` é a resposta gravada à pergunta
+  *"por que esta fatura não teve IRRF se a empresa retém?"*, e sem ela a resposta
+  seria "não sei": ninguém distingue, na leitura, o cliente PF do parâmetro em
+  branco. É **exatamente** o motivo que faz `'dispensado_minimo'` manter a linha
+  (§7.2), aplicado ao outro eixo.
+
+⚠️ **`'dispensado_regime'` NUNCA tem `transacao_id`** — o `check
+fatura_tributos_dispensa_sem_titulo` (§4.6) já garante, porque ele exige
+`recolhimento = 'devido'` para haver título, e não nomeia `'dispensado_minimo'`.
+⚠️ **E ele NÃO entra no líquido:** `liquidoPrevisto` soma só `'devido'` (§8.5).
+⚠️ **A `explicacao` diz qual dos dois foi**: `sem retenção — o tomador é pessoa
+física (a Lei 10.833 art. 30 alcança PJ→PJ)` ou `sem retenção — o cadastro do
+cliente diz "nunca reter"`. **O caso de teste 33 é a âncora.**
+
+### 7.2 🔴 A dispensa dos R$ 10,00 — é guarda, e ela é por PAGAMENTO
+
+🔴 **DOIS EIXOS, e confundi-los é erro de LEI, não de estilo.** Esta subseção
+existe para mantê-los separados:
+
+| Eixo | Régua | Quem decide | O que ele governa |
+|---|---|---|---|
+| **Rateio por setor** | `(vencimento, setor_id)` | **o prestador** — é decisão gerencial de quem fica com a despesa na DRE | **quantos** títulos de retenção nascem e **em qual setor** cada um cai (§7.4) |
+| **Teste do piso** | 🔴 **`vencimento`, e SÓ ele** — a soma de **todos** os títulos daquele vencimento, de **todos** os setores | **a lei** — Lei 10.833/2003, arts. 30 e 31, §3º: a dispensa é pelo valor **do pagamento efetuado pelo tomador** | **se** há retenção |
+
+**O tomador não conhece o rateio interno do prestador.** Uma fatura com dois
+setores no mesmo vencimento é, para o cliente, **um pagamento só** ao mesmo
+CNPJ — e ele retém sobre o total. **Setor é organização do prestador; pagamento
+é fato do tomador.**
+
+**A ordem exata, por vencimento e por tributo retido:**
 
 ```
-se valor <= pf.retencao_valor_minimo entao
+--  PASSO 1 -- A BASE DO PAGAMENTO. Soma de TODOS os titulos daquele
+-- vencimento, de todos os setores. E ela, e nao a base do setor, que a lei
+-- alcanca.
+base_pgto := sum(base) de p_base_por_titulo com aquele vencimento
+
+--  PASSO 2 -- O VALOR DO PAGAMENTO, e o arredondamento acontece AQUI.
+valor_pgto := round(base_pgto * aliquota, 2)
+
+--  PASSO 3 -- A GUARDA. UMA comparacao por vencimento, e o resultado vale
+-- para TODAS as linhas daquele vencimento, de todos os setores.
+se valor_pgto <= pf.retencao_valor_minimo entao
     CSRF  -> recolhimento := 'dispensado_minimo'   (Lei 10.833 art.31 par.3)
     IRRF  -> conforme pf.irrf_regra_minimo:
                'dispensa' -> 'dispensado_minimo'
                'acumula'  -> 'devido', e a explicacao avisa que o DARF acumula
     ISS   -> 'devido' (o piso federal NAO alcanca tributo municipal)
 fim
+
+--  PASSO 4 -- A DISTRIBUICAO PELOS SETORES, e so agora o setor entra.
+-- Ela e RATEIO de um valor ja decidido e ja arredondado, nunca um segundo
+-- calculo: `valor_pgto` e o total, e a soma das linhas TEM de fechar com ele.
+para cada setor daquele vencimento:
+    valor_setor := round(base_setor * aliquota, 2)
+resto := valor_pgto - sum(valor_setor)
+--  🔴 O RESTO PODE SER NEGATIVO, e o `+` cobre os dois casos. Dois setores de
+-- R$ 150 a 4,65% dao round(6,975)=6,98 cada = 13,96, contra 13,95 do
+-- pagamento: resto = -0,01, e um dos dois cai para 6,97. Escrever isto como
+-- "distribui o centavo que sobrou" produziria codigo que so trata o resto
+-- positivo e devolve soma maior que o pagamento -- que e uma guia a mais de um
+-- centavo, e nenhuma tela mostra a diferenca.
+--  O resto vai para o setor de MAIOR base; empate desempata pelo `setor_id` em
+-- ordem crescente, com o nulo por ULTIMO -- deterministico, para que duas
+-- execucoes da mesma fatura nunca o ponham em setores diferentes.
+valor_setor(maior base) := valor_setor(maior base) + resto
+--  E A INVARIANTE, que a assercao do caso 31 le: sum(valor_setor) = valor_pgto,
+-- SEMPRE, ao centavo.
 ```
+
+🔴 **O dano concreto de comparar por setor** — é o defeito que esta redação
+conserta, e ele é mudo: fatura de R$ 300 em **dois setores de R$ 150 no mesmo
+vencimento**. Por setor, a CSRF dá R$ 6,98 em cada, os dois caem abaixo do piso,
+nenhum título de retenção nasce. **Mas o cliente retém sobre os R$ 300**:
+R$ 13,95, e paga R$ 286,05. O Volt espera R$ 300 e chega R$ 286,05 — **a
+conciliação não fecha e ninguém sabe por quê**, porque não há nenhuma linha
+dizendo que houve retenção. É o caso de teste 31 (§9.2).
 
 🔴 **`recolhimento='dispensado_minimo'` NÃO gera título de retenção** — o
 `check fatura_tributos_dispensa_sem_titulo` garante. A linha **fica** em
 `fatura_tributos`, com o valor calculado, para o `11.5` explicar por que não há
-guia.
+guia. ⚠️ **E ela fica UMA POR SETOR**, mesmo dispensada: a chave do índice único
+do retido é `(…, vencimento, setor_id)` (§4.6) e a dispensa não muda a forma da
+apuração — muda só o que acontece com o número.
 
-⚠️ **O piso é comparado com o valor DO PAGAMENTO, não do documento** — e o
-pagamento é o **título**, que a `0060` forma por `(vencimento, setor_id)`. Uma
-fatura de R$ 900 em 3 parcelas de R$ 300 gera CSRF de R$ 13,95 por parcela —
-**acima** do piso. A mesma fatura em 12 parcelas de R$ 75 gera R$ 3,49 por parcela —
-**abaixo**, e nenhuma retenção acontece. **Esse é o comportamento correto e ele é
-contraintuitivo**: o teste 6 (§9.2) existe só para travá-lo.
+⚠️ **O piso é comparado com o valor DO PAGAMENTO, e o pagamento é o
+VENCIMENTO** — não o documento e não o título por setor. Uma fatura de R$ 900 em
+3 parcelas de R$ 300 gera CSRF de R$ 13,95 por parcela — **acima** do piso. A
+mesma fatura em 12 parcelas de R$ 75 gera R$ 3,49 por parcela — **abaixo**, e
+nenhuma retenção acontece. **Esse é o comportamento correto e ele é
+contraintuitivo**: o teste 6 (§9.2) existe só para travá-lo. **Parcelar muda o
+pagamento; ratear por setor não muda.**
 
 ⚠️ **A CSRF é comparada como UMA soma de 4,65%, nunca como três de 0,65%, 3% e
 1%.** Separada, cada perna cairia abaixo do piso e a dispensa dispararia errado —
-é por isso que `'csrf'` é um valor do enum (§4.2).
+é por isso que `'csrf'` é um valor do enum (§4.2). **É a mesma doutrina do
+parágrafo acima, no outro eixo:** o piso olha o que o tomador recolhe num DARF
+só, e nunca as fatias em que o prestador o decompõe — nem por tributo, nem por
+setor.
 
 ### 7.3 🔴 O fato gerador, e o que a baixa ainda não faz
 
@@ -1961,8 +2221,13 @@ sobre isso, e é **dívida 218**.
 ### 7.4 Os títulos de retenção, concretamente
 
 Para cada `(vencimento, setor_id, tributo retido com recolhimento='devido')` —
-**a mesma tripla que forma o título principal**, porque a retenção acontece no
-ato de cada pagamento e o pagamento é o título (`0060`, passo 8):
+**a mesma tripla que forma o título principal** (`0060`, passo 8), porque a
+despesa de retenção tem de cair na DRE do mesmo setor que ganhou a receita.
+⚠️ **Note a assimetria com o §7.2, e ela é o desenho:** *se* há título de
+retenção foi decidido **por vencimento** (o pagamento do tomador); *quantos* e
+*de quem* é decidido **por `(vencimento, setor_id)`** (o rateio do prestador). O
+`recolhimento='devido'` que este laço lê já vem daquela decisão, uniforme para
+todos os setores do vencimento:
 
 ```sql
 insert into public.transacoes
@@ -2071,6 +2336,12 @@ Comercial` —, porque aí há **dois** pagamentos naquele vencimento e **duas**
 retenções (§7.4). Com um setor só, a coluna não aparece: ela não informaria
 nada e só faria a tela mais larga.
 
+🔴 **O cabeçalho — `Lucro Presumido · vigência 01/09/2026` — sai de `regime` e
+`parametro_vigencia_inicio` da própria linha de `fatura_tributos`**, e a linha do
+ISS traz `São Paulo · item 1.06` da `explicacao` gravada. **Nada nesta tela lê
+`parametros_fiscais`**: o operador financeiro não alcança aquela tabela (§4.11) e
+o quadro tem de aparecer inteiro para ele. §8.6.
+
 🔴 **As duas naturezas NUNCA aparecem somadas.** Não existe "total de tributos"
 nesta tela: um número que some ISS incidente com IRRF retido não corresponde a
 nada — o primeiro a empresa paga, o segundo o cliente já pagou por ela.
@@ -2113,9 +2384,9 @@ líquido e o caixa outro. As puras aqui são **apresentação e classificação*
 | 🔴 `geracaoVigente(linhas)` | `max(geracao)` das linhas recebidas, ou `null` na lista vazia — **o único lugar em que a geração corrente é decidida** |
 | 🔴 `linhasDaGeracaoVigente(linhas)` | descarta tudo que não é `geracaoVigente(linhas)` |
 | `agruparTributos(linhas)` | **chama `linhasDaGeracaoVigente` primeiro** e só então separa `incidente` de `retido`, **sem somar as duas** |
-| `liquidoPrevisto(bruto, retidos)` | `bruto − Σ retidos com recolhimento 'devido'`, **em centavos inteiros**. Recebe **a saída de `agruparTributos`**, nunca as linhas cruas |
+| `liquidoPrevisto(bruto, retidos)` | `bruto − Σ retidos com recolhimento 'devido'`, **em centavos inteiros**. Recebe **a saída de `agruparTributos`**, nunca as linhas cruas. ⚠️ **Os outros três valores do `check` ficam de fora**, e a lista é fechada: `'dispensado_minimo'`, `'dispensado_regime'` e `'informativo'` têm `valor > 0` e **não viram dinheiro** — somar qualquer um deles diminuiria o líquido de um valor que o cliente vai pagar inteiro |
 | `rotuloTributo(t)` | `'irrf' → 'IRRF'`, `'csrf' → 'CSRF (PIS/COFINS/CSLL)'`, `'das' → 'DAS — Simples Nacional'` |
-| `rotuloRecolhimento(r)` | `'informativo' → 'destaque informativo (não recolhido em 2026)'` |
+| 🔴 `rotuloRecolhimento(r)` | **cobre os QUATRO valores do `check`** (§4.6), e nenhum cai em `undefined`: `'devido' → ''` (a linha normal não ganha rótulo), `'dispensado_minimo' → 'dispensada — abaixo do mínimo legal'`, `'dispensado_regime' → 'sem retenção neste caso'`, `'informativo' → 'destaque informativo (não recolhido em 2026)'` |
 | `formatarAliquota(a)` | `0.0465 → '4,65%'` — `numeric(7,6)` chega como **string** do PostgREST |
 | `vigenciaEmVigor(lista, data)` | a linha de maior `vigencia_inicio <= data`, **sem `new Date(iso)`** |
 
@@ -2143,11 +2414,41 @@ datas vão por `[ano, mes, dia] = iso.split('-').map(Number)` e
 ```ts
 const COLUNAS_TRIBUTO =
   'id, tributo, natureza, vencimento, setor_id, base, aliquota, valor, ' +
-  'recolhimento, fato_gerador, fato_gerador_regra, geracao, regime, ' +
+  'recolhimento, fato_gerador, fato_gerador_regra, geracao, ' +
+  'regime, parametro_vigencia_inicio, explicacao, ' +
   'transacao_id, ' +
-  'parametro:parametros_fiscais(vigencia_inicio, regime, iss_municipio_nome), ' +
   'setor:setores(nome)';
 ```
+
+🔴 **NÃO HÁ EMBED DE `parametros_fiscais` AQUI, e a ausência é a decisão.** A
+policy de `parametros_fiscais` só libera a linha a quem tem `parametrizar_fiscal`
+(§4.11), e **essa restrição não se afrouxa**: RBT12 e folha de 12 meses são o
+faturamento e a folha da empresa inteira, e **RLS é por linha, não por coluna** —
+liberar a linha para mostrar o nome do município exporia os dois números junto.
+⚠️ **E o defeito seria MUDO.** `select` sob RLS **filtra**, não levanta: o
+operador financeiro com `faturar` e sem `parametrizar_fiscal` receberia
+`parametro: null` — tela branca no primeiro `parametro.vigencia_inicio`, ou, pior,
+o cabeçalho da fatura **omitindo o regime em silêncio**. Nenhum teste de rede
+mockada pega isso, e nenhum log registra.
+
+🔴 **A saída foi pelo outro lado: a fatura não precisa da linha de parâmetro.**
+Os três campos que o embed buscava passam a ser **snapshot em
+`fatura_tributos`** (§4.6), pela mesma razão que `regime` já era: o cabeçalho da
+ficha — *"Lucro Presumido · vigência 01/09/2026"* — é fato **daquela apuração**, e
+não estado atual do cadastro. Um join mostraria o município renomeado no ano
+passado ao lado de um número calculado antes da renomeação.
+
+| O que a tela mostrava por embed | De onde vem agora |
+|---|---|
+| `parametro.regime` | `regime` — **já era coluna**, o embed era redundante |
+| `parametro.vigencia_inicio` | `parametro_vigencia_inicio` (§4.6) |
+| `parametro.iss_municipio_nome` | `explicacao` da linha de ISS (§4.6), que já nomeia o município **e** o item da LC 116 |
+
+⚠️ **`parametro_id` continua na tabela e continua `not null`** — ele é a trilha
+de auditoria da §3.4, para quem **tem** o verbo. O que sai é a **leitura por
+join**, não o vínculo. E `explicacao`, que era só retorno da função de cálculo
+(§4.10.3) e não chegava a lugar nenhum, passa a ser gravada: era o outro furo
+que este embed disfarçava.
 
 🔴 **`geracao` está na lista por obrigação, não por completude.** O serviço
 devolve **todas as gerações** — não há coluna `vigente` para o PostgREST
@@ -2155,19 +2456,19 @@ filtrar, e um `order=geracao.desc&limit=1` traria uma linha só, não a geraçã
 inteira. **Quem recorta é `agruparTributos` (§8.5), e a coluna é o que torna
 isso possível.** Tirá-la da lista quebra o recorte **em silêncio**: a tela passa
 a somar apurações antigas com a vigente.
-⚠️ **`setor:setores(nome)` chega como OBJETO ou `null`** — para-um, e nulo
-quando a retenção é de item sem setor. A tela só mostra a coluna de setor
-**quando a fatura tem mais de um** (§8.2).
+⚠️ 🔴 **`setor:setores(nome)` é o ÚNICO embed que restou, e ele chega como
+OBJETO ou `null`** — nulo quando a retenção é de item sem setor. A tela só mostra
+a coluna de setor **quando a fatura tem mais de um** (§8.2). A FK
+`fatura_tributos → setores` é **para-um**, e o PostgREST devolve **objeto**. Ler
+com `?.[0]` dá `undefined` para sempre e **passa em toda a suíte** — nenhum teste
+de rede mockada pega, só olhar a tela. A direção da FK decide, e **chave composta
+também volta objeto** quando a direção é para-um.
+⚠️ **`setores` não tem o problema de `parametros_fiscais`:** a policy de leitura
+de `setores` é a do espaço, não de verbo, e o nome do setor não é dado sensível.
 
-⚠️ 🔴 **`parametro` chega como OBJETO, não array.** A FK é
-`fatura_tributos → parametros_fiscais`: relação **para-um**, e o PostgREST
-devolve **objeto**. Ler com `?.[0]` dá `undefined` para sempre e **passa em toda
-a suíte** — nenhum teste de rede mockada pega, só olhar a tela. A direção da FK
-decide, e **chave composta também volta objeto** quando a direção é para-um.
-
-⚠️ 🔴 **Migration ANTES do deploy.** Esta consulta tem **embed novo**, e
-`PGRST200` (relação não encontrada no schema cache) **não é tratado** em lugar
-nenhum do app: o usuário vê tela branca, não erro. §10.
+⚠️ 🔴 **Migration ANTES do deploy.** Esta consulta tem **tabela nova e embed
+novo**, e `PGRST200` (relação não encontrada no schema cache) **não é tratado**
+em lugar nenhum do app: o usuário vê tela branca, não erro. §10.
 
 ---
 
@@ -2182,10 +2483,10 @@ Ordem: do mais barato ao mais caro. Toda mensagem diz **o número achado**.
 | 1 | As **3 tabelas** da fase existem (`to_regclass` das três, não nulo) | `0062: falta a tabela <nome>` |
 | 2 | `regime_tributario` tem **3** valores e `tributo_fiscal` tem **10** | `0062: <enum> tem % valores, esperava %` |
 | 3 | `permissao_cargo` tem **15** valores e `parametrizar_fiscal` **e** `gerir_clientes` estão entre eles | `0062: o enum permissao_cargo tem % valores, esperava 15 -- a 0061 rodou?` |
-| 4 | `clientes` tem as **5 colunas novas** e as **6 constraints** por nome em `pg_constraint`; `fatura_tributos` tem `setor_id` e a constraint `fatura_tributos_setor_so_no_retido` | `0062: falta a constraint <nome> em <tabela>` |
+| 4 | `clientes` tem as **5 colunas novas** e as **6 constraints** por nome em `pg_constraint`; `fatura_tributos` tem `setor_id` e a constraint `fatura_tributos_setor_so_no_retido`; 🔴 **e tem `parametro_vigencia_inicio` e `explicacao`, as duas `not null`** — são o snapshot que substitui o embed em `parametros_fiscais` (§8.6), e sem elas a ficha da fatura fica muda para quem não tem `parametrizar_fiscal` | `0062: falta a constraint <nome> em <tabela>` / `0062: fatura_tributos sem <coluna> -- a ficha voltaria a depender de embed em parametros_fiscais` |
 | 5 | 🔴 **`emitir_fatura` tem EXATAMENTE 1 assinatura** em `pg_proc` (idem as outras três) | `0062: <fn> tem % assinaturas -- sobrecarga silenciosa` |
 | 6 | 🔴 **O corpo das quatro republicadas contém o marcador `-- 0062`**: `pg_get_functiondef(oid) like '%-- 0062 %'` | `0062: <fn> nao foi republicada -- a 0060 rodou DEPOIS?` |
-| 7 | 🔴 **Nenhuma chamada a `posso_no_setor` sem `coalesce`**: `pg_get_functiondef` das funções da fase não casa `~ 'if not[[:space:]]+public\.posso_no_setor'`, **e o `pg_get_expr` das três policies de `clientes` não casa `~ 'or[[:space:]]+public\.posso_no_setor'`** | `0062: chamada a posso_no_setor sem coalesce -- FAIL-OPEN de permissao` |
+| 7 | 🔴 **Nenhuma chamada a `posso_no_setor` sem `coalesce`**: `pg_get_functiondef` das funções da fase não casa `~ 'if not[[:space:]]+public\.posso_no_setor'`, **e o `pg_get_expr` das DUAS policies republicadas de `clientes` (`clientes_insert`, `clientes_update`) não casa `~ 'or[[:space:]]+public\.posso_no_setor'`** | `0062: chamada a posso_no_setor sem coalesce -- FAIL-OPEN de permissao` |
 | 8 | **As 6 funções** da fase existem (4 auxiliares + 2 RPCs) | `0062: esperava 6 funcoes da fase, achei %` |
 | 9 | 🔴 **Privilégios, com os dois grupos opostos** — `definir_parametros_fiscais` e `previa_fiscal` com `execute` para `authenticated` e **zero** linhas para `PUBLIC`/`anon`; as **4 auxiliares** com **zero** para os três | `0062 repetiu o erro da 0046: PUBLIC/anon com EXECUTE (% linhas)` |
 | 10 | As **4 RPCs da `0060`** continuam com `execute` para `authenticated` **depois** do replace, e **zero** para `PUBLIC`/`anon` | `0062: <fn> perdeu o execute no replace` |
@@ -2197,7 +2498,7 @@ Ordem: do mais barato ao mais caro. Toda mensagem diz **o número achado**.
 | 16 | 🔴 **Nenhuma alíquota literal escapou**: `pg_get_functiondef` de `calcular_tributos_da_fatura` **não** contém `'0.0465'`, `'0.015'`, `'0.009'` nem `'0.001'` | `0062: aliquota literal no corpo da funcao -- ela tem de sair do parametro` |
 | 17 | **A concessão retroativa alcançou alguém**: `count(*) > 0` de cargos `nivel=1 and protegido` com **cada um dos dois verbos** — **ou zero cargos protegidos no banco** (banco novo). ⚠️ **E nenhum array tem verbo repetido** | `0062: ha % cargos Admin e % receberam <verbo>` |
 | 18 | 🔴 **Os índices únicos parciais de `fatura_tributos` existem e são DOIS**, e o do retido tem **seis** colunas e `indnullsnotdistinct` verdadeiro | `0062: esperava 2 indices unicos parciais em fatura_tributos, achei %` / `0062: uq_fatura_tributos_retido sem nulls not distinct -- retencao em dobro passa` |
-| 19 | 🔴 **A `0052` só foi tocada onde esta fase declarou:** `clientes` continua com **4** policies, as **três de escrita** nomeiam `gerir_clientes`, `clientes_select` **não** o nomeia, e `oportunidades` continua com **4** policies intocadas | `0062: esperava 4 policies em clientes, achei % -- a 0052 foi editada alem do declarado` |
+| 19 | 🔴 **A `0052` só foi tocada onde esta fase declarou:** `clientes` continua com **4** policies; **`clientes_insert` e `clientes_update` nomeiam `gerir_clientes`**; 🔴 **`clientes_delete` e `clientes_select` NÃO o nomeiam** (§4.5 — apagar cliente continua ato do dono, e o rótulo do verbo diz "cadastrar e editar"); e `oportunidades` continua com **4** policies intocadas | `0062: esperava 4 policies em clientes, achei % -- a 0052 foi editada alem do declarado` / `0062: clientes_delete nomeia gerir_clientes -- o rotulo do verbo promete menos do que ele da` |
 
 🔴 **A asserção 6 é a mais importante da lista** e não tem equivalente na fase
 anterior. Ela pega o cenário que mais assusta: **alguém reaplica a `0060`
@@ -2217,17 +2518,17 @@ O arquivo aplica as migrations **em ordem** (`0060` → `0061` → `0062`) e o
 | 3 | **Parâmetro de vigência FUTURA** (01/10) e emissão em 07/09 | `22023` — a vigência de 01/09 é que vale; com só a de 01/10 no banco, **não há linha em vigor** |
 | 4 | **Lucro Presumido, tomador PJ, R$ 10.000** | 5 incidentes + 2 retidos; `irrf.valor = 150.00`; `csrf.valor = 465.00`; título principal `valor = 10000.00`; **2 títulos de retenção** com 🔴 **`tipo = 'saida'`** (o enum `tipo_transacao` **não tem** `'despesa'`), `efetivada=false`, `data = vencimento`, `categoria.tipo = 'despesa'` e `descricao` contendo o número da fatura, o nome do cliente e o vencimento |
 | 5 | **Simples Nacional, mesmo cenário** | **1** linha (`das`), **zero** retidos, **zero** títulos de retenção, 🔴 **zero linhas de `cbs` e de `ibs`**; o título principal continua `10000.00` |
-| 6 | 🔴 **A dispensa dos R$ 10,00, pelo PAGAMENTO** | fatura de R$ 900 em 12 vencimentos de R$ 75 → CSRF de R$ 3,49 por vencimento → **12 linhas** com `recolhimento='dispensado_minimo'` e **zero** títulos de retenção. A mesma fatura em 3× R$ 300 → **3 títulos** |
+| 6 | 🔴 **A dispensa dos R$ 10,00, pelo PAGAMENTO** | fatura de R$ 900 em 12 vencimentos de R$ 75 → CSRF de R$ 3,49 por vencimento → **12 linhas** com `recolhimento='dispensado_minimo'` e **zero** títulos de retenção. A mesma fatura em 3× R$ 300 → **3 títulos**, de R$ 13,95 cada (âncora positiva no valor) |
 | 7 | 🔴 **Cliente sem `tipo_pessoa`, fora do Simples** | `22023`, mensagem contém o **nome do cliente** |
 | 8 | **Cliente sem `tipo_pessoa`, no Simples** | emite normalmente — a ramificação de F2 reduz o bloqueio sozinha |
 | 9 | 🔴 **Arredondamento *half up* em `numeric`** | base tal que o tributo dê `X,XX5` → arredonda **para cima**; e o valor gravado tem **exatamente 2 casas** |
 | 10 | 🔴 **Alíquota versionada** | duas vigências (2026 com COFINS 3%, 2027 com COFINS 0%); fatura emitida em 28/12/2026 → **3%**; fatura de 02/01/2027 → **0%**; e depois **reler a primeira** continua 3% |
-| 11 | 🔴 **Vigência retroativa recusada** (guarda 7) | com fatura apurada em 10/09, `definir_parametros_fiscais` com vigência `2026-09-01` → `22023` |
+| 11 | 🔴 **Vigência retroativa recusada, e a NÃO-retroativa aceita** (guarda 7, §4.9) | com fatura **apurada e viva** emitida em 10/09: vigência `2026-09-01` → `22023`, e a mensagem contém `10/09/2026` **e** `11/09/2026`; vigência `2026-09-10` (o próprio dia da emissão) → **`22023` também** (a vigência do dia já valeria para ela). 🔴 **Âncoras positivas, e sem elas o caso não prova nada:** (a) vigência `2026-09-11` → **aceita**, e a releitura acha **2** linhas em `parametros_fiscais`; (b) num espaço com fatura emitida em 10/09 **sem** `fatura_tributos` (fatura anterior à fase), vigência `2026-09-01` → **aceita**; (c) com a fatura de 10/09 **cancelada**, vigência `2026-09-01` → **aceita** — é o que a mensagem promete ao dizer *"ou cancele as faturas"* |
 | 12 | **CBS/IBS informativos** | `recolhimento='informativo'`, `valor > 0`, **`transacao_id is null`** |
 | 13 | 🔴 **`cancelar_fatura` apaga os títulos de retenção e PRESERVA a apuração** | depois do void: `count(*) from transacoes where origem_metadata->>'fonte' = 'retencao_fatura'` = **0**; **e** `count(*) from fatura_tributos where fatura_id = …` **idêntico ao de antes**, com `max(geracao)` também idêntico — a história fica, sem marca de cancelamento (§4.10.2); e `faturas.status = 'cancelada'` |
 | 14 | 🔴 **Nota de crédito de 50% reapura** | nasce `geracao=2`; `max(geracao)` tem IRRF de R$ 75,00; os títulos de retenção antigos sumiram e há **2 novos**; a `geracao=1` **continua no banco** |
 | 15 | **Nota de crédito com retenção já efetivada** | o título efetivado **não é tocado** e `retencoes_mantidas = 1` no retorno |
-| 16 | 🔴 **A prévia e a emissão dão o MESMO líquido** | `previa_de_fatura(...).liquido_previsto` == bruto − retenções da emissão. **É o teste estrutural de N6** |
+| 16 | 🔴 **A prévia e a emissão dão o MESMO líquido** | `previa_de_fatura(...).liquido_previsto` == bruto − retenções da emissão. **É o teste estrutural de N6.** 🔴 **E a segunda metade, que trava o `p_data_emissao` da prévia (§4.10.2):** duas vigências no banco (2026 com COFINS 3%, 2027 com COFINS 0%), **`current_date` dentro de 2026** e um documento cujo **vencimento cai em 2027** → a prévia devolve COFINS **3%** (âncora positiva no valor da alíquota, não só "igual"), e a emissão do mesmo documento no mesmo dia devolve **3%** também. ⚠️ Se a prévia tivesse usado `p_vencimento`, ela diria **0%** e este `expect` seria vermelho |
 | 17 | 🔴 **RLS: quem não tem o verbo não lê `parametros_fiscais`** | usuário sem `parametrizar_fiscal` e sem escopo tudo → **zero linhas** (é `select`: **filtra**, não levanta) |
 | 18 | 🔴 **Tabela selada: `insert` direto em `parametros_fiscais` levanta `42501`** | o **grant** é que decide: `insert/update/delete` foram **revogados**, então aqui é `42501` e **não** zero linhas. ⚠️ O caso 17 é o oposto e os dois convivem — a diferença é o grant |
 | 19 | 🔴 **`on delete restrict` do parâmetro** | apagar `parametros_fiscais` com fatura apurada → aceita **`23503` OU `23001`** (produção 17.6 × PGlite 18.3) |
@@ -2237,11 +2538,14 @@ O arquivo aplica as migrations **em ordem** (`0060` → `0061` → `0062`) e o
 | 23 | **Fator R** | folha 30% da receita → **Anexo III**; folha 20% → **Anexo V**; `simples_anexo='III'` preenchido **vence** o Fator R de 20% |
 | 24 | **Idempotência** | aplicar a `0062` **duas vezes** seguidas: sem `42710`, sem faixa duplicada em `simples_faixas`, e **nenhum dos dois verbos** duplicado no array de `cargos` (`array_length` do array de cada Admin igual nas duas passadas) |
 | 25 | 🔴 **Cancelar fatura com RETENÇÃO JÁ EFETIVADA é recusado** (guarda 10, §4.10.2.1) | com o título principal **pendente** e um título de retenção `efetivada = true`: `cancelar_fatura` levanta **`55000`** e a mensagem contém `retenção já paga`. **Âncoras positivas obrigatórias, depois da tentativa:** a fatura continua `status='emitida'`, os **2** títulos de retenção continuam no banco (um efetivado, um não), o título principal continua com `valor = 10000.00` e as linhas de `fatura_tributos` continuam **N**. ⚠️ Sem a releitura, um `cancelar_fatura` que falhasse por outro motivo passaria igual |
-| 26 | 🔴 **Fatura MULTI-SETOR: a retenção segue o título, não o vencimento** | fatura com itens do setor A e do setor B **no mesmo vencimento**, Lucro Presumido, tomador PJ → **2** títulos principais; **2** linhas de `fatura_tributos` de `irrf` com o mesmo `vencimento` e `setor_id` diferentes (o `nulls not distinct` do índice **não** as recusa porque os setores são distintos); **2** títulos de retenção de IRRF, cada um com o `setor_id` do seu principal. **Âncora positiva:** a soma dos dois retidos bate com o IRRF sobre o total, ± o centavo do arredondamento por título (§6.1). ⚠️ **E a segunda metade do caso, por `insert` direto na migration de teste:** duas linhas retidas de mesmo `(fatura, geracao, tributo, vencimento)` com `setor_id` **nulo nos dois** têm de colidir em **`23505`** — é o que o `nulls not distinct` compra, e sem ele a retenção do item avulso passaria em dobro |
+| 26 | 🔴 **Fatura MULTI-SETOR: a retenção segue o título, não o vencimento** | fatura com itens do setor A e do setor B **no mesmo vencimento**, Lucro Presumido, tomador PJ → **2** títulos principais; **2** linhas de `fatura_tributos` de `irrf` com o mesmo `vencimento` e `setor_id` diferentes (o `nulls not distinct` do índice **não** as recusa porque os setores são distintos); **2** títulos de retenção de IRRF, cada um com o `setor_id` do seu principal. 🔴 **Âncora positiva, e ela é EXATA e não "± um centavo":** a soma dos dois retidos é **igual**, ao centavo, ao IRRF sobre o total daquele vencimento — porque o arredondamento acontece **uma vez, sobre o pagamento**, e os setores recebem um rateio (§6.1 e §7.2, passo 4). ⚠️ **O caso do resto não se monta aqui** — com IRRF de 1,5% sobre bases redondas ele dá zero e o teste passaria sem exercitar o rateio. **Quem exercita o resto é o caso 31**, com CSRF de 4,65% sobre dois setores de R$ 150 (13,96 rateado contra 13,95 do pagamento). ⚠️ **E a terceira parte do caso, por `insert` direto na migration de teste:** duas linhas retidas de mesmo `(fatura, geracao, tributo, vencimento)` com `setor_id` **nulo nos dois** têm de colidir em **`23505`** — é o que o `nulls not distinct` compra, e sem ele a retenção do item avulso passaria em dobro |
 | 27 | 🔴 **Simples com `cbs_aliquota`/`ibs_aliquota` preenchidas no parâmetro** | a emissão continua gravando **1** linha (`das`) e **zero** de `cbs`/`ibs` — o ramo do Simples **ignora** as duas colunas em 2026 (§6.2, LC 214/2025 art. 348). **Âncora positiva:** a linha `das` existe, com `recolhimento='devido'` e `valor > 0` |
 | 28 | 🔴 **`previa_fiscal` simula sem gravar nada** (§4.9.1) | com `p_parametros` preenchido e **nenhuma vigência no banco**: devolve `simulado = true`, `parametro_id is null`, a lista de tributos e o `liquido_previsto`. **Âncoras:** `count(*) from parametros_fiscais` = **0** depois da chamada, `count(*) from fatura_tributos` = **0**, `count(*) from transacoes` inalterado. E sem alçada (`parametrizar_fiscal` ausente) → **`42501`** — é `execute` de função, então **levanta**, não filtra |
 | 29 | 🔴 **`previa_fiscal` e `emitir_fatura` dão o MESMO número** | com `p_parametros` **nulo** e a vigência gravada, a lista de tributos da prévia é igual, linha a linha, à gravada pela emissão do mesmo documento. **É o teste estrutural de N6 do lado de `11.1`** |
-| 30 | 🔴 **`gerir_clientes` abre a escrita de `clientes`** (§4.5) | operador **não-dono** COM o verbo faz `update` no `tipo_pessoa` → **1 linha afetada** e a **releitura prova que o valor mudou**. O mesmo operador **SEM** o verbo → **zero linhas afetadas e SUCESSO** (RLS **filtra** no `update`, não levanta `42501`) e a releitura prova que **nada mudou**. ⚠️ E ele **continua lendo** a carteira nos dois casos — `clientes_select` não foi tocada |
+| 30 | 🔴 **`gerir_clientes` abre a escrita de `clientes`** (§4.5) | operador **não-dono** COM o verbo faz `update` no `tipo_pessoa` → **1 linha afetada** e a **releitura prova que o valor mudou**. O mesmo operador **SEM** o verbo → **zero linhas afetadas e SUCESSO** (RLS **filtra** no `update`, não levanta `42501`) e a releitura prova que **nada mudou**. ⚠️ E ele **continua lendo** a carteira nos dois casos — `clientes_select` não foi tocada. 🔴 **E a terceira perna, do §4.5:** o **mesmo operador COM o verbo** tenta `delete` no cliente → **zero linhas afetadas e SUCESSO** (RLS filtra), e a releitura prova que **o cliente continua lá** — `clientes_delete` não foi republicada e apagar continua sendo do dono. ⚠️ Fecha com a âncora oposta: o **dono** apaga o mesmo cliente e aí sim são **1** linha afetada e zero na releitura |
+| 31 | 🔴 **O PISO É DO PAGAMENTO, NÃO DO SETOR** (§7.2) — o caso que a auditoria de 08/09 achou | fatura de **R$ 300 em DOIS setores de R$ 150 no MESMO vencimento**, Lucro Presumido, tomador PJ, `retencao_valor_minimo = 10.00`. **A soma passa do piso (R$ 13,95) e nenhuma das metades passa (R$ 6,98).** Assere: as **2** linhas de `csrf` têm `recolhimento='devido'` — **as duas**, e não uma —; a soma dos `valor` delas é **exatamente R$ 13,95**; existem **2** títulos de retenção de CSRF, um por setor, com `setor_id` do respectivo principal; e os valores são **R$ 6,98 e R$ 6,97** (o centavo do resto no setor de maior base — desempate por `setor_id` crescente quando as bases empatam, §7.2 passo 4). 🔴 **A âncora do outro lado, no mesmo teste:** os mesmos R$ 300 em **DOIS VENCIMENTOS** de R$ 150 → CSRF de R$ 6,98 em cada, `recolhimento='dispensado_minimo'` nas duas linhas e **zero** títulos de retenção. ⚠️ **Sem as duas metades no mesmo `it`, o teste não prova a separação dos eixos** — prova só um dos dois comportamentos, e é a diferença entre eles que é a regra |
+| 32 | 🔴 **A ficha da fatura aparece INTEIRA para quem tem `faturar` e não tem `parametrizar_fiscal`** (§8.6) | operador não-dono, com `faturar`, **sem** `parametrizar_fiscal`, sobre uma fatura que ele emitiu: `select` em `fatura_tributos` devolve as **N** linhas da apuração, e **`regime`, `parametro_vigencia_inicio` e `explicacao` vêm preenchidos em todas** — âncora positiva no conteúdo (`regime='lucro_presumido'`, `parametro_vigencia_inicio='2026-09-01'`, `explicacao` contendo `São Paulo` na linha de ISS), nunca só "não é nulo". 🔴 **E a âncora oposta, obrigatória:** o **mesmo** usuário lendo `parametros_fiscais` recebe **zero linhas** — a policy do §4.11 **continua fechada** e este caso não a afrouxou. ⚠️ **É o caso que o 17 não pega:** o 17 prova que a tabela está fechada; este prova que a tela **não precisa** dela |
+| 33 | 🔴 **`dispensado_regime` × linha nenhuma** (§7.1) | Lucro Presumido, `irrf_aliquota` e `csrf_aliquota` preenchidas, e **três clientes**: (a) tomador **`pf`** com `retencao_federal='automatico'` → linhas de `irrf` e `csrf` **existem**, com `recolhimento='dispensado_regime'`, `valor > 0`, `transacao_id is null`, e **zero** títulos de retenção; (b) tomador **`pj`** com `retencao_federal='nunca'` → idem; (c) o mesmo espaço **no Simples** → **zero** linhas de `irrf` e de `csrf`, e não `'dispensado_regime'` (caso 5). **Âncoras positivas nos três:** o título principal continua com `valor = 10000.00`, o `liquido_previsto` da emissão é **igual ao bruto** em (a) e (b) — nada foi descontado —, e a `explicacao` de (a) nomeia `pessoa física` e a de (b) nomeia o cadastro do cliente |
 
 ### 9.3 Unit das puras — `app/tests/fiscal.spec.ts`
 
@@ -2250,8 +2554,14 @@ gerações antigas**: lista com `geracao=1` (IRRF 150,00) **e** `geracao=2` (IRR
 75,00) devolve **uma** linha de IRRF e ela vale **75,00** — âncora positiva no
 valor, nunca só "não tem duas" · 🔴 `geracaoVigente([])` devolve `null` e
 `agruparTributos([])` devolve os dois grupos **vazios**, sem estourar ·
-`liquidoPrevisto` em centavos inteiros com 3 retenções · `liquidoPrevisto`
-**ignora** `dispensado_minimo` e `informativo` · `formatarAliquota` com a
+`liquidoPrevisto` em centavos inteiros com 3 retenções · 🔴 `liquidoPrevisto`
+**ignora os TRÊS que não são `'devido'`** — `dispensado_minimo`,
+`dispensado_regime` e `informativo` —, com âncora positiva: uma lista em que só
+`'devido'` soma R$ 615,00 e os outros três somam R$ 900,00 devolve
+`10.000,00 − 615,00` · 🔴 `rotuloRecolhimento` **cobre os quatro valores do
+`check`** (§8.5), afirmando o rótulo de cada um — nenhum `undefined`, e
+`'dispensado_regime'` **não** cai no rótulo de `'dispensado_minimo'` ·
+`formatarAliquota` com a
 **string** que o PostgREST manda
 (`'0.046500'`) · `vigenciaEmVigor` com data de virada de mês **sem** `new
 Date(iso)` · `rotuloTributo` cobre os 10 valores do enum (⚠️ **com âncora
@@ -2420,7 +2730,7 @@ zero como opção visível, não como campo em branco.
 
 ---
 
-## 12. Dívidas que esta fase registra — **210 a 225**
+## 12. Dívidas que esta fase registra — **210 a 227**
 
 | # | Dívida |
 |---|---|
@@ -2438,15 +2748,17 @@ zero como opção visível, não como campo em branco.
 | **221** | `previa_fiscal` (§4.9.1) é RPC separada de `previa_de_fatura` para a tela de parâmetros simular **sem fatura e sem vigência gravada**; as duas chamam a mesma função de cálculo, mas são duas superfícies a manter |
 | **222** | Não há **relatório** de retenções do período (o que o `11.6` usaria para a EFD-Reinf) |
 | **223** | 🔴 A empresa do Simples que optar pelo **regime regular** de IBS/CBS (janela até 30/09/2026, Resolução CGSN 186/2026) apura os dois **por fora do DAS** a partir do 1º semestre de 2027 — e o ramo do Simples desta fase **não produz** linha de CBS nem de IBS (§6.2). Quando o dono decidir a opção (§14, item 2), isto vira fase |
-| **224** | As policies de escrita de `oportunidades` continuam **só para o dono** (`0052`), enquanto as de `clientes` passaram a aceitar `gerir_clientes` (§4.5). O funil ficou mais fechado que o cadastro, e não há motivo de domínio para isso — só não é problema **desta** fase |
+| **224** | As policies de escrita de `oportunidades` continuam **só para o dono** (`0052`), enquanto o `insert` e o `update` de `clientes` passaram a aceitar `gerir_clientes` (§4.5). O funil ficou mais fechado que o cadastro, e não há motivo de domínio para isso — só não é problema **desta** fase. ⚠️ **O `delete` de `clientes` NÃO entra nesta dívida**: ele continua do dono **por decisão** (§13, item 10), não por omissão |
 | **225** | 🔴 `clientes.documento` entra **sem mascaramento**, e `clientes_select` continua liberando a linha inteira a todo membro do espaço: o **CPF de cliente pessoa física fica legível por qualquer um**. A `0052` adiou a coluna exatamente por isso (`0052:19-23`); esta fase a traz porque sem ela o `11.3` não decide nada. Conserto é o cadastro definitivo (`5.5`), com RPC de leitura recortada — o molde é `membros_do_espaco` |
+| **226** | ⚠️ **`previa_de_fatura` usa `current_date` como data de emissão** (§4.10.2), porque a assinatura não pode mudar (F6). Uma prévia aberta antes da meia-noite e emitida depois leria vigências diferentes — só morde na **virada de vigência**, e quem grava (a emissão) está sempre certo. Conserto real é a prévia devolver a data que usou e a tela recusar emitir se o dia virou |
+| **227** | ⚠️ **Operador com `gerir_clientes` não APAGA cliente** — `clientes_delete` continua só do dono (§4.5), porque o rótulo do verbo é *"Cadastrar e editar clientes"*. Cliente duplicado por engano se edita ou espera o dono. Conserto de mercado é **inativar** em vez de apagar, e isso é do cadastro definitivo (`5.5`) |
 
 ---
 
 ## 13. Assumido, revisar
 
 🔴 **Releia cada justificativa antes de fechar:** em Faturamento, **seis das dez**
-citavam custo de construir, e as seis mudaram. **Nenhuma das nove abaixo fala de
+citavam custo de construir, e as seis mudaram. **Nenhuma das dez abaixo fala de
 esforço, migration ou linha de código.**
 
 | # | Assumido | A base de mercado |
@@ -2460,6 +2772,7 @@ esforço, migration ou linha de código.**
 | **7** | **Anexo IV semeado e não consumido** | O Anexo IV (construção civil, vigilância, limpeza) **não inclui a CPP** na alíquota, e a empresa recolhe INSS patronal à parte — a conta de encargo é outra e depende de `14.3` (custo-hora e encargos), que não existe |
 | **8** | **CBS e IBS gravados com `recolhimento='informativo'` em 2026 — e SÓ fora do Simples** | LC 214/2025, art. 348: dispensa condicionada ao cumprimento das obrigações acessórias ([Planning](https://planning.com.br/dispensa-recolhimento-ibs-cbs-2026/), [EY](https://www.ey.com/pt_br/insights/tax/ibs-e-cbs-a-importancia-do-compliance)). Somá-los ao devido inventaria dívida; omiti-los esconderia o que vira dinheiro em 2027. 🔴 **O mesmo art. 348 EXCLUI o optante do Simples do ano-teste**, e o destaque na nota só é exigido dele em 04/01/2027 (NT 2025.002) — por isso o ramo do Simples não produz nenhuma das duas linhas ([e-Auditoria](https://www.e-auditoria.com.br/blog/das-no-simples-nacional-2026-o-que-muda-com-ibs-e-cbs/), [Contmatic](https://simplifique.contmatic.com.br/blogs/ibs-cbs-nfe-campos-obrigatorios-agosto-2026)) |
 | **9** | **Um verbo só (`parametrizar_fiscal`), e não dois** | Não há dois atos humanos a segregar: o cálculo não é ato, é consequência da emissão (que já tem `faturar`). O sensível na leitura — RBT12 e folha — é protegido pela policy, que usa o mesmo verbo |
+| **10** | 🔴 **`gerir_clientes` abre `insert` e `update` de `clientes`, e NÃO abre `delete`** — apagar cliente continua ato do dono (§4.5) | O rótulo do verbo na tela de cargos é *"Cadastrar e editar clientes"*, e o que o administrador do espaço concede tem de ser o que ele lê. A necessidade que criou o verbo é **uma**: o CNPJ do tomador é pré-requisito de faturar e não pode depender do sócio — nada nela é sobre apagar. Excluir uma contraparte remove histórico de faturas, contratos e funil; o mercado trata isso como ato de administrador, quando não o substitui por **inativação**. ⚠️ **O custo:** cliente duplicado por engano se edita, ou espera o dono — dívida 227 |
 
 ---
 
@@ -2546,7 +2859,11 @@ fase inteira existe para não cometer.
 ⚠️ **Confira também que a despesa de retenção NÃO caiu no seu setor pessoal.**
 ⚠️ **Se a fatura tiver itens de dois setores no mesmo vencimento**, confira que
 há **um** título de retenção por tributo **por setor**, cada um no setor certo
-(§7.4).
+(§7.4), **e que a soma dos dois bate com a retenção sobre o valor cheio daquele
+vencimento** — não com a retenção de cada metade (§7.2). 🔴 **PARE se cada setor
+tiver sido testado sozinho contra os R$ 10,00 e a fatura tiver saído sem
+retenção nenhuma:** é o defeito que o caso de teste 31 existe para pegar, e no
+mundo ele aparece só quando o cliente paga a menos.
 
 **Passo 9 — o mês seguinte, e a pergunta do contador.** Leve ao contador a lista
 de retenções da competência e pergunte: *"o que o Volt calculou bate com o que os
