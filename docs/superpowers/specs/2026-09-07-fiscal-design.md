@@ -94,14 +94,31 @@ de construir.** Onde o custo aparece, ele aparece como **tamanho declarado**
 Três coisas não estavam no enunciado e **entram porque sem elas o escopo F3 não
 fecha**. Cada uma vem com o tamanho, não com um pedido de corte.
 
-**(a) `clientes` não tem documento.** `0052:69-78` — a tabela tem `nome`,
-`email`, `telefone`, `observacoes`, e o próprio comentário diz *"Cadastro
-PROVISORIO: sem documento, sem endereco"*. 🔴 **A retenção federal só existe
-quando o tomador é pessoa jurídica** (Lei 10.833/2003, art. 30: *"pagamentos
-efetuados por pessoas jurídicas a outras pessoas jurídicas"*). Sem saber se o
-tomador é PJ, o `11.3` não tem como decidir nada. Entram **cinco colunas** em
-`clientes` (§4.5). **Tamanho:** um `alter table` de colunas nuláveis sem default
-(não reescreve a tabela), cinco campos novos na ficha do cliente e um teste.
+**(a) 🔴 O documento do cliente JÁ EXISTE, e mora em `cliente_documentos` — é de
+lá que o Fiscal lê.** 🔴 **A retenção federal só existe quando o tomador é pessoa
+jurídica** (Lei 10.833/2003, art. 30: *"pagamentos efetuados por pessoas
+jurídicas a outras pessoas jurídicas"*). Sem saber se o tomador é PJ, o `11.3`
+não tem como decidir nada — **e quem responde é `public.cliente_documentos`**,
+criada pela `0055` (`0055:653`, Vendas fase 2, **aplicada em produção**): tabela
+irmã de `clientes`, com o documento **normalizado e validado por dígito
+verificador** num gatilho `security definer`, índice único por
+`(espaco_id, documento)`, e a coluna **`tipo`, `check (tipo in ('cpf','cnpj'))`**.
+
+🔴 **NENHUMA coluna de documento nasce em `clientes`, e isso é decisão fechada.**
+O cabeçalho da `0055` diz por quê, literalmente: *"Tabela irma de clientes porque
+RLS e por LINHA, nao por coluna: aqui a leitura e so de quem tem escopo tudo.
+Divida 78 fechada."* `clientes_select` (`0052:218-221`) libera a **linha inteira**
+a todo membro do espaço — pôr o CPF numa coluna de `clientes` o exporia a
+**todos**, reabrindo a dívida 78 e quebrando a condição de parada do roteiro
+manual de Vendas (*"se o CPF aparecer para o funcionário de escopo `setor`, PARE
+A FASE"*). **A RPC de cálculo é `security definer`: ela lê `cliente_documentos`
+sem que o alcance de leitura pela TELA mude em nada.**
+
+O que entra em `clientes` são **três colunas de POLÍTICA fiscal** — `municipio_ibge`,
+`retencao_federal`, `iss_retido` (§4.5) —, **nenhuma delas dado pessoal**.
+**Tamanho:** um `alter table` de três colunas nuláveis sem default (não reescreve
+a tabela), três campos novos na ficha do cliente — **o campo de documento já
+existe na tela** (`AddClienteDialog.tsx`, `salvarDocumento`) — e um teste.
 
 **(b) O parâmetro fiscal é versionado por vigência.** Não é zelo: **a alíquota
 muda todo ano da transição** (§2.1), e uma fatura emitida em dezembro de 2026
@@ -118,10 +135,11 @@ não vai entrar — **é exatamente o defeito que F4 existe para acabar**. §4.1
 
 **O tamanho total da fase, declarado:** duas migrations (uma delas de ~1.400
 linhas), **duas tabelas novas** (`parametros_fiscais`, `fatura_tributos`), **uma
-tabela de referência** (`simples_faixas`), **dois enums**, **cinco colunas** em
+tabela de referência** (`simples_faixas`), **dois enums**, **três colunas** em
 `clientes`, **dois verbos** novos com concessão retroativa (`parametrizar_fiscal`
 e `gerir_clientes` — §4.5), **quatro auxiliares**, **duas RPCs novas**, **quatro
-RPCs republicadas**, **duas policies da `0052` republicadas**, **uma página
+RPCs republicadas**, **QUATRO policies de escrita republicadas** (duas da `0052`,
+em `clientes`, e duas da `0055`, em `cliente_documentos` — §4.5), **uma página
 nova** (sem aba nova — §8.1), e um bloco de retenção que multiplica lançamentos
 por fatura. **Isto é maior que Faturamento.** Está declarado.
 
@@ -497,9 +515,10 @@ Mesmo motivo da `0059`/`0060`, e ele não tem contorno: **o Postgres não permit
 usar um valor de enum na mesma transação em que ele foi acrescentado** (55P04,
 *"unsafe use of new value of enum type"*). A `0062` **usa**
 `'parametrizar_fiscal'` em `posso_no_setor(...)`, nas guardas e na concessão
-retroativa aos cargos nível 1, e **usa `'gerir_clientes'`** nas duas policies de
-escrita de `clientes` que ela republica (§4.5) e na concessão retroativa. Logo os `alter type`
-ficam sozinhos na `0061`.
+retroativa aos cargos nível 1, e **usa `'gerir_clientes'`** nas **quatro**
+policies de escrita que ela republica — as duas de `clientes` (`0052`) e as duas
+de `cliente_documentos` (`0055`), §4.5 — e na concessão retroativa. Logo os
+`alter type` ficam sozinhos na `0061`.
 
 ⚠️ **`0061` não ganha nada além dos dois `alter type`** — nem um `comment on`
 que mencione os verbos novos. Instrução literal de `0059:9-11`, com precedente
@@ -566,10 +585,27 @@ begin
       '0062: a 0061 nao rodou -- achei % dos 2 verbos novos no enum', v_n;
   end if;
 
-  -- 4. `clientes` existe e ainda NAO tem as colunas desta fase (ancora de
-  --    que a 0052 e a que esperamos).
+  -- 4. `clientes` existe (ancora de que a 0052 e a que esperamos).
   if to_regclass('public.clientes') is null then
     raise exception '0062: clientes nao existe -- a 0052 nao esta aplicada';
+  end if;
+
+  -- 5. 🔴 `cliente_documentos` EXISTE. E de onde o calculo le se o tomador e
+  --    PF ou PJ (4.5). Sem a 0055 aplicada, `calcular_tributos_da_fatura`
+  --    morreria com 42P01 na PRIMEIRA emissao fora do Simples -- em runtime,
+  --    com a migration tendo aplicado verde.
+  if to_regclass('public.cliente_documentos') is null then
+    raise exception
+      '0062: cliente_documentos nao existe -- a 0055 nao esta aplicada, e e dela que sai PF x PJ';
+  end if;
+
+  -- 6. E a coluna `tipo` dela e a REGUA de PF x PJ (4.5). Se ela sumir ou
+  --    mudar de nome, o ramo de retencao passa a nao decidir nada.
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public'
+                    and table_name  = 'cliente_documentos'
+                    and column_name = 'tipo') then
+    raise exception '0062: cliente_documentos sem a coluna tipo -- a regua de PF x PJ sumiu';
   end if;
 end $$;
 ```
@@ -784,12 +820,56 @@ uma correção manual.
 predicado de espaço**, porque é dado público de lei. `insert/update/delete`
 revogados de `authenticated`: quem escreve é migration.
 
-### 4.5 Bloco D — as cinco colunas em `clientes` (§1.3a)
+### 4.5 Bloco D — as TRÊS colunas de política em `clientes`, e a régua de PF × PJ (§1.3a)
+
+#### 🔴 De onde sai "PF ou PJ" — e por que NÃO se conta dígito
+
+**A régua é `cliente_documentos.tipo`, e ela é uma coluna declarada:**
 
 ```sql
-alter table public.clientes add column if not exists documento     text;
-alter table public.clientes add column if not exists tipo_pessoa   text;
-alter table public.clientes add column if not exists municipio_ibge text;
+-- Dentro de `calcular_tributos_da_fatura` (security definer, 4.9):
+select cd.tipo into v_tipo_documento
+  from public.cliente_documentos cd
+ where cd.espaco_id = v_espaco and cd.cliente_id = v_cliente;
+
+-- v_tipo_documento = 'cnpj' -> pessoa JURIDICA  -> a retencao federal alcanca
+-- v_tipo_documento = 'cpf'  -> pessoa FISICA    -> nao alcanca (Lei 10.833 art.30)
+-- v_tipo_documento IS NULL  -> NAO HA DOCUMENTO -> fail-closed, ver abaixo
+```
+
+🔴 **Nada nesta fase conta dígito, e a razão é dura.** `cnpj_dv_valido`
+(`schema.sql:658-676`) aceita o **CNPJ alfanumérico** da IN RFB 2.229/2024 —
+`'^[0-9A-Z]{12}[0-9]{2}$'`, doze posições alfanuméricas maiúsculas + dois
+dígitos. Uma régua escrita como *"conte os dígitos: 11 é CPF, 14 é CNPJ"* seria
+implementada como `length(regexp_replace(documento, '[^0-9]', '', 'g'))`, e num
+CNPJ alfanumérico esse número **não é 14** — pode até ser 11. 🔴 **O resultado
+seria classificar uma PESSOA JURÍDICA como pessoa física e deixar de reter
+IRRF e CSRF, em silêncio, com a fatura aplicando verde.** É o defeito exato que
+esta fase existe para não cometer.
+
+⚠️ **`length(documento) = 14` funcionaria hoje** — o gatilho
+`cliente_documento_valido()` (`0055:695-724`) normaliza para alfanumérico
+maiúsculo e exige 11 para `'cpf'` e 14 para `'cnpj'` **antes** de conferir o DV.
+**Ela ainda assim não é a régua**, porque seria uma **segunda** fonte da verdade
+sobre um fato que a coluna `tipo` já afirma, e duas réguas divergem no primeiro
+dia em que uma norma mudar o comprimento. **`tipo` é a única leitura.**
+
+⚠️ **E `tipo` é confiável porque o gatilho a amarra ao documento:** não existe
+linha com `tipo='cnpj'` e um CPF dentro, nem o contrário — o gatilho recusa com
+`22023` antes de gravar. **Coerência garantida na escrita é o que dispensa
+conferi-la na leitura.**
+
+🔴 **E NÃO existe coluna `tipo_pessoa` em `clientes`.** Além de duplicar o que
+`cliente_documentos.tipo` já diz, ela duplicaria também o enum
+**`public.tipo_pessoa`** — que **já existe** (`schema.sql:94`,
+`('fisica','juridica')`, usado por `perfis.tipo_pessoa`) e que a spec, num
+rascunho anterior, ia sombrear com um `text` de valores `'pf'`/`'pj'`. **Três
+vocabulários para o mesmo fato é como um deles começa a mentir.**
+
+#### As três colunas que entram — e as três são POLÍTICA, não dado pessoal
+
+```sql
+alter table public.clientes add column if not exists municipio_ibge   text;
 alter table public.clientes add column if not exists retencao_federal text;
 alter table public.clientes add column if not exists iss_retido       text;
 ```
@@ -800,24 +880,19 @@ no PG 17:
 
 | Constraint | Regra |
 |---|---|
-| `clientes_tipo_pessoa_conhecido` | `tipo_pessoa is null or tipo_pessoa in ('pf','pj')` |
-| `clientes_documento_digitos` | `documento is null or documento ~ '^[0-9]{11}$' or documento ~ '^[0-9]{14}$'` |
-| `clientes_documento_coerente` | `documento is null or tipo_pessoa is null or (tipo_pessoa='pf') = (length(documento)=11)` |
 | `clientes_retencao_federal_conhecida` | `retencao_federal is null or retencao_federal in ('automatico','nunca','sempre')` |
 | `clientes_iss_retido_conhecido` | `iss_retido is null or iss_retido in ('automatico','nunca','sempre')` |
 | `clientes_ibge_formato` | `municipio_ibge is null or municipio_ibge ~ '^[0-9]{7}$'` |
 
-⚠️ **Nuláveis e SEM default, os cinco.** `add column` de coluna nulável sem
+⚠️ **Nuláveis e SEM default, as três.** `add column` de coluna nulável sem
 default **não reescreve a tabela** — `clientes` está viva em produção desde
 03/09. E o nulo em `retencao_federal` **é lido como `'automatico'`** pela função
 de cálculo, via `coalesce(cl.retencao_federal, 'automatico')`: um default no
 schema e um `coalesce` na leitura discordariam no dia em que um deles mudasse.
 
-🔴 **`documento` NÃO ganha índice único.** Precedente literal de `0052:85-89`:
-duas "Padaria Central" reais coexistem, e o mesmo CNPJ pode aparecer duas vezes
-por erro de cadastro que o produto **avisa** e não bloqueia. Ganha índice
-**simples**, porque a busca por CNPJ é o caminho da tela:
-`create index if not exists idx_clientes_documento on public.clientes (espaco_id, documento) where documento is not null;`
+⚠️ **Nenhum índice novo em `clientes`.** A busca por CNPJ já tem o seu:
+`uq_cliente_documento_por_espaco`, em `cliente_documentos` (`0055:681`). Criar um
+segundo aqui exigiria a coluna que esta fase recusa.
 
 **`clientes` NÃO é selada** — a tela edita. É cadastro do tomador, e o erro nele
 é visível no documento. **`parametros_fiscais` é selada** — é a identidade
@@ -839,22 +914,34 @@ com equipe comercial de verdade, 'só o dono edita' é inviável na semana 1. É
 decisão com maior chance de o dono reverter."*
 
 🔴 **Esta fase é o dia em que ela deixa de ser inviável e passa a ser
-BLOQUEANTE.** Fora do Simples, `emitir_fatura` **RECUSA** enquanto
-`clientes.tipo_pessoa` for nulo (§5.2). Sem abrir a escrita, o caminho que a
-mensagem de erro ensina — *"abra o cadastro do cliente e informe o CNPJ"* —
-**termina numa tela que o operador não pode salvar**, e ele recebe zero linhas
-afetadas e sucesso (RLS **filtra** no `update`, não levanta `42501`). O
+BLOQUEANTE.** Fora do Simples, `emitir_fatura` **RECUSA** enquanto o cliente
+**não tiver linha em `cliente_documentos`** (§5.2). Sem abrir a escrita, o
+caminho que a mensagem de erro ensina — *"abra o cadastro do cliente e informe o
+CNPJ ou o CPF"* — **termina numa tela que o operador não pode salvar**. O
 faturamento da empresa passa a depender de o dono estar disponível para digitar
 um CNPJ. **Nenhum ERP faz o cadastro do tomador depender do sócio.**
+
+🔴 **E é POR ISSO que `gerir_clientes` sobrevive à decisão de usar
+`cliente_documentos`, em vez de sair com as colunas que não nasceram.** A
+necessidade que criou o verbo **não era editar colunas**; era **desbloquear o
+faturamento sem chamar o sócio**, e essa necessidade não se mexeu de lugar — só
+o **endereço** do campo bloqueante mudou, de `clientes.documento` para
+`cliente_documentos.documento`. ⚠️ **O sintoma que o `CLAUDE.md` manda caçar
+apareceria aqui invertido:** cortar o verbo porque "as colunas dele não existem
+mais" seria justificar uma decisão de alçada por **onde uma coluna foi parar** —
+custo de construção, não negócio. **O que muda não é se o verbo existe: é o
+alcance dele.**
 
 ⚠️ **E as duas objeções que restavam caíram sozinhas:** o 55P04 já é pago — esta
 fase **já tem** a `0061` só para valores de enum (§4.0), que é exatamente o
 *"conserto que ninguém procurou"* do `CLAUDE.md`; e o verbo nasce **com ponto de
-aplicação**, nas duas policies de escrita de `clientes` que esta fase republica, dentro de
-`supabase/migrations`, que é zona de motor de `permissoes.spec.ts`.
+aplicação**, nas **quatro** policies de escrita que esta fase republica, dentro
+de `supabase/migrations`, que é zona de motor de `permissoes.spec.ts`.
 
 **Portanto: `0061` cria também o verbo `gerir_clientes`, e a `0062` republica
-`clientes_insert` e `clientes_update` — DUAS, e não as três de escrita:**
+QUATRO policies — `clientes_insert` e `clientes_update` (da `0052`) e
+`cliente_documentos_insert` e `cliente_documentos_update` (da `0055`). Nas duas
+tabelas, o `delete` FICA como está: só o dono apaga.**
 
 ```sql
 drop policy if exists clientes_insert on public.clientes;
@@ -871,20 +958,60 @@ create policy clientes_update on public.clientes
   with check (espaco_id in (select public.espacos_meus_como_dono())
               or coalesce(public.posso_no_setor(espaco_id, null, 'gerir_clientes'), false));
 
---  🔴 `clientes_delete` NAO E REPUBLICADA. Fica como a 0052 a escreveu: so o
--- dono do espaco apaga cliente. Ver o bloco logo abaixo.
+--  🔴 E AS DUAS DE `cliente_documentos` (0055:892-902) -- E ELAS SAO O QUE
+-- DESTRAVA O FATURAMENTO. Sem estas duas, o operador com `gerir_clientes`
+-- edita o cadastro do cliente e AINDA ASSIM nao consegue gravar o CNPJ, que e
+-- o campo que a emissao exige. O verbo entregaria menos do que o rotulo dele
+-- promete e menos do que a mensagem de erro ensina.
+drop policy if exists cliente_documentos_insert on public.cliente_documentos;
+create policy cliente_documentos_insert on public.cliente_documentos
+  for insert to authenticated
+  with check (espaco_id in (select public.espacos_meus_como_dono())
+              or coalesce(public.posso_no_setor(espaco_id, null, 'gerir_clientes'), false));
+
+drop policy if exists cliente_documentos_update on public.cliente_documentos;
+create policy cliente_documentos_update on public.cliente_documentos
+  for update to authenticated
+  using      (espaco_id in (select public.espacos_meus_como_dono())
+              or coalesce(public.posso_no_setor(espaco_id, null, 'gerir_clientes'), false))
+  with check (espaco_id in (select public.espacos_meus_como_dono())
+              or coalesce(public.posso_no_setor(espaco_id, null, 'gerir_clientes'), false));
+
+--  🔴 `clientes_delete` e `cliente_documentos_delete` NAO SAO REPUBLICADAS.
+-- Ficam como a 0052 e a 0055 as escreveram: so o dono do espaco apaga. Ver o
+-- bloco logo abaixo.
+--  🔴 `cliente_documentos_select` TAMBEM NAO E TOCADA: ler o documento continua
+-- exigindo escopo `tudo`. E o ponto inteiro da decisao desta fase.
 ```
 
-🔴 **`clientes_delete` NÃO é tocada, e a ausência é decisão de domínio.** O
+🔴 **ESCREVER SEM PODER LER — e isso é deliberado, não descuido.** Um operador
+com `gerir_clientes` e escopo `setor` passa a **gravar** o documento e continua
+**sem lê-lo**: `cliente_documentos_select` exige escopo `tudo`, e nada nesta fase
+a afrouxa. **É exatamente a assimetria que o negócio pede** — quem cadastra o
+tomador tem o CNPJ na mão, na nota que o cliente mandou; quem não cadastra não
+precisa dele para nada. A tela já sabe conviver com isso: `clientes.tem_documento`
+(`0055:735`) diz **se** existe documento sem dizer **qual**, e
+`estadoDoDocumento` (`lib/vendas.ts`) já distingue *"sem documento cadastrado"*
+de *"sem acesso a este dado"*. **Nenhuma linha nova de UI é necessária para o
+documento.**
+⚠️ **O preço, declarado:** `uq_cliente_documento_por_espaco` é único por espaço,
+então um `insert` que colida devolve **`23505`** — e isso revela a quem escreve
+que *algum* cliente daquela empresa já tem aquele documento, sem revelar qual.
+É um oráculo estreito sobre um número que quem escreve **já digitou**. **Dívida
+229.**
+
+🔴 **Os DOIS `delete` NÃO são tocados, e a ausência é decisão de domínio.** O
 rótulo do verbo na tela de cargos é **"Cadastrar e editar clientes"** (§8.1), e
 ele diz exatamente o que a pessoa pode. Um `delete` escondido atrás desse rótulo
 seria o administrador do espaço **concedendo apagar** enquanto lê **cadastrar e
 editar** — privilégio que ninguém pediu, na tela que existe para dizer quem pode
-o quê.
+o quê. ⚠️ **E em `cliente_documentos` isso vale com força extra:** apagar o
+documento **volta a bloquear a emissão** para aquele cliente, sem que quem apagou
+consiga sequer ler o que apagou.
 
 ⚠️ **E o domínio concorda com o rótulo, não o contrário.** A necessidade que
-abriu este bloco (§4.5, acima) é **uma só**: sem `tipo_pessoa` preenchido a
-emissão recusa, e o faturamento não pode depender de o sócio estar disponível
+abriu este bloco (§4.5, acima) é **uma só**: sem documento cadastrado a emissão
+recusa, e o faturamento não pode depender de o sócio estar disponível
 para digitar um CNPJ. **Nada nela é sobre apagar.** Apagar um cliente remove uma
 contraparte do histórico — de faturas, de contratos, do funil —, é ato raro, e o
 mercado o trata como ato de administrador (quando não o substitui por
@@ -903,15 +1030,16 @@ membro do espaço, como a `0052` decidiu. O que muda é só quem **escreve**.
 ⚠️ **`oportunidades` NÃO é tocada.** Ela é do funil, não do cadastro do tomador,
 e nada nesta fase depende dela. Fica como está — **dívida 224**.
 
-⚠️ 🔴 **E o preço da LEITURA, declarado: `documento` ficou fora da `0052` DE
-PROPÓSITO** (`0052:19-23`), porque sob RLS "lê-todos-do-espaço" o **CPF de um
-cliente pessoa física fica legível por todo membro** — e RLS é por linha, não
-por coluna. Esta fase traz a coluna porque **sem saber se o tomador é PJ o
-`11.3` não decide nada** (§1.3a), e traz **sem** o mascaramento que a `0052`
-prometia para a fase 2. **Isso é consequência assumida, não descuido:** o
-cadastro de PF é minoria na carteira de uma prestadora de serviços B2B, e o
-bloqueio de faturamento é diário. **Dívida 225**, e ela é a primeira candidata
-do `5.5` (cadastro definitivo).
+🔴 **E o preço da LEITURA — que esta fase NÃO paga, e essa é a notícia.** A
+`0052` deixou o documento fora de `clientes` **de propósito** (`0052:19-23`),
+porque sob RLS "lê-todos-do-espaço" o **CPF de um cliente pessoa física ficaria
+legível por todo membro** — e RLS é por linha, não por coluna. A `0055` resolveu
+isso pondo o documento em **tabela irmã com leitura restrita a escopo `tudo`**, e
+escreveu no cabeçalho: *"Divida 78 fechada."* 🔴 **Esta fase LÊ de lá e não copia
+nada:** o cálculo é `security definer` e enxerga a linha sem que ninguém na tela
+passe a enxergá-la. **O alcance de leitura pela interface não muda em NENHUM
+byte** — nem para o dono, nem para o escopo `tudo`, nem para o escopo `setor`.
+**A dívida 78 continua fechada, e a dívida 225 não chega a existir** (§12).
 
 ### 4.6 Bloco E — `fatura_tributos` (`11.2` + `11.3`)
 
@@ -1389,7 +1517,7 @@ escreve em lugar nenhum** — nem em `parametros_fiscais`, nem em
 | 4 | 🔴 `p_total <= 0` ou `p_total` é `NaN` | `22023` | `o valor a simular precisa ser positivo` |
 | 5 | 🔴 `p_parametros` é nulo **e** não há linha em vigor em `p_data` | `22023` | a **mesma** mensagem da §5.2: `esta empresa ainda não tem parâmetros fiscais para <dd/mm/aaaa> …` |
 | 6 | 🔴 chave desconhecida em `p_parametros` (a lista taxativa da §4.9) — **ou** `p_parametros` não-nulo **sem** a chave `regime` | `22023` | `o campo "<chave>" não existe nos parâmetros fiscais` · sem `regime`: `a simulação precisa do regime tributário` |
-| 7 | 🔴 regime ≠ Simples, `p_cliente` informado, `tipo_pessoa` nulo **e** `retencao_federal = 'automatico'` | `22023` | a **mesma** mensagem da guarda 14 de `emitir_fatura` |
+| 7 | 🔴 regime ≠ Simples, `p_cliente` informado, **sem linha em `cliente_documentos`** **e** `retencao_federal = 'automatico'` | `22023` | a **mesma** mensagem da guarda 14 de `emitir_fatura` |
 
 🔴 **A guarda 3 usa o MESMO verbo da escrita, e isso é decisão.** Simular é ler
 a alíquota, a RBT12 e a folha em forma de resultado; quem não pode ver a linha
@@ -1397,7 +1525,7 @@ de parâmetro (§4.11) não pode vê-la por dentro de uma simulação. **Um verb
 leitura mais frouxo aqui seria o buraco que a policy da §4.11 fecha.**
 
 🔴 **A guarda 7 é o que impede a prévia de mentir.** Uma prévia que respondesse
-uma pergunta que a emissão **recusaria** (§5.2, cliente sem `tipo_pessoa`) faria
+uma pergunta que a emissão **recusaria** (§5.2, cliente sem documento) faria
 o contador parametrizar contra um número que nunca vai acontecer. É a mesma
 doutrina de N6 da `0060`, do lado de cá: **a prévia e a emissão respondem a
 mesma conta ou não há prévia.** Por isso as duas chamam
@@ -1405,8 +1533,8 @@ mesma conta ou não há prévia.** Por isso as duas chamam
 🔴 **E é por isso que ela carrega a quarta perna, `retencao_federal =
 'automatico'`: a condição é LITERALMENTE a da §5.2 e a da última linha da §7.1**,
 sem uma vírgula a mais. Uma guarda mais **larga** aqui quebraria a paridade pelo
-outro lado — com `'nunca'` ou `'sempre'` no cadastro, o `tipo_pessoa` **não
-decide nada** (a política do cliente já decidiu), a emissão passa e grava
+outro lado — com `'nunca'` ou `'sempre'` no cadastro, **o documento não decide
+nada** (a política do cliente já decidiu), a emissão passa e grava
 `'dispensado_regime'` ou retém, e uma prévia que recusasse esse mesmo documento
 faria o contador acreditar que a fatura não sai. **Paridade é nos DOIS sentidos:
 a prévia não pode responder o que a emissão recusa, nem recusar o que a emissão
@@ -1458,8 +1586,9 @@ em produção** quando a `0062` rodar.
 para evitar o `drop`** — é porque **o dado que a retenção precisa não pertence à
 chamada**:
 
-- **quem** sofre retenção é decidido pelo **tomador** → mora em `clientes`
-  (`tipo_pessoa`, `retencao_federal`), preenchido no cadastro;
+- **quem** sofre retenção é decidido pelo **tomador** → mora em
+  `cliente_documentos` (`tipo`: PF × PJ) e em `clientes` (`retencao_federal`),
+  preenchidos no cadastro;
 - **quanto** é decidido pelo **prestador** → mora em `parametros_fiscais`;
 - **quando** é decidido pela **data do fato gerador** → sai de `faturas` e de
   `fatura_itens`.
@@ -1884,12 +2013,16 @@ folha de 12 meses não podem depender só disso.
 ⚠️ **Nenhuma policy de escrita nas três.** As três são **seladas**: quem escreve
 é RPC `security definer` e migration.
 
-🔴 **E DUAS policies de escrita de `clientes` são republicadas** (§4.5) —
-`clientes_insert` e `clientes_update` —, com `gerir_clientes` ao lado do dono. É
-a única tabela de fase anterior cuja RLS esta migration toca, e o motivo é de
-negócio: a fase torna o cadastro do tomador **pré-requisito de faturar**.
-**`clientes_delete` (só o dono apaga — §4.5), `clientes_select`, `oportunidades`
-e tudo o mais da `0052` ficam intocados** — a asserção 19 é a âncora disso.
+🔴 **E QUATRO policies de escrita são republicadas** (§4.5) — `clientes_insert` e
+`clientes_update` (da `0052`), `cliente_documentos_insert` e
+`cliente_documentos_update` (da `0055`) —, todas com `gerir_clientes` ao lado do
+dono. São as **duas** tabelas de fase anterior cuja RLS esta migration toca, e o
+motivo é de negócio: a fase torna o cadastro do tomador **pré-requisito de
+faturar**. 🔴 **`cliente_documentos_select` NÃO é tocada — ler o documento
+continua exigindo escopo `tudo`**, e é isso que mantém a dívida 78 fechada.
+**Os dois `delete` (só o dono apaga — §4.5), `clientes_select`, `oportunidades`
+e tudo o mais da `0052` e da `0055` ficam intocados** — as asserções 19 e 23
+são a âncora disso.
 
 ### 4.12 Bloco K — grants
 
@@ -1905,12 +2038,41 @@ revoke all on public.parametros_fiscais from anon;
 revoke all on public.fatura_tributos    from anon;
 revoke all on public.simples_faixas     from anon;
 
---  AS COLUNAS NOVAS DE `clientes` PRECISAM DE GRANT EXPLICITO se o grant de
--- coluna da fase de Comercial for por lista. Conferido na ASSERCAO 11 (9.1) --
--- a 10 e a das QUATRO RPCs da 0060 que nao podem perder o execute no replace.
-grant update (documento, tipo_pessoa, municipio_ibge,
-              retencao_federal, iss_retido) on public.clientes to authenticated;
+--  🔴 AS TRES COLUNAS NOVAS DE `clientes` PRECISAM DE GRANT DE COLUNA, E NAS
+-- DUAS LISTAS. A 0055:789-800 derrubou o grant de TABELA CHEIA em `clientes` e
+-- reconcedeu POR LISTA: ONZE colunas no `update` e DOZE no `insert`. Como e
+-- `revoke` + `grant` (e nao grant incremental), AS LISTAS SAO REESCRITAS
+-- INTEIRAS -- omitir uma coluna antiga APAGA aquele campo do cadastro, com
+-- 42501 que so aparece quando alguem tenta editar.
+--  ⚠️ E FALTAR NO `insert` E O ERRO SILENCIOSO: criar um cliente ja com os
+-- dados fiscais levaria 42501 enquanto o `update` depois funcionaria -- o
+-- defeito pareceria intermitente. A propria 0055 avisa que este e o bloco mais
+-- facil de errar dela. Conferido na ASSERCAO 11 (9.1), nas DUAS listas.
+--  🔴 `tem_documento` FICA FORA DAS DUAS, como a 0055 a deixou: incluí-la faria
+-- a marca virar escrivivel e a distincao entre "sem acesso a este dado" e "sem
+-- documento cadastrado" passaria a poder MENTIR.
+revoke update on table public.clientes from authenticated;
+revoke update on table public.clientes from anon;
+grant update (nome, email, telefone, observacoes,
+              logradouro, numero, complemento, bairro, municipio, uf, cep,
+              municipio_ibge, retencao_federal, iss_retido)
+  on table public.clientes to authenticated;   -- QUATORZE colunas (11 + 3)
+
+revoke insert on table public.clientes from authenticated;
+revoke insert on table public.clientes from anon;
+grant insert (espaco_id, nome, email, telefone, observacoes,
+              logradouro, numero, complemento, bairro, municipio, uf, cep,
+              municipio_ibge, retencao_federal, iss_retido)
+  on table public.clientes to authenticated;   -- QUINZE colunas (12 + 3)
 ```
+
+🔴 **`cliente_documentos` NÃO ganha grant nenhum nesta fase, e a ausência é
+medida.** A `0055:915` já concedeu `select, insert, update, delete` de **tabela
+cheia** a `authenticated`; quem recorta ali é **a policy**, não o grant. **A
+consequência para o teste é direta:** o operador **sem** `gerir_clientes` que
+tentar `update` num documento recebe **zero linhas afetadas e SUCESSO** — RLS
+**filtra** —, **nunca `42501`**. É o par oposto das três tabelas seladas desta
+fase, e a diferença é exatamente o grant (§9.2, casos 17, 18 e 30b).
 
 🔴 **`grant select` explícito nas três tabelas novas é DECLARAÇÃO, não
 redundância.** O regime desde a `0055` é que tabela nova nasce só com `select`, e
@@ -2055,10 +2217,22 @@ PostgreSQL**. Precedente literal de `0059_down`.
    rollback, e apagá-las descasaria a conciliação bancária;
 4. `drop table public.parametros_fiscais`, `drop table public.simples_faixas`;
 5. `drop type public.regime_tributario`, `drop type public.tributo_fiscal`;
-6. **NÃO** remove as colunas de `clientes` — `documento` e `tipo_pessoa` são
-   cadastro que alguém digitou, e um `down` que apaga trabalho humano é pior que
-   a coluna sobrando;
-7. **NÃO** tira `parametrizar_fiscal` dos cargos: verbo inerte não faz mal.
+6. **NÃO** remove as três colunas de `clientes` — `municipio_ibge`,
+   `retencao_federal` e `iss_retido` são cadastro que alguém digitou, e um `down`
+   que apaga trabalho humano é pior que a coluna sobrando. ⚠️ **E o `down`
+   também não devolve as listas de `grant` de coluna às onze/doze da `0055`**:
+   revogar o `update` de três colunas que continuam existindo só faria o cadastro
+   parar de salvar campo que a tela ainda mostra;
+7. **NÃO** tira `parametrizar_fiscal` nem `gerir_clientes` dos cargos: verbo
+   inerte não faz mal;
+8. 🔴 **NÃO** toca a tabela `cliente_documentos` — nem o gatilho, nem a marca
+   `tem_documento`. **Ela é da `0055` e esta fase só a LÊ**;
+9. 🔴 **DEVOLVE as QUATRO policies de escrita ao texto original** — as duas de
+   `clientes` ao da `0052` e as duas de `cliente_documentos` ao da `0055`,
+   copiadas, com `espacos_meus_como_dono()` sozinho. ⚠️ **É o único item deste
+   `down` que fecha uma porta em vez de abrir**, e é o que importa: um verbo
+   inerte não faz mal, mas **escrita aberta por um verbo que a fase revertida
+   criou** faz.
 
 ---
 
@@ -2070,8 +2244,9 @@ PostgreSQL**. Precedente literal de `0059_down`.
 |---|---|---|---|
 | Regime, alíquotas, RBT12, folha, ISS | `parametros_fiscais` | RPC, com o verbo | **Sim, por vigência** |
 | Tabela dos anexos do Simples | `simples_faixas` | migration | **Sim, por vigência** (é lei) |
-| CNPJ/CPF, tipo de pessoa, município do cliente | `clientes` | a tela, com o verbo **`gerir_clientes`** — que **nasce nesta fase** (§4.5) | Não — é cadastro |
-| Política de retenção **daquele** cliente | `clientes.retencao_federal` | a tela, mesmo verbo | Não |
+| 🔴 **CNPJ/CPF do cliente — e com ele PF × PJ** | **`cliente_documentos`** (`documento` + `tipo`), da `0055` — **nunca `clientes`** | a tela **que já existe** (`salvarDocumento`), com o verbo **`gerir_clientes`**, que **nasce nesta fase** (§4.5) | Não — é cadastro |
+| Município (IBGE) do cliente | `clientes.municipio_ibge` | a tela, mesmo verbo | Não |
+| Política de retenção **daquele** cliente | `clientes.retencao_federal`, `clientes.iss_retido` | a tela, mesmo verbo | Não |
 | Item da LC 116 do serviço | `parametros_fiscais.iss_item_lc116` | RPC | Sim |
 
 ### 5.2 🔴 A doutrina do nulo, campo a campo
@@ -2081,9 +2256,25 @@ PostgreSQL**. Precedente literal de `0059_down`.
 | **linha de parâmetro inteira** | 🔴 `emitir_fatura` **RECUSA** (`22023`) | `esta empresa ainda não tem parâmetros fiscais para <dd/mm/aaaa> — abra Perfil da empresa › Fiscal e informe o regime tributário antes de faturar` |
 | `iss_aliquota` | ISS **não é calculado**; nenhuma linha de ISS aparece | banner na ficha: `ISS não parametrizado — nenhum ISS foi calculado nesta fatura` |
 | `irrf_aliquota` (fora do Simples) | IRRF **não é retido** | `IRRF não parametrizado — informe a alíquota (1,5% profissional ou 1% para limpeza, conservação, segurança, vigilância e locação de mão de obra)` |
-| `clientes.tipo_pessoa` **e** regime ≠ Simples **e** `retencao_federal='automatico'` | 🔴 `emitir_fatura` **RECUSA** (`22023`) | `não dá para saber se <nome do cliente> é pessoa física ou jurídica, e é isso que decide a retenção na fonte. Abra o cadastro do cliente e informe o CNPJ ou o CPF` |
-| `clientes.tipo_pessoa` **e** regime = Simples | **passa** — Simples não sofre retenção federal, o tomador não importa | — |
+| 🔴 **cliente SEM linha em `cliente_documentos`** **e** regime ≠ Simples **e** `retencao_federal='automatico'` | 🔴 `emitir_fatura` **RECUSA** (`22023`) | `não dá para saber se <nome do cliente> é pessoa física ou jurídica, e é isso que decide a retenção na fonte. Abra o cadastro do cliente e informe o CNPJ ou o CPF` |
+| **cliente sem documento** **e** regime = Simples | **passa** — Simples não sofre retenção federal, o tomador não importa | — |
 | `simples_rbt12` | 🔴 impossível: `check` da tabela impede a linha existir | — |
+
+🔴 **A linha ausente de `cliente_documentos` é NULO, e o nulo é fail-closed —
+nunca "não retém".** A retenção federal só existe PJ→PJ (Lei 10.833/2003,
+art. 30). **Não saber se o tomador é PJ NÃO é o mesmo que saber que ele não é** —
+e tratar as duas como iguais faria a fatura nascer **sem** IRRF e **sem** CSRF,
+com o título principal prometendo o bruto inteiro, que é **exatamente a mentira
+que F4 existe para acabar**. O erro seria silencioso dos dois lados: o Volt não
+avisa, e o cliente retém assim mesmo na hora de pagar. **Por isso a emissão
+recusa, e a mensagem ensina o caminho exato** — que agora **termina numa tela que
+o operador pode salvar** (§4.5, `gerir_clientes` nas policies de
+`cliente_documentos`).
+⚠️ **A guarda tem TRÊS pernas, e a terceira é a saída de emergência:** com
+`retencao_federal` em `'nunca'` ou `'sempre'`, o cadastro **já decidiu** e o
+documento não é consultado — a emissão passa. É como um condomínio ou um órgão
+sem CNPJ no cadastro continua faturável. **Asserção: caso 7 de §9.2** — e ele
+prova a recusa **e** a passagem, na mesma prova.
 
 🔴 **A perna `is null` vem EXPLÍCITA E PRIMEIRO em toda guarda**, com `22023`.
 Comparação não barra NULL: `null <= x` é NULL, e o `if` trata NULL como falso —
@@ -2277,14 +2468,22 @@ partiria a série. A UI desarquiva automaticamente ao usar? **Não** — dívida
 
 Prestador = o espaço. Tomador = o cliente da fatura.
 
-| Regime do prestador | `tipo_pessoa` do tomador | `retencao_federal` do cliente | IRRF | CSRF | ISS retido |
+**A coluna do tomador é `cliente_documentos.tipo`** — `'cnpj'` = pessoa
+jurídica, `'cpf'` = pessoa física, **ausência de linha** = documento não
+cadastrado (§4.5). **Nada aqui conta dígito.**
+
+| Regime do prestador | `cliente_documentos.tipo` do tomador | `retencao_federal` do cliente | IRRF | CSRF | ISS retido |
 |---|---|---|---|---|---|
 | `simples_nacional` | qualquer | qualquer | **não** — IN RFB 765/2007 | **não** — Lei 10.833 art. 32, II | conforme §6.4 |
-| `lucro_presumido` / `lucro_real` | `pj` | `automatico` ou `sempre` | **sim**, `irrf_aliquota` | **sim**, `csrf_aliquota` | conforme §6.4 |
-| `lucro_presumido` / `lucro_real` | `pf` | `automatico` | **não** — a lei alcança PJ→PJ | **não** | conforme §6.4 |
-| `lucro_presumido` / `lucro_real` | `pf` | `sempre` | **sim** | **sim** | conforme §6.4 |
+| `lucro_presumido` / `lucro_real` | `'cnpj'` (PJ) | `automatico` ou `sempre` | **sim**, `irrf_aliquota` | **sim**, `csrf_aliquota` | conforme §6.4 |
+| `lucro_presumido` / `lucro_real` | `'cpf'` (PF) | `automatico` | **não** — a lei alcança PJ→PJ | **não** | conforme §6.4 |
+| `lucro_presumido` / `lucro_real` | `'cpf'` (PF) | `sempre` | **sim** | **sim** | conforme §6.4 |
 | `lucro_presumido` / `lucro_real` | qualquer | `nunca` | **não** | **não** | conforme §6.4 |
-| `lucro_presumido` / `lucro_real` | **null** | `automatico` | 🔴 **RECUSA a emissão** (§5.2) | idem | idem |
+| `lucro_presumido` / `lucro_real` | **sem linha** | `automatico` | 🔴 **RECUSA a emissão** (§5.2) | idem | idem |
+
+⚠️ **O CNPJ alfanumérico cai na segunda linha desta tabela sem nenhum tratamento
+especial**, porque `tipo` já diz `'cnpj'` — e é essa a razão de a coluna ser a
+régua (§4.5). **Caso de teste 35.**
 
 **`retencao_federal='sempre'` com tomador PF existe** porque órgãos públicos,
 condomínios e algumas entidades sem CNPJ no cadastro do cliente retêm por norma
@@ -2308,7 +2507,7 @@ decide se `fatura_tributos` ganha linha. **A régua é uma frase:**
 |---|---|---|---|
 | Prestador no **Simples Nacional** | 🔴 **NÃO** — nenhuma linha de `irrf` nem de `csrf` | — | não |
 | `irrf_aliquota` (ou `csrf_aliquota`) **nula** no parâmetro, fora do Simples | 🔴 **NÃO** para aquele tributo | — | não |
-| Tomador **`pf`** com `retencao_federal='automatico'` | **SIM** | `'dispensado_regime'` | não |
+| Tomador **PF** (`cliente_documentos.tipo='cpf'`) com `retencao_federal='automatico'` | **SIM** | `'dispensado_regime'` | não |
 | `retencao_federal='nunca'`, qualquer tomador | **SIM** | `'dispensado_regime'` | não |
 | Retém, mas o valor do pagamento ≤ o piso (§7.2) | **SIM** | `'dispensado_minimo'` | não |
 | Retém | **SIM** | `'devido'` | **sim** |
@@ -2322,6 +2521,10 @@ decide se `fatura_tributos` ganha linha. **A régua é uma frase:**
   se lê como "calculamos e deu zero". É o mesmo motivo que recusou linha de CBS
   no Simples (§6.2): **obrigação que não existe não ganha linha.** Caso de
   teste 5.
+- 🔴 **E o tomador SEM DOCUMENTO não grava linha nenhuma, porque não chega a
+  haver emissão** — a fatura é recusada antes (§5.2). **Não confunda os dois
+  nãos:** o PF é *"sabemos que não retém"*; o sem documento é *"não sabemos"*, e
+  esse não vira linha, vira `22023`.
 - **Com o tomador PF, o número EXISTE.** A alíquota está parametrizada, a base é
   a do pagamento, e o que impediu a retenção foi **um fato do cadastro do
   tomador** — que muda. `'dispensado_regime'` é a resposta gravada à pergunta
@@ -2531,7 +2734,7 @@ vezes por mês. O lugar dela é **configuração**.
 | **Tela de cargos** (`/empresa/cargos`) | os **dois checkboxes novos**: `parametrizar_fiscal` → *"Definir os parâmetros fiscais da empresa"*, `gerir_clientes` → *"Cadastrar e editar clientes"*. 🔴 Os dois entram em `PERMISSOES` e em `ROTULO_PERMISSAO` de `app/src/lib/permissoes.ts` — sem isso o `Permissao` do TypeScript não os conhece e o checkbox não existe, com o verbo vivo no banco e invisível na tela |
 | **Ficha da fatura**, seção nova "Tributos e retenções" | `11.2` + `11.3`: o quadro completo |
 | **Diálogo de emissão** (a prévia da `0060`), bloco novo no rodapé | o bruto → retenções → líquido, **antes** de emitir |
-| **Cadastro do cliente**, seção nova "Dados fiscais" | CNPJ/CPF, tipo de pessoa, município, política de retenção |
+| **Cadastro do cliente**, seção nova "Dados fiscais" | 🔴 **TRÊS campos, e nenhum deles é o documento**: município (código IBGE), política de retenção federal e política de ISS retido. ⚠️ **O CPF/CNPJ NÃO nasce aqui — ele já existe na tela**, gravado por `salvarDocumento` em `cliente_documentos` (`AddClienteDialog.tsx`), com `estadoDoDocumento` distinguindo *"sem documento"* de *"sem acesso a este dado"*. **Nenhum campo de documento novo, nenhum campo de "tipo de pessoa": o `tipo` sai do documento que já se digita** (§4.5) |
 | **Lançamentos** | o título de retenção aparece como despesa pendente, com o nome que o §7.4 dá |
 
 ### 8.2 O quadro "Tributos e retenções" — a forma exata
@@ -2600,7 +2803,7 @@ recebível.
 |---|---|
 | Sem parâmetros | **Esta empresa ainda não tem parâmetros fiscais.** Sem eles o Volt não calcula tributo nem retenção — e **não emite fatura**. Informe o regime tributário para começar. `[Informar regime tributário]` |
 | Parâmetros sem ISS | **ISS não parametrizado.** Nenhum ISS foi calculado nesta fatura. Informe o município, o item da LC 116 e a alíquota nos parâmetros fiscais. |
-| Cliente sem tipo de pessoa | **Não dá para saber se este cliente é pessoa física ou jurídica**, e é isso que decide a retenção na fonte. `[Abrir cadastro do cliente]` |
+| Cliente sem documento cadastrado | **Não dá para saber se este cliente é pessoa física ou jurídica**, e é isso que decide a retenção na fonte. `[Abrir cadastro do cliente]` — 🔴 **e a tela sabe disso sem ler o documento:** o gatilho da `0055` mantém `clientes.tem_documento`, que **todo membro do espaço lê**, e diz **se** existe sem dizer **qual**. Ler `cliente_documentos` para montar este estado vazio exigiria escopo `tudo` e faria a tela **omitir o aviso em silêncio** para quem mais precisa dele |
 | Fatura do Simples | **Simples Nacional.** Os tributos estão no DAS da competência — o Volt não os separa. Este regime **não sofre** retenção federal (IN RFB 765/2007; Lei 10.833/2003, art. 32) e **fica fora do ano-teste de CBS e IBS em 2026** (LC 214/2025, art. 348): os dois seguem dentro do DAS. |
 | Fatura anterior à fase | **Fatura emitida antes da parametrização fiscal.** Não há apuração para ela. |
 
@@ -2735,14 +2938,14 @@ Ordem: do mais barato ao mais caro. Toda mensagem diz **o número achado**.
 | 1 | As **3 tabelas** da fase existem (`to_regclass` das três, não nulo) | `0062: falta a tabela <nome>` |
 | 2 | `regime_tributario` tem **3** valores e `tributo_fiscal` tem **10** | `0062: <enum> tem % valores, esperava %` |
 | 3 | `permissao_cargo` tem **15** valores e `parametrizar_fiscal` **e** `gerir_clientes` estão entre eles | `0062: o enum permissao_cargo tem % valores, esperava 15 -- a 0061 rodou?` |
-| 4 | `clientes` tem as **5 colunas novas** e as **6 constraints** por nome em `pg_constraint`; `fatura_tributos` tem `setor_id` e a constraint `fatura_tributos_setor_so_no_retido`; 🔴 **e tem `parametro_vigencia_inicio` e `explicacao`, as duas `not null`** — são o snapshot que substitui o embed em `parametros_fiscais` (§8.6), e sem elas a ficha da fatura fica muda para quem não tem `parametrizar_fiscal` | `0062: falta a constraint <nome> em <tabela>` / `0062: fatura_tributos sem <coluna> -- a ficha voltaria a depender de embed em parametros_fiscais` |
+| 4 | `clientes` tem as **3 colunas novas** e as **3 constraints** por nome em `pg_constraint`; 🔴 **e NÃO tem `documento` nem `tipo_pessoa`** — a coluna que esta fase recusou não pode ter voltado por um `alter table` copiado de um rascunho, e a ausência é o que mantém a dívida 78 fechada (§4.5); `fatura_tributos` tem `setor_id` e a constraint `fatura_tributos_setor_so_no_retido`; 🔴 **e tem `parametro_vigencia_inicio` e `explicacao`, as duas `not null`** — são o snapshot que substitui o embed em `parametros_fiscais` (§8.6), e sem elas a ficha da fatura fica muda para quem não tem `parametrizar_fiscal` | `0062: falta a constraint <nome> em <tabela>` / `0062: fatura_tributos sem <coluna> -- a ficha voltaria a depender de embed em parametros_fiscais` |
 | 5 | 🔴 **`emitir_fatura` tem EXATAMENTE 1 assinatura** em `pg_proc` (idem as outras três) | `0062: <fn> tem % assinaturas -- sobrecarga silenciosa` |
 | 6 | 🔴 **O corpo das quatro republicadas contém o marcador `-- 0062`**: `pg_get_functiondef(oid) like '%-- 0062 %'` | `0062: <fn> nao foi republicada -- a 0060 rodou DEPOIS?` |
-| 7 | 🔴 **Nenhuma chamada a `posso_no_setor` sem `coalesce`**: `pg_get_functiondef` das funções da fase não casa `~ 'if not[[:space:]]+public\.posso_no_setor'`, **e o `pg_get_expr` das DUAS policies republicadas de `clientes` (`clientes_insert`, `clientes_update`) não casa `~ 'or[[:space:]]+public\.posso_no_setor'`** | `0062: chamada a posso_no_setor sem coalesce -- FAIL-OPEN de permissao` |
+| 7 | 🔴 **Nenhuma chamada a `posso_no_setor` sem `coalesce`**: `pg_get_functiondef` das funções da fase não casa `~ 'if not[[:space:]]+public\.posso_no_setor'`, **e o `pg_get_expr` das QUATRO policies republicadas (`clientes_insert`, `clientes_update`, `cliente_documentos_insert`, `cliente_documentos_update`) não casa `~ 'or[[:space:]]+public\.posso_no_setor'`** | `0062: chamada a posso_no_setor sem coalesce -- FAIL-OPEN de permissao` |
 | 8 | **As 6 funções** da fase existem (4 auxiliares + 2 RPCs) | `0062: esperava 6 funcoes da fase, achei %` |
 | 9 | 🔴 **Privilégios, com os dois grupos opostos** — `definir_parametros_fiscais` e `previa_fiscal` com `execute` para `authenticated` e **zero** linhas para `PUBLIC`/`anon`; as **4 auxiliares** com **zero** para os três | `0062 repetiu o erro da 0046: PUBLIC/anon com EXECUTE (% linhas)` |
 | 10 | As **4 RPCs da `0060`** continuam com `execute` para `authenticated` **depois** do replace, e **zero** para `PUBLIC`/`anon` | `0062: <fn> perdeu o execute no replace` |
-| 11 | **Tabelas:** `authenticated` tem `select` nas 3 novas e **não tem** `insert/update/delete`; `anon` não tem nada; `authenticated` tem `update` nas 5 colunas novas de `clientes` | `0062: <tabela> nao esta selada / divida 130 de novo` |
+| 11 | **Tabelas:** `authenticated` tem `select` nas 3 novas e **não tem** `insert/update/delete`; `anon` não tem nada; 🔴 **`authenticated` tem `update` E `insert` nas 3 colunas novas de `clientes`** — as **duas** listas, porque faltar no `insert` só aparece quando alguém cria um cliente já com os dados fiscais (§4.12) — **e `tem_documento` continua FORA das duas** | `0062: <tabela> nao esta selada / divida 130 de novo` / `0062: <coluna> falta no grant de <verbo> de clientes -- 42501 no cadastro` / `0062: tem_documento entrou no grant -- a marca virou escrivivel` |
 | 12 | **`faturas` continua com exatamente 1 policy** e `fatura_itens` com 1 — âncora de que a `0060` **não foi tocada** | `0062: esperava 1 policy em faturas, achei % -- a 0060 foi editada` |
 | 13 | 🔴 **`fatura_tributos_select` NÃO nomeia `public.faturas`**: `pg_get_expr` da policy não casa `~ '\mfaturas\M'`. ⚠️ **Palavra inteira, molde da asserção 16 da `0060`** — o predicado nomeia `fatura_itens`, `fatura_tributos` e `fatura_emitida_por_mim`, e nenhum dos três contém a palavra `faturas`; é justamente por isso que a régua consegue ser binária | `0062: a policy de fatura_tributos referencia faturas -- 42P17 em runtime` |
 | 14 | 🔴 **Os QUATRO comentários reescritos batem com o que as funções fazem** (§4.10.1): `emitir_fatura` diz **SETE** chaves e **CATORZE** guardas (não cinco e doze); `cancelar_fatura` diz **DEZ** guardas (não nove — §4.10.2.1); `emitir_credito_de_fatura` nomeia `retencoes_mantidas` no retorno; `previa_de_fatura` nomeia `tributos` e `liquido_previsto`. **Nenhum deles pode conter o número velho** | `0062: o comentario de <fn> ainda diz <numero velho>` |
@@ -2754,6 +2957,12 @@ Ordem: do mais barato ao mais caro. Toda mensagem diz **o número achado**.
 | 20 | 🔴 **A metade POSITIVA do predicado de `fatura_tributos_select`** (§4.11): `pg_get_expr` da policy casa `\mfatura_itens\M` **e** `\mfatura_emitida_por_mim\M` **e** `\mmeus_setores\M`. ⚠️ **Sem ela a asserção 13 fica verde com o recorte apagado**: uma policy de uma perna só (`espacos_meus`) não nomeia `faturas`, passa na 13 e **abre o quadro fiscal de toda fatura do espaço a todo mundo**. As duas são as duas metades da mesma regra | `0062: fatura_tributos_select perdeu o recorte pela fatura (nao nomeia %) -- quem nao ve a fatura passa a ver a apuracao` |
 | 21 | 🔴 **`parametros_fiscais_select` existe, é a ÚNICA policy da tabela e nomeia o verbo:** `pg_get_expr` casa `\mparametrizar_fiscal\M` **e** `\mespacos_meus\M` **e** `\mespacos_escopo_tudo\M`. ⚠️ **É de CATÁLOGO por necessidade:** policy criada aberta (`using (true)`) ou sem o verbo aplica **verde**, e `select` sob RLS **filtra sem levantar** — RBT12 e folha da empresa inteira vazariam **em silêncio**, e até esta rodada o caso 17 (§9.2) era o único a pegar | `0062: parametros_fiscais tem % policies / o predicado nao nomeia parametrizar_fiscal -- RBT12 e folha abertas` |
 | 22 | 🔴 **A diferença da retenção recolhida a maior tem onde ficar** (§4.10.2.2): `fatura_tributos` tem a coluna `retido_a_maior` `not null` e as constraints `fatura_tributos_retido_a_maior_faixa` e `fatura_tributos_retido_a_maior_so_no_devido` em `pg_constraint`. **Sem a coluna, a nota de crédito contra DARF pago volta a não ter resposta** | `0062: fatura_tributos sem retido_a_maior -- a nota de credito contra retencao ja paga perde a diferenca` |
+| **23** | 🔴 **A `0055` só foi tocada onde esta fase declarou, e o LADO DA LEITURA não foi:** `cliente_documentos` continua com **4** policies; **`cliente_documentos_insert` e `cliente_documentos_update` nomeiam `gerir_clientes`**; 🔴 **`cliente_documentos_select` e `cliente_documentos_delete` NÃO o nomeiam**, e o `pg_get_expr` do `select` continua casando `\mespacos_escopo_tudo\M`. ⚠️ **É a asserção que guarda a dívida 78**, e ela é de catálogo por necessidade: afrouxar aquele `select` aplica **verde** e vaza CPF **em silêncio**, do jeito exato que a condição de parada do roteiro de Vendas descreve | `0062: esperava 4 policies em cliente_documentos, achei % -- a 0055 foi editada alem do declarado` / `0062: cliente_documentos_select perdeu espacos_escopo_tudo -- o CPF do cliente vazou para todo membro do espaco` |
+| **24** | 🔴 **A régua de PF × PJ é `cliente_documentos.tipo`, e nada conta dígito:** `pg_get_functiondef(calcular_tributos_da_fatura)` casa `\mcliente_documentos\M` **e NÃO** casa `'length('` junto de `documento`, nem `regexp_replace`, nem os literais `'11'`/`'14'` de comprimento. ⚠️ **Sem ela, um CNPJ alfanumérico vira "pessoa física" e a retenção some sem erro nenhum** (§4.5) | `0062: calcular_tributos_da_fatura nao le cliente_documentos -- de onde sai PF x PJ?` / `0062: a funcao conta digito do documento -- CNPJ alfanumerico seria lido como CPF` |
+
+⚠️ **São VINTE E QUATRO asserções**, e as duas últimas nasceram com a decisão de
+usar `cliente_documentos` (§4.5): a **23** guarda o lado que **não** pode mudar
+(a leitura), a **24** guarda o lado que mudou (a régua).
 
 🔴 **A asserção 6 é a mais importante da lista** e não tem equivalente na fase
 anterior. Ela pega o cenário que mais assusta: **alguém reaplica a `0060`
@@ -2774,8 +2983,8 @@ O arquivo aplica as migrations **em ordem** (`0060` → `0061` → `0062`) e o
 | 4 | **Lucro Presumido, tomador PJ, R$ 10.000** | 5 incidentes + 2 retidos; `irrf.valor = 150.00`; `csrf.valor = 465.00`; título principal `valor = 10000.00`; **2 títulos de retenção** com 🔴 **`tipo = 'saida'`** (o enum `tipo_transacao` **não tem** `'despesa'`), `efetivada=false`, `data = vencimento`, `categoria.tipo = 'despesa'` e `descricao` contendo o número da fatura, o nome do cliente e o vencimento |
 | 5 | **Simples Nacional, mesmo cenário** | **1** linha (`das`), **zero** retidos, **zero** títulos de retenção, 🔴 **zero linhas de `cbs` e de `ibs`**; o título principal continua `10000.00` |
 | 6 | 🔴 **A dispensa dos R$ 10,00, pelo PAGAMENTO** | fatura de R$ 900 em 12 vencimentos de R$ 75 → CSRF de R$ 3,49 por vencimento → **12 linhas** com `recolhimento='dispensado_minimo'` e **zero** títulos de retenção. A mesma fatura em 3× R$ 300 → **3 títulos**, de R$ 13,95 cada (âncora positiva no valor) |
-| 7 | 🔴 **Cliente sem `tipo_pessoa`, fora do Simples** | com `retencao_federal='automatico'`: `22023`, mensagem contém o **nome do cliente** — **em `emitir_fatura` E em `previa_fiscal`**, com a mesma mensagem. 🔴 **E a metade que prova a paridade pelo outro lado** (§4.9.1, guarda 7): o **mesmo** cliente sem `tipo_pessoa` com `retencao_federal='nunca'` → `emitir_fatura` **emite** (linhas de `irrf`/`csrf` com `recolhimento='dispensado_regime'`) **e** `previa_fiscal` **responde**, com a mesma lista de tributos. ⚠️ **Sem esta segunda metade, uma prévia mais rígida que a emissão passa verde** — a prévia recusaria um documento que a emissão aceita, e o contador acharia que a fatura não sai |
-| 8 | **Cliente sem `tipo_pessoa`, no Simples** | emite normalmente — a ramificação de F2 reduz o bloqueio sozinha |
+| 7 | 🔴 **Cliente SEM linha em `cliente_documentos`, fora do Simples — o fail-closed do nulo** (§5.2) | com `retencao_federal='automatico'`: `22023`, mensagem contém o **nome do cliente** — **em `emitir_fatura` E em `previa_fiscal`**, com a mesma mensagem. 🔴 **Âncora positiva obrigatória, senão o caso é um verde falso:** o **mesmo** espaço, o **mesmo** valor e um cliente **COM** documento `'cnpj'` → a emissão **passa**, com `irrf.valor = 150.00` e `csrf.valor = 465.00` — prova que o `22023` veio da ausência do documento e não de qualquer outra guarda. 🔴 **E a metade que prova a paridade pelo outro lado** (§4.9.1, guarda 7): o **mesmo** cliente sem documento com `retencao_federal='nunca'` → `emitir_fatura` **emite** (linhas de `irrf`/`csrf` com `recolhimento='dispensado_regime'`) **e** `previa_fiscal` **responde**, com a mesma lista de tributos. ⚠️ **Sem esta segunda metade, uma prévia mais rígida que a emissão passa verde** — a prévia recusaria um documento que a emissão aceita, e o contador acharia que a fatura não sai |
+| 8 | **Cliente sem documento, no Simples** | emite normalmente — a ramificação de F2 reduz o bloqueio sozinha; âncora positiva: **1** linha `das`, `valor > 0` |
 | 9 | 🔴 **Arredondamento *half up* em `numeric`** | base tal que o tributo dê `X,XX5` → arredonda **para cima**; e o valor gravado tem **exatamente 2 casas** |
 | 10 | 🔴 **Alíquota versionada** | duas vigências (2026 com COFINS 3%, 2027 com COFINS 0%); fatura emitida em 28/12/2026 → **3%**; fatura de 02/01/2027 → **0%**; e depois **reler a primeira** continua 3% |
 | 11 | 🔴 **Vigência retroativa recusada, e a NÃO-retroativa aceita** (guarda 7, §4.9) | com fatura **apurada e viva** emitida em 10/09: vigência `2026-09-01` → `22023`, e a mensagem contém `10/09/2026` **e** `11/09/2026`; vigência `2026-09-10` (o próprio dia da emissão) → **`22023` também** (a vigência do dia já valeria para ela). 🔴 **Âncoras positivas, e sem elas o caso não prova nada:** (a) vigência `2026-09-11` → **aceita**, e a releitura acha **2** linhas em `parametros_fiscais`; (b) num espaço com fatura emitida em 10/09 **sem** `fatura_tributos` (fatura anterior à fase), vigência `2026-09-01` → **aceita**; (c) com a fatura de 10/09 **cancelada**, vigência `2026-09-01` → **aceita** — é o que a mensagem promete ao dizer *"ou cancele as faturas"* |
@@ -2797,11 +3006,13 @@ O arquivo aplica as migrations **em ordem** (`0060` → `0061` → `0062`) e o
 | 27 | 🔴 **Simples com `cbs_aliquota`/`ibs_aliquota` preenchidas no parâmetro** | a emissão continua gravando **1** linha (`das`) e **zero** de `cbs`/`ibs` — o ramo do Simples **ignora** as duas colunas em 2026 (§6.2, LC 214/2025 art. 348). **Âncora positiva:** a linha `das` existe, com `recolhimento='devido'` e `valor > 0` |
 | 28 | 🔴 **`previa_fiscal` simula sem gravar nada** (§4.9.1) | com `p_parametros` preenchido e **nenhuma vigência no banco**: devolve `simulado = true`, `parametro_id is null`, a lista de tributos e o `liquido_previsto`. **Âncoras:** `count(*) from parametros_fiscais` = **0** depois da chamada, `count(*) from fatura_tributos` = **0**, `count(*) from transacoes` inalterado. E sem alçada (`parametrizar_fiscal` ausente) → **`42501`** — é `execute` de função, então **levanta**, não filtra. 🔴 **E a guarda 4, nas duas bordas:** `p_total = 0` → **`22023`** com a mensagem `o valor a simular precisa ser positivo` (a guarda é `<= 0`, e a mensagem promete "positivo"), e `p_total = 0.01` → **responde**, com a lista de tributos — âncora positiva, sem a qual a guarda podia estar recusando tudo |
 | 29 | 🔴 **`previa_fiscal` e `emitir_fatura` dão o MESMO número** | com `p_parametros` **nulo** e a vigência gravada, a lista de tributos da prévia é igual, linha a linha, à gravada pela emissão do mesmo documento. **É o teste estrutural de N6 do lado de `11.1`** |
-| 30 | 🔴 **`gerir_clientes` abre a escrita de `clientes`** (§4.5) | operador **não-dono** COM o verbo faz `update` no `tipo_pessoa` → **1 linha afetada** e a **releitura prova que o valor mudou**. O mesmo operador **SEM** o verbo → **zero linhas afetadas e SUCESSO** (RLS **filtra** no `update`, não levanta `42501`) e a releitura prova que **nada mudou**. ⚠️ E ele **continua lendo** a carteira nos dois casos — `clientes_select` não foi tocada. 🔴 **E a terceira perna, do §4.5:** o **mesmo operador COM o verbo** tenta `delete` no cliente → **zero linhas afetadas e SUCESSO** (RLS filtra), e a releitura prova que **o cliente continua lá** — `clientes_delete` não foi republicada e apagar continua sendo do dono. ⚠️ Fecha com a âncora oposta: o **dono** apaga o mesmo cliente e aí sim são **1** linha afetada e zero na releitura |
+| 30 | 🔴 **`gerir_clientes` abre a escrita de `clientes`** (§4.5) | operador **não-dono** COM o verbo faz `update` no `retencao_federal` (de nulo para `'nunca'`) → **1 linha afetada** e a **releitura prova que o valor mudou**. O mesmo operador **SEM** o verbo → **zero linhas afetadas e SUCESSO** (RLS **filtra** no `update`, não levanta `42501`) e a releitura prova que **nada mudou**. ⚠️ E ele **continua lendo** a carteira nos dois casos — `clientes_select` não foi tocada. 🔴 **E a terceira perna, do §4.5:** o **mesmo operador COM o verbo** tenta `delete` no cliente → **zero linhas afetadas e SUCESSO** (RLS filtra), e a releitura prova que **o cliente continua lá** — `clientes_delete` não foi republicada e apagar continua sendo do dono. ⚠️ Fecha com a âncora oposta: o **dono** apaga o mesmo cliente e aí sim são **1** linha afetada e zero na releitura |
 | 31 | 🔴 **O PISO É DO PAGAMENTO, NÃO DO SETOR** (§7.2) — o caso que a auditoria de 08/09 achou | fatura de **R$ 300 em DOIS setores de R$ 150 no MESMO vencimento**, Lucro Presumido, tomador PJ, `retencao_valor_minimo = 10.00`. **A soma passa do piso (R$ 13,95) e nenhuma das metades passa (R$ 6,98).** Assere: as **2** linhas de `csrf` têm `recolhimento='devido'` — **as duas**, e não uma —; a soma dos `valor` delas é **exatamente R$ 13,95**; existem **2** títulos de retenção de CSRF, um por setor, com `setor_id` do respectivo principal; e os valores são **R$ 6,98 e R$ 6,97** (o centavo do resto no setor de maior base — desempate por `setor_id` crescente quando as bases empatam, §7.2 passo 4). 🔴 **A âncora do outro lado, no mesmo teste:** os mesmos R$ 300 em **DOIS VENCIMENTOS** de R$ 150 → CSRF de R$ 6,98 em cada, `recolhimento='dispensado_minimo'` nas duas linhas e **zero** títulos de retenção. ⚠️ **Sem as duas metades no mesmo `it`, o teste não prova a separação dos eixos** — prova só um dos dois comportamentos, e é a diferença entre eles que é a regra |
 | 32 | 🔴 **A ficha da fatura aparece INTEIRA para quem tem `faturar` e não tem `parametrizar_fiscal`** (§8.6) | operador não-dono, com `faturar`, **sem** `parametrizar_fiscal`, sobre uma fatura que ele emitiu: `select` em `fatura_tributos` devolve as **N** linhas da apuração, e **`regime`, `parametro_vigencia_inicio` e `explicacao` vêm preenchidos em todas** — âncora positiva no conteúdo (`regime='lucro_presumido'`, `parametro_vigencia_inicio='2026-09-01'`, `explicacao` contendo `São Paulo` na linha de ISS), nunca só "não é nulo". 🔴 **E a âncora oposta, obrigatória:** o **mesmo** usuário lendo `parametros_fiscais` recebe **zero linhas** — a policy do §4.11 **continua fechada** e este caso não a afrouxou. ⚠️ **É o caso que o 17 não pega:** o 17 prova que a tabela está fechada; este prova que a tela **não precisa** dela |
-| 33 | 🔴 **`dispensado_regime` × linha nenhuma** (§7.1) | Lucro Presumido, `irrf_aliquota` e `csrf_aliquota` preenchidas, e **três clientes**: (a) tomador **`pf`** com `retencao_federal='automatico'` → linhas de `irrf` e `csrf` **existem**, com `recolhimento='dispensado_regime'`, `valor > 0`, `transacao_id is null`, e **zero** títulos de retenção; (b) tomador **`pj`** com `retencao_federal='nunca'` → idem; (c) o mesmo espaço **no Simples** → **zero** linhas de `irrf` e de `csrf`, e não `'dispensado_regime'` (caso 5). **Âncoras positivas nos três:** o título principal continua com `valor = 10000.00`, o `liquido_previsto` da emissão é **igual ao bruto** em (a) e (b) — nada foi descontado —, e a `explicacao` de (a) nomeia `pessoa física` e a de (b) nomeia o cadastro do cliente |
+| 33 | 🔴 **`dispensado_regime` × linha nenhuma** (§7.1) | Lucro Presumido, `irrf_aliquota` e `csrf_aliquota` preenchidas, e **três clientes**: (a) tomador com documento **`tipo='cpf'`** (PF) e `retencao_federal='automatico'` → linhas de `irrf` e `csrf` **existem**, com `recolhimento='dispensado_regime'`, `valor > 0`, `transacao_id is null`, e **zero** títulos de retenção; (b) tomador com documento **`tipo='cnpj'`** (PJ) e `retencao_federal='nunca'` → idem; (c) o mesmo espaço **no Simples** → **zero** linhas de `irrf` e de `csrf`, e não `'dispensado_regime'` (caso 5). **Âncoras positivas nos três:** o título principal continua com `valor = 10000.00`, o `liquido_previsto` da emissão é **igual ao bruto** em (a) e (b) — nada foi descontado —, e a `explicacao` de (a) nomeia `pessoa física` e a de (b) nomeia o cadastro do cliente |
 | 34 | 🔴 **O gestor setorial lê o quadro fiscal INTEIRO da fatura do setor dele** (§4.11) — o caso que a auditoria de 08/09 achou | operador **não-dono**, **sem** escopo tudo, alcance **só do setor A**, e uma fatura **emitida por outra pessoa** com item do setor A, Lucro Presumido, tomador PJ. **As duas metades, e nenhuma sozinha prova a regra:** (a) ele lê a linha **retida** de `irrf` com `setor_id` = **A** — âncora positiva no `valor`; (b) 🔴 ele lê **também** as linhas **incidentes** de `setor_id` **nulo** — `iss`, `pis`, `cofins`, `cbs` e `ibs`, as **cinco** —, com `regime` e `explicacao` preenchidos. ⚠️ **É a metade (b) que um `setor_id in (select meus_setores())` mataria**, e ela some **em silêncio**: `select` sob RLS filtra, e a tela mostraria um quadro fiscal pela metade sem uma linha de log. 🔴 **E a âncora oposta, obrigatória:** uma **segunda** fatura, do setor **B** e emitida por terceiro, devolve **zero linhas** para o mesmo usuário — o recorte continua existindo, e não virou `using (true)` |
+| **35** | 🔴 **CNPJ ALFANUMÉRICO é pessoa jurídica e sofre retenção** (§4.5) — o caso que nasceu com a decisão de usar `cliente_documentos` | cliente com documento **alfanumérico** válido (`^[0-9A-Z]{12}[0-9]{2}$`, DV conferido pelo gatilho da `0055`) e `tipo='cnpj'`, Lucro Presumido, R$ 10.000: a emissão grava `irrf` e `csrf` com `recolhimento='devido'`, `irrf.valor = 150.00`, `csrf.valor = 465.00`, e **2** títulos de retenção. 🔴 **A âncora que dá sentido ao caso:** o **mesmo** cenário com um CNPJ **só de dígitos** dá **exatamente os mesmos valores** — o documento não muda a conta, o `tipo` é que decide. ⚠️ **Este é o teste que uma régua de "contar dígitos" reprovaria**, e é por isso que ele existe: sem ele, `length(regexp_replace(documento,'[^0-9]','','g'))` passaria em toda a suíte e deixaria de reter em produção, em silêncio |
+| **36** | 🔴 **`gerir_clientes` abre a escrita de `cliente_documentos` e NÃO abre a leitura** (§4.5) | operador **não-dono**, **sem** escopo `tudo`, **com** `gerir_clientes`: (a) `insert` em `cliente_documentos` para um cliente do espaço → **sucesso**, e a releitura **pelo dono** prova que o documento está lá, normalizado; (b) 🔴 o **mesmo** operador faz `select` naquela linha → **zero linhas** — `cliente_documentos_select` não foi tocada e continua exigindo escopo `tudo`; (c) o mesmo operador lê `clientes.tem_documento` daquele cliente → **`true`**, que é como a tela sabe sem ver o documento; (d) o mesmo operador **SEM** o verbo tenta `update` no documento → **zero linhas afetadas e SUCESSO** (RLS **filtra**; o grant de tabela cheia da `0055:915` existe, logo **não** é `42501`) e a releitura pelo dono prova que **nada mudou**; (e) o operador **COM** o verbo tenta `delete` → **zero linhas afetadas e SUCESSO**, e a linha continua lá — `cliente_documentos_delete` não foi republicada. ⚠️ **A perna (b) é a que guarda a dívida 78**, e sem ela as outras quatro passariam num mundo em que o CPF vazou |
 
 ### 9.3 Unit das puras — `app/tests/fiscal.spec.ts`
 
@@ -2843,11 +3054,17 @@ valida à mão pelo roteiro (§15).
 - **A tabela dos anexos do Simples.** É dado semeado; testá-la é testar o
   `insert`. O que ganha teste é a **fórmula** (caso 23) e a **existência** do seed
   (asserção 15).
-- **Cada alíquota da tabela de decisão §7.1.** Os casos 4, 5, 7 e 8 cobrem as
-  quatro combinações que mudam de ramo; as demais linhas são a mesma perna com
+- **Cada alíquota da tabela de decisão §7.1.** Os casos 4, 5, 7, 8 e 35 cobrem as
+  combinações que mudam de ramo; as demais linhas são a mesma perna com
   outro número.
 - **A UI da parametrização.** É formulário; o portão dela é o `tsc -b`, o
   `jsx-a11y` e o roteiro do dono.
+- 🔴 **O documento do cliente VISÍVEL OU NÃO na tela**, para quem tem
+  `gerir_clientes` e **não** tem escopo `tudo`. O caso 36-b prova que a **policy**
+  filtra; ele **não** prova que nenhum caminho da interface exibe o valor — um
+  `select` embutido numa lista, uma "confirmação do que foi salvo". ⚠️ **É lacuna
+  DECLARADA, não esquecimento**, e quem a cobre é o **passo 8 do roteiro (§15)**,
+  que é **condição de parada da fase**.
 
 ### 9.6 Portão de fecho — não se corta
 
@@ -2905,7 +3122,11 @@ credenciais.
 -- Quem vai ficar impedido de faturar no minuto seguinte a aplicacao.
 select e.id, e.nome, e.cnpj,
        count(distinct c.id)  as contratos_vivos,
-       count(distinct cl.id) filter (where cl.tipo_pessoa is null) as clientes_sem_tipo
+       -- 🔴 A MARCA, e nao o documento: `tem_documento` e mantida pelo gatilho
+       -- da 0055 e diz SE existe sem dizer QUAL. O pre-voo roda no papel
+       -- privilegiado e poderia ler `cliente_documentos`, mas nao ha motivo
+       -- para trazer CPF de ninguem a um relatorio de janela de aplicacao.
+       count(distinct cl.id) filter (where not cl.tem_documento) as clientes_sem_documento
   from public.espacos e
   left join public.contratos c  on c.espaco_id = e.id and c.status = 'vigente'
   left join public.clientes  cl on cl.espaco_id = e.id
@@ -2990,7 +3211,16 @@ zero como opção visível, não como campo em branco.
 
 ---
 
-## 12. Dívidas que esta fase registra — **210 a 228**
+## 12. Dívidas que esta fase registra — **210 a 230** (a **225 não existe**)
+
+🔴 **E uma dívida que esta fase NÃO abre, e vale dizer o nome dela: a 78.** Um
+rascunho anterior desta spec punha `documento` e `tipo_pessoa` em `clientes` e
+registrava a **dívida 225** — que era, palavra por palavra, **a reabertura da 78,
+fechada pela `0055`**. A decisão de ler `cliente_documentos` (§4.5) **apagou a
+225 antes de ela existir**: nenhum dado pessoal muda de tabela, a leitura pela
+tela continua exatamente onde estava, e a 78 **continua fechada**. **A asserção
+23 (§9.1) e a perna (b) do caso 36 (§9.2) são o que impede alguém de reabri-la
+sem perceber.**
 
 | # | Dívida |
 |---|---|
@@ -3009,17 +3239,19 @@ zero como opção visível, não como campo em branco.
 | **222** | Não há **relatório** de retenções do período (o que o `11.6` usaria para a EFD-Reinf) |
 | **223** | 🔴 A empresa do Simples que optar pelo **regime regular** de IBS/CBS (janela até 30/09/2026, Resolução CGSN 186/2026) apura os dois **por fora do DAS** a partir do 1º semestre de 2027 — e o ramo do Simples desta fase **não produz** linha de CBS nem de IBS (§6.2). Quando o dono decidir a opção (§14, item 2), isto vira fase |
 | **224** | As policies de escrita de `oportunidades` continuam **só para o dono** (`0052`), enquanto o `insert` e o `update` de `clientes` passaram a aceitar `gerir_clientes` (§4.5). O funil ficou mais fechado que o cadastro, e não há motivo de domínio para isso — só não é problema **desta** fase. ⚠️ **O `delete` de `clientes` NÃO entra nesta dívida**: ele continua do dono **por decisão** (§13, item 10), não por omissão |
-| **225** | 🔴 `clientes.documento` entra **sem mascaramento**, e `clientes_select` continua liberando a linha inteira a todo membro do espaço: o **CPF de cliente pessoa física fica legível por qualquer um**. A `0052` adiou a coluna exatamente por isso (`0052:19-23`); esta fase a traz porque sem ela o `11.3` não decide nada. Conserto é o cadastro definitivo (`5.5`), com RPC de leitura recortada — o molde é `membros_do_espaco` |
+| **225** | 🔴 **NÃO EXISTE — e o número fica reservado de propósito.** Ela era *"`clientes.documento` entra sem mascaramento e o CPF fica legível por todo membro do espaço"*, e caiu quando a fase passou a ler `cliente_documentos` em vez de copiar o documento (§4.5). **O número não é reaproveitado**: uma dívida 225 nova, com outro assunto, faria qualquer leitura futura desta spec acreditar que o vazamento foi aceito |
 | **226** | ⚠️ **`previa_de_fatura` usa `current_date` como data de emissão** (§4.10.2), porque a assinatura não pode mudar (F6). Uma prévia aberta antes da meia-noite e emitida depois leria vigências diferentes — só morde na **virada de vigência**, e quem grava (a emissão) está sempre certo. Conserto real é a prévia devolver a data que usou e a tela recusar emitir se o dia virou |
-| **227** | ⚠️ **Operador com `gerir_clientes` não APAGA cliente** — `clientes_delete` continua só do dono (§4.5), porque o rótulo do verbo é *"Cadastrar e editar clientes"*. Cliente duplicado por engano se edita ou espera o dono. Conserto de mercado é **inativar** em vez de apagar, e isso é do cadastro definitivo (`5.5`) |
+| **227** | ⚠️ **Operador com `gerir_clientes` não APAGA cliente nem documento** — `clientes_delete` e `cliente_documentos_delete` continuam só do dono (§4.5), porque o rótulo do verbo é *"Cadastrar e editar clientes"*. Cliente duplicado por engano se edita ou espera o dono; documento digitado errado se **corrige por `update`**, que o verbo abre. Conserto de mercado é **inativar** em vez de apagar, e isso é do cadastro definitivo (`5.5`) |
 | **228** | 🔴 **A retenção recolhida a maior é REGISTRADA, não compensada nem restituída.** `fatura_tributos.retido_a_maior` (§4.10.2.2) diz **quanto** sobrou de crédito em cada apuração, e o Volt para aí: não abate o excedente do tributo devido (isso é `11.5`, **dívida 219**) e não emite PER/DCOMP — quem faz isso é o contador, por fora. ⚠️ **E o caminho inverso não existe:** se um dia a reapuração ficasse **maior** que o retido, seria retenção **a menor** e exigiria título complementar; esta fase usa `greatest(retido − reapurado, 0)` e **não gera** esse título, porque a nota de crédito só reduz a base |
+| **229** | ⚠️ **`gerir_clientes` ESCREVE em `cliente_documentos` sem LER** (§4.5), e o índice único por espaço vira um oráculo estreito: um `insert` que colida devolve **`23505`**, revelando que *algum* cliente daquela empresa já tem aquele documento — sem revelar qual, e sobre um número que quem escreve acabou de digitar. **Conserto é uma RPC `security definer` de gravação** que traduza a colisão para *"este documento já está em outro cliente"* sem deixar o `23505` cru chegar a quem não pode ler a linha. É do cadastro definitivo (`5.5`) |
+| **230** | ⚠️ **Corrigir o documento de um cliente é escrita CEGA para quem tem `gerir_clientes` e não tem escopo `tudo`**: ele não vê o valor atual antes de sobrescrever. Na prática o operador digita o que está na nota do cliente, e o gatilho de DV recusa lixo — mas **não há confirmação de "você está trocando X por Y"**. Conserto é o mesmo da 229 |
 
 ---
 
 ## 13. Assumido, revisar
 
 🔴 **Releia cada justificativa antes de fechar:** em Faturamento, **seis das dez**
-citavam custo de construir, e as seis mudaram. **Nenhuma das dez abaixo fala de
+citavam custo de construir, e as seis mudaram. **Nenhuma das ONZE abaixo fala de
 esforço, migration ou linha de código.**
 
 | # | Assumido | A base de mercado |
@@ -3033,7 +3265,8 @@ esforço, migration ou linha de código.**
 | **7** | **Anexo IV semeado e não consumido** | O Anexo IV (construção civil, vigilância, limpeza) **não inclui a CPP** na alíquota, e a empresa recolhe INSS patronal à parte — a conta de encargo é outra e depende de `14.3` (custo-hora e encargos), que não existe |
 | **8** | **CBS e IBS gravados com `recolhimento='informativo'` em 2026 — e SÓ fora do Simples** | LC 214/2025, art. 348: dispensa condicionada ao cumprimento das obrigações acessórias ([Planning](https://planning.com.br/dispensa-recolhimento-ibs-cbs-2026/), [EY](https://www.ey.com/pt_br/insights/tax/ibs-e-cbs-a-importancia-do-compliance)). Somá-los ao devido inventaria dívida; omiti-los esconderia o que vira dinheiro em 2027. 🔴 **O mesmo art. 348 EXCLUI o optante do Simples do ano-teste**, e o destaque na nota só é exigido dele em 04/01/2027 (NT 2025.002) — por isso o ramo do Simples não produz nenhuma das duas linhas ([e-Auditoria](https://www.e-auditoria.com.br/blog/das-no-simples-nacional-2026-o-que-muda-com-ibs-e-cbs/), [Contmatic](https://simplifique.contmatic.com.br/blogs/ibs-cbs-nfe-campos-obrigatorios-agosto-2026)) |
 | **9** | **Um verbo só (`parametrizar_fiscal`), e não dois** | Não há dois atos humanos a segregar: o cálculo não é ato, é consequência da emissão (que já tem `faturar`). O sensível na leitura — RBT12 e folha — é protegido pela policy, que usa o mesmo verbo |
-| **10** | 🔴 **`gerir_clientes` abre `insert` e `update` de `clientes`, e NÃO abre `delete`** — apagar cliente continua ato do dono (§4.5) | O rótulo do verbo na tela de cargos é *"Cadastrar e editar clientes"*, e o que o administrador do espaço concede tem de ser o que ele lê. A necessidade que criou o verbo é **uma**: o CNPJ do tomador é pré-requisito de faturar e não pode depender do sócio — nada nela é sobre apagar. Excluir uma contraparte remove histórico de faturas, contratos e funil; o mercado trata isso como ato de administrador, quando não o substitui por **inativação**. ⚠️ **O custo:** cliente duplicado por engano se edita, ou espera o dono — dívida 227 |
+| **10** | 🔴 **`gerir_clientes` abre `insert` e `update` de `clientes` E de `cliente_documentos`, e NÃO abre `delete` em nenhuma das duas** — apagar continua ato do dono (§4.5) | O rótulo do verbo na tela de cargos é *"Cadastrar e editar clientes"*, e o que o administrador do espaço concede tem de ser o que ele lê. A necessidade que criou o verbo é **uma**: o CNPJ do tomador é pré-requisito de faturar e não pode depender do sócio — nada nela é sobre apagar. Excluir uma contraparte remove histórico de faturas, contratos e funil; o mercado trata isso como ato de administrador, quando não o substitui por **inativação**. ⚠️ **O custo:** cliente duplicado por engano se edita, ou espera o dono — dívida 227 |
+| **11** | 🔴 **O verbo alcança a ESCRITA de `cliente_documentos` e NÃO a leitura** (§4.5) | Quem cadastra o tomador **tem o CNPJ na mão** — está na nota que o cliente mandou. Quem não cadastra não precisa dele para nada, e o `select` restrito a escopo `tudo` é o que mantém a dívida 78 fechada. **A alternativa seria abrir a leitura junto**, e ela expõe o CPF de todo cliente PF a quem só precisava digitar um CNPJ. ⚠️ **O custo:** escrita cega e um `23505` que funciona como oráculo estreito — dívidas 229 e 230 |
 
 ---
 
@@ -3063,7 +3296,7 @@ esforço, migration ou linha de código.**
 
 ---
 
-## 15. Roteiro manual do dono — 9 passos, com condições de parada
+## 15. Roteiro manual do dono — 10 passos, com condições de parada
 
 > Cada passo tem uma **condição de parada**. Ela não é sugestão: se ela ocorrer,
 > **pare, não continue para o passo seguinte, e registre o que viu.**
@@ -3107,7 +3340,24 @@ nível 2 para baixo, ninguém recebeu nada.
 não mudou nada".** É o sintoma exato de RLS filtrando um `update` sem verbo:
 **zero linhas afetadas e sucesso**, sem erro na tela.
 
-**Passo 8 — o primeiro faturamento de verdade, com o cliente certo.**
+**🔴 Passo 8 — a prova de que o documento NÃO vazou.** É o passo que guarda a
+dívida 78, e ele é do lado da leitura, não da escrita.
+Entre com um usuário de **escopo `setor`** que tenha recebido **`gerir_clientes`**
+no passo anterior. Abra a carteira de clientes e um cliente **pessoa física**.
+1. Ele **deve** conseguir digitar e salvar o CPF/CNPJ do cliente.
+2. Ele **deve** ver a marca de que existe documento, e a tela **deve** dizer que
+   ele não tem acesso ao valor.
+3. 🔴 **Ele NÃO PODE ver o CPF em lugar nenhum** — nem na ficha, nem na lista,
+   nem depois de salvar, nem numa "confirmação" do que acabou de gravar.
+🔴 **PARE A FASE se o CPF aparecer para esse usuário.** É a mesma condição de
+parada do roteiro manual de Vendas, e ela significa a mesma coisa: **vazamento de
+dado pessoal entre pessoas da mesma empresa**. Não é ajuste de tela — é a dívida
+78 reaberta, e a fase volta ao desenho (§4.5).
+⚠️ **A âncora positiva do passo:** entre com o **dono** e confirme que **ele** vê
+o CPF. Sem essa metade, uma tela quebrada que não mostra nada a ninguém passaria
+por segura.
+
+**Passo 9 — o primeiro faturamento de verdade, com o cliente certo.**
 Abra `/empresa/perfil › Fiscal`. **Antes de criar a vigência, use o bloco
 "Simular"** com um valor redondo e confira se o ISS e as retenções batem com o
 que o contador disse — a vigência **não se edita depois** (§3.4). Só então
@@ -3126,7 +3376,7 @@ tiver sido testado sozinho contra os R$ 10,00 e a fatura tiver saído sem
 retenção nenhuma:** é o defeito que o caso de teste 31 existe para pegar, e no
 mundo ele aparece só quando o cliente paga a menos.
 
-**Passo 9 — o mês seguinte, e a pergunta do contador.** Leve ao contador a lista
+**Passo 10 — o mês seguinte, e a pergunta do contador.** Leve ao contador a lista
 de retenções da competência e pergunte: *"o que o Volt calculou bate com o que os
 clientes retiveram, e com o que você compensou?"*
 🔴 **PARE e registre se a resposta for "não".** É a única prova real de que a
