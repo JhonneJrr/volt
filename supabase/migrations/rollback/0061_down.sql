@@ -1,0 +1,32 @@
+-- ============================================================================
+-- ROLLBACK DA 0061 -- ESTE ARQUIVO NAO E UMA MIGRATION.
+--
+-- ATENCAO -- ELE NAO DESFAZ NADA, E ISSO E UMA LIMITACAO DO POSTGRES, NAO UM
+-- ESQUECIMENTO. Nao existe `alter type ... drop value`. Um valor acrescentado
+-- a um enum e permanente; a unica forma de remove-lo seria recriar o tipo
+-- inteiro (drop type + create type), o que exigiria derrubar e recriar TODAS
+-- as colunas e funcoes que o referenciam -- `cargos.permissoes`,
+-- `espacos_onde_posso(permissao_cargo)`, `pode_outorgar_cargo`,
+-- `posso_gerir_contrato`, `posso_no_setor` e as policies de
+-- `transacoes`/`categorias`/`cargos`/`contratos`/`faturas`. Isso e destrutivo
+-- demais para um rollback e nao esta implementado aqui DE PROPOSITO. Mesmo
+-- precedente de rollback/0059_down.sql, rollback/0053_down.sql e
+-- rollback/0042_down.sql.
+--
+-- O que fazer se a fase Fiscal for revertida: rode o rollback da 0062
+-- primeiro. Os dois valores de enum ficam no banco sem nenhuma funcao nem
+-- policy consultando-os -- inertes, exatamente como `usar_consultor` ja ficou
+-- antes de ganhar motor. Isso nao abre buraco: verbo sem ponto de aplicacao
+-- nao concede nada.
+--
+-- ATENCAO -- os dois verbos ficam no enum PARA SEMPRE, e ficam tambem no array
+-- `permissoes` dos cargos que a 0062 alcancar (o rollback dela nao os retira:
+-- saber quem os tinha ANTES exigiria um registro que ninguem guardou).
+-- Inertes, pelo paragrafo acima.
+--
+-- REAPLICAR a 0062 depois de um rollback FUNCIONA: esta migration e
+-- `add value if not exists`, entao rodar de novo e no-op e a 0062 volta a
+-- encontrar os dois valores no lugar.
+-- ============================================================================
+
+-- Intencionalmente vazio. Ver o cabecalho.

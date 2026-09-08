@@ -169,8 +169,8 @@ test('o dialogo abre com nome, grau, escopo e permissoes nos dois grupos', async
   // Os DOIS grupos do canvas, nomeados.
   await expect(dialogo.getByText('Lançamentos', { exact: true })).toBeVisible();
   await expect(dialogo.getByText('Gestão e equipe', { exact: true })).toBeVisible();
-  // Os treze verbos, nenhum a mais (mesma contagem de `hierarquia.spec.ts`).
-  await expect(dialogo.getByRole('checkbox')).toHaveCount(13);
+  // Os quinze verbos, nenhum a mais (mesma contagem de `hierarquia.spec.ts`).
+  await expect(dialogo.getByRole('checkbox')).toHaveCount(15);
 
   // O botão NOMEIA o contexto — é o pedido do canvas (`:131`).
   await expect(dialogo.getByRole('button', { name: 'Criar cargo no grau 3' })).toBeVisible();
@@ -489,13 +489,17 @@ test('todo alvo do dialogo respeita o piso de 44px', async ({ page }) => {
   );
   const total = await alvos.count();
   // Âncora: 2 campos de texto (nome, grau) + 2 rótulos de campo ("Nome do
-  // cargo", "Grau") + 3 linhas de escopo + 13 linhas de verbo + 2 setas do
-  // stepper + "Criar cargo no grau 3" + "Cancelar" = 24.
+  // cargo", "Grau") + 3 linhas de escopo + 15 linhas de verbo + 2 setas do
+  // stepper + "Criar cargo no grau 3" + "Cancelar" = 26.
   // ⚠️ Esta contagem também é preço de verbo novo: a 0056 acrescentou
   // `gerir_contratos` e ela subiu de 21 para 22; a 0059 acrescentou `faturar` e
-  // `creditar_fatura` e ela subiu de 22 para 24, junto com o `toHaveCount` de
-  // `:173`. Quem acrescentar o 14º verbo mexe nas DUAS linhas deste arquivo.
-  expect(total, 'o diálogo não desenhou os campos -- o teste perdeu o alvo').toBe(24);
+  // `creditar_fatura` e ela subiu de 22 para 24; a 0061 acrescentou
+  // `parametrizar_fiscal` e `gerir_clientes` e ela subiu de 24 para 26, sempre
+  // junto com o `toHaveCount` de `:173`. ⚠️ Este `.toBe()` guarda a contagem
+  // numa VARIÁVEL: nenhum `grep` de `toHaveCount` o encontra, e foi assim que
+  // ele quase ficou para trás. Quem acrescentar o 16º verbo mexe nas DUAS
+  // linhas deste arquivo.
+  expect(total, 'o diálogo não desenhou os campos -- o teste perdeu o alvo').toBe(26);
   for (let i = 0; i < total; i += 1) {
     const alvo = alvos.nth(i);
     const nome =

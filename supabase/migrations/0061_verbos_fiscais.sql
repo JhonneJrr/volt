@@ -1,0 +1,60 @@
+-- ============================================================================
+-- 0061 -- DOIS verbos novos em `permissao_cargo`, e SO isso.
+--
+-- ## Por que uma migration so para isto
+-- O Postgres NAO permite USAR um valor de enum na MESMA transacao em que ele
+-- foi acrescentado (erro 55P04, "unsafe use of new value of enum type"). As
+-- policies, as funcoes e as RPCs que consomem estes dois verbos vivem todas na
+-- migration 0062, entao os dois `alter type` tem de ficar sozinhos, numa
+-- migration anterior. NAO ACRESCENTE NADA A ESTE ARQUIVO: qualquer policy,
+-- funcao, `update` de cargo ou ate um `comment on` que MENCIONE
+-- 'parametrizar_fiscal' ou 'gerir_clientes' aqui quebra a aplicacao. Molde
+-- literal de 0059:1-16, mesmo precedente de 0053:9-11, de
+-- 0042_verbos_de_gestao.sql:1-14 e de 0056_verbo_gerir_contratos.sql:1-12.
+--
+-- ATENCAO -- dois valores no MESMO arquivo nao afrouxam nada -- a propria 0059
+-- acrescentou dois. O que o 55P04 proibe e USAR o valor na transacao que o
+-- criou, nao criar mais de um por transacao.
+--
+-- ## Os dois verbos, e o que cada um governa
+-- O mercado separa quem PARAMETRIZA a tributacao de quem CADASTRA o cliente:
+-- regime tributario e aliquota sao decisao da contabilidade, e o cadastro do
+-- tomador e rotina comercial. Sao alcadas diferentes, e por isso sao dois
+-- verbos (fase Fiscal, setor 11 do mapa).
+--
+--   * `parametrizar_fiscal` -- definir o regime, as aliquotas e a vigencia da
+--                              empresa, E ver a previa fiscal. A previa entra
+--                              aqui de proposito, pelo mesmo argumento que a
+--                              0059 usou para `previa_de_fatura`: ela e
+--                              `security definer` e devolve a conta montada
+--                              sobre o parametro; aberta a quem nao pode
+--                              parametrizar, seria o mesmo vazamento pela
+--                              porta de tras. Pontos de aplicacao:
+--                              `definir_parametros_fiscais` e `previa_fiscal`,
+--                              mais a policy de LEITURA de `parametros_fiscais`
+--                              -- todos na 0062.
+--   * `gerir_clientes`      -- cadastrar e editar cliente, inclusive o
+--                              documento (CPF/CNPJ) que decide a retencao na
+--                              fonte. Pontos de aplicacao: as policies
+--                              `clientes_insert` e `clientes_update`, na 0062.
+--
+-- ATENCAO -- REAPLICAR A 0060 SOZINHA NUM BANCO QUE JA TEM ESTA MIGRATION
+-- DERRUBA A TRANSACAO. A assercao 5 daquela migration afirma que
+-- `permissao_cargo` tem TREZE valores; com este arquivo sao QUINZE, e ela
+-- levanta. NAO "conserte" o numero la: e o preco de uma assercao de contagem
+-- exata, e ele vale a pena. A suite aplica as migrations EM ORDEM, entao
+-- quando a 0060 roda o enum ainda tem treze -- o problema so existe para quem
+-- reaplicar a 0060 isolada. Nesse caso, aplique a 0060 antes desta ou pule a
+-- assercao conscientemente. Mesmo aviso de 0059:38-46 e de 0056:26-34.
+--
+-- ORDEM DE APLICACAO -- esta migration vai numa transacao PROPRIA, ANTES da
+-- 0062. Sem ela, toda mencao aos dois verbos na 0062 morre em 22P02 e a fase
+-- inteira cai.
+--
+-- Idempotente (`if not exists`). PG 17.6 (Supabase); provado no PGlite via
+-- app/tests/migration-0062.spec.ts e app/tests/permissoes.spec.ts.
+-- ============================================================================
+
+alter type public.permissao_cargo add value if not exists 'parametrizar_fiscal';
+
+alter type public.permissao_cargo add value if not exists 'gerir_clientes';
