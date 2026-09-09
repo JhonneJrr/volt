@@ -1391,7 +1391,10 @@ declare
   -- chamada: o MESMO objeto do formulario alimenta a `previa_fiscal`, onde ela
   -- e obrigatoria. Quem manda e `p_regime`; divergir entre os dois e a guarda 12.
   --  A MESMA LISTA vive em `previa_fiscal`, logo abaixo. Mudar uma sem a outra
-  -- faz a tela gravar o que nao consegue simular.
+  -- faz a tela GRAVAR O QUE NAO CONSEGUE SIMULAR -- e em silencio, com a suite
+  -- verde. Quem prende as duas e a ASSERCAO 26 do Bloco M, que extrai o literal
+  -- dos DOIS `pg_get_functiondef` e compara: divergir derruba a migration com as
+  -- duas listas na mensagem.
   c_chaves    constant text[] := array[
     'regime',
     'iss_municipio_ibge', 'iss_municipio_nome', 'iss_item_lc116', 'iss_aliquota',
@@ -1610,8 +1613,10 @@ declare
   c_regime    constant text :=
     U&'regime tribut\00E1rio desconhecido: informe Simples Nacional, Lucro Presumido ou Lucro Real';
 
-  -- A MESMA LISTA TAXATIVA de `definir_parametros_fiscais`, logo acima -- e aqui
-  -- `regime` e OBRIGATORIA, porque nao ha `p_regime` nesta assinatura.
+  --  A MESMA LISTA TAXATIVA de `definir_parametros_fiscais`, logo acima -- e
+  -- aqui `regime` e OBRIGATORIA, porque nao ha `p_regime` nesta assinatura.
+  --  A ASSERCAO 26 do Bloco M compara as duas por catalogo: elas TEM de ser
+  -- iguais, elemento por elemento.
   c_chaves    constant text[] := array[
     'regime',
     'iss_municipio_ibge', 'iss_municipio_nome', 'iss_item_lc116', 'iss_aliquota',
@@ -2156,11 +2161,15 @@ update public.cargos
 -- nenhuma tabela nasce, e todos ficam vermelhos pelo mesmo motivo. Ver
 -- docs/HARNESS.md:165-181, que declara esta excecao.
 --
---  SAO VINTE E UMA AQUI, e elas vao DO MENOS PARA O MAIS CARO: 1, 2, 3, 4,
+--  SAO VINTE E DUAS AQUI, e elas vao DO MENOS PARA O MAIS CARO: 1, 2, 3, 4,
 -- 7 (COMPLETA na T4 -- as QUATRO policies republicadas E as SETE funcoes da
--- fase), 8, 9, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 e
--- 25 (PARCIAL -- ver a nota nela). TODA MENSAGEM DIZ O NUMERO ACHADO, nunca so
--- "falhou": na passada em que o bloco aborta, o que sobra e a mensagem.
+-- fase), 8, 9, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+-- 25 (PARCIAL -- ver a nota nela) e 26. TODA MENSAGEM DIZ O NUMERO ACHADO,
+-- nunca so "falhou": na passada em que o bloco aborta, o que sobra e a mensagem.
+--
+--  A 26 NAO ESTA EM 9.1 DA SPEC: ela nasceu na revisao da T4, e a fase passa a
+-- ter VINTE E SEIS assercoes. E divergencia REGISTRADA, do mesmo jeito que a 23,
+-- a 24 e a 25 nasceram depois da lista original.
 do $$
 declare
   v_n     int;
@@ -2172,6 +2181,11 @@ declare
   -- vezes so criaria a chance de uma delas ler a funcao errada.
   v_def   text;
   v_def2  text;
+  v_def3  text;
+  --  As duas listas taxativas de dezenove chaves, extraidas do catalogo para a
+  -- assercao 26.
+  v_ch1   text[];
+  v_ch2   text[];
   v_oid   oid;
   --  O predicado de `fatura_tributos_select` mora numa variavel PROPRIA: a
   -- assercao 19 usa `v_pred` num `for ... loop` e o sobrescreveria, deixando a
@@ -2797,5 +2811,55 @@ begin
   if v_def2 !~ '\mcalcular_tributos_da_fatura\M' then
     raise exception
       '0062: previa_fiscal nao chama calcular_tributos_da_fatura -- de onde sai a conta?';
+  end if;
+
+  --  26. AS DUAS LISTAS TAXATIVAS SAO A MESMA LISTA.
+  --      ELA NAO ESTA EM 9.1 -- NASCEU NA REVISAO DA T4, e e divergencia
+  --     REGISTRADA, do mesmo jeito que a 23, a 24 e a 25 nasceram depois. Sao
+  --     VINTE E SEIS agora.
+  --      O QUE ELA GUARDA: a spec manda a lista ser A MESMA nos dois lugares
+  --     (4.9.1: "a MESMA lista taxativa da 4.9"), e ela esta escrita LITERAL nos
+  --     dois. Divergir uma faz a tela GRAVAR O QUE NAO CONSEGUE SIMULAR -- ou o
+  --     contrario --, e o modo de falha e MUDO: as duas funcoes compilam, a
+  --     suite passa, e o defeito so aparece no formulario do contador.
+  --      POR QUE ASSERCAO E NAO UMA QUINTA AUXILIAR devolvendo o `text[]`: uma
+  --     funcao compartilhada faria as duas concordarem sobre o que ACEITAM e
+  --     deixaria as duas EXTRACOES livres para divergir -- e a falha realista e
+  --     exatamente essa (coluna nova em `parametros_fiscais`, lista e extracao
+  --     atualizadas de um lado so). Com a lista compartilhada, `previa_fiscal`
+  --     passaria a ACEITAR a chave nova e a IGNORA-LA em silencio no `row(...)`;
+  --     com esta assercao, a divergencia derruba a migration dizendo qual chave
+  --     falta onde. Alem disso a assercao 9 e o plano tratam as auxiliares como
+  --     um conjunto FECHADO de QUATRO, e a contagem e o que separa os dois
+  --     grupos opostos dela.
+  --      A EXTRACAO E DO LITERAL, e nao do valor: a constante nao e visivel de
+  --     fora da funcao. `substring(... , 'c_chaves[[:space:]]+constant[^;]*;')`
+  --     pega da declaracao ate o `];` -- nao ha `;` dentro do array --, e o
+  --     `regexp_matches` colhe as chaves entre aspas. A ordem e normalizada por
+  --     `order by`, entao reordenar a lista NAO e divergencia: so o CONJUNTO e.
+  select pg_catalog.pg_get_functiondef(p.oid) into v_def3
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'definir_parametros_fiscais';
+  v_ch1 := (select array_agg(x.g[1] order by x.g[1])
+              from pg_catalog.regexp_matches(
+                     coalesce(pg_catalog.substring(
+                       v_def3, 'c_chaves[[:space:]]+constant[^;]*;'), ''),
+                     '''([a-z0-9_]+)''', 'g') as x(g));
+  v_ch2 := (select array_agg(x.g[1] order by x.g[1])
+              from pg_catalog.regexp_matches(
+                     coalesce(pg_catalog.substring(
+                       v_def2, 'c_chaves[[:space:]]+constant[^;]*;'), ''),
+                     '''([a-z0-9_]+)''', 'g') as x(g));
+  --      A ANCORA POSITIVA, e sem ela a comparacao passaria com as DUAS listas
+  --     apagadas: sao DEZENOVE chaves, e esse numero esta escrito na spec.
+  if coalesce(array_length(v_ch1, 1), 0) <> 19 then
+    raise exception
+      '0062: a lista taxativa de definir_parametros_fiscais tem % chaves, esperava 19 -- a extracao da assercao 26 achou %',
+      coalesce(array_length(v_ch1, 1), 0), coalesce(v_ch1, array[]::text[]);
+  end if;
+  if v_ch1 is distinct from v_ch2 then
+    raise exception
+      '0062: as duas listas taxativas DIVERGEM -- definir_parametros_fiscais aceita % e previa_fiscal aceita %. A tela gravaria o que nao consegue simular.',
+      v_ch1, coalesce(v_ch2, array[]::text[]);
   end if;
 end $$;
