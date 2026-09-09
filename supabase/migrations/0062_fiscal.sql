@@ -1857,6 +1857,716 @@ comment on function public.gravar_documento_de_cliente(uuid, text, text) is
 -- function` resolve o nome NO ATO, e uma RPC do Bloco I que chame
 -- `calcular_tributos_da_fatura` (Bloco G) antes de ela existir aborta com
 -- 42883, levando a 0062 inteira.
+--
+--  O MARCADOR `-- 0062 ` MORA NO CORPO DE CADA UMA, e ele e a defesa do MAIOR
+-- RISCO DESTA FASE: se alguem reaplicar a 0060 DEPOIS da 0062, as quatro voltam
+-- a versao SEM TRIBUTO, a migration aplica VERDE e o Volt volta a criar titulos
+-- pelo bruto. A assercao 6 do Bloco M le `pg_get_functiondef` das republicadas
+-- e aborta se qualquer uma nao tiver o marcador. O ESPACO DEPOIS DO `0062` E
+-- PARTE DELE: sem o espaco, o proprio nome do arquivo (`0062_fiscal.sql`) num
+-- comentario casaria e a assercao ficaria verde sobre qualquer coisa.
+--
+--  AS ASSINATURAS SAO IDENTICAS AS DA 0060, TIPO POR TIPO, e isso NAO e para
+-- evitar o `drop`: o dado que a retencao precisa NAO PERTENCE A CHAMADA (4.10.1)
+-- -- QUEM sofre retencao mora em `clientes` e em `cliente_documentos`, QUANTO
+-- mora em `parametros_fiscais`, QUANDO sai de `faturas`. Passar qualquer um por
+-- parametro seria deixar A TELA escolher a aliquota, e uma tela desatualizada
+-- calcularia com a do ano passado. A CONTA E DO SERVIDOR, INTEIRA.
+--  E ERRAR UM TIPO NAO DA ERRO: `create or replace` com a lista de parametros
+-- diferente CRIA FUNCAO NOVA e deixa a antiga VIVA, chamavel, com a regra
+-- antiga e com o grant antigo. O pre-voo (Bloco 0) recusa antes; o `revoke`
+-- explicito do Bloco K e o cinto; a assercao 5 e a 10 sao a prova.
+
+create or replace function public.emitir_fatura(
+  p_cliente uuid, p_conta uuid, p_cobrancas uuid[], p_itens_avulsos jsonb,
+  p_vencimento date, p_observacao text, p_contrato_origem uuid)
+returns jsonb   --  as SETE chaves: as CINCO da 0060 mais `retencoes` e `titulos_de_retencao`
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  --  AS TRES MENSAGENS QUE SO ESTA FUNCAO TEM: a guarda 6 tem DUAS e a 12 tem
+  -- UMA. QUINZE (da auxiliar) + TRES = DEZOITO mensagens de 22023, DOZE
+  -- guardas.
+  --  E COM A 0062 SAO CATORZE GUARDAS E VINTE MENSAGENS: DOZE PROPRIAS E AS
+  -- DUAS HERDADAS de `calcular_tributos_da_fatura` (a 13, parametro em vigor, e
+  -- a 14, tomador indefinido). AS DUAS NAO SAO REESCRITAS AQUI, e a ausencia e
+  -- a regra: elas moram numa casa so, e a emissao as herda PELO ATO DE CHAMAR a
+  -- conta no passo 6.5. A assercao 25 do Bloco M reprova a migration se
+  -- qualquer uma das duas mensagens aparecer neste corpo -- copia-las "por
+  -- seguranca" e o defeito, porque duas redacoes divergem no primeiro ajuste.
+  c_sem_conta    constant text :=
+    U&'a fatura precisa da conta em que o t\00EDtulo a receber vai nascer';
+  c_conta_alheia constant text := U&'a conta escolhida n\00E3o \00E9 desta empresa';
+  c_origem_alheia constant text :=
+    U&'o contrato de origem n\00E3o \00E9 um contrato deste cliente';
+  --  CONFERENCIAS, e nao guardas: nao entram na contagem de doze nem na de
+  -- dezoito.
+  c_corrida      constant text :=
+    U&'algu\00E9m faturou uma destas cobran\00E7as agora h\00E1 pouco -- tente de novo';
+  c_divergencia  constant text :=
+    U&'a soma dos itens gravados diverge do total da fatura';
+
+  --  A CATEGORIA DO TITULO DE RETENCAO (6.6), find-or-create POR ESPACO na
+  -- mesma transacao. Sem ela a despesa cai em "sem categoria" na DRE e o dono
+  -- ve um buraco sem nome no mes. ASCII puro: o nome nao tem acento.
+  c_cat_retencao constant text := 'Tributos retidos na fonte';
+  --  OS CODIGOS DE DARF (7.4), gravados em `origem_metadata` para o 11.5 achar
+  -- o que compensar. Eles NAO sao aliquota e NAO entram em conta nenhuma: sao a
+  -- guia em que o tomador recolhe. ISS sai NULO -- guia municipal, nao DARF.
+  c_darf_irrf    constant text := '1708';
+  c_darf_csrf    constant text := '5952';
+
+  v_uid      uuid;
+  v_espaco   uuid;
+  v_linhas   jsonb;
+  v_total    numeric(14,2);
+  v_primeiro date;
+  v_numero   integer;
+  v_fatura   uuid;
+  v_cliente  text;
+  v_tx       uuid;
+  v_titulos  integer := 0;
+  v_pro_rata boolean := false;
+  v_esperado integer := 0;
+  v_n        integer;
+  v_conferencia numeric(14,2);
+  v_neutralizadas integer := 0;
+  v_mantidas integer := 0;
+  v_primeira boolean;
+  v_ids      uuid[];
+  v_c        record;
+  v_parcela  record;
+  v_t        record;
+  v_g        record;
+
+  --  0062 -- O QUE A APURACAO PRECISA. `v_emissao` E A DATA DO FATO GERADOR e
+  -- sai de `faturas.emitida_em`, NUNCA de `now()` lido de novo nem de
+  -- `p_vencimento`: e ela que escolhe a linha de vigencia (2.1, decisao 2), e
+  -- reler o relogio daria duas respostas para a mesma fatura na virada do dia.
+  v_emissao  date;
+  v_base     jsonb;
+  v_cat_ret  uuid;
+  v_tx_ret   uuid;
+  --  OS DOIS NUMEROS NOVOS DO RETORNO, e eles NAO sao a mesma coisa:
+  -- `v_ret_valor` e QUANTO o cliente retem (dinheiro) e `v_ret_titulos` e
+  -- QUANTOS lancamentos nasceram no caixa. Zerados na declaracao, como os
+  -- contadores da D3.
+  v_ret_valor   numeric(14,2) := 0;
+  v_ret_titulos integer := 0;
+  v_r        record;
+begin
+  v_uid := (select auth.uid());
+
+  --  PASSO 0 -- TRAVAR A LINHA DO CLIENTE, E SO AQUI. `perform`, e nao
+  -- `select`: em plpgsql um `select` sem `into` NAO COMPILA (42601). ELA NAO E
+  -- GUARDA e nao levanta nada -- cliente inexistente simplesmente nao trava
+  -- linha alguma, e quem recusa com P0002 e a guarda 2, dentro da auxiliar. A
+  -- trava vem ANTES da montagem para que as guardas 10 e 11 leiam sob ela.
+  --  A PREVIA NAO TEM ESTE PASSO (8.6), e a assercao 17 do Bloco K prova.
+  perform 1 from public.clientes cl where cl.id = p_cliente for update;
+
+  --  PASSO 1 -- AS DEZ GUARDAS COMPARTILHADAS E TODAS AS LINHAS SAEM DAQUI.
+  -- NENHUMA delas e repetida abaixo: repetir seria a regra em dois lugares, que
+  -- e o defeito que N6 existe para nao cometer.
+  select coalesce(pg_catalog.jsonb_agg(to_jsonb(l) order by l.vencimento, l.descricao),
+                  '[]'::jsonb)
+    into v_linhas
+    from public.montar_linhas_de_fatura(p_cliente, p_cobrancas, p_itens_avulsos, p_vencimento) l;
+
+  --  `v_espaco` SAI DAS PROPRIAS LINHAS (8.3-A) -- as guardas 6 e 12 NAO
+  -- reabrem a guarda 2 para descobrir o espaco, e por isso nao releem o
+  -- cliente.
+  v_espaco   := (v_linhas -> 0 ->> 'espaco_id')::uuid;
+  select sum(x.valor), min(x.vencimento),
+         bool_or(x.pro_rata_dias is not null)
+    into v_total, v_primeiro, v_pro_rata
+    from pg_catalog.jsonb_to_recordset(v_linhas)
+      as x(valor numeric, vencimento date, pro_rata_dias integer);
+
+  --  PASSO 1-B -- AS GUARDAS 6 E 12, as DUAS de `emitir_fatura` e de mais
+  -- ninguem, avaliadas contra o `v_espaco` do passo 1. Nada foi gravado ainda.
+  --  A PERNA `is null` VEM PRIMEIRA E EXPLICITA: guarda escrita como
+  -- comparacao NAO BARRA NULL -- `null <> v_espaco` e NULL, e `if NULL then`
+  -- nao entra no ramo. CONSTRAINT E REDE, NAO PORTA.
+  if p_conta is null then
+    raise exception '%', c_sem_conta using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.contas ct
+                  where ct.id = p_conta and ct.espaco_id = v_espaco) then
+    raise exception '%', c_conta_alheia using errcode = '22023';
+  end if;
+  --  GUARDA 12 -- `p_contrato_origem` NULO E LEGITIMO: e a PORTA B (a aba
+  -- Faturamento), o caminho do dia 1o. Trilha que aponta para o contrato de
+  -- outro cliente e trilha que mente.
+  if p_contrato_origem is not null
+     and not exists (select 1 from public.contratos ct
+                      where ct.id = p_contrato_origem
+                        and ct.espaco_id  = v_espaco
+                        and ct.cliente_id = p_cliente) then
+    raise exception '%', c_origem_alheia using errcode = '22023';
+  end if;
+
+  --  PASSO 2 -- NUMERAR POR ESPACO, sob uq_faturas_numero. Colisao concorrente
+  -- devolve 23505 e O APP RETENTA (molde de contratos.numero).
+  select coalesce(max(f.numero), 0) + 1 into v_numero
+    from public.faturas f where f.espaco_id = v_espaco;
+
+  --  PASSO 3 -- INSERIR `faturas` JA COM O TOTAL. NUNCA com zero provisorio:
+  -- `faturas_total_positivo` e `check`, e `check` NAO E POSTERGAVEL no Postgres
+  -- (DEFERRABLE so existe para FK e unicidade) -- o insert com zero morre em
+  -- 23514 e nenhuma fatura nasce. `primeiro_vencimento` e o MENOR vencimento
+  -- das linhas (N4), nem `p_vencimento` nem o maior.
+  insert into public.faturas
+    (espaco_id, cliente_id, numero, primeiro_vencimento, total, observacao,
+     emitida_por, emitida_do_contrato_id)
+  values (v_espaco, p_cliente, v_numero, v_primeiro, v_total, p_observacao,
+          v_uid, p_contrato_origem)
+  returning id, emitida_em::date into v_fatura, v_emissao;
+
+  --  PASSOS 4 e 5 -- OS ITENS, DA ESTRUTURA, COLUNA POR COLUNA, com as ONZE de
+  -- 8.3-A. NADA e recalculado aqui, e `cobranca_id` e `descricao` NAO FICAM
+  -- PARA TRAS: sem `cobranca_id` todo item de plano vira avulso EM SILENCIO
+  -- (escapa de uq_fatura_itens_cobranca e a competencia pode ser faturada de
+  -- novo); sem `descricao` o insert morre em 23502. As duas ja faltaram.
+  insert into public.fatura_itens
+    (espaco_id, fatura_id, cobranca_id, contrato_id, setor_id, competencia,
+     vencimento, descricao, valor, valor_integral, pro_rata_dias, pro_rata_dias_base)
+  select v_espaco, v_fatura, x.cobranca_id, x.contrato_id, x.setor_id, x.competencia,
+         x.vencimento, x.descricao, x.valor, x.valor_integral,
+         x.pro_rata_dias, x.pro_rata_dias_base
+    from pg_catalog.jsonb_to_recordset(v_linhas)
+      as x(cobranca_id uuid, contrato_id uuid, setor_id uuid, competencia date,
+           vencimento date, descricao text, valor numeric, valor_integral numeric,
+           pro_rata_dias integer, pro_rata_dias_base integer);
+
+  --  PASSO 6 -- CARIMBAR `faturada_em`, com `get diagnostics` conferindo. A
+  -- guarda 10 LE; este `update` ESCREVE; entre os dois ha uma janela, e o
+  -- pooler e session mode com outras sessoes vivas. O 40001 diz ao cliente que
+  -- e para tentar de novo -- nao que os dados estavam errados.
+  if coalesce(array_length(p_cobrancas, 1), 0) > 0 then
+    select count(distinct u.x) into v_esperado from pg_catalog.unnest(p_cobrancas) as u(x);
+    update public.contrato_cobrancas cc
+       set faturada_em = now()
+     where cc.id = any (p_cobrancas)
+       and cc.faturada_em is null
+    ;
+    get diagnostics v_n = row_count;
+    if v_n <> v_esperado then
+      raise exception '%', c_corrida using errcode = '40001';
+    end if;
+  end if;
+
+  --  PASSO 7 -- CONFERIR O TOTAL CONTRA O QUE FICOU GRAVADO. E CONFERENCIA,
+  -- NAO GUARDA: nao entra na contagem de guardas nem na das mensagens de 22023.
+  select coalesce(sum(fi.valor), 0) into v_conferencia
+    from public.fatura_itens fi where fi.fatura_id = v_fatura;
+  if v_conferencia <> v_total then
+    raise exception '%', c_divergencia using errcode = '55000';
+  end if;
+
+  select cl.nome into v_cliente from public.clientes cl where cl.id = p_cliente;
+
+  --  PASSO 8 -- UM TITULO POR (vencimento, setor_id) -- 8.4. O laco anda os
+  -- GRUPOS, nunca as linhas uma a uma: duas competencias com o mesmo vencimento
+  -- e o mesmo setor sao UM titulo, e e isso que faz a baixa ser por vencimento.
+  --  A REGUA E MAIS GRANULAR QUE N4, NUNCA MENOS: um titulo de dois setores
+  -- NAO TEM SETOR DEFINIVEL e cairia fora da DRE de todos, em silencio.
+  for v_g in
+    select fi.vencimento as venc, fi.setor_id as setor, sum(fi.valor) as valor
+      from public.fatura_itens fi
+     where fi.fatura_id = v_fatura
+     group by fi.vencimento, fi.setor_id
+     order by fi.vencimento
+  loop
+    insert into public.transacoes
+      (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, setor_id, criado_por)
+    values (
+      v_espaco, p_conta, v_g.valor,
+      'entrada'::public.tipo_transacao,
+      --  O VENCIMENTO VAI NA DESCRICAO, e nao e enfeite: uma fatura de tres
+      -- meses gera TRES linhas na tela de Lancamentos, e sem a data elas ficam
+      -- identicas e alguem apaga duas achando que e emissao duplicada. ASCII
+      -- puro; `to_char` para nao depender de locale.
+      'Fatura #' || v_numero || coalesce(' - ' || v_cliente, '')
+        || ' (venc. ' || pg_catalog.to_char(v_g.venc, 'DD/MM/YYYY') || ')',
+      v_g.venc,
+      false,          --  PENDENTE. E O QUE A TORNA CONTA A RECEBER.
+      v_g.setor,      --  EXPLICITO -- D5 de 0054
+      v_uid
+    )
+    returning id into v_tx;
+
+    --  ATENCAO -- NAO E REDUNDANTE, E A OMISSAO E SILENCIOSA. Com o setor do
+    -- GRUPO nulo o curto-circuito de `trg_preencher_setor` (0031:123-125) NAO
+    -- acontece e 0031:143-146 grava o setor de `auth.uid()` -- que aqui e O
+    -- EMISSOR. Sem estas duas linhas, todo titulo de item sem setor (contrato
+    -- sem setor, ou item AVULSO) cai na DRE do setor pessoal de quem emitiu,
+    -- sem excecao e sem aviso. Molde LITERAL da guarda 9a de aprovar_pedido
+    -- (0054:667-694), INCLUSIVE o `if`: incondicional, este update apagaria o
+    -- setor explicito quando ele existe.
+    --  E COM N4 ELE RODA DENTRO DO LACO: um `if` unico, fora, olharia UM setor
+    -- so e deixaria os outros titulos com o setor do emissor.
+    --  NAO EXISTE `v_contrato` AQUI: com N5 a fatura e do CLIENTE e os
+    -- contratos estao desagregados nas linhas, entao qualquer
+    -- `v_contrato.setor_id` copiado da 0054 morre em 42703 na compilacao.
+    if v_g.setor is null then
+      update public.transacoes set setor_id = null where id = v_tx;
+    end if;
+
+    --  OS ITENS DAQUELE GRUPO APONTAM PARA O TITULO. `is not distinct from` no
+    -- setor porque ele pode ser NULO nos dois lados, e `=` NAO CASA NULO -- com
+    -- `=`, todo item de avulso ficaria com transacao_id NULO e a fatura
+    -- nasceria "sem titulo no caixa" sem erro nenhum.
+    update public.fatura_itens fi
+       set transacao_id = v_tx
+     where fi.fatura_id  = v_fatura
+       and fi.vencimento = v_g.venc
+       and fi.setor_id is not distinct from v_g.setor;
+
+    v_titulos := v_titulos + 1;
+  end loop;
+
+  --  PASSO 6.5 -- 0062 -- A APURACAO E OS TITULOS DE RETENCAO (11.2 e 11.3).
+  -- ELE VEM DEPOIS DO PASSO 8 E ANTES DO 9, e a posicao e o desenho: precisa
+  -- dos titulos principais ja gravados (e o setor deles que a retencao segue) e
+  -- tem de rodar antes da D3, que apaga transacoes.
+  --   A CONTA NAO MORA AQUI. `calcular_tributos_da_fatura` (Bloco G) e a UNICA
+  -- implementacao, e e por chama-la que esta funcao herda as guardas 13 e 14 --
+  -- as duas mensagens de 22023 que a assercao 25 proibe neste corpo.
+  --   A BASE VAI POR (vencimento, setor_id), a MESMA tripla do passo 8: a conta
+  -- decide SE retem pela soma do VENCIMENTO (o pagamento do tomador, Lei 10.833
+  -- arts. 30 e 31 par. 3) e so depois rateia pelos setores. Mandar a base ja
+  -- somada por vencimento apagaria o eixo do rateio e jogaria a despesa dos
+  -- dois setores na DRE de um so.
+  select coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object('vencimento', g.venc,
+                                         'setor_id',   g.setor,
+                                         'base',       g.valor)), '[]'::jsonb)
+    into v_base
+    from (select fi.vencimento as venc, fi.setor_id as setor,
+                 --  `round(..., 2)` E A ESCALA DO DINHEIRO, e ela e EXPLICITA
+                 -- nas DUAS portas de proposito: `sum()` de `numeric` NAO herda
+                 -- typmod, e plpgsql NAO aplica typmod a coluna de
+                 -- `returns table`. Sem ele a previa devolveria `base: 10000` e
+                 -- a emissao gravaria `10000.00` -- MESMO VALOR, texto
+                 -- diferente, e a paridade do caso 7 quebraria por FORMA.
+                 round(sum(fi.valor), 2) as valor
+            from public.fatura_itens fi
+           where fi.fatura_id = v_fatura
+           group by fi.vencimento, fi.setor_id) g;
+
+  --  A GERACAO 1. As CATORZE colunas saem NOMEADAS da funcao, e o `insert` as
+  -- copia uma a uma: um `select t.*` dependeria de a ordem das colunas do
+  -- `returns table` casar com a da tabela, e no dia em que uma delas mudasse a
+  -- aliquota entraria no campo de valor sem erro nenhum.
+  insert into public.fatura_tributos
+    (espaco_id, fatura_id, geracao, tributo, natureza, vencimento, setor_id,
+     base, aliquota, valor, recolhimento, fato_gerador, fato_gerador_regra,
+     parametro_id, regime, parametro_vigencia_inicio, explicacao)
+  select v_espaco, v_fatura, 1, t.tributo, t.natureza, t.vencimento, t.setor_id,
+         t.base, t.aliquota, t.valor, t.recolhimento, t.fato_gerador,
+         t.fato_gerador_regra, t.parametro_id, t.regime,
+         t.parametro_vigencia_inicio, t.explicacao
+    from public.calcular_tributos_da_fatura(
+           v_fatura, v_base, v_total, p_cliente, v_espaco, v_emissao) t;
+
+  --  OS TITULOS DE RETENCAO (7.4). SO o retido `devido` vira lancamento:
+  -- `dispensado_minimo`, `dispensado_regime` e `informativo` tem NUMERO e NAO
+  -- tem DINHEIRO, e o check `fatura_tributos_dispensa_sem_titulo` e a rede.
+  --  UM POR LINHA, e nao um agregado: cada retencao tem DARF proprio, prazo
+  -- proprio e comprovante proprio, e um lancamento somado seria impossivel de
+  -- conciliar com o comprovante que o cliente manda.
+  for v_r in
+    select ft.id as id, ft.tributo::text as trib, ft.vencimento as venc,
+           ft.setor_id as setor, ft.valor as valor
+      from public.fatura_tributos ft
+     where ft.fatura_id = v_fatura
+       and ft.geracao   = 1
+       and ft.natureza  = 'retido'
+       and ft.recolhimento = 'devido'
+     order by ft.vencimento, ft.tributo, ft.setor_id
+  loop
+    --  A CATEGORIA, PREGUICOSA E DE PROPOSITO: ela so nasce quando ha retencao
+    -- de verdade. Criada na emissao do Simples -- que nunca retem nada --, ela
+    -- ficaria como categoria vazia na DRE de toda empresa optante.
+    --  A BUSCA IGNORA `arquivada` e compara por `lower(btrim(...))`: o dono
+    -- pode ter criado a categoria a mao com caixa diferente, e criar uma
+    -- segunda partiria a DRE em duas linhas com o mesmo nome (divida 216).
+    if v_cat_ret is null then
+      select c.id into v_cat_ret
+        from public.categorias c
+       where c.espaco_id = v_espaco
+         and c.tipo = 'despesa'::public.tipo_categoria
+         and pg_catalog.lower(pg_catalog.btrim(c.nome))
+             = pg_catalog.lower(c_cat_retencao)
+       limit 1;
+      if v_cat_ret is null then
+        insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+        values (v_espaco, c_cat_retencao, 'receipt', '#7c3aed',
+                'despesa'::public.tipo_categoria)
+        returning id into v_cat_ret;
+      end if;
+    end if;
+
+    --  `'saida'::public.tipo_transacao`, E NUNCA `'despesa'`. `'despesa'` e
+    -- valor de `tipo_categoria` -- o enum da CATEGORIA, que aparece tres linhas
+    -- acima neste mesmo bloco --, e trocar um pelo outro derruba toda emissao
+    -- com retencao em 22P02 em tempo de execucao, com o arquivo continuando a
+    -- parecer certo (3.2).
+    --  `coalesce(' - ' || v_cliente, '')` E NAO A CONCATENACAO NUA: `'a' ||
+    -- null` e NULL em SQL, `transacoes.descricao` e `not null`, e a emissao
+    -- morreria em 23502. Molde literal do titulo principal, e a diferenca entre
+    -- os dois e uma funcao que ninguem nota faltando.
+    --  E O VENCIMENTO VAI NA DESCRICAO pelo mesmo motivo do passo 8: sem ele,
+    -- as tres retencoes de IRRF de uma fatura de tres vencimentos ficam
+    -- IDENTICAS na tela de Lancamentos e alguem apaga duas achando duplicata.
+    insert into public.transacoes
+      (espaco_id, conta_id, categoria_id, valor, tipo, descricao, data,
+       efetivada, setor_id, criado_por, origem, origem_metadata)
+    values (
+      v_espaco, p_conta, v_cat_ret, v_r.valor,
+      'saida'::public.tipo_transacao,
+      'Retencao ' || pg_catalog.upper(v_r.trib) || ' - Fatura #' || v_numero
+        || coalesce(' - ' || v_cliente, '')
+        || ' (venc. ' || pg_catalog.to_char(v_r.venc, 'DD/MM/YYYY') || ')',
+      v_r.venc,
+      false,          --  PENDENTE, como o principal: o caixa sente no pagamento.
+      v_r.setor,      --  EXPLICITO -- o setor DO TITULO PRINCIPAL daquele grupo.
+      v_uid,
+      'manual'::public.origem_transacao,
+      --  `fonte='retencao_fatura'` E A MARCA DE LEITURA: e por ela que o 11.5
+      -- acha o que compensar e que o 0062_down limpa orfao. Quem APAGA (a T6)
+      -- usa a FK `fatura_tributos.transacao_id`, nunca esta marca.
+      pg_catalog.jsonb_build_object(
+        'fonte',     'retencao_fatura',
+        'fatura_id', v_fatura,
+        'tributo',   v_r.trib,
+        'darf',      case v_r.trib
+                       when 'irrf' then c_darf_irrf
+                       when 'csrf' then c_darf_csrf
+                       else null
+                     end,
+        'geracao',   1))
+    returning id into v_tx_ret;
+
+    --  NAO E REDUNDANTE, E A OMISSAO E SILENCIOSA -- molde literal do passo 8.
+    -- Com o setor do grupo nulo, `trg_preencher_setor` (0031:143-146) grava o
+    -- setor de `auth.uid()`, que aqui e O EMISSOR: toda retencao de item sem
+    -- setor cairia na DRE do setor pessoal de quem emitiu, sem excecao e sem
+    -- aviso.
+    --  E ELE RODA DENTRO DO LACO: um `if` unico, fora, olharia UM setor so e
+    -- deixaria os outros titulos com o setor do emissor.
+    if v_r.setor is null then
+      update public.transacoes set setor_id = null where id = v_tx_ret;
+    end if;
+
+    --  A LINHA DA APURACAO APONTA PARA O TITULO. E esta FK, e nao a marca de
+    -- `origem_metadata`, que a T6 usa para apagar: um `@>` que erre a forma
+    -- apaga ZERO linhas em silencio e deixa a despesa fantasma.
+    update public.fatura_tributos ft
+       set transacao_id = v_tx_ret
+     where ft.id = v_r.id;
+
+    v_ret_titulos := v_ret_titulos + 1;
+    v_ret_valor   := v_ret_valor + v_r.valor;
+  end loop;
+
+  --  PASSO 9 -- A D3 (8.5), POR CONTRATO DOS ITENS (N5). Os contadores
+  -- ACUMULAM ao longo do laco e sao zerados ANTES dele (na declaracao): zerar
+  -- dentro faria o retorno contar so o ultimo contrato -- e o numero pareceria
+  -- plausivel, que e o pior tipo de erro desta fase.
+  for v_c in
+    select distinct ct.id as id, ct.pedido_id as pedido_id
+      from public.fatura_itens fi
+      join public.contratos ct on ct.id = fi.contrato_id
+     where fi.fatura_id = v_fatura
+       and fi.contrato_id is not null
+       and ct.pedido_id  is not null
+  loop
+    --  "PRIMEIRA FATURA DESTE CONTRATO" se pergunta pelo ITEM (N5), porque
+    -- `faturas.contrato_id` nao existe. E o `<> v_fatura` e OBRIGATORIO: os
+    -- itens desta fatura JA ESTAO GRAVADOS quando a D3 roda (o passo 9 vem
+    -- depois do 4), e sem ele TODA fatura seria "nao primeira", a D3 nunca
+    -- rodaria e a dupla contagem voltaria inteira, sem erro nenhum.
+    v_primeira := not exists (
+      select 1 from public.fatura_itens i
+       where i.espaco_id   = v_espaco
+         and i.contrato_id = v_c.id
+         and i.fatura_id  <> v_fatura);
+    if not v_primeira then
+      continue;
+    end if;
+
+    v_ids := '{}'::uuid[];
+    -- PRIMEIRA VARREDURA -- SO LE. Nada e apagado enquanto houver duvida.
+    for v_parcela in
+      select pp.numero as numero, pp.valor as valor, pp.vencimento as vencimento,
+             pp.transacao_id as transacao_id
+        from public.pedido_parcelas pp
+       where pp.pedido_id = v_c.pedido_id and pp.transacao_id is not null
+       order by pp.numero
+    loop
+      select t.id as id, t.valor as valor, t.data as data, t.efetivada as efetivada
+        into v_t
+        from public.transacoes t where t.id = v_parcela.transacao_id;
+      -- A parcela pode ter ficado orfa (alguem apagou o lancamento a mao).
+      if not found then
+        continue;
+      end if;
+      --  AS JA EFETIVADAS FICAM INTACTAS, SEMPRE -- dinheiro que entrou nao se
+      -- desfaz. E o DESVIO DELIBERADO do molde: `cancelar_pedido` RECUSA
+      -- (55000); esta RPC NAO E FAIL-CLOSED aqui -- ela MANTEM, CONTA e DEVOLVE
+      -- o numero. Recusar transformaria "uma parcela foi recebida" em bloqueio
+      -- PERMANENTE de faturamento de um contrato que tem de ser faturado todo
+      -- mes, para sempre.
+      if v_t.efetivada then
+        v_mantidas := v_mantidas + 1;
+        continue;
+      end if;
+      if v_t.valor <> v_parcela.valor or v_t.data <> v_parcela.vencimento then
+        v_mantidas := v_mantidas + 1;
+        continue;
+      end if;
+      v_ids := v_ids || v_t.id;
+    end loop;
+
+    --  SO ENTAO ESCREVE, E A ORDEM E `update` E DEPOIS `delete`. INVERTE-LA
+    -- APAGA A D3 EM SILENCIO: `pedido_parcelas.transacao_id` e FK
+    -- `on delete set null` (0054:308), entao com o `delete` primeiro o Postgres
+    -- JA ZEROU a coluna quando o `update` chega -- o `where` acha ZERO LINHAS,
+    -- `substituida_por_fatura_id` fica NULA e NENHUM ERRO E LEVANTADO. O
+    -- sintoma so aparece em Vendas, meses depois, como "recebivel removido".
+    update public.pedido_parcelas pp
+       set transacao_id = null,
+           substituida_por_fatura_id = v_fatura
+     where pp.pedido_id = v_c.pedido_id
+       and pp.transacao_id = any (v_ids);
+    --  `v_neutralizadas` VEM DO `update`, nao do `delete`: a unidade contada e
+    -- a PARCELA, que e o que o retorno nomeia. Contar o que se quer nomear e o
+    -- que sobrevive ao dia em que os dois numeros deixarem de coincidir.
+    get diagnostics v_n = row_count;
+    v_neutralizadas := v_neutralizadas + v_n;
+
+    --  O `delete` E O ULTIMO ATO DO BLOCO, e e ele que desfaz a dupla
+    -- contagem: enquanto aquelas linhas existirem, o mesmo dinheiro esta
+    -- previsto duas vezes.
+    delete from public.transacoes t where t.id = any (v_ids);
+  end loop;
+
+  --  PASSO 10 -- AS SETE CHAVES, E ELAS EXISTEM SEMPRE, inclusive com zero e
+  -- `false`. Chave ausente obriga o cliente a um `??` e transforma "nao houve"
+  -- em "nao sei".
+  --  AS DUAS NOVAS DA 0062 NAO SAO O MESMO NUMERO: `retencoes` e QUANTO o
+  -- cliente retem (dinheiro, e o que falta para o liquido) e
+  -- `titulos_de_retencao` e QUANTOS lancamentos nasceram no caixa. Com o piso
+  -- de 7.2 os dois divergem de proposito: uma fatura pode ter retencao apurada
+  -- e ZERO titulo.
+  return pg_catalog.jsonb_build_object(
+    'numero', v_numero,
+    'titulos', v_titulos,
+    'parcelas_neutralizadas', v_neutralizadas,
+    'parcelas_mantidas', v_mantidas,
+    'pro_rata', coalesce(v_pro_rata, false),
+    'retencoes', v_ret_valor,
+    'titulos_de_retencao', v_ret_titulos);
+end $$;
+
+comment on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid) is
+  'Emite a fatura do CLIENTE (10.4, N5): trava a linha do cliente (passo 0, e o UNICO for update da fase), chama montar_linhas_de_fatura (as DEZ guardas compartilhadas), roda as SUAS DUAS -- a 6 (p_conta) e a 12 (p_contrato_origem) --, numera por espaco, grava a fatura JA COM O TOTAL, insere os itens da estrutura, carimba contrato_cobrancas.faturada_em conferindo com get diagnostics (40001), confere a soma gravada (55000), cria UM TITULO A RECEBER POR (vencimento, setor_id), APURA OS TRIBUTOS no passo 6.5 (geracao 1 de fatura_tributos, e um titulo de retencao por linha retida devida, tipo saida na categoria Tributos retidos na fonte) e roda a D3 POR CONTRATO. Devolve jsonb de SETE chaves, todas sempre presentes -- as cinco da 0060 mais retencoes (quanto o cliente retem) e titulos_de_retencao (quantos lancamentos nasceram). CATORZE guardas: doze proprias e as duas herdadas de calcular_tributos_da_fatura (a 13, parametro em vigor, e a 14, tomador indefinido), que esta funcao NAO reescreve -- ela as herda pelo ato de chamar a conta. VINTE mensagens de 22023. Republicada pela 0062 por create or replace, com a assinatura IDENTICA a da 0060.';
+
+
+create or replace function public.previa_de_fatura(
+  p_cliente uuid, p_cobrancas uuid[], p_itens_avulsos jsonb, p_vencimento date)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_linhas   jsonb;
+  v_espaco   uuid;
+  v_total    numeric(14,2);
+  v_itens    jsonb;
+  v_titulos  jsonb;
+  v_parcelas jsonb := '[]'::jsonb;
+  v_quantas  integer := 0;
+  v_primeira boolean;
+  v_c        record;
+  v_parcela  record;
+  v_t        record;
+
+  --  0062 -- A APURACAO DA PREVIA. `v_base` e a MESMA forma que a emissao
+  -- monta: uma entrada por (vencimento, setor_id).
+  v_base     jsonb;
+  v_tributos jsonb;
+  v_retido   numeric;
+begin
+  --  AS MESMAS DEZ GUARDAS E AS MESMAS LINHAS, pela MESMA funcao: e assim, e
+  -- so assim, que a previa nao pode divergir da emissao (N6). Se ela tivesse a
+  -- sua propria conta de pro rata, a divida 103 voltaria pela quarta vez.
+  select coalesce(pg_catalog.jsonb_agg(to_jsonb(l) order by l.vencimento, l.descricao),
+                  '[]'::jsonb)
+    into v_linhas
+    from public.montar_linhas_de_fatura(p_cliente, p_cobrancas, p_itens_avulsos, p_vencimento) l;
+
+  v_espaco := (v_linhas -> 0 ->> 'espaco_id')::uuid;
+
+  select sum(x.valor) into v_total
+    from pg_catalog.jsonb_to_recordset(v_linhas) as x(valor numeric);
+
+  -- METADE 1 e 2 -- o total e os itens, com o pro rata ITEM A ITEM (divida 195).
+  select coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'descricao', x.descricao,
+             'contrato_numero', ct.numero,
+             'setor', s.nome,
+             'competencia', x.competencia,
+             'vencimento', x.vencimento,
+             'valor', x.valor,
+             'valor_integral', x.valor_integral,
+             'pro_rata_dias', x.pro_rata_dias,
+             'pro_rata_dias_base', x.pro_rata_dias_base)
+           order by x.vencimento, x.descricao), '[]'::jsonb)
+    into v_itens
+    from pg_catalog.jsonb_to_recordset(v_linhas)
+      as x(descricao text, contrato_id uuid, setor_id uuid, competencia date,
+           vencimento date, valor numeric, valor_integral numeric,
+           pro_rata_dias integer, pro_rata_dias_base integer)
+    left join public.contratos ct on ct.id = x.contrato_id
+    left join public.setores   s  on s.id  = x.setor_id;
+
+  --  METADE 3 -- OS TITULOS QUE NASCERIAM, pela MESMA regua de 8.4:
+  -- (vencimento, setor_id). E a pergunta que N4 criou -- "quantos lancamentos
+  -- vao nascer no caixa, e em que datas".
+  select coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'vencimento', g.venc, 'setor', g.setor, 'valor', g.valor)
+           order by g.venc), '[]'::jsonb)
+    into v_titulos
+    from (select x.vencimento as venc,
+                 (select s.nome from public.setores s where s.id = x.setor_id) as setor,
+                 sum(x.valor) as valor
+            from pg_catalog.jsonb_to_recordset(v_linhas)
+              as x(setor_id uuid, vencimento date, valor numeric)
+           group by x.vencimento, x.setor_id) g;
+
+  --  METADE 5 -- 0062 -- OS TRIBUTOS E O LIQUIDO PREVISTO (11.2, 11.3, N6).
+  -- PELA MESMA `calcular_tributos_da_fatura` que a emissao chama, e e so por
+  -- isso que a previa nao pode divergir dela. E e pelo MESMO ATO que esta
+  -- funcao passa a HERDAR as guardas 13 e 14: ela recusa com 22023 o que a
+  -- emissao recusaria. Reescreve-las aqui e o defeito, e a assercao 25 do
+  -- Bloco M reprova a migration se as mensagens aparecerem neste corpo.
+  --
+  --  `p_data_emissao := current_date`, ESCRITO ASSIM E SEM ALTERNATIVA (4.10.2).
+  -- A assinatura das quatro RPCs nao muda, entao a previa NAO PODE ganhar um
+  -- parametro de data; e a conta exige a data do fato gerador, porque e ela que
+  -- escolhe a linha de vigencia.
+  --  `current_date` E A MESMA DATA QUE A EMISSAO USARIA: `faturas.emitida_em`
+  -- nasce `now()` e a emissao passa `emitida_em::date`. Previa e emissao no
+  -- mesmo dia leem a MESMA vigencia, que e o que N6 exige.
+  --  `p_vencimento` QUEBRARIA N6 EM SILENCIO: um documento simulado hoje com
+  -- vencimento no ano que vem buscaria a vigencia do ano que vem, enquanto a
+  -- emissao do mesmo documento no mesmo dia usaria a de hoje -- a tela
+  -- prometeria um liquido que a emissao nao entrega. E o caso de teste 16.
+  --  O RESIDUO ESTA DECLARADO: previa aberta em 31/12 as 23h59 e emitida em
+  -- 01/01 as 00h01 leriam vigencias diferentes. So morde na virada, e a
+  -- emissao -- que e quem grava -- esta sempre certa. DIVIDA 226.
+  select coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object('vencimento', g.venc,
+                                         'setor_id',   g.setor,
+                                         'base',       g.valor)), '[]'::jsonb)
+    into v_base
+    from (select x.vencimento as venc, x.setor_id as setor,
+                 --  `round(..., 2)`, o MESMO da emissao: `montar_linhas_de_fatura`
+                 -- devolve `valor` numa coluna de `returns table`, e plpgsql NAO
+                 -- aplica o typmod dela -- um avulso de `10000` continua
+                 -- `10000` aqui, enquanto a emissao le o mesmo numero de
+                 -- `fatura_itens.valor numeric(14,2)` e diz `10000.00`. Sem esta
+                 -- linha as duas concordam no VALOR e divergem no TEXTO.
+                 round(sum(x.valor), 2) as valor
+            from pg_catalog.jsonb_to_recordset(v_linhas)
+              as x(setor_id uuid, vencimento date, valor numeric)
+           group by x.vencimento, x.setor_id) g;
+
+  --  `liquido_previsto` = bruto menos os retidos DEVIDOS. `dispensado_regime` e
+  -- `dispensado_minimo` NAO entram: eles tem valor e nao viram dinheiro.
+  -- Mesmo recorte de `previa_fiscal`, palavra por palavra.
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t)
+                    order by t.natureza, t.tributo, t.vencimento, t.setor_id),
+                  '[]'::jsonb),
+         coalesce(sum(t.valor) filter
+                    (where t.natureza = 'retido' and t.recolhimento = 'devido'), 0)
+    into v_tributos, v_retido
+    from public.calcular_tributos_da_fatura(
+           null::uuid, v_base, v_total, p_cliente, v_espaco, current_date) t;
+
+  --  METADE 4 -- A PRIMEIRA VARREDURA DA D3 (8.5), a que SO LE, rodada sem a
+  -- escrita que vem depois. E a metade que paga a divida 201 e que NAO PODE
+  -- FALTAR: a D3 e irreversivel e de mao unica, e operacao de dinheiro sem
+  -- volta nao se confirma as cegas.
+  for v_c in
+    select distinct ct.id as id, ct.pedido_id as pedido_id
+      from pg_catalog.jsonb_to_recordset(v_linhas) as x(contrato_id uuid)
+      join public.contratos ct on ct.id = x.contrato_id
+     where x.contrato_id is not null and ct.pedido_id is not null
+  loop
+    --  AQUI NAO HA `<> v_fatura`: nenhuma fatura nasceu. A pergunta e a mesma
+    -- ("ja existe item desta fatura para este contrato?") sobre um mundo em que
+    -- a emissao ainda nao aconteceu.
+    v_primeira := not exists (
+      select 1 from public.fatura_itens i
+       where i.espaco_id = v_espaco and i.contrato_id = v_c.id);
+    if not v_primeira then
+      continue;
+    end if;
+    for v_parcela in
+      select pp.numero as numero, pp.valor as valor, pp.vencimento as vencimento,
+             pp.transacao_id as transacao_id, pd.numero as pedido_numero
+        from public.pedido_parcelas pp
+        join public.pedidos pd on pd.id = pp.pedido_id
+       where pp.pedido_id = v_c.pedido_id and pp.transacao_id is not null
+       order by pp.numero
+    loop
+      select t.valor as valor, t.data as data, t.efetivada as efetivada into v_t
+        from public.transacoes t where t.id = v_parcela.transacao_id;
+      if not found then
+        continue;
+      end if;
+      if v_t.efetivada then
+        continue;
+      end if;
+      if v_t.valor <> v_parcela.valor or v_t.data <> v_parcela.vencimento then
+        continue;
+      end if;
+      v_quantas  := v_quantas + 1;
+      v_parcelas := v_parcelas || pg_catalog.jsonb_build_object(
+        'pedido_numero', v_parcela.pedido_numero,
+        'parcela_numero', v_parcela.numero,
+        'vencimento', v_parcela.vencimento,
+        'valor', v_parcela.valor);
+    end loop;
+  end loop;
+
+  return pg_catalog.jsonb_build_object(
+    'total', v_total,
+    'itens', v_itens,
+    'titulos', v_titulos,
+    'parcelas_a_substituir', v_quantas,
+    'parcelas', v_parcelas,
+    'tributos', v_tributos,
+    'liquido_previsto', round(v_total, 2) - v_retido);
+end $$;
+
+comment on function public.previa_de_fatura(uuid, uuid[], jsonb, date) is
+  'A previa da fatura (8.6, N6), e ela SO LE: as MESMAS dez guardas compartilhadas e as mesmas linhas, pela MESMA montar_linhas_de_fatura que emitir_fatura chama -- e por isso ela NAO PODE divergir da emissao. Devolve total + itens (com o pro rata item a item, divida 195), titulos (quantos lancamentos vao nascer e em que datas, a pergunta que N4 criou), parcelas_a_substituir + parcelas (o que a D3 vai apagar, NOMINALMENTE -- divida 201) e, desde a 0062, tributos (a lista apurada, linha a linha) e liquido_previsto (o bruto menos os retidos devidos). A conta vem da MESMA calcular_tributos_da_fatura que a emissao chama, com p_data_emissao := current_date -- a assinatura das quatro RPCs nao muda e a data do fato gerador tem de sair de algum lugar; p_vencimento quebraria N6 em silencio (4.10.2, divida 226). E pelo mesmo ato ela HERDA as guardas 13 e 14, que NAO sao reescritas aqui. NAO numera, NAO grava, NAO carimba, NAO reserva e NAO TRAVA LINHA NENHUMA. A guarda 4 usa o verbo faturar: quem nao pode emitir nao pode espiar.';
+
+
+--  >>> A T6 ESCREVE `cancelar_fatura` E `emitir_credito_de_fatura` AQUI. <<<
+--  Ate la as duas seguem no corpo da 0060 -- por isso as assercoes 6, 10 e 14
+-- do Bloco M sao PARCIAIS: aferi-las agora leria o corpo antigo e derrubaria a
+-- migration por um fato VERDADEIRO NA HORA ERRADA (docs/HARNESS.md:165-181).
 
 
 -- === Bloco J: RLS ===========================================================
@@ -2076,8 +2786,28 @@ grant insert (espaco_id, nome, email, telefone, observacoes,
 --  E `alter default privileges` NAO E TOCADO (4.12). A producao tem DUAS ACLs
 -- padrao e o PGlite tem UMA; a ausencia esta escrita para que ninguem
 -- "complete" o bloco depois.
---  OS GRANTS DE FUNCAO das QUATRO RPCs da 0060 entram na T5 e na T6, junto com
--- as funcoes que eles governam.
+--  OS GRANTS DE FUNCAO DAS RPCs DA 0060 REPUBLICADAS NESTA TAREFA (T5).
+--  ASSINATURA IDENTICA PRESERVA O GRANT -- o objeto e o mesmo `oid` e o
+-- `EXECUTE` sobrevive ao `create or replace`. ESTAS QUATRO LINHAS EXISTEM ASSIM
+-- MESMO, e nao sao redundancia: se alguem TIVER mudado a assinatura, o
+-- `create or replace` virou `create` de SOBRECARGA SILENCIOSA e a funcao
+-- original ficou ABERTA AO PUBLIC. Foi uma assinatura errada numa linha de
+-- `revoke` que derrubou a 0055 em 04/09.
+--  `revoke` ANTES do `grant`, e a ASSINATURA COMPLETA EM CADA LINHA: assinatura
+-- errada nao acha nada, sai em silencio e deixa a funcao aberta. A assercao 10
+-- do Bloco M le o catalogo por `oid` depois -- e por isso uma linha que errou o
+-- alvo aparece la como "a funcao perdeu o execute", e nao como grant a mais.
+--  AS OUTRAS DUAS (`cancelar_fatura` e `emitir_credito_de_fatura`) ENTRAM NA
+-- T6, junto com as funcoes que elas governam.
+revoke all on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid)
+  from public, anon, authenticated;
+revoke all on function public.previa_de_fatura(uuid, uuid[], jsonb, date)
+  from public, anon, authenticated;
+
+grant execute on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid)
+  to authenticated;
+grant execute on function public.previa_de_fatura(uuid, uuid[], jsonb, date)
+  to authenticated;
 
 --  OS GRANTS DE FUNCAO DESTA TAREFA (T4), E ELES TEM DOIS GRUPOS OPOSTOS.
 --  TODA FUNCAO NASCE COM `EXECUTE` PARA `PUBLIC` -- e o default do Postgres e
@@ -2154,18 +2884,21 @@ update public.cargos
 -- Molde de 0060:2161-2520. Aplicar migration NAO E PROVA de que ela fez efeito
 -- -- a 0018 respondeu COMMIT ok e nao mudou nada (CLAUDE.md).
 --
---  ESTE BLOCO CONTINUA PARCIAL, E O PORQUE E ESTE: as assercoes 5, 6, 10 e 14
--- entram nas tarefas seguintes (T5 e T6), quando as QUATRO RPCs da 0060 forem
--- republicadas. Migration e UMA TRANSACAO: uma assercao que afere o que ainda
--- nao foi escrito derruba o arquivo inteiro e apaga o sinal de TODOS os casos --
--- nenhuma tabela nasce, e todos ficam vermelhos pelo mesmo motivo. Ver
--- docs/HARNESS.md:165-181, que declara esta excecao.
+--  AS VINTE E SEIS ESTAO AQUI, E TRES DELAS SAO PARCIAIS: a 6, a 10 e a 14
+-- aferem SO as duas RPCs que a T5 republicou (`emitir_fatura` e
+-- `previa_de_fatura`). `cancelar_fatura` e `emitir_credito_de_fatura` so entram
+-- na T6, e afer-las agora leria o corpo da 0060 e derrubaria a migration por um
+-- fato VERDADEIRO NA HORA ERRADA. Migration e UMA TRANSACAO: uma assercao que
+-- afere o que ainda nao foi escrito derruba o arquivo inteiro e apaga o sinal de
+-- TODOS os casos -- nenhuma tabela nasce, e todos ficam vermelhos pelo mesmo
+-- motivo. Ver docs/HARNESS.md:165-181, que declara esta excecao.
 --
---  SAO VINTE E DUAS AQUI, e elas vao DO MENOS PARA O MAIS CARO: 1, 2, 3, 4,
--- 7 (COMPLETA na T4 -- as QUATRO policies republicadas E as SETE funcoes da
--- fase), 8, 9, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
--- 25 (PARCIAL -- ver a nota nela) e 26. TODA MENSAGEM DIZ O NUMERO ACHADO,
--- nunca so "falhou": na passada em que o bloco aborta, o que sobra e a mensagem.
+--  SAO VINTE E SEIS, e elas vao DO MENOS PARA O MAIS CARO: 1, 2, 3, 4,
+-- 5, 6 (PARCIAL), 7 (COMPLETA na T4 -- as QUATRO policies republicadas E as
+-- SETE funcoes da fase), 8, 9, 10 (PARCIAL), 11, 12, 13, 14 (PARCIAL), 15, 16,
+-- 17, 18, 19, 20, 21, 22, 23, 24, 25 (COMPLETA na T5) e 26. TODA MENSAGEM DIZ O
+-- NUMERO ACHADO, nunca so "falhou": na passada em que o bloco aborta, o que
+-- sobra e a mensagem.
 --
 --  A 26 NAO ESTA EM 9.1 DA SPEC: ela nasceu na revisao da T4, e a fase passa a
 -- ter VINTE E SEIS assercoes. E divergencia REGISTRADA, do mesmo jeito que a 23,
@@ -2193,6 +2926,9 @@ declare
   v_pred_ft text;
   v_nome  text;
   v_bool  boolean;
+  --  O corpo/comentario da funcao da vez nas assercoes 6 e 14. Ele e SEMPRE
+  -- reatribuido antes de ser lido, e nunca sobrevive a uma assercao.
+  v_com   text;
 begin
   -- 1. AS TRES TABELAS DA FASE EXISTEM.
   foreach v_tab in array array['parametros_fiscais', 'simples_faixas',
@@ -2285,6 +3021,46 @@ begin
     if v_n <> 1 then
       raise exception
         '0062: fatura_tributos sem % NOT NULL -- a ficha voltaria a depender de embed em parametros_fiscais', v_tab;
+    end if;
+  end loop;
+
+  --  5. AS QUATRO RPCs DA 0060 TEM EXATAMENTE UMA ASSINATURA CADA. E a
+  --    assercao que pega a SOBRECARGA SILENCIOSA: `create or replace` com um
+  --    tipo errado na lista de parametros NAO substitui nada -- ele CRIA UMA
+  --    SEGUNDA funcao e deixa a original VIVA, chamavel, com a regra antiga e
+  --    com o grant antigo. O pre-voo (Bloco 0) recusa ANTES; esta le o catalogo
+  --    DEPOIS, que e o unico momento em que o efeito ja e fato.
+  --     AS QUATRO, e nao so as duas desta tarefa: a contagem por nome vale para
+  --    quem ainda nao foi republicada tambem, e o dia em que ela deixar de valer
+  --    e o dia em que alguem criou uma sobrecarga.
+  foreach v_tab in array array['emitir_fatura', 'cancelar_fatura',
+                               'emitir_credito_de_fatura', 'previa_de_fatura'] loop
+    select count(*) into v_n
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = v_tab;
+    if v_n <> 1 then
+      raise exception
+        '0062: % tem % assinaturas, esperava 1 -- sobrecarga silenciosa: a original ficou viva com a regra antiga e o grant antigo', v_tab, v_n;
+    end if;
+  end loop;
+
+  --  6 (PARCIAL). O MARCADOR `-- 0062 ` NO CORPO DAS REPUBLICADAS, E ELA E A
+  --    DEFESA DO MAIOR RISCO DESTA FASE: se alguem reaplicar a 0060 DEPOIS da
+  --    0062, as quatro voltam a versao SEM TRIBUTO, a migration aplica VERDE e
+  --    o Volt volta a criar titulos pelo bruto -- sem erro, sem log, e com o
+  --    numero da fatura continuando plausivel.
+  --     O ESPACO DEPOIS DO `0062` E PARTE DO MARCADOR. Sem ele, o proprio nome
+  --    do arquivo dentro de um comentario (`0062_fiscal.sql`) casaria, e a
+  --    assercao ficaria verde sobre qualquer corpo.
+  --     PARCIAL: `cancelar_fatura` e `emitir_credito_de_fatura` so sao
+  --    republicadas na T6.
+  foreach v_tab in array array['emitir_fatura', 'previa_de_fatura'] loop
+    select pg_catalog.pg_get_functiondef(p.oid) into v_com
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = v_tab;
+    if v_com is null or v_com not like '%-- 0062 %' then
+      raise exception
+        '0062: % nao foi republicada -- o marcador "-- 0062 " nao esta no corpo. A 0060 rodou DEPOIS da 0062?', v_tab;
     end if;
   end loop;
 
@@ -2426,6 +3202,32 @@ begin
     end if;
   end loop;
 
+  --  10 (PARCIAL). AS RPCs DA 0060 CONTINUAM COM `execute` PARA `authenticated`
+  --    DEPOIS DO REPLACE, E COM ZERO LINHAS PARA PUBLIC/anon.
+  --     ASSINATURA IDENTICA PRESERVA O GRANT -- E ISSO SE CONFERE, NAO SE
+  --    PRESUME. Ela le o catalogo POR `oid`, e nao por texto: uma linha de
+  --    `revoke`/`grant` que errou a assinatura nao acha nada, sai em silencio, e
+  --    aparece AQUI como "a funcao perdeu o execute". E assim que se distingue
+  --    erro de assinatura de erro de grant.
+  --     PARCIAL: as outras duas entram na T6, com o `revoke`/`grant` delas.
+  foreach v_tab in array array['emitir_fatura', 'previa_de_fatura'] loop
+    select p.oid into v_oid
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = v_tab;
+    if not has_function_privilege('authenticated', v_oid, 'execute') then
+      raise exception
+        '0062: % perdeu o execute para authenticated no replace -- a tela leva 42501 em runtime', v_tab;
+    end if;
+    select count(*) into v_n
+      from pg_proc p, aclexplode(p.proacl) a
+     where p.oid = v_oid and a.privilege_type = 'EXECUTE'
+       and (a.grantee = 0 or a.grantee = 'anon'::regrole);
+    if v_n <> 0 then
+      raise exception
+        '0062 repetiu o erro da 0046: % com EXECUTE para PUBLIC/anon depois do replace (% linhas)', v_tab, v_n;
+    end if;
+  end loop;
+
   --  11. OS PRIVILEGIOS DAS TABELAS, COM AS DUAS PERNAS. E ela que sustenta a
   --     escolha da assercao do teste: e o GRANT que decide se o esperado e
   --     42501 ou zero linhas.
@@ -2518,6 +3320,58 @@ begin
     raise exception
       '0062: a policy de fatura_tributos referencia faturas -- 42P17 em runtime. Predicado: %', v_pred_ft;
   end if;
+
+  --  14 (PARCIAL). OS COMENTARIOS DAS REPUBLICADAS BATEM COM O QUE ELAS FAZEM.
+  --    `comment on` NAO ACOMPANHA `create or replace`: quem nao reescrever fica
+  --    com a FUNCAO NOVA e o CONTRATO ANTIGO, e a migration aplica verde.
+  --    Comentario que mente e pior que comentario ausente -- ele e lido como
+  --    contrato por quem for mexer na funcao depois.
+  --     A REGEX PROCURA A FRASE INTEIRA, E NAO A PALAVRA SOLTA. O comentario
+  --    novo diz "doze proprias e as duas herdadas", entao um `\mdoze\M` sozinho
+  --    reprovaria a migration POR PROSA -- exatamente a rodada vermelha que a
+  --    assercao 24 pagou com a seta `->` de um comentario. O que nao pode
+  --    sobreviver e o PAR: "cinco chaves", "doze guardas", "dezoito mensagens".
+  --     E `~*`, NAO `~`: o comentario escreve os numeros em CAIXA ALTA e a
+  --    regex esta em minusculas -- com `~` ela nunca dispararia, e seria mais um
+  --    verde falso da familia da assercao 7.
+  --     PARCIAL: os comentarios de `cancelar_fatura` e de
+  --    `emitir_credito_de_fatura` entram na T6.
+  select pg_catalog.obj_description(p.oid, 'pg_proc') into v_com
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'emitir_fatura';
+  if v_com is null then
+    raise exception
+      '0062: emitir_fatura ficou SEM comment on function -- o contrato dela sumiu junto com o replace';
+  end if;
+  foreach v_tab in array array['cinco[[:space:]]+chaves',
+                               'doze[[:space:]]+guardas',
+                               'dezoito[[:space:]]+mensagens'] loop
+    if v_com ~* ('\m' || v_tab) then
+      raise exception
+        '0062: o comentario de emitir_fatura ainda casa "%" -- o numero velho sobreviveu ao replace e o contrato passou a mentir', v_tab;
+    end if;
+  end loop;
+  --      E A ANCORA POSITIVA, na mesma assercao: os numeros NOVOS estao la.
+  --     Sem ela, APAGAR o comentario inteiro passaria na perna de cima.
+  foreach v_tab in array array['sete[[:space:]]+chaves',
+                               'catorze[[:space:]]+guardas',
+                               'vinte[[:space:]]+mensagens'] loop
+    if v_com !~* ('\m' || v_tab) then
+      raise exception
+        '0062: o comentario de emitir_fatura nao casa "%" -- ele nao foi reescrito para a funcao que a 0062 publicou', v_tab;
+    end if;
+  end loop;
+  --      E `previa_de_fatura` NOMEIA AS DUAS CHAVES NOVAS. Ela nao tem numero
+  --     velho a perder: o comentario da 0060 nao conta nada.
+  select pg_catalog.obj_description(p.oid, 'pg_proc') into v_com
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'previa_de_fatura';
+  foreach v_tab in array array['tributos', 'liquido_previsto'] loop
+    if v_com is null or v_com !~ ('\m' || v_tab || '\M') then
+      raise exception
+        '0062: o comentario de previa_de_fatura nao nomeia % -- a chave nova nao entrou no contrato', v_tab;
+    end if;
+  end loop;
 
   --  15. O SEED DE `simples_faixas`: as SEIS faixas de cada anexo na vigencia
   --     semeada. Sem ele a aliquota efetiva do Simples nao tem de onde sair.
@@ -2775,16 +3629,14 @@ begin
       '0062: calcular_tributos_da_fatura conta digito do documento -- CNPJ alfanumerico seria lido como CPF e a retencao sumiria em silencio';
   end if;
 
-  --  25 (PARCIAL). AS DUAS GUARDAS BLOQUEANTES TEM UMA CASA SO, E AS PORTAS
-  --     CHAMAM A CONTA (4.10.3). E a assercao da PARIDADE, e ela tem as DUAS
-  --     metades -- prosa nao segura isso, porque tres copias da mesma guarda
-  --     aplicam VERDE e a divergencia so aparece no dia em que alguem edita uma
-  --     das tres.
-  --      ELA NASCE PARCIAL AQUI E FICA COMPLETA NA T5: nesta passada afere
-  --     `calcular_tributos_da_fatura` e `previa_fiscal`. `emitir_fatura` e
-  --     `previa_de_fatura` so entram quando forem REPUBLICADAS (Bloco I) --
-  --     aferi-las agora leria o corpo da 0060, que nao chama a funcao nenhuma, e
-  --     a assercao derrubaria a migration por um fato VERDADEIRO NA HORA ERRADA.
+  --  25 (COMPLETA NA T5). AS DUAS GUARDAS BLOQUEANTES TEM UMA CASA SO, E AS
+  --     TRES PORTAS CHAMAM A CONTA (4.10.3). E a assercao da PARIDADE, e ela tem
+  --     as DUAS metades -- prosa nao segura isso, porque tres copias da mesma
+  --     guarda aplicam VERDE e a divergencia so aparece no dia em que alguem
+  --     edita uma das tres.
+  --      ELA NASCEU PARCIAL NA T3 e FECHA AQUI: com `emitir_fatura` e
+  --     `previa_de_fatura` republicadas (Bloco I), as TRES portas ja existem no
+  --     corpo da 0062 e as duas metades podem ser aferidas nas tres.
   --      OS DOIS TRECHOS PROCURADOS SAO ASCII DE PROPOSITO: o arquivo e ASCII
   --     puro e as mensagens moram em constantes `U&'...'`, entao o que
   --     `pg_get_functiondef` devolve e o texto COM os escapes -- procurar
@@ -2797,20 +3649,47 @@ begin
   select pg_catalog.pg_get_functiondef(p.oid) into v_def2
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = 'previa_fiscal';
-  --      (a) METADE NEGATIVA -- a porta nao pode ser mais RIGIDA: reescrever a
-  --     guarda aqui cria uma segunda redacao, e duas redacoes divergem no
-  --     primeiro ajuste.
-  if pg_catalog.strpos(v_def2, 'esta empresa ainda n') > 0
-     or pg_catalog.strpos(v_def2, 'para saber se') > 0 then
+  --      AS TRES PORTAS, NUM LACO SO -- nunca tres blocos copiados. Tres blocos
+  --     copiados e exatamente como a terceira porta ficou de fora ate 08/09.
+  for v_nome, v_pred in
+    select p.proname, pg_catalog.pg_get_functiondef(p.oid)
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('emitir_fatura', 'previa_de_fatura', 'previa_fiscal')
+  loop
+    --      (a) METADE NEGATIVA -- a porta nao pode ser mais RIGIDA: reescrever
+    --     a guarda nela cria uma segunda redacao, e duas redacoes divergem no
+    --     primeiro ajuste.
+    if pg_catalog.strpos(v_pred, 'esta empresa ainda n') > 0
+       or pg_catalog.strpos(v_pred, 'para saber se') > 0 then
+      raise exception
+        '0062: % reescreveu a guarda 13 ou a 14 -- a previa e a emissao podem divergir', v_nome;
+    end if;
+    --      (b) METADE POSITIVA -- e ela nao e enfeite: SEM ELA, uma porta que
+    --     parasse de calcular passaria na metade (a) EXATAMENTE POR NAO TER
+    --     MAIS NADA ESCRITO. E o molde das assercoes 13 e 20.
+    --      O `\(` NO FIM E O QUE FAZ ELA AFERIR A CHAMADA E NAO A PROSA, e ele
+    --     custou uma sonda: com `\mcalcular_tributos_da_fatura\M` sozinho, a
+    --     sonda que TROCOU a chamada por outra funcao passou VERDE -- os
+    --     comentarios do corpo citam o nome e isso bastava. Nos tres corpos o
+    --     nome so aparece colado num `(` na CHAMADA; nos comentarios ele vem
+    --     entre crases.
+    if v_pred !~ '\mcalcular_tributos_da_fatura[[:space:]]*\(' then
+      raise exception
+        '0062: % nao chama calcular_tributos_da_fatura -- de onde sai a conta?', v_nome;
+    end if;
+  end loop;
+  --      E A CONTAGEM: as TRES tem de ter sido lidas. Um nome digitado errado
+  --     na lista acima faria o laco rodar sobre DUAS portas e a assercao
+  --     passaria sem aferir a terceira -- que e o defeito que ela existe para
+  --     nao repetir.
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('emitir_fatura', 'previa_de_fatura', 'previa_fiscal');
+  if v_n <> 3 then
     raise exception
-      '0062: previa_fiscal reescreveu a guarda 13 ou a 14 -- a previa e a emissao podem divergir';
-  end if;
-  --      (b) METADE POSITIVA -- e ela nao e enfeite: SEM ELA, uma porta que
-  --     parasse de calcular passaria na metade (a) EXATAMENTE POR NAO TER MAIS
-  --     NADA ESCRITO. E o molde das assercoes 13 e 20.
-  if v_def2 !~ '\mcalcular_tributos_da_fatura\M' then
-    raise exception
-      '0062: previa_fiscal nao chama calcular_tributos_da_fatura -- de onde sai a conta?';
+      '0062: a assercao 25 achou % das TRES portas -- uma delas nao existe com esse nome', v_n;
   end if;
 
   --  26. AS DUAS LISTAS TAXATIVAS SAO A MESMA LISTA.
