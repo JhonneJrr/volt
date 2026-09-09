@@ -1189,8 +1189,8 @@ o bloco em que ele mora.** Escrita (`insert`/`update`) → o verbo;
 são esses **dois** os únicos pontos de `delete` das duas telas.
 
 🔴 **`coalesce(..., false)` em todas as pernas**, sem exceção — `posso_no_setor`
-é `language sql` e devolve **NULL** com subselect vazio, e NULL numa policy
-recorta como falso mas numa guarda `if not` **abre a porta** (§4.8). A asserção
+pode devolver **NULL**, e NULL numa policy recorta como falso mas numa guarda
+`if not` **abre a porta** (§4.8, onde o mecanismo está medido). A asserção
 7 vale para o predicado das policies também.
 ⚠️ **O dono continua passando pela primeira perna**, sempre: verbo nenhum tira
 poder de quem já tinha.
@@ -1511,12 +1511,24 @@ if not coalesce(public.posso_no_setor(v_espaco, null, 'parametrizar_fiscal'), fa
 end if;
 ```
 
-**Sem o `coalesce` a guarda não roda.** `posso_no_setor` é `language sql` e o
-corpo é uma cadeia de `x in (select ...)`; com o subselect vazio o resultado é
-**NULL**, e `if not NULL then raise` **não entra no ramo** — a guarda de alçada
-some e qualquer um passa. É o FAIL-OPEN de permissão registrado no `CLAUDE.md` em
-07/09. **Toda chamada desta fase leva `coalesce`, sem exceção**, e a **asserção 7**
-(§9.1) lê o corpo das funções e aborta a migration se achar uma sem.
+**Sem o `coalesce` a guarda não roda** — e o mecanismo foi **MEDIDO em 09/09**,
+porque a versão anterior desta spec (e o `CLAUDE.md`) descreviam o errado.
+
+🔴 **`x in (subselect VAZIO)` é `false`, não NULL.** O NULL de `posso_no_setor`
+(`0060:594-612`, um `select` de expressão única, **sem `from`**) tem hoje **uma
+fonte só: argumento nulo** — e só com o subselect **não** vazio, porque
+`null in (vazio)` também é `false`. A outra fonte teórica, uma **linha NULL**
+dentro do subselect, **não é alcançável** aqui: `meus_setores()` filtra
+`setor_id is not null` (`0032:150`) e `espaco_membros.espaco_id` é `not null`.
+
+⚠️ **O que NÃO muda:** quando o NULL acontece, `if not NULL then raise` **não
+entra no ramo**, a guarda de alçada some e qualquer um passa. É o FAIL-OPEN
+registrado no `CLAUDE.md` em 07/09. 🔴 **Toda chamada desta fase leva `coalesce`,
+sem exceção** — ele é barato e correto em qualquer dos cenários —, e a
+**asserção 7** (§9.1) lê o corpo das funções e aborta a migration se achar uma
+sem. ⚠️ **A asserção é a rede real desse risco, não o caso 20:** a guarda 1 de
+`definir_parametros_fiscais` rejeita `p_espaco is null` **antes** de a guarda 3
+rodar, então o NULL não é alcançável por aquela porta.
 
 ### 4.9 Bloco H — `definir_parametros_fiscais` (`11.1`)
 

@@ -97,11 +97,11 @@ Rodar de dentro de `app/`:
 - 🔴 **Doutrina do nulo — e ela já virou FAIL-OPEN de permissão.** Guarda escrita
   como comparação **não** barra NULL (`null > x` é NULL, e `if` trata NULL como
   falso). Toda guarda de parâmetro precisa de perna `is null` **explícita e
-  primeiro**, devolvendo `22023`. ⚠️ **A forma que mordeu em 07/09:** função
-  `language sql` cujo corpo é `x in (select ...)` devolve **NULL**, não `false` —
-  e `if not <null> then raise` **não entra no ramo**: a guarda de alçada não roda
-  e qualquer um passa. Use `coalesce(chamada(...), false)` em toda checagem de
-  permissão dentro de `if not`. **Constraint é rede, não porta.**
+  primeiro**, devolvendo `22023`. ⚠️ **MEDIDO em 09/09:** `x in (subselect
+  VAZIO)` é **`false`** — o NULL vem de **argumento nulo**, e aí
+  `if not <null> then raise` **não entra no ramo** e qualquer um passa. Use
+  `coalesce(chamada(...), false)` em toda checagem de permissão dentro de
+  `if not`. **Constraint é rede, não porta.**
 - **Aplicar migration pelo pooler: NUNCA o arquivo inteiro numa query só.** Em
   31/07 a 0018 foi enviada assim, o Postgres respondeu **COMMIT ok** e **nada
   mudou**. Envie **instrução por instrução**, confira o `rowCount` de cada uma e
