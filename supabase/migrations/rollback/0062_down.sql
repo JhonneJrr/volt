@@ -69,6 +69,31 @@
 --  Enquanto os tres blocos nao existirem, as quatro RPCs da 0060 seguem no
 -- corpo que a 0062 publicou -- que, ate a T5, ainda e o corpo da propria 0060.
 
+-- >>> A T5 E A T6 ESCREVEM AS QUATRO RPCs RESTAURADAS ACIMA DESTA LINHA. <<<
+
+--  OS SETE `drop function` DA T4, com a ASSINATURA COMPLETA em cada linha:
+-- assinatura errada nao acha nada, sai em silencio com `if exists` e DEIXA A
+-- FUNCAO VIVA -- que e o pior dos mundos, porque o `down` diz ter rodado.
+--  A ORDEM AQUI E DE DEPENDENCIA: `previa_fiscal` chama
+-- `calcular_tributos_da_fatura`, que chama as tres primeiras. O `drop` sem
+-- `cascade` nao reclama de funcao que chama funcao (plpgsql resolve nomes em
+-- runtime), mas a ordem de cima para baixo mantem o arquivo legivel e igual a
+-- ordem em que a 0062 as criou, invertida.
+--  `gravar_documento_de_cliente` cai junto: sem ela `salvarDocumento` (T7) volta
+-- a nao ter porta, e e por isso que o `down` desta fase e de mao unica.
+drop function if exists public.previa_fiscal(uuid, jsonb, jsonb, numeric, uuid, date);
+drop function if exists public.definir_parametros_fiscais(uuid, date, text, jsonb);
+drop function if exists public.gravar_documento_de_cliente(uuid, text, text);
+drop function if exists public.calcular_tributos_da_fatura(uuid, jsonb, numeric, uuid, uuid, date, public.parametros_fiscais);
+drop function if exists public.fator_r_simples(numeric, numeric);
+drop function if exists public.aliquota_efetiva_simples(text, numeric, date);
+drop function if exists public.parametro_fiscal_vigente(uuid, date);
+
+--  ATENCAO: `calcular_tributos_da_fatura` recebe `public.parametros_fiscais` na
+-- assinatura, logo ela DEPENDE do tipo da tabela. Derrubar a tabela (passo 3)
+-- antes deste `drop function` falharia com 2BP01 -- e e por isso que o passo 0
+-- vem primeiro.
+
 
 -- === Passo 1: `fatura_tributos`, ANTES do parametro (on delete RESTRICT) ====
 drop table if exists public.fatura_tributos;

@@ -980,3 +980,633 @@ test('caso 36: gerir_clientes abre a ESCRITA de cliente_documentos e NAO abre a 
   );
   expect(aindaCego[0].n).toBe(0);
 });
+
+// ── as fabricas que so a T4 usa ─────────────────────────────────────────────
+
+/**
+ * Um usuario NAO-DONO com um cargo proprio no espaco do cenario. As fabricas de
+ * `montarCenario` fixam os dois operadores da fase; esta existe para os casos
+ * que precisam de um TERCEIRO recorte -- o contador com `parametrizar_fiscal`
+ * (casos 17 e 20), que nenhuma outra tarefa usa.
+ */
+export async function usuarioComCargo(
+  db: PGlite,
+  c: Cenario,
+  nome: string,
+  escopo: 'setor' | 'tudo',
+  permissoes: string,
+  setor: string | null = null,
+): Promise<string> {
+  const uid = await criarUsuario(db, { email: `cargo-${randomUUID().slice(0, 8)}@fis062.local` });
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1, $2, $3::public.escopo_cargo, $4::public.permissao_cargo[]) returning id`,
+    [c.espaco, nome, escopo, `{${permissoes}}`],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1, $2, 'membro', $3, $4)`,
+    [c.espaco, uid, rows[0].id, setor],
+  );
+  return uid;
+}
+
+/** Uma linha de `tributos` da `previa_fiscal`, TODA em texto. */
+export type LinhaTributo = {
+  tributo: string;
+  natureza: string;
+  vencimento: string | null;
+  setor_id: string | null;
+  base: string;
+  aliquota: string;
+  valor: string;
+  recolhimento: string;
+  fato_gerador: string;
+  fato_gerador_regra: string;
+  parametro_id: string | null;
+  regime: string;
+  parametro_vigencia_inicio: string;
+  explicacao: string;
+};
+
+export type Previa = {
+  cab: {
+    regime: string;
+    parametro_id: string | null;
+    simulado: string;
+    tomador_ausente: string;
+    bruto: string;
+    liquido_previsto: string;
+    chaves: string;
+  };
+  tributos: LinhaTributo[];
+};
+
+type ArgsPrevia = {
+  espaco: string;
+  /** `undefined` = `p_parametros` NULO (usar a vigencia gravada). */
+  parametros?: unknown;
+  basePorTitulo?: unknown;
+  total: string;
+  cliente?: string | null;
+  dataExpr?: string;
+};
+
+function sqlPrevia(a: ArgsPrevia): { chamada: string; params: unknown[] } {
+  return {
+    chamada:
+      `public.previa_fiscal($1, $2::jsonb, $3::jsonb, $4::numeric, $5, ` +
+      `(${a.dataExpr ?? 'current_date'})::date)`,
+    params: [
+      a.espaco,
+      a.parametros === undefined ? null : JSON.stringify(a.parametros),
+      a.basePorTitulo === undefined ? null : JSON.stringify(a.basePorTitulo),
+      a.total,
+      a.cliente ?? null,
+    ],
+  };
+}
+
+/**
+ * Chama `previa_fiscal` e devolve TUDO EM TEXTO -- o `->>` do jsonb entrega o
+ * `numeric` com as casas que o servidor produziu. Ler `valor` como numero de JS
+ * perderia exatamente o que o caso 9 existe para provar (duas casas, half up).
+ */
+export async function previaFiscal(db: PGlite, uid: string, a: ArgsPrevia): Promise<Previa> {
+  const { chamada, params } = sqlPrevia(a);
+  return comoUsuario(db, uid, async () => {
+    const { rows: cab } = await db.query<Previa['cab']>(
+      `select p.previa ->> 'regime'            as regime,
+              p.previa ->> 'parametro_id'      as parametro_id,
+              p.previa ->> 'simulado'          as simulado,
+              p.previa ->> 'tomador_ausente'   as tomador_ausente,
+              p.previa ->> 'bruto'             as bruto,
+              p.previa ->> 'liquido_previsto'  as liquido_previsto,
+              (select string_agg(k, ',' order by k)
+                 from jsonb_object_keys(p.previa) k) as chaves
+         from (select ${chamada} as previa) p`,
+      params,
+    );
+    const { rows: trib } = await db.query<LinhaTributo>(
+      `select t.el ->> 'tributo'      as tributo,
+              t.el ->> 'natureza'     as natureza,
+              t.el ->> 'vencimento'   as vencimento,
+              t.el ->> 'setor_id'     as setor_id,
+              t.el ->> 'base'         as base,
+              t.el ->> 'aliquota'     as aliquota,
+              t.el ->> 'valor'        as valor,
+              t.el ->> 'recolhimento' as recolhimento,
+              t.el ->> 'fato_gerador' as fato_gerador,
+              t.el ->> 'fato_gerador_regra'        as fato_gerador_regra,
+              t.el ->> 'parametro_id'              as parametro_id,
+              t.el ->> 'regime'                    as regime,
+              t.el ->> 'parametro_vigencia_inicio' as parametro_vigencia_inicio,
+              t.el ->> 'explicacao'                as explicacao
+         from jsonb_array_elements(${chamada} -> 'tributos') as t(el)`,
+      params,
+    );
+    return { cab: cab[0], tributos: trib };
+  });
+}
+
+/** A previa como ERRO -- para as guardas. */
+export function previaFiscalErro(db: PGlite, uid: string, a: ArgsPrevia): Promise<unknown> {
+  const { chamada, params } = sqlPrevia(a);
+  return comoUsuario(db, uid, () => db.query(`select ${chamada}`, params));
+}
+
+const acha = (t: LinhaTributo[], tributo: string): LinhaTributo | undefined =>
+  t.find((l) => l.tributo === tributo);
+
+// ── caso 9 ──────────────────────────────────────────────────────────────────
+
+test('caso 9: arredondamento HALF UP em numeric -- o X,XX5 sobe, e o valor tem 2 casas exatas', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+
+  //  A UNICA superficie de calculo que existe nesta tarefa e `previa_fiscal`, e
+  // o parametro vai SIMULADO -- assim o caso nao depende de nenhuma linha
+  // gravada e prova a conta, nao a gravacao.
+  //  OS DOIS NUMEROS SAO ESCOLHIDOS PARA DISCORDAR DO BANKER'S ROUNDING:
+  //   12,50 * 1% = 0,125  -> half up 0,13   (banker's daria 0,12)
+  //   12,50 * 5% = 0,625  -> half up 0,63   (banker's daria 0,62)
+  // O `round()` de `numeric` no Postgres e half up; o de `float8` NAO e. Um
+  // `::float8` no meio da conta faria as duas asserções abaixo virarem vermelho.
+  const p = await previaFiscal(db, c.dono, {
+    espaco: c.espaco,
+    parametros: { regime: 'lucro_presumido', pis_aliquota: 0.01, cofins_aliquota: 0.05 },
+    total: '12.50',
+  });
+
+  expect(acha(p.tributos, 'pis')?.valor).toBe('0.13');
+  expect(acha(p.tributos, 'cofins')?.valor).toBe('0.63');
+  //  ANCORA POSITIVA: a base e a aliquota chegaram inteiras -- sem elas, "0.13"
+  // poderia ser o resultado de uma conta que nao aconteceu.
+  expect(acha(p.tributos, 'pis')?.base).toBe('12.50');
+  expect(acha(p.tributos, 'pis')?.aliquota).toBe('0.010000');
+  expect(p.cab.bruto).toBe('12.50');
+});
+
+// ── caso 11 ─────────────────────────────────────────────────────────────────
+
+test('caso 11: vigencia retroativa recusada sobre fatura ja apurada -- com as TRES ancoras positivas', async () => {
+  const db = await bancoComMigrationsReais();
+
+  //  AS DATAS SAO DO RELOGIO DO BANCO. Nenhuma data literal nesta fase -- a
+  // unica excecao declarada e o seed de `simples_faixas`, que mora na migration.
+  const { rows: d } = await db.query<{ hoje: string; amanha: string }>(
+    `select to_char(current_date, 'DD/MM/YYYY') as hoje,
+            to_char(current_date + 1, 'DD/MM/YYYY') as amanha`,
+  );
+
+  const valores = { pis_aliquota: 0.0065, cofins_aliquota: 0.03 };
+  const definir = (espaco: string, dono: string, vigenciaExpr: string) =>
+    comoUsuario(db, dono, () =>
+      db.query<{ id: string }>(
+        `select public.definir_parametros_fiscais(
+                  $1, (${vigenciaExpr})::date, 'lucro_presumido', $2::jsonb) as id`,
+        [espaco, JSON.stringify(valores)],
+      ),
+    );
+
+  // ── o espaco com fatura VIVA e JA APURADA, emitida HOJE ────────────────────
+  const c = await montarCenario(db);
+  const parametro = await semearParametros(db, c.espaco, { vigenciaExpr: `current_date - 30` });
+  const fatura = await semearFatura(db, c, { numero: 1, itens: [{ setor: c.setorA }] });
+  await semearTributo(db, c, { fatura, parametro, tributo: 'pis', natureza: 'incidente' });
+
+  //  (1) A RETROATIVA DE VERDADE. A mensagem tem de citar AS DUAS datas: a da
+  // primeira fatura apurada e o dia seguinte ao da ultima.
+  const e1 = await erroDe(() => definir(c.espaco, c.dono, `current_date - 9`));
+  expect(e1.code).toBe('22023');
+  expect(e1.message).toContain(d[0].hoje);
+  expect(e1.message).toContain(d[0].amanha);
+
+  //  (2) O PROPRIO DIA DA EMISSAO TAMBEM E RECUSADO -- e `>= p_vigencia`, nao
+  // `>`: uma vigencia que comeca no dia da emissao JA VALERIA para aquela
+  // fatura, porque `parametro_fiscal_vigente` usa `vigencia_inicio <= p_data`.
+  const e2 = await erroDe(() => definir(c.espaco, c.dono, `current_date`));
+  expect(e2.code).toBe('22023');
+  expect(e2.message).toContain(d[0].hoje);
+
+  //  ANCORA (a) -- A NAO-RETROATIVA PASSA. Sem esta metade o caso nao distingue
+  // "a guarda 7 funciona" de "definir_parametros_fiscais recusa tudo".
+  const ok = await definir(c.espaco, c.dono, `current_date + 1`);
+  expect(ok.rows[0].id).toBeTruthy();
+  const { rows: quantas } = await db.query<{ n: number }>(
+    `select count(*)::int as n from public.parametros_fiscais where espaco_id = $1`,
+    [c.espaco],
+  );
+  expect(quantas[0].n).toBe(2);
+
+  //  ANCORA (b) -- FATURA ANTERIOR A FASE (sem apuracao) NAO TRAVA NADA. A
+  // perna `exists (... fatura_tributos ...)` e o que compra isso.
+  const c2 = await montarCenario(db);
+  await semearFatura(db, c2, { numero: 1, itens: [{ setor: c2.setorA }] });
+  const ok2 = await definir(c2.espaco, c2.dono, `current_date - 9`);
+  expect(ok2.rows[0].id).toBeTruthy();
+
+  //  ANCORA (c) -- A FATURA CANCELADA DESTRAVA, e e o que a mensagem promete ao
+  // dizer "ou cancele as faturas". A apuracao dela FICA no banco, entao sem a
+  // perna `status <> 'cancelada'` o `exists` sozinho continuaria travando.
+  const c3 = await montarCenario(db);
+  const par3 = await semearParametros(db, c3.espaco, { vigenciaExpr: `current_date - 30` });
+  const fat3 = await semearFatura(db, c3, { numero: 1, itens: [{ setor: c3.setorA }] });
+  await semearTributo(db, c3, {
+    fatura: fat3, parametro: par3, tributo: 'pis', natureza: 'incidente',
+  });
+  const e3 = await erroDe(() => definir(c3.espaco, c3.dono, `current_date - 9`));
+  expect(e3.code).toBe('22023');
+  await db.query(`update public.faturas set status = 'cancelada' where id = $1`, [fat3]);
+  const ok3 = await definir(c3.espaco, c3.dono, `current_date - 9`);
+  expect(ok3.rows[0].id).toBeTruthy();
+  const { rows: apuracao } = await db.query<{ n: number }>(
+    `select count(*)::int as n from public.fatura_tributos where fatura_id = $1`,
+    [fat3],
+  );
+  expect(apuracao[0].n).toBe(1);
+});
+
+// ── caso 17 ─────────────────────────────────────────────────────────────────
+
+test('caso 17: RLS de parametros_fiscais -- sem o verbo sao ZERO linhas, com o verbo e a mesma linha', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const parametro = await semearParametros(db, c.espaco);
+  const contador = await usuarioComCargo(
+    db, c, 'Contador', 'setor', `${VERBOS_BASE},parametrizar_fiscal`, c.setorA,
+  );
+
+  const leu = (uid: string) =>
+    comoUsuario(db, uid, async () => {
+      const { rows } = await db.query<{ id: string }>(
+        `select id from public.parametros_fiscais where espaco_id = $1`,
+        [c.espaco],
+      );
+      return rows.map((r) => r.id);
+    });
+
+  //  ANCORA POSITIVA PRIMEIRO: o nao-dono COM o verbo le a linha. Sem ela,
+  // "zero linhas" nao distingue policy fechada de tabela vazia.
+  expect(await leu(contador)).toEqual([parametro]);
+  expect(await leu(c.dono)).toEqual([parametro]);
+
+  //  E `select` sob RLS FILTRA: quem nao tem o verbo recebe ZERO LINHAS E
+  // SUCESSO, nunca 42501 -- o `grant select` existe para os dois.
+  expect(await leu(c.operador)).toEqual([]);
+  expect(await leu(c.operadorSemVerbo)).toEqual([]);
+});
+
+// ── caso 20 ─────────────────────────────────────────────────────────────────
+
+test('caso 20: posso_no_setor devolvendo NULL nao abre a porta -- 42501, com a ancora positiva', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const valores = { pis_aliquota: 0.0065, cofins_aliquota: 0.03 };
+
+  //  A MEDICAO DO FAIL-OPEN DE 07/09, e ela vem primeiro porque e a premissa do
+  // caso: `posso_no_setor` e `language sql` e o corpo e uma cadeia de
+  // `x in (select ...)`. Com o argumento nulo e o subselect COM LINHAS o
+  // resultado e NULL -- nao `false`. E `if not NULL then raise` NAO ENTRA NO
+  // RAMO: sem `coalesce`, a guarda de alcada some e qualquer um passa.
+  const { rows: nulo } = await comoUsuario(db, c.dono, () =>
+    db.query<{ r: boolean | null }>(
+      `select public.posso_no_setor(null::uuid, null::uuid,
+                'parametrizar_fiscal'::public.permissao_cargo) as r`,
+    ),
+  );
+  expect(nulo[0].r).toBeNull();
+  const { rows: fechado } = await comoUsuario(db, c.dono, () =>
+    db.query<{ r: boolean }>(
+      `select coalesce(public.posso_no_setor(null::uuid, null::uuid,
+                'parametrizar_fiscal'::public.permissao_cargo), false) as r`,
+    ),
+  );
+  expect(fechado[0].r).toBe(false);
+
+  const definir = (uid: string) =>
+    comoUsuario(db, uid, () =>
+      db.query<{ id: string }>(
+        `select public.definir_parametros_fiscais(
+                  $1, current_date, 'lucro_presumido', $2::jsonb) as id`,
+        [c.espaco, JSON.stringify(valores)],
+      ),
+    );
+
+  // A GUARDA 3: quem nao tem `parametrizar_fiscal` leva 42501.
+  const e1 = await erroDe(() => definir(c.operadorSemVerbo));
+  expect(e1.code).toBe('42501');
+  const e2 = await erroDe(() => definir(c.operador));
+  expect(e2.code).toBe('42501');
+
+  //  ANCORA POSITIVA NO MESMO `it`: o usuario COM o verbo grava a vigencia e a
+  // releitura acha a linha. Sem ela, "42501" nao distingue guarda de funcao
+  // quebrada.
+  const contador = await usuarioComCargo(
+    db, c, 'Contador', 'setor', `${VERBOS_BASE},parametrizar_fiscal`, c.setorA,
+  );
+  const ok = await definir(contador);
+  expect(ok.rows[0].id).toBeTruthy();
+  const { rows: lida } = await db.query<{ id: string; regime: string }>(
+    `select id, regime::text as regime from public.parametros_fiscais where espaco_id = $1`,
+    [c.espaco],
+  );
+  expect(lida).toHaveLength(1);
+  expect(lida[0].id).toBe(ok.rows[0].id);
+  expect(lida[0].regime).toBe('lucro_presumido');
+});
+
+// ── caso 23 ─────────────────────────────────────────────────────────────────
+
+test('caso 23: Fator R decide o anexo -- e o simples_anexo do contador VENCE o Fator R', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+
+  const simular = (o: Record<string, unknown>) =>
+    previaFiscal(db, c.dono, {
+      espaco: c.espaco,
+      parametros: {
+        regime: 'simples_nacional', simples_rbt12: 600000, simples_folha12: 180000, ...o,
+      },
+      total: '10000.00',
+    });
+
+  //  FOLHA DE 30% DA RECEITA -> Fator R 0,30 >= 0,28 -> ANEXO III.
+  // RBT12 600.000 no Anexo III cai na faixa de teto 720.000 (13,5% menos
+  // 17.640) -> (81.000 - 17.640) / 600.000 = 0,105600.
+  const iii = await simular({});
+  expect(iii.tributos).toHaveLength(1);
+  expect(iii.tributos[0].tributo).toBe('das');
+  expect(iii.tributos[0].aliquota).toBe('0.105600');
+  expect(iii.tributos[0].valor).toBe('1056.00');
+  expect(iii.tributos[0].explicacao).toContain('Fator R');
+
+  //  FOLHA DE 20% -> Fator R 0,20 < 0,28 -> ANEXO V, que e o ramo mais caro.
+  // (117.000 - 9.900) / 600.000 = 0,178500.
+  const v = await simular({ simples_folha12: 120000 });
+  expect(v.tributos[0].aliquota).toBe('0.178500');
+  expect(v.tributos[0].valor).toBe('1785.00');
+  expect(v.tributos[0].explicacao).toContain('Fator R');
+
+  //  E O OVERRIDE: `simples_anexo` PREENCHIDO vence o Fator R de 20%. O
+  // `coalesce` diz quem manda -- primeiro o contador, depois a conta.
+  const forcado = await simular({ simples_folha12: 120000, simples_anexo: 'III' });
+  expect(forcado.tributos[0].aliquota).toBe('0.105600');
+  expect(forcado.tributos[0].explicacao).not.toContain('Fator R');
+  expect(forcado.tributos[0].explicacao).toContain('III');
+});
+
+// ── caso 28 ─────────────────────────────────────────────────────────────────
+
+test('caso 28: previa_fiscal SIMULA SEM GRAVAR NADA -- e as duas bordas da guarda 4', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const simulado = { regime: 'lucro_presumido', pis_aliquota: 0.0065, cofins_aliquota: 0.03 };
+
+  const contarTransacoes = async () => {
+    const { rows } = await db.query<{ n: number }>(
+      `select count(*)::int as n from public.transacoes`,
+    );
+    return rows[0].n;
+  };
+  const txAntes = await contarTransacoes();
+
+  //  NENHUMA VIGENCIA NO BANCO, e e esse o uso que a previa existe para servir:
+  // ver o numero ANTES de gravar a linha que nao se apaga.
+  const p = await previaFiscal(db, c.dono, {
+    espaco: c.espaco, parametros: simulado, total: '10000.00',
+  });
+  expect(p.cab.simulado).toBe('true');
+  expect(p.cab.parametro_id).toBeNull();
+  expect(p.cab.tomador_ausente).toBe('true');
+  expect(p.cab.regime).toBe('lucro_presumido');
+  expect(p.cab.bruto).toBe('10000.00');
+  expect(p.cab.liquido_previsto).toBe('10000.00');
+  expect(p.cab.chaves).toBe(
+    'bruto,liquido_previsto,parametro_id,regime,simulado,tomador_ausente,tributos',
+  );
+  expect(acha(p.tributos, 'pis')?.valor).toBe('65.00');
+  expect(acha(p.tributos, 'cofins')?.valor).toBe('300.00');
+  expect(acha(p.tributos, 'pis')?.parametro_id).toBeNull();
+
+  //  AS ANCORAS DO "SEM GRAVAR": nada nasceu em lugar nenhum. A declaracao
+  // `stable` e a promessa; estas tres linhas sao a prova.
+  const { rows: pf } = await db.query<{ n: number }>(
+    `select count(*)::int as n from public.parametros_fiscais`,
+  );
+  expect(pf[0].n).toBe(0);
+  const { rows: ft } = await db.query<{ n: number }>(
+    `select count(*)::int as n from public.fatura_tributos`,
+  );
+  expect(ft[0].n).toBe(0);
+  expect(await contarTransacoes()).toBe(txAntes);
+
+  //  SEM ALCADA -> 42501. E `execute` de FUNCAO: LEVANTA, nao filtra -- o
+  // oposto do caso 17, e a diferenca e ser funcao e nao tabela.
+  const semAlcada = await erroDe(() =>
+    previaFiscalErro(db, c.operadorSemVerbo, {
+      espaco: c.espaco, parametros: simulado, total: '10000.00',
+    }),
+  );
+  expect(semAlcada.code).toBe('42501');
+
+  //  A GUARDA 4 NAS DUAS BORDAS. `p_total = 0` recusa (a guarda e `<= 0` e a
+  // mensagem promete "positivo")...
+  const zero = await erroDe(() =>
+    previaFiscalErro(db, c.dono, { espaco: c.espaco, parametros: simulado, total: '0' }),
+  );
+  expect(zero.code).toBe('22023');
+  expect(zero.message).toContain('positivo');
+
+  // ... e UM CENTAVO RESPONDE. Sem esta metade, a guarda podia recusar tudo.
+  const centavo = await previaFiscal(db, c.dono, {
+    espaco: c.espaco, parametros: simulado, total: '0.01',
+  });
+  expect(centavo.cab.bruto).toBe('0.01');
+  expect(centavo.tributos.map((t) => t.tributo).sort()).toEqual(['cofins', 'pis']);
+});
+
+// ── caso 37 ─────────────────────────────────────────────────────────────────
+
+test('caso 37: PF x PJ sai de cliente_documentos.tipo -- provado pela previa_fiscal, a porta que nasce primeiro', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await semearParametros(db, c.espaco); // Lucro Presumido: IRRF 1,5% e CSRF 4,65%
+
+  const pj = await clienteComDocumento(db, c.espaco, 'Tomador PJ', { tipo: 'cnpj' });
+  const pf = await clienteComDocumento(db, c.espaco, 'Tomador PF', {
+    tipo: 'cpf', documento: CPF_VALIDO,
+  });
+  const semDoc = await clienteComDocumento(db, c.espaco, 'Tomador sem documento', null);
+
+  // (a) `tipo = 'cnpj'` -> PESSOA JURIDICA, e a retencao acontece.
+  const a = await previaFiscal(db, c.dono, {
+    espaco: c.espaco, total: '10000.00', cliente: pj,
+  });
+  expect(a.cab.simulado).toBe('false');
+  expect(a.cab.tomador_ausente).toBe('false');
+  expect(acha(a.tributos, 'irrf')?.valor).toBe('150.00');
+  expect(acha(a.tributos, 'irrf')?.recolhimento).toBe('devido');
+  expect(acha(a.tributos, 'csrf')?.valor).toBe('465.00');
+  expect(acha(a.tributos, 'csrf')?.recolhimento).toBe('devido');
+  expect(a.cab.liquido_previsto).toBe('9385.00');
+
+  //  (b) `tipo = 'cpf'` -> PESSOA FISICA. AS MESMAS DUAS LINHAS EXISTEM, com
+  // `dispensado_regime` e valor > 0 -- a linha existe porque existe NUMERO, e o
+  // `recolhimento` diz por que ele nao virou dinheiro.
+  const b = await previaFiscal(db, c.dono, {
+    espaco: c.espaco, total: '10000.00', cliente: pf,
+  });
+  expect(acha(b.tributos, 'irrf')?.recolhimento).toBe('dispensado_regime');
+  expect(acha(b.tributos, 'csrf')?.recolhimento).toBe('dispensado_regime');
+  expect(Number(acha(b.tributos, 'irrf')?.valor)).toBeGreaterThan(0);
+  expect(Number(acha(b.tributos, 'csrf')?.valor)).toBeGreaterThan(0);
+  expect(acha(b.tributos, 'irrf')?.explicacao).toContain('pessoa física');
+  // O LIQUIDO E IGUAL AO BRUTO: `dispensado_regime` nao entra na deducao.
+  expect(b.cab.liquido_previsto).toBe(b.cab.bruto);
+  expect(b.cab.liquido_previsto).toBe('10000.00');
+
+  //  (c) SEM linha em `cliente_documentos` e `retencao_federal` automatico ->
+  // 22023, nomeando o cliente. Nao saber se o tomador e PJ NAO e o mesmo que
+  // saber que ele nao e.
+  const e = await erroDe(() =>
+    previaFiscalErro(db, c.dono, { espaco: c.espaco, total: '10000.00', cliente: semDoc }),
+  );
+  expect(e.code).toBe('22023');
+  expect(e.message).toContain('Tomador sem documento');
+});
+
+// ── caso 38 ─────────────────────────────────────────────────────────────────
+
+test('caso 38: as bordas de aliquota_efetiva_simples -- nulo e negativo recusam, ZERO responde', async () => {
+  const db = await bancoComMigrationsReais();
+
+  //  CHAMADA DIRETA, PELO PAPEL PRIVILEGIADO: a auxiliar NAO TEM `execute` para
+  // `authenticated` (assercao 9), e chama-la `comoUsuario` daria 42501 -- que e
+  // o comportamento certo e nao o que este caso mede.
+  const aliquota = async (anexo: string | null, rbt12: string | null) => {
+    const { rows } = await db.query<{ a: string }>(
+      `select public.aliquota_efetiva_simples($1, $2::numeric, current_date)::text as a`,
+      [anexo, rbt12],
+    );
+    return rows[0].a;
+  };
+
+  //  A PERNA `is null` EXPLICITA E PRIMEIRO. Sem ela, `null <= receita_ate` e
+  // NULL, o `select` acha zero linhas e o `not found` culparia o TETO DO
+  // SIMPLES por um campo em branco.
+  const nulo = await erroDe(() => aliquota('III', null));
+  expect(nulo.code).toBe('22023');
+  expect(nulo.message).toContain('RBT12');
+
+  const negativo = await erroDe(() => aliquota('III', '-1'));
+  expect(negativo.code).toBe('22023');
+  expect(negativo.message).toContain('RBT12');
+
+  //  RBT12 ZERO E EMPRESA NOVA, NAO ERRO: responde a primeira faixa, sem 22012
+  // (divisao por zero). Quem a protege e o `if p_rbt12 = 0 then p_rbt12 := 1`.
+  const zero = await aliquota('III', '0');
+  expect(zero).toBe('0.060000');
+
+  //  A ANCORA POSITIVA que da sentido as tres: RBT12 de R$ 500.000 no MESMO
+  // anexo devolve uma aliquota DIFERENTE -- senao a funcao podia estar
+  // devolvendo constante. (500.000 * 13,5% - 17.640) / 500.000 = 0,099720.
+  const meio = await aliquota('III', '500000');
+  expect(meio).toBe('0.099720');
+  expect(meio).not.toBe(zero);
+
+  // E o TETO do Simples continua sendo recusa de verdade, com a OUTRA mensagem.
+  const teto = await erroDe(() => aliquota('III', '9000000'));
+  expect(teto.code).toBe('22023');
+  expect(teto.message).toContain('teto do Simples');
+});
+
+// ── caso 39 ─────────────────────────────────────────────────────────────────
+
+test('caso 39: gravar_documento_de_cliente -- a escrita cega passa por RPC, e ela CRIA E SUBSTITUI', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const alvo = await novoCliente(db, c.espaco, 'Tomador da RPC');
+
+  const gravar = (uid: string, cliente: string, documento: string, tipo: string) =>
+    comoUsuario(db, uid, () =>
+      db.query(`select public.gravar_documento_de_cliente($1, $2, $3)`, [cliente, documento, tipo]),
+    );
+  const lerPeloDono = () =>
+    comoUsuario(db, c.dono, async () => {
+      const { rows } = await db.query<{ documento: string; tipo: string }>(
+        `select documento, tipo from public.cliente_documentos where cliente_id = $1`,
+        [alvo],
+      );
+      return rows[0] ?? null;
+    });
+  const cegoLe = async () => {
+    const { rows } = await comoUsuario(db, c.operador, () =>
+      db.query<{ n: number }>(
+        `select count(*)::int as n from public.cliente_documentos where cliente_id = $1`,
+        [alvo],
+      ),
+    );
+    return rows[0].n;
+  };
+
+  // (c-antes) O OPERADOR CEGO NAO LE NADA -- nem antes, nem depois.
+  expect(await cegoLe()).toBe(0);
+
+  // (a) cliente SEM documento -> a RPC GRAVA, e o dono rele NORMALIZADO.
+  await gravar(c.operador, alvo, '11.222.333/0001-81', 'cnpj');
+  expect(await lerPeloDono()).toEqual({ documento: CNPJ_VALIDO, tipo: 'cnpj' });
+
+  //  ANCORA QUE ATRAVESSA O CASO: `clientes.tem_documento` lido PELO PROPRIO
+  // OPERADOR CEGO e `true` -- e assim que a tela sabe sem ver.
+  const { rows: marca } = await comoUsuario(db, c.operador, () =>
+    db.query<{ tem_documento: boolean }>(
+      `select tem_documento from public.clientes where id = $1`, [alvo],
+    ),
+  );
+  expect(marca[0].tem_documento).toBe(true);
+
+  //  (b) A PERNA QUE O CAMINHO DIRETO NAO CONSEGUIA: o MESMO operador cego
+  // SUBSTITUI o documento que ja existe, e o dono rele o valor NOVO. Pelo
+  // PostgREST isso afetava ZERO linhas (caso 36) -- e sem esta perna a decisao
+  // de 08/09 nao esta provada.
+  await gravar(c.operador, alvo, '123.456.789-09', 'cpf');
+  expect(await lerPeloDono()).toEqual({ documento: CPF_VALIDO, tipo: 'cpf' });
+
+  // (c-depois) e a assimetria NAO SE MOVEU: ele continua sem ler.
+  expect(await cegoLe()).toBe(0);
+
+  //  (d) SEM o verbo -> 22023 com a mensagem de alcada, e NAO 42501: a alcada e
+  // conferida POR DENTRO, porque `security definer` desliga a RLS.
+  const semVerbo = await erroDe(() => gravar(c.operadorSemVerbo, alvo, CNPJ_VALIDO, 'cnpj'));
+  expect(semVerbo.code).toBe('22023');
+  expect(semVerbo.message).toContain('clientes');
+  expect(await lerPeloDono()).toEqual({ documento: CPF_VALIDO, tipo: 'cpf' });
+
+  //  (e) A COLISAO ESCOLHE A MENSAGEM PELO LEITOR -- as duas metades no mesmo
+  // `it`, senao nenhuma prova a regua.
+  const outro = await novoCliente(db, c.espaco, 'Outro tomador');
+  const cego = await erroDe(() => gravar(c.operador, outro, CPF_VALIDO, 'cpf'));
+  expect(cego.code).toBe('22023');
+  expect(cego.message).not.toContain('Já existe um cliente');
+  const dono = await erroDe(() => gravar(c.dono, outro, CPF_VALIDO, 'cpf'));
+  expect(dono.code).toBe('22023');
+  expect(dono.message).toContain('Já existe um cliente com este documento nesta empresa.');
+
+  //  (f) DIGITO VERIFICADOR INVALIDO -> 22023 DO GATILHO da 0055, em TODOS os
+  // papeis. A RPC nao substitui o gatilho: ele continua normalizando e
+  // conferindo o DV.
+  for (const uid of [c.operador, c.dono]) {
+    const dv = await erroDe(() => gravar(uid, outro, '11111111111', 'cpf'));
+    expect(dv.code).toBe('22023');
+    expect(dv.message).toContain('verificador');
+  }
+
+  //  ANCORA FINAL: depois de todas as recusas, o cliente `outro` continua SEM
+  // documento -- nenhuma delas gravou pela metade.
+  const { rows: nada } = await db.query<{ n: number }>(
+    `select count(*)::int as n from public.cliente_documentos where cliente_id = $1`,
+    [outro],
+  );
+  expect(nada[0].n).toBe(0);
+});

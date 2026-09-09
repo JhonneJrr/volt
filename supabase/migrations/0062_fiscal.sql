@@ -694,7 +694,1159 @@ create index if not exists idx_fatura_tributos_competencia
 
 
 -- === Bloco G: as auxiliares -- ESCRITO NA T4. NAO REMOVER ESTE MARCADOR. ===
--- === Bloco H: definir_parametros_fiscais e previa_fiscal -- T4 ===
+--  AS QUATRO NAO GANHAM `grant` NENHUM (Bloco K, assercao 9): sao chamadas so
+-- de dentro das RPCs `security definer` desta fase e das quatro da 0060.
+-- Molde de `contrato_congelado` (0057:1343) e de `montar_linhas_de_fatura`
+-- (0060:2117).
+
+--  G1 -- `parametro_fiscal_vigente`: A LINHA QUE VALIA NAQUELE DIA.
+--  `p_data` E OBRIGATORIO E NAO TEM DEFAULT (4.8). Um default `current_date`
+-- convidaria a chamada sem data, e a chamada sem data REESCREVE A HISTORIA:
+-- reapurar uma fatura de dezembro com o parametro de marco muda o imposto de um
+-- documento que ja foi entregue. SEM DEFAULT, a omissao e 42883 NA COMPILACAO,
+-- e nao um numero errado em producao.
+--  `security definer` porque a policy de `parametros_fiscais` restringe por
+-- verbo (Bloco J) e a conta precisa do parametro MESMO QUANDO QUEM FATURA NAO
+-- TEM ALCADA PARA VE-LO. Ela devolve A LINHA INTEIRA -- inclusive RBT12 e a
+-- folha de 12 meses --, e por isso NAO GANHA `execute` PARA NINGUEM.
+create or replace function public.parametro_fiscal_vigente(p_espaco uuid, p_data date)
+returns public.parametros_fiscais
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select pf.* from public.parametros_fiscais pf
+   where pf.espaco_id = p_espaco
+     and pf.vigencia_inicio <= p_data
+   order by pf.vigencia_inicio desc
+   limit 1;
+$$;
+
+comment on function public.parametro_fiscal_vigente(uuid, date) is
+  'A linha de parametros_fiscais em vigor na DATA DO FATO GERADOR (4.8). p_data e OBRIGATORIO e sem default de proposito: a chamada sem data reescreveria a historia das faturas ja apuradas (2.1, decisao 2). security definer porque a conta precisa do parametro mesmo para quem nao tem parametrizar_fiscal; SEM EXECUTE PARA NINGUEM, porque devolve a linha inteira (RBT12 e folha da empresa).';
+
+
+--  G2 -- `aliquota_efetiva_simples`: a formula da LC 123 art. 18 par. 1-A.
+create or replace function public.aliquota_efetiva_simples(
+  p_anexo text, p_rbt12 numeric, p_data date)
+returns numeric
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_rbt12 constant text :=
+    U&'a receita bruta de 12 meses (RBT12) n\00E3o est\00E1 informada nos par\00E2metros fiscais';
+  c_sem_faixa constant text :=
+    U&'a receita de 12 meses ultrapassa o teto do Simples Nacional -- confirme o regime com o contador';
+  v_f record;
+begin
+  --  A PERNA `is null` EXPLICITA E PRIMEIRO (doutrina do nulo). Sem ela,
+  -- `null <= receita_ate` e NULL, o `select` acha ZERO LINHAS e o `not found`
+  -- abaixo culparia O TETO DO SIMPLES por um campo em branco -- a mensagem
+  -- mandaria o contador conferir o regime quando o que falta e digitar a RBT12.
+  --  E O NEGATIVO ENTRA NA MESMA GUARDA: `receita_ate >= -1` casa a PRIMEIRA
+  -- faixa e a funcao devolveria uma aliquota plausivel para um numero
+  -- impossivel. Caso de teste 38.
+  if p_anexo is null or p_rbt12 is null or p_data is null or p_rbt12 < 0 then
+    raise exception '%', c_sem_rbt12 using errcode = '22023';
+  end if;
+
+  --  RBT12 ZERO E EMPRESA NOVA, e nao erro: a lei manda usar a receita do mes
+  -- proporcionalizada, dado que nao existe aqui -> a primeira faixa, que e o
+  -- resultado certo para quem esta comecando. O `1` evita a divisao por zero da
+  -- formula SEM MUDAR A FAIXA (a faixa 1 vai ate 180.000).
+  if p_rbt12 = 0 then
+    p_rbt12 := 1;
+  end if;
+
+  select f.aliquota_nominal as aliquota_nominal, f.parcela_deduzir as parcela_deduzir
+    into v_f
+    from public.simples_faixas f
+   where f.anexo = p_anexo
+     and f.vigencia_inicio <= p_data
+     and f.receita_ate >= p_rbt12
+   order by f.vigencia_inicio desc, f.receita_ate asc
+   limit 1;
+  if not found then
+    raise exception '%', c_sem_faixa using errcode = '22023';
+  end if;
+
+  --  SEIS CASAS DE PROPOSITO: a aliquota efetiva do Simples e uma DIVISAO e nao
+  -- fecha em duas. O arredondamento do DINHEIRO acontece depois, no valor.
+  return round((p_rbt12 * v_f.aliquota_nominal - v_f.parcela_deduzir) / p_rbt12, 6);
+end $$;
+
+comment on function public.aliquota_efetiva_simples(text, numeric, date) is
+  'Aliquota efetiva do Simples pela formula da LC 123 art. 18 par. 1-A, com SEIS casas (4.8). A perna is null vem explicita e PRIMEIRO, junto com o negativo: sem ela o not found culparia o teto do Simples por um campo em branco. RBT12 ZERO e empresa nova e RESPONDE (vira 1 so para evitar a divisao por zero, sem mudar a faixa). SEM EXECUTE PARA NINGUEM.';
+
+
+--  G3 -- `fator_r_simples`: folha de 12 meses sobre receita de 12 meses.
+--  ZERO E FAIL-CLOSED, E ISSO E DOMINIO: o Fator R abaixo de 28% joga a empresa
+-- no ANEXO V, que e o ramo MAIS CARO. Na duvida -- receita zerada, folha nao
+-- informada -- o ramo que NAO SUBESTIMA o tributo. Subestimar produz uma fatura
+-- com imposto a menos que ninguem percebe ate a apuracao do contador.
+create or replace function public.fator_r_simples(p_folha12 numeric, p_rbt12 numeric)
+returns numeric
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+           when p_folha12 is null or p_rbt12 is null or p_rbt12 = 0 then 0
+           else round(p_folha12 / p_rbt12, 6)
+         end;
+$$;
+
+comment on function public.fator_r_simples(numeric, numeric) is
+  'folha12 / rbt12 (4.8). Nulo ou rbt12 zero respondem ZERO -- e zero cai no Anexo V, o ramo mais caro: fail-closed tambem aqui, porque na duvida vale o ramo que NAO subestima o tributo. SEM EXECUTE PARA NINGUEM.';
+
+
+--  G4 -- `calcular_tributos_da_fatura`: A CONTA, E ELA E UMA SO.
+--
+--  `returns table(...)` COM AS CATORZE COLUNAS NOMEADAS, e nao `setof record`:
+-- `setof record` obrigaria cada chamador a repetir a lista no
+-- `from f(...) as t(...)`, e duas listas divergentes produzem COLUNAS TROCADAS
+-- DE POSICAO -- aliquota no campo de valor, sem erro nenhum.
+--
+--  ELA NAO DEVOLVE `retido_a_maior`, e continuam sendo CATORZE (4.10.3): o
+-- excedente da nota de credito nao e resultado de calculo, e sai da comparacao
+-- com um titulo JA EFETIVADO -- fato que so `emitir_credito_de_fatura` enxerga.
+-- Uma decima quinta coluna aqui obrigaria a previa a devolver ZERO SEMPRE, e
+-- alguem leria esse zero como "nada foi recolhido a maior".
+--
+--  ELA RECEBE A BASE MONTADA E NAO LE `fatura_itens`: a previa chama ANTES de
+-- existir fatura. `p_fatura` entra so para a mensagem de erro e aceita nulo.
+--
+--  `p_parametro_simulado` E TIPO COMPOSTO E NAO `jsonb` (4.10.3). Quem monta a
+-- linha candidata e a `previa_fiscal`, chave a chave; `jsonb_populate_record`
+-- aceitaria `pis_aliquotaa` digitado errado EM SILENCIO e a previa simularia
+-- uma aliquota nula sem avisar.
+--
+--  NENHUMA ALIQUOTA LITERAL NO CORPO. `0.0465`, `0.015`, `0.009` e `0.001` saem
+-- SEMPRE da linha de parametro (2.1, decisao 1), e a assercao 16 do Bloco M le
+-- `pg_get_functiondef` e derruba a migration se achar qualquer uma.
+--
+--  A REGUA DE PF x PJ E `cliente_documentos.tipo`, E NADA AQUI CONTA DIGITO
+-- (4.5): `cnpj_dv_valido` aceita CNPJ ALFANUMERICO (`^[0-9A-Z]{12}[0-9]{2}$`) e
+-- uma contagem de digitos leria uma PJ como PF EM SILENCIO. A assercao 24 do
+-- Bloco M afere as duas metades disso.
+--
+--  E AS DUAS GUARDAS BLOQUEANTES DA FASE MORAM AQUI, no topo -- as 13 e 14 de
+-- `emitir_fatura`. SAO TRES AS PORTAS que chamam esta funcao (`emitir_fatura`,
+-- `previa_de_fatura` e `previa_fiscal`), e uma guarda escrita em cada porta e
+-- uma guarda que UMA DELAS VAI ESQUECER -- foi exatamente o que a auditoria de
+-- 08/09 achou, com `previa_de_fatura` sem nenhuma das duas. Escritas AQUI, a
+-- porta que esquecesse de herda-las seria a porta que NAO CALCULA NADA.
+-- A assercao 25 do Bloco M prova a heranca NOS DOIS SENTIDOS.
+create or replace function public.calcular_tributos_da_fatura(
+  p_fatura uuid, p_base_por_titulo jsonb, p_total numeric,
+  p_cliente uuid, p_espaco uuid, p_data_emissao date,
+  p_parametro_simulado public.parametros_fiscais default null)
+returns table (
+  tributo       public.tributo_fiscal,
+  natureza      text,
+  vencimento    date,
+  setor_id      uuid,
+  base          numeric(14,2),
+  aliquota      numeric(7,6),
+  valor         numeric(14,2),
+  recolhimento  text,
+  fato_gerador  date,
+  fato_gerador_regra text,
+  parametro_id  uuid,
+  regime        public.regime_tributario,
+  parametro_vigencia_inicio date,
+  explicacao    text
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  --  AS DUAS MENSAGENS BLOQUEANTES DA FASE, e elas moram SO AQUI (5.2 e
+  -- 4.10.3). A assercao 25 do Bloco M reprova a migration se aparecerem no
+  -- corpo de qualquer uma das tres portas.
+  c_sem_parametro constant text :=
+    U&'esta empresa ainda n\00E3o tem par\00E2metros fiscais para %s \2014 abra Perfil da empresa \203A Fiscal e informe o regime tribut\00E1rio antes de faturar';
+  c_sem_documento constant text :=
+    U&'n\00E3o d\00E1 para saber se %s \00E9 pessoa f\00EDsica ou jur\00EDdica, e \00E9 isso que decide a reten\00E7\00E3o na fonte. Abra o cadastro do cliente e informe o CNPJ ou o CPF';
+
+  --  AS EXPLICACOES. Elas nascem NO SERVIDOR e a emissao as GRAVA (4.6): a
+  -- regra e o texto que a explica mudam JUNTOS, e separa-los garante que um dia
+  -- a tela explique uma regra que nao roda mais.
+  c_e_das_param  constant text :=
+    U&'DAS %s%% sobre R$ %s \2014 Anexo %s definido nos par\00E2metros';
+  c_e_das_fator  constant text :=
+    U&'DAS %s%% sobre R$ %s \2014 Anexo %s por Fator R de %s%% (folha/receita 12 meses)';
+  c_e_iss        constant text :=
+    U&'ISS %s%% sobre R$ %s \2014 %s, item %s da LC 116';
+  c_e_iss_ret    constant text :=
+    U&'ISS %s%% sobre R$ %s \2014 retido pelo tomador no pagamento (%s, item %s da LC 116)';
+  c_e_iss_simp   constant text :=
+    U&'ISS retido pelo tomador \2014 abata no PGDAS da compet\00EAncia';
+  c_e_pis        constant text := U&'PIS %s%% sobre R$ %s';
+  c_e_cofins     constant text := U&'COFINS %s%% sobre R$ %s';
+  c_e_cbs        constant text := U&'CBS %s%% sobre R$ %s';
+  c_e_ibs        constant text := U&'IBS %s%% sobre R$ %s';
+  c_e_informativo constant text :=
+    U&' \2014 destaque informativo em 2026 (LC 214/2025, art. 348)';
+  c_e_irrf       constant text :=
+    U&'IRRF %s%% sobre R$ %s (RIR/2018 art. 714) \2014 retido pelo cliente no pagamento';
+  c_e_csrf       constant text :=
+    U&'CSRF %s%% sobre R$ %s (PIS, COFINS e CSLL num DARF s\00F3, c\00F3digo 5952) \2014 retido pelo cliente no pagamento';
+  c_e_pf         constant text :=
+    U&'sem reten\00E7\00E3o \2014 o tomador \00E9 pessoa f\00EDsica (a Lei 10.833 art. 30 alcan\00E7a PJ\2192PJ)';
+  c_e_nunca      constant text :=
+    U&'sem reten\00E7\00E3o \2014 o cadastro do cliente diz "nunca reter"';
+  c_e_forcada    constant text :=
+    U&' \2014 reten\00E7\00E3o for\00E7ada no cadastro do cliente';
+  c_e_minimo     constant text :=
+    U&' \2014 abaixo do piso de R$ %s por pagamento (Lei 10.833 art. 31 \00A7 3\00BA): n\00E3o h\00E1 DARF';
+  c_e_acumula    constant text :=
+    U&' \2014 abaixo do piso do pagamento, mas o par\00E2metro manda ACUMULAR: o DARF soma com os pr\00F3ximos';
+  c_sem_municipio constant text := U&'munic\00EDpio n\00E3o informado';
+  c_anonimo      constant text := U&'este cliente';
+
+  v_pf         public.parametros_fiscais;
+  v_regime     public.regime_tributario;
+  v_param_id   uuid;
+  v_titulos    jsonb;
+  v_tem_tomador  boolean;
+  v_cli_nome   text;
+  v_politica   text;
+  v_pol_iss    text;
+  v_doc_tipo   text;
+  v_iss_retido boolean;
+  v_disp_fed   text;
+  v_motivo_fed text;
+  v_fator      numeric;
+  v_anexo      text;
+  v_aliq       numeric;
+  v_valor_pgto numeric;
+  v_recolh     text;
+  v_expl       text;
+  v_sufixo     text;
+  v_trib       text;
+  v_soma       numeric;
+  v_resto      numeric;
+  v_i          integer;
+  v_j          integer;
+  v_rt_trib    text[]    := array[]::text[];
+  v_rt_aliq    numeric[] := array[]::numeric[];
+  v_setores    uuid[];
+  v_bases      numeric[];
+  v_valores    numeric[];
+  v_v          record;
+  v_s          record;
+begin
+  --  GUARDA 13 -- PARAMETRO AUSENTE. A perna `p_parametro_simulado is null` vem
+  -- ANTES DA CONSULTA, nunca depois: a `previa_fiscal` simula COM NENHUMA
+  -- VIGENCIA NO BANCO (caso 28), e uma guarda que consultasse primeiro recusaria
+  -- justamente o uso que a previa existe para servir.
+  if p_parametro_simulado is null then
+    v_pf := public.parametro_fiscal_vigente(p_espaco, p_data_emissao);
+    if v_pf is null or v_pf.id is null then
+      raise exception '%',
+        pg_catalog.format(c_sem_parametro,
+                          pg_catalog.to_char(p_data_emissao, 'DD/MM/YYYY'))
+        using errcode = '22023';
+    end if;
+    v_param_id := v_pf.id;
+  else
+    --  A LINHA CANDIDATA, USADA SEM TOCAR A TABELA. `parametro_id` sai NULO em
+    -- todas as linhas: nao ha linha gravada a que apontar, e inventar um id
+    -- seria trilha falsa.
+    v_pf := p_parametro_simulado;
+    v_param_id := null;
+  end if;
+  v_regime := v_pf.regime;
+
+  --  O TOMADOR. As duas leituras sao FILTRADAS PELO ESPACO: esta funcao e
+  -- `security definer` e alcanca qualquer linha, entao um cliente de outra
+  -- empresa passado por parametro nao pode virar nome numa mensagem de erro.
+  v_tem_tomador := p_cliente is not null;
+  if v_tem_tomador then
+    select cl.nome, cl.retencao_federal, cl.iss_retido
+      into v_cli_nome, v_politica, v_pol_iss
+      from public.clientes cl
+     where cl.id = p_cliente and cl.espaco_id = p_espaco;
+    select cd.tipo into v_doc_tipo
+      from public.cliente_documentos cd
+     where cd.espaco_id = p_espaco and cd.cliente_id = p_cliente;
+  end if;
+  --  O NULO DE `retencao_federal` E LIDO COMO 'automatico' AQUI, pelo coalesce,
+  -- e nao por default no schema (Bloco D): default e coalesce discordariam no
+  -- dia em que um dos dois mudasse.
+  v_politica := coalesce(v_politica, 'automatico');
+  v_pol_iss  := coalesce(v_pol_iss,  'automatico');
+
+  --  GUARDA 14 -- TOMADOR INDEFINIDO. A ORDEM (13 PRIMEIRO, 14 DEPOIS) E POR
+  -- DEPENDENCIA e nao por gosto: ela
+  -- pergunta se o regime e Simples, e quem responde isso e a linha que a 13
+  -- resolveu. Invertida, `regime <> 'simples'` sobre nulo e NULL, o `if` trata
+  -- como falso e A GUARDA NAO RODA -- tomador desconhecido passaria e a fatura
+  -- nasceria sem retencao.
+  --  E `p_cliente is not null` E A PRIMEIRA PERNA: a `previa_fiscal` simula SEM
+  -- TOMADOR, e sem ela a previa ficaria MAIS RIGIDA que a emissao, exigindo um
+  -- cliente que a pergunta nao tem.
+  --  A QUARTA PERNA (`retencao_federal = 'automatico'`) e a saida de emergencia
+  -- de 5.2: com 'nunca' ou 'sempre' o cadastro JA DECIDIU e o documento nao e
+  -- consultado -- e como um condominio ou um orgao sem CNPJ continua faturavel.
+  if p_cliente is not null
+     and v_regime is distinct from 'simples_nacional'::public.regime_tributario
+     and v_doc_tipo is null
+     and v_politica = 'automatico' then
+    raise exception '%',
+      pg_catalog.format(c_sem_documento, coalesce(v_cli_nome, c_anonimo))
+      using errcode = '22023';
+  end if;
+
+  --  A BASE POR TITULO, NORMALIZADA. Nulo (ou lista vazia) vira UM titulo com
+  -- `vencimento = p_data_emissao` e `base = p_total` -- e a normalizacao mora
+  -- AQUI, e nao em cada chamador, para que "simular sem parcelas" e "faturar a
+  -- vista" percorram o mesmo codigo.
+  if p_base_por_titulo is null
+     or pg_catalog.jsonb_typeof(p_base_por_titulo) <> 'array'
+     or pg_catalog.jsonb_array_length(p_base_por_titulo) = 0 then
+    v_titulos := pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('vencimento', p_data_emissao,
+                                    'setor_id', null::uuid,
+                                    'base', p_total));
+  else
+    v_titulos := p_base_por_titulo;
+  end if;
+
+  --  O ISS: O CLIENTE VENCE O PARAMETRO (6.4). O parametro e o padrao da
+  -- empresa; o cliente e o caso concreto, e e o municipio DO TOMADOR que decide
+  -- nas 22 excecoes do art. 3 da LC 116. Sem tomador nao ha retencao nenhuma:
+  -- a previa sem cliente simula SO OS INCIDENTES (4.9.1).
+  v_iss_retido := case
+                    when not v_tem_tomador then false
+                    when v_pol_iss = 'sempre' then true
+                    when v_pol_iss = 'nunca'  then false
+                    else coalesce(v_pf.iss_regra_retencao, 'nunca') = 'sempre'
+                  end;
+
+  --  A DISPENSA POR REGIME (7.1), e ela vale para IRRF e CSRF ao mesmo tempo.
+  -- A REGUA E UMA FRASE: a linha existe quando existe NUMERO, e o
+  -- `recolhimento` diz por que o numero nao virou dinheiro.
+  v_disp_fed   := null;
+  v_motivo_fed := null;
+  if v_politica = 'nunca' then
+    v_disp_fed   := 'dispensado_regime';
+    v_motivo_fed := c_e_nunca;
+  elsif v_politica = 'automatico' and v_doc_tipo is distinct from 'cnpj' then
+    --  PESSOA FISICA: a Lei 10.833 art. 30 alcanca PJ->PJ. O caso "sem linha em
+    -- cliente_documentos" NAO chega aqui -- a guarda 14 ja recusou.
+    v_disp_fed   := 'dispensado_regime';
+    v_motivo_fed := c_e_pf;
+  end if;
+
+  -- ==== OS INCIDENTES (11.2) ======================================================
+  -- Um arredondamento so, sobre o total do DOCUMENTO: `vencimento` e `setor_id`
+  -- nulos por constraint.
+  natureza     := 'incidente';
+  vencimento   := null;
+  setor_id     := null;
+  base         := p_total;
+  fato_gerador := p_data_emissao;
+  fato_gerador_regra := 'emissao';
+  parametro_id := v_param_id;
+  regime       := v_regime;
+  parametro_vigencia_inicio := v_pf.vigencia_inicio;
+
+  if v_regime = 'simples_nacional'::public.regime_tributario then
+    --  RAMO SIMPLES (6.2): UMA linha, `das`. Nada de PIS, COFINS, CSLL nem ISS
+    -- separados -- eles estao DENTRO do DAS, e uma linha de ISS com valor cheio
+    -- faria o dono somar ISS + DAS e achar que paga duas vezes.
+    --  E NADA DE CBS NEM DE IBS, nem informativos: o art. 348 da LC 214/2025
+    -- exclui o optante do Simples do ano-teste de 2026, e o ramo IGNORA
+    -- `cbs_aliquota`/`ibs_aliquota` ainda que estejam preenchidas. Aliquota
+    -- preenchida nao e obrigacao criada.
+    v_fator := public.fator_r_simples(v_pf.simples_folha12, v_pf.simples_rbt12);
+    if v_pf.simples_anexo is not null then
+      --  O `coalesce` DIZ QUEM MANDA: primeiro o contador, depois a conta. A
+      -- lei permite a apuracao por atividade, e ha empresas que sao Anexo III
+      -- independentemente do Fator R.
+      v_anexo := v_pf.simples_anexo;
+    else
+      v_anexo := case when v_fator >= 0.28 then 'III' else 'V' end;
+    end if;
+    v_aliq := public.aliquota_efetiva_simples(v_anexo, v_pf.simples_rbt12, p_data_emissao);
+
+    tributo      := 'das'::public.tributo_fiscal;
+    aliquota     := v_aliq;
+    valor        := round(coalesce(p_total, 0) * v_aliq, 2);
+    recolhimento := 'devido';
+    if v_pf.simples_anexo is not null then
+      explicacao := pg_catalog.format(c_e_das_param,
+        pg_catalog.translate(pg_catalog.to_char(v_aliq * 100, 'FM990.00'), '.,', ',.'),
+        pg_catalog.translate(pg_catalog.to_char(base, 'FM9,999,999,990.00'), '.,', ',.'),
+        v_anexo);
+    else
+      explicacao := pg_catalog.format(c_e_das_fator,
+        pg_catalog.translate(pg_catalog.to_char(v_aliq * 100, 'FM990.00'), '.,', ',.'),
+        pg_catalog.translate(pg_catalog.to_char(base, 'FM9,999,999,990.00'), '.,', ',.'),
+        v_anexo,
+        pg_catalog.translate(pg_catalog.to_char(v_fator * 100, 'FM990.00'), '.,', ',.'));
+    end if;
+    return next;
+  else
+    --  RAMO LUCRO PRESUMIDO E LUCRO REAL (6.3). O `regime` decide QUAIS
+    -- tributos existem; QUANTO vem SEMPRE da linha de vigencia. Um `case when
+    -- regime` com aliquota embutida nasce errado em 2027.
+    --  IRPJ e CSLL NAO SAO PRODUZIDOS: apuracao trimestral e 11.5.
+
+    -- ISS incidente -- so quando ele NAO e retido pelo tomador (6.4).
+    if v_pf.iss_aliquota is not null and not v_iss_retido then
+      tributo      := 'iss'::public.tributo_fiscal;
+      aliquota     := v_pf.iss_aliquota;
+      valor        := round(coalesce(p_total, 0) * v_pf.iss_aliquota, 2);
+      recolhimento := 'devido';
+      explicacao   := pg_catalog.format(c_e_iss,
+        pg_catalog.translate(pg_catalog.to_char(v_pf.iss_aliquota * 100, 'FM990.00'), '.,', ',.'),
+        pg_catalog.translate(pg_catalog.to_char(base, 'FM9,999,999,990.00'), '.,', ',.'),
+        coalesce(v_pf.iss_municipio_nome, c_sem_municipio),
+        coalesce(v_pf.iss_item_lc116, '?'));
+      return next;
+    end if;
+
+    if v_pf.pis_aliquota is not null then
+      tributo      := 'pis'::public.tributo_fiscal;
+      aliquota     := v_pf.pis_aliquota;
+      valor        := round(coalesce(p_total, 0) * v_pf.pis_aliquota, 2);
+      recolhimento := 'devido';
+      explicacao   := pg_catalog.format(c_e_pis,
+        pg_catalog.translate(pg_catalog.to_char(v_pf.pis_aliquota * 100, 'FM990.00'), '.,', ',.'),
+        pg_catalog.translate(pg_catalog.to_char(base, 'FM9,999,999,990.00'), '.,', ',.'));
+      return next;
+    end if;
+
+    if v_pf.cofins_aliquota is not null then
+      tributo      := 'cofins'::public.tributo_fiscal;
+      aliquota     := v_pf.cofins_aliquota;
+      valor        := round(coalesce(p_total, 0) * v_pf.cofins_aliquota, 2);
+      recolhimento := 'devido';
+      explicacao   := pg_catalog.format(c_e_cofins,
+        pg_catalog.translate(pg_catalog.to_char(v_pf.cofins_aliquota * 100, 'FM990.00'), '.,', ',.'),
+        pg_catalog.translate(pg_catalog.to_char(base, 'FM9,999,999,990.00'), '.,', ',.'));
+      return next;
+    end if;
+
+    --  CBS e IBS (6.5): calculados SEMPRE que as aliquotas estao no parametro,
+    -- com `recolhimento` = `cbs_ibs_efeito`. E o que separa "informativo" de
+    -- "dinheiro": somar informativo ao que a empresa deve INVENTA DIVIDA.
+    if v_pf.cbs_aliquota is not null then
+      tributo      := 'cbs'::public.tributo_fiscal;
+      aliquota     := v_pf.cbs_aliquota;
+      valor        := round(coalesce(p_total, 0) * v_pf.cbs_aliquota, 2);
+      recolhimento := coalesce(v_pf.cbs_ibs_efeito, 'informativo');
+      explicacao   := pg_catalog.format(c_e_cbs,
+        pg_catalog.translate(pg_catalog.to_char(v_pf.cbs_aliquota * 100, 'FM990.00'), '.,', ',.'),
+        pg_catalog.translate(pg_catalog.to_char(base, 'FM9,999,999,990.00'), '.,', ',.'))
+        || case when recolhimento = 'informativo' then c_e_informativo else '' end;
+      return next;
+    end if;
+
+    if v_pf.ibs_aliquota is not null then
+      tributo      := 'ibs'::public.tributo_fiscal;
+      aliquota     := v_pf.ibs_aliquota;
+      valor        := round(coalesce(p_total, 0) * v_pf.ibs_aliquota, 2);
+      recolhimento := coalesce(v_pf.cbs_ibs_efeito, 'informativo');
+      explicacao   := pg_catalog.format(c_e_ibs,
+        pg_catalog.translate(pg_catalog.to_char(v_pf.ibs_aliquota * 100, 'FM990.00'), '.,', ',.'),
+        pg_catalog.translate(pg_catalog.to_char(base, 'FM9,999,999,990.00'), '.,', ',.'))
+        || case when recolhimento = 'informativo' then c_e_informativo else '' end;
+      return next;
+    end if;
+  end if;
+
+  -- ==== OS RETIDOS (11.3) =========================================================
+  --  A LISTA DE CANDIDATOS. Sem tomador nao ha retencao: quem sofre retencao e
+  -- decidido PELO TOMADOR (7.1), e inventar um tomador PJ generico seria a
+  -- previa respondendo por um cliente que nao existe.
+  if v_tem_tomador then
+    if v_regime <> 'simples_nacional'::public.regime_tributario then
+      --  NO SIMPLES NAO HA NUMERO A GRAVAR: o check
+      -- `parametros_fiscais_retencao_so_fora_do_simples` PROIBE a linha de
+      -- parametro ter `irrf_aliquota` e `csrf_aliquota`, e uma linha com
+      -- `valor = 0` seria um zero inventado (IN RFB 765/2007; Lei 10.833 art. 32).
+      if v_pf.irrf_aliquota is not null then
+        v_rt_trib := v_rt_trib || 'irrf'::text;
+        v_rt_aliq := v_rt_aliq || v_pf.irrf_aliquota;
+      end if;
+      if v_pf.csrf_aliquota is not null then
+        v_rt_trib := v_rt_trib || 'csrf'::text;
+        v_rt_aliq := v_rt_aliq || v_pf.csrf_aliquota;
+      end if;
+    end if;
+    --  O ISS RETIDO EXISTE ATE NO SIMPLES (2.3): ele e ABATIDO do DAS, e nao
+    -- somado a ele.
+    if v_iss_retido and v_pf.iss_aliquota is not null then
+      v_rt_trib := v_rt_trib || 'iss'::text;
+      v_rt_aliq := v_rt_aliq || v_pf.iss_aliquota;
+    end if;
+  end if;
+
+  --  A ORDEM DOS DOIS EIXOS (7.2), E ELA E LEI E NAO ESTILO: primeiro o PISO,
+  -- por `vencimento` -- a soma de TODOS os setores, porque o tomador nao conhece
+  -- o rateio interno do prestador e retem sobre o pagamento inteiro (Lei
+  -- 10.833 arts. 30 e 31 par. 3). SO DEPOIS o rateio, por (vencimento, setor).
+  --  Invertida, uma fatura de dois setores de R$ 150 no mesmo vencimento
+  -- dispensaria as duas metades enquanto o cliente retem sobre os R$ 300.
+  for v_v in
+    select x.vencimento as venc, sum(x.base) as base_pgto
+      from pg_catalog.jsonb_to_recordset(v_titulos)
+        as x(vencimento date, setor_id uuid, base numeric)
+     group by x.vencimento
+     order by x.vencimento
+  loop
+    for v_i in 1 .. coalesce(array_length(v_rt_trib, 1), 0) loop
+      v_trib := v_rt_trib[v_i];
+      v_aliq := v_rt_aliq[v_i];
+
+      --  PASSO 2 -- O VALOR DO PAGAMENTO, E O ARREDONDAMENTO ACONTECE AQUI, uma
+      -- vez, sobre a soma do vencimento. O setor NAO acrescenta um segundo
+      -- arredondamento (6.1).
+      v_valor_pgto := round(v_v.base_pgto * v_aliq, 2);
+
+      -- PASSO 3 -- A GUARDA. Regime primeiro, piso depois.
+      if v_trib <> 'iss' and v_disp_fed is not null then
+        v_recolh := v_disp_fed;
+        v_sufixo := null;
+      elsif v_trib = 'iss' then
+        -- O piso FEDERAL nao alcanca tributo municipal.
+        v_recolh := 'devido';
+        v_sufixo := null;
+      elsif v_valor_pgto <= coalesce(v_pf.retencao_valor_minimo, 0) then
+        if v_trib = 'csrf' or coalesce(v_pf.irrf_regra_minimo, 'acumula') = 'dispensa' then
+          v_recolh := 'dispensado_minimo';
+          v_sufixo := pg_catalog.format(c_e_minimo,
+            pg_catalog.translate(
+              pg_catalog.to_char(coalesce(v_pf.retencao_valor_minimo, 0),
+                                 'FM9,999,999,990.00'), '.,', ',.'));
+        else
+          -- A DIVERGENCIA DE MERCADO DO IRRF (2.2), exposta como escolha.
+          v_recolh := 'devido';
+          v_sufixo := c_e_acumula;
+        end if;
+      else
+        v_recolh := 'devido';
+        v_sufixo := case when v_politica = 'sempre' then c_e_forcada else null end;
+      end if;
+
+      --  PASSO 4 -- A DISTRIBUICAO PELOS SETORES, e so agora o setor entra. Ela
+      -- e RATEIO de um valor JA DECIDIDO E JA ARREDONDADO, nunca um segundo
+      -- calculo: a soma das linhas TEM de fechar com `v_valor_pgto`.
+      --  A ordem poe o setor de MAIOR BASE PRIMEIRO, com empate desempatado por
+      -- `setor_id` crescente e o nulo por ULTIMO -- deterministico, para que
+      -- duas execucoes da mesma fatura nunca ponham o resto em setores
+      -- diferentes.
+      v_setores := array[]::uuid[];
+      v_bases   := array[]::numeric[];
+      v_valores := array[]::numeric[];
+      for v_s in
+        select x.setor_id as setor, sum(x.base) as base_setor
+          from pg_catalog.jsonb_to_recordset(v_titulos)
+            as x(vencimento date, setor_id uuid, base numeric)
+         where x.vencimento = v_v.venc
+         group by x.setor_id
+         order by sum(x.base) desc, x.setor_id asc nulls last
+      loop
+        v_setores := v_setores || v_s.setor;
+        v_bases   := v_bases   || v_s.base_setor;
+        v_valores := v_valores || round(v_s.base_setor * v_aliq, 2);
+      end loop;
+
+      --  O RESTO PODE SER NEGATIVO, e o `+` cobre os dois casos: dois setores
+      -- de R$ 150 a 4,65% dao round(6,975) = 6,98 cada = 13,96 contra 13,95 do
+      -- pagamento -- resto -0,01, e um dos dois cai para 6,97. Escrever isto
+      -- como "distribui o centavo que sobrou" produziria codigo que so trata o
+      -- resto positivo e devolve soma MAIOR que o pagamento.
+      v_soma := 0;
+      for v_j in 1 .. coalesce(array_length(v_valores, 1), 0) loop
+        v_soma := v_soma + v_valores[v_j];
+      end loop;
+      v_resto := v_valor_pgto - v_soma;
+      if coalesce(array_length(v_valores, 1), 0) > 0 then
+        v_valores[1] := v_valores[1] + v_resto;
+      end if;
+
+      -- AS DUAS DATAS DA SECAO 3.3, e elas NAO se colapsam.
+      if v_trib = 'irrf' then
+        v_expl := pg_catalog.format(c_e_irrf,
+          pg_catalog.translate(pg_catalog.to_char(v_aliq * 100, 'FM990.00'), '.,', ',.'),
+          pg_catalog.translate(pg_catalog.to_char(v_v.base_pgto, 'FM9,999,999,990.00'), '.,', ',.'));
+      elsif v_trib = 'csrf' then
+        v_expl := pg_catalog.format(c_e_csrf,
+          pg_catalog.translate(pg_catalog.to_char(v_aliq * 100, 'FM990.00'), '.,', ',.'),
+          pg_catalog.translate(pg_catalog.to_char(v_v.base_pgto, 'FM9,999,999,990.00'), '.,', ',.'));
+      elsif v_regime = 'simples_nacional'::public.regime_tributario then
+        v_expl := c_e_iss_simp;
+      else
+        v_expl := pg_catalog.format(c_e_iss_ret,
+          pg_catalog.translate(pg_catalog.to_char(v_aliq * 100, 'FM990.00'), '.,', ',.'),
+          pg_catalog.translate(pg_catalog.to_char(v_v.base_pgto, 'FM9,999,999,990.00'), '.,', ',.'),
+          coalesce(v_pf.iss_municipio_nome, c_sem_municipio),
+          coalesce(v_pf.iss_item_lc116, '?'));
+      end if;
+      --  E O `dispensado_regime` TROCA a explicacao, nao a completa: a pergunta
+      -- que a ficha responde ali e "por que esta fatura nao teve IRRF se a
+      -- empresa retem?", e a resposta e o fato do cadastro.
+      if v_recolh = 'dispensado_regime' then
+        v_expl := v_motivo_fed;
+      elsif v_sufixo is not null then
+        v_expl := v_expl || v_sufixo;
+      end if;
+
+      for v_j in 1 .. coalesce(array_length(v_valores, 1), 0) loop
+        tributo      := v_trib::public.tributo_fiscal;
+        natureza     := 'retido';
+        vencimento   := v_v.venc;
+        setor_id     := v_setores[v_j];
+        base         := v_bases[v_j];
+        aliquota     := v_aliq;
+        valor        := v_valores[v_j];
+        recolhimento := v_recolh;
+        if v_trib = 'irrf' then
+          -- O IRRF NASCE NA EMISSAO (o credito contabil) e o caixa so sente no
+          -- pagamento -- duas datas diferentes de proposito (3.3).
+          fato_gerador       := p_data_emissao;
+          fato_gerador_regra := 'credito_ou_pagamento';
+        else
+          fato_gerador       := v_v.venc;
+          fato_gerador_regra := 'pagamento';
+        end if;
+        parametro_id := v_param_id;
+        regime       := v_regime;
+        parametro_vigencia_inicio := v_pf.vigencia_inicio;
+        explicacao   := v_expl;
+        return next;
+      end loop;
+    end loop;
+  end loop;
+
+  return;
+end $$;
+
+comment on function public.calcular_tributos_da_fatura(uuid, jsonb, numeric, uuid, uuid, date, public.parametros_fiscais) is
+  'A CONTA DE 11.2 e 11.3, e ela e UMA SO: as TRES portas -- emitir_fatura, previa_de_fatura e previa_fiscal -- chamam ESTA funcao. returns table com as CATORZE colunas NOMEADAS (nunca setof record: duas listas divergentes trocam colunas de posicao sem erro nenhum) e SEM retido_a_maior, que nao e resultado de calculo (4.10.3). Recebe a base montada e NAO le fatura_itens -- a previa chama antes de existir fatura. p_parametro_simulado e TIPO COMPOSTO e nao jsonb. AS DUAS GUARDAS BLOQUEANTES DA FASE MORAM AQUI (13 parametro ausente, 14 tomador indefinido), na ordem 13 e depois 14, por dependencia, e as tres portas as herdam pelo ato de chamar: a porta que esquecesse de herda-las seria a que nao calcula nada. PF x PJ sai de cliente_documentos.tipo e NADA aqui conta digito. Nenhuma aliquota literal no corpo. SEM EXECUTE PARA NINGUEM.';
+
+
+-- === Bloco H: definir_parametros_fiscais, previa_fiscal e gravar_documento_de_cliente -- T4 ===
+
+--  H1 -- `definir_parametros_fiscais` (11.1): a UNICA porta de escrita de
+-- `parametros_fiscais`, que e tabela SELADA e APPEND-ONLY.
+--
+--  AS DOZE GUARDAS, NA ORDEM EXATA -- nulo primeiro, alcada depois, dominio por
+-- ultimo -- e cada uma com MENSAGEM PROPRIA (4.9). A guarda 6 e o indice unico
+-- `uq_parametros_fiscais_vigencia`, que DEIXA SUBIR o 23505 para a UI traduzir.
+--
+--  `p_valores` E `jsonb` E NAO 15 PARAMETROS, e nao e economia: OS CAMPOS
+-- VARIAM COM O REGIME, e uma assinatura fixa obrigaria o cliente a mandar `null`
+-- em oito posicoes cuja ORDEM ninguem confere. Com `jsonb` a chave esta escrita.
+create or replace function public.definir_parametros_fiscais(
+  p_espaco uuid, p_vigencia date, p_regime text, p_valores jsonb)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_faltam    constant text :=
+    U&'os par\00E2metros fiscais precisam da empresa, da data de in\00EDcio da vig\00EAncia e do regime tribut\00E1rio';
+  c_sem_espaco constant text := U&'empresa n\00E3o encontrada';
+  c_sem_alcada constant text :=
+    U&'s\00F3 quem tem a permiss\00E3o de parametriza\00E7\00E3o fiscal pode mudar o regime tribut\00E1rio da empresa';
+  c_regime    constant text :=
+    U&'regime tribut\00E1rio desconhecido: informe Simples Nacional, Lucro Presumido ou Lucro Real';
+  c_futuro    constant text :=
+    U&'a vig\00EAncia n\00E3o pode come\00E7ar a mais de um ano no futuro';
+  c_retroativa constant text :=
+    U&'h\00E1 faturas j\00E1 apuradas a partir de %s: uma vig\00EAncia retroativa mudaria o imposto de faturas emitidas. Crie a vig\00EAncia a partir de %s ou cancele as faturas';
+  c_simples   constant text :=
+    U&'o Simples Nacional precisa da receita bruta dos \00FAltimos 12 meses e da folha dos \00FAltimos 12 meses para calcular a al\00EDquota efetiva';
+  c_presumido constant text :=
+    U&'informe as al\00EDquotas de PIS e COFINS do regime escolhido';
+  c_iss_faixa constant text :=
+    U&'a al\00EDquota de ISS fica entre 0% e 5% (LC 116/2003), e vai em FRA\00C7\00C3O: informe 0,03 para 3% -- o n\00FAmero 3 seria 300%';
+  c_reforma   constant text :=
+    U&'a partir de 2027 a CBS e o IBS deixam de ser informativos -- confirme o efeito com o contador';
+  c_divergente constant text :=
+    U&'o regime tribut\00E1rio chegou duas vezes e com valores diferentes: %s e %s';
+  --  A RECUSA DE CHAVE DESCONHECIDA NAO E UMA DAS DOZE GUARDAS: ela e da
+  -- EXTRACAO, e existe porque `jsonb_populate_record` aceitaria `pis_aliquotaa`
+  -- digitado errado EM SILENCIO -- o campo viraria nulo sem reclamar.
+  c_chave     constant text := U&'o campo "%s" n\00E3o existe nos par\00E2metros fiscais';
+
+  --  A LISTA TAXATIVA DE DEZENOVE CHAVES (4.9). Ela e AS COLUNAS DO BLOCO B QUE
+  -- O CONTADOR PREENCHE, e nada mais: `id`, `espaco_id`, `vigencia_inicio`,
+  -- `criado_em` e `criado_por` NAO estao nela -- quem os mandasse estaria
+  -- tentando escolher a chave primaria ou o autor da linha.
+  --  `regime` ESTA na lista, e e a unica chave que aparece DUAS VEZES na
+  -- chamada: o MESMO objeto do formulario alimenta a `previa_fiscal`, onde ela
+  -- e obrigatoria. Quem manda e `p_regime`; divergir entre os dois e a guarda 12.
+  --  A MESMA LISTA vive em `previa_fiscal`, logo abaixo. Mudar uma sem a outra
+  -- faz a tela gravar o que nao consegue simular.
+  c_chaves    constant text[] := array[
+    'regime',
+    'iss_municipio_ibge', 'iss_municipio_nome', 'iss_item_lc116', 'iss_aliquota',
+    'iss_regra_retencao',
+    'pis_aliquota', 'cofins_aliquota',
+    'cbs_aliquota', 'ibs_aliquota', 'cbs_ibs_efeito',
+    'irrf_aliquota', 'csrf_aliquota', 'retencao_valor_minimo', 'irrf_regra_minimo',
+    'simples_anexo', 'simples_rbt12', 'simples_folha12',
+    'observacao'];
+
+  v_uid       uuid;
+  v_chave     text;
+  v_primeira  date;
+  v_ultima    date;
+  v_iss_aliq  numeric;
+  v_efeito    text;
+  v_rbt12     numeric;
+  v_folha12   numeric;
+  v_pis       numeric;
+  v_cofins    numeric;
+  v_id        uuid;
+begin
+  v_uid := (select auth.uid());
+
+  -- GUARDA 1 -- OS NULOS, e a perna `is null` vem EXPLICITA E PRIMEIRO.
+  if p_espaco is null or p_vigencia is null or p_regime is null then
+    raise exception '%', c_faltam using errcode = '22023';
+  end if;
+
+  --  GUARDA 2 -- a empresa existe E E MINHA. As duas respostas sao a MESMA
+  -- mensagem de proposito: distinguir "nao existe" de "nao e sua" contaria a
+  -- quem perguntou que a empresa existe.
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = p_espaco and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_espaco using errcode = 'P0002';
+  end if;
+
+  --  GUARDA 3 -- A ALCADA, COM `coalesce(..., false)`. Sem ele a guarda NAO
+  -- RODA: `posso_no_setor` e `language sql` e devolve NULL com subselect vazio,
+  -- e `if not NULL then raise` nao entra no ramo. E o FAIL-OPEN de 07/09, e a
+  -- assercao 7 do Bloco M o fecha por catalogo.
+  if not coalesce(public.posso_no_setor(p_espaco, null::uuid,
+                    'parametrizar_fiscal'::public.permissao_cargo), false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+
+  -- GUARDA 4 -- o regime esta no enum.
+  if p_regime not in ('simples_nacional', 'lucro_presumido', 'lucro_real') then
+    raise exception '%', c_regime using errcode = '22023';
+  end if;
+
+  -- GUARDA 5 -- vigencia longe demais no futuro.
+  if p_vigencia > current_date + interval '1 year' then
+    raise exception '%', c_futuro using errcode = '22023';
+  end if;
+
+  --  A EXTRACAO, CHAVE A CHAVE, com `->>` e cast. Nada de
+  -- `jsonb_populate_record`. A recusa da chave desconhecida vem ANTES de ler
+  -- qualquer valor: reclamar do campo errado depois de gravar metade seria pior
+  -- que nao reclamar.
+  if p_valores is not null then
+    for v_chave in select k from pg_catalog.jsonb_object_keys(p_valores) k loop
+      if not (v_chave = any (c_chaves)) then
+        raise exception '%', pg_catalog.format(c_chave, v_chave) using errcode = '22023';
+      end if;
+    end loop;
+  end if;
+
+  v_iss_aliq := (p_valores ->> 'iss_aliquota')::numeric;
+  v_efeito   := coalesce(p_valores ->> 'cbs_ibs_efeito', 'informativo');
+  v_rbt12    := (p_valores ->> 'simples_rbt12')::numeric;
+  v_folha12  := (p_valores ->> 'simples_folha12')::numeric;
+  v_pis      := (p_valores ->> 'pis_aliquota')::numeric;
+  v_cofins   := (p_valores ->> 'cofins_aliquota')::numeric;
+
+  --  GUARDA 7 -- VIGENCIA RETROATIVA SOBRE FATURA JA APURADA, E ELA E A QUE
+  -- PROTEGE A HISTORIA (3.4). Sem ela um contador "corrige" a aliquota criando
+  -- vigencia retroativa e TODA FATURA JA APURADA passa a divergir do que o
+  -- cliente reteve, sem erro nenhum.
+  --  ELA NAO E "a vigencia da ultima fatura emitida": FATURA NAO TEM VIGENCIA.
+  -- A condicao e sobre a DATA DE EMISSAO, comparada com CADA fatura -- a
+  -- vigencia de 05/09 e recusada pela fatura de 10/09, que e o caso que a
+  -- redacao ambigua deixava passar.
+  --  `>= p_vigencia` e nao `>`: uma vigencia que COMECA no dia da emissao ja
+  -- passa a valer para aquela fatura, porque `parametro_fiscal_vigente` usa
+  -- `vigencia_inicio <= p_data`.
+  --  AS TRES PERNAS: a data de emissao; `exists (... fatura_tributos ...)`,
+  -- porque fatura ANTERIOR A ESTA FASE nao tem apuracao e nao e reescrita por
+  -- vigencia nenhuma; e `status <> 'cancelada'`, porque a mensagem oferece "ou
+  -- cancele as faturas" e ela TEM DE SER VERDADE (a apuracao da cancelada FICA
+  -- no banco, entao o `exists` sozinho continuaria travando).
+  --  UM UNICO `select ... into`: duas consultas sobre a mesma condicao podem
+  -- discordar se alguem emitir entre elas, e a mensagem citaria uma data que a
+  -- guarda nao usou.
+  select min(f.emitida_em::date), max(f.emitida_em::date)
+    into v_primeira, v_ultima
+    from public.faturas f
+   where f.espaco_id = p_espaco
+     and f.status <> 'cancelada'
+     and f.emitida_em::date >= p_vigencia
+     and exists (select 1 from public.fatura_tributos ft
+                  where ft.espaco_id = p_espaco and ft.fatura_id = f.id);
+  if v_primeira is not null then
+    raise exception '%', pg_catalog.format(c_retroativa,
+                            pg_catalog.to_char(v_primeira, 'DD/MM/YYYY'),
+                            pg_catalog.to_char(v_ultima + 1, 'DD/MM/YYYY'))
+      using errcode = '22023';
+  end if;
+
+  --  GUARDA 8 -- o Simples sem RBT12 ou sem folha nao tem de onde tirar a
+  -- aliquota efetiva.
+  if p_regime = 'simples_nacional' and (v_rbt12 is null or v_folha12 is null) then
+    raise exception '%', c_simples using errcode = '22023';
+  end if;
+
+  --  GUARDA 9 -- fora do Simples, sem PIS/COFINS a fatura calcularia ZERO e a
+  -- diferenca so apareceria na apuracao do contador, tres meses depois.
+  if p_regime <> 'simples_nacional' and (v_pis is null or v_cofins is null) then
+    raise exception '%', c_presumido using errcode = '22023';
+  end if;
+
+  --  GUARDA 10 -- o ISS vai em FRACAO. A aliquota digitada como `3` em vez de
+  -- `0.03` cobraria 300%, e o teto de 5% e a LC 116 art. 8-A.
+  if v_iss_aliq is not null and (v_iss_aliq < 0 or v_iss_aliq > 0.05) then
+    raise exception '%', c_iss_faixa using errcode = '22023';
+  end if;
+
+  --  GUARDA 11 -- A DATA LITERAL ABAIXO E FATO DE LEI COM DATA, e por isso ela
+  -- pode ser literal: 2026 e o ano-teste da reforma (LC 214/2025 art. 348) e a
+  -- partir de 2027 CBS e IBS deixam de ser informativos.
+  if v_efeito = 'informativo' and p_vigencia >= date '2027-01-01' then
+    raise exception '%', c_reforma using errcode = '22023';
+  end if;
+
+  --  GUARDA 12 -- o regime chegou pelos DOIS caminhos e eles discordam. Aceitar
+  -- em silencio deixaria a tela GRAVAR UM REGIME E SIMULAR OUTRO.
+  if p_valores is not null and p_valores ? 'regime'
+     and (p_valores ->> 'regime') is distinct from p_regime then
+    raise exception '%',
+      pg_catalog.format(c_divergente, p_regime, coalesce(p_valores ->> 'regime', 'nulo'))
+      using errcode = '22023';
+  end if;
+
+  --  A GRAVACAO. A GUARDA 6 E ESTE `insert`: `uq_parametros_fiscais_vigencia`
+  -- devolve 23505 e ele SOBE -- vigencia nao se edita, sucede-se.
+  --  Os quatro `coalesce` abaixo repetem os DEFAULTS DAS COLUNAS do Bloco B:
+  -- passar nulo explicito NAO aciona o default e morreria em 23502.
+  insert into public.parametros_fiscais (
+    espaco_id, vigencia_inicio, regime,
+    iss_municipio_ibge, iss_municipio_nome, iss_item_lc116, iss_aliquota,
+    iss_regra_retencao, pis_aliquota, cofins_aliquota,
+    cbs_aliquota, ibs_aliquota, cbs_ibs_efeito,
+    irrf_aliquota, csrf_aliquota, retencao_valor_minimo, irrf_regra_minimo,
+    simples_anexo, simples_rbt12, simples_folha12, observacao, criado_por)
+  values (
+    p_espaco, p_vigencia, p_regime::public.regime_tributario,
+    p_valores ->> 'iss_municipio_ibge',
+    p_valores ->> 'iss_municipio_nome',
+    p_valores ->> 'iss_item_lc116',
+    v_iss_aliq,
+    coalesce(p_valores ->> 'iss_regra_retencao', 'nunca'),
+    v_pis, v_cofins,
+    (p_valores ->> 'cbs_aliquota')::numeric,
+    (p_valores ->> 'ibs_aliquota')::numeric,
+    v_efeito,
+    (p_valores ->> 'irrf_aliquota')::numeric,
+    (p_valores ->> 'csrf_aliquota')::numeric,
+    coalesce((p_valores ->> 'retencao_valor_minimo')::numeric, 10.00),
+    coalesce(p_valores ->> 'irrf_regra_minimo', 'acumula'),
+    p_valores ->> 'simples_anexo',
+    v_rbt12, v_folha12,
+    p_valores ->> 'observacao',
+    v_uid)
+  returning id into v_id;
+
+  return v_id;
+end $$;
+
+comment on function public.definir_parametros_fiscais(uuid, date, text, jsonb) is
+  'A UNICA porta de escrita de parametros_fiscais (11.1), que e SELADA e APPEND-ONLY. DOZE guardas na ordem exata -- nulo, alcada, dominio --, cada uma com mensagem propria; a guarda 6 e o indice unico, que DEIXA SUBIR o 23505. A guarda 3 vai com coalesce(posso_no_setor(...), false), sem excecao. A guarda 7 compara pela DATA DE EMISSAO de cada fatura viva E ja apurada, com as tres pernas de 4.9 -- e ela e a que protege a historia das faturas ja entregues. A lista de chaves e TAXATIVA (dezenove) e a extracao e explicita, chave a chave: jsonb_populate_record aceitaria chave digitada errada em silencio.';
+
+
+--  H2 -- `previa_fiscal` (4.9.1): ver o numero ANTES de gravar a linha que nao
+-- se apaga.
+--
+--  `stable`, E A DECLARACAO E A PROMESSA: esta RPC NAO ESCREVE EM LUGAR NENHUM
+-- -- nem em `parametros_fiscais`, nem em `fatura_tributos`, nem em `transacoes`.
+--
+--  SETE RECUSAS, DAS QUAIS ELA ESCREVE CINCO (1, 2, 3, 4 e 6). As guardas 5 e 7
+-- sao as 13 e 14 de `calcular_tributos_da_fatura` e chegam aqui POR HERANCA,
+-- pelo mesmo ato de chamar a conta. Reescreve-las neste corpo e o defeito, nao o
+-- zelo: duas redacoes da mesma regra divergem no primeiro ajuste, e a assercao
+-- 25 do Bloco M reprova a migration se elas aparecerem.
+--
+--  A GUARDA 3 USA O MESMO VERBO DA ESCRITA, e isso e decisao: simular e ler a
+-- aliquota, a RBT12 e a folha em forma de resultado, e quem nao pode ver a linha
+-- de parametro nao pode ve-la por dentro de uma simulacao.
+create or replace function public.previa_fiscal(
+  p_espaco uuid, p_parametros jsonb, p_base_por_titulo jsonb,
+  p_total numeric, p_cliente uuid, p_data date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_faltam    constant text :=
+    U&'a simula\00E7\00E3o precisa da empresa, da data e do valor a simular';
+  c_sem_espaco constant text := U&'empresa n\00E3o encontrada';
+  c_sem_alcada constant text :=
+    U&'s\00F3 quem tem a permiss\00E3o de parametriza\00E7\00E3o fiscal pode simular tributos';
+  c_positivo  constant text := U&'o valor a simular precisa ser positivo';
+  c_chave     constant text := U&'o campo "%s" n\00E3o existe nos par\00E2metros fiscais';
+  c_sem_regime constant text := U&'a simula\00E7\00E3o precisa do regime tribut\00E1rio';
+  c_regime    constant text :=
+    U&'regime tribut\00E1rio desconhecido: informe Simples Nacional, Lucro Presumido ou Lucro Real';
+
+  -- A MESMA LISTA TAXATIVA de `definir_parametros_fiscais`, logo acima -- e aqui
+  -- `regime` e OBRIGATORIA, porque nao ha `p_regime` nesta assinatura.
+  c_chaves    constant text[] := array[
+    'regime',
+    'iss_municipio_ibge', 'iss_municipio_nome', 'iss_item_lc116', 'iss_aliquota',
+    'iss_regra_retencao',
+    'pis_aliquota', 'cofins_aliquota',
+    'cbs_aliquota', 'ibs_aliquota', 'cbs_ibs_efeito',
+    'irrf_aliquota', 'csrf_aliquota', 'retencao_valor_minimo', 'irrf_regra_minimo',
+    'simples_anexo', 'simples_rbt12', 'simples_folha12',
+    'observacao'];
+
+  v_uid      uuid;
+  v_chave    text;
+  v_regime   text;
+  v_sim      public.parametros_fiscais;
+  v_vigente  public.parametros_fiscais;
+  v_tributos jsonb;
+  v_retido   numeric;
+  v_param_id uuid;
+begin
+  v_uid := (select auth.uid());
+
+  -- GUARDA 1 -- os nulos, com a perna `is null` explicita e primeiro.
+  if p_espaco is null or p_data is null or p_total is null then
+    raise exception '%', c_faltam using errcode = '22023';
+  end if;
+
+  -- GUARDA 2 -- a empresa existe E E MINHA.
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = p_espaco and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_espaco using errcode = 'P0002';
+  end if;
+
+  -- GUARDA 3 -- a alcada, COM `coalesce(..., false)`, e com O MESMO VERBO DA ESCRITA.
+  if not coalesce(public.posso_no_setor(p_espaco, null::uuid,
+                    'parametrizar_fiscal'::public.permissao_cargo), false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+
+  -- GUARDA 4 -- o valor a simular. `<= 0` e o NaN na mesma recusa.
+  if p_total <= 0 or p_total = 'NaN'::numeric then
+    raise exception '%', c_positivo using errcode = '22023';
+  end if;
+
+  --  GUARDA 6 -- a lista TAXATIVA, e `regime` obrigatoria quando ha parametros.
+  -- O regime tambem e conferido contra o enum: um valor fora dele morreria em
+  -- 22P02 cru, que nao diz nada a quem esta na tela.
+  if p_parametros is not null then
+    for v_chave in select k from pg_catalog.jsonb_object_keys(p_parametros) k loop
+      if not (v_chave = any (c_chaves)) then
+        raise exception '%', pg_catalog.format(c_chave, v_chave) using errcode = '22023';
+      end if;
+    end loop;
+    v_regime := p_parametros ->> 'regime';
+    if v_regime is null then
+      raise exception '%', c_sem_regime using errcode = '22023';
+    end if;
+    if v_regime not in ('simples_nacional', 'lucro_presumido', 'lucro_real') then
+      raise exception '%', c_regime using errcode = '22023';
+    end if;
+
+    --  A LINHA CANDIDATA, MONTADA CHAVE A CHAVE. `row(...)::composite` e
+    -- POSICIONAL de proposito: a ordem abaixo e a das colunas do Bloco B, e uma
+    -- coluna nova naquela tabela derruba este cast em voz alta -- que e melhor
+    -- que `jsonb_populate_record` aceitando `pis_aliquotaa` em silencio.
+    --  `vigencia_inicio` e `p_data`: a linha candidata e a que passaria a valer
+    -- no dia simulado. `id` e NULO porque ela NAO EXISTE.
+    v_sim := row(
+      null::uuid,                                              -- id
+      p_espaco,                                                -- espaco_id
+      p_data,                                                  -- vigencia_inicio
+      v_regime::public.regime_tributario,                      -- regime
+      p_parametros ->> 'iss_municipio_ibge',
+      p_parametros ->> 'iss_municipio_nome',
+      p_parametros ->> 'iss_item_lc116',
+      (p_parametros ->> 'iss_aliquota')::numeric,
+      coalesce(p_parametros ->> 'iss_regra_retencao', 'nunca'),
+      (p_parametros ->> 'pis_aliquota')::numeric,
+      (p_parametros ->> 'cofins_aliquota')::numeric,
+      (p_parametros ->> 'cbs_aliquota')::numeric,
+      (p_parametros ->> 'ibs_aliquota')::numeric,
+      coalesce(p_parametros ->> 'cbs_ibs_efeito', 'informativo'),
+      (p_parametros ->> 'irrf_aliquota')::numeric,
+      (p_parametros ->> 'csrf_aliquota')::numeric,
+      coalesce((p_parametros ->> 'retencao_valor_minimo')::numeric, 10.00),
+      coalesce(p_parametros ->> 'irrf_regra_minimo', 'acumula'),
+      p_parametros ->> 'simples_anexo',
+      (p_parametros ->> 'simples_rbt12')::numeric,
+      (p_parametros ->> 'simples_folha12')::numeric,
+      p_parametros ->> 'observacao',
+      null::timestamptz,                                       -- criado_em
+      null::uuid                                               -- criado_por
+    )::public.parametros_fiscais;
+  end if;
+
+  --  A CONTA, PELA UNICA IMPLEMENTACAO QUE EXISTE. E daqui que as guardas 5 e 7
+  -- desta funcao chegam: elas sao as 13 e 14, e nao ha uma segunda redacao.
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t)
+                    order by t.natureza, t.tributo, t.vencimento, t.setor_id),
+                  '[]'::jsonb),
+         coalesce(sum(t.valor) filter
+                    (where t.natureza = 'retido' and t.recolhimento = 'devido'), 0)
+    into v_tributos, v_retido
+    from public.calcular_tributos_da_fatura(
+           null::uuid, p_base_por_titulo, p_total, p_cliente, p_espaco, p_data, v_sim) t;
+
+  --  O CABECALHO. Com `p_parametros` nulo o `id` e o da linha em vigor -- e ela
+  -- EXISTE, porque a guarda 13 ja teria recusado. Com parametros simulados o
+  -- `parametro_id` e NULO: nao ha linha gravada a que apontar.
+  if p_parametros is null then
+    v_vigente  := public.parametro_fiscal_vigente(p_espaco, p_data);
+    v_param_id := v_vigente.id;
+    v_regime   := v_vigente.regime::text;
+  end if;
+
+  return pg_catalog.jsonb_build_object(
+    'regime',           v_regime,
+    'parametro_id',     v_param_id,
+    'simulado',         p_parametros is not null,
+    'tomador_ausente',  p_cliente is null,
+    'tributos',         v_tributos,
+    'bruto',            round(p_total, 2),
+    --  `liquido_previsto` = bruto menos os retidos DEVIDOS. `dispensado_regime`
+    -- e `dispensado_minimo` NAO entram: eles tem valor mas nao viram dinheiro.
+    'liquido_previsto', round(p_total, 2) - v_retido);
+end $$;
+
+comment on function public.previa_fiscal(uuid, jsonb, jsonb, numeric, uuid, date) is
+  'Simula os tributos de um documento hipotetico ANTES de a vigencia existir (4.9.1). stable, e a declaracao e a promessa: NAO escreve em lugar nenhum. SETE recusas, das quais ela escreve CINCO (1, 2, 3, 4 e 6) -- as outras duas sao as guardas 13 e 14 de calcular_tributos_da_fatura e chegam por HERANCA, pelo ato de chamar a conta; reescreve-las aqui e o defeito, e a assercao 25 reprova. A guarda 3 usa o MESMO verbo da escrita: quem nao pode ver a linha de parametro nao a ve por dentro de uma simulacao. Retorno jsonb com SETE chaves; simulado verdadeiro quando p_parametros veio preenchido, e parametro_id NULO nesse caso.';
+
+
+--  H3 -- `gravar_documento_de_cliente` (4.5, decisao de 08/09): A UNICA porta de
+-- gravacao de `cliente_documentos` -- para todo mundo, nao so para quem escreve
+-- as cegas.
+--
+--  POR QUE ELA EXISTE, e foi MEDIDO no caso 36: pela via do PostgREST o
+-- operador com `gerir_clientes` e sem escopo `tudo` CRIA documento e NAO
+-- SUBSTITUI. Comando que LE uma coluna -- o `where`, o `returning`, o
+-- `on conflict` -- exige direito de `select`, e o Postgres aplica as POLICIES DE
+-- SELECT na escolha das linhas: a linha que existe fica INVISIVEL para o
+-- comando, e um `update` que nao ve linha nenhuma afeta zero.
+--
+--  `returns void`: O VALOR NUNCA VOLTA A QUEM CHAMOU, e e isso que mantem a
+-- assimetria escrever-sem-ler sem depender de `RETURNING`.
+--
+--  `security definer` DESLIGA A RLS, e por isso A CHECAGEM INTERNA E A FRONTEIRA
+-- DE SEGURANCA. Ela usa o MESMO predicado das policies `cliente_documentos_insert`
+-- e `_update` (dono do espaco OU o verbo `gerir_clientes`), com
+-- `coalesce(..., false)`, fail-closed.
+--
+--  O `espaco_id` E DERIVADO DO CLIENTE, nunca recebido por parametro: parametro
+-- de espaco numa funcao que ignora RLS e convite a gravar no espaco alheio.
+--
+--  ELA NAO AFROUXA `cliente_documentos_select` EM BYTE NENHUM. A divida 78
+-- continua fechada e a assercao 23 do Bloco M continua valendo.
+--  E ELA NAO REGISTRA AUTORIA: dois operadores em sequencia continuam sendo
+-- ultima-escrita-vence sem trilha -- DIVIDA 231, que exige coluna nova numa
+-- tabela de fase anterior.
+create or replace function public.gravar_documento_de_cliente(
+  p_cliente uuid, p_documento text, p_tipo text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_faltam    constant text :=
+    U&'informe o cliente, o documento e o tipo (CPF ou CNPJ)';
+  c_tipo      constant text :=
+    U&'tipo de documento desconhecido: informe cpf ou cnpj';
+  c_sem_cliente constant text := U&'cliente n\00E3o encontrado';
+  c_sem_alcada constant text :=
+    U&'s\00F3 quem tem a permiss\00E3o de cadastrar e editar clientes pode gravar o documento do cliente';
+  c_colisao   constant text :=
+    U&'J\00E1 existe um cliente com este documento nesta empresa.';
+  c_generica  constant text :=
+    U&'n\00E3o foi poss\00EDvel gravar o documento deste cliente';
+  v_espaco    uuid;
+begin
+  -- GUARDA 1 -- os nulos, com a perna `is null` explicita e primeiro.
+  if p_cliente is null or p_documento is null or p_tipo is null
+     or pg_catalog.btrim(p_documento) = '' then
+    raise exception '%', c_faltam using errcode = '22023';
+  end if;
+  if p_tipo not in ('cpf', 'cnpj') then
+    raise exception '%', c_tipo using errcode = '22023';
+  end if;
+
+  --  GUARDA 2 -- O ESPACO SAI DO CLIENTE. Ele NAO chega por parametro: esta
+  -- funcao ignora a RLS, e um `p_espaco` recebido de fora seria a porta para
+  -- gravar no espaco alheio.
+  select cl.espaco_id into v_espaco from public.clientes cl where cl.id = p_cliente;
+  if not found then
+    raise exception '%', c_sem_cliente using errcode = '22023';
+  end if;
+
+  --  GUARDA 3 -- A ALCADA, POR DENTRO, com o MESMO predicado das duas policies
+  -- de escrita de `cliente_documentos`. A recusa e 22023 e nao 42501: nao e o
+  -- Postgres que esta recusando, e esta funcao -- `security definer` desligou a
+  -- RLS, e quem decide aqui e este `if`.
+  --  O DONO CONTINUA PASSANDO PELA PRIMEIRA PERNA, sempre.
+  if not (v_espaco in (select public.espacos_meus_como_dono())
+          or coalesce(public.posso_no_setor(v_espaco, null::uuid,
+               'gerir_clientes'::public.permissao_cargo), false)) then
+    raise exception '%', c_sem_alcada using errcode = '22023';
+  end if;
+
+  --  A GRAVACAO. O gatilho `cliente_documento_valido` da 0055 CONTINUA VALENDO:
+  -- e ele que normaliza (so alfanumerico, maiusculo) e confere o digito
+  -- verificador, e a mensagem dele fala do numero que a pessoa acabou de digitar.
+  begin
+    insert into public.cliente_documentos (espaco_id, cliente_id, documento, tipo)
+    values (v_espaco, p_cliente, p_documento, p_tipo)
+    on conflict (espaco_id, cliente_id)
+      do update set documento = excluded.documento, tipo = excluded.tipo;
+  exception when unique_violation then
+    --  A COLISAO ESCOLHE A MENSAGEM PELO LEITOR, e o oraculo sai da tela e vem
+    -- para o servidor. Quem PODE LER `cliente_documentos` (o mesmo predicado de
+    -- escopo `tudo` de `cliente_documentos_select`) recebe a frase de sempre,
+    -- que para ele nao revela nada que ele nao pudesse ler. Quem NAO PODE
+    -- recebe a recusa generica: com a frase especifica, digitando CPFs ele
+    -- descobriria QUAIS PESSOAS SAO CLIENTES daquela empresa -- e o que ele
+    -- aprende ai e a resposta, nao a pergunta. O 23505 cru nao chega a ele nem
+    -- pela rede.
+    if v_espaco in (select public.espacos_meus())
+       and v_espaco in (select public.espacos_escopo_tudo()) then
+      raise exception '%', c_colisao using errcode = '22023';
+    else
+      raise exception '%', c_generica using errcode = '22023';
+    end if;
+  end;
+end $$;
+
+comment on function public.gravar_documento_de_cliente(uuid, text, text) is
+  'A UNICA porta de gravacao de cliente_documentos (4.5, decisao de 08/09). returns void: o valor NUNCA volta a quem chamou, e e isso que mantem a assimetria escrever-sem-ler sem depender de RETURNING. security definer porque ela precisa ENXERGAR a linha para substitui-la -- o que o caminho direto pelo PostgREST nao conseguia (caso 36). Como security definer DESLIGA a RLS, a checagem interna E a fronteira: mesmo predicado das policies de escrita, com coalesce(..., false). O espaco_id e DERIVADO do cliente, nunca recebido. A colisao escolhe a mensagem PELO LEITOR, e o 23505 cru nao chega ao operador cego. Ela NAO afrouxa cliente_documentos_select e NAO registra autoria (divida 231).';
+
 -- === Bloco I: as QUATRO RPCs da 0060, republicadas -- T5 (emitir/previa) e T6 (cancelar/credito) ===
 --  A ORDEM G -> H -> I E OBRIGATORIA e nao e gosto: `create or replace
 -- function` resolve o nome NO ATO, e uma RPC do Bloco I que chame
@@ -919,9 +2071,44 @@ grant insert (espaco_id, nome, email, telefone, observacoes,
 --  E `alter default privileges` NAO E TOCADO (4.12). A producao tem DUAS ACLs
 -- padrao e o PGlite tem UMA; a ausencia esta escrita para que ninguem
 -- "complete" o bloco depois.
---  OS GRANTS DE FUNCAO desta fase entram nas tarefas seguintes, junto com as
--- funcoes que eles governam -- `revoke` ANTES do `grant`, assinatura completa
--- em cada linha.
+--  OS GRANTS DE FUNCAO das QUATRO RPCs da 0060 entram na T5 e na T6, junto com
+-- as funcoes que eles governam.
+
+--  OS GRANTS DE FUNCAO DESTA TAREFA (T4), E ELES TEM DOIS GRUPOS OPOSTOS.
+--  TODA FUNCAO NASCE COM `EXECUTE` PARA `PUBLIC` -- e o default do Postgres e
+-- nao ha `alter default privileges` neste repo que o desligue (foi o que
+-- derrubou a 0055 em 04/09). Por isso o `revoke` vem ANTES do `grant`, e com a
+-- ASSINATURA COMPLETA em cada linha: assinatura errada nao acha nada, sai em
+-- silencio e deixa a funcao aberta.
+--  AS QUATRO AUXILIARES NAO GANHAM `grant` NENHUM -- molde de
+-- `contrato_congelado` (0057:1343) e de `montar_linhas_de_fatura` (0060:2117).
+-- `parametro_fiscal_vigente` devolve A LINHA INTEIRA, com RBT12 e a folha de 12
+-- meses da empresa; `calcular_tributos_da_fatura` le `cliente_documentos`, que
+-- so o escopo `tudo` alcanca. As duas so podem ser chamadas de dentro.
+revoke all on function public.parametro_fiscal_vigente(uuid, date)
+  from public, anon, authenticated;
+revoke all on function public.aliquota_efetiva_simples(text, numeric, date)
+  from public, anon, authenticated;
+revoke all on function public.fator_r_simples(numeric, numeric)
+  from public, anon, authenticated;
+revoke all on function public.calcular_tributos_da_fatura(uuid, jsonb, numeric, uuid, uuid, date, public.parametros_fiscais)
+  from public, anon, authenticated;
+
+--  AS TRES RPCs DA FASE -- `gravar_documento_de_cliente` inclusive, que e a
+-- decisao de 08/09 (4.5). `revoke` ANTES do `grant`, nesta ordem.
+revoke all on function public.definir_parametros_fiscais(uuid, date, text, jsonb)
+  from public, anon, authenticated;
+revoke all on function public.previa_fiscal(uuid, jsonb, jsonb, numeric, uuid, date)
+  from public, anon, authenticated;
+revoke all on function public.gravar_documento_de_cliente(uuid, text, text)
+  from public, anon, authenticated;
+
+grant execute on function public.definir_parametros_fiscais(uuid, date, text, jsonb)
+  to authenticated;
+grant execute on function public.previa_fiscal(uuid, jsonb, jsonb, numeric, uuid, date)
+  to authenticated;
+grant execute on function public.gravar_documento_de_cliente(uuid, text, text)
+  to authenticated;
 
 
 -- === Bloco L2: a concessao retroativa aos cargos nivel 1 ====================
@@ -962,23 +2149,30 @@ update public.cargos
 -- Molde de 0060:2161-2520. Aplicar migration NAO E PROVA de que ela fez efeito
 -- -- a 0018 respondeu COMMIT ok e nao mudou nada (CLAUDE.md).
 --
---  ESTE BLOCO NASCE PARCIAL, E O PORQUE E ESTE: as assercoes 5, 6, 8, 9, 10,
--- 14, 16, 24 e 25 entram nas tarefas seguintes, quando os objetos que elas
--- aferem existirem. Migration e UMA TRANSACAO: uma assercao que afere o que
--- ainda nao foi escrito derruba o arquivo inteiro e apaga o sinal de TODOS os
--- casos -- nenhuma tabela nasce, e todos ficam vermelhos pelo mesmo motivo.
--- Ver docs/HARNESS.md:165-181, que declara esta excecao.
+--  ESTE BLOCO CONTINUA PARCIAL, E O PORQUE E ESTE: as assercoes 5, 6, 10 e 14
+-- entram nas tarefas seguintes (T5 e T6), quando as QUATRO RPCs da 0060 forem
+-- republicadas. Migration e UMA TRANSACAO: uma assercao que afere o que ainda
+-- nao foi escrito derruba o arquivo inteiro e apaga o sinal de TODOS os casos --
+-- nenhuma tabela nasce, e todos ficam vermelhos pelo mesmo motivo. Ver
+-- docs/HARNESS.md:165-181, que declara esta excecao.
 --
---  SAO DEZESSEIS AQUI, e elas vao DO MENOS PARA O MAIS CARO: 1, 2, 3, 4, 7
--- (parcial -- so as QUATRO policies republicadas), 11, 12, 13, 15, 17, 18, 19,
--- 20, 21, 22 e 23. TODA MENSAGEM DIZ O NUMERO ACHADO, nunca so "falhou" -- na
--- passada em que o bloco aborta, o que sobra e a mensagem.
+--  SAO VINTE E UMA AQUI, e elas vao DO MENOS PARA O MAIS CARO: 1, 2, 3, 4,
+-- 7 (COMPLETA na T4 -- as QUATRO policies republicadas E as SETE funcoes da
+-- fase), 8, 9, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 e
+-- 25 (PARCIAL -- ver a nota nela). TODA MENSAGEM DIZ O NUMERO ACHADO, nunca so
+-- "falhou": na passada em que o bloco aborta, o que sobra e a mensagem.
 do $$
 declare
   v_n     int;
   v_pol   int;
   v_tab   text;
   v_pred  text;
+  --  O corpo das funcoes, para as assercoes 16, 24 e 25. `v_def` e sempre o de
+  -- `calcular_tributos_da_fatura` -- as tres o leem, e reler o catalogo tres
+  -- vezes so criaria a chance de uma delas ler a funcao errada.
+  v_def   text;
+  v_def2  text;
+  v_oid   oid;
   --  O predicado de `fatura_tributos_select` mora numa variavel PROPRIA: a
   -- assercao 19 usa `v_pred` num `for ... loop` e o sobrescreveria, deixando a
   -- assercao 20 lendo a policy errada.
@@ -1118,6 +2312,106 @@ begin
     end if;
   end loop;
 
+  --  7 (A OUTRA METADE, ESCRITA NA T4): AS FUNCOES DA FASE. O corpo de nenhuma
+  --    delas pode casar `if not <chamada crua>` -- e essa a forma exata do
+  --    FAIL-OPEN de 07/09: `posso_no_setor` e `language sql` e devolve NULL com
+  --    subselect vazio, e `if not NULL then raise` NAO ENTRA NO RAMO.
+  --     `pg_get_functiondef` devolve o corpo COMO FOI ESCRITO, entao a forma
+  --    qualificada e a crua sao as duas aceitas pela regex, e o `~*` segue o
+  --    molde da metade de cima.
+  for v_nome, v_pred in
+    select p.proname, pg_catalog.pg_get_functiondef(p.oid)
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('parametro_fiscal_vigente', 'aliquota_efetiva_simples',
+                         'fator_r_simples', 'calcular_tributos_da_fatura',
+                         'definir_parametros_fiscais', 'previa_fiscal',
+                         'gravar_documento_de_cliente')
+  loop
+    if v_pred ~* 'if[[:space:]]+not[[:space:]]+(public\.)?posso_no_setor' then
+      raise exception
+        '0062: % chama posso_no_setor sem coalesce -- FAIL-OPEN de permissao (07/09)', v_nome;
+    end if;
+  end loop;
+  --      E A ANCORA POSITIVA: as TRES RPCs da fase TEM de conter a chamada COM
+  --     `coalesce`. Sem ela, apagar a guarda de alcada inteira tambem passaria
+  --     na perna negativa -- que e exatamente o buraco que a metade de cima
+  --     descobriu ter nas policies.
+  for v_nome, v_pred in
+    select p.proname, pg_catalog.pg_get_functiondef(p.oid)
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('definir_parametros_fiscais', 'previa_fiscal',
+                         'gravar_documento_de_cliente')
+  loop
+    if v_pred !~* 'coalesce[[:space:]]*\([[:space:]]*public\.posso_no_setor' then
+      raise exception
+        '0062: % perdeu a guarda de alcada com coalesce(public.posso_no_setor(...), false)', v_nome;
+    end if;
+  end loop;
+
+  --  8. AS SETE FUNCOES DA FASE EXISTEM, COM UMA ASSINATURA CADA. As QUATRO
+  --    auxiliares, as DUAS RPCs do plano e a SETIMA,
+  --    `gravar_documento_de_cliente` (a decisao de 08/09, 4.5).
+  --     A CONTAGEM POR NOME PEGA A SOBRECARGA SILENCIOSA: um tipo errado numa
+  --    assinatura cria uma SEGUNDA funcao e deixa a original aberta ao PUBLIC,
+  --    porque o `revoke` do Bloco K aponta para a assinatura escrita la.
+  foreach v_tab in array array['parametro_fiscal_vigente', 'aliquota_efetiva_simples',
+                               'fator_r_simples', 'calcular_tributos_da_fatura',
+                               'definir_parametros_fiscais', 'previa_fiscal',
+                               'gravar_documento_de_cliente'] loop
+    select count(*) into v_n
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = v_tab;
+    if v_n <> 1 then
+      raise exception
+        '0062: % tem % assinaturas, esperava 1 -- sobrecarga silenciosa ou funcao faltando', v_tab, v_n;
+    end if;
+  end loop;
+
+  --  9. OS PRIVILEGIOS DE FUNCAO, COM OS DOIS GRUPOS OPOSTOS -- e sao opostos
+  --    de proposito: e o `grant` que decide o que a tela alcanca.
+  --     GRUPO 1 -- AS TRES RPCs: `execute` para `authenticated` e ZERO linhas de
+  --    ACL para PUBLIC e para `anon`.
+  foreach v_tab in array array['definir_parametros_fiscais', 'previa_fiscal',
+                               'gravar_documento_de_cliente'] loop
+    select p.oid into v_oid
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = v_tab;
+    if not has_function_privilege('authenticated', v_oid, 'execute') then
+      raise exception
+        '0062: % nao tem execute para authenticated -- a tela leva 42501 em runtime', v_tab;
+    end if;
+    select count(*) into v_n
+      from pg_proc p, aclexplode(p.proacl) a
+     where p.oid = v_oid and a.privilege_type = 'EXECUTE'
+       and (a.grantee = 0 or a.grantee = 'anon'::regrole);
+    if v_n <> 0 then
+      raise exception
+        '0062 repetiu o erro da 0046: % com EXECUTE para PUBLIC/anon (% linhas)', v_tab, v_n;
+    end if;
+  end loop;
+  --      GRUPO 2 -- AS QUATRO AUXILIARES: ZERO para os TRES. Elas leem RBT12, a
+  --     folha da empresa e `cliente_documentos`, e so podem ser chamadas de
+  --     dentro das RPCs `security definer`.
+  foreach v_tab in array array['parametro_fiscal_vigente', 'aliquota_efetiva_simples',
+                               'fator_r_simples', 'calcular_tributos_da_fatura'] loop
+    select p.oid into v_oid
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = v_tab;
+    if has_function_privilege('authenticated', v_oid, 'execute')
+       or has_function_privilege('anon', v_oid, 'execute') then
+      raise exception
+        '0062: a auxiliar % ganhou execute -- ela devolve RBT12, folha e documento do cliente', v_tab;
+    end if;
+    select count(*) into v_n
+      from pg_proc p, aclexplode(p.proacl) a
+     where p.oid = v_oid and a.privilege_type = 'EXECUTE' and a.grantee = 0;
+    if v_n <> 0 then
+      raise exception '0062: a auxiliar % continua com EXECUTE para PUBLIC', v_tab;
+    end if;
+  end loop;
+
   --  11. OS PRIVILEGIOS DAS TABELAS, COM AS DUAS PERNAS. E ela que sustenta a
   --     escolha da assercao do teste: e o GRANT que decide se o esperado e
   --     42501 ou zero linhas.
@@ -1217,6 +2511,24 @@ begin
     select count(*) into v_n from public.simples_faixas where anexo = v_tab;
     if v_n < 6 then
       raise exception '0062: o seed do anexo % tem % faixas, esperava ao menos 6', v_tab, v_n;
+    end if;
+  end loop;
+
+  --  16. NENHUMA ALIQUOTA LITERAL ESCAPOU PARA O CORPO DE
+  --     `calcular_tributos_da_fatura`. `0.0465`, `0.015`, `0.009` e `0.001` saem
+  --     SEMPRE da linha de parametro (2.1, decisao 1): uma constante no corpo
+  --     REESCREVERIA A HISTORIA das faturas antigas no dia em que a lei mudasse,
+  --     e o numero continuaria plausivel.
+  select pg_catalog.pg_get_functiondef(p.oid) into v_def
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'calcular_tributos_da_fatura';
+  if v_def is null then
+    raise exception '0062: calcular_tributos_da_fatura nao existe -- o Bloco G nao rodou';
+  end if;
+  foreach v_tab in array array['0.0465', '0.015', '0.009', '0.001'] loop
+    if pg_catalog.strpos(v_def, v_tab) > 0 then
+      raise exception
+        '0062: a aliquota literal % esta no corpo de calcular_tributos_da_fatura -- ela tem de sair do parametro', v_tab;
     end if;
   end loop;
 
@@ -1412,5 +2724,78 @@ begin
     raise exception
       '0062: cliente_documentos_select nao exige mais escopo tudo -- a divida 78 esta aberta. Predicado: %',
       coalesce(v_pred, 'nenhum');
+  end if;
+
+  --  24. A REGUA DE PF x PJ E `cliente_documentos.tipo`, E NADA CONTA DIGITO.
+  --     `v_def` ja e o corpo de `calcular_tributos_da_fatura` (assercao 16).
+  --      A METADE POSITIVA: ela LE `cliente_documentos`. Sem isto, de onde
+  --     sairia PF x PJ?
+  if v_def !~ '\mcliente_documentos\M' then
+    raise exception
+      '0062: calcular_tributos_da_fatura nao le cliente_documentos -- de onde sai PF x PJ?';
+  end if;
+  --      A METADE NEGATIVA, E ELA E A RAZAO DA ASSERCAO EXISTIR: `cnpj_dv_valido`
+  --     (0022) aceita CNPJ ALFANUMERICO (`^[0-9A-Z]{12}[0-9]{2}$`), entao contar
+  --     digito leria uma PESSOA JURIDICA COMO FISICA -- em silencio, sem erro
+  --     nenhum, e a retencao sumiria de producao com a suite inteira verde.
+  --      As tres formas de contar digito: `length(`, `regexp_replace` e a
+  --     comparacao com os comprimentos 11 e 14.
+  --      `\m` E OBRIGATORIO NO `length`: sem ele a regex casaria
+  --     `array_length(` e `jsonb_array_length(`, que a funcao usa de verdade, e
+  --     a assercao ficaria VERMELHA PARA SEMPRE por um motivo falso.
+  --      E O COMPRIMENTO E PROCURADO NA FORMA EM QUE ELE APARECERIA DE VERDADE
+  --     -- `<algo> = 11`, `<algo> <> 14` --, e nunca como numero solto: `numeric
+  --     (14,2)` aparece na propria lista de colunas do `returns table`, e uma
+  --     regex por "14" reprovaria a migration por causa da declaracao de tipo.
+  --      O `[)A-Za-z0-9_]` ANTES DO OPERADOR E O QUE FAZ ISSO FUNCIONAR, e ele
+  --     custou uma rodada vermelha: sem ele, a seta `->` de um COMENTARIO ("a
+  --     ordem 13 -> 14") casava como se fosse uma comparacao, e a assercao
+  --     derrubava a migration por prosa. Ela precisa poder ficar vermelha pelo
+  --     motivo certo, e SO por ele.
+  if v_def ~* '\mlength[[:space:]]*\('
+     or v_def ~* '\mchar_length[[:space:]]*\('
+     or v_def ~* '\moctet_length[[:space:]]*\('
+     or v_def ~* '\mregexp_replace\M'
+     or v_def ~ '[)A-Za-z0-9_][[:space:]]*(=|<>|<=|>=|<|>)[[:space:]]*(11|14)\M' then
+    raise exception
+      '0062: calcular_tributos_da_fatura conta digito do documento -- CNPJ alfanumerico seria lido como CPF e a retencao sumiria em silencio';
+  end if;
+
+  --  25 (PARCIAL). AS DUAS GUARDAS BLOQUEANTES TEM UMA CASA SO, E AS PORTAS
+  --     CHAMAM A CONTA (4.10.3). E a assercao da PARIDADE, e ela tem as DUAS
+  --     metades -- prosa nao segura isso, porque tres copias da mesma guarda
+  --     aplicam VERDE e a divergencia so aparece no dia em que alguem edita uma
+  --     das tres.
+  --      ELA NASCE PARCIAL AQUI E FICA COMPLETA NA T5: nesta passada afere
+  --     `calcular_tributos_da_fatura` e `previa_fiscal`. `emitir_fatura` e
+  --     `previa_de_fatura` so entram quando forem REPUBLICADAS (Bloco I) --
+  --     aferi-las agora leria o corpo da 0060, que nao chama a funcao nenhuma, e
+  --     a assercao derrubaria a migration por um fato VERDADEIRO NA HORA ERRADA.
+  --      OS DOIS TRECHOS PROCURADOS SAO ASCII DE PROPOSITO: o arquivo e ASCII
+  --     puro e as mensagens moram em constantes `U&'...'`, entao o que
+  --     `pg_get_functiondef` devolve e o texto COM os escapes -- procurar
+  --     "nao ha" acentuado nunca casaria nada e a assercao ficaria muda.
+  if pg_catalog.strpos(v_def, 'esta empresa ainda n') = 0
+     or pg_catalog.strpos(v_def, 'para saber se') = 0 then
+    raise exception
+      '0062: calcular_tributos_da_fatura nao tem as DUAS mensagens bloqueantes (guardas 13 e 14) -- a paridade das tres portas nao existe';
+  end if;
+  select pg_catalog.pg_get_functiondef(p.oid) into v_def2
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'previa_fiscal';
+  --      (a) METADE NEGATIVA -- a porta nao pode ser mais RIGIDA: reescrever a
+  --     guarda aqui cria uma segunda redacao, e duas redacoes divergem no
+  --     primeiro ajuste.
+  if pg_catalog.strpos(v_def2, 'esta empresa ainda n') > 0
+     or pg_catalog.strpos(v_def2, 'para saber se') > 0 then
+    raise exception
+      '0062: previa_fiscal reescreveu a guarda 13 ou a 14 -- a previa e a emissao podem divergir';
+  end if;
+  --      (b) METADE POSITIVA -- e ela nao e enfeite: SEM ELA, uma porta que
+  --     parasse de calcular passaria na metade (a) EXATAMENTE POR NAO TER MAIS
+  --     NADA ESCRITO. E o molde das assercoes 13 e 20.
+  if v_def2 !~ '\mcalcular_tributos_da_fatura\M' then
+    raise exception
+      '0062: previa_fiscal nao chama calcular_tributos_da_fatura -- de onde sai a conta?';
   end if;
 end $$;
