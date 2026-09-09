@@ -130,6 +130,37 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
     [espaco],
   );
 
+  //  0062 -- UMA LINHA DE `parametros_fiscais`, E ELA E PRE-REQUISITO DESDE A
+  // FASE FISCAL. `emitir_fatura` republicada pela 0062 HERDA a guarda 13 (sem
+  // parametro em vigor a emissao RECUSA com 22023 -- o fail-closed de 3.5/R2),
+  // e este arquivo aplica o disco INTEIRO, a 0062 inclusive. Sem esta linha os
+  // OITO casos que emitem fatura (2 a 9) batem na guarda e os dois que nao
+  // emitem (1 e 10) passam -- e esse vermelho e O DESENHO FUNCIONANDO, nao
+  // regressao.
+  //   O SIMPLES NACIONAL E A ESCOLHA, e nao o Lucro Presumido: no Simples NAO
+  // HA retencao federal (o proprio check
+  // `parametros_fiscais_retencao_so_fora_do_simples` proibe irrf/csrf ali),
+  // entao ZERO titulos de retencao nascem e TODA CONTAGEM DESTE ARQUIVO --
+  // que conta titulos e transacoes -- fica exatamente como estava. Um parametro
+  // de Lucro Presumido criaria dois lancamentos por fatura e o arquivo passaria
+  // a medir outra coisa com o mesmo nome.
+  //   `insert` direto no papel privilegiado: a tabela e SELADA
+  // (`insert/update/delete` revogados de `authenticated`), e a RPC
+  // `definir_parametros_fiscais` e assunto da 0062, nao deste arquivo.
+  //   A vigencia comeca um ano atras porque o caso 7 recua `emitida_em` em dois
+  // meses -- a linha de parametro tem de cobrir a data do FATO GERADOR, e nao a
+  // de hoje.
+  await db.query(
+    `insert into public.parametros_fiscais
+       (espaco_id, vigencia_inicio, regime,
+        cbs_aliquota, ibs_aliquota, cbs_ibs_efeito,
+        retencao_valor_minimo, simples_anexo, simples_rbt12, simples_folha12)
+     values ($1, (current_date - interval '365 days')::date,
+             'simples_nacional'::public.regime_tributario,
+             0.009, 0.001, 'informativo', 10.00, 'III', 600000, 180000)`,
+    [espaco],
+  );
+
   return { dono, gestor, funcA, funcB, espaco, setorA, setorB, cliente, cliente2, conta: cta[0].id };
 }
 

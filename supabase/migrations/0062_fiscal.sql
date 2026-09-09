@@ -2607,10 +2607,894 @@ comment on function public.previa_de_fatura(uuid, uuid[], jsonb, date) is
   'A previa da fatura (8.6, N6), e ela SO LE: as MESMAS dez guardas compartilhadas e as mesmas linhas, pela MESMA montar_linhas_de_fatura que emitir_fatura chama -- e por isso ela NAO PODE divergir da emissao. Devolve total + itens (com o pro rata item a item, divida 195), titulos (quantos lancamentos vao nascer e em que datas, a pergunta que N4 criou), parcelas_a_substituir + parcelas (o que a D3 vai apagar, NOMINALMENTE -- divida 201) e, desde a 0062, tributos (a lista apurada, linha a linha) e liquido_previsto (o bruto menos os retidos devidos). A conta vem da MESMA calcular_tributos_da_fatura que a emissao chama, com p_data_emissao := current_date -- a assinatura das quatro RPCs nao muda e a data do fato gerador tem de sair de algum lugar; p_vencimento quebraria N6 em silencio (4.10.2, divida 226). E pelo mesmo ato ela HERDA as guardas 13 e 14, que NAO sao reescritas aqui. NAO numera, NAO grava, NAO carimba, NAO reserva e NAO TRAVA LINHA NENHUMA. A guarda 4 usa o verbo faturar: quem nao pode emitir nao pode espiar.';
 
 
---  >>> A T6 ESCREVE `cancelar_fatura` E `emitir_credito_de_fatura` AQUI. <<<
---  Ate la as duas seguem no corpo da 0060 -- por isso as assercoes 6, 10 e 14
--- do Bloco M sao PARCIAIS: aferi-las agora leria o corpo antigo e derrubaria a
--- migration por um fato VERDADEIRO NA HORA ERRADA (docs/HARNESS.md:165-181).
+-- === Bloco I (2a metade): `cancelar_fatura` e `emitir_credito_de_fatura` ====
+--  AS DUAS RPCs QUE MEXEM EM DINHEIRO QUE JA SAIU, republicadas por
+-- `create or replace` com a ASSINATURA IDENTICA a da 0060 (4.10.1). Errar UM
+-- tipo na lista de parametros NAO substitui nada: cria uma SEGUNDA funcao e
+-- deixa a original VIVA, chamavel, com a regra antiga e o grant antigo. O
+-- Bloco 0 recusa antes; a assercao 5 do Bloco M le o catalogo depois.
+--  O MARCADOR `-- 0062 ` MORA NO CORPO DAS DUAS, e a assercao 6 le
+-- `pg_get_functiondef`: se alguem reaplicar a 0060 DEPOIS desta migration, as
+-- quatro voltam a versao SEM TRIBUTO, o Volt volta a criar titulos pelo bruto e
+-- nao ha erro nem log -- o numero da fatura continua plausivel.
+
+
+-- === `cancelar_fatura` (9.2) -- REPUBLICADA PELA 0062 =======================
+create or replace function public.cancelar_fatura(p_fatura uuid, p_motivo text)
+returns integer   --  QUANTAS COBRANCAS VOLTARAM AO PLANO
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_fatura  constant text := U&'fatura n\00E3o encontrada';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_alcada_ini  constant text := U&'esta fatura tem itens do setor \00AB';
+  c_alcada_fim  constant text :=
+    U&'\00BB, que est\00E1 fora do seu alcance -- o void desfaz o documento inteiro.';
+  c_sem_verbo   constant text :=
+    U&'voc\00EA n\00E3o tem al\00E7ada para anular faturas nesta empresa';
+  c_nao_emitida constant text := U&'somente uma fatura emitida pode ser anulada';
+  c_recebido    constant text :=
+    U&'esta fatura j\00E1 teve t\00EDtulo recebido; emita uma nota de cr\00E9dito';
+  c_tem_credito constant text :=
+    U&'esta fatura j\00E1 tem nota de cr\00E9dito; n\00E3o se anula o que j\00E1 foi creditado';
+  c_sem_motivo  constant text := U&'a anula\00E7\00E3o precisa de um motivo';
+  c_alterado    constant text :=
+    U&'o t\00EDtulo desta fatura foi alterado \00E0 m\00E3o no caixa; ajuste-o antes de anular';
+  --  A DECIMA GUARDA -- 0062 -- E ELA E `55000` E NAO `42501` (4.10.2.1): nao e
+  -- falta de alcada, e um FATO DO MUNDO que o void nao alcanca. O dinheiro foi
+  -- retido pelo cliente e recolhido em DARF; o comprovante existe e o contador
+  -- vai compensa-lo. E a doutrina que a fase anterior fixou -- "dinheiro que
+  -- entrou nao se desfaz" -- DO LADO DO QUE SAIU.
+  c_retencao_paga constant text :=
+    U&'esta fatura tem reten\00E7\00E3o j\00E1 paga no caixa: anular apagaria um tributo que foi efetivamente recolhido. Estorne a baixa da reten\00E7\00E3o em Lan\00E7amentos e tente de novo \2014 ou emita uma nota de cr\00E9dito, que preserva o que j\00E1 aconteceu.';
+
+  v_uid    uuid;
+  v_fatura public.faturas%rowtype;
+  v_espaco uuid;
+  v_msg    text;
+  v_nome   text;
+  v_s      uuid;
+  v_setores uuid[] := '{}'::uuid[];
+  v_sem_setor boolean := false;
+  v_t      record;
+  v_tx     record;
+  v_n      integer;
+begin
+  -- GUARDAS 1 a 3 -- as comuns.
+  v_uid := (select auth.uid());
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+
+  select * into v_fatura from public.faturas f where f.id = p_fatura for update;
+  if not found then
+    raise exception '%', c_sem_fatura using errcode = 'P0002';
+  end if;
+  v_espaco := v_fatura.espaco_id;
+
+  if not exists (
+    select 1 from public.espaco_membros m
+     where m.espaco_id = v_espaco and m.usuario_id = v_uid and m.ativo
+  ) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+
+  --  GUARDA 4 -- `creditar_fatura`, E NAO `faturar`: anular e desfazer
+  -- cobranca, e e disso que a segregacao trata. E AQUI A ALCADA E SOBRE TODOS
+  -- OS SETORES, ao contrario da nota de credito (guarda 8 de 9.3): O VOID
+  -- DESFAZ O DOCUMENTO INTEIRO -- apaga TODOS os titulos e descarimba TODAS as
+  -- cobrancas. Quem alcanca um setor so nao pode apagar o titulo do outro. A
+  -- diferenca entre as duas guardas e o ALCANCE DO ATO, nao uma inconsistencia
+  -- a "unificar por simetria".
+  --  `coalesce(..., false)` EM TODA CHAMADA A `posso_no_setor`, sem excecao
+  -- (4.8): ela devolve NULL com argumento nulo e `if not NULL then raise` NAO
+  -- ENTRA NO RAMO -- o FAIL-OPEN registrado no CLAUDE.md.
+  select array_agg(distinct fi.setor_id) filter (where fi.setor_id is not null),
+         bool_or(fi.setor_id is null)
+    into v_setores, v_sem_setor
+    from public.fatura_itens fi where fi.fatura_id = p_fatura;
+  v_setores := coalesce(v_setores, '{}'::uuid[]);
+  if coalesce(v_sem_setor, false)
+     and not coalesce(public.posso_no_setor(v_espaco, null, 'creditar_fatura'::public.permissao_cargo), false) then
+    raise exception '%', c_sem_verbo using errcode = '42501';
+  end if;
+  foreach v_s in array v_setores loop
+    if not coalesce(public.posso_no_setor(v_espaco, v_s, 'creditar_fatura'::public.permissao_cargo), false) then
+      select s.nome into v_nome from public.setores s where s.id = v_s;
+      v_msg := c_alcada_ini || coalesce(v_nome, '?') || c_alcada_fim;
+      raise exception '%', v_msg using errcode = '42501';
+    end if;
+  end loop;
+
+  --  GUARDA 5 -- a primeira das tres condicoes de 9.1. Segunda chamada e ERRO,
+  -- nao noop.
+  if v_fatura.status <> 'emitida' then
+    raise exception '%', c_nao_emitida using errcode = '42501';
+  end if;
+
+  --  GUARDA 6 -- NENHUM TITULO RECEBIDO (N4: basta UM). E ela, e nao a regua
+  -- de calendario que N2 tirou, a defesa real: os titulos que o void apaga sao
+  -- todos `efetivada = false`, isto e PREVISAO NAO REALIZADA -- e previsao
+  -- pendente nao esta em mes fechado nenhum.
+  --  E ELA CONSULTA SO `fatura_itens`, QUE E EXATAMENTE O SEU LIMITE: os
+  -- titulos de RETENCAO nao estao ali, nem podem estar -- eles nao sao itens do
+  -- documento. Quem os cobre e a guarda 10, logo abaixo.
+  if exists (select 1 from public.fatura_itens fi
+               join public.transacoes t on t.id = fi.transacao_id
+              where fi.fatura_id = p_fatura and t.efetivada) then
+    raise exception '%', c_recebido using errcode = '55000';
+  end if;
+
+  --  GUARDA 10 -- 0062 -- NENHUMA RETENCAO JA EFETIVADA (4.10.2.1). Espelho da
+  -- guarda 6 para os titulos que NAO estao em `fatura_itens`.
+  --   A POSICAO E DESENHO, e nao ordem de escrita: DEPOIS da 6 e ANTES da 7,
+  -- porque ela e da MESMA FAMILIA da 6 e o usuario deve ver as duas objecoes na
+  -- ordem em que o dinheiro acontece.
+  --   E O CASO NAO E TEORICO: a baixa do titulo de retencao e INDEPENDENTE da
+  -- do principal (divida 218), entao a guarda 6 pode passar (principal
+  -- pendente) com o DARF ja pago. Sem esta guarda, a fatura seria anulada e o
+  -- lancamento conciliado APAGADO DO CAIXA, sem bloqueio nenhum.
+  --   VARRE TODAS AS GERACOES, e e o MESMO recorte que o efeito 1-B usa.
+  if exists (
+    select 1 from public.fatura_tributos ft
+      join public.transacoes t on t.id = ft.transacao_id
+     where ft.fatura_id = p_fatura and t.efetivada
+  ) then
+    raise exception '%', c_retencao_paga using errcode = '55000';
+  end if;
+
+  -- GUARDA 7 -- nenhum credito emitido sobre ela.
+  if exists (select 1 from public.fatura_creditos fc where fc.fatura_id = p_fatura) then
+    raise exception '%', c_tem_credito using errcode = '55000';
+  end if;
+
+  --  GUARDA 8 -- ANULACAO SEM MOTIVO NAO E DOCUMENTO. `btrim` e nao `is null`:
+  -- a tela devolve string vazia quando o usuario apaga o campo, e dois espacos
+  -- passam por qualquer teste de nulidade.
+  if coalesce(pg_catalog.btrim(p_motivo), '') = '' then
+    raise exception '%', c_sem_motivo using errcode = '22023';
+  end if;
+
+  --  GUARDA 9 -- ALGUM TITULO FOI ALTERADO A MAO. A COMPARACAO E POR TITULO,
+  -- contra a soma dos itens QUE APONTAM PARA ELE -- `valor <> faturas.total`
+  -- acusaria adulteracao em TODA fatura de mais de um vencimento (N4). Ela
+  -- continua honesta aqui por causa da condicao 3 (nenhum credito): sem
+  -- creditos, o pendente de cada titulo E a soma dos itens dele.
+  --  `emitir_credito_de_fatura` NAO PODE COPIAR ESTA EXPRESSAO (9.3, guarda
+  -- 10): la existem creditos por definicao. A frase e a mesma; a conta, nao.
+  --  E ELA NAO OLHA O TITULO DE RETENCAO, e a ausencia e decisao: o valor dele
+  -- nao sai de `fatura_itens`, sai da apuracao -- comparar os dois aqui
+  -- acusaria adulteracao em toda fatura com retencao.
+  for v_t in
+    select fi.transacao_id as id, sum(fi.valor) as soma, min(fi.vencimento) as venc
+      from public.fatura_itens fi
+     where fi.fatura_id = p_fatura and fi.transacao_id is not null
+     group by fi.transacao_id
+  loop
+    select t.valor as valor, t.data as data into v_tx
+      from public.transacoes t where t.id = v_t.id;
+    if found and (v_tx.valor <> v_t.soma or v_tx.data <> v_t.venc) then
+      raise exception '%', c_alterado using errcode = '55000';
+    end if;
+  end loop;
+
+  --  EFEITO 1 -- APAGAR TODOS OS TITULOS (N4), e APAGAR e nao contra-lancar:
+  -- `transacoes` e o caixa GERENCIAL, nao um livro-razao, e duas linhas de
+  -- R$ 15.000 que se anulam inflam receita bruta em toda analise
+  -- (0054:725-732). A linha que se apaga e uma PREVISAO NAO REALIZADA -- e a
+  -- condicao 2 que garante isso. Os `fatura_itens.transacao_id` ficam nulos
+  -- pelo `set null` da FK.
+  delete from public.transacoes t
+   where t.id in (select distinct fi.transacao_id from public.fatura_itens fi
+                   where fi.fatura_id = p_fatura and fi.transacao_id is not null);
+
+  --  EFEITO 1-B -- 0062 -- OS TITULOS DE RETENCAO (4.10.2). Sem ele, a fatura
+  -- anulada deixaria DESPESAS DE RETENCAO FANTASMAS no caixa, para sempre: o
+  -- dono veria imposto a pagar de uma fatura que nao existe.
+  --   O CRITERIO E A FK `fatura_tributos.transacao_id`, E NAO `origem_metadata`.
+  -- Os titulos de retencao NAO estao em `fatura_itens`, que e de onde o efeito
+  -- 1 tira os ids -- e um `@>` sobre `jsonb` dependeria de a emissao ter escrito
+  -- a chave na forma exata: errada a forma, ele apaga ZERO LINHAS EM SILENCIO e
+  -- a despesa fantasma fica. `origem_metadata.fonte` continua sendo a marca de
+  -- LEITURA (o 11.5, o caso 13, o 0062_down); ACHAR NAO E APAGAR.
+  --   TODAS AS GERACOES (`where fatura_id = p_fatura`), sem recorte por
+  -- `max(geracao)`: uma fatura que ja sofreu nota de credito tem geracoes 1..N,
+  -- e um recorte pela vigente deixaria orfao qualquer titulo que uma reapuracao
+  -- tenha esquecido de recriar. E o MESMO recorte que a guarda 10 varre.
+  --   E AS LINHAS DE `fatura_tributos` NAO SAO APAGADAS: `transacao_id` e
+  -- `on delete set null` (4.7), entao a apuracao FICA com `transacao_id` nulo --
+  -- que e o estado que a historia fiscal precisa. A apuracao da fatura anulada
+  -- fica INALTERADA E SEM MARCA DE CANCELAMENTO: `faturas.status` ja responde
+  -- se a fatura vive, e uma coluna de estado seria estado derivado sem
+  -- reconciliador. SO O LANCAMENTO NO CAIXA SOME.
+  delete from public.transacoes t
+   where t.id in (select ft.transacao_id
+                    from public.fatura_tributos ft
+                   where ft.fatura_id = p_fatura
+                     and ft.transacao_id is not null);
+
+  --  EFEITO 2 -- DESCARIMBAR `faturada_em`. A fatura anulada NAO EXISTIU: as
+  -- cobrancas voltam ao plano e podem ser faturadas de novo. SEM ESTE PASSO,
+  -- anular uma fatura tornaria as competencias dela IMPOSSIVEIS DE COBRAR PARA
+  -- SEMPRE -- o defeito mais caro que o void poderia ter.
+  update public.contrato_cobrancas cc
+     set faturada_em = null
+   where cc.id in (select fi.cobranca_id from public.fatura_itens fi
+                    where fi.fatura_id = p_fatura and fi.cobranca_id is not null);
+  get diagnostics v_n = row_count;
+
+  -- EFEITO 3 -- marcar. OS ITENS NAO SAO APAGADOS: "nunca apagar o documento".
+  update public.faturas f
+     set status = 'cancelada',
+         cancelada_em = now(),
+         cancelada_por = v_uid,
+         cancelamento_motivo = p_motivo
+   where f.id = p_fatura;
+
+  --  E AS PARCELAS DO PEDIDO NEUTRALIZADAS PELA D3 NAO VOLTAM (8.5, divida
+  -- 198): o void desfaz a fatura, nao o passado. A tela diz isso ANTES de
+  -- confirmar.
+  return v_n;
+end $$;
+
+comment on function public.cancelar_fatura(uuid, text) is
+  'Anula (void) uma fatura EMITIDA (9.2): DEZ guardas -- as da 0060 mais a decima da 0062 (nenhuma retencao ja efetivada), que entra DEPOIS da 6 e ANTES da 7 porque e da mesma familia da 6 e o usuario ve as duas objecoes na ordem em que o dinheiro acontece. N2 tirou a do calendario, e a regua de tempo que resta e do PRODUTO, nao do banco. A alcada e creditar_fatura sobre TODOS os setores dos itens, porque o void desfaz o documento inteiro. Apaga TODOS os titulos (apagar, nao contra-lancar) E TAMBEM OS TITULOS DE RETENCAO de TODAS as geracoes, pela FK fatura_tributos.transacao_id e nunca por origem_metadata; as LINHAS de fatura_tributos FICAM, inalteradas e sem marca de cancelamento, com transacao_id nulo pelo on delete set null -- a apuracao e historia fiscal e so o lancamento no caixa some. DESCARIMBA faturada_em -- sem isso as competencias ficariam impossiveis de cobrar para sempre --, marca cancelada e devolve quantas cobrancas voltaram ao plano. Os ITENS NAO sao apagados e as parcelas da D3 NAO voltam (divida 198). Republicada pela 0062 por create or replace, com a assinatura IDENTICA a da 0060.';
+
+
+-- === `emitir_credito_de_fatura` (10.5) -- REPUBLICADA PELA 0062 =============
+create or replace function public.emitir_credito_de_fatura(
+  p_fatura uuid, p_titulo uuid, p_valor numeric, p_motivo text)
+returns jsonb    --  {numero, efeito, saldo_do_titulo, saldo_da_fatura, retencoes_mantidas}
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_fatura  constant text := U&'fatura n\00E3o encontrada';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_nao_emitida constant text :=
+    U&'n\00E3o se credita fatura anulada -- n\00E3o h\00E1 o que reduzir';
+  c_valor_nulo  constant text := U&'a nota de cr\00E9dito precisa de um valor';
+  c_valor_zero  constant text :=
+    U&'o valor da nota de cr\00E9dito precisa ser maior que zero';
+  c_sem_motivo  constant text := U&'a nota de cr\00E9dito precisa de um motivo';
+  c_escolha_ini constant text := U&'esta fatura tem ';
+  c_escolha_fim constant text :=
+    U&' t\00EDtulos; escolha contra qual o cr\00E9dito incide';
+  c_titulo_alheio constant text :=
+    U&'o t\00EDtulo informado n\00E3o \00E9 um t\00EDtulo desta fatura';
+  c_alcada_ini  constant text := U&'o t\00EDtulo deste cr\00E9dito \00E9 do setor \00AB';
+  c_alcada_fim  constant text := U&'\00BB, que est\00E1 fora do seu alcance';
+  c_sem_verbo   constant text :=
+    U&'voc\00EA n\00E3o tem al\00E7ada para emitir notas de cr\00E9dito nesta empresa';
+  c_teto_tit_ini constant text :=
+    U&'o cr\00E9dito n\00E3o pode passar do saldo deste t\00EDtulo, que \00E9 R$ ';
+  c_teto_fat_ini constant text :=
+    U&'esta fatura n\00E3o tem t\00EDtulo no caixa; o cr\00E9dito n\00E3o pode passar do saldo dela, que \00E9 R$ ';
+  c_alterado    constant text :=
+    U&'o t\00EDtulo desta fatura foi alterado \00E0 m\00E3o no caixa; ajuste-o antes de creditar';
+
+  --  O QUE A REAPURACAO PRECISA -- 0062 -- molde LITERAL do passo 6.5 de
+  -- `emitir_fatura`: a categoria, os codigos de DARF e o fail-closed do 1708.
+  -- Duas redacoes da mesma regra divergem no primeiro ajuste.
+  c_cat_retencao constant text := 'Tributos retidos na fonte';
+  c_darf_irrf    constant text := '1708';
+  c_darf_csrf    constant text := '5952';
+  c_irrf_servicos constant numeric := 0.015;
+  c_darf_incerto constant text :=
+    U&'confirme o c\00F3digo do DARF com o contador';
+  --  AS DUAS CLAUSULAS PADRAO DA EXPLICACAO DO RETIDO, para serem TROCADAS na
+  -- linha do retido a maior. `replace` e nao regex: em `U&'...'` a barra e o
+  -- proprio escape, e `\s` nao compila.
+  c_ret_cliente  constant text := U&' \2014 retido pelo cliente no pagamento';
+  c_ret_tomador  constant text := U&' \2014 retido pelo tomador no pagamento';
+  --  A FRASE DE 4.10.2.2, LITERAL. A padrao MENTIRIA: `base` e `aliquota`
+  -- continuam sendo os da REAPURACAO, e "IRRF 1,50% sobre R$ 5.000,00" ao lado
+  -- de um `valor` de R$ 150,00 faria a ficha parecer errada.
+  c_e_maior      constant text :=
+    U&' \2014 R$ %s j\00E1 retidos e recolhidos sobre a base anterior; R$ %s recolhidos a maior ap\00F3s a nota de cr\00E9dito, cr\00E9dito a compensar na apura\00E7\00E3o';
+
+  v_uid     uuid;
+  v_fatura  public.faturas%rowtype;
+  v_espaco  uuid;
+  v_msg     text;
+  v_nome    text;
+  v_s       uuid;
+  v_setores uuid[] := '{}'::uuid[];
+  v_sem_setor boolean := false;
+  v_n_titulos integer;
+  v_titulo  uuid;
+  v_tx      record;
+  v_soma    numeric(14,2);
+  v_creditado numeric(14,2);
+  v_saldo_titulo numeric(14,2);
+  v_saldo_fatura numeric(14,2);
+  v_efeito  text;
+  v_numero  integer;
+  v_saida   uuid;
+  v_cliente text;
+  v_retorno_saldo numeric(14,2);
+
+  --  A REAPURACAO -- 0062 -- os nomes novos deste corpo.
+  v_emissao   date;
+  v_geracao   integer;
+  v_nova      integer;
+  v_base      jsonb;
+  v_total_novo numeric(14,2);
+  v_conta     uuid;
+  v_cat_ret   uuid;
+  v_tx_ret    uuid;
+  v_efet_id   uuid;
+  v_efet_valor numeric(14,2);
+  v_reapurado numeric(14,2);
+  v_a_maior   numeric(14,2);
+  v_expl      text;
+  --  QUANTOS TITULOS DE RETENCAO JA EFETIVADOS FORAM MANTIDOS -- molde literal
+  -- do `parcelas_mantidas` da D3. Zerado na declaracao, como ele.
+  v_ret_mantidas integer := 0;
+  v_r         record;
+  v_g         record;
+begin
+  -- GUARDAS 1 a 3 -- as comuns.
+  v_uid := (select auth.uid());
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+
+  select * into v_fatura from public.faturas f where f.id = p_fatura for update;
+  if not found then
+    raise exception '%', c_sem_fatura using errcode = 'P0002';
+  end if;
+  v_espaco := v_fatura.espaco_id;
+
+  if not exists (
+    select 1 from public.espaco_membros m
+     where m.espaco_id = v_espaco and m.usuario_id = v_uid and m.ativo
+  ) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+
+  --  GUARDA 4 -- O ESTADO DO DOCUMENTO. Ela e a PRIMEIRA das especificas
+  -- porque nao depende de nada resolvido.
+  if v_fatura.status <> 'emitida' then
+    raise exception '%', c_nao_emitida using errcode = '42501';
+  end if;
+
+  -- GUARDA 5 -- `p_valor`, com a perna do nulo EXPLICITA E PRIMEIRA.
+  if p_valor is null then
+    raise exception '%', c_valor_nulo using errcode = '22023';
+  end if;
+  if p_valor <= 0 then
+    raise exception '%', c_valor_zero using errcode = '22023';
+  end if;
+
+  -- GUARDA 6 -- o motivo.
+  if coalesce(pg_catalog.btrim(p_motivo), '') = '' then
+    raise exception '%', c_sem_motivo using errcode = '22023';
+  end if;
+
+  --  GUARDA 7 -- `p_titulo` (N4). E ELA QUE RESOLVE O ALVO, e por isso vem
+  -- ANTES da 8 (alcada), da 9 (teto) e da 10 (adulteracao), que sao TODAS
+  -- LEITORAS DELE. Na ordem antiga -- a alcada como guarda 4 --, um `p_titulo`
+  -- nulo numa fatura de tres titulos devolvia 42501 ("voce nao tem permissao")
+  -- onde a spec promete 22023 ("escolha contra qual"): o operador levava uma
+  -- acusacao de alcada por um erro de digitacao. ERRO DE ARGUMENTO VEM ANTES DE
+  -- ERRO DE PERMISSAO SEMPRE QUE A PERMISSAO DEPENDER DO ARGUMENTO.
+  select count(distinct fi.transacao_id) into v_n_titulos
+    from public.fatura_itens fi
+   where fi.fatura_id = p_fatura and fi.transacao_id is not null;
+  --  NULO NUMA FATURA DE UM TITULO SO E LEGITIMO (o caso comum), e NULO NUMA
+  -- FATURA DE ZERO TITULOS TAMBEM -- e a UNICA porta do efeito 'sem_titulo':
+  -- "mais de um" e falso quando nao ha nenhum.
+  if p_titulo is null and v_n_titulos > 1 then
+    v_msg := c_escolha_ini || v_n_titulos::text || c_escolha_fim;
+    raise exception '%', v_msg using errcode = '22023';
+  end if;
+  if p_titulo is not null
+     and not exists (select 1 from public.fatura_itens fi
+                      where fi.fatura_id = p_fatura and fi.transacao_id = p_titulo) then
+    raise exception '%', c_titulo_alheio using errcode = '22023';
+  end if;
+  if p_titulo is not null then
+    v_titulo := p_titulo;
+  elsif v_n_titulos = 1 then
+    select distinct fi.transacao_id into v_titulo
+      from public.fatura_itens fi
+     where fi.fatura_id = p_fatura and fi.transacao_id is not null;
+  else
+    v_titulo := null;
+  end if;
+
+  if v_titulo is not null then
+    select t.id as id, t.valor as valor, t.data as data, t.efetivada as efetivada,
+           t.setor_id as setor_id, t.conta_id as conta_id
+      into v_tx
+      from public.transacoes t where t.id = v_titulo;
+  end if;
+
+  --  GUARDA 8 -- A ALCADA E DO TITULO, e nao do conjunto dos setores da fatura
+  -- (N1 + N4 + N5). Exigir todos os setores quebraria a gestao descentralizada
+  -- que N5 criou: numa fatura consolidada, o gestor do setor A nao conseguiria
+  -- creditar o titulo do PROPRIO setor. A REGUA E O ALCANCE DO ATO: o void
+  -- apaga TODOS os titulos e precisa de todos os setores; o credito mexe em UM
+  -- titulo e precisa DAQUELE setor.
+  --  A EXCECAO E O 'sem_titulo', E ELA E UMA REGRA PROPRIA, NAO UMA DISPENSA:
+  -- sem titulo nao ha setor de onde partir, e a exigencia VOLTA a ser sobre
+  -- TODOS os setores dos itens -- inclusive os SEM setor, que qualquer escopo
+  -- alcanca (5.10, terceira perna). FAIL-CLOSED ONDE O ALVO NAO EXISTE.
+  --  `coalesce(..., false)` EM TODAS AS QUATRO CHAMADAS (4.8): `posso_no_setor`
+  -- devolve NULL com argumento nulo, e `if not NULL then raise` NAO ENTRA NO
+  -- RAMO -- a guarda de alcada SUMIRIA.
+  if v_titulo is not null then
+    if not coalesce(public.posso_no_setor(v_espaco, v_tx.setor_id,
+                                          'creditar_fatura'::public.permissao_cargo), false) then
+      if v_tx.setor_id is null then
+        raise exception '%', c_sem_verbo using errcode = '42501';
+      end if;
+      select s.nome into v_nome from public.setores s where s.id = v_tx.setor_id;
+      v_msg := c_alcada_ini || coalesce(v_nome, '?') || c_alcada_fim;
+      raise exception '%', v_msg using errcode = '42501';
+    end if;
+  else
+    select array_agg(distinct fi.setor_id) filter (where fi.setor_id is not null),
+           bool_or(fi.setor_id is null)
+      into v_setores, v_sem_setor
+      from public.fatura_itens fi where fi.fatura_id = p_fatura;
+    v_setores := coalesce(v_setores, '{}'::uuid[]);
+    if coalesce(v_sem_setor, false)
+       and not coalesce(public.posso_no_setor(v_espaco, null,
+                                              'creditar_fatura'::public.permissao_cargo), false) then
+      raise exception '%', c_sem_verbo using errcode = '42501';
+    end if;
+    foreach v_s in array v_setores loop
+      if not coalesce(public.posso_no_setor(v_espaco, v_s,
+                                            'creditar_fatura'::public.permissao_cargo), false) then
+        select s.nome into v_nome from public.setores s where s.id = v_s;
+        v_msg := c_alcada_ini || coalesce(v_nome, '?') || c_alcada_fim;
+        raise exception '%', v_msg using errcode = '42501';
+      end if;
+    end loop;
+  end if;
+
+  --  O SALDO DA FATURA -- `total` menos TODOS os creditos dela.
+  select coalesce(sum(fc.valor), 0) into v_creditado
+    from public.fatura_creditos fc where fc.fatura_id = p_fatura;
+  v_saldo_fatura := v_fatura.total - v_creditado;
+
+  --  O SALDO DO TITULO -- a soma dos itens que apontam para ele MENOS os
+  -- creditos com aquele `titulo_id`. E a mesma conta da guarda 10.
+  if v_titulo is not null then
+    select coalesce(sum(fi.valor), 0) into v_soma
+      from public.fatura_itens fi
+     where fi.fatura_id = p_fatura and fi.transacao_id = v_titulo;
+    select coalesce(sum(fc.valor), 0) into v_creditado
+      from public.fatura_creditos fc
+     where fc.fatura_id = p_fatura and fc.titulo_id = v_titulo;
+    v_saldo_titulo := v_soma - v_creditado;
+  end if;
+
+  --  GUARDA 9 -- O TETO, E ELE TEM DUAS FORMAS, uma por estado da fatura. SEM
+  -- A SEGUNDA, O EFEITO 'sem_titulo' E INALCANCAVEL: numa fatura sem titulo o
+  -- saldo do titulo escolhido e ZERO, e todo credito positivo era recusado --
+  -- um efeito documentado que nenhuma chamada podia produzir.
+  if v_titulo is not null then
+    if p_valor > v_saldo_titulo then
+      v_msg := c_teto_tit_ini || pg_catalog.to_char(v_saldo_titulo, 'FM999999990.00');
+      raise exception '%', v_msg using errcode = '22023';
+    end if;
+  else
+    if p_valor > v_saldo_fatura then
+      v_msg := c_teto_fat_ini || pg_catalog.to_char(v_saldo_fatura, 'FM999999990.00');
+      raise exception '%', v_msg using errcode = '22023';
+    end if;
+  end if;
+
+  --  GUARDA 10 -- O TITULO ALTERADO A MAO. A EXPRESSAO E
+  -- `transacoes.valor <> saldo_do_TITULO_antes_deste_credito`, e NUNCA
+  -- `<> faturas.total`. Copiar a do void TORNA O SEGUNDO CREDITO IMPOSSIVEL: um
+  -- credito parcial de R$ 300 sobre um titulo de R$ 1.000 reduz
+  -- `transacoes.valor` para 700, e a partir dai `valor <> total` e VERDADE
+  -- PERMANENTE E LEGITIMA -- o segundo credito morreria em 55000 acusando uma
+  -- edicao que A PROPRIA RPC fez. A perna da DATA compara com o vencimento
+  -- DAQUELE titulo. So vale no titulo PENDENTE: no recebido o credito nao o
+  -- toca.
+  --  E ELA CONTINUA OLHANDO SO O PRINCIPAL: o titulo de RETENCAO nao sai de
+  -- `fatura_itens` e nao entra nesta conta -- compara-lo aqui acusaria
+  -- adulteracao em toda fatura com retencao.
+  if v_titulo is not null and not v_tx.efetivada then
+    if v_tx.valor <> v_saldo_titulo
+       or v_tx.data <> (select min(fi.vencimento) from public.fatura_itens fi
+                         where fi.fatura_id = p_fatura and fi.transacao_id = v_titulo) then
+      raise exception '%', c_alterado using errcode = '55000';
+    end if;
+  end if;
+
+  --  O EFEITO NO CAIXA -- as QUATRO pernas, e e aqui que a distincao do
+  -- mercado vira codigo. A tabela le "o titulo" como o TITULO ESCOLHIDO: os
+  -- outros titulos da mesma fatura NAO SAO TOCADOS por este credito.
+  if v_titulo is null then
+    v_efeito := 'sem_titulo';
+  elsif v_tx.efetivada then
+    v_efeito := 'devolucao_criada';
+  elsif p_valor >= v_saldo_titulo then
+    v_efeito := 'titulo_removido';
+  else
+    v_efeito := 'titulo_reduzido';
+  end if;
+
+  select coalesce(max(fc.numero), 0) + 1 into v_numero
+    from public.fatura_creditos fc
+   where fc.espaco_id = v_espaco and fc.fatura_id = p_fatura;
+
+  --  A ORDEM DE ESCRITA, E ELA NAO E DETALHE DE IMPLEMENTACAO: em TODA perna o
+  -- `insert` em `fatura_creditos` vem ANTES de tocar o caixa, com as tres
+  -- colunas de trilha preenchidas DO TITULO COMO ELE ESTA AGORA.
+  --  Na perna 'titulo_removido' a ordem e obrigatoria por DUAS razoes
+  -- diferentes: (1) invertida, o `insert` apontaria `titulo_id` para uma
+  -- `transacao` JA APAGADA e morreria em 23503; (2) na ordem certa o `delete`
+  -- dispara o `on delete set null` e ZERA o `titulo_id` da linha recem-gravada
+  -- -- E ESSE NULO E ESPERADO E E O ESTADO FINAL, porque o snapshot
+  -- (vencimento, setor, valor_antes) ja esta la.
+  insert into public.fatura_creditos
+    (espaco_id, fatura_id, numero, valor, motivo, efeito, titulo_id,
+     titulo_vencimento, titulo_setor_id, titulo_valor_antes, emitido_por)
+  values (v_espaco, p_fatura, v_numero, p_valor, p_motivo, v_efeito,
+          v_titulo,
+          case when v_titulo is null then null else v_tx.data end,
+          case when v_titulo is null then null else v_tx.setor_id end,
+          case when v_titulo is null then null else v_saldo_titulo end,
+          v_uid);
+
+  if v_efeito = 'titulo_reduzido' then
+    update public.transacoes t set valor = t.valor - p_valor where t.id = v_titulo;
+    v_retorno_saldo := v_saldo_titulo - p_valor;
+
+  elsif v_efeito = 'titulo_removido' then
+    --  APAGA A `transacao` -- previsao nao realizada. O `set null` da FK zera
+    -- `fatura_creditos.titulo_id` e `fatura_itens.transacao_id` daquele titulo;
+    -- os itens dos OUTROS titulos continuam apontando para os deles (N4).
+    delete from public.transacoes t where t.id = v_titulo;
+    --  ZERO AQUI E FATO, NAO AUSENCIA: o pendente CHEGOU a zero, e foi isso que
+    -- apagou a linha.
+    v_retorno_saldo := 0;
+
+  elsif v_efeito = 'devolucao_criada' then
+    --  O DINHEIRO ENTROU: a entrada NAO E TOCADA -- nem apagada, nem reduzida.
+    -- O que nasce e a DEVOLUCAO A PAGAR. Apagar destruiria a trilha do que
+    -- entrou, que e o que a tabela de 9.1 proibe. Quem "unificar por simetria"
+    -- com o void quebra uma das duas.
+    select cl.nome into v_cliente
+      from public.clientes cl where cl.id = v_fatura.cliente_id;
+    insert into public.transacoes
+      (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, setor_id, criado_por)
+    values (
+      v_espaco,
+      v_tx.conta_id,        --  A CONTA DA PROPRIA ENTRADA creditada: o dinheiro
+                            -- entrou naquela conta, e devolver por outra faria o
+                            -- saldo das duas mentir.
+      p_valor,
+      'saida'::public.tipo_transacao,
+      'Devolucao - Fatura #' || v_fatura.numero || coalesce(' - ' || v_cliente, ''),
+      current_date,         --  E NAO o vencimento do titulo: a devolucao e uma
+                            -- obrigacao que NASCE HOJE. Data-la no passado a
+                            -- faria aparecer JA VENCIDA no instante em que nasce.
+      false,                --  CONTA A PAGAR.
+      v_tx.setor_id,        --  O SETOR DO TITULO CREDITADO (N5).
+      v_uid
+    )
+    returning id into v_saida;
+    --  A COMPENSACAO DO SETOR NULO E OBRIGATORIA AQUI TAMBEM, e o erro custa
+    -- MAIS que na entrada: sem ela a DESPESA cai na DRE de quem emitiu o
+    -- credito (0031:143-146), e a do setor certo nao a ve.
+    if v_tx.setor_id is null then
+      update public.transacoes t set setor_id = null where t.id = v_saida;
+    end if;
+    update public.fatura_creditos fc
+       set transacao_id = v_saida
+     where fc.espaco_id = v_espaco and fc.fatura_id = p_fatura and fc.numero = v_numero;
+    --  O titulo foi RECEBIDO e o credito nao o toca: quem carrega o valor deste
+    -- credito e a devolucao.
+    v_retorno_saldo := v_tx.valor;
+
+  else
+    --  'sem_titulo' -- nada muda no caixa. `saldo_do_titulo` e NULL: a chave
+    -- EXISTE, o valor NAO. `0.00` aqui seria uma MENTIRA DE TELA, e da pior
+    -- especie -- o aviso diria "o saldo do titulo caiu para R$ 0,00" sobre um
+    -- titulo que NUNCA ESTEVE NO CAIXA, indistinguivel do 'titulo_removido',
+    -- que e o fato oposto.
+    v_retorno_saldo := null;
+  end if;
+
+  --  PASSO NOVO -- 0062 -- A REAPURACAO SOBRE A BASE REDUZIDA (4.10.2, 4.10.2.2).
+  --   ELA VEM DEPOIS DO EFEITO NO CAIXA, e a posicao e desenho: a base nova ja
+  -- tem de contar ESTE credito, que so existe depois do `insert` em
+  -- `fatura_creditos` acima.
+  --   A NOVA GERACAO RECALCULA TUDO, nao a diferenca: `geracao = max + 1`, e a
+  -- anterior FICA (4.6, append-only por geracao). A conta NAO MORA AQUI --
+  -- `calcular_tributos_da_fatura` e a UNICA implementacao, e e por chama-la que
+  -- esta funcao herda as guardas 13 e 14.
+  select coalesce(max(ft.geracao), 0) into v_geracao
+    from public.fatura_tributos ft where ft.fatura_id = p_fatura;
+
+  --  `v_geracao = 0` E A FATURA ANTERIOR A PARAMETRIZACAO FISCAL (8.3), e ela
+  -- NAO E REAPURADA: nunca teve apuracao, e forcar uma agora leria a vigencia
+  -- de hoje contra um documento antigo -- ou recusaria a nota de credito inteira
+  -- pela guarda 13, num caminho que a 0060 sempre permitiu. "Nao ha apuracao
+  -- para ela" e o estado que a ficha ja sabe mostrar.
+  if v_geracao > 0 then
+    --  A DATA DO FATO GERADOR SAI DE `faturas.emitida_em`, NUNCA de `now()`
+    -- (2.1, decisao 2): a reapuracao explica o MESMO documento, sob a MESMA
+    -- vigencia que a emissao usou. Ler o relogio aqui reescreveria a historia da
+    -- fatura com a lei de hoje.
+    v_emissao := v_fatura.emitida_em::date;
+
+    --  A BASE POR (vencimento, setor_id) -- a MESMA tripla do passo 8 da 0060 e
+    -- do passo 6.5 da emissao --, REDUZIDA pelos creditos daquele titulo.
+    --   O RECORTE DO CREDITO E PELO SNAPSHOT (`titulo_vencimento`,
+    -- `titulo_setor_id`) E NAO POR `titulo_id`: `titulo_id` e `on delete set
+    -- null`, entao um credito que TENHA REMOVIDO o titulo ficaria com a FK nula
+    -- e sumiria da conta -- a base voltaria ao bruto e a retencao renasceria
+    -- inteira. O snapshot foi gravado para isso.
+    --   `greatest(..., 0)`: a guarda 9 ja impede credito acima do saldo, entao
+    -- o negativo nao acontece -- e o `check (base >= 0)` nao e lugar de
+    -- descobrir isso.
+    select coalesce(pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object('vencimento', g.venc,
+                                           'setor_id',   g.setor,
+                                           'base',       g.valor)), '[]'::jsonb)
+      into v_base
+      from (select fi.vencimento as venc, fi.setor_id as setor,
+                   greatest(
+                     round(sum(fi.valor), 2)
+                     - coalesce((select sum(fc.valor)
+                                   from public.fatura_creditos fc
+                                  where fc.fatura_id = p_fatura
+                                    and fc.titulo_vencimento is not distinct from fi.vencimento
+                                    and fc.titulo_setor_id   is not distinct from fi.setor_id), 0),
+                     0) as valor
+              from public.fatura_itens fi
+             where fi.fatura_id = p_fatura
+             group by fi.vencimento, fi.setor_id) g;
+
+    -- O TOTAL NOVO -- o bruto menos TODOS os creditos, este inclusive.
+    v_total_novo := round(v_saldo_fatura - p_valor, 2);
+
+    --  A CONTA DOS TITULOS NOVOS, LIDA ANTES DO `delete`: `emitir_fatura` usa
+    -- UMA conta (`p_conta`) para todos os titulos de retencao da fatura, e esta
+    -- funcao nao recebe conta nenhuma. A ordem da busca vai do mais proximo ao
+    -- mais distante -- o titulo de retencao que existia, depois o principal.
+    select t2.conta_id into v_conta
+      from public.fatura_tributos ft
+      join public.transacoes t2 on t2.id = ft.transacao_id
+     where ft.fatura_id = p_fatura
+     limit 1;
+    if v_conta is null then
+      select t2.conta_id into v_conta
+        from public.fatura_itens fi
+        join public.transacoes t2 on t2.id = fi.transacao_id
+       where fi.fatura_id = p_fatura
+       limit 1;
+    end if;
+
+    --  OS TITULOS DE RETENCAO PENDENTES SAO APAGADOS E RECRIADOS, e nao
+    -- editados: editar um lancamento que o operador pode ja ter conciliado NAO
+    -- DEIXA RASTRO, e o `delete` + `insert` deixa.
+    --   `and not t.efetivada` E A REGRA 1 DE 4.10.2.2: o titulo cujo DARF ja foi
+    -- pago NAO E TOCADO -- nem `delete`, nem `update`, nem titulo novo ao lado.
+    -- Dinheiro que saiu nao se desfaz.
+    delete from public.transacoes t
+     where t.id in (select ft.transacao_id
+                      from public.fatura_tributos ft
+                     where ft.fatura_id = p_fatura
+                       and ft.transacao_id is not null)
+       and not t.efetivada;
+
+    v_nova := v_geracao + 1;
+
+    --  O LACO GRAVA LINHA A LINHA, e nao por `insert ... select`, porque UMA
+    -- das linhas pode ser a do retido a maior -- e ela nao sai da conta.
+    for v_r in
+      select t.* from public.calcular_tributos_da_fatura(
+        p_fatura, v_base, v_total_novo, v_fatura.cliente_id, v_espaco, v_emissao) t
+    loop
+      v_efet_id    := null;
+      v_efet_valor := null;
+      --  O TITULO JA EFETIVADO DAQUELE `(tributo, vencimento, setor)` NA
+      -- GERACAO VIGENTE. `is not distinct from` e nao `=`: `setor_id` e nulo em
+      -- item avulso, e `null = null` e NULL -- a busca nunca acharia o titulo do
+      -- avulso e um SEGUNDO titulo nasceria ao lado do que ja foi pago.
+      if v_r.natureza = 'retido' then
+        select ft.transacao_id, t2.valor into v_efet_id, v_efet_valor
+          from public.fatura_tributos ft
+          join public.transacoes t2 on t2.id = ft.transacao_id
+         where ft.fatura_id  = p_fatura
+           and ft.geracao    = v_geracao
+           and ft.tributo    = v_r.tributo
+           and ft.vencimento is not distinct from v_r.vencimento
+           and ft.setor_id   is not distinct from v_r.setor_id
+           and t2.efetivada
+         limit 1;
+      end if;
+
+      if v_efet_id is not null then
+        --  AS REGRAS 2, 3 E 4 DE 4.10.2.2, e as tres numa linha so:
+        --   `valor` = O QUE FOI RETIDO DE FATO (e o que o DARF pagou), NAO o
+        -- reapurado -- e o unico ponto do laco em que o `insert` de 7.4 NAO
+        -- roda, porque `transacao_id` REAPROVEITA o id do titulo que ja existe;
+        --   `retido_a_maior` = retido - reapurado, e e AQUI que a diferenca
+        -- existe, nomeada e consultavel. Sem ela, ou nasceria um SEGUNDO titulo
+        -- (R$ 225 saindo por um imposto de R$ 150 -- a empresa pagando duas
+        -- vezes), ou a linha valeria o reapurado com um titulo maior ao lado,
+        -- ESCONDENDO que o dinheiro maior ja saiu;
+        --   o DEVIDO REAPURADO e DERIVADO (`valor - retido_a_maior`) e nao
+        -- ganha coluna: dois numeros para uma subtracao divergem no primeiro
+        -- ajuste.
+        --   `greatest(..., 0)`: a nota de credito so REDUZ a base, entao o
+        -- reapurado nunca passa o retido. Se um caminho futuro invertesse isso,
+        -- a diferenca seria retencao A MENOR, que exige titulo complementar --
+        -- e esta fase NAO o gera (divida 228).
+        --   E O REAPURADO E ZERO QUANDO O RECOLHIMENTO NAO E `devido`: a
+        -- reapuracao pode cair abaixo do piso de 7.2, e ai o devido e zero,
+        -- `retido_a_maior` e o valor INTEIRO e o `recolhimento` CONTINUA
+        -- `devido` -- o dinheiro saiu, e um `dispensado_minimo` com titulo ao
+        -- lado violaria o check `fatura_tributos_dispensa_sem_titulo` alem de
+        -- mentir.
+        v_reapurado := case when v_r.recolhimento = 'devido' then v_r.valor else 0 end;
+        v_a_maior   := greatest(v_efet_valor - v_reapurado, 0);
+        --  E A `explicacao` E OUTRA. `base` e `aliquota` continuam sendo os da
+        -- REAPURACAO -- e por isso a clausula padrao ("retido pelo cliente no
+        -- pagamento") sai e a de 4.10.2.2 entra: uma frase "IRRF 1,50% sobre
+        -- R$ 5.000,00 -- retido pelo cliente no pagamento" ao lado de um `valor`
+        -- de R$ 150,00 faria a ficha parecer errada.
+        v_expl := pg_catalog.replace(
+                    pg_catalog.replace(v_r.explicacao, c_ret_cliente, ''),
+                    c_ret_tomador, '')
+                  || pg_catalog.format(c_e_maior,
+                       pg_catalog.translate(
+                         pg_catalog.to_char(v_efet_valor, 'FM9,999,999,990.00'), '.,', ',.'),
+                       pg_catalog.translate(
+                         pg_catalog.to_char(v_a_maior, 'FM9,999,999,990.00'), '.,', ',.'));
+
+        insert into public.fatura_tributos
+          (espaco_id, fatura_id, geracao, tributo, natureza, vencimento, setor_id,
+           base, aliquota, valor, retido_a_maior, recolhimento, fato_gerador,
+           fato_gerador_regra, parametro_id, regime, parametro_vigencia_inicio,
+           explicacao, transacao_id)
+        values (v_espaco, p_fatura, v_nova, v_r.tributo, v_r.natureza,
+                v_r.vencimento, v_r.setor_id, v_r.base, v_r.aliquota,
+                v_efet_valor, v_a_maior, 'devido', v_r.fato_gerador,
+                v_r.fato_gerador_regra, v_r.parametro_id, v_r.regime,
+                v_r.parametro_vigencia_inicio, v_expl, v_efet_id);
+        v_ret_mantidas := v_ret_mantidas + 1;
+      else
+        --  A REGRA 5: as demais linhas nascem como na emissao, com
+        -- `retido_a_maior = 0`. `transacao_id` fica NULO aqui e o laco de baixo
+        -- e quem cria o titulo -- a mesma ordem do passo 6.5.
+        insert into public.fatura_tributos
+          (espaco_id, fatura_id, geracao, tributo, natureza, vencimento, setor_id,
+           base, aliquota, valor, retido_a_maior, recolhimento, fato_gerador,
+           fato_gerador_regra, parametro_id, regime, parametro_vigencia_inicio,
+           explicacao, transacao_id)
+        values (v_espaco, p_fatura, v_nova, v_r.tributo, v_r.natureza,
+                v_r.vencimento, v_r.setor_id, v_r.base, v_r.aliquota,
+                v_r.valor, 0, v_r.recolhimento, v_r.fato_gerador,
+                v_r.fato_gerador_regra, v_r.parametro_id, v_r.regime,
+                v_r.parametro_vigencia_inicio, v_r.explicacao, null);
+      end if;
+    end loop;
+
+    --  OS TITULOS DE RETENCAO DA GERACAO NOVA -- molde LITERAL do passo 6.5 de
+    -- `emitir_fatura`, com UMA condicao a mais: `transacao_id is null`, que e o
+    -- que deixa de fora a linha do retido a maior. Sem ela nasceria o SEGUNDO
+    -- titulo que 4.10.2.2 proibe.
+    --   `v_conta is null` e a fatura sem UM UNICO lancamento no caixa (todos
+    -- apagados a mao): `transacoes.conta_id` e `not null` e nao ha conta de onde
+    -- tirar. A linha da apuracao fica `devido` com `transacao_id` nulo -- que o
+    -- check `fatura_tributos_dispensa_sem_titulo` aceita e a ficha ja sabe ler
+    -- como "titulo removido do caixa" (4.7). Inventar uma conta seria pior.
+    if v_conta is not null then
+      select cl.nome into v_cliente
+        from public.clientes cl where cl.id = v_fatura.cliente_id;
+      for v_g in
+        select ft.id as id, ft.tributo::text as trib, ft.vencimento as venc,
+               ft.setor_id as setor, ft.valor as valor, ft.aliquota as aliquota
+          from public.fatura_tributos ft
+         where ft.fatura_id = p_fatura
+           and ft.geracao   = v_nova
+           and ft.natureza  = 'retido'
+           and ft.recolhimento = 'devido'
+           and ft.transacao_id is null
+         order by ft.vencimento, ft.tributo, ft.setor_id
+      loop
+        --  A CATEGORIA, PREGUICOSA E DE PROPOSITO -- e a busca ignora
+        -- `arquivada` e compara por `lower(btrim(...))`, senao a DRE parte em
+        -- duas linhas com o mesmo nome (divida 216).
+        if v_cat_ret is null then
+          select c.id into v_cat_ret
+            from public.categorias c
+           where c.espaco_id = v_espaco
+             and c.tipo = 'despesa'::public.tipo_categoria
+             and pg_catalog.lower(pg_catalog.btrim(c.nome))
+                 = pg_catalog.lower(c_cat_retencao)
+           limit 1;
+          if v_cat_ret is null then
+            insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+            values (v_espaco, c_cat_retencao, 'receipt', '#7c3aed',
+                    'despesa'::public.tipo_categoria)
+            returning id into v_cat_ret;
+          end if;
+        end if;
+
+        insert into public.transacoes
+          (espaco_id, conta_id, categoria_id, valor, tipo, descricao, data,
+           efetivada, setor_id, criado_por, origem, origem_metadata)
+        values (
+          v_espaco, v_conta, v_cat_ret, v_g.valor,
+          'saida'::public.tipo_transacao,
+          'Retencao ' || pg_catalog.upper(v_g.trib) || ' - Fatura #' || v_fatura.numero
+            || coalesce(' - ' || v_cliente, '')
+            || ' (venc. ' || pg_catalog.to_char(v_g.venc, 'DD/MM/YYYY') || ')',
+          v_g.venc,
+          false,
+          v_g.setor,
+          v_uid,
+          'manual'::public.origem_transacao,
+          pg_catalog.jsonb_build_object(
+            'fonte',     'retencao_fatura',
+            'fatura_id', p_fatura,
+            'tributo',   v_g.trib,
+            'darf',      case
+                           when v_g.trib = 'csrf' then c_darf_csrf
+                           when v_g.trib = 'irrf'
+                                and v_g.aliquota = c_irrf_servicos then c_darf_irrf
+                           else null
+                         end,
+            'darf_observacao',
+                         case
+                           when v_g.trib = 'irrf'
+                                and v_g.aliquota <> c_irrf_servicos
+                           then c_darf_incerto
+                           else null
+                         end,
+            'geracao',   v_nova))
+        returning id into v_tx_ret;
+
+        --  NAO E REDUNDANTE, E A OMISSAO E SILENCIOSA: com o setor do grupo
+        -- nulo, `trg_preencher_setor` (0031:143-146) grava o setor de
+        -- `auth.uid()` -- aqui, o de quem emitiu o CREDITO. E ele roda DENTRO do
+        -- laco: um `if` unico, fora, olharia UM setor so.
+        if v_g.setor is null then
+          update public.transacoes set setor_id = null where id = v_tx_ret;
+        end if;
+
+        update public.fatura_tributos ft
+           set transacao_id = v_tx_ret
+         where ft.id = v_g.id;
+      end loop;
+    end if;
+  end if;
+
+  --  CREDITO NAO DESCARIMBA `faturada_em` (9.3): a competencia FOI faturada; o
+  -- que mudou foi quanto se deve. Descarimbar permitiria faturar o mesmo mes de
+  -- novo -- dupla cobranca pela porta dos fundos.
+  --  A QUINTA CHAVE -- 0062 -- `retencoes_mantidas`: QUANTOS titulos de retencao
+  -- JA EFETIVADOS a reapuracao preservou. Ela existe SEMPRE, inclusive zero --
+  -- chave ausente obriga o cliente a um `??` e transforma "nao houve" em "nao
+  -- sei". Molde literal do `parcelas_mantidas` da D3.
+  return pg_catalog.jsonb_build_object(
+    'numero', v_numero,
+    'efeito', v_efeito,
+    'saldo_do_titulo', v_retorno_saldo,
+    'saldo_da_fatura', v_saldo_fatura - p_valor,
+    'retencoes_mantidas', v_ret_mantidas);
+end $$;
+
+comment on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text) is
+  'Nota de credito sobre UM TITULO de uma fatura emitida (10.5 + N4). DEZ guardas, e a ORDEM importa: a 7 RESOLVE O ALVO (p_titulo) e vem ANTES da 8 (alcada), da 9 (teto) e da 10 (adulteracao), que sao leitoras dele -- erro de ARGUMENTO vem antes de erro de PERMISSAO sempre que a permissao depender do argumento. A alcada e DO TITULO, e volta a ser de TODOS os setores apenas no efeito sem_titulo (fail-closed onde o alvo nao existe). QUATRO efeitos: titulo_reduzido, titulo_removido, devolucao_criada (o dinheiro ENTROU: nasce uma saida pendente, a entrada nao e tocada) e sem_titulo. DESDE A 0062 ela tambem REAPURA sobre a base reduzida: grava a geracao N+1 inteira de fatura_tributos (a anterior FICA), apaga e recria os titulos de retencao PENDENTES e NAO TOCA o titulo ja efetivado -- a linha N+1 daquele tributo nasce com o valor RETIDO DE FATO, recolhimento devido, o MESMO transacao_id reaproveitado e a diferenca em retido_a_maior (o devido reapurado e derivado, valor - retido_a_maior), com a explicacao propria de 4.10.2.2. Devolve {numero, efeito, saldo_do_titulo, saldo_da_fatura, retencoes_mantidas} -- saldo_do_titulo e NULL no sem_titulo, com a CHAVE PRESENTE, nunca 0.00, e retencoes_mantidas conta os titulos de retencao ja recolhidos que a reapuracao preservou. Republicada pela 0062 por create or replace, com a assinatura IDENTICA a da 0060.';
 
 
 -- === Bloco J: RLS ===========================================================
@@ -2830,7 +3714,7 @@ grant insert (espaco_id, nome, email, telefone, observacoes,
 --  E `alter default privileges` NAO E TOCADO (4.12). A producao tem DUAS ACLs
 -- padrao e o PGlite tem UMA; a ausencia esta escrita para que ninguem
 -- "complete" o bloco depois.
---  OS GRANTS DE FUNCAO DAS RPCs DA 0060 REPUBLICADAS NESTA TAREFA (T5).
+--  OS GRANTS DE FUNCAO DAS QUATRO RPCs DA 0060 REPUBLICADAS (T5 e T6).
 --  ASSINATURA IDENTICA PRESERVA O GRANT -- o objeto e o mesmo `oid` e o
 -- `EXECUTE` sobrevive ao `create or replace`. ESTAS QUATRO LINHAS EXISTEM ASSIM
 -- MESMO, e nao sao redundancia: se alguem TIVER mudado a assinatura, o
@@ -2841,14 +3725,25 @@ grant insert (espaco_id, nome, email, telefone, observacoes,
 -- errada nao acha nada, sai em silencio e deixa a funcao aberta. A assercao 10
 -- do Bloco M le o catalogo por `oid` depois -- e por isso uma linha que errou o
 -- alvo aparece la como "a funcao perdeu o execute", e nao como grant a mais.
---  AS OUTRAS DUAS (`cancelar_fatura` e `emitir_credito_de_fatura`) ENTRAM NA
--- T6, junto com as funcoes que elas governam.
+--  AS QUATRO ESTAO AQUI. `cancelar_fatura(uuid, text)` e
+-- `emitir_credito_de_fatura(uuid, uuid, numeric, text)` entraram com a T6, e a
+-- assinatura de cada uma vai COMPLETA: `emitir_credito_de_fatura` ganhou um
+-- `uuid` NO MEIO (`p_titulo`) e a versao de TRES tipos AINDA COMPILA -- revogar
+-- por ela nao acha nada, sai em silencio e deixa a original ABERTA AO PUBLIC.
 revoke all on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid)
+  from public, anon, authenticated;
+revoke all on function public.cancelar_fatura(uuid, text)
+  from public, anon, authenticated;
+revoke all on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text)
   from public, anon, authenticated;
 revoke all on function public.previa_de_fatura(uuid, uuid[], jsonb, date)
   from public, anon, authenticated;
 
 grant execute on function public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, text, uuid)
+  to authenticated;
+grant execute on function public.cancelar_fatura(uuid, text)
+  to authenticated;
+grant execute on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text)
   to authenticated;
 grant execute on function public.previa_de_fatura(uuid, uuid[], jsonb, date)
   to authenticated;
@@ -2928,12 +3823,14 @@ update public.cargos
 -- Molde de 0060:2161-2520. Aplicar migration NAO E PROVA de que ela fez efeito
 -- -- a 0018 respondeu COMMIT ok e nao mudou nada (CLAUDE.md).
 --
---  AS VINTE E SEIS ESTAO AQUI, E TRES DELAS SAO PARCIAIS: a 6, a 10 e a 14
--- aferem SO as duas RPCs que a T5 republicou (`emitir_fatura` e
--- `previa_de_fatura`). `cancelar_fatura` e `emitir_credito_de_fatura` so entram
--- na T6, e afer-las agora leria o corpo da 0060 e derrubaria a migration por um
--- fato VERDADEIRO NA HORA ERRADA. Migration e UMA TRANSACAO: uma assercao que
--- afere o que ainda nao foi escrito derruba o arquivo inteiro e apaga o sinal de
+--  AS VINTE E SEIS ESTAO AQUI, E NENHUMA E MAIS PARCIAL: a T6 fechou a 6, a
+-- 10 e a 14, que ate ela aferiam SO as duas RPCs da T5 (`emitir_fatura` e
+-- `previa_de_fatura`). As QUATRO da 0060 estao republicadas neste arquivo, entao
+-- as tres passam a ler as quatro.
+--  A PARCIALIDADE EXISTIU POR UMA RAZAO, e ela continua valendo para a proxima
+-- passada incompleta de qualquer migration desta familia: migration e UMA
+-- TRANSACAO, e uma assercao que afere o que ainda nao foi escrito derruba o
+-- arquivo inteiro e apaga o sinal de
 -- TODOS os casos -- nenhuma tabela nasce, e todos ficam vermelhos pelo mesmo
 -- motivo. Ver docs/HARNESS.md:165-181, que declara esta excecao.
 --
@@ -3088,7 +3985,7 @@ begin
     end if;
   end loop;
 
-  --  6 (PARCIAL). O MARCADOR `-- 0062 ` NO CORPO DAS REPUBLICADAS, E ELA E A
+  --  6. O MARCADOR `-- 0062 ` NO CORPO DAS REPUBLICADAS, E ELA E A
   --    DEFESA DO MAIOR RISCO DESTA FASE: se alguem reaplicar a 0060 DEPOIS da
   --    0062, as quatro voltam a versao SEM TRIBUTO, a migration aplica VERDE e
   --    o Volt volta a criar titulos pelo bruto -- sem erro, sem log, e com o
@@ -3096,9 +3993,12 @@ begin
   --     O ESPACO DEPOIS DO `0062` E PARTE DO MARCADOR. Sem ele, o proprio nome
   --    do arquivo dentro de um comentario (`0062_fiscal.sql`) casaria, e a
   --    assercao ficaria verde sobre qualquer corpo.
-  --     PARCIAL: `cancelar_fatura` e `emitir_credito_de_fatura` so sao
-  --    republicadas na T6.
-  foreach v_tab in array array['emitir_fatura', 'previa_de_fatura'] loop
+  --     AS QUATRO, DESDE A T6 -- e e a sonda de reaplicacao da 0060, em
+  --    `migration-0062.spec.ts`, que prova que esta assercao TEM O QUE detectar:
+  --    reaplicada a 0060, as quatro voltam ao corpo sem tributo e as quatro
+  --    perdem o marcador.
+  foreach v_tab in array array['emitir_fatura', 'cancelar_fatura',
+                               'emitir_credito_de_fatura', 'previa_de_fatura'] loop
     select pg_catalog.pg_get_functiondef(p.oid) into v_com
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname = v_tab;
@@ -3246,15 +4146,18 @@ begin
     end if;
   end loop;
 
-  --  10 (PARCIAL). AS RPCs DA 0060 CONTINUAM COM `execute` PARA `authenticated`
+  --  10. AS QUATRO RPCs DA 0060 CONTINUAM COM `execute` PARA `authenticated`
   --    DEPOIS DO REPLACE, E COM ZERO LINHAS PARA PUBLIC/anon.
   --     ASSINATURA IDENTICA PRESERVA O GRANT -- E ISSO SE CONFERE, NAO SE
   --    PRESUME. Ela le o catalogo POR `oid`, e nao por texto: uma linha de
   --    `revoke`/`grant` que errou a assinatura nao acha nada, sai em silencio, e
   --    aparece AQUI como "a funcao perdeu o execute". E assim que se distingue
   --    erro de assinatura de erro de grant.
-  --     PARCIAL: as outras duas entram na T6, com o `revoke`/`grant` delas.
-  foreach v_tab in array array['emitir_fatura', 'previa_de_fatura'] loop
+  --     AS QUATRO, DESDE A T6: `cancelar_fatura(uuid, text)` e
+  --    `emitir_credito_de_fatura(uuid, uuid, numeric, text)` entraram com o
+  --    `revoke`/`grant` delas no Bloco K.
+  foreach v_tab in array array['emitir_fatura', 'cancelar_fatura',
+                               'emitir_credito_de_fatura', 'previa_de_fatura'] loop
     select p.oid into v_oid
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname = v_tab;
@@ -3365,7 +4268,7 @@ begin
       '0062: a policy de fatura_tributos referencia faturas -- 42P17 em runtime. Predicado: %', v_pred_ft;
   end if;
 
-  --  14 (PARCIAL). OS COMENTARIOS DAS REPUBLICADAS BATEM COM O QUE ELAS FAZEM.
+  --  14. OS COMENTARIOS DAS QUATRO REPUBLICADAS BATEM COM O QUE ELAS FAZEM.
   --    `comment on` NAO ACOMPANHA `create or replace`: quem nao reescrever fica
   --    com a FUNCAO NOVA e o CONTRATO ANTIGO, e a migration aplica verde.
   --    Comentario que mente e pior que comentario ausente -- ele e lido como
@@ -3378,8 +4281,6 @@ begin
   --     E `~*`, NAO `~`: o comentario escreve os numeros em CAIXA ALTA e a
   --    regex esta em minusculas -- com `~` ela nunca dispararia, e seria mais um
   --    verde falso da familia da assercao 7.
-  --     PARCIAL: os comentarios de `cancelar_fatura` e de
-  --    `emitir_credito_de_fatura` entram na T6.
   select pg_catalog.obj_description(p.oid, 'pg_proc') into v_com
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = 'emitir_fatura';
@@ -3414,6 +4315,51 @@ begin
     if v_com is null or v_com !~ ('\m' || v_tab || '\M') then
       raise exception
         '0062: o comentario de previa_de_fatura nao nomeia % -- a chave nova nao entrou no contrato', v_tab;
+    end if;
+  end loop;
+
+  --      E AS DUAS DA T6. `cancelar_fatura` GANHOU UMA GUARDA: a 0060 escreveu
+  --     "NOVE guardas" e agora sao DEZ. E O PAR, e nao a palavra solta -- um
+  --     `\mnove\M` sozinho reprovaria a migration por prosa, que e a rodada
+  --     vermelha que a assercao 24 ja pagou.
+  select pg_catalog.obj_description(p.oid, 'pg_proc') into v_com
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'cancelar_fatura';
+  if v_com is null then
+    raise exception
+      '0062: cancelar_fatura ficou SEM comment on function -- o contrato dela sumiu junto com o replace';
+  end if;
+  if v_com ~* '\mnove[[:space:]]+guardas' then
+    raise exception
+      '0062: o comentario de cancelar_fatura ainda diz "nove guardas" -- a guarda 10 (retencao ja efetivada) entrou e o contrato passou a mentir';
+  end if;
+  --      E A ANCORA POSITIVA, na mesma assercao: sem ela, APAGAR o comentario
+  --     inteiro passaria na perna de cima.
+  if v_com !~* '\mdez[[:space:]]+guardas' then
+    raise exception
+      '0062: o comentario de cancelar_fatura nao casa "dez guardas" -- ele nao foi reescrito para a funcao que a 0062 publicou';
+  end if;
+  --      E ELE NOMEIA O QUE O VOID PASSOU A APAGAR. Sem esta perna, um
+  --     comentario que so trocasse o numero passaria nas duas de cima e o
+  --     contrato continuaria calado sobre o efeito 1-B.
+  foreach v_tab in array array['fatura_tributos', 'retencao'] loop
+    if v_com !~* ('\m' || v_tab) then
+      raise exception
+        '0062: o comentario de cancelar_fatura nao nomeia % -- o efeito novo do void nao entrou no contrato', v_tab;
+    end if;
+  end loop;
+
+  --      `emitir_credito_de_fatura` NAO TEM NUMERO VELHO A PERDER -- ela
+  --     continua com DEZ guardas --, e o que muda nela e o RETORNO e a
+  --     REAPURACAO. As duas chaves novas do contrato sao nomeadas, molde da
+  --     perna de `previa_de_fatura` acima.
+  select pg_catalog.obj_description(p.oid, 'pg_proc') into v_com
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'emitir_credito_de_fatura';
+  foreach v_tab in array array['retencoes_mantidas', 'retido_a_maior'] loop
+    if v_com is null or v_com !~ ('\m' || v_tab || '\M') then
+      raise exception
+        '0062: o comentario de emitir_credito_de_fatura nao nomeia % -- a reapuracao da nota de credito nao entrou no contrato', v_tab;
     end if;
   end loop;
 

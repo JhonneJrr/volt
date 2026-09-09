@@ -8,6 +8,7 @@ import {
   comoUsuario,
   criarUsuario,
   erroDe,
+  migrationsReais,
   pastaDasMigrations,
 } from './helpers/pglite-rls';
 
@@ -253,8 +254,13 @@ export async function semearParametros(
       o.cbsAliquota ?? 0.009,
       o.ibsAliquota ?? 0.001,
       o.cbsIbsEfeito ?? 'informativo',
-      o.irrfAliquota ?? (simples ? null : 0.015),
-      o.csrfAliquota ?? (simples ? null : 0.0465),
+      //  `??` NAO EXPRESSA "NULO DE PROPOSITO": `null ?? 0.0465` devolve 0.0465,
+      // e o tipo da opcao ja promete `number | null`. O `in` distingue a chave
+      // AUSENTE (o padrao) da chave passada como NULA -- e e uma linha de
+      // parametro SEM `csrf_aliquota` que da a fatura de UMA retencao so, que e
+      // o que torna a ancora do dano do caso 15 legivel ("1 transacao, nao 2").
+      'irrfAliquota' in o ? o.irrfAliquota : simples ? null : 0.015,
+      'csrfAliquota' in o ? o.csrfAliquota : simples ? null : 0.0465,
       o.retencaoValorMinimo ?? 10,
       o.irrfRegraMinimo ?? 'acumula',
       o.simplesAnexo ?? (simples ? 'III' : null),
@@ -3074,4 +3080,395 @@ test('caso 40: a base por titulo e a soma dos itens JA ARREDONDADOS -- previa e 
   );
   expect(csrfPrevia.map((l) => l.base)).toEqual(['2000.02', '2000.00']);
   expect(previa.cab.liquido_previsto).toBe(await liquidoGravado(db, fatura));
+});
+
+// ── casos 13, 14, 15 e 25 -- as DUAS RPCs que a T6 republica ────────────────
+
+/** `cancelar_fatura` -- devolve quantas cobrancas voltaram ao plano. */
+async function cancelar(
+  db: PGlite,
+  ator: string,
+  fatura: string,
+  motivo = 'erro de digitacao',
+): Promise<string> {
+  return comoUsuario(db, ator, async () => {
+    const { rows } = await db.query<{ n: string }>(
+      `select public.cancelar_fatura($1, $2)::text as n`,
+      [fatura, motivo],
+    );
+    return rows[0].n;
+  });
+}
+
+/** O void como ERRO -- para a guarda 10 (caso 25). */
+function cancelarErro(
+  db: PGlite,
+  ator: string,
+  fatura: string,
+  motivo = 'erro de digitacao',
+): Promise<unknown> {
+  return comoUsuario(db, ator, () =>
+    db.query(`select public.cancelar_fatura($1, $2)`, [fatura, motivo]),
+  );
+}
+
+/** O retorno de `emitir_credito_de_fatura`, TODO EM TEXTO. */
+type RetornoCredito = {
+  numero: string;
+  efeito: string;
+  saldo_do_titulo: string | null;
+  saldo_da_fatura: string;
+  retencoes_mantidas: string;
+  chaves: string;
+};
+
+async function creditar(
+  db: PGlite,
+  ator: string,
+  o: { fatura: string; titulo?: string | null; valor: number; motivo?: string },
+): Promise<RetornoCredito> {
+  return comoUsuario(db, ator, async () => {
+    const { rows } = await db.query<RetornoCredito>(
+      `select r ->> 'numero'             as numero,
+              r ->> 'efeito'             as efeito,
+              r ->> 'saldo_do_titulo'    as saldo_do_titulo,
+              r ->> 'saldo_da_fatura'    as saldo_da_fatura,
+              r ->> 'retencoes_mantidas' as retencoes_mantidas,
+              (select string_agg(k, ',' order by k) from jsonb_object_keys(r) k) as chaves
+         from (select public.emitir_credito_de_fatura($1, $2, $3::numeric, $4) as r) x`,
+      [o.fatura, o.titulo ?? null, o.valor, o.motivo ?? 'devolucao parcial'],
+    );
+    return rows[0];
+  });
+}
+
+type LinhaGeracao = {
+  tributo: string;
+  natureza: string;
+  valor: string;
+  base: string;
+  recolhimento: string;
+  retido_a_maior: string;
+  transacao_id: string | null;
+  explicacao: string;
+};
+
+/** As linhas de UMA geracao, com as duas colunas que so a T6 mexe. */
+async function linhasDaGeracao(
+  db: PGlite,
+  fatura: string,
+  geracao: number,
+): Promise<LinhaGeracao[]> {
+  const { rows } = await db.query<LinhaGeracao>(
+    `select ft.tributo::text as tributo, ft.natureza as natureza,
+            ft.valor::text as valor, ft.base::text as base,
+            ft.recolhimento as recolhimento,
+            ft.retido_a_maior::text as retido_a_maior,
+            ft.transacao_id as transacao_id, ft.explicacao as explicacao
+       from public.fatura_tributos ft
+      where ft.fatura_id = $1 and ft.geracao = $2
+      order by ft.natureza, ft.tributo, ft.vencimento, ft.setor_id`,
+    [fatura, geracao],
+  );
+  return rows;
+}
+
+/** `count(*)` e `max(geracao)` da apuracao inteira -- a ancora do caso 13. */
+async function totaisDaApuracao(
+  db: PGlite,
+  fatura: string,
+): Promise<{ linhas: string; max_geracao: string | null }> {
+  const { rows } = await db.query<{ linhas: string; max_geracao: string | null }>(
+    `select count(*)::text as linhas, max(geracao)::text as max_geracao
+       from public.fatura_tributos where fatura_id = $1`,
+    [fatura],
+  );
+  return rows[0];
+}
+
+/** O titulo PRINCIPAL da fatura -- o alvo da nota de credito. */
+async function principalDa(db: PGlite, fatura: string): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `select distinct fi.transacao_id as id from public.fatura_itens fi
+      where fi.fatura_id = $1 and fi.transacao_id is not null`,
+    [fatura],
+  );
+  return rows[0].id;
+}
+
+/** A SOMA das saidas de retencao da fatura -- a ancora do dano do caso 15. */
+async function somaDasRetencoes(db: PGlite, fatura: string): Promise<string> {
+  const { rows } = await db.query<{ s: string }>(
+    `select coalesce(sum(t.valor), 0)::text as s
+       from public.transacoes t
+      where t.origem_metadata ->> 'fonte'     = 'retencao_fatura'
+        and t.origem_metadata ->> 'fatura_id' = $1`,
+    [fatura],
+  );
+  return rows[0].s;
+}
+
+/** Soma de dinheiro em CENTAVOS INTEIROS -- `float` diverge com dado comum. */
+const somaBr = (xs: string[]) =>
+  (Math.round(xs.reduce((s, v) => s + Math.round(Number(v) * 100), 0)) / 100).toFixed(2);
+
+// ── caso 13 ─────────────────────────────────────────────────────────────────
+
+test('caso 13: `cancelar_fatura` APAGA os titulos de retencao e PRESERVA a apuracao inteira', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await semearParametros(db, c.espaco);
+  const cliente = await clienteComDocumento(db, c.espaco, 'Padaria Central PJ', { tipo: 'cnpj' });
+  await emitir(db, c, c.dono, { cliente, avulsos: [{ descricao: 'Servico', valor: 10000 }] });
+  const fatura = await faturaPorNumero(db, c, 1);
+
+  //  ANTES -- E ELA E OBRIGATORIA: sem estas quatro linhas o caso anula uma
+  // fatura que NUNCA TEVE TITULO DE RETENCAO e passa por vacuidade.
+  const antes = await linhasDaGeracao(db, fatura, 1);
+  const retidasAntes = antes.filter((l) => l.natureza === 'retido');
+  expect(retidasAntes.length).toBe(2);
+  for (const l of retidasAntes) expect(l.transacao_id).not.toBeNull();
+  expect((await retencoesDa(db, fatura)).length).toBe(2);
+  const totaisAntes = await totaisDaApuracao(db, fatura);
+  expect(totaisAntes.linhas).toBe('7');
+  expect(totaisAntes.max_geracao).toBe('1');
+
+  await cancelar(db, c.dono, fatura);
+
+  // A DESPESA FANTASMA NAO FICA -- e o que esta tarefa existe para impedir.
+  expect((await retencoesDa(db, fatura)).length).toBe(0);
+
+  //  E A APURACAO FICA, INALTERADA E SEM MARCA DE CANCELAMENTO (4.10.2): e
+  // historia fiscal, e o 11.5 vai precisar dela para explicar por que um valor
+  // destacado nao virou DARF.
+  const totaisDepois = await totaisDaApuracao(db, fatura);
+  expect(totaisDepois.linhas).toBe(totaisAntes.linhas);
+  expect(totaisDepois.max_geracao).toBe(totaisAntes.max_geracao);
+  const retidasDepois = (await linhasDaGeracao(db, fatura, 1)).filter(
+    (l) => l.natureza === 'retido',
+  );
+  expect(retidasDepois.length).toBe(2);
+  //  `transacao_id is null` em TODAS: e o `on delete set null` do 4.7, e e a
+  // prova de que o `delete` alcancou ESTES titulos -- nao a de que ele nao
+  // tinha o que alcancar.
+  for (const l of retidasDepois) expect(l.transacao_id).toBeNull();
+  // ANCORA POSITIVA: os VALORES da apuracao continuam os mesmos.
+  expect(retidasDepois.map((l) => l.valor).sort()).toEqual(['150.00', '465.00']);
+
+  const { rows: st } = await db.query<{ s: string }>(
+    `select status::text as s from public.faturas where id = $1`,
+    [fatura],
+  );
+  expect(st[0].s).toBe('cancelada');
+});
+
+// ── caso 14 ─────────────────────────────────────────────────────────────────
+
+test('caso 14: nota de credito de 50% REAPURA com os titulos PENDENTES -- geracao 2, dois titulos NOVOS e `retido_a_maior` ZERO', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await semearParametros(db, c.espaco);
+  const cliente = await clienteComDocumento(db, c.espaco, 'Padaria Central PJ', { tipo: 'cnpj' });
+  await emitir(db, c, c.dono, { cliente, avulsos: [{ descricao: 'Servico', valor: 10000 }] });
+  const fatura = await faturaPorNumero(db, c, 1);
+  const principal = await principalDa(db, fatura);
+  const idsAntes = (await retencoesDa(db, fatura)).map((r) => r.id).sort();
+  expect(idsAntes.length).toBe(2);
+
+  const r = await creditar(db, c.dono, { fatura, titulo: principal, valor: 5000 });
+  expect(r.chaves).toBe(
+    'efeito,numero,retencoes_mantidas,saldo_da_fatura,saldo_do_titulo',
+  );
+  expect(r.efeito).toBe('titulo_reduzido');
+  //  NADA FOI RECOLHIDO, logo nada foi mantido -- e a metade que separa este
+  // caso do 15.
+  expect(r.retencoes_mantidas).toBe('0');
+
+  const g2 = await linhasDaGeracao(db, fatura, 2);
+  expect(g2.length).toBeGreaterThan(0);
+  expect(g2.find((l) => l.tributo === 'irrf')?.valor).toBe('75.00');
+  expect(g2.find((l) => l.tributo === 'csrf')?.valor).toBe('232.50');
+  // A BASE REDUZIDA e o que a reapuracao enxerga.
+  expect(g2.find((l) => l.tributo === 'irrf')?.base).toBe('5000.00');
+  // E `retido_a_maior = 0` em TODAS as linhas da geracao 2.
+  for (const l of g2) expect(l.retido_a_maior).toBe('0.00');
+
+  //  A GERACAO 1 CONTINUA NO BANCO -- `fatura_tributos` e append-only por
+  // geracao (4.6), e a ficha antiga tem de continuar explicavel.
+  const g1 = await linhasDaGeracao(db, fatura, 1);
+  expect(g1.find((l) => l.tributo === 'irrf')?.valor).toBe('150.00');
+
+  //  OS TITULOS ANTIGOS SUMIRAM E HA DOIS NOVOS -- `delete` + `insert`, nunca
+  // `update`: editar um lancamento que o operador ja pode ter conciliado nao
+  // deixa rastro, e substitui-lo deixa.
+  const depois = await retencoesDa(db, fatura);
+  expect(depois.length).toBe(2);
+  expect(depois.map((x) => x.id).sort()).not.toEqual(idsAntes);
+  expect(depois.every((x) => x.geracao === '2')).toBe(true);
+  expect(depois.map((x) => x.valor).sort()).toEqual(['232.50', '75.00']);
+});
+
+// ── caso 15 ─────────────────────────────────────────────────────────────────
+
+test('caso 15: nota de credito com a retencao JA EFETIVADA -- o titulo NAO e tocado e a diferenca vira `retido_a_maior`', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  //  SO IRRF: sem CSRF a fatura tem UM titulo de retencao, e e isso que torna
+  // a ancora do dano legivel -- "1 transacao de retencao, e nao 2".
+  await semearParametros(db, c.espaco, { csrfAliquota: null });
+  const cliente = await clienteComDocumento(db, c.espaco, 'Padaria Central PJ', { tipo: 'cnpj' });
+  await emitir(db, c, c.dono, { cliente, avulsos: [{ descricao: 'Servico', valor: 10000 }] });
+  const fatura = await faturaPorNumero(db, c, 1);
+  const principal = await principalDa(db, fatura);
+
+  const retAntes = await retencoesDa(db, fatura);
+  expect(retAntes.length).toBe(1);
+  expect(retAntes[0].tributo).toBe('irrf');
+  expect(retAntes[0].valor).toBe('150.00');
+  const tituloRetencao = retAntes[0].id;
+  //  O DARF FOI PAGO: e este fato que a regra de 4.10.2.2 governa.
+  await db.query(`update public.transacoes set efetivada = true where id = $1`, [tituloRetencao]);
+
+  const r = await creditar(db, c.dono, { fatura, titulo: principal, valor: 5000 });
+  expect(r.retencoes_mantidas).toBe('1');
+
+  //  (a) O TITULO CONTINUA INTACTO -- valor, estado e o MESMO id. "Nao sumiu"
+  // nao bastaria: um `delete` + `insert` do mesmo valor passaria.
+  const retDepois = await retencoesDa(db, fatura);
+  expect(retDepois.length).toBe(1);
+  expect(retDepois[0].id).toBe(tituloRetencao);
+  expect(retDepois[0].valor).toBe('150.00');
+  expect(retDepois[0].efetivada).toBe(true);
+
+  //  (b) A DIFERENCA EXISTE E E NOMEAVEL.
+  const g2 = await linhasDaGeracao(db, fatura, 2);
+  const irrf2 = g2.find((l) => l.tributo === 'irrf');
+  expect(irrf2?.valor).toBe('150.00');
+  expect(irrf2?.recolhimento).toBe('devido');
+  expect(irrf2?.retido_a_maior).toBe('75.00');
+  expect(irrf2?.transacao_id).toBe(tituloRetencao);
+  //  E A `explicacao` E OUTRA: a frase padrao poria "sobre R$ 5.000,00" ao lado
+  // de um valor de R$ 150,00 e a ficha pareceria errada.
+  expect(irrf2?.explicacao).toBe(
+    'IRRF 1,50% sobre R$ 5.000,00 (RIR/2018 art. 714) — R$ 150,00 já retidos e ' +
+      'recolhidos sobre a base anterior; R$ 75,00 recolhidos a maior após a nota ' +
+      'de crédito, crédito a compensar na apuração',
+  );
+
+  //  A ANCORA DO DANO: nenhum SEGUNDO titulo de R$ 75 nasceu -- seriam R$ 225
+  // saindo por um imposto de R$ 150.
+  expect(await somaDasRetencoes(db, fatura)).toBe('150.00');
+
+  //  E O QUE `liquidoPrevisto` DEDUZ SAO OS 150, nao os 75: o cliente reteve
+  // 150 e sao 150 que nao entram nesta fatura. O credito dos 75 e da apuracao
+  // do prestador (divida 219).
+  expect(
+    somaBr(
+      g2
+        .filter((l) => l.natureza === 'retido' && l.recolhimento === 'devido')
+        .map((l) => l.valor),
+    ),
+  ).toBe('150.00');
+});
+
+// ── caso 25 ─────────────────────────────────────────────────────────────────
+
+test('caso 25: cancelar fatura com RETENCAO JA EFETIVADA e RECUSADO -- 55000, e nada se moveu', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await semearParametros(db, c.espaco);
+  const cliente = await clienteComDocumento(db, c.espaco, 'Padaria Central PJ', { tipo: 'cnpj' });
+  await emitir(db, c, c.dono, { cliente, avulsos: [{ descricao: 'Servico', valor: 10000 }] });
+  const fatura = await faturaPorNumero(db, c, 1);
+
+  const ret = await retencoesDa(db, fatura);
+  expect(ret.length).toBe(2);
+  //  SO A RETENCAO E BAIXADA -- o PRINCIPAL continua pendente, e e por isso que
+  // a guarda 6 da 0060 (que so olha `fatura_itens`) passaria batido. A baixa do
+  // titulo de retencao e INDEPENDENTE da do principal (divida 218).
+  const pago = ret.find((x) => x.tributo === 'irrf')!;
+  await db.query(`update public.transacoes set efetivada = true where id = $1`, [pago.id]);
+
+  const e = await erroDe(() => cancelarErro(db, c.dono, fatura));
+  //  55000 E NAO 42501: nao e falta de alcada, e um FATO DO MUNDO que o void
+  // nao alcanca.
+  expect(e.code).toBe('55000');
+  expect(e.message).toContain('retenção já paga');
+
+  //  AS ANCORAS POSITIVAS, DEPOIS DA TENTATIVA. Sem a releitura, um
+  // `cancelar_fatura` que falhasse por QUALQUER outro motivo passaria igual.
+  const { rows: st } = await db.query<{ s: string }>(
+    `select status::text as s from public.faturas where id = $1`,
+    [fatura],
+  );
+  expect(st[0].s).toBe('emitida');
+  const retDepois = await retencoesDa(db, fatura);
+  expect(retDepois.length).toBe(2);
+  expect(retDepois.filter((x) => x.efetivada).length).toBe(1);
+  const principais = await db.query<{ v: string }>(
+    `select t.valor::text as v from public.transacoes t
+      join public.fatura_itens fi on fi.transacao_id = t.id
+     where fi.fatura_id = $1`,
+    [fatura],
+  );
+  expect(principais.rows[0].v).toBe('10000.00');
+  expect((await totaisDaApuracao(db, fatura)).linhas).toBe('7');
+});
+
+// ── A SONDA DE REAPLICACAO DA 0060 (risco R1) -- e ela NAO e um dos 40 casos ─
+
+/**
+ * 🔴 O MAIOR RISCO DECLARADO DA FASE, exercitado: alguem reaplica a `0060`
+ * DEPOIS da `0062` e as QUATRO RPCs voltam a versao SEM TRIBUTO -- o Volt volta
+ * a criar titulos pelo bruto, sem erro, sem log, e com o numero da fatura
+ * continuando plausivel. A assercao 6 do Bloco M existe para detectar isso na
+ * reaplicacao seguinte da `0062`, e este `it` prova que ela TEM O QUE detectar.
+ *
+ * AS DUAS METADES SAO OBRIGATORIAS: sem a de cima, um `false` nas quatro
+ * provaria so que a consulta esta errada.
+ *
+ * ⚠️ O `slice` NAO E ATALHO, E ELE FOI MEDIDO (09/09). A `0060` reaplicada
+ * INTEIRA aborta no proprio Bloco K dela -- `0060: o enum permissao_cargo tem
+ * 15 valores, esperava 13 -- a 0059 rodou?`, o preco da assercao exata que o
+ * plano manda NAO consertar --, e como o `exec` do PGlite roda o arquivo numa
+ * TRANSACAO IMPLICITA o `create or replace` das quatro rola atras junto: a
+ * metade "depois" viria `true` e nao provaria nada. Em producao a aplicacao e
+ * INSTRUCAO POR INSTRUCAO (CLAUDE.md), entao as quatro JA TERIAM REGREDIDO
+ * quando aquela assercao levantasse -- que e exatamente o cenario R1. Cortar o
+ * bloco de auto-verificacao e o que reproduz a producao aqui.
+ *
+ * ⚠️ Este `it` deixa o banco com as RPCs da `0060` e por isso vive NO FIM do
+ * arquivo. Se a suite for reordenada, ele e o primeiro suspeito.
+ */
+test('sonda R1: reaplicar a 0060 DEPOIS da 0062 apaga o marcador das QUATRO -- e e isso que a assercao 6 pega', async () => {
+  const db = await bancoComMigrationsReais();
+  const marcadores = async () => {
+    const { rows } = await db.query<{ nome: string; tem: boolean }>(
+      `select p.proname as nome,
+              pg_catalog.pg_get_functiondef(p.oid) like '%-- 0062 %' as tem
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname in ('cancelar_fatura', 'emitir_credito_de_fatura',
+                            'emitir_fatura', 'previa_de_fatura')
+        order by p.proname`,
+    );
+    return rows;
+  };
+
+  const antes = await marcadores();
+  expect(antes.map((r) => r.nome)).toEqual([
+    'cancelar_fatura',
+    'emitir_credito_de_fatura',
+    'emitir_fatura',
+    'previa_de_fatura',
+  ]);
+  expect(antes.map((r) => r.tem)).toEqual([true, true, true, true]);
+
+  const zero60 = migrationsReais().find((m) => m.arquivo.startsWith('0060'))!;
+  const corte = zero60.sql.indexOf('-- === Bloco K: auto-verificacao');
+  expect(corte).toBeGreaterThan(0);
+  await db.exec(zero60.sql.slice(0, corte));
+
+  const depois = await marcadores();
+  expect(depois.map((r) => r.tem)).toEqual([false, false, false, false]);
 });
