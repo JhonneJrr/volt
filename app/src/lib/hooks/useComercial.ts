@@ -107,6 +107,11 @@ function crudDeClientes(espacoId: string | null) {
         // cliente -- ele mora em `cliente_documentos`, tabela irma, gravado
         // so por `salvarDocumento`. A linha otimista nasce sem documento.
         tem_documento: false,
+        // A politica fiscal do tomador (0062) -- mesma forma dos demais
+        // campos opcionais acima.
+        municipio_ibge: novo.municipio_ibge ?? null,
+        retencao_federal: novo.retencao_federal ?? null,
+        iss_retido: novo.iss_retido ?? null,
         criado_em: new Date().toISOString(),
       }),
     },
@@ -219,7 +224,7 @@ export function useSalvarDocumento(espacoId: UUID | null) {
       clienteId: UUID;
       documento: string;
       tipo: DocumentoDeCliente['tipo'];
-    }) => salvarDocumento(exigirEspaco(espacoId) as UUID, clienteId, documento, tipo),
+    }) => salvarDocumento(clienteId, documento, tipo),
     onSuccess: (_dados, { clienteId }) => {
       queryClient.invalidateQueries({ queryKey: [...CHAVE_DOCUMENTO_CLIENTE, clienteId] });
       queryClient.invalidateQueries({ queryKey: [...CHAVE_CLIENTES, espacoId] });

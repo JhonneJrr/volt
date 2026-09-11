@@ -243,7 +243,7 @@ export function AddClienteDialog({
   const docEstado = registroEmEdicao ? estadoDoDocumento(registroEmEdicao.tem_documento, documento.data ?? null) : null;
 
   const salvarDocMutation = useMutation({
-    mutationFn: () => salvarDocumento(espacoId as UUID, clienteId as UUID, docTexto, docTipo),
+    mutationFn: () => salvarDocumento(clienteId as UUID, docTexto, docTipo),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [...CHAVE_DOCUMENTO_CLIENTE, clienteId] });
       queryClient.invalidateQueries({ queryKey: [...CHAVE_CLIENTES, espacoId] });

@@ -113,6 +113,16 @@ type AtualizarProjeto = Partial<
  * grant de escrita para `authenticated` — nunca sai daqui em `Insert`/
  * `Update`). O documento em si mora em `cliente_documentos` (tabela irmã,
  * RLS recortada), não em `clientes`.
+ *
+ * `municipio_ibge`/`retencao_federal`/`iss_retido` chegaram na fase Fiscal
+ * (migration 0062, Bloco D, `4.5`) -- são POLÍTICA do tomador, não dado
+ * pessoal: `municipio_ibge` é o código IBGE de 7 dígitos usado pelas 22
+ * exceções do art. 3º da LC 116 (ISS), e os outros dois são a política de
+ * retenção deste cliente (`automatico` | `nunca` | `sempre`). As TRÊS são
+ * nuláveis, sem default -- nulo é dado legítimo (`retencao_federal` nulo é
+ * lido como `automatico` pelo `coalesce` da função de cálculo, nunca por
+ * default no schema). `documento`/`tipo_pessoa` NÃO entram aqui -- o
+ * documento mora em `cliente_documentos`, com porta própria neste arquivo.
  */
 type LinhaCliente = {
   id: UUID;
@@ -130,6 +140,10 @@ type LinhaCliente = {
   uf: string | null;
   cep: string | null;
   tem_documento: boolean;
+  /** Código IBGE de 7 dígitos do município do TOMADOR (0062) -- política de ISS, não endereço. */
+  municipio_ibge: string | null;
+  retencao_federal: 'automatico' | 'nunca' | 'sempre' | null;
+  iss_retido: 'automatico' | 'nunca' | 'sempre' | null;
   criado_em: DataHoraISO;
 };
 
@@ -156,6 +170,9 @@ type AtualizarCliente = Partial<
     | 'municipio'
     | 'uf'
     | 'cep'
+    | 'municipio_ibge'
+    | 'retencao_federal'
+    | 'iss_retido'
   >
 >;
 
@@ -690,15 +707,23 @@ type PreviaDeFatura = {
   titulos: Array<{ vencimento: DataISO; setor: string | null; valor: number }>;
   parcelas_a_substituir: number;
   parcelas: Array<{ pedido_numero: number; parcela_numero: number; vencimento: DataISO; valor: number }>;
+  /** Desde a 0062 (T7) -- a MESMA `calcular_tributos_da_fatura` que `emitir_fatura` chama. */
+  tributos: TributoApurado[];
+  /** Desde a 0062 (T7) -- bruto menos os retidos DEVIDOS (`dispensado_*`/`informativo` não entram). */
+  liquido_previsto: number;
 };
 
-/** O retorno de `emitir_fatura` (Bloco F, `10.4`) -- as CINCO chaves, sempre presentes. */
+/** O retorno de `emitir_fatura` (Bloco F, `10.4`) -- as SETE chaves, sempre presentes desde a 0062. */
 type ResultadoEmissaoDeFatura = {
   numero: number;
   titulos: number;
   parcelas_neutralizadas: number;
   parcelas_mantidas: number;
   pro_rata: boolean;
+  /** Desde a 0062 (T7) -- QUANTO o cliente retém (dinheiro). NÃO é o mesmo número que `titulos_de_retencao`: com o piso de 7.2 os dois divergem de propósito. */
+  retencoes: number;
+  /** Desde a 0062 (T7) -- QUANTOS lançamentos de retenção nasceram no caixa. */
+  titulos_de_retencao: number;
 };
 
 /** O retorno de `emitir_credito_de_fatura` (Bloco H, `10.5`) -- `saldo_do_titulo` é NULO só no efeito `sem_titulo`, com a CHAVE presente. */
@@ -707,6 +732,196 @@ type ResultadoCreditoDeFatura = {
   efeito: EfeitoDeCreditoDeFatura;
   saldo_do_titulo: number | null;
   saldo_da_fatura: number;
+  /** Desde a 0062 (T7) -- QUANTOS títulos de retenção JÁ EFETIVADOS a reapuração preservou. Sempre presente, inclusive zero. */
+  retencoes_mantidas: number;
+};
+
+// ── Fiscal (migration 0062, setor 11 do mapa, `11.1` a `11.3`) ─────────────
+// `parametros_fiscais`/`fatura_tributos`/`simples_faixas` são SELADAS: só as
+// TRÊS RPCs desta fase escrevem (`definir_parametros_fiscais` a primeira,
+// `gravar_documento_de_cliente` em `cliente_documentos` -- não aqui --, e o
+// resto por dentro das RPCs de Faturamento). `Insert`/`Update: never` nas
+// três, mesma forma de `faturas`/`fatura_itens`.
+
+/** `public.regime_tributario` (0062) -- os TRÊS regimes cobertos. MEI fica de fora de propósito: sem CNPJ próprio de tributação, MEI não entra na conta desta fase. */
+type RegimeTributario = 'simples_nacional' | 'lucro_presumido' | 'lucro_real';
+
+/** `public.tributo_fiscal` (0062) -- os DEZ valores. `irpj` existe no enum e NÃO é produzido por esta fase (apuração trimestral, `11.5`) -- previsto para o enum não precisar crescer depois. */
+type TributoFiscal = 'iss' | 'pis' | 'cofins' | 'csll' | 'irpj' | 'irrf' | 'csrf' | 'cbs' | 'ibs' | 'das';
+
+/**
+ * `public.parametros_fiscais` (Bloco B, `11.1`) -- a identidade fiscal do
+ * PRESTADOR por vigência. APPEND-ONLY: não há `vigencia_fim`, a linha
+ * seguinte encerra a anterior. SELADA: só `definir_parametros_fiscais`
+ * escreve. A leitura é só de quem tem `parametrizar_fiscal` (RLS por LINHA,
+ * não por coluna -- RBT12 e a folha de 12 meses são da empresa inteira).
+ *
+ * 🔴 Todas as colunas `numeric` chegam do PostgREST como STRING
+ * (`'0.046500'`, nunca `0.0465`) -- `number | string`, nunca `number` puro.
+ */
+type LinhaParametroFiscal = {
+  id: UUID;
+  espaco_id: UUID;
+  vigencia_inicio: DataISO;
+  regime: RegimeTributario;
+  iss_municipio_ibge: string | null;
+  iss_municipio_nome: string | null;
+  iss_item_lc116: string | null;
+  iss_aliquota: number | string | null;
+  iss_regra_retencao: 'nunca' | 'sempre' | 'pelo_cliente';
+  pis_aliquota: number | string | null;
+  cofins_aliquota: number | string | null;
+  cbs_aliquota: number | string | null;
+  ibs_aliquota: number | string | null;
+  cbs_ibs_efeito: 'informativo' | 'devido';
+  irrf_aliquota: number | string | null;
+  csrf_aliquota: number | string | null;
+  retencao_valor_minimo: number | string;
+  irrf_regra_minimo: 'dispensa' | 'acumula';
+  simples_anexo: 'III' | 'IV' | 'V' | null;
+  simples_rbt12: number | string | null;
+  simples_folha12: number | string | null;
+  observacao: string | null;
+  criado_em: DataHoraISO;
+  criado_por: UUID | null;
+};
+
+/**
+ * `public.simples_faixas` (Bloco C) -- os Anexos III, IV e V do Simples
+ * Nacional (LC 123/2006). Tabela GLOBAL, SEM `espaco_id` -- é texto de lei, e
+ * a RLS não tem predicado de espaço. SELADA: `insert`/`update`/`delete`
+ * revogados, quem escreve é migration.
+ */
+type LinhaSimplesFaixa = {
+  anexo: 'III' | 'IV' | 'V';
+  vigencia_inicio: DataISO;
+  faixa: number;
+  receita_ate: number | string;
+  aliquota_nominal: number | string;
+  parcela_deduzir: number | string;
+};
+
+/**
+ * `public.fatura_tributos` (Bloco E, `11.2` + `11.3`) -- a apuração de UMA
+ * fatura, APPEND-ONLY POR GERAÇÃO: o corrente é `max(geracao)`, não há coluna
+ * `vigente` (quem recorta é `agruparTributos`, `lib/fiscal.ts`, T1). SELADA:
+ * só as RPCs escrevem.
+ *
+ * `regime`/`parametro_vigencia_inicio`/`explicacao` são o SNAPSHOT que
+ * substitui o embed em `parametros_fiscais` (§8.6) -- aquela tabela só libera
+ * a linha a quem tem `parametrizar_fiscal`, e `select` sob RLS FILTRA sem
+ * levantar: um embed voltaria `null` e a ficha omitiria o regime em silêncio.
+ *
+ * 🔴 `base`/`aliquota`/`valor`/`retido_a_maior` chegam do PostgREST como
+ * STRING (`number | string`, nunca `number` puro). 🔴 `retido_a_maior` é
+ * OBRIGATÓRIA aqui (`not null default 0` no banco) -- em `LinhaDeTributo`
+ * (T1, `lib/fiscal.ts`) ela é OPCIONAL de propósito, e os dois tipos convivem
+ * porque `LinhaDeTributo` é o mais frouxo.
+ */
+type LinhaFaturaTributo = {
+  id: UUID;
+  espaco_id: UUID;
+  fatura_id: UUID;
+  geracao: number;
+  tributo: TributoFiscal;
+  natureza: 'incidente' | 'retido';
+  /** Nulo no incidente (é do DOCUMENTO inteiro); `not null` no retido (é do PAGAMENTO). */
+  vencimento: DataISO | null;
+  /** Eixo do RATEIO, não do piso (`7.2`). Nulo em todo incidente por constraint. */
+  setor_id: UUID | null;
+  base: number | string;
+  aliquota: number | string;
+  valor: number | string;
+  retido_a_maior: number | string;
+  recolhimento: 'devido' | 'dispensado_minimo' | 'dispensado_regime' | 'informativo';
+  fato_gerador: DataISO;
+  fato_gerador_regra: 'emissao' | 'credito_ou_pagamento' | 'pagamento';
+  parametro_id: UUID;
+  regime: RegimeTributario;
+  parametro_vigencia_inicio: DataISO;
+  explicacao: string;
+  /** O título a receber desta retenção (`on delete set null`). Nulo no incidente e na retenção dispensada. */
+  transacao_id: UUID | null;
+  criado_em: DataHoraISO;
+};
+
+/**
+ * Um elemento de `tributos` no retorno de `previa_fiscal` E de
+ * `previa_de_fatura` -- a MESMA `calcular_tributos_da_fatura` por trás das
+ * duas (`4.9.1`/N6). SEM `retido_a_maior`: essa coluna só existe na tabela
+ * PERSISTIDA (`fatura_tributos`) -- a simulação não tem geração para
+ * reapurar. `parametro_id` é NULO quando `previa_fiscal` simula parâmetros
+ * que ainda não foram gravados.
+ *
+ * `base`/`aliquota`/`valor` chegam de dentro de um `jsonb_build_object`
+ * (`to_jsonb` de uma linha da função), NUNCA de um `select` direto do
+ * PostgREST -- por isso são `number`, e NÃO `number | string` (molde de
+ * `ResultadoCreditoDeFatura.saldo_do_titulo`, que é a mesma via).
+ */
+type TributoApurado = {
+  tributo: TributoFiscal;
+  natureza: 'incidente' | 'retido';
+  vencimento: DataISO | null;
+  setor_id: UUID | null;
+  base: number;
+  aliquota: number;
+  valor: number;
+  recolhimento: 'devido' | 'dispensado_minimo' | 'dispensado_regime' | 'informativo';
+  fato_gerador: DataISO;
+  fato_gerador_regra: 'emissao' | 'credito_ou_pagamento' | 'pagamento';
+  parametro_id: UUID | null;
+  regime: RegimeTributario;
+  parametro_vigencia_inicio: DataISO;
+  explicacao: string;
+};
+
+/** O retorno de `previa_fiscal` (Bloco H2, `4.9.1`) -- SÓ LEITURA, sete chaves sempre presentes. `parametro_id` é NULO quando `simulado` é verdadeiro. */
+type PreviaFiscal = {
+  regime: RegimeTributario;
+  parametro_id: UUID | null;
+  simulado: boolean;
+  tomador_ausente: boolean;
+  tributos: TributoApurado[];
+  bruto: number;
+  liquido_previsto: number;
+};
+
+/**
+ * As DEZENOVE chaves TAXATIVAS de `p_valores` (`definir_parametros_fiscais`)
+ * e de `p_parametros` (`previa_fiscal`) -- a MESMA lista nos dois RPCs (a
+ * asserção 26 do Bloco M do 0062 compara os dois `pg_get_functiondef` e
+ * reprova a migration se divergirem), e por isso o MESMO tipo aqui. Todas
+ * opcionais: quem grava valida o domínio no servidor, não aqui. Alíquotas em
+ * FRAÇÃO (`0.03` = 3%) como `number` puro -- isto é ESCRITA, não leitura de
+ * coluna: a armadilha do `numeric` como string é só na LEITURA via PostgREST.
+ */
+type ValoresFiscais = {
+  regime?: string;
+  iss_municipio_ibge?: string | null;
+  iss_municipio_nome?: string | null;
+  iss_item_lc116?: string | null;
+  iss_aliquota?: number | null;
+  iss_regra_retencao?: string;
+  pis_aliquota?: number | null;
+  cofins_aliquota?: number | null;
+  cbs_aliquota?: number | null;
+  ibs_aliquota?: number | null;
+  cbs_ibs_efeito?: string;
+  irrf_aliquota?: number | null;
+  csrf_aliquota?: number | null;
+  retencao_valor_minimo?: number;
+  irrf_regra_minimo?: string;
+  simples_anexo?: 'III' | 'IV' | 'V' | null;
+  simples_rbt12?: number | null;
+  simples_folha12?: number | null;
+  observacao?: string | null;
+};
+
+/** Um elemento de `p_base_por_titulo` (`previa_fiscal`) -- nulo ou lista vazia normaliza no SERVIDOR para um título com `vencimento = p_data` e `base = p_total`. */
+type BasePorTitulo = {
+  vencimento: DataISO;
+  setor_id: UUID | null;
+  base: number;
 };
 
 /**
@@ -1216,6 +1431,44 @@ export interface Database {
           },
         ];
       };
+      // ── Fiscal (0062, setor 11) -- as TRÊS SELADAS: só as RPCs escrevem ────
+      parametros_fiscais: {
+        Row: LinhaParametroFiscal;
+        Insert: never;
+        Update: never;
+        // SEM Relationships: NÃO HÁ EMBED DE `parametros_fiscais` EM LUGAR
+        // NENHUM (§8.6) -- a policy só libera a linha a quem tem
+        // `parametrizar_fiscal`, e `select` sob RLS FILTRA sem levantar. Um
+        // embed voltaria `null` para o operador financeiro; o regime, a
+        // vigência e o município chegam por SNAPSHOT em `fatura_tributos`.
+        Relationships: [];
+      };
+      // TABELA GLOBAL (sem `espaco_id`) -- os Anexos III/IV/V do Simples, com
+      // vigência PRÓPRIA (a da lei). Nenhum service desta fase a lê direto;
+      // ela existe para a assinatura de `calcular_tributos_da_fatura` (banco).
+      simples_faixas: {
+        Row: LinhaSimplesFaixa;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      // `fk_tributo_setor` é o ÚNICO embed que resta (§8.6) -- a FK é
+      // PARA-UM (`fatura_tributos.setor_id` → `setores.id`) e o PostgREST
+      // devolve OBJETO: `linha.setor?.nome`, sem `[0]`.
+      fatura_tributos: {
+        Row: LinhaFaturaTributo;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_tributo_setor';
+            columns: ['espaco_id', 'setor_id'];
+            isOneToOne: false;
+            referencedRelation: 'setores';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
     };
     Views: Record<string, never>;
     // As RPCs `security definer` que a UI chama. Só entram aqui as que o
@@ -1507,6 +1760,59 @@ export interface Database {
         Args: { p_fatura: string; p_titulo: string | null; p_valor: number; p_motivo: string };
         Returns: ResultadoCreditoDeFatura;
       };
+      // ── Fiscal (0062, setor 11) ─────────────────────────────────────────────
+      /**
+       * 0062 (Bloco H1, `11.1`) -- a ÚNICA porta de escrita de
+       * `parametros_fiscais`, SELADA e APPEND-ONLY (não há UPDATE: uma
+       * vigência nova SUCEDE a anterior, nunca a substitui). `security
+       * definer`, DOZE guardas na ordem exata -- a 7 recusa vigência
+       * retroativa sobre fatura já apurada. Devolve o `id` da linha criada.
+       */
+      definir_parametros_fiscais: {
+        Args: { p_espaco: string; p_vigencia: string; p_regime: string; p_valores: ValoresFiscais | null };
+        Returns: string;
+      };
+      /**
+       * 0062 (Bloco H2, `4.9.1`) -- `stable`: SÓ LÊ, nunca escreve em lugar
+       * nenhum. Simula os tributos de um documento hipotético ANTES de a
+       * vigência existir -- `p_parametros` nulo lê a vigência EM VIGOR;
+       * preenchido, simula uma vigência que ainda não foi gravada
+       * (`parametro_id` sai NULO nesse caso). `security definer`, com a
+       * MESMA `calcular_tributos_da_fatura` que `emitir_fatura`/
+       * `previa_de_fatura` chamam -- as guardas de parâmetro ausente e
+       * tomador indefinido chegam por HERANÇA, não são reescritas aqui.
+       * 🔴 `p_base_por_titulo` chega SEM arredondamento nenhum -- a função só
+       * arredonda `liquido_previsto`, nunca a base; é `previaFiscal`
+       * (`services/fiscal.ts`) quem garante DUAS CASAS antes de mandar.
+       */
+      previa_fiscal: {
+        Args: {
+          p_espaco: string;
+          p_parametros: ValoresFiscais | null;
+          p_base_por_titulo: BasePorTitulo[] | null;
+          p_total: number;
+          p_cliente: string | null;
+          p_data: string;
+        };
+        Returns: PreviaFiscal;
+      };
+      /**
+       * 0062 (Bloco H3, `4.5`, decisão de 08/09) -- a ÚNICA porta de gravação
+       * de `cliente_documentos`, para todo mundo (não só para quem escreve
+       * às cegas). MEDIDO no caso 36 (T3): pela via direta do PostgREST,
+       * quem tem `gerir_clientes` e não tem escopo `tudo` CRIA documento e
+       * NÃO SUBSTITUI -- comando que LÊ coluna (o `where`, o `returning`, o
+       * `on conflict`) exige `select`, e a RLS de `select` filtra a linha.
+       * `security definer` DESLIGA a RLS -- a checagem interna É a
+       * fronteira, com o MESMO predicado das duas policies de escrita.
+       * `returns void`: o valor NUNCA volta a quem chamou. `p_espaco` NÃO
+       * existe nesta assinatura -- é DERIVADO do cliente, nunca recebido por
+       * parâmetro (mandá-lo daqui reabriria o buraco que a spec fechou).
+       */
+      gravar_documento_de_cliente: {
+        Args: { p_cliente: string; p_documento: string; p_tipo: string };
+        Returns: void;
+      };
     };
     Enums: {
       tipo_conta: Conta['tipo'];
@@ -1525,6 +1831,9 @@ export interface Database {
       status_pedido: StatusPedido;
       // 0057 — a ORDEM espelha `StatusContrato` de `lib/contratos.ts`, valor a valor.
       status_contrato: StatusContrato;
+      // 0062 — os dois enums da fase Fiscal.
+      regime_tributario: RegimeTributario;
+      tributo_fiscal: TributoFiscal;
     };
     CompositeTypes: Record<string, never>;
   };

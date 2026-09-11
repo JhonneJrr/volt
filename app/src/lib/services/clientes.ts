@@ -6,7 +6,11 @@ import type { DataHoraISO, UUID } from '../../types';
  * Clientes -- a carteira da empresa (fase 1 de Comercial, 03/09/2026,
  * microprocesso `4.1`; migration 0052) mais o cadastro definitivo (fase 2 de
  * Vendas, microprocesso `5.5`, migration 0055: sete colunas de endereco e a
- * marca `tem_documento`, mais a tabela irma `cliente_documentos`).
+ * marca `tem_documento`, mais a tabela irma `cliente_documentos`) mais a
+ * POLITICA fiscal do tomador (fase Fiscal, `4.5`, migration 0062: as tres
+ * colunas `municipio_ibge`/`retencao_federal`/`iss_retido`). `documento` e
+ * `tipo_pessoa` NAO entram em `Cliente` -- o documento tem porta propria
+ * neste mesmo arquivo (`DocumentoDeCliente`/`lerDocumento`/`salvarDocumento`).
  *
  * ── Quem pode escrever ──────────────────────────────────────────────────────
  * Ler e de qualquer membro do espaco; criar, editar e apagar e SO do dono
@@ -50,6 +54,12 @@ export interface Cliente {
   cep: string | null;
   /** Marca mantida pelo gatilho `trg_cliente_documento_marca` -- lida, nunca escrita aqui. */
   tem_documento: boolean;
+  /** Codigo IBGE de 7 digitos do municipio do TOMADOR (fase Fiscal, 0062) -- politica de ISS, nao endereco. Nulo e dado legitimo. */
+  municipio_ibge: string | null;
+  /** Politica de retencao federal deste tomador (0062). Nulo e LIDO COMO 'automatico' pelo coalesce da funcao de calculo -- nunca por default aqui. */
+  retencao_federal: 'automatico' | 'nunca' | 'sempre' | null;
+  /** Politica de ISS retido na fonte por este tomador (0062). Mesma doutrina do nulo de `retencao_federal`. */
+  iss_retido: 'automatico' | 'nunca' | 'sempre' | null;
   criado_em: DataHoraISO;
 }
 
@@ -70,6 +80,9 @@ export interface EntradaDeCliente {
   municipio?: string | null;
   uf?: string | null;
   cep?: string | null;
+  municipio_ibge?: string | null;
+  retencao_federal?: 'automatico' | 'nunca' | 'sempre' | null;
+  iss_retido?: 'automatico' | 'nunca' | 'sempre' | null;
 }
 
 /**
@@ -82,7 +95,7 @@ export type AlteracaoDeCliente = Partial<EntradaDeCliente>;
 // UMA STRING LITERAL SO, sem concatenacao com `+` -- mesmo motivo de
 // `services/pedidos.ts:118-126`.
 const COLUNAS =
-  'id, espaco_id, nome, email, telefone, observacoes, logradouro, numero, complemento, bairro, municipio, uf, cep, tem_documento, criado_em';
+  'id, espaco_id, nome, email, telefone, observacoes, logradouro, numero, complemento, bairro, municipio, uf, cep, tem_documento, municipio_ibge, retencao_federal, iss_retido, criado_em';
 
 /** Mais recente primeiro. */
 export async function listarClientes(espacoId: UUID): Promise<Cliente[]> {
@@ -113,6 +126,9 @@ function payload(entrada: AlteracaoDeCliente) {
     ...(entrada.municipio !== undefined ? { municipio: entrada.municipio } : {}),
     ...(entrada.uf !== undefined ? { uf: entrada.uf } : {}),
     ...(entrada.cep !== undefined ? { cep: entrada.cep } : {}),
+    ...(entrada.municipio_ibge !== undefined ? { municipio_ibge: entrada.municipio_ibge } : {}),
+    ...(entrada.retencao_federal !== undefined ? { retencao_federal: entrada.retencao_federal } : {}),
+    ...(entrada.iss_retido !== undefined ? { iss_retido: entrada.iss_retido } : {}),
   };
 }
 
@@ -171,27 +187,37 @@ export async function lerDocumento(clienteId: UUID): Promise<DocumentoDeCliente 
 }
 
 /**
- * Grava em `cliente_documentos`, NUNCA em `clientes` -- tabela separada, RLS
- * recortada (§8.2). Normaliza com `normalizarDocumento` antes de enviar; o
+ * Grava em `cliente_documentos` pela RPC `gravar_documento_de_cliente` (0062,
+ * §4.5, decisao de 08/09) -- NUNCA MAIS por upsert direto na tabela. MEDIDO
+ * no caso 36 (T3): pela via direta do PostgREST, quem tem `gerir_clientes` e
+ * NAO TEM escopo `tudo` CRIA documento e NAO SUBSTITUI -- comando que LE
+ * coluna (o `where`, o `returning`, o `on conflict`) exige `select`, e
+ * `cliente_documentos_select` exige escopo `tudo`: um `update`/`upsert` sem
+ * esse alcance afeta ZERO linhas ou e recusado. A RPC enxerga a linha por
+ * dentro (`security definer`) e resolve o caso de SUBSTITUIR que o modo
+ * cego precisa.
+ *
+ * `espacoId` NAO entra mais como parametro -- a funcao o DERIVA do cliente;
+ * mandar o espaco daqui reabriria o buraco que a spec fechou (parametro de
+ * espaco numa funcao que ignora RLS e convite a gravar no espaco alheio).
+ * `Promise<void>`: o valor NUNCA volta a quem chamou (`returns void` na RPC).
+ * Quem quiser reler usa `lerDocumento`, que devolve o documento ja
+ * NORMALIZADO PELO GATILHO da 0055 -- nao necessariamente o texto que esta
+ * funcao mandou. Normaliza com `normalizarDocumento` antes de enviar; o
  * banco normaliza de novo no gatilho `cliente_documento_valido`, e e a dele
- * que vale. `upsert` por `(espaco_id, cliente_id)` -- a PK composta da tabela.
+ * que vale.
  */
 export async function salvarDocumento(
-  espacoId: UUID,
   clienteId: UUID,
   documento: string,
   tipo: DocumentoDeCliente['tipo'],
-): Promise<DocumentoDeCliente> {
-  const { data, error } = await supabase
-    .from('cliente_documentos')
-    .upsert(
-      { espaco_id: espacoId, cliente_id: clienteId, documento: normalizarDocumento(documento), tipo },
-      { onConflict: 'espaco_id,cliente_id' },
-    )
-    .select('documento, tipo')
-    .single();
+): Promise<void> {
+  const { error } = await supabase.rpc('gravar_documento_de_cliente', {
+    p_cliente: clienteId,
+    p_documento: normalizarDocumento(documento),
+    p_tipo: tipo,
+  });
   if (error) throw error;
-  return data;
 }
 
 export async function apagarDocumento(clienteId: UUID): Promise<void> {
