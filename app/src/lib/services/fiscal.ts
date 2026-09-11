@@ -279,72 +279,12 @@ export async function previaFiscal(params: ParametrosDePreviaFiscal): Promise<Pr
 }
 
 /**
- * As mensagens FIXAS de `22023`/`42501` que `definir_parametros_fiscais` e
- * `previa_fiscal` levantam -- molde de `TEXTOS_22023`
- * (`services/faturamento.ts:391`). As mensagens DINÂMICAS (a vigência
- * retroativa citando datas, o campo desconhecido citando a chave, o regime
- * divergente citando os dois valores, e as duas herdadas de
- * `calcular_tributos_da_fatura` -- parâmetro ausente e tomador indefinido)
- * NÃO cabem numa chave exata e caem no genérico por construção, mesma
- * família das dinâmicas de `emitir_credito_de_fatura`.
- *
- * ⚠️ `gravar_documento_de_cliente` NÃO entra aqui: as recusas dela chegam
- * como `22023` com mensagem própria, e quem as mostra é `mensagemErroDocumento`
- * (diálogo de cliente, T11) -- duas portas, dois tradutores.
+ * O tradutor de erro mora em módulo PRÓPRIO (`fiscalErros.ts`), SEM
+ * `import { supabase }` -- de propósito: é puro (nenhuma rede), e por isso
+ * é o único pedaço desta fase testável em `--project=unit` sem a suíte
+ * explodir no import por causa de `import.meta.env` (que só existe sob o
+ * Vite; `services/fiscal.ts` inteiro, com `import { supabase }` no topo,
+ * não pode ser importado por um teste em Node puro). Reexportado aqui para
+ * quem já importa de `services/fiscal.ts` não notar a diferença.
  */
-const TEXTOS_22023_FISCAL: Record<string, string> = {
-  // ── `definir_parametros_fiscais` ──────────────────────────────────────────
-  'os parâmetros fiscais precisam da empresa, da data de início da vigência e do regime tributário':
-    'Informe a empresa, a data de início da vigência e o regime tributário.',
-  'regime tributário desconhecido: informe Simples Nacional, Lucro Presumido ou Lucro Real':
-    'Regime tributário desconhecido: informe Simples Nacional, Lucro Presumido ou Lucro Real.',
-  'a vigência não pode começar a mais de um ano no futuro':
-    'A vigência não pode começar a mais de um ano no futuro.',
-  'o Simples Nacional precisa da receita bruta dos últimos 12 meses e da folha dos últimos 12 meses para calcular a alíquota efetiva':
-    'Para o Simples Nacional, informe a receita bruta e a folha dos últimos 12 meses.',
-  'informe as alíquotas de PIS e COFINS do regime escolhido':
-    'Informe as alíquotas de PIS e COFINS do regime escolhido.',
-  'a alíquota de ISS fica entre 0% e 5% (LC 116/2003), e vai em FRAÇÃO: informe 0,03 para 3% -- o número 3 seria 300%':
-    'A alíquota de ISS fica entre 0% e 5% (LC 116/2003) e vai em fração — informe 0,03 para 3%.',
-  'a partir de 2027 a CBS e o IBS deixam de ser informativos -- confirme o efeito com o contador':
-    'A partir de 2027 a CBS e o IBS deixam de ser informativos — confirme o efeito com o contador.',
-
-  // ── `previa_fiscal` -- as que não repetem `definir_parametros_fiscais` ────
-  'a simulação precisa da empresa, da data e do valor a simular':
-    'Informe a empresa, a data e o valor a simular.',
-  'o valor a simular precisa ser positivo': 'O valor a simular precisa ser positivo.',
-  'a simulação precisa do regime tributário': 'Informe o regime tributário para simular.',
-};
-
-/**
- * Traduz o erro de uma chamada de `definirParametrosFiscais`/`previaFiscal`
- * para o que a tela mostra. Molde de `traduzirErroDeFatura`
- * (`services/faturamento.ts:449`).
- *
- * `22023` -- a tabela `TEXTOS_22023_FISCAL` acima, chave pelo `message` cru
- * e exato; sem chave, cai no genérico (as dinâmicas, por construção).
- * `42501`/`P0002` -- ramos próprios: a alçada NOMEIA o verbo que falta
- * ("só quem tem a permissão de parametrização fiscal..."), e "empresa não
- * encontrada" já é claro por si -- as duas mensagens saem cruas.
- * Demais códigos: devolve a mensagem crua (já escrita para o usuário pelas
- * RPCs desta migration) ou um texto genérico quando ela vier vazia.
- */
-export function traduzirErroFiscal(erro: unknown): string {
-  const codigo =
-    typeof erro === 'object' && erro !== null && 'code' in erro
-      ? String((erro as { code: unknown }).code ?? '')
-      : '';
-  const bruta =
-    typeof erro === 'object' && erro !== null && 'message' in erro
-      ? String((erro as { message: unknown }).message ?? '')
-      : '';
-
-  if (codigo === '22023') {
-    return TEXTOS_22023_FISCAL[bruta] ?? 'Não foi possível salvar: verifique os dados informados.';
-  }
-  if (codigo === '42501' || codigo === 'P0002') {
-    return bruta.trim() !== '' ? bruta : 'Você não tem permissão para esta ação.';
-  }
-  if (bruta.trim() !== '') return bruta;
-  return 'Não foi possível salvar agora. Tente de novo.';
-}
+export { traduzirErroFiscal } from './fiscalErros';
