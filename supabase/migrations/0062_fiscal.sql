@@ -4102,16 +4102,34 @@ begin
         '0062: % chama posso_no_setor sem coalesce -- FAIL-OPEN de permissao (07/09)', v_nome;
     end if;
   end loop;
-  --      E A ANCORA POSITIVA: as TRES RPCs da fase TEM de conter a chamada COM
-  --     `coalesce`. Sem ela, apagar a guarda de alcada inteira tambem passaria
-  --     na perna negativa -- que e exatamente o buraco que a metade de cima
+  --      E A ANCORA POSITIVA: TODA FUNCAO COM GUARDA DE ALCADA PROPRIA TEM de
+  --     conter a chamada COM `coalesce`. Sem ela, apagar a guarda de alcada
+  --     INTEIRA passaria nas DUAS pernas -- a negativa nao acha chamada crua
+  --     porque nao sobrou chamada NENHUMA --, e a assercao ficaria VERDE com a
+  --     autorizacao removida. E exatamente o buraco que a metade de cima
   --     descobriu ter nas policies.
+  --      ELA JA TEVE ESSE BURACO: a perna negativa foi ampliada para as quatro
+  --     RPCs republicadas e esta lista ficou com tres nomes, entao apagar a
+  --     guarda inteira de `emitir_credito_de_fatura` passava. Achado da
+  --     re-revisao da T6.
+  --      `emitir_fatura` E `previa_de_fatura` NAO ESTAO AQUI, E A AUSENCIA E
+  --     MEDIDA, nao esquecimento: nenhuma das duas chama `posso_no_setor` no
+  --     PROPRIO corpo. A guarda 4 delas (o verbo `faturar`) mora em
+  --     `montar_linhas_de_fatura` (0060:1007-1011), que as duas chamam -- e e
+  --     por isso que ELA esta na lista, e nao elas. Exigir a chamada no corpo
+  --     das duas REPROVARIA FUNCAO CORRETA.
+  --      A FORMA FOI CONFERIDA UMA A UMA antes de ampliar a lista: as SEIS
+  --     chamadas de guarda deste arquivo e as duas de `montar_linhas_de_fatura`
+  --     usam a forma QUALIFICADA (`coalesce(public.posso_no_setor(`), que e a
+  --     que esta regex exige. Nenhuma divergencia de forma.
   for v_nome, v_pred in
     select p.proname, pg_catalog.pg_get_functiondef(p.oid)
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.proname in ('definir_parametros_fiscais', 'previa_fiscal',
-                         'gravar_documento_de_cliente')
+                         'gravar_documento_de_cliente',
+                         'cancelar_fatura', 'emitir_credito_de_fatura',
+                         'montar_linhas_de_fatura')
   loop
     if v_pred !~* 'coalesce[[:space:]]*\([[:space:]]*public\.posso_no_setor' then
       raise exception
@@ -4163,9 +4181,12 @@ begin
         '0062 repetiu o erro da 0046: % com EXECUTE para PUBLIC/anon (% linhas)', v_tab, v_n;
     end if;
   end loop;
-  --      GRUPO 2 -- AS QUATRO AUXILIARES: ZERO para os TRES. Elas leem RBT12, a
-  --     folha da empresa e `cliente_documentos`, e so podem ser chamadas de
-  --     dentro das RPCs `security definer`.
+  --      GRUPO 2 -- AS CINCO AUXILIARES: ZERO para os TRES papeis. Elas leem
+  --     RBT12, a folha da empresa e `cliente_documentos`, ou ESCREVEM NO CAIXA,
+  --     e so podem ser chamadas de dentro das RPCs `security definer`.
+  --      ERAM QUATRO ate a extracao de `criar_titulo_de_retencao` na revisao da
+  --     T6: o Bloco K e o array abaixo foram corrigidos na hora e esta linha
+  --     tinha ficado para tras, dizendo QUATRO sobre uma lista de CINCO.
   foreach v_tab in array array['parametro_fiscal_vigente', 'aliquota_efetiva_simples',
                                'fator_r_simples', 'calcular_tributos_da_fatura',
                                --  A QUINTA, extraida na revisao da T6, e o
