@@ -1033,7 +1033,9 @@ end $$;
 comment on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text) is
   'Nota de credito sobre UM TITULO de uma fatura emitida (10.5 + N4). DEZ guardas, e a ORDEM importa: a 7 RESOLVE O ALVO (p_titulo) e vem ANTES da 8 (alcada), da 9 (teto) e da 10 (adulteracao), que sao leitoras dele -- erro de ARGUMENTO vem antes de erro de PERMISSAO sempre que a permissao depender do argumento. A alcada e DO TITULO, e volta a ser de TODOS os setores apenas no efeito sem_titulo (fail-closed onde o alvo nao existe). QUATRO efeitos: titulo_reduzido, titulo_removido, devolucao_criada (o dinheiro ENTROU: nasce uma saida pendente, a entrada nao e tocada) e sem_titulo. Devolve {numero, efeito, saldo_do_titulo, saldo_da_fatura} -- saldo_do_titulo e NULL no sem_titulo, com a CHAVE PRESENTE, nunca 0.00.';
 
---  OS SETE `drop function` DA T4, com a ASSINATURA COMPLETA em cada linha:
+--  OS OITO `drop function` DAS FUNCOES DESTA FASE -- os SETE da T4 mais
+-- `criar_titulo_de_retencao`, extraida na revisao da T6 --, com a ASSINATURA
+-- COMPLETA em cada linha:
 -- assinatura errada nao acha nada, sai em silencio com `if exists` e DEIXA A
 -- FUNCAO VIVA -- que e o pior dos mundos, porque o `down` diz ter rodado.
 --  A ORDEM AQUI E DE DEPENDENCIA: `previa_fiscal` chama
@@ -1046,6 +1048,10 @@ comment on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text) i
 drop function if exists public.previa_fiscal(uuid, jsonb, jsonb, numeric, uuid, date);
 drop function if exists public.definir_parametros_fiscais(uuid, date, text, jsonb);
 drop function if exists public.gravar_documento_de_cliente(uuid, text, text);
+--  `criar_titulo_de_retencao` CAI PRIMEIRO entre as auxiliares de escrita: sem
+-- `fatura_tributos` (passo 1) ela nao teria o que ler, e deixa-la viva seria uma
+-- funcao apontando para tabela que nao existe mais.
+drop function if exists public.criar_titulo_de_retencao(uuid, uuid, uuid);
 drop function if exists public.calcular_tributos_da_fatura(uuid, jsonb, numeric, uuid, uuid, date, public.parametros_fiscais);
 drop function if exists public.fator_r_simples(numeric, numeric);
 drop function if exists public.aliquota_efetiva_simples(text, numeric, date);

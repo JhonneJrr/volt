@@ -1877,6 +1877,184 @@ comment on function public.gravar_documento_de_cliente(uuid, text, text) is
 -- antiga e com o grant antigo. O pre-voo (Bloco 0) recusa antes; o `revoke`
 -- explicito do Bloco K e o cinto; a assercao 5 e a 10 sao a prova.
 
+--  A AUXILIAR QUE AS DUAS QUE ESCREVEM COMPARTILHAM (7.4). Ela nasceu na
+-- revisao da T6, e o motivo e o que este arquivo ja escreve duas linhas acima
+-- do Bloco G: "duas redacoes da mesma regra divergem no primeiro ajuste".
+--  O BLOCO ERA IDENTICO PALAVRA POR PALAVRA em `emitir_fatura` (passo 6.5) e em
+-- `emitir_credito_de_fatura` (a reapuracao) -- a busca preguicosa da categoria,
+-- o `insert` com a descricao montada, o `origem_metadata` inteiro com o par
+-- `darf`/`darf_observacao`, a compensacao do setor nulo e o `update` que aponta
+-- a linha da apuracao para o titulo. So o RECORTE (quais linhas) e o CONTEXTO
+-- (qual conta, qual autor) eram diferentes, e os dois viram parametro.
+--  E A DUPLICACAO TINHA HORA MARCADA PARA MORDER: a divida 232 vai mexer
+-- exatamente no `case` do DARF -- o codigo fora dos servicos profissionais e o
+-- artigo do RIR --, e duplicacao que se sabe que vai ser editada nao e risco
+-- latente, e risco agendado.
+--
+--  ELA NAO GANHA `grant` NENHUM (Bloco K, assercao 9), e aqui o motivo e MAIS
+-- FORTE que o das outras auxiliares: ela ESCREVE NO CAIXA. `execute` para
+-- `authenticated` seria uma porta para criar despesa arbitraria em qualquer
+-- espaco, com carimbo de retencao fiscal. So se chama de dentro das duas RPCs
+-- `security definer` que a governam.
+--
+--  ELA NAO DECIDE SE O TITULO DEVE NASCER -- quem decide e o `where` de quem
+-- chama. Uma guarda aqui dentro esconderia a regra do laco que a le.
+create or replace function public.criar_titulo_de_retencao(
+  p_linha uuid,    --  a LINHA de `fatura_tributos` que vira lancamento
+  p_conta uuid,    --  a conta em que a saida nasce
+  p_autor uuid)    --  `auth.uid()` de quem chamou -- NAO relido aqui: em
+                   -- `emitir_fatura` e o emissor e em `emitir_credito_de_fatura`
+                   -- e quem creditou, e as duas ja o tem na mao.
+returns uuid       --  o id da `transacao` criada
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  --  A CATEGORIA DO TITULO DE RETENCAO (6.6), find-or-create POR ESPACO na
+  -- mesma transacao. Sem ela a despesa cai em "sem categoria" na DRE e o dono
+  -- ve um buraco sem nome no mes. ASCII puro: o nome nao tem acento.
+  c_cat_retencao constant text := 'Tributos retidos na fonte';
+  --  OS CODIGOS DE DARF (7.4), gravados em `origem_metadata` para o 11.5 achar
+  -- o que compensar. Eles NAO sao aliquota e NAO entram em conta nenhuma: sao a
+  -- guia em que o tomador recolhe. ISS sai NULO -- guia municipal, nao DARF.
+  c_darf_irrf    constant text := '1708';
+  c_darf_csrf    constant text := '5952';
+  --  E O 1708 SO VALE PARA OS SERVICOS PROFISSIONAIS (RIR/2018 art. 714), que
+  -- sao os de 1,5%. Os do art. 716 -- limpeza, vigilancia, locacao de mao de
+  -- obra --, que retem 1%, recolhem em OUTROS codigos, por natureza. Escrever
+  -- 1708 para eles NAO e um palpite: e uma AFIRMACAO FALSA, e o 11.5 vai le-la
+  -- como verdade na hora de compensar. Dinheiro na guia errada.
+  --   FAIL-CLOSED: fora da aliquota de servicos profissionais o codigo sai
+  -- NULO e o metadado leva a frase que diz o que fazer. Nulo e "nao sei,
+  -- pergunte ao contador"; um codigo errado e pior que codigo nenhum.
+  --   O NUMERO MORA AQUI E NAO EM `calcular_tributos_da_fatura` porque LA ele
+  -- seria uma ALIQUOTA -- ela MULTIPLICA, e uma constante no corpo reescreveria
+  -- a historia das faturas antigas no dia em que a lei mudasse (a assercao 16
+  -- derruba a migration se qualquer uma das quatro aparecer naquele corpo).
+  -- Aqui o numero NAO entra em conta nenhuma: ele so COMPARA, para escolher a
+  -- GUIA. Nenhum valor muda por causa dele.
+  --   A SAIDA LIMPA E UMA COLUNA `irrf_codigo_darf` EM `parametros_fiscais` --
+  -- divida 232. Ate la, o fail-closed.
+  c_irrf_servicos constant numeric := 0.015;
+  c_darf_incerto constant text :=
+    U&'confirme o c\00F3digo do DARF com o contador';
+
+  v_ft      public.fatura_tributos%rowtype;
+  v_numero  integer;
+  v_cliente text;
+  v_cat_ret uuid;
+  v_tx_ret  uuid;
+begin
+  select * into v_ft from public.fatura_tributos ft where ft.id = p_linha;
+  if not found then
+    return null;
+  end if;
+
+  --  `left join`: `faturas.cliente_id` pode apontar para cliente apagado, e a
+  -- descricao tem de continuar nascendo -- ver o `coalesce` abaixo.
+  select f.numero, cl.nome into v_numero, v_cliente
+    from public.faturas f
+    left join public.clientes cl on cl.id = f.cliente_id
+   where f.id = v_ft.fatura_id;
+
+  --  A CATEGORIA, PREGUICOSA E DE PROPOSITO: ela so nasce quando ha retencao
+  -- de verdade. Criada na emissao do Simples -- que nunca retem nada --, ela
+  -- ficaria como categoria vazia na DRE de toda empresa optante.
+  --  A BUSCA IGNORA `arquivada` e compara por `lower(btrim(...))`: o dono
+  -- pode ter criado a categoria a mao com caixa diferente, e criar uma
+  -- segunda partiria a DRE em duas linhas com o mesmo nome (divida 216).
+  select c.id into v_cat_ret
+    from public.categorias c
+   where c.espaco_id = v_ft.espaco_id
+     and c.tipo = 'despesa'::public.tipo_categoria
+     and pg_catalog.lower(pg_catalog.btrim(c.nome))
+         = pg_catalog.lower(c_cat_retencao)
+   limit 1;
+  if v_cat_ret is null then
+    insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+    values (v_ft.espaco_id, c_cat_retencao, 'receipt', '#7c3aed',
+            'despesa'::public.tipo_categoria)
+    returning id into v_cat_ret;
+  end if;
+
+  --  `'saida'::public.tipo_transacao`, E NUNCA `'despesa'`. `'despesa'` e
+  -- valor de `tipo_categoria` -- o enum da CATEGORIA, que aparece tres linhas
+  -- acima neste mesmo bloco --, e trocar um pelo outro derruba toda emissao
+  -- com retencao em 22P02 em tempo de execucao, com o arquivo continuando a
+  -- parecer certo (3.2).
+  --  `coalesce(' - ' || v_cliente, '')` E NAO A CONCATENACAO NUA: `'a' ||
+  -- null` e NULL em SQL, `transacoes.descricao` e `not null`, e a emissao
+  -- morreria em 23502. Molde literal do titulo principal, e a diferenca entre
+  -- os dois e uma funcao que ninguem nota faltando.
+  --  E O VENCIMENTO VAI NA DESCRICAO pelo mesmo motivo do passo 8: sem ele,
+  -- as tres retencoes de IRRF de uma fatura de tres vencimentos ficam
+  -- IDENTICAS na tela de Lancamentos e alguem apaga duas achando duplicata.
+  insert into public.transacoes
+    (espaco_id, conta_id, categoria_id, valor, tipo, descricao, data,
+     efetivada, setor_id, criado_por, origem, origem_metadata)
+  values (
+    v_ft.espaco_id, p_conta, v_cat_ret, v_ft.valor,
+    'saida'::public.tipo_transacao,
+    'Retencao ' || pg_catalog.upper(v_ft.tributo::text) || ' - Fatura #' || v_numero
+      || coalesce(' - ' || v_cliente, '')
+      || ' (venc. ' || pg_catalog.to_char(v_ft.vencimento, 'DD/MM/YYYY') || ')',
+    v_ft.vencimento,
+    false,            --  PENDENTE, como o principal: o caixa sente no pagamento.
+    v_ft.setor_id,    --  EXPLICITO -- o setor DO TITULO PRINCIPAL daquele grupo.
+    p_autor,
+    'manual'::public.origem_transacao,
+    --  `fonte='retencao_fatura'` E A MARCA DE LEITURA: e por ela que o 11.5
+    -- acha o que compensar e que o 0062_down limpa orfao. Quem APAGA (o void e
+    -- a reapuracao) usa a FK `fatura_tributos.transacao_id`, nunca esta marca.
+    pg_catalog.jsonb_build_object(
+      'fonte',     'retencao_fatura',
+      'fatura_id', v_ft.fatura_id,
+      'tributo',   v_ft.tributo::text,
+      --  O `darf` E O `darf_observacao` SAO UM PAR, e sempre um dos dois e
+      -- nulo: ou o codigo e conhecido, ou a frase diz que nao e. ISS fica com
+      -- os DOIS nulos -- guia MUNICIPAL, e mandar "confirme o DARF" ali seria
+      -- falar do documento errado.
+      'darf',      case
+                     when v_ft.tributo::text = 'csrf' then c_darf_csrf
+                     when v_ft.tributo::text = 'irrf'
+                          and v_ft.aliquota = c_irrf_servicos then c_darf_irrf
+                     else null
+                   end,
+      'darf_observacao',
+                   case
+                     when v_ft.tributo::text = 'irrf'
+                          and v_ft.aliquota <> c_irrf_servicos
+                     then c_darf_incerto
+                     else null
+                   end,
+      'geracao',   v_ft.geracao))
+  returning id into v_tx_ret;
+
+  --  NAO E REDUNDANTE, E A OMISSAO E SILENCIOSA -- molde literal do passo 8.
+  -- Com o setor da linha nulo, `trg_preencher_setor` (0031:143-146) grava o
+  -- setor de `auth.uid()`, que aqui e QUEM CHAMOU: toda retencao de item sem
+  -- setor cairia na DRE do setor pessoal do emissor, sem excecao e sem aviso.
+  --  E ELE RODA POR LINHA -- que e o que a extracao garante: um `if` unico,
+  -- fora do laco de quem chama, olharia UM setor so.
+  if v_ft.setor_id is null then
+    update public.transacoes set setor_id = null where id = v_tx_ret;
+  end if;
+
+  --  A LINHA DA APURACAO APONTA PARA O TITULO. E esta FK, e nao a marca de
+  -- `origem_metadata`, que o void e a reapuracao usam para apagar: um `@>` que
+  -- erre a forma apaga ZERO linhas em silencio e deixa a despesa fantasma.
+  update public.fatura_tributos ft
+     set transacao_id = v_tx_ret
+   where ft.id = p_linha;
+
+  return v_tx_ret;
+end $$;
+
+comment on function public.criar_titulo_de_retencao(uuid, uuid, uuid) is
+  'Transforma UMA linha retida de fatura_tributos em UM lancamento de saida no caixa (7.4), e aponta a linha para ele. Extraida na revisao da T6 do bloco que estava DUPLICADO palavra por palavra no passo 6.5 de emitir_fatura e na reapuracao de emitir_credito_de_fatura -- a divida 232 vai editar o case do DARF que estava nos dois. Faz o find-or-create da categoria "Tributos retidos na fonte" por lower(btrim(...)), monta a descricao com numero da fatura, cliente e vencimento, grava o par darf/darf_observacao em origem_metadata (fail-closed: fora dos servicos profissionais o codigo sai NULO com a frase que manda confirmar com o contador) e corrige o setor nulo que trg_preencher_setor teria preenchido com o do chamador. NAO DECIDE SE O TITULO DEVE NASCER -- quem recorta e o where de quem chama --, e NAO GANHA grant nenhum: ela ESCREVE NO CAIXA, e execute para authenticated seria porta para criar despesa arbitraria com carimbo fiscal.';
+
+
 create or replace function public.emitir_fatura(
   p_cliente uuid, p_conta uuid, p_cobrancas uuid[], p_itens_avulsos jsonb,
   p_vencimento date, p_observacao text, p_contrato_origem uuid)
@@ -1908,37 +2086,9 @@ declare
   c_divergencia  constant text :=
     U&'a soma dos itens gravados diverge do total da fatura';
 
-  --  A CATEGORIA DO TITULO DE RETENCAO (6.6), find-or-create POR ESPACO na
-  -- mesma transacao. Sem ela a despesa cai em "sem categoria" na DRE e o dono
-  -- ve um buraco sem nome no mes. ASCII puro: o nome nao tem acento.
-  c_cat_retencao constant text := 'Tributos retidos na fonte';
-  --  OS CODIGOS DE DARF (7.4), gravados em `origem_metadata` para o 11.5 achar
-  -- o que compensar. Eles NAO sao aliquota e NAO entram em conta nenhuma: sao a
-  -- guia em que o tomador recolhe. ISS sai NULO -- guia municipal, nao DARF.
-  c_darf_irrf    constant text := '1708';
-  c_darf_csrf    constant text := '5952';
-  --  E O 1708 SO VALE PARA OS SERVICOS PROFISSIONAIS (RIR/2018 art. 714), que
-  -- sao os de 1,5%. Os do art. 716 -- limpeza, vigilancia, locacao de mao de
-  -- obra --, que retem 1%, recolhem em OUTROS codigos, por natureza. Escrever
-  -- 1708 para eles NAO e um palpite: e uma AFIRMACAO FALSA, e o 11.5 vai le-la
-  -- como verdade na hora de compensar. Dinheiro na guia errada.
-  --   FAIL-CLOSED: fora da aliquota de servicos profissionais o codigo sai
-  -- NULO e o metadado leva a frase que diz o que fazer. Nulo e "nao sei,
-  -- pergunte ao contador"; um codigo errado e pior que codigo nenhum.
-  --   POR QUE O NUMERO MORA AQUI E NAO EM `calcular_tributos_da_fatura`: la ele
-  -- seria uma ALIQUOTA -- ela MULTIPLICA, e uma constante no corpo reescreveria
-  -- a historia das faturas antigas no dia em que a lei mudasse; a assercao 16
-  -- do Bloco M derruba a migration se qualquer uma das quatro aparecer naquele
-  -- corpo, e com razao. Aqui o numero NAO entra em conta nenhuma: ele so
-  -- COMPARA, para escolher a GUIA. Nenhum valor desta funcao muda por causa
-  -- dele.
-  --   A SAIDA LIMPA E UMA COLUNA `irrf_codigo_darf` EM `parametros_fiscais` --
-  -- mudanca de schema fora desta tarefa, registrada como divida no fecho da
-  -- fase. Ate la, o fail-closed.
-  c_irrf_servicos constant numeric := 0.015;
-  c_darf_incerto constant text :=
-    U&'confirme o c\00F3digo do DARF com o contador';
-
+  --  A CATEGORIA, OS CODIGOS DE DARF E O FAIL-CLOSED DO 1708 MORAM EM
+  -- `criar_titulo_de_retencao`, UMA CASA SO -- eles estavam declarados aqui E
+  -- na nota de credito, e a divida 232 vai editar exatamente o `case` do DARF.
   v_uid      uuid;
   v_espaco   uuid;
   v_linhas   jsonb;
@@ -2199,9 +2349,14 @@ begin
   --  UM POR LINHA, e nao um agregado: cada retencao tem DARF proprio, prazo
   -- proprio e comprovante proprio, e um lancamento somado seria impossivel de
   -- conciliar com o comprovante que o cliente manda.
+  --  O RECORTE E DAQUI; A ESCRITA E DE `criar_titulo_de_retencao`. NAO HA
+  -- `valor > 0` NESTE `where`, e a ausencia e medida: na emissao a base de um
+  -- grupo e a soma dos itens daquele vencimento, que `montar_linhas_de_fatura`
+  -- nunca deixa chegar a zero -- retido `devido` com valor zero nao existe por
+  -- aqui. Na REAPURACAO existe (nota de credito integral zera a base), e por
+  -- isso o laco de la tem a condicao a mais.
   for v_r in
-    select ft.id as id, ft.tributo::text as trib, ft.vencimento as venc,
-           ft.setor_id as setor, ft.valor as valor, ft.aliquota as aliquota
+    select ft.id as id, ft.valor as valor
       from public.fatura_tributos ft
      where ft.fatura_id = v_fatura
        and ft.geracao   = 1
@@ -2209,98 +2364,12 @@ begin
        and ft.recolhimento = 'devido'
      order by ft.vencimento, ft.tributo, ft.setor_id
   loop
-    --  A CATEGORIA, PREGUICOSA E DE PROPOSITO: ela so nasce quando ha retencao
-    -- de verdade. Criada na emissao do Simples -- que nunca retem nada --, ela
-    -- ficaria como categoria vazia na DRE de toda empresa optante.
-    --  A BUSCA IGNORA `arquivada` e compara por `lower(btrim(...))`: o dono
-    -- pode ter criado a categoria a mao com caixa diferente, e criar uma
-    -- segunda partiria a DRE em duas linhas com o mesmo nome (divida 216).
-    if v_cat_ret is null then
-      select c.id into v_cat_ret
-        from public.categorias c
-       where c.espaco_id = v_espaco
-         and c.tipo = 'despesa'::public.tipo_categoria
-         and pg_catalog.lower(pg_catalog.btrim(c.nome))
-             = pg_catalog.lower(c_cat_retencao)
-       limit 1;
-      if v_cat_ret is null then
-        insert into public.categorias (espaco_id, nome, icone, cor, tipo)
-        values (v_espaco, c_cat_retencao, 'receipt', '#7c3aed',
-                'despesa'::public.tipo_categoria)
-        returning id into v_cat_ret;
-      end if;
-    end if;
-
-    --  `'saida'::public.tipo_transacao`, E NUNCA `'despesa'`. `'despesa'` e
-    -- valor de `tipo_categoria` -- o enum da CATEGORIA, que aparece tres linhas
-    -- acima neste mesmo bloco --, e trocar um pelo outro derruba toda emissao
-    -- com retencao em 22P02 em tempo de execucao, com o arquivo continuando a
-    -- parecer certo (3.2).
-    --  `coalesce(' - ' || v_cliente, '')` E NAO A CONCATENACAO NUA: `'a' ||
-    -- null` e NULL em SQL, `transacoes.descricao` e `not null`, e a emissao
-    -- morreria em 23502. Molde literal do titulo principal, e a diferenca entre
-    -- os dois e uma funcao que ninguem nota faltando.
-    --  E O VENCIMENTO VAI NA DESCRICAO pelo mesmo motivo do passo 8: sem ele,
-    -- as tres retencoes de IRRF de uma fatura de tres vencimentos ficam
-    -- IDENTICAS na tela de Lancamentos e alguem apaga duas achando duplicata.
-    insert into public.transacoes
-      (espaco_id, conta_id, categoria_id, valor, tipo, descricao, data,
-       efetivada, setor_id, criado_por, origem, origem_metadata)
-    values (
-      v_espaco, p_conta, v_cat_ret, v_r.valor,
-      'saida'::public.tipo_transacao,
-      'Retencao ' || pg_catalog.upper(v_r.trib) || ' - Fatura #' || v_numero
-        || coalesce(' - ' || v_cliente, '')
-        || ' (venc. ' || pg_catalog.to_char(v_r.venc, 'DD/MM/YYYY') || ')',
-      v_r.venc,
-      false,          --  PENDENTE, como o principal: o caixa sente no pagamento.
-      v_r.setor,      --  EXPLICITO -- o setor DO TITULO PRINCIPAL daquele grupo.
-      v_uid,
-      'manual'::public.origem_transacao,
-      --  `fonte='retencao_fatura'` E A MARCA DE LEITURA: e por ela que o 11.5
-      -- acha o que compensar e que o 0062_down limpa orfao. Quem APAGA (a T6)
-      -- usa a FK `fatura_tributos.transacao_id`, nunca esta marca.
-      pg_catalog.jsonb_build_object(
-        'fonte',     'retencao_fatura',
-        'fatura_id', v_fatura,
-        'tributo',   v_r.trib,
-        --  O `darf` E O `darf_observacao` SAO UM PAR, e sempre um dos dois e
-        -- nulo: ou o codigo e conhecido, ou a frase diz que nao e. ISS fica com
-        -- os DOIS nulos -- guia MUNICIPAL, e mandar "confirme o DARF" ali seria
-        -- falar do documento errado.
-        'darf',      case
-                       when v_r.trib = 'csrf' then c_darf_csrf
-                       when v_r.trib = 'irrf'
-                            and v_r.aliquota = c_irrf_servicos then c_darf_irrf
-                       else null
-                     end,
-        'darf_observacao',
-                     case
-                       when v_r.trib = 'irrf'
-                            and v_r.aliquota <> c_irrf_servicos
-                       then c_darf_incerto
-                       else null
-                     end,
-        'geracao',   1))
-    returning id into v_tx_ret;
-
-    --  NAO E REDUNDANTE, E A OMISSAO E SILENCIOSA -- molde literal do passo 8.
-    -- Com o setor do grupo nulo, `trg_preencher_setor` (0031:143-146) grava o
-    -- setor de `auth.uid()`, que aqui e O EMISSOR: toda retencao de item sem
-    -- setor cairia na DRE do setor pessoal de quem emitiu, sem excecao e sem
-    -- aviso.
-    --  E ELE RODA DENTRO DO LACO: um `if` unico, fora, olharia UM setor so e
-    -- deixaria os outros titulos com o setor do emissor.
-    if v_r.setor is null then
-      update public.transacoes set setor_id = null where id = v_tx_ret;
-    end if;
-
-    --  A LINHA DA APURACAO APONTA PARA O TITULO. E esta FK, e nao a marca de
-    -- `origem_metadata`, que a T6 usa para apagar: um `@>` que erre a forma
-    -- apaga ZERO linhas em silencio e deixa a despesa fantasma.
-    update public.fatura_tributos ft
-       set transacao_id = v_tx_ret
-     where ft.id = v_r.id;
+    --  UMA CASA SO PARA A ESCRITA: a categoria, a descricao, o
+    -- `origem_metadata` com o par `darf`/`darf_observacao`, a compensacao do
+    -- setor nulo e o `update` que aponta a linha para o titulo estao TODOS em
+    -- `criar_titulo_de_retencao`. Este corpo tinha o bloco inteiro copiado da
+    -- nota de credito ate a revisao da T6.
+    perform public.criar_titulo_de_retencao(v_r.id, p_conta, v_uid);
 
     v_ret_titulos := v_ret_titulos + 1;
     v_ret_valor   := v_ret_valor + v_r.valor;
@@ -2878,15 +2947,11 @@ declare
   c_alterado    constant text :=
     U&'o t\00EDtulo desta fatura foi alterado \00E0 m\00E3o no caixa; ajuste-o antes de creditar';
 
-  --  O QUE A REAPURACAO PRECISA -- 0062 -- molde LITERAL do passo 6.5 de
-  -- `emitir_fatura`: a categoria, os codigos de DARF e o fail-closed do 1708.
-  -- Duas redacoes da mesma regra divergem no primeiro ajuste.
-  c_cat_retencao constant text := 'Tributos retidos na fonte';
-  c_darf_irrf    constant text := '1708';
-  c_darf_csrf    constant text := '5952';
-  c_irrf_servicos constant numeric := 0.015;
-  c_darf_incerto constant text :=
-    U&'confirme o c\00F3digo do DARF com o contador';
+  --  O QUE A REAPURACAO PRECISA -- 0062 -- e a categoria, os codigos de DARF e
+  -- o fail-closed do 1708 NAO ESTAO MAIS AQUI: eles moram em
+  -- `criar_titulo_de_retencao`, que este corpo e o passo 6.5 da emissao
+  -- compartilham. "Duas redacoes da mesma regra divergem no primeiro ajuste", e
+  -- a divida 232 ja tem hora marcada para editar aquele `case`.
   --  AS DUAS CLAUSULAS PADRAO DA EXPLICACAO DO RETIDO, para serem TROCADAS na
   -- linha do retido a maior. `replace` e nao regex: em `U&'...'` a barra e o
   -- proprio escape, e `\s` nao compila.
@@ -2926,8 +2991,6 @@ declare
   v_base      jsonb;
   v_total_novo numeric(14,2);
   v_conta     uuid;
-  v_cat_ret   uuid;
-  v_tx_ret    uuid;
   v_efet_id   uuid;
   v_efet_valor numeric(14,2);
   v_reapurado numeric(14,2);
@@ -3397,83 +3460,38 @@ begin
     -- check `fatura_tributos_dispensa_sem_titulo` aceita e a ficha ja sabe ler
     -- como "titulo removido do caixa" (4.7). Inventar uma conta seria pior.
     if v_conta is not null then
-      select cl.nome into v_cliente
-        from public.clientes cl where cl.id = v_fatura.cliente_id;
+      --  `and ft.valor > 0` -- E ELE NAO E ZELO. A nota de credito INTEGRAL
+      -- leva a base do grupo a zero (`greatest(10000 - 10000, 0)`), e ai
+      -- `calcular_tributos_da_fatura` compara `0 <= retencao_valor_minimo` e,
+      -- com `irrf_regra_minimo = 'acumula'` (o DEFAULT da coluna), escolhe o
+      -- ramo `recolhimento := 'devido'` com valor ZERO. Sem esta condicao
+      -- nasceria uma `transacao` de R$ 0,00 no caixa, pendente, com carimbo de
+      -- DARF -- e `transacoes.valor` e `check (valor >= 0)`, entao nao ha erro:
+      -- a linha simplesmente APARECE em Lancamentos. E a despesa fantasma que
+      -- esta fase existe para impedir, de valor zero.
+      --   O PASSO 6.5 DA EMISSAO NAO PRECISA DELA e por isso nao a tem: la a
+      -- base de um grupo e a soma dos itens do vencimento, e
+      -- `montar_linhas_de_fatura` nunca deixa chegar a zero. A exposicao nasceu
+      -- com a reapuracao.
+      --   E A LINHA DA APURACAO FICA, com `recolhimento='devido'`, valor zero e
+      -- `transacao_id` nulo: o check `fatura_tributos_dispensa_sem_titulo`
+      -- aceita, e a ficha precisa dela para explicar que aquele tributo foi
+      -- apurado e nao virou DARF. O que nao pode nascer e o LANCAMENTO.
       for v_g in
-        select ft.id as id, ft.tributo::text as trib, ft.vencimento as venc,
-               ft.setor_id as setor, ft.valor as valor, ft.aliquota as aliquota
+        select ft.id as id
           from public.fatura_tributos ft
          where ft.fatura_id = p_fatura
            and ft.geracao   = v_nova
            and ft.natureza  = 'retido'
            and ft.recolhimento = 'devido'
            and ft.transacao_id is null
+           and ft.valor > 0
          order by ft.vencimento, ft.tributo, ft.setor_id
       loop
-        --  A CATEGORIA, PREGUICOSA E DE PROPOSITO -- e a busca ignora
-        -- `arquivada` e compara por `lower(btrim(...))`, senao a DRE parte em
-        -- duas linhas com o mesmo nome (divida 216).
-        if v_cat_ret is null then
-          select c.id into v_cat_ret
-            from public.categorias c
-           where c.espaco_id = v_espaco
-             and c.tipo = 'despesa'::public.tipo_categoria
-             and pg_catalog.lower(pg_catalog.btrim(c.nome))
-                 = pg_catalog.lower(c_cat_retencao)
-           limit 1;
-          if v_cat_ret is null then
-            insert into public.categorias (espaco_id, nome, icone, cor, tipo)
-            values (v_espaco, c_cat_retencao, 'receipt', '#7c3aed',
-                    'despesa'::public.tipo_categoria)
-            returning id into v_cat_ret;
-          end if;
-        end if;
-
-        insert into public.transacoes
-          (espaco_id, conta_id, categoria_id, valor, tipo, descricao, data,
-           efetivada, setor_id, criado_por, origem, origem_metadata)
-        values (
-          v_espaco, v_conta, v_cat_ret, v_g.valor,
-          'saida'::public.tipo_transacao,
-          'Retencao ' || pg_catalog.upper(v_g.trib) || ' - Fatura #' || v_fatura.numero
-            || coalesce(' - ' || v_cliente, '')
-            || ' (venc. ' || pg_catalog.to_char(v_g.venc, 'DD/MM/YYYY') || ')',
-          v_g.venc,
-          false,
-          v_g.setor,
-          v_uid,
-          'manual'::public.origem_transacao,
-          pg_catalog.jsonb_build_object(
-            'fonte',     'retencao_fatura',
-            'fatura_id', p_fatura,
-            'tributo',   v_g.trib,
-            'darf',      case
-                           when v_g.trib = 'csrf' then c_darf_csrf
-                           when v_g.trib = 'irrf'
-                                and v_g.aliquota = c_irrf_servicos then c_darf_irrf
-                           else null
-                         end,
-            'darf_observacao',
-                         case
-                           when v_g.trib = 'irrf'
-                                and v_g.aliquota <> c_irrf_servicos
-                           then c_darf_incerto
-                           else null
-                         end,
-            'geracao',   v_nova))
-        returning id into v_tx_ret;
-
-        --  NAO E REDUNDANTE, E A OMISSAO E SILENCIOSA: com o setor do grupo
-        -- nulo, `trg_preencher_setor` (0031:143-146) grava o setor de
-        -- `auth.uid()` -- aqui, o de quem emitiu o CREDITO. E ele roda DENTRO do
-        -- laco: um `if` unico, fora, olharia UM setor so.
-        if v_g.setor is null then
-          update public.transacoes set setor_id = null where id = v_tx_ret;
-        end if;
-
-        update public.fatura_tributos ft
-           set transacao_id = v_tx_ret
-         where ft.id = v_g.id;
+        --  UMA CASA SO PARA A ESCRITA -- a mesma auxiliar que o passo 6.5 da
+        -- emissao chama. Este bloco era copiado dela palavra por palavra ate a
+        -- revisao da T6.
+        perform public.criar_titulo_de_retencao(v_g.id, v_conta, v_uid);
       end loop;
     end if;
   end if;
@@ -3754,11 +3772,12 @@ grant execute on function public.previa_de_fatura(uuid, uuid[], jsonb, date)
 -- derrubou a 0055 em 04/09). Por isso o `revoke` vem ANTES do `grant`, e com a
 -- ASSINATURA COMPLETA em cada linha: assinatura errada nao acha nada, sai em
 -- silencio e deixa a funcao aberta.
---  AS QUATRO AUXILIARES NAO GANHAM `grant` NENHUM -- molde de
+--  AS CINCO AUXILIARES NAO GANHAM `grant` NENHUM -- molde de
 -- `contrato_congelado` (0057:1343) e de `montar_linhas_de_fatura` (0060:2117).
 -- `parametro_fiscal_vigente` devolve A LINHA INTEIRA, com RBT12 e a folha de 12
 -- meses da empresa; `calcular_tributos_da_fatura` le `cliente_documentos`, que
--- so o escopo `tudo` alcanca. As duas so podem ser chamadas de dentro.
+-- so o escopo `tudo` alcanca; e `criar_titulo_de_retencao` ESCREVE UMA SAIDA NO
+-- CAIXA. As cinco so podem ser chamadas de dentro.
 revoke all on function public.parametro_fiscal_vigente(uuid, date)
   from public, anon, authenticated;
 revoke all on function public.aliquota_efetiva_simples(text, numeric, date)
@@ -3766,6 +3785,11 @@ revoke all on function public.aliquota_efetiva_simples(text, numeric, date)
 revoke all on function public.fator_r_simples(numeric, numeric)
   from public, anon, authenticated;
 revoke all on function public.calcular_tributos_da_fatura(uuid, jsonb, numeric, uuid, uuid, date, public.parametros_fiscais)
+  from public, anon, authenticated;
+--  E A QUINTA, `criar_titulo_de_retencao`, com o motivo MAIS FORTE de todas:
+-- ela ESCREVE NO CAIXA. `execute` para `authenticated` seria porta para criar
+-- despesa arbitraria em qualquer espaco, com carimbo de retencao fiscal.
+revoke all on function public.criar_titulo_de_retencao(uuid, uuid, uuid)
   from public, anon, authenticated;
 
 --  AS TRES RPCs DA FASE -- `gravar_documento_de_cliente` inclusive, que e a
@@ -3834,10 +3858,13 @@ update public.cargos
 -- TODOS os casos -- nenhuma tabela nasce, e todos ficam vermelhos pelo mesmo
 -- motivo. Ver docs/HARNESS.md:165-181, que declara esta excecao.
 --
---  SAO VINTE E SEIS, e elas vao DO MENOS PARA O MAIS CARO: 1, 2, 3, 4,
--- 5, 6 (PARCIAL), 7 (COMPLETA na T4 -- as QUATRO policies republicadas E as
--- SETE funcoes da fase), 8, 9, 10 (PARCIAL), 11, 12, 13, 14 (PARCIAL), 15, 16,
--- 17, 18, 19, 20, 21, 22, 23, 24, 25 (COMPLETA na T5) e 26. TODA MENSAGEM DIZ O
+--  SAO VINTE E SEIS, e elas vao DO MENOS PARA O MAIS CARO: 1, 2, 3, 4, 5, 6,
+-- 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25 e 26.
+--  NENHUMA E PARCIAL DESDE A T6 -- a 6, a 10 e a 14 fecharam com as QUATRO RPCs
+-- republicadas, e a 7 passou a ler os corpos delas junto com as policies e as
+-- funcoes da fase. Este indice ja mentiu uma vez, dizendo "(PARCIAL)" em tres
+-- delas depois de o paragrafo de cima ter sido corrigido; e comentario-contrato
+-- dentro do bloco cuja assercao 14 existe para punir exatamente isso. TODA MENSAGEM DIZ O
 -- NUMERO ACHADO, nunca so "falhou": na passada em que o bloco aborta, o que
 -- sobra e a mensagem.
 --
@@ -4008,10 +4035,9 @@ begin
     end if;
   end loop;
 
-  --  7 (PARCIAL). NENHUMA CHAMADA A `posso_no_setor` SEM `coalesce` NAS QUATRO
+  --  7. NENHUMA CHAMADA A `posso_no_setor` SEM `coalesce` NAS QUATRO
   --    POLICIES REPUBLICADAS. `posso_no_setor` e `language sql` e devolve NULL
   --    com subselect vazio -- e o FAIL-OPEN de permissao registrado em 07/09.
-  --     A METADE DAS FUNCOES DESTA FASE ENTRA NA T4, quando elas existirem.
   --     A REGEX ACEITA A FORMA QUALIFICADA E A NAO QUALIFICADA: `pg_get_expr`
   --    nao repete o `public.` quando o schema esta no search_path, e uma regex
   --    so com `public\.` ficaria VERDE sobre a chamada crua.
@@ -4059,8 +4085,17 @@ begin
      where n.nspname = 'public'
        and p.proname in ('parametro_fiscal_vigente', 'aliquota_efetiva_simples',
                          'fator_r_simples', 'calcular_tributos_da_fatura',
+                         'criar_titulo_de_retencao',
                          'definir_parametros_fiscais', 'previa_fiscal',
-                         'gravar_documento_de_cliente')
+                         'gravar_documento_de_cliente',
+                         --  AS QUATRO RPCs DA 0060 REPUBLICADAS, e a ausencia
+                         -- delas aqui era um buraco: sao os corpos que a T5 e a
+                         -- T6 REESCREVERAM, cada um com chamadas a
+                         -- `posso_no_setor` na guarda de alcada. A rede tem de
+                         -- cobrir o proximo `create or replace`, nao so os de
+                         -- ontem.
+                         'emitir_fatura', 'cancelar_fatura',
+                         'emitir_credito_de_fatura', 'previa_de_fatura')
   loop
     if v_pred ~* 'if[[:space:]]+not[[:space:]]+(public\.)?posso_no_setor' then
       raise exception
@@ -4084,14 +4119,17 @@ begin
     end if;
   end loop;
 
-  --  8. AS SETE FUNCOES DA FASE EXISTEM, COM UMA ASSINATURA CADA. As QUATRO
-  --    auxiliares, as DUAS RPCs do plano e a SETIMA,
-  --    `gravar_documento_de_cliente` (a decisao de 08/09, 4.5).
+  --  8. AS OITO FUNCOES DA FASE EXISTEM, COM UMA ASSINATURA CADA. As QUATRO
+  --    auxiliares de calculo, as DUAS RPCs do plano, a SETIMA --
+  --    `gravar_documento_de_cliente` (a decisao de 08/09, 4.5) -- e a OITAVA,
+  --    `criar_titulo_de_retencao`, extraida na revisao da T6 do bloco que
+  --    estava duplicado entre a emissao e a nota de credito.
   --     A CONTAGEM POR NOME PEGA A SOBRECARGA SILENCIOSA: um tipo errado numa
   --    assinatura cria uma SEGUNDA funcao e deixa a original aberta ao PUBLIC,
   --    porque o `revoke` do Bloco K aponta para a assinatura escrita la.
   foreach v_tab in array array['parametro_fiscal_vigente', 'aliquota_efetiva_simples',
                                'fator_r_simples', 'calcular_tributos_da_fatura',
+                               'criar_titulo_de_retencao',
                                'definir_parametros_fiscais', 'previa_fiscal',
                                'gravar_documento_de_cliente'] loop
     select count(*) into v_n
@@ -4129,14 +4167,20 @@ begin
   --     folha da empresa e `cliente_documentos`, e so podem ser chamadas de
   --     dentro das RPCs `security definer`.
   foreach v_tab in array array['parametro_fiscal_vigente', 'aliquota_efetiva_simples',
-                               'fator_r_simples', 'calcular_tributos_da_fatura'] loop
+                               'fator_r_simples', 'calcular_tributos_da_fatura',
+                               --  A QUINTA, extraida na revisao da T6, e o
+                               -- motivo dela e o mais forte: ela ESCREVE UMA
+                               -- SAIDA NO CAIXA. `execute` para `authenticated`
+                               -- seria porta para criar despesa arbitraria em
+                               -- qualquer espaco, com carimbo de retencao.
+                               'criar_titulo_de_retencao'] loop
     select p.oid into v_oid
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname = v_tab;
     if has_function_privilege('authenticated', v_oid, 'execute')
        or has_function_privilege('anon', v_oid, 'execute') then
       raise exception
-        '0062: a auxiliar % ganhou execute -- ela devolve RBT12, folha e documento do cliente', v_tab;
+        '0062: a auxiliar % ganhou execute -- ela devolve RBT12, folha e documento do cliente, ou escreve no caixa', v_tab;
     end if;
     select count(*) into v_n
       from pg_proc p, aclexplode(p.proacl) a

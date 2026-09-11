@@ -3308,6 +3308,67 @@ test('caso 14: nota de credito de 50% REAPURA com os titulos PENDENTES -- geraca
   expect(depois.map((x) => x.valor).sort()).toEqual(['232.50', '75.00']);
 });
 
+// ── caso 14-b (o achado da revisao da T6) ───────────────────────────────────
+
+test('caso 14-b: nota de credito INTEGRAL nao cria titulo de retencao de R$ 0,00 -- a linha da apuracao fica, o lancamento nao nasce', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  //  `irrf_regra_minimo` fica no DEFAULT da coluna (`acumula`), que e o que
+  // torna o caminho alcancavel: com `dispensa`, a linha de base zero viraria
+  // `dispensado_minimo` e o `where` do laco ja a deixaria de fora por outro
+  // motivo -- o caso passaria sem exercitar a condicao que ele existe para
+  // provar.
+  await semearParametros(db, c.espaco, { csrfAliquota: null });
+  const cliente = await clienteComDocumento(db, c.espaco, 'Padaria Central PJ', { tipo: 'cnpj' });
+  await emitir(db, c, c.dono, { cliente, avulsos: [{ descricao: 'Servico', valor: 10000 }] });
+  const fatura = await faturaPorNumero(db, c, 1);
+  const principal = await principalDa(db, fatura);
+
+  //  A ANCORA DE QUE A ARMADILHA ESTA ARMADA: a geracao 1 tem UM titulo de
+  // retencao de verdade. Sem ela o caso creditaria uma fatura que nunca reteve
+  // nada e passaria por vacuidade.
+  const retAntes = await retencoesDa(db, fatura);
+  expect(retAntes.length).toBe(1);
+  expect(retAntes[0].valor).toBe('150.00');
+
+  //  O CREDITO INTEGRAL -- os R$ 10.000 inteiros. Efeito `titulo_removido`, e a
+  // base do grupo vai a `greatest(10000 - 10000, 0) = 0`.
+  const r = await creditar(db, c.dono, {
+    fatura,
+    titulo: principal,
+    valor: 10000,
+    motivo: 'servico nao prestado',
+  });
+  expect(r.efeito).toBe('titulo_removido');
+  expect(r.retencoes_mantidas).toBe('0');
+
+  //  A ANCORA POSITIVA, E ELA E O CENTRO DO CASO: a linha da apuracao da
+  // geracao 2 FICA. Com base zero, `calcular_tributos_da_fatura` compara
+  // `0 <= retencao_valor_minimo` e, com `irrf_regra_minimo = 'acumula'`,
+  // escolhe `recolhimento = 'devido'` -- valor ZERO e devido. A linha e
+  // historia fiscal: e ela que explica que o IRRF foi apurado e nao virou DARF.
+  // O `check fatura_tributos_dispensa_sem_titulo` aceita `devido` com
+  // `transacao_id` nulo.
+  const g2 = await linhasDaGeracao(db, fatura, 2);
+  const irrf2 = g2.find((l) => l.tributo === 'irrf');
+  expect(irrf2?.valor).toBe('0.00');
+  expect(irrf2?.base).toBe('0.00');
+  expect(irrf2?.recolhimento).toBe('devido');
+  expect(irrf2?.transacao_id).toBeNull();
+
+  //  E O LANCAMENTO NAO NASCE. Sem o `and ft.valor > 0` do laco, uma
+  // `transacao` de R$ 0,00 apareceria em Lancamentos, pendente e com carimbo de
+  // DARF -- `transacoes.valor` e `check (valor >= 0)`, entao nao ha erro
+  // nenhum: a despesa fantasma simplesmente aparece.
+  const retDepois = await retencoesDa(db, fatura);
+  expect(retDepois.length).toBe(0);
+  expect(await somaDasRetencoes(db, fatura)).toBe('0');
+
+  //  E A GERACAO 1 CONTINUA EXPLICAVEL -- append-only por geracao (4.6).
+  const g1 = await linhasDaGeracao(db, fatura, 1);
+  expect(g1.find((l) => l.tributo === 'irrf')?.valor).toBe('150.00');
+});
+
 // ── caso 15 ─────────────────────────────────────────────────────────────────
 
 test('caso 15: nota de credito com a retencao JA EFETIVADA -- o titulo NAO e tocado e a diferenca vira `retido_a_maior`', async () => {
