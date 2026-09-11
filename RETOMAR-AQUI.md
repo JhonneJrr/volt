@@ -1,5 +1,72 @@
 # RETOMAR AQUI
 
+## 🔄 FASE FISCAL EM CURSO — 7 de 13 tarefas, PAUSADA em 11/09 a pedido do dono
+
+**Nada aplicado em produção. Nada publicado no `master`.** A branch
+`worktree-empresa-polimento` está no `origin`, mas **desatualizada** — o push foi
+feito em `517cad6` e há commits depois dele.
+
+### Onde parou
+
+| | Tarefa | Commits |
+|---|---|---|
+| ✅ | T1 as nove puras | `f84202f` |
+| ✅ | T2 a `0061` e os testes do enum | `b75966e` |
+| ✅ | T3 `0062` parte 1 | `aa8d979` + `e21753c` |
+| ✅ | T4 `0062` parte 2 | `c7493c2` + `e478a07` |
+| ✅ | T5 `0062` parte 3 | `661d0df` + `c2e56fa` |
+| ✅ | T6 `0062` parte 4 | `517cad6` + `598ae8f` + `2f4d030` |
+| ✅ | T7 tipos e serviços | `22eeae3` + `382b203` |
+| ⬜ | **T8 hooks (`useFiscal.ts`) — É AQUI QUE RETOMA.** O brief já está gerado em `.superpowers/sdd/2026-09-08-fiscal/task-8-brief.md` | — |
+| ⬜ | T9 a T13 | — |
+| 🔒 | T14 aplicar em produção — **exige a palavra do dono na hora e janela fora do expediente** | — |
+
+**A `0062` está COMPLETA e provada:** 11 funções, Bloco M com 26 asserções, **43 casos
+verdes** em `migration-0062.spec.ts`, e `migration-0060.spec.ts` de volta ao verde sem
+nenhuma contagem alterada.
+
+### 🔴 As três decisões que mudaram o desenho DURANTE a execução
+
+1. **A escrita do documento do cliente passa por RPC `security definer`**
+   (`gravar_documento_de_cliente`, commit `6e2251d`). A T3 mediu que pelo PostgREST o
+   operador com `gerir_clientes` e sem escopo `tudo` **cria e não substitui** documento:
+   `update ... where` afeta zero linhas mesmo com o verbo, porque comando que lê coluna
+   aplica as policies de `select`. **O modo `cega` cobria exatamente o caso que não
+   funcionava.** Decisão do dono: trazer a RPC para esta fase. Dívidas 229 e 230 nascem
+   fechadas; a **231** (gravação sem autoria) fica aberta.
+2. **A doutrina do nulo do `CLAUDE.md` descrevia o mecanismo errado** (commit `5fd7a52`).
+   Medido: `x in (subselect VAZIO)` é **`false`**; o NULL vem de **argumento nulo**.
+   Corrigido em quatro lugares. ⚠️ **O `coalesce` continua obrigatório** — mudou a
+   explicação, não a regra.
+3. **A dívida 232 nasceu com dois defeitos do DARF:** o código fora dos serviços
+   profissionais agora vai **nulo** com observação ao lado, e a `explicacao` do IRRF cita
+   sempre *"RIR/2018 art. 714"* mesmo quando a alíquota é a do art. 716. Os dois só
+   fecham juntos, com a coluna `irrf_codigo_darf`.
+
+### 🔴 O placar que resume o método desta fase: QUATRO asserções frouxas
+
+Uma achada por revisão (T3, o `~` contra `OR` maiúsculo), **duas por sonda do próprio
+implementador** (T4, a seta de comentário; T5, o nome da função casando na prosa) e
+**uma pelo revisor externo Codex** (T6, a âncora positiva que não acompanhou a negativa).
+**Nenhuma apareceria em leitura de spec.** A pergunta que as achou é sempre a mesma:
+*"essa asserção consegue ficar vermelha? Por qual entrada?"*
+
+### ⚠️ Dívida estrutural achada na T7, e ela é maior que a fase
+
+`services/fiscal.ts` **não podia ser importado por teste unit de Node** — o
+`import { supabase }` no topo lê `import.meta.env`, que estoura fora do Vite. **É por
+isso que `traduzirErroDeFatura` (fase anterior) tem cobertura zero: era impossível.**
+O tradutor foi extraído para `services/fiscalErros.ts`. 🔴 **Todo tradutor que mora ao
+lado de um `import { supabase }` está no mesmo buraco — vale varrer `services/` no fecho.**
+
+### O ledger
+
+`.superpowers/sdd/2026-09-08-fiscal/progress.md` tem tudo: as sete rulings, os minors
+diferidos por tarefa, e o que cada revisão achou. **É o mapa de recuperação se o contexto
+se perder.**
+
+---
+
 ## ✅ FASE FATURAMENTO FECHADA, APLICADA E PUBLICADA — 07/09
 
 Fecha o setor **10** do mapa: `10.1` a `10.5` cobertos, `10.6` (envio ao
