@@ -622,3 +622,26 @@ editável pelo app?"*).
 premissa exposta para o orquestrador conferir.** Conferi: nenhuma chamada de
 edição inline manda `data` — a premissa **não** se confirmou por aquele
 caminho, e o achado ficou para adjudicação com essa nota.
+
+### 13.6 ⚠️ O Codex NÃO expõe cota restante — não procure de novo
+
+Diferente do `agy` (que tem `--print "/usage"` e devolve a janela semanal e a
+de 5h, e é por isso que a statusline mostra `agy 5h` e `agy 7d`), **o Codex CLI
+0.153.4 não expõe percentual de limite em modo não interativo.**
+
+Conferido em 11/09, nestas cinco fontes, todas negativas:
+
+| Onde olhei | O que tem |
+|---|---|
+| eventos `--json` do `exec` | só `usage` do turno (`input_tokens`, `cached_input_tokens`, `output_tokens`) — **nada de limite** |
+| `~/.codex/state_5.sqlite` | threads, projects, artifacts. Nenhuma tabela de cota |
+| `~/.codex/logs_2.sqlite` | zero linhas com `rate_limit`, `x-codex` ou `quota` |
+| `codex login status` | só *"Logged in using ChatGPT"* |
+| `codex app-server generate-json-schema` | não produziu saída |
+
+🔴 **O que ele DÁ é consumo por rodada**, não saldo: a saída de texto termina
+em `tokens used`, e o `--json` traz o número exato por turno.
+
+⚠️ **Decisão do dono em 11/09: a statusline fica como está.** Mostrar consumo no
+lugar de saldo seria entregar uma coisa no lugar de outra. Se um dia o CLI
+passar a expor limite (havia `0.154.0` disponível na época), aí vale rever.
