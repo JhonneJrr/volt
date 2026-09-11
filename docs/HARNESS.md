@@ -519,3 +519,106 @@ Consultar ao vivo travaria a UI e gastaria chamada.
 naquela janela. Ausência = janela intacta → grava 100, **mas só quando a linha
 semanal veio junto**, que é a prova de que a consulta funcionou. Consulta que
 falha grava `?`; nunca inventar 100 em cima de erro.
+
+---
+
+## 13. O assento CODEX (11/09) — o terceiro auditor externo
+
+Instalado e logado desde 11/09: `codex-cli 0.153.4`, npm global, modelo
+`gpt-5.6-sol`. Ponte: **`~/.claude/scripts/codex-auditor.ps1`**.
+
+Ele entra nos **quatro** papéis, por decisão do dono em 11/09:
+
+| Papel | Sandbox | Para quê |
+|---|---|---|
+| `auditoria` | `read-only` | spec/plano antes de virar código, ao lado dos dois Gemini |
+| `revisao-tarefa` | `read-only` | **segunda opinião** sobre o mesmo diff que o revisor Claude leu |
+| `revisao-branch` | `read-only` | a revisão ampla do fecho de fase |
+| `sonda` | `workspace-write` | medir/experimentar em worktree **cópia** |
+
+### 13.1 🔴 O que o diferencia do assento Gemini: saída com schema
+
+`--output-schema <FILE>` obriga a resposta final a um JSON Schema
+(`~/.claude/scripts/moldes/codex-achados.schema.json`). Isso não é enfeite:
+
+- cada achado carrega **`citacao_literal`** e **`base_da_conclusao`**
+  (`medido` / `lido_no_codigo` / `inferido`), então dá para separar o que foi
+  **medido** do que foi **imaginado** sem ler prosa;
+- o achado do Codex vira registro comparável **mecanicamente** com o do
+  revisor Claude sobre o mesmo diff.
+
+⚠️ **Medido na primeira rodada (11/09): quando ele não conseguiu ler o diff,
+devolveu ZERO achados e listou o que não pôde conferir, em vez de inventar.**
+É o oposto do que o assento Gemini já fez (achado verdadeiro com citação
+falsa). O schema é o que compra esse comportamento — não abra mão dele.
+
+### 13.2 🔴 A CONTENÇÃO — leia antes de apontar para qualquer lugar
+
+**`-C` NÃO contém leitura. Não é fronteira.** Medido em 11/09: assento
+apontado para o worktree, pedido para ler arquivo fora da raiz — leu e
+devolveu o conteúdo. `read-only` impede **escrita**; leitura alcança qualquer
+arquivo da máquina.
+
+Tentativa de fechar, e por que falhou: `CODEX_HOME` próprio com `trust_level`
+declarado só para o repo deixa o assento **cego até dentro do repo** (tudo vira
+`blocked by policy`). `--ignore-user-config` tem o mesmo efeito, e o sintoma
+(`0 bytes`, achado nenhum) **parece prompt ruim e é ambiente**. Hoje é tudo ou
+nada.
+
+🔴 **Logo, dos três controles que o `CLAUDE.md` lista — o que você manda, o
+diretório de trabalho, e segredo fora do alcance — o do meio NÃO EXISTE**, nem
+aqui nem no `agy`. Sobram dois.
+
+⚠️ **O dono foi informado em 11/09, com a medição na mão, e decidiu manter o
+`credenciais-supabase.secret.txt` onde está, aceitando o risco** — mesma
+decisão consciente que tomou para o `agy` em 03/09. **Não reabrir sozinho.**
+
+A `TRAVA 1` do script (recusa quando acha segredo debaixo de `-Repo`) continua
+valendo, mas saiba o que ela é: **quebra-molas contra distração**, não
+fronteira. A proteção real é o prompt.
+
+### 13.3 As três pegadinhas do CLI, medidas
+
+1. **`codex exec` e `codex exec review` têm PARSERS DIFERENTES.** `review` não
+   aceita `--sandbox` nem `-C`.
+2. 🔴 **`--commit <SHA>` e `[PROMPT]` são mutuamente exclusivos** no `review`
+   (*"cannot be used with"*). Ou a revisão nativa dele, ou instrução própria.
+   **Por isso todos os papéis usam `codex exec`** e a revisão recebe o diff
+   **como arquivo** — o mesmo `review-<base>..<head>.diff` que o revisor Claude
+   lê. Dois revisores, um artefato: é o que torna a divergência comparável.
+3. **O diff PRECISA morar debaixo de `-Repo`** (o script o põe em
+   `.superpowers/codex/`). Fora dali o assento não abre.
+4. **O schema estrito da API não aceita campo opcional:** toda propriedade tem
+   de estar em `required`; "não se aplica" é **string vazia**.
+
+### 13.4 Como chamar (e o porquê do `-PreencherJson`)
+
+```
+pwsh -NoProfile -Command "& 'C:\Users\felip\.claude\scripts\codex-auditor.ps1' `
+  -Papel revisao-tarefa -Commit <sha> `
+  -PromptFile '...\moldes\codex-revisao-tarefa.txt' `
+  -SchemaFile '...\moldes\codex-achados.schema.json' `
+  -PreencherJson '{\"HEAD\":\"<sha>\",\"O_QUE_A_TAREFA_PEDIA\":\"...\"}' `
+  -SegredoLiberado 'app\.env' -OutFile '...\saidas\codex-<tarefa>.json'"
+```
+
+⚠️ **Use `-PreencherJson`, não `-Preencher`.** Hashtable do PowerShell **não
+sobrevive ao bash**: `@{A='1'; B='2'}` chega partido por espaço. Medido em 11/09.
+
+⚠️ **`-SegredoLiberado` é reconhecimento, não atalho.** Ele existe para o
+`.env` de front (que costuma ter só URL e ANON KEY, as duas já no bundle do
+cliente). **Reconhecer sem olhar é pior que não ter a trava** — o próximo copia
+o comando com a flag junto e nunca mais pergunta o que tem lá.
+
+### 13.5 O que a primeira rodada real entregou (11/09, commit `517cad6`)
+
+337s, 2 achados **que o revisor Claude não tinha achado** — os dois sobre um
+trecho que o outro revisor tinha **elogiado** (o recorte do crédito por
+*snapshot* de data). E marcou honestamente como `falhou` a checagem da premissa
+que não conseguiu confirmar sozinho (*"a data de uma transação efetivada é
+editável pelo app?"*).
+
+🔴 **É esse o valor do assento: divergência sobre o mesmo código, com a
+premissa exposta para o orquestrador conferir.** Conferi: nenhuma chamada de
+edição inline manda `data` — a premissa **não** se confirmou por aquele
+caminho, e o achado ficou para adjudicação com essa nota.
