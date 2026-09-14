@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import { totalDosItens } from '../faturamento';
+import type { LinhaDeTributo } from '../fiscal';
 import type { DataHoraISO, DataISO, UUID } from '../../types';
 
 /**
@@ -302,13 +303,66 @@ export interface ParametrosDeSelecaoDeFatura {
   vencimento: DataISO;
 }
 
+/** Um item da prévia (§10.1), com o pro rata linha a linha (dívida 195). */
+export interface ItemDePrevia {
+  descricao: string;
+  contrato_numero: number | null;
+  setor: string | null;
+  competencia: DataISO | null;
+  vencimento: DataISO;
+  valor: number;
+  valor_integral: number;
+  pro_rata_dias: number | null;
+  pro_rata_dias_base: number | null;
+}
+
+/** Um título que vai nascer, na prévia (a pergunta que N4 criou). */
+export interface TituloDePrevia {
+  vencimento: DataISO;
+  setor: string | null;
+  valor: number;
+}
+
+/** Uma parcela do pedido de origem que a D3 vai apagar para sempre (dívida 198/201). */
+export interface ParcelaDePrevia {
+  pedido_numero: number | null;
+  parcela_numero: number;
+  vencimento: DataISO;
+  valor: number;
+}
+
+/**
+ * O retorno de `previa_de_fatura` (§8.6, N6) -- SÓ LEITURA, as MESMAS guardas
+ * e a MESMA conta de pro rata de `emitirFatura`. 🔴 Desde a 0062 (T7 no
+ * banco, T9 aqui): `tributos` e `liquido_previsto` -- a MESMA
+ * `calcular_tributos_da_fatura` que a emissão chama.
+ *
+ * `tributos` é `LinhaDeTributo[]` (T1, `lib/fiscal.ts`) -- a porta única
+ * para separar incidente de retido é `agruparTributos`, e ela EXIGE
+ * `geracao` para achar a geração vigente. Como a prévia nunca persiste,
+ * `calcular_tributos_da_fatura` não devolve essa coluna (0062:844-861,
+ * `returns table` sem `geracao`) -- por isso `previaDeFatura`, abaixo, grava
+ * `geracao: 1` em cada linha antes de devolver. NÃO é uma soma nem uma conta
+ * nova: é só o campo que a porta única precisa para tratar o lote único da
+ * simulação como "a geração vigente" dela mesma.
+ */
+export interface ResultadoPrevia {
+  total: number;
+  itens: ItemDePrevia[];
+  titulos: TituloDePrevia[];
+  parcelas_a_substituir: number;
+  parcelas: ParcelaDePrevia[];
+  tributos: LinhaDeTributo[];
+  liquido_previsto: number | string;
+}
+
 /**
  * A prévia (§8.6, N6) -- SÓ LÊ, com as MESMAS guardas e a MESMA conta de
  * pro rata de `emitirFatura`. `useMutation`, nunca `useQuery` (§10.5): é
  * `security definer`, levanta `42501` e depende de uma seleção que o usuário
  * está montando.
  */
-export async function previaDeFatura(params: ParametrosDeSelecaoDeFatura) {
+export async function previaDeFatura(params: ParametrosDeSelecaoDeFatura): Promise<ResultadoPrevia> {
   const { data, error } = await supabase.rpc('previa_de_fatura', {
     p_cliente: params.cliente_id,
     p_cobrancas: params.cobrancas,
@@ -316,7 +370,13 @@ export async function previaDeFatura(params: ParametrosDeSelecaoDeFatura) {
     p_vencimento: params.vencimento,
   });
   if (error) throw error;
-  return data;
+  const bruta = data as unknown as Omit<ResultadoPrevia, 'tributos'> & {
+    tributos: Array<Omit<LinhaDeTributo, 'geracao'>>;
+  };
+  // Ver o docblock de `ResultadoPrevia` acima: `geracao` não vem do banco
+  // nesta rota (a prévia não persiste), e é gravada aqui, constante, para
+  // `agruparTributos` funcionar sem reimplementar a conta.
+  return { ...bruta, tributos: bruta.tributos.map((t) => ({ ...t, geracao: 1 })) };
 }
 
 export interface ParametrosDeEmissaoDeFatura extends ParametrosDeSelecaoDeFatura {
@@ -326,8 +386,26 @@ export interface ParametrosDeEmissaoDeFatura extends ParametrosDeSelecaoDeFatura
   contrato_origem_id: UUID | null;
 }
 
-/** Emite a fatura do CLIENTE (§10.4, N5). Devolve `{numero, titulos, parcelas_neutralizadas, parcelas_mantidas, pro_rata}` -- objeto, não número. */
-export async function emitirFatura(params: ParametrosDeEmissaoDeFatura) {
+/**
+ * O retorno de `emitir_fatura` (§10.4, N5) -- SETE chaves, sempre presentes
+ * desde a 0062. 🔴 `retencoes` (dinheiro, o quanto o cliente retém) e
+ * `titulos_de_retencao` (quantos lançamentos de retenção nasceram no caixa)
+ * são desde a 0062 (T7 no banco, T9 aqui) -- os dois DIVERGEM de propósito
+ * (o piso de retenção mínima de §7.2 agrupa por vencimento antes de virar
+ * lançamento), então nunca derive um do outro.
+ */
+export interface ResultadoEmissao {
+  numero: number;
+  titulos: number;
+  parcelas_neutralizadas: number;
+  parcelas_mantidas: number;
+  pro_rata: boolean;
+  retencoes: number;
+  titulos_de_retencao: number;
+}
+
+/** Emite a fatura do CLIENTE (§10.4, N5). Devolve `ResultadoEmissao` -- objeto, não número. */
+export async function emitirFatura(params: ParametrosDeEmissaoDeFatura): Promise<ResultadoEmissao> {
   const { data, error } = await supabase.rpc('emitir_fatura', {
     p_cliente: params.cliente_id,
     p_conta: params.conta_id,
@@ -338,7 +416,7 @@ export async function emitirFatura(params: ParametrosDeEmissaoDeFatura) {
     p_contrato_origem: params.contrato_origem_id,
   });
   if (error) throw error;
-  return data;
+  return data as unknown as ResultadoEmissao;
 }
 
 /** O void (§9.2) -- devolve quantas cobranças voltaram ao plano. */
@@ -357,12 +435,23 @@ export interface ParametrosDeCreditoDeFatura {
 }
 
 /**
- * A nota de crédito (§10.5). Devolve `{numero, efeito, saldo_do_titulo,
- * saldo_da_fatura}` -- 🔴 `saldo_do_titulo` é `number | null` (nulo no
- * efeito `'sem_titulo'`, a chave presente, o valor não); `saldo_da_fatura`
- * é `number` puro, porque a fatura sempre existe.
+ * O retorno de `emitir_credito_de_fatura` (§10.5). 🔴 `saldo_do_titulo` é
+ * `number | null` (nulo no efeito `'sem_titulo'`, a chave presente, o valor
+ * não); `saldo_da_fatura` é `number` puro, porque a fatura sempre existe.
+ * `retencoes_mantidas` é desde a 0062 (T7 no banco, T9 aqui) -- QUANTOS
+ * títulos de retenção JÁ EFETIVADOS a reapuração preservou (§4.10.2.1/
+ * §4.10.2.2). Sempre presente, inclusive zero.
  */
-export async function emitirCreditoDeFatura(params: ParametrosDeCreditoDeFatura) {
+export interface ResultadoCredito {
+  numero: number;
+  efeito: CreditoDeFaturaLinha['efeito'];
+  saldo_do_titulo: number | null;
+  saldo_da_fatura: number;
+  retencoes_mantidas: number;
+}
+
+/** A nota de crédito (§10.5). Devolve `ResultadoCredito`. */
+export async function emitirCreditoDeFatura(params: ParametrosDeCreditoDeFatura): Promise<ResultadoCredito> {
   const { data, error } = await supabase.rpc('emitir_credito_de_fatura', {
     p_fatura: params.fatura_id,
     p_titulo: params.titulo_id,
@@ -370,7 +459,7 @@ export async function emitirCreditoDeFatura(params: ParametrosDeCreditoDeFatura)
     p_motivo: params.motivo,
   });
   if (error) throw error;
-  return data;
+  return data as unknown as ResultadoCredito;
 }
 
 /**
@@ -433,11 +522,23 @@ const TEXTOS_22023: Record<string, string> = {
  * literal de `traduzirErroDeContrato` (`lib/services/contratos.ts:606`).
  *
  * `22023` -- a tabela `TEXTOS_22023` acima, chave pelo `message` cru e
- * exato.
+ * exato. 🔴 SEM CHAVE, a mensagem crua é devolvida (nunca o texto genérico) --
+ * conserto da T9, molde de `traduzirErroFiscal`
+ * (`services/fiscalErros.ts:82`, achado da revisão da T7): as DINÂMICAS
+ * desta fase -- as DUAS que `previa_de_fatura`/`emitir_fatura` herdam de
+ * `calcular_tributos_da_fatura` (parâmetro fiscal ausente citando a data,
+ * tomador indefinido citando o cliente, §5.2) -- não cabem numa chave exata
+ * porque interpolam `%s`, e escondê-las atrás de "verifique os dados
+ * informados" jogaria fora justamente a orientação que a `0062` foi escrita
+ * para dar. Antes da T9 este ramo caía sempre no genérico sem chave --
+ * mesmo defeito de `traduzirErroFiscal` antes do conserto da T7, só que de
+ * fase anterior.
  * `55000` -- ramo próprio: void sobre fatura com título recebido, void sobre
- * fatura com crédito, título alterado à mão no caixa, e a conferência do
- * total gravado. As mensagens já saem prontas do banco -- devolve a mensagem
- * crua.
+ * fatura com crédito, título alterado à mão no caixa, a conferência do total
+ * gravado, e 🔴 desde a `0062` (guarda 10 de `cancelar_fatura`, §4.10.2.1) o
+ * void sobre fatura com RETENÇÃO JÁ EFETIVADA -- a mensagem ensina os DOIS
+ * caminhos (estornar a baixa ou emitir nota de crédito). As mensagens já
+ * saem prontas do banco -- devolve a mensagem crua.
  * `42501` -- ramo próprio: as guardas de alçada (setor e "sem verbo"). A de
  * setor NOMEIA o setor -- um texto genérico esconderia justamente o que o
  * gestor precisa saber para agir, então devolve a mensagem crua.
@@ -457,7 +558,7 @@ export function traduzirErroDeFatura(erro: unknown): string {
       : '';
 
   if (codigo === '22023') {
-    return TEXTOS_22023[bruta] ?? 'Não foi possível salvar: verifique os dados informados.';
+    return TEXTOS_22023[bruta] ?? (bruta.trim() !== '' ? bruta : 'Não foi possível salvar: verifique os dados informados.');
   }
   if (codigo === '55000') {
     return bruta.trim() !== '' ? bruta : 'Não foi possível concluir: a fatura mudou de estado.';

@@ -14,6 +14,8 @@ import {
   type ParametrosDeCreditoDeFatura,
   type ParametrosDeEmissaoDeFatura,
   type ParametrosDeSelecaoDeFatura,
+  type ResultadoCredito,
+  type ResultadoEmissao,
 } from '../services/faturamento';
 import { CHAVE_CONTRATOS } from './useContratos';
 import { CHAVE_PEDIDOS } from './useVendas';
@@ -138,10 +140,11 @@ function invalidarFaturamento(queryClient: ReturnType<typeof useQueryClient>, es
  * parcela e escreveu `substituida_por_fatura_id`, e esquecer esta ultima
  * deixa a tela de Vendas mostrando recebiveis que nao existem mais.
  *
- * O aviso tem TRES metades INDEPENDENTES (§8.5) -- o numero nunca decide a
- * palavra: `titulos` sempre aparece; `parcelas_neutralizadas` so entra se
- * > 0; `parcelas_mantidas` so entra se > 0. E o numero vem do RETORNO da RPC,
- * nunca do que a tela pediu.
+ * O aviso tem QUATRO metades INDEPENDENTES (§8.5, a quarta desde a T9) -- o
+ * numero nunca decide a palavra: `titulos` sempre aparece;
+ * `parcelas_neutralizadas` so entra se > 0; `titulos_de_retencao` so entra
+ * se > 0; `parcelas_mantidas` so entra se > 0. E o numero vem do RETORNO da
+ * RPC, nunca do que a tela pediu.
  */
 export function useEmitirFatura(espacoId: UUID | null) {
   const queryClient = useQueryClient();
@@ -214,16 +217,26 @@ function formatDiaMes(iso: DataISO | null): string {
   return `${dia}/${mes}`;
 }
 
-/** As TRES metades independentes de §8.5 -- o numero nunca decide a palavra. */
-function montarAvisoDeEmissao(resultado: {
-  numero: number;
-  titulos: number;
-  parcelas_neutralizadas: number;
-  parcelas_mantidas: number;
-}): string {
+/**
+ * As QUATRO metades independentes -- o numero nunca decide a palavra. 🔴
+ * `titulos_de_retencao` e a metade nova da T9 (fato 2): o aviso de sucesso
+ * dizia so "N titulos a receber" e nao contava que titulos de RETENCAO
+ * tambem nasceram no caixa -- metade PROPRIA, nunca somada aos titulos
+ * principais (`retencoes`, o valor em dinheiro, fica so no tipo por
+ * enquanto -- nenhuma tela desta tarefa precisa dele em texto).
+ */
+function montarAvisoDeEmissao(resultado: ResultadoEmissao): string {
   const partes = [`Fatura ${resultado.numero} emitida — ${resultado.titulos} títulos a receber`];
   if (resultado.parcelas_neutralizadas > 0) {
     partes.push(`${resultado.parcelas_neutralizadas} parcelas do pedido de origem foram substituídas`);
+  }
+  if (resultado.titulos_de_retencao > 0) {
+    const pluralRetencao = resultado.titulos_de_retencao > 1;
+    partes.push(
+      `${resultado.titulos_de_retencao} título${pluralRetencao ? 's' : ''} de retenção criado${
+        pluralRetencao ? 's' : ''
+      } — confira em Lançamentos`,
+    );
   }
   if (resultado.parcelas_mantidas > 0) {
     const plural = resultado.parcelas_mantidas > 1;
@@ -237,10 +250,7 @@ function montarAvisoDeEmissao(resultado: {
 }
 
 /** Os QUATRO textos fixos de §9.3, por `efeito` -- nunca deduzido, sempre a chave gravada pela RPC. */
-function montarAvisoDeCredito(
-  resultado: { numero: number; efeito: string; saldo_do_titulo: number | null },
-  variaveis: VariaveisDeCreditoDeFatura,
-): string {
+function textoBaseDoCredito(resultado: ResultadoCredito, variaveis: VariaveisDeCreditoDeFatura): string {
   switch (resultado.efeito) {
     case 'titulo_reduzido':
       return `Crédito ${resultado.numero} emitido — o título que vence em ${formatDiaMes(
@@ -259,6 +269,25 @@ function montarAvisoDeCredito(
     default: // 'sem_titulo'
       return `Crédito ${resultado.numero} emitido — esta fatura não tinha título no caixa; nada mudou nas contas.`;
   }
+}
+
+/**
+ * Os QUATRO textos fixos de §9.3, por `efeito`, MAIS a metade independente
+ * da T9 (fato 3): `retencoes_mantidas` conta os títulos de retenção JÁ
+ * EFETIVADOS que a reapuração preservou (§4.10.2.1/§4.10.2.2) -- e isso vale
+ * para QUALQUER `efeito`, então entra por fora do `switch`, nunca dentro de
+ * um dos quatro casos (a nota de crédito contra retenção já paga é
+ * justamente o caso em que o número pareceria errado sem esta metade).
+ */
+function montarAvisoDeCredito(resultado: ResultadoCredito, variaveis: VariaveisDeCreditoDeFatura): string {
+  const base = textoBaseDoCredito(resultado, variaveis);
+  if (resultado.retencoes_mantidas === 0) return base;
+  const plural = resultado.retencoes_mantidas > 1;
+  return `${base} ${resultado.retencoes_mantidas} retenç${plural ? 'ões' : 'ão'} já paga${
+    plural ? 's' : ''
+  } não fo${plural ? 'ram' : 'i'} desfeita${
+    plural ? 's' : ''
+  } — o crédito do que foi recolhido a maior fica para a apuração.`;
 }
 
 export { ehTabelaAusente } from '../tabelaAusente';

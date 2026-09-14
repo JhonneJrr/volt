@@ -3,7 +3,8 @@ import { Plus, X } from 'lucide-react';
 import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../components/ui';
 import { Dialog } from '../../gastos/components/Dialog';
 import { useEmitirFatura, usePreviaDeFatura } from '../../../lib/hooks/useFaturamento';
-import { traduzirErroDeFatura, type CobrancaFaturavel } from '../../../lib/services/faturamento';
+import { traduzirErroDeFatura, type CobrancaFaturavel, type ResultadoPrevia } from '../../../lib/services/faturamento';
+import { agruparTributos, liquidoPrevisto } from '../../../lib/fiscal';
 import { formatBRL, parseValorBRL } from '../../../lib/format';
 import type { Conta } from '../../../types/conta';
 import type { DataISO, UUID } from '../../../types';
@@ -40,39 +41,6 @@ interface ItemAvulsoLinha {
   descricao: string;
   valor: string;
   vencimento: string;
-}
-
-interface ItemDePrevia {
-  descricao: string;
-  contrato_numero: number | null;
-  setor: string | null;
-  competencia: string | null;
-  vencimento: DataISO;
-  valor: number;
-  valor_integral: number;
-  pro_rata_dias: number | null;
-  pro_rata_dias_base: number | null;
-}
-
-interface TituloDePrevia {
-  vencimento: DataISO;
-  setor: string | null;
-  valor: number;
-}
-
-interface ParcelaDePrevia {
-  pedido_numero: number | null;
-  parcela_numero: number;
-  vencimento: DataISO;
-  valor: number;
-}
-
-interface ResultadoPrevia {
-  total: number;
-  itens: ItemDePrevia[];
-  titulos: TituloDePrevia[];
-  parcelas_a_substituir: number;
-  parcelas: ParcelaDePrevia[];
 }
 
 /** `DD/MM`, por split de string -- NUNCA `new Date(iso)` (UTC-3 desloca um dia). */
@@ -161,7 +129,11 @@ export function DialogoEmitirFatura({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, clienteId, vencimento, JSON.stringify(cobrancaIds), JSON.stringify(itensAvulsosValidos)]);
 
-  const resultado = previa.data as ResultadoPrevia | undefined;
+  // `previaDeFatura` (services/faturamento.ts) já declara `Promise<ResultadoPrevia>`
+  // -- sem cast: o cast manual era o próprio defeito do fato 1 (T9), porque
+  // um tipo escrito à mão à parte perdia `tributos`/`liquido_previsto` sem o
+  // TypeScript reclamar.
+  const resultado = previa.data;
   const previaPronta = resultado !== undefined && !previa.isPending;
   const semNadaSelecionado = cobrancaIds.length === 0 && itensAvulsosValidos.length === 0;
 
@@ -364,28 +336,57 @@ export function DialogoEmitirFatura({
           />
         </div>
 
-        <PreviaDeFatura resultado={resultado} pendente={previa.isPending} semNadaSelecionado={semNadaSelecionado} />
+        <PreviaDeFatura
+          resultado={resultado}
+          pendente={previa.isPending}
+          semNadaSelecionado={semNadaSelecionado}
+          erro={previa.error}
+        />
       </div>
     </Dialog>
   );
 }
 
 /**
- * A prévia -- quatro metades (§10.1): total, itens (com o pro rata linha a
- * linha), títulos que vão nascer, e as parcelas do pedido que a D3 vai
- * apagar. 🔴 A lista nominal das parcelas é a ÚNICA coisa desta fase com
- * destaque visual -- a D3 é irreversível (dívida 198).
+ * A prévia -- cinco metades (§10.1): total, itens (com o pro rata linha a
+ * linha), títulos que vão nascer, as parcelas do pedido que a D3 vai apagar,
+ * e o rodapé bruto/retenções/líquido (T9, fato 1). 🔴 A lista nominal das
+ * parcelas é a ÚNICA coisa desta fase com destaque visual -- a D3 é
+ * irreversível (dívida 198).
+ *
+ * 🔴 **Fato 5 (T9):** `erro` distingue CARREGANDO de RECUSADO -- antes desta
+ * tarefa, um `previa_de_fatura` recusado (`22023`, guardas 13/14 herdadas de
+ * `calcular_tributos_da_fatura`) deixava `resultado` `undefined` para
+ * sempre, e o `if (resultado === undefined)` só sabia dizer "carregando":
+ * skeleton pulsando pra sempre, sem uma palavra sobre o que corrigir. A
+ * ordem dos dois `if` importa -- ERRO primeiro: um erro deixa `resultado`
+ * `undefined` também, então invertida a recusa nunca apareceria. O ramo de
+ * erro é `role="alert"` (molde do bloco de `emitir.isError`, acima nesta
+ * mesma tela) -- NUNCA `role="status"`: a mensagem que bloqueia a emissão
+ * não é um status. O botão "Emitir fatura" continua desabilitado (o certo:
+ * a emissão falharia com o mesmo `22023`) -- o que muda é o operador saber
+ * por quê.
  */
 function PreviaDeFatura({
   resultado,
   pendente,
   semNadaSelecionado,
+  erro,
 }: {
   resultado: ResultadoPrevia | undefined;
   pendente: boolean;
   semNadaSelecionado: boolean;
+  erro: unknown;
 }) {
   if (semNadaSelecionado) return null;
+
+  if (erro !== null && erro !== undefined) {
+    return (
+      <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+        {traduzirErroDeFatura(erro)}
+      </p>
+    );
+  }
 
   if (resultado === undefined) {
     return (
@@ -395,6 +396,15 @@ function PreviaDeFatura({
       </div>
     );
   }
+
+  // O rodapé bruto/retenções/líquido (T9, fato 1) -- SEMPRE por
+  // `agruparTributos`/`liquidoPrevisto` (T1, `lib/fiscal.ts`), a PORTA
+  // ÚNICA: nenhuma soma de tributo é escrita aqui. `retencoes` é derivada
+  // por SUBTRAÇÃO de dois números já prontos (bruto e líquido) -- exibição,
+  // não conta de tributo -- e em centavos inteiros, como o resto do repo.
+  const gruposDeTributo = agruparTributos(resultado.tributos);
+  const liquido = liquidoPrevisto(resultado.total, gruposDeTributo);
+  const retencoes = (Math.round(resultado.total * 100) - Math.round(Number(liquido) * 100)) / 100;
 
   return (
     <div className="flex flex-col gap-4" aria-busy={pendente}>
@@ -469,6 +479,26 @@ function PreviaDeFatura({
           </ul>
         </section>
       ) : null}
+
+      {/* O rodapé bruto -> retenções -> líquido (T9, §8.1). Textos fixos,
+          copiados literalmente do plano. */}
+      <section
+        data-testid="fatura-previa-rodape-tributos"
+        className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-4 text-sm"
+      >
+        <div className="flex items-baseline justify-between">
+          <span className="text-text-secondary">Bruto</span>
+          <span className="num font-dado tabular-nums text-text-primary">{formatBRL(resultado.total)}</span>
+        </div>
+        <div className="flex items-baseline justify-between">
+          <span className="text-text-secondary">(−) Retenções</span>
+          <span className="num font-dado tabular-nums text-text-primary">{formatBRL(retencoes)}</span>
+        </div>
+        <div className="flex items-baseline justify-between border-t border-border-glass pt-1.5 font-semibold">
+          <span className="text-text-primary">= Líquido previsto a receber</span>
+          <span className="num font-dado tabular-nums text-text-primary">{formatBRL(liquido)}</span>
+        </div>
+      </section>
     </div>
   );
 }
