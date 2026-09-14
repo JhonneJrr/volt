@@ -70,13 +70,8 @@ import type {
   ViaDeAssinatura,
 } from '../../../lib/services/contratos';
 import { traduzirErroDeContrato } from '../../../lib/services/contratos';
-import {
-  traduzirErroDeFatura,
-  type FaturaDoContrato,
-  type ItemAvulsoDeFatura,
-  type ResultadoPrevia,
-} from '../../../lib/services/faturamento';
-import { agruparTributos, liquidoPrevisto } from '../../../lib/fiscal';
+import { traduzirErroDeFatura, type FaturaDoContrato, type ItemAvulsoDeFatura } from '../../../lib/services/faturamento';
+import { RodapeTributosDaPrevia } from './RodapeTributosDaPrevia';
 import type { Cliente } from '../../../lib/services/clientes';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
@@ -2146,8 +2141,18 @@ interface ItemAvulsoLinhaDaFicha {
  * `ParcelaDePreviaDaFicha` foram REMOVIDOS (a duplicação era o próprio
  * defeito, molde da extração de `criar_titulo_de_retencao` na T6 desta
  * fase) -- esta função agora usa `ResultadoPrevia` (`services/
- * faturamento.ts`) direto; `itens` chega no tipo e não é lido aqui, porque
- * esta tela não mostra item a item (só título/parcela), e isso é seguro.
+ * faturamento.ts`) direto, via inferência do retorno de `previaDeFatura`
+ * (sem import direto do tipo -- ele só é lido em comentário); `itens` chega
+ * no tipo e não é lido aqui, porque esta tela não mostra item a item (só
+ * título/parcela), e isso é seguro.
+ *
+ * 🔴 **Revisão da T9 (Important 2):** o rodapé bruto/retenções/líquido
+ * tinha nascido DUPLICADO verbatim aqui e em `DialogoEmitirFatura.tsx` --
+ * exatamente a família de duplicação que produziu o sexto fato (o plano já
+ * avisava: *"UM componente, TRÊS superfícies (...) Três cópias divergiriam
+ * no primeiro ajuste"*, `plans/2026-09-08-fiscal.md:1232`). Extraído para
+ * `RodapeTributosDaPrevia.tsx` (mesma pasta) -- a T11, que acrescenta mais
+ * duas superfícies, consome o mesmo componente.
  */
 function DialogoEmitirFaturaDoContrato({
   aberto,
@@ -2465,44 +2470,15 @@ function DialogoEmitirFaturaDoContrato({
               </section>
             ) : null}
 
-            <RodapeTributosDaFicha resultado={resultado} />
+            {/* O rodapé bruto -> retenções -> líquido (T9 Fiscal, fato 1/sexto
+                fato) -- componente compartilhado com `DialogoEmitirFatura.tsx`
+                (revisão da T9: as duas cópias verbatim eram a família de
+                duplicação que este rodapé existe para não repetir). */}
+            <RodapeTributosDaPrevia resultado={resultado} testId="fatura-ficha-previa-rodape-tributos" />
           </div>
         )}
       </div>
     </Dialog>
-  );
-}
-
-/**
- * O rodapé bruto -> retenções -> líquido (T9 Fiscal, fato 1/sexto fato) --
- * MESMO molde de `PreviaDeFatura` em `DialogoEmitirFatura.tsx`: a conta vem
- * SEMPRE de `agruparTributos` + `liquidoPrevisto` (T1, `lib/fiscal.ts`),
- * nunca de uma soma escrita aqui. `retencoes` é a SUBTRAÇÃO de dois números
- * já prontos (bruto e líquido), em centavos inteiros -- exibição, não conta
- * de tributo.
- */
-function RodapeTributosDaFicha({ resultado }: { resultado: Pick<ResultadoPrevia, 'total' | 'tributos'> }) {
-  const gruposDeTributo = agruparTributos(resultado.tributos);
-  const liquido = liquidoPrevisto(resultado.total, gruposDeTributo);
-  const retencoes = (Math.round(resultado.total * 100) - Math.round(Number(liquido) * 100)) / 100;
-  return (
-    <section
-      data-testid="fatura-ficha-previa-rodape-tributos"
-      className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-4 text-sm"
-    >
-      <div className="flex items-baseline justify-between">
-        <span className="text-text-secondary">Bruto</span>
-        <span className="num font-dado tabular-nums text-text-primary">{formatBRL(resultado.total)}</span>
-      </div>
-      <div className="flex items-baseline justify-between">
-        <span className="text-text-secondary">(−) Retenções</span>
-        <span className="num font-dado tabular-nums text-text-primary">{formatBRL(retencoes)}</span>
-      </div>
-      <div className="flex items-baseline justify-between border-t border-border-glass pt-1.5 font-semibold">
-        <span className="text-text-primary">= Líquido previsto a receber</span>
-        <span className="num font-dado tabular-nums text-text-primary">{formatBRL(liquido)}</span>
-      </div>
-    </section>
   );
 }
 

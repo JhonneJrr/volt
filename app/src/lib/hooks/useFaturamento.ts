@@ -224,6 +224,12 @@ function formatDiaMes(iso: DataISO | null): string {
  * tambem nasceram no caixa -- metade PROPRIA, nunca somada aos titulos
  * principais (`retencoes`, o valor em dinheiro, fica so no tipo por
  * enquanto -- nenhuma tela desta tarefa precisa dele em texto).
+ *
+ * ⚠️ O separador ENTRE metades é ` — ` (molde da fase anterior). A metade
+ * de `titulos_de_retencao` usa `: ` como separador INTERNO (não outro
+ * ` — `), de propósito: com o mesmo travessão nos dois níveis, quatro
+ * travessões em fila (revisão da T9) tornavam ilegível onde uma metade
+ * terminava e a outra começava.
  */
 function montarAvisoDeEmissao(resultado: ResultadoEmissao): string {
   const partes = [`Fatura ${resultado.numero} emitida — ${resultado.titulos} títulos a receber`];
@@ -235,7 +241,7 @@ function montarAvisoDeEmissao(resultado: ResultadoEmissao): string {
     partes.push(
       `${resultado.titulos_de_retencao} título${pluralRetencao ? 's' : ''} de retenção criado${
         pluralRetencao ? 's' : ''
-      } — confira em Lançamentos`,
+      }: confira em Lançamentos`,
     );
   }
   if (resultado.parcelas_mantidas > 0) {
@@ -278,10 +284,15 @@ function textoBaseDoCredito(resultado: ResultadoCredito, variaveis: VariaveisDeC
  * para QUALQUER `efeito`, então entra por fora do `switch`, nunca dentro de
  * um dos quatro casos (a nota de crédito contra retenção já paga é
  * justamente o caso em que o número pareceria errado sem esta metade).
+ *
+ * 🔴 `if (!resultado.retencoes_mantidas)`, NUNCA `=== 0`: contra um servidor
+ * sem a `0062` (T14 pendente), a chave nem existe e `undefined === 0` é
+ * `false` -- o toast sairia "undefined retenção já paga...". `!valor` cobre
+ * `undefined` e `0` do mesmo jeito, igual às outras metades novas (`> 0`).
  */
 function montarAvisoDeCredito(resultado: ResultadoCredito, variaveis: VariaveisDeCreditoDeFatura): string {
   const base = textoBaseDoCredito(resultado, variaveis);
-  if (resultado.retencoes_mantidas === 0) return base;
+  if (!resultado.retencoes_mantidas) return base;
   const plural = resultado.retencoes_mantidas > 1;
   return `${base} ${resultado.retencoes_mantidas} retenç${plural ? 'ões' : 'ão'} já paga${
     plural ? 's' : ''

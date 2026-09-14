@@ -342,9 +342,10 @@ export interface ParcelaDePrevia {
  * `geracao` para achar a geração vigente. Como a prévia nunca persiste,
  * `calcular_tributos_da_fatura` não devolve essa coluna (0062:844-861,
  * `returns table` sem `geracao`) -- por isso `previaDeFatura`, abaixo, grava
- * `geracao: 1` em cada linha antes de devolver. NÃO é uma soma nem uma conta
- * nova: é só o campo que a porta única precisa para tratar o lote único da
- * simulação como "a geração vigente" dela mesma.
+ * `geracao: 1` em cada linha antes de devolver (só quando o servidor ainda
+ * não mandar uma -- ver o comentário no corpo da função). NÃO é uma soma
+ * nem uma conta nova: é só o campo que a porta única precisa para tratar o
+ * lote único da simulação como "a geração vigente" dela mesma.
  */
 export interface ResultadoPrevia {
   total: number;
@@ -361,6 +362,13 @@ export interface ResultadoPrevia {
  * pro rata de `emitirFatura`. `useMutation`, nunca `useQuery` (§10.5): é
  * `security definer`, levanta `42501` e depende de uma seleção que o usuário
  * está montando.
+ *
+ * 🔴 `bruta.tributos ?? []`: a `0062` ainda NÃO está em produção (T14
+ * pendente de autorização do dono) -- contra um servidor sem ela, a RPC
+ * responde sem a chave `tributos`, e um `.map` sem guarda lançaria
+ * `TypeError` na mutation inteira, derrubando a emissão que hoje funciona.
+ * Degradar para `[]` mantém os dois diálogos de emissão vivos (o rodapé
+ * mostra "Retenções R$ 0,00") até a migration ser aplicada.
  */
 export async function previaDeFatura(params: ParametrosDeSelecaoDeFatura): Promise<ResultadoPrevia> {
   const { data, error } = await supabase.rpc('previa_de_fatura', {
@@ -371,12 +379,13 @@ export async function previaDeFatura(params: ParametrosDeSelecaoDeFatura): Promi
   });
   if (error) throw error;
   const bruta = data as unknown as Omit<ResultadoPrevia, 'tributos'> & {
-    tributos: Array<Omit<LinhaDeTributo, 'geracao'>>;
+    tributos?: Array<Omit<LinhaDeTributo, 'geracao'> & { geracao?: number }> | null;
   };
   // Ver o docblock de `ResultadoPrevia` acima: `geracao` não vem do banco
-  // nesta rota (a prévia não persiste), e é gravada aqui, constante, para
-  // `agruparTributos` funcionar sem reimplementar a conta.
-  return { ...bruta, tributos: bruta.tributos.map((t) => ({ ...t, geracao: 1 })) };
+  // nesta rota (a prévia não persiste). `t.geracao ?? 1` só completa o que
+  // faltar -- se o servidor um dia passar a mandar `geracao`, ela vence,
+  // nunca é sobrescrita em silêncio.
+  return { ...bruta, tributos: (bruta.tributos ?? []).map((t) => ({ ...t, geracao: t.geracao ?? 1 })) };
 }
 
 export interface ParametrosDeEmissaoDeFatura extends ParametrosDeSelecaoDeFatura {

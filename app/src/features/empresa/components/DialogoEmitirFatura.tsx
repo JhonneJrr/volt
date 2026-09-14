@@ -2,9 +2,9 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../components/ui';
 import { Dialog } from '../../gastos/components/Dialog';
+import { RodapeTributosDaPrevia } from './RodapeTributosDaPrevia';
 import { useEmitirFatura, usePreviaDeFatura } from '../../../lib/hooks/useFaturamento';
 import { traduzirErroDeFatura, type CobrancaFaturavel, type ResultadoPrevia } from '../../../lib/services/faturamento';
-import { agruparTributos, liquidoPrevisto } from '../../../lib/fiscal';
 import { formatBRL, parseValorBRL } from '../../../lib/format';
 import type { Conta } from '../../../types/conta';
 import type { DataISO, UUID } from '../../../types';
@@ -397,15 +397,6 @@ function PreviaDeFatura({
     );
   }
 
-  // O rodapé bruto/retenções/líquido (T9, fato 1) -- SEMPRE por
-  // `agruparTributos`/`liquidoPrevisto` (T1, `lib/fiscal.ts`), a PORTA
-  // ÚNICA: nenhuma soma de tributo é escrita aqui. `retencoes` é derivada
-  // por SUBTRAÇÃO de dois números já prontos (bruto e líquido) -- exibição,
-  // não conta de tributo -- e em centavos inteiros, como o resto do repo.
-  const gruposDeTributo = agruparTributos(resultado.tributos);
-  const liquido = liquidoPrevisto(resultado.total, gruposDeTributo);
-  const retencoes = (Math.round(resultado.total * 100) - Math.round(Number(liquido) * 100)) / 100;
-
   return (
     <div className="flex flex-col gap-4" aria-busy={pendente}>
       <div className="flex items-baseline justify-between rounded-glass-sm border border-border-glass bg-surface-sunken px-4 py-3">
@@ -480,25 +471,11 @@ function PreviaDeFatura({
         </section>
       ) : null}
 
-      {/* O rodapé bruto -> retenções -> líquido (T9, §8.1). Textos fixos,
-          copiados literalmente do plano. */}
-      <section
-        data-testid="fatura-previa-rodape-tributos"
-        className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-4 text-sm"
-      >
-        <div className="flex items-baseline justify-between">
-          <span className="text-text-secondary">Bruto</span>
-          <span className="num font-dado tabular-nums text-text-primary">{formatBRL(resultado.total)}</span>
-        </div>
-        <div className="flex items-baseline justify-between">
-          <span className="text-text-secondary">(−) Retenções</span>
-          <span className="num font-dado tabular-nums text-text-primary">{formatBRL(retencoes)}</span>
-        </div>
-        <div className="flex items-baseline justify-between border-t border-border-glass pt-1.5 font-semibold">
-          <span className="text-text-primary">= Líquido previsto a receber</span>
-          <span className="num font-dado tabular-nums text-text-primary">{formatBRL(liquido)}</span>
-        </div>
-      </section>
+      {/* O rodapé bruto -> retenções -> líquido (T9, §8.1) -- componente
+          compartilhado com `FichaDoContrato.tsx` (revisão da T9: as duas
+          cópias verbatim eram a família de duplicação que este rodapé
+          existe para não repetir). */}
+      <RodapeTributosDaPrevia resultado={resultado} testId="fatura-previa-rodape-tributos" />
     </div>
   );
 }
