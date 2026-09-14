@@ -19,6 +19,15 @@ import type { DataHoraISO, DataISO, UUID } from '../../types';
 
 export interface Fatura {
   id: UUID;
+  /**
+   * A ANCORA DA FATURA e o cliente (0060:108) -- ela pode cobrir varios
+   * contratos do mesmo tomador. Esta coluna entrou na leitura na fase Fiscal
+   * (T11) porque o quadro "Tributos e retencoes" precisa saber DE QUEM e a
+   * fatura para decidir o estado vazio "cliente sem documento" (spec 8.3),
+   * que a tela resolve por `clientes.tem_documento` -- NUNCA lendo
+   * `cliente_documentos`.
+   */
+  cliente_id: UUID;
   numero: number;
   emitida_em: DataHoraISO;
   total: number;
@@ -87,7 +96,8 @@ export interface CreditoDeFaturaLinha {
   emitido_em: DataHoraISO;
 }
 
-const COLUNAS_FATURA = 'id, numero, emitida_em, total, status, primeiro_vencimento, emitida_do_contrato_id';
+const COLUNAS_FATURA =
+  'id, cliente_id, numero, emitida_em, total, status, primeiro_vencimento, emitida_do_contrato_id';
 
 /**
  * A UNIÃO de DUAS pernas, deduplicada por `faturas.id` (§10.3): (1)

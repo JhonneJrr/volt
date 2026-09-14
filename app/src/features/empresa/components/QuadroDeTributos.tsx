@@ -114,6 +114,17 @@ function temMaisDeUmSetor(linhas: readonly LinhaDeTributo[]): boolean {
  * empresa não tem parâmetros" sobre uma empresa parametrizada. Aquele estado
  * vive em `FiscalPage.tsx` (`fiscal-sem-parametros`, T10), onde quem olha
  * tem o verbo e a resposta é verdadeira.
+ *
+ * 🔴 E `'simples'` NÃO É UM ESTADO VAZIO DO QUADRO INTEIRO -- ele substitui a
+ * ITEMIZAÇÃO DOS INCIDENTES, e só ela. **ISS retido EXISTE no Simples**: a
+ * `0062` grava a linha no ramo `elsif v_regime = 'simples_nacional'`
+ * (`0062_fiscal.sql:1288`, explicação `ISS retido pelo tomador — abata no
+ * PGDAS da competência`), dentro do laço que carimba `natureza = 'retido'`, e
+ * a tabela de decisão de §7.1 põe o Simples com ISS retido conforme §6.4.
+ * ⚠️ Engolir o grupo "Retenções na fonte" e as três linhas do fecho aqui faria
+ * o Painel PROMETER O QUE NÃO ENTRA para a empresa do Simples cujo tomador
+ * retém o ISS -- exatamente a falha que F4 existe para matar, e o dinheiro só
+ * reapareceria em Lançamentos, no título de retenção.
  */
 type EstadoDoQuadro = 'sem-apuracao' | 'simples' | 'normal';
 
@@ -159,6 +170,16 @@ export function QuadroDeTributos({
   const cabecalho = linhasVigentes[0] ?? null;
   const temISS = vigentes.incidentes.some((l) => l.tributo === 'iss') || vigentes.retidos.some((l) => l.tributo === 'iss');
 
+  // 🔴 No Simples o parágrafo de §8.3 SUBSTITUI A ITEMIZAÇÃO DOS INCIDENTES --
+  // eles estão mesmo dentro do DAS da competência. A RETENÇÃO NÃO: o ISS
+  // retido pelo tomador existe no Simples (ver o docblock de
+  // `estadoDoQuadro`), é dinheiro que o cliente segura, e por isso o grupo
+  // "Retenções na fonte" e as três linhas do fecho continuam na tela.
+  const ehSimples = estado === 'simples';
+  const mostrarIncidentes = !ehSimples && vigentes.incidentes.length > 0;
+  const mostrarRetidos = vigentes.retidos.length > 0;
+  const mostrarConta = mostrarIncidentes || mostrarRetidos;
+
   return (
     <GlassCard padding="none" data-testid={testId} className="overflow-x-auto">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4 sm:px-5">
@@ -188,104 +209,124 @@ export function QuadroDeTributos({
           <p className="font-medium text-text-primary">Fatura emitida antes da parametrização fiscal.</p>
           <p className="text-text-secondary">Não há apuração para ela.</p>
         </div>
-      ) : estado === 'simples' ? (
-        // §8.3 -- fatura do Simples Nacional, texto literal.
-        <div className="flex flex-col gap-0.5 px-4 pb-4 text-sm sm:px-5">
-          <p className="font-medium text-text-primary">Simples Nacional.</p>
-          <p className="text-text-secondary">
-            Os tributos estão no DAS da competência — o Volt não os separa. Este regime não sofre retenção federal
-            (IN RFB 765/2007; Lei 10.833/2003, art. 32) e fica fora do ano-teste de CBS e IBS em 2026 (LC 214/2025,
-            art. 348): os dois seguem dentro do DAS.
-          </p>
-        </div>
       ) : (
         <>
-          <table className="w-full min-w-[520px] border-collapse text-sm">
-            <caption className="sr-only">
-              Tributos e retenções desta fatura, apurados sob {rotuloRegime(cabecalho?.regime ?? '')}: os tributos
-              incidentes que a empresa recolhe e as retenções na fonte que o cliente retém, em dois grupos que nunca
-              se somam.
-            </caption>
-            <thead>
-              <tr className="num border-y border-border-glass text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
-                <th scope="col" className="px-4 py-2 text-left sm:px-5">
-                  Tributo
-                </th>
-                {mostrarSetor ? (
-                  <th scope="col" className="px-3 py-2 text-left">
-                    Setor
+          {/* §8.3 -- fatura do Simples Nacional, texto literal. Ele fica ACIMA
+              da tabela porque é a itemização dos incidentes, não o quadro
+              inteiro: a retenção continua abaixo. */}
+          {ehSimples ? (
+            <div className="flex flex-col gap-0.5 px-4 pb-4 text-sm sm:px-5">
+              <p className="font-medium text-text-primary">Simples Nacional.</p>
+              <p className="text-text-secondary">
+                Os tributos estão no DAS da competência — o Volt não os separa. Este regime não sofre retenção
+                federal (IN RFB 765/2007; Lei 10.833/2003, art. 32) e fica fora do ano-teste de CBS e IBS em 2026
+                (LC 214/2025, art. 348): os dois seguem dentro do DAS.
+              </p>
+            </div>
+          ) : null}
+
+          {mostrarConta ? (
+            <table className="w-full min-w-[520px] border-collapse text-sm">
+              <caption className="sr-only">
+                {ehSimples
+                  ? 'Retenções na fonte desta fatura do Simples Nacional — o que o cliente retém do pagamento. Os tributos incidentes estão no DAS da competência e não são itemizados aqui.'
+                  : `Tributos e retenções desta fatura, apurados sob ${rotuloRegime(cabecalho?.regime ?? '')}: os tributos incidentes que a empresa recolhe e as retenções na fonte que o cliente retém, em dois grupos que nunca se somam.`}
+              </caption>
+              <thead>
+                <tr className="num border-y border-border-glass text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+                  <th scope="col" className="px-4 py-2 text-left sm:px-5">
+                    Tributo
                   </th>
-                ) : null}
-                <th scope="col" className="px-4 py-2 text-right sm:px-5">
-                  Valor
-                </th>
-              </tr>
-            </thead>
+                  {mostrarSetor ? (
+                    <th scope="col" className="px-3 py-2 text-left">
+                      Setor
+                    </th>
+                  ) : null}
+                  <th scope="col" className="px-4 py-2 text-right sm:px-5">
+                    Valor
+                  </th>
+                </tr>
+              </thead>
 
-            <tbody>
-              <tr className="border-b border-border-glass/60">
-                <th scope="row" colSpan={colunas - 1} className="px-4 py-2.5 text-left font-medium text-text-primary sm:px-5">
-                  Valor bruto da fatura
-                </th>
-                <td className="num font-dado px-4 py-2.5 text-right tabular-nums text-text-primary sm:px-5">
-                  {formatBRL(bruto)}
-                </td>
-              </tr>
-            </tbody>
+              <tbody>
+                <tr className="border-b border-border-glass/60">
+                  <th
+                    scope="row"
+                    colSpan={colunas - 1}
+                    className="px-4 py-2.5 text-left font-medium text-text-primary sm:px-5"
+                  >
+                    Valor bruto da fatura
+                  </th>
+                  <td className="num font-dado px-4 py-2.5 text-right tabular-nums text-text-primary sm:px-5">
+                    {formatBRL(bruto)}
+                  </td>
+                </tr>
+              </tbody>
 
-            <GrupoDeTributos
-              titulo="Tributos incidentes (a empresa recolhe)"
-              linhas={vigentes.incidentes}
-              mostrarSetor={mostrarSetor}
-              colunas={colunas}
-            />
-            <GrupoDeTributos
-              titulo="Retenções na fonte (o cliente retém)"
-              linhas={vigentes.retidos}
-              mostrarSetor={mostrarSetor}
-              colunas={colunas}
-            />
-          </table>
+              {mostrarIncidentes ? (
+                <GrupoDeTributos
+                  titulo="Tributos incidentes (a empresa recolhe)"
+                  linhas={vigentes.incidentes}
+                  mostrarSetor={mostrarSetor}
+                  colunas={colunas}
+                />
+              ) : null}
+              <GrupoDeTributos
+                titulo="Retenções na fonte (o cliente retém)"
+                linhas={vigentes.retidos}
+                mostrarSetor={mostrarSetor}
+                colunas={colunas}
+              />
+            </table>
+          ) : null}
 
-          <div className="flex flex-col gap-3 p-4 sm:p-5">
-            {/* 🔴 As três linhas do fecho, pelo componente compartilhado da T9 --
-                `Bruto` · `(−) Retenções` · `= Líquido previsto a receber`,
-                sobre a saída de `agruparTributos`. */}
-            <RodapeTributosDaPrevia
-              resultado={{ total: bruto, tributos: linhas ?? [] }}
-              testId={`${testId}-fecho`}
-            />
+          {mostrarConta ? (
+            <div className="flex flex-col gap-3 p-4 sm:p-5">
+              {/* 🔴 As três linhas do fecho, pelo componente compartilhado da T9 --
+                  `Bruto` · `(−) Retenções` · `= Líquido previsto a receber`,
+                  sobre a saída de `agruparTributos`. */}
+              <RodapeTributosDaPrevia
+                resultado={{ total: bruto, tributos: linhas ?? [] }}
+                testId={`${testId}-fecho`}
+              />
 
-            {!temISS ? (
-              // §8.3 -- ISS não parametrizado.
-              <p data-testid={`${testId}-sem-iss`} className="text-xs text-text-secondary">
-                ISS não parametrizado — nenhum ISS foi calculado nesta fatura. Informe o município, o item da LC 116
-                e a alíquota nos parâmetros fiscais.
-              </p>
-            ) : null}
+              {!temISS ? (
+                // §8.3 -- ISS não parametrizado, texto literal, no MESMO padrão
+                // tipográfico dos outros estados: o lead em `<p>` próprio.
+                <div data-testid={`${testId}-sem-iss`} className="flex flex-col gap-0.5 text-xs">
+                  <p className="font-medium text-text-primary">ISS não parametrizado.</p>
+                  <p className="text-text-secondary">
+                    Nenhum ISS foi calculado nesta fatura. Informe o município, o item da LC 116 e a alíquota nos
+                    parâmetros fiscais.
+                  </p>
+                </div>
+              ) : null}
 
-            {clienteTemDocumento === false ? (
-              // §8.3 -- o cliente não tem documento cadastrado, e a tela sabe
-              // disso por `clientes.tem_documento` (a marca do gatilho da
-              // 0055), NUNCA lendo `cliente_documentos`: aquela leitura exige
-              // escopo `tudo` e faria a tela omitir o aviso EM SILÊNCIO
-              // justamente para quem mais precisa dele.
-              <p data-testid={`${testId}-sem-documento`} className="flex flex-wrap items-baseline gap-x-2 text-xs text-text-secondary">
-                <span>
-                  Não dá para saber se este cliente é pessoa física ou jurídica, e é isso que decide a retenção na
-                  fonte.
-                </span>
-                <Link
-                  to={paths.empresaComercial}
-                  className="rounded-control font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-                >
-                  Abrir cadastro do cliente
-                </Link>
-              </p>
-            ) : null}
+              {clienteTemDocumento === false ? (
+                // §8.3 -- o cliente não tem documento cadastrado, e a tela sabe
+                // disso por `clientes.tem_documento` (a marca do gatilho da
+                // 0055), NUNCA lendo `cliente_documentos`: aquela leitura exige
+                // escopo `tudo` e faria a tela omitir o aviso EM SILÊNCIO
+                // justamente para quem mais precisa dele.
+                <p data-testid={`${testId}-sem-documento`} className="flex flex-wrap items-baseline gap-x-2 text-xs text-text-secondary">
+                  <span>
+                    Não dá para saber se este cliente é pessoa física ou jurídica, e é isso que decide a retenção na
+                    fonte.
+                  </span>
+                  <Link
+                    to={paths.empresaComercial}
+                    className="rounded-control font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                  >
+                    Abrir cadastro do cliente
+                  </Link>
+                </p>
+              ) : null}
 
-            <p className="text-xs text-text-muted">{RODAPE_IRPJ_CSLL}</p>
-          </div>
+              {/* Não no Simples: o rodapé manda ler "a linha CSRF, acima", e no
+                  Simples ela não existe -- IRPJ e CSLL estão no DAS. */}
+              {!ehSimples ? <p className="text-xs text-text-muted">{RODAPE_IRPJ_CSLL}</p> : null}
+            </div>
+          ) : null}
         </>
       )}
     </GlassCard>
@@ -294,7 +335,9 @@ export function QuadroDeTributos({
 
 /**
  * Um grupo do quadro -- `<tbody>` próprio, com a linha-título em
- * `scope="colgroup"`. Os dois grupos existem lado a lado e NUNCA somados
+ * `scope="rowgroup"` (ela rotula as LINHAS abaixo dela, não colunas: com
+ * `colgroup` um leitor de tela anuncia a associação invertida, e nenhum
+ * linter pega). Os dois grupos existem lado a lado e NUNCA somados
  * (§8.2): não há linha de subtotal aqui, e não existe "total de tributos".
  *
  * 🔴 A segunda linha do `retido_a_maior` EXPLICA, não soma: ela ocupa a
@@ -320,7 +363,7 @@ function GrupoDeTributos({
     <tbody>
       <tr className="border-b border-border-glass/60 bg-surface-sunken/40">
         <th
-          scope="colgroup"
+          scope="rowgroup"
           colSpan={colunas}
           className="px-4 py-2 text-left text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase sm:px-5"
         >

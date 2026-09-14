@@ -4,6 +4,7 @@ import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { DialogoEmitirFatura } from './components/DialogoEmitirFatura';
 import { QuadroDeTributos } from './components/QuadroDeTributos';
 import { useTributosDaFatura } from '../../lib/hooks/useFiscal';
+import { useClientes } from '../../lib/hooks/useComercial';
 import { useContas } from '../../lib/hooks/useContas';
 import { useMeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import { ehTabelaAusente, useCobrancasFaturaveis, useCreditosDaFatura, useFaturasDoPeriodo, useItensDaFatura } from '../../lib/hooks/useFaturamento';
@@ -17,6 +18,7 @@ import {
   type TituloDaFatura,
 } from '../../lib/faturamento';
 import type { CobrancaFaturavel, Fatura, TituloDoPeriodo } from '../../lib/services/faturamento';
+import type { Cliente } from '../../lib/services/clientes';
 import type { MeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import { formatBRL } from '../../lib/format';
 import type { DataISO, UUID } from '../../types';
@@ -61,6 +63,9 @@ export function FaturamentoPage() {
   const { espacoId } = useEspacoAtivo();
   const { vinculo } = useMeuVinculo();
   const contas = useContas();
+  // A carteira, para o quadro de tributos saber de QUEM e a fatura -- mesma
+  // chave que a aba Comercial usa, entao o React Query serve do cache.
+  const clientes = useClientes(espacoId);
 
   const hoje = new Date();
   const [de, setDe] = useState<string>(() => isoUtc(primeiroDiaDoMesUtc(hoje)));
@@ -179,7 +184,12 @@ export function FaturamentoPage() {
         ) : (
           <ul className="flex flex-col p-5 pt-3 sm:p-6 sm:pt-3">
             {agruparPorFatura(faturasPeriodo.data ?? []).map((g) => (
-              <LinhaFaturaDoPeriodo key={g.fatura.id} fatura={g.fatura} titulosDoPeriodo={g.titulos} />
+              <LinhaFaturaDoPeriodo
+                key={g.fatura.id}
+                fatura={g.fatura}
+                titulosDoPeriodo={g.titulos}
+                clientes={clientes.data ?? []}
+              />
             ))}
           </ul>
         )}
@@ -437,7 +447,16 @@ function chaveDeTitulo(vencimento: string, setorId: UUID | null): string {
  * pediu (§10.2, "esconder metade de um documento" é o defeito que §5.8 já
  * recusa do lado da leitura).
  */
-function LinhaFaturaDoPeriodo({ fatura, titulosDoPeriodo }: { fatura: Fatura; titulosDoPeriodo: TituloDoPeriodo[] }) {
+function LinhaFaturaDoPeriodo({
+  fatura,
+  titulosDoPeriodo,
+  clientes,
+}: {
+  fatura: Fatura;
+  titulosDoPeriodo: TituloDoPeriodo[];
+  /** A carteira já carregada (React Query dedup pela chave) -- é dela que sai `tem_documento` do tomador desta fatura. */
+  clientes: readonly Cliente[];
+}) {
   const itens = useItensDaFatura(fatura.id);
   const creditos = useCreditosDaFatura(fatura.id);
   const tributos = useTributosDaFatura(fatura.id);
@@ -478,15 +497,20 @@ function LinhaFaturaDoPeriodo({ fatura, titulosDoPeriodo }: { fatura: Fatura; ti
 
       {/* O quadro "Tributos e retenções" (§8.2, T11) -- MESMO componente da
           seção 6 da ficha do contrato e da mesma família do rodapé da prévia.
-          🔴 `clienteTemDocumento` NÃO é passado aqui, e a omissão é honesta:
-          `Fatura` (a `COLUNAS_FATURA` de `services/faturamento.ts`) não
-          carrega `cliente_id`, então esta superfície não SABE de quem é o
-          documento -- e o quadro só afirma ausência quando lhe dizem `false`. */}
+          🔴 `clienteTemDocumento` sai de `clientes.tem_documento` (a marca do
+          gatilho da `0055`, que TODO membro do espaço lê), NUNCA de
+          `cliente_documentos`. Ele PRECISA existir aqui: a guarda 14 da `0062`
+          só recusa a emissão quando `retencao_federal` é `'automatico'`, então
+          uma fatura de cliente SEM documento e com política `'nunca'`/`'sempre'`
+          emite normalmente -- e é neste bloco que o operador com `faturar`
+          trabalha. `undefined` enquanto a carteira não carregou: o quadro só
+          afirma ausência com `false`. */}
       <QuadroDeTributos
         bruto={fatura.total}
         linhas={tributos.data}
         carregando={tributos.isLoading}
         erro={tributos.isError ? tributos.error : null}
+        clienteTemDocumento={clientes.find((c) => c.id === fatura.cliente_id)?.tem_documento}
         testId="faturamento-quadro-tributos"
       />
     </li>
