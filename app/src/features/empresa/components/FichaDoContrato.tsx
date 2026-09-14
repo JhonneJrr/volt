@@ -70,7 +70,13 @@ import type {
   ViaDeAssinatura,
 } from '../../../lib/services/contratos';
 import { traduzirErroDeContrato } from '../../../lib/services/contratos';
-import { traduzirErroDeFatura, type FaturaDoContrato, type ItemAvulsoDeFatura } from '../../../lib/services/faturamento';
+import {
+  traduzirErroDeFatura,
+  type FaturaDoContrato,
+  type ItemAvulsoDeFatura,
+  type ResultadoPrevia,
+} from '../../../lib/services/faturamento';
+import { agruparTributos, liquidoPrevisto } from '../../../lib/fiscal';
 import type { Cliente } from '../../../lib/services/clientes';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
@@ -2111,29 +2117,10 @@ interface ItemAvulsoLinhaDaFicha {
   vencimento: string;
 }
 
-interface TituloDePreviaDaFicha {
-  vencimento: DataISO;
-  setor: string | null;
-  valor: number;
-}
-
-interface ParcelaDePreviaDaFicha {
-  pedido_numero: number | null;
-  parcela_numero: number;
-  vencimento: DataISO;
-  valor: number;
-}
-
-interface ResultadoPreviaDaFicha {
-  total: number;
-  titulos: TituloDePreviaDaFicha[];
-  parcelas_a_substituir: number;
-  parcelas: ParcelaDePreviaDaFicha[];
-}
-
 /**
  * "Emitir fatura" a partir da ficha (porta A, §6.2) -- LOCAL a este arquivo
- * (T9 não toca `DialogoEmitirFatura.tsx`, que é da aba/porta B e não recebe
+ * (o T9 da fase de FATURAMENTO, uma numeração anterior e coincidente, não
+ * tocava `DialogoEmitirFatura.tsx`, que é da aba/porta B e não recebe
  * `contrato_origem_id`). A diferença que importa: `contrato_origem_id` vai
  * SEMPRE como `contrato.id` -- é o que grava `emitida_do_contrato_id` e é o
  * que faz a fatura só-de-avulsos (a multa isolada, §6.4) aparecer de volta
@@ -2147,6 +2134,20 @@ interface ResultadoPreviaDaFicha {
  * Quieto por desenho: a prévia mostra total, títulos e a MESMA caixa de
  * aviso das parcelas substituídas (D3, dívida 198) que `DialogoEmitirFatura`
  * já usa -- é o sistema, não ousadia nova.
+ *
+ * 🔴 **T9 da fase FISCAL (o sexto fato):** esta é a SEGUNDA porta de emissão
+ * (a primeira é `DialogoEmitirFatura.tsx`), e sofria os MESMOS dois defeitos
+ * silenciosos -- um tipo local (`ResultadoPreviaDaFicha`) sem `tributos`/
+ * `liquido_previsto`, e a prévia recusada (`22023`, guardas 13/14) tratada
+ * como "carregando" pra sempre, porque `previa.error` nunca era lido. Os
+ * fatos 2/3/4 (avisos e tradutor) já chegavam de graça pelos hooks/serviço
+ * compartilhados -- só os fatos 1 e 5 estavam duplicados aqui. Consertado
+ * no MESMO commit: `ResultadoPreviaDaFicha`/`TituloDePreviaDaFicha`/
+ * `ParcelaDePreviaDaFicha` foram REMOVIDOS (a duplicação era o próprio
+ * defeito, molde da extração de `criar_titulo_de_retencao` na T6 desta
+ * fase) -- esta função agora usa `ResultadoPrevia` (`services/
+ * faturamento.ts`) direto; `itens` chega no tipo e não é lido aqui, porque
+ * esta tela não mostra item a item (só título/parcela), e isso é seguro.
  */
 function DialogoEmitirFaturaDoContrato({
   aberto,
@@ -2217,7 +2218,11 @@ function DialogoEmitirFaturaDoContrato({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto, contrato.cliente_id, vencimento, JSON.stringify(cobrancaIds), JSON.stringify(itensAvulsosValidos)]);
 
-  const resultado = previa.data as ResultadoPreviaDaFicha | undefined;
+  // `previaDeFatura` (services/faturamento.ts) já declara `Promise<ResultadoPrevia>`
+  // -- sem cast: o cast manual era o próprio defeito (T9 da fase Fiscal,
+  // sexto fato) porque um tipo local à parte perdia `tributos`/
+  // `liquido_previsto` sem o TypeScript reclamar.
+  const resultado = previa.data;
   const previaPronta = resultado !== undefined && !previa.isPending;
   const semNadaSelecionado = cobrancaIds.length === 0 && itensAvulsosValidos.length === 0;
 
@@ -2394,7 +2399,15 @@ function DialogoEmitirFaturaDoContrato({
           />
         </div>
 
-        {semNadaSelecionado ? null : resultado === undefined ? (
+        {semNadaSelecionado ? null : previa.error !== null && previa.error !== undefined ? (
+          // 🔴 Fato 5 (T9 Fiscal, sexto fato): erro ANTES do skeleton -- um
+          // `previa_de_fatura` recusado (`22023`) deixa `resultado`
+          // `undefined` para sempre, e o skeleton pulsaria pra sempre se
+          // este ramo viesse depois. `role="alert"`, nunca `role="status"`.
+          <p role="alert" className="rounded-control border border-negative/40 bg-negative/10 px-3 py-2 text-sm text-negative">
+            {traduzirErroDeFatura(previa.error)}
+          </p>
+        ) : resultado === undefined ? (
           <div role="status" aria-live="polite" className="rounded-glass-sm border border-border-glass bg-surface-sunken p-4">
             <span className="sr-only">Calculando a prévia da fatura…</span>
             <div className="h-16 animate-pulse rounded-glass-sm bg-surface" />
@@ -2451,10 +2464,45 @@ function DialogoEmitirFaturaDoContrato({
                 </ul>
               </section>
             ) : null}
+
+            <RodapeTributosDaFicha resultado={resultado} />
           </div>
         )}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * O rodapé bruto -> retenções -> líquido (T9 Fiscal, fato 1/sexto fato) --
+ * MESMO molde de `PreviaDeFatura` em `DialogoEmitirFatura.tsx`: a conta vem
+ * SEMPRE de `agruparTributos` + `liquidoPrevisto` (T1, `lib/fiscal.ts`),
+ * nunca de uma soma escrita aqui. `retencoes` é a SUBTRAÇÃO de dois números
+ * já prontos (bruto e líquido), em centavos inteiros -- exibição, não conta
+ * de tributo.
+ */
+function RodapeTributosDaFicha({ resultado }: { resultado: Pick<ResultadoPrevia, 'total' | 'tributos'> }) {
+  const gruposDeTributo = agruparTributos(resultado.tributos);
+  const liquido = liquidoPrevisto(resultado.total, gruposDeTributo);
+  const retencoes = (Math.round(resultado.total * 100) - Math.round(Number(liquido) * 100)) / 100;
+  return (
+    <section
+      data-testid="fatura-ficha-previa-rodape-tributos"
+      className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-4 text-sm"
+    >
+      <div className="flex items-baseline justify-between">
+        <span className="text-text-secondary">Bruto</span>
+        <span className="num font-dado tabular-nums text-text-primary">{formatBRL(resultado.total)}</span>
+      </div>
+      <div className="flex items-baseline justify-between">
+        <span className="text-text-secondary">(−) Retenções</span>
+        <span className="num font-dado tabular-nums text-text-primary">{formatBRL(retencoes)}</span>
+      </div>
+      <div className="flex items-baseline justify-between border-t border-border-glass pt-1.5 font-semibold">
+        <span className="text-text-primary">= Líquido previsto a receber</span>
+        <span className="num font-dado tabular-nums text-text-primary">{formatBRL(liquido)}</span>
+      </div>
+    </section>
   );
 }
 
