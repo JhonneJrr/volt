@@ -8,10 +8,10 @@ motivo (`docs/MAPA-DE-PROCESSOS.md:75`). Treze tarefas, do `f84202f` ao
 `06682bc`.
 
 🔴 🔴 🔴 **A `0061` e a `0062` NÃO ESTÃO APLICADAS EM PRODUÇÃO. NADA DESTA
-FASE FOI PUBLICADO (nenhum `git push` rodado por ela).** ⚠️ **A branch NÃO
-fica só local** — `git status` mostra `worktree-empresa-polimento` a 19
-commits à frente de `origin/worktree-empresa-polimento`, com o último push
-em `517cad6` (fim da T6). Os commits da T7 em diante, inclusive este fecho,
+FASE FOI PUBLICADO NO `master`.** ⚠️ **A branch NÃO fica só local** — ela
+existe em `origin/worktree-empresa-polimento`, parada no último push em
+`517cad6` (fim da T6); confira a distância com `git status`, que muda a cada
+commit. Os commits da T7 em diante, inclusive este fecho,
 estão só no worktree local; publicar exige a palavra do dono na hora.
 
 🔴 **MIGRATION PRIMEIRO, DEPLOY DEPOIS — e a janela entre as duas tem de ser
