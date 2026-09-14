@@ -72,6 +72,8 @@ import type {
 import { traduzirErroDeContrato } from '../../../lib/services/contratos';
 import { traduzirErroDeFatura, type FaturaDoContrato, type ItemAvulsoDeFatura } from '../../../lib/services/faturamento';
 import { RodapeTributosDaPrevia } from './RodapeTributosDaPrevia';
+import { QuadroDeTributos } from './QuadroDeTributos';
+import { useTributosDaFatura } from '../../../lib/hooks/useFiscal';
 import type { Cliente } from '../../../lib/services/clientes';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
@@ -184,7 +186,12 @@ export function FichaDoContrato({
         nomeDoMembro={nomeDoMembro}
       />
       <SecaoPlanoDeCobranca contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} hoje={hoje} vinculo={vinculo} />
-      <SecaoFaturasDoContrato contrato={contrato} espacoId={espacoId} vinculo={vinculo} />
+      <SecaoFaturasDoContrato
+        contrato={contrato}
+        espacoId={espacoId}
+        vinculo={vinculo}
+        clienteTemDocumento={clientes.find((c) => c.id === contrato.cliente_id)?.tem_documento}
+      />
     </GlassCard>
   );
 }
@@ -2494,10 +2501,17 @@ function SecaoFaturasDoContrato({
   contrato,
   espacoId,
   vinculo,
+  clienteTemDocumento,
 }: {
   contrato: Contrato;
   espacoId: UUID | null;
   vinculo: MeuVinculo | null;
+  /**
+   * `clientes.tem_documento` do tomador deste contrato -- a marca do gatilho
+   * da `0055`, que TODO membro do espaco le. `undefined` enquanto a lista de
+   * clientes nao carregou, e o quadro entao NAO afirma ausencia (§8.3).
+   */
+  clienteTemDocumento?: boolean;
 }) {
   const faturasQuery = useFaturasDoContrato(contrato.id);
   const faturas = faturasQuery.data ?? [];
@@ -2532,6 +2546,7 @@ function SecaoFaturasDoContrato({
               key={fatura.id}
               fatura={fatura}
               podeCreditar={podeCreditar}
+              clienteTemDocumento={clienteTemDocumento}
               onAnular={() => setFaturaParaAnular(fatura)}
               onCreditar={() => setFaturaParaCreditar(fatura)}
             />
@@ -2569,16 +2584,19 @@ function SecaoFaturasDoContrato({
 function LinhaDeFaturaDoContrato({
   fatura,
   podeCreditar,
+  clienteTemDocumento,
   onAnular,
   onCreditar,
 }: {
   fatura: FaturaDoContrato;
   podeCreditar: boolean;
+  clienteTemDocumento?: boolean;
   onAnular: () => void;
   onCreditar: () => void;
 }) {
   const itens = useItensDaFatura(fatura.id);
   const creditos = useCreditosDaFatura(fatura.id);
+  const tributos = useTributosDaFatura(fatura.id);
   const titulos = titulosDaFatura(itens.data);
 
   const mostrarAnular = podeCreditar && podeAnularFatura(fatura, titulos, creditos.data);
@@ -2631,6 +2649,18 @@ function LinhaDeFaturaDoContrato({
           </ul>
         </details>
       ) : null}
+
+      {/* O quadro "Tributos e retenções" (§8.2, T11) -- MESMO componente do
+          bloco 3 de `FaturamentoPage`, e a mesma conta que o rodapé da
+          prévia mostra com outra origem. */}
+      <QuadroDeTributos
+        bruto={fatura.total}
+        linhas={tributos.data}
+        carregando={tributos.isLoading}
+        erro={tributos.isError ? tributos.error : null}
+        clienteTemDocumento={clienteTemDocumento}
+        testId="contrato-quadro-tributos"
+      />
 
       {mostrarAnular || mostrarCreditar ? (
         <div className="flex flex-wrap gap-2 pt-1">

@@ -17,7 +17,16 @@ import { ehTabelaAusente } from '../../../lib/tabelaAusente';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { cadastroEstaCompleto } from '../../../lib/vendas';
 import type { Cliente, EntradaDeCliente } from '../../../lib/services/clientes';
+import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
+import type { Permissao } from '../../../lib/permissoes';
 import type { UUID } from '../../../types';
+
+/** "Este vinculo tem o verbo `verbo`?" -- dono, ou o verbo no cargo. Conveniencia de EXIBICAO, nunca seguranca: quem decide e o banco (molde de `temVerbo`, `FichaDoContrato.tsx`). */
+function temVerbo(vinculo: MeuVinculo | null, verbo: Permissao): boolean {
+  if (vinculo === null) return false;
+  if (vinculo.papel === 'dono') return true;
+  return (vinculo.permissoes ?? []).includes(verbo);
+}
 
 /**
  * A carteira de clientes da empresa (fase 1 de Comercial, 03/09/2026 --
@@ -45,10 +54,20 @@ import type { UUID } from '../../../types';
  * ── A FICHA ABRE PARA TODO MEMBRO, em leitura (fase 2 de Vendas, `5.5`) ─────
  * O nome do cliente e botao para QUALQUER membro (nao so o dono) -- sem isso
  * o cadastro definitivo (endereco + documento) fica letra morta para quem nao
- * e dono. `ehDono` continua controlando quem ESCREVE: e passado ao dialogo,
- * que troca os campos para `readOnly`/`disabled` e tira o botao de salvar
- * quando quem abriu nao e dono. "Novo cliente" continua so do dono -- criar
- * client nao mudou (divida 121).
+ * e dono.
+ *
+ * ── 🔴 QUEM ESCREVE NAO E MAIS "O DONO" (fase Fiscal, `0062`) ───────────────
+ * A `0062` republicou `clientes_insert`/`clientes_update` e
+ * `cliente_documentos_insert`/`_update` abrindo as QUATRO a quem tem o verbo
+ * `gerir_clientes`. Manter a tela perguntando `papel === 'dono'` deixaria o
+ * verbo INALCANCAVEL PELA INTERFACE -- o defeito do `editar_alheio`, de novo.
+ * Por isso a regua de escrita e `podeEditarCliente`.
+ * 🔴 E OS DOIS PONTOS DE APAGAR CONTINUAM EM `ehDono` PURO: `clientes_delete`
+ * e `cliente_documentos_delete` NAO foram republicadas. A RLS de `delete`
+ * FILTRA e nao levanta -- oferecer o botao a quem a policy recusa devolveria
+ * ZERO LINHAS E SUCESSO, e a tela comemoraria um apagamento que nao
+ * aconteceu. Sao DOIS PODERES, e colapsa-los num so e como o botao de apagar
+ * volta a mentir.
  *
  * A COLUNA "Cadastro" e discreta de proposito (sem cor por status, doutrina
  * da fase): usa `cadastroEstaCompleto` (T3), o MESMO criterio que o dialogo
@@ -62,6 +81,11 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
   // Enquanto o vinculo nao resolveu, NINGUEM recebe a acao -- nunca oferecer o
   // que a policy pode recusar (mesma disciplina de `ProjetosDoEspaco.tsx:46-49`).
   const ehDono = !vinculoPending && vinculo?.papel === 'dono';
+  // 🔴 A regua de ESCRITA (`insert`/`update` em `clientes` e em
+  // `cliente_documentos`) -- dono OU o verbo `gerir_clientes`, que a `0062`
+  // abriu. `temVerbo` ja devolve `true` para o dono, entao esta e UMA
+  // expressao so, nao `ehDono || ...`.
+  const podeEditarCliente = !vinculoPending && temVerbo(vinculo, 'gerir_clientes');
 
   const criar = useCriarCliente(espacoId);
   const atualizar = useAtualizarCliente(espacoId);
@@ -75,7 +99,8 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
 
   const lista = clientes.data ?? [];
   const tabelaAusente = clientes.isError && ehTabelaAusente(clientes.error);
-  const podeCadastrar = ehDono && !clientes.isError;
+  // `insert` em `clientes` -- a `0062` abriu a quem tem `gerir_clientes`.
+  const podeCadastrar = podeEditarCliente && !clientes.isError;
   // "Em aberto" so e um numero confiavel quando o funil carregou.
   const funilConfiavel = oportunidades.isSuccess;
 
@@ -104,6 +129,18 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
       criar.mutate(entrada, { onSuccess: aoConcluir, onError: aoErrar });
     }
   }
+
+  /**
+   * 🔴 A linha VIVA do cliente em edicao, relida da lista a cada render --
+   * `emEdicao` e uma FOTOGRAFIA tirada no clique, e ela nao acompanha as
+   * invalidacoes. E por `tem_documento` desta linha que o operador CEGO sabe
+   * que gravou (§8.7): depois do salvar, o gatilho da `0055` acende a marca,
+   * `CHAVE_CLIENTES` e invalidada e o aviso do dialogo vira o de "tem
+   * documento cadastrado". Com a fotografia, o aviso ficaria congelado em
+   * "ainda nao tem documento" e o unico sinal de sucesso do modo cego
+   * desapareceria.
+   */
+  const clienteEmEdicao = emEdicao ? (lista.find((c) => c.id === emEdicao.id) ?? emEdicao) : null;
 
   function abertasDoCliente(clienteId: UUID): number {
     return (oportunidades.data ?? []).filter((o) => o.cliente_id === clienteId && oportunidadeAberta(o.estagio))
@@ -141,7 +178,7 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
       ) : lista.length === 0 ? (
         <div className="p-5 sm:p-6">
           <p className="text-sm text-text-secondary">Nenhum cliente cadastrado ainda.</p>
-          {ehDono ? (
+          {podeEditarCliente ? (
             <p className="pt-1 text-sm text-text-muted">
               Cadastre quem a empresa atende — é o cliente que amarra as oportunidades do funil.
             </p>
@@ -207,6 +244,9 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
           open={aberto}
           onClose={() => setAberto(false)}
           onSalvar={salvar}
+          // 🔴 `delete` em `clientes`: `clientes_delete` NAO foi republicada
+          // pela `0062` e continua exigindo `espacos_meus_como_dono()`. FICA
+          // EM `ehDono`, INTOCADO.
           onExcluir={
             ehDono && emEdicao
               ? () => {
@@ -215,10 +255,11 @@ export function ClientesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
                 }
               : undefined
           }
-          registroEmEdicao={emEdicao}
+          registroEmEdicao={clienteEmEdicao}
           clientes={lista}
           erro={erroForm}
           ehDono={ehDono}
+          podeEditarCliente={podeEditarCliente}
           espacoId={espacoId}
         />
       ) : null}

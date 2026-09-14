@@ -219,6 +219,11 @@ async function mockarRede(page: import('playwright/test').Page) {
     'contas',
     'faturas',
     'fatura_creditos',
+    // `fatura_tributos` (fase Fiscal, T11): sem este mock a consulta do quadro
+    // "Tributos e retencoes" sairia para a rede de verdade. Lista vazia e o
+    // estado "fatura emitida antes da parametrizacao fiscal" -- deterministico,
+    // e quem prova o quadro cheio e o smoke proprio da fase (T12).
+    'fatura_tributos',
   ]) {
     await page.route(`**/rest/v1/${tabela}*`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),

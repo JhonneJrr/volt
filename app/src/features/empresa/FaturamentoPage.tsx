@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { GlassCard, cn } from '../../components/ui';
 import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { DialogoEmitirFatura } from './components/DialogoEmitirFatura';
+import { QuadroDeTributos } from './components/QuadroDeTributos';
+import { useTributosDaFatura } from '../../lib/hooks/useFiscal';
 import { useContas } from '../../lib/hooks/useContas';
 import { useMeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import { ehTabelaAusente, useCobrancasFaturaveis, useCreditosDaFatura, useFaturasDoPeriodo, useItensDaFatura } from '../../lib/hooks/useFaturamento';
@@ -438,6 +440,7 @@ function chaveDeTitulo(vencimento: string, setorId: UUID | null): string {
 function LinhaFaturaDoPeriodo({ fatura, titulosDoPeriodo }: { fatura: Fatura; titulosDoPeriodo: TituloDoPeriodo[] }) {
   const itens = useItensDaFatura(fatura.id);
   const creditos = useCreditosDaFatura(fatura.id);
+  const tributos = useTributosDaFatura(fatura.id);
 
   const todosOsTitulos = titulosDaFatura(itens.data);
   const chavesDoPeriodo = new Set(titulosDoPeriodo.map((t) => chaveDeTitulo(t.vencimento, t.setor_id)));
@@ -472,6 +475,20 @@ function LinhaFaturaDoPeriodo({ fatura, titulosDoPeriodo }: { fatura: Fatura; ti
           </ul>
         </details>
       ) : null}
+
+      {/* O quadro "Tributos e retenções" (§8.2, T11) -- MESMO componente da
+          seção 6 da ficha do contrato e da mesma família do rodapé da prévia.
+          🔴 `clienteTemDocumento` NÃO é passado aqui, e a omissão é honesta:
+          `Fatura` (a `COLUNAS_FATURA` de `services/faturamento.ts`) não
+          carrega `cliente_id`, então esta superfície não SABE de quem é o
+          documento -- e o quadro só afirma ausência quando lhe dizem `false`. */}
+      <QuadroDeTributos
+        bruto={fatura.total}
+        linhas={tributos.data}
+        carregando={tributos.isLoading}
+        erro={tributos.isError ? tributos.error : null}
+        testId="faturamento-quadro-tributos"
+      />
     </li>
   );
 }

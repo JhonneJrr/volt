@@ -22,7 +22,8 @@ import {
   validarCNPJ,
   validarCPF,
 } from '../../../lib/documento';
-import { estadoDoDocumento, normalizarCep } from '../../../lib/vendas';
+import { estadoDoDocumento, modoDoCampoDeDocumento, normalizarCep } from '../../../lib/vendas';
+import type { ModoDoCampoDeDocumento } from '../../../lib/vendas';
 import type { UUID } from '../../../types';
 
 /**
@@ -46,14 +47,34 @@ import type { UUID } from '../../../types';
  * Em EDICAO, o proprio registro nao conta como colisao (senao todo salvar
  * viria com o aviso ligado).
  *
- * ── `ehDono` controla os CAMPOS, nao o acesso (spec §9.4.1) ─────────────────
+ * ── `podeEditarCliente` controla os CAMPOS, nao o acesso (spec §9.4.1) ──────
  * A FICHA ABRE PARA TODO MEMBRO, em leitura: `ClientesDoEspaco.tsx` monta este
  * dialogo para qualquer um que clicar no nome (fase 2 tirou o `ehDono` que
- * escondia o botao). Aqui dentro, quem NAO e dono ve os mesmos campos em
- * `readOnly`/`disabled` e SEM botao de salvar nem de excluir -- escrever
- * continua sendo so do dono (`clientes_insert`/`_update`, 0052; divida 121,
- * esta fase nao abre isso). E o MESMO molde que `PoliticaDoEspaco.tsx` usa:
- * mesma tela, dois modos.
+ * escondia o botao). Aqui dentro, quem NAO pode editar ve os mesmos campos em
+ * `readOnly`/`disabled` e SEM botao de gravar. E o MESMO molde que
+ * `PoliticaDoEspaco.tsx` usa: mesma tela, dois modos.
+ *
+ * ── 🔴 DUAS PROPS DE PODER, e elas NAO se colapsam (fase Fiscal, 0062) ──────
+ * `podeEditarCliente` e a regua de ESCRITA (`insert`/`update` em `clientes` e
+ * em `cliente_documentos`): a `0062` republicou as QUATRO policies abrindo-as
+ * a quem tem o verbo `gerir_clientes`, e uma tela que continuasse perguntando
+ * "e dono?" deixaria o verbo INALCANCAVEL PELA INTERFACE -- o defeito do
+ * `editar_alheio`, de novo.
+ * `ehDono` sobrou para os DOIS PONTOS DE APAGAR -- "Excluir cliente"
+ * (`delete` em `clientes`) e "Remover documento" (`delete` em
+ * `cliente_documentos`) --, porque `clientes_delete` e
+ * `cliente_documentos_delete` NAO foram republicadas e continuam exigindo
+ * `espacos_meus_como_dono()`. ⚠️ E a RLS de `delete` FILTRA e nao levanta:
+ * oferecer o botao a quem a policy recusa devolve ZERO LINHAS E SUCESSO, a
+ * mutation resolve, e a tela comemora um apagamento que nao aconteceu -- pior
+ * que nao oferecer o botao.
+ *
+ * ── 🔴 Os CINCO MODOS do campo de documento (§8.7) ──────────────────────────
+ * `sem-registro` · `edicao` · `leitura` · `cega` · `oculto`, e quem os decide
+ * e a pura `modoDoCampoDeDocumento` (T1, `lib/vendas.ts`) -- NUNCA um `if`
+ * escrito aqui. So `cega` e comportamento novo: quem tem `gerir_clientes` e
+ * NAO tem escopo `tudo` grava o CPF/CNPJ sem nunca ver o valor. Nenhum campo
+ * novo nasce nesta fase -- o que muda e o MODO do campo que ja estava aqui.
  *
  * ── Endereco: sete colunas em `clientes`, tudo opcional ─────────────────────
  * UF e um `<select>` das 27 unidades -- nao campo livre: o `check` do banco
@@ -70,7 +91,9 @@ import type { UUID } from '../../../types';
  * recortado) -- esta tela NAO inspeciona cargo para escolher entre eles. A
  * validacao de digito verificador (`lib/documento.ts`) roda ANTES de enviar,
  * por conveniencia; a do gatilho do banco e a que vale e NAO sai (divida 135).
- * `23505` (documento duplicado no espaco) ganha texto proprio, nao o erro cru.
+ * O erro do servidor passa por `mensagemErroDocumento(erro, modo)`, e o MODO
+ * decide ANTES dos casos proprios desta tabela -- ver o docblock daquela
+ * funcao.
  */
 
 type Erros = { nome?: string };
@@ -118,18 +141,85 @@ const UNIDADES_FEDERATIVAS: readonly { sigla: string; nome: string }[] = [
   { sigla: 'TO', nome: 'Tocantins' },
 ];
 
+/** §8.7, literal -- o aviso de EXISTENCIA do modo cego. Ele nao diz NADA sobre o valor: so que existe. */
+const AVISO_EXISTENCIA_CEGA =
+  'Este cliente tem documento cadastrado, e você não tem acesso ao valor. Você pode gravar um documento novo; ver o que está lá, não.';
+
+/** §8.7, literal -- o aviso de existencia quando o cliente ainda nao tem documento. */
+const AVISO_SEM_CADASTRO = 'Este cliente ainda não tem documento cadastrado.';
+
 /**
- * Traduz o erro de `salvarDocumento`/`apagarDocumento`. Dois casos proprios
- * desta tabela, ANTES da tradução genérica: `23505` (indice
- * `uq_cliente_documento_por_espaco`) e `22023` (o gatilho recusou o DV -- a
- * validacao da tela e conveniencia, a do banco e a que vale). O resto cai em
- * `mensagemDoBanco`, a fonte unica do projeto.
+ * §8.7, literal -- o alerta de SUBSTITUICAO, so no modo `cega`, ao lado do
+ * botao e ANTES de salvar. Ele fala do DANO, nao do risco: "apagado", "voce
+ * nao vai ve-lo", "nao ha como desfazer", nessa ordem. Quem VE o valor nao
+ * precisa ser avisado de que vai troca-lo -- por isso ele nao aparece nos
+ * outros modos.
  */
-function mensagemErroDocumento(erro: unknown): string {
+const ALERTA_SUBSTITUICAO_CEGA =
+  'Salvar substitui o documento que já está cadastrado. O valor antigo é apagado, você não vai vê-lo, e não há como desfazer. Confira o número na nota que o cliente enviou antes de salvar.';
+
+/** §8.7, literal -- o colapso de erro do modo cego, para qualquer codigo que nao seja `22023`. */
+const ERRO_SERVIDOR_MODO_CEGO = 'Não foi possível salvar este documento. Fale com o dono da empresa.';
+
+/**
+ * As politicas fiscais do TOMADOR (§8.1, migration 0062 Bloco D) -- os
+ * rotulos dizem o que cada valor FAZ, nunca o nome tecnico: `automatico`,
+ * `nunca` e `sempre` sao vocabulario de banco, e quem cadastra cliente nao
+ * fala essa lingua.
+ *
+ * ⚠️ NULO no banco e LIDO COMO `'automatico'` pelo `coalesce` da funcao de
+ * calculo, entao a coluna nula aparece aqui ja como "automatico": mostrar um
+ * quarto estado vazio afirmaria uma indefinicao que o servidor nao tem.
+ */
+type PoliticaFiscal = NonNullable<Cliente['retencao_federal']>;
+
+const POLITICAS_RETENCAO_FEDERAL: readonly { valor: PoliticaFiscal; rotulo: string }[] = [
+  { valor: 'automatico', rotulo: 'Decidir pelo documento — retém quando o cliente é pessoa jurídica' },
+  { valor: 'nunca', rotulo: 'Nunca reter — este cliente não retém IRRF nem CSRF' },
+  { valor: 'sempre', rotulo: 'Sempre reter — mesmo quando a lei dispensaria' },
+];
+
+const POLITICAS_ISS_RETIDO: readonly { valor: PoliticaFiscal; rotulo: string }[] = [
+  { valor: 'automatico', rotulo: 'Seguir os parâmetros fiscais da empresa' },
+  { valor: 'nunca', rotulo: 'Nunca — o ISS é recolhido pela empresa' },
+  { valor: 'sempre', rotulo: 'Sempre — este cliente retém o ISS no pagamento' },
+];
+
+/**
+ * So digitos, cortado no comprimento do codigo do IBGE (7). Formata o que a
+ * PESSOA ACABOU DE DIGITAR -- molde de `formatarCepParcial`, acima --, nunca
+ * recorta valor vindo do banco.
+ */
+function soDigitosDoIbge(texto: string): string {
+  return texto.replace(/\D/g, '').slice(0, 7);
+}
+
+/**
+ * Traduz o erro de `salvarDocumento`/`apagarDocumento`, e o MODO decide ANTES
+ * dos dois casos proprios desta tabela (§8.7, regra 3).
+ *
+ * ── 🔴 No modo `cega` os erros do servidor COLAPSAM num texto so ────────────
+ * Quem escreve as cegas nao pode receber uma mensagem que descreva o que ja
+ * esta no banco: "ja existe um cliente com este documento" conta, a quem nao
+ * pode ler, que o numero que ele digitou e o numero de outro cliente. Desde a
+ * decisao da RPC (§4.5) isso e a SEGUNDA REDE, nao a unica -- o servidor ja
+ * escolhe a frase pelo alcance de leitura de quem chamou e a devolve como
+ * `22023`, entao o `23505` cru nao chega mais aqui. ⚠️ O colapso continua
+ * obrigatorio assim mesmo: defesa em profundidade so protege enquanto as duas
+ * camadas existirem.
+ *
+ * `22023` e a EXCECAO em todos os modos, o modo cego inclusive: ele fala do
+ * numero que a pessoa ACABOU DE DIGITAR (o digito verificador, ou a colisao
+ * que a RPC ja traduziu), nunca do que esta na base.
+ */
+function mensagemErroDocumento(erro: unknown, modo: ModoDoCampoDeDocumento): string {
   const codigo =
     typeof erro === 'object' && erro !== null && 'code' in erro
       ? String((erro as { code: unknown }).code ?? '')
       : '';
+  if (modo === 'cega') {
+    return codigo === '22023' ? MSG_DV_INVALIDO : ERRO_SERVIDOR_MODO_CEGO;
+  }
   if (codigo === '23505') return 'Já existe um cliente com este documento nesta empresa.';
   if (codigo === '22023') return MSG_DV_INVALIDO;
   return mensagemDoBanco(erro);
@@ -144,6 +234,7 @@ export function AddClienteDialog({
   clientes,
   erro = null,
   ehDono,
+  podeEditarCliente,
   espacoId,
 }: {
   open: boolean;
@@ -153,8 +244,26 @@ export function AddClienteDialog({
   registroEmEdicao?: Cliente | null;
   clientes: readonly Cliente[];
   erro?: string | null;
-  /** Controla os CAMPOS (readOnly/disabled) e a existencia dos botoes de escrita -- nao o acesso ao dialogo. */
+  /**
+   * 🔴 SO os dois pontos de APAGAR: "Excluir cliente" (`delete` em
+   * `clientes`) e "Remover documento" (`delete` em `cliente_documentos`). A
+   * `0062` republicou QUATRO policies de escrita e deixou os DOIS `delete`
+   * intocados -- eles continuam exigindo `espacos_meus_como_dono()`.
+   * ⚠️ E a RLS de `delete` FILTRA, nao levanta: um botao oferecido a quem a
+   * policy recusa devolveria ZERO LINHAS E SUCESSO, e a tela diria
+   * "Documento removido" sobre um dado pessoal que continua no banco.
+   */
   ehDono: boolean;
+  /**
+   * 🔴 A regua de ESCRITA (`insert`/`update` em `clientes` e em
+   * `cliente_documentos`): dono OU o verbo `gerir_clientes`, que a `0062`
+   * abriu. Controla os CAMPOS (readOnly/disabled) e a existencia dos botoes
+   * de gravar -- nao o acesso ao dialogo, que continua abrindo para todo
+   * membro em leitura.
+   * ⚠️ NAO se colapsa com `ehDono` numa variavel so: sao DOIS PODERES
+   * diferentes agora, e colapsa-los e como o botao de apagar volta a mentir.
+   */
+  podeEditarCliente: boolean;
   espacoId: UUID | null;
 }) {
   const formId = useId();
@@ -172,9 +281,19 @@ export function AddClienteDialog({
   const [municipio, setMunicipio] = useState('');
   const [uf, setUf] = useState('');
   const [cep, setCep] = useState('');
+  const [municipioIbge, setMunicipioIbge] = useState('');
+  const [retencaoFederal, setRetencaoFederal] = useState<PoliticaFiscal>('automatico');
+  const [issRetido, setIssRetido] = useState<PoliticaFiscal>('automatico');
   const [erros, setErros] = useState<Erros>({});
 
-  const [docTipo, setDocTipo] = useState<DocumentoDeCliente['tipo']>('cpf');
+  /**
+   * 🔴 `''` E UM ESTADO DE VERDADE, e ele so existe por causa do modo `cega`
+   * (§8.7): la o select comeca SEM ESCOLHA. Cair em `'cpf'` seria a tela
+   * AFIRMANDO que o tomador e pessoa fisica sobre um documento que ela nao
+   * leu -- e e o `tipo` que decide a retencao federal (§4.5). Meia verdade
+   * inventada e vazamento com o sinal trocado.
+   */
+  const [docTipo, setDocTipo] = useState<DocumentoDeCliente['tipo'] | ''>('cpf');
   const [docTexto, setDocTexto] = useState('');
   const [docErro, setDocErro] = useState<string | null>(null);
   const [docCarregado, setDocCarregado] = useState(false);
@@ -198,6 +317,11 @@ export function AddClienteDialog({
       setMunicipio(registroEmEdicao.municipio ?? '');
       setUf(registroEmEdicao.uf ?? '');
       setCep(formatarCepParcial(registroEmEdicao.cep ?? ''));
+      setMunicipioIbge(registroEmEdicao.municipio_ibge ?? '');
+      // Nulo no banco e LIDO COMO 'automatico' pelo coalesce da funcao de
+      // calculo (0062, Bloco D) -- a tela mostra a mesma leitura.
+      setRetencaoFederal(registroEmEdicao.retencao_federal ?? 'automatico');
+      setIssRetido(registroEmEdicao.iss_retido ?? 'automatico');
     } else {
       setNome('');
       setEmail('');
@@ -210,12 +334,28 @@ export function AddClienteDialog({
       setMunicipio('');
       setUf('');
       setCep('');
+      setMunicipioIbge('');
+      setRetencaoFederal('automatico');
+      setIssRetido('automatico');
     }
     setErros({});
     setDocCarregado(false);
     setDocErro(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, registroEmEdicao?.id]);
+
+  const docEstado = registroEmEdicao ? estadoDoDocumento(registroEmEdicao.tem_documento, documento.data ?? null) : null;
+
+  /**
+   * 🔴 QUEM DECIDE O MODO E A PURA (T1, `lib/vendas.ts`), NUNCA um `if` novo
+   * neste arquivo. Os cinco modos sao `sem-registro` · `edicao` · `leitura` ·
+   * `cega` · `oculto`, e so `cega` e comportamento novo -- as outras quatro
+   * pernas descrevem o que esta tela ja fazia, e estao aqui para que a
+   * mudanca nao as reescreva por acidente. ⚠️ `oculto` e a perna que preserva
+   * a tela de hoje para quem NAO tem o verbo: sem ela o nao-editor passaria a
+   * ver campo que nao pode usar.
+   */
+  const modo = modoDoCampoDeDocumento(docEstado, podeEditarCliente);
 
   // Sincroniza o documento com o servidor UMA VEZ por abertura -- sem
   // otimismo (a linha e do banco). `documento.isSuccess` fica `true` mesmo
@@ -229,7 +369,9 @@ export function AddClienteDialog({
         documento.data.tipo === 'cpf' ? formatarCPF(documento.data.documento) : formatarCNPJ(documento.data.documento),
       );
     } else {
-      setDocTipo('cpf');
+      // 🔴 No modo cego o select nasce SEM ESCOLHA -- ver o comentario do
+      // estado `docTipo`.
+      setDocTipo(modo === 'cega' ? '' : 'cpf');
       setDocTexto('');
     }
   }
@@ -240,17 +382,27 @@ export function AddClienteDialog({
       ? null
       : (clientes.find((c) => c.id !== registroEmEdicao?.id && chaveDeNome(c.nome) === chave) ?? null);
 
-  const docEstado = registroEmEdicao ? estadoDoDocumento(registroEmEdicao.tem_documento, documento.data ?? null) : null;
-
+  /**
+   * 🔴 E ASSIM QUE O OPERADOR CEGO SABE QUE GRAVOU, sem ver nada: o campo
+   * VOLTA A FICAR VAZIO e o aviso de existencia vira o de "tem documento
+   * cadastrado" -- porque o gatilho da `0055` acendeu `tem_documento` e as
+   * duas invalidacoes abaixo releem a lista de clientes e a linha do
+   * documento. ⚠️ NAO existe `toast` com o valor dentro, e nao existe tela de
+   * confirmacao com o numero: o sinal de que gravou e o aviso mudar.
+   */
   const salvarDocMutation = useMutation({
-    mutationFn: () => salvarDocumento(clienteId as UUID, docTexto, docTipo),
+    mutationFn: (tipo: DocumentoDeCliente['tipo']) => salvarDocumento(clienteId as UUID, docTexto, tipo),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [...CHAVE_DOCUMENTO_CLIENTE, clienteId] });
       queryClient.invalidateQueries({ queryKey: [...CHAVE_CLIENTES, espacoId] });
+      if (modo === 'cega') {
+        setDocTexto('');
+        setDocTipo('');
+      }
       setDocErro(null);
       avisar.sucesso('Documento salvo');
     },
-    onError: (erroMutacao) => setDocErro(mensagemErroDocumento(erroMutacao)),
+    onError: (erroMutacao) => setDocErro(mensagemErroDocumento(erroMutacao, modo)),
   });
 
   const apagarDocMutation = useMutation({
@@ -263,11 +415,18 @@ export function AddClienteDialog({
       setDocErro(null);
       avisar.sucesso('Documento removido');
     },
-    onError: (erroMutacao) => setDocErro(mensagemErroDocumento(erroMutacao)),
+    onError: (erroMutacao) => setDocErro(mensagemErroDocumento(erroMutacao, modo)),
   });
 
   function submeterDocumento() {
     setDocErro(null);
+    // 🔴 No modo cego o select comeca sem escolha, e e o `tipo` que decide a
+    // retencao federal: exigir a escolha aqui e o que impede a tela de
+    // inventar "pessoa fisica" sobre um documento que ela nao leu (§8.7).
+    if (docTipo === '') {
+      setDocErro('Escolha se o documento é CPF ou CNPJ.');
+      return;
+    }
     if (docTexto.trim() === '') {
       setDocErro('Informe um número de documento.');
       return;
@@ -277,12 +436,16 @@ export function AddClienteDialog({
       setDocErro(MSG_DV_INVALIDO);
       return;
     }
-    salvarDocMutation.mutate();
+    // `docTipo` ja esta ESTREITADO para `'cpf' | 'cnpj'` pela guarda acima --
+    // e por isso que a mutation recebe o tipo por argumento, e nao por `as`.
+    salvarDocMutation.mutate(docTipo);
   }
 
   function handleSubmit(evento: FormEvent) {
     evento.preventDefault();
-    if (!ehDono) return;
+    // `insert`/`update` em `clientes` -- a `0062` abriu os dois a quem tem
+    // `gerir_clientes`, e a policy permite este `onSalvar`.
+    if (!podeEditarCliente) return;
     if (nome.trim() === '') {
       setErros({ nome: 'Dê um nome ao cliente.' });
       return;
@@ -300,6 +463,9 @@ export function AddClienteDialog({
       municipio: municipio.trim() === '' ? null : municipio.trim(),
       uf: uf === '' ? null : uf,
       cep: normalizarCep(cep),
+      municipio_ibge: municipioIbge === '' ? null : municipioIbge,
+      retencao_federal: retencaoFederal,
+      iss_retido: issRetido,
     });
   }
 
@@ -309,14 +475,19 @@ export function AddClienteDialog({
       onClose={onClose}
       titulo={editando ? 'Editar cliente' : 'Novo cliente'}
       descricao={
-        !ehDono
+        !podeEditarCliente
           ? 'Dados cadastrais deste cliente.'
           : editando
             ? 'Ajuste os dados de contato deste cliente.'
             : 'Quem a empresa atende. É o cliente que amarra as oportunidades do funil.'
       }
       footer={
-        ehDono ? (
+        // 🔴 DOIS PODERES, DOIS GATES. "Salvar" e `insert`/`update` em
+        // `clientes` (a `0062` abriu a quem tem `gerir_clientes`); "Excluir
+        // cliente" e `delete`, e `clientes_delete` NAO foi republicada --
+        // continua exigindo `espacos_meus_como_dono()`, entao fica em
+        // `ehDono` PURO, no seu proprio `if`.
+        podeEditarCliente ? (
           <div className="flex flex-col gap-3">
             <div className="flex gap-3">
               <Button variant="secondary" fullWidth onClick={onClose}>
@@ -326,7 +497,7 @@ export function AddClienteDialog({
                 {editando ? 'Salvar alterações' : 'Salvar cliente'}
               </Button>
             </div>
-            {editando && onExcluir ? (
+            {ehDono && editando && onExcluir ? (
               <BotaoDestrutivo onClick={onExcluir}>Excluir cliente</BotaoDestrutivo>
             ) : null}
           </div>
@@ -344,7 +515,7 @@ export function AddClienteDialog({
             value={nome}
             autoComplete="off"
             placeholder="Padaria Central"
-            readOnly={!ehDono}
+            readOnly={!podeEditarCliente}
             onChange={(e) => {
               setNome(e.target.value);
               if (erros.nome) setErros({});
@@ -355,7 +526,7 @@ export function AddClienteDialog({
               habilitado. `aria-live="polite"` porque ele aparece enquanto a
               pessoa digita; `role="status"`, NUNCA `role="alert"`: isto nao e
               erro, e informacao. So faz sentido para quem digita. */}
-          {ehDono && colisao ? (
+          {podeEditarCliente && colisao ? (
             <p
               data-testid="cliente-colisao"
               role="status"
@@ -375,7 +546,7 @@ export function AddClienteDialog({
             value={email}
             autoComplete="off"
             placeholder="contato@empresa.com.br"
-            readOnly={!ehDono}
+            readOnly={!podeEditarCliente}
             onChange={(e) => setEmail(e.target.value)}
           />
           <Input
@@ -383,7 +554,7 @@ export function AddClienteDialog({
             value={telefone}
             autoComplete="off"
             placeholder="(11) 90000-0000"
-            readOnly={!ehDono}
+            readOnly={!podeEditarCliente}
             onChange={(e) => setTelefone(e.target.value)}
           />
         </div>
@@ -393,7 +564,7 @@ export function AddClienteDialog({
           value={observacoes}
           autoComplete="off"
           placeholder="O que ficou combinado, o que o cliente precisa"
-          readOnly={!ehDono}
+          readOnly={!podeEditarCliente}
           onChange={(e) => setObservacoes(e.target.value)}
         />
 
@@ -407,7 +578,7 @@ export function AddClienteDialog({
               value={logradouro}
               autoComplete="off"
               placeholder="Rua das Flores"
-              readOnly={!ehDono}
+              readOnly={!podeEditarCliente}
               onChange={(e) => setLogradouro(e.target.value)}
             />
             <Input
@@ -415,7 +586,7 @@ export function AddClienteDialog({
               value={numero}
               autoComplete="off"
               placeholder="123 ou s/n"
-              readOnly={!ehDono}
+              readOnly={!podeEditarCliente}
               onChange={(e) => setNumero(e.target.value)}
             />
           </div>
@@ -426,7 +597,7 @@ export function AddClienteDialog({
               value={complemento}
               autoComplete="off"
               placeholder="Sala 2"
-              readOnly={!ehDono}
+              readOnly={!podeEditarCliente}
               onChange={(e) => setComplemento(e.target.value)}
             />
             <Input
@@ -434,7 +605,7 @@ export function AddClienteDialog({
               value={bairro}
               autoComplete="off"
               placeholder="Centro"
-              readOnly={!ehDono}
+              readOnly={!podeEditarCliente}
               onChange={(e) => setBairro(e.target.value)}
             />
           </div>
@@ -445,7 +616,7 @@ export function AddClienteDialog({
               value={municipio}
               autoComplete="off"
               placeholder="São Paulo"
-              readOnly={!ehDono}
+              readOnly={!podeEditarCliente}
               onChange={(e) => setMunicipio(e.target.value)}
             />
             <div className="flex flex-col gap-1.5">
@@ -456,7 +627,7 @@ export function AddClienteDialog({
                 id={`${formId}-uf`}
                 className={CLASSE_SELECT_VIDRO}
                 value={uf}
-                disabled={!ehDono}
+                disabled={!podeEditarCliente}
                 onChange={(e) => setUf(e.target.value)}
               >
                 <option value="">—</option>
@@ -473,26 +644,106 @@ export function AddClienteDialog({
               autoComplete="off"
               placeholder="01310-100"
               inputMode="numeric"
-              readOnly={!ehDono}
+              readOnly={!podeEditarCliente}
               onChange={(e) => setCep(formatarCepParcial(e.target.value))}
             />
           </div>
         </div>
 
-        {/* ── Documento (`5.5`) -- grava em `cliente_documentos`, nao em `clientes` ── */}
+        {/* ── Dados fiscais (§8.1) -- TRES campos, e NENHUM deles e o documento.
+            O CPF/CNPJ ja existe na secao abaixo, gravado em
+            `cliente_documentos`; PF x PJ e DERIVADO do `tipo` daquele
+            documento (§4.5), e a tela nao pergunta duas vezes o que ja sabe.
+            Um campo novo de documento aqui criaria a segunda fonte da verdade
+            que a decisao desta fase existe para evitar. ── */}
+        <div className="flex flex-col gap-4 border-t border-border-glass pt-4" data-testid="cliente-dados-fiscais">
+          <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">Dados fiscais</span>
+
+          <Input
+            label="Município do cliente (código IBGE)"
+            value={municipioIbge}
+            autoComplete="off"
+            placeholder="3550308"
+            inputMode="numeric"
+            hint="7 dígitos — é o município do tomador que decide o ISS, não o endereço acima"
+            readOnly={!podeEditarCliente}
+            onChange={(e) => setMunicipioIbge(soDigitosDoIbge(e.target.value))}
+          />
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${formId}-retencao-federal`} className="text-sm font-medium text-text-secondary">
+              Retenção de IRRF e CSRF
+            </label>
+            <select
+              id={`${formId}-retencao-federal`}
+              className={CLASSE_SELECT_VIDRO}
+              value={retencaoFederal}
+              disabled={!podeEditarCliente}
+              onChange={(e) => setRetencaoFederal(e.target.value as PoliticaFiscal)}
+            >
+              {POLITICAS_RETENCAO_FEDERAL.map((politica) => (
+                <option key={politica.valor} value={politica.valor}>
+                  {politica.rotulo}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${formId}-iss-retido`} className="text-sm font-medium text-text-secondary">
+              Retenção de ISS
+            </label>
+            <select
+              id={`${formId}-iss-retido`}
+              className={CLASSE_SELECT_VIDRO}
+              value={issRetido}
+              disabled={!podeEditarCliente}
+              onChange={(e) => setIssRetido(e.target.value as PoliticaFiscal)}
+            >
+              {POLITICAS_ISS_RETIDO.map((politica) => (
+                <option key={politica.valor} value={politica.valor}>
+                  {politica.rotulo}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* ── Documento (`5.5`) -- grava em `cliente_documentos`, nao em
+            `clientes`, e pela RPC `gravar_documento_de_cliente` (§4.5) desde a
+            T7. O MODO vem da pura da T1 (`modoDoCampoDeDocumento`), NUNCA de
+            um `if` escrito aqui. ── */}
         <div className="flex flex-col gap-2 border-t border-border-glass pt-4">
           <span className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">Documento</span>
 
-          {!registroEmEdicao ? (
-            ehDono ? (
+          {modo === 'sem-registro' ? (
+            podeEditarCliente ? (
               <p className="text-sm text-text-muted">Salve o cliente para cadastrar o documento.</p>
             ) : null
           ) : documento.isLoading ? (
             <p className="text-sm text-text-muted">Carregando…</p>
-          ) : docEstado === 'sem-acesso' ? (
+          ) : modo === 'oculto' ? (
+            // A perna que PRESERVA a tela de hoje para quem nao tem o verbo --
+            // sem ela o nao-editor passaria a ver campo que nao pode usar.
             <p className="text-sm text-text-muted">sem acesso a este dado</p>
           ) : (
             <>
+              {/* 🔴 O AVISO DE EXISTENCIA (§8.7). Ele nao diz NADA sobre o
+                  valor -- nem os ultimos digitos, nem se e CPF ou CNPJ, nem o
+                  comprimento. So a EXISTENCIA, que e publica para todo membro
+                  do espaco desde a `0055` (`clientes.tem_documento`). A
+                  tentacao e "ajudar" com uma mascara, e uma mascara e o
+                  vazamento que a tabela irma da `0055` existe para impedir. */}
+              {modo === 'cega' ? (
+                <p data-testid="doc-aviso-cega" className="text-sm text-text-secondary">
+                  {AVISO_EXISTENCIA_CEGA}
+                </p>
+              ) : modo === 'edicao' && docEstado === 'sem-cadastro' ? (
+                <p data-testid="doc-aviso-sem-cadastro" className="text-sm text-text-muted">
+                  {AVISO_SEM_CADASTRO}
+                </p>
+              ) : null}
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-[140px_1fr]">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor={`${formId}-doc-tipo`} className="text-sm font-medium text-text-secondary">
@@ -502,14 +753,19 @@ export function AddClienteDialog({
                     id={`${formId}-doc-tipo`}
                     className={CLASSE_SELECT_VIDRO}
                     value={docTipo}
-                    disabled={!ehDono}
+                    disabled={!podeEditarCliente}
                     onChange={(e) => {
-                      const tipo = e.target.value as DocumentoDeCliente['tipo'];
+                      const tipo = e.target.value as DocumentoDeCliente['tipo'] | '';
                       setDocTipo(tipo);
                       setDocTexto('');
                       setDocErro(null);
                     }}
                   >
+                    {/* 🔴 A opcao sem escolha so existe no modo cego, e ela e a
+                        razao de o estado aceitar `''`: cair em "CPF" seria a
+                        tela AFIRMANDO que o tomador e pessoa fisica sobre um
+                        documento que ela nao leu. */}
+                    {modo === 'cega' ? <option value="">escolha o tipo</option> : null}
                     <option value="cpf">CPF</option>
                     <option value="cnpj">CNPJ</option>
                   </select>
@@ -519,15 +775,34 @@ export function AddClienteDialog({
                   value={docTexto}
                   autoComplete="off"
                   placeholder={docEstado === 'sem-cadastro' ? 'sem documento cadastrado' : undefined}
-                  readOnly={!ehDono}
+                  readOnly={!podeEditarCliente}
                   onChange={(e) => {
-                    setDocTexto(docTipo === 'cpf' ? formatarCPFParcial(e.target.value) : formatarCNPJParcial(e.target.value));
+                    setDocTexto(
+                      docTipo === 'cpf'
+                        ? formatarCPFParcial(e.target.value)
+                        : docTipo === 'cnpj'
+                          ? formatarCNPJParcial(e.target.value)
+                          : e.target.value,
+                    );
                     if (docErro) setDocErro(null);
                   }}
                   error={docErro ?? undefined}
                 />
               </div>
-              {ehDono ? (
+
+              {/* 🔴 O ALERTA DE SUBSTITUICAO (§8.7), so no modo `cega`, ao lado
+                  do botao e ANTES de salvar. Ele fala do DANO, nao do risco.
+                  Quem VE o valor nao precisa ser avisado de que vai troca-lo. */}
+              {modo === 'cega' ? (
+                <p data-testid="doc-alerta-substituicao" className="text-sm text-warning">
+                  {ALERTA_SUBSTITUICAO_CEGA}
+                </p>
+              ) : null}
+
+              {/* 🔴 O INVOLUCRO E `podeEditarCliente` -- senao o operador com
+                  `gerir_clientes` fica sem o botao de SALVAR, que e justamente
+                  o que o verbo veio dar, e o verbo nasce inerte de novo. */}
+              {podeEditarCliente ? (
                 <div className="flex gap-3 pt-1">
                   <Button
                     type="button"
@@ -538,7 +813,16 @@ export function AddClienteDialog({
                   >
                     Salvar documento
                   </Button>
-                  {docEstado === 'visivel' ? (
+                  {/* 🔴 "Remover documento" e `delete` em `cliente_documentos`,
+                      e `cliente_documentos_delete` NAO foi republicada pela
+                      `0062`: continua exigindo `espacos_meus_como_dono()`.
+                      Fica no SEU PROPRIO `if`, em `ehDono` PURO -- o `delete`
+                      de um nao-dono seria FILTRADO EM SILENCIO (zero linhas e
+                      SUCESSO), a mutation resolveria e a tela diria "Documento
+                      removido" sobre um dado pessoal que continua no banco.
+                      ⚠️ A condicao e `ehDono && docEstado === 'visivel'`, nao
+                      uma das duas sozinha. */}
+                  {ehDono && docEstado === 'visivel' ? (
                     <Button
                       type="button"
                       variant="ghost"
