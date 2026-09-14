@@ -199,7 +199,7 @@ export async function lerDocumento(clienteId: UUID): Promise<DocumentoDeCliente 
  *
  * `espacoId` NAO entra mais como parametro -- a funcao o DERIVA do cliente;
  * mandar o espaco daqui reabriria o buraco que a spec fechou (parametro de
- * espaco numa funcao que ignora RLS e convite a gravar no espaco alheio).
+ * espaco numa funcao que ignora RLS abre a porta para gravar no espaco alheio).
  * `Promise<void>`: o valor NUNCA volta a quem chamou (`returns void` na RPC).
  * Quem quiser reler usa `lerDocumento`, que devolve o documento ja
  * NORMALIZADO PELO GATILHO da 0055 -- nao necessariamente o texto que esta
