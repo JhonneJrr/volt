@@ -2745,12 +2745,20 @@ sempre com `recolhimento = pf.cbs_ibs_efeito` ('informativo' em 2026).
 > destaque está na sua NFS-e.
 
 **E o texto do Simples, que é outro:**
-> **CBS e IBS não aparecem aqui.** Em 2026 o optante do Simples Nacional está
+> **CBS e IBS não são destacados na sua nota em 2026.** O optante do Simples Nacional está
 > **fora** do ano-teste da reforma (LC 214/2025, art. 348) e os dois seguem
 > **dentro do DAS**. O destaque na nota passa a ser exigido do Simples em
 > **04/01/2027** (NT 2025.002). ⚠️ Se a empresa optar pelo **regime regular** de
 > IBS/CBS — a janela fecha em **30/09/2026** —, fale com o contador: o Volt
 > ainda não atende esse caso.
+
+⚠️ **A primeira palavra deste texto mudou em 13/09, e o motivo é de tela.** Ele dizia
+*"CBS e IBS **não aparecem aqui**"*, escrito quando a T10 escondia os campos de CBS/IBS no
+ramo do Simples. 🔴 **A revisão da T10 mostrou que esconder era defeito** — fechava a
+vigência de 2027 (guarda 11) e fazia o "duplicar" perder valores em silêncio —, e os campos
+passaram a aparecer **em todo regime**. Com eles na tela, *"não aparecem aqui"* passou a se
+ler como *"não estão nesta página"*, que é falso. **O "aqui" sempre foi a NOTA** — todo o
+resto do parágrafo fala dela. **A troca desfaz a ambiguidade sem mudar o fato.**
 
 ### 6.6 A categoria do título de retenção
 

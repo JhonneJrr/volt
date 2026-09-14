@@ -111,7 +111,23 @@ export function FiscalPage() {
         regime: form.regime,
         valores: montarValores(form),
       },
-      { onSuccess: () => setForm(FORM_VAZIO) },
+      {
+        // Os dois campos do Simular (e o resultado da última simulação) NÃO
+        // fazem mais parte de `FormularioFiscal` desde a rodada anterior de
+        // conserto -- por isso `setForm(FORM_VAZIO)` sozinho já não os
+        // limpava, e a tela mantinha valor/data/resultado velhos na tela
+        // depois de gravar uma vigência nova (achado da re-revisão: resíduo
+        // visual, não informação falsa -- o carimbo continuava certo para
+        // aquele resultado, mas era de uma simulação que já não corresponde
+        // aos parâmetros recém-gravados). `simular.reset()` (TanStack Query)
+        // limpa `simular.data` junto.
+        onSuccess: () => {
+          setForm(FORM_VAZIO);
+          setValorSimulado('');
+          setDataSimulada(hojeLocalISO());
+          simular.reset();
+        },
+      },
     );
   }
 
@@ -620,7 +636,7 @@ function AvisoDaReforma({ regime }: { regime: string }) {
       <Info size={18} aria-hidden className="mt-0.5 shrink-0" />
       {regime === 'simples_nacional' ? (
         <p>
-          <strong>CBS e IBS não aparecem aqui.</strong> Em 2026 o optante do Simples Nacional está fora do
+          <strong>CBS e IBS não são destacados na sua nota em 2026.</strong> O optante do Simples Nacional está fora do
           ano-teste da reforma (LC 214/2025, art. 348) e os dois seguem dentro do DAS. O destaque na nota passa
           a ser exigido do Simples em 04/01/2027 (NT 2025.002). Se a empresa optar pelo regime regular de
           IBS/CBS — a janela fecha em 30/09/2026 —, fale com o contador: o Volt ainda não atende esse caso.
