@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, KeyRound } from 'lucide-react';
-import { Button, GlassCard, Input } from '../../../components/ui';
+import { Link } from 'react-router-dom';
+import { Check, KeyRound, Landmark } from 'lucide-react';
+import { Button, GlassCard, Input, cn } from '../../../components/ui';
 import { useEspacoAtivo, useEspacos } from '../../../lib/espacoAtivoContexto';
 import {
   CHAVE_MEMBROS,
@@ -17,6 +18,7 @@ import { formatarCNPJ } from '../../../lib/documento';
 import { formatMesAno } from '../../../lib/format';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { salvarNome } from '../../../lib/services/identidade';
+import { paths } from '../../../routes/paths';
 import { FormularioNovaSenha } from '../../auth/components/FormularioNovaSenha';
 import { Avatar } from '../components/Avatar';
 import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
@@ -181,6 +183,41 @@ export function PerfilPage() {
           </dl>
         )}
       </GlassCard>
+
+      {/* ── Fiscal da empresa (fase Fiscal, T10) ────────────────────────────
+          O cartão INTEIRO é um `<Link>` de verdade para `/empresa/perfil/fiscal`
+          (molde de `MiniDre.tsx`) — é ele que torna verdadeira a mensagem de
+          erro do banco ("abra Perfil da empresa › Fiscal") numa página que é,
+          por origem, a da PESSOA: a lacuna está declarada no complemento do
+          brief (§3 das "três coisas que a spec não pôde ver"), e a saída
+          escolhida foi o rótulo deste cartão, não mudar a frase do banco. */}
+      <Link
+        to={paths.empresaPerfilFiscal}
+        aria-label="Fiscal da empresa. Regime tributário, alíquotas e retenções — vale para a empresa inteira."
+        className={cn(
+          'cartao-terminal flex items-center gap-4 rounded-glass border border-border-glass bg-surface p-6',
+          'text-text-primary shadow-boia',
+          'transition-[transform,box-shadow,background-color,border-color] duration-[var(--duration-base)] ease-glass',
+          'motion-reduce:transition-none',
+          'hover:bg-surface-hover hover:border-border-glass-strong hover:shadow-glass-lg hover:-translate-y-0.5',
+          'motion-reduce:hover:translate-y-0',
+          'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+          'active:translate-y-0 active:scale-[0.99]',
+        )}
+      >
+        <span
+          aria-hidden
+          className="flex size-11 shrink-0 items-center justify-center rounded-glass-sm bg-accent-soft text-accent-strong"
+        >
+          <Landmark size={20} />
+        </span>
+        <div className="min-w-0">
+          <p className="font-semibold text-text-primary">Fiscal da empresa</p>
+          <p className="text-sm text-text-secondary">
+            Regime tributário, alíquotas e retenções — vale para a empresa inteira
+          </p>
+        </div>
+      </Link>
 
       {/* ── Segurança ───────────────────────────────────────────────────── */}
       <GlassCard className="cartao-terminal flex flex-col gap-4">

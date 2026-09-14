@@ -151,6 +151,16 @@ export const paths = {
    * `itensDeNavegacao.ts`: não é aba, é a pessoa olhando para si.
    */
   empresaPerfil: '/empresa/perfil',
+  /**
+   * Parâmetros fiscais da empresa (fase Fiscal, microprocesso `11.1`, T10) —
+   * sub-rota de `empresaPerfil`, alcançada por um CARTÃO em `/empresa/perfil`
+   * ("Fiscal da empresa"), NÃO por `itensDeNavegacao.ts`: parametrização
+   * fiscal é ato do contador, não rotina diária — não tem lista, não tem
+   * filtro por período, ninguém a abre duas vezes por mês (spec §8.1). A
+   * vigência em vigor, o histórico (append-only) e o bloco "Simular"
+   * (`previa_fiscal`) antes de gravar.
+   */
+  empresaPerfilFiscal: '/empresa/perfil/fiscal',
   /** Preview de DEV da página de Perfil (Volt Empresa), sem sessão. Igual às outras `__preview`. */
   previewEmpresaPerfil: '/__preview/empresa-perfil',
   /** Preview de DEV da casca de empresa, sem sessão. Igual às outras `__preview`. */

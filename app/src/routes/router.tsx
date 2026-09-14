@@ -24,6 +24,7 @@ import {
   ContratosPage,
   DrePage,
   FaturamentoPage,
+  FiscalPage,
   HierarquiaPage,
   LancamentosPage,
   OrcamentoPage,
@@ -699,6 +700,10 @@ export const router = createBrowserRouter([
           // Perfil (fase Perfil, 02/09) — a pessoa olhando para si; chega
           // pelo menu do avatar, não pela nav.
           { path: paths.empresaPerfil, element: <PerfilPage /> },
+          // Fiscal (fase Fiscal, microprocesso 11.1, T10) — sub-rota de
+          // Perfil, alcançada por um cartão em `/empresa/perfil`, NÃO pela
+          // nav: parametrização fiscal é ato do contador, não rotina diária.
+          { path: paths.empresaPerfilFiscal, element: <FiscalPage /> },
         ],
       },
     ],

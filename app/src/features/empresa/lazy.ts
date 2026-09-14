@@ -104,6 +104,13 @@ export const AnalisesEmpresaPage = lazy(() =>
 export const PerfilPage = lazy(() => import('./pages/PerfilPage').then((m) => ({ default: m.PerfilPage })));
 
 /**
+ * `FiscalPage` (fase Fiscal, microprocesso `11.1`, T10) — serve
+ * `empresaPerfilFiscal`, sub-rota de Perfil. Mesmo regime de code-splitting
+ * das páginas acima: fora do barril estático, `lazy()` próprio.
+ */
+export const FiscalPage = lazy(() => import('./pages/FiscalPage').then((m) => ({ default: m.FiscalPage })));
+
+/**
  * `ComercialPage` (fase 1 de Comercial, 03/09) — serve `empresaComercial`. Aba
  * nova: carteira de clientes + funil de oportunidades, em duas sub-abas. Mesmo
  * raciocínio de code-splitting das páginas acima: fora do barril estático
