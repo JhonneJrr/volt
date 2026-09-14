@@ -7,9 +7,12 @@ de tributos, retenções na fonte); `11.4`–`11.6` marcados **NÃO COBERTO**, c
 motivo (`docs/MAPA-DE-PROCESSOS.md:75`). Treze tarefas, do `f84202f` ao
 `06682bc`.
 
-🔴 🔴 🔴 **A `0061` e a `0062` NÃO ESTÃO APLICADAS EM PRODUÇÃO. NADA FOI
-PUBLICADO (sem `git push`).** A branch `worktree-empresa-polimento` fica só
-local até o dono autorizar a T14.
+🔴 🔴 🔴 **A `0061` e a `0062` NÃO ESTÃO APLICADAS EM PRODUÇÃO. NADA DESTA
+FASE FOI PUBLICADO (nenhum `git push` rodado por ela).** ⚠️ **A branch NÃO
+fica só local** — `git status` mostra `worktree-empresa-polimento` a 19
+commits à frente de `origin/worktree-empresa-polimento`, com o último push
+em `517cad6` (fim da T6). Os commits da T7 em diante, inclusive este fecho,
+estão só no worktree local; publicar exige a palavra do dono na hora.
 
 🔴 **MIGRATION PRIMEIRO, DEPLOY DEPOIS — e a janela entre as duas tem de ser
 de MINUTOS, não horas.** `0061` numa transação (os dois verbos, uma
@@ -77,7 +80,7 @@ Detalhe completo, com a sonda de compilação e os quatro `grep` de ausência:
    só faz sentido enquanto a `0062` não estiver aplicada — depois da T14,
    ela vira código morto que pode sair.**
 4. ⚠️ **A doutrina do nulo do `CLAUDE.md` tinha o MECANISMO errado, e já foi
-   corrigida lá** (T4/T6, Rulings 6). Medido: `x in (subselect VAZIO)` é
+   corrigida lá** (T4/T6, Ruling 6). Medido: `x in (subselect VAZIO)` é
    **`false`**, não NULL; o NULL de `posso_no_setor` vem de **argumento
    nulo**. O `coalesce(..., false)` continua obrigatório — só a explicação
    mudou. Já está em `CLAUDE.md`; citado aqui porque é a família de bug mais

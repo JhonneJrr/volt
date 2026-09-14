@@ -223,7 +223,9 @@ As **quatro** condições de parada mais duras, das dez:
 atenção:** a despesa de retenção caindo no setor **pessoal** do emissor em
 vez do setor certo; e a soma das retenções (fatura de dois setores) tendo de
 bater com a retenção sobre o valor **cheio** do vencimento, não com a de
-cada metade separada (§7.2 da spec).
+cada metade separada (§7.2 da spec). **O setor pessoal fica de fora das
+quatro condições mais duras porque a própria spec, no passo 9 da §15, marca
+esse item só com ⚠️ — não com a frase de PARE que os outros quatro têm.**
 
 🔴 **As QUATRO lacunas que NENHUM teste desta fase vê, e o passo que cobre
 cada uma:** a tela da parametrização (§9.5 da spec — é formulário; passo 9),
@@ -300,10 +302,10 @@ que sumiria**. Migration primeiro, deploy depois.
 | 40 | 🔴 **O título nasce BRUTO, com um título de retenção separado ao lado** — contra o pedido literal do dono | Fiscal, §13.1 | Alto — a soma das duas linhas é o efeito pedido; nascer líquido faz a empresa pagar tributo duas vezes |
 | 41 | 🔴 **Fail-closed BLOQUEANTE** sem parâmetro fiscal: não emite | Fiscal, §13.2 | Alto — reverter deixaria emitir fatura sem apurar, que é o defeito que a fase existe para acabar |
 | 42 | **IRRF nasce na emissão, CSRF só no pagamento** — fatos geradores diferentes por lei | Fiscal, §13.3 | Médio — mudaria o `fato_gerador_regra` gravado em cada linha |
-| 43 | ⚠️ **PALPITE — a dispensa dos R$ 10,00 no IRRF é `'acumula'` por padrão, não `'dispensa'`.** As duas leituras convivem no mercado; **vira parâmetro (`irrf_regra_minimo`), e é a pergunta 3 da lista abaixo** | Fiscal, §13.4 | Baixo — é parâmetro por vigência, não código |
-| 44 | ⚠️ **`retencao_federal='sempre'` aplica as alíquotas do parâmetro, não a tabela da IN RFB 1.234/2012** (pagamentos de órgão público federal têm tabela própria) | Fiscal, §13.5 | Alto — exigiria uma segunda tabela de alíquotas e uma ramificação nova |
+| 43 | ⚠️ **PALPITE — a dispensa dos R$ 10,00 no IRRF é `'acumula'` por padrão, não `'dispensa'`.** As duas leituras convivem no mercado; **vira parâmetro (`irrf_regra_minimo`), e é a pergunta 4 (§14.3) da lista abaixo** | Fiscal, §13.4 | Baixo — é parâmetro por vigência, não código |
+| 44 | ⚠️ **PALPITE — `retencao_federal='sempre'` aplica as alíquotas do parâmetro, não a tabela da IN RFB 1.234/2012** (pagamentos de órgão público federal têm tabela própria) | Fiscal, §13.5 | Alto — exigiria uma segunda tabela de alíquotas e uma ramificação nova |
 | 45 | **MEI não é regime atendido** — recolhe DAS fixo, sem alíquota sobre receita | Fiscal, §13.6 | Alto — um quarto valor de enum devolvendo zero seria lido como "sem tributo", resposta perigosa |
-| 46 | ⚠️ **PALPITE — Anexo IV semeado e não consumido** (não inclui CPP; o INSS patronal depende de `14.3`, custo-hora e encargos, **que não existe**) — é o "default de encargos" que ainda falta | Fiscal, §13.7 | Alto — depende de fase inteira nova (`14.3`) antes de poder fechar |
+| 46 | **Anexo IV semeado e não consumido** (não inclui CPP; o INSS patronal depende de `14.3`, custo-hora e encargos, **que não existe**) — é o "default de encargos" que ainda falta | Fiscal, §13.7 | Alto — depende de fase inteira nova (`14.3`) antes de poder fechar |
 | 47 | **CBS e IBS gravados com `recolhimento='informativo'` em 2026, e só fora do Simples** (LC 214/2025, art. 348) | Fiscal, §13.8 | Alto — a virada é de calendário (2027), não de código; reverter cedo demais contaria dívida que não é do Volt |
 | 48 | **Um verbo só (`parametrizar_fiscal`), não dois** — não há dois atos humanos a segregar | Fiscal, §13.9 | Baixo — um segundo verbo e uma policy a mais |
 | 49 | 🔴 **`gerir_clientes` abre `insert`/`update` de `clientes` E de `cliente_documentos`, e NÃO abre `delete`** — apagar continua do dono | Fiscal, §13.10 | Baixo — uma linha de grant; mas reabre a dívida 227 (cliente duplicado só o dono corrige) |
@@ -327,41 +329,47 @@ reverter hoje e a mais cara depois** (a prévia deixa de existir com ela).
 pergunta** — viraram as decisões N1, N2, N3 e N5 da spec, e ficam registradas
 no `ROADMAP-EMPRESA.md`, não aqui.
 
-⚠️ **Das onze de Fiscal (40–50), DUAS ainda são palpite, não decisão fechada
-por pesquisa de mercado — a 43** (dispensa dos R$ 10,00 do IRRF: as duas
-leituras da lei convivem, e quem decide é o contador do dono, pergunta 3
-abaixo) **e a 46** (Anexo IV/encargo: depende de uma fase inteira que não
-existe, `14.3`). **As outras nove têm base de mercado ou de lei citada na
-spec** e são revisão, não pergunta em aberto.
+⚠️ **Das onze de Fiscal (40–50), DUAS carregam o ⚠️ da própria spec (§13,
+itens 4 e 5) — não decisão fechada por pesquisa de mercado, e sim palpite —
+a 43** (dispensa dos R$ 10,00 do IRRF: as duas leituras da lei convivem, e
+quem decide é o contador do dono, pergunta 4 abaixo) **e a 44**
+(`retencao_federal='sempre'`: falta a tabela própria da IN RFB 1.234/2012
+para pagamento de órgão público federal). **As outras nove têm base de
+mercado ou de lei citada na spec sem o ⚠️** e são revisão, não pergunta em
+aberto — inclusive a 46 (Anexo IV/encargo), que depende de uma fase inteira
+que não existe (`14.3`) mas não é palpite: é dependência declarada.
 
 ---
 
 ## 🔴 Perguntas em aberto — a fase Fiscal ainda não decidiu
 
 > Sete perguntas, spec `docs/superpowers/specs/2026-09-07-fiscal-design.md`,
-> §14. **Ordem em que elas cobram resposta — a 2 primeiro, porque tem
-> PRAZO:**
+> §14. **A ordem abaixo é de PRIORIDADE (a 2 primeiro, porque tem PRAZO), não
+> a ordem da spec** — por isso cada item leva o número original da §14 entre
+> parênteses. Use esse número para achar o item na spec; use a posição na
+> lista para saber o que responder primeiro.
 
-1. 🔴 **A janela de opção do Simples pelo regime regular de IBS/CBS fecha em
-   30/09/2026** (Resolução CGSN 186/2026, para o 1º semestre de 2027). Se a
-   empresa do dono for do Simples, é decisão **do contador dele**, não do
-   Volt — só está aqui porque a pesquisa desta fase encontrou o prazo.
-2. 🔴 **O regime tributário da própria empresa do dono, e a alíquota de ISS
-   do município.** Sem isso a fase não pode nem ser demonstrada — é o passo
-   1 do roteiro manual.
-3. **A alíquota de IRRF do serviço que a empresa presta:** 1,5%
+1. **(§14.2)** 🔴 **A janela de opção do Simples pelo regime regular de
+   IBS/CBS fecha em 30/09/2026** (Resolução CGSN 186/2026, para o 1º
+   semestre de 2027). Se a empresa do dono for do Simples, é decisão **do
+   contador dele**, não do Volt — só está aqui porque a pesquisa desta fase
+   encontrou o prazo.
+2. **(§14.1)** 🔴 **O regime tributário da própria empresa do dono, e a
+   alíquota de ISS do município.** Sem isso a fase não pode nem ser
+   demonstrada — é o passo 1 do roteiro manual.
+3. **(§14.4)** **A alíquota de IRRF do serviço que a empresa presta:** 1,5%
    (profissional, RIR/2018 art. 714) ou 1% (limpeza, conservação,
    segurança, vigilância, locação de mão de obra, art. 716)?
-4. **`irrf_regra_minimo`: `'dispensa'` ou `'acumula'`?** — pergunta para o
-   contador (item 43 acima).
-5. **Quais cargos além do Admin recebem `parametrizar_fiscal` e
+4. **(§14.3)** **`irrf_regra_minimo`: `'dispensa'` ou `'acumula'`?** —
+   pergunta para o contador (item 43 acima).
+5. **(§14.5)** **Quais cargos além do Admin recebem `parametrizar_fiscal` e
    `gerir_clientes`** — ver item 38 acima; o segundo é urgente.
-6. **Se a próxima fase Fiscal é o registro da NFS-e (`11.4`, dívida 214) ou
-   a apuração (`11.5`)** — ou se a fila volta para Suporte, como o roadmap
-   prevê.
-7. **Se a retenção deve aparecer na DRE gerencial como despesa (o que este
-   desenho faz) ou como redução de receita** — a escolha muda o número da
-   receita bruta do mês na tela do dono.
+6. **(§14.7)** **Se a retenção deve aparecer na DRE gerencial como despesa
+   (o que este desenho faz) ou como redução de receita** — a escolha muda o
+   número da receita bruta do mês na tela do dono.
+7. **(§14.6)** **Se a próxima fase Fiscal é o registro da NFS-e (`11.4`,
+   dívida 214) ou a apuração (`11.5`)** — ou se a fila volta para Suporte,
+   como o roadmap prevê.
 
 ---
 

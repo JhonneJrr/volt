@@ -2763,41 +2763,41 @@ Seis falhas, nenhuma regressão desta fase:
 - Um hook global mandava carregar a skill banida há três dias; corrigido fora
   deste repo (`df8b056`).
 
-## Da fase Fiscal — a parametrizacao, o tributo e a retencao (08/09)
+## Da fase Fiscal — a parametrização, o tributo e a retenção (08/09)
 
 **Estado: IMPLEMENTADA, sem publicar e sem aplicar.** Fecha o setor **11 —
-Fiscal**: `11.1` (parametrizacao fiscal), `11.2` (calculo de tributos) e
-`11.3` (retencoes na fonte) cobertos; `11.4` (emissao da NFS-e), `11.5`
-(escrituracao e apuracao) e `11.6` (obrigacoes acessorias) marcados **NAO
-COBERTO**, cada um com o motivo proprio (`docs/MAPA-DE-PROCESSOS.md:75`).
+Fiscal**: `11.1` (parametrização fiscal), `11.2` (cálculo de tributos) e
+`11.3` (retenções na fonte) cobertos; `11.4` (emissão da NFS-e), `11.5`
+(escrituração e apuração) e `11.6` (obrigações acessórias) marcados **NÃO
+COBERTO**, cada um com o motivo próprio (`docs/MAPA-DE-PROCESSOS.md:75`).
 
 Spec: `docs/superpowers/specs/2026-09-07-fiscal-design.md` ·
 Plano: `docs/superpowers/plans/2026-09-08-fiscal.md` ·
 Ledger (16 rulings, 25 minors diferidos): `.superpowers/sdd/2026-09-08-fiscal/progress.md` ·
 Migrations: `supabase/migrations/0061_verbo_fiscal.sql` e
 `supabase/migrations/0062_fiscal.sql` — **NENHUMA DAS DUAS aplicada em
-producao** (e a T14, fora da execucao, exige a palavra do dono na hora e
-janela fora do expediente). 🔴 **Ordem obrigatoria: `0061` antes da `0062`,
+produção** (é a T14, fora da execução, exige a palavra do dono na hora e
+janela fora do expediente). 🔴 **Ordem obrigatória: `0061` antes da `0062`,
 e as duas migrations antes do deploy** — ver `PENDENTE-DO-DONO.md`.
 
-🔴 **O par de migrations e o `55P04`, de novo:** a `0061` so cria os dois
+🔴 **O par de migrations e o `55P04`, de novo:** a `0061` só cria os dois
 verbos (`parametrizar_fiscal`, `gerir_clientes`) e nada mais — nem
-`comment on`, nem grant, nem qualquer texto executavel que mencione os dois
-valores fora da instrucao propria; qualquer coisa a mais derrubaria a
-aplicacao com `55P04`. E a mesma forma que `0056`, `0059` e agora esta
+`comment on`, nem grant, nem qualquer texto executável que mencione os dois
+valores fora da instrução própria; qualquer coisa a mais derrubaria a
+aplicação com `55P04`. É a mesma forma que `0056`, `0059` e agora esta
 repetem.
 
-🔴 **A decisao que mais mudou o desenho, tomada durante a execucao (T3,
+🔴 **A decisão que mais mudou o desenho, tomada durante a execução (T3,
 Ruling 4):** a escrita do documento do cliente (`cliente_documentos`) passa
 por uma RPC `security definer` nova, `gravar_documento_de_cliente`. A T3
 mediu que pelo PostgREST o operador com `gerir_clientes` e sem escopo `tudo`
-**cria e nao substitui** documento — `update ... where` afeta zero linhas
-mesmo com o verbo, porque comando que le coluna aplica as policies de
-`select`, e o modo `cega` da tela cobria exatamente o caso que nao
-funcionava. A RPC escolhe a mensagem de colisao pelo alcance de leitura de
-quem chamou, entao o `23505` cru nao chega ao operador cego nem pela aba de
-rede. **Consequencia direta: as dividas 229 e 230 nascem FECHADAS, e a 231
-(gravacao sem autoria) nasce ABERTA** — ver a tabela de dividas abaixo.
+**cria e não substitui** documento — `update ... where` afeta zero linhas
+mesmo com o verbo, porque comando que lê coluna aplica as policies de
+`select`, e o modo `cega` da tela cobria exatamente o caso que não
+funcionava. A RPC escolhe a mensagem de colisão pelo alcance de leitura de
+quem chamou, então o `23505` cru não chega ao operador cego nem pela aba de
+rede. **Consequência direta: as dívidas 229 e 230 nascem FECHADAS, e a 231
+(gravação sem autoria) nasce ABERTA** — ver a tabela de dívidas abaixo.
 
 ### As treze tarefas, do `f84202f` ao `06682bc`
 
@@ -2805,46 +2805,46 @@ rede. **Consequencia direta: as dividas 229 e 230 nascem FECHADAS, e a 231
 |---|---|---|
 | T1 | as oito puras de fiscal + a nona em `lib/vendas.ts` | `f84202f` |
 | T2 | migration `0061` — os dois verbos sozinhos, e as duas contagens de checkbox | `b75966e` |
-| T3 | `0062` parte 1 — os dois enums, as tres tabelas seladas, o verbo `gerir_clientes` em `clientes`/`cliente_documentos` | `aa8d979`, `6e2251d` (Ruling 4), `e21753c` (conserto) |
+| T3 | `0062` parte 1 — os dois enums, as três tabelas seladas, o verbo `gerir_clientes` em `clientes`/`cliente_documentos` | `aa8d979`, `6e2251d` (Ruling 4), `e21753c` (conserto) |
 | T4 | `0062` parte 2 — as quatro auxiliares, `definir_parametros_fiscais`, `previa_fiscal`, `gravar_documento_de_cliente` | `c7493c2`, `e478a07` (conserto) |
-| T5 | `0062` parte 3 — `emitir_fatura`/`previa_de_fatura` republicadas, o passo 6.5 (apuracao e titulos de retencao) | `661d0df`, `c2e56fa` (conserto: DARF nulo fora dos servicos profissionais) |
-| T6 | `0062` parte 4 — `cancelar_fatura`/`emitir_credito_de_fatura` republicadas; a `0062` fecha com 11 funcoes e 43 casos verdes | `517cad6`, `598ae8f`, `2f4d030` (conserto: assercao 7) |
+| T5 | `0062` parte 3 — `emitir_fatura`/`previa_de_fatura` republicadas, o passo 6.5 (apuração e títulos de retenção) | `661d0df`, `c2e56fa` (conserto: DARF nulo fora dos serviços profissionais) |
+| T6 | `0062` parte 4 — `cancelar_fatura`/`emitir_credito_de_fatura` republicadas; a `0062` fecha com 11 funções e 43 casos verdes | `517cad6`, `598ae8f`, `2f4d030` (conserto: asserção 7) |
 | T7 | tipos (`types/database.ts`) e `services/fiscal.ts` | `22eeae3`, `382b203` (conserto do tradutor) |
 | T8 | os hooks (`useFiscal.ts`) | `05fa02b` |
-| T9 | as cinco chaves novas nos retornos das RPCs de Faturamento, alcancadas pelo app; o sexto fato achado na ficha do contrato | `d3a0ea8`, `c4460e2`, `1a53301` |
-| T10 | a tela `/empresa/perfil › Fiscal` — vigencia, historico, simular | `a2976ca`, `ead3fd5`, `66e75b4` |
-| T11 | o quadro "Tributos e retencoes" nas tres superficies | `54e5e7b`, `8d71075` (conserto CRITICAL: Simples engolia o ISS retido) |
+| T9 | as cinco chaves novas nos retornos das RPCs de Faturamento, alcançadas pelo app; o sexto fato achado na ficha do contrato | `d3a0ea8`, `c4460e2`, `1a53301` |
+| T10 | a tela `/empresa/perfil › Fiscal` — vigência, histórico, simular | `a2976ca`, `ead3fd5`, `66e75b4` |
+| T11 | o quadro "Tributos e retenções" nas três superfícies | `54e5e7b`, `8d71075` (conserto CRITICAL: Simples engolia o ISS retido) |
 | T12 | o smoke de browser (`visual-empresa/fiscal.spec.ts`) | `5f690aa` |
-| T13 | este fecho — mapa de processos, ROADMAP, `PENDENTE-DO-DONO`, `RETOMAR-AQUI`, memoria | commit deste turno |
-| — | conserto do portao: a guarda `sem-convite` pegava uma metafora do meu proprio brief no docblock de `services/clientes.ts` | `06682bc` |
+| T13 | este fecho — mapa de processos, ROADMAP, `PENDENTE-DO-DONO`, `RETOMAR-AQUI`, memória | commit deste turno |
+| — | conserto do portão: a guarda `sem-convite` pegava uma metáfora do meu próprio brief no docblock de `services/clientes.ts` | `06682bc` |
 
-### O portao do fecho (rodado pelo orquestrador, em foreground, 14/09)
+### O portão do fecho (rodado pelo orquestrador, em foreground, 14/09)
 
-| Suite | Resultado |
+| Suíte | Resultado |
 |---|---|
-| `unit` | **1015 passaram** (1 falha achada e ja consertada — `06682bc`) |
-| `visual-empresa` | **499 passaram**, 3 falhas: 1 de contencao + **2 pre-existentes PROVADAS** |
-| `visual` | **217 passaram**, 2 falhas, **as duas de contencao** (19/19 e 45/45 isoladas) |
+| `unit` | **1015 passaram** (1 falha achada e já consertada — `06682bc`) |
+| `visual-empresa` | **499 passaram**, 3 falhas: 1 de contenção + **2 pré-existentes PROVADAS** |
+| `visual` | **217 passaram**, 2 falhas, **as duas de contenção** (19/19 e 45/45 isoladas) |
 
-🔴 **A unica falha real era do orquestrador, e ja esta commitada (`06682bc`):**
-`sem-convite.spec.ts` proibe a palavra "convite" em `app/src/`; a frase que a
-disparou foi uma metafora ("convite a gravar no espaco alheio") escrita num
+🔴 **A única falha real era do orquestrador, e já está commitada (`06682bc`):**
+`sem-convite.spec.ts` proíbe a palavra "convite" em `app/src/`; a frase que a
+disparou foi uma metáfora ("convite a gravar no espaço alheio") escrita num
 brief da T7 e copiada para um docblock de `services/clientes.ts`. Trocada por
-"abre a porta para". A guarda estava certa — nao ha como ela distinguir os
+"abre a porta para". A guarda estava certa — não há como ela distinguir os
 dois sentidos.
 
-🔴 **As duas falhas de `visual-empresa` foram PROVADAS pre-existentes por
-medicao, nao por inferencia:** rodadas num worktree em `origin/master`, sem
+🔴 **As duas falhas de `visual-empresa` foram PROVADAS pré-existentes por
+medição, não por inferência:** rodadas num worktree em `origin/master`, sem
 uma linha desta fase, e falham igual.
-- `eixo-saida-entrada.spec.ts:155` — ja documentada no plano.
-- 🔴 `gasto-por-setor-grafico.spec.ts:37` — **NAO estava documentada**; entra
-  na tabela de dividas abaixo como `228-D`.
+- `eixo-saida-entrada.spec.ts:155` — já documentada no plano.
+- 🔴 `gasto-por-setor-grafico.spec.ts:37` — **NÃO estava documentada**; entra
+  na tabela de dívidas abaixo como `228-D`.
 
 ⚠️ O worktree de sonda `.claude/worktrees/sonda-grafico`, usado para provar as
-duas falhas acima, **nao pode ser removido** (permissao negada) — fica
+duas falhas acima, **não pode ser removido** (permissão negada) — fica
 anotado em `PENDENTE-DO-DONO.md` para o dono apagar.
 
-### A sonda de compilacao (`docs/HARNESS.md:106-133`)
+### A sonda de compilação (`docs/HARNESS.md:106-133`)
 
 Alvo: os quatro `as unknown as`/`as X` sobre retorno de RPC em
 `app/src/lib/services/faturamento.ts` (as quatro RPCs republicadas da
@@ -2852,137 +2852,140 @@ Alvo: os quatro `as unknown as`/`as X` sobre retorno de RPC em
 quatro casts foram removidos um a um e `npx tsc -b --force` rodou de dentro
 de `app/`, com os arquivos restaurados ao fim.
 
-**Saida literal, removendo os quatro casts de uma vez:**
+**Saída literal, removendo os quatro casts de uma vez:**
 ```
 src/lib/services/faturamento.ts(396,86): error TS2339: Property 'geracao' does not exist on type 'TributoApurado'.
 ```
-**Exit code 2. Um erro so, nao quatro.**
+**Exit code 2. Um erro só, não quatro.**
 
-🔴 **Como se le:** dos quatro, TRES sao ruido puro — `as unknown as
+🔴 **Como se lê:** dos quatro, TRÊS são ruído puro — `as unknown as
 ResultadoEmissao` (`emitirFatura`), `as unknown as ResultadoCredito`
 (`emitirCreditoDeFatura`) e `as CobrancaFaturavel[]`
-(`listarCobrancasFaturaveis`) — removidos, o `tsc` nao reclamou de nenhum:
+(`listarCobrancasFaturaveis`) — removidos, o `tsc` não reclamou de nenhum:
 os tipos gerados em `types/database.ts` (`ResultadoEmissaoDeFatura`,
-`ResultadoCreditoDeFatura`) ja sao estruturalmente identicos aos tipos do
-servico, e o cast nao protegia nada. **Deixados no codigo mesmo assim** (nao
-e regra desta tarefa reescrever codigo de tarefa fechada sem achado que
-force a mao) — registrados aqui para quem for mexer no arquivo depois.
+`ResultadoCreditoDeFatura`) já são estruturalmente idênticos aos tipos do
+serviço, e o cast não protegia nada. **Deixados no código mesmo assim** (não
+é regra desta tarefa reescrever código de tarefa fechada sem achado que
+force a mão) — registrados aqui para quem for mexer no arquivo depois.
 
-🔴 **O quarto GRITOU, e por um motivo legitimo — nao e cast escondendo tipo
+🔴 **O quarto GRITOU, e por um motivo legítimo — não é cast escondendo tipo
 mal declarado.** `previaDeFatura` usa
 `data as unknown as Omit<ResultadoPrevia,'tributos'> & { tributos?: ... }`
 porque `TributoApurado` (o tipo real do retorno de `previa_de_fatura` em
-`types/database.ts`) **nao tem `geracao`** — de proposito, porque a previa
-nao persiste geracao nenhuma (o docblock da funcao ja dizia isso). Sem o
-cast, `t.geracao ?? 1` nao compila (`TS2339`, exatamente a saida acima). O
-cast alarga o tipo para permitir o default seguro; nao esta escondendo as
-cinco chaves novas da T9 nem nenhum outro defeito. **Conferido pela ancora
+`types/database.ts`) **não tem `geracao`** — de propósito, porque a prévia
+não persiste geração nenhuma (o docblock da função já dizia isso). Sem o
+cast, `t.geracao ?? 1` não compila (`TS2339`, exatamente a saída acima). O
+cast alarga o tipo para permitir o default seguro; não está escondendo as
+cinco chaves novas da T9 nem nenhum outro defeito. **Conferido pela âncora
 positiva abaixo.**
 
-🔴 **Ancora positiva obrigatoria:** com os tres casts-ruido removidos e o
-quarto (o legitimo) restaurado, `npx tsc -b --force` fechou com **exit code
-0, zero linhas de saida** — o `select` de `previa_de_fatura` com o campo que
+🔴 **Âncora positiva obrigatória:** com os três casts-ruído removidos e o
+quarto (o legítimo) restaurado, `npx tsc -b --force` fechou com **exit code
+0, zero linhas de saída** — o `select` de `previa_de_fatura` com o campo que
 falta compila limpo quando o tipo reflete a realidade. Isso prova que a
-rodada anterior rodou de verdade (nao "nem rodou"). Ao final, `git checkout --
+rodada anterior rodou de verdade (não "nem rodou"). Ao final, `git checkout --
 app/src/lib/services/faturamento.ts` devolveu o arquivo ao commit; `git diff
 --stat -- app/src` voltou vazio.
 
-O embed `setor:setores(nome)` (`services/fiscal.ts:108`) **nao tem cast
+O embed `setor:setores(nome)` (`services/fiscal.ts:108`) **não tem cast
 nenhum** — `listarTributosDaFatura` devolve `data ?? []` cru, tipado pelo
 `ParseQuery` do PostgREST-js contra `LinhaTributoDaFatura`. O build limpo
-acima cobre esse `select` tambem: e a segunda metade da ancora positiva, e
-a leitura na tela e sempre `linha.setor?.nome`, sem `[0]` (`QuadroDeTributos.tsx:423`).
+acima cobre esse `select` também: é a segunda metade da âncora positiva, e
+a leitura na tela é sempre `linha.setor?.nome`, sem `[0]` (`QuadroDeTributos.tsx:423`).
 
-### As quatro verificacoes de AUSENCIA (Step 3)
+### As quatro verificações de AUSÊNCIA (Step 3)
 
-**1. Multiplicacao de aliquota em TypeScript** —
+**1. Multiplicação de alíquota em TypeScript** —
 `grep -rniE "aliquota *\*|\* *aliquota|calcularTributo|apurarTributo" app/src`
-devolveu **uma linha**, `src/lib/fiscal.ts:8`, e e falso-positivo do proprio
+devolveu **uma linha**, `src/lib/fiscal.ts:8`, e é falso-positivo do próprio
 regex: a segunda alternativa (`\* *aliquota`) casa o marcador `*` de
-continuacao de bloco de comentario JSDoc antes da palavra "aliquota" no
-docblock que **proibe** reimplementar a conta em TypeScript — nao ha `x *
-aliquota` nenhum no codigo. **Zero multiplicacao real.**
+continuação de bloco de comentário JSDoc antes da palavra "aliquota" no
+docblock que **proíbe** reimplementar a conta em TypeScript — não há `x *
+aliquota` nenhum no código. **Zero multiplicação real.**
 
 **2. Leitura de `parametros_fiscais` em tela ou hook** —
 `grep -rn "parametros_fiscais" app/src/features app/src/lib/hooks` devolveu
-**seis linhas**, todas comentario/docblock (`QuadroDeTributos.tsx:48,112,418`,
-`FiscalPage.tsx:80,391`, `useFiscal.ts:57`) explicando POR QUE a tela nao le
+**seis linhas**, todas comentário/docblock (`QuadroDeTributos.tsx:48,112,418`,
+`FiscalPage.tsx:80,391`, `useFiscal.ts:55`) explicando POR QUE a tela não lê
 a tabela (o snapshot em `fatura_tributos` existe exatamente para isso) ou
-documentando o hook que chama o servico (que passa pela RPC/policy). **Zero
+documentando o hook que chama o serviço (que passa pela RPC/policy). **Zero
 leitura direta da tabela fora de `lib/`.**
 
 **3. `?.[0]` sobre embed para-um** —
 `grep -rn "?\.\[0\]" app/src/features/empresa/components/QuadroDeTributos.tsx app/src/lib/services/fiscal.ts`
-devolveu **uma linha**, um comentario que **adverte contra** o padrao
+devolveu **uma linha**, um comentário que **adverte contra** o padrão
 (`QuadroDeTributos.tsx:58`: "com `?.[0]` daria `undefined` para sempre").
-**Zero `?.[0]` real no codigo.**
+**Zero `?.[0]` real no código.**
 
 **4. "Total de tributos"** —
 `grep -rniE "total de tributos|totalDeTributos" app/src` devolveu **duas
 linhas**, ambas o texto fixo da §8.2/Global Constraints que **afirma que o
-total nao existe** (`QuadroDeTributos.tsx:44,341`). **Nenhuma soma de
+total não existe** (`QuadroDeTributos.tsx:44,341`). **Nenhuma soma de
 incidente com retido em lugar nenhum.**
 
-⚠️ **Distincao que vale registrar:** exibir o que veio do banco (o valor de
-`base`/`aliquota`/`valor` de cada linha de `fatura_tributos`) e o desenho;
-**calcular** — multiplicar, somar tributo com retencao — e o que as quatro
+⚠️ **Distinção que vale registrar:** exibir o que veio do banco (o valor de
+`base`/`aliquota`/`valor` de cada linha de `fatura_tributos`) é o desenho;
+**calcular** — multiplicar, somar tributo com retenção — é o que as quatro
 buscas confirmam ausente.
 
-### Zero TODO orfao (Step 4)
+### Zero TODO órfão (Step 4)
 
 `grep -rn "TODO\|FIXME"` nos 23 arquivos que a fase tocou devolveu só a
-palavra portuguesa "TODO/toda/todos" dentro de prosa e comentario (ex.:
-"TODO membro do espaco le", "em TODO regime") — **nenhum marcador
+palavra portuguesa "TODO/toda/todos" dentro de prosa e comentário (ex.:
+"TODO membro do espaço lê", "em TODO regime") — **nenhum marcador
 `// TODO` ou `// FIXME` real em arquivo nenhum.**
 
-### Dividas 210 a 232 — a 225 NAO EXISTE, e a execucao mudou o estado de tres
+### Dívidas 210 a 232 — a 225 NÃO EXISTE, e a execução mudou o estado de três
 
 Texto completo em `docs/superpowers/specs/2026-09-07-fiscal-design.md`, §12
-(210-230) e no complemento do brief (231-232, mudancas de estado). A
-tabela abaixo registra o estado REAL, medido no fecho — nao o da spec
+(210-230) e no complemento do brief (231-232, mudanças de estado). A
+tabela abaixo registra o estado REAL, medido no fecho — não o da spec
 sozinha.
 
-| # | Divida |
+| # | Dívida |
 |---|---|
-| 210 | `fatura_tributos` sem `atualizado_em` — o gatilho `set_atualizado_em` e por lista fixa e nao inclui a tabela nova |
-| 211 | O item da LC 116 e texto livre com `check` de formato; nao ha validacao contra a lista real |
-| 212 | O municipio e codigo IBGE digitado; nao ha tabela de municipios nem validacao |
-| 213 | 🔴 Cargos de nivel 2+ nao recebem `parametrizar_fiscal` nem `gerir_clientes` — **BLOQUEANTE**: sem `gerir_clientes` ninguem preenche o CNPJ do tomador, e sem CNPJ a emissao recusa |
-| 214 | O registro da NFS-e emitida por fora (numero, data, link) nao existe — `11.4`. Primeira candidata da proxima fase Fiscal |
-| 215 | O Anexo IV e semeado mas nenhum ramo o consome |
-| 216 | Categoria "Tributos retidos na fonte" arquivada e reaproveitada mas nao desarquivada |
-| 217 | 🔴 O `fato_gerador` da CSRF e o vencimento PREVISTO, nao a data efetiva da baixa — corrigir e `11.5` |
-| 218 | 🔴 Efetivar o titulo principal NAO efetiva o de retencao; sao duas baixas manuais |
-| 219 | Nao ha compensacao do tributo retido contra o devido — e apuracao (`11.5`) |
-| 220 | O Volt trata so o lado prestador; quem toma servico e precisa reter nao e atendido |
-| 221 | `previa_fiscal` e RPC separada de `previa_de_fatura` — duas superficies a manter |
-| 222 | Nao ha relatorio de retencoes do periodo (o que `11.6`/EFD-Reinf usaria) |
-| 223 | A empresa do Simples que optar pelo regime regular de IBS/CBS (janela ate 30/09/2026) nao tem CBS/IBS produzidos por esta fase |
-| 224 | As policies de escrita de `oportunidades` continuam so do dono, enquanto `clientes` abriu para `gerir_clientes` — nao e problema desta fase |
-| 225 | 🔴 **NAO EXISTE — numero reservado de proposito.** Era "`documento` entra sem mascaramento"; caiu quando a fase passou a ler `cliente_documentos`. A divida 78 continua fechada. **Nao reaproveitar o numero** |
-| 226 | `previa_de_fatura` usa `current_date` como data de emissao (excecao escrita, §4.10.2); so morde na virada de vigencia |
-| 227 | Operador com `gerir_clientes` nao apaga cliente nem documento — `delete` continua so do dono |
-| 228 | A retencao recolhida a maior e REGISTRADA, nao compensada nem restituida; o caminho inverso (retencao a menor) nao existe |
-| 228-A | 🔴 **Achada ao escrever o plano:** `cliente_documentos` ja existia (da `0055`) — a premissa da spec ("clientes nao tem documento") estava desatualizada. Decisao: nenhuma coluna de documento em `clientes`; PF x PJ sai de `cliente_documentos.tipo`; cliente sem documento e fail-closed; a divida 78 continua fechada |
-| 228-B | 🔴 **Achada ao escrever o plano:** o `grant insert` de coluna de `clientes` nao estava na spec (§4.12 so tinha `update`) — sem ele, criar cliente com dados fiscais levaria `42501`. Lacuna de spec preenchida pelo plano |
-| 228-C | ⚠️ **Achada na T7:** modulo com `import { supabase }` no topo **nao pode ser importado por teste unit de Node** (`import.meta.env` estoura fora do Vite) — e por isso `traduzirErroDeFatura` tinha cobertura zero. O tradutor fiscal foi extraido para `services/fiscalErros.ts`. **Vale varrer `services/` inteiro** por outros tradutores no mesmo buraco |
-| 228-D | 🔴 **Achada no portao de fecho (T13):** `visual-empresa/gasto-por-setor-grafico.spec.ts:37` falha, e **nao estava documentada** — provada pre-existente por medicao contra `origin/master`, sem nenhuma linha desta fase |
-| 229 | ✅ **FECHADA em 08/09, pela RPC `gravar_documento_de_cliente`** — o `23505` de colisao ja escolhe a mensagem pelo alcance de leitura de quem chamou; nao chega cru ao operador cego |
-| 230 | ✅ **FECHADA no que era resolvivel; o resto e limite do desenho, nao pendencia** — quem nao pode ler o valor antigo nao pode conferi-lo antes de trocar, e o alerta de substituicao fala do dano, nao do valor. O que sobra de acionavel virou a 231 |
-| 231 | 🔴 **NOVA, ABERTA.** Gravacao sem registro de autoria — dois operadores em sequencia e ultima-escrita-vence sem trilha. Exige coluna nova em `cliente_documentos` (tabela da `0055`) — e do cadastro definitivo, `5.5` |
-| 232 | 🔴 **NOVA, ABERTA, com DOIS defeitos.** (a) o codigo do DARF do IRRF fora dos servicos profissionais vai NULO (fail-closed) em vez de um codigo errado — a saida limpa e a coluna `irrf_codigo_darf` em `parametros_fiscais`, mudanca de schema de fase futura; ate ela existir, a frase "confirme o codigo do DARF com o contador" mora em `origem_metadata`, ao lado do `darf`, nao na `explicacao` de `fatura_tributos` (§7.4). (b) a `explicacao` do IRRF em `calcular_tributos_da_fatura` (`0062_fiscal.sql:897-898`) cita SEMPRE "RIR/2018 art. 714", inclusive quando a aliquota e 0,01 (art. 716) — a ficha da fatura afirma o artigo errado. Consertar ali esbarra na assercao 16 (nenhuma aliquota literal no corpo); **os dois so fecham juntos, com a coluna nova** |
+| 210 | `fatura_tributos` sem `atualizado_em` — o gatilho `set_atualizado_em` é por lista fixa e não inclui a tabela nova |
+| 211 | O item da LC 116 é texto livre com `check` de formato; não há validação contra a lista real |
+| 212 | O município é código IBGE digitado; não há tabela de municípios nem validação |
+| 213 | 🔴 Cargos de nível 2+ não recebem `parametrizar_fiscal` nem `gerir_clientes` — **BLOQUEANTE**: sem `gerir_clientes` ninguém preenche o CNPJ do tomador, e sem CNPJ a emissão recusa |
+| 214 | O registro da NFS-e emitida por fora (número, data, link) não existe — `11.4`. Primeira candidata da próxima fase Fiscal |
+| 215 | O Anexo IV é semeado mas nenhum ramo o consome |
+| 216 | Categoria "Tributos retidos na fonte" arquivada e reaproveitada mas não desarquivada |
+| 217 | 🔴 O `fato_gerador` da CSRF é o vencimento PREVISTO, não a data efetiva da baixa — corrigir é `11.5` |
+| 218 | 🔴 Efetivar o título principal NÃO efetiva o de retenção; são duas baixas manuais |
+| 219 | Não há compensação do tributo retido contra o devido — é apuração (`11.5`) |
+| 220 | O Volt trata só o lado prestador; quem toma serviço e precisa reter não é atendido |
+| 221 | `previa_fiscal` é RPC separada de `previa_de_fatura` — duas superfícies a manter |
+| 222 | Não há relatório de retenções do período (o que `11.6`/EFD-Reinf usaria) |
+| 223 | A empresa do Simples que optar pelo regime regular de IBS/CBS (janela até 30/09/2026) não tem CBS/IBS produzidos por esta fase |
+| 224 | As policies de escrita de `oportunidades` continuam só do dono, enquanto `clientes` abriu para `gerir_clientes` — não é problema desta fase |
+| 225 | 🔴 **NÃO EXISTE — número reservado de propósito.** Era "`documento` entra sem mascaramento"; caiu quando a fase passou a ler `cliente_documentos`. A dívida 78 continua fechada. **Não reaproveitar o número** |
+| 226 | `previa_de_fatura` usa `current_date` como data de emissão (exceção escrita, §4.10.2); só morde na virada de vigência |
+| 227 | Operador com `gerir_clientes` não apaga cliente nem documento — `delete` continua só do dono |
+| 228 | A retenção recolhida a maior é REGISTRADA, não compensada nem restituída; o caminho inverso (retenção a menor) não existe |
+| 228-A | 🔴 **Achada ao escrever o plano:** `cliente_documentos` já existia (da `0055`) — a premissa da spec ("clientes não tem documento") estava desatualizada. Decisão: nenhuma coluna de documento em `clientes`; PF x PJ sai de `cliente_documentos.tipo`; cliente sem documento é fail-closed; a dívida 78 continua fechada |
+| 228-B | 🔴 **Achada ao escrever o plano:** o `grant insert` de coluna de `clientes` não estava na spec (§4.12 só tinha `update`) — sem ele, criar cliente com dados fiscais levaria `42501`. Lacuna de spec preenchida pelo plano |
+| 228-C | ⚠️ **Achada na T7:** módulo com `import { supabase }` no topo **não pode ser importado por teste unit de Node** (`import.meta.env` estoura fora do Vite) — e por isso `traduzirErroDeFatura` tinha cobertura zero. O tradutor fiscal foi extraído para `services/fiscalErros.ts`. **Vale varrer `services/` inteiro** por outros tradutores no mesmo buraco |
+| 228-D | 🔴 **Achada no portão de fecho (T13):** `visual-empresa/gasto-por-setor-grafico.spec.ts:37` falha, e **não estava documentada** — provada pré-existente por medição contra `origin/master`, sem nenhuma linha desta fase |
+| 228-E | ⚠️ **Minor diferido da T4** (`progress.md:249-254`): nulo do regime tratado de dois jeitos opostos DENTRO de `calcular_tributos_da_fatura` — a guarda 14 usa `is distinct from` (`0062_fiscal.sql:1000`, fail-closed) e o bloco dos retidos usa `<>` (`:1173`/`:1169-1181`), onde regime nulo faz IRRF/CSRF **sumirem da lista de candidatos em silêncio**. Hoje inalcançável (a coluna é `not null`), mas a linha composta de `row(...)::parametros_fiscais` **não carrega o `not null` da tabela** |
+| 228-F | ⚠️ **Minor diferido da T1** (`progress.md:112-114`): unidades irmãs em escalas diferentes — `retidoAMaior` devolve CENTAVOS e `liquidoPrevisto` devolve REAIS, como o brief manda, mas só o docblock de `retidoAMaior` diz a escala; o de `liquidoPrevisto` não. Risco real de mistura de unidade em quem mexer nessas duas puras depois |
+| 228-G | ⚠️ **Minor diferido da T11** (`progress.md:694-696`): o `return` de `AddClienteDialog.tsx` tem **381 linhas**, com a escolha do modo numa cadeia de ternários de quatro níveis (`:719-730`) — o trecho de mais consequência de segurança do arquivo, e o que menos se lê de cima para baixo |
+| 229 | ✅ **FECHADA em 08/09, pela RPC `gravar_documento_de_cliente`** — o `23505` de colisão já escolhe a mensagem pelo alcance de leitura de quem chamou; não chega cru ao operador cego |
+| 230 | ✅ **FECHADA no que era resolvível; o resto é limite do desenho, não pendência** — quem não pode ler o valor antigo não pode conferi-lo antes de trocar, e o alerta de substituição fala do dano, não do valor. O que sobra de acionável virou a 231 |
+| 231 | 🔴 **NOVA, ABERTA.** Gravação sem registro de autoria — dois operadores em sequência é última-escrita-vence sem trilha. Exige coluna nova em `cliente_documentos` (tabela da `0055`) — é do cadastro definitivo, `5.5` |
+| 232 | 🔴 **NOVA, ABERTA, com DOIS defeitos.** (a) o código do DARF do IRRF fora dos serviços profissionais vai NULO (fail-closed) em vez de um código errado — a saída limpa é a coluna `irrf_codigo_darf` em `parametros_fiscais`, mudança de schema de fase futura; até ela existir, a frase "confirme o código do DARF com o contador" mora em `origem_metadata`, ao lado do `darf`, não na `explicacao` de `fatura_tributos` (§7.4). (b) a `explicacao` do IRRF em `calcular_tributos_da_fatura` (`0062_fiscal.sql:897-898`) cita SEMPRE "RIR/2018 art. 714", inclusive quando a alíquota é 0,01 (art. 716) — a ficha da fatura afirma o artigo errado. Consertar ali esbarra na asserção 16 (nenhuma alíquota literal no corpo); **os dois só fecham juntos, com a coluna nova** |
 
-⚠️ **A divida 78 continua fechada** — nao e reaberta por esta fase. A
-assercao 23 (§9.1 da spec) e a perna (b) do caso 36 (§9.2) sao o que impede
-alguem de reabri-la sem perceber; o passo 8 do roteiro manual (abaixo) e a
+⚠️ **A dívida 78 continua fechada** — não é reaberta por esta fase. A
+asserção 23 (§9.1 da spec) e a perna (b) do caso 36 (§9.2) são o que impede
+alguém de reabri-la sem perceber; o passo 8 do roteiro manual (abaixo) é a
 prova do lado da tela.
 
-⚠️ **As dividas que mudam comportamento de quem codar depois, e nao se
-resumem numa linha generica:** **213** (bloqueante — sem `gerir_clientes`
-ninguem fatura), **217** (fato gerador da CSRF e o vencimento previsto),
-**218** (efetivar principal nao efetiva retencao), **226** (previa usa
-`current_date`), **228** (retencao a maior so registra), e **229**, **230**
-e **231** — a familia da RPC de gravacao, e as tres mudaram em 08/09.
+⚠️ **As dívidas que mudam comportamento de quem codar depois, e não se
+resumem numa linha genérica:** **213** (bloqueante — sem `gerir_clientes`
+ninguém fatura), **217** (fato gerador da CSRF é o vencimento previsto),
+**218** (efetivar principal não efetiva retenção), **226** (prévia usa
+`current_date`), **228** (retenção a maior só registra), e **229**, **230**
+e **231** — a família da RPC de gravação, e as três mudaram em 08/09.
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
