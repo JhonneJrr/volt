@@ -26,6 +26,28 @@ produção, e ninguém descobre até alguém perguntar quanto tem a receber.
 
 **Detalhe:** `docs/superpowers/specs/2026-09-04-vendas-fase2-design.md`, §11 passo 7.
 
+### 39. A prova de que o documento do cliente NÃO vazou (fase Fiscal, passo 8 do roteiro)
+
+**O que fazer:** com um usuário de escopo `setor` que tenha recebido
+`gerir_clientes`, salvar o CPF/CNPJ de um cliente pessoa física e confirmar
+que ele **não** consegue ver o documento em lugar nenhum — nem na ficha, nem
+na lista, nem numa "confirmação" do que acabou de gravar. Depois, com o
+**dono**, confirmar que ele vê o CPF normalmente.
+
+**Por que só você:** é a única prova do lado da TELA de que a dívida 78
+continua fechada — nenhum teste desta fase cobre isso (o caso 36 prova a
+policy, não a tela). ⚠️ **NÃO é a pergunta do antigo portão da T3: aquela
+decisão já está tomada** (Fiscal usa `cliente_documentos`, RPC de gravação
+com colisão cega) e não volta a ser pergunta.
+
+**Custo de não fazer:** um vazamento de dado pessoal entre pessoas da mesma
+empresa passaria despercebido até alguém notar.
+
+🔴 **Se o CPF aparecer para esse usuário, PARE A FASE** — é a dívida 78
+reaberta, e a fase volta ao desenho (§4.5 da spec).
+
+**Detalhe:** `docs/superpowers/specs/2026-09-07-fiscal-design.md`, §15 passo 8.
+
 ---
 
 ## 🔴 Roteiros manuais — com condição de parada
@@ -140,6 +162,84 @@ deveria ver **para a fase**. Não é bug de tela, é vazamento.
    sumiu no corte de 05/09 e voltou nesta fase; é a razão de a primeira
    pergunta abaixo ter ido a pesquisa em vez de palpite.
 
+### 37. 🔴 Aplicar a `0061` e a `0062` em produção (fase Fiscal, T14)
+
+**O que fazer:** as DUAS migrations, **NUNCA na mesma transação**, com o
+pré-voo do §10.2 da spec dias antes e a janela **fora do expediente**.
+`0061` primeiro (os dois verbos, uma instrução por verbo — mais que isso
+levanta `55P04`), `0062` depois, instrução por instrução, com ensaio a seco
+e conferência de `rowCount`.
+
+**Por que só você:** exige autorização explícita na hora, naquela conversa —
+nenhum plano deste repo autoriza aplicação sozinho.
+
+🔴 **O bloqueio que a `0062` cria no minuto seguinte à aplicação:** todo
+espaço com contrato vivo fica **impedido de faturar** até alguém preencher
+os parâmetros fiscais dele. **É o comportamento pedido (§3.5), não efeito
+colateral** — a condição de parada do passo 1 do roteiro abaixo é ter os
+parâmetros **em mãos** antes de abrir a janela.
+
+🔴 **E o front tem de subir logo depois, em MINUTOS, não horas:** entre a
+`0062` aplicada e o deploy do front, o front antigo continua chamando
+`emitir_fatura`, que já cria título de retenção — e não o mostra. O operador
+vê a fatura de sempre e uma despesa pendente que não pediu.
+
+**Custo de não fazer:** a fase inteira continua fora do ar; Faturamento
+segue publicado sem os tributos, que é o estado de hoje.
+
+**Detalhe:** `docs/superpowers/specs/2026-09-07-fiscal-design.md`, §10 e §15
+(passos 1 a 6); `docs/ROADMAP-EMPRESA.md`, seção "Da fase Fiscal".
+
+### 38. 🔴 Dar `parametrizar_fiscal` e/ou `gerir_clientes` aos cargos que não são o Admin (dívida 213)
+
+**É de OPERAÇÃO, não de revisão.** O Admin recebe os dois verbos pela
+migration `0062`; mais ninguém. Mesma família do item 24 (`faturar`/
+`creditar_fatura`) e do `editar_alheio` (item 4, abaixo).
+
+⚠️ **`gerir_clientes` é urgente: sem ele o operador não preenche o CNPJ do
+tomador, e sem o CNPJ a emissão de fatura recusa.** Tela: `/empresa/cargos`.
+
+### 36. Roteiro de Fiscal (10 passos)
+
+**Detalhe:** §15 da spec (`docs/superpowers/specs/2026-09-07-fiscal-design.md`).
+
+🔴 **Condição de parada geral:** qualquer dado que apareça para quem não
+deveria ver **para a fase**. Não é bug de tela, é vazamento.
+
+As **quatro** condições de parada mais duras, das dez:
+
+1. **Passo 1 — os parâmetros em mãos.** 🔴 PARE se faltar regime, ISS,
+   município, item da LC 116, PIS/COFINS (ou RBT12/folha no Simples) —
+   aplicar sem eles trava o faturamento até o contador responder.
+2. **Passo 8 — o CPF aparecendo para um usuário de escopo `setor`.** 🔴 PARE
+   A FASE — é a dívida 78 reaberta. Ver item 39 acima; é a mesma condição.
+3. **Passo 9 — o título de receita nascendo com o LÍQUIDO em vez do bruto.**
+   🔴 PARE — é o defeito que a fase inteira existe para não cometer.
+4. **Passo 9 — a fatura de dois setores saindo SEM retenção nenhuma** porque
+   cada setor foi testado sozinho contra os R$ 10,00 do piso. 🔴 PARE — no
+   mundo real isso só aparece quando o cliente paga a menos.
+
+⚠️ **Duas lacunas que o passo 9 também cobre, sem condição de PARE mas com
+atenção:** a despesa de retenção caindo no setor **pessoal** do emissor em
+vez do setor certo; e a soma das retenções (fatura de dois setores) tendo de
+bater com a retenção sobre o valor **cheio** do vencimento, não com a de
+cada metade separada (§7.2 da spec).
+
+🔴 **As QUATRO lacunas que NENHUM teste desta fase vê, e o passo que cobre
+cada uma:** a tela da parametrização (§9.5 da spec — é formulário; passo 9),
+o gate dos verbos nos botões (passo 7 — pergunta explicitamente se o
+não-dono com `gerir_clientes` vê "Salvar documento" e NÃO vê "Remover
+documento"), o documento visível ou não NA TELA para quem tem o verbo e não
+tem escopo `tudo` (passo 8 — o caso 36 de teste prova a policy, não a tela)
+e a conferência com o contador (passo 10 — **a única prova real de que a
+conta está certa**; nenhum teste de PGlite a substitui). ⚠️ São lacunas
+**declaradas**, não esquecimento.
+
+⚠️ **Worktree de sonda a apagar:** `.claude/worktrees/sonda-grafico`, usado
+para provar que `gasto-por-setor-grafico.spec.ts:37` já falhava em
+`origin/master` (dívida 228-D). A remoção foi negada por permissão do
+agente; é ato de terminal simples.
+
 ---
 
 ## Configuração que só o dono faz
@@ -197,6 +297,17 @@ que sumiria**. Migration primeiro, deploy depois.
 | 33 | O `efeito` do crédito é GRAVADO em coluna com `check`, não deduzido | Faturamento, §14.8 | Baixo em SQL, alto em consequência — a coluna some e a distinção com ela |
 | 34 | Não existe `faturas.valor_creditado` nem status `'creditada'` — saldo calculado na leitura | Faturamento, §14.9 | Médio — uma coluna e um gatilho que passaria a existir |
 | 35 | 🔴 **`fk_item_contrato` é `on delete restrict`, não `cascade`** — contrato faturado não se apaga | Faturamento, §14.10 | Baixo — uma palavra na constraint, **e a reversão é errada**: as duas alternativas corrompem documento |
+| 40 | 🔴 **O título nasce BRUTO, com um título de retenção separado ao lado** — contra o pedido literal do dono | Fiscal, §13.1 | Alto — a soma das duas linhas é o efeito pedido; nascer líquido faz a empresa pagar tributo duas vezes |
+| 41 | 🔴 **Fail-closed BLOQUEANTE** sem parâmetro fiscal: não emite | Fiscal, §13.2 | Alto — reverter deixaria emitir fatura sem apurar, que é o defeito que a fase existe para acabar |
+| 42 | **IRRF nasce na emissão, CSRF só no pagamento** — fatos geradores diferentes por lei | Fiscal, §13.3 | Médio — mudaria o `fato_gerador_regra` gravado em cada linha |
+| 43 | ⚠️ **PALPITE — a dispensa dos R$ 10,00 no IRRF é `'acumula'` por padrão, não `'dispensa'`.** As duas leituras convivem no mercado; **vira parâmetro (`irrf_regra_minimo`), e é a pergunta 3 da lista abaixo** | Fiscal, §13.4 | Baixo — é parâmetro por vigência, não código |
+| 44 | ⚠️ **`retencao_federal='sempre'` aplica as alíquotas do parâmetro, não a tabela da IN RFB 1.234/2012** (pagamentos de órgão público federal têm tabela própria) | Fiscal, §13.5 | Alto — exigiria uma segunda tabela de alíquotas e uma ramificação nova |
+| 45 | **MEI não é regime atendido** — recolhe DAS fixo, sem alíquota sobre receita | Fiscal, §13.6 | Alto — um quarto valor de enum devolvendo zero seria lido como "sem tributo", resposta perigosa |
+| 46 | ⚠️ **PALPITE — Anexo IV semeado e não consumido** (não inclui CPP; o INSS patronal depende de `14.3`, custo-hora e encargos, **que não existe**) — é o "default de encargos" que ainda falta | Fiscal, §13.7 | Alto — depende de fase inteira nova (`14.3`) antes de poder fechar |
+| 47 | **CBS e IBS gravados com `recolhimento='informativo'` em 2026, e só fora do Simples** (LC 214/2025, art. 348) | Fiscal, §13.8 | Alto — a virada é de calendário (2027), não de código; reverter cedo demais contaria dívida que não é do Volt |
+| 48 | **Um verbo só (`parametrizar_fiscal`), não dois** — não há dois atos humanos a segregar | Fiscal, §13.9 | Baixo — um segundo verbo e uma policy a mais |
+| 49 | 🔴 **`gerir_clientes` abre `insert`/`update` de `clientes` E de `cliente_documentos`, e NÃO abre `delete`** — apagar continua do dono | Fiscal, §13.10 | Baixo — uma linha de grant; mas reabre a dívida 227 (cliente duplicado só o dono corrige) |
+| 50 | 🔴 **O verbo alcança a ESCRITA de `cliente_documentos` e NÃO a leitura** — quem cadastra já tem o CNPJ na mão | Fiscal, §13.11 | Alto — abrir a leitura exporia o CPF de todo cliente PF a quem só precisava digitar um CNPJ (reabriria a dívida 78) |
 
 ⚠️ **A número 8 é a que mais alcança o futuro:** um `where status = 'vigente'`
 cru numa fase futura fatura contrato que ainda não começou.
@@ -215,6 +326,42 @@ reverter hoje e a mais cara depois** (a prévia deixa de existir com ela).
 ⚠️ **As quatro perguntas que a spec já tinha antes de 06/09 não voltam a ser
 pergunta** — viraram as decisões N1, N2, N3 e N5 da spec, e ficam registradas
 no `ROADMAP-EMPRESA.md`, não aqui.
+
+⚠️ **Das onze de Fiscal (40–50), DUAS ainda são palpite, não decisão fechada
+por pesquisa de mercado — a 43** (dispensa dos R$ 10,00 do IRRF: as duas
+leituras da lei convivem, e quem decide é o contador do dono, pergunta 3
+abaixo) **e a 46** (Anexo IV/encargo: depende de uma fase inteira que não
+existe, `14.3`). **As outras nove têm base de mercado ou de lei citada na
+spec** e são revisão, não pergunta em aberto.
+
+---
+
+## 🔴 Perguntas em aberto — a fase Fiscal ainda não decidiu
+
+> Sete perguntas, spec `docs/superpowers/specs/2026-09-07-fiscal-design.md`,
+> §14. **Ordem em que elas cobram resposta — a 2 primeiro, porque tem
+> PRAZO:**
+
+1. 🔴 **A janela de opção do Simples pelo regime regular de IBS/CBS fecha em
+   30/09/2026** (Resolução CGSN 186/2026, para o 1º semestre de 2027). Se a
+   empresa do dono for do Simples, é decisão **do contador dele**, não do
+   Volt — só está aqui porque a pesquisa desta fase encontrou o prazo.
+2. 🔴 **O regime tributário da própria empresa do dono, e a alíquota de ISS
+   do município.** Sem isso a fase não pode nem ser demonstrada — é o passo
+   1 do roteiro manual.
+3. **A alíquota de IRRF do serviço que a empresa presta:** 1,5%
+   (profissional, RIR/2018 art. 714) ou 1% (limpeza, conservação,
+   segurança, vigilância, locação de mão de obra, art. 716)?
+4. **`irrf_regra_minimo`: `'dispensa'` ou `'acumula'`?** — pergunta para o
+   contador (item 43 acima).
+5. **Quais cargos além do Admin recebem `parametrizar_fiscal` e
+   `gerir_clientes`** — ver item 38 acima; o segundo é urgente.
+6. **Se a próxima fase Fiscal é o registro da NFS-e (`11.4`, dívida 214) ou
+   a apuração (`11.5`)** — ou se a fila volta para Suporte, como o roadmap
+   prevê.
+7. **Se a retenção deve aparecer na DRE gerencial como despesa (o que este
+   desenho faz) ou como redução de receita** — a escolha muda o número da
+   receita bruta do mês na tela do dono.
 
 ---
 
@@ -239,8 +386,14 @@ migrations `0059`/`0060` NÃO estão aplicadas** (item 22 acima) — Faturamento
 não entra em produção até isso acontecer, e a ordem migration-antes-de-deploy
 vale em dobro aqui por causa do acoplamento de `pedidos.ts` (item 23).
 
+✅ **Fiscal (setor 11) foi implementado em 08/09**, sobre as RPCs de
+Faturamento que a fase anterior criou. 🔴 **As migrations `0061`/`0062` NÃO
+estão aplicadas** (item 37 acima) — Fiscal não entra em produção até isso
+acontecer, e a janela entre `0062` e o deploy do front tem de ser minutos
+(item 37).
+
 **Ordem que respeita a dependência:** ~~Contratos fase 2~~ → ~~Faturamento~~ →
-**Fiscal** → Suporte → Renovação e CS.
+~~Fiscal~~ → **Suporte** → Renovação e CS.
 
 ✅ **A pergunta sobre contrato cancelado antes de vigorar foi resolvida em
 06/09** (dívida 179 do `ROADMAP-EMPRESA.md`): o alcance do cancelamento

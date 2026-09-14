@@ -72,7 +72,7 @@ e `escopo`. A fase que acabou não foi um desvio; foi o setor 3 inteiro.
 - **10. Faturamento** *(cobrança e recorrência)* → fatura e título a receber
   `10.1` identificação do evento ✅ · `10.2` apuração do período ✅ · `10.3` reajuste e pro rata ✅ · `10.4` emissão da fatura ✅ · `10.5` créditos e estornos ✅ · `10.6` envio ao cliente — **NÃO COBERTO** (decisão do dono, fase Faturamento 07/09): enviar de verdade exige provedor de e-mail, domínio verificado (SPF/DKIM/DMARC), fila de reenvio e um agendador que este sistema não tem; a fatura existe e ninguém a envia — quem manda é a pessoa, pelo canal que já usa
 - **11. Fiscal** *(tributos e NFS-e)* → NFS-e e tributos apurados
-  `11.1` parametrização fiscal · `11.2` cálculo de tributos · `11.3` retenções na fonte · `11.4` emissão da NFS-e · `11.5` escrituração e apuração · `11.6` obrigações acessórias
+  `11.1` parametrização fiscal ✅ · `11.2` cálculo de tributos ✅ · `11.3` retenções na fonte ✅ · `11.4` emissão da NFS-e — **NÃO COBERTO** (fase Fiscal, 08/09): exige certificado digital e credencial de cada município · `11.5` escrituração e apuração — **NÃO COBERTO**: apuração é por período e depende de `13.3` (fechamento mensal), que não existe · `11.6` obrigações acessórias — **NÃO COBERTO**: entrega a órgão público com layout, prazo e certificado próprios
 - **12. Financeiro** *(CR, CP e caixa)* → baixa e caixa conciliado
   `12.1` contas a receber · `12.2` régua de cobrança · `12.3` contas a pagar · `12.4` conciliação bancária · `12.5` fluxo de caixa · `12.6` tratativa de inadimplência
 - **13. Contabilidade** *(escrituração)* → resultado contábil
@@ -114,11 +114,12 @@ logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 | **14** Pessoas | 🟡 parcial | só cadastro e cargo (`14.2`) |
 | **6** Contratos | ✅ completo | os sete microprocessos, fases 1 e 2 (`0056`–`0058`) — **em produção desde 06/09** |
 | **10** Faturamento | ✅ `10.1`–`10.5` | fatura, título a receber, pro rata, void e nota de crédito (`0059`/`0060`) — **em produção desde 07/09**; `10.6` (envio) fora por decisão do dono |
-| **8, 9, 11, 15** | ⬜ zerados | Suporte, CS, Fiscal, Compras |
+| **11** Fiscal | 🟡 `11.1`–`11.3` | parametrização, cálculo de tributos e retenções na fonte (`0061`/`0062`) — **IMPLEMENTADA, sem publicar e sem aplicar** (08/09); `11.4`–`11.6` fora, motivos na lista de setores acima |
+| **8, 9, 15** | ⬜ zerados | Suporte, CS, Compras |
 | **16, 17** | ⛔ fora de escopo | TI e Jurídico, por decisão do dono |
 
-**Placar:** 6 completos, 4 parciais, 4 zerados, 2 fora — dos 15 que valem, **dois terços já têm alguma coisa**. **A ordem da
-fila** (decisão do dono em 03/09): ~~Contratos~~ → ~~Faturamento~~ → **Fiscal** →
+**Placar:** 5 completos, 7 parciais, 3 zerados, 2 fora — dos 15 que valem, **quatro quintos já têm alguma coisa**. **A ordem da
+fila** (decisão do dono em 03/09): ~~Contratos~~ → ~~Faturamento~~ → ~~Fiscal~~ →
 Suporte → Renovação e CS.
 
 ⚠️ **A regra que gerou este aviso continua valendo:** implementado não é o mesmo

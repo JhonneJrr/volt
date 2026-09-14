@@ -1,68 +1,161 @@
 # RETOMAR AQUI
 
-## 🔄 FASE FISCAL EM CURSO — 7 de 13 tarefas, PAUSADA em 11/09 a pedido do dono
+## ✅ FASE FISCAL FECHADA — IMPLEMENTADA, sem publicar e sem aplicar (14/09)
 
-**Nada aplicado em produção. Nada publicado no `master`.** A branch
-`worktree-empresa-polimento` está no `origin`, mas **desatualizada** — o push foi
-feito em `517cad6` e há commits depois dele.
+Fecha o setor **11 — Fiscal**: `11.1`–`11.3` cobertos (parametrização, cálculo
+de tributos, retenções na fonte); `11.4`–`11.6` marcados **NÃO COBERTO**, com
+motivo (`docs/MAPA-DE-PROCESSOS.md:75`). Treze tarefas, do `f84202f` ao
+`06682bc`.
 
-### Onde parou
+🔴 🔴 🔴 **A `0061` e a `0062` NÃO ESTÃO APLICADAS EM PRODUÇÃO. NADA FOI
+PUBLICADO (sem `git push`).** A branch `worktree-empresa-polimento` fica só
+local até o dono autorizar a T14.
+
+🔴 **MIGRATION PRIMEIRO, DEPLOY DEPOIS — e a janela entre as duas tem de ser
+de MINUTOS, não horas.** `0061` numa transação (os dois verbos, uma
+instrução por verbo — mais que isso levanta `55P04`), `0062` noutra,
+instrução por instrução. **Na janela entre a `0062` aplicada e o front no
+ar, a fatura já nasce com retenção e a tela antiga não a mostra** — o
+operador vê a fatura de sempre e uma despesa pendente que não pediu.
+Detalhe completo, com o pré-voo e o ensaio a seco: `docs/PENDENTE-DO-DONO.md`,
+item 37.
+
+### As treze tarefas
 
 | | Tarefa | Commits |
 |---|---|---|
-| ✅ | T1 as nove puras | `f84202f` |
-| ✅ | T2 a `0061` e os testes do enum | `b75966e` |
-| ✅ | T3 `0062` parte 1 | `aa8d979` + `e21753c` |
-| ✅ | T4 `0062` parte 2 | `c7493c2` + `e478a07` |
-| ✅ | T5 `0062` parte 3 | `661d0df` + `c2e56fa` |
-| ✅ | T6 `0062` parte 4 | `517cad6` + `598ae8f` + `2f4d030` |
-| ✅ | T7 tipos e serviços | `22eeae3` + `382b203` |
-| ⬜ | **T8 hooks (`useFiscal.ts`) — É AQUI QUE RETOMA.** O brief já está gerado em `.superpowers/sdd/2026-09-08-fiscal/task-8-brief.md` | — |
-| ⬜ | T9 a T13 | — |
-| 🔒 | T14 aplicar em produção — **exige a palavra do dono na hora e janela fora do expediente** | — |
+| ✅ | T1 as nove puras (oito de fiscal + a nona em `lib/vendas.ts`) | `f84202f` |
+| ✅ | T2 migration `0061` — os dois verbos | `b75966e` |
+| ✅ | T3 `0062` parte 1 | `aa8d979`, `6e2251d`, `e21753c` |
+| ✅ | T4 `0062` parte 2 | `c7493c2`, `e478a07` |
+| ✅ | T5 `0062` parte 3 | `661d0df`, `c2e56fa` |
+| ✅ | T6 `0062` parte 4 — a `0062` fecha: 11 funções, 43 casos verdes | `517cad6`, `598ae8f`, `2f4d030` |
+| ✅ | T7 tipos e `services/fiscal.ts` | `22eeae3`, `382b203` |
+| ✅ | T8 hooks (`useFiscal.ts`) | `05fa02b` |
+| ✅ | T9 as cinco chaves novas + o sexto fato (ficha do contrato) | `d3a0ea8`, `c4460e2`, `1a53301` |
+| ✅ | T10 a tela `/empresa/perfil › Fiscal` | `a2976ca`, `ead3fd5`, `66e75b4` |
+| ✅ | T11 o quadro "Tributos e retenções" | `54e5e7b`, `8d71075` |
+| ✅ | T12 o smoke de browser | `5f690aa` |
+| ✅ | T13 este fecho | commit deste turno |
+| 🔒 | T14 aplicar `0061`/`0062` em produção — **exige a palavra do dono na hora e janela fora do expediente** | — |
 
-**A `0062` está COMPLETA e provada:** 11 funções, Bloco M com 26 asserções, **43 casos
-verdes** em `migration-0062.spec.ts`, e `migration-0060.spec.ts` de volta ao verde sem
-nenhuma contagem alterada.
+### O portão do fecho (rodado pelo orquestrador, em foreground, 14/09)
 
-### 🔴 As três decisões que mudaram o desenho DURANTE a execução
+| Suíte | Resultado |
+|---|---|
+| `unit` | **1015 passaram** (1 falha achada e já consertada, `06682bc`) |
+| `visual-empresa` | **499 passaram**, 3 falhas: 1 de contenção + **2 pré-existentes PROVADAS** (`eixo-saida-entrada.spec.ts:155`, já documentada; `gasto-por-setor-grafico.spec.ts:37`, nova — dívida `228-D`) |
+| `visual` | **217 passaram**, 2 falhas, **as duas de contenção** (19/19 e 45/45 isoladas) |
 
-1. **A escrita do documento do cliente passa por RPC `security definer`**
-   (`gravar_documento_de_cliente`, commit `6e2251d`). A T3 mediu que pelo PostgREST o
-   operador com `gerir_clientes` e sem escopo `tudo` **cria e não substitui** documento:
-   `update ... where` afeta zero linhas mesmo com o verbo, porque comando que lê coluna
-   aplica as policies de `select`. **O modo `cega` cobria exatamente o caso que não
-   funcionava.** Decisão do dono: trazer a RPC para esta fase. Dívidas 229 e 230 nascem
-   fechadas; a **231** (gravação sem autoria) fica aberta.
-2. **A doutrina do nulo do `CLAUDE.md` descrevia o mecanismo errado** (commit `5fd7a52`).
-   Medido: `x in (subselect VAZIO)` é **`false`**; o NULL vem de **argumento nulo**.
-   Corrigido em quatro lugares. ⚠️ **O `coalesce` continua obrigatório** — mudou a
-   explicação, não a regra.
-3. **A dívida 232 nasceu com dois defeitos do DARF:** o código fora dos serviços
-   profissionais agora vai **nulo** com observação ao lado, e a `explicacao` do IRRF cita
-   sempre *"RIR/2018 art. 714"* mesmo quando a alíquota é a do art. 716. Os dois só
-   fecham juntos, com a coluna `irrf_codigo_darf`.
+Detalhe completo, com a sonda de compilação e os quatro `grep` de ausência:
+`docs/ROADMAP-EMPRESA.md`, seção "Da fase Fiscal".
 
-### 🔴 O placar que resume o método desta fase: QUATRO asserções frouxas
+### 🔴 As quatro decisões (rulings) que mudaram o DESENHO, e que um plano lido sozinho não explica
 
-Uma achada por revisão (T3, o `~` contra `OR` maiúsculo), **duas por sonda do próprio
-implementador** (T4, a seta de comentário; T5, o nome da função casando na prosa) e
-**uma pelo revisor externo Codex** (T6, a âncora positiva que não acompanhou a negativa).
-**Nenhuma apareceria em leitura de spec.** A pergunta que as achou é sempre a mesma:
-*"essa asserção consegue ficar vermelha? Por qual entrada?"*
+1. 🔴 **A escrita do documento do cliente passa por RPC `security definer`**
+   (`gravar_documento_de_cliente`, T3, commit `6e2251d`). Pelo PostgREST, o
+   operador com `gerir_clientes` e sem escopo `tudo` **cria e não substitui**
+   documento — `update ... where` afeta zero linhas mesmo com o verbo, porque
+   comando que lê coluna aplica as policies de `select`. A RPC escolhe a
+   mensagem de colisão pelo alcance de leitura de quem chamou: o `23505` cru
+   não chega ao operador cego. **Dívidas 229/230 nascem FECHADAS; a 231**
+   (gravação sem autoria) **nasce ABERTA.**
+2. 🔴 **No Simples Nacional, CBS/IBS/IRRF/CSRF ficam VISÍVEIS no formulário,
+   nunca desabilitados** (T10, Ruling 10, revisão). Não há `check` nem policy
+   que os torne ilegais lá — a semântica é "o motor ignora em 2026", não "o
+   valor é ilegal". Campo desabilitado teria escondido um beco real: sem
+   isso, uma vigência do Simples a partir de 2027 **não gravava**, e
+   "Duplicar" perdia CBS/IBS em silêncio. **Quem mexer em `FiscalPage.tsx`
+   depois precisa saber que esconder um fieldset por regime é o erro que
+   esta ruling já cometeu e desfez.**
+3. 🔴 **O front tolera a `0062` ausente, de propósito** (T9, Ruling 9).
+   `previaDeFatura`/`emitirFatura`/`emitirCreditoDeFatura` degradam (`??
+   []`, chaves opcionais) em vez de lançar `TypeError` quando o servidor
+   ainda não tem as cinco chaves novas — porque a `0062` **não está em
+   produção** e a regra "migration primeiro, deploy depois" protege recurso
+   **novo**, não autoriza matar a emissão que já existe. **Essa degradação
+   só faz sentido enquanto a `0062` não estiver aplicada — depois da T14,
+   ela vira código morto que pode sair.**
+4. ⚠️ **A doutrina do nulo do `CLAUDE.md` tinha o MECANISMO errado, e já foi
+   corrigida lá** (T4/T6, Rulings 6). Medido: `x in (subselect VAZIO)` é
+   **`false`**, não NULL; o NULL de `posso_no_setor` vem de **argumento
+   nulo**. O `coalesce(..., false)` continua obrigatório — só a explicação
+   mudou. Já está em `CLAUDE.md`; citado aqui porque é a família de bug mais
+   cara do repo (fail-open de permissão) e a próxima fase pode reabrir a
+   dúvida.
 
-### ⚠️ Dívida estrutural achada na T7, e ela é maior que a fase
+⚠️ **As outras doze rulings do ledger são mais táticas** (formato de teste,
+escopo de arquivo de rollback, qual tarefa consertava o quê) — mudam COMO a
+fase foi construída, não o que ela **significa** para quem for mexer depois.
+Ficam só no ledger: `.superpowers/sdd/2026-09-08-fiscal/progress.md`.
 
-`services/fiscal.ts` **não podia ser importado por teste unit de Node** — o
-`import { supabase }` no topo lê `import.meta.env`, que estoura fora do Vite. **É por
-isso que `traduzirErroDeFatura` (fase anterior) tem cobertura zero: era impossível.**
-O tradutor foi extraído para `services/fiscalErros.ts`. 🔴 **Todo tradutor que mora ao
-lado de um `import { supabase }` está no mesmo buraco — vale varrer `services/` no fecho.**
+### 🔴 O que o dono ainda não decidiu
+
+`docs/superpowers/specs/2026-09-07-fiscal-design.md`, §14 — sete perguntas,
+copiadas com a ordem certa em `docs/PENDENTE-DO-DONO.md`. 🔴 **A pergunta 2
+primeiro: a janela de opção do Simples pelo regime regular de IBS/CBS fecha
+em 30/09/2026** (Resolução CGSN 186/2026) — é do contador do dono, não do
+Volt, e tem prazo. Logo depois, a 1 (regime da empresa + ISS, sem a qual a
+fase nem pode ser demonstrada).
+
+### O roteiro manual do dono — 10 passos (§15 da spec)
+
+1. **Os parâmetros em mãos** — regime, ISS, município, item da LC 116,
+   PIS/COFINS (ou RBT12/folha no Simples). 🔴 **PARE se faltar qualquer um.**
+2. **O pré-voo** (§10.2). 🔴 **PARE se algum espaço com contrato vivo não
+   tiver os parâmetros.**
+3. **A foto de antes** (§10.3), guardada. 🔴 **PARE se `emitir_fatura` já
+   tiver 2 assinaturas.**
+4. **Aplicar, fora do expediente** — `0061` numa transação, `0062` noutra,
+   instrução por instrução, ensaio a seco antes. 🔴 **PARE se o ensaio a
+   seco listar menos instruções que o arquivo tem.**
+5. **A foto de depois, comparada.** 🔴 **PARE se o `execute` de qualquer RPC
+   para `authenticated` virar 0, ou se `PUBLIC`/`anon` ganhar `execute`.**
+6. **Deploy do front, imediatamente depois.** 🔴 **PARE de faturar entre o
+   passo 4 e este.**
+7. **Os checkboxes dos dois verbos novos** (dívida 213) — `/empresa/cargos`.
+   🔴 **PARE e volte a este passo se alguém disser "salvei o CNPJ e não
+   mudou nada"** — é RLS filtrando update sem verbo, zero linhas e sucesso
+   silencioso. E confira: com `gerir_clientes`, "Salvar documento" aparece;
+   🔴 **"Remover documento" NÃO PODE aparecer** para esse usuário.
+8. 🔴 **A prova de que o documento NÃO vazou** — usuário de escopo `setor`
+   com `gerir_clientes` salva o CPF de um cliente PF e **não pode vê-lo em
+   lugar nenhum**; o dono vê. 🔴 **PARE A FASE se o CPF aparecer** — é a
+   dívida 78 reaberta.
+9. **O primeiro faturamento de verdade** — Simular antes de gravar a
+   vigência (ela não se edita depois), conferir o quadro antes de emitir,
+   emitir, e checar em Lançamentos: **um** título de receita com o **bruto**
+   e **um** título de despesa de retenção. 🔴 **PARE se o título de receita
+   nascer com o líquido.** ⚠️ Confira que a despesa não caiu no setor
+   pessoal do emissor. 🔴 **Fatura de dois setores: PARE se sair sem
+   retenção nenhuma** por cada setor ter sido testado sozinho contra os
+   R$ 10,00 — no mundo isso só aparece quando o cliente paga a menos.
+10. **O mês seguinte, a pergunta do contador** — "o que o Volt calculou bate
+    com o que os clientes retiveram e você compensou?" 🔴 **PARE e registre
+    se a resposta for "não"** — é a única prova real de que a conta está
+    certa; nenhum teste de PGlite a substitui.
+
+### 🔴 As quatro lacunas que NENHUM teste desta fase vê — declaradas, não esquecidas
+
+1. **A tela da parametrização** (§9.5 da spec — é formulário) — coberta pelo
+   **passo 9** do roteiro.
+2. **O gate dos verbos nos botões** — coberto pelo **passo 7**: pergunta
+   explicitamente se "Salvar documento" aparece e "Remover documento" NÃO,
+   para o não-dono com `gerir_clientes`.
+3. **O documento visível ou não NA TELA** para quem tem o verbo e não tem
+   escopo `tudo` — coberto pelo **passo 8**. O caso 36 de teste prova a
+   **policy**, não a **tela**.
+4. **A conferência com o contador** — coberta pelo **passo 10**, e é a
+   **única prova real** de que a conta está certa.
+
+⚠️ **São lacunas DECLARADAS, não esquecimento** — foi assim que um item
+quase ficou de fora numa fase anterior, marcado "silêncio deliberado" quando
+era esquecimento de verdade.
 
 ### O ledger
 
-`.superpowers/sdd/2026-09-08-fiscal/progress.md` tem tudo: as sete rulings, os minors
-diferidos por tarefa, e o que cada revisão achou. **É o mapa de recuperação se o contexto
+`.superpowers/sdd/2026-09-08-fiscal/progress.md` tem as 16 rulings completas
+e os 25 minors diferidos por tarefa. **É o mapa de recuperação se o contexto
 se perder.**
 
 ---
