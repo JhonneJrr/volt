@@ -73,6 +73,16 @@ export function FiscalPage() {
   const [form, setForm] = useState<FormularioFiscal>(FORM_VAZIO);
   const formId = useId();
 
+  // Fora do `FormularioFiscal`/fora do `<form>` (achado Important 2 da
+  // revisão): o bloco Simular é outro caso de uso -- leitura por RPC, ação
+  // própria --, e viver dentro do `<form>` de gravar fazia um Enter em
+  // qualquer um destes dois campos disparar a submissão IMPLÍCITA do
+  // formulário (`parametros_fiscais` é selada e append-only: a gravação é
+  // irreversível). Extraído, "Duplicar" também para de apagar o que estava
+  // digitado aqui -- de graça, era o Minor que a revisão apontou junto.
+  const [valorSimulado, setValorSimulado] = useState('');
+  const [dataSimulada, setDataSimulada] = useState(hojeLocalISO());
+
   // R8: fora do Simples, PIS/COFINS nascem em "0" (visível), NUNCA em branco --
   // o `check` de coerência do banco recusa os dois nulos fora do Simples, e um
   // campo vazio que reza é o defeito que a spec nomeia. Só toca os campos
@@ -105,10 +115,9 @@ export function FiscalPage() {
     );
   }
 
-  function handleSimular(e: FormEvent) {
-    e.preventDefault();
-    if (espacoId === null || form.regime === '' || form.valorSimulado.trim() === '') return;
-    const total = parseValorBRL(form.valorSimulado);
+  function handleSimular() {
+    if (espacoId === null || form.regime === '' || valorSimulado.trim() === '') return;
+    const total = parseValorBRL(valorSimulado);
     if (!Number.isFinite(total) || total <= 0) return;
     simular.mutate({
       espaco_id: espacoId,
@@ -116,7 +125,7 @@ export function FiscalPage() {
       base_por_titulo: null,
       total,
       cliente_id: null,
-      data: form.dataSimulada || hojeLocalISO(),
+      data: dataSimulada || hojeLocalISO(),
     });
   }
 
@@ -238,6 +247,7 @@ export function FiscalPage() {
                 </CampoSelecao>
                 <InputMoeda
                   label="Receita bruta 12 meses (RBT12)"
+                  hint="Obrigatório para o Simples Nacional"
                   leadingSlot="R$"
                   placeholder="0,00"
                   value={form.simples_rbt12}
@@ -245,6 +255,7 @@ export function FiscalPage() {
                 />
                 <InputMoeda
                   label="Folha 12 meses"
+                  hint="Obrigatório para o Simples Nacional"
                   leadingSlot="R$"
                   placeholder="0,00"
                   value={form.simples_folha12}
@@ -280,27 +291,46 @@ export function FiscalPage() {
                   value={form.csrf_aliquota}
                   onChange={(v) => setForm((f) => ({ ...f, csrf_aliquota: v }))}
                 />
-                <CampoFracao
-                  label="Alíquota do CBS (destaque informativo em 2026)"
-                  value={form.cbs_aliquota}
-                  onChange={(v) => setForm((f) => ({ ...f, cbs_aliquota: v }))}
-                />
-                <CampoFracao
-                  label="Alíquota do IBS (destaque informativo em 2026)"
-                  value={form.ibs_aliquota}
-                  onChange={(v) => setForm((f) => ({ ...f, ibs_aliquota: v }))}
-                />
               </div>
-              <CampoSelecao
-                label="Efeito de CBS/IBS"
-                value={form.cbs_ibs_efeito}
-                onChange={(v) => setForm((f) => ({ ...f, cbs_ibs_efeito: v as FormularioFiscal['cbs_ibs_efeito'] }))}
-              >
-                <option value="informativo">Informativo — não recolhido (2026)</option>
-                <option value="devido">Devido — recolhido (a partir de 2027)</option>
-              </CampoSelecao>
             </fieldset>
           )}
+
+          {/* CBS/IBS -- SEMPRE visíveis, em TODO regime (achado Important 1 da
+              revisão): nenhum `check` da 0062 exige os dois nulos no Simples
+              (só `irrf_aliquota`/`csrf_aliquota` têm essa restrição), e a
+              §6.2 da spec diz que o ramo do Simples os IGNORA no cálculo --
+              não que a tela deva escondê-los. Escondido, o campo virava um
+              beco sem saída: uma vigência do Simples a partir de 2027 jamais
+              conseguiria gravar `cbs_ibs_efeito='devido'` (guarda 11), e
+              "Duplicar" perderia os dois valores em silêncio na troca de
+              regime. Sem desabilitar (campo cinza não explica nada e mantém
+              o mesmo beco) -- só visível, com a legenda dizendo o estado de
+              2026. */}
+          <fieldset className="flex flex-col gap-4 border-t border-border-glass pt-4">
+            <legend className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+              CBS e IBS (reforma tributária)
+            </legend>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <CampoFracao
+                label="Alíquota do CBS (destaque informativo em 2026)"
+                value={form.cbs_aliquota}
+                onChange={(v) => setForm((f) => ({ ...f, cbs_aliquota: v }))}
+              />
+              <CampoFracao
+                label="Alíquota do IBS (destaque informativo em 2026)"
+                value={form.ibs_aliquota}
+                onChange={(v) => setForm((f) => ({ ...f, ibs_aliquota: v }))}
+              />
+            </div>
+            <CampoSelecao
+              label="Efeito de CBS/IBS"
+              value={form.cbs_ibs_efeito}
+              onChange={(v) => setForm((f) => ({ ...f, cbs_ibs_efeito: v as FormularioFiscal['cbs_ibs_efeito'] }))}
+            >
+              <option value="informativo">Informativo — não recolhido (2026)</option>
+              <option value="devido">Devido — recolhido (a partir de 2027)</option>
+            </CampoSelecao>
+          </fieldset>
 
           <fieldset className="flex flex-col gap-4 border-t border-border-glass pt-4">
             <legend className="text-xs font-semibold tracking-wide text-text-muted uppercase">
@@ -339,44 +369,56 @@ export function FiscalPage() {
               className="min-h-16 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40"
             />
           </div>
-
-          {/* ── Simular: chama previaFiscal, nunca grava ────────────────── */}
-          <div className="flex flex-col gap-4 rounded-glass-sm border border-border-glass bg-surface-sunken p-4">
-            <h3 className="text-sm font-semibold text-text-primary">Simular</h3>
-            <p className="text-xs text-text-muted">
-              Veja o resultado com os valores acima antes de gravar uma vigência nova.
-            </p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <InputMoeda
-                label="Valor a simular"
-                leadingSlot="R$"
-                placeholder="0,00"
-                value={form.valorSimulado}
-                onChange={(v) => setForm((f) => ({ ...f, valorSimulado: v }))}
-              />
-              <Input
-                label="Data do fato gerador"
-                type="date"
-                value={form.dataSimulada}
-                onChange={(e) => setForm((f) => ({ ...f, dataSimulada: e.target.value }))}
-              />
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={form.regime === '' || form.valorSimulado.trim() === '' || simular.isPending}
-              onClick={handleSimular}
-            >
-              {simular.isPending ? 'Simulando…' : 'Simular'}
-            </Button>
-
-            {simular.data ? <ResultadoDaSimulacao resultado={simular.data} /> : null}
-          </div>
-
-          <Button type="submit" disabled={form.regime === '' || form.vigencia_inicio === '' || definir.isPending}>
-            {definir.isPending ? 'Salvando…' : 'Salvar vigência'}
-          </Button>
         </form>
+
+        {/* ── Simular: chama previaFiscal, nunca grava -- FORA do `<form>` de
+            propósito (achado Important 2 da revisão). `parametros_fiscais`
+            é selada e append-only: um Enter num destes dois campos, se eles
+            vivessem dentro do `<form>` de gravar, disparava a submissão
+            IMPLÍCITA e gravava uma vigência que ninguém pediu para gravar.
+            Fora do form, Enter aqui não submete nada -- não há form para
+            submeter. */}
+        <div className="flex flex-col gap-4 rounded-glass-sm border border-border-glass bg-surface-sunken p-4">
+          <h3 className="text-sm font-semibold text-text-primary">Simular</h3>
+          <p className="text-xs text-text-muted">
+            Veja o resultado com os valores acima antes de gravar uma vigência nova.
+          </p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <InputMoeda
+              label="Valor a simular"
+              leadingSlot="R$"
+              placeholder="0,00"
+              value={valorSimulado}
+              onChange={setValorSimulado}
+            />
+            <Input
+              label="Data do fato gerador"
+              type="date"
+              value={dataSimulada}
+              onChange={(e) => setDataSimulada(e.target.value)}
+            />
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={form.regime === '' || valorSimulado.trim() === '' || simular.isPending}
+            onClick={handleSimular}
+          >
+            {simular.isPending ? 'Simulando…' : 'Simular'}
+          </Button>
+
+          {simular.data ? <ResultadoDaSimulacao resultado={simular.data} /> : null}
+        </div>
+
+        {/* `form={formId}` -- o botão vive FORA do `<form>` (depois do bloco
+            Simular, na ordem visual pedida pelo brief: preencher -> simular
+            -> gravar), mas continua submetendo o MESMO formulário pelo
+            atributo `form` (molde de `AddContratoDialog.tsx`, que já usa
+            `form={formId}` num botão fora do `<form>` por outro motivo --
+            o footer do `Dialog`). */}
+        <Button type="submit" form={formId} disabled={form.regime === '' || form.vigencia_inicio === '' || definir.isPending}>
+          {definir.isPending ? 'Salvando…' : 'Salvar vigência'}
+        </Button>
       </GlassCard>
     </div>
   );
@@ -405,8 +447,6 @@ interface FormularioFiscal {
   simples_rbt12: string;
   simples_folha12: string;
   observacao: string;
-  valorSimulado: string;
-  dataSimulada: string;
 }
 
 const FORM_VAZIO: FormularioFiscal = {
@@ -430,8 +470,6 @@ const FORM_VAZIO: FormularioFiscal = {
   simples_rbt12: '',
   simples_folha12: '',
   observacao: '',
-  valorSimulado: '',
-  dataSimulada: hojeLocalISO(),
 };
 
 /** `null`/`undefined` → `''`; número ou string numérica → texto com VÍRGULA decimal (o que o contador digita), nunca ponto. */
@@ -482,6 +520,11 @@ function paraMoedaOuNulo(texto: string): number | null {
  * separado -- e divergir os dois é a guarda 12 do banco.
  */
 function montarValores(f: FormularioFiscal): ValoresFiscais {
+  // CBS/IBS/`cbs_ibs_efeito` moram em `comuns` -- SEMPRE gravados, em
+  // qualquer regime (achado Important 1 da revisão: nenhum `check` da 0062
+  // exige os dois nulos no Simples, e escondê-los do payload é o que
+  // impedia uma vigência do Simples a partir de 2027 de gravar
+  // `cbs_ibs_efeito='devido'`, travando na guarda 11 sem saída pela UI).
   const comuns: ValoresFiscais = {
     regime: f.regime,
     iss_municipio_ibge: f.iss_municipio_ibge.trim() || null,
@@ -489,6 +532,9 @@ function montarValores(f: FormularioFiscal): ValoresFiscais {
     iss_item_lc116: f.iss_item_lc116.trim() || null,
     iss_aliquota: paraFracaoOuNulo(f.iss_aliquota),
     iss_regra_retencao: f.iss_regra_retencao,
+    cbs_aliquota: paraFracaoOuNulo(f.cbs_aliquota),
+    ibs_aliquota: paraFracaoOuNulo(f.ibs_aliquota),
+    cbs_ibs_efeito: f.cbs_ibs_efeito,
     retencao_valor_minimo: paraMoedaOuNulo(f.retencao_valor_minimo) ?? 0,
     irrf_regra_minimo: f.irrf_regra_minimo,
     observacao: f.observacao.trim() || null,
@@ -505,9 +551,6 @@ function montarValores(f: FormularioFiscal): ValoresFiscais {
     ...comuns,
     pis_aliquota: paraFracaoOuNulo(f.pis_aliquota),
     cofins_aliquota: paraFracaoOuNulo(f.cofins_aliquota),
-    cbs_aliquota: paraFracaoOuNulo(f.cbs_aliquota),
-    ibs_aliquota: paraFracaoOuNulo(f.ibs_aliquota),
-    cbs_ibs_efeito: f.cbs_ibs_efeito,
     irrf_aliquota: paraFracaoOuNulo(f.irrf_aliquota),
     csrf_aliquota: paraFracaoOuNulo(f.csrf_aliquota),
   };
@@ -766,16 +809,24 @@ function CampoSelecao({
  * cor da tela é o aviso da reforma e o "sem parâmetros") -- ele é neutro de
  * propósito, para não competir com os dois avisos de verdade.
  *
- * `geracao: 1` em toda linha: `previaFiscal` não persiste, não tem geração
- * para reapurar -- é o mesmo `?? 1` que `previaDeFatura`
- * (`services/faturamento.ts`) já usa pelo mesmo motivo.
+ * `geracao ?? 1` em toda linha: `TributoApurado` não tem essa chave --
+ * `previaFiscal` não persiste, não tem geração para reapurar --, mas o
+ * `?? 1` (em vez de um `geracao: 1` fixo) é o MESMO molde de
+ * `previaDeFatura` (`services/faturamento.ts:388`, `t.geracao ?? 1`): se o
+ * servidor um dia passar a mandar `geracao`, ela vence, nunca é sobrescrita
+ * em silêncio (achado Minor 2 da revisão da T10 -- a primeira versão deste
+ * arquivo fixava `1` direto e a citando incorretamente como "o mesmo `?? 1`
+ * de `previaDeFatura`", quando não era).
  */
 function ResultadoDaSimulacao({
   resultado,
 }: {
   resultado: { regime: string; simulado: boolean; tomador_ausente: boolean; tributos: TributoApurado[]; bruto: number };
 }) {
-  const linhas: LinhaDeTributo[] = resultado.tributos.map((t) => ({ ...t, geracao: 1 }));
+  const linhas: LinhaDeTributo[] = resultado.tributos.map((t) => {
+    const bruta = t as TributoApurado & { geracao?: number };
+    return { ...bruta, geracao: bruta.geracao ?? 1 };
+  });
   const grupos = agruparTributos(linhas);
 
   return (
