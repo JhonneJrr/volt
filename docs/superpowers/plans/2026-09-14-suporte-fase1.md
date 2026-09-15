@@ -16,15 +16,15 @@
 
 ## 🔴 Divergências spec × código — conferidas no arquivo, com a resolução
 
-A spec mandou *"o plano confere"* em quatro pontos e deixou outros implícitos. Cada linha abaixo foi lida no HEAD `8a8a076`. **Nenhuma re-litiga desenho: todas são fato de código que a spec não podia ver ou pediu para conferir.**
+A spec mandou *"o plano confere"* em quatro pontos e deixou outros implícitos. **D13 e D14 entraram na revisão de 14/09 do plano** (revisão Claude M7/M8 e auditoria Codex, média 2). Cada linha abaixo foi lida no HEAD `8a8a076`. **Nenhuma re-litiga desenho: todas são fato de código que a spec não podia ver ou pediu para conferir.**
 
 | # | O que a spec diz | O que o código diz (arquivo:linha) | Resolução, e por quê |
 |---|---|---|---|
 | **D1** | §4.9: "a RPC de registrar aditivo da `0058` é republicada com cinco parâmetros novos opcionais"; §7.8 só manda `drop` para `emitir_fatura` e `previa_de_fatura` | O nome real é **`public.registrar_aditivo_de_contrato(p_contrato uuid, p_tipo text, p_percentual numeric, p_valor_novo numeric, p_data_fim_nova date, p_vigencia date, p_indice text, p_observacao text) returns integer`** — `0058_contratos_fase2.sql:276-278`, grant em `:890` e `:893`. O `update` de efeito só toca `valor_periodo`/`data_fim` (`:452-465`). A guarda 4 chama `posso_gerir_contrato` **sem `coalesce`** (`:344`) | 🔴 **Acrescentar parâmetros MUDA a assinatura** — `create or replace` criaria sobrecarga viva. A `0064` faz **`drop function if exists public.registrar_aditivo_de_contrato(uuid, text, numeric, numeric, date, date, text, text)`** e recria com **treze** parâmetros (os cinco novos com `default null`, no fim). A republicação envolve a guarda 4 em `coalesce(..., false)` (doutrina do nulo). "A constraint de `contrato_aditivos` ganha cinco colunas" é lido como **a tabela** ganha cinco colunas `pacote_*` + **uma** constraint `contrato_aditivos_pacote_so_escopo`. **T6** |
-| **D2** | §4.10: "entra na lista de colunas graváveis de `cargos` (mesmo molde de §4.9 **se** a escrita de `cargos` for por coluna — o plano confere)" | **A escrita de `cargos` é de TABELA INTEIRA**: `grant select, insert, update, delete on public.cargos to authenticated` (`0030_setores_e_cargos.sql:166`); quem recorta é a RLS (`cargos_update` republicada em `0045_hierarquia_de_cargos.sql:66-67` e `0047_escopo_na_hierarquia_de_cargos.sql:99`). Nenhuma migration posterior revoga coluna de `cargos` | **Nenhum grant de coluna para `cargos`.** A coluna `fator_consumo_horas` nasce com `not null default 1` e já é gravável por quem a policy deixa. ⚠️ **Não inventar `revoke`/`grant` de coluna aqui** — derrubaria a escrita de `nome`, `escopo` e `permissoes` que a tela de cargos usa hoje. **T3** |
+| **D2** | §4.10: "entra na lista de colunas graváveis de `cargos` (mesmo molde de §4.9 **se** a escrita de `cargos` for por coluna — o plano confere)" | **A escrita de `cargos` é de TABELA INTEIRA**: `grant select, insert, update, delete on public.cargos to authenticated` (`0030_setores_e_cargos.sql:166`); quem recorta é a RLS (`cargos_update` republicada em `0045_hierarquia_de_cargos.sql:66-67` e `0047_escopo_na_hierarquia_de_cargos.sql:112-113`). Nenhuma migration posterior revoga coluna de `cargos` | **Nenhum grant de coluna para `cargos`.** A coluna `fator_consumo_horas` nasce com `not null default 1` e já é gravável por quem a policy deixa. ⚠️ **Não inventar `revoke`/`grant` de coluna aqui** — derrubaria a escrita de `nome`, `escopo` e `permissoes` que a tela de cargos usa hoje. **T3** |
 | **D3** | §5.1: "reusa a função de vigência se ela já existir"; "confere o nome exato das colunas na `0057`" | **Não existe função de vigência de contrato.** O predicado `v_ja_vigorou := (status = 'vigente' and vigente_desde <= current_date)` é **copiado inline** em `0058:350-351`, `0057:981`, `0057:1106` e `0060:1031-1032` (o comentário de `0060:1020-1024` conta **cinco** consumidores). Colunas reais: **`vigente_desde date`** (`0057:196`), **`data_fim date`** (`0057:167`, nulo = indeterminada), `status public.status_contrato` (`0057:137`), `numero integer` nulo em rascunho (`0057:116`), `periodicidade text` com `check` em `('unica','mensal','trimestral','semestral','anual')` (`0057:153-154`), `setor_id uuid` nulável (`0057:129`) | **A `0064` cria `public.contrato_em_vigor_em(p_contrato uuid, p_data date) returns boolean`** com o predicado da spec (`status = 'vigente' and vigente_desde <= p_data and (data_fim is null or data_fim >= p_data)`). ⚠️ **As cinco cópias inline das fases anteriores NÃO são tocadas** — estão em funções aplicadas e imutáveis. **T3** (a função) + **T4** (o consumidor) |
 | **D4** | §1.2 e §7.8: "**quatro** republicações" | A emissão e a prévia **não montam item nenhum**: as duas chamam `public.montar_linhas_de_fatura(p_cliente uuid, p_cobrancas uuid[], p_itens_avulsos jsonb, p_vencimento date)` (`0060:670-684`, chamada em `0062:2147` e `0062:2514`). Essa auxiliar **recusa fatura sem cobrança nem avulso** (guarda 8, `0060:802-807`), **recusa total zero** (guarda 11, `:1040`) e é **a única** que roda a alçada por setor (guarda 4, `:1006-1016`) | 🔴 **`montar_linhas_de_fatura` é a QUINTA republicação**, com `drop` da assinatura de quatro tipos. Sem ela, uma fatura **só de horas** morre na guarda 8, e montar as linhas de horas fora dela quebraria a paridade prévia × emissão que a `0060` (N6) garante **por estrutura**. A mensagem da guarda 8 **não muda** (o tradutor `services/faturamento.ts:502` a casa literal); só a condição passa a olhar as quatro listas. **T6** |
-| **D5** | §7.6/§7.7: o item de horas carrega `contrato_id` do contrato (excedente) | A **D3** de `emitir_fatura` (`0062:2382-2458`) trata "**primeira fatura deste contrato**" como *existe item com este `contrato_id`* e, na primeira, **apaga as parcelas do pedido de origem**. Até a `0064`, todo item com `contrato_id` vinha de cobrança (`fatura_itens_cobranca_tem_contrato`, `0060:259-260`). Um item de **excedente** seria contado como "primeira fatura" e dispararia a D3 | **A D3 passa a olhar só item com `cobranca_id is not null`** — no laço **e** no `exists` de `v_primeira`, em `emitir_fatura` e na leitura da D3 de `previa_de_fatura`. Para os itens de antes da `0064` o predicado é **idêntico** (todo item com contrato tinha cobrança). Preso pela asserção **M20** (T6), com a fatura só de horas emitindo no **C47**. **T6** |
+| **D5** | §7.6/§7.7: o item de horas carrega `contrato_id` do contrato (excedente) | A **D3** de `emitir_fatura` (`0062:2382-2458`) trata "**primeira fatura deste contrato**" como *existe item com este `contrato_id`* e, na primeira, **apaga as parcelas do pedido de origem**. Até a `0064`, todo item com `contrato_id` vinha de cobrança **pela montagem** — o avulso nasce com `contrato_id := null` (`0060:985-988`); a constraint `fatura_itens_cobranca_tem_contrato` (`0060:259-260`) prova só o inverso (cobrança ⇒ contrato). Um item de **excedente** seria contado como "primeira fatura" e dispararia a D3 | **A D3 passa a olhar só item com `cobranca_id is not null`** — no laço **e** no `exists` de `v_primeira`, em `emitir_fatura` e na leitura da D3 de `previa_de_fatura`. Para os itens de antes da `0064` o predicado é **idêntico** (todo item com contrato tinha cobrança). Preso pela asserção **M20** (T6, as duas pernas nas duas portas, com `\m` de início de palavra) **e pelo C47**, que emite horas de um contrato **nascido de pedido** e prova que as parcelas seguem vivas, com a âncora da primeira fatura de cobrança apagando-as. **T6** |
 | **D6** | §4.7: "para cada espaço existente" e "pelo gatilho `after insert on public.espacos` para todo espaço criado depois" | `public.espacos` tem **`pessoal boolean`** (`0022_tenancy.sql:96`) e **o signup cria o espaço pessoal** dentro de `handle_new_user` (`0026_tipo_conta.sql:105`). Um gatilho sem recorte faria **todo signup** depender do seed de Suporte — se ele falhar, o GoTrue devolve 500 | 🔴 **O seed e o gatilho recortam `not pessoal`.** Suporte é do Volt Empresa; espaço pessoal não tem cliente, contrato nem fila. O risco R10 da spec ("gatilho impedindo criar empresa") continua coberto, e **o signup não passa a depender desta fase**. Caso **C4** com a âncora oposta (o pessoal NÃO ganha seed). **T3** |
 | **D7** | §4.1: o pré-voo aborta "se alguma tabela desta fase já existe" | Todas as migrations desde a `0057` são **idempotentes** e as fases anteriores têm caso de reaplicação (`migration-0062.spec.ts:580`) | **O pré-voo faz o que a spec manda**: a `0064` **NÃO é reaplicável** e o caso **C7** prova a recusa (reaplicar → `55000` com a mensagem, e a primeira aplicação intacta). Os `if not exists` continuam no arquivo como rede. ⚠️ **Não "consertar" o pré-voo para aceitar reaplicação.** **T3** |
 | **D8** | §10.4: fumaça "abrir chamado → registrar resposta → apontar → ver a barra de consumo" | A política vigente (memória `feedback-testes-de-fumaca-volt`, reescrita nas Global Constraints do plano Fiscal) é **"um teste de fumaça por fase, sem simular ponteiro nem formulário"** | **O smoke renderiza o ESTADO depois do fluxo**: a ficha de um chamado com a abertura, uma resposta registrada, um apontamento e a barra de consumo, por rede mockada, **sem cliques**. O fluxo em si é provado pelos casos PGlite **C14, C16, C31, C32** e pelo roteiro manual (§16, passos 3, 5 e 8). **T13** |
@@ -32,6 +32,8 @@ A spec mandou *"o plano confere"* em quatro pontos e deixou outros implícitos. 
 | **D10** | §4.13: `apontamentos.usuario_id not null` "quem trabalhou" | FK `not null` para `auth.users` com `on delete set null` é impossível, e `cascade` apagaria horas trabalhadas; a armadilha do Bloco B2 da `0032` (`0032:451-463`) é `deleteUser` falhando | **`usuario_id` NÃO tem FK para `auth.users`**, declarado no comentário da coluna. `criado_por` tem (nulável, `set null`). **T5** |
 | **D11** | §9.4: "Emissão da fatura: seções **Horas excedentes a faturar** e **Atendimentos sem contrato a faturar**" | O diálogo de emissão (`DialogoEmitirFatura.tsx:60-71`) é aberto por `FaturamentoPage.tsx:199-208` **só para cliente com cobrança faturável** (`listarCobrancasFaturaveis`). Cliente com **só horas pendentes** nunca abre o diálogo | **A `0064` cria `public.horas_a_faturar(p_espaco uuid) returns jsonb`** (leitura, verbo `faturar`) e `FaturamentoPage` passa a listar o cliente que tem **cobrança OU horas** pendentes. **T5** (a função) + **T12** (a tela) |
 | **D12** | §7.6/§7.7: o retorno de `emitir_fatura` e `previa_de_fatura` | `migration-0062.spec.ts` confere **as chaves exatas** dos dois retornos (`chaves` em `:1737` para a emissão e em `:1092` para a prévia) e as chaves de cada item da prévia | **Nenhuma chave nova** nos dois retornos nem nos itens da prévia. Os itens de horas entram em `itens` com as **mesmas nove chaves**. **T6** |
+| **D13** | §4.14: `saldo_expira_apos = periodo_fim + (saldo_validade_periodos × intervalo da periodicidade)` | Os períodos são alinhados a `data_inicio` e terminam no dia anterior ao próximo início (`periodo_do_contrato`, T5). A soma literal sofre o arredondamento de fim de mês do Postgres: `date '2027-02-28' + interval '2 months'` = **28/04**, e o período que ela deveria cobrir termina em **30/04**. Como a elegibilidade do lote é `saldo_expira_apos >= periodo_fim` do consumidor (§7.3), o lote gerado em fevereiro **expiraria dois dias antes** do período que a validade promete — e o resultado mudaria conforme o comprimento do mês | **`saldo_expira_apos` grava o FIM do período que CONTÉM `periodo_fim + V × intervalo`** — o mesmo "V períodos seguintes" da spec, sem depender do tamanho do mês. É o que o C34 prova com data relativa ao relógio. **T5** |
+| **D14** | §5.4: a continuação "copia cliente, contato, contrato e setor" | §5.1 exige "contrato em vigor na data de abertura" (a mesma guarda que `abrir_chamado` aplica, `contrato_em_vigor_em`) | **A continuação copia o contrato SÓ se ele ainda estiver em vigor hoje**; senão nasce avulsa (tempo e material, §3 P4). Copiar um contrato encerrado criaria um chamado que a guarda de vigência recusaria por qualquer outra porta. **T4** (C23) |
 
 ---
 
@@ -42,7 +44,7 @@ A spec mandou *"o plano confere"* em quatro pontos e deixou outros implícitos. 
 | # | O fato | Todos os arquivos que ele invalida (medidos) | Tarefa |
 |---|---|---|---|
 | **F1** | `permissao_cargo` ganha `atender_chamados` e `gerir_suporte` (**15 → 17**) | `supabase/migrations/0063_verbos_suporte.sql` (novo) · `rollback/0063_down.sql` (novo) · `app/src/lib/permissoes.ts` (`PERMISSOES` **e** `ROTULO_PERMISSAO`) · `app/tests/migration-0050.spec.ts` (`VERBOS_DO_ADMIN_HOJE` em `:88-95` **e** o docblock de `:74-86`, que hoje fala do "décimo sexto") · 🔴 `app/tests/visual/hierarquia.spec.ts:117` (título "os 15 verbos") e `:122` (`toHaveCount(15)`) · 🔴 `app/tests/visual-empresa/criar-cargo-uma-etapa.spec.ts:172` (comentário "Os quinze verbos") e `:173` (`toHaveCount(15)`) · `app/tests/permissoes.spec.ts` (deriva de `PERMISSOES` e de `verbosDoEnumNoBanco`, que lê os `alter type` do disco — **sem número literal**, conferido em `:96`) | **T2** |
-| **F2** | 🔴 **A `0064` torna IMPOSSÍVEL reaplicar a `0062` e a `0060` sobre o disco inteiro** — `bancoComMigrationsReais()` sem `ate` aplica `0063`/`0064`, e depois disso (a) a asserção 3 da `0062` afirma **15** verbos, (b) o `create or replace emitir_fatura` de **sete** tipos cria **sobrecarga** ao lado da de nove | `app/tests/migration-0062.spec.ts:581` (caso 24, reaplica a `0062` em `:615` e `:625`) e `:3505` (sonda R1, reaplica a `0060` em `:3531`) — os dois passam a **`bancoComMigrationsReais(62)`** (spec de época, molde de `helpers/pglite-rls.ts:95-111`) | **T6** |
+| **F2** | 🔴 **A `0063` e a `0064` tornam IMPOSSÍVEL reaplicar a `0062` e a `0060` sobre o disco inteiro** — `bancoComMigrationsReais()` sem `ate` aplica `0063`/`0064`, e depois disso (a) a asserção 3 da `0062` afirma **15** verbos, (b) o `create or replace emitir_fatura` de **sete** tipos cria **sobrecarga** ao lado da de nove | `app/tests/migration-0062.spec.ts:581` (caso 24, reaplica a `0062` em `:615` e `:625`) e `:3505` (sonda R1, reaplica a `0060` em `:3531`) — os dois passam a **`bancoComMigrationsReais(62)`** (spec de época, molde de `helpers/pglite-rls.ts:95-111`). 🔴 **O caso 24 quebra JÁ na T2** (revisão I1): basta a `0063` no disco para a asserção 3 da `0062` (`0062:3928-3929`, `if v_n <> 15`) abortar a reaplicação | **T2** |
 | **F3** | Os `rollback` que derrubam tabela referenciada por FK nova | `rollback/0051_down.sql:15` (`projetos` ← `apontamentos`) · `rollback/0052_down.sql:26` (`clientes` ← `cliente_contatos`, `chamados`) · `rollback/0057_down.sql:72` (`contratos` ← `chamados`, `contrato_fechamentos_horas`) · `rollback/0058_down.sql:70` (o `drop function` da assinatura de **oito** tipos não acha a de **treze**) · `rollback/0060_down.sql:77` (`fatura_itens` ← `apontamentos`, `contrato_fechamentos_horas`) · `rollback/0062_down.sql` (republica as RPCs com a assinatura antiga: **precisa rodar DEPOIS da `0064_down`**, e o cabeçalho passa a dizer isso) | **T3** (0051, 0052, 0057, 0060) + **T6** (0058, 0062) |
 | **F4** | 🔴 **A nav ganha "Suporte" (13 → 14; sem `gerir_pessoas`, 12 → 13)** — `itensParaNav` (`app/src/features/empresa/itensDeNavegacao.ts`) | `tests/visual/empresa-shell.spec.ts:48,146` · `tests/visual-empresa/cadastro-pendente.spec.ts:171,282` · `espaco-ativo-admin.spec.ts:243,266` · `nav-gaveta.spec.ts:164,276` · `nav-por-permissao.spec.ts:65` (título), `:71` (12), `:97` (título), `:105` (13) · `nav-retratil.spec.ts:43,65,90,189,262` · `paleta.spec.ts:190,214` (12), `:236,248` (13) e `:241` (`rotulosDaBarra[12]` → `[13]`) e o título de `:220` ("13º destino") · `primeira-pessoa.spec.ts:198` (comentário), `:234,252,265` · `topbar-durante-resolucao-nav.spec.ts:98`. ⚠️ **NÃO são nav, e NÃO se tocam:** `estados-hierarquia.spec.ts:478` (12 pessoas), `dre-janela.spec.ts:38,58` (12 meses), `migration-*` (12 categorias/cobranças) | **T10** |
 | **F5** | `emitir_fatura`, `previa_de_fatura` e `registrar_aditivo_de_contrato` ganham parâmetros | `app/src/types/database.ts:1681-1694` (Args do aditivo) e as Args de `emitir_fatura`/`previa_de_fatura` · `app/src/lib/services/faturamento.ts:383-440` · `app/src/lib/services/contratos.ts:365-378` · `traduzirErroDeFatura` (`faturamento.ts:569`) e `traduzirErroDeContrato` (`contratos.ts:612`) com as mensagens novas | **T7** |
@@ -97,7 +99,7 @@ Regra de `docs/HARNESS.md:8-11,30`: **o modelo da sessão só orquestra**; execu
 | Tarefa | Modelo | Por quê — uma linha |
 |---|---|---|
 | **T1** — `lib/suporte.ts` (puras + espelho do relógio) e o unit, com a tabela de casos **compartilhada** | `sonnet` | Decisão sem I/O presa por teste; roda primeiro porque T4 (PGlite), T9–T13 consomem |
-| 🔴 **T2** — `0063`, `permissoes.ts` e os **quatro** arquivos de teste que o enum derruba | 🔴 **`opus`** | **Verbo de permissão** e motor de enum com `55P04` do outro lado |
+| 🔴 **T2** — `0063`, `permissoes.ts`, os **quatro** arquivos de teste que o enum derruba e a época 62 de `migration-0062.spec.ts` | 🔴 **`opus`** | **Verbo de permissão** e motor de enum com `55P04` do outro lado |
 | 🔴 **T3** — `0064` parte 1: pré-voo, enums, configuração, contatos, colunas e grants de `contratos`, `cargos`, seed + gatilho, migração de `sla_horas`, concessão retroativa | 🔴 **`opus`** | **RLS, privilégio de coluna em tabela viva e dado de produção migrado** (R4, R8, R10) |
 | 🔴 **T4** — `0064` parte 2: `chamados`, interações, calendário, snapshot, ciclo, view, RLS | 🔴 **`opus`** | **É o número que o cliente cobra (R2) e é RLS por escopo** (`setor`/`proprios`) |
 | 🔴 **T5** — `0064` parte 3: apontamentos, fechamentos, lotes FIFO, eventos, RPCs de horas, `cancelar_chamado`, `horas_a_faturar` | 🔴 **`opus`** | **Dinheiro (R1, R5)** e trava que só a transação garante |
@@ -149,7 +151,7 @@ Valem para **todas** as tarefas. Cada tarefa herda esta seção inteira.
 - 🔴 **O pré-voo confere os verbos por `pg_enum`, NUNCA por cast** — `'atender_chamados'::public.permissao_cargo` num banco sem a `0063` levanta `22P02` no próprio teste.
 - 🔴 **A `0064` não é reaplicável** (D7): o pré-voo recusa se qualquer das doze tabelas já existir.
 - 🔴 **Tabela nova nasce só com `select`** (dívida 130): `grant select` explícito, e nas seladas `revoke insert, update, delete` de `authenticated` + `revoke all` de `anon`. **Seladas desta fase (onze):** `chamados`, `chamado_interacoes`, `apontamentos`, `contrato_fechamentos_horas`, `contrato_saldo_consumos`, `contrato_fechamento_eventos`, `calendarios_expediente`, `feriados`, `politicas_sla`, `politica_sla_metas`, `suporte_configuracoes`. **A única com escrita por RLS:** `cliente_contatos` (grant de coluna, sem `delete`).
-- 🔴 **Toda função nasce com `EXECUTE` para `PUBLIC`.** Toda RPC leva `revoke all ... from public, anon, authenticated` **e então** `grant execute ... to authenticated`, **assinatura completa em cada linha**. **As auxiliares internas não ganham grant nenhum** (molde `montar_linhas_de_fatura`, `0062:3787`). **Exceção declarada:** `status_efetivo_do_chamado(public.chamados)` e `estado_de_sla(...)` recebem `grant execute` a `authenticated` porque a view `chamados_com_sla` é `security_invoker` e as chama **com o papel de quem lê**.
+- 🔴 **Toda função nasce com `EXECUTE` para `PUBLIC`.** Toda RPC leva `revoke all ... from public, anon, authenticated` **e então** `grant execute ... to authenticated`, **assinatura completa em cada linha**. **As auxiliares internas não ganham grant nenhum** (molde `montar_linhas_de_fatura`, `0060:2117`). **Exceção declarada:** `status_efetivo_do_chamado(public.chamados)` e `estado_de_sla(...)` recebem `grant execute` a `authenticated` porque a view `chamados_com_sla` é `security_invoker` e as chama **com o papel de quem lê**.
 - 🔴 **Toda função `security definer` tem `set search_path = ''`** e qualifica tudo com `public.`/`pg_catalog.`.
 - 🔴 **Toda chamada a `posso_no_setor`, `posso_gerir_contrato`, `membro_pode_no_setor` e `contrato_em_vigor_em` dentro de `if not` leva `coalesce(..., false)`**, sem exceção (FAIL-OPEN medido em 09/09, `CLAUDE.md`). **A asserção M14 lê `pg_get_functiondef` e aborta se achar `if not public.posso_no_setor` sem `coalesce`.**
 - 🔴 **A perna `is null` vem EXPLÍCITA E PRIMEIRO em toda guarda de argumento**, com `22023`. **Onde o nulo É DADO, isso vai escrito na linha de cima** (ex.: `p_responsavel` nulo em `atribuir_chamado` = devolver à fila; `valor_hora_avulsa` nulo = tempo sem contrato não faturável).
@@ -264,7 +266,7 @@ export type PrioridadeChamado = 'baixa' | 'normal' | 'alta' | 'urgente';
 export type NivelAtendimento = 'n1' | 'n2' | 'n3';
 export type OrigemChamado = 'telefone' | 'whatsapp' | 'email' | 'presencial' | 'reuniao' | 'interno';
 export type EstadoDeSla = 'no_prazo' | 'em_risco' | 'estourado' | 'cumprido' | 'cumprido_com_atraso' | 'pausado';
-export type AcaoDeChamado = 'responder' | 'iniciar_atendimento' | 'aguardar_cliente' | 'retomar' | 'resolver'
+export type AcaoDeChamado = 'responder' | 'abrir_continuacao' | 'aguardar_cliente' | 'retomar' | 'resolver'
   | 'homologar' | 'reabrir' | 'cancelar' | 'escalonar' | 'atribuir' | 'mudar_prioridade' | 'apontar';
 
 export function somarMinutos(inicioIso: string, minutos: number, modo: ModoContagemSla, cal: CalendarioDeExpediente): string;
@@ -456,9 +458,12 @@ test('slaDoChamado -- cancelado nao tem relogio; aguardando pausa SO a resolucao
 });
 
 test('transicoesPermitidas -- a maquina de estados de §5.2, com a trava da primeira resposta', () => {
+  //  §5.2 (a correcao da revisao 1 da spec): de `novo` SO a resposta publica leva a
+  // em_atendimento -- nao ha acao de "iniciar atendimento".
   expect(transicoesPermitidas('novo', false)).toEqual(
-    ['responder', 'iniciar_atendimento', 'escalonar', 'atribuir', 'mudar_prioridade', 'cancelar', 'apontar'],
+    ['responder', 'escalonar', 'atribuir', 'mudar_prioridade', 'cancelar', 'apontar'],
   );
+  expect(transicoesPermitidas('novo', false)).not.toContain('aguardar_cliente');
   // A metade que a auditoria achou (§5.2): sem resposta publica, nem aguardar nem resolver.
   expect(transicoesPermitidas('em_atendimento', false)).not.toContain('aguardar_cliente');
   expect(transicoesPermitidas('em_atendimento', false)).not.toContain('resolver');
@@ -468,7 +473,8 @@ test('transicoesPermitidas -- a maquina de estados de §5.2, com a trava da prim
   expect(transicoesPermitidas('aguardando_cliente', true)).toContain('retomar');
   expect(transicoesPermitidas('aguardando_cliente', true)).not.toContain('resolver');
   expect(transicoesPermitidas('resolvido', true)).toEqual(['responder', 'homologar', 'reabrir', 'apontar']);
-  expect(transicoesPermitidas('encerrado', true)).toEqual([]);
+  //  §5.4: o encerrado so oferece a CONTINUACAO; o cancelado, nada.
+  expect(transicoesPermitidas('encerrado', true)).toEqual(['abrir_continuacao']);
   expect(transicoesPermitidas('cancelado', true)).toEqual([]);
 });
 
@@ -536,7 +542,7 @@ export type NivelAtendimento = 'n1' | 'n2' | 'n3';
 export type OrigemChamado = 'telefone' | 'whatsapp' | 'email' | 'presencial' | 'reuniao' | 'interno';
 export type EstadoDeSla = 'no_prazo' | 'em_risco' | 'estourado' | 'cumprido' | 'cumprido_com_atraso' | 'pausado';
 export type AcaoDeChamado =
-  | 'responder' | 'iniciar_atendimento' | 'aguardar_cliente' | 'retomar' | 'resolver'
+  | 'responder' | 'abrir_continuacao' | 'aguardar_cliente' | 'retomar' | 'resolver'
   | 'homologar' | 'reabrir' | 'cancelar' | 'escalonar' | 'atribuir' | 'mudar_prioridade' | 'apontar';
 
 const DIAS: readonly DiaDaSemana[] = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
@@ -669,14 +675,16 @@ export function slaDoChamado(c: LinhaDeSla, agoraIso: string): { resposta: Estad
 
 /**
  * As acoes que a ficha OFERECE (§5.2). Espelho das guardas das RPCs da 0064 --
- * a UI nunca oferece o que o banco recusaria. `encerrado` e `cancelado` nao
- * oferecem nada: o apontamento tardio num encerrado recente o banco aceita
- * (§7.1), mas a tela nao o oferece -- oferecer menos nao e mentir.
+ * a UI nunca oferece o que o banco recusaria. `encerrado` oferece so a
+ * continuacao (§5.4) e `cancelado` nada: o apontamento tardio num encerrado
+ * recente o banco aceita (§7.1), mas a tela nao o oferece -- oferecer menos
+ * nao e mentir.
  */
 export function transicoesPermitidas(status: StatusChamado, temPrimeiraResposta: boolean): AcaoDeChamado[] {
   switch (status) {
     case 'novo':
-      return ['responder', 'iniciar_atendimento', 'escalonar', 'atribuir', 'mudar_prioridade', 'cancelar', 'apontar'];
+      //  Sem "iniciar atendimento": so a resposta publica tira de `novo` (§5.2).
+      return ['responder', 'escalonar', 'atribuir', 'mudar_prioridade', 'cancelar', 'apontar'];
     case 'em_atendimento':
       return [
         'responder',
@@ -688,6 +696,8 @@ export function transicoesPermitidas(status: StatusChamado, temPrimeiraResposta:
     case 'resolvido':
       return ['responder', 'homologar', 'reabrir', 'apontar'];
     case 'encerrado':
+      //  §5.4: resposta nova num encerrado vira CHAMADO DE CONTINUACAO.
+      return ['abrir_continuacao'];
     case 'cancelado':
       return [];
   }
@@ -792,6 +802,9 @@ git commit -m "feat(empresa): as puras de suporte e o espelho do relogio de SLA 
 - Modify: `app/tests/migration-0050.spec.ts` (`VERBOS_DO_ADMIN_HOJE` `:88-95` e docblock `:74-86`)
 - 🔴 Modify: `app/tests/visual/hierarquia.spec.ts` (`:117` título, `:122` contagem, âncora nova depois de `:126`)
 - 🔴 Modify: `app/tests/visual-empresa/criar-cargo-uma-etapa.spec.ts` (`:172` comentário, `:173` contagem)
+- 🔴 Modify: `app/tests/migration-0062.spec.ts` (`:581` caso 24 e `:3505` sonda R1 → `bancoComMigrationsReais(62)`, F2 — revisão I1)
+
+🔴 **Por que a `migration-0062.spec.ts` é desta tarefa.** O caso 24 aplica o disco inteiro e **reaplica a `0062`** (`:615`, `:625`); a asserção 3 dela (`0062:3928-3929`) exige **15** verbos. No instante em que a `0063` existe, são **17**, e o caso aborta. A sonda R1 só quebra na T6 (sobrecarga de `emitir_fatura`), mas é fixada junto: época 62 é o banco para o qual as duas foram escritas. 🔴 **NÃO reescreva a `0062`** — ela está aplicada e é imutável.
 
 ⚠️ **`app/tests/permissoes.spec.ts` NÃO muda** — `verbosDoEnumNoBanco` (`:60-93`) reconstrói o enum lendo os `alter type` do disco e compara com `PERMISSOES` por `toEqual` ordenado. **Ele fica vermelho no Step 1 e verde no Step 2 sem edição.** Conferido: nenhum número literal ali. 🔴 **NÃO acrescente entrada em `MOTOR_PENDENTE` nem a `0063` em `DECLARACOES`** — a `0063` nomeia os verbos fora de comentário, exatamente como a `0061`.
 
@@ -878,8 +891,9 @@ Rode os quatro, **antes de tocar teste**, e cole a saída:
 cd app && npx playwright test --project=unit tests/permissoes.spec.ts tests/migration-0050.spec.ts
 cd app && npx playwright test --project=visual tests/visual/hierarquia.spec.ts
 cd app && npx playwright test --project=visual-empresa tests/visual-empresa/criar-cargo-uma-etapa.spec.ts
+cd app && npx playwright test --project=unit tests/migration-0062.spec.ts
 ```
-🔴 **Esperado: `migration-0050`, `hierarquia` e `criar-cargo-uma-etapa` VERMELHOS; `permissoes.spec.ts` VERDE** (ele deriva as duas pontas do disco e de `PERMISSOES`, que mudaram juntas). ⚠️ **Se `hierarquia.spec.ts` ficar verde, PARE**: a tela de cargos deixou de derivar os checkboxes de `PERMISSOES` (`CamposDeCargo.tsx:63-66`).
+🔴 **Esperado: `migration-0050`, `hierarquia`, `criar-cargo-uma-etapa` e o CASO 24 de `migration-0062` VERMELHOS** (este com `0062: o enum permissao_cargo tem 17 valores, esperava 15`); **`permissoes.spec.ts` VERDE** (ele deriva as duas pontas do disco e de `PERMISSOES`, que mudaram juntas). ⚠️ **Se `hierarquia.spec.ts` ficar verde, PARE**: a tela de cargos deixou de derivar os checkboxes de `PERMISSOES` (`CamposDeCargo.tsx:63-66`).
 
 - [ ] **Step 2: Consertar os três e ver verde**
 
@@ -905,12 +919,22 @@ e o docblock, depois de *"…de novo sem tocar a v7, pelo mesmo `enum_range`."*,
 
 `app/tests/visual-empresa/criar-cargo-uma-etapa.spec.ts` — `:172` para `// Os dezessete verbos, nenhum a mais (mesma contagem de \`hierarquia.spec.ts\`).` e `:173` para `toHaveCount(17)`.
 
+`app/tests/migration-0062.spec.ts` — **só duas linhas**: `:581` (dentro de `test('caso 24: …')`) e `:3505` (dentro de `test('sonda R1: …')`), `const db = await bancoComMigrationsReais();` → `const db = await bancoComMigrationsReais(62);`, e acima de cada uma:
+
+```ts
+  //  EPOCA 62 (fase Suporte, T2): este caso REAPLICA a 0062/0060 sobre o banco.
+  // Com a 0063 no disco a assercao 3 da 0062 (15 verbos) aborta, e com a 0064 o
+  // `create or replace` de sete tipos criaria sobrecarga ao lado da
+  // `emitir_fatura` de nove. A garantia de HOJE e da migration-0064.
 ```
+
+```
+cd app && npx playwright test --project=unit tests/migration-0062.spec.ts
 cd app && npx playwright test --project=unit tests/permissoes.spec.ts tests/migration-0050.spec.ts
 cd app && npx playwright test --project=visual tests/visual/hierarquia.spec.ts
 cd app && npx playwright test --project=visual-empresa tests/visual-empresa/criar-cargo-uma-etapa.spec.ts
 ```
-Esperado: **PASS** nos quatro.
+Esperado: **PASS** nos cinco.
 
 - [ ] **Step 3: A conferência — TRÊS `grep`, as três saídas coladas**
 
@@ -926,11 +950,11 @@ grep -rn "\.count()" app/tests | grep -i "checkbox\|verbo\|caixa"
 - [ ] **Step 4: Commit**
 
 ```bash
-git add supabase/migrations/0063_verbos_suporte.sql supabase/migrations/rollback/0063_down.sql app/src/lib/permissoes.ts app/tests/migration-0050.spec.ts app/tests/visual/hierarquia.spec.ts app/tests/visual-empresa/criar-cargo-uma-etapa.spec.ts
-git commit -m "feat(db): migration 0063 -- os dois verbos de suporte sozinhos numa transacao propria por causa do 55P04, os rotulos na tela de cargos e as duas contagens de checkbox de 15 para 17 com a ancora do rotulo novo (fase Suporte, T2)"
+git add supabase/migrations/0063_verbos_suporte.sql supabase/migrations/rollback/0063_down.sql app/src/lib/permissoes.ts app/tests/migration-0050.spec.ts app/tests/visual/hierarquia.spec.ts app/tests/visual-empresa/criar-cargo-uma-etapa.spec.ts app/tests/migration-0062.spec.ts
+git commit -m "feat(db): migration 0063 -- os dois verbos de suporte sozinhos numa transacao propria por causa do 55P04, os rotulos na tela de cargos e as duas contagens de checkbox de 15 para 17 com a ancora do rotulo novo, e o caso 24 e a sonda R1 da 0062 fixados na epoca 62 (fase Suporte, T2)"
 ```
 
-**Critério de pronto:** a `0063` tem duas instruções executáveis (`grep -n "atender_chamados\|gerir_suporte" supabase/migrations/0063_verbos_suporte.sql` acha os dois `alter type` e comentários — cole); `0063_down` declara o no-op; `PERMISSOES` com dezessete valores na ordem do enum; nenhuma entrada em `MOTOR_PENDENTE`/`DECLARACOES`; os três vermelhos colados no Step 1 e verdes no Step 2; build e lint limpos; nada em produção.
+**Critério de pronto:** a `0063` tem duas instruções executáveis (`grep -n "atender_chamados\|gerir_suporte" supabase/migrations/0063_verbos_suporte.sql` acha os dois `alter type` e comentários — cole); `0063_down` declara o no-op; `PERMISSOES` com dezessete valores na ordem do enum; nenhuma entrada em `MOTOR_PENDENTE`/`DECLARACOES`; os quatro vermelhos colados no Step 1 e verdes no Step 2; `migration-0062.spec.ts` verde com a época 62 nas duas linhas; build e lint limpos; nada em produção.
 
 ---
 
@@ -1177,6 +1201,8 @@ test('C2: as cinco tabelas de configuracao sao SELADAS -- insert direto levanta 
     `insert into public.calendarios_expediente (espaco_id, nome, janelas) values ($1, 'X', '{}'::jsonb)`,
     `insert into public.suporte_configuracoes (espaco_id, valor_hora_avulsa) values ($1, 1)`,
     `update public.politicas_sla set nome = 'X' where espaco_id = $1`,
+    `insert into public.feriados (calendario_id, data, descricao)
+       select id, current_date, 'X' from public.calendarios_expediente where espaco_id = $1`,
     `delete from public.politica_sla_metas where politica_id in (select id from public.politicas_sla where espaco_id = $1)`,
   ]) {
     const e = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(sql, [c.espaco])));
@@ -1844,7 +1870,7 @@ end $$;
 -- === Bloco E: seed, gatilho de `espacos` e a migracao de `sla_horas` ========
 
 --  O SEED DE UM ESPACO (4.7). IDEMPOTENTE por construcao (so cria o que falta):
--- o gatilho e a migracao chamam a mesma funcao. Metas de §14.1 (assumido).
+-- o gatilho e a migracao chamam a mesma funcao. Metas da secao 14.1 (assumido).
 create or replace function public.semear_suporte_do_espaco(p_espaco uuid)
 returns void
 language plpgsql
@@ -2179,23 +2205,26 @@ begin
     raise exception '0064 M4: cargos sem fator_consumo_horas NOT NULL';
   end if;
 
-  -- M5. AS DUAS LISTAS DE GRANT DE COLUNA DE `contratos` (R4). Vermelha se:
-  --     faltar coluna nova, sumir coluna antiga, ou sobrar coluna (pedido_id).
-  select count(*) filter (where p.column_name::text = any (c_insert)), count(*)
-    into v_dentro, v_n
-    from information_schema.column_privileges p
-   where p.table_schema = 'public' and p.table_name = 'contratos'
-     and p.grantee = 'authenticated' and p.privilege_type = 'INSERT';
-  if v_dentro <> 20 or v_n <> 20 then
-    raise exception '0064 M5: grant insert de contratos tem % colunas (% da lista), esperava 20', v_n, v_dentro;
-  end if;
-  select count(*) filter (where p.column_name::text = any (c_insert) and p.column_name <> 'espaco_id'), count(*)
-    into v_dentro, v_n
-    from information_schema.column_privileges p
-   where p.table_schema = 'public' and p.table_name = 'contratos'
-     and p.grantee = 'authenticated' and p.privilege_type = 'UPDATE';
-  if v_dentro <> 19 or v_n <> 19 then
-    raise exception '0064 M5: grant update de contratos tem % colunas (% da lista), esperava 19', v_n, v_dentro;
+  -- M5. AS DUAS LISTAS DE GRANT DE COLUNA DE `contratos` (R4), por
+  --     `has_column_privilege` (molde 0022:839) -- contar linhas de
+  --     column_privileges duplicaria com mais de um grantor. Vermelha se:
+  --     faltar coluna nova, sumir coluna antiga, ou abrir coluna da trilha.
+  foreach v_tab in array c_insert loop
+    if not has_column_privilege('authenticated', 'public.contratos', v_tab, 'INSERT') then
+      raise exception '0064 M5: contratos.% sem grant de INSERT para authenticated', v_tab;
+    end if;
+    if v_tab <> 'espaco_id' and not has_column_privilege('authenticated', 'public.contratos', v_tab, 'UPDATE') then
+      raise exception '0064 M5: contratos.% sem grant de UPDATE para authenticated', v_tab;
+    end if;
+  end loop;
+  foreach v_tab in array array['pedido_id', 'numero', 'vigente_desde', 'aprovado_por', 'encerrado_em'] loop
+    if has_column_privilege('authenticated', 'public.contratos', v_tab, 'INSERT')
+       or has_column_privilege('authenticated', 'public.contratos', v_tab, 'UPDATE') then
+      raise exception '0064 M5: contratos.% (trilha) ficou gravavel pelo cliente', v_tab;
+    end if;
+  end loop;
+  if has_column_privilege('authenticated', 'public.contratos', 'espaco_id', 'UPDATE') then
+    raise exception '0064 M5: contratos.espaco_id ficou com UPDATE';
   end if;
 
   -- M6. SELADAS SEM ESCRITA, COM LEITURA (ancora), E anon SEM NADA.
@@ -2339,6 +2368,14 @@ E os quatro rollbacks anteriores (F3) — cada um ganha, **imediatamente antes**
 -- 0064 (Suporte) aponta FK para esta tabela. Sem estas linhas o drop abaixo
 -- falha enquanto a 0064 estiver aplicada. A 0064_down e a porta certa; estas
 -- linhas sao a rede para quem rodar este down sozinho.
+--  A VIEW E AS FUNCOES QUE DEPENDEM DO TIPO-LINHA VEM ANTES (2BP01): a view
+-- `chamados_com_sla` le `chamados`; `status_efetivo_do_chamado` recebe
+-- `public.chamados`; `chamado_para_escrita` e `apontamento_para_escrita`
+-- devolvem o tipo-linha das tabelas.
+drop view if exists public.chamados_com_sla;
+drop function if exists public.status_efetivo_do_chamado(public.chamados);
+drop function if exists public.chamado_para_escrita(uuid, public.permissao_cargo);
+drop function if exists public.apontamento_para_escrita(uuid);
 drop table if exists public.contrato_fechamento_eventos;
 drop table if exists public.contrato_saldo_consumos;
 drop table if exists public.apontamentos;
@@ -2360,7 +2397,7 @@ Esperado: **C1–C9c PASS**. ⚠️ **Se o C3 falhar por `42501` do gatilho de c
 ```
 cd app && npx playwright test --project=unit tests/migration-0062.spec.ts tests/migration-0060.spec.ts tests/migration-0058.spec.ts tests/migration-0057.spec.ts tests/migration-0050.spec.ts tests/migration-0052.spec.ts
 ```
-Esperado: **PASS**, **exceto** `migration-0062.spec.ts` **caso 24** e **sonda R1**, que **ainda passam nesta tarefa** (as funções vivas só mudam na T6). ⚠️ **Se qualquer outro ficar vermelho, PARE e relate** — a parte 1 mexeu onde não devia.
+Esperado: **PASS** em todos — inclusive `migration-0062.spec.ts`, cujo caso 24 e sonda R1 a **T2** já fixou na época 62. ⚠️ **Se qualquer um ficar vermelho, PARE e relate** — a parte 1 mexeu onde não devia.
 
 - [ ] **Step 5: `cd app && npm run lint && npm run build`; a conferência — TRÊS `grep`, as saídas coladas**
 
@@ -2685,14 +2722,20 @@ test('C16: nota interna NAO cumpre a primeira resposta; a resposta publica cumpr
   expect((await chamado(db, id)).primeira_resposta_em).toBe(primeira);
 });
 
-test('C17: aguardando_cliente sem resposta publica e recusado -- com a resposta, pausa', async () => {
+test('C17: aguardando_cliente sem resposta publica e recusado PELA GUARDA DA RESPOSTA -- com a resposta, pausa', async () => {
   const db = await bancoComMigrationsReais();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
-  await rpc(db, c.atendenteA, `public.mudar_status_chamado($1, 'em_atendimento', null)`, [id]);
+  //  Pela RPC nao ha como chegar a `em_atendimento` sem resposta publica (§5.2,
+  // Codex alta 2). Para provar a guarda `c_sem_resposta` SOZINHA, o papel
+  // privilegiado forja esse estado -- e a mensagem distingue esta guarda da de
+  // transicao, que nesta entrada NAO barra (em_atendimento -> aguardando_cliente
+  // e permitida). Vermelha se a guarda da resposta for apagada: a pausa passaria.
+  await db.query(`update public.chamados set status = 'em_atendimento' where id = $1`, [id]);
   const e = await comoUsuario(db, c.atendenteA, () => erroDe(() =>
     db.query(`select public.mudar_status_chamado($1, 'aguardando_cliente', 'esperando')`, [id])));
   expect(e.code).toBe('22023');
+  expect(e.message).toBe('só se aguarda o cliente depois de responder a ele -- registre a resposta primeiro');
   await rpc(db, c.atendenteA, `public.responder_chamado($1, 'Pedi a foto do erro', true)`, [id]);
   await rpc(db, c.atendenteA, `public.mudar_status_chamado($1, 'aguardando_cliente', 'esperando foto')`, [id]);
   const ch = await chamado(db, id);
@@ -2760,18 +2803,41 @@ test('C20: editar a politica NAO muda o chamado aberto -- e o chamado aberto DEP
 });
 
 // ── C21 / C22 / C23 / C24 ───────────────────────────────────────────────────
-test('C21: transicoes fora do desenho sao recusadas com 22023 -- e a permitida passa', async () => {
+test('C21: transicoes fora do desenho sao recusadas PELA GUARDA DE TRANSICAO -- cada negativa conferida pela MENSAGEM -- e a resposta publica e a unica porta de novo para em_atendimento', async () => {
   const db = await bancoComMigrationsReais();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
-  const tentar = (sql: string) => comoUsuario(db, c.atendenteA, () => erroDe(() => db.query(`select ${sql}`, [id])));
-  expect((await tentar(`public.mudar_status_chamado($1, 'aguardando_cliente', null)`)).code).toBe('22023');
-  expect((await tentar(`public.mudar_status_chamado($1, 'resolvido', null)`)).code).toBe('22023');
-  expect((await tentar(`public.resolver_chamado($1, 'feito')`)).code).toBe('22023');
-  expect((await tentar(`public.reabrir_chamado($1, 'de novo')`)).code).toBe('22023');
-  expect((await tentar(`public.homologar_chamado($1, null, 'telefone')`)).code).toBe('22023');
-  await rpc(db, c.atendenteA, `public.mudar_status_chamado($1, 'em_atendimento', null)`, [id]);
+  const contato = (await chamado(db, id)).contato_id;
+  const tentar = (sql: string, params: unknown[] = [id]) =>
+    comoUsuario(db, c.atendenteA, () => erroDe(() => db.query(`select ${sql}`, params)));
+
+  //  Cada negativa compara a MENSAGEM da guarda de transicao: outra guarda que
+  // devolva o mesmo 22023 (a da resposta, a do contato) tem outro texto, e o
+  // caso fica vermelho se a guarda de transicao for apagada.
+  //  (a) Codex alta 2 -- novo -> em_atendimento SEM resposta publica e recusado.
+  const semResposta = await tentar(`public.mudar_status_chamado($1, 'em_atendimento', null)`);
+  expect([semResposta.code, semResposta.message]).toEqual(['22023', 'transição fora do desenho: novo -> em_atendimento']);
+  //  (b) novo -> aguardando_cliente: a guarda da resposta tambem barraria, mas com OUTRA mensagem.
+  const pausa = await tentar(`public.mudar_status_chamado($1, 'aguardando_cliente', null)`);
+  expect([pausa.code, pausa.message]).toEqual(['22023', 'transição fora do desenho: novo -> aguardando_cliente']);
+  //  (c) destino que tem acao propria.
+  const proprio = await tentar(`public.mudar_status_chamado($1, 'resolvido', null)`);
+  expect(proprio.message).toBe('para resolver, homologar, reabrir ou cancelar use a ação própria');
+  //  (d) resolver a partir de novo: a guarda da resposta tem outra mensagem.
+  const resolver = await tentar(`public.resolver_chamado($1, 'feito')`);
+  expect([resolver.code, resolver.message]).toEqual(['22023', 'só se resolve chamado em atendimento']);
+  //  (e) homologar com contato VALIDO e via VALIDA: SO a transicao barra.
+  const homologar = await tentar(`public.homologar_chamado($1, $2, 'telefone')`, [id, contato]);
+  expect([homologar.code, homologar.message]).toEqual(['22023', 'só se homologa chamado resolvido e ainda não encerrado']);
+  //  (f) reabrir a partir de novo.
+  const reabrir = await tentar(`public.reabrir_chamado($1, 'de novo')`);
+  expect([reabrir.code, reabrir.message]).toEqual(['22023', 'só se reabre chamado resolvido']);
+
+  //  ANCORA POSITIVA: a resposta publica leva de novo a em_atendimento, e dali a pausa passa.
+  await rpc(db, c.atendenteA, `public.responder_chamado($1, 'Liguei para o cliente', true)`, [id]);
   expect((await chamado(db, id)).status).toBe('em_atendimento');
+  await rpc(db, c.atendenteA, `public.mudar_status_chamado($1, 'aguardando_cliente', null)`, [id]);
+  expect((await chamado(db, id)).status).toBe('aguardando_cliente');
 });
 
 async function resolvido(db: PGlite, c: Cenario): Promise<string> {
@@ -2942,12 +3008,51 @@ test('C30: resolver exige solucao; homologar exige contato do cliente e encerra;
   expect(encerrado.status).toBe('encerrado');
   expect(encerrado.encerrado_em).not.toBeNull();
 });
+
+test('C30b: feriado exige gerir_suporte, e UMA linha por data; remover exige o mesmo verbo; a previa de vencimentos responde as quatro prioridades so para quem e da empresa', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const politica = await politicaCorrida(db, c);
+  const { rows: cal } = await db.query<{ id: string }>(
+    `select calendario_id as id from public.politicas_sla where id = $1`, [politica]);
+  const calendario = cal[0].id;
+
+  const semVerbo = await comoUsuario(db, c.atendenteA, () => erroDe(() =>
+    db.query(`select public.salvar_feriado($1, current_date, 'Aniversario da cidade')`, [calendario])));
+  expect(semVerbo.code).toBe('42501');
+  const id1 = await rpc<string>(db, c.gestor, `public.salvar_feriado($1, current_date, 'Aniversario da cidade')`, [calendario]);
+  const id2 = await rpc<string>(db, c.gestor, `public.salvar_feriado($1, current_date, 'Padroeira')`, [calendario]);
+  expect(id2).toBe(id1); // a mesma data e a MESMA linha, com a descricao nova
+  const { rows: f } = await db.query<{ n: number; d: string }>(
+    `select count(*)::int as n, max(descricao) as d from public.feriados where calendario_id = $1`, [calendario]);
+  expect(f[0]).toEqual({ n: 1, d: 'Padroeira' });
+
+  const removerSemVerbo = await comoUsuario(db, c.atendenteA, () => erroDe(() =>
+    db.query(`select public.remover_feriado($1)`, [id1])));
+  expect(removerSemVerbo.code).toBe('42501');
+  const { rows: ainda } = await db.query<{ n: number }>(`select count(*)::int as n from public.feriados where id = $1`, [id1]);
+  expect(ainda[0].n).toBe(1);
+  await rpc(db, c.gestor, `public.remover_feriado($1)`, [id1]);
+  const { rows: depois } = await db.query<{ n: number }>(`select count(*)::int as n from public.feriados where id = $1`, [id1]);
+  expect(depois[0].n).toBe(0);
+
+  //  Politica em horas CORRIDAS: urgente 30/120 a partir do inicio informado.
+  const p = await rpc<Record<string, { primeira_resposta_vence_em: string; resolucao_vence_em: string }>>(
+    db, c.atendenteA, `public.previa_de_vencimentos($1, '2026-09-14T12:00:00Z'::timestamptz)`, [politica]);
+  expect(Object.keys(p).sort()).toEqual(['alta', 'baixa', 'normal', 'urgente']);
+  expect(Date.parse(p.urgente.primeira_resposta_vence_em)).toBe(Date.parse('2026-09-14T12:30:00Z'));
+  expect(Date.parse(p.urgente.resolucao_vence_em)).toBe(Date.parse('2026-09-14T14:00:00Z'));
+  const { dono: estranho } = await novoEspacoComDono(db, 'Outra empresa');
+  const fora = await comoUsuario(db, estranho, () => erroDe(() =>
+    db.query(`select public.previa_de_vencimentos($1, null)`, [politica])));
+  expect(fora.code).toBe('42501');
+});
 ```
 
 ```
 cd app && npx playwright test --project=unit tests/migration-0064.spec.ts
 ```
-Esperado: **C1–C9c PASS e C10–C30 FAIL** (`42883`/`42P01`: as funções e a view não existem). Cole o vermelho.
+Esperado: **C1–C9c PASS e C10–C30b FAIL** (`42883`/`42P01`: as funções e a view não existem). Cole o vermelho.
 
 - [ ] **Step 3: Escrever o Bloco T4 no marcador**
 
@@ -3407,7 +3512,11 @@ begin
       raise exception '%', c_cont_copia using errcode = '22023';
     end if;
     select * into v_orig from public.chamados ch where ch.id = p_continuacao_de;
-    if not found then
+    --  VINCULO ANTES DE QUALQUER COISA SOBRE A ORIGEM (revisao M10): chamado de
+    -- outra empresa e chamado inexistente dao a MESMA resposta.
+    if not found
+       or not exists (select 1 from public.espaco_membros m
+                       where m.espaco_id = v_orig.espaco_id and m.usuario_id = v_uid and m.ativo) then
       raise exception '%', c_sem_orig_ch using errcode = 'P0002';
     end if;
     if public.status_efetivo_do_chamado(v_orig) <> 'encerrado'::public.status_chamado then
@@ -3612,7 +3721,7 @@ begin
   return v_id;
 end $$;
 
---  `mudar_status_chamado` (5.2). SO as tres transicoes de fila; resolver,
+--  `mudar_status_chamado` (5.2). SO as duas transicoes da pausa; resolver,
 -- homologar, reabrir e cancelar tem acao propria.
 create or replace function public.mudar_status_chamado(
   p_chamado uuid, p_status public.status_chamado, p_texto text)
@@ -3644,12 +3753,17 @@ begin
     raise exception '%', c_acao_propria using errcode = '22023';
   end if;
   v_efetivo := public.status_efetivo_do_chamado(v_ch);
-  if not ( (v_efetivo = 'novo' and p_status = 'em_atendimento')
-           or (v_efetivo = 'em_atendimento' and p_status = 'aguardando_cliente')
+  --  `novo -> em_atendimento` NAO ESTA AQUI, e a ausencia e a correcao da secao 5.2:
+  -- so a RESPOSTA PUBLICA tira de `novo` (`responder_chamado`); atribuicao e
+  -- botao nao mudam status. Reintroduzi-la foi o achado alto da auditoria.
+  if not ( (v_efetivo = 'em_atendimento' and p_status = 'aguardando_cliente')
            or (v_efetivo = 'aguardando_cliente' and p_status = 'em_atendimento') ) then
     v_msg := c_transicao || v_efetivo::text || ' -> ' || p_status::text;
     raise exception '%', v_msg using errcode = '22023';
   end if;
+  --  REDE: com a transicao acima, `em_atendimento` sem resposta nao nasce pela
+  -- RPC; dado importado ou forjado ainda pode existir, e o C17 prova esta guarda
+  -- sozinha.
   if p_status = 'aguardando_cliente' and v_ch.primeira_resposta_em is null then
     raise exception '%', c_sem_resposta using errcode = '22023';
   end if;
@@ -3673,8 +3787,6 @@ begin
            pausa_acumulada_min = v_pausa,
            resolucao_vence_em = v_venc.resolucao_vence_em
      where ch.id = v_ch.id;
-  else
-    update public.chamados ch set status = 'em_atendimento' where ch.id = v_ch.id;
   end if;
 
   insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, texto, de_valor, para_valor, autor_id)
@@ -4437,10 +4549,11 @@ begin
      and p.prosecdef and not coalesce(p.proconfig @> array['search_path=""'], false);
   if v_n <> 0 then raise exception '0064 M13: % funcoes security definer sem search_path vazio', v_n; end if;
 
-  -- M14 (lista da T4). NENHUM `if not public.posso_no_setor` SEM coalesce.
+  -- M14 (lista da T4). NENHUM `not public.posso_no_setor` SEM coalesce -- em `if not`,
+  --     `and not` ou `or not` (revisao M5: o `\m` e inicio de palavra).
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_rpcs || c_internas)
-     and pg_catalog.pg_get_functiondef(p.oid) ~* 'if\s+not\s+public\.(posso_no_setor|membro_pode_no_setor|contrato_em_vigor_em)';
+     and pg_catalog.pg_get_functiondef(p.oid) ~* '\mnot\s+public\.(posso_no_setor|membro_pode_no_setor|contrato_em_vigor_em)';
   if v_n <> 0 then raise exception '0064 M14: % funcoes com checagem de permissao sem coalesce', v_n; end if;
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = 'abrir_chamado'
@@ -4499,7 +4612,7 @@ drop table if exists public.chamados;
 ```
 cd app && npx playwright test --project=unit tests/migration-0064.spec.ts tests/suporte.spec.ts
 ```
-Esperado: **C1–C30 PASS** e o unit da T1 intacto.
+Esperado: **C1–C30b PASS** e o unit da T1 intacto.
 
 - [ ] **Step 6: 🔴 A sonda de falso verde do M14 — obrigatória, as duas saídas coladas**
 
@@ -4522,7 +4635,7 @@ git add supabase/migrations/0064_suporte.sql supabase/migrations/rollback/0064_d
 git commit -m "feat(db): migration 0064 parte 2 -- chamados selados com snapshot de SLA, somar_minutos em horas uteis no fuso do calendario provado pela tabela compartilhada, a formula unica de vencimento que preserva a pausa, as dez RPCs do ciclo com status efetivo por decurso, a configuracao por RPC com fuso validado e a view da fila com security_invoker e RLS por escopo setor e proprios (fase Suporte, T4)"
 ```
 
-**Critério de pronto:** C1–C30 verdes; **M10, M11, M13, M14, M15** no Bloco M-T4; a sonda do M14 com as duas metades coladas; o fuso sondado no Step 1; nenhum `if not public.` no arquivo; build limpo; nada em produção.
+**Critério de pronto:** C1–C30b verdes; **M10, M11, M13, M14, M15** no Bloco M-T4; a sonda do M14 com as duas metades coladas; o fuso sondado no Step 1; nenhum `if not public.` no arquivo; build limpo; nada em produção.
 
 ---
 
@@ -4677,6 +4790,23 @@ test('C33: fechar recusa periodo que nao terminou e periodo pulado; o fechado TR
   expect((await tentarFechar(p1)).code).toBe('22023'); // e fechar de novo o fechado recusa
 });
 
+test('C33b: so quem apontou corrige ou exclui -- o colega leva 42501 e o valor nao muda; o autor corrige', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const id = await abrir(db, c, c.atendenteA);
+  const ap = await rpc<string>(db, c.atendenteA, `public.apontar($1, current_date, 30, 'Visita', true)`, [id]);
+  const corrigir = await comoUsuario(db, c.gestor, () => erroDe(() =>
+    db.query(`select public.corrigir_apontamento($1, current_date, 300, 'x', true)`, [ap])));
+  expect(corrigir.code).toBe('42501');
+  const excluir = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(`select public.excluir_apontamento($1)`, [ap])));
+  expect(excluir.code).toBe('42501');
+  const minutos = async () => (await db.query<{ m: number }>(`select minutos as m from public.apontamentos where id = $1`, [ap])).rows[0].m;
+  expect(await minutos()).toBe(30);
+  // Ancora positiva: o AUTOR corrige.
+  await rpc(db, c.atendenteA, `public.corrigir_apontamento($1, current_date, 45, 'Visita longa', true)`, [ap]);
+  expect(await minutos()).toBe(45);
+});
+
 // ── C34 / C35 ───────────────────────────────────────────────────────────────
 test('C34: FIFO com DOIS lotes e expiracao -- o mais antigo sai primeiro, e o expirado nao e usado', async () => {
   const db = await bancoComMigrationsReais();
@@ -4752,6 +4882,8 @@ test('C37: reabrir exige gerir_suporte E gerir_contratos, e recusa quando ha per
   const db = await bancoComMigrationsReais();
   const c = await montarCenario(db);
   const soContratos = await usuarioComCargo(db, c.espaco, 'So contratos', 'tudo', 'lancar,gerir_contratos,atender_chamados', null);
+  //  A OUTRA perna do AND (revisao M9): gerir_suporte sem gerir_contratos tambem nao reabre.
+  const soSuporte = await usuarioComCargo(db, c.espaco, 'So suporte', 'tudo', 'lancar,gerir_suporte,atender_chamados', null);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const id = await abrir(db, c, c.gestor, { contrato, setor: null });
   const [p1, p2] = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2)];
@@ -4762,10 +4894,36 @@ test('C37: reabrir exige gerir_suporte E gerir_contratos, e recusa quando ha per
   const reabrir = (uid: string, f: string) => comoUsuario(db, uid, () => erroDe(() =>
     db.query(`select public.reabrir_fechamento($1, 'motivo')`, [f])));
   expect((await reabrir(soContratos, f2)).code).toBe('42501');
+  expect((await reabrir(soSuporte, f2)).code).toBe('42501');
   expect((await reabrir(c.gestor, f1)).code).toBe('55000');
   await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'motivo')`, [f2]);
   await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'motivo')`, [f1]);
   expect((await fechamento(db, f1)).situacao).toBe('reaberto');
+});
+
+test('C37b: periodos_a_fechar lista os terminados nao fechados, em ordem -- fechar tira, reabrir devolve como reaberto; sem pacote nao lista; de fora da empresa, 42501', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
+  const p = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2), await inicioDoPeriodo(db, 3), await inicioDoPeriodo(db, 4)];
+  const lista = async (ct: string) => (await comoUsuario(db, c.gestor, () =>
+    db.query<{ i: string; situacao: string }>(`select periodo_inicio::text as i, situacao from public.periodos_a_fechar($1)`, [ct]))).rows;
+
+  //  Os QUATRO terminados, na ordem; o corrente (o quinto) fica fora.
+  expect(await lista(contrato)).toEqual(p.map((i) => ({ i, situacao: 'aberto' })));
+  const f1 = await fechar(db, c.gestor, contrato, p[0]);
+  expect((await lista(contrato)).map((r) => r.i)).toEqual(p.slice(1));
+  await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'conferir as horas')`, [f1]);
+  const depois = await lista(contrato);
+  expect(depois).toHaveLength(4);
+  expect(depois[0]).toEqual({ i: p[0], situacao: 'reaberto' });
+
+  const semPacote = await contratoVigente(db, c, { numero: 2 });
+  expect(await lista(semPacote)).toEqual([]);
+  const { dono: estranho } = await novoEspacoComDono(db, 'Outra empresa');
+  const fora = await comoUsuario(db, estranho, () => erroDe(() =>
+    db.query(`select * from public.periodos_a_fechar($1)`, [contrato])));
+  expect(fora.code).toBe('42501');
 });
 
 // ── C38 / C39 ───────────────────────────────────────────────────────────────
@@ -4824,7 +4982,7 @@ test('C39b: horas_a_faturar lista o excedente fechado e o atendimento sem contra
 ```
 cd app && npx playwright test --project=unit tests/migration-0064.spec.ts
 ```
-Esperado: **C1–C30 PASS, C31–C39b FAIL** (`42883`). Cole o vermelho.
+Esperado: **C1–C30b PASS, C31–C39b FAIL** (`42883`). Cole o vermelho.
 
 - [ ] **Step 2: Escrever o Bloco T5 no marcador**
 
@@ -5034,6 +5192,12 @@ begin
     raise exception '%', c_tarde using errcode = '55000';
   end if;
   if v_ch.contrato_id is not null then
+    --  A TRAVA DO CONTRATO VEM ANTES DA LEITURA DO PERIODO (auditoria, alta 1).
+    -- `fechar_periodo_de_horas` trava a MESMA linha com lock exclusivo antes de
+    -- somar e marcar; com o compartilhado aqui, o apontamento espera o
+    -- fechamento terminar e so entao le o periodo -- nunca fica fora da soma
+    -- nem destravado dentro de um periodo que acabou de fechar. Asercao M21.
+    perform 1 from public.contratos ct where ct.id = v_ch.contrato_id for share;
     select max(f.periodo_fim) into v_ultimo from public.contrato_fechamentos_horas f
      where f.contrato_id = v_ch.contrato_id and f.situacao = 'fechado';
     if v_ultimo is not null and p_data <= v_ultimo then
@@ -5080,6 +5244,16 @@ begin
   if p_apontamento is null then
     raise exception '%', c_sem_id using errcode = '22023';
   end if;
+  --  A TRAVA DO CONTRATO ANTES DA LINHA DO APONTAMENTO (auditoria, alta 1):
+  -- `fechar_periodo_de_horas` trava o contrato com lock exclusivo e so depois
+  -- soma e marca; sem esta espera, uma exclusao ou correcao simultanea mudaria
+  -- o que o fechamento acabou de somar. Asercao M21.
+  perform 1
+    from public.contratos ct
+    join public.chamados ch on ch.contrato_id = ct.id
+    join public.apontamentos a on a.chamado_id = ch.id
+   where a.id = p_apontamento
+     for share of ct;
   select * into v_ap from public.apontamentos a where a.id = p_apontamento for update;
   if not found then
     raise exception '%', c_sem_ap using errcode = 'P0002';
@@ -5133,6 +5307,8 @@ begin
   if v_ap.chamado_id is not null then
     select * into v_ch from public.chamados ch where ch.id = v_ap.chamado_id;
     if v_ch.contrato_id is not null then
+      --  A mesma trava de `apontar` (M21), antes da leitura do periodo.
+      perform 1 from public.contratos ct where ct.id = v_ch.contrato_id for share;
       select max(f.periodo_fim) into v_ultimo from public.contrato_fechamentos_horas f
        where f.contrato_id = v_ch.contrato_id and f.situacao = 'fechado';
       if v_ultimo is not null and p_data <= v_ultimo then
@@ -5547,7 +5723,12 @@ begin
         join public.contratos ct on ct.id = f.contrato_id
         join public.clientes cl on cl.id = ct.cliente_id
        where f.espaco_id = p_espaco and f.situacao = 'fechado'
-         and f.valor_excedente > 0 and f.fatura_item_id is null), '[]'::jsonb),
+         and f.valor_excedente > 0 and f.fatura_item_id is null
+         --  ESCOPO (revisao M11): a lista nao le mais do que `chamados_select` e
+         -- `faturas_select` deixariam -- `tudo`, o setor do membro, ou sem setor.
+         and ( p_espaco in (select public.espacos_escopo_tudo())
+               or ct.setor_id is null
+               or ct.setor_id in (select public.meus_setores()) )), '[]'::jsonb),
     'atendimentos', coalesce((
       select pg_catalog.jsonb_agg(s.x order by s.x ->> 'cliente_nome', (s.x ->> 'chamado_numero')::integer)
         from (select pg_catalog.jsonb_build_object(
@@ -5560,6 +5741,10 @@ begin
                 join public.clientes cl on cl.id = ch.cliente_id
                where a.espaco_id = p_espaco and ch.contrato_id is null and a.faturavel
                  and a.fechamento_id is null and a.fatura_item_id is null
+                 --  Chamado CANCELADO nao se fatura (revisao M13).
+                 and ch.status <> 'cancelado'
+                 and ( p_espaco in (select public.espacos_escopo_tudo())
+                       or ch.setor_id in (select public.meus_setores()) )
                group by ch.id, ch.numero, ch.titulo, ch.cliente_id, cl.nome) s), '[]'::jsonb));
 end $$;
 
@@ -5683,7 +5868,28 @@ declare
   c_rpcs constant text[] := array['apontar','corrigir_apontamento','excluir_apontamento','consumo_de_horas',
     'fechar_periodo_de_horas','reabrir_fechamento','periodos_a_fechar','horas_a_faturar','cancelar_chamado'];
   c_internas constant text[] := array['periodo_do_contrato','apontamento_para_escrita'];
+  v_def text;
 begin
+  -- M21. A TRAVA DO CONTRATO VEM ANTES DA LEITURA DO PERIODO FECHADO (auditoria,
+  --     alta 1). PGlite e UMA conexao e nao reproduz a corrida; o corpo e a prova
+  --     da ordem. Vermelha se o `for share` sumir ou descer para depois da leitura.
+  foreach v_tab in array array['apontar', 'corrigir_apontamento'] loop
+    select pg_catalog.pg_get_functiondef(p.oid) into v_def
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = v_tab;
+    if position('for share' in v_def) = 0
+       or position('for share' in v_def) > position('from public.contrato_fechamentos_horas' in v_def) then
+      raise exception '0064 M21: % le o periodo fechado sem travar o contrato antes', v_tab;
+    end if;
+  end loop;
+  select pg_catalog.pg_get_functiondef(p.oid) into v_def
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'apontamento_para_escrita';
+  if position('for share of ct' in v_def) = 0
+     or position('for share of ct' in v_def) > position('where a.id = p_apontamento for update' in v_def) then
+    raise exception '0064 M21: apontamento_para_escrita trava o apontamento antes do contrato';
+  end if;
+
   -- M12. AS QUATRO TABELAS DE HORAS: RLS, seladas, select, anon sem nada.
   foreach v_tab in array array['apontamentos','contrato_fechamentos_horas',
                                'contrato_saldo_consumos','contrato_fechamento_eventos'] loop
@@ -5717,7 +5923,7 @@ begin
   -- M14 (lista da T5).
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_rpcs || c_internas)
-     and pg_catalog.pg_get_functiondef(p.oid) ~* 'if\s+not\s+public\.(posso_no_setor|membro_pode_no_setor|contrato_em_vigor_em)';
+     and pg_catalog.pg_get_functiondef(p.oid) ~* '\mnot\s+public\.(posso_no_setor|membro_pode_no_setor|contrato_em_vigor_em)';
   if v_n <> 0 then raise exception '0064 M14: % funcoes da T5 com checagem sem coalesce', v_n; end if;
 
   -- M15 (lista da T5).
@@ -5783,7 +5989,7 @@ git add supabase/migrations/0064_suporte.sql supabase/migrations/rollback/0064_d
 git commit -m "feat(db): migration 0064 parte 3 -- apontamento unico selado com fator fotografado e trava, fechamento de periodo em linha unica com refechamento por update e trilha de eventos, saldo FIFO rastreavel com teto e validade pelo fim do periodo, reabertura com as duas alcadas, a barra de consumo, os periodos a fechar, as horas a faturar e o cancelamento de chamado (fase Suporte, T5)"
 ```
 
-**Critério de pronto:** C1–C39b verdes; **M12** e as listas da T5 em M13–M15; a sonda do FIFO com as duas metades; o `grep` de inteiro-em-data vazio; build limpo; nada em produção.
+**Critério de pronto:** C1–C39b verdes (com C33b e C37b); **M12**, **M21** e as listas da T5 em M13–M15; a sonda do FIFO com as duas metades; o `grep` de inteiro-em-data vazio; build limpo; nada em produção.
 
 ---
 
@@ -5796,7 +6002,6 @@ git commit -m "feat(db): migration 0064 parte 3 -- apontamento unico selado com 
 - Modify: `supabase/migrations/rollback/0064_down.sql` (marcador `DOWN-T6`)
 - 🔴 Modify: `supabase/migrations/rollback/0058_down.sql` (a linha de `:70`, F3)
 - 🔴 Modify: `supabase/migrations/rollback/0062_down.sql` (cabeçalho, F3)
-- 🔴 Modify: `app/tests/migration-0062.spec.ts` (`:581` caso 24 e `:3505` sonda R1 passam a `bancoComMigrationsReais(62)`, F2)
 - Modify: `app/tests/migration-0064.spec.ts` (casos **C40–C49**)
 
 **Interfaces:**
@@ -5818,25 +6023,13 @@ git commit -m "feat(db): migration 0064 parte 3 -- apontamento unico selado com 
 > 5. **`comment on function` não acompanha `create`**: os cinco comentários são reescritos com a assinatura nova.
 > 6. **`revoke`/`grant` explícito com a assinatura NOVA completa**, e `montar_linhas_de_fatura` sem grant (`0060:2117`). **M15-T6**.
 
-- [ ] **Step 1: Os dois testes de época da `0062` (F2) — antes de qualquer SQL, para ver que eles AINDA passam e depois NÃO passariam**
-
-Em `app/tests/migration-0062.spec.ts`, **só duas linhas**:
-- `:581` (dentro de `test('caso 24: …')`): `const db = await bancoComMigrationsReais();` → `const db = await bancoComMigrationsReais(62);`
-- `:3505` (dentro de `test('sonda R1: …')`): idem.
-
-E acima de cada uma, o comentário:
-
-```ts
-  //  EPOCA 62 (fase Suporte, T6): este caso REAPLICA a 0062/0060 sobre o banco,
-  // e com a 0063/0064 no disco isso ja nao e possivel -- a assercao 3 da 0062
-  // afirma 15 verbos e o `create or replace` de sete tipos criaria sobrecarga ao
-  // lado da `emitir_fatura` de nove. A garantia de HOJE e da migration-0064.
-```
+- [ ] **Step 1: Confirmar que a época 62 da T2 está no lugar — antes de qualquer SQL**
 
 ```
+grep -n "bancoComMigrationsReais(62)" app/tests/migration-0062.spec.ts
 cd app && npx playwright test --project=unit tests/migration-0062.spec.ts
 ```
-Esperado: **PASS** (cole a linha `N passed`).
+Esperado: **duas** linhas (`caso 24` e `sonda R1`) e **PASS**. 🔴 **Se faltar alguma, PARE**: a T2 não fechou o F2, e as republicações desta tarefa deixariam a sonda R1 vermelha por sobrecarga.
 
 - [ ] **Step 2: Escrever os casos C40–C49 e vê-los falhar**
 
@@ -6040,15 +6233,95 @@ test('C45: aditivo de ESCOPO muda o pacote a partir do periodo seguinte ao ultim
 });
 
 // ── C46 / C47 / C48 / C49 ───────────────────────────────────────────────────
-test('C47: fatura SO de horas emite (a guarda 8 olha as quatro listas) -- e as quatro vazias continuam recusadas com a MESMA mensagem de sempre', async () => {
+/**
+ * Contrato NASCIDO DE PEDIDO APROVADO, com pacote -- o unico que tem parcelas de
+ * pedido vivas para a D3 apagar. Caminho real de `contratoDePedidoAprovado`
+ * (`migration-0060.spec.ts:267-316`), pelo dono.
+ */
+async function contratoDePedidoComPacote(db: PGlite, c: Cenario): Promise<{ contrato: string; pedido: string }> {
+  const { rows: op } = await db.query<{ id: string }>(
+    `insert into public.oportunidades (espaco_id, cliente_id, titulo, estagio)
+     values ($1, $2, 'Negocio com pacote', 'ganho') returning id`,
+    [c.espaco, c.cliente],
+  );
+  const pedido = await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into public.pedidos (espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, desconto_pct, condicao_dias)
+       values ($1, $2, $3, $4, $5, 0, '{30,60,90,120}'::integer[]) returning id`,
+      [c.espaco, c.cliente, op[0].id, c.conta, c.setorA],
+    );
+    await db.query(
+      `insert into public.pedido_itens (espaco_id, pedido_id, ordem, descricao, quantidade, valor_unitario)
+       values ($1, $2, 0, 'Implantacao', 1, 4000)`,
+      [c.espaco, rows[0].id],
+    );
+    await db.query(`select public.aprovar_pedido($1)`, [rows[0].id]);
+    return rows[0].id;
+  });
+  const contrato = await rpc<string>(db, c.dono, `public.criar_contrato_do_pedido($1)`, [pedido]);
+  //  Ainda RASCUNHO: o congelamento nao alcanca. Mensal, com pacote, inicio quatro meses atras.
+  await db.query(
+    `update public.contratos
+        set periodicidade = 'mensal', valor_periodo = 1000,
+            data_inicio = (date_trunc('month', current_date) - interval '4 months')::date,
+            horas_franquia_periodo = 1, saldo_teto_percentual = 0, valor_hora_excedente = 150
+      where id = $1`,
+    [contrato],
+  );
+  await db.exec(`
+    begin;
+    select set_config('contratos.motor', 'on', true);
+    update public.contratos set status = 'vigente', vigente_desde = data_inicio where id = '${contrato}';
+    commit;`);
+  return { contrato, pedido };
+}
+
+test('C47: fatura SO de horas emite e NAO dispara a D3 -- as parcelas do pedido seguem vivas; a primeira fatura de COBRANCA do mesmo contrato dispara, na previa e na emissao (D5)', async () => {
   const db = await bancoComMigrationsReais();
-  const { c, f1 } = await cenarioComExcedente(db);
-  const vazia = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(
+  const c = await montarCenario(db);
+  await parametrosSimples(db, c.espaco);
+
+  //  A guarda 8 olha as QUATRO listas: vazias continuam recusadas com a mensagem de sempre.
+  const vazia = await comoUsuario(db, c.dono, () => erroDe(() => db.query(
     `select public.emitir_fatura($1, $2, null, null, current_date + 10, null, null, '{}', '{}')`, [c.cliente, c.conta])));
   expect(vazia.code).toBe('22023');
   expect(vazia.message).toBe('a fatura precisa de ao menos uma cobrança ou um item avulso');
-  const r = await emitirHoras(db, c, c.gestor, { fechamentos: [f1] });
-  expect(r.numero).toBe(1);
+
+  const { contrato, pedido } = await contratoDePedidoComPacote(db, c);
+  const parcelasVivas = async () => (await db.query<{ n: number }>(
+    `select count(*)::int as n from public.pedido_parcelas where pedido_id = $1 and transacao_id is not null`, [pedido])).rows[0].n;
+  expect(await parcelasVivas()).toBe(4); // ancora: HA o que a D3 apagaria
+
+  const ch = await abrir(db, c, c.dono, { contrato, setor: null });
+  const p1 = await inicioDoPeriodo(db, 1);
+  await apontar(db, c.dono, ch, p1, 120);
+  const f1 = await fechar(db, c.dono, contrato, p1);
+  const numero = async (sql: string, params: unknown[]) => comoUsuario(db, c.dono, async () =>
+    (await db.query<{ n: number }>(`select (${sql})::int as n`, params)).rows[0].n);
+
+  //  NEGATIVA, NAS DUAS PORTAS: o item de horas NAO e "primeira fatura" do contrato.
+  //  Vermelha se o recorte `x.cobranca_id is not null` (previa) ou `fi.cobranca_id is not null` (emissao) sumir.
+  expect(await numero(
+    `public.previa_de_fatura($1, null, null, current_date + 10, $2::uuid[], '{}') ->> 'parcelas_a_substituir'`,
+    [c.cliente, `{${f1}}`])).toBe(0);
+  expect(await numero(
+    `public.emitir_fatura($1, $2, null, null, current_date + 10, null, null, $3::uuid[], '{}') ->> 'parcelas_neutralizadas'`,
+    [c.cliente, c.conta, `{${f1}}`])).toBe(0);
+  expect(await parcelasVivas()).toBe(4);
+
+  //  ANCORA POSITIVA: a primeira fatura de COBRANCA ainda e "a primeira" -- o item
+  // de horas ja emitido NAO conta no `v_primeira` -- e a D3 roda nas duas portas.
+  //  Vermelha se o recorte `i.cobranca_id is not null` sumir de qualquer uma delas.
+  await rpc(db, c.dono, `public.gerar_plano_de_cobranca($1, date_trunc('month', current_date)::date)`, [contrato]);
+  const { rows: cob } = await db.query<{ id: string }>(
+    `select id from public.contrato_cobrancas where contrato_id = $1 order by numero limit 1`, [contrato]);
+  expect(await numero(
+    `public.previa_de_fatura($1, $2::uuid[], null, current_date + 10) ->> 'parcelas_a_substituir'`,
+    [c.cliente, `{${cob[0].id}}`])).toBe(4);
+  expect(await numero(
+    `public.emitir_fatura($1, $2, $3::uuid[], null, current_date + 10, null, null) ->> 'parcelas_neutralizadas'`,
+    [c.cliente, c.conta, `{${cob[0].id}}`])).toBe(4);
+  expect(await parcelasVivas()).toBe(0);
 });
 
 test('C48: o item de horas entra na BASE do tributo como servico -- o DAS do Simples incide sobre o excedente', async () => {
@@ -6120,6 +6393,13 @@ begin
              or num_nonnulls(pacote_politica_sla_id, pacote_horas_franquia_periodo, pacote_saldo_teto_percentual,
                              pacote_saldo_validade_periodos, pacote_valor_hora_excedente) = 0);
   end if;
+  --  A POLITICA DO SNAPSHOT EXISTE (revisao M12). `restrict`: politica nao se
+  -- apaga, se inativa -- e o aditivo e trilha.
+  if not exists (select 1 from pg_constraint where conname = 'fk_aditivo_pacote_politica') then
+    alter table public.contrato_aditivos add constraint fk_aditivo_pacote_politica
+      foreign key (espaco_id, pacote_politica_sla_id) references public.politicas_sla (espaco_id, id)
+      on delete restrict;
+  end if;
 end $$;
 ```
 
@@ -6167,6 +6447,7 @@ returns table (
     U&'um dos apontamentos \00E9 de chamado com contrato -- as horas dele saem pelo fechamento do per\00EDodo';
   c_apt_nao_faturavel  constant text := U&'um dos apontamentos n\00E3o \00E9 fatur\00E1vel';
   c_apt_travado        constant text := U&'um dos apontamentos j\00E1 foi fechado ou faturado';
+  c_apt_cancelado      constant text := U&'um dos apontamentos \00E9 de chamado cancelado';
   c_sem_valor_hora     constant text :=
     U&'esta empresa ainda n\00E3o tem o valor da hora avulsa -- informe em Perfil \203A Suporte antes de faturar atendimento sem contrato';
   c_travessao          constant text := U&' \2014 ';
@@ -6253,6 +6534,10 @@ returns table (
     if exists (select 1 from public.apontamentos a where a.id = any (p_apontamentos)
                   and (a.fechamento_id is not null or a.fatura_item_id is not null)) then
       raise exception '%', c_apt_travado using errcode = '22023';
+    end if;
+    if exists (select 1 from public.apontamentos a join public.chamados ch on ch.id = a.chamado_id
+                where a.id = any (p_apontamentos) and ch.status = 'cancelado') then
+      raise exception '%', c_apt_cancelado using errcode = '22023';
     end if;
     select sc.valor_hora_avulsa into v_valor_hora
       from public.suporte_configuracoes sc where sc.espaco_id = v_espaco;
@@ -6730,13 +7015,21 @@ begin
     raise exception '0064 M19: falta contrato_aditivos_pacote_so_escopo';
   end if;
 
-  -- M20. A D3 SO CONTA ITEM DE COBRANCA (D5), NAS DUAS PORTAS.
-  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public'
-     and ( (p.proname = 'emitir_fatura' and pg_catalog.pg_get_functiondef(p.oid) ~ 'i\.cobranca_id is not null'
-                                         and pg_catalog.pg_get_functiondef(p.oid) ~ 'fi\.cobranca_id is not null')
-        or (p.proname = 'previa_de_fatura' and pg_catalog.pg_get_functiondef(p.oid) ~ 'x\.cobranca_id is not null') );
-  if v_n <> 2 then raise exception '0064 M20: a D3 sem o recorte por cobranca em % das 2 portas', 2 - v_n; end if;
+  -- M20. A D3 SO CONTA ITEM DE COBRANCA (D5): as DUAS pernas (o laco e o
+  --     `v_primeira`) nas DUAS portas, cada uma conferida sozinha. `\m` e INICIO
+  --     DE PALAVRA: `\mi\.cobranca_id` NAO casa dentro de `fi.cobranca_id` --
+  --     sem ele, apagar o recorte do `v_primeira` deixava esta assercao verde.
+  foreach v_tab in array array['emitir_fatura|\mfi\.cobranca_id is not null',
+                               'emitir_fatura|\mi\.cobranca_id is not null',
+                               'previa_de_fatura|\mx\.cobranca_id is not null',
+                               'previa_de_fatura|\mi\.cobranca_id is not null'] loop
+    select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = split_part(v_tab, '|', 1)
+       and pg_catalog.pg_get_functiondef(p.oid) ~ split_part(v_tab, '|', 2);
+    if v_n <> 1 then
+      raise exception '0064 M20: % sem o recorte % da D3 (D5)', split_part(v_tab, '|', 1), split_part(v_tab, '|', 2);
+    end if;
+  end loop;
 
   -- M13/M14/M15 (lista da T6).
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -6745,7 +7038,7 @@ begin
   if v_n <> 0 then raise exception '0064 M13: % republicadas sem search_path vazio', v_n; end if;
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_cinco)
-     and pg_catalog.pg_get_functiondef(p.oid) ~* 'if\s+not\s+public\.(posso_no_setor|posso_gerir_contrato|membro_pode_no_setor|contrato_em_vigor_em)';
+     and pg_catalog.pg_get_functiondef(p.oid) ~* '\mnot\s+public\.(posso_no_setor|posso_gerir_contrato|membro_pode_no_setor|contrato_em_vigor_em)';
   if v_n <> 0 then raise exception '0064 M14: % republicadas com checagem sem coalesce', v_n; end if;
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (array['emitir_fatura', 'previa_de_fatura', 'cancelar_fatura', 'registrar_aditivo_de_contrato'])
@@ -6770,6 +7063,7 @@ drop function if exists public.emitir_fatura(uuid, uuid, uuid[], jsonb, date, te
 drop function if exists public.previa_de_fatura(uuid, uuid[], jsonb, date, uuid[], uuid[]);
 drop function if exists public.montar_linhas_de_fatura(uuid, uuid[], jsonb, date, uuid[], uuid[]);
 drop function if exists public.registrar_aditivo_de_contrato(uuid, text, numeric, numeric, date, date, text, text, uuid, numeric, numeric, integer, numeric);
+alter table public.contrato_aditivos drop constraint if exists fk_aditivo_pacote_politica;
 alter table public.contrato_aditivos drop constraint if exists contrato_aditivos_pacote_so_escopo;
 alter table public.contrato_aditivos drop column if exists pacote_valor_hora_excedente;
 alter table public.contrato_aditivos drop column if exists pacote_saldo_validade_periodos;
@@ -6807,10 +7101,11 @@ cd app && npx playwright test --project=unit tests/migration-0064.spec.ts tests/
 ```
 Esperado: **PASS** nos cinco. 🔴 **Se um caso da `0060`/`0062` que chama `emitir_fatura`/`previa_de_fatura` com sete/quatro argumentos falhar com `42725` (ambiguous) ou `42883`, o `drop` não rodou ou o `default` sumiu — é o que o C49 também prova.**
 
-- [ ] **Step 6: 🔴 As DUAS sondas de falso verde — obrigatórias, as quatro saídas coladas**
+- [ ] **Step 6: 🔴 As TRÊS sondas de falso verde — obrigatórias, as saídas coladas**
 
 1. **M17:** apague **localmente** a linha `-- 0064 -- cancelar_fatura republicada…` do corpo de `cancelar_fatura`, rode `migration-0064.spec.ts` e confirme o aborto com `0064 M17: cancelar_fatura`. Restaure, confirme verde.
 2. **M16:** comente **localmente** o `drop function if exists public.previa_de_fatura(uuid, uuid[], jsonb, date);`, rode e confirme o aborto com `0064 M16: previa_de_fatura tem 2 assinaturas`. Restaure, confirme verde.
+3. **M20 e C47:** apague **localmente** a linha `and i.cobranca_id is not null   -- 0064 -- idem` do `v_primeira` de `emitir_fatura`, rode e confirme o aborto com `0064 M20: emitir_fatura sem o recorte \mi\.cobranca_id is not null`. Depois, **com o M20 comentado localmente**, rode de novo e confirme o **C47 vermelho** na âncora positiva (`parcelas_neutralizadas` 0 em vez de 4). Restaure os dois, confirme verde.
 
 - [ ] **Step 7: `cd app && npm run lint && npm run build`; a conferência — TRÊS `grep`, saídas coladas**
 
@@ -6820,16 +7115,16 @@ grep -n "drop function if exists public\.\(emitir_fatura\|previa_de_fatura\|mont
 grep -n "\-\- 0064 " supabase/migrations/0064_suporte.sql
 grep -rn "bancoComMigrationsReais(62)" app/tests
 ```
-🔴 O primeiro acha **quatro** `drop` no Bloco T6 (e nenhum de `cancelar_fatura`). 🔴 O segundo mostra o marcador dentro das **cinco**. 🔴 O terceiro acha o C3, o C9c (T3) e as **duas** linhas da `migration-0062.spec.ts`.
+🔴 O primeiro acha **quatro** `drop` no Bloco T6 (e nenhum de `cancelar_fatura`). 🔴 O segundo mostra o marcador dentro das **cinco**. 🔴 O terceiro acha o C3, o C9c (T3) e as **duas** linhas da `migration-0062.spec.ts` que a **T2** escreveu.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add supabase/migrations/0064_suporte.sql supabase/migrations/rollback/0064_down.sql supabase/migrations/rollback/0058_down.sql supabase/migrations/rollback/0062_down.sql app/tests/migration-0064.spec.ts app/tests/migration-0062.spec.ts
-git commit -m "feat(db): migration 0064 parte 4 -- as cinco republicacoes com drop da assinatura antiga, o excedente e o tempo e material virando item de fatura com a volta gravada na mesma transacao, o cancelamento devolvendo as horas, a D3 contando so item de cobranca, o pacote de horas por aditivo de escopo e os dois testes de epoca da 0062 fixados em 62 (fase Suporte, T6)"
+git add supabase/migrations/0064_suporte.sql supabase/migrations/rollback/0064_down.sql supabase/migrations/rollback/0058_down.sql supabase/migrations/rollback/0062_down.sql app/tests/migration-0064.spec.ts
+git commit -m "feat(db): migration 0064 parte 4 -- as cinco republicacoes com drop da assinatura antiga, o excedente e o tempo e material virando item de fatura com a volta gravada na mesma transacao, o cancelamento devolvendo as horas, a D3 contando so item de cobranca, o pacote de horas por aditivo de escopo (fase Suporte, T6)"
 ```
 
-**Critério de pronto:** C1–C49 verdes; `migration-0062/0060/0058/0057` verdes; **M16–M20** e a lista da T6 em M13–M15; as **duas** sondas com as quatro saídas; `emitir_fatura` e `previa_de_fatura` **sem chave nova**; build limpo; nada em produção.
+**Critério de pronto:** C1–C49 verdes; `migration-0062/0060/0058/0057` verdes; **M16–M20** e a lista da T6 em M13–M15; as **três** sondas com as saídas coladas; `emitir_fatura` e `previa_de_fatura` **sem chave nova**; build limpo; nada em produção.
 
 ---
 
@@ -6897,6 +7192,7 @@ export async function lerChamado(chamadoId: UUID): Promise<ChamadoCompleto | nul
 export async function listarInteracoes(chamadoId: UUID): Promise<InteracaoDoChamado[]>;
 export async function listarApontamentos(chamadoId: UUID): Promise<Apontamento[]>;
 export async function abrirChamado(entrada: EntradaDeChamado): Promise<UUID>;
+export async function abrirContinuacao(chamadoOrigemId: UUID, e: { origem: OrigemChamado; prioridade: PrioridadeChamado; titulo: string; descricao: string }): Promise<UUID>;
 export async function executarAcaoNoChamado(a: AcaoNoChamado): Promise<void>;
 export async function pegarProximoChamado(setorId: UUID): Promise<UUID | null>;
 export async function apontar(chamadoId: UUID, data: DataISO, minutos: number, descricao: string, faturavel: boolean): Promise<UUID>;
@@ -7023,6 +7319,33 @@ export async function abrirChamado(e: EntradaDeChamado): Promise<UUID> {
     p_categoria: e.categoria,
     p_faturavel: e.faturavel,
     p_continuacao_de: null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Chamado de CONTINUACAO (§5.4): a RPC copia cliente, contato e setor do
+ * encerrado (e o contrato, se ainda em vigor -- D14). Os quatro campos copiados
+ * vao NULOS de proposito: a RPC recusa com 22023 quem os informa.
+ */
+export async function abrirContinuacao(
+  chamadoOrigemId: UUID,
+  e: { origem: OrigemChamado; prioridade: PrioridadeChamado; titulo: string; descricao: string },
+): Promise<UUID> {
+  const { data, error } = await supabase.rpc('abrir_chamado', {
+    p_cliente: null,
+    p_contato: null,
+    p_novo_contato: null,
+    p_contrato: null,
+    p_setor: null,
+    p_origem: e.origem,
+    p_prioridade: e.prioridade,
+    p_titulo: e.titulo,
+    p_descricao: e.descricao,
+    p_categoria: null,
+    p_faturavel: true,
+    p_continuacao_de: chamadoOrigemId,
   });
   if (error) throw error;
   return data;
@@ -7418,21 +7741,21 @@ git commit -m "feat(empresa): servicos de suporte -- a fila lida da view com sta
 
 **Interfaces:**
 - Consumes: T7.
-- Produces: `CHAVE_SUPORTE = ['suporte'] as const`; `useFilaDeChamados(espacoId, filtro)`, `useChamado(chamadoId)`, `useInteracoes(chamadoId)`, `useApontamentos(chamadoId)`, `useConfiguracaoDoSuporte(espacoId)`, `useConsumoDeHoras(contratoId, referencia)`, `useFechamentos(contratoId)`, `useEventosDoFechamento(fechamentoId)`, `usePeriodosAFechar(contratoId)`, `useHorasAFaturar(espacoId)`, `usePreviaDeVencimentos(politicaId)`; mutações `useAbrirChamado()`, `useAcaoNoChamado()`, `usePegarProximo()`, `useApontar()`, `useCorrigirApontamento()`, `useExcluirApontamento()`, `useFecharPeriodo()`, `useReabrirFechamento()`, `useSalvarCalendario(espacoId)`, `useSalvarFeriado()`, `useRemoverFeriado()`, `useSalvarPoliticaSla(espacoId)`, `useDefinirValorHoraAvulsa(espacoId)`; e `useContatosDoCliente(clienteId)`, `useCriarContato(espacoId, clienteId)`, `useAtualizarContato(clienteId)`.
+- Produces: `CHAVE_SUPORTE = ['suporte'] as const`; `useFilaDeChamados(espacoId, filtro)`, `useChamado(chamadoId)`, `useInteracoes(chamadoId)`, `useApontamentos(chamadoId)`, `useConfiguracaoDoSuporte(espacoId)`, `useConsumoDeHoras(contratoId, referencia)`, `useFechamentos(contratoId)`, `useEventosDoFechamento(fechamentoId)`, `usePeriodosAFechar(contratoId)`, `useHorasAFaturar(espacoId)`, `usePreviaDeVencimentos(politicaId)`; mutações `useAbrirChamado()`, `useAbrirContinuacao()`, `useAcaoNoChamado()`, `usePegarProximo()`, `useApontar()`, `useCorrigirApontamento()`, `useExcluirApontamento()`, `useFecharPeriodo()`, `useReabrirFechamento()`, `useSalvarCalendario(espacoId)`, `useSalvarFeriado()`, `useRemoverFeriado()`, `useSalvarPoliticaSla(espacoId)`, `useDefinirValorHoraAvulsa(espacoId)`; e `useContatosDoCliente(clienteId)`, `useCriarContato(espacoId, clienteId)`, `useAtualizarContato(clienteId)`.
 
 - [ ] **Step 1: Escrever `useSuporte.ts`**
 
 ```ts
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  abrirChamado, consumoDeHoras, corrigirApontamento, definirValorHoraAvulsa, excluirApontamento,
+  abrirChamado, abrirContinuacao, consumoDeHoras, corrigirApontamento, definirValorHoraAvulsa, excluirApontamento,
   executarAcaoNoChamado, fecharPeriodo, horasAFaturar, lerChamado, lerConfiguracaoDoSuporte,
   listarApontamentos, listarEventosDoFechamento, listarFechamentos, listarFila, listarInteracoes,
   pegarProximoChamado, periodosAFechar, previaDeVencimentos, reabrirFechamento, removerFeriado,
   salvarCalendario, salvarFeriado, salvarPoliticaSla, traduzirErroDeSuporte, apontar,
   type AcaoNoChamado, type EntradaDeChamado, type FiltroDaFila, type PoliticaComMetas,
 } from '../services/suporte';
-import type { JanelasDeExpediente } from '../suporte';
+import type { JanelasDeExpediente, OrigemChamado, PrioridadeChamado } from '../suporte';
 import { CHAVE_CONTRATOS } from './useContratos';
 import { avisar } from '../avisos';
 import type { DataISO, UUID } from '../../types';
@@ -7527,6 +7850,16 @@ const TOAST_DA_ACAO: Record<AcaoNoChamado['acao'], string> = {
   reabrir: 'Chamado reaberto',
   cancelar: 'Chamado cancelado',
 };
+
+export function useAbrirContinuacao() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { chamadoOrigemId: UUID; origem: OrigemChamado; prioridade: PrioridadeChamado; titulo: string; descricao: string }) =>
+      abrirContinuacao(p.chamadoOrigemId, { origem: p.origem, prioridade: p.prioridade, titulo: p.titulo, descricao: p.descricao }),
+    onSuccess: () => { invalidarSuporte(qc); avisar.sucesso('Chamado de continuação aberto'); },
+    onError: (erro) => avisar.erro(traduzirErroDeSuporte(erro)),
+  });
+}
 
 export function useAcaoNoChamado() {
   const qc = useQueryClient();
@@ -7712,10 +8045,10 @@ git commit -m "feat(empresa): hooks de suporte -- a fila relida a cada minuto, a
 
 **Conteúdo (§9.5), e ele é literal:**
 - Cartão em `/empresa/perfil`: título `Suporte da empresa`, subtítulo `Expediente, feriados, metas de SLA e valor da hora avulsa`.
-- Seção **Calendário de expediente**: nome, fuso (texto), as sete linhas `Domingo`…`Sábado` com pares início/fim (`type="time"`), `Adicionar janela`/`Remover`, checkbox `Calendário padrão`, botão `Salvar calendário`. **Feriados**: data + descrição + `Adicionar feriado`, lista com `Remover`.
-- Seção **Políticas de SLA**: nome, calendário (select), `Dias para encerrar` (1–28), e **uma linha por prioridade** (`Urgente`, `Alta`, `Normal`, `Baixa`) com `Modo` (`Horas úteis`/`Horas corridas`), `Primeira resposta (min)` e `Resolução (min)`; `Política padrão`, `Ativa`, `Salvar política`.
+- Seção **Calendário de expediente**: **seletor `Calendário`** e `Novo calendário`; **`Nome do calendário` e `Fuso horário` editáveis**; as sete linhas `Domingo`…`Sábado` com pares início/fim (`type="time"`), `Adicionar janela`/`Remover`, checkbox `Calendário padrão`, botão `Salvar calendário`. **Feriados**: data + descrição + `Adicionar feriado`, lista com `Remover`.
+- Seção **Políticas de SLA**: **seletor `Política`** e `Nova política`; `Nome da política`, `Calendário da política` (select), `Dias para encerrar` (1–28), e **uma linha por prioridade** (`Urgente`, `Alta`, `Normal`, `Baixa`) com `Modo` (`Horas úteis`/`Horas corridas`), `Primeira resposta (min)` e `Resolução (min)`; `Política padrão`, `Ativa`, `Salvar política`.
 - Seção **Valor da hora avulsa**: campo em R$, com o texto `Sem valor, o atendimento sem contrato não é faturável.` e `Salvar`.
-- **Prévia**, sob a política padrão: `um chamado urgente aberto agora vence em DD/MM/AAAA HH:MM` (primeira resposta) — e a mesma frase para a resolução —, lida de `usePreviaDeVencimentos`. **Nunca calculada no cliente.**
+- **Prévia**, sob a política escolhida: `um chamado urgente aberto agora vence em DD/MM/AAAA HH:MM` (primeira resposta) — e a mesma frase para a resolução —, lida de `usePreviaDeVencimentos`. **Nunca calculada no cliente.**
 - **Gate de exibição:** os botões de salvar só aparecem com `temVerbo(vinculo, 'gerir_suporte')` (dono ou verbo). Sem o verbo a página é **leitura** com o texto `Só quem tem o verbo "Configurar o suporte" altera esta página.`
 - **Estados:** carregando (`role="status"`), erro de tabela ausente (`Esta área ainda não foi publicada nesta empresa. Fale com quem cuida do sistema.`), erro genérico.
 
@@ -7724,17 +8057,21 @@ git commit -m "feat(empresa): hooks de suporte -- a fila relida a cada minuto, a
 - [ ] **Step 2: Escrever a página** — o esqueleto funcional abaixo é o contrato de dados; o layout sai do Step 1:
 
 ```tsx
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { GlassCard, Button } from '../../../components/ui';
 import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import {
   ehTabelaAusente, useConfiguracaoDoSuporte, useDefinirValorHoraAvulsa, useMeuVinculo,
   usePreviaDeVencimentos, useRemoverFeriado, useSalvarCalendario, useSalvarFeriado, useSalvarPoliticaSla,
 } from '../../../lib/hooks';
-import { ROTULO_PRIORIDADE, type DiaDaSemana, type JanelasDeExpediente, type PrioridadeChamado } from '../../../lib/suporte';
+import {
+  ROTULO_PRIORIDADE, type DiaDaSemana, type JanelasDeExpediente, type ModoContagemSla, type PrioridadeChamado,
+} from '../../../lib/suporte';
+import type { CalendarioComFeriados, PoliticaComMetas } from '../../../lib/services/suporte';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
 import type { Permissao } from '../../../lib/permissoes';
+import type { DataISO } from '../../../types';
 
 /** Conveniencia de EXIBICAO, nunca seguranca -- molde de `ClientesDoEspaco.tsx:25`. */
 function temVerbo(vinculo: MeuVinculo | null, verbo: Permissao): boolean {
@@ -7749,6 +8086,22 @@ const DIAS: Array<{ chave: DiaDaSemana; rotulo: string }> = [
 ];
 const PRIORIDADES: PrioridadeChamado[] = ['urgente', 'alta', 'normal', 'baixa'];
 
+const JANELAS_PADRAO: JanelasDeExpediente = {
+  dom: [], seg: [['08:00', '12:00'], ['13:00', '18:00']], ter: [['08:00', '12:00'], ['13:00', '18:00']],
+  qua: [['08:00', '12:00'], ['13:00', '18:00']], qui: [['08:00', '12:00'], ['13:00', '18:00']],
+  sex: [['08:00', '12:00'], ['13:00', '18:00']], sab: [],
+};
+
+type RascunhoCalendario = { id: string | null; nome: string; fuso: string; padrao: boolean; janelas: JanelasDeExpediente };
+type RascunhoPolitica = Omit<PoliticaComMetas, 'id'> & { id: string | null };
+
+function rascunhoDeCalendario(c: CalendarioComFeriados): RascunhoCalendario {
+  return { id: c.id, nome: c.nome, fuso: c.fuso, padrao: c.padrao, janelas: c.janelas };
+}
+function rascunhoDePolitica(p: PoliticaComMetas): RascunhoPolitica {
+  return { ...p };
+}
+
 /** `DD/MM/AAAA HH:MM` no fuso do navegador -- so EXIBE o instante que veio do banco. */
 function formatarInstante(iso: string): string {
   return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso));
@@ -7756,8 +8109,10 @@ function formatarInstante(iso: string): string {
 
 /**
  * Suporte da empresa (fase Suporte, `8.2`, T9) -- sub-rota de Perfil, molde de
- * `FiscalPage`. Expediente, feriados, politicas de SLA com modo POR PRIORIDADE
- * e o valor da hora avulsa. A previa de vencimento vem de
+ * `FiscalPage`. §9.5: calendarios (ESCOLHER, criar, editar nome, fuso, padrao,
+ * janelas por dia e feriados), politicas (ESCOLHER, criar, editar nome,
+ * calendario, dias para encerrar, padrao, ATIVA e as metas com modo POR
+ * PRIORIDADE) e o valor da hora avulsa. A previa de vencimento vem de
  * `previa_de_vencimentos` (banco), nunca de `somarMinutos`.
  */
 export function SuporteConfigPage() {
@@ -7771,17 +8126,23 @@ export function SuporteConfigPage() {
   const salvarPol = useSalvarPoliticaSla(espacoId);
   const salvarHora = useDefinirValorHoraAvulsa(espacoId);
 
-  const padrao = config.data?.politicas.find((p) => p.padrao) ?? null;
-  const previa = usePreviaDeVencimentos(padrao?.id ?? null);
-
-  const calendario = config.data?.calendarios.find((c) => c.padrao) ?? config.data?.calendarios[0] ?? null;
-  const [janelas, setJanelas] = useState<JanelasDeExpediente | null>(null);
-  const janelasEmEdicao = janelas ?? calendario?.janelas ?? null;
+  const calendarios = config.data?.calendarios ?? [];
+  const politicas = config.data?.politicas ?? [];
+  const [calendarioId, setCalendarioId] = useState<string | null>(null);
+  const [politicaId, setPoliticaId] = useState<string | null>(null);
+  const [cal, setCal] = useState<RascunhoCalendario | null>(null);
+  const [pol, setPol] = useState<RascunhoPolitica | null>(null);
   const [valorHora, setValorHora] = useState<string | null>(null);
   const [feriado, setFeriado] = useState({ data: '', descricao: '' });
-  const metasPadrao = useMemo(() => padrao?.metas ?? [], [padrao]);
-  const [metas, setMetas] = useState<typeof metasPadrao | null>(null);
-  const metasEmEdicao = metas ?? metasPadrao;
+
+  //  O ESCOLHIDO: o do seletor; sem escolha, o padrao; sem padrao, o primeiro.
+  const calendarioEscolhido =
+    calendarios.find((c) => c.id === calendarioId) ?? calendarios.find((c) => c.padrao) ?? calendarios[0] ?? null;
+  const politicaEscolhida =
+    politicas.find((p) => p.id === politicaId) ?? politicas.find((p) => p.padrao) ?? politicas[0] ?? null;
+  const calEmEdicao = cal ?? (calendarioEscolhido ? rascunhoDeCalendario(calendarioEscolhido) : null);
+  const polEmEdicao = pol ?? (politicaEscolhida ? rascunhoDePolitica(politicaEscolhida) : null);
+  const previa = usePreviaDeVencimentos(politicaEscolhida?.id ?? null);
 
   if (espacoId === null || config.isLoading) {
     return <div role="status" aria-live="polite" data-testid="suporte-config"><span className="sr-only">Carregando…</span></div>;
@@ -7796,6 +8157,12 @@ export function SuporteConfigPage() {
     );
   }
 
+  const mudarJanela = (chave: DiaDaSemana, i: number, lado: 0 | 1, valor: string) =>
+    calEmEdicao && setCal({
+      ...calEmEdicao,
+      janelas: { ...calEmEdicao.janelas, [chave]: calEmEdicao.janelas[chave].map((p, j) => (j === i ? (lado === 0 ? [valor, p[1]] : [p[0], valor]) : p)) },
+    });
+
   return (
     <div className="flex flex-col gap-6" data-testid="suporte-config">
       <div className="flex flex-col gap-1">
@@ -7804,39 +8171,60 @@ export function SuporteConfigPage() {
         {!podeGerir ? <p className="text-sm text-text-secondary">Só quem tem o verbo "Configurar o suporte" altera esta página.</p> : null}
       </div>
 
-      {calendario && janelasEmEdicao ? (
-        <GlassCard data-testid="suporte-config-calendario" className="flex flex-col gap-3 p-5">
-          <h3 className="text-base font-semibold text-text-primary">Calendário de expediente — {calendario.nome}</h3>
-          <p className="text-sm text-text-secondary">Fuso: {calendario.fuso}</p>
-          {DIAS.map(({ chave, rotulo }) => (
-            <div key={chave} className="flex flex-wrap items-center gap-2">
-              <span className="w-24 text-sm text-text-primary">{rotulo}</span>
-              {janelasEmEdicao[chave].map(([ini, fim], i) => (
-                <span key={`${chave}-${i}`} className="flex items-center gap-1">
-                  <input aria-label={`${rotulo} início ${i + 1}`} type="time" value={ini} disabled={!podeGerir}
-                    onChange={(e) => setJanelas({ ...janelasEmEdicao, [chave]: janelasEmEdicao[chave].map((p, j) => (j === i ? [e.target.value, p[1]] : p)) })} />
-                  <input aria-label={`${rotulo} fim ${i + 1}`} type="time" value={fim} disabled={!podeGerir}
-                    onChange={(e) => setJanelas({ ...janelasEmEdicao, [chave]: janelasEmEdicao[chave].map((p, j) => (j === i ? [p[0], e.target.value] : p)) })} />
-                  {podeGerir ? (
-                    <Button variant="ghost" onClick={() => setJanelas({ ...janelasEmEdicao, [chave]: janelasEmEdicao[chave].filter((_, j) => j !== i) })}>Remover</Button>
-                  ) : null}
-                </span>
-              ))}
-              {podeGerir ? (
-                <Button variant="ghost" onClick={() => setJanelas({ ...janelasEmEdicao, [chave]: [...janelasEmEdicao[chave], ['08:00', '12:00']] })}>Adicionar janela</Button>
-              ) : null}
-            </div>
-          ))}
+      <GlassCard data-testid="suporte-config-calendario" className="flex flex-col gap-3 p-5">
+        <h3 className="text-base font-semibold text-text-primary">Calendário de expediente</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Calendário" value={calendarioEscolhido?.id ?? ''}
+            onChange={(e) => { setCalendarioId(e.target.value); setCal(null); }}>
+            {calendarios.map((c) => <option key={c.id} value={c.id}>{c.nome}{c.padrao ? ' (padrão)' : ''}</option>)}
+          </select>
           {podeGerir ? (
-            <Button onClick={() => salvarCal.mutate({ id: calendario.id, nome: calendario.nome, fuso: calendario.fuso, janelas: janelasEmEdicao, padrao: calendario.padrao })}>
-              Salvar calendário
+            <Button variant="ghost" onClick={() => setCal({ id: null, nome: 'Novo calendário', fuso: 'America/Sao_Paulo', padrao: false, janelas: JANELAS_PADRAO })}>
+              Novo calendário
             </Button>
           ) : null}
+        </div>
+        {calEmEdicao ? (
+          <>
+            <label>Nome do calendário
+              <input value={calEmEdicao.nome} disabled={!podeGerir} onChange={(e) => setCal({ ...calEmEdicao, nome: e.target.value })} />
+            </label>
+            <label>Fuso horário
+              <input value={calEmEdicao.fuso} disabled={!podeGerir} onChange={(e) => setCal({ ...calEmEdicao, fuso: e.target.value })} />
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={calEmEdicao.padrao} disabled={!podeGerir}
+                onChange={(e) => setCal({ ...calEmEdicao, padrao: e.target.checked })} />
+              Calendário padrão
+            </label>
+            {DIAS.map(({ chave, rotulo }) => (
+              <div key={chave} className="flex flex-wrap items-center gap-2">
+                <span className="w-24 text-sm text-text-primary">{rotulo}</span>
+                {calEmEdicao.janelas[chave].map(([ini, fim], i) => (
+                  <span key={`${chave}-${i}`} className="flex items-center gap-1">
+                    <input aria-label={`${rotulo} início ${i + 1}`} type="time" value={ini} disabled={!podeGerir} onChange={(e) => mudarJanela(chave, i, 0, e.target.value)} />
+                    <input aria-label={`${rotulo} fim ${i + 1}`} type="time" value={fim} disabled={!podeGerir} onChange={(e) => mudarJanela(chave, i, 1, e.target.value)} />
+                    {podeGerir ? (
+                      <Button variant="ghost" onClick={() => setCal({ ...calEmEdicao, janelas: { ...calEmEdicao.janelas, [chave]: calEmEdicao.janelas[chave].filter((_, j) => j !== i) } })}>Remover</Button>
+                    ) : null}
+                  </span>
+                ))}
+                {podeGerir ? (
+                  <Button variant="ghost" onClick={() => setCal({ ...calEmEdicao, janelas: { ...calEmEdicao.janelas, [chave]: [...calEmEdicao.janelas[chave], ['08:00', '12:00']] } })}>Adicionar janela</Button>
+                ) : null}
+              </div>
+            ))}
+            {podeGerir ? (
+              <Button onClick={() => salvarCal.mutate(calEmEdicao, { onSuccess: (id) => { setCalendarioId(id); setCal(null); } })}>Salvar calendário</Button>
+            ) : null}
+          </>
+        ) : null}
 
+        {calendarioEscolhido && calEmEdicao?.id === calendarioEscolhido.id ? (
           <div data-testid="suporte-config-feriados" className="flex flex-col gap-2">
             <h4 className="text-sm font-semibold text-text-primary">Feriados</h4>
             <ul>
-              {calendario.feriados.map((f) => (
+              {calendarioEscolhido.feriados.map((f) => (
                 <li key={f.id} className="flex items-center gap-2 text-sm">
                   <span className="font-dado num">{f.data.split('-').reverse().join('/')}</span>
                   <span>{f.descricao}</span>
@@ -7848,47 +8236,83 @@ export function SuporteConfigPage() {
               <div className="flex flex-wrap gap-2">
                 <input aria-label="Data do feriado" type="date" value={feriado.data} onChange={(e) => setFeriado({ ...feriado, data: e.target.value })} />
                 <input aria-label="Descrição do feriado" value={feriado.descricao} onChange={(e) => setFeriado({ ...feriado, descricao: e.target.value })} />
-                <Button onClick={() => salvarFer.mutate({ calendarioId: calendario.id, data: feriado.data, descricao: feriado.descricao })}>Adicionar feriado</Button>
+                <Button onClick={() => salvarFer.mutate({ calendarioId: calendarioEscolhido.id, data: feriado.data as DataISO, descricao: feriado.descricao }, { onSuccess: () => setFeriado({ data: '', descricao: '' }) })}>Adicionar feriado</Button>
               </div>
             ) : null}
           </div>
-        </GlassCard>
-      ) : null}
+        ) : null}
+      </GlassCard>
 
-      {padrao ? (
-        <GlassCard data-testid="suporte-config-politica" className="flex flex-col gap-3 p-5">
-          <h3 className="text-base font-semibold text-text-primary">Políticas de SLA — {padrao.nome}</h3>
-          <p className="text-sm text-text-secondary">Dias para encerrar: {padrao.dias_para_encerrar}</p>
-          {PRIORIDADES.map((pr) => {
-            const m = metasEmEdicao.find((x) => x.prioridade === pr);
-            if (!m) return null;
-            const trocar = (campo: 'modo' | 'primeira_resposta_min' | 'resolucao_min', v: string) =>
-              setMetas(metasEmEdicao.map((x) => (x.prioridade === pr ? { ...x, [campo]: campo === 'modo' ? v : Number(v) } : x)));
-            return (
-              <div key={pr} className="flex flex-wrap items-center gap-2">
-                <span className="w-24 text-sm">{ROTULO_PRIORIDADE[pr]}</span>
-                <select aria-label={`Modo ${ROTULO_PRIORIDADE[pr]}`} value={m.modo} disabled={!podeGerir} onChange={(e) => trocar('modo', e.target.value)}>
-                  <option value="horas_uteis">Horas úteis</option>
-                  <option value="horas_corridas">Horas corridas</option>
-                </select>
-                <input aria-label={`Primeira resposta (min) ${ROTULO_PRIORIDADE[pr]}`} type="number" min={1} value={m.primeira_resposta_min} disabled={!podeGerir} onChange={(e) => trocar('primeira_resposta_min', e.target.value)} />
-                <input aria-label={`Resolução (min) ${ROTULO_PRIORIDADE[pr]}`} type="number" min={1} value={m.resolucao_min} disabled={!podeGerir} onChange={(e) => trocar('resolucao_min', e.target.value)} />
-              </div>
-            );
-          })}
-          {podeGerir ? (
-            <Button onClick={() => salvarPol.mutate({ ...padrao, metas: metasEmEdicao })}>Salvar política</Button>
+      <GlassCard data-testid="suporte-config-politica" className="flex flex-col gap-3 p-5">
+        <h3 className="text-base font-semibold text-text-primary">Políticas de SLA</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Política" value={politicaEscolhida?.id ?? ''}
+            onChange={(e) => { setPoliticaId(e.target.value); setPol(null); }}>
+            {politicas.map((p) => (
+              <option key={p.id} value={p.id}>{p.nome}{p.padrao ? ' (padrão)' : ''}{p.ativa ? '' : ' (inativa)'}</option>
+            ))}
+          </select>
+          {podeGerir && polEmEdicao ? (
+            <Button variant="ghost" onClick={() => setPol({ ...polEmEdicao, id: null, nome: 'Nova política', padrao: false, ativa: true })}>Nova política</Button>
           ) : null}
-          <div data-testid="suporte-config-previa" className="text-sm text-text-secondary">
-            {previa.data ? (
-              <>
-                <p>um chamado urgente aberto agora vence em {formatarInstante(previa.data.urgente.primeira_resposta_vence_em)} (primeira resposta)</p>
-                <p>um chamado urgente aberto agora vence em {formatarInstante(previa.data.urgente.resolucao_vence_em)} (resolução)</p>
-              </>
+        </div>
+        {polEmEdicao ? (
+          <>
+            <label>Nome da política
+              <input value={polEmEdicao.nome} disabled={!podeGerir} onChange={(e) => setPol({ ...polEmEdicao, nome: e.target.value })} />
+            </label>
+            <label>Calendário da política
+              <select value={polEmEdicao.calendario_id} disabled={!podeGerir} onChange={(e) => setPol({ ...polEmEdicao, calendario_id: e.target.value })}>
+                {calendarios.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              </select>
+            </label>
+            <label>Dias para encerrar
+              <input type="number" min={1} max={28} value={polEmEdicao.dias_para_encerrar} disabled={!podeGerir}
+                onChange={(e) => setPol({ ...polEmEdicao, dias_para_encerrar: Number(e.target.value) })} />
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={polEmEdicao.padrao} disabled={!podeGerir} onChange={(e) => setPol({ ...polEmEdicao, padrao: e.target.checked })} />
+              Política padrão
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={polEmEdicao.ativa} disabled={!podeGerir} onChange={(e) => setPol({ ...polEmEdicao, ativa: e.target.checked })} />
+              Ativa
+            </label>
+            {PRIORIDADES.map((pr) => {
+              const m = polEmEdicao.metas.find((x) => x.prioridade === pr);
+              if (!m) return null;
+              const trocar = (campo: 'modo' | 'primeira_resposta_min' | 'resolucao_min', v: string) =>
+                setPol({
+                  ...polEmEdicao,
+                  metas: polEmEdicao.metas.map((x) =>
+                    x.prioridade === pr ? (campo === 'modo' ? { ...x, modo: v as ModoContagemSla } : { ...x, [campo]: Number(v) }) : x),
+                });
+              return (
+                <div key={pr} className="flex flex-wrap items-center gap-2">
+                  <span className="w-24 text-sm">{ROTULO_PRIORIDADE[pr]}</span>
+                  <select aria-label={`Modo ${ROTULO_PRIORIDADE[pr]}`} value={m.modo} disabled={!podeGerir} onChange={(e) => trocar('modo', e.target.value)}>
+                    <option value="horas_uteis">Horas úteis</option>
+                    <option value="horas_corridas">Horas corridas</option>
+                  </select>
+                  <input aria-label={`Primeira resposta (min) ${ROTULO_PRIORIDADE[pr]}`} type="number" min={1} value={m.primeira_resposta_min} disabled={!podeGerir} onChange={(e) => trocar('primeira_resposta_min', e.target.value)} />
+                  <input aria-label={`Resolução (min) ${ROTULO_PRIORIDADE[pr]}`} type="number" min={1} value={m.resolucao_min} disabled={!podeGerir} onChange={(e) => trocar('resolucao_min', e.target.value)} />
+                </div>
+              );
+            })}
+            {podeGerir ? (
+              <Button onClick={() => salvarPol.mutate(polEmEdicao, { onSuccess: (id) => { setPoliticaId(id); setPol(null); } })}>Salvar política</Button>
             ) : null}
-          </div>
-        </GlassCard>
-      ) : null}
+          </>
+        ) : null}
+        <div data-testid="suporte-config-previa" className="text-sm text-text-secondary">
+          {previa.data ? (
+            <>
+              <p>um chamado urgente aberto agora vence em {formatarInstante(previa.data.urgente.primeira_resposta_vence_em)} (primeira resposta)</p>
+              <p>um chamado urgente aberto agora vence em {formatarInstante(previa.data.urgente.resolucao_vence_em)} (resolução)</p>
+            </>
+          ) : null}
+        </div>
+      </GlassCard>
 
       <GlassCard data-testid="suporte-config-hora-avulsa" className="flex flex-col gap-2 p-5">
         <h3 className="text-base font-semibold text-text-primary">Valor da hora avulsa</h3>
@@ -7904,6 +8328,8 @@ export function SuporteConfigPage() {
   );
 }
 ```
+
+⚠️ O "padrão" só se desmarca elegendo outro: a RPC recusa com `22023` e o toast mostra a mensagem do banco.
 
 Rota (`router.tsx`, logo abaixo de `:706`):
 
@@ -8022,7 +8448,10 @@ import { RelogioDeSla } from './components/suporte/RelogioDeSla';
 import { DialogoAbrirChamado } from './components/suporte/DialogoAbrirChamado';
 import { FichaDoChamado } from './components/suporte/FichaDoChamado';
 import { ehTabelaAusente, useFilaDeChamados, useMembros, useMeuVinculo, usePegarProximo, useSetores } from '../../lib/hooks';
-import { ROTULO_PRIORIDADE, ROTULO_STATUS_CHAMADO, type StatusChamado } from '../../lib/suporte';
+import {
+  ROTULO_ESTADO_SLA, ROTULO_PRIORIDADE, ROTULO_STATUS_CHAMADO,
+  type EstadoDeSla, type PrioridadeChamado, type StatusChamado,
+} from '../../lib/suporte';
 import type { FiltroDaFila, FiltroResponsavel } from '../../lib/services/suporte';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 import type { MeuVinculo } from '../../lib/hooks/useMeuVinculo';
@@ -8087,6 +8516,17 @@ export function SuportePage() {
             <option value="todos">Todos</option>
             <option value="meus">Meus</option>
             <option value="sem">Sem responsável</option>
+          </select>
+          <select aria-label="Prioridade" value={filtro.prioridade ?? ''}
+            onChange={(e) => setFiltro({ ...filtro, prioridade: e.target.value === '' ? null : (e.target.value as PrioridadeChamado) })}>
+            <option value="">Todas as prioridades</option>
+            {(Object.keys(ROTULO_PRIORIDADE) as PrioridadeChamado[]).map((p) => <option key={p} value={p}>{ROTULO_PRIORIDADE[p]}</option>)}
+          </select>
+          {/* O estado de SLA filtra o relogio de RESOLUCAO (`sla_resolucao`, services/suporte.ts). */}
+          <select aria-label="Estado de SLA" value={filtro.estadoSla ?? ''}
+            onChange={(e) => setFiltro({ ...filtro, estadoSla: e.target.value === '' ? null : (e.target.value as EstadoDeSla) })}>
+            <option value="">Todos os estados de SLA</option>
+            {(Object.keys(ROTULO_ESTADO_SLA) as EstadoDeSla[]).map((s) => <option key={s} value={s}>{ROTULO_ESTADO_SLA[s]}</option>)}
           </select>
           {(Object.keys(ROTULO_STATUS_CHAMADO) as StatusChamado[]).map((s) => (
             <label key={s} className="flex items-center gap-1 text-sm">
@@ -8319,7 +8759,7 @@ git commit -m "feat(empresa): aba suporte -- a fila por status efetivo e vence p
 - **Cabeçalho:** `#<numero> <título>`, status efetivo, os dois `RelogioDeSla`, nível, responsável, cliente, contato.
 - **Linha do tempo:** cada interação com autor, data e texto; `nota_interna` com **fundo distinto** (`bg-surface-sunken`) e o rótulo **`Nota interna — só a equipe vê`**; `mudanca_status`/`escalonamento`/`atribuicao`/`mudanca_prioridade`/`reabertura`/`homologacao` como linhas de sistema (`de → para`).
 - **Caixa de registro** com duas abas: **`Registrar resposta ao cliente`** (subtítulo **`O Volt não envia mensagens. Registre aqui o que você respondeu por telefone, WhatsApp ou e-mail.`**) e **`Nota interna`**; o botão `Registrar`.
-- **Ações**, só as de `transicoesPermitidas(status_efetivo, primeira_resposta_em !== null)`, com os rótulos: `Iniciar atendimento`, `Aguardar cliente`, `Retomar`, `Resolver` (pede `Solução`), `Confirmar solução com o cliente` (homologar: contato + via), `Reabrir` (pede motivo), `Escalonar` (nível + motivo), `Atribuir`, `Mudar prioridade`, `Cancelar chamado` (só com `temVerbo(vinculo, 'gerir_suporte')`; pede motivo).
+- **Ações**, só as de `transicoesPermitidas(status_efetivo, primeira_resposta_em !== null)`, com os rótulos: `Aguardar cliente`, `Retomar`, `Resolver` (pede `Solução`), `Confirmar solução com o cliente` (homologar: contato + via), `Reabrir` (pede motivo), `Escalonar` (nível + motivo), `Atribuir`, `Mudar prioridade`, `Cancelar chamado` (só com `temVerbo(vinculo, 'gerir_suporte')`; pede motivo), e — **só no encerrado** — `Abrir continuação` (título, origem e descrição; a ficha passa para o chamado novo). 🔴 **Não existe "Iniciar atendimento"**: de `novo` só a resposta pública leva a `em_atendimento` (§5.2).
 - 🔴 **O aviso de §6.5 na mudança de prioridade:** antes de confirmar, a ficha calcula **com o espelho** se `somarMinutos(criado_em, meta.resolucao_min + pausa_acumulada_min, meta.modo, calendario)` da prioridade nova **já passou**; se sim, mostra **`Com essa prioridade o prazo de resolução já passou — o chamado vai aparecer como estourado.`** ⚠️ **É EXIBIÇÃO, não gravação** — a data gravada volta do banco na releitura. O calendário para o espelho vem de `useConfiguracaoDoSuporte` pelo `sla_snapshot.calendario_id`.
 - **Bloco Horas:** a lista de apontamentos (`data`, `h:mm`, descrição, `Faturável`/`Não faturável`, e `Travado` quando `fechamento_id` ou `fatura_item_id`), o formulário `Apontar horas` (data, minutos, descrição, faturável) e, **se o chamado tem contrato**, a `BarraDeConsumo` do período corrente (§7.2).
 
@@ -8359,12 +8799,13 @@ export function BarraDeConsumo({ consumo }: { consumo: ConsumoDoPeriodo }) {
 
 ```tsx
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button, GlassCard, cn } from '../../../../components/ui';
 import { RelogioDeSla } from './RelogioDeSla';
 import { BarraDeConsumo } from './BarraDeConsumo';
 import {
-  useAcaoNoChamado, useApontamentos, useApontar, useChamado, useConfiguracaoDoSuporte, useConsumoDeHoras,
-  useContatosDoCliente, useExcluirApontamento, useInteracoes, useMembros, useMeuVinculo,
+  useAbrirContinuacao, useAcaoNoChamado, useApontamentos, useApontar, useChamado, useConfiguracaoDoSuporte,
+  useConsumoDeHoras, useContatosDoCliente, useExcluirApontamento, useInteracoes, useMembros, useMeuVinculo,
 } from '../../../../lib/hooks';
 import {
   ROTULO_ORIGEM, ROTULO_PRIORIDADE, ROTULO_STATUS_CHAMADO, formatarMinutos, somarMinutos, transicoesPermitidas,
@@ -8385,8 +8826,8 @@ function hojeIso(): DataISO {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` as DataISO;
 }
 
-type FormDeAcao = 'resolver' | 'homologar' | 'reabrir' | 'escalonar' | 'atribuir' | 'cancelar';
-const CAMPO_VAZIO = { texto: '', contatoId: '', via: 'telefone' as OrigemChamado, nivel: 'n2' as NivelAtendimento, responsavelId: '' };
+type FormDeAcao = 'resolver' | 'homologar' | 'reabrir' | 'escalonar' | 'atribuir' | 'cancelar' | 'continuacao';
+const CAMPO_VAZIO = { texto: '', titulo: '', contatoId: '', via: 'telefone' as OrigemChamado, nivel: 'n2' as NivelAtendimento, responsavelId: '' };
 
 /**
  * A ficha do chamado (§9.3, `8.4`/`8.5`/`8.6`, T11). As acoes oferecidas sao as
@@ -8413,6 +8854,8 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
   const contatos = useContatosDoCliente(chamado.data?.cliente_id ?? null);
   const membros = useMembros(espacoId);
   const limpar = () => { setForm(null); setCampo(CAMPO_VAZIO); };
+  const continuar = useAbrirContinuacao();
+  const [, setParams] = useSearchParams();
 
   if (chamado.isLoading) return <div role="status" data-testid="suporte-ficha"><span className="sr-only">Carregando o chamado…</span></div>;
   const ch = chamado.data;
@@ -8427,6 +8870,12 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
     if (form === 'escalonar') acao.mutate({ acao: 'escalonar', chamadoId: id, nivel: campo.nivel, motivo: campo.texto, responsavelId: null }, opcoes);
     if (form === 'atribuir') acao.mutate({ acao: 'atribuir', chamadoId: id, responsavelId: campo.responsavelId || null }, opcoes);
     if (form === 'cancelar') acao.mutate({ acao: 'cancelar', chamadoId: id, motivo: campo.texto }, opcoes);
+    if (form === 'continuacao' && ch) {
+      continuar.mutate(
+        { chamadoOrigemId: id, origem: campo.via, prioridade: ch.prioridade, titulo: campo.titulo, descricao: campo.texto },
+        { onSuccess: (novo) => { limpar(); setParams((prev) => { const p = new URLSearchParams(prev); p.set('chamado', novo); return p; }, { replace: true }); } },
+      );
+    }
   }
 
   //  O AVISO DE §6.5 -- EXIBICAO pelo espelho, nunca gravacao.
@@ -8476,7 +8925,9 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
       ) : null}
 
       <div data-testid="suporte-acoes" className="flex flex-wrap gap-2">
-        {acoes.includes('iniciar_atendimento') ? <Button variant="ghost" onClick={() => acao.mutate({ acao: 'mudar_status', chamadoId: ch.id, status: 'em_atendimento', texto: null })}>Iniciar atendimento</Button> : null}
+        {acoes.includes('abrir_continuacao') ? (
+          <Button variant="ghost" onClick={() => { setCampo({ ...CAMPO_VAZIO, titulo: `Continuação do #${ch.numero}` }); setForm('continuacao'); }}>Abrir continuação</Button>
+        ) : null}
         {acoes.includes('aguardar_cliente') ? <Button variant="ghost" onClick={() => acao.mutate({ acao: 'mudar_status', chamadoId: ch.id, status: 'aguardando_cliente', texto: null })}>Aguardar cliente</Button> : null}
         {acoes.includes('retomar') ? <Button variant="ghost" onClick={() => acao.mutate({ acao: 'mudar_status', chamadoId: ch.id, status: 'em_atendimento', texto: null })}>Retomar</Button> : null}
         {acoes.includes('mudar_prioridade') ? (
@@ -8524,6 +8975,15 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
               <option value="">Sem responsável</option>
               {(membros.data ?? []).map((m) => <option key={m.usuario_id} value={m.usuario_id}>{m.nome}</option>)}
             </select>
+          ) : null}
+          {form === 'continuacao' ? (
+            <>
+              <input aria-label="Título da continuação" value={campo.titulo} onChange={(e) => setCampo({ ...campo, titulo: e.target.value })} />
+              <select aria-label="Origem da continuação" value={campo.via} onChange={(e) => setCampo({ ...campo, via: e.target.value as OrigemChamado })}>
+                {(Object.keys(ROTULO_ORIGEM) as OrigemChamado[]).map((o) => <option key={o} value={o}>{ROTULO_ORIGEM[o]}</option>)}
+              </select>
+              <textarea aria-label="Descrição da continuação" value={campo.texto} onChange={(e) => setCampo({ ...campo, texto: e.target.value })} />
+            </>
           ) : null}
           {form === 'resolver' || form === 'reabrir' || form === 'escalonar' || form === 'cancelar' ? (
             <textarea aria-label={form === 'resolver' ? 'Solução' : 'Motivo'} value={campo.texto} onChange={(e) => setCampo({ ...campo, texto: e.target.value })} />
@@ -8577,11 +9037,11 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
 
 ```
 git status --short && git diff --stat
-grep -n "Resolver\|Confirmar solução com o cliente\|Reabrir\|Escalonar\|Atribuir\|Cancelar chamado" app/src/features/empresa/components/suporte/FichaDoChamado.tsx
+grep -n "Resolver\|Confirmar solução com o cliente\|Reabrir\|Escalonar\|Atribuir\|Cancelar chamado\|Abrir continuação\|Iniciar atendimento" app/src/features/empresa/components/suporte/FichaDoChamado.tsx
 grep -n "Nota interna — só a equipe vê\|O Volt não envia mensagens" app/src/features/empresa/components/suporte/FichaDoChamado.tsx
 grep -rn "somarMinutos" app/src/lib/services app/src/lib/hooks
 ```
-🔴 O primeiro acha **os seis rótulos** como texto de botão. 🔴 O segundo acha os **dois** textos literais. 🔴 O terceiro vem **vazio** (o espelho nunca vai a service nem hook).
+🔴 O primeiro acha **os sete rótulos** (os seis + `Abrir continuação`) como texto de botão e **nenhum** `Iniciar atendimento`. 🔴 O segundo acha os **dois** textos literais. 🔴 O terceiro vem **vazio** (o espelho nunca vai a service nem hook).
 
 - [ ] **Step 7: Commit**
 
@@ -8590,7 +9050,7 @@ git add app/src/features/empresa/components/suporte/FichaDoChamado.tsx app/src/f
 git commit -m "feat(empresa): ficha do chamado -- relogios no cabecalho, linha do tempo com a nota interna marcada, a caixa de registro que diz que o Volt nao envia mensagem, as acoes da maquina de estados, o aviso de prazo estourado antes de mudar a prioridade e o bloco de horas com a barra de consumo (fase Suporte, T11)"
 ```
 
-**Critério de pronto:** os seis botões escritos; os textos literais; o aviso de §6.5; nenhuma gravação de vencimento no cliente; build/lint limpos; a direção colada.
+**Critério de pronto:** os seis botões escritos, `Abrir continuação` no encerrado e nenhum `Iniciar atendimento`; os textos literais; o aviso de §6.5; nenhuma gravação de vencimento no cliente; build/lint limpos; a direção colada.
 
 ---
 
@@ -8726,6 +9186,8 @@ export function ContatosDoCliente({ espacoId, clienteId, podeEditar }: { espacoI
   const criar = useCriarContato(espacoId, clienteId);
   const atualizar = useAtualizarContato(clienteId);
   const [novo, setNovo] = useState({ nome: '', email: '', telefone: '', cargo: '' });
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [edicao, setEdicao] = useState({ nome: '', email: '', telefone: '', cargo: '' });
   return (
     <section data-testid="cliente-contatos" className="flex flex-col gap-2">
       <h4 className="text-sm font-semibold text-text-primary">Contatos</h4>
@@ -8738,8 +9200,23 @@ export function ContatosDoCliente({ espacoId, clienteId, podeEditar }: { espacoI
             <span>{c.cargo ?? ''}</span>
             {c.principal ? <span>Principal</span> : null}
             {!c.ativo ? <span>Inativo</span> : null}
+            {podeEditar && editandoId !== c.id ? (
+              <Button variant="ghost" onClick={() => { setEditandoId(c.id); setEdicao({ nome: c.nome, email: c.email ?? '', telefone: c.telefone ?? '', cargo: c.cargo ?? '' }); }}>Editar</Button>
+            ) : null}
             {podeEditar ? (
               <Button variant="ghost" onClick={() => atualizar.mutate({ id: c.id, alteracao: { ativo: !c.ativo } })}>{c.ativo ? 'Inativar' : 'Reativar'}</Button>
+            ) : null}
+            {editandoId === c.id ? (
+              <span className="flex flex-wrap gap-2">
+                <input aria-label="Nome do contato em edição" value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
+                <input aria-label="E-mail do contato em edição" value={edicao.email} onChange={(e) => setEdicao({ ...edicao, email: e.target.value })} />
+                <input aria-label="Telefone do contato em edição" value={edicao.telefone} onChange={(e) => setEdicao({ ...edicao, telefone: e.target.value })} />
+                <input aria-label="Cargo do contato em edição" value={edicao.cargo} onChange={(e) => setEdicao({ ...edicao, cargo: e.target.value })} />
+                <Button onClick={() => atualizar.mutate(
+                  { id: c.id, alteracao: { nome: edicao.nome, email: edicao.email || null, telefone: edicao.telefone || null, cargo: edicao.cargo || null } },
+                  { onSuccess: () => setEditandoId(null) })}>Salvar contato</Button>
+                <Button variant="ghost" onClick={() => setEditandoId(null)}>Voltar</Button>
+              </span>
             ) : null}
           </li>
         ))}
@@ -9221,7 +9698,7 @@ Em `:65`, abaixo de `- **8. Suporte** *(tickets e SLA)* → ticket resolvido e S
 ```
 E no quadro de `:118`, o setor **8** sai de "⬜ zerados" para "🟨 parcial (8.1–8.6; 8.7 na fase 2)".
 
-- [ ] **Step 6: `docs/ROADMAP-EMPRESA.md`** — seção nova *"Da fase Suporte 1 — chamado, SLA e pacote de horas (14/09)"*, cabeçalho **IMPLEMENTADA, sem publicar e sem aplicar**, com as dívidas **233–244 literais da §13 da spec** e, logo abaixo, a subseção **"Divergências spec × código, resolvidas no plano"** com as doze linhas **D1–D12** do topo do plano, uma linha cada. 🔴 **As que mudam comportamento de quem codar depois, com texto próprio:** a **242** (numeração `0063`/`0064` × campanha Controladoria — **combinar antes da fase A**), a **236** (fechamento é manual), a **244** (crédito sobre item de horas não reabre fechamento) e **D5** (a D3 passou a olhar só item de cobrança — quem mexer em `emitir_fatura` depois tem de manter o recorte). Dívidas novas da execução entram como `244-A`, `244-B`…
+- [ ] **Step 6: `docs/ROADMAP-EMPRESA.md`** — seção nova *"Da fase Suporte 1 — chamado, SLA e pacote de horas (14/09)"*, cabeçalho **IMPLEMENTADA, sem publicar e sem aplicar**, com as dívidas **233–244 literais da §13 da spec** e, logo abaixo, a subseção **"Divergências spec × código, resolvidas no plano"** com as catorze linhas **D1–D14** do topo do plano, uma linha cada. 🔴 **As que mudam comportamento de quem codar depois, com texto próprio:** a **242** (numeração `0063`/`0064` × campanha Controladoria — **combinar antes da fase A**), a **236** (fechamento é manual), a **244** (crédito sobre item de horas não reabre fechamento) e **D5** (a D3 passou a olhar só item de cobrança — quem mexer em `emitir_fatura` depois tem de manter o recorte). Dívidas novas da execução entram como `244-A`, `244-B`…
 
 - [ ] **Step 7: `docs/PENDENTE-DO-DONO.md`**, na forma da lista:
 1. 🔴 **Aplicar `0063` e `0064` em produção** (T15) — **duas transações, nesta ordem**, pré-voo dias antes, fora do expediente.
@@ -9239,7 +9716,7 @@ E no quadro de `:118`, o setor **8** sai de "⬜ zerados" para "🟨 parcial (8.
 
 ```bash
 git add docs/MAPA-DE-PROCESSOS.md docs/ROADMAP-EMPRESA.md docs/PENDENTE-DO-DONO.md RETOMAR-AQUI.md
-git commit -m "docs: fecho da fase Suporte 1 -- setor 8 com 8.1 a 8.6 cobertos e 8.7 na fase 2, dividas 233 a 244 com as doze divergencias spec x codigo, a numeracao a combinar com a controladoria e o roteiro manual de doze passos (fase Suporte, T14)"
+git commit -m "docs: fecho da fase Suporte 1 -- setor 8 com 8.1 a 8.6 cobertos e 8.7 na fase 2, dividas 233 a 244 com as catorze divergencias spec x codigo, a numeracao a combinar com a controladoria e o roteiro manual de doze passos (fase Suporte, T14)"
 ```
 
 - [ ] **Step 11: Relatório final ao dono** — os três números, a falha pré-existente, a sonda colada, as quatro ausências coladas, o estado das migrations, a §15 e o roteiro. **Nada de `git push`.** Rodar `~/.claude/scripts/coleta-cota-agy.ps1` ao fim.
@@ -9272,7 +9749,7 @@ select p.proname, pg_get_function_identity_arguments(p.oid) as args
 
 - [ ] **Passo 2 — Ensaio a seco.** Imprimir a lista de instruções que o aplicador separou da `0064` e conferir **uma a uma** contra o arquivo, contando o total esperado **antes** de ler o relatado (a `0019` perdeu 10 de 24 em silêncio). 🔴 **A `0064` tem dezenas de `do $$ … $$;` e mais de quarenta corpos de função: é o pior caso do separador. Divergência → PARE.**
 
-- [ ] **Passo 3 — A foto de ANTES** (guardar a saída): as consultas do Passo 1 + `select count(*) from public.contrato_aditivos;` + `select grantee, privilege_type, count(*) from information_schema.column_privileges where table_schema='public' and table_name='contratos' group by 1,2;` (esperado hoje: **15** `INSERT` e **14** `UPDATE` para `authenticated`).
+- [ ] **Passo 3 — A foto de ANTES** (guardar a saída): as consultas do Passo 1 + `select count(*) from public.contrato_aditivos;` + a consulta de `has_column_privilege` do Passo 6-d **com as quinze colunas de `0057:1281-1283`** (esperado hoje: `true, true, false`) e, para as cinco novas, `false` — elas ainda não existem.
 
 - [ ] **Passo 4 — A `0063` SOZINHA**, e a conferência ENTRE as duas:
 ```sql
@@ -9299,8 +9776,13 @@ select p.proname, has_function_privilege('authenticated', p.oid, 'EXECUTE') as a
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'public' and p.proname in ('emitir_fatura','previa_de_fatura','cancelar_fatura','registrar_aditivo_de_contrato','abrir_chamado','apontar');  -- auth true, anon false
 -- (d) R4: as listas de coluna de contratos
-select privilege_type, count(*) from information_schema.column_privileges
- where table_schema='public' and table_name='contratos' and grantee='authenticated' group by 1;  -- INSERT 20, UPDATE 19
+select bool_and(has_column_privilege('authenticated', 'public.contratos', c, 'INSERT')) as insert_ok,
+       bool_and(has_column_privilege('authenticated', 'public.contratos', c, 'UPDATE')) filter (where c <> 'espaco_id') as update_ok,
+       has_column_privilege('authenticated', 'public.contratos', 'pedido_id', 'UPDATE') as trilha_aberta
+  from unnest(array['espaco_id','cliente_id','setor_id','titulo','objeto','status','valor_periodo','periodicidade',
+                    'dia_vencimento','data_inicio','data_fim','renovacao_automatica','aviso_dias','sla_horas',
+                    'indice_reajuste','politica_sla_id','horas_franquia_periodo','saldo_teto_percentual',
+                    'saldo_validade_periodos','valor_hora_excedente']) as c;               -- true, true, false
 -- (e) R8: politicas migradas
 select count(*) from public.contratos where sla_horas is not null and politica_sla_id is null;  -- 0
 select count(*) from public.contratos where sla_horas is not null;                               -- igual ao de antes
@@ -9328,6 +9810,16 @@ select count(*) from public.cargos where nivel = 1 and protegido
 
 ---
 
+## Revisão de 14/09 — o que entrou e os Minors diferidos
+
+Duas revisões do HEAD `5fc972d` (Claude opus: 6 Important, 13 Minor; auditoria Codex: 6 achados conferidos). **Entraram:** I1 (época 62 na T2), I2 (M20 com `\m` e C47 com contrato de pedido), I3 (C17 e C21 pela mensagem), I4 (view e funções dependentes antes do `drop table` nos rollbacks), I5 (C30b, C33b, C37b), I6 (`Abrir continuação`), Codex alta 1 (`for share` no contrato + M21), Codex alta 2 (sem `novo → em_atendimento` direto), Codex médias (tela de configuração completa, **D13**, filtros de prioridade e SLA), Codex menor (`Editar` contato) e os Minors M1 (ASCII), M2 (citações), M3 (D5), M4 (C2 com `feriados`), M5 (regex do M14), M6 (`has_column_privilege`), M7 (= D13), M8 (**D14**), M9 (C37 com `gerir_suporte` sem `gerir_contratos`), M10 (vínculo antes da origem da continuação), M11 (`horas_a_faturar` recortada por escopo), M12 (FK de `pacote_politica_sla_id`) e M13 (chamado cancelado fora do tempo e material).
+
+### Minors diferidos
+
+Nenhum. Os treze foram aplicados; o mapa acima diz onde.
+
+---
+
 ## Self-review
 
 ### Cobertura da spec — seção por seção, com o dono de cada uma
@@ -9335,7 +9827,7 @@ select count(*) from public.cargos where nivel = 1 and protegido
 | Seção | Do que trata | Tarefa que a cobre |
 |---|---|---|
 | §1.0 | S1–S4 | **Global Constraints** (régua de mercado) + **T5** (a entidade única de apontamento, S1) + **T4** (a origem, S2) + **T3–T6** (Abordagem A ligada ao contrato, S3) |
-| §1.1 | A régua | **Constraint global**; nenhuma justificativa deste plano fala de esforço — as divergências D1–D12 são fato de código |
+| §1.1 | A régua | **Constraint global**; nenhuma justificativa deste plano fala de esforço — as divergências D1–D14 são fato de código |
 | §1.2 | O tamanho | **T3–T6** (duas migrations, doze tabelas, cinco + uma colunas, as funções) — 🔴 **as republicações são CINCO, não quatro (D4)** |
 | §1.3 | O que fica fora | **T14 Step 5** (mapa) + **T14 Step 6** (dívidas 233, 234, 237, 240) |
 | §2.1–§2.5 | A pesquisa de mercado | **Sem tarefa própria, e é dito:** §2 é fundamento; cada fato dela está preso onde vira regra — §2.1 → T5 (apontamento único, fator, trava); §2.2 → T3/T4 (enum de origem); §2.3 → T3/T4 (modo por prioridade, nota interna não cumpre, C16); §2.4 → T4 (resolvido × encerrado, C22/C23; N1–N3, C29); §2.5 → T5 (FIFO, teto, validade, C34/C35) e T6 (tempo e material, C41) |
@@ -9357,13 +9849,13 @@ select count(*) from public.cargos where nivel = 1 and protegido
 | §4.11 | `chamados` | **T4** (tabela selada, numeração com retentativa C24, C27) |
 | §4.12 | `chamado_interacoes` | **T4** (append-only selada, C27) + **T11** (a linha do tempo e o rótulo literal) |
 | §4.13 | `apontamentos` | **T5** (tabela, trava, RPCs, C31, C33) — **`usuario_id` sem FK (D10)** |
-| §4.14 | Fechamentos | **T5** (linha única, refechar por update, C36) |
+| §4.14 | Fechamentos | **T5** (linha única, refechar por update, C36; a validade do saldo pelo fim do período — **D13**, C34) |
 | §4.15 | Consumos e eventos | **T5** (FIFO rastreável, trilha, C34, C36) — **com `espaco_id` (D9)** |
 | §4.16 | Índices | **T4** (fila, vence primeiro, interações) + **T5** (a faturar, pessoa) + **T3** (únicos antes das FKs) |
-| §5.1 | As RPCs do ciclo | **T4** (dez do ciclo + cinco de configuração + a prévia) + **T5** (`cancelar_chamado`) — **com `contrato_em_vigor_em` criada (D3)** e `coalesce` em toda checagem (M14) |
-| §5.2 | Máquina de estados | **T4** (C17, C21) + **T1** (`transicoesPermitidas`) + **T11** (as ações oferecidas) |
+| §5.1 | As RPCs do ciclo | **T4** (dez do ciclo + cinco de configuração + a prévia) + **T5** (`cancelar_chamado`) — **com `contrato_em_vigor_em` criada (D3)** e `coalesce` em toda checagem (M14, que agora pega `if/and/or not`) + **C30b** (`salvar_feriado`, `remover_feriado`, `previa_de_vencimentos`) + a origem da continuação só respondida a quem é da empresa (revisão M10) |
+| §5.2 | Máquina de estados | **T4** (C17 prova a guarda da resposta sozinha; C21 prova a de transição pela MENSAGEM, inclusive `novo → em_atendimento` recusado — a correção da revisão 1 da spec, auditoria alta 2) + **T1** (`transicoesPermitidas` sem "iniciar atendimento") + **T11** (sem o botão) |
 | §5.3 | Escalonamento | **T4** (C29) |
-| §5.4 | Resolvido, encerrado, continuação | **T4** (C22, C23, C30) |
+| §5.4 | Resolvido, encerrado, continuação | **T4** (C22, C23, C30) + **T7/T8** (`abrirContinuacao`, `useAbrirContinuacao`) + **T11** (`Abrir continuação` no encerrado) — **o contrato só é copiado se em vigor (D14)** |
 | §6.1 | Funções de calendário | **T4** (`somar_minutos`, `minutos_entre`, C10, C11) + **T1** (o espelho e a tabela compartilhada) |
 | §6.2 | Fuso | **T1/T4** (o caso de NY atravessando a mudança de horário) + **T4 Step 1** (a sonda do fuso no PGlite) |
 | §6.3 | Pausa | **T4** (C18) |
@@ -9372,7 +9864,7 @@ select count(*) from public.cargos where nivel = 1 and protegido
 | §7.1 | Apontar | **T5** (C31) |
 | §7.2 | Consumo corrente | **T5** (`consumo_de_horas`, C32) + **T11/T12** (a barra) |
 | §7.3 | Ordem de consumo | **T5** (C34, C35, sonda do FIFO) |
-| §7.4 | Fechar | **T5** (C33) + **T12** (períodos a fechar) |
+| §7.4 | Fechar | **T5** (C33, C33b, C37b — `periodos_a_fechar`; **M21**, a trava do contrato antes da leitura do período em `apontar`/`corrigir`/`excluir`) + **T12** (períodos a fechar) |
 | §7.5 | Reabrir | **T5** (C36, C37) + **T6** (C44) |
 | §7.6 | Excedente → fatura | **T6** (C40, C47, C48) + **T12** |
 | §7.7 | Tempo e material | **T6** (C41, C42) + **T12** |
@@ -9380,13 +9872,13 @@ select count(*) from public.cargos where nivel = 1 and protegido
 | §8.1 | Verbos | **T2** (enum) + **T3** L2 (concessão, M9, C9c) + **T15 Passo 7** |
 | §8.2 | Leitura | **T3** (configuração, contatos) + **T4** (chamados por escopo, C25, C26) + **T5** (apontamentos, fechamentos, C39) |
 | §8.3 | Escrita | **T3–T5** (as onze seladas, M6/M10/M12) + **T3** (contatos por RLS) |
-| §9.1 | Aba Suporte | **T10** |
+| §9.1 | Aba Suporte | **T10** — os cinco filtros: setor, status efetivo, **prioridade**, responsável e **estado de SLA** |
 | §9.2 | Abrir chamado | **T10** (`DialogoAbrirChamado`, prazos antes de gravar) |
-| §9.3 | Ficha do chamado | **T11** |
-| §9.4 | Cliente, contrato, fatura | **T12** — **com o cliente só de horas no Faturamento (D11)** |
-| §9.5 | Configuração | **T9** |
-| §10.1 | Bloco M | **T3** (M1–M9) + **T4** (M10, M11, M13–M15) + **T5** (M12 + listas) + **T6** (M16–M20 + listas) |
-| §10.2 | PGlite | **T3** (C1–C9c) + **T4** (C10–C30) + **T5** (C31–C39b) + **T6** (C40–C49) — mapa item a item: calendário → C10/C11; SLA → C16–C20; ciclo → C21–C24; permissão → C5, C14, C25–C27; horas → C33–C37, C41; faturamento → C40–C43, C47, C48; migração → C3; espaço novo → C4; aditivo → C45 |
+| §9.3 | Ficha do chamado | **T11** (com `Abrir continuação`) |
+| §9.4 | Cliente, contrato, fatura | **T12** — **com o cliente só de horas no Faturamento (D11)** e `Editar` nos contatos |
+| §9.5 | Configuração | **T9** — seletor e criação de calendário e política, nome, fuso, padrão, ativa, dias para encerrar, metas, feriados e hora avulsa |
+| §10.1 | Bloco M | **T3** (M1–M9) + **T4** (M10, M11, M13–M15) + **T5** (M12, M21 + listas) + **T6** (M16–M20 + listas; M20 com `\m`) |
+| §10.2 | PGlite | **T3** (C1–C9c) + **T4** (C10–C30b) + **T5** (C31–C39b, com C33b e C37b) + **T6** (C40–C49) — mapa item a item: calendário → C10/C11, C30b; SLA → C16–C20; ciclo → C21–C24; permissão → C5, C14, C25–C27, C30b, C33b, C37; horas → C33–C37b, C41; faturamento → C40–C43, C47 (D3 com contrato de pedido), C48; migração → C3; espaço novo → C4; aditivo → C45 |
 | §10.3 | Unit | **T1** |
 | §10.4 | Fumaça | **T13** — **sem ponteiro (D8)** |
 | §11 | Aplicação | **T15** |
@@ -9420,4 +9912,4 @@ select count(*) from public.cargos where nivel = 1 and protegido
 - As chaves de `consumo_de_horas` (T5) = `ConsumoDoPeriodo` (T7) = o que `BarraDeConsumo` lê (T11) = o mock do smoke (T13).
 - As chaves de `horas_a_faturar` (T5) = `HorasAFaturar`/`ExcedenteAFaturar`/`AtendimentoAFaturar` (T7) = o que `DialogoEmitirFatura` e `FaturamentoPage` leem (T12) = o que C39b/C43 conferem.
 - Os `data-testid` da T10/T11 (`suporte-linha-chamado`, `suporte-relogio-resposta`, `suporte-relogio-resolucao`, `suporte-ficha`, `suporte-interacao[data-tipo]`, `suporte-caixa-registro`, `suporte-apontamento`, `suporte-barra-consumo`) são exatamente os que a T13 procura.
-- `useAbrirChamado()` sem argumento (T8) é chamado assim em `DialogoAbrirChamado` (T10); `useCriarContato(espacoId, clienteId)` (T8) em `ContatosDoCliente` (T12).
+- `useAbrirChamado()` sem argumento (T8) é chamado assim em `DialogoAbrirChamado` (T10); `abrirContinuacao(chamadoOrigemId, { origem, prioridade, titulo, descricao })` (T7) = `useAbrirContinuacao()` (T8) = o `continuar.mutate` da ficha (T11); `AcaoDeChamado` troca `iniciar_atendimento` por `abrir_continuacao` na T1 e em nenhum outro lugar; `useCriarContato(espacoId, clienteId)` (T8) em `ContatosDoCliente` (T12).
