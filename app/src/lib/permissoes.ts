@@ -34,6 +34,9 @@
  * `parametros_fiscais`; `gerir_clientes` governa `clientes_insert` e
  * `clientes_update`, e é ele que decide quem cadastra o CPF/CNPJ do cliente,
  * o dado que determina a retenção na fonte.
+ * A 0063 (fase Suporte) acrescentou `atender_chamados` e `gerir_suporte`, o
+ * décimo sexto e o décimo sétimo; a concessão ao cargo nível 1 protegido é da
+ * 0064.
  *
  * ── Por que este conjunto e não os dez do mockup ──────────────────────────────
  * "Aprovar pagamento", "Ver a DRE" e "Conciliar banco" aparecem no mockup
@@ -67,6 +70,8 @@ export const PERMISSOES = [
   'creditar_fatura',
   'parametrizar_fiscal',
   'gerir_clientes',
+  'atender_chamados',
+  'gerir_suporte',
 ] as const;
 
 export type Permissao = (typeof PERMISSOES)[number];
@@ -97,6 +102,8 @@ export const ROTULO_PERMISSAO: Record<Permissao, string> = {
   creditar_fatura: 'Anular faturas e emitir notas de crédito',
   parametrizar_fiscal: 'Definir os parâmetros fiscais da empresa',
   gerir_clientes: 'Cadastrar e editar clientes',
+  atender_chamados: 'Atender chamados de suporte',
+  gerir_suporte: 'Configurar o suporte (expediente, SLA e hora avulsa)',
 };
 
 /** "Vê" e "pode" são coisas separadas — o mockup insiste nisso, e a tela também. */

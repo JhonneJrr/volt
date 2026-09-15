@@ -169,8 +169,8 @@ test('o dialogo abre com nome, grau, escopo e permissoes nos dois grupos', async
   // Os DOIS grupos do canvas, nomeados.
   await expect(dialogo.getByText('Lançamentos', { exact: true })).toBeVisible();
   await expect(dialogo.getByText('Gestão e equipe', { exact: true })).toBeVisible();
-  // Os quinze verbos, nenhum a mais (mesma contagem de `hierarquia.spec.ts`).
-  await expect(dialogo.getByRole('checkbox')).toHaveCount(15);
+  // Os dezessete verbos, nenhum a mais (mesma contagem de `hierarquia.spec.ts`).
+  await expect(dialogo.getByRole('checkbox')).toHaveCount(17);
 
   // O botão NOMEIA o contexto — é o pedido do canvas (`:131`).
   await expect(dialogo.getByRole('button', { name: 'Criar cargo no grau 3' })).toBeVisible();
@@ -489,17 +489,18 @@ test('todo alvo do dialogo respeita o piso de 44px', async ({ page }) => {
   );
   const total = await alvos.count();
   // Âncora: 2 campos de texto (nome, grau) + 2 rótulos de campo ("Nome do
-  // cargo", "Grau") + 3 linhas de escopo + 15 linhas de verbo + 2 setas do
-  // stepper + "Criar cargo no grau 3" + "Cancelar" = 26.
+  // cargo", "Grau") + 3 linhas de escopo + 17 linhas de verbo + 2 setas do
+  // stepper + "Criar cargo no grau 3" + "Cancelar" = 28.
   // ⚠️ Esta contagem também é preço de verbo novo: a 0056 acrescentou
   // `gerir_contratos` e ela subiu de 21 para 22; a 0059 acrescentou `faturar` e
   // `creditar_fatura` e ela subiu de 22 para 24; a 0061 acrescentou
-  // `parametrizar_fiscal` e `gerir_clientes` e ela subiu de 24 para 26, sempre
-  // junto com o `toHaveCount` de `:173`. ⚠️ Este `.toBe()` guarda a contagem
-  // numa VARIÁVEL: nenhum `grep` de `toHaveCount` o encontra, e foi assim que
-  // ele quase ficou para trás. Quem acrescentar o 16º verbo mexe nas DUAS
-  // linhas deste arquivo.
-  expect(total, 'o diálogo não desenhou os campos -- o teste perdeu o alvo').toBe(26);
+  // `parametrizar_fiscal` e `gerir_clientes` e ela subiu de 24 para 26; a 0063
+  // acrescentou `atender_chamados` e `gerir_suporte` e ela subiu de 26 para 28,
+  // sempre junto com o `toHaveCount` de `:173`. ⚠️ Este `.toBe()` guarda a
+  // contagem numa VARIÁVEL: nenhum `grep` de `toHaveCount` o encontra, e foi
+  // assim que ele quase ficou para trás (de novo na fase Suporte: o plano não o
+  // listou). Quem acrescentar o 18º verbo mexe nas DUAS linhas deste arquivo.
+  expect(total, 'o diálogo não desenhou os campos -- o teste perdeu o alvo').toBe(28);
   for (let i = 0; i < total; i += 1) {
     const alvo = alvos.nth(i);
     const nome =

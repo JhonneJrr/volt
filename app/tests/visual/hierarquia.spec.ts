@@ -114,19 +114,22 @@ async function abrirCargosEclicarAnalista(page: import('playwright/test').Page) 
   await page.getByRole('button', { name: 'Analista' }).click();
 }
 
-test('o editor lista os 15 verbos e nenhum a mais', async ({ page }) => {
+test('o editor lista os 17 verbos e nenhum a mais', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await abrirCargosEclicarAnalista(page);
 
   const caixas = page.getByRole('checkbox');
-  await expect(caixas).toHaveCount(15);
-  // Âncora POSITIVA da contagem: sem ela, `toHaveCount(15)` passaria com dois
+  await expect(caixas).toHaveCount(17);
+  // Âncora POSITIVA da contagem: sem ela, `toHaveCount(17)` passaria com dois
   // checkboxes QUAISQUER. Os verbos de fase nova chegam à tela sozinhos —
   // `CamposDeCargo` monta os grupos por descarte sobre `PERMISSOES` —, e estes
   // rótulos são a prova de que chegaram: `faturar` (0059, fase Faturamento) e
   // `gerir_clientes` (0061, fase Fiscal).
   await expect(page.getByLabel('Emitir faturas')).toBeVisible();
   await expect(page.getByLabel('Cadastrar e editar clientes')).toBeVisible();
+  // Ancora POSITIVA dos dois verbos desta fase: sem ela, `toHaveCount(17)`
+  // passaria com dois checkboxes quaisquer.
+  await expect(page.getByLabel('Atender chamados de suporte')).toBeVisible();
   await expect(page.getByLabel('Lançar despesa e receita')).toBeChecked();
   await expect(page.getByLabel('Apagar lançamento')).not.toBeChecked();
 });

@@ -1,0 +1,11 @@
+-- ============================================================================
+-- 0063_down -- NO-OP DELIBERADO, e nao esquecimento.
+--
+-- O Postgres NAO remove valor de enum: nao existe `alter type ... drop value`.
+-- A unica saida seria recriar `permissao_cargo`, referenciado por
+-- `cargos.permissoes` e por toda policy do repo. Um rollback desta fase deixa
+-- `atender_chamados` e `gerir_suporte` no enum para sempre, INERTES -- a
+-- 0064_down derruba todo ponto de aplicacao deles.
+-- Precedente literal: 0061_down.sql e 0059_down.sql.
+-- ============================================================================
+select 1;

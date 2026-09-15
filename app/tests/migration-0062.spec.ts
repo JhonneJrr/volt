@@ -578,7 +578,11 @@ test('caso 19: on delete RESTRICT -- a linha de parametro nao some enquanto houv
 // ── caso 24 ─────────────────────────────────────────────────────────────────
 
 test('caso 24: a 0062 reaplica sem 42710, sem faixa duplicada, e a concessao retroativa nao duplica verbo', async () => {
-  const db = await bancoComMigrationsReais();
+  //  EPOCA 62 (fase Suporte, T2): este caso REAPLICA a 0062/0060 sobre o banco.
+  // Com a 0063 no disco a assercao 3 da 0062 (15 verbos) aborta, e com a 0064 o
+  // `create or replace` de sete tipos criaria sobrecarga ao lado da
+  // `emitir_fatura` de nove. A garantia de HOJE e da migration-0064.
+  const db = await bancoComMigrationsReais(62);
   const c = await montarCenario(db);
 
   const faixasAntes = await db.query<{ n: number }>(
@@ -3502,7 +3506,11 @@ test('caso 25: cancelar fatura com RETENCAO JA EFETIVADA e RECUSADO -- 55000, e 
  * arquivo. Se a suite for reordenada, ele e o primeiro suspeito.
  */
 test('sonda R1: reaplicar a 0060 DEPOIS da 0062 apaga o marcador das QUATRO -- e e isso que a assercao 6 pega', async () => {
-  const db = await bancoComMigrationsReais();
+  //  EPOCA 62 (fase Suporte, T2): este caso REAPLICA a 0062/0060 sobre o banco.
+  // Com a 0063 no disco a assercao 3 da 0062 (15 verbos) aborta, e com a 0064 o
+  // `create or replace` de sete tipos criaria sobrecarga ao lado da
+  // `emitir_fatura` de nove. A garantia de HOJE e da migration-0064.
+  const db = await bancoComMigrationsReais(62);
   const marcadores = async () => {
     const { rows } = await db.query<{ nome: string; tem: boolean }>(
       `select p.proname as nome,

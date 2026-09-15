@@ -78,13 +78,15 @@ const VERBOS_DO_ADMIN = [
  * Bloco J2 da **0060** — pelo mesmo motivo a v7 continuou intocada. E a
  * **0061** acrescentou `parametrizar_fiscal` e `gerir_clientes`, o **décimo
  * quarto** e o **décimo quinto**, com a concessão retroativa na **0062** —
- * de novo sem tocar a v7, pelo mesmo `enum_range`.
+ * de novo sem tocar a v7, pelo mesmo `enum_range`. E a **0063** acrescentou
+ * `atender_chamados` e `gerir_suporte`, o **décimo sexto** e o **décimo
+ * sétimo**, com a concessão retroativa na **0064**.
  *
  * **Por que o Admin recebe todo verbo novo:** o cargo é `nivel 1`, `escopo
  * tudo` e `protegido` — ele é o que a empresa entende por "pode tudo", e um
  * Admin a quem falta um verbo é um cargo mentindo sobre o que é (o mesmo
  * argumento que a 0050:197-199 usa contra o default). Quem acrescentar o
- * **décimo sexto** verbo ao enum tem de vir aqui e à migration que o
+ * **décimo oitavo** verbo ao enum tem de vir aqui e à migration que o
  * concede — é para isso que o teste logo abaixo existe, e foi exatamente assim
  * que ele cobrou o décimo primeiro, o décimo segundo, o décimo terceiro e os
  * dois desta fase.
@@ -97,6 +99,8 @@ const VERBOS_DO_ADMIN_HOJE = [
   'creditar_fatura',
   'parametrizar_fiscal',
   'gerir_clientes',
+  'atender_chamados',
+  'gerir_suporte',
 ];
 
 function arquivoRollback(nome: string): string {
