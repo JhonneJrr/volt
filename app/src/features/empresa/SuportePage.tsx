@@ -4,6 +4,7 @@ import { Button, CLASSE_SELECT_VIDRO, GlassCard, cn } from '../../components/ui'
 import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { RelogioDeSla } from './components/suporte/RelogioDeSla';
 import { DialogoAbrirChamado } from './components/suporte/DialogoAbrirChamado';
+import { FichaDoChamado } from './components/suporte/FichaDoChamado';
 import { ehTabelaAusente, useFilaDeChamados, useMembros, useMeuVinculo, usePegarProximo, useSetores } from '../../lib/hooks';
 import {
   ROTULO_ESTADO_SLA, ROTULO_PRIORIDADE, ROTULO_STATUS_CHAMADO,
@@ -50,10 +51,9 @@ export function SuportePage() {
   const { vinculo } = useMeuVinculo();
   const setores = useSetores(espacoId);
   const membros = useMembros(espacoId);
-  // `chamadoAberto` (por `?chamado=<id>`) abre a ficha na T11 -- aqui a rota
-  // já grava o parâmetro (`abrirFicha`), mas `FichaDoChamado` ainda não
-  // existe: importar um arquivo ausente não compila.
-  const [, setParams] = useSearchParams();
+  // `chamadoAberto` (por `?chamado=<id>`) abre a ficha (T11).
+  const [params, setParams] = useSearchParams();
+  const chamadoAberto = params.get('chamado');
   const [filtro, setFiltro] = useState<FiltroDaFila>({
     setorId: null, status: ABERTOS, prioridade: null, responsavel: 'todos', estadoSla: null, usuarioId: usuarioId ?? null,
   });
@@ -247,6 +247,8 @@ export function SuportePage() {
           </ul>
         )}
       </GlassCard>
+
+      {chamadoAberto ? <FichaDoChamado key={chamadoAberto} chamadoId={chamadoAberto} /> : null}
 
       {abrindo ? (
         <DialogoAbrirChamado
