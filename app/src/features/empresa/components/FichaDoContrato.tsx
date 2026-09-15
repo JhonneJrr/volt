@@ -56,6 +56,8 @@ import {
   usePreviaDeFatura,
 } from '../../../lib/hooks/useFaturamento';
 import { usePedidos } from '../../../lib/hooks/useVendas';
+import { SecaoPacoteDeHoras } from './suporte/SecaoPacoteDeHoras';
+import { SecaoFechamentosDeHoras } from './suporte/SecaoFechamentosDeHoras';
 import type {
   Aditivo,
   AlteracaoDeContrato,
@@ -186,6 +188,8 @@ export function FichaDoContrato({
         nomeDoMembro={nomeDoMembro}
       />
       <SecaoPlanoDeCobranca contrato={contrato} espacoId={espacoId} podeGerir={podeGerir} hoje={hoje} vinculo={vinculo} />
+      <SecaoPacoteDeHoras contrato={contrato} espacoId={espacoId} situacao={situacao} vinculo={vinculo} />
+      <SecaoFechamentosDeHoras contrato={contrato} vinculo={vinculo} />
       <SecaoFaturasDoContrato
         contrato={contrato}
         espacoId={espacoId}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { GlassCard, cn } from '../../components/ui';
+import { Button, GlassCard, cn } from '../../components/ui';
 import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { DialogoEmitirFatura } from './components/DialogoEmitirFatura';
 import { QuadroDeTributos } from './components/QuadroDeTributos';
@@ -8,6 +8,7 @@ import { useClientes } from '../../lib/hooks/useComercial';
 import { useContas } from '../../lib/hooks/useContas';
 import { useMeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import { ehTabelaAusente, useCobrancasFaturaveis, useCreditosDaFatura, useFaturasDoPeriodo, useItensDaFatura } from '../../lib/hooks/useFaturamento';
+import { useHorasAFaturar } from '../../lib/hooks/useSuporte';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 import {
   estadoDoTituloDaFatura,
@@ -89,6 +90,18 @@ export function FaturamentoPage() {
 
   const grupos = useMemo(() => agruparPorCliente(cobrancas.data ?? []), [cobrancas.data]);
 
+  // D11 do plano: o cliente com SÓ horas pendentes (sem cobrança de plano)
+  // também abre o diálogo de emissão -- senão o excedente/atendimento dele
+  // nunca vira fatura.
+  const horas = useHorasAFaturar(espacoId);
+  const clientesSoComHoras = useMemo(() => {
+    const comCobranca = new Set(grupos.map((g) => g.clienteId));
+    const mapa = new Map<UUID, string>();
+    for (const e of horas.data?.excedentes ?? []) if (!comCobranca.has(e.cliente_id)) mapa.set(e.cliente_id, e.cliente_nome);
+    for (const a of horas.data?.atendimentos ?? []) if (!comCobranca.has(a.cliente_id)) mapa.set(a.cliente_id, a.cliente_nome);
+    return [...mapa.entries()].map(([clienteId, clienteNome]) => ({ clienteId, clienteNome }));
+  }, [grupos, horas.data]);
+
   const [clienteParaEmitir, setClienteParaEmitir] = useState<GrupoDeCliente | null>(null);
 
   const cobrancasTabelaAusente = cobrancas.isError && ehTabelaAusente(cobrancas.error);
@@ -161,6 +174,26 @@ export function FaturamentoPage() {
             ))}
           </div>
         )}
+
+        {/* D11: cliente sem cobrança de plano, mas com horas (excedente ou
+            atendimento sem contrato) pendentes -- aparece nos DOIS ramos
+            acima (lista vazia ou preenchida), nunca escondido atrás deles. */}
+        {clientesSoComHoras.length > 0 ? (
+          <ul data-testid="faturamento-clientes-so-horas" className="flex flex-col border-t border-border-glass p-5 sm:p-6">
+            {clientesSoComHoras.map((c) => (
+              <li key={c.clienteId} className="flex min-h-11 items-center justify-between gap-2 py-1 text-sm">
+                <span className="text-text-primary">{c.clienteNome} — horas a faturar</span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setClienteParaEmitir({ clienteId: c.clienteId, clienteNome: c.clienteNome, contratos: [], cobrancas: [] })}
+                >
+                  Emitir fatura
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </GlassCard>
 
       <GlassCard padding="none" className="overflow-x-auto" data-testid="faturamento-faturas-do-periodo">

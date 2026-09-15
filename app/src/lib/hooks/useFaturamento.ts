@@ -125,13 +125,25 @@ export function usePreviaDeFatura() {
   });
 }
 
-/** Prefixo, sem contratoId/clienteId: invalida TODOS os recortes de uma vez -- molde de `invalidarContratosEPedidos` (`useContratos.ts:137-144`). Uma fatura consolidada (N5) pode alcancar cobrancas de mais de um contrato. */
+/**
+ * Prefixo, sem contratoId/clienteId: invalida TODOS os recortes de uma vez --
+ * molde de `invalidarContratosEPedidos` (`useContratos.ts:137-144`). Uma
+ * fatura consolidada (N5) pode alcancar cobrancas de mais de um contrato.
+ *
+ * 🔴 **T12, achado da revisão da T8:** `emitir_fatura`/`cancelar_fatura`
+ * também gravam/limpam `fatura_item_id` em fechamentos (`p_fechamentos`) e
+ * apontamentos (`p_apontamentos`, §7.6/§7.7) -- sem invalidar a chave de
+ * `useHorasAFaturar` (`CHAVE_SUPORTE = ['suporte']`, `useSuporte.ts:25/69`),
+ * a lista "a faturar" do diálogo continuaria mostrando horas já faturadas
+ * (ou, num cancelamento, esconderia horas que voltaram a "a faturar").
+ */
 function invalidarFaturamento(queryClient: ReturnType<typeof useQueryClient>, espacoId: UUID | null): void {
   queryClient.invalidateQueries({ queryKey: [...CHAVE_FATURAS, 'contrato'] });
   queryClient.invalidateQueries({ queryKey: [...CHAVE_FATURAS, 'cliente'] });
   // Chave de `useCobrancasDoContrato` (`useContratos.ts:115-121`) -- `faturada_em` mudou.
   queryClient.invalidateQueries({ queryKey: ['contratos', 'cobrancas'] });
   queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, espacoId] });
+  queryClient.invalidateQueries({ queryKey: ['suporte', 'a-faturar'] });
 }
 
 /**

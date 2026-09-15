@@ -4,7 +4,9 @@ import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../compone
 import { Dialog } from '../../gastos/components/Dialog';
 import { RodapeTributosDaPrevia } from './RodapeTributosDaPrevia';
 import { useEmitirFatura, usePreviaDeFatura } from '../../../lib/hooks/useFaturamento';
+import { useHorasAFaturar } from '../../../lib/hooks/useSuporte';
 import { traduzirErroDeFatura, type CobrancaFaturavel, type ResultadoPrevia } from '../../../lib/services/faturamento';
+import { formatarMinutos } from '../../../lib/suporte';
 import { formatBRL, parseValorBRL } from '../../../lib/format';
 import type { Conta } from '../../../types/conta';
 import type { DataISO, UUID } from '../../../types';
@@ -73,6 +75,32 @@ export function DialogoEmitirFatura({
   const previa = usePreviaDeFatura();
   const emitir = useEmitirFatura(espacoId);
 
+  // ── Horas (§7.6/§7.7, §9.4, T12) -- as duas seções marcadas por padrão ────
+  const horas = useHorasAFaturar(espacoId);
+  const excedentesDoCliente = useMemo(
+    () => (horas.data?.excedentes ?? []).filter((e) => e.cliente_id === clienteId),
+    [horas.data, clienteId],
+  );
+  const atendimentosDoCliente = useMemo(
+    () => (horas.data?.atendimentos ?? []).filter((a) => a.cliente_id === clienteId),
+    [horas.data, clienteId],
+  );
+  const semValorHora = (horas.data?.valor_hora_avulsa ?? null) === null;
+  // Marcadas por padrão (§9.4): guardamos quem foi DESMARCADO.
+  const [fechDesmarcados, setFechDesmarcados] = useState<Set<UUID>>(new Set());
+  const [atdDesmarcados, setAtdDesmarcados] = useState<Set<UUID>>(new Set());
+  const fechamentosSelecionados = useMemo(
+    () => excedentesDoCliente.filter((e) => !fechDesmarcados.has(e.fechamento_id)).map((e) => e.fechamento_id),
+    [excedentesDoCliente, fechDesmarcados],
+  );
+  const apontamentosSelecionados = useMemo(
+    () =>
+      semValorHora
+        ? []
+        : atendimentosDoCliente.filter((a) => !atdDesmarcados.has(a.chamado_id)).flatMap((a) => a.apontamento_ids),
+    [atendimentosDoCliente, atdDesmarcados, semValorHora],
+  );
+
   const [vencimento, setVencimento] = useState<string>(vencimentoPadrao);
   const [contaId, setContaId] = useState<string>('');
   const [observacao, setObservacao] = useState('');
@@ -115,7 +143,14 @@ export function DialogoEmitirFatura({
   // cada tecla do campo de item avulso.
   useEffect(() => {
     if (!open) return;
-    if (cobrancaIds.length === 0 && itensAvulsosValidos.length === 0) return;
+    if (
+      cobrancaIds.length === 0 &&
+      itensAvulsosValidos.length === 0 &&
+      fechamentosSelecionados.length === 0 &&
+      apontamentosSelecionados.length === 0
+    ) {
+      return;
+    }
     if (vencimento === '') return;
     const t = setTimeout(() => {
       previa.mutate({
@@ -123,11 +158,21 @@ export function DialogoEmitirFatura({
         cobrancas: cobrancaIds.length > 0 ? cobrancaIds : null,
         itens_avulsos: itensAvulsosValidos.length > 0 ? itensAvulsosValidos : null,
         vencimento: vencimento as DataISO,
+        fechamentos: fechamentosSelecionados,
+        apontamentos: apontamentosSelecionados,
       });
     }, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, clienteId, vencimento, JSON.stringify(cobrancaIds), JSON.stringify(itensAvulsosValidos)]);
+  }, [
+    open,
+    clienteId,
+    vencimento,
+    JSON.stringify(cobrancaIds),
+    JSON.stringify(itensAvulsosValidos),
+    JSON.stringify(fechamentosSelecionados),
+    JSON.stringify(apontamentosSelecionados),
+  ]);
 
   // `previaDeFatura` (services/faturamento.ts) já declara `Promise<ResultadoPrevia>`
   // -- sem cast: o cast manual era o próprio defeito do fato 1 (T9), porque
@@ -135,7 +180,11 @@ export function DialogoEmitirFatura({
   // TypeScript reclamar.
   const resultado = previa.data;
   const previaPronta = resultado !== undefined && !previa.isPending;
-  const semNadaSelecionado = cobrancaIds.length === 0 && itensAvulsosValidos.length === 0;
+  const semNadaSelecionado =
+    cobrancaIds.length === 0 &&
+    itensAvulsosValidos.length === 0 &&
+    fechamentosSelecionados.length === 0 &&
+    apontamentosSelecionados.length === 0;
 
   function adicionarAvulso() {
     setItensAvulsos((prev) => [...prev, { descricao: '', valor: '', vencimento: '' }]);
@@ -160,6 +209,8 @@ export function DialogoEmitirFatura({
         observacao: observacao.trim() === '' ? null : observacao.trim(),
         // Nula na porta B (a aba Faturamento) -- o nulo É DADO.
         contrato_origem_id: null,
+        fechamentos: fechamentosSelecionados,
+        apontamentos: apontamentosSelecionados,
       },
       { onSuccess: () => onClose() },
     );
@@ -335,6 +386,80 @@ export function DialogoEmitirFatura({
             className="min-h-16 w-full resize-y rounded-control border border-border-glass bg-surface px-4 py-2.5 text-sm text-text-primary backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-[var(--duration-fast)] ease-glass outline-none placeholder:text-text-muted focus:border-accent focus:bg-surface-strong focus:ring-2 focus:ring-accent/40"
           />
         </div>
+
+        {/* ── Horas (§7.6/§7.7, §9.4) -- marcadas por padrão; desmarcar tira do
+            `fechamentos`/`apontamentos` da prévia E da emissão (mesma seleção
+            nas duas, N6). ── */}
+        {excedentesDoCliente.length > 0 ? (
+          <fieldset data-testid="emissao-horas-excedentes" className="flex flex-col gap-2">
+            <legend className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+              Horas excedentes a faturar
+            </legend>
+            <ul className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-3 text-sm">
+              {excedentesDoCliente.map((e) => (
+                <li key={e.fechamento_id}>
+                  <label className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5">
+                    <input
+                      type="checkbox"
+                      checked={!fechDesmarcados.has(e.fechamento_id)}
+                      onChange={() =>
+                        setFechDesmarcados((prev) => {
+                          const novo = new Set(prev);
+                          if (novo.has(e.fechamento_id)) novo.delete(e.fechamento_id);
+                          else novo.add(e.fechamento_id);
+                          return novo;
+                        })
+                      }
+                      className="size-4 accent-accent-strong focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                    />
+                    <span className="text-text-secondary">
+                      Contrato #{e.contrato_numero ?? '?'} · {e.periodo_inicio.split('-').reverse().join('/')} a{' '}
+                      {e.periodo_fim.split('-').reverse().join('/')} · {String(e.excedente_horas).replace('.', ',')} h
+                    </span>
+                    <span className="num font-dado ml-auto tabular-nums text-text-primary">{formatBRL(Number(e.valor_excedente))}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        ) : null}
+
+        {atendimentosDoCliente.length > 0 ? (
+          <fieldset data-testid="emissao-atendimentos-sem-contrato" disabled={semValorHora} className="flex flex-col gap-2">
+            <legend className="text-[9.5px] font-semibold tracking-[0.16em] text-text-muted uppercase">
+              Atendimentos sem contrato a faturar
+            </legend>
+            {semValorHora ? (
+              <p role="alert" className="text-sm text-warning">
+                Sem valor da hora avulsa: configure em Perfil › Suporte para faturar atendimento sem contrato.
+              </p>
+            ) : null}
+            <ul className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-3 text-sm">
+              {atendimentosDoCliente.map((a) => (
+                <li key={a.chamado_id}>
+                  <label className="flex min-h-11 items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={!semValorHora && !atdDesmarcados.has(a.chamado_id)}
+                      onChange={() =>
+                        setAtdDesmarcados((prev) => {
+                          const novo = new Set(prev);
+                          if (novo.has(a.chamado_id)) novo.delete(a.chamado_id);
+                          else novo.add(a.chamado_id);
+                          return novo;
+                        })
+                      }
+                      className="size-4 accent-accent-strong focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                    />
+                    <span className="text-text-secondary">
+                      #{a.chamado_numero} {a.chamado_titulo} · {formatarMinutos(a.minutos)}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        ) : null}
 
         <PreviaDeFatura
           resultado={resultado}

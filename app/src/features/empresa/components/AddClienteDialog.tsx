@@ -5,6 +5,7 @@ import { Button, CLASSE_SELECT_VIDRO, Input } from '../../../components/ui';
 import { Dialog } from '../../gastos/components/Dialog';
 import { BotaoDestrutivo } from '../../gastos/components/ConfirmDialog';
 import { CHAVE_CLIENTES, CHAVE_DOCUMENTO_CLIENTE, useDocumentoDoCliente } from '../../../lib/hooks';
+import { ContatosDoCliente } from './suporte/ContatosDoCliente';
 import { avisar } from '../../../lib/avisos';
 import { mensagemDoBanco, MSG_DV_INVALIDO } from '../../../lib/onboarding';
 import {
@@ -708,6 +709,12 @@ export function AddClienteDialog({
             </select>
           </div>
         </div>
+
+        {/* ── Contatos (§9.4, `8.1`) -- SÓ EM EDIÇÃO: um cliente ainda não
+            salvo não tem `id` para `cliente_contatos.cliente_id` apontar. ── */}
+        {registroEmEdicao && espacoId ? (
+          <ContatosDoCliente espacoId={espacoId} clienteId={registroEmEdicao.id} podeEditar={podeEditarCliente} />
+        ) : null}
 
         {/* ── Documento (`5.5`) -- grava em `cliente_documentos`, nao em
             `clientes`, e pela RPC `gravar_documento_de_cliente` (§4.5) desde a
