@@ -58,6 +58,11 @@ for (const caso of CASOS.somar) {
 }
 
 for (const caso of CASOS.entre) {
+  // Fica vermelha por: fuso resolvido em UTC (o caso de NY erra por 1h --
+  // esperado 120, UTC devolveria 60 ou 180 dependendo do lado do DST), modo
+  // trocado (120 uteis vira 3840 corridas ou vice-versa, casos 1 e 2 se
+  // confundem), ou janela de expediente ignorada (a pausa de sexta a segunda
+  // contaria como se o fim de semana tivesse expediente).
   test(`minutosEntre -- ${caso.nome}`, () => {
     expect(minutosEntre(caso.de, caso.ate, caso.modo, calendario(caso.calendario, caso.feriados))).toBe(caso.esperado);
   });
