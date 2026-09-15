@@ -1,29 +1,45 @@
 # RETOMAR AQUI
 
-## ✅ FASE FISCAL FECHADA — IMPLEMENTADA, sem publicar e sem aplicar (14/09)
+## ✅ FASE FISCAL FECHADA, APLICADA E PUBLICADA — 14/09
 
 Fecha o setor **11 — Fiscal**: `11.1`–`11.3` cobertos (parametrização, cálculo
 de tributos, retenções na fonte); `11.4`–`11.6` marcados **NÃO COBERTO**, com
-motivo (`docs/MAPA-DE-PROCESSOS.md:75`). Treze tarefas, do `f84202f` ao
-`06682bc`.
+motivo (`docs/MAPA-DE-PROCESSOS.md:75`). Catorze tarefas, do `f84202f` ao
+`06682bc`, mais a T14 (aplicação e publicação).
 
-🔴 🔴 🔴 **A `0061` e a `0062` NÃO ESTÃO APLICADAS EM PRODUÇÃO. NADA DESTA
-FASE FOI PUBLICADO NO `master`.** ⚠️ **A branch NÃO fica só local** — ela
-existe em `origin/worktree-empresa-polimento`, parada no último push em
-`517cad6` (fim da T6); confira a distância com `git status`, que muda a cada
-commit. Os commits da T7 em diante, inclusive este fecho,
-estão só no worktree local; publicar exige a palavra do dono na hora.
+✅ **A `0061` e a `0062` ESTÃO APLICADAS EM PRODUÇÃO, e a fase ESTÁ PUBLICADA
+NO `master`** (14/09, autorizada pelo dono na hora, em horário comercial — o
+pré-voo mediu que `contratos` estava vazia em produção). `0061` aplicada com
+COMMIT às 11:58:43 (o enum `permissao_cargo` foi de 13 para 15 valores);
+`0062` rodou as 106 instruções num único `BEGIN`/`COMMIT`, sem erro, COMMIT às
+11:59:10. Antes da aplicação o projeto Supabase estava PAUSADO (`INACTIVE`) e
+foi reativado pela Management API (`POST /v1/projects/<ref>/restore`), levando
+cerca de 5 minutos até `ACTIVE_HEALTHY`. Push `5b2ff93..81aaae4` para
+`master`, deploy da Vercel com sucesso. Relatório completo do pré-voo e da
+aplicação: `.superpowers/sdd/2026-09-08-fiscal/task-14-preflight.md`.
 
-🔴 **MIGRATION PRIMEIRO, DEPLOY DEPOIS — e a janela entre as duas tem de ser
-de MINUTOS, não horas.** `0061` numa transação (os dois verbos, uma
-instrução por verbo — mais que isso levanta `55P04`), `0062` noutra,
-instrução por instrução. **Na janela entre a `0062` aplicada e o front no
-ar, a fatura já nasce com retenção e a tela antiga não a mostra** — o
-operador vê a fatura de sempre e uma despesa pendente que não pediu.
-Detalhe completo, com o pré-voo e o ensaio a seco: `docs/PENDENTE-DO-DONO.md`,
-item 37.
+**A foto de depois, limpa:** `emitir_fatura` com 1 assinatura só; o marcador
+`-- 0062 ` presente nas 4 funções; `parametrizar_fiscal` e `gerir_clientes`
+nos 3 Admins; as 3 tabelas novas só com `SELECT` para `authenticated`
+(`anon` ausente); 1 policy em `faturas`, 4 em `clientes`.
 
-### As treze tarefas
+🔴 **O que continua pendente do dono:**
+1. **Parametrizar o fiscal de cada espaço antes de faturar** — sem parâmetro
+   a fatura é recusada (fail-closed, §13.2 da spec; é o comportamento
+   pedido, não efeito colateral, e é o bloqueio que a `0062` cria no minuto
+   seguinte à aplicação para todo espaço com contrato vivo).
+2. **Marcar os dois verbos novos** (`parametrizar_fiscal`, `gerir_clientes`)
+   nos cargos que não são Admin — item 38 do `PENDENTE-DO-DONO.md`.
+   `gerir_clientes` é urgente: sem ele o operador não preenche o CNPJ do
+   tomador e a emissão de fatura recusa.
+3. **Rodar o roteiro manual de 10 passos** abaixo — agora é possível, o
+   código está no ar.
+
+⚠️ **A próxima fase já está em curso:** o setor **8 — Suporte**, no worktree
+`suporte`, spec em `docs/superpowers/specs/2026-09-14-suporte-fase1-design.md`
+(plano ainda sendo escrito).
+
+### As catorze tarefas
 
 | | Tarefa | Commits |
 |---|---|---|
@@ -40,7 +56,7 @@ item 37.
 | ✅ | T11 o quadro "Tributos e retenções" | `54e5e7b`, `8d71075` |
 | ✅ | T12 o smoke de browser | `5f690aa` |
 | ✅ | T13 este fecho | commit deste turno |
-| 🔒 | T14 aplicar `0061`/`0062` em produção — **exige a palavra do dono na hora e janela fora do expediente** | — |
+| ✅ | T14 aplicar `0061`/`0062` em produção e publicar — autorizada pelo dono na hora, horário comercial | `0061`/`0062` + push `5b2ff93..81aaae4` |
 
 ### O portão do fecho (rodado pelo orquestrador, em foreground, 14/09)
 

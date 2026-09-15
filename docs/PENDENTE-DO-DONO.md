@@ -162,34 +162,6 @@ deveria ver **para a fase**. Não é bug de tela, é vazamento.
    sumiu no corte de 05/09 e voltou nesta fase; é a razão de a primeira
    pergunta abaixo ter ido a pesquisa em vez de palpite.
 
-### 37. 🔴 Aplicar a `0061` e a `0062` em produção (fase Fiscal, T14)
-
-**O que fazer:** as DUAS migrations, **NUNCA na mesma transação**, com o
-pré-voo do §10.2 da spec dias antes e a janela **fora do expediente**.
-`0061` primeiro (os dois verbos, uma instrução por verbo — mais que isso
-levanta `55P04`), `0062` depois, instrução por instrução, com ensaio a seco
-e conferência de `rowCount`.
-
-**Por que só você:** exige autorização explícita na hora, naquela conversa —
-nenhum plano deste repo autoriza aplicação sozinho.
-
-🔴 **O bloqueio que a `0062` cria no minuto seguinte à aplicação:** todo
-espaço com contrato vivo fica **impedido de faturar** até alguém preencher
-os parâmetros fiscais dele. **É o comportamento pedido (§3.5), não efeito
-colateral** — a condição de parada do passo 1 do roteiro abaixo é ter os
-parâmetros **em mãos** antes de abrir a janela.
-
-🔴 **E o front tem de subir logo depois, em MINUTOS, não horas:** entre a
-`0062` aplicada e o deploy do front, o front antigo continua chamando
-`emitir_fatura`, que já cria título de retenção — e não o mostra. O operador
-vê a fatura de sempre e uma despesa pendente que não pediu.
-
-**Custo de não fazer:** a fase inteira continua fora do ar; Faturamento
-segue publicado sem os tributos, que é o estado de hoje.
-
-**Detalhe:** `docs/superpowers/specs/2026-09-07-fiscal-design.md`, §10 e §15
-(passos 1 a 6); `docs/ROADMAP-EMPRESA.md`, seção "Da fase Fiscal".
-
 ### 38. 🔴 Dar `parametrizar_fiscal` e/ou `gerir_clientes` aos cargos que não são o Admin (dívida 213)
 
 **É de OPERAÇÃO, não de revisão.** O Admin recebe os dois verbos pela
@@ -394,11 +366,11 @@ migrations `0059`/`0060` NÃO estão aplicadas** (item 22 acima) — Faturamento
 não entra em produção até isso acontecer, e a ordem migration-antes-de-deploy
 vale em dobro aqui por causa do acoplamento de `pedidos.ts` (item 23).
 
-✅ **Fiscal (setor 11) foi implementado em 08/09**, sobre as RPCs de
-Faturamento que a fase anterior criou. 🔴 **As migrations `0061`/`0062` NÃO
-estão aplicadas** (item 37 acima) — Fiscal não entra em produção até isso
-acontecer, e a janela entre `0062` e o deploy do front tem de ser minutos
-(item 37).
+✅ **Fiscal (setor 11) foi implementado em 08/09 e está em produção desde
+14/09** — as migrations `0061`/`0062` foram aplicadas (COMMIT às 11:58:43 e
+11:59:10) e a fase foi publicada no `master` (push `5b2ff93..81aaae4`). Ver
+o item 39 acima (prova pendente do dono) e `docs/ROADMAP-EMPRESA.md`, seção
+"Da fase Fiscal".
 
 **Ordem que respeita a dependência:** ~~Contratos fase 2~~ → ~~Faturamento~~ →
 ~~Fiscal~~ → **Suporte** → Renovação e CS.

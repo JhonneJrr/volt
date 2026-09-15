@@ -114,7 +114,7 @@ logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 | **14** Pessoas | 🟡 parcial | só cadastro e cargo (`14.2`) |
 | **6** Contratos | ✅ completo | os sete microprocessos, fases 1 e 2 (`0056`–`0058`) — **em produção desde 06/09** |
 | **10** Faturamento | ✅ `10.1`–`10.5` | fatura, título a receber, pro rata, void e nota de crédito (`0059`/`0060`) — **em produção desde 07/09**; `10.6` (envio) fora por decisão do dono |
-| **11** Fiscal | 🟡 `11.1`–`11.3` | parametrização, cálculo de tributos e retenções na fonte (`0061`/`0062`) — **IMPLEMENTADA, sem publicar e sem aplicar** (08/09); `11.4`–`11.6` fora, motivos na lista de setores acima |
+| **11** Fiscal | ✅ `11.1`–`11.3` | parametrização, cálculo de tributos e retenções na fonte (`0061`/`0062`) — **em produção desde 14/09**; `11.4`–`11.6` fora, motivos na lista de setores acima |
 | **8, 9, 15** | ⬜ zerados | Suporte, CS, Compras |
 | **16, 17** | ⛔ fora de escopo | TI e Jurídico, por decisão do dono |
 
