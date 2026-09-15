@@ -9,7 +9,7 @@ import {
   ROTULO_ESTADO_SLA, ROTULO_PRIORIDADE, ROTULO_STATUS_CHAMADO,
   type EstadoDeSla, type PrioridadeChamado, type StatusChamado,
 } from '../../lib/suporte';
-import type { FiltroDaFila, FiltroResponsavel } from '../../lib/services/suporte';
+import { traduzirErroDeSuporte, type FiltroDaFila, type FiltroResponsavel } from '../../lib/services/suporte';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 import type { MeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import type { Permissao } from '../../lib/permissoes';
@@ -88,23 +88,33 @@ export function SuportePage() {
             <h1 className="text-lg font-semibold text-text-primary">Suporte</h1>
           </div>
           {podeAtender ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button data-testid="suporte-abrir-chamado" size="sm" onClick={() => setAbrindo(true)}>
-                Abrir chamado
-              </Button>
-              <Button
-                data-testid="suporte-pegar-proximo"
-                size="sm"
-                variant="secondary"
-                disabled={filtro.setorId === null || pegar.isPending}
-                title={filtro.setorId === null ? 'Escolha a fila (setor) para pegar o próximo' : undefined}
-                onClick={() => {
-                  if (filtro.setorId === null) return;
-                  pegar.mutate(filtro.setorId, { onSuccess: (id) => { if (id) abrirFicha(id); } });
-                }}
-              >
-                Pegar o próximo
-              </Button>
+            <div className="flex flex-col items-end gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button data-testid="suporte-abrir-chamado" size="sm" onClick={() => setAbrindo(true)}>
+                  Abrir chamado
+                </Button>
+                <Button
+                  data-testid="suporte-pegar-proximo"
+                  size="sm"
+                  variant="secondary"
+                  disabled={filtro.setorId === null || pegar.isPending}
+                  title={filtro.setorId === null ? 'Escolha a fila (setor) para pegar o próximo' : undefined}
+                  onClick={() => {
+                    if (filtro.setorId === null) return;
+                    pegar.mutate(filtro.setorId, { onSuccess: (id) => { if (id) abrirFicha(id); } });
+                  }}
+                >
+                  Pegar o próximo
+                </Button>
+              </div>
+              {/* A mutação já toasta (`useSuporte.ts`), mas o toast some sozinho --
+                  a mensagem AQUI fica visível perto do botão até a próxima tentativa
+                  (molde do `abrir.isError` de `DialogoAbrirChamado.tsx`). */}
+              {pegar.isError ? (
+                <p role="alert" className="text-sm text-negative">{traduzirErroDeSuporte(pegar.error)}</p>
+              ) : pegar.isSuccess && pegar.data === null ? (
+                <p role="status" className="text-sm text-text-secondary">Não há chamado sem responsável neste setor.</p>
+              ) : null}
             </div>
           ) : null}
         </div>

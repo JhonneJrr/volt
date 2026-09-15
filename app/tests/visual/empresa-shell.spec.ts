@@ -35,7 +35,7 @@ test('a barra lateral cabe em 1280px sem overflow horizontal', async ({ page }) 
   expect(larguras.scroll).toBeLessThanOrEqual(larguras.cliente);
 });
 
-test('os treze itens da navegação estão visíveis ao mesmo tempo', async ({ page }) => {
+test('os catorze itens da navegação estão visíveis ao mesmo tempo', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/__preview/empresa');
 
