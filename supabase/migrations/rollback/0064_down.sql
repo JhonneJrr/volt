@@ -11,6 +11,33 @@
 -- === DOWN-T5 (a T5 escreve aqui) ===
 
 -- === DOWN-T4 (a T4 escreve aqui) ===
+drop view if exists public.chamados_com_sla;
+drop function if exists public.previa_de_vencimentos(uuid, timestamptz);
+drop function if exists public.definir_configuracao_suporte(uuid, numeric);
+drop function if exists public.salvar_politica_sla(uuid, jsonb, jsonb);
+drop function if exists public.remover_feriado(uuid);
+drop function if exists public.salvar_feriado(uuid, date, text);
+drop function if exists public.salvar_calendario(uuid, uuid, text, text, jsonb, boolean);
+drop function if exists public.exigir_gerir_suporte(uuid);
+drop function if exists public.reabrir_chamado(uuid, text);
+drop function if exists public.homologar_chamado(uuid, uuid, public.origem_chamado);
+drop function if exists public.resolver_chamado(uuid, text);
+drop function if exists public.mudar_prioridade_chamado(uuid, public.prioridade_chamado, text);
+drop function if exists public.pegar_proximo_chamado(uuid);
+drop function if exists public.atribuir_chamado(uuid, uuid);
+drop function if exists public.escalonar_chamado(uuid, public.nivel_atendimento, text, uuid);
+drop function if exists public.mudar_status_chamado(uuid, public.status_chamado, text);
+drop function if exists public.responder_chamado(uuid, text, boolean);
+drop function if exists public.abrir_chamado(uuid, uuid, jsonb, uuid, uuid, public.origem_chamado, public.prioridade_chamado, text, text, text, boolean, uuid);
+drop function if exists public.chamado_para_escrita(uuid, public.permissao_cargo);
+drop function if exists public.estado_de_sla(timestamptz, timestamptz, timestamptz, boolean, timestamptz);
+drop function if exists public.vencimentos_pelo_snapshot(timestamptz, jsonb, public.prioridade_chamado, integer);
+drop function if exists public.snapshot_de_politica(uuid);
+drop function if exists public.minutos_entre(timestamptz, timestamptz, public.modo_contagem_sla, uuid);
+drop function if exists public.somar_minutos(timestamptz, integer, public.modo_contagem_sla, uuid);
+drop table if exists public.chamado_interacoes;
+drop function if exists public.status_efetivo_do_chamado(public.chamados);
+drop table if exists public.chamados;
 
 -- === DOWN-T3 ===
 drop trigger if exists trg_semear_suporte_do_espaco on public.espacos;

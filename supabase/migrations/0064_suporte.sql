@@ -422,6 +422,1357 @@ end $$;
 
 
 -- === Bloco T4: chamados, calendario e ciclo -- ESCRITO NA T4. NAO REMOVER. ===
+--  `chamados` (4.11). SELADA: toda escrita e RPC security definer. Motivo de
+-- dominio: o SLA e compromisso com o cliente, e um update direto em
+-- `primeira_resposta_em` ou `status` apagaria a prova do cumprimento.
+create table if not exists public.chamados (
+  id                         uuid        primary key default gen_random_uuid(),
+  espaco_id                  uuid        not null references public.espacos (id) on delete cascade,
+  numero                     integer     not null,
+  cliente_id                 uuid        not null,
+  contato_id                 uuid,
+  contrato_id                uuid,
+  setor_id                   uuid        not null,
+  titulo                     text        not null,
+  descricao                  text        not null,
+  origem                     public.origem_chamado     not null,
+  categoria                  text,
+  prioridade                 public.prioridade_chamado not null default 'normal',
+  nivel                      public.nivel_atendimento  not null default 'n1',
+  status                     public.status_chamado     not null default 'novo',
+  responsavel_id             uuid        references auth.users (id) on delete set null,
+  --  REFERENCIA de trilha. O prazo NAO a le: le o snapshot.
+  politica_sla_id            uuid,
+  sla_snapshot               jsonb       not null,
+  primeira_resposta_vence_em timestamptz not null,
+  resolucao_vence_em         timestamptz not null,
+  primeira_resposta_em       timestamptz,
+  pausado_desde              timestamptz,
+  pausa_acumulada_min        integer     not null default 0 check (pausa_acumulada_min >= 0),
+  resolvido_em               timestamptz,
+  solucao                    text,
+  homologado_em              timestamptz,
+  homologado_por_contato_id  uuid,
+  homologacao_via            public.origem_chamado,
+  encerrado_em               timestamptz,
+  continuacao_de_id          uuid,
+  faturavel                  boolean     not null default true,
+  criado_em                  timestamptz not null default now(),
+  criado_por                 uuid        references auth.users (id) on delete set null,
+  constraint chamados_titulo_tamanho check (length(btrim(titulo)) between 1 and 200),
+  constraint chamados_descricao_nao_vazia check (length(btrim(descricao)) > 0),
+  constraint chamados_contato_obrigatorio check (origem = 'interno' or contato_id is not null),
+  constraint chamados_pausa_coerente check ((status = 'aguardando_cliente') = (pausado_desde is not null)),
+  constraint chamados_resolvido_tem_solucao
+    check (status <> 'resolvido' or (resolvido_em is not null and length(btrim(coalesce(solucao, ''))) > 0)),
+  --  `encerrado_em` so em cancelamento ou homologacao (4.11). O encerrado por
+  -- DECURSO continua `resolvido` na coluna e sem `encerrado_em` (3 P3).
+  constraint chamados_encerrado_datado check ((status in ('encerrado', 'cancelado')) = (encerrado_em is not null)),
+  constraint chamados_homologacao_coerente
+    check ((homologado_em is null) = (homologado_por_contato_id is null)
+           and (homologado_em is null) = (homologacao_via is null)),
+  constraint chamados_snapshot_forma
+    check (jsonb_typeof(sla_snapshot) = 'object' and sla_snapshot ? 'calendario_id'
+           and sla_snapshot ? 'dias_para_encerrar' and sla_snapshot ? 'metas')
+);
+create unique index if not exists uq_chamados_espaco_id on public.chamados (espaco_id, id);
+create unique index if not exists uq_chamados_numero    on public.chamados (espaco_id, numero);
+create index if not exists idx_chamados_fila            on public.chamados (espaco_id, setor_id, status);
+create index if not exists idx_chamados_vence_primeiro  on public.chamados (resolucao_vence_em)
+  where status in ('novo', 'em_atendimento');
+create index if not exists idx_chamados_cliente         on public.chamados (espaco_id, cliente_id);
+create index if not exists idx_chamados_contrato        on public.chamados (espaco_id, contrato_id);
+
+--  `chamado_interacoes` (4.12). APPEND-ONLY E SELADA.
+create table if not exists public.chamado_interacoes (
+  id          uuid        primary key default gen_random_uuid(),
+  chamado_id  uuid        not null,
+  espaco_id   uuid        not null references public.espacos (id) on delete cascade,
+  tipo        public.tipo_interacao not null,
+  texto       text,
+  de_valor    text,
+  para_valor  text,
+  autor_id    uuid        references auth.users (id) on delete set null,
+  criado_em   timestamptz not null default now(),
+  constraint chamado_interacoes_texto_obrigatorio
+    check (tipo not in ('escalonamento', 'resposta_publica', 'nota_interna', 'reabertura')
+           or length(btrim(coalesce(texto, ''))) > 0)
+);
+create index if not exists idx_chamado_interacoes_linha on public.chamado_interacoes (chamado_id, criado_em);
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'fk_chamado_cliente') then
+    alter table public.chamados add constraint fk_chamado_cliente
+      foreign key (espaco_id, cliente_id) references public.clientes (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_chamado_contato') then
+    alter table public.chamados add constraint fk_chamado_contato
+      foreign key (espaco_id, contato_id) references public.cliente_contatos (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_chamado_homologado_por') then
+    alter table public.chamados add constraint fk_chamado_homologado_por
+      foreign key (espaco_id, homologado_por_contato_id) references public.cliente_contatos (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_chamado_contrato') then
+    alter table public.chamados add constraint fk_chamado_contrato
+      foreign key (espaco_id, contrato_id) references public.contratos (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_chamado_setor') then
+    alter table public.chamados add constraint fk_chamado_setor
+      foreign key (espaco_id, setor_id) references public.setores (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_chamado_politica') then
+    alter table public.chamados add constraint fk_chamado_politica
+      foreign key (espaco_id, politica_sla_id) references public.politicas_sla (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_chamado_continuacao') then
+    alter table public.chamados add constraint fk_chamado_continuacao
+      foreign key (espaco_id, continuacao_de_id) references public.chamados (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_interacao_chamado') then
+    alter table public.chamado_interacoes add constraint fk_interacao_chamado
+      foreign key (espaco_id, chamado_id) references public.chamados (espaco_id, id) on delete cascade;
+  end if;
+end $$;
+
+
+--  O RELOGIO (6.1). Em horas uteis anda janela a janela NO FUSO DO CALENDARIO,
+-- pulando feriado, com limite de 400 dias. O calendario e lido VIVO (feriado
+-- cadastrado depois vale para chamado aberto -- 3 P2). Espelho em lib/suporte.ts,
+-- provado pela MESMA tabela de casos (C10).
+create or replace function public.somar_minutos(
+  p_inicio timestamptz, p_minutos integer, p_modo public.modo_contagem_sla, p_calendario uuid)
+returns timestamptz
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_limite constant integer := 400;
+  c_dias   constant text[]  := array['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+  v_fuso     text;
+  v_janelas  jsonb;
+  v_local    timestamp;
+  v_dia      date;
+  v_i        integer;
+  v_restante numeric;
+  v_par      jsonb;
+  v_ini      timestamp;
+  v_fim      timestamp;
+  v_cursor   timestamp;
+  v_disp     numeric;
+begin
+  if p_inicio is null or p_minutos is null or p_modo is null then
+    raise exception '0064: somar_minutos com argumento nulo' using errcode = '22023';
+  end if;
+  if p_minutos < 0 then
+    raise exception '0064: somar_minutos com % minutos', p_minutos using errcode = '22023';
+  end if;
+  if p_modo = 'horas_corridas' then
+    return p_inicio + pg_catalog.make_interval(mins => p_minutos);
+  end if;
+  if p_minutos = 0 then
+    return p_inicio;
+  end if;
+
+  select c.fuso, c.janelas into v_fuso, v_janelas
+    from public.calendarios_expediente c where c.id = p_calendario;
+  if not found then
+    raise exception '0064: calendario % nao encontrado', p_calendario using errcode = 'P0002';
+  end if;
+
+  v_local    := p_inicio at time zone v_fuso;
+  v_dia      := v_local::date;
+  v_restante := p_minutos;
+  for v_i in 0 .. c_limite loop
+    if not exists (select 1 from public.feriados f
+                    where f.calendario_id = p_calendario and f.data = v_dia) then
+      for v_par in
+        select e.el
+          from pg_catalog.jsonb_array_elements(v_janelas -> c_dias[extract(dow from v_dia)::integer + 1]) as e(el)
+         order by (e.el ->> 0) collate "C"
+      loop
+        v_ini := v_dia + (v_par ->> 0)::time;
+        v_fim := v_dia + (v_par ->> 1)::time;
+        if v_fim <= v_local then
+          continue;
+        end if;
+        v_cursor := greatest(v_ini, v_local);
+        v_disp   := extract(epoch from (v_fim - v_cursor)) / 60;
+        if v_restante <= v_disp then
+          return (v_cursor + v_restante * interval '1 minute') at time zone v_fuso;
+        end if;
+        v_restante := v_restante - v_disp;
+      end loop;
+    end if;
+    v_dia := v_dia + 1;
+  end loop;
+  raise exception '0064: o calendario % nao tem expediente suficiente em 400 dias', p_calendario
+    using errcode = '22023';
+end $$;
+
+--  A INVERSA, usada na PAUSA (6.3). Arredonda PARA BAIXO: pausa de 59s nao
+-- vira um minuto de prazo a mais.
+create or replace function public.minutos_entre(
+  p_de timestamptz, p_ate timestamptz, p_modo public.modo_contagem_sla, p_calendario uuid)
+returns integer
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_limite constant integer := 400;
+  c_dias   constant text[]  := array['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+  v_fuso      text;
+  v_janelas   jsonb;
+  v_local_de  timestamp;
+  v_local_ate timestamp;
+  v_dia       date;
+  v_i         integer := 0;
+  v_par       jsonb;
+  v_ini       timestamp;
+  v_fim       timestamp;
+  v_total     numeric := 0;
+begin
+  if p_de is null or p_ate is null or p_modo is null then
+    raise exception '0064: minutos_entre com argumento nulo' using errcode = '22023';
+  end if;
+  if p_ate <= p_de then
+    return 0;
+  end if;
+  if p_modo = 'horas_corridas' then
+    return floor(extract(epoch from (p_ate - p_de)) / 60)::integer;
+  end if;
+
+  select c.fuso, c.janelas into v_fuso, v_janelas
+    from public.calendarios_expediente c where c.id = p_calendario;
+  if not found then
+    raise exception '0064: calendario % nao encontrado', p_calendario using errcode = 'P0002';
+  end if;
+
+  v_local_de  := p_de at time zone v_fuso;
+  v_local_ate := p_ate at time zone v_fuso;
+  v_dia       := v_local_de::date;
+  while v_dia <= v_local_ate::date loop
+    if v_i > c_limite then
+      raise exception '0064: minutos_entre acima de 400 dias' using errcode = '22023';
+    end if;
+    if not exists (select 1 from public.feriados f
+                    where f.calendario_id = p_calendario and f.data = v_dia) then
+      for v_par in
+        select e.el
+          from pg_catalog.jsonb_array_elements(v_janelas -> c_dias[extract(dow from v_dia)::integer + 1]) as e(el)
+      loop
+        v_ini := greatest(v_dia + (v_par ->> 0)::time, v_local_de);
+        v_fim := least(v_dia + (v_par ->> 1)::time, v_local_ate);
+        if v_fim > v_ini then
+          v_total := v_total + extract(epoch from (v_fim - v_ini)) / 60;
+        end if;
+      end loop;
+    end if;
+    v_dia := v_dia + 1;
+    v_i   := v_i + 1;
+  end loop;
+  return floor(v_total)::integer;
+end $$;
+
+--  O SNAPSHOT (3 P2): metas, modos, calendario e dias para encerrar COPIADOS.
+create or replace function public.snapshot_de_politica(p_politica uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select pg_catalog.jsonb_build_object(
+           'politica_id', p.id,
+           'calendario_id', p.calendario_id,
+           'dias_para_encerrar', p.dias_para_encerrar,
+           'metas', (select pg_catalog.jsonb_object_agg(
+                              m.prioridade::text,
+                              pg_catalog.jsonb_build_object(
+                                'modo', m.modo::text,
+                                'primeira_resposta_min', m.primeira_resposta_min,
+                                'resolucao_min', m.resolucao_min))
+                       from public.politica_sla_metas m where m.politica_id = p.id))
+    from public.politicas_sla p where p.id = p_politica;
+$$;
+
+--  A FORMULA UNICA (6.5). A pausa entra SOMADA a meta, e a conta parte SEMPRE
+-- da abertura -- e isso que faz a mudanca de prioridade preservar a pausa.
+create or replace function public.vencimentos_pelo_snapshot(
+  p_criado_em timestamptz, p_snapshot jsonb, p_prioridade public.prioridade_chamado, p_pausa_min integer)
+returns table (primeira_resposta_vence_em timestamptz, resolucao_vence_em timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_meta jsonb;
+  v_modo public.modo_contagem_sla;
+  v_cal  uuid;
+begin
+  if p_criado_em is null or p_snapshot is null or p_prioridade is null or p_pausa_min is null then
+    raise exception '0064: vencimentos_pelo_snapshot com argumento nulo' using errcode = '22023';
+  end if;
+  v_meta := p_snapshot -> 'metas' -> p_prioridade::text;
+  if v_meta is null then
+    raise exception '0064: o snapshot nao tem a meta da prioridade %', p_prioridade using errcode = '22023';
+  end if;
+  v_modo := (v_meta ->> 'modo')::public.modo_contagem_sla;
+  v_cal  := (p_snapshot ->> 'calendario_id')::uuid;
+  primeira_resposta_vence_em := public.somar_minutos(
+    p_criado_em, (v_meta ->> 'primeira_resposta_min')::integer, v_modo, v_cal);
+  resolucao_vence_em := public.somar_minutos(
+    p_criado_em, (v_meta ->> 'resolucao_min')::integer + p_pausa_min, v_modo, v_cal);
+  return next;
+end $$;
+
+--  O ENCERRADO POR DECURSO E LEITURA (3 P3): dias CORRIDOS, como o Zendesk.
+-- `make_interval(days => ...)`, NUNCA `timestamptz + integer` (achado 15).
+create or replace function public.status_efetivo_do_chamado(p public.chamados)
+returns public.status_chamado
+language sql
+stable
+set search_path = ''
+as $$
+  select case
+           when p.status = 'resolvido'::public.status_chamado
+            and p.resolvido_em + pg_catalog.make_interval(days => (p.sla_snapshot ->> 'dias_para_encerrar')::integer)
+                < pg_catalog.now()
+           then 'encerrado'::public.status_chamado
+           else p.status
+         end;
+$$;
+
+--  OS SEIS ESTADOS DE SLA (6.4). A ORDEM DOS RAMOS E A REGRA, e e a MESMA de
+-- `estadoDeSla` em lib/suporte.ts. "Em risco" e razao de relogio de parede.
+create or replace function public.estado_de_sla(
+  p_inicio timestamptz, p_vence timestamptz, p_cumprido timestamptz, p_pausado boolean, p_agora timestamptz)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+           when p_vence is null or p_inicio is null or p_agora is null then null
+           when p_cumprido is not null then
+             case when p_cumprido <= p_vence then 'cumprido' else 'cumprido_com_atraso' end
+           when coalesce(p_pausado, false) then 'pausado'
+           when p_agora > p_vence then 'estourado'
+           when (p_vence - p_agora) <= (p_vence - p_inicio) * 0.2 then 'em_risco'
+           else 'no_prazo'
+         end;
+$$;
+
+--  A PORTA COMUM DAS RPCs DO CICLO: sessao, linha travada, vinculo e ALCADA.
+-- A alcada: o verbo no setor do chamado (posso_no_setor) OU o verbo e ser o
+-- responsavel/autor -- a perna que da sentido ao escopo `proprios` (8.2).
+create or replace function public.chamado_para_escrita(p_chamado uuid, p_verbo public.permissao_cargo)
+returns public.chamados
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_id      constant text := U&'informe o chamado';
+  c_sem_chamado constant text := U&'chamado n\00E3o encontrado';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_alcada  constant text := U&'voc\00EA n\00E3o tem al\00E7ada para esta a\00E7\00E3o neste chamado';
+  v_uid uuid;
+  v_ch  public.chamados%rowtype;
+begin
+  v_uid := (select auth.uid());
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_chamado is null then
+    raise exception '%', c_sem_id using errcode = '22023';
+  end if;
+  select * into v_ch from public.chamados ch where ch.id = p_chamado for update;
+  if not found then
+    raise exception '%', c_sem_chamado using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = v_ch.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  --  DOUTRINA DO NULO: `responsavel_id` (e `criado_por`) NULOS fariam
+  -- `v_ch.responsavel_id = v_uid` dar NULL, e o `if not (... or NULL)` inteiro
+  -- dar NULL -- o ramo nao entraria e QUALQUER membro com o verbo escreveria
+  -- em chamado sem responsavel de outro setor (FAIL-OPEN medido no C26b). Por
+  -- isso `is not distinct from` (v_uid nunca e nulo aqui) e o coalesce por fora.
+  if not coalesce(
+           coalesce(public.posso_no_setor(v_ch.espaco_id, v_ch.setor_id, p_verbo), false)
+           or ( coalesce(public.posso_no_setor(v_ch.espaco_id, null::uuid, p_verbo), false)
+                and (v_ch.responsavel_id is not distinct from v_uid
+                     or v_ch.criado_por is not distinct from v_uid) ),
+           false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+  return v_ch;
+end $$;
+
+--  `abrir_chamado` (5.1). Onze guardas de argumento, o contato inline (4.3),
+-- a guarda de vigencia (5.1), o snapshot e a numeracao com retentativa (4.11).
+create or replace function public.abrir_chamado(
+  p_cliente uuid, p_contato uuid, p_novo_contato jsonb, p_contrato uuid, p_setor uuid,
+  p_origem public.origem_chamado, p_prioridade public.prioridade_chamado,
+  p_titulo text, p_descricao text, p_categoria text, p_faturavel boolean, p_continuacao_de uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao      constant text := U&'sess\00E3o ausente';
+  c_sem_cliente     constant text := U&'cliente n\00E3o encontrado';
+  c_sem_vinculo     constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_alcada      constant text := U&'voc\00EA n\00E3o tem al\00E7ada para atender chamados deste setor';
+  c_sem_origem      constant text := U&'o chamado precisa da origem (por onde ele chegou)';
+  c_sem_titulo      constant text := U&'o chamado precisa de um t\00EDtulo';
+  c_sem_descricao   constant text := U&'o chamado precisa de uma descri\00E7\00E3o';
+  c_sem_setor       constant text := U&'o chamado precisa de um setor (a fila que vai atend\00EA-lo)';
+  c_setor_alheio    constant text := U&'o setor escolhido n\00E3o \00E9 desta empresa';
+  c_dois_contatos   constant text := U&'informe o contato existente ou o novo contato, n\00E3o os dois';
+  c_sem_contato     constant text := U&'o chamado precisa do contato que pediu o atendimento';
+  c_contato_alheio  constant text := U&'o contato escolhido n\00E3o \00E9 deste cliente ou est\00E1 inativo';
+  c_contato_nome    constant text := U&'o novo contato precisa de um nome';
+  c_contato_email   constant text := U&'o e-mail do novo contato n\00E3o parece um e-mail';
+  c_contrato_alheio constant text := U&'o contrato escolhido n\00E3o \00E9 deste cliente';
+  c_contrato_fora   constant text := U&'o contrato escolhido n\00E3o est\00E1 em vigor hoje';
+  c_sem_politica    constant text :=
+    U&'esta empresa n\00E3o tem pol\00EDtica de SLA padr\00E3o ativa -- configure em Perfil \203A Suporte';
+  c_sem_orig_ch     constant text := U&'o chamado de origem n\00E3o foi encontrado';
+  c_orig_viva       constant text := U&'s\00F3 se abre continua\00E7\00E3o de um chamado encerrado';
+  c_cont_copia      constant text :=
+    U&'a continua\00E7\00E3o copia cliente, contato, contrato e setor do chamado de origem -- n\00E3o informe esses campos';
+  c_email constant text := '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$';
+
+  v_uid        uuid;
+  v_espaco     uuid;
+  v_cliente    uuid;
+  v_contato    uuid;
+  v_contrato   uuid;
+  v_setor      uuid;
+  v_orig       public.chamados%rowtype;
+  v_ct         public.contratos%rowtype;
+  v_politica   uuid;
+  v_snapshot   jsonb;
+  v_prioridade public.prioridade_chamado;
+  v_agora      timestamptz := pg_catalog.now();
+  v_venc       record;
+  v_numero     integer;
+  v_tentativa  integer := 0;
+  v_id         uuid;
+begin
+  v_uid := (select auth.uid());
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+
+  -- GUARDA 1 -- A CONTINUACAO (5.4) copia e nao aceita os campos que copia.
+  if p_continuacao_de is not null then
+    if p_cliente is not null or p_contato is not null or p_novo_contato is not null
+       or p_contrato is not null or p_setor is not null then
+      raise exception '%', c_cont_copia using errcode = '22023';
+    end if;
+    select * into v_orig from public.chamados ch where ch.id = p_continuacao_de;
+    --  VINCULO ANTES DE QUALQUER COISA SOBRE A ORIGEM (revisao M10): chamado de
+    -- outra empresa e chamado inexistente dao a MESMA resposta.
+    if not found
+       or not exists (select 1 from public.espaco_membros m
+                       where m.espaco_id = v_orig.espaco_id and m.usuario_id = v_uid and m.ativo) then
+      raise exception '%', c_sem_orig_ch using errcode = 'P0002';
+    end if;
+    if public.status_efetivo_do_chamado(v_orig) <> 'encerrado'::public.status_chamado then
+      raise exception '%', c_orig_viva using errcode = '22023';
+    end if;
+    v_cliente := v_orig.cliente_id;
+    v_contato := v_orig.contato_id;
+    v_setor   := v_orig.setor_id;
+    --  O contrato so e copiado se AINDA estiver em vigor hoje: continuacao de
+    -- chamado de contrato encerrado nasce avulsa (tempo e material, 3 P4).
+    v_contrato := case when coalesce(public.contrato_em_vigor_em(v_orig.contrato_id, current_date), false)
+                       then v_orig.contrato_id end;
+  else
+    v_cliente  := p_cliente;
+    v_contato  := p_contato;
+    v_contrato := p_contrato;
+    v_setor    := p_setor;
+  end if;
+
+  -- GUARDA 2 -- o cliente. `v_cliente` nulo cai aqui como "nao encontrado".
+  select cl.espaco_id into v_espaco from public.clientes cl where cl.id = v_cliente;
+  if not found then
+    raise exception '%', c_sem_cliente using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = v_espaco and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+
+  -- GUARDAS 3 a 5 -- origem, titulo, descricao, com a perna do nulo primeiro.
+  if p_origem is null then
+    raise exception '%', c_sem_origem using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_titulo), '') = '' then
+    raise exception '%', c_sem_titulo using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_descricao), '') = '' then
+    raise exception '%', c_sem_descricao using errcode = '22023';
+  end if;
+
+  -- GUARDA 6 -- o contrato: do cliente E em vigor na data de abertura (5.1).
+  if v_contrato is not null then
+    select * into v_ct from public.contratos ct
+     where ct.id = v_contrato and ct.espaco_id = v_espaco and ct.cliente_id = v_cliente;
+    if not found then
+      raise exception '%', c_contrato_alheio using errcode = '22023';
+    end if;
+    if not coalesce(public.contrato_em_vigor_em(v_contrato, current_date), false) then
+      raise exception '%', c_contrato_fora using errcode = '22023';
+    end if;
+    v_setor := coalesce(v_setor, v_ct.setor_id);
+  end if;
+
+  -- GUARDA 7 -- o setor (a fila).
+  if v_setor is null then
+    raise exception '%', c_sem_setor using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.setores s where s.id = v_setor and s.espaco_id = v_espaco) then
+    raise exception '%', c_setor_alheio using errcode = '22023';
+  end if;
+
+  -- GUARDA 8 -- A ALCADA: o verbo no setor, ou o verbo e o PROPRIO setor do
+  -- vinculo (a perna de posso_gerir_contrato, 0057:547) -- e o que deixa o
+  -- escopo `proprios` abrir chamado da propria fila.
+  if not ( coalesce(public.posso_no_setor(v_espaco, v_setor, 'atender_chamados'::public.permissao_cargo), false)
+           or ( coalesce(public.posso_no_setor(v_espaco, null::uuid, 'atender_chamados'::public.permissao_cargo), false)
+                and v_setor is not distinct from (select public.meu_setor_no(v_espaco)) ) ) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+
+  -- GUARDA 9 -- o contato, ou o contato NOVO criado inline (4.3, achado 18).
+  if p_continuacao_de is null then
+    if p_contato is not null and p_novo_contato is not null then
+      raise exception '%', c_dois_contatos using errcode = '22023';
+    end if;
+    if p_contato is not null
+       and not exists (select 1 from public.cliente_contatos cc
+                        where cc.id = p_contato and cc.espaco_id = v_espaco
+                          and cc.cliente_id = v_cliente and cc.ativo) then
+      raise exception '%', c_contato_alheio using errcode = '22023';
+    end if;
+    if p_novo_contato is not null then
+      if pg_catalog.jsonb_typeof(p_novo_contato) <> 'object'
+         or coalesce(pg_catalog.btrim(p_novo_contato ->> 'nome'), '') = '' then
+        raise exception '%', c_contato_nome using errcode = '22023';
+      end if;
+      if nullif(pg_catalog.btrim(p_novo_contato ->> 'email'), '') is not null
+         and pg_catalog.btrim(p_novo_contato ->> 'email') !~ c_email then
+        raise exception '%', c_contato_email using errcode = '22023';
+      end if;
+      insert into public.cliente_contatos (espaco_id, cliente_id, nome, email, telefone, cargo, criado_por)
+      values (v_espaco, v_cliente,
+              pg_catalog.btrim(p_novo_contato ->> 'nome'),
+              nullif(pg_catalog.btrim(p_novo_contato ->> 'email'), ''),
+              nullif(pg_catalog.btrim(p_novo_contato ->> 'telefone'), ''),
+              nullif(pg_catalog.btrim(p_novo_contato ->> 'cargo'), ''),
+              v_uid)
+      returning id into v_contato;
+    end if;
+  end if;
+  if v_contato is null and p_origem <> 'interno'::public.origem_chamado then
+    raise exception '%', c_sem_contato using errcode = '22023';
+  end if;
+
+  -- GUARDA 10 -- A POLITICA: a do contrato; sem ela, a padrao ATIVA do espaco.
+  v_politica := v_ct.politica_sla_id;
+  if v_politica is null then
+    select p.id into v_politica from public.politicas_sla p
+     where p.espaco_id = v_espaco and p.padrao and p.ativa;
+  end if;
+  if v_politica is null then
+    raise exception '%', c_sem_politica using errcode = '22023';
+  end if;
+
+  v_snapshot := public.snapshot_de_politica(v_politica);
+  --  O NULO DA PRIORIDADE E DADO: `normal` e o default da coluna (4.11).
+  v_prioridade := coalesce(p_prioridade, 'normal'::public.prioridade_chamado);
+  select * into v_venc from public.vencimentos_pelo_snapshot(v_agora, v_snapshot, v_prioridade, 0);
+
+  --  A NUMERACAO (4.11): max+1 por espaco e, em 23505, TENTA DE NOVO ate 5
+  -- vezes -- o molde da 0057:114, trazido para dentro da RPC. NAO e lock.
+  loop
+    v_tentativa := v_tentativa + 1;
+    select coalesce(max(ch.numero), 0) + 1 into v_numero
+      from public.chamados ch where ch.espaco_id = v_espaco;
+    begin
+      insert into public.chamados
+        (espaco_id, numero, cliente_id, contato_id, contrato_id, setor_id, titulo, descricao,
+         origem, categoria, prioridade, politica_sla_id, sla_snapshot,
+         primeira_resposta_vence_em, resolucao_vence_em, continuacao_de_id, faturavel,
+         criado_em, criado_por)
+      values
+        (v_espaco, v_numero, v_cliente, v_contato, v_contrato, v_setor,
+         pg_catalog.btrim(p_titulo), p_descricao, p_origem,
+         nullif(pg_catalog.btrim(p_categoria), ''), v_prioridade, v_politica, v_snapshot,
+         v_venc.primeira_resposta_vence_em, v_venc.resolucao_vence_em, p_continuacao_de,
+         --  O NULO DE `p_faturavel` E DADO: todo chamado nasce faturavel (4.11).
+         coalesce(p_faturavel, true),
+         v_agora, v_uid)
+      returning id into v_id;
+      exit;
+    exception when unique_violation then
+      if v_tentativa >= 5 then
+        raise;
+      end if;
+    end;
+  end loop;
+
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, de_valor, para_valor, autor_id)
+  values (v_id, v_espaco, 'mudanca_status', null, 'novo', v_uid);
+
+  return v_id;
+end $$;
+
+--  `responder_chamado` (5.1). SO a resposta PUBLICA cumpre a primeira resposta
+-- (2.3), e a primeira publica em `novo` passa a `em_atendimento`. Nesta fase a
+-- resposta publica e o REGISTRO de que o atendente respondeu por fora (4.12).
+create or replace function public.responder_chamado(p_chamado uuid, p_texto text, p_publica boolean)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_tipo  constant text := U&'diga se \00E9 resposta ao cliente ou nota interna';
+  c_sem_texto constant text := U&'a resposta precisa de texto';
+  c_encerrado constant text := U&'este chamado est\00E1 encerrado -- abra um chamado de continua\00E7\00E3o';
+  v_uid     uuid := (select auth.uid());
+  v_ch      public.chamados%rowtype;
+  v_efetivo public.status_chamado;
+  v_id      uuid;
+begin
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  if p_publica is null then
+    raise exception '%', c_sem_tipo using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_texto), '') = '' then
+    raise exception '%', c_sem_texto using errcode = '22023';
+  end if;
+  v_efetivo := public.status_efetivo_do_chamado(v_ch);
+  if v_efetivo in ('encerrado', 'cancelado') then
+    raise exception '%', c_encerrado using errcode = '55000';
+  end if;
+
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, texto, autor_id)
+  values (v_ch.id, v_ch.espaco_id,
+          case when p_publica then 'resposta_publica'::public.tipo_interacao
+               else 'nota_interna'::public.tipo_interacao end,
+          p_texto, v_uid)
+  returning id into v_id;
+
+  if p_publica then
+    update public.chamados ch
+       set primeira_resposta_em = coalesce(ch.primeira_resposta_em, pg_catalog.now()),
+           status = case when ch.status = 'novo' then 'em_atendimento'::public.status_chamado else ch.status end
+     where ch.id = v_ch.id;
+    if v_ch.status = 'novo' then
+      insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, de_valor, para_valor, autor_id)
+      values (v_ch.id, v_ch.espaco_id, 'mudanca_status', 'novo', 'em_atendimento', v_uid);
+    end if;
+  end if;
+  return v_id;
+end $$;
+
+--  `mudar_status_chamado` (5.2). SO as duas transicoes da pausa; resolver,
+-- homologar, reabrir e cancelar tem acao propria.
+create or replace function public.mudar_status_chamado(
+  p_chamado uuid, p_status public.status_chamado, p_texto text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_status   constant text := U&'informe o status de destino';
+  c_acao_propria constant text :=
+    U&'para resolver, homologar, reabrir ou cancelar use a a\00E7\00E3o pr\00F3pria';
+  c_transicao    constant text := U&'transi\00E7\00E3o fora do desenho: ';
+  c_sem_resposta constant text :=
+    U&'s\00F3 se aguarda o cliente depois de responder a ele -- registre a resposta primeiro';
+  v_uid     uuid := (select auth.uid());
+  v_ch      public.chamados%rowtype;
+  v_efetivo public.status_chamado;
+  v_meta    jsonb;
+  v_pausa   integer;
+  v_venc    record;
+  v_msg     text;
+begin
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  if p_status is null then
+    raise exception '%', c_sem_status using errcode = '22023';
+  end if;
+  if p_status not in ('em_atendimento', 'aguardando_cliente') then
+    raise exception '%', c_acao_propria using errcode = '22023';
+  end if;
+  v_efetivo := public.status_efetivo_do_chamado(v_ch);
+  --  `novo -> em_atendimento` NAO ESTA AQUI, e a ausencia e a correcao da secao 5.2:
+  -- so a RESPOSTA PUBLICA tira de `novo` (`responder_chamado`); atribuicao e
+  -- botao nao mudam status. Reintroduzi-la foi o achado alto da auditoria.
+  if not ( (v_efetivo = 'em_atendimento' and p_status = 'aguardando_cliente')
+           or (v_efetivo = 'aguardando_cliente' and p_status = 'em_atendimento') ) then
+    v_msg := c_transicao || v_efetivo::text || ' -> ' || p_status::text;
+    raise exception '%', v_msg using errcode = '22023';
+  end if;
+  --  REDE: com a transicao acima, `em_atendimento` sem resposta nao nasce pela
+  -- RPC; dado importado ou forjado ainda pode existir, e o C17 prova esta guarda
+  -- sozinha.
+  if p_status = 'aguardando_cliente' and v_ch.primeira_resposta_em is null then
+    raise exception '%', c_sem_resposta using errcode = '22023';
+  end if;
+
+  if p_status = 'aguardando_cliente' then
+    update public.chamados ch
+       set status = 'aguardando_cliente', pausado_desde = pg_catalog.now()
+     where ch.id = v_ch.id;
+  elsif v_efetivo = 'aguardando_cliente' then
+    --  SAIDA DA PAUSA (6.3): os minutos pausados no MODO DA META DE RESOLUCAO da
+    -- prioridade ATUAL, somados a acumulada, e a formula unica de 6.5.
+    v_meta  := v_ch.sla_snapshot -> 'metas' -> v_ch.prioridade::text;
+    v_pausa := v_ch.pausa_acumulada_min
+               + public.minutos_entre(v_ch.pausado_desde, pg_catalog.now(),
+                                      (v_meta ->> 'modo')::public.modo_contagem_sla,
+                                      (v_ch.sla_snapshot ->> 'calendario_id')::uuid);
+    select * into v_venc from public.vencimentos_pelo_snapshot(
+      v_ch.criado_em, v_ch.sla_snapshot, v_ch.prioridade, v_pausa);
+    update public.chamados ch
+       set status = 'em_atendimento', pausado_desde = null,
+           pausa_acumulada_min = v_pausa,
+           resolucao_vence_em = v_venc.resolucao_vence_em
+     where ch.id = v_ch.id;
+  end if;
+
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, texto, de_valor, para_valor, autor_id)
+  values (v_ch.id, v_ch.espaco_id, 'mudanca_status', nullif(pg_catalog.btrim(p_texto), ''),
+          v_efetivo::text, p_status::text, v_uid);
+end $$;
+
+--  `escalonar_chamado` (5.3). Nivel so muda com motivo; NAO mexe no SLA.
+create or replace function public.escalonar_chamado(
+  p_chamado uuid, p_nivel public.nivel_atendimento, p_motivo text, p_responsavel uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_nivel   constant text := U&'informe o n\00EDvel de destino';
+  c_sem_motivo  constant text := U&'o escalonamento precisa do motivo';
+  c_mesmo_nivel constant text := U&'o chamado j\00E1 est\00E1 neste n\00EDvel';
+  c_fora        constant text := U&'s\00F3 se escalona chamado em aberto';
+  c_resp_alheio constant text := U&'o respons\00E1vel escolhido n\00E3o atende chamados deste setor';
+  v_uid uuid := (select auth.uid());
+  v_ch  public.chamados%rowtype;
+begin
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  if p_nivel is null then
+    raise exception '%', c_sem_nivel using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_motivo), '') = '' then
+    raise exception '%', c_sem_motivo using errcode = '22023';
+  end if;
+  if public.status_efetivo_do_chamado(v_ch) not in ('novo', 'em_atendimento', 'aguardando_cliente') then
+    raise exception '%', c_fora using errcode = '22023';
+  end if;
+  if p_nivel = v_ch.nivel then
+    raise exception '%', c_mesmo_nivel using errcode = '22023';
+  end if;
+  --  `p_responsavel` NULO E DADO: escalonar sem trocar o responsavel.
+  if p_responsavel is not null
+     and not coalesce(public.membro_pode_no_setor(v_ch.espaco_id, p_responsavel, v_ch.setor_id,
+                                                  'atender_chamados'::public.permissao_cargo), false) then
+    raise exception '%', c_resp_alheio using errcode = '22023';
+  end if;
+
+  update public.chamados ch
+     set nivel = p_nivel, responsavel_id = coalesce(p_responsavel, ch.responsavel_id)
+   where ch.id = v_ch.id;
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, texto, de_valor, para_valor, autor_id)
+  values (v_ch.id, v_ch.espaco_id, 'escalonamento', p_motivo, v_ch.nivel::text, p_nivel::text, v_uid);
+  if p_responsavel is not null and p_responsavel is distinct from v_ch.responsavel_id then
+    insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, de_valor, para_valor, autor_id)
+    values (v_ch.id, v_ch.espaco_id, 'atribuicao', v_ch.responsavel_id::text, p_responsavel::text, v_uid);
+  end if;
+end $$;
+
+--  `atribuir_chamado` (8.3). Atribuicao NAO muda status (5.2).
+create or replace function public.atribuir_chamado(p_chamado uuid, p_responsavel uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_fora        constant text := U&'s\00F3 se atribui chamado em aberto';
+  c_resp_alheio constant text := U&'o respons\00E1vel escolhido n\00E3o atende chamados deste setor';
+  v_uid uuid := (select auth.uid());
+  v_ch  public.chamados%rowtype;
+begin
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  if public.status_efetivo_do_chamado(v_ch) not in ('novo', 'em_atendimento', 'aguardando_cliente') then
+    raise exception '%', c_fora using errcode = '22023';
+  end if;
+  --  `p_responsavel` NULO E DADO: devolve o chamado a fila ("sem responsavel").
+  if p_responsavel is not null
+     and not coalesce(public.membro_pode_no_setor(v_ch.espaco_id, p_responsavel, v_ch.setor_id,
+                                                  'atender_chamados'::public.permissao_cargo), false) then
+    raise exception '%', c_resp_alheio using errcode = '22023';
+  end if;
+  update public.chamados ch set responsavel_id = p_responsavel where ch.id = v_ch.id;
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, de_valor, para_valor, autor_id)
+  values (v_ch.id, v_ch.espaco_id, 'atribuicao', v_ch.responsavel_id::text, p_responsavel::text, v_uid);
+end $$;
+
+--  `pegar_proximo_chamado` (1.3): atribui a si o NAO atribuido que vence
+-- primeiro. `skip locked`: dois atendentes no mesmo clique nao pegam o mesmo.
+create or replace function public.pegar_proximo_chamado(p_setor uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_setor   constant text := U&'informe a fila (setor)';
+  c_setor       constant text := U&'setor n\00E3o encontrado';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_alcada  constant text := U&'voc\00EA n\00E3o tem al\00E7ada para atender chamados deste setor';
+  v_uid    uuid := (select auth.uid());
+  v_espaco uuid;
+  v_id     uuid;
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_setor is null then
+    raise exception '%', c_sem_setor using errcode = '22023';
+  end if;
+  select s.espaco_id into v_espaco from public.setores s where s.id = p_setor;
+  if not found then
+    raise exception '%', c_setor using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = v_espaco and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  if not coalesce(public.membro_pode_no_setor(v_espaco, v_uid, p_setor,
+                                              'atender_chamados'::public.permissao_cargo), false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+
+  select ch.id into v_id from public.chamados ch
+   where ch.espaco_id = v_espaco and ch.setor_id = p_setor and ch.responsavel_id is null
+     and ch.status in ('novo', 'em_atendimento', 'aguardando_cliente')
+   order by ch.resolucao_vence_em, ch.numero
+   limit 1
+   for update skip locked;
+  if v_id is null then
+    return null;
+  end if;
+  update public.chamados ch set responsavel_id = v_uid where ch.id = v_id;
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, de_valor, para_valor, autor_id)
+  values (v_id, v_espaco, 'atribuicao', null, v_uid::text, v_uid);
+  return v_id;
+end $$;
+
+--  `mudar_prioridade_chamado` (6.5): recalcula pelo snapshot, PRESERVANDO a
+-- pausa; a primeira resposta cumprida nao se recalcula. Vencimento no passado
+-- aparece estourado -- a tela avisa ANTES (9.3).
+create or replace function public.mudar_prioridade_chamado(
+  p_chamado uuid, p_prioridade public.prioridade_chamado, p_texto text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_prioridade constant text := U&'informe a prioridade';
+  c_mesma          constant text := U&'o chamado j\00E1 tem esta prioridade';
+  c_fora           constant text := U&'s\00F3 se muda a prioridade de chamado em aberto';
+  v_uid  uuid := (select auth.uid());
+  v_ch   public.chamados%rowtype;
+  v_venc record;
+begin
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  if p_prioridade is null then
+    raise exception '%', c_sem_prioridade using errcode = '22023';
+  end if;
+  if public.status_efetivo_do_chamado(v_ch) not in ('novo', 'em_atendimento', 'aguardando_cliente') then
+    raise exception '%', c_fora using errcode = '22023';
+  end if;
+  if p_prioridade = v_ch.prioridade then
+    raise exception '%', c_mesma using errcode = '22023';
+  end if;
+  select * into v_venc from public.vencimentos_pelo_snapshot(
+    v_ch.criado_em, v_ch.sla_snapshot, p_prioridade, v_ch.pausa_acumulada_min);
+  update public.chamados ch
+     set prioridade = p_prioridade,
+         primeira_resposta_vence_em = case when ch.primeira_resposta_em is null
+                                           then v_venc.primeira_resposta_vence_em
+                                           else ch.primeira_resposta_vence_em end,
+         resolucao_vence_em = v_venc.resolucao_vence_em
+   where ch.id = v_ch.id;
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, texto, de_valor, para_valor, autor_id)
+  values (v_ch.id, v_ch.espaco_id, 'mudanca_prioridade', nullif(pg_catalog.btrim(p_texto), ''),
+          v_ch.prioridade::text, p_prioridade::text, v_uid);
+end $$;
+
+--  `resolver_chamado` (8.5): solucao obrigatoria e ao menos UMA resposta publica.
+create or replace function public.resolver_chamado(p_chamado uuid, p_solucao text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_solucao  constant text := U&'a resolu\00E7\00E3o precisa da solu\00E7\00E3o aplicada';
+  c_transicao    constant text := U&'s\00F3 se resolve chamado em atendimento';
+  c_sem_resposta constant text := U&'registre ao menos uma resposta ao cliente antes de resolver';
+  v_uid uuid := (select auth.uid());
+  v_ch  public.chamados%rowtype;
+begin
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  if coalesce(pg_catalog.btrim(p_solucao), '') = '' then
+    raise exception '%', c_sem_solucao using errcode = '22023';
+  end if;
+  if public.status_efetivo_do_chamado(v_ch) <> 'em_atendimento' then
+    raise exception '%', c_transicao using errcode = '22023';
+  end if;
+  if v_ch.primeira_resposta_em is null then
+    raise exception '%', c_sem_resposta using errcode = '22023';
+  end if;
+  update public.chamados ch
+     set status = 'resolvido', resolvido_em = pg_catalog.now(), solucao = p_solucao
+   where ch.id = v_ch.id;
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, texto, de_valor, para_valor, autor_id)
+  values (v_ch.id, v_ch.espaco_id, 'mudanca_status', p_solucao, 'em_atendimento', 'resolvido', v_uid);
+end $$;
+
+--  `homologar_chamado` (8.5, 4.2): o ATO de o cliente confirmar, registrado
+-- pelo atendente nesta fase. Encerra.
+create or replace function public.homologar_chamado(p_chamado uuid, p_contato uuid, p_via public.origem_chamado)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_contato constant text := U&'informe o contato que confirmou a solu\00E7\00E3o';
+  c_sem_via     constant text := U&'informe por onde o cliente confirmou';
+  c_via_interna constant text := U&'a homologa\00E7\00E3o vem do cliente -- a via n\00E3o pode ser interna';
+  c_transicao   constant text := U&'s\00F3 se homologa chamado resolvido e ainda n\00E3o encerrado';
+  c_alheio      constant text := U&'o contato escolhido n\00E3o \00E9 deste cliente';
+  v_uid uuid := (select auth.uid());
+  v_ch  public.chamados%rowtype;
+begin
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  if public.status_efetivo_do_chamado(v_ch) <> 'resolvido' then
+    raise exception '%', c_transicao using errcode = '22023';
+  end if;
+  if p_contato is null then
+    raise exception '%', c_sem_contato using errcode = '22023';
+  end if;
+  if p_via is null then
+    raise exception '%', c_sem_via using errcode = '22023';
+  end if;
+  if p_via = 'interno' then
+    raise exception '%', c_via_interna using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.cliente_contatos cc
+                  where cc.id = p_contato and cc.espaco_id = v_ch.espaco_id and cc.cliente_id = v_ch.cliente_id) then
+    raise exception '%', c_alheio using errcode = '22023';
+  end if;
+  update public.chamados ch
+     set status = 'encerrado', encerrado_em = pg_catalog.now(), homologado_em = pg_catalog.now(),
+         homologado_por_contato_id = p_contato, homologacao_via = p_via
+   where ch.id = v_ch.id;
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, de_valor, para_valor, autor_id)
+  values (v_ch.id, v_ch.espaco_id, 'homologacao', 'resolvido', 'encerrado', v_uid);
+end $$;
+
+--  `reabrir_chamado` (5.4): SO dentro de `dias_para_encerrar`. Volta a
+-- `em_atendimento` e recalcula a resolucao pela formula unica.
+create or replace function public.reabrir_chamado(p_chamado uuid, p_motivo text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_motivo constant text := U&'a reabertura precisa do motivo';
+  c_decurso    constant text :=
+    U&'o prazo para reabrir j\00E1 passou -- abra um chamado de continua\00E7\00E3o';
+  c_transicao  constant text := U&'s\00F3 se reabre chamado resolvido';
+  v_uid     uuid := (select auth.uid());
+  v_ch      public.chamados%rowtype;
+  v_efetivo public.status_chamado;
+  v_venc    record;
+begin
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  v_efetivo := public.status_efetivo_do_chamado(v_ch);
+  if v_ch.status = 'resolvido' and v_efetivo = 'encerrado' then
+    raise exception '%', c_decurso using errcode = '55000';
+  end if;
+  if v_efetivo <> 'resolvido' then
+    raise exception '%', c_transicao using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_motivo), '') = '' then
+    raise exception '%', c_sem_motivo using errcode = '22023';
+  end if;
+  select * into v_venc from public.vencimentos_pelo_snapshot(
+    v_ch.criado_em, v_ch.sla_snapshot, v_ch.prioridade, v_ch.pausa_acumulada_min);
+  update public.chamados ch
+     set status = 'em_atendimento', resolvido_em = null, solucao = null,
+         resolucao_vence_em = v_venc.resolucao_vence_em
+   where ch.id = v_ch.id;
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, texto, de_valor, para_valor, autor_id)
+  values (v_ch.id, v_ch.espaco_id, 'reabertura', p_motivo, 'resolvido', 'em_atendimento', v_uid);
+end $$;
+
+--  A PORTA COMUM DA CONFIGURACAO: sessao, vinculo e `gerir_suporte`.
+create or replace function public.exigir_gerir_suporte(p_espaco uuid)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_espaco  constant text := U&'informe a empresa';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_alcada  constant text := U&'voc\00EA n\00E3o tem al\00E7ada para configurar o suporte';
+begin
+  if (select auth.uid()) is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_espaco is null then
+    raise exception '%', c_sem_espaco using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = p_espaco and m.usuario_id = (select auth.uid()) and m.ativo) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  if not coalesce(public.posso_no_setor(p_espaco, null::uuid, 'gerir_suporte'::public.permissao_cargo), false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+end $$;
+
+--  `salvar_calendario` (4.5). O fuso contra pg_timezone_names (check nao
+-- consulta catalogo). Um padrao so por espaco; o padrao nao se desmarca sem
+-- eleger outro.
+create or replace function public.salvar_calendario(
+  p_espaco uuid, p_id uuid, p_nome text, p_fuso text, p_janelas jsonb, p_padrao boolean)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_nome     constant text := U&'o calend\00E1rio precisa de um nome';
+  c_fuso         constant text := U&'fuso hor\00E1rio desconhecido';
+  c_janelas      constant text :=
+    U&'as janelas de expediente s\00E3o inv\00E1lidas: HH:MM, in\00EDcio antes do fim, sem sobreposi\00E7\00E3o e ao menos uma na semana';
+  c_sem_cal      constant text := U&'calend\00E1rio n\00E3o encontrado';
+  c_tirar_padrao constant text := U&'escolha outro calend\00E1rio como padr\00E3o antes de desmarcar este';
+  v_cal    public.calendarios_expediente%rowtype;
+  v_padrao boolean;
+  v_id     uuid;
+begin
+  perform public.exigir_gerir_suporte(p_espaco);
+  if coalesce(pg_catalog.btrim(p_nome), '') = '' then
+    raise exception '%', c_sem_nome using errcode = '22023';
+  end if;
+  if p_fuso is null or not exists (select 1 from pg_catalog.pg_timezone_names z where z.name = p_fuso) then
+    raise exception '%', c_fuso using errcode = '22023';
+  end if;
+  if not coalesce(public.janelas_de_expediente_validas(p_janelas), false) then
+    raise exception '%', c_janelas using errcode = '22023';
+  end if;
+
+  if p_id is null then
+    --  O NULO DE `p_padrao` E DADO: calendario novo nasce nao padrao.
+    v_padrao := coalesce(p_padrao, false);
+    if v_padrao then
+      update public.calendarios_expediente c set padrao = false where c.espaco_id = p_espaco and c.padrao;
+    end if;
+    insert into public.calendarios_expediente (espaco_id, nome, fuso, padrao, janelas)
+    values (p_espaco, pg_catalog.btrim(p_nome), p_fuso, v_padrao, p_janelas)
+    returning id into v_id;
+    return v_id;
+  end if;
+
+  select * into v_cal from public.calendarios_expediente c
+   where c.id = p_id and c.espaco_id = p_espaco for update;
+  if not found then
+    raise exception '%', c_sem_cal using errcode = 'P0002';
+  end if;
+  --  Na edicao, o NULO de `p_padrao` e "nao muda".
+  v_padrao := coalesce(p_padrao, v_cal.padrao);
+  if v_cal.padrao and not v_padrao then
+    raise exception '%', c_tirar_padrao using errcode = '22023';
+  end if;
+  if v_padrao and not v_cal.padrao then
+    update public.calendarios_expediente c set padrao = false where c.espaco_id = p_espaco and c.padrao;
+  end if;
+  update public.calendarios_expediente c
+     set nome = pg_catalog.btrim(p_nome), fuso = p_fuso, janelas = p_janelas, padrao = v_padrao
+   where c.id = p_id;
+  return p_id;
+end $$;
+
+create or replace function public.salvar_feriado(p_calendario uuid, p_data date, p_descricao text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_cal  constant text := U&'calend\00E1rio n\00E3o encontrado';
+  c_sem_data constant text := U&'o feriado precisa da data';
+  c_sem_desc constant text := U&'o feriado precisa de uma descri\00E7\00E3o';
+  v_espaco uuid;
+  v_id     uuid;
+begin
+  select c.espaco_id into v_espaco from public.calendarios_expediente c where c.id = p_calendario;
+  if not found then
+    raise exception '%', c_sem_cal using errcode = 'P0002';
+  end if;
+  perform public.exigir_gerir_suporte(v_espaco);
+  if p_data is null then
+    raise exception '%', c_sem_data using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_descricao), '') = '' then
+    raise exception '%', c_sem_desc using errcode = '22023';
+  end if;
+  insert into public.feriados (calendario_id, data, descricao)
+  values (p_calendario, p_data, pg_catalog.btrim(p_descricao))
+  on conflict (calendario_id, data) do update set descricao = excluded.descricao
+  returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.remover_feriado(p_feriado uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_feriado constant text := U&'feriado n\00E3o encontrado';
+  v_espaco uuid;
+begin
+  select c.espaco_id into v_espaco
+    from public.feriados f join public.calendarios_expediente c on c.id = f.calendario_id
+   where f.id = p_feriado;
+  if not found then
+    raise exception '%', c_sem_feriado using errcode = 'P0002';
+  end if;
+  perform public.exigir_gerir_suporte(v_espaco);
+  delete from public.feriados f where f.id = p_feriado;
+end $$;
+
+--  `salvar_politica_sla` (4.6, 5.1): as QUATRO prioridades juntas, e o modo por
+-- prioridade. `p_politica` = {id?, nome, calendario_id, dias_para_encerrar,
+-- padrao, ativa}; `p_metas` = {urgente|alta|normal|baixa: {modo,
+-- primeira_resposta_min, resolucao_min}}. Editar NAO toca chamado aberto (3 P2).
+create or replace function public.salvar_politica_sla(p_espaco uuid, p_politica jsonb, p_metas jsonb)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_forma        constant text := U&'a pol\00EDtica precisa ser um objeto';
+  c_sem_nome     constant text := U&'a pol\00EDtica precisa de um nome';
+  c_cal          constant text := U&'o calend\00E1rio escolhido n\00E3o \00E9 desta empresa';
+  c_dias         constant text := U&'dias para encerrar deve ficar entre 1 e 28';
+  c_quatro       constant text := U&'a pol\00EDtica precisa das quatro prioridades: urgente, alta, normal e baixa';
+  c_modo         constant text := U&'o modo de cada meta \00E9 horas_uteis ou horas_corridas';
+  c_minutos      constant text := U&'as metas s\00E3o minutos inteiros maiores que zero, e a resolu\00E7\00E3o n\00E3o vem antes da primeira resposta';
+  c_padrao_ativa constant text := U&'a pol\00EDtica padr\00E3o precisa estar ativa';
+  c_sem_pol      constant text := U&'pol\00EDtica n\00E3o encontrada';
+  c_tirar_padrao constant text := U&'escolha outra pol\00EDtica como padr\00E3o antes de desmarcar esta';
+  v_id      uuid;
+  v_atual   public.politicas_sla%rowtype;
+  v_cal     uuid;
+  v_dias    integer;
+  v_padrao  boolean;
+  v_ativa   boolean;
+  v_p       text;
+  v_m       jsonb;
+begin
+  perform public.exigir_gerir_suporte(p_espaco);
+  if p_politica is null or pg_catalog.jsonb_typeof(p_politica) <> 'object' then
+    raise exception '%', c_forma using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_politica ->> 'nome'), '') = '' then
+    raise exception '%', c_sem_nome using errcode = '22023';
+  end if;
+  v_cal := nullif(p_politica ->> 'calendario_id', '')::uuid;
+  if v_cal is null or not exists (select 1 from public.calendarios_expediente c
+                                   where c.id = v_cal and c.espaco_id = p_espaco) then
+    raise exception '%', c_cal using errcode = '22023';
+  end if;
+  if pg_catalog.jsonb_typeof(p_politica -> 'dias_para_encerrar') is distinct from 'number'
+     or (p_politica ->> 'dias_para_encerrar')::numeric not between 1 and 28 then
+    raise exception '%', c_dias using errcode = '22023';
+  end if;
+  v_dias := (p_politica ->> 'dias_para_encerrar')::integer;
+  if p_metas is null or pg_catalog.jsonb_typeof(p_metas) <> 'object'
+     or (select count(*) from pg_catalog.jsonb_object_keys(p_metas)) <> 4 then
+    raise exception '%', c_quatro using errcode = '22023';
+  end if;
+  foreach v_p in array array['urgente', 'alta', 'normal', 'baixa'] loop
+    v_m := p_metas -> v_p;
+    if v_m is null or pg_catalog.jsonb_typeof(v_m) <> 'object' then
+      raise exception '%', c_quatro using errcode = '22023';
+    end if;
+    if coalesce(v_m ->> 'modo', '') not in ('horas_uteis', 'horas_corridas') then
+      raise exception '%', c_modo using errcode = '22023';
+    end if;
+    if pg_catalog.jsonb_typeof(v_m -> 'primeira_resposta_min') is distinct from 'number'
+       or pg_catalog.jsonb_typeof(v_m -> 'resolucao_min') is distinct from 'number'
+       or (v_m ->> 'primeira_resposta_min')::numeric <= 0
+       or (v_m ->> 'primeira_resposta_min')::numeric <> trunc((v_m ->> 'primeira_resposta_min')::numeric)
+       or (v_m ->> 'resolucao_min')::numeric <> trunc((v_m ->> 'resolucao_min')::numeric)
+       or (v_m ->> 'resolucao_min')::numeric < (v_m ->> 'primeira_resposta_min')::numeric then
+      raise exception '%', c_minutos using errcode = '22023';
+    end if;
+  end loop;
+
+  v_id := nullif(p_politica ->> 'id', '')::uuid;
+  if v_id is not null then
+    select * into v_atual from public.politicas_sla p where p.id = v_id and p.espaco_id = p_espaco for update;
+    if not found then
+      raise exception '%', c_sem_pol using errcode = 'P0002';
+    end if;
+  end if;
+  --  O NULO de `padrao`/`ativa` e "nao muda" na edicao e o default na criacao.
+  v_padrao := coalesce((p_politica ->> 'padrao')::boolean, v_atual.padrao, false);
+  v_ativa  := coalesce((p_politica ->> 'ativa')::boolean, v_atual.ativa, true);
+  if v_padrao and not v_ativa then
+    raise exception '%', c_padrao_ativa using errcode = '22023';
+  end if;
+  if coalesce(v_atual.padrao, false) and not v_padrao then
+    raise exception '%', c_tirar_padrao using errcode = '22023';
+  end if;
+  if v_padrao and not coalesce(v_atual.padrao, false) then
+    update public.politicas_sla p set padrao = false where p.espaco_id = p_espaco and p.padrao;
+  end if;
+
+  if v_id is null then
+    insert into public.politicas_sla (espaco_id, nome, calendario_id, dias_para_encerrar, padrao, ativa)
+    values (p_espaco, pg_catalog.btrim(p_politica ->> 'nome'), v_cal, v_dias, v_padrao, v_ativa)
+    returning id into v_id;
+  else
+    update public.politicas_sla p
+       set nome = pg_catalog.btrim(p_politica ->> 'nome'), calendario_id = v_cal,
+           dias_para_encerrar = v_dias, padrao = v_padrao, ativa = v_ativa
+     where p.id = v_id;
+    delete from public.politica_sla_metas m where m.politica_id = v_id;
+  end if;
+  insert into public.politica_sla_metas (politica_id, prioridade, modo, primeira_resposta_min, resolucao_min)
+  select v_id, k.p::public.prioridade_chamado, (p_metas -> k.p ->> 'modo')::public.modo_contagem_sla,
+         (p_metas -> k.p ->> 'primeira_resposta_min')::integer, (p_metas -> k.p ->> 'resolucao_min')::integer
+    from unnest(array['urgente', 'alta', 'normal', 'baixa']) as k(p);
+  return v_id;
+end $$;
+
+--  `definir_configuracao_suporte` (4.4). O NULO E DADO: "nao faturavel ate o
+-- dono informar".
+create or replace function public.definir_configuracao_suporte(p_espaco uuid, p_valor_hora_avulsa numeric)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_negativo constant text := U&'o valor da hora avulsa n\00E3o pode ser negativo';
+begin
+  perform public.exigir_gerir_suporte(p_espaco);
+  if p_valor_hora_avulsa is not null
+     and (p_valor_hora_avulsa < 0 or p_valor_hora_avulsa = 'NaN'::numeric) then
+    raise exception '%', c_negativo using errcode = '22023';
+  end if;
+  insert into public.suporte_configuracoes (espaco_id, valor_hora_avulsa, atualizado_em, atualizado_por)
+  values (p_espaco, p_valor_hora_avulsa, pg_catalog.now(), (select auth.uid()))
+  on conflict (espaco_id) do update
+     set valor_hora_avulsa = excluded.valor_hora_avulsa,
+         atualizado_em = excluded.atualizado_em,
+         atualizado_por = excluded.atualizado_por;
+end $$;
+
+--  A PREVIA DA CONFIGURACAO (9.5): "um chamado urgente aberto agora vence em".
+-- Le a politica VIVA (e a configuracao, nao um chamado). Todo membro le.
+create or replace function public.previa_de_vencimentos(p_politica uuid, p_inicio timestamptz)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_pol     constant text := U&'pol\00EDtica n\00E3o encontrada';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  v_espaco uuid;
+  v_snap   jsonb;
+  v_inicio timestamptz;
+  v_saida  jsonb := '{}'::jsonb;
+  v_p      text;
+  v_venc   record;
+begin
+  select p.espaco_id into v_espaco from public.politicas_sla p where p.id = p_politica;
+  if not found then
+    raise exception '%', c_sem_pol using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = v_espaco and m.usuario_id = (select auth.uid()) and m.ativo) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  --  O NULO DE `p_inicio` E DADO: "agora".
+  v_inicio := coalesce(p_inicio, pg_catalog.now());
+  v_snap := public.snapshot_de_politica(p_politica);
+  foreach v_p in array array['urgente', 'alta', 'normal', 'baixa'] loop
+    select * into v_venc from public.vencimentos_pelo_snapshot(v_inicio, v_snap, v_p::public.prioridade_chamado, 0);
+    v_saida := v_saida || pg_catalog.jsonb_build_object(v_p, pg_catalog.jsonb_build_object(
+      'primeira_resposta_vence_em', v_venc.primeira_resposta_vence_em,
+      'resolucao_vence_em', v_venc.resolucao_vence_em));
+  end loop;
+  return v_saida;
+end $$;
+
+--  A VIEW DA FILA (3 P3): a fila, os filtros e a ficha leem `status_efetivo`,
+-- NUNCA `status` cru. `security_invoker`: a RLS de `chamados` vale para quem le.
+create or replace view public.chamados_com_sla
+with (security_invoker = true) as
+select c.*,
+       public.status_efetivo_do_chamado(c) as status_efetivo,
+       case when c.status = 'cancelado' then null
+            else public.estado_de_sla(c.criado_em, c.primeira_resposta_vence_em,
+                                      c.primeira_resposta_em, false, pg_catalog.now()) end as sla_resposta,
+       case when c.status = 'cancelado' then null
+            else public.estado_de_sla(c.criado_em, c.resolucao_vence_em, c.resolvido_em,
+                                      c.status = 'aguardando_cliente', pg_catalog.now()) end as sla_resolucao
+  from public.chamados c;
 
 -- === Bloco T5: apontamentos e horas -- ESCRITO NA T5. NAO REMOVER. ===
 
@@ -624,6 +1975,34 @@ create policy cliente_contatos_update on public.cliente_contatos
                             'gerir_clientes'::public.permissao_cargo), false));
 
 -- === Bloco RLS-T4 ===
+alter table public.chamados           enable row level security;
+alter table public.chamado_interacoes enable row level security;
+
+--  LEITURA POR ESCOPO SOBRE O SETOR DO CHAMADO (8.2): `tudo`; `setor` = o setor
+-- do membro; e para qualquer escopo, o que e RESPONSAVEL ou AUTOR -- e o que
+-- sobra ao `proprios`. NENHUMA policy de escrita: seladas.
+drop policy if exists chamados_select on public.chamados;
+create policy chamados_select on public.chamados
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and ( espaco_id in (select public.espacos_escopo_tudo())
+          or setor_id in (select public.meus_setores())
+          or responsavel_id = (select auth.uid())
+          or criado_por = (select auth.uid()) )
+  );
+
+--  As interacoes sobem pelo chamado. A RLS de `chamados` e aplicada DENTRO do
+-- exists; `chamados_select` nao nomeia interacoes: sem ciclo (42P17).
+--  ATENCAO (R3): nesta fase `nota_interna` e `resposta_publica` tem a MESMA
+-- leitura -- nao ha leitor externo. A fase 2 exclui a nota do contato do portal.
+drop policy if exists chamado_interacoes_select on public.chamado_interacoes;
+create policy chamado_interacoes_select on public.chamado_interacoes
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and exists (select 1 from public.chamados ch where ch.id = chamado_interacoes.chamado_id)
+  );
 
 -- === Bloco RLS-T5 ===
 
@@ -684,6 +2063,63 @@ revoke all on function public.semear_suporte_do_espaco(uuid) from public, anon, 
 revoke all on function public.gatilho_semear_suporte() from public, anon, authenticated;
 
 -- === Bloco GRANTS-T4 ===
+grant select on public.chamados           to authenticated;
+grant select on public.chamado_interacoes to authenticated;
+grant select on public.chamados_com_sla   to authenticated;
+revoke insert, update, delete on public.chamados           from authenticated;
+revoke insert, update, delete on public.chamado_interacoes from authenticated;
+revoke all on public.chamados           from anon;
+revoke all on public.chamado_interacoes from anon;
+revoke all on public.chamados_com_sla   from anon;
+
+--  AUXILIARES SEM GRANT.
+revoke all on function public.somar_minutos(timestamptz, integer, public.modo_contagem_sla, uuid) from public, anon, authenticated;
+revoke all on function public.minutos_entre(timestamptz, timestamptz, public.modo_contagem_sla, uuid) from public, anon, authenticated;
+revoke all on function public.snapshot_de_politica(uuid) from public, anon, authenticated;
+revoke all on function public.vencimentos_pelo_snapshot(timestamptz, jsonb, public.prioridade_chamado, integer) from public, anon, authenticated;
+revoke all on function public.chamado_para_escrita(uuid, public.permissao_cargo) from public, anon, authenticated;
+revoke all on function public.exigir_gerir_suporte(uuid) from public, anon, authenticated;
+
+--  AS DUAS QUE A VIEW `security_invoker` CHAMA COM O PAPEL DE QUEM LE.
+revoke all on function public.status_efetivo_do_chamado(public.chamados) from public, anon, authenticated;
+revoke all on function public.estado_de_sla(timestamptz, timestamptz, timestamptz, boolean, timestamptz) from public, anon, authenticated;
+grant execute on function public.status_efetivo_do_chamado(public.chamados) to authenticated;
+grant execute on function public.estado_de_sla(timestamptz, timestamptz, timestamptz, boolean, timestamptz) to authenticated;
+
+--  AS DEZESSEIS RPCs. `revoke` ANTES do `grant`, ASSINATURA COMPLETA.
+revoke all on function public.abrir_chamado(uuid, uuid, jsonb, uuid, uuid, public.origem_chamado, public.prioridade_chamado, text, text, text, boolean, uuid) from public, anon, authenticated;
+revoke all on function public.responder_chamado(uuid, text, boolean) from public, anon, authenticated;
+revoke all on function public.mudar_status_chamado(uuid, public.status_chamado, text) from public, anon, authenticated;
+revoke all on function public.escalonar_chamado(uuid, public.nivel_atendimento, text, uuid) from public, anon, authenticated;
+revoke all on function public.atribuir_chamado(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.pegar_proximo_chamado(uuid) from public, anon, authenticated;
+revoke all on function public.mudar_prioridade_chamado(uuid, public.prioridade_chamado, text) from public, anon, authenticated;
+revoke all on function public.resolver_chamado(uuid, text) from public, anon, authenticated;
+revoke all on function public.homologar_chamado(uuid, uuid, public.origem_chamado) from public, anon, authenticated;
+revoke all on function public.reabrir_chamado(uuid, text) from public, anon, authenticated;
+revoke all on function public.salvar_calendario(uuid, uuid, text, text, jsonb, boolean) from public, anon, authenticated;
+revoke all on function public.salvar_feriado(uuid, date, text) from public, anon, authenticated;
+revoke all on function public.remover_feriado(uuid) from public, anon, authenticated;
+revoke all on function public.salvar_politica_sla(uuid, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.definir_configuracao_suporte(uuid, numeric) from public, anon, authenticated;
+revoke all on function public.previa_de_vencimentos(uuid, timestamptz) from public, anon, authenticated;
+
+grant execute on function public.abrir_chamado(uuid, uuid, jsonb, uuid, uuid, public.origem_chamado, public.prioridade_chamado, text, text, text, boolean, uuid) to authenticated;
+grant execute on function public.responder_chamado(uuid, text, boolean) to authenticated;
+grant execute on function public.mudar_status_chamado(uuid, public.status_chamado, text) to authenticated;
+grant execute on function public.escalonar_chamado(uuid, public.nivel_atendimento, text, uuid) to authenticated;
+grant execute on function public.atribuir_chamado(uuid, uuid) to authenticated;
+grant execute on function public.pegar_proximo_chamado(uuid) to authenticated;
+grant execute on function public.mudar_prioridade_chamado(uuid, public.prioridade_chamado, text) to authenticated;
+grant execute on function public.resolver_chamado(uuid, text) to authenticated;
+grant execute on function public.homologar_chamado(uuid, uuid, public.origem_chamado) to authenticated;
+grant execute on function public.reabrir_chamado(uuid, text) to authenticated;
+grant execute on function public.salvar_calendario(uuid, uuid, text, text, jsonb, boolean) to authenticated;
+grant execute on function public.salvar_feriado(uuid, date, text) to authenticated;
+grant execute on function public.remover_feriado(uuid) to authenticated;
+grant execute on function public.salvar_politica_sla(uuid, jsonb, jsonb) to authenticated;
+grant execute on function public.definir_configuracao_suporte(uuid, numeric) to authenticated;
+grant execute on function public.previa_de_vencimentos(uuid, timestamptz) to authenticated;
 
 -- === Bloco GRANTS-T5 ===
 
@@ -846,6 +2282,75 @@ begin
 end $$;
 
 -- === Bloco M-T4 ===
+do $$
+declare
+  v_n   integer;
+  v_tab text;
+  c_rpcs constant text[] := array['abrir_chamado','responder_chamado','mudar_status_chamado',
+    'escalonar_chamado','atribuir_chamado','pegar_proximo_chamado','mudar_prioridade_chamado',
+    'resolver_chamado','homologar_chamado','reabrir_chamado','salvar_calendario','salvar_feriado',
+    'remover_feriado','salvar_politica_sla','definir_configuracao_suporte','previa_de_vencimentos'];
+  c_internas constant text[] := array['somar_minutos','minutos_entre','snapshot_de_politica',
+    'vencimentos_pelo_snapshot','chamado_para_escrita','exigir_gerir_suporte',
+    'janelas_de_expediente_validas','passo_da_periodicidade','contrato_em_vigor_em',
+    'membro_pode_no_setor','semear_suporte_do_espaco','gatilho_semear_suporte'];
+begin
+  -- M10. CHAMADOS E INTERACOES: RLS ligada, seladas, select concedido, anon sem nada.
+  foreach v_tab in array array['chamados', 'chamado_interacoes'] loop
+    select count(*) into v_n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relname = v_tab and c.relrowsecurity;
+    if v_n <> 1 then raise exception '0064 M10: % sem RLS (achei %)', v_tab, v_n; end if;
+    if has_table_privilege('authenticated', 'public.' || v_tab, 'INSERT')
+       or has_table_privilege('authenticated', 'public.' || v_tab, 'UPDATE')
+       or has_table_privilege('authenticated', 'public.' || v_tab, 'DELETE')
+       or not has_table_privilege('authenticated', 'public.' || v_tab, 'SELECT')
+       or has_table_privilege('anon', 'public.' || v_tab, 'SELECT') then
+      raise exception '0064 M10: privilegios de % fora do desenho selado', v_tab;
+    end if;
+  end loop;
+
+  -- M11. A VIEW E `security_invoker` -- sem isso ela le com o DONO e fura a RLS.
+  select count(*) into v_n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relname = 'chamados_com_sla' and c.relkind = 'v'
+     and c.reloptions @> array['security_invoker=true'];
+  if v_n <> 1 then raise exception '0064 M11: chamados_com_sla ausente ou sem security_invoker (achei %)', v_n; end if;
+
+  -- M13 (lista da T4). TODA security definer DESTA FASE COM search_path = ''.
+  --     Ancora: a lista inteira foi ACHADA (senao a checagem passaria vazia).
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_rpcs || c_internas);
+  if v_n <> array_length(c_rpcs || c_internas, 1) then
+    raise exception '0064 M13: esperava % funcoes da T3/T4, achei %', array_length(c_rpcs || c_internas, 1), v_n;
+  end if;
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_rpcs || c_internas)
+     and p.prosecdef and not coalesce(p.proconfig @> array['search_path=""'], false);
+  if v_n <> 0 then raise exception '0064 M13: % funcoes security definer sem search_path vazio', v_n; end if;
+
+  -- M14 (lista da T4). NENHUM `not public.posso_no_setor` SEM coalesce -- em `if not`,
+  --     `and not` ou `or not` (revisao M5: o `\m` e inicio de palavra).
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_rpcs || c_internas)
+     and pg_catalog.pg_get_functiondef(p.oid) ~* '\mnot\s+public\.(posso_no_setor|membro_pode_no_setor|contrato_em_vigor_em)';
+  if v_n <> 0 then raise exception '0064 M14: % funcoes com checagem de permissao sem coalesce', v_n; end if;
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'abrir_chamado'
+     and pg_catalog.pg_get_functiondef(p.oid) like '%coalesce(public.posso_no_setor%';
+  if v_n <> 1 then raise exception '0064 M14: ancora -- abrir_chamado nao tem o coalesce(public.posso_no_setor'; end if;
+
+  -- M15 (lista da T4). AS RPCs: execute SO para authenticated. AS INTERNAS: para ninguem.
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_rpcs)
+     and ( not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+           or has_function_privilege('anon', p.oid, 'EXECUTE')
+           or p.proacl is null
+           or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE') );
+  if v_n <> 0 then raise exception '0064 M15: % RPCs da T4 com execute fora do desenho', v_n; end if;
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_internas)
+     and ( has_function_privilege('authenticated', p.oid, 'EXECUTE') or p.proacl is null );
+  if v_n <> 0 then raise exception '0064 M15: % auxiliares internas com execute para authenticated', v_n; end if;
+end $$;
 
 -- === Bloco M-T5 ===
 
