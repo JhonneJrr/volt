@@ -224,3 +224,46 @@ export async function apagarDocumento(clienteId: UUID): Promise<void> {
   const { error } = await supabase.from('cliente_documentos').delete().eq('cliente_id', clienteId);
   if (error) throw error;
 }
+
+export interface ContatoDeCliente {
+  id: UUID;
+  cliente_id: UUID;
+  nome: string;
+  email: string | null;
+  telefone: string | null;
+  cargo: string | null;
+  principal: boolean;
+  ativo: boolean;
+}
+
+const COLUNAS_CONTATO = 'id, cliente_id, nome, email, telefone, cargo, principal, ativo';
+
+/** Contatos do cliente (`8.1`, 0064). Inativar, nunca apagar -- não há `delete` aqui de propósito. */
+export async function listarContatos(clienteId: UUID): Promise<ContatoDeCliente[]> {
+  const { data, error } = await supabase
+    .from('cliente_contatos').select(COLUNAS_CONTATO)
+    .eq('cliente_id', clienteId).order('principal', { ascending: false }).order('nome');
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function criarContato(
+  espacoId: UUID, clienteId: UUID, e: Omit<ContatoDeCliente, 'id' | 'cliente_id' | 'ativo'>,
+): Promise<ContatoDeCliente> {
+  const { data, error } = await supabase
+    .from('cliente_contatos')
+    .insert({
+      espaco_id: espacoId, cliente_id: clienteId, nome: e.nome, email: e.email, telefone: e.telefone,
+      cargo: e.cargo, principal: e.principal,
+    })
+    .select(COLUNAS_CONTATO).single();
+  if (error) throw error;
+  return data;
+}
+
+/** RLS FILTRA no update: sem `gerir_clientes` volta ZERO linhas e sucesso -- por isso o `.single()`, que transforma o silêncio em erro. */
+export async function atualizarContato(id: UUID, a: Partial<Omit<ContatoDeCliente, 'id' | 'cliente_id'>>): Promise<ContatoDeCliente> {
+  const { data, error } = await supabase.from('cliente_contatos').update(a).eq('id', id).select(COLUNAS_CONTATO).single();
+  if (error) throw error;
+  return data;
+}

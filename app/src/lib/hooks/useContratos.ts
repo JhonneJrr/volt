@@ -174,6 +174,12 @@ function crudDeContratos(espacoId: UUID | null, situacao: FiltroDeContrato) {
         aviso_dias: novo.aviso_dias ?? 90,
         sla_horas: novo.sla_horas ?? null,
         indice_reajuste: novo.indice_reajuste ?? null,
+        // O pacote de horas (`8.6`, 0064) nasce nulo no caminho avulso -- normalmente só o aditivo de escopo o define.
+        politica_sla_id: novo.politica_sla_id ?? null,
+        horas_franquia_periodo: novo.horas_franquia_periodo ?? null,
+        saldo_teto_percentual: novo.saldo_teto_percentual ?? null,
+        saldo_validade_periodos: novo.saldo_validade_periodos ?? null,
+        valor_hora_excedente: novo.valor_hora_excedente ?? null,
         parecer: null,
         analisado_por: null,
         analisado_em: null,

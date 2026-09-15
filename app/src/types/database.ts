@@ -44,6 +44,20 @@ import type { LinhaDeComissao, StatusPedido } from '../lib/vendas';
 // espelha o enum `status_contrato` do banco. O módulo não importa nada, então
 // não há ciclo.
 import type { StatusContrato } from '../lib/contratos';
+// `EstadoDeSla`, `JanelasDeExpediente`, `ModoContagemSla`, `NivelAtendimento`,
+// `OrigemChamado`, `PrioridadeChamado` e `StatusChamado` vem de `lib/suporte.ts`
+// (fase Suporte, T1, migration 0064) pelo mesmo motivo de `StatusContrato` --
+// e la que mora a ORDEM que espelha os sete enums novos do banco. O modulo
+// nao importa nada, entao nao ha ciclo.
+import type {
+  EstadoDeSla,
+  JanelasDeExpediente,
+  ModoContagemSla,
+  NivelAtendimento,
+  OrigemChamado,
+  PrioridadeChamado,
+  StatusChamado,
+} from '../lib/suporte';
 
 /**
  * `public.setores` (migration 0030) — a área da empresa, criada pelo admin
@@ -305,6 +319,8 @@ type LinhaCargo = {
   permissoes: Permissao[];
   /** Grau de autoridade — MENOR = MAIS FORTE (migration 0044). */
   nivel: number;
+  /** O peso deste cargo no consumo do pacote de horas (0064, Bloco D) -- `not null default 1`. Membro sem cargo conta como `1` (foto tirada em `apontar`). */
+  fator_consumo_horas: number;
   criado_em: DataHoraISO;
 };
 
@@ -453,6 +469,12 @@ type LinhaContrato = {
   aviso_dias: number;
   sla_horas: number | null;
   indice_reajuste: string | null;
+  /** O pacote de horas (0064, Bloco D) -- NULÁVEIS E SEM DEFAULT (tabela viva). Franquia nula = sem pacote; ver `contratos_pacote_coerente`. */
+  politica_sla_id: UUID | null;
+  horas_franquia_periodo: number | null;
+  saldo_teto_percentual: number | null;
+  saldo_validade_periodos: number | null;
+  valor_hora_excedente: number | null;
   parecer: string | null;
   analisado_por: UUID | null;
   analisado_em: DataHoraISO | null;
@@ -474,13 +496,14 @@ type LinhaContrato = {
 };
 
 /**
- * As QUINZE colunas do `grant insert` (Bloco H da 0057) — `espaco_id` entra
- * (criar exige dizer em qual empresa). A trilha, `pedido_id` e `numero` ficam
- * de fora: `pedido_id` só nasce por `criar_contrato_do_pedido`, e incluí-lo
- * aqui seria o buraco de autorização que o comentário do Bloco H descreve.
- * `status` fica de fora do tipo de entrada porque a policy `contratos_insert`
- * só aceita `'rascunho'` — mandar qualquer outro valor é `42501`, nunca um
- * caminho que o app deveria oferecer na criação.
+ * As VINTE colunas do `grant insert` (Bloco H da 0057 + as cinco do pacote de
+ * horas, 0064 Bloco GRANTS-T3) — `espaco_id` entra (criar exige dizer em qual
+ * empresa). A trilha, `pedido_id` e `numero` ficam de fora: `pedido_id` só
+ * nasce por `criar_contrato_do_pedido`, e incluí-lo aqui seria o buraco de
+ * autorização que o comentário do Bloco H descreve. `status` fica de fora do
+ * tipo de entrada porque a policy `contratos_insert` só aceita `'rascunho'` —
+ * mandar qualquer outro valor é `42501`, nunca um caminho que o app deveria
+ * oferecer na criação.
  */
 type NovoContrato = Pick<LinhaContrato, 'espaco_id' | 'cliente_id' | 'titulo'> &
   Partial<
@@ -497,15 +520,21 @@ type NovoContrato = Pick<LinhaContrato, 'espaco_id' | 'cliente_id' | 'titulo'> &
       | 'aviso_dias'
       | 'sla_horas'
       | 'indice_reajuste'
+      | 'politica_sla_id'
+      | 'horas_franquia_periodo'
+      | 'saldo_teto_percentual'
+      | 'saldo_validade_periodos'
+      | 'valor_hora_excedente'
     >
   >;
 
 /**
- * As QUATORZE colunas do `grant update` (Bloco H da 0057) — `espaco_id` sai
- * (mover contrato de empresa não existe). `status` ENTRA de propósito: é a
- * única forma de o cliente executar "enviar para análise" sem uma sexta RPC —
- * quem contém a transição é a policy `contratos_update`, não o grant. Update
- * parcial — campo omitido não mexe na coluna.
+ * As DEZENOVE colunas do `grant update` (Bloco H da 0057 + as cinco do
+ * pacote de horas, 0064 Bloco GRANTS-T3) — `espaco_id` sai (mover contrato de
+ * empresa não existe). `status` ENTRA de propósito: é a única forma de o
+ * cliente executar "enviar para análise" sem uma sexta RPC — quem contém a
+ * transição é a policy `contratos_update`, não o grant. Update parcial —
+ * campo omitido não mexe na coluna.
  */
 type AtualizarContrato = Partial<
   Pick<
@@ -524,6 +553,11 @@ type AtualizarContrato = Partial<
     | 'aviso_dias'
     | 'sla_horas'
     | 'indice_reajuste'
+    | 'politica_sla_id'
+    | 'horas_franquia_periodo'
+    | 'saldo_teto_percentual'
+    | 'saldo_validade_periodos'
+    | 'valor_hora_excedente'
   >
 >;
 
@@ -923,6 +957,298 @@ type BasePorTitulo = {
   setor_id: UUID | null;
   base: number;
 };
+
+// ── Suporte fase 1 (setor 8 do mapa, migrations 0063 + 0064) ────────────────
+// A fila e o ciclo do chamado, o SLA em horas uteis com snapshot, o
+// apontamento unico e o pacote de horas com fechamento de periodo -- todas
+// SELADAS (so RPC escreve), exceto `cliente_contatos` (grant de coluna, sem
+// `delete`). `tipo_interacao` nao tem lib/ propria (T1 nao a exporta) -- mora
+// so aqui e em `services/suporte.ts`, duas declaracoes locais do mesmo
+// dominio, no molde de `EfeitoDeCreditoDeFatura`/`RegimeTributario` acima.
+type TipoInteracao =
+  | 'resposta_publica'
+  | 'nota_interna'
+  | 'mudanca_status'
+  | 'escalonamento'
+  | 'atribuicao'
+  | 'mudanca_prioridade'
+  | 'reabertura'
+  | 'homologacao';
+
+/** `situacao` de `contrato_fechamentos_horas` e `evento` de `contrato_fechamento_eventos` (enum `evento_fechamento`, 0064). */
+type EventoFechamento = 'fechado' | 'reaberto';
+
+/**
+ * O snapshot congelado na abertura do chamado (`chamados.sla_snapshot`,
+ * `snapshot_de_politica` + `vencimentos_pelo_snapshot`, 0064) -- a fórmula
+ * única lê SÓ esta coluna, nunca a política viva (mudar a política depois
+ * não toca chamado aberto).
+ */
+type SnapshotSlaChamado = {
+  calendario_id: UUID;
+  dias_para_encerrar: number;
+  metas: Record<
+    PrioridadeChamado,
+    { modo: ModoContagemSla; primeira_resposta_min: number; resolucao_min: number }
+  >;
+};
+
+/**
+ * `public.chamados` (0064, Bloco T4) -- SELADA, só RPC escreve
+ * (`Insert`/`Update: never`). `politica_sla_id` é REFERÊNCIA de trilha: o
+ * prazo não a lê, lê o snapshot.
+ */
+type LinhaChamado = {
+  id: UUID;
+  espaco_id: UUID;
+  numero: number;
+  cliente_id: UUID;
+  contato_id: UUID | null;
+  contrato_id: UUID | null;
+  setor_id: UUID;
+  titulo: string;
+  descricao: string;
+  origem: OrigemChamado;
+  categoria: string | null;
+  prioridade: PrioridadeChamado;
+  nivel: NivelAtendimento;
+  status: StatusChamado;
+  responsavel_id: UUID | null;
+  politica_sla_id: UUID | null;
+  sla_snapshot: SnapshotSlaChamado;
+  primeira_resposta_vence_em: DataHoraISO;
+  resolucao_vence_em: DataHoraISO;
+  primeira_resposta_em: DataHoraISO | null;
+  pausado_desde: DataHoraISO | null;
+  pausa_acumulada_min: number;
+  resolvido_em: DataHoraISO | null;
+  solucao: string | null;
+  homologado_em: DataHoraISO | null;
+  homologado_por_contato_id: UUID | null;
+  homologacao_via: OrigemChamado | null;
+  encerrado_em: DataHoraISO | null;
+  continuacao_de_id: UUID | null;
+  faturavel: boolean;
+  criado_em: DataHoraISO;
+  criado_por: UUID | null;
+};
+
+/** `public.chamado_interacoes` (0064) -- APPEND-ONLY e SELADA. */
+type LinhaChamadoInteracao = {
+  id: UUID;
+  chamado_id: UUID;
+  espaco_id: UUID;
+  tipo: TipoInteracao;
+  texto: string | null;
+  de_valor: string | null;
+  para_valor: string | null;
+  autor_id: UUID | null;
+  criado_em: DataHoraISO;
+};
+
+/**
+ * `public.apontamentos` (0064) -- SELADA. UM alvo (`chamado_id` OU
+ * `projeto_id`), UMA trava (`fechamento_id` OU `fatura_item_id`).
+ * `fator_consumo` é `numeric(4,2)`: chega do PostgREST como STRING.
+ */
+type LinhaApontamento = {
+  id: UUID;
+  espaco_id: UUID;
+  usuario_id: UUID;
+  data_trabalho: DataISO;
+  minutos: number;
+  descricao: string;
+  chamado_id: UUID | null;
+  projeto_id: UUID | null;
+  faturavel: boolean;
+  fator_consumo: number | string;
+  fechamento_id: UUID | null;
+  fatura_item_id: UUID | null;
+  criado_em: DataHoraISO;
+  criado_por: UUID | null;
+  alterado_em: DataHoraISO | null;
+};
+
+/**
+ * `public.contrato_fechamentos_horas` (0064) -- SELADA. UMA linha por
+ * período, para sempre (refechar é UPDATE da mesma linha).
+ *
+ * 🔴 A FOTO DO PACOTE: `franquia_horas` e `valor_hora_excedente` nasceram no
+ * `create table` (Bloco T5); `saldo_teto_percentual` (not null) e
+ * `saldo_validade_periodos` (nullable) entraram por `alter table` no Bloco T6
+ * -- o refechamento de um período reaberto REUSA esta foto inteira, nunca lê
+ * o pacote atual do contrato (um aditivo depois não reescreve fechamento já
+ * feito). Colunas `numeric` chegam do PostgREST como STRING.
+ */
+type LinhaFechamentoHoras = {
+  id: UUID;
+  espaco_id: UUID;
+  contrato_id: UUID;
+  periodo_inicio: DataISO;
+  periodo_fim: DataISO;
+  situacao: EventoFechamento;
+  franquia_horas: string;
+  consumido_horas: string;
+  saldo_anterior_usado_horas: string;
+  saldo_gerado_horas: string;
+  saldo_expira_apos: DataISO | null;
+  saldo_teto_percentual: string;
+  saldo_validade_periodos: number | null;
+  excedente_horas: string;
+  valor_hora_excedente: string;
+  valor_excedente: string;
+  fatura_item_id: UUID | null;
+  fechado_em: DataHoraISO;
+  fechado_por: UUID | null;
+};
+
+/** `public.contrato_fechamento_eventos` (0064) -- APPEND-ONLY e SELADA, a trilha que o refechamento não pode perder. */
+type LinhaFechamentoEvento = {
+  id: UUID;
+  espaco_id: UUID;
+  fechamento_id: UUID;
+  evento: EventoFechamento;
+  foto: Record<string, unknown>;
+  motivo: string | null;
+  autor_id: UUID | null;
+  criado_em: DataHoraISO;
+};
+
+/** `public.calendarios_expediente` (0064). */
+type LinhaCalendarioExpediente = {
+  id: UUID;
+  espaco_id: UUID;
+  nome: string;
+  fuso: string;
+  padrao: boolean;
+  janelas: JanelasDeExpediente;
+  criado_em: DataHoraISO;
+};
+
+/** `public.feriados` (0064) -- filha de `calendarios_expediente`, sem `espaco_id` próprio. */
+type LinhaFeriado = {
+  id: UUID;
+  calendario_id: UUID;
+  data: DataISO;
+  descricao: string;
+};
+
+/** `public.politicas_sla` (0064). */
+type LinhaPoliticaSla = {
+  id: UUID;
+  espaco_id: UUID;
+  nome: string;
+  calendario_id: UUID;
+  dias_para_encerrar: number;
+  padrao: boolean;
+  ativa: boolean;
+  criado_em: DataHoraISO;
+};
+
+/** `public.politica_sla_metas` (0064) -- PK composta `(politica_id, prioridade)`, sem `id`. */
+type LinhaPoliticaSlaMeta = {
+  politica_id: UUID;
+  prioridade: PrioridadeChamado;
+  modo: ModoContagemSla;
+  primeira_resposta_min: number;
+  resolucao_min: number;
+};
+
+/** `public.suporte_configuracoes` (0064) -- PK `espaco_id`, UMA linha por espaço. `valor_hora_avulsa` nulo É DADO. */
+type LinhaSuporteConfiguracao = {
+  espaco_id: UUID;
+  valor_hora_avulsa: number | string | null;
+  atualizado_em: DataHoraISO;
+  atualizado_por: UUID | null;
+};
+
+/** `public.cliente_contatos` (0064) -- A ÚNICA com escrita por RLS (grant de coluna, sem `delete`). */
+type LinhaClienteContato = {
+  id: UUID;
+  espaco_id: UUID;
+  cliente_id: UUID;
+  nome: string;
+  email: string | null;
+  telefone: string | null;
+  cargo: string | null;
+  principal: boolean;
+  ativo: boolean;
+  criado_em: DataHoraISO;
+  criado_por: UUID | null;
+};
+
+/** O elemento de `p_novo_contato` (`abrir_chamado`, 0064) -- o contato inline, sem `id` (nasce dentro da própria RPC). */
+type NovoContatoChamado = {
+  nome: string;
+  email?: string | null;
+  telefone?: string | null;
+  cargo?: string | null;
+};
+
+/** Uma meta de `p_metas` (`salvar_politica_sla`, 0064) -- uma por prioridade, as quatro sempre juntas. */
+type MetaSlaEntrada = { modo: ModoContagemSla; primeira_resposta_min: number; resolucao_min: number };
+
+/** `p_politica` de `salvar_politica_sla` (0064) -- `id` nulo cria, preenchido edita. */
+type PoliticaSlaEntrada = {
+  id: UUID | null;
+  nome: string;
+  calendario_id: UUID;
+  dias_para_encerrar: number;
+  padrao: boolean | null;
+  ativa: boolean | null;
+};
+
+/**
+ * O retorno de `consumo_de_horas` (jsonb, 0064) -- montado por
+ * `jsonb_build_object` dentro da função: os números SAEM `number`, nunca
+ * `string` (a conversão numeric→string do PostgREST só se aplica a `select`
+ * direto de tabela, não a um jsonb construído pelo servidor).
+ */
+type ConsumoDeHorasRetorno = {
+  tem_pacote: boolean;
+  fechado?: boolean;
+  periodo_inicio?: DataISO | null;
+  periodo_fim?: DataISO;
+  franquia_horas?: number;
+  consumido_horas?: number;
+  saldo_disponivel_horas?: number;
+  excedente_horas?: number;
+  valor_excedente?: number;
+};
+
+/** O retorno de `horas_a_faturar` (jsonb, 0064) -- as duas seções do diálogo de emissão. */
+type HorasAFaturarRetorno = {
+  valor_hora_avulsa: number | null;
+  excedentes: Array<{
+    fechamento_id: UUID;
+    cliente_id: UUID;
+    cliente_nome: string;
+    contrato_id: UUID;
+    contrato_numero: number | null;
+    periodo_inicio: DataISO;
+    periodo_fim: DataISO;
+    excedente_horas: number;
+    valor_excedente: number;
+  }>;
+  atendimentos: Array<{
+    chamado_id: UUID;
+    chamado_numero: number;
+    chamado_titulo: string;
+    cliente_id: UUID;
+    cliente_nome: string;
+    minutos: number;
+    apontamento_ids: UUID[];
+  }>;
+};
+
+/** O retorno de `periodos_a_fechar` (`returns table`, 0064). */
+type PeriodoAFecharRetorno = { periodo_inicio: DataISO; periodo_fim: DataISO; situacao: 'aberto' | 'reaberto' };
+
+/** O retorno de `previa_de_vencimentos` (jsonb, 0064) -- uma entrada por prioridade. */
+type PreviaDeVencimentosRetorno = Record<
+  PrioridadeChamado,
+  { primeira_resposta_vence_em: DataHoraISO; resolucao_vence_em: DataHoraISO }
+>;
 
 /**
  * Descrição do schema `public` do Supabase, escrita à mão como fundação para
@@ -1469,8 +1795,140 @@ export interface Database {
           },
         ];
       };
+      // ── Suporte fase 1 (0064) ─────────────────────────────────────────────
+      // SELADAS: toda escrita é RPC. `Insert`/`Update: never`.
+      chamados: {
+        Row: LinhaChamado;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'fk_chamado_cliente';
+            columns: ['espaco_id', 'cliente_id'];
+            isOneToOne: false;
+            referencedRelation: 'clientes';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_chamado_contato';
+            columns: ['espaco_id', 'contato_id'];
+            isOneToOne: false;
+            referencedRelation: 'cliente_contatos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_chamado_homologado_por';
+            columns: ['espaco_id', 'homologado_por_contato_id'];
+            isOneToOne: false;
+            referencedRelation: 'cliente_contatos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_chamado_setor';
+            columns: ['espaco_id', 'setor_id'];
+            isOneToOne: false;
+            referencedRelation: 'setores';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+      chamado_interacoes: { Row: LinhaChamadoInteracao; Insert: never; Update: never; Relationships: [] };
+      apontamentos: { Row: LinhaApontamento; Insert: never; Update: never; Relationships: [] };
+      contrato_fechamentos_horas: { Row: LinhaFechamentoHoras; Insert: never; Update: never; Relationships: [] };
+      contrato_fechamento_eventos: { Row: LinhaFechamentoEvento; Insert: never; Update: never; Relationships: [] };
+      calendarios_expediente: {
+        Row: LinhaCalendarioExpediente;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      feriados: {
+        Row: LinhaFeriado;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'feriados_calendario_id_fkey';
+            columns: ['calendario_id'];
+            isOneToOne: false;
+            referencedRelation: 'calendarios_expediente';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      politicas_sla: { Row: LinhaPoliticaSla; Insert: never; Update: never; Relationships: [] };
+      politica_sla_metas: {
+        Row: LinhaPoliticaSlaMeta;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'politica_sla_metas_politica_id_fkey';
+            columns: ['politica_id'];
+            isOneToOne: false;
+            referencedRelation: 'politicas_sla';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      suporte_configuracoes: { Row: LinhaSuporteConfiguracao; Insert: never; Update: never; Relationships: [] };
+      // A ÚNICA com escrita por RLS (`gerir_clientes`) e grant de COLUNA.
+      cliente_contatos: {
+        Row: LinhaClienteContato;
+        Insert: {
+          espaco_id: string;
+          cliente_id: string;
+          nome: string;
+          email?: string | null;
+          telefone?: string | null;
+          cargo?: string | null;
+          principal?: boolean;
+          ativo?: boolean;
+        };
+        Update: {
+          nome?: string;
+          email?: string | null;
+          telefone?: string | null;
+          cargo?: string | null;
+          principal?: boolean;
+          ativo?: boolean;
+        };
+        Relationships: [];
+      };
     };
-    Views: Record<string, never>;
+    Views: {
+      // 0064 -- a FILA. `security_invoker`: a RLS de `chamados` vale para quem lê.
+      chamados_com_sla: {
+        Row: LinhaChamado & {
+          status_efetivo: StatusChamado;
+          sla_resposta: EstadoDeSla | null;
+          sla_resolucao: EstadoDeSla | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'fk_chamado_cliente';
+            columns: ['espaco_id', 'cliente_id'];
+            isOneToOne: false;
+            referencedRelation: 'clientes';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_chamado_contato';
+            columns: ['espaco_id', 'contato_id'];
+            isOneToOne: false;
+            referencedRelation: 'cliente_contatos';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_chamado_setor';
+            columns: ['espaco_id', 'setor_id'];
+            isOneToOne: false;
+            referencedRelation: 'setores';
+            referencedColumns: ['espaco_id', 'id'];
+          },
+        ];
+      };
+    };
     // As RPCs `security definer` que a UI chama. Só entram aqui as que o
     // cliente EXECUTA — as funções de policy (`espacos_meus()` etc.) não têm
     // grant para `authenticated` chamar por PostgREST e não pertencem a esta
@@ -1676,7 +2134,8 @@ export interface Database {
        * 0058 (Bloco D, `6.5`) — registra um aditivo e aplica o efeito NO ATO,
        * mesmo com vigência futura (não há agendador -- dívida 180). Devolve o
        * NÚMERO do aditivo (por contrato, não por espaço). `security definer`.
-       * NENHUM parâmetro tem `default` -- toda chamada manda os oito nomeados.
+       * OS OITO PRIMEIROS não têm `default`; os CINCO do pacote, desde a 0064,
+       * têm `default null` -- o aditivo que não mexe no pacote manda só os oito.
        */
       registrar_aditivo_de_contrato: {
         Args: {
@@ -1688,6 +2147,13 @@ export interface Database {
           p_vigencia: string;
           p_indice: string | null;
           p_observacao: string | null;
+          // 0064 -- o pacote de horas por aditivo de ESCOPO (Bloco D + T6).
+          // Só entram na chamada quando `entrada.pacote` não for nulo.
+          p_politica_sla?: string | null;
+          p_horas_franquia_periodo?: number | null;
+          p_saldo_teto_percentual?: number | null;
+          p_saldo_validade_periodos?: number | null;
+          p_valor_hora_excedente?: number | null;
         };
         Returns: number;
       };
@@ -1715,6 +2181,11 @@ export interface Database {
           p_cobrancas: string[] | null;
           p_itens_avulsos: FaturaItemAvulso[] | null;
           p_vencimento: string;
+          // 0064 -- as horas selecionadas (fechamentos excedentes e apontamentos
+          // de tempo e material), com `default '{}'` no banco: só entram na
+          // chamada quando a lista não for vazia (degradação, T7).
+          p_fechamentos?: string[];
+          p_apontamentos?: string[];
         };
         Returns: PreviaDeFatura;
       };
@@ -1735,6 +2206,9 @@ export interface Database {
           p_vencimento: string;
           p_observacao: string | null;
           p_contrato_origem: string | null;
+          // 0064 -- idem `previa_de_fatura`: só entram quando não vazios.
+          p_fechamentos?: string[];
+          p_apontamentos?: string[];
         };
         Returns: ResultadoEmissaoDeFatura;
       };
@@ -1812,6 +2286,161 @@ export interface Database {
       gravar_documento_de_cliente: {
         Args: { p_cliente: string; p_documento: string; p_tipo: string };
         Returns: void;
+      };
+      // ── Suporte fase 1 (0064) -- o ciclo do chamado (T4) ───────────────────
+      /**
+       * 5.1/5.4 -- abre um chamado (`p_continuacao_de` nulo) ou uma
+       * CONTINUAÇÃO (`p_continuacao_de` preenchido, que copia cliente/contato/
+       * setor/contrato do encerrado e recusa os quatro campos copiados).
+       * `security definer`. Devolve o `id` do chamado criado.
+       */
+      abrir_chamado: {
+        Args: {
+          p_cliente: string | null;
+          p_contato: string | null;
+          p_novo_contato: NovoContatoChamado | null;
+          p_contrato: string | null;
+          p_setor: string | null;
+          p_origem: OrigemChamado;
+          p_prioridade: PrioridadeChamado | null;
+          p_titulo: string;
+          p_descricao: string;
+          p_categoria: string | null;
+          p_faturavel: boolean | null;
+          p_continuacao_de: string | null;
+        };
+        Returns: string;
+      };
+      /** 5.1 -- registra resposta ao cliente ou nota interna. SÓ a resposta pública cumpre a primeira resposta. Devolve o `id` da interação. */
+      responder_chamado: {
+        Args: { p_chamado: string; p_texto: string; p_publica: boolean };
+        Returns: string;
+      };
+      /** 5.2 -- as DUAS transições da pausa (`em_atendimento` ⇄ `aguardando_cliente`); resolver/homologar/reabrir/cancelar têm ação própria. */
+      mudar_status_chamado: {
+        Args: { p_chamado: string; p_status: 'em_atendimento' | 'aguardando_cliente'; p_texto: string | null };
+        Returns: void;
+      };
+      /** 5.3 -- muda o nível de atendimento; `p_responsavel` nulo é dado (não troca). */
+      escalonar_chamado: {
+        Args: { p_chamado: string; p_nivel: NivelAtendimento; p_motivo: string; p_responsavel: string | null };
+        Returns: void;
+      };
+      /** 8.3 -- `p_responsavel` nulo devolve o chamado à fila ("sem responsável"). */
+      atribuir_chamado: {
+        Args: { p_chamado: string; p_responsavel: string | null };
+        Returns: void;
+      };
+      /** 1.3 -- atribui a si o não atribuído que vence primeiro (`skip locked`). `null` quando a fila está vazia. */
+      pegar_proximo_chamado: {
+        Args: { p_setor: string };
+        Returns: string | null;
+      };
+      /** 6.5 -- recalcula os vencimentos pelo snapshot, PRESERVANDO a pausa. */
+      mudar_prioridade_chamado: {
+        Args: { p_chamado: string; p_prioridade: PrioridadeChamado; p_texto: string | null };
+        Returns: void;
+      };
+      /** 8.5 -- solução obrigatória; exige ao menos uma resposta pública antes. */
+      resolver_chamado: {
+        Args: { p_chamado: string; p_solucao: string };
+        Returns: void;
+      };
+      /** 8.5/4.2 -- o ATO de o cliente confirmar a solução. Encerra o chamado. */
+      homologar_chamado: {
+        Args: { p_chamado: string; p_contato: string; p_via: OrigemChamado };
+        Returns: void;
+      };
+      /** 5.4 -- só dentro de `dias_para_encerrar`. Volta a `em_atendimento` e recalcula a resolução. */
+      reabrir_chamado: {
+        Args: { p_chamado: string; p_motivo: string };
+        Returns: void;
+      };
+      /** 5.1 -- exige `gerir_suporte`; recusa com apontamento travado por fechamento ou fatura. */
+      cancelar_chamado: {
+        Args: { p_chamado: string; p_motivo: string };
+        Returns: void;
+      };
+      // ── Suporte fase 1 (0064) -- expediente, SLA e configuração (T4) ───────
+      /** 4.5 -- cria (`p_id` nulo) ou edita um calendário. Um padrão só por espaço. Devolve o `id`. */
+      salvar_calendario: {
+        Args: {
+          p_espaco: string;
+          p_id: string | null;
+          p_nome: string;
+          p_fuso: string;
+          p_janelas: JanelasDeExpediente;
+          p_padrao: boolean | null;
+        };
+        Returns: string;
+      };
+      /** 4.5 -- upsert por `(calendario_id, data)`. Devolve o `id`. */
+      salvar_feriado: {
+        Args: { p_calendario: string; p_data: string; p_descricao: string };
+        Returns: string;
+      };
+      remover_feriado: {
+        Args: { p_feriado: string };
+        Returns: void;
+      };
+      /** 4.6/5.1 -- as QUATRO prioridades sempre juntas. Devolve o `id` da política. */
+      salvar_politica_sla: {
+        // `p_metas` chega de `Object.fromEntries` do lado do chamador (índice
+        // dinâmico por prioridade) -- `Record<string, ...>`, não o tipo com as
+        // QUATRO chaves literais: exigir as literais aqui obrigaria um `as`
+        // no chamador, e a guarda "exatamente quatro chaves" já é do banco.
+        Args: { p_espaco: string; p_politica: PoliticaSlaEntrada; p_metas: Record<string, MetaSlaEntrada> };
+        Returns: string;
+      };
+      /** 4.4 -- `p_valor_hora_avulsa` nulo É DADO: tempo sem contrato não faturável até o dono informar. */
+      definir_configuracao_suporte: {
+        Args: { p_espaco: string; p_valor_hora_avulsa: number | null };
+        Returns: void;
+      };
+      /** 9.5 -- "um chamado urgente aberto agora vence em ...". Lê a política VIVA. */
+      previa_de_vencimentos: {
+        Args: { p_politica: string; p_inicio: string | null };
+        Returns: PreviaDeVencimentosRetorno;
+      };
+      // ── Suporte fase 1 (0064) -- apontamento e horas (T5) ───────────────────
+      /** 7.1 -- aponta tempo num chamado. Chamado não faturável FORÇA o apontamento não faturável. Devolve o `id`. */
+      apontar: {
+        Args: { p_chamado: string; p_data: string; p_minutos: number; p_descricao: string; p_faturavel: boolean };
+        Returns: string;
+      };
+      /** 7.1 -- só quem apontou, só destravado (sem fechamento nem fatura). */
+      corrigir_apontamento: {
+        Args: { p_apontamento: string; p_data: string; p_minutos: number; p_descricao: string; p_faturavel: boolean };
+        Returns: void;
+      };
+      excluir_apontamento: {
+        Args: { p_apontamento: string };
+        Returns: void;
+      };
+      /** 7.2 -- a barra do consumo: período fechado devolve a FOTO, aberto devolve a PROJEÇÃO. */
+      consumo_de_horas: {
+        Args: { p_contrato: string; p_referencia: string };
+        Returns: ConsumoDeHorasRetorno;
+      };
+      /** 7.4 -- ato humano (sem agendador). Não se pula período. Devolve o `id` do fechamento. */
+      fechar_periodo_de_horas: {
+        Args: { p_contrato: string; p_periodo_inicio: string };
+        Returns: string;
+      };
+      /** 7.5 -- exige `gerir_contratos` E `gerir_suporte`. Recusa período já faturado ou não o mais recente. */
+      reabrir_fechamento: {
+        Args: { p_fechamento: string; p_motivo: string };
+        Returns: void;
+      };
+      /** 7.4 -- os períodos terminados que ainda não estão fechados, em ordem. */
+      periodos_a_fechar: {
+        Args: { p_contrato: string };
+        Returns: PeriodoAFecharRetorno[];
+      };
+      /** 9.4 -- a fonte do diálogo de emissão: excedentes de pacote e atendimentos avulsos pendentes. */
+      horas_a_faturar: {
+        Args: { p_espaco: string };
+        Returns: HorasAFaturarRetorno;
       };
     };
     Enums: {

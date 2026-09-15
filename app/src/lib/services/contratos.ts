@@ -47,6 +47,12 @@ export interface Contrato {
   aviso_dias: number;
   sla_horas: number | null;
   indice_reajuste: string | null;
+  /** O pacote de horas (`8.6`, migration 0064) -- só muda por aditivo de escopo. Franquia nula = sem pacote. */
+  politica_sla_id: UUID | null;
+  horas_franquia_periodo: number | null;
+  saldo_teto_percentual: number | null;
+  saldo_validade_periodos: number | null;
+  valor_hora_excedente: number | null;
   parecer: string | null;
   analisado_por: UUID | null;
   analisado_em: DataHoraISO | null;
@@ -125,6 +131,12 @@ export interface EntradaDeContrato {
   aviso_dias?: number;
   sla_horas?: number | null;
   indice_reajuste?: string | null;
+  /** O pacote de horas (`8.6`, 0064) -- normalmente só o aditivo de escopo o define; a coluna tem grant de `insert` mesmo assim. */
+  politica_sla_id?: UUID | null;
+  horas_franquia_periodo?: number | null;
+  saldo_teto_percentual?: number | null;
+  saldo_validade_periodos?: number | null;
+  valor_hora_excedente?: number | null;
 }
 
 /**
@@ -149,6 +161,12 @@ export interface AlteracaoDeContrato {
   aviso_dias?: number;
   sla_horas?: number | null;
   indice_reajuste?: string | null;
+  /** O pacote de horas (`8.6`, 0064) -- ver `EntradaDeContrato`. */
+  politica_sla_id?: UUID | null;
+  horas_franquia_periodo?: number | null;
+  saldo_teto_percentual?: number | null;
+  saldo_validade_periodos?: number | null;
+  valor_hora_excedente?: number | null;
 }
 
 const STATUS_POR_FILTRO: Record<FiltroDeContrato, readonly StatusContrato[] | null> = {
@@ -165,7 +183,7 @@ const STATUS_POR_FILTRO: Record<FiltroDeContrato, readonly StatusContrato[] | nu
 // nenhuma (fase 2, §9.5) -- so a contagem, que e o que cabe numa lista de 300
 // itens sem trafegar o dinheiro de `valor` (divida 157).
 const COLUNAS =
-  'id, espaco_id, numero, cliente_id, pedido_id, setor_id, titulo, objeto, status, valor_periodo, periodicidade, dia_vencimento, data_inicio, data_fim, renovacao_automatica, aviso_dias, sla_horas, indice_reajuste, parecer, analisado_por, analisado_em, aprovado_por, aprovado_em, vigente_desde, encerrado_por, encerrado_em, motivo_encerramento, obrigacoes_sobreviventes, aviso_encerramento_em, aviso_encerramento_motivo, aviso_encerramento_obrigacoes, aviso_encerramento_por, criado_por, criado_em, cliente:clientes(nome), setor:setores(nome), cobrancas:contrato_cobrancas(count)';
+  'id, espaco_id, numero, cliente_id, pedido_id, setor_id, titulo, objeto, status, valor_periodo, periodicidade, dia_vencimento, data_inicio, data_fim, renovacao_automatica, aviso_dias, sla_horas, indice_reajuste, politica_sla_id, horas_franquia_periodo, saldo_teto_percentual, saldo_validade_periodos, valor_hora_excedente, parecer, analisado_por, analisado_em, aprovado_por, aprovado_em, vigente_desde, encerrado_por, encerrado_em, motivo_encerramento, obrigacoes_sobreviventes, aviso_encerramento_em, aviso_encerramento_motivo, aviso_encerramento_obrigacoes, aviso_encerramento_por, criado_por, criado_em, cliente:clientes(nome), setor:setores(nome), cobrancas:contrato_cobrancas(count)';
 
 /**
  * Mais recente primeiro. O recorte e SO por `status` (§8.5, D3) -- um
@@ -205,6 +223,19 @@ function payloadDeContrato(entrada: EntradaDeContrato) {
     ...(entrada.aviso_dias !== undefined ? { aviso_dias: entrada.aviso_dias } : {}),
     ...(entrada.sla_horas !== undefined ? { sla_horas: entrada.sla_horas } : {}),
     ...(entrada.indice_reajuste !== undefined ? { indice_reajuste: entrada.indice_reajuste } : {}),
+    ...(entrada.politica_sla_id !== undefined ? { politica_sla_id: entrada.politica_sla_id } : {}),
+    ...(entrada.horas_franquia_periodo !== undefined
+      ? { horas_franquia_periodo: entrada.horas_franquia_periodo }
+      : {}),
+    ...(entrada.saldo_teto_percentual !== undefined
+      ? { saldo_teto_percentual: entrada.saldo_teto_percentual }
+      : {}),
+    ...(entrada.saldo_validade_periodos !== undefined
+      ? { saldo_validade_periodos: entrada.saldo_validade_periodos }
+      : {}),
+    ...(entrada.valor_hora_excedente !== undefined
+      ? { valor_hora_excedente: entrada.valor_hora_excedente }
+      : {}),
   };
 }
 
@@ -312,7 +343,20 @@ export interface Cobranca {
   faturada_em: DataHoraISO | null;
 }
 
-/** O que a tela envia para `registrarAditivo` -- os oito parametros da RPC, menos `p_contrato`. */
+/**
+ * O pacote de horas por aditivo de ESCOPO (`8.6`, 0064) -- os cinco
+ * parâmetros do bloco novo de `registrar_aditivo_de_contrato`. `null` é o
+ * modo de desfazer o teto de saldo (0 = não acumula).
+ */
+export interface PacoteDeHoras {
+  politica_sla_id: UUID | null;
+  horas_franquia_periodo: number | null;
+  saldo_teto_percentual: number | null;
+  saldo_validade_periodos: number | null;
+  valor_hora_excedente: number | null;
+}
+
+/** O que a tela envia para `registrarAditivo` -- os oito parametros da RPC, menos `p_contrato`, mais o pacote (0064). */
 export interface EntradaDeAditivo {
   tipo: TipoDeAditivo;
   percentual?: number | null;
@@ -321,6 +365,8 @@ export interface EntradaDeAditivo {
   vigencia: DataISO;
   indice?: string | null;
   observacao?: string | null;
+  /** SÓ em aditivo de tipo `'escopo'` (guarda 10) -- omitido/nulo não mexe no pacote. */
+  pacote?: PacoteDeHoras | null;
 }
 
 /**
@@ -363,6 +409,7 @@ export async function listarCobrancas(contratoId: UUID): Promise<Cobranca[]> {
  * mentir sobre autorizacao -- mesma regra das RPCs da fase 1).
  */
 export async function registrarAditivo(contratoId: UUID, entrada: EntradaDeAditivo): Promise<number> {
+  const pacote = entrada.pacote ?? null;
   const { data, error } = await supabase.rpc('registrar_aditivo_de_contrato', {
     p_contrato: contratoId,
     p_tipo: entrada.tipo,
@@ -372,6 +419,16 @@ export async function registrarAditivo(contratoId: UUID, entrada: EntradaDeAditi
     p_vigencia: entrada.vigencia,
     p_indice: entrada.indice ?? null,
     p_observacao: entrada.observacao ?? null,
+    // 🔴 SÓ COM PACOTE: sem ele o corpo é o de antes da 0064 (degradação).
+    ...(pacote === null
+      ? {}
+      : {
+          p_politica_sla: pacote.politica_sla_id,
+          p_horas_franquia_periodo: pacote.horas_franquia_periodo,
+          p_saldo_teto_percentual: pacote.saldo_teto_percentual,
+          p_saldo_validade_periodos: pacote.saldo_validade_periodos,
+          p_valor_hora_excedente: pacote.valor_hora_excedente,
+        }),
   });
   if (error) throw error;
   return data;
@@ -589,6 +646,24 @@ const TEXTOS_22023: Record<string, string> = {
     'A primeira competência é posterior ao fim do contrato.',
   'periodicidade sem passo definido para o plano de cobrança':
     'Não foi possível calcular o plano para esta periodicidade.',
+
+  // ── 0064 (guarda 10 do aditivo, o pacote de horas por escopo) -- SEIS chaves ──
+  'o pacote de horas só muda por aditivo de escopo': 'O pacote de horas só muda por aditivo de escopo.',
+  'a política de SLA escolhida não é desta empresa ou está inativa': 'Escolha uma política de SLA ativa desta empresa.',
+  'teto, validade e valor da hora só existem com a franquia de horas': 'Informe a franquia de horas antes do teto, da validade e do valor da hora.',
+  'o pacote de horas precisa da franquia, do teto de saldo (0 = não acumula) e do valor da hora excedente':
+    'Informe a franquia, o teto de saldo (0 = não acumula) e o valor da hora excedente.',
+  'com teto de saldo maior que zero, informe a validade em períodos': 'Com teto de saldo, informe a validade em períodos.',
+  'contrato de cobrança única não tem pacote de horas -- o pacote é recorrente': 'Contrato de cobrança única não tem pacote de horas.',
+
+  // ── 0064 (guarda 10, revisão da T6) -- as FAIXAS do pacote, QUATRO chaves ──
+  // 🔴 Divergência do brief (T7): o brief listou só as seis acima; a SQL real
+  // (`registrar_aditivo_de_contrato`) levanta 22023 também nestas quatro, com
+  // as mesmas faixas das constraints de `contratos` (Bloco D).
+  'a franquia de horas precisa ser maior que zero': 'A franquia de horas precisa ser maior que zero.',
+  'o teto de saldo precisa estar entre 0 e 100%': 'O teto de saldo precisa estar entre 0% e 100%.',
+  'a validade do saldo precisa estar entre 1 e 12 períodos': 'A validade do saldo precisa estar entre 1 e 12 períodos.',
+  'o valor da hora excedente não pode ser negativo': 'O valor da hora excedente não pode ser negativo.',
 };
 
 /**

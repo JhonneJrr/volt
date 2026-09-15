@@ -305,12 +305,19 @@ export interface ItemAvulsoDeFatura {
   vencimento?: DataISO | null;
 }
 
-/** Os parâmetros compartilhados por `previaDeFatura` e `emitirFatura` -- a MESMA seleção, para a prévia nunca divergir da emissão (N6). */
+/**
+ * Os parâmetros compartilhados por `previaDeFatura` e `emitirFatura` -- a
+ * MESMA seleção, para a prévia nunca divergir da emissão (N6). `fechamentos`
+ * e `apontamentos` (0064, `8.6`/`9.4`) são as horas selecionadas -- excedentes
+ * de pacote fechados e apontamentos de tempo e material sem contrato.
+ */
 export interface ParametrosDeSelecaoDeFatura {
   cliente_id: UUID;
   cobrancas: UUID[] | null;
   itens_avulsos: ItemAvulsoDeFatura[] | null;
   vencimento: DataISO;
+  fechamentos?: UUID[];
+  apontamentos?: UUID[];
 }
 
 /** Um item da prévia (§10.1), com o pro rata linha a linha (dívida 195). */
@@ -368,6 +375,19 @@ export interface ResultadoPrevia {
 }
 
 /**
+ * 🔴 DEGRADAÇÃO (plano Suporte, Global Constraints): os dois parâmetros novos
+ * da 0064 só entram no corpo quando HÁ hora selecionada. Com as listas vazias o
+ * corpo é byte a byte o de antes, e a emissão continua funcionando contra um
+ * banco sem a 0064 (PGRST202 derrubaria a tela que hoje funciona).
+ */
+function argsDeHoras(params: ParametrosDeSelecaoDeFatura): { p_fechamentos?: UUID[]; p_apontamentos?: UUID[] } {
+  return {
+    ...((params.fechamentos ?? []).length > 0 ? { p_fechamentos: params.fechamentos } : {}),
+    ...((params.apontamentos ?? []).length > 0 ? { p_apontamentos: params.apontamentos } : {}),
+  };
+}
+
+/**
  * A prévia (§8.6, N6) -- SÓ LÊ, com as MESMAS guardas e a MESMA conta de
  * pro rata de `emitirFatura`. `useMutation`, nunca `useQuery` (§10.5): é
  * `security definer`, levanta `42501` e depende de uma seleção que o usuário
@@ -386,6 +406,7 @@ export async function previaDeFatura(params: ParametrosDeSelecaoDeFatura): Promi
     p_cobrancas: params.cobrancas,
     p_itens_avulsos: params.itens_avulsos,
     p_vencimento: params.vencimento,
+    ...argsDeHoras(params),
   });
   if (error) throw error;
   const bruta = data as unknown as Omit<ResultadoPrevia, 'tributos'> & {
@@ -433,6 +454,7 @@ export async function emitirFatura(params: ParametrosDeEmissaoDeFatura): Promise
     p_vencimento: params.vencimento,
     p_observacao: params.observacao,
     p_contrato_origem: params.contrato_origem_id,
+    ...argsDeHoras(params),
   });
   if (error) throw error;
   return data as unknown as ResultadoEmissao;
