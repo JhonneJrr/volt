@@ -2286,6 +2286,11 @@ declare
   v_valor     numeric(14,2);
   v_id        uuid;
   v_msg       text;
+  --  O PACOTE DO PERIODO (revisao da T6, I1): FOTOGRAFADO NO PRIMEIRO fechamento.
+  v_franq     numeric(8,2);
+  v_teto      numeric(5,2);
+  v_validade  integer;
+  v_vhora     numeric(12,2);
 begin
   if v_uid is null then
     raise exception '%', c_sem_sessao using errcode = '28000';
@@ -2334,6 +2339,22 @@ begin
   if v_existe and v_fech.situacao = 'fechado' then
     raise exception '%', c_ja_fechado using errcode = '22023';
   end if;
+  --  O PACOTE DESTE PERIODO E FOTOGRAFADO NO PRIMEIRO FECHAMENTO (4.9, revisao
+  -- da T6). O REFECHAMENTO de uma linha `reaberto` REUSA a foto da propria
+  -- linha -- franquia, teto, validade e valor da hora --, e so o primeiro
+  -- fechamento le o pacote do contrato. Sem isso, um aditivo de escopo seguido
+  -- de reabertura REESCREVERIA o periodo ja fechado com o pacote novo.
+  if v_existe then
+    v_franq    := v_fech.franquia_horas;
+    v_teto     := v_fech.saldo_teto_percentual;
+    v_validade := v_fech.saldo_validade_periodos;
+    v_vhora    := v_fech.valor_hora_excedente;
+  else
+    v_franq    := v_ct.horas_franquia_periodo;
+    v_teto     := v_ct.saldo_teto_percentual;
+    v_validade := v_ct.saldo_validade_periodos;
+    v_vhora    := v_ct.valor_hora_excedente;
+  end if;
 
   --  7.3, PASSO 1: a franquia.
   select coalesce(round(sum(a.minutos * a.fator_consumo) / 60.0, 2), 0) into v_consumido
@@ -2345,7 +2366,7 @@ begin
      and ch.status <> 'cancelado'
      and a.fechamento_id is null and a.fatura_item_id is null
      and a.data_trabalho between v_per.periodo_inicio and v_per.periodo_fim;
-  v_da_franq := least(v_consumido, v_ct.horas_franquia_periodo);
+  v_da_franq := least(v_consumido, v_franq);
   v_resto    := v_consumido - v_da_franq;
 
   --  7.3, PASSO 2: os lotes, DO MAIS ANTIGO PARA O MAIS NOVO, so os validos no
@@ -2371,25 +2392,26 @@ begin
 
   --  7.3, PASSO 3: o resto e excedente. E o saldo GERADO ja limitado pelo teto;
   -- teto zero nunca gera (14.3).
-  v_gerado := case when v_ct.saldo_teto_percentual = 0 then 0
-                   else least(v_ct.horas_franquia_periodo - v_da_franq,
-                              round(v_ct.horas_franquia_periodo * v_ct.saldo_teto_percentual / 100, 2)) end;
+  v_gerado := case when v_teto = 0 then 0
+                   else least(v_franq - v_da_franq,
+                              round(v_franq * v_teto / 100, 2)) end;
   --  A VALIDADE: o FIM do V-esimo periodo seguinte -- `periodo_fim + V passos`
   -- (4.14) resolvido pelo periodo que CONTEM essa data, sem o arredondamento de
   -- fim de mes.
   v_expira := case when v_gerado > 0 then
                 (select pf.periodo_fim from public.periodo_do_contrato(
                    p_contrato,
-                   (v_per.periodo_fim + v_ct.saldo_validade_periodos * public.passo_da_periodicidade(v_ct.periodicidade))::date) pf)
+                   (v_per.periodo_fim + v_validade * public.passo_da_periodicidade(v_ct.periodicidade))::date) pf)
               end;
-  v_valor := round(v_resto * v_ct.valor_hora_excedente, 2);
+  v_valor := round(v_resto * v_vhora, 2);
 
   if v_existe then
     update public.contrato_fechamentos_horas f
-       set situacao = 'fechado', franquia_horas = v_ct.horas_franquia_periodo,
+       set situacao = 'fechado', franquia_horas = v_franq,
            consumido_horas = v_consumido, saldo_anterior_usado_horas = v_usado,
            saldo_gerado_horas = v_gerado, saldo_expira_apos = v_expira,
-           excedente_horas = v_resto, valor_hora_excedente = v_ct.valor_hora_excedente,
+           excedente_horas = v_resto, valor_hora_excedente = v_vhora,
+           saldo_teto_percentual = v_teto, saldo_validade_periodos = v_validade,
            valor_excedente = v_valor, fatura_item_id = null,
            fechado_em = pg_catalog.now(), fechado_por = v_uid
      where f.id = v_fech.id;
@@ -2398,11 +2420,13 @@ begin
     insert into public.contrato_fechamentos_horas
       (espaco_id, contrato_id, periodo_inicio, periodo_fim, situacao, franquia_horas, consumido_horas,
        saldo_anterior_usado_horas, saldo_gerado_horas, saldo_expira_apos, excedente_horas,
-       valor_hora_excedente, valor_excedente, fechado_por)
+       valor_hora_excedente, valor_excedente, fechado_por,
+       saldo_teto_percentual, saldo_validade_periodos)
     values
       (v_ct.espaco_id, p_contrato, v_per.periodo_inicio, v_per.periodo_fim, 'fechado',
-       v_ct.horas_franquia_periodo, v_consumido, v_usado, v_gerado, v_expira, v_resto,
-       v_ct.valor_hora_excedente, v_valor, v_uid)
+       v_franq, v_consumido, v_usado, v_gerado, v_expira, v_resto,
+       v_vhora, v_valor, v_uid,
+       v_teto, v_validade)
     returning id into v_id;
   end if;
 
@@ -2688,6 +2712,16 @@ drop function if exists public.previa_de_fatura(uuid, uuid[], jsonb, date);
 drop function if exists public.montar_linhas_de_fatura(uuid, uuid[], jsonb, date);
 drop function if exists public.registrar_aditivo_de_contrato(uuid, text, numeric, numeric, date, date, text, text);
 
+--  A FOTO COMPLETA DO PACOTE NO FECHAMENTO (revisao da T6, I1). A linha ja
+-- guardava franquia e valor da hora; teto e validade entram aqui para que o
+-- REFECHAMENTO de um periodo reaberto reuse a foto do primeiro fechamento e
+-- nunca o pacote atual do contrato. A tabela nasce nesta migration, vazia --
+-- o `not null` do teto nao reescreve nada.
+alter table public.contrato_fechamentos_horas
+  add column if not exists saldo_teto_percentual numeric(5,2) not null check (saldo_teto_percentual between 0 and 100);
+alter table public.contrato_fechamentos_horas
+  add column if not exists saldo_validade_periodos integer check (saldo_validade_periodos between 1 and 12);
+
 --  AS CINCO COLUNAS DE SNAPSHOT DO PACOTE NOVO NO ADITIVO (4.9). Nulas em todo
 -- aditivo que nao mexe no pacote.
 alter table public.contrato_aditivos add column if not exists pacote_politica_sla_id        uuid;
@@ -2799,12 +2833,14 @@ declare
     U&'periodicidade sem passo definido para o pro rata';
 
   --  0064 -- AS MENSAGENS DAS GUARDAS 10-B (fechamentos) E 10-C (apontamentos).
+  c_fech_nulo          constant text := U&'a lista de fechamentos de horas tem um item vazio';
   c_fech_repetido      constant text := U&'o mesmo fechamento de horas aparece duas vezes na sele\00E7\00E3o';
   c_fech_inexistente   constant text := U&'um dos fechamentos de horas selecionados n\00E3o existe';
   c_fech_alheio        constant text := U&'um dos fechamentos de horas \00E9 de contrato de outro cliente';
   c_fech_nao_fechado   constant text := U&'um dos per\00EDodos de horas n\00E3o est\00E1 fechado';
   c_fech_sem_excedente constant text := U&'um dos fechamentos n\00E3o tem horas excedentes a faturar';
   c_fech_faturado      constant text := U&'um dos fechamentos de horas j\00E1 foi faturado';
+  c_apt_nulo           constant text := U&'a lista de apontamentos tem um item vazio';
   c_apt_repetido       constant text := U&'o mesmo apontamento aparece duas vezes na sele\00E7\00E3o';
   c_apt_inexistente    constant text := U&'um dos apontamentos selecionados n\00E3o existe';
   c_apt_alheio         constant text := U&'um dos apontamentos \00E9 de chamado de outro cliente';
@@ -2956,6 +2992,11 @@ begin
   -- recusa pela primeira perna; toda comparacao com coluna usa `is distinct
   -- from`/`coalesce`, para que um NULL nunca faca o `exists` achar zero linhas.
   if coalesce(array_length(p_fechamentos, 1), 0) > 0 then
+    --  ELEMENTO NULO, PERNA PROPRIA E PRIMEIRA (revisao da T6): sem ela o nulo
+    -- sairia pela mensagem de repetido, que nao diz o que aconteceu.
+    if pg_catalog.array_position(p_fechamentos, null) is not null then
+      raise exception '%', c_fech_nulo using errcode = '22023';
+    end if;
     select count(distinct u.x) into v_n from pg_catalog.unnest(p_fechamentos) as u(x);
     if v_n <> array_length(p_fechamentos, 1) then
       raise exception '%', c_fech_repetido using errcode = '22023';
@@ -2989,6 +3030,9 @@ begin
   --  0064 -- GUARDA 10-C: OS APONTAMENTOS DE TEMPO E MATERIAL (7.7). So de
   -- chamado SEM contrato e NAO cancelado (a mesma regra de `horas_a_faturar`).
   if coalesce(array_length(p_apontamentos, 1), 0) > 0 then
+    if pg_catalog.array_position(p_apontamentos, null) is not null then
+      raise exception '%', c_apt_nulo using errcode = '22023';
+    end if;
     select count(distinct u.x) into v_n from pg_catalog.unnest(p_apontamentos) as u(x);
     if v_n <> array_length(p_apontamentos, 1) then
       raise exception '%', c_apt_repetido using errcode = '22023';
@@ -3379,6 +3423,13 @@ begin
   -- 10-B/10-C leiam sob a trava e duas emissoes simultaneas nao faturem a mesma hora (R1).
   perform 1 from public.contrato_fechamentos_horas fh where fh.id = any (p_fechamentos) for update;
   perform 1 from public.apontamentos a where a.id = any (p_apontamentos) for update;
+  --  E OS CHAMADOS DELES, `for share` (revisao da T6): a guarda 10-C le
+  -- `contrato_id` e `status` do chamado, e sem a trava um `cancelar_chamado` ou
+  -- a troca de contrato concorrente mudaria o que a guarda acabou de aprovar.
+  -- A guarda roda DEPOIS, na montagem, e por isso revalida sob a trava.
+  perform 1 from public.chamados ch
+   where ch.id in (select a.chamado_id from public.apontamentos a where a.id = any (p_apontamentos))
+     for share;
 
   --  PASSO 1 -- AS DEZ GUARDAS COMPARTILHADAS E TODAS AS LINHAS SAEM DAQUI.
   -- NENHUMA delas e repetida abaixo: repetir seria a regra em dois lugares, que
@@ -4256,6 +4307,12 @@ declare
   c_pacote_incompleto constant text :=
     U&'o pacote de horas precisa da franquia, do teto de saldo (0 = n\00E3o acumula) e do valor da hora excedente';
   c_pacote_validade  constant text := U&'com teto de saldo maior que zero, informe a validade em per\00EDodos';
+  --  AS FAIXAS DO PACOTE (revisao da T6): as mesmas das constraints de
+  -- `contratos` (Bloco D), com mensagem -- constraint e rede, nao porta.
+  c_franq_faixa      constant text := U&'a franquia de horas precisa ser maior que zero';
+  c_teto_faixa       constant text := U&'o teto de saldo precisa estar entre 0 e 100%';
+  c_validade_faixa   constant text := U&'a validade do saldo precisa estar entre 1 e 12 per\00EDodos';
+  c_vhora_faixa      constant text := U&'o valor da hora excedente n\00E3o pode ser negativo';
   c_pacote_unica     constant text := U&'contrato de cobran\00E7a \00FAnica n\00E3o tem pacote de horas -- o pacote \00E9 recorrente';
   v_mexe_pacote boolean;
 begin
@@ -4382,6 +4439,24 @@ begin
      and (p_saldo_teto_percentual is null or p_valor_hora_excedente is null) then
     raise exception '%', c_pacote_incompleto using errcode = '22023';
   end if;
+  --  AS FAIXAS, depois da completude e antes do insert/update. `NaN` recusa
+  -- junto: NaN e MAIOR que tudo no Postgres e passaria pelo `<= 0`.
+  if p_horas_franquia_periodo is not null
+     and (p_horas_franquia_periodo <= 0 or p_horas_franquia_periodo = 'NaN'::numeric) then
+    raise exception '%', c_franq_faixa using errcode = '22023';
+  end if;
+  if p_saldo_teto_percentual is not null
+     and not (p_saldo_teto_percentual between 0 and 100) then
+    raise exception '%', c_teto_faixa using errcode = '22023';
+  end if;
+  if p_saldo_validade_periodos is not null
+     and not (p_saldo_validade_periodos between 1 and 12) then
+    raise exception '%', c_validade_faixa using errcode = '22023';
+  end if;
+  if p_valor_hora_excedente is not null
+     and (p_valor_hora_excedente < 0 or p_valor_hora_excedente = 'NaN'::numeric) then
+    raise exception '%', c_vhora_faixa using errcode = '22023';
+  end if;
   if p_horas_franquia_periodo is not null and p_saldo_teto_percentual > 0 and p_saldo_validade_periodos is null then
     raise exception '%', c_pacote_validade using errcode = '22023';
   end if;
@@ -4450,10 +4525,13 @@ begin
      where id = p_contrato;
   end if;
   --  0064 -- O EFEITO NO PACOTE, NO ATO. "A partir do periodo seguinte ao
-  -- ultimo fechado" (4.9) e CONSEQUENCIA, nao agendamento: o fechamento
-  -- FOTOGRAFA a franquia no ato de fechar, entao todo periodo ja fechado
-  -- guarda a antiga e todo periodo ainda aberto fecha com a nova. Nenhum
-  -- fechamento e reescrito (C45).
+  -- ultimo fechado" (4.9) e CONSEQUENCIA, nao agendamento: o PRIMEIRO
+  -- fechamento de um periodo FOTOGRAFA o pacote inteiro (franquia, teto,
+  -- validade, valor da hora) na linha, e o REFECHAMENTO de um periodo reaberto
+  -- REUSA essa foto (`fechar_periodo_de_horas`, revisao da T6). Logo todo
+  -- periodo ja fechado -- mesmo reaberto depois do aditivo -- guarda o pacote
+  -- antigo, e so periodo NUNCA fechado fecha com o novo. Nenhum fechamento e
+  -- reescrito (C45, C45b).
   if v_mexe_pacote then
     perform pg_catalog.set_config('contratos.motor', 'on', true);
     update public.contratos
@@ -4472,7 +4550,7 @@ begin
 end $$;
 
 comment on function public.registrar_aditivo_de_contrato(uuid, text, numeric, numeric, date, date, text, text, uuid, numeric, numeric, integer, numeric) is
-  'Registra um aditivo (6.5) e aplica o efeito NO ATO (divida 180). Desde a 0064, o aditivo de ESCOPO aceita os cinco parametros do pacote de horas (politica de SLA, franquia, teto, validade, valor da hora excedente), grava o snapshot nas colunas pacote_* e muda o contrato: periodo ja fechado guarda a franquia antiga pela foto, periodo aberto fecha com a nova. A guarda 4 passa a coalesce (doutrina do nulo). Republicada pela 0064 com drop da assinatura de oito tipos.';
+  'Registra um aditivo (6.5) e aplica o efeito NO ATO (divida 180). Desde a 0064, o aditivo de ESCOPO aceita os cinco parametros do pacote de horas (politica de SLA, franquia, teto, validade, valor da hora excedente), grava o snapshot nas colunas pacote_* e muda o contrato: periodo ja fechado guarda o pacote antigo pela foto do primeiro fechamento (o refechamento de periodo reaberto reusa a foto), e so periodo nunca fechado fecha com o novo. Guarda 10 com as faixas (franquia > 0, teto 0-100, validade 1-12, valor da hora >= 0) antes das constraints. A guarda 4 passa a coalesce (doutrina do nulo). Republicada pela 0064 com drop da assinatura de oito tipos.';
 
 
 -- === Bloco E: seed, gatilho de `espacos` e a migracao de `sla_horas` ========
@@ -5319,6 +5397,16 @@ begin
       raise exception '0064 M20: % sem o recorte % da D3 (D5)', split_part(v_tab, '|', 1), split_part(v_tab, '|', 2);
     end if;
   end loop;
+
+  -- M22. A TRAVA `for share` DOS CHAMADOS EM emitir_fatura, ANTES da montagem
+  --     (revisao da T6): a guarda 10-C tem de ler sob ela.
+  select pg_catalog.pg_get_functiondef(p.oid) into v_args
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'emitir_fatura';
+  if position('for share' in v_args) = 0
+     or position('for share' in v_args) > position('public.montar_linhas_de_fatura(' in v_args) then
+    raise exception '0064 M22: emitir_fatura sem a trava for share dos chamados antes da montagem';
+  end if;
 
   -- M13/M14/M15 (lista da T6).
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace

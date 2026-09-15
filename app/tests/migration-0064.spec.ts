@@ -1837,6 +1837,65 @@ test('C45: aditivo de ESCOPO muda o pacote a partir do periodo seguinte ao ultim
   expect(f2row[0].f).toBe('20.00');
 });
 
+test('C45b: REABRIR depois do aditivo NAO reescreve o periodo -- o refechamento reusa a foto do primeiro fechamento; o periodo nunca fechado usa o pacote novo', async () => {
+  const db = await bancoComMigrationsReais();
+  const { c, contrato, ch, f1, p1 } = await cenarioComExcedente(db);
+  await rpc(db, c.gestor, `public.registrar_aditivo_de_contrato($1, 'escopo', null, null, null, current_date, null, 'Pacote ampliado',
+                                                              null, 20, 50, 3, 200)`, [contrato]);
+  await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'faltou um apontamento')`, [f1]);
+  expect(await fechar(db, c.gestor, contrato, p1)).toBe(f1);
+  type Foto = { f: string; t: string; v: number | null; h: string; e: string };
+  const foto = async (id: string) => (await db.query<Foto>(
+    `select franquia_horas::text as f, saldo_teto_percentual::text as t, saldo_validade_periodos as v,
+            valor_hora_excedente::text as h, valor_excedente::text as e
+       from public.contrato_fechamentos_horas where id = $1`, [id])).rows[0];
+  //  Consegue ficar vermelha? Sim: se `fechar_periodo_de_horas` voltar a ler o
+  // pacote do CONTRATO no refechamento, P1 sai com 20 / 50 / 3 / 200 e excedente 0.
+  expect(await foto(f1)).toEqual({ f: '1.00', t: '0.00', v: null, h: '150.00', e: '150.00' });
+  //  ANCORA POSITIVA: P2, nunca fechado, fecha com o pacote NOVO inteiro.
+  const p2 = await inicioDoPeriodo(db, 2);
+  await apontar(db, c.gestor, ch, p2, 60);
+  const f2 = await fechar(db, c.gestor, contrato, p2);
+  expect(await foto(f2)).toMatchObject({ f: '20.00', t: '50.00', v: 3, h: '200.00' });
+});
+
+test('C45c: a guarda 10 do aditivo -- as DEZ mensagens (seis de coerencia e quatro de faixa), cada negativa com a sua ancora', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const mensal = await contratoComPacote(db, c, { numero: 7, franquia: 1, teto: 0, validade: null, valorHora: 150 });
+  const unica = await contratoVigente(db, c, { numero: 8, periodicidade: 'unica' });
+  const minha = (await db.query<{ id: string }>(`select id from public.politicas_sla where espaco_id = $1 and ativa limit 1`, [c.espaco])).rows[0].id;
+  const { espaco: outroEspaco } = await novoEspacoComDono(db, 'Outra empresa');
+  const alheia = (await db.query<{ id: string }>(`select id from public.politicas_sla where espaco_id = $1 limit 1`, [outroEspaco])).rows[0].id;
+  const sql = `public.registrar_aditivo_de_contrato($1, $2, null, $3::numeric, null, current_date, null, 'Pacote',
+                 $4::uuid, $5::numeric, $6::numeric, $7::integer, $8::numeric)`;
+  type Args = { ct?: string; tipo?: string; valor?: number | null; pol?: string | null; franq?: number | null; teto?: number | null; val?: number | null; hora?: number | null };
+  const params = (a: Args) => [a.ct ?? mensal, a.tipo ?? 'escopo', a.valor ?? null, a.pol ?? null,
+    a.franq === undefined ? 20 : a.franq, a.teto === undefined ? 0 : a.teto, a.val ?? null, a.hora === undefined ? 200 : a.hora];
+  const casos: Array<{ erro: Args; ancora: Args; msg: string }> = [
+    { erro: { tipo: 'valor', valor: 2000 }, ancora: {}, msg: 'o pacote de horas só muda por aditivo de escopo' },
+    { erro: { pol: alheia, franq: null, teto: null, hora: null }, ancora: { pol: minha, franq: null, teto: null, hora: null },
+      msg: 'a política de SLA escolhida não é desta empresa ou está inativa' },
+    { erro: { franq: null, hora: null }, ancora: { pol: minha, franq: null, teto: null, hora: null },
+      msg: 'teto, validade e valor da hora só existem com a franquia de horas' },
+    { erro: { hora: null }, ancora: {}, msg: 'o pacote de horas precisa da franquia, do teto de saldo (0 = não acumula) e do valor da hora excedente' },
+    { erro: { franq: 0 }, ancora: { franq: 0.5 }, msg: 'a franquia de horas precisa ser maior que zero' },
+    { erro: { teto: 101, val: 3 }, ancora: { teto: 100, val: 3 }, msg: 'o teto de saldo precisa estar entre 0 e 100%' },
+    { erro: { teto: 50, val: 13 }, ancora: { teto: 50, val: 12 }, msg: 'a validade do saldo precisa estar entre 1 e 12 períodos' },
+    { erro: { hora: -1 }, ancora: { hora: 0 }, msg: 'o valor da hora excedente não pode ser negativo' },
+    { erro: { teto: 50, val: null }, ancora: { teto: 50, val: 1 }, msg: 'com teto de saldo maior que zero, informe a validade em períodos' },
+    { erro: { ct: unica }, ancora: { ct: mensal }, msg: 'contrato de cobrança única não tem pacote de horas -- o pacote é recorrente' },
+  ];
+  for (const k of casos) {
+    //  Consegue ficar vermelha? Sim, uma por `if`: sem a perna, a negativa cai no
+    // 23514 da constraint (faixas, coerencia) ou PASSA (tipo, politica alheia).
+    const e = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(`select ${sql}`, params(k.erro))));
+    expect([k.msg, e.code, e.message]).toEqual([k.msg, '22023', k.msg]);
+    //  ANCORA: a mesma chamada com SO o campo culpado corrigido passa.
+    expect(await rpc<number>(db, c.gestor, sql, params(k.ancora))).toBeGreaterThan(0);
+  }
+});
+
 // ── C46 / C47 / C48 / C49 ───────────────────────────────────────────────────
 /**
  * Contrato NASCIDO DE PEDIDO APROVADO, com pacote -- o unico que tem parcelas de
@@ -1969,12 +2028,13 @@ test('C49b: doutrina do nulo nas listas novas -- elemento NULO recusa nas duas l
   const a = await apontar(db, c.gestor, avulso, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 60);
   const previa = (fech: string, apts: string) => comoUsuario(db, c.gestor, () => erroDe(() => db.query(
     `select public.previa_de_fatura($1, null, null, current_date + 10, $2::uuid[], $3::uuid[])`, [c.cliente, fech, apts])));
-  //  Consegue ficar vermelha? Sim: se a contagem de 10-B/10-C passar a ignorar o
-  // NULO (ex.: `count(*)` do `unnest` em vez de `count(distinct)`), `{f1,NULL}`
-  // passaria como se fosse so `{f1}`. Ancoras positivas no fim: o mesmo id sozinho passa.
+  //  Consegue ficar vermelha? Sim: sem a perna `array_position(..., null)` o
+  // `{f1,NULL}` sairia pela mensagem de REPETIDO (e, se a contagem mudar para
+  // `count(*)`, passaria como `{f1}`). Ancoras positivas no fim: o mesmo id sozinho passa.
   const eF = await previa(`{${f1},NULL}`, '{}');
   const eA = await previa('{}', `{${a},NULL}`);
-  expect([eF.code, eA.code]).toEqual(['22023', '22023']);
+  expect([eF.code, eF.message]).toEqual(['22023', 'a lista de fechamentos de horas tem um item vazio']);
+  expect([eA.code, eA.message]).toEqual(['22023', 'a lista de apontamentos tem um item vazio']);
   //  Lista NULA nas duas e nada mais: a guarda 8 recusa com a mensagem de sempre
   // (o nulo e DADO, vira vazio, e vazio nas quatro e "sem linhas").
   const eNulas = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(
@@ -1982,4 +2042,39 @@ test('C49b: doutrina do nulo nas listas novas -- elemento NULO recusa nas duas l
   expect([eNulas.code, eNulas.message]).toEqual(['22023', 'a fatura precisa de ao menos uma cobrança ou um item avulso']);
   expect(Number((await previaHoras(db, c, c.gestor, { fechamentos: [f1] })).total)).toBe(150);
   expect(Number((await previaHoras(db, c, c.gestor, { apontamentos: [a] })).total)).toBe(100);
+});
+
+test('C49c: ORACULO nas listas novas -- fechamento e apontamento de OUTRA empresa respondem IGUAL ao inexistente, nas duas portas, misturados com um id valido', async () => {
+  const db = await bancoComMigrationsReais();
+  const { c, f1 } = await cenarioComExcedente(db);
+  const hoje = (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d;
+  await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 100)`, [c.espaco]);
+  const a = await apontar(db, c.gestor, await abrir(db, c, c.gestor), hoje, 60);
+  //  A OUTRA empresa, com os MESMOS tipos de recurso vivos e faturaveis la.
+  const { c: o, f1: fAlheio } = await cenarioComExcedente(db);
+  await rpc(db, o.gestor, `public.definir_configuracao_suporte($1, 100)`, [o.espaco]);
+  const aAlheio = await apontar(db, o.gestor, await abrir(db, o, o.gestor), hoje, 60);
+  const fantasma = randomUUID();
+
+  const portas = [
+    (fech: string, apts: string) => `select public.previa_de_fatura('${c.cliente}', null, null, current_date + 10, '${fech}'::uuid[], '${apts}'::uuid[])`,
+    (fech: string, apts: string) => `select public.emitir_fatura('${c.cliente}', '${c.conta}', null, null, current_date + 10, null, null, '${fech}'::uuid[], '${apts}'::uuid[])`,
+  ];
+  for (const porta of portas) {
+    const erro = (fech: string, apts: string) => comoUsuario(db, c.gestor, () => erroDe(() => db.query(porta(fech, apts))));
+    //  Consegue ficar vermelha? Sim: se a contagem de 10-B/10-C perder o recorte
+    // `espaco_id = v_espaco`, o id alheio passa a contar e cai numa mensagem
+    // diferente (outro cliente) -- o estranho aprende que o id existe.
+    const fA = await erro(`{${f1},${fAlheio}}`, '{}');
+    const fN = await erro(`{${f1},${fantasma}}`, '{}');
+    expect([fA.code, fA.message]).toEqual(['22023', 'um dos fechamentos de horas selecionados não existe']);
+    expect(fN).toEqual(fA);
+    const aA = await erro('{}', `{${a},${aAlheio}}`);
+    const aN = await erro('{}', `{${a},${fantasma}}`);
+    expect([aA.code, aA.message]).toEqual(['22023', 'um dos apontamentos selecionados não existe']);
+    expect(aN).toEqual(aA);
+  }
+  //  ANCORA POSITIVA: os ids VALIDOS sozinhos respondem na previa e emitem.
+  expect(Number((await previaHoras(db, c, c.gestor, { fechamentos: [f1], apontamentos: [a] })).total)).toBe(250);
+  expect((await emitirHoras(db, c, c.gestor, { fechamentos: [f1], apontamentos: [a] })).numero).toBe(1);
 });
