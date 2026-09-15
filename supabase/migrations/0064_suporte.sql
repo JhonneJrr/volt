@@ -1775,6 +1775,887 @@ select c.*,
   from public.chamados c;
 
 -- === Bloco T5: apontamentos e horas -- ESCRITO NA T5. NAO REMOVER. ===
+--  `contrato_fechamentos_horas` (4.14). SELADA. UMA LINHA POR PERIODO, PARA
+-- SEMPRE: refechar e UPDATE da mesma linha (a unicidade abaixo).
+create table if not exists public.contrato_fechamentos_horas (
+  id                         uuid          primary key default gen_random_uuid(),
+  espaco_id                  uuid          not null references public.espacos (id) on delete cascade,
+  contrato_id                uuid          not null,
+  periodo_inicio             date          not null,
+  periodo_fim                date          not null,
+  situacao                   public.evento_fechamento not null,
+  franquia_horas             numeric(8,2)  not null check (franquia_horas > 0),
+  consumido_horas            numeric(8,2)  not null check (consumido_horas >= 0),
+  saldo_anterior_usado_horas numeric(8,2)  not null default 0 check (saldo_anterior_usado_horas >= 0),
+  saldo_gerado_horas         numeric(8,2)  not null default 0 check (saldo_gerado_horas >= 0),
+  saldo_expira_apos          date,
+  excedente_horas            numeric(8,2)  not null default 0 check (excedente_horas >= 0),
+  valor_hora_excedente       numeric(12,2) not null check (valor_hora_excedente >= 0),
+  valor_excedente            numeric(14,2) not null default 0 check (valor_excedente >= 0),
+  fatura_item_id             uuid          references public.fatura_itens (id),
+  fechado_em                 timestamptz   not null default now(),
+  fechado_por                uuid          references auth.users (id) on delete set null,
+  constraint fechamentos_periodo_coerente check (periodo_fim >= periodo_inicio),
+  constraint fechamentos_saldo_tem_validade check ((saldo_gerado_horas > 0) = (saldo_expira_apos is not null)),
+  constraint uq_fechamento_por_periodo unique (contrato_id, periodo_inicio)
+);
+create unique index if not exists uq_fechamentos_espaco_id on public.contrato_fechamentos_horas (espaco_id, id);
+create index if not exists idx_fechamentos_a_faturar on public.contrato_fechamentos_horas (espaco_id)
+  where situacao = 'fechado' and valor_excedente > 0 and fatura_item_id is null;
+
+--  `apontamentos` (4.13). SELADA. UM alvo (chamado OU projeto) e UMA trava.
+--  `usuario_id` SEM FK para auth.users, DE PROPOSITO (D10 do plano): `not null`
+-- com `set null` e impossivel e `cascade` apagaria hora trabalhada.
+--  SEM coluna de custo: custo e leitura derivada na Controladoria.
+create table if not exists public.apontamentos (
+  id             uuid         primary key default gen_random_uuid(),
+  espaco_id      uuid         not null references public.espacos (id) on delete cascade,
+  usuario_id     uuid         not null,
+  data_trabalho  date         not null,
+  minutos        integer      not null check (minutos between 1 and 1440),
+  descricao      text         not null check (length(btrim(descricao)) > 0),
+  chamado_id     uuid,
+  projeto_id     uuid,
+  faturavel      boolean      not null,
+  fator_consumo  numeric(4,2) not null check (fator_consumo between 0.1 and 10),
+  fechamento_id  uuid,
+  fatura_item_id uuid         references public.fatura_itens (id),
+  criado_em      timestamptz  not null default now(),
+  criado_por     uuid         references auth.users (id) on delete set null,
+  alterado_em    timestamptz,
+  constraint apontamentos_um_alvo check (num_nonnulls(chamado_id, projeto_id) = 1),
+  constraint apontamentos_uma_trava check (num_nonnulls(fechamento_id, fatura_item_id) <= 1)
+);
+create index if not exists idx_apontamentos_chamado on public.apontamentos (chamado_id);
+create index if not exists idx_apontamentos_pessoa  on public.apontamentos (espaco_id, usuario_id, data_trabalho);
+create index if not exists idx_apontamentos_a_faturar on public.apontamentos (chamado_id)
+  where faturavel and fechamento_id is null and fatura_item_id is null;
+
+--  `contrato_saldo_consumos` (4.15): O LOTE FIFO, RASTREAVEL. `espaco_id`
+-- acrescentado (D9 do plano) para RLS e FK composta.
+create table if not exists public.contrato_saldo_consumos (
+  espaco_id                uuid         not null references public.espacos (id) on delete cascade,
+  fechamento_consumidor_id uuid         not null,
+  fechamento_origem_id     uuid         not null,
+  horas                    numeric(8,2) not null check (horas > 0),
+  primary key (fechamento_consumidor_id, fechamento_origem_id)
+);
+
+--  `contrato_fechamento_eventos` (4.15): APPEND-ONLY E SELADA. A trilha que o
+-- refechamento por update nao pode perder.
+create table if not exists public.contrato_fechamento_eventos (
+  id            uuid        primary key default gen_random_uuid(),
+  espaco_id     uuid        not null references public.espacos (id) on delete cascade,
+  fechamento_id uuid        not null,
+  evento        public.evento_fechamento not null,
+  foto          jsonb       not null,
+  motivo        text,
+  autor_id      uuid        references auth.users (id) on delete set null,
+  criado_em     timestamptz not null default clock_timestamp(),
+  constraint fechamento_eventos_motivo check (evento <> 'reaberto' or length(btrim(coalesce(motivo, ''))) > 0)
+);
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'fk_fechamento_contrato') then
+    alter table public.contrato_fechamentos_horas add constraint fk_fechamento_contrato
+      foreign key (espaco_id, contrato_id) references public.contratos (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_apontamento_chamado') then
+    alter table public.apontamentos add constraint fk_apontamento_chamado
+      foreign key (espaco_id, chamado_id) references public.chamados (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_apontamento_projeto') then
+    alter table public.apontamentos add constraint fk_apontamento_projeto
+      foreign key (espaco_id, projeto_id) references public.projetos (espaco_id, id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_apontamento_fechamento') then
+    alter table public.apontamentos add constraint fk_apontamento_fechamento
+      foreign key (espaco_id, fechamento_id) references public.contrato_fechamentos_horas (espaco_id, id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_consumo_consumidor') then
+    alter table public.contrato_saldo_consumos add constraint fk_consumo_consumidor
+      foreign key (espaco_id, fechamento_consumidor_id) references public.contrato_fechamentos_horas (espaco_id, id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_consumo_origem') then
+    alter table public.contrato_saldo_consumos add constraint fk_consumo_origem
+      foreign key (espaco_id, fechamento_origem_id) references public.contrato_fechamentos_horas (espaco_id, id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'fk_evento_fechamento') then
+    alter table public.contrato_fechamento_eventos add constraint fk_evento_fechamento
+      foreign key (espaco_id, fechamento_id) references public.contrato_fechamentos_horas (espaco_id, id) on delete cascade;
+  end if;
+end $$;
+
+--  O PERIODO QUE CONTEM UMA DATA. Os periodos se alinham a `data_inicio` do
+-- contrato e andam pelo PASSO da periodicidade (intervalo, nunca inteiro).
+-- Sem periodicidade recorrente, ou data antes do inicio: NENHUMA linha.
+create or replace function public.periodo_do_contrato(p_contrato uuid, p_data date)
+returns table (periodo_inicio date, periodo_fim date)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_ini   date;
+  v_passo interval;
+  v_k     integer := 0;
+begin
+  --  O nulo aqui NAO levanta: auxiliar interna, "nenhuma linha" e a resposta,
+  -- e quem chama trata a ausencia de periodo como recusa.
+  if p_contrato is null or p_data is null then
+    return;
+  end if;
+  select ct.data_inicio, public.passo_da_periodicidade(ct.periodicidade)
+    into v_ini, v_passo
+    from public.contratos ct where ct.id = p_contrato;
+  if v_ini is null or v_passo is null or p_data < v_ini then
+    return;
+  end if;
+  while (v_ini + (v_k + 1) * v_passo)::date <= p_data loop
+    v_k := v_k + 1;
+    if v_k > 1200 then
+      raise exception '0064: periodo alem de 1200 passos' using errcode = '22023';
+    end if;
+  end loop;
+  periodo_inicio := (v_ini + v_k * v_passo)::date;
+  periodo_fim    := (v_ini + (v_k + 1) * v_passo)::date - 1;
+  return next;
+end $$;
+
+--  `apontar` (7.1).
+create or replace function public.apontar(
+  p_chamado uuid, p_data date, p_minutos integer, p_descricao text, p_faturavel boolean)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao   constant text := U&'sess\00E3o ausente';
+  c_sem_chamado  constant text := U&'chamado n\00E3o encontrado';
+  c_sem_data     constant text := U&'informe a data do trabalho';
+  c_futura       constant text := U&'n\00E3o se aponta trabalho em data futura';
+  c_minutos      constant text := U&'os minutos ficam entre 1 e 1440';
+  c_sem_desc     constant text := U&'o apontamento precisa de descri\00E7\00E3o';
+  c_sem_fat      constant text := U&'diga se o apontamento \00E9 fatur\00E1vel';
+  c_cancelado    constant text := U&'n\00E3o se aponta em chamado cancelado';
+  c_tarde        constant text := U&'este chamado est\00E1 encerrado h\00E1 mais tempo do que o prazo para apontar';
+  c_fechado_ini  constant text := U&'a data cai num per\00EDodo j\00E1 fechado do contrato (at\00E9 ';
+  v_uid    uuid := (select auth.uid());
+  v_ch     public.chamados%rowtype;
+  v_dias   integer;
+  v_marco  timestamptz;
+  v_ultimo date;
+  v_fator  numeric(4,2);
+  v_id     uuid;
+  v_msg    text;
+begin
+  --  SESSAO PRIMEIRO: sem ela, a guarda de vinculo abaixo compararia com NULO e
+  -- responderia "nao encontrado", escondendo a causa (C39c).
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  --  ORACULO ENTRE EMPRESAS (determinacao 3): chamado de OUTRA empresa e
+  -- chamado INEXISTENTE dao a MESMA resposta, e ANTES do `for update` da porta
+  -- -- quem nao e da empresa nao segura lock no chamado alheio. O id nulo segue
+  -- para a porta, que responde 22023.
+  if p_chamado is not null
+     and not exists (select 1 from public.chamados ch
+                       join public.espaco_membros m on m.espaco_id = ch.espaco_id
+                      where ch.id = p_chamado and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_chamado using errcode = 'P0002';
+  end if;
+  v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
+  if p_data is null then
+    raise exception '%', c_sem_data using errcode = '22023';
+  end if;
+  if p_data > current_date then
+    raise exception '%', c_futura using errcode = '22023';
+  end if;
+  if p_minutos is null or p_minutos not between 1 and 1440 then
+    raise exception '%', c_minutos using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_descricao), '') = '' then
+    raise exception '%', c_sem_desc using errcode = '22023';
+  end if;
+  if p_faturavel is null then
+    raise exception '%', c_sem_fat using errcode = '22023';
+  end if;
+  if v_ch.status = 'cancelado' then
+    raise exception '%', c_cancelado using errcode = '55000';
+  end if;
+  --  Apontar em chamado recem-resolvido e legitimo (7.1): o limite e o MARCO de
+  -- encerramento (homologacao, ou resolucao + dias) mais `dias_para_encerrar`.
+  --  DOUTRINA DO NULO (determinacao 1): `dias_para_encerrar` nulo no snapshot
+  -- faria o marco e o limite darem NULL, e um `if v_marco is not null and ...`
+  -- deixaria o chamado apontavel para sempre. Por isso o formato e "so passa
+  -- se PROVADAMENTE dentro do prazo": `not coalesce(dentro, false)` (C31b).
+  if v_ch.status in ('resolvido', 'encerrado') then
+    v_dias  := (v_ch.sla_snapshot ->> 'dias_para_encerrar')::integer;
+    v_marco := case v_ch.status
+                 when 'encerrado' then v_ch.encerrado_em
+                 when 'resolvido' then v_ch.resolvido_em + pg_catalog.make_interval(days => v_dias)
+               end;
+    if not coalesce(pg_catalog.now() <= v_marco + pg_catalog.make_interval(days => v_dias), false) then
+      raise exception '%', c_tarde using errcode = '55000';
+    end if;
+  end if;
+  if v_ch.contrato_id is not null then
+    --  A TRAVA DO CONTRATO VEM ANTES DA LEITURA DO PERIODO (auditoria, alta 1).
+    -- `fechar_periodo_de_horas` trava a MESMA linha com lock exclusivo antes de
+    -- somar e marcar; com o compartilhado aqui, o apontamento espera o
+    -- fechamento terminar e so entao le o periodo -- nunca fica fora da soma
+    -- nem destravado dentro de um periodo que acabou de fechar. Asercao M21.
+    perform 1 from public.contratos ct where ct.id = v_ch.contrato_id for share;
+    select max(f.periodo_fim) into v_ultimo from public.contrato_fechamentos_horas f
+     where f.contrato_id = v_ch.contrato_id and f.situacao = 'fechado';
+    --  O NULO DE `v_ultimo` E DADO: nenhum periodo fechado, nada trava a data.
+    if v_ultimo is not null and p_data <= v_ultimo then
+      v_msg := c_fechado_ini || pg_catalog.to_char(v_ultimo, 'DD/MM/YYYY') || ')';
+      raise exception '%', v_msg using errcode = '22023';
+    end if;
+  end if;
+  --  O FATOR E FOTO do cargo ATUAL de quem aponta (7.1). Membro sem cargo = 1.
+  select coalesce(c.fator_consumo_horas, 1) into v_fator
+    from public.espaco_membros m
+    left join public.cargos c on c.id = m.cargo_id and c.espaco_id = m.espaco_id
+   where m.espaco_id = v_ch.espaco_id and m.usuario_id = v_uid;
+
+  insert into public.apontamentos
+    (espaco_id, usuario_id, data_trabalho, minutos, descricao, chamado_id, faturavel, fator_consumo, criado_por)
+  values
+    (v_ch.espaco_id, v_uid, p_data, p_minutos, pg_catalog.btrim(p_descricao), v_ch.id,
+     --  Chamado nao faturavel FORCA o apontamento nao faturavel (7.1).
+     p_faturavel and v_ch.faturavel, coalesce(v_fator, 1), v_uid)
+  returning id into v_id;
+  return v_id;
+end $$;
+
+--  A PORTA COMUM DE CORRIGIR E EXCLUIR: so QUEM APONTOU, e so DESTRAVADO.
+--  A ORDEM (determinacao 2): (1) vinculo e autoria lendo a linha SEM trava --
+-- ninguem de outra empresa segura lock em contrato alheio; (2) o `for share`
+-- no contrato; (3) a linha do apontamento com `for update` e a leitura da trava
+-- (periodo fechado ou fatura). Asercao M21 afere as duas precedencias.
+create or replace function public.apontamento_para_escrita(p_apontamento uuid)
+returns public.apontamentos
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao constant text := U&'sess\00E3o ausente';
+  c_sem_id     constant text := U&'informe o apontamento';
+  c_sem_ap     constant text := U&'apontamento n\00E3o encontrado';
+  c_so_autor   constant text := U&'s\00F3 quem apontou corrige ou exclui o apontamento';
+  c_travado    constant text :=
+    U&'este apontamento est\00E1 travado por fechamento de per\00EDodo ou por fatura -- reabra o per\00EDodo ou cancele a fatura antes';
+  v_uid uuid := (select auth.uid());
+  v_ap  public.apontamentos%rowtype;
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_apontamento is null then
+    raise exception '%', c_sem_id using errcode = '22023';
+  end if;
+  --  (1) VINCULO E AUTORIA, SEM TRAVA. Apontamento de OUTRA empresa e
+  -- apontamento INEXISTENTE dao a MESMA resposta (determinacao 3).
+  select * into v_ap from public.apontamentos a where a.id = p_apontamento;
+  if not found
+     or not exists (select 1 from public.espaco_membros m
+                     where m.espaco_id = v_ap.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_ap using errcode = 'P0002';
+  end if;
+  --  `is distinct from` e nao `<>` (doutrina do nulo): `usuario_id` e not null
+  -- e `v_uid` foi provado acima, mas a guarda nao depende disso para fechar.
+  if v_ap.usuario_id is distinct from v_uid then
+    raise exception '%', c_so_autor using errcode = '42501';
+  end if;
+  --  (2) A TRAVA DO CONTRATO ANTES DA LINHA DO APONTAMENTO (auditoria, alta 1):
+  -- `fechar_periodo_de_horas` trava o contrato com lock exclusivo e so depois
+  -- soma e marca; sem esta espera, uma exclusao ou correcao simultanea mudaria
+  -- o que o fechamento acabou de somar. Asercao M21.
+  if v_ap.chamado_id is not null then
+    perform 1
+      from public.contratos ct
+      join public.chamados ch on ch.contrato_id = ct.id
+     where ch.id = v_ap.chamado_id
+       for share of ct;
+  end if;
+  --  (3) A LINHA TRAVADA E A TRAVA. Relida: o fechamento pode ter marcado a
+  -- linha enquanto esperavamos o contrato, ou alguem pode te-la apagado.
+  select * into v_ap from public.apontamentos a where a.id = p_apontamento for update;
+  if not found then
+    raise exception '%', c_sem_ap using errcode = 'P0002';
+  end if;
+  if v_ap.fechamento_id is not null or v_ap.fatura_item_id is not null then
+    raise exception '%', c_travado using errcode = '55000';
+  end if;
+  return v_ap;
+end $$;
+
+create or replace function public.corrigir_apontamento(
+  p_apontamento uuid, p_data date, p_minutos integer, p_descricao text, p_faturavel boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_data    constant text := U&'informe a data do trabalho';
+  c_futura      constant text := U&'n\00E3o se aponta trabalho em data futura';
+  c_minutos     constant text := U&'os minutos ficam entre 1 e 1440';
+  c_sem_desc    constant text := U&'o apontamento precisa de descri\00E7\00E3o';
+  c_sem_fat     constant text := U&'diga se o apontamento \00E9 fatur\00E1vel';
+  c_fechado_ini constant text := U&'a data cai num per\00EDodo j\00E1 fechado do contrato (at\00E9 ';
+  v_ap     public.apontamentos%rowtype;
+  v_ch     public.chamados%rowtype;
+  v_ultimo date;
+  v_msg    text;
+begin
+  v_ap := public.apontamento_para_escrita(p_apontamento);
+  if p_data is null then
+    raise exception '%', c_sem_data using errcode = '22023';
+  end if;
+  if p_data > current_date then
+    raise exception '%', c_futura using errcode = '22023';
+  end if;
+  if p_minutos is null or p_minutos not between 1 and 1440 then
+    raise exception '%', c_minutos using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_descricao), '') = '' then
+    raise exception '%', c_sem_desc using errcode = '22023';
+  end if;
+  if p_faturavel is null then
+    raise exception '%', c_sem_fat using errcode = '22023';
+  end if;
+  --  O NULO DE `chamado_id` E DE `contrato_id` E DADO: apontamento de projeto,
+  -- ou chamado avulso, nao tem periodo de contrato para travar a data.
+  if v_ap.chamado_id is not null then
+    select * into v_ch from public.chamados ch where ch.id = v_ap.chamado_id;
+    if v_ch.contrato_id is not null then
+      --  A mesma trava de `apontar` (M21), antes da leitura do periodo.
+      perform 1 from public.contratos ct where ct.id = v_ch.contrato_id for share;
+      select max(f.periodo_fim) into v_ultimo from public.contrato_fechamentos_horas f
+       where f.contrato_id = v_ch.contrato_id and f.situacao = 'fechado';
+      if v_ultimo is not null and p_data <= v_ultimo then
+        v_msg := c_fechado_ini || pg_catalog.to_char(v_ultimo, 'DD/MM/YYYY') || ')';
+        raise exception '%', v_msg using errcode = '22023';
+      end if;
+    end if;
+  end if;
+  update public.apontamentos a
+     set data_trabalho = p_data, minutos = p_minutos, descricao = pg_catalog.btrim(p_descricao),
+         faturavel = p_faturavel and coalesce(v_ch.faturavel, true),
+         alterado_em = pg_catalog.now()
+   where a.id = v_ap.id;
+end $$;
+
+create or replace function public.excluir_apontamento(p_apontamento uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ap public.apontamentos%rowtype;
+begin
+  v_ap := public.apontamento_para_escrita(p_apontamento);
+  delete from public.apontamentos a where a.id = v_ap.id;
+end $$;
+
+--  `consumo_de_horas` (7.2): a barra do Movidesk. Periodo fechado devolve a
+-- FOTO; aberto devolve a PROJECAO (mesma ordem de 7.3). Todo membro que le o
+-- contrato le a barra; os totais nao dependem do escopo de quem olha.
+create or replace function public.consumo_de_horas(p_contrato uuid, p_referencia date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao   constant text := U&'sess\00E3o ausente';
+  c_sem_args     constant text := U&'informe o contrato e a data de refer\00EAncia';
+  c_sem_contrato constant text := U&'contrato n\00E3o encontrado';
+  v_uid       uuid := (select auth.uid());
+  v_ct        public.contratos%rowtype;
+  v_per       record;
+  v_fech      public.contrato_fechamentos_horas%rowtype;
+  v_consumido numeric;
+  v_saldo     numeric;
+  v_exc       numeric;
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_contrato is null or p_referencia is null then
+    raise exception '%', c_sem_args using errcode = '22023';
+  end if;
+  select * into v_ct from public.contratos ct where ct.id = p_contrato;
+  --  Contrato de OUTRA empresa e contrato INEXISTENTE: a MESMA resposta.
+  if not found
+     or not exists (select 1 from public.espaco_membros m
+                     where m.espaco_id = v_ct.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_contrato using errcode = 'P0002';
+  end if;
+  --  O NULO DA FRANQUIA E DADO: contrato sem pacote.
+  if v_ct.horas_franquia_periodo is null then
+    return pg_catalog.jsonb_build_object('tem_pacote', false);
+  end if;
+  select * into v_per from public.periodo_do_contrato(p_contrato, p_referencia);
+  if v_per.periodo_inicio is null then
+    return pg_catalog.jsonb_build_object('tem_pacote', true, 'fechado', false, 'periodo_inicio', null);
+  end if;
+
+  select * into v_fech from public.contrato_fechamentos_horas f
+   where f.contrato_id = p_contrato and f.periodo_inicio = v_per.periodo_inicio and f.situacao = 'fechado';
+  if found then
+    return pg_catalog.jsonb_build_object(
+      'tem_pacote', true, 'fechado', true,
+      'periodo_inicio', v_per.periodo_inicio, 'periodo_fim', v_per.periodo_fim,
+      'franquia_horas', v_fech.franquia_horas, 'consumido_horas', v_fech.consumido_horas,
+      'saldo_disponivel_horas', v_fech.saldo_anterior_usado_horas,
+      'excedente_horas', v_fech.excedente_horas, 'valor_excedente', v_fech.valor_excedente);
+  end if;
+
+  select coalesce(round(sum(a.minutos * a.fator_consumo) / 60.0, 2), 0) into v_consumido
+    from public.apontamentos a join public.chamados ch on ch.id = a.chamado_id
+   where ch.contrato_id = p_contrato and a.faturavel
+     and a.data_trabalho between v_per.periodo_inicio and v_per.periodo_fim;
+  select coalesce(sum(f.saldo_gerado_horas
+                      - coalesce((select sum(s.horas) from public.contrato_saldo_consumos s
+                                   where s.fechamento_origem_id = f.id), 0)), 0)
+    into v_saldo
+    from public.contrato_fechamentos_horas f
+   where f.contrato_id = p_contrato and f.situacao = 'fechado' and f.saldo_gerado_horas > 0
+     and f.saldo_expira_apos >= v_per.periodo_fim and f.periodo_inicio < v_per.periodo_inicio;
+  v_exc := greatest(v_consumido - v_ct.horas_franquia_periodo - v_saldo, 0);
+  return pg_catalog.jsonb_build_object(
+    'tem_pacote', true, 'fechado', false,
+    'periodo_inicio', v_per.periodo_inicio, 'periodo_fim', v_per.periodo_fim,
+    'franquia_horas', v_ct.horas_franquia_periodo, 'consumido_horas', v_consumido,
+    'saldo_disponivel_horas', v_saldo, 'excedente_horas', v_exc,
+    'valor_excedente', round(v_exc * v_ct.valor_hora_excedente, 2));
+end $$;
+
+--  `fechar_periodo_de_horas` (7.4). Ato humano (sem agendador, divida 236).
+create or replace function public.fechar_periodo_de_horas(p_contrato uuid, p_periodo_inicio date)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao    constant text := U&'sess\00E3o ausente';
+  c_sem_args      constant text := U&'informe o contrato e o in\00EDcio do per\00EDodo';
+  c_sem_contrato  constant text := U&'contrato n\00E3o encontrado';
+  c_sem_alcada    constant text := U&'voc\00EA n\00E3o tem al\00E7ada para gerir contratos deste setor';
+  c_sem_pacote    constant text := U&'este contrato n\00E3o tem pacote de horas';
+  c_desalinhado   constant text := U&'a data informada n\00E3o \00E9 o in\00EDcio de um per\00EDodo deste contrato';
+  c_nao_terminou  constant text := U&'o per\00EDodo ainda n\00E3o terminou';
+  c_ja_fechado    constant text := U&'este per\00EDodo j\00E1 est\00E1 fechado';
+  c_anterior_ini  constant text := U&'feche antes o per\00EDodo anterior, que come\00E7a em ';
+  v_uid       uuid := (select auth.uid());
+  v_ct        public.contratos%rowtype;
+  v_per       record;
+  v_ant       record;
+  v_fech      public.contrato_fechamentos_horas%rowtype;
+  v_existe    boolean;
+  v_consumido numeric(10,2);
+  v_da_franq  numeric(10,2);
+  v_resto     numeric(10,2);
+  v_usado     numeric(10,2) := 0;
+  v_lotes     jsonb := '[]'::jsonb;
+  v_lote      record;
+  v_usa       numeric(10,2);
+  v_gerado    numeric(10,2);
+  v_expira    date;
+  v_valor     numeric(14,2);
+  v_id        uuid;
+  v_msg       text;
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_contrato is null or p_periodo_inicio is null then
+    raise exception '%', c_sem_args using errcode = '22023';
+  end if;
+  --  VINCULO ANTES DA TRAVA (a mesma regra da determinacao 2): quem nao e da
+  -- empresa nao segura `for update` no contrato alheio, e o contrato de OUTRA
+  -- empresa responde igual ao INEXISTENTE (determinacao 3).
+  select * into v_ct from public.contratos ct where ct.id = p_contrato;
+  if not found
+     or not exists (select 1 from public.espaco_membros m
+                     where m.espaco_id = v_ct.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_contrato using errcode = 'P0002';
+  end if;
+  select * into v_ct from public.contratos ct where ct.id = p_contrato for update;
+  --  `setor_id` NULO do contrato e DADO em `posso_no_setor`: dispensa a prova de
+  -- setor, nunca a de verbo (0060:594).
+  if not coalesce(public.posso_no_setor(v_ct.espaco_id, v_ct.setor_id, 'gerir_contratos'::public.permissao_cargo), false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+  if v_ct.horas_franquia_periodo is null then
+    raise exception '%', c_sem_pacote using errcode = '22023';
+  end if;
+  select * into v_per from public.periodo_do_contrato(p_contrato, p_periodo_inicio);
+  if v_per.periodo_inicio is distinct from p_periodo_inicio then
+    raise exception '%', c_desalinhado using errcode = '22023';
+  end if;
+  if v_per.periodo_fim >= current_date then
+    raise exception '%', c_nao_terminou using errcode = '22023';
+  end if;
+  --  NAO SE PULA PERIODO (7.4). `v_ant` nulo cairia no `not exists` e RECUSA.
+  if p_periodo_inicio > v_ct.data_inicio then
+    select * into v_ant from public.periodo_do_contrato(p_contrato, p_periodo_inicio - 1);
+    if not exists (select 1 from public.contrato_fechamentos_horas f
+                    where f.contrato_id = p_contrato and f.periodo_inicio = v_ant.periodo_inicio
+                      and f.situacao = 'fechado') then
+      v_msg := c_anterior_ini || pg_catalog.to_char(v_ant.periodo_inicio, 'DD/MM/YYYY');
+      raise exception '%', v_msg using errcode = '22023';
+    end if;
+  end if;
+  select * into v_fech from public.contrato_fechamentos_horas f
+   where f.contrato_id = p_contrato and f.periodo_inicio = p_periodo_inicio for update;
+  v_existe := found;
+  if v_existe and v_fech.situacao = 'fechado' then
+    raise exception '%', c_ja_fechado using errcode = '22023';
+  end if;
+
+  --  7.3, PASSO 1: a franquia.
+  select coalesce(round(sum(a.minutos * a.fator_consumo) / 60.0, 2), 0) into v_consumido
+    from public.apontamentos a join public.chamados ch on ch.id = a.chamado_id
+   where ch.contrato_id = p_contrato and a.faturavel
+     and a.fechamento_id is null and a.fatura_item_id is null
+     and a.data_trabalho between v_per.periodo_inicio and v_per.periodo_fim;
+  v_da_franq := least(v_consumido, v_ct.horas_franquia_periodo);
+  v_resto    := v_consumido - v_da_franq;
+
+  --  7.3, PASSO 2: os lotes, DO MAIS ANTIGO PARA O MAIS NOVO, so os validos no
+  -- fim DESTE periodo. O disponivel de um lote e o gerado menos o que TODOS os
+  -- consumidores ja tiraram dele.
+  for v_lote in
+    select f.id as id,
+           f.saldo_gerado_horas - coalesce((select sum(s.horas) from public.contrato_saldo_consumos s
+                                             where s.fechamento_origem_id = f.id), 0) as disp
+      from public.contrato_fechamentos_horas f
+     where f.contrato_id = p_contrato and f.situacao = 'fechado' and f.saldo_gerado_horas > 0
+       and f.saldo_expira_apos >= v_per.periodo_fim and f.periodo_inicio < p_periodo_inicio
+     order by f.periodo_inicio
+  loop
+    exit when v_resto <= 0;
+    v_usa := least(v_lote.disp, v_resto);
+    if v_usa > 0 then
+      v_lotes := v_lotes || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('origem', v_lote.id, 'horas', v_usa));
+      v_resto := v_resto - v_usa;
+      v_usado := v_usado + v_usa;
+    end if;
+  end loop;
+
+  --  7.3, PASSO 3: o resto e excedente. E o saldo GERADO ja limitado pelo teto;
+  -- teto zero nunca gera (14.3).
+  v_gerado := case when v_ct.saldo_teto_percentual = 0 then 0
+                   else least(v_ct.horas_franquia_periodo - v_da_franq,
+                              round(v_ct.horas_franquia_periodo * v_ct.saldo_teto_percentual / 100, 2)) end;
+  --  A VALIDADE: o FIM do V-esimo periodo seguinte -- `periodo_fim + V passos`
+  -- (4.14) resolvido pelo periodo que CONTEM essa data, sem o arredondamento de
+  -- fim de mes.
+  v_expira := case when v_gerado > 0 then
+                (select pf.periodo_fim from public.periodo_do_contrato(
+                   p_contrato,
+                   (v_per.periodo_fim + v_ct.saldo_validade_periodos * public.passo_da_periodicidade(v_ct.periodicidade))::date) pf)
+              end;
+  v_valor := round(v_resto * v_ct.valor_hora_excedente, 2);
+
+  if v_existe then
+    update public.contrato_fechamentos_horas f
+       set situacao = 'fechado', franquia_horas = v_ct.horas_franquia_periodo,
+           consumido_horas = v_consumido, saldo_anterior_usado_horas = v_usado,
+           saldo_gerado_horas = v_gerado, saldo_expira_apos = v_expira,
+           excedente_horas = v_resto, valor_hora_excedente = v_ct.valor_hora_excedente,
+           valor_excedente = v_valor, fatura_item_id = null,
+           fechado_em = pg_catalog.now(), fechado_por = v_uid
+     where f.id = v_fech.id;
+    v_id := v_fech.id;
+  else
+    insert into public.contrato_fechamentos_horas
+      (espaco_id, contrato_id, periodo_inicio, periodo_fim, situacao, franquia_horas, consumido_horas,
+       saldo_anterior_usado_horas, saldo_gerado_horas, saldo_expira_apos, excedente_horas,
+       valor_hora_excedente, valor_excedente, fechado_por)
+    values
+      (v_ct.espaco_id, p_contrato, v_per.periodo_inicio, v_per.periodo_fim, 'fechado',
+       v_ct.horas_franquia_periodo, v_consumido, v_usado, v_gerado, v_expira, v_resto,
+       v_ct.valor_hora_excedente, v_valor, v_uid)
+    returning id into v_id;
+  end if;
+
+  insert into public.contrato_saldo_consumos (espaco_id, fechamento_consumidor_id, fechamento_origem_id, horas)
+  select v_ct.espaco_id, v_id, (x.el ->> 'origem')::uuid, (x.el ->> 'horas')::numeric
+    from pg_catalog.jsonb_array_elements(v_lotes) as x(el);
+
+  --  A TRAVA: TODOS os apontamentos do contrato no periodo, faturaveis ou nao.
+  update public.apontamentos a
+     set fechamento_id = v_id
+    from public.chamados ch
+   where ch.id = a.chamado_id and ch.contrato_id = p_contrato
+     and a.fechamento_id is null and a.fatura_item_id is null
+     and a.data_trabalho between v_per.periodo_inicio and v_per.periodo_fim;
+
+  insert into public.contrato_fechamento_eventos (espaco_id, fechamento_id, evento, foto, autor_id)
+  select v_ct.espaco_id, v_id, 'fechado', pg_catalog.to_jsonb(f) || pg_catalog.jsonb_build_object('consumos', v_lotes), v_uid
+    from public.contrato_fechamentos_horas f where f.id = v_id;
+  return v_id;
+end $$;
+
+--  `reabrir_fechamento` (7.5): gerir_suporte E gerir_contratos. Molde do
+-- un-post do Autotask: ato de administrador, com trilha.
+create or replace function public.reabrir_fechamento(p_fechamento uuid, p_motivo text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_id      constant text := U&'informe o fechamento';
+  c_sem_fech    constant text := U&'fechamento n\00E3o encontrado';
+  c_sem_alcada  constant text :=
+    U&'reabrir fechamento exige gerir contratos e configurar o suporte neste setor';
+  c_sem_motivo  constant text := U&'a reabertura precisa do motivo';
+  c_nao_fechado constant text := U&'s\00F3 se reabre per\00EDodo fechado';
+  c_faturado    constant text := U&'este per\00EDodo j\00E1 foi faturado -- cancele a fatura antes';
+  c_posterior   constant text := U&'reabra primeiro o per\00EDodo mais recente -- o saldo corre para frente';
+  v_uid  uuid := (select auth.uid());
+  v_f    public.contrato_fechamentos_horas%rowtype;
+  v_ct   public.contratos%rowtype;
+  v_foto jsonb;
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_fechamento is null then
+    raise exception '%', c_sem_id using errcode = '22023';
+  end if;
+  --  VINCULO ANTES DA TRAVA, e o fechamento de OUTRA empresa responde igual ao
+  -- INEXISTENTE (determinacoes 2 e 3).
+  select * into v_f from public.contrato_fechamentos_horas f where f.id = p_fechamento;
+  if not found
+     or not exists (select 1 from public.espaco_membros m
+                     where m.espaco_id = v_f.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_fech using errcode = 'P0002';
+  end if;
+  select * into v_f from public.contrato_fechamentos_horas f where f.id = p_fechamento for update;
+  select * into v_ct from public.contratos ct where ct.id = v_f.contrato_id;
+  --  As DUAS alcadas, cada uma no seu coalesce, e o coalesce por fora: `and` com
+  -- um NULL daria NULL e o `if not` nao entraria (doutrina do nulo).
+  if not coalesce(
+           coalesce(public.posso_no_setor(v_f.espaco_id, v_ct.setor_id, 'gerir_contratos'::public.permissao_cargo), false)
+           and coalesce(public.posso_no_setor(v_f.espaco_id, v_ct.setor_id, 'gerir_suporte'::public.permissao_cargo), false),
+           false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+  if coalesce(pg_catalog.btrim(p_motivo), '') = '' then
+    raise exception '%', c_sem_motivo using errcode = '22023';
+  end if;
+  if v_f.situacao is distinct from 'fechado' then
+    raise exception '%', c_nao_fechado using errcode = '22023';
+  end if;
+  if v_f.fatura_item_id is not null then
+    raise exception '%', c_faturado using errcode = '55000';
+  end if;
+  if exists (select 1 from public.contrato_fechamentos_horas f
+              where f.contrato_id = v_f.contrato_id and f.periodo_inicio > v_f.periodo_inicio
+                and f.situacao = 'fechado') then
+    raise exception '%', c_posterior using errcode = '55000';
+  end if;
+
+  v_foto := pg_catalog.to_jsonb(v_f) || pg_catalog.jsonb_build_object('consumos',
+    coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('origem', s.fechamento_origem_id, 'horas', s.horas))
+                from public.contrato_saldo_consumos s where s.fechamento_consumidor_id = v_f.id), '[]'::jsonb));
+  delete from public.contrato_saldo_consumos s where s.fechamento_consumidor_id = v_f.id;
+  update public.apontamentos a set fechamento_id = null where a.fechamento_id = v_f.id;
+  update public.contrato_fechamentos_horas f set situacao = 'reaberto' where f.id = v_f.id;
+  insert into public.contrato_fechamento_eventos (espaco_id, fechamento_id, evento, foto, motivo, autor_id)
+  values (v_f.espaco_id, v_f.id, 'reaberto', v_foto, p_motivo, v_uid);
+end $$;
+
+--  "PERIODOS A FECHAR" (7.4): os terminados que nao estao fechados, em ordem.
+create or replace function public.periodos_a_fechar(p_contrato uuid)
+returns table (periodo_inicio date, periodo_fim date, situacao text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao   constant text := U&'sess\00E3o ausente';
+  c_sem_id       constant text := U&'informe o contrato';
+  c_sem_contrato constant text := U&'contrato n\00E3o encontrado';
+  v_uid   uuid := (select auth.uid());
+  v_ct    public.contratos%rowtype;
+  v_passo interval;
+  v_k     integer := 0;
+  v_sit   public.evento_fechamento;
+  v_ini   date;
+  v_n     integer := 0;
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_contrato is null then
+    raise exception '%', c_sem_id using errcode = '22023';
+  end if;
+  select * into v_ct from public.contratos ct where ct.id = p_contrato;
+  --  Contrato de OUTRA empresa e contrato INEXISTENTE: a MESMA resposta (C37b).
+  if not found
+     or not exists (select 1 from public.espaco_membros m
+                     where m.espaco_id = v_ct.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_contrato using errcode = 'P0002';
+  end if;
+  v_passo := public.passo_da_periodicidade(v_ct.periodicidade);
+  --  O NULO DA FRANQUIA OU DO PASSO E DADO: sem pacote, nada a fechar.
+  if v_ct.horas_franquia_periodo is null or v_passo is null then
+    return;
+  end if;
+  while ((v_ct.data_inicio + (v_k + 1) * v_passo)::date - 1) < current_date and v_k <= 1200 and v_n < 120 loop
+    --  `v_ini` e nao `periodo_inicio` no where: a coluna OUT tem o MESMO nome da
+    -- coluna da tabela, e o plpgsql recusa a referencia ambigua em runtime.
+    v_ini := (v_ct.data_inicio + v_k * v_passo)::date;
+    periodo_inicio := v_ini;
+    periodo_fim    := (v_ct.data_inicio + (v_k + 1) * v_passo)::date - 1;
+    select f.situacao into v_sit from public.contrato_fechamentos_horas f
+     where f.contrato_id = p_contrato and f.periodo_inicio = v_ini;
+    if v_sit is distinct from 'fechado' then
+      situacao := coalesce(v_sit::text, 'aberto');
+      v_n := v_n + 1;
+      return next;
+    end if;
+    v_sit := null;
+    v_k := v_k + 1;
+  end loop;
+end $$;
+
+--  HORAS A FATURAR (D11 do plano): a fonte das duas secoes do dialogo de
+-- emissao (9.4) e do cliente com SO horas pendentes em FaturamentoPage.
+--  Empresa alheia e empresa inexistente ja dao a MESMA resposta: a guarda de
+-- vinculo nao le linha nenhuma de `espacos` antes de responder.
+create or replace function public.horas_a_faturar(p_espaco uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_espaco  constant text := U&'informe a empresa';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_alcada  constant text := U&'voc\00EA n\00E3o tem al\00E7ada para emitir faturas nesta empresa';
+  v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_espaco is null then
+    raise exception '%', c_sem_espaco using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = p_espaco and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  if not coalesce(public.posso_no_setor(p_espaco, null::uuid, 'faturar'::public.permissao_cargo), false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+  return pg_catalog.jsonb_build_object(
+    'valor_hora_avulsa', (select sc.valor_hora_avulsa from public.suporte_configuracoes sc where sc.espaco_id = p_espaco),
+    'excedentes', coalesce((
+      select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'fechamento_id', f.id, 'cliente_id', ct.cliente_id, 'cliente_nome', cl.nome,
+               'contrato_id', ct.id, 'contrato_numero', ct.numero,
+               'periodo_inicio', f.periodo_inicio, 'periodo_fim', f.periodo_fim,
+               'excedente_horas', f.excedente_horas, 'valor_excedente', f.valor_excedente)
+             order by cl.nome, f.periodo_inicio)
+        from public.contrato_fechamentos_horas f
+        join public.contratos ct on ct.id = f.contrato_id
+        join public.clientes cl on cl.id = ct.cliente_id
+       where f.espaco_id = p_espaco and f.situacao = 'fechado'
+         and f.valor_excedente > 0 and f.fatura_item_id is null
+         --  ESCOPO (revisao M11): a lista nao le mais do que `chamados_select` e
+         -- `faturas_select` deixariam -- `tudo`, o setor do membro, ou sem setor.
+         --  A perna `is null` e EXPLICITA: `null in (...)` e NULL e cortaria o
+         -- contrato sem setor, que nao e de setor nenhum (0060:594).
+         and ( p_espaco in (select public.espacos_escopo_tudo())
+               or ct.setor_id is null
+               or ct.setor_id in (select public.meus_setores()) )), '[]'::jsonb),
+    'atendimentos', coalesce((
+      select pg_catalog.jsonb_agg(s.x order by s.x ->> 'cliente_nome', (s.x ->> 'chamado_numero')::integer)
+        from (select pg_catalog.jsonb_build_object(
+                       'chamado_id', ch.id, 'chamado_numero', ch.numero, 'chamado_titulo', ch.titulo,
+                       'cliente_id', ch.cliente_id, 'cliente_nome', cl.nome,
+                       'minutos', sum(a.minutos),
+                       'apontamento_ids', pg_catalog.jsonb_agg(a.id order by a.id)) as x
+                from public.apontamentos a
+                join public.chamados ch on ch.id = a.chamado_id
+                join public.clientes cl on cl.id = ch.cliente_id
+               where a.espaco_id = p_espaco and ch.contrato_id is null and a.faturavel
+                 and a.fechamento_id is null and a.fatura_item_id is null
+                 --  Chamado CANCELADO nao se fatura (revisao M13).
+                 and ch.status <> 'cancelado'
+                 and ( p_espaco in (select public.espacos_escopo_tudo())
+                       or ch.setor_id in (select public.meus_setores()) )
+               group by ch.id, ch.numero, ch.titulo, ch.cliente_id, cl.nome) s), '[]'::jsonb));
+end $$;
+
+--  `cancelar_chamado` (5.1): gerir_suporte; recusado com apontamento travado.
+create or replace function public.cancelar_chamado(p_chamado uuid, p_motivo text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_chamado constant text := U&'chamado n\00E3o encontrado';
+  c_sem_motivo  constant text := U&'o cancelamento precisa do motivo';
+  c_transicao   constant text := U&'s\00F3 se cancela chamado novo, em atendimento ou aguardando o cliente';
+  c_travado     constant text :=
+    U&'este chamado tem horas fechadas ou faturadas -- reabra o per\00EDodo ou cancele a fatura antes';
+  v_uid     uuid := (select auth.uid());
+  v_ch      public.chamados%rowtype;
+  v_efetivo public.status_chamado;
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  --  O MESMO pre-teste de `apontar` (determinacao 3): chamado de OUTRA empresa
+  -- e INEXISTENTE, a mesma resposta, antes do `for update` da porta.
+  if p_chamado is not null
+     and not exists (select 1 from public.chamados ch
+                       join public.espaco_membros m on m.espaco_id = ch.espaco_id
+                      where ch.id = p_chamado and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_chamado using errcode = 'P0002';
+  end if;
+  v_ch := public.chamado_para_escrita(p_chamado, 'gerir_suporte'::public.permissao_cargo);
+  if coalesce(pg_catalog.btrim(p_motivo), '') = '' then
+    raise exception '%', c_sem_motivo using errcode = '22023';
+  end if;
+  v_efetivo := public.status_efetivo_do_chamado(v_ch);
+  if not coalesce(v_efetivo in ('novo', 'em_atendimento', 'aguardando_cliente'), false) then
+    raise exception '%', c_transicao using errcode = '22023';
+  end if;
+  if exists (select 1 from public.apontamentos a
+              where a.chamado_id = v_ch.id and (a.fechamento_id is not null or a.fatura_item_id is not null)) then
+    raise exception '%', c_travado using errcode = '55000';
+  end if;
+  update public.chamados ch
+     set status = 'cancelado', encerrado_em = pg_catalog.now(), pausado_desde = null
+   where ch.id = v_ch.id;
+  insert into public.chamado_interacoes (chamado_id, espaco_id, tipo, texto, de_valor, para_valor, autor_id)
+  values (v_ch.id, v_ch.espaco_id, 'mudanca_status', p_motivo, v_efetivo::text, 'cancelado', v_uid);
+end $$;
 
 -- === Bloco T6: as CINCO republicacoes -- ESCRITO NA T6. NAO REMOVER. ===
 
@@ -2005,6 +2886,34 @@ create policy chamado_interacoes_select on public.chamado_interacoes
   );
 
 -- === Bloco RLS-T5 ===
+alter table public.apontamentos                enable row level security;
+alter table public.contrato_fechamentos_horas  enable row level security;
+alter table public.contrato_saldo_consumos     enable row level security;
+alter table public.contrato_fechamento_eventos enable row level security;
+
+--  APONTAMENTOS (8.2): o AUTOR sempre; o de chamado, quem le o chamado (a RLS de
+-- `chamados` aplicada dentro do exists); o de projeto, o escopo `tudo`.
+drop policy if exists apontamentos_select on public.apontamentos;
+create policy apontamentos_select on public.apontamentos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and ( usuario_id = (select auth.uid())
+          or (chamado_id is not null
+              and exists (select 1 from public.chamados ch where ch.id = apontamentos.chamado_id))
+          or (projeto_id is not null and espaco_id in (select public.espacos_escopo_tudo())) )
+  );
+
+--  FECHAMENTOS, CONSUMOS E EVENTOS: quem le o CONTRATO (contratos_select, 0057:1188).
+drop policy if exists contrato_fechamentos_horas_select on public.contrato_fechamentos_horas;
+create policy contrato_fechamentos_horas_select on public.contrato_fechamentos_horas
+  for select to authenticated using (espaco_id in (select public.espacos_meus()));
+drop policy if exists contrato_saldo_consumos_select on public.contrato_saldo_consumos;
+create policy contrato_saldo_consumos_select on public.contrato_saldo_consumos
+  for select to authenticated using (espaco_id in (select public.espacos_meus()));
+drop policy if exists contrato_fechamento_eventos_select on public.contrato_fechamento_eventos;
+create policy contrato_fechamento_eventos_select on public.contrato_fechamento_eventos
+  for select to authenticated using (espaco_id in (select public.espacos_meus()));
 
 
 -- === Bloco GRANTS-T3 ========================================================
@@ -2122,6 +3031,42 @@ grant execute on function public.definir_configuracao_suporte(uuid, numeric) to 
 grant execute on function public.previa_de_vencimentos(uuid, timestamptz) to authenticated;
 
 -- === Bloco GRANTS-T5 ===
+grant select on public.apontamentos                to authenticated;
+grant select on public.contrato_fechamentos_horas  to authenticated;
+grant select on public.contrato_saldo_consumos     to authenticated;
+grant select on public.contrato_fechamento_eventos to authenticated;
+revoke insert, update, delete on public.apontamentos                from authenticated;
+revoke insert, update, delete on public.contrato_fechamentos_horas  from authenticated;
+revoke insert, update, delete on public.contrato_saldo_consumos     from authenticated;
+revoke insert, update, delete on public.contrato_fechamento_eventos from authenticated;
+revoke all on public.apontamentos                from anon;
+revoke all on public.contrato_fechamentos_horas  from anon;
+revoke all on public.contrato_saldo_consumos     from anon;
+revoke all on public.contrato_fechamento_eventos from anon;
+
+--  AUXILIARES SEM GRANT.
+revoke all on function public.periodo_do_contrato(uuid, date) from public, anon, authenticated;
+revoke all on function public.apontamento_para_escrita(uuid) from public, anon, authenticated;
+
+--  AS NOVE RPCs. `revoke` ANTES do `grant`, ASSINATURA COMPLETA.
+revoke all on function public.apontar(uuid, date, integer, text, boolean) from public, anon, authenticated;
+revoke all on function public.corrigir_apontamento(uuid, date, integer, text, boolean) from public, anon, authenticated;
+revoke all on function public.excluir_apontamento(uuid) from public, anon, authenticated;
+revoke all on function public.consumo_de_horas(uuid, date) from public, anon, authenticated;
+revoke all on function public.fechar_periodo_de_horas(uuid, date) from public, anon, authenticated;
+revoke all on function public.reabrir_fechamento(uuid, text) from public, anon, authenticated;
+revoke all on function public.periodos_a_fechar(uuid) from public, anon, authenticated;
+revoke all on function public.horas_a_faturar(uuid) from public, anon, authenticated;
+revoke all on function public.cancelar_chamado(uuid, text) from public, anon, authenticated;
+grant execute on function public.apontar(uuid, date, integer, text, boolean) to authenticated;
+grant execute on function public.corrigir_apontamento(uuid, date, integer, text, boolean) to authenticated;
+grant execute on function public.excluir_apontamento(uuid) to authenticated;
+grant execute on function public.consumo_de_horas(uuid, date) to authenticated;
+grant execute on function public.fechar_periodo_de_horas(uuid, date) to authenticated;
+grant execute on function public.reabrir_fechamento(uuid, text) to authenticated;
+grant execute on function public.periodos_a_fechar(uuid) to authenticated;
+grant execute on function public.horas_a_faturar(uuid) to authenticated;
+grant execute on function public.cancelar_chamado(uuid, text) to authenticated;
 
 -- === Bloco GRANTS-T6 ===
 
@@ -2353,5 +3298,93 @@ begin
 end $$;
 
 -- === Bloco M-T5 ===
+do $$
+declare
+  v_n   integer;
+  v_tab text;
+  c_rpcs constant text[] := array['apontar','corrigir_apontamento','excluir_apontamento','consumo_de_horas',
+    'fechar_periodo_de_horas','reabrir_fechamento','periodos_a_fechar','horas_a_faturar','cancelar_chamado'];
+  c_internas constant text[] := array['periodo_do_contrato','apontamento_para_escrita'];
+  v_def text;
+begin
+  -- M21. A TRAVA DO CONTRATO VEM ANTES DA LEITURA DO PERIODO FECHADO (auditoria,
+  --     alta 1). PGlite e UMA conexao e nao reproduz a corrida; o corpo e a prova
+  --     da ordem. Vermelha se o `for share` sumir ou descer para depois da leitura.
+  foreach v_tab in array array['apontar', 'corrigir_apontamento'] loop
+    select pg_catalog.pg_get_functiondef(p.oid) into v_def
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = v_tab;
+    if position('for share' in v_def) = 0
+       or position('for share' in v_def) > position('from public.contrato_fechamentos_horas' in v_def) then
+      raise exception '0064 M21: % le o periodo fechado sem travar o contrato antes', v_tab;
+    end if;
+  end loop;
+  --     EM `apontamento_para_escrita`, AS DUAS PRECEDENCIAS (determinacao 2):
+  --     (a) vinculo e autoria ANTES do `for share` -- vermelha se o lock subir
+  --     para antes da guarda de autoria (outra empresa seguraria o contrato);
+  --     (b) o `for share` ANTES da linha travada que le a trava -- vermelha se
+  --     o lock descer para depois do `for update` do apontamento.
+  select pg_catalog.pg_get_functiondef(p.oid) into v_def
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'apontamento_para_escrita';
+  if position('for share of ct' in v_def) = 0
+     or position('raise exception ''%'', c_so_autor' in v_def) = 0
+     or position('raise exception ''%'', c_so_autor' in v_def) > position('for share of ct' in v_def) then
+    raise exception '0064 M21: apontamento_para_escrita trava o contrato antes de conferir vinculo e autoria';
+  end if;
+  if position('where a.id = p_apontamento for update' in v_def) = 0
+     or position('for share of ct' in v_def) > position('where a.id = p_apontamento for update' in v_def) then
+    raise exception '0064 M21: apontamento_para_escrita trava o apontamento antes do contrato';
+  end if;
+
+  -- M12. AS QUATRO TABELAS DE HORAS: RLS, seladas, select, anon sem nada.
+  foreach v_tab in array array['apontamentos','contrato_fechamentos_horas',
+                               'contrato_saldo_consumos','contrato_fechamento_eventos'] loop
+    select count(*) into v_n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relname = v_tab and c.relrowsecurity;
+    if v_n <> 1 then raise exception '0064 M12: % sem RLS (achei %)', v_tab, v_n; end if;
+    if has_table_privilege('authenticated', 'public.' || v_tab, 'INSERT')
+       or has_table_privilege('authenticated', 'public.' || v_tab, 'UPDATE')
+       or has_table_privilege('authenticated', 'public.' || v_tab, 'DELETE')
+       or not has_table_privilege('authenticated', 'public.' || v_tab, 'SELECT')
+       or has_table_privilege('anon', 'public.' || v_tab, 'SELECT') then
+      raise exception '0064 M12: privilegios de % fora do desenho selado', v_tab;
+    end if;
+  end loop;
+  --     E A UNICIDADE QUE FAZ REFECHAR SER UPDATE (4.14).
+  if not exists (select 1 from pg_constraint where conname = 'uq_fechamento_por_periodo' and contype = 'u') then
+    raise exception '0064 M12: falta uq_fechamento_por_periodo';
+  end if;
+
+  -- M13 (lista da T5).
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_rpcs || c_internas);
+  if v_n <> array_length(c_rpcs || c_internas, 1) then
+    raise exception '0064 M13: esperava % funcoes da T5, achei %', array_length(c_rpcs || c_internas, 1), v_n;
+  end if;
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_rpcs || c_internas)
+     and p.prosecdef and not coalesce(p.proconfig @> array['search_path=""'], false);
+  if v_n <> 0 then raise exception '0064 M13: % funcoes da T5 sem search_path vazio', v_n; end if;
+
+  -- M14 (lista da T5).
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_rpcs || c_internas)
+     and pg_catalog.pg_get_functiondef(p.oid) ~* '\mnot\s+public\.(posso_no_setor|membro_pode_no_setor|contrato_em_vigor_em)';
+  if v_n <> 0 then raise exception '0064 M14: % funcoes da T5 com checagem sem coalesce', v_n; end if;
+
+  -- M15 (lista da T5).
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_rpcs)
+     and ( not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+           or has_function_privilege('anon', p.oid, 'EXECUTE')
+           or p.proacl is null
+           or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE') );
+  if v_n <> 0 then raise exception '0064 M15: % RPCs da T5 com execute fora do desenho', v_n; end if;
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = any (c_internas)
+     and ( has_function_privilege('authenticated', p.oid, 'EXECUTE') or p.proacl is null );
+  if v_n <> 0 then raise exception '0064 M15: % auxiliares da T5 com execute para authenticated', v_n; end if;
+end $$;
 
 -- === Bloco M-T6 ===

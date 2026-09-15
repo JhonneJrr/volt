@@ -9,6 +9,21 @@
 -- === DOWN-T6 (a T6 escreve aqui: as cinco funcoes voltam ao corpo COPIADO da 0062/0058) ===
 
 -- === DOWN-T5 (a T5 escreve aqui) ===
+drop function if exists public.cancelar_chamado(uuid, text);
+drop function if exists public.horas_a_faturar(uuid);
+drop function if exists public.periodos_a_fechar(uuid);
+drop function if exists public.reabrir_fechamento(uuid, text);
+drop function if exists public.fechar_periodo_de_horas(uuid, date);
+drop function if exists public.consumo_de_horas(uuid, date);
+drop function if exists public.excluir_apontamento(uuid);
+drop function if exists public.corrigir_apontamento(uuid, date, integer, text, boolean);
+drop function if exists public.apontamento_para_escrita(uuid);
+drop function if exists public.apontar(uuid, date, integer, text, boolean);
+drop function if exists public.periodo_do_contrato(uuid, date);
+drop table if exists public.contrato_fechamento_eventos;
+drop table if exists public.contrato_saldo_consumos;
+drop table if exists public.apontamentos;
+drop table if exists public.contrato_fechamentos_horas;
 
 -- === DOWN-T4 (a T4 escreve aqui) ===
 drop view if exists public.chamados_com_sla;

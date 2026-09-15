@@ -1162,3 +1162,435 @@ test('C28b: membro_pode_no_setor -- a tabela de verdade do RESPONSAVEL: dono, tu
   //  O nulo e DADO: devolve a fila.
   expect(await atribuir(noB, null)).toBeNull();
 });
+
+// ── utilitarios da T5 ───────────────────────────────────────────────────────
+
+/** Contrato mensal com pacote cujo PRIMEIRO periodo comecou no dia 1 de quatro meses atras. */
+async function contratoComPacote(
+  db: PGlite, c: Cenario, o: { numero: number; franquia: number; teto: number; validade: number | null; valorHora: number },
+): Promise<string> {
+  return contratoVigente(db, c, {
+    numero: o.numero, franquia: o.franquia, teto: o.teto, validade: o.validade, valorHora: o.valorHora,
+    inicioExpr: `date_trunc('month', current_date) - interval '4 months'`,
+  });
+}
+
+/** O inicio do periodo N (1 = o mais antigo) como texto ISO, calculado pelo banco. */
+async function inicioDoPeriodo(db: PGlite, n: number): Promise<string> {
+  const { rows } = await db.query<{ d: string }>(
+    `select (date_trunc('month', current_date) - make_interval(months => $1))::date::text as d`, [5 - n]);
+  return rows[0].d;
+}
+
+async function apontar(db: PGlite, uid: string, chamadoId: string, dataIso: string, minutos: number, faturavel = true): Promise<string> {
+  return rpc<string>(db, uid, `public.apontar($1, $2::date, $3, 'Trabalho no chamado', $4)`, [chamadoId, dataIso, minutos, faturavel]);
+}
+
+async function fechar(db: PGlite, uid: string, contrato: string, inicioIso: string): Promise<string> {
+  return rpc<string>(db, uid, `public.fechar_periodo_de_horas($1, $2::date)`, [contrato, inicioIso]);
+}
+
+type Fechamento = {
+  id: string; situacao: string; consumido_horas: string; saldo_anterior_usado_horas: string;
+  saldo_gerado_horas: string; saldo_expira_apos: string | null; excedente_horas: string; valor_excedente: string;
+};
+
+async function fechamento(db: PGlite, id: string): Promise<Fechamento> {
+  const { rows } = await db.query<Fechamento>(
+    `select id, situacao::text as situacao, consumido_horas::text as consumido_horas,
+            saldo_anterior_usado_horas::text as saldo_anterior_usado_horas,
+            saldo_gerado_horas::text as saldo_gerado_horas, saldo_expira_apos::text as saldo_expira_apos,
+            excedente_horas::text as excedente_horas, valor_excedente::text as valor_excedente
+       from public.contrato_fechamentos_horas where id = $1`, [id]);
+  return rows[0];
+}
+
+async function consumosDe(db: PGlite, consumidor: string): Promise<Array<{ origem: string; horas: string }>> {
+  const { rows } = await db.query<{ origem: string; horas: string }>(
+    `select fechamento_origem_id as origem, horas::text as horas
+       from public.contrato_saldo_consumos where fechamento_consumidor_id = $1 order by horas`, [consumidor]);
+  return rows;
+}
+
+// ── C31 / C32 ───────────────────────────────────────────────────────────────
+test('C31: apontar fotografa o fator do cargo, recusa data futura e minutos fora da faixa, e herda o nao-faturavel do chamado', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await db.query(`update public.cargos set fator_consumo_horas = 1.5 where id = (select cargo_id from public.espaco_membros where usuario_id = $1 and espaco_id = $2)`, [c.atendenteA, c.espaco]);
+  const id = await abrir(db, c, c.atendenteA);
+  const tentar = (data: string, minutos: number) => comoUsuario(db, c.atendenteA, () => erroDe(() =>
+    db.query(`select public.apontar($1, (${data})::date, $2, 'x', true)`, [id, minutos])));
+  //  Vermelhas se a guarda da data virar `>=` ausente (amanha passaria) ou a
+  // faixa 1..1440 sumir (0 e 1441 passariam). Ancora: o apontamento de 45 abaixo.
+  expect((await tentar('current_date + 1', 30)).code).toBe('22023');
+  expect((await tentar('current_date', 0)).code).toBe('22023');
+  expect((await tentar('current_date', 1441)).code).toBe('22023');
+  const ap = await rpc<string>(db, c.atendenteA, `public.apontar($1, current_date, 45, 'Diagnostico', true)`, [id]);
+  // O fator e FOTO: mudar o cargo depois nao reescreve o apontamento.
+  //  Vermelha se o fator for lido vivo (daria 3.00) ou nao for lido (1.00).
+  await db.query(`update public.cargos set fator_consumo_horas = 3 where id = (select cargo_id from public.espaco_membros where usuario_id = $1 and espaco_id = $2)`, [c.atendenteA, c.espaco]);
+  const { rows } = await db.query<{ fator: string; faturavel: boolean }>(
+    `select fator_consumo::text as fator, faturavel from public.apontamentos where id = $1`, [ap]);
+  expect(rows[0]).toEqual({ fator: '1.50', faturavel: true });
+  // Chamado nao faturavel forca o apontamento nao faturavel.
+  //  Vermelha se o `and v_ch.faturavel` sumir: o `true` pedido passaria.
+  const cortesia = await abrir(db, c, c.atendenteA, { faturavel: false });
+  const ap2 = await rpc<string>(db, c.atendenteA, `public.apontar($1, current_date, 30, 'Cortesia', true)`, [cortesia]);
+  const { rows: r2 } = await db.query<{ faturavel: boolean }>(`select faturavel from public.apontamentos where id = $1`, [ap2]);
+  expect(r2[0].faturavel).toBe(false);
+  // Atendente de OUTRO setor nao aponta no chamado do setor A.
+  //  Vermelha se apontar nao passar pela porta com o verbo no setor. Ancora: o atendenteA apontou acima.
+  const e = await comoUsuario(db, c.atendenteB, () => erroDe(() =>
+    db.query(`select public.apontar($1, current_date, 30, 'x', true)`, [id])));
+  expect([e.code, e.message]).toEqual(['42501', 'você não tem alçada para esta ação neste chamado']);
+});
+
+test('C31b: o prazo para apontar em chamado resolvido -- dentro passa, depois recusa, e o snapshot com dias_para_encerrar NULO recusa em vez de liberar (doutrina do nulo)', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const tarde = 'este chamado está encerrado há mais tempo do que o prazo para apontar';
+  const resolvidoHa = async (dias: number) => {
+    const id = await abrir(db, c, c.atendenteA);
+    await rpc(db, c.atendenteA, `public.responder_chamado($1, 'Orientei', true)`, [id]);
+    await rpc(db, c.atendenteA, `public.resolver_chamado($1, 'Feito')`, [id]);
+    await db.query(`update public.chamados set resolvido_em = now() - make_interval(days => $2) where id = $1`, [id, dias]);
+    return id;
+  };
+  const tentar = (id: string) => comoUsuario(db, c.atendenteA, () => erroDe(() =>
+    db.query(`select public.apontar($1, current_date, 30, 'x', true)`, [id])));
+  //  ANCORA POSITIVA: resolvido hoje (politica semeada com 4 dias) aponta.
+  const recente = await resolvidoHa(0);
+  expect(typeof await apontar(db, c.atendenteA, recente, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 30)).toBe('string');
+  //  Vermelha se a guarda do prazo sumir: resolvido ha 10 dias (marco 4 + prazo 4) passaria.
+  const antigo = await resolvidoHa(10);
+  const e1 = await tentar(antigo);
+  expect([e1.code, e1.message]).toEqual(['55000', tarde]);
+  //  A VERSAO FROUXA fica vermelha AQUI: com `dias_para_encerrar` nulo no
+  // snapshot, `resolvido_em + make_interval(days => null)` e NULL, o marco some
+  // e o `if v_marco is not null and ...` deixa passar -- o chamado vira
+  // apontavel para sempre. A guarda tem de recusar.
+  const semDias = await resolvidoHa(0);
+  await db.query(`update public.chamados set sla_snapshot = jsonb_set(sla_snapshot, '{dias_para_encerrar}', 'null'::jsonb) where id = $1`, [semDias]);
+  const e2 = await tentar(semDias);
+  expect([e2.code, e2.message]).toEqual(['55000', tarde]);
+});
+
+test('C32: consumo_de_horas do periodo corrente soma minutos x fator dos faturaveis e projeta o excedente', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await db.query(`update public.cargos set fator_consumo_horas = 2 where id = (select cargo_id from public.espaco_membros where usuario_id = $1 and espaco_id = $2)`, [c.gestor, c.espaco]);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 4, teto: 0, validade: null, valorHora: 150 });
+  const id = await abrir(db, c, c.gestor, { contrato, setor: null });
+  await apontar(db, c.gestor, id, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 150);
+  await apontar(db, c.gestor, id, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 60, false);
+  const r = await rpc<Record<string, unknown>>(db, c.gestor, `public.consumo_de_horas($1, current_date)`, [contrato]);
+  // 150 min x fator 2 = 5h; o nao faturavel nao entra. Franquia 4 -> excedente projetado 1h.
+  //  Vermelha se o fator sumir (2.5h), se o nao faturavel entrar (7h) ou se o excedente nao descontar a franquia.
+  expect(r).toMatchObject({ tem_pacote: true, fechado: false, franquia_horas: 4, consumido_horas: 5, saldo_disponivel_horas: 0, excedente_horas: 1, valor_excedente: 150 });
+  // Ancora: contrato sem pacote responde `tem_pacote: false`, sem inventar zero.
+  const sem = await contratoVigente(db, c, { numero: 2 });
+  expect(await rpc(db, c.gestor, `public.consumo_de_horas($1, current_date)`, [sem])).toEqual({ tem_pacote: false });
+});
+
+// ── C33 ─────────────────────────────────────────────────────────────────────
+test('C33: fechar recusa periodo que nao terminou e periodo pulado; o fechado TRAVA corrigir, excluir e apontar dentro dele', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
+  const id = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const p1 = await inicioDoPeriodo(db, 1);
+  const p2 = await inicioDoPeriodo(db, 2);
+  const corrente = await inicioDoPeriodo(db, 5);
+  const ap = await apontar(db, c.gestor, id, p1, 120);
+  const tentarFechar = (inicio: string) => comoUsuario(db, c.gestor, () => erroDe(() =>
+    db.query(`select public.fechar_periodo_de_horas($1, $2::date)`, [contrato, inicio])));
+  //  Vermelhas se a guarda do "nao terminou" ou a do "nao se pula" sumirem. Ancora: o fechar de p1 abaixo.
+  const e1 = await tentarFechar(corrente);
+  expect([e1.code, e1.message]).toEqual(['22023', 'o período ainda não terminou']);
+  const e2 = await tentarFechar(p2);
+  expect(e2.code).toBe('22023');
+  expect(e2.message).toContain('feche antes o período anterior');
+  const f1 = await fechar(db, c.gestor, contrato, p1);
+  const { rows } = await db.query<{ f: string }>(`select fechamento_id as f from public.apontamentos where id = $1`, [ap]);
+  expect(rows[0].f).toBe(f1);
+  //  Vermelhas se a trava por `fechamento_id` sumir da porta.
+  const corrigir = await comoUsuario(db, c.gestor, () => erroDe(() =>
+    db.query(`select public.corrigir_apontamento($1, $2::date, 90, 'x', true)`, [ap, p1])));
+  expect(corrigir.code).toBe('55000');
+  const excluir = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(`select public.excluir_apontamento($1)`, [ap])));
+  expect(excluir.code).toBe('55000');
+  //  Vermelha se apontar nao ler o periodo fechado.
+  const dentro = await comoUsuario(db, c.gestor, () => erroDe(() =>
+    db.query(`select public.apontar($1, $2::date, 30, 'x', true)`, [id, p1])));
+  expect(dentro.code).toBe('22023');
+  // Ancora: apontar no periodo seguinte ao fechado passa.
+  await apontar(db, c.gestor, id, p2, 30);
+  //  Vermelha se o "ja fechado" sumir (refecharia por cima).
+  const e3 = await tentarFechar(p1);
+  expect([e3.code, e3.message]).toEqual(['22023', 'este período já está fechado']);
+});
+
+test('C33b: so quem apontou corrige ou exclui -- o colega leva 42501 e o valor nao muda; o autor corrige', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const id = await abrir(db, c, c.atendenteA);
+  const ap = await rpc<string>(db, c.atendenteA, `public.apontar($1, current_date, 30, 'Visita', true)`, [id]);
+  const soAutor = 'só quem apontou corrige ou exclui o apontamento';
+  //  Vermelhas se a perna da autoria sumir: o gestor (escopo tudo) passaria.
+  const corrigir = await comoUsuario(db, c.gestor, () => erroDe(() =>
+    db.query(`select public.corrigir_apontamento($1, current_date, 300, 'x', true)`, [ap])));
+  expect([corrigir.code, corrigir.message]).toEqual(['42501', soAutor]);
+  const excluir = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(`select public.excluir_apontamento($1)`, [ap])));
+  expect([excluir.code, excluir.message]).toEqual(['42501', soAutor]);
+  const minutos = async () => (await db.query<{ m: number }>(`select minutos as m from public.apontamentos where id = $1`, [ap])).rows[0].m;
+  expect(await minutos()).toBe(30);
+  // Ancora positiva: o AUTOR corrige.
+  await rpc(db, c.atendenteA, `public.corrigir_apontamento($1, current_date, 45, 'Visita longa', true)`, [ap]);
+  expect(await minutos()).toBe(45);
+});
+
+// ── C34 / C35 ───────────────────────────────────────────────────────────────
+test('C34: FIFO com DOIS lotes e expiracao -- o mais antigo sai primeiro, e o expirado nao e usado', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  // Franquia 10, teto 50% (lote de ate 5h), validade 2 periodos.
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 50, validade: 2, valorHora: 150 });
+  const id = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const p = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2), await inicioDoPeriodo(db, 3), await inicioDoPeriodo(db, 4)];
+  await apontar(db, c.gestor, id, p[0], 120);   // P1: 2h  -> gera min(8, 5) = 5h
+  await apontar(db, c.gestor, id, p[1], 60);    // P2: 1h  -> gera min(9, 5) = 5h
+  await apontar(db, c.gestor, id, p[2], 720);   // P3: 12h -> 2h alem da franquia
+  await apontar(db, c.gestor, id, p[3], 1200);  // P4: 20h -> 10h alem da franquia
+  const f = [] as string[];
+  for (const inicio of p) f.push(await fechar(db, c.gestor, contrato, inicio));
+
+  // P3: os 2h saem do lote de P1 (o MAIS ANTIGO), nao do de P2.
+  //  Vermelha se a ordem do laco virar `desc` (sonda do Passo 5): a origem seria P2.
+  expect(await consumosDe(db, f[2])).toEqual([{ origem: f[0], horas: '2.00' }]);
+  expect((await fechamento(db, f[2])).excedente_horas).toBe('0.00');
+  // P4: o lote de P1 EXPIROU no fim de P3 (sobravam 3h, que nao sao usadas); o de P2 da 5h.
+  //  Vermelha se o filtro de validade sumir: P1 daria as 3h dele primeiro.
+  expect(await consumosDe(db, f[3])).toEqual([{ origem: f[1], horas: '5.00' }]);
+  expect(await fechamento(db, f[3])).toMatchObject({ saldo_anterior_usado_horas: '5.00', excedente_horas: '5.00', valor_excedente: '750.00' });
+  // A validade e o FIM do segundo periodo seguinte: o lote de P1 vence no fim de P3.
+  //  Vermelha se a validade for `periodo_fim + 2 months` cru em mes curto, ou se contar 1 periodo.
+  const { rows } = await db.query<{ ok: boolean }>(
+    `select (select saldo_expira_apos from public.contrato_fechamentos_horas where id = $1)
+          = ((date_trunc('month', current_date) - interval '1 month')::date - 1) as ok`, [f[0]]);
+  expect(rows[0].ok).toBe(true);
+});
+
+test('C35: teto ZERO nunca gera saldo -- o excedente do periodo seguinte nao tem lote', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 100 });
+  const id = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const [p1, p2] = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2)];
+  await apontar(db, c.gestor, id, p1, 120);
+  await apontar(db, c.gestor, id, p2, 720);
+  const f1 = await fechar(db, c.gestor, contrato, p1);
+  const f2 = await fechar(db, c.gestor, contrato, p2);
+  //  Vermelhas se o ramo `teto = 0` sumir: P1 geraria 8h e P2 nao teria excedente.
+  expect(await fechamento(db, f1)).toMatchObject({ saldo_gerado_horas: '0.00', saldo_expira_apos: null });
+  expect(await fechamento(db, f2)).toMatchObject({ saldo_anterior_usado_horas: '0.00', excedente_horas: '2.00', valor_excedente: '200.00' });
+  expect(await consumosDe(db, f2)).toEqual([]);
+});
+
+// ── C36 / C37 ───────────────────────────────────────────────────────────────
+test('C36: reabrir e REFECHAR o mesmo periodo -- UMA linha, TRES eventos, a correcao entra no numero', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
+  const id = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const p1 = await inicioDoPeriodo(db, 1);
+  const ap = await apontar(db, c.gestor, id, p1, 120);
+  const f1 = await fechar(db, c.gestor, contrato, p1);
+  //  Vermelha se o motivo em branco passar. Ancora: a reabertura com motivo logo abaixo.
+  const semMotivo = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(`select public.reabrir_fechamento($1, ' ')`, [f1])));
+  expect([semMotivo.code, semMotivo.message]).toEqual(['22023', 'a reabertura precisa do motivo']);
+  await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'apontamento lancado a menor')`, [f1]);
+  expect((await fechamento(db, f1)).situacao).toBe('reaberto');
+  await rpc(db, c.gestor, `public.corrigir_apontamento($1, $2::date, 180, 'Corrigido', true)`, [ap, p1]);
+  const refechado = await fechar(db, c.gestor, contrato, p1);
+  //  Vermelhas se refechar inserir linha nova (id diferente, duas linhas) ou nao ler a correcao (2.00).
+  expect(refechado).toBe(f1);
+  expect(await fechamento(db, f1)).toMatchObject({ situacao: 'fechado', consumido_horas: '3.00' });
+  const { rows: linhas } = await db.query<{ n: number }>(
+    `select count(*)::int as n from public.contrato_fechamentos_horas where contrato_id = $1`, [contrato]);
+  expect(linhas[0].n).toBe(1);
+  const { rows: ev } = await db.query<{ evento: string; motivo: string | null; consumido: string }>(
+    `select evento::text as evento, motivo, foto->>'consumido_horas' as consumido
+       from public.contrato_fechamento_eventos where fechamento_id = $1 order by criado_em, id`, [f1]);
+  expect(ev.map((e) => e.evento)).toEqual(['fechado', 'reaberto', 'fechado']);
+  expect(ev[1].motivo).toBe('apontamento lancado a menor');
+  expect(ev[1].consumido).toBe('2.00'); // a foto de ANTES da reabertura
+});
+
+test('C37: reabrir exige gerir_suporte E gerir_contratos, e recusa quando ha periodo POSTERIOR fechado', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const soContratos = await usuarioComCargo(db, c.espaco, 'So contratos', 'tudo', 'lancar,gerir_contratos,atender_chamados', null);
+  //  A OUTRA perna do AND (revisao M9): gerir_suporte sem gerir_contratos tambem nao reabre.
+  const soSuporte = await usuarioComCargo(db, c.espaco, 'So suporte', 'tudo', 'lancar,gerir_suporte,atender_chamados', null);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
+  const id = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const [p1, p2] = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2)];
+  await apontar(db, c.gestor, id, p1, 60);
+  await apontar(db, c.gestor, id, p2, 60);
+  const f1 = await fechar(db, c.gestor, contrato, p1);
+  const f2 = await fechar(db, c.gestor, contrato, p2);
+  const reabrir = (uid: string, f: string) => comoUsuario(db, uid, () => erroDe(() =>
+    db.query(`select public.reabrir_fechamento($1, 'motivo')`, [f])));
+  const semAlcada = 'reabrir fechamento exige gerir contratos e configurar o suporte neste setor';
+  //  Vermelhas se o AND virar OR (cada um dos dois passaria). Ancora: o gestor reabre abaixo.
+  const e1 = await reabrir(soContratos, f2);
+  expect([e1.code, e1.message]).toEqual(['42501', semAlcada]);
+  const e2 = await reabrir(soSuporte, f2);
+  expect([e2.code, e2.message]).toEqual(['42501', semAlcada]);
+  //  Vermelha se a guarda do posterior sumir: P1 reabriria com P2 fechado em cima.
+  const e3 = await reabrir(c.gestor, f1);
+  expect([e3.code, e3.message]).toEqual(['55000', 'reabra primeiro o período mais recente -- o saldo corre para frente']);
+  await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'motivo')`, [f2]);
+  await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'motivo')`, [f1]);
+  expect((await fechamento(db, f1)).situacao).toBe('reaberto');
+});
+
+test('C37b: periodos_a_fechar lista os terminados nao fechados, em ordem -- fechar tira, reabrir devolve como reaberto; sem pacote nao lista; de fora da empresa, o MESMO erro do inexistente', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
+  const p = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2), await inicioDoPeriodo(db, 3), await inicioDoPeriodo(db, 4)];
+  const lista = async (ct: string) => (await comoUsuario(db, c.gestor, () =>
+    db.query<{ i: string; situacao: string }>(`select periodo_inicio::text as i, situacao from public.periodos_a_fechar($1)`, [ct]))).rows;
+
+  //  Os QUATRO terminados, na ordem; o corrente (o quinto) fica fora.
+  //  Vermelha se o corrente entrar (5 linhas) ou a ordem inverter.
+  expect(await lista(contrato)).toEqual(p.map((i) => ({ i, situacao: 'aberto' })));
+  const f1 = await fechar(db, c.gestor, contrato, p[0]);
+  expect((await lista(contrato)).map((r) => r.i)).toEqual(p.slice(1));
+  await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'conferir as horas')`, [f1]);
+  const depois = await lista(contrato);
+  expect(depois).toHaveLength(4);
+  expect(depois[0]).toEqual({ i: p[0], situacao: 'reaberto' });
+
+  const semPacote = await contratoVigente(db, c, { numero: 2 });
+  expect(await lista(semPacote)).toEqual([]);
+  //  DETERMINACAO 3 (acima do texto do brief, que esperava 42501): o contrato de
+  // OUTRA empresa e o contrato INEXISTENTE dao o MESMO erro. Vermelha se a guarda
+  // de vinculo voltar a responder 42501 depois de achar a linha (oraculo).
+  const { dono: estranho } = await novoEspacoComDono(db, 'Outra empresa');
+  const fora = await comoUsuario(db, estranho, () => erroDe(() =>
+    db.query(`select * from public.periodos_a_fechar($1)`, [contrato])));
+  const fantasma = await comoUsuario(db, estranho, () => erroDe(() =>
+    db.query(`select * from public.periodos_a_fechar($1)`, [randomUUID()])));
+  expect([fora.code, fora.message]).toEqual(['P0002', 'contrato não encontrado']);
+  expect(fora).toEqual(fantasma);
+});
+
+// ── C38 / C39 ───────────────────────────────────────────────────────────────
+test('C38: cancelar_chamado exige gerir_suporte e e recusado com apontamento travado', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
+  const travado = await abrir(db, c, c.gestor, { contrato, setor: null });
+  await apontar(db, c.gestor, travado, await inicioDoPeriodo(db, 1), 60);
+  await fechar(db, c.gestor, contrato, await inicioDoPeriodo(db, 1));
+  const livre = await abrir(db, c, c.atendenteA);
+  const cancelar = (uid: string, ch: string) => comoUsuario(db, uid, () => erroDe(() =>
+    db.query(`select public.cancelar_chamado($1, 'duplicado')`, [ch])));
+  //  Vermelha se o verbo da porta for atender_chamados (o autor passaria). Ancora: o gestor cancela abaixo.
+  const e1 = await cancelar(c.atendenteA, livre);
+  expect([e1.code, e1.message]).toEqual(['42501', 'você não tem alçada para esta ação neste chamado']);
+  //  Vermelha se a trava por apontamento fechado sumir.
+  const e2 = await cancelar(c.gestor, travado);
+  expect([e2.code, e2.message]).toEqual(['55000', 'este chamado tem horas fechadas ou faturadas -- reabra o período ou cancele a fatura antes']);
+  await rpc(db, c.gestor, `public.cancelar_chamado($1, 'duplicado')`, [livre]);
+  const ch = await chamado(db, livre);
+  expect([ch.status, ch.encerrado_em !== null]).toEqual(['cancelado', true]);
+});
+
+test('C39: apontamentos -- o autor le sempre; o atendente de outro setor nao le; o do setor le', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const id = await abrir(db, c, c.proprio, { setor: c.setorA });
+  const ap = await rpc<string>(db, c.proprio, `public.apontar($1, current_date, 30, 'Visita', true)`, [id]);
+  const le = async (uid: string) => (await comoUsuario(db, uid, () =>
+    db.query(`select 1 from public.apontamentos where id = $1`, [ap]))).rows.length;
+  //  Ancoras: autor e atendente do setor leem. Vermelha (a do B) se a policy nao subir pelo chamado.
+  expect(await le(c.proprio)).toBe(1);
+  expect(await le(c.atendenteA)).toBe(1);
+  expect(await le(c.atendenteB)).toBe(0);
+  // Tabela SELADA: insert direto e 42501 mesmo para o autor.
+  //  Vermelha se o revoke de insert sumir (a linha entraria).
+  const e = await comoUsuario(db, c.proprio, () => erroDe(() => db.query(
+    `insert into public.apontamentos (espaco_id, usuario_id, data_trabalho, minutos, descricao, chamado_id, faturavel, fator_consumo)
+     values ($1, $2, current_date, 10, 'x', $3, true, 1)`, [c.espaco, c.proprio, id])));
+  expect(e.code).toBe('42501');
+});
+
+test('C39b: horas_a_faturar lista o excedente fechado e o atendimento sem contrato -- e exige faturar', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 1, teto: 0, validade: null, valorHora: 150 });
+  const comContrato = await abrir(db, c, c.gestor, { contrato, setor: null });
+  await apontar(db, c.gestor, comContrato, await inicioDoPeriodo(db, 1), 120);
+  const f1 = await fechar(db, c.gestor, contrato, await inicioDoPeriodo(db, 1));
+  const avulso = await abrir(db, c, c.gestor, { cliente: c.cliente2 });
+  const a1 = await apontar(db, c.gestor, avulso, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 90);
+  const r = await rpc<{ excedentes: Array<{ fechamento_id: string; valor_excedente: number }>; atendimentos: Array<{ chamado_id: string; minutos: number; apontamento_ids: string[] }> }>(
+    db, c.gestor, `public.horas_a_faturar($1)`, [c.espaco]);
+  //  Vermelhas se o apontamento do contrato entrar nos atendimentos, ou o excedente nao aparecer.
+  expect(r.excedentes).toEqual([expect.objectContaining({ fechamento_id: f1, valor_excedente: 150 })]);
+  expect(r.atendimentos).toEqual([expect.objectContaining({ chamado_id: avulso, minutos: 90, apontamento_ids: [a1] })]);
+  //  Vermelha se a alcada `faturar` sumir. Ancora: o gestor leu acima.
+  const e = await comoUsuario(db, c.atendenteA, () => erroDe(() => db.query(`select public.horas_a_faturar($1)`, [c.espaco])));
+  expect([e.code, e.message]).toEqual(['42501', 'você não tem alçada para emitir faturas nesta empresa']);
+});
+
+test('C39c: ORACULO e SESSAO -- recurso de OUTRA empresa e INEXISTENTE dao o MESMO erro nas RPCs de horas, sem sessao e 28000, e o de dentro passa', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
+  const id = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const [p1, p2] = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2)];
+  await apontar(db, c.gestor, id, p1, 60);
+  const f1 = await fechar(db, c.gestor, contrato, p1);
+  const ap2 = await apontar(db, c.gestor, id, p2, 30);
+  const { dono: estranho } = await novoEspacoComDono(db, 'Outra empresa');
+  const fantasma = randomUUID();
+
+  const casos: Array<{ sql: string; alvo: unknown[]; inexistente: unknown[]; mensagem: string }> = [
+    { sql: `public.apontar($1, current_date, 30, 'x', true)`, alvo: [id], inexistente: [fantasma], mensagem: 'chamado não encontrado' },
+    { sql: `public.cancelar_chamado($1, 'x')`, alvo: [id], inexistente: [fantasma], mensagem: 'chamado não encontrado' },
+    { sql: `public.corrigir_apontamento($1, current_date, 30, 'x', true)`, alvo: [ap2], inexistente: [fantasma], mensagem: 'apontamento não encontrado' },
+    { sql: `public.excluir_apontamento($1)`, alvo: [ap2], inexistente: [fantasma], mensagem: 'apontamento não encontrado' },
+    { sql: `public.consumo_de_horas($1, current_date)`, alvo: [contrato], inexistente: [fantasma], mensagem: 'contrato não encontrado' },
+    { sql: `public.fechar_periodo_de_horas($1, $2::date)`, alvo: [contrato, p2], inexistente: [fantasma, p2], mensagem: 'contrato não encontrado' },
+    { sql: `public.reabrir_fechamento($1, 'x')`, alvo: [f1], inexistente: [fantasma], mensagem: 'fechamento não encontrado' },
+    { sql: `public.periodos_a_fechar($1)`, alvo: [contrato], inexistente: [fantasma], mensagem: 'contrato não encontrado' },
+  ];
+  for (const k of casos) {
+    //  Vermelha se a RPC achar a linha alheia e responder 42501 "nao participa"
+    // (a versao do brief): o estranho aprenderia que o id existe.
+    const alheio = await comoUsuario(db, estranho, () => erroDe(() => db.query(`select ${k.sql}`, k.alvo)));
+    const nada = await comoUsuario(db, estranho, () => erroDe(() => db.query(`select ${k.sql}`, k.inexistente)));
+    expect([k.sql, alheio.code, alheio.message]).toEqual([k.sql, 'P0002', k.mensagem]);
+    expect([k.sql, nada]).toEqual([k.sql, alheio]);
+    //  SEM SESSAO (superusuario, auth.uid() nulo): 28000. Vermelha se a guarda de
+    // vinculo vier antes da de sessao -- `usuario_id = NULL` nao acha membro e a
+    // resposta viraria P0002, escondendo a causa.
+    const semSessao = await erroDe(() => db.query(`select ${k.sql}`, k.alvo));
+    expect([k.sql, semSessao.code, semSessao.message]).toEqual([k.sql, '28000', 'sessão ausente']);
+  }
+  //  ANCORAS POSITIVAS de dentro: o apontamento alheio-ao-estranho continua la
+  // (ninguem apagou), a barra responde ao gestor, e o autor exclui.
+  expect((await db.query(`select 1 from public.apontamentos where id = $1`, [ap2])).rows).toHaveLength(1);
+  expect(await rpc(db, c.gestor, `public.consumo_de_horas($1, current_date)`, [contrato])).toMatchObject({ tem_pacote: true });
+  await rpc(db, c.gestor, `public.excluir_apontamento($1)`, [ap2]);
+  expect((await db.query(`select 1 from public.apontamentos where id = $1`, [ap2])).rows).toHaveLength(0);
+  //  horas_a_faturar: empresa alheia e empresa inexistente, a mesma resposta.
+  const hAlheia = await comoUsuario(db, estranho, () => erroDe(() => db.query(`select public.horas_a_faturar($1)`, [c.espaco])));
+  const hNada = await comoUsuario(db, estranho, () => erroDe(() => db.query(`select public.horas_a_faturar($1)`, [fantasma])));
+  expect([hAlheia.code, hAlheia.message]).toEqual(['42501', 'você não participa desta empresa']);
+  expect(hNada).toEqual(hAlheia);
+});
