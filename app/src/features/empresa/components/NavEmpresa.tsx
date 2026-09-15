@@ -147,11 +147,37 @@ export function NavEmpresa({
         gavetaAberta ? 'translate-x-0' : '-translate-x-full',
         // ≥1024px: coluna no fluxo (contrapesos obrigatórios — §4 do
         // documento: sem eles o trilho herdaria a borda/sombra/translate da
-        // Gaveta e sairia da tela, ou vestiria a borda que a dobra do
-        // tooltip precisa atravessar sem costura). `lg:overflow-visible`
-        // devolve a dobra do tooltip da Trilha: o tooltip sai do `<nav>` por
-        // `absolute` e precisa de um ancestral SEM `overflow` recortando-o.
-        'lg:relative lg:z-30 lg:translate-x-0 lg:border-r-0 lg:shadow-none lg:overflow-visible',
+        // Gaveta e sairia da tela). `lg:sticky lg:top-0` é o MESMO molde do
+        // `<aside>` da casca pessoal (`routes/AppShell.tsx:131`,
+        // `sticky top-0 h-svh`) -- troca `lg:relative` (Fix round 1, T6) sem
+        // perder o cancelamento do `fixed` da Gaveta: sticky também tira o
+        // `<nav>` do fluxo posicionado da Gaveta e o devolve à coluna do
+        // flex row, só que agora ele acompanha a rolagem da `window` em vez
+        // de escapar por cima dela.
+        //
+        // 🔴 Regressão da fase Suporte (T10, revisão do portão): com o 14º
+        // item, o conteúdo natural do Aberto passou de ~800px para 848px
+        // (medido em 1280×800) -- `align-items: stretch` (padrão do flex
+        // row) esticava o `<main>` para casar com essa altura, inflando o
+        // DOCUMENTO além da viewport (a "barra vestigial" que este mesmo
+        // arquivo já existia para evitar, ver `altura-fixa-hierarquia.spec.ts`).
+        // O CONSERTO é o mecanismo que o `<nav>` já tem para a Gaveta
+        // (`overflow-y-auto`, acima) -- só reativado no Aberto: `lg:h-svh`
+        // trava a altura na viewport (em vez de deixá-la crescer com o
+        // conteúdo) e `lg:overflow-y-auto` rola os itens que não cabem por
+        // DENTRO do `<nav>`, igual à Gaveta já faz.
+        //
+        // A Trilha (`recolhida`) FICA DE FORA de propósito: o tooltip do
+        // item sai do `<nav>` por `absolute`, posicionado à direita, e
+        // precisa de um ancestral SEM overflow recortando-o na direção
+        // horizontal -- `overflow-y-auto` força `overflow-x` a deixar de
+        // ser `visible` (regra do CSS), o que cortaria a dobra do tooltip.
+        // A Trilha continua com a altura natural (média por `align-stretch`,
+        // como sempre foi) -- o 14º item não é alcançado por nenhum teste
+        // nesse modo, e trocar o mecanismo do tooltip é fora do escopo desta
+        // correção.
+        'lg:sticky lg:top-0 lg:z-30 lg:translate-x-0 lg:border-r-0 lg:shadow-none',
+        recolhida ? 'lg:overflow-visible' : 'lg:h-svh lg:overflow-y-auto',
         'lg:w-[var(--nav-empresa-largura)]',
         'lg:transition-[width,padding] lg:duration-[var(--duration-base)] lg:ease-glass lg:motion-reduce:transition-none',
       )}
