@@ -1924,6 +1924,78 @@ begin
   return next;
 end $$;
 
+--  AS CINCO GUARDAS DE ARGUMENTO DO APONTAMENTO, comuns a `apontar` e
+-- `corrigir_apontamento` (revisao da T5). Auxiliar interna, SEM grant. A perna
+-- `is null` vem explicita e primeiro em cada uma.
+create or replace function public.exigir_argumentos_de_apontamento(
+  p_data date, p_minutos integer, p_descricao text, p_faturavel boolean)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_data constant text := U&'informe a data do trabalho';
+  c_futura   constant text := U&'n\00E3o se aponta trabalho em data futura';
+  c_minutos  constant text := U&'os minutos ficam entre 1 e 1440';
+  c_sem_desc constant text := U&'o apontamento precisa de descri\00E7\00E3o';
+  c_sem_fat  constant text := U&'diga se o apontamento \00E9 fatur\00E1vel';
+begin
+  if p_data is null then
+    raise exception '%', c_sem_data using errcode = '22023';
+  end if;
+  if p_data > current_date then
+    raise exception '%', c_futura using errcode = '22023';
+  end if;
+  if p_minutos is null or p_minutos not between 1 and 1440 then
+    raise exception '%', c_minutos using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.btrim(p_descricao), '') = '' then
+    raise exception '%', c_sem_desc using errcode = '22023';
+  end if;
+  if p_faturavel is null then
+    raise exception '%', c_sem_fat using errcode = '22023';
+  end if;
+end $$;
+
+--  A DATA NAO PODE CAIR EM PERIODO FECHADO DO CONTRATO, comum a `apontar` e
+-- `corrigir_apontamento` (revisao da T5). Auxiliar interna, SEM grant.
+--  A TRAVA DO CONTRATO VEM ANTES DA LEITURA DO PERIODO (auditoria, alta 1).
+-- `fechar_periodo_de_horas` trava a MESMA linha com lock exclusivo antes de
+-- somar e marcar; com o compartilhado aqui, o apontamento espera o fechamento
+-- terminar e so entao le o periodo -- nunca fica fora da soma nem destravado
+-- dentro de um periodo que acabou de fechar. Asercao M21.
+create or replace function public.exigir_data_fora_do_fechado(p_contrato uuid, p_data date)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_data    constant text := U&'informe a data do trabalho';
+  c_fechado_ini constant text := U&'a data cai num per\00EDodo j\00E1 fechado do contrato (at\00E9 ';
+  v_ultimo date;
+  v_msg    text;
+begin
+  --  O NULO DO CONTRATO E DADO: chamado avulso ou apontamento de projeto nao tem
+  -- periodo de contrato para travar a data.
+  if p_contrato is null then
+    return;
+  end if;
+  if p_data is null then
+    raise exception '%', c_sem_data using errcode = '22023';
+  end if;
+  perform 1 from public.contratos ct where ct.id = p_contrato for share;
+  select max(f.periodo_fim) into v_ultimo from public.contrato_fechamentos_horas f
+   where f.contrato_id = p_contrato and f.situacao = 'fechado';
+  --  O NULO DE `v_ultimo` E DADO: nenhum periodo fechado, nada trava a data.
+  if v_ultimo is not null and p_data <= v_ultimo then
+    v_msg := c_fechado_ini || pg_catalog.to_char(v_ultimo, 'DD/MM/YYYY') || ')';
+    raise exception '%', v_msg using errcode = '22023';
+  end if;
+end $$;
+
 --  `apontar` (7.1).
 create or replace function public.apontar(
   p_chamado uuid, p_data date, p_minutos integer, p_descricao text, p_faturavel boolean)
@@ -1935,22 +2007,14 @@ as $$
 declare
   c_sem_sessao   constant text := U&'sess\00E3o ausente';
   c_sem_chamado  constant text := U&'chamado n\00E3o encontrado';
-  c_sem_data     constant text := U&'informe a data do trabalho';
-  c_futura       constant text := U&'n\00E3o se aponta trabalho em data futura';
-  c_minutos      constant text := U&'os minutos ficam entre 1 e 1440';
-  c_sem_desc     constant text := U&'o apontamento precisa de descri\00E7\00E3o';
-  c_sem_fat      constant text := U&'diga se o apontamento \00E9 fatur\00E1vel';
   c_cancelado    constant text := U&'n\00E3o se aponta em chamado cancelado';
   c_tarde        constant text := U&'este chamado est\00E1 encerrado h\00E1 mais tempo do que o prazo para apontar';
-  c_fechado_ini  constant text := U&'a data cai num per\00EDodo j\00E1 fechado do contrato (at\00E9 ';
   v_uid    uuid := (select auth.uid());
   v_ch     public.chamados%rowtype;
   v_dias   integer;
   v_marco  timestamptz;
-  v_ultimo date;
   v_fator  numeric(4,2);
   v_id     uuid;
-  v_msg    text;
 begin
   --  SESSAO PRIMEIRO: sem ela, a guarda de vinculo abaixo compararia com NULO e
   -- responderia "nao encontrado", escondendo a causa (C39c).
@@ -1968,21 +2032,7 @@ begin
     raise exception '%', c_sem_chamado using errcode = 'P0002';
   end if;
   v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
-  if p_data is null then
-    raise exception '%', c_sem_data using errcode = '22023';
-  end if;
-  if p_data > current_date then
-    raise exception '%', c_futura using errcode = '22023';
-  end if;
-  if p_minutos is null or p_minutos not between 1 and 1440 then
-    raise exception '%', c_minutos using errcode = '22023';
-  end if;
-  if coalesce(pg_catalog.btrim(p_descricao), '') = '' then
-    raise exception '%', c_sem_desc using errcode = '22023';
-  end if;
-  if p_faturavel is null then
-    raise exception '%', c_sem_fat using errcode = '22023';
-  end if;
+  perform public.exigir_argumentos_de_apontamento(p_data, p_minutos, p_descricao, p_faturavel);
   if v_ch.status = 'cancelado' then
     raise exception '%', c_cancelado using errcode = '55000';
   end if;
@@ -2002,21 +2052,9 @@ begin
       raise exception '%', c_tarde using errcode = '55000';
     end if;
   end if;
-  if v_ch.contrato_id is not null then
-    --  A TRAVA DO CONTRATO VEM ANTES DA LEITURA DO PERIODO (auditoria, alta 1).
-    -- `fechar_periodo_de_horas` trava a MESMA linha com lock exclusivo antes de
-    -- somar e marcar; com o compartilhado aqui, o apontamento espera o
-    -- fechamento terminar e so entao le o periodo -- nunca fica fora da soma
-    -- nem destravado dentro de um periodo que acabou de fechar. Asercao M21.
-    perform 1 from public.contratos ct where ct.id = v_ch.contrato_id for share;
-    select max(f.periodo_fim) into v_ultimo from public.contrato_fechamentos_horas f
-     where f.contrato_id = v_ch.contrato_id and f.situacao = 'fechado';
-    --  O NULO DE `v_ultimo` E DADO: nenhum periodo fechado, nada trava a data.
-    if v_ultimo is not null and p_data <= v_ultimo then
-      v_msg := c_fechado_ini || pg_catalog.to_char(v_ultimo, 'DD/MM/YYYY') || ')';
-      raise exception '%', v_msg using errcode = '22023';
-    end if;
-  end if;
+  --  A trava do contrato e a leitura do periodo fechado (M21), na auxiliar
+  -- comum com `corrigir_apontamento`. Contrato nulo e dado: nada a travar.
+  perform public.exigir_data_fora_do_fechado(v_ch.contrato_id, p_data);
   --  O FATOR E FOTO do cargo ATUAL de quem aponta (7.1). Membro sem cargo = 1.
   select coalesce(c.fator_consumo_horas, 1) into v_fator
     from public.espaco_membros m
@@ -2104,48 +2142,18 @@ security definer
 set search_path = ''
 as $$
 declare
-  c_sem_data    constant text := U&'informe a data do trabalho';
-  c_futura      constant text := U&'n\00E3o se aponta trabalho em data futura';
-  c_minutos     constant text := U&'os minutos ficam entre 1 e 1440';
-  c_sem_desc    constant text := U&'o apontamento precisa de descri\00E7\00E3o';
-  c_sem_fat     constant text := U&'diga se o apontamento \00E9 fatur\00E1vel';
-  c_fechado_ini constant text := U&'a data cai num per\00EDodo j\00E1 fechado do contrato (at\00E9 ';
   v_ap     public.apontamentos%rowtype;
   v_ch     public.chamados%rowtype;
-  v_ultimo date;
-  v_msg    text;
 begin
   v_ap := public.apontamento_para_escrita(p_apontamento);
-  if p_data is null then
-    raise exception '%', c_sem_data using errcode = '22023';
-  end if;
-  if p_data > current_date then
-    raise exception '%', c_futura using errcode = '22023';
-  end if;
-  if p_minutos is null or p_minutos not between 1 and 1440 then
-    raise exception '%', c_minutos using errcode = '22023';
-  end if;
-  if coalesce(pg_catalog.btrim(p_descricao), '') = '' then
-    raise exception '%', c_sem_desc using errcode = '22023';
-  end if;
-  if p_faturavel is null then
-    raise exception '%', c_sem_fat using errcode = '22023';
-  end if;
-  --  O NULO DE `chamado_id` E DE `contrato_id` E DADO: apontamento de projeto,
-  -- ou chamado avulso, nao tem periodo de contrato para travar a data.
+  perform public.exigir_argumentos_de_apontamento(p_data, p_minutos, p_descricao, p_faturavel);
+  --  O NULO DE `chamado_id` E DADO: apontamento de projeto nao tem chamado; o
+  -- de `contrato_id` a auxiliar trata (nada a travar).
   if v_ap.chamado_id is not null then
     select * into v_ch from public.chamados ch where ch.id = v_ap.chamado_id;
-    if v_ch.contrato_id is not null then
-      --  A mesma trava de `apontar` (M21), antes da leitura do periodo.
-      perform 1 from public.contratos ct where ct.id = v_ch.contrato_id for share;
-      select max(f.periodo_fim) into v_ultimo from public.contrato_fechamentos_horas f
-       where f.contrato_id = v_ch.contrato_id and f.situacao = 'fechado';
-      if v_ultimo is not null and p_data <= v_ultimo then
-        v_msg := c_fechado_ini || pg_catalog.to_char(v_ultimo, 'DD/MM/YYYY') || ')';
-        raise exception '%', v_msg using errcode = '22023';
-      end if;
-    end if;
   end if;
+  --  A mesma trava de `apontar` (M21), antes da leitura do periodo.
+  perform public.exigir_data_fora_do_fechado(v_ch.contrato_id, p_data);
   update public.apontamentos a
      set data_trabalho = p_data, minutos = p_minutos, descricao = pg_catalog.btrim(p_descricao),
          faturavel = p_faturavel and coalesce(v_ch.faturavel, true),
@@ -2224,6 +2232,8 @@ begin
   select coalesce(round(sum(a.minutos * a.fator_consumo) / 60.0, 2), 0) into v_consumido
     from public.apontamentos a join public.chamados ch on ch.id = a.chamado_id
    where ch.contrato_id = p_contrato and a.faturavel
+     --  Chamado CANCELADO e servico nao prestado: nao consome o pacote (revisao da T5).
+     and ch.status <> 'cancelado'
      and a.data_trabalho between v_per.periodo_inicio and v_per.periodo_fim;
   select coalesce(sum(f.saldo_gerado_horas
                       - coalesce((select sum(s.horas) from public.contrato_saldo_consumos s
@@ -2329,6 +2339,10 @@ begin
   select coalesce(round(sum(a.minutos * a.fator_consumo) / 60.0, 2), 0) into v_consumido
     from public.apontamentos a join public.chamados ch on ch.id = a.chamado_id
    where ch.contrato_id = p_contrato and a.faturavel
+     --  Chamado CANCELADO e servico nao prestado: nao consome o pacote, igual a
+     -- `horas_a_faturar` nos avulsos (revisao da T5). A TRAVA abaixo continua
+     -- marcando todos: o dado fechado e o que a Controladoria le.
+     and ch.status <> 'cancelado'
      and a.fechamento_id is null and a.fatura_item_id is null
      and a.data_trabalho between v_per.periodo_inicio and v_per.periodo_fim;
   v_da_franq := least(v_consumido, v_ct.horas_franquia_periodo);
@@ -2447,8 +2461,13 @@ begin
                      where m.espaco_id = v_f.espaco_id and m.usuario_id = v_uid and m.ativo) then
     raise exception '%', c_sem_fech using errcode = 'P0002';
   end if;
+  --  A MESMA ORDEM DE `fechar_periodo_de_horas`: CONTRATO, depois FECHAMENTO
+  -- (revisao da T5, corrida reabrir x fechar). Sem o lock exclusivo no
+  -- contrato, um `fechar` concorrente do periodo seguinte consumiria o lote
+  -- deste enquanto esta reabertura apaga os consumos e nao enxerga o posterior
+  -- ainda nao commitado. Asercao M21.
+  select * into v_ct from public.contratos ct where ct.id = v_f.contrato_id for update;
   select * into v_f from public.contrato_fechamentos_horas f where f.id = p_fechamento for update;
-  select * into v_ct from public.contratos ct where ct.id = v_f.contrato_id;
   --  As DUAS alcadas, cada uma no seu coalesce, e o coalesce por fora: `and` com
   -- um NULL daria NULL e o `if not` nao entraria (doutrina do nulo).
   if not coalesce(
@@ -3047,6 +3066,8 @@ revoke all on public.contrato_fechamento_eventos from anon;
 --  AUXILIARES SEM GRANT.
 revoke all on function public.periodo_do_contrato(uuid, date) from public, anon, authenticated;
 revoke all on function public.apontamento_para_escrita(uuid) from public, anon, authenticated;
+revoke all on function public.exigir_argumentos_de_apontamento(date, integer, text, boolean) from public, anon, authenticated;
+revoke all on function public.exigir_data_fora_do_fechado(uuid, date) from public, anon, authenticated;
 
 --  AS NOVE RPCs. `revoke` ANTES do `grant`, ASSINATURA COMPLETA.
 revoke all on function public.apontar(uuid, date, integer, text, boolean) from public, anon, authenticated;
@@ -3304,21 +3325,59 @@ declare
   v_tab text;
   c_rpcs constant text[] := array['apontar','corrigir_apontamento','excluir_apontamento','consumo_de_horas',
     'fechar_periodo_de_horas','reabrir_fechamento','periodos_a_fechar','horas_a_faturar','cancelar_chamado'];
-  c_internas constant text[] := array['periodo_do_contrato','apontamento_para_escrita'];
+  c_internas constant text[] := array['periodo_do_contrato','apontamento_para_escrita',
+    'exigir_argumentos_de_apontamento','exigir_data_fora_do_fechado'];
   v_def text;
 begin
   -- M21. A TRAVA DO CONTRATO VEM ANTES DA LEITURA DO PERIODO FECHADO (auditoria,
   --     alta 1). PGlite e UMA conexao e nao reproduz a corrida; o corpo e a prova
   --     da ordem. Vermelha se o `for share` sumir ou descer para depois da leitura.
+  --     A ORDEM MORA NA AUXILIAR exigir_data_fora_do_fechado (revisao da T5).
+  select pg_catalog.pg_get_functiondef(p.oid) into v_def
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'exigir_data_fora_do_fechado';
+  if position('for share' in v_def) = 0
+     or position('for share' in v_def) > position('from public.contrato_fechamentos_horas' in v_def) then
+    raise exception '0064 M21: exigir_data_fora_do_fechado le o periodo fechado sem travar o contrato antes';
+  end if;
+  --     E AS DUAS RPCs A CHAMAM ANTES DE GRAVAR -- vermelha se a chamada sumir
+  --     ou descer para depois do insert/update.
   foreach v_tab in array array['apontar', 'corrigir_apontamento'] loop
     select pg_catalog.pg_get_functiondef(p.oid) into v_def
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname = v_tab;
-    if position('for share' in v_def) = 0
-       or position('for share' in v_def) > position('from public.contrato_fechamentos_horas' in v_def) then
-      raise exception '0064 M21: % le o periodo fechado sem travar o contrato antes', v_tab;
+    if position('public.exigir_data_fora_do_fechado(' in v_def) = 0
+       or position('public.exigir_data_fora_do_fechado(' in v_def)
+          > greatest(position('insert into public.apontamentos' in v_def), position('update public.apontamentos' in v_def)) then
+      raise exception '0064 M21: % grava sem passar por exigir_data_fora_do_fechado antes', v_tab;
     end if;
   end loop;
+  --     REABRIR x FECHAR (revisao da T5): as duas travam o CONTRATO antes do que
+  --     le o periodo. Em reabrir_fechamento: vinculo -> contrato for update ->
+  --     fechamento for update. Vermelha se o lock do contrato sumir, vier antes
+  --     do vinculo, ou descer para depois do lock do fechamento.
+  select pg_catalog.pg_get_functiondef(p.oid) into v_def
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'reabrir_fechamento';
+  if position('where ct.id = v_f.contrato_id for update' in v_def) = 0
+     or position('c_sem_fech using errcode' in v_def) = 0
+     or position('where f.id = p_fechamento for update' in v_def) = 0
+     or position('c_sem_fech using errcode' in v_def) > position('where ct.id = v_f.contrato_id for update' in v_def)
+     or position('where ct.id = v_f.contrato_id for update' in v_def) > position('where f.id = p_fechamento for update' in v_def) then
+    raise exception '0064 M21: reabrir_fechamento nao trava o contrato entre o vinculo e o fechamento';
+  end if;
+  --     Em fechar_periodo_de_horas: o contrato for update (exclusivo, nao for
+  --     share) ANTES da leitura do periodo anterior e do laco de lotes.
+  select pg_catalog.pg_get_functiondef(p.oid) into v_def
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'fechar_periodo_de_horas';
+  if position('where ct.id = p_contrato for update' in v_def) = 0
+     or position('select * into v_ant' in v_def) = 0
+     or position('for v_lote in' in v_def) = 0
+     or position('where ct.id = p_contrato for update' in v_def) > position('select * into v_ant' in v_def)
+     or position('where ct.id = p_contrato for update' in v_def) > position('for v_lote in' in v_def) then
+    raise exception '0064 M21: fechar_periodo_de_horas le o anterior ou os lotes sem o contrato travado for update';
+  end if;
   --     EM `apontamento_para_escrita`, AS DUAS PRECEDENCIAS (determinacao 2):
   --     (a) vinculo e autoria ANTES do `for share` -- vermelha se o lock subir
   --     para antes da guarda de autoria (outra empresa seguraria o contrato);

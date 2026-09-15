@@ -1273,6 +1273,42 @@ test('C31b: o prazo para apontar em chamado resolvido -- dentro passa, depois re
   await db.query(`update public.chamados set sla_snapshot = jsonb_set(sla_snapshot, '{dias_para_encerrar}', 'null'::jsonb) where id = $1`, [semDias]);
   const e2 = await tentar(semDias);
   expect([e2.code, e2.message]).toEqual(['55000', tarde]);
+
+  //  O RAMO `encerrado` (homologado): o marco e `encerrado_em`, o limite e o marco
+  // + dias. Escrito pelo papel privilegiado (fixture) sobre um chamado novo.
+  const encerradoHa = async (dias: number) => {
+    const id = await abrir(db, c, c.atendenteA);
+    await db.query(
+      `update public.chamados set status = 'encerrado', encerrado_em = now() - make_interval(days => $2) where id = $1`,
+      [id, dias]);
+    return id;
+  };
+  //  ANCORA POSITIVA: encerrado ha 1 dia (limite 4) aponta. Vermelha se o
+  // `when 'encerrado'` sumir: o marco vira NULL e o formato fail-closed recusa.
+  const encerradoOntem = await encerradoHa(1);
+  expect(typeof await apontar(db, c.atendenteA, encerradoOntem, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 30)).toBe('string');
+  //  Vermelha se o ramo usar o limite errado (ex.: resolvido_em, nulo aqui) ou a guarda sumir.
+  const e3 = await tentar(await encerradoHa(10));
+  expect([e3.code, e3.message]).toEqual(['55000', tarde]);
+});
+
+test('C39d: horas de chamado CANCELADO nao consomem o pacote -- nem na barra nem no fechamento; o chamado vivo conta', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
+  const vivo = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const cancelado = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const p1 = await inicioDoPeriodo(db, 1);
+  await apontar(db, c.gestor, vivo, p1, 120);
+  await apontar(db, c.gestor, cancelado, p1, 60);
+  await rpc(db, c.gestor, `public.cancelar_chamado($1, 'aberto em duplicidade')`, [cancelado]);
+  //  A BARRA (projecao do periodo aberto). ANCORA: o vivo conta (2h, e nao 0).
+  // Vermelha se o filtro de cancelado sumir: daria 3h.
+  const barra = await rpc<Record<string, unknown>>(db, c.gestor, `public.consumo_de_horas($1, $2::date)`, [contrato, p1]);
+  expect(barra).toMatchObject({ fechado: false, consumido_horas: 2 });
+  //  O FECHAMENTO: mesma conta. Vermelha se o filtro sumir so no `fechar` (3.00).
+  const f1 = await fechar(db, c.gestor, contrato, p1);
+  expect((await fechamento(db, f1)).consumido_horas).toBe('2.00');
 });
 
 test('C32: consumo_de_horas do periodo corrente soma minutos x fator dos faturaveis e projeta o excedente', async () => {

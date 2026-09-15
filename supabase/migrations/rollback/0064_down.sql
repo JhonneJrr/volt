@@ -19,6 +19,8 @@ drop function if exists public.excluir_apontamento(uuid);
 drop function if exists public.corrigir_apontamento(uuid, date, integer, text, boolean);
 drop function if exists public.apontamento_para_escrita(uuid);
 drop function if exists public.apontar(uuid, date, integer, text, boolean);
+drop function if exists public.exigir_data_fora_do_fechado(uuid, date);
+drop function if exists public.exigir_argumentos_de_apontamento(date, integer, text, boolean);
 drop function if exists public.periodo_do_contrato(uuid, date);
 drop table if exists public.contrato_fechamento_eventos;
 drop table if exists public.contrato_saldo_consumos;
