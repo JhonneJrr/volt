@@ -1,0 +1,44 @@
+{
+  "calendarios": {
+    "padrao_sp": {
+      "fuso": "America/Sao_Paulo",
+      "janelas": {
+        "dom": [],
+        "seg": [["08:00", "12:00"], ["13:00", "18:00"]],
+        "ter": [["08:00", "12:00"], ["13:00", "18:00"]],
+        "qua": [["08:00", "12:00"], ["13:00", "18:00"]],
+        "qui": [["08:00", "12:00"], ["13:00", "18:00"]],
+        "sex": [["08:00", "12:00"], ["13:00", "18:00"]],
+        "sab": []
+      }
+    },
+    "comercial_ny": {
+      "fuso": "America/New_York",
+      "janelas": {
+        "dom": [],
+        "seg": [["09:00", "17:00"]],
+        "ter": [["09:00", "17:00"]],
+        "qua": [["09:00", "17:00"]],
+        "qui": [["09:00", "17:00"]],
+        "sex": [["09:00", "17:00"]],
+        "sab": []
+      }
+    }
+  },
+  "somar": [
+    { "nome": "janela partida: 11h30 de segunda + 60 uteis pula o almoco", "calendario": "padrao_sp", "feriados": [], "inicio": "2026-09-14T14:30:00Z", "minutos": 60, "modo": "horas_uteis", "esperado": "2026-09-14T16:30:00Z" },
+    { "nome": "fim de semana: sexta 17h + 120 uteis cai na segunda 9h", "calendario": "padrao_sp", "feriados": [], "inicio": "2026-09-18T20:00:00Z", "minutos": 120, "modo": "horas_uteis", "esperado": "2026-09-21T12:00:00Z" },
+    { "nome": "feriado: a mesma sexta com a segunda feriado cai na terca 9h", "calendario": "padrao_sp", "feriados": ["2026-09-21"], "inicio": "2026-09-18T20:00:00Z", "minutos": 120, "modo": "horas_uteis", "esperado": "2026-09-22T12:00:00Z" },
+    { "nome": "virada de ano: 31/12 17h30 + 60 com 01/01 feriado cai em 04/01 8h30", "calendario": "padrao_sp", "feriados": ["2027-01-01"], "inicio": "2026-12-31T20:30:00Z", "minutos": 60, "modo": "horas_uteis", "esperado": "2027-01-04T11:30:00Z" },
+    { "nome": "antes do expediente: 6h + 60 uteis vence 9h", "calendario": "padrao_sp", "feriados": [], "inicio": "2026-09-14T09:00:00Z", "minutos": 60, "modo": "horas_uteis", "esperado": "2026-09-14T12:00:00Z" },
+    { "nome": "zero minuto devolve o proprio inicio, mesmo fora do expediente", "calendario": "padrao_sp", "feriados": [], "inicio": "2026-09-19T15:00:00Z", "minutos": 0, "modo": "horas_uteis", "esperado": "2026-09-19T15:00:00Z" },
+    { "nome": "horas corridas na mesma politica: sexta 17h + 120 corridas vence sexta 19h", "calendario": "padrao_sp", "feriados": [], "inicio": "2026-09-18T20:00:00Z", "minutos": 120, "modo": "horas_corridas", "esperado": "2026-09-18T22:00:00Z" },
+    { "nome": "fuso com mudanca de horario: NY sexta 16h EDT + 120 uteis vence segunda 10h EST", "calendario": "comercial_ny", "feriados": [], "inicio": "2026-10-30T20:00:00Z", "minutos": 120, "modo": "horas_uteis", "esperado": "2026-11-02T15:00:00Z" }
+  ],
+  "entre": [
+    { "nome": "pausa de sexta 17h a segunda 9h vale 120 uteis", "calendario": "padrao_sp", "feriados": [], "de": "2026-09-18T20:00:00Z", "ate": "2026-09-21T12:00:00Z", "modo": "horas_uteis", "esperado": 120 },
+    { "nome": "a mesma pausa vale 3840 corridas", "calendario": "padrao_sp", "feriados": [], "de": "2026-09-18T20:00:00Z", "ate": "2026-09-21T12:00:00Z", "modo": "horas_corridas", "esperado": 3840 },
+    { "nome": "pausa atravessando a mudanca de horario em NY vale 120 uteis", "calendario": "comercial_ny", "feriados": [], "de": "2026-10-30T20:00:00Z", "ate": "2026-11-02T15:00:00Z", "modo": "horas_uteis", "esperado": 120 },
+    { "nome": "fim antes do inicio vale zero", "calendario": "padrao_sp", "feriados": [], "de": "2026-09-21T12:00:00Z", "ate": "2026-09-18T20:00:00Z", "modo": "horas_uteis", "esperado": 0 }
+  ]
+}
