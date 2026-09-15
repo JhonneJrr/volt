@@ -2765,7 +2765,13 @@ Seis falhas, nenhuma regressão desta fase:
 
 ## Da fase Fiscal — a parametrização, o tributo e a retenção (08/09)
 
-**Estado: IMPLEMENTADA, sem publicar e sem aplicar.** Fecha o setor **11 —
+✅ **Em produção desde 14/09** — `0061` aplicada com COMMIT às 11:58:43 (enum
+`permissao_cargo` de 13 para 15 valores), `0062` com as 106 instruções num
+único `BEGIN`/`COMMIT`, COMMIT às 11:59:10, sem erro. Push `5b2ff93..81aaae4`
+para `master`, deploy da Vercel com sucesso. Detalhe:
+`.superpowers/sdd/2026-09-08-fiscal/task-14-preflight.md`.
+
+**Estado: IMPLEMENTADA, aplicada e publicada.** Fecha o setor **11 —
 Fiscal**: `11.1` (parametrização fiscal), `11.2` (cálculo de tributos) e
 `11.3` (retenções na fonte) cobertos; `11.4` (emissão da NFS-e), `11.5`
 (escrituração e apuração) e `11.6` (obrigações acessórias) marcados **NÃO
@@ -2775,10 +2781,9 @@ Spec: `docs/superpowers/specs/2026-09-07-fiscal-design.md` ·
 Plano: `docs/superpowers/plans/2026-09-08-fiscal.md` ·
 Ledger (16 rulings, 25 minors diferidos): `.superpowers/sdd/2026-09-08-fiscal/progress.md` ·
 Migrations: `supabase/migrations/0061_verbo_fiscal.sql` e
-`supabase/migrations/0062_fiscal.sql` — **NENHUMA DAS DUAS aplicada em
-produção** (é a T14, fora da execução, exige a palavra do dono na hora e
-janela fora do expediente). 🔴 **Ordem obrigatória: `0061` antes da `0062`,
-e as duas migrations antes do deploy** — ver `PENDENTE-DO-DONO.md`.
+`supabase/migrations/0062_fiscal.sql` — ✅ **as duas aplicadas em produção na
+T14 (14/09)**, autorizada pelo dono na hora, em horário comercial. Ordem
+respeitada: `0061` antes da `0062`, as duas antes do deploy.
 
 🔴 **O par de migrations e o `55P04`, de novo:** a `0061` só cria os dois
 verbos (`parametrizar_fiscal`, `gerir_clientes`) e nada mais — nem
