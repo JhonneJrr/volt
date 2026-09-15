@@ -146,15 +146,26 @@ retorno `jsonb`, e **sem** `SETOF` de linha crua.
 | Função | Atende | Argumentos | Devolve |
 |---|---|---|---|
 | `totais_do_painel` | Painel do Empresa | espaço, competência | entradas, saídas, resultado, acumulado do ano, a pagar, a receber, nível do reservatório |
-| `totais_de_pendencias` | Pendências | espaço, tipo, referência | total por tipo e **por faixa de vencimento** (vencido, 7, 15, 30, depois) |
+| `totais_de_pendencias` | Pendências | espaço, tipo, referência | total por tipo e **pelas CINCO faixas que o código já usa** (§4.1) |
 | `dre_do_periodo` | DRE | espaço, início, fim | a cascata inteira por grupo e categoria |
 | `gasto_por_setor` | Painel/Empresa | espaço, período | valor por setor, já com o total |
 | `orcado_versus_realizado` | Orçamento | espaço, competência | orçado, realizado e saldo por centro |
 | `saldo_da_carteira` | Carteira (pessoal) | espaço | saldo por tipo de ativo e o geral |
-| `totais_de_pedidos` | Comercial | espaço, filtro | total aprovado, em aberto e a contagem |
+| `totais_de_pedidos` | Comercial | espaço, filtro | total aprovado, em aberto e a contagem — §7.1.1 |
 | `total_guardado_em_metas` | Análises (pessoal) | espaço, meta opcional | guardado, meta e o quanto falta |
+| `totais_de_gastos` | Gastos (pessoal) | espaço, período, filtro | total do período e por categoria — hoje somado em `GastosPage.tsx:45-46` |
 
-**Regras que valem para as oito:**
+### 4.1 🔴 As faixas de vencimento são as do código, não as da minha cabeça
+
+A auditoria de 15/09 pegou a primeira versão desta spec inventando "7, 15 e 30
+dias". **O código usa outras cinco**, em `app/src/lib/aging.ts:33-47`:
+`a_vencer` (mais de 5 dias), `vence_em_5` (0 a 5), `vencido_30` (até 30),
+`vencido_60` (até 60) e `vencido_60_mais`. 🔴 **`totais_de_pendencias` devolve
+exatamente essas cinco, com esses nomes**, e um caso compara faixa a faixa com
+`faixaDe` rodando sobre o mesmo dado. Qualquer faixa nova é mudança de regra de
+negócio e **não pertence a esta fase**.
+
+**Regras que valem para as nove:**
 - **Dinheiro em centavos inteiros** no retorno (`bigint`), como o resto do repo.
 - **Mesma definição de "efetivada", "vencido" e "competência"** que a tela usa
   hoje: a fase **não muda regra de negócio**, só muda onde a conta roda. 🔴 Cada
@@ -176,8 +187,11 @@ type Lista<T> = { linhas: T[]; total: number; temMais: boolean };
 
 - `tamanho` **obrigatório**, com teto de 200 e padrão de 50.
 - `offset` para as listas de tabela com "página N".
-- `depois` (keyset) para a **fila do Suporte** e o **extrato de lançamentos**: é o
-  valor da chave de ordenação da última linha vista.
+- `depois` (keyset) para a **fila do Suporte** e o **extrato de lançamentos**. 🔴
+  **A chave é COMPOSTA e casa com a ordenação**: a fila já ordena por duas
+  colunas (`services/suporte.ts:138`), então o cursor carrega o par
+  `(coluna_de_ordem, id)` e a consulta seguinte usa a comparação de tupla
+  `(col, id) < (:col, :id)`. Cursor de uma coluna só repete linha no empate.
 - `total` vem do `count` do PostgREST: **exato** nas listas de risco médio,
   **estimado** nas de risco alto quando o `count` exato passar do teto de §7.3.
 - `temMais` sai do `Content-Range`, não de "veio menos que o tamanho".
@@ -190,10 +204,23 @@ linha, que é o defeito que a paginação deveria consertar.
 
 ### 5.3 As 19 que mudam
 
-**Alto (10):** `listarTransacoes`, `listarFaturasDoCliente`,
+**Alto (11):** `listarTransacoes`, `listarFaturasDoCliente`,
 `listarFaturasDoPeriodo`, `listarCobrancasFaturaveis`, `listarFila` (keyset),
 `listarPedidos`, `listarAportes`, `listarMensagens`, `listarInteracoes`,
-`listarApontamentos`.
+`listarApontamentos`, e **`listarFaturasDoContrato`** — que o levantamento
+deixou de fora e a auditoria achou (`services/faturamento.ts:116-133`): ela faz
+**duas consultas** (itens por `contrato_id` e faturas por
+`emitida_do_contrato_id`) e junta no cliente, então **as duas pernas precisam de
+limite**, e o `total` da tela é a contagem do conjunto unido, não a soma das
+duas.
+
+🔴 **A mesma armadilha em `listarFaturasDoPeriodo`**
+(`services/faturamento.ts:171-198`): ela **agrupa por cliente depois de
+consultar**. Paginar a consulta crua cortaria um grupo ao meio e mostraria um
+cliente com menos faturas do que ele tem. **Nessa lista, a página é do GRUPO,
+não da linha**: a paginação vai para a consulta de clientes com cobrança no
+período, e as linhas de cada cliente vêm inteiras. Um caso prova que nenhum
+grupo aparece partido entre duas páginas.
 
 **Médio (9):** `listarClientes`, `listarContratos`, `listarProjetos`,
 `listarOportunidades`, membros do espaço, `listarMetas`, `listarOrcamentos`,
@@ -228,10 +255,40 @@ de uma linha dizendo por que 200 basta. Assim o corte, se um dia acontecer, é
 
 As funções de agregação são `security definer`: elas **precisam** repetir a
 alçada que a RLS faria por linha. Cada uma valida o vínculo com o espaço e aplica
-o **escopo do cargo** (`tudo` / `setor` / `proprios`) com a mesma função que as
-fases anteriores usam, dentro de `coalesce(..., false)`. 🔴 **Um caso por função
-prova que o número de um usuário de escopo `setor` é MENOR que o do dono** — se
-for igual, a agregação está vazando dado de outro setor.
+o **escopo do cargo** (`tudo` / `setor` / `proprios`), dentro de
+`coalesce(..., false)`.
+
+🔴 **`posso_no_setor` NÃO serve para agregação, e a auditoria de 15/09 pegou
+isso.** O comentário dela em `0060_faturamento.sql:594` diz, literalmente, que
+**`p_setor` nulo responde VERDADEIRO** — *"item sem setor não é item de OUTRO
+setor"* —, regra que existe para não deixar avulso e contrato sem setor
+infaturáveis. Numa soma, esse "sim" viraria **linha sem setor entrando no total
+de todo mundo**. E as **policies não a chamam** (dívida 151), então ela nem é a
+régua de leitura de hoje.
+
+**A régua desta fase, então, é o recorte que a POLICY de leitura de cada tabela
+já aplica**, reescrito dentro da função:
+1. a agregação começa filtrando `espaco_id` **e** o mesmo predicado da policy de
+   `select` daquela tabela (o plano copia o predicado de cada policy, citando a
+   migration e a linha);
+2. onde o escopo é `setor`, **linha sem setor NÃO entra** no total de quem tem
+   escopo `setor` — ela só aparece para `tudo`. É o oposto da regra de
+   faturamento, e é de propósito: somar é diferente de faturar;
+3. onde a tabela **não tem recorte por setor na policy** (é o caso de `pedidos`,
+   `0054_vendas.sql:906`), a função **não inventa recorte**: devolve o mesmo
+   conjunto que a tela já mostra hoje, e a spec registra isso em §12 como
+   assumido. Criar recorte novo mudaria número, o que esta fase proíbe.
+
+🔴 **Um caso por função prova que o número de um usuário de escopo `setor` é
+MENOR que o do dono** quando existe linha de outro setor, **e igual** quando não
+existe — se for sempre igual, a agregação está vazando.
+
+#### 7.1.1 `totais_de_pedidos`, o caso declarado
+
+A policy de `pedidos` não recorta por setor. Logo, o total de pedidos é o mesmo
+para todo membro do espaço, exatamente como a tela mostra hoje. **Não é
+vazamento novo**; é o estado atual, tornado explícito. Mudar isso é decisão do
+dono (§13).
 
 ### 7.2 Índices
 
@@ -243,6 +300,13 @@ faltarem; o plano mede antes com `explain` e registra o que achou.
 
 Nenhuma RPC de agregação pode passar de **300 ms** no volume de teste (§8.3).
 Passando, a fase registra a dívida de materialized view em vez de improvisar.
+
+**Como medir, para o critério não ficar no olho:** no PGlite com o seed de 5.000
+linhas de §8.3, cada função roda **três vezes** e vale a **mediana**; a medição
+vai no relatório da tarefa. **O `count` exato de uma lista segue o mesmo teto**:
+passando de 300 ms na mediana, aquela lista troca para `estimated` e a troca é
+registrada por escrito, com o número medido. Sem medição, não há troca — o
+padrão continua exato.
 
 ---
 
@@ -310,6 +374,8 @@ comportamento de hoje, então a janela não piora nada.
 | 247 | `count: 'estimated'` precisa de `ANALYZE` em dia; sem autovacuum ajustado, o "N de M" erra para mais |
 | 248 | Rolagem infinita, se o dono quiser trocar o "carregar mais" |
 | 249 | As 15 leituras de risco baixo seguem sem UI de paginação |
+| 250 | `posso_no_setor` responde verdadeiro para setor nulo e as policies não a chamam (dívida 151, 0060:594) — as duas réguas de setor convivem no repo, e quem escrever agregação nova tem de saber qual usar |
+| 251 | `listarFaturasDoContrato` faz duas consultas e junta no cliente; o desenho certo é uma view ou RPC que já devolva o conjunto unido |
 
 ---
 
@@ -322,8 +388,13 @@ comportamento de hoje, então a janela não piora nada.
 3. **Contagem exata como padrão**, com `estimated` só ao estourar o teto.
 4. **O Painel continua ao vivo**, sem cache. Um dashboard executivo aceitaria
    agregado de hora em hora; o do Volt é operacional.
-5. **As oito funções de §4** são o recorte que cobre as telas de dinheiro de hoje;
-   se aparecer uma nona tela somando no cliente, ela entra na fase.
+5. **As nove funções de §4** são o recorte que cobre as telas de dinheiro de hoje;
+   se aparecer uma décima tela somando no cliente, ela entra na fase.
+6. ⚠️ **O total de pedidos continua sem recorte por setor** (§7.1.1), porque a
+   policy de `pedidos` não recorta. É o comportamento de hoje, e mudá-lo mudaria
+   número — fica para o dono decidir (§13).
+7. ⚠️ **Linha sem setor não entra no total de quem tem escopo `setor`.** É o
+   oposto da regra de faturamento da `0060`, e vale só para somar.
 
 ## 13. O que o dono não decidiu
 
@@ -331,6 +402,9 @@ comportamento de hoje, então a janela não piora nada.
 2. Se quer **"carregar mais"** ou **rolagem infinita** na fila do Suporte.
 3. Se aceita **contagem estimada** quando a exata ficar lenta — o "N de M" passa a
    ser aproximado em tabela muito grande.
+4. 🔴 **Se o total de pedidos DEVE passar a respeitar setor.** Hoje não respeita,
+   nem na tela nem na policy (§7.1.1). Mudar é decisão de negócio, não de
+   escala, e muda número na tela de quem tem escopo `setor`.
 
 ## 14. Roteiro manual do dono
 
