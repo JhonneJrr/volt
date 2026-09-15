@@ -2,6 +2,11 @@
 -- ============================================================================
 -- ROLLBACK DA 0062 -- ESTE ARQUIVO NAO E UMA MIGRATION.
 --
+-- ATENCAO -- COM A 0064 APLICADA, RODE A 0064_down ANTES DESTE ARQUIVO. A 0064
+-- republicou emitir_fatura, previa_de_fatura e montar_linhas_de_fatura com
+-- assinatura NOVA; os `create or replace` de assinatura antiga abaixo criariam
+-- SOBRECARGA ao lado delas.
+--
 -- Derruba as TRES tabelas da fase Fiscal (`fatura_tributos`,
 -- `parametros_fiscais` e `simples_faixas`), os dois enums da fase e as funcoes
 -- dela, e DEVOLVE as QUATRO policies de escrita ao texto original.

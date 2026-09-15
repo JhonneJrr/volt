@@ -67,6 +67,9 @@ drop table if exists public.faturas;
 drop table if exists public.contrato_cobrancas;
 drop table if exists public.contrato_aditivos;
 
+-- 0064 (Suporte) republicou esta RPC com TREZE parametros. Sem esta linha o
+-- drop de oito tipos abaixo nao acha nada e a funcao da 0064 fica viva.
+drop function if exists public.registrar_aditivo_de_contrato(uuid, text, numeric, numeric, date, date, text, text, uuid, numeric, numeric, integer, numeric);
 drop function if exists public.registrar_aditivo_de_contrato(uuid, text, numeric, numeric, date, date, text, text);
 drop function if exists public.gerar_plano_de_cobranca(uuid, date);
 

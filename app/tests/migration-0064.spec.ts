@@ -1630,3 +1630,356 @@ test('C39c: ORACULO e SESSAO -- recurso de OUTRA empresa e INEXISTENTE dao o MES
   expect([hAlheia.code, hAlheia.message]).toEqual(['42501', 'você não participa desta empresa']);
   expect(hNada).toEqual(hAlheia);
 });
+
+// ── utilitarios da T6 ───────────────────────────────────────────────────────
+
+/** Parametro fiscal do SIMPLES (uma linha `das`, sem retencao e sem exigir documento do tomador -- caso 8 da 0062). */
+async function parametrosSimples(db: PGlite, espaco: string): Promise<void> {
+  await db.query(
+    `insert into public.parametros_fiscais
+       (espaco_id, vigencia_inicio, regime, iss_regra_retencao, cbs_aliquota, ibs_aliquota, cbs_ibs_efeito,
+        retencao_valor_minimo, irrf_regra_minimo, simples_anexo, simples_rbt12, simples_folha12)
+     values ($1, date_trunc('month', current_date)::date, 'simples_nacional', 'nunca', 0.009, 0.001,
+             'informativo', 10, 'acumula', 'III', 600000, 180000)`,
+    [espaco],
+  );
+}
+
+type OpcoesFatura = { cliente?: string; fechamentos?: string[]; apontamentos?: string[]; avulsos?: unknown[] | null };
+
+function argsFatura(c: Cenario, o: OpcoesFatura) {
+  return [
+    o.cliente ?? c.cliente,
+    o.avulsos === undefined || o.avulsos === null ? null : JSON.stringify(o.avulsos),
+    `{${(o.fechamentos ?? []).join(',')}}`,
+    `{${(o.apontamentos ?? []).join(',')}}`,
+  ];
+}
+
+async function emitirHoras(db: PGlite, c: Cenario, uid: string, o: OpcoesFatura): Promise<{ numero: number; chaves: string }> {
+  const [cliente, avulsos, fech, apts] = argsFatura(c, o);
+  return comoUsuario(db, uid, async () => {
+    const { rows } = await db.query<{ numero: number; chaves: string }>(
+      `select (r->>'numero')::int as numero,
+              (select string_agg(k, ',' order by k) from jsonb_object_keys(r) k) as chaves
+         from (select public.emitir_fatura($1, $2, null, $3::jsonb, current_date + 10, null, null,
+                                           $4::uuid[], $5::uuid[]) as r) x`,
+      [cliente, c.conta, avulsos, fech, apts],
+    );
+    return rows[0];
+  });
+}
+
+async function previaHoras(db: PGlite, c: Cenario, uid: string, o: OpcoesFatura): Promise<{ total: number | string; itens: Array<Record<string, unknown>> }> {
+  const [cliente, avulsos, fech, apts] = argsFatura(c, o);
+  return comoUsuario(db, uid, async () => {
+    const { rows } = await db.query<{ r: { total: number | string; itens: Array<Record<string, unknown>> } }>(
+      `select public.previa_de_fatura($1, null, $2::jsonb, current_date + 10, $3::uuid[], $4::uuid[]) as r`,
+      [cliente, avulsos, fech, apts],
+    );
+    return rows[0].r;
+  });
+}
+
+async function itensDaFatura(db: PGlite, c: Cenario, numero: number): Promise<Array<{ id: string; descricao: string; valor: string; contrato_id: string | null; setor_id: string | null }>> {
+  const { rows } = await db.query<{ id: string; descricao: string; valor: string; contrato_id: string | null; setor_id: string | null }>(
+    `select fi.id, fi.descricao, fi.valor::text as valor, fi.contrato_id, fi.setor_id
+       from public.fatura_itens fi join public.faturas f on f.id = fi.fatura_id
+      where f.espaco_id = $1 and f.numero = $2 order by fi.descricao`, [c.espaco, numero]);
+  return rows;
+}
+
+async function cenarioComExcedente(db: PGlite) {
+  const c = await montarCenario(db);
+  await parametrosSimples(db, c.espaco);
+  const contrato = await contratoComPacote(db, c, { numero: 7, franquia: 1, teto: 0, validade: null, valorHora: 150 });
+  const ch = await abrir(db, c, c.gestor, { contrato, setor: null });
+  const p1 = await inicioDoPeriodo(db, 1);
+  await apontar(db, c.gestor, ch, p1, 120);
+  const f1 = await fechar(db, c.gestor, contrato, p1);
+  return { c, contrato, ch, p1, f1 };
+}
+
+// ── C40 / C41 / C42 ─────────────────────────────────────────────────────────
+test('C40: o excedente fechado vira UM item na emissao, grava fatura_item_id na MESMA transacao, e a previa mostra o MESMO item', async () => {
+  const db = await bancoComMigrationsReais();
+  const { c, contrato, f1, p1 } = await cenarioComExcedente(db);
+  const previa = await previaHoras(db, c, c.gestor, { fechamentos: [f1] });
+  const r = await emitirHoras(db, c, c.gestor, { fechamentos: [f1] });
+  // D12: as SETE chaves de sempre, nenhuma a mais. Vermelha se a republicacao acrescentar chave.
+  expect(r.chaves).toBe('numero,parcelas_mantidas,parcelas_neutralizadas,pro_rata,retencoes,titulos,titulos_de_retencao');
+  const itens = await itensDaFatura(db, c, r.numero);
+  const { rows: d } = await db.query<{ d: string }>(`select to_char($1::date, 'DD/MM/YYYY') as d`, [p1]);
+  expect(itens).toHaveLength(1);
+  expect(itens[0]).toMatchObject({ valor: '150.00', contrato_id: contrato, setor_id: c.setorA });
+  expect(itens[0].descricao).toMatch(new RegExp(`^Horas excedentes — Contrato #7 — ${d[0].d} a `));
+  //  Vermelha se o update da volta sumir ou gravar outro item.
+  const { rows } = await db.query<{ item: string }>(`select fatura_item_id as item from public.contrato_fechamentos_horas where id = $1`, [f1]);
+  expect(rows[0].item).toBe(itens[0].id);
+  // Paridade N6: a previa listou a MESMA linha, com as MESMAS nove chaves de item.
+  expect(previa.itens).toHaveLength(1);
+  expect(Object.keys(previa.itens[0]).sort()).toEqual(
+    ['competencia', 'contrato_numero', 'descricao', 'pro_rata_dias', 'pro_rata_dias_base', 'setor', 'valor', 'valor_integral', 'vencimento']);
+  expect(previa.itens[0].descricao).toBe(itens[0].descricao);
+  // R1: o mesmo fechamento NAO fatura duas vezes. Consegue ficar vermelha? Sim, se a
+  // perna `fatura_item_id is not null` da guarda 10-B sumir (a segunda emissao passaria).
+  // Ancora positiva: a primeira emissao acima, com o MESMO fechamento, passou.
+  const de_novo = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(
+    `select public.emitir_fatura($1, $2, null, null, current_date + 10, null, null, $3::uuid[], '{}')`, [c.cliente, c.conta, `{${f1}}`])));
+  expect([de_novo.code, de_novo.message]).toEqual(['22023', 'um dos fechamentos de horas já foi faturado']);
+});
+
+test('C41: tempo e material vira UM item POR CHAMADO -- horas x hora avulsa -- e trava os apontamentos', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await parametrosSimples(db, c.espaco);
+  await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 120)`, [c.espaco]);
+  const ch = await abrir(db, c, c.gestor);
+  const hoje = (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d;
+  const a1 = await apontar(db, c.gestor, ch, hoje, 60);
+  const a2 = await apontar(db, c.gestor, ch, hoje, 30);
+  const r = await emitirHoras(db, c, c.gestor, { apontamentos: [a1, a2] });
+  const itens = await itensDaFatura(db, c, r.numero);
+  const numero = (await chamado(db, ch)).numero;
+  expect(itens).toEqual([expect.objectContaining({
+    descricao: `Atendimento #${numero} — 1:30 × R$ 120,00`, valor: '180.00', contrato_id: null, setor_id: c.setorA })]);
+  const { rows } = await db.query<{ n: number }>(
+    `select count(*)::int as n from public.apontamentos where id = any($1::uuid[]) and fatura_item_id = $2`, [`{${a1},${a2}}`, itens[0].id]);
+  expect(rows[0].n).toBe(2);
+  //  C46 -- a trava depois da fatura. Vermelha se a volta nao gravar fatura_item_id
+  // (o corrigir passaria). Ancora: os dois apontamentos TEM o item, conferido acima.
+  const corrigir = await comoUsuario(db, c.gestor, () => erroDe(() =>
+    db.query(`select public.corrigir_apontamento($1, current_date, 10, 'x', true)`, [a1])));
+  expect(corrigir.code).toBe('55000');
+});
+
+test('C42: sem valor_hora_avulsa as DUAS portas recusam o tempo e material com a MESMA mensagem -- e com o valor, respondem', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await parametrosSimples(db, c.espaco);
+  const ch = await abrir(db, c, c.gestor);
+  const a = await apontar(db, c.gestor, ch, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 60);
+  const [cliente, avulsos, fech, apts] = argsFatura(c, { apontamentos: [a] });
+  //  Vermelha se a perna `v_valor_hora is null` sumir: o item nasceria com valor NULO.
+  // Ancora positiva: a MESMA previa, com o valor definido, responde 100 logo abaixo.
+  const e1 = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(
+    `select public.emitir_fatura($1, $2, null, $3::jsonb, current_date + 10, null, null, $4::uuid[], $5::uuid[])`, [cliente, c.conta, avulsos, fech, apts])));
+  const e2 = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(
+    `select public.previa_de_fatura($1, null, $2::jsonb, current_date + 10, $3::uuid[], $4::uuid[])`, [cliente, avulsos, fech, apts])));
+  expect([e1.code, e2.code]).toEqual(['22023', '22023']);
+  expect(e1.message).toBe(e2.message);
+  expect(e1.message).toMatch(/hora avulsa/);
+  await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 100)`, [c.espaco]);
+  expect(Number((await previaHoras(db, c, c.gestor, { apontamentos: [a] })).total)).toBe(100);
+});
+
+// ── C43 / C44 / C45 ─────────────────────────────────────────────────────────
+test('C43: cancelar_fatura devolve o excedente E o tempo e material a "a faturar"', async () => {
+  const db = await bancoComMigrationsReais();
+  const { c, f1 } = await cenarioComExcedente(db);
+  await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 80)`, [c.espaco]);
+  const avulso = await abrir(db, c, c.gestor);
+  const a = await apontar(db, c.gestor, avulso, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 60);
+  const r = await emitirHoras(db, c, c.gestor, { fechamentos: [f1], apontamentos: [a] });
+  const { rows: fat } = await db.query<{ id: string }>(`select id from public.faturas where espaco_id = $1 and numero = $2`, [c.espaco, r.numero]);
+  //  Ancora: ANTES do cancelamento os dois estao travados e a lista esta vazia.
+  const antes = await rpc<{ excedentes: unknown[]; atendimentos: unknown[] }>(db, c.gestor, `public.horas_a_faturar($1)`, [c.espaco]);
+  expect([antes.excedentes.length, antes.atendimentos.length]).toEqual([0, 0]);
+  // O gestor nao tem creditar_fatura: quem anula e o dono.
+  await rpc(db, c.dono, `public.cancelar_fatura($1, 'emitida para o cliente errado')`, [fat[0].id]);
+  //  Vermelha se o EFEITO 2-B sumir (os dois continuariam com o item).
+  const { rows } = await db.query<{ f: string | null; a: string | null }>(
+    `select (select fatura_item_id from public.contrato_fechamentos_horas where id = $1) as f,
+            (select fatura_item_id from public.apontamentos where id = $2) as a`, [f1, a]);
+  expect(rows[0]).toEqual({ f: null, a: null });
+  const pendentes = await rpc<{ excedentes: unknown[]; atendimentos: unknown[] }>(db, c.gestor, `public.horas_a_faturar($1)`, [c.espaco]);
+  expect([pendentes.excedentes.length, pendentes.atendimentos.length]).toEqual([1, 1]);
+});
+
+test('C44: reabrir fechamento JA FATURADO e recusado com 55000 -- e depois do cancelamento da fatura, passa', async () => {
+  const db = await bancoComMigrationsReais();
+  const { c, f1 } = await cenarioComExcedente(db);
+  const r = await emitirHoras(db, c, c.gestor, { fechamentos: [f1] });
+  //  Vermelha se a emissao nao gravar a volta (a reabertura passaria). Ancora: a
+  // MESMA reabertura, depois do cancelamento, passa logo abaixo.
+  const e = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(`select public.reabrir_fechamento($1, 'erro')`, [f1])));
+  expect(e.code).toBe('55000');
+  const { rows: fat } = await db.query<{ id: string }>(`select id from public.faturas where espaco_id = $1 and numero = $2`, [c.espaco, r.numero]);
+  await rpc(db, c.dono, `public.cancelar_fatura($1, 'refazer')`, [fat[0].id]);
+  await rpc(db, c.gestor, `public.reabrir_fechamento($1, 'erro')`, [f1]);
+  expect((await fechamento(db, f1)).situacao).toBe('reaberto');
+});
+
+test('C45: aditivo de ESCOPO muda o pacote a partir do periodo seguinte ao ultimo fechado -- e aditivo de outro tipo com pacote e recusado', async () => {
+  const db = await bancoComMigrationsReais();
+  const { c, contrato, ch, f1 } = await cenarioComExcedente(db);
+  const sql = `public.registrar_aditivo_de_contrato($1, $2, null, $3::numeric, null, current_date, null, 'Pacote ampliado',
+                                                    null, $4::numeric, 0, null, 200)`;
+  //  Vermelha se a perna `p_tipo <> 'escopo'` sumir. Ancora: o escopo passa logo abaixo.
+  const recusa = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(`select ${sql}`, [contrato, 'valor', 2000, 20])));
+  expect([recusa.code, recusa.message]).toEqual(['22023', 'o pacote de horas só muda por aditivo de escopo']);
+  const numero = await rpc<number>(db, c.gestor, sql, [contrato, 'escopo', null, 20]);
+  expect(numero).toBe(1);
+  const { rows: ct } = await db.query<{ f: string; v: string }>(
+    `select horas_franquia_periodo::text as f, valor_hora_excedente::text as v from public.contratos where id = $1`, [contrato]);
+  expect(ct[0]).toEqual({ f: '20.00', v: '200.00' });
+  const { rows: ad } = await db.query<{ f: string }>(
+    `select pacote_horas_franquia_periodo::text as f from public.contrato_aditivos where contrato_id = $1 and numero = 1`, [contrato]);
+  expect(ad[0].f).toBe('20.00');
+  // O fechamento de P1 NAO foi reescrito; o de P2 nasce com a franquia nova.
+  expect((await fechamento(db, f1)).consumido_horas).toBe('2.00');
+  const { rows: f1row } = await db.query<{ f: string }>(`select franquia_horas::text as f from public.contrato_fechamentos_horas where id = $1`, [f1]);
+  expect(f1row[0].f).toBe('1.00');
+  const p2 = await inicioDoPeriodo(db, 2);
+  await apontar(db, c.gestor, ch, p2, 60);
+  const f2 = await fechar(db, c.gestor, contrato, p2);
+  const { rows: f2row } = await db.query<{ f: string }>(`select franquia_horas::text as f from public.contrato_fechamentos_horas where id = $1`, [f2]);
+  expect(f2row[0].f).toBe('20.00');
+});
+
+// ── C46 / C47 / C48 / C49 ───────────────────────────────────────────────────
+/**
+ * Contrato NASCIDO DE PEDIDO APROVADO, com pacote -- o unico que tem parcelas de
+ * pedido vivas para a D3 apagar. Caminho real de `contratoDePedidoAprovado`
+ * (`migration-0060.spec.ts:267-316`), pelo dono.
+ */
+async function contratoDePedidoComPacote(db: PGlite, c: Cenario): Promise<{ contrato: string; pedido: string }> {
+  const { rows: op } = await db.query<{ id: string }>(
+    `insert into public.oportunidades (espaco_id, cliente_id, titulo, estagio)
+     values ($1, $2, 'Negocio com pacote', 'ganho') returning id`,
+    [c.espaco, c.cliente],
+  );
+  const pedido = await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into public.pedidos (espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, desconto_pct, condicao_dias)
+       values ($1, $2, $3, $4, $5, 0, '{30,60,90,120}'::integer[]) returning id`,
+      [c.espaco, c.cliente, op[0].id, c.conta, c.setorA],
+    );
+    await db.query(
+      `insert into public.pedido_itens (espaco_id, pedido_id, ordem, descricao, quantidade, valor_unitario)
+       values ($1, $2, 0, 'Implantacao', 1, 4000)`,
+      [c.espaco, rows[0].id],
+    );
+    await db.query(`select public.aprovar_pedido($1)`, [rows[0].id]);
+    return rows[0].id;
+  });
+  const contrato = await rpc<string>(db, c.dono, `public.criar_contrato_do_pedido($1)`, [pedido]);
+  //  Ainda RASCUNHO: o congelamento nao alcanca. Mensal, com pacote, inicio quatro meses atras.
+  await db.query(
+    `update public.contratos
+        set periodicidade = 'mensal', valor_periodo = 1000,
+            data_inicio = (date_trunc('month', current_date) - interval '4 months')::date,
+            horas_franquia_periodo = 1, saldo_teto_percentual = 0, valor_hora_excedente = 150
+      where id = $1`,
+    [contrato],
+  );
+  await db.exec(`
+    begin;
+    select set_config('contratos.motor', 'on', true);
+    update public.contratos set status = 'vigente', vigente_desde = data_inicio where id = '${contrato}';
+    commit;`);
+  return { contrato, pedido };
+}
+
+test('C47: fatura SO de horas emite e NAO dispara a D3 -- as parcelas do pedido seguem vivas; a primeira fatura de COBRANCA do mesmo contrato dispara, na previa e na emissao (D5)', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await montarCenario(db);
+  await parametrosSimples(db, c.espaco);
+
+  //  A guarda 8 olha as QUATRO listas: vazias continuam recusadas com a mensagem de sempre.
+  const vazia = await comoUsuario(db, c.dono, () => erroDe(() => db.query(
+    `select public.emitir_fatura($1, $2, null, null, current_date + 10, null, null, '{}', '{}')`, [c.cliente, c.conta])));
+  expect(vazia.code).toBe('22023');
+  expect(vazia.message).toBe('a fatura precisa de ao menos uma cobrança ou um item avulso');
+
+  const { contrato, pedido } = await contratoDePedidoComPacote(db, c);
+  const parcelasVivas = async () => (await db.query<{ n: number }>(
+    `select count(*)::int as n from public.pedido_parcelas where pedido_id = $1 and transacao_id is not null`, [pedido])).rows[0].n;
+  expect(await parcelasVivas()).toBe(4); // ancora: HA o que a D3 apagaria
+
+  const ch = await abrir(db, c, c.dono, { contrato, setor: null });
+  const p1 = await inicioDoPeriodo(db, 1);
+  await apontar(db, c.dono, ch, p1, 120);
+  const f1 = await fechar(db, c.dono, contrato, p1);
+  const numero = async (sql: string, params: unknown[]) => comoUsuario(db, c.dono, async () =>
+    (await db.query<{ n: number }>(`select (${sql})::int as n`, params)).rows[0].n);
+
+  //  NEGATIVA, NAS DUAS PORTAS: o item de horas NAO e "primeira fatura" do contrato.
+  //  Vermelha se o recorte `x.cobranca_id is not null` (previa) ou `fi.cobranca_id is not null` (emissao) sumir.
+  expect(await numero(
+    `public.previa_de_fatura($1, null, null, current_date + 10, $2::uuid[], '{}') ->> 'parcelas_a_substituir'`,
+    [c.cliente, `{${f1}}`])).toBe(0);
+  expect(await numero(
+    `public.emitir_fatura($1, $2, null, null, current_date + 10, null, null, $3::uuid[], '{}') ->> 'parcelas_neutralizadas'`,
+    [c.cliente, c.conta, `{${f1}}`])).toBe(0);
+  expect(await parcelasVivas()).toBe(4);
+
+  //  ANCORA POSITIVA: a primeira fatura de COBRANCA ainda e "a primeira" -- o item
+  // de horas ja emitido NAO conta no `v_primeira` -- e a D3 roda nas duas portas.
+  //  Vermelha se o recorte `i.cobranca_id is not null` sumir de qualquer uma delas.
+  await rpc(db, c.dono, `public.gerar_plano_de_cobranca($1, date_trunc('month', current_date)::date)`, [contrato]);
+  const { rows: cob } = await db.query<{ id: string }>(
+    `select id from public.contrato_cobrancas where contrato_id = $1 order by numero limit 1`, [contrato]);
+  expect(await numero(
+    `public.previa_de_fatura($1, $2::uuid[], null, current_date + 10) ->> 'parcelas_a_substituir'`,
+    [c.cliente, `{${cob[0].id}}`])).toBe(4);
+  expect(await numero(
+    `public.emitir_fatura($1, $2, $3::uuid[], null, current_date + 10, null, null) ->> 'parcelas_neutralizadas'`,
+    [c.cliente, c.conta, `{${cob[0].id}}`])).toBe(4);
+  expect(await parcelasVivas()).toBe(0);
+});
+
+test('C48: o item de horas entra na BASE do tributo como servico -- o DAS do Simples incide sobre o excedente', async () => {
+  const db = await bancoComMigrationsReais();
+  const { c, f1 } = await cenarioComExcedente(db);
+  const r = await emitirHoras(db, c, c.gestor, { fechamentos: [f1] });
+  const { rows } = await db.query<{ tributo: string; base: string }>(
+    `select ft.tributo::text as tributo, ft.base::text as base
+       from public.fatura_tributos ft join public.faturas f on f.id = ft.fatura_id
+      where f.espaco_id = $1 and f.numero = $2`, [c.espaco, r.numero]);
+  expect(rows).toEqual([{ tributo: 'das', base: '150.00' }]);
+});
+
+test('C49: UMA assinatura por funcao republicada -- e a chamada de SETE argumentos da 0062 continua resolvendo', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ nome: string; args: string }>(
+    `select p.proname as nome, pg_get_function_identity_arguments(p.oid) as args
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public'
+        and p.proname in ('emitir_fatura', 'previa_de_fatura', 'montar_linhas_de_fatura', 'cancelar_fatura', 'registrar_aditivo_de_contrato')
+      order by p.proname`,
+  );
+  expect(rows.map((r) => r.nome)).toEqual(['cancelar_fatura', 'emitir_fatura', 'montar_linhas_de_fatura', 'previa_de_fatura', 'registrar_aditivo_de_contrato']);
+  expect(rows.find((r) => r.nome === 'emitir_fatura')!.args).toBe(
+    'p_cliente uuid, p_conta uuid, p_cobrancas uuid[], p_itens_avulsos jsonb, p_vencimento date, p_observacao text, p_contrato_origem uuid, p_fechamentos uuid[], p_apontamentos uuid[]');
+  // A chamada LEGADA, exatamente como services/faturamento.ts a faz hoje.
+  const c = await montarCenario(db);
+  await parametrosSimples(db, c.espaco);
+  const n = await rpc<{ numero: number }>(db, c.dono,
+    `public.emitir_fatura($1, $2, null, $3::jsonb, current_date + 10, null, null)`,
+    [c.cliente, c.conta, JSON.stringify([{ descricao: 'Servico avulso', valor: 500 }])]);
+  expect(n.numero).toBe(1);
+});
+
+test('C49b: doutrina do nulo nas listas novas -- elemento NULO recusa nas duas listas; lista NULA e dado (vazia) -- e o id certo passa', async () => {
+  const db = await bancoComMigrationsReais();
+  const { c, f1 } = await cenarioComExcedente(db);
+  await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 100)`, [c.espaco]);
+  const avulso = await abrir(db, c, c.gestor);
+  const a = await apontar(db, c.gestor, avulso, (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d, 60);
+  const previa = (fech: string, apts: string) => comoUsuario(db, c.gestor, () => erroDe(() => db.query(
+    `select public.previa_de_fatura($1, null, null, current_date + 10, $2::uuid[], $3::uuid[])`, [c.cliente, fech, apts])));
+  //  Consegue ficar vermelha? Sim: se a contagem de 10-B/10-C passar a ignorar o
+  // NULO (ex.: `count(*)` do `unnest` em vez de `count(distinct)`), `{f1,NULL}`
+  // passaria como se fosse so `{f1}`. Ancoras positivas no fim: o mesmo id sozinho passa.
+  const eF = await previa(`{${f1},NULL}`, '{}');
+  const eA = await previa('{}', `{${a},NULL}`);
+  expect([eF.code, eA.code]).toEqual(['22023', '22023']);
+  //  Lista NULA nas duas e nada mais: a guarda 8 recusa com a mensagem de sempre
+  // (o nulo e DADO, vira vazio, e vazio nas quatro e "sem linhas").
+  const eNulas = await comoUsuario(db, c.gestor, () => erroDe(() => db.query(
+    `select public.previa_de_fatura($1, null, null, current_date + 10, null, null)`, [c.cliente])));
+  expect([eNulas.code, eNulas.message]).toEqual(['22023', 'a fatura precisa de ao menos uma cobrança ou um item avulso']);
+  expect(Number((await previaHoras(db, c, c.gestor, { fechamentos: [f1] })).total)).toBe(150);
+  expect(Number((await previaHoras(db, c, c.gestor, { apontamentos: [a] })).total)).toBe(100);
+});
