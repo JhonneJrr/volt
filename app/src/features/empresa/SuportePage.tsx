@@ -209,7 +209,7 @@ export function SuportePage() {
                       <span aria-hidden className="text-text-muted">·</span>
                       <span>{ROTULO_PRIORIDADE[ch.prioridade]}</span>
                       <span aria-hidden className="text-text-muted">·</span>
-                      <span className="num font-dado uppercase">{ch.nivel}</span>
+                      <span className="num font-dado">{ch.nivel.toUpperCase()}</span>
                       <span aria-hidden className="text-text-muted">·</span>
                       <span>{nomeDe(ch.responsavel_id)}</span>
                       <span aria-hidden className="text-text-muted">·</span>
