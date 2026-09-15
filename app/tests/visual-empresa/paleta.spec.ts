@@ -170,7 +170,7 @@ test('?novo=1 foca o primeiro campo da linha rápida em Lançamentos e limpa o p
   await expect(page).not.toHaveURL(/novo=1/);
 });
 
-test('sem gerir_pessoas: a paleta lista os 12 destinos da barra, na MESMA ordem do DOM real, e NÃO oferece Hierarquia', async ({
+test('sem gerir_pessoas: a paleta lista os 13 destinos da barra, na MESMA ordem do DOM real, e NÃO oferece Hierarquia', async ({
   page,
 }) => {
   await page.goto('/empresa/lancamentos');
@@ -187,7 +187,7 @@ test('sem gerir_pessoas: a paleta lista os 12 destinos da barra, na MESMA ordem 
   // pode acontecer antes dos 9 links existirem e devolver `[]` — corrida
   // medida na re-revisão do fix wave da revisão final (6/6 com RPC atrasada).
   const barraNaTela = page.locator('[data-nav-empresa] a');
-  await expect(barraNaTela).toHaveCount(12); // Hierarquia recolhida.
+  await expect(barraNaTela).toHaveCount(13); // Hierarquia recolhida.
   const rotulosDaBarra = await barraNaTela.allTextContents();
 
   // A aba nova, pelo NOME e na posição contratada (fim do grupo `operacao`,
@@ -211,13 +211,13 @@ test('sem gerir_pessoas: a paleta lista os 12 destinos da barra, na MESMA ordem 
   await expect(paleta).toBeVisible();
 
   const destinos = paleta.getByRole('option', { name: /^Ir para / });
-  await expect(destinos).toHaveCount(12);
+  await expect(destinos).toHaveCount(13);
   const rotulosDaPaleta = (await destinos.allTextContents()).map((rotulo) => rotulo.replace(/^Ir para /, ''));
   expect(rotulosDaPaleta).toEqual(rotulosDaBarra);
   await expect(paleta.getByRole('option', { name: 'Ir para Hierarquia' })).toHaveCount(0);
 });
 
-test('com gerir_pessoas: a paleta ganha o 13º destino, Hierarquia, no fim da lista, na MESMA ordem do DOM real', async ({
+test('com gerir_pessoas: a paleta ganha o 14º destino, Hierarquia, no fim da lista, na MESMA ordem do DOM real', async ({
   page,
 }) => {
   // Sobrescreve a RPC que o `beforeEach` deixou em `[]` — o veredito do BANCO
@@ -233,20 +233,20 @@ test('com gerir_pessoas: a paleta ganha o 13º destino, Hierarquia, no fim da li
   // Âncora auto-retentante antes da leitura de um tiro só — mesma corrida do
   // teste acima, ver comentário lá.
   const barraNaTela = page.locator('[data-nav-empresa] a');
-  await expect(barraNaTela).toHaveCount(13);
+  await expect(barraNaTela).toHaveCount(14);
   const rotulosDaBarra = await barraNaTela.allTextContents();
-  // Índice 12, não mais 11: a fase Faturamento (07/09) inseriu um item ANTES
-  // de Hierarquia (fim do grupo `operacao`, índice 7), empurrando-a mais uma
+  // Índice 13, não mais 12: a fase Suporte (14/09) inseriu um item ANTES de
+  // Hierarquia (fim do grupo `operacao`, índice 8), empurrando-a mais uma
   // posição -- Comercial [4] e Contratos [6] NÃO andam.
-  expect(rotulosDaBarra[12]).toBe('Hierarquia');
+  expect(rotulosDaBarra[13]).toBe('Hierarquia');
   expect(rotulosDaBarra[6]).toBe('Contratos');
   expect(rotulosDaBarra[7]).toBe('Faturamento');
 
   await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
   const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
   const destinos = paleta.getByRole('option', { name: /^Ir para / });
-  await expect(destinos).toHaveCount(13);
+  await expect(destinos).toHaveCount(14);
   const rotulosDaPaleta = (await destinos.allTextContents()).map((rotulo) => rotulo.replace(/^Ir para /, ''));
   expect(rotulosDaPaleta).toEqual(rotulosDaBarra);
-  await expect(destinos.nth(12)).toHaveText('Ir para Hierarquia');
+  await expect(destinos.nth(13)).toHaveText('Ir para Hierarquia');
 });

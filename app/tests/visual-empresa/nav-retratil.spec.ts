@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
-test('sem nada no localStorage: barra ABERTA, 256px, 13 itens com rótulo visível', async ({ page }) => {
+test('sem nada no localStorage: barra ABERTA, 256px, 14 itens com rótulo visível', async ({ page }) => {
   await page.goto('/empresa/pendencias');
 
   const nav = page.locator('[data-nav-empresa]');
@@ -37,17 +37,17 @@ test('sem nada no localStorage: barra ABERTA, 256px, 13 itens com rótulo visív
   expect(caixa!.width).toBeLessThanOrEqual(262);
 
   const itens = nav.locator('a');
-  // 13 desde a fase Faturamento (07/09) — a contagem sozinha é satisfeita por
+  // 14 desde a fase Suporte (14/09) — a contagem sozinha é satisfeita por
   // QUALQUER item novo, então a âncora nomeada abaixo prova que é
   // especificamente "Faturamento" o 13º, não outra coisa.
-  await expect(itens).toHaveCount(13);
+  await expect(itens).toHaveCount(14);
   await expect(nav.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   // Rótulo visível de verdade (não só no DOM) — é o que separa Aberta de Trilha.
   await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
   await expect(nav.getByText('Pendências', { exact: true })).toBeVisible();
 });
 
-test('o botão recolhe para a TRILHA de 48px, com os 13 links ainda no DOM e nomeados', async ({ page }) => {
+test('o botão recolhe para a TRILHA de 48px, com os 14 links ainda no DOM e nomeados', async ({ page }) => {
   await page.goto('/empresa/pendencias');
 
   const nav = page.locator('[data-nav-empresa]');
@@ -62,7 +62,7 @@ test('o botão recolhe para a TRILHA de 48px, com os 13 links ainda no DOM e nom
 
   // O nome acessível SOBREVIVE — `sr-only`, não removido do DOM.
   const itens = nav.locator('a');
-  await expect(itens).toHaveCount(13);
+  await expect(itens).toHaveCount(14);
   await expect(nav.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
   // …mas o rótulo já não ocupa caixa visível: `sr-only` colapsa a caixa a
@@ -84,10 +84,10 @@ test('na TRILHA cada item continua com pelo menos 44px de altura', async ({ page
 
   const itens = page.locator('[data-nav-empresa] a');
   const total = await itens.count();
-  // 13 desde a fase Faturamento (07/09) — não estava na tabela do plano da
-  // T10 (buscava só `toHaveCount`), mas é a MESMA contagem de itens da nav e
+  // 14 desde a fase Suporte (14/09) — não estava na tabela do plano da T10
+  // (buscava só `toHaveCount`), mas é a MESMA contagem de itens da nav e
   // quebra pelo mesmo motivo.
-  expect(total).toBe(13);
+  expect(total).toBe(14);
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   for (let i = 0; i < total; i += 1) {
     const caixa = await itens.nth(i).boundingBox();
@@ -186,7 +186,7 @@ test('com localStorage indisponível a página carrega ABERTA e não quebra', as
   }, CHAVE);
   await page.goto('/empresa/pendencias');
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(13);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Recolher navegação' })).toBeVisible();
 });
@@ -259,7 +259,7 @@ test('com o ACESSOR localStorage lançando em pleno uso, recolher a nav não que
   await expect.poll(async () => (await nav.boundingBox())!.width).toBeLessThanOrEqual(52);
 
   // …e a nav segue íntegra: os 13 links continuam no DOM e nomeados.
-  await expect(nav.locator('a')).toHaveCount(13);
+  await expect(nav.locator('a')).toHaveCount(14);
   await expect(nav.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
 });

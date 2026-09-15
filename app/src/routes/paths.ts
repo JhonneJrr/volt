@@ -169,6 +169,17 @@ export const paths = {
    * `empresaPerfilFiscal`.
    */
   empresaPerfilSuporte: '/empresa/perfil/suporte',
+  /**
+   * Suporte (fase Suporte, setor 8 do `docs/MAPA-DE-PROCESSOS.md`, T10) — a
+   * 14ª aba. A fila de chamados (`8.3`) com filtro por status efetivo,
+   * prioridade, responsável e estado de SLA, ordenada por "vence primeiro";
+   * a ficha do chamado abre na MESMA página por `?chamado=<id>` (T11). Ao
+   * FIM do grupo `operacao`, logo depois de "Faturamento", pelo mesmo
+   * motivo das abas anteriores: nenhum item existente muda de posição.
+   */
+  empresaSuporte: '/empresa/suporte',
+  /** Preview de DEV da aba Suporte (fase Suporte), sem sessão. Igual às outras `__preview`. */
+  previewEmpresaSuporte: '/__preview/empresa-suporte',
   /** Preview de DEV da página de Perfil (Volt Empresa), sem sessão. Igual às outras `__preview`. */
   previewEmpresaPerfil: '/__preview/empresa-perfil',
   /** Preview de DEV da casca de empresa, sem sessão. Igual às outras `__preview`. */

@@ -161,7 +161,7 @@ test('com a Gaveta FECHADA, o nav fica inalcançável por teclado (inert/aria-hi
   // filhos) — sem esperar os itens existirem, o `page.evaluate` abaixo corre
   // risco de rodar contra um `<nav>` ainda vazio (`querySelector` devolvendo
   // `null`). Ancorar nos 11 `<a>` antes de medir torna o teste determinístico.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(13);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
   await expect(page.getByRole('link', { name: 'Contratos' })).toHaveCount(1);
 
   // O primeiro item da barra não deve ser alcançável por Tab a partir do topo.
@@ -273,7 +273,7 @@ test('em viewport baixa (360×600), a Gaveta rola internamente e o toggle de tem
   // `gerir_pessoas`): o pior caso ficou MAIOR que os 608px que a tabela do
   // documento mediu com 9, o que só reforça o transbordamento que este teste
   // reproduz em 360×600.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(13);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
 
   // O `<nav>` precisa ter `overflow-y: auto` computado — sem isso o

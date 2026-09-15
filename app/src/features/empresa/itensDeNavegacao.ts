@@ -1,5 +1,5 @@
 import {
-  BarChart3, FileText, Hourglass, Landmark, LineChart, MessageSquare, PieChart, Receipt, ReceiptText, Scale,
+  BarChart3, FileText, Hourglass, Landmark, LifeBuoy, LineChart, MessageSquare, PieChart, Receipt, ReceiptText, Scale,
   ShoppingCart, Target, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
@@ -75,6 +75,11 @@ export interface ItemDeNavegacao {
  * FIM do grupo `operacao`, logo depois de "Contratos" (setor 10 do mapa,
  * spec §10.1) — para que nenhum item existente mude de posição. Nasce
  * funcional (apuração do período, prévia e emissão) — sem `emDesenvolvimento`.
+ *
+ * O 14º item, "Suporte", entrou na fase Suporte pelo mesmo motivo: ao FIM do
+ * grupo `operacao`, logo depois de "Faturamento" (setor 8 do mapa, spec
+ * §9.1) — para que nenhum item existente mude de posição. Nasce funcional
+ * (fila, abrir chamado, pegar o próximo) — sem `emDesenvolvimento`.
  */
 export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
   const itens: ItemDeNavegacao[] = [
@@ -86,6 +91,7 @@ export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
     { para: paths.empresaVendas,      rotulo: 'Vendas',      Icone: ShoppingCart,  grupo: 'operacao' },
     { para: paths.empresaContratos,   rotulo: 'Contratos',   Icone: FileText,      grupo: 'operacao' },
     { para: paths.empresaFaturamento, rotulo: 'Faturamento', Icone: ReceiptText,   grupo: 'operacao' },
+    { para: paths.empresaSuporte,     rotulo: 'Suporte',     Icone: LifeBuoy,      grupo: 'operacao' },
     { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3,     grupo: 'analise'  },
     { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart,     grupo: 'analise'  },
     { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale,         grupo: 'analise'  },

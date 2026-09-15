@@ -163,3 +163,13 @@ export const ContratosPage = lazy(() =>
 export const FaturamentoPage = lazy(() =>
   import('./FaturamentoPage').then((m) => ({ default: m.FaturamentoPage })),
 );
+
+/**
+ * `SuportePage` (fase Suporte, setor 8 do mapa, T10) — serve `empresaSuporte`.
+ * Aba nova: a fila de chamados (`8.3`), com os dois relógios de SLA por
+ * linha, "Abrir chamado" e "Pegar o próximo". Mesmo raciocínio de
+ * code-splitting das páginas acima: fora do barril estático
+ * (`features/empresa/index.ts` reexporta de forma ESTÁTICA e traria o chunk
+ * inteiro), `lazy()` próprio.
+ */
+export const SuportePage = lazy(() => import('./SuportePage').then((m) => ({ default: m.SuportePage })));

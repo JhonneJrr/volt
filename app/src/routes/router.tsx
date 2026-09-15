@@ -32,6 +32,7 @@ import {
   PendenciasPage,
   PerfilPage,
   SuporteConfigPage,
+  SuportePage,
   VendasPage,
 } from '../features/empresa/lazy';
 import App from '../App';
@@ -608,6 +609,27 @@ export const router = createBrowserRouter([
     errorElement: <RouteErro />,
     children: [{ index: true, element: <FaturamentoPage /> }],
   },
+  // Preview de DEV: a aba Suporte (fase Suporte), sem auth/realtime. Mesmo
+  // raciocínio das rotas de preview acima -- `SuportePage` chama os hooks
+  // reais de suporte, então sem um ESPAÇO ATIVO aqui ela ficaria com
+  // `espacoId: null` e nunca consultaria nada.
+  {
+    path: paths.previewEmpresaSuporte,
+    element: (
+      <ContextoEspacoAtivo.Provider
+        value={{
+          espacoId: 'usuario-mock',
+          setEspacoId: () => {},
+          ehPessoal: false,
+          usuarioId: 'usuario-mock',
+        }}
+      >
+        <AppShellEmpresa />
+      </ContextoEspacoAtivo.Provider>
+    ),
+    errorElement: <RouteErro />,
+    children: [{ index: true, element: <SuportePage /> }],
+  },
   {
     element: <ProtectedRoute />,
     // Chunk órfão pós-deploy: se um `import()` lazy (dentro do `AppLayout`
@@ -684,6 +706,9 @@ export const router = createBrowserRouter([
           // por vencimento, agrupada por cliente, com o diálogo de emissão
           // que traz a prévia antes de confirmar, o setor 10 do mapa.
           { path: paths.empresaFaturamento, element: <FaturamentoPage /> },
+          // Suporte (fase Suporte) — a 14ª aba: a fila de chamados, com os
+          // dois relógios de SLA por linha, o setor 8 do mapa.
+          { path: paths.empresaSuporte, element: <SuportePage /> },
           { path: paths.empresaDre, element: <DrePage /> },
           // Análises (Task 16) — janela de tendência (3/6/12 meses), entre
           // DRE e Orçamento (apurar → analisar → planejar na navegação).

@@ -40,14 +40,15 @@ test('os treze itens da navegação estão visíveis ao mesmo tempo', async ({ p
   await page.goto('/__preview/empresa');
 
   const itens = page.locator('[data-nav-empresa] a');
-  // 13 desde a fase Faturamento (07/09) — eram 12 desde a fase Contratos
-  // (05/09), 11 desde a fase Vendas (04/09), 10 desde a fase Comercial
-  // (03/09), 9 desde a Task 16 (Análises), 8 desde a Task 8 (Contas), 7
-  // desde a Task 4 (A pagar/A receber/Conferência viraram um item só,
-  // "Pendências") — antes eram 9 (por outro motivo).
-  await expect(itens).toHaveCount(13);
+  // 14 desde a fase Suporte (14/09) — eram 13 desde a fase Faturamento
+  // (07/09), 12 desde a fase Contratos (05/09), 11 desde a fase Vendas
+  // (04/09), 10 desde a fase Comercial (03/09), 9 desde a Task 16
+  // (Análises), 8 desde a Task 8 (Contas), 7 desde a Task 4 (A pagar/A
+  // receber/Conferência viraram um item só, "Pendências") — antes eram 9
+  // (por outro motivo).
+  await expect(itens).toHaveCount(14);
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
-  for (let i = 0; i < 13; i += 1) {
+  for (let i = 0; i < 14; i += 1) {
     await expect(itens.nth(i)).toBeVisible();
   }
 });
@@ -143,7 +144,7 @@ test('cada item de navegação tem pelo menos 44px de altura, na coluna ≥1024p
 
     const itens = page.locator('[data-nav-empresa] a');
     const total = await itens.count();
-    expect(total).toBe(13); // 13 desde a fase Faturamento (07/09) — 12 desde a fase Contratos (05/09) — 11 desde a fase Vendas (04/09) — 10 desde a fase Comercial (03/09) — 9 desde a Task 16 (Análises) — 8 desde a Task 8 (Contas) — 7 desde a Task 4 (Pendências absorveu 3 itens).
+    expect(total).toBe(14); // 14 desde a fase Suporte (14/09) — 13 desde a fase Faturamento (07/09) — 12 desde a fase Contratos (05/09) — 11 desde a fase Vendas (04/09) — 10 desde a fase Comercial (03/09) — 9 desde a Task 16 (Análises) — 8 desde a Task 8 (Contas) — 7 desde a Task 4 (Pendências absorveu 3 itens).
     await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
     for (let i = 0; i < total; i += 1) {
       const caixa = await itens.nth(i).boundingBox();

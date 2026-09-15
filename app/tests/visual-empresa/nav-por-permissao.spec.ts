@@ -62,13 +62,13 @@ async function prepararRede(
   return registro;
 }
 
-test('RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — 12 itens, não 13', async ({ page }) => {
+test('RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — 13 itens, não 14', async ({ page }) => {
   await prepararRede(page, { podeGerirPessoas: false });
 
   await page.goto('/empresa');
   await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(12);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(13);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toHaveCount(0);
@@ -94,7 +94,7 @@ test('RPC devolve [] (sem gerir_pessoas): deep link em /empresa/pessoas redireci
   expect(rede.chamouMembros, 'a guarda deixou a tela montar e disparar rede antes de redirecionar').toBe(false);
 });
 
-test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 13 itens, e a tela abre', async ({
+test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 14 itens, e a tela abre', async ({
   page,
 }) => {
   await prepararRede(page, { podeGerirPessoas: true });
@@ -102,11 +102,14 @@ test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 13 i
   await page.goto('/empresa/pessoas');
 
   await expect(page).toHaveURL(/\/empresa\/pessoas$/);
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(13);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
-  // Âncora POSITIVA (§10.2 T8): sem ela, `toHaveCount(13)` passaria com
-  // qualquer 13º item -- não necessariamente "Faturamento".
+  // Âncora POSITIVA (§10.2 T8): sem ela, `toHaveCount(14)` passaria com
+  // qualquer 14º item -- não necessariamente "Faturamento".
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
+  // Âncora POSITIVA da fase Suporte: sem ela `toHaveCount(14)` passaria com
+  // qualquer 14o item.
+  await expect(page.getByRole('link', { name: 'Suporte' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible();
 });
