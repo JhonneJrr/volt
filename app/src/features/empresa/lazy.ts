@@ -111,6 +111,16 @@ export const PerfilPage = lazy(() => import('./pages/PerfilPage').then((m) => ({
 export const FiscalPage = lazy(() => import('./pages/FiscalPage').then((m) => ({ default: m.FiscalPage })));
 
 /**
+ * `SuporteConfigPage` (fase Suporte, microprocesso `8.2`, T9) — serve
+ * `empresaPerfilSuporte`, sub-rota de Perfil, molde de `FiscalPage`. Mesmo
+ * regime de code-splitting das páginas acima: fora do barril estático,
+ * `lazy()` próprio.
+ */
+export const SuporteConfigPage = lazy(() =>
+  import('./pages/SuporteConfigPage').then((m) => ({ default: m.SuporteConfigPage })),
+);
+
+/**
  * `ComercialPage` (fase 1 de Comercial, 03/09) — serve `empresaComercial`. Aba
  * nova: carteira de clientes + funil de oportunidades, em duas sub-abas. Mesmo
  * raciocínio de code-splitting das páginas acima: fora do barril estático

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Check, KeyRound, Landmark } from 'lucide-react';
+import { Check, KeyRound, Landmark, LifeBuoy } from 'lucide-react';
 import { Button, GlassCard, Input, cn } from '../../../components/ui';
 import { useEspacoAtivo, useEspacos } from '../../../lib/espacoAtivoContexto';
 import {
@@ -215,6 +215,37 @@ export function PerfilPage() {
           <p className="font-semibold text-text-primary">Fiscal da empresa</p>
           <p className="text-sm text-text-secondary">
             Regime tributário, alíquotas e retenções — vale para a empresa inteira
+          </p>
+        </div>
+      </Link>
+
+      {/* ── Suporte da empresa (fase Suporte, T9) ────────────────────────
+          Cópia estrutural do cartão de Fiscal acima -- mesmo raciocínio: ato
+          raro de quem organiza o suporte, não rotina diária. */}
+      <Link
+        to={paths.empresaPerfilSuporte}
+        aria-label="Suporte da empresa. Expediente, feriados, metas de SLA e valor da hora avulsa."
+        className={cn(
+          'cartao-terminal flex items-center gap-4 rounded-glass border border-border-glass bg-surface p-6',
+          'text-text-primary shadow-boia',
+          'transition-[transform,box-shadow,background-color,border-color] duration-[var(--duration-base)] ease-glass',
+          'motion-reduce:transition-none',
+          'hover:bg-surface-hover hover:border-border-glass-strong hover:shadow-glass-lg hover:-translate-y-0.5',
+          'motion-reduce:hover:translate-y-0',
+          'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+          'active:translate-y-0 active:scale-[0.99]',
+        )}
+      >
+        <span
+          aria-hidden
+          className="flex size-11 shrink-0 items-center justify-center rounded-glass-sm bg-accent-soft text-accent-strong"
+        >
+          <LifeBuoy size={20} />
+        </span>
+        <div className="min-w-0">
+          <p className="font-semibold text-text-primary">Suporte da empresa</p>
+          <p className="text-sm text-text-secondary">
+            Expediente, feriados, metas de SLA e valor da hora avulsa
           </p>
         </div>
       </Link>

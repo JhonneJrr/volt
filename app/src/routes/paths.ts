@@ -161,6 +161,14 @@ export const paths = {
    * (`previa_fiscal`) antes de gravar.
    */
   empresaPerfilFiscal: '/empresa/perfil/fiscal',
+  /**
+   * Configuração do suporte (fase Suporte, microprocesso `8.2`, T9) —
+   * sub-rota de `empresaPerfil`, alcançada por um CARTÃO em `/empresa/perfil`
+   * ("Suporte da empresa"), NÃO por `itensDeNavegacao.ts`: configurar
+   * calendário, feriados, política de SLA e hora avulsa é ato raro, molde de
+   * `empresaPerfilFiscal`.
+   */
+  empresaPerfilSuporte: '/empresa/perfil/suporte',
   /** Preview de DEV da página de Perfil (Volt Empresa), sem sessão. Igual às outras `__preview`. */
   previewEmpresaPerfil: '/__preview/empresa-perfil',
   /** Preview de DEV da casca de empresa, sem sessão. Igual às outras `__preview`. */

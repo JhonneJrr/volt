@@ -31,6 +31,7 @@ import {
   PainelPage,
   PendenciasPage,
   PerfilPage,
+  SuporteConfigPage,
   VendasPage,
 } from '../features/empresa/lazy';
 import App from '../App';
@@ -704,6 +705,8 @@ export const router = createBrowserRouter([
           // Perfil, alcançada por um cartão em `/empresa/perfil`, NÃO pela
           // nav: parametrização fiscal é ato do contador, não rotina diária.
           { path: paths.empresaPerfilFiscal, element: <FiscalPage /> },
+          // Suporte (fase Suporte, microprocesso 8.2, T9) — sub-rota de Perfil, molde de Fiscal.
+          { path: paths.empresaPerfilSuporte, element: <SuporteConfigPage /> },
         ],
       },
     ],
