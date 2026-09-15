@@ -91,8 +91,14 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
   const continuar = useAbrirContinuacao();
   const [, setParams] = useSearchParams();
 
-  const nomeDe = (uid: string | null) =>
+  //  `nomeDoAutor` é para a linha do tempo (autor nulo = interação do sistema).
+  //  `nomeDoResponsavel` é para o cabeçalho: `responsavel_id` nasce nulo em
+  //  todo chamado aberto -- "Sistema" ali diria que o sistema está atendendo,
+  //  o que não é verdade. Mesmo texto que `SuportePage.tsx` usa na fila.
+  const nomeDoAutor = (uid: string | null) =>
     uid === null ? 'Sistema' : ((membros.data ?? []).find((m) => m.usuario_id === uid)?.nome ?? '—');
+  const nomeDoResponsavel = (uid: string | null) =>
+    uid === null ? 'Sem responsável' : ((membros.data ?? []).find((m) => m.usuario_id === uid)?.nome ?? '—');
 
   if (chamado.isLoading) {
     return (
@@ -147,6 +153,22 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
     return traduzirErroDeSuporte(acao.error);
   }
 
+  //  `mudar_status` cobre DOIS botões ("Aguardar cliente" e "Retomar") e
+  //  divide a caixa de erro com `mudar_prioridade` -- sem nomear a ação, um
+  //  erro de "Retomar" pareceria vir de "Mudar prioridade". `variables` (o
+  //  último argumento passado a `mutate`) diz qual foi de verdade.
+  function erroDeStatusOuPrioridade(): string | null {
+    if (!acao.isError) return null;
+    const ultima = acao.variables as AcaoNoChamado | undefined;
+    if (ultima === undefined) return null;
+    const rotulo =
+      ultima.acao === 'mudar_status' ? (ultima.status === 'aguardando_cliente' ? 'aguardar o cliente' : 'retomar o atendimento')
+      : ultima.acao === 'mudar_prioridade' ? 'mudar a prioridade'
+      : null;
+    if (rotulo === null) return null;
+    return `Não foi possível ${rotulo}: ${traduzirErroDeSuporte(acao.error)}`;
+  }
+
   return (
     <GlassCard data-testid="suporte-ficha" className="flex flex-col gap-6 p-5 sm:p-6">
       {/* ── Cabeçalho ─────────────────────────────────────────────────── */}
@@ -168,7 +190,7 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
           <span aria-hidden className="text-text-muted">·</span>
           <span>{ROTULO_PRIORIDADE[ch.prioridade]}</span>
           <span aria-hidden className="text-text-muted">·</span>
-          <span>Responsável: {nomeDe(ch.responsavel_id)}</span>
+          <span>Responsável: {nomeDoResponsavel(ch.responsavel_id)}</span>
           <span aria-hidden className="text-text-muted">·</span>
           <span>{ch.cliente?.nome ?? '—'}</span>
           <span aria-hidden className="text-text-muted">·</span>
@@ -197,7 +219,7 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
                 {deSistema ? (
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-medium text-text-muted">{ROTULO_TIPO_SISTEMA[i.tipo as keyof typeof ROTULO_TIPO_SISTEMA]}</span>
-                    <span>{nomeDe(i.autor_id)}</span>
+                    <span>{nomeDoAutor(i.autor_id)}</span>
                     <span aria-hidden>·</span>
                     <span>{i.de_valor ?? '—'} → {i.para_valor ?? '—'}</span>
                     <span aria-hidden>·</span>
@@ -211,7 +233,7 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
                       </span>
                     ) : null}
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-text-secondary">{nomeDe(i.autor_id)}</span>
+                      <span className="text-xs font-semibold text-text-secondary">{nomeDoAutor(i.autor_id)}</span>
                       <span className="num font-dado text-xs text-text-muted">{quando(i.criado_em)}</span>
                     </div>
                     <p className="text-sm whitespace-pre-wrap text-text-primary">{i.texto}</p>
@@ -282,12 +304,22 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
       <div className="flex flex-col gap-3">
         <div data-testid="suporte-acoes" className="flex flex-wrap items-center gap-2">
           {acoes.includes('aguardar_cliente') ? (
-            <Button variant="secondary" size="sm" onClick={() => acao.mutate({ acao: 'mudar_status', chamadoId: ch.id, status: 'aguardando_cliente', texto: null })}>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={acao.isPending}
+              onClick={() => acao.mutate({ acao: 'mudar_status', chamadoId: ch.id, status: 'aguardando_cliente', texto: null })}
+            >
               Aguardar cliente
             </Button>
           ) : null}
           {acoes.includes('retomar') ? (
-            <Button variant="secondary" size="sm" onClick={() => acao.mutate({ acao: 'mudar_status', chamadoId: ch.id, status: 'em_atendimento', texto: null })}>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={acao.isPending}
+              onClick={() => acao.mutate({ acao: 'mudar_status', chamadoId: ch.id, status: 'em_atendimento', texto: null })}
+            >
               Retomar
             </Button>
           ) : null}
@@ -328,6 +360,7 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
               {novaPrioridade ? (
                 <Button
                   size="sm"
+                  disabled={acao.isPending}
                   onClick={() => acao.mutate({ acao: 'mudar_prioridade', chamadoId: ch.id, prioridade: novaPrioridade, texto: null }, { onSuccess: () => setNovaPrioridade(null) })}
                 >
                   Confirmar prioridade
@@ -353,8 +386,8 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
           </p>
         ) : null}
 
-        {erroDaAcao('mudar_status', 'mudar_prioridade') ? (
-          <p role="alert" className="text-sm text-negative">{erroDaAcao('mudar_status', 'mudar_prioridade')}</p>
+        {erroDeStatusOuPrioridade() ? (
+          <p role="alert" className="text-sm text-negative">{erroDeStatusOuPrioridade()}</p>
         ) : null}
 
         {/* Os seis mini-formulários de ação, um painel só, molde do
