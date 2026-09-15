@@ -287,7 +287,11 @@ export function DialogoEmitirFatura({
           </span>
           {cobrancas.length === 0 ? (
             <p className="text-sm text-text-secondary" data-testid="fatura-dialogo-sem-cobrancas">
-              Nenhuma cobrança a faturar — esta fatura sairá só com os itens avulsos que você lançar.
+              {/* Com horas marcadas (excedente fechado ou atendimento), elas ENTRAM na
+                  fatura -- o texto não pode dizer "só com os itens avulsos". */}
+              {fechamentosSelecionados.length > 0 || apontamentosSelecionados.length > 0
+                ? 'Nenhuma cobrança a faturar — esta fatura sairá com as horas marcadas abaixo e os itens avulsos que você lançar.'
+                : 'Nenhuma cobrança a faturar — esta fatura sairá só com os itens avulsos que você lançar.'}
             </p>
           ) : (
             <ul className="flex flex-col gap-1.5 rounded-glass-sm border border-border-glass bg-surface-sunken p-3 text-sm">

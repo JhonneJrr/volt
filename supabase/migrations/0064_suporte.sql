@@ -302,6 +302,27 @@ create unique index if not exists uq_calendarios_espaco_id
 create unique index if not exists uq_calendarios_padrao
   on public.calendarios_expediente (espaco_id) where padrao;
 
+--  "HOJE" DE NEGOCIO (revisao final, I1). `current_date` segue o fuso da SESSAO,
+-- que em producao e UTC: das 21h as 24h de Brasilia o banco ja esta no dia
+-- seguinte, e o fechamento de periodo, a vigencia do contrato e a data futura
+-- do apontamento decidiriam pelo dia errado. A data de hoje e a do FUSO DO
+-- CALENDARIO PADRAO do espaco -- o mesmo fuso que o relogio de SLA ja usa --, e
+-- sem calendario padrao (ou espaco nulo) cai em 'America/Sao_Paulo'.
+-- Auxiliar interna, SEM grant. NENHUMA funcao desta fase usa `current_date`
+-- (assercao M23); as linhas herdadas das republicacoes ficam como estavam.
+create or replace function public.hoje_no_espaco(p_espaco uuid)
+returns date
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select (pg_catalog.now() at time zone coalesce(
+            (select c.fuso from public.calendarios_expediente c
+              where c.espaco_id = p_espaco and c.padrao),
+            'America/Sao_Paulo'))::date;
+$$;
+
 --  `feriados` (4.5). Feriado suspende o DIA INTEIRO. Meio expediente e janela
 -- menor, nao feriado.
 create table if not exists public.feriados (
@@ -898,7 +919,8 @@ begin
     v_setor   := v_orig.setor_id;
     --  O contrato so e copiado se AINDA estiver em vigor hoje: continuacao de
     -- chamado de contrato encerrado nasce avulsa (tempo e material, 3 P4).
-    v_contrato := case when coalesce(public.contrato_em_vigor_em(v_orig.contrato_id, current_date), false)
+    v_contrato := case when coalesce(public.contrato_em_vigor_em(v_orig.contrato_id,
+                                                                 public.hoje_no_espaco(v_orig.espaco_id)), false)
                        then v_orig.contrato_id end;
   else
     v_cliente  := p_cliente;
@@ -935,7 +957,7 @@ begin
     if not found then
       raise exception '%', c_contrato_alheio using errcode = '22023';
     end if;
-    if not coalesce(public.contrato_em_vigor_em(v_contrato, current_date), false) then
+    if not coalesce(public.contrato_em_vigor_em(v_contrato, public.hoje_no_espaco(v_espaco)), false) then
       raise exception '%', c_contrato_fora using errcode = '22023';
     end if;
     v_setor := coalesce(v_setor, v_ct.setor_id);
@@ -1280,7 +1302,11 @@ begin
 
   select ch.id into v_id from public.chamados ch
    where ch.espaco_id = v_espaco and ch.setor_id = p_setor and ch.responsavel_id is null
-     and ch.status in ('novo', 'em_atendimento', 'aguardando_cliente')
+     --  SO O ACIONAVEL (revisao final, I2): o pausado em `aguardando_cliente` fica
+     -- fora -- nao ha o que fazer ate o cliente responder, e o `resolucao_vence_em`
+     -- dele esta congelado no valor de antes da pausa e ordenaria cedo demais. O
+     -- MESMO recorte do indice parcial `idx_chamados_vence_primeiro`.
+     and ch.status in ('novo', 'em_atendimento')
    order by ch.resolucao_vence_em, ch.numero
    limit 1
    for update skip locked;
@@ -1380,6 +1406,7 @@ declare
   c_via_interna constant text := U&'a homologa\00E7\00E3o vem do cliente -- a via n\00E3o pode ser interna';
   c_transicao   constant text := U&'s\00F3 se homologa chamado resolvido e ainda n\00E3o encerrado';
   c_alheio      constant text := U&'o contato escolhido n\00E3o \00E9 deste cliente';
+  c_inativo     constant text := U&'o contato escolhido est\00E1 inativo -- quem homologa precisa responder pelo cliente hoje';
   v_uid uuid := (select auth.uid());
   v_ch  public.chamados%rowtype;
 begin
@@ -1399,6 +1426,12 @@ begin
   if not exists (select 1 from public.cliente_contatos cc
                   where cc.id = p_contato and cc.espaco_id = v_ch.espaco_id and cc.cliente_id = v_ch.cliente_id) then
     raise exception '%', c_alheio using errcode = '22023';
+  end if;
+  --  O CONTATO INATIVO NAO HOMOLOGA (revisao final, m1): a mesma regra de
+  -- `abrir_chamado` (`cc.ativo`). Mensagem propria, depois da de "outro cliente".
+  --  `ativo` e not null; o `coalesce` fecha mesmo assim (doutrina do nulo).
+  if not coalesce((select cc.ativo from public.cliente_contatos cc where cc.id = p_contato), false) then
+    raise exception '%', c_inativo using errcode = '22023';
   end if;
   update public.chamados ch
      set status = 'encerrado', encerrado_em = pg_catalog.now(), homologado_em = pg_catalog.now(),
@@ -1927,8 +1960,9 @@ end $$;
 --  AS CINCO GUARDAS DE ARGUMENTO DO APONTAMENTO, comuns a `apontar` e
 -- `corrigir_apontamento` (revisao da T5). Auxiliar interna, SEM grant. A perna
 -- `is null` vem explicita e primeiro em cada uma.
+--  `p_espaco` (revisao final, I1): a data futura e decidida pelo hoje do espaco.
 create or replace function public.exigir_argumentos_de_apontamento(
-  p_data date, p_minutos integer, p_descricao text, p_faturavel boolean)
+  p_espaco uuid, p_data date, p_minutos integer, p_descricao text, p_faturavel boolean)
 returns void
 language plpgsql
 stable
@@ -1945,7 +1979,7 @@ begin
   if p_data is null then
     raise exception '%', c_sem_data using errcode = '22023';
   end if;
-  if p_data > current_date then
+  if p_data > public.hoje_no_espaco(p_espaco) then
     raise exception '%', c_futura using errcode = '22023';
   end if;
   if p_minutos is null or p_minutos not between 1 and 1440 then
@@ -2032,7 +2066,7 @@ begin
     raise exception '%', c_sem_chamado using errcode = 'P0002';
   end if;
   v_ch := public.chamado_para_escrita(p_chamado, 'atender_chamados'::public.permissao_cargo);
-  perform public.exigir_argumentos_de_apontamento(p_data, p_minutos, p_descricao, p_faturavel);
+  perform public.exigir_argumentos_de_apontamento(v_ch.espaco_id, p_data, p_minutos, p_descricao, p_faturavel);
   if v_ch.status = 'cancelado' then
     raise exception '%', c_cancelado using errcode = '55000';
   end if;
@@ -2146,7 +2180,7 @@ declare
   v_ch     public.chamados%rowtype;
 begin
   v_ap := public.apontamento_para_escrita(p_apontamento);
-  perform public.exigir_argumentos_de_apontamento(p_data, p_minutos, p_descricao, p_faturavel);
+  perform public.exigir_argumentos_de_apontamento(v_ap.espaco_id, p_data, p_minutos, p_descricao, p_faturavel);
   --  O NULO DE `chamado_id` E DADO: apontamento de projeto nao tem chamado; o
   -- de `contrato_id` a auxiliar trata (nada a travar).
   if v_ap.chamado_id is not null then
@@ -2268,6 +2302,7 @@ declare
   c_nao_terminou  constant text := U&'o per\00EDodo ainda n\00E3o terminou';
   c_ja_fechado    constant text := U&'este per\00EDodo j\00E1 est\00E1 fechado';
   c_anterior_ini  constant text := U&'feche antes o per\00EDodo anterior, que come\00E7a em ';
+  c_pos_fim       constant text := U&'este per\00EDodo come\00E7a depois do fim do contrato -- n\00E3o h\00E1 o que fechar';
   v_uid       uuid := (select auth.uid());
   v_ct        public.contratos%rowtype;
   v_per       record;
@@ -2320,7 +2355,14 @@ begin
   if v_per.periodo_inicio is distinct from p_periodo_inicio then
     raise exception '%', c_desalinhado using errcode = '22023';
   end if;
-  if v_per.periodo_fim >= current_date then
+  --  O FIM DO CONTRATO (revisao final, I3): periodo que COMECA depois de
+  -- `data_fim` nao existe. O periodo que CONTEM `data_fim` fecha inteiro, sem pro
+  -- rata. `data_fim` nula e dado: contrato sem fim, nenhuma recusa aqui.
+  if v_ct.data_fim is not null and p_periodo_inicio > v_ct.data_fim then
+    raise exception '%', c_pos_fim using errcode = '22023';
+  end if;
+  --  "Terminou" pelo hoje DO ESPACO, nunca pelo dia da sessao (I1, M23).
+  if v_per.periodo_fim >= public.hoje_no_espaco(v_ct.espaco_id) then
     raise exception '%', c_nao_terminou using errcode = '22023';
   end if;
   --  NAO SE PULA PERIODO (7.4). `v_ant` nulo cairia no `not exists` e RECUSA.
@@ -2544,6 +2586,7 @@ declare
   v_sit   public.evento_fechamento;
   v_ini   date;
   v_n     integer := 0;
+  v_hoje  date;
 begin
   if v_uid is null then
     raise exception '%', c_sem_sessao using errcode = '28000';
@@ -2563,7 +2606,13 @@ begin
   if v_ct.horas_franquia_periodo is null or v_passo is null then
     return;
   end if;
-  while ((v_ct.data_inicio + (v_k + 1) * v_passo)::date - 1) < current_date and v_k <= 1200 and v_n < 120 loop
+  --  O hoje DO ESPACO (revisao final, I1), e o FIM DO CONTRATO (I3): o laco para
+  -- no primeiro periodo que comeca depois de `data_fim` -- esse periodo nao
+  -- existe. O que CONTEM `data_fim` ainda entra. `data_fim` nula e dado: sem fim.
+  v_hoje := public.hoje_no_espaco(v_ct.espaco_id);
+  while ((v_ct.data_inicio + (v_k + 1) * v_passo)::date - 1) < v_hoje
+        and (v_ct.data_fim is null or (v_ct.data_inicio + v_k * v_passo)::date <= v_ct.data_fim)
+        and v_k <= 1200 and v_n < 120 loop
     --  `v_ini` e nao `periodo_inicio` no where: a coluna OUT tem o MESMO nome da
     -- coluna da tabela, e o plpgsql recusa a referencia ambigua em runtime.
     v_ini := (v_ct.data_inicio + v_k * v_passo)::date;
@@ -4860,6 +4909,7 @@ grant update (cliente_id, setor_id, titulo, objeto, status, valor_periodo,
 revoke all on function public.janelas_de_expediente_validas(jsonb) from public, anon, authenticated;
 revoke all on function public.passo_da_periodicidade(text) from public, anon, authenticated;
 revoke all on function public.contrato_em_vigor_em(uuid, date) from public, anon, authenticated;
+revoke all on function public.hoje_no_espaco(uuid) from public, anon, authenticated;
 revoke all on function public.membro_pode_no_setor(uuid, uuid, uuid, public.permissao_cargo) from public, anon, authenticated;
 revoke all on function public.semear_suporte_do_espaco(uuid) from public, anon, authenticated;
 revoke all on function public.gatilho_semear_suporte() from public, anon, authenticated;
@@ -4940,7 +4990,7 @@ revoke all on public.contrato_fechamento_eventos from anon;
 --  AUXILIARES SEM GRANT.
 revoke all on function public.periodo_do_contrato(uuid, date) from public, anon, authenticated;
 revoke all on function public.apontamento_para_escrita(uuid) from public, anon, authenticated;
-revoke all on function public.exigir_argumentos_de_apontamento(date, integer, text, boolean) from public, anon, authenticated;
+revoke all on function public.exigir_argumentos_de_apontamento(uuid, date, integer, text, boolean) from public, anon, authenticated;
 revoke all on function public.exigir_data_fora_do_fechado(uuid, date) from public, anon, authenticated;
 
 --  AS NOVE RPCs. `revoke` ANTES do `grant`, ASSINATURA COMPLETA.
@@ -5143,7 +5193,7 @@ declare
   c_internas constant text[] := array['somar_minutos','minutos_entre','snapshot_de_politica',
     'vencimentos_pelo_snapshot','chamado_para_escrita','exigir_gerir_suporte',
     'janelas_de_expediente_validas','passo_da_periodicidade','contrato_em_vigor_em',
-    'membro_pode_no_setor','semear_suporte_do_espaco','gatilho_semear_suporte'];
+    'membro_pode_no_setor','semear_suporte_do_espaco','gatilho_semear_suporte','hoje_no_espaco'];
 begin
   -- M10. CHAMADOS E INTERACOES: RLS ligada, seladas, select concedido, anon sem nada.
   foreach v_tab in array array['chamados', 'chamado_interacoes'] loop
@@ -5328,6 +5378,31 @@ begin
    where n.nspname = 'public' and p.proname = any (c_internas)
      and ( has_function_privilege('authenticated', p.oid, 'EXECUTE') or p.proacl is null );
   if v_n <> 0 then raise exception '0064 M15: % auxiliares da T5 com execute para authenticated', v_n; end if;
+
+  -- M23. "HOJE" E O DO ESPACO (revisao final, I1): NENHUMA funcao nova da T3/T4/T5
+  --      usa `current_date` -- vermelha se alguem trouxer de volta o dia da
+  --      sessao (UTC em producao). As republicacoes da T6 ficam fora: as linhas
+  --      com `current_date` delas sao herdadas das versoes vivas.
+  --      ANCORA: as QUATRO que decidem data chamam `public.hoje_no_espaco(` --
+  --      vermelha se a checagem acima passar vazia porque a data sumiu do corpo.
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = any (c_rpcs || c_internas || array['abrir_chamado','responder_chamado',
+       'mudar_status_chamado','escalonar_chamado','atribuir_chamado','pegar_proximo_chamado',
+       'mudar_prioridade_chamado','resolver_chamado','homologar_chamado','reabrir_chamado',
+       'salvar_calendario','salvar_feriado','remover_feriado','salvar_politica_sla',
+       'definir_configuracao_suporte','previa_de_vencimentos','somar_minutos','minutos_entre',
+       'snapshot_de_politica','vencimentos_pelo_snapshot','chamado_para_escrita',
+       'exigir_gerir_suporte','contrato_em_vigor_em','membro_pode_no_setor',
+       'semear_suporte_do_espaco','gatilho_semear_suporte','hoje_no_espaco'])
+     and pg_catalog.pg_get_functiondef(p.oid) ~* '\mcurrent_date\M';
+  if v_n <> 0 then raise exception '0064 M23: % funcoes desta fase usam current_date', v_n; end if;
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('abrir_chamado', 'exigir_argumentos_de_apontamento',
+                       'fechar_periodo_de_horas', 'periodos_a_fechar')
+     and pg_catalog.pg_get_functiondef(p.oid) like '%public.hoje_no_espaco(%';
+  if v_n <> 4 then raise exception '0064 M23: ancora -- % das 4 funcoes de data chamam hoje_no_espaco', v_n; end if;
 end $$;
 
 -- === Bloco M-T6 ===

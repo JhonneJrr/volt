@@ -207,6 +207,10 @@ primeiro (os dois verbos, uma instrução por verbo — mais que isso levanta
 (que recusa se qualquer uma das doze tabelas já existir) e a janela **fora
 do expediente**.
 
+🔴 **No pré-voo, rode também** `select max(sla_horas) from public.contratos;`
+— **PARE se o valor passar de 35.791.394**: a migração de `sla_horas` para
+política calcula `sla_horas*60` em `integer`, e acima disso estoura.
+
 **Por que só você:** exige autorização explícita na hora, naquela conversa —
 nenhum plano deste repo autoriza aplicação sozinho.
 
@@ -324,7 +328,9 @@ funcionalidade está no ar e inalcançável.
 ### 53. Dar `atender_chamados` e `gerir_suporte` aos cargos que não são o Admin
 
 **É de OPERAÇÃO, não de revisão.** O Admin recebe os dois verbos pela
-migration `0063`; mais ninguém — só o nível 1 protegido. Mesma família do
+migration `0064` (Bloco L2, a concessão retroativa) — a `0063` só acrescenta
+os dois valores ao enum, então logo depois dela os cargos ainda **não** têm os
+verbos, e isso não é defeito. Mais ninguém recebe — só o nível 1 protegido. Mesma família do
 item 38 (`parametrizar_fiscal`/`gerir_clientes`), do item 24 (`faturar`/
 `creditar_fatura`) e do `editar_alheio` (item 4, acima). Tela: `/empresa/cargos`.
 

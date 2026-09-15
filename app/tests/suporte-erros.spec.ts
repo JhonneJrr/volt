@@ -15,6 +15,16 @@ test('22023 com mensagem pronta -- sai crua (a RPC já escreve para humano)', ()
   expect(traduzirErroDeSuporte(erro)).toBe('o chamado precisa de um título');
 });
 
+test('22023 -- as DUAS mensagens novas da revisao final (contato inativo na homologacao, periodo depois do fim do contrato) saem cruas', () => {
+  //  Consegue ficar vermelha? Sim: se o tradutor passar a usar tabela fixa sem
+  // estas chaves, cairia no generico. Os literais sao os de `0064_suporte.sql`
+  // (`c_inativo` de homologar_chamado, `c_pos_fim` de fechar_periodo_de_horas).
+  const inativo = 'o contato escolhido está inativo -- quem homologa precisa responder pelo cliente hoje';
+  const posFim = 'este período começa depois do fim do contrato -- não há o que fechar';
+  expect(traduzirErroDeSuporte({ code: '22023', message: inativo })).toBe(inativo);
+  expect(traduzirErroDeSuporte({ code: '22023', message: posFim })).toBe(posFim);
+});
+
 test('P0002 -- a MESMA mensagem para "não encontrado" e "de outra empresa" sai crua', () => {
   // Molde exato de `chamado_para_escrita`/`apontamento_para_escrita`: a
   // doutrina do oráculo (determinação 3) faz as duas causas responderem com

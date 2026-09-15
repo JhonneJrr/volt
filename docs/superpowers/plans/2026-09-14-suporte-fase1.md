@@ -9739,13 +9739,14 @@ select count(*) as contratos_com_sla from public.contratos where sla_horas is no
 select count(*) as rascunhos_com_sla from public.contratos where sla_horas is not null and numero is null;
 select count(*) as empresas from public.espacos where not pessoal;
 select count(*) as admins from public.cargos where nivel = 1 and protegido;
+select max(sla_horas) as maior_sla_horas from public.contratos;
 select p.proname, pg_get_function_identity_arguments(p.oid) as args
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'public'
    and p.proname in ('montar_linhas_de_fatura','emitir_fatura','previa_de_fatura','cancelar_fatura','registrar_aditivo_de_contrato')
  order by 1;
 ```
-🔴 **PARE se** qualquer das cinco tiver **duas** linhas (sobrecarga viva) ou se as assinaturas não forem as de `0060:670`, `0062:2058`, `0062:2482`, `0062:2692` e `0058:276`.
+🔴 **PARE se** `maior_sla_horas` passar de **35.791.394** (a migração de `sla_horas` calcula `sla_horas*60` em `integer` e estoura), ou se qualquer das cinco tiver **duas** linhas (sobrecarga viva) ou se as assinaturas não forem as de `0060:670`, `0062:2058`, `0062:2482`, `0062:2692` e `0058:276`.
 
 - [ ] **Passo 2 — Ensaio a seco.** Imprimir a lista de instruções que o aplicador separou da `0064` e conferir **uma a uma** contra o arquivo, contando o total esperado **antes** de ler o relatado (a `0019` perdeu 10 de 24 em silêncio). 🔴 **A `0064` tem dezenas de `do $$ … $$;` e mais de quarenta corpos de função: é o pior caso do separador. Divergência → PARE.**
 

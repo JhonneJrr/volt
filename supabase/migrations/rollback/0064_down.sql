@@ -1482,7 +1482,7 @@ drop function if exists public.corrigir_apontamento(uuid, date, integer, text, b
 drop function if exists public.apontamento_para_escrita(uuid);
 drop function if exists public.apontar(uuid, date, integer, text, boolean);
 drop function if exists public.exigir_data_fora_do_fechado(uuid, date);
-drop function if exists public.exigir_argumentos_de_apontamento(date, integer, text, boolean);
+drop function if exists public.exigir_argumentos_de_apontamento(uuid, date, integer, text, boolean);
 drop function if exists public.periodo_do_contrato(uuid, date);
 drop table if exists public.contrato_fechamento_eventos;
 drop table if exists public.contrato_saldo_consumos;
@@ -1552,6 +1552,7 @@ alter table public.cargos drop column if exists fator_consumo_horas;
 drop table if exists public.politica_sla_metas;
 drop table if exists public.politicas_sla;
 drop table if exists public.feriados;
+drop function if exists public.hoje_no_espaco(uuid);
 drop table if exists public.calendarios_expediente;
 drop table if exists public.suporte_configuracoes;
 drop table if exists public.cliente_contatos;

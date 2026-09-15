@@ -32,6 +32,21 @@ export function sqlDa(arquivo: string): string {
 
 const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
 
+/**
+ * O banco com as migrations e a SESSAO no fuso de Sao Paulo (revisao final, I1).
+ * Desde a correcao, as RPCs decidem "hoje" pelo fuso do calendario padrao do
+ * espaco (o seed nasce em 'America/Sao_Paulo'), e as fabricas deste arquivo
+ * escrevem datas relativas a `current_date`. O fuso da sessao do PGlite vem da
+ * maquina (UTC no CI): sem este `set`, das 21h as 24h de Brasilia um
+ * `apontar(current_date)` seria "data futura" e a suite ficaria vermelha so a
+ * noite. O caso C50 troca o fuso da sessao DE PROPOSITO para provar a correcao.
+ */
+async function banco(): Promise<PGlite> {
+  const db = await bancoComMigrationsReais();
+  await db.query(`set timezone = 'America/Sao_Paulo'`);
+  return db;
+}
+
 export type Cenario = {
   espaco: string;
   dono: string;
@@ -142,6 +157,8 @@ export async function contratoVigente(
     periodicidade?: 'mensal' | 'trimestral' | 'semestral' | 'anual' | 'unica';
     /** Padrao: `current_date - 120`. */
     inicioExpr?: string;
+    /** Padrao: `null` (contrato sem fim). Expressao SQL escrita pelo teste. */
+    fimExpr?: string;
     franquia?: number | null;
     teto?: number | null;
     validade?: number | null;
@@ -153,11 +170,11 @@ export async function contratoVigente(
     `insert into public.contratos
        (espaco_id, cliente_id, setor_id, titulo, numero, status, valor_periodo, periodicidade,
         dia_vencimento, data_inicio, vigente_desde, horas_franquia_periodo, saldo_teto_percentual,
-        saldo_validade_periodos, valor_hora_excedente, politica_sla_id)
+        saldo_validade_periodos, valor_hora_excedente, politica_sla_id, data_fim)
      values ($1, $2, $3, $4, $5, 'vigente'::public.status_contrato, 1000, $6, 10,
              (${o.inicioExpr ?? 'current_date - 120'})::date,
              (${o.inicioExpr ?? 'current_date - 120'})::date,
-             $7, $8, $9, $10, $11)
+             $7, $8, $9, $10, $11, (${o.fimExpr ?? 'null'})::date)
      returning id`,
     [
       c.espaco, o.cliente ?? c.cliente, o.setor === undefined ? c.setorA : o.setor,
@@ -173,7 +190,7 @@ export async function contratoVigente(
 test('C1: a 0063 e a 0064 aplicam em ordem, sem 55P04, com os sete enums e os dois verbos USADOS', async () => {
   // Fica vermelha por: verbo usado na 0063 (55P04), enum com valor a menos, ou
   // a 0064 abortando no pre-voo num banco que tem a 0063.
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { rows } = await db.query<{ tipo: string; n: number }>(
     `select t.typname as tipo, count(*)::int as n from pg_type t join pg_enum e on e.enumtypid = t.oid
       where t.typname in ('origem_chamado','prioridade_chamado','nivel_atendimento','status_chamado',
@@ -198,7 +215,7 @@ test('C1: a 0063 e a 0064 aplicam em ordem, sem 55P04, com os sete enums e os do
 
 // ── C2 ──────────────────────────────────────────────────────────────────────
 test('C2: as cinco tabelas de configuracao sao SELADAS -- insert direto levanta 42501, e o select do mesmo usuario le o seed', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   // Ancora positiva: o gestor LE o calendario semeado pelo gatilho.
   const lidos = await comoUsuario(db, c.gestor, () =>
@@ -275,7 +292,7 @@ test('C3: contratos.sla_horas vira politica em horas CORRIDAS na prioridade norm
 
 // ── C4 ──────────────────────────────────────────────────────────────────────
 test('C4: empresa NOVA nasce com calendario, politica de quatro metas e configuracao -- e o espaco PESSOAL nao ganha nada', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const admin = await criarUsuario(db, { email: `admin-${randomUUID().slice(0, 8)}@sup064.local` });
   const { rows } = await comoUsuario(db, admin, () =>
     db.query<{ id: string }>(`select public.criar_espaco_empresa('Empresa Nova', '33000167000101') as id`),
@@ -295,7 +312,7 @@ test('C4: empresa NOVA nasce com calendario, politica de quatro metas e configur
 
 // ── C5 ──────────────────────────────────────────────────────────────────────
 test('C5: cliente_contatos -- gerir_clientes escreve; o atendente sem ele NAO escreve pela tabela; ninguem apaga', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const inserir = (uid: string) =>
     comoUsuario(db, uid, () =>
@@ -331,7 +348,7 @@ test('C5: cliente_contatos -- gerir_clientes escreve; o atendente sem ele NAO es
 
 // ── C6 ──────────────────────────────────────────────────────────────────────
 test('C6: as duas listas de grant de coluna de contratos tem as cinco colunas NOVAS e as ANTIGAS -- e pedido_id continua fora', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const { rows } = await comoUsuario(db, c.dono, () =>
     db.query<{ id: string }>(
@@ -356,7 +373,7 @@ test('C6: as duas listas de grant de coluna de contratos tem as cinco colunas NO
 
 // ── C7 ──────────────────────────────────────────────────────────────────────
 test('C7: a 0064 NAO e reaplicavel -- o pre-voo recusa com 55000 e nada muda', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const antes = (await db.query<{ n: number }>(`select count(*)::int as n from public.calendarios_expediente`)).rows[0].n;
   const e = await erroDe(() => db.exec(sqlDa('0064_suporte.sql')));
   expect(e.message).toMatch(/0064: a tabela .* ja existe/);
@@ -366,7 +383,7 @@ test('C7: a 0064 NAO e reaplicavel -- o pre-voo recusa com 55000 e nada muda', a
 
 // ── C8 ──────────────────────────────────────────────────────────────────────
 test('C8: o pacote de horas e coerente por constraint -- unica com franquia e franquia sem valor recusam, o completo passa', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const tentar = (periodicidade: string, franquia: number | null, teto: number | null, validade: number | null, valor: number | null) =>
     db.query(
@@ -386,7 +403,7 @@ test('C8: o pacote de horas e coerente por constraint -- unica com franquia e fr
 
 // ── C9 ──────────────────────────────────────────────────────────────────────
 test('C9: janelas de expediente validas por funcao imutavel -- sobreposicao e semana vazia recusam', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const semana = (seg: unknown) =>
     JSON.stringify({ dom: [], seg, ter: [], qua: [], qui: [], sex: [], sab: [] });
@@ -401,7 +418,7 @@ test('C9: janelas de expediente validas por funcao imutavel -- sobreposicao e se
 });
 
 test('C9b: cargos.fator_consumo_horas nasce 1 e respeita a faixa 0,1 a 10', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const { rows } = await db.query<{ f: string }>(
     `select fator_consumo_horas::text as f from public.cargos where espaco_id = $1 limit 1`, [c.espaco],
@@ -551,7 +568,7 @@ async function politicaCorrida(db: PGlite, c: Cenario): Promise<string> {
 
 // ── C10 / C11 ───────────────────────────────────────────────────────────────
 test('C10: somar_minutos da a MESMA resposta que o espelho TS, caso a caso da tabela compartilhada', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   expect(CASOS.somar.length).toBe(8); // ancora: a tabela foi lida
   for (const caso of CASOS.somar) {
@@ -574,7 +591,7 @@ test('C10: somar_minutos da a MESMA resposta que o espelho TS, caso a caso da ta
 });
 
 test('C11: minutos_entre da a MESMA resposta que o espelho TS -- e a pausa atravessando a mudanca de horario vale 120', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   expect(CASOS.entre.length).toBe(4);
   for (const caso of CASOS.entre) {
@@ -594,7 +611,7 @@ test('C11: minutos_entre da a MESMA resposta que o espelho TS -- e a pausa atrav
 
 // ── C12 / C13 ───────────────────────────────────────────────────────────────
 test('C12: salvar_calendario valida o fuso contra o catalogo, exige gerir_suporte e mantem UM padrao', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const janelas = JSON.stringify(CASOS.calendarios.padrao_sp.janelas);
   const salvar = (uid: string, fuso: string, padrao: boolean) =>
@@ -619,7 +636,7 @@ test('C12: salvar_calendario valida o fuso contra o catalogo, exige gerir_suport
 });
 
 test('C13: salvar_politica_sla exige as QUATRO prioridades e resolucao >= primeira resposta', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const { rows } = await db.query<{ cal: string }>(
     `select id as cal from public.calendarios_expediente where espaco_id = $1 and padrao`, [c.espaco]);
@@ -642,7 +659,7 @@ test('C13: salvar_politica_sla exige as QUATRO prioridades e resolucao >= primei
 
 // ── C14 ─────────────────────────────────────────────────────────────────────
 test('C14: abrir_chamado copia o snapshot, calcula os vencimentos pelo calendario, numera, registra a abertura -- e cria o contato que o atendente NAO cria pela tabela', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
   const ch = await chamado(db, id);
@@ -674,7 +691,7 @@ test('C14: abrir_chamado copia o snapshot, calcula os vencimentos pelo calendari
 
 // ── C15 ─────────────────────────────────────────────────────────────────────
 test('C15: contrato que ainda NAO esta em vigor, ou de outro cliente, e recusado -- o em vigor e aceito e da o setor', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const futuro = await contratoVigente(db, c, { numero: 1, inicioExpr: 'current_date + 10' });
   const alheio = await contratoVigente(db, c, { numero: 2, cliente: c.cliente2 });
@@ -687,7 +704,7 @@ test('C15: contrato que ainda NAO esta em vigor, ou de outro cliente, e recusado
 
 // ── C16 / C17 ───────────────────────────────────────────────────────────────
 test('C16: nota interna NAO cumpre a primeira resposta; a resposta publica cumpre e tira de novo', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
   await rpc(db, c.atendenteA, `public.responder_chamado($1, 'Vou verificar o driver', false)`, [id]);
@@ -705,7 +722,7 @@ test('C16: nota interna NAO cumpre a primeira resposta; a resposta publica cumpr
 });
 
 test('C17: aguardando_cliente sem resposta publica e recusado PELA GUARDA DA RESPOSTA -- com a resposta, pausa', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
   //  Pela RPC nao ha como chegar a `em_atendimento` sem resposta publica (§5.2,
@@ -727,7 +744,7 @@ test('C17: aguardando_cliente sem resposta publica e recusado PELA GUARDA DA RES
 
 // ── C18 / C19 / C20 ─────────────────────────────────────────────────────────
 test('C18: a pausa empurra SO a resolucao, pelos minutos pausados, a partir da abertura', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   await politicaCorrida(db, c);
   const id = await abrir(db, c, c.atendenteA);
@@ -745,7 +762,7 @@ test('C18: a pausa empurra SO a resolucao, pelos minutos pausados, a partir da a
 });
 
 test('C19: mudar a prioridade PRESERVA a pausa acumulada e nao recalcula a primeira resposta cumprida', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   await politicaCorrida(db, c);
   const id = await abrir(db, c, c.atendenteA);
@@ -763,7 +780,7 @@ test('C19: mudar a prioridade PRESERVA a pausa acumulada e nao recalcula a prime
 });
 
 test('C20: editar a politica NAO muda o chamado aberto -- e o chamado aberto DEPOIS usa a meta nova', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   await politicaCorrida(db, c);
   const velho = await abrir(db, c, c.atendenteA);
@@ -786,7 +803,7 @@ test('C20: editar a politica NAO muda o chamado aberto -- e o chamado aberto DEP
 
 // ── C21 / C22 / C23 / C24 ───────────────────────────────────────────────────
 test('C21: transicoes fora do desenho sao recusadas PELA GUARDA DE TRANSICAO -- cada negativa conferida pela MENSAGEM -- e a resposta publica e a unica porta de novo para em_atendimento', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
   const contato = (await chamado(db, id)).contato_id;
@@ -830,7 +847,7 @@ async function resolvido(db: PGlite, c: Cenario): Promise<string> {
 }
 
 test('C22: resolvido ha mais de dias_para_encerrar e ENCERRADO para leitura e escrita -- a coluna crua continua resolvido', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await resolvido(db, c);
   // Ancora: dentro do prazo a view diz resolvido e a resposta passa.
@@ -850,7 +867,7 @@ test('C22: resolvido ha mais de dias_para_encerrar e ENCERRADO para leitura e es
 });
 
 test('C23: chamado de continuacao copia cliente, contato e setor do encerrado -- e nao nasce de chamado vivo', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const vivo = await abrir(db, c, c.atendenteA);
   expect((await abrirErro(db, c, c.atendenteA, { cliente: null, novoContato: null, setor: null, continuacaoDe: vivo })).code).toBe('22023');
@@ -864,7 +881,7 @@ test('C23: chamado de continuacao copia cliente, contato e setor do encerrado --
 });
 
 test('C24: o numero retenta a colisao 23505 ate cinco vezes -- quatro colisoes passam, cinco derrubam', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   //  SEQUENCIA, e nao tabela: `nextval` NAO volta no rollback do subbloco da RPC,
   // entao ela conta as TENTATIVAS de verdade.
@@ -893,7 +910,7 @@ test('C24: o numero retenta a colisao 23505 ate cinco vezes -- quatro colisoes p
 
 // ── C25 / C26 / C27 ─────────────────────────────────────────────────────────
 test('C25: escopo setor LE o chamado do seu setor e NAO le o do outro -- com releitura pelo dono', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const doA = await abrir(db, c, c.atendenteA, { setor: c.setorA });
   const doB = await abrir(db, c, c.atendenteB, { setor: c.setorB });
@@ -910,7 +927,7 @@ test('C25: escopo setor LE o chamado do seu setor e NAO le o do outro -- com rel
 });
 
 test('C26: escopo proprios LE o que criou e o que e responsavel -- e NAO o do colega do mesmo setor', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const meu = await abrir(db, c, c.proprio, { setor: c.setorA });
   const doColega = await abrir(db, c, c.atendenteA, { setor: c.setorA });
@@ -924,7 +941,7 @@ test('C26: escopo proprios LE o que criou e o que e responsavel -- e NAO o do co
 });
 
 test('C27: chamados e interacoes sao SELADAS -- insert e update diretos levantam 42501, e o select funciona', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
   const tentar = (sql: string, params: unknown[]) => comoUsuario(db, c.atendenteA, () => erroDe(() => db.query(sql, params)));
@@ -937,7 +954,7 @@ test('C27: chamados e interacoes sao SELADAS -- insert e update diretos levantam
 
 // ── C28 / C29 / C30 ─────────────────────────────────────────────────────────
 test('C28: atribuir exige o verbo NO SETOR do chamado; pegar_proximo pega o que VENCE PRIMEIRO', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const normal = await abrir(db, c, c.gestor, { setor: c.setorA, prioridade: 'normal' });
   const urgente = await abrir(db, c, c.gestor, { setor: c.setorA, prioridade: 'urgente' });
@@ -951,7 +968,7 @@ test('C28: atribuir exige o verbo NO SETOR do chamado; pegar_proximo pega o que 
 });
 
 test('C29: escalonar exige motivo e nivel diferente -- e NAO mexe no SLA', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
   const antes = await chamado(db, id);
@@ -968,7 +985,7 @@ test('C29: escalonar exige motivo e nivel diferente -- e NAO mexe no SLA', async
 });
 
 test('C30: resolver exige solucao; homologar exige contato do cliente e encerra; reabrir no prazo volta a em_atendimento', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
   await rpc(db, c.atendenteA, `public.responder_chamado($1, 'Orientei', true)`, [id]);
@@ -992,7 +1009,7 @@ test('C30: resolver exige solucao; homologar exige contato do cliente e encerra;
 });
 
 test('C30b: feriado exige gerir_suporte, e UMA linha por data; remover exige o mesmo verbo; a previa de vencimentos responde as quatro prioridades so para quem e da empresa', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const politica = await politicaCorrida(db, c);
   const { rows: cal } = await db.query<{ id: string }>(
@@ -1039,7 +1056,7 @@ test('C30b: feriado exige gerir_suporte, e UMA linha por data; remover exige o m
 // futuro ja esta no C15.
 
 test('C15b: contrato_em_vigor_em -- fim ontem e status aprovado recusam PELA MENSAGEM de vigencia; fim hoje aceita; a continuacao so copia contrato ainda em vigor', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   //  Insercao direta pelo papel privilegiado (fixture): `data_fim` entra no
   // insert porque o update de contrato vigente passaria pelo gatilho de congelamento.
@@ -1090,7 +1107,7 @@ test('C15b: contrato_em_vigor_em -- fim ontem e status aprovado recusam PELA MEN
 });
 
 test('C26b: a alcada de ESCRITA por escopo -- proprios escreve no que e seu e abre so no proprio setor; setor nao escreve no outro setor', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const semAlcadaNoChamado = 'você não tem alçada para esta ação neste chamado';
   const doProprio = await abrir(db, c, c.proprio, { setor: c.setorA });
@@ -1126,7 +1143,7 @@ test('C26b: a alcada de ESCRITA por escopo -- proprios escreve no que e seu e ab
 });
 
 test('C28b: membro_pode_no_setor -- a tabela de verdade do RESPONSAVEL: dono, tudo, setor e proprios no proprio setor passam; outro setor, sem verbo e inativo recusam', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const noA = await abrir(db, c, c.gestor, { setor: c.setorA });
   const noB = await abrir(db, c, c.gestor, { setor: c.setorB });
@@ -1214,7 +1231,7 @@ async function consumosDe(db: PGlite, consumidor: string): Promise<Array<{ orige
 
 // ── C31 / C32 ───────────────────────────────────────────────────────────────
 test('C31: apontar fotografa o fator do cargo, recusa data futura e minutos fora da faixa, e herda o nao-faturavel do chamado', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   await db.query(`update public.cargos set fator_consumo_horas = 1.5 where id = (select cargo_id from public.espaco_membros where usuario_id = $1 and espaco_id = $2)`, [c.atendenteA, c.espaco]);
   const id = await abrir(db, c, c.atendenteA);
@@ -1246,7 +1263,7 @@ test('C31: apontar fotografa o fator do cargo, recusa data futura e minutos fora
 });
 
 test('C31b: o prazo para apontar em chamado resolvido -- dentro passa, depois recusa, e o snapshot com dias_para_encerrar NULO recusa em vez de liberar (doutrina do nulo)', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const tarde = 'este chamado está encerrado há mais tempo do que o prazo para apontar';
   const resolvidoHa = async (dias: number) => {
@@ -1293,7 +1310,7 @@ test('C31b: o prazo para apontar em chamado resolvido -- dentro passa, depois re
 });
 
 test('C39d: horas de chamado CANCELADO nao consomem o pacote -- nem na barra nem no fechamento; o chamado vivo conta', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const vivo = await abrir(db, c, c.gestor, { contrato, setor: null });
@@ -1312,7 +1329,7 @@ test('C39d: horas de chamado CANCELADO nao consomem o pacote -- nem na barra nem
 });
 
 test('C32: consumo_de_horas do periodo corrente soma minutos x fator dos faturaveis e projeta o excedente', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   await db.query(`update public.cargos set fator_consumo_horas = 2 where id = (select cargo_id from public.espaco_membros where usuario_id = $1 and espaco_id = $2)`, [c.gestor, c.espaco]);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 4, teto: 0, validade: null, valorHora: 150 });
@@ -1330,7 +1347,7 @@ test('C32: consumo_de_horas do periodo corrente soma minutos x fator dos faturav
 
 // ── C33 ─────────────────────────────────────────────────────────────────────
 test('C33: fechar recusa periodo que nao terminou e periodo pulado; o fechado TRAVA corrigir, excluir e apontar dentro dele', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const id = await abrir(db, c, c.gestor, { contrato, setor: null });
@@ -1367,7 +1384,7 @@ test('C33: fechar recusa periodo que nao terminou e periodo pulado; o fechado TR
 });
 
 test('C33b: so quem apontou corrige ou exclui -- o colega leva 42501 e o valor nao muda; o autor corrige', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.atendenteA);
   const ap = await rpc<string>(db, c.atendenteA, `public.apontar($1, current_date, 30, 'Visita', true)`, [id]);
@@ -1387,7 +1404,7 @@ test('C33b: so quem apontou corrige ou exclui -- o colega leva 42501 e o valor n
 
 // ── C34 / C35 ───────────────────────────────────────────────────────────────
 test('C34: FIFO com DOIS lotes e expiracao -- o mais antigo sai primeiro, e o expirado nao e usado', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   // Franquia 10, teto 50% (lote de ate 5h), validade 2 periodos.
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 50, validade: 2, valorHora: 150 });
@@ -1417,7 +1434,7 @@ test('C34: FIFO com DOIS lotes e expiracao -- o mais antigo sai primeiro, e o ex
 });
 
 test('C35: teto ZERO nunca gera saldo -- o excedente do periodo seguinte nao tem lote', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 100 });
   const id = await abrir(db, c, c.gestor, { contrato, setor: null });
@@ -1434,7 +1451,7 @@ test('C35: teto ZERO nunca gera saldo -- o excedente do periodo seguinte nao tem
 
 // ── C36 / C37 ───────────────────────────────────────────────────────────────
 test('C36: reabrir e REFECHAR o mesmo periodo -- UMA linha, TRES eventos, a correcao entra no numero', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const id = await abrir(db, c, c.gestor, { contrato, setor: null });
@@ -1463,7 +1480,7 @@ test('C36: reabrir e REFECHAR o mesmo periodo -- UMA linha, TRES eventos, a corr
 });
 
 test('C37: reabrir exige gerir_suporte E gerir_contratos, e recusa quando ha periodo POSTERIOR fechado', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const soContratos = await usuarioComCargo(db, c.espaco, 'So contratos', 'tudo', 'lancar,gerir_contratos,atender_chamados', null);
   //  A OUTRA perna do AND (revisao M9): gerir_suporte sem gerir_contratos tambem nao reabre.
@@ -1492,7 +1509,7 @@ test('C37: reabrir exige gerir_suporte E gerir_contratos, e recusa quando ha per
 });
 
 test('C37b: periodos_a_fechar lista os terminados nao fechados, em ordem -- fechar tira, reabrir devolve como reaberto; sem pacote nao lista; de fora da empresa, o MESMO erro do inexistente', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const p = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2), await inicioDoPeriodo(db, 3), await inicioDoPeriodo(db, 4)];
@@ -1525,7 +1542,7 @@ test('C37b: periodos_a_fechar lista os terminados nao fechados, em ordem -- fech
 
 // ── C38 / C39 ───────────────────────────────────────────────────────────────
 test('C38: cancelar_chamado exige gerir_suporte e e recusado com apontamento travado', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const travado = await abrir(db, c, c.gestor, { contrato, setor: null });
@@ -1546,7 +1563,7 @@ test('C38: cancelar_chamado exige gerir_suporte e e recusado com apontamento tra
 });
 
 test('C39: apontamentos -- o autor le sempre; o atendente de outro setor nao le; o do setor le', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const id = await abrir(db, c, c.proprio, { setor: c.setorA });
   const ap = await rpc<string>(db, c.proprio, `public.apontar($1, current_date, 30, 'Visita', true)`, [id]);
@@ -1565,7 +1582,7 @@ test('C39: apontamentos -- o autor le sempre; o atendente de outro setor nao le;
 });
 
 test('C39b: horas_a_faturar lista o excedente fechado e o atendimento sem contrato -- e exige faturar', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 1, teto: 0, validade: null, valorHora: 150 });
   const comContrato = await abrir(db, c, c.gestor, { contrato, setor: null });
@@ -1584,7 +1601,7 @@ test('C39b: horas_a_faturar lista o excedente fechado e o atendimento sem contra
 });
 
 test('C39c: ORACULO e SESSAO -- recurso de OUTRA empresa e INEXISTENTE dao o MESMO erro nas RPCs de horas, sem sessao e 28000, e o de dentro passa', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const id = await abrir(db, c, c.gestor, { contrato, setor: null });
@@ -1702,7 +1719,7 @@ async function cenarioComExcedente(db: PGlite) {
 
 // ── C40 / C41 / C42 ─────────────────────────────────────────────────────────
 test('C40: o excedente fechado vira UM item na emissao, grava fatura_item_id na MESMA transacao, e a previa mostra o MESMO item', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { c, contrato, f1, p1 } = await cenarioComExcedente(db);
   const previa = await previaHoras(db, c, c.gestor, { fechamentos: [f1] });
   const r = await emitirHoras(db, c, c.gestor, { fechamentos: [f1] });
@@ -1730,7 +1747,7 @@ test('C40: o excedente fechado vira UM item na emissao, grava fatura_item_id na 
 });
 
 test('C41: tempo e material vira UM item POR CHAMADO -- horas x hora avulsa -- e trava os apontamentos', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   await parametrosSimples(db, c.espaco);
   await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 120)`, [c.espaco]);
@@ -1754,7 +1771,7 @@ test('C41: tempo e material vira UM item POR CHAMADO -- horas x hora avulsa -- e
 });
 
 test('C42: sem valor_hora_avulsa as DUAS portas recusam o tempo e material com a MESMA mensagem -- e com o valor, respondem', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   await parametrosSimples(db, c.espaco);
   const ch = await abrir(db, c, c.gestor);
@@ -1775,7 +1792,7 @@ test('C42: sem valor_hora_avulsa as DUAS portas recusam o tempo e material com a
 
 // ── C43 / C44 / C45 ─────────────────────────────────────────────────────────
 test('C43: cancelar_fatura devolve o excedente E o tempo e material a "a faturar"', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { c, f1 } = await cenarioComExcedente(db);
   await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 80)`, [c.espaco]);
   const avulso = await abrir(db, c, c.gestor);
@@ -1797,7 +1814,7 @@ test('C43: cancelar_fatura devolve o excedente E o tempo e material a "a faturar
 });
 
 test('C44: reabrir fechamento JA FATURADO e recusado com 55000 -- e depois do cancelamento da fatura, passa', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { c, f1 } = await cenarioComExcedente(db);
   const r = await emitirHoras(db, c, c.gestor, { fechamentos: [f1] });
   //  Vermelha se a emissao nao gravar a volta (a reabertura passaria). Ancora: a
@@ -1811,7 +1828,7 @@ test('C44: reabrir fechamento JA FATURADO e recusado com 55000 -- e depois do ca
 });
 
 test('C45: aditivo de ESCOPO muda o pacote a partir do periodo seguinte ao ultimo fechado -- e aditivo de outro tipo com pacote e recusado', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { c, contrato, ch, f1 } = await cenarioComExcedente(db);
   const sql = `public.registrar_aditivo_de_contrato($1, $2, null, $3::numeric, null, current_date, null, 'Pacote ampliado',
                                                     null, $4::numeric, 0, null, 200)`;
@@ -1838,7 +1855,7 @@ test('C45: aditivo de ESCOPO muda o pacote a partir do periodo seguinte ao ultim
 });
 
 test('C45b: REABRIR depois do aditivo NAO reescreve o periodo -- o refechamento reusa a foto do primeiro fechamento; o periodo nunca fechado usa o pacote novo', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { c, contrato, ch, f1, p1 } = await cenarioComExcedente(db);
   await rpc(db, c.gestor, `public.registrar_aditivo_de_contrato($1, 'escopo', null, null, null, current_date, null, 'Pacote ampliado',
                                                               null, 20, 50, 3, 200)`, [contrato]);
@@ -1860,7 +1877,7 @@ test('C45b: REABRIR depois do aditivo NAO reescreve o periodo -- o refechamento 
 });
 
 test('C45c: a guarda 10 do aditivo -- as DEZ mensagens (seis de coerencia e quatro de faixa), cada negativa com a sua ancora', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   const mensal = await contratoComPacote(db, c, { numero: 7, franquia: 1, teto: 0, validade: null, valorHora: 150 });
   const unica = await contratoVigente(db, c, { numero: 8, periodicidade: 'unica' });
@@ -1941,7 +1958,7 @@ async function contratoDePedidoComPacote(db: PGlite, c: Cenario): Promise<{ cont
 }
 
 test('C47: fatura SO de horas emite e NAO dispara a D3 -- as parcelas do pedido seguem vivas; a primeira fatura de COBRANCA do mesmo contrato dispara, na previa e na emissao (D5)', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const c = await montarCenario(db);
   await parametrosSimples(db, c.espaco);
 
@@ -1989,7 +2006,7 @@ test('C47: fatura SO de horas emite e NAO dispara a D3 -- as parcelas do pedido 
 });
 
 test('C48: o item de horas entra na BASE do tributo como servico -- o DAS do Simples incide sobre o excedente', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { c, f1 } = await cenarioComExcedente(db);
   const r = await emitirHoras(db, c, c.gestor, { fechamentos: [f1] });
   const { rows } = await db.query<{ tributo: string; base: string }>(
@@ -2000,7 +2017,7 @@ test('C48: o item de horas entra na BASE do tributo como servico -- o DAS do Sim
 });
 
 test('C49: UMA assinatura por funcao republicada -- e a chamada de SETE argumentos da 0062 continua resolvendo', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { rows } = await db.query<{ nome: string; args: string }>(
     `select p.proname as nome, pg_get_function_identity_arguments(p.oid) as args
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -2021,7 +2038,7 @@ test('C49: UMA assinatura por funcao republicada -- e a chamada de SETE argument
 });
 
 test('C49b: doutrina do nulo nas listas novas -- elemento NULO recusa nas duas listas; lista NULA e dado (vazia) -- e o id certo passa', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { c, f1 } = await cenarioComExcedente(db);
   await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 100)`, [c.espaco]);
   const avulso = await abrir(db, c, c.gestor);
@@ -2045,7 +2062,7 @@ test('C49b: doutrina do nulo nas listas novas -- elemento NULO recusa nas duas l
 });
 
 test('C49c: ORACULO nas listas novas -- fechamento e apontamento de OUTRA empresa respondem IGUAL ao inexistente, nas duas portas, misturados com um id valido', async () => {
-  const db = await bancoComMigrationsReais();
+  const db = await banco();
   const { c, f1 } = await cenarioComExcedente(db);
   const hoje = (await db.query<{ d: string }>(`select current_date::text as d`)).rows[0].d;
   await rpc(db, c.gestor, `public.definir_configuracao_suporte($1, 100)`, [c.espaco]);
@@ -2077,4 +2094,157 @@ test('C49c: ORACULO nas listas novas -- fechamento e apontamento de OUTRA empres
   //  ANCORA POSITIVA: os ids VALIDOS sozinhos respondem na previa e emitem.
   expect(Number((await previaHoras(db, c, c.gestor, { fechamentos: [f1], apontamentos: [a] })).total)).toBe(250);
   expect((await emitirHoras(db, c, c.gestor, { fechamentos: [f1], apontamentos: [a] })).numero).toBe(1);
+});
+
+// ── Revisao final: C50 a C53 ────────────────────────────────────────────────
+
+test('C50: "hoje" e o do FUSO DO CALENDARIO PADRAO do espaco, nunca o current_date da sessao -- vigencia, data futura do apontamento e periodo que termina hoje (I1)', async () => {
+  const db = await banco();
+  const c = await montarCenario(db);
+  //  O RELOGIO FIXADO POR FUSO: a sessao em UTC+14 e o calendario padrao do
+  // espaco em UTC-12 ficam 26h distantes, entao o `current_date` da sessao e
+  // SEMPRE um ou dois dias DEPOIS do hoje do calendario, a qualquer hora em que
+  // a suite rode (o caso "23h30 de Brasilia com a sessao em UTC", levado ao
+  // extremo para nao depender da hora do relogio de parede).
+  await db.query(`update public.calendarios_expediente set fuso = 'Etc/GMT+12' where espaco_id = $1 and padrao`, [c.espaco]);
+  await db.query(`set timezone = 'Etc/GMT-14'`);
+  const { rows: r } = await db.query<{ hoje: string; sessao: string; aux: string; semcal: string; sp: string }>(
+    `select (now() at time zone 'Etc/GMT+12')::date::text as hoje, current_date::text as sessao,
+            public.hoje_no_espaco($1)::text as aux, public.hoje_no_espaco(null)::text as semcal,
+            (now() at time zone 'America/Sao_Paulo')::date::text as sp`, [c.espaco]);
+  const hoje = r[0].hoje;
+  //  ANCORA DO RELOGIO: o cenario separa de fato os dois dias -- sem isto, todo
+  // o resto passaria verde tambem com `current_date`.
+  expect(r[0].sessao > hoje).toBe(true);
+  expect(r[0].aux).toBe(hoje);
+  //  Sem calendario padrao, o fallback e Sao Paulo.
+  expect(r[0].semcal).toBe(r[0].sp);
+
+  //  (a) VIGENCIA. Consegue ficar vermelha? Sim: com `current_date` o contrato
+  // que termina HOJE no fuso do espaco ja estaria vencido para a sessao, e a
+  // abertura levaria "nao esta em vigor hoje".
+  const inserir = async (numero: number, fim: string) =>
+    (await db.query<{ id: string }>(
+      `insert into public.contratos
+         (espaco_id, cliente_id, setor_id, titulo, numero, status, valor_periodo, periodicidade,
+          dia_vencimento, data_inicio, vigente_desde, data_fim)
+       values ($1, $2, $3, $4, $5, 'vigente'::public.status_contrato, 1000, 'mensal', 10,
+               $6::date - 120, $6::date - 120, $7::date)
+       returning id`,
+      [c.espaco, c.cliente, c.setorA, `Contrato ${numero}`, numero, hoje, fim],
+    )).rows[0].id;
+  const ateHoje = await inserir(21, hoje);
+  const chComContrato = await abrir(db, c, c.atendenteA, { contrato: ateHoje });
+  expect((await db.query<{ ct: string }>(`select contrato_id as ct from public.chamados where id = $1`, [chComContrato])).rows[0].ct).toBe(ateHoje);
+  //  Negativa com a ancora acima: o que terminou ONTEM no fuso do espaco recusa.
+  const { rows: ontem } = await db.query<{ d: string }>(`select ($1::date - 1)::text as d`, [hoje]);
+  const vencido = await inserir(22, ontem[0].d);
+  const e1 = await abrirErro(db, c, c.atendenteA, { contrato: vencido });
+  expect([e1.code, e1.message]).toEqual(['22023', 'o contrato escolhido não está em vigor hoje']);
+
+  //  (b) DATA FUTURA DO APONTAMENTO. Consegue ficar vermelha? Sim: com
+  // `current_date`, amanha no fuso do espaco ainda e "hoje ou antes" para a
+  // sessao e o apontamento passaria. Ancora: o apontamento de HOJE passa.
+  const ch = await abrir(db, c, c.atendenteA);
+  await apontar(db, c.atendenteA, ch, hoje, 30);
+  const { rows: amanha } = await db.query<{ d: string }>(`select ($1::date + 1)::text as d`, [hoje]);
+  const e2 = await comoUsuario(db, c.atendenteA, () => erroDe(() =>
+    db.query(`select public.apontar($1, $2::date, 30, 'x', true)`, [ch, amanha[0].d])));
+  expect([e2.code, e2.message]).toEqual(['22023', 'não se aponta trabalho em data futura']);
+
+  //  (c) O PERIODO QUE TERMINA HOJE no fuso do espaco AINDA NAO FECHA. Consegue
+  // ficar vermelha? Sim: com `current_date`, `periodo_fim < current_date` e o
+  // periodo apareceria na lista e fecharia. Periodo ANUAL: inicio em (hoje + 1)
+  // menos 12 meses -- o primeiro periodo termina exatamente hoje.
+  const terminaHoje = await contratoVigente(db, c, {
+    numero: 23, periodicidade: 'anual', franquia: 10, teto: 0, validade: null, valorHora: 150,
+    inicioExpr: `('${hoje}'::date + 1) - interval '12 months'`,
+  });
+  const { rows: per } = await db.query<{ i: string; f: string }>(
+    `select periodo_inicio::text as i, periodo_fim::text as f from public.periodo_do_contrato($1, $2::date)`, [terminaHoje, hoje]);
+  expect(per[0].f).toBe(hoje); // ancora da fixture: o periodo termina mesmo hoje
+  const lista = async (ct: string) => (await comoUsuario(db, c.gestor, () =>
+    db.query<{ i: string }>(`select periodo_inicio::text as i from public.periodos_a_fechar($1)`, [ct]))).rows;
+  expect(await lista(terminaHoje)).toEqual([]);
+  const e3 = await comoUsuario(db, c.gestor, () => erroDe(() =>
+    db.query(`select public.fechar_periodo_de_horas($1, $2::date)`, [terminaHoje, per[0].i])));
+  expect([e3.code, e3.message]).toEqual(['22023', 'o período ainda não terminou']);
+  //  ANCORA POSITIVA: o periodo que terminou ONTEM no fuso do espaco lista e fecha.
+  const terminouOntem = await contratoVigente(db, c, {
+    numero: 24, periodicidade: 'anual', franquia: 10, teto: 0, validade: null, valorHora: 150,
+    inicioExpr: `'${hoje}'::date - interval '12 months'`,
+  });
+  const l2 = await lista(terminouOntem);
+  expect(l2).toHaveLength(1);
+  expect(await fechar(db, c.gestor, terminouOntem, l2[0].i)).toBeTruthy();
+});
+
+test('C51: pegar_proximo so entrega o ACIONAVEL -- o aguardando_cliente que vence antes NAO e entregue, o em_atendimento e (I2)', async () => {
+  const db = await banco();
+  const c = await montarCenario(db);
+  const pausado = await abrir(db, c, c.gestor, { setor: c.setorA, prioridade: 'urgente' });
+  await rpc(db, c.gestor, `public.responder_chamado($1, 'Pedi a foto do erro', true)`, [pausado]);
+  await rpc(db, c.gestor, `public.mudar_status_chamado($1, 'aguardando_cliente', 'esperando foto')`, [pausado]);
+  const ativo = await abrir(db, c, c.gestor, { setor: c.setorA, prioridade: 'baixa' });
+  await rpc(db, c.gestor, `public.responder_chamado($1, 'Estou olhando', true)`, [ativo]);
+  const [p, a] = [await chamado(db, pausado), await chamado(db, ativo)];
+  //  ANCORAS DA FIXTURE: o pausado vence ANTES, sem responsavel, e o outro esta em atendimento.
+  expect([p.status, p.responsavel_id, a.status, a.responsavel_id]).toEqual(['aguardando_cliente', null, 'em_atendimento', null]);
+  expect(Date.parse(p.resolucao_vence_em)).toBeLessThan(Date.parse(a.resolucao_vence_em));
+  //  Consegue ficar vermelha? Sim: com `aguardando_cliente` no filtro, o
+  // primeiro entregue seria o pausado (vence primeiro).
+  expect(await rpc(db, c.atendenteA, `public.pegar_proximo_chamado($1)`, [c.setorA])).toBe(ativo);
+  expect(await rpc(db, c.atendenteA, `public.pegar_proximo_chamado($1)`, [c.setorA])).toBeNull();
+  expect((await chamado(db, pausado)).responsavel_id).toBeNull();
+});
+
+test('C52: homologar exige contato ATIVO -- o inativado recusa pela mensagem propria, o ativo do mesmo cliente homologa (m1)', async () => {
+  const db = await banco();
+  const c = await montarCenario(db);
+  const id = await abrir(db, c, c.atendenteA);
+  await rpc(db, c.atendenteA, `public.responder_chamado($1, 'Orientei', true)`, [id]);
+  await rpc(db, c.atendenteA, `public.resolver_chamado($1, 'Troquei o cabo')`, [id]);
+  const inativo = (await chamado(db, id)).contato_id;
+  await db.query(`update public.cliente_contatos set ativo = false where id = $1`, [inativo]);
+  //  Consegue ficar vermelha? Sim: sem a perna `ativo`, o contato inativado
+  // homologaria e o chamado encerraria.
+  const e = await comoUsuario(db, c.atendenteA, () => erroDe(() =>
+    db.query(`select public.homologar_chamado($1, $2, 'telefone')`, [id, inativo])));
+  expect([e.code, e.message]).toEqual(['22023', 'o contato escolhido está inativo -- quem homologa precisa responder pelo cliente hoje']);
+  expect((await chamado(db, id)).status).toBe('resolvido');
+  //  ANCORA POSITIVA: um contato ATIVO do mesmo cliente homologa.
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.cliente_contatos (espaco_id, cliente_id, nome) values ($1, $2, 'Carlos Souza') returning id`, [c.espaco, c.cliente]);
+  await rpc(db, c.atendenteA, `public.homologar_chamado($1, $2, 'telefone')`, [id, rows[0].id]);
+  expect((await chamado(db, id)).status).toBe('encerrado');
+});
+
+test('C53: o fim do contrato limita os periodos de horas -- o que comeca depois de data_fim nao lista nem fecha; o que contem data_fim fecha inteiro, sem pro rata (I3)', async () => {
+  const db = await banco();
+  const c = await montarCenario(db);
+  const p = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2), await inicioDoPeriodo(db, 3), await inicioDoPeriodo(db, 4)];
+  //  Mensal, primeiro periodo quatro meses atras, `data_fim` no DECIMO dia do periodo 2.
+  const contrato = await contratoVigente(db, c, {
+    numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150,
+    inicioExpr: `date_trunc('month', current_date) - interval '4 months'`,
+    fimExpr: `'${p[1]}'::date + 9`,
+  });
+  const lista = async () => (await comoUsuario(db, c.gestor, () =>
+    db.query<{ i: string }>(`select periodo_inicio::text as i from public.periodos_a_fechar($1)`, [contrato]))).rows.map((x) => x.i);
+  //  Consegue ficar vermelha? Sim: sem o limite, os periodos 3 e 4 (que comecam
+  // depois do fim) tambem listariam -- 4 linhas. Ancora: os periodos 1 e 2 listam.
+  expect(await lista()).toEqual([p[0], p[1]]);
+  await fechar(db, c.gestor, contrato, p[0]);
+  //  ANCORA do "fecha inteiro": o periodo que CONTEM `data_fim` fecha com a franquia CHEIA.
+  const f2 = await fechar(db, c.gestor, contrato, p[1]);
+  const { rows } = await db.query<{ f: string }>(`select franquia_horas::text as f from public.contrato_fechamentos_horas where id = $1`, [f2]);
+  expect(rows[0].f).toBe('10.00');
+  expect(await lista()).toEqual([]);
+  //  Consegue ficar vermelha? Sim: sem a guarda, o periodo 3 (terminado, anterior
+  // fechado) fecharia com franquia cheia de um servico que nao existiu.
+  const e = await comoUsuario(db, c.gestor, () => erroDe(() =>
+    db.query(`select public.fechar_periodo_de_horas($1, $2::date)`, [contrato, p[2]])));
+  expect([e.code, e.message]).toEqual(['22023', 'este período começa depois do fim do contrato -- não há o que fechar']);
+  const { rows: n } = await db.query<{ n: number }>(`select count(*)::int as n from public.contrato_fechamentos_horas where contrato_id = $1`, [contrato]);
+  expect(n[0].n).toBe(2);
 });

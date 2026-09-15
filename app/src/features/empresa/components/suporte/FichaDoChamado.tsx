@@ -413,7 +413,8 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
                   onChange={(e) => setCampo({ ...campo, contatoId: e.target.value })}
                 >
                   <option value="">Escolha o contato</option>
-                  {(contatos.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                  {/* Só contato ATIVO homologa (a RPC recusa o inativo) -- o mesmo filtro de DialogoAbrirChamado. */}
+                  {(contatos.data ?? []).filter((c) => c.ativo).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
                 </select>
                 <select
                   aria-label="Por onde o cliente confirmou"
