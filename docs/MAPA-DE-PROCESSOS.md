@@ -64,6 +64,9 @@ e `escopo`. A fase que acabou não foi um desvio; foi o setor 3 inteiro.
   `7.1` abertura da OS · `7.2` planejamento e escopo · `7.3` alocação da equipe · `7.4` execução e apontamento · `7.5` controle de escopo (CR) · `7.6` entrega e homologação · `7.7` encerramento e margem
 - **8. Suporte** *(tickets e SLA)* → ticket resolvido e SLA
   `8.1` abertura do chamado · `8.2` classificação e SLA · `8.3` triagem e atribuição · `8.4` atendimento nível 1 a 3 · `8.5` solução e homologação · `8.6` consumo do pacote de horas · `8.7` encerramento e CSAT
+  - `8.1` abertura, `8.2` classificação e SLA, `8.3` triagem e atribuição, `8.4` atendimento N1–N3, `8.5` solução e homologação, `8.6` consumo do pacote de horas — **cobertos pela fase Suporte 1 (migrations 0063/0064)**.
+  - `8.7` encerramento e CSAT — **fase 2** (o CSAT é respondido pelo cliente; sem portal nem e-mail, não há quem responda).
+  - E-mail que vira chamado e notificação ao cliente — **NÃO COBERTO**: exige domínio verificado e provedor do dono (mesmo motivo do `10.6`).
 - **9. Renovação e CS** *(retenção e expansão)* → aditivo ou registro de churn
   `9.1` monitoramento de uso · `9.2` health score · `9.3` alerta D-90 do vencimento · `9.4` diagnóstico de renovação · `9.5` proposta de renovação · `9.6` upsell e cross-sell · `9.7` aditivo ou churn
 
@@ -115,12 +118,13 @@ logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 | **6** Contratos | ✅ completo | os sete microprocessos, fases 1 e 2 (`0056`–`0058`) — **em produção desde 06/09** |
 | **10** Faturamento | ✅ `10.1`–`10.5` | fatura, título a receber, pro rata, void e nota de crédito (`0059`/`0060`) — **em produção desde 07/09**; `10.6` (envio) fora por decisão do dono |
 | **11** Fiscal | 🟡 `11.1`–`11.3` | parametrização, cálculo de tributos e retenções na fonte (`0061`/`0062`) — **IMPLEMENTADA, sem publicar e sem aplicar** (08/09); `11.4`–`11.6` fora, motivos na lista de setores acima |
-| **8, 9, 15** | ⬜ zerados | Suporte, CS, Compras |
+| **8** Suporte | 🟨 parcial (`8.1`–`8.6`; `8.7` na fase 2) | chamado, SLA em horas úteis, apontamento e pacote de horas (`0063`/`0064`) — **IMPLEMENTADA, sem publicar e sem aplicar** (14/09); e-mail de entrada fora, mesmo motivo do `10.6` |
+| **9, 15** | ⬜ zerados | Renovação e CS, Compras |
 | **16, 17** | ⛔ fora de escopo | TI e Jurídico, por decisão do dono |
 
-**Placar:** 5 completos, 7 parciais, 3 zerados, 2 fora — dos 15 que valem, **quatro quintos já têm alguma coisa**. **A ordem da
+**Placar:** 5 completos, 8 parciais, 2 zerados, 2 fora — dos 15 que valem, **13 já têm alguma coisa**. **A ordem da
 fila** (decisão do dono em 03/09): ~~Contratos~~ → ~~Faturamento~~ → ~~Fiscal~~ →
-Suporte → Renovação e CS.
+~~Suporte~~ → Renovação e CS.
 
 ⚠️ **A regra que gerou este aviso continua valendo:** implementado não é o mesmo
 que no ar, e este arquivo é lido em demonstração. Confira antes de repetir.

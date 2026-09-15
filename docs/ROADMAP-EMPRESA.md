@@ -2987,6 +2987,113 @@ ninguém fatura), **217** (fato gerador da CSRF é o vencimento previsto),
 `current_date`), **228** (retenção a maior só registra), e **229**, **230**
 e **231** — a família da RPC de gravação, e as três mudaram em 08/09.
 
+## Da fase Suporte 1 — chamado, SLA e pacote de horas (14/09)
+
+**Estado: IMPLEMENTADA, sem publicar e sem aplicar.** Fecha o setor **8 —
+Suporte**: `8.1` (abertura), `8.2` (classificação e SLA), `8.3` (triagem e
+atribuição), `8.4` (atendimento N1–N3), `8.5` (solução e homologação) e `8.6`
+(consumo do pacote de horas) cobertos; `8.7` (encerramento e CSAT) fica para a
+**fase 2** (o CSAT é respondido pelo cliente; sem portal nem e-mail, não há
+quem responda); e-mail de entrada e de notificação **NÃO COBERTO**, mesmo
+motivo do `10.6` (`docs/MAPA-DE-PROCESSOS.md:65-69`).
+
+Spec: `docs/superpowers/specs/2026-09-14-suporte-fase1-design.md` (revisão 2,
+22 achados de auditoria dupla incorporados, §17) ·
+Plano: `docs/superpowers/plans/2026-09-14-suporte-fase1.md` ·
+Ledger: `.superpowers/sdd/2026-09-14-suporte-fase1/progress.md` ·
+Migrations: `supabase/migrations/0063_verbos_suporte.sql` e
+`supabase/migrations/0064_suporte.sql` — **NENHUMA DAS DUAS aplicada em
+produção** (é a T15, fora da execução, exige a palavra do dono na hora e
+janela fora do expediente). 🔴 **Ordem obrigatória: `0063` antes da `0064`,
+e as duas migrations antes do deploy** — ver `PENDENTE-DO-DONO.md`.
+
+🔴 **O par de migrations e o `55P04`, de novo:** a `0063` só cria os dois
+verbos (`atender_chamados`, `gerir_suporte`) e nada mais — nem `comment on`,
+nem grant, nem qualquer texto executável que mencione os dois valores fora
+da instrução própria; qualquer coisa a mais derrubaria a aplicação com
+`55P04`. É a mesma forma que `0056`, `0059` e `0061` já usaram.
+
+🔴 **A `0064` é UMA transação com CINCO republicações de função viva**
+(`montar_linhas_de_fatura`, `emitir_fatura`, `previa_de_fatura`,
+`cancelar_fatura` e `registrar_aditivo_de_contrato`), **quatro delas com
+`drop` da assinatura antiga na mesma transação** — sem o `drop`,
+`create or replace` criaria sobrecarga viva com a regra velha ainda
+chamável. As asserções `M16` (uma assinatura por nome) e `M17` (o marcador
+`-- 0064 ` no corpo das cinco, lido por `pg_get_functiondef`) são a rede
+contra isso.
+
+### Dívidas 233 a 244 — as `244-A` a `244-J` são achados da execução
+
+Texto completo em `docs/superpowers/specs/2026-09-14-suporte-fase1-design.md`,
+§13. A tabela abaixo copia as doze literais da spec e acrescenta as dez
+achadas durante a execução (ledger, `.superpowers/sdd/2026-09-14-suporte-fase1/progress.md`).
+
+| # | Dívida |
+|---|---|
+| 233 | Portal do cliente e CSAT (`8.7`) — fase 2 |
+| 234 | E-mail de entrada e de notificação — depende de domínio + provedor do dono; destrava `10.6` |
+| 235 | Feriados nacionais não semeados; cadastro manual |
+| 236 | 🔴 Fechamento de período é manual (sem agendador) |
+| 237 | Tela de timesheet e apontamento em projeto — Controladoria fase B |
+| 238 | `categoria` é texto livre; sem cadastro de categorias |
+| 239 | Sem SLA de "próxima resposta" e "atualização periódica" (Zendesk tem seis métricas; a fase cobre duas) |
+| 240 | Atribuição automática (round-robin) — exige estado de presença |
+| 241 | Relatórios de Suporte (tempo médio, % no prazo por setor) |
+| 242 | 🔴 Numeração: `0063`/`0064` colidem com qualquer migration que a campanha Controladoria crie a partir de `origin/master` — **combinar a ordem antes de implementar a fase A** |
+| 243 | Tempo e material usa **uma** taxa por espaço; mercado tem taxa por papel/cargo |
+| 244 | 🔴 Crédito sobre item de horas não reabre fechamento (§7.8) |
+| 244-A | `temVerbo` duplicado em cerca de dez arquivos (`ClientesDoEspaco.tsx:25` é o molde) — extrair para `lib/permissoes.ts`. Achada na revisão da T12; custo de não extrair: mudar a régua de permissão exige editar dez lugares |
+| 244-B | A Trilha (nav recolhida) com 14 itens em viewport baixa pode transbordar — lacuna sem teste, achada na revisão da T10 |
+| 244-C | `current_date` no fuso da SESSÃO (UTC em produção): um contrato com `data_fim = hoje` é recusado depois das 21h de Brasília, porque em UTC já é o dia seguinte |
+| 244-D | `pegar_proximo_chamado` inclui chamados em `aguardando_cliente` na fila de "vence primeiro" — o mercado entrega só o acionável |
+| 244-E | `homologar_chamado` aceita contato inativo |
+| 244-F | O oráculo `P0002` × `42501` (mensagem igual para "não existe" e "é de outra empresa") continua nas guardas VIVAS das funções de fatura e aditivo e em `chamado_para_escrita` — as guardas NOVAS da T5 unificaram, as antigas ficaram como estavam (determinação 2 da T6, ledger) |
+| 244-G | As treze mensagens `22023` novas de `montar_linhas_de_fatura` estão sem chave em `TEXTOS_22023` de `faturamento.ts` — o fallback mostra a mensagem crua em pt, já compreensível, mas sem o padrão do tradutor |
+| 244-H | `corrigir_apontamento` não recheca chamado cancelado nem prazo de apontar — fora do escopo declarado na T5 |
+| 244-I | `valor_hora_avulsa = 0` gera item de fatura de R$ 0,00 em vez de recusar ou omitir |
+| 244-J | O texto "sairá só com os itens avulsos" (`DialogoEmitirFatura.tsx:288-291`) ficou desatualizado no caminho só-horas |
+
+⚠️ **As dívidas que mudam comportamento de quem codar depois, e não se
+resumem numa linha genérica:** **242** — a numeração `0063`/`0064` colide
+com a próxima migration que a campanha Controladoria criar a partir de
+`origin/master`; **quem começar a fase A da Controladoria combina o próximo
+número ANTES de escrever a primeira migration**, ou duas fases nascem com o
+mesmo `00NN` e uma delas não aplica. **236** — o fechamento de período é
+100% manual: não existe agendador que feche sozinho no fim do mês, e a
+Controladoria (que lê o mesmo dado fechado) depende de alguém lembrar de
+fechar. **244** — crédito emitido sobre um item de HORAS (excedente ou
+tempo e material) não reabre o fechamento de onde a hora saiu; o pacote
+consumido fica consumido mesmo que a fatura correspondente seja creditada
+depois — quem mexer no fluxo de crédito precisa saber que ele não devolve
+horas ao saldo. **D5** — a `emitir_fatura`/`previa_de_fatura` (D3, "primeira
+fatura deste contrato") passou a olhar **só item com `cobranca_id is not
+null`**, tanto no laço quanto no `exists`; quem mexer em `emitir_fatura`
+depois de hoje **tem de manter esse recorte**, senão um item de excedente ou
+de tempo e material volta a ser contado como fatura de cobrança e a D3
+apaga parcelas de pedido que não deveriam sumir.
+
+### Divergências spec × código, resolvidas no plano
+
+Catorze pontos que a spec pedia para o plano conferir contra o código real,
+lidos no HEAD `8a8a076` (texto completo no topo do plano):
+
+| # | Resolução |
+|---|---|
+| D1 | A RPC real de aditivo (`registrar_aditivo_de_contrato`) tem oito parâmetros nomeados, não o genérico que a spec citava — a `0064` faz `drop` da assinatura antiga e recria com treze parâmetros (cinco novos, `default null` no fim) |
+| D2 | `cargos` é escrita de TABELA INTEIRA (RLS recorta), não por coluna — `fator_consumo_horas` nasce `not null default 1`, sem grant de coluna novo, sem tocar o grant que já existe |
+| D3 | Não existe função de vigência de contrato — cinco cópias inline nas fases anteriores. A `0064` cria `public.contrato_em_vigor_em(contrato, data)` com o mesmo predicado; as cinco cópias antigas ficam intactas (são de migrations aplicadas e imutáveis) |
+| D4 | A emissão e a prévia não montam item nenhum sozinhas — `montar_linhas_de_fatura` vira a QUINTA republicação (com `drop`); sem ela, fatura só de horas morreria na guarda 8 (recusa fatura sem cobrança nem avulso) |
+| D5 | A D3 de `emitir_fatura` ("primeira fatura deste contrato", que apaga parcelas do pedido de origem) passa a olhar **só item com `cobranca_id is not null`** — sem isso, um item de excedente ou de horas seria contado como fatura de cobrança |
+| D6 | O seed e o gatilho de calendário/política recortam `not pessoal` — espaço pessoal não ganha Suporte, e o signup não passa a depender desta fase |
+| D7 | O pré-voo confere e **RECUSA reaplicação** da `0064` (ela não é idempotente como as fases anteriores) — é o que a spec pediu (§4.1), não um defeito a consertar |
+| D8 | O smoke renderiza o ESTADO pós-fluxo (fila e ficha com resposta, nota interna, apontamento e barra de consumo), sem simular ponteiro nem formulário, pela política vigente de um smoke por fase |
+| D9 | `contrato_saldo_consumos` e `contrato_fechamento_eventos` ganham `espaco_id`, ausente na lista da spec — para RLS e a FK composta com `contrato_fechamentos_horas` |
+| D10 | `apontamentos.usuario_id` NÃO tem FK para `auth.users` (quebraria `deleteUser`) — só `criado_por` tem, nulável, `set null` |
+| D11 | `public.horas_a_faturar(espaco)` é função nova de leitura; `FaturamentoPage` passa a listar cliente com cobrança OU horas pendentes (hoje só abria o diálogo com cobrança faturável) |
+| D12 | Nenhuma chave nova nos retornos de `emitir_fatura`/`previa_de_fatura` — os itens de horas entram em `itens` com as mesmas nove chaves de sempre |
+| D13 | `saldo_expira_apos` grava o FIM do período que CONTÉM a soma literal `periodo_fim + V × intervalo`, não a soma direta — o arredondamento de fim de mês do Postgres faria o lote expirar antes do período que a validade promete |
+| D14 | A continuação de um chamado copia o contrato SÓ SE ele ainda estiver em vigor na data de abertura; senão o chamado nasce avulso (tempo e material) |
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão

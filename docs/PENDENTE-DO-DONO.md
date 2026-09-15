@@ -199,6 +199,38 @@ migration `0062`; mais ninguém. Mesma família do item 24 (`faturar`/
 ⚠️ **`gerir_clientes` é urgente: sem ele o operador não preenche o CNPJ do
 tomador, e sem o CNPJ a emissão de fatura recusa.** Tela: `/empresa/cargos`.
 
+### 51. 🔴 Aplicar a `0063` e a `0064` em produção (fase Suporte, T14)
+
+**O que fazer:** as DUAS migrations, **NUNCA na mesma transação**, `0063`
+primeiro (os dois verbos, uma instrução por verbo — mais que isso levanta
+`55P04`), `0064` depois, instrução por instrução, com o pré-voo dias antes
+(que recusa se qualquer uma das doze tabelas já existir) e a janela **fora
+do expediente**.
+
+**Por que só você:** exige autorização explícita na hora, naquela conversa —
+nenhum plano deste repo autoriza aplicação sozinho.
+
+**Custo de não fazer:** o setor 8 continua fora do ar; a fila, a ficha do
+chamado, o pacote de horas e a cobrança de excedente não existem para
+ninguém.
+
+**Detalhe:** `docs/superpowers/specs/2026-09-14-suporte-fase1-design.md`,
+§10 e §16; `docs/ROADMAP-EMPRESA.md`, seção "Da fase Suporte 1".
+
+### 52. 🔴 Combinar a numeração com a campanha Controladoria ANTES de qualquer migration dela (dívida 242)
+
+**O que fazer:** antes de escrever a primeira migration da fase A da
+campanha Controladoria (que também parte de `origin/master`), combinar com
+quem for implementar qual número de migration vem depois de `0064` — as
+duas fases não podem nascer chamando o mesmo `00NN`.
+
+**Por que só você:** é decisão de ordem entre duas frentes de trabalho, não
+de código — nenhuma das duas fases "sabe" da outra sozinha.
+
+**Custo de não fazer:** a segunda fase a aplicar em produção encontra um
+número de migration já ocupado, ou (pior) duas migrations com o mesmo
+número em worktrees diferentes, sem ninguém notando até a hora de aplicar.
+
 ### 36. Roteiro de Fiscal (10 passos)
 
 **Detalhe:** §15 da spec (`docs/superpowers/specs/2026-09-07-fiscal-design.md`).
@@ -242,6 +274,43 @@ para provar que `gasto-por-setor-grafico.spec.ts:37` já falhava em
 `origin/master` (dívida 228-D). A remoção foi negada por permissão do
 agente; é ato de terminal simples.
 
+### 54. Roteiro de Suporte (12 passos)
+
+**Detalhe:** §16 da spec (`docs/superpowers/specs/2026-09-14-suporte-fase1-design.md`).
+
+1. Em `perfil/suporte`, conferir o calendário padrão, cadastrar feriados e o
+   valor da hora avulsa. 🔴 **PARE se a prévia mostrar prazo que pula o fim
+   de semana errado.**
+2. Numa ficha de contrato, registrar aditivo de escopo com o pacote de
+   horas.
+3. Abrir um chamado para um cliente com esse contrato, criando um contato
+   novo na hora. 🔴 **PARE se os dois prazos mostrados não baterem com a
+   política.**
+4. Tentar pôr em "aguardando cliente" antes de responder: 🔴 **tem de
+   recusar.**
+5. Registrar uma nota interna e conferir que o relógio de resposta **não**
+   parou; depois uma resposta ao cliente e conferir que parou.
+6. Pôr em "aguardando cliente", esperar alguns minutos, retomar. O prazo de
+   resolução deve ter andado para frente. Mudar a prioridade: o prazo novo
+   deve **manter** a pausa.
+7. Editar a política de SLA e voltar ao chamado: 🔴 **o prazo não pode
+   mudar.**
+8. Apontar horas acima da franquia. A barra deve mostrar excedente.
+9. Com um usuário de escopo `setor` de **outro** setor: 🔴 **PARE A FASE se
+   ele vir o chamado.**
+10. Depois do fim do período: fechar; tentar corrigir um apontamento (🔴
+    **PARE se deixar**); reabrir e fechar de novo (🔴 **PARE se não
+    deixar**); emitir a fatura com o excedente; tentar reabrir o fechamento
+    (🔴 **PARE se deixar**).
+11. Num chamado de cliente **sem contrato**, apontar e emitir a fatura: o
+    item de atendimento tem de aparecer. Cancelar a fatura e conferir que o
+    excedente e o atendimento voltaram a "a faturar".
+12. Criar uma empresa nova de teste: ela tem de nascer com calendário e
+    política.
+
+🔴 **Condição de parada geral:** qualquer dado que apareça para quem não
+deveria ver **para a fase**. Não é bug de tela, é vazamento.
+
 ---
 
 ## Configuração que só o dono faz
@@ -251,6 +320,13 @@ agente; é ato de terminal simples.
 **Por que só você:** é decisão de política da empresa, não de código. O verbo
 existe desde a fase de Hierarquia e **nenhum cargo o tem** — então a
 funcionalidade está no ar e inalcançável.
+
+### 53. Dar `atender_chamados` e `gerir_suporte` aos cargos que não são o Admin
+
+**É de OPERAÇÃO, não de revisão.** O Admin recebe os dois verbos pela
+migration `0063`; mais ninguém — só o nível 1 protegido. Mesma família do
+item 38 (`parametrizar_fiscal`/`gerir_clientes`), do item 24 (`faturar`/
+`creditar_fatura`) e do `editar_alheio` (item 4, acima). Tela: `/empresa/cargos`.
 
 ### ~~12. Aplicar a `0058` em produção~~ ✅ FEITO em 06/09
 
@@ -310,6 +386,18 @@ que sumiria**. Migration primeiro, deploy depois.
 | 48 | **Um verbo só (`parametrizar_fiscal`), não dois** — não há dois atos humanos a segregar | Fiscal, §13.9 | Baixo — um segundo verbo e uma policy a mais |
 | 49 | 🔴 **`gerir_clientes` abre `insert`/`update` de `clientes` E de `cliente_documentos`, e NÃO abre `delete`** — apagar continua do dono | Fiscal, §13.10 | Baixo — uma linha de grant; mas reabre a dívida 227 (cliente duplicado só o dono corrige) |
 | 50 | 🔴 **O verbo alcança a ESCRITA de `cliente_documentos` e NÃO a leitura** — quem cadastra já tem o CNPJ na mão | Fiscal, §13.11 | Alto — abrir a leitura exporia o CPF de todo cliente PF a quem só precisava digitar um CNPJ (reabriria a dívida 78) |
+| 55 | ⚠️ **Metas do seed:** urgente 60/240 · alta 240/960 · normal 480/2400 · baixa 960/4800 minutos, todas em horas úteis — valores comuns em contrato de TI, **não** fato pesquisado da empresa do dono | Suporte 1, §14.1 | Médio — muda o `sla_snapshot` só dos chamados abertos DEPOIS da mudança; os já abertos mantêm o snapshot antigo |
+| 56 | ⚠️ **`dias_para_encerrar` = 4** — o default do Zendesk | Suporte 1, §14.2 | Baixo — um parâmetro da configuração |
+| 57 | ⚠️ **Saldo: padrão não acumula** (teto 0); o contrato pode ligar teto e validade | Suporte 1, §14.3 | Médio — muda o comportamento padrão de todo contrato que ainda não ligou teto/validade |
+| 58 | ⚠️ **`sla_horas` migrado como horas corridas na prioridade normal** (§4.8) | Suporte 1, §14.4 | Alto — é migração de dado já gravado; reverter exige nova migration reclassificando o histórico |
+| 59 | ⚠️ **Fator de consumo por cargo, default 1** (§4.10) | Suporte 1, §14.5 | Baixo — coluna com default; muda quem já tem fator diferente de 1 |
+| 60 | **Lista de origens inclui `reuniao` separada de `presencial`** — consultoria registra reunião como origem própria | Suporte 1, §14.6 | Baixo — um valor de enum a mais ou a menos |
+| 61 | ⚠️ **Crédito de fatura não reabre fechamento** (§7.8, dívida 244) | Suporte 1, §14.7 | Alto — horas já consumidas do pacote não voltam ao saldo mesmo com a fatura creditada; reverter exige rastrear qual fechamento cada item veio e reabri-lo |
+| 62 | ⚠️ **Tempo e material agrupa UM item por chamado** na fatura — legível para o cliente, o detalhe fica na ficha | Suporte 1, §14.8 | Médio — muda a granularidade da linha de fatura já emitida, não só a próxima |
+| 63 | 🔴 **Horas de chamado CANCELADO não entram no consumo** do fechamento nem em `consumo_de_horas` — coerência com `horas_a_faturar` (que já filtra cancelado); cancelado = serviço não prestado | Suporte 1, ledger T5 | Alto — hora trabalhada num chamado cancelado deixa de abater franquia/gerar excedente, e **não há reversão hoje** (reabrir o chamado não desfaz isso) |
+| 64 | 🔴 **O pacote do período é FOTOGRAFADO no PRIMEIRO fechamento**; refechamento de linha reaberta reusa a foto da linha (franquia, valor hora, teto, validade), nunca lê o pacote atual do contrato | Suporte 1, ledger T6 | Alto — uma correção legítima de pacote num período JÁ passado não tem caminho hoje; exigiria fluxo novo |
+| 65 | O oráculo `P0002`×`42501` (mensagem igual para "não existe" e "é de outra empresa") **continua** nas guardas VIVAS de `montar_linhas_de_fatura`/`cancelar_fatura`/`registrar_aditivo_de_contrato` e em `chamado_para_escrita` — só as guardas NOVAS desta fase unificaram | Suporte 1, ledger T6 | Baixo — o oráculo de existência entre empresas continua nas funções antigas, mas a chave é UUID não adivinhável |
+| 66 | **Tempo e material só vale para chamado SEM contrato e NÃO cancelado** — um chamado cancelado sem contrato não gera item de fatura nenhum | Suporte 1, ledger T6 | Médio — cobrar T&M de um chamado cancelado cobraria por serviço não prestado; reverter exige decidir o que cobrar num cancelamento parcial |
 
 ⚠️ **A número 8 é a que mais alcança o futuro:** um `where status = 'vigente'`
 cru numa fase futura fatura contrato que ainda não começou.
@@ -338,6 +426,23 @@ para pagamento de órgão público federal). **As outras nove têm base de
 mercado ou de lei citada na spec sem o ⚠️** e são revisão, não pergunta em
 aberto — inclusive a 46 (Anexo IV/encargo), que depende de uma fase inteira
 que não existe (`14.3`) mas não é palpite: é dependência declarada.
+
+⚠️ **Das oito de Suporte 1 vindas da spec (55–62), nenhuma carrega o ⚠️ de
+palpite sem base — todas são "assumido, revisar" por decisão de produto, não
+por dúvida de lei.** As duas que mais mudam comportamento se revertidas: **a
+58** (`sla_horas` migrado como horas corridas — reverter é migração de
+dado, não código) e **a 61** (crédito não reabre fechamento, a mesma dívida
+244 — a que mais alcança o futuro, porque toda fase de Controladoria que
+ler horas fechadas herda essa regra).
+
+🔴 **As quatro (63–66) NÃO vêm da spec — são decisões tomadas DURANTE a
+execução, com o dono ausente, e por isso pedem revisão com prioridade
+maior que as 55–62 (que ao menos a spec já tinha pensado):** **a 63**
+(hora cancelada não abate franquia, sem caminho de volta) e **a 64** (o
+pacote é fotografado no primeiro fechamento, sem caminho de correção de
+período passado) são as duas sem reversão simples hoje — se o dono
+discordar de alguma das duas, a correção exige desenhar um fluxo novo, não
+mudar uma linha.
 
 ---
 
@@ -373,6 +478,26 @@ que não existe (`14.3`) mas não é palpite: é dependência declarada.
 
 ---
 
+## 🔴 Perguntas em aberto — a fase Suporte 1 ainda não decidiu
+
+> Cinco perguntas, spec `docs/superpowers/specs/2026-09-14-suporte-fase1-design.md`,
+> §15. Cada item leva o número original da §15 entre parênteses.
+
+1. **(§15.1)** Os **feriados municipais** e o **expediente real** da empresa
+   do dono — hoje o calendário padrão semeado não tem feriado nenhum
+   cadastrado. É o passo 1 do roteiro manual.
+2. **(§15.2)** O **valor da hora avulsa** — até ele ser preenchido, tempo
+   sem contrato (tempo e material) fica **não faturável**.
+3. **(§15.3)** Se o **excedente** (hora acima da franquia do pacote) é
+   cobrado **sempre** ou só **acima de uma tolerância** — hoje: sempre.
+4. **(§15.4)** Se o dono quer contratar **domínio + provedor de e-mail** —
+   destrava a dívida 234 (e-mail de entrada/notificação) e o `10.6`
+   (envio de fatura).
+5. **(§15.5)** **Qual setor** da empresa é o de Suporte — a fila de
+   chamados precisa de um `setor_id` para existir.
+
+---
+
 ## Dívidas graves que continuam abertas
 
 | # | O que | Alcance |
@@ -400,8 +525,16 @@ estão aplicadas** (item 37 acima) — Fiscal não entra em produção até isso
 acontecer, e a janela entre `0062` e o deploy do front tem de ser minutos
 (item 37).
 
+✅ **Suporte (setor 8) foi implementado em 14/09**, sobre as RPCs de
+Faturamento e Contratos que as fases anteriores criaram — inclusive a
+QUINTA republicação de função viva (`montar_linhas_de_fatura`, item 51
+acima). 🔴 **As migrations `0063`/`0064` NÃO estão aplicadas** (item 51
+acima) — Suporte não entra em produção até isso acontecer, e **a numeração
+tem de ser combinada com a campanha Controladoria antes de qualquer
+migration dela** (item 52 acima, dívida 242).
+
 **Ordem que respeita a dependência:** ~~Contratos fase 2~~ → ~~Faturamento~~ →
-~~Fiscal~~ → **Suporte** → Renovação e CS.
+~~Fiscal~~ → ~~Suporte~~ → Renovação e CS.
 
 ✅ **A pergunta sobre contrato cancelado antes de vigorar foi resolvida em
 06/09** (dívida 179 do `ROADMAP-EMPRESA.md`): o alcance do cancelamento

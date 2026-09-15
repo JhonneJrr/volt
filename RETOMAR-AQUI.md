@@ -1,5 +1,117 @@
 # RETOMAR AQUI
 
+## ✅ FASE SUPORTE 1 FECHADA — IMPLEMENTADA, sem publicar e sem aplicar (15/09)
+
+Fecha o setor **8 — Suporte**: `8.1`–`8.6` cobertos (abertura, classificação e
+SLA, triagem e atribuição, atendimento N1–N3, solução e homologação, consumo
+do pacote de horas); `8.7` (encerramento e CSAT) marcado **fase 2**; e-mail
+de entrada/notificação **NÃO COBERTO**, mesmo motivo do `10.6`
+(`docs/MAPA-DE-PROCESSOS.md:65-69`). Treze tarefas, do `13e2cd0` ao `ac54a9c`.
+
+🔴 🔴 🔴 **A `0063` E A `0064` NÃO ESTÃO APLICADAS EM PRODUÇÃO. NADA DESTA
+FASE FOI PUBLICADO NO `master`.** 🔴 **SEM PUSH.** 🔴 **MIGRATION PRIMEIRO,
+DEPLOY DEPOIS** — e a janela entre a `0064` aplicada e o front no ar tem de
+ser curta: entre elas, `emitir_fatura`/`previa_de_fatura` já aceitam os
+parâmetros de horas, mas nenhuma tela os manda ainda com o front antigo no
+ar (a fatura de sempre continua funcionando — é o mesmo cuidado do T7 do
+plano, `emitirFatura`/`previaDeFatura` só incluem os parâmetros novos
+quando a lista não é vazia).
+
+### As treze tarefas, do `13e2cd0` ao `ac54a9c`
+
+| | Tarefa | Commits |
+|---|---|---|
+| ✅ | T1 as puras de suporte + o espelho do relógio de SLA | `13e2cd0`, `60a850c` |
+| ✅ | T2 migration `0063` — os dois verbos sozinhos (`55P04`) | `321d09b` |
+| ✅ | T3 `0064` parte 1 — pré-voo, enums, configuração, contatos, colunas/grants de `contratos`/`cargos`, seed+gatilho, migração de `sla_horas`, concessão retroativa | `a0710f0` |
+| ✅ | T4 `0064` parte 2 — `chamados`, snapshot de SLA, a fórmula única de vencimento, as dez RPCs do ciclo, a view `chamados_com_sla` | `20cc045` |
+| ✅ | T5 `0064` parte 3 — apontamentos, fechamentos, lotes FIFO, eventos, `horas_a_faturar`, `cancelar_chamado` | `c3e416f`, `2274119` |
+| ✅ | T6 `0064` parte 4 — as CINCO republicações com `drop` de quatro, excedente e tempo e material virando item de fatura | `28c72cf`, `7a77e0a` |
+| ✅ | T7 tipos (`database.ts`) + `services/suporte.ts` + alterações em `clientes`/`contratos`/`faturamento` | `6b9669d` |
+| ✅ | T8 hooks (`useSuporte.ts`) | `bb80d49` |
+| ✅ | T9 `/empresa/perfil/suporte` — expediente, feriados, política de SLA, hora avulsa, prévia | `7f4ad77` |
+| ✅ | T10 aba Suporte — fila, ficha, "Abrir chamado", "Pegar o próximo", nav 13→14 | `2005304`, `d5b2510`, `a058933`, `ac54a9c` |
+| ✅ | T11 ficha do chamado + apontamento | `12b4847`, `37d150a` |
+| ✅ | T12 Contatos no cliente + Pacote de horas/Fechamentos no contrato + horas na emissão | `317f987` |
+| ✅ | T13 o smoke de browser | `dacc199` |
+| ✅ | T14 este fecho | commit deste turno |
+| 🔒 | T15 aplicar `0063`/`0064` em produção — **exige a palavra do dono na hora e janela fora do expediente** | — |
+
+⚠️ **O commit `ac54a9c`** não é uma tarefa nova — é o fix round 2 da T10,
+despachado pelo **portão do fecho** (T14) depois de achar uma regressão real:
+a nav lateral com 14 itens estourava 800px em viewport baixa
+(`altura-fixa-hierarquia:156` 848>800, `:201` 816>800;
+`barra-de-rolagem:152` claro/escuro). Conserto: `sticky` + `h-svh` +
+`overflow-y-auto` no nav `Aberto`, mesmo mecanismo já usado na Gaveta.
+Re-revisado, sem quebra nova.
+
+### O portão do fecho (rodado pelo orquestrador, em foreground, 14–15/09)
+
+| Suíte | Resultado |
+|---|---|
+| `unit` | **1104 passaram** (3 falhas simultâneas por tempo esgotado aos 14,9 min — `0060` caso 7, `0062` caso 9, `0064` C4 — rerodadas isoladas: **3 passed em 17s**, contenção, não regressão) |
+| `visual-empresa` | primeira rodada: 498 passed / 5 failed (4 REGRESSÃO real da nav, consertada em `ac54a9c`); depois do conserto: **502 passaram**, 1 falha — `eixo-saida-entrada.spec.ts:155`, **pré-existente conhecida** |
+| `visual` | **218 passaram**, 2 pulados, 1 falha — `mare.spec.ts:279`, **flake conhecido**, passou **14/14 isolado** |
+
+`lint` e `build` limpos, zero avisos `jsx-a11y` novos.
+
+Detalhe completo, com a sonda de compilação e os quatro `grep` de ausência:
+`.superpowers/sdd/2026-09-14-suporte-fase1/task-14-report.md` e
+`docs/ROADMAP-EMPRESA.md`, seção "Da fase Suporte 1".
+
+### ⚠️ As quatro lacunas DECLARADAS que nenhum teste desta fase vê
+
+1. **A tela da configuração** (`/empresa/perfil/suporte`) — o portão é
+   `tsc` (compila) mais o **passo 1 do roteiro manual** (a prévia de
+   vencimento tem de bater com o calendário/feriados cadastrados).
+2. **Os seis formulários da ficha do chamado** (registrar resposta, nota
+   interna, mudar status, mudar prioridade, atribuir, apontar horas) —
+   cobertos pelos **passos 4 a 7 do roteiro manual**, não por teste
+   automatizado de interação.
+3. **A concessão retroativa dos dois verbos aos cargos nível 1
+   protegidos** — só produção prova (M9 vacua no PGlite); quem confere é o
+   **T15 Passo 9**.
+4. **O escopo `setor` NA TELA** (um usuário de outro setor não pode ver o
+   chamado) — coberto pelo **passo 9 do roteiro manual**. 🔴 **PARE A FASE**
+   se ele conseguir ver.
+
+⚠️ **São lacunas declaradas, não esquecimento** — mesma disciplina da fase
+Fiscal.
+
+### O que o dono ainda não decidiu
+
+`docs/superpowers/specs/2026-09-14-suporte-fase1-design.md`, §15 — cinco
+perguntas, copiadas em `docs/PENDENTE-DO-DONO.md`: os feriados municipais e
+o expediente real (§15.1), o valor da hora avulsa (§15.2), se o excedente é
+cobrado sempre ou com tolerância (§15.3), domínio + provedor de e-mail
+(§15.4) e qual setor é o de Suporte (§15.5).
+
+### O roteiro manual do dono — 12 passos (§16 da spec)
+
+Copiado em `docs/PENDENTE-DO-DONO.md`, item 54. Frases de parada literais:
+prazo pulando o fim de semana errado (passo 1); os dois prazos não batendo
+com a política (passo 3); "aguardando cliente" antes de responder **tem de
+recusar** (passo 4); o prazo mudando ao editar a política de SLA (passo 7);
+🔴 **um usuário de escopo `setor` de outro setor vendo o chamado** (passo 9
+— PARE A FASE); corrigir apontamento fechado deixando (passo 10); reabrir e
+fechar de novo não deixando (passo 10); reabrir um fechamento já emitido
+deixando (passo 10).
+
+### 🔴 A dívida que mais alcança o futuro: a numeração `0063`/`0064` × Controladoria
+
+**Dívida 242.** A próxima migration que a campanha Controladoria criar a
+partir de `origin/master` colide em número com `0063`/`0064` — combinar a
+ordem **antes** de escrever a primeira migration daquela campanha
+(`docs/PENDENTE-DO-DONO.md`, item 52).
+
+### O ledger
+
+`.superpowers/sdd/2026-09-14-suporte-fase1/progress.md` tem os rulings
+completos e os minors diferidos por tarefa — **é o mapa de recuperação se o
+contexto se perder.**
+
+---
+
 ## ✅ FASE FISCAL FECHADA — IMPLEMENTADA, sem publicar e sem aplicar (14/09)
 
 Fecha o setor **11 — Fiscal**: `11.1`–`11.3` cobertos (parametrização, cálculo
