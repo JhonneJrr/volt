@@ -3,15 +3,20 @@ import {
   apagarCliente,
   apagarDocumento,
   atualizarCliente,
+  atualizarContato,
   criarCliente,
+  criarContato,
   lerDocumento,
   listarClientes,
+  listarContatos,
   salvarDocumento,
   type AlteracaoDeCliente,
   type Cliente,
+  type ContatoDeCliente,
   type DocumentoDeCliente,
   type EntradaDeCliente,
 } from '../services/clientes';
+import { traduzirErroDeSuporte } from '../services/suporte';
 import { avisarErroDe, avisarSucessoDe } from './avisosDeCrud';
 import {
   apagarOportunidade,
@@ -23,6 +28,7 @@ import {
   type Oportunidade,
 } from '../services/oportunidades';
 import { criarHooksCrud, exigirEspaco } from './crud';
+import { avisar } from '../avisos';
 import type { UUID } from '../../types';
 
 /**
@@ -258,4 +264,48 @@ export function useAtualizarOportunidade(espacoId: UUID | null) {
 
 export function useApagarOportunidade(espacoId: UUID | null) {
   return crudDeOportunidades(espacoId).useRemover();
+}
+
+/**
+ * Contatos do cliente (`8.1`, T7/T8, migration 0064). Chave PRÓPRIA
+ * (`['clientes', 'contatos', clienteId]`), fora de `CHAVE_CLIENTES`: a tabela
+ * é `cliente_contatos`, sem `criarHooksCrud` (não há `delete` -- inativar,
+ * nunca apagar). SEM `onMutate`: `atualizarContato` pode ser filtrado pelo RLS
+ * (zero linhas, `services/clientes.ts:264`) e uma linha otimista mentiria
+ * sobre a alçada. O erro passa por `traduzirErroDeSuporte` -- os verbos que
+ * regem `cliente_contatos` (`gerir_clientes`) são os mesmos citados pelas
+ * mensagens de domínio desta fase.
+ */
+export function useContatosDoCliente(clienteId: UUID | null) {
+  return useQuery({
+    queryKey: ['clientes', 'contatos', clienteId],
+    queryFn: () => listarContatos(clienteId as UUID),
+    enabled: clienteId !== null,
+  });
+}
+
+export function useCriarContato(espacoId: UUID | null, clienteId: UUID | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (e: Omit<ContatoDeCliente, 'id' | 'cliente_id' | 'ativo'>) =>
+      criarContato(espacoId as UUID, clienteId as UUID, e),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['clientes', 'contatos', clienteId] });
+      avisar.sucesso('Contato salvo');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeSuporte(erro)),
+  });
+}
+
+export function useAtualizarContato(clienteId: UUID | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { id: UUID; alteracao: Partial<Omit<ContatoDeCliente, 'id' | 'cliente_id'>> }) =>
+      atualizarContato(p.id, p.alteracao),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['clientes', 'contatos', clienteId] });
+      avisar.sucesso('Contato atualizado');
+    },
+    onError: (erro) => avisar.erro(traduzirErroDeSuporte(erro)),
+  });
 }
