@@ -173,9 +173,18 @@ begin
   --  DOUTRINA DO NULO: perna `is null` EXPLICITA e PRIMEIRO. Sem ela, uma
   -- comparacao com NULL devolve NULL, `if not NULL` NAO ENTRA NO RAMO, e a
   -- guarda vira fail-open -- ja aconteceu duas vezes nesta base.
+  --  `desconto` ENTRA NESTA LISTA, e nao e zelo: ele e a unica coluna que
+  -- participa de CALCULO DE GUARDA (a PERNA 4 soma `new.desconto`). Com ele
+  -- nulo a soma inteira vira NULL, o `>` devolve NULL e a PERNA 4 NAO ENTRA NO
+  -- RAMO -- a porta fica aberta. O `not null default 0` da coluna pegaria o
+  -- caso logo depois com 23502, mas isso e a REDE, nao a PORTA.
+  -- (`juros` e `multa` nao entram: nao participam de calculo de guarda nenhum.
+  --  `espaco_id` esta coberto pela PERNA 2, que usa `is distinct from`.)
   if new.transacao_id is null or new.conta_id is null
-     or new.valor_principal is null or new.data_baixa is null then
-    raise exception 'baixa sem titulo, conta, valor ou data' using errcode = '22023';
+     or new.valor_principal is null or new.data_baixa is null
+     or new.desconto is null then
+    raise exception 'baixa com campo obrigatorio nulo: titulo, conta, valor, data ou desconto'
+      using errcode = '22023';
   end if;
 
   select t.espaco_id, t.valor into v_espaco_titulo, v_face
