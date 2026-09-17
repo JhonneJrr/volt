@@ -1534,8 +1534,7 @@ declare
   v_setor  uuid;
   v_id     uuid;
   v_saldo  numeric;
-declare
-  v_data date;
+  v_data   date;
 begin
   -- 0067 -- registra uma baixa
   --
@@ -2699,6 +2698,11 @@ create table public.conciliacoes (
   -- "violates foreign key constraint" -- e isso e DEFEITO.
   conta_id          uuid not null references public.contas (id) on delete restrict,
 
+  --  ATENCAO -- O `not null` AQUI E LOAD-BEARING, nao higiene. A guarda de
+  -- periodo fechado de `estornar_baixa` (BLOCO 3) compara
+  -- `c.data_referencia >= v_data`. Com data nula a comparacao da NULL, o
+  -- `exists` da `false`, e o estorno passa POR CIMA de um periodo ja fechado --
+  -- doutrina do nulo entrando pela porta do lado. Nao afrouxe esta coluna.
   data_referencia   date not null,
 
   --  A AMARRACAO. A diferenca entre os dois e o numero que diz quanto falta
