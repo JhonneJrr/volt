@@ -255,7 +255,7 @@ begin
   end if;
 
   --  O `espaco_id` SAI DA CONTA, NUNCA DE PARAMETRO -- molde da PERNA 3 do
-  -- gatilho de coerencia da 0067 (0067:213-218), que busca o espaco da conta
+  -- gatilho de coerencia da 0067 (0067:214-219), que busca o espaco da conta
   -- NO BANCO. A FK composta `fk_conciliacao_conta` (BLOCO 4) ja impede a linha
   -- torta de existir, mas ela recusaria com 23503/23001 na cara do usuario --
   -- e erro de FK na tela e DEFEITO, nao protecao. A porta e a guarda de
@@ -343,9 +343,22 @@ begin
     raise exception 'fechamento exige a conciliacao' using errcode = '22023';
   end if;
 
+  --  `for update` TRAVA A LINHA ATE O FIM DA TRANSACAO, e ele e o que faz a
+  -- guarda de "ja foi fechada" valer tambem EM CONCORRENCIA. Sem ele, dois
+  -- fechadores simultaneos leem os dois `fechada_em` NULO, os dois passam pela
+  -- guarda, os dois recebem sucesso, e `fechada_por` fica com quem gravou por
+  -- ultimo -- a trilha de quem conferiu, que e a unica razao da coluna existir,
+  -- seria sobrescrita em silencio.
+  -- ATENCAO `uq_conciliacoes_aberta` (BLOCO 4) NAO cobre isto: ele e PARCIAL
+  -- (`where fechada_em is null`) e so impede duas ABERTAS na mesma conta --
+  -- dois `update` concorrentes na MESMA linha nao violam indice nenhum.
+  --  MOLDE de `0064:818` (a corrida `reabrir` x `fechar` da fase Suporte, que
+  -- terminou exatamente nesta saida) e das seis irmas de `faturas`
+  -- (`0060:1410`, `0060:1594`, `0062:2741`, `0062:3011`, `0064:4119`).
   select c.espaco_id, c.conta_id, c.data_referencia, c.saldo_do_banco, c.fechada_em
     into v_espaco, v_conta, v_data, v_banco, v_fechada
-    from public.conciliacoes c where c.id = p_conciliacao;
+    from public.conciliacoes c where c.id = p_conciliacao
+     for update;
   if v_espaco is null then
     raise exception 'conciliacao inexistente' using errcode = '22023';
   end if;

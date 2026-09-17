@@ -341,6 +341,37 @@ test('0068: as tres funcoes do bloco 6 tem UMA assinatura, sao `security definer
   );
   expect(vizinha).toEqual([{ definer: false, m68: false, m67: true }]);
 
+  //  ⚠️ ASSERCAO DE FORMA, E SO ISSO -- ELA NAO PROVA A CORRIDA.
+  //  `fechar_conciliacao` le a linha com `for update` para que a guarda
+  // "ja foi fechada" valha tambem em CONCORRENCIA (dois fechadores simultaneos
+  // leem `fechada_em` nulo, os dois passam, e `fechada_por` fica com o ultimo).
+  //  O COMPORTAMENTO nao e alcancavel daqui: `bancoComMigrationsReais()` faz
+  // `new PGlite(...)` em memoria, UMA conexao por instancia, e duas instancias
+  // seriam dois BANCOS distintos -- nao ha duas sessoes sobre a mesma linha.
+  // Entao o que da para prender e a PRESENCA do lock, nao o efeito dele: se
+  // alguem tirar o `for update` numa edicao futura, isto fica vermelho. E uma
+  // rede contra remocao, nao uma prova de exclusao mutua.
+  //  🔴 O PADRAO CASA A INSTRUCAO, NAO O COMENTARIO, e isto foi MEDIDO: a
+  // primeira versao deste expect era `prosrc ilike '%for update%'` e ficou
+  // VERDE com o `for update` REMOVIDO do `select` -- porque casava com as
+  // palavras "for update" dentro do COMENTARIO que explica o lock, dez linhas
+  // acima. Sexto verde falso da fase, e o unico que se pegou sozinho. O `~`
+  // exige `p_conciliacao` seguido do lock, que so a instrucao tem.
+  const { rows: trava } = await db.query<{ fechar: boolean; abrir: boolean }>(
+    `select
+       (select p.prosrc ~ 'p_conciliacao\\s+for update' from pg_proc p
+          join pg_namespace ns on ns.oid = p.pronamespace
+         where ns.nspname = 'public' and p.proname = 'fechar_conciliacao') as fechar,
+       (select p.prosrc ~ 'for update' from pg_proc p
+          join pg_namespace ns on ns.oid = p.pronamespace
+         where ns.nspname = 'public' and p.proname = 'abrir_conciliacao')  as abrir`,
+  );
+  // ANCORA QUE DISTINGUE: `abrir_conciliacao` NAO trava linha nenhuma (nao ha
+  // linha ainda) -- quem a protege de duas aberturas e o unico parcial
+  // `uq_conciliacoes_aberta`. Ela nao cita `for update` nem em comentario, o
+  // que torna esta metade uma leitura honesta do corpo inteiro.
+  expect(trava).toEqual([{ fechar: true, abrir: false }]);
+
   //  O PAR `revoke`/`grant` DE CADA FUNCAO, medido no catalogo: sem ele a
   // funcao fica com o `execute` que PUBLIC ganha por padrao -- o que inclui
   // `anon`.
