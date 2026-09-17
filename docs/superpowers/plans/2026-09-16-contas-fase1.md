@@ -4161,8 +4161,20 @@ git commit -m "feat(financeiro): transferencia entre contas com duas pernas amar
 
 **Interfaces:**
 - Consumes: nada da Onda B (tabela independente).
-- Produces: `public.fornecedores` com RLS e policies de escrita
-  (**não selada** — ver abaixo); `public.transacoes.fornecedor_id` nulável.
+- Produces: `public.fornecedores` com as colunas `id`, `espaco_id`, `nome`,
+  `documento`, `email`, `telefone`, `observacoes`, **`ativo`** e `criado_em`;
+  RLS, as quatro policies **e o `grant`** de escrita (**não selada** — ver
+  abaixo); `public.transacoes.fornecedor_id` nulável, com FK **composta por
+  espaço**.
+
+🔴 **As três coisas que esta tarefa não pode entregar pela metade:**
+1. **o `grant`** — quatro policies sem grant é uma tabela com porta pintada na
+   parede: o Postgres recusa por privilégio antes de olhar policy;
+2. **a coluna `ativo`** — ela está no tipo `Fornecedor` (bloco Interfaces) e na
+   string de colunas do serviço (T15); sem ela no `create table`, o teste de
+   paridade da T14 fica vermelho e a primeira carga da tela dá `42703`;
+3. **a FK composta** — sem ela, `uq_fornecedores_espaco_id` é um índice único
+   sem nada que o use.
 
 🔴 **Tabela NOVA, e NÃO uma generalização de `public.clientes`** — spec §14 diz
 por quê: cliente tem funil, proposta e contrato (`oportunidades`, `contratos`,
@@ -4292,7 +4304,91 @@ test('12.3: transacoes.fornecedor_id e NULAVEL e aponta para fornecedores', asyn
   expect(sem[0].fornecedor_id).toBeNull();
   await db.close();
 });
+
+test('12.3: o fornecedor de OUTRO espaco nao pode virar contraparte -- a FK e composta', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComDono(db, 'Acme forn');
+  const b = await espacoComDono(db, 'Beta forn');
+  const conta = async (espaco: string) => {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into public.contas (espaco_id, nome, tipo) values ($1, 'Caixa', 'carteira')
+       returning id`, [espaco],
+    );
+    return rows[0].id;
+  };
+  const contaA = await conta(a.espaco);
+  const { rows: fb } = await db.query<{ id: string }>(
+    `insert into public.fornecedores (espaco_id, nome) values ($1, 'Do outro espaco')
+     returning id`, [b.espaco],
+  );
+
+  // 🔴 A FK composta (espaco_id, fornecedor_id) -> (espaco_id, id) recusa o
+  // par cruzado. 23503 na producao (PG 17.6) e 23503 aqui tambem -- este e o
+  // caminho de INSERT, nao o de `restrict` no delete (que da 23001 no PGlite).
+  const erro = await erroDe(() =>
+    db.query(
+      `insert into public.transacoes
+         (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por, fornecedor_id)
+       values ($1, $2, 10, 'saida', date '2026-09-16', false, $3, $4)`,
+      [a.espaco, contaA, a.dono, fb[0].id],
+    ),
+  );
+  expect(erro?.code).toBe('23503');
+  await db.close();
+});
+
+test('12.3: apagar o fornecedor anula SO a contraparte -- o titulo continua', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComDono(db, 'Acme forn');
+  const { rows: cta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo) values ($1, 'Caixa', 'carteira')
+     returning id`, [a.espaco],
+  );
+  const { rows: f } = await db.query<{ id: string }>(
+    `insert into public.fornecedores (espaco_id, nome) values ($1, 'Distribuidora Sul')
+     returning id`, [a.espaco],
+  );
+  const { rows: t } = await db.query<{ id: string }>(
+    `insert into public.transacoes
+       (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por, fornecedor_id)
+     values ($1, $2, 500, 'saida', date '2026-09-16', false, $3, $4) returning id`,
+    [a.espaco, cta[0].id, a.dono, f[0].id],
+  );
+
+  await db.query('delete from public.fornecedores where id = $1', [f[0].id]);
+
+  // 🔴 `on delete set null (fornecedor_id)` COM A LISTA DE COLUNAS: so a
+  // contraparte e anulada. Sem a lista, o Postgres tentaria anular `espaco_id`
+  // (que e `not null`) e o delete morreria com 23502.
+  const { rows } = await db.query<{ espaco_id: string; fornecedor_id: string | null }>(
+    'select espaco_id, fornecedor_id from public.transacoes where id = $1', [t[0].id],
+  );
+  expect(rows).toHaveLength(1);                     // ancora: o titulo ficou
+  expect(rows[0].espaco_id).toBe(a.espaco);         // e o espaco dele tambem
+  expect(rows[0].fornecedor_id).toBeNull();
+  await db.close();
+});
+
+test('12.3: `ativo` nasce true e a coluna EXISTE -- o tipo e o servico a leem', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComDono(db, 'Acme forn');
+  const { rows } = await db.query<{ ativo: boolean }>(
+    `insert into public.fornecedores (espaco_id, nome) values ($1, 'Distribuidora Sul')
+     returning ativo`, [a.espaco],
+  );
+  // O formulario nao manda o campo; o default e quem decide.
+  expect(rows[0].ativo).toBe(true);
+  const { rows: desativado } = await db.query<{ ativo: boolean }>(
+    `update public.fornecedores set ativo = false where espaco_id = $1 returning ativo`,
+    [a.espaco],
+  );
+  expect(desativado[0].ativo).toBe(false);
+  await db.close();
+});
 ```
+
+⚠️ **`erroDe` entra no `import` desta spec** — ela não estava lá porque nenhum
+caso anterior esperava erro.
 
 - [ ] **Step 2: Rodar e ver falhar**
 
@@ -4326,6 +4422,13 @@ create table public.fornecedores (
   email       text,
   telefone    text,
   observacoes text,
+
+  --  FORNECEDOR INATIVO SOME DO SELETOR, E O HISTORICO FICA. E o que substitui
+  -- o `delete` no dia a dia: apagar um fornecedor com anos de titulo em cima e
+  -- perder a contraparte de cada despesa dele. `not null default true` para que
+  -- todo insert do formulario (que nao manda o campo) nasca ativo.
+  ativo       boolean     not null default true,
+
   criado_em   timestamptz not null default now(),
   constraint fornecedores_nome_nao_vazio check (length(btrim(nome)) > 0)
 );
@@ -4339,8 +4442,10 @@ comment on table public.fornecedores is
 create index idx_fornecedores_nome_por_espaco
   on public.fornecedores (espaco_id, lower(nome));
 
---  Alvo da FK composta por espaco de `transacoes.fornecedor_id`. Precedente
--- literal: `uq_clientes_espaco_id` (0052) e 0030:71-72.
+--  ALVO REAL da FK composta la embaixo -- nao especulativo. Precedente
+-- literal: `uq_clientes_espaco_id` (0052:96), que e o alvo de
+-- `oportunidades (espaco_id, cliente_id) references clientes (espaco_id, id)`
+-- (0052:161). Indice unico sem FK que o use e decoracao; este tem a sua.
 create unique index uq_fornecedores_espaco_id
   on public.fornecedores (espaco_id, id);
 
@@ -4368,11 +4473,31 @@ create policy fornecedores_delete on public.fornecedores
   for delete to authenticated
   using (espaco_id in (select public.espacos_meus_como_dono()));
 
+-- 🔴 O GRANT. SEM ESTA LINHA A TABELA NASCE COM QUATRO POLICIES E NENHUMA
+-- PORTA, e as policies nunca sao alcancadas: o Postgres recusa por privilegio
+-- ANTES de olhar policy, e toda gravacao morre com 42501.
+--
+--  O QUE ESTA ARMADO, medido: `0016:95-96` deixou
+-- `alter default privileges ... grant select, insert, update, delete ... to
+-- authenticated`, e `0055:97-98` revogou dali `insert, update, delete` --
+-- entao tabela nova nasce LEGIVEL e NAO ESCREVIVEL. A `0055:98-103` e
+-- explicita: "toda migration futura que criar tabela destinada a escrita pelo
+-- cliente TEM DE DECLARAR `grant select, insert, update, delete ... to
+-- authenticated`". A irma `clientes` faz exatamente isso em `0052:269`.
+--
+-- ⚠️ GRANT FINO DEPOIS DO MARTELO, e aqui o "martelo" e o revoke da 0055 que
+-- ja aconteceu: este grant vem DEPOIS das policies de proposito, para que
+-- ninguem o mova para antes de um revoke futuro e o perca em silencio.
+-- 🔴 E o `M-D` NAO cobre este caso -- `fornecedores` esta deliberadamente fora
+-- da lista dele. Quem cobre e o `M-N`.
+grant select, insert, update, delete on public.fornecedores to authenticated;
+
 -- ⚠️ ESTA TABELA NAO E SELADA, e a decisao e consciente: o servico do cliente
 -- (`lib/services/fornecedores.ts`) e um CRUD, sem RPC no contrato. Selar sem
 -- porta faria o cadastro nascer impossivel de criar -- o mesmo defeito do
 -- verbo que ficou inalcancavel por OMISSAO. Por isso a assercao M-D (BLOCO M)
--- lista so `titulo_baixas`, `conciliacoes` e `fatura_de_cartao`.
+-- lista so `titulo_baixas`, `conciliacoes` e `fatura_de_cartao`, e o M-N
+-- exige os QUATRO grants aqui.
 --  CONSEQUENCIA PARA O TESTE: aqui o RLS FILTRA -- escrita alheia da ZERO
 -- LINHAS e sucesso, nunca 42501.
 
@@ -4382,25 +4507,40 @@ alter table public.transacoes
   add column if not exists fornecedor_id uuid;
 
 comment on column public.transacoes.fornecedor_id is
-  'Fornecedor da despesa (12.3). Nulo e o estado normal: a maior parte dos lancamentos nao tem contraparte cadastrada, e o app Pessoal nunca preenche este campo. A FK composta por espaco e IMPOSSIVEL aqui (42830, aviso da 0054) -- a coerencia de espaco vem da tela e da policy.';
+  'Fornecedor da despesa (12.3). Nulo e o estado normal: a maior parte dos lancamentos nao tem contraparte cadastrada, e o app Pessoal nunca preenche este campo. A FK e COMPOSTA por espaco (`uq_fornecedores_espaco_id`): um titulo de uma empresa nao aponta para o fornecedor de outra.';
 
 create index idx_transacoes_fornecedor
   on public.transacoes (fornecedor_id)
   where fornecedor_id is not null;
 
+--  A FK E COMPOSTA POR ESPACO, e ela e POSSIVEL aqui -- o aviso da 0054 e
+-- sobre o caso INVERSO. O que da 42830 e a composta que aponta PARA
+-- `transacoes` (exigiria indice unico novo nela, proibido desde a 0054). Aqui
+-- `transacoes` e quem REFERENCIA, e o alvo e `uq_fornecedores_espaco_id`,
+-- criado acima. Precedente literal: `oportunidades` -> `clientes` (0052:161).
+--
+-- ⚠️ `match simple` (o default) e o que faz o caso comum funcionar: com
+-- `fornecedor_id` nulo a constraint e satisfeita sem consultar nada, e a
+-- maioria esmagadora dos lancamentos e assim.
+--
+-- 🔴 `on delete set null (fornecedor_id)` -- COM A LISTA DE COLUNAS. Sem ela o
+-- Postgres tentaria anular TAMBEM `espaco_id`, que e `not null`, e apagar um
+-- fornecedor viraria 23502 na cara de quem apagou. A forma com lista existe
+-- desde o PG 15; producao e 17.6 e o PGlite e 18.3 -- medido nos dois.
+--  E o efeito e o certo de dominio: apagar um fornecedor nao pode apagar nem
+-- travar o historico de despesa dele -- o titulo continua sendo um titulo. E a
+-- mesma escolha de `transacoes.criado_por` (`schema.sql:230`).
 alter table public.transacoes
   add constraint transacoes_fornecedor_fkey
-  foreign key (fornecedor_id) references public.fornecedores (id) on delete set null;
+  foreign key (espaco_id, fornecedor_id)
+  references public.fornecedores (espaco_id, id)
+  on delete set null (fornecedor_id);
 ```
-
-⚠️ **`on delete set null`, não `restrict`:** apagar um fornecedor não pode
-apagar nem travar o histórico de despesa dele — o título continua sendo um
-título. É a mesma escolha de `transacoes.criado_por` (`schema.sql:230`).
 
 - [ ] **Step 4: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-fornecedores.spec.ts`
-Expected: `3 passed`.
+Expected: `6 passed`.
 
 - [ ] **Step 5: Commit**
 
