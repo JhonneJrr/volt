@@ -1645,7 +1645,7 @@ $fn$;
 
 --  AS DUAS PORTAS DE ESCRITA SAO QUALIFICADAS, como as outras nove RPCs desta
 -- fase. Sem estas quatro linhas elas executam pelo default de `PUBLIC`, que
--- inclui `anon` -- nao e buraco explorável (com `auth.uid()` nulo,
+-- inclui `anon` -- nao e buraco exploravel (com `auth.uid()` nulo,
 -- `espacos_onde_posso` devolve vazio e a porta fecha com 42501), mas e
 -- superficie nao qualificada e diverge do padrao de todas as irmas.
 --
