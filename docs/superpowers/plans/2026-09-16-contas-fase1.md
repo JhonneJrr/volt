@@ -121,7 +121,7 @@ Valem para **toda** tarefa. Não repetidas em cada uma; implícitas em todas.
   aconteceu na revisão deste plano, em 17 corpos de uma vez.
 - 🔴 **Grant fino sempre DEPOIS do martelo.** `0016:95-96` deixou armado
   `alter default privileges ... grant select, insert, update, delete ... to
-  authenticated`; `0055:97-98` revogou dali **só** `insert, update, delete`.
+  authenticated`; `0055_vendas_fase2.sql:98-99` revogou dali **só** `insert, update, delete`.
   **O `select` sobrevive** — tabela nova nasce legível por qualquer
   `authenticated` e, sem RLS, **legível entre empresas**.
 - **Acentos em migration: escape Unicode**, nunca o caractere
@@ -168,7 +168,7 @@ Valem para **toda** tarefa. Não repetidas em cada uma; implícitas em todas.
   teste acredita numa garantia que não existe mais.
   🔴 **A sonda negativa certa é CONCEDER o verbo, não apagar o `revoke`.**
   Medido: apagar o `revoke` **não** deixa a escrita chegar na RLS, porque a
-  `0055:97-98` já tirou `insert, update, delete` do `alter default privileges`
+  `0055_vendas_fase2.sql:98-99` já tirou `insert, update, delete` do `alter default privileges`
   — toda tabela nova nasce sem eles, e o `revoke` explícito é **cinto sobre
   suspensório**. Para ver vermelho, faça `grant insert ... to authenticated`
   **depois** do `revoke` e rode: a mensagem vira a da RLS e a asserção morde.
@@ -652,7 +652,7 @@ A T10 fica com o que é dela: a RPC e o recorte no cliente.
 menciona.
 
 🔴 **O achado mais caro das duas auditorias mora aqui.** `0016:95-96` deixou
-armado um `alter default privileges ... grant select, ...`, e `0055:97-98`
+armado um `alter default privileges ... grant select, ...`, e `0055_vendas_fase2.sql:98-99`
 revogou dali **só** `insert, update, delete`. **O `select` sobrevive.** Sem
 `enable row level security`, esta tabela nasce legível **entre empresas** — e
 isso passa no lint, no build, na suíte e na tela.
@@ -4553,7 +4553,7 @@ create policy fornecedores_delete on public.fornecedores
 --
 --  O QUE ESTA ARMADO, medido: `0016:95-96` deixou
 -- `alter default privileges ... grant select, insert, update, delete ... to
--- authenticated`, e `0055:97-98` revogou dali `insert, update, delete` --
+-- authenticated`, e `0055_vendas_fase2.sql:98-99` revogou dali `insert, update, delete` --
 -- entao tabela nova nasce LEGIVEL e NAO ESCREVIVEL. A `0055:98-103` e
 -- explicita: "toda migration futura que criar tabela destinada a escrita pelo
 -- cliente TEM DE DECLARAR `grant select, insert, update, delete ... to
@@ -11011,7 +11011,7 @@ suposição.
 /**
  * 🔴 O achado mais caro das duas auditorias, e o unico cujo modo de falha NAO
  * produz erro nenhum: `0016:95-96` deixou armado um `alter default privileges
- * ... grant select ...` e `0055:97-98` revogou dali SO insert/update/delete.
+ * ... grant select ...` e `0055_vendas_fase2.sql:98-99` revogou dali SO insert/update/delete.
  * O `select` SOBREVIVE — tabela nova nasce legivel por qualquer
  * `authenticated`, de QUALQUER espaco, e isso passa no lint, no build, na
  * suite e na tela.
