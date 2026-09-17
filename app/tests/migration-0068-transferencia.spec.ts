@@ -204,13 +204,18 @@ test('12.5: argumento nulo e valor nao-positivo sao recusados (22023) ANTES de q
 });
 
 /**
- * 🔴 AS DUAS PERNAS NASCEM E MORREM JUNTAS, e isto NAO e assercao de forma: o
- * teste barra a SEGUNDA perna com um gatilho e mede se a PRIMEIRA sobrou. Sem
- * esta prova, "as duas sao atomicas" seria uma frase de comentario -- o corpo
- * plpgsql roda dentro da transacao implicita do comando, e e isso que este
- * teste verifica em vez de assumir.
+ * 🔴 AS DUAS PERNAS NASCEM JUNTAS, e isto NAO e assercao de forma: o teste barra
+ * a SEGUNDA perna com um gatilho e mede se a PRIMEIRA sobrou. Sem esta prova,
+ * "as duas sao atomicas" seria uma frase de comentario -- o corpo plpgsql roda
+ * dentro da transacao implicita do comando, e e isso que este teste verifica em
+ * vez de assumir.
+ *
+ * ⚠️ Ele prova o INSERT, e so. O lado do DELETE e outro mecanismo e tem teste
+ * proprio ("apagar UMA perna apaga a IRMA") -- a atomicidade do insert nao diz
+ * nada sobre apagar depois, e por um tempo o comentario da funcao prometia as
+ * duas coisas entregando so esta.
  */
-test('12.5: as duas pernas MORREM juntas -- com a entrada barrada, a saida nao sobra', async () => {
+test('12.5: as duas pernas nao NASCEM meio a meio -- com a entrada barrada, a saida nao sobra', async () => {
   const db = await bancoComMigrationsReais();
   const c = await duasContas(db, 'Acme transf');
 
@@ -265,6 +270,131 @@ test('12.5: as duas pernas MORREM juntas -- com a entrada barrada, a saida nao s
   expect(sobrou[0].n).toBe('0');
 
   await db.exec('drop trigger __barrar_entrada_do_teste on public.transacoes;');
+  await db.close();
+});
+
+/**
+ * 🔴 O LADO DO DELETE, que ate a rodada de conserto 1 NAO existia -- o bloco
+ * prometia que as duas "morrem juntas" e entregava so IDENTIFICACAO. A perna
+ * orfa e o pior dos dois mundos: carrega `transferencia_id`, entao some da DRE
+ * pelo recorte, e continua somando no saldo da conta.
+ */
+test('12.5: apagar UMA perna apaga a IRMA -- transferencia nao vira meia linha', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await duasContas(db, 'Acme transf');
+  //  A LINHA COMUM QUE TEM DE SOBREVIVER: sem ela, "sobrou 0 linha" tambem
+  // passaria se o gatilho apagasse tudo.
+  await db.query(
+    `insert into public.transacoes (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por)
+     values ($1, $2, 900, 'entrada', date '2026-09-16', true, $3)`,
+    [c.espaco, c.origem, c.dono],
+  );
+
+  const pernas = async (transf: string) => {
+    const { rows } = await db.query<{ n: string }>(
+      'select count(*)::text as n from public.transacoes where transferencia_id = $1',
+      [transf],
+    );
+    return rows[0].n;
+  };
+
+  const transf = await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ r: { transferencia_id: string; saida_id: string } }>(
+      `select public.transferir_entre_contas($1, $2, 250, date '2026-09-16', 'Pagamento') as r`,
+      [c.origem, c.destino],
+    );
+    // ANCORA POSITIVA: as duas existiam ANTES do delete.
+    expect(await pernas(rows[0].r.transferencia_id)).toBe('2');
+
+    const r = await db.query('delete from public.transacoes where id = $1', [rows[0].r.saida_id]);
+    // O delete alcancou UMA linha pelo caminho normal (RLS valendo, sem RPC).
+    expect(r.affectedRows).toBe(1);
+    return rows[0].r.transferencia_id;
+  });
+
+  // 🔴 A PROVA: a irma foi junto.
+  expect(await pernas(transf)).toBe('0');
+  // ANCORA POSITIVA: a linha comum continua la -- o gatilho so alcanca o par.
+  const { rows: comuns } = await db.query<{ n: string; valor: string }>(
+    `select count(*)::text as n, min(valor)::text as valor from public.transacoes
+      where espaco_id = $1 and transferencia_id is null`,
+    [c.espaco],
+  );
+  expect(comuns[0]).toMatchObject({ n: '1', valor: '900.00' });
+
+  await db.close();
+});
+
+/**
+ * ⚠️ A RECURSAO FOI MEDIDA, NAO PRESUMIDA, e este e o caso que derrubou
+ * `pg_trigger_depth()` como trava: acao de FK TAMBEM e gatilho, entao o cascade
+ * de `contas -> transacoes` ja entra com profundidade > 1 -- com aquela trava o
+ * par ficaria sem limpeza justamente no caminho que mais apaga linha.
+ */
+test('12.5: apagar a CONTA leva a perna irma da outra conta junto (cascade)', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await duasContas(db, 'Acme transf');
+  const transf = await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ r: { transferencia_id: string } }>(
+      `select public.transferir_entre_contas($1, $2, 250, date '2026-09-16', 'Pagamento') as r`,
+      [c.origem, c.destino],
+    );
+    return rows[0].r.transferencia_id;
+  });
+  const quantas = async () => {
+    const { rows } = await db.query<{ n: string }>(
+      'select count(*)::text as n from public.transacoes where transferencia_id = $1',
+      [transf],
+    );
+    return rows[0].n;
+  };
+  expect(await quantas()).toBe('2'); // ancora
+
+  // `transacoes.conta_id` e `on delete cascade` (medido em migration-0040):
+  // apagar a conta de ORIGEM leva a perna de saida, e o gatilho leva a entrada,
+  // que vive na OUTRA conta.
+  await db.query('delete from public.contas where id = $1', [c.origem]);
+  expect(await quantas()).toBe('0');
+
+  await db.close();
+});
+
+/**
+ * ⚠️ A trava de recursao e um marcador de TRANSACAO, nao de linha -- entao a
+ * pergunta obvia e se ela "gruda" e deixa a segunda transferencia sem limpeza
+ * quando um comando so alcanca as duas. Este teste mede, em vez de confiar no
+ * `set_config(..., '')` do fim do gatilho.
+ */
+test('12.5: um delete que alcanca DUAS transferencias limpa as duas', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await duasContas(db, 'Acme transf');
+  await comoUsuario(db, c.dono, async () => {
+    await db.query(
+      `select public.transferir_entre_contas($1, $2, 250, date '2026-09-16', 'primeira')`,
+      [c.origem, c.destino],
+    );
+    await db.query(
+      `select public.transferir_entre_contas($1, $2, 90, date '2026-09-17', 'segunda')`,
+      [c.origem, c.destino],
+    );
+  });
+  const quantas = async () => {
+    const { rows } = await db.query<{ n: string }>(
+      `select count(*)::text as n from public.transacoes
+        where espaco_id = $1 and transferencia_id is not null`,
+      [c.espaco],
+    );
+    return rows[0].n;
+  };
+  expect(await quantas()).toBe('4'); // ancora: duas transferencias, quatro pernas
+
+  //  UM comando que pega as DUAS pernas de SAIDA (as duas transferencias).
+  await db.query(
+    `delete from public.transacoes where espaco_id = $1 and tipo = 'saida'`,
+    [c.espaco],
+  );
+  expect(await quantas()).toBe('0');
+
   await db.close();
 });
 
@@ -545,6 +675,75 @@ test('12.5: a mesma fatura nao e paga DUAS vezes (55000), e a primeira continua 
   await db.close();
 });
 
+/**
+ * 🔴 CARTAO NAO PAGA CARTAO, e o defeito que esta guarda fecha e de DINHEIRO:
+ * a perna de SAIDA cairia dentro do cartao de origem, e `gerar_fatura_de_cartao`
+ * recorta `and t.transferencia_id is null` -- entao ela nunca entraria em fatura
+ * nenhuma dele e mesmo assim pesaria no saldo. E a premissa que torna aquele
+ * recorte correto: a unica transferencia que toca um cartao e a ENTRADA do
+ * proprio pagamento.
+ */
+test('12.5: a fatura de um cartao nao e paga com OUTRO cartao (22023)', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await duasContas(db, 'Acme transf');
+  const cartaoA = await cartaoComGasto(db, c);
+  const { rows: b } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, dia_fechamento, dia_vencimento)
+     values ($1, 'Cartao B', 'cartao', 15, 5) returning id`,
+    [c.espaco],
+  );
+
+  await comoUsuario(db, c.dono, async () => {
+    const { rows: f } = await db.query<{ id: string }>(
+      `select public.gerar_fatura_de_cartao($1, date '2026-09-16') as id`,
+      [cartaoA],
+    );
+
+    const erro = await erroDe(() =>
+      db.query(`select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10')`, [
+        f[0].id,
+        b[0].id,
+      ]),
+    );
+    expect(erro.code).toBe('22023');
+    expect(erro.message).toContain('nao e paga com outro cartao');
+    // NAO foi a guarda de origem = destino: sao dois cartoes DIFERENTES.
+    expect(erro.message).not.toContain('mesma conta');
+
+    // ANCORA: a recusa nao deixou perna nenhuma solta no cartao B nem carimbou
+    // a fatura -- que e exatamente o estado que o defeito produziria.
+    const { rows: soltas } = await db.query<{ n: string }>(
+      'select count(*)::text as n from public.transacoes where transferencia_id is not null',
+    );
+    expect(soltas[0].n).toBe('0');
+    const { rows: fat } = await db.query<{ paga_em: string | null }>(
+      'select paga_em from public.fatura_de_cartao where id = $1',
+      [f[0].id],
+    );
+    expect(fat[0].paga_em).toBeNull();
+
+    // A OUTRA SAIDA DO MESMO `select`: conta de origem inexistente deixa
+    // `v_tipo_origem` NULO, o `if` nao entra, e quem levanta e a guarda de
+    // `transferir_entre_contas` -- com a mensagem DELA.
+    const semConta = await erroDe(() =>
+      db.query(`select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10')`, [
+        f[0].id,
+        randomUUID(),
+      ]),
+    );
+    expect(semConta.code).toBe('22023');
+    expect(semConta.message).toContain('conta inexistente');
+
+    // ANCORA POSITIVA: a MESMA fatura, paga pela conta de BANCO, passa.
+    const { rows: pg } = await db.query<{ r: { transferencia_id: string } }>(
+      `select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10') as r`,
+      [f[0].id, c.origem],
+    );
+    expect(pg[0].r.transferencia_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+  await db.close();
+});
+
 test('12.5: pagar fatura inexistente ou sem valor e recusado (22023)', async () => {
   const db = await bancoComMigrationsReais();
   const c = await duasContas(db, 'Acme transf');
@@ -704,6 +903,44 @@ test('0068: as duas funcoes do bloco 8 tem UMA assinatura, carregam o marcador `
        from corpo`,
   );
   expect(trava).toEqual([{ codigo: true, so_comentario: false }]);
+
+  //  🔴 A GUARDA "CARTAO NAO PAGA CARTAO", no CODIGO. O comentario dela cita
+  // `transferencia_id is null` e a palavra rotativo -- a ancora de baixo procura
+  // "rotativo" no mesmo corpo remontado e exige `false`.
+  const { rows: cartao } = await db.query<{ codigo: boolean; so_comentario: boolean }>(
+    `with corpo as (
+       select (select string_agg(l.linha, E'\\n' order by l.ord)
+                 from regexp_split_to_table(p.prosrc, E'\\n')
+                        with ordinality as l(linha, ord)
+                where l.linha !~ '^\\s*--') as sem_comentario
+         from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+        where ns.nspname = 'public' and p.proname = 'pagar_fatura_de_cartao')
+     select sem_comentario ~ 'if v_tipo_origem = ''cartao'' then' as codigo,
+            sem_comentario ~ 'rotativo'                           as so_comentario
+       from corpo`,
+  );
+  expect(cartao).toEqual([{ codigo: true, so_comentario: false }]);
+
+  //  O GATILHO QUE FAZ AS DUAS MORREREM JUNTAS -- lido da DEFINICAO, nao de
+  // `pg_proc`: uma funcao de gatilho existir nao prova que alguem a ligou na
+  // tabela, e "before delete" e "for each row" sao justamente o que a torna
+  // capaz de alcancar a irma antes de a linha sumir.
+  const { rows: gatilho } = await db.query<{ def: string; definer: boolean; marcada: boolean }>(
+    `select lower(pg_get_triggerdef(t.oid)) as def,
+            p.prosecdef                     as definer,
+            (p.prosrc like '%-- 0068 %')    as marcada
+       from pg_trigger t
+       join pg_class c on c.oid = t.tgrelid
+       join pg_namespace ns on ns.oid = c.relnamespace
+       join pg_proc p on p.oid = t.tgfoid
+      where ns.nspname = 'public' and c.relname = 'transacoes'
+        and t.tgname = 'tg_transferencia_morre_em_par'`,
+  );
+  expect(gatilho).toHaveLength(1);
+  expect(gatilho[0].definer).toBe(true);
+  expect(gatilho[0].marcada).toBe(true);
+  expect(gatilho[0].def).toContain('before delete on public.transacoes');
+  expect(gatilho[0].def).toContain('for each row');
 
   //  A COLUNA DO DISCRIMINADOR E DA 0067 (BLOCO 0), nao deste bloco -- e o
   // indice dela tambem. Recria-los aqui daria 42P07 e abortaria a migration.

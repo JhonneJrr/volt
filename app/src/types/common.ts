@@ -86,11 +86,12 @@ export type RegistroEspaco = {
  * MESMO motivo, e ele é mais forte ainda: quem escreve a coluna é a RPC
  * `transferir_entre_contas` (`security definer`, 0068 bloco 8), e o cliente não
  * tem porta para escrevê-la — as duas pernas de uma transferência nascem e
- * morrem juntas dentro da função, nunca por `insert` avulso. MEDIDO: sem esta
- * linha, o campo cai em `NovaTransacao` e quebra os cinco chamadores de
- * criação (`useCarteiraData`, `useGastosData`, `useConsultor`,
- * `CompartilharPage` e o seam de empresa) pedindo um valor que nenhum deles
- * tem o direito de mandar.
+ * morrem juntas dentro da função, nunca por `insert` avulso. MEDIDO com `tsc`:
+ * sem esta linha o campo cai em `NovaTransacao` e quebra os QUATRO chamadores
+ * de criação — `useCarteiraData`, `useGastosData`, `useConsultor` e
+ * `CompartilharPage` —, pedindo um valor que nenhum deles tem o direito de
+ * mandar. (Os dois `mock.ts` também acusam, mas por outro motivo: eles montam a
+ * linha INTEIRA, então recebem `transferencia_id: null` explícito.)
  *
  * ⚠️ `orcamentos` (0037) e `metas` (0038) TAMBÉM têm `setor_id` — mas em
  * nenhuma das duas a coluna é gerada por gatilho: quem cria o orçamento ou a

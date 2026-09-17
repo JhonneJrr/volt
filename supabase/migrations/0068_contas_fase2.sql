@@ -718,6 +718,15 @@ begin
   -- nasce no BLOCO 0 da 0067 (0067:23), que JA ESTA EM PRODUCAO. Sem esta
   -- perna, o pagamento da fatura (que e uma transferencia, T10) entra na fatura
   -- SEGUINTE, calado, e a empresa paga duas vezes o mesmo ciclo. Nunca apague.
+  --
+  -- ATENCAO A PREMISSA QUE TORNA ESTA PERNA CORRETA, E ELA VIVE NA OUTRA FUNCAO:
+  -- a UNICA transferencia que toca uma conta de CARTAO e a ENTRADA do pagamento
+  -- da propria fatura. Quem garante isso e `pagar_fatura_de_cartao` (BLOCO 8),
+  -- que RECUSA conta de cartao como ORIGEM. Sem aquela guarda, pagar a fatura do
+  -- cartao A com o cartao B poria uma perna de SAIDA dentro do cartao B -- e
+  -- esta perna a excluiria de TODA fatura dele, enquanto ela continuaria pesando
+  -- no saldo: divida que some do extrato e nao some da conta. As duas guardas
+  -- sao UMA regra so, escrita em dois lugares; mexer numa exige reler a outra.
   select coalesce(sum(case when t.tipo = 'saida' then t.valor else -t.valor end), 0)
     into v_total
     from public.transacoes t
@@ -882,11 +891,15 @@ begin
 
   v_texto := coalesce(nullif(btrim(p_descricao), ''), 'Transferencia entre contas');
 
-  --  AS DUAS PERNAS NASCEM E MORREM JUNTAS, e nao e promessa: os dois `insert`
-  -- vivem no corpo de UMA funcao, que roda dentro da transacao implicita do
-  -- comando do chamador -- excecao em qualquer ponto desfaz os dois. O teste
-  -- "as duas pernas MORREM juntas" prova isso com um gatilho que barra a
-  -- SEGUNDA e mede que a PRIMEIRA nao sobrou.
+  --  AS DUAS PERNAS NASCEM JUNTAS, e nao e promessa: os dois `insert` vivem no
+  -- corpo de UMA funcao, que roda dentro da transacao implicita do comando do
+  -- chamador -- excecao em qualquer ponto desfaz os dois. O teste
+  -- "as duas pernas nao NASCEM meio a meio" prova isso com um gatilho que barra
+  -- a SEGUNDA e mede que a PRIMEIRA nao sobrou.
+  --  E ELAS MORREM JUNTAS POR OUTRO MECANISMO, que e o gatilho
+  -- `tg_transferencia_morre_em_par` logo acima -- a atomicidade do insert NAO
+  -- diz nada sobre o delete, e por um tempo este comentario prometeu as duas
+  -- coisas entregando so a primeira.
   --  E ELAS NASCEM `efetivada = true`: transferencia e dinheiro que JA andou,
   -- nao titulo a vencer. Elas nao passam por `titulo_baixas` e por isso o
   -- gatilho do BLOCO 2 da 0067 nunca as toca.
@@ -911,13 +924,71 @@ end;
 $fn$;
 
 comment on function public.transferir_entre_contas(uuid, uuid, numeric, date, text) is
-  'Move dinheiro entre duas contas do MESMO espaco criando duas pernas amarradas por `transacoes.transferencia_id` (12.5). As duas nascem e morrem juntas, e nascem efetivadas. O espaco sai DAS CONTAS, nunca de parametro. Recusa espaco pessoal nesta fase. Exige o verbo `lancar`. A DRE, o fluxo de caixa e a apuracao EXCLUEM as duas pernas pelo discriminador -- transferencia nao e receita nem despesa; o saldo POR CONTA as INCLUI, porque o dinheiro andou de verdade.';
+  'Move dinheiro entre duas contas do MESMO espaco criando duas pernas amarradas por `transacoes.transferencia_id` (12.5). As duas NASCEM juntas (mesma funcao, mesma transacao) e MORREM juntas (gatilho `tg_transferencia_morre_em_par`), e nascem efetivadas. O espaco sai DAS CONTAS, nunca de parametro. Recusa espaco pessoal nesta fase. Exige o verbo `lancar`. A DRE, o fluxo de caixa e a apuracao EXCLUEM as duas pernas pelo discriminador -- transferencia nao e receita nem despesa; o saldo POR CONTA as INCLUI, porque o dinheiro andou de verdade.';
 
 -- ATENCAO A ASSINATURA TEM DE BATER EXATAMENTE com a do `create function` acima:
 -- lista de tipos errada NAO e no-op silencioso -- `revoke`/`grant` erram com
 -- 42883 e ABORTAM a migration inteira (medido na 0067).
 revoke all on function public.transferir_entre_contas(uuid, uuid, numeric, date, text) from public, anon;
 grant execute on function public.transferir_entre_contas(uuid, uuid, numeric, date, text) to authenticated;
+
+--  AS DUAS PERNAS MORREM JUNTAS -- E ATE AQUI ISSO SO VALIA NO INSERT.
+--
+--  O QUE FALTAVA: a RPC nasce as duas na mesma transacao, mas apagar UMA
+-- continuava permitido -- `transacoes_delete` (0024:322-331) libera quem e dono
+-- do espaco ou autor da linha, e nada amarrava o par. A perna orfa e o PIOR dos
+-- dois mundos: ela carrega `transferencia_id`, entao continua ESCONDIDA da DRE
+-- pelo recorte, e continua SOMANDO no saldo da conta. O dinheiro anda num lado
+-- so, e nenhuma tela mostra por que.
+--
+--  POR QUE GATILHO E NAO CONSTRAINT: nao existe constraint que diga "estas duas
+-- linhas somem juntas". `on delete cascade` amarra tabelas, nao duas linhas da
+-- MESMA tabela sem uma linha-pai -- e tabela `transferencias` nao existe de
+-- proposito (a transferencia E o par, ver 0067:23).
+--
+-- ATENCAO RECURSAO: apagar a irma dispara este mesmo gatilho na irma, que
+-- tentaria apagar a primeira -- que ainda NAO foi apagada (o `before` roda
+-- antes da remocao), o que fecharia um ciclo. A trava e um marcador de
+-- transacao (`set_config(..., true)`, o mesmo idioma de `contratos.motor`):
+-- MEDIDO, a segunda passada ve o marcador e devolve `old` sem apagar nada.
+--  `pg_trigger_depth()` foi DESCARTADO como trava: acao de FK tambem e gatilho,
+-- entao o cascade de `contas -> transacoes` ja entra com profundidade maior que
+-- 1 e o par ficaria sem limpeza justamente no caminho que mais apaga linha.
+create or replace function public.tg_transferencia_morre_em_par()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+begin
+  -- 0068 -- apaga a perna irma quando uma das duas e apagada
+  if old.transferencia_id is null then
+    return old;
+  end if;
+  if coalesce(current_setting('transferencia.apagando', true), '')
+       = old.transferencia_id::text then
+    return old;
+  end if;
+
+  perform set_config('transferencia.apagando', old.transferencia_id::text, true);
+  delete from public.transacoes t
+   where t.transferencia_id = old.transferencia_id
+     and t.id <> old.id;
+  perform set_config('transferencia.apagando', '', true);
+
+  return old;
+end;
+$fn$;
+
+comment on function public.tg_transferencia_morre_em_par() is
+  'Gatilho de `transacoes` (12.5): apagar UMA perna de transferencia apaga a IRMA. Sem ele a perna orfa fica escondida da DRE (carrega `transferencia_id`) e somando no saldo da conta ao mesmo tempo. `security definer` de proposito: o par e invariante, nao pode depender de a policy alcancar as duas linhas.';
+
+--  `drop ... if exists` porque `transacoes` e tabela ANTIGA e este gatilho e
+-- novo: reaplicar a migration do zero num banco que ja a rodou daria 42710.
+drop trigger if exists tg_transferencia_morre_em_par on public.transacoes;
+create trigger tg_transferencia_morre_em_par
+  before delete on public.transacoes
+  for each row execute function public.tg_transferencia_morre_em_par();
 
 --  PAGAR A FATURA E UMA TRANSFERENCIA (spec 10/12), nunca dois lancamentos
 -- soltos. Vive AQUI, e nao no BLOCO 7, porque depende de
@@ -938,15 +1009,17 @@ security definer
 set search_path = ''
 as $fn$
 declare
-  v_conta  uuid;
-  v_total  numeric;
-  v_paga   timestamptz;
-  v_r      jsonb;
+  v_conta        uuid;
+  v_total        numeric;
+  v_paga         timestamptz;
+  v_tipo_origem  public.tipo_conta;
+  v_r            jsonb;
 begin
   -- 0068 -- paga a fatura do cartao como transferencia
   if p_fatura is null or p_conta_origem is null or p_data is null then
     raise exception 'pagamento exige fatura, conta de origem e data' using errcode = '22023';
   end if;
+
 
   --  A TRAVA NAO E HIGIENE, e a licao que `fechar_conciliacao` (BLOCO 6) ja
   -- pagou nesta fase: sem ela, dois pagadores simultaneos passam OS DOIS pela
@@ -965,6 +1038,26 @@ begin
   end if;
   if v_total <= 0 then
     raise exception 'fatura sem valor a pagar' using errcode = '22023';
+  end if;
+
+  --  CARTAO NAO PAGA CARTAO, e esta guarda vale DINHEIRO, nao estilo.
+  -- `origem = destino` (que `transferir_entre_contas` ja barra) NAO cobre isto:
+  -- pagar a fatura do cartao A com o cartao B poe a perna de SAIDA dentro do
+  -- cartao B, e `gerar_fatura_de_cartao` (BLOCO 7) recorta
+  -- `and t.transferencia_id is null` -- entao essa saida NUNCA entra em fatura
+  -- nenhuma do B e mesmo assim pesa no saldo dele: divida que some do extrato e
+  -- nao some da conta. E a premissa que faz aquele recorte ser correto -- a
+  -- unica transferencia que toca um cartao e a ENTRADA do proprio pagamento.
+  --  E o dominio concorda com a rede: pagar fatura com outro cartao e
+  -- rotativo/portabilidade, produto que esta fase nao tem.
+  --  NULO AQUI NAO E FAIL-OPEN, e a razao e explicita: conta inexistente deixa
+  -- `v_tipo_origem` nulo, a comparacao devolve NULL, o `if` nao entra -- e quem
+  -- levanta e a guarda `conta inexistente` de `transferir_entre_contas`, logo
+  -- abaixo, com a mensagem de dominio dela. O teste prova as DUAS saidas.
+  select c.tipo into v_tipo_origem from public.contas c where c.id = p_conta_origem;
+  if v_tipo_origem = 'cartao' then
+    raise exception 'a fatura de um cartao nao e paga com outro cartao'
+      using errcode = '22023';
   end if;
 
   --  A ALCADA, a coerencia de espaco e a recusa do pessoal sao cobradas DENTRO

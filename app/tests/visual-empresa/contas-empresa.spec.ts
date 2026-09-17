@@ -81,6 +81,40 @@ test('a tela lista as contas do espaco e mostra o saldo de cada uma', async ({ p
   await expect(page.getByText('Itaú PJ')).toBeVisible();
 });
 
+/**
+ * 🔴 O RECORTE DE TRANSFERENCIA E DESLIGADO AQUI DE PROPOSITO (T10, `12.5`), e
+ * so este teste prende isso: `filtro-transacoes.spec.ts` prova a funcao PURA --
+ * apagar o `incluirTransferencias: true` de `ContasPage` deixava a suite INTEIRA
+ * verde, e os saldos por conta passavam a mentir, que e o defeito que a tarefa
+ * existe para evitar.
+ *
+ * A prova e a URL da consulta: uma transferencia MOVE dinheiro entre duas contas
+ * de verdade, entao o saldo POR CONTA precisa das duas pernas -- o oposto da
+ * DRE, que as exclui por omissao.
+ */
+test('a consulta de transacoes da tela de Contas NAO recorta transferencia (saldo por conta precisa das duas pernas)', async ({
+  page,
+}) => {
+  const urls: string[] = [];
+  await page.route('**/rest/v1/transacoes*', (rota) => {
+    urls.push(rota.request().url());
+    return rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await interceptarRest(page, 'contas', [CONTA_ITAU]);
+  await page.goto('/empresa/contas');
+  // Ancora de renderizacao: a tela carregou de verdade (uma pagina em branco
+  // tambem "nao recorta").
+  await expect(page.getByText('Itaú PJ')).toBeVisible();
+  await expect.poll(() => urls.length).toBeGreaterThan(0);
+
+  const consulta = urls[0];
+  // ANCORA POSITIVA: e a consulta CERTA -- espaco do vinculo e todas as colunas.
+  expect(consulta).toContain(`espaco_id=eq.${EMPRESA_ID}`);
+  expect(consulta).toContain('select=*');
+  // E O RECORTE NAO VEIO: nenhum `transferencia_id=is.null` na query string.
+  expect(consulta).not.toContain('transferencia_id');
+});
+
 test('o papel da aba aparece acima do titulo -- padrao Eyebrow das outras abas', async ({ page }) => {
   await page.goto('/empresa/contas');
   // Eyebrow: código e rótulo

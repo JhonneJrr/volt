@@ -165,6 +165,14 @@ export function CarteiraPage() {
     [transacoes, mesRef],
   );
 
+  // 🔴 ESTAS DUAS SOMAS SÃO O MOTIVO DE O APP PESSOAL NÃO TER TRANSFERÊNCIA
+  // AINDA (migration 0068, bloco 8, `12.5`). `useCarteiraData` pede
+  // `incluirTransferencias: true` — e tem de pedir, porque o saldo POR CONTA
+  // acima precisa das duas pernas. Mas `entradasMes`/`saidasMes` (e o fluxo
+  // mensal, logo abaixo) derivam da MESMA lista, aqui dentro, sem passar por
+  // `aplicarFiltroTransacoes`: uma transferência seria contada como receita E
+  // como despesa do mês. Quem for ligar transferência no Pessoal recorta
+  // `transferencia_id` NESTAS derivações ANTES de afrouxar a guarda do banco.
   const entradasMes = useMemo(() => somaPorTipo(doMes, 'entrada'), [doMes]);
   const saidasMes = useMemo(() => somaPorTipo(doMes, 'saida'), [doMes]);
   const resultadoMes = entradasMes - saidasMes;
