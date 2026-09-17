@@ -117,11 +117,25 @@ revoke insert, update, delete on public.titulo_baixas from authenticated;
 
 --  A UNICA DEFINICAO DO CALCULO. As tres republicacoes do BLOCO 5 chamam esta
 -- funcao; ninguem recalcula a formula em lugar nenhum.
+--
+-- ATENCAO -- ELA E `invoker` (o padrao), E ISSO E DELIBERADO. Nao ponha
+-- `security definer` aqui:
+--  (a) como DEFINER o corpo ignora a RLS de `transacoes` e de `titulo_baixas`, e
+--    qualquer `authenticated` com um uuid na mao le o saldo de OUTRA EMPRESA.
+--    MEDIDO 17/09: o dono do espaco B chamando `saldo_do_titulo(<titulo do A>)`
+--    recebia '700.00' -- o valor exato, sem erro nenhum;
+--  (b) e `revoke execute from authenticated` NAO e o conserto: a view
+--    `public.titulos_em_aberto` e `security_invoker = true` e chama esta funcao,
+--    entao quem precisa do `execute` e QUEM CONSULTA. Revogar mataria a fonte de
+--    saldo por titulo de toda a Onda C.
+-- Como INVOKER o recorte por espaco vem da RLS que ja existe, de graca. O
+-- caminho INTERNO nao perde nada: o gatilho de projecao e as RPCs sao elas
+-- mesmas `security definer`, entao ao chamarem esta funcao o `current_user` ja
+-- e o dono das tabelas, que passa por cima da RLS.
 create or replace function public.saldo_do_titulo(p_transacao uuid)
 returns numeric
 language sql
 stable
-security definer
 set search_path = ''
 as $fn$
   -- 0067 -- saldo = face - principal - desconto (juros/multa NAO abatem)
@@ -134,7 +148,7 @@ as $fn$
 $fn$;
 
 comment on function public.saldo_do_titulo(uuid) is
-  'O saldo de um titulo: valor de face menos principal baixado menos desconto concedido. Juros e multa NAO entram -- sao receita acessoria, nao abatimento. E a UNICA definicao desta conta no banco.';
+  'O saldo de um titulo: valor de face menos principal baixado menos desconto concedido. Juros e multa NAO entram -- sao receita acessoria, nao abatimento. E a UNICA definicao desta conta no banco. INVOKER de proposito (nunca `security definer`): assim o corpo sofre a RLS de quem chama e o saldo de outra empresa nao vaza nem com o uuid na mao. A view `titulos_em_aberto` depende deste `execute`, entao revogar o verbo nao e alternativa.';
 
 --  A CONTENCAO -- quatro pernas, e todas levantam 22023.
 --
