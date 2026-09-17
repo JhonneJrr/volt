@@ -1,8 +1,9 @@
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
 import {
-  efetivadaDe as efetivada, saldoDe as saldo, semearTituloComCargos,
+  calendarioPadrao, efetivadaDe as efetivada, saldoDe as saldo, semearTituloComCargos,
 } from './helpers/financeiro-fabricas';
+import type { CenarioComCargos } from './helpers/financeiro-fabricas';
 
 /**
  * As duas RPCs do BLOCO 3 da 0067 -- a UNICA porta de escrita do livro selado.
@@ -42,6 +43,70 @@ test('12.1: quem NAO tem baixar_titulo e recusado', async () => {
     // STRING -- e e por isso que `saldoDe()` faz `::text` antes de comparar.
     expect(rows[0].baixar_titulo.saldo_restante).toBe(900);
   });
+  await db.close();
+});
+
+/**
+ * 🔴 O RAMO DE `p_data` NULO E A RAZAO NUMERO UM DESTA FASE, e e o unico caminho
+ * que `hoje_no_espaco(uuid)` tem ate o cliente: ela esta REVOGADA de
+ * `authenticated` (`0064:4912`), entao so uma `security definer` a alcanca. Se o
+ * dono da RPC mudar, ou um `revoke` mais amplo de uma fase futura passar por
+ * cima, este ramo morre com 42501 EM PRODUCAO e nenhuma outra rede veria.
+ *
+ * Os dois fusos estao 25 HORAS apartados de proposito: a essa distancia a data
+ * local dos dois espacos NUNCA coincide, em instante nenhum do ano -- e por isso
+ * o teste nao depende da hora em que a suite roda.
+ */
+test('12.1: com `p_data` nulo a RPC resolve a data pelo CALENDARIO do espaco', async () => {
+  const db = await bancoComMigrationsReais();
+  const leste = await semearTituloComCargos(db);
+  await calendarioPadrao(db, leste.espaco, 'Pacific/Kiritimati');   // UTC+14
+  const oeste = await semearTituloComCargos(db);
+  await calendarioPadrao(db, oeste.espaco, 'Pacific/Niue');         // UTC-11
+
+  // ANCORA DE MONTAGEM: o fuso entrou mesmo. `calendarioPadrao` faz UPDATE do
+  // calendario que o gatilho de suporte ja semeou -- um `where` que nao casasse
+  // seria um no-op SILENCIOSO, e o teste viraria "os dois em Sao_Paulo".
+  const fusoDe = async (espaco: string) => (await db.query<{ f: string }>(
+    `select fuso as f from public.calendarios_expediente
+      where espaco_id = $1 and padrao`, [espaco],
+  )).rows[0].f;
+  expect(await fusoDe(leste.espaco)).toBe('Pacific/Kiritimati');
+  expect(await fusoDe(oeste.espaco)).toBe('Pacific/Niue');
+
+  //  `p_data => null` POR NOME: posicional com `null` passaria por p_data do
+  // mesmo jeito, mas o nome deixa escrito que a omissao e o caso sob teste.
+  const baixarSemData = (c: CenarioComCargos) =>
+    comoUsuario(db, c.comVerbo, async () => {
+      const { rows } = await db.query<{ baixar_titulo: { baixa_id: string } }>(
+        `select public.baixar_titulo(
+           p_transacao => $1, p_valor => 100, p_data => null::date, p_conta => $2)`,
+        [c.titulo, c.conta],
+      );
+      const { rows: b } = await db.query<{ d: string }>(
+        `select to_char(data_baixa, 'YYYY-MM-DD') as d
+           from public.titulo_baixas where id = $1`,
+        [rows[0].baixar_titulo.baixa_id],
+      );
+      return b[0].d;
+    });
+
+  const dLeste = await baixarSemData(leste);
+  const dOeste = await baixarSemData(oeste);
+
+  // ANCORA POSITIVA 1: cada data gravada e EXATAMENTE a de hoje no fuso daquele
+  // espaco -- o ramo rodou e gravou o valor certo, nao so "um valor".
+  const hojeEm = async (fuso: string) => (await db.query<{ d: string }>(
+    `select to_char((pg_catalog.now() at time zone $1::text)::date, 'YYYY-MM-DD') as d`,
+    [fuso],
+  )).rows[0].d;
+  expect(dLeste).toBe(await hojeEm('Pacific/Kiritimati'));
+  expect(dOeste).toBe(await hojeEm('Pacific/Niue'));
+
+  // ANCORA NEGATIVA (com as duas positivas acima): as datas DIFEREM. Se a RPC
+  // tivesse caido em `current_date` -- o fuso da SESSAO, o mesmo para os dois
+  // espacos -- as duas seriam identicas e este expect seria o unico a morder.
+  expect(dLeste).not.toBe(dOeste);
   await db.close();
 });
 

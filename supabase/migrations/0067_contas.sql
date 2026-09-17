@@ -359,6 +359,17 @@ begin
 end;
 $fn$;
 
+--  O PAR DE CONCESSAO VAI JUNTO DA FUNCAO, como nas outras nove RPCs da fase.
+-- Sem ele a funcao fica com o `execute` que `PUBLIC` ganha por padrao, o que
+-- inclui `anon`. Nao e buraco (com `auth.uid()` nulo `espacos_onde_posso`
+-- devolve vazio, `posso_no_setor` da false e a porta fecha com 42501), mas e
+-- superficie nao qualificada.
+-- ATENCAO -- A ASSINATURA TEM DE BATER EXATAMENTE com a do `create function`
+-- acima: `revoke`/`grant` com lista de tipos errada e no-op SILENCIOSO, a mesma
+-- familia da armadilha do `drop function`.
+revoke all on function public.baixar_titulo(uuid, numeric, date, uuid, numeric, numeric, numeric, text, text) from public, anon;
+grant execute on function public.baixar_titulo(uuid, numeric, date, uuid, numeric, numeric, numeric, text, text) to authenticated;
+
 create or replace function public.estornar_baixa(p_baixa uuid)
 returns jsonb
 language plpgsql
@@ -412,6 +423,9 @@ begin
   return jsonb_build_object('saldo_restante', v_saldo, 'efetivada', (v_saldo <= 0));
 end;
 $fn$;
+
+revoke all on function public.estornar_baixa(uuid) from public, anon;
+grant execute on function public.estornar_baixa(uuid) to authenticated;
 
 --  FIM DA TRANSACAO -- todo bloco novo desta fase entra ACIMA desta linha.
 commit;

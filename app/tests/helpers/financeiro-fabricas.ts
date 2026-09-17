@@ -206,3 +206,42 @@ export async function semearTituloComCargos(db: PGlite): Promise<CenarioComCargo
   const c = await semearTituloEm(db, base, 1000);
   return { ...c, comVerbo: base.dono, semVerbo, setor: st[0].id };
 }
+
+/**
+ * Poe o espaco num fuso: e o calendario PADRAO dele que `hoje_no_espaco(uuid)`
+ * le (`0064:313`), e sem calendario padrao a funcao cai no `'America/Sao_Paulo'`
+ * do `coalesce`.
+ *
+ * 🔴 MEDIDO: o espaco de empresa JA NASCE COM UM CALENDARIO PADRAO -- o gatilho
+ * `gatilho_semear_suporte` (0064) semeia um, e `uq_calendarios_padrao` so admite
+ * UM por espaco. Inserir outro da 23505; por isso aqui e UPDATE, com o insert
+ * so como perna de fallback para espaco sem seed (o pessoal, por exemplo).
+ *
+ * 🔴 E `janelas` NAO aceita `'{}'`: `janelas_de_expediente_validas` (`0064:130`)
+ * exige as SETE chaves de dia E pelo menos uma janela no total (`v_total > 0`,
+ * `0064:181`). Nada nesta fase le a grade de horario, so o `fuso`, mas o check
+ * cobra a grade inteira do mesmo jeito.
+ */
+export async function calendarioPadrao(
+  db: PGlite,
+  espaco: string,
+  fuso: string,
+): Promise<void> {
+  const r = await db.query(
+    `update public.calendarios_expediente set fuso = $2
+      where espaco_id = $1 and padrao`,
+    [espaco, fuso],
+  );
+  if (r.affectedRows) return;
+
+  const comercial = [['09:00', '18:00']];
+  const janelas = {
+    dom: [], seg: comercial, ter: comercial, qua: comercial,
+    qui: comercial, sex: comercial, sab: [],
+  };
+  await db.query(
+    `insert into public.calendarios_expediente (espaco_id, nome, fuso, padrao, janelas)
+     values ($1, 'Padrao 067', $2, true, $3::jsonb)`,
+    [espaco, fuso, JSON.stringify(janelas)],
+  );
+}
