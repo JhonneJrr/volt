@@ -185,18 +185,18 @@ contas a pagar, `12.4` conciliação bancária, `12.5` fluxo de caixa.
 
 | Arquivo | Responsabilidade |
 |---|---|
-| `app/src/types/titulo.ts` | `Baixa`, `BaixaInput`, `SaldoDeTitulo`, `Conciliacao`. |
+| `app/src/types/titulo.ts` | `Baixa`, `BaixaInput`, `ResultadoDeBaixa`, `TituloEmAberto`, `Conciliacao`. |
 | `app/src/types/fornecedor.ts` | `Fornecedor`, `FornecedorInput`. |
-| `app/src/lib/services/titulos.ts` | `baixarTitulo`, `estornarBaixa`, `listarBaixas`. |
+| `app/src/lib/services/titulos.ts` | `listarTitulosEmAberto` (**lê a view**), `buscarTituloEmAberto`, `baixarTitulo`, `estornarBaixa`, `estornarUltimaBaixa`, `listarBaixas`. |
 | `app/src/lib/services/conciliacao.ts` | `abrirConciliacao`, `fecharConciliacao`, `listarConciliacoes`. |
 | `app/src/lib/services/financeiro.ts` | As três agregações (`posicaoDeCaixa`, `titulosPorFaixa`, `projecaoDeCaixa`). |
 | `app/src/lib/services/fornecedores.ts` | CRUD de fornecedor. |
-| `app/src/lib/services/transferencias.ts` | `transferirEntreContas`. |
+| `app/src/lib/services/transferencias.ts` | `transferirEntreContas`, `pagarFaturaDeCartao`. 🔴 A segunda **não** é a primeira: `fatura_de_cartao` é selada, e só a RPC própria carimba `paga_em`. |
 | `app/src/lib/ofx.ts` | **Pura.** Leitor OFX 1.x (SGML) e 2.x (XML) → `LinhaDeExtrato[]`. |
 | `app/src/lib/extratoCsv.ts` | **Pura.** Leitor CSV → `LinhaDeExtrato[]`, com a identidade sintética. |
 | `app/src/lib/conciliar.ts` | **Pura.** Casa `LinhaDeExtrato[]` com títulos → `Sugestao[]`. |
 | `app/src/lib/cartao.ts` | **Pura.** Ciclo de fechamento/vencimento do cartão. |
-| `app/src/lib/hooks/useTitulos.ts`, `useConciliacao.ts`, `useFinanceiro.ts`, `useFornecedores.ts` | Hooks de React Query. |
+| `app/src/lib/hooks/useTitulos.ts`, `useConciliacao.ts`, `useFinanceiro.ts`, `useFornecedores.ts`, `useTransferencias.ts` | Hooks de React Query. |
 
 ### Tela
 
@@ -2372,6 +2372,13 @@ de dados**: contra o que o extrato casa (`conciliacoes`), o cartão com ciclo
 (`transferencia_id`), a contraparte do que se paga (`fornecedores`) e as três
 agregações que a tela vai consumir sem somar no cliente.
 
+⚠️ **O `BLOCO 0` já existe desde a T2** — ele traz
+`transacoes.transferencia_id` e o índice dela, **antes** de todo o resto,
+porque a T9 (`BLOCO 7`) lê essa coluna e é executada antes da T10.
+**Nenhuma tarefa desta onda recria a coluna nem o índice:** `add column if not
+exists` seria inofensivo, mas o `create index` repetido dá `42P07` e aborta a
+migration inteira.
+
 ⚠️ **Onde cada bloco entra na `0067`.** A T6 já fechou o arquivo com
 `--  BLOCO 9 -- CONCESSAO DOS VERBOS`, o `do $$ ... BLOCO M ... $$;` e o
 `commit;`. 🔴 **Todo bloco desta onda entra ANTES da linha
@@ -2385,7 +2392,7 @@ renumerar bloco de tarefa fechada quebraria os comentários que citam o número.
 | T7 | `BLOCO 4 -- CONCILIACOES` | **inserido antes do `BLOCO 5`** |
 | T8 | `BLOCO 6 -- AS RPCS DE CONCILIACAO` | antes do `BLOCO 9` |
 | T9 | `BLOCO 7 -- CARTAO E FATURA DE CARTAO` | antes do `BLOCO 9` |
-| T10 | `BLOCO 8 -- TRANSFERENCIA ENTRE CONTAS` | antes do `BLOCO 9` |
+| T10 | `BLOCO 8 -- TRANSFERENCIA ENTRE CONTAS` (só as RPCs — a coluna é do `BLOCO 0`) | antes do `BLOCO 9` |
 | T11 | `BLOCO 8A -- FORNECEDORES` | antes do `BLOCO 9` |
 | T12 | `BLOCO 8B -- AS TRES AGREGACOES` | antes do `BLOCO 9` |
 | T12-bis | `BLOCO 8C -- A LEITURA DE SALDO POR TITULO` | antes do `BLOCO 9` |
@@ -3594,12 +3601,21 @@ revoke all on function public.gerar_fatura_de_cartao(uuid, date) from public, an
 grant execute on function public.gerar_fatura_de_cartao(uuid, date) to authenticated;
 ```
 
-⚠️ **`t.transferencia_id is null` na soma do ciclo** depende da coluna da T10.
-Em plpgsql o corpo **não resolve coluna no `create function`** — a função é
-criada sem erro. Mas a T10 tem de existir **antes de qualquer execução**: por
-isso o teste `12.5: a fatura soma so o ciclo` ficará vermelho com `42703` se
-alguém rodar a T9 depois de reordenar as tarefas. **Não reordene.** Se
-acontecer, o sintoma é `column "transferencia_id" does not exist`.
+✅ **`t.transferencia_id is null` na soma do ciclo lê uma coluna que JÁ EXISTE.**
+`transacoes.transferencia_id` nasce no **`BLOCO 0`** (T2), não na T10 — foi
+movida para lá exatamente por isso. O teste `12.5: a fatura soma so o ciclo`
+roda neste Step 5 e tem de passar.
+
+🔴 **Se ele der `42703` (`column "transferencia_id" does not exist`), PARE.** O
+conserto curto é apagar a perna `and t.transferencia_id is null` — e aí o
+pagamento da fatura (que é uma transferência, `BLOCO 8`) entra na fatura
+**seguinte**, calado, e a empresa paga duas vezes o mesmo ciclo. **Nunca apague
+essa perna.** O que fazer: conferir que o `BLOCO 0` está no arquivo, antes do
+`BLOCO 1`, e relatar se não estiver.
+
+⚠️ **A RPC `transferir_entre_contas` continua sendo da T10**, e não é lida por
+esta função — só a **coluna** é. Corpo plpgsql não resolve nome no
+`create function`, então nada aqui depende da ordem das RPCs.
 
 - [ ] **Step 5: Rodar e ver passar**
 
@@ -3628,9 +3644,9 @@ git commit -m "feat(financeiro): ciclo do cartao na conta e fatura_de_cartao com
 - Test: `app/tests/filtro-transacoes.spec.ts` (acrescenta casos, não reescreve)
 
 **Interfaces:**
-- Consumes: T9 (`fatura_de_cartao`, para `pagar_fatura_de_cartao`).
+- Consumes: T2 (`transacoes.transferencia_id`, nascida no `BLOCO 0`), T9
+  (`fatura_de_cartao`, para `pagar_fatura_de_cartao`).
 - Produces:
-  - `public.transacoes.transferencia_id uuid` — **nulável**, com índice;
   - `public.transferir_entre_contas(p_origem uuid, p_destino uuid, p_valor numeric, p_data date, p_descricao text) returns jsonb` — `{transferencia_id, saida_id, entrada_id}`;
   - `public.pagar_fatura_de_cartao(p_fatura uuid, p_conta_origem uuid, p_data date) returns jsonb`;
   - `FiltroTransacoes.incluirTransferencias?: boolean` — **o recorte, por
@@ -3839,9 +3855,20 @@ test('12.5: pagar a fatura do cartao E uma transferencia, e carimba a fatura', a
 - [ ] **Step 2: Rodar e ver falhar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-transferencia.spec.ts`
-Expected: FAIL — `column "transferencia_id" of relation "transacoes" does not exist`.
+Expected: FAIL — `function public.transferir_entre_contas(...) does not exist`.
+⚠️ **Não** `42703` na coluna: `transacoes.transferencia_id` já existe desde o
+`BLOCO 0` (T2). Se o erro for o da coluna, o `BLOCO 0` sumiu — **pare e relate**,
+porque a T9 depende dele e já rodou.
 
-- [ ] **Step 3: Escrever o `BLOCO 8` — a coluna e a RPC**
+- [ ] **Step 3: Escrever o `BLOCO 8` — a RPC (a coluna já existe)**
+
+🔴 **A coluna NÃO nasce aqui.** `transacoes.transferencia_id`, o índice
+`idx_transacoes_transferencia` e o `comment on column` são do **`BLOCO 0`**
+(T2), e o motivo é de ordem de execução: `gerar_fatura_de_cartao` (`BLOCO 7`,
+T9) soma o ciclo com `and t.transferencia_id is null`, e o teste dela **roda**
+antes desta tarefa. Escrever a coluna de novo aqui é inofensivo por causa do
+`if not exists`, mas o `create index` **duplicado dá `42P07`** e aborta a
+migration inteira. **Este bloco começa na função.**
 
 ```sql
 --  BLOCO 8 -- TRANSFERENCIA ENTRE CONTAS (12.5)
@@ -3851,20 +3878,8 @@ Expected: FAIL — `column "transferencia_id" of relation "transacoes" does not 
 -- que ninguem amarra, que a DRE conta como receita E como despesa, e que
 -- somem do extrato de uma das contas se alguem apagar so um deles.
 --
--- ⚠️ A COLUNA E NULAVEL e SEM default: toda linha que ja existe continua
--- valida e continua fora do recorte. Criar INDICE UNICO novo em `transacoes`
--- esta PROIBIDO (aviso 2 da 0054) -- este e um indice comum, e e o que o
--- recorte `transferencia_id is null` e a busca pelas duas pernas usam.
-alter table public.transacoes
-  add column if not exists transferencia_id uuid;
-
-comment on column public.transacoes.transferencia_id is
-  'Amarra as DUAS pernas de uma transferencia entre contas (12.5): elas nascem e morrem juntas com o mesmo valor aqui. 🔴 E O DISCRIMINADOR DO RECORTE: a DRE, o fluxo de caixa e a apuracao EXCLUEM toda linha com este campo preenchido -- transferencia nao e receita nem despesa, e sem o recorte ela infla os dois lados. O saldo POR CONTA, ao contrario, INCLUI as duas pernas: o dinheiro andou de verdade.';
-
-create index idx_transacoes_transferencia
-  on public.transacoes (transferencia_id)
-  where transferencia_id is not null;
-
+-- ⚠️ A COLUNA `transacoes.transferencia_id` E O INDICE DELA NASCEM NO BLOCO 0,
+-- nao aqui. Ver a nota da T2: a T9 le a coluna antes desta tarefa existir.
 create or replace function public.transferir_entre_contas(
   p_origem    uuid,
   p_destino   uuid,
