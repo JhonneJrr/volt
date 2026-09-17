@@ -42,7 +42,18 @@ test('12.1: titulo_baixas e SELADA -- escrita direta recusa com 42501', async ()
         [a.espaco, a.titulo, a.conta],
       ),
     );
-    expect(erro?.code).toBe('42501');
+    expect(erro.code).toBe('42501');
+    // 🔴 O CODIGO SOZINHO NAO PROVA SELAGEM -- MEDIDO COM SONDA 17/09.
+    // Apagar o `revoke` da 0067 deixa este teste verde se ele so olhar o codigo:
+    // com RLS ligada e SEM policy de insert, o Postgres tambem responde 42501.
+    // Os dois mecanismos so diferem na MENSAGEM:
+    //   selada  -> 'permission denied for table titulo_baixas'
+    //   so RLS  -> 'new row violates row-level security policy for table ...'
+    // Se a selagem cair, `update`/`delete` passam a FILTRAR em silencio (zero
+    // linhas, sucesso) em vez de recusar -- o oposto do que o comentario acima
+    // promete. E a mensagem que separa uma garantia da outra.
+    expect(erro.message).toContain('permission denied');
+    expect(erro.message).not.toContain('row-level security');
   });
   await db.close();
 });

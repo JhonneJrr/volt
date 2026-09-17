@@ -7,7 +7,7 @@ begin;
 
 --  BLOCO 0 -- AS COLUNAS NOVAS DE `transacoes` QUE OUTROS BLOCOS JA LEEM
 --
--- 🔴 ESTA COLUNA NASCE AQUI, E O MOTIVO E DE ORDEM DE EXECUCAO.
+-- ATENCAO -- ESTA COLUNA NASCE AQUI, E O MOTIVO E DE ORDEM DE EXECUCAO.
 -- `gerar_fatura_de_cartao` (BLOCO 7) soma o ciclo com
 -- `and t.transferencia_id is null`, e o teste dela RODA antes de o BLOCO 8
 -- existir. Corpo plpgsql nao resolve coluna no `create function`, entao a
@@ -15,7 +15,7 @@ begin;
 -- conserto curto (apagar a perna do recorte) faz o pagamento da fatura entrar
 -- na fatura SEGUINTE, calado. Coluna de schema nasce no bloco de schema.
 --
--- ⚠️ NULAVEL e SEM default: toda linha que ja existe continua valida e continua
+-- CUIDADO -- NULAVEL e SEM default: toda linha que ja existe continua valida e continua
 -- fora do recorte. Criar INDICE UNICO novo em `transacoes` esta PROIBIDO
 -- (aviso 2 da 0054) -- este e um indice comum, parcial, e e o que o recorte
 -- `transferencia_id is null` e a busca pelas duas pernas usam.
@@ -23,7 +23,7 @@ alter table public.transacoes
   add column if not exists transferencia_id uuid;
 
 comment on column public.transacoes.transferencia_id is
-  'Amarra as DUAS pernas de uma transferencia entre contas (12.5): elas nascem e morrem juntas com o mesmo valor aqui. 🔴 E O DISCRIMINADOR DO RECORTE: a DRE, o fluxo de caixa e a apuracao EXCLUEM toda linha com este campo preenchido -- transferencia nao e receita nem despesa, e sem o recorte ela infla os dois lados. O saldo POR CONTA, ao contrario, INCLUI as duas pernas: o dinheiro andou de verdade. Quem ESCREVE aqui e `transferir_entre_contas` (BLOCO 8), nunca o cliente.';
+  'Amarra as DUAS pernas de uma transferencia entre contas (12.5): elas nascem e morrem juntas com o mesmo valor aqui. ATENCAO -- ESTA COLUNA E O DISCRIMINADOR DO RECORTE: a DRE, o fluxo de caixa e a apuracao EXCLUEM toda linha com este campo preenchido -- transferencia nao e receita nem despesa, e sem o recorte ela infla os dois lados. O saldo POR CONTA, ao contrario, INCLUI as duas pernas: o dinheiro andou de verdade. Quem ESCREVE aqui e `transferir_entre_contas` (BLOCO 8), nunca o cliente.';
 
 create index idx_transacoes_transferencia
   on public.transacoes (transferencia_id)
