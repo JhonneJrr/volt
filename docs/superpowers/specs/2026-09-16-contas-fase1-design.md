@@ -234,10 +234,21 @@ isso.
 
 Tela única densa, na linguagem visual de terminal financeiro aprovada em 31/08.
 
-⚠️ **O mockup aprovado vive fora do repositório**
-(`scratchpad/bakeoff-contas/fusao/contas.html`, na pasta temporária da sessão).
-**A primeira tarefa do plano é copiá-lo para `docs/superpowers/mockups/`** — sem
-isso o implementador não tem como ver o que foi aprovado.
+✅ O mockup aprovado está em
+`docs/superpowers/mockups/2026-09-16-contas-fusao-aprovado.html` (trazido para
+dentro do repositório em 16/09 — ele só existia na pasta temporária da sessão).
+
+🔴 **O mockup PRECEDE a decisão de absorver Pendências, e por isso não desenha
+o bloco de aging.** Os blocos dele são: Posição · Contas e cartão · Conciliação
+· Transferência · Extrato · Fluxo. O dono aprovou esse desenho **antes** de
+decidir, no mesmo dia, que Contas absorveria Pendências — e aging (a pagar / a
+receber por faixa de vencimento) é o coração do que Pendências faz.
+
+**Resolução:** o mockup manda na **linguagem visual** e nos blocos que desenha;
+o bloco 2 é **acréscimo**, construído no mesmo vocabulário. Transferência, que
+no mockup é bloco próprio, vira **diálogo** (`DialogoDeTransferencia`) — o
+`File Structure` do plano é a fonte para o mapeamento mockup → componente.
+**Dívidas 245 e 246** registram as duas divergências para o dono revisar.
 
 **Seis blocos empilhados:**
 
@@ -286,6 +297,14 @@ Tratar **antes** de apagar qualquer arquivo (detalhe e linhas no inventário):
 Mexer neles toca as duas metades do produto.
 
 ### 6.3 "Conferir" vira baixa total (decisão minha, §2)
+
+🔴 **`hoje_no_espaco(uuid)` está REVOGADA de `authenticated`** — `0064:4912`
+faz `revoke all ... from public, anon, authenticated`. **O cliente não pode
+chamá-la.** Por isso `baixar_titulo` aceita `p_data` **nulo** e resolve a data
+lá dentro (ela é `security definer`, então pode). 🔴 **Mandar `new Date()` do
+navegador é o contorno errado**: é o fuso de quem está olhando a tela, e a data
+da baixa passaria a mentir sobre quando o dinheiro andou — que é a razão nº 1
+desta fase inteira.
 
 Hoje o botão grava `efetivada: true` direto. Num modelo de saldo isso passa a
 ser mentira: ele diz "recebido" sem dizer **quanto**, **quando** nem **onde**.
