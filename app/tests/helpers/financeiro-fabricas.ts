@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import type { PGlite } from '@electric-sql/pglite';
+import { criarUsuario } from './pglite-rls';
+
+/**
+ * As fabricas da fase Contas (setor 12), num lugar so.
+ *
+ * 🔴 NAO E UM `.spec.ts` DE PROPOSITO: importar de um spec registra os `test()`
+ * dele de novo na suite que importa (ver o cabecalho de
+ * `migration-0064.spec.ts`). Este arquivo tem zero `test()`.
+ *
+ * Elas escrevem como SUPERUSUARIO, e isso e deliberado: `titulo_baixas`,
+ * `conciliacoes` e `fatura_de_cartao` sao SELADAS para `authenticated`, e o
+ * dono da tabela passa por cima da RLS -- e assim que se semeia o cenario que
+ * a policy vai ser obrigada a recortar.
+ */
+
+export interface EspacoSemeado {
+  espaco: string;
+  dono: string;
+  conta: string;
+}
+
+/** Espaco de EMPRESA (nunca pessoal) com dono e uma conta de banco. */
+export async function espacoDeEmpresa(db: PGlite, nome: string): Promise<EspacoSemeado> {
+  const dono = await criarUsuario(db, {
+    email: `dono-${randomUUID().slice(0, 8)}@fase12.local`,
+  });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ($1, false) returning id`,
+    [nome],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
+    [esp[0].id, dono],
+  );
+  const { rows: cta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, saldo_inicial)
+     values ($1, 'Banco', 'banco', 0) returning id`,
+    [esp[0].id],
+  );
+  return { espaco: esp[0].id, dono, conta: cta[0].id };
+}
+
+export interface CenarioDeTitulo extends EspacoSemeado {
+  titulo: string;
+}
+
+/** Um titulo a receber, pendente, no espaco dado. `valor` e o valor de FACE. */
+export async function semearTituloEm(
+  db: PGlite,
+  e: EspacoSemeado,
+  valor: number,
+): Promise<CenarioDeTitulo> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.transacoes
+       (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, criado_por)
+     values ($1, $2, $3, 'entrada', 'Mensalidade', date '2026-09-30', false, $4)
+     returning id`,
+    [e.espaco, e.conta, valor, e.dono],
+  );
+  return { ...e, titulo: rows[0].id };
+}
+
+/**
+ * Dois espacos distintos, com uma baixa gravada no PRIMEIRO. E o cenario do
+ * teste de vazamento: o dono do A tem de ver a linha, o do B tem de ver zero.
+ */
+export async function semearDoisEspacosComBaixa(
+  db: PGlite,
+  nomeA = 'Acme 067',
+  nomeB = 'Beta 067',
+): Promise<{
+  a: CenarioDeTitulo;
+  b: CenarioDeTitulo;
+  baixaDoA: string;
+}> {
+  const a = await semearTituloEm(db, await espacoDeEmpresa(db, nomeA), 1000);
+  const b = await semearTituloEm(db, await espacoDeEmpresa(db, nomeB), 1000);
+  const baixaDoA = await baixarDireto(db, a, { principal: 300 });
+  return { a, b, baixaDoA };
+}
+
+/**
+ * Insere no livro de baixas DIRETO (sem RPC), como superusuario. Serve aos
+ * testes de tabela e de RLS; os testes de ALCADA usam `baixar_titulo`.
+ * 🔴 `data_baixa` e SEMPRE explicita: a coluna e `not null` e **sem default**
+ * na 0067 -- omiti-la da `23502`.
+ */
+export async function baixarDireto(
+  db: PGlite,
+  c: CenarioDeTitulo,
+  o: { principal: number; juros?: number; multa?: number; desconto?: number; data?: string },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.titulo_baixas
+       (espaco_id, transacao_id, data_baixa, valor_principal, juros, multa, desconto,
+        conta_id, origem, criado_por)
+     values ($1, $2, coalesce($3::date, date '2026-09-20'), $4, $5, $6, $7, $8, 'manual', $9)
+     returning id`,
+    [c.espaco, c.titulo, o.data ?? null, o.principal, o.juros ?? 0, o.multa ?? 0,
+     o.desconto ?? 0, c.conta, c.dono],
+  );
+  return rows[0].id;
+}
+
+/** O saldo do titulo como TEXTO (`numeric` chega string; comparar numero mente). */
+export async function saldoDe(db: PGlite, titulo: string): Promise<string | null> {
+  const { rows } = await db.query<{ s: string | null }>(
+    'select public.saldo_do_titulo($1)::text as s', [titulo],
+  );
+  return rows[0].s;
+}
+
+export async function efetivadaDe(db: PGlite, titulo: string): Promise<boolean> {
+  const { rows } = await db.query<{ efetivada: boolean }>(
+    'select efetivada from public.transacoes where id = $1', [titulo],
+  );
+  return rows[0].efetivada;
+}
+
+export async function contarBaixas(db: PGlite, titulo: string): Promise<number> {
+  const { rows } = await db.query<{ n: number }>(
+    'select count(*)::int as n from public.titulo_baixas where transacao_id = $1', [titulo],
+  );
+  return rows[0].n;
+}
