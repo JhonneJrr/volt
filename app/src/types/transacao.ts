@@ -52,6 +52,23 @@ export type Transacao = RegistroEspaco & {
    * dono nunca tem setor, então todo lançamento dele fica com `setor_id` nulo.
    */
   setor_id: UUID | null;
+  /**
+   * Amarra as duas pernas de uma transferência entre contas (migration 0068,
+   * bloco 8, microprocesso `12.5` — a COLUNA nasce na 0067, bloco 0): as duas
+   * linhas nascem e morrem juntas com o mesmo valor aqui, e `null` é o estado
+   * de toda transação que não é transferência — isto é, praticamente todas.
+   *
+   * 🔴 É o DISCRIMINADOR DO RECORTE. A DRE, o fluxo de caixa e a apuração
+   * excluem toda linha com este campo preenchido: transferência não é receita
+   * nem despesa, e sem o recorte ela infla os dois lados. O recorte é aplicado
+   * na CONSULTA (`lib/filtroTransacoes.ts`), por omissão. O saldo POR CONTA,
+   * ao contrário, INCLUI as duas pernas — o dinheiro andou de verdade.
+   *
+   * Quem escreve é `transferir_entre_contas` (`security definer`), nunca o
+   * cliente — por isso o campo entra em `CamposGeradosEspaco` e não aparece em
+   * `NovaTransacao`, pelo mesmo caminho de `criado_por` e `setor_id`.
+   */
+  transferencia_id: UUID | null;
 };
 
 export type NovaTransacao = CriacaoEspaco<Transacao>;

@@ -82,6 +82,16 @@ export type RegistroEspaco = {
  * o cliente não manda um valor — listado aqui em vez de deixar `NovaTransacao`
  * (via `CriacaoEspaco`) exigir a coluna em toda escrita.
  *
+ * `transferencia_id` (`transacoes`, coluna da 0067 bloco 0) entra aqui pelo
+ * MESMO motivo, e ele é mais forte ainda: quem escreve a coluna é a RPC
+ * `transferir_entre_contas` (`security definer`, 0068 bloco 8), e o cliente não
+ * tem porta para escrevê-la — as duas pernas de uma transferência nascem e
+ * morrem juntas dentro da função, nunca por `insert` avulso. MEDIDO: sem esta
+ * linha, o campo cai em `NovaTransacao` e quebra os cinco chamadores de
+ * criação (`useCarteiraData`, `useGastosData`, `useConsultor`,
+ * `CompartilharPage` e o seam de empresa) pedindo um valor que nenhum deles
+ * tem o direito de mandar.
+ *
  * ⚠️ `orcamentos` (0037) e `metas` (0038) TAMBÉM têm `setor_id` — mas em
  * nenhuma das duas a coluna é gerada por gatilho: quem cria o orçamento ou a
  * meta escolhe o centro de custo diretamente, não há autor/gatilho para
@@ -99,7 +109,8 @@ export type CamposGeradosEspaco =
   | 'criado_em'
   | 'atualizado_em'
   | 'criado_por'
-  | 'setor_id';
+  | 'setor_id'
+  | 'transferencia_id';
 
 /**
  * "Payload de criação" das seis entidades por espaço: tudo o que o banco NÃO

@@ -136,6 +136,9 @@ function gasto(seed: GastoSeed): Transacao {
     // `null`: este mock é sempre o espaço PESSOAL de `ESPACO_MOCK` — setor
     // nulo é o estado correto lá (migration 0031).
     setor_id: null,
+    // `null`: nenhuma linha deste mock é perna de transferência — e no espaço
+    // pessoal nem existe transferência nesta fase (0068, bloco 8).
+    transferencia_id: null,
   };
 }
 

@@ -67,7 +67,10 @@ export function ContasPage() {
   const contas = useContas();
   // Todas as transações do espaço, sem filtro de período: o saldo de uma
   // conta é histórico completo, não só o mês ativo (diferente do Painel).
-  const transacoes = useTransacoes();
+  // `incluirTransferencias: true` porque uma transferência MOVE dinheiro entre
+  // duas contas de verdade — recortá-la aqui faria os dois saldos mentirem.
+  // É o oposto da DRE, que a exclui por omissão (migration 0068 bloco 8, `12.5`).
+  const transacoes = useTransacoes({ incluirTransferencias: true });
   const { vinculo } = useMeuVinculo();
   const souDono = vinculo?.papel === 'dono';
 

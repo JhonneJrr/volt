@@ -30,6 +30,26 @@ export interface FiltroTransacoes {
    * um teto silencioso pros outros.
    */
   limite?: number;
+  /**
+   * 🔴 O RECORTE DE TRANSFERÊNCIA, e ele é LIGADO POR OMISSÃO (o inverso de
+   * `limite`, que é opt-in). Ausente ou `false` → a consulta ganha
+   * `.is('transferencia_id', null)` e as duas pernas de toda transferência
+   * somem: transferência não é receita nem despesa, e sem isso ela infla os
+   * dois lados da DRE (`lib/agregacao.ts`), do Painel e das Análises.
+   *
+   * `true` só nas telas que mostram movimento de CONTA, não resultado:
+   * `ContasPage` (o saldo por conta precisa das duas pernas, senão os dois
+   * saldos mentem) e `useCarteiraData`. Quem esquecer de pensar no assunto
+   * ganha o recorte — é essa a razão do default ser este.
+   *
+   * O recorte vive AQUI, e não nas puras de `lib/agregacao.ts`, por três
+   * razões: é um lugar em vez de quatro (e cobre de graça Painel, Análises,
+   * Orçamento e Hierarquia); é fail-closed por omissão; e as puras são puras —
+   * ensiná-las a conhecer `transferencia_id` obrigaria todo teste delas a
+   * fabricar o campo. Quem escreve o campo é a RPC `transferir_entre_contas`
+   * (migration 0068, bloco 8), nunca o cliente.
+   */
+  incluirTransferencias?: boolean;
 }
 
 /** O mínimo do construtor de consulta que o filtro usa — permite provar sem banco. */
@@ -58,5 +78,10 @@ export function aplicarFiltroTransacoes<T extends AlvoDeFiltro>(consulta: T, fil
     c = filtro.setorId === null ? c.is('setor_id', null) : c.eq('setor_id', filtro.setorId);
   }
   if (filtro.limite !== undefined) c = c.limit(filtro.limite);
+  // O recorte de transferência é o único ligado por OMISSÃO — por isso a forma
+  // é `if (!filtro.x)`, e não o `!== undefined` dos demais: aqui `false` e
+  // ausente significam a MESMA coisa (recortar), e só `true` desliga.
+  // `is`, nunca `eq`: `= null` no PostgREST não casa com nada.
+  if (!filtro.incluirTransferencias) c = c.is('transferencia_id', null);
   return c;
 }

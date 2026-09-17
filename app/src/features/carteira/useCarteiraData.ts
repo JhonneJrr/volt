@@ -61,7 +61,19 @@ const HISTORICO_VAZIO: Record<
 
 export function useCarteiraData(): CarteiraData {
   // Carteira precisa de entradas E saídas: sem filtro de tipo.
-  const transacoesQuery = useTransacoes();
+  //
+  // `incluirTransferencias: true`: a Carteira mostra o movimento de cada conta,
+  // e transferência é movimento de conta — o saldo por conta (`CarteiraPage`)
+  // precisa das duas pernas, senão os dois saldos mentem. Ver
+  // `lib/filtroTransacoes.ts`.
+  //
+  // ⚠️ E É POR ISSO QUE `transferir_entre_contas` (0068, bloco 8) RECUSA espaço
+  // pessoal nesta fase: `CarteiraPage` deriva `entradasMes`, `saidasMes` e o
+  // fluxo mensal DESTA MESMA lista, dentro do componente, sem passar pelo
+  // filtro — uma transferência pessoal seria contada como receita E como
+  // despesa do mês. Quando o Pessoal ganhar transferência, o recorte tem de
+  // entrar NAQUELAS derivações antes de a perna do banco cair.
+  const transacoesQuery = useTransacoes({ incluirTransferencias: true });
   const categoriasQuery = useCategorias();
   const contasQuery = useContas();
 

@@ -47,10 +47,17 @@ function crudDoEspaco(espacoId: string | null, usuarioId: string | null) {
       // `setor_id` do próprio vínculo aqui. Uma lista filtrada por setor pode não
       // enxergar a linha otimista até o `onSettled` revalidar; é a mesma
       // imprecisão transitória que já existe para outros campos calculados.
+      //
+      // `transferencia_id` segue a mesma lista e o valor otimista é `null` por
+      // um motivo mais forte: lançamento criado por este hook NUNCA é perna de
+      // transferência — as duas pernas nascem juntas dentro de
+      // `transferir_entre_contas` (0068, bloco 8), e o cliente não tem porta
+      // para escrever a coluna. `null` aqui não é chute, é o valor certo.
       montarOtimista: (novo) => ({
         ...baseOtimistaEspaco(espacoId ?? ''),
         criado_por: usuarioId,
         setor_id: null,
+        transferencia_id: null,
         ...novo,
       }),
     },

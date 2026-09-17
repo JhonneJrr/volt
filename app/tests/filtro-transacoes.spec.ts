@@ -51,3 +51,43 @@ test('limite presente vira limit(n) — a via de bound do useInsightProativo/Pal
   aplicarFiltroTransacoes(alvo, { limite: 500 });
   expect(chamadas).toContainEqual(['limit', 'limit', 500]);
 });
+
+// --- Recorte de transferência (T10, fase Contas, `12.5`) --------------------
+// 🔴 Transferência NÃO é receita nem despesa: sem o recorte ela infla os dois
+// lados da DRE (`lib/agregacao.ts`), do Painel e das Análises. O recorte é por
+// OMISSÃO — o inverso de `limite`, que é opt-in — e isso é deliberado: quem
+// não pensar no assunto ganha a proteção, e nenhuma soma nova nasce inflada.
+
+test('por omissao, o filtro EXCLUI transferencia — a DRE nunca as soma', () => {
+  const { alvo, chamadas } = espiao();
+  aplicarFiltroTransacoes(alvo, { dataInicio: '2026-09-01', dataFim: '2026-09-30' });
+  // ÂNCORA POSITIVA: o filtro de período continua sendo aplicado...
+  expect(chamadas).toContainEqual(['gte', 'data', '2026-09-01']);
+  // ...e o recorte veio junto, sem ninguém pedir.
+  expect(chamadas).toContainEqual(['is', 'transferencia_id', null]);
+});
+
+test('o recorte usa is(), nunca eq() — nulo em SQL nao compara com igual', () => {
+  const { alvo, chamadas } = espiao();
+  aplicarFiltroTransacoes(alvo, {});
+  // A mesma regra de `setorId: null`: `eq('transferencia_id', null)` viraria
+  // `= null` no PostgREST e devolveria ZERO linha — a DRE ficaria vazia.
+  expect(chamadas).toContainEqual(['is', 'transferencia_id', null]);
+  expect(chamadas.some(([acao, c]) => acao === 'eq' && c === 'transferencia_id')).toBe(false);
+});
+
+test('incluirTransferencias:true desliga o recorte — o saldo POR CONTA precisa delas', () => {
+  const { alvo, chamadas } = espiao();
+  aplicarFiltroTransacoes(alvo, { incluirTransferencias: true, tipo: 'saida' });
+  // ÂNCORA POSITIVA: a chamada aconteceu e o espião registrou — o `tipo` está
+  // lá. Sem ela, a AUSÊNCIA do recorte abaixo poderia ser "nada foi chamado".
+  expect(chamadas).toContainEqual(['eq', 'tipo', 'saida']);
+  expect(chamadas.some(([, c]) => c === 'transferencia_id')).toBe(false);
+});
+
+test('incluirTransferencias:false e explicito e mantem o recorte', () => {
+  const { alvo, chamadas } = espiao();
+  aplicarFiltroTransacoes(alvo, { incluirTransferencias: false, tipo: 'saida' });
+  expect(chamadas).toContainEqual(['eq', 'tipo', 'saida']); // âncora
+  expect(chamadas).toContainEqual(['is', 'transferencia_id', null]);
+});

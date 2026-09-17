@@ -758,5 +758,237 @@ comment on function public.gerar_fatura_de_cartao(uuid, date) is
 revoke all on function public.gerar_fatura_de_cartao(uuid, date) from public, anon;
 grant execute on function public.gerar_fatura_de_cartao(uuid, date) to authenticated;
 
+--  BLOCO 8 -- TRANSFERENCIA ENTRE CONTAS (12.5)
+--
+--  POR QUE ELA EXISTE: hoje transferencia NAO existe, e por isso pagar a
+-- fatura do cartao vira dois lancamentos soltos que se anulam -- dois numeros
+-- que ninguem amarra, que a DRE conta como receita E como despesa, e que
+-- somem do extrato de uma das contas se alguem apagar so um deles.
+--
+-- CUIDADO A COLUNA `transacoes.transferencia_id` E O INDICE DELA NASCEM NO BLOCO 0
+-- DA 0067 (`0067:23`), que JA ESTA EM PRODUCAO -- nao aqui. O motivo e de ordem
+-- de execucao: `gerar_fatura_de_cartao` (BLOCO 7) le a coluna, e o teste dela
+-- roda antes desta funcao existir. Reescrever a coluna seria inofensivo (tem
+-- `if not exists`), mas o `create index` duplicado da 42P07 e ABORTA a migration
+-- inteira. Este bloco comeca na funcao.
+--
+--  E TRANSFERENCIA NAO E RECEITA NEM DESPESA. O recorte que tira as duas pernas
+-- da DRE, do fluxo de caixa e da apuracao e o do CLIENTE, num lugar so
+-- (`app/src/lib/filtroTransacoes.ts`), e ele e LIGADO POR OMISSAO: quem esquecer
+-- de pensar no assunto ganha a protecao. O saldo POR CONTA, ao contrario,
+-- INCLUI as duas pernas -- o dinheiro andou de verdade entre as duas contas, e
+-- escondelas faria os dois saldos mentirem.
+create or replace function public.transferir_entre_contas(
+  p_origem    uuid,
+  p_destino   uuid,
+  p_valor     numeric,
+  p_data      date,
+  p_descricao text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_espaco_o uuid;
+  v_espaco_d uuid;
+  v_pessoal  boolean;
+  --  `pg_catalog.` EXPLICITO, e nao e enfeite: com `set search_path = ''` so o
+  -- `pg_catalog` continua implicito, e `gen_random_uuid()` e BUILT-IN desde o
+  -- PG13 -- nao e o `gen_random_bytes` do pgcrypto, que vive em `extensions` na
+  -- producao e em `public` no PGlite (a armadilha do 42883 que so aparece la).
+  v_transf   uuid := pg_catalog.gen_random_uuid();
+  v_saida    uuid;
+  v_entrada  uuid;
+  v_texto    text;
+begin
+  -- 0068 -- transfere entre duas contas do mesmo espaco, em duas pernas amarradas
+  --
+  --  DOUTRINA DO NULO: perna `is null` EXPLICITA e PRIMEIRO. Comparacao com
+  -- NULL devolve NULL, `if not NULL` NAO ENTRA NO RAMO, e a guarda vira
+  -- fail-open -- ja aconteceu duas vezes nesta base.
+  if p_origem is null or p_destino is null or p_valor is null or p_data is null then
+    raise exception 'transferencia exige origem, destino, valor e data' using errcode = '22023';
+  end if;
+  --  O `check (valor >= 0)` da coluna (0003:72) aceitaria ZERO sem reclamar:
+  -- quem recusa transferencia de nada e esta porta, com palavra de dominio.
+  if p_valor <= 0 then
+    raise exception 'transferencia exige valor positivo' using errcode = '22023';
+  end if;
+  if p_origem = p_destino then
+    raise exception 'origem e destino sao a mesma conta' using errcode = '22023';
+  end if;
+
+  --  O `espaco_id` SAI DAS CONTAS, NUNCA DE PARAMETRO -- molde da PERNA 3 do
+  -- gatilho de coerencia da 0067 (`0067:214-219`) e da vizinha deste arquivo
+  -- (`gerar_fatura_de_cartao`, BLOCO 7). A FK composta de `transacoes` ja
+  -- impediria a linha torta, mas ela recusaria com 23503/23001 na cara do
+  -- usuario -- e erro de FK na tela e DEFEITO, nao protecao.
+  select c.espaco_id into v_espaco_o from public.contas c where c.id = p_origem;
+  select c.espaco_id into v_espaco_d from public.contas c where c.id = p_destino;
+  if v_espaco_o is null or v_espaco_d is null then
+    raise exception 'conta inexistente' using errcode = '22023';
+  end if;
+
+  --  COERENCIA DE ESPACO. E o que a FK composta faria se pudesse: a composta
+  -- por espaco para `transacoes` da 42830 (aviso da 0054), entao a coerencia
+  -- entre as DUAS contas so pode ser cobrada aqui.
+  if v_espaco_o is distinct from v_espaco_d then
+    raise exception 'origem e destino sao de espacos diferentes' using errcode = '22023';
+  end if;
+
+  --  ESPACO PESSOAL FICA DE FORA NESTA FASE -- molde LITERAL de
+  -- `abrir_conciliacao` (BLOCO 6) e de `gerar_fatura_de_cartao` (BLOCO 7),
+  -- inclusive o `coalesce(v_pessoal, true)` FAIL-CLOSED.
+  --  A RAZAO, E ELA E MEDIDA, NAO HERDADA. Transferir entre contas E operacao
+  -- legitima num app pessoal, e o mercado inteiro a oferece -- por isso a perna
+  -- precisa de motivo proprio, e o motivo do plano ("o recorte novo esconderia
+  -- essas linhas da Carteira") esta INVERTIDO: `useCarteiraData` passa
+  -- `incluirTransferencias: true` desde esta mesma tarefa, entao a Carteira VE
+  -- as duas pernas. O que ela NAO tem e o recorte do outro lado:
+  -- `CarteiraPage` deriva `entradasMes`, `saidasMes` e o fluxo mensal da MESMA
+  -- lista, dentro do componente, sem passar por `aplicarFiltroTransacoes`. Uma
+  -- transferencia pessoal seria contada como receita E como despesa do mes --
+  -- ela infla os dois lados dos indicadores do app Pessoal, que e exatamente o
+  -- defeito que esta fase existe para fechar, e nenhuma tela do Pessoal pede
+  -- transferencia hoje.
+  --  QUANDO O PESSOAL ENTRAR: o conserto e recortar na DERIVACAO da
+  -- `CarteiraPage` (indicadores do mes e fluxo) e SO ENTAO apagar esta perna --
+  -- nunca o contrario.
+  -- ATENCAO A ALCADA NAO SUBSTITUI ESTA PERNA, e isso foi MEDIDO na T9: em
+  -- espaco pessoal o titular E DONO, entao a PERNA 1 de `posso_no_setor` passa,
+  -- e a PERNA 2 passa porque o setor vai nulo (`0060:605-610`). As duas passam.
+  select e.pessoal into v_pessoal from public.espacos e where e.id = v_espaco_o;
+  if coalesce(v_pessoal, true) then
+    raise exception 'espaco pessoal nao transfere entre contas nesta fase'
+      using errcode = '22023';
+  end if;
+
+  --  ALCADA: o verbo e `lancar`, o mesmo de criar os dois lancamentos a mao.
+  -- ATENCAO NAO ha verbo novo para transferencia, e isso e deliberado: a 0066 tem
+  -- DUAS instrucoes e NADA MAIS (55P04), e acrescentar uma terceira agora
+  -- obrigaria a reabrir uma migration ja provada.
+  -- ATENCAO `coalesce(..., false)` E OBRIGATORIO: argumento nulo faz a chamada
+  -- devolver NULL, e `if not NULL` NAO ENTRA NO RAMO -- fail-open.
+  --  O SETOR VAI NULO DE PROPOSITO, pelo mesmo motivo da vizinha do BLOCO 7: a
+  -- transferencia e entre CONTAS, e `contas` nao tem setor. `posso_no_setor`
+  -- responde VERDADEIRO para setor nulo (`0060:610`), o que dispensa a prova de
+  -- SETOR -- nunca a de VERBO, que e a perna 1 dela.
+  if not coalesce(public.posso_no_setor(
+                    v_espaco_o, null,
+                    'lancar'::public.permissao_cargo), false) then
+    raise exception 'sem permissao para lancar neste espaco' using errcode = '42501';
+  end if;
+
+  v_texto := coalesce(nullif(btrim(p_descricao), ''), 'Transferencia entre contas');
+
+  --  AS DUAS PERNAS NASCEM E MORREM JUNTAS, e nao e promessa: os dois `insert`
+  -- vivem no corpo de UMA funcao, que roda dentro da transacao implicita do
+  -- comando do chamador -- excecao em qualquer ponto desfaz os dois. O teste
+  -- "as duas pernas MORREM juntas" prova isso com um gatilho que barra a
+  -- SEGUNDA e mede que a PRIMEIRA nao sobrou.
+  --  E ELAS NASCEM `efetivada = true`: transferencia e dinheiro que JA andou,
+  -- nao titulo a vencer. Elas nao passam por `titulo_baixas` e por isso o
+  -- gatilho do BLOCO 2 da 0067 nunca as toca.
+  insert into public.transacoes
+    (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, criado_por, transferencia_id)
+  values
+    (v_espaco_o, p_origem, p_valor, 'saida', v_texto, p_data, true, auth.uid(), v_transf)
+  returning id into v_saida;
+
+  insert into public.transacoes
+    (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, criado_por, transferencia_id)
+  values
+    (v_espaco_d, p_destino, p_valor, 'entrada', v_texto, p_data, true, auth.uid(), v_transf)
+  returning id into v_entrada;
+
+  return jsonb_build_object(
+    'transferencia_id', v_transf,
+    'saida_id',         v_saida,
+    'entrada_id',       v_entrada
+  );
+end;
+$fn$;
+
+comment on function public.transferir_entre_contas(uuid, uuid, numeric, date, text) is
+  'Move dinheiro entre duas contas do MESMO espaco criando duas pernas amarradas por `transacoes.transferencia_id` (12.5). As duas nascem e morrem juntas, e nascem efetivadas. O espaco sai DAS CONTAS, nunca de parametro. Recusa espaco pessoal nesta fase. Exige o verbo `lancar`. A DRE, o fluxo de caixa e a apuracao EXCLUEM as duas pernas pelo discriminador -- transferencia nao e receita nem despesa; o saldo POR CONTA as INCLUI, porque o dinheiro andou de verdade.';
+
+-- ATENCAO A ASSINATURA TEM DE BATER EXATAMENTE com a do `create function` acima:
+-- lista de tipos errada NAO e no-op silencioso -- `revoke`/`grant` erram com
+-- 42883 e ABORTAM a migration inteira (medido na 0067).
+revoke all on function public.transferir_entre_contas(uuid, uuid, numeric, date, text) from public, anon;
+grant execute on function public.transferir_entre_contas(uuid, uuid, numeric, date, text) to authenticated;
+
+--  PAGAR A FATURA E UMA TRANSFERENCIA (spec 10/12), nunca dois lancamentos
+-- soltos. Vive AQUI, e nao no BLOCO 7, porque depende de
+-- `transferir_entre_contas` -- e `fatura_de_cartao` e SELADA, entao sem esta
+-- funcao a fatura nasceria impagavel: exatamente o defeito do verbo que "ficou
+-- inalcancavel por OMISSAO e virou lei".
+--  A DIRECAO DO DINHEIRO: SAI da conta de origem (o banco) e ENTRA na conta do
+-- CARTAO -- e a entrada no cartao que abate a divida, porque o saldo do cartao
+-- na tela e a soma das transacoes dele. E o par nao volta na fatura seguinte
+-- porque `gerar_fatura_de_cartao` (BLOCO 7) recorta `transferencia_id is null`.
+create or replace function public.pagar_fatura_de_cartao(
+  p_fatura       uuid,
+  p_conta_origem uuid,
+  p_data         date
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_conta  uuid;
+  v_total  numeric;
+  v_paga   timestamptz;
+  v_r      jsonb;
+begin
+  -- 0068 -- paga a fatura do cartao como transferencia
+  if p_fatura is null or p_conta_origem is null or p_data is null then
+    raise exception 'pagamento exige fatura, conta de origem e data' using errcode = '22023';
+  end if;
+
+  --  A TRAVA NAO E HIGIENE, e a licao que `fechar_conciliacao` (BLOCO 6) ja
+  -- pagou nesta fase: sem ela, dois pagadores simultaneos passam OS DOIS pela
+  -- guarda `v_paga is not null` -- e a empresa paga a mesma fatura duas vezes,
+  -- com um dos dois pares de pernas orfao, apontado por ninguem.
+  select f.conta_id, f.total, f.paga_em
+    into v_conta, v_total, v_paga
+    from public.fatura_de_cartao f
+   where f.id = p_fatura
+     for update;
+  if v_conta is null then
+    raise exception 'fatura de cartao inexistente' using errcode = '22023';
+  end if;
+  if v_paga is not null then
+    raise exception 'esta fatura ja foi paga' using errcode = '55000';
+  end if;
+  if v_total <= 0 then
+    raise exception 'fatura sem valor a pagar' using errcode = '22023';
+  end if;
+
+  --  A ALCADA, a coerencia de espaco e a recusa do pessoal sao cobradas DENTRO
+  -- de `transferir_entre_contas` -- uma checagem so, num lugar so. Pagar com
+  -- conta de OUTRA empresa morre la, com a mensagem de dominio de la.
+  v_r := public.transferir_entre_contas(p_conta_origem, v_conta, v_total, p_data,
+                                        'Pagamento da fatura do cartao');
+
+  --  O `update` so acontece se a transferencia passou: a excecao dela aborta
+  -- esta funcao junto, e a fatura nunca fica carimbada sem par.
+  update public.fatura_de_cartao f
+     set paga_em          = now(),
+         transferencia_id = (v_r ->> 'transferencia_id')::uuid
+   where f.id = p_fatura;
+
+  return v_r;
+end;
+$fn$;
+
+comment on function public.pagar_fatura_de_cartao(uuid, uuid, date) is
+  'Paga a fatura do cartao COMO TRANSFERENCIA (12.5): uma saida na conta de origem e uma entrada na conta do cartao, amarradas, e o carimbo `paga_em` + `transferencia_id` na fatura. Trava a linha (`for update`) porque dois pagadores simultaneos pagariam a mesma fatura duas vezes. Alcada, coerencia de espaco e recusa de espaco pessoal vem de `transferir_entre_contas`. Fatura ja paga levanta 55000; fatura zerada, 22023.';
+
+revoke all on function public.pagar_fatura_de_cartao(uuid, uuid, date) from public, anon;
+grant execute on function public.pagar_fatura_de_cartao(uuid, uuid, date) to authenticated;
+
 --  FIM DA TRANSACAO -- todo bloco novo desta onda entra ACIMA desta linha.
 commit;
