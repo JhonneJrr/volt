@@ -1003,6 +1003,18 @@ declare
   -- entrou nao se desfaz" -- DO LADO DO QUE SAIU.
   c_retencao_paga constant text :=
     U&'esta fatura tem reten\00E7\00E3o j\00E1 paga no caixa: anular apagaria um tributo que foi efetivamente recolhido. Estorne a baixa da reten\00E7\00E3o em Lan\00E7amentos e tente de novo \2014 ou emita uma nota de cr\00E9dito, que preserva o que j\00E1 aconteceu.';
+  --  0067 -- A SEGUNDA MENSAGEM DA GUARDA 10, E ELA EXISTE PORQUE OS FATOS SAO
+  -- DOIS: "recolhido" (o DARF saiu, `efetivada`) e "pago pela metade" (baixa
+  -- parcial, `efetivada` ainda false). "Frase unica so vale quando o fato e o
+  -- mesmo" -- o mesmo criterio que separou `c_ret_baixada` de `c_recebido` em
+  -- `emitir_credito_de_fatura`.
+  --  E ELA NAO SUGERE A NOTA DE CREDITO, ao contrario da de cima. A sugestao e
+  -- CERTA no caso recolhido (a reapuracao preserva aquele titulo via
+  -- `retido_a_maior`) e ERRADA aqui: a nota de credito recusa este mesmo estado,
+  -- com `c_ret_baixada`. Duas mensagens do mesmo sistema mandando fazer o que a
+  -- outra recusa e defeito, nao imprecisao.
+  c_retencao_baixa constant text :=
+    U&'um t\00EDtulo de reten\00E7\00E3o desta fatura tem pagamento PARCIAL no caixa: anular apagaria o lan\00E7amento e a baixa junto. Estorne a baixa da reten\00E7\00E3o em Lan\00E7amentos e tente de novo.';
 
   v_uid    uuid;
   v_fatura public.faturas%rowtype;
@@ -1113,15 +1125,26 @@ begin
   -- passaria por esta guarda e morreria no `on delete restrict`, entregando
   -- 23001/23503 ao usuario. A guarda 6 e esta sao espelho uma da outra, e
   -- espelho tem de refletir as DUAS pernas.
+  --   DUAS PERNAS, DUAS MENSAGENS -- e nao um `or` com frase unica: os fatos sao
+  -- dois e o conserto que o usuario tem de fazer e o mesmo, mas o que ele deve
+  -- fazer DEPOIS nao e (so o caso recolhido tem a nota de credito como saida).
+  --   A DE `efetivada` VEM PRIMEIRO: dinheiro que SAIU e o fato mais forte, e um
+  -- titulo pode ter as duas coisas (baixa parcial hoje, quitacao amanha) -- a
+  -- ordem decide qual objecao o usuario le, e ele deve ler a mais grave.
   if exists (
     select 1 from public.fatura_tributos ft
       join public.transacoes t on t.id = ft.transacao_id
-     where ft.fatura_id = p_fatura
-       and (t.efetivada
-            or exists (select 1 from public.titulo_baixas b
-                        where b.transacao_id = t.id))
+     where ft.fatura_id = p_fatura and t.efetivada
   ) then
     raise exception '%', c_retencao_paga using errcode = '55000';
+  elsif exists (
+    select 1 from public.fatura_tributos ft
+      join public.transacoes t on t.id = ft.transacao_id
+     where ft.fatura_id = p_fatura
+       and exists (select 1 from public.titulo_baixas b
+                    where b.transacao_id = t.id)
+  ) then
+    raise exception '%', c_retencao_baixa using errcode = '55000';
   end if;
 
   -- GUARDA 7 -- nenhum credito emitido sobre ela.
@@ -1230,7 +1253,7 @@ begin
 end $$;
 
 comment on function public.cancelar_fatura(uuid, text) is
-  'Anula (void) uma fatura EMITIDA (9.2): DEZ guardas -- as da 0060 mais a decima da 0062 (nenhuma retencao ja efetivada), que entra DEPOIS da 6 e ANTES da 7 porque e da mesma familia da 6 e o usuario ve as duas objecoes na ordem em que o dinheiro acontece. N2 tirou a do calendario, e a regua de tempo que resta e do PRODUTO, nao do banco. A alcada e creditar_fatura sobre TODOS os setores dos itens, porque o void desfaz o documento inteiro. Apaga TODOS os titulos (apagar, nao contra-lancar) E TAMBEM OS TITULOS DE RETENCAO de TODAS as geracoes, pela FK fatura_tributos.transacao_id e nunca por origem_metadata; as LINHAS de fatura_tributos FICAM, inalteradas e sem marca de cancelamento, com transacao_id nulo pelo on delete set null -- a apuracao e historia fiscal e so o lancamento no caixa some. DESCARIMBA faturada_em -- sem isso as competencias ficariam impossiveis de cobrar para sempre --, marca cancelada e devolve quantas cobrancas voltaram ao plano. Os ITENS NAO sao apagados e as parcelas da D3 NAO voltam (divida 198). Republicada pela 0062 por create or replace, com a assinatura IDENTICA a da 0060. Desde a 0064 tambem LIMPA fatura_item_id dos fechamentos de horas e dos apontamentos dos itens -- o excedente e o tempo e material voltam a a faturar (7.8). Desde a 0067 (bloco 5) as guardas 6 e 10 perguntam `efetivada` OU BAIXA NO LIVRO: as duas pernas convivem porque o botao Conferir grava efetivada sem baixa nenhuma, e a baixa parcial deixa efetivada em false -- uma perna so desprotegeria metade dos casos. A objecao e de DOMINIO (55000), levantada ANTES do delete, para que o usuario nunca leia 23001/23503 do on delete restrict do livro.';
+  'Anula (void) uma fatura EMITIDA (9.2): DEZ guardas -- as da 0060 mais a decima da 0062 (nenhuma retencao ja efetivada), que entra DEPOIS da 6 e ANTES da 7 porque e da mesma familia da 6 e o usuario ve as duas objecoes na ordem em que o dinheiro acontece. N2 tirou a do calendario, e a regua de tempo que resta e do PRODUTO, nao do banco. A alcada e creditar_fatura sobre TODOS os setores dos itens, porque o void desfaz o documento inteiro. Apaga TODOS os titulos (apagar, nao contra-lancar) E TAMBEM OS TITULOS DE RETENCAO de TODAS as geracoes, pela FK fatura_tributos.transacao_id e nunca por origem_metadata; as LINHAS de fatura_tributos FICAM, inalteradas e sem marca de cancelamento, com transacao_id nulo pelo on delete set null -- a apuracao e historia fiscal e so o lancamento no caixa some. DESCARIMBA faturada_em -- sem isso as competencias ficariam impossiveis de cobrar para sempre --, marca cancelada e devolve quantas cobrancas voltaram ao plano. Os ITENS NAO sao apagados e as parcelas da D3 NAO voltam (divida 198). Republicada pela 0062 por create or replace, com a assinatura IDENTICA a da 0060. Desde a 0064 tambem LIMPA fatura_item_id dos fechamentos de horas e dos apontamentos dos itens -- o excedente e o tempo e material voltam a a faturar (7.8). Desde a 0067 (bloco 5) as guardas 6 e 10 perguntam `efetivada` OU BAIXA NO LIVRO: as duas pernas convivem porque o botao Conferir grava efetivada sem baixa nenhuma, e a baixa parcial deixa efetivada em false -- uma perna so desprotegeria metade dos casos. A objecao e de DOMINIO (55000), levantada ANTES do delete, para que o usuario nunca leia 23001/23503 do on delete restrict do livro. A guarda 10 tem DUAS MENSAGENS, uma por fato: retencao RECOLHIDA (efetivada) diz para estornar ou emitir nota de credito; retencao com pagamento PARCIAL diz so para estornar, porque a nota de credito recusa esse mesmo estado -- duas mensagens do mesmo sistema mandando fazer o que a outra recusa e defeito. A perna efetivada vem primeiro: dinheiro que saiu e o fato mais forte.';
 
 revoke all on function public.cancelar_fatura(uuid, text) from public, anon, authenticated;
 grant execute on function public.cancelar_fatura(uuid, text) to authenticated;

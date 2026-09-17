@@ -243,15 +243,32 @@ test('12.1: cancelar_fatura RECUSA fatura cujo titulo de RETENCAO tem baixa -- a
 
   const erro = await erroDe(() => anular(db, c.cenario, c.fatura));
   expect(erro.code).toBe('55000');
-  //  E A MENSAGEM E A DA GUARDA 10, nao a da 6: ela fala de RETENCAO e de
-  // RECOLHIDO. Sem distinguir as duas, este teste passaria verde com a guarda 6
-  // barrando por engano e a 10 inteiramente morta.
+  //  A MENSAGEM E A DA PERNA DA BAIXA -- a segunda das duas da guarda 10 --, e
+  // as tres assercoes abaixo a separam das DUAS vizinhas:
+  //   fala de RETENCAO (nao e a guarda 6, que fala de titulo recebido);
+  //   fala de PARCIAL (e a perna do livro);
+  //   e NAO fala de RECOLHIDO nem sugere NOTA DE CREDITO -- essas sao da perna
+  //   `efetivada`, e a sugestao seria MENTIRA aqui: a nota de credito recusa
+  //   exatamente este estado.
   expect(erro.message).toMatch(/reten/i);
-  expect(erro.message).toMatch(/recolhid/i);
+  expect(erro.message).toMatch(/parcial/i);
+  expect(erro.message).not.toMatch(/recolhid/i);
+  expect(erro.message).not.toMatch(/nota de cr/i);
   expect(CODIGOS_FK).not.toContain(erro.code);
 
   expect(await statusDa(db, c.fatura)).toBe('emitida');
   expect(await linhaDoTitulo(db, c.retencoes[0])).not.toBeNull();
+
+  //  ANCORA DA OUTRA PERNA: com a retencao EFETIVADA (sem baixa nenhuma) a
+  // guarda 10 continua levantando, com a mensagem ANTIGA -- a que fala de
+  // RECOLHIDO e oferece a nota de credito, que ali e saida de verdade. Sem esta
+  // perna, separar a guarda em duas poderia ter matado a primeira em silencio.
+  const pago = await semearFaturaComRetencao(db);
+  await db.query(`update public.transacoes set efetivada = true where id = $1`, [pago.retencoes[0]]);
+  const erroPago = await erroDe(() => anular(db, pago.cenario, pago.fatura));
+  expect(erroPago.code).toBe('55000');
+  expect(erroPago.message).toMatch(/recolhid/i);
+  expect(erroPago.message).not.toMatch(/parcial/i);
   await db.close();
 });
 

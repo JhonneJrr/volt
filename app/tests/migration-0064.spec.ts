@@ -214,8 +214,12 @@ test('C1: a 0063 e a 0064 aplicam em ordem, sem 55P04, com os sete enums e os do
   // `baixar_titulo` e `conciliar_banco` e derrubou esta assercao sem tocar em
   // nada da 0064. Os verbos do Suporte sao o 16o e o 17o, e e isso que a 0064
   // promete -- a contagem total so cresce.
+  //  E POR ISSO A CONTAGEM E UM PISO, e nao um numero exato: `toHaveLength(19)`
+  // contradiria a frase acima e iria vermelha na PROXIMA migration de verbo --
+  // o mesmo acoplamento que a cauda tinha, um passo adiante. Quem identifica os
+  // dois verbos e o `slice` de cima; o piso so garante que o enum nao encolheu.
   expect(verbos.map((r) => r.v).slice(15, 17)).toEqual(['atender_chamados', 'gerir_suporte']);
-  expect(verbos).toHaveLength(19);
+  expect(verbos.length).toBeGreaterThanOrEqual(19);
 });
 
 // ── C2 ──────────────────────────────────────────────────────────────────────
