@@ -11535,11 +11535,19 @@ aborta, mas a releitura é o que prova que abortou onde devia.
 
 **`### 52. …` (ATUALIZAR o item que já existe)** — ele fala de combinar a
 numeração com a campanha Controladoria antes da primeira migration dela.
-Acrescente: *"Em 16/09 a fase Contas ocupou `0066` e `0067`. A campanha
-Controladoria (que também parte de `origin/master`) **começa em `0068`** — e
+Acrescente: *"Em 17/09 a fase Contas ocupou `0066` e `0067` (**as duas já
+APLICADAS em produção e publicadas**, master `7c89020`) e a `0068`
+(`0068_contas_fase2.sql`, a Onda B, ainda **não** aplicada). A campanha
+Controladoria (que também parte de `origin/master`) **começa em `0069`** — e
 isso precisa ser dito a quem implementa, porque nenhuma das duas frentes 'sabe'
-da outra sozinha. Enquanto as duas não forem aplicadas, o número não está
-reservado em lugar nenhum além desta linha."*
+da outra sozinha. A `0065` ficou **vaga** e continua livre: nenhum worktree a
+escreveu. Enquanto a `0068` não for aplicada, o número dela não está reservado
+em lugar nenhum além desta linha."*
+
+🔴 **Esta linha já dizia `0068` para a Controladoria, e a T7 ocupou a `0068`.**
+Duas `0068_*.sql` diferentes chegando na mesma produção é o defeito silencioso
+clássico — o número foi corrigido para `0069` aqui, mas **confira o item 52 real
+de `docs/PENDENTE-DO-DONO.md` quando este passo rodar.**
 
 **`### 56. Marcar os verbos `baixar_titulo` e `conciliar_banco` nos cargos que
 não são o Admin`** — a `0067` concede os dois ao cargo **nível 1** de todo
