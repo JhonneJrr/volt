@@ -367,7 +367,7 @@ sessão, e a asserção `M23` da `0064` barra.
 
 | Função | Versão viva | Assinatura a dropar |
 |---|---|---|
-| `emitir_fatura` | `0064_suporte.sql:5019` | `(uuid, uuid, uuid[], jsonb, date, text, uuid, uuid[], uuid[])` — **nove** tipos |
+| `emitir_fatura` | `0064_suporte.sql:3384 (corpo); assinatura visivel no revoke de :5019` | `(uuid, uuid, uuid[], jsonb, date, text, uuid, uuid[], uuid[])` — **nove** tipos |
 | `cancelar_fatura` | `0064_suporte.sql:4069` | a viva da `0064` |
 | `emitir_credito_de_fatura` | 🔴 **`0062_fiscal.sql:2917`** | a viva da `0062` (retorno **com** `retencoes_mantidas`) |
 
@@ -1739,7 +1739,7 @@ produção há dias. Leia inteiro antes de escrever uma linha.
 
 | Função | Copiar de | Assinatura a dropar |
 |---|---|---|
-| `emitir_fatura` | `0064_suporte.sql:5019` | `(uuid, uuid, uuid[], jsonb, date, text, uuid, uuid[], uuid[])` |
+| `emitir_fatura` | `0064_suporte.sql:3384 (corpo); assinatura visivel no revoke de :5019` | `(uuid, uuid, uuid[], jsonb, date, text, uuid, uuid[], uuid[])` |
 | `cancelar_fatura` | `0064_suporte.sql:4069` | a viva da `0064` |
 | `emitir_credito_de_fatura` | 🔴 **`0062_fiscal.sql:2917`** | a viva da `0062` |
 
@@ -1750,7 +1750,7 @@ de descobrir depois.
 
 🔴 **`drop function if exists` com assinatura errada é NO-OP SILENCIOSO**, e o
 `create or replace` cria sobrecarga viva com a regra velha ainda chamável.
-`emitir_fatura` tem **duas** na história: nove tipos hoje (`0064:5019`), sete na
+`emitir_fatura` tem **duas** na história: nove tipos hoje (corpo em `0064:3384`), sete na
 `0060:2118`. **Dropar a de nove.**
 
 - [ ] **Step 1: Mover as fábricas de contrato e fatura para o helper**
