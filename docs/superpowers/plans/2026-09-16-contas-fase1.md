@@ -9148,10 +9148,11 @@ saber que o vermelho que ela produzir é dela.
 
 **Interfaces:**
 - Consumes: `usePosicaoDeCaixa`, `useTitulosPorFaixa` (`lib/hooks/useFinanceiro.ts`,
-  Onda C); `useTransacoes`, `useContas`, `useSetores`, `useMeuVinculo`
-  (`lib/hooks`); `agruparPorFaixa` (`lib/aging.ts`); `podeEditarTransacao`
-  (`lib/permissoes.ts`); `FaixaDeAging`, `ListaDeLancamentos`
-  (`features/empresa/components/`, **reusados, não reescritos**).
+  Onda C); **`useTitulosEmAberto`** (`lib/hooks/useTitulos.ts`, Onda C);
+  `useTransacoes`, `useContas`, `useSetores`, `useMeuVinculo` (`lib/hooks`);
+  `podeEditarTransacao` (`lib/permissoes.ts`); `FaixaDeAging`,
+  `ListaDeLancamentos` (`features/empresa/components/`, **reusados, não
+  reescritos**).
 - Produces:
   ```ts
   // lib/carimbo.ts  (T21)
@@ -9160,16 +9161,23 @@ saber que o vermelho que ela produzir é dela.
   export function carimbarApuracao(momento: Date): Carimbo;
 
   // PosicaoDeCaixa.tsx
+  //  🔴 SEM prop de espaço: `usePosicaoDeCaixa()` não recebe argumento — ele
+  //  lê `useEspacoAtivo()` por dentro, como os outros hooks desta fase.
   export function PosicaoDeCaixa(props: {
-    espacoId: string | null;
     aoTransferir: () => void;
   }): JSX.Element;   // raiz: <section data-bloco="posicao">
 
   // TitulosPorFaixa.tsx
+  //  🔴 `aoBaixar` recebe TRÊS campos, e os três vêm da view: o "Conferir" de
+  //  um clique (spec §6.3) precisa do SALDO (quanto baixar) e da CONTA (onde o
+  //  dinheiro caiu). Só `{ id }` não tem de onde tirar nem um nem outro — e os
+  //  dois contornos possíveis são proibidos: somar baixas no cliente (spec
+  //  §4.2) ou mandar o valor de face (a perna 4 do gatilho recusa com `22023`).
   export function TitulosPorFaixa(props: {
     aba: 'pagar' | 'receber' | 'conferir';
     aoTrocarAba: (a: 'pagar' | 'receber' | 'conferir') => void;
-    aoBaixar: (t: { id: string }) => void;
+    aoBaixar: (t: { id: string; conta_id: string; saldo: number }) => void;
+    aoDesconferir: (id: string) => void;
     aoEditarInline: (id: string, campos: Partial<NovoGastoInput>) => void;
   }): JSX.Element;   // raiz: <section data-bloco="titulos" data-pendencias>
 
@@ -9177,6 +9185,19 @@ saber que o vermelho que ela produzir é dela.
   export function ExtratoDaConta(props: { contaId: string | null }): JSX.Element;
   //                                        raiz: <section data-bloco="extrato">
   ```
+
+🔴 **O bloco 2 lê `titulos_por_faixa` E `titulos_em_aberto` — nunca
+`useTransacoes`.** São duas perguntas diferentes e cada uma tem a sua fonte:
+
+| O que a tela mostra | De onde vem | Por quê |
+|---|---|---|
+| os três totalizadores e o total de cada faixa | `useTitulosPorFaixa(tipo)` (RPC `titulos_por_faixa`) | o balde já vem somado **no banco**, sobre o SALDO; somar no cliente cai no teto de 1.000 linhas do PostgREST em silêncio |
+| a lista de títulos dentro de cada faixa | `useTitulosEmAberto(tipo)` (view `titulos_em_aberto`) | é a linha, com `conta_id` e `saldo` — o que o "Conferir" precisa |
+
+⚠️ **`agruparPorFaixa` (`lib/aging.ts`) NÃO é usada aqui.** Ela soma o valor de
+**face** e continua servindo o Painel e as Análises; nesta tela o número é o do
+banco. Usar as duas na mesma tela mostraria dois totais diferentes para a mesma
+faixa — a diferença sendo exatamente o dinheiro já baixado.
 
 🔴 **`data-pendencias` MIGRA para a raiz de `TitulosPorFaixa`.** Não é
 nostalgia: `empresa-vistas.spec.ts:187`, `contraste-tokens.spec.ts:465` e o
@@ -9370,22 +9391,25 @@ import { RotuloDeMicroprocesso } from '../RotuloDeMicroprocesso';
  * Vazio HONESTO: lista vazia por falha de rede não é "empresa sem conta" —
  * toda empresa nasce com "Caixa" no seed.
  */
-export function PosicaoDeCaixa({
-  espacoId,
-  aoTransferir,
-}: {
-  espacoId: string | null;
-  aoTransferir: () => void;
-}) {
-  const posicao = usePosicaoDeCaixa(espacoId);
+export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir: () => void }) {
+  //  🔴 SEM ARGUMENTO: `usePosicaoDeCaixa()` lê `useEspacoAtivo()` por dentro
+  //  (Onda C), como `useTitulosPorFaixa` e `useProjecaoDeCaixa`. Passar
+  //  `espacoId` aqui quebra o `tsc`.
+  const posicao = usePosicaoDeCaixa();
   const carimbo = useMemo(() => carimbarApuracao(new Date()), [posicao.dataUpdatedAt]);
 
+  //  🔴 OS CAMPOS SAO camelCase. `services/financeiro.ts` traduz cada linha da
+  //  RPC (`saldo_efetivado`, `entra_no_total`) para `ContaNaPosicao`
+  //  (`saldoEfetivado`, `entraNoTotal`) e converte o `numeric` que chega como
+  //  string. Ler `l.entra_no_total` aqui dá `undefined`, o `filter` esvazia, e
+  //  Efetivado/Projetado mostram **R$ 0,00** com os cartões preenchidos ao
+  //  lado — sem erro nenhum no console.
   const total = (posicao.data ?? [])
-    .filter((l) => l.entra_no_total)
-    .reduce((s, l) => s + Math.round(l.saldo_efetivado * 100), 0) / 100;
+    .filter((l) => l.entraNoTotal)
+    .reduce((s, l) => s + Math.round(l.saldoEfetivado * 100), 0) / 100;
   const projetado = (posicao.data ?? [])
-    .filter((l) => l.entra_no_total)
-    .reduce((s, l) => s + Math.round(l.saldo_projetado * 100), 0) / 100;
+    .filter((l) => l.entraNoTotal)
+    .reduce((s, l) => s + Math.round(l.saldoProjetado * 100), 0) / 100;
 
   if (posicao.isError) {
     return (
@@ -9413,7 +9437,7 @@ export function PosicaoDeCaixa({
         <Numero rotulo="Efetivado" valor={total} carimbo={carimbo} destaque />
         <Numero rotulo="Projetado" valor={projetado} carimbo={carimbo} />
         {(posicao.data ?? []).map((l) => (
-          <Numero key={l.conta_id} rotulo={l.nome} valor={l.saldo_efetivado} carimbo={carimbo} />
+          <Numero key={l.contaId} rotulo={l.nome} valor={l.saldoEfetivado} carimbo={carimbo} />
         ))}
       </div>
 
@@ -9460,9 +9484,9 @@ function Numero({
 
 - [ ] **Step 8: Ligar o bloco 1 na `ContasPage` provisória e rodar**
 
-Em `ContasPage.tsx`, importe e renderize `<PosicaoDeCaixa espacoId={espacoId}
-aoTransferir={() => {}} />` como **primeiro** filho do `<div>` de `:131`
-(`espacoId` vem de `useEspacoAtivo()`, o mesmo hook de `PendenciasPage.tsx:119`).
+Em `ContasPage.tsx`, importe e renderize `<PosicaoDeCaixa aoTransferir={() => {}} />`
+como **primeiro** filho do `<div>` de `:131`. ⚠️ **Sem prop de espaço**: o hook
+resolve o espaço ativo por dentro.
 
 Run: `cd app && npx playwright test --project=visual-empresa tests/visual-empresa/contas-blocos-1-2-3.spec.ts`
 Expected: `1 passed`.
@@ -9484,28 +9508,53 @@ git commit -m "feat(contas): bloco 1 posicao de caixa, com carimbo de hora em ca
 Acrescente a `contas-blocos-1-2-3.spec.ts`:
 
 ```ts
-const PENDENTES = [
-  { id: 'p1', tipo: 'saida',   efetivada: false, valor: 300, descricao: 'Aluguel',      data: '2026-09-10',
-    categoria_id: 'cat-d', conta_id: 'c1', espaco_id: EMPRESA, setor_id: null, origem: 'manual',
-    origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-  { id: 'p2', tipo: 'entrada', efetivada: false, valor: 500, descricao: 'Venda de setembro', data: '2026-09-20',
-    categoria_id: 'cat-r', conta_id: 'c1', espaco_id: EMPRESA, setor_id: null, origem: 'manual',
-    origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
+/**
+ * 🔴 AS LINHAS SAO DA VIEW `titulos_em_aberto`, NAO DE `transacoes`.
+ * A tela le `saldo` e `conta_id` de cada titulo, e `saldo` so existe na view --
+ * em `transacoes` ha `valor`, que e o valor de FACE. Um mock de `transacoes`
+ * aqui selaria como contrato a leitura que esta fase existe para trocar: a
+ * soma de baixas no cliente, que cai no teto de 1.000 linhas do PostgREST em
+ * silencio e mostra uma AMOSTRA como se fosse o total.
+ *
+ * `p1` tem baixa parcial (face 300, saldo 200) DE PROPOSITO: e a unica forma
+ * de o teste distinguir "leu o saldo" de "leu o valor".
+ */
+const EM_ABERTO = [
+  { id: 'p1', espaco_id: EMPRESA, setor_id: null, conta_id: 'c1', tipo: 'saida',
+    data: '2026-09-10', descricao: 'Aluguel', valor: 300, saldo: 200,
+    efetivada: false, fornecedor_id: null, transferencia_id: null },
+  { id: 'p2', espaco_id: EMPRESA, setor_id: null, conta_id: 'c1', tipo: 'entrada',
+    data: '2026-09-20', descricao: 'Venda de setembro', valor: 500, saldo: 500,
+    efetivada: false, fornecedor_id: null, transferencia_id: null },
 ];
+
+/** O que a RPC `titulos_por_faixa` devolve para cada `p_tipo`. Os totais sao
+ *  os do SALDO -- 200 e 500 --, nunca os do face. */
+const FAIXAS: Record<string, Array<{ faixa: string; quantidade: number; total: number }>> = {
+  saida:   [{ faixa: 'vence_em_5', quantidade: 1, total: 200 }],
+  entrada: [{ faixa: 'a_vencer',   quantidade: 1, total: 500 }],
+};
 
 async function mockarPendentes(page: Page) {
   // Mock filtro-aware: um mock que devolvesse a mesma lista para qualquer
   // query string nao provaria que cada sub-aba pede o filtro certo.
-  await page.route('**/rest/v1/transacoes*', async (route) => {
+  await page.route('**/rest/v1/titulos_em_aberto*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');
     const efetivada = url.searchParams.get('efetivada');
-    const itens = PENDENTES.filter((t) => {
+    const itens = EM_ABERTO.filter((t) => {
       if (tipo && `eq.${t.tipo}` !== tipo) return false;
       if (efetivada && `eq.${t.efetivada}` !== efetivada) return false;
       return true;
     });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(itens) });
+  });
+  await page.route('**/rest/v1/rpc/titulos_por_faixa*', async (route) => {
+    const corpo = route.request().postDataJSON() as { p_tipo?: string };
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify(FAIXAS[corpo.p_tipo ?? 'saida'] ?? []),
+    });
   });
 }
 
@@ -9521,15 +9570,52 @@ test('12.1/12.3: o bloco 2 preserva os tres totalizadores e o total geral da sub
   await expect(page.locator('[data-pendencias]')).toBeVisible();
 
   // Os TRES totalizadores do cabecalho, com os `data-testid` de Pendencias.
-  await expect(page.getByTestId('pendencias-total-a-pagar')).toHaveText('R$ 300,00');
+  // 🔴 SAO OS NUMEROS DA RPC, e sao do SALDO: o "a pagar" e R$ 200,00 (o que
+  // ainda se deve), nao R$ 300,00 (o valor de face). Se aparecer 300 aqui, a
+  // tela voltou a ler `transacoes` e a somar no cliente -- que e o defeito
+  // silencioso que esta fase existe para tirar do caminho.
+  await expect(page.getByTestId('pendencias-total-a-pagar')).toHaveText('R$ 200,00');
   await expect(page.getByTestId('pendencias-total-a-receber')).toHaveText('R$ 500,00');
-  await expect(page.getByTestId('pendencias-total-liquido')).toHaveText('R$ 200,00');
+  await expect(page.getByTestId('pendencias-total-liquido')).toHaveText('R$ 300,00');
 
   // Sub-aba default = Pagar, com o total geral dela.
   await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 300,00');
+  await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 200,00');
   // E a faixa de aging continua sendo desenhada por `FaixaDeAging` (h3).
   await expect(bloco.getByRole('heading', { level: 3 }).first()).toContainText('título');
+});
+
+test('12.1/12.3: o bloco 2 le titulos_por_faixa e a view -- nunca `transacoes` cru', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+
+  // Registra TODA leitura de `transacoes` que a tela fizer.
+  const transacoes: string[] = [];
+  await page.route('**/rest/v1/transacoes*', async (r) => {
+    transacoes.push(r.request().url());
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  const faixas: string[] = [];
+  await page.route('**/rest/v1/rpc/titulos_por_faixa*', async (r) => {
+    faixas.push(r.request().url());
+    const corpo = r.request().postDataJSON() as { p_tipo?: string };
+    await r.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify(FAIXAS[corpo.p_tipo ?? 'saida'] ?? []),
+    });
+  });
+
+  await page.goto('/empresa/contas?aba=pagar');
+  await expect(page.locator('[data-bloco="titulos"]')).toBeVisible();
+
+  // ANCORA POSITIVA: a RPC do aging FOI chamada...
+  await expect.poll(() => faixas.length).toBeGreaterThan(0);
+  // ...e SO ENTAO: o bloco 2 nao pediu `transacoes` para montar as faixas.
+  // (O bloco 3, o extrato, tem a sua propria leitura de `transacoes` e roda
+  // em outro teste -- por isso este caso navega direto para `?aba=pagar` e
+  // assere sobre a SUB-ABA, nao sobre a pagina inteira.)
+  expect(transacoes.filter((u) => u.includes('efetivada=eq.false'))).toEqual([]);
 });
 
 test('12.1: a sub-aba vive na URL (?aba=) e sobrevive a um reload', async ({ page }) => {
@@ -9560,13 +9646,23 @@ Expected: FAIL — `[data-bloco="titulos"]` não existe.
 
 - [ ] **Step 12: Escrever `TitulosPorFaixa.tsx` — REUSANDO, não reescrevendo**
 
-🔴 **Copie o miolo de `PendenciasPage.tsx` sem reinventá-lo:** `somarCentavos`
-(`:97-100`), `PainelPorFaixas` (`:326-393`), `Totalizador` (`:398-422`),
-`BarraDeSubAbas` (`:427-453`) e `EstadoDaBusca` (`:287-315`) vêm **iguais**,
-com os mesmos `data-testid`, os mesmos `role="tab"`/`aria-controls`, os mesmos
-textos de vazio. `ListaDeLancamentos` e `FaixaDeAging` são **importados**, não
-copiados. O que muda é só a casca: vira `<section data-bloco="titulos"
-data-pendencias>` e a aba vem por prop (quem lê `?aba=` é a `ContasPage`).
+🔴 **Copie o miolo de `PendenciasPage.tsx` sem reinventá-lo:** `PainelPorFaixas`
+(`:326-393`), `Totalizador` (`:398-422`), `BarraDeSubAbas` (`:427-453`) e
+`EstadoDaBusca` (`:287-315`) vêm **iguais**, com os mesmos `data-testid`, os
+mesmos `role="tab"`/`aria-controls`, os mesmos textos de vazio.
+`ListaDeLancamentos` e `FaixaDeAging` são **importados**, não copiados.
+
+🔴 **O que MUDA por dentro, e é a razão de a T12 existir:** `somarCentavos`
+(`:97-100`) e `agruparPorFaixa` **não vêm junto**. Os totais e as faixas passam
+a vir de `useTitulosPorFaixa(tipo)` — a RPC soma o **saldo**, no banco, e
+devolve dezenas de linhas em vez de milhares. `PendenciasPage` lia todas as
+transações pendentes do espaço e somava no navegador: é exatamente o que cai
+calado no teto de 1.000 linhas do PostgREST, e `.limit(N)` **não** vence o
+`db-max-rows`. A lista de dentro de cada faixa vem de `useTitulosEmAberto(tipo)`
+(a view), que é quem carrega `conta_id` e `saldo` por linha.
+
+E a casca vira `<section data-bloco="titulos" data-pendencias>`, com a aba por
+prop (quem lê `?aba=` é a `ContasPage`).
 
 ```tsx
 // app/src/features/empresa/components/financeiro/TitulosPorFaixa.tsx  (esqueleto)
@@ -9591,15 +9687,29 @@ data-pendencias>` e a aba vem por prop (quem lê `?aba=` é a `ContasPage`).
  * Gate FAIL-CLOSED: enquanto `useMeuVinculo` não resolve, ninguém recebe a
  * ação — nunca oferecer o que a policy vai recusar.
  */
-export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoEditarInline }: Props) {
+export function TitulosPorFaixa({
+  aba, aoTrocarAba, aoBaixar, aoDesconferir, aoEditarInline,
+}: Props) {
   const { espacoId, usuarioId } = useEspacoAtivo();
   const { data: setores } = useSetores(espacoId);
   const { vinculo, isPending: vinculoPending } = useMeuVinculo();
-  const podeEditar = (t: Transacao) => !vinculoPending && podeEditarTransacao(t, vinculo, usuarioId);
+  const podeEditar = (t: TituloEmAberto) =>
+    !vinculoPending && podeEditarTransacao(t, vinculo, usuarioId);
 
-  const pendentesSaida = useTransacoes({ tipo: 'saida', efetivada: false, ordem: 'asc' });
-  const pendentesEntrada = useTransacoes({ tipo: 'entrada', efetivada: false, ordem: 'asc' });
-  // ... idêntico a PendenciasPage.tsx:161-192 ...
+  //  OS TOTAIS E AS FAIXAS VEM DO BANCO, ja somados sobre o SALDO.
+  const faixasAPagar = useTitulosPorFaixa('saida');
+  const faixasAReceber = useTitulosPorFaixa('entrada');
+  //  E AS LINHAS vem da view, que e quem carrega `conta_id` e `saldo`.
+  const titulosAPagar = useTitulosEmAberto('saida');
+  const titulosAReceber = useTitulosEmAberto('entrada');
+
+  //  Somar os baldes da RPC e legitimo: sao no maximo CINCO linhas, e elas ja
+  //  vieram agregadas do banco. O que nao se faz e somar TITULO no cliente.
+  const somaDosBaldes = (f: FaixaDeTitulos[] | undefined) =>
+    (f ?? []).reduce((s, x) => s + Math.round(x.total * 100), 0) / 100;
+  const totalAPagar = somaDosBaldes(faixasAPagar.data);
+  const totalAReceber = somaDosBaldes(faixasAReceber.data);
+  const liquido = totalAReceber - totalAPagar;
 
   return (
     <section data-bloco="titulos" data-pendencias aria-labelledby="t-titulos" className="flex flex-col gap-4">
@@ -9612,25 +9722,40 @@ export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoEditarInline }: 
           tom={liquido >= 0 ? 'positivo' : 'negativo'} testId="pendencias-total-liquido" />
       </div>
       <BarraDeSubAbas ativa={aba} aoTrocar={aoTrocarAba} />
-      {/* os três painéis, montando só o ativo — PendenciasPage.tsx:228-274,
-          com `acao={{ rotulo: 'Conferir', aoClicar: aoBaixar }}` */}
+      {/* os três painéis, montando só o ativo — PendenciasPage.tsx:228-274.
+          🔴 A ação passa o título INTEIRO, não só o id: o "Conferir" precisa
+          de `conta_id` e `saldo`, e os dois vêm da linha da view.
+          `acao={{ rotulo: 'Conferir',
+                   aoClicar: (t: TituloEmAberto) =>
+                     aoBaixar({ id: t.id, conta_id: t.conta_id, saldo: t.saldo }) }}` */}
     </section>
   );
 }
 ```
 
-⚠️ **O rótulo do botão continua "Conferir".** O que muda por dentro (baixa
-total em vez de `efetivada: true`) é a T23 — aqui a prop `aoBaixar` só existe.
+⚠️ **O rótulo do botão continua "Conferir".** O que muda por dentro (baixa total
+em vez de `efetivada: true`) é a T23 — aqui as props `aoBaixar` e
+`aoDesconferir` só existem, e já com a **forma final**: mudá-las na T23 custaria
+uma segunda edição deste arquivo.
+
+🔴 **`FaixaDeAging` recebe a faixa da RPC, não a de `agruparPorFaixa`.** A RPC
+devolve `{ faixa, quantidade, total }` com os **mesmos cinco ids** de
+`aging.ts:33-47` (`vencido_60_mais`, `vencido_60`, `vencido_30`, `vence_em_5`,
+`a_vencer`) e na mesma ordem de urgência; o rótulo de cada id continua vindo de
+`ORDEM_FAIXAS`, em `lib/aging.ts`. É por isso que os ids tinham de bater — e a
+T12 confere isso no arquivo antes de escrever o SQL.
 
 - [ ] **Step 13: Ligar na `ContasPage` provisória e rodar**
 
 Em `ContasPage.tsx`, leia a aba da URL com `useSearchParams` (mesmo código de
 `PendenciasPage.tsx:103-116`) e renderize `<TitulosPorFaixa ... />` abaixo do
-bloco 1. `aoBaixar` fica, **por enquanto**, o `useAtualizarTransacao` de hoje
-(`{ efetivada: true }`) — a troca para baixa é a T23.
+bloco 1. `aoBaixar` e `aoDesconferir` ficam, **por enquanto**, o
+`useAtualizarTransacao` de hoje (`{ efetivada: true }` / `{ efetivada: false }`)
+— a troca para baixa e estorno é a T23, e é lá que os campos a mais passam a ser
+usados.
 
 Run: `cd app && npx playwright test --project=visual-empresa tests/visual-empresa/contas-blocos-1-2-3.spec.ts`
-Expected: `3 passed`.
+Expected: `4 passed`.
 
 - [ ] **Step 14: Commit**
 
@@ -9690,7 +9815,7 @@ visível (`focus-visible:outline-2 outline-accent`), `prefers-reduced-motion`
 respeitado, **zero avisos `jsx-a11y`** (todo controle com `<label htmlFor>` ou
 `aria-label`).
 
-Run (passar): o mesmo comando. Expected: `4 passed`.
+Run (passar): o mesmo comando. Expected: `5 passed`.
 
 - [ ] **Step 17: Lint e build, e commit**
 
@@ -9714,6 +9839,7 @@ git commit -m "feat(contas): bloco 3 extrato da conta, com periodo, busca e orig
 - Create: `app/src/features/empresa/components/financeiro/CartaoDeCredito.tsx`
 - Create: `app/src/features/empresa/components/financeiro/DialogoDeBaixa.tsx`
 - Create: `app/src/features/empresa/components/financeiro/DialogoDeTransferencia.tsx`
+- Create: `app/src/features/empresa/components/financeiro/DialogoDePagamentoDeFatura.tsx`
 - Modify: `app/src/features/empresa/pages/ContasPage.tsx`
 - Test: `app/tests/visual-empresa/contas-blocos-4-5-6.spec.ts`
 - Test: `app/tests/visual-empresa/contas-dialogos.spec.ts`
@@ -9723,9 +9849,8 @@ git commit -m "feat(contas): bloco 3 extrato da conta, com periodo, busca e orig
   T18), `conciliar` (`lib/conciliar.ts`, T19), `cicloDoCartao` (`lib/cartao.ts`),
   `useConciliacao` (`abrirConciliacao`/`fecharConciliacao`/`listarConciliacoes`),
   `useProjecaoDeCaixa` (`lib/hooks/useFinanceiro.ts`), `useBaixarTitulo`
-  (`lib/hooks/useTitulos.ts`), `useTransferirEntreContas`
-  (`lib/hooks/useTitulos.ts` ou `services/transferencias.ts` — **use o nome do
-  `File Structure`; se a Onda C divergiu, alinhe e relate**), os tipos
+  (`lib/hooks/useTitulos.ts`), `useTransferirEntreContas` e
+  **`usePagarFaturaDeCartao`** (`lib/hooks/useTransferencias.ts`), os tipos
   `LinhaDeExtrato`, `Sugestao`, `BaixaInput` do bloco **Interfaces**.
 - Produces:
   ```ts
@@ -9742,6 +9867,14 @@ git commit -m "feat(contas): bloco 3 extrato da conta, com periodo, busca e orig
   export function DialogoDeTransferencia(props: {
     aberto: boolean; onFechar: () => void;
     onConfirmar: (i: { origem: string; destino: string; valor: number; data: string; descricao: string }) => void;
+  }): JSX.Element;
+  //  🔴 Diálogo PRÓPRIO, e não o de transferência: pagar a fatura carimba
+  //  `paga_em` numa tabela SELADA, e só `pagar_fatura_de_cartao` faz isso.
+  //  Sem `valor` e sem `destino` — os dois vêm da fatura.
+  export function DialogoDePagamentoDeFatura(props: {
+    aberto: boolean; faturaId: string | null; total: number;
+    onFechar: () => void;
+    onConfirmar: (i: { contaOrigemId: string; data: string }) => void;
   }): JSX.Element;
   ```
 
@@ -9923,13 +10056,30 @@ Expected: `4 passed`.
 - [ ] **Step 7: Escrever o teste do ciclo fechamento × vencimento**
 
 ```ts
-test('12.3: o cartao mostra fatura, fechamento e vencimento -- e pagar e TRANSFERENCIA', async ({ page }) => {
-  await montar(page);
-  await interceptarRest(page, 'contas', [{
-    id: 'cc', espaco_id: EMPRESA, nome: 'Cartão Empresa', tipo: 'cartao', instituicao: 'Itaú',
-    icone: 'credit-card', cor: '#6d5efc', saldo_inicial: 0, incluir_no_saldo_geral: true,
-    arquivada: false, dia_fechamento: 20, dia_vencimento: 28, criado_em: '', atualizado_em: '',
+const CARTAO = {
+  id: 'cc', espaco_id: EMPRESA, nome: 'Cartão Empresa', tipo: 'cartao', instituicao: 'Itaú',
+  icone: 'credit-card', cor: '#6d5efc', saldo_inicial: 0, incluir_no_saldo_geral: true,
+  arquivada: false, dia_fechamento: 20, dia_vencimento: 28, criado_em: '', atualizado_em: '',
+};
+
+/** O cartao mais UMA fatura aberta -- o cenario de "ha o que pagar". */
+async function mockarCartaoComFatura(page: Page) {
+  await interceptarRest(page, 'contas', [
+    { ...CARTAO },
+    { id: 'c1', espaco_id: EMPRESA, nome: 'Itaú PJ', tipo: 'banco', instituicao: 'Itaú',
+      icone: 'bank', cor: '#6d5efc', saldo_inicial: 0, incluir_no_saldo_geral: true,
+      arquivada: false, dia_fechamento: null, dia_vencimento: null, criado_em: '', atualizado_em: '' },
+  ]);
+  await interceptarRest(page, 'fatura_de_cartao', [{
+    id: 'f1', espaco_id: EMPRESA, conta_id: 'cc', fechamento: '2026-09-20',
+    vencimento: '2026-09-28', total: 1234.56, paga_em: null, transferencia_id: null,
+    criado_em: '',
   }]);
+}
+
+test('12.3: o cartao mostra fatura, fechamento e vencimento', async ({ page }) => {
+  await montar(page);
+  await interceptarRest(page, 'contas', [CARTAO]);
   await page.goto('/empresa/contas');
 
   const bloco = page.locator('[data-bloco="cartao"]');
@@ -9937,10 +10087,41 @@ test('12.3: o cartao mostra fatura, fechamento e vencimento -- e pagar e TRANSFE
   await expect(bloco).toContainText('Cartão Empresa');           // ancora positiva
   await expect(bloco).toContainText('Fecha 20/09');
   await expect(bloco).toContainText('Vence 28/09');
-  // 🔴 Pagar a fatura e uma TRANSFERENCIA (spec §10/§12), nunca dois
-  // lancamentos soltos que se anulam -- o botao abre o dialogo de
-  // transferencia, ja com o cartao no destino.
   await expect(bloco.getByRole('button', { name: /Pagar fatura/ })).toBeVisible();
+});
+
+test('12.5: "Pagar fatura" chama pagar_fatura_de_cartao -- nunca a transferencia crua', async ({ page }) => {
+  await montar(page);
+  await mockarCartaoComFatura(page);   // conta `cc` + a fatura `f1` da RPC
+  const pagamentos: Record<string, unknown>[] = [];
+  const transferencias: Record<string, unknown>[] = [];
+  await page.route('**/rest/v1/rpc/pagar_fatura_de_cartao*', async (r) => {
+    pagamentos.push(r.request().postDataJSON());
+    await r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ transferencia_id: 't1', saida_id: 's1', entrada_id: 'e1' }) });
+  });
+  await page.route('**/rest/v1/rpc/transferir_entre_contas*', async (r) => {
+    transferencias.push(r.request().postDataJSON());
+    await r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ transferencia_id: 't9', saida_id: 's9', entrada_id: 'e9' }) });
+  });
+
+  // Estado de sub-visao na URL, sem simular ponteiro: o dialogo de pagamento
+  // abre direto, com a conta de origem escolhida e a data.
+  await page.goto('/empresa/contas?pagarFatura=f1');
+  const dialogo = page.getByRole('dialog', { name: /Pagar fatura/ });
+  await expect(dialogo).toBeVisible();                      // ancora positiva
+  await dialogo.getByLabel('Sai de').selectOption('c1');
+  await dialogo.getByRole('button', { name: 'Pagar fatura' }).press('Enter');
+
+  await expect.poll(() => pagamentos.length).toBe(1);
+  expect(pagamentos[0]).toMatchObject({ p_fatura: 'f1', p_conta_origem: 'c1' });
+  //  🔴 E A TRANSFERENCIA CRUA NAO FOI CHAMADA. Se fosse, o saldo andaria e
+  // `fatura_de_cartao.paga_em` ficaria NULO para sempre -- a fatura
+  // eternamente nao paga no banco, e a divida reaparecendo no mes seguinte.
+  expect(transferencias).toEqual([]);
+  //  O valor NAO e parametro: quem manda e o `total` lido no banco.
+  expect(pagamentos[0]).not.toHaveProperty('p_valor');
 });
 ```
 
@@ -9952,17 +10133,26 @@ com `role="img"` + `aria-label` em palavras, "Fecha DD/MM" · "Vence DD/MM"
 fatura". **Cartão é conta de passivo**, não saldo negativo solto — o rótulo diz
 "fatura", nunca "saldo".
 
+🔴 **O botão abre `DialogoDePagamentoDeFatura`, que chama
+`usePagarFaturaDeCartao` — e NÃO o `DialogoDeTransferencia`.** Pagar a fatura é
+uma transferência **mais** o carimbo de `paga_em`/`transferencia_id` na fatura,
+e `fatura_de_cartao` é **selada**: só a RPC escreve nela. O diálogo pergunta
+só duas coisas (**Sai de** e **Data**), porque o valor é o `total` da fatura e
+o destino é o próprio cartão — perguntá-los seria convidar a divergência entre
+o que se paga e o que se deve. Estado na URL: `?pagarFatura=<id>`.
+
 Run: `cd app && npx playwright test --project=visual-empresa tests/visual-empresa/contas-blocos-4-5-6.spec.ts`
-Expected: `5 passed`.
+Expected: `6 passed`.
 
 - [ ] **Step 9: Commit**
 
 ```bash
 git add app/src/features/empresa/components/financeiro/FluxoDeCaixa.tsx \
         app/src/features/empresa/components/financeiro/CartaoDeCredito.tsx \
+        app/src/features/empresa/components/financeiro/DialogoDePagamentoDeFatura.tsx \
         app/src/features/empresa/pages/ContasPage.tsx \
         app/tests/visual-empresa/contas-blocos-4-5-6.spec.ts
-git commit -m "feat(contas): blocos 5 e 6 -- fluxo de 13 semanas com a semana da virada em palavras, e o cartao com ciclo de fechamento e vencimento (12.5/12.3)"
+git commit -m "feat(contas): blocos 5 e 6 -- fluxo de 13 semanas com a semana da virada em palavras, e o cartao pago pela RPC que carimba a fatura selada (12.5/12.3)"
 ```
 
 #### Os dois diálogos
@@ -10079,7 +10269,7 @@ git commit -m "feat(contas): dialogo de baixa com juros, multa e desconto, e tra
 - Modify: `app/src/features/empresa/itensDeNavegacao.ts`
 - Modify: `app/src/routes/router.tsx`
 - Modify: `app/src/features/empresa/destinoDeTitulo.ts`
-- Modify: `supabase/migrations/0067_contas.sql` (**emenda nomeada ao bloco 3**)
+- Read (conferência, **sem editar**): `supabase/migrations/0067_contas.sql` (bloco 3)
 - Modify: `app/tests/rede-da-absorcao.spec.ts`
 - Modify: `app/tests/visual-empresa/contraste-tokens.spec.ts`
 - Modify: `app/tests/visual-empresa/nav-retratil.spec.ts`
@@ -10091,49 +10281,40 @@ git commit -m "feat(contas): dialogo de baixa com juros, multa e desconto, e tra
 - Test: `app/tests/migration-0067-conferir.spec.ts`
 
 **Interfaces:**
-- Consumes: T20 (as cinco amarras), T21 e T22 (os seis blocos e os dois
-  diálogos), T4 (`baixar_titulo`, `estornar_baixa`), o hook `useBaixarTitulo`/
-  `useEstornarBaixa` da Onda C.
+- Consumes: T20 (as cinco amarras), T21 e T22 (os seis blocos e os três
+  diálogos), T4 (`baixar_titulo`, `estornar_baixa`), T12-bis (a view, que é de
+  onde saem `conta_id` e `saldo`), e os hooks `useBaixarTitulo` e
+  `useDesconferirTitulo` da Onda C.
 - Produces: `/empresa/contas` como a tela única do Financeiro;
   `/empresa/pendencias` como **quarto** redirect; `PendenciasPage.tsx` fora do
-  repositório; a semântica de `p_data is null` em `baixar_titulo`.
+  repositório.
 
 🔴 **Esta é a tarefa que apaga arquivo. Só entre nela com a T20 verde.**
 
 #### A decisão da spec §6.3: "Conferir" vira baixa total
 
-- [ ] **Step 1: 🔴 A lacuna que a spec §6.3 deixou, e a emenda que a fecha**
+- [ ] **Step 1: ✅ CONFERIR que o bloco 3 já aceita `p_data` nulo — não emendar**
 
 Spec §6.3 manda `data_baixa = hoje_no_espaco()`. **Medido:**
 `supabase/migrations/0064_suporte.sql:4912` faz
 `revoke all on function public.hoje_no_espaco(uuid) from public, anon, authenticated`
-— **o cliente não pode chamá-la**. E `baixar_titulo` (bloco 3 da `0067`,
-T4:949-951) levanta `22023` quando `p_data is null`. Do jeito que está, a única
-saída do cliente é mandar a data da máquina dele — que é exatamente o que a
-spec proíbe.
+— **o cliente não pode chamá-la**, e mandar `new Date()` seria o fuso do
+navegador, exatamente o que a spec proíbe.
 
-**A emenda (a ÚNICA que a Onda D faz na `0067`, e ela é legítima porque a
-migration ainda NÃO foi aplicada em produção):** no bloco 3, `p_data` nulo
-deixa de ser erro e passa a significar *"hoje, no calendário do espaço"*. **A
-assinatura do bloco Interfaces não muda** — `p_data date` continua sendo o 3º
-parâmetro; o que passa a existir é a semântica do NULL.
+✅ **Isso já está resolvido na T4** e está registrado na ERRATA do topo: o
+`BLOCO 3` resolve `v_data := coalesce(p_data, public.hoje_no_espaco(v_espaco))`
+lá dentro, porque a RPC é `security definer`. **Esta tarefa não emenda a
+`0067`.** Run, da raiz do worktree:
 
-```sql
--- 0067 -- EMENDA T23 (spec §6.3): `p_data` NULO = hoje no calendario do
--- espaco. A tela de "Conferir" e UM CLIQUE e nao pergunta a data; e
--- `hoje_no_espaco` esta REVOGADA de `authenticated` (0064:4912), entao o
--- cliente nao tem como calcula-la. Mandar `new Date()` do navegador seria o
--- fuso da SESSAO -- exatamente o que a asserção M23 barra.
-declare
-  v_data date;
-begin
-  if p_transacao is null or p_valor is null or p_conta is null then
-    raise exception 'baixa exige titulo, valor e conta' using errcode = '22023';
-  end if;
-  ...
-  v_data := coalesce(p_data, public.hoje_no_espaco(v_espaco));
-  --  ...e `v_data` entra no insert no lugar de `p_data`.
+```bash
+grep -n "coalesce(p_data" supabase/migrations/0067_contas.sql
+grep -n "p_data is null" supabase/migrations/0067_contas.sql
 ```
+
+Expected: **uma** linha no primeiro grep (dentro de `baixar_titulo`) e **zero**
+no segundo — `p_data` nulo **não** é erro. 🔴 Se aparecer
+`p_data is null ... raise`, o `BLOCO 3` regrediu: corrija-o para o `coalesce` e
+registre no relatório. **Anote as duas saídas.**
 
 - [ ] **Step 2: Escrever o teste da emenda, nos DOIS sentidos**
 
@@ -10176,11 +10357,12 @@ test('12.1: baixa com data NULA usa hoje_no_espaco, NUNCA current_date da sessao
 });
 ```
 
-- [ ] **Step 3: Rodar e ver falhar, aplicar a emenda, rodar e ver passar**
+- [ ] **Step 3: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-conferir.spec.ts`
-Expected (antes): FAIL — `22023` no segundo teste (`p_data` nulo é recusado).
-Expected (depois): `2 passed`.
+Expected: `2 passed`. 🔴 **Vermelho aqui não é "falta a emenda"** — é o `BLOCO 3`
+tendo regredido desde a T4. Volte ao Step 1, conserte lá, e **não** escreva uma
+segunda resolução de data nesta tarefa.
 
 - [ ] **Step 4: Rodar as provas da Onda A que tocam o bloco 3, uma por vez**
 
@@ -10188,13 +10370,13 @@ Expected (depois): `2 passed`.
 cd app && npx playwright test --project=unit tests/migration-0067-rpc-baixa.spec.ts
 cd app && npx playwright test --project=unit tests/migration-0067-assercoes.spec.ts
 ```
-Expected: verdes. 🔴 Vermelho aqui = a emenda quebrou a Onda A: **pare e relate**.
+Expected: verdes. 🔴 Vermelho aqui é regressão da Onda A: **pare e relate**.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-conferir.spec.ts
-git commit -m "feat(financeiro): data nula em baixar_titulo passa a significar hoje no calendario do espaco -- hoje_no_espaco esta revogada do cliente (0067, emenda do 12.1)"
+git add app/tests/migration-0067-conferir.spec.ts
+git commit -m "test(financeiro): data nula em baixar_titulo resolve hoje no calendario do espaco, nos dois sentidos (12.1)"
 ```
 
 #### A tela única
@@ -10292,33 +10474,51 @@ rolagem, **não** estado de URL.
   // saldo isso mente: diz "recebido" sem dizer quanto, quando nem onde.
   // Passa a registrar uma BAIXA TOTAL — e continua sendo UM CLIQUE, porque os
   // três dados têm padrão honesto:
-  //   valor    = o saldo do título (de `titulos_por_faixa`, não recalculado aqui);
-  //   conta    = `transacoes.conta_id`, que já existe e é `not null`;
+  //   valor    = o SALDO do título, que vem na LINHA da view
+  //              `titulos_em_aberto` (nunca recalculado aqui, nunca o face);
+  //   conta    = `conta_id` da mesma linha, que é `not null` em `transacoes`;
   //   data     = `p_data` NULO, que a `0067` resolve com `hoje_no_espaco()`.
   // Quem quiser juros, multa, desconto, outra conta ou outra data abre o
   // `DialogoDeBaixa` (`?baixa=<id>`).
+  //
+  // 🔴 É POR ISSO QUE `aoBaixar` RECEBE TRÊS CAMPOS (T21). Com só `{ id }`, o
+  // handler não teria de onde tirar nem o saldo nem a conta, e os dois
+  // contornos possíveis são proibidos: somar baixas no cliente (spec §4.2) ou
+  // mandar o valor de face — que a perna 4 do gatilho recusa com `22023` assim
+  // que o título já tiver qualquer baixa parcial.
   const baixar = useBaixarTitulo();
-  const estornar = useEstornarBaixa();
+  const desconferir = useDesconferirTitulo();
 
   function conferir(t: { id: string; conta_id: string; saldo: number }) {
-    baixar.mutate({ transacaoId: t.id, valor: t.saldo, data: null, contaId: t.conta_id, origem: 'manual' });
+    baixar.mutate({
+      transacaoId: t.id,
+      valor: t.saldo,
+      data: null,          // `BaixaInput.data` é `string | null` desde a T14
+      contaId: t.conta_id,
+      origem: 'manual',
+    });
   }
 
   // A edição inline (dívida 24) segue o MESMO caminho: marcar como pago =
   // baixa total; DESMARCAR = estorno (§9), nunca `efetivada: false` na mão —
   // isso deixaria a linha "pendente" com dinheiro registrado embaixo.
+  //
+  // 🔴 `estornar_baixa` recebe o id da BAIXA, e a tela só conhece o id do
+  // TÍTULO. Quem faz a ponte é `useDesconferirTitulo` (T15), que lê as baixas
+  // daquele título em `lib/` e estorna a única que houver. Com mais de uma, ele
+  // recusa com `P0002` e uma frase de gente, e a pessoa abre o título para
+  // escolher — adivinhar qual estornar seria apagar dinheiro por sorteio.
   function aoEditarInline(id: string, campos: Partial<NovoGastoInput>) {
     const { pendente, ...resto } = campos;
-    if (pendente === true) { estornar.mutate({ transacaoId: id }); return; }
+    if (pendente === true) { desconferir.mutate(id); return; }
     if (pendente === false) { conferir(tituloPorId(id)); return; }
     atualizar.mutate({ id, alteracoes: resto });
   }
-```
 
-⚠️ `BaixaInput.data` é `string` no bloco **Interfaces**. Para o `null` acima,
-a Onda C precisa aceitar `data: string | null`. **Se `useBaixarTitulo` não
-aceitar, alinhe o tipo em `types/titulo.ts` nesta tarefa e anote como dívida** —
-não contorne mandando `new Date()`.
+  // `tituloPorId` lê a lista que o bloco 2 já tem em cache (`useTitulosEmAberto`
+  // das duas sub-abas). É a MESMA linha da view — nenhuma consulta a mais, e
+  // nenhum recálculo.
+```
 
 - [ ] **Step 10: Escrever os quatro redirects (protegidos e de preview)**
 
