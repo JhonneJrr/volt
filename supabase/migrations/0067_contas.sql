@@ -270,5 +270,148 @@ create trigger tg_titulo_baixas_projetar
   after insert or update or delete on public.titulo_baixas
   for each row execute function public.tg_titulo_baixas_projetar();
 
+--  BLOCO 3 -- A PORTA DE ESCRITA
+--
+--  A tabela e SELADA (bloco 1). Estas duas funcoes sao o unico caminho, e e
+-- aqui que a alcada e cobrada -- o gatilho do bloco 2 e rede, nao porta.
+--
+-- ATENCAO -- AS DUAS SAO `security definer` E PRECISAM CONTINUAR SENDO.
+-- `saldo_do_titulo` deixou de ser (bloco 2), mas quem a chama de DENTRO de uma
+-- definer continua enxergando tudo. Se uma destas virasse invoker, a guarda
+-- poderia ler NULL onde espera numero -- e sob a doutrina do nulo isso e
+-- FAIL-OPEN, nao erro.
+create or replace function public.baixar_titulo(
+  p_transacao uuid,
+  p_valor     numeric,
+  p_data      date,
+  p_conta     uuid,
+  p_juros     numeric default 0,
+  p_multa     numeric default 0,
+  p_desconto  numeric default 0,
+  p_origem    text    default 'manual',
+  p_fitid     text    default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_espaco uuid;
+  v_setor  uuid;
+  v_id     uuid;
+  v_saldo  numeric;
+  v_data   date;
+begin
+  -- 0067 -- registra uma baixa
+  --
+  -- CUIDADO -- `p_data` E O UNICO PARAMETRO OPCIONAL, e por um motivo medido:
+  -- `hoje_no_espaco(uuid)` esta REVOGADA de `authenticated` (0064:4912), entao
+  -- o CLIENTE NAO PODE CHAMA-LA. Como esta RPC e `security definer`, ela pode
+  -- -- e e por isso que a data resolvida mora aqui dentro. Sem esta perna, a
+  -- decisao de "um clique" da spec 6.3 seria impossivel, ou o cliente mandaria
+  -- `new Date()` (o fuso do NAVEGADOR) e a data da baixa mentiria.
+  -- ATENCAO -- NUNCA contornar isto mandando data do cliente.
+  if p_transacao is null or p_valor is null or p_conta is null then
+    raise exception 'baixa exige titulo, valor e conta' using errcode = '22023';
+  end if;
+
+  select t.espaco_id, t.setor_id into v_espaco, v_setor
+    from public.transacoes t where t.id = p_transacao;
+  if v_espaco is null then
+    raise exception 'titulo inexistente' using errcode = '22023';
+  end if;
+
+  --  A data de hoje NO FUSO DO CALENDARIO DO ESPACO, nunca `current_date`
+  -- (que e o fuso da sessao) e nunca o relogio do navegador.
+  v_data := coalesce(p_data, public.hoje_no_espaco(v_espaco));
+
+  --  ALCADA POR SETOR, pelo mesmo motor de todas as fases.
+  --
+  -- ATENCAO -- `coalesce(..., false)` E OBRIGATORIO: argumento nulo faz a
+  -- chamada devolver NULL, e `if not NULL` NAO ENTRA NO RAMO -- fail-open. Ja
+  -- mordeu duas vezes nesta base.
+  -- ATENCAO -- O VERBO PRECISA DO CAST EXPLICITO para `public.permissao_cargo`.
+  -- CUIDADO -- `posso_no_setor` responde VERDADEIRO para setor NULO de
+  -- proposito ("item sem setor nao e item de OUTRO setor"). Aqui isso e o
+  -- comportamento certo -- e o mesmo uso de 0064:2346-2348. Ela so NAO serve
+  -- para SOMAR.
+  if not coalesce(public.posso_no_setor(
+                    v_espaco, v_setor,
+                    'baixar_titulo'::public.permissao_cargo), false) then
+    raise exception 'sem permissao para baixar titulo' using errcode = '42501';
+  end if;
+
+  insert into public.titulo_baixas
+    (espaco_id, transacao_id, data_baixa, valor_principal,
+     juros, multa, desconto, conta_id, origem, fitid, criado_por)
+  values
+    (v_espaco, p_transacao, v_data, p_valor,
+     coalesce(p_juros, 0), coalesce(p_multa, 0), coalesce(p_desconto, 0),
+     p_conta, coalesce(p_origem, 'manual'), p_fitid, auth.uid())
+  returning id into v_id;
+
+  v_saldo := public.saldo_do_titulo(p_transacao);
+  return jsonb_build_object(
+    'baixa_id', v_id,
+    'saldo_restante', v_saldo,
+    'efetivada', (v_saldo <= 0)
+  );
+end;
+$fn$;
+
+create or replace function public.estornar_baixa(p_baixa uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_titulo uuid;
+  v_espaco uuid;
+  v_setor  uuid;
+  v_conta  uuid;
+  v_data   date;
+  v_saldo  numeric;
+begin
+  -- 0067 -- desfaz uma baixa
+  if p_baixa is null then
+    raise exception 'estorno exige a baixa' using errcode = '22023';
+  end if;
+
+  select b.transacao_id, b.espaco_id, b.conta_id, b.data_baixa, t.setor_id
+    into v_titulo, v_espaco, v_conta, v_data, v_setor
+    from public.titulo_baixas b
+    join public.transacoes t on t.id = b.transacao_id
+   where b.id = p_baixa;
+  if v_titulo is null then
+    raise exception 'baixa inexistente' using errcode = '22023';
+  end if;
+
+  if not coalesce(public.posso_no_setor(
+                    v_espaco, v_setor,
+                    'baixar_titulo'::public.permissao_cargo), false) then
+    raise exception 'sem permissao para estornar baixa' using errcode = '42501';
+  end if;
+
+  --  PERIODO CONCILIADO NAO SE MEXE. Estornar dentro de uma conciliacao ja
+  -- FECHADA reescreveria um fechamento de caixa que alguem assinou.
+  --  `public.conciliacoes` nasce no BLOCO 4 (T7), DEPOIS deste bloco. A CRIACAO
+  -- desta funcao nao sofre com isso: corpo plpgsql nao resolve nome de tabela no
+  -- `create function`. So a EXECUCAO precisa da tabela.
+  if exists (select 1 from public.conciliacoes c
+              where c.conta_id = v_conta
+                and c.data_referencia >= v_data
+                and c.fechada_em is not null) then
+    raise exception 'a conciliacao desta conta ja foi fechada nesta data'
+      using errcode = '55000';
+  end if;
+
+  delete from public.titulo_baixas b where b.id = p_baixa;
+
+  v_saldo := public.saldo_do_titulo(v_titulo);
+  return jsonb_build_object('saldo_restante', v_saldo, 'efetivada', (v_saldo <= 0));
+end;
+$fn$;
+
 --  FIM DA TRANSACAO -- todo bloco novo desta fase entra ACIMA desta linha.
 commit;

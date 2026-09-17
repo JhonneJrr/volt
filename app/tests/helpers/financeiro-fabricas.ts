@@ -167,3 +167,42 @@ export async function semearTitulo(
 ): Promise<CenarioDeTitulo> {
   return semearTituloEm(db, await espacoDeEmpresa(db, nome), valor);
 }
+
+export interface CenarioComCargos extends CenarioDeTitulo {
+  /** Dono do espaco: escopo `tudo`, todos os verbos (0032:108-109). */
+  comVerbo: string;
+  /** Cargo de escopo `setor` SEM `baixar_titulo` nem `conciliar_banco`. */
+  semVerbo: string;
+  setor: string;
+}
+
+/**
+ * Um titulo de 1.000 num espaco de empresa, mais DOIS usuarios: o dono (que
+ * tem o verbo por ser dono) e um operador de setor que NAO tem.
+ *
+ * ⚠️ `cargos.permissoes` e COLUNA ARRAY (`0030:86-87`) --
+ * `public.cargo_permissoes` NAO existe nesta base.
+ */
+export async function semearTituloComCargos(db: PGlite): Promise<CenarioComCargos> {
+  const sufixo = randomUUID().slice(0, 8);
+  const base = await espacoDeEmpresa(db, `Acme cargos ${sufixo}`);
+  const semVerbo = await criarUsuario(db, { email: `op-${sufixo}@fase12.local` });
+
+  const { rows: st } = await db.query<{ id: string }>(
+    `insert into public.setores (espaco_id, nome) values ($1, 'Financeiro') returning id`,
+    [base.espaco],
+  );
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1, 'Operador', 'setor', '{lancar,anexar_nota,editar_proprio}'::public.permissao_cargo[])
+     returning id`, [base.espaco],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1, $2, 'membro', $3, $4)`,
+    [base.espaco, semVerbo, cg[0].id, st[0].id],
+  );
+
+  const c = await semearTituloEm(db, base, 1000);
+  return { ...c, comVerbo: base.dono, semVerbo, setor: st[0].id };
+}
