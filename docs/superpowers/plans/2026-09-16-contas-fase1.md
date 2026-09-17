@@ -4638,6 +4638,13 @@ create policy fornecedores_delete on public.fornecedores
 -- da lista dele. Quem cobre e o `M-N`.
 grant select, insert, update, delete on public.fornecedores to authenticated;
 
+--  ATENCAO -- O `revoke ... from anon` E PARTE DO MOLDE, nao sobra. A irma
+-- direta desta tabela, `public.clientes`, faz os DOIS (`0052_comercial.sql:269`
+-- e `:271`): concede a `authenticated` e REVOGA de `anon`. Sem a segunda linha,
+-- a tabela nasce com superficie a mais para o papel anonimo -- e este e o
+-- MOLDE COMPLETO de tabela nao selada neste projeto, nao so o grant.
+revoke all on public.fornecedores from anon;
+
 -- CUIDADO ESTA TABELA NAO E SELADA, e a decisao e consciente: o servico do cliente
 -- (`lib/services/fornecedores.ts`) e um CRUD, sem RPC no contrato. Selar sem
 -- porta faria o cadastro nascer impossivel de criar -- o mesmo defeito do
