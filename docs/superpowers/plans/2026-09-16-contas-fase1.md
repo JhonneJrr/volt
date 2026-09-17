@@ -2731,11 +2731,17 @@ git commit -m "feat(financeiro): tabela de conciliacoes com RLS, selagem e uma a
 a T4 depois desta tarefa tem de trocar as duas chamadas de `tem_verbo` lá pelo
 mesmo predicado — senão a `0067` morre com `42883` na primeira baixa.
 
-⚠️ **Por que `abrir_conciliacao` exige escopo `tudo`:** `saldo_efetivado_da_conta`
-copia o predicado da policy de `select` de `transacoes` (obrigatório, senão
-vaza). Para quem tem escopo de **setor**, esse predicado esconde linhas — e um
+⚠️ **Por que as DUAS exigem escopo `tudo`:** `saldo_efetivado_da_conta` copia o
+predicado da policy de `select` de `transacoes` (obrigatório, senão vaza). Para
+quem tem escopo de **setor**, esse predicado esconde linhas — e um
 `saldo_do_sistema` recortado produziria uma **diferença falsa** e um fechamento
 de caixa assinado em cima de um número errado. Fechar caixa é do escopo `tudo`.
+
+🔴 **`fechar_conciliacao` exige a mesma coisa, e nela é mais grave.** A abertura
+grava um número que o fechamento vai **recalcular**; o fechamento grava o número
+**final**, com `fechada_por` e `fechada_em` em cima. Exigir só na abertura não
+protege nada: a função é chamável direto, com o id de uma conciliação que outra
+pessoa abriu. As **duas** pernas — verbo e escopo — em **ambas**.
 
 - [ ] **Step 1: Escrever os testes de alçada, de fechamento e do congelamento**
 
@@ -2829,13 +2835,56 @@ test('12.4: o saldo do sistema sai de saldo_efetivado_da_conta, e a diferenca am
     const { rows: ab } = await db.query<{ id: string }>(
       `select public.abrir_conciliacao($1, date '2026-09-16', 170) as id`, [c.conta],
     );
-    const { rows: fe } = await db.query<{ r: { diferenca: string; fechada_em: string } }>(
+    const { rows: fe } = await db.query<{ r: { diferenca: number; fechada_em: string } }>(
       `select public.fechar_conciliacao($1) as r`, [ab[0].id],
     );
     // 170 no banco, 150 no sistema: faltam 20 para fechar.
-    expect(fe[0].r.diferenca).toBe('20.00');
-    expect(fe[0].r.fechada_em).not.toBeNull();
+    // 🔴 `numeric` DENTRO de `jsonb` volta NUMERO, nao string -- o inverso de
+    // `returns numeric` (a leitura de `saldo` acima, que volta '150.00').
+    expect(fe[0].r.diferenca).toBe(20);
+    // 🔴 `not.toBeNull()` PASSA COM `undefined`: se a chave sumisse do jsonb,
+    // este expect ficaria verde sobre o nada. A asserção é sobre o FORMATO.
+    expect(typeof fe[0].r.fechada_em).toBe('string');
+    expect(fe[0].r.fechada_em).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
+  await db.close();
+});
+
+test('12.4: fechar_conciliacao EXIGE escopo tudo, igual a abertura', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  // O operador ganha `conciliar_banco` mas segue com escopo de SETOR: e o
+  // recorte, nao o verbo, que o impede de assinar um fechamento.
+  await db.query(
+    `update public.cargos
+        set permissoes = permissoes || array['conciliar_banco']::public.permissao_cargo[]
+      where espaco_id = $1 and nome = 'Operador'`, [c.espaco],
+  );
+
+  // ANCORA POSITIVA: o dono abre E fecha sem obstaculo.
+  const aberta = await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `select public.abrir_conciliacao($1, date '2026-09-16', 100) as id`, [c.conta],
+    );
+    return rows[0].id;
+  });
+
+  // 🔴 E o operador de setor NAO fecha -- nem a conciliacao que outra pessoa
+  // abriu. `saldo_efetivado_da_conta` copia o predicado da policy: para ele o
+  // saldo vem RECORTADO, e `fechar_conciliacao` GRAVA esse numero.
+  await comoUsuario(db, c.operador, async () => {
+    const erro = await erroDe(() =>
+      db.query(`select public.fechar_conciliacao($1)`, [aberta]),
+    );
+    expect(erro?.code).toBe('55000');
+    expect(erro?.message).toMatch(/empresa inteira/i);
+  });
+
+  // RELEITURA: a conciliacao continua ABERTA -- nada foi assinado.
+  const { rows } = await db.query<{ fechada_em: string | null }>(
+    'select fechada_em from public.conciliacoes where id = $1', [aberta],
+  );
+  expect(rows[0].fechada_em).toBeNull();
   await db.close();
 });
 
@@ -3086,6 +3135,18 @@ begin
     raise exception 'sem permissao para conciliar banco' using errcode = '42501';
   end if;
 
+  --  ESCOPO `tudo` E EXIGIDO AQUI TAMBEM, e pelo MESMO motivo de
+  -- `abrir_conciliacao` -- so que aqui ele e MAIS grave, nao menos: esta funcao
+  -- RECALCULA `saldo_do_sistema` e o GRAVA. `saldo_efetivado_da_conta` copia o
+  -- predicado da policy, entao para quem tem escopo de SETOR ela devolve um
+  -- saldo RECORTADO -- e o fechamento assinaria uma DIFERENCA FALSA no
+  -- historico auditado, com nome e hora de quem conferiu em cima.
+  -- 🔴 Exigir so na abertura nao protege nada: `fechar_conciliacao` e chamavel
+  -- direto, com o id de uma conciliacao que outra pessoa abriu.
+  if not coalesce(v_espaco in (select public.espacos_escopo_tudo()), false) then
+    raise exception 'conciliacao exige escopo de empresa inteira' using errcode = '55000';
+  end if;
+
   --  FECHAMENTO NAO SE REFAZ. Reabrir para "corrigir" apagaria a trilha de
   -- quem conferiu -- que e a unica razao de `fechada_por` existir.
   if v_fechada is not null then
@@ -3114,7 +3175,7 @@ $fn$;
 comment on function public.abrir_conciliacao(uuid, date, numeric) is
   'Abre a conciliacao de uma conta numa data (12.4). Exige o verbo `conciliar_banco` E escopo de empresa inteira -- saldo recortado por setor produziria diferenca falsa. Uma aberta por conta.';
 comment on function public.fechar_conciliacao(uuid) is
-  'Fecha a conciliacao, RECALCULANDO o saldo do sistema (as baixas do extrato entram entre a abertura e o fechamento) e carimbando quem conferiu. Fechada, ela congela o periodo: `estornar_baixa` passa a recusar estorno anterior a ela.';
+  'Fecha a conciliacao, RECALCULANDO o saldo do sistema (as baixas do extrato entram entre a abertura e o fechamento) e carimbando quem conferiu. Exige `conciliar_banco` E escopo de empresa inteira -- as MESMAS duas exigencias da abertura, porque e AQUI que o numero recortado seria gravado. Fechada, ela congela o periodo: `estornar_baixa` passa a recusar estorno anterior a ela.';
 
 revoke all on function public.abrir_conciliacao(uuid, date, numeric) from public, anon;
 grant execute on function public.abrir_conciliacao(uuid, date, numeric) to authenticated;
@@ -3125,7 +3186,7 @@ grant execute on function public.fechar_conciliacao(uuid) to authenticated;
 - [ ] **Step 5: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-rpc-conciliacao.spec.ts`
-Expected: `4 passed`.
+Expected: `5 passed`.
 
 - [ ] **Step 6: Commit**
 
@@ -5235,27 +5296,45 @@ git commit -m "feat(financeiro): view titulos_em_aberto com security_invoker -- 
 - Produces: a `0067` com o `BLOCO M` cobrindo o modelo inteiro, e o `BLOCO 9`
   **corrigido** — hoje ele aborta a migration.
 
-🔴 **O `BLOCO 9` da T6 está QUEBRADO, e este é o achado que fecha a onda.**
-Ele faz `insert into public.cargo_permissoes (cargo_id, permissao)`, e
-**`public.cargo_permissoes` NÃO EXISTE nesta base**: permissão de cargo é a
-**coluna array** `public.cargos.permissoes public.permissao_cargo[]`
-(`0030_setores_e_cargos.sql:86-87`). A `0067` inteira aborta com `42P01` — e o
-modo de falha é barulhento, mas só aparece **na primeira execução da migration**.
-A asserção `M-K` abaixo é a rede que impede o defeito voltar.
+✅ **O `BLOCO 9` da T6 JÁ ESTÁ CERTO — não o reescreva.** A ERRATA do topo
+registra: a primeira redação fazia `insert into public.cargo_permissoes`, tabela
+que **não existe** nesta base (permissão de cargo é a **coluna array**
+`public.cargos.permissoes public.permissao_cargo[]`, `0030:86-87`), e isso já
+foi corrigido — a T6 usa o `update ... permissoes || array[...]`, o idioma
+literal de `0064:5033-5041`. **Esta tarefa CONFERE e PROVA; não republica.**
 
-- [ ] **Step 1: Medir os dois fatos antes de escrever**
+🔴 **E o filtro é `where nivel = 1 and protegido`, nos DOIS lugares.** Medido:
+`cargos.nivel` é `integer not null default 5` com `check (nivel >= 1)`
+(`0044:43-46`), e só o Admin criado por `criar_espaco_empresa` /
+`0050_cargo_admin_protegido.sql:403` nasce `protegido`. **Cargo de nível 1 NÃO
+protegido é estado possível**: qualquer Admin de empresa pode criar um pela tela
+`/empresa/cargos`. Se o `BLOCO 9` filtrasse por `protegido` e o `M-K` não, a
+migration **abortaria em produção** em toda empresa que tenha um; e se os dois
+largassem o `protegido`, os dois verbos cairiam calados dentro de cargos que o
+cliente criou. **`nivel = 1 and protegido` é o par, e ele é o mesmo dos dois
+lados.**
+
+⚠️ **Empresa criada DEPOIS da `0067` não depende do `BLOCO 9`**: desde a `0054`,
+`criar_espaco_empresa` grava `c_perms_admin := enum_range(null::public.permissao_cargo)`
+(`0054:1167`) — o Admin **é** o enum inteiro, e verbo novo entra sozinho. O
+`BLOCO 9` existe para as empresas que **já existem**.
+
+- [ ] **Step 1: Medir os três fatos antes de escrever**
 
 Run, da raiz do worktree:
 
 ```bash
 grep -rn "cargo_permissoes" supabase/migrations/ | head
 grep -n "permissoes" supabase/migrations/0030_setores_e_cargos.sql | head
+grep -n "nivel = 1" supabase/migrations/0067_contas.sql
 ```
 
-Expected: **zero** ocorrências de `cargo_permissoes` em migration nenhuma, e
-`permissoes public.permissao_cargo[]` na `0030`. **Anote as duas saídas no
-relatório.** Se `cargo_permissoes` aparecer, 🔴 **parar e relatar** — a base
-mudou desde a medição.
+Expected: **zero** ocorrências de `cargo_permissoes` em migration nenhuma;
+`permissoes public.permissao_cargo[]` na `0030`; e — no terceiro grep —
+**exatamente três** linhas na `0067`, **todas** com `and protegido`: os dois
+`update` do `BLOCO 9` e o `select` do `M-K`. **Anote as três saídas no
+relatório.** Qualquer linha `nivel = 1` **sem** `protegido` → 🔴 **corrija-a
+aqui** antes de seguir; é o defeito que aborta a migration em produção.
 
 - [ ] **Step 2: Escrever o teste do `BLOCO 9` e das asserções novas**
 
@@ -5265,23 +5344,102 @@ reescreva os casos da T6):
 ```ts
 // --- Onda B: o que as quatro tabelas novas e as tres agregacoes exigem ------
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { comoUsuario, criarUsuario, pastaDasMigrations } from './helpers/pglite-rls';
 
-test('0067: os dois verbos CHEGARAM a um cargo de verdade', async () => {
+/**
+ * 🔴 MEDIDO: `bancoComMigrationsReais()` sobe um banco SEM NENHUM ESPACO, logo
+ * SEM NENHUM CARGO -- `public.cargos` esta vazia quando a `0067` roda. Logo:
+ *
+ *  · uma ancora `count(*) > 0 em cargos` NAO MONTA aqui, e um teste que a use
+ *    falha por base vazia, nao por defeito;
+ *  · o `M-K` da migration e VACUAMENTE VERDADEIRO em PGlite (conta zero) --
+ *    ele protege PRODUCAO, e a sonda negativa dele nao existe do lado de la.
+ *
+ * Os dois testes abaixo cobrem os dois caminhos reais, cada um semeando o seu
+ * cenario: o backfill (empresa que JA existia) e o nascimento (empresa nova).
+ */
+
+test('0067: o BLOCO 9 concede os dois verbos a um cargo nivel 1 PROTEGIDO que nao os tinha', async () => {
   const db = await bancoComMigrationsReais();
-  // ANCORA POSITIVA: a base tem cargo de nivel 1 para receber os verbos.
-  const { rows: n1 } = await db.query<{ n: string }>(
-    'select count(*)::text as n from public.cargos where nivel = 1',
+  //  Semeia o que a base vazia nao tem: um espaco com um Admin protegido SEM
+  // os verbos financeiros -- e o retrato de uma empresa de antes da 0067.
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Acme antiga', false) returning id`,
   );
-  expect(Number(n1[0].n)).toBeGreaterThan(0);
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes, nivel, protegido)
+     values ($1, 'Admin', 'tudo'::public.escopo_cargo,
+             '{lancar,anexar_nota,editar_proprio}'::public.permissao_cargo[], 1, true)
+     returning id`, [esp[0].id],
+  );
+  //  E um cargo nivel 1 do CLIENTE, NAO protegido -- o estado que `cargos.nivel
+  // integer not null default 5 check (nivel >= 1)` (0044:43-46) permite e que a
+  // tela /empresa/cargos produz.
+  const { rows: cli } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes, nivel, protegido)
+     values ($1, 'Diretoria', 'tudo'::public.escopo_cargo,
+             '{lancar}'::public.permissao_cargo[], 1, false)
+     returning id`, [esp[0].id],
+  );
 
-  // 🔴 Verbo que nao chega a cargo nenhum e funcionalidade morta -- e o
-  // `insert into cargo_permissoes` da T6 aponta para uma tabela que NAO EXISTE.
-  const { rows } = await db.query<{ n: string }>(`
-    select count(*)::text as n from public.cargos
-     where nivel = 1
-       and permissoes @> array['baixar_titulo','conciliar_banco']::public.permissao_cargo[]
-  `);
-  expect(Number(rows[0].n)).toBe(Number(n1[0].n));
+  // ANCORA POSITIVA: nenhum dos dois tem os verbos AGORA.
+  const tem = async (id: string) => {
+    const { rows } = await db.query<{ t: boolean }>(
+      `select permissoes @> array['baixar_titulo','conciliar_banco']::public.permissao_cargo[] as t
+         from public.cargos where id = $1`, [id],
+    );
+    return rows[0].t;
+  };
+  expect(await tem(cg[0].id)).toBe(false);
+  expect(await tem(cli[0].id)).toBe(false);
+
+  //  Aplica o MESMO `update` do BLOCO 9, lido do arquivo -- nao uma reescrita.
+  const sql = readFileSync(join(pastaDasMigrations(), '0067_contas.sql'), 'utf8');
+  const bloco9 = sql.slice(
+    sql.indexOf('--  BLOCO 9'),
+    sql.indexOf('--  BLOCO M'),
+  );
+  expect(bloco9).toContain('nivel = 1 and protegido');   // ancora do que foi lido
+  await db.exec(bloco9);
+
+  // 🔴 O protegido RECEBE; o do cliente NAO -- e e essa assimetria que impede a
+  // migration de abortar em producao e, ao mesmo tempo, impede os verbos de
+  // cairem calados num cargo que o cliente desenhou.
+  expect(await tem(cg[0].id)).toBe(true);
+  expect(await tem(cli[0].id)).toBe(false);
+
+  //  IDEMPOTENTE: rodar de novo nao duplica valor no array.
+  await db.exec(bloco9);
+  const { rows } = await db.query<{ n: number }>(
+    `select cardinality(permissoes)::int as n from public.cargos where id = $1`, [cg[0].id],
+  );
+  expect(rows[0].n).toBe(5);
+  await db.close();
+});
+
+test('0067: empresa criada DEPOIS da migration nasce com os dois verbos no Admin', async () => {
+  const db = await bancoComMigrationsReais();
+  const dono = await criarUsuario(db, { email: `dono-${randomUUID().slice(0, 8)}@verbo067.local` });
+  //  `criar_espaco_empresa` grava `enum_range(null::public.permissao_cargo)` no
+  // Admin desde a 0054:1167 -- o Admin E o enum inteiro, e verbo novo entra
+  // sozinho. E por isso que o BLOCO 9 so precisa cuidar do que JA existia.
+  const espaco = await comoUsuario(db, dono, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `select public.criar_espaco_empresa('Acme nova', '11222333000181') as id`,
+    );
+    return rows[0].id;
+  });
+  const { rows } = await db.query<{ t: boolean; protegido: boolean }>(`
+    select permissoes @> array['baixar_titulo','conciliar_banco']::public.permissao_cargo[] as t,
+           protegido
+      from public.cargos where espaco_id = $1 and nivel = 1
+  `, [espaco]);
+  // ANCORA POSITIVA: o Admin protegido existe (senao o `every` seria vazio).
+  expect(rows).toHaveLength(1);
+  expect(rows[0].protegido).toBe(true);
+  expect(rows[0].t).toBe(true);
   await db.close();
 });
 
@@ -5396,29 +5554,27 @@ Run: `cd app && npx playwright test --project=unit tests/migration-0067-assercoe
 Expected: FAIL já na construção do banco — a `0067` aborta com
 `relation "public.cargo_permissoes" does not exist`.
 
-- [ ] **Step 4: Consertar o `BLOCO 9` — a concessão que a base aceita**
+- [ ] **Step 4: CONFERIR o `BLOCO 9` — e não reescrevê-lo**
 
-Substitua o `insert into public.cargo_permissoes ...` do `BLOCO 9` por:
+O `BLOCO 9` é da T6 e já está correto. Este Step é uma **leitura**, não uma
+edição. Run, da raiz do worktree:
 
-```sql
---  BLOCO 9 -- CONCESSAO DOS VERBOS
---
--- 🔴 VERBO QUE NAO CHEGA A CARGO NENHUM E FUNCIONALIDADE MORTA. O
--- `editar_alheio` ficou inalcancavel por OMISSAO e o defeito virou lei. Os dois
--- verbos vao para o cargo nivel 1 de todo espaco, na MESMA transacao.
---
--- ⚠️ PERMISSAO DE CARGO E UMA COLUNA ARRAY, nao uma tabela de ligacao:
--- `public.cargos.permissoes public.permissao_cargo[]` (0030:86-87).
--- `public.cargo_permissoes` NAO EXISTE nesta base.
---  O `where` com `@>` deixa a instrucao idempotente: rodar de novo nao
--- duplica valor no array nem reescreve linha que ja esta certa.
-update public.cargos c
-   set permissoes = c.permissoes
-        || array['baixar_titulo','conciliar_banco']::public.permissao_cargo[]
- where c.nivel = 1
-   and not (c.permissoes
-            @> array['baixar_titulo','conciliar_banco']::public.permissao_cargo[]);
+```bash
+grep -n -A 6 "BLOCO 9 -- CONCESSAO DOS VERBOS" supabase/migrations/0067_contas.sql
 ```
+
+Confira, linha a linha, que o bloco:
+
+- usa `update public.cargos set permissoes = permissoes || array[...]` — **nunca**
+  `insert into public.cargo_permissoes`, tabela que não existe nesta base;
+- filtra por `where nivel = 1 and protegido`, **as duas pernas**;
+- tem a guarda `and not (permissoes @> array[...])`, que o torna idempotente;
+- é **um `update` por verbo**, o idioma literal de `0064:5033-5041`.
+
+🔴 **Se qualquer uma das quatro divergir, corrija-a aqui e registre no
+relatório.** Em especial: `nivel = 1` **sem** `protegido` faz a migration
+abortar no `M-K` em qualquer empresa que tenha um cargo de nível 1 próprio —
+e cargo nível 1 não protegido é estado que a tela `/empresa/cargos` produz.
 
 - [ ] **Step 5: Acrescentar as asserções da Onda B ao `BLOCO M`**
 
@@ -5515,17 +5671,11 @@ Dentro do mesmo `do $$ ... end $$;` da T6, **antes** do `end $$;`:
     raise exception 'M-L: titulos_em_aberto sem security_invoker (ou inexistente)';
   end if;
 
-  --  M-K -- OS VERBOS CHEGARAM A UM CARGO DE VERDADE. E a assercao que pega o
-  -- `insert into public.cargo_permissoes` (tabela que NAO existe nesta base):
-  -- permissao de cargo e a COLUNA ARRAY `cargos.permissoes` (0030:86-87).
-  select count(*) into v_n
-    from public.cargos c
-   where c.nivel = 1
-     and not (c.permissoes
-              @> array['baixar_titulo','conciliar_banco']::public.permissao_cargo[]);
-  if coalesce(v_n, 0) <> 0 then
-    raise exception 'M-K: % cargo(s) nivel 1 ficaram sem os verbos financeiros', v_n;
-  end if;
+  --  ⚠️ O `M-K` NAO SE REPETE AQUI. Ele ja existe no BLOCO M, escrito pela T6,
+  -- com o filtro `nivel = 1 and protegido`. Um SEGUNDO `M-K` no mesmo `do $$`
+  -- seria duas verdades divergindo dentro do mesmo bloco -- e a versao sem
+  -- `protegido` abortaria a migration em toda empresa que tenha um cargo de
+  -- nivel 1 proprio. O Step 4 acima confere o que ja esta la.
 ```
 
 - [ ] **Step 6: Conferir que o `M-C` cobre as quatro tabelas — e que o `M-D` NÃO cobre `fornecedores`**
@@ -5538,22 +5688,29 @@ grep -n -A 5 "M-D --" supabase/migrations/0067_contas.sql
 ```
 
 Confira, **linha a linha**, que:
-- o `in (...)` do **M-C** tem os **quatro** nomes:
-  `'titulo_baixas','conciliacoes','fatura_de_cartao','fornecedores'` — todas as
-  quatro tabelas da fase têm RLS;
-- o `in (...)` do **M-D** tem **três**:
+- o **M-C** tem **duas** contagens: a positiva (as quatro tabelas **existem**,
+  `relkind = 'r'`) e a negativa (nenhuma sem RLS). O `in (...)` das duas tem os
+  quatro nomes: `'titulo_baixas','conciliacoes','fatura_de_cartao','fornecedores'`;
+- o **M-D** também tem **duas**: a positiva (as três seladas continuam com
+  `SELECT` — é o grant da `0016` que a `0055` não revogou, e é o que torna a RLS
+  do M-C indispensável) e a negativa (nenhuma com `INSERT/UPDATE/DELETE`). O
+  `in (...)` das duas tem **três** nomes:
   `'titulo_baixas','conciliacoes','fatura_de_cartao'`. 🔴 **`fornecedores` NÃO
   entra** — ela é a única não selada da fase, por decisão da T11 (CRUD por
   policy, espelhando `public.clientes`). Acrescentá-la aqui abortaria a
-  migration corretamente construída.
+  migration corretamente construída;
+- e que existe um **M-N** logo depois, exigindo os **quatro** grants
+  (`SELECT/INSERT/UPDATE/DELETE`) em `fornecedores`. Ele é o espelho do M-D: sem
+  os grants, o cadastro nasce impossível de criar e a policy de `insert` nunca é
+  alcançada (o Postgres recusa **antes** de olhar policy).
 
-**Anote as duas listas no relatório.** Qualquer divergência → corrigir aqui, não
+**Anote as três listas no relatório.** Qualquer divergência → corrigir aqui, não
 na T6.
 
 - [ ] **Step 7: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-assercoes.spec.ts`
-Expected: todos verdes, incluindo os seis casos novos.
+Expected: todos verdes, incluindo os sete casos novos.
 
 - [ ] **Step 8: Provar as asserções novas por sonda negativa**
 
@@ -5563,21 +5720,32 @@ uma, quebre de propósito **no arquivo local**, rode
 veja abortar, e desfaça:
 
 - comente o `create policy fornecedores_select` → **M-E aborta**, citando 1;
-- troque `add column if not exists transferencia_id uuid` por
-  `... uuid not null default gen_random_uuid()` → **M-F aborta**;
+- comente o `create table public.fatura_de_cartao` inteiro → **M-C aborta**
+  dizendo *"esperava as 4 tabelas novas, achei 3"* (é a perna positiva: sem ela,
+  tabela que não existe contaria zero "sem RLS" e passaria);
+- comente o bloco de `grant` de `fornecedores` (T11) → **M-N aborta**;
+- troque `add column if not exists transferencia_id uuid` (agora no `BLOCO 0`)
+  por `... uuid not null default gen_random_uuid()` → **M-F aborta**;
 - troque o predicado de `titulos_por_faixa` por
   `public.posso_no_setor(t.espaco_id, t.setor_id, 'lancar')` → **M-G aborta**
   (e o teste de vazamento da T12 fica vermelho junto — é a mesma verdade vista
   de dois lugares);
 - troque `public.hoje_no_espaco(p_espaco)` por `current_date` em
   `titulos_por_faixa` → **M-I aborta**;
-- troque `where c.nivel = 1` por `where false` no `BLOCO 9` → **M-K aborta**;
 - apague o `with (security_invoker = true)` do `create view` do `BLOCO 8C` →
   **M-L aborta** (e o teste 3 da T12-bis fica vermelho junto — é o mesmo furo
   visto de dois lugares, e é o único furo desta onda que não produz erro nenhum
   quando passa despercebido).
 
-Registrar no relatório **o que cada sonda disse**. 🔴 **Desfazer as seis.**
+⚠️ **O `M-K` NÃO entra nesta lista, e o motivo é medido:**
+`bancoComMigrationsReais()` sobe um banco **sem nenhum espaço**, logo **sem
+nenhum cargo**. O `M-K` conta zero e passa **vacuamente** — quebrar o `BLOCO 9`
+de propósito continuaria dando zero, e uma sonda que não pode abortar é uma
+sonda mentirosa. **Quem prova o `BLOCO 9` é o primeiro teste do Step 2**, que
+semeia um cargo nível 1 protegido sem os verbos e aplica o `update` lido do
+arquivo. Registre isso no relatório, com essa palavra: *vacuamente verdadeiro*.
+
+Registrar no relatório **o que cada sonda disse**. 🔴 **Desfazer as sete.**
 
 - [ ] **Step 9: Contar as instruções (ensaio a seco), de novo**
 
