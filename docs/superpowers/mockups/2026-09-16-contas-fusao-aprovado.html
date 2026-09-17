@@ -1,0 +1,1696 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Contas · Volt Empresa</title>
+
+<!-- Origens externas: apenas as três permitidas pela §9.3 do briefing. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<script>
+/* O tema é decidido ANTES do primeiro quadro: lê a escolha persistida e, na
+   falta dela, deixa o `prefers-color-scheme` mandar (data-tema="sistema"). */
+(function () {
+  var salvo = null;
+  try { salvo = localStorage.getItem('volt-tema'); } catch (e) { salvo = null; }
+  document.documentElement.dataset.tema = (salvo === 'claro' || salvo === 'escuro') ? salvo : 'sistema';
+})();
+
+/* Tailwind só conhece NOMES de token. Nenhuma cor literal em classe utilitária:
+   trocar o tema é trocar o valor da variável, nunca a classe. No app real
+   (Tailwind 4) este bloco vira `@theme { --color-acento: var(--accent); }`. */
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        fundo: 'var(--bg-base)',
+        superficie: 'var(--surface)',
+        afundado: 'var(--surface-sunken)',
+        realce: 'var(--surface-hover)',
+        linha: 'var(--borda)',
+        'linha-forte': 'var(--borda-forte)',
+        primario: 'var(--text-primary)',
+        secundario: 'var(--text-secondary)',
+        acento: 'var(--accent)',
+        'acento-suave': 'var(--accent-soft)',
+        'acento-contraste': 'var(--accent-contrast)',
+        positivo: 'var(--positive)',
+        'positivo-suave': 'var(--positive-soft)',
+        negativo: 'var(--negative)',
+        'negativo-suave': 'var(--negative-soft)',
+        alerta: 'var(--alerta)',
+        'alerta-suave': 'var(--alerta-soft)'
+      },
+      fontFamily: {
+        sora: ['Sora', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        inter: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Consolas', 'monospace']
+      },
+      borderRadius: { barra: '2px', botao: '6px', cartao: '16px' }
+    }
+  }
+};
+</script>
+
+<style>
+/* ===========================================================================
+   CAMADA DE TOKENS — os nomes espelham app/src/index.css, para o port ao
+   Tailwind 4 ser troca de `@theme`, não reescrita. O escuro SÓ redefine
+   valores: nenhuma cor nasce dentro de um tema só.
+   =========================================================================== */
+:root {
+  color-scheme: light;
+  --bg-base: #f1eefb;
+  --surface: #ffffff;
+  --surface-hover: #f7f5fd;
+  --surface-sunken: #f3f1fa;
+  --borda: rgb(20 18 31 / 0.13);
+  --borda-forte: rgb(20 18 31 / 0.24);
+  --grade: rgb(20 18 31 / 0.09);
+
+  --text-primary: #14121f;
+  --text-secondary: #56526d;
+
+  --accent: #5b4fe8;
+  --accent-strong: #4a3fd1;
+  --accent-soft: rgb(91 79 232 / 0.11);
+  --accent-contrast: #ffffff;
+
+  --positive: #0c7447;
+  --positive-soft: rgb(12 116 71 / 0.11);
+  --negative: #b3261e;
+  --negative-soft: rgb(179 38 30 / 0.10);
+  --alerta: #8a5a00;
+  --alerta-soft: rgb(138 90 0 / 0.12);
+
+  --fonte-titulo: 'Sora', ui-sans-serif, system-ui, sans-serif;
+  --fonte-corpo: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --fonte-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+
+  --sombra: 0 14px 34px -20px rgb(20 18 31 / 0.24);
+}
+
+/* Preferência do sistema — vale sempre que o usuário não escolheu "claro". */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema='claro']) {
+    color-scheme: dark;
+    --bg-base: #0b0a12;
+    --surface: #1e1c29;
+    --surface-hover: #262338;
+    --surface-sunken: #171522;
+    --borda: rgb(255 255 255 / 0.13);
+    --borda-forte: rgb(255 255 255 / 0.24);
+    --grade: rgb(255 255 255 / 0.10);
+    --text-primary: #f5f4fa;
+    --text-secondary: #b3b0c6;
+    --accent: #a79cff;
+    --accent-strong: #c2b9ff;
+    --accent-soft: rgb(139 127 255 / 0.20);
+    --accent-contrast: #14111f;
+    --positive: #5eeab5;
+    --positive-soft: rgb(94 234 181 / 0.15);
+    --negative: #fb9aa6;
+    --negative-soft: rgb(251 154 166 / 0.15);
+    --alerta: #f0c26b;
+    --alerta-soft: rgb(240 194 107 / 0.16);
+    --sombra: 0 16px 40px -22px rgb(0 0 0 / 0.65);
+  }
+}
+
+/* Escolha explícita do botão — vence a preferência do sistema, nos dois sentidos. */
+:root[data-tema='escuro'] {
+  color-scheme: dark;
+  --bg-base: #0b0a12;
+  --surface: #1e1c29;
+  --surface-hover: #262338;
+  --surface-sunken: #171522;
+  --borda: rgb(255 255 255 / 0.13);
+  --borda-forte: rgb(255 255 255 / 0.24);
+  --grade: rgb(255 255 255 / 0.10);
+  --text-primary: #f5f4fa;
+  --text-secondary: #b3b0c6;
+  --accent: #a79cff;
+  --accent-strong: #c2b9ff;
+  --accent-soft: rgb(139 127 255 / 0.20);
+  --accent-contrast: #14111f;
+  --positive: #5eeab5;
+  --positive-soft: rgb(94 234 181 / 0.15);
+  --negative: #fb9aa6;
+  --negative-soft: rgb(251 154 166 / 0.15);
+  --alerta: #f0c26b;
+  --alerta-soft: rgb(240 194 107 / 0.16);
+  --sombra: 0 16px 40px -22px rgb(0 0 0 / 0.65);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 108px; }
+body {
+  margin: 0; background: var(--bg-base); color: var(--text-primary);
+  font-family: var(--fonte-corpo); font-size: 14px; line-height: 1.5;
+  overflow-x: hidden; padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+img, svg { max-width: 100%; }
+[hidden] { display: none !important; }
+::selection { background: var(--accent-soft); color: var(--text-primary); }
+:where(a, button, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px;
+}
+* { scrollbar-color: var(--borda-forte) transparent; scrollbar-width: thin; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: var(--borda-forte); border-radius: 2px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+}
+
+.oculto-visual {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.pular {
+  position: absolute; left: 8px; top: -60px; z-index: 60; padding: 8px 14px;
+  background: var(--accent); color: var(--accent-contrast); border-radius: 6px;
+  font-family: var(--fonte-mono); font-size: 12px; transition: top .12s;
+}
+.pular:focus { top: 8px; }
+
+/* ---------------------------------------------- vocabulário do terminal (§5) */
+.num { font-family: var(--fonte-mono); font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1; }
+.rotulo {
+  font-family: var(--fonte-mono); font-size: 10px; font-weight: 500;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--text-secondary);
+}
+.titulo-bloco {
+  font-family: var(--fonte-titulo); font-size: 13px; font-weight: 700;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--text-primary); margin: 0;
+}
+.cartao { position: relative; border: 1px solid var(--borda); background: var(--surface); border-radius: 16px; }
+/* marcadores `+` nos QUATRO cantos — vira um <Cantos/> no React */
+.cartao::before, .cartao::after,
+.cartao > .cantos::before, .cartao > .cantos::after {
+  position: absolute; font-family: var(--fonte-mono); font-size: 11px; line-height: 1;
+  color: var(--accent); opacity: .55; content: '+'; pointer-events: none;
+}
+.cartao::before { top: -5px; left: -4px; }
+.cartao::after { top: -5px; right: -4px; }
+.cartao > .cantos { position: absolute; inset: 0; pointer-events: none; }
+.cartao > .cantos::before { bottom: -5px; left: -4px; }
+.cartao > .cantos::after { bottom: -5px; right: -4px; }
+
+.selo {
+  display: inline-flex; align-items: center; gap: 5px; border-radius: 2px;
+  padding: 2px 7px; font-family: var(--fonte-mono); font-size: 10px; font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase; border: 1px solid transparent; white-space: nowrap;
+}
+/* estado nunca só por cor: cada selo carrega um glifo próprio */
+.selo::before { font-weight: 700; }
+.selo-ok { background: var(--positive-soft); color: var(--positive); border-color: var(--positive); }
+.selo-ok::before { content: '✓'; }
+.selo-alerta { background: var(--alerta-soft); color: var(--alerta); border-color: var(--alerta); }
+.selo-alerta::before { content: '◷'; }
+.selo-neg { background: var(--negative-soft); color: var(--negative); border-color: var(--negative); }
+.selo-neg::before { content: '↓'; }
+.selo-acento { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.selo-acento::before { content: '▸'; }
+.selo-exemplo { background: transparent; color: var(--text-secondary); border-color: var(--borda-forte); border-style: dashed; }
+.selo-exemplo::before { content: 'ex'; letter-spacing: 0; }
+.selo-neutro { background: var(--surface-sunken); color: var(--text-secondary); border-color: var(--borda); }
+.selo-neutro::before { content: '·'; }
+
+.faixa { position: relative; padding-left: 12px; }
+.faixa::before {
+  content: ''; position: absolute; left: 0; top: 2px; bottom: 2px; width: 3px;
+  border-radius: 2px; background: var(--faixa-cor, var(--accent));
+}
+
+/* régua de posição (enxerto do codex) */
+.regua-linha { flex: 1 1 24px; min-width: 18px; height: 1px; background: var(--borda-forte); position: relative; }
+.regua-linha::after {
+  content: ''; position: absolute; right: -1px; top: -3px;
+  border-left: 5px solid var(--borda-forte); border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent;
+}
+
+.grupo-btn {
+  font-family: var(--fonte-mono); font-size: 11px; padding: 5px 10px; border-radius: 2px;
+  border: 1px solid var(--borda); background: var(--surface); color: var(--text-secondary); cursor: pointer;
+}
+.grupo-btn[aria-pressed='true'], .grupo-btn[aria-current='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+a.grupo-btn { text-decoration: none; }
+
+.campo {
+  width: 100%; background: var(--surface-sunken); border: 1px solid var(--borda);
+  border-radius: 6px; padding: 7px 9px; color: var(--text-primary);
+  font-family: var(--fonte-mono); font-size: 12px;
+}
+.campo:focus { border-color: var(--accent); }
+
+.botao {
+  display: inline-flex; align-items: center; gap: 7px; border-radius: 6px; cursor: pointer;
+  padding: 8px 14px; font-family: var(--fonte-mono); font-size: 12px; font-weight: 600;
+  border: 1px solid var(--borda-forte); background: var(--surface); color: var(--text-primary);
+}
+.botao:hover { background: var(--surface-hover); }
+.botao-primario { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.botao-primario:hover { background: var(--accent-strong); }
+.botao:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ------------------------------------------------------------- extrato */
+table.extrato { width: 100%; border-collapse: collapse; }
+table.extrato th {
+  font-family: var(--fonte-mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--text-secondary); font-weight: 600; text-align: left; padding: 9px 10px;
+  border-bottom: 1px solid var(--borda-forte); background: var(--surface-sunken); white-space: nowrap;
+}
+table.extrato td { padding: 9px 10px; border-bottom: 1px solid var(--borda); vertical-align: top; }
+table.extrato tbody tr:hover { background: var(--surface-hover); }
+table.extrato tr[data-conciliada='sim'] { background: var(--positive-soft); }
+
+@media (max-width: 880px) {
+  table.extrato thead { display: none; }
+  table.extrato tbody, table.extrato tr, table.extrato td { display: block; width: 100%; }
+  table.extrato tr { padding: 10px 12px; border-bottom: 1px solid var(--borda); }
+  table.extrato td { border: 0; padding: 2px 0; display: flex; gap: 12px; justify-content: space-between; align-items: baseline; }
+  table.extrato td::before {
+    content: attr(data-rotulo); flex: 0 0 auto; font-family: var(--fonte-mono); font-size: 9px;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--text-secondary);
+  }
+  table.extrato td > * { text-align: right; }
+}
+
+/* gaveta de rastreabilidade (enxerto do gemini) */
+#gaveta { position: fixed; inset: 0; z-index: 50; }
+#gaveta .veu { position: absolute; inset: 0; background: rgb(11 10 18 / .45); }
+#gaveta .folha {
+  position: absolute; right: 0; top: 0; bottom: 0; width: min(420px, 100%);
+  background: var(--surface); border-left: 1px solid var(--borda-forte);
+  overflow-y: auto; padding: 18px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: var(--sombra);
+}
+
+.aviso-js { border: 1px dashed var(--borda-forte); border-radius: 16px; padding: 16px; margin: 16px; }
+</style>
+</head>
+<body class="font-inter">
+
+<a class="pular" href="#conteudo">Ir para o conteúdo</a>
+
+<!-- ======================================================================= -->
+<!-- BARRA DE STATUS TÉCNICA (§5) — e a navegação interna da página única    -->
+<!-- ======================================================================= -->
+<header class="sticky top-0 z-40 border-b border-linha bg-superficie" style="padding-top:env(safe-area-inset-top,0px)">
+  <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
+    <div class="flex items-center gap-2">
+      <span class="h-2 w-2 rounded-full bg-positivo" aria-hidden="true"></span>
+      <span class="font-sora text-[13px] font-extrabold tracking-tight text-acento">VOLT<span class="font-normal text-secundario">.EMPRESA</span></span>
+    </div>
+    <span class="rotulo hidden sm:inline">Financeiro · 12.4 conciliação · 12.5 fluxo</span>
+
+    <nav aria-label="Blocos desta página" class="order-last w-full overflow-x-auto sm:order-none sm:w-auto sm:flex-1">
+      <ul class="flex items-center gap-1" id="indice">
+        <li><a href="#bloco-a" class="grupo-btn inline-block" data-indice="bloco-a" aria-current="true">(a) Posição</a></li>
+        <li><a href="#bloco-b" class="grupo-btn inline-block" data-indice="bloco-b">(b) Contas</a></li>
+        <li><a href="#bloco-c" class="grupo-btn inline-block" data-indice="bloco-c">(c) Conciliação</a></li>
+        <li><a href="#bloco-d" class="grupo-btn inline-block" data-indice="bloco-d">(d) Transferência</a></li>
+        <li><a href="#bloco-e" class="grupo-btn inline-block" data-indice="bloco-e">(e) Extrato</a></li>
+        <li><a href="#bloco-f" class="grupo-btn inline-block" data-indice="bloco-f">(f) Fluxo</a></li>
+      </ul>
+    </nav>
+
+    <p class="rotulo hidden md:block">Saldo apurado 16/09/2026 · 07:42 BRT</p>
+
+    <div role="group" aria-labelledby="rotulo-tema" class="flex items-center gap-1">
+      <span class="rotulo mr-1" id="rotulo-tema">Tema</span>
+      <button type="button" class="grupo-btn" data-tema-opcao="sistema" aria-pressed="true">Sistema</button>
+      <button type="button" class="grupo-btn" data-tema-opcao="claro" aria-pressed="false">Claro</button>
+      <button type="button" class="grupo-btn" data-tema-opcao="escuro" aria-pressed="false">Escuro</button>
+    </div>
+  </div>
+</header>
+
+<noscript>
+  <div class="aviso-js">
+    <p class="titulo-bloco">Sem JavaScript</p>
+    <p class="mt-2 text-sm">Esta tela é um protótipo interativo. Os números medidos no espaço de teste em 16/09/2026 são:
+      saldo efetivado <b class="num">R$ 128.931,88</b> (Caixa R$ 123,23 com zero lançamentos + Banco Empresa R$ 128.808,65 com 171 lançamentos),
+      9 entradas pendentes somando <b class="num">R$ 45.050,50</b>, 23 saídas pendentes somando <b class="num">R$ 22.483,12</b>,
+      e saldo projetado <b class="num">R$ 151.499,26</b>.</p>
+  </div>
+</noscript>
+
+<main id="conteudo" class="mx-auto max-w-[1400px] px-4 pb-16 pt-5">
+
+  <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="font-sora text-2xl font-extrabold tracking-tight">Contas</h1>
+      <p class="mt-0.5 text-[13px] text-secundario">Posição de caixa, extrato com procedência, conciliação bancária e a projeção das próximas 13 semanas — tudo numa página.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="button" class="botao" data-ir="bloco-c">Conciliar</button>
+      <button type="button" class="botao botao-primario" data-ir="bloco-d">Transferir entre contas</button>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- (a) POSIÇÃO                                                          -->
+  <!-- =================================================================== -->
+  <section id="bloco-a" class="scroll-mt-28" aria-labelledby="t-a">
+    <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="t-a" class="titulo-bloco"><span class="text-acento">(a)</span> Posição de caixa</h2>
+      <p class="rotulo">Efetivado · a realizar · projetado — apurado às 07:42</p>
+    </div>
+
+    <div id="indicadores" class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"></div>
+
+    <!-- régua de posição: a mesma equação dos indicadores, em geometria -->
+    <div class="cartao mt-3 p-4" aria-labelledby="t-regua">
+      <i class="cantos" aria-hidden="true"></i>
+      <h3 id="t-regua" class="oculto-visual">Régua da posição projetada</h3>
+      <div id="regua" class="flex flex-wrap items-center gap-x-3 gap-y-3"></div>
+    </div>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- (b) CONTAS E CARTÃO                                                  -->
+  <!-- =================================================================== -->
+  <section id="bloco-b" class="mt-7 scroll-mt-28" aria-labelledby="t-b">
+    <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="t-b" class="titulo-bloco"><span class="text-acento">(b)</span> Contas e cartão</h2>
+      <div class="flex items-center gap-2">
+        <button type="button" class="botao" id="btn-nova-conta" aria-expanded="false" aria-controls="painel-conta">Nova conta</button>
+        <button type="button" class="botao" id="btn-arquivadas" aria-expanded="false" aria-controls="lista-arquivadas">Arquivadas (<span id="qtd-arquivadas" class="num">0</span>)</button>
+      </div>
+    </div>
+
+    <div id="contas" class="grid grid-cols-1 gap-3 lg:grid-cols-3"></div>
+
+    <div id="lista-arquivadas" class="cartao mt-3 p-4" hidden>
+      <i class="cantos" aria-hidden="true"></i>
+      <p class="rotulo">Contas arquivadas</p>
+      <div id="corpo-arquivadas" class="mt-2"></div>
+    </div>
+
+    <form id="painel-conta" class="cartao mt-3 p-4" hidden>
+      <i class="cantos" aria-hidden="true"></i>
+      <p class="rotulo" id="titulo-painel-conta">Nova conta</p>
+      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div><label class="rotulo block" for="c-nome">Nome da conta</label><input class="campo mt-1" id="c-nome" required></div>
+        <div><label class="rotulo block" for="c-tipo">Tipo</label>
+          <select class="campo mt-1" id="c-tipo">
+            <option value="banco">Banco</option><option value="carteira">Carteira</option><option value="cartao">Cartão de crédito</option>
+          </select></div>
+        <div><label class="rotulo block" for="c-instituicao">Instituição</label><input class="campo mt-1" id="c-instituicao"></div>
+        <div><label class="rotulo block" for="c-saldo">Saldo inicial (R$)</label><input class="campo mt-1 num" id="c-saldo" inputmode="decimal" value="0,00"></div>
+        <div class="flex items-end gap-2">
+          <input type="checkbox" id="c-geral" class="h-4 w-4 accent-acento" checked>
+          <label class="rotulo" for="c-geral">Entra no saldo geral</label>
+        </div>
+      </div>
+      <div class="mt-3 flex gap-2">
+        <button type="submit" class="botao botao-primario" id="btn-salvar-conta">Criar conta</button>
+        <button type="button" class="botao" data-fechar-conta>Cancelar</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- (c) CONCILIAÇÃO 12.4                                                 -->
+  <!-- =================================================================== -->
+  <section id="bloco-c" class="mt-7 scroll-mt-28" aria-labelledby="t-c">
+    <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="t-c" class="titulo-bloco"><span class="text-acento">(c)</span> Conciliação bancária · 12.4</h2>
+      <p class="rotulo">Só o que já aconteceu pode bater com o extrato</p>
+    </div>
+
+    <div class="grid grid-cols-1 gap-3 lg:grid-cols-[1.1fr_1fr]">
+      <!-- amarração do saldo do banco (enxerto do codex) -->
+      <div class="cartao p-4">
+        <i class="cantos" aria-hidden="true"></i>
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <p class="rotulo">Amarração do saldo — Banco Empresa</p>
+          <span class="selo selo-neutro" id="selo-amarracao">Saldo do banco não informado</span>
+        </div>
+        <p class="mt-2 text-[13px] text-secundario">Conferir movimento a movimento não fecha a conciliação: fecha quando o saldo do livro bate com o saldo que o banco diz. Lançamento futuro não entra nessa conta.</p>
+
+        <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <p class="rotulo">Saldo do livro (Volt) às 07:42</p>
+            <p class="num mt-1 text-xl font-bold" id="saldo-livro">R$ 128.808,65</p>
+            <p class="rotulo mt-0.5" id="saldo-livro-nota">139 efetivados de 171 lançamentos</p>
+          </div>
+          <div>
+            <label class="rotulo block" for="saldo-banco">Qual saldo o banco diz</label>
+            <input class="campo mt-1 num" id="saldo-banco" inputmode="decimal" placeholder="128.808,65" aria-describedby="resultado-amarracao">
+            <div class="mt-2 flex gap-2">
+              <button type="button" class="botao botao-primario" id="btn-amarrar">Amarrar</button>
+              <button type="button" class="botao" id="btn-limpar-amarracao">Limpar</button>
+            </div>
+          </div>
+        </div>
+        <p class="faixa mt-3 text-[13px]" id="resultado-amarracao" aria-live="polite" style="--faixa-cor:var(--borda-forte)">Informe o saldo do extrato para ver a diferença que falta fechar.</p>
+      </div>
+
+      <!-- placar da conferência linha a linha -->
+      <div class="cartao p-4">
+        <i class="cantos" aria-hidden="true"></i>
+        <p class="rotulo">Conferência linha a linha</p>
+        <p class="mt-2 text-[13px] text-secundario">A marcação acontece na própria linha do extrato, no bloco (e). Aqui fica só o placar.</p>
+        <div id="placar-conciliacao" class="mt-3 grid grid-cols-2 gap-3"></div>
+        <div class="mt-3 h-2 w-full overflow-hidden rounded-barra bg-afundado" role="img" aria-labelledby="barra-conc-desc">
+          <div id="barra-conciliacao" class="h-full bg-acento" style="width:0%"></div>
+        </div>
+        <p class="rotulo mt-2" id="barra-conc-desc">0% dos efetivados conferidos</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button type="button" class="botao" id="btn-conciliar-visiveis">Marcar os efetivados visíveis</button>
+          <button type="button" class="botao" id="btn-desfazer-conciliacao">Desfazer tudo</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- (d) TRANSFERÊNCIA 3.3                                                -->
+  <!-- =================================================================== -->
+  <section id="bloco-d" class="mt-7 scroll-mt-28" aria-labelledby="t-d">
+    <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="t-d" class="titulo-bloco"><span class="text-acento">(d)</span> Transferência entre contas</h2>
+      <p class="rotulo">Uma operação, duas pernas amarradas</p>
+    </div>
+
+    <form id="form-transferencia" class="cartao p-4">
+      <i class="cantos" aria-hidden="true"></i>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div><label class="rotulo block" for="t-origem">Sai de</label><select class="campo mt-1" id="t-origem"></select></div>
+        <div><label class="rotulo block" for="t-destino">Entra em</label><select class="campo mt-1" id="t-destino"></select></div>
+        <div><label class="rotulo block" for="t-valor">Valor (R$)</label><input class="campo mt-1 num" id="t-valor" inputmode="decimal" value="0,00" required></div>
+        <div><label class="rotulo block" for="t-data">Data</label><input class="campo mt-1 num" id="t-data" type="date" value="2026-09-16" required></div>
+        <div><label class="rotulo block" for="t-desc">Motivo</label><input class="campo mt-1" id="t-desc" placeholder="Transferência entre contas"></div>
+      </div>
+
+      <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_auto] lg:items-end">
+        <div class="faixa rounded-botao bg-afundado p-3 text-[13px]" id="previa-transferencia" aria-live="polite" style="--faixa-cor:var(--accent)"></div>
+        <button type="submit" class="botao botao-primario" id="btn-registrar-transferencia">Registrar as duas pernas</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- (e) EXTRATO                                                          -->
+  <!-- =================================================================== -->
+  <section id="bloco-e" class="mt-7 scroll-mt-28" aria-labelledby="t-e">
+    <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="t-e" class="titulo-bloco"><span class="text-acento">(e)</span> Extrato por conta</h2>
+      <p class="rotulo" id="rotulo-conta-extrato">Banco Empresa</p>
+    </div>
+
+    <div class="cartao p-4">
+      <i class="cantos" aria-hidden="true"></i>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div>
+          <label class="rotulo block" for="busca-extrato">Buscar no extrato</label>
+          <input class="campo mt-1" id="busca-extrato" type="search" placeholder="Descrição, categoria, setor ou origem">
+        </div>
+        <div>
+          <label class="rotulo block" for="sel-conta">Conta</label>
+          <select class="campo mt-1" id="sel-conta"></select>
+        </div>
+        <div>
+          <label class="rotulo block" for="sel-periodo">Período</label>
+          <select class="campo mt-1" id="sel-periodo">
+            <option value="tudo">Tudo o que está nesta janela</option>
+            <option value="7">Próximos 7 dias</option>
+            <option value="30">Próximos 30 dias</option>
+            <option value="passado">Só o que já passou</option>
+          </select>
+        </div>
+        <div>
+          <label class="rotulo block" for="sel-situacao">Situação</label>
+          <select class="campo mt-1" id="sel-situacao">
+            <option value="todos">Todas</option>
+            <option value="efetivada">Efetivadas</option>
+            <option value="pendente">Pendentes</option>
+            <option value="por-conciliar">Efetivadas ainda não conferidas</option>
+          </select>
+        </div>
+      </div>
+
+      <p class="faixa mt-3 rounded-botao bg-afundado p-3 text-[12px] text-secundario" style="--faixa-cor:var(--borda-forte)">
+        <b class="text-primario">O que é medido e o que é exemplo.</b>
+        São medidos os totais: saldo de <span class="num">R$ 128.808,65</span> no Banco Empresa, <span class="num">171</span> lançamentos,
+        <span class="num">9</span> entradas pendentes de <span class="num">R$ 45.050,50</span> e <span class="num">23</span> saídas pendentes de <span class="num">R$ 22.483,12</span>.
+        A quebra por linha é distribuição de exemplo e cada linha assim traz o selo <span class="selo selo-exemplo">exemplo</span>.
+      </p>
+
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-linha pt-3">
+        <label class="flex items-center gap-2" for="marcar-todos">
+          <input type="checkbox" id="marcar-todos" class="h-4 w-4 accent-acento">
+          <span class="rotulo">Marcar como conferidos todos os efetivados visíveis</span>
+        </label>
+        <p class="rotulo">Lançamento pendente não concilia: só o que já aconteceu bate com o extrato</p>
+      </div>
+
+      <div class="mt-3 overflow-x-auto">
+        <table class="extrato">
+          <caption class="oculto-visual">Lançamentos da conta selecionada, com origem, situação e marcação de conciliação</caption>
+          <thead>
+            <tr>
+              <th scope="col">Data</th>
+              <th scope="col">Movimento</th>
+              <th scope="col">Categoria · setor</th>
+              <th scope="col">Nasceu de</th>
+              <th scope="col" class="text-right">Valor</th>
+              <th scope="col">Situação</th>
+              <th scope="col">Conferido com o banco</th>
+            </tr>
+          </thead>
+          <tbody id="corpo-extrato"></tbody>
+        </table>
+      </div>
+
+      <div id="vazio-extrato" hidden class="py-10 text-center"></div>
+
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p class="rotulo" id="rodape-extrato"></p>
+        <div class="flex gap-2">
+          <button type="button" class="botao" id="btn-mais" hidden>Ver mais 20</button>
+          <button type="button" class="botao" id="btn-limpar-filtros">Limpar filtros</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- (f) FLUXO DE CAIXA 12.5                                              -->
+  <!-- =================================================================== -->
+  <section id="bloco-f" class="mt-7 scroll-mt-28" aria-labelledby="t-f">
+    <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="t-f" class="titulo-bloco"><span class="text-acento">(f)</span> Fluxo de caixa · 12.5</h2>
+      <p class="rotulo" id="rotulo-horizonte"></p>
+    </div>
+
+    <div class="cartao p-4">
+      <i class="cantos" aria-hidden="true"></i>
+
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div id="marcos-fluxo" class="grid grid-cols-2 gap-3 sm:grid-cols-4"></div>
+
+        <div class="flex flex-wrap items-end gap-4">
+          <fieldset class="border-0 p-0 m-0">
+            <legend class="rotulo">Janela</legend>
+            <div class="mt-1 flex gap-1">
+              <button type="button" class="grupo-btn" data-janela="semanas" aria-pressed="true">13 semanas</button>
+              <button type="button" class="grupo-btn" data-janela="dias" aria-pressed="false">30 dias</button>
+            </div>
+          </fieldset>
+          <fieldset class="border-0 p-0 m-0">
+            <legend class="rotulo">Cenário</legend>
+            <div class="mt-1 flex flex-wrap gap-1">
+              <button type="button" class="grupo-btn" data-cenario="atraso" aria-pressed="false">Recebimento 15 dias mais tarde</button>
+              <button type="button" class="grupo-btn" data-cenario="corte" aria-pressed="false">Despesa 10% menor</button>
+            </div>
+          </fieldset>
+        </div>
+      </div>
+
+      <p class="faixa mt-3 text-[12px] text-secundario" id="nota-cenario" aria-live="polite" style="--faixa-cor:var(--borda-forte)"></p>
+
+      <div class="relative mt-3 h-[300px] w-full sm:h-[340px]">
+        <canvas id="gr-fluxo" aria-labelledby="desc-fluxo"></canvas>
+      </div>
+      <p id="desc-fluxo" class="rotulo mt-2"></p>
+
+      <div class="mt-3 flex flex-wrap items-center gap-4 border-t border-linha pt-3">
+        <span class="rotulo flex items-center gap-2"><span class="inline-block h-3 w-3 rounded-barra bg-positivo"></span> Entradas previstas</span>
+        <span class="rotulo flex items-center gap-2"><span class="inline-block h-3 w-3 rounded-barra bg-negativo"></span> Saídas previstas</span>
+        <span class="rotulo flex items-center gap-2"><span class="inline-block h-[3px] w-4 bg-acento"></span> Saldo acumulado</span>
+        <span class="rotulo flex items-center gap-2"><span class="inline-block h-[3px] w-4" style="background:repeating-linear-gradient(90deg,var(--borda-forte) 0 4px,transparent 4px 8px)"></span> Sem lançamento agendado</span>
+      </div>
+    </div>
+  </section>
+
+  <p class="rotulo mt-8 text-center">Protótipo estático · dados do espaço de teste em 16/09/2026 · nenhum backend</p>
+</main>
+
+<!-- gaveta de rastreabilidade -->
+<div id="gaveta" hidden role="dialog" aria-modal="true" aria-labelledby="gaveta-titulo">
+  <div class="veu" data-fechar-gaveta></div>
+  <div class="folha">
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <p class="rotulo">Rastreabilidade do lançamento</p>
+        <h2 id="gaveta-titulo" class="font-sora text-lg font-bold">—</h2>
+      </div>
+      <button type="button" class="botao" data-fechar-gaveta id="btn-fechar-gaveta">Fechar (Esc)</button>
+    </div>
+    <div id="gaveta-corpo" class="mt-4"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ===========================================================================
+   DADOS — dinheiro SEMPRE em centavos inteiros, como em lib/agregacao.ts do
+   app real. Só vira float na formatação.
+   Os totais aqui são os MEDIDOS na §4 do briefing; a quebra por linha é
+   distribuição de exemplo e vai marcada como tal na própria linha.
+   =========================================================================== */
+const HOJE = new Date(2026, 8, 16);        // 16/09/2026
+const FIM_JANELA = new Date(2026, 9, 16);  // 16/10/2026
+
+const BASE = {
+  bancoEfetivadoCent: 12880865,  // +R$ 128.808,65 de movimento efetivado
+  bancoMovimentos: 171,          // lançamentos da conta
+  bancoPendentes: 32,            // 23 saídas + 9 entradas, subconjunto dos 171
+  caixaMovimentos: 0,
+};
+
+const contas = [
+  { id: 'banco', nome: 'Banco Empresa', tipo: 'banco', instituicao: '—', sigla: 'BE',
+    saldoInicialCent: 0, incluirNoGeral: true, arquivada: false, exemplo: false,
+    efetivadoBaseCent: BASE.bancoEfetivadoCent, movimentosBase: BASE.bancoMovimentos,
+    efetivadosBase: BASE.bancoMovimentos - BASE.bancoPendentes },
+  { id: 'caixa', nome: 'Caixa', tipo: 'carteira', instituicao: 'teste', sigla: 'CX',
+    saldoInicialCent: 12323, incluirNoGeral: true, arquivada: false, exemplo: false,
+    efetivadoBaseCent: 0, movimentosBase: BASE.caixaMovimentos, efetivadosBase: 0 },
+  { id: 'cartao', nome: 'Cartão corporativo', tipo: 'cartao', instituicao: 'exemplo', sigla: 'CC',
+    saldoInicialCent: 0, incluirNoGeral: false, arquivada: false, exemplo: true,
+    efetivadoBaseCent: 0, movimentosBase: 0, efetivadosBase: 0,
+    faturaAbertaCent: 845000, limiteCent: 5000000,
+    fechamento: '2026-09-28', vencimento: '2026-10-05', melhorCompra: '29/09', comprasNoCiclo: 14 },
+];
+
+/* Os 23 débitos (R$ 22.483,12) e as 9 entradas (R$ 45.050,50) previstos. */
+const previstos = [
+  ['2026-09-17', 'Figma — plano anual', 'Software', 'Operações', 'saida', 240000, 'pedido', '#481'],
+  ['2026-09-18', 'Google Ads — setembro', 'Marketing', 'Comercial', 'saida', 185000, null, null],
+  ['2026-09-20', 'Supabase Pro', 'Software', 'Operações', 'saida', 14900, null, null],
+  ['2026-09-20', 'Material de escritório', 'Administrativo', 'Administrativo', 'saida', 31245, 'pedido', '#488'],
+  ['2026-09-22', 'Aluguel — sala 1204', 'Aluguel', 'Administrativo', 'saida', 420000, null, null],
+  ['2026-09-23', 'Google Workspace', 'Software', 'Operações', 'saida', 46800, null, null],
+  ['2026-09-25', 'Produção de conteúdo', 'Marketing', 'Comercial', 'saida', 120000, null, null],
+  ['2026-09-25', 'Honorários contábeis', 'Administrativo', 'Financeiro', 'saida', 89000, null, null],
+  ['2026-09-28', 'Adiantamento de salários', 'Salários', 'Administrativo', 'saida', 359980, null, null],
+  ['2026-09-30', 'Vercel', 'Software', 'Operações', 'saida', 9840, null, null],
+  ['2026-09-30', 'Internet dedicada', 'Administrativo', 'Administrativo', 'saida', 25990, null, null],
+  ['2026-10-01', 'Energia elétrica', 'Administrativo', 'Administrativo', 'saida', 43177, null, null],
+  ['2026-10-02', 'LinkedIn Ads', 'Marketing', 'Comercial', 'saida', 64000, null, null],
+  ['2026-10-03', 'Notion', 'Software', 'Operações', 'saida', 21200, null, null],
+  ['2026-10-05', 'Pró-labore', 'Salários', 'Financeiro', 'saida', 250000, null, null],
+  ['2026-10-06', 'Água', 'Administrativo', 'Administrativo', 'saida', 8630, null, null],
+  ['2026-10-07', 'GitHub', 'Software', 'Operações', 'saida', 17600, null, null],
+  ['2026-10-08', 'Evento setorial — estande', 'Marketing', 'Comercial', 'saida', 145000, 'pedido', '#492'],
+  ['2026-10-09', 'Limpeza', 'Administrativo', 'Administrativo', 'saida', 38000, null, null],
+  ['2026-10-10', 'Sentry', 'Software', 'Operações', 'saida', 15400, null, null],
+  ['2026-10-12', 'Seguro predial', 'Administrativo', 'Administrativo', 'saida', 29850, null, null],
+  ['2026-10-14', 'Impressos', 'Marketing', 'Comercial', 'saida', 52000, 'pedido', '#495'],
+  ['2026-10-15', 'Telefonia', 'Administrativo', 'Administrativo', 'saida', 20700, null, null],
+
+  ['2026-09-18', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 850000, 'fatura', '#2026-0912'],
+  ['2026-09-21', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 620000, 'fatura', '#2026-0913'],
+  ['2026-09-25', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 475000, 'fatura', '#2026-0914'],
+  ['2026-09-30', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 590000, 'fatura', '#2026-0915'],
+  ['2026-10-05', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 340000, 'fatura', '#2026-0916'],
+  ['2026-10-08', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 715000, 'fatura', '#2026-0917'],
+  ['2026-10-10', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 298000, 'fatura', '#2026-0918'],
+  ['2026-10-13', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 432050, 'fatura', '#2026-0919'],
+  ['2026-10-15', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 185000, 'fatura', '#2026-0920'],
+].map((l, i) => ({
+  id: 'p' + i, contaId: 'banco', data: l[0], descricao: l[1], categoria: l[2], setor: l[3],
+  tipo: l[4], valorCent: l[5], origemTipo: l[6], origemRef: l[7],
+  efetivada: false, historico: false, naBase: true, exemplo: true,
+}));
+
+/* Janela visível dos efetivados do Banco. Já estão somados em efetivadoBaseCent:
+   NÃO entram de novo em nenhum total. */
+const efetivadosRecentes = [
+  ['2026-09-15', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 1240000, 'fatura', '#2026-0911'],
+  ['2026-09-12', 'AWS', 'Software', 'Operações', 'saida', 128455, null, null],
+  ['2026-09-11', 'Hora extra técnica', 'Suporte', 'Operações', 'saida', 64000, 'chamado', '#2291'],
+  ['2026-09-10', 'Folha de setembro', 'Salários', 'Administrativo', 'saida', 1860000, null, null],
+  ['2026-09-09', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 980000, 'fatura', '#2026-0910'],
+  ['2026-09-08', 'Aluguel — sala 1204', 'Aluguel', 'Administrativo', 'saida', 420000, null, null],
+  ['2026-09-06', 'Licenças extras', 'Software', 'Operações', 'saida', 118000, 'pedido', '#481'],
+  ['2026-09-05', 'Google Ads — agosto', 'Marketing', 'Comercial', 'saida', 231000, null, null],
+  ['2026-09-04', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 1525000, 'fatura', '#2026-0909'],
+  ['2026-09-03', 'Supabase Pro', 'Software', 'Operações', 'saida', 14900, null, null],
+  ['2026-09-02', 'Honorários contábeis', 'Administrativo', 'Financeiro', 'saida', 89000, null, null],
+  ['2026-09-01', 'Fatura de contrato', 'Faturas de contrato', 'Comercial', 'entrada', 760000, 'fatura', '#2026-0908'],
+].map((l, i) => ({
+  id: 'e' + i, contaId: 'banco', data: l[0], descricao: l[1], categoria: l[2], setor: l[3],
+  tipo: l[4], valorCent: l[5], origemTipo: l[6], origemRef: l[7],
+  efetivada: true, historico: true, naBase: true, exemplo: true,
+}));
+
+/* Despesas do ciclo do cartão — conta de EXEMPLO, e a fatura é a soma delas. */
+const despesasCartao = [
+  ['2026-09-14', 'Passagens — visita a cliente', 'Viagens', 'Comercial', 340000],
+  ['2026-09-11', 'Anúncios — rede social', 'Marketing', 'Comercial', 260000],
+  ['2026-09-08', 'Assinaturas de design', 'Software', 'Operações', 125000],
+  ['2026-09-04', 'Hospedagem de eventos', 'Administrativo', 'Administrativo', 120000],
+].map((l, i) => ({
+  id: 'cc' + i, contaId: 'cartao', data: l[0], descricao: l[1], categoria: l[2], setor: l[3],
+  tipo: 'saida', valorCent: l[4], origemTipo: 'cartao', origemRef: 'ciclo set/2026',
+  efetivada: true, historico: true, naBase: true, exemplo: true,
+}));
+
+const movimentos = [...previstos, ...efetivadosRecentes, ...despesasCartao];
+const MOV_FORA_DA_JANELA = BASE.bancoMovimentos - previstos.length - efetivadosRecentes.length; // 127
+
+const estado = {
+  contaSelecionada: 'banco',
+  periodo: 'tudo',
+  situacao: 'todos',
+  busca: '',
+  janela: 'semanas',
+  cenarioAtraso: false,
+  cenarioCorte: false,
+  conciliados: new Set(),
+  limiteLinhas: 20,
+  contaEmEdicao: null,
+  saldoBancoInformadoCent: null,
+};
+
+/* ------------------------------------------------------------- formatação */
+const fmtBRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const fmtInt = new Intl.NumberFormat('pt-BR');
+const fmtCurto = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
+const fmtLonga = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const brl = (c) => fmtBRL.format(c / 100);
+const brlSinal = (c) => (c > 0 ? '+ ' : c < 0 ? '− ' : '') + fmtBRL.format(Math.abs(c) / 100);
+const dia = (iso) => { const [a, m, d] = iso.split('-').map(Number); return new Date(a, m - 1, d); };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const NOME_TIPO = { banco: 'Banco', carteira: 'Carteira', cartao: 'Cartão de crédito' };
+const NOME_ORIGEM = { fatura: 'Fatura de contrato', pedido: 'Pedido', chamado: 'Chamado de suporte', cartao: 'Compra no cartão', transferencia: 'Transferência entre contas' };
+
+/* Movimento reduzido: uma consulta só, usada por TODO scroll e toda animação.
+   Não confundir com a preferência de tema — são mídias diferentes. */
+const MQ_MOVIMENTO = window.matchMedia('(prefers-reduced-motion: reduce)');
+const comportamentoRolagem = () => (MQ_MOVIMENTO.matches ? 'auto' : 'smooth');
+function irPara(id) {
+  const alvo = document.getElementById(id);
+  if (alvo) alvo.scrollIntoView({ block: 'start', behavior: comportamentoRolagem() });
+}
+
+/* ------------------------------------------------------------- derivações */
+function movimentosDaConta(id) { return movimentos.filter((m) => m.contaId === id); }
+
+function saldoEfetivadoCent(conta) {
+  const sessao = movimentosDaConta(conta.id)
+    .filter((m) => m.efetivada && !m.historico)
+    .reduce((s, m) => s + (m.tipo === 'entrada' ? m.valorCent : -m.valorCent), 0);
+  return conta.saldoInicialCent + conta.efetivadoBaseCent + sessao;
+}
+function pendentesDaConta(conta) {
+  const lista = movimentosDaConta(conta.id).filter((m) => !m.efetivada);
+  return {
+    entradasCent: lista.filter((m) => m.tipo === 'entrada').reduce((s, m) => s + m.valorCent, 0),
+    saidasCent: lista.filter((m) => m.tipo === 'saida').reduce((s, m) => s + m.valorCent, 0),
+    quantidade: lista.length,
+  };
+}
+function projetadoCent(conta) {
+  const p = pendentesDaConta(conta);
+  return saldoEfetivadoCent(conta) + p.entradasCent - p.saidasCent;
+}
+function totalMovimentos(conta) {
+  return conta.movimentosBase + movimentosDaConta(conta.id).filter((m) => !m.naBase).length;
+}
+/* Só o que já aconteceu pode bater com o extrato do banco. */
+function conciliaveis(conta) {
+  return conta.efetivadosBase + movimentosDaConta(conta.id).filter((m) => !m.naBase && m.efetivada).length;
+}
+/* A fatura aberta do cartão é a soma do ciclo mais o que a sessão abateu. */
+function faturaCartaoCent(conta) {
+  const abatido = movimentosDaConta(conta.id)
+    .filter((m) => !m.naBase && m.tipo === 'entrada' && m.efetivada)
+    .reduce((s, m) => s + m.valorCent, 0);
+  return Math.max(0, conta.faturaAbertaCent - abatido);
+}
+function contasNoGeral() { return contas.filter((c) => c.incluirNoGeral && !c.arquivada && !c.exemplo); }
+function contasOperaveis() { return contas.filter((c) => !c.arquivada); }
+
+function posicao() {
+  const dentro = contasNoGeral();
+  const efetivadoCent = dentro.reduce((s, c) => s + saldoEfetivadoCent(c), 0);
+  let entradasCent = 0, saidasCent = 0, qtdEntradas = 0, qtdSaidas = 0;
+  dentro.forEach((c) => {
+    movimentosDaConta(c.id).filter((m) => !m.efetivada).forEach((m) => {
+      if (m.tipo === 'entrada') { entradasCent += m.valorCent; qtdEntradas += 1; }
+      else { saidasCent += m.valorCent; qtdSaidas += 1; }
+    });
+  });
+  return {
+    efetivadoCent, entradasCent, saidasCent, qtdEntradas, qtdSaidas,
+    aRealizarCent: entradasCent - saidasCent,
+    projetadoCent: efetivadoCent + entradasCent - saidasCent,
+  };
+}
+
+/* Cenários: NENHUM inventa série nova.
+   - atraso: reagenda a DATA dos recebimentos em +15 dias, valor intacto;
+   - corte: aplica −10% no valor de cada saída prevista, data intacta.        */
+function previstosProjetados() {
+  return movimentos.filter((m) => !m.efetivada).map((m) => {
+    const d = dia(m.data);
+    if (estado.cenarioAtraso && m.tipo === 'entrada') d.setDate(d.getDate() + 15);
+    let v = m.valorCent;
+    if (estado.cenarioCorte && m.tipo === 'saida') v = Math.round(v * 0.9);
+    return { data: d, tipo: m.tipo, valorCent: v };
+  });
+}
+
+function serie() {
+  const lista = previstosProjetados();
+  let saldo = posicao().efetivadoCent;
+  const pontos = [];
+  const passos = estado.janela === 'semanas' ? 13 : 31;
+  for (let i = 0; i < passos; i++) {
+    const ini = new Date(HOJE);
+    ini.setDate(ini.getDate() + (estado.janela === 'semanas' ? i * 7 : i));
+    const fim = new Date(ini);
+    fim.setDate(fim.getDate() + (estado.janela === 'semanas' ? 6 : 0));
+    let ent = 0, sai = 0;
+    lista.forEach((p) => { if (p.data >= ini && p.data <= fim) { if (p.tipo === 'entrada') ent += p.valorCent; else sai += p.valorCent; } });
+    saldo += ent - sai;
+    pontos.push({
+      inicio: new Date(ini), fim, saldo, ent, sai, agendado: ent + sai > 0,
+      rotulo: estado.janela === 'semanas' ? 'S' + (i + 1) : fmtCurto.format(ini),
+    });
+  }
+  return pontos;
+}
+
+/* ===========================================================================
+   (a) POSIÇÃO
+   =========================================================================== */
+function renderPosicao() {
+  const p = posicao();
+  const cartoes = [
+    { i: 'a', rotulo: 'Saldo efetivado', valor: brl(p.efetivadoCent), cor: 'var(--accent)',
+      selo: '<span class="selo selo-ok">Já aconteceu</span>',
+      pe: contasNoGeral().map((c) => esc(c.nome) + ': ' + brl(saldoEfetivadoCent(c))).join(' · ') },
+    { i: 'b', rotulo: 'A receber pendente', valor: brlSinal(p.entradasCent), cor: 'var(--positive)',
+      selo: '<span class="selo selo-alerta">' + p.qtdEntradas + ' pendentes</span>',
+      pe: 'Faturas de contrato ainda não efetivadas' },
+    { i: 'c', rotulo: 'A pagar pendente', valor: brlSinal(-p.saidasCent), cor: 'var(--negative)',
+      selo: '<span class="selo selo-alerta">' + p.qtdSaidas + ' pendentes</span>',
+      pe: 'Compromissos programados do espaço' },
+    { i: 'd', rotulo: 'Saldo projetado', valor: brl(p.projetadoCent), cor: 'var(--accent)',
+      selo: '<span class="selo selo-acento">' + brlSinal(p.aRealizarCent) + '</span>',
+      pe: 'Se tudo que está pendente se efetivar até ' + fmtLonga.format(FIM_JANELA) },
+  ];
+  document.getElementById('indicadores').innerHTML = cartoes.map((c) => `
+    <article class="cartao p-4">
+      <i class="cantos" aria-hidden="true"></i>
+      <div class="flex items-start justify-between gap-2">
+        <p class="rotulo faixa" style="--faixa-cor:${c.cor}">(${c.i}) ${esc(c.rotulo)}</p>
+        ${c.selo}
+      </div>
+      <p class="num mt-2 text-[26px] font-bold leading-tight" style="color:${c.cor === 'var(--accent)' ? 'var(--text-primary)' : c.cor}">${esc(c.valor)}</p>
+      <p class="mt-1 text-[12px] text-secundario">${c.pe}</p>
+    </article>`).join('');
+
+  const no = (rot, val, cor) => `
+    <div class="min-w-[150px]">
+      <p class="rotulo">${esc(rot)}</p>
+      <p class="num text-lg font-bold" style="color:${cor}">${esc(val)}</p>
+    </div>`;
+  document.getElementById('regua').innerHTML =
+    no('Agora · conferido', brl(p.efetivadoCent), 'var(--text-primary)') +
+    '<span class="regua-linha" aria-hidden="true"></span>' +
+    no(p.qtdEntradas + ' entradas / ' + p.qtdSaidas + ' saídas', brlSinal(p.aRealizarCent), p.aRealizarCent >= 0 ? 'var(--positive)' : 'var(--negative)') +
+    '<span class="regua-linha" aria-hidden="true"></span>' +
+    no('Fim da janela · ' + fmtLonga.format(FIM_JANELA), brl(p.projetadoCent), 'var(--accent)');
+}
+
+/* ===========================================================================
+   (b) CONTAS
+   =========================================================================== */
+function renderContas() {
+  const ativas = contas.filter((c) => !c.arquivada);
+  document.getElementById('contas').innerHTML = ativas.map((c) => (c.tipo === 'cartao' ? cartaoDeCredito(c) : cartaoDeConta(c))).join('');
+
+  const arq = contas.filter((c) => c.arquivada);
+  document.getElementById('qtd-arquivadas').textContent = arq.length;
+  document.getElementById('corpo-arquivadas').innerHTML = arq.length === 0
+    ? '<p class="text-[13px] text-secundario">Nenhuma conta arquivada. Arquivar tira a conta dos totais e da lista, mas o histórico e o extrato continuam inteiros — reativar devolve tudo.</p>'
+    : arq.map((c) => `
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-linha py-2">
+        <div>
+          <p class="font-sora text-[13px] font-semibold">${esc(c.nome)} <span class="selo selo-neutro">Arquivada</span></p>
+          <p class="rotulo">${esc(NOME_TIPO[c.tipo])} · saldo no arquivamento ${esc(brl(saldoEfetivadoCent(c)))} · ${fmtInt.format(totalMovimentos(c))} lançamentos preservados</p>
+        </div>
+        <button type="button" class="botao" data-arquivar="${c.id}">Reativar</button>
+      </div>`).join('');
+}
+
+function cartaoDeConta(c) {
+  const efet = saldoEfetivadoCent(c);
+  const pend = pendentesDaConta(c);
+  const proj = projetadoCent(c);
+  const total = totalMovimentos(c);
+  const conf = [...estado.conciliados].filter((id) => (movimentos.find((m) => m.id === id) || {}).contaId === c.id).length;
+  const vazia = total === 0;
+  return `
+  <article class="cartao flex flex-col p-4">
+    <i class="cantos" aria-hidden="true"></i>
+    <div class="flex items-start justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <span class="num flex h-9 w-9 items-center justify-center rounded-botao bg-acento-suave text-[12px] font-bold text-acento">${esc(c.sigla)}</span>
+        <div>
+          <h3 class="font-sora text-[14px] font-bold">${esc(c.nome)}</h3>
+          <p class="rotulo">${esc(NOME_TIPO[c.tipo])} · ${esc(c.instituicao)}</p>
+        </div>
+      </div>
+      <span class="selo ${c.incluirNoGeral ? 'selo-ok' : 'selo-neutro'}">${c.incluirNoGeral ? 'No saldo geral' : 'Fora do geral'}</span>
+    </div>
+
+    <p class="rotulo mt-4">Saldo efetivado</p>
+    <p class="num text-[24px] font-bold leading-tight">${esc(brl(efet))}</p>
+    <p class="num mt-1 text-[11px] text-secundario">${esc(brl(c.saldoInicialCent))} inicial ${efet - c.saldoInicialCent >= 0 ? '+' : '−'} ${esc(brl(Math.abs(efet - c.saldoInicialCent)))} de movimento = ${esc(brl(efet))}</p>
+
+    ${vazia ? `
+      <div class="mt-3 rounded-botao border border-dashed border-linha-forte p-3">
+        <p class="rotulo">Zero lançamentos</p>
+        <p class="mt-1 text-[12px] text-secundario">Todo o saldo vem do saldo inicial. Quando houver a primeira entrada, saída ou transferência, ela aparece aqui com a procedência.</p>
+      </div>` : `
+      <div class="mt-3 rounded-botao bg-afundado p-3">
+        <div class="flex items-center justify-between text-[12px]"><span class="text-secundario">Projetado</span><span class="num font-bold">${esc(brl(proj))}</span></div>
+        <div class="flex items-center justify-between text-[12px]"><span class="text-secundario">Diferença pendente</span><span class="num font-bold" style="color:${proj - efet >= 0 ? 'var(--positive)' : 'var(--negative)'}">${esc(brlSinal(proj - efet))}</span></div>
+        <div class="flex items-center justify-between text-[12px]"><span class="text-secundario">${pend.quantidade} pendentes</span><span class="num">${esc(brlSinal(pend.entradasCent))} / ${esc(brlSinal(-pend.saidasCent))}</span></div>
+      </div>`}
+
+    <div class="mt-3 grid grid-cols-2 gap-2 border-t border-linha pt-3">
+      <p class="rotulo">Lançamentos <span class="num text-primario">${fmtInt.format(total)}</span></p>
+      <p class="rotulo">Conferidos <span class="num text-primario">${fmtInt.format(conf)} de ${fmtInt.format(conciliaveis(c))}</span></p>
+    </div>
+
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button type="button" class="botao" data-ver-extrato="${c.id}">Ver extrato</button>
+      <button type="button" class="botao" data-transferir-de="${c.id}">Transferir</button>
+      <button type="button" class="botao" data-editar="${c.id}">Editar</button>
+      <button type="button" class="botao" data-arquivar="${c.id}">Arquivar</button>
+    </div>
+  </article>`;
+}
+
+function cartaoDeCredito(c) {
+  const fatura = faturaCartaoCent(c);
+  const usadoPct = Math.min(100, Math.round((fatura / c.limiteCent) * 1000) / 10);
+  const disponivel = c.limiteCent - fatura;
+  return `
+  <article class="cartao flex flex-col p-4">
+    <i class="cantos" aria-hidden="true"></i>
+    <div class="flex items-start justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <span class="num flex h-9 w-9 items-center justify-center rounded-botao bg-acento-suave text-[12px] font-bold text-acento">${esc(c.sigla)}</span>
+        <div>
+          <h3 class="font-sora text-[14px] font-bold">${esc(c.nome)}</h3>
+          <p class="rotulo">Cartão de crédito · ciclo set/2026</p>
+        </div>
+      </div>
+      <span class="selo selo-exemplo">Exemplo</span>
+    </div>
+
+    <p class="mt-3 text-[12px] text-secundario">Esta empresa <b class="text-primario">não tem cartão cadastrado</b>. O bloco mostra como a tela fica quando tiver: fatura, ciclo e vencimento — nunca um saldo negativo solto.</p>
+
+    <p class="rotulo mt-3">Fatura aberta</p>
+    <p class="num text-[24px] font-bold leading-tight">${esc(brl(fatura))}</p>
+
+    <div class="mt-3">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="rotulo">Limite ${esc(brl(c.limiteCent))}</span>
+        <span class="num text-secundario">${String(usadoPct).replace('.', ',')}% usado · ${esc(brl(disponivel))} livre</span>
+      </div>
+      <div class="mt-1 flex h-2 w-full overflow-hidden rounded-barra bg-afundado" role="img" aria-label="Limite usado: ${String(usadoPct).replace('.', ',')} por cento de ${esc(brl(c.limiteCent))}">
+        <div class="h-full bg-acento" style="width:${usadoPct}%"></div>
+      </div>
+    </div>
+
+    <div class="mt-3 grid grid-cols-2 gap-2 rounded-botao bg-afundado p-3 text-[12px]">
+      <p class="rotulo">Fecha em <span class="num text-primario">${fmtLonga.format(dia(c.fechamento))}</span></p>
+      <p class="rotulo">Vence em <span class="num text-primario">${fmtLonga.format(dia(c.vencimento))}</span></p>
+      <p class="rotulo">Melhor compra <span class="num text-primario">${esc(c.melhorCompra)}</span></p>
+      <p class="rotulo">Compras no ciclo <span class="num text-primario">${c.comprasNoCiclo}</span></p>
+    </div>
+
+    <p class="rotulo mt-3">Fora do saldo geral — fatura é dívida, não caixa</p>
+
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button type="button" class="botao" data-ver-extrato="${c.id}">Ver despesas</button>
+      <button type="button" class="botao botao-primario" id="btn-pagar-fatura" ${fatura === 0 ? 'disabled' : ''}>${fatura === 0 ? 'Fatura quitada' : 'Pagar fatura'}</button>
+    </div>
+  </article>`;
+}
+
+/* ===========================================================================
+   (c) CONCILIAÇÃO
+   =========================================================================== */
+function renderConciliacao() {
+  const conta = contas.find((c) => c.id === 'banco') || contas[0];
+  const totalConc = conciliaveis(conta);
+  const conferidos = [...estado.conciliados].filter((id) => (movimentos.find((m) => m.id === id) || {}).contaId === conta.id).length;
+  const valorConferido = [...estado.conciliados].reduce((s, id) => {
+    const m = movimentos.find((x) => x.id === id);
+    return m && m.contaId === conta.id ? s + m.valorCent : s;
+  }, 0);
+  const pct = totalConc === 0 ? 0 : Math.round((conferidos / totalConc) * 1000) / 10;
+
+  document.getElementById('saldo-livro').textContent = brl(saldoEfetivadoCent(conta));
+  document.getElementById('saldo-livro-nota').textContent =
+    fmtInt.format(totalConc) + ' efetivados de ' + fmtInt.format(totalMovimentos(conta)) + ' lançamentos · ' + pendentesDaConta(conta).quantidade + ' pendentes não entram';
+
+  document.getElementById('placar-conciliacao').innerHTML = `
+    <div><p class="rotulo">Conferidos</p><p class="num text-xl font-bold">${fmtInt.format(conferidos)} <span class="text-[13px] font-normal text-secundario">de ${fmtInt.format(totalConc)}</span></p></div>
+    <div><p class="rotulo">Valor conferido</p><p class="num text-xl font-bold">${esc(brl(valorConferido))}</p></div>
+    <div><p class="rotulo">Falta conferir</p><p class="num text-xl font-bold">${fmtInt.format(totalConc - conferidos)}</p></div>
+    <div><p class="rotulo">Pendentes (não conciliam)</p><p class="num text-xl font-bold">${fmtInt.format(pendentesDaConta(conta).quantidade)}</p></div>`;
+
+  document.getElementById('barra-conciliacao').style.width = pct + '%';
+  document.getElementById('barra-conc-desc').textContent =
+    String(pct).replace('.', ',') + '% dos efetivados conferidos — os outros ' + fmtInt.format(MOV_FORA_DA_JANELA) + ' lançamentos do Banco são anteriores a 01/09 e estão fora desta janela do extrato.';
+
+  renderAmarracao();
+}
+
+function renderAmarracao() {
+  const conta = contas.find((c) => c.id === 'banco') || contas[0];
+  const livro = saldoEfetivadoCent(conta);
+  const alvo = document.getElementById('resultado-amarracao');
+  const selo = document.getElementById('selo-amarracao');
+  if (estado.saldoBancoInformadoCent === null) {
+    alvo.innerHTML = 'Informe o saldo do extrato para ver a diferença que falta fechar.';
+    alvo.style.setProperty('--faixa-cor', 'var(--borda-forte)');
+    selo.className = 'selo selo-neutro';
+    selo.textContent = 'Saldo do banco não informado';
+    return;
+  }
+  const dif = estado.saldoBancoInformadoCent - livro;
+  if (dif === 0) {
+    alvo.innerHTML = '<b>Fechou.</b> O banco diz <span class="num">' + esc(brl(estado.saldoBancoInformadoCent)) + '</span> e o livro diz o mesmo: diferença <span class="num">R$ 0,00</span>.';
+    alvo.style.setProperty('--faixa-cor', 'var(--positive)');
+    selo.className = 'selo selo-ok';
+    selo.textContent = 'Amarrado · diferença zero';
+  } else {
+    alvo.innerHTML = '<b>Falta fechar ' + esc(brlSinal(dif)) + '.</b> O banco diz <span class="num">' + esc(brl(estado.saldoBancoInformadoCent)) +
+      '</span> e o livro diz <span class="num">' + esc(brl(livro)) + '</span>. ' +
+      (dif > 0 ? 'Há dinheiro no banco que o livro não registrou.' : 'Há lançamento no livro que o banco não mostra.');
+    alvo.style.setProperty('--faixa-cor', 'var(--negative)');
+    selo.className = 'selo selo-neg';
+    selo.textContent = 'Diferença ' + brlSinal(dif);
+  }
+}
+
+/* ===========================================================================
+   (e) EXTRATO
+   =========================================================================== */
+function extratoFiltrado() {
+  const conta = contas.find((c) => c.id === estado.contaSelecionada);
+  let lista = conta ? movimentosDaConta(conta.id) : [];
+  const busca = estado.busca.trim().toLowerCase();
+
+  lista = lista.filter((m) => {
+    const d = dia(m.data);
+    if (estado.periodo === '7') { const lim = new Date(HOJE); lim.setDate(lim.getDate() + 7); if (d < HOJE || d > lim) return false; }
+    if (estado.periodo === '30') { const lim = new Date(HOJE); lim.setDate(lim.getDate() + 30); if (d < HOJE || d > lim) return false; }
+    if (estado.periodo === 'passado' && d > HOJE) return false;
+    if (estado.situacao === 'efetivada' && !m.efetivada) return false;
+    if (estado.situacao === 'pendente' && m.efetivada) return false;
+    if (estado.situacao === 'por-conciliar' && (!m.efetivada || estado.conciliados.has(m.id))) return false;
+    if (busca) {
+      const alvo = [m.descricao, m.categoria, m.setor, NOME_ORIGEM[m.origemTipo] || '', m.origemRef || ''].join(' ').toLowerCase();
+      if (!alvo.includes(busca)) return false;
+    }
+    return true;
+  });
+  lista.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+  return { lista, conta };
+}
+
+function renderExtrato() {
+  const { lista, conta } = extratoFiltrado();
+  const corpo = document.getElementById('corpo-extrato');
+  const vazio = document.getElementById('vazio-extrato');
+  const tabela = corpo.closest('table');
+  document.getElementById('rotulo-conta-extrato').textContent = conta ? conta.nome : '—';
+
+  const visiveis = lista.slice(0, estado.limiteLinhas);
+
+  if (visiveis.length === 0) {
+    corpo.innerHTML = '';
+    tabela.hidden = true;
+    vazio.hidden = false;
+    const semFiltro = estado.busca === '' && estado.periodo === 'tudo' && estado.situacao === 'todos';
+    vazio.innerHTML = conta && totalMovimentos(conta) === 0 && semFiltro
+      ? `<p class="titulo-bloco">${esc(conta.nome)} ainda não tem lançamento</p>
+         <p class="mx-auto mt-2 max-w-md text-[13px] text-secundario">O saldo de <span class="num">${esc(brl(saldoEfetivadoCent(conta)))}</span> vem inteiro do saldo inicial. Nenhuma entrada, saída ou transferência foi registrada — e nada foi inventado para preencher esta tabela.</p>
+         <button type="button" class="botao botao-primario mt-3" data-transferir-para="${conta.id}">Fazer a primeira transferência para ${esc(conta.nome)}</button>`
+      : `<p class="titulo-bloco">Nenhum lançamento com esses filtros</p>
+         <p class="mx-auto mt-2 max-w-md text-[13px] text-secundario">A conta tem ${fmtInt.format(conta ? totalMovimentos(conta) : 0)} lançamentos. Limpe a busca ou solte o período e a situação.</p>`;
+  } else {
+    tabela.hidden = false;
+    vazio.hidden = true;
+    corpo.innerHTML = visiveis.map((m) => linhaExtrato(m)).join('');
+  }
+
+  const btnMais = document.getElementById('btn-mais');
+  btnMais.hidden = lista.length <= estado.limiteLinhas;
+  btnMais.textContent = 'Ver mais ' + Math.min(20, lista.length - estado.limiteLinhas);
+
+  const fora = conta && conta.id === 'banco' ? ' · outros ' + fmtInt.format(MOV_FORA_DA_JANELA) + ' lançamentos do Banco são anteriores a 01/09 e já estão somados no saldo' : '';
+  document.getElementById('rodape-extrato').textContent =
+    'Mostrando ' + fmtInt.format(visiveis.length) + ' de ' + fmtInt.format(lista.length) + ' nesta janela · a conta tem ' + fmtInt.format(conta ? totalMovimentos(conta) : 0) + ' no total' + fora;
+
+  const marcarTodos = document.getElementById('marcar-todos');
+  const conciliaveisVisiveis = visiveis.filter((m) => m.efetivada);
+  marcarTodos.disabled = conciliaveisVisiveis.length === 0;
+  marcarTodos.checked = conciliaveisVisiveis.length > 0 && conciliaveisVisiveis.every((m) => estado.conciliados.has(m.id));
+}
+
+function linhaExtrato(m) {
+  const entrada = m.tipo === 'entrada';
+  const conciliada = estado.conciliados.has(m.id);
+  const origem = m.origemTipo
+    ? `<button type="button" class="text-acento underline decoration-dotted underline-offset-2" data-gaveta="${m.id}">${esc(NOME_ORIGEM[m.origemTipo])}${m.origemRef ? ' ' + esc(m.origemRef) : ''}</button>`
+    : `<button type="button" class="text-secundario underline decoration-dotted underline-offset-2" data-gaveta="${m.id}">Lançamento avulso</button>`;
+  return `
+  <tr data-conciliada="${conciliada ? 'sim' : 'nao'}">
+    <td data-rotulo="Data"><span class="num text-[12px]">${fmtLonga.format(dia(m.data))}</span></td>
+    <td data-rotulo="Movimento">
+      <div><span class="font-medium">${esc(m.descricao)}</span>
+      ${m.exemplo ? ' <span class="selo selo-exemplo">exemplo</span>' : ''}</div>
+    </td>
+    <td data-rotulo="Categoria · setor"><span class="text-[12px] text-secundario">${esc(m.categoria)} · ${esc(m.setor)}</span></td>
+    <td data-rotulo="Nasceu de"><span class="text-[12px]">${origem}</span></td>
+    <td data-rotulo="Valor" class="text-right"><span class="num font-semibold" style="color:${entrada ? 'var(--positive)' : 'var(--negative)'}">${esc(brlSinal(entrada ? m.valorCent : -m.valorCent))}</span></td>
+    <td data-rotulo="Situação"><span class="selo ${m.efetivada ? 'selo-ok' : 'selo-alerta'}">${m.efetivada ? 'Efetivada' : 'Pendente'}</span></td>
+    <td data-rotulo="Conferido">
+      ${m.efetivada
+        ? `<label class="flex items-center gap-2">
+             <input type="checkbox" class="h-4 w-4 accent-acento" data-conciliar="${m.id}" ${conciliada ? 'checked' : ''}>
+             <span class="${conciliada ? 'selo selo-ok' : 'rotulo'}">${conciliada ? 'Conferido' : 'Conferir'}</span>
+           </label>`
+        : '<span class="selo selo-neutro">Futura</span>'}
+    </td>
+  </tr>`;
+}
+
+/* ===========================================================================
+   gaveta de rastreabilidade
+   =========================================================================== */
+let focoAnterior = null;
+function abrirGaveta(id) {
+  const m = movimentos.find((x) => x.id === id);
+  if (!m) return;
+  const conta = contas.find((c) => c.id === m.contaId);
+  const entrada = m.tipo === 'entrada';
+  focoAnterior = document.activeElement;
+  document.getElementById('gaveta-titulo').textContent = m.descricao;
+  const linha = (r, v) => `<div class="flex items-baseline justify-between gap-3 border-b border-linha py-2"><span class="rotulo">${esc(r)}</span><span class="text-[13px] text-right">${v}</span></div>`;
+  document.getElementById('gaveta-corpo').innerHTML = `
+    <div class="rounded-botao bg-afundado p-3">
+      <p class="rotulo">Valor</p>
+      <p class="num text-2xl font-bold" style="color:${entrada ? 'var(--positive)' : 'var(--negative)'}">${esc(brlSinal(entrada ? m.valorCent : -m.valorCent))}</p>
+      <p class="num mt-1 text-[12px] text-secundario">${fmtInt.format(m.valorCent)} centavos inteiros — é assim que o valor vive no banco de dados, sem ponto flutuante.</p>
+    </div>
+    ${m.exemplo ? '<p class="mt-3"><span class="selo selo-exemplo">exemplo</span> <span class="text-[12px] text-secundario">Linha de distribuição de exemplo: o total do grupo é medido, esta quebra não.</span></p>' : ''}
+    <div class="mt-3">
+      ${linha('Conta', esc(conta ? conta.nome : '—'))}
+      ${linha('Data', fmtLonga.format(dia(m.data)))}
+      ${linha('Categoria', esc(m.categoria))}
+      ${linha('Setor', esc(m.setor))}
+      ${linha('Nasceu de', m.origemTipo ? esc(NOME_ORIGEM[m.origemTipo]) + (m.origemRef ? ' <span class="num">' + esc(m.origemRef) + '</span>' : '') : 'Lançamento avulso — sem documento de origem')}
+      ${linha('Situação', m.efetivada ? '<span class="selo selo-ok">Efetivada</span>' : '<span class="selo selo-alerta">Pendente</span>')}
+      ${linha('Conferido com o banco', m.efetivada ? (estado.conciliados.has(m.id) ? '<span class="selo selo-ok">Conferido</span>' : '<span class="selo selo-neutro">Ainda não</span>') : '<span class="selo selo-neutro">Futura, não concilia</span>')}
+      ${m.transferencia ? linha('Perna irmã', 'Transferência <span class="num">' + esc(m.transferencia) + '</span> — as duas pernas nascem e morrem juntas') : ''}
+    </div>
+    <p class="mt-3 text-[12px] text-secundario">De onde vem o saldo: cada lançamento efetivado entra no saldo da conta com sinal — entrada soma, saída subtrai —, sempre em centavos inteiros. O saldo não é uma coluna do banco; é recalculado a cada leitura.</p>`;
+  document.getElementById('gaveta').hidden = false;
+  document.getElementById('btn-fechar-gaveta').focus();
+}
+function fecharGaveta() {
+  document.getElementById('gaveta').hidden = true;
+  if (focoAnterior && focoAnterior.focus) focoAnterior.focus();
+}
+
+/* ===========================================================================
+   (d) TRANSFERÊNCIA — duas pernas amarradas
+   =========================================================================== */
+function lerValorCent(input) {
+  const bruto = String(input.value).replace(/\s|R\$/g, '').replace(/\./g, '').replace(',', '.');
+  const n = Number(bruto);
+  return Number.isFinite(n) ? Math.round(n * 100) : NaN;
+}
+
+function atualizarSelects() {
+  const elegiveis = contasOperaveis();
+  ['t-origem', 't-destino'].forEach((id, k) => {
+    const sel = document.getElementById(id);
+    const anterior = sel.value;
+    sel.innerHTML = elegiveis.map((c) => `<option value="${c.id}">${esc(c.nome)}${c.exemplo ? ' (exemplo)' : ''} · ${esc(c.tipo === 'cartao' ? 'fatura ' + brl(faturaCartaoCent(c)) : brl(saldoEfetivadoCent(c)))}</option>`).join('');
+    if (anterior && elegiveis.some((c) => c.id === anterior)) sel.value = anterior;
+    else sel.value = (elegiveis[Math.min(k, elegiveis.length - 1)] || {}).id || '';
+  });
+  const o = document.getElementById('t-origem'), d = document.getElementById('t-destino');
+  if (o.value === d.value && elegiveis.length > 1) {
+    d.value = elegiveis.find((c) => c.id !== o.value).id;
+  }
+
+  const selConta = document.getElementById('sel-conta');
+  const anterior = estado.contaSelecionada;
+  selConta.innerHTML = contas.map((c) => `<option value="${c.id}">${esc(c.nome)}${c.arquivada ? ' (arquivada)' : ''} · ${fmtInt.format(totalMovimentos(c))} lançamentos</option>`).join('');
+  selConta.value = contas.some((c) => c.id === anterior) ? anterior : contas[0].id;
+  estado.contaSelecionada = selConta.value;
+}
+
+function renderPrevia() {
+  const alvo = document.getElementById('previa-transferencia');
+  const btn = document.getElementById('btn-registrar-transferencia');
+  const origem = contas.find((c) => c.id === document.getElementById('t-origem').value);
+  const destino = contas.find((c) => c.id === document.getElementById('t-destino').value);
+  const valor = lerValorCent(document.getElementById('t-valor'));
+  const cor = (c) => alvo.style.setProperty('--faixa-cor', c);
+
+  if (!origem || !destino) { alvo.textContent = ''; btn.disabled = true; return; }
+  if (origem.id === destino.id) {
+    alvo.innerHTML = '<b>Escolha duas contas diferentes.</b> Dinheiro não se transfere para ele mesmo.';
+    cor('var(--negative)'); btn.disabled = true; return;
+  }
+  if (!Number.isFinite(valor) || valor <= 0) {
+    alvo.innerHTML = 'Informe um valor para ver o efeito nas duas contas. A operação grava <b>duas pernas amarradas</b>: uma saída na origem e uma entrada no destino, com o mesmo identificador.';
+    cor('var(--borda-forte)'); btn.disabled = true; return;
+  }
+
+  const so = saldoEfetivadoCent(origem);
+  const destinoCartao = destino.tipo === 'cartao';
+  const sd = destinoCartao ? faturaCartaoCent(destino) : saldoEfetivadoCent(destino);
+  const estoura = so - valor < 0;
+  const geralAntes = posicao().efetivadoCent;
+  const geralDepois = geralAntes
+    - (origem.incluirNoGeral && !origem.exemplo ? valor : 0)
+    + (destino.incluirNoGeral && !destino.exemplo ? valor : 0);
+
+  alvo.innerHTML = `
+    <p class="rotulo">Depois de registrar</p>
+    <p class="mt-1">${esc(origem.nome)}: <span class="num">${esc(brl(so))}</span> → <span class="num font-bold" style="color:${estoura ? 'var(--negative)' : 'var(--text-primary)'}">${esc(brl(so - valor))}</span></p>
+    <p>${esc(destino.nome)}: ${destinoCartao
+      ? 'fatura <span class="num">' + esc(brl(sd)) + '</span> → <span class="num font-bold" style="color:var(--positive)">' + esc(brl(Math.max(0, sd - valor))) + '</span>'
+      : '<span class="num">' + esc(brl(sd)) + '</span> → <span class="num font-bold" style="color:var(--positive)">' + esc(brl(sd + valor)) + '</span>'}</p>
+    <p class="mt-2 text-secundario">${geralDepois === geralAntes
+      ? 'Saldo geral da empresa: <span class="num">' + esc(brl(geralAntes)) + '</span> — <b>inalterado</b>. Transferência move, não cria nem destrói.'
+      : 'Saldo geral da empresa: <span class="num">' + esc(brl(geralAntes)) + '</span> → <span class="num">' + esc(brl(geralDepois)) + '</span>. Pagar fatura <b>sai</b> do caixa e abate a dívida de mesmo valor: o cartão fica fora do saldo geral porque é dívida, não caixa.'}</p>
+    ${estoura ? '<p class="mt-1" style="color:var(--negative)"><b>Atenção:</b> a conta de origem fica negativa.</p>' : ''}`;
+  cor(estoura ? 'var(--negative)' : 'var(--accent)');
+  btn.disabled = false;
+}
+
+/* ===========================================================================
+   (f) GRÁFICO — Chart.js lendo os tokens do tema
+   =========================================================================== */
+let grafico = null;
+function token(nome) { return getComputedStyle(document.documentElement).getPropertyValue(nome).trim(); }
+/* Eixo em milhares, com uma casa: 24,6 mil é honesto, "25 mil" arredonda demais. */
+const emMil = (v) => (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil';
+
+function renderGrafico() {
+  const pontos = serie();
+  const p = posicao();
+  const piso = pontos.reduce((min, x) => (x.saldo < min.saldo ? x : min), pontos[0]);
+  const ultimoAgendado = pontos.reduce((k, x, i) => (x.agendado ? i : k), -1);
+  const passos = pontos.length;
+
+  document.getElementById('rotulo-horizonte').textContent =
+    (ultimoAgendado + 1) + ' de ' + passos + (estado.janela === 'semanas' ? ' semanas' : ' dias') + ' têm lançamento agendado';
+
+  const marcos = [
+    { r: 'Hoje · efetivado', v: brl(p.efetivadoCent), c: 'var(--text-primary)' },
+    { r: 'Menor posição da janela', v: brl(piso.saldo), c: piso.saldo < 0 ? 'var(--negative)' : 'var(--text-primary)' },
+    { r: piso.saldo < 0 ? 'Ruptura de caixa em' : 'Piso do caixa em', v: piso.rotulo + ' · ' + fmtCurto.format(piso.inicio), c: piso.saldo < 0 ? 'var(--negative)' : 'var(--accent)' },
+    { r: 'Fim da janela', v: brl(pontos[passos - 1].saldo), c: 'var(--accent)' },
+  ];
+  document.getElementById('marcos-fluxo').innerHTML = marcos.map((m) => `
+    <div class="faixa" style="--faixa-cor:${m.c}">
+      <p class="rotulo">${esc(m.r)}</p>
+      <p class="num text-lg font-bold" style="color:${m.c}">${esc(m.v)}</p>
+    </div>`).join('');
+
+  const notas = [];
+  if (estado.cenarioAtraso) notas.push('<b>Cenário:</b> os recebimentos foram <b>reagendados 15 dias para frente</b> — nenhum valor mudou, só a data.');
+  if (estado.cenarioCorte) notas.push('<b>Cenário:</b> cada saída prevista foi multiplicada por <b>0,9</b> — a mesma lista de compromissos, 10% menor.');
+  document.getElementById('nota-cenario').innerHTML = notas.length
+    ? notas.join(' ') + ' Cenário não é dado: os indicadores de (a) continuam nos números medidos.'
+    : 'Sem cenário aplicado: a projeção usa as datas e os valores dos 32 lançamentos pendentes, sem nenhum ajuste.';
+  document.getElementById('nota-cenario').style.setProperty('--faixa-cor', notas.length ? 'var(--alerta)' : 'var(--borda-forte)');
+
+  document.getElementById('desc-fluxo').textContent =
+    'O saldo parte de ' + brl(p.efetivadoCent) + ', tem piso de ' + brl(piso.saldo) + ' em ' + piso.rotulo +
+    ' e termina em ' + brl(pontos[passos - 1].saldo) + '. Do ponto ' + (ultimoAgendado + 2) + ' em diante não há lançamento agendado: a linha fica tracejada porque é saldo parado, não previsão.';
+
+  const acento = token('--accent'), positivo = token('--positive'), negativo = token('--negative');
+  const grade = token('--grade'), texto = token('--text-secondary'), superficie = token('--surface');
+
+  const dados = {
+    labels: pontos.map((x) => x.rotulo),
+    datasets: [
+      {
+        type: 'line', label: 'Saldo acumulado', order: 0, yAxisID: 'y1',
+        data: pontos.map((x) => x.saldo / 100),
+        borderColor: acento, backgroundColor: acento, borderWidth: 2.5,
+        pointRadius: pontos.map((x) => (x.agendado ? 3 : 0)), pointBackgroundColor: acento,
+        tension: 0, segment: {
+          borderDash: (ctx) => (ctx.p1DataIndex > ultimoAgendado ? [5, 4] : undefined),
+          borderColor: (ctx) => (ctx.p1DataIndex > ultimoAgendado ? token('--borda-forte') : acento),
+        },
+      },
+      { type: 'bar', label: 'Entradas previstas', order: 1, yAxisID: 'y', data: pontos.map((x) => x.ent / 100), backgroundColor: positivo, borderRadius: 2, barPercentage: 0.7, categoryPercentage: 0.8 },
+      { type: 'bar', label: 'Saídas previstas', order: 2, yAxisID: 'y', data: pontos.map((x) => -x.sai / 100), backgroundColor: negativo, borderRadius: 2, barPercentage: 0.7, categoryPercentage: 0.8 },
+    ],
+  };
+
+  const opcoes = {
+    responsive: true, maintainAspectRatio: false,
+    animation: MQ_MOVIMENTO.matches ? false : { duration: 240 },
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: superficie, titleColor: token('--text-primary'), bodyColor: token('--text-primary'),
+        borderColor: token('--borda-forte'), borderWidth: 1, padding: 10,
+        titleFont: { family: 'JetBrains Mono', size: 11 }, bodyFont: { family: 'JetBrains Mono', size: 11 },
+        callbacks: { label: (ctx) => ' ' + ctx.dataset.label + ': ' + fmtBRL.format(Math.abs(ctx.parsed.y)) },
+      },
+    },
+    scales: {
+      x: { grid: { color: grade }, border: { color: token('--borda-forte') }, ticks: { color: texto, font: { family: 'JetBrains Mono', size: 10 }, maxRotation: 0, autoSkipPadding: 12 } },
+      y: { position: 'left', grid: { color: grade }, border: { color: token('--borda-forte') }, ticks: { color: texto, font: { family: 'JetBrains Mono', size: 10 }, callback: emMil } },
+      y1: { position: 'right', grid: { drawOnChartArea: false }, border: { color: token('--borda-forte') }, ticks: { color: acento, font: { family: 'JetBrains Mono', size: 10 }, callback: emMil } },
+    },
+  };
+
+  if (grafico) { grafico.data = dados; grafico.options = opcoes; grafico.update(); }
+  else grafico = new Chart(document.getElementById('gr-fluxo'), { data: dados, options: opcoes });
+}
+
+/* ===========================================================================
+   ORQUESTRAÇÃO
+   =========================================================================== */
+function atualizarTudo() {
+  renderPosicao();
+  renderContas();
+  renderConciliacao();
+  atualizarSelects();
+  renderPrevia();
+  renderExtrato();
+  renderGrafico();
+}
+
+/* ------------------------------------------------------------------- tema */
+function aplicarTema(valor) {
+  document.documentElement.dataset.tema = valor;
+  try { if (valor === 'sistema') localStorage.removeItem('volt-tema'); else localStorage.setItem('volt-tema', valor); } catch (e) { /* modo privado */ }
+  document.querySelectorAll('[data-tema-opcao]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.temaOpcao === valor)));
+  if (grafico) renderGrafico();
+}
+document.querySelectorAll('[data-tema-opcao]').forEach((b) => b.addEventListener('click', () => aplicarTema(b.dataset.temaOpcao)));
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  if (document.documentElement.dataset.tema === 'sistema' && grafico) renderGrafico();
+});
+
+/* --------------------------------------------------------------- listeners */
+document.addEventListener('click', (ev) => {
+  const ir = ev.target.closest('[data-ir]');
+  if (ir) { irPara(ir.dataset.ir); return; }
+
+  const ver = ev.target.closest('[data-ver-extrato]');
+  if (ver) {
+    estado.contaSelecionada = ver.dataset.verExtrato; estado.limiteLinhas = 20;
+    document.getElementById('sel-conta').value = estado.contaSelecionada;
+    renderExtrato(); irPara('bloco-e'); return;
+  }
+
+  const tDe = ev.target.closest('[data-transferir-de]');
+  if (tDe) {
+    document.getElementById('t-origem').value = tDe.dataset.transferirDe;
+    if (document.getElementById('t-destino').value === tDe.dataset.transferirDe) {
+      const outra = contasOperaveis().find((c) => c.id !== tDe.dataset.transferirDe);
+      if (outra) document.getElementById('t-destino').value = outra.id;
+    }
+    renderPrevia(); irPara('bloco-d'); document.getElementById('t-valor').focus(); return;
+  }
+
+  const tPara = ev.target.closest('[data-transferir-para]');
+  if (tPara) {
+    document.getElementById('t-destino').value = tPara.dataset.transferirPara;
+    const outra = contasOperaveis().find((c) => c.id !== tPara.dataset.transferirPara);
+    if (outra) document.getElementById('t-origem').value = outra.id;
+    renderPrevia(); irPara('bloco-d'); document.getElementById('t-valor').focus(); return;
+  }
+
+  if (ev.target.closest('#btn-pagar-fatura')) {
+    const cartao = contas.find((c) => c.tipo === 'cartao');
+    const banco = contasNoGeral()[0];
+    if (cartao && banco) {
+      document.getElementById('t-origem').value = banco.id;
+      document.getElementById('t-destino').value = cartao.id;
+      document.getElementById('t-valor').value = (faturaCartaoCent(cartao) / 100).toFixed(2).replace('.', ',');
+      document.getElementById('t-desc').value = 'Pagamento da fatura do cartão — ciclo set/2026';
+      renderPrevia(); irPara('bloco-d');
+    }
+    return;
+  }
+
+  const gav = ev.target.closest('[data-gaveta]');
+  if (gav) { abrirGaveta(gav.dataset.gaveta); return; }
+  if (ev.target.closest('[data-fechar-gaveta]')) { fecharGaveta(); return; }
+
+  const arq = ev.target.closest('[data-arquivar]');
+  if (arq) {
+    const c = contas.find((x) => x.id === arq.dataset.arquivar);
+    c.arquivada = !c.arquivada;
+    if (c.arquivada) {
+      document.getElementById('lista-arquivadas').hidden = false;
+      document.getElementById('btn-arquivadas').setAttribute('aria-expanded', 'true');
+      if (estado.contaSelecionada === c.id) estado.contaSelecionada = (contas.find((x) => !x.arquivada) || c).id;
+    }
+    atualizarTudo(); return;
+  }
+
+  const edt = ev.target.closest('[data-editar]');
+  if (edt) {
+    const c = contas.find((x) => x.id === edt.dataset.editar);
+    estado.contaEmEdicao = c.id;
+    document.getElementById('titulo-painel-conta').textContent = 'Editar ' + c.nome;
+    document.getElementById('btn-salvar-conta').textContent = 'Salvar alterações';
+    document.getElementById('c-nome').value = c.nome;
+    document.getElementById('c-tipo').value = c.tipo;
+    document.getElementById('c-instituicao').value = c.instituicao === '—' ? '' : c.instituicao;
+    document.getElementById('c-saldo').value = (c.saldoInicialCent / 100).toFixed(2).replace('.', ',');
+    document.getElementById('c-geral').checked = c.incluirNoGeral;
+    abrirPainelConta(); return;
+  }
+
+  if (ev.target.closest('[data-fechar-conta]')) { fecharPainelConta(); return; }
+});
+
+function abrirPainelConta() {
+  document.getElementById('painel-conta').hidden = false;
+  document.getElementById('btn-nova-conta').setAttribute('aria-expanded', 'true');
+  document.getElementById('c-nome').focus();
+  document.getElementById('painel-conta').scrollIntoView({ block: 'nearest', behavior: comportamentoRolagem() });
+}
+function fecharPainelConta() {
+  document.getElementById('painel-conta').hidden = true;
+  document.getElementById('btn-nova-conta').setAttribute('aria-expanded', 'false');
+  estado.contaEmEdicao = null;
+}
+
+document.getElementById('btn-nova-conta').addEventListener('click', () => {
+  if (!document.getElementById('painel-conta').hidden) { fecharPainelConta(); return; }
+  estado.contaEmEdicao = null;
+  document.getElementById('titulo-painel-conta').textContent = 'Nova conta';
+  document.getElementById('btn-salvar-conta').textContent = 'Criar conta';
+  document.getElementById('painel-conta').reset();
+  document.getElementById('c-saldo').value = '0,00';
+  abrirPainelConta();
+});
+
+document.getElementById('btn-arquivadas').addEventListener('click', (ev) => {
+  const el = document.getElementById('lista-arquivadas');
+  el.hidden = !el.hidden;
+  ev.currentTarget.setAttribute('aria-expanded', String(!el.hidden));
+});
+
+document.getElementById('painel-conta').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const nome = document.getElementById('c-nome').value.trim();
+  if (!nome) return;
+  const dados = {
+    nome,
+    tipo: document.getElementById('c-tipo').value,
+    instituicao: document.getElementById('c-instituicao').value.trim() || '—',
+    saldoInicialCent: lerValorCent(document.getElementById('c-saldo')) || 0,
+    incluirNoGeral: document.getElementById('c-geral').checked,
+  };
+  if (estado.contaEmEdicao) {
+    Object.assign(contas.find((c) => c.id === estado.contaEmEdicao), dados);
+  } else {
+    contas.push(Object.assign({
+      id: 'c' + Date.now(), sigla: nome.slice(0, 2).toUpperCase(), arquivada: false, exemplo: false,
+      efetivadoBaseCent: 0, movimentosBase: 0, efetivadosBase: 0,
+      faturaAbertaCent: 0, limiteCent: 0, fechamento: '2026-09-28', vencimento: '2026-10-05',
+      melhorCompra: '29/09', comprasNoCiclo: 0,
+    }, dados));
+  }
+  fecharPainelConta();
+  atualizarTudo();
+});
+
+/* transferência */
+['t-origem', 't-destino', 't-valor'].forEach((id) => {
+  document.getElementById(id).addEventListener('input', renderPrevia);
+  document.getElementById(id).addEventListener('change', renderPrevia);
+});
+
+document.getElementById('form-transferencia').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const origem = document.getElementById('t-origem').value;
+  const destino = document.getElementById('t-destino').value;
+  const valorCent = lerValorCent(document.getElementById('t-valor'));
+  const data = document.getElementById('t-data').value;
+  const desc = document.getElementById('t-desc').value.trim() || 'Transferência entre contas';
+  if (origem === destino || !Number.isFinite(valorCent) || valorCent <= 0) { renderPrevia(); return; }
+
+  const futura = dia(data) > HOJE;
+  const par = 'TRF-' + Date.now().toString().slice(-6);
+  const nomeO = contas.find((c) => c.id === origem).nome;
+  const nomeD = contas.find((c) => c.id === destino).nome;
+
+  /* AS DUAS PERNAS. Mesmo identificador, mesmo valor, mesma data: é uma
+     operação só, e nenhum dos dois lados existe sem o outro. */
+  movimentos.push(
+    { id: par + '-a', contaId: origem, data, descricao: desc + ' → ' + nomeD, categoria: 'Transferência',
+      setor: 'Financeiro', tipo: 'saida', valorCent, origemTipo: 'transferencia', origemRef: par,
+      efetivada: !futura, historico: false, naBase: false, exemplo: false, transferencia: par },
+    { id: par + '-b', contaId: destino, data, descricao: desc + ' ← ' + nomeO, categoria: 'Transferência',
+      setor: 'Financeiro', tipo: 'entrada', valorCent, origemTipo: 'transferencia', origemRef: par,
+      efetivada: !futura, historico: false, naBase: false, exemplo: false, transferencia: par }
+  );
+
+  estado.contaSelecionada = destino;
+  estado.periodo = 'tudo'; estado.situacao = 'todos'; estado.busca = ''; estado.limiteLinhas = 20;
+  document.getElementById('busca-extrato').value = '';
+  document.getElementById('sel-periodo').value = 'tudo';
+  document.getElementById('sel-situacao').value = 'todos';
+  document.getElementById('t-valor').value = '0,00';
+  atualizarTudo();
+  irPara('bloco-e');
+});
+
+/* conciliação */
+document.getElementById('corpo-extrato').addEventListener('change', (ev) => {
+  const cb = ev.target.closest('[data-conciliar]');
+  if (!cb) return;
+  if (cb.checked) estado.conciliados.add(cb.dataset.conciliar); else estado.conciliados.delete(cb.dataset.conciliar);
+  renderPosicao(); renderContas(); renderConciliacao(); renderExtrato();
+});
+document.getElementById('marcar-todos').addEventListener('change', (ev) => {
+  const { lista } = extratoFiltrado();
+  lista.slice(0, estado.limiteLinhas).filter((m) => m.efetivada).forEach((m) => {
+    if (ev.target.checked) estado.conciliados.add(m.id); else estado.conciliados.delete(m.id);
+  });
+  renderContas(); renderConciliacao(); renderExtrato();
+});
+document.getElementById('btn-conciliar-visiveis').addEventListener('click', () => {
+  const { lista } = extratoFiltrado();
+  lista.slice(0, estado.limiteLinhas).filter((m) => m.efetivada).forEach((m) => estado.conciliados.add(m.id));
+  renderContas(); renderConciliacao(); renderExtrato();
+});
+document.getElementById('btn-desfazer-conciliacao').addEventListener('click', () => {
+  estado.conciliados.clear();
+  renderContas(); renderConciliacao(); renderExtrato();
+});
+
+/* amarração do saldo do banco */
+document.getElementById('btn-amarrar').addEventListener('click', () => {
+  const campo = document.getElementById('saldo-banco');
+  const v = campo.value.trim() === '' ? NaN : lerValorCent(campo);
+  if (!Number.isFinite(v)) {
+    const alvo = document.getElementById('resultado-amarracao');
+    alvo.innerHTML = 'Digite um saldo válido, por exemplo <span class="num">128.808,65</span>.';
+    alvo.style.setProperty('--faixa-cor', 'var(--negative)');
+    return;
+  }
+  estado.saldoBancoInformadoCent = v;
+  renderAmarracao();
+});
+document.getElementById('btn-limpar-amarracao').addEventListener('click', () => {
+  estado.saldoBancoInformadoCent = null;
+  document.getElementById('saldo-banco').value = '';
+  renderAmarracao();
+});
+
+/* filtros do extrato */
+document.getElementById('busca-extrato').addEventListener('input', (ev) => { estado.busca = ev.target.value; estado.limiteLinhas = 20; renderExtrato(); });
+document.getElementById('sel-conta').addEventListener('change', (ev) => { estado.contaSelecionada = ev.target.value; estado.limiteLinhas = 20; renderExtrato(); });
+document.getElementById('sel-periodo').addEventListener('change', (ev) => { estado.periodo = ev.target.value; estado.limiteLinhas = 20; renderExtrato(); });
+document.getElementById('sel-situacao').addEventListener('change', (ev) => { estado.situacao = ev.target.value; estado.limiteLinhas = 20; renderExtrato(); });
+document.getElementById('btn-mais').addEventListener('click', () => { estado.limiteLinhas += 20; renderExtrato(); });
+document.getElementById('btn-limpar-filtros').addEventListener('click', () => {
+  estado.busca = ''; estado.periodo = 'tudo'; estado.situacao = 'todos'; estado.limiteLinhas = 20;
+  document.getElementById('busca-extrato').value = '';
+  document.getElementById('sel-periodo').value = 'tudo';
+  document.getElementById('sel-situacao').value = 'todos';
+  renderExtrato();
+});
+
+/* fluxo */
+document.querySelectorAll('[data-janela]').forEach((b) => b.addEventListener('click', () => {
+  estado.janela = b.dataset.janela;
+  document.querySelectorAll('[data-janela]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.janela === estado.janela)));
+  renderGrafico();
+}));
+document.querySelectorAll('[data-cenario]').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.cenario === 'atraso') estado.cenarioAtraso = !estado.cenarioAtraso;
+  else estado.cenarioCorte = !estado.cenarioCorte;
+  b.setAttribute('aria-pressed', String(b.dataset.cenario === 'atraso' ? estado.cenarioAtraso : estado.cenarioCorte));
+  renderGrafico();
+}));
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') { fecharGaveta(); fecharPainelConta(); }
+});
+
+/* índice da barra de status acompanha a rolagem */
+if ('IntersectionObserver' in window) {
+  const obs = new IntersectionObserver((entradas) => {
+    entradas.forEach((e) => {
+      if (!e.isIntersecting) return;
+      document.querySelectorAll('[data-indice]').forEach((a) => {
+        if (a.dataset.indice === e.target.id) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+      });
+    });
+  }, { rootMargin: '-110px 0px -60% 0px' });
+  ['bloco-a', 'bloco-b', 'bloco-c', 'bloco-d', 'bloco-e', 'bloco-f'].forEach((id) => obs.observe(document.getElementById(id)));
+}
+
+/* --------------------------------------------------------------- arranque
+   Síncrono, no fim do <body>: o conteúdo existe antes do primeiro quadro. */
+(function sincronizarBotoesTema() {
+  const atual = document.documentElement.dataset.tema || 'sistema';
+  document.querySelectorAll('[data-tema-opcao]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.temaOpcao === atual)));
+})();
+atualizarTudo();
+</script>
+</body>
+</html>
