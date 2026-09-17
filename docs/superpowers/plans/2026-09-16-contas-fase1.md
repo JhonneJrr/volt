@@ -292,7 +292,7 @@ public.projecao_de_caixa(p_espaco uuid, p_semanas integer) returns table (
 )
 
 -- T12-bis -- A FONTE DE SALDO POR TITULO.
--- 🔴 `security_invoker = true` e o que mantem a RLS de `transacoes` valendo
+-- ATENCAO `security_invoker = true` e o que mantem a RLS de `transacoes` valendo
 -- para quem le. Sem isso a view vira porta lateral com os privilegios do dono,
 -- e o vazamento entre empresas e SILENCIOSO.
 create view public.titulos_em_aberto with (security_invoker = true) as ...
@@ -868,7 +868,7 @@ begin;
 
 --  BLOCO 0 -- AS COLUNAS NOVAS DE `transacoes` QUE OUTROS BLOCOS JA LEEM
 --
--- 🔴 ESTA COLUNA NASCE AQUI, E O MOTIVO E DE ORDEM DE EXECUCAO.
+-- ATENCAO ESTA COLUNA NASCE AQUI, E O MOTIVO E DE ORDEM DE EXECUCAO.
 -- `gerar_fatura_de_cartao` (BLOCO 7) soma o ciclo com
 -- `and t.transferencia_id is null`, e o teste dela RODA antes de o BLOCO 8
 -- existir. Corpo plpgsql nao resolve coluna no `create function`, entao a
@@ -876,7 +876,7 @@ begin;
 -- conserto curto (apagar a perna do recorte) faz o pagamento da fatura entrar
 -- na fatura SEGUINTE, calado. Coluna de schema nasce no bloco de schema.
 --
--- ⚠️ NULAVEL e SEM default: toda linha que ja existe continua valida e continua
+-- CUIDADO NULAVEL e SEM default: toda linha que ja existe continua valida e continua
 -- fora do recorte. Criar INDICE UNICO novo em `transacoes` esta PROIBIDO
 -- (aviso 2 da 0054) -- este e um indice comum, parcial, e e o que o recorte
 -- `transferencia_id is null` e a busca pelas duas pernas usam.
@@ -884,7 +884,7 @@ alter table public.transacoes
   add column if not exists transferencia_id uuid;
 
 comment on column public.transacoes.transferencia_id is
-  'Amarra as DUAS pernas de uma transferencia entre contas (12.5): elas nascem e morrem juntas com o mesmo valor aqui. 🔴 E O DISCRIMINADOR DO RECORTE: a DRE, o fluxo de caixa e a apuracao EXCLUEM toda linha com este campo preenchido -- transferencia nao e receita nem despesa, e sem o recorte ela infla os dois lados. O saldo POR CONTA, ao contrario, INCLUI as duas pernas: o dinheiro andou de verdade. Quem ESCREVE aqui e `transferir_entre_contas` (BLOCO 8), nunca o cliente.';
+  'Amarra as DUAS pernas de uma transferencia entre contas (12.5): elas nascem e morrem juntas com o mesmo valor aqui. ATENCAO E O DISCRIMINADOR DO RECORTE: a DRE, o fluxo de caixa e a apuracao EXCLUEM toda linha com este campo preenchido -- transferencia nao e receita nem despesa, e sem o recorte ela infla os dois lados. O saldo POR CONTA, ao contrario, INCLUI as duas pernas: o dinheiro andou de verdade. Quem ESCREVE aqui e `transferir_entre_contas` (BLOCO 8), nunca o cliente.';
 
 create index idx_transacoes_transferencia
   on public.transacoes (transferencia_id)
@@ -1276,7 +1276,7 @@ create trigger tg_titulo_baixas_contencao
 
 --  A PROJECAO DE `efetivada`.
 --
--- 🔴 O GATILHO VIVE EM `titulo_baixas`, NUNCA EM `transacoes`. Em `transacoes`
+-- ATENCAO O GATILHO VIVE EM `titulo_baixas`, NUNCA EM `transacoes`. Em `transacoes`
 -- ele forcaria TODO lancamento manual a `false` -- contra
 -- `types/transacao.ts` ("Lancamentos manuais nascem `true`"),
 -- `features/gastos/useGastosData.ts:205` e `features/carteira/useCarteiraData.ts:91`.
@@ -1529,13 +1529,13 @@ declare
 begin
   -- 0067 -- registra uma baixa
   --
-  -- ⚠️ `p_data` E O UNICO PARAMETRO OPCIONAL, e por um motivo medido:
+  -- CUIDADO `p_data` E O UNICO PARAMETRO OPCIONAL, e por um motivo medido:
   -- `hoje_no_espaco(uuid)` esta REVOGADA de `authenticated` (0064:4912), entao
   -- o CLIENTE NAO PODE CHAMA-LA. Como esta RPC e `security definer`, ela pode
   -- -- e e por isso que a data resolvida mora aqui dentro. Sem esta perna, a
-  -- decisao de "um clique" da spec §6.3 seria impossivel, ou o cliente mandaria
+  -- decisao de "um clique" da spec  6.3 seria impossivel, ou o cliente mandaria
   -- `new Date()` (o fuso do NAVEGADOR) e a data da baixa mentiria.
-  -- 🔴 NUNCA contornar isto mandando data do cliente.
+  -- ATENCAO NUNCA contornar isto mandando data do cliente.
   if p_transacao is null or p_valor is null or p_conta is null then
     raise exception 'baixa exige titulo, valor e conta' using errcode = '22023';
   end if;
@@ -1552,11 +1552,11 @@ begin
 
   --  ALCADA POR SETOR, pelo mesmo motor de todas as fases.
   --
-  -- 🔴 `coalesce(..., false)` E OBRIGATORIO: argumento nulo faz a chamada
+  -- ATENCAO `coalesce(..., false)` E OBRIGATORIO: argumento nulo faz a chamada
   -- devolver NULL, e `if not NULL` NAO ENTRA NO RAMO -- fail-open. Ja mordeu
   -- duas vezes nesta base.
-  -- 🔴 O VERBO PRECISA DO CAST EXPLICITO para `public.permissao_cargo`.
-  -- ⚠️ `posso_no_setor` responde VERDADEIRO para setor NULO de proposito
+  -- ATENCAO O VERBO PRECISA DO CAST EXPLICITO para `public.permissao_cargo`.
+  -- CUIDADO `posso_no_setor` responde VERDADEIRO para setor NULO de proposito
   -- ("item sem setor nao e item de OUTRO setor"). Aqui isso e o comportamento
   -- certo -- e o mesmo uso de 0064:2346-2348. Ela so NAO serve para SOMAR.
   if not coalesce(public.posso_no_setor(
@@ -1900,7 +1900,7 @@ viva** e o marcador `-- 0067 ` na primeira linha, alterando **apenas**:
 ```sql
 --  cancelar_fatura (guarda 6) -- a perna de baixa SOMA a de efetivada:
 --
--- 🔴 AS DUAS CONVIVEM. O botao "Conferir" grava `efetivada` SEM baixa nenhuma
+-- ATENCAO AS DUAS CONVIVEM. O botao "Conferir" grava `efetivada` SEM baixa nenhuma
 -- (PendenciasPage.tsx:134), e existem titulos assim em producao. Uma guarda que
 -- perguntasse SO por baixa desprotegeria exatamente o caso que a guarda 6
 -- protege hoje.
@@ -1918,7 +1918,7 @@ viva** e o marcador `-- 0067 ` na primeira linha, alterando **apenas**:
 --  emitir_credito_de_fatura -- DUAS mudancas, nao uma:
 --
 --  (a) o TETO (guarda 9) passa a usar o saldo real;
---  (b) 🔴 a perna `titulo_removido` (0060:1763, viva na 0062) NAO apaga titulo
+--  (b) ATENCAO a perna `titulo_removido` (0060:1763, viva na 0062) NAO apaga titulo
 --      que tenha baixa -- e o TERCEIRO caminho que apaga titulo, e a revisao 1
 --      da spec o esqueceu.
   elsif p_valor >= v_saldo_titulo then
@@ -2095,11 +2095,11 @@ git commit -m "feat(financeiro): as tres republicacoes ensinadas a ler saldo, e 
 ```sql
 --  BLOCO 9 -- CONCESSAO DOS VERBOS
 --
--- 🔴 VERBO QUE NAO CHEGA A CARGO NENHUM E FUNCIONALIDADE MORTA. O `editar_alheio`
+-- ATENCAO VERBO QUE NAO CHEGA A CARGO NENHUM E FUNCIONALIDADE MORTA. O `editar_alheio`
 -- ficou inalcancavel por OMISSAO e o defeito virou lei. Os dois verbos vao para
 -- o cargo nivel 1 de todo espaco, na MESMA transacao.
 --
--- ⚠️ NAO EXISTE TABELA `cargo_permissoes`. Permissao de cargo e a COLUNA ARRAY
+-- CUIDADO NAO EXISTE TABELA `cargo_permissoes`. Permissao de cargo e a COLUNA ARRAY
 -- `cargos.permissoes public.permissao_cargo[]` (0030:86). Este e o idioma
 -- literal da 0064:5033-5041 -- um `update` POR VERBO, com `nivel = 1 and
 -- protegido` e a guarda `@>` que o torna idempotente.
@@ -2142,7 +2142,7 @@ begin
   --  M-C -- RLS LIGADA EM TODA TABELA NOVA. E o achado mais caro das duas
   -- auditorias, e o unico cujo modo de falha nao produz erro nenhum.
   --
-  -- 🔴 A PERNA POSITIVA VEM PRIMEIRO, e ela nao e decoracao. Contar "quantas
+  -- ATENCAO A PERNA POSITIVA VEM PRIMEIRO, e ela nao e decoracao. Contar "quantas
   -- estao SEM RLS" e uma assercao NEGATIVA: uma tabela que caiu fora da
   -- transacao (ou que ninguem chegou a criar) conta ZERO e PASSA. Sem a
   -- contagem de existencia abaixo, o `M-C` daria verde num banco que nao tem
@@ -2167,7 +2167,7 @@ begin
 
   --  M-K -- OS VERBOS CHEGARAM MESMO AO CARGO NIVEL 1.
   --
-  -- 🔴 E A REDE CONTRA O DEFEITO QUE A PROPRIA REVISAO DESTE PLANO PEGOU: a
+  -- ATENCAO E A REDE CONTRA O DEFEITO QUE A PROPRIA REVISAO DESTE PLANO PEGOU: a
   -- primeira versao escrevia `insert into public.cargo_permissoes`, tabela que
   -- NAO EXISTE -- permissao e a coluna array `cargos.permissoes` (0030:86).
   -- Sem esta assercao, um BLOCO 9 que nao concede nada passa calado, e os dois
@@ -2182,11 +2182,11 @@ begin
 
   --  M-D -- AS TRES TABELAS SELADAS ESTAO SELADAS.
   --
-  -- 🔴 PERNA POSITIVA PRIMEIRO, pelo mesmo motivo do M-C: "zero grants de
+  -- ATENCAO PERNA POSITIVA PRIMEIRO, pelo mesmo motivo do M-C: "zero grants de
   -- escrita" e verdade tambem para tabela que NAO EXISTE. O `select` das tres
   -- e o que prova que ha o que medir -- e ele TEM de estar la, porque e o
   -- `select` da 0016 que a 0055 NAO revogou (por isso a RLS do M-C importa).
-  -- ⚠️ `fornecedores` fica de fora das duas contagens de proposito: ela e a
+  -- CUIDADO `fornecedores` fica de fora das duas contagens de proposito: ela e a
   -- unica NAO selada da fase (T11, CRUD por policy espelhando `clientes`).
   select count(*) into v_n
     from information_schema.role_table_grants
@@ -3034,10 +3034,10 @@ Expected: FAIL — `function public.abrir_conciliacao(uuid, date, numeric) does 
 -- baixa: ele fica `efetivada = true` pelo gatilho do BLOCO 2 e seria somado
 -- pelo valor de FACE, ignorando a baixa parcial.
 --
--- 🔴 O PREDICADO DA POLICY DE `transacoes` E COPIADO AQUI, INTEIRO. Funcao
+-- ATENCAO O PREDICADO DA POLICY DE `transacoes` E COPIADO AQUI, INTEIRO. Funcao
 -- `security definer` roda como dona da tabela e NAO passa por RLS: sem copiar
 -- o predicado, ela devolve o que a policy esconderia. E ele e copiado LITERAL
--- de `transacoes_select` (0032:286-296) -- 🔴 `posso_no_setor` (0060:594) NAO
+-- de `transacoes_select` (0032:286-296) -- ATENCAO `posso_no_setor` (0060:594) NAO
 -- serve aqui: ela responde VERDADEIRO para setor nulo de proposito, e numa
 -- SOMA isso vaza toda linha sem setor do espaco.
 create or replace function public.saldo_efetivado_da_conta(p_conta uuid, p_ate date)
@@ -3126,7 +3126,7 @@ begin
     raise exception 'conta de espaco pessoal nao concilia nesta fase' using errcode = '22023';
   end if;
 
-  --  ALCADA. 🔴 `public.tem_verbo` NAO EXISTE nesta base -- o idioma e
+  --  ALCADA. ATENCAO `public.tem_verbo` NAO EXISTE nesta base -- o idioma e
   -- `espacos_onde_posso` (0032:95), que ja curto-circuita para o dono
   -- (0032:108-109). `coalesce(..., false)` e obrigatorio: argumento nulo faz a
   -- comparacao devolver NULL e `if not NULL` nao entra no ramo.
@@ -3203,7 +3203,7 @@ begin
   -- predicado da policy, entao para quem tem escopo de SETOR ela devolve um
   -- saldo RECORTADO -- e o fechamento assinaria uma DIFERENCA FALSA no
   -- historico auditado, com nome e hora de quem conferiu em cima.
-  -- 🔴 Exigir so na abertura nao protege nada: `fechar_conciliacao` e chamavel
+  -- ATENCAO Exigir so na abertura nao protege nada: `fechar_conciliacao` e chamavel
   -- direto, com o id de uma conciliacao que outra pessoa abriu.
   if not coalesce(v_espaco in (select public.espacos_escopo_tudo()), false) then
     raise exception 'conciliacao exige escopo de empresa inteira' using errcode = '55000';
@@ -3431,7 +3431,7 @@ Expected: FAIL — `column "dia_fechamento" of relation "contas" does not exist`
 ```sql
 --  BLOCO 7 -- CARTAO DE CREDITO COM FATURA (12.5)
 --
--- ⚠️ CARTAO JA EXISTE: `contas.tipo = 'cartao'` (0002_enums.sql:10), com
+-- CUIDADO CARTAO JA EXISTE: `contas.tipo = 'cartao'` (0002_enums.sql:10), com
 -- `incluir_no_saldo_geral`. Esta fase ESTENDE, nao substitui -- o tipo
 -- continua, e as colunas nascem NULAVEIS para que todo cartao ja cadastrado
 -- siga valido e `AddContaDialog` (COMPARTILHADO com o app Pessoal) siga
@@ -3494,7 +3494,7 @@ grant execute on function public.ciclo_do_cartao(smallint, date) to authenticate
 - [ ] **Step 4: Escrever a tabela `fatura_de_cartao`, no mesmo `BLOCO 7`**
 
 ```sql
--- ⚠️ O NOME E `fatura_de_cartao`, NAO `faturas`. `public.faturas` (0060) e o
+-- CUIDADO O NOME E `fatura_de_cartao`, NAO `faturas`. `public.faturas` (0060) e o
 -- documento de VENDA AO CLIENTE; esta e o extrato do cartao. Sao coisas
 -- diferentes e o vocabulario da tela depende de continuarem diferentes.
 --
@@ -3512,7 +3512,7 @@ create table public.fatura_de_cartao (
   vencimento       date not null,
   total            numeric(14,2) not null default 0,
 
-  --  PAGAR A FATURA E UMA TRANSFERENCIA (spec §10/§12), nunca dois lancamentos
+  --  PAGAR A FATURA E UMA TRANSFERENCIA (spec  10/ 12), nunca dois lancamentos
   -- soltos que se anulam. Estas duas colunas sao carimbadas pela T10, por
   -- `pagar_fatura_de_cartao` -- aqui elas so nascem.
   paga_em          timestamptz,
@@ -3918,7 +3918,7 @@ migration inteira. **Este bloco começa na função.**
 -- que ninguem amarra, que a DRE conta como receita E como despesa, e que
 -- somem do extrato de uma das contas se alguem apagar so um deles.
 --
--- ⚠️ A COLUNA `transacoes.transferencia_id` E O INDICE DELA NASCEM NO BLOCO 0,
+-- CUIDADO A COLUNA `transacoes.transferencia_id` E O INDICE DELA NASCEM NO BLOCO 0,
 -- nao aqui. Ver a nota da T2: a T9 le a coluna antes desta tarefa existir.
 create or replace function public.transferir_entre_contas(
   p_origem    uuid,
@@ -3975,7 +3975,7 @@ begin
   end if;
 
   --  ALCADA: o verbo e `lancar`, o mesmo de criar os dois lancamentos a mao.
-  -- 🔴 NAO ha verbo novo para transferencia, e isso e deliberado: a 0066 tem
+  -- ATENCAO NAO ha verbo novo para transferencia, e isso e deliberado: a 0066 tem
   -- DUAS instrucoes e NADA MAIS (55P04), e acrescentar uma terceira agora
   -- obrigaria a reabrir uma migration ja provada.
   if not coalesce(
@@ -4019,7 +4019,7 @@ grant execute on function public.transferir_entre_contas(uuid, uuid, numeric, da
 - [ ] **Step 4: Escrever `pagar_fatura_de_cartao`, no mesmo `BLOCO 8`**
 
 ```sql
---  PAGAR A FATURA E UMA TRANSFERENCIA (spec §10), nunca dois lancamentos
+--  PAGAR A FATURA E UMA TRANSFERENCIA (spec  10), nunca dois lancamentos
 -- soltos. Vive AQUI, e nao no BLOCO 7, porque depende de
 -- `transferir_entre_contas` -- e `fatura_de_cartao` e SELADA, entao sem esta
 -- funcao a fatura nasceria impagavel: exatamente o defeito do verbo que "ficou
@@ -4474,7 +4474,7 @@ Expected: FAIL — `relation "public.fornecedores" does not exist`.
 ```sql
 --  BLOCO 8A -- FORNECEDORES, A CONTRAPARTE DE 12.3
 --
--- ⚠️ TABELA NOVA, e NAO uma generalizacao de `public.clientes` (0052:69).
+-- CUIDADO TABELA NOVA, e NAO uma generalizacao de `public.clientes` (0052:69).
 -- Cliente tem funil (`oportunidades`), proposta e contrato; fornecedor nao tem
 -- nada disso. Fundir os dois carregaria o cadastro de VENDAS para dentro do
 -- contas a pagar e, na direcao inversa, faria todo fornecedor aparecer na
@@ -4547,7 +4547,7 @@ create policy fornecedores_delete on public.fornecedores
   for delete to authenticated
   using (espaco_id in (select public.espacos_meus_como_dono()));
 
--- 🔴 O GRANT. SEM ESTA LINHA A TABELA NASCE COM QUATRO POLICIES E NENHUMA
+-- ATENCAO O GRANT. SEM ESTA LINHA A TABELA NASCE COM QUATRO POLICIES E NENHUMA
 -- PORTA, e as policies nunca sao alcancadas: o Postgres recusa por privilegio
 -- ANTES de olhar policy, e toda gravacao morre com 42501.
 --
@@ -4559,14 +4559,14 @@ create policy fornecedores_delete on public.fornecedores
 -- cliente TEM DE DECLARAR `grant select, insert, update, delete ... to
 -- authenticated`". A irma `clientes` faz exatamente isso em `0052:269`.
 --
--- ⚠️ GRANT FINO DEPOIS DO MARTELO, e aqui o "martelo" e o revoke da 0055 que
+-- CUIDADO GRANT FINO DEPOIS DO MARTELO, e aqui o "martelo" e o revoke da 0055 que
 -- ja aconteceu: este grant vem DEPOIS das policies de proposito, para que
 -- ninguem o mova para antes de um revoke futuro e o perca em silencio.
--- 🔴 E o `M-D` NAO cobre este caso -- `fornecedores` esta deliberadamente fora
+-- ATENCAO E o `M-D` NAO cobre este caso -- `fornecedores` esta deliberadamente fora
 -- da lista dele. Quem cobre e o `M-N`.
 grant select, insert, update, delete on public.fornecedores to authenticated;
 
--- ⚠️ ESTA TABELA NAO E SELADA, e a decisao e consciente: o servico do cliente
+-- CUIDADO ESTA TABELA NAO E SELADA, e a decisao e consciente: o servico do cliente
 -- (`lib/services/fornecedores.ts`) e um CRUD, sem RPC no contrato. Selar sem
 -- porta faria o cadastro nascer impossivel de criar -- o mesmo defeito do
 -- verbo que ficou inalcancavel por OMISSAO. Por isso a assercao M-D (BLOCO M)
@@ -4593,11 +4593,11 @@ create index idx_transacoes_fornecedor
 -- `transacoes` e quem REFERENCIA, e o alvo e `uq_fornecedores_espaco_id`,
 -- criado acima. Precedente literal: `oportunidades` -> `clientes` (0052:161).
 --
--- ⚠️ `match simple` (o default) e o que faz o caso comum funcionar: com
+-- CUIDADO `match simple` (o default) e o que faz o caso comum funcionar: com
 -- `fornecedor_id` nulo a constraint e satisfeita sem consultar nada, e a
 -- maioria esmagadora dos lancamentos e assim.
 --
--- 🔴 `on delete set null (fornecedor_id)` -- COM A LISTA DE COLUNAS. Sem ela o
+-- ATENCAO `on delete set null (fornecedor_id)` -- COM A LISTA DE COLUNAS. Sem ela o
 -- Postgres tentaria anular TAMBEM `espaco_id`, que e `not null`, e apagar um
 -- fornecedor viraria 23502 na cara de quem apagou. A forma com lista existe
 -- desde o PG 15; producao e 17.6 e o PGlite e 18.3 -- medido nos dois.
@@ -4990,17 +4990,17 @@ Expected: FAIL — `function public.posicao_de_caixa(uuid) does not exist`.
 -- o servidor aplica o menor dos dois. Numa empresa com historico, a tela soma
 -- as primeiras mil linhas e mostra o numero errado SEM ERRO NENHUM.
 --
--- 🔴 AS TRES COPIAM O PREDICADO DA POLICY DE `select` DE `transacoes`
+-- ATENCAO AS TRES COPIAM O PREDICADO DA POLICY DE `select` DE `transacoes`
 -- (0032:286-296), literal. Funcao `security definer` roda como dona da tabela
 -- e NAO passa por RLS: sem o predicado, ela devolve o que a policy esconderia.
--- 🔴 E `posso_no_setor` (0060:594) NAO serve aqui: ela responde VERDADEIRO
+-- ATENCAO E `posso_no_setor` (0060:594) NAO serve aqui: ela responde VERDADEIRO
 -- para setor nulo DE PROPOSITO ("item sem setor nao e item de OUTRO setor"), e
 -- numa SOMA isso vaza toda linha sem setor do espaco. A assercao M-G (BLOCO M)
 -- barra a chamada.
 
 --  BLOCO 1 DA TELA -- saldo por conta e consolidado.
 --
--- ⚠️ ESTA E A UNICA DAS TRES QUE **NAO** RECORTA TRANSFERENCIA, e o motivo e
+-- CUIDADO ESTA E A UNICA DAS TRES QUE **NAO** RECORTA TRANSFERENCIA, e o motivo e
 -- de dominio: uma transferencia MOVE dinheiro entre duas contas de verdade.
 -- Recorta-la aqui faria os dois saldos mentirem. A DRE e a projecao recortam
 -- porque la a pergunta e "quanto a empresa ganhou/gastou", e transferencia nao
@@ -5065,7 +5065,7 @@ grant execute on function public.posicao_de_caixa(uuid) to authenticated;
 ```sql
 --  BLOCO 2 DA TELA -- o aging, que era a aba Pendencias.
 --
--- 🔴 AS FAIXAS SAO AS DE `app/src/lib/aging.ts:33-47`, e sao CINCO. Os ids e
+-- ATENCAO AS FAIXAS SAO AS DE `app/src/lib/aging.ts:33-47`, e sao CINCO. Os ids e
 -- os limites abaixo sao copia literal de `faixaDe()` -- uma spec anterior
 -- inventou faixas diferentes e custou uma auditoria. Duas implementacoes da
 -- mesma regra so se sustentam se a regra estiver escrita num lugar so, e o
@@ -5097,7 +5097,7 @@ as $fn$
     where t.espaco_id = p_espaco
       and t.tipo = p_tipo
       and not t.efetivada
-      --  🔴 O RECORTE: transferencia nao e titulo a pagar nem a receber.
+      --  ATENCAO O RECORTE: transferencia nao e titulo a pagar nem a receber.
       and t.transferencia_id is null
       --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
       and t.espaco_id in (select public.espacos_meus())
@@ -5147,7 +5147,7 @@ grant execute on function public.titulos_por_faixa(uuid, public.tipo_transacao) 
 ```sql
 --  BLOCO 5 DA TELA -- as 13 semanas.
 --
--- 🔴 O RECORTE VALE AQUI: transferencia nao e entrada nem saida de caixa da
+-- ATENCAO O RECORTE VALE AQUI: transferencia nao e entrada nem saida de caixa da
 -- empresa, e sem o recorte ela infla OS DOIS lados da projecao -- o saldo
 -- acumulado fica certo por acidente e o volume de cada semana, errado.
 create or replace function public.projecao_de_caixa(
@@ -5167,7 +5167,7 @@ set search_path = ''
 as $fn$
   -- 0067 -- fluxo de caixa projetado, semana a semana (12.5)
   with hoje as (
-    --  🔴 `hoje_no_espaco` (0064:313), NUNCA `current_date` -- current_date e o
+    --  ATENCAO `hoje_no_espaco` (0064:313), NUNCA `current_date` -- current_date e o
     -- fuso da SESSAO, e a assercao M23 barra.
     select public.hoje_no_espaco(p_espaco) as d
   ),
@@ -5201,7 +5201,7 @@ as $fn$
     from public.transacoes t
     where t.espaco_id = p_espaco
       and not t.efetivada
-      --  🔴 O RECORTE.
+      --  ATENCAO O RECORTE.
       and t.transferencia_id is null
       and t.data <= (select ultima from janela)
       and public.saldo_do_titulo(t.id) > 0
@@ -5433,18 +5433,18 @@ Expected: FAIL — `relation "public.titulos_em_aberto" does not exist`.
 -- computada do PostgREST: para isso a assinatura teria de ser
 -- `saldo_do_titulo(transacoes)`, recebendo a LINHA. Sem esta view o cliente
 -- teria de derivar saldo a partir do embed reverso `titulo_baixas(...)` --
--- o que a spec §4.2 proibe ("saldo no cliente, NUNCA") e o que cai no teto de
+-- o que a spec  4.2 proibe ("saldo no cliente, NUNCA") e o que cai no teto de
 -- 1.000 linhas do PostgREST EM SILENCIO, porque o embed traz cada baixa como
 -- uma linha a mais do mesmo orcamento e `.limit(N)` nao vence o `db-max-rows`.
 --
--- 🔴 `security_invoker = true` E O PONTO INTEIRO DESTE BLOCO. View sem ele
+-- ATENCAO `security_invoker = true` E O PONTO INTEIRO DESTE BLOCO. View sem ele
 -- roda com os privilegios do DONO dela e NAO aplica a RLS de `transacoes` a
 -- quem consulta: vira uma PORTA LATERAL que devolve titulo de OUTRA empresa --
 -- sem erro, sem aviso, passando no lint, no build, na suite e na tela. E o
 -- mesmo modo de falha silencioso do `select` que sobreviveu na 0016/0055, com
 -- outra roupa.
 --
--- ⚠️ A VIEW NAO FILTRA, apesar do nome. Titulo recem-liquidado tem de continuar
+-- CUIDADO A VIEW NAO FILTRA, apesar do nome. Titulo recem-liquidado tem de continuar
 -- aparecendo com `saldo = 0` enquanto a pessoa ainda olha para a lista --
 -- sumir no meio da interacao e defeito de tela. Quem filtra e o chamador, e e
 -- por isso que `efetivada` e `transferencia_id` estao entre as colunas: sao os
@@ -5897,7 +5897,7 @@ Dentro do mesmo `do $$ ... end $$;` da T6, **antes** do `end $$;`:
     raise exception 'M-L: titulos_em_aberto sem security_invoker (ou inexistente)';
   end if;
 
-  --  ⚠️ O `M-K` NAO SE REPETE AQUI. Ele ja existe no BLOCO M, escrito pela T6,
+  --  CUIDADO O `M-K` NAO SE REPETE AQUI. Ele ja existe no BLOCO M, escrito pela T6,
   -- com o filtro `nivel = 1 and protegido`. Um SEGUNDO `M-K` no mesmo `do $$`
   -- seria duas verdades divergindo dentro do mesmo bloco -- e a versao sem
   -- `protegido` abortaria a migration em toda empresa que tenha um cargo de
