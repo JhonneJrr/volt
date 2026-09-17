@@ -1642,6 +1642,21 @@ begin
   return jsonb_build_object('saldo_restante', v_saldo, 'efetivada', (v_saldo <= 0));
 end;
 $fn$;
+
+--  AS DUAS PORTAS DE ESCRITA SAO QUALIFICADAS, como as outras nove RPCs desta
+-- fase. Sem estas quatro linhas elas executam pelo default de `PUBLIC`, que
+-- inclui `anon` -- nao e buraco explorável (com `auth.uid()` nulo,
+-- `espacos_onde_posso` devolve vazio e a porta fecha com 42501), mas e
+-- superficie nao qualificada e diverge do padrao de todas as irmas.
+--
+-- ATENCAO -- A ASSINATURA TEM DE BATER EXATAMENTE. `revoke`/`grant` com lista
+-- de tipos errada e NO-OP SILENCIOSO -- mesma familia da armadilha do
+-- `drop function`, que ja custou uma sobrecarga viva neste projeto.
+revoke all on function public.baixar_titulo(uuid, numeric, date, uuid, numeric, numeric, numeric, text, text) from public, anon;
+grant execute on function public.baixar_titulo(uuid, numeric, date, uuid, numeric, numeric, numeric, text, text) to authenticated;
+
+revoke all on function public.estornar_baixa(uuid) from public, anon;
+grant execute on function public.estornar_baixa(uuid) to authenticated;
 ```
 
 ⚠️ **`estornar_baixa` referencia `public.conciliacoes`, que nasce na T7**
