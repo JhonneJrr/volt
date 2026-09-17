@@ -44,6 +44,24 @@ corrigi-los. **Esses defeitos JÁ FORAM CORRIGIDOS no texto da Onda A acima.**
 **Continue lendo as justificativas dessas notas** — elas explicam *por que* cada
 armadilha existe, e isso vale. **Não refaça a correção.**
 
+### Rodada 2 de correções (16/09) — também já aplicada no texto
+
+Duas auditorias independentes sobre o plano acharam 11 críticos e 15
+importantes. **Todos estão corrigidos no texto abaixo.** O que mudou de forma,
+para quem já tinha lido a versão anterior:
+
+| Mudança | Onde |
+|---|---|
+| A view `titulos_em_aberto` passou a ser **lida** por T14, T15, T16, T21 e T23; o auxiliar `saldoDoTitulo` do cliente **não existe mais** | Interfaces, T14–T16, T21, T23 |
+| `transacoes.transferencia_id` nasce no **`BLOCO 0`**, antes de tudo — a T9 dependia de uma coluna da T10 | T2 (bloco 0), T9, T10 |
+| `SaldoDeTitulo` virou `ResultadoDeBaixa` e ninguém mais sintetiza `valor_de_face` | Interfaces, T14, T15 |
+| `BaixaInput.data` é `string \| null` desde a T14 (a emenda da T23 deixou de ser emenda de tipo) | T14, T23 |
+| `fornecedores` ganhou `ativo`, o `grant` que faltava e a FK composta que dá alvo ao índice | T11 |
+| `fechar_conciliacao` passou a exigir escopo `tudo`, como `abrir_conciliacao` | T8 |
+| Os quatro casos da prova viram permanentes, e o `RASCUNHO-titulo-baixas.sql` **morre na T3** | T3, T5, T16 |
+| `where nivel = 1 and protegido` é o idioma **em todos os lugares**, e o `M-K` existe **uma vez só** | T6, T13 |
+| As fábricas de teste moram em `app/tests/helpers/financeiro-fabricas.ts` (não é `.spec.ts`, então importar é permitido) | T2 em diante |
+
 Duas divergências que **permanecem abertas** e são decisão do dono, não defeito:
 
 - **Dívida 245:** o mockup aprovado **não desenha o bloco de aging** — ele é
@@ -213,16 +231,18 @@ public.baixar_titulo(
 ) returns jsonb   -- {baixa_id, saldo_restante, efetivada}
 public.estornar_baixa(p_baixa uuid) returns jsonb   -- {saldo_restante, efetivada}
 
--- T10
+-- T8
 public.abrir_conciliacao(p_conta uuid, p_data date, p_saldo_banco numeric) returns uuid
 public.fechar_conciliacao(p_conciliacao uuid) returns jsonb  -- {diferenca, fechada_em}
 
--- T12
+-- T10
 public.transferir_entre_contas(
   p_origem uuid, p_destino uuid, p_valor numeric, p_data date, p_descricao text
 ) returns jsonb   -- {transferencia_id, saida_id, entrada_id}
+public.pagar_fatura_de_cartao(p_fatura uuid, p_conta_origem uuid, p_data date)
+  returns jsonb   -- o MESMO {transferencia_id, saida_id, entrada_id}
 
--- T13
+-- T12
 public.posicao_de_caixa(p_espaco uuid) returns table (
   conta_id uuid, nome text, tipo public.tipo_conta, saldo_efetivado numeric,
   saldo_projetado numeric, entra_no_total boolean
@@ -239,9 +259,32 @@ public.projecao_de_caixa(p_espaco uuid, p_semanas integer) returns table (
 -- para quem le. Sem isso a view vira porta lateral com os privilegios do dono,
 -- e o vazamento entre empresas e SILENCIOSO.
 create view public.titulos_em_aberto with (security_invoker = true) as ...
--- colunas: id, espaco_id, setor_id, conta_id, tipo, data (vencimento),
---          descricao, valor (face), saldo, efetivada, fornecedor_id
+-- colunas, NESTA ordem e com ESTES nomes (a view e a fonte da verdade do tipo
+-- `TituloEmAberto`; qualquer outro nome de coluna e defeito):
+--   id, espaco_id, setor_id, conta_id, tipo, data (vencimento), descricao,
+--   valor (face), saldo, efetivada, fornecedor_id, transferencia_id
 ```
+
+🔴 **QUEM LÊ A VIEW, e por que a lista é fechada.** A view foi acrescentada
+depois que a Onda C já estava escrita, e a primeira redação deste plano a criou
+sem ligar ninguém nela — defeito **silencioso**: passa no lint, no build, na
+suíte e na tela, e só aparece quando a empresa cruza 1.000 linhas entre títulos
+e baixas, quando o a-pagar e o a-receber passam a somar **uma amostra**, com um
+número plausível e menor que o real. **É dinheiro errado, não tela errada.**
+
+| Quem | O que lê dela | Tarefa |
+|---|---|---|
+| `TituloEmAberto` | a forma do tipo, coluna por coluna | T14 |
+| `listarTitulosEmAberto` | `.from('titulos_em_aberto')`, **sem embed de baixas** | T15 |
+| `projecaoFimDoMes` | o `saldo` de cada pendente | T16 |
+| `TitulosPorFaixa` (bloco 2) | a lista por faixa, com `conta_id` e `saldo` | T21 |
+| `ContasPage` — "Conferir" | `conta_id` e `saldo` do título clicado | T23 |
+
+🔴 **Não existe `saldoDoTitulo` no cliente.** Somar baixas no navegador viola a
+spec §4.2 e cai no teto de 1.000 linhas do PostgREST em silêncio — o embed
+reverso `titulo_baixas(...)` traz cada baixa como uma linha a mais do mesmo
+orçamento, e `.limit(N)` **não** vence o `db-max-rows`. Quem soma é o banco, em
+`public.saldo_do_titulo(uuid)`, e a view é como esse número chega ao cliente.
 
 ### Funções que JÁ existem e que este plano usa (não reinventar)
 
@@ -324,8 +367,11 @@ export interface BaixaInput {
   fitid?: string | null;
 }
 
-// Uma linha de `public.titulos_em_aberto` (T12-bis). `valor_de_face` e `saldo`
+// Uma linha de `public.titulos_em_aberto` (T12-bis). `valor` (face) e `saldo`
 // vem os DOIS da view: e a diferenca entre eles que a tela mostra.
+// 🔴 UMA forma so, e ela e COPIA DA VIEW, coluna por coluna. Nao ha
+// `valor_de_face` e nao ha `criado_em`: a view nao tem nem um nem outro, e um
+// campo que a view nao devolve chega `undefined` na tela sem erro nenhum.
 export interface TituloEmAberto {
   id: string;
   espaco_id: string;
@@ -334,14 +380,19 @@ export interface TituloEmAberto {
   tipo: 'entrada' | 'saida';
   data: string;              // o VENCIMENTO
   descricao: string;
-  valor_de_face: number;
-  saldo: number;
+  valor: number;             // o valor de FACE (`transacoes.valor`)
+  saldo: number;             // face - principal baixado - desconto
   efetivada: boolean;
   fornecedor_id: string | null;
+  transferencia_id: string | null;
 }
 
 // O retorno de `baixar_titulo` / `estornar_baixa` (T4). NAO traz valor de face:
 // quem precisa dos dois numeros le a view.
+// 🔴 Este e o UNICO nome deste tipo. Nao existe `SaldoDeTitulo`, e nenhum
+// servico sintetiza `valor_de_face` somando a baixa com o saldo restante --
+// num titulo que ja teve baixa parcial antes, essa conta devolve um face
+// MENOR que o real e envenena o cache da tela.
 export interface ResultadoDeBaixa {
   baixa_id?: string;         // ausente no estorno
   saldo_restante: number;
@@ -536,13 +587,32 @@ git commit -m "feat(financeiro): verbos baixar_titulo e conciliar_banco (0066, p
 ### Task 2: A tabela `titulo_baixas`, selada e com RLS
 
 **Files:**
-- Create: `supabase/migrations/0067_contas.sql` (primeiro bloco)
+- Create: `supabase/migrations/0067_contas.sql` (`BLOCO 0` e `BLOCO 1`)
+- Create: `app/tests/helpers/financeiro-fabricas.ts`
 - Test: `app/tests/migration-0067-baixas.spec.ts`
 
 **Interfaces:**
 - Consumes: T1 (os verbos existem).
-- Produces: `public.titulo_baixas` com as colunas e índices do contrato;
-  tabela **selada** (sem `insert/update/delete` para `authenticated`).
+- Produces:
+  - `public.transacoes.transferencia_id uuid` — **nulável**, com índice
+    (`BLOCO 0`);
+  - `public.titulo_baixas` com as colunas e índices do contrato; tabela
+    **selada** (sem `insert/update/delete` para `authenticated`) (`BLOCO 1`);
+  - `app/tests/helpers/financeiro-fabricas.ts` — as fábricas que **cinco**
+    arquivos de teste desta fase compartilham.
+
+🔴 **Por que `transferencia_id` nasce AQUI e não na T10.** A RPC
+`gerar_fatura_de_cartao` (T9) soma o ciclo com `and t.transferencia_id is null`,
+e o Step 5 da T9 **roda** esse teste. Na ordem escrita, a T9 vem antes da T10:
+a coluna não existiria e o teste morreria com `42703`. O perigo não é o
+vermelho — é o conserto curto: quem vê `42703` onde o plano promete verde
+**apaga a perna `and t.transferencia_id is null`**, e aí o pagamento da fatura
+entra na fatura seguinte, calado. **Coluna de schema nasce no bloco de schema.**
+A T10 fica com o que é dela: a RPC e o recorte no cliente.
+
+⚠️ **O `BLOCO 0` NÃO cria `fornecedor_id`** — essa coluna continua no `BLOCO 8A`
+(T11), junto da tabela que ela referencia, e nenhuma tarefa anterior à T11 a
+menciona.
 
 🔴 **O achado mais caro das duas auditorias mora aqui.** `0016:95-96` deixou
 armado um `alter default privileges ... grant select, ...`, e `0055:97-98`
@@ -550,21 +620,163 @@ revogou dali **só** `insert, update, delete`. **O `select` sobrevive.** Sem
 `enable row level security`, esta tabela nasce legível **entre empresas** — e
 isso passa no lint, no build, na suíte e na tela.
 
-- [ ] **Step 1: Escrever o teste do vazamento ANTES da tabela**
+- [ ] **Step 1: Escrever o arquivo de fábricas que CINCO specs desta fase usam**
+
+🔴 **A Global Constraint proíbe importar de um `.spec.ts`** (isso registra os
+`test()` dele de novo). E **doze** fábricas desta fase são usadas em cinco
+arquivos. Sem um lugar comum, cada uma seria reescrita idêntica três vezes, e a
+terceira cópia divergiria da primeira sem ninguém notar. O lugar comum é este
+arquivo — ele **não** é um `.spec.ts`, mora ao lado de `pglite-rls.ts`, e é onde
+T3, T4, T5, T23 e T25 acrescentam o que precisarem.
+
+```ts
+// app/tests/helpers/financeiro-fabricas.ts
+import { randomUUID } from 'node:crypto';
+import type { PGlite } from '@electric-sql/pglite';
+import { criarUsuario } from './pglite-rls';
+
+/**
+ * As fabricas da fase Contas (setor 12), num lugar so.
+ *
+ * 🔴 NAO E UM `.spec.ts` DE PROPOSITO: importar de um spec registra os `test()`
+ * dele de novo na suite que importa (ver o cabecalho de
+ * `migration-0064.spec.ts`). Este arquivo tem zero `test()`.
+ *
+ * Elas escrevem como SUPERUSUARIO, e isso e deliberado: `titulo_baixas`,
+ * `conciliacoes` e `fatura_de_cartao` sao SELADAS para `authenticated`, e o
+ * dono da tabela passa por cima da RLS -- e assim que se semeia o cenario que
+ * a policy vai ser obrigada a recortar.
+ */
+
+export interface EspacoSemeado {
+  espaco: string;
+  dono: string;
+  conta: string;
+}
+
+/** Espaco de EMPRESA (nunca pessoal) com dono e uma conta de banco. */
+export async function espacoDeEmpresa(db: PGlite, nome: string): Promise<EspacoSemeado> {
+  const dono = await criarUsuario(db, {
+    email: `dono-${randomUUID().slice(0, 8)}@fase12.local`,
+  });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ($1, false) returning id`,
+    [nome],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
+    [esp[0].id, dono],
+  );
+  const { rows: cta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, saldo_inicial)
+     values ($1, 'Banco', 'banco', 0) returning id`,
+    [esp[0].id],
+  );
+  return { espaco: esp[0].id, dono, conta: cta[0].id };
+}
+
+export interface CenarioDeTitulo extends EspacoSemeado {
+  titulo: string;
+}
+
+/** Um titulo a receber, pendente, no espaco dado. `valor` e o valor de FACE. */
+export async function semearTituloEm(
+  db: PGlite,
+  e: EspacoSemeado,
+  valor: number,
+): Promise<CenarioDeTitulo> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.transacoes
+       (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, criado_por)
+     values ($1, $2, $3, 'entrada', 'Mensalidade', date '2026-09-30', false, $4)
+     returning id`,
+    [e.espaco, e.conta, valor, e.dono],
+  );
+  return { ...e, titulo: rows[0].id };
+}
+
+/**
+ * Dois espacos distintos, com uma baixa gravada no PRIMEIRO. E o cenario do
+ * teste de vazamento: o dono do A tem de ver a linha, o do B tem de ver zero.
+ */
+export async function semearDoisEspacosComBaixa(
+  db: PGlite,
+  nomeA = 'Acme 067',
+  nomeB = 'Beta 067',
+): Promise<{
+  a: CenarioDeTitulo;
+  b: CenarioDeTitulo;
+  baixaDoA: string;
+}> {
+  const a = await semearTituloEm(await espacoDeEmpresa(db, nomeA), 1000);
+  const b = await semearTituloEm(await espacoDeEmpresa(db, nomeB), 1000);
+  const baixaDoA = await baixarDireto(db, a, { principal: 300 });
+  return { a, b, baixaDoA };
+}
+
+/**
+ * Insere no livro de baixas DIRETO (sem RPC), como superusuario. Serve aos
+ * testes de tabela e de RLS; os testes de ALCADA usam `baixar_titulo`.
+ * 🔴 `data_baixa` e SEMPRE explicita: a coluna e `not null` e **sem default**
+ * na 0067 -- omiti-la da `23502`.
+ */
+export async function baixarDireto(
+  db: PGlite,
+  c: CenarioDeTitulo,
+  o: { principal: number; juros?: number; multa?: number; desconto?: number; data?: string },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.titulo_baixas
+       (espaco_id, transacao_id, data_baixa, valor_principal, juros, multa, desconto,
+        conta_id, origem, criado_por)
+     values ($1, $2, coalesce($3::date, date '2026-09-20'), $4, $5, $6, $7, $8, 'manual', $9)
+     returning id`,
+    [c.espaco, c.titulo, o.data ?? null, o.principal, o.juros ?? 0, o.multa ?? 0,
+     o.desconto ?? 0, c.conta, c.dono],
+  );
+  return rows[0].id;
+}
+
+/** O saldo do titulo como TEXTO (`numeric` chega string; comparar numero mente). */
+export async function saldoDe(db: PGlite, titulo: string): Promise<string | null> {
+  const { rows } = await db.query<{ s: string | null }>(
+    'select public.saldo_do_titulo($1)::text as s', [titulo],
+  );
+  return rows[0].s;
+}
+
+export async function efetivadaDe(db: PGlite, titulo: string): Promise<boolean> {
+  const { rows } = await db.query<{ efetivada: boolean }>(
+    'select efetivada from public.transacoes where id = $1', [titulo],
+  );
+  return rows[0].efetivada;
+}
+
+export async function contarBaixas(db: PGlite, titulo: string): Promise<number> {
+  const { rows } = await db.query<{ n: number }>(
+    'select count(*)::int as n from public.titulo_baixas where transacao_id = $1', [titulo],
+  );
+  return rows[0].n;
+}
+```
+
+- [ ] **Step 2: Escrever o teste do vazamento ANTES da tabela**
 
 ```ts
 // app/tests/migration-0067-baixas.spec.ts
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
+import { semearDoisEspacosComBaixa } from './helpers/financeiro-fabricas';
 
 test('12.1: baixa do espaco A NAO e legivel por quem so pertence ao espaco B', async () => {
   const db = await bancoComMigrationsReais();
-  // ⚠️ `criarUsuario` recebe um OBJETO de opcoes (helpers/pglite-rls.ts:171),
-  // nunca a string solta. Ele insere em `auth.users` e dispara o gatilho REAL
-  // de signup (perfil + 12 categorias + a conta "Carteira").
-  const a = await criarUsuario(db, { email: 'a@teste.dev' });
-  const b = await criarUsuario(db, { email: 'b@teste.dev' });
-  const cenario = await semearDoisEspacosComBaixa(db, a, b);
+  // ⚠️ As fabricas chamam `criarUsuario` com um OBJETO de opcoes
+  // (`helpers/pglite-rls.ts:171`), nunca a string solta. Ele insere em
+  // `auth.users` e dispara o gatilho REAL de signup (perfil + 12 categorias +
+  // a conta "Carteira").
+  const cenario = await semearDoisEspacosComBaixa(db);
+  const a = cenario.a.dono;
+  const b = cenario.b.dono;
 
   // ANCORA POSITIVA: o dono do espaco A LE a propria baixa.
   await comoUsuario(db, a, async () => {
@@ -583,18 +795,17 @@ test('12.1: baixa do espaco A NAO e legivel por quem so pertence ao espaco B', a
 
 test('12.1: titulo_baixas e SELADA -- escrita direta recusa com 42501', async () => {
   const db = await bancoComMigrationsReais();
-  const a = await criarUsuario(db, { email: 'a@teste.dev' });
-  const cenario = await semearDoisEspacosComBaixa(db, a, null);
+  const { a } = await semearDoisEspacosComBaixa(db);
 
-  await comoUsuario(db, a, async () => {
+  await comoUsuario(db, a.dono, async () => {
     // Tabela SELADA: o Postgres recusa ANTES de olhar policy, entao 42501 e o
     // certo aqui -- e `affectedRows === 0` e que estaria errado.
     const erro = await erroDe(() =>
       db.query(
         `insert into public.titulo_baixas
            (espaco_id, transacao_id, data_baixa, valor_principal, conta_id, origem)
-         values ($1, $2, current_date, 10, $3, 'manual')`,
-        [cenario.espacoA, cenario.tituloDoA, cenario.contaDoA],
+         values ($1, $2, date '2026-09-20', 10, $3, 'manual')`,
+        [a.espaco, a.titulo, a.conta],
       ),
     );
     expect(erro?.code).toBe('42501');
@@ -603,16 +814,12 @@ test('12.1: titulo_baixas e SELADA -- escrita direta recusa com 42501', async ()
 });
 ```
 
-⚠️ A fábrica `semearDoisEspacosComBaixa` é escrita nesta tarefa, copiando o
-padrão de `migration-0060.spec.ts`. **Não importe de um `.spec.ts`** — isso
-registra os `test()` dele de novo.
-
-- [ ] **Step 2: Rodar e ver falhar**
+- [ ] **Step 3: Rodar e ver falhar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-baixas.spec.ts`
 Expected: FAIL — `relation "public.titulo_baixas" does not exist`.
 
-- [ ] **Step 3: Escrever o primeiro bloco da `0067`**
+- [ ] **Step 4: Escrever o `BLOCO 0` e o `BLOCO 1` da `0067`**
 
 ```sql
 -- 0067_contas.sql -- fase Contas (setor 12: 12.1, 12.3, 12.4, 12.5)
@@ -621,6 +828,30 @@ Expected: FAIL — `relation "public.titulo_baixas" does not exist`.
 -- republicacoes -> concessoes -> ASSERCOES (sempre por ultimo).
 
 begin;
+
+--  BLOCO 0 -- AS COLUNAS NOVAS DE `transacoes` QUE OUTROS BLOCOS JA LEEM
+--
+-- 🔴 ESTA COLUNA NASCE AQUI, E O MOTIVO E DE ORDEM DE EXECUCAO.
+-- `gerar_fatura_de_cartao` (BLOCO 7) soma o ciclo com
+-- `and t.transferencia_id is null`, e o teste dela RODA antes de o BLOCO 8
+-- existir. Corpo plpgsql nao resolve coluna no `create function`, entao a
+-- funcao seria criada sem erro -- mas a primeira EXECUCAO morre com 42703, e o
+-- conserto curto (apagar a perna do recorte) faz o pagamento da fatura entrar
+-- na fatura SEGUINTE, calado. Coluna de schema nasce no bloco de schema.
+--
+-- ⚠️ NULAVEL e SEM default: toda linha que ja existe continua valida e continua
+-- fora do recorte. Criar INDICE UNICO novo em `transacoes` esta PROIBIDO
+-- (aviso 2 da 0054) -- este e um indice comum, parcial, e e o que o recorte
+-- `transferencia_id is null` e a busca pelas duas pernas usam.
+alter table public.transacoes
+  add column if not exists transferencia_id uuid;
+
+comment on column public.transacoes.transferencia_id is
+  'Amarra as DUAS pernas de uma transferencia entre contas (12.5): elas nascem e morrem juntas com o mesmo valor aqui. 🔴 E O DISCRIMINADOR DO RECORTE: a DRE, o fluxo de caixa e a apuracao EXCLUEM toda linha com este campo preenchido -- transferencia nao e receita nem despesa, e sem o recorte ela infla os dois lados. O saldo POR CONTA, ao contrario, INCLUI as duas pernas: o dinheiro andou de verdade. Quem ESCREVE aqui e `transferir_entre_contas` (BLOCO 8), nunca o cliente.';
+
+create index idx_transacoes_transferencia
+  on public.transacoes (transferencia_id)
+  where transferencia_id is not null;
 
 --  BLOCO 1 -- O LIVRO DE BAIXAS (12.1 e 12.3)
 --
@@ -712,16 +943,37 @@ recorte**: o `select` de `transacoes` já é filtrado pela policy dela para o
 usuário corrente, então o `exists` só enxerga título que a pessoa alcança. É
 isso que mantém as duas regras em **um** lugar.
 
-- [ ] **Step 4: Rodar e ver passar**
+- [ ] **Step 5: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-baixas.spec.ts`
 Expected: `2 passed`.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Rodar os specs que a coluna nova do `BLOCO 0` pode tocar**
+
+Run, um de cada vez:
+```
+cd app && npx playwright test --project=unit tests/filtro-transacoes.spec.ts
+cd app && npx playwright test --project=unit tests/migration-0024.spec.ts
+```
+Expected: verdes. A coluna é **nulável e sem default**: nada que existe hoje
+muda de comportamento. 🔴 Vermelho aqui é regressão de schema — **parar e
+relatar**, não ajustar a asserção.
+
+⚠️ **A partir desta tarefa, `app/tests/prova-titulo-baixas.spec.ts` fica
+VERMELHO, e isso é esperado.** Ele aplica à mão o
+`supabase/experimentos/RASCUNHO-titulo-baixas.sql`, cujo
+`create table if not exists public.titulo_baixas` acaba de virar **no-op**: a
+tabela viva passa a ser a da `0067`, que tem `data_baixa not null` **sem
+default**, e a fábrica do rascunho insere sem essa coluna (`23502`). **Quem
+conserta é a T3, no Step 6** — e é lá que o rascunho morre. Não invente conserto
+aqui, e **não rode `--project=unit` inteiro antes da T3**.
+
+- [ ] **Step 7: Commit**
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-baixas.spec.ts
-git commit -m "feat(financeiro): livro de baixas com RLS e selagem -- a tabela nova nasceria legivel entre empresas sem isto (0067 bloco 1)"
+git add supabase/migrations/0067_contas.sql app/tests/migration-0067-baixas.spec.ts \
+        app/tests/helpers/financeiro-fabricas.ts
+git commit -m "feat(financeiro): livro de baixas com RLS e selagem, e transferencia_id no bloco de schema antes de quem o le (0067 blocos 0 e 1)"
 ```
 
 ---
@@ -730,12 +982,16 @@ git commit -m "feat(financeiro): livro de baixas com RLS e selagem -- a tabela n
 
 **Files:**
 - Modify: `supabase/migrations/0067_contas.sql` (acrescenta o bloco 2)
+- Modify: `app/tests/helpers/financeiro-fabricas.ts` (acrescenta duas fábricas)
+- Modify: `app/tests/prova-titulo-baixas.spec.ts` (passa a rodar contra a `0067`)
+- Delete: `supabase/experimentos/RASCUNHO-titulo-baixas.sql`
 - Test: `app/tests/migration-0067-saldo.spec.ts`
 
 **Interfaces:**
-- Consumes: T2 (`titulo_baixas` existe).
+- Consumes: T2 (`titulo_baixas` existe, as fábricas existem).
 - Produces: `public.saldo_do_titulo(p_transacao uuid) returns numeric`;
-  `efetivada` mantida por gatilho; as quatro pernas de contenção.
+  `efetivada` mantida por gatilho; as quatro pernas de contenção; e a prova
+  descartável de 16/09 convertida em **prova permanente** contra a `0067`.
 
 🔴 **O gatilho de projeção é `after ... on titulo_baixas`, NUNCA em
 `transacoes`.** Um gatilho em `transacoes` forçaria todo lançamento manual a
@@ -744,12 +1000,64 @@ nascem `true`"*), quebrando `features/gastos/useGastosData.ts:205` e
 `features/carteira/useCarteiraData.ts:91`, e mudando o comportamento do app
 Pessoal — contra a decisão do dono. **Linha sem baixa nenhuma nunca é tocada.**
 
-- [ ] **Step 1: Escrever os testes do saldo e das quatro pernas**
+- [ ] **Step 1: Acrescentar ao helper as duas fábricas que a contenção exige**
+
+Ao fim de `app/tests/helpers/financeiro-fabricas.ts`:
+
+```ts
+/**
+ * Um espaco PESSOAL com dono, conta e um titulo. E o cenario da perna 1 da
+ * contencao: o app Pessoal esta fora desta fase por decisao do dono, e e o
+ * gatilho -- nao a tela -- que o mantem fora.
+ */
+export async function semearTituloPessoal(
+  db: PGlite,
+  valor: number,
+  o: { efetivada?: boolean } = {},
+): Promise<CenarioDeTitulo> {
+  const dono = await criarUsuario(db, {
+    email: `pessoa-${randomUUID().slice(0, 8)}@fase12.local`,
+  });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Pessoal 067', true) returning id`,
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
+    [esp[0].id, dono],
+  );
+  const { rows: cta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo) values ($1, 'Carteira 067', 'carteira')
+     returning id`, [esp[0].id],
+  );
+  const { rows: t } = await db.query<{ id: string }>(
+    `insert into public.transacoes
+       (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, criado_por)
+     values ($1, $2, $3, 'entrada', 'Pessoal', date '2026-09-30', $4, $5) returning id`,
+    [esp[0].id, cta[0].id, valor, o.efetivada ?? false, dono],
+  );
+  return { espaco: esp[0].id, dono, conta: cta[0].id, titulo: t[0].id };
+}
+
+/** Atalho: espaco de empresa novo + um titulo de `valor` nele. */
+export async function semearTitulo(
+  db: PGlite,
+  valor: number,
+  nome = `Acme ${randomUUID().slice(0, 4)}`,
+): Promise<CenarioDeTitulo> {
+  return semearTituloEm(await espacoDeEmpresa(db, nome), valor);
+}
+```
+
+- [ ] **Step 2: Escrever os testes do saldo e das quatro pernas**
 
 ```ts
 // app/tests/migration-0067-saldo.spec.ts
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, erroDe } from './helpers/pglite-rls';
+import {
+  baixarDireto as baixar, efetivadaDe, saldoDe as saldo,
+  semearTitulo, semearTituloPessoal,
+} from './helpers/financeiro-fabricas';
 
 test('12.1: o desconto ABATE o saldo e o titulo liquida', async () => {
   const db = await bancoComMigrationsReais();
@@ -790,7 +1098,7 @@ test('12.1: baixa maior que o saldo e RECUSADA (22023)', async () => {
 
 test('12.1: baixa em espaco PESSOAL e RECUSADA -- o app Pessoal nao muda', async () => {
   const db = await bancoComMigrationsReais();
-  const c = await semearTitulo(db, 1000, { pessoal: true });
+  const c = await semearTituloPessoal(db, 1000);
   const erro = await erroDe(() => baixar(db, c, { principal: 100 }));
   expect(erro?.code).toBe('22023');
   await db.close();
@@ -809,22 +1117,23 @@ test('12.1: baixa com conta de OUTRO espaco e RECUSADA', async () => {
 
 test('12.1: lancamento SEM baixa nenhuma continua intocado (o app Pessoal)', async () => {
   const db = await bancoComMigrationsReais();
-  const c = await semearTitulo(db, 1000, { pessoal: true, efetivada: true });
+  const c = await semearTituloPessoal(db, 1000, { efetivada: true });
   // O gatilho vive em titulo_baixas: sem baixa, ninguem toca em `efetivada`.
   const { rows } = await db.query<{ efetivada: boolean; valor: string }>(
     'select efetivada, valor from public.transacoes where id = $1', [c.titulo],
   );
   expect(rows[0]).toMatchObject({ efetivada: true, valor: '1000.00' });
+  expect(await efetivadaDe(db, c.titulo)).toBe(true);
   await db.close();
 });
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [ ] **Step 3: Rodar e ver falhar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-saldo.spec.ts`
 Expected: FAIL — `function public.saldo_do_titulo(uuid) does not exist`.
 
-- [ ] **Step 3: Escrever o bloco 2 da `0067`**
+- [ ] **Step 4: Escrever o bloco 2 da `0067`**
 
 ```sql
 --  BLOCO 2 -- O SALDO, A PROJECAO E A CONTENCAO
@@ -958,16 +1267,79 @@ create trigger tg_titulo_baixas_projetar
   for each row execute function public.tg_titulo_baixas_projetar();
 ```
 
-- [ ] **Step 4: Rodar e ver passar**
+- [ ] **Step 5: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-saldo.spec.ts`
 Expected: `6 passed`.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: 🔴 Matar o `RASCUNHO-titulo-baixas.sql` e rodar a prova contra a `0067`**
+
+**O estado medido:** `app/tests/prova-titulo-baixas.spec.ts:48-52` aplica à mão
+`supabase/experimentos/RASCUNHO-titulo-baixas.sql`, e esse arquivo faz três
+coisas que, **depois da T2 e desta tarefa**, corrompem o que a `0067` acabou de
+construir:
+
+1. `create table **if not exists** public.titulo_baixas` → **no-op**. A tabela
+   viva é a da `0067`, que tem `data_baixa date not null` **sem default**,
+   enquanto o rascunho tinha `default current_date`. A fábrica `baixar` do spec
+   (`:296-304`) insere **sem** a coluna → **`23502`**, e a prova inteira morre.
+2. `create or replace function public.saldo_do_titulo(uuid)` → **substitui** a
+   função do `BLOCO 2` por uma que **não subtrai o desconto**. Silencioso.
+3. `create or replace function public.projetar_efetivada()` mais
+   `create trigger trg_projetar_efetivada` → um **segundo** gatilho de projeção
+   sobre a mesma tabela, ao lado do `tg_titulo_baixas_projetar`; e
+   `drop policy if exists titulo_baixas_select` seguido de um `create policy`
+   com predicado diferente do da `0067`.
+
+**A correção é remover o rascunho do caminho, não remendar a fábrica.** Faça,
+nesta ordem:
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-saldo.spec.ts
-git commit -m "feat(financeiro): saldo do titulo, projecao de efetivada e as quatro pernas de contencao (0067 bloco 2)"
+git rm supabase/experimentos/RASCUNHO-titulo-baixas.sql
+```
+
+E em `app/tests/prova-titulo-baixas.spec.ts`:
+
+- apague a função `aplicarRascunho` (`:47-52`), o `import` de `readFileSync`,
+  `join` e `pastaDasMigrations` que só ela usava, e a linha
+  `await aplicarRascunho(db);` de `banco()` (`:348`);
+- troque a fábrica `baixar` (`:296-304`) pela do helper, que **manda a data**:
+
+```ts
+import { baixarDireto } from './helpers/financeiro-fabricas';
+
+/** Insere no livro de baixas como o motor faria. Devolve o id da baixa.
+ *  🔴 `data_baixa` VAI EXPLICITA: a coluna da `0067` e `not null` e **sem
+ *  default** (o rascunho tinha `default current_date`, e o rascunho morreu). */
+async function baixar(db: PGlite, c: Cenario, titulo: string, valor: number): Promise<string> {
+  return baixarDireto(
+    db,
+    { espaco: c.espaco, dono: c.gestor, conta: c.conta, titulo },
+    { principal: valor, data: '2026-09-20' },
+  );
+}
+```
+
+- troque o cabeçalho do arquivo: ele deixa de ser *"PROVA DESCARTAVEL — ISTO
+  NAO E TESTE DE PRODUCAO"* e passa a ser a **prova permanente** da spec §13.1,
+  com o aviso de que P1, P2 e P3 ainda medem o comportamento **quebrado** e que
+  a **T5 vira o sinal dos três**;
+- em `P0`, a asserção do saldo continua `700` (a baixa é de principal puro, sem
+  desconto), e a da FK continua lendo `titulo_baixas_transacao_id_fkey` — a
+  `0067` gera o **mesmo** nome default para a mesma coluna.
+
+Run: `cd app && npx playwright test --project=unit tests/prova-titulo-baixas.spec.ts`
+Expected: `5 passed` (P0 a P4), **sem** o rascunho no disco. 🔴 Se P1, P2 ou P3
+ficar vermelho **aqui**, pare e relate: eles medem produção **antes** das
+republicações, e produção ainda não mudou.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add supabase/migrations/0067_contas.sql app/tests/migration-0067-saldo.spec.ts \
+        app/tests/helpers/financeiro-fabricas.ts app/tests/prova-titulo-baixas.spec.ts
+git rm --cached supabase/experimentos/RASCUNHO-titulo-baixas.sql 2>/dev/null || true
+git commit -m "feat(financeiro): saldo do titulo, projecao de efetivada e as quatro pernas de contencao -- e a prova passa a rodar contra a 0067, sem o rascunho (0067 bloco 2)"
 ```
 
 ---
@@ -988,12 +1360,58 @@ git commit -m "feat(financeiro): saldo do titulo, projecao de efetivada e as qua
 (T2) e nasce sem `insert`. A auditoria pegou exatamente isso na revisão 1 da
 spec.
 
-- [ ] **Step 1: Escrever os testes de alçada e de estorno**
+- [ ] **Step 1: Acrescentar `semearTituloComCargos` ao helper de fábricas**
+
+Ao fim de `app/tests/helpers/financeiro-fabricas.ts`:
+
+```ts
+export interface CenarioComCargos extends CenarioDeTitulo {
+  /** Dono do espaco: escopo `tudo`, todos os verbos (0032:108-109). */
+  comVerbo: string;
+  /** Cargo de escopo `setor` SEM `baixar_titulo` nem `conciliar_banco`. */
+  semVerbo: string;
+  setor: string;
+}
+
+/**
+ * Um titulo de 1.000 num espaco de empresa, mais DOIS usuarios: o dono (que
+ * tem o verbo por ser dono) e um operador de setor que NAO tem.
+ *
+ * ⚠️ `cargos.permissoes` e COLUNA ARRAY (`0030:86-87`) --
+ * `public.cargo_permissoes` NAO existe nesta base.
+ */
+export async function semearTituloComCargos(db: PGlite): Promise<CenarioComCargos> {
+  const sufixo = randomUUID().slice(0, 8);
+  const base = await espacoDeEmpresa(db, `Acme cargos ${sufixo}`);
+  const semVerbo = await criarUsuario(db, { email: `op-${sufixo}@fase12.local` });
+
+  const { rows: st } = await db.query<{ id: string }>(
+    `insert into public.setores (espaco_id, nome) values ($1, 'Financeiro') returning id`,
+    [base.espaco],
+  );
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1, 'Operador', 'setor', '{lancar,anexar_nota,editar_proprio}'::public.permissao_cargo[])
+     returning id`, [base.espaco],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1, $2, 'membro', $3, $4)`,
+    [base.espaco, semVerbo, cg[0].id, st[0].id],
+  );
+
+  const c = await semearTituloEm(base, 1000);
+  return { ...c, comVerbo: base.dono, semVerbo, setor: st[0].id };
+}
+```
+
+- [ ] **Step 2: Escrever os testes de alçada e de estorno**
 
 ```ts
 // app/tests/migration-0067-rpc-baixa.spec.ts
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
+import { efetivadaDe as efetivada, saldoDe as saldo, semearTituloComCargos } from './helpers/financeiro-fabricas';
 
 test('12.1: quem NAO tem baixar_titulo e recusado', async () => {
   const db = await bancoComMigrationsReais();
@@ -1007,10 +1425,14 @@ test('12.1: quem NAO tem baixar_titulo e recusado', async () => {
   });
   // ANCORA POSITIVA: quem TEM o verbo consegue.
   await comoUsuario(db, c.comVerbo, async () => {
-    const { rows } = await db.query<{ baixar_titulo: { saldo_restante: string } }>(
+    const { rows } = await db.query<{ baixar_titulo: { saldo_restante: number } }>(
       'select public.baixar_titulo($1, 100, current_date, $2)', [c.titulo, c.conta],
     );
-    expect(rows[0].baixar_titulo.saldo_restante).toBe('900.00');
+    // 🔴 `numeric` DENTRO de `jsonb` volta NUMERO, nao string: `jsonb_build_object`
+    // grava o valor como numero JSON e o driver o entrega parseado. Isto e o
+    // inverso de `returns numeric` (a funcao `saldo_do_titulo`), que volta
+    // STRING -- e e por isso que `saldoDe()` faz `::text` antes de comparar.
+    expect(rows[0].baixar_titulo.saldo_restante).toBe(900);
   });
   await db.close();
 });
@@ -1033,12 +1455,12 @@ test('12.1: estornar devolve o saldo e desfaz a projecao', async () => {
 });
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [ ] **Step 3: Rodar e ver falhar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-rpc-baixa.spec.ts`
 Expected: FAIL — `function public.baixar_titulo(...) does not exist`.
 
-- [ ] **Step 3: Escrever o bloco 3 da `0067`**
+- [ ] **Step 4: Escrever o bloco 3 da `0067`**
 
 ```sql
 --  BLOCO 3 -- A PORTA DE ESCRITA
@@ -1176,21 +1598,40 @@ end;
 $fn$;
 ```
 
-⚠️ **`estornar_baixa` referencia `public.conciliacoes`, criada na T10.** Numa
-transação só isso é erro de ordem. **Ordem obrigatória dentro da `0067`:** o
-bloco de `conciliacoes` (T10) entra **antes** deste. Quem executar T4 antes de
-T10 cria a tabela `conciliacoes` vazia (só o `create table`) neste bloco e a T10
-acrescenta RLS e RPCs — **nunca** deixe a referência pendurada.
+⚠️ **`estornar_baixa` referencia `public.conciliacoes`, que nasce na T7**
+(`BLOCO 4`, inserido **antes** do `BLOCO 5`) — **não** na T10, que é a
+transferência.
 
-- [ ] **Step 4: Rodar e ver passar**
+**A criação desta função NÃO depende disso.** Corpo `plpgsql` **não resolve
+nome de tabela** no `create function`: o `check_function_bodies` só confere
+sintaxe, e `estornar_baixa` é criada sem erro com `public.conciliacoes` ainda
+inexistente. **A posição no arquivo é indiferente para a criação.**
+
+O que **não** é indiferente é a **execução**: o segundo teste desta tarefa
+(`estornar devolve o saldo e desfaz a projecao`) chama a RPC, o corpo roda, e
+sem a tabela ele morre com `42P01`. Logo:
+
+🔴 **O segundo teste desta tarefa fica VERMELHO até a T7, e isso é o estado
+esperado.** A T7 é quem o deixa verde (Step 6 dela). **Não** crie aqui um
+`create table public.conciliacoes` reduzido para "adiantar" — duas definições da
+mesma tabela na mesma transação dariam `42P07`, e o teste de forma da T7
+(`create table public.conciliacoes` aparece **exatamente uma vez**) existe
+justamente para pegar isso.
+
+- [ ] **Step 5: Rodar e ver o estado esperado**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-rpc-baixa.spec.ts`
-Expected: `2 passed`.
+Expected: `1 passed, 1 failed` — o primeiro teste (alçada) verde; o segundo
+(estorno) vermelho com `relation "public.conciliacoes" does not exist`. 🔴
+**Qualquer outro resultado é defeito**: um segundo verde significa que alguém
+criou a tabela fora do `BLOCO 4`, e dois vermelhos significam que a alçada
+quebrou.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-rpc-baixa.spec.ts
+git add supabase/migrations/0067_contas.sql app/tests/migration-0067-rpc-baixa.spec.ts \
+        app/tests/helpers/financeiro-fabricas.ts
 git commit -m "feat(financeiro): baixar_titulo e estornar_baixa -- a unica porta de escrita do livro selado (0067 bloco 3)"
 ```
 
@@ -1200,12 +1641,27 @@ git commit -m "feat(financeiro): baixar_titulo e estornar_baixa -- a unica porta
 
 **Files:**
 - Modify: `supabase/migrations/0067_contas.sql` (acrescenta o bloco 5)
+- Modify: `app/tests/helpers/financeiro-fabricas.ts` (recebe as fábricas de
+  contrato/fatura, hoje presas dentro de `prova-titulo-baixas.spec.ts`)
+- Modify: `app/tests/prova-titulo-baixas.spec.ts` (**P1, P2 e P3 com o sinal
+  trocado** — spec §13.1)
 - Test: `app/tests/migration-0067-republicacoes.spec.ts`
 
 **Interfaces:**
-- Consumes: T3 (`saldo_do_titulo`), T4 (as RPCs).
+- Consumes: T3 (`saldo_do_titulo`, a prova já rodando contra a `0067`), T4 (as
+  RPCs).
 - Produces: `emitir_fatura`, `cancelar_fatura` e `emitir_credito_de_fatura`
-  ensinadas a ler saldo, com **uma** assinatura viva cada.
+  ensinadas a ler saldo, com **uma** assinatura viva cada; e os **quatro** casos
+  da prova (P1–P4 — o P4 é da T16) provando o modelo CONSERTADO.
+
+🔴 **Os quatro casos da prova são permanentes, e três deles viram aqui.**
+A spec §13.1 manda: *"a D3 com baixa parcial, o void com baixa parcial, o teto do
+crédito e a projeção. Hoje passam provando que o modelo quebra; depois, provando
+que foi consertado."* P1, P2 e P3 medem exatamente as três funções que esta
+tarefa republica — deixá-los medindo o comportamento velho os tornaria
+**vermelhos por estarem certos ao contrário**, e os três portões que mandam
+rodar o projeto `unit` inteiro (T6 Step 4, T13 Step 10, T26) prometem verde. O
+Step 7 desta tarefa é onde isso fecha.
 
 🔴 **Esta é a tarefa mais perigosa do plano.** Três funções que estão em
 produção há dias. Leia inteiro antes de escrever uma linha.
@@ -1228,33 +1684,91 @@ de descobrir depois.
 `emitir_fatura` tem **duas** na história: nove tipos hoje (`0064:5019`), sete na
 `0060:2118`. **Dropar a de nove.**
 
-- [ ] **Step 1: Escrever os testes — os três caminhos que apagam título**
+- [ ] **Step 1: Mover as fábricas de contrato e fatura para o helper**
+
+`app/tests/prova-titulo-baixas.spec.ts` já tem, escritas e provadas em 16/09,
+as seis fábricas que esta tarefa e a T25 precisam: `montarCenario` (`:67-127`),
+`dataSql` (`:128`), `vigorar` (`:136`), `contratoVigenteComPlano` (`:147`),
+`contratoDePedidoAprovado` (`:192`), `emitir` (`:239`) e `faturaDoNumero`
+(`:286`). 🔴 **Importar de um `.spec.ts` é proibido** — registra os `test()`
+dele de novo. **Mova-as** (recorte, não copie) para
+`app/tests/helpers/financeiro-fabricas.ts`, exportando cada uma, e faça o spec
+da prova importá-las de lá. Nada muda de corpo: é o mesmo código, no lugar onde
+dois arquivos podem alcançá-lo.
+
+Acrescente, ainda no helper, as duas que faltam:
+
+```ts
+/** Uma fatura EMITIDA com um titulo de `valor` dentro. Reusa `montarCenario`
+ *  + `contratoVigenteComPlano` + `emitir` (as tres movidas acima). */
+export async function semearFaturaEmitida(
+  db: PGlite, valor = 1000,
+): Promise<{ cenario: Cenario; fatura: string; titulo: string }> {
+  const cenario = await montarCenario(db);
+  const contrato = await contratoVigenteComPlano(db, cenario, valor);
+  const cobs = await cobrancas(db, contrato);
+  const r = await emitir(db, cenario, [cobs[0].id]);
+  const { rows } = await db.query<{ id: string }>(
+    `select fi.transacao_id as id from public.fatura_itens fi where fi.fatura_id = $1`,
+    [r.fatura_id],
+  );
+  return { cenario, fatura: r.fatura_id, titulo: rows[0].id };
+}
+
+/** A mesma fatura, mas com UMA retencao aplicada -- e ela que prova que a
+ *  republicacao partiu da 0062 e nao da 0060 (`retencoes_mantidas` no retorno). */
+export async function semearFaturaComRetencao(
+  db: PGlite, valor = 1000,
+): Promise<{ cenario: Cenario; fatura: string; titulo: string }> {
+  const f = await semearFaturaEmitida(db, valor);
+  await db.query(
+    `insert into public.fatura_retencoes (fatura_id, tributo, base, aliquota, valor)
+     values ($1, 'irrf', $2, 1.5, $3)`,
+    [f.fatura, valor, Number((valor * 0.015).toFixed(2))],
+  );
+  return f;
+}
+
+/** Uma baixa PARCIAL num titulo de fatura, pela RPC (alcada de verdade). */
+export async function baixarParcial(
+  db: PGlite, c: Cenario, titulo: string, valor: number,
+): Promise<string> {
+  const { rows } = await db.query<{ r: { baixa_id: string } }>(
+    `select public.baixar_titulo($1, $2, date '2026-09-20', $3) as r`,
+    [titulo, valor, c.conta],
+  );
+  return rows[0].r.baixa_id;
+}
+```
+
+⚠️ **Confira `public.fatura_retencoes` no arquivo antes de escrever a segunda.**
+Se as colunas divergirem, **o DDL vence** — leia `0062_fiscal.sql` e ajuste os
+nomes aqui, registrando no relatório o que leu. Não invente coluna.
+
+- [ ] **Step 2: Escrever os testes — os três caminhos que apagam título**
 
 ```ts
 // app/tests/migration-0067-republicacoes.spec.ts
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, erroDe } from './helpers/pglite-rls';
+import {
+  baixarParcial, contratoVigenteComPlano, emitir, montarCenario,
+  semearFaturaComRetencao, semearFaturaEmitida,
+} from './helpers/financeiro-fabricas';
 
-test('12.1/D3: emitir_fatura MANTEM a parcela cujo titulo tem baixa', async () => {
-  const db = await bancoComMigrationsReais();
-  const c = await semearContratoComPedido(db);
-  // ANCORA POSITIVA: sem baixa, a D3 neutraliza as quatro parcelas.
-  const semBaixa = await emitir(db, c.contratoLimpo);
-  expect(semBaixa.parcelas_neutralizadas).toBe(4);
-
-  await baixarParcial(db, c.titulo, 300);
-  const comBaixa = await emitir(db, c.contrato);
-  // A parcela com dinheiro dentro e MANTIDA e CONTADA -- nunca apagada.
-  expect(comBaixa.parcelas_mantidas).toBeGreaterThanOrEqual(1);
-  const { rows } = await db.query('select id from public.titulo_baixas');
-  expect(rows).toHaveLength(1);           // a baixa sobreviveu
-  await db.close();
-});
+/**
+ * 🔴 O CASO DA D3 NAO ESTA NESTE ARQUIVO, e a ausencia e deliberada: ele e o
+ * `P2` de `prova-titulo-baixas.spec.ts`, que ja monta o unico cenario capaz de
+ * exerce-la (contrato VINDO DE PEDIDO APROVADO -- o unico caminho que deixa
+ * `pedido_parcelas` vivas) e ja tem o contraste entre baixa TOTAL e PARCIAL que
+ * localiza o defeito com precisao. O Step 7 desta tarefa vira o sinal dele.
+ * Reescrever aqui uma segunda D3, mais pobre, seria duas verdades divergindo.
+ */
 
 test('12.1: cancelar_fatura RECUSA titulo com baixa, com objecao de dominio', async () => {
   const db = await bancoComMigrationsReais();
   const c = await semearFaturaEmitida(db);
-  await baixarParcial(db, c.titulo, 300);
+  await baixarParcial(db, c.cenario, c.titulo, 300);
 
   const erro = await erroDe(() => db.query('select public.cancelar_fatura($1)', [c.fatura]));
   expect(erro?.code).toBe('55000');
@@ -1313,12 +1827,13 @@ test('12.1: emitir_credito_de_fatura MANTEVE o retorno da 0062 (Fiscal nao regre
 });
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [ ] **Step 3: Rodar e ver falhar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-republicacoes.spec.ts`
-Expected: FAIL — a D3 apaga o título com baixa (é o defeito medido na prova).
+Expected: FAIL — `cancelar_fatura` anula a fatura com baixa e o crédito estoura
+o saldo real (são os defeitos medidos na prova).
 
-- [ ] **Step 3: Escrever o bloco 5 da `0067`**
+- [ ] **Step 4: Escrever o bloco 5 da `0067`**
 
 Para **cada** uma das três: `drop function if exists` com a assinatura exata da
 tabela acima, seguido do `create or replace` com o corpo **copiado da versão
@@ -1376,12 +1891,16 @@ viva** e o marcador `-- 0067 ` na primeira linha, alterando **apenas**:
 ⚠️ **`v_saldo_titulo` passa a vir de `public.saldo_do_titulo(v_titulo)`** nas
 comparações de teto, **não** de `transacoes.valor`.
 
-- [ ] **Step 4: Rodar e ver passar**
+⚠️ **`emitir_fatura` passa a devolver `parcelas_mantidas`** no `jsonb` de
+retorno, ao lado de `parcelas_neutralizadas`. É o número que a nota acima
+promete ("ela MANTEM, CONTA e DEVOLVE"), e é o que o P2 vai ler.
+
+- [ ] **Step 5: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-republicacoes.spec.ts`
-Expected: `5 passed`.
+Expected: `4 passed`.
 
-- [ ] **Step 5: Rodar a suíte das fases anteriores — a rede anti-regressão**
+- [ ] **Step 6: Rodar a suíte das fases anteriores — a rede anti-regressão**
 
 Run, **um de cada vez**, nunca em paralelo:
 ```
@@ -1392,11 +1911,129 @@ npx playwright test --project=unit tests/migration-0064.spec.ts
 Expected: todos verdes. 🔴 **Qualquer vermelho aqui é regressão de produção —
 parar e relatar, não consertar por cima.**
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: 🔴 Virar o sinal de P1, P2 e P3 — spec §13.1**
+
+Neste momento `app/tests/prova-titulo-baixas.spec.ts` está **vermelho nos três**,
+e eles estão vermelhos **por estarem certos ao contrário**: mediam produção
+antes das republicações, e produção acabou de mudar. Vire cada um, mantendo a
+âncora positiva e o nome do caso.
+
+**P1 — `emitir_credito_de_fatura` (`:403-479`).** Hoje ele prova que a guarda 10
+é cega ao livro. Passa a provar o teto real e a perna `titulo_removido`:
+
+```ts
+test('P1 (consertado): o teto do credito usa o SALDO REAL, e titulo com baixa NAO e removido', async () => {
+  const db = await banco();
+  const c = await montarCenario(db);
+  const contrato = await contratoVigenteComPlano(db, c, 1000);
+  const cb = await cobrancas(db, contrato);
+
+  // ── (a) ANCORA POSITIVA: credito DENTRO do saldo real continua passando. ──
+  const rA = await emitir(db, c, [cb[1].id]);
+  const faturaA = await faturaDoNumero(db, c, rA.numero);
+  const tA = (await titulosDa(db, faturaA))[0];
+  expect(tA.valor).toBe('1000.00');
+  await baixar(db, c, tA.id, 300);
+  expect(await saldo(db, tA.id)).toBe('700.00');
+
+  const cr = await creditar(db, c, faturaA, tA.id, 100);
+  expect(cr.efeito).toBe('titulo_reduzido');
+  expect(await linhaDoTitulo(db, tA.id)).toEqual({ valor: '900.00', efetivada: false });
+  expect(await saldo(db, tA.id)).toBe('600.00');
+
+  // ── (b) O DEFEITO NAO VOLTA: 1.000 excede o saldo real de 700. ────────────
+  const rB = await emitir(db, c, [cb[2].id]);
+  const faturaB = await faturaDoNumero(db, c, rB.numero);
+  const tB = (await titulosDa(db, faturaB))[0];
+  await baixar(db, c, tB.id, 300);
+  const e = await erroDe(() => creditar(db, c, faturaB, tB.id, 1000));
+  //  A OBJECAO E DE DOMINIO, e vem ANTES de qualquer delete: 55000, falando de
+  // RECEBIMENTO. 23001/23503 na cara do usuario e DEFEITO (spec §5).
+  expect(e.code).toBe('55000');
+  expect(e.message).toMatch(/recebid/i);
+  expect(CODIGOS_FK).not.toContain(e.code);
+
+  //  RELEITURA: o titulo continua la, a baixa tambem, nenhum credito gravado.
+  expect(await linhaDoTitulo(db, tB.id)).toEqual({ valor: '1000.00', efetivada: false });
+  expect(await contarBaixas(db, c.espaco)).toBe(2);
+
+  // ── (c) ANCORA DA GUARDA 10: ela CONTINUA levantando 55000 no caso dela. ──
+  const rC = await emitir(db, c, [cb[3].id]);
+  const faturaC = await faturaDoNumero(db, c, rC.numero);
+  const tC = (await titulosDa(db, faturaC))[0];
+  await db.query(`update public.transacoes set valor = 900 where id = $1`, [tC.id]);
+  expect((await erroDe(() => creditar(db, c, faturaC, tC.id, 100))).code).toBe('55000');
+});
+```
+
+🔴 **A perna `fkVirarCascade` sai do P1 e do P2.** Ela existia para medir o
+**modo silencioso** de um defeito que agora não existe: a RPC recusa por domínio
+antes de chegar ao `delete`, então trocar a FK por `cascade` não muda mais nada.
+Manter um cenário que adultera o schema num teste permanente é convidar um
+falso verde. **Apague `fkVirarCascade` (`:338-343`) e as duas chamadas.**
+
+**P2 — a D3 (`:483-571`).** O controle (sem baixa, quatro parcelas
+neutralizadas) e o contraste da baixa **total** ficam **idênticos** — os dois já
+passam. O bloco final, "o caso da baixa parcial", inverte:
+
+```ts
+  // ── o caso da baixa parcial (CONSERTADO) ─────────────────────────────────
+  //  ... `alvo`, `parc` e `t1` iguais ao que ja esta escrito ...
+  await baixar(db, c, t1, 300);
+  expect(await saldo(db, t1)).toBe('700.00');
+  expect(await linhaDoTitulo(db, t1)).toEqual({ valor: '1000.00', efetivada: false });
+
+  //  A D3 agora pergunta pelo LIVRO, nao so por `efetivada`: a parcela com
+  // R$ 300 dentro e MANTIDA e CONTADA. Faturar o contrato volta a ser possivel.
+  const cbAlvo = await cobrancas(db, alvo.contrato);
+  const rAlvo = await emitir(db, c, [cbAlvo[0].id]);
+  expect(rAlvo.parcelas_neutralizadas).toBe(3);
+  expect(rAlvo.parcelas_mantidas).toBe(1);
+
+  //  RELEITURA: a parcela baixada sobreviveu, as outras tres foram
+  // neutralizadas, e a baixa de R$ 300 continua no livro.
+  expect(await vivas(alvo.pedido)).toBe(1);
+  expect(await linhaDoTitulo(db, t1)).toEqual({ valor: '1000.00', efetivada: false });
+  expect(await contarBaixas(db, c.espaco)).toBe(2);
+```
+
+**P3 — `cancelar_fatura` (`:575-628`).** Hoje prova que a guarda 6 deixa passar.
+Passa a provar que ela recusa, com a mesma âncora de antes:
+
+```ts
+test('P3 (consertado): `cancelar_fatura` RECUSA a fatura cujo titulo tem baixa, com objecao de dominio', async () => {
+  // ... o mesmo cenario ja escrito, ate a baixa parcial de 300 ...
+  const e = await erroDe(() => anular(db, c, fatura));
+  expect(e.code).toBe('55000');
+  expect(e.message).toMatch(/recebid/i);
+  expect(CODIGOS_FK).not.toContain(e.code);
+
+  //  RELEITURA (a parte que importa): a fatura continua EMITIDA e o titulo
+  // continua vivo, com a baixa em cima.
+  const { rows } = await db.query<{ status: string }>(
+    `select status from public.faturas where id = $1`, [fatura],
+  );
+  expect(rows[0].status).toBe('emitida');
+  expect(await linhaDoTitulo(db, titulo)).not.toBeNull();
+  expect(await contarBaixas(db, c.espaco)).toBe(1);
+
+  //  ANCORA DA GUARDA: sem baixa nenhuma, a anulacao CONTINUA funcionando --
+  // senao este teste passaria com `cancelar_fatura` inteiramente morta.
+  const limpo = await emitir(db, c, [cb[2].id]);
+  expect(await anular(db, c, await faturaDoNumero(db, c, limpo.numero))).toBeGreaterThan(0);
+});
+```
+
+Run: `cd app && npx playwright test --project=unit tests/prova-titulo-baixas.spec.ts`
+Expected: `5 passed` (P0–P4; o P4 ainda é o caso **antigo** e continua verde
+porque `projecaoFimDoMes` só muda na T16).
+
+- [ ] **Step 8: Commit**
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-republicacoes.spec.ts
-git commit -m "feat(financeiro): as tres republicacoes ensinadas a ler saldo -- D3 mantem titulo com baixa, void recusa por dominio e o credito respeita o teto real (0067 bloco 5)"
+git add supabase/migrations/0067_contas.sql app/tests/migration-0067-republicacoes.spec.ts \
+        app/tests/helpers/financeiro-fabricas.ts app/tests/prova-titulo-baixas.spec.ts
+git commit -m "feat(financeiro): as tres republicacoes ensinadas a ler saldo, e os tres casos da prova com o sinal trocado (0067 bloco 5)"
 ```
 
 ---
@@ -1463,6 +2100,21 @@ begin
 
   --  M-C -- RLS LIGADA EM TODA TABELA NOVA. E o achado mais caro das duas
   -- auditorias, e o unico cujo modo de falha nao produz erro nenhum.
+  --
+  -- 🔴 A PERNA POSITIVA VEM PRIMEIRO, e ela nao e decoracao. Contar "quantas
+  -- estao SEM RLS" e uma assercao NEGATIVA: uma tabela que caiu fora da
+  -- transacao (ou que ninguem chegou a criar) conta ZERO e PASSA. Sem a
+  -- contagem de existencia abaixo, o `M-C` daria verde num banco que nao tem
+  -- nenhuma das quatro tabelas -- exatamente o cenario que ele existe para
+  -- pegar.
+  select count(*) into v_n
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'r'
+     and c.relname in ('titulo_baixas','conciliacoes','fatura_de_cartao','fornecedores');
+  if coalesce(v_n, 0) <> 4 then
+    raise exception 'M-C: esperava as 4 tabelas novas, achei %', v_n;
+  end if;
+
   select count(*) into v_n
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public'
@@ -1487,7 +2139,24 @@ begin
     raise exception 'M-K: % cargo(s) nivel 1 sem os verbos financeiros', v_n;
   end if;
 
-  --  M-D -- AS TABELAS NOVAS ESTAO SELADAS.
+  --  M-D -- AS TRES TABELAS SELADAS ESTAO SELADAS.
+  --
+  -- 🔴 PERNA POSITIVA PRIMEIRO, pelo mesmo motivo do M-C: "zero grants de
+  -- escrita" e verdade tambem para tabela que NAO EXISTE. O `select` das tres
+  -- e o que prova que ha o que medir -- e ele TEM de estar la, porque e o
+  -- `select` da 0016 que a 0055 NAO revogou (por isso a RLS do M-C importa).
+  -- ⚠️ `fornecedores` fica de fora das duas contagens de proposito: ela e a
+  -- unica NAO selada da fase (T11, CRUD por policy espelhando `clientes`).
+  select count(*) into v_n
+    from information_schema.role_table_grants
+   where table_schema = 'public'
+     and grantee = 'authenticated'
+     and privilege_type = 'SELECT'
+     and table_name in ('titulo_baixas','conciliacoes','fatura_de_cartao');
+  if coalesce(v_n, 0) <> 3 then
+    raise exception 'M-D: esperava as 3 tabelas seladas legiveis, achei %', v_n;
+  end if;
+
   select count(*) into v_n
     from information_schema.role_table_grants
    where table_schema = 'public'
@@ -1497,24 +2166,156 @@ begin
   if coalesce(v_n, 0) <> 0 then
     raise exception 'M-D: tabela nova com escrita direta liberada';
   end if;
+
+  --  M-N -- `fornecedores` E ESCREVIVEL. E o espelho do M-D, e ele existe
+  -- porque o modo de falha do lado de CA tambem e silencioso: sem o grant, o
+  -- cadastro nasce impossivel de criar e a policy de insert nunca e alcancada
+  -- (o Postgres recusa antes de olhar policy). Quatro verbos, os quatro.
+  select count(*) into v_n
+    from information_schema.role_table_grants
+   where table_schema = 'public'
+     and grantee = 'authenticated'
+     and privilege_type in ('SELECT','INSERT','UPDATE','DELETE')
+     and table_name = 'fornecedores';
+  if coalesce(v_n, 0) <> 4 then
+    raise exception 'M-N: fornecedores sem os 4 grants do CRUD, achei %', v_n;
+  end if;
 end $$;
 
 commit;
 ```
 
-- [ ] **Step 2: Provar M-A e M-B por sonda negativa**
+- [ ] **Step 2: Escrever `migration-0067-assercoes.spec.ts` — o arquivo que a T13 continua**
+
+🔴 **Este arquivo nasce AQUI.** A T13 acrescenta casos ao **fim** dele, e começa
+importando o que este Step escreve. Sem ele, a T13 abre com `ENOENT`.
+
+```ts
+// app/tests/migration-0067-assercoes.spec.ts
+/**
+ * O BLOCO M da `0067` aborta a migration quando alguma das redes cai. Este
+ * arquivo prova, do lado de FORA, que as redes existem no banco construido --
+ * e nao so no texto do plano.
+ *
+ * ⚠️ Ele NAO substitui a sonda negativa (Step 3): um teste que le o estado
+ * final nao prova que a assercao ABORTA. As duas coisas medem lados
+ * diferentes da mesma rede.
+ */
+import { expect, test } from 'playwright/test';
+import { bancoComMigrationsReais } from './helpers/pglite-rls';
+
+test('0067: as tres republicadas tem UMA assinatura viva cada (M-A)', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ proname: string; n: string }>(`
+    select p.proname, count(*)::text as n
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('emitir_fatura','cancelar_fatura','emitir_credito_de_fatura')
+     group by p.proname order by p.proname
+  `);
+  // ANCORA POSITIVA: as tres EXISTEM (senao o `every` abaixo passaria vazio).
+  expect(rows.map((r) => r.proname)).toEqual([
+    'cancelar_fatura', 'emitir_credito_de_fatura', 'emitir_fatura',
+  ]);
+  expect(rows.every((r) => r.n === '1')).toBe(true);
+  await db.close();
+});
+
+test('0067: as tres carregam o marcador `-- 0067 ` com UM espaco (M-B)', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ proname: string }>(`
+    select p.proname
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('emitir_fatura','cancelar_fatura','emitir_credito_de_fatura')
+       and pg_get_functiondef(p.oid) like '%-- 0067 %'
+  `);
+  // 🔴 `--  0067 ` (DOIS espacos) nao casa com o `like` e a migration abortaria
+  // inteira. O projeto usa `--  ` como estilo de comentario de bloco: veja
+  // `0064:2813` (comentario) contra `0064:2930` (marcador).
+  expect(rows).toHaveLength(3);
+  await db.close();
+});
+
+test('0067: as quatro tabelas novas nascem com RLS ligada (M-C)', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ relname: string; relrowsecurity: boolean }>(`
+    select c.relname, c.relrowsecurity
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public'
+       and c.relname in ('titulo_baixas','conciliacoes','fatura_de_cartao','fornecedores')
+     order by c.relname
+  `);
+  // ANCORA POSITIVA: as quatro tabelas EXISTEM.
+  expect(rows.map((r) => r.relname)).toEqual([
+    'conciliacoes', 'fatura_de_cartao', 'fornecedores', 'titulo_baixas',
+  ]);
+  expect(rows.every((r) => r.relrowsecurity)).toBe(true);
+  await db.close();
+});
+
+test('0067: as tres SELADAS nao dao insert/update/delete a authenticated (M-D)', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ table_name: string; privilege_type: string }>(`
+    select table_name, privilege_type from information_schema.role_table_grants
+     where table_schema = 'public' and grantee = 'authenticated'
+       and privilege_type in ('INSERT','UPDATE','DELETE')
+       and table_name in ('titulo_baixas','conciliacoes','fatura_de_cartao')
+  `);
+  // ANCORA POSITIVA: o `select` SOBREVIVEU (e o da 0016 que a 0055 nao revogou)
+  // -- se nem ele estivesse aqui, o `toHaveLength(0)` acima seria sobre o nada.
+  const { rows: leitura } = await db.query<{ n: string }>(`
+    select count(*)::text as n from information_schema.role_table_grants
+     where table_schema = 'public' and grantee = 'authenticated'
+       and privilege_type = 'SELECT'
+       and table_name in ('titulo_baixas','conciliacoes','fatura_de_cartao')
+  `);
+  expect(Number(leitura[0].n)).toBe(3);
+  expect(rows).toHaveLength(0);
+  await db.close();
+});
+
+test('0067: `fornecedores` NAO e selada, e isso e deliberado (a irma de `clientes`)', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ privilege_type: string }>(`
+    select privilege_type from information_schema.role_table_grants
+     where table_schema = 'public' and grantee = 'authenticated'
+       and table_name = 'fornecedores'
+     order by privilege_type
+  `);
+  // 🔴 O CRUD do cliente escreve DIRETO nesta tabela (nao ha RPC de fornecedor
+  // no contrato). Sem estes grants o cadastro nasce impossivel de criar -- o
+  // mesmo defeito do verbo que ficou "inalcancavel por OMISSAO".
+  expect(rows.map((r) => r.privilege_type)).toEqual([
+    'DELETE', 'INSERT', 'SELECT', 'UPDATE',
+  ]);
+  await db.close();
+});
+```
+
+- [ ] **Step 3: Provar M-A, M-B e M-C por sonda negativa**
 
 Não basta ver verde: **uma asserção que nunca aborta não é rede.** Para cada
-uma, quebre de propósito **no arquivo local**, rode, veja abortar, e desfaça:
+uma, quebre de propósito **no arquivo local**, rode
+`npx playwright test --project=unit tests/migration-0067-assercoes.spec.ts`,
+veja abortar, e desfaça:
 
 - comente o `drop function if exists` de `emitir_fatura` → **M-A aborta**,
   citando a duplicada;
 - apague o marcador `-- 0067 ` do corpo de uma delas → **M-B aborta**;
 - comente o `enable row level security` de `titulo_baixas` → **M-C aborta**.
 
+⚠️ **O `M-K` NÃO tem sonda negativa possível aqui, e a razão é medida:**
+`bancoComMigrationsReais()` sobe um banco **sem nenhum espaço**, logo **sem
+nenhum cargo** — `public.cargos` está vazia quando a `0067` roda, e o `M-K`
+conta zero e passa **vacuamente**. Quebrar o `BLOCO 9` de propósito continuaria
+dando zero. Quem prova o `BLOCO 9` é o **teste de unidade** da T13 (Step 2),
+que semeia um cargo nível 1 protegido **sem** os verbos e aplica o `update`
+extraído do arquivo. **Não escreva aqui uma sonda que não pode abortar.**
+
 Registrar no relatório da tarefa o que cada sonda disse. **Desfazer as três.**
 
-- [ ] **Step 3: Contar as instruções (ensaio a seco)**
+- [ ] **Step 4: Contar as instruções (ensaio a seco)**
 
 Run: um contador que liste as instruções da `0067` e compare com o arquivo.
 🔴 Em 01/08 o separador **descartou em silêncio** todo comando precedido de
@@ -1522,13 +2323,17 @@ comentário — reportou 14 quando eram 24, e teria criado a tabela **sem RLS, s
 policies e sem trigger**, com o log dizendo "sucesso". **Conferir a lista contra
 o arquivo é o que pega isso.** Registrar os dois números.
 
-- [ ] **Step 4: Rodar a Onda A inteira, projeto por projeto**
+- [ ] **Step 5: Rodar a Onda A inteira, projeto por projeto**
 
 Run: `npx playwright test --project=unit` (só o projeto `unit`, sozinho).
 Expected: verde, salvo a falha pré-existente conhecida de
 `eixo-saida-entrada.spec.ts:155`.
 
-- [ ] **Step 5: Commit**
+⚠️ **Se `prova-titulo-baixas.spec.ts` estiver vermelho aqui, a T3 (Step 6) ou a
+T5 (Step 7) ficou pela metade** — a prova é permanente desde a T3 e teve o sinal
+de P1/P2/P3 trocado na T5. **Volte àquele step**; não desabilite o arquivo.
+
+- [ ] **Step 6: Commit**
 
 ```bash
 git add supabase/migrations/0067_contas.sql app/tests/migration-0067-assercoes.spec.ts
@@ -1632,24 +2437,22 @@ Não são estilo; são o que existe no banco hoje:
   **selada**, e o índice `uq_conciliacoes_aberta` (uma conciliação aberta por
   conta). Desbloqueia o teste de estorno da T4.
 
-🔴 **A RESOLUÇÃO DA NOTA DE ORDEM DA T4 — leia antes de tocar no arquivo.**
+🔴 **A PENDÊNCIA QUE A T4 DEIXOU — leia antes de tocar no arquivo.**
 
-A nota da T4 diz *"numa transação só isso é erro de ordem"*. **Isso é impreciso,
-e a imprecisão importa:** o corpo de uma função **plpgsql não resolve nomes de
-tabela no `create function`** — o `check_function_bodies` só confere sintaxe.
-`estornar_baixa` é criada sem erro mesmo com `public.conciliacoes` ainda
-inexistente. **A posição no arquivo é indiferente para a CRIAÇÃO.**
+Corpo de função **plpgsql não resolve nome de tabela no `create function`** — o
+`check_function_bodies` só confere sintaxe. `estornar_baixa` (`BLOCO 3`, T4) foi
+criada sem erro mesmo com `public.conciliacoes` ainda inexistente. **A posição
+no arquivo é indiferente para a CRIAÇÃO.**
 
 O que **não** é indiferente é a **execução**: o segundo teste da T4
 (`estornar devolve o saldo e desfaz a projecao`) chama a RPC, o corpo roda, e
-sem a tabela ele morre com `42P01`. Logo:
+sem a tabela ele morre com `42P01`. **Esse teste está vermelho desde a T4, por
+desenho, e esta tarefa é quem o deixa verde** (Step 6).
 
-- **Se a T4 foi executada como escrita**, o spec da T4 está **vermelho agora**,
-  e esta tarefa é quem o deixa verde. É o estado esperado.
-- **Se quem executou a T4 usou a saída de emergência da nota** e deixou um
-  `create table public.conciliacoes` reduzido dentro do `BLOCO 3`, esta tarefa
-  **apaga esse stub** e deixa só o `BLOCO 4`. Duas definições da mesma tabela na
-  mesma transação dariam `42P07`.
+⚠️ **A T4 não manda criar stub nenhum**, e nada nesta onda deve criar. Se mesmo
+assim houver um `create table public.conciliacoes` reduzido dentro do `BLOCO 3`
+— porque alguém "adiantou" —, esta tarefa **apaga esse stub** e deixa só o
+`BLOCO 4`: duas definições da mesma tabela na mesma transação dariam `42P07`.
 
 O Step 1 mede em qual dos dois estados o arquivo está, e o teste de forma do
 Step 2 (`create table public.conciliacoes` aparece **exatamente uma vez** e
@@ -1666,8 +2469,9 @@ grep -n "^--  BLOCO" supabase/migrations/0067_contas.sql
 
 Anote as duas saídas no relatório da tarefa.
 - **Zero linhas** no primeiro grep → estado esperado; siga.
-- **Uma linha, dentro do `BLOCO 3`** → apague esse `create table` inteiro (só
-  ele) antes do Step 4; o `BLOCO 4` abaixo é quem recria a tabela.
+- **Uma linha, dentro do `BLOCO 3`** → alguém adiantou um stub que a T4 não
+  pede; apague esse `create table` inteiro (só ele) antes do Step 4, e o
+  `BLOCO 4` abaixo é quem cria a tabela.
 - **Duas ou mais linhas** → 🔴 **parar e relatar.** Alguém já mexeu no arquivo
   fora deste plano.
 
