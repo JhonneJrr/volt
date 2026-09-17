@@ -118,7 +118,16 @@ test('12.4: `data_referencia` recusa nulo -- a guarda de periodo fechado depende
   const db = await bancoComMigrationsReais();
   const a = await espacoDeEmpresa(db, 'Acme 068');
   // ANCORA POSITIVA: COM data, a linha entra.
-  expect(await semearConciliacao(db, a)).toBeTruthy();
+  const primeira = await semearConciliacao(db, a);
+  expect(primeira).toBeTruthy();
+
+  //  A ANCORA E FECHADA ANTES DO INSERT NULO, e isso NAO e higiene: deixada
+  // ABERTA, ela colide com a linha abaixo em `uq_conciliacoes_aberta`. Hoje o
+  // teste passaria assim (o `23502` do not-null chega primeiro), mas se o
+  // `not null` CAISSE o erro viraria `23505` apontando para o indice -- o teste
+  // continuaria vermelho pelo motivo ERRADO, e o diagnostico mandaria quem
+  // ler para o lugar errado.
+  await db.query('update public.conciliacoes set fechada_em = now() where id = $1', [primeira]);
 
   const erro = await erroDe(() => db.query(
     `insert into public.conciliacoes
@@ -127,6 +136,35 @@ test('12.4: `data_referencia` recusa nulo -- a guarda de periodo fechado depende
     [a.espaco, a.conta],
   ));
   expect(erro.code).toBe('23502');
+  await db.close();
+});
+
+/**
+ * 🔴 A FK COMPOSTA `(espaco_id, conta_id) -> contas (espaco_id, id)`.
+ * Sem ela, `conciliacoes.espaco_id` seria desnormalizacao que ninguem verifica:
+ * uma linha com a conta da empresa A e o `espaco_id` da empresa B seria
+ * VISIVEL pela policy (que recorta pela CONTA, nao pelo espaco) e CONTABILIZADA
+ * no espaco errado, sem erro nenhum. A constraint e quem transforma isso em
+ * invariante do banco em vez de promessa da RPC.
+ */
+test('12.4: conciliacao com conta de OUTRO espaco e RECUSADA pela FK composta', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoDeEmpresa(db, 'Acme 068');
+  const b = await espacoDeEmpresa(db, 'Beta 068');
+
+  // ANCORA POSITIVA: o par COERENTE (espaco de A + conta de A) entra.
+  expect(await semearConciliacao(db, a)).toBeTruthy();
+
+  const erro = await erroDe(() => db.query(
+    `insert into public.conciliacoes
+       (espaco_id, conta_id, data_referencia, saldo_do_banco, saldo_do_sistema)
+     values ($1, $2, date '2026-09-16', 10, 10)`,
+    [a.espaco, b.conta],
+  ));
+  // ⚠️ OS DOIS CODIGOS. O PGlite e PG 18.3 e a producao e 17.6: violacao de FK
+  // sai `23503` aqui e pode sair `23001` la (CLAUDE.md, medido em 07/09).
+  expect(['23503', '23001']).toContain(erro.code);
+  expect(erro.message).toContain('fk_conciliacao_conta');
   await db.close();
 });
 

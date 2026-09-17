@@ -26,14 +26,31 @@ begin;
 -- resolucao de nome -- corpo plpgsql nao resolve tabela no `create function`.
 -- O motivo e que ele e a divida: enquanto ele nao existe, `estornar_baixa`
 -- esta quebrada em producao. Bloco de schema vem antes de bloco de funcao.
+
+--  O HABILITADOR DA FK COMPOSTA, e ele vem ANTES do `create table`: sem um
+-- unico sobre `(espaco_id, id)` no ALVO, a FK composta aborta a migration
+-- inteira com 42830 ("there is no unique constraint matching given keys"),
+-- antes de qualquer linha rodar.
+--  MOLDE de `uq_pedidos_espaco_id` (0054:242), `uq_chamados_espaco_id`
+-- (0064:499) e `uq_fechamentos_espaco_id` (0064:1835).
+--  E A OBJECAO DA 0054 NAO TRANSFERE PARA CA. `0054:29-31` recusou este molde
+-- para `pedido_parcelas -> transacoes` porque seria "indice unico novo na maior
+-- tabela do banco, em producao". `contas` e o oposto disso: uma mao-cheia de
+-- linhas por espaco, e ate hoje so tem `idx_contas_usuario` (0004:5, a coluna
+-- renomeada para `espaco_id` pela 0024) -- nenhum unico composto.
+create unique index if not exists uq_contas_espaco_id on public.contas (espaco_id, id);
+
 create table public.conciliacoes (
   id                uuid primary key default gen_random_uuid(),
   espaco_id         uuid not null references public.espacos (id) on delete cascade,
 
-  --  `on delete restrict` E REDE, NAO PORTA, igual ao livro de baixas: a porta
-  -- e a guarda de dominio das RPCs. Se a FK for quem barra, o usuario le
-  -- "violates foreign key constraint" -- e isso e DEFEITO.
-  conta_id          uuid not null references public.contas (id) on delete restrict,
+  --  A FK DESTA COLUNA E COMPOSTA e mora no fim do corpo
+  -- (`fk_conciliacao_conta`). Nao e estilo: sem ela `espaco_id` seria
+  -- desnormalizacao TORCIDA -- uma linha com a conta de uma empresa e o
+  -- `espaco_id` de outra seria visivel pela policy (que recorta pela CONTA) e
+  -- contabilizada pelo espaco ERRADO, sem erro nenhum. Com a composta, isso
+  -- vira INVARIANTE DO BANCO, e nao promessa da RPC.
+  conta_id          uuid not null,
 
   --  ATENCAO -- O `not null` AQUI E LOAD-BEARING, nao higiene. A guarda de
   -- periodo fechado de `estornar_baixa` (0067, bloco 3) compara
@@ -52,9 +69,38 @@ create table public.conciliacoes (
   -- esse nulo que o indice parcial abaixo e a guarda de estorno (0067, bloco 3)
   -- leem.
   fechada_em        timestamptz,
+
+  --  O AUTOR NAO E AMARRADO AO FATO, e NAO TEM FK -- molde de
+  -- `titulo_baixas.criado_por` (0067:72), a tabela irma desta onda, que tambem
+  -- e `uuid` puro. Sem FK, nada zera esta coluna por baixo.
   fechada_por       uuid,
 
-  criado_em         timestamptz not null default now()
+  criado_em         timestamptz not null default now(),
+
+  --  A FK COMPOSTA: `espaco_id` da conciliacao TEM de ser o `espaco_id` da
+  -- conta. Molde de `fk_membro_cargo`/`fk_membro_setor` (0031:76,84),
+  -- `fk_transacao_setor` (0031:100), `fk_orcamento_setor` (0037:140),
+  -- `fk_meta_setor` (0038:115), `fk_categoria_setor` (0040:229),
+  -- `fk_oportunidade_cliente` (0052:161) e `fk_pedido_cliente` (0054:185).
+  --  `on delete restrict` E REDE, NAO PORTA, igual ao livro de baixas: a porta
+  -- e a guarda de dominio das RPCs. Se a FK for quem barra, o usuario le
+  -- "violates foreign key constraint" -- e isso e DEFEITO.
+  constraint fk_conciliacao_conta
+    foreign key (espaco_id, conta_id) references public.contas (espaco_id, id)
+    on delete restrict,
+
+  --  A DIRECAO FRACA, NUNCA A BI-IMPLICACAO. `(fechada_em is null) =
+  -- (fechada_por is null)` e a forma que a 0060:167-173 mede como DANOSA num
+  -- campo de autoria, e o aviso e literal: "NAO 'corrija por simetria'".
+  -- "Fechada por ninguem" e estado ACEITO neste codebase -- e o que sobra
+  -- quando o dono apaga um usuario.
+  --  Molde de `faturas_cancelamento_coerente` (0060:172-173). O que ela diz:
+  -- quem conferiu so existe se houve fechamento.
+  --  A METADE INVERSA (`fechada_em` sem `fechada_por`) NAO E DE CONSTRAINT:
+  -- ela se resolve pela PORTA -- `fechar_conciliacao` (bloco 6) grava os dois
+  -- na MESMA instrucao. Doutrina do projeto, nao economia.
+  constraint conciliacoes_fechamento_coerente
+    check (fechada_em is not null or fechada_por is null)
 );
 
 comment on table public.conciliacoes is
@@ -88,7 +134,7 @@ alter table public.conciliacoes enable row level security;
 -- de `transacoes` aqui inventaria uma coluna que esta tabela nao tem.
 --  O `exists` sem repetir o recorte e deliberado: o `select` de `contas` ja e
 -- filtrado pela policy DELA (policy de tabela referenciada dentro de outra
--- policy E aplicada -- 0060:2010), entao as duas regras ficam num lugar so.
+-- policy E aplicada -- 0060:619), entao as duas regras ficam num lugar so.
 create policy conciliacoes_select on public.conciliacoes
   for select to authenticated
   using (
