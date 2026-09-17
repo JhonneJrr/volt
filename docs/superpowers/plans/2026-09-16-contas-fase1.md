@@ -159,14 +159,20 @@ Valem para **toda** tarefa. Não repetidas em cada uma; implícitas em todas.
   authenticated` (`0055:98-103` exige) e **o teste dela usa `affectedRows === 0`
   mais releitura, nunca `42501`**. A asserção `M-D` deixa `fornecedores` de
   fora de propósito; quem a cobre é a `M-N`.
-- 🔴 **`42501` sozinho NÃO prova selagem — MEDIDO na revisão da T2.** Com RLS
-  ligada e **sem** policy de `insert`, o Postgres devolve **o mesmo `42501`**:
-  apagar o `revoke` deixa um teste que só olha o código **verde**. Os dois
-  mecanismos só diferem na **mensagem** — selagem diz `permission denied for
-  table`, RLS diz `new row violates row-level security policy`. **Todo teste de
-  selagem assere o código E a mensagem.** Sem isso, no dia em que a selagem
-  cair, `update`/`delete` passam a **filtrar em silêncio** (zero linhas,
-  sucesso) em vez de recusar — o oposto do que a tabela promete ao leitor.
+- 🔴 **`42501` sozinho NÃO prova selagem — MEDIDO na T2, em duas sondas.** Com
+  RLS ligada e **sem** policy de `insert`, o Postgres devolve **o mesmo
+  `42501`** da selagem. Os dois só diferem na **mensagem**: selagem diz
+  `permission denied for table`, RLS diz `new row violates row-level security
+  policy`. **Todo teste de selagem assere o código E a mensagem** — senão ele
+  fica verde num banco onde a selagem **já foi reaberta**, e quem lê o nome do
+  teste acredita numa garantia que não existe mais.
+  🔴 **A sonda negativa certa é CONCEDER o verbo, não apagar o `revoke`.**
+  Medido: apagar o `revoke` **não** deixa a escrita chegar na RLS, porque a
+  `0055:97-98` já tirou `insert, update, delete` do `alter default privileges`
+  — toda tabela nova nasce sem eles, e o `revoke` explícito é **cinto sobre
+  suspensório**. Para ver vermelho, faça `grant insert ... to authenticated`
+  **depois** do `revoke` e rode: a mensagem vira a da RLS e a asserção morde.
+  ⚠️ Quem sondar do jeito errado conclui que a asserção não serve — e ela serve.
   ⚠️ Não confunda com o `42501` de **alçada numa RPC**: ali ele vem de um
   `raise ... using errcode` com mensagem própria, e se a guarda sumisse a RPC
   teria **sucesso** — esse teste morde sozinho e não precisa da mensagem.
@@ -2610,13 +2616,15 @@ test('12.4: conciliacoes e SELADA -- escrita direta recusa com 42501', async () 
         [a.espaco, a.conta],
       ),
     );
-    // 🔴 O CODIGO SOZINHO NAO PROVA SELAGEM. Medido na revisao da T2: com RLS
-    // ligada e sem policy de `insert`, o Postgres tambem devolve 42501 --
-    // apagar o `revoke` deixaria esta assercao VERDE. Os dois mecanismos so
-    // diferem na MENSAGEM: selagem diz "permission denied for table", RLS diz
-    // "new row violates row-level security policy".
-    expect(erro?.code).toBe('42501');
-    expect(erro?.message).toContain('permission denied');
+    // 🔴 O CODIGO SOZINHO NAO PROVA SELAGEM. Medido na T2: com RLS ligada e
+    // sem policy de `insert`, o Postgres devolve o MESMO 42501 -- entao esta
+    // assercao, so com o code, ficaria verde num banco onde a selagem JA FOI
+    // REABERTA. Os dois so diferem na MENSAGEM: selagem diz "permission denied
+    // for table", RLS diz "new row violates row-level security policy".
+    // Sonda negativa: `grant insert ... to authenticated` DEPOIS do revoke.
+    expect(erro.code).toBe('42501');
+    expect(erro.message).toContain('permission denied');
+    expect(erro.message).not.toContain('row-level security');
   });
   await db.close();
 });
@@ -3405,8 +3413,9 @@ test('12.5: fatura de cartao do espaco A NAO e legivel pelo espaco B, e a tabela
     );
     // 🔴 O CODIGO SOZINHO NAO PROVA SELAGEM -- ver a nota da T7. A mensagem e
     // o que distingue "recusado pelo grant" de "recusado pela policy".
-    expect(erro?.code).toBe('42501');
-    expect(erro?.message).toContain('permission denied');
+    expect(erro.code).toBe('42501');
+    expect(erro.message).toContain('permission denied');
+    expect(erro.message).not.toContain('row-level security');
   });
   await db.close();
 });
