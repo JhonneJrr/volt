@@ -1,41 +1,44 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
-import {
-  bancoComMigrationsReais,
-  comoUsuario,
-  criarUsuario,
-  erroDe,
-  pastaDasMigrations,
-} from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe } from './helpers/pglite-rls';
+import { baixarDireto } from './helpers/financeiro-fabricas';
 import { projecaoFimDoMes } from '../src/lib/agregacao';
 
 /**
- * PROVA DESCARTAVEL -- 16/09 -- "o titulo continua sendo `transacoes`, o livro
- * de baixas nasce ao lado".
+ * PROVA PERMANENTE DA SPEC 13.1 -- "o titulo continua sendo `transacoes`, o
+ * livro de baixas nasce ao lado".
  *
- * ISTO NAO E TESTE DE PRODUCAO E NAO PROVA NENHUMA FASE. E um experimento
- * barato, feito ANTES de qualquer spec, para responder UMA pergunta: o que o
- * codigo JA EM PRODUCAO (Faturamento 0060/0062, Suporte 0064, e a projecao do
- * cliente) faz com um titulo que tem BAIXA PARCIAL?
+ * Nasceu em 16/09 como experimento DESCARTAVEL contra um rascunho aplicado a
+ * mao. O rascunho MORREU na T3 (`supabase/experimentos/RASCUNHO-titulo-baixas.sql`
+ * foi apagado): ele tinha `create table if not exists` -- no-op depois da 0067 --,
+ * um `saldo_do_titulo` que NAO subtraia o desconto e um SEGUNDO gatilho de
+ * projecao, e teria corrompido em silencio o que a 0067 acabou de construir.
+ * Daqui em diante o arquivo roda contra as MIGRATIONS REAIS, a 0067 inclusive,
+ * e e rede de regressao de producao como qualquer outro spec.
  *
  * O modelo sob prova (deliberado pelo conselho, nao reaberto aqui):
  *  · `public.transacoes` CONTINUA sendo o titulo (`efetivada = false` = titulo
  *    a receber/pagar);
- *  · nasce `public.titulo_baixas` (o rascunho em
- *    `supabase/experimentos/RASCUNHO-titulo-baixas.sql`);
+ *  · nasce `public.titulo_baixas` (BLOCO 1 da 0067);
  *  · `transacoes.valor` passa a ser o VALOR DE FACE e o saldo vira
- *    `valor - soma das baixas`;
+ *    `public.saldo_do_titulo` (BLOCO 2 da 0067);
  *  · `efetivada` fica, mas vira PROJECAO de `saldo <= 0`.
+ *
+ * ATENCAO -- P1, P2 e P3 MEDEM O COMPORTAMENTO QUEBRADO, DE PROPOSITO. As tres
+ * RPCs de producao (`emitir_credito_de_fatura`, a D3 de `emitir_fatura`,
+ * `cancelar_fatura`) sao CEGAS ao livro de baixas: e isso que estes testes
+ * gravam hoje. **A T5 republica as tres e VIRA O SINAL dos tres testes** -- o
+ * que hoje e `not.toBe('55000')` passa a ser a mensagem de dominio. Ficar
+ * vermelho ANTES da T5 nao e progresso: e sinal de que outra coisa quebrou.
  *
  * O CENARIO E SEMPRE O MESMO: titulo de R$ 1.000, baixa parcial de R$ 300,
  * saldo de R$ 700.
  *
  * ESTE ARQUIVO NAO IMPORTA DE NENHUM `.spec.ts` (importar um registra os
  * `test()` dele de novo -- ver o cabecalho de `migration-0064.spec.ts`). As
- * fabricas abaixo sao copia deliberada de `migration-0060.spec.ts:58-316`.
+ * fabricas abaixo sao copia deliberada de `migration-0060.spec.ts:58-316`;
+ * `helpers/financeiro-fabricas.ts` NAO e spec, e por isso pode ser importado.
  *
  * ARMADILHA DO CLAUDE.md APLICADA AQUI: `on delete restrict` viola com **23001**
  * no PGlite (PG 18.3) e **23503** na producao (PG 17.6). Toda assercao de FK
@@ -43,12 +46,6 @@ import { projecaoFimDoMes } from '../src/lib/agregacao';
  */
 
 const CODIGOS_FK = ['23001', '23503'];
-
-/** O rascunho, aplicado A MAO depois das migrations reais. */
-function aplicarRascunho(db: PGlite): Promise<void> {
-  const caminho = join(pastaDasMigrations(), '..', 'experimentos', 'RASCUNHO-titulo-baixas.sql');
-  return db.exec(readFileSync(caminho, 'utf8')).then(() => undefined);
-}
 
 // ── fabricas (copia de migration-0060.spec.ts) ──────────────────────────────
 
@@ -292,15 +289,15 @@ async function faturaDoNumero(db: PGlite, c: Cenario, numero: number): Promise<s
   return rows[0].id;
 }
 
-/** Insere no livro de baixas como o motor faria. Devolve o id da baixa. */
+/** Insere no livro de baixas como o motor faria. Devolve o id da baixa.
+ *  ATENCAO -- `data_baixa` VAI EXPLICITA: a coluna da `0067` e `not null` e SEM
+ *  default (o rascunho tinha `default current_date`, e o rascunho morreu). */
 async function baixar(db: PGlite, c: Cenario, titulo: string, valor: number): Promise<string> {
-  const { rows } = await db.query<{ id: string }>(
-    `insert into public.titulo_baixas
-       (espaco_id, transacao_id, valor_principal, conta_id, origem, criado_por)
-     values ($1, $2, $3, $4, 'manual', $5) returning id`,
-    [c.espaco, titulo, valor, c.conta, c.gestor],
+  return baixarDireto(
+    db,
+    { espaco: c.espaco, dono: c.gestor, conta: c.conta, titulo },
+    { principal: valor, data: '2026-09-20' },
   );
-  return rows[0].id;
 }
 
 async function saldo(db: PGlite, titulo: string): Promise<string | null> {
@@ -345,7 +342,6 @@ async function fkVirarCascade(db: PGlite): Promise<void> {
 async function banco(): Promise<PGlite> {
   const db = await bancoComMigrationsReais();
   await db.query(`set timezone = 'America/Sao_Paulo'`);
-  await aplicarRascunho(db);
   return db;
 }
 

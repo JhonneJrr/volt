@@ -125,3 +125,45 @@ export async function contarBaixas(db: PGlite, titulo: string): Promise<number> 
   );
   return rows[0].n;
 }
+
+/**
+ * Um espaco PESSOAL com dono, conta e um titulo. E o cenario da perna 1 da
+ * contencao: o app Pessoal esta fora desta fase por decisao do dono, e e o
+ * gatilho -- nao a tela -- que o mantem fora.
+ */
+export async function semearTituloPessoal(
+  db: PGlite,
+  valor: number,
+  o: { efetivada?: boolean } = {},
+): Promise<CenarioDeTitulo> {
+  const dono = await criarUsuario(db, {
+    email: `pessoa-${randomUUID().slice(0, 8)}@fase12.local`,
+  });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Pessoal 067', true) returning id`,
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
+    [esp[0].id, dono],
+  );
+  const { rows: cta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo) values ($1, 'Carteira 067', 'carteira')
+     returning id`, [esp[0].id],
+  );
+  const { rows: t } = await db.query<{ id: string }>(
+    `insert into public.transacoes
+       (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, criado_por)
+     values ($1, $2, $3, 'entrada', 'Pessoal', date '2026-09-30', $4, $5) returning id`,
+    [esp[0].id, cta[0].id, valor, o.efetivada ?? false, dono],
+  );
+  return { espaco: esp[0].id, dono, conta: cta[0].id, titulo: t[0].id };
+}
+
+/** Atalho: espaco de empresa novo + um titulo de `valor` nele. */
+export async function semearTitulo(
+  db: PGlite,
+  valor: number,
+  nome = `Acme ${randomUUID().slice(0, 4)}`,
+): Promise<CenarioDeTitulo> {
+  return semearTituloEm(db, await espacoDeEmpresa(db, nome), valor);
+}

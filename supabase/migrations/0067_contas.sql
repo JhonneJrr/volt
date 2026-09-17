@@ -113,5 +113,139 @@ create policy titulo_baixas_select on public.titulo_baixas
 -- coluna exatamente por ter vindo antes.
 revoke insert, update, delete on public.titulo_baixas from authenticated;
 
+--  BLOCO 2 -- O SALDO, A PROJECAO E A CONTENCAO
+
+--  A UNICA DEFINICAO DO CALCULO. As tres republicacoes do BLOCO 5 chamam esta
+-- funcao; ninguem recalcula a formula em lugar nenhum.
+create or replace function public.saldo_do_titulo(p_transacao uuid)
+returns numeric
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  -- 0067 -- saldo = face - principal - desconto (juros/multa NAO abatem)
+  select t.valor
+       - coalesce((select sum(b.valor_principal + b.desconto)
+                     from public.titulo_baixas b
+                    where b.transacao_id = t.id), 0)
+    from public.transacoes t
+   where t.id = p_transacao;
+$fn$;
+
+comment on function public.saldo_do_titulo(uuid) is
+  'O saldo de um titulo: valor de face menos principal baixado menos desconto concedido. Juros e multa NAO entram -- sao receita acessoria, nao abatimento. E a UNICA definicao desta conta no banco.';
+
+--  A CONTENCAO -- quatro pernas, e todas levantam 22023.
+--
+--  POR QUE GATILHO E NAO `check`: `check` NAO ENXERGA OUTRA TABELA. As quatro
+-- pernas precisam ler `espacos`, `transacoes` e `contas`. E por que nao so
+-- policy: a policy protege o que o PostgREST alcanca; o gatilho protege
+-- tambem o que uma RPC `security definer` faria por engano.
+create or replace function public.tg_titulo_baixas_contencao()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_espaco_titulo uuid;
+  v_pessoal       boolean;
+  v_espaco_conta  uuid;
+  v_face          numeric;
+  v_ja            numeric;
+begin
+  -- 0067 -- contencao do livro de baixas
+  --  DOUTRINA DO NULO: perna `is null` EXPLICITA e PRIMEIRO. Sem ela, uma
+  -- comparacao com NULL devolve NULL, `if not NULL` NAO ENTRA NO RAMO, e a
+  -- guarda vira fail-open -- ja aconteceu duas vezes nesta base.
+  if new.transacao_id is null or new.conta_id is null
+     or new.valor_principal is null or new.data_baixa is null then
+    raise exception 'baixa sem titulo, conta, valor ou data' using errcode = '22023';
+  end if;
+
+  select t.espaco_id, t.valor into v_espaco_titulo, v_face
+    from public.transacoes t where t.id = new.transacao_id;
+  if v_espaco_titulo is null then
+    raise exception 'titulo inexistente' using errcode = '22023';
+  end if;
+
+  --  PERNA 1 -- ESPACO PESSOAL. E esta que sustenta a decisao do dono de
+  -- deixar o app Pessoal fora desta fase: enquanto nao houver baixa numa
+  -- linha, `valor == saldo` e o Pessoal nao muda de comportamento em NADA.
+  select e.pessoal into v_pessoal
+    from public.espacos e where e.id = v_espaco_titulo;
+  if coalesce(v_pessoal, true) then
+    raise exception 'titulo de espaco pessoal nao recebe baixa nesta fase'
+      using errcode = '22023';
+  end if;
+
+  --  PERNA 2 -- COERENCIA DE ESPACO ENTRE A BAIXA E O TITULO.
+  --  E o que a FK composta faria, se fosse possivel: a composta para
+  -- `transacoes` da 42830, e criar unique novo em `transacoes` esta PROIBIDO
+  -- (aviso 2 da 0054). Entao a coerencia e imposta aqui.
+  if new.espaco_id is distinct from v_espaco_titulo then
+    raise exception 'a baixa e de outro espaco que o titulo' using errcode = '22023';
+  end if;
+
+  --  PERNA 3 -- A CONTA TAMBEM E DO MESMO ESPACO.
+  select c.espaco_id into v_espaco_conta
+    from public.contas c where c.id = new.conta_id;
+  if v_espaco_conta is null or v_espaco_conta is distinct from v_espaco_titulo then
+    raise exception 'a conta e de outro espaco que o titulo' using errcode = '22023';
+  end if;
+
+  --  PERNA 4 -- BAIXA MAIOR QUE O SALDO. Sem ela o saldo vai a NEGATIVO e a
+  -- projecao do BLOCO 2 marca o titulo como efetivado.
+  select coalesce(sum(b.valor_principal + b.desconto), 0) into v_ja
+    from public.titulo_baixas b
+   where b.transacao_id = new.transacao_id
+     and (tg_op = 'INSERT' or b.id <> new.id);
+  if v_ja + new.valor_principal + new.desconto > v_face then
+    raise exception 'baixa de % excede o saldo do titulo', new.valor_principal
+      using errcode = '22023';
+  end if;
+
+  return new;
+end;
+$fn$;
+
+create trigger tg_titulo_baixas_contencao
+  before insert or update on public.titulo_baixas
+  for each row execute function public.tg_titulo_baixas_contencao();
+
+--  A PROJECAO DE `efetivada`.
+--
+-- ATENCAO -- O GATILHO VIVE EM `titulo_baixas`, NUNCA EM `transacoes`. Em
+-- `transacoes` ele forcaria TODO lancamento manual a `false` -- contra
+-- `types/transacao.ts` ("Lancamentos manuais nascem `true`"),
+-- `features/gastos/useGastosData.ts:205` e `features/carteira/useCarteiraData.ts:91`.
+-- Linha sem baixa nenhuma NUNCA e tocada, e e isso que mantem o app Pessoal
+-- identico ao que e hoje.
+create or replace function public.tg_titulo_baixas_projetar()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_alvo uuid := coalesce(new.transacao_id, old.transacao_id);
+begin
+  -- 0067 -- projeta efetivada a partir do saldo
+  --  MEDIDO 17/09 no PGlite 18.3: num gatilho FOR EACH ROW o registro `new` do
+  -- DELETE e um composto NULO do tipo da linha -- `new.transacao_id` devolve
+  -- NULL, nao erro, e o `coalesce` cai em `old`. (O "record new is not
+  -- assigned yet" e de gatilho FOR EACH STATEMENT, outra coisa.)
+  update public.transacoes t
+     set efetivada = (public.saldo_do_titulo(v_alvo) <= 0)
+   where t.id = v_alvo;
+  return null;
+end;
+$fn$;
+
+create trigger tg_titulo_baixas_projetar
+  after insert or update or delete on public.titulo_baixas
+  for each row execute function public.tg_titulo_baixas_projetar();
+
 --  FIM DA TRANSACAO -- todo bloco novo desta fase entra ACIMA desta linha.
 commit;
