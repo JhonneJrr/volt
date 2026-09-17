@@ -5491,6 +5491,15 @@ comment on view public.titulos_em_aberto is
 -- sem o revoke, `update public.titulos_em_aberto set valor = ...` escreveria
 -- em `transacoes` por tabela interposta.
 grant select on public.titulos_em_aberto to authenticated;
+
+--  ATENCAO -- O GRANT ABAIXO E O QUE MANTEM ESTA VIEW VIVA, e ele NAO e
+-- redundante. A view e `security_invoker`, entao quem precisa do `execute` em
+-- `saldo_do_titulo` e QUEM CONSULTA, nao o dono. Hoje esse `execute` vem do
+-- default implicito de `PUBLIC`: um `revoke execute ... from public` feito por
+-- higiene, em qualquer fase futura, MATARIA esta view -- e com ela a fonte de
+-- saldo por titulo de toda a camada cliente. Tornar o grant explicito e barato
+-- e transforma uma dependencia invisivel em uma linha que se le.
+grant execute on function public.saldo_do_titulo(uuid) to authenticated;
 revoke insert, update, delete on public.titulos_em_aberto from authenticated;
 ```
 
