@@ -159,6 +159,22 @@ Valem para **toda** tarefa. Não repetidas em cada uma; implícitas em todas.
   authenticated` (`0055:98-103` exige) e **o teste dela usa `affectedRows === 0`
   mais releitura, nunca `42501`**. A asserção `M-D` deixa `fornecedores` de
   fora de propósito; quem a cobre é a `M-N`.
+- 🔴 **`42501` sozinho NÃO prova selagem — MEDIDO na revisão da T2.** Com RLS
+  ligada e **sem** policy de `insert`, o Postgres devolve **o mesmo `42501`**:
+  apagar o `revoke` deixa um teste que só olha o código **verde**. Os dois
+  mecanismos só diferem na **mensagem** — selagem diz `permission denied for
+  table`, RLS diz `new row violates row-level security policy`. **Todo teste de
+  selagem assere o código E a mensagem.** Sem isso, no dia em que a selagem
+  cair, `update`/`delete` passam a **filtrar em silêncio** (zero linhas,
+  sucesso) em vez de recusar — o oposto do que a tabela promete ao leitor.
+  ⚠️ Não confunda com o `42501` de **alçada numa RPC**: ali ele vem de um
+  `raise ... using errcode` com mensagem própria, e se a guarda sumisse a RPC
+  teria **sucesso** — esse teste morde sozinho e não precisa da mensagem.
+- 🔴 **Migration é ASCII puro.** A `0067` é a única do repositório com bytes
+  não-ASCII; `0055`, `0060`, `0064` e `0066` têm zero. Emoji dentro de string
+  literal de `comment on` vai parar no `pg_description` e é a mesma família da
+  armadilha que gravou `Alimenta<FFFD><FFFD>o` no banco. Ênfase vai em palavras;
+  acento vai em escape Unicode.
 - 🔴 **`on delete restrict` viola com `23001` no PGlite (PG 18.3) e `23503` na
   produção (PG 17.6)** — toda asserção aceita **os dois**.
 - Arnês: `bancoComMigrationsReais()` em `app/tests/helpers/pglite-rls.ts`.
@@ -2594,7 +2610,13 @@ test('12.4: conciliacoes e SELADA -- escrita direta recusa com 42501', async () 
         [a.espaco, a.conta],
       ),
     );
+    // 🔴 O CODIGO SOZINHO NAO PROVA SELAGEM. Medido na revisao da T2: com RLS
+    // ligada e sem policy de `insert`, o Postgres tambem devolve 42501 --
+    // apagar o `revoke` deixaria esta assercao VERDE. Os dois mecanismos so
+    // diferem na MENSAGEM: selagem diz "permission denied for table", RLS diz
+    // "new row violates row-level security policy".
     expect(erro?.code).toBe('42501');
+    expect(erro?.message).toContain('permission denied');
   });
   await db.close();
 });
@@ -3381,7 +3403,10 @@ test('12.5: fatura de cartao do espaco A NAO e legivel pelo espaco B, e a tabela
         [a.espaco, a.cartao],
       ),
     );
+    // 🔴 O CODIGO SOZINHO NAO PROVA SELAGEM -- ver a nota da T7. A mensagem e
+    // o que distingue "recusado pelo grant" de "recusado pela policy".
     expect(erro?.code).toBe('42501');
+    expect(erro?.message).toContain('permission denied');
   });
   await db.close();
 });
