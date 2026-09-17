@@ -207,6 +207,70 @@ export async function semearTituloComCargos(db: PGlite): Promise<CenarioComCargo
   return { ...c, comVerbo: base.dono, semVerbo, setor: st[0].id };
 }
 
+export interface CenarioDeConciliacao extends EspacoSemeado {
+  /** Cargo de escopo `setor`, SEM `conciliar_banco` no inicio. */
+  operador: string;
+  setor: string;
+  cargo: string;
+}
+
+/**
+ * Espaco de empresa + conta de banco com `saldo_inicial` escolhido + DOIS
+ * usuarios: o dono (escopo `tudo`, todos os verbos por papel -- `0032:108-109`)
+ * e um operador de escopo `setor` SEM `conciliar_banco`.
+ *
+ * E o cenario de 12.4: as duas RPCs de conciliacao exigem VERBO **e** escopo
+ * `tudo`, e so com os dois usuarios da para distinguir qual das duas guardas
+ * recusou.
+ *
+ * ⚠️ `cargos.permissoes` e COLUNA ARRAY (`0030:86-87`) --
+ * `public.cargo_permissoes` NAO existe nesta base.
+ *
+ * 🔴 `espacoDeEmpresa` cria a conta com `saldo_inicial = 0`; aqui ele vira
+ * UPDATE em vez de uma segunda copia da fabrica de espaco.
+ */
+export async function cenarioDeConciliacao(
+  db: PGlite,
+  saldoInicial = 100,
+): Promise<CenarioDeConciliacao> {
+  const sufixo = randomUUID().slice(0, 8);
+  const base = await espacoDeEmpresa(db, `Acme conc ${sufixo}`);
+  await db.query('update public.contas set saldo_inicial = $2 where id = $1', [
+    base.conta,
+    saldoInicial,
+  ]);
+
+  const operador = await criarUsuario(db, { email: `op-${sufixo}@conc068.local` });
+  const { rows: st } = await db.query<{ id: string }>(
+    `insert into public.setores (espaco_id, nome) values ($1, 'Financeiro') returning id`,
+    [base.espaco],
+  );
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1, 'Operador', 'setor', '{lancar,anexar_nota,editar_proprio}'::public.permissao_cargo[])
+     returning id`,
+    [base.espaco],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1, $2, 'membro', $3, $4)`,
+    [base.espaco, operador, cg[0].id, st[0].id],
+  );
+
+  return { ...base, operador, setor: st[0].id, cargo: cg[0].id };
+}
+
+/** Da um verbo ao cargo do operador SEM mexer no escopo dele (que segue `setor`). */
+export async function concederVerbo(db: PGlite, cargo: string, verbo: string): Promise<void> {
+  const r = await db.query(
+    `update public.cargos
+        set permissoes = permissoes || array[$2]::public.permissao_cargo[]
+      where id = $1`,
+    [cargo, verbo],
+  );
+  if (!r.affectedRows) throw new Error(`cargo ${cargo} nao encontrado ao conceder ${verbo}`);
+}
+
 /**
  * Poe o espaco num fuso: e o calendario PADRAO dele que `hoje_no_espaco(uuid)`
  * le (`0064:313`), e sem calendario padrao a funcao cai no `'America/Sao_Paulo'`
