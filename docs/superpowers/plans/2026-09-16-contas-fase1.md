@@ -30,6 +30,27 @@ React 19, Tailwind 4, Recharts 3, TanStack Query 5, Playwright (`unit`,
 
 ---
 
+## 🔴🔴 A `0067` ESTÁ EM PRODUÇÃO E É IMUTÁVEL — a Onda B vai na `0068`
+
+**Aplicada em 17/09/2026** (`0066` 2/2, `0067` 42/42 numa transação, zero erros),
+publicada em `origin/master` @ `7c89020`. **Migration em produção não se edita** —
+é regra deste projeto desde a `0052`.
+
+Consequências, todas já refletidas nas linhas `Files:` das tarefas:
+
+- **T1–T5 estão FEITAS e APLICADAS.** Não as re-execute.
+- **Toda a Onda B (T7–T13), a T12-bis e a T6 escrevem na `supabase/migrations/0068_contas_fase2.sql`**, que **a T7 cria** — com seu próprio `begin;` e `commit;`, e a mesma marcação de que todo bloco novo entra acima do `commit;`.
+- 🔴 **O marcador dessas funções passa a ser `-- 0068 ` (um espaço)**, e as asserções que o procuram têm de casar `0068`. As três funções republicadas na `0067` **mantêm** o marcador `-- 0067 ` — elas não são tocadas de novo.
+- ⚠️ **O `BLOCO 9` já foi aplicado à mão em produção** (os 3 Admins estão com 19 verbos). Ele continua no plano porque é **idempotente** (`not (permissoes @> ...)`) e precisa existir para empresa nova e para quem reaplicar do zero.
+
+🔴 **Um efeito colateral que já existe em produção, e é real:**
+`estornar_baixa` foi criada na `0067` e referencia `public.conciliacoes`, que só
+nasce na `0068`. **Hoje ela levanta `42P01` se for chamada.** Não há tela que a
+chame (as Ondas C e D não existem), então ninguém a alcança — mas a `0068` é o
+que fecha isso, e é a primeira razão de ela existir.
+
+---
+
 ## 🔴 ERRATA — leia antes de seguir qualquer ordem de correção
 
 Este plano foi escrito em quatro frentes e costurado depois. As Ondas B, C e D
@@ -2114,7 +2135,7 @@ git commit -m "feat(financeiro): as tres republicacoes ensinadas a ler saldo, e 
 ### Task 6: O bloco de asserções e as concessões
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (bloco final)
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (bloco final)
 - Test: `app/tests/migration-0067-assercoes.spec.ts`
 
 **Interfaces:**
@@ -2511,7 +2532,7 @@ Não são estilo; são o que existe no banco hoje:
 ### Task 7: `conciliacoes` — a tabela, a RLS, a selagem e a ordem que a T4 deixou pendurada
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (acrescenta o `BLOCO 4`,
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (acrescenta o `BLOCO 4`,
   **inserido imediatamente antes de `--  BLOCO 5`**)
 - Test: `app/tests/migration-0067-conciliacoes.spec.ts`
 - Test (só re-rodado, **não editado**): `app/tests/migration-0067-rpc-baixa.spec.ts`
@@ -2810,7 +2831,7 @@ git commit -m "feat(financeiro): tabela de conciliacoes com RLS, selagem e uma a
 ### Task 8: `abrir_conciliacao` / `fechar_conciliacao` e a alçada por `conciliar_banco`
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (acrescenta o `BLOCO 6`, antes
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (acrescenta o `BLOCO 6`, antes
   do `--  BLOCO 9`)
 - Test: `app/tests/migration-0067-rpc-conciliacao.spec.ts`
 
@@ -3299,7 +3320,7 @@ git commit -m "feat(financeiro): abrir e fechar conciliacao com alcada por conci
 ### Task 9: Cartão — o ciclo na conta e a `fatura_de_cartao`
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (acrescenta o `BLOCO 7`, antes
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (acrescenta o `BLOCO 7`, antes
   do `--  BLOCO 9`)
 - Test: `app/tests/migration-0067-cartao.spec.ts`
 
@@ -3711,7 +3732,7 @@ git commit -m "feat(financeiro): ciclo do cartao na conta e fatura_de_cartao com
 ### Task 10: Transferência entre contas — e o recorte na DRE, no fluxo e na apuração
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (acrescenta o `BLOCO 8`, antes
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (acrescenta o `BLOCO 8`, antes
   do `--  BLOCO 9`)
 - Modify: `app/src/types/transacao.ts`
 - Modify: `app/src/lib/filtroTransacoes.ts`
@@ -4266,7 +4287,7 @@ git commit -m "feat(financeiro): transferencia entre contas com duas pernas amar
 ### Task 11: `fornecedores` — a contraparte de `12.3`
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (acrescenta o `BLOCO 8A`, antes
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (acrescenta o `BLOCO 8A`, antes
   do `--  BLOCO 9`)
 - Test: `app/tests/migration-0067-fornecedores.spec.ts`
 
@@ -4665,7 +4686,7 @@ git commit -m "feat(financeiro): cadastro de fornecedores e fornecedor_id na tra
 ### Task 12: As três agregações
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (acrescenta o `BLOCO 8B`, antes
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (acrescenta o `BLOCO 8B`, antes
   do `--  BLOCO 9`)
 - Test: `app/tests/migration-0067-agregacoes.spec.ts`
 
@@ -5286,7 +5307,7 @@ git commit -m "feat(financeiro): posicao de caixa, titulos por faixa e projecao 
 ### Task 12-bis: A view `titulos_em_aberto` — saldo POR LINHA
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (acrescenta o `BLOCO 8C`, antes
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (acrescenta o `BLOCO 8C`, antes
   do `--  BLOCO 9`)
 - Test: `app/tests/migration-0067-titulos-em-aberto.spec.ts`
 
@@ -5558,7 +5579,7 @@ git commit -m "feat(financeiro): view titulos_em_aberto com security_invoker -- 
 ### Task 13: As asserções que a Onda B exige, e a conferência do Bloco M
 
 **Files:**
-- Modify: `supabase/migrations/0067_contas.sql` (`BLOCO 9` e `BLOCO M`, escritos
+- Modify: `supabase/migrations/0068_contas_fase2.sql` (`BLOCO 9` e `BLOCO M`, escritos
   pela T6)
 - Test: `app/tests/migration-0067-assercoes.spec.ts` (escrito pela T6)
 
