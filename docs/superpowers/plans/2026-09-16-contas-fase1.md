@@ -1644,14 +1644,17 @@ end;
 $fn$;
 
 --  AS DUAS PORTAS DE ESCRITA SAO QUALIFICADAS, como as outras nove RPCs desta
--- fase. Sem estas quatro linhas elas executam pelo default de `PUBLIC`, que
--- inclui `anon` -- nao e buraco exploravel (com `auth.uid()` nulo,
--- `espacos_onde_posso` devolve vazio e a porta fecha com 42501), mas e
--- superficie nao qualificada e diverge do padrao de todas as irmas.
+-- fase, e CADA PAR VAI LOGO DEPOIS DA SUA FUNCAO -- nao agrupado aqui no fim.
+-- Sem estas quatro linhas elas executam pelo default de `PUBLIC`, que inclui
+-- `anon`: nao e buraco exploravel (com `auth.uid()` nulo, `espacos_onde_posso`
+-- devolve vazio e a porta fecha com 42501), mas e superficie nao qualificada e
+-- diverge do padrao de todas as irmas.
 --
--- ATENCAO -- A ASSINATURA TEM DE BATER EXATAMENTE. `revoke`/`grant` com lista
--- de tipos errada e NO-OP SILENCIOSO -- mesma familia da armadilha do
--- `drop function`, que ja custou uma sobrecarga viva neste projeto.
+-- ATENCAO -- A ASSINATURA TEM DE BATER EXATAMENTE, e os DOIS modos de errar sao
+-- BARULHENTOS, o que dispensa teste dedicado: `grant` com lista errada deixa as
+-- chamadas dos testes verdes caindo em 42501, e `revoke` com lista errada
+-- DERRUBA A MIGRATION com 42883, porque `revoke on function` inexistente e
+-- erro, nao no-op.
 revoke all on function public.baixar_titulo(uuid, numeric, date, uuid, numeric, numeric, numeric, text, text) from public, anon;
 grant execute on function public.baixar_titulo(uuid, numeric, date, uuid, numeric, numeric, numeric, text, text) to authenticated;
 
