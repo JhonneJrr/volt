@@ -416,5 +416,312 @@ comment on function public.fechar_conciliacao(uuid) is
 revoke all on function public.fechar_conciliacao(uuid) from public, anon;
 grant execute on function public.fechar_conciliacao(uuid) to authenticated;
 
+--  BLOCO 7 -- CARTAO DE CREDITO COM FATURA (12.5)
+--
+-- CUIDADO CARTAO JA EXISTE: `contas.tipo = 'cartao'` (0002_enums.sql:10), com
+-- `incluir_no_saldo_geral`. Esta fase ESTENDE, nao substitui -- o tipo
+-- continua, e as colunas nascem NULAVEIS para que todo cartao ja cadastrado
+-- siga valido e `AddContaDialog` (COMPARTILHADO com o app Pessoal) siga
+-- inserindo sem mudar uma linha.
+alter table public.contas
+  add column if not exists dia_fechamento smallint,
+  add column if not exists dia_vencimento smallint;
+
+comment on column public.contas.dia_fechamento is
+  'Dia do mes em que a fatura do cartao FECHA (12.5). Nulo em conta que nao e cartao. TETO 28, pelo mesmo motivo de `contratos.dia_vencimento` (0057:155-161): dia 29, 30 e 31 nao existem em todo mes.';
+comment on column public.contas.dia_vencimento is
+  'Dia do mes em que a fatura do cartao VENCE. No mercado brasileiro o vencimento cai depois do fechamento; quando o dia e MENOR que o de fechamento, ele e do mes SEGUINTE -- e o que `gerar_fatura_de_cartao` resolve. TETO 28, igual ao de fechamento.';
+
+--  ESTE `check` E LEGITIMO, e a diferenca importa: ele le SO colunas da
+-- PROPRIA linha. As guardas da 0067 sao gatilho porque precisam ler OUTRA
+-- tabela, e `check` nao enxerga outra tabela.
+alter table public.contas
+  add constraint contas_ciclo_so_em_cartao check (
+    tipo = 'cartao' or (dia_fechamento is null and dia_vencimento is null)
+  );
+
+--  TETO 28, E ELE E O MOLDE JA ESCRITO NESTE REPOSITORIO --
+-- `contratos.dia_vencimento` (0057:155-161): "dia 29, 30 e 31 NAO EXISTEM em
+-- todo mes, e um vencimento 'dia 31' viraria 28/02 em fevereiro sem ninguem
+-- decidir". Fechar dia 31 e a mesma armadilha, do outro lado do ciclo.
+--  E A DOUTRINA QUE VEM JUNTO COM O MOLDE: `check` E REDE, A PORTA E O
+-- CLIENTE. A tela normaliza ANTES de enviar -- o mesmo papel que
+-- `normalizarDiaDeVencimento` faz por contratos (divida 147) --, para o usuario
+-- nao levar 23514 na cara.
+--  AS DUAS PERNAS `is null` SAO OBRIGATORIAS: `null between 1 and 28` e NULL, e
+-- `check` com NULL PASSA -- aqui isso e o que se quer (coluna nulavel), mas
+-- escrever a perna e o que torna a intencao legivel em vez de acidental.
+alter table public.contas
+  add constraint contas_dias_do_ciclo_validos check (
+    (dia_fechamento is null or dia_fechamento between 1 and 28)
+    and (dia_vencimento is null or dia_vencimento between 1 and 28)
+  );
+
+--  A MATEMATICA DO CICLO, PURA E `immutable`: nao le tabela nenhuma, so
+-- calcula. `app/src/lib/cartao.ts` (Onda C) espelha ESTA regra -- duas
+-- implementacoes da mesma conta so se sustentam se a regra estiver escrita
+-- num lugar so, e este comentario e o lugar.
+--
+--  POR QUE NAO `make_date(ano, mes, p_dia)`: dia 31 em fevereiro LEVANTA
+-- excecao (22008). O clamp pelo ultimo dia do mes e o que faz esta funcao ser
+-- TOTAL para qualquer `p_dia` -- ela e uma funcao publica e pura, e nao le a
+-- constraint de `contas`. Com o teto 28 das colunas o clamp nunca dispara
+-- vindo de `contas`; ele e rede para chamada direta, nao a regra de negocio.
+--
+--  ATENCAO `::timestamp` NAO E ENFEITE, E O QUE FAZ O `immutable` SER VERDADE.
+-- MEDIDO: `pg_typeof(date_trunc('month', current_date))` devolve
+-- `timestamp with time zone` -- o `date` casa com a sobrecarga TIMESTAMPTZ, que
+-- e STABLE (depende do fuso da sessao). Declarar `immutable` sobre ela seria
+-- mentir para o planejador: ele pode dobrar a expressao em tempo de plano e
+-- ela e aceita em indice de expressao. Com o cast, a sobrecarga escolhida e a
+-- de `timestamp`, que e IMMUTABLE de verdade.
+create or replace function public.ciclo_do_cartao(p_dia smallint, p_referencia date)
+returns date
+language sql
+immutable
+set search_path = ''
+as $fn$
+  -- 0068 -- dia do ciclo do cartao, normalizado ao mes
+  select case
+    when p_dia is null or p_referencia is null then null
+    else (date_trunc('month', p_referencia::timestamp)::date
+          + (least(
+               greatest(p_dia, 1),
+               extract(day from (date_trunc('month', p_referencia::timestamp)
+                                 + interval '1 month - 1 day'))::int
+             ) - 1))
+  end;
+$fn$;
+
+comment on function public.ciclo_do_cartao(smallint, date) is
+  'O dia `p_dia` do mes de `p_referencia`, normalizado para o ultimo dia quando o mes e mais curto (dia 31 em fevereiro vira 28/29). Pura e immutable -- espelhada em app/src/lib/cartao.ts. O clamp e rede para chamada direta: as colunas de `contas` ja tem teto 28.';
+
+-- ATENCAO A ASSINATURA TEM DE BATER EXATAMENTE com a do `create function` acima:
+-- lista de tipos errada NAO e no-op silencioso -- `revoke`/`grant` erram com
+-- 42883 e ABORTAM a migration inteira (medido na 0067).
+--  E ELA NAO E `security definer` DE PROPOSITO: nao le tabela nenhuma, entao
+-- definer nao daria acesso a nada -- so ampliaria a superficie de graca.
+revoke all on function public.ciclo_do_cartao(smallint, date) from public, anon;
+grant execute on function public.ciclo_do_cartao(smallint, date) to authenticated;
+
+-- CUIDADO O NOME E `fatura_de_cartao`, NAO `faturas`. `public.faturas`
+-- (0060:102) e o documento de VENDA AO CLIENTE; esta e o extrato do cartao. Sao
+-- coisas diferentes e o vocabulario da tela depende de continuarem diferentes.
+--
+--  CARTAO E CONTA DE PASSIVO, nao conta com saldo negativo solto: o que se
+-- deve esta na FATURA, com data de fechamento e de vencimento proprias. E por
+-- isso que `total` mora aqui e nao e derivado na leitura -- a fatura fechada e
+-- uma FOTOGRAFIA do ciclo, e recalcula-la a cada consulta faria o passado
+-- mudar quando alguem editasse um lancamento antigo.
+create table public.fatura_de_cartao (
+  id               uuid primary key default gen_random_uuid(),
+  espaco_id        uuid not null references public.espacos (id) on delete cascade,
+
+  --  A FK DESTA COLUNA E COMPOSTA e mora no fim do corpo
+  -- (`fk_fatura_de_cartao_conta`), pelo MESMO motivo de `conciliacoes` (BLOCO
+  -- 4): sem ela `espaco_id` seria desnormalizacao TORCIDA -- uma fatura com o
+  -- cartao de uma empresa e o `espaco_id` de outra seria visivel pela policy
+  -- (que recorta pela CONTA) e contabilizada pelo espaco ERRADO, sem erro
+  -- nenhum. Com a composta, isso vira INVARIANTE DO BANCO.
+  --  O alvo dela e `uq_contas_espaco_id`, criado no BLOCO 4 deste mesmo arquivo.
+  conta_id         uuid not null,
+
+  fechamento       date not null,
+  vencimento       date not null,
+  total            numeric(14,2) not null default 0,
+
+  --  PAGAR A FATURA E UMA TRANSFERENCIA (spec 10/12), nunca dois lancamentos
+  -- soltos que se anulam. Estas duas colunas sao carimbadas pela T10, por
+  -- `pagar_fatura_de_cartao` -- aqui elas so nascem.
+  --  `transferencia_id` E `uuid` PURO, SEM FK, igual a `transacoes.transferencia_id`
+  -- (0067:23): nao existe tabela `transferencias` -- a transferencia e um PAR de
+  -- transacoes que compartilham este id.
+  paga_em          timestamptz,
+  transferencia_id uuid,
+
+  criado_em        timestamptz not null default now(),
+
+  constraint fatura_de_cartao_vencimento_apos_fechamento
+    check (vencimento > fechamento),
+
+  --  A DIRECAO FRACA, NUNCA A BI-IMPLICACAO -- mesma doutrina de
+  -- `conciliacoes_fechamento_coerente` (BLOCO 4) e de
+  -- `faturas_cancelamento_coerente` (0060:172-173): a transferencia so existe
+  -- se houve pagamento. A metade inversa (pago sem transferencia) NAO e de
+  -- constraint -- ela se resolve pela PORTA, em `pagar_fatura_de_cartao` (T10).
+  constraint fatura_de_cartao_pagamento_coerente
+    check (paga_em is not null or transferencia_id is null),
+
+  constraint fk_fatura_de_cartao_conta
+    foreign key (espaco_id, conta_id) references public.contas (espaco_id, id)
+    on delete restrict
+);
+
+comment on table public.fatura_de_cartao is
+  'Fatura do cartao de credito (12.5). NAO confundir com `public.faturas` (0060), que e o documento de venda ao cliente -- o nome e diferente de proposito. Regime de COMPETENCIA: a compra entra no ciclo da DATA DA TRANSACAO. SELADA: escrita so por `gerar_fatura_de_cartao` e, na T10, `pagar_fatura_de_cartao`.';
+
+--  UM CICLO, UMA FATURA. Sem isto, gerar duas vezes o mesmo mes criaria duas
+-- faturas e a tela mostraria a divida em dobro.
+create unique index uq_fatura_de_cartao_ciclo
+  on public.fatura_de_cartao (conta_id, fechamento);
+create index idx_fatura_de_cartao_espaco_venc
+  on public.fatura_de_cartao (espaco_id, vencimento);
+
+--  RLS -- o `select` do `alter default privileges` da 0016 sobreviveu ao revoke
+-- da 0055 (que tirou so insert/update/delete); sem esta linha, a fatura do
+-- cartao de cada empresa nasce legivel por QUALQUER authenticated.
+alter table public.fatura_de_cartao enable row level security;
+
+--  ESPELHA `contas` (a fatura e de uma CONTA), pelo mesmo motivo do BLOCO 4: o
+-- `select` de `contas` ja e filtrado pela policy DELA (policy de tabela
+-- referenciada dentro de outra policy E aplicada -- 0060:619), entao as duas
+-- regras ficam num lugar so.
+create policy fatura_de_cartao_select on public.fatura_de_cartao
+  for select to authenticated
+  using (
+    exists (
+      select 1 from public.contas c
+       where c.id = fatura_de_cartao.conta_id
+    )
+  );
+
+--  SELAGEM: grant fino DEPOIS do martelo, sempre.
+revoke insert, update, delete on public.fatura_de_cartao from authenticated;
+
+--  A PORTA DE ESCRITA. Idempotente por ciclo: rodar de novo ATUALIZA o total
+-- da fatura ainda nao paga, nunca cria uma segunda.
+create or replace function public.gerar_fatura_de_cartao(p_conta uuid, p_referencia date)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_espaco     uuid;
+  v_tipo       public.tipo_conta;
+  v_dia_fech   smallint;
+  v_dia_venc   smallint;
+  v_fechamento date;
+  v_anterior   date;
+  v_vencimento date;
+  v_total      numeric;
+  v_id         uuid;
+begin
+  -- 0068 -- gera/atualiza a fatura de um ciclo do cartao
+  --
+  --  DOUTRINA DO NULO: perna `is null` EXPLICITA e PRIMEIRO. Comparacao com
+  -- NULL devolve NULL, `if not NULL` NAO ENTRA NO RAMO, e a guarda vira
+  -- fail-open -- ja aconteceu duas vezes nesta base.
+  if p_conta is null or p_referencia is null then
+    raise exception 'fatura de cartao exige conta e referencia' using errcode = '22023';
+  end if;
+
+  --  O `espaco_id` SAI DA CONTA, NUNCA DE PARAMETRO -- molde da PERNA 3 do
+  -- gatilho de coerencia da 0067 (0067:214-219). A FK composta ja impede a
+  -- linha torta de existir, mas ela recusaria com 23503/23001 na cara do
+  -- usuario -- e erro de FK na tela e DEFEITO, nao protecao. A porta e a guarda
+  -- de dominio; a FK e a rede.
+  select c.espaco_id, c.tipo, c.dia_fechamento, c.dia_vencimento
+    into v_espaco, v_tipo, v_dia_fech, v_dia_venc
+    from public.contas c where c.id = p_conta;
+  if v_espaco is null then
+    raise exception 'conta inexistente' using errcode = '22023';
+  end if;
+  if v_tipo is distinct from 'cartao' then
+    raise exception 'esta conta nao e um cartao de credito' using errcode = '22023';
+  end if;
+
+  --  O CARTAO SEM CICLO E ESTADO LEGITIMO, nao dado corrompido: as colunas
+  -- nascem nulaveis para o app Pessoal e para todo cartao ja cadastrado. Quem
+  -- nao configurou o ciclo simplesmente nao tem fatura -- e o 22023 aqui e o
+  -- que diz isso com palavra de dominio, em vez de deixar `ciclo_do_cartao`
+  -- devolver nulo e o `not null` da tabela estourar 23502 depois.
+  if v_dia_fech is null or v_dia_venc is null then
+    raise exception 'o cartao ainda nao tem dia de fechamento e vencimento'
+      using errcode = '22023';
+  end if;
+
+  --  ALCADA, pelo mesmo motor das irmas desta fase (`abrir_conciliacao` e
+  -- `fechar_conciliacao`, BLOCO 6).
+  -- ATENCAO `coalesce(..., false)` E OBRIGATORIO: argumento nulo faz a chamada
+  -- devolver NULL, e `if not NULL` NAO ENTRA NO RAMO -- fail-open.
+  --  O SETOR VAI NULO DE PROPOSITO: a fatura e de uma CONTA, e `contas` nao tem
+  -- setor. `posso_no_setor` responde VERDADEIRO para setor nulo (0060:589-590),
+  -- o que dispensa a prova de SETOR -- nunca a de VERBO, que e a perna 1 dela.
+  --  E O VERBO E `lancar`, nao `conciliar_banco`: fechar a fatura do proprio
+  -- cartao e operacao de lancamento, nao de conferencia de extrato.
+  if not coalesce(public.posso_no_setor(
+                    v_espaco, null,
+                    'lancar'::public.permissao_cargo), false) then
+    raise exception 'sem permissao para lancar neste espaco' using errcode = '42501';
+  end if;
+
+  v_fechamento := public.ciclo_do_cartao(v_dia_fech, p_referencia);
+  v_anterior   := public.ciclo_do_cartao(v_dia_fech, (p_referencia - interval '1 month')::date);
+
+  --  VENCIMENTO DEPOIS DO FECHAMENTO, SEMPRE. Dia 10 com fechamento dia 20 e o
+  -- caso comum do mercado brasileiro, e ele significa "10 do mes SEGUINTE".
+  v_vencimento := public.ciclo_do_cartao(v_dia_venc, p_referencia);
+  if v_vencimento <= v_fechamento then
+    v_vencimento := public.ciclo_do_cartao(v_dia_venc, (p_referencia + interval '1 month')::date);
+  end if;
+
+  --  REGIME DE COMPETENCIA: a compra entra pelo dia em que foi FEITA. O dia do
+  -- fechamento pertence ao ciclo que fecha (`<=`), e o dia do fechamento
+  -- anterior ja foi cobrado (`>`).
+  --
+  -- ATENCAO O PREDICADO DA POLICY DE `transacoes` NAO E COPIADO AQUI, E ISSO E
+  -- DELIBERADO -- o oposto de `saldo_efetivado_da_conta` (BLOCO 6), e a diferenca
+  -- e de DOMINIO. La, saldo recortado por setor assinaria uma DIFERENCA FALSA
+  -- num fechamento auditado; aqui, fatura recortada por setor seria uma fatura
+  -- PARCIAL -- a empresa pagaria menos do que deve ao banco. A fatura e o total
+  -- do CARTAO, e `contas` nao tem setor: o recorte de leitura que vale e o da
+  -- policy da tabela, que espelha `contas` e libera todo membro do espaco --
+  -- exatamente o que ja acontece com o saldo do cartao na tela de hoje.
+  --
+  --  `and t.transferencia_id is null` E LOAD-BEARING, NAO HIGIENE. A coluna
+  -- nasce no BLOCO 0 da 0067 (0067:23), que JA ESTA EM PRODUCAO. Sem esta
+  -- perna, o pagamento da fatura (que e uma transferencia, T10) entra na fatura
+  -- SEGUINTE, calado, e a empresa paga duas vezes o mesmo ciclo. Nunca apague.
+  select coalesce(sum(case when t.tipo = 'saida' then t.valor else -t.valor end), 0)
+    into v_total
+    from public.transacoes t
+   where t.conta_id = p_conta
+     and t.data > v_anterior
+     and t.data <= v_fechamento
+     and t.transferencia_id is null;
+
+  --  O ALIAS `f` EXISTE PARA O `where` DO `do update`: e ele que le a linha JA
+  -- GRAVADA (o `excluded` e a linha nova), e sem alias a referencia teria de
+  -- repetir o nome da tabela inteiro.
+  insert into public.fatura_de_cartao as f
+    (espaco_id, conta_id, fechamento, vencimento, total)
+  values
+    (v_espaco, p_conta, v_fechamento, v_vencimento, v_total)
+  on conflict (conta_id, fechamento) do update
+    set total      = excluded.total,
+        vencimento = excluded.vencimento
+    where f.paga_em is null
+  returning f.id into v_id;
+
+  --  `do update ... where` que nao casa devolve ZERO linhas: a fatura ja PAGA
+  -- nao e reescrita, e o id dela e recuperado aqui. Sem este ramo a funcao
+  -- devolveria NULL para a fatura paga -- que e o caso em que a tela mais
+  -- precisa do id.
+  if v_id is null then
+    select f2.id into v_id from public.fatura_de_cartao f2
+     where f2.conta_id = p_conta and f2.fechamento = v_fechamento;
+  end if;
+
+  return v_id;
+end;
+$fn$;
+
+comment on function public.gerar_fatura_de_cartao(uuid, date) is
+  'Gera (ou ATUALIZA) a fatura do ciclo do cartao que contem `p_referencia` (12.5). O `espaco_id` sai DA CONTA, nunca de parametro. Exige o verbo `lancar`. Idempotente por ciclo: rodar de novo recalcula o total da fatura ainda NAO PAGA e devolve sempre o mesmo id. NAO paga a fatura -- pagar e uma transferencia, e mora em `pagar_fatura_de_cartao` (T10).';
+
+revoke all on function public.gerar_fatura_de_cartao(uuid, date) from public, anon;
+grant execute on function public.gerar_fatura_de_cartao(uuid, date) to authenticated;
+
 --  FIM DA TRANSACAO -- todo bloco novo desta onda entra ACIMA desta linha.
 commit;
