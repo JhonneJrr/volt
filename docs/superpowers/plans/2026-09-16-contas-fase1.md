@@ -1650,11 +1650,16 @@ $fn$;
 -- devolve vazio e a porta fecha com 42501), mas e superficie nao qualificada e
 -- diverge do padrao de todas as irmas.
 --
--- ATENCAO -- A ASSINATURA TEM DE BATER EXATAMENTE, e os DOIS modos de errar sao
--- BARULHENTOS, o que dispensa teste dedicado: `grant` com lista errada deixa as
--- chamadas dos testes verdes caindo em 42501, e `revoke` com lista errada
--- DERRUBA A MIGRATION com 42883, porque `revoke on function` inexistente e
--- erro, nao no-op.
+-- ATENCAO -- A ASSINATURA TEM DE BATER EXATAMENTE, e isso dispensa teste
+-- dedicado porque o erro e BARULHENTO. MEDIDO em PGlite: como nenhuma destas
+-- duas RPCs tem sobrecarga, assinatura errada em QUALQUER uma das quatro linhas
+-- -- grant ou revoke -- aborta a migration inteira com 42883
+-- ("function ... does not exist"). A migration ter aplicado ja e a prova.
+--
+-- ATENCAO -- NAO repita que "grant errado e no-op silencioso": e falso aqui, e
+-- foi medido. O no-op silencioso e a armadilha do `drop function if exists`,
+-- que e outra coisa -- ali o `if exists` engole o erro e o `create or replace`
+-- seguinte cria SOBRECARGA VIVA com a regra velha ainda chamavel.
 revoke all on function public.baixar_titulo(uuid, numeric, date, uuid, numeric, numeric, numeric, text, text) from public, anon;
 grant execute on function public.baixar_titulo(uuid, numeric, date, uuid, numeric, numeric, numeric, text, text) to authenticated;
 
