@@ -65,7 +65,7 @@ test('12.5: o ciclo so existe em conta de cartao, e o dia obedece ao teto 28', a
   expect(erroTipo.code).toBe('23514');
   expect(erroTipo.message).toContain('contas_ciclo_so_em_cartao');
 
-  // 🔴 TETO 28, o mesmo de `contratos.dia_vencimento` (0057:155-161): dia 29, 30
+  // 🔴 TETO 28, o mesmo de `contratos.dia_vencimento` (0057:156-161): dia 29, 30
   // e 31 nao existem em todo mes, e "fecha dia 31" viraria 28/02 em fevereiro
   // sem ninguem decidir.
   const erroTeto = await erroDe(() =>
@@ -153,6 +153,125 @@ test('12.5: a fatura soma so o ciclo -- compra depois do fechamento fica de fora
     );
     expect(rows[0].fechamento).toBe('2026-10-20');
     expect(rows[0].total).toBe('999.00');
+  });
+  await db.close();
+});
+
+/**
+ * 🔴 O CICLO E O ULTIMO **FECHADO**, nao o que contem `p_referencia`. Com
+ * fechamento no dia 20, a janela e `(20/08, 20/09]` -- que NAO contem 25/09. Para
+ * todo dia posterior ao fechamento (cerca de um terco do mes) a funcao devolve o
+ * ciclo anterior, e isso e o CERTO: em 25/09 a fatura que o usuario quer gerar e
+ * a que FECHOU em 20/09, a que ele vai pagar, nao o ciclo aberto onde caem as
+ * compras de hoje.
+ */
+test('12.5: com data POSTERIOR ao fechamento, a fatura e a do ultimo ciclo FECHADO', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await espacoComCartao(db, 'Acme cartao');
+  const gasto = (valor: number, data: string) =>
+    db.query(
+      `insert into public.transacoes (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por)
+       values ($1, $2, $3, 'saida', $4::date, true, $5)`,
+      [c.espaco, c.cartao, valor, data, c.dono],
+    );
+  await gasto(200, '2026-09-18'); // dentro do ciclo que fecha em 20/09
+  await gasto(50, '2026-09-22'); //  DEPOIS do fechamento: ja e o ciclo seguinte
+
+  await comoUsuario(db, c.dono, async () => {
+    //  25/09 e POSTERIOR ao dia de fechamento -- o caso que nenhum outro teste
+    // deste arquivo exercita.
+    const { rows: f } = await db.query<{ id: string }>(
+      `select public.gerar_fatura_de_cartao($1, date '2026-09-25') as id`,
+      [c.cartao],
+    );
+    const { rows } = await db.query<{
+      fechamento: string; vencimento: string; total: string;
+    }>(
+      `select fechamento::text as fechamento, vencimento::text as vencimento,
+              total::text as total
+         from public.fatura_de_cartao where id = $1`,
+      [f[0].id],
+    );
+    expect(rows[0].fechamento).toBe('2026-09-20');
+    expect(rows[0].vencimento).toBe('2026-10-10');
+    expect(rows[0].total).toBe('200.00');
+    // A janela do ciclo NAO contem a data pedida -- e e isso que o docstring diz.
+    expect(rows[0].fechamento < '2026-09-25').toBe(true);
+  });
+
+  //  ANCORA QUE DISTINGUE: os 50 de 22/09 nao sumiram -- eles sao do ciclo que
+  // fecha em 20/10. Sem esta leitura, o `200.00` acima poderia estar medindo
+  // "a funcao ignora lancamento posterior a `p_referencia`".
+  await comoUsuario(db, c.dono, async () => {
+    const { rows: f } = await db.query<{ id: string }>(
+      `select public.gerar_fatura_de_cartao($1, date '2026-10-25') as id`,
+      [c.cartao],
+    );
+    const { rows } = await db.query<{ fechamento: string; total: string }>(
+      `select fechamento::text as fechamento, total::text as total
+         from public.fatura_de_cartao where id = $1`,
+      [f[0].id],
+    );
+    expect(rows[0].fechamento).toBe('2026-10-20');
+    expect(rows[0].total).toBe('50.00');
+  });
+  await db.close();
+});
+
+/**
+ * 🔴 O app Pessoal esta FORA desta fase por decisao do dono, e quem o mantem
+ * fora e esta perna -- nao a alcada e nao o ciclo nulo.
+ *  A ALCADA NAO BARRA: em espaco pessoal o titular E DONO, entao a PERNA 1 de
+ * `posso_no_setor` (`0060:605-607`) passa, e a PERNA 2 passa porque o setor vai
+ * nulo (`0060:610`).
+ *  O CICLO NULO TAMBEM NAO BASTA: ele so barra enquanto ninguem preencher os
+ * dois dias, e `AddContaDialog` e COMPARTILHADO com o Pessoal -- no dia em que a
+ * Onda C ensinar o dialog a mandar os dois dias, ela ensina o Pessoal junto.
+ * Este teste monta exatamente esse futuro: cartao pessoal COM os dois dias.
+ */
+test('12.5: cartao de espaco PESSOAL nao emite fatura, mesmo com o ciclo preenchido', async () => {
+  const db = await bancoComMigrationsReais();
+  const dono = await criarUsuario(db, { email: `pessoa-${randomUUID().slice(0, 8)}@cart068.local` });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Pessoal 068', true) returning id`,
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
+    [esp[0].id, dono],
+  );
+  const { rows: cta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, dia_fechamento, dia_vencimento)
+     values ($1, 'Cartao pessoal', 'cartao', 20, 10) returning id`,
+    [esp[0].id],
+  );
+
+  await comoUsuario(db, dono, async () => {
+    // ANCORA DA PREMISSA: ele PASSA na alcada -- e dono do proprio espaco. Sem
+    // esta leitura, o 22023 abaixo poderia estar sendo dado pela permissao.
+    const { rows: alcada } = await db.query<{ pode: boolean }>(
+      `select public.posso_no_setor($1, null, 'lancar'::public.permissao_cargo) as pode`,
+      [esp[0].id],
+    );
+    expect(alcada[0].pode).toBe(true);
+
+    const erro = await erroDe(() =>
+      db.query(`select public.gerar_fatura_de_cartao($1, date '2026-09-16')`, [cta[0].id]),
+    );
+    expect(erro.code).toBe('22023');
+    expect(erro.message).toContain('pessoal');
+    // E NAO foi a guarda do ciclo nulo: os dois dias estao preenchidos.
+    expect(erro.message).not.toContain('dia de fechamento');
+  });
+
+  // ANCORA POSITIVA: o MESMO cartao, com os MESMOS dois dias, num espaco de
+  // EMPRESA, gera normalmente.
+  const c = await espacoComCartao(db, 'Acme cartao');
+  await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `select public.gerar_fatura_de_cartao($1, date '2026-09-16') as id`,
+      [c.cartao],
+    );
+    expect(rows[0].id).toMatch(/^[0-9a-f-]{36}$/);
   });
   await db.close();
 });
@@ -420,6 +539,33 @@ test('0068: as duas funcoes do bloco 7 tem UMA assinatura, carregam o marcador `
   // comentario da mesma perna) e mesmo assim volta FALSO. Sem esta metade, o
   // `codigo: true` acima poderia estar medindo um filtro que nao filtra nada.
   expect(perna).toEqual([{ codigo: true, so_comentario: false }]);
+
+  //  🔴 `provolatile` NAO PROVA O `immutable` -- ele guarda a volatilidade
+  // DECLARADA, e o PostgreSQL **nao valida** a promessa. MEDIDO na revisao: a
+  // mesma funcao SEM o cast nasce com `provolatile = 'i'` do mesmo jeito, e um
+  // INDICE DE EXPRESSAO sobre ela e ACEITO. Ou seja: o `volatilidade: 'i'` la em
+  // cima passa verde COM e SEM o cast -- ele mede a declaracao, que nunca muda.
+  // Setimo verde falso desta fase, e da mesma familia dos outros seis: assercao
+  // que mede a coisa errada, apresentada como protecao.
+  //  A guarda de verdade tem de ler o CODIGO: `date_trunc('month', <date>)` casa
+  // com a sobrecarga TIMESTAMPTZ, que e STABLE (depende do fuso da sessao); so
+  // com `::timestamp` ela casa com a de `timestamp`, que e IMMUTABLE de verdade.
+  const { rows: cast } = await db.query<{ com_cast: boolean; sem_cast: boolean }>(
+    `select
+       exists (select 1 from regexp_split_to_table(p.prosrc, E'\\n') as linha
+                where linha ~ 'p_referencia::timestamp'
+                  and linha !~ '^\\s*--')                                   as com_cast,
+       exists (select 1 from regexp_split_to_table(p.prosrc, E'\\n') as linha
+                where linha ~ 'date_trunc\\(''month'', p_referencia\\)'
+                  and linha !~ '^\\s*--')                                   as sem_cast
+       from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+      where ns.nspname = 'public' and p.proname = 'ciclo_do_cartao'`,
+  );
+  //  ANCORA QUE DISTINGUE: a forma SEM cast (`date_trunc('month', p_referencia)`,
+  // com o parentese fechando logo depois) NAO aparece em linha de codigo nenhuma.
+  // Sem esta metade, `com_cast: true` poderia conviver com uma segunda chamada
+  // sem cast esquecida no corpo.
+  expect(cast).toEqual([{ com_cast: true, sem_cast: false }]);
 
   //  A SELAGEM DA TABELA, medida no catalogo: RLS ligada E os tres verbos fora
   // de `authenticated`. Sem `enable row level security` a tabela nasce legivel

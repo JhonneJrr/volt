@@ -428,7 +428,7 @@ alter table public.contas
   add column if not exists dia_vencimento smallint;
 
 comment on column public.contas.dia_fechamento is
-  'Dia do mes em que a fatura do cartao FECHA (12.5). Nulo em conta que nao e cartao. TETO 28, pelo mesmo motivo de `contratos.dia_vencimento` (0057:155-161): dia 29, 30 e 31 nao existem em todo mes.';
+  'Dia do mes em que a fatura do cartao FECHA (12.5). Nulo em conta que nao e cartao. TETO 28, pelo mesmo motivo de `contratos.dia_vencimento` (0057:156-161): dia 29, 30 e 31 nao existem em todo mes.';
 comment on column public.contas.dia_vencimento is
   'Dia do mes em que a fatura do cartao VENCE. No mercado brasileiro o vencimento cai depois do fechamento; quando o dia e MENOR que o de fechamento, ele e do mes SEGUINTE -- e o que `gerar_fatura_de_cartao` resolve. TETO 28, igual ao de fechamento.';
 
@@ -441,7 +441,7 @@ alter table public.contas
   );
 
 --  TETO 28, E ELE E O MOLDE JA ESCRITO NESTE REPOSITORIO --
--- `contratos.dia_vencimento` (0057:155-161): "dia 29, 30 e 31 NAO EXISTEM em
+-- `contratos.dia_vencimento` (0057:156-161): "dia 29, 30 e 31 NAO EXISTEM em
 -- todo mes, e um vencimento 'dia 31' viraria 28/02 em fevereiro sem ninguem
 -- decidir". Fechar dia 31 e a mesma armadilha, do outro lado do ciclo.
 --  E A DOUTRINA QUE VEM JUNTO COM O MOLDE: `check` E REDE, A PORTA E O
@@ -598,6 +598,7 @@ set search_path = ''
 as $fn$
 declare
   v_espaco     uuid;
+  v_pessoal    boolean;
   v_tipo       public.tipo_conta;
   v_dia_fech   smallint;
   v_dia_venc   smallint;
@@ -629,6 +630,25 @@ begin
   end if;
   if v_tipo is distinct from 'cartao' then
     raise exception 'esta conta nao e um cartao de credito' using errcode = '22023';
+  end if;
+
+  --  ESPACO PESSOAL FICA FORA, pela mesma decisao do dono que mantem o app
+  -- Pessoal fora da fase inteira -- molde LITERAL de `abrir_conciliacao`
+  -- (BLOCO 6), inclusive o `coalesce(v_pessoal, true)` FAIL-CLOSED.
+  -- ATENCAO A ALCADA NAO SUBSTITUI ESTA PERNA, e isso foi MEDIDO: em espaco
+  -- pessoal o titular E DONO, entao a PERNA 1 de `posso_no_setor`
+  -- (`p_espaco in (espacos_meus_como_dono)`, 0060:605-607) passa, e a PERNA 2
+  -- passa porque `p_setor is null` (0060:610). As duas passam.
+  -- ATENCAO E O CICLO NULO TAMBEM NAO BASTA -- ele so barra ENQUANTO ninguem
+  -- preencher os dois dias, e `AddContaDialog` e COMPARTILHADO com o Pessoal
+  -- (`ContasPage.tsx` importa de `../../ajustes/components/AddContaDialog`).
+  -- No dia em que a Onda C ensinar o dialog a mandar os dois dias, ela ensina
+  -- o Pessoal junto, e a unica barreira cairia sozinha. Esta perna e a que
+  -- continua valendo depois disso.
+  select e.pessoal into v_pessoal from public.espacos e where e.id = v_espaco;
+  if coalesce(v_pessoal, true) then
+    raise exception 'cartao de espaco pessoal nao emite fatura nesta fase'
+      using errcode = '22023';
   end if;
 
   --  O CARTAO SEM CICLO E ESTADO LEGITIMO, nao dado corrompido: as colunas
@@ -679,6 +699,21 @@ begin
   -- policy da tabela, que espelha `contas` e libera todo membro do espaco --
   -- exatamente o que ja acontece com o saldo do cartao na tela de hoje.
   --
+  -- ATENCAO NAO HA `and t.efetivada` AQUI, E ISSO E DELIBERADO -- e o eixo VIZINHO
+  -- daquele aviso, porque `saldo_efetivado_da_conta` (BLOCO 6) FILTRA
+  -- (`and t.efetivada`) e as duas funcoes se encostam neste mesmo arquivo. La a
+  -- pergunta e "quanto dinheiro JA ANDOU na conta", e lancamento pendente nao
+  -- andou; aqui a pergunta e "quanto a empresa DEVE ao banco neste ciclo", e o
+  -- cartao e REGIME DE COMPETENCIA: a compra entra pelo dia em que foi feita,
+  -- tenha ou nao alguem marcado a caixinha depois. Filtrar por `efetivada`
+  -- produziria fatura MENOR do que a do banco.
+  --  O QUE MUDA SE A TELA PASSAR A LANCAR COMPRA DE CARTAO COMO PENDENTE: nada
+  -- no codigo, mas o SIGNIFICADO desta soma muda -- "pendente" passaria a
+  -- significar "compra que talvez nao exista", e entrariam na fatura compras
+  -- que o usuario ainda esta rascunhando. Se esse dia chegar, a decisao a tomar
+  -- e qual estado de `transacoes` significa "compra feita", nao acrescentar o
+  -- filtro por reflexo.
+  --
   --  `and t.transferencia_id is null` E LOAD-BEARING, NAO HIGIENE. A coluna
   -- nasce no BLOCO 0 da 0067 (0067:23), que JA ESTA EM PRODUCAO. Sem esta
   -- perna, o pagamento da fatura (que e uma transferencia, T10) entra na fatura
@@ -718,7 +753,7 @@ end;
 $fn$;
 
 comment on function public.gerar_fatura_de_cartao(uuid, date) is
-  'Gera (ou ATUALIZA) a fatura do ciclo do cartao que contem `p_referencia` (12.5). O `espaco_id` sai DA CONTA, nunca de parametro. Exige o verbo `lancar`. Idempotente por ciclo: rodar de novo recalcula o total da fatura ainda NAO PAGA e devolve sempre o mesmo id. NAO paga a fatura -- pagar e uma transferencia, e mora em `pagar_fatura_de_cartao` (T10).';
+  'Gera (ou ATUALIZA) a fatura do ULTIMO CICLO FECHADO em relacao a `p_referencia` (12.5) -- a janela `(fechamento anterior, fechamento]`, que para toda data POSTERIOR ao dia de fechamento do mes NAO contem `p_referencia`: com fechamento no dia 20, `p_referencia = 25/09` gera a fatura que fechou em 20/09, que e a que o usuario vai PAGAR, e nao o ciclo aberto onde caem as compras de hoje. O `espaco_id` sai DA CONTA, nunca de parametro. Recusa espaco pessoal. Exige o verbo `lancar`. Idempotente por ciclo: rodar de novo recalcula o total da fatura ainda NAO PAGA e devolve sempre o mesmo id. NAO paga a fatura -- pagar e uma transferencia, e mora em `pagar_fatura_de_cartao` (T10).';
 
 revoke all on function public.gerar_fatura_de_cartao(uuid, date) from public, anon;
 grant execute on function public.gerar_fatura_de_cartao(uuid, date) to authenticated;
