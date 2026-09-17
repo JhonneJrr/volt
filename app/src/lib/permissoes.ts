@@ -37,6 +37,9 @@
  * A 0063 (fase Suporte) acrescentou `atender_chamados` e `gerir_suporte`, o
  * décimo sexto e o décimo sétimo; a concessão ao cargo nível 1 protegido é da
  * 0064.
+ * A 0066 (fase Contas) acrescentou `baixar_titulo` e `conciliar_banco`, o
+ * décimo oitavo e o décimo nono; a concessão ao cargo nível 1 protegido é do
+ * BLOCO 9 da 0067.
  *
  * ── Por que este conjunto e não os dez do mockup ──────────────────────────────
  * "Aprovar pagamento", "Ver a DRE" e "Conciliar banco" aparecem no mockup
@@ -72,6 +75,8 @@ export const PERMISSOES = [
   'gerir_clientes',
   'atender_chamados',
   'gerir_suporte',
+  'baixar_titulo',
+  'conciliar_banco',
 ] as const;
 
 export type Permissao = (typeof PERMISSOES)[number];
@@ -104,6 +109,8 @@ export const ROTULO_PERMISSAO: Record<Permissao, string> = {
   gerir_clientes: 'Cadastrar e editar clientes',
   atender_chamados: 'Atender chamados de suporte',
   gerir_suporte: 'Configurar o suporte (expediente, SLA e hora avulsa)',
+  baixar_titulo: 'Dar baixa em título a pagar ou a receber',
+  conciliar_banco: 'Importar extrato e conciliar com o banco',
 };
 
 /** "Vê" e "pode" são coisas separadas — o mockup insiste nisso, e a tela também. */

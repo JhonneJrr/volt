@@ -101,6 +101,8 @@ const VERBOS_DO_ADMIN_HOJE = [
   'gerir_clientes',
   'atender_chamados',
   'gerir_suporte',
+  'baixar_titulo',
+  'conciliar_banco',
 ];
 
 function arquivoRollback(nome: string): string {
