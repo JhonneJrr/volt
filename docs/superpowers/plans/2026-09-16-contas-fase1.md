@@ -12,7 +12,9 @@ caixa de 13 semanas — absorvendo a aba Pendências numa tela só.
 `efetivada` continua existindo, mantida por gatilho **só** em `titulo_baixas`,
 e as guardas passam a perguntar **`efetivada` OU baixa**, nunca só uma.
 Três funções de produção são republicadas a partir da **versão viva** para
-enxergar saldo. Toda escrita passa por RPC; as tabelas novas são seladas.
+enxergar saldo. Toda escrita de **movimento** passa por RPC, e as três tabelas
+de movimento (`titulo_baixas`, `conciliacoes`, `fatura_de_cartao`) são seladas;
+o **cadastro** de `fornecedores` é CRUD por policy, como o de `clientes`.
 
 **Tech Stack:** Postgres 17.6 (produção) / PGlite 18.3 (teste), RLS, PostgREST,
 React 19, Tailwind 4, Recharts 3, TanStack Query 5, Playwright (`unit`,
@@ -147,9 +149,16 @@ Valem para **toda** tarefa. Não repetidas em cada uma; implícitas em todas.
 - 🔴 **RLS FILTRA, não levanta erro** em `update`/`delete`: o certo é
   `affectedRows === 0` **mais releitura provando que o valor não mudou**.
   ⚠️ **Exceção: tabela selada** (que revoga o verbo de `authenticated`) — aí o
-  Postgres recusa antes de olhar policy e **`42501` é o certo**. **Todas as
-  tabelas novas desta fase são seladas**: `titulo_baixas`, `conciliacoes`,
-  `fatura_de_cartao` e `fornecedores`.
+  Postgres recusa antes de olhar policy e **`42501` é o certo**. **TRÊS das
+  quatro tabelas novas desta fase são seladas**: `titulo_baixas`,
+  `conciliacoes` e `fatura_de_cartao`.
+  🔴 **`fornecedores` NÃO é selada, e a decisão é consciente** (T11): o contrato
+  não tem RPC de fornecedor — o serviço é um CRUD comum, como o da tabela irmã
+  `public.clientes` (`0052:219-231`), e selar sem porta faria o cadastro nascer
+  impossível de criar. Ela leva `grant select, insert, update, delete ... to
+  authenticated` (`0055:98-103` exige) e **o teste dela usa `affectedRows === 0`
+  mais releitura, nunca `42501`**. A asserção `M-D` deixa `fornecedores` de
+  fora de propósito; quem a cobre é a `M-N`.
 - 🔴 **`on delete restrict` viola com `23001` no PGlite (PG 18.3) e `23503` na
   produção (PG 17.6)** — toda asserção aceita **os dois**.
 - Arnês: `bancoComMigrationsReais()` em `app/tests/helpers/pglite-rls.ts`.
@@ -202,6 +211,12 @@ contas a pagar, `12.4` conciliação bancária, `12.5` fluxo de caixa.
 | `.../financeiro/CartaoDeCredito.tsx` | Bloco 6. |
 | `.../financeiro/DialogoDeBaixa.tsx` | Baixa com juros/multa/desconto. |
 | `.../financeiro/DialogoDeTransferencia.tsx` | Transferência. |
+
+### Teste
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `app/tests/helpers/financeiro-fabricas.ts` | **As fábricas que cinco specs desta fase compartilham** (`espacoDeEmpresa`, `semearTitulo`, `semearTituloComCargos`, `baixarDireto`, `saldoDe`, `contarBaixas`, `semearDoisEspacosCom`, `semearFaturaEmitida`…). 🔴 **Não é um `.spec.ts` de propósito:** a Global Constraint proíbe importar de um, porque isso registra os `test()` dele de novo. Nasce na T2 e cresce na T3, T4, T5 e T25. |
 
 ⚠️ **`ListaDeLancamentos`, `FaixaDeAging`, `CartaoConta`, `AddContaDialog` e
 `ExcluirDialog` são reusados, não reescritos.** `AddContaDialog` e
@@ -1798,18 +1813,22 @@ test('12.1: cancelar_fatura CONTINUA recusando titulo so com efetivada (sem baix
 
 test('12.1: o teto do credito usa o SALDO, e a perna titulo_removido recusa', async () => {
   const db = await bancoComMigrationsReais();
-  const c = await semearFaturaEmitida(db);         // titulo de 1000
-  await baixarParcial(db, c.titulo, 300);          // deve 700
+  const c = await semearFaturaEmitida(db);              // titulo de 1000
+  await baixarParcial(db, c.cenario, c.titulo, 300);    // deve 700
 
-  // Credito de 1000 excede o que o cliente ainda deve.
+  //  ⚠️ A ASSINATURA VIVA TEM QUATRO PARAMETROS: `(p_fatura, p_titulo,
+  // p_valor, p_motivo)` -- `0062_fiscal.sql:2917-2918`. Tres argumentos nao
+  // resolvem para funcao nenhuma e o teste morre com 42883, que parece defeito
+  // da republicacao e nao e.
   const excede = await erroDe(() =>
-    db.query('select public.emitir_credito_de_fatura($1, 1000, $2)', [c.fatura, 'teste']),
+    db.query('select public.emitir_credito_de_fatura($1, $2, 1000, $3)',
+      [c.fatura, c.titulo, 'teste']),
   );
   expect(excede?.code).toBe('55000');
 
   // ANCORA POSITIVA: credito dentro do saldo passa.
-  const { rows } = await db.query('select public.emitir_credito_de_fatura($1, 100, $2)',
-    [c.fatura, 'teste']);
+  const { rows } = await db.query('select public.emitir_credito_de_fatura($1, $2, 100, $3)',
+    [c.fatura, c.titulo, 'teste']);
   expect(rows).toHaveLength(1);
   await db.close();
 });
@@ -1818,7 +1837,7 @@ test('12.1: emitir_credito_de_fatura MANTEVE o retorno da 0062 (Fiscal nao regre
   const db = await bancoComMigrationsReais();
   const c = await semearFaturaComRetencao(db);
   const { rows } = await db.query<{ emitir_credito_de_fatura: Record<string, unknown> }>(
-    'select public.emitir_credito_de_fatura($1, 50, $2)', [c.fatura, 'teste'],
+    'select public.emitir_credito_de_fatura($1, $2, 50, $3)', [c.fatura, c.titulo, 'teste'],
   );
   // 🔴 A chave que so a 0062 tem. Se sumiu, a republicacao partiu da 0060 e
   // reverteu a fase Fiscal em silencio.
@@ -4755,6 +4774,14 @@ test('12.1/12.3: titulos_por_faixa usa as CINCO faixas de aging.ts e o SALDO, na
   await titulo(db, c, { valor: 400, tipo: 'entrada', data: await dias(-10) });
   await titulo(db, c, { valor: 800, tipo: 'entrada', data: await dias(-100) });
 
+  //  🔴 A DATA DE HOJE E RESOLVIDA AQUI FORA, COMO SUPERUSUARIO, e guardada
+  // numa variavel. `hoje_no_espaco(uuid)` esta REVOGADA de `authenticated`
+  // (0064:4912): dentro de `comoUsuario` -- que faz `set role authenticated`
+  // (helpers/pglite-rls.ts:217) -- chama-la da **42501**. E a mesma armadilha
+  // que o plano documenta em cinco lugares, e ela e facil de cometer no
+  // proprio teste. MEDIDO em PGlite.
+  const hojeNoEspaco = await hoje();
+
   await comoUsuario(db, c.dono, async () => {
     // ANCORA POSITIVA: as quatro faixas povoadas aparecem, na ordem de urgencia.
     const { rows } = await db.query<{ faixa: string; quantidade: number; total: string }>(
@@ -4768,9 +4795,13 @@ test('12.1/12.3: titulos_por_faixa usa as CINCO faixas de aging.ts e o SALDO, na
     });
 
     // E O SALDO MANDA, nao o valor de face: baixa parcial move o numero.
+    // 🔴 A data vai como PARAMETRO (resolvida la em cima, fora do `set role`):
+    // chamar `hoje_no_espaco` aqui dentro daria 42501. `null` tambem serviria
+    // -- a RPC e `security definer` e resolve por dentro --, mas o parametro
+    // explicito e o que mantem o teste comparavel com a linha gravada.
     await db.query(
-      `select public.baixar_titulo($1, 60, public.hoje_no_espaco($2), $3)`,
-      [aVencer, c.espaco, c.conta],
+      `select public.baixar_titulo($1, 60, $2::date, $3)`,
+      [aVencer, hojeNoEspaco, c.conta],
     );
     const { rows: depois } = await db.query<{ faixa: string; total: string }>(
       `select * from public.titulos_por_faixa($1, 'entrada')`, [c.espaco],
@@ -10322,6 +10353,7 @@ registre no relatório. **Anote as duas saídas.**
 // app/tests/migration-0067-conferir.spec.ts
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
+import { semearTituloComCargos } from './helpers/financeiro-fabricas';
 
 test('12.1: baixa com data EXPLICITA respeita a data mandada', async () => {
   const db = await bancoComMigrationsReais();
@@ -10930,24 +10962,23 @@ suposição.
  * suite e na tela.
  */
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
+import { semearDoisEspacosCom } from './helpers/financeiro-fabricas';
 
 for (const tabela of ['conciliacoes', 'fatura_de_cartao', 'fornecedores'] as const) {
   test(`12.4: linha de ${tabela} do espaco A NAO e legivel por quem so pertence ao espaco B`, async () => {
     const db = await bancoComMigrationsReais();
-    const a = await criarUsuario(db, 'a@teste.dev');
-    const b = await criarUsuario(db, 'b@teste.dev');
-    const cenario = await semearDoisEspacosCom(db, tabela, a, b);
+    const { a, b, idDoA } = await semearDoisEspacosCom(db, tabela);
 
     // ANCORA POSITIVA: o dono do espaco A LE a propria linha.
-    await comoUsuario(db, a, async () => {
+    await comoUsuario(db, a.dono, async () => {
       const { rows } = await db.query(`select id from public.${tabela}`);
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ id: cenario.idDoA });
+      expect(rows[0]).toMatchObject({ id: idDoA });
     });
 
     // E SO ENTAO: o usuario do espaco B nao ve nada.
-    await comoUsuario(db, b, async () => {
+    await comoUsuario(db, b.dono, async () => {
       const { rows } = await db.query(`select id from public.${tabela}`);
       expect(rows).toHaveLength(0);
     });
@@ -10956,9 +10987,85 @@ for (const tabela of ['conciliacoes', 'fatura_de_cartao', 'fornecedores'] as con
 }
 ```
 
-⚠️ `semearDoisEspacosCom` é escrita **aqui**, copiando o padrão de
-`migration-0060.spec.ts`. 🔴 **Não importe de um `.spec.ts`** — isso registra
-os `test()` dele de novo.
+⚠️ **`criarUsuario` recebe um OBJETO de opções** (`helpers/pglite-rls.ts:171`),
+nunca a string solta: a assinatura é
+`criarUsuario(db, { id?, email?, nome?, avatarUrl?, appMeta?, senhaHash? })`.
+Passar `'a@teste.dev'` direto **não** é erro de tipo em JS puro — o objeto vira
+a string, `opts.email` sai `undefined`, e o teste roda com e-mail default. Por
+isso ninguém chama o helper direto aqui: quem chama é a fábrica.
+
+- [ ] **Step 2-bis: Acrescentar `semearDoisEspacosCom` ao helper de fábricas**
+
+Ao fim de `app/tests/helpers/financeiro-fabricas.ts`:
+
+```ts
+/**
+ * Dois espacos de empresa, com UMA linha da tabela pedida no primeiro. E o
+ * cenario das tres provas de vazamento que faltam (§13.3, prova 1).
+ *
+ * Escreve como SUPERUSUARIO de proposito: `conciliacoes` e `fatura_de_cartao`
+ * sao SELADAS, e o dono da tabela passa por cima da RLS -- e assim que se
+ * semeia o cenario que a policy vai ser obrigada a recortar.
+ */
+export async function semearDoisEspacosCom(
+  db: PGlite,
+  tabela: 'conciliacoes' | 'fatura_de_cartao' | 'fornecedores',
+): Promise<{ a: EspacoSemeado; b: EspacoSemeado; idDoA: string }> {
+  const a = await espacoDeEmpresa(db, `Acme ${tabela}`);
+  const b = await espacoDeEmpresa(db, `Beta ${tabela}`);
+
+  const semear = async (e: EspacoSemeado): Promise<string> => {
+    if (tabela === 'conciliacoes') {
+      const { rows } = await db.query<{ id: string }>(
+        `insert into public.conciliacoes
+           (espaco_id, conta_id, data_referencia, saldo_do_banco, saldo_do_sistema)
+         values ($1, $2, date '2026-09-16', 100, 100) returning id`,
+        [e.espaco, e.conta],
+      );
+      return rows[0].id;
+    }
+    if (tabela === 'fatura_de_cartao') {
+      //  `fatura_de_cartao.conta_id` tem de ser um CARTAO: o `espacoDeEmpresa`
+      // cria conta de banco, entao o cartao nasce aqui.
+      const { rows: cart } = await db.query<{ id: string }>(
+        `insert into public.contas (espaco_id, nome, tipo, dia_fechamento, dia_vencimento)
+         values ($1, 'Cartao', 'cartao', 20, 10) returning id`, [e.espaco],
+      );
+      const { rows } = await db.query<{ id: string }>(
+        `insert into public.fatura_de_cartao
+           (espaco_id, conta_id, fechamento, vencimento, total)
+         values ($1, $2, date '2026-09-20', date '2026-10-10', 500) returning id`,
+        [e.espaco, cart[0].id],
+      );
+      return rows[0].id;
+    }
+    const { rows } = await db.query<{ id: string }>(
+      `insert into public.fornecedores (espaco_id, nome) values ($1, 'Distribuidora Sul')
+       returning id`, [e.espaco],
+    );
+    return rows[0].id;
+  };
+
+  const idDoA = await semear(a);
+  await semear(b);
+  return { a, b, idDoA };
+}
+
+/** Abre uma conciliacao pela RPC, como o dono do espaco. */
+export async function abrirConciliacaoDe(
+  db: PGlite, e: EspacoSemeado, data = '2026-09-30', saldoBanco = 0,
+): Promise<string> {
+  return comoUsuario(db, e.dono, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `select public.abrir_conciliacao($1, $2::date, $3) as id`, [e.conta, data, saldoBanco],
+    );
+    return rows[0].id;
+  });
+}
+```
+
+⚠️ O `import` do topo do helper passa a trazer `comoUsuario` junto de
+`criarUsuario`.
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-vazamento.spec.ts`
 Expected: `3 passed`.
@@ -10980,6 +11087,7 @@ duas saídas — a promessa central desta prova é que ela **aborta**.
  */
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
+import { semearTituloComCargos } from './helpers/financeiro-fabricas';
 
 test('12.4: a SEGUNDA importacao do mesmo FITID e recusada, e a primeira baixa sobrevive', async () => {
   const db = await bancoComMigrationsReais();
@@ -11049,14 +11157,19 @@ git commit -m "test(financeiro): vazamento entre empresas nas tres tabelas resta
  * producao (PG 17.6) — por isso as assercoes NEGATIVAS abaixo citam os dois.
  */
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, erroDe } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
+import {
+  abrirConciliacaoDe, baixarDireto, baixarParcial, contarBaixas,
+  semearFaturaEmitida, semearTituloComCargos,
+} from './helpers/financeiro-fabricas';
 
 test('12.1: emitir_credito_de_fatura recusa com 55000 e fala de RECEBIMENTO, nao de constraint', async () => {
   const db = await bancoComMigrationsReais();
   const c = await semearFaturaEmitida(db);        // titulo de 1000
-  await baixarParcial(db, c.titulo, 300);
+  await baixarParcial(db, c.cenario, c.titulo, 300);
   const erro = await erroDe(() =>
-    db.query('select public.emitir_credito_de_fatura($1, 1000, $2)', [c.fatura, 'teste']),
+    db.query('select public.emitir_credito_de_fatura($1, $2, 1000, $3)',
+      [c.fatura, c.titulo, 'teste']),
   );
   expect(erro?.code).toBe('55000');
   expect(erro?.message).toMatch(/recebid/i);
@@ -11068,17 +11181,25 @@ test('12.1: emitir_credito_de_fatura recusa com 55000 e fala de RECEBIMENTO, nao
 test('12.4: estornar_baixa recusa com 55000 quando a conciliacao daquela conta ja foi FECHADA', async () => {
   const db = await bancoComMigrationsReais();
   const c = await semearTituloComCargos(db);
-  const baixa = await baixar(db, c, { principal: 300 });
+  const baixa = await baixarDireto(db, c, { principal: 300, data: '2026-09-10' });
 
   // ANCORA POSITIVA: com a conciliacao ABERTA, o estorno passa.
-  const conc = await abrirConciliacao(db, c.conta, '2026-09-30', 0);
-  await db.query('select public.estornar_baixa($1)', [baixa]);
+  const conc = await abrirConciliacaoDe(db, c, '2026-09-30', 0);
+  await comoUsuario(db, c.comVerbo, () =>
+    db.query('select public.estornar_baixa($1)', [baixa]),
+  );
   expect(await contarBaixas(db, c.titulo)).toBe(0);
 
   // E SO ENTAO: baixa de novo, FECHA a conciliacao, e o estorno e recusado.
-  const outra = await baixar(db, c, { principal: 300 });
-  await db.query('select public.fechar_conciliacao($1)', [conc]);
-  const erro = await erroDe(() => db.query('select public.estornar_baixa($1)', [outra]));
+  const outra = await baixarDireto(db, c, { principal: 300, data: '2026-09-10' });
+  await comoUsuario(db, c.comVerbo, () =>
+    db.query('select public.fechar_conciliacao($1)', [conc]),
+  );
+  const erro = await erroDe(() =>
+    comoUsuario(db, c.comVerbo, () =>
+      db.query('select public.estornar_baixa($1)', [outra]),
+    ),
+  );
   expect(erro?.code).toBe('55000');
   expect(erro?.message).toMatch(/concilia/i);
   expect(erro?.code).not.toBe('23001');
@@ -11088,6 +11209,11 @@ test('12.4: estornar_baixa recusa com 55000 quando a conciliacao daquela conta j
   await db.close();
 });
 ```
+
+⚠️ **`emitir_credito_de_fatura` recebe QUATRO argumentos** na versão viva da
+`0062` — `(p_fatura uuid, p_titulo uuid, p_valor numeric, p_motivo text)`,
+`0062_fiscal.sql:2917-2918`. Chamá-la com três dá `42883`, que parece defeito da
+republicação e não é.
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0067-dominio-55000.spec.ts`
 Expected: `2 passed`.
