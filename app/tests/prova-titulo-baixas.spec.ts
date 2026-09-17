@@ -1,8 +1,16 @@
-import { randomUUID } from 'node:crypto';
 import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe } from './helpers/pglite-rls';
-import { baixarDireto } from './helpers/financeiro-fabricas';
+import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
+import {
+  baixarDireto,
+  cobrancas,
+  contratoDePedidoAprovado,
+  contratoVigenteComPlano,
+  emitir,
+  faturaDoNumero,
+  montarCenario,
+  type Cenario,
+} from './helpers/financeiro-fabricas';
 import { projecaoFimDoMes } from '../src/lib/agregacao';
 
 /**
@@ -25,12 +33,17 @@ import { projecaoFimDoMes } from '../src/lib/agregacao';
  *    `public.saldo_do_titulo` (BLOCO 2 da 0067);
  *  · `efetivada` fica, mas vira PROJECAO de `saldo <= 0`.
  *
- * ATENCAO -- P1, P2 e P3 MEDEM O COMPORTAMENTO QUEBRADO, DE PROPOSITO. As tres
- * RPCs de producao (`emitir_credito_de_fatura`, a D3 de `emitir_fatura`,
- * `cancelar_fatura`) sao CEGAS ao livro de baixas: e isso que estes testes
- * gravam hoje. **A T5 republica as tres e VIRA O SINAL dos tres testes** -- o
- * que hoje e `not.toBe('55000')` passa a ser a mensagem de dominio. Ficar
- * vermelho ANTES da T5 nao e progresso: e sinal de que outra coisa quebrou.
+ * ATENCAO -- P1, P2 e P3 JA VIRARAM DE SINAL (T5, 17/09). Eles nasceram medindo
+ * o comportamento QUEBRADO -- as tres RPCs de producao (`emitir_credito_de_fatura`,
+ * a D3 de `emitir_fatura`, `cancelar_fatura`) eram CEGAS ao livro de baixas e
+ * chegavam ao `delete` de um titulo com dinheiro dentro. O BLOCO 5 da 0067
+ * republicou as tres lendo `public.saldo_do_titulo` e o livro, e daqui em diante
+ * estes tres testes provam o CONSERTO: onde havia `not.toBe('55000')` e
+ * `CODIGOS_FK).toContain`, ha agora 55000 com mensagem de dominio.
+ * 🔴 `fkVirarCascade` SAIU junto: ela media o MODO SILENCIOSO de um defeito que
+ * deixou de existir, e um teste permanente que adultera o schema e convite a
+ * falso verde.
+ * O P4 continua medindo o comportamento antigo: `projecaoFimDoMes` so muda na T16.
  *
  * O CENARIO E SEMPRE O MESMO: titulo de R$ 1.000, baixa parcial de R$ 300,
  * saldo de R$ 700.
@@ -47,202 +60,15 @@ import { projecaoFimDoMes } from '../src/lib/agregacao';
 
 const CODIGOS_FK = ['23001', '23503'];
 
-// ── fabricas (copia de migration-0060.spec.ts) ──────────────────────────────
+// ── fabricas: MORAM EM `helpers/financeiro-fabricas.ts` DESDE A T5 ──────────
+//
+//  `montarCenario`, `dataSql`/`mes`/`dia`, `vigorar`, `contratoVigenteComPlano`,
+// `cobrancas`, `contratoDePedidoAprovado`, `emitir` e `faturaDoNumero` foram
+// RECORTADAS para o helper porque `migration-0067-republicacoes.spec.ts` precisa
+// das mesmas, e importar de um `.spec.ts` registraria os `test()` deste arquivo
+// de novo la. Nada mudou de corpo.
 
-type Cenario = {
-  dono: string;
-  gestor: string;
-  espaco: string;
-  setorA: string;
-  setorB: string;
-  cliente: string;
-  conta: string;
-};
-
-const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
-
-async function montarCenario(db: PGlite): Promise<Cenario> {
-  const sufixo = `${Date.now()}-${Math.random()}`;
-  const dono = await criarUsuario(db, { email: `dono-${sufixo}@prova.local` });
-  const gestor = await criarUsuario(db, { email: `gestor-${sufixo}@prova.local` });
-
-  const { rows: esp } = await db.query<{ id: string }>(
-    `insert into public.espacos (nome, pessoal) values ('Acme Prova', false) returning id`,
-  );
-  const espaco = esp[0].id;
-  await db.query(
-    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
-    [espaco, dono],
-  );
-
-  const setor = async (nome: string) =>
-    (
-      await db.query<{ id: string }>(
-        `insert into public.setores (espaco_id, nome) values ($1, $2) returning id`,
-        [espaco, nome],
-      )
-    ).rows[0].id;
-  const setorA = await setor('Vendas');
-  const setorB = await setor('Logistica');
-
-  const { rows: cg } = await db.query<{ id: string }>(
-    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
-     values ($1, 'Gestor de contratos', 'setor'::public.escopo_cargo, $2::public.permissao_cargo[])
-     returning id`,
-    [espaco, `{${VERBOS_BASE},gerir_contratos,faturar,creditar_fatura}`],
-  );
-  await db.query(
-    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
-     values ($1, $2, 'membro', $3, $4)`,
-    [espaco, gestor, cg[0].id, setorA],
-  );
-
-  const { rows: cli } = await db.query<{ id: string }>(
-    `insert into public.clientes (espaco_id, nome) values ($1, 'Padaria Central') returning id`,
-    [espaco],
-  );
-  const { rows: cta } = await db.query<{ id: string }>(
-    `insert into public.contas (espaco_id, nome, tipo) values ($1, 'Caixa', 'carteira') returning id`,
-    [espaco],
-  );
-
-  //  Simples Nacional: a guarda 13 da 0062 recusa emissao sem parametro em
-  // vigor, e o Simples nao gera titulo de retencao -- toda contagem de titulo
-  // deste arquivo fica sendo sobre o titulo do servico, so.
-  await db.query(
-    `insert into public.parametros_fiscais
-       (espaco_id, vigencia_inicio, regime, cbs_aliquota, ibs_aliquota, cbs_ibs_efeito,
-        retencao_valor_minimo, simples_anexo, simples_rbt12, simples_folha12)
-     values ($1, (current_date - interval '365 days')::date,
-             'simples_nacional'::public.regime_tributario,
-             0.009, 0.001, 'informativo', 10.00, 'III', 600000, 180000)`,
-    [espaco],
-  );
-
-  return { dono, gestor, espaco, setorA, setorB, cliente: cli[0].id, conta: cta[0].id };
-}
-
-async function dataSql(db: PGlite, expr: string): Promise<string> {
-  const { rows } = await db.query<{ d: string }>(`select (${expr})::date::text as d`);
-  return rows[0].d;
-}
-const mes = (db: PGlite, n: number) =>
-  dataSql(db, `date_trunc('month', current_date) + interval '${n} months'`);
-const dia = (db: PGlite, n: number) => dataSql(db, `current_date + interval '${n} days'`);
-
-async function vigorar(db: PGlite, contrato: string, desdeExpr: string): Promise<void> {
-  await db.exec(`
-    begin;
-    select set_config('contratos.motor', 'on', true);
-    update public.contratos
-       set status = 'vigente', vigente_desde = (${desdeExpr})::date
-     where id = '${contrato}';
-    commit;`);
-}
-
-/** Contrato vigente COM plano de cobranca gerado. `valor` e o valor do periodo. */
-async function contratoVigenteComPlano(db: PGlite, c: Cenario, valor: number): Promise<string> {
-  const inicio = `current_date - interval '30 days'`;
-  const id = await comoUsuario(db, c.gestor, async () => {
-    const { rows } = await db.query<{ id: string }>(
-      `insert into public.contratos
-         (espaco_id, cliente_id, setor_id, titulo, objeto, valor_periodo, periodicidade,
-          dia_vencimento, data_inicio)
-       values ($1, $2, $3, $4, 'Manutencao preventiva mensal', $5, 'mensal', 10, (${inicio})::date)
-       returning id`,
-      [c.espaco, c.cliente, c.setorA, `Contrato ${randomUUID().slice(0, 8)}`, valor],
-    );
-    return rows[0].id;
-  });
-  await comoUsuario(db, c.gestor, () =>
-    db.query(`update public.contratos set status = 'em_analise' where id = $1`, [id]),
-  );
-  await comoUsuario(db, c.gestor, () =>
-    db.query(`select public.analisar_contrato($1, true, $2)`, [id, 'aprovado pela diretoria']),
-  );
-  await vigorar(db, id, inicio);
-  const competencia = await mes(db, -1);
-  await comoUsuario(db, c.gestor, () =>
-    db.query(`select public.gerar_plano_de_cobranca($1, $2::date)`, [id, competencia]),
-  );
-  return id;
-}
-
-type Cobranca = { id: string; numero: number; vencimento: string; valor: string };
-
-async function cobrancas(db: PGlite, contrato: string): Promise<Cobranca[]> {
-  const { rows } = await db.query<Cobranca>(
-    `select id, numero, vencimento::text as vencimento, valor::text as valor
-       from public.contrato_cobrancas
-      where contrato_id = $1 and cancelada_em is null
-      order by competencia`,
-    [contrato],
-  );
-  return rows;
-}
-
-/**
- * Contrato VINDO DE PEDIDO APROVADO -- o unico caminho que deixa
- * `pedido_parcelas` vivas, e por isso o unico que faz a D3 (8.5) ter o que
- * substituir. `valor` e dividido pelas 4 parcelas de `condicao_dias`.
- */
-async function contratoDePedidoAprovado(
-  db: PGlite,
-  c: Cenario,
-  valor: number,
-): Promise<{ contrato: string; pedido: string }> {
-  const { rows: op } = await db.query<{ id: string }>(
-    `insert into public.oportunidades (espaco_id, cliente_id, titulo, estagio)
-     values ($1, $2, $3, 'ganho') returning id`,
-    [c.espaco, c.cliente, `Negocio ${randomUUID().slice(0, 8)}`],
-  );
-  const pedido = await comoUsuario(db, c.gestor, async () => {
-    const { rows } = await db.query<{ id: string }>(
-      `insert into public.pedidos
-         (espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, desconto_pct, condicao_dias)
-       values ($1, $2, $3, $4, $5, 0, '{30,60,90,120}'::integer[]) returning id`,
-      [c.espaco, c.cliente, op[0].id, c.conta, c.setorA],
-    );
-    await db.query(
-      `insert into public.pedido_itens (espaco_id, pedido_id, ordem, descricao, quantidade, valor_unitario)
-       values ($1, $2, 0, 'Implantacao', 1, $3)`,
-      [c.espaco, rows[0].id, valor],
-    );
-    await db.query(`select public.aprovar_pedido($1)`, [rows[0].id]);
-    return rows[0].id;
-  });
-  const contrato = await comoUsuario(db, c.gestor, async () => {
-    const { rows } = await db.query<{ id: string }>(
-      `select public.criar_contrato_do_pedido($1) as id`,
-      [pedido],
-    );
-    return rows[0].id;
-  });
-  //  Nasce 'unica' (0057:671) e `gerar_plano_de_cobranca` recusa unica. Ainda
-  // e rascunho, o congelamento nao alcanca.
-  await db.query(`update public.contratos set periodicidade = 'mensal' where id = $1`, [contrato]);
-  await vigorar(db, contrato, `current_date`);
-  const competencia = await mes(db, 0);
-  await comoUsuario(db, c.gestor, () =>
-    db.query(`select public.gerar_plano_de_cobranca($1, $2::date)`, [contrato, competencia]),
-  );
-  return { contrato, pedido };
-}
-
-// ── as tres RPCs sob prova ──────────────────────────────────────────────────
-
-type Retorno = { numero: number; titulos: number; parcelas_neutralizadas: number };
-
-async function emitir(db: PGlite, c: Cenario, cobrancasIds: string[]): Promise<Retorno> {
-  const venc = await dia(db, 10);
-  return comoUsuario(db, c.gestor, async () => {
-    const { rows } = await db.query<{ r: string }>(
-      `select public.emitir_fatura($1, $2, $3::uuid[], null, $4::date, null, null)::text as r`,
-      [c.cliente, c.conta, `{${cobrancasIds.join(',')}}`, venc],
-    );
-    return JSON.parse(rows[0].r) as Retorno;
-  });
-}
+// ── as tres RPCs sob prova (`emitir` tambem vive no helper desde a T5) ──────
 
 type Credito = { numero: number; efeito: string; saldo_do_titulo: string | number | null };
 
@@ -278,15 +104,6 @@ async function titulosDa(db: PGlite, fatura: string): Promise<LinhaTitulo[]> {
     [fatura],
   );
   return rows;
-}
-
-async function faturaDoNumero(db: PGlite, c: Cenario, numero: number): Promise<string> {
-  const { rows } = await db.query<{ id: string }>(
-    `select id from public.faturas where espaco_id = $1 and numero = $2`,
-    [c.espaco, numero],
-  );
-  expect(rows).toHaveLength(1);
-  return rows[0].id;
 }
 
 /** Insere no livro de baixas como o motor faria. Devolve o id da baixa.
@@ -327,17 +144,11 @@ async function contarBaixas(db: PGlite, espaco: string): Promise<number> {
   return rows[0].n;
 }
 
-/**
- * Troca `on delete restrict` por `on delete cascade` na FK do livro -- a
- * simulacao do modelador que escolhe a acao "conveniente". Serve para medir o
- * MODO SILENCIOSO do mesmo defeito: sem a FK barrando, o dinheiro some sem erro.
- */
-async function fkVirarCascade(db: PGlite): Promise<void> {
-  await db.exec(`
-    alter table public.titulo_baixas drop constraint titulo_baixas_transacao_id_fkey;
-    alter table public.titulo_baixas add constraint titulo_baixas_transacao_id_fkey
-      foreign key (transacao_id) references public.transacoes (id) on delete cascade;`);
-}
+//  🔴 `fkVirarCascade` SAIU NA T5, junto com as duas chamadas dela. Ela trocava
+// `on delete restrict` por `cascade` para medir o MODO SILENCIOSO de um defeito
+// que agora NAO EXISTE: as tres RPCs recusam por DOMINIO (55000) antes de
+// chegar a qualquer `delete`, entao adulterar a FK nao muda mais nada. Manter um
+// cenario que adultera o schema num teste permanente e convidar um falso verde.
 
 async function banco(): Promise<PGlite> {
   const db = await bancoComMigrationsReais();
@@ -396,39 +207,29 @@ test('P0: o livro de baixas monta -- titulo de 1.000, baixa de 300, saldo 700 e 
 // ── P1 -- guarda 10 de `emitir_credito_de_fatura` (0060:1744-1753, republicada
 //    pela 0062) ─────────────────────────────────────────────────────────────
 
-test('P1: a guarda 10 NAO levanta 55000 falso depois de uma baixa parcial -- e tambem NAO levanta o verdadeiro: ela e CEGA ao livro', async () => {
+test('P1 (consertado): o teto do credito usa o SALDO REAL, e titulo com baixa NAO e removido', async () => {
   const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoVigenteComPlano(db, c, 1000);
   const cb = await cobrancas(db, contrato);
 
-  // ── (a) FALSO POSITIVO? Nao. ──────────────────────────────────────────────
+  // ── (a) ANCORA POSITIVA: credito DENTRO do saldo real continua passando. ──
   const rA = await emitir(db, c, [cb[1].id]);
   const faturaA = await faturaDoNumero(db, c, rA.numero);
   const tA = (await titulosDa(db, faturaA))[0];
   expect(tA.valor).toBe('1000.00'); // ancora
-
   await baixar(db, c, tA.id, 300);
   expect(await saldo(db, tA.id)).toBe('700.00');
 
-  //  Um credito de R$ 100 emitido DEPOIS da baixa parcial externa: a guarda 10
-  // compara `v_tx.valor` (1000, o valor de face, que a baixa NAO muda) com
-  // `v_saldo_titulo` (soma dos itens 1000 menos creditos 0 = 1000). Iguais.
-  // NENHUM 55000 falso.
+  //  A guarda 10 continua comparando `v_tx.valor` (1000, o face, que a baixa NAO
+  // muda) com `v_saldo_titulo` (soma dos itens 1000 menos creditos 0 = 1000).
+  // As duas contas seguem SEPARADAS na 0067 -- e por isso nenhum 55000 falso.
   const cr = await creditar(db, c, faturaA, tA.id, 100);
   expect(cr.efeito).toBe('titulo_reduzido');
-  //  E a reducao acontece sobre o FACE: 1000 - 100 = 900, com a baixa de 300
-  // intacta -- saldo real 600.
   expect(await linhaDoTitulo(db, tA.id)).toEqual({ valor: '900.00', efetivada: false });
   expect(await saldo(db, tA.id)).toBe('600.00');
 
-  // ── (b) E O VERDADEIRO? Tambem nao. ───────────────────────────────────────
-  //  Titulo novo, baixa parcial de 300 (saldo real 700), e um credito de
-  // R$ 1.000 -- o valor de face INTEIRO, R$ 300 A MAIS do que o cliente ainda
-  // deve. A guarda 9 (teto) compara com `v_saldo_titulo` = soma dos itens = 1000
-  // e DEIXA PASSAR. A guarda 10 compara 1000 com 1000 e DEIXA PASSAR. O efeito
-  // eleito e `titulo_removido`, que APAGA a `transacao` -- com R$ 300 de
-  // dinheiro recebido pendurados nela.
+  // ── (b) O DEFEITO NAO VOLTA: 1.000 excede o saldo real de 700. ────────────
   const rB = await emitir(db, c, [cb[2].id]);
   const faturaB = await faturaDoNumero(db, c, rB.numero);
   const tB = (await titulosDa(db, faturaB))[0];
@@ -437,34 +238,25 @@ test('P1: a guarda 10 NAO levanta 55000 falso depois de uma baixa parcial -- e t
   expect(await saldo(db, tB.id)).toBe('700.00');
 
   const e = await erroDe(() => creditar(db, c, faturaB, tB.id, 1000));
-  //  O QUE NAO ACONTECEU: 55000 ("titulo alterado a mao"). O que aconteceu foi
-  // a FK do livro barrando um `delete` que a RPC ja tinha decidido fazer.
-  expect(e.code).not.toBe('55000');
-  expect(CODIGOS_FK).toContain(e.code);
+  //  A OBJECAO E DE DOMINIO, e vem ANTES de qualquer delete: 55000, falando de
+  // RECEBIMENTO. 23001/23503 na cara do usuario e DEFEITO (spec 5).
+  expect(e.code).toBe('55000');
+  expect(e.message).toMatch(/recebid/i);
+  expect(CODIGOS_FK).not.toContain(e.code);
 
-  //  RELEITURA: nada mudou -- o titulo continua la, a baixa tambem, e NENHUM
-  // credito foi gravado (a RPC inteira rolou de volta).
+  //  RELEITURA: o titulo continua la, a baixa tambem, nenhum credito gravado.
   expect(await linhaDoTitulo(db, tB.id)).toEqual({ valor: '1000.00', efetivada: false });
+  expect(await contarBaixas(db, c.espaco)).toBe(2);
   const { rows: cred } = await db.query<{ n: number }>(
     `select count(*)::int as n from public.fatura_creditos where fatura_id = $1`,
     [faturaB],
   );
   expect(cred[0].n).toBe(0);
 
-  //  O MODO SILENCIOSO do mesmo defeito: com a FK em `cascade`, o mesmo credito
-  // PASSA, apaga o titulo e leva a baixa de R$ 300 junto -- sem erro nenhum.
-  const antes = await contarBaixas(db, c.espaco);
-  expect(antes).toBe(2); // ancora: as duas baixas existem
-  await fkVirarCascade(db);
-  const cr2 = await creditar(db, c, faturaB, tB.id, 1000);
-  expect(cr2.efeito).toBe('titulo_removido');
-  expect(await linhaDoTitulo(db, tB.id)).toBeNull();
-  expect(await contarBaixas(db, c.espaco)).toBe(1); // os R$ 300 sumiram
-
-  // ── (c) ANCORA DA GUARDA 10: ela CONSEGUE levantar 55000. ────────────────
-  //  Sem esta perna, o `not.toBe('55000')` de (b) passaria verde mesmo com a
-  // guarda inteiramente morta -- e o achado seria sobre o nada. Aqui o titulo e
-  // editado A MAO (o caso que a guarda existe para pegar), sem baixa nenhuma.
+  // ── (c) ANCORA DA GUARDA 10: ela CONTINUA levantando 55000 no caso dela. ──
+  //  Sem esta perna, o 55000 de (b) poderia ser o da guarda 10 disparando por
+  // outro motivo. Aqui o titulo e editado A MAO, SEM baixa nenhuma -- e a
+  // MENSAGEM e outra, o que separa a garantia declarada da vizinha.
   const rC = await emitir(db, c, [cb[3].id]);
   const faturaC = await faturaDoNumero(db, c, rC.numero);
   const tC = (await titulosDa(db, faturaC))[0];
@@ -472,11 +264,13 @@ test('P1: a guarda 10 NAO levanta 55000 falso depois de uma baixa parcial -- e t
   await db.query(`update public.transacoes set valor = 900 where id = $1`, [tC.id]);
   const e55 = await erroDe(() => creditar(db, c, faturaC, tC.id, 100));
   expect(e55.code).toBe('55000');
+  expect(e55.message).toMatch(/alterado/i);
+  expect(e55.message).not.toMatch(/recebid/i);
 });
 
 // ── P2 -- a D3 anti-dupla-contagem (0064:3790-3841) ────────────────────────
 
-test('P2: a D3 NEUTRALIZA (apaga) a parcela do pedido mesmo com baixa parcial -- a perna `v_t.valor <> v_parcela.valor` que a protegia deixou de disparar', async () => {
+test('P2 (consertado): a D3 MANTEM e CONTA a parcela do pedido que tem baixa parcial -- faturar o contrato volta a ser possivel', async () => {
   const db = await banco();
   const c = await montarCenario(db);
 
@@ -536,39 +330,29 @@ test('P2: a D3 NEUTRALIZA (apaga) a parcela do pedido mesmo com baixa parcial --
 
   await baixar(db, c, t1, 300);
   expect(await saldo(db, t1)).toBe('700.00');
-  //  A D3 decide por `v_t.efetivada` e por `v_t.valor <> v_parcela.valor`. Com o
-  // modelo novo os dois continuam dizendo "previsao nao realizada, pode apagar":
-  // `efetivada` e false (saldo 700 > 0) e o valor de face continua 1.000.
+  //  `efetivada` continua FALSE (saldo 700 > 0) e o valor de face continua
+  // 1.000 -- as duas pernas VELHAS da D3 ainda dizem "previsao nao realizada,
+  // pode apagar". Quem muda a resposta e a perna NOVA, que pergunta ao LIVRO.
   expect(await linhaDoTitulo(db, t1)).toEqual({ valor: '1000.00', efetivada: false });
-
-  const cbAlvo = await cobrancas(db, alvo.contrato);
-  const e = await erroDe(() => emitir(db, c, [cbAlvo[0].id]));
-  expect(CODIGOS_FK).toContain(e.code);
-
-  //  RELEITURA: a emissao INTEIRA rolou de volta -- as quatro parcelas seguem
-  // vivas e nenhuma fatura nova nasceu. Faturar aquele contrato virou
-  // IMPOSSIVEL enquanto a baixa existir.
-  expect(await vivas(alvo.pedido)).toBe(4);
-  expect(await linhaDoTitulo(db, t1)).toEqual({ valor: '1000.00', efetivada: false });
-
-  //  O MODO SILENCIOSO: com a FK em `cascade`, a mesma emissao PASSA, a D3
-  // apaga o titulo e a baixa de R$ 300 vai junto -- dinheiro recebido
-  // desaparece do livro sem erro nenhum.
   expect(await contarBaixas(db, c.espaco)).toBe(2); // ancora: a total e a parcial
-  await fkVirarCascade(db);
+
+  //  A D3 agora pergunta pelo LIVRO, nao so por `efetivada`: a parcela com
+  // R$ 300 dentro e MANTIDA e CONTADA. Faturar o contrato volta a ser possivel.
+  const cbAlvo = await cobrancas(db, alvo.contrato);
   const rAlvo = await emitir(db, c, [cbAlvo[0].id]);
-  expect(rAlvo.parcelas_neutralizadas).toBe(4);
-  expect(await vivas(alvo.pedido)).toBe(0);
-  expect(await linhaDoTitulo(db, t1)).toBeNull();
-  //  So a PARCIAL sumiu: a baixa TOTAL sobrevive, porque `efetivada` protegeu
-  // o titulo dela. Um por um, o dinheiro que some e exatamente o que
-  // `efetivada` nao conseguia representar.
-  expect(await contarBaixas(db, c.espaco)).toBe(1);
+  expect(rAlvo.parcelas_neutralizadas).toBe(3);
+  expect(rAlvo.parcelas_mantidas).toBe(1);
+
+  //  RELEITURA: a parcela baixada sobreviveu, as outras tres foram
+  // neutralizadas, e a baixa de R$ 300 continua no livro.
+  expect(await vivas(alvo.pedido)).toBe(1);
+  expect(await linhaDoTitulo(db, t1)).toEqual({ valor: '1000.00', efetivada: false });
+  expect(await contarBaixas(db, c.espaco)).toBe(2);
 });
 
 // ── P3 -- `cancelar_fatura` (0064:4069, guarda 6 em `t.efetivada`) ─────────
 
-test('P3: `cancelar_fatura` NAO ve a baixa parcial -- a guarda 6 (`t.efetivada`) deixa passar e o void tenta apagar um titulo com R$ 300 recebidos', async () => {
+test('P3 (consertado): `cancelar_fatura` RECUSA a fatura cujo titulo tem baixa, com objecao de dominio', async () => {
   const db = await banco();
   const c = await montarCenario(db);
   const contrato = await contratoVigenteComPlano(db, c, 1000);
@@ -602,25 +386,29 @@ test('P3: `cancelar_fatura` NAO ve a baixa parcial -- a guarda 6 (`t.efetivada`)
   expect(await saldo(db, tB.id)).toBe('700.00');
 
   const e = await erroDe(() => anular(db, c, fB));
-  //  O QUE NAO ACONTECEU: a mensagem de dominio da guarda 6 (55000,
-  // "titulo ja recebido"). Uma fatura com R$ 300 dentro chegou ate o `delete`.
-  expect(e.code).not.toBe('55000');
-  expect(CODIGOS_FK).toContain(e.code);
+  //  A guarda 6 agora pergunta `efetivada` OU BAIXA. A objecao e de DOMINIO e
+  // vem ANTES do `delete`: 23001/23503 na cara do usuario e DEFEITO.
+  expect(e.code).toBe('55000');
+  expect(e.message).toMatch(/recebid/i);
+  expect(CODIGOS_FK).not.toContain(e.code);
 
-  //  RELEITURA: a fatura NAO foi anulada e o titulo continua la.
+  //  RELEITURA (a parte que importa): a fatura continua EMITIDA e o titulo
+  // continua vivo, com a baixa em cima.
   const { rows: st } = await db.query<{ status: string }>(
     `select status::text as status from public.faturas where id = $1`,
     [fB],
   );
   expect(st[0].status).toBe('emitida');
   expect(await linhaDoTitulo(db, tB.id)).toEqual({ valor: '1000.00', efetivada: false });
+  expect(await contarBaixas(db, c.espaco)).toBe(1);
 
-  //  O MODO SILENCIOSO: com `cascade`, a fatura E ANULADA e os R$ 300 somem.
-  expect(await contarBaixas(db, c.espaco)).toBe(1); // ancora
-  await fkVirarCascade(db);
-  expect(await anular(db, c, fB)).toBe(1);
-  expect(await linhaDoTitulo(db, tB.id)).toBeNull();
-  expect(await contarBaixas(db, c.espaco)).toBe(0);
+  //  ANCORA DA GUARDA: sem baixa nenhuma, a anulacao CONTINUA funcionando --
+  // senao este teste passaria com `cancelar_fatura` inteiramente morta.
+  const limpo = await emitir(db, c, [cb[4].id]);
+  const fLimpo = await faturaDoNumero(db, c, limpo.numero);
+  const tLimpo = (await titulosDa(db, fLimpo))[0];
+  expect(await anular(db, c, fLimpo)).toBeGreaterThan(0);
+  expect(await linhaDoTitulo(db, tLimpo.id)).toBeNull();
 });
 
 // ── P4 -- a projecao do cliente (`app/src/lib/agregacao.ts:280-284`) ────────

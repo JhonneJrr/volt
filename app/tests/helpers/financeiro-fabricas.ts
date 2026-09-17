@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PGlite } from '@electric-sql/pglite';
-import { criarUsuario } from './pglite-rls';
+import { comoUsuario, criarUsuario } from './pglite-rls';
 
 /**
  * As fabricas da fase Contas (setor 12), num lugar so.
@@ -222,6 +222,301 @@ export async function semearTituloComCargos(db: PGlite): Promise<CenarioComCargo
  * `0064:181`). Nada nesta fase le a grade de horario, so o `fuso`, mas o check
  * cobra a grade inteira do mesmo jeito.
  */
+// ── AS FABRICAS DE CONTRATO E FATURA ────────────────────────────────────────
+//
+//  MOVIDAS (recortadas, nao copiadas) de `prova-titulo-baixas.spec.ts` na T5.
+// Elas nasceram la em 16/09 e sao copia deliberada de `migration-0060.spec.ts`;
+// a T5 precisou delas num SEGUNDO arquivo, e importar de um `.spec.ts` registra
+// os `test()` dele de novo na suite que importa. Nada mudou de corpo -- e o
+// mesmo codigo, no lugar onde dois arquivos podem alcanca-lo.
+//
+// 🔴 A UNICA EDICAO FOI EM `faturaDoNumero`: o `expect()` do runner virou um
+// `throw`. Helper nao importa `playwright/test` (nenhum outro importa), e a
+// garantia continua a mesma -- "achou UMA fatura, ou explode".
+
+export interface Cenario {
+  dono: string;
+  gestor: string;
+  espaco: string;
+  setorA: string;
+  setorB: string;
+  cliente: string;
+  conta: string;
+}
+
+const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
+
+export async function montarCenario(db: PGlite): Promise<Cenario> {
+  const sufixo = `${Date.now()}-${Math.random()}`;
+  const dono = await criarUsuario(db, { email: `dono-${sufixo}@prova.local` });
+  const gestor = await criarUsuario(db, { email: `gestor-${sufixo}@prova.local` });
+
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Acme Prova', false) returning id`,
+  );
+  const espaco = esp[0].id;
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
+    [espaco, dono],
+  );
+
+  const setor = async (nome: string) =>
+    (
+      await db.query<{ id: string }>(
+        `insert into public.setores (espaco_id, nome) values ($1, $2) returning id`,
+        [espaco, nome],
+      )
+    ).rows[0].id;
+  const setorA = await setor('Vendas');
+  const setorB = await setor('Logistica');
+
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1, 'Gestor de contratos', 'setor'::public.escopo_cargo, $2::public.permissao_cargo[])
+     returning id`,
+    [espaco, `{${VERBOS_BASE},gerir_contratos,faturar,creditar_fatura}`],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1, $2, 'membro', $3, $4)`,
+    [espaco, gestor, cg[0].id, setorA],
+  );
+
+  const { rows: cli } = await db.query<{ id: string }>(
+    `insert into public.clientes (espaco_id, nome) values ($1, 'Padaria Central') returning id`,
+    [espaco],
+  );
+  const { rows: cta } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo) values ($1, 'Caixa', 'carteira') returning id`,
+    [espaco],
+  );
+
+  //  Simples Nacional: a guarda 13 da 0062 recusa emissao sem parametro em
+  // vigor, e o Simples nao gera titulo de retencao -- toda contagem de titulo
+  // deste arquivo fica sendo sobre o titulo do servico, so.
+  await db.query(
+    `insert into public.parametros_fiscais
+       (espaco_id, vigencia_inicio, regime, cbs_aliquota, ibs_aliquota, cbs_ibs_efeito,
+        retencao_valor_minimo, simples_anexo, simples_rbt12, simples_folha12)
+     values ($1, (current_date - interval '365 days')::date,
+             'simples_nacional'::public.regime_tributario,
+             0.009, 0.001, 'informativo', 10.00, 'III', 600000, 180000)`,
+    [espaco],
+  );
+
+  return { dono, gestor, espaco, setorA, setorB, cliente: cli[0].id, conta: cta[0].id };
+}
+
+export async function dataSql(db: PGlite, expr: string): Promise<string> {
+  const { rows } = await db.query<{ d: string }>(`select (${expr})::date::text as d`);
+  return rows[0].d;
+}
+export const mes = (db: PGlite, n: number) =>
+  dataSql(db, `date_trunc('month', current_date) + interval '${n} months'`);
+export const dia = (db: PGlite, n: number) => dataSql(db, `current_date + interval '${n} days'`);
+
+export async function vigorar(db: PGlite, contrato: string, desdeExpr: string): Promise<void> {
+  await db.exec(`
+    begin;
+    select set_config('contratos.motor', 'on', true);
+    update public.contratos
+       set status = 'vigente', vigente_desde = (${desdeExpr})::date
+     where id = '${contrato}';
+    commit;`);
+}
+
+/** Contrato vigente COM plano de cobranca gerado. `valor` e o valor do periodo. */
+export async function contratoVigenteComPlano(
+  db: PGlite,
+  c: Cenario,
+  valor: number,
+): Promise<string> {
+  const inicio = `current_date - interval '30 days'`;
+  const id = await comoUsuario(db, c.gestor, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into public.contratos
+         (espaco_id, cliente_id, setor_id, titulo, objeto, valor_periodo, periodicidade,
+          dia_vencimento, data_inicio)
+       values ($1, $2, $3, $4, 'Manutencao preventiva mensal', $5, 'mensal', 10, (${inicio})::date)
+       returning id`,
+      [c.espaco, c.cliente, c.setorA, `Contrato ${randomUUID().slice(0, 8)}`, valor],
+    );
+    return rows[0].id;
+  });
+  await comoUsuario(db, c.gestor, () =>
+    db.query(`update public.contratos set status = 'em_analise' where id = $1`, [id]),
+  );
+  await comoUsuario(db, c.gestor, () =>
+    db.query(`select public.analisar_contrato($1, true, $2)`, [id, 'aprovado pela diretoria']),
+  );
+  await vigorar(db, id, inicio);
+  const competencia = await mes(db, -1);
+  await comoUsuario(db, c.gestor, () =>
+    db.query(`select public.gerar_plano_de_cobranca($1, $2::date)`, [id, competencia]),
+  );
+  return id;
+}
+
+export type Cobranca = { id: string; numero: number; vencimento: string; valor: string };
+
+export async function cobrancas(db: PGlite, contrato: string): Promise<Cobranca[]> {
+  const { rows } = await db.query<Cobranca>(
+    `select id, numero, vencimento::text as vencimento, valor::text as valor
+       from public.contrato_cobrancas
+      where contrato_id = $1 and cancelada_em is null
+      order by competencia`,
+    [contrato],
+  );
+  return rows;
+}
+
+/**
+ * Contrato VINDO DE PEDIDO APROVADO -- o unico caminho que deixa
+ * `pedido_parcelas` vivas, e por isso o unico que faz a D3 (8.5) ter o que
+ * substituir. `valor` e dividido pelas 4 parcelas de `condicao_dias`.
+ */
+export async function contratoDePedidoAprovado(
+  db: PGlite,
+  c: Cenario,
+  valor: number,
+): Promise<{ contrato: string; pedido: string }> {
+  const { rows: op } = await db.query<{ id: string }>(
+    `insert into public.oportunidades (espaco_id, cliente_id, titulo, estagio)
+     values ($1, $2, $3, 'ganho') returning id`,
+    [c.espaco, c.cliente, `Negocio ${randomUUID().slice(0, 8)}`],
+  );
+  const pedido = await comoUsuario(db, c.gestor, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into public.pedidos
+         (espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, desconto_pct, condicao_dias)
+       values ($1, $2, $3, $4, $5, 0, '{30,60,90,120}'::integer[]) returning id`,
+      [c.espaco, c.cliente, op[0].id, c.conta, c.setorA],
+    );
+    await db.query(
+      `insert into public.pedido_itens (espaco_id, pedido_id, ordem, descricao, quantidade, valor_unitario)
+       values ($1, $2, 0, 'Implantacao', 1, $3)`,
+      [c.espaco, rows[0].id, valor],
+    );
+    await db.query(`select public.aprovar_pedido($1)`, [rows[0].id]);
+    return rows[0].id;
+  });
+  const contrato = await comoUsuario(db, c.gestor, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `select public.criar_contrato_do_pedido($1) as id`,
+      [pedido],
+    );
+    return rows[0].id;
+  });
+  //  Nasce 'unica' (0057:671) e `gerar_plano_de_cobranca` recusa unica. Ainda
+  // e rascunho, o congelamento nao alcanca.
+  await db.query(`update public.contratos set periodicidade = 'mensal' where id = $1`, [contrato]);
+  await vigorar(db, contrato, `current_date`);
+  const competencia = await mes(db, 0);
+  await comoUsuario(db, c.gestor, () =>
+    db.query(`select public.gerar_plano_de_cobranca($1, $2::date)`, [contrato, competencia]),
+  );
+  return { contrato, pedido };
+}
+
+/**
+ * O retorno de `emitir_fatura`. 🔴 `parcelas_mantidas` JA EXISTE desde a 0064
+ * (`0064:3856`) -- a T5 nao a acrescentou ao SQL, so a trouxe para este tipo,
+ * porque e ela que o P2 consertado le.
+ */
+export type Retorno = {
+  numero: number;
+  titulos: number;
+  parcelas_neutralizadas: number;
+  parcelas_mantidas: number;
+};
+
+export async function emitir(db: PGlite, c: Cenario, cobrancasIds: string[]): Promise<Retorno> {
+  const venc = await dia(db, 10);
+  return comoUsuario(db, c.gestor, async () => {
+    const { rows } = await db.query<{ r: string }>(
+      `select public.emitir_fatura($1, $2, $3::uuid[], null, $4::date, null, null)::text as r`,
+      [c.cliente, c.conta, `{${cobrancasIds.join(',')}}`, venc],
+    );
+    return JSON.parse(rows[0].r) as Retorno;
+  });
+}
+
+export async function faturaDoNumero(db: PGlite, c: Cenario, numero: number): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `select id from public.faturas where espaco_id = $1 and numero = $2`,
+    [c.espaco, numero],
+  );
+  if (rows.length !== 1) {
+    throw new Error(`esperava UMA fatura de numero ${numero}, achei ${rows.length}`);
+  }
+  return rows[0].id;
+}
+
+/**
+ * Uma fatura EMITIDA com um titulo de `valor` dentro. Reusa `montarCenario`
+ * + `contratoVigenteComPlano` + `cobrancas` + `emitir`.
+ */
+export async function semearFaturaEmitida(
+  db: PGlite,
+  valor = 1000,
+): Promise<{ cenario: Cenario; fatura: string; titulo: string }> {
+  const cenario = await montarCenario(db);
+  const contrato = await contratoVigenteComPlano(db, cenario, valor);
+  const cobs = await cobrancas(db, contrato);
+  //  🔴 `cobs[1]`, NUNCA `cobs[0]`: o contrato comeca ha 30 dias e a PRIMEIRA
+  // competencia sai PRO-RATA (MEDIDO: R$ 451,61 num plano de R$ 1.000). O
+  // enunciado desta fase e "titulo de R$ 1.000, baixa de 300, saldo 700", e com
+  // o pro-rata todo numero do cenario deixaria de ser o do enunciado. E o mesmo
+  // motivo pelo qual `prova-titulo-baixas.spec.ts` sempre usa `cb[1..3]`.
+  const r = await emitir(db, cenario, [cobs[1].id]);
+  const fatura = await faturaDoNumero(db, cenario, r.numero);
+  const { rows } = await db.query<{ id: string }>(
+    `select distinct fi.transacao_id as id from public.fatura_itens fi
+      where fi.fatura_id = $1 and fi.transacao_id is not null`,
+    [fatura],
+  );
+  if (rows.length !== 1) {
+    throw new Error(`esperava UM titulo na fatura semeada, achei ${rows.length}`);
+  }
+  return { cenario, fatura, titulo: rows[0].id };
+}
+
+/** Quantas linhas de apuracao a fatura tem, por geracao. */
+export async function tributosDa(
+  db: PGlite,
+  fatura: string,
+): Promise<{ geracao: number; n: number }[]> {
+  const { rows } = await db.query<{ geracao: number; n: number }>(
+    `select geracao, count(*)::int as n from public.fatura_tributos
+      where fatura_id = $1 group by geracao order by geracao`,
+    [fatura],
+  );
+  return rows;
+}
+
+/**
+ * Uma baixa PARCIAL num titulo de fatura, PELA RPC (alcada de verdade).
+ *
+ * 🔴 VAI COMO `dono`, e nao como `gestor`: o cargo do gestor de `montarCenario`
+ * tem `gerir_contratos,faturar,creditar_fatura` e **nao** tem `baixar_titulo`.
+ * O dono passa por `espacos_onde_posso` pelo papel (`0032:108`), sem depender
+ * de verbo nenhum no cargo.
+ */
+export async function baixarParcial(
+  db: PGlite,
+  c: Cenario,
+  titulo: string,
+  valor: number,
+): Promise<string> {
+  return comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ r: string }>(
+      `select public.baixar_titulo($1, $2::numeric, date '2026-09-20', $3)::text as r`,
+      [titulo, valor, c.conta],
+    );
+    return (JSON.parse(rows[0].r) as { baixa_id: string }).baixa_id;
+  });
+}
+
 export async function calendarioPadrao(
   db: PGlite,
   espaco: string,
