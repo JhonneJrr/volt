@@ -209,8 +209,13 @@ test('C1: a 0063 e a 0064 aplicam em ordem, sem 55P04, com os sete enums e os do
   const { rows: verbos } = await db.query<{ v: string }>(
     `select unnest(enum_range(null::public.permissao_cargo))::text as v`,
   );
-  expect(verbos.map((r) => r.v).slice(-2)).toEqual(['atender_chamados', 'gerir_suporte']);
-  expect(verbos).toHaveLength(17);
+  //  POR POSICAO, NUNCA POR CAUDA. `slice(-2)` media "os dois ultimos verbos do
+  // enum", e isso torna o teste refem de toda fase FUTURA: a 0066 acrescentou
+  // `baixar_titulo` e `conciliar_banco` e derrubou esta assercao sem tocar em
+  // nada da 0064. Os verbos do Suporte sao o 16o e o 17o, e e isso que a 0064
+  // promete -- a contagem total so cresce.
+  expect(verbos.map((r) => r.v).slice(15, 17)).toEqual(['atender_chamados', 'gerir_suporte']);
+  expect(verbos).toHaveLength(19);
 });
 
 // ── C2 ──────────────────────────────────────────────────────────────────────

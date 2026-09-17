@@ -3,6 +3,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
 import {
   baixarParcial,
+  semearFaturaComRetencao,
   semearFaturaEmitida,
   tributosDa,
   type Cenario,
@@ -146,7 +147,18 @@ test('12.1: cancelar_fatura CONTINUA recusando titulo so com `efetivada` (sem ba
 
 // ── 12.1 -- `emitir_credito_de_fatura` (teto + perna `titulo_removido`) ─────
 
-test('12.1: o teto do credito usa o SALDO, e a perna `titulo_removido` recusa titulo com baixa', async () => {
+test('12.1: o teto do credito usa o SALDO DO LIVRO -- credito acima do que o cliente ainda deve e recusado com objecao de dominio', async () => {
+  //  🔴 O NOME DIZ SO O QUE ESTE TESTE MEDE. A perna `titulo_removido` TAMBEM
+  // ganhou a guarda do livro na 0067, mas ela e DEFENSIVA E INALCANCAVEL POR
+  // AQUI, e creditar-lhe uma prova seria verde falso:
+  //   a guarda 10 exige `v_tx.valor = v_saldo_titulo` no titulo pendente;
+  //   com baixa, `v_saldo_livro < v_saldo_titulo`;
+  //   logo `p_valor >= v_saldo_titulo` implica `p_valor > v_saldo_livro`, e a
+  //   perna B do teto ja levantou antes de a eleicao do efeito acontecer.
+  // O 55000 observado abaixo vem SEMPRE da perna B. A perna do
+  // `titulo_removido` fica porque o ato daquele ramo e um `delete` de titulo, e
+  // `delete` de titulo com dinheiro dentro nao pode depender de nenhuma outra
+  // guarda ter funcionado -- fail-closed no ato, nao so na antessala.
   const db = await bancoComMigrationsReais();
   const c = await semearFaturaEmitida(db); // titulo de 1.000
   await baixarParcial(db, c.cenario, c.titulo, 300); // deve 700
@@ -203,6 +215,86 @@ test('12.1: emitir_credito_de_fatura MANTEVE o retorno da 0062 (a fase Fiscal NA
   // 2 ausente seria a chave sem a funcao atras dela.
   const g2 = await tributosDa(db, c.fatura);
   expect(g2.map((g) => g.geracao)).toEqual([1, 2]);
+  await db.close();
+});
+
+// ── os titulos de RETENCAO: a guarda 10 do void e o QUINTO caminho ─────────
+//
+//  Estes dois casos precisam de LUCRO PRESUMIDO com tomador PJ: o Simples
+// Nacional de `montarCenario` nao gera titulo de retencao nenhum, e sem titulo
+// de retencao no caixa as duas guardas abaixo sao inexercitaveis.
+
+test('12.1: cancelar_fatura RECUSA fatura cujo titulo de RETENCAO tem baixa -- a guarda 10 tem as duas pernas, como a 6', async () => {
+  const db = await bancoComMigrationsReais();
+
+  //  ANCORA POSITIVA, e ela vem primeiro: a MESMA fatura de lucro presumido,
+  // sem baixa nenhuma, e anulada e leva os titulos de retencao junto (efeito
+  // 1-B). Sem esta perna o teste passaria com `cancelar_fatura` morta.
+  const limpo = await semearFaturaComRetencao(db);
+  expect(limpo.retencoes.length).toBeGreaterThan(0); // ancora do cenario
+  expect(await anular(db, limpo.cenario, limpo.fatura)).toBeGreaterThan(0);
+  expect(await linhaDoTitulo(db, limpo.retencoes[0])).toBeNull();
+
+  //  E AGORA COM BAIXA PARCIAL NUM TITULO DE RETENCAO. O principal continua
+  // limpo, entao a guarda 6 PASSA -- quem tem de barrar e a 10.
+  const c = await semearFaturaComRetencao(db);
+  await baixarParcial(db, c.cenario, c.retencoes[0], 5);
+  expect(await linhaDoTitulo(db, c.titulo)).toEqual({ valor: '1000.00', efetivada: false });
+
+  const erro = await erroDe(() => anular(db, c.cenario, c.fatura));
+  expect(erro.code).toBe('55000');
+  //  E A MENSAGEM E A DA GUARDA 10, nao a da 6: ela fala de RETENCAO e de
+  // RECOLHIDO. Sem distinguir as duas, este teste passaria verde com a guarda 6
+  // barrando por engano e a 10 inteiramente morta.
+  expect(erro.message).toMatch(/reten/i);
+  expect(erro.message).toMatch(/recolhid/i);
+  expect(CODIGOS_FK).not.toContain(erro.code);
+
+  expect(await statusDa(db, c.fatura)).toBe('emitida');
+  expect(await linhaDoTitulo(db, c.retencoes[0])).not.toBeNull();
+  await db.close();
+});
+
+test('12.1: o QUINTO caminho -- a REAPURACAO nao apaga titulo de retencao com baixa, e recusa com objecao de dominio', async () => {
+  const db = await bancoComMigrationsReais();
+
+  //  ANCORA POSITIVA: sem baixa nenhuma, a nota de credito passa E a reapuracao
+  // roda -- o `delete` dos titulos pendentes acontece e a geracao 2 nasce. E
+  // contra ESTE caminho funcionando que a recusa abaixo significa alguma coisa.
+  const limpo = await semearFaturaComRetencao(db);
+  expect((await tributosDa(db, limpo.fatura)).map((g) => g.geracao)).toEqual([1]);
+  const cr = await creditar(db, limpo.cenario, limpo.fatura, limpo.titulo, 100);
+  expect(cr.efeito).toBe('titulo_reduzido');
+  expect((await tributosDa(db, limpo.fatura)).map((g) => g.geracao)).toEqual([1, 2]);
+
+  //  E AGORA COM BAIXA PARCIAL NUM TITULO DE RETENCAO PENDENTE. O principal
+  // esta limpo: a perna B do teto nao alcanca isto, a perna `titulo_removido`
+  // tampouco -- as duas olham `v_titulo`, o principal. Quem barra e a guarda da
+  // antessala do `delete` da reapuracao.
+  const c = await semearFaturaComRetencao(db);
+  await baixarParcial(db, c.cenario, c.retencoes[0], 5);
+  expect(await linhaDoTitulo(db, c.retencoes[0])).not.toEqual(null);
+
+  const erro = await erroDe(() => creditar(db, c.cenario, c.fatura, c.titulo, 100));
+  expect(erro.code).toBe('55000');
+  //  MENSAGEM PROPRIA: o dinheiro aqui e do FISCO, e o conserto que o usuario
+  // tem de fazer e estornar a baixa da RETENCAO -- nao a do principal. Por isso
+  // ela NAO e a frase de `c_recebido`.
+  expect(erro.message).toMatch(/reten/i);
+  expect(erro.message).toMatch(/baixa/i);
+  expect(erro.message).not.toMatch(/saldo em aberto/i);
+  expect(CODIGOS_FK).not.toContain(erro.code);
+
+  //  RELEITURA: a RPC inteira rolou de volta -- nenhum credito, a apuracao
+  // ainda na geracao 1, o titulo de retencao vivo e a baixa no lugar.
+  const { rows: cred } = await db.query<{ n: number }>(
+    `select count(*)::int as n from public.fatura_creditos where fatura_id = $1`,
+    [c.fatura],
+  );
+  expect(cred[0].n).toBe(0);
+  expect((await tributosDa(db, c.fatura)).map((g) => g.geracao)).toEqual([1]);
+  expect(await linhaDoTitulo(db, c.retencoes[0])).not.toBeNull();
+  expect(await contarBaixas(db, c.retencoes[0])).toBe(1);
   await db.close();
 });
 

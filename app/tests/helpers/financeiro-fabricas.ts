@@ -246,7 +246,20 @@ export interface Cenario {
 
 const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
 
-export async function montarCenario(db: PGlite): Promise<Cenario> {
+/**
+ * O regime do espaco. `simples_nacional` (o padrao) NAO gera titulo de
+ * retencao, e e por isso que a prova de 13.1 o usa: toda contagem de titulo
+ * fica sendo sobre o titulo do servico, so. `lucro_presumido` com tomador PJ
+ * gera DOIS (`irrf` e `csrf`) e e o unico cenario capaz de exercer as guardas
+ * que olham `fatura_tributos`.
+ */
+export type Regime = 'simples_nacional' | 'lucro_presumido';
+
+/** CNPJ valido -- o mesmo de `migration-0062.spec.ts:73`. Sem documento, a
+ *  guarda 14 da 0062 ("tomador indefinido") recusa a emissao fora do Simples. */
+const CNPJ_VALIDO = '11222333000181';
+
+export async function montarCenario(db: PGlite, regime: Regime = 'simples_nacional'): Promise<Cenario> {
   const sufixo = `${Date.now()}-${Math.random()}`;
   const dono = await criarUsuario(db, { email: `dono-${sufixo}@prova.local` });
   const gestor = await criarUsuario(db, { email: `gestor-${sufixo}@prova.local` });
@@ -291,18 +304,46 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
     [espaco],
   );
 
-  //  Simples Nacional: a guarda 13 da 0062 recusa emissao sem parametro em
-  // vigor, e o Simples nao gera titulo de retencao -- toda contagem de titulo
-  // deste arquivo fica sendo sobre o titulo do servico, so.
-  await db.query(
-    `insert into public.parametros_fiscais
-       (espaco_id, vigencia_inicio, regime, cbs_aliquota, ibs_aliquota, cbs_ibs_efeito,
-        retencao_valor_minimo, simples_anexo, simples_rbt12, simples_folha12)
-     values ($1, (current_date - interval '365 days')::date,
-             'simples_nacional'::public.regime_tributario,
-             0.009, 0.001, 'informativo', 10.00, 'III', 600000, 180000)`,
-    [espaco],
-  );
+  //  A guarda 13 da 0062 recusa emissao sem parametro em vigor.
+  if (regime === 'simples_nacional') {
+    //  O Simples nao gera titulo de retencao -- toda contagem de titulo do
+    // cenario padrao fica sendo sobre o titulo do servico, so.
+    await db.query(
+      `insert into public.parametros_fiscais
+         (espaco_id, vigencia_inicio, regime, cbs_aliquota, ibs_aliquota, cbs_ibs_efeito,
+          retencao_valor_minimo, simples_anexo, simples_rbt12, simples_folha12)
+       values ($1, (current_date - interval '365 days')::date,
+               'simples_nacional'::public.regime_tributario,
+               0.009, 0.001, 'informativo', 10.00, 'III', 600000, 180000)`,
+      [espaco],
+    );
+  } else {
+    //  Lucro Presumido + tomador PJ = DOIS titulos de retencao por fatura de
+    // R$ 1.000 (`irrf` 1,5% = R$ 15,00 e `csrf` 4,65% = R$ 46,50, os dois acima
+    // do piso de R$ 10,00 de 7.2). `iss_regra_retencao = 'nunca'` para o ISS
+    // nao entrar na conta. Molde de `migration-0062.spec.ts:229-260`.
+    await db.query(
+      `insert into public.parametros_fiscais
+         (espaco_id, vigencia_inicio, regime,
+          iss_municipio_ibge, iss_municipio_nome, iss_item_lc116, iss_aliquota,
+          iss_regra_retencao, pis_aliquota, cofins_aliquota,
+          cbs_aliquota, ibs_aliquota, cbs_ibs_efeito,
+          irrf_aliquota, csrf_aliquota, retencao_valor_minimo, irrf_regra_minimo)
+       values ($1, (current_date - interval '365 days')::date,
+               'lucro_presumido'::public.regime_tributario,
+               '3550308', 'Sao Paulo', '1.06', 0.03, 'nunca', 0.0065, 0.03,
+               0.009, 0.001, 'informativo', 0.015, 0.0465, 10.00, 'acumula')`,
+      [espaco],
+    );
+    //  SEM DOCUMENTO A EMISSAO NEM ACONTECE fora do Simples: a guarda 14
+    // ("tomador indefinido") recusa. O `tipo` e o que faz o cliente ser PJ e
+    // sofrer retencao.
+    await db.query(
+      `insert into public.cliente_documentos (espaco_id, cliente_id, documento, tipo)
+       values ($1, $2, $3, 'cnpj')`,
+      [espaco, cli[0].id, CNPJ_VALIDO],
+    );
+  }
 
   return { dono, gestor, espaco, setorA, setorB, cliente: cli[0].id, conta: cta[0].id };
 }
@@ -479,6 +520,47 @@ export async function semearFaturaEmitida(
     throw new Error(`esperava UM titulo na fatura semeada, achei ${rows.length}`);
   }
   return { cenario, fatura, titulo: rows[0].id };
+}
+
+/**
+ * A MESMA fatura, mas em LUCRO PRESUMIDO com tomador PJ -- e por isso com
+ * titulos de RETENCAO no caixa, que e o unico jeito de exercer as guardas que
+ * olham `fatura_tributos`: a 10 de `cancelar_fatura` e a da antessala do
+ * `delete` da reapuracao (o QUINTO caminho que apaga titulo).
+ *
+ * ⚠️ `public.fatura_retencoes` NAO EXISTE nesta base (medido por grep). A
+ * apuracao mora em `public.fatura_tributos` e os lancamentos dela sao
+ * `transacoes` apontadas por `fatura_tributos.transacao_id` -- e por isso esta
+ * fabrica EMITE de verdade em vez de inserir retencao a mao: retencao inserida
+ * a mao nao teria titulo no caixa, que e justamente o que se quer medir.
+ */
+export async function semearFaturaComRetencao(
+  db: PGlite,
+  valor = 1000,
+): Promise<{ cenario: Cenario; fatura: string; titulo: string; retencoes: string[] }> {
+  const cenario = await montarCenario(db, 'lucro_presumido');
+  const contrato = await contratoVigenteComPlano(db, cenario, valor);
+  const cobs = await cobrancas(db, contrato);
+  const r = await emitir(db, cenario, [cobs[1].id]);
+  const fatura = await faturaDoNumero(db, cenario, r.numero);
+
+  const { rows: principais } = await db.query<{ id: string }>(
+    `select distinct fi.transacao_id as id from public.fatura_itens fi
+      where fi.fatura_id = $1 and fi.transacao_id is not null`,
+    [fatura],
+  );
+  if (principais.length !== 1) {
+    throw new Error(`esperava UM titulo principal, achei ${principais.length}`);
+  }
+  const { rows: ret } = await db.query<{ id: string }>(
+    `select distinct ft.transacao_id as id from public.fatura_tributos ft
+      where ft.fatura_id = $1 and ft.transacao_id is not null order by 1`,
+    [fatura],
+  );
+  if (ret.length === 0) {
+    throw new Error('a fatura de lucro presumido nasceu SEM titulo de retencao');
+  }
+  return { cenario, fatura, titulo: principais[0].id, retencoes: ret.map((x) => x.id) };
 }
 
 /** Quantas linhas de apuracao a fatura tem, por geracao. */

@@ -1278,6 +1278,17 @@ declare
   c_recebido_ini constant text := U&'este t\00EDtulo j\00E1 tem R$ ';
   c_recebido_fim constant text :=
     U&' recebidos; o cr\00E9dito n\00E3o pode passar do saldo em aberto, que \00E9 R$ ';
+  --  0067 -- O QUINTO CAMINHO QUE APAGA TITULO, e ele NAO e sobre o principal:
+  -- a REAPURACAO (o `delete` mais abaixo) apaga os titulos de RETENCAO
+  -- PENDENTES para recria-los na geracao nova. O recorte dela e `not
+  -- efetivada`, e titulo de DARF com baixa PARCIAL fica `efetivada = false`
+  -- exatamente como o principal -- entrava no `delete` e batia no
+  -- `on delete restrict` do livro, entregando 23001/23503 ao usuario.
+  --  E A MENSAGEM E OUTRA, de proposito: aqui o dinheiro nao e do CLIENTE, e do
+  -- fisco, e o conserto que o usuario tem de fazer e outro (estornar a baixa da
+  -- RETENCAO, nao a do principal). Frase unica so vale quando o fato e o mesmo.
+  c_ret_baixada constant text :=
+    U&'um t\00EDtulo de reten\00E7\00E3o desta fatura tem baixa no caixa: a nota de cr\00E9dito refaz a apura\00E7\00E3o e precisaria apagar esse lan\00E7amento. Estorne a baixa da reten\00E7\00E3o em Lan\00E7amentos e tente de novo.';
 
   --  O QUE A REAPURACAO PRECISA -- 0062 -- e a categoria, os codigos de DARF e
   -- o fail-closed do 1708 NAO ESTAO MAIS AQUI: eles moram em
@@ -1724,6 +1735,36 @@ begin
        limit 1;
     end if;
 
+    --  A ANTESSALA DO DELETE -- 0067. O QUINTO CAMINHO QUE APAGA TITULO.
+    --   O `delete` logo abaixo e IRMAO GEMEO do efeito 1-B de `cancelar_fatura`:
+    -- mesma tabela, mesmo recorte por `fatura_tributos.transacao_id`, mesmo
+    -- `not efetivada`. A guarda 10 daquela funcao ganhou a perna do livro nesta
+    -- mesma migration; ESTA aqui e a outra metade do espelho, e sem ela a
+    -- propria mensagem da guarda 10 ("...ou emita uma nota de credito, que
+    -- preserva o que ja aconteceu") mandaria o usuario para um caminho que
+    -- morre em 23001/23503.
+    --   RECUSAR, E NAO EXCLUIR DO RECORTE. Deixar o titulo baixado de fora do
+    -- `delete` seria pior: o laco de reaproveitamento abaixo so acha titulo
+    -- `t2.efetivada`, entao o baixado PARCIAL nao seria reaproveitado e um
+    -- SEGUNDO titulo nasceria ao lado -- a empresa pagando duas vezes, que e
+    -- exatamente o que 4.10.2.2 proibe.
+    --   ELA MORA AQUI, e nao la em cima com as dez guardas, porque depende do
+    -- `v_geracao > 0` e do recorte EXATO deste `delete` -- guarda que espelha um
+    -- comando tem de ficar ao lado dele, para nao divergir no dia em que o
+    -- comando mudar. A RPC e uma transacao so: o `raise` desfaz o credito e o
+    -- efeito no caixa que ja foram gravados acima, e nada fica pela metade.
+    if exists (
+      select 1 from public.fatura_tributos ft
+        join public.transacoes t on t.id = ft.transacao_id
+       where ft.fatura_id = p_fatura
+         and ft.transacao_id is not null
+         and not t.efetivada
+         and exists (select 1 from public.titulo_baixas b
+                      where b.transacao_id = t.id)
+    ) then
+      raise exception '%', c_ret_baixada using errcode = '55000';
+    end if;
+
     --  OS TITULOS DE RETENCAO PENDENTES SAO APAGADOS E RECRIADOS, e nao
     -- editados: editar um lancamento que o operador pode ja ter conciliado NAO
     -- DEIXA RASTRO, e o `delete` + `insert` deixa.
@@ -1893,7 +1934,7 @@ begin
 end $$;
 
 comment on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text) is
-  'Nota de credito sobre UM TITULO de uma fatura emitida (10.5 + N4). DEZ guardas, e a ORDEM importa: a 7 RESOLVE O ALVO (p_titulo) e vem ANTES da 8 (alcada), da 9 (teto) e da 10 (adulteracao), que sao leitoras dele -- erro de ARGUMENTO vem antes de erro de PERMISSAO sempre que a permissao depender do argumento. A alcada e DO TITULO, e volta a ser de TODOS os setores apenas no efeito sem_titulo (fail-closed onde o alvo nao existe). QUATRO efeitos: titulo_reduzido, titulo_removido, devolucao_criada (o dinheiro ENTROU: nasce uma saida pendente, a entrada nao e tocada) e sem_titulo. DESDE A 0062 ela tambem REAPURA sobre a base reduzida: grava a geracao N+1 inteira de fatura_tributos (a anterior FICA), apaga e recria os titulos de retencao PENDENTES e NAO TOCA o titulo ja efetivado -- a linha N+1 daquele tributo nasce com o valor RETIDO DE FATO, recolhimento devido, o MESMO transacao_id reaproveitado e a diferenca em retido_a_maior (o devido reapurado e derivado, valor - retido_a_maior), com a explicacao propria de 4.10.2.2. Devolve {numero, efeito, saldo_do_titulo, saldo_da_fatura, retencoes_mantidas} -- saldo_do_titulo e NULL no sem_titulo, com a CHAVE PRESENTE, nunca 0.00, e retencoes_mantidas conta os titulos de retencao ja recolhidos que a reapuracao preservou. Republicada pela 0062 por create or replace, com a assinatura IDENTICA a da 0060, e DE NOVO pela 0067 (bloco 5) -- que partiu do corpo da 0062, com retencoes_mantidas e a reapuracao inteiros. Desde a 0067 o TETO tem uma segunda perna (o credito nao passa do SALDO DO LIVRO, public.saldo_do_titulo, quando o titulo esta pendente) e a perna titulo_removido RECUSA titulo que tenha baixa: as duas levantam 55000 com a mesma frase de dominio, ANTES de qualquer delete, para que o on delete restrict do livro nunca apareca ao usuario como 23001/23503.';
+  'Nota de credito sobre UM TITULO de uma fatura emitida (10.5 + N4). DEZ guardas, e a ORDEM importa: a 7 RESOLVE O ALVO (p_titulo) e vem ANTES da 8 (alcada), da 9 (teto) e da 10 (adulteracao), que sao leitoras dele -- erro de ARGUMENTO vem antes de erro de PERMISSAO sempre que a permissao depender do argumento. A alcada e DO TITULO, e volta a ser de TODOS os setores apenas no efeito sem_titulo (fail-closed onde o alvo nao existe). QUATRO efeitos: titulo_reduzido, titulo_removido, devolucao_criada (o dinheiro ENTROU: nasce uma saida pendente, a entrada nao e tocada) e sem_titulo. DESDE A 0062 ela tambem REAPURA sobre a base reduzida: grava a geracao N+1 inteira de fatura_tributos (a anterior FICA), apaga e recria os titulos de retencao PENDENTES e NAO TOCA o titulo ja efetivado -- a linha N+1 daquele tributo nasce com o valor RETIDO DE FATO, recolhimento devido, o MESMO transacao_id reaproveitado e a diferenca em retido_a_maior (o devido reapurado e derivado, valor - retido_a_maior), com a explicacao propria de 4.10.2.2. Devolve {numero, efeito, saldo_do_titulo, saldo_da_fatura, retencoes_mantidas} -- saldo_do_titulo e NULL no sem_titulo, com a CHAVE PRESENTE, nunca 0.00, e retencoes_mantidas conta os titulos de retencao ja recolhidos que a reapuracao preservou. Republicada pela 0062 por create or replace, com a assinatura IDENTICA a da 0060, e DE NOVO pela 0067 (bloco 5) -- que partiu do corpo da 0062, com retencoes_mantidas e a reapuracao inteiros. Desde a 0067 o TETO tem uma segunda perna (o credito nao passa do SALDO DO LIVRO, public.saldo_do_titulo, quando o titulo esta pendente) e a perna titulo_removido RECUSA titulo que tenha baixa: as duas levantam 55000 com a mesma frase de dominio, ANTES de qualquer delete, para que o on delete restrict do livro nunca apareca ao usuario como 23001/23503. E a REAPURACAO ganhou a guarda propria dela na antessala do delete dos titulos de retencao pendentes (o QUINTO caminho que apaga titulo): retencao com baixa no caixa RECUSA com 55000 e mensagem propria -- a do fisco, nao a do cliente --, porque excluir o titulo baixado do recorte faria nascer um SEGUNDO titulo ao lado, a empresa pagando duas vezes.';
 
 revoke all on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text) from public, anon, authenticated;
 grant execute on function public.emitir_credito_de_fatura(uuid, uuid, numeric, text) to authenticated;
