@@ -176,11 +176,21 @@ Valem para **toda** tarefa. Não repetidas em cada uma; implícitas em todas.
   ⚠️ Não confunda com o `42501` de **alçada numa RPC**: ali ele vem de um
   `raise ... using errcode` com mensagem própria, e se a guarda sumisse a RPC
   teria **sucesso** — esse teste morde sozinho e não precisa da mensagem.
-- 🔴 **Migration é ASCII puro.** A `0067` é a única do repositório com bytes
-  não-ASCII; `0055`, `0060`, `0064` e `0066` têm zero. Emoji dentro de string
-  literal de `comment on` vai parar no `pg_description` e é a mesma família da
-  armadilha que gravou `Alimenta<FFFD><FFFD>o` no banco. Ênfase vai em palavras;
-  acento vai em escape Unicode.
+- 🔴 **Migration é ASCII puro, e isto é PORTÃO de todo commit que toque a `0067`.**
+  Rode antes de commitar:
+
+  ```bash
+  python -c "import io,sys; s=io.open(sys.argv[1],encoding='utf-8').read(); print(sum(1 for c in s if ord(c)>127))" supabase/migrations/0067_contas.sql
+  ```
+  Tem de imprimir `0`. Emoji dentro de string literal de `comment on` vai parar
+  no `pg_description`, e é a mesma família da armadilha que gravou
+  `Alimenta<FFFD><FFFD>o` no banco.
+  🔴 **O vetor não é o emoji — é a pontuação tipográfica.** Duas tarefas
+  reintroduziram bytes não-ASCII **depois** de o arquivo já ter sido limpo, e
+  nas duas vezes vieram de **copiar o estilo de comentário dos docblocks TS
+  vizinhos**: `·` (U+00B7), `—`, `→`, aspas curvas. Em comentário SQL, escreva
+  `(a)`/`(b)` no lugar do bullet, `--` no lugar do travessão, `->` no lugar da
+  seta, e aspas retas. Ênfase vai em palavras; acento vai em escape Unicode.
 - 🔴 **`on delete restrict` viola com `23001` no PGlite (PG 18.3) e `23503` na
   produção (PG 17.6)** — toda asserção aceita **os dois**.
 - Arnês: `bancoComMigrationsReais()` em `app/tests/helpers/pglite-rls.ts`.
