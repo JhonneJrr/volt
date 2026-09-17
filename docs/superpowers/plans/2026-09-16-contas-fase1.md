@@ -91,6 +91,14 @@ Valem para **toda** tarefa. Não repetidas em cada uma; implícitas em todas.
 - 🔴 **Republicação exige `drop function if exists` com a assinatura EXATA.**
   Assinatura errada é **no-op silencioso**, e o `create or replace` cria
   sobrecarga viva com a regra velha ainda chamável.
+- 🔴 **O MARCADOR É `-- 0067 ` COM UM ESPAÇO SÓ**, na primeira linha do corpo de
+  **toda** função criada ou republicada nesta migration. As asserções o procuram
+  com `like '%-- 0067 %'`, e `--  0067 ` (dois espaços) **não casa** — a `0067`
+  abortaria inteira com *"esperava 3 funcoes com o marcador, achei 0"*.
+  ⚠️ A confusão é fácil porque o projeto usa `--  ` (dois espaços) como estilo
+  de **comentário de bloco**: veja `0064:2813` (comentário) contra `0064:2930`
+  (marcador). **O marcador não é comentário decorativo.** Este defeito já
+  aconteceu na revisão deste plano, em 17 corpos de uma vez.
 - 🔴 **Grant fino sempre DEPOIS do martelo.** `0016:95-96` deixou armado
   `alter default privileges ... grant select, insert, update, delete ... to
   authenticated`; `0055:97-98` revogou dali **só** `insert, update, delete`.
@@ -830,7 +838,7 @@ stable
 security definer
 set search_path = ''
 as $fn$
-  --  0067 -- saldo = face - principal - desconto (juros/multa NAO abatem)
+  -- 0067 -- saldo = face - principal - desconto (juros/multa NAO abatem)
   select t.valor
        - coalesce((select sum(b.valor_principal + b.desconto)
                      from public.titulo_baixas b
@@ -861,7 +869,7 @@ declare
   v_face          numeric;
   v_ja            numeric;
 begin
-  --  0067 -- contencao do livro de baixas
+  -- 0067 -- contencao do livro de baixas
   --  DOUTRINA DO NULO: perna `is null` EXPLICITA e PRIMEIRO. Sem ela, uma
   -- comparacao com NULL devolve NULL, `if not NULL` NAO ENTRA NO RAMO, e a
   -- guarda vira fail-open -- ja aconteceu duas vezes nesta base.
@@ -937,7 +945,7 @@ as $fn$
 declare
   v_alvo uuid := coalesce(new.transacao_id, old.transacao_id);
 begin
-  --  0067 -- projeta efetivada a partir do saldo
+  -- 0067 -- projeta efetivada a partir do saldo
   update public.transacoes t
      set efetivada = (public.saldo_do_titulo(v_alvo) <= 0)
    where t.id = v_alvo;
@@ -1060,7 +1068,7 @@ declare
 declare
   v_data date;
 begin
-  --  0067 -- registra uma baixa
+  -- 0067 -- registra uma baixa
   --
   -- ⚠️ `p_data` E O UNICO PARAMETRO OPCIONAL, e por um motivo medido:
   -- `hoje_no_espaco(uuid)` esta REVOGADA de `authenticated` (0064:4912), entao
@@ -1130,7 +1138,7 @@ declare
   v_data   date;
   v_saldo  numeric;
 begin
-  --  0067 -- desfaz uma baixa
+  -- 0067 -- desfaz uma baixa
   if p_baixa is null then
     raise exception 'estorno exige a baixa' using errcode = '22023';
   end if;
@@ -2124,7 +2132,7 @@ stable
 security definer
 set search_path = ''
 as $fn$
-  --  0067 -- saldo efetivado de uma conta ate uma data
+  -- 0067 -- saldo efetivado de uma conta ate uma data
   select
     coalesce((select c.saldo_inicial
                 from public.contas c
@@ -2185,7 +2193,7 @@ declare
   v_pessoal boolean;
   v_id      uuid;
 begin
-  --  0067 -- abre uma conciliacao bancaria
+  -- 0067 -- abre uma conciliacao bancaria
   --  DOUTRINA DO NULO: perna `is null` EXPLICITA e PRIMEIRO. Comparacao com
   -- NULL devolve NULL, `if not NULL` NAO ENTRA NO RAMO, e a guarda vira
   -- fail-open -- ja aconteceu duas vezes nesta base.
@@ -2256,7 +2264,7 @@ declare
   v_sistema  numeric;
   v_agora    timestamptz;
 begin
-  --  0067 -- fecha uma conciliacao bancaria
+  -- 0067 -- fecha uma conciliacao bancaria
   if p_conciliacao is null then
     raise exception 'fechamento exige a conciliacao' using errcode = '22023';
   end if;
@@ -2533,7 +2541,7 @@ language sql
 immutable
 set search_path = ''
 as $fn$
-  --  0067 -- dia do ciclo do cartao, normalizado ao mes
+  -- 0067 -- dia do ciclo do cartao, normalizado ao mes
   select case
     when p_dia is null or p_referencia is null then null
     else (date_trunc('month', p_referencia)::date
@@ -2631,7 +2639,7 @@ declare
   v_total      numeric;
   v_id         uuid;
 begin
-  --  0067 -- gera/atualiza a fatura de um ciclo do cartao
+  -- 0067 -- gera/atualiza a fatura de um ciclo do cartao
   if p_conta is null or p_referencia is null then
     raise exception 'fatura de cartao exige conta e referencia' using errcode = '22023';
   end if;
@@ -2993,7 +3001,7 @@ declare
   v_entrada  uuid;
   v_texto    text;
 begin
-  --  0067 -- transfere entre duas contas do mesmo espaco
+  -- 0067 -- transfere entre duas contas do mesmo espaco
   --  DOUTRINA DO NULO: perna `is null` EXPLICITA e PRIMEIRO.
   if p_origem is null or p_destino is null or p_valor is null or p_data is null then
     raise exception 'transferencia exige origem, destino, valor e data' using errcode = '22023';
@@ -3092,7 +3100,7 @@ declare
   v_paga   timestamptz;
   v_r      jsonb;
 begin
-  --  0067 -- paga a fatura do cartao como transferencia
+  -- 0067 -- paga a fatura do cartao como transferencia
   if p_fatura is null or p_conta_origem is null or p_data is null then
     raise exception 'pagamento exige fatura, conta de origem e data' using errcode = '22023';
   end if;
@@ -3920,7 +3928,7 @@ stable
 security definer
 set search_path = ''
 as $fn$
-  --  0067 -- posicao de caixa por conta
+  -- 0067 -- posicao de caixa por conta
   --  `p_espaco` nulo NAO e fail-open: `c.espaco_id = null` nao casa com nada e
   -- a funcao devolve vazio.
   select
@@ -3988,7 +3996,7 @@ stable
 security definer
 set search_path = ''
 as $fn$
-  --  0067 -- titulos pendentes por faixa de vencimento (12.1 e 12.3)
+  -- 0067 -- titulos pendentes por faixa de vencimento (12.1 e 12.3)
   with pendentes as (
     select
       t.id,
@@ -4066,7 +4074,7 @@ stable
 security definer
 set search_path = ''
 as $fn$
-  --  0067 -- fluxo de caixa projetado, semana a semana (12.5)
+  -- 0067 -- fluxo de caixa projetado, semana a semana (12.5)
   with hoje as (
     --  🔴 `hoje_no_espaco` (0064:313), NUNCA `current_date` -- current_date e o
     -- fuso da SESSAO, e a assercao M23 barra.
@@ -4354,7 +4362,7 @@ Expected: FAIL — `relation "public.titulos_em_aberto" does not exist`.
 create view public.titulos_em_aberto
 with (security_invoker = true)
 as
-  --  0067 -- titulo com o saldo ao lado, uma linha por titulo
+  -- 0067 -- titulo com o saldo ao lado, uma linha por titulo
   select
     t.id,
     t.espaco_id,
@@ -8683,7 +8691,7 @@ assinatura do bloco Interfaces não muda** — `p_data date` continua sendo o 3�
 parâmetro; o que passa a existir é a semântica do NULL.
 
 ```sql
---  0067 -- EMENDA T23 (spec §6.3): `p_data` NULO = hoje no calendario do
+-- 0067 -- EMENDA T23 (spec §6.3): `p_data` NULO = hoje no calendario do
 -- espaco. A tela de "Conferir" e UM CLIQUE e nao pergunta a data; e
 -- `hoje_no_espaco` esta REVOGADA de `authenticated` (0064:4912), entao o
 -- cliente nao tem como calcula-la. Mandar `new Date()` do navegador seria o
