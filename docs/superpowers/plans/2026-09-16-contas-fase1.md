@@ -180,6 +180,20 @@ Valem para **toda** tarefa. Não repetidas em cada uma; implícitas em todas.
   authenticated` (`0055:98-103` exige) e **o teste dela usa `affectedRows === 0`
   mais releitura, nunca `42501`**. A asserção `M-D` deixa `fornecedores` de
   fora de propósito; quem a cobre é a `M-N`.
+- 🔴 **Busca textual em `prosrc` / `pg_get_functiondef` MEDE COMENTÁRIO junto do
+  código — MEDIDO na T8, e foi o sexto verde falso desta fase.** Um
+  `prosrc ilike '%for update%'` ficava **verde com o `for update` REMOVIDO**,
+  porque casava com as palavras *"for update"* do comentário que o próprio
+  implementador escrevera dez linhas acima. A asserção media a documentação.
+  🔴 **Toda asserção que procura CÓDIGO tem de recortar linha a linha**, jogando
+  fora o que começa com `--`:
+  ```sql
+  exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+           where linha ~ '<padrao>' and linha !~ '^\s*--')
+  ```
+  ⚠️ **A exceção é o marcador `-- 0068 `**, que é comentário de propósito e só
+  casa por ser comentário. Qualquer padrão com palavra de código comum
+  (`for update`, `current_date`, `security definer`) escapa por acidente.
 - 🔴 **`42501` sozinho NÃO prova selagem — MEDIDO na T2, em duas sondas.** Com
   RLS ligada e **sem** policy de `insert`, o Postgres devolve **o mesmo
   `42501`** da selagem. Os dois só diferem na **mensagem**: selagem diz
@@ -5928,15 +5942,40 @@ Dentro do mesmo `do $$ ... end $$;` da T6, **antes** do `end $$;`:
     raise exception 'M-H: esperava 4 agregacoes definer com o predicado copiado, achei %', v_n;
   end if;
 
-  --  M-I -- NENHUMA FUNCAO DESTA FASE USA `current_date`. E o fuso da SESSAO;
-  -- a data de hoje vem de `hoje_no_espaco` (0064:313).
+  --  M-I -- NENHUMA FUNCAO NOVA DESTA FASE USA `current_date`. E o fuso da
+  -- SESSAO; a data de hoje vem de `hoje_no_espaco` (0064:313).
+  --
+  -- ATENCAO -- ESTA ASSERCAO JA FOI ESCRITA ERRADA DE DUAS FORMAS, e as duas
+  -- abortariam a 0068 inteira por motivo falso. Medido em producao em 17/09:
+  --
+  --  (a) `pg_get_functiondef(...) ~ 'current_date'` casa COMENTARIO. O corpo de
+  --      `baixar_titulo` tem a linha "-- ... nunca `current_date`" (0067:324) --
+  --      a funcao que MAIS respeita a regra seria a primeira acusada. E a mesma
+  --      familia do sexto verde falso desta fase, achado na T8: um
+  --      `prosrc ilike '%for update%'` estava medindo o comentario que o proprio
+  --      implementador escrevera dez linhas acima, e ficava verde com o lock
+  --      REMOVIDO. Toda busca textual em `prosrc`/`pg_get_functiondef` mede
+  --      comentario junto do codigo, a menos que se recorte linha a linha.
+  --
+  --  (b) O filtro `like '%-- 0067 %'` alcanca as TRES REPUBLICADAS, e
+  --      `emitir_credito_de_fatura` usa `current_date` DE VERDADE (0067:1660,
+  --      a data da devolucao), herdado da 0060/0062. Isso e codigo de producao
+  --      pre-existente e NAO e escopo desta fase.
+  --
+  -- A forma abaixo corrige as duas: olha so as funcoes NOVAS (marcador 0068) e
+  -- recorta linha a linha, descartando as que comecam com `--`.
   select count(*) into v_n
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
-     and pg_get_functiondef(p.oid) like '%-- 0067 %'
-     and pg_get_functiondef(p.oid) ~ 'current_date';
+     and pg_get_functiondef(p.oid) like '%-- 0068 %'
+     and exists (
+       select 1
+         from regexp_split_to_table(p.prosrc, E'\n') as linha
+        where linha ~ 'current_date'
+          and linha !~ '^\s*--'
+     );
   if coalesce(v_n, 0) <> 0 then
-    raise exception 'M-I: % funcao(oes) da 0067 usando current_date', v_n;
+    raise exception 'M-I: % funcao(oes) nova(s) usando current_date', v_n;
   end if;
 
   --  M-J -- OS INDICES DAS COLUNAS NOVAS EXISTEM. Sem eles, o recorte
