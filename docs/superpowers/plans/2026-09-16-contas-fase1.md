@@ -723,8 +723,8 @@ export async function semearDoisEspacosComBaixa(
   b: CenarioDeTitulo;
   baixaDoA: string;
 }> {
-  const a = await semearTituloEm(await espacoDeEmpresa(db, nomeA), 1000);
-  const b = await semearTituloEm(await espacoDeEmpresa(db, nomeB), 1000);
+  const a = await semearTituloEm(db, await espacoDeEmpresa(db, nomeA), 1000);
+  const b = await semearTituloEm(db, await espacoDeEmpresa(db, nomeB), 1000);
   const baixaDoA = await baixarDireto(db, a, { principal: 300 });
   return { a, b, baixaDoA };
 }
@@ -1059,7 +1059,7 @@ export async function semearTitulo(
   valor: number,
   nome = `Acme ${randomUUID().slice(0, 4)}`,
 ): Promise<CenarioDeTitulo> {
-  return semearTituloEm(await espacoDeEmpresa(db, nome), valor);
+  return semearTituloEm(db, await espacoDeEmpresa(db, nome), valor);
 }
 ```
 
@@ -2200,9 +2200,15 @@ begin
     raise exception 'M-N: fornecedores sem os 4 grants do CRUD, achei %', v_n;
   end if;
 end $$;
-
-commit;
 ```
+
+🔴 **NÃO acrescente um `commit;` aqui.** A `0067` já foi aberta com `begin;` e
+**fechada com `commit;` na T2**, que marcou a linha com
+`--  FIM DA TRANSACAO -- todo bloco novo desta fase entra ACIMA desta linha.`
+O `BLOCO 9` e o `BLOCO M` entram **acima** dessa linha, como todos os outros.
+Um segundo `commit;` deixaria a migration com duas transações e o bloco de
+asserções fora da que criou os objetos — ou seja, **as asserções deixariam de
+poder abortar o que a transação escreveu**, que é a razão inteira de existirem.
 
 - [ ] **Step 2: Escrever `migration-0067-assercoes.spec.ts` — o arquivo que a T13 continua**
 
