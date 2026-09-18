@@ -2450,7 +2450,7 @@ de P1/P2/P3 trocado na T5. **Volte àquele step**; não desabilite o arquivo.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-assercoes.spec.ts
+git add supabase/migrations/0068_contas_fase2.sql app/tests/migration-0068-assercoes.spec.ts
 git commit -m "feat(financeiro): concessao dos verbos ao cargo nivel 1 e o bloco M com as quatro assercoes provadas por sonda negativa (0067)"
 ```
 
@@ -4709,7 +4709,7 @@ git commit -m "feat(financeiro): cadastro de fornecedores e fornecedor_id na tra
 **Files:**
 - Modify: `supabase/migrations/0068_contas_fase2.sql` (acrescenta o `BLOCO 8B`, antes
   do `--  BLOCO 9`)
-- Test: `app/tests/migration-0067-agregacoes.spec.ts`
+- Test: `app/tests/migration-0068-agregacoes.spec.ts`
 
 **Interfaces:**
 - Consumes: T8 (`saldo_efetivado_da_conta`), T3 (`saldo_do_titulo`),
@@ -4771,7 +4771,7 @@ nascer diferente do da tela.
 - [ ] **Step 2: Escrever os testes das três agregações**
 
 ```ts
-// app/tests/migration-0067-agregacoes.spec.ts
+// app/tests/migration-0068-agregacoes.spec.ts
 import { randomUUID } from 'node:crypto';
 import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
@@ -5055,7 +5055,7 @@ test('12.5: projecao_de_caixa EXCLUI transferencia -- ela nao e entrada nem said
 
 - [ ] **Step 3: Rodar e ver falhar**
 
-Run: `cd app && npx playwright test --project=unit tests/migration-0067-agregacoes.spec.ts`
+Run: `cd app && npx playwright test --project=unit tests/migration-0068-agregacoes.spec.ts`
 Expected: FAIL — `function public.posicao_de_caixa(uuid) does not exist`.
 
 - [ ] **Step 4: Escrever `posicao_de_caixa`, no `BLOCO 8B`**
@@ -5313,13 +5313,13 @@ grant execute on function public.projecao_de_caixa(uuid, integer) to authenticat
 
 - [ ] **Step 7: Rodar e ver passar**
 
-Run: `cd app && npx playwright test --project=unit tests/migration-0067-agregacoes.spec.ts`
+Run: `cd app && npx playwright test --project=unit tests/migration-0068-agregacoes.spec.ts`
 Expected: `7 passed`.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-agregacoes.spec.ts
+git add supabase/migrations/0067_contas.sql app/tests/migration-0068-agregacoes.spec.ts
 git commit -m "feat(financeiro): posicao de caixa, titulos por faixa e projecao de 13 semanas -- as tres copiam o predicado da policy e nenhuma chama posso_no_setor (0067 bloco 8B)"
 ```
 
@@ -5582,7 +5582,7 @@ Expected: `4 passed`.
 Run, **um de cada vez**:
 ```
 npx playwright test --project=unit tests/migration-0067-saldo.spec.ts
-npx playwright test --project=unit tests/migration-0067-agregacoes.spec.ts
+npx playwright test --project=unit tests/migration-0068-agregacoes.spec.ts
 ```
 Expected: verdes. A view não muda comportamento nenhum — se algo aqui ficar
 vermelho, **parar e relatar**: é sinal de que o `create view` alterou a
@@ -5591,7 +5591,7 @@ resolução de nome de alguma função.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-titulos-em-aberto.spec.ts
+git add supabase/migrations/0068_contas_fase2.sql app/tests/migration-0068-titulos-em-aberto.spec.ts
 git commit -m "feat(financeiro): view titulos_em_aberto com security_invoker -- saldo por titulo sem somar no cliente e sem embed que estoura o teto do PostgREST (0067 bloco 8C)"
 ```
 
@@ -5924,12 +5924,26 @@ Dentro do mesmo `do $$ ... end $$;` da T6, **antes** do `end $$;`:
   -- para setor nulo DE PROPOSITO (0060:594) e numa SOMA isso vaza toda linha
   -- sem setor. Esta e a unica assercao que pega a versao ERRADA de uma funcao
   -- que compila, roda e devolve numero.
+  --
+  -- ATENCAO -- ESTA ASSERCAO RECORTA LINHA A LINHA, e pelo mesmo motivo da M-I.
+  -- A forma antiga (`pg_get_functiondef(...) like '%posso_no_setor%'`) casava
+  -- COMENTARIO: o primeiro que escrevesse dentro de uma destas funcoes o aviso
+  -- mais util possivel -- "nunca use posso_no_setor aqui" -- ABORTARIA A 0068
+  -- inteira, acusando justamente a funcao que respeita a regra. Hoje ela
+  -- passaria so porque todo mundo evitou a palavra nos corpos, e isso e sorte,
+  -- nao rede. Achado pelo implementador da T12, que teve de tirar o aviso dos
+  -- tres corpos para nao disparar esta assercao.
   select count(*) into v_n
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
      and p.proname in ('posicao_de_caixa','titulos_por_faixa','projecao_de_caixa',
                        'saldo_efetivado_da_conta')
-     and pg_get_functiondef(p.oid) like '%posso_no_setor%';
+     and exists (
+       select 1
+         from regexp_split_to_table(p.prosrc, E'\n') as linha
+        where linha ~ 'posso_no_setor'
+          and linha !~ '^\s*--'
+     );
   if coalesce(v_n, 0) <> 0 then
     raise exception 'M-G: % agregacao(oes) chamando posso_no_setor', v_n;
   end if;
@@ -6109,7 +6123,7 @@ contenção de CPU, não regressão.
 - [ ] **Step 11: Commit**
 
 ```bash
-git add supabase/migrations/0067_contas.sql app/tests/migration-0067-assercoes.spec.ts
+git add supabase/migrations/0068_contas_fase2.sql app/tests/migration-0068-assercoes.spec.ts
 git commit -m "fix(financeiro): concessao dos verbos pela coluna array de cargos e as oito assercoes da onda B, todas provadas por sonda negativa (0067)"
 ```
 
