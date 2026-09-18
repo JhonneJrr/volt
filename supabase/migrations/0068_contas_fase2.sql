@@ -1295,7 +1295,7 @@ alter table public.transacoes
 -- devolvem DEZENAS de linhas em vez de milhares.
 --
 -- ATENCAO AS TRES COPIAM O PREDICADO DA POLICY DE `select` DE `transacoes`
--- (0032:286-296), LITERAL, AS QUATRO PERNAS. Funcao `security definer` roda
+-- (0032:289-295), LITERAL, AS QUATRO PERNAS. Funcao `security definer` roda
 -- como dona da tabela e NAO passa por RLS: sem o predicado, ela devolve o que
 -- a policy esconderia -- soma de dado de outro setor, de outra empresa. A
 -- perna `setor_id is null and espaco_id in espacos_sem_setor()` e a que mais
@@ -1382,7 +1382,7 @@ begin
             from public.transacoes t
            where t.conta_id = c.id
              and not t.efetivada
-             --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+             --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
              and t.espaco_id in (select public.espacos_meus())
              and ( t.espaco_id in (select public.espacos_escopo_tudo())
                    or t.setor_id in (select public.meus_setores())
@@ -1457,7 +1457,7 @@ begin
       and t.tipo = p_tipo
       and not t.efetivada
       and t.transferencia_id is null
-      --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+      --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
       and t.espaco_id in (select public.espacos_meus())
       and ( t.espaco_id in (select public.espacos_escopo_tudo())
             or t.setor_id in (select public.meus_setores())
@@ -1547,11 +1547,27 @@ grant execute on function public.titulos_por_faixa(uuid, public.tipo_transacao) 
 -- do mes do fechamento, ou do seguinte quando nao cai depois dele. Cartao SEM
 -- dia de fechamento/vencimento configurado nao tem como saber o vencimento: a
 -- compra entra na semana da propria data, que e o que menos esconde dinheiro.
---  FATURA VENCIDA: so entra (dobrada para a primeira semana) a fatura que foi
--- EMITIDA (`fatura_de_cartao` existe) e nao foi paga -- divida conhecida. Ciclo
--- vencido que nunca virou fatura NAO entra: e o historico de cartao anterior
--- a esta fase, pago como dois lancamentos soltos, e dobra-lo para a primeira
--- semana despejaria anos de compra ja paga como saida desta semana.
+--  A COMPRA ENTRA PELO QUE AINDA ESTA EM ABERTO NELA (`saldo_do_titulo`), nunca
+-- pelo valor de face (Rodada 2). `baixar_titulo` aceita titulo em conta de
+-- cartao, com a baixa caindo no Banco: baixa PASSADA ja tirou o dinheiro do
+-- caixa de hoje, e baixa FUTURA ja sai pela perna (3). Somar `valor` contaria o
+-- mesmo dinheiro duas vezes. `saldo_do_titulo` e a mesma regua da perna (1), e
+-- ele ja desconta TODA baixa, de qualquer data -- por isso ele, e nao a
+-- exclusao da compra com baixa, que perderia o resto em aberto de uma baixa
+-- parcial.
+--  FATURA VENCIDA (ruling da Rodada 2): o ciclo MAIS RECENTE ja vencido de cada
+-- cartao, se nao estiver pago, entra na semana corrente como ATRASO -- emitida
+-- a fatura ou nao. Fatura em atraso continua sendo saida de caixa, e soma-la
+-- evita que o caixa projetado INFLE a cada vencimento que passa. Os ciclos
+-- vencidos ANTERIORES a esse ficam fora: sao o historico de cartao anterior a
+-- esta fase, que na vida real foi pago fora do sistema (dois lancamentos
+-- soltos), e dobra-los despejaria anos de compra ja paga nesta semana.
+-- CUSTO CONHECIDO: quem paga o cartao com uma transferencia SOLTA para ele, sem
+-- `pagar_fatura_de_cartao`, ve esse unico ciclo EM DOBRO (a transferencia ja
+-- saiu do caixa e o ciclo continua "nao pago") ate pagar pela fatura.
+--  CARTAO ARQUIVADO CONTINUA NA PERNA (4), de proposito: arquivar a conta
+-- esconde o cartao da tela, mas nao quita a divida. Compra em aberto de cartao
+-- arquivado ainda vai sair do caixa no vencimento.
 --
 --  A SEMANA COMECA NA SEGUNDA, por aritmetica de `date` (`isodow`), e nao por
 -- `date_trunc`, que converteria a data para timestamptz no fuso da SESSAO.
@@ -1619,6 +1635,28 @@ begin
     select v_primeira + (n * 7) as inicio
       from generate_series(0, p_semanas - 1) as n
   ),
+  ultimo_vencido as (
+    --  O FECHAMENTO do ciclo mais recente cujo vencimento ja passou (antes de
+    -- hoje), por cartao. Os ciclos sao mensais e o vencimento cai no maximo no
+    -- mes seguinte ao fechamento, entao quatro meses de candidatos bastam. O
+    -- vencimento e a mesma regra da perna (4) e de `gerar_fatura_de_cartao`.
+    select c.id as conta_id, max(cand.fech) as fech
+      from public.contas c
+      cross join lateral (
+        select public.ciclo_do_cartao(c.dia_fechamento, (v_hoje - make_interval(months => k))::date) as fech
+          from generate_series(0, 3) as k
+      ) cand
+     where c.espaco_id = p_espaco
+       and c.tipo = 'cartao'
+       and c.dia_fechamento is not null
+       and c.dia_vencimento is not null
+       and (case
+              when public.ciclo_do_cartao(c.dia_vencimento, cand.fech) > cand.fech
+                then public.ciclo_do_cartao(c.dia_vencimento, cand.fech)
+              else public.ciclo_do_cartao(c.dia_vencimento, (cand.fech + interval '1 month')::date)
+            end) < v_hoje
+     group by c.id
+  ),
   fluxo as (
     --  (1) TITULO PENDENTE, pelo saldo.
     select t.data as quando, t.tipo as sentido, public.saldo_do_titulo(t.id) as quanto
@@ -1628,7 +1666,7 @@ begin
        and t.transferencia_id is null
        and t.conta_id in (select k.id from contas_caixa k)
        and t.data <= v_ultima
-       --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+       --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
        and t.espaco_id in (select public.espacos_meus())
        and ( t.espaco_id in (select public.espacos_escopo_tudo())
              or t.setor_id in (select public.meus_setores())
@@ -1653,7 +1691,7 @@ begin
                              where t2.transferencia_id = t.transferencia_id
                                and t2.id <> t.id
                                and t2.conta_id in (select k.id from contas_caixa k)) )
-       --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+       --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
        and t.espaco_id in (select public.espacos_meus())
        and ( t.espaco_id in (select public.espacos_escopo_tudo())
              or t.setor_id in (select public.meus_setores())
@@ -1670,7 +1708,7 @@ begin
        and b.data_baixa > v_hoje
        and b.data_baixa <= v_ultima
        and b.conta_id in (select k.id from contas_caixa k)
-       --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+       --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
        and t.espaco_id in (select public.espacos_meus())
        and ( t.espaco_id in (select public.espacos_escopo_tudo())
              or t.setor_id in (select public.meus_setores())
@@ -1679,11 +1717,12 @@ begin
 
     union all
 
-    --  (4) COMPRA DE CARTAO, no vencimento da fatura do ciclo dela. Soma a
-    -- COMPRA visivel, nunca o total da fatura.
-    select v.venc, t.tipo, t.valor
+    --  (4) COMPRA DE CARTAO, no vencimento da fatura do ciclo dela. Soma o que
+    -- esta EM ABERTO na compra visivel, nunca o total da fatura.
+    select v.venc, t.tipo, public.saldo_do_titulo(t.id)
       from public.transacoes t
       join public.contas c on c.id = t.conta_id
+      left join ultimo_vencido uv on uv.conta_id = c.id
       cross join lateral (
         select case
                  when c.dia_fechamento is null then null
@@ -1702,6 +1741,7 @@ begin
       ) v
      where t.espaco_id = p_espaco
        and c.espaco_id = p_espaco
+       --  SEM filtro de `arquivada`: arquivar o cartao nao quita a divida.
        and c.tipo = 'cartao'
        and t.transferencia_id is null
        and v.venc <= v_ultima
@@ -1711,13 +1751,10 @@ begin
                         where fc.conta_id = t.conta_id
                           and fc.fechamento = f.fech
                           and fc.paga_em is not null)
-       --  VENCIMENTO PASSADO so entra se a fatura foi EMITIDA e esta em aberto.
+       --  VENCIMENTO PASSADO so entra se for o ciclo MAIS RECENTE ja vencido.
        and ( v.venc >= v_primeira
-             or exists (select 1 from public.fatura_de_cartao fc
-                         where fc.conta_id = t.conta_id
-                           and fc.fechamento = f.fech
-                           and fc.paga_em is null) )
-       --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+             or f.fech = uv.fech )
+       --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
        and t.espaco_id in (select public.espacos_meus())
        and ( t.espaco_id in (select public.espacos_escopo_tudo())
              or t.setor_id in (select public.meus_setores())
@@ -1749,7 +1786,7 @@ end;
 $fn$;
 
 comment on function public.projecao_de_caixa(uuid, integer) is
-  'Fluxo de caixa projetado semana a semana (12.5, bloco 5 da tela), semanas de segunda a domingo. Parte do caixa de HOJE nas contas do caixa (nao arquivadas, no total, que nao sao cartao) e soma, no MESMO conjunto de contas: o SALDO dos titulos pendentes no vencimento, o efetivado de data futura na data dele, e a baixa de data futura na data da baixa. Compra de cartao entra no VENCIMENTO da fatura do ciclo dela, enquanto a fatura nao for paga -- somando as COMPRAS visiveis, nunca o total da fatura. Transferencia dentro do conjunto nao e fluxo; a de data futura que sai do conjunto e. Vencido e dobrado para a primeira semana. Security definer que copia o predicado de `transacoes_select`. Parametro nulo ou p_semanas fora de 1..104: 22023.';
+  'Fluxo de caixa projetado semana a semana (12.5, bloco 5 da tela), semanas de segunda a domingo. Parte do caixa de HOJE nas contas do caixa (nao arquivadas, no total, que nao sao cartao) e soma, no MESMO conjunto de contas: o SALDO dos titulos pendentes no vencimento, o efetivado de data futura na data dele, e a baixa de data futura na data da baixa. Compra de cartao entra no VENCIMENTO da fatura do ciclo dela, enquanto a fatura nao for paga, pelo que esta EM ABERTO nela (saldo_do_titulo) -- somando as COMPRAS visiveis, nunca o total da fatura; do vencido, so o ciclo mais recente entra, como atraso na semana corrente. Transferencia dentro do conjunto nao e fluxo; a de data futura que sai do conjunto e. Vencido e dobrado para a primeira semana. Security definer que copia o predicado de `transacoes_select`. Parametro nulo ou p_semanas fora de 1..104: 22023.';
 
 revoke all on function public.projecao_de_caixa(uuid, integer) from public, anon;
 grant execute on function public.projecao_de_caixa(uuid, integer) to authenticated;
