@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe } from './helpers/pglite-rls';
 
 type Cenario = { espaco: string; dono: string; conta: string; titulo: string };
 
@@ -206,6 +206,59 @@ test('12.6: a view NAO vaza POR SETOR -- security_invoker faz a policy de transa
     expect(rows.map((r) => r.id)).not.toContain(tituloSemSetor);
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe(tituloB);
+  });
+  await db.close();
+});
+
+test('12.7: a view e SO-LEITURA -- update, insert e delete sao recusados com 42501, ANTES da policy', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db, 'Acme view');
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: o select pela view funciona -- o dono enxerga o titulo.
+    const { rows: antes } = await db.query<{ valor: string; saldo: string }>(
+      'select valor, saldo from public.titulos_em_aberto where id = $1', [c.titulo],
+    );
+    expect(antes[0]).toMatchObject({ valor: '1000.00', saldo: '1000.00' });
+
+    // A TABELA (a view) e SELADA para `authenticated`: o revoke barra ANTES da
+    // policy de `transacoes` ser sequer olhada -- por isso 42501, nao um
+    // `affectedRows = 0`. E a view e SIMPLES sobre uma tabela: sem o revoke,
+    // seria AUTO-ATUALIZAVEL e o update escreveria em `transacoes` por tabela
+    // interposta.
+    const erroUpdate = await erroDe(() =>
+      db.query('update public.titulos_em_aberto set valor = 1 where id = $1', [c.titulo]),
+    );
+    expect(erroUpdate.code).toBe('42501');
+    expect(erroUpdate.message).toContain('permission denied');
+
+    // `saldo` FICA DE FORA da lista: e coluna COMPUTADA (`saldo_do_titulo(t.id)`),
+    // e insert que a alcance falha com 0A000 (estrutural, de qualquer papel,
+    // inclusive superusuario -- medido) ANTES de chegar no privilegio. Omitindo-a,
+    // a view fica auto-insertavel nas colunas simples e o revoke e quem decide.
+    const erroInsert = await erroDe(() =>
+      db.query(
+        `insert into public.titulos_em_aberto
+           (id, espaco_id, setor_id, conta_id, tipo, data, descricao, valor, efetivada, fornecedor_id, transferencia_id)
+         values ($1::uuid, $2::uuid, null, $3::uuid, 'entrada'::public.tipo_transacao, date '2026-09-30',
+                 'x', 1::numeric, false, null, null)`,
+        [randomUUID(), c.espaco, c.conta],
+      ),
+    );
+    expect(erroInsert.code).toBe('42501');
+    expect(erroInsert.message).toContain('permission denied');
+
+    const erroDelete = await erroDe(() =>
+      db.query('delete from public.titulos_em_aberto where id = $1', [c.titulo]),
+    );
+    expect(erroDelete.code).toBe('42501');
+    expect(erroDelete.message).toContain('permission denied');
+
+    // ANCORA: releitura mostra o valor INTACTO -- nada escreveu em transacoes
+    // por tabela interposta.
+    const { rows: depois } = await db.query<{ valor: string; saldo: string }>(
+      'select valor, saldo from public.titulos_em_aberto where id = $1', [c.titulo],
+    );
+    expect(depois[0]).toMatchObject({ valor: '1000.00', saldo: '1000.00' });
   });
   await db.close();
 });
