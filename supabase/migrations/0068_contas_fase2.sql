@@ -1137,6 +1137,14 @@ grant execute on function public.pagar_fatura_de_cartao(uuid, uuid, date) to aut
 -- `CamposGeradosEspaco` (`app/src/types/common.ts`), ao lado de `criado_por` e
 -- `setor_id`.
 --
+-- ATENCAO O QUE SE FECHA AQUI E A ESCRITA, E SO ELA. `select` na coluna
+-- CONTINUA CONCEDIDO, e isso e REQUISITO, nao sobra de endurecimento pela
+-- metade: o recorte da DRE, do fluxo e da apuracao e
+-- `.is('transferencia_id', null)` em `app/src/lib/filtroTransacoes.ts` -- ou
+-- seja, o CLIENTE precisa poder FILTRAR por esta coluna. Revogar o `select`
+-- dela derruba o recorte inteiro e a transferencia volta a inflar os dois lados
+-- da DRE. Quem vier endurecer isto depois: nao "conserte" a leitura.
+--
 -- CUIDADO ESTE BLOCO E O ULTIMO DO ARQUIVO DE PROPOSITO -- grant fino vem SEMPRE
 -- DEPOIS DO MARTELO. Um `grant ... on all tables ... to authenticated` (a 0016,
 -- ou o bloco de grants do `schema.sql`) reaplicado DEPOIS desta migration
@@ -1151,12 +1159,20 @@ do $$
 declare
   v_cols text;
 begin
-  select string_agg(quote_ident(c.column_name), ', ' order by c.ordinal_position)
+  --  A FONTE E `pg_catalog.pg_attribute`, NUNCA `information_schema.columns`, e
+  -- a diferenca decide o resultado: a `information_schema` e FILTRADA POR
+  -- PRIVILEGIO -- ela so mostra coluna em que o usuario corrente tem algum. Um
+  -- aplicador que NAO seja o dono da tabela veria uma lista CURTA e este bloco
+  -- concederia menos colunas do que deve, **sem erro nenhum**; o app entao
+  -- quebraria numa coluna so (`boleto_url`, `descricao`), em producao, com a
+  -- migration verde. `pg_attribute` nao filtra nada.
+  select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
     into v_cols
-    from information_schema.columns c
-   where c.table_schema = 'public'
-     and c.table_name = 'transacoes'
-     and c.column_name <> 'transferencia_id';
+    from pg_catalog.pg_attribute a
+   where a.attrelid = 'public.transacoes'::regclass
+     and a.attnum > 0
+     and not a.attisdropped
+     and a.attname <> 'transferencia_id';
 
   execute 'revoke insert, update on table public.transacoes from authenticated, anon';
   execute format('grant insert (%s) on table public.transacoes to authenticated', v_cols);
@@ -1166,17 +1182,49 @@ end $$;
 --  A ASSERCAO VIVE NA MIGRATION, e ela ABORTA. Sem isto, um `revoke` que nao
 -- pegasse (a forma no-op acima) aplicaria VERDE e o buraco continuaria aberto:
 -- e exatamente o modo de falha que esta fase ja pagou sete vezes.
---  As duas pernas sao obrigatorias: a primeira prova que a coluna FECHOU, a
--- segunda que o grant fino NAO levou junto uma coluna legitima -- sem ela, um
--- `v_cols` vazio passaria como "conserto".
+--
+--  ELA E DE PARIDADE DE CONTAGEM, e nao uma lista de colunas escolhidas a dedo,
+-- porque ancora escolhida a dedo cobre lista VAZIA e NAO cobre lista
+-- INCOMPLETA: com 12 das 16 colunas concedidas, e `valor`/`conta_id` entre
+-- elas, a migration aplicaria verde e o app quebraria em `boleto_url` ou
+-- `descricao`. A paridade compara o conjunto INTEIRO.
+--
+--  E ELA E REDE PARA O FUTURO, nao so para hoje: `alter default privileges`
+-- concede no nivel de TABELA e so para tabelas NOVAS, entao COLUNA NOVA em
+-- `transacoes` **nao herda nada** -- a 0069 que acrescentar uma sem reconceder
+-- vai encontrar esta assercao VERMELHA aqui, e nao o usuario descobrindo em
+-- producao que um campo so parou de salvar.
+--  As duas direcoes sao obrigatorias: a de cima prova que `transferencia_id`
+-- FECHOU (e nada mais fechou junto, pela de baixo), a de baixo prova que
+-- nenhuma coluna legitima ficou de fora. E as duas leem `pg_attribute`, pelo
+-- mesmo motivo do bloco acima.
 do $$
+declare
+  v_faltando text;
 begin
   if has_column_privilege('authenticated', 'public.transacoes', 'transferencia_id', 'insert')
      or has_column_privilege('authenticated', 'public.transacoes', 'transferencia_id', 'update') then
     raise exception 'o cliente ainda escreve transacoes.transferencia_id -- o grant de coluna nao pegou';
   end if;
+
+  select string_agg(a.attname, ', ' order by a.attnum)
+    into v_faltando
+    from pg_catalog.pg_attribute a
+   where a.attrelid = 'public.transacoes'::regclass
+     and a.attnum > 0
+     and not a.attisdropped
+     and a.attname <> 'transferencia_id'
+     and not (has_column_privilege('authenticated', 'public.transacoes', a.attname, 'insert')
+              and has_column_privilege('authenticated', 'public.transacoes', a.attname, 'update'));
+  if v_faltando is not null then
+    raise exception 'o grant fino deixou coluna de transacoes sem insert/update para authenticated: %',
+      v_faltando;
+  end if;
+
+  --  ANCORA DE MONTAGEM: se `pg_attribute` devolvesse vazio (tabela errada,
+  -- `regclass` resolvendo para outro schema), o `v_faltando` acima seria NULO e
+  -- a paridade passaria medindo NADA.
   if not has_column_privilege('authenticated', 'public.transacoes', 'valor', 'insert')
-     or not has_column_privilege('authenticated', 'public.transacoes', 'valor', 'update')
      or not has_column_privilege('authenticated', 'public.transacoes', 'conta_id', 'insert') then
     raise exception 'o grant fino tirou coluna legitima de transacoes -- o app nao lanca mais';
   end if;

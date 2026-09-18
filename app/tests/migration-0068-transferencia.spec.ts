@@ -368,6 +368,10 @@ test('12.5: o cliente NAO planta transferencia_id -- a perna alheia nao e destru
     );
     expect(carimbo.code).toBe('42501');
     expect(carimbo.message).toContain('permission denied');
+    // Simetria com a perna do insert: violacao de `with check` TAMBEM e 42501,
+    // e a mensagem dela e "new row violates row-level security policy" -- a
+    // negacao explicita mantem as duas pernas medindo a mesma garantia.
+    expect(carimbo.message).not.toContain('row-level security');
   });
 
   // 🔴 O ESTADO FINAL: as DUAS pernas do dono continuam vivas. Antes do
