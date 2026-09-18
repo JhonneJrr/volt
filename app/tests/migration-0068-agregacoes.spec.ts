@@ -945,3 +945,108 @@ test('12.5 R2: o ciclo vencido MAIS RECENTE, nao pago e nunca emitido, entra na 
   });
   await db.close();
 });
+
+// ---------------------------------------------------------------------------
+// RODADA 3 -- fatura EMITIDA, vencida e nao paga entra, seja qual for o ciclo.
+// ---------------------------------------------------------------------------
+
+/** Cartao com o ultimo vencimento pelo menos 10 dias atras, e os fechamentos
+ *  dos tres ultimos ciclos vencidos: `ultimo`, `penultimo` e `antepenultimo`. */
+async function cartaoVelho(db: PGlite, c: Cenario): Promise<{
+  card: string; ultimo: string; penultimo: string; antepenultimo: string;
+}> {
+  const { rows } = await db.query<{ dv: number; df: number; ultimo: string; penultimo: string; antepenultimo: string }>(
+    `with h as (select public.hoje_no_espaco($1) as d),
+          p as (select least(extract(day from (h.d - 10))::int, 28) as dv, h.d from h),
+          q as (select p.dv, case when p.dv > 15 then p.dv - 15 else p.dv + 10 end as df,
+                       make_date(extract(year from p.d - 10)::int, extract(month from p.d - 10)::int, p.dv) as venc
+                  from p),
+          r as (select q.*, case when q.df < q.dv then q.venc - (q.dv - q.df)
+                                 else public.ciclo_do_cartao(q.df::smallint, (q.venc - interval '1 month')::date)
+                            end as fech
+                  from q)
+     select r.dv, r.df, r.fech::text as ultimo,
+            public.ciclo_do_cartao(r.df::smallint, (r.fech - interval '1 month')::date)::text as penultimo,
+            public.ciclo_do_cartao(r.df::smallint, (r.fech - interval '2 months')::date)::text as antepenultimo
+       from r`, [c.espaco],
+  );
+  const { dv, df, ultimo, penultimo, antepenultimo } = rows[0];
+  const { rows: ct } = await db.query<{ id: string }>(
+    `insert into public.contas
+       (espaco_id, nome, tipo, saldo_inicial, incluir_no_saldo_geral, dia_fechamento, dia_vencimento)
+     values ($1, 'Cartao velho', 'cartao', 0, false, $2, $3) returning id`, [c.espaco, df, dv],
+  );
+  return { card: ct[0].id, ultimo, penultimo, antepenultimo };
+}
+
+async function faturasDoCartao(db: PGlite, card: string): Promise<{ fechamento: string; paga: boolean }[]> {
+  const { rows } = await db.query<{ fechamento: string; paga: boolean }>(
+    `select fechamento::text as fechamento, paga_em is not null as paga
+       from public.fatura_de_cartao where conta_id = $1 order by fechamento`, [card],
+  );
+  return rows;
+}
+
+test('12.5 R3: fatura EMITIDA antiga, vencida e nao paga entra na semana corrente', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const k = await cartaoVelho(db, c);
+  await titulo(db, c, { valor: 70, tipo: 'saida', data: k.ultimo, efetivada: true, conta: k.card });
+  await titulo(db, c, { valor: 500, tipo: 'saida', data: k.antepenultimo, efetivada: true, conta: k.card });
+
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: sem fatura, so o ultimo ciclo entra.
+    expect(somar(await projecao(db, c.espaco), 'saidas')).toBe(70);
+
+    // Emite a fatura do ANTEPENULTIMO ciclo -- e ela nao e paga.
+    await db.query('select public.gerar_fatura_de_cartao($1, $2::date)', [k.card, k.antepenultimo]);
+    expect(await faturasDoCartao(db, k.card)).toEqual([{ fechamento: k.antepenultimo, paga: false }]);
+
+    const rows = await projecao(db, c.espaco);
+    expect(rows[0].saidas).toBe('570.00');
+    expect(somar(rows, 'saidas')).toBe(570);
+  });
+  await db.close();
+});
+
+test('12.5 R3: ciclo antigo SEM fatura emitida nao entra', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const k = await cartaoVelho(db, c);
+  await titulo(db, c, { valor: 70, tipo: 'saida', data: k.ultimo, efetivada: true, conta: k.card });
+  await titulo(db, c, { valor: 500, tipo: 'saida', data: k.penultimo, efetivada: true, conta: k.card });
+  await titulo(db, c, { valor: 900, tipo: 'saida', data: k.antepenultimo, efetivada: true, conta: k.card });
+
+  await comoUsuario(db, c.dono, async () => {
+    // Emite SO o penultimo: o antepenultimo continua sem fatura.
+    await db.query('select public.gerar_fatura_de_cartao($1, $2::date)', [k.card, k.penultimo]);
+    expect(await faturasDoCartao(db, k.card)).toEqual([{ fechamento: k.penultimo, paga: false }]);
+
+    const rows = await projecao(db, c.espaco);
+    // ANCORA POSITIVA: o ultimo (70) e o emitido (500) entram...
+    expect(rows[0].saidas).toBe('570.00');
+    // ...e o antepenultimo, nunca emitido, nao.
+    expect(somar(rows, 'saidas')).toBe(570);
+  });
+  await db.close();
+});
+
+test('12.5 R3: o ciclo que e o mais recente E emitido conta UMA vez', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const k = await cartaoVelho(db, c);
+  await titulo(db, c, { valor: 70, tipo: 'saida', data: k.ultimo, efetivada: true, conta: k.card });
+
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: sem fatura, o ultimo ciclo ja entra com 70.
+    expect(somar(await projecao(db, c.espaco), 'saidas')).toBe(70);
+
+    await db.query('select public.gerar_fatura_de_cartao($1, $2::date)', [k.card, k.ultimo]);
+    expect(await faturasDoCartao(db, k.card)).toEqual([{ fechamento: k.ultimo, paga: false }]);
+
+    const rows = await projecao(db, c.espaco);
+    expect(rows[0].saidas).toBe('70.00');
+    expect(somar(rows, 'saidas')).toBe(70);
+  });
+  await db.close();
+});

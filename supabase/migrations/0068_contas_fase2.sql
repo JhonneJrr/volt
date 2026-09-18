@@ -1562,6 +1562,11 @@ grant execute on function public.titulos_por_faixa(uuid, public.tipo_transacao) 
 -- vencidos ANTERIORES a esse ficam fora: sao o historico de cartao anterior a
 -- esta fase, que na vida real foi pago fora do sistema (dois lancamentos
 -- soltos), e dobra-los despejaria anos de compra ja paga nesta semana.
+--  A EXCECAO (Rodada 3): toda fatura EMITIDA (`fatura_de_cartao` existe), ja
+-- vencida e nao paga entra tambem, seja qual for o ciclo. Ela nasceu depois
+-- desta fase -- nao e historico legado, e divida CONHECIDA em atraso. O ciclo
+-- que e as duas coisas (o mais recente E emitido) conta UMA vez: as duas regras
+-- sao um `or` no filtro de cada compra, nunca duas pernas somadas.
 -- CUSTO CONHECIDO: quem paga o cartao com uma transferencia SOLTA para ele, sem
 -- `pagar_fatura_de_cartao`, ve esse unico ciclo EM DOBRO (a transferencia ja
 -- saiu do caixa e o ciclo continua "nao pago") ate pagar pela fatura.
@@ -1751,9 +1756,15 @@ begin
                         where fc.conta_id = t.conta_id
                           and fc.fechamento = f.fech
                           and fc.paga_em is not null)
-       --  VENCIMENTO PASSADO so entra se for o ciclo MAIS RECENTE ja vencido.
+       --  VENCIMENTO PASSADO so entra se for o ciclo MAIS RECENTE ja vencido OU
+       -- uma fatura EMITIDA e nao paga. Um `or` so: o ciclo que e as duas coisas
+       -- conta uma vez.
        and ( v.venc >= v_primeira
-             or f.fech = uv.fech )
+             or f.fech = uv.fech
+             or exists (select 1 from public.fatura_de_cartao fe
+                         where fe.conta_id = t.conta_id
+                           and fe.fechamento = f.fech
+                           and fe.paga_em is null) )
        --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
        and t.espaco_id in (select public.espacos_meus())
        and ( t.espaco_id in (select public.espacos_escopo_tudo())
