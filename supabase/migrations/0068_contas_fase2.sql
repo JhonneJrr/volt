@@ -1225,8 +1225,13 @@ grant select, insert, update, delete on public.fornecedores to authenticated;
 -- HOJE a linha e redundante, e nenhum teste consegue prova-la quebrando-a.
 -- Ela fica assim mesmo, por duas razoes que nao sao estilo: (a) ela e o molde
 -- que a irma segue, e molde meio aplicado e o que faz a proxima tabela nascer
--- torta; (b) ela e o unico `revoke` EXPLICITO -- se alguem mexer no `alter
--- default privileges` de `anon`, esta tabela continua fechada sozinha.
+-- torta; (b) ela nao depende do default que estiver armado na HORA do `create
+-- table`. `alter default privileges` NUNCA age sobre tabela que ja existe --
+-- mexer nele depois desta migration nao abre `fornecedores`, com ou sem esta
+-- linha. Onde ela faz diferenca e num banco RECONSTRUIDO em que o default de
+-- `anon` chegue diferente ao `create table` acima (ordem de migrations
+-- alterada, 0016/0055 ausentes ou editadas): ai a tabela nasceria aberta e
+-- esta linha a fecha.
 --  NAO escreva teste dizendo que ele prova esta linha: provaria o default.
 revoke all on public.fornecedores from anon;
 
@@ -1356,11 +1361,16 @@ end $$;
 -- elas, a migration aplicaria verde e o app quebraria em `boleto_url` ou
 -- `descricao`. A paridade compara o conjunto INTEIRO.
 --
---  E ELA E REDE PARA O FUTURO, nao so para hoje: `alter default privileges`
--- concede no nivel de TABELA e so para tabelas NOVAS, entao COLUNA NOVA em
--- `transacoes` **nao herda nada** -- a 0069 que acrescentar uma sem reconceder
--- vai encontrar esta assercao VERMELHA aqui, e nao o usuario descobrindo em
--- producao que um campo so parou de salvar.
+--  O QUE ELA COBRE, E SO ISSO: a lista derivada DENTRO desta migration, no
+-- momento em que esta DO roda. Coluna criada DEPOIS dela -- mais abaixo neste
+-- arquivo, ou numa 0069 -- ela NAO ve, por construcao: ela ja rodou. E coluna
+-- nova nao herda privilegio nenhum (`alter default privileges` concede no
+-- nivel de TABELA e so para tabelas NOVAS), entao essa coluna nasceria
+-- SO-LEITURA para o cliente com a migration VERDE. MEDIDO em 17/09 (T11).
+--  A REDE DO FUTURO E OUTRA: `app/tests/grant-colunas-transacoes.spec.ts`,
+-- que roda contra TODAS as migrations do disco e por isso roda DEPOIS de
+-- qualquer 0069. E ele, e nao esta assercao, que fica vermelho quando uma
+-- migration futura acrescentar coluna em `transacoes` sem reconceder.
 --  As duas direcoes sao obrigatorias: a de cima prova que `transferencia_id`
 -- FECHOU (e nada mais fechou junto, pela de baixo), a de baixo prova que
 -- nenhuma coluna legitima ficou de fora. E as duas leem `pg_attribute`, pelo
