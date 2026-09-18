@@ -66,7 +66,7 @@ async function titulo(
   db: PGlite, c: Cenario,
   o: {
     valor: number; tipo: 'entrada' | 'saida'; data: string; efetivada?: boolean;
-    setor?: string | null; autor?: string;
+    setor?: string | null; autor?: string; conta?: string;
   },
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
@@ -74,7 +74,7 @@ async function titulo(
        (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por, setor_id)
      values ($1, $2, $3, $4::public.tipo_transacao, $5::date, $6, $7, $8) returning id`,
     [
-      c.espaco, c.conta, o.valor, o.tipo, o.data, o.efetivada ?? false, o.autor ?? c.dono,
+      c.espaco, o.conta ?? c.conta, o.valor, o.tipo, o.data, o.efetivada ?? false, o.autor ?? c.dono,
       o.setor === undefined ? c.setorA : o.setor,
     ],
   );
@@ -547,5 +547,251 @@ test('12.5: as tres sao security definer, sem posso_no_setor e sem current_date 
   `);
   expect(g).toHaveLength(3);
   for (const r of g) expect(r, r.proname).toMatchObject({ auth: true, anon: false });
+  await db.close();
+});
+
+// ---------------------------------------------------------------------------
+// RODADA 1 -- cartao no vencimento da fatura, coerencia de contas e data futura.
+// ---------------------------------------------------------------------------
+
+type Semana = { semana_inicio: string; entradas: string; saidas: string; saldo_acumulado: string };
+
+async function projecao(db: PGlite, espaco: string): Promise<Semana[]> {
+  const { rows } = await db.query<Semana>(
+    `select semana_inicio::text as semana_inicio, entradas::text as entradas,
+            saidas::text as saidas, saldo_acumulado::text as saldo_acumulado
+       from public.projecao_de_caixa($1, 13)`, [espaco],
+  );
+  return rows;
+}
+
+const somar = (rows: Semana[], k: 'entradas' | 'saidas') =>
+  Math.round(rows.reduce((s, r) => s + Number(r[k]) * 100, 0)) / 100;
+
+/** Cartao que fecha dia 28 e vence dia 10 (do mes seguinte ao fechamento).
+ *  Fora do total, como o cartao nasce no app. */
+async function cartao(db: PGlite, c: Cenario): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.contas
+       (espaco_id, nome, tipo, saldo_inicial, incluir_no_saldo_geral, dia_fechamento, dia_vencimento)
+     values ($1, 'Cartao', 'cartao', 0, false, 28, 10) returning id`, [c.espaco],
+  );
+  return rows[0].id;
+}
+
+/** Fechamento e segunda-feira da semana do vencimento do ciclo que contem HOJE,
+ *  pela mesma regra de `gerar_fatura_de_cartao` -- calculados aqui, fora do
+ *  `set role`, porque `hoje_no_espaco` e revogada de `authenticated`. */
+async function cicloDeHoje(db: PGlite, espaco: string): Promise<{ fech: string; semanaVenc: string; hoje: string }> {
+  const { rows } = await db.query<{ fech: string; semana: string; hoje: string }>(
+    `with h as (select public.hoje_no_espaco($1) as d),
+          f as (select case when h.d <= public.ciclo_do_cartao(28::smallint, h.d)
+                            then public.ciclo_do_cartao(28::smallint, h.d)
+                            else public.ciclo_do_cartao(28::smallint, (h.d + interval '1 month')::date) end as fech
+                  from h),
+          v as (select public.ciclo_do_cartao(10::smallint, (f.fech + interval '1 month')::date) as venc from f)
+     select f.fech::text as fech,
+            (v.venc - (extract(isodow from v.venc)::int - 1))::text as semana,
+            (select d from h)::text as hoje
+       from f, v`, [espaco],
+  );
+  return { fech: rows[0].fech, semanaVenc: rows[0].semana, hoje: rows[0].hoje };
+}
+
+test('12.5 R1: compra de cartao entra na semana do VENCIMENTO da fatura, efetivada ou nao', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const card = await cartao(db, c);
+  const ciclo = await cicloDeHoje(db, c.espaco);
+  await titulo(db, c, { valor: 300, tipo: 'saida', data: ciclo.hoje, efetivada: true, conta: card });
+  await titulo(db, c, { valor: 50, tipo: 'saida', data: ciclo.hoje, efetivada: false, conta: card });
+
+  await comoUsuario(db, c.dono, async () => {
+    const rows = await projecao(db, c.espaco);
+    // ANCORA POSITIVA: a semana do vencimento existe na janela.
+    const venc = rows.find((r) => r.semana_inicio === ciclo.semanaVenc);
+    expect(venc).toBeDefined();
+    expect(venc!.saidas).toBe('350.00');
+    // E so ela: a semana da compra nao desconta nada.
+    expect(somar(rows, 'saidas')).toBe(350);
+    expect(rows[0].saidas).toBe('0.00');
+    // O cartao nao entra no caixa inicial: o saldo dele e divida.
+    expect(rows[0].saldo_acumulado).toBe('1000.00');
+    expect(rows[12].saldo_acumulado).toBe('650.00');
+  });
+  await db.close();
+});
+
+test('12.5 R1: fatura PAGA sai da projecao -- o pagamento ja esta no caixa', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const card = await cartao(db, c);
+  const ciclo = await cicloDeHoje(db, c.espaco);
+  await titulo(db, c, { valor: 300, tipo: 'saida', data: ciclo.hoje, efetivada: true, conta: card });
+
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: antes de pagar, a fatura esta na projecao.
+    expect(somar(await projecao(db, c.espaco), 'saidas')).toBe(300);
+
+    const { rows: f } = await db.query<{ id: string }>(
+      'select public.gerar_fatura_de_cartao($1, $2::date) as id', [card, ciclo.fech],
+    );
+    // Gerar a fatura (sem pagar) nao muda nada.
+    expect(somar(await projecao(db, c.espaco), 'saidas')).toBe(300);
+    await db.query('select public.pagar_fatura_de_cartao($1, $2, $3::date)', [f[0].id, c.conta, ciclo.hoje]);
+
+    const rows = await projecao(db, c.espaco);
+    expect(somar(rows, 'saidas')).toBe(0);
+    // O dinheiro NAO sumiu: saiu do caixa de hoje pela transferencia.
+    expect(rows[0].saldo_acumulado).toBe('700.00');
+    expect(rows[12].saldo_acumulado).toBe('700.00');
+  });
+  await db.close();
+});
+
+test('12.5 R1: a fatura NAO vaza -- o funcionario do setor B nao ve compra sem setor nem do setor A no cartao', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const card = await cartao(db, c);
+  const ciclo = await cicloDeHoje(db, c.espaco);
+  await titulo(db, c, { valor: 100, tipo: 'saida', data: ciclo.hoje, efetivada: true, conta: card, setor: null });
+  await titulo(db, c, { valor: 10, tipo: 'saida', data: ciclo.hoje, efetivada: true, conta: card, setor: c.setorA });
+  await titulo(db, c, {
+    valor: 1, tipo: 'saida', data: ciclo.hoje, efetivada: true, conta: card, setor: c.setorB, autor: c.funcionario,
+  });
+  // A fatura existe e o TOTAL dela soma as tres compras (111) -- e o numero
+  // que NAO pode chegar ao funcionario.
+  await comoUsuario(db, c.dono, async () => {
+    await db.query('select public.gerar_fatura_de_cartao($1, $2::date)', [card, ciclo.fech]);
+  });
+  const { rows: tot } = await db.query<{ total: string }>(
+    'select total::text as total from public.fatura_de_cartao where conta_id = $1', [card],
+  );
+  expect(tot[0].total).toBe('111.00');
+
+  // ANCORA POSITIVA: o dono ve as tres.
+  await comoUsuario(db, c.dono, async () => {
+    expect(somar(await projecao(db, c.espaco), 'saidas')).toBe(111);
+  });
+  await comoUsuario(db, c.funcionario, async () => {
+    // A regua: a policy de `transacoes` mostra a ele so a compra DELE.
+    const { rows: pol } = await db.query<{ s: string }>(
+      'select coalesce(sum(valor), 0)::text as s from public.transacoes where conta_id = $1', [card],
+    );
+    expect(Number(pol[0].s)).toBe(1);
+    // ANCORA POSITIVA dele: a propria compra aparece -- e so ela.
+    expect(somar(await projecao(db, c.espaco), 'saidas')).toBe(1);
+  });
+  await db.close();
+});
+
+test('12.5 R1: caixa inicial e fluxo cobrem o MESMO conjunto -- titulo da Reserva (fora do total) nao entra', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const d = await dia(db, c.espaco, 7);
+  await titulo(db, c, { valor: 5, tipo: 'entrada', data: d });
+  await titulo(db, c, { valor: 999, tipo: 'entrada', data: d, conta: c.fora });
+
+  await comoUsuario(db, c.dono, async () => {
+    const rows = await projecao(db, c.espaco);
+    // ANCORA POSITIVA: o titulo do Banco entra; o caixa inicial so tem o Banco.
+    expect(somar(rows, 'entradas')).toBe(5);
+    expect(rows[0].saldo_acumulado).toBe('1000.00');
+    expect(rows[12].saldo_acumulado).toBe('1005.00');
+  });
+  await db.close();
+});
+
+test('12.5 R1: efetivado com data FUTURA nao some -- fica fora do efetivado de hoje e entra no fluxo da semana dele', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  await titulo(db, c, { valor: 200, tipo: 'saida', data: await dia(db, c.espaco, 14), efetivada: true });
+
+  await comoUsuario(db, c.dono, async () => {
+    const { rows: pos } = await db.query<{ nome: string; saldo_efetivado: string; saldo_projetado: string }>(
+      'select nome, saldo_efetivado, saldo_projetado from public.posicao_de_caixa($1)', [c.espaco],
+    );
+    const banco = pos.find((r) => r.nome === 'Banco')!;
+    // ANCORA: o efetivado continua cortando em HOJE...
+    expect(banco.saldo_efetivado).toBe('1000.00');
+    // ...e o projetado ja conta a saida futura.
+    expect(banco.saldo_projetado).toBe('800.00');
+
+    const rows = await projecao(db, c.espaco);
+    expect(somar(rows, 'saidas')).toBe(200);
+    expect(rows[0].saldo_acumulado).toBe('1000.00');
+    expect(rows[12].saldo_acumulado).toBe('800.00');
+  });
+  await db.close();
+});
+
+test('12.5 R1: baixa com data FUTURA volta ao projetado e sai como fluxo na semana da baixa', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const t = await titulo(db, c, { valor: 400, tipo: 'entrada', data: await dia(db, c.espaco, 21) });
+  const dBaixa = await dia(db, c.espaco, 10);
+  const { rows: sem } = await db.query<{ s: string }>(
+    `select ($1::date - (extract(isodow from $1::date)::int - 1))::text as s`, [dBaixa],
+  );
+
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: antes da baixa, 400 projetados.
+    expect(await projetadoDoBanco(db, c.espaco)).toBe('1400.00');
+    await db.query('select public.baixar_titulo($1, 150, $2::date, $3)', [t, dBaixa, c.conta]);
+
+    const { rows: pos } = await db.query<{ nome: string; saldo_efetivado: string; saldo_projetado: string }>(
+      'select nome, saldo_efetivado, saldo_projetado from public.posicao_de_caixa($1)', [c.espaco],
+    );
+    const banco = pos.find((r) => r.nome === 'Banco')!;
+    expect(banco.saldo_efetivado).toBe('1000.00');   // corta em hoje
+    expect(banco.saldo_projetado).toBe('1400.00');   // os 150 nao sumiram
+
+    const rows = await projecao(db, c.espaco);
+    expect(rows.find((r) => r.semana_inicio === sem[0].s)!.entradas).toBe('150.00');
+    expect(somar(rows, 'entradas')).toBe(400);
+    expect(rows[12].saldo_acumulado).toBe('1400.00');
+  });
+  await db.close();
+});
+
+test('12.5 R1: CONSERVACAO -- caixa de hoje + fluxo das 13 semanas fecha com o que de fato vai existir', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const card = await cartao(db, c);
+  const ciclo = await cicloDeHoje(db, c.espaco);
+  await titulo(db, c, { valor: 500, tipo: 'entrada', data: await dia(db, c.espaco, 7) });                    // pendente
+  await titulo(db, c, { valor: 200, tipo: 'saida', data: await dia(db, c.espaco, 14), efetivada: true });    // efetivado futuro
+  const t = await titulo(db, c, { valor: 400, tipo: 'entrada', data: await dia(db, c.espaco, 21) });         // baixa futura
+  await titulo(db, c, { valor: 999, tipo: 'entrada', data: await dia(db, c.espaco, 7), conta: c.fora });    // fora do total
+  await titulo(db, c, { valor: 300, tipo: 'saida', data: ciclo.hoje, efetivada: true, conta: card });        // cartao
+  await titulo(db, c, { valor: 40, tipo: 'saida', data: '2026-09-01', efetivada: true });                   // passado
+  const dBaixa = await dia(db, c.espaco, 10);
+  const dTransf = await dia(db, c.espaco, 20);
+
+  await comoUsuario(db, c.dono, async () => {
+    await db.query('select public.baixar_titulo($1, 150, $2::date, $3)', [t, dBaixa, c.conta]);
+    // Transferencia FUTURA do Banco (no caixa) para a Reserva (fora dele):
+    // dinheiro que sai do caixa de verdade.
+    await db.query(`select public.transferir_entre_contas($1, $2, 100, $3::date, 'reserva')`, [c.conta, c.fora, dTransf]);
+
+    const rows = await projecao(db, c.espaco);
+    const { rows: pos } = await db.query<{ nome: string; saldo_efetivado: string; saldo_projetado: string }>(
+      'select nome, saldo_efetivado, saldo_projetado from public.posicao_de_caixa($1)', [c.espaco],
+    );
+    const banco = pos.find((r) => r.nome === 'Banco')!;
+
+    // ANCORA: o ponto de partida e o efetivado de HOJE do Banco (1000 - 40).
+    expect(banco.saldo_efetivado).toBe('960.00');
+    expect(Number(rows[0].saldo_acumulado)).toBe(960 + Number(rows[0].entradas) - Number(rows[0].saidas));
+
+    // O QUE VAI EXISTIR: o projetado do Banco (tudo o que vai ter andado nele
+    // + pendentes) menos a fatura do cartao em aberto.
+    // 1000 - 40 + 500 - 200 + 150 + 250 - 100 = 1560; - 300 do cartao = 1260.
+    expect(banco.saldo_projetado).toBe('1560.00');
+    expect(rows[12].saldo_acumulado).toBe('1260.00');
+    expect(Number(rows[12].saldo_acumulado)).toBe(Number(banco.saldo_projetado) - 300);
+    // E o fluxo e exatamente a diferenca: nada contado duas vezes, nada sumido.
+    expect(Math.round((somar(rows, 'entradas') - somar(rows, 'saidas')) * 100) / 100).toBe(1260 - 960);
+  });
   await db.close();
 });
