@@ -165,5 +165,12 @@ test('o dono ve o remover, e ele pede confirmacao antes -- avisa do cascade e of
   // nova, medida em `migration-0040.spec.ts`, afirma isso sem meias-palavras.
   await expect(page.getByRole('dialog')).toContainText(/apaga TODAS as transações/i);
   await expect(page.getByRole('dialog')).toContainText(/não pode ser desfeita/i);
+  // 🔴 E O AVISO TEM DE CONTAR A SEGUNDA METADE, que a T10 criou: o gatilho
+  // `tg_transferencia_morre_em_par` (0068, bloco 8) faz a perna irmã de uma
+  // transferência sumir JUNTO -- e ela vive em OUTRA conta. Sem esta linha o
+  // teste media a EXISTENCIA do aviso, nao o que ele diz, e o texto seguiu
+  // verde enquanto virava mentira.
+  await expect(page.getByRole('dialog')).toContainText(/transfer[êe]ncia/i);
+  await expect(page.getByRole('dialog')).toContainText(/outra ponta.*conta de destino/i);
   await expect(page.getByRole('button', { name: /arquivar/i })).toBeVisible();
 });

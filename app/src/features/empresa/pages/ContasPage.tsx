@@ -235,7 +235,9 @@ export function ContasPage() {
               role="alert"
               className="rounded-glass-sm border border-negative/40 bg-negative-soft p-3 font-medium text-negative"
             >
-              Isso também apaga TODAS as transações desta conta. Esta ação não pode ser desfeita.
+              Isso também apaga TODAS as transações desta conta — e, quando alguma delas
+              for uma transferência, a outra ponta some da conta de destino junto. Esta
+              ação não pode ser desfeita.
             </p>
             <p>
               Se você só quer tirar a conta das listas sem perder o histórico,{' '}

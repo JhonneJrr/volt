@@ -946,11 +946,37 @@ grant execute on function public.transferir_entre_contas(uuid, uuid, numeric, da
 -- MESMA tabela sem uma linha-pai -- e tabela `transferencias` nao existe de
 -- proposito (a transferencia E o par, ver 0067:23).
 --
+--  `after delete`, E NUNCA `before` -- ISTO FOI MEDIDO, com o `before` no ar.
+-- Num `before`, a irma e apagada por um comando SPI PROPRIO; quando o comando
+-- EXTERNO alcanca essa mesma irma (apagar as duas pernas de uma vez, apagar o
+-- espaco em cascade, limpar as transacoes de um espaco), o `cmax` dela ja e de
+-- outro command id e o Postgres levanta 27000 --
+-- "tuple to be updated was already modified by an operation triggered by the
+-- current command" --, com o hint literal "Consider using an AFTER trigger
+-- instead of a BEFORE trigger to propagate changes to other rows".
+--  O QUE ISSO QUEBRAVA, e nao era hipotetico: o contorno documentado para
+-- apagar um espaco (`app/tests/migration-0050.spec.ts`, que desabilita dois
+-- gatilhos dentro da transacao e NAO conhece este) e a futura porta de estorno
+-- da transferencia, que e literalmente `delete ... where transferencia_id = $1`.
+--  No `after` a linha ja saiu quando o gatilho roda: apagar a irma ou e no-op
+-- (o comando externo ja a levou) ou funciona.
+--
 -- ATENCAO RECURSAO: apagar a irma dispara este mesmo gatilho na irma, que
--- tentaria apagar a primeira -- que ainda NAO foi apagada (o `before` roda
--- antes da remocao), o que fecharia um ciclo. A trava e um marcador de
--- transacao (`set_config(..., true)`, o mesmo idioma de `contratos.motor`):
--- MEDIDO, a segunda passada ve o marcador e devolve `old` sem apagar nada.
+-- tentaria apagar a primeira. A trava e um marcador de transacao
+-- (`set_config(..., true)`, o mesmo idioma de `contratos.motor`).
+--  E AQUI VAI A MEDICAO HONESTA, nos DOIS desenhos, porque ela mudou com a
+-- troca para `after`:
+--   * com `before`, a trava era o que impedia o circulo -- sem ela, MEDIDO,
+--     `ERRORDATA_STACK_SIZE exceeded`, porque a primeira linha ainda estava
+--     viva quando a segunda passada a procurava;
+--   * com `after`, a linha JA SAIU, entao a segunda passada nao acha nada e o
+--     circulo fecha sozinho -- MEDIDO tambem: removendo a trava, os quatro
+--     testes de delete continuam VERDES.
+--  Ela fica assim mesmo, como CINTO SOBRE SUSPENSORIO (a mesma figura do
+-- `revoke` de `titulo_baixas`): custa um `if`, evita um comando redundante por
+-- perna, e e a unica coisa entre o par e o estouro de pilha se alguem um dia
+-- devolver o gatilho para `before`. O que ela NAO e, e este comentario nao
+-- finge que seja: a peca que faz o delete funcionar hoje.
 --  `pg_trigger_depth()` foi DESCARTADO como trava: acao de FK tambem e gatilho,
 -- entao o cascade de `contas -> transacoes` ja entra com profundidade maior que
 -- 1 e o par ficaria sem limpeza justamente no caminho que mais apaga linha.
@@ -981,13 +1007,13 @@ end;
 $fn$;
 
 comment on function public.tg_transferencia_morre_em_par() is
-  'Gatilho de `transacoes` (12.5): apagar UMA perna de transferencia apaga a IRMA. Sem ele a perna orfa fica escondida da DRE (carrega `transferencia_id`) e somando no saldo da conta ao mesmo tempo. `security definer` de proposito: o par e invariante, nao pode depender de a policy alcancar as duas linhas.';
+  'Gatilho de `transacoes` (12.5): apagar UMA perna de transferencia apaga a IRMA. Sem ele a perna orfa fica escondida da DRE (carrega `transferencia_id`) e somando no saldo da conta ao mesmo tempo. E `AFTER delete`, nunca BEFORE: no BEFORE, um comando externo que alcance as duas pernas (apagar o espaco em cascade, apagar a transferencia inteira) morre com 27000. `security definer` de proposito: o par e invariante, nao pode depender de a policy alcancar as duas linhas.';
 
 --  `drop ... if exists` porque `transacoes` e tabela ANTIGA e este gatilho e
 -- novo: reaplicar a migration do zero num banco que ja a rodou daria 42710.
 drop trigger if exists tg_transferencia_morre_em_par on public.transacoes;
 create trigger tg_transferencia_morre_em_par
-  before delete on public.transacoes
+  after delete on public.transacoes
   for each row execute function public.tg_transferencia_morre_em_par();
 
 --  PAGAR A FATURA E UMA TRANSFERENCIA (spec 10/12), nunca dois lancamentos
@@ -1019,7 +1045,6 @@ begin
   if p_fatura is null or p_conta_origem is null or p_data is null then
     raise exception 'pagamento exige fatura, conta de origem e data' using errcode = '22023';
   end if;
-
 
   --  A TRAVA NAO E HIGIENE, e a licao que `fechar_conciliacao` (BLOCO 6) ja
   -- pagou nesta fase: sem ela, dois pagadores simultaneos passam OS DOIS pela

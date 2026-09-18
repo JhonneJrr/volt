@@ -360,10 +360,77 @@ test('12.5: apagar a CONTA leva a perna irma da outra conta junto (cascade)', as
 });
 
 /**
+ * 🔴 UM COMANDO QUE ALCANCA AS DUAS PERNAS DO MESMO PAR -- o buraco que o
+ * gatilho `before delete` da rodada 1 INTRODUZIU e que nenhum teste pegava.
+ *
+ * Num `before`, a irma e apagada por um comando SPI proprio; quando o comando
+ * EXTERNO chega nela, o `cmax` ja e de outro command id e o Postgres levanta
+ * `27000` (ERRCODE_TRIGGERED_DATA_CHANGE_VIOLATION), com o hint literal
+ * "Consider using an AFTER trigger instead of a BEFORE trigger to propagate
+ * changes to other rows". Por isso o gatilho e `after delete`.
+ *
+ * Os tres comandos abaixo sao os que quebravam, e cada um e um caminho REAL:
+ * apagar a transferencia pelo discriminador (a porta de estorno que a Onda C
+ * vai precisar), apagar o espaco (o contorno documentado em
+ * `migration-0050.spec.ts`) e limpar as transacoes de um espaco.
+ */
+test('12.5: um comando que alcanca AS DUAS pernas do mesmo par nao quebra', async () => {
+  const db = await bancoComMigrationsReais();
+
+  const comPar = async (nome: string) => {
+    const c = await duasContas(db, nome);
+    const transf = await comoUsuario(db, c.dono, async () => {
+      const { rows } = await db.query<{ r: { transferencia_id: string } }>(
+        `select public.transferir_entre_contas($1, $2, 250, date '2026-09-16', 'par') as r`,
+        [c.origem, c.destino],
+      );
+      return rows[0].r.transferencia_id;
+    });
+    const { rows } = await db.query<{ n: string }>(
+      'select count(*)::text as n from public.transacoes where transferencia_id = $1',
+      [transf],
+    );
+    // ANCORA POSITIVA: as duas pernas existem ANTES de cada comando.
+    expect(rows[0].n).toBe('2');
+    return { ...c, transf };
+  };
+  const restam = async (transf: string) => {
+    const { rows } = await db.query<{ n: string }>(
+      'select count(*)::text as n from public.transacoes where transferencia_id = $1',
+      [transf],
+    );
+    return rows[0].n;
+  };
+
+  // (a) PELO DISCRIMINADOR -- e a forma da porta de estorno da Onda C.
+  const a = await comPar('Acme par A');
+  await db.query('delete from public.transacoes where transferencia_id = $1', [a.transf]);
+  expect(await restam(a.transf)).toBe('0');
+
+  // (b) APAGAR O ESPACO (cascade) -- o contorno documentado de
+  // `migration-0050.spec.ts` desabilita DOIS gatilhos dentro da transacao, e
+  // este nao esta na lista dele: se quebrasse aqui, quebraria la.
+  const b = await comPar('Acme par B');
+  await db.query('delete from public.espacos where id = $1', [b.espaco]);
+  expect(await restam(b.transf)).toBe('0');
+
+  // (c) LIMPAR AS TRANSACOES DE UM ESPACO.
+  const d = await comPar('Acme par C');
+  await db.query('delete from public.transacoes where espaco_id = $1', [d.espaco]);
+  expect(await restam(d.transf)).toBe('0');
+
+  await db.close();
+});
+
+/**
  * ⚠️ A trava de recursao e um marcador de TRANSACAO, nao de linha -- entao a
  * pergunta obvia e se ela "gruda" e deixa a segunda transferencia sem limpeza
  * quando um comando so alcanca as duas. Este teste mede, em vez de confiar no
  * `set_config(..., '')` do fim do gatilho.
+ *
+ * ⚠️ Ele NAO cobre o par inteiro num comando so -- ele recorta `tipo = 'saida'`,
+ * entao alcanca duas pernas de transferencias DIFERENTES. Quem cobre aquilo e o
+ * teste acima, e a distincao custou uma rodada de conserto.
  */
 test('12.5: um delete que alcanca DUAS transferencias limpa as duas', async () => {
   const db = await bancoComMigrationsReais();
@@ -939,7 +1006,11 @@ test('0068: as duas funcoes do bloco 8 tem UMA assinatura, carregam o marcador `
   expect(gatilho).toHaveLength(1);
   expect(gatilho[0].definer).toBe(true);
   expect(gatilho[0].marcada).toBe(true);
-  expect(gatilho[0].def).toContain('before delete on public.transacoes');
+  // 🔴 `after`, e a palavra importa: com `before`, um comando externo que
+  // alcance as DUAS pernas morre com 27000 (medido). Por isso a assercao nega
+  // a forma errada explicitamente.
+  expect(gatilho[0].def).toContain('after delete on public.transacoes');
+  expect(gatilho[0].def).not.toContain('before delete');
   expect(gatilho[0].def).toContain('for each row');
 
   //  A COLUNA DO DISCRIMINADOR E DA 0067 (BLOCO 0), nao deste bloco -- e o
