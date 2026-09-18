@@ -2000,6 +2000,342 @@ begin
   end if;
 end $$;
 
+--  BLOCO 9 -- CONCESSAO DOS VERBOS
+--
+-- ATENCAO VERBO QUE NAO CHEGA A CARGO NENHUM E FUNCIONALIDADE MORTA. O
+-- `editar_alheio` ficou inalcancavel por OMISSAO e o defeito virou lei. Os dois
+-- verbos da fase (`baixar_titulo` e `conciliar_banco`, criados na 0066) vao
+-- para o cargo nivel 1 PROTEGIDO de todo espaco, na MESMA transacao.
+--
+-- CUIDADO NAO EXISTE TABELA `cargo_permissoes`. Permissao de cargo e a COLUNA
+-- ARRAY `cargos.permissoes public.permissao_cargo[]` (0030:86). Este e o idioma
+-- literal da 0064 (bloco L2) -- um `update` POR VERBO, com `nivel = 1 and
+-- protegido` e a guarda `@>` que o torna idempotente POR VERBO.
+--
+--  JA APLICADO A MAO EM PRODUCAO em 17/09: os tres cargos Admin receberam os
+-- dois verbos (19 verbos cada). Contra esse estado, este bloco e um NO-OP -- a
+-- guarda `not (@>)` faz os dois `update` afetarem ZERO linhas. Ele continua
+-- aqui porque a migration tem de reproduzir o banco sozinha, sem depender de
+-- quem lembrou de rodar o que a mao.
+--
+--  `nivel = 1 and protegido` E O PAR, e ele e o MESMO aqui e no M-K abaixo.
+-- Cargo nivel 1 NAO protegido e estado possivel (a tela /empresa/cargos o
+-- produz): filtrar por `protegido` so de um lado abortaria a migration em
+-- producao; largar dos dois lados derramaria os verbos em cargo do cliente.
+--
+--  Empresa criada DEPOIS nao depende deste bloco: `criar_espaco_empresa` grava
+-- `enum_range(null::public.permissao_cargo)` no Admin desde a 0054.
+update public.cargos
+   set permissoes = permissoes || array['baixar_titulo']::public.permissao_cargo[]
+ where nivel = 1 and protegido
+   and not (permissoes @> array['baixar_titulo']::public.permissao_cargo[]);
+
+update public.cargos
+   set permissoes = permissoes || array['conciliar_banco']::public.permissao_cargo[]
+ where nivel = 1 and protegido
+   and not (permissoes @> array['conciliar_banco']::public.permissao_cargo[]);
+
+--  BLOCO M -- AS ASSERCOES. SEMPRE O ULTIMO EXECUTAVEL, e elas ABORTAM a
+-- transacao: nenhuma rede do modelo cai em silencio.
+--
+--  TRES REGRAS DE ESCRITA, todas pagas nesta fase:
+--  (1) PRIVILEGIO E COLUNA SE MEDEM EM `pg_catalog` (`has_table_privilege`,
+--      `pg_attribute`), NUNCA em `information_schema`: ela e FILTRADA pelo
+--      privilegio de quem consulta, e a assercao mediria MENOS do que existe.
+--  (2) BUSCA TEXTUAL EM CORPO DE FUNCAO E LINHA A LINHA, descartando a linha
+--      que comeca com `--`. Busca que casa COMENTARIO aborta a migration por
+--      motivo falso (negativa) ou passa verde por causa de um comentario
+--      (positiva). Aconteceu tres vezes nesta fase. A UNICA excecao e o
+--      MARCADOR, que e por definicao uma linha de comentario: `-- 0067 ` ou
+--      `-- 0068 `, com UM espaco depois dos tracos.
+--  (3) TODA CONTAGEM NEGATIVA TEM PERNA POSITIVA: "zero sem RLS" tambem e
+--      verdade para tabela que nao existe.
+do $$
+declare
+  v_n  integer;
+  v_n2 integer;
+  --  AS DUAS FAMILIAS, pelo nome. A 0067 (em producao, imutavel) criou ou
+  -- republicou oito funcoes com o marcador `-- 0067 `; a 0068 cria onze com
+  -- `-- 0068 `. Contagens MEDIDAS em 18/09 contra o banco das migrations reais,
+  -- nao copiadas do plano. A lista e explicita de proposito: e ela que deixa o
+  -- M-A enxergar uma sobrecarga VELHA, que por ser velha nao tem marcador.
+  v_familia_0067 text[] := array[
+    'baixar_titulo','cancelar_fatura','emitir_credito_de_fatura','emitir_fatura',
+    'estornar_baixa','saldo_do_titulo','tg_titulo_baixas_contencao',
+    'tg_titulo_baixas_projetar'];
+  v_familia_0068 text[] := array[
+    'abrir_conciliacao','ciclo_do_cartao','fechar_conciliacao',
+    'gerar_fatura_de_cartao','pagar_fatura_de_cartao','posicao_de_caixa',
+    'projecao_de_caixa','saldo_efetivado_da_conta',
+    'tg_transferencia_morre_em_par','titulos_por_faixa','transferir_entre_contas'];
+begin
+  --  M-A -- UMA ASSINATURA POR NOME. Sem o `drop` com a assinatura exata, o
+  -- `create or replace` com parametro novo cria SOBRECARGA VIVA, com a regra
+  -- velha ainda chamavel pelo PostgREST.
+  --  Perna positiva: os 19 nomes EXISTEM (senao "nenhum duplicado" seria sobre
+  -- o nada).
+  select count(distinct p.proname) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = any (v_familia_0067 || v_familia_0068);
+  if coalesce(v_n, 0) <> 19 then
+    raise exception 'M-A: esperava as 19 funcoes das familias 0067 e 0068, achei %', v_n;
+  end if;
+
+  select count(*) into v_n
+    from (
+      select p.proname
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public'
+         and p.proname = any (v_familia_0067 || v_familia_0068)
+       group by p.proname
+      having count(*) > 1
+    ) as dup;
+  if coalesce(v_n, 0) <> 0 then
+    raise exception 'M-A: % funcao(oes) da fase com mais de uma assinatura viva', v_n;
+  end if;
+
+  --  M-B -- O MARCADOR. Prova que cada funcao foi MESMO criada/republicada pela
+  -- migration da familia dela, e nao so declarada num comentario do plano.
+  --  `--  0068 ` (DOIS espacos) e o estilo de comentario de bloco do projeto e
+  -- NAO e marcador: o padrao exige exatamente um espaco.
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = any (v_familia_0067)
+     and exists (
+       select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+        where linha ~ '^\s*-- 0067 ');
+  if coalesce(v_n, 0) <> 8 then
+    raise exception 'M-B: esperava 8 funcoes com o marcador 0067, achei %', v_n;
+  end if;
+
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = any (v_familia_0068)
+     and exists (
+       select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+        where linha ~ '^\s*-- 0068 ');
+  --  E NENHUMA FUNCAO FORA DA LISTA carrega o marcador 0068: funcao nova desta
+  -- migration que ninguem pos na lista escaparia do M-A.
+  select count(*) into v_n2
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and exists (
+       select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+        where linha ~ '^\s*-- 0068 ');
+  if coalesce(v_n, 0) <> 11 or coalesce(v_n2, 0) <> 11 then
+    raise exception 'M-B: esperava 11 funcoes com o marcador 0068 (todas da lista), achei % na lista e % no schema', v_n, v_n2;
+  end if;
+
+  --  M-C -- RLS LIGADA EM TODA TABELA NOVA. O unico modo de falha que nao
+  -- produz erro nenhum. Perna positiva primeiro: as quatro EXISTEM.
+  select count(*) into v_n
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'r'
+     and c.relname in ('titulo_baixas','conciliacoes','fatura_de_cartao','fornecedores');
+  if coalesce(v_n, 0) <> 4 then
+    raise exception 'M-C: esperava as 4 tabelas novas, achei %', v_n;
+  end if;
+
+  select count(*) into v_n
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'r'
+     and c.relname in ('titulo_baixas','conciliacoes','fatura_de_cartao','fornecedores')
+     and not c.relrowsecurity;
+  if coalesce(v_n, 0) <> 0 then
+    raise exception 'M-C: % tabela(s) nova(s) sem RLS', v_n;
+  end if;
+
+  --  M-K -- OS VERBOS CHEGARAM AO CARGO NIVEL 1 PROTEGIDO. Mesmo filtro do
+  -- BLOCO 9, e tem de ser.
+  --  CUIDADO: num banco SEM cargo nenhum (o PGlite dos testes) esta contagem e
+  -- VACUAMENTE VERDADEIRA. Ela protege PRODUCAO; quem prova o BLOCO 9 e o teste
+  -- de unidade que semeia um Admin sem os verbos e aplica o `update` lido
+  -- deste arquivo (`migration-0068-assercoes.spec.ts`).
+  select count(*) into v_n
+    from public.cargos
+   where nivel = 1 and protegido
+     and not (permissoes @> array['baixar_titulo','conciliar_banco']::public.permissao_cargo[]);
+  if coalesce(v_n, 0) <> 0 then
+    raise exception 'M-K: % cargo(s) nivel 1 protegido(s) sem os verbos financeiros', v_n;
+  end if;
+
+  --  M-D -- AS TRES TABELAS SELADAS ESTAO SELADAS, nos TRES verbos de escrita.
+  -- `has_table_privilege` responde pelo privilegio EFETIVO (grant direto, via
+  -- PUBLIC ou via papel herdado), que e o que o Postgres confere antes de olhar
+  -- policy.
+  --  Perna positiva: o `select` SOBREVIVEU nas tres (e o da 0016 que a 0055 nao
+  -- revogou, por isso a RLS do M-C importa).
+  --  `fornecedores` fica de fora de proposito: e a unica NAO selada da fase
+  -- (CRUD por policy, espelhando `clientes`). Ela e o M-N.
+  select count(*) into v_n
+    from unnest(array['titulo_baixas','conciliacoes','fatura_de_cartao']) as t(nome)
+   where has_table_privilege('authenticated', 'public.' || t.nome, 'SELECT');
+  if coalesce(v_n, 0) <> 3 then
+    raise exception 'M-D: esperava as 3 tabelas seladas legiveis, achei %', v_n;
+  end if;
+
+  select count(*) into v_n
+    from unnest(array['titulo_baixas','conciliacoes','fatura_de_cartao']) as t(nome)
+   cross join unnest(array['INSERT','UPDATE','DELETE']) as v(verbo)
+   where has_table_privilege('authenticated', 'public.' || t.nome, v.verbo);
+  if coalesce(v_n, 0) <> 0 then
+    raise exception 'M-D: % par(es) tabela selada x verbo de escrita liberado(s) para authenticated', v_n;
+  end if;
+
+  --  M-N -- `fornecedores` E ESCREVIVEL, os quatro verbos. O espelho do M-D:
+  -- sem o grant o cadastro nasce impossivel de criar e a policy de insert nunca
+  -- e alcancada (o Postgres recusa antes de olhar policy).
+  select count(*) into v_n
+    from unnest(array['SELECT','INSERT','UPDATE','DELETE']) as v(verbo)
+   where has_table_privilege('authenticated', 'public.fornecedores', v.verbo);
+  if coalesce(v_n, 0) <> 4 then
+    raise exception 'M-N: fornecedores sem os 4 privilegios do CRUD, achei %', v_n;
+  end if;
+
+  --  M-E -- AS QUATRO TABELAS NOVAS TEM POLICY DE LEITURA. `relrowsecurity`
+  -- (M-C) so diz que a RLS esta LIGADA: RLS com ZERO policy nega tudo em
+  -- silencio e a tela fica vazia sem erro nenhum. Mede `pg_policy` direto;
+  -- `polcmd` 'r' e SELECT e '*' e ALL (que tambem cobre a leitura).
+  select count(*) into v_n
+    from (values ('titulo_baixas'),('conciliacoes'),('fatura_de_cartao'),('fornecedores')) as t(nome)
+   where not exists (
+     select 1
+       from pg_policy p
+       join pg_class c on c.oid = p.polrelid
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public'
+        and c.relname = t.nome
+        and p.polcmd in ('r', '*'));
+  if coalesce(v_n, 0) <> 0 then
+    raise exception 'M-E: % tabela(s) nova(s) sem policy de select', v_n;
+  end if;
+
+  --  M-F -- AS COLUNAS NOVAS SAO NULAVEIS. Uma delas nascer `not null` faria
+  -- todo lancamento que ja existe -- e todo insert do app Pessoal -- quebrar.
+  -- Perna positiva: as quatro colunas EXISTEM.
+  select count(*) filter (where true),
+         count(*) filter (where a.attnotnull)
+    into v_n, v_n2
+    from pg_catalog.pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and a.attnum > 0
+     and not a.attisdropped
+     and ( (c.relname = 'transacoes' and a.attname in ('transferencia_id','fornecedor_id'))
+        or (c.relname = 'contas' and a.attname in ('dia_fechamento','dia_vencimento')) );
+  if coalesce(v_n, 0) <> 4 then
+    raise exception 'M-F: esperava as 4 colunas novas, achei %', v_n;
+  end if;
+  if coalesce(v_n2, 0) <> 0 then
+    raise exception 'M-F: % coluna(s) nova(s) nasceu NOT NULL', v_n2;
+  end if;
+
+  --  M-H -- AS QUATRO AGREGACOES EXISTEM, sao `security definer` e copiaram o
+  -- predicado da policy de `transacoes` (0032:286-296) nas quatro pernas. Sem
+  -- elas no corpo, a funcao devolve o que a policy esconderia, sem erro.
+  -- Recorte LINHA A LINHA: um comentario citando `espacos_meus()` nao conta.
+  --  E tambem a perna positiva do M-G logo abaixo.
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('posicao_de_caixa','titulos_por_faixa','projecao_de_caixa',
+                       'saldo_efetivado_da_conta')
+     and p.prosecdef
+     and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~ 'espacos_meus\(\)' and linha !~ '^\s*--')
+     and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~ 'espacos_escopo_tudo\(\)' and linha !~ '^\s*--')
+     and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~ 'meus_setores\(\)' and linha !~ '^\s*--')
+     and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~ 'espacos_sem_setor\(\)' and linha !~ '^\s*--');
+  if coalesce(v_n, 0) <> 4 then
+    raise exception 'M-H: esperava 4 agregacoes definer com o predicado copiado, achei %', v_n;
+  end if;
+
+  --  M-G -- NENHUMA AGREGACAO CHAMA `posso_no_setor`. Ela responde VERDADEIRO
+  -- para setor nulo DE PROPOSITO (0060:594) e numa SOMA isso vaza toda linha
+  -- sem setor. E a unica assercao que pega a versao ERRADA de uma funcao que
+  -- compila, roda e devolve numero. Linha a linha: o aviso "nunca use
+  -- posso_no_setor aqui" num comentario NAO pode abortar a migration.
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('posicao_de_caixa','titulos_por_faixa','projecao_de_caixa',
+                       'saldo_efetivado_da_conta')
+     and exists (
+       select 1
+         from regexp_split_to_table(p.prosrc, E'\n') as linha
+        where linha ~ 'posso_no_setor'
+          and linha !~ '^\s*--'
+     );
+  if coalesce(v_n, 0) <> 0 then
+    raise exception 'M-G: % agregacao(oes) chamando posso_no_setor', v_n;
+  end if;
+
+  --  M-I -- NENHUMA FUNCAO NOVA DESTA MIGRATION USA `current_date`. E o fuso da
+  -- SESSAO; a data de hoje vem de `hoje_no_espaco` (0064:313).
+  --  So a familia 0068: `emitir_credito_de_fatura` (familia 0067) usa
+  -- `current_date` de verdade, herdado da 0060/0062 -- codigo de producao
+  -- pre-existente, fora do escopo desta fase. Linha a linha: o corpo de
+  -- `baixar_titulo` tem a linha de comentario "nunca `current_date`".
+  --  Perna positiva: as 11 da familia 0068 com marcador, provadas no M-B.
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and exists (
+       select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+        where linha ~ '^\s*-- 0068 ')
+     and exists (
+       select 1
+         from regexp_split_to_table(p.prosrc, E'\n') as linha
+        where linha ~ 'current_date'
+          and linha !~ '^\s*--'
+     );
+  if coalesce(v_n, 0) <> 0 then
+    raise exception 'M-I: % funcao(oes) nova(s) usando current_date', v_n;
+  end if;
+
+  --  M-J -- OS INDICES DAS COLUNAS E TABELAS NOVAS EXISTEM, cada um na tabela
+  -- certa. Sem eles, o recorte `transferencia_id is null` vira varredura
+  -- completa em toda consulta de dinheiro, e os dois unicos parciais deixam de
+  -- ser a rede atras das RPCs.
+  select count(*) into v_n
+    from pg_index x
+    join pg_class i on i.oid = x.indexrelid
+    join pg_class t on t.oid = x.indrelid
+    join pg_namespace n on n.oid = t.relnamespace
+   where n.nspname = 'public'
+     and (i.relname, t.relname) in (
+       ('idx_transacoes_transferencia', 'transacoes'),
+       ('idx_transacoes_fornecedor',    'transacoes'),
+       ('uq_conciliacoes_aberta',       'conciliacoes'),
+       ('uq_fatura_de_cartao_ciclo',    'fatura_de_cartao'));
+  if coalesce(v_n, 0) <> 4 then
+    raise exception 'M-J: esperava 4 indices da onda B, achei %', v_n;
+  end if;
+
+  --  M-L -- A VIEW DE SALDO POR TITULO TEM `security_invoker`. Sem ele, a RLS
+  -- de `transacoes` NAO e aplicada a quem consulta e a view devolve titulo de
+  -- OUTRA empresa -- sem erro, sem aviso, passando no lint e na tela.
+  --  Perna positiva embutida: a contagem exige a view EXISTIR (relkind 'v').
+  select count(*) into v_n
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.relname = 'titulos_em_aberto'
+     and c.relkind = 'v'
+     and exists (
+       select 1 from unnest(c.reloptions) as o(opcao)
+        where o.opcao ~* '^security_invoker=(true|on|yes|1)$');
+  if coalesce(v_n, 0) <> 1 then
+    raise exception 'M-L: titulos_em_aberto sem security_invoker (ou inexistente)';
+  end if;
+end $$;
+
 --  FIM DA TRANSACAO.
 --
 -- CUIDADO "ACIMA DESTA LINHA" NAO BASTA, E FOI MEDIDO (sonda de 17/09, ao
@@ -2010,5 +2346,7 @@ end $$;
 -- o caso em que a coluna nasce ENTRE as duas DO (medido: aborta com "o grant
 -- fino deixou coluna de transacoes sem insert/update para authenticated").
 --  ENTAO A REGRA E: todo bloco que TOQUE `public.transacoes` entra ACIMA do
--- bloco do grant fino de colunas, nunca aqui. O resto entra acima desta linha.
+-- bloco do grant fino de colunas, nunca aqui. O resto entra acima desta linha
+-- E ACIMA DO BLOCO 9: o BLOCO M e o ultimo executavel antes do `commit;`, e
+-- bloco escrito depois dele escaparia das assercoes.
 commit;
