@@ -274,6 +274,115 @@ test('12.5: as duas pernas nao NASCEM meio a meio -- com a entrada barrada, a sa
 });
 
 /**
+ * 🔴🔴 ESCALONAMENTO DE PRIVILEGIO -- os cinco passos, e cada um deles tem regra
+ * que o permite. O gatilho do par converte "0 linhas, a policy segurou" em
+ * destruicao completa de linha alheia, se o cliente puder PLANTAR o
+ * `transferencia_id`.
+ *
+ * O atacante e `membro`, cargo de escopo `proprios`, com `lancar` e
+ * `apagar_lancamento` -- verbos ordinarios -- e SEM escopo `tudo`. O espaco nao
+ * tem setor nenhum, que a 0031 chama de "o caminho PADRAO".
+ *
+ * A porta que ele usava e o `insert`: `transacoes_insert` (0032:304-313) NAO
+ * olha `transferencia_id`, e o indice da coluna (0067:28-30) NAO e unique --
+ * entao um TERCEIRO membro do "par" entrava. Quem fecha isso e o privilegio de
+ * COLUNA do fim do BLOCO 8, molde da protecao de CPF da 0021.
+ *
+ * ⚠️ E a regra ja estava escrita, sem ninguem impor: `0067:25-26` diz "Quem
+ * ESCREVE aqui e `transferir_entre_contas`, NUNCA o cliente". Regra que vive so
+ * em comentario nao e regra.
+ */
+test('12.5: o cliente NAO planta transferencia_id -- a perna alheia nao e destruida por tabela', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await duasContas(db, 'Acme escalada');
+  const sufixo = randomUUID().slice(0, 8);
+  const atacante = await criarUsuario(db, { email: `atk-${sufixo}@tr068.local` });
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1, 'Operador proprio', 'proprios',
+             '{lancar,apagar_lancamento}'::public.permissao_cargo[])
+     returning id`,
+    [c.espaco],
+  );
+  //  SEM setor -- o espaco nao tem nenhum, e e esse o caminho padrao da 0031.
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id)
+     values ($1, $2, 'membro', $3)`,
+    [c.espaco, atacante, cg[0].id],
+  );
+
+  const transf = await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ r: { transferencia_id: string } }>(
+      `select public.transferir_entre_contas($1, $2, 250, date '2026-09-16', 'do dono') as r`,
+      [c.origem, c.destino],
+    );
+    return rows[0].r.transferencia_id;
+  });
+
+  await comoUsuario(db, atacante, async () => {
+    // PASSO 1 -- ele LE o discriminador do dono. Permitido (0032:285-296), e
+    // continua permitido: o conserto e de ESCRITA, nao de leitura.
+    const { rows: lido } = await db.query<{ transferencia_id: string }>(
+      'select transferencia_id from public.transacoes where transferencia_id = $1 limit 1',
+      [transf],
+    );
+    expect(lido[0].transferencia_id).toBe(transf);
+
+    // PASSO 2 -- o delete DIRETO da linha alheia: a policy segura, 0 linhas.
+    // ANCORA: e este zero que o resto do teste existe para manter honesto.
+    const direto = await db.query('delete from public.transacoes where transferencia_id = $1', [
+      transf,
+    ]);
+    expect(direto.affectedRows).toBe(0);
+
+    // PASSO 3 -- a PLANTA: uma linha PROPRIA carregando o transferencia_id
+    // alheio. E aqui que o ataque morre agora, no privilegio de COLUNA.
+    const plantio = await erroDe(() =>
+      db.query(
+        `insert into public.transacoes
+           (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, transferencia_id)
+         values ($1, $2, 1, 'saida', 'plantada', date '2026-09-16', true, $3)`,
+        [c.espaco, c.origem, transf],
+      ),
+    );
+    expect(plantio.code).toBe('42501');
+    expect(plantio.message).toContain('permission denied');
+    // E NAO foi a RLS: a mensagem de policy e outra, e este teste morreria
+    // igual se o insert tivesse sido barrado pelo motivo errado.
+    expect(plantio.message).not.toContain('row-level security');
+
+    // PASSO 3-bis -- a porta do UPDATE tambem fecha: ele lanca uma linha
+    // LEGITIMA (sem a coluna) e depois tenta carimbar o par nela.
+    const { rows: propria } = await db.query<{ id: string }>(
+      `insert into public.transacoes
+         (espaco_id, conta_id, valor, tipo, descricao, data, efetivada)
+       values ($1, $2, 1, 'saida', 'legitima', date '2026-09-16', true)
+       returning id`,
+      [c.espaco, c.origem],
+    );
+    const carimbo = await erroDe(() =>
+      db.query('update public.transacoes set transferencia_id = $2 where id = $1', [
+        propria[0].id,
+        transf,
+      ]),
+    );
+    expect(carimbo.code).toBe('42501');
+    expect(carimbo.message).toContain('permission denied');
+  });
+
+  // 🔴 O ESTADO FINAL: as DUAS pernas do dono continuam vivas. Antes do
+  // conserto, os passos 4 e 5 as destruiam -- o atacante apagava a linha
+  // PROPRIA dele e o gatilho levava as do dono junto.
+  const { rows: sobraram } = await db.query<{ n: string }>(
+    'select count(*)::text as n from public.transacoes where transferencia_id = $1',
+    [transf],
+  );
+  expect(sobraram[0].n).toBe('2');
+
+  await db.close();
+});
+
+/**
  * 🔴 O LADO DO DELETE, que ate a rodada de conserto 1 NAO existia -- o bloco
  * prometia que as duas "morrem juntas" e entregava so IDENTIFICACAO. A perna
  * orfa e o pior dos dois mundos: carrega `transferencia_id`, entao some da DRE
@@ -990,8 +1099,13 @@ test('0068: as duas funcoes do bloco 8 tem UMA assinatura, carregam o marcador `
 
   //  O GATILHO QUE FAZ AS DUAS MORREREM JUNTAS -- lido da DEFINICAO, nao de
   // `pg_proc`: uma funcao de gatilho existir nao prova que alguem a ligou na
-  // tabela, e "before delete" e "for each row" sao justamente o que a torna
-  // capaz de alcancar a irma antes de a linha sumir.
+  // tabela, e `after delete` + `for each row` sao o que a torna capaz de
+  // alcancar a irma SEM brigar com o comando externo.
+  // ⚠️ Este comentario ja disse o CONTRARIO ("before delete ... antes de a
+  // linha sumir"), 19 linhas acima da assercao que PROIBE `before` -- retratado
+  // aqui de proposito, porque comentario que contradiz a assercao e o convite
+  // para o proximo leitor reabrir a decisao. O `before` morre com 27000 em todo
+  // comando que alcance as duas pernas.
   const { rows: gatilho } = await db.query<{ def: string; definer: boolean; marcada: boolean }>(
     `select lower(pg_get_triggerdef(t.oid)) as def,
             p.prosecdef                     as definer,

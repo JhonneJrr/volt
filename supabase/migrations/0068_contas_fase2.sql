@@ -935,8 +935,9 @@ grant execute on function public.transferir_entre_contas(uuid, uuid, numeric, da
 --  AS DUAS PERNAS MORREM JUNTAS -- E ATE AQUI ISSO SO VALIA NO INSERT.
 --
 --  O QUE FALTAVA: a RPC nasce as duas na mesma transacao, mas apagar UMA
--- continuava permitido -- `transacoes_delete` (0024:322-331) libera quem e dono
--- do espaco ou autor da linha, e nada amarrava o par. A perna orfa e o PIOR dos
+-- continuava permitido: `transacoes_delete` -- a VIVA e a de `0032:407-417`,
+-- que substituiu a da 0024 e alem disso exige o verbo `apagar_lancamento` --
+-- libera quem e dono do espaco ou autor da linha, e nada amarrava o par. A perna orfa e o PIOR dos
 -- dois mundos: ela carrega `transferencia_id`, entao continua ESCONDIDA da DRE
 -- pelo recorte, e continua SOMANDO no saldo da conta. O dinheiro anda num lado
 -- so, e nenhuma tela mostra por que.
@@ -1107,6 +1108,79 @@ comment on function public.pagar_fatura_de_cartao(uuid, uuid, date) is
 
 revoke all on function public.pagar_fatura_de_cartao(uuid, uuid, date) from public, anon;
 grant execute on function public.pagar_fatura_de_cartao(uuid, uuid, date) to authenticated;
+
+--  A COLUNA DO PAR E DO BANCO, NAO DO CLIENTE -- e ate aqui isso era so uma
+-- FRASE: `0067:25-26` ja dizia "Quem ESCREVE aqui e `transferir_entre_contas`,
+-- NUNCA o cliente", e nada impunha.
+--
+--  O QUE A FRASE SOZINHA DEIXAVA ABERTO, MEDIDO EM CINCO PASSOS: um `membro`
+-- de cargo `proprios`, com os verbos ordinarios `lancar` e `apagar_lancamento`,
+-- num espaco SEM setor (o caminho padrao da 0031) -- (1) LE o
+-- `transferencia_id` do dono, porque `transacoes_select` (0032:285-296) o
+-- entrega; (2) tenta apagar a linha alheia e leva 0 linhas, a policy SEGURA;
+-- (3) INSERE uma linha PROPRIA com aquele mesmo `transferencia_id` --
+-- `transacoes_insert` (0032:304-313) nao olha a coluna e o indice (0067:28-30)
+-- NAO e unique, entao um TERCEIRO membro do "par" entra; (4) apaga a PROPRIA
+-- linha, que ele pode; (5) o gatilho do par leva AS DUAS DO DONO junto.
+--  Cada passo tem regra que o permite, e o gatilho e quem converte "0 linhas, a
+-- policy segurou" em destruicao completa de linha alheia. E a MESMA CLASSE que
+-- a 0032 fechou para `criado_por` ("outro verbo consegue FABRICAR a precondicao
+-- que este verbo confere").
+--
+--  O CONSERTO E PRIVILEGIO DE COLUNA, molde LITERAL da protecao de CPF da
+-- `0021:215-218`. E a forma importa: `revoke insert (coluna)` sozinho seria
+-- NO-OP contra quem tem o privilegio de TABELA -- o Postgres nao subtrai coluna
+-- de um grant de tabela. Por isso e REVOGAR A TABELA e RECONCEDER a lista fina,
+-- exatamente como a 0021 fez em `perfis`.
+--  `transferir_entre_contas` e `security definer` e roda como o DONO da tabela,
+-- entao ela continua escrevendo. O cliente nunca manda a coluna: ela esta em
+-- `CamposGeradosEspaco` (`app/src/types/common.ts`), ao lado de `criado_por` e
+-- `setor_id`.
+--
+-- CUIDADO ESTE BLOCO E O ULTIMO DO ARQUIVO DE PROPOSITO -- grant fino vem SEMPRE
+-- DEPOIS DO MARTELO. Um `grant ... on all tables ... to authenticated` (a 0016,
+-- ou o bloco de grants do `schema.sql`) reaplicado DEPOIS desta migration
+-- devolve o insert/update de tabela cheia e desfaz isto **sem erro nenhum** --
+-- a mesma armadilha que a `0021:212-214` registrou. Reaplicou a 0016? Reaplique
+-- este bloco em seguida.
+--  A LISTA E DERIVADA DA TABELA, nao digitada: "todas as colunas de hoje menos
+-- `transferencia_id`". Digitar a lista arriscaria divergir entre PGlite e
+-- producao e apagaria em silencio uma coluna legitima do app. A assercao logo
+-- abaixo e o que prova o resultado, nas duas pontas.
+do $$
+declare
+  v_cols text;
+begin
+  select string_agg(quote_ident(c.column_name), ', ' order by c.ordinal_position)
+    into v_cols
+    from information_schema.columns c
+   where c.table_schema = 'public'
+     and c.table_name = 'transacoes'
+     and c.column_name <> 'transferencia_id';
+
+  execute 'revoke insert, update on table public.transacoes from authenticated, anon';
+  execute format('grant insert (%s) on table public.transacoes to authenticated', v_cols);
+  execute format('grant update (%s) on table public.transacoes to authenticated', v_cols);
+end $$;
+
+--  A ASSERCAO VIVE NA MIGRATION, e ela ABORTA. Sem isto, um `revoke` que nao
+-- pegasse (a forma no-op acima) aplicaria VERDE e o buraco continuaria aberto:
+-- e exatamente o modo de falha que esta fase ja pagou sete vezes.
+--  As duas pernas sao obrigatorias: a primeira prova que a coluna FECHOU, a
+-- segunda que o grant fino NAO levou junto uma coluna legitima -- sem ela, um
+-- `v_cols` vazio passaria como "conserto".
+do $$
+begin
+  if has_column_privilege('authenticated', 'public.transacoes', 'transferencia_id', 'insert')
+     or has_column_privilege('authenticated', 'public.transacoes', 'transferencia_id', 'update') then
+    raise exception 'o cliente ainda escreve transacoes.transferencia_id -- o grant de coluna nao pegou';
+  end if;
+  if not has_column_privilege('authenticated', 'public.transacoes', 'valor', 'insert')
+     or not has_column_privilege('authenticated', 'public.transacoes', 'valor', 'update')
+     or not has_column_privilege('authenticated', 'public.transacoes', 'conta_id', 'insert') then
+    raise exception 'o grant fino tirou coluna legitima de transacoes -- o app nao lanca mais';
+  end if;
+end $$;
 
 --  FIM DA TRANSACAO -- todo bloco novo desta onda entra ACIMA desta linha.
 commit;

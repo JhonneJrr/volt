@@ -171,6 +171,12 @@ test('o dono ve o remover, e ele pede confirmacao antes -- avisa do cascade e of
   // teste media a EXISTENCIA do aviso, nao o que ele diz, e o texto seguiu
   // verde enquanto virava mentira.
   await expect(page.getByRole('dialog')).toContainText(/transfer[êe]ncia/i);
-  await expect(page.getByRole('dialog')).toContainText(/outra ponta.*conta de destino/i);
+  await expect(page.getByRole('dialog')).toContainText(/outra ponta.*outra conta/i);
+  // ⚠️ E O AVISO NAO PODE TER DIRECAO: o gatilho e SIMETRICO (`t.id <> old.id`,
+  // sem lado). "conta de destino" era meia-verdade -- so valeria apagando a
+  // conta de ORIGEM, e o caso mais provavel e o inverso, porque
+  // `pagar_fatura_de_cartao` ENTRA no cartao: apagar o cartao apaga lancamento
+  // da conta do banco. A primeira versao deste teste PRENDIA a redacao errada.
+  await expect(page.getByRole('dialog')).not.toContainText(/conta de destino/i);
   await expect(page.getByRole('button', { name: /arquivar/i })).toBeVisible();
 });
