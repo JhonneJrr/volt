@@ -1281,6 +1281,322 @@ alter table public.transacoes
   references public.fornecedores (espaco_id, id)
   on delete set null (fornecedor_id);
 
+--  BLOCO 8B -- AS TRES AGREGACOES (6.7 da spec)
+--
+--  POSICAO NO ARQUIVO: ACIMA do bloco do grant fino de colunas de
+-- `transacoes`, e nao so acima do `commit;`. Este bloco nao cria coluna, mas a
+-- regra do fim do arquivo vale para todo bloco que toque `public.transacoes`.
+--
+--  POR QUE ELAS EXISTEM: hoje `ContasPage.tsx` le TODAS as transacoes do
+-- espaco e soma no cliente. O teto de 1.000 linhas do PostgREST e MEDIDO e
+-- REAL (`max_rows: 1000`), e `.limit(N)` NAO vence o `db-max-rows` -- o
+-- servidor aplica o menor dos dois. Numa empresa com historico, a tela soma as
+-- primeiras mil linhas e mostra o numero errado SEM ERRO NENHUM. Estas tres
+-- devolvem DEZENAS de linhas em vez de milhares.
+--
+-- ATENCAO AS TRES COPIAM O PREDICADO DA POLICY DE `select` DE `transacoes`
+-- (0032:286-296), LITERAL, AS QUATRO PERNAS. Funcao `security definer` roda
+-- como dona da tabela e NAO passa por RLS: sem o predicado, ela devolve o que
+-- a policy esconderia -- soma de dado de outro setor, de outra empresa. A
+-- perna `setor_id is null and espaco_id in espacos_sem_setor()` e a que mais
+-- importa: sem ela a agregacao ESCONDE o que a policy mostra (espaco que ainda
+-- nao criou setor); escrita frouxa, ela VAZA o lancamento sem setor do dono.
+-- ATENCAO `posso_no_setor` (0060:594) NAO serve aqui: ela responde VERDADEIRO
+-- para setor nulo DE PROPOSITO ("item sem setor nao e item de OUTRO setor").
+-- Como PORTA de permissao isso esta certo; dentro de uma SOMA, vaza toda linha
+-- sem setor do espaco. A assercao M-G barra a chamada -- e ela casa o texto
+-- INTEIRO da funcao, comentario incluso, entao o nome dela NAO aparece em
+-- nenhum corpo abaixo, nem em comentario.
+--
+--  `saldo_do_titulo` (0067) e INVOKER de proposito. Chamada DE DENTRO de uma
+-- `definer`, ela roda como dona e enxerga tudo -- o recorte e o predicado
+-- copiado AQUI, nunca confiado a ela.
+--
+--  A DATA DE HOJE e `hoje_no_espaco(p_espaco)` (0064:313), o fuso do
+-- calendario do espaco; nunca a data corrente da SESSAO, que em producao e
+-- UTC e vira o dia as 21h de Brasilia. `hoje_no_espaco` e revogada de
+-- `authenticated`, mas estas funcoes sao `definer` e a alcancam.
+--
+--  DOUTRINA DO NULO: parametro nulo e 22023, perna `is null` EXPLICITA e
+-- PRIMEIRO. Por isso as tres sao plpgsql e nao `language sql` -- `sql` nao
+-- levanta, e nulo viraria VAZIO silencioso, indistinguivel de "nao ha nada".
+-- As tres nao tem porta de permissao propria: quem nao e membro do espaco
+-- recebe vazio (ou semanas zeradas), porque o predicado copiado recorta tudo.
+--  Em plpgsql as colunas de `returns table` viram VARIAVEIS; por isso toda
+-- coluna nos corpos abaixo vai QUALIFICADA pelo alias da tabela.
+
+--  BLOCO 1 DA TELA -- saldo por conta e consolidado.
+--
+-- CUIDADO ESTA E A UNICA DAS TRES QUE **NAO** RECORTA TRANSFERENCIA, e o motivo e
+-- de dominio: uma transferencia MOVE dinheiro entre duas contas de verdade.
+-- Recorta-la aqui faria os dois saldos mentirem. A DRE e a projecao recortam
+-- porque la a pergunta e "quanto a empresa ganhou/gastou", e transferencia nao
+-- e nem uma coisa nem outra. (O efetivado vem de `saldo_efetivado_da_conta`,
+-- BLOCO 6, que ja inclui as duas pernas; e a parcela pendente tambem nao
+-- recorta, pelo mesmo motivo -- as pernas nascem efetivadas, entao na pratica
+-- nao ha perna pendente para somar.)
+create or replace function public.posicao_de_caixa(p_espaco uuid)
+returns table (
+  conta_id        uuid,
+  nome            text,
+  tipo            public.tipo_conta,
+  saldo_efetivado numeric,
+  saldo_projetado numeric,
+  entra_no_total  boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_hoje date;
+begin
+  -- 0068 -- posicao de caixa por conta
+  if p_espaco is null then
+    raise exception 'posicao_de_caixa exige o espaco' using errcode = '22023';
+  end if;
+
+  v_hoje := public.hoje_no_espaco(p_espaco);
+
+  return query
+  select
+    c.id,
+    c.nome,
+    c.tipo,
+    public.saldo_efetivado_da_conta(c.id, v_hoje),
+    --  PROJETADO = o que ja andou MAIS o saldo dos titulos ainda pendentes
+    -- daquela conta. E `saldo_do_titulo`, nunca `valor`: com baixa parcial o
+    -- valor de face conta uma segunda vez o dinheiro que ja entrou.
+    public.saldo_efetivado_da_conta(c.id, v_hoje)
+      + coalesce((
+          select sum(case when t.tipo = 'entrada'
+                          then  public.saldo_do_titulo(t.id)
+                          else -public.saldo_do_titulo(t.id) end)
+            from public.transacoes t
+           where t.conta_id = c.id
+             and not t.efetivada
+             --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+             and t.espaco_id in (select public.espacos_meus())
+             and ( t.espaco_id in (select public.espacos_escopo_tudo())
+                   or t.setor_id in (select public.meus_setores())
+                   or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+                   or t.criado_por = (select auth.uid()) )
+        ), 0),
+    c.incluir_no_saldo_geral
+  from public.contas c
+  where c.espaco_id = p_espaco
+    and not c.arquivada
+    --  O predicado de `contas_select` (0024:266-268): conta nao tem setor.
+    and c.espaco_id in (select public.espacos_meus())
+  order by c.nome;
+end;
+$fn$;
+
+comment on function public.posicao_de_caixa(uuid) is
+  'Saldo efetivado e projetado de cada conta do espaco (bloco 1 da tela de Contas). INCLUI transferencia de proposito -- ela move dinheiro entre contas de verdade. Projetado = efetivado + SALDO dos titulos pendentes da conta. `entra_no_total` e `contas.incluir_no_saldo_geral`. Security definer que copia o predicado de `transacoes_select`. Espaco nulo: 22023.';
+
+-- ATENCAO A ASSINATURA TEM DE BATER EXATAMENTE com a do `create function`: tipo
+-- errado aqui da 42883 e ABORTA a migration inteira.
+revoke all on function public.posicao_de_caixa(uuid) from public, anon;
+grant execute on function public.posicao_de_caixa(uuid) to authenticated;
+
+--  BLOCO 2 DA TELA -- o aging, que era a aba Pendencias.
+--
+-- ATENCAO AS FAIXAS SAO AS DE `app/src/lib/aging.ts` (`faixaDe`), e sao CINCO.
+-- Os ids e os limites abaixo sao copia literal -- conferidos no arquivo em
+-- 17/09: `dias > 5` a_vencer, `>= 0` vence_em_5, `>= -30` vencido_30,
+-- `>= -60` vencido_60, senao vencido_60_mais. Uma spec anterior inventou
+-- faixas diferentes e custou uma auditoria. `dias` e o mesmo de
+-- `diasAteVencer`: vencimento menos hoje, em dias inteiros.
+--
+--  `p_tipo public.tipo_transacao` e o que faz a PAGAR (12.3) e a RECEBER (12.1)
+-- usarem o mesmo motor.
+--
+-- ATENCAO O RECORTE DE TRANSFERENCIA VALE AQUI: perna de transferencia nao e
+-- titulo a pagar nem a receber. (As pernas nascem efetivadas, entao o recorte
+-- e cinto e suspensorio -- mas e o discriminador, e nao o acaso de
+-- `efetivada`, que tem de decidir.)
+create or replace function public.titulos_por_faixa(
+  p_espaco uuid,
+  p_tipo   public.tipo_transacao
+)
+returns table (
+  faixa      text,
+  quantidade integer,
+  total      numeric
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_hoje date;
+begin
+  -- 0068 -- titulos pendentes por faixa de vencimento (12.1 e 12.3)
+  if p_espaco is null or p_tipo is null then
+    raise exception 'titulos_por_faixa exige o espaco e o tipo' using errcode = '22023';
+  end if;
+
+  v_hoje := public.hoje_no_espaco(p_espaco);
+
+  return query
+  with pendentes as (
+    select
+      public.saldo_do_titulo(t.id) as saldo,
+      (t.data - v_hoje) as dias
+    from public.transacoes t
+    where t.espaco_id = p_espaco
+      and t.tipo = p_tipo
+      and not t.efetivada
+      and t.transferencia_id is null
+      --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+      and t.espaco_id in (select public.espacos_meus())
+      and ( t.espaco_id in (select public.espacos_escopo_tudo())
+            or t.setor_id in (select public.meus_setores())
+            or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+            or t.criado_por = (select auth.uid()) )
+  ),
+  classificadas as (
+    select
+      case
+        when p.dias >  5   then 'a_vencer'
+        when p.dias >= 0   then 'vence_em_5'
+        when p.dias >= -30 then 'vencido_30'
+        when p.dias >= -60 then 'vencido_60'
+        else                    'vencido_60_mais'
+      end as rotulo,
+      p.saldo
+    from pendentes p
+    --  Titulo com saldo zerado nao e pendencia.
+    where p.saldo > 0
+  )
+  select
+    k.rotulo,
+    count(*)::integer,
+    sum(k.saldo)
+  from classificadas k
+  group by k.rotulo
+  --  ORDEM DE URGENCIA DECRESCENTE, a mesma de `ORDEM_FAIXAS` (aging.ts).
+  -- Faixa vazia e OMITIDA, como `agruparPorFaixa` faz.
+  order by array_position(
+    array['vencido_60_mais','vencido_60','vencido_30','vence_em_5','a_vencer'],
+    k.rotulo
+  );
+end;
+$fn$;
+
+comment on function public.titulos_por_faixa(uuid, public.tipo_transacao) is
+  'Titulos pendentes agrupados nas CINCO faixas de app/src/lib/aging.ts (a_vencer > 5 dias, vence_em_5 de 0 a 5, vencido_30 de -1 a -30, vencido_60 de -31 a -60, vencido_60_mais abaixo), somando o SALDO e nunca o valor de face. `p_tipo` e o que faz a pagar (12.3) e a receber (12.1) usarem o mesmo motor. Exclui perna de transferencia. Faixa vazia e omitida. Security definer que copia o predicado de `transacoes_select`. Parametro nulo: 22023.';
+
+revoke all on function public.titulos_por_faixa(uuid, public.tipo_transacao) from public, anon;
+grant execute on function public.titulos_por_faixa(uuid, public.tipo_transacao) to authenticated;
+
+--  BLOCO 5 DA TELA -- as 13 semanas.
+--
+-- ATENCAO O RECORTE DE TRANSFERENCIA VALE AQUI: transferencia nao e entrada nem
+-- saida de caixa da empresa, e sem o recorte ela infla OS DOIS lados da
+-- projecao -- o saldo acumulado fica certo por acidente e o volume de cada
+-- semana, errado. (O PONTO DE PARTIDA, ao contrario, e o saldo efetivado das
+-- contas, que INCLUI transferencia -- e o dinheiro que esta la hoje.)
+--
+--  A SEMANA COMECA NA SEGUNDA, por aritmetica de `date` (`isodow`), e nao por
+-- `date_trunc`, que converteria a data para timestamptz no fuso da SESSAO.
+--
+--  `p_semanas` de 1 a 104: nulo e fora da faixa sao 22023. O teto existe
+-- porque `generate_series` com numero arbitrario do cliente e um vetor de
+-- carga, e dois anos e mais que qualquer horizonte de fluxo de caixa.
+create or replace function public.projecao_de_caixa(
+  p_espaco  uuid,
+  p_semanas integer
+)
+returns table (
+  semana_inicio   date,
+  entradas        numeric,
+  saidas          numeric,
+  saldo_acumulado numeric
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_hoje     date;
+  v_primeira date;
+  v_ultima   date;
+  v_caixa    numeric;
+begin
+  -- 0068 -- fluxo de caixa projetado, semana a semana (12.5)
+  if p_espaco is null or p_semanas is null then
+    raise exception 'projecao_de_caixa exige o espaco e o numero de semanas' using errcode = '22023';
+  end if;
+  if p_semanas < 1 or p_semanas > 104 then
+    raise exception 'projecao_de_caixa aceita de 1 a 104 semanas, recebeu %', p_semanas
+      using errcode = '22023';
+  end if;
+
+  v_hoje     := public.hoje_no_espaco(p_espaco);
+  v_primeira := v_hoje - (extract(isodow from v_hoje)::integer - 1);
+  v_ultima   := v_primeira + (p_semanas * 7) - 1;
+
+  --  O PONTO DE PARTIDA: o que ja esta em caixa HOJE, so nas contas que entram
+  -- no total (`incluir_no_saldo_geral`). Sem ele, a projecao comeca do zero e
+  -- a linha inteira mente. `0.00` e nao `0`: escala 2, como o resto.
+  select coalesce(sum(public.saldo_efetivado_da_conta(c.id, v_hoje)), 0.00)
+    into v_caixa
+    from public.contas c
+   where c.espaco_id = p_espaco
+     and c.incluir_no_saldo_geral
+     and not c.arquivada
+     and c.espaco_id in (select public.espacos_meus());
+
+  return query
+  with semanas as (
+    select v_primeira + (n * 7) as inicio
+      from generate_series(0, p_semanas - 1) as n
+  ),
+  movimento as (
+    select
+      --  TITULO VENCIDO E NAO PAGO E CAIXA ESPERADO, nao caixa perdido: ele e
+      -- dobrado para a PRIMEIRA semana da janela em vez de sumir do grafico.
+      greatest(t.data - (extract(isodow from t.data)::integer - 1), v_primeira) as semana,
+      sum(case when t.tipo = 'entrada' then public.saldo_do_titulo(t.id) else 0.00 end) as ent,
+      sum(case when t.tipo = 'saida'   then public.saldo_do_titulo(t.id) else 0.00 end) as sai
+    from public.transacoes t
+    where t.espaco_id = p_espaco
+      and not t.efetivada
+      and t.transferencia_id is null
+      and t.data <= v_ultima
+      and public.saldo_do_titulo(t.id) > 0
+      --  O PREDICADO DA POLICY DE `transacoes` (0032:286-296), literal.
+      and t.espaco_id in (select public.espacos_meus())
+      and ( t.espaco_id in (select public.espacos_escopo_tudo())
+            or t.setor_id in (select public.meus_setores())
+            or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+            or t.criado_por = (select auth.uid()) )
+    group by 1
+  )
+  select
+    s.inicio,
+    coalesce(m.ent, 0.00),
+    coalesce(m.sai, 0.00),
+    v_caixa
+      + sum(coalesce(m.ent, 0.00) - coalesce(m.sai, 0.00))
+          over (order by s.inicio rows between unbounded preceding and current row)
+  from semanas s
+  left join movimento m on m.semana = s.inicio
+  order by s.inicio;
+end;
+$fn$;
+
+comment on function public.projecao_de_caixa(uuid, integer) is
+  'Fluxo de caixa projetado semana a semana (12.5, bloco 5 da tela), semanas de segunda a domingo. Parte do caixa de HOJE nas contas que entram no total e acumula o SALDO dos titulos pendentes. EXCLUI transferencia (transferencia_id not null): ela nao e entrada nem saida e infla os dois lados. Titulo vencido e dobrado para a primeira semana -- vencido e nao pago e caixa esperado, nao caixa perdido. Security definer que copia o predicado de `transacoes_select`. Parametro nulo ou p_semanas fora de 1..104: 22023.';
+
+revoke all on function public.projecao_de_caixa(uuid, integer) from public, anon;
+grant execute on function public.projecao_de_caixa(uuid, integer) to authenticated;
+
 --  A COLUNA DO PAR E DO BANCO, NAO DO CLIENTE -- e ate aqui isso era so uma
 -- FRASE: `0067:25-26` ja dizia "Quem ESCREVE aqui e `transferir_entre_contas`,
 -- NUNCA o cliente", e nada impunha.

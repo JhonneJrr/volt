@@ -1,0 +1,551 @@
+// app/tests/migration-0068-agregacoes.spec.ts
+//
+// As tres agregacoes do Financeiro (0068, BLOCO 8B): `posicao_de_caixa`,
+// `titulos_por_faixa` e `projecao_de_caixa`. Elas sao `security definer` --
+// rodam como dono, SEM RLS -- entao o que prova que elas nao vazam e
+// COMPORTAMENTO: um usuario que a policy de `transacoes_select` recorta tem de
+// receber da agregacao exatamente o que a policy lhe mostraria.
+import { randomUUID } from 'node:crypto';
+import type { PGlite } from '@electric-sql/pglite';
+import { expect, test } from 'playwright/test';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe } from './helpers/pglite-rls';
+
+type Cenario = {
+  espaco: string; dono: string; funcionario: string;
+  conta: string; fora: string; setorA: string; setorB: string;
+};
+
+/** Dono (escopo tudo) + funcionario de escopo SETOR no setor B -- e o par que
+ *  prova que a agregacao `security definer` nao vaza. */
+async function cenario(db: PGlite, nomeEspaco = 'Acme agg'): Promise<Cenario> {
+  const sufixo = randomUUID().slice(0, 8);
+  const dono = await criarUsuario(db, { email: `dono-${sufixo}@agg068.local` });
+  const funcionario = await criarUsuario(db, { email: `func-${sufixo}@agg068.local` });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ($1, false) returning id`, [nomeEspaco],
+  );
+  const espaco = esp[0].id;
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
+    [espaco, dono],
+  );
+  const setor = async (nome: string) => {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into public.setores (espaco_id, nome) values ($1, $2) returning id`, [espaco, nome],
+    );
+    return rows[0].id;
+  };
+  const setorA = await setor('Vendas');
+  const setorB = await setor('Logistica');
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1, 'Operador', 'setor', '{lancar,anexar_nota,editar_proprio}'::public.permissao_cargo[])
+     returning id`, [espaco],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1, $2, 'membro', $3, $4)`, [espaco, funcionario, cg[0].id, setorB],
+  );
+  const conta = async (nome: string, incluir: boolean) => {
+    const { rows } = await db.query<{ id: string }>(
+      `insert into public.contas (espaco_id, nome, tipo, saldo_inicial, incluir_no_saldo_geral)
+       values ($1, $2, 'banco', 1000, $3) returning id`, [espaco, nome, incluir],
+    );
+    return rows[0].id;
+  };
+  return {
+    espaco, dono, funcionario, setorA, setorB,
+    conta: await conta('Banco', true),
+    fora: await conta('Reserva', false),
+  };
+}
+
+/** Titulo do setor A, criado pelo DONO -- invisivel a quem so alcanca o B.
+ *  `setor: null` grava setor NULO de verdade (o `??` so cobre `undefined`). */
+async function titulo(
+  db: PGlite, c: Cenario,
+  o: {
+    valor: number; tipo: 'entrada' | 'saida'; data: string; efetivada?: boolean;
+    setor?: string | null; autor?: string;
+  },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.transacoes
+       (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por, setor_id)
+     values ($1, $2, $3, $4::public.tipo_transacao, $5::date, $6, $7, $8) returning id`,
+    [
+      c.espaco, c.conta, o.valor, o.tipo, o.data, o.efetivada ?? false, o.autor ?? c.dono,
+      o.setor === undefined ? c.setorA : o.setor,
+    ],
+  );
+  return rows[0].id;
+}
+
+/** `hoje_no_espaco + n`, resolvido FORA do `set role` (a funcao e revogada de
+ *  `authenticated` -- chama-la dentro de `comoUsuario` da 42501). */
+async function dia(db: PGlite, espaco: string, n: number): Promise<string> {
+  const { rows } = await db.query<{ d: string }>(
+    `select (public.hoje_no_espaco($1) + $2::int)::text as d`, [espaco, n],
+  );
+  return rows[0].d;
+}
+
+/** O que a POLICY mostra: soma do saldo dos titulos pendentes que o usuario
+ *  corrente enxerga consultando `transacoes` direto, com RLS valendo. E a regua
+ *  contra a qual a agregacao `security definer` e medida. */
+async function saldoPelaPolicy(db: PGlite, espaco: string, tipo: 'entrada' | 'saida'): Promise<number> {
+  const { rows } = await db.query<{ s: string }>(
+    `select coalesce(sum(public.saldo_do_titulo(t.id)), 0)::text as s
+       from public.transacoes t
+      where t.espaco_id = $1 and t.tipo = $2::public.tipo_transacao
+        and not t.efetivada and t.transferencia_id is null`,
+    [espaco, tipo],
+  );
+  return Number(rows[0].s);
+}
+
+async function totalPorFaixa(db: PGlite, espaco: string, tipo: 'entrada' | 'saida'): Promise<number> {
+  const { rows } = await db.query<{ total: string }>(
+    `select total from public.titulos_por_faixa($1, $2::public.tipo_transacao)`, [espaco, tipo],
+  );
+  return rows.reduce((s, r) => s + Number(r.total), 0);
+}
+
+async function entradasProjetadas(db: PGlite, espaco: string): Promise<number> {
+  const { rows } = await db.query<{ entradas: string }>(
+    'select entradas from public.projecao_de_caixa($1, 13)', [espaco],
+  );
+  return rows.reduce((s, r) => s + Number(r.entradas), 0);
+}
+
+async function projetadoDoBanco(db: PGlite, espaco: string): Promise<string | undefined> {
+  const { rows } = await db.query<{ nome: string; saldo_projetado: string }>(
+    'select nome, saldo_projetado from public.posicao_de_caixa($1)', [espaco],
+  );
+  return rows.find((r) => r.nome === 'Banco')?.saldo_projetado;
+}
+
+test('12.5: posicao_de_caixa devolve uma linha por conta, com entra_no_total', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  await titulo(db, c, { valor: 300, tipo: 'entrada', data: '2026-09-10', efetivada: true });
+
+  await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{
+      conta_id: string; nome: string; saldo_efetivado: string;
+      saldo_projetado: string; entra_no_total: boolean;
+    }>('select * from public.posicao_de_caixa($1) order by nome', [c.espaco]);
+    // ANCORA POSITIVA: as duas contas aparecem.
+    expect(rows).toHaveLength(2);
+    const banco = rows.find((r) => r.nome === 'Banco')!;
+    expect(banco.conta_id).toBe(c.conta);
+    expect(banco.saldo_efetivado).toBe('1300.00');   // 1000 inicial + 300
+    expect(banco.entra_no_total).toBe(true);
+    expect(rows.find((r) => r.nome === 'Reserva')!.entra_no_total).toBe(false);
+  });
+  await db.close();
+});
+
+test('12.5: posicao_de_caixa INCLUI transferencia -- o dinheiro andou de verdade', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: antes da transferencia, as duas contas tem 1000.
+    const { rows: antes } = await db.query<{ nome: string; saldo_efetivado: string }>(
+      'select nome, saldo_efetivado from public.posicao_de_caixa($1) order by nome', [c.espaco],
+    );
+    expect(antes.map((r) => r.saldo_efetivado)).toEqual(['1000.00', '1000.00']);
+
+    await db.query(
+      `select public.transferir_entre_contas($1, $2, 250, date '2026-09-16', 'teste')`,
+      [c.conta, c.fora],
+    );
+    const { rows } = await db.query<{ nome: string; saldo_efetivado: string }>(
+      'select nome, saldo_efetivado from public.posicao_de_caixa($1) order by nome', [c.espaco],
+    );
+    expect(rows.find((r) => r.nome === 'Banco')!.saldo_efetivado).toBe('750.00');
+    expect(rows.find((r) => r.nome === 'Reserva')!.saldo_efetivado).toBe('1250.00');
+  });
+  await db.close();
+});
+
+test('12.5: posicao_de_caixa projeta pelo SALDO do titulo pendente, nao pelo valor de face', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const t = await titulo(db, c, { valor: 400, tipo: 'entrada', data: await dia(db, c.espaco, 10) });
+  await titulo(db, c, { valor: 150, tipo: 'saida', data: await dia(db, c.espaco, 10) });
+  const hoje = await dia(db, c.espaco, 0);
+
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: 1000 + 400 - 150.
+    expect(await projetadoDoBanco(db, c.espaco)).toBe('1250.00');
+    await db.query(`select public.baixar_titulo($1, 100, $2::date, $3)`, [t, hoje, c.conta]);
+    // A baixa de 100 ENTRA no efetivado e SAI do pendente: o projetado nao muda.
+    // Pelo valor de face, ele subiria para 1350 (os 100 contados duas vezes).
+    const { rows } = await db.query<{ nome: string; saldo_efetivado: string; saldo_projetado: string }>(
+      'select nome, saldo_efetivado, saldo_projetado from public.posicao_de_caixa($1)', [c.espaco],
+    );
+    const banco = rows.find((r) => r.nome === 'Banco')!;
+    expect(banco.saldo_efetivado).toBe('1100.00');
+    expect(banco.saldo_projetado).toBe('1250.00');
+  });
+  await db.close();
+});
+
+test('12.1/12.3: titulos_por_faixa usa as CINCO faixas de aging.ts e o SALDO, nao o valor', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  expect(await dia(db, c.espaco, 0)).toMatch(/^\d{4}-\d{2}-\d{2}$/);   // ancora: a data existe
+
+  const aVencer = await titulo(db, c, { valor: 100, tipo: 'entrada', data: await dia(db, c.espaco, 30) });
+  await titulo(db, c, { valor: 200, tipo: 'entrada', data: await dia(db, c.espaco, 3) });
+  await titulo(db, c, { valor: 400, tipo: 'entrada', data: await dia(db, c.espaco, -10) });
+  await titulo(db, c, { valor: 800, tipo: 'entrada', data: await dia(db, c.espaco, -100) });
+
+  // A data de hoje e resolvida AQUI FORA, como superusuario: `hoje_no_espaco`
+  // esta revogada de `authenticated` (0064:4912) e daria 42501 dentro do
+  // `comoUsuario`.
+  const hojeNoEspaco = await dia(db, c.espaco, 0);
+
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: as quatro faixas povoadas aparecem, na ordem de urgencia.
+    const { rows } = await db.query<{ faixa: string; quantidade: number; total: string }>(
+      `select * from public.titulos_por_faixa($1, 'entrada')`, [c.espaco],
+    );
+    expect(rows.map((r) => r.faixa)).toEqual([
+      'vencido_60_mais', 'vencido_30', 'vence_em_5', 'a_vencer',
+    ]);
+    expect(rows.find((r) => r.faixa === 'a_vencer')).toMatchObject({
+      quantidade: 1, total: '100.00',
+    });
+
+    // E O SALDO MANDA, nao o valor de face: baixa parcial move o numero.
+    await db.query(
+      `select public.baixar_titulo($1, 60, $2::date, $3)`,
+      [aVencer, hojeNoEspaco, c.conta],
+    );
+    const { rows: depois } = await db.query<{ faixa: string; total: string }>(
+      `select * from public.titulos_por_faixa($1, 'entrada')`, [c.espaco],
+    );
+    expect(depois.find((r) => r.faixa === 'a_vencer')!.total).toBe('40.00');
+  });
+  await db.close();
+});
+
+test('12.1: titulos_por_faixa corta nos MESMOS limites de faixaDe (5, 0, -30, -60)', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  // Um titulo em cada lado de cada corte de `faixaDe` (app/src/lib/aging.ts).
+  const casos: [number, number][] = [
+    [6, 1], [5, 2], [0, 4], [-1, 8], [-30, 16], [-31, 32], [-60, 64], [-61, 128],
+  ];
+  for (const [n, valor] of casos) {
+    await titulo(db, c, { valor, tipo: 'entrada', data: await dia(db, c.espaco, n) });
+  }
+  await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ faixa: string; quantidade: number; total: string }>(
+      `select * from public.titulos_por_faixa($1, 'entrada')`, [c.espaco],
+    );
+    // Os valores sao potencias de 2: cada total diz QUAIS titulos cairam ali.
+    expect(rows).toEqual([
+      { faixa: 'vencido_60_mais', quantidade: 1, total: '128.00' }, // -61
+      { faixa: 'vencido_60', quantidade: 2, total: '96.00' },       // -31, -60
+      { faixa: 'vencido_30', quantidade: 2, total: '24.00' },       // -1, -30
+      { faixa: 'vence_em_5', quantidade: 2, total: '6.00' },        // 5, 0
+      { faixa: 'a_vencer', quantidade: 1, total: '1.00' },          // 6
+    ]);
+  });
+  await db.close();
+});
+
+test('12.1: titulos_por_faixa separa a pagar de a receber pelo p_tipo', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const d = await dia(db, c.espaco, 30);
+  await titulo(db, c, { valor: 100, tipo: 'entrada', data: d });
+  await titulo(db, c, { valor: 700, tipo: 'saida', data: d });
+
+  await comoUsuario(db, c.dono, async () => {
+    const { rows: rec } = await db.query<{ total: string }>(
+      `select total from public.titulos_por_faixa($1, 'entrada')`, [c.espaco],
+    );
+    const { rows: pag } = await db.query<{ total: string }>(
+      `select total from public.titulos_por_faixa($1, 'saida')`, [c.espaco],
+    );
+    expect(rec[0].total).toBe('100.00');    // ancora positiva dos dois lados
+    expect(pag[0].total).toBe('700.00');
+  });
+  await db.close();
+});
+
+test('12.5: a agregacao NAO vaza -- o funcionario de escopo setor nao ve o setor alheio', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  await titulo(db, c, { valor: 100, tipo: 'entrada', data: await dia(db, c.espaco, 30), setor: c.setorA });
+
+  // ANCORA POSITIVA: o DONO (escopo tudo) soma os 100.
+  await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{ total: string }>(
+      `select total from public.titulos_por_faixa($1, 'entrada')`, [c.espaco],
+    );
+    expect(rows[0].total).toBe('100.00');
+  });
+
+  // E o funcionario do setor B nao ve NADA.
+  await comoUsuario(db, c.funcionario, async () => {
+    const { rows } = await db.query(
+      `select * from public.titulos_por_faixa($1, 'entrada')`, [c.espaco],
+    );
+    expect(rows).toHaveLength(0);
+  });
+  await db.close();
+});
+
+test('12.5: a agregacao NAO vaza a linha SEM SETOR num espaco que tem setores -- a perna que posso_no_setor abriria', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  // Titulo do dono SEM setor, num espaco que JA TEM setores: a policy o esconde
+  // de quem so alcanca o setor B (a perna `setor_id is null` so vale em espaco
+  // sem setor nenhum). `posso_no_setor` responderia VERDADEIRO para ele.
+  await titulo(db, c, { valor: 100, tipo: 'entrada', data: await dia(db, c.espaco, 7), setor: null });
+
+  // ANCORA POSITIVA: o dono ve os 100 nas tres agregacoes.
+  await comoUsuario(db, c.dono, async () => {
+    expect(await saldoPelaPolicy(db, c.espaco, 'entrada')).toBe(100);
+    expect(await totalPorFaixa(db, c.espaco, 'entrada')).toBe(100);
+    expect(await entradasProjetadas(db, c.espaco)).toBe(100);
+    expect(await projetadoDoBanco(db, c.espaco)).toBe('1100.00');
+  });
+
+  await comoUsuario(db, c.funcionario, async () => {
+    // A regua: a POLICY esconde a linha dele.
+    expect(await saldoPelaPolicy(db, c.espaco, 'entrada')).toBe(0);
+    // E as tres agregacoes batem com a policy, nao com o dono.
+    expect(await totalPorFaixa(db, c.espaco, 'entrada')).toBe(0);
+    expect(await entradasProjetadas(db, c.espaco)).toBe(0);
+    expect(await projetadoDoBanco(db, c.espaco)).toBe('1000.00');
+  });
+  await db.close();
+});
+
+test('12.5: o funcionario soma o PROPRIO setor e o que ELE criou -- as pernas meus_setores e criado_por', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  const d = await dia(db, c.espaco, 7);
+  await titulo(db, c, { valor: 1, tipo: 'entrada', data: d, setor: c.setorA });                    // invisivel
+  await titulo(db, c, { valor: 10, tipo: 'entrada', data: d, setor: c.setorB });                   // meus_setores
+  await titulo(db, c, { valor: 100, tipo: 'entrada', data: d, setor: c.setorA, autor: c.funcionario }); // criado_por
+  await titulo(db, c, { valor: 1000, tipo: 'entrada', data: d, setor: null });                     // invisivel
+
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA: o dono ve as quatro.
+    expect(await totalPorFaixa(db, c.espaco, 'entrada')).toBe(1111);
+    expect(await entradasProjetadas(db, c.espaco)).toBe(1111);
+  });
+  await comoUsuario(db, c.funcionario, async () => {
+    expect(await saldoPelaPolicy(db, c.espaco, 'entrada')).toBe(110);
+    expect(await totalPorFaixa(db, c.espaco, 'entrada')).toBe(110);
+    expect(await entradasProjetadas(db, c.espaco)).toBe(110);
+    expect(await projetadoDoBanco(db, c.espaco)).toBe('1110.00');
+  });
+  await db.close();
+});
+
+test('12.5: em espaco SEM setor nenhum, a linha sem setor do dono APARECE para o funcionario -- a perna espacos_sem_setor', async () => {
+  const db = await bancoComMigrationsReais();
+  const sufixo = randomUUID().slice(0, 8);
+  const dono = await criarUsuario(db, { email: `dono-ss-${sufixo}@agg068.local` });
+  const func = await criarUsuario(db, { email: `func-ss-${sufixo}@agg068.local` });
+  const { rows: esp } = await db.query<{ id: string }>(
+    `insert into public.espacos (nome, pessoal) values ('Sem setor', false) returning id`,
+  );
+  const espaco = esp[0].id;
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel) values ($1, $2, 'dono')`,
+    [espaco, dono],
+  );
+  const { rows: cg } = await db.query<{ id: string }>(
+    `insert into public.cargos (espaco_id, nome, escopo, permissoes)
+     values ($1, 'Operador', 'proprios', '{lancar}'::public.permissao_cargo[]) returning id`, [espaco],
+  );
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id)
+     values ($1, $2, 'membro', $3)`, [espaco, func, cg[0].id],
+  );
+  const { rows: ct } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, saldo_inicial) values ($1, 'Banco', 'banco', 0) returning id`,
+    [espaco],
+  );
+  await db.query(
+    `insert into public.transacoes (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por, setor_id)
+     values ($1, $2, 250, 'entrada', public.hoje_no_espaco($1) + 7, false, $3, null)`,
+    [espaco, ct[0].id, dono],
+  );
+
+  await comoUsuario(db, func, async () => {
+    // A regua: a policy MOSTRA a linha (espaco sem setor, nulo estrutural).
+    expect(await saldoPelaPolicy(db, espaco, 'entrada')).toBe(250);
+    // Uma agregacao SEM a perna `espacos_sem_setor` esconderia o que a policy mostra.
+    expect(await totalPorFaixa(db, espaco, 'entrada')).toBe(250);
+    expect(await entradasProjetadas(db, espaco)).toBe(250);
+    expect(await projetadoDoBanco(db, espaco)).toBe('250.00');
+  });
+  await db.close();
+});
+
+test('12.5: o dono do espaco Y nao soma NADA do espaco X, nas tres agregacoes', async () => {
+  const db = await bancoComMigrationsReais();
+  const x = await cenario(db, 'Acme X');
+  const y = await cenario(db, 'Beta Y');
+  await titulo(db, x, { valor: 500, tipo: 'entrada', data: await dia(db, x.espaco, 7) });
+  await titulo(db, x, { valor: 300, tipo: 'entrada', data: '2026-09-01', efetivada: true });
+
+  // ANCORA POSITIVA: o dono de X ve tudo de X.
+  await comoUsuario(db, x.dono, async () => {
+    const { rows } = await db.query('select * from public.posicao_de_caixa($1)', [x.espaco]);
+    expect(rows).toHaveLength(2);
+    expect(await totalPorFaixa(db, x.espaco, 'entrada')).toBe(500);
+    expect(await entradasProjetadas(db, x.espaco)).toBe(500);
+  });
+
+  await comoUsuario(db, y.dono, async () => {
+    const { rows: pos } = await db.query('select * from public.posicao_de_caixa($1)', [x.espaco]);
+    expect(pos).toHaveLength(0);
+    const { rows: fx } = await db.query(`select * from public.titulos_por_faixa($1, 'entrada')`, [x.espaco]);
+    expect(fx).toHaveLength(0);
+    const { rows: pj } = await db.query<{ entradas: string; saldo_acumulado: string }>(
+      'select entradas, saldo_acumulado from public.projecao_de_caixa($1, 13)', [x.espaco],
+    );
+    // As semanas existem (sao calendario), mas nenhum centavo de X entra nelas.
+    expect(pj).toHaveLength(13);
+    expect(pj.every((r) => Number(r.entradas) === 0 && Number(r.saldo_acumulado) === 0)).toBe(true);
+  });
+  await db.close();
+});
+
+test('12.5: projecao_de_caixa devolve p_semanas linhas e ACUMULA a partir do caixa de hoje', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  await titulo(db, c, { valor: 500, tipo: 'entrada', data: await dia(db, c.espaco, 7) });
+  await titulo(db, c, { valor: 200, tipo: 'saida', data: await dia(db, c.espaco, 14) });
+
+  await comoUsuario(db, c.dono, async () => {
+    const { rows } = await db.query<{
+      semana_inicio: string; entradas: string; saidas: string; saldo_acumulado: string;
+    }>('select * from public.projecao_de_caixa($1, 13)', [c.espaco]);
+    // ANCORA POSITIVA: sao 13 semanas, na ordem.
+    expect(rows).toHaveLength(13);
+    expect(rows[0].semana_inicio < rows[12].semana_inicio).toBe(true);
+
+    // Caixa de hoje = 1000 (so `Banco` entra no total; `Reserva` tem
+    // incluir_no_saldo_geral = false). +500 na semana do dia +7, -200 depois.
+    expect(rows[0].saldo_acumulado).toBe('1000.00');
+    const comEntrada = rows.find((r) => r.entradas !== '0.00')!;
+    expect(comEntrada.entradas).toBe('500.00');
+    expect(rows[12].saldo_acumulado).toBe('1300.00');
+  });
+  await db.close();
+});
+
+test('12.5: projecao_de_caixa EXCLUI transferencia -- ela nao e entrada nem saida', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  await titulo(db, c, { valor: 500, tipo: 'entrada', data: await dia(db, c.espaco, 7) });
+
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: com um titulo so, a semana soma 500.
+    const { rows: antes } = await db.query<{ entradas: string; saidas: string }>(
+      'select entradas, saidas from public.projecao_de_caixa($1, 13)', [c.espaco],
+    );
+    expect(antes.reduce((s, r) => s + Number(r.entradas), 0)).toBe(500);
+
+    await db.query(
+      `select public.transferir_entre_contas($1, $2, 250, date '2026-09-16', 'teste')`,
+      [c.conta, c.fora],
+    );
+    const { rows } = await db.query<{ entradas: string; saidas: string }>(
+      'select entradas, saidas from public.projecao_de_caixa($1, 13)', [c.espaco],
+    );
+    // Sem o recorte, a transferencia inflaria OS DOIS lados em 250.
+    expect(rows.reduce((s, r) => s + Number(r.entradas), 0)).toBe(500);
+    expect(rows.reduce((s, r) => s + Number(r.saidas), 0)).toBe(0);
+  });
+  await db.close();
+});
+
+test('12.5: projecao_de_caixa e titulos_por_faixa EXCLUEM a perna de transferencia mesmo PENDENTE', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  // Transferencia nasce efetivada; esta linha forja uma perna PENDENTE para
+  // provar que o recorte e por `transferencia_id`, e nao por acaso de `efetivada`.
+  await db.query(
+    `insert into public.transacoes
+       (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por, setor_id, transferencia_id)
+     values ($1, $2, 70, 'entrada', public.hoje_no_espaco($1) + 7, false, $3, $4, gen_random_uuid())`,
+    [c.espaco, c.conta, c.dono, c.setorA],
+  );
+  await titulo(db, c, { valor: 5, tipo: 'entrada', data: await dia(db, c.espaco, 7) });
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA: o titulo comum aparece.
+    expect(await totalPorFaixa(db, c.espaco, 'entrada')).toBe(5);
+    expect(await entradasProjetadas(db, c.espaco)).toBe(5);
+  });
+  await db.close();
+});
+
+test('12.5: parametro nulo e recusado com 22023 nas tres -- nunca vira vazio silencioso', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await cenario(db);
+  await comoUsuario(db, c.dono, async () => {
+    // ANCORA POSITIVA: com parametros validos as tres respondem.
+    const { rows } = await db.query('select * from public.projecao_de_caixa($1, 4)', [c.espaco]);
+    expect(rows).toHaveLength(4);
+
+    const chamadas: [string, unknown[]][] = [
+      ['select * from public.posicao_de_caixa($1)', [null]],
+      [`select * from public.titulos_por_faixa($1, 'entrada')`, [null]],
+      ['select * from public.titulos_por_faixa($1, $2::public.tipo_transacao)', [c.espaco, null]],
+      ['select * from public.projecao_de_caixa($1, 13)', [null]],
+      ['select * from public.projecao_de_caixa($1, $2::integer)', [c.espaco, null]],
+      ['select * from public.projecao_de_caixa($1, 0)', [c.espaco]],
+      ['select * from public.projecao_de_caixa($1, 105)', [c.espaco]],
+    ];
+    for (const [sql, params] of chamadas) {
+      const erro = await erroDe(() => db.query(sql, params));
+      expect(erro.code, sql).toBe('22023');
+    }
+  });
+  await db.close();
+});
+
+test('12.5: as tres sao security definer, sem posso_no_setor e sem current_date no codigo', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ proname: string; definer: boolean; marcador: boolean; proibido: boolean }>(`
+    select p.proname,
+           p.prosecdef as definer,
+           p.prosrc like '%-- 0068 %' as marcador,
+           exists (select 1 from regexp_split_to_table(p.prosrc, E'\\n') as linha
+                    where linha ~ '(posso_no_setor|current_date)' and linha !~ '^\\s*--') as proibido
+      from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('posicao_de_caixa', 'titulos_por_faixa', 'projecao_de_caixa')
+     order by p.proname
+  `);
+  // ANCORA POSITIVA: as tres existem.
+  expect(rows.map((r) => r.proname)).toEqual(['posicao_de_caixa', 'projecao_de_caixa', 'titulos_por_faixa']);
+  for (const r of rows) {
+    expect(r, r.proname).toMatchObject({ definer: true, marcador: true, proibido: false });
+  }
+  // `authenticated` executa; `anon` nao.
+  const { rows: g } = await db.query<{ proname: string; auth: boolean; anon: boolean }>(`
+    select p.proname,
+           has_function_privilege('authenticated', p.oid, 'execute') as auth,
+           has_function_privilege('anon', p.oid, 'execute') as anon
+      from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('posicao_de_caixa', 'titulos_por_faixa', 'projecao_de_caixa')
+  `);
+  expect(g).toHaveLength(3);
+  for (const r of g) expect(r, r.proname).toMatchObject({ auth: true, anon: false });
+  await db.close();
+});
