@@ -1109,6 +1109,173 @@ comment on function public.pagar_fatura_de_cartao(uuid, uuid, date) is
 revoke all on function public.pagar_fatura_de_cartao(uuid, uuid, date) from public, anon;
 grant execute on function public.pagar_fatura_de_cartao(uuid, uuid, date) to authenticated;
 
+--  BLOCO 8A -- FORNECEDORES, A CONTRAPARTE DE 12.3
+--
+--  POSICAO NO ARQUIVO, E ELA E OBRIGATORIA: este bloco acrescenta uma COLUNA a
+-- `public.transacoes`, e o bloco seguinte (o ultimo do arquivo) DERIVA de
+-- `pg_attribute` a lista de colunas que `authenticated` pode escrever. Escrito
+-- DEPOIS dele, `fornecedor_id` ficaria fora da derivacao e nasceria so-leitura
+-- para o cliente. A assercao de paridade daquele bloco e quem pega isso: ela
+-- ABORTA a migration se alguma coluna de `transacoes` ficar sem privilegio.
+-- Bloco novo que toque `transacoes` entra AQUI, acima.
+--
+-- CUIDADO TABELA NOVA, e NAO uma generalizacao de `public.clientes` (0052:69).
+-- Cliente tem funil (`oportunidades`), proposta e contrato; fornecedor nao tem
+-- nada disso. Fundir os dois carregaria o cadastro de VENDAS para dentro do
+-- contas a pagar e, na direcao inversa, faria todo fornecedor aparecer na
+-- carteira de clientes do Comercial.
+--
+--  A pagar e a receber seguem usando o MESMO modelo de titulo e de baixa --
+-- `agregacao.ts` ja os separa pelo `tipo` da mesma linha. O que difere e so a
+-- contraparte, e e so isso que nasce aqui.
+--
+--  SEM `atualizado_em`: o gatilho `set_atualizado_em` e aplicado por uma LISTA
+-- FIXA de tabelas (schema.sql:449) que nao inclui tabelas novas -- uma coluna
+-- `atualizado_em` sem gatilho e uma coluna que MENTE. Mesma escolha de
+-- `clientes` (0052), `setores`/`cargos` (0030) e `projetos` (0051).
+create table public.fornecedores (
+  id          uuid        primary key default gen_random_uuid(),
+  espaco_id   uuid        not null references public.espacos (id) on delete cascade,
+  nome        text        not null,
+  documento   text,
+  email       text,
+  telefone    text,
+  observacoes text,
+
+  --  FORNECEDOR INATIVO SOME DO SELETOR, E O HISTORICO FICA. E o que substitui
+  -- o `delete` no dia a dia: apagar um fornecedor com anos de titulo em cima e
+  -- perder a contraparte de cada despesa dele. `not null default true` para que
+  -- todo insert do formulario (que nao manda o campo) nasca ativo.
+  ativo       boolean     not null default true,
+
+  criado_em   timestamptz not null default now(),
+  constraint fornecedores_nome_nao_vazio check (length(btrim(nome)) > 0)
+);
+
+comment on table public.fornecedores is
+  'Cadastro de fornecedores (setor 12, microprocesso 12.3). Contraparte do titulo a PAGAR, espelho de `public.clientes` (0052) -- e NAO uma generalizacao dela: cliente tem funil, proposta e contrato; fornecedor nao tem nenhum dos tres.';
+
+--  NAO e unico, pelo mesmo motivo de `clientes` (0052:85-89): duas empresas com
+-- o mesmo nome coexistem no mundo real, e um unique transformaria um fato num
+-- erro sem conserto pelo produto. A colisao vira AVISO na UI, nunca bloqueio.
+-- `lower(nome)` porque quem consulta este indice e a busca da tela.
+create index idx_fornecedores_nome_por_espaco
+  on public.fornecedores (espaco_id, lower(nome));
+
+--  ALVO REAL da FK composta la embaixo -- nao especulativo. Precedente
+-- literal: `uq_clientes_espaco_id` (0052:96), que e o alvo de
+-- `oportunidades (espaco_id, cliente_id) references clientes (espaco_id, id)`.
+-- Indice unico sem FK que o use e decoracao; este tem a sua.
+create unique index uq_fornecedores_espaco_id
+  on public.fornecedores (espaco_id, id);
+
+alter table public.fornecedores enable row level security;
+
+--  ESPELHA `clientes` (0052:219-240): a barreira e o espaco, sem recorte de
+-- setor -- cadastro nao tem setor.
+create policy fornecedores_select on public.fornecedores
+  for select to authenticated
+  using (espaco_id in (select public.espacos_meus()));
+
+--  QUEM CADASTRA E QUEM LANCA, nao so o dono: o fornecedor aparece no ato de
+-- registrar a despesa, e quem opera o contas a pagar tem `lancar`. Exigir o
+-- dono faria o operador parar no meio do lancamento para pedir um cadastro --
+-- e o `delete` abaixo continua so do dono, que e onde o estrago mora.
+create policy fornecedores_insert on public.fornecedores
+  for insert to authenticated
+  with check (espaco_id in (select public.espacos_onde_posso('lancar'::public.permissao_cargo)));
+
+--  USING e WITH CHECK explicitos: o Postgres ja aplicaria o USING a linha nova
+-- se o WITH CHECK fosse omitido -- escrever os dois e BLINDAGEM para quando o
+-- USING mudar, nao conserto. Ver o CLAUDE.md.
+create policy fornecedores_update on public.fornecedores
+  for update to authenticated
+  using      (espaco_id in (select public.espacos_onde_posso('lancar'::public.permissao_cargo)))
+  with check (espaco_id in (select public.espacos_onde_posso('lancar'::public.permissao_cargo)));
+
+create policy fornecedores_delete on public.fornecedores
+  for delete to authenticated
+  using (espaco_id in (select public.espacos_meus_como_dono()));
+
+-- ATENCAO O GRANT. SEM ESTA LINHA A TABELA NASCE COM QUATRO POLICIES E NENHUMA
+-- PORTA, e as policies nunca sao alcancadas: o Postgres recusa por privilegio
+-- ANTES de olhar policy, e toda gravacao morre com 42501.
+--
+--  O QUE ESTA ARMADO, medido: `0016:95-96` deixou
+-- `alter default privileges ... grant select, insert, update, delete ... to
+-- authenticated`, e `0055_vendas_fase2.sql:98-99` revogou dali
+-- `insert, update, delete` -- entao tabela nova nasce LEGIVEL e NAO ESCREVIVEL.
+-- A `0055:98-103` e explicita: "toda migration futura que criar tabela
+-- destinada a escrita pelo cliente TEM DE DECLARAR `grant select, insert,
+-- update, delete ... to authenticated`". A irma `clientes` faz exatamente isso
+-- em `0052:269`.
+--
+-- CUIDADO GRANT FINO DEPOIS DO MARTELO, e aqui o "martelo" e o revoke da 0055 que
+-- ja aconteceu: este grant vem DEPOIS das policies de proposito, para que
+-- ninguem o mova para antes de um revoke futuro e o perca em silencio.
+grant select, insert, update, delete on public.fornecedores to authenticated;
+
+--  ATENCAO -- O `revoke ... from anon` E PARTE DO MOLDE, nao sobra. A irma
+-- direta desta tabela, `public.clientes`, faz os DOIS (`0052_comercial.sql:269`
+-- e `:271`): concede a `authenticated` e REVOGA de `anon`. Este e o MOLDE
+-- COMPLETO de tabela nao selada neste projeto, nao so o grant.
+--  E O QUE ELE VALE HOJE, MEDIDO (sonda de 17/09, aplicando a 0068 sem esta
+-- linha): `anon` ja nasce SEM select e SEM insert, porque `0016:93` e
+-- `0055:102-103` revogaram tudo dele no `alter default privileges`. Ou seja:
+-- HOJE a linha e redundante, e nenhum teste consegue prova-la quebrando-a.
+-- Ela fica assim mesmo, por duas razoes que nao sao estilo: (a) ela e o molde
+-- que a irma segue, e molde meio aplicado e o que faz a proxima tabela nascer
+-- torta; (b) ela e o unico `revoke` EXPLICITO -- se alguem mexer no `alter
+-- default privileges` de `anon`, esta tabela continua fechada sozinha.
+--  NAO escreva teste dizendo que ele prova esta linha: provaria o default.
+revoke all on public.fornecedores from anon;
+
+-- CUIDADO ESTA TABELA NAO E SELADA, e a decisao e consciente: o servico do
+-- cliente (`lib/services/fornecedores.ts`) e um CRUD, sem RPC no contrato.
+-- Selar sem porta faria o cadastro nascer impossivel de criar -- o mesmo
+-- defeito do verbo que ficou inalcancavel por OMISSAO. Por isso a assercao das
+-- tabelas seladas desta onda lista so `titulo_baixas`, `conciliacoes` e
+-- `fatura_de_cartao`, e `fornecedores` esta deliberadamente fora dela.
+--  CONSEQUENCIA PARA O TESTE: aqui o RLS FILTRA -- escrita alheia da ZERO
+-- LINHAS e sucesso, nunca 42501.
+
+--  A CONTRAPARTE NA TRANSACAO. Nulavel: todo titulo que ja existe continua
+-- valido, e o app Pessoal nunca preenche este campo.
+alter table public.transacoes
+  add column if not exists fornecedor_id uuid;
+
+comment on column public.transacoes.fornecedor_id is
+  'Fornecedor da despesa (12.3). Nulo e o estado normal: a maior parte dos lancamentos nao tem contraparte cadastrada, e o app Pessoal nunca preenche este campo. A FK e COMPOSTA por espaco (`uq_fornecedores_espaco_id`): um titulo de uma empresa nao aponta para o fornecedor de outra.';
+
+create index idx_transacoes_fornecedor
+  on public.transacoes (fornecedor_id)
+  where fornecedor_id is not null;
+
+--  A FK E COMPOSTA POR ESPACO, e ela e POSSIVEL aqui -- o aviso da 0054 e sobre
+-- o caso INVERSO. O que da 42830 e a composta que aponta PARA `transacoes`
+-- (exigiria indice unico novo nela, proibido desde `0054:22-35`). Aqui
+-- `transacoes` e quem REFERENCIA, e o alvo e `uq_fornecedores_espaco_id`,
+-- criado acima. Precedente literal na PROPRIA tabela:
+-- `transacoes_categoria_fkey` (schema.sql:233-234), que e composta por espaco
+-- E usa a forma com lista de colunas abaixo.
+--
+-- CUIDADO `match simple` (o default) e o que faz o caso comum funcionar: com
+-- `fornecedor_id` nulo a constraint e satisfeita sem consultar nada, e a
+-- maioria esmagadora dos lancamentos e assim.
+--
+-- ATENCAO `on delete set null (fornecedor_id)` -- COM A LISTA DE COLUNAS. Sem ela o
+-- Postgres tentaria anular TAMBEM `espaco_id`, que e `not null`, e apagar um
+-- fornecedor viraria 23502 na cara de quem apagou. A forma com lista existe
+-- desde o PG 15; producao e 17.6 e o PGlite e 18.3 -- medido nos dois.
+--  E o efeito e o certo de dominio: apagar um fornecedor nao pode apagar nem
+-- travar o historico de despesa dele -- o titulo continua sendo um titulo. E a
+-- mesma escolha de `transacoes_categoria_fkey` (schema.sql:233-234).
+alter table public.transacoes
+  add constraint transacoes_fornecedor_fkey
+  foreign key (espaco_id, fornecedor_id)
+  references public.fornecedores (espaco_id, id)
+  on delete set null (fornecedor_id);
+
 --  A COLUNA DO PAR E DO BANCO, NAO DO CLIENTE -- e ate aqui isso era so uma
 -- FRASE: `0067:25-26` ja dizia "Quem ESCREVE aqui e `transferir_entre_contas`,
 -- NUNCA o cliente", e nada impunha.
@@ -1230,5 +1397,15 @@ begin
   end if;
 end $$;
 
---  FIM DA TRANSACAO -- todo bloco novo desta onda entra ACIMA desta linha.
+--  FIM DA TRANSACAO.
+--
+-- CUIDADO "ACIMA DESTA LINHA" NAO BASTA, E FOI MEDIDO (sonda de 17/09, ao
+-- acrescentar `transacoes.fornecedor_id` no BLOCO 8A). Bloco que crie COLUNA em
+-- `transacoes` colocado aqui -- acima do `commit;`, mas ABAIXO das duas DO de
+-- cima -- aplica **VERDE** e deixa a coluna SO-LEITURA para o cliente: a
+-- derivacao ja rodou sem ela e a paridade ja mediu sem ela. A assercao so pega
+-- o caso em que a coluna nasce ENTRE as duas DO (medido: aborta com "o grant
+-- fino deixou coluna de transacoes sem insert/update para authenticated").
+--  ENTAO A REGRA E: todo bloco que TOQUE `public.transacoes` entra ACIMA do
+-- bloco do grant fino de colunas, nunca aqui. O resto entra acima desta linha.
 commit;
