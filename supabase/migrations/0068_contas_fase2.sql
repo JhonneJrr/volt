@@ -1568,8 +1568,9 @@ grant execute on function public.titulos_por_faixa(uuid, public.tipo_transacao) 
 -- que e as duas coisas (o mais recente E emitido) conta UMA vez: as duas regras
 -- sao um `or` no filtro de cada compra, nunca duas pernas somadas.
 -- CUSTO CONHECIDO: quem paga o cartao com uma transferencia SOLTA para ele, sem
--- `pagar_fatura_de_cartao`, ve esse unico ciclo EM DOBRO (a transferencia ja
--- saiu do caixa e o ciclo continua "nao pago") ate pagar pela fatura.
+-- `pagar_fatura_de_cartao`, ve em DOBRO nao so este ciclo (a transferencia ja
+-- saiu do caixa e o ciclo continua "nao pago"), mas tambem toda fatura EMITIDA
+-- e nao paga, de qualquer ciclo, pelo mesmo motivo -- ate pagar pela fatura.
 --  CARTAO ARQUIVADO CONTINUA NA PERNA (4), de proposito: arquivar a conta
 -- esconde o cartao da tela, mas nao quita a divida. Compra em aberto de cartao
 -- arquivado ainda vai sair do caixa no vencimento.
@@ -1797,10 +1798,81 @@ end;
 $fn$;
 
 comment on function public.projecao_de_caixa(uuid, integer) is
-  'Fluxo de caixa projetado semana a semana (12.5, bloco 5 da tela), semanas de segunda a domingo. Parte do caixa de HOJE nas contas do caixa (nao arquivadas, no total, que nao sao cartao) e soma, no MESMO conjunto de contas: o SALDO dos titulos pendentes no vencimento, o efetivado de data futura na data dele, e a baixa de data futura na data da baixa. Compra de cartao entra no VENCIMENTO da fatura do ciclo dela, enquanto a fatura nao for paga, pelo que esta EM ABERTO nela (saldo_do_titulo) -- somando as COMPRAS visiveis, nunca o total da fatura; do vencido, so o ciclo mais recente entra, como atraso na semana corrente. Transferencia dentro do conjunto nao e fluxo; a de data futura que sai do conjunto e. Vencido e dobrado para a primeira semana. Security definer que copia o predicado de `transacoes_select`. Parametro nulo ou p_semanas fora de 1..104: 22023.';
+  'Fluxo de caixa projetado semana a semana (12.5, bloco 5 da tela), semanas de segunda a domingo. Parte do caixa de HOJE nas contas do caixa (nao arquivadas, no total, que nao sao cartao) e soma, no MESMO conjunto de contas: o SALDO dos titulos pendentes no vencimento, o efetivado de data futura na data dele, e a baixa de data futura na data da baixa. Compra de cartao entra no VENCIMENTO da fatura do ciclo dela, enquanto a fatura nao for paga, pelo que esta EM ABERTO nela (saldo_do_titulo) -- somando as COMPRAS visiveis, nunca o total da fatura; do vencido, o ciclo mais recente entra como atraso na semana corrente, e tambem entra toda fatura EMITIDA, ja vencida e nao paga, de qualquer ciclo -- as duas regras sao um `or` so, o ciclo que e as duas coisas conta uma vez. Transferencia dentro do conjunto nao e fluxo; a de data futura que sai do conjunto e. Vencido e dobrado para a primeira semana. Security definer que copia o predicado de `transacoes_select`. Parametro nulo ou p_semanas fora de 1..104: 22023.';
 
 revoke all on function public.projecao_de_caixa(uuid, integer) from public, anon;
 grant execute on function public.projecao_de_caixa(uuid, integer) to authenticated;
+
+--  BLOCO 8C -- A LEITURA DE SALDO POR TITULO
+--
+--  POR QUE UMA VIEW, E POR QUE ELA NAO PODIA FALTAR: as tres agregacoes do
+-- BLOCO 8B sao BALDES -- `titulos_por_faixa` devolve (faixa, quantidade,
+-- total), nao devolve linha. E `saldo_do_titulo(uuid)` NAO serve como coluna
+-- computada do PostgREST: para isso a assinatura teria de ser
+-- `saldo_do_titulo(transacoes)`, recebendo a LINHA. Sem esta view o cliente
+-- teria de derivar saldo a partir do embed reverso `titulo_baixas(...)` --
+-- o que a spec 4.2 proibe ("saldo no cliente, NUNCA") e o que cai no teto de
+-- 1.000 linhas do PostgREST EM SILENCIO, porque o embed traz cada baixa como
+-- uma linha a mais do mesmo orcamento e `.limit(N)` nao vence o `db-max-rows`.
+--
+-- ATENCAO `security_invoker = true` E O PONTO INTEIRO DESTE BLOCO. View sem ele
+-- roda com os privilegios do DONO dela e NAO aplica a RLS de `transacoes` a
+-- quem consulta: vira uma PORTA LATERAL que devolve titulo de OUTRA empresa --
+-- sem erro, sem aviso, passando no lint, no build, na suite e na tela. E o
+-- mesmo modo de falha silencioso do `select` que sobreviveu na 0016/0055, com
+-- outra roupa. O mesmo mecanismo vale POR SETOR: quem tem cargo de escopo
+-- setor so alcanca a linha da view se alcancar a linha em `transacoes`, porque
+-- `security_invoker = true` faz a view rodar com o PRIVILEGIO de quem consulta,
+-- nao do dono dela -- a RLS de `transacoes` (que ja recorta por setor) se
+-- aplica por cima, sem nada escrito aqui para isso.
+--
+-- CUIDADO A VIEW NAO FILTRA, apesar do nome. Titulo recem-liquidado tem de continuar
+-- aparecendo com `saldo = 0` enquanto a pessoa ainda olha para a lista --
+-- sumir no meio da interacao e defeito de tela. Quem filtra e o chamador, e e
+-- por isso que `efetivada` e `transferencia_id` estao entre as colunas: sao os
+-- dois recortes que `lib/` aplica por cima (o de transferencia e o mesmo do
+-- BLOCO 8).
+create view public.titulos_em_aberto
+with (security_invoker = true)
+as
+  -- 0068 -- titulo com o saldo ao lado, uma linha por titulo
+  select
+    t.id,
+    t.espaco_id,
+    t.setor_id,
+    t.conta_id,
+    t.tipo,
+    --  `data` E O VENCIMENTO. O nome vem de `transacoes` e nao muda aqui: a
+    -- tela, `aging.ts` e `titulos_por_faixa` ja o leem com esse sentido.
+    t.data,
+    t.descricao,
+    --  AS DUAS COLUNAS, sempre: `valor` e o de FACE e `saldo` e o que resta.
+    -- E a diferenca entre elas que a tela mostra ("R$ 1.000, restam R$ 700").
+    t.valor,
+    public.saldo_do_titulo(t.id) as saldo,
+    t.efetivada,
+    t.fornecedor_id,
+    t.transferencia_id
+  from public.transacoes t;
+
+comment on view public.titulos_em_aberto is
+  'Titulo com o SALDO ao lado, uma linha por titulo (12.1 e 12.3). E a fonte de saldo por titulo do cliente: `lib/` le DAQUI, nunca de `transacoes` cru, sempre que precisar mostrar quanto ainda se deve. `security_invoker = true` e obrigatorio -- sem ele a RLS de `transacoes` nao e aplicada a quem consulta e a view devolve titulo de outra empresa em silencio, inclusive por setor. NAO filtra por `efetivada` de proposito: titulo recem-liquidado continua na lista com saldo 0.';
+
+--  GRANT FINO DEPOIS DO MARTELO, e aqui ele tambem TIRA. Uma view simples
+-- sobre uma tabela e AUTO-ATUALIZAVEL nas colunas que sao referencia direta:
+-- sem o revoke, `update public.titulos_em_aberto set valor = ...` escreveria
+-- em `transacoes` por tabela interposta.
+grant select on public.titulos_em_aberto to authenticated;
+
+--  ATENCAO -- O GRANT ABAIXO E O QUE MANTEM ESTA VIEW VIVA, e ele NAO e
+-- redundante. A view e `security_invoker`, entao quem precisa do `execute` em
+-- `saldo_do_titulo` e QUEM CONSULTA, nao o dono. Hoje esse `execute` vem do
+-- default implicito de `PUBLIC`: um `revoke execute ... from public` feito por
+-- higiene, em qualquer fase futura, MATARIA esta view -- e com ela a fonte de
+-- saldo por titulo de toda a camada cliente. Tornar o grant explicito e barato
+-- e transforma uma dependencia invisivel em uma linha que se le.
+grant execute on function public.saldo_do_titulo(uuid) to authenticated;
+revoke insert, update, delete on public.titulos_em_aberto from authenticated;
 
 --  A COLUNA DO PAR E DO BANCO, NAO DO CLIENTE -- e ate aqui isso era so uma
 -- FRASE: `0067:25-26` ja dizia "Quem ESCREVE aqui e `transferir_entre_contas`,
