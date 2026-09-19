@@ -15,21 +15,21 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a Topbar mostra o nome da página atual, não uma saudação', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
-  await expect(page.getByRole('heading', { level: 1, name: 'Pendências' })).toBeVisible();
+  await page.goto('/empresa/contas');
+  await expect(page.getByRole('heading', { level: 1, name: 'Contas' })).toBeVisible();
   await expect(page.getByText('Empresa Topbar')).toBeVisible();
   // A saudação por horário não existe mais em lugar nenhum.
   await expect(page.getByText(/^Bom dia$|^Boa tarde$|^Boa noite$/)).toHaveCount(0);
 });
 
 test('a página não desenha seu próprio <h1> — só um <h1> por tela', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
 });
 
 test('trocar de rota troca o título da Topbar', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
-  await expect(page.getByRole('heading', { level: 1, name: 'Pendências' })).toBeVisible();
+  await page.goto('/empresa/contas');
+  await expect(page.getByRole('heading', { level: 1, name: 'Contas' })).toBeVisible();
   await page.goto('/empresa/dre');
   await expect(page.getByRole('heading', { level: 1, name: 'DRE' })).toBeVisible();
 });

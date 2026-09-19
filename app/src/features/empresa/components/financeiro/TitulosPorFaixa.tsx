@@ -446,7 +446,7 @@ function Totalizador({
  *  `aria-selected`/`aria-controls`. A aba mora em `?aba=` (quem lê é a página). */
 function BarraDeSubAbas({ ativa, aoTrocar }: { ativa: AbaId; aoTrocar: (a: AbaId) => void }) {
   return (
-    <div role="tablist" aria-label="Pendências" className="flex gap-6 border-b border-border-glass text-sm">
+    <div role="tablist" aria-label="A pagar e a receber" className="flex gap-6 border-b border-border-glass text-sm">
       {ABAS.map((item) => (
         <button
           key={item.id}

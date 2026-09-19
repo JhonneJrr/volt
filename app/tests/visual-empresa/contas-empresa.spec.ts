@@ -16,6 +16,15 @@
  * e oferece "Arquivar" como alternativa não-destrutiva (fix do C2 da revisão
  * final -- o texto antigo mentia que as transações sobreviviam).
  *
+ * T23 (fase Contas, 16/09): Contas virou a tela ÚNICA do Financeiro e o
+ * cartão de conta que somava TODAS as transações do espaço no navegador
+ * (`CartaoConta` + `useTransacoes()` sem filtro, que caía calado no teto de
+ * 1.000 linhas do PostgREST) saiu — ruling R1, uma fonte por número. O saldo
+ * de cada conta vem de `posicao_de_caixa` (bloco 1); o cadastro (bloco
+ * "Contas e cartão") mostra nome, tipo, instituição e saldo INICIAL. Os
+ * testes abaixo afirmam o mesmo contrato — a tela mostra o saldo de cada
+ * conta, e esse saldo conta as duas pernas da transferência — na fonte nova.
+ *
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real —
  * `auth/v1` e `rest/v1` respondidos localmente (`route.fulfill()`, nunca
  * `route.continue()`).
@@ -58,6 +67,13 @@ test('a aba Contas existe na navegacao e abre', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Contas' })).toBeVisible();
 });
 
+/** `posicao_de_caixa` (0068) — uma linha por conta, `numeric` em string como o PostgREST entrega. */
+async function mockarPosicao(page: import('playwright/test').Page, linhas: unknown[]) {
+  await page.route('**/rest/v1/rpc/posicao_de_caixa*', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(linhas) }),
+  );
+}
+
 test('a tela lista as contas do espaco e mostra o saldo de cada uma', async ({ page }) => {
   await interceptarRest(page, 'contas', [
     {
@@ -76,54 +92,69 @@ test('a tela lista as contas do espaco e mostra o saldo de cada uma', async ({ p
     },
     CONTA_ITAU,
   ]);
+  await mockarPosicao(page, [
+    { conta_id: 'c1', nome: 'Caixa', tipo: 'carteira', saldo_efetivado: '123.23', saldo_projetado: '123.23', entra_no_total: true },
+    { conta_id: 'c2', nome: 'Itaú PJ', tipo: 'banco', saldo_efetivado: '1500.00', saldo_projetado: '1500.00', entra_no_total: true },
+  ]);
   await page.goto('/empresa/contas');
-  // Pelo nome acessivel do CARTAO (`CartaoConta`), nao pelo texto solto: desde
-  // a T21 a mesma tela diz "Posição de caixa" (bloco 1) e lista as contas no
-  // seletor do extrato (bloco 3), e `getByText` passou a achar mais de um.
-  await expect(page.getByLabel(/^Caixa: saldo/)).toBeVisible();
-  await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible();
+  // O CADASTRO lista as duas contas (bloco "Contas e cartão")...
+  const cadastro = page.locator('[data-bloco="contas"]');
+  await expect(cadastro.getByRole('heading', { level: 3, name: 'Caixa' })).toBeVisible();
+  await expect(cadastro.getByRole('heading', { level: 3, name: 'Itaú PJ' })).toBeVisible();
+  // ...e o SALDO de cada uma aparece UMA vez, no bloco 1, vindo do banco.
+  const porConta = page.getByRole('list', { name: 'Saldo efetivado por conta' });
+  await expect(porConta.getByRole('listitem').filter({ hasText: 'Caixa' })).toContainText('R$ 123,23');
+  await expect(porConta.getByRole('listitem').filter({ hasText: 'Itaú PJ' })).toContainText('R$ 1.500,00');
+  // Uma fonte por número (R1): o cadastro não repete o saldo apurado.
+  await expect(cadastro.getByText('R$ 1.500,00')).toHaveCount(0);
 });
 
 /**
- * 🔴 O RECORTE DE TRANSFERENCIA E DESLIGADO AQUI DE PROPOSITO (T10, `12.5`), e
- * so este teste prende isso: `filtro-transacoes.spec.ts` prova a funcao PURA --
- * apagar o `incluirTransferencias: true` de `ContasPage` deixava a suite INTEIRA
- * verde, e os saldos por conta passavam a mentir, que e o defeito que a tarefa
- * existe para evitar.
- *
- * A prova e a URL da consulta: uma transferencia MOVE dinheiro entre duas contas
- * de verdade, entao o saldo POR CONTA precisa das duas pernas -- o oposto da
- * DRE, que as exclui por omissao.
+ * 🔴 O SALDO POR CONTA CONTA AS DUAS PERNAS DA TRANSFERENCIA (T10, `12.5`), e
+ * desde a T23 ele sai do BANCO: `posicao_de_caixa` inclui a transferencia --
+ * provado em PGlite em `migration-0068-agregacoes.spec.ts` ("posicao_de_caixa
+ * INCLUI transferencia"). O que este teste prende agora e o outro lado da
+ * mesma garantia (ruling R1): a tela NAO volta a somar transacoes no
+ * navegador. A consulta sem filtro de conta era exatamente a que somava
+ * (e a que recortar transferencia faria mentir); se ela voltar, este teste
+ * acende.
  */
-test('a consulta de transacoes da tela de Contas NAO recorta transferencia (saldo por conta precisa das duas pernas)', async ({
-  page,
-}) => {
-  const urls: string[] = [];
+test('o saldo por conta vem de posicao_de_caixa, e a tela NAO soma transacoes no navegador (R1)', async ({ page }) => {
+  const urlsDeTransacoes: string[] = [];
+  let posicaoPedida = false;
   await page.route('**/rest/v1/transacoes*', (rota) => {
-    urls.push(rota.request().url());
+    urlsDeTransacoes.push(rota.request().url());
     return rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
   await interceptarRest(page, 'contas', [CONTA_ITAU]);
+  await page.route('**/rest/v1/rpc/posicao_de_caixa*', (rota) => {
+    posicaoPedida = true;
+    return rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { conta_id: 'c2', nome: 'Itaú PJ', tipo: 'banco', saldo_efetivado: '1500.00', saldo_projetado: '1500.00', entra_no_total: true },
+      ]),
+    });
+  });
   await page.goto('/empresa/contas');
-  // Ancora de renderizacao: a tela carregou de verdade (uma pagina em branco
-  // tambem "nao recorta").
-  await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible();
-  // Desde a T21 o extrato (bloco 3) tambem le `transacoes`, filtrado por
-  // `conta_id`: a consulta do SALDO por conta e a que NAO filtra conta.
-  await expect.poll(() => urls.some((u) => !u.includes('conta_id='))).toBe(true);
-
-  const consulta = urls.find((u) => !u.includes('conta_id='))!;
-  // ANCORA POSITIVA: e a consulta CERTA -- espaco do vinculo e todas as colunas.
-  expect(consulta).toContain(`espaco_id=eq.${EMPRESA_ID}`);
-  expect(consulta).toContain('select=*');
-  // E O RECORTE NAO VEIO: nenhum `transferencia_id=is.null` na query string.
-  expect(consulta).not.toContain('transferencia_id');
+  // ANCORA POSITIVA: a tela carregou e o saldo por conta veio da RPC.
+  const porConta = page.getByRole('list', { name: 'Saldo efetivado por conta' });
+  await expect(porConta.getByRole('listitem').filter({ hasText: 'Itaú PJ' })).toContainText('R$ 1.500,00');
+  expect(posicaoPedida).toBe(true);
+  // O extrato (bloco 3) le `transacoes` FILTRADO por conta; espere ele pedir,
+  // para que o "nenhuma consulta sem conta" abaixo nao passe por vacuidade.
+  await expect.poll(() => urlsDeTransacoes.length).toBeGreaterThan(0);
+  // E NENHUMA consulta de `transacoes` sem filtro de conta: essa era a soma no
+  // navegador que a absorcao tirou.
+  expect(urlsDeTransacoes.filter((u) => !u.includes('conta_id='))).toEqual([]);
 });
 
 test('o papel da aba aparece acima do titulo -- padrao Eyebrow das outras abas', async ({ page }) => {
   await page.goto('/empresa/contas');
-  // Eyebrow: código e rótulo
-  await expect(page.getByText(/12\.4–12\.5/)).toBeVisible();
+  // Eyebrow da TELA: código e rótulo. T23: a tela única cobre 12.1–12.5
+  // (Pendências absorvida), não mais só 12.4–12.5.
+  await expect(page.getByText('(12.1–12.5)')).toBeVisible();
   await expect(page.getByText('contas', { exact: true })).toBeVisible();
 });
 
@@ -153,7 +184,8 @@ test('quem NAO e dono nao ve o botao de remover conta', async ({ page }) => {
     { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
   ]);
   await page.goto('/empresa/contas');
-  await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible();
+  // Ancora positiva: a ficha da conta esta na tela, com a acao de editar.
+  await expect(page.getByRole('button', { name: 'Editar conta Itaú PJ' })).toBeVisible();
   await expect(page.getByRole('button', { name: /remover conta/i })).toHaveCount(0);
 });
 

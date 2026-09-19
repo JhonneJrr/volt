@@ -9,13 +9,18 @@
  * `/gastos` antes de a casca montar — exatamente o comportamento que
  * `tests/visual/raiz-modo-pessoal.spec.ts` prova. Este arquivo prova o lado de
  * dentro da porta: com `VITE_MODO=empresa` (projeto `visual-empresa`), a
- * navegação real chega até `/empresa/pendencias` e o item certo fica
+ * navegação real chega até `/empresa/contas` e o item certo fica
  * `aria-current`.
  *
- * Task 4: `/empresa/pagar` (deep link ANTIGO) virou um `<Navigate>` para
- * `/empresa/pendencias?aba=pagar` — o teste abaixo navega pelo link antigo de
+ * Task 4: `/empresa/pagar` (deep link ANTIGO) virou um `<Navigate>`. Desde a
+ * T23 da fase Contas (absorção de Pendências, 16/09) ele leva a
+ * `/empresa/contas?aba=pagar` — o teste abaixo navega pelo link antigo de
  * propósito, para provar que o redirect aterrissa no item de nav CERTO
- * ("Pendências"), não mais em "A pagar" (item apagado).
+ * ("Contas"), não mais em "A pagar" nem em "Pendências" (itens apagados).
+ *
+ * T23 (ruling R2): `/empresa/pendencias` é o QUARTO deep link antigo, e ele
+ * PRESERVA a aba (e `?baixa=`) — favorito salvo em "Receber" não pode cair
+ * em "Pagar". Uma variante por teste, na rota protegida de verdade.
  *
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real —
  * `auth/v1` e `rest/v1` respondidos localmente.
@@ -37,23 +42,51 @@ test.beforeEach(async ({ page }) => {
   await injetarSessaoFake(page, 'usuario-teste');
 });
 
-test('deep link antigo (/empresa/pagar) redireciona para Pendências, e só ela recebe aria-current', async ({
+// O item "Contas" leva o LED de em desenvolvimento, cujo texto sr-only entra
+// no textContent do link: o rótulo é "Contas", com ou sem esse sufixo.
+const ROTULO_CONTAS = /^Contas( \(em desenvolvimento\))?$/;
+
+test('deep link antigo (/empresa/pagar) redireciona para Contas, e só ela recebe aria-current', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/empresa/pagar');
 
   // O redirect (Task 4) troca a URL — a prova de que ele de fato aconteceu.
-  await expect(page).toHaveURL(/\/empresa\/pendencias\?aba=pagar$/);
+  await expect(page).toHaveURL(/\/empresa\/contas\?aba=pagar$/);
 
   const ativos = page.locator('[data-nav-empresa] a[aria-current="page"]');
   await expect(ativos).toHaveCount(1);
-  await expect(ativos).toHaveText('Pendências');
+  await expect(ativos).toHaveText(ROTULO_CONTAS);
 });
+
+const VARIANTES_DE_PENDENCIAS: ReadonlyArray<readonly [string, RegExp, string]> = [
+  ['/empresa/pendencias', /\/empresa\/contas\?aba=pagar$/, 'Pagar'],
+  ['/empresa/pendencias?aba=pagar', /\/empresa\/contas\?aba=pagar$/, 'Pagar'],
+  ['/empresa/pendencias?aba=receber', /\/empresa\/contas\?aba=receber$/, 'Receber'],
+  ['/empresa/pendencias?aba=conferir', /\/empresa\/contas\?aba=conferir$/, 'Conferir'],
+  ['/empresa/pendencias?aba=receber&baixa=t-1', /\/empresa\/contas\?aba=receber&baixa=t-1$/, 'Receber'],
+];
+
+for (const [origem, destino, aba] of VARIANTES_DE_PENDENCIAS) {
+  test(`deep link salvo ${origem} aterrissa em Contas na aba ${aba}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(origem);
+    await expect(page).toHaveURL(destino);
+    // Âncora positiva: a TELA certa montou (não só a URL) — a sub-aba pedida
+    // é a selecionada, e o item ativo da nav é Contas. Pelo `id` da aba, não
+    // pelo papel: com `?baixa=` o diálogo modal esconde o fundo da árvore de
+    // acessibilidade, e o que se mede aqui é a aba montada, não o foco.
+    await expect(page.locator(`#aba-${aba.toLowerCase()}`)).toHaveAttribute('aria-selected', 'true');
+    const ativos = page.locator('[data-nav-empresa] a[aria-current="page"]');
+    await expect(ativos).toHaveCount(1);
+    await expect(ativos).toHaveText(ROTULO_CONTAS);
+  });
+}
 
 test('o item ativo tem a régua de acento: inset 3px, cor do token --color-accent', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
 
   const ativo = page.locator('[data-nav-empresa] a[aria-current="page"]');
   // `evaluate()` num locator espera o elemento existir, mas não espera o

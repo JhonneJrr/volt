@@ -8,9 +8,26 @@
  * Mock filtro-aware, mesmo padrão de `checkbox-pendente.spec.ts`/
  * `eixo-saida-entrada.spec.ts`: um mock que devolvesse a mesma lista pra
  * qualquer query string não provaria que cada sub-aba pede o filtro certo.
+ *
+ * T23 (fase Contas, 16/09): Pendências virou o bloco 2 ("A pagar e a
+ * receber") da tela única de Contas, e este arquivo passou a afirmar O MESMO
+ * lá: as três sub-abas, os três totalizadores, a ordem ascendente, a aba na
+ * URL sobrevivendo a reload, e o "Conferir" funcionando de qualquer sub-aba.
+ * Mudou só a fonte, por decisão da spec: as linhas vêm da VIEW
+ * `titulos_em_aberto` (a ordem `data.asc` agora é pedida a ela), os totais da
+ * RPC `titulos_por_faixa` (somados no banco, sobre o saldo), e o "Conferir" é
+ * BAIXA TOTAL por `baixar_titulo` (spec §6.3), não `PATCH efetivada: true`.
+ * Rota: o preview de Contas. `bloquearRestNaoMockado` é a primeira rota.
  */
 import { expect, test } from 'playwright/test';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
+import {
+  bloquearRestNaoMockado,
+  interceptarRest,
+  interceptarTitulosEmAberto,
+  interceptarTitulosPorFaixa,
+} from '../visual/helpers/mock-rest';
+import type { TituloEmAbertoDoMock } from '../visual/helpers/mock-rest';
 
 const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
 
@@ -102,21 +119,47 @@ const ENTRADA_PENDENTE: Transacao = {
   atualizado_em: '',
 };
 
-/** Filtro-aware, espelhando `aplicarFiltroTransacoes` (`lib/filtroTransacoes.ts`). */
-function filtrarPorQuery(url: URL, itens: Transacao[]): Transacao[] {
-  const tipo = url.searchParams.get('tipo');
-  const efetivada = url.searchParams.get('efetivada');
-  return itens.filter((t) => {
-    if (tipo !== null && `eq.${t.tipo}` !== tipo) return false;
-    if (efetivada !== null) {
-      const querEfetivada = efetivada === 'eq.true';
-      if (t.efetivada !== querEfetivada) return false;
-    }
-    return true;
+/** A linha da VIEW a partir da transação do teste (mesmo id, tipo, data, face, descrição e conta). */
+function comoTitulo(t: Transacao): TituloEmAbertoDoMock {
+  return {
+    id: t.id as string,
+    tipo: t.tipo as 'entrada' | 'saida',
+    data: t.data,
+    valor: t.valor as number,
+    descricao: t.descricao as string,
+    conta_id: t.conta_id as string,
+    efetivada: t.efetivada,
+  };
+}
+
+/**
+ * O bloco 2 servido pelo mock: a view (filtro-aware por `tipo`/`efetivada`,
+ * como o PostgREST) e a RPC dos baldes, apurada dos MESMOS títulos.
+ * `ordensPedidas` recebe o `order=` de cada LISTA pedida à view.
+ */
+async function mockarBloco2(
+  page: import('playwright/test').Page,
+  itens: Transacao[],
+  ordensPedidas: string[] = [],
+) {
+  const titulos = itens.map(comoTitulo);
+  await interceptarTitulosEmAberto(page, titulos, (url) => {
+    const ordem = url.searchParams.get('order');
+    if (url.searchParams.get('tipo') && ordem) ordensPedidas.push(ordem);
   });
+  await interceptarTitulosPorFaixa(page, titulos, '2026-08-15');
 }
 
 async function mockarDependencias(page: import('playwright/test').Page) {
+  //  T23: a tela única monta seis blocos -- o que ficar sem mock é ABORTADO
+  //  (primeira rota = menor prioridade), nunca vai à produção.
+  await bloquearRestNaoMockado(page);
+  //  A guarda de período conciliado da baixa lê as conciliações e o hoje do
+  //  espaço antes de escrever (fail-closed sem elas).
+  await interceptarRest(page, 'conciliacoes', []);
+  await page.route('**/rest/v1/calendarios_expediente*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fuso: 'America/Sao_Paulo' }) }),
+  );
   await page.route('**/rest/v1/categorias*', (route) =>
     route.fulfill({
       status: 200,
@@ -127,7 +170,7 @@ async function mockarDependencias(page: import('playwright/test').Page) {
   await page.route('**/rest/v1/contas*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA]) }),
   );
-  // Task 8: `PendenciasPage` passou a chamar `useSetores(espacoId)` — vazio
+  // Task 8: o bloco 2 chama `useSetores(espacoId)` — vazio
   // aqui é suficiente (esta suíte não prova o chip, só evita a rota real
   // caindo fora do sandbox de teste, mesmo raciocínio do mock de `orcamentos`
   // em `empresa-lancamentos.spec.ts`).
@@ -146,25 +189,15 @@ test('as 3 sub-abas renderizam e os totalizadores do cabeçalho somam certo (Tas
 
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await mockarDependencias(page);
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    const url = new URL(route.request().url());
-    const ordem = url.searchParams.get('order');
-    if (ordem) ordensPedidas.push(ordem);
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(filtrarPorQuery(url, itens)),
-    });
-  });
+  await mockarBloco2(page, itens, ordensPedidas);
 
-  await page.goto('/__preview/empresa-pendencias');
+  await page.goto('/__preview/empresa-contas');
   // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
-  // (raiz da página) é a âncora "carregou" que sobra.
+  // aí. `[data-pendencias]` (raiz do bloco 2) é a âncora "carregou".
   await expect(page.locator('[data-pendencias]')).toBeVisible();
 
   // Sub-abas: Pagar | Receber | Conferir.
-  const tablist = page.getByRole('tablist', { name: 'Pendências' });
+  const tablist = page.getByRole('tablist', { name: 'A pagar e a receber' });
   await expect(tablist.getByRole('tab', { name: 'Pagar' })).toBeVisible();
   await expect(tablist.getByRole('tab', { name: 'Receber' })).toBeVisible();
   await expect(tablist.getByRole('tab', { name: 'Conferir' })).toBeVisible();
@@ -180,7 +213,7 @@ test('as 3 sub-abas renderizam e os totalizadores do cabeçalho somam certo (Tas
   await expect(page.getByTestId('pendencias-total-a-receber')).toHaveText('R$ 500,00');
   await expect(page.getByTestId('pendencias-total-liquido')).toHaveText('R$ 380,00');
 
-  // `ordem: 'asc'` — pede `order=data.asc` no request, não o `desc` de sempre.
+  // `ordem: 'asc'` — pede `order=data.asc` à view, não o `desc` de sempre.
   expect(ordensPedidas.length).toBeGreaterThan(0);
   for (const o of ordensPedidas) expect(o).toBe('data.asc');
 
@@ -204,45 +237,40 @@ test('as 3 sub-abas renderizam e os totalizadores do cabeçalho somam certo (Tas
   await expect(page.getByText('Consultoria a receber')).toBeVisible();
 });
 
-test('"Conferir" dispara PATCH efetivada:true a partir de QUALQUER sub-aba, não só Conferir (Task 3)', async ({
+test('"Conferir" dá baixa a partir de QUALQUER sub-aba, não só Conferir (Task 3; baixa total desde a T23)', async ({
   page,
 }) => {
   const itens: Transacao[] = [SAIDA_MAIS_ANTIGA];
-  let corpoPatch: unknown = null;
-  let idPatch: string | null = null;
+  let corpoBaixa: Record<string, unknown> | null = null;
+  const patches: string[] = [];
 
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await mockarDependencias(page);
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    if (route.request().method() === 'PATCH') {
-      corpoPatch = route.request().postDataJSON();
-      idPatch = new URL(route.request().url()).searchParams.get('id');
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([{ ...itens[0], efetivada: true }]),
-      });
-      return;
-    }
-    const url = new URL(route.request().url());
+  await mockarBloco2(page, itens);
+  await page.route('**/rest/v1/rpc/baixar_titulo*', async (route) => {
+    corpoBaixa = route.request().postDataJSON() as Record<string, unknown>;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(filtrarPorQuery(url, itens)),
+      body: JSON.stringify({ baixa_id: 'b1', saldo_restante: '0.00', efetivada: true }),
     });
+  });
+  await page.route('**/rest/v1/transacoes*', async (route) => {
+    if (route.request().method() === 'PATCH') patches.push(route.request().url());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
 
   // Direto na sub-aba "Pagar" (default) — prova que Conferir não é exclusivo da sub-aba Conferir.
-  await page.goto('/__preview/empresa-pendencias');
-  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
-  // (raiz da página) é a âncora "carregou" que sobra.
+  await page.goto('/__preview/empresa-contas');
   await expect(page.locator('[data-pendencias]')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Internet')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Conferir' }).click();
+  await page.locator('#painel-pagar').getByRole('button', { name: 'Conferir' }).click();
 
-  await expect.poll(() => corpoPatch).not.toBeNull();
-  expect(corpoPatch).toMatchObject({ efetivada: true });
-  expect(idPatch).toBe(`eq.${SAIDA_MAIS_ANTIGA.id}`);
+  // A linha CERTA, pelo SALDO, na conta dela, com data nula (spec §6.3) --
+  // e nenhum `PATCH efetivada` na mão.
+  await expect.poll(() => corpoBaixa).not.toBeNull();
+  expect(corpoBaixa).toMatchObject({ p_transacao: SAIDA_MAIS_ANTIGA.id, p_valor: 30, p_data: null, p_conta: 'c1' });
+  expect(patches).toEqual([]);
 });

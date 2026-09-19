@@ -18,6 +18,12 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+
+// Os itens da nav com `gerir_pessoas`, DERIVADOS de `itensParaNav` (T23): a
+// absorção de Pendências por Contas levou a lista de 14 para 13, e um número
+// cravado transforma cada absorção em "teste vermelho que ninguém entende".
+const ITENS_DA_NAV = itensParaNav(true).length;
 
 const UID = 'admin-real-provider';
 const EMPRESA_ID = 'empresa-do-admin-real';
@@ -240,7 +246,7 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
 
   // Estado inicial: app de pé, de verdade — nav e conteúdo.
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
 
   // Força um REFETCH da MESMA query (sem `page.reload` — isso apagaria o
@@ -263,7 +269,7 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
   // confirmar" e a navegação sumia (M3), mesmo com um app que funcionava
   // um instante atrás.
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeVisible();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.getByText(/não foi possível confirmar/i)).toHaveCount(0);
 });

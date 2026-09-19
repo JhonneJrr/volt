@@ -4,6 +4,7 @@ import { AppLayout } from './AppLayout';
 import { PreviewShell } from './PreviewShell';
 import { PreviewPrimeiraPessoa } from './PreviewPrimeiraPessoa';
 import { ProtectedRoute } from './ProtectedRoute';
+import { RedirecionarPreservandoAba } from './RedirecionarPreservandoAba';
 import { RouteErro } from './RouteErro';
 import { SoNaPortaDeEmpresa } from './SoNaPortaDeEmpresa';
 import { paths, raizDoModo } from './paths';
@@ -29,7 +30,6 @@ import {
   LancamentosPage,
   OrcamentoPage,
   PainelPage,
-  PendenciasPage,
   PerfilPage,
   SuporteConfigPage,
   SuportePage,
@@ -387,39 +387,23 @@ export const router = createBrowserRouter([
   },
   // Preview de DEV: as três rotas ANTIGAS de A pagar/A receber/Conferência
   // (Task 3/4), agora apenas REDIRECTS. `TitulosPage`/`ConferenciaPage` foram
-  // apagadas na Task 4 — quem serve estes três deep links é `PendenciasPage`,
-  // na sub-aba certa via `?aba=`. Mesmo padrão do redirect da árvore
-  // protegida logo abaixo.
-  { path: paths.previewEmpresaPagar, element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=pagar`} replace /> },
+  // apagadas na Task 4, e a absorção de 16/09 (T23 da fase Contas) apagou
+  // a página de Pendências — quem serve estes deep links é `ContasPage`, na sub-aba
+  // certa do bloco 2 via `?aba=`. Mesmo padrão da árvore protegida abaixo.
+  { path: paths.previewEmpresaPagar, element: <Navigate to={`${paths.previewEmpresaContas}?aba=pagar`} replace /> },
   {
     path: paths.previewEmpresaReceber,
-    element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=receber`} replace />,
+    element: <Navigate to={`${paths.previewEmpresaContas}?aba=receber`} replace />,
   },
   {
     path: paths.previewEmpresaConferencia,
-    element: <Navigate to={`${paths.previewEmpresaPendencias}?aba=conferir`} replace />,
+    element: <Navigate to={`${paths.previewEmpresaContas}?aba=conferir`} replace />,
   },
-  // Preview de DEV: a aba Pendências (Task 3), sem auth/realtime. Mesmo
-  // raciocínio das rotas de preview acima — `PendenciasPage` chama
-  // `useTransacoes`/`useAtualizarTransacao` de verdade (via
-  // `ListaDeLancamentos`), então sem um ESPAÇO ATIVO aqui ela ficaria com
-  // `espacoId: null` e nunca consultaria nada.
+  // O par de preview do QUARTO redirect (ver a árvore protegida): repassa
+  // `?aba=` e `?baixa=` em vez de fixar a aba.
   {
     path: paths.previewEmpresaPendencias,
-    element: (
-      <ContextoEspacoAtivo.Provider
-        value={{
-          espacoId: 'usuario-mock',
-          setEspacoId: () => {},
-          ehPessoal: false,
-          usuarioId: 'usuario-mock',
-        }}
-      >
-        <AppShellEmpresa />
-      </ContextoEspacoAtivo.Provider>
-    ),
-    errorElement: <RouteErro />,
-    children: [{ index: true, element: <PendenciasPage /> }],
+    element: <RedirecionarPreservandoAba para={paths.previewEmpresaContas} abaPadrao="pagar" />,
   },
   // Preview de DEV: a página de Perfil (fase Perfil, 02/09), sem auth/realtime.
   // Mesmo raciocínio das rotas de preview acima.
@@ -676,21 +660,32 @@ export const router = createBrowserRouter([
           { path: paths.empresaPainel, element: <PainelPage /> },
           { path: paths.empresaLancamentos, element: <LancamentosPage /> },
           // As três rotas ANTIGAS (A pagar/A receber/Conferência) viraram
-          // REDIRECTS na Task 4 — `PendenciasPage` (abaixo) é quem serve o
-          // deep link antigo, na sub-aba certa via `?aba=`. `TitulosPage`/
-          // `ConferenciaPage` foram apagadas.
-          { path: paths.empresaPagar, element: <Navigate to={`${paths.empresaPendencias}?aba=pagar`} replace /> },
+          // REDIRECTS na Task 4 — `ContasPage` (abaixo) é quem serve o deep
+          // link antigo, na sub-aba certa do bloco 2 via `?aba=`.
+          // `TitulosPage`/`ConferenciaPage` foram apagadas na Task 4.
+          { path: paths.empresaPagar, element: <Navigate to={`${paths.empresaContas}?aba=pagar`} replace /> },
           {
             path: paths.empresaReceber,
-            element: <Navigate to={`${paths.empresaPendencias}?aba=receber`} replace />,
+            element: <Navigate to={`${paths.empresaContas}?aba=receber`} replace />,
           },
           {
             path: paths.empresaConciliacao,
-            element: <Navigate to={`${paths.empresaPendencias}?aba=conferir`} replace />,
+            element: <Navigate to={`${paths.empresaContas}?aba=conferir`} replace />,
           },
-          // Pendências (Task 3) — funde as três acima numa tela com sub-abas.
-          { path: paths.empresaPendencias, element: <PendenciasPage /> },
-          // Contas (Task 8) — a lista de contas da empresa, com saldo derivado.
+          // 🔴 O QUARTO destino. Os três de cima vieram da absorção de
+          // `f0bfbec` (que apagou `ConferenciaPage`/`TitulosPage`); este vem
+          // da absorção de 16/09, em que `ContasPage` virou a tela única do
+          // Financeiro e a página de Pendências foi apagada. Ao contrário dos três,
+          // `/empresa/pendencias` já carregava `?aba=` e `?baixa=`: um
+          // `<Navigate>` de aba fixa mandaria o favorito de "Receber" para
+          // "Pagar". `RedirecionarPreservandoAba` repassa a busca inteira.
+          // Quem muda o destino de novo edita `DESTINO_DOS_DEEP_LINKS` em
+          // `rede-da-absorcao.spec.ts` e vê, em 2 segundos, se esqueceu algum.
+          {
+            path: paths.empresaPendencias,
+            element: <RedirecionarPreservandoAba para={paths.empresaContas} abaPadrao="pagar" />,
+          },
+          // Contas — a tela ÚNICA do Financeiro (fase Contas, 12.1–12.5).
           { path: paths.empresaContas, element: <ContasPage /> },
           // Comercial (fase 1 de Comercial, 03/09) — a 10ª aba: carteira de
           // clientes e funil de oportunidades, o setor 4 do mapa.

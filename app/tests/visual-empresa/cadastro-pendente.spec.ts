@@ -27,6 +27,12 @@
 import { expect, test } from 'playwright/test';
 import type { Page, Route } from 'playwright/test';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+
+// Os itens da nav com `gerir_pessoas`, DERIVADOS de `itensParaNav` (T23): a
+// absorção de Pendências por Contas levou a lista de 14 para 13, e um número
+// cravado transforma cada absorção em "teste vermelho que ninguém entende".
+const ITENS_DA_NAV = itensParaNav(true).length;
 
 const UID = 'admin-vindo-da-recepcao';
 const EMPRESA_ID = 'espaco-torres-consultoria';
@@ -168,7 +174,7 @@ test('primeiro login com metadado completo: a empresa nasce SOZINHA, sem formul�
   // Chegou no painel. A navegação lateral só fica de pé quando a casca tem uma
   // empresa resolvida (`semNavegacao` em `AppShellEmpresa`) — é a âncora
   // positiva mais forte desta tela.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.locator('main')).toContainText('Painel');
 
@@ -279,7 +285,7 @@ test('a RPC de criar empresa é chamada EXATAMENTE UMA VEZ, mesmo com a sessão 
   abrirPortao();
 
   // Âncora positiva: uma vez SÓ, mas essa uma vez funcionou de verdade.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.locator('main')).toContainText('Painel');
   expect(chamadasDe(rede, 'criar_espaco_empresa').length, 'criou de novo depois de concluir').toBe(1);

@@ -1,5 +1,5 @@
 import {
-  BarChart3, FileText, Hourglass, Landmark, LifeBuoy, LineChart, MessageSquare, PieChart, Receipt, ReceiptText, Scale,
+  BarChart3, FileText, Landmark, LifeBuoy, LineChart, MessageSquare, PieChart, Receipt, ReceiptText, Scale,
   ShoppingCart, Target, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
@@ -80,12 +80,18 @@ export interface ItemDeNavegacao {
  * grupo `operacao`, logo depois de "Faturamento" (setor 8 do mapa, spec
  * §9.1) — para que nenhum item existente mude de posição. Nasce funcional
  * (fila, abrir chamado, pegar o próximo) — sem `emDesenvolvimento`.
+ *
+ * A absorção de 16/09 (fase Contas, setor 12) REMOVEU "Pendências": a tela
+ * virou o bloco 2 de `ContasPage`, que passou a ser o Financeiro inteiro.
+ * "Contas" sobe do 4º para o 3º lugar e a lista cai de 14 para 13 itens (com
+ * `gerir_pessoas`). É a TERCEIRA absorção desta barra — as duas anteriores
+ * estão registradas acima — e os testes de contagem passaram a derivar o
+ * número de `itensParaNav`, em vez de cravá-lo.
  */
 export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
   const itens: ItemDeNavegacao[] = [
     { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart,      grupo: 'operacao' },
     { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt,       grupo: 'operacao' },
-    { para: paths.empresaPendencias,  rotulo: 'Pendências',  Icone: Hourglass,     grupo: 'operacao' },
     { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao', emDesenvolvimento: true },
     { para: paths.empresaComercial,   rotulo: 'Comercial',   Icone: Target,        grupo: 'operacao' },
     { para: paths.empresaVendas,      rotulo: 'Vendas',      Icone: ShoppingCart,  grupo: 'operacao' },

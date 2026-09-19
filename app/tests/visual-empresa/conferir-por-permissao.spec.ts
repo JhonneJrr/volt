@@ -11,8 +11,29 @@
  *
  * Mesmo mock de vínculo de `recorte-visivel.spec.ts`; mesma rede filtro-aware
  * de `pendencias.spec.ts`.
+ *
+ * T23 (fase Contas, 16/09): Pendências virou o bloco 2 de `ContasPage`, e a
+ * regra de "só oferecer o que o banco deixaria passar" continua valendo lá —
+ * mas o "Conferir" deixou de ser UPDATE em `transacoes` (policy
+ * `transacoes_update`, autoria) e virou BAIXA pela RPC `baixar_titulo` (spec
+ * §6.3), cuja porta é o verbo `baixar_titulo` no setor do título
+ * (`podeBaixarTitulo`, espelho de `posso_no_setor`). Autoria não é alçada de
+ * baixa. Por isso o teste do funcionário passou a separar os dois gestos:
+ *  - o "Conferir" (baixa) segue o VERBO: sem `baixar_titulo`, nenhuma linha o
+ *    oferece, nem a dele; com o verbo no setor, as duas oferecem;
+ *  - a EDIÇÃO do lançamento pelo autor (`editar_proprio`) continua provada,
+ *    em Lançamentos: a view `titulos_em_aberto` não projeta `criado_por`, e o
+ *    bloco 2 de Contas é fail-closed para quem só tem `editar_proprio`
+ *    (docblock de `TitulosPorFaixa.tsx`, T21). Registrado no relatório da T23.
  */
 import { expect, test } from 'playwright/test';
+import {
+  bloquearRestNaoMockado,
+  interceptarRest,
+  interceptarTitulosEmAberto,
+  interceptarTitulosPorFaixa,
+} from '../visual/helpers/mock-rest';
+import type { TituloEmAbertoDoMock } from '../visual/helpers/mock-rest';
 
 const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
 const EU = 'usuario-mock';
@@ -43,10 +64,26 @@ function pendente(id: string, descricao: string, criadoPor: string) {
 const MINHA = pendente('minha', 'Lançamento meu', EU);
 const DO_COLEGA = pendente('do-colega', 'Lançamento do colega', COLEGA);
 
+const TITULOS: TituloEmAbertoDoMock[] = [MINHA, DO_COLEGA].map((t) => ({
+  id: t.id,
+  tipo: 'saida',
+  data: t.data,
+  valor: t.valor,
+  descricao: t.descricao,
+  setor_id: t.setor_id,
+  conta_id: t.conta_id,
+}));
+
 async function mockarRede(
   page: import('playwright/test').Page,
-  vinculo: { papel: 'dono' | 'lancador'; cargoId: string | null },
+  vinculo: { papel: 'dono' | 'lancador'; cargoId: string | null; permissoes?: string[] },
 ) {
+  //  T23: a tela única de Contas monta seis blocos -- rede de contenção
+  //  PRIMEIRO (menor prioridade), nada sem mock vai à produção.
+  await bloquearRestNaoMockado(page);
+  await interceptarRest(page, 'conciliacoes', []);
+  await interceptarTitulosEmAberto(page, TITULOS);
+  await interceptarTitulosPorFaixa(page, TITULOS, '2026-08-15');
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');
@@ -66,7 +103,12 @@ async function mockarRede(
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify([
-        { id: 'cargo-vendedor', nome: 'Vendedor', escopo: 'setor', permissoes: ['lancar', 'editar_proprio'] },
+        {
+          id: 'cargo-vendedor',
+          nome: 'Vendedor',
+          escopo: 'setor',
+          permissoes: vinculo.permissoes ?? ['lancar', 'editar_proprio'],
+        },
       ]),
     }),
   );
@@ -81,25 +123,64 @@ async function mockarRede(
   );
 }
 
-test('funcionário com editar_proprio (sem editar_alheio) vê "Conferir" SÓ no lançamento que ele mesmo fez (item B)', async ({
+test('funcionário SEM baixar_titulo não vê "Conferir" em linha nenhuma — nem na que ele mesmo fez (item B, alçada de baixa desde a T23)', async ({
   page,
 }) => {
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await mockarRede(page, { papel: 'lancador', cargoId: 'cargo-vendedor' });
 
-  await page.goto('/__preview/empresa-pendencias?aba=conferir');
+  await page.goto('/__preview/empresa-contas?aba=conferir');
   await expect(page.locator('[data-pendencias]')).toBeVisible();
 
-  const minha = page.getByRole('listitem').filter({ hasText: MINHA.descricao });
-  const doColega = page.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
+  const painel = page.locator('#painel-conferir');
+  const minha = painel.getByRole('listitem').filter({ hasText: MINHA.descricao });
+  const doColega = painel.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
 
   // Âncora positiva: as DUAS linhas estão na tela (o escopo `setor` deixa ver
   // o lançamento do colega) — só a ação difere.
   await expect(minha).toBeVisible();
   await expect(doColega).toBeVisible();
-  await expect(minha.getByRole('button', { name: 'Conferir' })).toBeVisible();
+  await expect(minha.getByRole('button', { name: 'Conferir' })).toHaveCount(0);
   await expect(doColega.getByRole('button', { name: 'Conferir' })).toHaveCount(0);
-  // A edição inline segue a mesma regra: a linha do colega não tem célula editável.
+});
+
+test('funcionário COM baixar_titulo no setor vê "Conferir" nas duas linhas do setor, a dele e a do colega (item B)', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await mockarRede(page, {
+    papel: 'lancador',
+    cargoId: 'cargo-vendedor',
+    permissoes: ['lancar', 'editar_proprio', 'baixar_titulo'],
+  });
+
+  await page.goto('/__preview/empresa-contas?aba=conferir');
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
+
+  const painel = page.locator('#painel-conferir');
+  const minha = painel.getByRole('listitem').filter({ hasText: MINHA.descricao });
+  const doColega = painel.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
+  await expect(minha.getByRole('button', { name: 'Conferir' })).toBeVisible();
+  await expect(doColega.getByRole('button', { name: 'Conferir' })).toBeVisible();
+});
+
+test('funcionário com editar_proprio edita SÓ o lançamento que ele mesmo fez (item B) — em Lançamentos', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await mockarRede(page, { papel: 'lancador', cargoId: 'cargo-vendedor' });
+  //  Lançamentos lê também orçamentos/metas/aportes (`useGastosData`): vazios.
+  for (const tabela of ['orcamentos', 'metas', 'aportes']) await interceptarRest(page, tabela, []);
+
+  await page.goto('/__preview/empresa-lancamentos');
+  await expect(page.locator('[data-lancamentos]')).toBeVisible();
+
+  const minha = page.getByRole('listitem').filter({ hasText: MINHA.descricao });
+  const doColega = page.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
+  // Âncora positiva: as duas linhas na tela.
+  await expect(minha).toBeVisible();
+  await expect(doColega).toBeVisible();
+  // A edição inline segue a autoria: a linha do colega não tem célula editável.
   await expect(minha.getByRole('button', { name: `Descrição de ${MINHA.descricao}` })).toBeVisible();
   await expect(doColega.getByRole('button', { name: `Descrição de ${DO_COLEGA.descricao}` })).toHaveCount(0);
 });
@@ -108,11 +189,12 @@ test('dono vê "Conferir" em todas as linhas, com ou sem cargo (item B)', async 
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await mockarRede(page, { papel: 'dono', cargoId: null });
 
-  await page.goto('/__preview/empresa-pendencias?aba=conferir');
+  await page.goto('/__preview/empresa-contas?aba=conferir');
   await expect(page.locator('[data-pendencias]')).toBeVisible();
 
-  const minha = page.getByRole('listitem').filter({ hasText: MINHA.descricao });
-  const doColega = page.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
+  const painel = page.locator('#painel-conferir');
+  const minha = painel.getByRole('listitem').filter({ hasText: MINHA.descricao });
+  const doColega = painel.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
   await expect(minha.getByRole('button', { name: 'Conferir' })).toBeVisible();
   await expect(doColega.getByRole('button', { name: 'Conferir' })).toBeVisible();
 });

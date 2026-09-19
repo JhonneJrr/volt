@@ -1,7 +1,14 @@
 import { expect, test } from 'playwright/test';
 import { medirAlvosTocaveis } from './helpers/piso';
-import { bloquearRestNaoMockado, interceptarTitulosEmAberto } from './helpers/mock-rest';
+import {
+  bloquearRestNaoMockado,
+  interceptarRest,
+  interceptarTitulosEmAberto,
+  interceptarTitulosPorFaixa,
+} from './helpers/mock-rest';
+import type { TituloEmAbertoDoMock } from './helpers/mock-rest';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
+import { CAIXA, ITAU } from '../helpers/contasMock';
 
 const PORTA = process.env.VOLT_PORTA_EMPRESA ?? '5184';
 const BASE = `http://localhost:${PORTA}`;
@@ -13,195 +20,164 @@ test.beforeEach(async ({ page }) => {
   await bloquearRestNaoMockado(page);
 });
 
-// Pendências (Task 3/4, microprocessos 12.1-12.4): "A pagar", "A receber" e
-// "Conferência" eram três telas (`TitulosPage`/`ConferenciaPage`); a Task 4
-// apagou as duas e trocou as rotas antigas por redirects para `PendenciasPage`,
-// que serve o mesmo conteúdo em sub-abas (`?aba=pagar|receber|conferir`).
-// Os testes abaixo navegam pela rota CANÔNICA nova (preview de Pendências);
-// o teste de redirect, ao final do arquivo, cobre o deep link antigo.
-// Task 8: `PendenciasPage` passou a chamar `useSetores(espacoId)` — vazio é
-// aditivo, evita a rota real caindo fora do sandbox de teste. Reaproveitado
-// pelos 4 testes de Pendências desta suíte.
-async function mockarSetoresVazio(page: import('playwright/test').Page) {
-  await page.route('**/rest/v1/setores*', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
-  );
-  // Ajustes pós-teste (02/09): "Conferir" só é OFERECIDO a quem pode alterar
-  // a linha -- o preview olha como dono.
+// A pagar e a receber (12.1/12.3), o bloco 2 da tela única de Contas. "A
+// pagar", "A receber" e "Conferência" eram três telas (`TitulosPage`/
+// `ConferenciaPage`); a Task 4 as fundiu em Pendências, e a absorção de 16/09
+// (T23 da fase Contas) fundiu Pendências em `ContasPage`, que serve o mesmo
+// conteúdo em sub-abas (`?aba=pagar|receber|conferir`). Os testes abaixo
+// navegam pela rota CANÔNICA (preview de Contas); o teste de redirect, ao final
+// do bloco, cobre os QUATRO deep links antigos.
+//
+// T23: o bloco lê a VIEW `titulos_em_aberto` (as linhas, com `saldo` e
+// `conta_id`) e a RPC `titulos_por_faixa` (os totais, somados no banco) — não
+// mais `transacoes` pendente. O `beforeEach` do arquivo já registrou
+// `bloquearRestNaoMockado`: os outros cinco blocos da tela única ficam sem
+// rede (estado de erro), e só o que o bloco 2 e a baixa leem é servido. O
+// vínculo é o do PREVIEW (`usuario-mock`), dono.
+//
+// ⚠️ NÃO usar `montar` (helpers/contasMock) aqui: ele injeta sessão e serve
+// `espacos` com a empresa da suíte T22, e no PREVIEW (espaço fixo
+// `usuario-mock`, `setEspacoId` inerte) a casca não monta o `<Outlet/>` —
+// medido na T23: `main` vazio, zero pedidos.
+const HOJE_DO_BLOCO_2 = '2026-09-01';
+
+async function montarBloco2(page: import('playwright/test').Page, titulos: TituloEmAbertoDoMock[]) {
+  await page.clock.setFixedTime(new Date(`${HOJE_DO_BLOCO_2}T15:00:00.000Z`));
   await mockarVinculoDoDono(page);
+  await interceptarRest(page, 'contas', [CAIXA, ITAU]);
+  await interceptarRest(page, 'setores', []);
+  await interceptarRest(page, 'conciliacoes', []);
+  await page.route('**/rest/v1/calendarios_expediente*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fuso: 'America/Sao_Paulo' }) }),
+  );
+  await interceptarTitulosEmAberto(page, titulos);
+  // A RPC apura os baldes a partir dos MESMOS títulos, pelo saldo e pela
+  // faixa de vencimento — do lado do mock, a mesma conta que o banco faz.
+  await interceptarTitulosPorFaixa(page, titulos, HOJE_DO_BLOCO_2);
 }
 
-test('Pendências (sub-aba Pagar) lista so saida pendente, e o total confere', async ({ page }) => {
-  await mockarSetoresVazio(page);
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    // Filtro-aware: um mock que devolve os mesmos dois lançamentos para
-    // QUALQUER query string não alcança o filtro (o defeito não vira teste
-    // vermelho). Espelha, do lado do mock, o `eq('efetivada', filtro.efetivada)`
-    // que `aplicarFiltroTransacoes` (Task 1, `lib/filtroTransacoes.ts`) manda
-    // pro Supabase.
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('efetivada') !== 'eq.false') {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([
-        { id: '1', tipo: 'saida', efetivada: false, valor: 150.5, descricao: 'Fornecedor A', data: '2026-08-30', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-        { id: '2', tipo: 'saida', efetivada: false, valor: 49.5, descricao: 'Fornecedor B', data: '2026-09-02', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-      ]),
-    });
-  });
+test('Contas, bloco 2 (sub-aba Pagar) lista so saida pendente, e o total confere', async ({ page }) => {
+  await montarBloco2(page, [
+    { id: '1', tipo: 'saida', valor: 150.5, descricao: 'Fornecedor A', data: '2026-08-30' },
+    { id: '2', tipo: 'saida', valor: 49.5, descricao: 'Fornecedor B', data: '2026-09-02' },
+    // Chamariz do OUTRO tipo: o mock é filtro-aware (`tipo=eq.`), então ele só
+    // aparece se a sub-aba pedir o tipo errado.
+    { id: '9', tipo: 'entrada', valor: 999, descricao: 'Cliente chamariz', data: '2026-09-02' },
+  ]);
 
-  await page.goto(`${BASE}/__preview/empresa-pendencias?aba=pagar`);
+  await page.goto(`${BASE}/__preview/empresa-contas?aba=pagar`);
 
   // Ancora positiva ANTES de qualquer toHaveCount(0):
   // sem ela, uma pagina em branco passaria no teste.
-  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
-  // (raiz da página) é a âncora "carregou" que sobra.
+  // `/__preview/*` monta a casca sem sessão -- a Topbar não monta aí.
+  // `[data-pendencias]` (raiz do bloco 2) é a âncora "carregou" que sobra.
   await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Fornecedor A')).toBeVisible();
   await expect(page.getByText('Fornecedor B')).toBeVisible();
   await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 200,00');
+  await expect(page.getByText('Cliente chamariz')).toHaveCount(0);
 });
 
-test('Pendências (sub-aba Receber) lista so entrada pendente, e o total confere', async ({ page }) => {
-  await mockarSetoresVazio(page);
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    // Filtro-aware nas DUAS dimensões que distinguem esta sub-aba da "Pagar":
-    // `efetivada=eq.false` (pendente) e `tipo=eq.entrada` (achado da revisão
-    // da Task 3 — sem checar `tipo` aqui, a prova por mutação do `tipo` não
-    // alcançaria este teste, mesma lógica de `aplicarFiltroTransacoes`,
-    // `lib/filtroTransacoes.ts`).
-    const url = new URL(route.request().url());
-    const efetivadaOk = url.searchParams.get('efetivada') === 'eq.false';
-    const tipoOk = url.searchParams.get('tipo') === 'eq.entrada';
-    if (!efetivadaOk || !tipoOk) {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([
-        { id: '3', tipo: 'entrada', efetivada: false, valor: 275.9, descricao: 'Cliente A', data: '2026-09-03', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-        { id: '4', tipo: 'entrada', efetivada: false, valor: 124.15, descricao: 'Cliente B', data: '2026-09-08', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-      ]),
-    });
-  });
+test('Contas, bloco 2 (sub-aba Receber) lista so entrada pendente, e o total confere', async ({ page }) => {
+  await montarBloco2(page, [
+    { id: '3', tipo: 'entrada', valor: 275.9, descricao: 'Cliente A', data: '2026-09-03' },
+    { id: '4', tipo: 'entrada', valor: 124.15, descricao: 'Cliente B', data: '2026-09-08' },
+    { id: '9', tipo: 'saida', valor: 999, descricao: 'Fornecedor chamariz', data: '2026-09-03' },
+  ]);
 
-  await page.goto(`${BASE}/__preview/empresa-pendencias?aba=receber`);
+  await page.goto(`${BASE}/__preview/empresa-contas?aba=receber`);
 
-  // Ancora positiva ANTES de qualquer toHaveCount(0):
-  // sem ela, uma pagina em branco passaria no teste.
-  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
-  // (raiz da página) é a âncora "carregou" que sobra.
   await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Cliente A')).toBeVisible();
   await expect(page.getByText('Cliente B')).toBeVisible();
   await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 400,05');
+  await expect(page.getByText('Fornecedor chamariz')).toHaveCount(0);
 });
 
-// Conferência (12.4 conciliação bancária, reduzida a "marcar manual" — sem
-// extrato importado, ver o docblock de `PendenciasPage.tsx`, que absorveu a
-// antiga `ConferenciaPage.tsx` na Task 4). Este teste prova a MUTAÇÃO, não a
-// tela: captura o PATCH e assere corpo E url, porque um mock que devolvesse
-// as mesmas linhas ignorando query params passaria mesmo com o lançamento
-// errado marcado (lição da prova por mutação da Task 3).
-test('conferir um lancamento manda efetivada=true para a linha certa (12.4)', async ({ page }) => {
-  const patches: Array<{ url: string; corpo: unknown }> = [];
-
-  await mockarSetoresVazio(page);
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    if (route.request().method() === 'PATCH') {
-      patches.push({ url: route.request().url(), corpo: JSON.parse(route.request().postData() ?? '{}') });
-      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-      return;
-    }
-    // Filtro-aware, mesmo padrão das sub-abas Pagar/Receber acima (Task 7
-    // trocou "Conferir" de UMA query {efetivada:false} pra DUAS -- pendentesSaida
-    // (tipo=eq.saida) e pendentesEntrada (tipo=eq.entrada), mescladas
-    // client-side em `PendenciasPage.tsx`. Um mock cego à query devolvia esta
-    // MESMA linha `saida` para as duas buscas, duplicando "Boleto luz" na
-    // lista mesclada -- violação de strict mode que não existia antes da
-    // Task 7. Só a pendentesSaida deve enxergar `alvo-1`.
-    const url = new URL(route.request().url());
-    const efetivadaOk = url.searchParams.get('efetivada') === 'eq.false';
-    const tipoOk = url.searchParams.get('tipo') === 'eq.saida';
-    if (!efetivadaOk || !tipoOk) {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-      return;
-    }
-    await route.fulfill({
+// Conferência: este teste prova a ESCRITA, não a tela — captura o pedido e
+// assere o corpo INTEIRO, porque um mock que respondesse a qualquer coisa
+// passaria mesmo com o lançamento errado. T23 (spec §6.3): o "Conferir" deixou
+// de ser `PATCH efetivada=true` (que diria "pago" sem dizer quanto, quando nem
+// onde) e virou BAIXA TOTAL por `baixar_titulo`: o saldo da linha da view, a
+// conta do título e `p_data` nulo (o banco resolve o hoje do espaço). A mesma
+// linha certa, pela porta nova.
+test('conferir um titulo baixa o SALDO da linha certa, na conta dela, com data nula (12.1)', async ({ page }) => {
+  await montarBloco2(page, [
+    { id: 'alvo-1', tipo: 'saida', valor: 10, descricao: 'Boleto luz', data: '2026-08-25' },
+    { id: 'outro-2', tipo: 'saida', valor: 20, descricao: 'Boleto agua', data: '2026-08-26' },
+  ]);
+  const chamadas: Record<string, unknown>[] = [];
+  const patches: string[] = [];
+  await page.route('**/rest/v1/rpc/baixar_titulo*', async (r) => {
+    chamadas.push(r.request().postDataJSON());
+    await r.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify([
-        { id: 'alvo-1', tipo: 'saida', efetivada: false, valor: 10, descricao: 'Boleto luz', data: '2026-08-25', categoria_id: null, conta_id: 'c1', espaco_id: 'usuario-mock', setor_id: null, origem: 'manual', origem_metadata: null, boleto_url: null, criado_por: null, criado_em: '', atualizado_em: '' },
-      ]),
+      body: JSON.stringify({ baixa_id: 'b1', saldo_restante: '0.00', efetivada: true }),
     });
   });
+  await page.route('**/rest/v1/transacoes*', async (r) => {
+    if (r.request().method() === 'PATCH') patches.push(r.request().url());
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
 
-  await page.goto(`${BASE}/__preview/empresa-pendencias?aba=conferir`);
-  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
-  // (raiz da página) é a âncora "carregou" que sobra.
+  await page.goto(`${BASE}/__preview/empresa-contas?aba=conferir`);
   await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Boleto luz')).toBeVisible(); // ancora positiva
 
-  // Piso de 44px: "Conferir" e o UNICO controle interativo do PAINEL desta
-  // sub-aba — a feature inteira e clicar nele. Escopado a `#painel-conferir`
-  // (o `role="tabpanel"` da sub-aba ativa, `PendenciasPage.tsx`), não a
-  // `[data-pendencias]` inteiro, que também tem os botões da barra de
-  // sub-abas. Mesmo instrumento de hierarquia.spec.ts (helpers/piso.ts): mede
-  // a CAIXA renderizada, nao a classe do JSX (o `cn()` deste projeto nao usa
-  // tailwind-merge).
+  // Piso de 44px em todo controle do PAINEL desta sub-aba (Conferir, Registrar
+  // baixa, o interruptor de pendência). Escopado a `#painel-conferir` (o
+  // `role="tabpanel"` da sub-aba ativa), não ao bloco inteiro, que também tem
+  // a barra de sub-abas. Mesmo instrumento de hierarquia.spec.ts
+  // (helpers/piso.ts): mede a CAIXA renderizada, nao a classe do JSX.
   const alvos = await medirAlvosTocaveis(page, '#painel-conferir');
+  expect(alvos.length).toBeGreaterThan(0); // ancora: o painel tem controles
   const semCaixa = alvos.filter((a) => !a.temCaixa);
   expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), 'alvo no DOM sem caixa tocável').toEqual([]);
   for (const a of alvos) {
     expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
   }
 
-  await page.getByRole('button', { name: 'Conferir' }).click();
+  await page.locator('#painel-conferir li[data-id="alvo-1"]').getByRole('button', { name: 'Conferir' }).click();
 
-  await expect.poll(() => patches.length).toBe(1);
-  expect(patches[0]?.corpo).toMatchObject({ efetivada: true });
-  expect(patches[0]?.url).toContain('alvo-1'); // a linha CERTA, nao qualquer uma
+  await expect.poll(() => chamadas.length).toBe(1);
+  expect(chamadas[0]).toMatchObject({ p_transacao: 'alvo-1', p_valor: 10, p_data: null, p_conta: 'c1' });
+  // E NENHUM PATCH de `efetivada` na mão: a baixa é a única escrita.
+  expect(patches).toEqual([]);
 });
 
-// Task 4 (re-revisão obrigatória): as 3 rotas ANTIGAS viraram redirects para
-// `PendenciasPage`, na sub-aba certa — este é o assert dedicado que prova o
-// deep link antigo aterrissando no lugar certo (as 3 provas acima já testam
-// o conteúdo via a rota NOVA; esta prova o REDIRECT em si, nas 3 direções).
-test('deep link antigo de A pagar/A receber/Conferência redireciona para a sub-aba certa de Pendências', async ({
+// Os deep links ANTIGOS, no preview — o assert dedicado que prova cada um
+// aterrissando no lugar certo (as provas acima testam o conteúdo pela rota
+// canônica; esta prova o REDIRECT em si). Os três de aba fixa vieram da Task 4;
+// o QUARTO (`/__preview/empresa-pendencias`) é da T23 e PRESERVA a aba e o
+// `?baixa=` (ruling R2) — favorito salvo em "Receber" não cai em "Pagar".
+const DEEP_LINKS_DO_PREVIEW: ReadonlyArray<readonly [string, RegExp, string]> = [
+  ['/__preview/empresa-pagar', /\/__preview\/empresa-contas\?aba=pagar$/, 'pagar'],
+  ['/__preview/empresa-receber', /\/__preview\/empresa-contas\?aba=receber$/, 'receber'],
+  ['/__preview/empresa-conferencia', /\/__preview\/empresa-contas\?aba=conferir$/, 'conferir'],
+  ['/__preview/empresa-pendencias', /\/__preview\/empresa-contas\?aba=pagar$/, 'pagar'],
+  ['/__preview/empresa-pendencias?aba=pagar', /\/__preview\/empresa-contas\?aba=pagar$/, 'pagar'],
+  ['/__preview/empresa-pendencias?aba=receber', /\/__preview\/empresa-contas\?aba=receber$/, 'receber'],
+  ['/__preview/empresa-pendencias?aba=conferir', /\/__preview\/empresa-contas\?aba=conferir$/, 'conferir'],
+  ['/__preview/empresa-pendencias?aba=conferir&baixa=t-9', /\/__preview\/empresa-contas\?aba=conferir&baixa=t-9$/, 'conferir'],
+];
+
+test('deep link antigo (A pagar/A receber/Conferência/Pendências) redireciona para a sub-aba certa de Contas', async ({
   page,
 }) => {
-  await mockarSetoresVazio(page);
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-  });
-
-  await page.goto(`${BASE}/__preview/empresa-pagar`);
-  await expect(page).toHaveURL(/\/__preview\/empresa-pendencias\?aba=pagar$/);
-  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PendenciasPage` não desenha mais o próprio <h1>. `[data-pendencias]`
-  // (raiz da página) é a âncora "carregou" que sobra.
-  await expect(page.locator('[data-pendencias]')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
-
-  await page.goto(`${BASE}/__preview/empresa-receber`);
-  await expect(page).toHaveURL(/\/__preview\/empresa-pendencias\?aba=receber$/);
-  await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
-
-  await page.goto(`${BASE}/__preview/empresa-conferencia`);
-  await expect(page).toHaveURL(/\/__preview\/empresa-pendencias\?aba=conferir$/);
-  await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
+  await montarBloco2(page, []);
+  for (const [origem, destino, aba] of DEEP_LINKS_DO_PREVIEW) {
+    await page.goto(`${BASE}${origem}`);
+    await expect(page, `deep link ${origem}`).toHaveURL(destino);
+    // `/__preview/*` monta a casca sem sessão; `[data-pendencias]` é a âncora
+    // "carregou". A aba pelo `id`, não pelo papel: com `?baixa=` o diálogo
+    // modal tira o fundo da árvore de acessibilidade.
+    await expect(page.locator('[data-pendencias]')).toBeAttached();
+    await expect(page.locator(`#aba-${aba}`), `aba de ${origem}`).toHaveAttribute('aria-selected', 'true');
+  }
 });
 
 // DRE (2.3 apuração da DRE gerencial). A soma em si já é provada, com mutação,
@@ -410,7 +386,7 @@ test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (1
   const linhaUrgente = page.getByRole('link', { name: /Aluguel/ });
   await expect(linhaUrgente).toContainText('em 4d');
   await expect(linhaUrgente).toContainText('R$ 300,00');
-  await expect(linhaUrgente).toHaveAttribute('href', '/empresa/pendencias?aba=pagar');
+  await expect(linhaUrgente).toHaveAttribute('href', '/empresa/contas?aba=pagar');
 
   const linhaTranquila = page.getByRole('link', { name: /Energia/ });
   await expect(linhaTranquila).toContainText('em 22d');
@@ -424,7 +400,7 @@ test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (1
   // Título "a receber" leva para a sub-aba certa (`?aba=receber`), diferente
   // da de "a pagar" acima.
   const linhaReceber = page.getByRole('link', { name: /Cliente Y/ });
-  await expect(linhaReceber).toHaveAttribute('href', '/empresa/pendencias?aba=receber');
+  await expect(linhaReceber).toHaveAttribute('href', '/empresa/contas?aba=receber');
 
   // Fita de caixa (fase FitaCaixa, 02/09): mostra o MÊS ATIVO, com a DATA do
   // lançamento ("05 AGO"), não mais a hora de registro. O pendente de julho

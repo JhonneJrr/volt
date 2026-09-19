@@ -24,6 +24,11 @@
  */
 import { expect, test } from 'playwright/test';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
+import {
+  bloquearRestNaoMockado,
+  interceptarTitulosEmAberto,
+  interceptarTitulosPorFaixa,
+} from '../visual/helpers/mock-rest';
 
 // Congela o relógio no mês dos mocks: `LancamentosPage` recorta pelo MÊS
 // CORRENTE (`periodoDoMesCorrente`) — sem isto o teste apodrece sozinho
@@ -112,7 +117,7 @@ async function mockarDependenciasDeLancamentos(page: import('playwright/test').P
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
-  // Task 8: `LancamentosPage`/`PendenciasPage` passaram a chamar
+  // Task 8: `LancamentosPage` e o bloco 2 de Contas chamam
   // `useSetores(espacoId)` — vazio aqui é aditivo, mesmo raciocínio do mock
   // de `orcamentos` acima.
   await page.route('**/rest/v1/setores*', (route) =>
@@ -131,6 +136,10 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
   let corpoEnviado: unknown = null;
 
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  //  T23: as consequências aterrissam na tela ÚNICA de Contas (seis blocos).
+  //  Rede de contenção PRIMEIRO: o que ficar sem mock é abortado, nunca vai
+  //  à produção.
+  await bloquearRestNaoMockado(page);
   await mockarDependenciasDeLancamentos(page);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     if (route.request().method() === 'POST') {
@@ -148,6 +157,23 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
       body: JSON.stringify(filtrarPorQuery(url, itens)),
     });
   });
+
+  //  T23: o bloco 2 de Contas lê a VIEW `titulos_em_aberto` (projeção da MESMA
+  //  tabela, lida a cada pedido, então o lançamento criado abaixo aparece sem
+  //  baixa nenhuma) e os TOTAIS da RPC `titulos_por_faixa`, apurados dos
+  //  mesmos títulos — não mais `transacoes?efetivada=eq.false`.
+  const titulosDaView = () =>
+    itens
+      .filter((t) => !t.efetivada)
+      .map((t) => ({
+        id: String(t.id),
+        tipo: t.tipo as 'entrada' | 'saida',
+        data: String(t.data),
+        valor: Number(t.valor),
+        descricao: String(t.descricao ?? ''),
+      }));
+  await interceptarTitulosEmAberto(page, titulosDaView);
+  await interceptarTitulosPorFaixa(page, titulosDaView, '2026-08-15');
 
   // --- 1) Cria o lançamento marcado como pendente, na linha rápida ---
   await page.goto('/__preview/empresa-lancamentos');
@@ -184,10 +210,10 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
   // sem spread de `input`).
   expect('pendente' in (corpoEnviado as Record<string, unknown>)).toBe(false);
 
-  // --- 2) A CONSEQUÊNCIA: aparece em "Pendências", sub-aba Pagar ---
-  // `/__preview/empresa-pagar` (deep link ANTIGO) agora é um redirect (Task
-  // 4) para `PendenciasPage` na sub-aba certa — "A pagar" deixou de ser uma
-  // tela própria, virou `?aba=pagar`.
+  // --- 2) A CONSEQUÊNCIA: aparece em "A pagar" (bloco 2 de Contas) ---
+  // `/__preview/empresa-pagar` (deep link ANTIGO) é um redirect (Task 4) que,
+  // desde a T23, leva à tela única de Contas na sub-aba certa — "A pagar"
+  // deixou de ser uma tela própria, virou `?aba=pagar`.
   await page.goto('/__preview/empresa-pagar');
   await expect(page).toHaveURL(/\?aba=pagar$/);
   await expect(page.locator('[data-pendencias]')).toBeVisible();
@@ -195,13 +221,14 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
   await expect(page.getByText('Aluguel de setembro')).toBeVisible(); // não fica "Nenhuma conta em aberto"
   await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 300,00');
 
-  // --- 3) A CONSEQUÊNCIA: aparece em "Pendências", sub-aba Conferir ---
+  // --- 3) A CONSEQUÊNCIA: aparece em "Conferir" (bloco 2 de Contas) ---
   await page.goto('/__preview/empresa-conferencia');
   await expect(page).toHaveURL(/\?aba=conferir$/);
   await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Aluguel de setembro')).toBeVisible(); // não fica "Nada pendente de conferência"
-  await expect(page.getByRole('button', { name: 'Conferir' })).toBeVisible();
+  // Escopado ao painel da sub-aba (T23): a tela única tem outros blocos.
+  await expect(page.locator('#painel-conferir').getByRole('button', { name: 'Conferir' })).toBeVisible();
 });
 
 test('sem marcar o checkbox, o lançamento continua liquidado — comportamento de sempre', async ({ page }) => {

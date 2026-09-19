@@ -15,7 +15,7 @@ import { join, relative } from 'node:path';
 import { expect, test } from 'playwright/test';
 import { itensParaNav } from '../src/features/empresa/itensDeNavegacao';
 import { paths } from '../src/routes/paths';
-import { destinoDeTitulo } from '../src/features/empresa/destinoDeTitulo';
+import { destinoDeTitulo, destinoPreservandoAba } from '../src/features/empresa/destinoDeTitulo';
 
 function lerFonte(...partes: string[]): string {
   return readFileSync(join(process.cwd(), 'src', ...partes), 'utf8');
@@ -122,24 +122,34 @@ test('(b) a medicao de --alerta aponta para uma rota que RENDERIZA a faixa, nao 
  * `TitulosPage.tsx`) e ja quebraram uma vez. A fase Contas acrescenta o
  * QUARTO: `empresaPendencias` vira redirect para `empresaContas`.
  *
- * 🔴 `DESTINO_DOS_DEEP_LINKS` e a UNICA linha que a T23 edita aqui. O teste
+ * 🔴 `DESTINO_DOS_DEEP_LINKS` e o ponto unico do destino. O teste
  * dedicado de browser (`visual/empresa-vistas.spec.ts:174-197`) continua
  * existindo e provando a navegacao de verdade; este aqui pega o esquecimento
  * em 2 segundos, e nomeia QUAL rota ficou para tras.
  */
-const DESTINO_DOS_DEEP_LINKS = paths.empresaPendencias; // T23: paths.empresaContas
+const DESTINO_DOS_DEEP_LINKS = paths.empresaContas;
 const DEEP_LINKS_ANTIGOS: ReadonlyArray<readonly [string, string]> = [
   [paths.empresaPagar, 'pagar'],
   [paths.empresaReceber, 'receber'],
   [paths.empresaConciliacao, 'conferir'],
-  // T23 acrescenta: [paths.empresaPendencias, 'pagar']
+];
+/**
+ * 🔴 O QUARTO destino (T23): `empresaPendencias`, e o par de preview. Ele NAO
+ * e um `<Navigate>` de aba fixa como os tres de cima: `/empresa/pendencias`
+ * ja carregava `?aba=pagar|receber|conferir` (e `?baixa=`), e um favorito
+ * salvo em "Receber" nao pode cair em "Pagar" (ruling R2 da T23). Quem o
+ * serve e `RedirecionarPreservandoAba`, que repassa a busca inteira.
+ */
+const DEEP_LINKS_QUE_PRESERVAM_A_BUSCA: ReadonlyArray<readonly [string, string]> = [
+  ['empresaPendencias', 'empresaContas'],
+  ['previewEmpresaPendencias', 'previewEmpresaContas'],
 ];
 
 test('(c) todo deep link antigo tem <Navigate> para o destino vigente, com ?aba=', () => {
   const router = lerFonte('routes', 'router.tsx');
   // Ancora positiva: o arquivo lido e o router mesmo, e a rota-destino existe.
   expect(router).toContain('RequerModoEmpresa');
-  expect(router).toContain('paths.empresaPendencias');
+  expect(router).toContain('paths.empresaContas');
 
   for (const [origem, aba] of DEEP_LINKS_ANTIGOS) {
     const nome = Object.entries(paths).find(([, v]) => v === origem)?.[0];
@@ -164,20 +174,48 @@ test('(c) todo deep link antigo tem <Navigate> para o destino vigente, com ?aba=
   }
 });
 
+test('(c) o QUARTO deep link (Pendencias) redireciona para Contas PRESERVANDO a busca', () => {
+  const router = lerFonte('routes', 'router.tsx');
+  for (const [origem, destino] of DEEP_LINKS_QUE_PRESERVAM_A_BUSCA) {
+    const objeto = extrairObjetoDaRota(router, origem);
+    // Ancora positiva: a rota continua existindo (um favorito antigo nao pode dar 404).
+    expect(objeto, `a rota paths.${origem} sumiu de router.tsx -- link salvo daria 404`).toBeTruthy();
+    expect(
+      objeto,
+      `paths.${origem} nao usa RedirecionarPreservandoAba -- um <Navigate> de aba fixa perde ?aba= e ?baixa=`,
+    ).toContain('<RedirecionarPreservandoAba');
+    expect(objeto).toContain(`para={paths.${destino}}`);
+    expect(objeto).toContain('abaPadrao="pagar"');
+  }
+});
+
+test('(c) a URL do quarto redirect preserva ?aba= e ?baixa= em cada variante', () => {
+  const base = paths.empresaContas;
+  // Cada aba valida sobrevive.
+  expect(destinoPreservandoAba(base, '?aba=pagar', 'pagar')).toBe(`${base}?aba=pagar`);
+  expect(destinoPreservandoAba(base, '?aba=receber', 'pagar')).toBe(`${base}?aba=receber`);
+  expect(destinoPreservandoAba(base, '?aba=conferir', 'pagar')).toBe(`${base}?aba=conferir`);
+  // Sem aba (o link da nav antiga) cai no padrao.
+  expect(destinoPreservandoAba(base, '', 'pagar')).toBe(`${base}?aba=pagar`);
+  // Aba desconhecida nao vira ?aba=lixo: cai no padrao, no mesmo lugar.
+  expect(destinoPreservandoAba(base, '?aba=lixo', 'pagar')).toBe(`${base}?aba=pagar`);
+  // ?baixa= (o dialogo de baixa) viaja junto, com a aba.
+  expect(destinoPreservandoAba(base, '?aba=receber&baixa=t-1', 'pagar')).toBe(`${base}?aba=receber&baixa=t-1`);
+  expect(destinoPreservandoAba(base, '?baixa=t-1', 'pagar')).toBe(`${base}?baixa=t-1&aba=pagar`);
+});
+
 /**
- * (d) A nav. Hoje 14 itens com `gerir_pessoas` (13 + Hierarquia); a absorcao
- * tira "Pendencias" e o numero cai para 13, e "Contas" sobe do 4o para o 3o
- * lugar — o que muda a ORDEM DE FOCO POR TAB provada em
- * `nav-retratil.spec.ts:122-127` ("3o item de itensParaNav").
+ * (d) A nav. Eram 14 itens com `gerir_pessoas` (13 + Hierarquia); a absorcao
+ * (T23) tirou "Pendencias" e o numero caiu para 13, e "Contas" subiu do 4o
+ * para o 3o lugar — o que muda a ORDEM DE FOCO POR TAB provada em
+ * `nav-retratil.spec.ts` ("N-esimo item de itensParaNav").
  *
  * A contagem sozinha e satisfeita por QUALQUER item novo. Por isso o contrato
  * aqui e a LISTA ORDENADA, nao o numero.
  */
 const ROTULOS_DA_NAV: readonly string[] = [
-  'Painel', 'Lançamentos', 'Pendências', 'Contas', 'Comercial', 'Vendas',
-  'Contratos', 'Faturamento', 'Suporte', 'DRE', 'Análises', 'Orçamento',
-  'Consultor', 'Hierarquia',
-  // T23 remove 'Pendências' desta lista e de `itensDeNavegacao.ts`.
+  'Painel', 'Lançamentos', 'Contas', 'Comercial', 'Vendas', 'Contratos',
+  'Faturamento', 'Suporte', 'DRE', 'Análises', 'Orçamento', 'Consultor', 'Hierarquia',
 ];
 
 test('(d) a nav tem exatamente estes rotulos, nesta ordem', () => {
@@ -250,6 +288,10 @@ const PADROES_DE_MONTAGEM_MANUAL: readonly RegExp[] = [
   /\$\{paths\.empresaPendencias\}/,
   /['"`]\/empresa\/pendencias\b/,
   /paths\.empresaPendencias[\s\S]{0,60}\?aba=/,
+  // T23: o destino passou a ser Contas. Mesmos tres formatos, sobre a rota nova.
+  /\$\{paths\.empresaContas\}\?aba=/,
+  /['"`]\/empresa\/contas\?aba=/,
+  /paths\.empresaContas[\s\S]{0,60}\?aba=/,
 ];
 
 /**
@@ -267,9 +309,9 @@ function semComentarios(codigo: string): string {
 
 test('(e) o destino de um titulo pendente sai de UMA funcao, e a Agenda usa ela', () => {
   // Ancora positiva: a funcao devolve os tres deep links de hoje.
-  expect(destinoDeTitulo('pagar')).toBe(`${paths.empresaPendencias}?aba=pagar`);
-  expect(destinoDeTitulo('receber')).toBe(`${paths.empresaPendencias}?aba=receber`);
-  expect(destinoDeTitulo('conferir')).toBe(`${paths.empresaPendencias}?aba=conferir`);
+  expect(destinoDeTitulo('pagar')).toBe(`${paths.empresaContas}?aba=pagar`);
+  expect(destinoDeTitulo('receber')).toBe(`${paths.empresaContas}?aba=receber`);
+  expect(destinoDeTitulo('conferir')).toBe(`${paths.empresaContas}?aba=conferir`);
 
   const definicao = lerFonte('features', 'empresa', 'destinoDeTitulo.ts');
   expect(definicao).toContain('export function destinoDeTitulo(');
@@ -299,4 +341,44 @@ test('(e) o destino de um titulo pendente sai de UMA funcao, e a Agenda usa ela'
   // de fato USA destinoDeTitulo, senao a Agenda ficaria sem link nenhum).
   const agenda = lerFonte('features', 'empresa', 'components', 'graficos', 'AgendaVencimentos.tsx');
   expect(agenda).toContain('destinoDeTitulo(');
+});
+
+/**
+ * (a-e) O fecho da absorcao (T23). Os tripwires acima provam cada amarra; este
+ * prova que NADA de Pendencias sobrou: nem o arquivo, nem quem o importe, nem
+ * o item de nav, nem o destino antigo do deep link.
+ */
+test('(a-e) a absorcao esta COMPLETA: Pendencias sumiu do codigo, da nav e das rotas', () => {
+  // (a) o arquivo sumiu...
+  const paginas = readdirSync(join(process.cwd(), 'src', 'features', 'empresa', 'pages'));
+  expect(paginas.length).toBeGreaterThanOrEqual(8); // ancora positiva
+  expect(paginas).toContain('ContasPage.tsx');
+  expect(paginas).not.toContain('PendenciasPage.tsx');
+
+  // ...e ninguem o importa mais: nem o router, nem o `lazy.ts`.
+  const router = lerFonte('routes', 'router.tsx');
+  expect(router).toContain('ContasPage');
+  expect(router).not.toContain('PendenciasPage');
+  const lazy = lerFonte('features', 'empresa', 'lazy.ts');
+  expect(lazy).toContain('ContasPage');
+  expect(lazy).not.toContain('PendenciasPage');
+
+  // Nenhum CODIGO de app/src cita o identificador (prosa em comentario pode
+  // contar a historia; um `lazy(() => import('./pages/PendenciasPage'))`
+  // esquecido so quebraria em runtime, na primeira visita).
+  const todos = arquivosFonte(RAIZ_SRC);
+  expect(todos.length).toBeGreaterThan(50); // ancora positiva: a varredura leu o src
+  const citam = todos
+    .filter((c) => /\bPendenciasPage\b/.test(semComentarios(readFileSync(c, 'utf8'))))
+    .map((c) => relative(RAIZ_SRC, c));
+  expect(citam, `codigo ainda referencia PendenciasPage: ${citam.join(', ')}`).toEqual([]);
+
+  // (d) a nav perdeu o item, e "Contas" subiu para o 3o lugar.
+  const rotulos = itensParaNav(true).map((i) => i.rotulo);
+  expect(rotulos).toContain('Contas');
+  expect(rotulos).not.toContain('Pendências');
+  expect(rotulos[2]).toBe('Contas');
+
+  // (e) o destino do deep link passou a ser Contas.
+  expect(destinoDeTitulo('receber')).toBe(`${paths.empresaContas}?aba=receber`);
 });

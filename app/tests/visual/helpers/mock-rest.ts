@@ -1,4 +1,5 @@
 import type { Page } from 'playwright/test';
+import { diasAteVencer, faixaDe } from '../../../src/lib/aging';
 
 /** Faz a página importar um módulo `mock.ts` do próprio servidor de dev (Vite serve TS transformado). */
 export async function importarMock<T>(page: Page, caminhoAbsoluto: string): Promise<T> {
@@ -116,6 +117,43 @@ export async function interceptarTitulosEmAberto(
       .filter((l) => !porId || `eq.${l.id}` === porId)
       .sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(linhas) });
+  });
+}
+
+// `public.titulos_por_faixa(p_tipo)` (0068) -- os BALDES do bloco 2 de Contas,
+// apurados do lado do mock com a MESMA regra do banco: soma do SALDO (nunca o
+// face) dos títulos não efetivados daquele tipo, por faixa de vencimento
+// relativa a `hojeISO`. T23: a tela única lê a view (as linhas) e esta RPC (os
+// totais); um teste que servisse só a view veria as linhas caírem em "fora
+// das faixas apuradas" e total zero.
+//
+// `titulos` pode ser FUNÇÃO (lida a cada pedido), como em
+// `interceptarTitulosEmAberto`. `atrasoMs` segura a resposta (prova de
+// esqueleto de carregamento).
+export async function interceptarTitulosPorFaixa(
+  page: Page,
+  titulos: TituloEmAbertoDoMock[] | (() => TituloEmAbertoDoMock[]),
+  hojeISO: string,
+  atrasoMs = 0,
+): Promise<void> {
+  await page.route('**/rest/v1/rpc/titulos_por_faixa*', async (route) => {
+    const { p_tipo } = (route.request().postDataJSON() ?? {}) as { p_tipo?: string };
+    const baldes = new Map<string, { quantidade: number; centavos: number }>();
+    for (const t of (typeof titulos === 'function' ? titulos() : titulos)) {
+      if (t.tipo !== p_tipo || t.efetivada) continue;
+      const faixa = faixaDe(diasAteVencer(t.data, hojeISO));
+      const b = baldes.get(faixa) ?? { quantidade: 0, centavos: 0 };
+      b.quantidade += 1;
+      b.centavos += Math.round((t.saldo ?? t.valor) * 100);
+      baldes.set(faixa, b);
+    }
+    const corpo = [...baldes].map(([faixa, b]) => ({
+      faixa,
+      quantidade: b.quantidade,
+      total: (b.centavos / 100).toFixed(2),
+    }));
+    if (atrasoMs > 0) await new Promise((r) => setTimeout(r, atrasoMs));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(corpo) });
   });
 }
 

@@ -12,12 +12,18 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+
+// Os itens da nav com `gerir_pessoas`, DERIVADOS de `itensParaNav` (T23): a
+// absorção de Pendências por Contas levou a lista de 14 para 13, e um número
+// cravado transforma cada absorção em "teste vermelho que ninguém entende".
+const ITENS_DA_NAV = itensParaNav(true).length;
 
 const EMPRESA_ID = 'empresa-nav-gaveta';
 
-/** O item usado como cobaia de rótulo (T20, rede da absorção, ponto d). T23
- *  troca para 'Contas' quando Pendências for absorvida. */
-const ITEM_DO_FOCO = 'Pendências';
+/** O item usado como cobaia de rótulo (T20, rede da absorção, ponto d). Desde a
+ *  T23 é 'Contas' (Pendências foi absorvida). */
+const ITEM_DO_FOCO = 'Contas';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
@@ -33,7 +39,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('o véu cobre o conteúdo e o clique nele fecha a Gaveta', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
 
   const nav = page.locator('[data-nav-empresa]');
@@ -50,7 +56,7 @@ test('o véu cobre o conteúdo e o clique nele fecha a Gaveta', async ({ page })
 });
 
 test('Esc fecha a Gaveta e devolve o foco ao botão que a abriu', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   const abrir = page.getByRole('button', { name: 'Abrir navegação' });
   await abrir.click();
   await expect(page.locator('[data-nav-empresa]')).toBeInViewport();
@@ -71,7 +77,7 @@ test('Esc fecha a Gaveta e devolve o foco ao botão que a abriu', async ({ page 
 // focável visível, um Tab volta para o PRIMEIRO — e vice-versa com
 // Shift+Tab — sem nunca precisar do documento inteiro.
 test('com a Gaveta aberta o foco entra nela e o Tab não escapa (contenção real)', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeInViewport();
@@ -96,7 +102,7 @@ test('com a Gaveta aberta o foco entra nela e o Tab não escapa (contenção rea
 });
 
 test('navegar por um item fecha a Gaveta', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
   await page.getByRole('link', { name: 'DRE' }).click();
 
@@ -132,7 +138,7 @@ test('navegar por um item fecha a Gaveta', async ({ page }) => {
 // posicionado — o bug real) mede `y: -600` depois de rolar 600px; um `<nav>`
 // `fixed` mede `y: 0`, ancorado na viewport como devia.
 test('rolar a página com a Gaveta aberta não tira o painel da viewport', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   // Garante altura suficiente para rolar de verdade, independente de quanto
   // conteúdo a página real tem (a rede está mockada com listas vazias).
   await page.evaluate(() => {
@@ -157,7 +163,7 @@ test('rolar a página com a Gaveta aberta não tira o painel da viewport', async
 });
 
 test('com a Gaveta FECHADA, o nav fica inalcançável por teclado (inert/aria-hidden)', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).not.toBeInViewport();
   // `not.toBeInViewport()` acima passa mesmo ANTES do React terminar de
@@ -165,7 +171,7 @@ test('com a Gaveta FECHADA, o nav fica inalcançável por teclado (inert/aria-hi
   // filhos) — sem esperar os itens existirem, o `page.evaluate` abaixo corre
   // risco de rodar contra um `<nav>` ainda vazio (`querySelector` devolvendo
   // `null`). Ancorar nos 11 `<a>` antes de medir torna o teste determinístico.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toHaveCount(1);
 
   // O primeiro item da barra não deve ser alcançável por Tab a partir do topo.
@@ -189,7 +195,7 @@ test('com "recolhida" persistido true no localStorage, a Gaveta ainda mostra o t
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('volt.nav.empresa.recolhida', '1'));
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeInViewport();
@@ -199,9 +205,9 @@ test('com "recolhida" persistido true no localStorage, a Gaveta ainda mostra o t
   // com o toggle em pílula se `recolhida` nunca chegasse a `true`). Escopado
   // para excluir `[data-dica]`: com `recolhida=true`, `ItemDaNav` monta o
   // `<span data-dica>` do tooltip incondicionalmente (só o CSS de REVELAÇÃO
-  // é `lg:`-gated) — o MESMO texto "Pendências" existe duas vezes no DOM
+  // é `lg:`-gated) — o MESMO texto do rótulo existe duas vezes no DOM
   // abaixo de `lg:`, e só uma delas é a visível.
-  const rotuloVisivel = nav.getByRole('link', { name: ITEM_DO_FOCO }).locator('span:not([data-dica])');
+  const rotuloVisivel = nav.getByRole('link', { name: ITEM_DO_FOCO }).locator('span:not([data-dica])').first();
   await expect(rotuloVisivel).toBeVisible();
 
   // Pílula = 60×36px; a variante 'trilha' seria 40×44px — a largura já
@@ -220,7 +226,7 @@ test('com "recolhida" persistido true no localStorage, a Gaveta ainda mostra o t
 test('redimensionar para ≥1024px com a Gaveta aberta fecha ela sozinha (o trap de Tab não fica preso)', async ({
   page,
 }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeInViewport();
@@ -269,7 +275,7 @@ test('em viewport baixa (360×600), a Gaveta rola internamente e o toggle de tem
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 600 });
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeInViewport();
@@ -277,7 +283,7 @@ test('em viewport baixa (360×600), a Gaveta rola internamente e o toggle de tem
   // `gerir_pessoas`): o pior caso ficou MAIOR que os 608px que a tabela do
   // documento mediu com 9, o que só reforça o transbordamento que este teste
   // reproduz em 360×600.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
 
   // O `<nav>` precisa ter `overflow-y: auto` computado — sem isso o

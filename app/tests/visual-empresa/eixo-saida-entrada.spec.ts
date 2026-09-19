@@ -32,7 +32,11 @@
  */
 import { expect, test } from 'playwright/test';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
-import { interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
+import {
+  bloquearRestNaoMockado,
+  interceptarTitulosEmAberto,
+  interceptarTitulosPorFaixa,
+} from '../visual/helpers/mock-rest';
 
 // Congela o relógio no mês dos mocks: `LancamentosPage` recorta pelo MÊS
 // CORRENTE (`periodoDoMesCorrente`) — sem isto o teste apodrece sozinho
@@ -142,7 +146,7 @@ async function mockarDependenciasDeLancamentos(page: import('playwright/test').P
   await page.route('**/rest/v1/aportes*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
-  // Task 8: `LancamentosPage`/`PendenciasPage` passaram a chamar
+  // Task 8: `LancamentosPage` e o bloco 2 de Contas chamam
   // `useSetores(espacoId)` — vazio aqui é aditivo, mesmo raciocínio das
   // rotas de `metas`/`aportes` acima.
   await page.route('**/rest/v1/setores*', (route) =>
@@ -160,6 +164,10 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   let corpoEnviado: unknown = null;
 
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  //  T23: a consequência do passo 3 aterrissa na tela ÚNICA de Contas, que
+  //  monta seis blocos. A rede de contenção é a PRIMEIRA rota (a de menor
+  //  prioridade): o que ficar sem mock é abortado, nunca vai à produção.
+  await bloquearRestNaoMockado(page);
   await mockarDependenciasDeLancamentos(page);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     if (route.request().method() === 'POST') {
@@ -182,7 +190,7 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   // `transacoes?efetivada=eq.false`. A view é projeção da MESMA tabela: lida a
   // cada pedido a partir de `itens`, o lançamento criado abaixo aparece nela
   // sem baixa nenhuma (`saldo === valor`), como no banco.
-  await interceptarTitulosEmAberto(page, () =>
+  const titulosDaView = () =>
     itens
       .filter((t) => !t.efetivada)
       .map((t) => ({
@@ -191,8 +199,11 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
         data: String(t.data),
         valor: Number(t.valor),
         descricao: String(t.descricao ?? ''),
-      })),
-  );
+      }));
+  await interceptarTitulosEmAberto(page, titulosDaView);
+  //  T23: o bloco 2 de Contas tira os TOTAIS da RPC `titulos_por_faixa`
+  //  (somados no banco), apurados aqui dos MESMOS títulos da view.
+  await interceptarTitulosPorFaixa(page, titulosDaView, '2026-08-15');
 
   // --- 1) Cria a entrada, pela linha rápida (Task 2) ---
   await page.goto('/__preview/empresa-lancamentos');
@@ -281,9 +292,9 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   const corSaida = await linhaSaida.locator('span.num').evaluate((el) => getComputedStyle(el).color);
   expect(corEntrada).not.toBe(corSaida);
 
-  // --- 3) A CONSEQUÊNCIA (Step 6): aparece em "Pendências", sub-aba Receber ---
-  // `/__preview/empresa-receber` (deep link ANTIGO) agora é um redirect
-  // (Task 4) para `PendenciasPage` na sub-aba certa.
+  // --- 3) A CONSEQUÊNCIA (Step 6): aparece em "A receber" (bloco 2 de Contas) ---
+  // `/__preview/empresa-receber` (deep link ANTIGO) é um redirect (Task 4)
+  // que, desde a T23, leva à tela única de Contas, na sub-aba certa.
   await page.goto('/__preview/empresa-receber');
   await expect(page).toHaveURL(/\?aba=receber$/);
   await expect(page.locator('[data-pendencias]')).toBeVisible();
@@ -310,7 +321,7 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   await expect(cartaoAgenda.getByText('(12.1–12.3)')).toBeVisible(); // âncora: achou o card certo
   const linhaAgenda = cartaoAgenda.getByRole('link', { name: /Venda de setembro/ });
   await expect(linhaAgenda).toContainText('R$ 500,00');
-  await expect(linhaAgenda).toHaveAttribute('href', '/empresa/pendencias?aba=receber');
+  await expect(linhaAgenda).toHaveAttribute('href', '/empresa/contas?aba=receber');
 });
 
 /**

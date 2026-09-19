@@ -32,18 +32,6 @@ export const HierarquiaPage = lazy(() =>
 );
 
 /**
- * `PendenciasPage` (Task 3) — serve `empresaPendencias`. Absorve as três
- * telas que existiam antes (`TitulosPage`, parametrizada por `tipo`, e
- * `ConferenciaPage`) num item só de sub-abas; a Task 4 apagou as duas e
- * trocou as rotas antigas por redirects pra cá. Mesmo raciocínio de
- * code-splitting de `HierarquiaPage` acima: fora do barril estático, `lazy()`
- * próprio.
- */
-export const PendenciasPage = lazy(() =>
-  import('./pages/PendenciasPage').then((m) => ({ default: m.PendenciasPage })),
-);
-
-/**
  * `DrePage` (Task 5) — serve `empresaDre`. Mesmo raciocínio de code-splitting
  * de `HierarquiaPage`/`TitulosPage`/`ConferenciaPage` acima: fora do barril
  * estático, `lazy()` próprio.

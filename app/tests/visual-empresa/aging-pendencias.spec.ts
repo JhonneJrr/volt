@@ -4,7 +4,16 @@
  * na Task 6) e ganha edição inline (`ListaDeLancamentos.edicaoInline`, a
  * mesma prop que `LancamentosPage` já usa desde a Fase 3).
  *
- * Rota REAL (`/empresa/pendencias`), sessão FALSA — mesmo padrão de
+ * T23 (fase Contas, 16/09): Pendências virou o bloco 2 de `ContasPage`, a
+ * tela única do Financeiro. As provas deste arquivo são AS MESMAS (faixas,
+ * rótulos, contagem, soma, esqueleto, `useMesAtivo`), na rota nova. O que
+ * mudou por baixo, e só isso mudou aqui: o bloco lê a VIEW
+ * `titulos_em_aberto` e a RPC `titulos_por_faixa` (o total da faixa vem do
+ * banco, sobre o SALDO), não mais `transacoes` pendente; e o interruptor de
+ * pendência é BAIXA TOTAL por `baixar_titulo` (spec §6.3), não mais
+ * `PATCH efetivada: true`.
+ *
+ * Rota REAL (`/empresa/contas`), sessão FALSA — mesmo padrão de
  * `anexo-nota.spec.ts`: `injetarSessaoFake`/`interceptarPerfilAcesso`/
  * `interceptarRest`, nenhuma rede real. REGRA DURA do projeto: nenhum teste
  * cria usuário real.
@@ -23,15 +32,22 @@
  *     Task 10 + FIX ROUND 24/08), não "marcar como efetivada" — o teste
  *     abaixo usa o texto REAL.
  * Ambos preservam a INTENÇÃO do brief (rótulo com contagem/soma; clicar o
- * switch de pendência dispara o PATCH `efetivada: true`).
+ * switch de pendência dispara a escrita — desde a T23, a baixa total).
  */
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
-import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import {
+  interceptarPerfilAcesso,
+  interceptarRest,
+  interceptarTitulosEmAberto,
+  interceptarTitulosPorFaixa,
+} from '../visual/helpers/mock-rest';
+import type { TituloEmAbertoDoMock } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const HOJE = new Date('2026-08-25T12:00:00');
+const HOJE_ISO = '2026-08-25';
 
 const CATEGORIA_DESPESA = {
   id: 'cat-aluguel',
@@ -128,12 +144,26 @@ const SAIDA_A_VENCER = baseTransacao({
   descricao: 'Aluguel de setembro',
 });
 
+/** A linha da VIEW a partir da transação do teste (mesmo id, tipo, data, face e descrição). */
+function comoTitulo(t: Transacao): TituloEmAbertoDoMock {
+  return {
+    id: t.id as string,
+    tipo: t.tipo as 'entrada' | 'saida',
+    data: t.data,
+    valor: t.valor as number,
+    descricao: t.descricao as string,
+    conta_id: t.conta_id as string,
+    efetivada: t.efetivada,
+  };
+}
+
 async function montarPagina(
   page: Page,
   itens: Transacao[],
   opcoes: {
-    onPatch?: (rota: import('playwright/test').Route) => Promise<void> | void;
-    /** Achado da revisão: atraso artificial no GET, para provar que o
+    /** A escrita do interruptor: `rpc/baixar_titulo` (T23). */
+    onBaixa?: (rota: import('playwright/test').Route) => Promise<void> | void;
+    /** Achado da revisão: atraso artificial na apuração, para provar que o
      *  skeleton de carregamento aparece ANTES do conteúdo -- sem isto, o
      *  mock resolve rápido demais para pegar a regressão (o "vazio" piscando
      *  antes do conteúdo real). */
@@ -152,33 +182,34 @@ async function montarPagina(
   await interceptarRest(page, 'contas', [CONTA]);
   await interceptarRest(page, 'orcamentos', []);
   await interceptarRest(page, 'setores', []);
+  // O hoje do espaço (a guarda de período conciliado da baixa o lê).
+  await page.route('**/rest/v1/calendarios_expediente*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fuso: 'America/Sao_Paulo' }) }),
+  );
 
-  await page.route('**/rest/v1/transacoes*', async (rota) => {
-    if (rota.request().method() === 'PATCH') {
-      if (opcoes.onPatch) return opcoes.onPatch(rota);
-      return rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-    }
-    if (opcoes.delayMs) await new Promise((resolver) => setTimeout(resolver, opcoes.delayMs));
-    const url = new URL(rota.request().url());
-    const tipo = url.searchParams.get('tipo');
-    const efetivada = url.searchParams.get('efetivada');
-    const filtrados = itens.filter((t) => {
-      if (tipo !== null && `eq.${t.tipo}` !== tipo) return false;
-      if (efetivada !== null) {
-        const querEfetivada = efetivada === 'eq.true';
-        if (t.efetivada !== querEfetivada) return false;
-      }
-      return true;
+  // O bloco 2: as linhas da VIEW (filtro-aware por `tipo` e `efetivada`) e os
+  // baldes da RPC, apurados dos MESMOS títulos.
+  const titulos = itens.map(comoTitulo);
+  await interceptarTitulosEmAberto(page, titulos);
+  await interceptarTitulosPorFaixa(page, titulos, HOJE_ISO, opcoes.delayMs ?? 0);
+  await page.route('**/rest/v1/rpc/baixar_titulo*', async (rota) => {
+    if (opcoes.onBaixa) return opcoes.onBaixa(rota);
+    return rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ baixa_id: 'b1', saldo_restante: '0.00', efetivada: true }),
     });
-    await rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filtrados) });
   });
 }
+
+/** O h1 da Topbar é "Contas" (com o LED de em desenvolvimento, sr-only). */
+const TITULO_DA_TELA = { level: 1, name: /^Contas/ } as const;
 
 test('as tres sub-abas agrupam por faixa, com contagem e soma no cabecalho', async ({ page }) => {
   await montarPagina(page, [SAIDA_VENCIDA_60_MAIS, SAIDA_VENCIDA_30_A, SAIDA_VENCIDA_30_B, SAIDA_A_VENCER]);
 
-  await page.goto('/empresa/pendencias?aba=pagar');
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await page.goto('/empresa/contas?aba=pagar');
+  await expect(page.getByRole('heading', TITULO_DA_TELA)).toBeVisible();
 
   // Filtra pelo nome: `ListaDeLancamentos` também emite `<h3>` por DIA dentro
   // de cada faixa (`agruparPorDia`) -- sem o filtro, `nth()` pegaria esses
@@ -202,68 +233,80 @@ test('faixa sem titulo NAO aparece', async ({ page }) => {
   });
   await montarPagina(page, [ENTRADA_A_VENCER]);
 
-  await page.goto('/empresa/pendencias?aba=receber');
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await page.goto('/empresa/contas?aba=receber');
+  await expect(page.getByRole('heading', TITULO_DA_TELA)).toBeVisible();
   await expect(page.getByText('Consultoria a receber')).toBeVisible();
   await expect(page.getByRole('heading', { level: 3, name: /Vencido/ })).toHaveCount(0);
 });
 
-test('Pendencias ganha edicao inline -- dar baixa sem trocar de aba (dívida 24)', async ({ page }) => {
-  let patch: Record<string, unknown> | null = null;
+test('A pagar e a receber tem edicao inline -- dar baixa sem trocar de aba (dívida 24)', async ({ page }) => {
+  let baixa: Record<string, unknown> | null = null;
   await montarPagina(page, [SAIDA_VENCIDA_30_A], {
-    onPatch: async (rota) => {
-      patch = rota.request().postDataJSON() as Record<string, unknown>;
-      await rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    onBaixa: async (rota) => {
+      baixa = rota.request().postDataJSON() as Record<string, unknown>;
+      await rota.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ baixa_id: 'b1', saldo_restante: '0.00', efetivada: true }),
+      });
     },
   });
 
-  await page.goto('/empresa/pendencias?aba=pagar');
+  await page.goto('/empresa/contas?aba=pagar');
   await expect(page.getByText('Internet')).toBeVisible();
 
   // Rótulo real do switch (`ListaDeLancamentos.tsx`) -- ver "DESVIOS" acima:
   // "Ainda não foi pago" (saída) / "Ainda não foi recebido" (entrada), não
   // "marcar como efetivada".
   await page.getByRole('switch', { name: /ainda não foi pago|ainda não foi recebido/i }).first().click();
-  await expect.poll(() => patch, 'o PATCH deveria ter saído').not.toBeNull();
-  expect((patch as unknown as Record<string, unknown>).efetivada).toBe(true);
+  // T23 (spec §6.3): dar baixa pelo interruptor é BAIXA TOTAL da linha certa
+  // -- o saldo, na conta do título, com data nula (o banco resolve o hoje do
+  // espaço) --, nunca `efetivada: true` gravado na mão.
+  await expect.poll(() => baixa, 'a baixa deveria ter saído').not.toBeNull();
+  expect(baixa).toMatchObject({ p_transacao: 'saida-30-a', p_valor: 50, p_data: null, p_conta: 'c1' });
 });
 
 test('mostra "Carregando" antes do conteudo -- nunca pisca a mensagem de vazio (achado da revisão)', async ({
   page,
 }) => {
-  // 1.5s de atraso artificial no GET de `transacoes` -- margem folgada para
+  // 1.5s de atraso artificial na apuração do bloco 2 -- margem folgada para
   // a asserção abaixo pegar a janela entre o primeiro paint (`page.goto` não
   // espera a SPA hidratar, só o `load` do documento) e a resposta resolver,
   // sem depender de sorte de timing.
   await montarPagina(page, [SAIDA_VENCIDA_30_A], { delayMs: 1500 });
 
-  await page.goto('/empresa/pendencias?aba=pagar');
-  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await page.goto('/empresa/contas?aba=pagar');
+  await expect(page.getByRole('heading', TITULO_DA_TELA)).toBeVisible();
 
   // Durante o atraso: skeleton de carregamento visível, NUNCA a mensagem de
   // "vazio" (que antes do fix desta revisão aparecia por engano, porque
-  // `itensPreCarregados` sempre é passado -- ver o docblock de
-  // `PendenciasPage.tsx`/`EstadoDaBusca`).
-  await expect(page.locator('[role="status"][aria-live="polite"]').first()).toBeVisible();
+  // `itensPreCarregados` sempre é passado -- ver `EstadoDaBusca` em
+  // `TitulosPorFaixa.tsx`). Escopado ao bloco 2 (T23): a tela única tem
+  // outros blocos, cada um com o próprio esqueleto.
+  const bloco2 = page.locator('[data-bloco="titulos"]');
+  await expect(bloco2.locator('[role="status"][aria-live="polite"]').first()).toBeVisible();
   await expect(page.getByText('Nenhuma conta em aberto')).toHaveCount(0);
   await expect(page.getByText('Internet')).toHaveCount(0);
 
   // Depois do atraso: o conteúdo real chega, o skeleton some.
   await expect(page.getByText('Internet')).toBeVisible();
-  await expect(page.locator('[role="status"][aria-live="polite"]')).toHaveCount(0);
+  await expect(bloco2.locator('[role="status"][aria-live="polite"]')).toHaveCount(0);
 });
 
-test('trocar o mes na topbar NAO esvazia Pendencias -- pendencia e atemporal', async ({ page }) => {
+test('trocar o mes na topbar NAO esvazia A pagar e a receber -- pendencia e atemporal', async ({ page }) => {
   await montarPagina(page, [SAIDA_VENCIDA_60_MAIS, SAIDA_VENCIDA_30_A, SAIDA_VENCIDA_30_B, SAIDA_A_VENCER]);
 
-  await page.goto('/empresa/pendencias?aba=pagar');
+  await page.goto('/empresa/contas?aba=pagar');
   // Âncora positiva de conteúdo carregado -- sem isto, `count()` (que não
   // reespera rede, ao contrário de `expect(...).toHaveText`) pode correr
   // antes do fetch de `transacoes` resolver e contar 0 por corrida.
   await expect(page.getByText('Aluguel de junho')).toBeVisible();
-  const antes = await page.getByRole('listitem').count();
+  // Escopado ao bloco 2 (T23): a tela única tem outras listas (índice de
+  // blocos, contas, posição) que nada têm com a pendência.
+  const itensDoBloco2 = page.locator('[data-bloco="titulos"]').getByRole('listitem');
+  const antes = await itensDoBloco2.count();
   expect(antes).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: /mês anterior/i }).click();
-  await expect(page.getByRole('listitem')).toHaveCount(antes);
+  await expect(itensDoBloco2).toHaveCount(antes);
 });

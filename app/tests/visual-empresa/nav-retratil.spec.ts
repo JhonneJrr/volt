@@ -22,10 +22,10 @@ const CHAVE = 'volt.nav.empresa.recolhida';
 // ninguém entende" (T20, rede da absorção, ponto d).
 const ESPERADOS = itensParaNav(true).length;
 
-/** O item usado como cobaia de rótulo/foco. T23 troca para 'Contas' quando
- *  Pendências for absorvida — `rede-da-absorcao.spec.ts` recusa um rótulo que
+/** O item usado como cobaia de rótulo/foco. Desde a T23 é 'Contas' (Pendências
+ *  foi absorvida) — `rede-da-absorcao.spec.ts` recusa um rótulo que
  *  não esteja mais na nav. */
-const ITEM_DO_FOCO = 'Pendências';
+const ITEM_DO_FOCO = 'Contas';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
@@ -40,8 +40,8 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
-test('sem nada no localStorage: barra ABERTA, 256px, 14 itens com rótulo visível', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+test('sem nada no localStorage: barra ABERTA, 256px, todos os itens com rótulo visível', async ({ page }) => {
+  await page.goto('/empresa/contas');
 
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeVisible();
@@ -56,12 +56,12 @@ test('sem nada no localStorage: barra ABERTA, 256px, 14 itens com rótulo visív
   await expect(itens).toHaveCount(ESPERADOS);
   await expect(nav.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   // Rótulo visível de verdade (não só no DOM) — é o que separa Aberta de Trilha.
-  await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
-  await expect(nav.getByText('Pendências', { exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: ITEM_DO_FOCO })).toBeVisible();
+  await expect(nav.getByText(ITEM_DO_FOCO, { exact: true })).toBeVisible();
 });
 
-test('o botão recolhe para a TRILHA de 48px, com os 14 links ainda no DOM e nomeados', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+test('o botão recolhe para a TRILHA de 48px, com todos os links ainda no DOM e nomeados', async ({ page }) => {
+  await page.goto('/empresa/contas');
 
   const nav = page.locator('[data-nav-empresa]');
   const botao = page.getByRole('button', { name: 'Recolher navegação' });
@@ -75,32 +75,33 @@ test('o botão recolhe para a TRILHA de 48px, com os 14 links ainda no DOM e nom
 
   // O nome acessível SOBREVIVE — `sr-only`, não removido do DOM.
   const itens = nav.locator('a');
-  await expect(itens).toHaveCount(14);
+  await expect(itens).toHaveCount(ESPERADOS);
   await expect(nav.getByRole('link', { name: 'Faturamento' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: ITEM_DO_FOCO })).toBeVisible();
   // …mas o rótulo já não ocupa caixa visível: `sr-only` colapsa a caixa a
   // 1×1px (a técnica padrão de rótulo-só-para-leitor-de-tela) — a caixa
   // renderizada, não `toBeInViewport()` (que mede só interseção geométrica e
   // não enxerga `visibility`/tamanho colapsado), é a medida honesta aqui.
   // Escopado para excluir o `[data-dica]` (o tooltip, também com o texto
-  // "Pendências"), senão o locator bateria em dois `<span>`.
-  const rotulo = nav.getByRole('link', { name: 'Pendências' }).locator('span:not([data-dica])');
+  // o rótulo do item), senão o locator bateria em dois `<span>`.
+  // `.first()`: "Contas" leva o LED de em desenvolvimento (dois `<span>` a
+  // mais, o ponto e o texto sr-only); o primeiro é sempre o rótulo.
+  const rotulo = nav.getByRole('link', { name: ITEM_DO_FOCO }).locator('span:not([data-dica])').first();
   const caixaRotulo = await rotulo.boundingBox();
   expect(caixaRotulo!.width).toBeLessThanOrEqual(1);
   expect(caixaRotulo!.height).toBeLessThanOrEqual(1);
 });
 
 test('na TRILHA cada item continua com pelo menos 44px de altura', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Recolher navegação' }).click();
   await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
 
   const itens = page.locator('[data-nav-empresa] a');
   const total = await itens.count();
-  // 14 desde a fase Suporte (14/09) — não estava na tabela do plano da T10
-  // (buscava só `toHaveCount`), mas é a MESMA contagem de itens da nav e
-  // quebra pelo mesmo motivo.
-  expect(total).toBe(14);
+  // Derivado de `itensParaNav` desde a T23: a absorção de Pendências levou a
+  // nav de 14 para 13, e o número cravado viraria vermelho sem explicação.
+  expect(total).toBe(ESPERADOS);
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   for (let i = 0; i < total; i += 1) {
     const caixa = await itens.nth(i).boundingBox();
@@ -110,7 +111,7 @@ test('na TRILHA cada item continua com pelo menos 44px de altura', async ({ page
 });
 
 test('foco de teclado num item da Trilha revela o tooltip com o nome', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Recolher navegação' }).click();
   await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
 
@@ -137,7 +138,7 @@ test('foco de teclado num item da Trilha revela o tooltip com o nome', async ({ 
   const passos = itensParaNav(true).findIndex((i) => i.rotulo === ITEM_DO_FOCO) + 1;
   expect(passos).toBeGreaterThan(0); // âncora positiva: o item existe na nav
   for (let i = 0; i < passos; i += 1) await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: ITEM_DO_FOCO })).toBeFocused();
+  await expect(page.locator('[data-nav-empresa]').getByRole('link', { name: ITEM_DO_FOCO })).toBeFocused();
   await expect(dica).toBeVisible();
 });
 
@@ -169,7 +170,7 @@ test('Ctrl+B alterna Aberta ↔ Trilha; dentro de um campo de texto NÃO alterna
 });
 
 test('o modo escolhido sobrevive ao reload', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Recolher navegação' }).click();
   await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
   expect(await page.evaluate((c) => localStorage.getItem(c), CHAVE)).toBe('1');
@@ -197,9 +198,9 @@ test('com localStorage indisponível a página carrega ABERTA e não quebra', as
       return setItemOriginal(k, v);
     };
   }, CHAVE);
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ESPERADOS);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Recolher navegação' })).toBeVisible();
 });
@@ -236,7 +237,7 @@ test('com o ACESSOR localStorage lançando em pleno uso, recolher a nav não que
   // e ainda cobre um caso real: alguém pode ficar SEM acesso ao
   // `localStorage` no meio do uso (ex.: o navegador reforça o modo privado,
   // ou uma extensão de privacidade some com a API depois do carregamento).
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeVisible();
   await expect(page.getByRole('button', { name: 'Recolher navegação' })).toBeVisible();
@@ -274,11 +275,11 @@ test('com o ACESSOR localStorage lançando em pleno uso, recolher a nav não que
   // …e a nav segue íntegra: os links continuam no DOM e nomeados.
   await expect(nav.locator('a')).toHaveCount(ESPERADOS);
   await expect(nav.getByRole('link', { name: 'Contratos' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: ITEM_DO_FOCO })).toBeVisible();
 });
 
 test('o item ativo mantém aria-current e a régua de acento nos DOIS modos', async ({ page }) => {
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
 
   for (const recolher of [false, true] as const) {
     if (recolher) {
@@ -313,7 +314,7 @@ test('o item ativo mantém aria-current e a régua de acento nos DOIS modos', as
 // não provaria nada: é `transitionProperty` que precisa virar `'none'`.
 async function medirPropriedadesDeTransicao(page: import('playwright/test').Page) {
   await page.setViewportSize({ width: 800, height: 900 });
-  await page.goto('/empresa/pendencias');
+  await page.goto('/empresa/contas');
   await page.getByRole('button', { name: 'Abrir navegação' }).click();
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav).toBeInViewport();

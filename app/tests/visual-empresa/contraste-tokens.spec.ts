@@ -76,7 +76,12 @@
  */
 import { expect, test } from 'playwright/test';
 import { corDeFundoDe, corDoTextoPintadoDe, razaoDeContraste } from '../visual/helpers/contraste';
-import { interceptarPerfilAcesso, interceptarRest, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
+import {
+  bloquearRestNaoMockado,
+  interceptarPerfilAcesso,
+  interceptarRest,
+  interceptarTitulosEmAberto,
+} from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
@@ -465,12 +470,18 @@ const SAIDA_VENCE_EM_4_DIAS: Transacao = {
  *
  * `FaixaDeAging` é o ÚNICO uso de `--alerta` como TEXTO PLANO no app inteiro,
  * e este par (rota, seletor) é a única cobertura AA dele. A absorção da fase
- * Contas (T23) move a faixa de `PendenciasPage` para `ContasPage`: quando
- * isso acontecer, TROQUE A ROTA AQUI — uma linha — e nada mais.
+ * Contas (T23) moveu a faixa da página de Pendências para o bloco 2 de
+ * `ContasPage` — a rota abaixo é a de Contas desde então.
  * `rede-da-absorcao.spec.ts` (projeto `unit`) falha em segundos se esta
  * constante apontar para uma rota que virou redirect.
+ *
+ * T23: o bloco 2 lê a VIEW `titulos_em_aberto` e a RPC `titulos_por_faixa`
+ * (o total da faixa vem do banco), não mais `transacoes` pendente — o mock
+ * abaixo passou a servir as duas, com o MESMO título. E como a tela única
+ * monta outros cinco blocos, `bloquearRestNaoMockado` é a primeira rota: nada
+ * sem mock sai para o Supabase de produção.
  */
-const ROTA_DA_FAIXA_DE_AGING = '/__preview/empresa-pendencias';
+const ROTA_DA_FAIXA_DE_AGING = '/__preview/empresa-contas';
 const SELETOR_DA_FAIXA_DE_AGING = 'h3.text-alerta';
 const ANCORA_DA_FAIXA_DE_AGING = '[data-pendencias]';
 
@@ -478,17 +489,22 @@ for (const tema of ['claro', 'escuro'] as const) {
   test(`Pendências: contraste AA de --alerta na faixa de aging (tema ${tema})`, async ({ page }) => {
     await definirTema(page, tema);
     await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+    await bloquearRestNaoMockado(page);
     await mockarDependenciasComuns(page);
-    await page.route('**/rest/v1/transacoes*', async (route) => {
-      const url = new URL(route.request().url());
-      const tipo = url.searchParams.get('tipo');
-      const efetivada = url.searchParams.get('efetivada');
-      const itens = [SAIDA_VENCE_EM_4_DIAS].filter((t) => {
-        if (tipo && `eq.${t.tipo}` !== tipo) return false;
-        if (efetivada && `eq.${t.efetivada}` !== efetivada) return false;
-        return true;
-      });
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(itens) });
+    await interceptarTitulosEmAberto(page, [
+      {
+        id: SAIDA_VENCE_EM_4_DIAS.id as string,
+        tipo: 'saida',
+        data: SAIDA_VENCE_EM_4_DIAS.data,
+        valor: SAIDA_VENCE_EM_4_DIAS.valor as number,
+        descricao: SAIDA_VENCE_EM_4_DIAS.descricao as string,
+        conta_id: CONTA.id,
+      },
+    ]);
+    await page.route('**/rest/v1/rpc/titulos_por_faixa*', async (route) => {
+      const { p_tipo } = route.request().postDataJSON() as { p_tipo?: string };
+      const baldes = p_tipo === 'saida' ? [{ faixa: 'vence_em_5', quantidade: 1, total: '150.00' }] : [];
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(baldes) });
     });
 
     await page.goto(ROTA_DA_FAIXA_DE_AGING);
@@ -497,7 +513,7 @@ for (const tema of ['claro', 'escuro'] as const) {
     await expect(page.getByText('Título na faixa vence-em-5')).toBeVisible(); // âncora positiva
 
     // `FaixaDeAging` fica FORA do GlassCard de `ListaDeLancamentos` (é
-    // irmã dela, `PendenciasPage.tsx:359-360`) -- composta direto sobre
+    // irmã dela, `PainelPorFaixas` em `TitulosPorFaixa.tsx`) -- composta direto sobre
     // `--bg-base`, o canvas da página. Único uso informativo de `--alerta`
     // como TEXTO PLANO (não crachá) encontrado na varredura -- os outros 3
     // usos de `--alerta` são todos crachás `*-soft`. 14px, font-semibold
