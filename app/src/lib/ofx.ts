@@ -34,7 +34,17 @@
  * identificador de conta — misturar `STMTRS`/`CCSTMTRS` de contas diferentes
  * no mesmo resultado atribuiria lançamento à conta errada em silêncio. Mais
  * de um bloco de conta no arquivo é recusado (ver `contarContas`).
+ *
+ * O parser de valor e o validador de calendário são compartilhados com o
+ * CSV (lib/valorDeExtrato.ts e lib/dataDeExtrato.ts, T18) -- não existem em
+ * duas versões. Esta função só faz o PARSING do texto bruto específico do
+ * OFX (TRNAMT sem símbolo de moeda; DTPOSTED em AAAAMMDD sem separador) e
+ * traduz o erro genérico do módulo compartilhado para a mensagem de domínio
+ * no vocabulário do OFX.
  */
+
+import { validarCalendario, ErroCalendarioInvalido } from './dataDeExtrato';
+import { valorDeExtrato, ErroValorInvalido } from './valorDeExtrato';
 
 /** Uma linha de extrato, de qualquer origem (OFX ou CSV). */
 export interface LinhaDeExtrato {
@@ -149,17 +159,20 @@ function dataDoOfx(bruto: string, indice: number): string {
   const ano = Number(digitos.slice(0, 4));
   const mes = Number(digitos.slice(4, 6));
   const dia = Number(digitos.slice(6, 8));
-  if (mes < 1 || mes > 12) {
-    throw new Error(`A transacao ${indice + 1} do extrato tem DTPOSTED com mes invalido: "${bruto}".`);
-  }
-  //  Dia 0 do mês seguinte (índice 0-based `mes`, que aponta pro mês SEGUINTE
-  // ao 1-based `mes`) é o último dia do mês procurado -- truque padrão de
-  // calendário, sem envolver hora/fuso.
-  const ultimoDiaDoMes = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
-  if (dia < 1 || dia > ultimoDiaDoMes) {
-    throw new Error(
-      `A transacao ${indice + 1} do extrato tem DTPOSTED com dia invalido para o mes: "${bruto}".`,
-    );
+  try {
+    //  A REGRA DE CALENDARIO (mes 1-12; dia existente no mes) e compartilhada
+    // com o CSV -- ver docblock do arquivo e lib/dataDeExtrato.ts.
+    validarCalendario(ano, mes, dia);
+  } catch (erro) {
+    if (erro instanceof ErroCalendarioInvalido && erro.motivo === 'mes-invalido') {
+      throw new Error(`A transacao ${indice + 1} do extrato tem DTPOSTED com mes invalido: "${bruto}".`);
+    }
+    if (erro instanceof ErroCalendarioInvalido && erro.motivo === 'dia-invalido') {
+      throw new Error(
+        `A transacao ${indice + 1} do extrato tem DTPOSTED com dia invalido para o mes: "${bruto}".`,
+      );
+    }
+    throw erro;
   }
   return `${digitos.slice(0, 4)}-${digitos.slice(4, 6)}-${digitos.slice(6, 8)}`;
 }
@@ -186,32 +199,22 @@ function dataDoOfx(bruto: string, indice: number): string {
  * normaliza `-0` para `0` (sinal sem valor não é "saída de zero reais").
  */
 function valorDoOfx(bruto: string, indice: number): number {
-  const semEspaco = bruto.replace(/\s/g, '');
-  const temVirgula = semEspaco.includes(',');
-  const temPonto = semEspaco.includes('.');
-
-  let normalizado = semEspaco;
-  if (temVirgula && temPonto) {
-    const decimalEhVirgula = semEspaco.lastIndexOf(',') > semEspaco.lastIndexOf('.');
-    const decimal = decimalEhVirgula ? ',' : '.';
-    const milhar = decimalEhVirgula ? '.' : ',';
-    const ocorrenciasDoDecimal = semEspaco.split(decimal).length - 1;
-    if (ocorrenciasDoDecimal !== 1) {
+  try {
+    //  O PARSER (formato BR/US, lista branca, arredondamento em centavos, -0)
+    // e compartilhado com o CSV -- ver docblock do arquivo e
+    // lib/valorDeExtrato.ts.
+    return valorDeExtrato(bruto);
+  } catch (erro) {
+    if (erro instanceof ErroValorInvalido && erro.motivo === 'separador-decimal-repetido') {
       throw new Error(
         `A transacao ${indice + 1} do extrato tem TRNAMT em formato impossivel (mais de um separador decimal): "${bruto}".`,
       );
     }
-    normalizado = semEspaco.split(milhar).join('').replace(decimal, '.');
-  } else if (temVirgula) {
-    normalizado = semEspaco.replace(',', '.');
+    if (erro instanceof ErroValorInvalido) {
+      throw new Error(`A transacao ${indice + 1} do extrato tem TRNAMT invalido: "${bruto}".`);
+    }
+    throw erro;
   }
-
-  const numero = Number(normalizado);
-  if (!Number.isFinite(numero)) {
-    throw new Error(`A transacao ${indice + 1} do extrato tem TRNAMT invalido: "${bruto}".`);
-  }
-  const emReais = Math.round(numero * 100) / 100;
-  return Object.is(emReais, -0) ? 0 : emReais;
 }
 
 /**
