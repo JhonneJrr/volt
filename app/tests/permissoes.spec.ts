@@ -421,3 +421,27 @@ test('podeBaixarTitulo: o ALCANCE -- setor nulo passa, escopo tudo passa, setor 
   expect(podeBaixarTitulo(doSetor, { setor_id: 's2' })).toBe(false);
   expect(podeBaixarTitulo(deTudo, { setor_id: 's2' })).toBe(true);
 });
+
+// ── T21 rodada 2: os TRES escopos de `escopo_cargo` (0030), como `meus_setores` (0032:137-151) ──
+
+const COM_VERBO = ['baixar_titulo' as const];
+const SEM_VERBO = ['editar_alheio' as const];
+for (const escopo of ['tudo', 'setor', 'proprios'] as const) {
+  test(`podeBaixarTitulo: escopo ${escopo} -- verbo, setor proprio, setor alheio e setor nulo`, () => {
+    // Ancora: o dono passa em todos os casos, com o mesmo titulo.
+    const dono = { papel: 'dono' as const, permissoes: null, escopo: 'tudo', setorId: null };
+    expect(podeBaixarTitulo(dono, { setor_id: 's2' })).toBe(true);
+
+    const com = { papel: 'financeiro' as const, permissoes: COM_VERBO, escopo, setorId: 's1' };
+    const sem = { ...com, permissoes: SEM_VERBO };
+    // Sem o verbo, nenhum escopo salva -- nem o setor nulo.
+    expect(podeBaixarTitulo(sem, { setor_id: null })).toBe(false);
+    expect(podeBaixarTitulo(sem, { setor_id: 's1' })).toBe(false);
+    // Com o verbo, o setor nulo passa em qualquer escopo (o nulo dispensa a prova de setor).
+    expect(podeBaixarTitulo(com, { setor_id: null })).toBe(true);
+    // O proprio setor: so `tudo` e `setor` alcancam. `proprios` NAO esta em `meus_setores`.
+    expect(podeBaixarTitulo(com, { setor_id: 's1' })).toBe(escopo !== 'proprios');
+    // Setor alheio: so `tudo`.
+    expect(podeBaixarTitulo(com, { setor_id: 's2' })).toBe(escopo === 'tudo');
+  });
+}

@@ -275,7 +275,8 @@ export function podeEditarTransacao(
  * 1. ALÇADA: dono, OU o verbo `baixar_titulo` no cargo;
  * 2. ALCANCE: setor do título NULO passa (item sem setor não é de OUTRO
  *    setor — o nulo dispensa a prova de setor, nunca a de verbo), escopo
- *    `tudo` passa, ou o setor do título é o do PRÓPRIO vínculo.
+ *    `tudo` passa, ou — SÓ com escopo `setor` — o setor do título é o do
+ *    PRÓPRIO vínculo. Escopo `proprios` só alcança título sem setor.
  *
  * 🔴 NÃO olha `criado_por`: autoria não é alçada de baixa. E NÃO é
  * `podeEditarTransacao` — aquela espelha a policy de UPDATE de `transacoes`,
@@ -295,5 +296,14 @@ export function podeBaixarTitulo(
   if (vinculo === null) return false;
   const temAlcada = vinculo.papel === 'dono' || (vinculo.permissoes ?? []).includes('baixar_titulo');
   if (!temAlcada) return false;
-  return titulo.setor_id === null || vinculo.escopo === 'tudo' || titulo.setor_id === vinculo.setorId;
+  //  ALCANCE, perna por perna de `posso_no_setor` (0060:594):
+  //  - setor do título nulo passa;
+  //  - `espacos_escopo_tudo()` (0032): dono OU cargo de escopo `tudo`;
+  //  - `meus_setores()` (0032:137-151): SÓ cargo de escopo `setor`, com
+  //    `setor_id` não nulo. 🔴 Escopo `proprios` NÃO entra em `meus_setores`
+  //    mesmo tendo setor no vínculo — sem esta checagem ele via o "Conferir" e
+  //    levava `42501` da RPC.
+  if (titulo.setor_id === null) return true;
+  if (vinculo.papel === 'dono' || vinculo.escopo === 'tudo') return true;
+  return vinculo.escopo === 'setor' && vinculo.setorId !== null && titulo.setor_id === vinculo.setorId;
 }
