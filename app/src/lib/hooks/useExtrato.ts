@@ -1,4 +1,6 @@
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { hojeNoFuso } from '../hojeNoEspaco';
 import { lerFusoDoEspaco, listarBaixasDaConta, listarMovimentosDiretosDaConta, saldoEfetivadoDaConta } from '../services/extrato';
 import { CHAVE_TITULOS } from './invalidacaoFinanceira';
 import { useEspacoAtivo } from '../espacoAtivoContexto';
@@ -50,4 +52,28 @@ export function useFusoDoEspaco() {
     queryFn: () => lerFusoDoEspaco(espacoId as UUID),
     enabled: espacoId !== null,
   });
+}
+
+/**
+ * O "HOJE" DO ESPAÇO, pronto para a tela (T22, ruling R3): o fuso do
+ * calendário padrão (`useFusoDoEspaco`) aplicado ao INSTANTE da montagem por
+ * `hojeNoFuso` — a mesma receita do extrato (T21 rodada 3), num lugar só.
+ *
+ * É a data de NEGÓCIO dos diálogos (padrão da baixa, da transferência, do
+ * pagamento de fatura) e o TETO da baixa. 🔴 Nunca `new Date()` formatado: o
+ * instante vem do relógio, o DIA vem do fuso do espaço. Fuso que o ICU do
+ * navegador não conhece vira `isError`, nunca um dia inventado.
+ */
+export function useHojeDoEspaco(): { hoje: string | null; isPending: boolean; isError: boolean } {
+  const fuso = useFusoDoEspaco();
+  const [instante] = useState(() => new Date());
+  return useMemo(() => {
+    if (fuso.isError) return { hoje: null, isPending: false, isError: true };
+    if (!fuso.isSuccess) return { hoje: null, isPending: true, isError: false };
+    try {
+      return { hoje: hojeNoFuso(fuso.data, instante), isPending: false, isError: false };
+    } catch {
+      return { hoje: null, isPending: false, isError: true };
+    }
+  }, [fuso.isError, fuso.isSuccess, fuso.data, instante]);
 }

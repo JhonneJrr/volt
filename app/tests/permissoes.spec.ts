@@ -30,6 +30,8 @@ import {
   ESCOPOS,
   PERMISSOES,
   podeBaixarTitulo,
+  podeConciliarBanco,
+  podeMoverEntreContas,
   podeEditarTransacao,
   podeOutorgar,
   ROTULO_ESCOPO,
@@ -445,3 +447,26 @@ for (const escopo of ['tudo', 'setor', 'proprios'] as const) {
     expect(podeBaixarTitulo(com, { setor_id: 's2' })).toBe(escopo === 'tudo');
   });
 }
+
+// ── T22: os espelhos de conciliar e de mover dinheiro entre contas ──────────
+
+test('podeConciliarBanco: verbo conciliar_banco E escopo tudo (0068, bloco 6); fail-closed', () => {
+  const dono = { papel: 'dono' as const, permissoes: null, escopo: 'tudo' };
+  const comTudo = { papel: 'financeiro' as const, permissoes: ['conciliar_banco' as const], escopo: 'tudo' };
+  // ANCORA POSITIVA: o dono e quem tem o verbo com escopo tudo passam.
+  expect(podeConciliarBanco(dono)).toBe(true);
+  expect(podeConciliarBanco(comTudo)).toBe(true);
+  // O verbo sem escopo de empresa inteira NAO passa (a RPC levanta 55000).
+  expect(podeConciliarBanco({ ...comTudo, escopo: 'setor' })).toBe(false);
+  // Escopo tudo sem o verbo NAO passa (42501), nem com baixar_titulo.
+  expect(podeConciliarBanco({ ...comTudo, permissoes: ['baixar_titulo' as const] })).toBe(false);
+  expect(podeConciliarBanco(null)).toBe(false);
+});
+
+test('podeMoverEntreContas: dono ou o verbo lancar (transferir_entre_contas); escopo nao entra', () => {
+  const comLancar = { papel: 'financeiro' as const, permissoes: ['lancar' as const], escopo: 'proprios' };
+  expect(podeMoverEntreContas({ papel: 'dono' as const, permissoes: null, escopo: 'tudo' })).toBe(true);
+  expect(podeMoverEntreContas(comLancar)).toBe(true);
+  expect(podeMoverEntreContas({ ...comLancar, permissoes: ['baixar_titulo' as const, 'conciliar_banco' as const] })).toBe(false);
+  expect(podeMoverEntreContas(null)).toBe(false);
+});

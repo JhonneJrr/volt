@@ -307,3 +307,43 @@ export function podeBaixarTitulo(
   if (vinculo.papel === 'dono' || vinculo.escopo === 'tudo') return true;
   return vinculo.escopo === 'setor' && vinculo.setorId !== null && titulo.setor_id === vinculo.setorId;
 }
+
+/** O vínculo que os espelhos de exibição da fase Contas leem (`useMeuVinculo`). */
+type VinculoParaEspelho = {
+  papel: PapelEspaco | null;
+  permissoes: readonly Permissao[] | null;
+  escopo: string | null;
+} | null;
+
+/**
+ * "Posso importar extrato, abrir e fechar conciliação?" (T22) — o espelho de
+ * EXIBIÇÃO das duas guardas de `abrir_conciliacao`/`fechar_conciliacao`
+ * (0068, bloco 6), perna por perna:
+ *
+ * 1. ALÇADA: `posso_no_setor(espaco, NULL, 'conciliar_banco')` — com setor
+ *    nulo ela se reduz à perna 1: dono OU o verbo `conciliar_banco`;
+ * 2. ESCOPO DE EMPRESA INTEIRA: `espacos_escopo_tudo()` (0032) — dono OU cargo
+ *    de escopo `tudo`. Sem ela a RPC recusa com `55000`: saldo recortado por
+ *    setor assinaria uma diferença falsa.
+ *
+ * `vinculo === null` (carregando, erro, sem linha) é fail-closed.
+ */
+export function podeConciliarBanco(vinculo: VinculoParaEspelho): boolean {
+  if (vinculo === null) return false;
+  if (vinculo.papel === 'dono') return true;
+  return (vinculo.permissoes ?? []).includes('conciliar_banco') && vinculo.escopo === 'tudo';
+}
+
+/**
+ * "Posso transferir entre contas e pagar a fatura do cartão?" (T22) — o
+ * espelho de EXIBIÇÃO da guarda de `transferir_entre_contas` (0068, bloco 8),
+ * que `pagar_fatura_de_cartao` herda por chamá-la:
+ * `posso_no_setor(espaco, NULL, 'lancar')`. Conta não tem setor, então só a
+ * perna 1 conta: dono OU o verbo `lancar`. Escopo NÃO entra (a RPC não cobra).
+ *
+ * `vinculo === null` é fail-closed.
+ */
+export function podeMoverEntreContas(vinculo: VinculoParaEspelho): boolean {
+  if (vinculo === null) return false;
+  return vinculo.papel === 'dono' || (vinculo.permissoes ?? []).includes('lancar');
+}

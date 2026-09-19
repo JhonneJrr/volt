@@ -19,6 +19,7 @@ import {
   COLUNAS_FORNECEDOR,
   COLUNAS_TITULO_EM_ABERTO,
   exigirId,
+  mapearDataDoCiclo,
   mapearBaixa,
   mapearConciliacao,
   mapearContaNaPosicao,
@@ -77,6 +78,8 @@ const SERVICOS = [
   'titulos', 'conciliacao', 'financeiro', 'transferencias', 'faturasDeCartao',
   //  T21 rodada 2: o saldo anterior/final do extrato chama `saldo_efetivado_da_conta`.
   'extrato',
+  //  T22: o ciclo do cartao (bloco 6) pergunta a `ciclo_do_cartao`, ruling R1.
+  'cartao',
 ] as const;
 const FONTES = Object.fromEntries(
   SERVICOS.map((s) => [s, readFileSync(new URL(`../src/lib/services/${s}.ts`, import.meta.url), 'utf8')]),
@@ -84,7 +87,7 @@ const FONTES = Object.fromEntries(
 
 /** As RPCs que a Onda C chama -- a lista que o extrator tem de achar, nem mais nem menos. */
 const RPCS_ESPERADAS = [
-  'abrir_conciliacao', 'baixar_titulo', 'estornar_baixa', 'fechar_conciliacao',
+  'abrir_conciliacao', 'baixar_titulo', 'ciclo_do_cartao', 'estornar_baixa', 'fechar_conciliacao',
   'gerar_fatura_de_cartao', 'pagar_fatura_de_cartao', 'posicao_de_caixa',
   'projecao_de_caixa', 'saldo_efetivado_da_conta', 'titulos_por_faixa', 'transferir_entre_contas',
 ];
@@ -284,6 +287,9 @@ test('R3: os retornos jsonb tem as chaves que os mapeadores leem, no CORPO real 
   expect(pagar.corpo).toContain('public.transferir_entre_contas(');
   expect(pagar.corpo).toContain('return v_r;');
   // As duas escalares devolvem o id.
+  //  T22: `ciclo_do_cartao` devolve `date`, que `mapearDataDoCiclo` confere.
+  expect((reais.get('ciclo_do_cartao') ?? [])[0]?.retorno, 'ciclo_do_cartao devolve date').toBe('date');
+  expect(mapearDataDoCiclo('2026-09-20')).toBe('2026-09-20');
   for (const nome of ['abrir_conciliacao', 'gerar_fatura_de_cartao']) {
     expect((reais.get(nome) ?? [])[0]?.retorno, `${nome} devolve uuid`).toBe('uuid');
   }
@@ -397,6 +403,8 @@ test('M2: retorno de RPC nulo ou incompleto LANCA erro claro -- nunca NaN, "null
     ['pagar_fatura_de_cartao', () => mapearTransferencia({ transferencia_id: 't' }, 'pagar_fatura_de_cartao')],
     ['abrir_conciliacao', () => exigirId(null, 'abrir_conciliacao')],
     ['gerar_fatura_de_cartao', () => exigirId(undefined, 'gerar_fatura_de_cartao')],
+    ['ciclo_do_cartao', () => mapearDataDoCiclo(null)],
+    ['ciclo_do_cartao', () => mapearDataDoCiclo('20/09/2026')],
   ];
   for (const [rpc, chamar] of casos) {
     const e = erroDe(chamar);

@@ -361,3 +361,16 @@ export function mapearTransferencia(
     entradaId: textoDe(r, 'entrada_id', rpc),
   };
 }
+/**
+ * O retorno escalar de `ciclo_do_cartao(p_dia, p_referencia)` (0068, bloco 7):
+ * `date`, que chega como `'YYYY-MM-DD'`. A função devolve NULO só com
+ * argumento nulo — e o serviço nunca manda argumento nulo —, então nulo ou
+ * texto fora do formato aqui é defeito de contrato: erro claro, nunca um
+ * "Fecha undefined" na tela.
+ */
+export function mapearDataDoCiclo(retorno: unknown): string {
+  if (typeof retorno !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(retorno)) {
+    throw retornoVazio('ciclo_do_cartao', 'a data do ciclo');
+  }
+  return retorno;
+}

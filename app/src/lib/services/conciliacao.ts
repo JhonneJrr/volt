@@ -51,3 +51,40 @@ export async function fecharConciliacao(conciliacaoId: UUID): Promise<Fechamento
   if (error) throw error;
   return mapearFechamentoDeConciliacao(data);
 }
+
+/** Quantos FITIDs por pedido: `.in()` vira querystring, e a URL tem teto. */
+const FITIDS_POR_PEDIDO = 100;
+
+/**
+ * Dos `fitids` de um arquivo de extrato, quais JÁ viraram baixa NESTA conta
+ * (T22, ruling R4). É o mesmo recorte do índice `uq_titulo_baixas_fitid`
+ * (`espaco_id, conta_id, fitid`, 0067): a conta é de um espaço só, então
+ * `conta_id` basta.
+ *
+ * Pergunta PELOS FITIDS DO ARQUIVO, nunca "todos os fitids da conta": a lista
+ * da conta cresce para sempre e cairia calada no teto de 1.000 linhas do
+ * PostgREST; a do arquivo é limitada pelo próprio arquivo e vai em lotes.
+ *
+ * ⚠️ A RLS de `titulo_baixas` segue a de `transacoes`: quem só vê o próprio
+ * setor não veria a baixa alheia. Conciliar exige escopo de empresa inteira
+ * (`abrir_conciliacao`, 55000), então quem usa isto vê tudo. E a dedup de
+ * verdade continua sendo o índice único do banco — esta leitura só evita
+ * SUGERIR de novo o que já foi baixado.
+ */
+export async function listarFitidsJaBaixados(contaId: UUID, fitids: readonly string[]): Promise<Set<string>> {
+  const unicos = [...new Set(fitids)];
+  const achados = new Set<string>();
+  for (let i = 0; i < unicos.length; i += FITIDS_POR_PEDIDO) {
+    const lote = unicos.slice(i, i + FITIDS_POR_PEDIDO);
+    const { data, error } = await supabase
+      .from('titulo_baixas')
+      .select('fitid')
+      .eq('conta_id', contaId)
+      .in('fitid', lote);
+    if (error) throw error;
+    for (const linha of data ?? []) {
+      if (typeof linha.fitid === 'string') achados.add(linha.fitid);
+    }
+  }
+  return achados;
+}

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { abrirConciliacao, fecharConciliacao, listarConciliacoes } from '../services/conciliacao';
+import { abrirConciliacao, fecharConciliacao, listarConciliacoes, listarFitidsJaBaixados } from '../services/conciliacao';
 import { traduzirErroDeTitulo } from '../services/titulos';
 import { CHAVE_CONCILIACAO, CHAVE_TITULOS } from './invalidacaoFinanceira';
 import { avisar } from '../avisos';
@@ -46,5 +46,18 @@ export function useFecharConciliacao() {
       avisar.sucesso('Conciliacao fechada');
     },
     onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
+  });
+}
+
+/**
+ * Os FITIDs do arquivo que JÁ viraram baixa nesta conta (T22, R4). Sob
+ * `CHAVE_TITULOS` de propósito: `invalidarDepoisDeBaixa` já revalida
+ * `['titulos']`, então confirmar uma sugestão tira a linha da lista sozinho.
+ */
+export function useFitidsJaBaixados(contaId: UUID | null, fitids: readonly string[]) {
+  return useQuery({
+    queryKey: [...CHAVE_TITULOS, 'fitids', contaId, fitids.join('|')],
+    queryFn: () => listarFitidsJaBaixados(contaId as UUID, fitids),
+    enabled: contaId !== null && fitids.length > 0,
   });
 }

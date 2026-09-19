@@ -2551,6 +2551,11 @@ export interface Database {
         Args: { p_conta: string; p_referencia: string };
         Returns: string;
       };
+      /** 12.5 (0068) -- o dia `p_dia` do mês de `p_referencia`, normalizado ao mês. `immutable`, `date`. */
+      ciclo_do_cartao: {
+        Args: { p_dia: number; p_referencia: string };
+        Returns: string | null;
+      };
       /** 12.5 (0068) -- transferência entre contas: as duas pernas nascem juntas. */
       transferir_entre_contas: {
         Args: { p_origem: string; p_destino: string; p_valor: number; p_data: string; p_descricao: string };
