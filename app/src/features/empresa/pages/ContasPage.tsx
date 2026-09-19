@@ -14,6 +14,7 @@ import { CartaoConta } from '../../carteira/components/CartaoConta';
 import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
 import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
 import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
+import { PosicaoDeCaixa } from '../components/financeiro/PosicaoDeCaixa';
 import type { Conta, ContaInput } from '../../../types';
 
 /**
@@ -132,6 +133,11 @@ export function ContasPage() {
 
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
+      {/* T21 (fase Contas): os blocos 1-3 nascem numa ContasPage PROVISÓRIA,
+          acrescentados sem tirar nada — a T23 reorganiza a tela única.
+          `aoTransferir` fica sem ação até a T23 ligar `DialogoDeTransferencia`. */}
+      <PosicaoDeCaixa aoTransferir={() => {}} />
+
       {/* h1 removido -- título vem da Topbar (AppShellEmpresa). O LED de "em
           desenvolvimento" foi junto: agora mora dentro do <h1> da Topbar
           (ver TopbarEmpresa.tsx), condicionado ao mesmo `emDesenvolvimento`
