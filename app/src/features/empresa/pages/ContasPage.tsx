@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Pencil, Trash2 } from 'lucide-react';
 import { Button, GlassCard } from '../../../components/ui';
 import { cn } from '../../../components/ui/utils';
 import {
   useAtualizarConta,
+  useAtualizarTransacao,
   useContas,
   useCriarConta,
   useMeuVinculo,
@@ -15,7 +17,14 @@ import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
 import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
 import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import { PosicaoDeCaixa } from '../components/financeiro/PosicaoDeCaixa';
+import { TitulosPorFaixa } from '../components/financeiro/TitulosPorFaixa';
+import type { NovoGastoInput } from '../../gastos/useGastosData';
+import type { AbaDeTitulos } from '../destinoDeTitulo';
 import type { Conta, ContaInput } from '../../../types';
+
+function ehAbaDeTitulos(valor: string | null): valor is AbaDeTitulos {
+  return valor === 'pagar' || valor === 'receber' || valor === 'conferir';
+}
 
 /**
  * Contas (Task 8, microprocessos `12.4`–`12.5` — ver
@@ -65,6 +74,42 @@ import type { Conta, ContaInput } from '../../../types';
  * dinheiro está.
  */
 export function ContasPage() {
+  // T21: a sub-aba do bloco 2 mora em `?aba=` e sobrevive a um reload — o
+  // mesmo código de `PendenciasPage.tsx` (que este bloco absorve).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const abaParam = searchParams.get('aba');
+  const aba: AbaDeTitulos = ehAbaDeTitulos(abaParam) ? abaParam : 'pagar';
+  function irPara(nova: AbaDeTitulos) {
+    setSearchParams(
+      (prev) => {
+        const proximo = new URLSearchParams(prev);
+        proximo.set('aba', nova);
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
+
+  // T21, PROVISÓRIO até a T23: "Conferir" e o interruptor de pendência seguem
+  // gravando `efetivada` como `PendenciasPage` faz hoje. As props já têm a
+  // forma final (`conta_id` e `saldo` da view) — a T23 troca o corpo destas
+  // três funções por `useBaixarTitulo` (com `data: null`) e
+  // `useDesconferirTitulo`, sem tocar `TitulosPorFaixa`.
+  const atualizarTransacao = useAtualizarTransacao();
+  function aoBaixar(t: { id: string; conta_id: string; saldo: number }) {
+    atualizarTransacao.mutate({ id: t.id, alteracoes: { efetivada: true } });
+  }
+  function aoDesconferir(id: string) {
+    atualizarTransacao.mutate({ id, alteracoes: { efetivada: false } });
+  }
+  function aoEditarInline(id: string, campos: Partial<NovoGastoInput>) {
+    const { pendente, ...resto } = campos;
+    atualizarTransacao.mutate({
+      id,
+      alteracoes: { ...resto, ...(pendente !== undefined ? { efetivada: !pendente } : {}) },
+    });
+  }
+
   const contas = useContas();
   // Todas as transações do espaço, sem filtro de período: o saldo de uma
   // conta é histórico completo, não só o mês ativo (diferente do Painel).
@@ -137,6 +182,13 @@ export function ContasPage() {
           acrescentados sem tirar nada — a T23 reorganiza a tela única.
           `aoTransferir` fica sem ação até a T23 ligar `DialogoDeTransferencia`. */}
       <PosicaoDeCaixa aoTransferir={() => {}} />
+      <TitulosPorFaixa
+        aba={aba}
+        aoTrocarAba={irPara}
+        aoBaixar={aoBaixar}
+        aoDesconferir={aoDesconferir}
+        aoEditarInline={aoEditarInline}
+      />
 
       {/* h1 removido -- título vem da Topbar (AppShellEmpresa). O LED de "em
           desenvolvimento" foi junto: agora mora dentro do <h1> da Topbar

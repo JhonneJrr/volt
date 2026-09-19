@@ -1,0 +1,409 @@
+import { useMemo } from 'react';
+import type { ReactNode } from 'react';
+import { GlassCard, cn } from '../../../../components/ui';
+import { distribuirNasFaixasDoBanco } from '../../../../lib/aging';
+import type { BaldeDoBanco, FaixaApurada } from '../../../../lib/aging';
+import { formatBRL, hojeBrasilISO } from '../../../../lib/format';
+import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
+import { useMeuVinculo, useSetores, useTitulosEmAberto, useTitulosPorFaixa } from '../../../../lib/hooks';
+import { podeEditarTransacao } from '../../../../lib/permissoes';
+import type { TituloEmAberto, Transacao } from '../../../../types';
+import type { NovoGastoInput } from '../../../gastos/useGastosData';
+import { FaixaDeAging } from '../FaixaDeAging';
+import { ListaDeLancamentos } from '../ListaDeLancamentos';
+import type { AbaDeTitulos } from '../../destinoDeTitulo';
+import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+
+/**
+ * Bloco 2 — A pagar e a receber (`12.1`/`12.3`). É `PendenciasPage` inteira,
+ * movida para dentro da tela única de Contas (spec §6, absorção de 16/09). O
+ * mockup aprovado PRECEDE a absorção e não desenha este bloco (spec §6): ele
+ * é acréscimo, no mesmo vocabulário dos outros.
+ *
+ * 🔴 NADA DO MIOLO É REINVENTADO. `ListaDeLancamentos` e `FaixaDeAging` são
+ * importados; `PainelPorFaixas`, `Totalizador`, `BarraDeSubAbas` e
+ * `EstadoDaBusca` vêm de `PendenciasPage.tsx` com os mesmos seis
+ * `data-testid` (`pendencias-total-a-pagar`, `pendencias-total-a-receber`,
+ * `pendencias-total-liquido`, `total-a-pagar`, `total-a-receber`,
+ * `total-a-conferir`), os mesmos `role="tab"`/`aria-controls` e os mesmos
+ * textos de vazio.
+ *
+ * 🔴 O QUE MUDA POR DENTRO: os totais e as faixas vêm de
+ * `useTitulosPorFaixa(tipo)` — a RPC soma o SALDO, no banco. `PendenciasPage`
+ * lia todas as transações pendentes e somava o valor de FACE no navegador:
+ * cai calado no teto de 1.000 linhas do PostgREST, e o que já foi baixado
+ * continuava aparecendo como devido. A LISTA de cada faixa vem de
+ * `useTitulosEmAberto(tipo)` (a view), que é quem carrega `conta_id` e `saldo`.
+ * `agruparPorFaixa` NÃO é usada: somaria os itens no cliente e mostraria, na
+ * mesma tela, um segundo total diferente do banco.
+ *
+ * `data-pendencias` na raiz é DELIBERADO: `empresa-vistas.spec.ts` e
+ * `contraste-tokens.spec.ts` usam esse atributo como "a tela carregou".
+ *
+ * Pendência é ATEMPORAL: não consome `useMesAtivo`.
+ *
+ * Gate FAIL-CLOSED: enquanto `useMeuVinculo` não resolve, ninguém recebe a
+ * ação. ⚠️ A view não projeta `criado_por`, então o autor com
+ * `editar_proprio` (sem `editar_alheio`) NÃO recebe a ação aqui — o dono e
+ * quem tem `editar_alheio` recebem. É fail-closed de propósito: oferecer o
+ * que talvez seja recusado é o defeito que o gate existe para evitar.
+ *
+ * Erro nunca vira R$ 0: um totalizador cuja RPC falhou diz "indisponível".
+ */
+
+type AbaId = AbaDeTitulos;
+
+const ABAS: { id: AbaId; rotulo: string }[] = [
+  { id: 'pagar', rotulo: 'Pagar' },
+  { id: 'receber', rotulo: 'Receber' },
+  { id: 'conferir', rotulo: 'Conferir' },
+];
+
+export interface TitulosPorFaixaProps {
+  aba: AbaId;
+  aoTrocarAba: (a: AbaId) => void;
+  /** 🔴 Os três campos vêm da VIEW: o "Conferir" de um clique (spec §6.3)
+   *  baixa o SALDO na CONTA do próprio título. */
+  aoBaixar: (t: { id: string; conta_id: string; saldo: number }) => void;
+  aoDesconferir: (id: string) => void;
+  aoEditarInline: (id: string, campos: Partial<NovoGastoInput>) => void;
+}
+
+/** Soma de BALDES da RPC (no máximo cinco por tipo, já agregados no banco) —
+ *  nunca de títulos. Centavos inteiros. */
+function somaDosBaldes(f: readonly BaldeDoBanco[]): number {
+  return f.reduce((s, x) => s + Math.round(x.total * 100), 0) / 100;
+}
+
+/**
+ * A linha da view como `ListaDeLancamentos` a desenha. A view NÃO projeta
+ * `categoria_id`, `origem` nem `criado_por`: eles vão nulos/`manual` e
+ * `modoTitulo` faz a lista não LER os dois primeiros (nada de "Sem categoria"
+ * mentiroso). `criado_por` nulo deixa o gate fail-closed (ver docblock).
+ * `valor` continua sendo o FACE — é a coluna que a edição inline grava.
+ */
+function comoLinhaDaLista(t: TituloEmAberto): Transacao {
+  return {
+    id: t.id,
+    espaco_id: t.espaco_id,
+    criado_em: '',
+    atualizado_em: '',
+    conta_id: t.conta_id,
+    categoria_id: null,
+    valor: t.valor,
+    tipo: t.tipo,
+    descricao: t.descricao,
+    data: t.data,
+    origem: 'manual',
+    origem_metadata: null,
+    boleto_url: null,
+    efetivada: t.efetivada,
+    criado_por: null,
+    setor_id: t.setor_id,
+    transferencia_id: t.transferencia_id,
+    fornecedor_id: t.fornecedor_id,
+  };
+}
+
+export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoDesconferir, aoEditarInline }: TitulosPorFaixaProps) {
+  const { espacoId, usuarioId } = useEspacoAtivo();
+  const { data: setores } = useSetores(espacoId);
+  const { vinculo, isPending: vinculoPending } = useMeuVinculo();
+  const podeEditar = (t: Transacao) => !vinculoPending && podeEditarTransacao(t, vinculo, usuarioId);
+
+  //  OS TOTAIS E AS FAIXAS vêm do banco, já somados sobre o SALDO.
+  const faixasAPagar = useTitulosPorFaixa('saida');
+  const faixasAReceber = useTitulosPorFaixa('entrada');
+  //  E AS LINHAS vêm da view, que é quem carrega `conta_id` e `saldo`.
+  const titulosAPagar = useTitulosEmAberto('saida');
+  const titulosAReceber = useTitulosEmAberto('entrada');
+
+  const totalAPagar = faixasAPagar.data ? somaDosBaldes(faixasAPagar.data) : null;
+  const totalAReceber = faixasAReceber.data ? somaDosBaldes(faixasAReceber.data) : null;
+  const liquido =
+    totalAPagar !== null && totalAReceber !== null
+      ? (Math.round(totalAReceber * 100) - Math.round(totalAPagar * 100)) / 100
+      : null;
+
+  //  Achar a linha da VIEW a partir do id que a lista devolve: é dela que
+  //  saem `conta_id` e `saldo` (nunca de uma soma de baixas no cliente).
+  const tituloPorId = useMemo(() => {
+    const mapa = new Map<string, TituloEmAberto>();
+    for (const t of [...(titulosAPagar.data ?? []), ...(titulosAReceber.data ?? [])]) mapa.set(t.id, t);
+    return mapa;
+  }, [titulosAPagar.data, titulosAReceber.data]);
+
+  //  Toda linha da lista NASCE deste mesmo mapa (as duas leituras da view),
+  //  então a busca sempre acha. Sem fallback para `t.valor` de propósito: um
+  //  "se não achar, mostra o face" seria exatamente o defeito desta fase.
+  const saldoDe = (t: Transacao) => tituloPorId.get(t.id)!.saldo;
+
+  function baixar(id: string) {
+    const t = tituloPorId.get(id);
+    if (t) aoBaixar({ id: t.id, conta_id: t.conta_id, saldo: t.saldo });
+  }
+
+  const acaoConferir = { rotulo: 'Conferir', aoClicar: (t: Transacao) => baixar(t.id) };
+
+  //  O interruptor de pendência da linha é o MESMO gesto do "Conferir" (spec
+  //  §6.3): marcar como pago = baixa total; voltar a pendente = estorno. Os
+  //  outros campos seguem como edição do lançamento.
+  const edicaoInline = {
+    aoEditar: (id: string, campos: Partial<NovoGastoInput>) => {
+      const { pendente, ...resto } = campos;
+      if (pendente === false) baixar(id);
+      else if (pendente === true) aoDesconferir(id);
+      if (Object.keys(resto).length > 0) aoEditarInline(id, resto);
+    },
+  };
+
+  const hojeISO = useMemo(hojeBrasilISO, []);
+  const paineis = useMemo(() => {
+    const pagar = titulosAPagar.data ?? [];
+    const receber = titulosAReceber.data ?? [];
+    const baldesPagar = faixasAPagar.data ?? [];
+    const baldesReceber = faixasAReceber.data ?? [];
+    const conferir = [...pagar, ...receber].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+    return {
+      pagar: distribuirNasFaixasDoBanco(baldesPagar, pagar, hojeISO),
+      receber: distribuirNasFaixasDoBanco(baldesReceber, receber, hojeISO),
+      conferir: distribuirNasFaixasDoBanco([...baldesPagar, ...baldesReceber], conferir, hojeISO),
+    };
+  }, [titulosAPagar.data, titulosAReceber.data, faixasAPagar.data, faixasAReceber.data, hojeISO]);
+
+  const estado = {
+    pagar: {
+      carregando: faixasAPagar.isPending || titulosAPagar.isPending,
+      erro: faixasAPagar.isError || titulosAPagar.isError,
+    },
+    receber: {
+      carregando: faixasAReceber.isPending || titulosAReceber.isPending,
+      erro: faixasAReceber.isError || titulosAReceber.isError,
+    },
+  };
+  const estadoDaAba =
+    aba === 'pagar'
+      ? estado.pagar
+      : aba === 'receber'
+        ? estado.receber
+        : {
+            carregando: estado.pagar.carregando || estado.receber.carregando,
+            erro: estado.pagar.erro || estado.receber.erro,
+          };
+
+  const configDaAba: Record<AbaId, { vazio: string; idDoTotalBase: string }> = {
+    pagar: {
+      vazio: 'Nenhuma conta em aberto. Toda saída lançada já foi liquidada.',
+      idDoTotalBase: 'total-a-pagar',
+    },
+    receber: { vazio: 'Nada a receber em aberto no momento.', idDoTotalBase: 'total-a-receber' },
+    conferir: { vazio: 'Nada pendente de conferência.', idDoTotalBase: 'total-a-conferir' },
+  };
+
+  return (
+    <section data-bloco="titulos" data-pendencias aria-labelledby="t-titulos" className="flex flex-col gap-4">
+      <CabecalhoDeBloco
+        id="t-titulos"
+        titulo="A pagar e a receber"
+        legenda="saldo em aberto por vencimento"
+        codigo="12.1–12.3"
+        texto="contas a receber e a pagar"
+      />
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Totalizador
+          rotulo="a pagar"
+          valor={totalAPagar}
+          carregando={faixasAPagar.isPending}
+          tom="negativo"
+          testId="pendencias-total-a-pagar"
+        />
+        <Totalizador
+          rotulo="a receber"
+          valor={totalAReceber}
+          carregando={faixasAReceber.isPending}
+          tom="positivo"
+          testId="pendencias-total-a-receber"
+        />
+        <Totalizador
+          rotulo="líquido"
+          valor={liquido}
+          carregando={faixasAPagar.isPending || faixasAReceber.isPending}
+          tom={liquido === null || liquido >= 0 ? 'positivo' : 'negativo'}
+          testId="pendencias-total-liquido"
+        />
+      </div>
+
+      <BarraDeSubAbas ativa={aba} aoTrocar={aoTrocarAba} />
+
+      {/* Só o painel ativo é MONTADO, como em `PendenciasPage`. */}
+      <div id={`painel-${aba}`} role="tabpanel" aria-labelledby={`aba-${aba}`}>
+        <EstadoDaBusca carregando={estadoDaAba.carregando} erro={estadoDaAba.erro}>
+          <PainelPorFaixas
+            faixas={paineis[aba].faixas}
+            semFaixa={paineis[aba].semFaixa}
+            vazio={configDaAba[aba].vazio}
+            idDoTotalBase={configDaAba[aba].idDoTotalBase}
+            acao={acaoConferir}
+            setores={setores}
+            edicaoInline={edicaoInline}
+            podeEditar={podeEditar}
+            saldoDe={saldoDe}
+          />
+        </EstadoDaBusca>
+      </div>
+    </section>
+  );
+}
+
+/** Guard de carregando/erro NO NÍVEL DO PAINEL — de `PendenciasPage.tsx`:
+ *  `ListaDeLancamentos` com `itensPreCarregados` não distingue "carregando"
+ *  de "vazio" sozinha. `motion-reduce` desliga o pulso. */
+function EstadoDaBusca({ carregando, erro, children }: { carregando: boolean; erro: boolean; children: ReactNode }) {
+  if (erro) {
+    return (
+      <GlassCard padding="none">
+        <p role="alert" className="p-5 text-sm text-negative">
+          Não consegui carregar agora. Recarregue a página.
+        </p>
+      </GlassCard>
+    );
+  }
+  if (carregando) {
+    return (
+      <div className="h-72 animate-pulse rounded-glass bg-surface motion-reduce:animate-none" role="status" aria-live="polite">
+        <span className="sr-only">Carregando lançamentos…</span>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+/**
+ * Uma sub-aba inteira, em faixas de aging — de `PendenciasPage.tsx`. Cada
+ * faixa é um `FaixaDeAging` (rótulo + quantidade + total DO BANCO) e uma
+ * `ListaDeLancamentos` em `modoTitulo` (saldo na linha, total do banco no
+ * rodapé). O "Total geral" é a soma dos baldes da RPC.
+ */
+function PainelPorFaixas({
+  faixas,
+  semFaixa,
+  vazio,
+  idDoTotalBase,
+  acao,
+  setores,
+  edicaoInline,
+  podeEditar,
+  saldoDe,
+}: {
+  faixas: FaixaApurada<TituloEmAberto>[];
+  semFaixa: TituloEmAberto[];
+  vazio: string;
+  idDoTotalBase: string;
+  acao: { rotulo: string; aoClicar: (t: Transacao) => void };
+  setores: { id: string; nome: string }[] | undefined;
+  edicaoInline: { aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void };
+  podeEditar: (t: Transacao) => boolean;
+  saldoDe: (t: Transacao) => number;
+}) {
+  const comum = { filtro: {}, acao, setores, edicaoInline, podeEditar, vazio };
+
+  if (faixas.length === 0 && semFaixa.length === 0) {
+    return <ListaDeLancamentos {...comum} itensPreCarregados={[]} idDoTotal={idDoTotalBase} modoTitulo={{ saldoDe }} />;
+  }
+
+  const totalGeral = faixas.reduce((s, f) => s + Math.round(f.total * 100), 0) / 100;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {faixas.map((faixa) => (
+        <div key={faixa.id} className="flex flex-col gap-2">
+          <FaixaDeAging faixa={faixa} quantidade={faixa.quantidade} />
+          <ListaDeLancamentos
+            {...comum}
+            itensPreCarregados={faixa.itens.map(comoLinhaDaLista)}
+            idDoTotal={`${idDoTotalBase}-${faixa.id}`}
+            modoTitulo={{ saldoDe, total: faixa.total }}
+          />
+        </div>
+      ))}
+      {semFaixa.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold text-text-secondary">Fora das faixas apuradas agora</h3>
+          <ListaDeLancamentos
+            {...comum}
+            itensPreCarregados={semFaixa.map(comoLinhaDaLista)}
+            idDoTotal={`${idDoTotalBase}-sem-faixa`}
+            modoTitulo={{ saldoDe }}
+          />
+        </div>
+      ) : null}
+      <div className="flex justify-between rounded-glass-sm bg-surface px-4 py-3 text-sm font-semibold text-text-primary">
+        <span>Total geral</span>
+        <span data-testid={idDoTotalBase} className="num font-dado">
+          {formatBRL(totalGeral)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** De `PendenciasPage.tsx`. `valor` nulo = não apurado (carregando ou erro):
+ *  o totalizador diz isso em texto, nunca "R$ 0,00". */
+function Totalizador({
+  rotulo,
+  valor,
+  carregando,
+  tom,
+  testId,
+}: {
+  rotulo: string;
+  valor: number | null;
+  carregando: boolean;
+  tom: 'positivo' | 'negativo';
+  testId: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'flex-1 rounded-glass-sm p-3 font-dado text-xs',
+        tom === 'positivo' ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative',
+      )}
+    >
+      {rotulo}
+      <span data-testid={testId} className="num font-dado mt-0.5 block text-sm font-bold">
+        {valor !== null ? formatBRL(valor) : carregando ? 'apurando…' : 'indisponível'}
+      </span>
+    </div>
+  );
+}
+
+/** De `PendenciasPage.tsx`: mesmo `role="tablist"`, mesmo par
+ *  `aria-selected`/`aria-controls`. A aba mora em `?aba=` (quem lê é a página). */
+function BarraDeSubAbas({ ativa, aoTrocar }: { ativa: AbaId; aoTrocar: (a: AbaId) => void }) {
+  return (
+    <div role="tablist" aria-label="Pendências" className="flex gap-6 border-b border-border-glass text-sm">
+      {ABAS.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          role="tab"
+          id={`aba-${item.id}`}
+          aria-selected={ativa === item.id}
+          aria-controls={`painel-${item.id}`}
+          onClick={() => aoTrocar(item.id)}
+          className={cn(
+            'flex min-h-11 items-center border-b-2 px-0.5 font-medium transition-colors',
+            'duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
+            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+            ativa === item.id
+              ? 'border-accent-strong text-text-primary'
+              : 'border-transparent text-text-secondary hover:text-text-primary',
+          )}
+        >
+          {item.rotulo}
+        </button>
+      ))}
+    </div>
+  );
+}

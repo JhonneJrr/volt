@@ -34,7 +34,7 @@ export function diasAteVencer(iso: string, hojeISO: string): number {
   return Math.round((alvo - hoje) / 86_400_000);
 }
 
-const ORDEM_FAIXAS: { id: FaixaId; rotulo: string }[] = [
+export const ORDEM_FAIXAS: { id: FaixaId; rotulo: string }[] = [
   { id: 'vencido_60_mais', rotulo: 'Vencido há mais de 60 dias' },
   { id: 'vencido_60', rotulo: 'Vencido há até 60 dias' },
   { id: 'vencido_30', rotulo: 'Vencido há até 30 dias' },
@@ -90,4 +90,68 @@ export function agruparPorFaixa<T extends { data: string }>(
     const grupo = porFaixa.get(id)!;
     return { id, rotulo, itens: grupo.itens, total: grupo.centavos / 100 };
   });
+}
+
+/** Um balde de vencimento como o BANCO o devolve (`titulos_por_faixa`, 0068 bloco 8B). */
+export interface BaldeDoBanco {
+  faixa: string;
+  quantidade: number;
+  total: number;
+}
+
+/** Uma faixa cujo `total` e `quantidade` vieram do banco, com os itens da view dentro. */
+export type FaixaApurada<T> = Faixa<T> & { quantidade: number };
+
+/**
+ * Distribui os títulos da view (`titulos_em_aberto`) nos baldes que o BANCO
+ * apurou (`titulos_por_faixa`) — a tela de Contas (T21, bloco 2).
+ *
+ * 🔴 É o oposto de `agruparPorFaixa`: aqui NENHUM total nasce no cliente. O
+ * `total` e a `quantidade` de cada faixa são os da RPC, somados no banco
+ * sobre o SALDO; o cliente só decide em que faixa cada LINHA aparece
+ * (`faixaDe`, a mesma régua de `0068`). Somar os itens no navegador cairia no
+ * teto de 1.000 linhas do PostgREST em silêncio e mostraria uma amostra como
+ * se fosse o total.
+ *
+ * `baldes` pode trazer o mesmo id mais de uma vez (a sub-aba "Conferir" junta
+ * a pagar e a receber): os totais do mesmo id se somam em centavos inteiros —
+ * são no máximo dez linhas já agregadas, não títulos.
+ *
+ * Id desconhecido é descartado (nunca vira faixa sem rótulo). Item cuja faixa
+ * o banco NÃO devolveu (o "hoje" do navegador e o do espaço divergem perto da
+ * meia-noite) volta em `semFaixa`, para a tela mostrá-lo sem inventar total.
+ */
+export function distribuirNasFaixasDoBanco<T extends { data: string }>(
+  baldes: readonly BaldeDoBanco[],
+  itens: readonly T[],
+  hojeISO: string,
+): { faixas: FaixaApurada<T>[]; semFaixa: T[] } {
+  const apurado = new Map<FaixaId, { centavos: number; quantidade: number }>();
+  for (const b of baldes) {
+    const id = ORDEM_FAIXAS.find((f) => f.id === b.faixa)?.id;
+    if (!id) continue;
+    const atual = apurado.get(id) ?? { centavos: 0, quantidade: 0 };
+    atual.centavos += Math.round(b.total * 100);
+    atual.quantidade += b.quantidade;
+    apurado.set(id, atual);
+  }
+
+  const porFaixa = new Map<FaixaId, T[]>();
+  const semFaixa: T[] = [];
+  for (const item of itens) {
+    const id = faixaDe(diasAteVencer(item.data, hojeISO));
+    if (!apurado.has(id)) {
+      semFaixa.push(item);
+      continue;
+    }
+    const lista = porFaixa.get(id) ?? [];
+    lista.push(item);
+    porFaixa.set(id, lista);
+  }
+
+  const faixas = ORDEM_FAIXAS.filter(({ id }) => apurado.has(id)).map(({ id, rotulo }) => {
+    const a = apurado.get(id)!;
+    return { id, rotulo, itens: porFaixa.get(id) ?? [], total: a.centavos / 100, quantidade: a.quantidade };
+  });
+  return { faixas, semFaixa };
 }

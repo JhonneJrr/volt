@@ -117,6 +117,32 @@ export interface ListaDeLancamentosProps {
    * ganha `data-id` para o destino achá-la. Ausente = nada muda.
    */
   destacarId?: string | null;
+  /**
+   * T21 (fase Contas, bloco 2 da tela de Contas): as linhas são TÍTULOS da
+   * view `titulos_em_aberto`, não `transacoes` — mesma família opt-in das
+   * props acima (ausente, nenhuma linha muda).
+   *
+   * 🔴 Presente, o número que a linha mostra é o SALDO (`saldoDe`), nunca o
+   * valor de face: um título de R$ 300 com R$ 100 já baixados deve R$ 200, e
+   * é isso que "a pagar" quer dizer (spec §4.2). Quando a baixa foi parcial a
+   * linha diz o face ao lado ("de R$ 300,00"), para ninguém achar que o título
+   * encolheu. A célula EDITÁVEL continua sendo o face — é a coluna que o
+   * UPDATE grava —, e por isso ganha o rótulo "Valor de face" e o saldo ao lado.
+   *
+   * 🔴 NENHUMA SOMA DE LINHA: o total de cada dia some, e o rodapé mostra
+   * `total` — o número que o BANCO apurou (`titulos_por_faixa`). Somar os
+   * itens aqui cairia no teto de 1.000 linhas do PostgREST em silêncio.
+   * `total` ausente = rodapé sem total (nunca um total inventado).
+   *
+   * A view não projeta `categoria_id` nem `origem`: a linha não mostra
+   * categoria nem selo de origem, em vez de mostrar "Sem categoria" para um
+   * título que tem categoria — e o seletor de categoria some junto, porque
+   * gravaria por cima de um valor que a tela nunca leu.
+   */
+  modoTitulo?: {
+    saldoDe: (t: Transacao) => number;
+    total?: number;
+  };
 }
 
 /**
@@ -297,6 +323,7 @@ export function ListaDeLancamentos({
   setores,
   podeEditar,
   destacarId,
+  modoTitulo,
 }: ListaDeLancamentosProps) {
   const buscaPropriaHabilitada = itensPreCarregados === undefined;
   const {
@@ -362,9 +389,11 @@ export function ListaDeLancamentos({
               <h3 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
                 {formatDiaMes(grupo.data)}
               </h3>
-              <span className="num font-dado ml-auto text-xs font-semibold text-text-muted">
-                {formatBRL(grupo.total)}
-              </span>
+              {modoTitulo ? null : (
+                <span className="num font-dado ml-auto text-xs font-semibold text-text-muted">
+                  {formatBRL(grupo.total)}
+                </span>
+              )}
             </div>
             <ul className="flex flex-col divide-y divide-border-glass">
               {grupo.itens.map((t) => {
@@ -410,17 +439,20 @@ export function ListaDeLancamentos({
                       )}
                       {edicaoInline ? (
                         <div className="flex items-center gap-2">
-                          <div className="min-w-0 flex-1">
-                            <SeletorCategoriaInline
-                              categoriaAtual={categoria}
-                              categoriaId={t.categoria_id}
-                              categorias={categorias ?? []}
-                              rotulo={`Categoria de ${t.descricao || 'lançamento'}`}
-                              aoEditar={(novoId) =>
-                                edicaoInline.aoEditar(t.id, { categoria_id: novoId === '' ? null : novoId })
-                              }
-                            />
-                          </div>
+                          {/* T21: título da view não traz `categoria_id` — sem seletor. */}
+                          {modoTitulo ? null : (
+                            <div className="min-w-0 flex-1">
+                              <SeletorCategoriaInline
+                                categoriaAtual={categoria}
+                                categoriaId={t.categoria_id}
+                                categorias={categorias ?? []}
+                                rotulo={`Categoria de ${t.descricao || 'lançamento'}`}
+                                aoEditar={(novoId) =>
+                                  edicaoInline.aoEditar(t.id, { categoria_id: novoId === '' ? null : novoId })
+                                }
+                              />
+                            </div>
+                          )}
                           <div className="w-28 shrink-0">
                             <CelulaEditavel
                               valor={t.data}
@@ -430,7 +462,7 @@ export function ListaDeLancamentos({
                             />
                           </div>
                         </div>
-                      ) : (
+                      ) : modoTitulo ? null : (
                         <p className="truncate text-xs text-text-muted">{categoria?.nome ?? 'Sem categoria'}</p>
                       )}
                       {nomeDoSetor ? (
@@ -440,7 +472,33 @@ export function ListaDeLancamentos({
                       ) : null}
                     </div>
                     <div className="flex flex-col items-end gap-1">
-                      {edicaoInline ? (
+                      {modoTitulo ? (
+                        // T21: o número da linha é o SALDO; o face é secundário
+                        // (e é ele que a célula editável grava).
+                        <>
+                          <span
+                            data-saldo
+                            className={cn('num font-dado text-sm font-semibold', ehEntrada ? 'text-positive' : 'text-negative')}
+                          >
+                            {ehEntrada ? '+' : '−'} {formatBRL(modoTitulo.saldoDe(t))}
+                          </span>
+                          {edicaoInline ? (
+                            <span className="num font-dado flex items-center gap-1 text-xs text-text-secondary">
+                              <span aria-hidden>face</span>
+                              <span className="min-w-24 [&>input]:w-24">
+                                <CelulaEditavel
+                                  valor={String(t.valor)}
+                                  formato="dinheiro"
+                                  rotulo={`Valor de face de ${t.descricao || 'lançamento'}`}
+                                  aoGravar={(novo) => edicaoInline.aoEditar(t.id, { valor: Number(novo) })}
+                                />
+                              </span>
+                            </span>
+                          ) : modoTitulo.saldoDe(t) < t.valor ? (
+                            <span className="num font-dado text-xs text-text-secondary">de {formatBRL(t.valor)}</span>
+                          ) : null}
+                        </>
+                      ) : edicaoInline ? (
                         <span
                           className={cn(
                             'num font-dado flex items-center gap-1 text-sm font-semibold',
@@ -533,7 +591,7 @@ export function ListaDeLancamentos({
                           </button>
                         </div>
                       ) : null}
-                      {t.origem !== 'manual' ? (
+                      {!modoTitulo && t.origem !== 'manual' ? (
                         <Badge variant="neutral" className="py-0.5">
                           {ORIGEM_LABEL[t.origem]}
                         </Badge>
@@ -571,12 +629,15 @@ export function ListaDeLancamentos({
           </section>
         ))}
       </div>
-      <div className="flex justify-between border-t border-border-glass p-4 text-sm font-semibold text-text-primary">
-        <span>Total</span>
-        <span data-testid={idDoTotal} className="num font-dado">
-          {formatBRL(total)}
-        </span>
-      </div>
+      {/* T21: em `modoTitulo` o rodapé é o total do BANCO, ou nenhum. */}
+      {modoTitulo && modoTitulo.total === undefined ? null : (
+        <div className="flex justify-between border-t border-border-glass p-4 text-sm font-semibold text-text-primary">
+          <span>{modoTitulo ? 'Total em aberto' : 'Total'}</span>
+          <span data-testid={idDoTotal} className="num font-dado">
+            {formatBRL(modoTitulo ? modoTitulo.total : total)}
+          </span>
+        </div>
+      )}
     </GlassCard>
   );
 }

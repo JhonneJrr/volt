@@ -22,8 +22,11 @@ const COR_POR_FAIXA: Record<FaixaId, string> = {
   a_vencer: 'text-text-muted',
 };
 
-export function FaixaDeAging({ faixa }: { faixa: Faixa }) {
-  const quantidade = faixa.itens.length;
+export function FaixaDeAging<T>({ faixa, quantidade: quantidadeDoBanco }: { faixa: Faixa<T>; quantidade?: number }) {
+  // T21: na tela de Contas a contagem é a do BANCO (`titulos_por_faixa`), não
+  // o tamanho da lista que chegou — a lista pode ter parado no teto do
+  // PostgREST, o balde não. Ausente = comportamento de sempre.
+  const quantidade = quantidadeDoBanco ?? faixa.itens.length;
 
   return (
     <h3 className={cn('flex items-center gap-2 text-sm font-semibold', COR_POR_FAIXA[faixa.id])}>

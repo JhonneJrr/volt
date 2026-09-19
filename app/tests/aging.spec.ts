@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { agruparPorFaixa, diasAteVencer, faixaDe, seloDeVencimento } from '../src/lib/aging';
+import { agruparPorFaixa, diasAteVencer, distribuirNasFaixasDoBanco, faixaDe, seloDeVencimento } from '../src/lib/aging';
 
 test('diasAteVencer nao volta um dia por causa do fuso -- nunca new Date(string)', () => {
   expect(diasAteVencer('2026-08-25', '2026-08-25')).toBe(0);
@@ -56,4 +56,53 @@ test('agruparPorFaixa soma o SALDO quando o seletor manda -- 1000 de face, 700 d
   expect(faixas[0].itens).toEqual([titulo]);
   expect(faixas[0].total).toBe(700);
   expect(faixas[0].total).not.toBe(1000);
+});
+
+// ── T21: distribuirNasFaixasDoBanco -- o total e o do BANCO, nunca o dos itens ──
+
+test('distribuirNasFaixasDoBanco usa o total e a quantidade da RPC, nao a soma dos itens', () => {
+  const r = distribuirNasFaixasDoBanco(
+    [{ faixa: 'vencido_30', quantidade: 3, total: 200 }],
+    // Um item so, de FACE 300 e saldo 200: o total nao pode vir dele.
+    [{ id: 'p1', data: '2026-09-10', valor: 300, saldo: 200 }],
+    '2026-09-16',
+  );
+  // Ancora positiva: a faixa existe e o item caiu nela.
+  expect(r.faixas.map((f) => f.id)).toEqual(['vencido_30']);
+  expect(r.faixas[0].itens.map((i) => i.id)).toEqual(['p1']);
+  // O numero e o da RPC: 200 (saldo, do banco) e 3 titulos (o banco ve mais do que a lista trouxe).
+  expect(r.faixas[0].total).toBe(200);
+  expect(r.faixas[0].quantidade).toBe(3);
+  expect(r.semFaixa).toEqual([]);
+});
+
+test('distribuirNasFaixasDoBanco soma baldes de mesmo id em centavos e segue a ordem de urgencia', () => {
+  const r = distribuirNasFaixasDoBanco(
+    [
+      { faixa: 'a_vencer', quantidade: 1, total: 0.1 },
+      { faixa: 'vence_em_5', quantidade: 1, total: 500 },
+      { faixa: 'a_vencer', quantidade: 2, total: 0.2 },
+      { faixa: 'inventada', quantidade: 9, total: 999 },
+    ],
+    [],
+    '2026-09-16',
+  );
+  expect(r.faixas.map((f) => f.id)).toEqual(['vence_em_5', 'a_vencer']);
+  expect(r.faixas[1].total).toBe(0.3);
+  expect(r.faixas[1].quantidade).toBe(3);
+});
+
+test('distribuirNasFaixasDoBanco devolve em semFaixa o item cuja faixa o banco nao apurou', () => {
+  const r = distribuirNasFaixasDoBanco(
+    [{ faixa: 'a_vencer', quantidade: 1, total: 50 }],
+    [
+      { id: 'a', data: '2026-10-30' },
+      { id: 'b', data: '2026-09-01' },
+    ],
+    '2026-09-16',
+  );
+  // Ancora positiva: o item da faixa apurada entrou nela...
+  expect(r.faixas[0].itens.map((i) => i.id)).toEqual(['a']);
+  // ...e o outro nao sumiu: volta separado, sem total inventado.
+  expect(r.semFaixa.map((i) => i.id)).toEqual(['b']);
 });

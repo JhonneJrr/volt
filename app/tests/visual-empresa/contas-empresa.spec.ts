@@ -77,7 +77,9 @@ test('a tela lista as contas do espaco e mostra o saldo de cada uma', async ({ p
     CONTA_ITAU,
   ]);
   await page.goto('/empresa/contas');
-  await expect(page.getByText('Caixa')).toBeVisible();
+  // `exact`: desde a T21 a tela tambem diz "Posição de caixa" e "fluxo de
+  // caixa" (bloco 1) -- o nome da CONTA e o texto inteiro do cartao.
+  await expect(page.getByText('Caixa', { exact: true })).toBeVisible();
   await expect(page.getByText('Itaú PJ')).toBeVisible();
 });
 
