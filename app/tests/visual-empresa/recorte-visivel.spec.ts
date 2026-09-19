@@ -14,6 +14,7 @@
  * vínculo nunca resolve e o rodapé "você vê o setor X" nunca aparece.
  */
 import { expect, test } from 'playwright/test';
+import { bloquearRestNaoMockado, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 import { paths } from '../../src/routes/paths';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
@@ -51,6 +52,13 @@ function transacao(p: {
 
 /** Filtra o dataset como o Postgrest filtraria de verdade -- mesmo instrumento de `painel-hub.spec.ts`. */
 async function mockarTransacoes(page: import('playwright/test').Page, itens: ReturnType<typeof transacao>[]) {
+  //  T16: o Painel lê a view `titulos_em_aberto` -- os pendentes do dataset, sem baixa.
+  await interceptarTitulosEmAberto(
+    page,
+    itens.filter((t) => !t.efetivada).map((t) => ({
+      id: t.id, tipo: t.tipo as 'entrada' | 'saida', data: t.data, valor: t.valor,
+    })),
+  );
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');
@@ -151,6 +159,13 @@ async function mockarCargos(
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cargos) }),
   );
 }
+
+//  T16 rodada 1 (I-2): nenhum pedido deste arquivo vai à rede real. Registrado
+// ANTES de toda rota dos testes: vira a de menor prioridade e aborta só o que
+// ficou sem mock.
+test.beforeEach(async ({ page }) => {
+  await bloquearRestNaoMockado(page);
+});
 
 test('Gasto por setor: barras horizontais com % do total, balde "Sem setor" para o que não tem centro (1.2)', async ({
   page,

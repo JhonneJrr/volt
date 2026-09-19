@@ -9,6 +9,7 @@
  * pede o ANO (jan→ago), e não só o mês ativo.
  */
 import { expect, test } from 'playwright/test';
+import { bloquearRestNaoMockado, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 
@@ -47,6 +48,15 @@ const TRANSACOES = [
 ];
 
 async function mockarRede(page: import('playwright/test').Page) {
+  //  T16 rodada 1 (I-2): nada vai à rede real -- o que ficar sem mock aborta.
+  await bloquearRestNaoMockado(page);
+  //  T16: a Agenda e a projeção leem a view -- os pendentes do dataset, sem baixa.
+  await interceptarTitulosEmAberto(
+    page,
+    TRANSACOES.filter((t) => !t.efetivada).map((t) => ({
+      id: t.id, tipo: t.tipo as 'entrada' | 'saida', data: t.data, valor: t.valor,
+    })),
+  );
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');

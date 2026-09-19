@@ -1,10 +1,17 @@
 import { expect, test } from 'playwright/test';
 import { medirAlvosTocaveis } from './helpers/piso';
-import { interceptarTitulosEmAberto } from './helpers/mock-rest';
+import { bloquearRestNaoMockado, interceptarTitulosEmAberto } from './helpers/mock-rest';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const PORTA = process.env.VOLT_PORTA_EMPRESA ?? '5184';
 const BASE = `http://localhost:${PORTA}`;
+
+//  T16 rodada 1 (I-2): nenhum pedido deste arquivo vai à rede real. Registrado
+// no `beforeEach` de nível de arquivo, ANTES de toda rota dos testes: vira a
+// rota de menor prioridade e aborta só o que ficou sem mock.
+test.beforeEach(async ({ page }) => {
+  await bloquearRestNaoMockado(page);
+});
 
 // Pendências (Task 3/4, microprocessos 12.1-12.4): "A pagar", "A receber" e
 // "Conferência" eram três telas (`TitulosPage`/`ConferenciaPage`); a Task 4
@@ -336,24 +343,20 @@ const TRANSACOES_DO_PAINEL = [
   atualizado_em: '',
 }));
 
+/** A view `titulos_em_aberto` sobre o dataset: os pendentes, sem baixa (`saldo === valor`). */
+function titulosDoPainel(itens: typeof TRANSACOES_DO_PAINEL) {
+  return itens
+    .filter((t) => !t.efetivada)
+    .map((t) => ({ id: t.id, tipo: t.tipo as 'entrada' | 'saida', data: t.data, valor: t.valor, descricao: t.descricao }));
+}
+
 /** Filtra o dataset como o Postgrest filtraria de verdade — `tipo`, `efetivada`
  *  e `data` (`gte`/`lte`, podem repetir a mesma chave). */
 async function mockarTransacoesDoPainel(page: import('playwright/test').Page, itens = TRANSACOES_DO_PAINEL) {
   //  T16 (0067): a Agenda e a projeção do Painel leem a view
   // `titulos_em_aberto`, não mais `transacoes?efetivada=eq.false`. Os
   // pendentes do MESMO dataset, sem baixa nenhuma (`saldo === valor`).
-  await interceptarTitulosEmAberto(
-    page,
-    itens
-      .filter((t) => !t.efetivada)
-      .map((t) => ({
-        id: t.id,
-        tipo: t.tipo as 'entrada' | 'saida',
-        data: t.data,
-        valor: t.valor,
-        descricao: t.descricao,
-      })),
-  );
+  await interceptarTitulosEmAberto(page, titulosDoPainel(itens));
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');
@@ -474,6 +477,8 @@ test('Painel: enquanto a janela de 6 meses carrega, rio e fita mostram carregand
 }) => {
   await page.clock.setFixedTime(HOJE_DO_MOCK);
   await mockarDependenciasDoConsultor(page);
+  //  T16: a Agenda lê a view -- os pendentes do mesmo dataset, sem baixa.
+  await interceptarTitulosEmAberto(page, titulosDoPainel(TRANSACOES_DO_PAINEL));
 
   let liberarJanela: () => void = () => {};
   const janelaLiberada = new Promise<void>((resolve) => {
@@ -524,11 +529,16 @@ test('Painel: enquanto a janela de 6 meses carrega, rio e fita mostram carregand
 
 // Mesma disciplina da DRE (achado da revisão da T5): cada bloco de dado é
 // gateado na SUA PRÓPRIA query — nunca "R$ 0,00" fabricado enquanto o dado
-// está em voo ou falhou. Aqui as quatro queries de transações falham juntas
-// (mesma rota) — a agenda cai no aviso de erro, não em "Nenhum título".
+// está em voo ou falhou. Aqui as três queries de transações (mesma rota) E as
+// duas da view `titulos_em_aberto` (T16: a Agenda lê a view, um pedido por
+// tipo) falham juntas, com 500 DE PROPÓSITO -- a agenda cai no aviso de erro,
+// não em "Nenhum título".
 test('Painel em erro de carga: hero e agenda não mostram dado fabricado (12.5)', async ({ page }) => {
   await page.clock.setFixedTime(HOJE_DO_MOCK);
   await page.route('**/rest/v1/transacoes*', async (route) => {
+    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
+  });
+  await page.route('**/rest/v1/titulos_em_aberto*', async (route) => {
     await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
   });
   await mockarDependenciasDoConsultor(page);

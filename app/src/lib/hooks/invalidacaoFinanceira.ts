@@ -14,9 +14,10 @@ import { CHAVE_PEDIDOS } from './useVendas';
  * (o gatilho `tg_titulo_baixas_projetar` da 0067) ou criam linhas em
  * `transacoes` (as duas pernas da 0068) — e esse dado é lido por QUATRO
  * caminhos fora desta fase, cada um com a sua chave:
- * - `['transacoes']` (`queryKeys.transacoes.all`) — Painel (`PainelPage` lê
- *   `useTransacoes({ efetivada: false })` para a-pagar/a-receber), Carteira,
- *   Gastos, Lançamentos;
+ * - `['transacoes']` (`queryKeys.transacoes.all`) — o hero e o rio do Painel,
+ *   Carteira, Gastos, Lançamentos, Pendências. (Os a-pagar/a-receber do Painel
+ *   e das Análises NÃO moram mais aqui desde a T16: leem `useTitulosEmAberto`,
+ *   chave `['titulos']` -- ver `CHAVES_DERIVADAS_DE_TRANSACOES` abaixo.)
  * - `['faturas']` (`CHAVE_FATURAS`) — os itens da fatura embutem
  *   `transacao:transacoes(efetivada)`: é o "recebido" da ficha de faturamento;
  * - `['pedidos']` (`CHAVE_PEDIDOS`) — as parcelas embutem
@@ -45,6 +46,21 @@ export const CHAVE_FINANCEIRO = ['financeiro'] as const;
 export const CHAVE_CONCILIACAO = ['conciliacao'] as const;
 export const CHAVE_FORNECEDORES = ['fornecedores'] as const;
 export const CHAVE_FATURAS_DE_CARTAO = ['faturas-de-cartao'] as const;
+
+/**
+ * O CAMINHO INVERSO (T16 rodada 1): o que precisa revalidar quando
+ * `transacoes` muda por FORA desta fase -- o CRUD de lançamento (criar um
+ * pendente em Lançamentos, marcar pago em Pendências) e o Realtime de
+ * `transacoes` (outro membro). A view `titulos_em_aberto` (`['titulos']`) e as
+ * agregações (`['financeiro']`) leem a tabela, e sem isto o Painel mostrava a
+ * Agenda e a projeção velhas, incoerentes com o hero ao lado.
+ * Quem usa: `useTransacoes.ts` (`chavesDerivadas` do CRUD) e
+ * `useRealtimeSync.ts` (tabela `transacoes`).
+ */
+export const CHAVES_DERIVADAS_DE_TRANSACOES: ReadonlyArray<readonly unknown[]> = [
+  CHAVE_TITULOS,
+  CHAVE_FINANCEIRO,
+];
 
 /** Depois de baixar, estornar ou desconferir: o título, as agregações e todo leitor de `efetivada`. */
 export function invalidarDepoisDeBaixa(qc: QueryClient): void {

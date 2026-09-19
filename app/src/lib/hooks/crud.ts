@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import type { DataHoraISO } from '../../types';
 import { atualizarListasCacheadas } from './optimisticList';
 import { avisarErroDe, avisarSucessoDe, type AvisosCrud } from './avisosDeCrud';
@@ -82,6 +83,14 @@ export interface ServicoCrud<T extends ComId, TNovo, TAtualizar> {
   remover: (id: string) => Promise<void>;
   /** Monta a entidade otimista exibida na lista antes da confirmação do servidor. */
   montarOtimista: (novo: TNovo) => T;
+  /**
+   * Chaves de OUTRAS leituras que derivam desta tabela e que também precisam
+   * revalidar quando a mutação assenta (T16 rodada 1). Ex.: criar ou marcar
+   * pago em `transacoes` muda a view `titulos_em_aberto` (`['titulos']`) e as
+   * agregações (`['financeiro']`), que moram fora de `baseKey`. Só entram no
+   * `onSettled` -- nada de otimista nelas.
+   */
+  chavesDerivadas?: ReadonlyArray<readonly unknown[]>;
 }
 
 export interface OpcoesCrud {
@@ -98,8 +107,14 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
   servico: ServicoCrud<T, TNovo, TAtualizar>,
   opcoes: OpcoesCrud = {},
 ) {
-  const { baseKey, criar, atualizar, remover, montarOtimista } = servico;
+  const { baseKey, criar, atualizar, remover, montarOtimista, chavesDerivadas = [] } = servico;
   const { avisos } = opcoes;
+
+  /** A base da entidade e toda leitura derivada dela (`chavesDerivadas`). */
+  function revalidar(queryClient: QueryClient) {
+    for (const chave of chavesDerivadas) void queryClient.invalidateQueries({ queryKey: chave });
+    return queryClient.invalidateQueries({ queryKey: baseKey });
+  }
 
   function useCriar() {
     const queryClient = useQueryClient();
@@ -117,7 +132,7 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
         contexto?.rollback();
         avisarErroDe(avisos, 'criar', erro);
       },
-      onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
+      onSettled: () => revalidar(queryClient),
     });
   }
 
@@ -137,7 +152,7 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
         contexto?.rollback();
         avisarErroDe(avisos, 'atualizar', erro);
       },
-      onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
+      onSettled: () => revalidar(queryClient),
     });
   }
 
@@ -157,7 +172,7 @@ export function criarHooksCrud<T extends ComId, TNovo, TAtualizar extends object
         contexto?.rollback();
         avisarErroDe(avisos, 'remover', erro);
       },
-      onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
+      onSettled: () => revalidar(queryClient),
     });
   }
 

@@ -4,6 +4,7 @@ import type { FiltroTransacoes } from '../services/transacoes';
 import { queryKeys } from '../query-keys';
 import { baseOtimistaEspaco, criarHooksCrud, exigirEspaco } from './crud';
 import { useEspacoAtivo } from '../espacoAtivoContexto';
+import { CHAVES_DERIVADAS_DE_TRANSACOES } from './invalidacaoFinanceira';
 import type { AtualizarTransacao, NovaTransacao, Transacao } from '../../types';
 
 /**
@@ -31,6 +32,9 @@ function crudDoEspaco(espacoId: string | null, usuarioId: string | null) {
   return criarHooksCrud<Transacao, NovaTransacao, AtualizarTransacao>(
     {
       baseKey: queryKeys.transacoes.porEspaco(espacoId),
+      //  T16 rodada 1: a view `titulos_em_aberto` e as agregações leem esta
+      // tabela -- criar/alterar/remover um lançamento as deixa velhas.
+      chavesDerivadas: CHAVES_DERIVADAS_DE_TRANSACOES,
       criar: (novo) => criarTransacao(novo, exigirEspaco(espacoId)),
       atualizar: (id, alteracoes) => atualizarTransacao(id, alteracoes, exigirEspaco(espacoId)),
       remover: (id) => removerTransacao(id, exigirEspaco(espacoId)),

@@ -114,6 +114,23 @@ export async function interceptarTitulosEmAberto(
   });
 }
 
+// REDE DE CONTENÇÃO (T16 rodada 1, I-2): aborta TODO pedido a `/rest/v1/`
+// que nenhuma rota mais específica atendeu. Registre ANTES das outras rotas do
+// teste -- o Playwright resolve na ordem INVERSA de registro, então esta vira
+// a de menor prioridade e só pega o que ficou sem mock.
+//
+// Por que abortar e não devolver `[]`: sem mock, o pedido ia para o Supabase
+// de PRODUÇÃO (a URL do `.env`), falhava por falta de sessão e o teste de
+// "erro" ficava verde por acidente. Abortar mantém o MESMO efeito na tela
+// (erro de rede) sem sair da máquina, e `aoBloquear` deixa o teste listar o
+// que escapou. Um `[]` silencioso esconderia a falta do mock.
+export async function bloquearRestNaoMockado(page: Page, aoBloquear?: (url: string) => void): Promise<void> {
+  await page.route('**/rest/v1/**', (route) => {
+    aoBloquear?.(route.request().url());
+    return route.abort('blockedbyclient');
+  });
+}
+
 /** scrollWidth do documento excede a largura da janela em mais de 1px? */
 export async function temOverflowHorizontal(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

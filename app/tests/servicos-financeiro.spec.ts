@@ -203,3 +203,26 @@ test('R6: as mutacoes que mexem em dinheiro invalidam titulos, agregacoes, trans
     expect(codigo(fonte), `${nome} sem otimista`).not.toContain('onMutate');
   }
 });
+
+test('T16 rodada 1 (I-1): mudanca em transacoes -- CRUD e Realtime -- tambem invalida titulos e agregacoes', () => {
+  const inv = HOOKS.invalidacaoFinanceira;
+  const derivadas = inv.slice(inv.indexOf('export const CHAVES_DERIVADAS_DE_TRANSACOES'));
+  //  ANCORA POSITIVA: a constante existe e lista as DUAS chaves.
+  expect(derivadas).toMatch(/^export const CHAVES_DERIVADAS_DE_TRANSACOES[^=]*= \[\s*CHAVE_TITULOS,\s*CHAVE_FINANCEIRO,\s*\];/);
+
+  //  CRUD de lancamento: o `onSettled` revalida as derivadas.
+  const useTransacoes = ler('../src/lib/hooks/useTransacoes.ts');
+  expect(codigo(useTransacoes)).toContain('chavesDerivadas: CHAVES_DERIVADAS_DE_TRANSACOES');
+  const crud = codigo(ler('../src/lib/hooks/crud.ts'));
+  expect(crud).toContain('for (const chave of chavesDerivadas) void queryClient.invalidateQueries({ queryKey: chave });');
+  //  As tres mutacoes do CRUD passam pelo mesmo `revalidar`, nenhuma ficou com a base so.
+  expect(crud.match(/onSettled: \(\) => revalidar\(queryClient\)/g)?.length).toBe(3);
+  expect(crud).not.toContain('onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey })');
+
+  //  Realtime de outro membro: a linha de `transacoes` leva as derivadas junto.
+  const realtime = codigo(ler('../src/lib/hooks/useRealtimeSync.ts'));
+  expect(realtime).toContain(
+    "{ tabela: 'transacoes', chaves: [queryKeys.transacoes.all, ...CHAVES_DERIVADAS_DE_TRANSACOES] }",
+  );
+  expect(realtime).toContain('for (const chave of chaves) void queryClient.invalidateQueries({ queryKey: chave });');
+});
