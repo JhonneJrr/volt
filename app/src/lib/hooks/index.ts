@@ -31,3 +31,4 @@ export * from './useFinanceiro';
 export * from './useFornecedores';
 export * from './useTransferencias';
 export * from './useFaturasDeCartao';
+export * from './useExtrato';

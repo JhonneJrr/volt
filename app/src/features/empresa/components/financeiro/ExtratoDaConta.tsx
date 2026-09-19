@@ -3,114 +3,151 @@ import { CheckCircle2, Clock } from 'lucide-react';
 import { CLASSE_SELECT_VIDRO, GlassCard, Input, cn } from '../../../../components/ui';
 import { formatBRL, formatDiaMes, hojeBrasilISO } from '../../../../lib/format';
 import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
-import { useContas, useSetores, useTransacoes } from '../../../../lib/hooks';
+import { montarExtrato, pendentesDaConta } from '../../../../lib/extrato';
+import type { LinhaDoExtrato } from '../../../../lib/extrato';
+import { useCategorias, useContas, useExtratoDaConta, useSetores, useTitulosEmAberto } from '../../../../lib/hooks';
 import { OPCOES_DE_PERIODO, janelaDoPeriodo } from '../../../../lib/periodoDoExtrato';
 import type { PeriodoDoExtrato } from '../../../../lib/periodoDoExtrato';
-import type { OrigemTransacao, Transacao } from '../../../../types';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
 
 /**
  * Bloco 3 — Extrato da conta selecionada (`12.4`). Mockup aprovado, bloco (e)
  * (`docs/superpowers/mockups/2026-09-16-contas-fusao-aprovado.html:509-590`):
- * filtros no topo, tabela com cabeçalho em mono caixa-alta sobre o fundo
- * afundado, e a coluna "Nasceu de" — a ORIGEM de cada movimento.
+ * filtros com rótulo `.rotulo` (mono, caixa-alta, espaçado), o nome da conta
+ * na legenda, e a tabela Data · Movimento · Categoria · setor · Nasceu de ·
+ * Valor · Situação.
  *
- * Fonte: `useTransacoes({ contaId, período, ordem: 'desc' })`, com
- * `incluirTransferencias: true` — o extrato é movimento de CONTA, e uma
- * transferência moveu dinheiro de verdade (o oposto da DRE).
+ * 🔴 O EXTRATO É O DINHEIRO QUE ANDOU NA CONTA (T21 rodada 1, spec §4.2:
+ * "extrato... nunca valor cru"), com a MESMA definição de
+ * `saldo_efetivado_da_conta` (0068:179-212) — é por isso que ele fecha com o
+ * bloco 1. As duas pernas (`lib/extrato.ts`, `montarExtrato`):
+ * (a) cada BAIXA nesta conta, na `data_baixa`, por principal + juros + multa;
+ * (b) cada lançamento efetivado desta conta SEM baixa, pelo `valor`.
+ * Título com baixa aparece pelas baixas, nunca também pelo face.
  *
- * NENHUMA SOMA: o extrato lista movimentos, não apura saldo (o saldo é o bloco
- * 1, do banco). A lista respeita o teto de 1.000 linhas do PostgREST — e,
- * quando bate nele, DIZ isso em vez de fingir que mostrou tudo.
+ * Os títulos PENDENTES da conta ficam numa seção separada, marcada
+ * "Pendente", pelo SALDO da view `titulos_em_aberto` — nunca o face.
  *
- * Data de negócio: o período é calculado sobre `hojeBrasilISO()` (fuso de São
- * Paulo) por `janelaDoPeriodo`, pura; nunca `new Date()` do navegador.
+ * NENHUM TOTAL: o extrato lista; o saldo é o bloco 1, do banco. Cada perna
+ * respeita o teto de 1.000 linhas do PostgREST e a tela DIZ quando bate nele.
  *
- * Foco visível: os três controles usam o vidro de `Input`/`CLASSE_SELECT_VIDRO`,
- * que já desenham o anel `focus:ring-2 ring-accent/40` — o mesmo de todo
- * formulário do app. Alvo de 44px: `h-11` nos três.
+ * Data de negócio: a janela sai de `hojeBrasilISO()` (fuso de São Paulo) por
+ * `janelaDoPeriodo`, pura — nunca `new Date()` do navegador.
  *
  * ⚠️ Quem rola é a `window`: a ÚNICA exceção é `overflow-x: auto` na tabela
- * (`data-rolagem-x`), para a tabela não estourar a página no celular.
+ * (`data-rolagem-x`). Alvo de 44px e anel de foco: `Input` e
+ * `CLASSE_SELECT_VIDRO` (h-11, `focus:ring-2`).
  *
- * `contaId` é a conta que o bloco abre selecionada; nulo = a primeira conta
- * ativa. A pessoa troca no seletor "Conta".
+ * `contaId` é a conta que o bloco abre selecionada; nulo = a primeira ativa.
  */
 
 const TETO_DO_POSTGREST = 1000;
 
-const ROTULO_ORIGEM: Record<OrigemTransacao, string> = {
-  manual: 'Lançamento manual',
-  notificacao: 'Automático (notificação)',
-  boleto: 'Boleto',
-  banco: 'Banco',
-};
+type Situacao = 'todas' | 'efetivadas' | 'pendentes';
 
-function origemDe(t: Transacao): string {
-  return t.transferencia_id ? 'Transferência entre contas' : ROTULO_ORIGEM[t.origem] ?? t.origem;
-}
+const OPCOES_DE_SITUACAO: { id: Situacao; rotulo: string }[] = [
+  { id: 'todas', rotulo: 'Todas' },
+  { id: 'efetivadas', rotulo: 'Efetivadas' },
+  { id: 'pendentes', rotulo: 'Pendentes' },
+];
+
+/** O `.rotulo` do mockup, com os tokens do app. */
+const CLASSE_ROTULO = 'font-dado text-[10px] font-medium tracking-[0.16em] text-text-secondary uppercase';
 
 export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
   const idConta = useId();
   const idPeriodo = useId();
+  const idSituacao = useId();
   const idBusca = useId();
 
   const { espacoId } = useEspacoAtivo();
   const contas = useContas();
   const { data: setores } = useSetores(espacoId);
+  const { data: categorias } = useCategorias();
 
   const [escolhida, setEscolhida] = useState<string | null>(contaId);
   const [periodo, setPeriodo] = useState<PeriodoDoExtrato>('mes');
+  const [situacao, setSituacao] = useState<Situacao>('todas');
   const [busca, setBusca] = useState('');
 
   const contasAtivas = useMemo(() => (contas.data ?? []).filter((c) => !c.arquivada), [contas.data]);
   const contaAtual = escolhida ?? contasAtivas[0]?.id ?? null;
+  const nomeDaConta = contasAtivas.find((c) => c.id === contaAtual)?.nome ?? '';
 
   const hojeISO = useMemo(hojeBrasilISO, []);
-  const janela = janelaDoPeriodo(periodo, hojeISO);
-  const extrato = useTransacoes(
-    {
-      contaId: contaAtual ?? undefined,
-      dataInicio: janela.dataInicio,
-      dataFim: janela.dataFim,
-      ordem: 'desc',
-      incluirTransferencias: true,
-    },
-    { enabled: contaAtual !== null },
-  );
+  const janela = useMemo(() => janelaDoPeriodo(periodo, hojeISO), [periodo, hojeISO]);
+  const { baixas, diretos } = useExtratoDaConta(contaAtual, janela);
+  const pendentesAReceber = useTitulosEmAberto('entrada');
+  const pendentesAPagar = useTitulosEmAberto('saida');
 
   const setorPorId = useMemo(() => new Map((setores ?? []).map((s) => [s.id, s.nome])), [setores]);
+  const categoriaPorId = useMemo(() => new Map((categorias ?? []).map((c) => [c.id, c.nome])), [categorias]);
 
-  const linhas = useMemo(() => {
+  const efetivadas = useMemo(
+    () => montarExtrato({ baixas: baixas.data ?? [], diretos: diretos.data ?? [] }),
+    [baixas.data, diretos.data],
+  );
+  const pendentes = useMemo(
+    () =>
+      contaAtual === null
+        ? []
+        : pendentesDaConta([...(pendentesAReceber.data ?? []), ...(pendentesAPagar.data ?? [])], contaAtual, janela),
+    [pendentesAReceber.data, pendentesAPagar.data, contaAtual, janela],
+  );
+
+  const bate = (l: LinhaDoExtrato) => {
     const termo = busca.trim().toLocaleLowerCase('pt-BR');
-    const todas = extrato.data ?? [];
-    if (!termo) return todas;
-    return todas.filter((t) =>
-      [t.descricao, t.setor_id ? setorPorId.get(t.setor_id) ?? '' : '', origemDe(t)]
-        .join(' ')
-        .toLocaleLowerCase('pt-BR')
-        .includes(termo),
-    );
-  }, [extrato.data, busca, setorPorId]);
+    if (!termo) return true;
+    return [
+      l.descricao,
+      l.categoria_id ? categoriaPorId.get(l.categoria_id) ?? '' : '',
+      l.setor_id ? setorPorId.get(l.setor_id) ?? '' : '',
+      l.nasceuDe,
+    ]
+      .join(' ')
+      .toLocaleLowerCase('pt-BR')
+      .includes(termo);
+  };
+  const visiveisEfetivadas = situacao === 'pendentes' ? [] : efetivadas.filter(bate);
+  const visiveisPendentes = situacao === 'efetivadas' ? [] : pendentes.filter(bate);
 
-  const carregando = contas.isPending || (contaAtual !== null && extrato.isPending);
-  const erro = contas.isError || extrato.isError;
-  const total = extrato.data?.length ?? 0;
+  const consultas = [baixas, diretos, pendentesAReceber, pendentesAPagar];
+  const erro = contas.isError || (contaAtual !== null && consultas.some((q) => q.isError));
+  const carregando = contas.isPending || (contaAtual !== null && consultas.some((q) => q.isPending));
+  const total = efetivadas.length + pendentes.length;
+  const bateuNoTeto = (baixas.data?.length ?? 0) >= TETO_DO_POSTGREST || (diretos.data?.length ?? 0) >= TETO_DO_POSTGREST;
+
+  const nomeDaCategoriaESetor = (l: LinhaDoExtrato) =>
+    [l.categoria_id ? categoriaPorId.get(l.categoria_id) : null, l.setor_id ? setorPorId.get(l.setor_id) : null]
+      .filter(Boolean)
+      .join(' · ') || '—';
 
   return (
     <section data-bloco="extrato" aria-labelledby="t-extrato" className="flex flex-col gap-3">
       <CabecalhoDeBloco
         id="t-extrato"
-        titulo="Extrato da conta"
-        legenda="movimento com procedência"
+        titulo="Extrato por conta"
+        legenda={nomeDaConta || 'movimento com procedência'}
         codigo="12.4"
         texto="conciliação bancária"
       />
 
       <GlassCard padding="sm" className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={idConta} className="text-sm font-medium text-text-secondary">
+            <label htmlFor={idBusca} className={CLASSE_ROTULO}>
+              Buscar no extrato
+            </label>
+            <Input
+              id={idBusca}
+              type="search"
+              placeholder="Descrição, categoria, setor ou origem"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={idConta} className={CLASSE_ROTULO}>
               Conta
             </label>
             <select
@@ -129,7 +166,7 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
             </select>
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={idPeriodo} className="text-sm font-medium text-text-secondary">
+            <label htmlFor={idPeriodo} className={CLASSE_ROTULO}>
               Período
             </label>
             <select
@@ -145,14 +182,23 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
               ))}
             </select>
           </div>
-          <Input
-            id={idBusca}
-            type="search"
-            label="Buscar no extrato"
-            placeholder="Descrição, setor ou origem"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-          />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={idSituacao} className={CLASSE_ROTULO}>
+              Situação
+            </label>
+            <select
+              id={idSituacao}
+              value={situacao}
+              onChange={(e) => setSituacao(e.target.value as Situacao)}
+              className={CLASSE_SELECT_VIDRO}
+            >
+              {OPCOES_DE_SITUACAO.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.rotulo}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {erro ? (
@@ -167,15 +213,17 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
           <p className="text-sm text-text-secondary">Nenhuma conta ativa para mostrar o extrato.</p>
         ) : total === 0 ? (
           <p className="text-sm text-text-secondary">Nenhum movimento nesta conta no período escolhido.</p>
-        ) : linhas.length === 0 ? (
-          <p className="text-sm text-text-secondary">Nada no extrato bate com “{busca.trim()}”.</p>
+        ) : visiveisEfetivadas.length + visiveisPendentes.length === 0 ? (
+          <p className="text-sm text-text-secondary">Nada no extrato bate com os filtros escolhidos.</p>
         ) : (
           <div data-rolagem-x className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-sm">
-              <caption className="sr-only">Movimentos da conta selecionada, com a origem de cada um</caption>
+            <table className="w-full min-w-[720px] border-collapse text-sm">
+              <caption className="sr-only">
+                Movimentos da conta {nomeDaConta}, com a origem de cada um, e os títulos pendentes pelo saldo em aberto
+              </caption>
               <thead>
                 <tr>
-                  {['Data', 'Movimento', 'Setor', 'Nasceu de', 'Valor', 'Situação'].map((c) => (
+                  {['Data', 'Movimento', 'Categoria · setor', 'Nasceu de', 'Valor', 'Situação'].map((c) => (
                     <th
                       key={c}
                       scope="col"
@@ -189,57 +237,80 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
                   ))}
                 </tr>
               </thead>
-              <tbody>
-                {linhas.map((t) => {
-                  const entrada = t.tipo === 'entrada';
-                  return (
-                    <tr
-                      key={t.id}
-                      data-linha-extrato
-                      className="border-b border-border-glass align-top transition-colors hover:bg-surface-hover motion-reduce:transition-none"
+              {visiveisEfetivadas.length > 0 ? (
+                <tbody>
+                  {visiveisEfetivadas.map((l) => (
+                    <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
+                  ))}
+                </tbody>
+              ) : null}
+              {visiveisPendentes.length > 0 ? (
+                <tbody data-secao-pendentes>
+                  <tr>
+                    <th
+                      colSpan={6}
+                      scope="colgroup"
+                      className="border-b border-border-glass bg-surface-sunken px-2.5 py-1.5 text-left font-dado text-[10px] font-semibold tracking-[0.12em] text-alerta uppercase"
                     >
-                      <td className="px-2.5 py-2 font-dado text-xs whitespace-nowrap text-text-secondary">
-                        <time dateTime={t.data}>{formatDiaMes(t.data)}</time>
-                      </td>
-                      <td className="px-2.5 py-2 font-medium text-text-primary">{t.descricao || 'Sem descrição'}</td>
-                      <td className="px-2.5 py-2 text-xs text-text-secondary">
-                        {t.setor_id ? setorPorId.get(t.setor_id) ?? '—' : '—'}
-                      </td>
-                      <td className="px-2.5 py-2 text-xs text-text-secondary">{origemDe(t)}</td>
-                      <td
-                        className={cn(
-                          'num px-2.5 py-2 text-right font-dado font-semibold whitespace-nowrap',
-                          entrada ? 'text-positive' : 'text-negative',
-                        )}
-                      >
-                        {entrada ? '+' : '−'} {formatBRL(t.valor)}
-                      </td>
-                      <td className="px-2.5 py-2 text-xs whitespace-nowrap">
-                        {t.efetivada ? (
-                          <span className="inline-flex items-center gap-1 text-positive">
-                            <CheckCircle2 size={14} aria-hidden /> Efetivada
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-alerta">
-                            <Clock size={14} aria-hidden /> Pendente
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
+                      A realizar · títulos pendentes pelo saldo em aberto
+                    </th>
+                  </tr>
+                  {visiveisPendentes.map((l) => (
+                    <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
+                  ))}
+                </tbody>
+              ) : null}
             </table>
           </div>
         )}
 
         {!erro && !carregando && total > 0 ? (
           <p className="font-dado text-[11px] text-text-muted">
-            Mostrando {linhas.length} de {total} {total === 1 ? 'movimento' : 'movimentos'} no período
-            {total >= TETO_DO_POSTGREST ? ' — a consulta parou no limite de 1.000 linhas; encurte o período para ver tudo' : ''}
+            Mostrando {visiveisEfetivadas.length + visiveisPendentes.length} de {total}{' '}
+            {total === 1 ? 'linha' : 'linhas'} no período
+            {bateuNoTeto ? ' — a consulta parou no limite de 1.000 linhas; encurte o período para ver tudo' : ''}
           </p>
         ) : null}
       </GlassCard>
     </section>
+  );
+}
+
+function Linha({ linha: l, categoriaESetor }: { linha: LinhaDoExtrato; categoriaESetor: string }) {
+  const entrada = l.tipo === 'entrada';
+  const centavos = Math.round(l.valor * 100) * (entrada ? 1 : -1);
+  return (
+    <tr
+      data-linha-extrato
+      data-situacao={l.situacao}
+      data-centavos={centavos}
+      className="border-b border-border-glass align-top transition-colors hover:bg-surface-hover motion-reduce:transition-none"
+    >
+      <td className="px-2.5 py-2 font-dado text-xs whitespace-nowrap text-text-secondary">
+        <time dateTime={l.data}>{formatDiaMes(l.data)}</time>
+      </td>
+      <td className="px-2.5 py-2 font-medium text-text-primary">{l.descricao || 'Sem descrição'}</td>
+      <td className="px-2.5 py-2 text-xs text-text-secondary">{categoriaESetor}</td>
+      <td className="px-2.5 py-2 text-xs text-text-secondary">{l.nasceuDe}</td>
+      <td
+        className={cn(
+          'num px-2.5 py-2 text-right font-dado font-semibold whitespace-nowrap',
+          entrada ? 'text-positive' : 'text-negative',
+        )}
+      >
+        {entrada ? '+' : '−'} {formatBRL(l.valor)}
+      </td>
+      <td className="px-2.5 py-2 text-xs whitespace-nowrap">
+        {l.situacao === 'efetivada' ? (
+          <span className="inline-flex items-center gap-1 text-positive">
+            <CheckCircle2 size={14} aria-hidden /> Efetivada
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-alerta">
+            <Clock size={14} aria-hidden /> Pendente
+          </span>
+        )}
+      </td>
+    </tr>
   );
 }

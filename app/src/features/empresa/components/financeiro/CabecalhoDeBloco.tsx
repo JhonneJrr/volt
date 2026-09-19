@@ -38,7 +38,7 @@ export function CabecalhoDeBloco({
         </h2>
         <div className="flex flex-wrap items-center gap-3">
           {legenda ? (
-            <p className="font-dado text-[10px] font-medium tracking-[0.16em] text-text-secondary uppercase">{legenda}</p>
+            <p data-legenda className="font-dado text-[10px] font-medium tracking-[0.16em] text-text-secondary uppercase">{legenda}</p>
           ) : null}
           {acoes}
         </div>

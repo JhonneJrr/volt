@@ -48,6 +48,22 @@ export const COLUNAS_TITULO_EM_ABERTO =
 export const COLUNAS_BAIXA =
   'id, espaco_id, transacao_id, data_baixa, valor_principal, juros, multa, desconto, conta_id, origem, fitid, criado_por, criado_em' as const;
 
+/**
+ * Extrato da conta (T21 rodada 1, `12.4`): as colunas de `transacoes` que a
+ * baixa EMBUTE (`transacao:transacoes(...)`, FK para-um = objeto) — o título
+ * de onde o dinheiro veio. Nenhum `numeric` aqui: o valor que andou é o da
+ * baixa, nunca o face do título.
+ */
+export const COLUNAS_TITULO_DA_BAIXA = 'tipo, descricao, setor_id, categoria_id, transferencia_id' as const;
+
+/**
+ * Extrato da conta: o lançamento efetivado DIRETO (sem baixa nenhuma) — a
+ * segunda perna de `saldo_efetivado_da_conta` (0068:179-212). `valor` é
+ * `numeric` e chega string.
+ */
+export const COLUNAS_MOVIMENTO_DIRETO =
+  'id, conta_id, tipo, data, descricao, valor, setor_id, categoria_id, origem, transferencia_id' as const;
+
 /** `public.conciliacoes` (0068, bloco 4). */
 export const COLUNAS_CONCILIACAO =
   'id, espaco_id, conta_id, data_referencia, saldo_do_banco, saldo_do_sistema, fechada_em, fechada_por, criado_em' as const;
@@ -170,6 +186,41 @@ export function mapearBaixa(linha: LinhaBaixa): Baixa {
     multa: Number(linha.multa),
     desconto: Number(linha.desconto),
   };
+}
+
+/** Uma baixa do extrato, crua: a baixa + o título embutido (objeto, FK para-um). */
+export type LinhaBaixaDoExtrato = LinhaBaixa & {
+  transacao: {
+    tipo: TituloEmAberto['tipo'];
+    descricao: string;
+    setor_id: UUID | null;
+    categoria_id: UUID | null;
+    transferencia_id: UUID | null;
+  } | null;
+};
+
+/** Uma baixa do extrato → domínio. Os quatro `numeric` da baixa chegam string. */
+export function mapearBaixaDoExtrato(linha: LinhaBaixaDoExtrato): Baixa & { transacao: LinhaBaixaDoExtrato['transacao'] } {
+  return { ...mapearBaixa(linha), transacao: linha.transacao };
+}
+
+/** O lançamento efetivado direto, cru (`COLUNAS_MOVIMENTO_DIRETO`). */
+export interface LinhaMovimentoDireto {
+  id: UUID;
+  conta_id: UUID;
+  tipo: TituloEmAberto['tipo'];
+  data: string;
+  descricao: string;
+  valor: number | string;
+  setor_id: UUID | null;
+  categoria_id: UUID | null;
+  origem: string;
+  transferencia_id: UUID | null;
+}
+
+/** O lançamento direto → domínio. `valor` chega string. */
+export function mapearMovimentoDireto(linha: LinhaMovimentoDireto): Omit<LinhaMovimentoDireto, 'valor'> & { valor: number } {
+  return { ...linha, valor: Number(linha.valor) };
 }
 
 /** A linha de `conciliacoes` → domínio. Os dois saldos chegam string. */

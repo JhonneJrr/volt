@@ -12,6 +12,8 @@ import {
   CHAVES_RESULTADO_DE_ESTORNO,
   CHAVES_TRANSFERENCIA,
   COLUNAS_BAIXA,
+  COLUNAS_MOVIMENTO_DIRETO,
+  COLUNAS_TITULO_DA_BAIXA,
   COLUNAS_CONCILIACAO,
   COLUNAS_FATURA_DE_CARTAO,
   COLUNAS_FORNECEDOR,
@@ -292,6 +294,9 @@ test('R3: toda coluna dos `select` diretos existe na tabela ou view real', async
     ['conciliacoes', COLUNAS_CONCILIACAO],
     ['fornecedores', COLUNAS_FORNECEDOR],
     ['fatura_de_cartao', COLUNAS_FATURA_DE_CARTAO],
+    //  T21 rodada 1: as duas pernas do extrato da conta.
+    ['transacoes', COLUNAS_TITULO_DA_BAIXA],
+    ['transacoes', COLUNAS_MOVIMENTO_DIRETO],
   ];
   for (const [relacao, colunas] of casos) {
     const { rows } = await db.query<{ column_name: string }>(
