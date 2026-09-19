@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import { formatBRL, parseValorBRL } from '../../../../lib/format';
-import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
+import { useContas, useGuardaDePeriodoFechado, useHojeDoEspaco } from '../../../../lib/hooks';
 
 /**
  * Transferência entre contas (`12.5`, spec §12) — o corpo do bloco (d) do
@@ -76,11 +76,13 @@ export function DialogoDeTransferencia({
   const origem = origemEscolhida ?? elegiveis[0]?.id ?? '';
   const destino = destinoEscolhido ?? elegiveis[1]?.id ?? elegiveis[0]?.id ?? '';
   const data = dataDigitada ?? hoje ?? '';
+  //  Rodada 2: as DUAS contas passam pela guarda de período conciliado.
+  const guarda = useGuardaDePeriodoFechado([origem, destino]);
   const n = parseValorBRL(valor);
   const valorCent = Number.isFinite(n) ? Math.round(n * 100) : 0;
   const nome = (id: string) => elegiveis.find((c) => c.id === id)?.nome ?? '—';
 
-  function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent) {
     e.preventDefault();
     if (origem === '' || destino === '') {
       setErro('Escolha de qual conta sai e em qual entra.');
@@ -108,6 +110,14 @@ export function DialogoDeTransferencia({
       setErro(`A transferência nasce efetivada: a data não pode ser depois de hoje (${diaMes(hoje)}).`);
       return;
     }
+    const veredito = await guarda.conferir([
+      { contaId: origem, data },
+      { contaId: destino, data },
+    ]);
+    if (!veredito.permitido) {
+      setErro(veredito.motivo);
+      return;
+    }
     setErro(null);
     onConfirmar({ origem, destino, valor: valorCent / 100, data, descricao: motivo.trim() });
   }
@@ -130,7 +140,7 @@ export function DialogoDeTransferencia({
         </div>
       }
     >
-      <form id={formId} onSubmit={enviar} noValidate className="flex flex-col gap-4">
+      <form id={formId} onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-4">
         {elegiveis.length < 2 ? (
           <p className="text-sm text-text-secondary">
             Transferir precisa de duas contas que não sejam cartão. Cadastre outra conta em “Nova conta”.

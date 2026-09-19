@@ -308,3 +308,105 @@ test('M7: pagina aberta de um dia para o outro -- ao voltar o foco, o hoje do es
   await expect(dialogo.getByLabel('Data')).toHaveValue('2026-09-17');
   await expect(dialogo.getByLabel('Data')).toHaveAttribute('max', '2026-09-17');
 });
+
+// ── Rodada 2: a GUARDA UNICA de periodo conciliado, caminho por caminho ─────
+
+/** Conciliacao FECHADA ate HOJE (16/09) na conta dada: o hoje do espaco cai dentro dela. */
+function fechadaHoje(contaId: string) {
+  return {
+    id: `k-${contaId}`, espaco_id: EMPRESA, conta_id: contaId, data_referencia: '2026-09-16', saldo_do_banco: '0.00',
+    saldo_do_sistema: '0.00', fechada_em: '2026-09-16T10:00:00Z', fechada_por: null, criado_em: '',
+  };
+}
+
+/** `conciliacoes` filtro-aware por `conta_id`: a guarda pede conta a conta. */
+async function mockarConciliacoesPorConta(page: Page, porConta: Record<string, unknown[]>) {
+  await page.route('**/rest/v1/conciliacoes*', (r) => {
+    const conta = (new URL(r.request().url()).searchParams.get('conta_id') ?? '').replace('eq.', '');
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(porConta[conta] ?? []) });
+  });
+}
+
+test('rodada 2: o CONFERIR com data nula respeita conciliacao fechada HOJE -- nao baixa e diz por que', async ({ page }) => {
+  await montar(page);
+  await mockarConciliacoesPorConta(page, { c1: [fechadaHoje('c1')] });
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar');
+  await page.locator('[data-bloco="titulos"] li[data-id="p1"]').getByRole('button', { name: 'Conferir' }).press('Enter');
+  // ANCORA POSITIVA: o aviso de dominio apareceu...
+  await expect(page.getByRole('alert').filter({ hasText: 'foi fechada até 16/09' })).toBeVisible();
+  // ...e a baixa NAO saiu.
+  expect(chamadas).toEqual([]);
+});
+
+test('rodada 2: o INTERRUPTOR de pendencia passa pela mesma guarda', async ({ page }) => {
+  await montar(page);
+  await mockarConciliacoesPorConta(page, { c1: [fechadaHoje('c1')] });
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar');
+  await page.locator('[data-bloco="titulos"] li[data-id="p1"]').getByRole('switch', { name: 'Ainda não foi pago' }).press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: 'foi fechada até 16/09' })).toBeVisible();
+  expect(chamadas).toEqual([]);
+});
+
+test('rodada 2: sem conciliacao fechada, o mesmo Conferir BAIXA (a guarda nao trava tudo)', async ({ page }) => {
+  await montar(page);
+  await mockarConciliacoesPorConta(page, { c2: [fechadaHoje('c2')] });
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar');
+  await page.locator('[data-bloco="titulos"] li[data-id="p1"]').getByRole('button', { name: 'Conferir' }).press('Enter');
+  await expect.poll(() => chamadas.length).toBe(1);
+  expect(chamadas[0]).toMatchObject({ p_transacao: 'p1', p_conta: 'c1', p_data: null });
+});
+
+test('rodada 2: TRANSFERENCIA bloqueada quando a conta de DESTINO tem conciliacao fechada na data', async ({ page }) => {
+  await montar(page);
+  await mockarConciliacoesPorConta(page, { c2: [fechadaHoje('c2')] });
+  const chamadas = await registrar(page, 'transferir_entre_contas', TRANSF_OK);
+  await page.goto('/empresa/contas?transferencia=1');
+  const dialogo = page.getByRole('dialog', { name: 'Transferir entre contas' });
+  await dialogo.getByLabel('Sai de').selectOption('c1');
+  await dialogo.getByLabel('Entra em').selectOption('c2');
+  await dialogo.getByLabel('Valor (R$)').fill('400,00');
+  await expect(dialogo.getByRole('button', { name: 'Registrar as duas pernas' })).toBeEnabled();
+  await dialogo.getByRole('button', { name: 'Registrar as duas pernas' }).press('Enter');
+  await expect(dialogo.getByRole('alert')).toContainText('conta Itaú PJ foi fechada até 16/09');
+  expect(chamadas).toEqual([]);
+});
+
+test('rodada 2: PAGAMENTO de fatura bloqueado quando o CARTAO tem conciliacao fechada na data', async ({ page }) => {
+  await montar(page, {
+    contas: [CAIXA, ITAU, CARTAO],
+    faturas: [{ id: 'f1', espaco_id: EMPRESA, conta_id: 'cc', fechamento: '2026-09-10', vencimento: '2026-09-28',
+      total: '1234.56', paga_em: null, transferencia_id: null, criado_em: '' }],
+  });
+  await mockarConciliacoesPorConta(page, { cc: [fechadaHoje('cc')] });
+  const chamadas = await registrar(page, 'pagar_fatura_de_cartao', TRANSF_OK);
+  await page.goto('/empresa/contas?pagarFatura=f1');
+  const dialogo = page.getByRole('dialog', { name: 'Pagar fatura' });
+  await dialogo.getByLabel('Sai de').selectOption('c1');
+  await expect(dialogo.getByRole('button', { name: 'Pagar fatura' })).toBeEnabled();
+  await dialogo.getByRole('button', { name: 'Pagar fatura' }).press('Enter');
+  await expect(dialogo.getByRole('alert')).toContainText('conta Cartão Empresa foi fechada até 16/09');
+  expect(chamadas).toEqual([]);
+});
+
+test('rodada 2: o deep link busca o titulo ESPECIFICO (id=eq.), nao a lista', async ({ page }) => {
+  await montar(page);
+  const pedidos: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/rest/v1/titulos_em_aberto')) pedidos.push(req.url());
+  });
+  await page.goto('/empresa/contas?aba=pagar&baixa=p1');
+  await expect(page.getByRole('dialog', { name: 'Dar baixa' }).locator('[data-saldo-do-titulo]')).toHaveText('R$ 300,00');
+  expect(pedidos.some((u) => u.includes('id=eq.p1'))).toBe(true);
+});
+
+test('rodada 2: deep link de titulo LIQUIDADO (efetivada) diz que nao esta em aberto', async ({ page }) => {
+  await montar(page, {
+    titulos: [{ id: 'p8', tipo: 'saida', data: '2026-09-01', descricao: 'Pago antes', valor: 100, saldo: 0, efetivada: true }],
+  });
+  await page.goto('/empresa/contas?aba=pagar&baixa=p8');
+  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
+  await expect(dialogo.getByRole('alert')).toContainText('Este título não está em aberto');
+});

@@ -11,7 +11,7 @@ import { lerArquivoDeExtrato } from '../../../../lib/lerArquivoDeExtrato';
 import type { ExtratoLido } from '../../../../lib/lerArquivoDeExtrato';
 import type { LinhaDeExtrato } from '../../../../lib/ofx';
 import { podeBaixarTitulo, podeConciliarBanco } from '../../../../lib/permissoes';
-import { caiEmPeriodoFechado, ultimaConciliacaoFechada } from '../../../../lib/conciliacaoFechada';
+import type { VereditoDaGuarda } from '../../../../lib/guardaDePeriodoFechado';
 import { ehFitidJaConciliado, traduzirErroDeTitulo } from '../../../../lib/services/titulosErros';
 import {
   useAbrirConciliacao,
@@ -20,6 +20,7 @@ import {
   useContas,
   useFecharConciliacao,
   useFitidsJaBaixados,
+  useGuardaDePeriodoFechado,
   useHojeDoEspaco,
   useMeuVinculo,
   useSaldoEfetivadoDaConta,
@@ -156,8 +157,8 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
     () => [...(aReceber.data ?? []), ...(aPagar.data ?? [])].filter((t) => !idsDeCartao.has(t.conta_id)),
     [aReceber.data, aPagar.data, idsDeCartao],
   );
-  //  I2 (rodada 1): a última conciliação FECHADA desta conta trava a baixa.
-  const fechadaAte = ultimaConciliacaoFechada(conciliacoes.data ?? []);
+  //  Rodada 2: a GUARDA ÚNICA de período conciliado, sobre esta conta.
+  const guarda = useGuardaDePeriodoFechado([conta]);
   const tituloPorId = useMemo(() => new Map(titulos.map((t) => [t.id, t])), [titulos]);
 
   const { sugestoes, jaConciliadas } = useMemo(() => {
@@ -185,9 +186,16 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
     }
   }
 
-  function confirmar(s: Sugestao, titulo: TituloEmAberto) {
+  async function confirmar(s: Sugestao, titulo: TituloEmAberto) {
     if (!extratoDaConta || conta === null) return;
     const fitid = s.linha.fitid;
+    //  A guarda de novo NA HORA de escrever: a linha pode ter sido desenhada
+    //  antes de uma conciliação fechar em outra aba.
+    const veredito = await guarda.conferir([{ contaId: conta, data: s.linha.data }]);
+    if (!veredito.permitido) {
+      setErroPorFitid((m) => new Map(m).set(fitid, veredito.motivo));
+      return;
+    }
     setEmVoo(fitid);
     baixar.mutate(
       {
@@ -475,7 +483,7 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
                     sugestao={s}
                     titulo={s.transacaoId ? tituloPorId.get(s.transacaoId) ?? null : null}
                     hoje={hoje}
-                    fechadaAte={conciliacoes.isSuccess ? fechadaAte : undefined}
+                    veredito={conta === null ? null : guarda.avaliar([{ contaId: conta, data: s.linha.data }])}
                     podeConfirmar={(t) => !vinculoPendente && podeBaixarTitulo(vinculo, t)}
                     emVoo={emVoo === s.linha.fitid}
                     ocupado={emVoo !== null}
@@ -607,7 +615,7 @@ function LinhaDeSugestao({
   sugestao: s,
   titulo,
   hoje,
-  fechadaAte,
+  veredito,
   podeConfirmar,
   emVoo,
   ocupado,
@@ -617,8 +625,8 @@ function LinhaDeSugestao({
   sugestao: Sugestao;
   titulo: TituloEmAberto | null;
   hoje: string;
-  /** `undefined` = conciliações ainda não conferidas (fail-closed: sem botão). */
-  fechadaAte: string | null | undefined;
+  /** O veredito da guarda de período conciliado para ESTA linha (fail-closed: nulo = sem botão). */
+  veredito: VereditoDaGuarda | null;
   podeConfirmar: (t: TituloEmAberto) => boolean;
   emVoo: boolean;
   ocupado: boolean;
@@ -626,7 +634,7 @@ function LinhaDeSugestao({
   aoConfirmar: (s: Sugestao, t: TituloEmAberto) => void;
 }) {
   const futura = s.linha.data > hoje;
-  const periodoFechado = fechadaAte !== undefined && caiEmPeriodoFechado(s.linha.data, fechadaAte);
+  const bloqueada = veredito === null || !veredito.permitido;
   const entrada = s.linha.valor > 0;
   return (
     <li
@@ -650,10 +658,9 @@ function LinhaDeSugestao({
         {futura ? (
           <p className="text-xs text-negative">A data desta linha é depois de hoje: baixa é dinheiro que já andou.</p>
         ) : null}
-        {periodoFechado && fechadaAte ? (
+        {veredito !== null && !veredito.permitido && !veredito.aguardando ? (
           <p data-periodo-fechado className="text-xs text-negative">
-            A conciliação desta conta foi fechada até {diaMes(fechadaAte)}: esta linha cai num período já conferido e
-            não pode virar baixa.
+            {veredito.motivo}
           </p>
         ) : null}
         {erro ? (
@@ -662,7 +669,7 @@ function LinhaDeSugestao({
           </p>
         ) : null}
       </div>
-      {titulo && !futura && fechadaAte !== undefined && !periodoFechado && podeConfirmar(titulo) ? (
+      {titulo && !futura && !bloqueada && podeConfirmar(titulo) ? (
         <Button
           type="button"
           size="md"

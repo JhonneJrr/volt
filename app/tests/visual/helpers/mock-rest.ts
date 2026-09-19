@@ -93,6 +93,8 @@ export async function interceptarTitulosEmAberto(
     const tipo = url.searchParams.get('tipo');
     const efetivada = url.searchParams.get('efetivada');
     const semTransferencia = url.searchParams.get('transferencia_id') === 'is.null';
+    //  T22 rodada 2: `buscarTituloEmAberto(id)` pede UM titulo por `id=eq.<id>`.
+    const porId = url.searchParams.get('id');
     const linhas = (typeof titulos === 'function' ? titulos() : titulos)
       .map((t) => ({
         id: t.id,
@@ -111,6 +113,7 @@ export async function interceptarTitulosEmAberto(
       .filter((l) => !tipo || `eq.${l.tipo}` === tipo)
       .filter((l) => !efetivada || `eq.${l.efetivada}` === efetivada)
       .filter((l) => !semTransferencia || l.transferencia_id === null)
+      .filter((l) => !porId || `eq.${l.id}` === porId)
       .sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(linhas) });
   });

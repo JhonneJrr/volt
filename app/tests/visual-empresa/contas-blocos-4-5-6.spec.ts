@@ -439,3 +439,21 @@ test('I3: titulo de CARTAO nao e candidato na conciliacao do banco', async ({ pa
   await expect(sugestao).not.toContainText('Compra no cartão');
   await expect(sugestao.getByRole('button', { name: /Confirmar baixa/ })).toHaveCount(0);
 });
+
+test('rodada 2: fatura de um dia de fechamento ANTIGO que cobre parte do ciclo novo bloqueia o Gerar e diz por que', async ({ page }) => {
+  // O cartao fecha dia 20 hoje, mas ja existe fatura que fechou em 15/09 (dia antigo).
+  await montar(page, {
+    contas: [CAIXA, ITAU, CARTAO],
+    agora: new Date('2026-09-21T15:00:00.000Z'),
+    faturas: [{ ...FATURA, id: 'f-velha', fechamento: '2026-09-15', vencimento: '2026-09-25',
+      paga_em: '2026-09-20T12:00:00Z', transferencia_id: 't0' }],
+  });
+  const geracoes = await registrarGeracoes(page);
+  await page.goto('/empresa/contas');
+  const bloco = page.locator('[data-bloco="cartao"]');
+  // ANCORA POSITIVA: o motivo aparece, nomeando os dois fechamentos.
+  await expect(bloco.locator('[data-ciclo-sobreposto]')).toContainText('fechou em 15/09');
+  await expect(bloco.locator('[data-ciclo-sobreposto]')).toContainText('fechou em 20/09');
+  await expect(bloco.locator('[data-gerar-fatura]')).toHaveCount(0);
+  expect(geracoes).toEqual([]);
+});

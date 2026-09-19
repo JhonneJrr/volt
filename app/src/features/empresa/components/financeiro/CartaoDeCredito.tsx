@@ -4,6 +4,7 @@ import { Button, GlassCard, cn } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
 import { carimbarApuracao } from '../../../../lib/carimbo';
 import { podeMoverEntreContas } from '../../../../lib/permissoes';
+import { faturaSobrepostaAoCiclo } from '../../../../lib/cicloAberto';
 import {
   useCicloAbertoDoCartao,
   useContas,
@@ -147,8 +148,16 @@ function UmCartao({
   //  dela sem mexer em nada.
   const ultimo = ciclo.ultimoFechamento;
   const faturaDoUltimo = ultimo === null ? undefined : faturas.find((f) => f.fechamento === ultimo);
+  //  Rodada 2: fatura emitida num dia de fechamento ANTIGO que cobre parte da
+  //  janela do último ciclo. Gerar por cima cobraria as mesmas compras duas
+  //  vezes: bloqueia e diz por quê. Sem a janela ainda (carregando), também
+  //  não oferece — fail-closed.
+  const sobreposta =
+    ultimo === null || ciclo.anteriorDoUltimo === null
+      ? null
+      : faturaSobrepostaAoCiclo(faturas, ultimo, ciclo.anteriorDoUltimo);
   const acaoDeGerar: 'gerar' | 'recalcular' | null =
-    ultimo === null || ciclo.semCiclo
+    ultimo === null || ciclo.semCiclo || ciclo.anteriorDoUltimo === null || sobreposta !== null
       ? null
       : faturaDoUltimo === undefined
         ? 'gerar'
@@ -215,6 +224,14 @@ function UmCartao({
           </dd>
         </div>
       </dl>
+
+      {sobreposta && ultimo ? (
+        <p data-ciclo-sobreposto className="text-xs text-alerta">
+          Já existe uma fatura que fechou em {diaMes(sobreposta.fechamento)} e cobre parte do ciclo que fechou em{' '}
+          {diaMes(ultimo)} (o dia de fechamento do cartão mudou). Gerar agora cobraria as mesmas compras duas vezes:
+          confira as duas faturas antes.
+        </p>
+      ) : null}
 
       <p className={CLASSE_ROTULO}>Fatura é dívida, não caixa: fica fora do saldo geral</p>
 

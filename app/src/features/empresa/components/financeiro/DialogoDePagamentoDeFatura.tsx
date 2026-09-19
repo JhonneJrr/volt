@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import { formatBRL } from '../../../../lib/format';
-import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
+import { useContas, useGuardaDePeriodoFechado, useHojeDoEspaco } from '../../../../lib/hooks';
 import type { FaturaDeCartao } from '../../../../types';
 
 /**
@@ -59,8 +59,10 @@ export function DialogoDePagamentoDeFatura({
   const [erro, setErro] = useState<string | null>(null);
   const data = dataDigitada ?? hoje ?? '';
   const jaPaga = fatura?.paga_em != null;
+  //  Rodada 2: a ORIGEM e o CARTÃO passam pela guarda de período conciliado.
+  const guarda = useGuardaDePeriodoFechado([origem, fatura?.conta_id]);
 
-  function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent) {
     e.preventDefault();
     if (!fatura || jaPaga) return;
     if (origem === '') {
@@ -78,6 +80,14 @@ export function DialogoDePagamentoDeFatura({
     }
     if (data > hoje) {
       setErro(`O pagamento nasce efetivado: a data não pode ser depois de hoje (${diaMes(hoje)}).`);
+      return;
+    }
+    const veredito = await guarda.conferir([
+      { contaId: origem, data },
+      { contaId: fatura.conta_id, data },
+    ]);
+    if (!veredito.permitido) {
+      setErro(veredito.motivo);
       return;
     }
     setErro(null);
@@ -106,7 +116,7 @@ export function DialogoDePagamentoDeFatura({
           Esta fatura não está na lista (ou ainda não carregou). Feche e confira o bloco do cartão.
         </p>
       ) : (
-        <form id={formId} onSubmit={enviar} noValidate className="flex flex-col gap-4">
+        <form id={formId} onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-4">
           <div className="grid grid-cols-3 gap-3 rounded-glass-sm bg-surface-sunken p-3">
             <div>
               <p className={CLASSE_ROTULO}>Total</p>
