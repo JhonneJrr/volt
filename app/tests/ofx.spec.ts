@@ -1,5 +1,17 @@
 import { expect, test } from 'playwright/test';
-import { lerOfx } from '../src/lib/ofx';
+import { detectarCharsetOfx, lerOfx } from '../src/lib/ofx';
+
+/**
+ * Converte uma `string` JS para bytes "um caractere = um byte" (latin1),
+ * simulando como um arquivo cp1252/latin1 chegaria em bytes crus -- os
+ * codepoints usados nos testes (acentos comuns em pt-BR) coincidem em
+ * latin1 e windows-1252.
+ */
+function paraBytesLatin1(texto: string): Uint8Array {
+  const bytes = new Uint8Array(texto.length);
+  for (let i = 0; i < texto.length; i++) bytes[i] = texto.charCodeAt(i) & 0xff;
+  return bytes;
+}
 
 /**
  * 12.4 -- leitor de extrato OFX. As duas amostras sao do formato REAL: a 1.x
@@ -280,4 +292,81 @@ test('12.4: extrato de cartao (CCSTMTRS) e lido como as demais transacoes', () =
     valor: -120.3,
     descricao: 'COMPRA CARTAO LOJA X',
   });
+});
+
+//  --- Rodada de conserto 1 (revisao) ---
+
+test('12.4: TRNAMT com os dois separadores -- o que aparece POR ULTIMO e o decimal, nao importa se e BR ou US', () => {
+  //  ANCORA POSITIVA: com SO um separador (ponto), o comportamento historico
+  //  continua -- ja provado no teste "OFX 1.x" acima (1500.00 -> 1500).
+  expect(lerOfx(OFX_1X.replace('<TRNAMT>1500.00', '<TRNAMT>1,500.00')).at(0)?.valor).toBe(1500);
+  expect(lerOfx(OFX_1X.replace('<TRNAMT>1500.00', '<TRNAMT>1.500,00')).at(0)?.valor).toBe(1500);
+  expect(lerOfx(OFX_1X.replace('<TRNAMT>-249.90', '<TRNAMT>-1.234,56')).at(1)?.valor).toBe(-1234.56);
+  expect(lerOfx(OFX_1X.replace('<TRNAMT>-249.90', '<TRNAMT>-1,234.56')).at(1)?.valor).toBe(-1234.56);
+});
+
+test('12.4: TRNAMT em formato impossivel (separador decimal repetido) e recusado com mensagem de dominio', () => {
+  //  ANCORA POSITIVA: o mesmo arquivo, sem a troca, le normalmente (teste
+  //  logo acima).
+  expect(() => lerOfx(OFX_1X.replace('<TRNAMT>1500.00', '<TRNAMT>1.500.00,00,0'))).toThrow(
+    /formato impossivel/i,
+  );
+});
+
+test('12.4: "-0.00" normaliza para 0 (nunca -0)', () => {
+  const linhas = lerOfx(OFX_1X.replace('<TRNAMT>1500.00', '<TRNAMT>-0.00'));
+  //  ANCORA POSITIVA: Object.is distingue 0 de -0 (0 === -0 e' true, mas
+  //  Object.is(0,-0) e' false) -- se a funcao nao normalizasse, este teste
+  //  passaria em toBe(0) mas falharia aqui.
+  expect(Object.is(linhas[0].valor, 0)).toBe(true);
+  expect(Object.is(linhas[0].valor, -0)).toBe(false);
+});
+
+test('12.4: DTPOSTED com dia que nao existe no mes (20260231, fevereiro nao tem 31 dias) e recusado', () => {
+  const comDataImpossivel = OFX_1X.replace('<DTPOSTED>20260903120000[-3:BRT]', '<DTPOSTED>20260231');
+  expect(() => lerOfx(comDataImpossivel)).toThrow(/dia invalido/i);
+});
+
+test('12.4: 29/02 de ano bissexto (20280229) e aceito -- ancora positiva do teste de calendario acima', () => {
+  const comBissexto = OFX_1X.replace('<DTPOSTED>20260903120000[-3:BRT]', '<DTPOSTED>20280229');
+  const linhas = lerOfx(comBissexto);
+  expect(linhas[0].data).toBe('2028-02-29');
+});
+
+test('12.4: DTPOSTED com mes invalido (13) e recusado', () => {
+  const comMesInvalido = OFX_1X.replace('<DTPOSTED>20260903120000[-3:BRT]', '<DTPOSTED>20261303');
+  expect(() => lerOfx(comMesInvalido)).toThrow(/mes invalido/i);
+});
+
+test('12.4: detectarCharsetOfx -- 1.x: CHARSET:1252 diz windows-1252, CHARSET:UTF-8 diz utf-8, CHARSET:NONE cai no default seguro windows-1252', () => {
+  //  ANCORA: o proprio OFX_1X (CHARSET:1252 explicito no cabecalho).
+  expect(detectarCharsetOfx(paraBytesLatin1(OFX_1X))).toBe('windows-1252');
+
+  const semCharset = OFX_1X.replace('CHARSET:1252', 'CHARSET:NONE');
+  expect(detectarCharsetOfx(paraBytesLatin1(semCharset))).toBe('windows-1252');
+
+  const utf8 = OFX_1X.replace('CHARSET:1252', 'CHARSET:UTF-8');
+  expect(detectarCharsetOfx(paraBytesLatin1(utf8))).toBe('utf-8');
+});
+
+test('12.4: detectarCharsetOfx -- 2.x le a declaracao <?xml ... encoding=...?>', () => {
+  //  ANCORA: OFX_2X ja declara encoding="UTF-8".
+  expect(detectarCharsetOfx(paraBytesLatin1(OFX_2X))).toBe('utf-8');
+
+  const iso = OFX_2X.replace('encoding="UTF-8"', 'encoding="ISO-8859-1"');
+  expect(detectarCharsetOfx(paraBytesLatin1(iso))).toBe('iso-8859-1');
+});
+
+test('12.4: charset ponta-a-ponta -- bytes cp1252 com acento no MEMO, decodificados com o rotulo de detectarCharsetOfx, chegam certos em lerOfx', () => {
+  const comAcento = OFX_1X.replace('TED RECEBIDA CLIENTE ALFA', 'PAGAMENTO CARTÃO ATÉ 15/09 - JOÃO');
+  const bytes = paraBytesLatin1(comAcento);
+
+  const rotulo = detectarCharsetOfx(bytes);
+  expect(rotulo).toBe('windows-1252');
+
+  const decodificado = new TextDecoder(rotulo).decode(bytes);
+  const linhas = lerOfx(decodificado);
+  expect(linhas[0].descricao).toBe('PAGAMENTO CARTÃO ATÉ 15/09 - JOÃO');
+  //  ANCORA: nunca vira caractere de substituicao.
+  expect(linhas[0].descricao).not.toContain('�');
 });

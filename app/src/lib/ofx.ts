@@ -14,15 +14,21 @@
  * `uq_titulo_baixas_fitid` (índice único no banco, `0067`); **dentro do
  * arquivo é esta função**, que mantém a PRIMEIRA ocorrência. Banco que reemite
  * bloco existe. Transação sem `FITID` é recusada — sem ele não há dedup, e
- * aceitar a linha significa aceitar duplicá-la na próxima importação.
+ * aceitar a linha significa aceitar duplicá-la na próxima importação. O
+ * descarte da ocorrência repetida é **SILENCIOSO de propósito** (sem warning,
+ * sem campo "ignorados" no retorno): reemissão de bloco é operação NORMAL do
+ * extrato, não um erro do arquivo — sinalizar como se fosse defeito treinaria
+ * quem importa a desconfiar de todo extrato reemitido, que é o caso comum.
  *
  * ⚠️ **Charset é de quem lê o arquivo, não desta função.** O cabeçalho do 1.x
  * pode trazer `CHARSET:1252`; quem converte `File` (bytes) → `string` é a
- * TELA (Onda D), com `new TextDecoder(charsetDoCabecalho).decode(bytes)` —
- * `lerOfx` só recebe texto **já decodificado** (JS `string`, sempre UTF-16
- * internamente). É o que mantém esta função pura e testável em Node puro sem
- * simular bytes: um `ç` que chega aqui errado ("Ã§" ou "�") é bug de quem leu
- * o `File`, não desta função — ela não tenta adivinhar/corrigir charset.
+ * TELA (Onda D), com `new TextDecoder(detectarCharsetOfx(bytes)).decode(bytes)`
+ * — `detectarCharsetOfx`, exportada abaixo, lê o cabeçalho (ASCII puro nos
+ * dois formatos) e devolve o rótulo certo para o `TextDecoder`. `lerOfx` só
+ * recebe texto **já decodificado** (JS `string`, sempre UTF-16 internamente).
+ * É o que mantém esta função pura e testável em Node puro sem simular bytes:
+ * um `ç` que chega aqui errado ("Ã§" ou "�") é bug de quem leu o `File`, não
+ * desta função — ela não tenta adivinhar/corrigir charset.
  *
  * 🔴 **Um arquivo, uma conta.** O tipo `LinhaDeExtrato` não carrega
  * identificador de conta — misturar `STMTRS`/`CCSTMTRS` de contas diferentes
@@ -45,6 +51,56 @@ const BLOCO_TRANSACAO = /<STMTTRN>([\s\S]*?)<\/STMTTRN>/gi;
 
 /** Abertura de bloco de conta — bancária (`STMTRS`) ou de cartão (`CCSTMTRS`). */
 const ABERTURA_DE_CONTA = /<(?:STMTRS|CCSTMTRS)>/gi;
+
+/**
+ * Lê os BYTES crus do arquivo (antes de qualquer decodificação) e devolve o
+ * rótulo de charset certo para `new TextDecoder(rotulo)`. É o que permite a
+ * TELA (Onda D) converter `File` → `string` SEM adivinhar: `lerOfx` continua
+ * pura e só recebe texto já decodificado (ver docblock do arquivo).
+ *
+ * Funciona porque o CABEÇALHO em si — as linhas `CHAVE:VALOR` do 1.x, e a
+ * declaração `<?xml ... ?>` do 2.x — é sempre ASCII puro nos dois formatos,
+ * mesmo quando o CORPO (um `MEMO` acentuado) não é. Por isso dá pra "espiar"
+ * o cabeçalho um byte de cada vez (`String.fromCharCode`) sem precisar saber
+ * o charset final primeiro.
+ *
+ * - 2.x: `<?xml ... encoding="X"?>` manda — o valor declarado decide.
+ * - 1.x: `CHARSET:1252` → `windows-1252`; `CHARSET:UTF-8` → `utf-8`.
+ * - 1.x com `CHARSET:NONE` (ou a chave ausente) e `ENCODING:USASCII`:
+ *   **default `windows-1252`**, não `utf-8`. Motivo: bancos brasileiros que
+ *   anunciam `ENCODING:USASCII`/`CHARSET:NONE` rotineiramente mandam byte
+ *   acentuado fora da faixa ASCII mesmo assim — o cabeçalho MENTE, na
+ *   prática. UTF-8 é superconjunto estrito de ASCII nos primeiros 128
+ *   códigos: um arquivo genuinamente sem acento decodifica IGUAL nos dois
+ *   charsets, então o default só muda o resultado exatamente no caso que
+ *   importa (acento em cp1252/latin1) — e windows-1252 é quem acerta esse
+ *   caso. Assumir `utf-8` por omissão teria o risco oposto e mais caro:
+ *   corromper (caractere de substituição, `�`) o `MEMO` de todo extrato de
+ *   banco BR real que mente no cabeçalho, que é o caso comum, não a exceção.
+ */
+export function detectarCharsetOfx(bytes: Uint8Array): string {
+  let cabecalho = '';
+  const limite = Math.min(bytes.length, 1024);
+  for (let i = 0; i < limite; i++) cabecalho += String.fromCharCode(bytes[i]);
+
+  const declaracaoXml = /<\?xml[^>]*\sencoding=["']([^"']+)["']/i.exec(cabecalho);
+  if (declaracaoXml !== null) {
+    const rotulo = declaracaoXml[1].toLowerCase();
+    if (rotulo === 'utf-8' || rotulo === 'utf8') return 'utf-8';
+    if (rotulo.includes('1252')) return 'windows-1252';
+    if (rotulo.includes('8859-1') || rotulo === 'latin1') return 'iso-8859-1';
+    return rotulo;
+  }
+
+  const charsetSgml = /^CHARSET:(.+)$/im.exec(cabecalho);
+  const declarado = charsetSgml === null ? null : charsetSgml[1].trim().toUpperCase();
+  if (declarado === 'UTF-8' || declarado === 'UTF8') return 'utf-8';
+  if (declarado === '1252') return 'windows-1252';
+
+  //  `CHARSET:NONE`/ausente, tipicamente com `ENCODING:USASCII` -- ver
+  // docblock desta função para o motivo do default.
+  return 'windows-1252';
+}
 
 /** Decodifica as cinco entidades do XML. `&amp;` por ÚLTIMO, senão `&amp;lt;` viraria `<`. */
 function decodificar(texto: string): string {
@@ -76,38 +132,86 @@ function campo(bloco: string, nome: string): string | null {
  * lançamento é o DIA LOCAL do banco: converter para UTC deslocaria o dia (uma
  * transação às 23h em `-3` viraria o dia seguinte em UTC), e o banco já
  * informa o dia que ELE considera correto.
+ *
+ * O mês e o dia são validados contra o CALENDÁRIO (mês 1–12; dia existente
+ * no mês, incluindo o 29/02 de ano bissexto) — `20260231` (fevereiro não tem
+ * 31 dias) é recusado, não vira uma string ISO com data impossível. A conta
+ * de dias-no-mês usa `Date.UTC` só como CALCULADORA de calendário (saber
+ * quantos dias fevereiro de um ano tem); isso não é a mesma coisa que
+ * converter o instante da transação para UTC — nenhuma hora ou fuso entra
+ * nessa conta.
  */
 function dataDoOfx(bruto: string, indice: number): string {
   const digitos = bruto.replace(/\D/g, '').slice(0, 8);
   if (digitos.length !== 8) {
     throw new Error(`A transacao ${indice + 1} do extrato tem DTPOSTED invalido: "${bruto}".`);
   }
+  const ano = Number(digitos.slice(0, 4));
+  const mes = Number(digitos.slice(4, 6));
+  const dia = Number(digitos.slice(6, 8));
+  if (mes < 1 || mes > 12) {
+    throw new Error(`A transacao ${indice + 1} do extrato tem DTPOSTED com mes invalido: "${bruto}".`);
+  }
+  //  Dia 0 do mês seguinte (índice 0-based `mes`, que aponta pro mês SEGUINTE
+  // ao 1-based `mes`) é o último dia do mês procurado -- truque padrão de
+  // calendário, sem envolver hora/fuso.
+  const ultimoDiaDoMes = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  if (dia < 1 || dia > ultimoDiaDoMes) {
+    throw new Error(
+      `A transacao ${indice + 1} do extrato tem DTPOSTED com dia invalido para o mes: "${bruto}".`,
+    );
+  }
   return `${digitos.slice(0, 4)}-${digitos.slice(4, 6)}-${digitos.slice(6, 8)}`;
 }
 
 /**
- * `-249.90`, `1500.00`, `1500,00` (vírgula decimal) e `1.500,00` (formato
- * BR completo, ponto de milhar + vírgula decimal) dão o mesmo número — nunca
- * `1.5`. Regra: havendo vírgula E ponto, o ponto é separador de milhar (é
- * descartado) e a vírgula é o decimal; havendo só vírgula, ela é o decimal.
+ * `-249.90`, `1500.00`, `1500,00` (vírgula decimal, banco que foge do
+ * padrão), `1.500,00` (BR: ponto de milhar + vírgula decimal) e `1,500.00`
+ * (US: vírgula de milhar + ponto decimal) dão o mesmo número — nunca `1.5`.
+ *
+ * Regra: havendo só UM tipo de separador, mantém o comportamento histórico
+ * do OFX — ponto é sempre decimal (padrão do formato); vírgula sozinha
+ * também é decimal (extensão já suportada antes desta função ganhar o caso
+ * dos dois juntos). Havendo os DOIS tipos, o que aparece POR ÚLTIMO na
+ * string é o decimal — o outro é separador de milhar e é descartado; isso
+ * resolve BR e US sem ambiguidade, sem precisar adivinhar o país do banco.
+ *
+ * Recusa (erro de domínio) formato impossível: o separador eleito como
+ * decimal aparecendo mais de uma vez (ex. `1.500.00,00,0`, onde a vírgula
+ * "decimal" aparece duas vezes) ou qualquer resultado que não vira número
+ * finito.
+ *
  * Arredonda em CENTAVOS (`Math.round(v*100)/100`) para não carregar erro de
- * ponto flutuante da conversão de string, como a regra do projeto manda.
+ * ponto flutuante da conversão de string, como a regra do projeto manda, e
+ * normaliza `-0` para `0` (sinal sem valor não é "saída de zero reais").
  */
 function valorDoOfx(bruto: string, indice: number): number {
   const semEspaco = bruto.replace(/\s/g, '');
   const temVirgula = semEspaco.includes(',');
   const temPonto = semEspaco.includes('.');
-  const normalizado =
-    temVirgula && temPonto
-      ? semEspaco.replace(/\./g, '').replace(',', '.')
-      : temVirgula
-        ? semEspaco.replace(',', '.')
-        : semEspaco;
+
+  let normalizado = semEspaco;
+  if (temVirgula && temPonto) {
+    const decimalEhVirgula = semEspaco.lastIndexOf(',') > semEspaco.lastIndexOf('.');
+    const decimal = decimalEhVirgula ? ',' : '.';
+    const milhar = decimalEhVirgula ? '.' : ',';
+    const ocorrenciasDoDecimal = semEspaco.split(decimal).length - 1;
+    if (ocorrenciasDoDecimal !== 1) {
+      throw new Error(
+        `A transacao ${indice + 1} do extrato tem TRNAMT em formato impossivel (mais de um separador decimal): "${bruto}".`,
+      );
+    }
+    normalizado = semEspaco.split(milhar).join('').replace(decimal, '.');
+  } else if (temVirgula) {
+    normalizado = semEspaco.replace(',', '.');
+  }
+
   const numero = Number(normalizado);
   if (!Number.isFinite(numero)) {
     throw new Error(`A transacao ${indice + 1} do extrato tem TRNAMT invalido: "${bruto}".`);
   }
-  return Math.round(numero * 100) / 100;
+  const emReais = Math.round(numero * 100) / 100;
+  return Object.is(emReais, -0) ? 0 : emReais;
 }
 
 /**
