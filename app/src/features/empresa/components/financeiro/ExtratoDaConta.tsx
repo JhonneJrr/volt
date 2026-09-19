@@ -1,7 +1,8 @@
 import { useId, useMemo, useState } from 'react';
 import { CalendarClock, CheckCircle2, Clock } from 'lucide-react';
 import { CLASSE_SELECT_VIDRO, GlassCard, Input, cn } from '../../../../components/ui';
-import { formatBRL, formatDiaMes, hojeBrasilISO } from '../../../../lib/format';
+import { formatBRL, formatDiaMes } from '../../../../lib/format';
+import { hojeNoFuso } from '../../../../lib/hojeNoEspaco';
 import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
 import {
   conferirComOBanco,
@@ -16,6 +17,8 @@ import {
   useCategorias,
   useContas,
   useExtratoDaConta,
+  useFusoDoEspaco,
+  usePosicaoDeCaixa,
   useSaldoEfetivadoDaConta,
   useSetores,
   useTitulosEmAberto,
@@ -55,7 +58,16 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
  * Cada lista respeita o teto de 1.000 linhas do PostgREST e a tela DIZ, lista
  * por lista (movimentos e pendentes), quando bate nele.
  *
- * Data de negócio: a janela sai de `hojeBrasilISO()` (fuso de São Paulo) por
+ * 🔴 O "HOJE" É O DO ESPAÇO (rodada 3), não o de São Paulo fixo: o fuso do
+ * calendário padrão (`calendarios_expediente.fuso`, a coluna que
+ * `hoje_no_espaco` lê) vai para `hojeNoFuso` (`lib/hojeNoEspaco.ts`), com
+ * paridade provada contra a função SQL em `tests/hoje-no-espaco-paridade.spec.ts`.
+ * E, por cima, o CRUZAMENTO: quando o corte é hoje, o saldo final tem de ser o
+ * efetivado da mesma conta em `posicao_de_caixa` (bloco 1). Se divergirem, a
+ * tela avisa (`data-extrato-diverge-do-bloco-1`) — nunca dois números
+ * incoerentes em silêncio.
+ *
+ * Data de negócio: a janela sai do hoje do espaço por
  * `janelaDoPeriodo`, pura — nunca `new Date()` do navegador.
  *
  * ⚠️ Quem rola é a `window`: a ÚNICA exceção é `overflow-x: auto` na tabela
@@ -99,9 +111,26 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
   const contaAtual = escolhida ?? contasAtivas[0]?.id ?? null;
   const nomeDaConta = contasAtivas.find((c) => c.id === contaAtual)?.nome ?? '';
 
-  const hojeISO = useMemo(hojeBrasilISO, []);
-  const janela = useMemo(() => janelaDoPeriodo(periodo, hojeISO), [periodo, hojeISO]);
-  const { baixas, diretos } = useExtratoDaConta(contaAtual, janela);
+  //  O instante é o da montagem (o `now()` do banco é o do pedido); o DIA sai
+  //  do fuso do espaço. Enquanto o fuso não chega, o extrato está carregando.
+  const fuso = useFusoDoEspaco();
+  const posicao = usePosicaoDeCaixa();
+  const [instante] = useState(() => new Date());
+  //  Fuso que o ICU do navegador não conhece faz `Intl` lançar: vira ERRO de
+  //  tela (`fusoInvalido`), nunca um dia inventado.
+  const { hojeISO, fusoInvalido } = useMemo(() => {
+    if (!fuso.isSuccess) return { hojeISO: null, fusoInvalido: false };
+    try {
+      return { hojeISO: hojeNoFuso(fuso.data, instante), fusoInvalido: false };
+    } catch {
+      return { hojeISO: null, fusoInvalido: true };
+    }
+  }, [fuso.isSuccess, fuso.data, instante]);
+  //  Sem o hoje do espaço ainda, a janela usa uma data-sentinela e as consultas
+  //  ficam desligadas (`contaParaConsultar` nula) — nada é pedido com o dia errado.
+  const janela = useMemo(() => janelaDoPeriodo(periodo, hojeISO ?? '1970-01-01'), [periodo, hojeISO]);
+  const contaParaConsultar = hojeISO === null ? null : contaAtual;
+  const { baixas, diretos } = useExtratoDaConta(contaParaConsultar, janela);
   const pendentesAReceber = useTitulosEmAberto('entrada');
   const pendentesAPagar = useTitulosEmAberto('saida');
 
@@ -112,10 +141,21 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
     () => montarExtrato({ baixas: baixas.data ?? [], diretos: diretos.data ?? [] }),
     [baixas.data, diretos.data],
   );
-  const corte = corteDoExtrato(janela, hojeISO);
+  const corte = corteDoExtrato(janela, hojeISO ?? '1970-01-01');
   const vespera = vesperaDe(janela.dataInicio);
-  const saldoAnterior = useSaldoEfetivadoDaConta(contaAtual, vespera);
-  const saldoFinal = useSaldoEfetivadoDaConta(contaAtual, corte);
+  const saldoAnterior = useSaldoEfetivadoDaConta(contaParaConsultar, vespera);
+  const saldoFinal = useSaldoEfetivadoDaConta(contaParaConsultar, corte);
+  //  O CRUZAMENTO com o bloco 1: `posicao_de_caixa` devolve, por conta,
+  //  `saldo_efetivado_da_conta(conta, hoje_no_espaco)`. Quando o corte do
+  //  extrato é hoje, os dois são o MESMO número — ou algo está errado (o fuso,
+  //  o instante, ou o dado mudou entre as leituras) e a tela diz isso.
+  const efetivadoNoBloco1 = posicao.data?.find((l) => l.contaId === contaAtual)?.saldoEfetivado;
+  const divergeDoBloco1 =
+    hojeISO !== null &&
+    corte === hojeISO &&
+    saldoFinal.data !== undefined &&
+    efetivadoNoBloco1 !== undefined &&
+    Math.round(saldoFinal.data * 100) !== Math.round(efetivadoNoBloco1 * 100);
   const { movimentos, agendados } = useMemo(() => separarAgendados(efetivadas, corte), [efetivadas, corte]);
   const conferencia =
     saldoAnterior.data !== undefined && saldoFinal.data !== undefined
@@ -148,8 +188,8 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
   const visiveisAgendados = mostra('agendadas') ? agendados.filter(bate) : [];
   const visiveisPendentes = mostra('pendentes') ? pendentes.filter(bate) : [];
 
-  const consultas = [baixas, diretos, pendentesAReceber, pendentesAPagar, saldoAnterior, saldoFinal];
-  const erro = contas.isError || (contaAtual !== null && consultas.some((q) => q.isError));
+  const consultas = [fuso, baixas, diretos, pendentesAReceber, pendentesAPagar, saldoAnterior, saldoFinal];
+  const erro = contas.isError || fusoInvalido || (contaAtual !== null && consultas.some((q) => q.isError));
   const carregando = contas.isPending || (contaAtual !== null && consultas.some((q) => q.isPending));
   //  O teto, LISTA POR LISTA: as duas pernas do extrato e as duas leituras de
   //  pendentes (que vêm do espaço inteiro e são recortadas por conta aqui).
@@ -297,6 +337,15 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
                     <tr>
                       <td colSpan={6} className="px-2.5 py-1.5 text-xs text-text-muted">
                         Com a busca ativa, as linhas visíveis são parte do período; os dois saldos são do período inteiro.
+                      </td>
+                    </tr>
+                  ) : null}
+                  {divergeDoBloco1 ? (
+                    <tr>
+                      <td data-extrato-diverge-do-bloco-1 colSpan={6} className="px-2.5 py-2 text-xs text-negative">
+                        O saldo final deste extrato ({formatBRL(saldoFinal.data)}) não bate com o saldo efetivado da
+                        mesma conta na posição de caixa ({formatBRL(efetivadoNoBloco1)}). Recarregue a página antes de
+                        usar qualquer um dos dois.
                       </td>
                     </tr>
                   ) : null}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { listarBaixasDaConta, listarMovimentosDiretosDaConta, saldoEfetivadoDaConta } from '../services/extrato';
+import { lerFusoDoEspaco, listarBaixasDaConta, listarMovimentosDiretosDaConta, saldoEfetivadoDaConta } from '../services/extrato';
 import { CHAVE_TITULOS } from './invalidacaoFinanceira';
 import { useEspacoAtivo } from '../espacoAtivoContexto';
 import type { UUID } from '../../types';
@@ -36,5 +36,18 @@ export function useSaldoEfetivadoDaConta(contaId: UUID | null, ate: string) {
     queryKey: [...CHAVE_TITULOS, 'extrato', 'saldo', contaId, ate],
     queryFn: () => saldoEfetivadoDaConta(contaId as UUID, ate),
     enabled: contaId !== null,
+  });
+}
+
+/**
+ * O fuso do espaço (T21 rodada 3): com ele o extrato corta no MESMO dia que
+ * `hoje_no_espaco` usa no bloco 1. Muda raramente (configuração do Suporte).
+ */
+export function useFusoDoEspaco() {
+  const { espacoId } = useEspacoAtivo();
+  return useQuery({
+    queryKey: ['calendarios', 'fuso-padrao', espacoId],
+    queryFn: () => lerFusoDoEspaco(espacoId as UUID),
+    enabled: espacoId !== null,
   });
 }

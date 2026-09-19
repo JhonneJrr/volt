@@ -85,3 +85,20 @@ export async function saldoEfetivadoDaConta(contaId: UUID, ate: string): Promise
   if (error) throw error;
   return mapearSaldoEfetivado(data);
 }
+
+/**
+ * O fuso do calendário PADRÃO do espaço — a coluna que `hoje_no_espaco`
+ * (0064:313-324) lê. Nulo quando o espaço não tem calendário padrão: aí a
+ * função do banco cai em `America/Sao_Paulo`, e `hojeNoFuso` faz o mesmo.
+ * Legível sob a RLS de `calendarios_expediente` (0064, policy de select).
+ */
+export async function lerFusoDoEspaco(espacoId: UUID): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('calendarios_expediente')
+    .select('fuso')
+    .eq('espaco_id', espacoId)
+    .eq('padrao', true)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.fuso ?? null;
+}

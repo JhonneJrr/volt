@@ -60,6 +60,11 @@ async function montar(page: Page, escapou: string[] = []) {
   await page.route('**/rest/v1/rpc/espacos_onde_posso*', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  //  O fuso do calendario padrao do espaco (rodada 3) -- a coluna que
+  //  `hoje_no_espaco` le. `.maybeSingle()` pede OBJETO.
+  await page.route('**/rest/v1/calendarios_expediente*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fuso: 'America/Sao_Paulo' }) }),
+  );
   //  O saldo efetivado de UMA conta ate uma data (rodada 2): o saldo anterior e
   //  o final do extrato. Filtro-aware em `p_ate`, `numeric` como string.
   await page.route('**/rest/v1/rpc/saldo_efetivado_da_conta*', async (r) => {
@@ -486,6 +491,8 @@ test('12.4: o extrato mostra o dinheiro que andou -- a baixa na data dela, com j
   const caixaNoBloco1 = page.locator('[data-bloco="posicao"] li').filter({ hasText: 'Caixa' }).locator('[data-valor]');
   await expect(caixaNoBloco1).toHaveText('R$ 1.200,00');
   await expect(extrato.locator('[data-extrato-nao-fecha]')).toHaveCount(0);
+  // Rodada 3: saldo final == efetivado da conta no bloco 1 -> sem aviso de divergencia.
+  await expect(extrato.locator('[data-extrato-diverge-do-bloco-1]')).toHaveCount(0);
   // O pedido do saldo anterior e do final foi ao BANCO, com as datas certas.
   // O agendado (25/09) aparece A PARTE e nao entrou no saldo final de hoje.
   const agendado = extrato.locator('[data-linha-extrato][data-situacao="agendada"]');
@@ -531,6 +538,60 @@ test('12.4: o extrato mostra o dinheiro que andou -- a baixa na data dela, com j
   await expect(efetivadas).toHaveCount(1);
   await expect(efetivadas.first()).toContainText('Venda balcao');
   expect(escapou).toEqual([]);
+});
+
+// ── Rodada 3: o "hoje" do extrato e o do ESPACO, e o saldo final cruza com o bloco 1 ──
+
+test('12.4: num espaco em Asia/Tokyo, perto da meia-noite UTC, o extrato corta no dia do ESPACO', async ({ page }) => {
+  // 23:30 UTC de 16/09: em Sao Paulo ainda e 16; em Toquio ja e 17.
+  await page.clock.setFixedTime(new Date('2026-09-16T23:30:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+  await mockarExtrato(page);
+  await page.route('**/rest/v1/calendarios_expediente*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fuso: 'Asia/Tokyo' }) }),
+  );
+  const pedidosDeSaldo: string[] = [];
+  await page.route('**/rest/v1/rpc/saldo_efetivado_da_conta*', async (r) => {
+    const corpo = r.request().postDataJSON() as { p_ate?: string };
+    pedidosDeSaldo.push(corpo.p_ate ?? '');
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SALDO_DE_C1(corpo.p_ate ?? '')) });
+  });
+  await page.goto('/empresa/contas');
+
+  const extrato = page.locator('[data-bloco="extrato"]');
+  // ANCORA POSITIVA: o saldo final montou, com numero.
+  await expect(extrato.locator('[data-saldo-final] [data-saldo-valor]')).toHaveText('R$ 1.200,00');
+  // O corte e 17/09 -- o hoje de Toquio --, e foi ESSE dia que se pediu ao banco.
+  await expect(extrato.locator('[data-saldo-final] time')).toHaveAttribute('datetime', '2026-09-17');
+  expect(pedidosDeSaldo).toContain('2026-09-17');
+  expect(pedidosDeSaldo).not.toContain('2026-09-16');
+});
+
+test('12.4/12.5: saldo final do extrato diferente do efetivado da conta no bloco 1 AVISA -- nunca dois numeros em silencio', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+  await mockarExtrato(page);
+  // O bloco 1 diz 1.250 para a conta `c1`; o extrato (saldo_efetivado_da_conta no corte) diz 1.200.
+  await page.route('**/rest/v1/rpc/posicao_de_caixa*', (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ ...POSICAO[0], saldo_efetivado: '1250.00' }, POSICAO[1]]),
+    }),
+  );
+  await page.goto('/empresa/contas');
+
+  const extrato = page.locator('[data-bloco="extrato"]');
+  // ANCORA POSITIVA: os dois numeros estao na tela.
+  await expect(extrato.locator('[data-saldo-final] [data-saldo-valor]')).toHaveText('R$ 1.200,00');
+  await expect(page.locator('[data-bloco="posicao"] li').filter({ hasText: 'Caixa' }).locator('[data-valor]')).toHaveText('R$ 1.250,00');
+  // ...e a tela DIZ que eles nao batem, com os dois valores e o que fazer.
+  const aviso = extrato.locator('[data-extrato-diverge-do-bloco-1]');
+  await expect(aviso).toContainText('não bate com o saldo efetivado da mesma conta na posição de caixa');
+  await expect(aviso).toContainText('R$ 1.200,00');
+  await expect(aviso).toContainText('R$ 1.250,00');
 });
 
 test('12.4/12.5: em 320px nada dos tres blocos passa da tela -- so a tabela rola, dentro do seu recipiente', async ({ page }) => {
