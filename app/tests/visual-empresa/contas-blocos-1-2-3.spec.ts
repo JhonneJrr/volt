@@ -32,7 +32,7 @@ const POSICAO = [
 
 const CONTAS = [
   { id: 'c1', espaco_id: EMPRESA, nome: 'Caixa', tipo: 'carteira', instituicao: null, icone: 'wallet',
-    cor: '#6d5efc', saldo_inicial: '0.00', incluir_no_saldo_geral: true, arquivada: false, criado_em: '', atualizado_em: '' },
+    cor: '#6d5efc', saldo_inicial: '1000.00', incluir_no_saldo_geral: true, arquivada: false, criado_em: '', atualizado_em: '' },
 ];
 
 async function montar(page: Page, escapou: string[] = []) {
@@ -40,7 +40,7 @@ async function montar(page: Page, escapou: string[] = []) {
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA, nome: 'Empresa Blocos', pessoal: false }]);
   await mockarVinculoDoDono(page, USUARIO);
-  for (const tabela of ['contas', 'categorias', 'setores', 'transacoes']) {
+  for (const tabela of ['contas', 'categorias', 'setores', 'transacoes', 'titulo_baixas']) {
     await interceptarRest(page, tabela, tabela === 'contas' ? CONTAS : []);
   }
   //  O shell pergunta onde a pessoa gere pessoas (nav). Nada a ver com Contas.
@@ -74,6 +74,14 @@ test('12.1/12.5: o bloco 1 carimba CADA numero com a hora da apuracao', async ({
   await expect(bloco).toContainText('Itaú PJ');
   // O consolidado e a soma das linhas da RPC, convertidas de string.
   await expect(numeros.first()).toHaveText('R$ 9.200,00');
+  // Os QUATRO cartoes do mockup (a), cada um com o seu selo.
+  for (const rotulo of ['Saldo efetivado', 'A receber pendente', 'A pagar pendente', 'Saldo projetado']) {
+    await expect(bloco.getByText(rotulo, { exact: true })).toBeVisible();
+  }
+  await expect(bloco).toContainText('Já aconteceu');
+  // I4 da rodada 1: sem `aoTransferir`, NENHUM botao inerte. Ancora: o bloco
+  // ja provou acima que montou com numeros.
+  await expect(bloco.getByRole('button', { name: 'Transferir entre contas' })).toHaveCount(0);
 
   // 🔴 A prova que o teste de fumaca NAO da: um carimbo por numero, nem um a
   // menos. Comparar as duas contagens e o que distingue "tem carimbo" de "tem
@@ -247,71 +255,235 @@ test('12.1/12.3: totalizador cuja RPC falhou diz indisponivel, nunca R$ 0,00', a
   await expect(bloco).not.toContainText('R$ 0,00');
 });
 
-// ── Bloco 3: extrato da conta ────────────────────────────────────────────────
+// ── Bloco 2, rodada 1: divergencia entre a lista e o banco NUNCA e silenciosa ──
 
-function movimento(p: { id: string; descricao: string; tipo: 'entrada' | 'saida'; valor: string; data: string; origem?: string; transferencia_id?: string | null }) {
-  return {
-    id: p.id, espaco_id: EMPRESA, conta_id: 'c1', categoria_id: null, setor_id: null,
-    tipo: p.tipo, valor: p.valor, descricao: p.descricao, data: p.data, efetivada: true,
-    origem: p.origem ?? 'manual', origem_metadata: null, boleto_url: null, criado_por: USUARIO,
-    transferencia_id: p.transferencia_id ?? null, criado_em: '', atualizado_em: '',
-  };
+test('12.1/12.3: faixa com menos linhas que a contagem do banco diz "mostrando X de N" e o total e o do banco', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+  // O banco ve 3 titulos (600) na faixa; a lista so trouxe 1.
+  await page.route('**/rest/v1/rpc/titulos_por_faixa*', async (route) => {
+    const corpo = route.request().postDataJSON() as { p_tipo?: string };
+    const baldes = corpo.p_tipo === 'saida' ? [{ faixa: 'vencido_30', quantidade: 3, total: '600.00' }] : FAIXAS.entrada;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(baldes) });
+  });
+  await page.goto('/empresa/contas');
+
+  const bloco = page.locator('[data-bloco="titulos"]');
+  // ANCORA POSITIVA: a linha que chegou esta la.
+  await expect(bloco.locator('li[data-id="p1"]')).toBeVisible();
+  await expect(bloco.getByRole('heading', { level: 3 }).first()).toContainText('3 títulos');
+  await expect(bloco.locator('[data-faixa-parcial]')).toHaveText(/Mostrando 1 de 3 títulos/);
+  // O total e o do BANCO (600), nunca a soma das linhas visiveis (200).
+  await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 600,00');
+  await expect(page.getByTestId('total-a-pagar-vencido_30')).toHaveText('R$ 600,00');
+});
+
+test('12.1/12.3: faixa com total do banco e ZERO linhas nunca diz "nada em aberto"', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+  // A view nao trouxe nenhum titulo de saida, mas o banco apurou 2.
+  await interceptarTitulosEmAberto(page, EM_ABERTO.filter((t) => t.tipo === 'entrada'));
+  await page.route('**/rest/v1/rpc/titulos_por_faixa*', async (route) => {
+    const corpo = route.request().postDataJSON() as { p_tipo?: string };
+    const baldes = corpo.p_tipo === 'saida' ? [{ faixa: 'vencido_30', quantidade: 2, total: '450.00' }] : FAIXAS.entrada;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(baldes) });
+  });
+  await page.goto('/empresa/contas?aba=pagar');
+
+  const bloco = page.locator('[data-bloco="titulos"]');
+  // ANCORA POSITIVA: o aviso de linhas que nao couberam, com a contagem do banco.
+  await expect(bloco.locator('[data-faixa-sem-linhas]')).toContainText('2 títulos');
+  await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 450,00');
+  // ...e SO ENTAO: nenhum texto de vazio mentiroso ao lado de R$ 450,00.
+  await expect(bloco).not.toContainText('Nenhuma conta em aberto');
+});
+
+test('12.1/12.3: titulo pendente de saldo ZERADO nao entra em faixa (a mesma regua da RPC, 0068:1475)', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+  await interceptarTitulosEmAberto(page, [
+    ...EM_ABERTO,
+    { id: 'p0', tipo: 'saida', data: '2026-09-11', descricao: 'Liquidado agora', valor: 90, saldo: 0 },
+  ]);
+  await page.goto('/empresa/contas?aba=pagar');
+
+  const bloco = page.locator('[data-bloco="titulos"]');
+  // ANCORA POSITIVA: o titulo com saldo, na mesma faixa, esta la.
+  await expect(bloco.locator('li[data-id="p1"]')).toBeVisible();
+  // ...e o de saldo zerado nao.
+  await expect(bloco.locator('li[data-id="p0"]')).toHaveCount(0);
+  await expect(bloco).not.toContainText('Liquidado agora');
+});
+
+/** Menor 8: o liquido "indisponivel" nao tem cor de resultado. */
+test('12.1/12.3: liquido indisponivel tem tom neutro, nunca o verde de sobra', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+  await page.route('**/rest/v1/rpc/titulos_por_faixa*', (r) =>
+    r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' }),
+  );
+  await page.goto('/empresa/contas');
+  const liquido = page.getByTestId('pendencias-total-liquido');
+  // ANCORA POSITIVA: o texto de indisponivel chegou.
+  await expect(liquido).toHaveText('indisponível');
+  await expect(liquido.locator('xpath=..')).toHaveAttribute('data-tom', 'neutro');
+});
+
+// ── Bloco 2, rodada 1 (I3): o "Conferir" segue a porta da BAIXA ──────────────
+
+async function mockarVinculo(page: Page, v: { papel: string; permissoes: string[]; escopo: string; setorId: string | null }) {
+  await page.route('**/rest/v1/cargos*', (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ id: 'cargo-x', nome: 'Financeiro', escopo: v.escopo, permissoes: v.permissoes }]),
+    }),
+  );
+  await page.route('**/rest/v1/espaco_membros*', (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { usuario_id: USUARIO, papel: v.papel, cargo_id: v.papel === 'dono' ? null : 'cargo-x', setor_id: v.setorId, ativo: true },
+      ]),
+    }),
+  );
 }
 
-const MOVIMENTOS = [
-  movimento({ id: 'm1', descricao: 'Recebimento cliente Alfa', tipo: 'entrada', valor: '1500.00', data: '2026-09-12' }),
-  movimento({ id: 'm2', descricao: 'Tarifa bancaria', tipo: 'saida', valor: '12.90', data: '2026-09-05', origem: 'banco' }),
-];
+for (const caso of [
+  { nome: 'o dono ve o Conferir (ancora)', v: { papel: 'dono', permissoes: [], escopo: 'tudo', setorId: null }, ve: true },
+  { nome: 'com o verbo baixar_titulo ve o Conferir', v: { papel: 'financeiro', permissoes: ['baixar_titulo'], escopo: 'setor', setorId: 's1' }, ve: true },
+  {
+    nome: 'SEM o verbo nao ve o Conferir -- nem com editar_alheio',
+    v: { papel: 'financeiro', permissoes: ['editar_alheio', 'editar_proprio'], escopo: 'tudo', setorId: 's1' },
+    ve: false,
+  },
+]) {
+  test(`12.1/12.3: ${caso.nome}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+    await montar(page);
+    await mockarPendentes(page);
+    await mockarVinculo(page, caso.v);
+    await page.goto('/empresa/contas?aba=pagar');
 
-/** Rede filtro-aware de `transacoes`: guarda a URL de cada pedido e devolve MOVIMENTOS. */
-async function mockarExtrato(page: Page, urls: string[] = []) {
-  await page.route('**/rest/v1/transacoes*', (r) => {
-    urls.push(r.request().url());
-    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOVIMENTOS) });
+    const linha = page.locator('[data-bloco="titulos"] li[data-id="p1"]');
+    // ANCORA POSITIVA: a linha do titulo montou, com o saldo.
+    await expect(linha.locator('[data-saldo]')).toHaveText('− R$ 200,00');
+    const conferir = linha.getByRole('button', { name: 'Conferir' });
+    if (caso.ve) await expect(conferir).toBeVisible();
+    else await expect(conferir).toHaveCount(0);
   });
 }
 
-test('12.4: o extrato mostra periodo, busca e a ORIGEM de cada movimento', async ({ page }) => {
+// ── Bloco 3: extrato da conta -- o DINHEIRO QUE ANDOU (rodada 1, I1) ─────────
+
+/**
+ * O cenario da conferencia. Conta `c1`, saldo inicial R$ 1.000,00:
+ * - lancamento direto efetivado, entrada de R$ 305,00 em 05/09 (sem baixa);
+ * - o titulo `p1` (Aluguel, face 300) teve UMA baixa nesta conta em 12/09:
+ *   R$ 100,00 de principal + R$ 5,00 de juros -> sai R$ 105,00, na data da baixa;
+ * - `p1` continua pendente com saldo R$ 200,00 (secao "Pendente").
+ * Efetivado do bloco 1 para `c1`: 1000 + 305 - 105 = R$ 1.200,00 -- o que o
+ * mock de `posicao_de_caixa` devolve. A soma do extrato fecha com ele.
+ */
+const DIRETOS = [
+  { id: 'd1', conta_id: 'c1', tipo: 'entrada', data: '2026-09-05', descricao: 'Venda balcao', valor: '305.00',
+    setor_id: null, categoria_id: null, origem: 'manual', transferencia_id: null, titulo_baixas: [] },
+];
+const BAIXAS = [
+  { id: 'b1', espaco_id: EMPRESA, transacao_id: 'p1', data_baixa: '2026-09-12', valor_principal: '100.00',
+    juros: '5.00', multa: '0.00', desconto: '0.00', conta_id: 'c1', origem: 'manual', fitid: null,
+    criado_por: USUARIO, criado_em: '',
+    transacao: { tipo: 'saida', descricao: 'Aluguel', setor_id: null, categoria_id: null, transferencia_id: null } },
+];
+
+/** Rede filtro-aware das duas pernas. Guarda as URLs para o teste olhar. */
+async function mockarExtrato(page: Page, urls: { baixas: string[]; diretos: string[] } = { baixas: [], diretos: [] }) {
+  await page.route('**/rest/v1/titulo_baixas*', (r) => {
+    const u = r.request().url();
+    urls.baixas.push(u);
+    const corpo = u.includes('conta_id=eq.c1') ? BAIXAS : [];
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(corpo) });
+  });
+  await page.route('**/rest/v1/transacoes*', (r) => {
+    const u = r.request().url();
+    // So a perna (b) do extrato -- efetivada, desta conta, SEM baixa (anti-join).
+    const ehPernaB = u.includes('conta_id=eq.c1') && u.includes('titulo_baixas=is.null');
+    if (ehPernaB) urls.diretos.push(u);
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ehPernaB ? DIRETOS : []) });
+  });
+}
+
+test('12.4: o extrato mostra o dinheiro que andou -- a baixa na data dela, com juros, e o pendente pelo SALDO', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
   const escapou: string[] = [];
   await montar(page, escapou);
   await mockarPendentes(page);
-  const urls: string[] = [];
+  const urls = { baixas: [] as string[], diretos: [] as string[] };
   await mockarExtrato(page, urls);
   await page.goto('/empresa/contas');
 
   const extrato = page.locator('[data-bloco="extrato"]');
-  await expect(extrato).toBeVisible();
-  // ANCORA POSITIVA: o extrato tem linha, e ela traz a origem.
-  const linhas = extrato.locator('[data-linha-extrato]');
-  await expect(linhas).toHaveCount(2);
-  await expect(linhas.first()).toContainText('Lançamento manual');
-  await expect(linhas.nth(1)).toContainText('Banco');
-  // Os tres controles do mockup (e), sem simular ponteiro: pelo nome acessivel.
+  const efetivadas = extrato.locator('[data-linha-extrato][data-situacao="efetivada"]');
+  const pendentes = extrato.locator('[data-linha-extrato][data-situacao="pendente"]');
+  // ANCORA POSITIVA: as duas pernas chegaram.
+  await expect(efetivadas).toHaveCount(2);
+  // A baixa: UMA linha de R$ 105,00 (100 + 5 de juros), na DATA DA BAIXA (12/09).
+  const daBaixa = efetivadas.filter({ hasText: 'Aluguel' });
+  await expect(daBaixa).toHaveCount(1);
+  await expect(daBaixa).toContainText('− R$ 105,00');
+  await expect(daBaixa.locator('time')).toHaveAttribute('datetime', '2026-09-12');
+  await expect(daBaixa).toContainText('Baixa de título');
+  // O lancamento direto, com a origem.
+  await expect(efetivadas.filter({ hasText: 'Venda balcao' })).toContainText('Lançamento manual');
+  // O pendente, pelo SALDO (200) -- nunca o face (300).
+  const p1 = pendentes.filter({ hasText: 'Aluguel' });
+  await expect(p1).toContainText('− R$ 200,00');
+  await expect(p1).toContainText('Pendente');
+  await expect(p1).not.toContainText('R$ 300,00');
+
+  // 🔴 A CONFERENCIA: saldo inicial + soma do extrato ate hoje = efetivado de
+  // `c1` no bloco 1, no MESMO mock.
+  const centavos = await efetivadas.evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-centavos'))));
+  const somaDoExtrato = centavos.reduce((a, b) => a + b, 0);
+  expect(100000 + somaDoExtrato).toBe(120000);
+  const caixaNoBloco1 = page.locator('[data-bloco="posicao"] li').filter({ hasText: 'Caixa' }).locator('[data-valor]');
+  await expect(caixaNoBloco1).toHaveText('R$ 1.200,00');
+
+  // Os controles do mockup (e), pelo nome acessivel, e o nome da conta na legenda.
   await expect(extrato.getByLabel('Conta')).toBeVisible();
   await expect(extrato.getByLabel('Período')).toBeVisible();
+  await expect(extrato.getByLabel('Situação')).toBeVisible();
   await expect(extrato.getByLabel('Buscar no extrato')).toBeVisible();
-  // A tabela e a UNICA coisa que pode rolar na horizontal -- quem rola na
-  // vertical e a window (`AppShell` usa min-h-svh).
+  await expect(extrato.locator('[data-legenda]')).toHaveText('Caixa');
+  await expect(extrato.getByRole('columnheader', { name: 'Categoria · setor' })).toBeVisible();
+  // So a tabela rola na horizontal.
   await expect(extrato.locator('[data-rolagem-x]')).toHaveCSS('overflow-x', 'auto');
 
-  // O pedido do extrato e da CONTA e do PERIODO ("Este mes" = setembro de 2026,
-  // no calendario de Sao Paulo), e inclui as pernas de transferencia.
-  await expect
-    .poll(() => urls.find((u) => u.includes('conta_id=eq.c1')) ?? '')
-    .toContain('data=gte.2026-09-01');
-  const doExtrato = urls.find((u) => u.includes('conta_id=eq.c1'))!;
-  expect(doExtrato).toContain('data=lte.2026-09-30');
-  expect(doExtrato).not.toContain('transferencia_id');
+  // Os pedidos: baixas desta conta pela `data_baixa`; diretos efetivados, sem baixa.
+  expect(urls.baixas.find((u) => u.includes('conta_id=eq.c1'))).toContain('data_baixa=gte.2026-09-01');
+  const pernaB = urls.diretos[0];
+  expect(pernaB).toContain('efetivada=eq.true');
+  expect(pernaB).toContain('data=lte.2026-09-30');
 
-  // Trocar o periodo refaz o pedido com a nova janela.
+  // Filtro Situacao: so pendentes. Ancora: havia efetivadas antes.
+  await extrato.getByLabel('Situação').selectOption('pendentes');
+  await expect(efetivadas).toHaveCount(0);
+  await expect(pendentes.first()).toBeVisible();
+  await extrato.getByLabel('Situação').selectOption('todas');
+
+  // Trocar o periodo refaz os pedidos com a nova janela.
   await extrato.getByLabel('Período').selectOption('ano');
-  await expect.poll(() => urls.some((u) => u.includes('conta_id=eq.c1') && u.includes('data=gte.2026-01-01'))).toBe(true);
+  await expect.poll(() => urls.diretos.some((u) => u.includes('data=gte.2026-01-01'))).toBe(true);
 
-  // A busca filtra as linhas -- ancora: as duas estavam la antes.
-  await extrato.getByLabel('Buscar no extrato').fill('tarifa');
-  await expect(linhas).toHaveCount(1);
-  await expect(linhas.first()).toContainText('Tarifa bancaria');
+  // A busca filtra -- ancora: as duas efetivadas estavam la.
+  await extrato.getByLabel('Buscar no extrato').fill('venda');
+  await expect(efetivadas).toHaveCount(1);
+  await expect(efetivadas.first()).toContainText('Venda balcao');
   expect(escapou).toEqual([]);
 });
 
@@ -326,11 +498,10 @@ test('12.4/12.5: em 320px nada dos tres blocos passa da tela -- so a tabela rola
   // ANCORA POSITIVA: os tres blocos montaram com conteudo de verdade.
   await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toHaveText('R$ 9.200,00');
   await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 200,00');
-  await expect(page.locator('[data-bloco="extrato"] [data-linha-extrato]')).toHaveCount(2);
-  // ...e SO ENTAO: a pagina nao ganhou rolagem horizontal.
-  // Medido POR ELEMENTO dentro dos tres blocos, e nao so pelo documento: a
-  // topbar do shell ja passa de 320px (seletor de mes + avatar), fora do
-  // escopo desta tarefa, e um `scrollWidth` do documento acusaria ela.
+  await expect(page.locator('[data-bloco="extrato"] [data-linha-extrato][data-situacao="efetivada"]')).toHaveCount(2);
+  // ...e SO ENTAO: nada passou da tela. Medido POR ELEMENTO dentro dos tres
+  // blocos: a topbar do shell ja passa de 320px (seletor de mes + avatar),
+  // fora do escopo desta tarefa, e um `scrollWidth` do documento acusaria ela.
   const estourados = await page.evaluate(() =>
     [...document.querySelectorAll('[data-bloco] *')]
       .filter((e) => !e.closest('[data-rolagem-x]'))
@@ -347,7 +518,7 @@ test('12.4: o extrato que falha mostra erro, nunca uma tabela vazia', async ({ p
   await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
   await montar(page);
   await mockarPendentes(page);
-  await page.route('**/rest/v1/transacoes*', (r) =>
+  await page.route('**/rest/v1/titulo_baixas*', (r) =>
     r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' }),
   );
   await page.goto('/empresa/contas');

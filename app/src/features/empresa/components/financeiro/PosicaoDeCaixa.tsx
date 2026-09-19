@@ -1,39 +1,46 @@
+import type { ReactNode } from 'react';
+import { ArrowRight, CheckCircle2, Clock } from 'lucide-react';
 import { Button, GlassCard, cn } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
 import { carimbarApuracao } from '../../../../lib/carimbo';
 import type { Carimbo } from '../../../../lib/carimbo';
-import { usePosicaoDeCaixa } from '../../../../lib/hooks';
+import { usePosicaoDeCaixa, useTitulosPorFaixa } from '../../../../lib/hooks';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
 
 /**
  * Bloco 1 — Posição de caixa (`12.5`). Mockup aprovado, bloco (a)
- * (`docs/superpowers/mockups/2026-09-16-contas-fusao-aprovado.html:366-380`):
- * cartões com rótulo micro, número grande em mono tabular e uma linha de pé.
+ * (`docs/superpowers/mockups/2026-09-16-contas-fusao-aprovado.html:896-915`):
+ * QUATRO cartões — saldo efetivado, a receber pendente, a pagar pendente e
+ * saldo projetado —, cada um com um selo (ícone + texto, estado nunca só por
+ * cor) e o saldo por conta no pé do efetivado.
  *
- * 🔴 CARIMBO EM CADA NÚMERO (spec §6). Saldo apurado às 07:42 ao lado de dado
- * ao vivo, sem dizer a hora, faz alguém pagar errado. Cada valor carrega um
- * `<time data-carimbo>` — e o teste compara a contagem de `[data-valor]` com a
- * de `time[data-carimbo]`, porque um carimbo solto no cabeçalho do bloco
- * satisfaria um olhar e não satisfaz a pessoa que vai pagar.
+ * 🔴 CARIMBO EM CADA NÚMERO (spec §6 — a spec vence o mockup aqui, que só
+ * carimba o cabeçalho). Saldo apurado às 07:42 ao lado de dado ao vivo, sem
+ * dizer a hora, faz alguém pagar errado. Cada valor carrega um
+ * `<time data-carimbo>` — inclusive o saldo de cada conta no pé —, e o teste
+ * compara a contagem de `[data-valor]` com a de `time[data-carimbo]`.
  *
- * O MOMENTO do carimbo é `dataUpdatedAt` do TanStack Query — a hora em que o
- * número chegou do banco —, nunca "agora": carimbar com o relógio de quem
- * olha diria que um saldo antigo é fresco.
+ * O MOMENTO do carimbo é `dataUpdatedAt` da query que TROUXE aquele número
+ * (a posição e os baldes chegam em pedidos diferentes), nunca "agora".
  *
- * NÃO SOMA TÍTULO NO CLIENTE: o consolidado vem de `posicao_de_caixa(espaco)`
- * (spec §6.7), uma linha por conta, já somada no banco. `ContasPage.tsx`
- * somava todas as transações do espaço no navegador — exatamente o que cai
- * calado no teto de 1.000 linhas do PostgREST (`max_rows`, medido), e
- * `.limit(N)` não vence o `db-max-rows`. Somar as poucas linhas da RPC (uma
- * por conta) é legítimo, e é feito em centavos inteiros.
+ * AS FONTES, todas somadas NO BANCO:
+ * - efetivado, projetado e o saldo por conta: `posicao_de_caixa` (uma linha
+ *   por conta; somar as linhas das contas que entram no total é legítimo);
+ * - a receber e a pagar pendentes: `titulos_por_faixa`, os MESMOS baldes do
+ *   bloco 2, sobre o SALDO — nunca o face.
  *
- * Os três estados têm cara própria: carregando é esqueleto (nunca R$ 0,00),
- * erro é alerta (nunca R$ 0,00), vazio é texto honesto — toda empresa nasce
- * com "Caixa" no seed, então lista vazia não é "empresa sem conta".
+ * Estados: carregando é esqueleto, erro é alerta ou "indisponível" com tom
+ * neutro — NUNCA R$ 0,00 —, vazio é texto honesto (toda empresa nasce com
+ * "Caixa" no seed).
+ *
+ * `aoTransferir` é OPCIONAL: sem ele o botão NÃO é desenhado (um botão que
+ * não faz nada é pior que nenhum). A T22/T23 liga o diálogo.
  */
-export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir: () => void }) {
-  //  🔴 SEM ARGUMENTO: `usePosicaoDeCaixa()` lê `useEspacoAtivo()` por dentro.
+export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir?: () => void }) {
+  //  🔴 SEM ARGUMENTO: os hooks leem `useEspacoAtivo()` por dentro.
   const posicao = usePosicaoDeCaixa();
+  const aReceber = useTitulosPorFaixa('entrada');
+  const aPagar = useTitulosPorFaixa('saida');
 
   const cabecalho = (
     <CabecalhoDeBloco
@@ -43,9 +50,11 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir: () => void }) {
       codigo="12.5"
       texto="fluxo de caixa"
       acoes={
-        <Button type="button" size="md" onClick={aoTransferir}>
-          Transferir entre contas
-        </Button>
+        aoTransferir ? (
+          <Button type="button" size="md" onClick={aoTransferir}>
+            Transferir entre contas
+          </Button>
+        ) : null
       }
     />
   );
@@ -67,10 +76,10 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir: () => void }) {
     return (
       <section data-bloco="posicao" aria-labelledby="t-posicao" className="flex flex-col gap-3">
         {cabecalho}
-        <div role="status" aria-live="polite" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div role="status" aria-live="polite" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <span className="sr-only">Apurando a posição de caixa…</span>
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-glass bg-surface motion-reduce:animate-none" />
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-32 animate-pulse rounded-glass bg-surface motion-reduce:animate-none" />
           ))}
         </div>
       </section>
@@ -78,8 +87,6 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir: () => void }) {
   }
 
   const linhas = posicao.data;
-  const carimbo = carimbarApuracao(new Date(posicao.dataUpdatedAt));
-
   if (linhas.length === 0) {
     return (
       <section data-bloco="posicao" aria-labelledby="t-posicao" className="flex flex-col gap-3">
@@ -93,10 +100,9 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir: () => void }) {
     );
   }
 
-  //  🔴 OS CAMPOS SÃO camelCase: `services/financeiro.ts` traduz cada linha da
-  //  RPC (`saldo_efetivado`, `entra_no_total`) para `ContaNaPosicao` e converte
-  //  o `numeric` que chega string. Ler `l.entra_no_total` aqui daria
-  //  `undefined`, o `filter` esvaziaria e o consolidado mostraria R$ 0,00.
+  const carimboDaPosicao = carimbarApuracao(new Date(posicao.dataUpdatedAt));
+
+  //  🔴 camelCase: `services/financeiro.ts` já traduziu e converteu a string.
   const noTotal = linhas.filter((l) => l.entraNoTotal);
   const efetivadoCent = noTotal.reduce((s, l) => s + Math.round(l.saldoEfetivado * 100), 0);
   const projetadoCent = noTotal.reduce((s, l) => s + Math.round(l.saldoProjetado * 100), 0);
@@ -106,84 +112,154 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir: () => void }) {
     <section data-bloco="posicao" aria-labelledby="t-posicao" className="flex flex-col gap-3">
       {cabecalho}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Numero
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Cartao
           rotulo="Saldo efetivado"
-          valor={efetivadoCent / 100}
-          carimbo={carimbo}
-          pe="O que já aconteceu, nas contas que entram no total"
-          destaque
-        />
-        <Numero
-          rotulo="A realizar"
-          valor={aRealizarCent / 100}
-          carimbo={carimbo}
-          pe="Pendente que ainda vai entrar ou sair"
-          tom={aRealizarCent >= 0 ? 'positivo' : 'negativo'}
-          comSinal
-        />
-        <Numero
-          rotulo="Saldo projetado"
-          valor={projetadoCent / 100}
-          carimbo={carimbo}
-          pe="Se todo o pendente se efetivar"
-        />
-      </div>
+          selo={<Selo tom="positivo" icone={<CheckCircle2 size={12} aria-hidden />} texto="Já aconteceu" />}
+        >
+          <Numero valor={efetivadoCent / 100} carimbo={carimboDaPosicao} />
+          <ul aria-label="Saldo efetivado por conta" className="mt-1 flex flex-col gap-0.5 text-xs text-text-secondary">
+            {linhas.map((l) => (
+              <li key={l.contaId} className="flex flex-wrap items-baseline gap-x-1.5">
+                <span>{l.nome}</span>
+                <span data-valor className="num font-dado text-text-primary">
+                  {formatBRL(l.saldoEfetivado)}
+                </span>
+                <time data-carimbo dateTime={carimboDaPosicao.iso} className="font-dado text-[10px] text-text-muted">
+                  {carimboDaPosicao.visivel}
+                </time>
+                {l.entraNoTotal ? null : <span className="text-text-muted">(fora do total)</span>}
+              </li>
+            ))}
+          </ul>
+        </Cartao>
 
-      <ul aria-label="Saldo por conta" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {linhas.map((l) => (
-          <li key={l.contaId}>
-            <Numero
-              rotulo={l.nome}
-              valor={l.saldoEfetivado}
-              carimbo={carimbo}
-              pe={l.entraNoTotal ? 'Saldo efetivado' : 'Saldo efetivado · fora do total'}
-              compacto
+        <CartaoDeBaldes rotulo="A receber pendente" tom="positivo" consulta={aReceber} pe="O que ainda vai entrar, pelo saldo em aberto" />
+        <CartaoDeBaldes rotulo="A pagar pendente" tom="negativo" consulta={aPagar} pe="O que ainda vai sair, pelo saldo em aberto" />
+
+        <Cartao
+          rotulo="Saldo projetado"
+          selo={
+            <Selo
+              tom="acento"
+              icone={<ArrowRight size={12} aria-hidden />}
+              texto={`${aRealizarCent > 0 ? '+ ' : ''}${formatBRL(aRealizarCent / 100)} a realizar`}
             />
-          </li>
-        ))}
-      </ul>
+          }
+        >
+          <Numero valor={projetadoCent / 100} carimbo={carimboDaPosicao} />
+          <p className="text-xs text-text-secondary">Se todo o pendente se efetivar</p>
+        </Cartao>
+      </div>
     </section>
   );
 }
 
-function Numero({
+/** A receber / a pagar: a soma dos BALDES da RPC (no máximo cinco, já agregados no banco). */
+function CartaoDeBaldes({
   rotulo,
-  valor,
-  carimbo,
-  pe,
-  destaque,
-  compacto,
   tom,
-  comSinal,
+  consulta,
+  pe,
 }: {
   rotulo: string;
-  valor: number;
-  carimbo: Carimbo;
+  tom: 'positivo' | 'negativo';
+  consulta: ReturnType<typeof useTitulosPorFaixa>;
   pe: string;
-  destaque?: boolean;
-  compacto?: boolean;
-  tom?: 'positivo' | 'negativo';
-  comSinal?: boolean;
 }) {
-  const texto = comSinal && valor > 0 ? `+ ${formatBRL(valor)}` : formatBRL(valor);
+  const baldes = consulta.data;
+  const quantidade = (baldes ?? []).reduce((s, b) => s + b.quantidade, 0);
+  const centavos = (baldes ?? []).reduce((s, b) => s + Math.round(b.total * 100), 0);
+  return (
+    <Cartao
+      rotulo={rotulo}
+      selo={
+        baldes ? (
+          <Selo
+            tom="alerta"
+            icone={<Clock size={12} aria-hidden />}
+            texto={`${quantidade} ${quantidade === 1 ? 'pendente' : 'pendentes'}`}
+          />
+        ) : null
+      }
+    >
+      {baldes ? (
+        <Numero
+          valor={centavos / 100}
+          carimbo={carimbarApuracao(new Date(consulta.dataUpdatedAt))}
+          tom={tom}
+          sinal={tom === 'positivo' ? '+' : '−'}
+        />
+      ) : (
+        //  Sem número não há carimbo: "indisponível"/"apurando" em tom neutro.
+        <p className="num font-dado text-2xl leading-tight font-bold text-text-secondary">
+          {consulta.isError ? 'indisponível' : 'apurando…'}
+        </p>
+      )}
+      <p className="text-xs text-text-secondary">{pe}</p>
+    </Cartao>
+  );
+}
+
+function Cartao({ rotulo, selo, children }: { rotulo: string; selo: ReactNode; children: ReactNode }) {
   return (
     <GlassCard padding="sm" className="flex h-full flex-col gap-1">
-      <p className="font-dado text-[10px] font-medium tracking-[0.16em] text-text-secondary uppercase">{rotulo}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="font-dado text-[10px] font-medium tracking-[0.16em] text-text-secondary uppercase">{rotulo}</p>
+        {selo}
+      </div>
+      {children}
+    </GlassCard>
+  );
+}
+
+const CLASSE_DO_SELO: Record<'positivo' | 'alerta' | 'acento', string> = {
+  positivo: 'bg-positive-soft text-positive',
+  alerta: 'bg-alerta-soft text-alerta',
+  acento: 'bg-accent-soft text-accent-strong',
+};
+
+/** Selo do mockup (`.selo`): mono caixa-alta com ÍCONE próprio — estado nunca só por cor. */
+function Selo({ tom, icone, texto }: { tom: 'positivo' | 'alerta' | 'acento'; icone: ReactNode; texto: string }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-[2px] px-1.5 py-0.5 font-dado text-[10px] font-semibold tracking-[0.08em] whitespace-nowrap uppercase',
+        CLASSE_DO_SELO[tom],
+      )}
+    >
+      {icone}
+      {texto}
+    </span>
+  );
+}
+
+function Numero({
+  valor,
+  carimbo,
+  tom,
+  sinal,
+}: {
+  valor: number;
+  carimbo: Carimbo;
+  tom?: 'positivo' | 'negativo';
+  sinal?: string;
+}) {
+  return (
+    <>
       <p
         data-valor
         className={cn(
-          'num font-dado leading-tight font-bold',
-          compacto ? 'text-lg' : destaque ? 'text-[26px]' : 'text-2xl',
+          'num font-dado mt-1 text-[26px] leading-tight font-bold',
           tom === 'positivo' ? 'text-positive' : tom === 'negativo' ? 'text-negative' : 'text-text-primary',
         )}
       >
-        {texto}
+        {sinal && valor !== 0 ? `${sinal} ` : ''}
+        {formatBRL(valor)}
       </p>
-      <p className="text-xs text-text-secondary">{pe}</p>
       <p className="font-dado text-[11px] text-text-muted">
         apurado <time data-carimbo dateTime={carimbo.iso}>{carimbo.visivel}</time>
       </p>
-    </GlassCard>
+    </>
   );
 }

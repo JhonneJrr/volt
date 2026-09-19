@@ -181,8 +181,9 @@ export function ContasPage() {
     <div className="flex flex-col gap-6 p-6 lg:p-8">
       {/* T21 (fase Contas): os blocos 1-3 nascem numa ContasPage PROVISÓRIA,
           acrescentados sem tirar nada — a T23 reorganiza a tela única.
-          `aoTransferir` fica sem ação até a T23 ligar `DialogoDeTransferencia`. */}
-      <PosicaoDeCaixa aoTransferir={() => {}} />
+          SEM `aoTransferir` de propósito: sem ele o bloco 1 não desenha o
+          botão, e a T22/T23 passa a prop quando ligar `DialogoDeTransferencia`. */}
+      <PosicaoDeCaixa />
       <TitulosPorFaixa
         aba={aba}
         aoTrocarAba={irPara}
