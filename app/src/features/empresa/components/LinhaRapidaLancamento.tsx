@@ -47,19 +47,39 @@ function gravarUltimaConta(espacoId: string | null, contaId: string): void {
 }
 
 /**
- * A conta padrão da linha rápida (T24, ruling 2 — modelo de mercado: a
- * ÚLTIMA conta usada vence, não a primeira da lista):
+ * A conta padrão da linha rápida (T24, ruling 2 — modelo de mercado; rodada
+ * 1 de conserto, achado Importante — cartão NUNCA é o default quando a linha
+ * MONTA, nem vindo do histórico):
  * 1. a última conta que a PESSOA usou nesta linha, NESTE espaço, SE ela
- *    ainda existir entre as ativas (não foi arquivada nem apagada);
- * 2. senão, a primeira conta ATIVA que NÃO seja cartão — comprar no cartão
- *    é um lançamento legítimo, mas nunca é o que a linha assume sozinha;
+ *    ainda existir entre as ativas (não foi arquivada nem apagada) E não for
+ *    cartão — comprar no cartão é um lançamento legítimo, mas nunca é o que
+ *    a linha assume sozinha ao montar, mesmo que tenha sido a última usada;
+ * 2. senão, a primeira conta ATIVA que NÃO seja cartão;
  * 3. se só sobrarem cartões (empresa sem conta banco/carteira ativa), a
  *    primeira ativa mesmo assim — não há alternativa a oferecer.
+ *
+ * A pessoa continua podendo ESCOLHER o cartão manualmente, e `limpar()`
+ * preserva essa escolha entre lançamentos da mesma sessão (lote) — só o
+ * DEFAULT automático é que nunca pousa nele.
  */
 function contaPadrao(contasAtivas: Conta[], ultimaUsada: string | null): string {
-  if (ultimaUsada && contasAtivas.some((c) => c.id === ultimaUsada)) return ultimaUsada;
+  const daUltima = ultimaUsada ? contasAtivas.find((c) => c.id === ultimaUsada) : undefined;
+  if (daUltima && daUltima.tipo !== 'cartao') return daUltima.id;
   const naoCartao = contasAtivas.find((c) => c.tipo !== 'cartao');
   return (naoCartao ?? contasAtivas[0])?.id ?? '';
+}
+
+/**
+ * Mensagem de domínio quando a conta escolhida sai de `contasAtivas` embaixo
+ * da pessoa (rodada 1, achado Crítico) — outro membro arquivou/removeu a
+ * conta e o Realtime (`useRealtimeSync.ts:9`) invalidou `contas` ao vivo.
+ * Distingue arquivada (ainda em `contas`, só `arquivada: true`) de removida
+ * de vez (sumiu de `contas` também) — o nome só existe no primeiro caso.
+ */
+function mensagemContaSumiu(anterior: Conta | undefined, nova: Conta): string {
+  const nomeAnterior = anterior?.nome ?? 'anterior';
+  const motivo = anterior?.arquivada ? 'foi arquivada' : 'não está mais disponível';
+  return `A conta ${nomeAnterior} ${motivo}; escolhi ${nova.nome}.`;
 }
 
 /**
@@ -91,12 +111,26 @@ export const ID_LINHA_RAPIDA_DESCRICAO = 'linha-rapida-lancamento-descricao';
  * porque todo lançamento rápido caía na primeira. O padrão agora é a ÚLTIMA
  * conta que a pessoa usou nesta linha (por espaço, em `localStorage` — ver
  * `contaPadrao` acima), nunca um cartão por padrão (compra no cartão é
- * lançamento legítimo, mas não é o que a linha assume sozinha); sem histórico
- * salvo, cai na primeira conta ativa que não é cartão. A escolha fica
+ * lançamento legítimo, mas não é o que a linha assume sozinha ao montar,
+ * mesmo vindo do histórico — rodada 1); sem histórico salvo (ou com histórico
+ * em cartão), cai na primeira conta ativa que não é cartão. A escolha fica
  * VISÍVEL e trocável, e `limpar()` a preserva, como faz com `data` e `tipo`
  * (lançamento em lote). Sem NENHUMA conta ativa, a linha não desenha o
  * formulário: mostra uma mensagem de domínio com link para cadastrar conta
  * em Contas (ruling 4 da T24) — nunca manda `conta_id` indefinido.
+ *
+ * **Rodada 1 (achado Crítico):** `contaId` é REVALIDADO contra `contasAtivas`
+ * toda vez que a lista muda, não só no primeiro render. Outro membro pode
+ * arquivar/remover a conta escolhida enquanto a linha está aberta — o
+ * Realtime (`useRealtimeSync.ts:9`) invalida `contas` ao vivo, `contasAtivas`
+ * muda, e sem revalidação a linha continuaria mandando um `conta_id` que já
+ * não existe (o banco não impede: a FK só reprova o INSERT se a conta for
+ * apagada, não se só arquivada). Quando isso acontece, o default é
+ * recalculado pela MESMA regra (`contaPadrao`) e um aviso curto de domínio
+ * aparece (`role="status"`, "A conta X foi arquivada; escolhi Y"). Defesa em
+ * profundidade: `tentarSalvar` também confere `contaId` contra `contasAtivas`
+ * antes de gravar, e recusa (mesmo tratamento de campo inválido) se alguma
+ * corrida deixou passar.
  *
  * SEM coluna de setor de propósito (achado #5 da revisão final): o gatilho
  * do banco já carimba o setor do autor sozinho
@@ -117,6 +151,10 @@ export function LinhaRapidaLancamento({ categorias, contas, aoCriar }: LinhaRapi
   const [tipo, setTipo] = useState<TipoTransacao>('saida');
   const [pendente, setPendente] = useState(false);
   const [campoInvalido, setCampoInvalido] = useState<CampoInvalido | null>(null);
+  // Rodada 1 (achado Crítico): aviso curto quando `contaId` deixa de ser
+  // válida embaixo da pessoa (outro membro arquivou/removeu a conta) e a
+  // linha recalcula o default sozinha. `null` = nada a avisar.
+  const [avisoConta, setAvisoConta] = useState<string | null>(null);
 
   const descricaoRef = useRef<HTMLInputElement>(null);
   const valorRef = useRef<HTMLInputElement>(null);
@@ -130,13 +168,29 @@ export function LinhaRapidaLancamento({ categorias, contas, aoCriar }: LinhaRapi
   // `AjustesPage`/`ContasPage` seguem a mesma regra).
   const contasAtivas = useMemo(() => contas.filter((c) => !c.arquivada), [contas]);
 
-  // Default honesto (T24, ruling 2): só define quando a linha ainda não tem
-  // conta escolhida — depois que a pessoa troca (ou que um lançamento grava
-  // e `gravarUltimaConta` roda), este efeito não sobrescreve mais nada.
+  // Default honesto (T24, ruling 2) + revalidação ao vivo (rodada 1, achado
+  // Crítico): roda tanto no primeiro render (`contaId` vazio) quanto sempre
+  // que `contasAtivas` muda e a conta ESCOLHIDA some dela (arquivada ou
+  // removida por outro membro, via Realtime) — nos dois casos recalcula pela
+  // MESMA regra (`contaPadrao`). Só fica quieto quando `contaId` continua
+  // valendo: depois que a pessoa troca (ou que `gravarUltimaConta` roda), o
+  // efeito não sobrescreve uma escolha que ainda existe.
   useEffect(() => {
-    if (contaId || contasAtivas.length === 0) return;
-    setContaId(contaPadrao(contasAtivas, lerUltimaConta(espacoId)));
-  }, [contasAtivas, contaId, espacoId]);
+    if (contasAtivas.length === 0) return; // sem conta nenhuma: o render cobre (ruling 4)
+    const contaAindaValida = contaId !== '' && contasAtivas.some((c) => c.id === contaId);
+    if (contaAindaValida) return;
+
+    const novoId = contaPadrao(contasAtivas, lerUltimaConta(espacoId));
+    if (contaId) {
+      // Havia uma conta escolhida e ela SUMIU de `contasAtivas` -- não é o
+      // primeiro render, é a corrida que o achado Crítico descreveu.
+      const anterior = contas.find((c) => c.id === contaId);
+      const nova = contasAtivas.find((c) => c.id === novoId);
+      if (nova) setAvisoConta(mensagemContaSumiu(anterior, nova));
+      setCampoInvalido((atual) => (atual === 'conta' ? null : atual));
+    }
+    setContaId(novoId);
+  }, [contasAtivas, contaId, contas, espacoId]);
 
   function limpar() {
     setDescricao('');
@@ -174,7 +228,12 @@ export function LinhaRapidaLancamento({ categorias, contas, aoCriar }: LinhaRapi
       categoriaRef.current?.focus();
       return;
     }
-    if (!contaId) {
+    // Rodada 1 (achado Crítico): defesa em profundidade além do efeito de
+    // revalidação acima -- confere `contaId` contra `contasAtivas` na hora de
+    // gravar, não só confia que o efeito já rodou. Cobre a corrida em que
+    // `contas` mudou e o Enter chega antes do efeito recalcular (o efeito só
+    // reage DEPOIS do commit do render).
+    if (!contaId || !contasAtivas.some((c) => c.id === contaId)) {
       setCampoInvalido('conta');
       contaRef.current?.focus();
       return;
@@ -191,6 +250,7 @@ export function LinhaRapidaLancamento({ categorias, contas, aoCriar }: LinhaRapi
     });
     gravarUltimaConta(espacoId, contaId);
 
+    setAvisoConta(null);
     limpar();
     descricaoRef.current?.focus();
   }
@@ -234,6 +294,16 @@ export function LinhaRapidaLancamento({ categorias, contas, aoCriar }: LinhaRapi
       data-linha-rapida-lancamento
       className="flex flex-wrap items-end gap-3 rounded-glass-sm border-t-2 border-accent bg-accent-soft p-3"
     >
+      {avisoConta && (
+        // Rodada 1 (achado Crítico): "status", não "alert" -- é um aviso da
+        // correção automática que a própria linha já fez, não algo que
+        // bloqueia a pessoa. `w-full` força quebra de linha no flex-wrap sem
+        // mexer no layout dos campos abaixo.
+        <p role="status" className="w-full text-xs font-medium text-warning">
+          {avisoConta}
+        </p>
+      )}
+
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium text-text-secondary">Data</span>
         <input
@@ -295,7 +365,10 @@ export function LinhaRapidaLancamento({ categorias, contas, aoCriar }: LinhaRapi
           ref={contaRef}
           aria-label="Conta"
           value={contaId}
-          onChange={(e) => setContaId(e.target.value)}
+          onChange={(e) => {
+            setContaId(e.target.value);
+            setAvisoConta(null); // a pessoa assumiu o controle -- o aviso da correção automática não se aplica mais
+          }}
           onKeyDown={aoTeclar}
           className={cn(
             'h-11 min-w-36 rounded-control border bg-surface px-3 text-text-primary outline-none',
