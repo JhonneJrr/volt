@@ -8,9 +8,10 @@ import type { AbaDeTitulos } from '../features/empresa/destinoDeTitulo';
  * `?aba=pagar|receber|conferir` e `?baixa=<id>`. Um `<Navigate>` de aba fixa
  * mandaria todo favorito para "Pagar"; este repassa a aba válida e o resto
  * dos parâmetros, e só cai em `abaPadrao` quando não há aba (ou ela é lixo).
- * O `#hash` também viaja: é a âncora de bloco da tela única.
+ * O `#hash` também viaja (é a âncora de bloco da tela única); sem hash, cai
+ * na âncora do bloco de títulos.
  */
 export function RedirecionarPreservandoAba({ para, abaPadrao }: { para: string; abaPadrao: AbaDeTitulos }) {
   const { search, hash } = useLocation();
-  return <Navigate to={`${destinoPreservandoAba(para, search, abaPadrao)}${hash}`} replace />;
+  return <Navigate to={destinoPreservandoAba(para, search, abaPadrao, hash)} replace />;
 }

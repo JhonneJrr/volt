@@ -53,7 +53,7 @@ test('deep link antigo (/empresa/pagar) redireciona para Contas, e só ela receb
   await page.goto('/empresa/pagar');
 
   // O redirect (Task 4) troca a URL — a prova de que ele de fato aconteceu.
-  await expect(page).toHaveURL(/\/empresa\/contas\?aba=pagar$/);
+  await expect(page).toHaveURL(/\/empresa\/contas\?aba=pagar#bloco-titulos$/);
 
   const ativos = page.locator('[data-nav-empresa] a[aria-current="page"]');
   await expect(ativos).toHaveCount(1);
@@ -61,11 +61,13 @@ test('deep link antigo (/empresa/pagar) redireciona para Contas, e só ela receb
 });
 
 const VARIANTES_DE_PENDENCIAS: ReadonlyArray<readonly [string, RegExp, string]> = [
-  ['/empresa/pendencias', /\/empresa\/contas\?aba=pagar$/, 'Pagar'],
-  ['/empresa/pendencias?aba=pagar', /\/empresa\/contas\?aba=pagar$/, 'Pagar'],
-  ['/empresa/pendencias?aba=receber', /\/empresa\/contas\?aba=receber$/, 'Receber'],
-  ['/empresa/pendencias?aba=conferir', /\/empresa\/contas\?aba=conferir$/, 'Conferir'],
-  ['/empresa/pendencias?aba=receber&baixa=t-1', /\/empresa\/contas\?aba=receber&baixa=t-1$/, 'Receber'],
+  ['/empresa/pendencias', /\/empresa\/contas\?aba=pagar#bloco-titulos$/, 'Pagar'],
+  ['/empresa/pendencias?aba=pagar', /\/empresa\/contas\?aba=pagar#bloco-titulos$/, 'Pagar'],
+  ['/empresa/pendencias?aba=receber', /\/empresa\/contas\?aba=receber#bloco-titulos$/, 'Receber'],
+  ['/empresa/pendencias?aba=conferir', /\/empresa\/contas\?aba=conferir#bloco-titulos$/, 'Conferir'],
+  // Aba inválida (link adulterado ou de versão futura) cai em Pagar (rodada 1).
+  ['/empresa/pendencias?aba=lixo', /\/empresa\/contas\?aba=pagar#bloco-titulos$/, 'Pagar'],
+  ['/empresa/pendencias?aba=receber&baixa=t-1', /\/empresa\/contas\?aba=receber&baixa=t-1#bloco-titulos$/, 'Receber'],
 ];
 
 for (const [origem, destino, aba] of VARIANTES_DE_PENDENCIAS) {

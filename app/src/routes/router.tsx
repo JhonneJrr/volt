@@ -5,6 +5,7 @@ import { PreviewShell } from './PreviewShell';
 import { PreviewPrimeiraPessoa } from './PreviewPrimeiraPessoa';
 import { ProtectedRoute } from './ProtectedRoute';
 import { RedirecionarPreservandoAba } from './RedirecionarPreservandoAba';
+import { ANCORA_DOS_TITULOS } from '../features/empresa/destinoDeTitulo';
 import { RouteErro } from './RouteErro';
 import { SoNaPortaDeEmpresa } from './SoNaPortaDeEmpresa';
 import { paths, raizDoModo } from './paths';
@@ -390,14 +391,14 @@ export const router = createBrowserRouter([
   // apagadas na Task 4, e a absorção de 16/09 (T23 da fase Contas) apagou
   // a página de Pendências — quem serve estes deep links é `ContasPage`, na sub-aba
   // certa do bloco 2 via `?aba=`. Mesmo padrão da árvore protegida abaixo.
-  { path: paths.previewEmpresaPagar, element: <Navigate to={`${paths.previewEmpresaContas}?aba=pagar`} replace /> },
+  { path: paths.previewEmpresaPagar, element: <Navigate to={`${paths.previewEmpresaContas}?aba=pagar#${ANCORA_DOS_TITULOS}`} replace /> },
   {
     path: paths.previewEmpresaReceber,
-    element: <Navigate to={`${paths.previewEmpresaContas}?aba=receber`} replace />,
+    element: <Navigate to={`${paths.previewEmpresaContas}?aba=receber#${ANCORA_DOS_TITULOS}`} replace />,
   },
   {
     path: paths.previewEmpresaConferencia,
-    element: <Navigate to={`${paths.previewEmpresaContas}?aba=conferir`} replace />,
+    element: <Navigate to={`${paths.previewEmpresaContas}?aba=conferir#${ANCORA_DOS_TITULOS}`} replace />,
   },
   // O par de preview do QUARTO redirect (ver a árvore protegida): repassa
   // `?aba=` e `?baixa=` em vez de fixar a aba.
@@ -663,14 +664,14 @@ export const router = createBrowserRouter([
           // REDIRECTS na Task 4 — `ContasPage` (abaixo) é quem serve o deep
           // link antigo, na sub-aba certa do bloco 2 via `?aba=`.
           // `TitulosPage`/`ConferenciaPage` foram apagadas na Task 4.
-          { path: paths.empresaPagar, element: <Navigate to={`${paths.empresaContas}?aba=pagar`} replace /> },
+          { path: paths.empresaPagar, element: <Navigate to={`${paths.empresaContas}?aba=pagar#${ANCORA_DOS_TITULOS}`} replace /> },
           {
             path: paths.empresaReceber,
-            element: <Navigate to={`${paths.empresaContas}?aba=receber`} replace />,
+            element: <Navigate to={`${paths.empresaContas}?aba=receber#${ANCORA_DOS_TITULOS}`} replace />,
           },
           {
             path: paths.empresaConciliacao,
-            element: <Navigate to={`${paths.empresaContas}?aba=conferir`} replace />,
+            element: <Navigate to={`${paths.empresaContas}?aba=conferir#${ANCORA_DOS_TITULOS}`} replace />,
           },
           // 🔴 O QUARTO destino. Os três de cima vieram da absorção de
           // `f0bfbec` (que apagou `ConferenciaPage`/`TitulosPage`); este vem

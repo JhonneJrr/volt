@@ -215,7 +215,7 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
   // desde a T23, leva à tela única de Contas na sub-aba certa — "A pagar"
   // deixou de ser uma tela própria, virou `?aba=pagar`.
   await page.goto('/__preview/empresa-pagar');
-  await expect(page).toHaveURL(/\?aba=pagar$/);
+  await expect(page).toHaveURL(/\?aba=pagar#bloco-titulos$/);
   await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Pagar' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Aluguel de setembro')).toBeVisible(); // não fica "Nenhuma conta em aberto"
@@ -223,7 +223,7 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
 
   // --- 3) A CONSEQUÊNCIA: aparece em "Conferir" (bloco 2 de Contas) ---
   await page.goto('/__preview/empresa-conferencia');
-  await expect(page).toHaveURL(/\?aba=conferir$/);
+  await expect(page).toHaveURL(/\?aba=conferir#bloco-titulos$/);
   await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Conferir' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Aluguel de setembro')).toBeVisible(); // não fica "Nada pendente de conferência"

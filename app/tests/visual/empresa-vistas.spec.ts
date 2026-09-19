@@ -155,14 +155,16 @@ test('conferir um titulo baixa o SALDO da linha certa, na conta dela, com data n
 // o QUARTO (`/__preview/empresa-pendencias`) é da T23 e PRESERVA a aba e o
 // `?baixa=` (ruling R2) — favorito salvo em "Receber" não cai em "Pagar".
 const DEEP_LINKS_DO_PREVIEW: ReadonlyArray<readonly [string, RegExp, string]> = [
-  ['/__preview/empresa-pagar', /\/__preview\/empresa-contas\?aba=pagar$/, 'pagar'],
-  ['/__preview/empresa-receber', /\/__preview\/empresa-contas\?aba=receber$/, 'receber'],
-  ['/__preview/empresa-conferencia', /\/__preview\/empresa-contas\?aba=conferir$/, 'conferir'],
-  ['/__preview/empresa-pendencias', /\/__preview\/empresa-contas\?aba=pagar$/, 'pagar'],
-  ['/__preview/empresa-pendencias?aba=pagar', /\/__preview\/empresa-contas\?aba=pagar$/, 'pagar'],
-  ['/__preview/empresa-pendencias?aba=receber', /\/__preview\/empresa-contas\?aba=receber$/, 'receber'],
-  ['/__preview/empresa-pendencias?aba=conferir', /\/__preview\/empresa-contas\?aba=conferir$/, 'conferir'],
-  ['/__preview/empresa-pendencias?aba=conferir&baixa=t-9', /\/__preview\/empresa-contas\?aba=conferir&baixa=t-9$/, 'conferir'],
+  ['/__preview/empresa-pagar', /\/__preview\/empresa-contas\?aba=pagar#bloco-titulos$/, 'pagar'],
+  ['/__preview/empresa-receber', /\/__preview\/empresa-contas\?aba=receber#bloco-titulos$/, 'receber'],
+  ['/__preview/empresa-conferencia', /\/__preview\/empresa-contas\?aba=conferir#bloco-titulos$/, 'conferir'],
+  ['/__preview/empresa-pendencias', /\/__preview\/empresa-contas\?aba=pagar#bloco-titulos$/, 'pagar'],
+  ['/__preview/empresa-pendencias?aba=pagar', /\/__preview\/empresa-contas\?aba=pagar#bloco-titulos$/, 'pagar'],
+  ['/__preview/empresa-pendencias?aba=receber', /\/__preview\/empresa-contas\?aba=receber#bloco-titulos$/, 'receber'],
+  ['/__preview/empresa-pendencias?aba=conferir', /\/__preview\/empresa-contas\?aba=conferir#bloco-titulos$/, 'conferir'],
+  // Aba inválida cai no padrão, na lista (rodada 1).
+  ['/__preview/empresa-pendencias?aba=lixo', /\/__preview\/empresa-contas\?aba=pagar#bloco-titulos$/, 'pagar'],
+  ['/__preview/empresa-pendencias?aba=conferir&baixa=t-9', /\/__preview\/empresa-contas\?aba=conferir&baixa=t-9#bloco-titulos$/, 'conferir'],
 ];
 
 test('deep link antigo (A pagar/A receber/Conferência/Pendências) redireciona para a sub-aba certa de Contas', async ({
@@ -173,9 +175,11 @@ test('deep link antigo (A pagar/A receber/Conferência/Pendências) redireciona 
     await page.goto(`${BASE}${origem}`);
     await expect(page, `deep link ${origem}`).toHaveURL(destino);
     // `/__preview/*` monta a casca sem sessão; `[data-pendencias]` é a âncora
-    // "carregou". A aba pelo `id`, não pelo papel: com `?baixa=` o diálogo
-    // modal tira o fundo da árvore de acessibilidade.
-    await expect(page.locator('[data-pendencias]')).toBeAttached();
+    // "carregou" -- VISÍVEL em toda variante sem modal. Só a de `?baixa=` usa
+    // `toBeAttached`: ali o diálogo cobre o fundo. A aba pelo `id`, não pelo
+    // papel: com `?baixa=` o modal tira o fundo da árvore de acessibilidade.
+    if (origem.includes('baixa=')) await expect(page.locator('[data-pendencias]')).toBeAttached();
+    else await expect(page.locator('[data-pendencias]')).toBeVisible();
     await expect(page.locator(`#aba-${aba}`), `aba de ${origem}`).toHaveAttribute('aria-selected', 'true');
   }
 });
@@ -386,7 +390,7 @@ test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (1
   const linhaUrgente = page.getByRole('link', { name: /Aluguel/ });
   await expect(linhaUrgente).toContainText('em 4d');
   await expect(linhaUrgente).toContainText('R$ 300,00');
-  await expect(linhaUrgente).toHaveAttribute('href', '/empresa/contas?aba=pagar');
+  await expect(linhaUrgente).toHaveAttribute('href', '/empresa/contas?aba=pagar#bloco-titulos');
 
   const linhaTranquila = page.getByRole('link', { name: /Energia/ });
   await expect(linhaTranquila).toContainText('em 22d');
@@ -400,7 +404,7 @@ test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (1
   // Título "a receber" leva para a sub-aba certa (`?aba=receber`), diferente
   // da de "a pagar" acima.
   const linhaReceber = page.getByRole('link', { name: /Cliente Y/ });
-  await expect(linhaReceber).toHaveAttribute('href', '/empresa/contas?aba=receber');
+  await expect(linhaReceber).toHaveAttribute('href', '/empresa/contas?aba=receber#bloco-titulos');
 
   // Fita de caixa (fase FitaCaixa, 02/09): mostra o MÊS ATIVO, com a DATA do
   // lançamento ("05 AGO"), não mais a hora de registro. O pendente de julho

@@ -296,7 +296,7 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   // `/__preview/empresa-receber` (deep link ANTIGO) é um redirect (Task 4)
   // que, desde a T23, leva à tela única de Contas, na sub-aba certa.
   await page.goto('/__preview/empresa-receber');
-  await expect(page).toHaveURL(/\?aba=receber$/);
+  await expect(page).toHaveURL(/\?aba=receber#bloco-titulos$/);
   await expect(page.locator('[data-pendencias]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Venda de setembro')).toBeVisible(); // não fica "Nada a receber em aberto"
@@ -321,7 +321,7 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   await expect(cartaoAgenda.getByText('(12.1–12.3)')).toBeVisible(); // âncora: achou o card certo
   const linhaAgenda = cartaoAgenda.getByRole('link', { name: /Venda de setembro/ });
   await expect(linhaAgenda).toContainText('R$ 500,00');
-  await expect(linhaAgenda).toHaveAttribute('href', '/empresa/contas?aba=receber');
+  await expect(linhaAgenda).toHaveAttribute('href', '/empresa/contas?aba=receber#bloco-titulos');
 });
 
 /**

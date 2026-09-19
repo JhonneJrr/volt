@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MoonStar, Plus, Receipt } from 'lucide-react';
+import { HandCoins, MoonStar, Plus, Receipt, Wallet } from 'lucide-react';
 import { paths } from '../../../routes/paths';
 import { useTransacoes } from '../../../lib/hooks';
 import { formatBRL } from '../../../lib/format';
 import { cn } from '../../../components/ui';
 import { itensParaNav } from '../itensDeNavegacao';
+import { destinoDeTitulo } from '../destinoDeTitulo';
 import { alternarTemaCircular } from './ToggleTemaEmpresa';
 
 /**
@@ -48,7 +49,26 @@ interface ItemPaleta {
   Icone: typeof Plus;
   valor?: string;
   emDesenvolvimento?: boolean;
+  /** Termos de busca além do rótulo (sinônimos). Casam por substring, sem caixa. */
+  termos?: readonly string[];
   executar: () => void;
+}
+
+/**
+ * Atalhos que SÓ aparecem quando a busca casa com eles (rodada 1 da T23).
+ * "Pendências" saiu da barra na absorção de 16/09, mas continua sendo a
+ * palavra na cabeça de quem usava a tela: digitar "pendências", "a pagar" ou
+ * "a receber" leva ao bloco de títulos de Contas, na sub-aba certa, pelo
+ * MESMO destino dos deep links (`destinoDeTitulo`). Não entram na lista
+ * vazia: ela espelha a barra lateral item a item (`paleta.spec.ts`).
+ */
+const ATALHOS_DE_BUSCA: ReadonlyArray<{ chave: string; rotulo: string; aba: 'pagar' | 'receber'; termos: string[]; Icone: typeof Plus }> = [
+  { chave: 'titulos-pagar', rotulo: 'Contas a pagar', aba: 'pagar', termos: ['pendências', 'pendencias', 'a pagar'], Icone: Wallet },
+  { chave: 'titulos-receber', rotulo: 'Contas a receber', aba: 'receber', termos: ['pendências', 'pendencias', 'a receber'], Icone: HandCoins },
+];
+
+function casaComBusca(item: ItemPaleta, q: string): boolean {
+  return item.rotulo.toLowerCase().includes(q) || (item.termos ?? []).some((t) => t.toLowerCase().includes(q));
 }
 
 const FOCAVEIS = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -223,10 +243,22 @@ function CorpoDaPaleta({ aoFechar, podeGerirPessoas }: { aoFechar: () => void; p
       }));
   }, [q, transacoes]); // eslint-disable-line react-hooks/exhaustive-deps -- `ir` fecha sobre `navigate`/`aoFechar` estáveis.
 
+  const atalhos: ItemPaleta[] = useMemo(
+    () =>
+      ATALHOS_DE_BUSCA.map((a) => ({
+        chave: a.chave,
+        rotulo: a.rotulo,
+        Icone: a.Icone,
+        termos: a.termos,
+        executar: () => ir(destinoDeTitulo(a.aba)),
+      })),
+    [], // eslint-disable-line react-hooks/exhaustive-deps -- `ir` fecha sobre `navigate`/`aoFechar` estáveis.
+  );
+
   const itens: ItemPaleta[] = useMemo(() => {
-    const acoesFiltradas = q === '' ? acoes : acoes.filter((a) => a.rotulo.toLowerCase().includes(q));
-    return [...acoesFiltradas, ...resultados];
-  }, [acoes, resultados, q]);
+    if (q === '') return [...acoes, ...resultados];
+    return [...acoes.filter((a) => casaComBusca(a, q)), ...atalhos.filter((a) => casaComBusca(a, q)), ...resultados];
+  }, [acoes, atalhos, resultados, q]);
 
   const selecionadoClamp = Math.min(selecionado, Math.max(0, itens.length - 1));
 

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   useAtualizarConta,
   useAtualizarTransacao,
@@ -10,8 +10,11 @@ import {
   useFaturasDeCartao,
   useEscritaGuardada,
   useMeuVinculo,
+  usePosicaoDeCaixa,
   useRemoverConta,
   useTituloEmAberto,
+  useTitulosEmAberto,
+  useTitulosPorFaixa,
 } from '../../../lib/hooks';
 import { podeBaixarTitulo, podeMoverEntreContas } from '../../../lib/permissoes';
 import { avisar } from '../../../lib/avisos';
@@ -28,7 +31,7 @@ import { CartaoDeCredito } from '../components/financeiro/CartaoDeCredito';
 import { DialogoDeBaixa } from '../components/financeiro/DialogoDeBaixa';
 import { DialogoDeTransferencia } from '../components/financeiro/DialogoDeTransferencia';
 import { DialogoDePagamentoDeFatura } from '../components/financeiro/DialogoDePagamentoDeFatura';
-import { ehAbaDeTitulos } from '../destinoDeTitulo';
+import { ANCORA_DOS_TITULOS, ehAbaDeTitulos } from '../destinoDeTitulo';
 import type { AbaDeTitulos } from '../destinoDeTitulo';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
 import type { Conta, ContaInput } from '../../../types';
@@ -43,7 +46,7 @@ import type { Conta, ContaInput } from '../../../types';
 const BLOCOS = [
   { id: 'bloco-posicao', rotulo: 'Posição' },
   { id: 'bloco-contas', rotulo: 'Contas e cartão' },
-  { id: 'bloco-titulos', rotulo: 'A pagar e a receber' },
+  { id: ANCORA_DOS_TITULOS, rotulo: 'A pagar e a receber' },
   { id: 'bloco-conciliacao', rotulo: 'Conciliação' },
   { id: 'bloco-extrato', rotulo: 'Extrato' },
   { id: 'bloco-fluxo', rotulo: 'Fluxo' },
@@ -185,6 +188,28 @@ export function ContasPage() {
   //  Deep link para título que NÃO está em aberto (liquidado, apagado, id
   //  errado): o diálogo abre com a frase de domínio, nunca em silêncio.
   const baixaDeTituloFechado = baixaId !== null && tituloBuscado.isSuccess && tituloDaBaixa === null;
+
+  // ── Deep link com âncora (rodada 1 da T23) ─────────────────────────────────
+  //  `destinoDeTitulo` e os redirects levam `#bloco-titulos`. Os blocos ACIMA
+  //  dele (posição, cadastro, cartão) mudam de altura quando os dados chegam —
+  //  rolar antes disso deixaria a lista fora da tela de novo. Então a rolagem
+  //  espera o que muda a geometria e a própria lista (as consultas são as
+  //  MESMAS dos blocos, mesma chave de cache: nenhum pedido a mais).
+  const posicao = usePosicaoDeCaixa();
+  const baldesAPagar = useTitulosPorFaixa('saida');
+  const baldesAReceber = useTitulosPorFaixa('entrada');
+  const linhasAPagar = useTitulosEmAberto('saida');
+  const linhasAReceber = useTitulosEmAberto('entrada');
+  const geometriaPronta = ![
+    contas,
+    posicao,
+    faturasDeCartao,
+    baldesAPagar,
+    baldesAReceber,
+    linhasAPagar,
+    linhasAReceber,
+  ].some((c) => c.isPending);
+  useRolarAteAncora(geometriaPronta);
 
   // ── O cadastro de contas (bloco b) ─────────────────────────────────────────
   const criarConta = useCriarConta();
@@ -373,6 +398,29 @@ export function ContasPage() {
       />
     </div>
   );
+}
+
+/**
+ * Rola até o bloco do `#hash` quando a geometria da página está pronta, UMA
+ * vez por chegada (a chave da `location` muda a cada navegação; um refetch não
+ * rola de novo), e leva o FOCO ao cabeçalho do bloco (`<h2 tabIndex={-1}>`,
+ * `CabecalhoDeBloco`) — leitor de tela anuncia onde a pessoa caiu.
+ * `prefers-reduced-motion`: salto seco, sem animação.
+ */
+function useRolarAteAncora(pronto: boolean) {
+  const { hash, key } = useLocation();
+  const chegadaTratada = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pronto || hash.length < 2) return;
+    const chegada = `${key}${hash}`;
+    if (chegadaTratada.current === chegada) return;
+    const alvo = document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!alvo || !alvo.hasAttribute('data-ancora-de-bloco')) return;
+    chegadaTratada.current = chegada;
+    const semMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    alvo.scrollIntoView({ block: 'start', behavior: semMovimento ? 'auto' : 'smooth' });
+    alvo.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus({ preventScroll: true });
+  }, [pronto, hash, key]);
 }
 
 /** Um bloco da tela: o alvo da âncora do índice. `scroll-mt` deixa respiro

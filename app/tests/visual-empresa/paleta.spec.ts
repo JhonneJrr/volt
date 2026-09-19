@@ -264,3 +264,39 @@ test('com gerir_pessoas: a paleta ganha mais um destino, Hierarquia, no fim da l
   expect(rotulosDaPaleta).toEqual(rotulosDaBarra);
   await expect(destinos.nth(12)).toHaveText('Ir para Hierarquia');
 });
+
+// ── Rodada 1 da T23: "Pendências" continua achável pela paleta ──────────────
+//
+// A absorção tirou "Pendências" da barra; quem digita a palavra antiga (ou
+// "a pagar"/"a receber") acha os atalhos que levam ao bloco de títulos de
+// Contas, na sub-aba certa, pelo MESMO destino dos deep links. Com a busca
+// vazia eles NÃO aparecem: a lista vazia espelha a barra (teste acima).
+test('T23: "pendências", "a pagar" e "a receber" levam ao bloco de títulos de Contas', async ({ page }) => {
+  await page.goto('/empresa/lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
+  const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
+  const campo = paleta.getByPlaceholder('Digite um comando ou busque um lançamento…');
+  // Busca vazia: os atalhos não entram (âncora positiva: "Ir para Contas" está lá).
+  await expect(paleta.getByRole('option', { name: /^Ir para Contas/ })).toBeVisible();
+  await expect(paleta.getByRole('option', { name: /^Contas a (pagar|receber)$/ })).toHaveCount(0);
+
+  // O sinônimo antigo acha os DOIS atalhos (sem acento também).
+  for (const termo of ['pendências', 'Pendencias']) {
+    await campo.fill(termo);
+    await expect(paleta.getByRole('option', { name: 'Contas a pagar' })).toBeVisible();
+    await expect(paleta.getByRole('option', { name: 'Contas a receber' })).toBeVisible();
+  }
+  // "a receber" acha só o de receber.
+  await campo.fill('a receber');
+  await expect(paleta.getByRole('option', { name: 'Contas a receber' })).toBeVisible();
+  await expect(paleta.getByRole('option', { name: 'Contas a pagar' })).toHaveCount(0);
+
+  // "a pagar" + Enter: vai para a lista de títulos, sub-aba Pagar, com âncora.
+  await campo.fill('a pagar');
+  await expect(paleta.getByRole('option', { name: 'Contas a pagar' })).toHaveAttribute('aria-selected', 'true');
+  await campo.press('Enter');
+  await expect(page).toHaveURL(/\/empresa\/contas\?aba=pagar#bloco-titulos$/);
+  await expect(page.locator('#aba-pagar')).toHaveAttribute('aria-selected', 'true');
+});

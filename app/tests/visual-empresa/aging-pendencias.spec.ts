@@ -310,3 +310,47 @@ test('trocar o mes na topbar NAO esvazia A pagar e a receber -- pendencia e atem
   await page.getByRole('button', { name: /mês anterior/i }).click();
   await expect(itensDoBloco2).toHaveCount(antes);
 });
+
+test('rodada 1 da T23: com a VIEW titulos_em_aberto atrasada, o bloco mostra "Carregando" -- nunca o vazio', async ({
+  page,
+}) => {
+  // O teste acima atrasa a RPC dos baldes; este atrasa as LINHAS (a view), a
+  // outra metade do que o bloco espera. Registrado DEPOIS de `montarPagina`,
+  // tem prioridade: segura 1.5s e devolve ao mock filtro-aware (`fallback`).
+  await montarPagina(page, [SAIDA_VENCIDA_30_A]);
+  await page.route('**/rest/v1/titulos_em_aberto*', async (rota) => {
+    await new Promise((resolver) => setTimeout(resolver, 1500));
+    await rota.fallback();
+  });
+  // Vigia de TODO o carregamento, não só de dois instantes: se o texto de
+  // vazio aparecer por um único quadro, a flag fica de pé.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __viuVazio: boolean; __viuLinha: boolean };
+    w.__viuVazio = false;
+    w.__viuLinha = false;
+    new MutationObserver(() => {
+      const texto = document.body?.textContent ?? '';
+      if (texto.includes('Nenhuma conta em aberto')) w.__viuVazio = true;
+      if (texto.includes('Internet')) w.__viuLinha = true;
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+
+  await page.goto('/empresa/contas?aba=pagar');
+  await expect(page.getByRole('heading', TITULO_DA_TELA)).toBeVisible();
+
+  const bloco2 = page.locator('[data-bloco="titulos"]');
+  await expect(bloco2.locator('[role="status"][aria-live="polite"]').first()).toBeVisible();
+  await expect(bloco2.getByText('Nenhuma conta em aberto')).toHaveCount(0);
+  await expect(bloco2.getByText('Internet')).toHaveCount(0);
+
+  // Chegou: a linha aparece, o esqueleto some, e o vazio nunca apareceu.
+  await expect(bloco2.getByText('Internet')).toBeVisible();
+  await expect(bloco2.locator('[role="status"][aria-live="polite"]')).toHaveCount(0);
+  await expect(bloco2.getByText('Nenhuma conta em aberto')).toHaveCount(0);
+  const vigia = await page.evaluate(() => {
+    const w = window as unknown as { __viuVazio: boolean; __viuLinha: boolean };
+    return { __viuVazio: w.__viuVazio, __viuLinha: w.__viuLinha };
+  });
+  expect(vigia.__viuLinha).toBe(true); // âncora: o vigia enxerga o texto do bloco
+  expect(vigia.__viuVazio).toBe(false);
+});

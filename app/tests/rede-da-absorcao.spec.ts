@@ -15,7 +15,7 @@ import { join, relative } from 'node:path';
 import { expect, test } from 'playwright/test';
 import { itensParaNav } from '../src/features/empresa/itensDeNavegacao';
 import { paths } from '../src/routes/paths';
-import { destinoDeTitulo, destinoPreservandoAba } from '../src/features/empresa/destinoDeTitulo';
+import { ANCORA_DOS_TITULOS, destinoDeTitulo, destinoPreservandoAba } from '../src/features/empresa/destinoDeTitulo';
 
 function lerFonte(...partes: string[]): string {
   return readFileSync(join(process.cwd(), 'src', ...partes), 'utf8');
@@ -154,12 +154,14 @@ test('(c) todo deep link antigo tem <Navigate> para o destino vigente, com ?aba=
   for (const [origem, aba] of DEEP_LINKS_ANTIGOS) {
     const nome = Object.entries(paths).find(([, v]) => v === origem)?.[0];
     expect(nome, `${origem} nao esta em paths.ts`).toBeTruthy();
+    //  Rodada 1 da T23: o destino leva tambem a ANCORA do bloco de titulos --
+    //  sem ela o deep link cai no topo da tela unica, com a lista fora da vista.
     const trecho = new RegExp(
-      `paths\\.${nome}[\\s\\S]{0,160}<Navigate to=\\{\`\\$\\{paths\\.\\w+\\}\\?aba=${aba}\`\\}`,
+      `paths\\.${nome}[\\s\\S]{0,160}<Navigate to=\\{\`\\$\\{paths\\.\\w+\\}\\?aba=${aba}#\\$\\{ANCORA_DOS_TITULOS\\}\`\\}`,
     );
     expect(
       trecho.test(router),
-      `o deep link ${origem} nao redireciona para ?aba=${aba} -- ponto (c) do inventario`,
+      `o deep link ${origem} nao redireciona para ?aba=${aba} com a ancora do bloco de titulos -- ponto (c) do inventario`,
     ).toBe(true);
   }
   // E TODO redirect de empresa aponta para o destino VIGENTE, nunca para uma
@@ -191,17 +193,22 @@ test('(c) o QUARTO deep link (Pendencias) redireciona para Contas PRESERVANDO a 
 
 test('(c) a URL do quarto redirect preserva ?aba= e ?baixa= em cada variante', () => {
   const base = paths.empresaContas;
-  // Cada aba valida sobrevive.
-  expect(destinoPreservandoAba(base, '?aba=pagar', 'pagar')).toBe(`${base}?aba=pagar`);
-  expect(destinoPreservandoAba(base, '?aba=receber', 'pagar')).toBe(`${base}?aba=receber`);
-  expect(destinoPreservandoAba(base, '?aba=conferir', 'pagar')).toBe(`${base}?aba=conferir`);
+  const lista = `#${ANCORA_DOS_TITULOS}`;
+  expect(ANCORA_DOS_TITULOS).toBe('bloco-titulos');
+  // Cada aba valida sobrevive -- e, sem hash, o destino e a LISTA (rodada 1).
+  expect(destinoPreservandoAba(base, '?aba=pagar', 'pagar')).toBe(`${base}?aba=pagar${lista}`);
+  expect(destinoPreservandoAba(base, '?aba=receber', 'pagar')).toBe(`${base}?aba=receber${lista}`);
+  expect(destinoPreservandoAba(base, '?aba=conferir', 'pagar')).toBe(`${base}?aba=conferir${lista}`);
   // Sem aba (o link da nav antiga) cai no padrao.
-  expect(destinoPreservandoAba(base, '', 'pagar')).toBe(`${base}?aba=pagar`);
+  expect(destinoPreservandoAba(base, '', 'pagar')).toBe(`${base}?aba=pagar${lista}`);
   // Aba desconhecida nao vira ?aba=lixo: cai no padrao, no mesmo lugar.
-  expect(destinoPreservandoAba(base, '?aba=lixo', 'pagar')).toBe(`${base}?aba=pagar`);
+  expect(destinoPreservandoAba(base, '?aba=lixo', 'pagar')).toBe(`${base}?aba=pagar${lista}`);
   // ?baixa= (o dialogo de baixa) viaja junto, com a aba.
-  expect(destinoPreservandoAba(base, '?aba=receber&baixa=t-1', 'pagar')).toBe(`${base}?aba=receber&baixa=t-1`);
-  expect(destinoPreservandoAba(base, '?baixa=t-1', 'pagar')).toBe(`${base}?baixa=t-1&aba=pagar`);
+  expect(destinoPreservandoAba(base, '?aba=receber&baixa=t-1', 'pagar')).toBe(`${base}?aba=receber&baixa=t-1${lista}`);
+  expect(destinoPreservandoAba(base, '?baixa=t-1', 'pagar')).toBe(`${base}?baixa=t-1&aba=pagar${lista}`);
+  // Um hash que ja vinha no link salvo e respeitado (outro bloco); `#` vazio nao conta.
+  expect(destinoPreservandoAba(base, '?aba=receber', 'pagar', '#bloco-fluxo')).toBe(`${base}?aba=receber#bloco-fluxo`);
+  expect(destinoPreservandoAba(base, '?aba=receber', 'pagar', '#')).toBe(`${base}?aba=receber${lista}`);
 });
 
 /**
@@ -309,9 +316,10 @@ function semComentarios(codigo: string): string {
 
 test('(e) o destino de um titulo pendente sai de UMA funcao, e a Agenda usa ela', () => {
   // Ancora positiva: a funcao devolve os tres deep links de hoje.
-  expect(destinoDeTitulo('pagar')).toBe(`${paths.empresaContas}?aba=pagar`);
-  expect(destinoDeTitulo('receber')).toBe(`${paths.empresaContas}?aba=receber`);
-  expect(destinoDeTitulo('conferir')).toBe(`${paths.empresaContas}?aba=conferir`);
+  //  Rodada 1 da T23: com a ancora do bloco de titulos.
+  expect(destinoDeTitulo('pagar')).toBe(`${paths.empresaContas}?aba=pagar#bloco-titulos`);
+  expect(destinoDeTitulo('receber')).toBe(`${paths.empresaContas}?aba=receber#bloco-titulos`);
+  expect(destinoDeTitulo('conferir')).toBe(`${paths.empresaContas}?aba=conferir#bloco-titulos`);
 
   const definicao = lerFonte('features', 'empresa', 'destinoDeTitulo.ts');
   expect(definicao).toContain('export function destinoDeTitulo(');
@@ -380,5 +388,11 @@ test('(a-e) a absorcao esta COMPLETA: Pendencias sumiu do codigo, da nav e das r
   expect(rotulos[2]).toBe('Contas');
 
   // (e) o destino do deep link passou a ser Contas.
-  expect(destinoDeTitulo('receber')).toBe(`${paths.empresaContas}?aba=receber`);
+  expect(destinoDeTitulo('receber')).toBe(`${paths.empresaContas}?aba=receber#bloco-titulos`);
+
+  // E a ancora do deep link e o `id` de um bloco que a ContasPage de fato
+  // desenha, e a pagina rola ate ela (sem isto o `#` apontaria para o nada).
+  const contas = lerFonte('features', 'empresa', 'pages', 'ContasPage.tsx');
+  expect(contas).toContain('{ id: ANCORA_DOS_TITULOS, rotulo:');
+  expect(contas).toContain('useRolarAteAncora(');
 });

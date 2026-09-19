@@ -2,6 +2,15 @@ import { paths } from '../../routes/paths';
 
 export type AbaDeTitulos = 'pagar' | 'receber' | 'conferir';
 
+/**
+ * A âncora do bloco "A pagar e a receber" na tela única de Contas (T23). É
+ * o `id` do bloco em `ContasPage` e o `#` de todo deep link de título: em
+ * Pendências a lista era a primeira coisa visível; em Contas ela é o 3º
+ * bloco, e sem a âncora quem chega pela Agenda ou por um link salvo cai no
+ * topo da página, com a aba certa fora da tela (rodada 1 da T23).
+ */
+export const ANCORA_DOS_TITULOS = 'bloco-titulos';
+
 /** As três sub-abas do bloco 2 de Contas — a mesma lista que `?aba=` aceita. */
 export function ehAbaDeTitulos(valor: string | null): valor is AbaDeTitulos {
   return valor === 'pagar' || valor === 'receber' || valor === 'conferir';
@@ -17,10 +26,12 @@ export function ehAbaDeTitulos(valor: string | null): valor is AbaDeTitulos {
  * alguém esquece. Aqui muda o CORPO desta função e todo o app segue.
  *
  * T23 (16/09): `ContasPage` virou a tela única do Financeiro e absorveu
- * Pendências — o destino passou a ser `empresaContas`, na mesma `?aba=`.
+ * Pendências — o destino passou a ser `empresaContas`, na mesma `?aba=`, com
+ * a âncora do bloco de títulos (a página rola até ele e põe o foco no
+ * cabeçalho quando os dados chegam).
  */
 export function destinoDeTitulo(aba: AbaDeTitulos): string {
-  return `${paths.empresaContas}?aba=${aba}`;
+  return `${paths.empresaContas}?aba=${aba}#${ANCORA_DOS_TITULOS}`;
 }
 
 /**
@@ -30,11 +41,15 @@ export function destinoDeTitulo(aba: AbaDeTitulos): string {
  * "Pagar": a aba válida passa intacta, a ausente ou desconhecida vira
  * `abaPadrao`, e todo o resto da busca viaja junto.
  *
+ * O `#hash` que vier também passa; sem hash, o destino leva a âncora do
+ * bloco de títulos — o link salvo era da LISTA, e é nela que a pessoa cai.
+ *
  * Pura (sem React) de propósito: `rede-da-absorcao.spec.ts` prova cada
  * variante em Node, e `RedirecionarPreservandoAba` só a chama.
  */
-export function destinoPreservandoAba(base: string, busca: string, abaPadrao: AbaDeTitulos): string {
+export function destinoPreservandoAba(base: string, busca: string, abaPadrao: AbaDeTitulos, hash = ''): string {
   const parametros = new URLSearchParams(busca);
   if (!ehAbaDeTitulos(parametros.get('aba'))) parametros.set('aba', abaPadrao);
-  return `${base}?${parametros.toString()}`;
+  const ancora = hash && hash !== '#' ? hash : `#${ANCORA_DOS_TITULOS}`;
+  return `${base}?${parametros.toString()}${ancora}`;
 }
