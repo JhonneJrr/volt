@@ -77,18 +77,30 @@ function arquivos(dir: string): string[] {
 //  `fileURLToPath` e nao `.pathname`: o caminho do repo tem espaco ("app financ"),
 //  e `.pathname` o devolve como `%20`.
 const RAIZ = fileURLToPath(new URL('../src/features', import.meta.url));
-const HOOKS_DE_ESCRITA = /\buse(BaixarTitulo|TransferirEntreContas|PagarFaturaDeCartao)\(/;
+/**
+ * Rodada 3: a regra e ESTRUTURAL, por import. A tela so move dinheiro pela
+ * porta `useEscritaGuardada` (lib), que ja passa pela guarda; nenhum arquivo
+ * de `app/src/features` pode sequer MENCIONAR os tres hooks de mutacao. A
+ * versao "o arquivo tambem usa a guarda" tinha furo: um `.mutate` novo sem
+ * guarda passava em arquivo que usava a guarda em outro ponto.
+ */
+const HOOKS_DE_MUTACAO = /\b(useBaixarTitulo|useTransferirEntreContas|usePagarFaturaDeCartao)\b/;
 
-test('TRIPWIRE: toda tela que chama um hook de escrita de dinheiro usa a guarda de periodo fechado', () => {
-  const escritores = arquivos(RAIZ).filter((f) => HOOKS_DE_ESCRITA.test(readFileSync(f, 'utf8')));
-  const nomes = escritores.map((f) => relative(RAIZ, f).split('\\').join('/')).sort();
-  // ANCORA POSITIVA: o varredor acha os escritores conhecidos (sem isto, um
-  // caminho errado daria lista vazia e o teste passaria por vacuidade).
+test('TRIPWIRE: nenhuma feature usa os hooks de mutacao de dinheiro -- so a porta useEscritaGuardada', () => {
+  const todos = arquivos(RAIZ);
+  const nomes = todos.map((f) => relative(RAIZ, f).split('\\').join('/'));
+  // ANCORA POSITIVA: o varredor enxerga as telas certas (sem isto, um caminho
+  // errado daria lista vazia e o teste passaria por vacuidade)...
   expect(nomes).toEqual(
     expect.arrayContaining(['empresa/components/financeiro/PainelDeConciliacao.tsx', 'empresa/pages/ContasPage.tsx']),
   );
-  const semGuarda = escritores
-    .filter((f) => !/\buseGuardaDePeriodoFechado\(/.test(readFileSync(f, 'utf8')))
-    .map((f) => relative(RAIZ, f));
-  expect(semGuarda, 'arquivos que escrevem dinheiro sem a guarda de periodo fechado').toEqual([]);
+  // ...e elas escrevem pela porta guardada.
+  const pelaPorta = todos.filter((f) => /\buseEscritaGuardada\(/.test(readFileSync(f, 'utf8'))).map((f) => relative(RAIZ, f).split('\\').join('/'));
+  expect(pelaPorta).toEqual(
+    expect.arrayContaining(['empresa/components/financeiro/PainelDeConciliacao.tsx', 'empresa/pages/ContasPage.tsx']),
+  );
+  const proibidos = todos
+    .filter((f) => HOOKS_DE_MUTACAO.test(readFileSync(f, 'utf8')))
+    .map((f) => relative(RAIZ, f).split('\\').join('/'));
+  expect(proibidos, 'features que importam hook de mutacao de dinheiro direto').toEqual([]);
 });

@@ -9,9 +9,10 @@ import { ultimaConciliacaoFechada } from './conciliacaoFechada';
  *
  * 🔴 Por que existe: a rodada 1 pôs a trava em DOIS lugares e ela vazou pelo
  * terceiro (o Conferir de um clique, com `data: null`). Trava que só existe na
- * tela vaza pelo caminho que ninguém lembrou — por isso o tripwire
- * `tests/tripwire-guarda-de-periodo.spec.ts` falha se alguma tela chamar os
- * hooks de escrita sem passar por aqui.
+ * tela vaza pelo caminho que ninguém lembrou. Por isso a escrita mora em
+ * `lib/hooks/useEscritaGuardada` (rodada 3), e o tripwire de
+ * `tests/guarda-de-periodo-fechado.spec.ts` falha se alguma feature importar
+ * os hooks de mutação direto, sem passar por ela.
  *
  * A REGRA, para cada (conta, data) da operação:
  *   - data efetiva = a data dada, ou o HOJE DO ESPAÇO quando ela é `null`

@@ -33,3 +33,4 @@ export * from './useTransferencias';
 export * from './useFaturasDeCartao';
 export * from './useExtrato';
 export * from './useGuardaDePeriodoFechado';
+export * from './useEscritaGuardada';

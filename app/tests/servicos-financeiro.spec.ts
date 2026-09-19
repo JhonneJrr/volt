@@ -193,7 +193,10 @@ test('R6: as mutacoes que mexem em dinheiro invalidam titulos, agregacoes, trans
   }
   expect(inv).toContain('queryKey: queryKeys.contas.all');
   // Cada mutacao de dinheiro chama o invalidador certo.
-  expect(HOOKS.useTitulos.match(/invalidarDepoisDeBaixa\(qc\)/g)?.length).toBe(3);
+  //  T22 rodada 3: `useEstornarBaixa` saiu (nenhuma tela tinha o id da baixa);
+  //  ficam `useBaixarTitulo` e `useDesconferirTitulo` -- os dois invalidam.
+  expect(HOOKS.useTitulos.match(/invalidarDepoisDeBaixa\(qc\)/g)?.length).toBe(2);
+  expect(HOOKS.useTitulos).not.toContain('export function useEstornarBaixa');
   expect(HOOKS.useTransferencias.match(/invalidarDepoisDeTransferencia\(qc\)/g)?.length).toBe(2);
   // SEM `onMutate`: mostrar "recebido" antes do banco aceitar mentiria sobre alcada.
   //  (O docblock de `useTitulos` CITA `onMutate` para proibi-lo -- a busca e no codigo.)

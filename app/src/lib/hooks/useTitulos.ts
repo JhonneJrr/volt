@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   baixarTitulo,
   buscarTituloEmAberto,
-  estornarBaixa,
   estornarUltimaBaixa,
   listarBaixas,
   listarTitulosEmAberto,
@@ -54,17 +53,10 @@ export function useBaixarTitulo() {
   });
 }
 
-export function useEstornarBaixa() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (baixaId: UUID) => estornarBaixa(baixaId),
-    onSuccess: () => {
-      invalidarDepoisDeBaixa(qc);
-      avisar.sucesso('Baixa estornada');
-    },
-    onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
-  });
-}
+//  T22 rodada 3: `useEstornarBaixa` (estorno pelo id da BAIXA) saiu — nenhuma
+//  tela tinha o id da baixa, e o único estorno oferecido é o de
+//  `useDesconferirTitulo` abaixo, pelo id do título. O serviço `estornarBaixa`
+//  continua em `services/titulos.ts`, porque `estornarUltimaBaixa` o usa.
 
 /**
  * Desmarcar o checkbox da lista (dívida 24, spec §6.3): estorna a baixa do
