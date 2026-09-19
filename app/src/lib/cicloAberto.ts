@@ -47,3 +47,30 @@ export function escolherVencimento(
 ): string {
   return vencimentoNoMes > fechamento ? vencimentoNoMes : vencimentoNoMesSeguinte;
 }
+
+/** O dia 1 do mês ANTERIOR a `dataISO` — a referência para perguntar ao banco o fechamento do mês passado. */
+export function primeiroDiaDoMesAnterior(dataISO: string): string {
+  const m = DATA_ISO.exec(dataISO);
+  if (m === null) throw new Error(`data invalida: "${dataISO}"`);
+  let ano = Number(m[1]);
+  let mes = Number(m[2]) - 1;
+  if (mes < 1) {
+    mes = 12;
+    ano -= 1;
+  }
+  return `${String(ano).padStart(4, '0')}-${String(mes).padStart(2, '0')}-01`;
+}
+
+/**
+ * T22 rodada 1 (C1) — o ÚLTIMO CICLO FECHADO: o maior fechamento ESTRITAMENTE
+ * antes de hoje. No próprio dia do fechamento o ciclo ainda está aberto (a
+ * janela é `(anterior, fechamento]`, e a compra de hoje ainda entra nele).
+ *
+ * É a `p_referencia` que a tela manda a `gerar_fatura_de_cartao` — nunca
+ * hoje: com hoje antes do dia de fechamento, a RPC geraria o ciclo EM CURSO,
+ * uma fatura parcial que, paga, faria as compras até o fechamento sumirem das
+ * duas faturas (a atual e a seguinte).
+ */
+export function escolherUltimoFechamento(hoje: string, fechamentoNoMes: string, fechamentoNoMesAnterior: string): string {
+  return fechamentoNoMes < hoje ? fechamentoNoMes : fechamentoNoMesAnterior;
+}

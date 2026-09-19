@@ -8,16 +8,25 @@ import { ErroDeTitulo, RETORNO_VAZIO, ehFitidJaConciliado, traduzirErroDeTitulo 
  * MESMO extrato tem de virar frase de gente, nunca "duplicate key value
  * violates unique constraint".
  */
-test('55000 com mensagem pronta -- sai crua (a RPC ja escreve para humano)', () => {
+test('T22 M8: 55000 conhecido sai em pt-BR COM ACENTO (a migration e ASCII, a tela nao)', () => {
   const erro = { code: '55000', message: 'a conciliacao desta conta ja foi fechada nesta data' };
-  expect(traduzirErroDeTitulo(erro)).toBe('a conciliacao desta conta ja foi fechada nesta data');
+  expect(traduzirErroDeTitulo(erro)).toBe(
+    'A conciliação desta conta já foi fechada nesta data: a baixa não pode ser estornada.',
+  );
 });
 
-test('22023 e 42501 -- as duas saem cruas', () => {
+test('T22 M8: 22023 e 42501 conhecidos saem acentuados; o do saldo guarda o numero', () => {
   expect(traduzirErroDeTitulo({ code: '22023', message: 'baixa de 400 excede o saldo do titulo' }))
-    .toBe('baixa de 400 excede o saldo do titulo');
+    .toBe('A baixa de 400 passa do saldo do título.');
   expect(traduzirErroDeTitulo({ code: '42501', message: 'sem permissao para baixar titulo' }))
-    .toBe('sem permissao para baixar titulo');
+    .toBe('Você não tem permissão para dar baixa neste título.');
+  expect(traduzirErroDeTitulo({ code: '22023', message: 'origem e destino sao a mesma conta' }))
+    .toBe('Origem e destino são a mesma conta.');
+});
+
+test('T22 M8: mensagem DESCONHECIDA do banco sai como veio -- nunca some', () => {
+  expect(traduzirErroDeTitulo({ code: '22023', message: 'algo novo que o banco disse' }))
+    .toBe('algo novo que o banco disse');
 });
 
 test('12.4: 23505 do indice de FITID vira frase de dominio, nunca o texto do Postgres', () => {
@@ -26,20 +35,20 @@ test('12.4: 23505 do indice de FITID vira frase de dominio, nunca o texto do Pos
     message: 'duplicate key value violates unique constraint "uq_titulo_baixas_fitid"',
   });
   // ANCORA POSITIVA: a frase certa saiu...
-  expect(traduzida).toBe('Este lancamento do extrato ja foi conciliado antes.');
+  expect(traduzida).toBe('Este lançamento do extrato já foi conciliado antes.');
   // ...e SO entao: o texto do Postgres nao vazou.
   expect(traduzida).not.toContain('duplicate key');
 });
 
 test('23001 e 23503 -- a MESMA frase nos dois (PGlite 18.3 e producao 17.6)', () => {
-  const esperada = 'Este titulo tem baixa registrada e nao pode ser removido.';
+  const esperada = 'Este título tem baixa registrada e não pode ser removido.';
   expect(traduzirErroDeTitulo({ code: '23001', message: 'restrict violation' })).toBe(esperada);
   expect(traduzirErroDeTitulo({ code: '23503', message: 'foreign key violation' })).toBe(esperada);
 });
 
 test('sem codigo e sem mensagem -- cai no generico, nunca em branco', () => {
-  expect(traduzirErroDeTitulo(null)).toBe('Nao foi possivel concluir agora. Tente de novo.');
-  expect(traduzirErroDeTitulo({})).toBe('Nao foi possivel concluir agora. Tente de novo.');
+  expect(traduzirErroDeTitulo(null)).toBe('Não foi possível concluir agora. Tente de novo.');
+  expect(traduzirErroDeTitulo({})).toBe('Não foi possível concluir agora. Tente de novo.');
 });
 
 test('M1: 23505 de uq_conciliacoes_aberta tem a frase DA CONCILIACAO, nao a do extrato', () => {
@@ -48,7 +57,7 @@ test('M1: 23505 de uq_conciliacoes_aberta tem a frase DA CONCILIACAO, nao a do e
     message: 'duplicate key value violates unique constraint "uq_conciliacoes_aberta"',
   });
   // ANCORA POSITIVA: a frase da conciliacao saiu...
-  expect(traduzida).toBe('ja existe uma conciliacao aberta para esta conta');
+  expect(traduzida).toBe('Já existe uma conciliação aberta para esta conta.');
   // ...e nao a do FITID, que era o que saia para TODO 23505 antes da rodada 1.
   expect(traduzida).not.toContain('extrato');
 });
@@ -56,18 +65,18 @@ test('M1: 23505 de uq_conciliacoes_aberta tem a frase DA CONCILIACAO, nao a do e
 test('M1: o nome da constraint pode vir em `details`; 23505 desconhecido cai numa frase neutra', () => {
   expect(traduzirErroDeTitulo({
     code: '23505', message: 'duplicate key value', details: 'constraint uq_titulo_baixas_fitid',
-  })).toBe('Este lancamento do extrato ja foi conciliado antes.');
+  })).toBe('Este lançamento do extrato já foi conciliado antes.');
   const neutra = traduzirErroDeTitulo({
     code: '23505', message: 'duplicate key value violates unique constraint "uq_fatura_de_cartao_ciclo"',
   });
-  expect(neutra).toBe('Este registro ja existe. Recarregue a pagina e confira.');
+  expect(neutra).toBe('Este registro já existe. Recarregue a página e confira.');
   expect(neutra).not.toContain('duplicate key');
 });
 
 test('M2: RETORNO_VAZIO vira "recarregue e confira", nunca "tente de novo"', () => {
   const erro = new ErroDeTitulo(RETORNO_VAZIO, 'baixar_titulo respondeu sem o objeto de resultado');
   const traduzida = traduzirErroDeTitulo(erro);
-  expect(traduzida).toContain('Recarregue a pagina e confira antes de repetir');
+  expect(traduzida).toContain('Recarregue a página e confira antes de repetir');
   // A baixa pode ter acontecido: "tente de novo" convidaria a baixar duas vezes.
   expect(traduzida).not.toContain('Tente de novo');
   expect(traduzida).not.toContain('baixar_titulo');

@@ -154,7 +154,7 @@ function campo(bloco: string, nome: string): string | null {
 function dataDoOfx(bruto: string, indice: number): string {
   const digitos = bruto.replace(/\D/g, '').slice(0, 8);
   if (digitos.length !== 8) {
-    throw new Error(`A transacao ${indice + 1} do extrato tem DTPOSTED invalido: "${bruto}".`);
+    throw new Error(`A transação ${indice + 1} do extrato tem DTPOSTED inválido: "${bruto}".`);
   }
   const ano = Number(digitos.slice(0, 4));
   const mes = Number(digitos.slice(4, 6));
@@ -165,11 +165,11 @@ function dataDoOfx(bruto: string, indice: number): string {
     validarCalendario(ano, mes, dia);
   } catch (erro) {
     if (erro instanceof ErroCalendarioInvalido && erro.motivo === 'mes-invalido') {
-      throw new Error(`A transacao ${indice + 1} do extrato tem DTPOSTED com mes invalido: "${bruto}".`);
+      throw new Error(`A transação ${indice + 1} do extrato tem DTPOSTED com mês inválido: "${bruto}".`);
     }
     if (erro instanceof ErroCalendarioInvalido && erro.motivo === 'dia-invalido') {
       throw new Error(
-        `A transacao ${indice + 1} do extrato tem DTPOSTED com dia invalido para o mes: "${bruto}".`,
+        `A transação ${indice + 1} do extrato tem DTPOSTED com dia inválido para o mês: "${bruto}".`,
       );
     }
     throw erro;
@@ -207,11 +207,11 @@ function valorDoOfx(bruto: string, indice: number): number {
   } catch (erro) {
     if (erro instanceof ErroValorInvalido && erro.motivo === 'separador-decimal-repetido') {
       throw new Error(
-        `A transacao ${indice + 1} do extrato tem TRNAMT em formato impossivel (mais de um separador decimal): "${bruto}".`,
+        `A transação ${indice + 1} do extrato tem TRNAMT em formato impossível (mais de um separador decimal): "${bruto}".`,
       );
     }
     if (erro instanceof ErroValorInvalido) {
-      throw new Error(`A transacao ${indice + 1} do extrato tem TRNAMT invalido: "${bruto}".`);
+      throw new Error(`A transação ${indice + 1} do extrato tem TRNAMT inválido: "${bruto}".`);
     }
     throw erro;
   }
@@ -228,7 +228,7 @@ function valorDoOfx(bruto: string, indice: number): number {
 export function lerOfx(texto: string): LinhaDeExtrato[] {
   const blocos = [...texto.matchAll(BLOCO_TRANSACAO)].map((m) => m[1]);
   if (blocos.length === 0) {
-    throw new Error('Este arquivo nao parece um extrato OFX: nenhuma transacao (<STMTTRN>) foi encontrada.');
+    throw new Error('Este arquivo não parece um extrato OFX: nenhuma transação (<STMTTRN>) foi encontrada.');
   }
 
   const contas = texto.match(ABERTURA_DE_CONTA)?.length ?? 0;
@@ -245,7 +245,7 @@ export function lerOfx(texto: string): LinhaDeExtrato[] {
     const fitid = campo(bloco, 'FITID');
     if (fitid === null) {
       throw new Error(
-        `A transacao ${indice + 1} do extrato nao tem FITID -- sem ele nao ha como evitar importar a mesma linha duas vezes.`,
+        `A transação ${indice + 1} do extrato não tem FITID -- sem ele não há como evitar importar a mesma linha duas vezes.`,
       );
     }
     //  DEDUP DENTRO DO ARQUIVO: a PRIMEIRA ocorrência vence. Entre arquivos
@@ -256,7 +256,7 @@ export function lerOfx(texto: string): LinhaDeExtrato[] {
     const dtposted = campo(bloco, 'DTPOSTED');
     const trnamt = campo(bloco, 'TRNAMT');
     if (dtposted === null || trnamt === null) {
-      throw new Error(`A transacao ${indice + 1} do extrato nao tem data ou valor.`);
+      throw new Error(`A transação ${indice + 1} do extrato não tem data ou valor.`);
     }
 
     linhas.push({

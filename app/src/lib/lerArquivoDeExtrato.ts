@@ -56,7 +56,7 @@ export function decodificarCsv(bytes: Uint8Array): { texto: string; charset: str
 export function lerArquivoDeExtrato(nome: string, bytes: Uint8Array, contaId: string): ExtratoLido {
   const formato = formatoPeloNome(nome);
   if (formato === null) {
-    throw new Error('Este arquivo nao e OFX nem CSV. Exporte o extrato do banco em um desses formatos.');
+    throw new Error('Este arquivo não é OFX nem CSV. Exporte o extrato do banco em um desses formatos.');
   }
   if (formato === 'ofx') {
     const charset = detectarCharsetOfx(bytes);

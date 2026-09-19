@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { gerarFaturaDeCartao, listarFaturasDeCartao } from '../services/faturasDeCartao';
 import { cicloDoCartao } from '../services/cartao';
-import { escolherFechamento, escolherVencimento, primeiroDiaDoMesSeguinte } from '../cicloAberto';
+import {
+  escolherFechamento,
+  escolherUltimoFechamento,
+  escolherVencimento,
+  primeiroDiaDoMesAnterior,
+  primeiroDiaDoMesSeguinte,
+} from '../cicloAberto';
 import { traduzirErroDeTitulo } from '../services/titulos';
 import { CHAVE_FATURAS_DE_CARTAO, CHAVE_FINANCEIRO } from './invalidacaoFinanceira';
 import { useEspacoAtivo } from '../espacoAtivoContexto';
@@ -35,7 +41,7 @@ export function useGerarFaturaDeCartao() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [...CHAVE_FATURAS_DE_CARTAO] });
       void qc.invalidateQueries({ queryKey: [...CHAVE_FINANCEIRO] });
-      avisar.sucesso('Fatura do cartao gerada');
+      avisar.sucesso('Fatura do cartão gerada');
     },
     onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
   });
@@ -90,12 +96,23 @@ export function useCicloAbertoDoCartao(
       ? escolherVencimento(fechamento, vencNoMes.data, vencNoSeguinte.data)
       : null;
 
-  const consultas = [fechNoMes, fechNoSeguinte, vencNoMes, vencNoSeguinte];
+  //  C1 (rodada 1): o ÚLTIMO CICLO FECHADO — a referência de `gerar_fatura_de_cartao`.
+  const fechNoAnterior = useDiaDoCiclo(ativo ? diaFech : null, hoje === null ? null : primeiroDiaDoMesAnterior(hoje));
+  const ultimoFechamento =
+    hoje !== null && fechNoMes.data !== undefined && fechNoAnterior.data !== undefined
+      ? escolherUltimoFechamento(hoje, fechNoMes.data, fechNoAnterior.data)
+      : null;
+
+  const consultas = [fechNoMes, fechNoSeguinte, vencNoMes, vencNoSeguinte, fechNoAnterior];
   return {
     semCiclo,
     fechamento,
     vencimento,
+    ultimoFechamento,
     isError: consultas.some((q) => q.isError),
-    isPending: !semCiclo && (fechamento === null || vencimento === null) && !consultas.some((q) => q.isError),
+    isPending:
+      !semCiclo &&
+      (fechamento === null || vencimento === null || ultimoFechamento === null) &&
+      !consultas.some((q) => q.isError),
   };
 }

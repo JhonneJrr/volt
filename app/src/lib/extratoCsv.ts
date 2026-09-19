@@ -247,7 +247,7 @@ function tokenizarRegistros(texto: string, separador: string): RegistroCsv[] {
   }
 
   if (dentroDeAspas) {
-    throw new Error(`Aspas nao fechadas na linha ${linhaDoRegistro}.`);
+    throw new Error(`Aspas não fechadas na linha ${linhaDoRegistro}.`);
   }
   //  Ultimo registro, se o arquivo nao terminou em quebra de linha (senao
   // `fecharRegistro` ja cuidou dele no loop e aqui sobra tudo vazio).
@@ -272,7 +272,7 @@ function dataDoCsv(bruto: string, numeroDaLinha: number): string {
     mes = ptBr[2].padStart(2, '0');
     ano = ptBr[3].length === 2 ? `20${ptBr[3]}` : ptBr[3];
   } else {
-    throw new Error(`Data nao reconhecida na linha ${numeroDaLinha}: "${bruto}".`);
+    throw new Error(`Data não reconhecida na linha ${numeroDaLinha}: "${bruto}".`);
   }
   try {
     //  A REGRA DE CALENDARIO (mes 1-12; dia existente no mes) e
@@ -281,7 +281,7 @@ function dataDoCsv(bruto: string, numeroDaLinha: number): string {
     validarCalendario(Number(ano), Number(mes), Number(dia));
   } catch (erro) {
     if (erro instanceof ErroCalendarioInvalido) {
-      throw new Error(`Data invalida na linha ${numeroDaLinha}: "${bruto}".`);
+      throw new Error(`Data inválida na linha ${numeroDaLinha}: "${bruto}".`);
     }
     throw erro;
   }
@@ -312,7 +312,7 @@ function valorDoCsv(bruto: string, numeroDaLinha: number): number {
     return negativo ? -Math.abs(numero) : numero;
   } catch (erro) {
     if (erro instanceof ErroValorInvalido) {
-      throw new Error(`Valor invalido na linha ${numeroDaLinha}: "${bruto}".`);
+      throw new Error(`Valor inválido na linha ${numeroDaLinha}: "${bruto}".`);
     }
     throw erro;
   }
@@ -337,7 +337,7 @@ export function lerExtratoCsv(texto: string, contaId: string): LinhaDeExtrato[] 
     (r) => !(r.celulas.length === 1 && r.celulas[0] === ''),
   );
   if (registros.length < 2) {
-    throw new Error('Este arquivo nao parece um extrato: precisa de cabecalho e ao menos um lancamento.');
+    throw new Error('Este arquivo não parece um extrato: precisa de cabeçalho e ao menos um lançamento.');
   }
 
   const cabecalho = registros[0].celulas;
@@ -347,9 +347,9 @@ export function lerExtratoCsv(texto: string, contaId: string): LinhaDeExtrato[] 
   const iDebito = acharColuna(cabecalho, CABECALHOS_DEBITO);
   const iCredito = acharColuna(cabecalho, CABECALHOS_CREDITO);
 
-  if (iData < 0) throw new Error('O extrato precisa de uma coluna de data (Data, Data Lancamento ou Date).');
+  if (iData < 0) throw new Error('O extrato precisa de uma coluna de data (Data, Data Lançamento ou Date).');
   if (iDescricao < 0) {
-    throw new Error('O extrato precisa de uma coluna de descricao (Descricao, Historico, Lancamento ou Memo).');
+    throw new Error('O extrato precisa de uma coluna de descrição (Descrição, Histórico, Lançamento ou Memo).');
   }
   //  DUAS COLUNAS ("Debito"/"Credito") no lugar de "Valor" e formato comum
   // de extrato de banco BR (ruling R3). So caimos nesse modo quando NAO ha
@@ -357,7 +357,7 @@ export function lerExtratoCsv(texto: string, contaId: string): LinhaDeExtrato[] 
   const usaDebitoCredito = iValor < 0 && (iDebito >= 0 || iCredito >= 0);
   if (iValor < 0 && !usaDebitoCredito) {
     throw new Error(
-      'O extrato precisa de uma coluna de valor (Valor, Montante ou Amount) ou de Debito/Credito.',
+      'O extrato precisa de uma coluna de valor (Valor, Montante ou Amount) ou de Débito/Crédito.',
     );
   }
 
@@ -378,7 +378,7 @@ export function lerExtratoCsv(texto: string, contaId: string): LinhaDeExtrato[] 
       const creditoBruto = (iCredito >= 0 ? celulas[iCredito] : undefined)?.trim() ?? '';
       if (debitoBruto !== '' && creditoBruto !== '') {
         throw new Error(
-          `Valor invalido na linha ${numeroDaLinha}: debito e credito preenchidos ao mesmo tempo.`,
+          `Valor inválido na linha ${numeroDaLinha}: débito e crédito preenchidos ao mesmo tempo.`,
         );
       }
       if (debitoBruto === '' && creditoBruto === '') {
@@ -386,7 +386,7 @@ export function lerExtratoCsv(texto: string, contaId: string): LinhaDeExtrato[] 
         // preenchem debito/credito -- sao resumo, nao lancamento. Ver regra
         // completa no docblock de `linhaDeSaldo`.
         if (linhaDeSaldo(descricaoBruta)) continue;
-        throw new Error(`Valor invalido na linha ${numeroDaLinha}: nem debito nem credito preenchidos.`);
+        throw new Error(`Valor inválido na linha ${numeroDaLinha}: nem débito nem crédito preenchidos.`);
       }
       valor =
         debitoBruto !== ''

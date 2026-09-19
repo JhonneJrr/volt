@@ -28,7 +28,7 @@ export function useAbrirConciliacao() {
       abrirConciliacao(p.contaId, p.data, p.saldoDoBanco),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [...CHAVE_CONCILIACAO] });
-      avisar.sucesso('Conciliacao aberta');
+      avisar.sucesso('Conciliação aberta');
     },
     onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
   });
@@ -43,7 +43,7 @@ export function useFecharConciliacao() {
       //  Fechar muda o que `estornar_baixa` aceita: a lista de baixas da tela
       // ao lado ficou velha.
       void qc.invalidateQueries({ queryKey: [...CHAVE_TITULOS] });
-      avisar.sucesso('Conciliacao fechada');
+      avisar.sucesso('Conciliação fechada');
     },
     onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
   });

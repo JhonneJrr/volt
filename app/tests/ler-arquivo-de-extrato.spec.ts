@@ -47,5 +47,5 @@ test('OFX usa o charset do cabecalho (CHARSET:1252), nao o palpite', () => {
 test('extensao desconhecida LANCA com mensagem de gente -- nunca lista vazia', () => {
   expect(formatoPeloNome('extrato.ofx')).toBe('ofx');
   expect(formatoPeloNome('extrato.txt')).toBeNull();
-  expect(() => lerArquivoDeExtrato('extrato.pdf', new Uint8Array([1, 2]), 'c1')).toThrow(/nao e OFX nem CSV/);
+  expect(() => lerArquivoDeExtrato('extrato.pdf', new Uint8Array([1, 2]), 'c1')).toThrow(/não é OFX nem CSV/);
 });

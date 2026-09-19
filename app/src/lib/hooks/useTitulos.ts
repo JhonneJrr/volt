@@ -47,7 +47,7 @@ export function useBaixarTitulo() {
     mutationFn: (e: BaixaInput) => baixarTitulo(e),
     onSuccess: (r) => {
       invalidarDepoisDeBaixa(qc);
-      avisar.sucesso(r.efetivada ? 'Titulo liquidado' : 'Baixa parcial registrada');
+      avisar.sucesso(r.efetivada ? 'Título liquidado' : 'Baixa parcial registrada');
     },
     onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
   });

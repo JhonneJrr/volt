@@ -2,7 +2,13 @@ import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
 import { espacoDeEmpresa } from './helpers/financeiro-fabricas';
-import { escolherFechamento, escolherVencimento, primeiroDiaDoMesSeguinte } from '../src/lib/cicloAberto';
+import {
+  escolherFechamento,
+  escolherUltimoFechamento,
+  escolherVencimento,
+  primeiroDiaDoMesAnterior,
+  primeiroDiaDoMesSeguinte,
+} from '../src/lib/cicloAberto';
 
 /**
  * PARIDADE DO CICLO ABERTO COM O BANCO (T22, ruling R1).
@@ -73,12 +79,41 @@ test('o ciclo aberto que a tela mostra e o que gerar_fatura_de_cartao grava, e c
         [diaFech, fechamento],
       );
       expect(hoje > ant[0].d && hoje <= fechamento, `${caso}: hoje na janela (${ant[0].d}, ${fechamento}]`).toBe(true);
+
+      //  C1 (rodada 1): o ULTIMO CICLO FECHADO -- a referencia de "Gerar". E
+      //  exatamente o fechamento anterior ao ciclo aberto, e e ANTES de hoje.
+      const ultimo = escolherUltimoFechamento(
+        hoje,
+        await ciclo(db, diaFech, hoje),
+        await ciclo(db, diaFech, primeiroDiaDoMesAnterior(hoje)),
+      );
+      expect(ultimo, `${caso}: ultimo fechado`).toBe(ant[0].d);
+      expect(ultimo < hoje, `${caso}: ultimo fechado e antes de hoje`).toBe(true);
+      const gravadaDoUltimo = await comoUsuario(db, e.dono, async () => {
+        const { rows: f } = await db.query<{ id: string }>(
+          'select public.gerar_fatura_de_cartao($1, $2::date) as id',
+          [cartao, ultimo],
+        );
+        const { rows: r } = await db.query<{ fechamento: string }>(
+          'select fechamento::text as fechamento from public.fatura_de_cartao where id = $1',
+          [f[0].id],
+        );
+        return r[0].fechamento;
+      });
+      expect(gravadaDoUltimo, `${caso}: gerar com o ultimo grava o ciclo FECHADO`).toBe(ultimo);
       conferidos += 1;
     }
   }
   // ANCORA POSITIVA: o laco rodou todos os casos (nenhum pulou por vacuidade).
   expect(conferidos).toBe(COMBOS.length * HOJES.length);
   await db.close();
+});
+
+test('primeiroDiaDoMesAnterior vira o ano para tras; ultimo fechamento no proprio dia ainda e o anterior', () => {
+  expect(primeiroDiaDoMesAnterior('2027-01-10')).toBe('2026-12-01');
+  expect(primeiroDiaDoMesAnterior('2026-09-16')).toBe('2026-08-01');
+  expect(escolherUltimoFechamento('2026-09-20', '2026-09-20', '2026-08-20')).toBe('2026-08-20');
+  expect(escolherUltimoFechamento('2026-09-21', '2026-09-20', '2026-08-20')).toBe('2026-09-20');
 });
 
 test('primeiroDiaDoMesSeguinte vira o ano e recusa data malformada', () => {

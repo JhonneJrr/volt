@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { hojeNoFuso } from '../hojeNoEspaco';
 import { lerFusoDoEspaco, listarBaixasDaConta, listarMovimentosDiretosDaConta, saldoEfetivadoDaConta } from '../services/extrato';
@@ -63,10 +63,37 @@ export function useFusoDoEspaco() {
  * pagamento de fatura) e o TETO da baixa. 🔴 Nunca `new Date()` formatado: o
  * instante vem do relógio, o DIA vem do fuso do espaço. Fuso que o ICU do
  * navegador não conhece vira `isError`, nunca um dia inventado.
+ *
+ * RODADA 1 (M7): a página aberta de um dia para o outro NÃO usa ontem. O
+ * instante é reconferido quando a janela volta ao foco (ou a aba volta a ficar
+ * visível) e a cada minuto; ele só é trocado quando o DIA do espaço mudou —
+ * sem re-render a cada minuto à toa.
  */
 export function useHojeDoEspaco(): { hoje: string | null; isPending: boolean; isError: boolean } {
   const fuso = useFusoDoEspaco();
-  const [instante] = useState(() => new Date());
+  const [instante, setInstante] = useState(() => new Date());
+  const fusoPronto = fuso.isSuccess ? fuso.data : undefined;
+  useEffect(() => {
+    if (fusoPronto === undefined) return;
+    const conferir = () => {
+      const agora = new Date();
+      setInstante((antes) => {
+        try {
+          return hojeNoFuso(fusoPronto, antes) === hojeNoFuso(fusoPronto, agora) ? antes : agora;
+        } catch {
+          return antes;
+        }
+      });
+    };
+    window.addEventListener('focus', conferir);
+    document.addEventListener('visibilitychange', conferir);
+    const relogio = window.setInterval(conferir, 60_000);
+    return () => {
+      window.removeEventListener('focus', conferir);
+      document.removeEventListener('visibilitychange', conferir);
+      window.clearInterval(relogio);
+    };
+  }, [fusoPronto]);
   return useMemo(() => {
     if (fuso.isError) return { hoje: null, isPending: false, isError: true };
     if (!fuso.isSuccess) return { hoje: null, isPending: true, isError: false };

@@ -20,7 +20,7 @@ export function useTransferirEntreContas() {
     }) => transferirEntreContas(p),
     onSuccess: () => {
       invalidarDepoisDeTransferencia(qc);
-      avisar.sucesso('Transferencia registrada');
+      avisar.sucesso('Transferência registrada');
     },
     onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
   });

@@ -309,7 +309,7 @@ test('12.4: TRNAMT em formato impossivel (separador decimal repetido) e recusado
   //  ANCORA POSITIVA: o mesmo arquivo, sem a troca, le normalmente (teste
   //  logo acima).
   expect(() => lerOfx(OFX_1X.replace('<TRNAMT>1500.00', '<TRNAMT>1.500.00,00,0'))).toThrow(
-    /formato impossivel/i,
+    /formato impossível/i,
   );
 });
 
@@ -324,7 +324,7 @@ test('12.4: "-0.00" normaliza para 0 (nunca -0)', () => {
 
 test('12.4: DTPOSTED com dia que nao existe no mes (20260231, fevereiro nao tem 31 dias) e recusado', () => {
   const comDataImpossivel = OFX_1X.replace('<DTPOSTED>20260903120000[-3:BRT]', '<DTPOSTED>20260231');
-  expect(() => lerOfx(comDataImpossivel)).toThrow(/dia invalido/i);
+  expect(() => lerOfx(comDataImpossivel)).toThrow(/dia inválido/i);
 });
 
 test('12.4: 29/02 de ano bissexto (20280229) e aceito -- ancora positiva do teste de calendario acima', () => {
@@ -335,7 +335,7 @@ test('12.4: 29/02 de ano bissexto (20280229) e aceito -- ancora positiva do test
 
 test('12.4: DTPOSTED com mes invalido (13) e recusado', () => {
   const comMesInvalido = OFX_1X.replace('<DTPOSTED>20260903120000[-3:BRT]', '<DTPOSTED>20261303');
-  expect(() => lerOfx(comMesInvalido)).toThrow(/mes invalido/i);
+  expect(() => lerOfx(comMesInvalido)).toThrow(/mês inválido/i);
 });
 
 test('12.4: detectarCharsetOfx -- 1.x: CHARSET:1252 diz windows-1252, CHARSET:UTF-8 diz utf-8, CHARSET:NONE cai no default seguro windows-1252', () => {

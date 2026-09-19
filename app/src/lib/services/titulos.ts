@@ -135,12 +135,12 @@ export async function estornarBaixa(baixaId: UUID): Promise<ResultadoDeBaixa> {
 export async function estornarUltimaBaixa(transacaoId: UUID): Promise<ResultadoDeBaixa> {
   const baixas = await listarBaixas(transacaoId);
   if (baixas.length === 0) {
-    throw new ErroDeTitulo('P0002', 'Este titulo nao tem baixa registrada para estornar.');
+    throw new ErroDeTitulo('P0002', 'Este título não tem baixa registrada para estornar.');
   }
   if (baixas.length > 1) {
     throw new ErroDeTitulo(
       'P0002',
-      'Este titulo tem mais de uma baixa. Abra o titulo para escolher qual estornar.',
+      'Este título tem mais de uma baixa. Abra o título para escolher qual estornar.',
     );
   }
   return estornarBaixa(baixas[0].id);

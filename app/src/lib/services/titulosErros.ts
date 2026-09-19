@@ -48,6 +48,62 @@ function texto(erro: unknown, campo: string): string {
     : '';
 }
 
+/**
+ * T22 rodada 1 (M8): TODO texto que chega à tela é pt-BR COM ACENTO. As RPCs
+ * da 0067/0068 levantam as mensagens em ASCII (migration é ASCII puro, regra
+ * do projeto), então as conhecidas são reescritas aqui, pela mensagem EXATA.
+ * Mensagem desconhecida continua saindo como veio — nunca some.
+ */
+const MENSAGENS_DO_BANCO: Record<string, string> = {
+  'a baixa e de outro espaco que o titulo': 'A baixa é de outro espaço que o título.',
+  'a conciliacao desta conta ja foi fechada nesta data':
+    'A conciliação desta conta já foi fechada nesta data: a baixa não pode ser estornada.',
+  'a conta e de outro espaco que o titulo': 'A conta é de outro espaço que o título.',
+  'a fatura de um cartao nao e paga com outro cartao': 'A fatura de um cartão não é paga com outro cartão.',
+  'baixa exige titulo, valor e conta': 'A baixa exige título, valor e conta.',
+  'baixa inexistente': 'Esta baixa não existe mais. Recarregue a página.',
+  'cartao de espaco pessoal nao emite fatura nesta fase': 'Cartão do espaço pessoal não emite fatura nesta fase.',
+  'conciliacao exige conta, data e saldo do banco': 'A conciliação exige conta, data e saldo do banco.',
+  'conciliacao exige escopo de empresa inteira':
+    'Conciliar exige ver a empresa inteira: com a visão de um setor, o saldo sairia recortado.',
+  'conciliacao inexistente': 'Esta conciliação não existe mais. Recarregue a página.',
+  'conta de espaco pessoal nao concilia nesta fase': 'Conta do espaço pessoal não concilia nesta fase.',
+  'conta inexistente': 'Esta conta não existe mais. Recarregue a página.',
+  'espaco pessoal nao transfere entre contas nesta fase': 'O espaço pessoal não transfere entre contas nesta fase.',
+  'esta conciliacao ja foi fechada': 'Esta conciliação já foi fechada.',
+  'esta conta nao e um cartao de credito': 'Esta conta não é um cartão de crédito.',
+  'esta fatura ja foi paga': 'Esta fatura já foi paga.',
+  'estorno exige a baixa': 'O estorno exige a baixa.',
+  'fatura de cartao exige conta e referencia': 'A fatura do cartão exige conta e data de referência.',
+  'fatura de cartao inexistente': 'Esta fatura não existe mais. Recarregue a página.',
+  'fatura sem valor a pagar': 'Esta fatura não tem valor a pagar.',
+  'fechamento exige a conciliacao': 'O fechamento exige a conciliação.',
+  'ja existe uma conciliacao aberta para esta conta': 'Já existe uma conciliação aberta para esta conta.',
+  'o cartao ainda nao tem dia de fechamento e vencimento': 'O cartão ainda não tem dia de fechamento e de vencimento.',
+  'origem e destino sao a mesma conta': 'Origem e destino são a mesma conta.',
+  'origem e destino sao de espacos diferentes': 'Origem e destino são de espaços diferentes.',
+  'pagamento exige fatura, conta de origem e data': 'O pagamento exige fatura, conta de origem e data.',
+  'sem permissao para baixar titulo': 'Você não tem permissão para dar baixa neste título.',
+  'sem permissao para conciliar banco': 'Você não tem permissão para conciliar com o banco.',
+  'sem permissao para estornar baixa': 'Você não tem permissão para estornar esta baixa.',
+  'sem permissao para lancar neste espaco': 'Você não tem permissão para lançar nesta empresa.',
+  'titulo de espaco pessoal nao recebe baixa nesta fase': 'Título do espaço pessoal não recebe baixa nesta fase.',
+  'titulo inexistente': 'Este título não existe mais. Recarregue a página.',
+  'transferencia exige origem, destino, valor e data': 'A transferência exige origem, destino, valor e data.',
+  'transferencia exige valor positivo': 'A transferência exige valor maior que zero.',
+};
+
+/** `baixa de 400.00 excede o saldo do titulo` — a única com número no meio. */
+const EXCEDE_O_SALDO = /^baixa de (.+) excede o saldo do titulo$/;
+
+function acentuar(bruta: string): string {
+  const exata = MENSAGENS_DO_BANCO[bruta.trim()];
+  if (exata) return exata;
+  const excede = EXCEDE_O_SALDO.exec(bruta.trim());
+  if (excede) return `A baixa de ${excede[1]} passa do saldo do título.`;
+  return bruta;
+}
+
 export function traduzirErroDeTitulo(erro: unknown): string {
   const codigo = texto(erro, 'code');
   const bruta = texto(erro, 'message');
@@ -56,21 +112,20 @@ export function traduzirErroDeTitulo(erro: unknown): string {
     //  O PostgREST põe o nome da constraint na `message` (e às vezes em
     //  `details`): é ele que diz QUAL unicidade foi violada.
     const onde = `${bruta} ${texto(erro, 'details')}`;
-    if (onde.includes('uq_titulo_baixas_fitid')) return 'Este lancamento do extrato ja foi conciliado antes.';
-    if (onde.includes('uq_conciliacoes_aberta')) return 'ja existe uma conciliacao aberta para esta conta';
-    return 'Este registro ja existe. Recarregue a pagina e confira.';
+    if (onde.includes('uq_titulo_baixas_fitid')) return 'Este lançamento do extrato já foi conciliado antes.';
+    if (onde.includes('uq_conciliacoes_aberta')) return 'Já existe uma conciliação aberta para esta conta.';
+    return 'Este registro já existe. Recarregue a página e confira.';
   }
   if (codigo === '23001' || codigo === '23503') {
-    return 'Este titulo tem baixa registrada e nao pode ser removido.';
+    return 'Este título tem baixa registrada e não pode ser removido.';
   }
-  if (codigo === '40001') return 'Alguem mexeu nisto agora ha pouco. Tente de novo.';
+  if (codigo === '40001') return 'Alguém mexeu nisto agora há pouco. Tente de novo.';
   if (codigo === RETORNO_VAZIO) {
     //  NÃO é "tente de novo": a escrita pode ter acontecido (baixa, pagamento).
-    return 'O servidor nao devolveu o resultado esperado. Recarregue a pagina e confira antes de repetir.';
+    return 'O servidor não devolveu o resultado esperado. Recarregue a página e confira antes de repetir.';
   }
-  if (['22023', '55000', '42501', 'P0002'].includes(codigo) && bruta.trim() !== '') return bruta;
-  if (bruta.trim() !== '') return bruta;
-  return 'Nao foi possivel concluir agora. Tente de novo.';
+  if (bruta.trim() !== '') return acentuar(bruta);
+  return 'Não foi possível concluir agora. Tente de novo.';
 }
 
 /**
