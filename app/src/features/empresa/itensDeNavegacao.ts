@@ -38,12 +38,20 @@ export interface ItemDeNavegacao {
   Icone: typeof PieChart;
   grupo: GrupoDeNav;
   /**
-   * Marca o item como ainda não pronto pra uso real — hoje só `Contas`
-   * (a tela existe, tem CRUD, mas `LinhaRapidaLancamento` sempre grava o
-   * lançamento na PRIMEIRA conta da lista, sem seletor — empresas com mais
-   * de uma conta veem as outras paradas no saldo inicial). Renderiza um LED
-   * de aviso na nav, na paleta e no título da própria tela — nada de texto
-   * concatenado no rótulo, que quebraria o nome acessível e a busca.
+   * Marca o item como ainda não pronto pra uso real. **Hoje NENHUM item usa
+   * isto** — "Contas" foi o último, e saiu em 16/09 (fase Contas, T24) quando
+   * `LinhaRapidaLancamento` ganhou o seletor de conta em
+   * `LancamentosPage.tsx`. O defeito nunca esteve na tela de Contas: era a
+   * linha rápida de Lançamentos gravando sempre na PRIMEIRA conta, o que
+   * deixava as demais paradas no `saldo_inicial`.
+   *
+   * Renderiza um LED de aviso na nav (`NavEmpresa.tsx:321`), na paleta
+   * (`PaletaComandos.tsx:283`) e no `<h1>` da Topbar
+   * (`TopbarEmpresa.tsx:110`) — nada de texto concatenado no rótulo, que
+   * quebraria o nome acessível e a busca.
+   *
+   * 🔴 Quem voltar a marcar um item ESCREVE AQUI o motivo e a condição de
+   * apagar. LED sem motivo escrito vira decoração permanente.
    */
   emDesenvolvimento?: boolean;
 }
@@ -92,7 +100,7 @@ export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
   const itens: ItemDeNavegacao[] = [
     { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart,      grupo: 'operacao' },
     { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt,       grupo: 'operacao' },
-    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao', emDesenvolvimento: true },
+    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao' },
     { para: paths.empresaComercial,   rotulo: 'Comercial',   Icone: Target,        grupo: 'operacao' },
     { para: paths.empresaVendas,      rotulo: 'Vendas',      Icone: ShoppingCart,  grupo: 'operacao' },
     { para: paths.empresaContratos,   rotulo: 'Contratos',   Icone: FileText,      grupo: 'operacao' },
