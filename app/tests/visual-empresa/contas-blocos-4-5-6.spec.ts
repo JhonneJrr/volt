@@ -300,3 +300,39 @@ test('12.5: sem o verbo lancar, o cartao mostra a fatura mas NAO oferece pagar n
   // Nem pelo deep link o dialogo abre.
   await expect(page.getByRole('dialog', { name: 'Pagar fatura' })).toHaveCount(0);
 });
+
+// ── Piso: alvo de 44px e nada de rolagem horizontal no celular ──────────────
+
+test('12.4/12.5: em 360px os blocos 4-6 nao rolam na horizontal e os alvos medem 44px', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO], faturas: [FATURA] });
+  await page.goto('/empresa/contas');
+  const painel = await importar(page, 'extrato.ofx', OFX(ALUGUEL));
+  // ANCORA POSITIVA: os tres blocos montaram com conteudo.
+  await expect(painel.locator('[data-sugestao="FIT-001"]')).toBeVisible();
+  await expect(page.locator('[data-bloco="fluxo"] [data-semana]')).toHaveCount(13);
+  await expect(page.locator('[data-bloco="cartao"] [data-valor]')).toHaveText('R$ 1.234,56');
+
+  const alvos = [
+    painel.getByRole('button', { name: 'Amarrar' }),
+    painel.getByRole('button', { name: /Confirmar baixa/ }),
+    painel.getByLabel('Arquivo do extrato (OFX ou CSV)'),
+    page.locator('[data-bloco="cartao"]').getByRole('button', { name: /Pagar fatura/ }),
+  ];
+  for (const alvo of alvos) {
+    const caixa = await alvo.boundingBox();
+    expect(caixa?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  //  Medido POR BLOCO, nao pelo documento: em 360px o documento ja rola por
+  //  causa da barra do shell (a pilula de acoes da topbar, fora destes blocos --
+  //  preexistente, registrado no relatorio da T22). Nenhum dos tres blocos passa
+  //  da janela nem transborda por dentro.
+  for (const bloco of ['conciliacao', 'fluxo', 'cartao']) {
+    const medida = await page.locator(`[data-bloco="${bloco}"]`).evaluate((el) => ({
+      direita: el.getBoundingClientRect().right,
+      transborda: el.scrollWidth - el.clientWidth,
+    }));
+    expect(medida.direita, `${bloco} cabe na janela`).toBeLessThanOrEqual(361);
+    expect(medida.transborda, `${bloco} nao transborda`).toBeLessThanOrEqual(1);
+  }
+});
