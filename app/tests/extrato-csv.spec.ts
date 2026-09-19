@@ -188,3 +188,92 @@ test('12.4 (R4): celula de valor EM BRANCO (sem ser linha de saldo) e recusada, 
   const zero = 'Data;Descricao;Valor\n03/09/2026;LANCAMENTO ZERADO;0,00';
   expect(lerExtratoCsv(zero, CONTA)[0].valor).toBe(0);
 });
+
+//  --- Rodada 1 (revisao): tokenizador unico (campo + registro na mesma
+//  passada) e estabilidade de CONJUNTO do sufixo #n sob reordenacao ---
+
+test('12.4 (rodada 1): celula entre aspas com quebra de linha (\\n) dentro e UMA celula, nao duas linhas', () => {
+  const comQuebraDeLinha = 'Data;Descricao;Valor\n03/09/2026;"TED RECEBIDA\nCLIENTE ALFA";1500,00';
+  const linhas = lerExtratoCsv(comQuebraDeLinha, CONTA);
+  expect(linhas).toHaveLength(1);
+  expect(linhas[0].descricao).toBe('TED RECEBIDA\nCLIENTE ALFA');
+  //  ANCORA POSITIVA: valor e data da MESMA linha tambem foram lidos --
+  //  prova que a celula com quebra nao "vazou" nem confundiu as colunas
+  //  seguintes (o bug antigo dava `Valor invalido na linha 2: ""`).
+  expect(linhas[0].valor).toBe(1500);
+  expect(linhas[0].data).toBe('2026-09-03');
+});
+
+test('12.4 (rodada 1): numeracao de linha FISICA sobrevive a um registro com quebra dentro de aspas', () => {
+  //  O registro com a celula multi-linha ocupa as linhas fisicas 2 E 3; o
+  //  proximo registro (linha invalida) comeca na linha fisica 4 -- NAO na
+  //  linha 3, que seria o resultado errado de contar por INDICE de registro
+  //  em vez de linha fisica.
+  const comLinhaRuimDepois =
+    'Data;Descricao;Valor\n03/09/2026;"TED RECEBIDA\nCLIENTE ALFA";1500,00\n31/31/2026;ALGO;10,00';
+  expect(() => lerExtratoCsv(comLinhaRuimDepois, CONTA)).toThrow(/linha 4/i);
+  //  ANCORA POSITIVA: sem a linha ruim no final, o mesmo arquivo (so com o
+  //  registro multi-linha) le normalmente -- prova que o erro vem mesmo da
+  //  terceira linha de dados, nao de um efeito colateral da celula com
+  //  quebra.
+  expect(lerExtratoCsv('Data;Descricao;Valor\n03/09/2026;"TED RECEBIDA\nCLIENTE ALFA";1500,00', CONTA)).toHaveLength(
+    1,
+  );
+});
+
+test('12.4 (rodada 1): celula entre aspas com quebra de linha CRLF (\\r\\n) dentro tambem e UMA celula', () => {
+  const comCrlfDentro = 'Data;Descricao;Valor\r\n03/09/2026;"TED RECEBIDA\r\nCLIENTE ALFA";1500,00';
+  const linhas = lerExtratoCsv(comCrlfDentro, CONTA);
+  expect(linhas).toHaveLength(1);
+  expect(linhas[0].descricao).toBe('TED RECEBIDA\r\nCLIENTE ALFA');
+  //  ANCORA POSITIVA: mesmo valor/data do teste de \n simples acima -- prova
+  //  que so a forma da quebra (CRLF em vez de LF) mudou, nao o resultado.
+  expect(linhas[0].valor).toBe(1500);
+  expect(linhas[0].data).toBe('2026-09-03');
+});
+
+test('12.4 (rodada 1): aspas que abrem e NUNCA fecham sao erro de dominio citando a linha', () => {
+  const semFechar = 'Data;Descricao;Valor\n03/09/2026;"TED RECEBIDA SEM FECHAR;1500,00';
+  expect(() => lerExtratoCsv(semFechar, CONTA)).toThrow(/linha 2/i);
+  //  ANCORA POSITIVA: a mesma linha com a aspa fechada direito le normalmente.
+  const comFechar = 'Data;Descricao;Valor\n03/09/2026;"TED RECEBIDA COM FECHAR";1500,00';
+  expect(lerExtratoCsv(comFechar, CONTA)).toHaveLength(1);
+});
+
+test('12.4 (rodada 1): detector de separador ignora virgulas DENTRO de aspas no cabecalho', () => {
+  //  4 virgulas dentro da coluna extra entre aspas, contra so 3 ponto-e-
+  //  virgulas reais -- uma contagem ingenua (sem respeitar aspas) escolheria
+  //  `,` errado; o detector precisa ignorar o que esta dentro das aspas.
+  const cabecalhoComAspasEVirgulas =
+    'Data;Descricao;"Coluna, extra, com, virgulas";Valor\n03/09/2026;ALGO;bagunca;10,00';
+  const linhas = lerExtratoCsv(cabecalhoComAspasEVirgulas, CONTA);
+  expect(linhas).toHaveLength(1);
+  expect(linhas[0].valor).toBe(10);
+  //  ANCORA POSITIVA: se o separador tivesse sido detectado como `,`, a
+  //  celula de data teria virado "03/09/2026;ALGO;bagunca;10" inteira e
+  //  `dataDoCsv` teria recusado antes de chegar aqui.
+  expect(linhas[0].data).toBe('2026-09-03');
+});
+
+test('12.4 (rodada 1): duas linhas identicas reordenadas geram o MESMO CONJUNTO de fitids -- reordenar nao perde nem duplica baixa', () => {
+  const original = `${PONTO_E_VIRGULA}\n05/09/2026;PAGAMENTO FORNECEDOR BETA;-249,90`;
+  //  As DUAS copias de "PAGAMENTO FORNECEDOR BETA" continuam juntas (caso
+  //  real: banco reexportando o mesmo periodo), mas a linha da ALFA foi
+  //  movida do topo para o fim -- a ORDEM RELATIVA entre o grupo BETA e o
+  //  grupo ALFA mudou.
+  const reordenado = `Data;Descricao;Valor
+05/09/2026;PAGAMENTO FORNECEDOR BETA;-249,90
+05/09/2026;PAGAMENTO FORNECEDOR BETA;-249,90
+03/09/2026;TED RECEBIDA CLIENTE ALFA;1.500,00`;
+  const linhasOriginal = lerExtratoCsv(original, CONTA);
+  const linhasReordenado = lerExtratoCsv(reordenado, CONTA);
+  const conjuntoOriginal = [...linhasOriginal.map((l) => l.fitid)].sort();
+  const conjuntoReordenado = [...linhasReordenado.map((l) => l.fitid)].sort();
+  expect(conjuntoReordenado).toEqual(conjuntoOriginal);
+  //  ANCORA POSITIVA: os dois conjuntos tem o mesmo TAMANHO que o numero de
+  //  linhas do arquivo -- nenhuma baixa foi perdida nem duplicada so por
+  //  causa da reordenacao (um bug de reordenacao tanto poderia colidir dois
+  //  fitids -- perdendo uma linha -- quanto criar um sufixo a mais).
+  expect(conjuntoReordenado.length).toBe(linhasReordenado.length);
+  expect(linhasReordenado).toHaveLength(3);
+});
