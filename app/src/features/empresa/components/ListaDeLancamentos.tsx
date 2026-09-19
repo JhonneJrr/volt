@@ -156,6 +156,8 @@ export interface ListaDeLancamentosProps {
      * MESMA porta (`podeBaixar`); abre o `DialogoDeBaixa`.
      */
     acaoDetalhada?: AcaoDeLinha;
+    /** T22 rodada 3: a baixa desta linha está em andamento — desabilita a ação, o interruptor e a baixa detalhada (duplo clique). */
+    ocupado?: (t: Transacao) => boolean;
   };
 }
 
@@ -605,6 +607,7 @@ export function ListaDeLancamentos({
                             role="switch"
                             aria-checked={!t.efetivada}
                             aria-label={ehEntrada ? 'Ainda não foi recebido' : 'Ainda não foi pago'}
+                            disabled={modoTitulo?.ocupado?.(t) ?? false}
                             onClick={() => interruptor.aoEditar(t.id, { pendente: t.efetivada })}
                             className={cn(
                               'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',
@@ -647,7 +650,13 @@ export function ListaDeLancamentos({
                       </div>
                     ) : null}
                     {acao && baixavel ? (
-                      <Button type="button" variant="secondary" size="md" onClick={() => acao.aoClicar(t)}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        disabled={modoTitulo?.ocupado?.(t) ?? false}
+                        onClick={() => acao.aoClicar(t)}
+                      >
                         {acao.rotulo}
                       </Button>
                     ) : null}
@@ -656,6 +665,7 @@ export function ListaDeLancamentos({
                         type="button"
                         variant="ghost"
                         size="md"
+                        disabled={modoTitulo.ocupado?.(t) ?? false}
                         onClick={() => modoTitulo.acaoDetalhada?.aoClicar(t)}
                         aria-label={`${modoTitulo.acaoDetalhada.rotulo} de ${t.descricao || 'título sem descrição'}`}
                       >

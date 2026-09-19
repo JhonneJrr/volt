@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import { formatBRL, parseValorBRL } from '../../../../lib/format';
-import { useContas, useGuardaDePeriodoFechado, useHojeDoEspaco } from '../../../../lib/hooks';
+import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
 
 /**
  * Transferência entre contas (`12.5`, spec §12) — o corpo do bloco (d) do
@@ -50,7 +50,8 @@ export function DialogoDeTransferencia({
   aberto: boolean;
   enviando?: boolean;
   onFechar: () => void;
-  onConfirmar: (i: NovaTransferencia) => void;
+  /** Devolve o motivo em texto de domínio quando a guarda recusa; `null` quando não há o que mostrar. */
+  onConfirmar: (i: NovaTransferencia) => Promise<string | null>;
 }) {
   const formId = useId();
   const idOrigem = useId();
@@ -76,11 +77,25 @@ export function DialogoDeTransferencia({
   const origem = origemEscolhida ?? elegiveis[0]?.id ?? '';
   const destino = destinoEscolhido ?? elegiveis[1]?.id ?? elegiveis[0]?.id ?? '';
   const data = dataDigitada ?? hoje ?? '';
-  //  Rodada 2: as DUAS contas passam pela guarda de período conciliado.
-  const guarda = useGuardaDePeriodoFechado([origem, destino]);
   const n = parseValorBRL(valor);
   const valorCent = Number.isFinite(n) ? Math.round(n * 100) : 0;
   const nome = (id: string) => elegiveis.find((c) => c.id === id)?.nome ?? '—';
+
+  //  Rodada 3: a checagem de período conciliado mora num ponto só — a porta
+  //  de escrita (`useEscritaGuardada`, chamada por quem abriu o diálogo). O
+  //  `onConfirmar` devolve o MOTIVO quando a guarda recusa, e o diálogo o
+  //  mostra aqui. O botão fica desabilitado do PRIMEIRO clique até a resposta.
+  const [emEnvio, setEmEnvio] = useState(false);
+  async function confirmar(dados: Parameters<typeof onConfirmar>[0]) {
+    setErro(null);
+    setEmEnvio(true);
+    try {
+      const motivo = await onConfirmar(dados);
+      if (motivo) setErro(motivo);
+    } finally {
+      setEmEnvio(false);
+    }
+  }
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -110,16 +125,7 @@ export function DialogoDeTransferencia({
       setErro(`A transferência nasce efetivada: a data não pode ser depois de hoje (${diaMes(hoje)}).`);
       return;
     }
-    const veredito = await guarda.conferir([
-      { contaId: origem, data },
-      { contaId: destino, data },
-    ]);
-    if (!veredito.permitido) {
-      setErro(veredito.motivo);
-      return;
-    }
-    setErro(null);
-    onConfirmar({ origem, destino, valor: valorCent / 100, data, descricao: motivo.trim() });
+    await confirmar({ origem, destino, valor: valorCent / 100, data, descricao: motivo.trim() });
   }
 
   return (
@@ -134,7 +140,7 @@ export function DialogoDeTransferencia({
           <Button variant="secondary" fullWidth onClick={onFechar}>
             Cancelar
           </Button>
-          <Button type="submit" form={formId} fullWidth disabled={enviando}>
+          <Button type="submit" form={formId} fullWidth disabled={enviando || emEnvio}>
             Registrar as duas pernas
           </Button>
         </div>

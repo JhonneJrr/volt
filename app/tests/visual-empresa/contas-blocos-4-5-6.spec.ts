@@ -457,3 +457,24 @@ test('rodada 2: fatura de um dia de fechamento ANTIGO que cobre parte do ciclo n
   await expect(bloco.locator('[data-gerar-fatura]')).toHaveCount(0);
   expect(geracoes).toEqual([]);
 });
+
+test('rodada 3: duplo clique em CONFIRMAR BAIXA da sugestao gera UMA baixa', async ({ page }) => {
+  await montar(page);
+  const baixas: unknown[] = [];
+  await page.route('**/rest/v1/rpc/baixar_titulo*', async (r) => {
+    baixas.push(r.request().postDataJSON());
+    await new Promise((ok) => setTimeout(ok, 400));
+    await r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ baixa_id: 'b1', saldo_restante: '0.00', efetivada: true }) });
+  });
+  await page.goto('/empresa/contas');
+  const painel = await importar(page, 'extrato.ofx', OFX(ALUGUEL));
+  const confirmar = painel.locator('[data-sugestao="FIT-001"]').getByRole('button', { name: /Confirmar baixa/ });
+  await expect(confirmar).toBeEnabled();
+  await confirmar.press('Enter');
+  await confirmar.press('Enter');
+  await expect.poll(() => baixas.length).toBe(1); // ANCORA POSITIVA
+  await expect(painel.locator('[data-ja-conciliada="FIT-001"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(baixas).toHaveLength(1);
+});

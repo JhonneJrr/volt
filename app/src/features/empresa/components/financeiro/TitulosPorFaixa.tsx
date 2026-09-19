@@ -73,6 +73,8 @@ export interface TitulosPorFaixaProps {
   aoEditarInline: (id: string, campos: Partial<NovoGastoInput>) => void;
   /** T22 rodada 1 (I4): abre o `DialogoDeBaixa` (`?baixa=<id>`) — baixa parcial, juros, multa, desconto. */
   aoRegistrarBaixa?: (id: string) => void;
+  /** Rodada 3: a baixa deste título está em andamento — Conferir, interruptor e "Registrar baixa…" ficam desabilitados. */
+  tituloOcupado?: (id: string) => boolean;
 }
 
 /** Soma de BALDES da RPC (no máximo cinco por tipo, já agregados no banco) —
@@ -118,6 +120,7 @@ export function TitulosPorFaixa({
   aoDesconferir,
   aoEditarInline,
   aoRegistrarBaixa,
+  tituloOcupado,
 }: TitulosPorFaixaProps) {
   const { espacoId, usuarioId } = useEspacoAtivo();
   const { data: setores } = useSetores(espacoId);
@@ -272,6 +275,7 @@ export function TitulosPorFaixa({
             podeEditar={podeEditar}
             podeBaixar={podeBaixar}
             acaoDetalhada={acaoDetalhada}
+            ocupado={(t: Transacao) => tituloOcupado?.(t.id) ?? false}
             saldoDe={saldoDe}
           />
         </EstadoDaBusca>
@@ -321,6 +325,7 @@ function PainelPorFaixas({
   podeBaixar,
   saldoDe,
   acaoDetalhada,
+  ocupado,
 }: {
   faixas: FaixaApurada<TituloEmAberto>[];
   semFaixa: TituloEmAberto[];
@@ -333,11 +338,12 @@ function PainelPorFaixas({
   podeBaixar: (t: Transacao) => boolean;
   saldoDe: (t: Transacao) => number;
   acaoDetalhada?: { rotulo: string; aoClicar: (t: Transacao) => void };
+  ocupado: (t: Transacao) => boolean;
 }) {
   const comum = { filtro: {}, acao, setores, edicaoInline, podeEditar, vazio };
 
   if (faixas.length === 0 && semFaixa.length === 0) {
-    return <ListaDeLancamentos {...comum} itensPreCarregados={[]} idDoTotal={idDoTotalBase} modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada }} />;
+    return <ListaDeLancamentos {...comum} itensPreCarregados={[]} idDoTotal={idDoTotalBase} modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada, ocupado }} />;
   }
 
   const totalGeral = faixas.reduce((s, f) => s + Math.round(f.total * 100), 0) / 100;
@@ -364,7 +370,7 @@ function PainelPorFaixas({
                 {...comum}
                 itensPreCarregados={faixa.itens.map(comoLinhaDaLista)}
                 idDoTotal={`${idDoTotalBase}-${faixa.id}`}
-                modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada, total: faixa.total }}
+                modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada, ocupado, total: faixa.total }}
               />
               {faixa.itens.length < faixa.quantidade ? (
                 //  Menos linhas que a contagem do banco: diz quantas, e a soma
@@ -384,7 +390,7 @@ function PainelPorFaixas({
             {...comum}
             itensPreCarregados={semFaixa.map(comoLinhaDaLista)}
             idDoTotal={`${idDoTotalBase}-sem-faixa`}
-            modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada }}
+            modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada, ocupado }}
           />
         </div>
       ) : null}

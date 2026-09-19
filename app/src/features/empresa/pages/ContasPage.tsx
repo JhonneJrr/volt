@@ -6,22 +6,18 @@ import { cn } from '../../../components/ui/utils';
 import {
   useAtualizarConta,
   useAtualizarTransacao,
-  useBaixarTitulo,
   useContas,
   useCriarConta,
   useDesconferirTitulo,
   useFaturasDeCartao,
-  useGuardaDePeriodoFechado,
+  useEscritaGuardada,
   useMeuVinculo,
-  usePagarFaturaDeCartao,
   useRemoverConta,
   useTituloEmAberto,
   useTransacoes,
-  useTransferirEntreContas,
 } from '../../../lib/hooks';
 import { podeBaixarTitulo, podeMoverEntreContas } from '../../../lib/permissoes';
 import { avisar } from '../../../lib/avisos';
-import type { MovimentoNaConta } from '../../../lib/guardaDePeriodoFechado';
 import { CartaoConta } from '../../carteira/components/CartaoConta';
 import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
 import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
@@ -125,10 +121,17 @@ export function ContasPage() {
       mudarParametro('baixa', t.id);
       return;
     }
-    //  🔴 Rodada 2: `data: null` vira o HOJE DO ESPAÇO no banco — e hoje pode
-    //  estar dentro de uma conciliação fechada. A guarda confere ANTES.
-    if (!(await liberadoPelaGuarda([{ contaId: t.conta_id, data: null }]))) return;
-    baixarTitulo.mutate({ transacaoId: t.id, valor: t.saldo, data: null, contaId: t.conta_id, origem: 'manual' });
+    //  🔴 `data: null` vira o HOJE DO ESPAÇO no banco — e hoje pode estar dentro
+    //  de uma conciliação fechada: a porta guardada confere ANTES (rodada 2) e
+    //  trava o título do primeiro clique até a resposta (rodada 3).
+    const desfecho = await escrita.baixar({
+      transacaoId: t.id,
+      valor: t.saldo,
+      data: null,
+      contaId: t.conta_id,
+      origem: 'manual',
+    });
+    if ('motivo' in desfecho) avisar.erro(desfecho.motivo);
   }
   function aoDesconferir(id: string) {
     desconferir.mutate(id);
@@ -168,9 +171,6 @@ export function ContasPage() {
   const tituloBuscado = useTituloEmAberto(baixaId);
   const tituloDaBaixa =
     tituloBuscado.data && !tituloBuscado.data.efetivada && tituloBuscado.data.saldo > 0 ? tituloBuscado.data : null;
-  const baixarTitulo = useBaixarTitulo();
-  const transferir = useTransferirEntreContas();
-  const pagarFatura = usePagarFaturaDeCartao();
   const faturasDeCartao = useFaturasDeCartao();
   const faturaAPagar =
     pagarFaturaId === null ? null : (faturasDeCartao.data ?? []).find((f) => f.id === pagarFaturaId) ?? null;
@@ -192,19 +192,14 @@ export function ContasPage() {
   //  errado): o diálogo abre com a frase de domínio, nunca em silêncio.
   const baixaDeTituloFechado = baixaId !== null && tituloBuscado.isSuccess && tituloDaBaixa === null;
 
-  //  🔴 RODADA 2 — A GUARDA ÚNICA DE PERÍODO CONCILIADO (`lib/guardaDePeriodoFechado`).
-  //  Todo caminho de escrita que move dinheiro desta página passa por
-  //  `liberadoPelaGuarda` ANTES da mutação: Conferir, interruptor de pendência
-  //  (que chega aqui por `aoBaixar`), baixa detalhada, transferência e pagamento
-  //  de fatura. Fail-closed: conciliações carregando ou com erro BLOQUEIAM. O
-  //  tripwire `tests/tripwire-guarda-de-periodo.spec.ts` falha se um hook de
-  //  escrita for chamado numa tela sem esta guarda.
-  const guarda = useGuardaDePeriodoFechado((contas.data ?? []).filter((c) => !c.arquivada).map((c) => c.id));
-  async function liberadoPelaGuarda(movimentos: MovimentoNaConta[]): Promise<boolean> {
-    const veredito = await guarda.conferir(movimentos);
-    if (!veredito.permitido) avisar.erro(veredito.motivo);
-    return veredito.permitido;
-  }
+  //  🔴 A PORTA DE ESCRITA GUARDADA (`lib/hooks/useEscritaGuardada`, rodadas 2 e 3).
+  //  Todo dinheiro que esta página move — Conferir, interruptor de pendência
+  //  (que chega por `aoBaixar`), baixa detalhada, transferência e pagamento de
+  //  fatura — sai por ela: a guarda de período conciliado (fail-closed) confere
+  //  ANTES da mutação, num ponto só, e a trava por chave segura o duplo clique.
+  //  A página não importa os hooks de mutação: o tripwire de
+  //  `tests/guarda-de-periodo-fechado.spec.ts` recusa esse import em `features/`.
+  const escrita = useEscritaGuardada((contas.data ?? []).filter((c) => !c.arquivada).map((c) => c.id));
 
   const criarConta = useCriarConta();
   const atualizarConta = useAtualizarConta();
@@ -277,6 +272,7 @@ export function ContasPage() {
         aoDesconferir={aoDesconferir}
         aoEditarInline={aoEditarInline}
         aoRegistrarBaixa={(id) => mudarParametro('baixa', id)}
+        tituloOcupado={(id) => escrita.ocupado(`baixa:${id}`)}
       />
       <ExtratoDaConta contaId={null} />
       <PainelDeConciliacao contaId={null} />
@@ -288,26 +284,30 @@ export function ContasPage() {
           key={tituloDaBaixa?.id}
           aberto
           titulo={tituloDaBaixa}
-          enviando={baixarTitulo.isPending}
+          enviando={tituloDaBaixa !== null && escrita.ocupado(`baixa:${tituloDaBaixa.id}`)}
           onFechar={() => mudarParametro('baixa', null)}
           onConfirmar={async (input) => {
-            if (!(await liberadoPelaGuarda([{ contaId: input.contaId, data: input.data }]))) return;
-            baixarTitulo.mutate(input, { onSuccess: () => mudarParametro('baixa', null) });
+            const desfecho = await escrita.baixar(input);
+            if (desfecho.ok) mudarParametro('baixa', null);
+            return 'motivo' in desfecho ? desfecho.motivo : null;
           }}
         />
       ) : null}
       {transferenciaAberta && podeMover ? (
         <DialogoDeTransferencia
           aberto
-          enviando={transferir.isPending}
+          enviando={escrita.ocupado('transferencia')}
           onFechar={() => mudarParametro('transferencia', null)}
           onConfirmar={async (i) => {
-            if (!(await liberadoPelaGuarda([{ contaId: i.origem, data: i.data }, { contaId: i.destino, data: i.data }])))
-              return;
-            transferir.mutate(
-              { origemId: i.origem, destinoId: i.destino, valor: i.valor, data: i.data, descricao: i.descricao },
-              { onSuccess: () => mudarParametro('transferencia', null) },
-            );
+            const desfecho = await escrita.transferir({
+              origemId: i.origem,
+              destinoId: i.destino,
+              valor: i.valor,
+              data: i.data,
+              descricao: i.descricao,
+            });
+            if (desfecho.ok) mudarParametro('transferencia', null);
+            return 'motivo' in desfecho ? desfecho.motivo : null;
           }}
         />
       ) : null}
@@ -317,21 +317,18 @@ export function ContasPage() {
           aberto
           fatura={faturaAPagar}
           nomeDoCartao={(contas.data ?? []).find((c) => c.id === faturaAPagar?.conta_id)?.nome ?? ''}
-          enviando={pagarFatura.isPending}
+          enviando={escrita.ocupado(`fatura:${pagarFaturaId}`)}
           onFechar={() => mudarParametro('pagarFatura', null)}
           onConfirmar={async (i) => {
-            if (!faturaAPagar) return;
-            if (
-              !(await liberadoPelaGuarda([
-                { contaId: i.contaOrigemId, data: i.data },
-                { contaId: faturaAPagar.conta_id, data: i.data },
-              ]))
-            )
-              return;
-            pagarFatura.mutate(
-              { faturaId: faturaAPagar.id, contaOrigemId: i.contaOrigemId, data: i.data },
-              { onSuccess: () => mudarParametro('pagarFatura', null) },
-            );
+            if (!faturaAPagar) return null;
+            const desfecho = await escrita.pagarFatura({
+              faturaId: faturaAPagar.id,
+              contaCartaoId: faturaAPagar.conta_id,
+              contaOrigemId: i.contaOrigemId,
+              data: i.data,
+            });
+            if (desfecho.ok) mudarParametro('pagarFatura', null);
+            return 'motivo' in desfecho ? desfecho.motivo : null;
           }}
         />
       ) : null}

@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import { formatBRL, numeroParaMascara, parseValorBRL } from '../../../../lib/format';
-import { useContas, useGuardaDePeriodoFechado, useHojeDoEspaco } from '../../../../lib/hooks';
+import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
 import type { BaixaInput, TituloEmAberto } from '../../../../types';
 
 /**
@@ -54,7 +54,8 @@ export function DialogoDeBaixa({
   titulo: TituloEmAberto | null;
   enviando?: boolean;
   onFechar: () => void;
-  onConfirmar: (input: BaixaInput) => void;
+  /** Devolve o motivo em texto de domínio quando a guarda recusa; `null` quando não há o que mostrar. */
+  onConfirmar: (input: BaixaInput) => Promise<string | null>;
 }) {
   const formId = useId();
   const idValor = useId();
@@ -83,9 +84,6 @@ export function DialogoDeBaixa({
   //  título de cartão começa com o destino vazio, e a pessoa escolhe.
   const contaDoTituloServe = titulo !== null && contasAtivas.some((c) => c.id === titulo.conta_id);
   const contaId = contaEscolhida ?? (contaDoTituloServe && titulo ? titulo.conta_id : '');
-  //  Rodada 2: a GUARDA ÚNICA de período conciliado (`lib/guardaDePeriodoFechado`),
-  //  sobre a conta de destino escolhida.
-  const guarda = useGuardaDePeriodoFechado([contaId]);
   const [juros, setJuros] = useState('');
   const [multa, setMulta] = useState('');
   const [desconto, setDesconto] = useState('');
@@ -101,6 +99,22 @@ export function DialogoDeBaixa({
   const sobraCent = saldoCent - valorCent - descontoCent;
   const andaCent = valorCent + jurosCent + multaCent;
   const entrada = titulo?.tipo === 'entrada';
+
+  //  Rodada 3: a checagem de período conciliado mora num ponto só — a porta
+  //  de escrita (`useEscritaGuardada`, chamada por quem abriu o diálogo). O
+  //  `onConfirmar` devolve o MOTIVO quando a guarda recusa, e o diálogo o
+  //  mostra aqui. O botão fica desabilitado do PRIMEIRO clique até a resposta.
+  const [emEnvio, setEmEnvio] = useState(false);
+  async function confirmar(dados: Parameters<typeof onConfirmar>[0]) {
+    setErro(null);
+    setEmEnvio(true);
+    try {
+      const motivo = await onConfirmar(dados);
+      if (motivo) setErro(motivo);
+    } finally {
+      setEmEnvio(false);
+    }
+  }
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -133,13 +147,7 @@ export function DialogoDeBaixa({
       setErro('Escolha a conta onde o dinheiro andou.');
       return;
     }
-    const veredito = await guarda.conferir([{ contaId, data }]);
-    if (!veredito.permitido) {
-      setErro(veredito.motivo);
-      return;
-    }
-    setErro(null);
-    onConfirmar({
+    await confirmar({
       transacaoId: titulo.id,
       valor: valorCent / 100,
       data,
@@ -163,7 +171,7 @@ export function DialogoDeBaixa({
           <Button variant="secondary" fullWidth onClick={onFechar}>
             Cancelar
           </Button>
-          <Button type="submit" form={formId} fullWidth disabled={enviando || !titulo || hoje === null}>
+          <Button type="submit" form={formId} fullWidth disabled={enviando || emEnvio || !titulo || hoje === null}>
             Registrar baixa
           </Button>
         </div>

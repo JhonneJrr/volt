@@ -15,12 +15,11 @@ import type { VereditoDaGuarda } from '../../../../lib/guardaDePeriodoFechado';
 import { ehFitidJaConciliado, traduzirErroDeTitulo } from '../../../../lib/services/titulosErros';
 import {
   useAbrirConciliacao,
-  useBaixarTitulo,
   useConciliacoes,
   useContas,
   useFecharConciliacao,
   useFitidsJaBaixados,
-  useGuardaDePeriodoFechado,
+  useEscritaGuardada,
   useHojeDoEspaco,
   useMeuVinculo,
   useSaldoEfetivadoDaConta,
@@ -143,7 +142,6 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
   const jaBaixados = useFitidsJaBaixados(conta, fitidsDoArquivo);
   const aReceber = useTitulosEmAberto('entrada');
   const aPagar = useTitulosEmAberto('saida');
-  const baixar = useBaixarTitulo();
 
   //  I3 (rodada 1): título de CARTÃO não é candidato na conciliação do BANCO.
   //  A compra no cartão não sai da conta bancária; quem sai é o pagamento da
@@ -158,7 +156,11 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
     [aReceber.data, aPagar.data, idsDeCartao],
   );
   //  Rodada 2: a GUARDA ÚNICA de período conciliado, sobre esta conta.
-  const guarda = useGuardaDePeriodoFechado([conta]);
+  //  Rodada 3: a porta de escrita guardada (`useEscritaGuardada`) — a guarda
+  //  confere na hora de escrever e a trava por chave segura o duplo clique. Uma
+  //  confirmação por vez nesta conta (chave `conciliacao:<conta>`).
+  const escrita = useEscritaGuardada([conta]);
+  const chaveDaConciliacao = `conciliacao:${conta ?? ''}`;
   const tituloPorId = useMemo(() => new Map(titulos.map((t) => [t.id, t])), [titulos]);
 
   const { sugestoes, jaConciliadas } = useMemo(() => {
@@ -189,15 +191,10 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
   async function confirmar(s: Sugestao, titulo: TituloEmAberto) {
     if (!extratoDaConta || conta === null) return;
     const fitid = s.linha.fitid;
-    //  A guarda de novo NA HORA de escrever: a linha pode ter sido desenhada
-    //  antes de uma conciliação fechar em outra aba.
-    const veredito = await guarda.conferir([{ contaId: conta, data: s.linha.data }]);
-    if (!veredito.permitido) {
-      setErroPorFitid((m) => new Map(m).set(fitid, veredito.motivo));
-      return;
-    }
+    //  A guarda confere NA HORA de escrever (dentro de `escrita.baixar`): a
+    //  linha pode ter sido desenhada antes de uma conciliação fechar em outra aba.
     setEmVoo(fitid);
-    baixar.mutate(
+    const desfecho = await escrita.baixar(
       {
         transacaoId: titulo.id,
         //  O valor que ANDOU no banco — igual ao saldo em centavos, que é a
@@ -209,16 +206,19 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
         origem: extratoDaConta.formato,
         fitid,
       },
-      {
-        onSuccess: () => setConciliadosAgora((m) => new Map(m).set(fitid, 'Conciliada agora.')),
-        onError: (erro) => {
-          const frase = traduzirErroDeTitulo(erro);
-          if (ehFitidJaConciliado(erro)) setConciliadosAgora((m) => new Map(m).set(fitid, frase));
-          else setErroPorFitid((m) => new Map(m).set(fitid, frase));
-        },
-        onSettled: () => setEmVoo(null),
-      },
+      chaveDaConciliacao,
     );
+    if ('ignorado' in desfecho) return;
+    setEmVoo(null);
+    if (desfecho.ok) {
+      setConciliadosAgora((m) => new Map(m).set(fitid, 'Conciliada agora.'));
+    } else if ('motivo' in desfecho) {
+      setErroPorFitid((m) => new Map(m).set(fitid, desfecho.motivo));
+    } else {
+      const frase = traduzirErroDeTitulo(desfecho.erro);
+      if (ehFitidJaConciliado(desfecho.erro)) setConciliadosAgora((m) => new Map(m).set(fitid, frase));
+      else setErroPorFitid((m) => new Map(m).set(fitid, frase));
+    }
   }
 
   // ── Render ─────────────────────────────────────────────────────────────
@@ -483,10 +483,10 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
                     sugestao={s}
                     titulo={s.transacaoId ? tituloPorId.get(s.transacaoId) ?? null : null}
                     hoje={hoje}
-                    veredito={conta === null ? null : guarda.avaliar([{ contaId: conta, data: s.linha.data }])}
+                    veredito={conta === null ? null : escrita.avaliar([{ contaId: conta, data: s.linha.data }])}
                     podeConfirmar={(t) => !vinculoPendente && podeBaixarTitulo(vinculo, t)}
                     emVoo={emVoo === s.linha.fitid}
-                    ocupado={emVoo !== null}
+                    ocupado={emVoo !== null || escrita.ocupado(chaveDaConciliacao)}
                     erro={erroPorFitid.get(s.linha.fitid) ?? null}
                     aoConfirmar={confirmar}
                   />

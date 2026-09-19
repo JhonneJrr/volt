@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import { formatBRL } from '../../../../lib/format';
-import { useContas, useGuardaDePeriodoFechado, useHojeDoEspaco } from '../../../../lib/hooks';
+import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
 import type { FaturaDeCartao } from '../../../../types';
 
 /**
@@ -42,7 +42,8 @@ export function DialogoDePagamentoDeFatura({
   nomeDoCartao: string;
   enviando?: boolean;
   onFechar: () => void;
-  onConfirmar: (i: { contaOrigemId: string; data: string }) => void;
+  /** Devolve o motivo em texto de domínio quando a guarda recusa; `null` quando não há o que mostrar. */
+  onConfirmar: (i: { contaOrigemId: string; data: string }) => Promise<string | null>;
 }) {
   const formId = useId();
   const idOrigem = useId();
@@ -59,8 +60,22 @@ export function DialogoDePagamentoDeFatura({
   const [erro, setErro] = useState<string | null>(null);
   const data = dataDigitada ?? hoje ?? '';
   const jaPaga = fatura?.paga_em != null;
-  //  Rodada 2: a ORIGEM e o CARTÃO passam pela guarda de período conciliado.
-  const guarda = useGuardaDePeriodoFechado([origem, fatura?.conta_id]);
+
+  //  Rodada 3: a checagem de período conciliado mora num ponto só — a porta
+  //  de escrita (`useEscritaGuardada`, chamada por quem abriu o diálogo). O
+  //  `onConfirmar` devolve o MOTIVO quando a guarda recusa, e o diálogo o
+  //  mostra aqui. O botão fica desabilitado do PRIMEIRO clique até a resposta.
+  const [emEnvio, setEmEnvio] = useState(false);
+  async function confirmar(dados: Parameters<typeof onConfirmar>[0]) {
+    setErro(null);
+    setEmEnvio(true);
+    try {
+      const motivo = await onConfirmar(dados);
+      if (motivo) setErro(motivo);
+    } finally {
+      setEmEnvio(false);
+    }
+  }
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -82,16 +97,7 @@ export function DialogoDePagamentoDeFatura({
       setErro(`O pagamento nasce efetivado: a data não pode ser depois de hoje (${diaMes(hoje)}).`);
       return;
     }
-    const veredito = await guarda.conferir([
-      { contaId: origem, data },
-      { contaId: fatura.conta_id, data },
-    ]);
-    if (!veredito.permitido) {
-      setErro(veredito.motivo);
-      return;
-    }
-    setErro(null);
-    onConfirmar({ contaOrigemId: origem, data });
+    await confirmar({ contaOrigemId: origem, data });
   }
 
   return (
@@ -105,7 +111,7 @@ export function DialogoDePagamentoDeFatura({
           <Button variant="secondary" fullWidth onClick={onFechar}>
             Cancelar
           </Button>
-          <Button type="submit" form={formId} fullWidth disabled={enviando || !fatura || jaPaga}>
+          <Button type="submit" form={formId} fullWidth disabled={enviando || emEnvio || !fatura || jaPaga}>
             Pagar fatura
           </Button>
         </div>

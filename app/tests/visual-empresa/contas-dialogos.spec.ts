@@ -410,3 +410,86 @@ test('rodada 2: deep link de titulo LIQUIDADO (efetivada) diz que nao esta em ab
   const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
   await expect(dialogo.getByRole('alert')).toContainText('Este título não está em aberto');
 });
+
+// ── Rodada 3: DUPLO CLIQUE -- uma RPC so, nos seis caminhos ─────────────────
+
+/** RPC LENTA (400ms): o segundo clique chega com a primeira ainda em voo. Conta os pedidos. */
+async function registrarLento(page: Page, rpc: string, corpo: unknown) {
+  const chamadas: Record<string, unknown>[] = [];
+  await page.route(`**/rest/v1/rpc/${rpc}*`, async (r) => {
+    chamadas.push(r.request().postDataJSON());
+    await new Promise((ok) => setTimeout(ok, 400));
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(corpo) });
+  });
+  return chamadas;
+}
+
+/** Espera o fim da primeira escrita e confere que NAO houve segunda. */
+async function umaSo(chamadas: unknown[], page: Page) {
+  await expect.poll(() => chamadas.length).toBe(1); // ANCORA POSITIVA: a primeira saiu
+  await page.waitForTimeout(700); // a janela em que a segunda sairia, se saisse
+  expect(chamadas).toHaveLength(1);
+}
+
+test('rodada 3: duplo clique no CONFERIR gera UMA baixa', async ({ page }) => {
+  await montar(page);
+  const chamadas = await registrarLento(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar');
+  const conferir = page.locator('[data-bloco="titulos"] li[data-id="p1"]').getByRole('button', { name: 'Conferir' });
+  await expect(conferir).toBeEnabled();
+  await conferir.press('Enter');
+  await conferir.press('Enter');
+  await umaSo(chamadas, page);
+});
+
+test('rodada 3: duplo clique no INTERRUPTOR gera UMA baixa', async ({ page }) => {
+  await montar(page);
+  const chamadas = await registrarLento(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar');
+  const chave = page.locator('[data-bloco="titulos"] li[data-id="p1"]').getByRole('switch', { name: 'Ainda não foi pago' });
+  await expect(chave).toBeEnabled();
+  await chave.press('Enter');
+  await chave.press('Enter');
+  await umaSo(chamadas, page);
+});
+
+test('rodada 3: duplo clique em "Registrar baixa" do dialogo gera UMA baixa', async ({ page }) => {
+  await montar(page);
+  const chamadas = await registrarLento(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar&baixa=p1');
+  const botao = page.getByRole('dialog', { name: 'Dar baixa' }).getByRole('button', { name: 'Registrar baixa' });
+  await expect(botao).toBeEnabled();
+  await botao.press('Enter');
+  await botao.press('Enter');
+  await umaSo(chamadas, page);
+});
+
+test('rodada 3: duplo clique na TRANSFERENCIA gera UMA transferencia', async ({ page }) => {
+  await montar(page);
+  const chamadas = await registrarLento(page, 'transferir_entre_contas', TRANSF_OK);
+  await page.goto('/empresa/contas?transferencia=1');
+  const dialogo = page.getByRole('dialog', { name: 'Transferir entre contas' });
+  await dialogo.getByLabel('Sai de').selectOption('c1');
+  await dialogo.getByLabel('Entra em').selectOption('c2');
+  await dialogo.getByLabel('Valor (R$)').fill('400,00');
+  const botao = dialogo.getByRole('button', { name: 'Registrar as duas pernas' });
+  await botao.press('Enter');
+  await botao.press('Enter');
+  await umaSo(chamadas, page);
+});
+
+test('rodada 3: duplo clique no PAGAMENTO de fatura gera UM pagamento', async ({ page }) => {
+  await montar(page, {
+    contas: [CAIXA, ITAU, CARTAO],
+    faturas: [{ id: 'f1', espaco_id: EMPRESA, conta_id: 'cc', fechamento: '2026-09-10', vencimento: '2026-09-28',
+      total: '1234.56', paga_em: null, transferencia_id: null, criado_em: '' }],
+  });
+  const chamadas = await registrarLento(page, 'pagar_fatura_de_cartao', TRANSF_OK);
+  await page.goto('/empresa/contas?pagarFatura=f1');
+  const dialogo = page.getByRole('dialog', { name: 'Pagar fatura' });
+  await dialogo.getByLabel('Sai de').selectOption('c1');
+  const botao = dialogo.getByRole('button', { name: 'Pagar fatura' });
+  await botao.press('Enter');
+  await botao.press('Enter');
+  await umaSo(chamadas, page);
+});
