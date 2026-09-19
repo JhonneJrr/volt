@@ -1,4 +1,5 @@
 import { validarCalendario, ErroCalendarioInvalido } from './dataDeExtrato';
+import { normalizarDescricao } from './descricaoDeExtrato';
 import type { LinhaDeExtrato } from './ofx';
 import { valorDeExtrato, ErroValorInvalido } from './valorDeExtrato';
 
@@ -44,6 +45,12 @@ export type { LinhaDeExtrato };
  * separador de milhar/decimal antes de virar número; `dd/mm/aaaa` contra
  * `aaaa-mm-dd`) é específico do CSV.
  *
+ * 🔴 A normalização de texto (NFD, minúsculas, colapso de pontuação) que
+ * casa cabeçalho E monta a fatia de descrição da identidade também saiu
+ * daqui: mora em `lib/descricaoDeExtrato.ts` (ruling 2 da Task 19), porque o
+ * DESEMPATE da conciliação (`lib/conciliar.ts`) precisa da MESMA regra para
+ * "mesma descrição, escrita diferente" — duas cópias divergiriam sem aviso.
+ *
  * 🔴 **A leitura de campo E de registro (linha lógica) acontece na MESMA
  * passada** (`tokenizarRegistros`) — nunca um `split` de linha seguido de um
  * `partir` de célula separados (rodada 1 da revisão: essa era a versão
@@ -70,16 +77,6 @@ const CABECALHOS_CREDITO = ['credito', 'valor credito', 'entrada', 'valor entrad
 //  Uma linha de SALDO ("SALDO ANTERIOR", "SALDO DO DIA") não é um
 // lançamento -- ver a regra completa no docblock de `linhaDeSaldo` abaixo.
 const DESCRICAO_DE_SALDO = /^saldo\b/i;
-
-/** Minúsculas, sem acento, sem pontuação — a chave de comparação de cabeçalho. */
-function normalizar(texto: string): string {
-  return texto
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
 
 //  Tamanho razoável para a FATIA de descrição que entra na identidade. O
 // `fitid` é `text` no banco (0067:70) -- sem limite de tipo -- mas um
@@ -109,7 +106,7 @@ const TAMANHO_MAXIMO_DA_FATIA_DE_IDENTIDADE = 80;
  * descrição do mesmo jeito, então a identidade continua estável.
  */
 function normalizarParaIdentidade(texto: string): string {
-  const fatia = normalizar(texto).replace(/ /g, '-');
+  const fatia = normalizarDescricao(texto).replace(/ /g, '-');
   return fatia.slice(0, TAMANHO_MAXIMO_DA_FATIA_DE_IDENTIDADE).replace(/^-+|-+$/g, '');
 }
 
@@ -322,7 +319,7 @@ function valorDoCsv(bruto: string, numeroDaLinha: number): number {
 }
 
 function acharColuna(cabecalho: string[], candidatos: string[]): number {
-  return cabecalho.findIndex((c) => candidatos.includes(normalizar(c)));
+  return cabecalho.findIndex((c) => candidatos.includes(normalizarDescricao(c)));
 }
 
 export function lerExtratoCsv(texto: string, contaId: string): LinhaDeExtrato[] {
