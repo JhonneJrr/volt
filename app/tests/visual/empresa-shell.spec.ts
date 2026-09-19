@@ -1,4 +1,13 @@
 import { expect, test } from 'playwright/test';
+import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+
+// `/__preview/empresa` monta a casca com `gerir_pessoas` — o mesmo predicado
+// que `itensParaNav(true)` recebe. Derivar daqui em vez de cravar o número:
+// a fase Contas funde Pendências em Contas e o número cai de 14 para 13, e um
+// número cravado transforma isso em "teste vermelho que ninguém entende"
+// (T20, rede da absorção, ponto d).
+// A contagem sozinha é vácua — a âncora NOMEADA abaixo é quem prova QUEM são.
+const ESPERADOS = itensParaNav(true).length;
 
 // ── A bifurcação do botão "Menu" (Tarefa 6) ─────────────────────────────────
 // `/__preview/empresa` é `semSessao`, e nesse ramo `AppShellEmpresa` renderiza
@@ -40,15 +49,10 @@ test('os catorze itens da navegação estão visíveis ao mesmo tempo', async ({
   await page.goto('/__preview/empresa');
 
   const itens = page.locator('[data-nav-empresa] a');
-  // 14 desde a fase Suporte (14/09) — eram 13 desde a fase Faturamento
-  // (07/09), 12 desde a fase Contratos (05/09), 11 desde a fase Vendas
-  // (04/09), 10 desde a fase Comercial (03/09), 9 desde a Task 16
-  // (Análises), 8 desde a Task 8 (Contas), 7 desde a Task 4 (A pagar/A
-  // receber/Conferência viraram um item só, "Pendências") — antes eram 9
-  // (por outro motivo).
-  await expect(itens).toHaveCount(14);
+  await expect(itens).toHaveCount(ESPERADOS);
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
-  for (let i = 0; i < 14; i += 1) {
+  await expect(page.getByRole('link', { name: 'Contas' })).toBeVisible();
+  for (let i = 0; i < ESPERADOS; i += 1) {
     await expect(itens.nth(i)).toBeVisible();
   }
 });
@@ -144,7 +148,7 @@ test('cada item de navegação tem pelo menos 44px de altura, na coluna ≥1024p
 
     const itens = page.locator('[data-nav-empresa] a');
     const total = await itens.count();
-    expect(total).toBe(14); // 14 desde a fase Suporte (14/09) — 13 desde a fase Faturamento (07/09) — 12 desde a fase Contratos (05/09) — 11 desde a fase Vendas (04/09) — 10 desde a fase Comercial (03/09) — 9 desde a Task 16 (Análises) — 8 desde a Task 8 (Contas) — 7 desde a Task 4 (Pendências absorveu 3 itens).
+    expect(total).toBe(ESPERADOS);
     await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
     for (let i = 0; i < total; i += 1) {
       const caixa = await itens.nth(i).boundingBox();

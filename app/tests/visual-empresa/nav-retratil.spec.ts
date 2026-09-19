@@ -8,11 +8,24 @@
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real.
  */
 import { expect, test } from 'playwright/test';
+import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const EMPRESA_ID = 'empresa-nav-retratil';
 const CHAVE = 'volt.nav.empresa.recolhida';
+
+// `/empresa/*` monta a nav com `gerir_pessoas` -- o mesmo predicado que
+// `itensParaNav(true)` recebe (ver `beforeEach` abaixo). Derivar daqui em vez
+// de cravar o número: a fase Contas funde Pendências em Contas e o número cai
+// de 14 para 13, e um número cravado transforma isso em "teste vermelho que
+// ninguém entende" (T20, rede da absorção, ponto d).
+const ESPERADOS = itensParaNav(true).length;
+
+/** O item usado como cobaia de rótulo/foco. T23 troca para 'Contas' quando
+ *  Pendências for absorvida — `rede-da-absorcao.spec.ts` recusa um rótulo que
+ *  não esteja mais na nav. */
+const ITEM_DO_FOCO = 'Pendências';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
@@ -37,10 +50,10 @@ test('sem nada no localStorage: barra ABERTA, 256px, 14 itens com rótulo visív
   expect(caixa!.width).toBeLessThanOrEqual(262);
 
   const itens = nav.locator('a');
-  // 14 desde a fase Suporte (14/09) — a contagem sozinha é satisfeita por
-  // QUALQUER item novo, então a âncora nomeada abaixo prova que é
-  // especificamente "Faturamento" o 13º, não outra coisa.
-  await expect(itens).toHaveCount(14);
+  // A contagem sozinha é satisfeita por QUALQUER item novo, então a âncora
+  // nomeada abaixo prova que é especificamente "Faturamento" um deles, não
+  // outra coisa.
+  await expect(itens).toHaveCount(ESPERADOS);
   await expect(nav.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   // Rótulo visível de verdade (não só no DOM) — é o que separa Aberta de Trilha.
   await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
@@ -101,7 +114,7 @@ test('foco de teclado num item da Trilha revela o tooltip com o nome', async ({ 
   await page.getByRole('button', { name: 'Recolher navegação' }).click();
   await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
 
-  const dica = page.locator('[data-nav-empresa] [data-dica]', { hasText: 'Pendências' });
+  const dica = page.locator('[data-nav-empresa] [data-dica]', { hasText: ITEM_DO_FOCO });
   await expect(dica).toHaveCount(1);
   // `not.toBeInViewport()` NÃO basta aqui: `toBeInViewport()` mede só
   // interseção geométrica com o viewport (IntersectionObserver), e um
@@ -118,13 +131,13 @@ test('foco de teclado num item da Trilha revela o tooltip com o nome', async ({ 
   // acende `:focus-visible` para isso (só para foco vindo de teclado de
   // verdade), então o CSS (`group-focus-visible:opacity-100`) nunca dispararia
   // e o teste mentiria sobre o gatilho real. `Tab` de verdade é o que a pessoa
-  // faz. O foco está no botão "Expandir navegação" (acabou de ser clicado);
-  // três `Tab` chegam em "Pendências" — 3º item de `itensParaNav`
-  // (Painel, Lançamentos, Pendências…, `itensDeNavegacao.ts`).
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Pendências' })).toBeFocused();
+  // faz. O foco está no botão "Expandir navegação" (acabou de ser clicado); N
+  // `Tab`s chegam no item medido, onde N é a posição dele em `itensParaNav`
+  // (1-based).
+  const passos = itensParaNav(true).findIndex((i) => i.rotulo === ITEM_DO_FOCO) + 1;
+  expect(passos).toBeGreaterThan(0); // âncora positiva: o item existe na nav
+  for (let i = 0; i < passos; i += 1) await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: ITEM_DO_FOCO })).toBeFocused();
   await expect(dica).toBeVisible();
 });
 
@@ -258,8 +271,8 @@ test('com o ACESSOR localStorage lançando em pleno uso, recolher a nav não que
   await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
   await expect.poll(async () => (await nav.boundingBox())!.width).toBeLessThanOrEqual(52);
 
-  // …e a nav segue íntegra: os 13 links continuam no DOM e nomeados.
-  await expect(nav.locator('a')).toHaveCount(14);
+  // …e a nav segue íntegra: os links continuam no DOM e nomeados.
+  await expect(nav.locator('a')).toHaveCount(ESPERADOS);
   await expect(nav.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Pendências' })).toBeVisible();
 });

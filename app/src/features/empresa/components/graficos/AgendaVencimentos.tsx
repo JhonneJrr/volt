@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { cn } from '../../../../components/ui';
 import { diasAteVencer, seloDeVencimento } from '../../../../lib/aging';
 import { formatBRL, hojeBrasilISO, paraData } from '../../../../lib/format';
-import { paths } from '../../../../routes/paths';
+import { destinoDeTitulo } from '../../destinoDeTitulo';
 import type { TituloEmAberto } from '../../../../types';
 
 export interface AgendaVencimentosProps {
@@ -65,7 +65,7 @@ export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
         return (
           <li key={t.id}>
             <Link
-              to={`${paths.empresaPendencias}?aba=${entrada ? 'receber' : 'pagar'}`}
+              to={destinoDeTitulo(entrada ? 'receber' : 'pagar')}
               aria-label={`${t.descricao || 'Sem descrição'}, ${entrada ? 'a receber' : 'a pagar'}, ${selo}, ${quanto}`}
               className={cn(
                 'relative flex min-h-11 w-full items-center gap-3 rounded-glass-sm py-2 pr-2 text-left',

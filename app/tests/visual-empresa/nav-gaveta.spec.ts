@@ -15,6 +15,10 @@ import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const EMPRESA_ID = 'empresa-nav-gaveta';
 
+/** O item usado como cobaia de rótulo (T20, rede da absorção, ponto d). T23
+ *  troca para 'Contas' quando Pendências for absorvida. */
+const ITEM_DO_FOCO = 'Pendências';
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
@@ -197,7 +201,7 @@ test('com "recolhida" persistido true no localStorage, a Gaveta ainda mostra o t
   // `<span data-dica>` do tooltip incondicionalmente (só o CSS de REVELAÇÃO
   // é `lg:`-gated) — o MESMO texto "Pendências" existe duas vezes no DOM
   // abaixo de `lg:`, e só uma delas é a visível.
-  const rotuloVisivel = nav.getByRole('link', { name: 'Pendências' }).locator('span:not([data-dica])');
+  const rotuloVisivel = nav.getByRole('link', { name: ITEM_DO_FOCO }).locator('span:not([data-dica])');
   await expect(rotuloVisivel).toBeVisible();
 
   // Pílula = 60×36px; a variante 'trilha' seria 40×44px — a largura já

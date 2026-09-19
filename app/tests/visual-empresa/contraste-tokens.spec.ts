@@ -459,6 +459,21 @@ const SAIDA_VENCE_EM_4_DIAS: Transacao = {
   atualizado_em: '',
 };
 
+/**
+ * 🔴 ONDE O TOKEN `--alerta` É MEDIDO — ponto (b) do inventário da absorção
+ * (T20, rede da absorção).
+ *
+ * `FaixaDeAging` é o ÚNICO uso de `--alerta` como TEXTO PLANO no app inteiro,
+ * e este par (rota, seletor) é a única cobertura AA dele. A absorção da fase
+ * Contas (T23) move a faixa de `PendenciasPage` para `ContasPage`: quando
+ * isso acontecer, TROQUE A ROTA AQUI — uma linha — e nada mais.
+ * `rede-da-absorcao.spec.ts` (projeto `unit`) falha em segundos se esta
+ * constante apontar para uma rota que virou redirect.
+ */
+const ROTA_DA_FAIXA_DE_AGING = '/__preview/empresa-pendencias';
+const SELETOR_DA_FAIXA_DE_AGING = 'h3.text-alerta';
+const ANCORA_DA_FAIXA_DE_AGING = '[data-pendencias]';
+
 for (const tema of ['claro', 'escuro'] as const) {
   test(`Pendências: contraste AA de --alerta na faixa de aging (tema ${tema})`, async ({ page }) => {
     await definirTema(page, tema);
@@ -476,8 +491,8 @@ for (const tema of ['claro', 'escuro'] as const) {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(itens) });
     });
 
-    await page.goto('/__preview/empresa-pendencias');
-    await expect(page.locator('[data-pendencias]')).toBeVisible();
+    await page.goto(ROTA_DA_FAIXA_DE_AGING);
+    await expect(page.locator(ANCORA_DA_FAIXA_DE_AGING)).toBeVisible();
     // Default é a sub-aba "Pagar" -- o mesmo tipo do título mockado.
     await expect(page.getByText('Título na faixa vence-em-5')).toBeVisible(); // âncora positiva
 
@@ -493,7 +508,7 @@ for (const tema of ['claro', 'escuro'] as const) {
       tema,
       medidos,
       'FaixaDeAging "vence em até 5 dias" (alerta sobre bg-base)',
-      'h3.text-alerta',
+      SELETOR_DA_FAIXA_DE_AGING,
     );
 
     test.info().annotations.push({ type: `contraste-pendencias-${tema}`, description: medidos.join(' | ') });
