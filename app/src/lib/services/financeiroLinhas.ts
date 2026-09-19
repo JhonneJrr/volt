@@ -274,6 +274,23 @@ function retornoVazio(rpc: string, oQue: string): ErroDeTitulo {
   return new ErroDeTitulo(RETORNO_VAZIO, `${rpc} respondeu sem ${oQue}`);
 }
 
+/**
+ * O retorno escalar de `saldo_efetivado_da_conta` (0068, bloco 6) — `numeric`,
+ * que pode chegar string. A função faz `coalesce(..., 0)` nas três parcelas,
+ * então nulo ou não-número aqui é defeito de contrato: erro claro, nunca um
+ * "saldo anterior R$ 0,00" que parece dado.
+ */
+export function mapearSaldoEfetivado(retorno: unknown): number {
+  //  Só número ou string numérica: `Number([])` é 0 e `Number(true)` é 1 —
+  //  um corpo de forma errada viraria "saldo" sem erro nenhum.
+  if ((typeof retorno !== 'number' && typeof retorno !== 'string') || retorno === '') {
+    throw retornoVazio('saldo_efetivado_da_conta', 'o saldo');
+  }
+  const n = Number(retorno);
+  if (!Number.isFinite(n)) throw retornoVazio('saldo_efetivado_da_conta', 'um saldo numerico');
+  return n;
+}
+
 function objetoDe(retorno: unknown, rpc: string): Record<string, unknown> {
   if (typeof retorno !== 'object' || retorno === null || Array.isArray(retorno)) {
     throw retornoVazio(rpc, 'o objeto de resultado');

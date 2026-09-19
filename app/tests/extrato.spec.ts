@@ -4,7 +4,15 @@
  * desconto), lancamento direto pelo valor, e titulo com baixa NUNCA duas vezes.
  */
 import { expect, test } from 'playwright/test';
-import { montarExtrato, pendentesDaConta } from '../src/lib/extrato';
+import {
+  conferirComOBanco,
+  corteDoExtrato,
+  montarExtrato,
+  pendentesDaConta,
+  separarAgendados,
+  vesperaDe,
+} from '../src/lib/extrato';
+import { mapearSaldoEfetivado } from '../src/lib/services/financeiroLinhas';
 import type { BaixaDoExtrato, MovimentoDireto } from '../src/lib/extrato';
 import type { TituloEmAberto } from '../src/types';
 
@@ -70,4 +78,36 @@ test('12.4: o pendente da conta vem pelo SALDO, na janela, e saldo zerado fica d
   expect(linhas.map((l) => l.chave)).toEqual(['p:p1']);
   expect(linhas[0].valor).toBe(200);
   expect(linhas[0].situacao).toBe('pendente');
+});
+
+// ── Rodada 2: saldo anterior, corte em hoje, agendados e a conferencia ──
+
+test('12.4: a vespera atravessa mes e ano; o corte e o fim da janela, nunca depois de hoje', () => {
+  expect(vesperaDe('2026-09-01')).toBe('2026-08-31');
+  expect(vesperaDe('2026-01-01')).toBe('2025-12-31');
+  expect(vesperaDe('2028-03-01')).toBe('2028-02-29');
+  expect(corteDoExtrato({ dataFim: '2026-09-30' }, '2026-09-16')).toBe('2026-09-16');
+  expect(corteDoExtrato({ dataFim: '2026-08-31' }, '2026-09-16')).toBe('2026-08-31');
+});
+
+test('12.4: o que tem data depois do corte vira AGENDADO e fica fora da conferencia', () => {
+  const linhas = montarExtrato({
+    baixas: [],
+    diretos: [direto({ id: 'hoje', data: '2026-09-16', valor: 10 }), direto({ id: 'amanha', data: '2026-09-17', valor: 99 })],
+  });
+  const { movimentos, agendados } = separarAgendados(linhas, '2026-09-16');
+  expect(movimentos.map((l) => l.chave)).toEqual(['d:hoje']);
+  expect(agendados.map((l) => [l.chave, l.situacao])).toEqual([['d:amanha', 'agendada']]);
+  // Conferencia: 100 + 10 = 110 fecha; o agendado (99) nao entra.
+  expect(conferirComOBanco(100, movimentos, 110)).toEqual({ calculadoCentavos: 11000, fecha: true });
+  expect(conferirComOBanco(100, movimentos, 209).fecha).toBe(false);
+});
+
+test('12.4: saldo do banco nulo ou nao numerico e ERRO, nunca R$ 0,00', () => {
+  // Ancora positiva: string do PostgREST vira numero.
+  expect(mapearSaldoEfetivado('1450.00')).toBe(1450);
+  expect(mapearSaldoEfetivado(0)).toBe(0);
+  expect(() => mapearSaldoEfetivado(null)).toThrow(/saldo_efetivado_da_conta/);
+  expect(() => mapearSaldoEfetivado('abc')).toThrow(/saldo_efetivado_da_conta/);
+  expect(() => mapearSaldoEfetivado([])).toThrow(/saldo_efetivado_da_conta/);
 });

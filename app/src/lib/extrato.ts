@@ -35,7 +35,7 @@ export interface LinhaDoExtrato {
   categoria_id: UUID | null;
   /** Sempre positivo; o sinal é o `tipo`. Efetivado: o que andou. Pendente: o SALDO. */
   valor: number;
-  situacao: 'efetivada' | 'pendente';
+  situacao: 'efetivada' | 'pendente' | 'agendada';
   nasceuDe: string;
 }
 
@@ -143,10 +143,74 @@ export function pendentesDaConta(
       data: t.data,
       descricao: t.descricao,
       setor_id: t.setor_id,
+      //  ⚠️ NULO DE PROPÓSITO, e não por "sem categoria": a view
+      //  `titulos_em_aberto` (0068, bloco 8C) NÃO projeta `categoria_id`, e a
+      //  0068 está em produção — imutável. A tela mostra só o setor ("—" sem
+      //  ele). Trazer a categoria exige coluna nova na view, numa migration
+      //  nova, fora desta tarefa.
       categoria_id: null,
       valor: t.saldo,
       situacao: 'pendente' as const,
       nasceuDe: 'Título em aberto',
     }))
     .sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+}
+
+// ── Rodada 2: o extrato FECHA com o banco — saldo anterior, movimentos, saldo final ──
+//
+// O modelo de mercado do extrato bancário: SALDO ANTERIOR → movimentos →
+// SALDO FINAL, e saldo final = saldo anterior + movimentos. Os dois saldos são
+// do BANCO (`saldo_efetivado_da_conta`, 0068 bloco 6); a soma dos movimentos
+// aqui é só a CONFERÊNCIA de que as linhas listadas fecham com eles.
+//
+// 🔴 DECISÃO (rodada 2): a janela do SALDO corta em HOJE. O bloco 1 apura o
+// efetivado até `v_hoje` (hoje no calendário do espaço), e o saldo final do
+// extrato tem de ser o mesmo número para a mesma conta. Movimento efetivado
+// com data DEPOIS de hoje (lançamento pré-datado, baixa agendada) aparece À
+// PARTE, como "Agendado", e NÃO entra no saldo final de hoje. Janela que
+// termina antes de hoje (futuro "mês passado") termina no próprio fim.
+
+/** O dia anterior a `iso` (`YYYY-MM-DD`), por aritmética UTC — sem fuso de máquina. */
+export function vesperaDe(iso: string): string {
+  const [a, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
+/** O último dia que entra no SALDO FINAL: o fim da janela, mas nunca depois de hoje. */
+export function corteDoExtrato(janela: { dataFim: string }, hojeISO: string): string {
+  return janela.dataFim < hojeISO ? janela.dataFim : hojeISO;
+}
+
+/** Separa o que já andou (até o corte) do que está agendado (depois do corte). */
+export function separarAgendados(
+  linhas: readonly LinhaDoExtrato[],
+  corte: string,
+): { movimentos: LinhaDoExtrato[]; agendados: LinhaDoExtrato[] } {
+  return {
+    movimentos: linhas.filter((l) => l.data <= corte),
+    agendados: linhas
+      .filter((l) => l.data > corte)
+      .map((l) => ({ ...l, situacao: 'agendada' as const }))
+      .sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0)),
+  };
+}
+
+/** Soma COM SINAL (entrada +, saída −), em centavos inteiros. Só para conferência. */
+export function somaAssinadaEmCentavos(linhas: readonly LinhaDoExtrato[]): number {
+  return linhas.reduce((s, l) => s + Math.round(l.valor * 100) * (l.tipo === 'entrada' ? 1 : -1), 0);
+}
+
+/**
+ * A conferência do extrato: saldo anterior (do banco) + movimentos até o corte
+ * deve dar o saldo final (do banco). Quando NÃO fecha — uma perna parou no teto
+ * de 1.000 linhas, ou o banco mudou entre as leituras —, a tela diz isso em vez
+ * de mostrar três números que não se somam.
+ */
+export function conferirComOBanco(
+  anterior: number,
+  movimentos: readonly LinhaDoExtrato[],
+  final: number,
+): { calculadoCentavos: number; fecha: boolean } {
+  const calculadoCentavos = Math.round(anterior * 100) + somaAssinadaEmCentavos(movimentos);
+  return { calculadoCentavos, fecha: calculadoCentavos === Math.round(final * 100) };
 }

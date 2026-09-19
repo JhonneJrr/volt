@@ -1,11 +1,25 @@
 import { useId, useMemo, useState } from 'react';
-import { CheckCircle2, Clock } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Clock } from 'lucide-react';
 import { CLASSE_SELECT_VIDRO, GlassCard, Input, cn } from '../../../../components/ui';
 import { formatBRL, formatDiaMes, hojeBrasilISO } from '../../../../lib/format';
 import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
-import { montarExtrato, pendentesDaConta } from '../../../../lib/extrato';
+import {
+  conferirComOBanco,
+  corteDoExtrato,
+  montarExtrato,
+  pendentesDaConta,
+  separarAgendados,
+  vesperaDe,
+} from '../../../../lib/extrato';
 import type { LinhaDoExtrato } from '../../../../lib/extrato';
-import { useCategorias, useContas, useExtratoDaConta, useSetores, useTitulosEmAberto } from '../../../../lib/hooks';
+import {
+  useCategorias,
+  useContas,
+  useExtratoDaConta,
+  useSaldoEfetivadoDaConta,
+  useSetores,
+  useTitulosEmAberto,
+} from '../../../../lib/hooks';
 import { OPCOES_DE_PERIODO, janelaDoPeriodo } from '../../../../lib/periodoDoExtrato';
 import type { PeriodoDoExtrato } from '../../../../lib/periodoDoExtrato';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
@@ -28,8 +42,18 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
  * Os títulos PENDENTES da conta ficam numa seção separada, marcada
  * "Pendente", pelo SALDO da view `titulos_em_aberto` — nunca o face.
  *
- * NENHUM TOTAL: o extrato lista; o saldo é o bloco 1, do banco. Cada perna
- * respeita o teto de 1.000 linhas do PostgREST e a tela DIZ quando bate nele.
+ * 🔴 O EXTRATO FECHA (rodada 2, modelo de mercado do extrato bancário):
+ * SALDO ANTERIOR → movimentos → SALDO FINAL. Os dois saldos vêm do BANCO
+ * (`saldo_efetivado_da_conta`, 0068 bloco 6): o anterior na VÉSPERA do início
+ * da janela, o final no CORTE. O corte é HOJE (nunca depois): o bloco 1 apura
+ * até `v_hoje`, e o saldo final daqui é o mesmo número para a mesma conta.
+ * Movimento efetivado com data depois de hoje aparece à parte, como
+ * "Agendado", fora do saldo final. `conferirComOBanco` confere que as linhas
+ * fecham com os dois saldos, e a tela avisa quando não fecham (teto de linhas).
+ * A paridade real com a função SQL mora em `tests/extrato-paridade-banco.spec.ts`.
+ *
+ * Cada lista respeita o teto de 1.000 linhas do PostgREST e a tela DIZ, lista
+ * por lista (movimentos e pendentes), quando bate nele.
  *
  * Data de negócio: a janela sai de `hojeBrasilISO()` (fuso de São Paulo) por
  * `janelaDoPeriodo`, pura — nunca `new Date()` do navegador.
@@ -43,11 +67,12 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
 
 const TETO_DO_POSTGREST = 1000;
 
-type Situacao = 'todas' | 'efetivadas' | 'pendentes';
+type Situacao = 'todas' | 'efetivadas' | 'agendadas' | 'pendentes';
 
 const OPCOES_DE_SITUACAO: { id: Situacao; rotulo: string }[] = [
   { id: 'todas', rotulo: 'Todas' },
   { id: 'efetivadas', rotulo: 'Efetivadas' },
+  { id: 'agendadas', rotulo: 'Agendadas' },
   { id: 'pendentes', rotulo: 'Pendentes' },
 ];
 
@@ -87,6 +112,16 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
     () => montarExtrato({ baixas: baixas.data ?? [], diretos: diretos.data ?? [] }),
     [baixas.data, diretos.data],
   );
+  const corte = corteDoExtrato(janela, hojeISO);
+  const vespera = vesperaDe(janela.dataInicio);
+  const saldoAnterior = useSaldoEfetivadoDaConta(contaAtual, vespera);
+  const saldoFinal = useSaldoEfetivadoDaConta(contaAtual, corte);
+  const { movimentos, agendados } = useMemo(() => separarAgendados(efetivadas, corte), [efetivadas, corte]);
+  const conferencia =
+    saldoAnterior.data !== undefined && saldoFinal.data !== undefined
+      ? conferirComOBanco(saldoAnterior.data, movimentos, saldoFinal.data)
+      : null;
+
   const pendentes = useMemo(
     () =>
       contaAtual === null
@@ -108,14 +143,21 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
       .toLocaleLowerCase('pt-BR')
       .includes(termo);
   };
-  const visiveisEfetivadas = situacao === 'pendentes' ? [] : efetivadas.filter(bate);
-  const visiveisPendentes = situacao === 'efetivadas' ? [] : pendentes.filter(bate);
+  const mostra = (s: Situacao) => situacao === 'todas' || situacao === s;
+  const visiveisMovimentos = mostra('efetivadas') ? movimentos.filter(bate) : [];
+  const visiveisAgendados = mostra('agendadas') ? agendados.filter(bate) : [];
+  const visiveisPendentes = mostra('pendentes') ? pendentes.filter(bate) : [];
 
-  const consultas = [baixas, diretos, pendentesAReceber, pendentesAPagar];
+  const consultas = [baixas, diretos, pendentesAReceber, pendentesAPagar, saldoAnterior, saldoFinal];
   const erro = contas.isError || (contaAtual !== null && consultas.some((q) => q.isError));
   const carregando = contas.isPending || (contaAtual !== null && consultas.some((q) => q.isPending));
-  const total = efetivadas.length + pendentes.length;
-  const bateuNoTeto = (baixas.data?.length ?? 0) >= TETO_DO_POSTGREST || (diretos.data?.length ?? 0) >= TETO_DO_POSTGREST;
+  //  O teto, LISTA POR LISTA: as duas pernas do extrato e as duas leituras de
+  //  pendentes (que vêm do espaço inteiro e são recortadas por conta aqui).
+  const tetoNosMovimentos =
+    (baixas.data?.length ?? 0) >= TETO_DO_POSTGREST || (diretos.data?.length ?? 0) >= TETO_DO_POSTGREST;
+  const tetoNosPendentes =
+    (pendentesAReceber.data?.length ?? 0) >= TETO_DO_POSTGREST ||
+    (pendentesAPagar.data?.length ?? 0) >= TETO_DO_POSTGREST;
 
   const nomeDaCategoriaESetor = (l: LinhaDoExtrato) =>
     [l.categoria_id ? categoriaPorId.get(l.categoria_id) : null, l.setor_id ? setorPorId.get(l.setor_id) : null]
@@ -211,15 +253,12 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
           </div>
         ) : contaAtual === null ? (
           <p className="text-sm text-text-secondary">Nenhuma conta ativa para mostrar o extrato.</p>
-        ) : total === 0 ? (
-          <p className="text-sm text-text-secondary">Nenhum movimento nesta conta no período escolhido.</p>
-        ) : visiveisEfetivadas.length + visiveisPendentes.length === 0 ? (
-          <p className="text-sm text-text-secondary">Nada no extrato bate com os filtros escolhidos.</p>
         ) : (
           <div data-rolagem-x className="overflow-x-auto">
             <table className="w-full min-w-[720px] border-collapse text-sm">
               <caption className="sr-only">
-                Movimentos da conta {nomeDaConta}, com a origem de cada um, e os títulos pendentes pelo saldo em aberto
+                Extrato da conta {nomeDaConta}: saldo anterior, movimentos com a origem de cada um e saldo final;
+                depois os agendados e os títulos pendentes pelo saldo em aberto
               </caption>
               <thead>
                 <tr>
@@ -237,9 +276,52 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
                   ))}
                 </tr>
               </thead>
-              {visiveisEfetivadas.length > 0 ? (
+              {mostra('efetivadas') ? (
                 <tbody>
-                  {visiveisEfetivadas.map((l) => (
+                  <LinhaDeSaldo marca="data-saldo-anterior" rotulo="Saldo anterior" data={vespera} valor={saldoAnterior.data} />
+                  {visiveisMovimentos.length > 0 ? (
+                    visiveisMovimentos.map((l) => (
+                      <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="px-2.5 py-3 text-sm text-text-secondary">
+                        {movimentos.length === 0
+                          ? 'Nenhum movimento efetivado nesta conta no período.'
+                          : 'Nada no extrato bate com a busca.'}
+                      </td>
+                    </tr>
+                  )}
+                  <LinhaDeSaldo marca="data-saldo-final" rotulo="Saldo final" data={corte} valor={saldoFinal.data} />
+                  {busca.trim() ? (
+                    <tr>
+                      <td colSpan={6} className="px-2.5 py-1.5 text-xs text-text-muted">
+                        Com a busca ativa, as linhas visíveis são parte do período; os dois saldos são do período inteiro.
+                      </td>
+                    </tr>
+                  ) : null}
+                  {conferencia && !conferencia.fecha ? (
+                    <tr>
+                      <td data-extrato-nao-fecha colSpan={6} className="px-2.5 py-2 text-xs text-negative">
+                        As linhas deste período não fecham com o saldo do banco (falta alguma linha na consulta).
+                        Os dois saldos acima são os do banco; encurte o período para ver todos os movimentos.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              ) : null}
+              {visiveisAgendados.length > 0 ? (
+                <tbody data-secao-agendados>
+                  <tr>
+                    <th
+                      colSpan={6}
+                      scope="colgroup"
+                      className="border-b border-border-glass bg-surface-sunken px-2.5 py-1.5 text-left font-dado text-[10px] font-semibold tracking-[0.12em] text-text-secondary uppercase"
+                    >
+                      Agendado · efetivado com data depois de hoje, fora do saldo final
+                    </th>
+                  </tr>
+                  {visiveisAgendados.map((l) => (
                     <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
                   ))}
                 </tbody>
@@ -264,15 +346,51 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
           </div>
         )}
 
-        {!erro && !carregando && total > 0 ? (
-          <p className="font-dado text-[11px] text-text-muted">
-            Mostrando {visiveisEfetivadas.length + visiveisPendentes.length} de {total}{' '}
-            {total === 1 ? 'linha' : 'linhas'} no período
-            {bateuNoTeto ? ' — a consulta parou no limite de 1.000 linhas; encurte o período para ver tudo' : ''}
-          </p>
+        {!erro && !carregando && contaAtual !== null ? (
+          <div className="flex flex-col gap-0.5 font-dado text-[11px] text-text-muted">
+            <p data-contagem-movimentos>
+              Movimentos: {visiveisMovimentos.length} de {movimentos.length} · agendados: {visiveisAgendados.length} de{' '}
+              {agendados.length}
+              {tetoNosMovimentos ? ' — a consulta de movimentos parou no limite de 1.000 linhas; encurte o período' : ''}
+            </p>
+            <p data-contagem-pendentes>
+              Pendentes: {visiveisPendentes.length} de {pendentes.length}
+              {tetoNosPendentes
+                ? ' — a consulta de pendentes parou no limite de 1.000 linhas; parte deles pode não estar aqui'
+                : ''}
+            </p>
+          </div>
         ) : null}
       </GlassCard>
     </section>
+  );
+}
+
+/** Saldo anterior / saldo final: número do BANCO, nunca soma do cliente. */
+function LinhaDeSaldo({
+  marca,
+  rotulo,
+  data,
+  valor,
+}: {
+  marca: 'data-saldo-anterior' | 'data-saldo-final';
+  rotulo: string;
+  data: string;
+  valor: number | undefined;
+}) {
+  return (
+    <tr {...{ [marca]: '' }} className="border-b border-border-glass-strong bg-surface-sunken/60">
+      <td className="px-2.5 py-2 font-dado text-xs whitespace-nowrap text-text-secondary">
+        <time dateTime={data}>{formatDiaMes(data)}</time>
+      </td>
+      <td colSpan={3} className="px-2.5 py-2 font-dado text-[10px] font-semibold tracking-[0.12em] text-text-secondary uppercase">
+        {rotulo}
+      </td>
+      <td data-saldo-valor className="num px-2.5 py-2 text-right font-dado font-bold whitespace-nowrap text-text-primary">
+        {valor === undefined ? '—' : formatBRL(valor)}
+      </td>
+      <td className="px-2.5 py-2 text-xs whitespace-nowrap text-text-muted">do banco</td>
+    </tr>
   );
 }
 
@@ -304,6 +422,10 @@ function Linha({ linha: l, categoriaESetor }: { linha: LinhaDoExtrato; categoria
         {l.situacao === 'efetivada' ? (
           <span className="inline-flex items-center gap-1 text-positive">
             <CheckCircle2 size={14} aria-hidden /> Efetivada
+          </span>
+        ) : l.situacao === 'agendada' ? (
+          <span className="inline-flex items-center gap-1 text-text-secondary">
+            <CalendarClock size={14} aria-hidden /> Agendada
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 text-alerta">

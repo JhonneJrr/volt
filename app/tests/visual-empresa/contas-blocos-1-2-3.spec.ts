@@ -35,6 +35,19 @@ const CONTAS = [
     cor: '#6d5efc', saldo_inicial: '1000.00', incluir_no_saldo_geral: true, arquivada: false, criado_em: '', atualizado_em: '' },
 ];
 
+/**
+ * `saldo_efetivado_da_conta('c1', ate)` do cenario do extrato: saldo inicial
+ * 1000; +305 em 05/09 (direto); -105 em 12/09 (baixa de 100 + 5 de juros);
+ * -40 em 25/09 (direto pre-datado, AGENDADO). Hoje e 16/09.
+ */
+function SALDO_DE_C1(ate: string): string {
+  let centavos = 100000;
+  if (ate >= '2026-09-05') centavos += 30500;
+  if (ate >= '2026-09-12') centavos -= 10500;
+  if (ate >= '2026-09-25') centavos -= 4000;
+  return (centavos / 100).toFixed(2);
+}
+
 async function montar(page: Page, escapou: string[] = []) {
   await bloquearRestNaoMockado(page, (u) => escapou.push(u));
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
@@ -47,6 +60,16 @@ async function montar(page: Page, escapou: string[] = []) {
   await page.route('**/rest/v1/rpc/espacos_onde_posso*', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  //  O saldo efetivado de UMA conta ate uma data (rodada 2): o saldo anterior e
+  //  o final do extrato. Filtro-aware em `p_ate`, `numeric` como string.
+  await page.route('**/rest/v1/rpc/saldo_efetivado_da_conta*', async (r) => {
+    const corpo = r.request().postDataJSON() as { p_conta?: string; p_ate?: string };
+    await r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(SALDO_DE_C1(corpo.p_ate ?? '')),
+    });
+  });
   await page.route('**/rest/v1/rpc/posicao_de_caixa*', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(POSICAO) }),
   );
@@ -393,6 +416,9 @@ for (const caso of [
 const DIRETOS = [
   { id: 'd1', conta_id: 'c1', tipo: 'entrada', data: '2026-09-05', descricao: 'Venda balcao', valor: '305.00',
     setor_id: null, categoria_id: null, origem: 'manual', transferencia_id: null, titulo_baixas: [] },
+  // Efetivado com data DEPOIS de hoje: aparece como AGENDADO, fora do saldo final.
+  { id: 'd2', conta_id: 'c1', tipo: 'saida', data: '2026-09-25', descricao: 'Debito agendado', valor: '40.00',
+    setor_id: null, categoria_id: null, origem: 'manual', transferencia_id: null, titulo_baixas: [] },
 ];
 const BAIXAS = [
   { id: 'b1', espaco_id: EMPRESA, transacao_id: 'p1', data_baixa: '2026-09-12', valor_principal: '100.00',
@@ -446,13 +472,29 @@ test('12.4: o extrato mostra o dinheiro que andou -- a baixa na data dela, com j
   await expect(p1).toContainText('Pendente');
   await expect(p1).not.toContainText('R$ 300,00');
 
-  // 🔴 A CONFERENCIA: saldo inicial + soma do extrato ate hoje = efetivado de
-  // `c1` no bloco 1, no MESMO mock.
+  // 🔴 O EXTRATO FECHA (rodada 2): SALDO ANTERIOR (do banco, na vespera da
+  // janela) + movimentos ate HOJE = SALDO FINAL (do banco, no corte de hoje)
+  // = o efetivado de `c1` no bloco 1.
+  const anterior = extrato.locator('[data-saldo-anterior]');
+  const final = extrato.locator('[data-saldo-final]');
+  await expect(anterior.locator('[data-saldo-valor]')).toHaveText('R$ 1.000,00');
+  await expect(anterior.locator('time')).toHaveAttribute('datetime', '2026-08-31');
+  await expect(final.locator('[data-saldo-valor]')).toHaveText('R$ 1.200,00');
+  await expect(final.locator('time')).toHaveAttribute('datetime', '2026-09-16');
   const centavos = await efetivadas.evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-centavos'))));
-  const somaDoExtrato = centavos.reduce((a, b) => a + b, 0);
-  expect(100000 + somaDoExtrato).toBe(120000);
+  expect(100000 + centavos.reduce((a, b) => a + b, 0)).toBe(120000);
   const caixaNoBloco1 = page.locator('[data-bloco="posicao"] li').filter({ hasText: 'Caixa' }).locator('[data-valor]');
   await expect(caixaNoBloco1).toHaveText('R$ 1.200,00');
+  await expect(extrato.locator('[data-extrato-nao-fecha]')).toHaveCount(0);
+  // O pedido do saldo anterior e do final foi ao BANCO, com as datas certas.
+  // O agendado (25/09) aparece A PARTE e nao entrou no saldo final de hoje.
+  const agendado = extrato.locator('[data-linha-extrato][data-situacao="agendada"]');
+  await expect(agendado).toHaveCount(1);
+  await expect(agendado).toContainText('Debito agendado');
+  await expect(agendado).toContainText('Agendada');
+  // As contagens, lista por lista.
+  await expect(extrato.locator('[data-contagem-movimentos]')).toContainText('Movimentos: 2 de 2 · agendados: 1 de 1');
+  await expect(extrato.locator('[data-contagem-pendentes]')).toContainText('Pendentes: 2 de 2');
 
   // Os controles do mockup (e), pelo nome acessivel, e o nome da conta na legenda.
   await expect(extrato.getByLabel('Conta')).toBeVisible();
@@ -469,6 +511,10 @@ test('12.4: o extrato mostra o dinheiro que andou -- a baixa na data dela, com j
   const pernaB = urls.diretos[0];
   expect(pernaB).toContain('efetivada=eq.true');
   expect(pernaB).toContain('data=lte.2026-09-30');
+  // Menor 3 da rodada 2: o extrato NAO corta transferencia -- e movimento de
+  // conta de verdade. Ancora: as duas URLs acima sao as do extrato.
+  expect(pernaB).not.toContain('transferencia_id=is.null');
+  expect(urls.baixas.find((u) => u.includes('conta_id=eq.c1'))).not.toContain('transferencia_id=is.null');
 
   // Filtro Situacao: so pendentes. Ancora: havia efetivadas antes.
   await extrato.getByLabel('Situação').selectOption('pendentes');

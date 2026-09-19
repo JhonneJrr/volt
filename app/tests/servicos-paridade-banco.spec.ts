@@ -75,6 +75,8 @@ import type { LinhaBaixa, LinhaTituloEmAberto } from '../src/types';
  */
 const SERVICOS = [
   'titulos', 'conciliacao', 'financeiro', 'transferencias', 'faturasDeCartao',
+  //  T21 rodada 2: o saldo anterior/final do extrato chama `saldo_efetivado_da_conta`.
+  'extrato',
 ] as const;
 const FONTES = Object.fromEntries(
   SERVICOS.map((s) => [s, readFileSync(new URL(`../src/lib/services/${s}.ts`, import.meta.url), 'utf8')]),
@@ -84,7 +86,7 @@ const FONTES = Object.fromEntries(
 const RPCS_ESPERADAS = [
   'abrir_conciliacao', 'baixar_titulo', 'estornar_baixa', 'fechar_conciliacao',
   'gerar_fatura_de_cartao', 'pagar_fatura_de_cartao', 'posicao_de_caixa',
-  'projecao_de_caixa', 'titulos_por_faixa', 'transferir_entre_contas',
+  'projecao_de_caixa', 'saldo_efetivado_da_conta', 'titulos_por_faixa', 'transferir_entre_contas',
 ];
 
 interface ChamadaRpc { servico: string; nome: string; chaves: string[] }

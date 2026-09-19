@@ -5,6 +5,7 @@ import {
   COLUNAS_TITULO_DA_BAIXA,
   mapearBaixaDoExtrato,
   mapearMovimentoDireto,
+  mapearSaldoEfetivado,
 } from './financeiroLinhas';
 import type { LinhaBaixaDoExtrato, LinhaMovimentoDireto } from './financeiroLinhas';
 import type { BaixaDoExtrato, MovimentoDireto } from '../extrato';
@@ -69,4 +70,18 @@ export async function listarMovimentosDiretosDaConta(
     .order('data', { ascending: false });
   if (error) throw error;
   return ((data ?? []) as unknown as LinhaMovimentoDireto[]).map(mapearMovimentoDireto);
+}
+
+/**
+ * O saldo efetivado de UMA conta até `ate` (inclusive) — a própria
+ * `saldo_efetivado_da_conta` (0068, bloco 6), que já tem grant para
+ * `authenticated` e copia o predicado da policy de `transacoes`. O extrato
+ * pede duas vezes: o SALDO ANTERIOR (véspera do início da janela) e o SALDO
+ * FINAL (o fim efetivo da janela). O número é do BANCO; o cliente não o
+ * reconstrói.
+ */
+export async function saldoEfetivadoDaConta(contaId: UUID, ate: string): Promise<number> {
+  const { data, error } = await supabase.rpc('saldo_efetivado_da_conta', { p_conta: contaId, p_ate: ate });
+  if (error) throw error;
+  return mapearSaldoEfetivado(data);
 }

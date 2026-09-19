@@ -2562,6 +2562,11 @@ export interface Database {
         Returns: TransferenciaRetorno;
       };
       /** 12.5 (0068, bloco 8B) -- saldo efetivado e projetado por conta. */
+      /** 12.4 (0068, bloco 6) -- saldo efetivado de UMA conta ate uma data; o extrato le o anterior e o final. */
+      saldo_efetivado_da_conta: {
+        Args: { p_conta: string; p_ate: string };
+        Returns: number | string;
+      };
       posicao_de_caixa: {
         Args: { p_espaco: string };
         Returns: PosicaoDeCaixaRetorno[];
