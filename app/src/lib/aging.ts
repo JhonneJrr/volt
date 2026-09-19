@@ -117,11 +117,17 @@ export type FaixaApurada<T> = Faixa<T> & { quantidade: number };
  * a pagar e a receber): os totais do mesmo id se somam em centavos inteiros —
  * são no máximo dez linhas já agregadas, não títulos.
  *
+ * 🔴 Título com SALDO ZERADO não entra em faixa nenhuma: a RPC filtra
+ * `where p.saldo > 0` (0068:1475) — "título com saldo zerado não é
+ * pendência" —, e a view `titulos_em_aberto` ainda devolve o título recém-
+ * liquidado com `saldo = 0` enquanto a pessoa olha a tela. O cliente segue a
+ * MESMA régua, senão a faixa listaria uma linha que o total do banco não conta.
+ *
  * Id desconhecido é descartado (nunca vira faixa sem rótulo). Item cuja faixa
  * o banco NÃO devolveu (o "hoje" do navegador e o do espaço divergem perto da
  * meia-noite) volta em `semFaixa`, para a tela mostrá-lo sem inventar total.
  */
-export function distribuirNasFaixasDoBanco<T extends { data: string }>(
+export function distribuirNasFaixasDoBanco<T extends { data: string; saldo: number }>(
   baldes: readonly BaldeDoBanco[],
   itens: readonly T[],
   hojeISO: string,
@@ -139,6 +145,7 @@ export function distribuirNasFaixasDoBanco<T extends { data: string }>(
   const porFaixa = new Map<FaixaId, T[]>();
   const semFaixa: T[] = [];
   for (const item of itens) {
+    if (!(item.saldo > 0)) continue;
     const id = faixaDe(diasAteVencer(item.data, hojeISO));
     if (!apurado.has(id)) {
       semFaixa.push(item);

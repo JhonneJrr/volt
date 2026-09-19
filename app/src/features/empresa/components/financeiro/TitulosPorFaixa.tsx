@@ -6,7 +6,7 @@ import type { BaldeDoBanco, FaixaApurada } from '../../../../lib/aging';
 import { formatBRL, hojeBrasilISO } from '../../../../lib/format';
 import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
 import { useMeuVinculo, useSetores, useTitulosEmAberto, useTitulosPorFaixa } from '../../../../lib/hooks';
-import { podeEditarTransacao } from '../../../../lib/permissoes';
+import { podeBaixarTitulo, podeEditarTransacao } from '../../../../lib/permissoes';
 import type { TituloEmAberto, Transacao } from '../../../../types';
 import type { NovoGastoInput } from '../../../gastos/useGastosData';
 import { FaixaDeAging } from '../FaixaDeAging';
@@ -42,11 +42,15 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
  *
  * Pendência é ATEMPORAL: não consome `useMesAtivo`.
  *
- * Gate FAIL-CLOSED: enquanto `useMeuVinculo` não resolve, ninguém recebe a
- * ação. ⚠️ A view não projeta `criado_por`, então o autor com
- * `editar_proprio` (sem `editar_alheio`) NÃO recebe a ação aqui — o dono e
- * quem tem `editar_alheio` recebem. É fail-closed de propósito: oferecer o
- * que talvez seja recusado é o defeito que o gate existe para evitar.
+ * DUAS PORTAS, DOIS GATES (T21 rodada 1), ambos FAIL-CLOSED enquanto
+ * `useMeuVinculo` não resolve:
+ * - o "Conferir" e o interruptor de pendência são BAIXA: aparecem por
+ *   `podeBaixarTitulo` — o espelho de `posso_no_setor(espaco, setor_do_titulo,
+ *   'baixar_titulo')`, que é a porta real da RPC `baixar_titulo` (0067).
+ *   Autoria (`criado_por`) não entra: não é alçada de baixa.
+ * - as células de descrição, data, valor e tipo são UPDATE em `transacoes`:
+ *   continuam por `podeEditarTransacao`. A view não projeta `criado_por`,
+ *   então ali o autor com só `editar_proprio` fica sem edição (fail-closed).
  *
  * Erro nunca vira R$ 0: um totalizador cuja RPC falhou diz "indisponível".
  */
@@ -110,6 +114,7 @@ export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoDesconferir, aoE
   const { data: setores } = useSetores(espacoId);
   const { vinculo, isPending: vinculoPending } = useMeuVinculo();
   const podeEditar = (t: Transacao) => !vinculoPending && podeEditarTransacao(t, vinculo, usuarioId);
+  const podeBaixar = (t: Transacao) => !vinculoPending && podeBaixarTitulo(vinculo, t);
 
   //  OS TOTAIS E AS FAIXAS vêm do banco, já somados sobre o SALDO.
   const faixasAPagar = useTitulosPorFaixa('saida');
@@ -163,6 +168,11 @@ export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoDesconferir, aoE
     const receber = titulosAReceber.data ?? [];
     const baldesPagar = faixasAPagar.data ?? [];
     const baldesReceber = faixasAReceber.data ?? [];
+    //  "Conferir" junta pagar e receber e os baldes somam em VALOR ABSOLUTO
+    //  (sem sinal): a pergunta dessa aba é "quanto dinheiro está esperando
+    //  conferência", o volume de trabalho — não o resultado. O líquido
+    //  (receber − pagar) é o terceiro totalizador do cabeçalho, e é lá que o
+    //  sinal mora. Mesma regra de `PendenciasPage`, que esta aba absorve.
     const conferir = [...pagar, ...receber].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
     return {
       pagar: distribuirNasFaixasDoBanco(baldesPagar, pagar, hojeISO),
@@ -229,7 +239,7 @@ export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoDesconferir, aoE
           rotulo="líquido"
           valor={liquido}
           carregando={faixasAPagar.isPending || faixasAReceber.isPending}
-          tom={liquido === null || liquido >= 0 ? 'positivo' : 'negativo'}
+          tom={liquido !== null && liquido < 0 ? 'negativo' : 'positivo'}
           testId="pendencias-total-liquido"
         />
       </div>
@@ -248,6 +258,7 @@ export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoDesconferir, aoE
             setores={setores}
             edicaoInline={edicaoInline}
             podeEditar={podeEditar}
+            podeBaixar={podeBaixar}
             saldoDe={saldoDe}
           />
         </EstadoDaBusca>
@@ -294,6 +305,7 @@ function PainelPorFaixas({
   setores,
   edicaoInline,
   podeEditar,
+  podeBaixar,
   saldoDe,
 }: {
   faixas: FaixaApurada<TituloEmAberto>[];
@@ -304,12 +316,13 @@ function PainelPorFaixas({
   setores: { id: string; nome: string }[] | undefined;
   edicaoInline: { aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void };
   podeEditar: (t: Transacao) => boolean;
+  podeBaixar: (t: Transacao) => boolean;
   saldoDe: (t: Transacao) => number;
 }) {
   const comum = { filtro: {}, acao, setores, edicaoInline, podeEditar, vazio };
 
   if (faixas.length === 0 && semFaixa.length === 0) {
-    return <ListaDeLancamentos {...comum} itensPreCarregados={[]} idDoTotal={idDoTotalBase} modoTitulo={{ saldoDe }} />;
+    return <ListaDeLancamentos {...comum} itensPreCarregados={[]} idDoTotal={idDoTotalBase} modoTitulo={{ saldoDe, podeBaixar }} />;
   }
 
   const totalGeral = faixas.reduce((s, f) => s + Math.round(f.total * 100), 0) / 100;
@@ -319,12 +332,34 @@ function PainelPorFaixas({
       {faixas.map((faixa) => (
         <div key={faixa.id} className="flex flex-col gap-2">
           <FaixaDeAging faixa={faixa} quantidade={faixa.quantidade} />
-          <ListaDeLancamentos
-            {...comum}
-            itensPreCarregados={faixa.itens.map(comoLinhaDaLista)}
-            idDoTotal={`${idDoTotalBase}-${faixa.id}`}
-            modoTitulo={{ saldoDe, total: faixa.total }}
-          />
+          {faixa.itens.length === 0 ? (
+            //  O banco apurou títulos nesta faixa e nenhuma linha chegou (a
+            //  lista parou no teto do PostgREST, ou a view e a RPC discordam
+            //  por um instante). NUNCA o texto de "nada em aberto": seria
+            //  mentira ao lado de um total maior que zero.
+            <GlassCard padding="none">
+              <p data-faixa-sem-linhas className="p-4 text-sm text-text-secondary">
+                O banco apurou {faixa.quantidade} {faixa.quantidade === 1 ? 'título' : 'títulos'} nesta faixa, mas as
+                linhas não couberam na consulta. O total acima é o do banco.
+              </p>
+            </GlassCard>
+          ) : (
+            <>
+              <ListaDeLancamentos
+                {...comum}
+                itensPreCarregados={faixa.itens.map(comoLinhaDaLista)}
+                idDoTotal={`${idDoTotalBase}-${faixa.id}`}
+                modoTitulo={{ saldoDe, podeBaixar, total: faixa.total }}
+              />
+              {faixa.itens.length < faixa.quantidade ? (
+                //  Menos linhas que a contagem do banco: diz quantas, e a soma
+                //  das linhas visíveis NUNCA aparece como total.
+                <p data-faixa-parcial className="font-dado text-[11px] text-text-muted">
+                  Mostrando {faixa.itens.length} de {faixa.quantidade} títulos desta faixa — o total é o do banco.
+                </p>
+              ) : null}
+            </>
+          )}
         </div>
       ))}
       {semFaixa.length > 0 ? (
@@ -334,7 +369,7 @@ function PainelPorFaixas({
             {...comum}
             itensPreCarregados={semFaixa.map(comoLinhaDaLista)}
             idDoTotal={`${idDoTotalBase}-sem-faixa`}
-            modoTitulo={{ saldoDe }}
+            modoTitulo={{ saldoDe, podeBaixar }}
           />
         </div>
       ) : null}
@@ -363,11 +398,19 @@ function Totalizador({
   tom: 'positivo' | 'negativo';
   testId: string;
 }) {
+  //  Menor 8 da revisão: número não apurado não tem cor de resultado — nem o
+  //  verde de "sobra", nem o vermelho de "falta". Tom neutro.
+  const tomReal = valor === null ? 'neutro' : tom;
   return (
     <div
+      data-tom={tomReal}
       className={cn(
         'flex-1 rounded-glass-sm p-3 font-dado text-xs',
-        tom === 'positivo' ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative',
+        tomReal === 'positivo'
+          ? 'bg-positive-soft text-positive'
+          : tomReal === 'negativo'
+            ? 'bg-negative-soft text-negative'
+            : 'border border-border-glass bg-surface text-text-secondary',
       )}
     >
       {rotulo}

@@ -29,6 +29,7 @@ import { expect, test } from 'playwright/test';
 import {
   ESCOPOS,
   PERMISSOES,
+  podeBaixarTitulo,
   podeEditarTransacao,
   podeOutorgar,
   ROTULO_ESCOPO,
@@ -390,4 +391,33 @@ test('o varredor esta lendo codigo de verdade (ancora)', () => {
       `${declaracao} deveria estar fora do CORPUS`,
     ).toBe(false);
   }
+});
+
+
+// ── T21 rodada 1: podeBaixarTitulo espelha posso_no_setor(..., 'baixar_titulo') ──
+
+test('podeBaixarTitulo: o dono baixa qualquer titulo; sem vinculo, ninguem baixa', () => {
+  const dono = { papel: 'dono' as const, permissoes: null, escopo: 'tudo', setorId: null };
+  // Ancora positiva: o dono passa, com e sem setor no titulo.
+  expect(podeBaixarTitulo(dono, { setor_id: 's1' })).toBe(true);
+  expect(podeBaixarTitulo(dono, { setor_id: null })).toBe(true);
+  // Fail-closed.
+  expect(podeBaixarTitulo(null, { setor_id: null })).toBe(false);
+});
+
+test('podeBaixarTitulo: o VERBO e a alcada -- sem baixar_titulo nao baixa, nem com editar_alheio', () => {
+  const com = { papel: 'financeiro' as const, permissoes: ['baixar_titulo' as const], escopo: 'setor', setorId: 's1' };
+  const sem = { papel: 'financeiro' as const, permissoes: ['editar_alheio' as const, 'editar_proprio' as const], escopo: 'tudo', setorId: 's1' };
+  expect(podeBaixarTitulo(com, { setor_id: 's1' })).toBe(true);
+  expect(podeBaixarTitulo(sem, { setor_id: 's1' })).toBe(false);
+  expect(podeBaixarTitulo(sem, { setor_id: null })).toBe(false);
+});
+
+test('podeBaixarTitulo: o ALCANCE -- setor nulo passa, escopo tudo passa, setor alheio nao', () => {
+  const doSetor = { papel: 'financeiro' as const, permissoes: ['baixar_titulo' as const], escopo: 'setor', setorId: 's1' };
+  const deTudo = { ...doSetor, escopo: 'tudo' };
+  expect(podeBaixarTitulo(doSetor, { setor_id: null })).toBe(true);
+  expect(podeBaixarTitulo(doSetor, { setor_id: 's1' })).toBe(true);
+  expect(podeBaixarTitulo(doSetor, { setor_id: 's2' })).toBe(false);
+  expect(podeBaixarTitulo(deTudo, { setor_id: 's2' })).toBe(true);
 });

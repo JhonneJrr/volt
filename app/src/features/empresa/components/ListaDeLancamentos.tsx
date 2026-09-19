@@ -141,6 +141,14 @@ export interface ListaDeLancamentosProps {
    */
   modoTitulo?: {
     saldoDe: (t: Transacao) => number;
+    /**
+     * T21 rodada 1: a porta da BAIXA é outra que a da edição. O "Conferir" e o
+     * interruptor de pendência são baixa/estorno (`baixar_titulo`, 0067), e
+     * aparecem por ESTE predicado — nunca por `podeEditar`, que espelha a
+     * policy de UPDATE de `transacoes` e continua governando as células de
+     * descrição, data, valor e tipo.
+     */
+    podeBaixar: (t: Transacao) => boolean;
     total?: number;
   };
 }
@@ -406,6 +414,10 @@ export function ListaDeLancamentos({
                 // linha, e os ramos `: (` de sempre desenham o texto.
                 const editavel = podeEditar ? podeEditar(t) : true;
                 const edicaoInline = editavel ? edicaoInlineDaLista : undefined;
+                // T21 rodada 1: em `modoTitulo` a ação e o interruptor seguem a
+                // porta da baixa; fora dele, a de edição (como sempre).
+                const baixavel = modoTitulo ? modoTitulo.podeBaixar(t) : editavel;
+                const interruptor = baixavel ? edicaoInlineDaLista : undefined;
                 return (
                   <li
                     key={t.id}
@@ -533,8 +545,10 @@ export function ListaDeLancamentos({
                           {ehEntrada ? '+' : '−'} {formatBRL(t.valor)}
                         </span>
                       )}
-                      {edicaoInline ? (
+                      {edicaoInline || interruptor ? (
                         <div className="flex items-center gap-1">
+                          {edicaoInline ? (
+                          <>
                           {/* Tipo: botão único que CICLA saída↔entrada (em vez
                               do par Saída/Entrada de `LinhaRapidaLancamento`)
                               — a linha da tabela tem menos largura que a
@@ -570,6 +584,10 @@ export function ListaDeLancamentos({
                               <ArrowDownCircle size={18} aria-hidden />
                             )}
                           </button>
+                          </>
+                          ) : null}
+                          {interruptor ? (
+                          <>
                           {/* Pendência: mesmo padrão `role="switch"` que
                               `LinhaRapidaLancamento` já usa na criação —
                               mesmos rótulos ("Ainda não foi recebido"/"Ainda
@@ -581,7 +599,7 @@ export function ListaDeLancamentos({
                             role="switch"
                             aria-checked={!t.efetivada}
                             aria-label={ehEntrada ? 'Ainda não foi recebido' : 'Ainda não foi pago'}
-                            onClick={() => edicaoInline.aoEditar(t.id, { pendente: t.efetivada })}
+                            onClick={() => interruptor.aoEditar(t.id, { pendente: t.efetivada })}
                             className={cn(
                               'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',
                               'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
@@ -592,6 +610,8 @@ export function ListaDeLancamentos({
                           >
                             {!t.efetivada ? <Clock size={18} aria-hidden /> : <CheckCircle2 size={18} aria-hidden />}
                           </button>
+                          </>
+                          ) : null}
                         </div>
                       ) : null}
                       {!modoTitulo && t.origem !== 'manual' ? (
@@ -620,7 +640,7 @@ export function ListaDeLancamentos({
                         </button>
                       </div>
                     ) : null}
-                    {acao && editavel ? (
+                    {acao && baixavel ? (
                       <Button type="button" variant="secondary" size="md" onClick={() => acao.aoClicar(t)}>
                         {acao.rotulo}
                       </Button>

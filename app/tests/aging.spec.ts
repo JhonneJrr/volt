@@ -96,8 +96,8 @@ test('distribuirNasFaixasDoBanco devolve em semFaixa o item cuja faixa o banco n
   const r = distribuirNasFaixasDoBanco(
     [{ faixa: 'a_vencer', quantidade: 1, total: 50 }],
     [
-      { id: 'a', data: '2026-10-30' },
-      { id: 'b', data: '2026-09-01' },
+      { id: 'a', data: '2026-10-30', saldo: 10 },
+      { id: 'b', data: '2026-09-01', saldo: 10 },
     ],
     '2026-09-16',
   );
@@ -105,4 +105,19 @@ test('distribuirNasFaixasDoBanco devolve em semFaixa o item cuja faixa o banco n
   expect(r.faixas[0].itens.map((i) => i.id)).toEqual(['a']);
   // ...e o outro nao sumiu: volta separado, sem total inventado.
   expect(r.semFaixa.map((i) => i.id)).toEqual(['b']);
+});
+
+test('distribuirNasFaixasDoBanco deixa de fora o titulo de saldo zerado -- a mesma regua da RPC (0068:1475)', () => {
+  const r = distribuirNasFaixasDoBanco(
+    [{ faixa: 'a_vencer', quantidade: 1, total: 50 }],
+    [
+      { id: 'vivo', data: '2026-10-30', saldo: 50 },
+      { id: 'liquidado', data: '2026-10-30', saldo: 0 },
+    ],
+    '2026-09-16',
+  );
+  // Ancora positiva: o titulo com saldo entrou...
+  expect(r.faixas[0].itens.map((i) => i.id)).toEqual(['vivo']);
+  // ...e o liquidado nao entrou em lugar nenhum.
+  expect(r.semFaixa).toEqual([]);
 });

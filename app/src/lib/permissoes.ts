@@ -265,3 +265,35 @@ export function podeEditarTransacao(
   return souAutor && verbos.includes('editar_proprio');
 }
 
+
+/**
+ * "Posso dar baixa NESTE título?" (T21 rodada 1) — o espelho de EXIBIÇÃO da
+ * porta real, a RPC `baixar_titulo` (0067), que recusa com `42501` quando
+ * `posso_no_setor(espaco, setor_do_titulo, 'baixar_titulo')` não é verdade.
+ * Espelha `posso_no_setor` (0060:594) perna por perna:
+ *
+ * 1. ALÇADA: dono, OU o verbo `baixar_titulo` no cargo;
+ * 2. ALCANCE: setor do título NULO passa (item sem setor não é de OUTRO
+ *    setor — o nulo dispensa a prova de setor, nunca a de verbo), escopo
+ *    `tudo` passa, ou o setor do título é o do PRÓPRIO vínculo.
+ *
+ * 🔴 NÃO olha `criado_por`: autoria não é alçada de baixa. E NÃO é
+ * `podeEditarTransacao` — aquela espelha a policy de UPDATE de `transacoes`,
+ * que é OUTRA porta.
+ *
+ * `vinculo === null` (carregando, erro, sem linha) é fail-closed.
+ */
+export function podeBaixarTitulo(
+  vinculo: {
+    papel: PapelEspaco | null;
+    permissoes: readonly Permissao[] | null;
+    escopo: string | null;
+    setorId: UUID | null;
+  } | null,
+  titulo: { setor_id: UUID | null },
+): boolean {
+  if (vinculo === null) return false;
+  const temAlcada = vinculo.papel === 'dono' || (vinculo.permissoes ?? []).includes('baixar_titulo');
+  if (!temAlcada) return false;
+  return titulo.setor_id === null || vinculo.escopo === 'tudo' || titulo.setor_id === vinculo.setorId;
+}
