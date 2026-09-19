@@ -10,8 +10,8 @@
  * Aqui cada uma vira uma frase em português, em dois segundos, antes de
  * qualquer projeto de browser rodar.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { expect, test } from 'playwright/test';
 import { itensParaNav } from '../src/features/empresa/itensDeNavegacao';
 import { paths } from '../src/routes/paths';
@@ -22,6 +22,54 @@ function lerFonte(...partes: string[]): string {
 }
 function lerTeste(...partes: string[]): string {
   return readFileSync(join(process.cwd(), 'tests', ...partes), 'utf8');
+}
+
+/**
+ * Recorta o objeto `{ path: paths.<chave>, ... }` inteiro de dentro de um
+ * texto de rotas (`router.tsx`), pelas chaves que o abrem e fecham -- INDEPENDENTE
+ * da ordem das propriedades dentro do objeto (rodada de conserto 1 da T20:
+ * o regex antigo exigia `path` imediatamente antes de `element`, e uma
+ * reordenação inofensiva das propriedades apagava o tripwire em silêncio).
+ * Conta chaves para achar a abertura (andando para tras a partir da marca
+ * `path: paths.<chave>`) e o fechamento correspondente (andando para frente),
+ * então quem chama procura o que precisar (`element: <Navigate`, por
+ * exemplo) DENTRO do recorte, não numa janela de caracteres depois de um
+ * ponto fixo do texto.
+ */
+function extrairObjetoDaRota(codigo: string, chave: string): string {
+  const marca = `path: paths.${chave}`;
+  const posMarca = codigo.indexOf(marca);
+  if (posMarca === -1) return '';
+
+  let inicio = -1;
+  let profundidade = 0;
+  for (let i = posMarca; i >= 0; i -= 1) {
+    if (codigo[i] === '}') profundidade += 1;
+    else if (codigo[i] === '{') {
+      if (profundidade === 0) {
+        inicio = i;
+        break;
+      }
+      profundidade -= 1;
+    }
+  }
+  if (inicio === -1) return '';
+
+  let fim = -1;
+  profundidade = 0;
+  for (let i = inicio; i < codigo.length; i += 1) {
+    if (codigo[i] === '{') profundidade += 1;
+    else if (codigo[i] === '}') {
+      profundidade -= 1;
+      if (profundidade === 0) {
+        fim = i + 1;
+        break;
+      }
+    }
+  }
+  if (fim === -1) return '';
+
+  return codigo.slice(inicio, fim);
 }
 
 test('(b) a medicao de --alerta aponta para uma rota que RENDERIZA a faixa, nao para um redirect', () => {
@@ -44,13 +92,23 @@ test('(b) a medicao de --alerta aponta para uma rota que RENDERIZA a faixa, nao 
   // bate, em NENHUM caso -- provado rodando a sonda negativa (rota trocada
   // para um redirect de verdade, `/__preview/empresa-pagar`, e o teste
   // continuou verde). Localizamos a CHAVE de `paths.ts` que corresponde a
-  // `rota` (mesma tecnica do teste (c) acima) e procuramos
-  // `paths.<chave>, element: <Navigate` -- o padrao literal que router.tsx
-  // de fato escreve.
+  // `rota` (mesma tecnica do teste (c) acima).
+  //
+  // 🔴 Rodada de conserto 1: a primeira versao deste conserto ainda exigia
+  // `path` imediatamente antes de `element` (`paths.<chave>\s*,\s*element:`)
+  // -- uma reordenacao inofensiva das duas propriedades dentro do MESMO
+  // objeto de rota apagava o tripwire sem ninguem notar. `extrairObjetoDaRota`
+  // recorta o objeto `{ ... }` inteiro pelas chaves (independente de ordem) e
+  // aqui so procuramos `element: <Navigate` DENTRO desse recorte.
   const router = lerFonte('routes', 'router.tsx');
   const chaveRota = Object.entries(paths).find(([, v]) => v === rota)?.[0];
   expect(chaveRota, `${rota} nao esta em paths.ts`).toBeTruthy();
-  const ehRedirect = new RegExp(`paths\\.${chaveRota}\\s*,\\s*element:\\s*<Navigate`).test(router);
+  const objetoDaRota = extrairObjetoDaRota(router, chaveRota!);
+  expect(
+    objetoDaRota,
+    `nao achei a entrada "path: paths.${chaveRota}" em router.tsx`,
+  ).toBeTruthy();
+  const ehRedirect = objetoDaRota.includes('element: <Navigate');
   expect(
     ehRedirect,
     `contraste-tokens.spec.ts mede --alerta em ${rota}, que virou REDIRECT. ` +
@@ -141,15 +199,104 @@ test('(d) o item medido pelo teste de foco por Tab existe e esta na posicao que 
   ).toBeGreaterThanOrEqual(0);
 });
 
+const RAIZ_SRC = join(process.cwd(), 'src');
+const CAMINHO_DESTINO_DE_TITULO = join(RAIZ_SRC, 'features', 'empresa', 'destinoDeTitulo.ts');
+const CAMINHO_PATHS = join(RAIZ_SRC, 'routes', 'paths.ts');
+const CAMINHO_ROUTER = join(RAIZ_SRC, 'routes', 'router.tsx');
+/**
+ * `destinoDeTitulo.ts` e a ÚNICA linha que constroi o deep link a proposito
+ * (e' a definicao); `paths.ts` so declara a rota-base; `router.tsx` monta
+ * `?aba=` nos REDIRECTS antigos, amarra ja coberta pelo ponto (c) -- varrer
+ * ele aqui de novo so duplicaria o mesmo achado com outra mensagem.
+ */
+const ARQUIVOS_EXCLUIDOS_DA_VARREDURA = new Set([CAMINHO_DESTINO_DE_TITULO, CAMINHO_PATHS, CAMINHO_ROUTER]);
+
+function arquivosFonte(dir: string): string[] {
+  const resultado: string[] = [];
+  for (const nome of readdirSync(dir)) {
+    const caminho = join(dir, nome);
+    if (statSync(caminho).isDirectory()) {
+      resultado.push(...arquivosFonte(caminho));
+    } else if (nome.endsWith('.ts') || nome.endsWith('.tsx')) {
+      resultado.push(caminho);
+    }
+  }
+  return resultado;
+}
+
+/**
+ * Padroes de montagem MANUAL do deep link de um titulo pendente (rodada de
+ * conserto 1 da T20) -- os tres exemplos do briefing do orquestrador:
+ *
+ * 1. `${paths.empresaPendencias}` INTERPOLADO num template literal -- monta
+ *    string a partir do path. Uso legitimo (`itensDeNavegacao.ts`) e so
+ *    `para: paths.empresaPendencias,` -- referencia direta, sem `${...}`,
+ *    nao bate aqui.
+ * 2. A rota cravada por extenso (`'/empresa/pendencias'`), contornando
+ *    `paths.ts` de vez.
+ * 3. `paths.empresaPendencias` seguido de perto por `?aba=` construido a
+ *    mao (cobre concatenacao com `+`, alem do template literal do padrao 1).
+ *
+ * 🔴 DELIBERADAMENTE NAO uso `?aba=` sozinho como padrao: medido que ele
+ * aparece, legitimo, em `ComercialPage.tsx`, `OrcamentoPage.tsx`,
+ * `PedidosDoEspaco.tsx` (sub-aba de Orcamento, nao de Pendencias),
+ * `HierarquiaPage.tsx`, `VendasPage.tsx`, `ContratosPage.tsx` e no proprio
+ * `PendenciasPage.tsx` (que LE `?aba=` da propria URL via `useSearchParams`,
+ * nao monta link nenhum). Um padrao bare `?aba=` marcaria todos esses como
+ * culpados por vacuidade -- a amarra tem que ser sobre CONSTRUIR o link de
+ * TITULO, nao sobre qualquer uso do parametro `aba`.
+ */
+const PADROES_DE_MONTAGEM_MANUAL: readonly RegExp[] = [
+  /\$\{paths\.empresaPendencias\}/,
+  /['"`]\/empresa\/pendencias\b/,
+  /paths\.empresaPendencias[\s\S]{0,60}\?aba=/,
+];
+
+/**
+ * Remove comentario de bloco (`/* ... *\/`, cobre os docblocks extensos deste
+ * projeto) e de linha (`//...`) antes de aplicar os padroes acima --
+ * SEM ISSO, `TopbarEmpresa.tsx` acende falso-positivo: o docblock dela cita
+ * `` `/empresa/pendencias` `` em PROSA, como exemplo de rota mais longa que
+ * `/empresa` ao explicar a ordem do `.find()`, nao como URL montada em
+ * codigo. Medido rodando a varredura sem este filtro (ver relatorio da T20,
+ * rodada de conserto 1).
+ */
+function semComentarios(codigo: string): string {
+  return codigo.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
 test('(e) o destino de um titulo pendente sai de UMA funcao, e a Agenda usa ela', () => {
   // Ancora positiva: a funcao devolve os tres deep links de hoje.
   expect(destinoDeTitulo('pagar')).toBe(`${paths.empresaPendencias}?aba=pagar`);
   expect(destinoDeTitulo('receber')).toBe(`${paths.empresaPendencias}?aba=receber`);
   expect(destinoDeTitulo('conferir')).toBe(`${paths.empresaPendencias}?aba=conferir`);
 
-  // E a Agenda NAO monta mais a URL a mao — senao a T23 troca a funcao e o
-  // Painel continua mandando a pessoa para uma tela que nao existe mais.
+  const definicao = lerFonte('features', 'empresa', 'destinoDeTitulo.ts');
+  expect(definicao).toContain('export function destinoDeTitulo(');
+
+  // Varredura RECURSIVA de app/src -- nao mais so AgendaVencimentos.tsx.
+  const todos = arquivosFonte(RAIZ_SRC);
+  // Ancora positiva dupla: (1) a varredura de fato ACHA o arquivo da
+  // definicao -- prova que os caminhos de exclusao nao estao digitados
+  // errado (um caminho errado faria a exclusao ser vacua); (2) o CONTEUDO
+  // dele bate em pelo menos um padrao -- prova que os padroes nao estao tao
+  // estreitos a ponto de nunca acender em codigo real.
+  expect(todos).toContain(CAMINHO_DESTINO_DE_TITULO);
+  expect(PADROES_DE_MONTAGEM_MANUAL.some((p) => p.test(semComentarios(definicao)))).toBe(true);
+
+  const culpados = todos
+    .filter((caminho) => !ARQUIVOS_EXCLUIDOS_DA_VARREDURA.has(caminho))
+    .filter((caminho) =>
+      PADROES_DE_MONTAGEM_MANUAL.some((p) => p.test(semComentarios(readFileSync(caminho, 'utf8')))),
+    )
+    .map((caminho) => relative(RAIZ_SRC, caminho));
+  expect(
+    culpados,
+    `arquivo(s) montando o deep link de titulo pendente na mao, fora de destinoDeTitulo.ts: ${culpados.join(', ')}`,
+  ).toEqual([]);
+
+  // E o chamador conhecido continua chamando a funcao (nao so "nao monta na mao" --
+  // de fato USA destinoDeTitulo, senao a Agenda ficaria sem link nenhum).
   const agenda = lerFonte('features', 'empresa', 'components', 'graficos', 'AgendaVencimentos.tsx');
   expect(agenda).toContain('destinoDeTitulo(');
-  expect(agenda).not.toContain('?aba=');
 });
