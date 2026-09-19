@@ -11,10 +11,14 @@ import type { Transacao } from '../types';
 
 export type FaixaId = 'a_vencer' | 'vence_em_5' | 'vencido_30' | 'vencido_60' | 'vencido_60_mais';
 
-export interface Faixa {
+/** Uma faixa de vencimento com os itens que caíram nela. Genérica no item:
+ *  a conta usa só `data` (e o número que `valorDe` escolhe), e amarrá-la a
+ *  `Transacao` inteira obrigava todo chamador a carregar quinze campos que ela
+ *  não lê -- foi o que quebrou quando `pendentes` virou `TituloEmAberto` (0067). */
+export interface Faixa<T = Transacao> {
   id: FaixaId;
   rotulo: string;
-  itens: Transacao[];
+  itens: T[];
   total: number;
 }
 
@@ -53,19 +57,32 @@ export function seloDeVencimento(dias: number): string {
 }
 
 /**
- * Agrupa `itens` pendentes nas faixas de vencimento, somando `valor` em
- * **centavos inteiros** (nunca float direto -- 0.1 + 0.2 não é 0.3) e
- * devolvendo as faixas na ordem de urgência decrescente, omitindo as vazias.
+ * Agrupa `itens` pendentes nas faixas de vencimento, somando o número que
+ * `valorDe` escolhe em **centavos inteiros** (nunca float direto -- 0.1 + 0.2
+ * não é 0.3) e devolvendo as faixas na ordem de urgência decrescente,
+ * omitindo as vazias.
+ *
+ * 🔴 `valorDe` é OBRIGATÓRIO de propósito (T16, 0067). Desde a baixa parcial,
+ * um título tem DOIS números: o valor de FACE (`valor`) e o que AINDA se deve
+ * (`saldo`, que vem pronto da view `titulos_em_aberto`). O defeito da fase foi
+ * justamente somar face por omissão -- um título de R$ 1.000 com R$ 300 já
+ * recebidos aparecia como R$ 1.000 no aging. Sem default, cada chamador diz
+ * em voz alta qual número soma, e quem passa `TituloEmAberto` passa
+ * `(t) => t.saldo`.
  */
-export function agruparPorFaixa(itens: Transacao[], hojeISO: string): Faixa[] {
-  const porFaixa = new Map<FaixaId, { itens: Transacao[]; centavos: number }>();
+export function agruparPorFaixa<T extends { data: string }>(
+  itens: readonly T[],
+  hojeISO: string,
+  valorDe: (item: T) => number,
+): Faixa<T>[] {
+  const porFaixa = new Map<FaixaId, { itens: T[]; centavos: number }>();
 
   for (const item of itens) {
     const dias = diasAteVencer(item.data, hojeISO);
     const id = faixaDe(dias);
     const atual = porFaixa.get(id) ?? { itens: [], centavos: 0 };
     atual.itens.push(item);
-    atual.centavos += Math.round(item.valor * 100);
+    atual.centavos += Math.round(valorDe(item) * 100);
     porFaixa.set(id, atual);
   }
 

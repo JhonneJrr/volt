@@ -244,11 +244,11 @@ export function gastoPorSetor(
 
 /** Fim do mês, saldo projetado a partir dos títulos ainda pendentes (Task 7). */
 export interface ProjecaoMes {
-  /** Em reais: `saldoAtual + aReceber − aPagar`. */
+  /** Em reais: `saldoAtual + aReceber − aPagar`, com os dois últimos em SALDO, não em face. */
   saldoProjetado: number;
-  /** Em reais: soma dos pendentes `entrada` que contam nesta projeção. */
+  /** Em reais: soma do SALDO dos pendentes `entrada` que contam nesta projeção -- nunca o valor de face (0067). */
   aReceber: number;
-  /** Em reais: soma dos pendentes `saida` que contam nesta projeção. */
+  /** Em reais: soma do SALDO dos pendentes `saida` que contam nesta projeção -- nunca o valor de face (0067). */
   aPagar: number;
 }
 
@@ -270,7 +270,11 @@ export interface ProjecaoMes {
  * arquivo.
  */
 export function projecaoFimDoMes(
-  pendentes: ReadonlyArray<Pick<Transacao, 'valor' | 'tipo' | 'data' | 'efetivada'>>,
+  //  🔴 `saldo`, NUNCA `valor` (0067). `valor` é o valor de FACE e não carrega
+  // a baixa: um título de R$ 1.000 com R$ 300 já recebidos aparecia como
+  // R$ 1.000 a receber, e nenhum dos quatro campos de antes sabia disso. Quem
+  // resolve o saldo é `services/titulos.listarTitulosEmAberto`.
+  pendentes: ReadonlyArray<Pick<Transacao, 'tipo' | 'data' | 'efetivada'> & { saldo: number }>,
   saldoAtual: number,
   dataInicio: string,
   fimDoMes: string,
@@ -281,8 +285,8 @@ export function projecaoFimDoMes(
     if (p.efetivada) continue;
     if (p.data > fimDoMes) continue;
     if (p.data >= dataInicio) continue;
-    if (p.tipo === 'entrada') aReceberCent += emCentavos(p.valor);
-    else aPagarCent += emCentavos(p.valor);
+    if (p.tipo === 'entrada') aReceberCent += emCentavos(p.saldo);
+    else aPagarCent += emCentavos(p.saldo);
   }
   const saldoProjetadoCent = emCentavos(saldoAtual) + aReceberCent - aPagarCent;
   return {

@@ -32,6 +32,7 @@
  */
 import { expect, test } from 'playwright/test';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
+import { interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 
 // Congela o relógio no mês dos mocks: `LancamentosPage` recorta pelo MÊS
 // CORRENTE (`periodoDoMesCorrente`) — sem isto o teste apodrece sozinho
@@ -176,6 +177,22 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
       body: JSON.stringify(filtrarPorQuery(url, itens)),
     });
   });
+
+  //  T16 (0067): a Agenda do Painel lê a view `titulos_em_aberto`, não mais
+  // `transacoes?efetivada=eq.false`. A view é projeção da MESMA tabela: lida a
+  // cada pedido a partir de `itens`, o lançamento criado abaixo aparece nela
+  // sem baixa nenhuma (`saldo === valor`), como no banco.
+  await interceptarTitulosEmAberto(page, () =>
+    itens
+      .filter((t) => !t.efetivada)
+      .map((t) => ({
+        id: String(t.id),
+        tipo: t.tipo as 'entrada' | 'saida',
+        data: String(t.data),
+        valor: Number(t.valor),
+        descricao: String(t.descricao ?? ''),
+      })),
+  );
 
   // --- 1) Cria a entrada, pela linha rápida (Task 2) ---
   await page.goto('/__preview/empresa-lancamentos');

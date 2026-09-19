@@ -54,6 +54,66 @@ export async function interceptarPerfilAcesso(
   });
 }
 
+/** Um título em aberto como o teste o descreve -- `valor` é o FACE, `saldo` o que ainda se deve. */
+export interface TituloEmAbertoDoMock {
+  id: string;
+  tipo: 'entrada' | 'saida';
+  data: string;
+  valor: number;
+  /** Omitido = título sem baixa nenhuma (`saldo === valor`). */
+  saldo?: number;
+  descricao?: string;
+  setor_id?: string | null;
+  efetivada?: boolean;
+  transferencia_id?: string | null;
+}
+
+// `public.titulos_em_aberto` (0068, bloco 8C) -- a leitura que o Painel e as
+// Análises passaram a fazer na T16 (`useTitulosEmAberto`, um pedido por tipo).
+// Filtra `tipo` e `efetivada` como o PostgREST filtraria, e devolve os dois
+// `numeric` (`valor`, `saldo`) como STRING, que é como o `select` de view
+// chega de verdade (`types/titulo.ts`, convenção numeric) -- um mock que
+// devolvesse `number` esconderia a conversão de `financeiroLinhas.ts`.
+//
+// `titulos` pode ser uma FUNÇÃO: lida a cada pedido, é o que deixa um teste
+// que cria o lançamento no meio do caminho ver a view acompanhar a tabela.
+//
+// `aoChamar` existe para o teste que AUDITA a chamada (quantas vezes, com que
+// filtro): sem ele, registrar esta rota tiraria a chamada do registro.
+export async function interceptarTitulosEmAberto(
+  page: Page,
+  titulos: TituloEmAbertoDoMock[] | (() => TituloEmAbertoDoMock[]),
+  aoChamar?: (url: URL) => void,
+): Promise<void> {
+  await page.route('**/rest/v1/titulos_em_aberto*', (route) => {
+    const url = new URL(route.request().url());
+    aoChamar?.(url);
+    const tipo = url.searchParams.get('tipo');
+    const efetivada = url.searchParams.get('efetivada');
+    const semTransferencia = url.searchParams.get('transferencia_id') === 'is.null';
+    const linhas = (typeof titulos === 'function' ? titulos() : titulos)
+      .map((t) => ({
+        id: t.id,
+        espaco_id: 'usuario-mock',
+        setor_id: t.setor_id ?? null,
+        conta_id: 'c1',
+        tipo: t.tipo,
+        data: t.data,
+        descricao: t.descricao ?? `Título ${t.id}`,
+        valor: t.valor.toFixed(2),
+        saldo: (t.saldo ?? t.valor).toFixed(2),
+        efetivada: t.efetivada ?? false,
+        fornecedor_id: null,
+        transferencia_id: t.transferencia_id ?? null,
+      }))
+      .filter((l) => !tipo || `eq.${l.tipo}` === tipo)
+      .filter((l) => !efetivada || `eq.${l.efetivada}` === efetivada)
+      .filter((l) => !semTransferencia || l.transferencia_id === null)
+      .sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(linhas) });
+  });
+}
+
 /** scrollWidth do documento excede a largura da janela em mais de 1px? */
 export async function temOverflowHorizontal(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

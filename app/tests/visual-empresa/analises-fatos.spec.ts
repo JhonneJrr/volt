@@ -12,7 +12,8 @@
  * ordem inversa de registro).
  */
 import { expect, test } from 'playwright/test';
-import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { formatBRL } from '../../src/lib/format';
+import { interceptarPerfilAcesso, interceptarRest, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 // Congela o relógio em agosto/2026 -- o mês ativo (memória de 6 meses, "mês
@@ -149,6 +150,35 @@ test('falha de rede diz que falhou — nunca pinta zero como se fosse apuracao',
   await expect(alerta).toBeVisible();
   // Ancora positiva acima; so entao o negativo.
   await expect(page.getByTestId('analises-veredito')).toHaveCount(0);
+});
+
+// T16 (0067): os sinais de caixa das Analises leem o SALDO da view
+// `titulos_em_aberto`. Titulo a receber de R$ 1.000 que ja recebeu R$ 300,
+// vencido em julho (antes do mes ativo): a receber R$ 700, faixa R$ 700.
+test('T16: aging e a receber mostram o SALDO -- R$ 1.000 com R$ 300 recebidos aparece como R$ 700', async ({ page }) => {
+  await interceptarTitulosEmAberto(page, [
+    { id: 't-parcial', tipo: 'entrada', data: '2026-07-20', valor: 1000, saldo: 700, descricao: 'Cliente parcial' },
+  ]);
+  await page.goto('/empresa/analises');
+  const caixa = page.getByTestId('analises-caixa');
+  //  ANCORA POSITIVA: o titulo chegou e caiu numa faixa.
+  await expect(caixa).toContainText('1 título');
+  await expect(caixa).toContainText(`A receber: ${formatBRL(700)}`);
+  //  Relogio em 25/08: o titulo de 20/07 venceu ha 36 dias.
+  await expect(caixa.getByRole('listitem')).toHaveText([/Vencido há até 60 dias/]);
+  await expect(caixa.getByRole('listitem').first()).toContainText(formatBRL(700));
+  //  ...e o valor de face nao aparece em lugar nenhum do bloco.
+  await expect(caixa).not.toContainText(formatBRL(1000));
+});
+
+test('T16: falha em titulos_em_aberto diz que falhou -- nunca pinta a receber zerado', async ({ page }) => {
+  await page.route('**/rest/v1/titulos_em_aberto*', (rota) => rota.fulfill({ status: 500, body: '{}' }));
+  await page.goto('/empresa/analises');
+  const alerta = page.getByRole('alert');
+  await expect(alerta).toBeVisible();
+  await expect(alerta).toContainText('Não consegui carregar os fatos do período');
+  // Ancora positiva acima; so entao o negativo.
+  await expect(page.getByTestId('analises-caixa')).toHaveCount(0);
 });
 
 test('quem tem escopo recortado ve a explicacao do recorte, nao um vazio mudo', async ({ page }) => {

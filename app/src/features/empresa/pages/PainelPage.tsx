@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, CalendarRange, Sparkles } from 'lucide-react';
 import { cn, GlassCard } from '../../../components/ui';
 import { formatBRL, periodoDoMes } from '../../../lib/format';
-import { useTransacoes } from '../../../lib/hooks';
+import { useTitulosEmAberto, useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { projecaoFimDoMes, resultado, serieMensal } from '../../../lib/agregacao';
 import { itensDaFita } from '../../../lib/fitaCaixa';
@@ -75,7 +75,7 @@ function useContagemAnimada(alvoCentavos: number, pronto: boolean): number {
  * componentes que as Tasks 2 e 6 já deixaram prontos (`useMesAtivo`,
  * `serieMensal`, `RioFluxo`).
  *
- * CINCO queries de `useTransacoes`, cada uma com seu próprio gate de
+ * TRÊS queries de `useTransacoes` e DUAS de `useTitulosEmAberto`, cada uma com seu próprio gate de
  * `isPending`/`isError` -- mesma disciplina do `CartaoTotal` (`DrePage.tsx`)
  * e do Painel anterior: nunca um "R$ 0,00" fabricado enquanto o dado ainda
  * está em voo ou falhou.
@@ -84,8 +84,9 @@ function useContagemAnimada(alvoCentavos: number, pronto: boolean): number {
  *   o fim do mês ativo -- o bloco "Acumulado em {ano}" abaixo de "Saídas do mês".
  * - `janela`: os 6 meses terminando no mês ativo (mês ativo − 5 até o fim do
  *   mês ativo) -- alimenta `RioFluxo` (via `serieMensal`) e `FitaCaixa`.
- * - `aPagar`/`aReceber`: os pendentes (`efetivada: false`) de cada tipo --
- *   mesclados e ordenados por `data` para `AgendaVencimentos`.
+ * - `aPagar`/`aReceber`: os títulos em aberto de cada tipo (`useTitulosEmAberto`,
+ *   T16/0067), com o SALDO já resolvido pela view -- mesclados e ordenados por
+ *   `data` para `AgendaVencimentos` e somados por `projecaoFimDoMes`.
  */
 export function PainelPage() {
   const { ano, mes: mesAtivo, periodo, mesReferencia } = useMesAtivo();
@@ -102,8 +103,13 @@ export function PainelPage() {
 
   const transacoesDoMes = useTransacoes({ dataInicio: periodo.dataInicio, dataFim: periodo.dataFim });
   const janela = useTransacoes({ dataInicio: inicioJanela, dataFim: periodo.dataFim });
-  const aPagar = useTransacoes({ tipo: 'saida', efetivada: false });
-  const aReceber = useTransacoes({ tipo: 'entrada', efetivada: false });
+  //  0067 (T16): a projeção e a agenda somam SALDO, não valor de face --
+  // `useTitulosEmAberto` devolve o título com o saldo já resolvido pela view
+  // `titulos_em_aberto` (`services/titulos.ts`), já sem efetivada e sem perna
+  // de transferência. `useTransacoes({ efetivada: false })` NÃO serve mais
+  // aqui: `Transacao` não carrega a baixa, e o total sairia `NaN`.
+  const aPagar = useTitulosEmAberto('saida');
+  const aReceber = useTitulosEmAberto('entrada');
   // Ajustes pós-teste (02/09), item D: QUINTA query -- 1º de janeiro do ano
   // ativo até o fim do mês ativo, para o bloco "Acumulado em {ano}" do hero.
   // Não reaproveita `janela` de propósito: ela cobre 6 meses e um ano tem

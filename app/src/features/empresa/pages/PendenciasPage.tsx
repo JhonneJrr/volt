@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { GlassCard, cn } from '../../../components/ui';
-import { agruparPorFaixa } from '../../../lib/aging';
+import { agruparPorFaixa, type Faixa } from '../../../lib/aging';
 import { formatBRL, hojeBrasilISO } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { useAtualizarTransacao, useMeuVinculo, useSetores, useTransacoes } from '../../../lib/hooks';
@@ -163,12 +163,15 @@ export function PendenciasPage() {
   const liquido = Math.round((totalAReceber - totalAPagar) * 100) / 100;
 
   const hojeISO = useMemo(hojeBrasilISO, []);
+  //  ⚠️ `(t) => t.valor` é o valor de FACE, e aqui é dito em voz alta (T16):
+  // esta página ainda lê `Transacao`, que não carrega a baixa. Quem a troca
+  // pelo saldo é a `ContasPage` (T23), que absorve esta página inteira.
   const faixasPagar = useMemo(
-    () => agruparPorFaixa(pendentesSaida.data ?? [], hojeISO),
+    () => agruparPorFaixa(pendentesSaida.data ?? [], hojeISO, (t) => t.valor),
     [pendentesSaida.data, hojeISO],
   );
   const faixasReceber = useMemo(
-    () => agruparPorFaixa(pendentesEntrada.data ?? [], hojeISO),
+    () => agruparPorFaixa(pendentesEntrada.data ?? [], hojeISO, (t) => t.valor),
     [pendentesEntrada.data, hojeISO],
   );
   // "Conferir" mescla as duas queries acima (mesmo `ordem: 'asc'`, refeito
@@ -179,7 +182,7 @@ export function PendenciasPage() {
     () => [...(pendentesSaida.data ?? []), ...(pendentesEntrada.data ?? [])].sort((a, b) => (a.data < b.data ? -1 : 1)),
     [pendentesSaida.data, pendentesEntrada.data],
   );
-  const faixasConferir = useMemo(() => agruparPorFaixa(itensConferir, hojeISO), [itensConferir, hojeISO]);
+  const faixasConferir = useMemo(() => agruparPorFaixa(itensConferir, hojeISO, (t) => t.valor), [itensConferir, hojeISO]);
 
   // Achado da revisão (ver docblock): cada sub-aba só depende das query(ies)
   // que a alimentam -- "Conferir" mescla as duas, então só termina de
@@ -332,7 +335,7 @@ function PainelPorFaixas({
   edicaoInline,
   podeEditar,
 }: {
-  faixas: ReturnType<typeof agruparPorFaixa>;
+  faixas: Faixa<Transacao>[];
   vazio: string;
   idDoTotalBase: string;
   acao: { rotulo: string; aoClicar: (t: { id: string }) => void };

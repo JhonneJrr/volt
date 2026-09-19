@@ -5,8 +5,8 @@ import {
   numerosVisiveis,
   type EntradaDosFatos,
 } from '../src/features/empresa/analises/fatosDoPeriodo';
-import { formatPercent } from '../src/lib/format';
-import type { Transacao } from '../src/types';
+import { formatBRL, formatPercent } from '../src/lib/format';
+import type { TituloEmAberto, Transacao } from '../src/types';
 
 function t(p: Partial<Transacao>): Transacao {
   return {
@@ -121,4 +121,35 @@ test('numerosVisiveis lista o que a tela pinta, formatado em pt-BR', () => {
   expect(visiveis.length).toBeGreaterThan(3);
   expect(visiveis.some((v) => v.includes('100.000'))).toBe(true);
   expect(visiveis.some((v) => v.includes('60.000'))).toBe(true);
+});
+
+// ── T16 (0067): o aging e a projecao das Analises leem SALDO, nunca face ──────
+// O cenario da prova: titulo de R$ 1.000 que ja recebeu R$ 300 -- deve R$ 700.
+function tituloParcial(p: Partial<TituloEmAberto> = {}): TituloEmAberto {
+  return {
+    id: 'tp', espaco_id: 'e', setor_id: null, conta_id: 'c', tipo: 'entrada',
+    data: '2026-07-10', descricao: 'Cliente X', valor: 1000, saldo: 700,
+    efetivada: false, fornecedor_id: null, transferencia_id: null, ...p,
+  };
+}
+
+test('T16: o aging soma o SALDO -- titulo de 1000 com 300 baixados cai na faixa por 700', () => {
+  const f = montarFatosDoPeriodo(entrada({ pendentes: [tituloParcial()] }));
+  //  ANCORA POSITIVA: o titulo ENTROU numa faixa (senao o total seria de nada).
+  expect(f.faixas).toHaveLength(1);
+  expect(f.faixas[0].quantidade).toBe(1);
+  expect(f.faixas[0].total).toBe(700);
+  //  ...e nao pelo valor de face.
+  expect(f.faixas[0].total).not.toBe(1000);
+});
+
+test('T16: a projecao das Analises soma o SALDO, e o numero visivel e 700', () => {
+  //  Venceu em julho, antes do mes ativo (agosto): e a janela que a projecao conta.
+  const f = montarFatosDoPeriodo(entrada({ pendentes: [tituloParcial()] }));
+  expect(f.aReceber).toBe(700);
+  const visiveis = numerosVisiveis(f);
+  //  ANCORA POSITIVA: o saldo aparece na lista do que a tela pinta...
+  expect(visiveis).toContain(formatBRL(700));
+  //  ...e o valor de face nao aparece em lugar nenhum.
+  expect(visiveis).not.toContain(formatBRL(1000));
 });

@@ -43,7 +43,8 @@ import { projecaoFimDoMes } from '../src/lib/agregacao';
  * 🔴 `fkVirarCascade` SAIU junto: ela media o MODO SILENCIOSO de um defeito que
  * deixou de existir, e um teste permanente que adultera o schema e convite a
  * falso verde.
- * O P4 continua medindo o comportamento antigo: `projecaoFimDoMes` so muda na T16.
+ * O P4 VIROU DE SINAL NA T16: `projecaoFimDoMes` passou a receber `saldo` (vindo
+ * PRONTO da view `titulos_em_aberto`) e nao mais `valor`, e o teste prova o conserto.
  *
  * O CENARIO E SEMPRE O MESMO: titulo de R$ 1.000, baixa parcial de R$ 300,
  * saldo de R$ 700.
@@ -413,33 +414,27 @@ test('P3 (consertado): `cancelar_fatura` RECUSA a fatura cujo titulo tem baixa, 
 
 // ── P4 -- a projecao do cliente (`app/src/lib/agregacao.ts:280-284`) ────────
 
-test('P4: `projecaoFimDoMes` soma o VALOR DE FACE -- mostra R$ 1.000 a receber num titulo que ja recebeu R$ 300 e so deve R$ 700', async () => {
+test('P4 (consertado): `projecaoFimDoMes` soma o SALDO -- R$ 700 no titulo de R$ 1.000 que ja recebeu R$ 300', () => {
   //  Sem banco: e funcao pura. `dataInicio` e o dia 1 do mes ativo e o titulo
   // venceu ANTES dele -- a unica janela que `projecaoFimDoMes` conta.
   const dataInicio = '2026-09-01';
   const fimDoMes = '2026-09-30';
-  const face = { valor: 1000, tipo: 'entrada' as const, data: '2026-08-10', efetivada: false };
+  //  A linha da view traz os DOIS numeros (`TituloEmAberto`): face 1000, saldo
+  // 700. Carregar o `valor` aqui e o que da dente a assercao final -- sem ele,
+  // uma volta para `p.valor` daria `NaN`, nao 1000.
+  const titulo = { valor: 1000, saldo: 700, tipo: 'entrada' as const, data: '2026-08-10', efetivada: false };
 
   //  ANCORA POSITIVA 1: o titulo ENTRA na janela (se nao entrasse, todo numero
   // abaixo seria zero e o teste passaria sobre o nada).
-  const hoje = projecaoFimDoMes([face], 0, dataInicio, fimDoMes);
-  expect(hoje.aReceber).toBe(1000);
-  expect(hoje.saldoProjetado).toBe(1000);
+  const p = projecaoFimDoMes([titulo], 0, dataInicio, fimDoMes);
+  expect(p.aReceber).toBe(700);
+  expect(p.saldoProjetado).toBe(700);
 
   //  ANCORA POSITIVA 2: `efetivada: true` zera -- a perna `if (p.efetivada)
-  // continue` esta viva.
-  expect(projecaoFimDoMes([{ ...face, efetivada: true }], 0, dataInicio, fimDoMes).aReceber).toBe(0);
+  // continue` continua viva.
+  expect(projecaoFimDoMes([{ ...titulo, efetivada: true }], 0, dataInicio, fimDoMes).aReceber).toBe(0);
 
-  //  O NUMERO CERTO seria o SALDO (700), nao o face (1000). Hoje a funcao nao
-  // tem como saber: ela so recebe `valor` e `efetivada`, e nenhum dos dois
-  // carrega a baixa.
-  const SALDO_CORRETO = 700;
-  expect(hoje.aReceber).not.toBe(SALDO_CORRETO);
-
-  //  E o que o MODELO ANTIGO mostrava: no desenho de hoje em producao, uma
-  // reducao de titulo baixa `transacoes.valor` para 700 e a mesma funcao acerta.
-  // A regressao esta na mudanca de significado de `valor`, nao na funcao.
-  expect(projecaoFimDoMes([{ ...face, valor: 700 }], 0, dataInicio, fimDoMes).aReceber).toBe(
-    SALDO_CORRETO,
-  );
+  //  E O DEFEITO MEDIDO NA PROVA NAO VOLTA: o valor de FACE (1000) nao e mais
+  // o que a funcao soma.
+  expect(p.aReceber).not.toBe(1000);
 });

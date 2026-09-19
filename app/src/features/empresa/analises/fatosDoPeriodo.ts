@@ -8,7 +8,7 @@ import {
   type PontoMensal,
 } from '../../../lib/agregacao';
 import { formatBRL, formatPercent } from '../../../lib/format';
-import type { Transacao, UUID } from '../../../types';
+import type { TituloEmAberto, Transacao, UUID } from '../../../types';
 
 /**
  * O RETRATO DO PERÍODO — a única fonte de número da aba Análises
@@ -42,8 +42,10 @@ export interface EntradaDosFatos {
   itens: Transacao[];
   /** Transações do mês anterior, para a variação do saldo. */
   itensAnteriores: Transacao[];
-  /** Títulos ainda pendentes, para aging e projeção de fim de mês. */
-  pendentes: Transacao[];
+  /** Títulos ainda pendentes, para aging e projeção de fim de mês.
+   *  🔴 `TituloEmAberto`, não `Transacao` (T16, 0067): o aging e a projeção
+   *  somam o SALDO (o que ainda se deve), nunca o valor de face. */
+  pendentes: TituloEmAberto[];
   orcamentos: ReadonlyArray<{ setor_id: UUID | null; categoria_id: string | null; limite: number }>;
   /** Série mensal já pronta (`lib/agregacao.serieMensal`) — este módulo não recalcula. */
   serie: PontoMensal[];
@@ -136,7 +138,9 @@ export function montarFatosDoPeriodo(e: EntradaDosFatos): FatosDoPeriodo {
     };
   });
 
-  const faixas = agruparPorFaixa(e.pendentes, e.hojeISO).map((f) => ({
+  //  SALDO, não face (T16): um título de R$ 1.000 com R$ 300 já recebidos
+  // entra na faixa por R$ 700.
+  const faixas = agruparPorFaixa(e.pendentes, e.hojeISO, (t) => t.saldo).map((f) => ({
     rotulo: f.rotulo,
     total: f.total,
     quantidade: f.itens.length,

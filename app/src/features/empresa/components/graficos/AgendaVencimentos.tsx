@@ -4,12 +4,15 @@ import { cn } from '../../../../components/ui';
 import { diasAteVencer, seloDeVencimento } from '../../../../lib/aging';
 import { formatBRL, hojeBrasilISO, paraData } from '../../../../lib/format';
 import { paths } from '../../../../routes/paths';
-import type { Transacao } from '../../../../types';
+import type { TituloEmAberto } from '../../../../types';
 
 export interface AgendaVencimentosProps {
   /** Pendentes das duas queries (a pagar + a receber), já mescladas e
-   *  ordenadas por `data` crescente -- ver `PainelPage.tsx`. */
-  titulos: Transacao[];
+   *  ordenadas por `data` crescente -- ver `PainelPage.tsx`.
+   *  🔴 `TituloEmAberto`, não `Transacao`: desde a `0067` o Painel lê
+   *  `useTitulosEmAberto`, e o que chega aqui é a linha da view, com `valor`
+   *  (FACE) e `saldo` (o que ainda se deve) lado a lado. */
+  titulos: TituloEmAberto[];
 }
 
 /**
@@ -24,6 +27,13 @@ export interface AgendaVencimentosProps {
  * O ponto usa `--color-accent` para entrada e `--color-negative` para saída
  * -- a MESMA distinção de cor que `RioFluxo` já faz para as duas pernas do
  * rio, para o olho reconhecer o mesmo código em toda a tela.
+ *
+ * 🔴 O número de cada linha é o SALDO, nunca o valor de face (T16, 0067): a
+ * agenda responde "quanto ainda entra/sai", e um título de R$ 1.000 que já
+ * recebeu R$ 300 entra por R$ 700. Quando a baixa foi PARCIAL (`saldo <
+ * valor`), a linha mostra também o face -- "de R$ 1.000,00" na linha de
+ * baixo e "R$ 1.000,00, restam R$ 700,00" no nome acessível (spec §4.2) --
+ * para a pessoa não achar que o título encolheu.
  */
 export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
   // `hojeBrasilISO()` muda por segundo (fuso de São Paulo) -- computado uma
@@ -44,6 +54,10 @@ export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
         const atrasado = dias < 0;
         const urgente = !atrasado && dias <= 5;
         const selo = seloDeVencimento(dias);
+        const parcial = t.saldo < t.valor;
+        const quanto = parcial
+          ? `${formatBRL(t.valor)}, restam ${formatBRL(t.saldo)}`
+          : formatBRL(t.saldo);
         const quando = paraData(t.data)
           .toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' })
           .replace('.', '');
@@ -52,7 +66,7 @@ export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
           <li key={t.id}>
             <Link
               to={`${paths.empresaPendencias}?aba=${entrada ? 'receber' : 'pagar'}`}
-              aria-label={`${t.descricao || 'Sem descrição'}, ${entrada ? 'a receber' : 'a pagar'}, ${selo}, ${formatBRL(t.valor)}`}
+              aria-label={`${t.descricao || 'Sem descrição'}, ${entrada ? 'a receber' : 'a pagar'}, ${selo}, ${quanto}`}
               className={cn(
                 'relative flex min-h-11 w-full items-center gap-3 rounded-glass-sm py-2 pr-2 text-left',
                 'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
@@ -75,6 +89,12 @@ export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
                 </span>
                 <span className="block text-xs text-text-muted">
                   {quando} · {entrada ? 'a receber' : 'a pagar'}
+                  {parcial ? (
+                    <>
+                      {' · de '}
+                      <span className="num font-dado">{formatBRL(t.valor)}</span>
+                    </>
+                  ) : null}
                 </span>
               </span>
 
@@ -97,7 +117,7 @@ export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
                   entrada ? 'text-positive' : 'text-negative',
                 )}
               >
-                {entrada ? '+' : '−'} {formatBRL(t.valor)}
+                {entrada ? '+' : '−'} {formatBRL(t.saldo)}
               </span>
             </Link>
           </li>

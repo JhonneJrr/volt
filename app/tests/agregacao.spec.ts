@@ -159,7 +159,7 @@ test('gastoPorSetor ordena desc por total', () => {
 // meses anteriores).
 test('projecaoFimDoMes ignora efetivada:true -- ja esta dentro do saldo atual', () => {
   const p = projecaoFimDoMes(
-    [{ valor: 500, tipo: 'entrada', data: '2026-07-10', efetivada: true }],
+    [{ saldo: 500, tipo: 'entrada', data: '2026-07-10', efetivada: true }],
     1000,
     '2026-08-01',
     '2026-08-31',
@@ -169,7 +169,7 @@ test('projecaoFimDoMes ignora efetivada:true -- ja esta dentro do saldo atual', 
 
 test('projecaoFimDoMes ignora pendente com data depois do fim do mes', () => {
   const p = projecaoFimDoMes(
-    [{ valor: 500, tipo: 'entrada', data: '2026-09-05', efetivada: false }],
+    [{ saldo: 500, tipo: 'entrada', data: '2026-09-05', efetivada: false }],
     1000,
     '2026-08-01',
     '2026-08-31',
@@ -179,7 +179,7 @@ test('projecaoFimDoMes ignora pendente com data depois do fim do mes', () => {
 
 test('projecaoFimDoMes INCLUI pendente vencida de mes anterior (data < inicio do mes ativo, ainda nao efetivada)', () => {
   const p = projecaoFimDoMes(
-    [{ valor: 300, tipo: 'saida', data: '2026-07-05', efetivada: false }], // venceu em julho, ainda pendente
+    [{ saldo: 300, tipo: 'saida', data: '2026-07-05', efetivada: false }], // venceu em julho, ainda pendente
     1000,
     '2026-08-01',
     '2026-08-31',
@@ -193,7 +193,7 @@ test('projecaoFimDoMes INCLUI pendente vencida de mes anterior (data < inicio do
 // nesta rodada de fix.
 test('projecaoFimDoMes EXCLUI pendente datada dentro do mes ativo -- ja esta no saldoAtual, nao pode contar de novo', () => {
   const p = projecaoFimDoMes(
-    [{ valor: 300, tipo: 'saida', data: '2026-08-03', efetivada: false }], // dentro do mes ativo (>= dataInicio)
+    [{ saldo: 300, tipo: 'saida', data: '2026-08-03', efetivada: false }], // dentro do mes ativo (>= dataInicio)
     1000,
     '2026-08-01',
     '2026-08-31',
@@ -204,8 +204,8 @@ test('projecaoFimDoMes EXCLUI pendente datada dentro do mes ativo -- ja esta no 
 test('projecaoFimDoMes soma em centavos inteiros -- 0.1 + 0.2 nao pode virar 0.30000000000000004', () => {
   const p = projecaoFimDoMes(
     [
-      { valor: 0.1, tipo: 'entrada', data: '2026-07-10', efetivada: false },
-      { valor: 0.2, tipo: 'entrada', data: '2026-07-15', efetivada: false },
+      { saldo: 0.1, tipo: 'entrada', data: '2026-07-10', efetivada: false },
+      { saldo: 0.2, tipo: 'entrada', data: '2026-07-15', efetivada: false },
     ],
     0,
     '2026-08-01',
@@ -217,12 +217,37 @@ test('projecaoFimDoMes soma em centavos inteiros -- 0.1 + 0.2 nao pode virar 0.3
 test('projecaoFimDoMes: caso completo, a receber e a pagar juntos (ambos de mes anterior ao ativo)', () => {
   const p = projecaoFimDoMes(
     [
-      { valor: 2000, tipo: 'entrada', data: '2026-07-20', efetivada: false },
-      { valor: 800, tipo: 'saida', data: '2026-07-25', efetivada: false },
+      { saldo: 2000, tipo: 'entrada', data: '2026-07-20', efetivada: false },
+      { saldo: 800, tipo: 'saida', data: '2026-07-25', efetivada: false },
     ],
     5000,
     '2026-08-01',
     '2026-08-31',
   );
   expect(p).toEqual({ saldoProjetado: 6200, aReceber: 2000, aPagar: 800 });
+});
+
+// ── Fase Contas (0067): a projecao passa a somar SALDO, nunca o valor de face.
+test('12.5: projecaoFimDoMes soma o SALDO -- titulo de 1000 com 300 baixados entra por 700', () => {
+  //  A linha da view (`TituloEmAberto`) traz face E saldo lado a lado.
+  const titulo = { valor: 1000, saldo: 700, tipo: 'entrada' as const, data: '2026-08-10', efetivada: false };
+  const p = projecaoFimDoMes([titulo], 0, '2026-09-01', '2026-09-30');
+  //  ANCORA POSITIVA: o titulo ENTROU na janela (senao tudo seria zero e o
+  // teste passaria sobre o nada).
+  expect(p.aReceber).toBe(700);
+  expect(p.saldoProjetado).toBe(700);
+  //  ...e nao pelo valor de face.
+  expect(p.aReceber).not.toBe(1000);
+});
+
+test('12.5: projecaoFimDoMes ignora a perna de transferencia -- ela ja esta no saldo', () => {
+  //  ANCORA POSITIVA: um pendente comum ENTRA...
+  const base = { tipo: 'saida' as const, data: '2026-08-10', efetivada: false };
+  expect(projecaoFimDoMes([{ ...base, saldo: 200 }], 0, '2026-09-01', '2026-09-30').aPagar)
+    .toBe(200);
+  //  ...e a perna de transferencia nem chega aqui: quem a recorta e a leitura
+  // (`listarTitulosEmAberto` filtra `transferencia_id is null`, e a RPC
+  // `projecao_de_caixa` faz o mesmo no banco). Esta funcao soma o que recebe.
+  expect(projecaoFimDoMes([], 1000, '2026-09-01', '2026-09-30'))
+    .toEqual({ saldoProjetado: 1000, aReceber: 0, aPagar: 0 });
 });

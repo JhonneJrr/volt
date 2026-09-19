@@ -13,7 +13,12 @@
 import { expect, test } from 'playwright/test';
 import { paths } from '../../src/routes/paths';
 import { formatBRL } from '../../src/lib/format';
-import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import {
+  interceptarPerfilAcesso,
+  interceptarRest,
+  interceptarTitulosEmAberto,
+  type TituloEmAbertoDoMock,
+} from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
@@ -114,8 +119,25 @@ const TRANSACOES = [
 
 /** Filtra o dataset como o Postgrest filtraria de verdade -- `tipo`,
  *  `efetivada` e `data` (`gte`/`lte`), mesmo instrumento de
- *  `empresa-vistas.spec.ts:mockarTransacoesDoPainel`. */
-async function mockarTransacoes(page: import('playwright/test').Page, itens = TRANSACOES) {
+ *  `empresa-vistas.spec.ts:mockarTransacoesDoPainel`.
+ *
+ *  T16 (0067): os pendentes do Painel (agenda + projeção) deixaram de vir de
+ *  `transacoes?efetivada=eq.false` e passaram a vir da view
+ *  `titulos_em_aberto`. `titulos` omitido = os pendentes do MESMO dataset,
+ *  sem baixa nenhuma (`saldo === valor`) -- é o que estas fixtures sempre
+ *  representaram. Passar `titulos` à mão é para o caso de baixa parcial. */
+async function mockarTransacoes(
+  page: import('playwright/test').Page,
+  itens = TRANSACOES,
+  titulos?: TituloEmAbertoDoMock[],
+) {
+  await interceptarTitulosEmAberto(
+    page,
+    titulos ??
+      itens
+        .filter((t) => !t.efetivada)
+        .map((t) => ({ id: t.id, tipo: t.tipo, data: t.data, valor: t.valor, descricao: t.descricao })),
+  );
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');
@@ -417,6 +439,82 @@ test('sem nenhum pendente de mês anterior, o RioFluxo NÃO desenha um 7º ponto
   const tabela = page.getByRole('table', { name: 'Fluxo de caixa mensal, entradas, saídas e saldo' });
   await expect(tabela.locator('tbody tr')).toHaveCount(6);
   await expect(tabela.locator('tbody tr').last()).not.toContainText('(projetado)');
+});
+
+// T16 (0067): o Painel lê o SALDO, não o valor de face. O cenário da prova:
+// título a receber de R$ 1.000 que já recebeu R$ 300 -- deve R$ 700. Venceu em
+// julho (antes do mês ativo, agosto), então entra na projeção:
+// 2500 (saldo do mês) + 700 = 3200. Com face, seria 3500.
+test('T16: agenda e projeção do Painel mostram o SALDO -- R$ 1.000 com R$ 300 recebidos aparece como R$ 700', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  const pedidos: string[] = [];
+  await mockarTransacoes(page, TRANSACOES, []);
+  //  Registrada DEPOIS: a rota mais recente vence, e é esta que responde.
+  await interceptarTitulosEmAberto(
+    page,
+    [{ id: 't-parcial', tipo: 'entrada', data: '2026-07-20', valor: 1000, saldo: 700, descricao: 'Cliente parcial' }],
+    (url) => pedidos.push(url.searchParams.get('tipo') ?? ''),
+  );
+  await mockarCategoriasESetores(page);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+
+  await page.goto('/__preview/empresa');
+  await expect(page.locator('[data-painel]')).toBeVisible();
+
+  //  A agenda: o número da linha é o SALDO, e o face aparece como contexto
+  //  ("de R$ 1.000,00") porque a baixa foi parcial.
+  const linha = page.getByRole('link', { name: /^Cliente parcial, a receber/ });
+  await expect(linha).toBeVisible();
+  //  Relógio fixo em 15/08: o título de 20/07 venceu há 26 dias.
+  await expect(linha).toHaveAttribute(
+    'aria-label',
+    `Cliente parcial, a receber, venceu há 26d, ${formatBRL(1000)}, restam ${formatBRL(700)}`,
+  );
+  await expect(linha).toContainText(`+ ${formatBRL(700)}`);
+  await expect(linha).toContainText(`de ${formatBRL(1000)}`);
+  await expect(linha).not.toContainText(`+ ${formatBRL(1000)}`);
+
+  //  A projeção do hero: 2500 + 700.
+  const linhaProjetado = page.getByText('projetado p/ fim do mês:');
+  await expect(linhaProjetado).toContainText(formatBRL(3200));
+  await expect(linhaProjetado).not.toContainText(formatBRL(3500));
+
+  //  As duas queries do hook, uma por tipo (ruling R2), foram à view.
+  expect([...pedidos].sort()).toEqual(expect.arrayContaining(['eq.entrada', 'eq.saida']));
+});
+
+// T16, ruling R3: se a view de títulos falha, o Painel NÃO pinta R$ 0 a
+// receber/pagar como se fosse verdade -- a agenda diz que falhou e a linha
+// "projetado" some (um número calculado sem os títulos seria mentira).
+test('T16: falha em titulos_em_aberto vira aviso de erro, nunca projeção nem agenda vazia fabricadas', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+  await mockarTransacoes(page);
+  await page.route('**/rest/v1/titulos_em_aberto*', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' }),
+  );
+  await mockarCategoriasESetores(page);
+  await mockarMetasEAportes(page);
+  await page.route('**/rest/v1/orcamentos*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+
+  await page.goto('/__preview/empresa');
+  await expect(page.locator('[data-painel]')).toBeVisible();
+
+  //  ANCORA POSITIVA: o resto do Painel carregou -- o hero tem o saldo do mês.
+  await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatBRL(2500));
+  //  E a falha é dita, não escondida.
+  await expect(page.getByRole('alert')).toContainText('Não consegui carregar tudo agora');
+  await expect(page.getByText('Não consegui carregar os títulos agora.')).toBeVisible();
+  await expect(page.getByText('Nenhum título em aberto.')).toHaveCount(0);
+  await expect(page.getByText('projetado p/ fim do mês:')).toHaveCount(0);
 });
 
 // Task 5 (Onda B, Painel virando hub): os três cartões-resumo já eram

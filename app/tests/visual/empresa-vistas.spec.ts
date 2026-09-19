@@ -1,5 +1,6 @@
 import { expect, test } from 'playwright/test';
 import { medirAlvosTocaveis } from './helpers/piso';
+import { interceptarTitulosEmAberto } from './helpers/mock-rest';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const PORTA = process.env.VOLT_PORTA_EMPRESA ?? '5184';
@@ -338,6 +339,21 @@ const TRANSACOES_DO_PAINEL = [
 /** Filtra o dataset como o Postgrest filtraria de verdade — `tipo`, `efetivada`
  *  e `data` (`gte`/`lte`, podem repetir a mesma chave). */
 async function mockarTransacoesDoPainel(page: import('playwright/test').Page, itens = TRANSACOES_DO_PAINEL) {
+  //  T16 (0067): a Agenda e a projeção do Painel leem a view
+  // `titulos_em_aberto`, não mais `transacoes?efetivada=eq.false`. Os
+  // pendentes do MESMO dataset, sem baixa nenhuma (`saldo === valor`).
+  await interceptarTitulosEmAberto(
+    page,
+    itens
+      .filter((t) => !t.efetivada)
+      .map((t) => ({
+        id: t.id,
+        tipo: t.tipo as 'entrada' | 'saida',
+        data: t.data,
+        valor: t.valor,
+        descricao: t.descricao,
+      })),
+  );
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');

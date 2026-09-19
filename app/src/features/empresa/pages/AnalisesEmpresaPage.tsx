@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { serieMensal } from '../../../lib/agregacao';
 import { hojeBrasilISO, inicioDaJanela, periodoAnterior, periodoDoMes } from '../../../lib/format';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useOrcamentos, useSetores, useTransacoes } from '../../../lib/hooks';
+import { useOrcamentos, useSetores, useTitulosEmAberto, useTransacoes } from '../../../lib/hooks';
 import { useNomeDoEspacoAtivo } from '../../espacos/useNomeDoEspacoAtivo';
 import { montarFatosDoPeriodo } from '../analises/fatosDoPeriodo';
 import { LeituraDaIA } from '../analises/LeituraDaIA';
@@ -53,8 +53,10 @@ export function AnalisesEmpresaPage() {
   const doMes = useTransacoes({ dataInicio: periodo.dataInicio, dataFim: periodo.dataFim });
   const doAnterior = useTransacoes({ dataInicio: periodoAnt.dataInicio, dataFim: periodoAnt.dataFim });
   const daSerie = useTransacoes({ dataInicio: inicioSerie, dataFim: periodo.dataFim });
-  const aPagar = useTransacoes({ tipo: 'saida', efetivada: false });
-  const aReceber = useTransacoes({ tipo: 'entrada', efetivada: false });
+  //  T16 (0067): aging e projeção somam SALDO -- a linha da view
+  // `titulos_em_aberto` traz o saldo pronto; `Transacao` não carrega a baixa.
+  const aPagar = useTitulosEmAberto('saida');
+  const aReceber = useTitulosEmAberto('entrada');
   // Achado 1 da revisão final: sem o filtro, `listarOrcamentos` devolve TODAS
   // as linhas do espaço (todos os meses), e `agregarOrcadoPorCentro` somava o
   // `limite` de cada uma -- o orçado inflava por qualquer mês com orçamento

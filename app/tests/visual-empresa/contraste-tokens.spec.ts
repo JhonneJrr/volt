@@ -76,7 +76,7 @@
  */
 import { expect, test } from 'playwright/test';
 import { corDeFundoDe, corDoTextoPintadoDe, razaoDeContraste } from '../visual/helpers/contraste';
-import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
+import { interceptarPerfilAcesso, interceptarRest, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
@@ -176,6 +176,21 @@ async function medir(
  *  a pagar, a receber); um mock que devolvesse a mesma lista pra qualquer
  *  query string encheria o hero com lixo dos pendentes. */
 async function mockarTransacoesPainel(page: import('playwright/test').Page, itens: Transacao[]) {
+  //  T16 (0067): a Agenda do Painel (onde moram os selos medidos abaixo) lê a
+  // view `titulos_em_aberto`, não mais `transacoes?efetivada=eq.false`. Os
+  // pendentes do MESMO dataset, sem baixa (`saldo === valor`).
+  await interceptarTitulosEmAberto(
+    page,
+    itens
+      .filter((t) => !t.efetivada)
+      .map((t) => ({
+        id: String(t.id),
+        tipo: t.tipo as 'entrada' | 'saida',
+        data: t.data,
+        valor: Number(t.valor),
+        descricao: String(t.descricao ?? ''),
+      })),
+  );
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');
