@@ -61,6 +61,9 @@ const MENSAGENS_DO_BANCO: Record<string, string> = {
   'a conta e de outro espaco que o titulo': 'A conta é de outro espaço que o título.',
   'a fatura de um cartao nao e paga com outro cartao': 'A fatura de um cartão não é paga com outro cartão.',
   'baixa exige titulo, valor e conta': 'A baixa exige título, valor e conta.',
+  //  0067:186 -- o gatilho de contenção, quando um campo obrigatório chega nulo.
+  'baixa com campo obrigatorio nulo: titulo, conta, valor, data ou desconto':
+    'A baixa chegou sem um campo obrigatório: título, conta, valor, data ou desconto.',
   'baixa inexistente': 'Esta baixa não existe mais. Recarregue a página.',
   'cartao de espaco pessoal nao emite fatura nesta fase': 'Cartão do espaço pessoal não emite fatura nesta fase.',
   'conciliacao exige conta, data e saldo do banco': 'A conciliação exige conta, data e saldo do banco.',
@@ -100,7 +103,14 @@ function acentuar(bruta: string): string {
   const exata = MENSAGENS_DO_BANCO[bruta.trim()];
   if (exata) return exata;
   const excede = EXCEDE_O_SALDO.exec(bruta.trim());
-  if (excede) return `A baixa de ${excede[1]} passa do saldo do título.`;
+  if (excede) {
+    //  O banco manda o `numeric` cru (`400.00`); a tela mostra dinheiro em pt-BR.
+    const n = Number(excede[1]);
+    const valor = Number.isFinite(n)
+      ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n)
+      : excede[1];
+    return `A baixa de ${valor} passa do saldo do título.`;
+  }
   return bruta;
 }
 

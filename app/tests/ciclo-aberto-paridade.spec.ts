@@ -6,6 +6,7 @@ import {
   escolherFechamento,
   escolherUltimoFechamento,
   escolherVencimento,
+  faturaSobrepostaAoCiclo,
   primeiroDiaDoMesAnterior,
   primeiroDiaDoMesSeguinte,
 } from '../src/lib/cicloAberto';
@@ -120,4 +121,19 @@ test('primeiroDiaDoMesSeguinte vira o ano e recusa data malformada', () => {
   expect(primeiroDiaDoMesSeguinte('2026-12-31')).toBe('2027-01-01');
   expect(primeiroDiaDoMesSeguinte('2027-01-31')).toBe('2027-02-01');
   expect(() => primeiroDiaDoMesSeguinte('31/12/2026')).toThrow();
+});
+
+test('rodada 2: fatura de outro dia de fechamento que cobre parte do ciclo novo e SOBREPOSICAO', () => {
+  const ultimo = '2026-09-20';
+  const anterior = '2026-08-20';
+  // A propria fatura do ciclo nao e sobreposicao (ancora).
+  expect(faturaSobrepostaAoCiclo([{ fechamento: '2026-09-20' }], ultimo, anterior)).toBeNull();
+  // Fechou no dia VELHO (15) dentro da janela nova (20/08, 20/09]: sobrepoe.
+  expect(faturaSobrepostaAoCiclo([{ fechamento: '2026-09-15' }], ultimo, anterior)).toEqual({ fechamento: '2026-09-15' });
+  // Fechou no dia velho 25/08: dentro da janela nova tambem.
+  expect(faturaSobrepostaAoCiclo([{ fechamento: '2026-08-25' }], ultimo, anterior)).toEqual({ fechamento: '2026-08-25' });
+  // Fechou DEPOIS (25/09): a janela dela alcanca 20/09 -- sobrepoe.
+  expect(faturaSobrepostaAoCiclo([{ fechamento: '2026-09-25' }], ultimo, anterior)).toEqual({ fechamento: '2026-09-25' });
+  // Ciclos antigos, fora da janela, nao sobrepoem.
+  expect(faturaSobrepostaAoCiclo([{ fechamento: '2026-08-20' }, { fechamento: '2026-07-20' }], ultimo, anterior)).toBeNull();
 });

@@ -74,3 +74,30 @@ export function primeiroDiaDoMesAnterior(dataISO: string): string {
 export function escolherUltimoFechamento(hoje: string, fechamentoNoMes: string, fechamentoNoMesAnterior: string): string {
   return fechamentoNoMes < hoje ? fechamentoNoMes : fechamentoNoMesAnterior;
 }
+
+/**
+ * T22 rodada 2 — a fatura JÁ EMITIDA que se SOBREPÕE ao último ciclo fechado
+ * sem ter o mesmo fechamento. Acontece quando o dia de fechamento do cartão
+ * muda: a fatura antiga (fechou no dia velho) cobre parte da janela nova
+ * `(anteriorDoUltimo, ultimo]`, e gerar o ciclo novo cobraria as mesmas
+ * compras duas vezes.
+ *
+ * Sobrepõe quando o fechamento dela cai DENTRO da janela nova, ou quando ela
+ * fecha DEPOIS do último fechamento mas a janela dela (que começa, no máximo,
+ * no dia 1 do mês anterior ao fechamento dela) pode alcançar o último
+ * fechamento — regra conservadora: na dúvida, bloqueia e manda conferir.
+ * A fatura com fechamento IGUAL ao último não é sobreposição: é a própria.
+ */
+export function faturaSobrepostaAoCiclo<T extends { fechamento: string }>(
+  faturas: ReadonlyArray<T>,
+  ultimo: string,
+  anteriorDoUltimo: string,
+): T | null {
+  for (const f of faturas) {
+    if (f.fechamento === ultimo) continue;
+    const dentro = f.fechamento > anteriorDoUltimo && f.fechamento < ultimo;
+    const alcanca = f.fechamento > ultimo && primeiroDiaDoMesAnterior(f.fechamento) <= ultimo;
+    if (dentro || alcanca) return f;
+  }
+  return null;
+}

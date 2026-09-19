@@ -103,12 +103,22 @@ export function useCicloAbertoDoCartao(
       ? escolherUltimoFechamento(hoje, fechNoMes.data, fechNoAnterior.data)
       : null;
 
-  const consultas = [fechNoMes, fechNoSeguinte, vencNoMes, vencNoSeguinte, fechNoAnterior];
+  //  Rodada 2: o fechamento ANTERIOR ao último — a janela do último ciclo é
+  //  `(anteriorDoUltimo, ultimoFechamento]`, e é contra ela que a tela confere
+  //  sobreposição com fatura emitida num dia de fechamento antigo.
+  const anteriorDoUltimoQ = useDiaDoCiclo(
+    ativo ? diaFech : null,
+    ultimoFechamento === null ? null : primeiroDiaDoMesAnterior(ultimoFechamento),
+  );
+  const anteriorDoUltimo = anteriorDoUltimoQ.data ?? null;
+
+  const consultas = [fechNoMes, fechNoSeguinte, vencNoMes, vencNoSeguinte, fechNoAnterior, anteriorDoUltimoQ];
   return {
     semCiclo,
     fechamento,
     vencimento,
     ultimoFechamento,
+    anteriorDoUltimo,
     isError: consultas.some((q) => q.isError),
     isPending:
       !semCiclo &&

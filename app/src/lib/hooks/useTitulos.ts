@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   baixarTitulo,
+  buscarTituloEmAberto,
   estornarBaixa,
   estornarUltimaBaixa,
   listarBaixas,
@@ -82,5 +83,19 @@ export function useDesconferirTitulo() {
       avisar.sucesso('Baixa estornada');
     },
     onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
+  });
+}
+
+/**
+ * UM título pela linha dele na view (T22 rodada 2) — o deep link `?baixa=<id>`.
+ * Busca o título ESPECÍFICO, nunca procura na lista de em aberto, que pode ter
+ * parado no teto de 1.000 linhas do PostgREST e daria "não está em aberto"
+ * para um título que está. `null` = não existe (ou a RLS não mostra).
+ */
+export function useTituloEmAberto(id: UUID | null) {
+  return useQuery({
+    queryKey: [...CHAVE_TITULOS, 'um', id],
+    queryFn: () => buscarTituloEmAberto(id as UUID),
+    enabled: id !== null,
   });
 }

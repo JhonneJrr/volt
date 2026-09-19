@@ -16,8 +16,15 @@ test('T22 M8: 55000 conhecido sai em pt-BR COM ACENTO (a migration e ASCII, a te
 });
 
 test('T22 M8: 22023 e 42501 conhecidos saem acentuados; o do saldo guarda o numero', () => {
-  expect(traduzirErroDeTitulo({ code: '22023', message: 'baixa de 400 excede o saldo do titulo' }))
-    .toBe('A baixa de 400 passa do saldo do título.');
+  //  Rodada 2: o valor sai em BRL pt-BR (o Intl usa espaço duro entre R$ e o número).
+  expect(traduzirErroDeTitulo({ code: '22023', message: 'baixa de 400.00 excede o saldo do titulo' }))
+    .toBe('A baixa de R$\u00a0400,00 passa do saldo do título.');
+  expect(traduzirErroDeTitulo({ code: '22023', message: 'baixa de 1234.5 excede o saldo do titulo' }))
+    .toBe('A baixa de R$\u00a01.234,50 passa do saldo do título.');
+  //  0067:186, o campo obrigatório nulo.
+  expect(
+    traduzirErroDeTitulo({ code: '22023', message: 'baixa com campo obrigatorio nulo: titulo, conta, valor, data ou desconto' }),
+  ).toBe('A baixa chegou sem um campo obrigatório: título, conta, valor, data ou desconto.');
   expect(traduzirErroDeTitulo({ code: '42501', message: 'sem permissao para baixar titulo' }))
     .toBe('Você não tem permissão para dar baixa neste título.');
   expect(traduzirErroDeTitulo({ code: '22023', message: 'origem e destino sao a mesma conta' }))
