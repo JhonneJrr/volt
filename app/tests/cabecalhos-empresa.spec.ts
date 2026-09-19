@@ -15,7 +15,7 @@
  * realista — a frase antiga voltando por copiar-colar de uma tela irmã.
  */
 import { test, expect } from 'playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Sobe a partir do cwd até achar `app/src` (npm test roda de `app/`). */
@@ -31,22 +31,51 @@ function raizDoSrc(): string {
 
 const PAGINAS = join(raizDoSrc(), 'empresa', 'pages');
 
-/** Fragmento exato do subtítulo que SAIU, por arquivo (spec §6.2). */
-const SUBTITULOS_REMOVIDOS: ReadonlyArray<readonly [string, string]> = [
-  ['PainelPage.tsx', 'o que fechou, o que está por vir'],
-  ['LancamentosPage.tsx', 'registre e edite as saídas e entradas da empresa'],
-  ['PendenciasPage.tsx', 'O que ainda não foi liquidado'],
-  ['DrePage.tsx', 'Resultado gerencial de'],
-  ['OrcamentoPage.tsx', 'Orçado × realizado por centro de custo'],
-  ['ContasPage.tsx', 'Onde o dinheiro está'],
-  ['AnalisesEmpresaPage.tsx', 'Tendência dos últimos'],
-  ['HierarquiaPage.tsx', 'o cadastro que define o que cada pessoa vê'],
+/**
+ * Fragmento exato do subtítulo que SAIU (spec §6.2).
+ *
+ * 🔴 A varredura é da PASTA, não de arquivo nomeado (T20, rede da absorção,
+ * ponto a). Até 16/09 cada par era lido por
+ * `readFileSync(join(PAGINAS, arquivo))` — e a fase Contas apaga
+ * `PendenciasPage.tsx` (absorção por `ContasPage`). O teste antigo morreria
+ * em `ENOENT`: falha por SUMIÇO, não por regressão, e a mensagem não explica
+ * nada. Varrendo a pasta, a frase some junto com o arquivo e o contrato
+ * continua valendo — e passa a pegar também a frase RENASCENDO numa tela nova
+ * por copiar-colar, que é o caso realista.
+ */
+const SUBTITULOS_REMOVIDOS: readonly string[] = [
+  'o que fechou, o que está por vir',
+  'registre e edite as saídas e entradas da empresa',
+  'O que ainda não foi liquidado',
+  'Resultado gerencial de',
+  'Orçado × realizado por centro de custo',
+  'Onde o dinheiro está',
+  'Tendência dos últimos',
+  'o cadastro que define o que cada pessoa vê',
 ];
 
-for (const [arquivo, frase] of SUBTITULOS_REMOVIDOS) {
-  test(`${arquivo} não tem mais o parágrafo descritivo sob o título`, () => {
-    const codigo = readFileSync(join(PAGINAS, arquivo), 'utf8');
-    expect(codigo).not.toContain(frase);
+function paginasDaEmpresa(): { nome: string; codigo: string }[] {
+  return readdirSync(PAGINAS)
+    .filter((n) => n.endsWith('.tsx'))
+    .map((nome) => ({ nome, codigo: readFileSync(join(PAGINAS, nome), 'utf8') }));
+}
+
+test('a varredura de fato leu as páginas da empresa (âncora positiva)', () => {
+  const paginas = paginasDaEmpresa();
+  // Sem esta âncora, uma pasta vazia (ou um caminho errado) faria os oito
+  // testes abaixo passarem por VACUIDADE.
+  expect(paginas.length).toBeGreaterThanOrEqual(8);
+  expect(paginas.map((p) => p.nome)).toContain('ContasPage.tsx');
+  // E a frase que DEVE existir continua existindo em algum lugar da pasta.
+  expect(paginas.some((p) => p.codigo.includes('acesso no seu setor.'))).toBe(true);
+});
+
+for (const frase of SUBTITULOS_REMOVIDOS) {
+  test(`nenhuma página da empresa traz de volta "${frase}"`, () => {
+    const culpadas = paginasDaEmpresa()
+      .filter((p) => p.codigo.includes(frase))
+      .map((p) => p.nome);
+    expect(culpadas).toEqual([]);
   });
 }
 
