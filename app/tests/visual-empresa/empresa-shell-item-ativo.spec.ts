@@ -42,8 +42,10 @@ test.beforeEach(async ({ page }) => {
   await injetarSessaoFake(page, 'usuario-teste');
 });
 
-// O item "Contas" leva o LED de em desenvolvimento, cujo texto sr-only entra
-// no textContent do link: o rótulo é "Contas", com ou sem esse sufixo.
+// T24 (16/09): o LED de "em desenvolvimento" saiu de "Contas" -- o defeito
+// que o justificava (linha rápida gravando sempre na primeira conta) foi
+// consertado em Lançamentos. Regex tolerante ao sufixo sr-only mantida por
+// segurança (nenhum item usa `emDesenvolvimento` hoje, ver `nav-item-wip.spec.ts`).
 const ROTULO_CONTAS = /^Contas( \(em desenvolvimento\))?$/;
 
 test('deep link antigo (/empresa/pagar) redireciona para Contas, e só ela recebe aria-current', async ({

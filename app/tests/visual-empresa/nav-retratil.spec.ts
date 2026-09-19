@@ -33,6 +33,27 @@ test.beforeEach(async ({ page }) => {
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Nav Retrátil', pessoal: false }]);
+  // T24 (ruling 4): sem NENHUMA conta ativa, `LinhaRapidaLancamento` deixa de
+  // desenhar o formulário (mensagem de domínio no lugar) -- o catch-all `[]`
+  // acima cobriria `contas` também, e o teste do Ctrl+B abaixo precisa do
+  // campo "Descrição" de verdade dentro da linha rápida. Uma conta ativa
+  // basta; nenhum teste deste arquivo olha o seletor de conta em si.
+  await interceptarRest(page, 'contas', [
+    {
+      id: 'conta-nav-retratil',
+      espaco_id: EMPRESA_ID,
+      nome: 'Caixa',
+      tipo: 'banco',
+      instituicao: null,
+      cor: null,
+      icone: null,
+      saldo_inicial: 0,
+      incluir_no_saldo_geral: true,
+      arquivada: false,
+      criado_em: '',
+      atualizado_em: '',
+    },
+  ]);
   await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID]) }),
   );
@@ -84,8 +105,10 @@ test('o botão recolhe para a TRILHA de 48px, com todos os links ainda no DOM e 
   // não enxerga `visibility`/tamanho colapsado), é a medida honesta aqui.
   // Escopado para excluir o `[data-dica]` (o tooltip, também com o texto
   // o rótulo do item), senão o locator bateria em dois `<span>`.
-  // `.first()`: "Contas" leva o LED de em desenvolvimento (dois `<span>` a
-  // mais, o ponto e o texto sr-only); o primeiro é sempre o rótulo.
+  // `.first()`: até T24 "Contas" levava o LED de em desenvolvimento (dois
+  // `<span>` a mais, o ponto e o texto sr-only) -- saiu em 16/09, mas
+  // `.first()` continua correto (o primeiro span é sempre o rótulo) mesmo se
+  // o LED voltar num item futuro.
   const rotulo = nav.getByRole('link', { name: ITEM_DO_FOCO }).locator('span:not([data-dica])').first();
   const caixaRotulo = await rotulo.boundingBox();
   expect(caixaRotulo!.width).toBeLessThanOrEqual(1);
