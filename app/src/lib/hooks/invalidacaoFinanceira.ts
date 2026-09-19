@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../query-keys';
+import { CHAVE_COMISSOES } from './useComissoes';
 import { CHAVE_FATURAS } from './useFaturamento';
 import { CHAVE_PEDIDOS } from './useVendas';
 
@@ -20,8 +21,22 @@ import { CHAVE_PEDIDOS } from './useVendas';
  *   `transacao:transacoes(efetivada)`: é o "recebido" da ficha de faturamento;
  * - `['pedidos']` (`CHAVE_PEDIDOS`) — as parcelas embutem
  *   `transacao:transacoes(id, efetivada, data, valor)`;
+ * - `['comissoes']` (`CHAVE_COMISSOES`) — o `liberado` de
+ *   `comissoes_do_espaco` faz join com `transacoes ... where t.efetivada`
+ *   (0055_vendas_fase2.sql:599): receber a parcela LIBERA comissão;
  * - `['contas']` (`queryKeys.contas.all`) — só na transferência e no
  *   pagamento de fatura, que movem dinheiro ENTRE contas.
+ *
+ * VARREDURA (T15 rodada 1, medida em `pg_proc.prosrc`/`pg_views` com todas as
+ * migrations): as funções e views que leem `efetivada` e que o cliente LÊ com
+ * cache são `comissoes_do_espaco`, `titulos_em_aberto` (view) e as três
+ * agregações — todas cobertas acima. As demais que citam a coluna são
+ * mutações (`aprovar_pedido`, `cancelar_pedido`, `emitir_fatura`,
+ * `cancelar_fatura`, `emitir_credito_de_fatura`, `gerar_fatura_de_cartao`,
+ * `baixar_titulo`, `estornar_baixa`, `transferir_entre_contas`), prévia sob
+ * demanda sem cache (`previa_de_fatura`, chamada como mutation) ou que o cliente
+ * não chama (`saldo_efetivado_da_conta`, que as agregações usam por dentro;
+ * `criar_titulo_de_retencao`, sem grant; o gatilho `tg_titulo_baixas_projetar`).
  * Sem isso, a tela ao lado continua mostrando o título como pendente depois
  * de recebido.
  */
@@ -38,6 +53,7 @@ export function invalidarDepoisDeBaixa(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: queryKeys.transacoes.all });
   void qc.invalidateQueries({ queryKey: [...CHAVE_FATURAS] });
   void qc.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS] });
+  void qc.invalidateQueries({ queryKey: [...CHAVE_COMISSOES] });
 }
 
 /**

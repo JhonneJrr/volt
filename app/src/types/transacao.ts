@@ -69,6 +69,18 @@ export type Transacao = RegistroEspaco & {
    * `NovaTransacao`, pelo mesmo caminho de `criado_por` e `setor_id`.
    */
   transferencia_id: UUID | null;
+  /**
+   * A contraparte do título A PAGAR (`12.3`) — coluna nulável da migration
+   * `0068` (bloco 8A), FK composta para `fornecedores`. `null` = sem
+   * fornecedor (todo lançamento anterior à 0068 e toda receita).
+   *
+   * ⚠️ OPCIONAL no tipo de propósito: `services/transacoes.ts` faz
+   * `select('*')`, então a coluna chega; mas os mocks e as linhas otimistas
+   * que montam `Transacao` inteira não a conhecem, e torná-la obrigatória
+   * quebraria todos eles sem ganho — quem escreve a coluna é a tela de contas
+   * a pagar, que ainda não existe.
+   */
+  fornecedor_id?: UUID | null;
 };
 
 export type NovaTransacao = CriacaoEspaco<Transacao>;

@@ -16,6 +16,7 @@ import {
   COLUNAS_FATURA_DE_CARTAO,
   COLUNAS_FORNECEDOR,
   COLUNAS_TITULO_EM_ABERTO,
+  exigirId,
   mapearBaixa,
   mapearConciliacao,
   mapearContaNaPosicao,
@@ -32,6 +33,7 @@ import type {
   LinhaProjecaoDeCaixa,
   LinhaTitulosPorFaixa,
 } from '../src/lib/services/financeiroLinhas';
+import { RETORNO_VAZIO } from '../src/lib/services/titulosErros';
 import type { LinhaBaixa, LinhaTituloEmAberto } from '../src/types';
 
 /**
@@ -51,6 +53,23 @@ import type { LinhaBaixa, LinhaTituloEmAberto } from '../src/types';
  *
  * E a CONVERSAO numeric -> number e provada de verdade: primeiro com a string
  * que o PostgREST entrega, depois com a linha que o banco REAL devolve.
+ *
+ * ⚠️ PONTOS CEGOS DO EXTRATOR DE CHAVES (M4/M5 da revisao -- documentados, nao
+ * cobertos). O extrator le a FONTE com regex e contagem de chaves; ele NAO ve:
+ * - SPREAD no objeto de argumentos (`{ ...args, p_x }`): as chaves espalhadas
+ *   nao aparecem, e uma chave errada dentro de `args` passa;
+ * - CHAVE ABREVIADA (`{ p_conta }` em vez de `{ p_conta: p_conta }`): o regex
+ *   exige `nome:` e a chave some da lista -- a obrigatoria "faltaria" (falso
+ *   vermelho) ou a opcional errada passaria;
+ * - OBJETO MONTADO FORA DA CHAMADA (`const args = {...}; supabase.rpc('x',
+ *   args)`): o extrator nao acha `{` depois da virgula na propria chamada e
+ *   le o primeiro `{` seguinte do arquivo -- resultado sem sentido;
+ * - PRIVILEGIO DE COLUNA: o teste de `select` confere que a coluna EXISTE em
+ *   `information_schema.columns`, nao que `authenticated` tem `select` nela
+ *   (grant por coluna). Uma coluna existente e negada vira 42501 so em runtime.
+ * Enquanto os servicos desta fase escreverem o objeto literal, inline, com
+ * `chave: valor`, o extrator vale; o teste "o extrator acha EXATAMENTE" e a
+ * ancora que denuncia quando a forma mudar (contagem e lista de `baixar_titulo`).
  */
 const SERVICOS = [
   'titulos', 'conciliacao', 'financeiro', 'transferencias', 'faturasDeCartao',
@@ -99,6 +118,31 @@ function chamadasRpc(servico: string, fonte: string): ChamadaRpc[] {
 }
 
 const CHAMADAS = SERVICOS.flatMap((s) => chamadasRpc(s, FONTES[s]));
+
+/**
+ * Os argumentos de cada `jsonb_build_object(...)` do corpo de uma funcao,
+ * recortados do parentese de abertura ao de fechamento (contagem de
+ * parenteses), depois de tirar os comentarios `--` linha a linha.
+ */
+function trechosJsonb(corpo: string): string[] {
+  const semComentario = corpo.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
+  const trechos: string[] = [];
+  const marca = 'jsonb_build_object(';
+  let i = semComentario.indexOf(marca);
+  while (i !== -1) {
+    const abre = i + marca.length - 1;
+    let prof = 0;
+    let fim = abre;
+    for (; fim < semComentario.length; fim += 1) {
+      if (semComentario[fim] === '(') prof += 1;
+      if (semComentario[fim] === ')') prof -= 1;
+      if (prof === 0) break;
+    }
+    trechos.push(semComentario.slice(abre + 1, fim));
+    i = semComentario.indexOf(marca, fim);
+  }
+  return trechos;
+}
 
 interface AssinaturaReal {
   nome: string;
@@ -218,9 +262,18 @@ test('R3: os retornos jsonb tem as chaves que os mapeadores leem, no CORPO real 
     const [real] = reais.get(funcao) ?? [];
     expect(real.retorno, `${funcao} devolve jsonb`).toBe('jsonb');
     const [corpo] = reais.get(dono) ?? [];
-    expect(corpo.corpo, `${dono} monta jsonb`).toContain('jsonb_build_object(');
+    //  M3: a chave e procurada DENTRO dos `jsonb_build_object(...)`, em
+    // posicao de chave (`'x',`), no corpo sem comentarios -- nao no `prosrc`
+    // inteiro, onde `'baixar_titulo'` (o verbo) ou um comentario citando a
+    // chave passariam por retorno.
+    const trechos = trechosJsonb(corpo.corpo);
+    expect(trechos.length, `${dono} monta jsonb`).toBeGreaterThan(0);
     for (const chave of chaves) {
-      expect(corpo.corpo, `${dono} monta a chave ${chave}`).toContain(`'${chave}'`);
+      const posicaoDeChave = new RegExp(`'${chave}'\\s*,`);
+      expect(
+        trechos.some((t) => posicaoDeChave.test(t)),
+        `${dono} monta a chave ${chave} dentro do jsonb_build_object`,
+      ).toBe(true);
     }
   }
   const [pagar] = reais.get('pagar_fatura_de_cartao') ?? [];
@@ -303,13 +356,47 @@ test('R2: a conversao -- string do PostgREST vira number, e number continua numb
   expect(mapearResultadoDeBaixa({ baixa_id: 'b1', saldo_restante: '700.00', efetivada: false }))
     .toEqual({ baixa_id: 'b1', saldo_restante: 700, efetivada: false });
   // O estorno nao traz `baixa_id` -- e a chave nao aparece inventada.
-  const estorno = mapearResultadoDeBaixa({ saldo_restante: 1000, efetivada: false });
+  const estorno = mapearResultadoDeBaixa({ saldo_restante: 1000, efetivada: false }, 'estornar_baixa');
   expect(estorno.saldo_restante).toBe(1000);
   expect(estorno).not.toHaveProperty('baixa_id');
   expect(mapearFechamentoDeConciliacao({ diferenca: '-200.00', fechada_em: '2026-09-15T10:00:00Z' }))
     .toEqual({ diferenca: -200, fechadaEm: '2026-09-15T10:00:00Z' });
   expect(mapearTransferencia({ transferencia_id: 't', saida_id: 's', entrada_id: 'e' }))
     .toEqual({ transferenciaId: 't', saidaId: 's', entradaId: 'e' });
+});
+
+test('M2: retorno de RPC nulo ou incompleto LANCA erro claro -- nunca NaN, "null" ou "undefined"', () => {
+  /** O erro que a chamada levantou, como dado. Lanca se ela PASSAR. */
+  const erroDe = (fn: () => unknown): { code: string; message: string } => {
+    try {
+      fn();
+    } catch (e) {
+      return e as { code: string; message: string };
+    }
+    throw new Error('era para ter lancado');
+  };
+
+  // ANCORA POSITIVA: com o retorno certo, cada mapeador devolve o dominio.
+  expect(mapearResultadoDeBaixa({ baixa_id: 'b', saldo_restante: 0, efetivada: true }).efetivada).toBe(true);
+  expect(exigirId('11111111-1111-1111-1111-111111111111', 'abrir_conciliacao')).toMatch(/^1{8}-/);
+
+  const casos: Array<[string, () => unknown]> = [
+    ['baixar_titulo', () => mapearResultadoDeBaixa(null)],
+    ['baixar_titulo', () => mapearResultadoDeBaixa({ saldo_restante: 0, efetivada: true })],
+    ['estornar_baixa', () => mapearResultadoDeBaixa({ efetivada: false }, 'estornar_baixa')],
+    ['fechar_conciliacao', () => mapearFechamentoDeConciliacao(null)],
+    ['fechar_conciliacao', () => mapearFechamentoDeConciliacao({ diferenca: null, fechada_em: 'x' })],
+    ['transferir_entre_contas', () => mapearTransferencia(null)],
+    ['pagar_fatura_de_cartao', () => mapearTransferencia({ transferencia_id: 't' }, 'pagar_fatura_de_cartao')],
+    ['abrir_conciliacao', () => exigirId(null, 'abrir_conciliacao')],
+    ['gerar_fatura_de_cartao', () => exigirId(undefined, 'gerar_fatura_de_cartao')],
+  ];
+  for (const [rpc, chamar] of casos) {
+    const e = erroDe(chamar);
+    expect(e.code, `${rpc}: codigo`).toBe(RETORNO_VAZIO);
+    expect(e.message, `${rpc}: a mensagem nomeia a RPC`).toContain(rpc);
+    expect(e.message).not.toMatch(/NaN|undefined|null/);
+  }
 });
 
 test('R2: a linha que o banco REAL devolve pela view e pelas agregacoes vira numero certo', async () => {

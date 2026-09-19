@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { traduzirErroDeTitulo } from '../src/lib/services/titulosErros';
+import { ErroDeTitulo, RETORNO_VAZIO, traduzirErroDeTitulo } from '../src/lib/services/titulosErros';
 
 /**
  * As RPCs da 0067 e da 0068 levantam `22023`/`55000`/`42501` com texto de
@@ -40,4 +40,35 @@ test('23001 e 23503 -- a MESMA frase nos dois (PGlite 18.3 e producao 17.6)', ()
 test('sem codigo e sem mensagem -- cai no generico, nunca em branco', () => {
   expect(traduzirErroDeTitulo(null)).toBe('Nao foi possivel concluir agora. Tente de novo.');
   expect(traduzirErroDeTitulo({})).toBe('Nao foi possivel concluir agora. Tente de novo.');
+});
+
+test('M1: 23505 de uq_conciliacoes_aberta tem a frase DA CONCILIACAO, nao a do extrato', () => {
+  const traduzida = traduzirErroDeTitulo({
+    code: '23505',
+    message: 'duplicate key value violates unique constraint "uq_conciliacoes_aberta"',
+  });
+  // ANCORA POSITIVA: a frase da conciliacao saiu...
+  expect(traduzida).toBe('ja existe uma conciliacao aberta para esta conta');
+  // ...e nao a do FITID, que era o que saia para TODO 23505 antes da rodada 1.
+  expect(traduzida).not.toContain('extrato');
+});
+
+test('M1: o nome da constraint pode vir em `details`; 23505 desconhecido cai numa frase neutra', () => {
+  expect(traduzirErroDeTitulo({
+    code: '23505', message: 'duplicate key value', details: 'constraint uq_titulo_baixas_fitid',
+  })).toBe('Este lancamento do extrato ja foi conciliado antes.');
+  const neutra = traduzirErroDeTitulo({
+    code: '23505', message: 'duplicate key value violates unique constraint "uq_fatura_de_cartao_ciclo"',
+  });
+  expect(neutra).toBe('Este registro ja existe. Recarregue a pagina e confira.');
+  expect(neutra).not.toContain('duplicate key');
+});
+
+test('M2: RETORNO_VAZIO vira "recarregue e confira", nunca "tente de novo"', () => {
+  const erro = new ErroDeTitulo(RETORNO_VAZIO, 'baixar_titulo respondeu sem o objeto de resultado');
+  const traduzida = traduzirErroDeTitulo(erro);
+  expect(traduzida).toContain('Recarregue a pagina e confira antes de repetir');
+  // A baixa pode ter acontecido: "tente de novo" convidaria a baixar duas vezes.
+  expect(traduzida).not.toContain('Tente de novo');
+  expect(traduzida).not.toContain('baixar_titulo');
 });

@@ -59,5 +59,5 @@ export async function pagarFaturaDeCartao(p: {
     p_data: p.data,
   });
   if (error) throw error;
-  return mapearTransferencia(data);
+  return mapearTransferencia(data, 'pagar_fatura_de_cartao');
 }

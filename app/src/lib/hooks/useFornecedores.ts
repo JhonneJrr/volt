@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { atualizarFornecedor, criarFornecedor, listarFornecedores } from '../services/fornecedores';
-import { traduzirErroDeTitulo } from '../services/titulos';
+import { traduzirErroDeFornecedor } from '../services/fornecedoresErros';
 import { CHAVE_FORNECEDORES } from './invalidacaoFinanceira';
 import { useEspacoAtivo } from '../espacoAtivoContexto';
 import { avisar } from '../avisos';
@@ -30,6 +30,6 @@ export function useSalvarFornecedor() {
       void qc.invalidateQueries({ queryKey: [...CHAVE_FORNECEDORES] });
       avisar.sucesso(p.id === undefined ? 'Fornecedor cadastrado' : 'Fornecedor atualizado');
     },
-    onError: (erro) => avisar.erro(traduzirErroDeTitulo(erro)),
+    onError: (erro) => avisar.erro(traduzirErroDeFornecedor(erro)),
   });
 }

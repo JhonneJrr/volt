@@ -1,5 +1,5 @@
 import { supabase } from '../supabase';
-import { COLUNAS_FATURA_DE_CARTAO, mapearFaturaDeCartao } from './financeiroLinhas';
+import { COLUNAS_FATURA_DE_CARTAO, exigirId, mapearFaturaDeCartao } from './financeiroLinhas';
 import type { DataISO, FaturaDeCartao, UUID } from '../../types';
 
 /**
@@ -36,5 +36,5 @@ export async function gerarFaturaDeCartao(contaId: UUID, referencia: DataISO): P
     p_referencia: referencia,
   });
   if (error) throw error;
-  return String(data);
+  return exigirId(data, 'gerar_fatura_de_cartao');
 }

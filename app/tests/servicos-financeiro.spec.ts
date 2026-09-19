@@ -107,11 +107,13 @@ test('toda leitura de tabela/view e todo retorno de RPC com dinheiro passa pelo 
     [TITULOS, 'buscarTituloEmAberto', 'mapearTituloEmAberto(data)'],
     [TITULOS, 'listarBaixas', '.map(mapearBaixa)'],
     [TITULOS, 'baixarTitulo', 'mapearResultadoDeBaixa(data)'],
-    [TITULOS, 'estornarBaixa', 'mapearResultadoDeBaixa(data)'],
+    [TITULOS, 'estornarBaixa', "mapearResultadoDeBaixa(data, 'estornar_baixa')"],
     [CONCILIACAO, 'listarConciliacoes', '.map(mapearConciliacao)'],
     [CONCILIACAO, 'fecharConciliacao', 'mapearFechamentoDeConciliacao(data)'],
     [TRANSFERENCIAS, 'transferirEntreContas', 'mapearTransferencia(data)'],
-    [TRANSFERENCIAS, 'pagarFaturaDeCartao', 'mapearTransferencia(data)'],
+    [TRANSFERENCIAS, 'pagarFaturaDeCartao', "mapearTransferencia(data, 'pagar_fatura_de_cartao')"],
+    [CONCILIACAO, 'abrirConciliacao', "exigirId(id, 'abrir_conciliacao')"],
+    [FATURAS_CARTAO, 'gerarFaturaDeCartao', "exigirId(data, 'gerar_fatura_de_cartao')"],
     [FATURAS_CARTAO, 'listarFaturasDeCartao', '.map(mapearFaturaDeCartao)'],
   ];
   for (const [fonte, funcao, trecho] of casos) {
@@ -175,6 +177,9 @@ test('porta unica: os hooks importam dos servicos, nunca de supabase', () => {
   }
   expect(HOOKS.useTitulos).toContain("from '../services/titulos'");
   expect(HOOKS.useFinanceiro).toContain("from '../services/financeiro'");
+  //  I2: fornecedor e CRUD, nao RPC -- o tradutor e o de CRUD, nunca o de titulo.
+  expect(HOOKS.useFornecedores).toContain('avisar.erro(traduzirErroDeFornecedor(erro))');
+  expect(HOOKS.useFornecedores).not.toContain('traduzirErroDeTitulo');
 });
 
 test('R6: as mutacoes que mexem em dinheiro invalidam titulos, agregacoes, transacoes, faturas e pedidos', () => {
@@ -182,7 +187,7 @@ test('R6: as mutacoes que mexem em dinheiro invalidam titulos, agregacoes, trans
   const corpoBaixa = inv.slice(inv.indexOf('export function invalidarDepoisDeBaixa'));
   for (const chave of [
     '[...CHAVE_TITULOS]', '[...CHAVE_FINANCEIRO]', 'queryKeys.transacoes.all',
-    '[...CHAVE_FATURAS]', '[...CHAVE_PEDIDOS]',
+    '[...CHAVE_FATURAS]', '[...CHAVE_PEDIDOS]', '[...CHAVE_COMISSOES]',
   ]) {
     expect(corpoBaixa, `baixa invalida ${chave}`).toContain(`queryKey: ${chave}`);
   }

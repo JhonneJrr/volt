@@ -6,9 +6,10 @@ import {
   mapearResultadoDeBaixa,
   mapearTituloEmAberto,
 } from './financeiroLinhas';
+import { ErroDeTitulo } from './titulosErros';
 import type { Baixa, BaixaInput, ResultadoDeBaixa, TipoTransacao, TituloEmAberto, UUID } from '../../types';
 
-export { traduzirErroDeTitulo } from './titulosErros';
+export { ErroDeTitulo, traduzirErroDeTitulo } from './titulosErros';
 
 /**
  * TÍTULOS E BAIXAS (`12.1` contas a receber, `12.3` contas a pagar) —
@@ -115,21 +116,7 @@ export async function baixarTitulo(e: BaixaInput): Promise<ResultadoDeBaixa> {
 export async function estornarBaixa(baixaId: UUID): Promise<ResultadoDeBaixa> {
   const { data, error } = await supabase.rpc('estornar_baixa', { p_baixa: baixaId });
   if (error) throw error;
-  return mapearResultadoDeBaixa(data);
-}
-
-/**
- * O erro de domínio que `estornarUltimaBaixa` levanta sem ir ao banco. Tem
- * `code` como os erros do supabase-js, para `traduzirErroDeTitulo` tratá-lo
- * pelo mesmo caminho (`P0002` sai cru).
- */
-export class ErroDeTitulo extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = 'ErroDeTitulo';
-    this.code = code;
-  }
+  return mapearResultadoDeBaixa(data, 'estornar_baixa');
 }
 
 /**

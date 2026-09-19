@@ -1,5 +1,5 @@
 import { supabase } from '../supabase';
-import { COLUNAS_CONCILIACAO, mapearConciliacao, mapearFechamentoDeConciliacao } from './financeiroLinhas';
+import { COLUNAS_CONCILIACAO, exigirId, mapearConciliacao, mapearFechamentoDeConciliacao } from './financeiroLinhas';
 import type { FechamentoDeConciliacao } from './financeiroLinhas';
 import type { Conciliacao, DataISO, UUID } from '../../types';
 
@@ -42,7 +42,7 @@ export async function abrirConciliacao(
     p_saldo_banco: saldoDoBanco,
   });
   if (error) throw error;
-  return String(id);
+  return exigirId(id, 'abrir_conciliacao');
 }
 
 /** Fecha, recalculando o saldo do sistema no banco, e devolve a diferença apurada. */

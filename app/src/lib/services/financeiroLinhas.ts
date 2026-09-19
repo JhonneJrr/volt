@@ -11,6 +11,7 @@ import type {
   TituloEmAberto,
   UUID,
 } from '../../types';
+import { ErroDeTitulo, RETORNO_VAZIO } from './titulosErros';
 
 /**
  * LINHA CRUA → DOMÍNIO, da fase Contas (setor 12). Módulo PURO — SEM
@@ -209,34 +210,86 @@ export function mapearSemanaDeCaixa(l: LinhaProjecaoDeCaixa): SemanaDeCaixa {
   };
 }
 
+// ── Retorno de RPC: nulo NUNCA passa em silêncio (M2 da revisão) ─────────────
+//
+//  `Number(undefined)` é `NaN`, `String(null)` é `'null'` e `String(undefined)`
+// é `'undefined'` -- os três viram "valor" no cache sem erro nenhum. Uma RPC
+// que respondeu sucesso SEM o objeto (ou o id) esperado é defeito de contrato,
+// e depois de uma baixa ou de um pagamento a escrita pode JÁ TER ACONTECIDO:
+// o certo é parar com erro claro (`RETORNO_VAZIO`, que o tradutor transforma
+// em "recarregue e confira antes de repetir"), nunca mostrar "saldo NaN".
+
+function retornoVazio(rpc: string, oQue: string): ErroDeTitulo {
+  return new ErroDeTitulo(RETORNO_VAZIO, `${rpc} respondeu sem ${oQue}`);
+}
+
+function objetoDe(retorno: unknown, rpc: string): Record<string, unknown> {
+  if (typeof retorno !== 'object' || retorno === null || Array.isArray(retorno)) {
+    throw retornoVazio(rpc, 'o objeto de resultado');
+  }
+  return retorno as Record<string, unknown>;
+}
+
+function numeroDe(r: Record<string, unknown>, chave: string, rpc: string): number {
+  const v = r[chave];
+  const n = v === null || v === undefined || v === '' ? Number.NaN : Number(v);
+  if (!Number.isFinite(n)) throw retornoVazio(rpc, `o campo ${chave}`);
+  return n;
+}
+
+function textoDe(r: Record<string, unknown>, chave: string, rpc: string): string {
+  const v = r[chave];
+  if (typeof v !== 'string' || v === '') throw retornoVazio(rpc, `o campo ${chave}`);
+  return v;
+}
+
+function booleanoDe(r: Record<string, unknown>, chave: string, rpc: string): boolean {
+  const v = r[chave];
+  if (typeof v !== 'boolean') throw retornoVazio(rpc, `o campo ${chave}`);
+  return v;
+}
+
+/** O id devolvido por uma RPC escalar (`abrir_conciliacao`, `gerar_fatura_de_cartao`). */
+export function exigirId(retorno: unknown, rpc: string): UUID {
+  if (typeof retorno !== 'string' || retorno === '') throw retornoVazio(rpc, 'o id');
+  return retorno;
+}
+
 /**
  * O jsonb de `baixar_titulo`/`estornar_baixa` (0067, bloco 3) → domínio.
+ * `rpc` só nomeia o erro. `baixa_id` é exigido só da baixa: o estorno não o traz.
  *
  * 🔴 NÃO se sintetiza valor de face aqui. Quem precisa dos dois números relê a
  * view: num título que já teve baixa parcial antes, `valor + saldo_restante`
  * devolve um face MENOR que o real, e ele iria para o cache sem erro nenhum.
  */
-export function mapearResultadoDeBaixa(retorno: unknown): ResultadoDeBaixa {
-  const r = (retorno ?? {}) as Record<string, unknown>;
+export function mapearResultadoDeBaixa(
+  retorno: unknown,
+  rpc: 'baixar_titulo' | 'estornar_baixa' = 'baixar_titulo',
+): ResultadoDeBaixa {
+  const r = objetoDe(retorno, rpc);
   const resultado: ResultadoDeBaixa = {
-    saldo_restante: Number(r.saldo_restante),
-    efetivada: r.efetivada === true,
+    saldo_restante: numeroDe(r, 'saldo_restante', rpc),
+    efetivada: booleanoDe(r, 'efetivada', rpc),
   };
-  //  `baixa_id` só existe na baixa; no estorno a chave nem vem.
-  if (typeof r.baixa_id === 'string') resultado.baixa_id = r.baixa_id;
+  if (rpc === 'baixar_titulo') resultado.baixa_id = textoDe(r, 'baixa_id', rpc);
   return resultado;
 }
 
 export function mapearFechamentoDeConciliacao(retorno: unknown): FechamentoDeConciliacao {
-  const r = (retorno ?? {}) as Record<string, unknown>;
-  return { diferenca: Number(r.diferenca), fechadaEm: String(r.fechada_em) };
+  const rpc = 'fechar_conciliacao';
+  const r = objetoDe(retorno, rpc);
+  return { diferenca: numeroDe(r, 'diferenca', rpc), fechadaEm: textoDe(r, 'fechada_em', rpc) };
 }
 
-export function mapearTransferencia(retorno: unknown): ResultadoDeTransferencia {
-  const r = (retorno ?? {}) as Record<string, unknown>;
+export function mapearTransferencia(
+  retorno: unknown,
+  rpc: 'transferir_entre_contas' | 'pagar_fatura_de_cartao' = 'transferir_entre_contas',
+): ResultadoDeTransferencia {
+  const r = objetoDe(retorno, rpc);
   return {
-    transferenciaId: String(r.transferencia_id),
-    saidaId: String(r.saida_id),
-    entradaId: String(r.entrada_id),
+    transferenciaId: textoDe(r, 'transferencia_id', rpc),
+    saidaId: textoDe(r, 'saida_id', rpc),
+    entradaId: textoDe(r, 'entrada_id', rpc),
   };
 }
