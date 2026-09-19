@@ -12,3 +12,5 @@ export * from './mensagem';
 export * from './fato';
 export * from './insightProativo';
 export * from './ativo';
+export * from './titulo';
+export * from './fornecedor';
