@@ -18,6 +18,15 @@ export type Conta = RegistroEspaco & {
   incluir_no_saldo_geral: boolean;
   /** Contas arquivadas somem das listas padrão mas preservam o histórico. */
   arquivada: boolean;
+  /**
+   * Ciclo do cartão (0068, bloco 7): dia do mês em que a fatura FECHA e em que
+   * VENCE, teto 28. Nulo em conta que não é cartão e em cartão sem ciclo
+   * configurado. OPCIONAL no tipo de propósito: `AddContaDialog` é
+   * compartilhado com o app Pessoal e não manda estes campos — a coluna nasce
+   * nulável e o `select('*')` a traz; o insert do Pessoal segue igual.
+   */
+  dia_fechamento?: number | null;
+  dia_vencimento?: number | null;
 };
 
 export type NovaConta = CriacaoEspaco<Conta>;

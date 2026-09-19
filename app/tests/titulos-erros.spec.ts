@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { ErroDeTitulo, RETORNO_VAZIO, traduzirErroDeTitulo } from '../src/lib/services/titulosErros';
+import { ErroDeTitulo, RETORNO_VAZIO, ehFitidJaConciliado, traduzirErroDeTitulo } from '../src/lib/services/titulosErros';
 
 /**
  * As RPCs da 0067 e da 0068 levantam `22023`/`55000`/`42501` com texto de
@@ -71,4 +71,13 @@ test('M2: RETORNO_VAZIO vira "recarregue e confira", nunca "tente de novo"', () 
   // A baixa pode ter acontecido: "tente de novo" convidaria a baixar duas vezes.
   expect(traduzida).not.toContain('Tente de novo');
   expect(traduzida).not.toContain('baixar_titulo');
+});
+test('T22: ehFitidJaConciliado reconhece SO a violacao do indice de FITID', () => {
+  // ANCORA POSITIVA: o nome na message e o nome em details.
+  expect(ehFitidJaConciliado({ code: '23505', message: 'duplicate key value violates unique constraint "uq_titulo_baixas_fitid"' })).toBe(true);
+  expect(ehFitidJaConciliado({ code: '23505', message: 'duplicate', details: 'Key ... uq_titulo_baixas_fitid' })).toBe(true);
+  // Outra unicidade, outro codigo ou erro sem forma: nao e "ja conciliada".
+  expect(ehFitidJaConciliado({ code: '23505', message: 'uq_conciliacoes_aberta' })).toBe(false);
+  expect(ehFitidJaConciliado({ code: '22023', message: 'uq_titulo_baixas_fitid' })).toBe(false);
+  expect(ehFitidJaConciliado(null)).toBe(false);
 });

@@ -84,6 +84,13 @@ async function montar(page: Page, escapou: string[] = []) {
   await page.route('**/rest/v1/titulos_em_aberto*', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  //  T22: os blocos 4, 5 e 6 que a pagina passou a montar. Vazios: este arquivo
+  //  prova os blocos 1-3; os novos tem o proprio spec.
+  await page.route('**/rest/v1/rpc/projecao_de_caixa*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarRest(page, 'fatura_de_cartao', []);
+  await interceptarRest(page, 'conciliacoes', []);
   await injetarSessaoFake(page, USUARIO);
 }
 
@@ -107,9 +114,11 @@ test('12.1/12.5: o bloco 1 carimba CADA numero com a hora da apuracao', async ({
     await expect(bloco.getByText(rotulo, { exact: true })).toBeVisible();
   }
   await expect(bloco).toContainText('Já aconteceu');
-  // I4 da rodada 1: sem `aoTransferir`, NENHUM botao inerte. Ancora: o bloco
-  // ja provou acima que montou com numeros.
-  await expect(bloco.getByRole('button', { name: 'Transferir entre contas' })).toHaveCount(0);
+  // T22 (ruling R6): `aoTransferir` agora abre `DialogoDeTransferencia`, e a
+  // pagina so o passa a quem pode transferir (o dono pode). O botao deixou de
+  // ser inerte -- a prova de que ele SOME para quem nao pode mora em
+  // `contas-dialogos.spec.ts`.
+  await expect(bloco.getByRole('button', { name: 'Transferir entre contas' })).toBeVisible();
 
   // 🔴 A prova que o teste de fumaca NAO da: um carimbo por numero, nem um a
   // menos. Comparar as duas contagens e o que distingue "tem carimbo" de "tem

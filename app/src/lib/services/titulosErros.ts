@@ -72,3 +72,14 @@ export function traduzirErroDeTitulo(erro: unknown): string {
   if (bruta.trim() !== '') return bruta;
   return 'Nao foi possivel concluir agora. Tente de novo.';
 }
+
+/**
+ * O erro é a VIOLAÇÃO DO FITID (`uq_titulo_baixas_fitid`, 0067)? — a linha do
+ * extrato já virou baixa nesta conta (T22, ruling R4). A tela usa isto para
+ * marcar a linha como "já conciliada" em vez de oferecê-la de novo; a frase
+ * que a pessoa lê continua sendo a de `traduzirErroDeTitulo`.
+ */
+export function ehFitidJaConciliado(erro: unknown): boolean {
+  if (texto(erro, 'code') !== '23505') return false;
+  return `${texto(erro, 'message')} ${texto(erro, 'details')}`.includes('uq_titulo_baixas_fitid');
+}

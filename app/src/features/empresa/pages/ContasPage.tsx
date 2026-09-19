@@ -6,12 +6,18 @@ import { cn } from '../../../components/ui/utils';
 import {
   useAtualizarConta,
   useAtualizarTransacao,
+  useBaixarTitulo,
   useContas,
   useCriarConta,
+  useFaturasDeCartao,
   useMeuVinculo,
+  usePagarFaturaDeCartao,
   useRemoverConta,
+  useTitulosEmAberto,
   useTransacoes,
+  useTransferirEntreContas,
 } from '../../../lib/hooks';
+import { podeBaixarTitulo, podeMoverEntreContas } from '../../../lib/permissoes';
 import { CartaoConta } from '../../carteira/components/CartaoConta';
 import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
 import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
@@ -19,6 +25,12 @@ import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import { PosicaoDeCaixa } from '../components/financeiro/PosicaoDeCaixa';
 import { TitulosPorFaixa } from '../components/financeiro/TitulosPorFaixa';
 import { ExtratoDaConta } from '../components/financeiro/ExtratoDaConta';
+import { PainelDeConciliacao } from '../components/financeiro/PainelDeConciliacao';
+import { FluxoDeCaixa } from '../components/financeiro/FluxoDeCaixa';
+import { CartaoDeCredito } from '../components/financeiro/CartaoDeCredito';
+import { DialogoDeBaixa } from '../components/financeiro/DialogoDeBaixa';
+import { DialogoDeTransferencia } from '../components/financeiro/DialogoDeTransferencia';
+import { DialogoDePagamentoDeFatura } from '../components/financeiro/DialogoDePagamentoDeFatura';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
 import type { AbaDeTitulos } from '../destinoDeTitulo';
 import type { Conta, ContaInput } from '../../../types';
@@ -111,6 +123,39 @@ export function ContasPage() {
     });
   }
 
+  // ── T22: os três diálogos, com o estado de sub-visão na URL ────────────
+  //  `?baixa=<id>`, `?transferencia=1` e `?pagarFatura=<id>` — o mesmo contrato
+  //  do `?aba=`: sobrevive a reload e é o deep link. Fechar tira o parâmetro.
+  const baixaId = searchParams.get('baixa');
+  const transferenciaAberta = searchParams.get('transferencia') === '1';
+  const pagarFaturaId = searchParams.get('pagarFatura');
+  function mudarParametro(nome: string, valor: string | null) {
+    setSearchParams(
+      (prev) => {
+        const proximo = new URLSearchParams(prev);
+        if (valor === null) proximo.delete(nome);
+        else proximo.set(nome, valor);
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
+
+  //  O título do diálogo de baixa é a LINHA DA VIEW (ruling R2): `saldo` e
+  //  `conta_id` prontos do banco, nunca `Transacao` com o face.
+  const titulosAReceber = useTitulosEmAberto('entrada');
+  const titulosAPagar = useTitulosEmAberto('saida');
+  const tituloDaBaixa =
+    baixaId === null
+      ? null
+      : [...(titulosAReceber.data ?? []), ...(titulosAPagar.data ?? [])].find((t) => t.id === baixaId) ?? null;
+  const baixarTitulo = useBaixarTitulo();
+  const transferir = useTransferirEntreContas();
+  const pagarFatura = usePagarFaturaDeCartao();
+  const faturasDeCartao = useFaturasDeCartao();
+  const faturaAPagar =
+    pagarFaturaId === null ? null : (faturasDeCartao.data ?? []).find((f) => f.id === pagarFaturaId) ?? null;
+
   const contas = useContas();
   // Todas as transações do espaço, sem filtro de período: o saldo de uma
   // conta é histórico completo, não só o mês ativo (diferente do Painel).
@@ -120,6 +165,10 @@ export function ContasPage() {
   const transacoes = useTransacoes({ incluirTransferencias: true });
   const { vinculo } = useMeuVinculo();
   const souDono = vinculo?.papel === 'dono';
+  //  FAIL-CLOSED (ruling R7): sem vínculo resolvido, nenhum diálogo que escreve
+  //  abre — nem pelo deep link. As RPCs recusariam do mesmo jeito.
+  const podeMover = podeMoverEntreContas(vinculo);
+  const podeDarBaixa = tituloDaBaixa !== null && podeBaixarTitulo(vinculo, tituloDaBaixa);
 
   const criarConta = useCriarConta();
   const atualizarConta = useAtualizarConta();
@@ -179,11 +228,12 @@ export function ContasPage() {
 
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
-      {/* T21 (fase Contas): os blocos 1-3 nascem numa ContasPage PROVISÓRIA,
+      {/* T21/T22 (fase Contas): os blocos nascem numa ContasPage PROVISÓRIA,
           acrescentados sem tirar nada — a T23 reorganiza a tela única.
-          SEM `aoTransferir` de propósito: sem ele o bloco 1 não desenha o
-          botão, e a T22/T23 passa a prop quando ligar `DialogoDeTransferencia`. */}
-      <PosicaoDeCaixa />
+          `aoTransferir` (T22, ruling R6) abre `DialogoDeTransferencia`, e só
+          é passado a quem pode transferir: sem ele o bloco 1 não desenha o
+          botão (nunca um botão que o banco vai recusar). */}
+      <PosicaoDeCaixa aoTransferir={podeMover ? () => mudarParametro('transferencia', '1') : undefined} />
       <TitulosPorFaixa
         aba={aba}
         aoTrocarAba={irPara}
@@ -192,6 +242,52 @@ export function ContasPage() {
         aoEditarInline={aoEditarInline}
       />
       <ExtratoDaConta contaId={null} />
+      <PainelDeConciliacao contaId={null} />
+      <FluxoDeCaixa />
+      <CartaoDeCredito aoPagar={(id) => mudarParametro('pagarFatura', id)} />
+
+      {podeDarBaixa ? (
+        <DialogoDeBaixa
+          key={tituloDaBaixa?.id}
+          aberto
+          titulo={tituloDaBaixa}
+          enviando={baixarTitulo.isPending}
+          onFechar={() => mudarParametro('baixa', null)}
+          onConfirmar={(input) =>
+            baixarTitulo.mutate(input, { onSuccess: () => mudarParametro('baixa', null) })
+          }
+        />
+      ) : null}
+      {transferenciaAberta && podeMover ? (
+        <DialogoDeTransferencia
+          aberto
+          enviando={transferir.isPending}
+          onFechar={() => mudarParametro('transferencia', null)}
+          onConfirmar={(i) =>
+            transferir.mutate(
+              { origemId: i.origem, destinoId: i.destino, valor: i.valor, data: i.data, descricao: i.descricao },
+              { onSuccess: () => mudarParametro('transferencia', null) },
+            )
+          }
+        />
+      ) : null}
+      {pagarFaturaId !== null && podeMover ? (
+        <DialogoDePagamentoDeFatura
+          key={pagarFaturaId}
+          aberto
+          fatura={faturaAPagar}
+          nomeDoCartao={(contas.data ?? []).find((c) => c.id === faturaAPagar?.conta_id)?.nome ?? ''}
+          enviando={pagarFatura.isPending}
+          onFechar={() => mudarParametro('pagarFatura', null)}
+          onConfirmar={(i) =>
+            faturaAPagar &&
+            pagarFatura.mutate(
+              { faturaId: faturaAPagar.id, contaOrigemId: i.contaOrigemId, data: i.data },
+              { onSuccess: () => mudarParametro('pagarFatura', null) },
+            )
+          }
+        />
+      ) : null}
 
       {/* h1 removido -- título vem da Topbar (AppShellEmpresa). O LED de "em
           desenvolvimento" foi junto: agora mora dentro do <h1> da Topbar
