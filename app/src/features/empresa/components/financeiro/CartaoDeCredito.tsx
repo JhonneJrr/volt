@@ -30,8 +30,9 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
  *
  * 🔴 "Pagar fatura" abre `DialogoDePagamentoDeFatura` (via `aoPagar`, que a
  * página liga a `?pagarFatura=<id>`) — NUNCA o diálogo de transferência.
- * "Gerar fatura" chama `gerar_fatura_de_cartao` com o hoje do espaço: sem ela,
- * a fatura do ciclo nunca nasce. Os dois só aparecem para quem pode — as duas
+ * "Gerar fatura" chama `gerar_fatura_de_cartao` com o ÚLTIMO FECHAMENTO (de
+ * `ciclo_do_cartao`), nunca com hoje — a fatura só existe com o ciclo fechado
+ * (rodada 1, C1). Sem ela a fatura nunca nasce. Os dois só aparecem para quem pode — as duas
  * RPCs cobram o verbo `lancar` (`podeMoverEntreContas`, fail-closed).
  *
  * ⚠️ A barra de LIMITE do mockup ficou fora: `contas` não tem coluna de limite,
@@ -139,6 +140,21 @@ function UmCartao({
     [faturas],
   );
   const vencida = aPagar !== null && hoje !== null && aPagar.vencimento < hoje;
+  //  C1 (rodada 1): a fatura só existe com o ciclo FECHADO. "Gerar" pede à RPC
+  //  o ÚLTIMO fechamento (de `ciclo_do_cartao`, nunca hoje) e só aparece quando
+  //  esse ciclo não tem fatura ou tem fatura AINDA NÃO PAGA (recalcular). Fatura
+  //  paga nunca é oferecida nem anunciada como "gerada" — a RPC devolveria o id
+  //  dela sem mexer em nada.
+  const ultimo = ciclo.ultimoFechamento;
+  const faturaDoUltimo = ultimo === null ? undefined : faturas.find((f) => f.fechamento === ultimo);
+  const acaoDeGerar: 'gerar' | 'recalcular' | null =
+    ultimo === null || ciclo.semCiclo
+      ? null
+      : faturaDoUltimo === undefined
+        ? 'gerar'
+        : faturaDoUltimo.paga_em === null
+          ? 'recalcular'
+          : null;
   const carimbo = carimbarApuracao(new Date(momento));
   const sigla = cartao.nome.trim().slice(0, 2).toUpperCase() || 'CC';
 
@@ -209,14 +225,17 @@ function UmCartao({
               Pagar fatura
             </Button>
           ) : null}
-          {!aPagar && !ciclo.semCiclo && hoje !== null ? (
+          {acaoDeGerar !== null && ultimo !== null ? (
             <Button
               type="button"
               variant="secondary"
               disabled={gerar.isPending}
-              onClick={() => gerar.mutate({ contaId: cartao.id, referencia: hoje })}
+              data-gerar-fatura={ultimo}
+              onClick={() => gerar.mutate({ contaId: cartao.id, referencia: ultimo })}
             >
-              Gerar fatura
+              {acaoDeGerar === 'gerar'
+                ? `Gerar fatura que fechou em ${diaMes(ultimo)}`
+                : `Recalcular fatura que fechou em ${diaMes(ultimo)}`}
             </Button>
           ) : null}
         </div>

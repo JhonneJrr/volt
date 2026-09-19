@@ -11,6 +11,7 @@ import { lerArquivoDeExtrato } from '../../../../lib/lerArquivoDeExtrato';
 import type { ExtratoLido } from '../../../../lib/lerArquivoDeExtrato';
 import type { LinhaDeExtrato } from '../../../../lib/ofx';
 import { podeBaixarTitulo, podeConciliarBanco } from '../../../../lib/permissoes';
+import { caiEmPeriodoFechado, ultimaConciliacaoFechada } from '../../../../lib/conciliacaoFechada';
 import { ehFitidJaConciliado, traduzirErroDeTitulo } from '../../../../lib/services/titulosErros';
 import {
   useAbrirConciliacao,
@@ -143,7 +144,20 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
   const aPagar = useTitulosEmAberto('saida');
   const baixar = useBaixarTitulo();
 
-  const titulos = useMemo(() => [...(aReceber.data ?? []), ...(aPagar.data ?? [])], [aReceber.data, aPagar.data]);
+  //  I3 (rodada 1): título de CARTÃO não é candidato na conciliação do BANCO.
+  //  A compra no cartão não sai da conta bancária; quem sai é o pagamento da
+  //  fatura (bloco 6). Casar a linha do banco com a compra baixaria a mesma
+  //  dívida duas vezes.
+  const idsDeCartao = useMemo(
+    () => new Set((contas.data ?? []).filter((c) => c.tipo === 'cartao').map((c) => c.id)),
+    [contas.data],
+  );
+  const titulos = useMemo(
+    () => [...(aReceber.data ?? []), ...(aPagar.data ?? [])].filter((t) => !idsDeCartao.has(t.conta_id)),
+    [aReceber.data, aPagar.data, idsDeCartao],
+  );
+  //  I2 (rodada 1): a última conciliação FECHADA desta conta trava a baixa.
+  const fechadaAte = ultimaConciliacaoFechada(conciliacoes.data ?? []);
   const tituloPorId = useMemo(() => new Map(titulos.map((t) => [t.id, t])), [titulos]);
 
   const { sugestoes, jaConciliadas } = useMemo(() => {
@@ -461,6 +475,7 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
                     sugestao={s}
                     titulo={s.transacaoId ? tituloPorId.get(s.transacaoId) ?? null : null}
                     hoje={hoje}
+                    fechadaAte={conciliacoes.isSuccess ? fechadaAte : undefined}
                     podeConfirmar={(t) => !vinculoPendente && podeBaixarTitulo(vinculo, t)}
                     emVoo={emVoo === s.linha.fitid}
                     ocupado={emVoo !== null}
@@ -592,6 +607,7 @@ function LinhaDeSugestao({
   sugestao: s,
   titulo,
   hoje,
+  fechadaAte,
   podeConfirmar,
   emVoo,
   ocupado,
@@ -601,6 +617,8 @@ function LinhaDeSugestao({
   sugestao: Sugestao;
   titulo: TituloEmAberto | null;
   hoje: string;
+  /** `undefined` = conciliações ainda não conferidas (fail-closed: sem botão). */
+  fechadaAte: string | null | undefined;
   podeConfirmar: (t: TituloEmAberto) => boolean;
   emVoo: boolean;
   ocupado: boolean;
@@ -608,6 +626,7 @@ function LinhaDeSugestao({
   aoConfirmar: (s: Sugestao, t: TituloEmAberto) => void;
 }) {
   const futura = s.linha.data > hoje;
+  const periodoFechado = fechadaAte !== undefined && caiEmPeriodoFechado(s.linha.data, fechadaAte);
   const entrada = s.linha.valor > 0;
   return (
     <li
@@ -631,13 +650,19 @@ function LinhaDeSugestao({
         {futura ? (
           <p className="text-xs text-negative">A data desta linha é depois de hoje: baixa é dinheiro que já andou.</p>
         ) : null}
+        {periodoFechado && fechadaAte ? (
+          <p data-periodo-fechado className="text-xs text-negative">
+            A conciliação desta conta foi fechada até {diaMes(fechadaAte)}: esta linha cai num período já conferido e
+            não pode virar baixa.
+          </p>
+        ) : null}
         {erro ? (
           <p role="alert" className="text-xs text-negative">
             {erro}
           </p>
         ) : null}
       </div>
-      {titulo && !futura && podeConfirmar(titulo) ? (
+      {titulo && !futura && fechadaAte !== undefined && !periodoFechado && podeConfirmar(titulo) ? (
         <Button
           type="button"
           size="md"

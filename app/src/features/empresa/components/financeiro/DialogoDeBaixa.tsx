@@ -3,7 +3,8 @@ import type { FormEvent, ReactNode } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import { formatBRL, numeroParaMascara, parseValorBRL } from '../../../../lib/format';
-import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
+import { useConciliacoes, useContas, useHojeDoEspaco } from '../../../../lib/hooks';
+import { caiEmPeriodoFechado, ultimaConciliacaoFechada } from '../../../../lib/conciliacaoFechada';
 import type { BaixaInput, TituloEmAberto } from '../../../../types';
 
 /**
@@ -66,13 +67,26 @@ export function DialogoDeBaixa({
 
   const contas = useContas();
   const { hoje, isError: hojeFalhou } = useHojeDoEspaco();
-  const contasAtivas = useMemo(() => (contas.data ?? []).filter((c) => !c.arquivada), [contas.data]);
+  //  I3 (rodada 1): CARTÃO NÃO É DESTINO de baixa. Cartão é passivo: o
+  //  dinheiro que paga ou recebe um título anda numa conta de caixa. A fatura
+  //  do cartão se paga pelo bloco 6.
+  const contasAtivas = useMemo(
+    () => (contas.data ?? []).filter((c) => !c.arquivada && c.tipo !== 'cartao'),
+    [contas.data],
+  );
 
   //  O pai monta este componente com `key` = id do título: o estado nasce do
   //  título certo, sem efeito de sincronização.
   const [valor, setValor] = useState(() => (titulo ? numeroParaMascara(titulo.saldo) : ''));
   const [dataDigitada, setDataDigitada] = useState<string | null>(null);
-  const [contaId, setContaId] = useState<string>(titulo?.conta_id ?? '');
+  const [contaEscolhida, setContaId] = useState<string | null>(null);
+  //  A conta do título é o padrão SÓ quando ela é destino válido (não cartão);
+  //  título de cartão começa com o destino vazio, e a pessoa escolhe.
+  const contaDoTituloServe = titulo !== null && contasAtivas.some((c) => c.id === titulo.conta_id);
+  const contaId = contaEscolhida ?? (contaDoTituloServe && titulo ? titulo.conta_id : '');
+  //  I2 (rodada 1): a última conciliação FECHADA da conta de destino.
+  const conciliacoes = useConciliacoes(contaId === '' ? null : contaId);
+  const fechadaAte = ultimaConciliacaoFechada(conciliacoes.data ?? []);
   const [juros, setJuros] = useState('');
   const [multa, setMulta] = useState('');
   const [desconto, setDesconto] = useState('');
@@ -120,6 +134,20 @@ export function DialogoDeBaixa({
       setErro('Escolha a conta onde o dinheiro andou.');
       return;
     }
+    if (conciliacoes.isError) {
+      setErro('Não consegui conferir as conciliações desta conta. Recarregue a página antes de registrar a baixa.');
+      return;
+    }
+    if (conciliacoes.isPending) {
+      setErro('Ainda conferindo as conciliações desta conta. Tente de novo em instantes.');
+      return;
+    }
+    if (caiEmPeriodoFechado(data, fechadaAte)) {
+      setErro(
+        `A conciliação desta conta foi fechada até ${diaMes(fechadaAte as string)}: uma baixa com data até esse dia mexeria num período já conferido. Use uma data depois de ${diaMes(fechadaAte as string)}.`,
+      );
+      return;
+    }
     setErro(null);
     onConfirmar({
       transacaoId: titulo.id,
@@ -145,7 +173,7 @@ export function DialogoDeBaixa({
           <Button variant="secondary" fullWidth onClick={onFechar}>
             Cancelar
           </Button>
-          <Button type="submit" form={formId} fullWidth disabled={enviando || !titulo || hoje === null}>
+          <Button type="submit" form={formId} fullWidth disabled={enviando || !titulo || hoje === null || (contaId !== '' && conciliacoes.isPending)}>
             Registrar baixa
           </Button>
         </div>
@@ -229,7 +257,8 @@ export function DialogoDeBaixa({
         </form>
       ) : (
         <p role="alert" className="text-sm text-text-secondary">
-          Este título não está mais em aberto (ou não carregou). Feche e confira a lista.
+          Este título não está em aberto: ou já foi liquidado, ou foi apagado, ou o endereço aponta para um título
+          que não existe. Feche e confira a lista de títulos.
         </p>
       )}
     </Dialog>

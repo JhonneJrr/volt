@@ -22,7 +22,8 @@ import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
  * "não paga" para sempre. O diálogo aponta o caminho certo.
  *
  * Origem igual a destino é recusada NA TELA, antes de sair da máquina (a RPC
- * também recusa, com `22023`). Data padrão: o hoje DO ESPAÇO (ruling R3).
+ * também recusa, com `22023`). Data padrão: o hoje DO ESPAÇO (ruling R3), que é
+ * também o TETO (rodada 1, M6): as duas pernas nascem efetivadas.
  */
 
 const CLASSE_ROTULO = 'font-dado text-[10px] font-medium tracking-[0.16em] text-text-secondary uppercase';
@@ -97,6 +98,16 @@ export function DialogoDeTransferencia({
       setErro('Informe a data da transferência.');
       return;
     }
+    //  M6 (rodada 1): as duas pernas NASCEM EFETIVADAS — transferência com data
+    //  futura contaria como dinheiro que já andou. Teto: o hoje do espaço.
+    if (hoje === null) {
+      setErro('Não consegui saber o dia de hoje desta empresa. Recarregue a página antes de transferir.');
+      return;
+    }
+    if (data > hoje) {
+      setErro(`A transferência nasce efetivada: a data não pode ser depois de hoje (${diaMes(hoje)}).`);
+      return;
+    }
     setErro(null);
     onConfirmar({ origem, destino, valor: valorCent / 100, data, descricao: motivo.trim() });
   }
@@ -148,7 +159,7 @@ export function DialogoDeTransferencia({
             <InputMoeda id={idValor} value={valor} onChange={setValor} placeholder="0,00" />
           </Campo>
           <Campo id={idData} rotulo="Data">
-            <Input id={idData} type="date" value={data} onChange={(e) => setData(e.target.value)} />
+            <Input id={idData} type="date" value={data} max={hoje ?? undefined} onChange={(e) => setData(e.target.value)} />
           </Campo>
           <div className="sm:col-span-2">
             <Campo id={idMotivo} rotulo="Motivo">

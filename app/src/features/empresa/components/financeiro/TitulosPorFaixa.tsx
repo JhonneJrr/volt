@@ -71,6 +71,8 @@ export interface TitulosPorFaixaProps {
   aoBaixar: (t: { id: string; conta_id: string; saldo: number }) => void;
   aoDesconferir: (id: string) => void;
   aoEditarInline: (id: string, campos: Partial<NovoGastoInput>) => void;
+  /** T22 rodada 1 (I4): abre o `DialogoDeBaixa` (`?baixa=<id>`) — baixa parcial, juros, multa, desconto. */
+  aoRegistrarBaixa?: (id: string) => void;
 }
 
 /** Soma de BALDES da RPC (no máximo cinco por tipo, já agregados no banco) —
@@ -109,7 +111,14 @@ function comoLinhaDaLista(t: TituloEmAberto): Transacao {
   };
 }
 
-export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoDesconferir, aoEditarInline }: TitulosPorFaixaProps) {
+export function TitulosPorFaixa({
+  aba,
+  aoTrocarAba,
+  aoBaixar,
+  aoDesconferir,
+  aoEditarInline,
+  aoRegistrarBaixa,
+}: TitulosPorFaixaProps) {
   const { espacoId, usuarioId } = useEspacoAtivo();
   const { data: setores } = useSetores(espacoId);
   const { vinculo, isPending: vinculoPending } = useMeuVinculo();
@@ -149,6 +158,9 @@ export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoDesconferir, aoE
   }
 
   const acaoConferir = { rotulo: 'Conferir', aoClicar: (t: Transacao) => baixar(t.id) };
+  const acaoDetalhada = aoRegistrarBaixa
+    ? { rotulo: 'Registrar baixa', aoClicar: (t: Transacao) => aoRegistrarBaixa(t.id) }
+    : undefined;
 
   //  O interruptor de pendência da linha é o MESMO gesto do "Conferir" (spec
   //  §6.3): marcar como pago = baixa total; voltar a pendente = estorno. Os
@@ -259,6 +271,7 @@ export function TitulosPorFaixa({ aba, aoTrocarAba, aoBaixar, aoDesconferir, aoE
             edicaoInline={edicaoInline}
             podeEditar={podeEditar}
             podeBaixar={podeBaixar}
+            acaoDetalhada={acaoDetalhada}
             saldoDe={saldoDe}
           />
         </EstadoDaBusca>
@@ -307,6 +320,7 @@ function PainelPorFaixas({
   podeEditar,
   podeBaixar,
   saldoDe,
+  acaoDetalhada,
 }: {
   faixas: FaixaApurada<TituloEmAberto>[];
   semFaixa: TituloEmAberto[];
@@ -318,11 +332,12 @@ function PainelPorFaixas({
   podeEditar: (t: Transacao) => boolean;
   podeBaixar: (t: Transacao) => boolean;
   saldoDe: (t: Transacao) => number;
+  acaoDetalhada?: { rotulo: string; aoClicar: (t: Transacao) => void };
 }) {
   const comum = { filtro: {}, acao, setores, edicaoInline, podeEditar, vazio };
 
   if (faixas.length === 0 && semFaixa.length === 0) {
-    return <ListaDeLancamentos {...comum} itensPreCarregados={[]} idDoTotal={idDoTotalBase} modoTitulo={{ saldoDe, podeBaixar }} />;
+    return <ListaDeLancamentos {...comum} itensPreCarregados={[]} idDoTotal={idDoTotalBase} modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada }} />;
   }
 
   const totalGeral = faixas.reduce((s, f) => s + Math.round(f.total * 100), 0) / 100;
@@ -349,7 +364,7 @@ function PainelPorFaixas({
                 {...comum}
                 itensPreCarregados={faixa.itens.map(comoLinhaDaLista)}
                 idDoTotal={`${idDoTotalBase}-${faixa.id}`}
-                modoTitulo={{ saldoDe, podeBaixar, total: faixa.total }}
+                modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada, total: faixa.total }}
               />
               {faixa.itens.length < faixa.quantidade ? (
                 //  Menos linhas que a contagem do banco: diz quantas, e a soma
@@ -369,7 +384,7 @@ function PainelPorFaixas({
             {...comum}
             itensPreCarregados={semFaixa.map(comoLinhaDaLista)}
             idDoTotal={`${idDoTotalBase}-sem-faixa`}
-            modoTitulo={{ saldoDe, podeBaixar }}
+            modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada }}
           />
         </div>
       ) : null}

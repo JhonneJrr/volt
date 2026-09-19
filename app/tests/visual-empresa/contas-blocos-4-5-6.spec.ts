@@ -96,7 +96,7 @@ test('12.4: se o banco ainda devolver 23505 do FITID, a frase traduzida aparece 
   await painel.locator('[data-sugestao="FIT-001"]').getByRole('button', { name: /Confirmar baixa/ }).press('Enter');
   await expect.poll(() => baixas.length).toBe(1);
   const ja = painel.locator('[data-ja-conciliada="FIT-001"]');
-  await expect(ja).toContainText('Este lancamento do extrato ja foi conciliado antes.');
+  await expect(ja).toContainText('Este lançamento do extrato já foi conciliado antes.');
   // Ancora acima; e nada de codigo cru na tela.
   await expect(painel).not.toContainText('23505');
   await expect(painel.locator('[data-sugestao]')).toHaveCount(0);
@@ -335,4 +335,107 @@ test('12.4/12.5: em 360px os blocos 4-6 nao rolam na horizontal e os alvos medem
     expect(medida.direita, `${bloco} cabe na janela`).toBeLessThanOrEqual(361);
     expect(medida.transborda, `${bloco} nao transborda`).toBeLessThanOrEqual(1);
   }
+});
+
+// ── Rodada 1 ────────────────────────────────────────────────────────────────
+
+async function registrarGeracoes(page: Page) {
+  const geracoes: Array<{ p_conta: string; p_referencia: string }> = [];
+  await page.route('**/rest/v1/rpc/gerar_fatura_de_cartao*', async (r) => {
+    geracoes.push(r.request().postDataJSON());
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify('f-nova') });
+  });
+  return geracoes;
+}
+
+test('C1: dia 10 com fechamento dia 20 -- NAO ha Gerar do ciclo em curso; o Gerar e do ciclo que FECHOU (20/08)', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO], agora: new Date('2026-09-10T15:00:00.000Z') });
+  const geracoes = await registrarGeracoes(page);
+  await page.goto('/empresa/contas');
+  const bloco = page.locator('[data-bloco="cartao"]');
+  // ANCORA POSITIVA: o ciclo aberto veio do banco (fecha 20/09) e o Gerar existe...
+  await expect(bloco).toContainText('Fecha 20/09');
+  const gerar = bloco.locator('[data-gerar-fatura]');
+  await expect(gerar).toHaveCount(1);
+  // ...mas e o do ciclo FECHADO, nunca o que esta correndo.
+  await expect(gerar).toHaveAttribute('data-gerar-fatura', '2026-08-20');
+  await expect(gerar).toHaveText('Gerar fatura que fechou em 20/08');
+  await expect(bloco.locator('[data-gerar-fatura="2026-09-20"]')).toHaveCount(0);
+  await gerar.press('Enter');
+  await expect.poll(() => geracoes.length).toBe(1);
+  // 🔴 A referencia e o ULTIMO FECHAMENTO, nunca hoje (10/09).
+  expect(geracoes[0]).toEqual({ p_conta: 'cc', p_referencia: '2026-08-20' });
+});
+
+test('C1: dia 21 aparece o Gerar do ciclo que fechou em 20/09, e ele manda 20/09', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO], agora: new Date('2026-09-21T15:00:00.000Z') });
+  const geracoes = await registrarGeracoes(page);
+  await page.goto('/empresa/contas');
+  const bloco = page.locator('[data-bloco="cartao"]');
+  await expect(bloco).toContainText('Fecha 20/10'); // ancora: o ciclo aberto andou
+  await bloco.getByRole('button', { name: 'Gerar fatura que fechou em 20/09' }).press('Enter');
+  await expect.poll(() => geracoes.length).toBe(1);
+  expect(geracoes[0]).toEqual({ p_conta: 'cc', p_referencia: '2026-09-20' });
+});
+
+test('C1: dia 21 com a fatura do ciclo 20/09 ainda NAO paga -- o botao e Recalcular, para o mesmo ciclo', async ({ page }) => {
+  await montar(page, {
+    contas: [CAIXA, ITAU, CARTAO],
+    agora: new Date('2026-09-21T15:00:00.000Z'),
+    faturas: [FATURA],
+  });
+  await page.goto('/empresa/contas');
+  const bloco = page.locator('[data-bloco="cartao"]');
+  await expect(bloco.locator('[data-valor]')).toHaveText('R$ 1.234,56'); // ancora
+  await expect(bloco.locator('[data-gerar-fatura]')).toHaveText('Recalcular fatura que fechou em 20/09');
+});
+
+test('C1: fatura do ciclo ja PAGA -- nem Gerar nem aviso de fatura a pagar', async ({ page }) => {
+  await montar(page, {
+    contas: [CAIXA, ITAU, CARTAO],
+    agora: new Date('2026-09-21T15:00:00.000Z'),
+    faturas: [{ ...FATURA, paga_em: '2026-09-21T12:00:00Z', transferencia_id: 't1' }],
+  });
+  const geracoes = await registrarGeracoes(page);
+  await page.goto('/empresa/contas');
+  const bloco = page.locator('[data-bloco="cartao"]');
+  // ANCORA POSITIVA: o bloco montou, com o ciclo aberto do banco e "nada em aberto".
+  await expect(bloco).toContainText('Fecha 20/10');
+  await expect(bloco).toContainText('Nenhuma fatura em aberto');
+  await expect(bloco.locator('[data-gerar-fatura]')).toHaveCount(0);
+  await expect(bloco).not.toContainText('Fatura a pagar');
+  await expect(bloco).not.toContainText('Vencida');
+  expect(geracoes).toEqual([]);
+});
+
+test('I2: linha do extrato dentro de conciliacao FECHADA nao vira baixa -- o motivo aparece', async ({ page }) => {
+  await montar(page, {
+    conciliacoes: [{
+      id: 'k0', espaco_id: EMPRESA, conta_id: 'c1', data_referencia: '2026-09-12', saldo_do_banco: '9000.00',
+      saldo_do_sistema: '9000.00', fechada_em: '2026-09-13T10:00:00Z', fechada_por: null, criado_em: '',
+    }],
+  });
+  const baixas = await registrarBaixas(page);
+  await page.goto('/empresa/contas');
+  const painel = await importar(page, 'extrato.ofx', OFX(ALUGUEL));
+  const sugestao = painel.locator('[data-sugestao="FIT-001"]');
+  // ANCORA POSITIVA: a sugestao existe e diz por que nao pode.
+  await expect(sugestao.locator('[data-periodo-fechado]')).toContainText('fechada até 12/09');
+  await expect(sugestao.getByRole('button', { name: /Confirmar baixa/ })).toHaveCount(0);
+  expect(baixas).toEqual([]);
+});
+
+test('I3: titulo de CARTAO nao e candidato na conciliacao do banco', async ({ page }) => {
+  await montar(page, {
+    contas: [CAIXA, ITAU, CARTAO],
+    titulos: [{ id: 'p3', tipo: 'saida', data: '2026-09-10', descricao: 'Compra no cartão', valor: 300, conta_id: 'cc' }],
+  });
+  await page.goto('/empresa/contas');
+  const painel = await importar(page, 'extrato.ofx', OFX(ALUGUEL));
+  const sugestao = painel.locator('[data-sugestao="FIT-001"]');
+  // ANCORA POSITIVA: a linha virou sugestao -- sem par, porque o unico titulo de 300 e do cartao.
+  await expect(sugestao).toHaveAttribute('data-confianca', 'nenhuma');
+  await expect(sugestao).toContainText('Sem título em aberto com este valor');
+  await expect(sugestao).not.toContainText('Compra no cartão');
+  await expect(sugestao.getByRole('button', { name: /Confirmar baixa/ })).toHaveCount(0);
 });

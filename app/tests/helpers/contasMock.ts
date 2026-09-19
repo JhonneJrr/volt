@@ -55,11 +55,15 @@ export interface OpcoesDeMontagem {
   saldoDoLivro?: string;
   conciliacoes?: unknown[];
   faturas?: unknown[];
+  /** Títulos em aberto da view (padrão: `EM_ABERTO`). */
+  titulos?: TituloEmAbertoDoMock[];
+  /** O instante do relógio fixo (padrão: `AGORA`, 16/09 07:42 em São Paulo). */
+  agora?: Date;
 }
 
 export async function montar(page: Page, o: OpcoesDeMontagem = {}) {
   const escapou = o.escapou ?? [];
-  await page.clock.setFixedTime(AGORA);
+  await page.clock.setFixedTime(o.agora ?? AGORA);
   await bloquearRestNaoMockado(page, (u) => escapou.push(u));
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA, nome: 'Empresa T22', pessoal: false }]);
@@ -68,7 +72,7 @@ export async function montar(page: Page, o: OpcoesDeMontagem = {}) {
   for (const tabela of ['categorias', 'setores', 'transacoes']) await interceptarRest(page, tabela, []);
   await interceptarRest(page, 'fatura_de_cartao', o.faturas ?? []);
   await interceptarRest(page, 'conciliacoes', o.conciliacoes ?? []);
-  await interceptarTitulosEmAberto(page, EM_ABERTO);
+  await interceptarTitulosEmAberto(page, o.titulos ?? EM_ABERTO);
 
   //  `titulo_baixas` atende DUAS leituras: as baixas do extrato (bloco 3) e a
   //  pergunta "quais destes FITIDs já viraram baixa" (bloco 4). Filtro-aware:

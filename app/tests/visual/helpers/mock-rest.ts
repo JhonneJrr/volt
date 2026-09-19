@@ -66,6 +66,8 @@ export interface TituloEmAbertoDoMock {
   setor_id?: string | null;
   efetivada?: boolean;
   transferencia_id?: string | null;
+  /** Omitido = `c1`. T22 rodada 1: título de CARTÃO (`cc`) para provar que ele não vira candidato. */
+  conta_id?: string;
 }
 
 // `public.titulos_em_aberto` (0068, bloco 8C) -- a leitura que o Painel e as
@@ -96,7 +98,7 @@ export async function interceptarTitulosEmAberto(
         id: t.id,
         espaco_id: 'usuario-mock',
         setor_id: t.setor_id ?? null,
-        conta_id: 'c1',
+        conta_id: t.conta_id ?? 'c1',
         tipo: t.tipo,
         data: t.data,
         descricao: t.descricao ?? `Título ${t.id}`,

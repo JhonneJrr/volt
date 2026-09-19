@@ -9,6 +9,7 @@ import {
   useBaixarTitulo,
   useContas,
   useCriarConta,
+  useDesconferirTitulo,
   useFaturasDeCartao,
   useMeuVinculo,
   usePagarFaturaDeCartao,
@@ -103,24 +104,36 @@ export function ContasPage() {
     );
   }
 
-  // T21, PROVISÓRIO até a T23: "Conferir" e o interruptor de pendência seguem
-  // gravando `efetivada` como `PendenciasPage` faz hoje. As props já têm a
-  // forma final (`conta_id` e `saldo` da view) — a T23 troca o corpo destas
-  // três funções por `useBaixarTitulo` (com `data: null`) e
-  // `useDesconferirTitulo`, sem tocar `TitulosPorFaixa`.
+  // 🔴 T22 rodada 1 (I4, spec §6.3): o "Conferir" de um clique é uma BAIXA
+  // TOTAL, nunca mais `efetivada: true` gravado na mão — isso diria "pago" sem
+  // dizer quanto, quando nem onde. Os três dados têm padrão honesto:
+  //   valor = o SALDO da linha da view (nunca o face);
+  //   data  = `null`: `baixar_titulo` resolve o hoje DO ESPAÇO no banco;
+  //   conta = a conta do próprio título.
+  // Título cuja conta é CARTÃO (ou sem conta conhecida) não tem destino honesto
+  // para o dinheiro: abre o `DialogoDeBaixa` para a pessoa escolher a conta.
+  // Desconferir é ESTORNO (`useDesconferirTitulo` → `estornarUltimaBaixa` →
+  // `estornar_baixa`), que respeita a conciliação fechada no banco (55000).
   const atualizarTransacao = useAtualizarTransacao();
+  const desconferir = useDesconferirTitulo();
   function aoBaixar(t: { id: string; conta_id: string; saldo: number }) {
-    atualizarTransacao.mutate({ id: t.id, alteracoes: { efetivada: true } });
+    const contaDoTitulo = (contas.data ?? []).find((c) => c.id === t.conta_id);
+    if (!contaDoTitulo || contaDoTitulo.tipo === 'cartao') {
+      mudarParametro('baixa', t.id);
+      return;
+    }
+    baixarTitulo.mutate({ transacaoId: t.id, valor: t.saldo, data: null, contaId: t.conta_id, origem: 'manual' });
   }
   function aoDesconferir(id: string) {
-    atualizarTransacao.mutate({ id, alteracoes: { efetivada: false } });
+    desconferir.mutate(id);
   }
+  //  Só os campos do lançamento (descrição, data, valor, tipo): a pendência já
+  //  foi desviada para baixa/estorno dentro de `TitulosPorFaixa`, e nunca vira
+  //  `efetivada` gravado direto.
   function aoEditarInline(id: string, campos: Partial<NovoGastoInput>) {
-    const { pendente, ...resto } = campos;
-    atualizarTransacao.mutate({
-      id,
-      alteracoes: { ...resto, ...(pendente !== undefined ? { efetivada: !pendente } : {}) },
-    });
+    const resto = { ...campos };
+    delete resto.pendente;
+    if (Object.keys(resto).length > 0) atualizarTransacao.mutate({ id, alteracoes: resto });
   }
 
   // ── T22: os três diálogos, com o estado de sub-visão na URL ────────────
@@ -169,6 +182,10 @@ export function ContasPage() {
   //  abre — nem pelo deep link. As RPCs recusariam do mesmo jeito.
   const podeMover = podeMoverEntreContas(vinculo);
   const podeDarBaixa = tituloDaBaixa !== null && podeBaixarTitulo(vinculo, tituloDaBaixa);
+  //  Deep link para título que NÃO está em aberto (liquidado, apagado, id
+  //  errado): o diálogo abre com a frase de domínio, nunca em silêncio.
+  const baixaDeTituloFechado =
+    baixaId !== null && tituloDaBaixa === null && titulosAReceber.isSuccess && titulosAPagar.isSuccess;
 
   const criarConta = useCriarConta();
   const atualizarConta = useAtualizarConta();
@@ -240,13 +257,14 @@ export function ContasPage() {
         aoBaixar={aoBaixar}
         aoDesconferir={aoDesconferir}
         aoEditarInline={aoEditarInline}
+        aoRegistrarBaixa={(id) => mudarParametro('baixa', id)}
       />
       <ExtratoDaConta contaId={null} />
       <PainelDeConciliacao contaId={null} />
       <FluxoDeCaixa />
       <CartaoDeCredito aoPagar={(id) => mudarParametro('pagarFatura', id)} />
 
-      {podeDarBaixa ? (
+      {podeDarBaixa || baixaDeTituloFechado ? (
         <DialogoDeBaixa
           key={tituloDaBaixa?.id}
           aberto

@@ -8,7 +8,7 @@
  */
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
-import { mockarVinculo, montar } from '../helpers/contasMock';
+import { CAIXA, CARTAO, EMPRESA, ITAU, mockarVinculo, montar } from '../helpers/contasMock';
 
 async function registrar(page: Page, rpc: string, corpo: unknown) {
   const chamadas: Record<string, unknown>[] = [];
@@ -164,4 +164,147 @@ test('12.5: origem igual a destino e RECUSADO na tela, antes de sair da maquina'
   await expect(dialogo.getByRole('alert')).toContainText(/mesma conta/i);
   // ...e so por isso o `false` abaixo significa alguma coisa.
   expect(bateu).toBe(false);
+});
+
+// ── Rodada 1 ────────────────────────────────────────────────────────────────
+
+const COMPRA_NO_CARTAO = { id: 'p4', tipo: 'saida' as const, data: '2026-09-10', descricao: 'Compra no cartão', valor: 120, conta_id: 'cc' };
+
+test('I2: baixa com data dentro de conciliacao FECHADA da conta de destino e recusada', async ({ page }) => {
+  await montar(page, {
+    conciliacoes: [{
+      id: 'k0', espaco_id: EMPRESA, conta_id: 'c1', data_referencia: '2026-09-15', saldo_do_banco: '9000.00',
+      saldo_do_sistema: '9000.00', fechada_em: '2026-09-16T09:00:00Z', fechada_por: null, criado_em: '',
+    }],
+  });
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar&baixa=p1');
+  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
+  await dialogo.getByLabel('Data da baixa').fill('2026-09-15');
+  await dialogo.getByRole('button', { name: 'Registrar baixa' }).press('Enter');
+  // ANCORA POSITIVA: a objecao de dominio apareceu...
+  await expect(dialogo.getByRole('alert')).toContainText('foi fechada até 15/09');
+  expect(chamadas).toEqual([]);
+  // ...e o dia seguinte ao fechamento passa (a trava nao e "tudo bloqueado").
+  await dialogo.getByLabel('Data da baixa').fill('2026-09-16');
+  await dialogo.getByRole('button', { name: 'Registrar baixa' }).press('Enter');
+  await expect.poll(() => chamadas.length).toBe(1);
+  expect(chamadas[0]).toMatchObject({ p_data: '2026-09-16', p_conta: 'c1' });
+});
+
+test('I3: o destino da baixa NUNCA e cartao, e titulo de cartao comeca sem destino', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO], titulos: [COMPRA_NO_CARTAO] });
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar&baixa=p4');
+  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
+  const conta = dialogo.getByLabel('Conta');
+  // ANCORA POSITIVA: as contas de caixa estao la...
+  await expect(conta.locator('option[value="c1"]')).toHaveCount(1);
+  await expect(conta.locator('option[value="c2"]')).toHaveCount(1);
+  // ...o cartao nao, e o titulo de cartao comeca com o destino VAZIO.
+  await expect(conta.locator('option[value="cc"]')).toHaveCount(0);
+  await expect(conta).toHaveValue('');
+  await dialogo.getByRole('button', { name: 'Registrar baixa' }).press('Enter');
+  await expect(dialogo.getByRole('alert')).toContainText('Escolha a conta');
+  expect(chamadas).toEqual([]);
+  await conta.selectOption('c2');
+  // O botao espera a conferencia das conciliacoes da conta escolhida (I2).
+  await expect(dialogo.getByRole('button', { name: 'Registrar baixa' })).toBeEnabled();
+  await dialogo.getByRole('button', { name: 'Registrar baixa' }).press('Enter');
+  await expect.poll(() => chamadas.length).toBe(1);
+  expect(chamadas[0]).toMatchObject({ p_transacao: 'p4', p_conta: 'c2', p_valor: 120 });
+});
+
+test('I4: o Conferir de um clique chama baixar_titulo com o SALDO, data nula e a conta do titulo -- nunca PATCH', async ({ page }) => {
+  await montar(page);
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  const escritas: string[] = [];
+  await page.route('**/rest/v1/transacoes*', async (r) => {
+    if (r.request().method() !== 'GET') escritas.push(`${r.request().method()} ${r.request().url()}`);
+    await r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.goto('/empresa/contas?aba=pagar');
+  const linha = page.locator('[data-bloco="titulos"] li[data-id="p1"]');
+  await linha.getByRole('button', { name: 'Conferir' }).press('Enter');
+  await expect.poll(() => chamadas.length).toBe(1);
+  expect(chamadas[0]).toEqual({
+    p_transacao: 'p1', p_valor: 300, p_data: null, p_conta: 'c1',
+    p_juros: 0, p_multa: 0, p_desconto: 0, p_origem: 'manual', p_fitid: null,
+  });
+  // 🔴 Ancora acima; e NENHUMA escrita direta em `transacoes` (o antigo efetivada: true).
+  expect(escritas).toEqual([]);
+});
+
+test('I4: Conferir de titulo de CARTAO nao baixa direto -- abre o dialogo para escolher a conta', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO], titulos: [COMPRA_NO_CARTAO] });
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar');
+  await page.locator('[data-bloco="titulos"] li[data-id="p4"]').getByRole('button', { name: 'Conferir' }).press('Enter');
+  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
+  await expect(dialogo).toContainText('Compra no cartão'); // ancora
+  await expect(page).toHaveURL(/baixa=p4/);
+  expect(chamadas).toEqual([]);
+});
+
+test('I4: "Registrar baixa..." na linha abre o dialogo completo daquele titulo', async ({ page }) => {
+  await montar(page);
+  await page.goto('/empresa/contas?aba=pagar');
+  await page
+    .locator('[data-bloco="titulos"] li[data-id="p1"]')
+    .getByRole('button', { name: 'Registrar baixa de Aluguel' })
+    .press('Enter');
+  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
+  await expect(dialogo.locator('[data-saldo-do-titulo]')).toHaveText('R$ 300,00');
+  await expect(page).toHaveURL(/baixa=p1/);
+});
+
+test('I4: deep link para titulo que NAO esta em aberto diz isso em palavras', async ({ page }) => {
+  await montar(page);
+  await page.goto('/empresa/contas?aba=pagar&baixa=nao-existe');
+  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
+  await expect(dialogo.getByRole('alert')).toContainText('Este título não está em aberto');
+  await expect(dialogo.getByRole('button', { name: 'Registrar baixa' })).toBeDisabled();
+});
+
+test('M6: transferencia com data depois de hoje e recusada -- as pernas nascem efetivadas', async ({ page }) => {
+  await montar(page);
+  const chamadas = await registrar(page, 'transferir_entre_contas', TRANSF_OK);
+  await page.goto('/empresa/contas?transferencia=1');
+  const dialogo = page.getByRole('dialog', { name: 'Transferir entre contas' });
+  await expect(dialogo.getByLabel('Data')).toHaveAttribute('max', '2026-09-16');
+  await dialogo.getByLabel('Valor (R$)').fill('400,00');
+  await dialogo.getByLabel('Data').fill('2026-09-17');
+  await dialogo.getByRole('button', { name: 'Registrar as duas pernas' }).press('Enter');
+  await expect(dialogo.getByRole('alert')).toContainText('não pode ser depois de hoje (16/09)');
+  expect(chamadas).toEqual([]);
+});
+
+test('M6: pagamento de fatura com data depois de hoje e recusado', async ({ page }) => {
+  await montar(page, {
+    contas: [CAIXA, ITAU, CARTAO],
+    faturas: [{ id: 'f1', espaco_id: EMPRESA, conta_id: 'cc', fechamento: '2026-09-20', vencimento: '2026-09-28',
+      total: '1234.56', paga_em: null, transferencia_id: null, criado_em: '' }],
+  });
+  const chamadas = await registrar(page, 'pagar_fatura_de_cartao', TRANSF_OK);
+  await page.goto('/empresa/contas?pagarFatura=f1');
+  const dialogo = page.getByRole('dialog', { name: 'Pagar fatura' });
+  await expect(dialogo.getByLabel('Data')).toHaveAttribute('max', '2026-09-16');
+  await dialogo.getByLabel('Sai de').selectOption('c1');
+  await dialogo.getByLabel('Data').fill('2026-09-17');
+  await dialogo.getByRole('button', { name: 'Pagar fatura' }).press('Enter');
+  await expect(dialogo.getByRole('alert')).toContainText('não pode ser depois de hoje (16/09)');
+  expect(chamadas).toEqual([]);
+});
+
+test('M7: pagina aberta de um dia para o outro -- ao voltar o foco, o hoje do espaco vira o dia novo', async ({ page }) => {
+  // 23:58 de 16/09 em Sao Paulo.
+  await montar(page, { agora: new Date('2026-09-17T02:58:00.000Z') });
+  await page.goto('/empresa/contas?transferencia=1');
+  const dialogo = page.getByRole('dialog', { name: 'Transferir entre contas' });
+  await expect(dialogo.getByLabel('Data')).toHaveValue('2026-09-16'); // ancora: ainda e 16
+  // Vira o dia no espaco (00:05 de 17/09) e a janela volta ao foco.
+  await page.clock.setFixedTime(new Date('2026-09-17T03:05:00.000Z'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(dialogo.getByLabel('Data')).toHaveValue('2026-09-17');
+  await expect(dialogo.getByLabel('Data')).toHaveAttribute('max', '2026-09-17');
 });

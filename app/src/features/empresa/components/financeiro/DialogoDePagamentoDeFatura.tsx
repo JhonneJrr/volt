@@ -71,6 +71,15 @@ export function DialogoDePagamentoDeFatura({
       setErro('Informe a data do pagamento.');
       return;
     }
+    //  M6 (rodada 1): o pagamento é uma transferência que NASCE EFETIVADA.
+    if (hoje === null) {
+      setErro('Não consegui saber o dia de hoje desta empresa. Recarregue a página antes de pagar.');
+      return;
+    }
+    if (data > hoje) {
+      setErro(`O pagamento nasce efetivado: a data não pode ser depois de hoje (${diaMes(hoje)}).`);
+      return;
+    }
     setErro(null);
     onConfirmar({ contaOrigemId: origem, data });
   }
@@ -144,7 +153,7 @@ export function DialogoDePagamentoDeFatura({
               <label htmlFor={idData} className={CLASSE_ROTULO}>
                 Data
               </label>
-              <Input id={idData} type="date" value={data} onChange={(e) => setData(e.target.value)} />
+              <Input id={idData} type="date" value={data} max={hoje ?? undefined} onChange={(e) => setData(e.target.value)} />
             </div>
           </div>
 

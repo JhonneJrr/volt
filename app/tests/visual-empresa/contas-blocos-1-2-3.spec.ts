@@ -411,8 +411,15 @@ for (const caso of [
     // ANCORA POSITIVA: a linha do titulo montou, com o saldo.
     await expect(linha.locator('[data-saldo]')).toHaveText('− R$ 200,00');
     const conferir = linha.getByRole('button', { name: 'Conferir' });
-    if (caso.ve) await expect(conferir).toBeVisible();
-    else await expect(conferir).toHaveCount(0);
+    //  T22 rodada 1 (I4): a baixa COM DETALHES segue a MESMA porta do Conferir.
+    const detalhada = linha.getByRole('button', { name: /^Registrar baixa de / });
+    if (caso.ve) {
+      await expect(conferir).toBeVisible();
+      await expect(detalhada).toBeVisible();
+    } else {
+      await expect(conferir).toHaveCount(0);
+      await expect(detalhada).toHaveCount(0);
+    }
   });
 }
 

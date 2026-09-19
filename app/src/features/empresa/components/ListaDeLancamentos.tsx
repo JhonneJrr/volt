@@ -150,6 +150,12 @@ export interface ListaDeLancamentosProps {
      */
     podeBaixar: (t: Transacao) => boolean;
     total?: number;
+    /**
+     * T22 rodada 1 (I4): a baixa COM DETALHES — parcial, juros, multa,
+     * desconto, outra conta ou outra data. Aparece ao lado da `acao` e pela
+     * MESMA porta (`podeBaixar`); abre o `DialogoDeBaixa`.
+     */
+    acaoDetalhada?: AcaoDeLinha;
   };
 }
 
@@ -643,6 +649,17 @@ export function ListaDeLancamentos({
                     {acao && baixavel ? (
                       <Button type="button" variant="secondary" size="md" onClick={() => acao.aoClicar(t)}>
                         {acao.rotulo}
+                      </Button>
+                    ) : null}
+                    {modoTitulo?.acaoDetalhada && baixavel ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="md"
+                        onClick={() => modoTitulo.acaoDetalhada?.aoClicar(t)}
+                        aria-label={`${modoTitulo.acaoDetalhada.rotulo} de ${t.descricao || 'título sem descrição'}`}
+                      >
+                        {modoTitulo.acaoDetalhada.rotulo}…
                       </Button>
                     ) : null}
                   </li>
