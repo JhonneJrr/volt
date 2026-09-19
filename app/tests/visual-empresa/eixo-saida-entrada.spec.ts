@@ -277,12 +277,21 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   // --- 4) A CONSEQUÊNCIA (Task 7): o título aparece na Agenda de
   // Vencimentos do Painel, não mais escondido num StatTile "A receber" (o
   // Painel antigo virou dashboard na Task 7 — `AgendaVencimentos` é onde os
-  // pendentes aparecem agora). Escopado pelo `role="link"` da PRÓPRIA linha
-  // (`AgendaVencimentos.tsx`) — evita ambiguidade com a mesma descrição
-  // reaparecendo na fita de lançamentos (`FitaCaixa`, que não usa `role=link`).
+  // pendentes aparecem agora).
+  //
+  // ⚠️ O comentário antigo aqui dizia que a fita de lançamentos (`FitaCaixa`)
+  // "não usa `role=link`" — isso é FALSO (medido na fase Contas, 0066):
+  // `FitaCaixa.tsx:172` usa `<Link>` do react-router para cada item, então tem
+  // `role="link"` igual à Agenda, e a mesma descrição pode aparecer nas duas
+  // (a fita também lista "Venda de setembro"). Por isso o teste escopa à
+  // REGIÃO da Agenda de Vencimentos: o card é identificado pelo landmark
+  // `RotuloDeMicroprocesso` "vencimentos" (`PainelPage.tsx:369`) que só existe
+  // ali — `FitaCaixa` mora sob o rótulo "lançamentos" (`:421`), outro card.
   await page.goto('/__preview/empresa');
   await expect(page.locator('[data-painel]')).toBeVisible();
-  const linhaAgenda = page.getByRole('link', { name: /Venda de setembro/ });
+  const cartaoAgenda = page.locator('div:has(> [data-testid="rotulo-microprocesso"]):has-text("vencimentos")');
+  await expect(cartaoAgenda.getByText('(12.1–12.3)')).toBeVisible(); // âncora: achou o card certo
+  const linhaAgenda = cartaoAgenda.getByRole('link', { name: /Venda de setembro/ });
   await expect(linhaAgenda).toContainText('R$ 500,00');
   await expect(linhaAgenda).toHaveAttribute('href', '/empresa/pendencias?aba=receber');
 });

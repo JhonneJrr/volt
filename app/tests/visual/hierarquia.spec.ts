@@ -114,27 +114,31 @@ async function abrirCargosEclicarAnalista(page: import('playwright/test').Page) 
   await page.getByRole('button', { name: 'Analista' }).click();
 }
 
-test('o editor lista os 17 verbos e nenhum a mais', async ({ page }) => {
+test('o editor lista os 19 verbos e nenhum a mais', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await abrirCargosEclicarAnalista(page);
 
   const caixas = page.getByRole('checkbox');
-  await expect(caixas).toHaveCount(17);
-  // Âncora POSITIVA da contagem: sem ela, `toHaveCount(17)` passaria com dois
+  await expect(caixas).toHaveCount(19);
+  // Âncora POSITIVA da contagem: sem ela, `toHaveCount(19)` passaria com dois
   // checkboxes QUAISQUER. Os verbos de fase nova chegam à tela sozinhos —
   // `CamposDeCargo` monta os grupos por descarte sobre `PERMISSOES` —, e estes
   // rótulos são a prova de que chegaram: `faturar` (0059, fase Faturamento) e
   // `gerir_clientes` (0061, fase Fiscal).
   await expect(page.getByLabel('Emitir faturas')).toBeVisible();
   await expect(page.getByLabel('Cadastrar e editar clientes')).toBeVisible();
-  // Ancora POSITIVA dos dois verbos desta fase: sem ela, `toHaveCount(17)`
+  // Ancora POSITIVA dos dois verbos da fase Suporte: sem ela, `toHaveCount(19)`
   // passaria com dois checkboxes quaisquer.
   await expect(page.getByLabel('Atender chamados de suporte')).toBeVisible();
+  // Ancora POSITIVA dos dois verbos desta fase (Contas, 0066): `baixar_titulo`
+  // e `conciliar_banco`, o décimo oitavo e o décimo nono verbo.
+  await expect(page.getByLabel('Dar baixa em título a pagar ou a receber')).toBeVisible();
+  await expect(page.getByLabel('Importar extrato e conciliar com o banco')).toBeVisible();
   await expect(page.getByLabel('Lançar despesa e receita')).toBeChecked();
   await expect(page.getByLabel('Apagar lançamento')).not.toBeChecked();
 });
 
-test('a tela so promete aprovacao onde o verbo e real, nunca DRE nem conciliacao', async ({ page }) => {
+test('a tela so promete aprovacao e conciliacao onde o verbo e real, nunca DRE', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   // Achado Importante 3 da revisão: a âncora sozinha ("Hierarquia" visível)
   // não bastava — como cada `tabpanel` é DESMONTADO enquanto a aba dele não
@@ -172,7 +176,17 @@ test('a tela so promete aprovacao onde o verbo e real, nunca DRE nem conciliacao
   await expect(page.getByLabel('Aprovar pedido com desconto')).toBeVisible();
   await expect(page.getByLabel('Criar e aprovar contratos')).toBeVisible();
   await expect(conteudo.getByText(/DRE/)).toHaveCount(0);
-  await expect(conteudo.getByText(/concilia/i)).toHaveCount(0);
+  // "Conciliação" DEIXOU de ser vaporware na fase Contas (0066/0067):
+  // `conciliar_banco` agora tem mecanismo real (BLOCO 9 da 0067), e o rótulo
+  // "Importar extrato e conciliar com o banco" é a promessa que o banco
+  // cumpre — não o "Conciliar banco" genérico do mockup `aba-hierarquia.html`
+  // que este teste sempre reprovou. A intenção original (nenhuma promessa de
+  // conciliação SEM mecanismo) continua provada: a contagem cai para 1, presa
+  // ao ÚNICO texto "concilia" que pode existir, o rótulo exato do verbo real.
+  // Qualquer segunda ocorrência — um "Conciliar banco" solto, por exemplo —
+  // reprova de novo, exatamente como reprovaria antes.
+  await expect(conteudo.getByText(/concilia/i)).toHaveCount(1);
+  await expect(page.getByLabel('Importar extrato e conciliar com o banco')).toBeVisible();
 });
 
 test('"ve" e "pode" sao secoes separadas na tela', async ({ page }) => {
