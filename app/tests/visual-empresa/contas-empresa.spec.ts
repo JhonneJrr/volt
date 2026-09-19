@@ -77,10 +77,11 @@ test('a tela lista as contas do espaco e mostra o saldo de cada uma', async ({ p
     CONTA_ITAU,
   ]);
   await page.goto('/empresa/contas');
-  // `exact`: desde a T21 a tela tambem diz "Posição de caixa" e "fluxo de
-  // caixa" (bloco 1) -- o nome da CONTA e o texto inteiro do cartao.
-  await expect(page.getByText('Caixa', { exact: true })).toBeVisible();
-  await expect(page.getByText('Itaú PJ')).toBeVisible();
+  // Pelo nome acessivel do CARTAO (`CartaoConta`), nao pelo texto solto: desde
+  // a T21 a mesma tela diz "Posição de caixa" (bloco 1) e lista as contas no
+  // seletor do extrato (bloco 3), e `getByText` passou a achar mais de um.
+  await expect(page.getByLabel(/^Caixa: saldo/)).toBeVisible();
+  await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible();
 });
 
 /**
@@ -106,10 +107,12 @@ test('a consulta de transacoes da tela de Contas NAO recorta transferencia (sald
   await page.goto('/empresa/contas');
   // Ancora de renderizacao: a tela carregou de verdade (uma pagina em branco
   // tambem "nao recorta").
-  await expect(page.getByText('Itaú PJ')).toBeVisible();
-  await expect.poll(() => urls.length).toBeGreaterThan(0);
+  await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible();
+  // Desde a T21 o extrato (bloco 3) tambem le `transacoes`, filtrado por
+  // `conta_id`: a consulta do SALDO por conta e a que NAO filtra conta.
+  await expect.poll(() => urls.some((u) => !u.includes('conta_id='))).toBe(true);
 
-  const consulta = urls[0];
+  const consulta = urls.find((u) => !u.includes('conta_id='))!;
   // ANCORA POSITIVA: e a consulta CERTA -- espaco do vinculo e todas as colunas.
   expect(consulta).toContain(`espaco_id=eq.${EMPRESA_ID}`);
   expect(consulta).toContain('select=*');
@@ -150,7 +153,7 @@ test('quem NAO e dono nao ve o botao de remover conta', async ({ page }) => {
     { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
   ]);
   await page.goto('/empresa/contas');
-  await expect(page.getByText('Itaú PJ')).toBeVisible();
+  await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible();
   await expect(page.getByRole('button', { name: /remover conta/i })).toHaveCount(0);
 });
 

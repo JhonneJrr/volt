@@ -18,6 +18,7 @@ import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
 import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
 import { PosicaoDeCaixa } from '../components/financeiro/PosicaoDeCaixa';
 import { TitulosPorFaixa } from '../components/financeiro/TitulosPorFaixa';
+import { ExtratoDaConta } from '../components/financeiro/ExtratoDaConta';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
 import type { AbaDeTitulos } from '../destinoDeTitulo';
 import type { Conta, ContaInput } from '../../../types';
@@ -189,6 +190,7 @@ export function ContasPage() {
         aoDesconferir={aoDesconferir}
         aoEditarInline={aoEditarInline}
       />
+      <ExtratoDaConta contaId={null} />
 
       {/* h1 removido -- título vem da Topbar (AppShellEmpresa). O LED de "em
           desenvolvimento" foi junto: agora mora dentro do <h1> da Topbar

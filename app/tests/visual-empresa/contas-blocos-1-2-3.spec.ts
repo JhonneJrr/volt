@@ -246,3 +246,116 @@ test('12.1/12.3: totalizador cuja RPC falhou diz indisponivel, nunca R$ 0,00', a
   // ...e SO ENTAO: nenhum zero fabricado no bloco.
   await expect(bloco).not.toContainText('R$ 0,00');
 });
+
+// ── Bloco 3: extrato da conta ────────────────────────────────────────────────
+
+function movimento(p: { id: string; descricao: string; tipo: 'entrada' | 'saida'; valor: string; data: string; origem?: string; transferencia_id?: string | null }) {
+  return {
+    id: p.id, espaco_id: EMPRESA, conta_id: 'c1', categoria_id: null, setor_id: null,
+    tipo: p.tipo, valor: p.valor, descricao: p.descricao, data: p.data, efetivada: true,
+    origem: p.origem ?? 'manual', origem_metadata: null, boleto_url: null, criado_por: USUARIO,
+    transferencia_id: p.transferencia_id ?? null, criado_em: '', atualizado_em: '',
+  };
+}
+
+const MOVIMENTOS = [
+  movimento({ id: 'm1', descricao: 'Recebimento cliente Alfa', tipo: 'entrada', valor: '1500.00', data: '2026-09-12' }),
+  movimento({ id: 'm2', descricao: 'Tarifa bancaria', tipo: 'saida', valor: '12.90', data: '2026-09-05', origem: 'banco' }),
+];
+
+/** Rede filtro-aware de `transacoes`: guarda a URL de cada pedido e devolve MOVIMENTOS. */
+async function mockarExtrato(page: Page, urls: string[] = []) {
+  await page.route('**/rest/v1/transacoes*', (r) => {
+    urls.push(r.request().url());
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOVIMENTOS) });
+  });
+}
+
+test('12.4: o extrato mostra periodo, busca e a ORIGEM de cada movimento', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  const escapou: string[] = [];
+  await montar(page, escapou);
+  await mockarPendentes(page);
+  const urls: string[] = [];
+  await mockarExtrato(page, urls);
+  await page.goto('/empresa/contas');
+
+  const extrato = page.locator('[data-bloco="extrato"]');
+  await expect(extrato).toBeVisible();
+  // ANCORA POSITIVA: o extrato tem linha, e ela traz a origem.
+  const linhas = extrato.locator('[data-linha-extrato]');
+  await expect(linhas).toHaveCount(2);
+  await expect(linhas.first()).toContainText('Lançamento manual');
+  await expect(linhas.nth(1)).toContainText('Banco');
+  // Os tres controles do mockup (e), sem simular ponteiro: pelo nome acessivel.
+  await expect(extrato.getByLabel('Conta')).toBeVisible();
+  await expect(extrato.getByLabel('Período')).toBeVisible();
+  await expect(extrato.getByLabel('Buscar no extrato')).toBeVisible();
+  // A tabela e a UNICA coisa que pode rolar na horizontal -- quem rola na
+  // vertical e a window (`AppShell` usa min-h-svh).
+  await expect(extrato.locator('[data-rolagem-x]')).toHaveCSS('overflow-x', 'auto');
+
+  // O pedido do extrato e da CONTA e do PERIODO ("Este mes" = setembro de 2026,
+  // no calendario de Sao Paulo), e inclui as pernas de transferencia.
+  await expect
+    .poll(() => urls.find((u) => u.includes('conta_id=eq.c1')) ?? '')
+    .toContain('data=gte.2026-09-01');
+  const doExtrato = urls.find((u) => u.includes('conta_id=eq.c1'))!;
+  expect(doExtrato).toContain('data=lte.2026-09-30');
+  expect(doExtrato).not.toContain('transferencia_id');
+
+  // Trocar o periodo refaz o pedido com a nova janela.
+  await extrato.getByLabel('Período').selectOption('ano');
+  await expect.poll(() => urls.some((u) => u.includes('conta_id=eq.c1') && u.includes('data=gte.2026-01-01'))).toBe(true);
+
+  // A busca filtra as linhas -- ancora: as duas estavam la antes.
+  await extrato.getByLabel('Buscar no extrato').fill('tarifa');
+  await expect(linhas).toHaveCount(1);
+  await expect(linhas.first()).toContainText('Tarifa bancaria');
+  expect(escapou).toEqual([]);
+});
+
+test('12.4/12.5: em 320px nada dos tres blocos passa da tela -- so a tabela rola, dentro do seu recipiente', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+  await mockarExtrato(page);
+  await page.goto('/empresa/contas');
+
+  // ANCORA POSITIVA: os tres blocos montaram com conteudo de verdade.
+  await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toHaveText('R$ 9.200,00');
+  await expect(page.getByTestId('total-a-pagar')).toHaveText('R$ 200,00');
+  await expect(page.locator('[data-bloco="extrato"] [data-linha-extrato]')).toHaveCount(2);
+  // ...e SO ENTAO: a pagina nao ganhou rolagem horizontal.
+  // Medido POR ELEMENTO dentro dos tres blocos, e nao so pelo documento: a
+  // topbar do shell ja passa de 320px (seletor de mes + avatar), fora do
+  // escopo desta tarefa, e um `scrollWidth` do documento acusaria ela.
+  const estourados = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-bloco] *')]
+      .filter((e) => !e.closest('[data-rolagem-x]'))
+      .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1)
+      .map((e) => `${e.closest('[data-bloco]')?.getAttribute('data-bloco')}: ${e.tagName} ${e.textContent?.slice(0, 30)}`),
+  );
+  expect(estourados).toEqual([]);
+  // A tabela do extrato E mais larga que a tela -- e rola dentro do seu recipiente.
+  const rolagem = page.locator('[data-bloco="extrato"] [data-rolagem-x]');
+  expect(await rolagem.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+});
+
+test('12.4: o extrato que falha mostra erro, nunca uma tabela vazia', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
+  await montar(page);
+  await mockarPendentes(page);
+  await page.route('**/rest/v1/transacoes*', (r) =>
+    r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' }),
+  );
+  await page.goto('/empresa/contas');
+
+  const extrato = page.locator('[data-bloco="extrato"]');
+  // ANCORA POSITIVA: o bloco montou e diz que falhou.
+  await expect(extrato.getByRole('alert')).toHaveText('Não consegui carregar o extrato agora. Recarregue a página.');
+  // ...e SO ENTAO: nenhuma linha, e nenhum "nenhum movimento" mentiroso.
+  await expect(extrato.locator('[data-linha-extrato]')).toHaveCount(0);
+  await expect(extrato).not.toContainText('Nenhum movimento');
+});

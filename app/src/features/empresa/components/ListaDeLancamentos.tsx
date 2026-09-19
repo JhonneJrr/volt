@@ -413,6 +413,9 @@ export function ListaDeLancamentos({
                     data-destacado={destacarId === t.id ? 'true' : undefined}
                     className={cn(
                       'flex items-center gap-3 py-3 first:pt-0 last:pb-0',
+                      // T21: em `modoTitulo` a linha QUEBRA no celular (o botão
+                      // "Conferir" desce) em vez de estourar a página em 320px.
+                      modoTitulo && 'flex-wrap',
                       'rounded-glass-sm transition-[box-shadow] duration-[var(--duration-base)] motion-reduce:transition-none',
                       destacarId === t.id && 'ring-2 ring-accent ring-offset-2 ring-offset-surface',
                     )}

@@ -37,7 +37,7 @@ test.describe('Contas (dialog fecha antes do resultado)', () => {
       return rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA_ITAU]) });
     });
     await page.goto('/empresa/contas');
-    await expect(page.getByText('Itaú PJ')).toBeVisible();
+    await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible();
     await page.getByRole('button', { name: /nova conta/i }).click();
     await page.getByRole('textbox', { name: /nome/i }).fill('Bradesco PJ');
     await page.getByRole('button', { name: /criar conta/i }).click();
@@ -59,7 +59,7 @@ test.describe('Contas (dialog fecha antes do resultado)', () => {
       return rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA_ITAU]) });
     });
     await page.goto('/empresa/contas');
-    await expect(page.getByText('Itaú PJ')).toBeVisible(); // âncora: 1 conta
+    await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible(); // âncora: 1 conta
     await page.getByRole('button', { name: /nova conta/i }).click();
     await page.getByRole('textbox', { name: /nome/i }).fill('Bradesco PJ');
     await page.getByRole('button', { name: /criar conta/i }).click();
@@ -67,8 +67,8 @@ test.describe('Contas (dialog fecha antes do resultado)', () => {
     const aviso = page.locator('[data-avisos] [role="alert"]');
     await expect(aviso).toContainText('row-level security'); // mensagemDoBanco devolve a mensagem crua
     // Rollback: a otimista "Bradesco PJ" não ficou; a que já existia continua.
-    await expect(page.getByText('Itaú PJ')).toBeVisible();
-    await expect(page.getByText('Bradesco PJ')).toHaveCount(0);
+    await expect(page.getByLabel(/^Itaú PJ: saldo/)).toBeVisible();
+    await expect(page.getByLabel(/^Bradesco PJ: /)).toHaveCount(0);
     await expect(page.locator('[data-avisos] [role="status"]')).toHaveCount(0);
   });
 });
