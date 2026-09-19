@@ -17,14 +17,58 @@ import type { TipoTransacao } from './transacao';
  * `BaixaInput` é `camelCase` (é argumento de função do app). A divergência é o
  * contrato do plano, não descuido: quem traduz um no outro é
  * `lib/services/titulos.ts`.
+ *
+ * 🔴 **CONVENÇÃO NUMERIC (`types/database.ts:793-794`, `:849-853`):** toda
+ * coluna `numeric` lida por um `select` direto de tabela OU view chega do
+ * PostgREST como STRING (`'123.45'`, nunca `123.45`) — só volta `number` de
+ * verdade quando é montada dentro de um `jsonb_build_object` no servidor
+ * (`ConsumoDeHorasRetorno`, `:1201-1205`, é o molde dessa exceção).
+ * Por isso `titulo_baixas`, `conciliacoes` e a view `titulos_em_aberto` têm
+ * DOIS tipos cada: `Linha<Nome>` é a LINHA CRUA, com todo campo `numeric`
+ * como `number | string` — é o que o `select` devolve de verdade — e
+ * `<Nome>` é o tipo de DOMÍNIO, já convertido para `number`. Quem converte um
+ * no outro é o SERVIÇO (`lib/services/titulos.ts`, T15); **a tela nunca lê a
+ * linha crua**, só o tipo de domínio. `ResultadoDeBaixa` é a ÚNICA exceção
+ * desta fase que fica `number` sem par de linha crua: vem de
+ * `jsonb_build_object` montado dentro de `baixar_titulo`/`estornar_baixa`
+ * (`0067`, bloco 3), não de um `select` de tabela.
  */
 
 /** Como a baixa entrou: à mão, por OFX ou por CSV (governa a coluna `origem`). */
 export type OrigemDeBaixa = 'manual' | 'ofx' | 'csv';
 
-/** Uma linha de `public.titulo_baixas` (`0067`, bloco 1) como o PostgREST a devolve. */
+/**
+ * Uma linha CRUA de `public.titulo_baixas` (`0067`, bloco 1), exatamente como
+ * o `select` do PostgREST devolve — os quatro `numeric` (`valor_principal`,
+ * `juros`, `multa`, `desconto`) chegam STRING. `lib/services/titulos.ts`
+ * (T15) converte para `Baixa`; a tela nunca lê este tipo.
+ */
+export interface LinhaBaixa {
+  id: string;
+  espaco_id: string;
+  transacao_id: string;
+  /** ISO `YYYY-MM-DD` — **o dia em que o dinheiro andou**, não o vencimento. */
+  data_baixa: string;
+  valor_principal: number | string;
+  /** NÃO abate o saldo. */
+  juros: number | string;
+  /** NÃO abate o saldo. */
+  multa: number | string;
+  /** ABATE o saldo: desconto concedido é título liquidado, não título em aberto. */
+  desconto: number | string;
+  conta_id: string;
+  origem: OrigemDeBaixa;
+  /** Chave de dedup do extrato. No CSV vem com prefixo `csv:` (garantia mais fraca). */
+  fitid: string | null;
+  /** Quem lançou a baixa; `null` quando quem lançou apagou a própria conta. */
+  criado_por: string | null;
+  criado_em: string;
+}
+
+/** Uma linha de `public.titulo_baixas` (`0067`, bloco 1) já convertida para número — o tipo de DOMÍNIO que a tela lê. */
 export interface Baixa {
   id: string;
+  espaco_id: string;
   transacao_id: string;
   /** ISO `YYYY-MM-DD` — **o dia em que o dinheiro andou**, não o vencimento. */
   data_baixa: string;
@@ -39,6 +83,9 @@ export interface Baixa {
   origem: OrigemDeBaixa;
   /** Chave de dedup do extrato. No CSV vem com prefixo `csv:` (garantia mais fraca). */
   fitid: string | null;
+  /** Quem lançou a baixa; `null` quando quem lançou apagou a própria conta. */
+  criado_por: string | null;
+  criado_em: string;
 }
 
 /** O que o app manda para `baixar_titulo` (`0067`, bloco 3) — os opcionais caem no default da RPC. */
@@ -76,6 +123,12 @@ export interface BaixaInput {
  * saldo restante devolve, num título que já teve baixa parcial antes, um
  * número **menor que o real** — e ele iria para o cache da tela sem erro
  * nenhum.
+ *
+ * 🔴 **`number` sem par de linha crua, e é EXCEÇÃO deliberada:** este objeto
+ * vem de `jsonb_build_object` montado DENTRO da função, não de um `select`
+ * direto de tabela/view — a conversão numeric→string do PostgREST não se
+ * aplica a jsonb construído pelo servidor (mesma exceção de
+ * `ConsumoDeHorasRetorno`, `types/database.ts:1201-1205`).
  */
 export interface ResultadoDeBaixa {
   /** Ausente no estorno: só a baixa produz id de baixa. */
@@ -84,27 +137,75 @@ export interface ResultadoDeBaixa {
   efetivada: boolean;
 }
 
-/** Uma linha de `public.conciliacoes` (`12.4`, migration `0068`, bloco 4). */
+/**
+ * Uma linha CRUA de `public.conciliacoes` (`12.4`, migration `0068`, bloco 4),
+ * exatamente como o `select` do PostgREST devolve — os dois `numeric`
+ * (`saldo_do_banco`, `saldo_do_sistema`) chegam STRING.
+ * `lib/services/titulos.ts` (T15) converte para `Conciliacao`; a tela nunca
+ * lê este tipo.
+ */
+export interface LinhaConciliacao {
+  id: string;
+  espaco_id: string;
+  conta_id: string;
+  data_referencia: string;
+  saldo_do_banco: number | string;
+  saldo_do_sistema: number | string;
+  /** `null` enquanto a conciliação está ABERTA — é o que `estornar_baixa` consulta. */
+  fechada_em: string | null;
+  /** A direção FRACA: "fechada por ninguém" é estado aceito (ver `0068:92-101`). */
+  fechada_por: string | null;
+  criado_em: string;
+}
+
+/** Uma linha de `public.conciliacoes` (`12.4`, migration `0068`, bloco 4) já convertida para número — o tipo de DOMÍNIO que a tela lê. */
 export interface Conciliacao {
   id: string;
+  espaco_id: string;
   conta_id: string;
   data_referencia: string;
   saldo_do_banco: number;
   saldo_do_sistema: number;
   /** `null` enquanto a conciliação está ABERTA — é o que `estornar_baixa` consulta. */
   fechada_em: string | null;
+  /** A direção FRACA: "fechada por ninguém" é estado aceito (ver `0068:92-101`). */
+  fechada_por: string | null;
+  criado_em: string;
 }
 
 /**
- * Uma linha de `public.titulos_em_aberto` (`0068`, bloco 8C) — o título com o
- * saldo ao lado. É o que o Painel, as Análises e os blocos 2 e 3 da tela de
- * Contas consomem no lugar de `Transacao` cru (T16, T21, T23).
+ * Uma linha CRUA de `public.titulos_em_aberto` (`0068`, bloco 8C), exatamente
+ * como o `select` do PostgREST devolve — os dois `numeric` (`valor`, `saldo`)
+ * chegam STRING. `lib/services/titulos.ts` (T15) converte para
+ * `TituloEmAberto`; a tela nunca lê este tipo.
+ */
+export interface LinhaTituloEmAberto {
+  id: UUID;
+  espaco_id: UUID;
+  setor_id: UUID | null;
+  conta_id: UUID;
+  tipo: TipoTransacao;
+  data: DataISO;
+  descricao: string;
+  valor: number | string;
+  saldo: number | string;
+  efetivada: boolean;
+  fornecedor_id: UUID | null;
+  transferencia_id: UUID | null;
+}
+
+/**
+ * Uma linha de `public.titulos_em_aberto` (`0068`, bloco 8C) já convertida
+ * para número — o título com o saldo ao lado, o tipo de DOMÍNIO que o Painel,
+ * as Análises e os blocos 2 e 3 da tela de Contas consomem no lugar de
+ * `Transacao` cru (T16, T21, T23).
  *
- * 🔴 **ESTA INTERFACE É CÓPIA DA VIEW, COLUNA POR COLUNA.** Quem soma é o
- * banco (`public.saldo_do_titulo`), e a view é como esse número chega aqui.
- * Derivar `saldo` no cliente a partir do embed reverso `titulo_baixas(...)`
- * viola a spec §4.2 e cai no teto de 1.000 linhas do PostgREST **em silêncio**
- * — o embed traz cada baixa como uma linha a mais do mesmo orçamento, e
+ * 🔴 **ESTA INTERFACE É CÓPIA DA VIEW, COLUNA POR COLUNA** (via `LinhaTituloEmAberto`
+ * acima, convertida pelo serviço). Quem soma é o banco
+ * (`public.saldo_do_titulo`), e a view é como esse número chega aqui. Derivar
+ * `saldo` no cliente a partir do embed reverso `titulo_baixas(...)` viola a
+ * spec §4.2 e cai no teto de 1.000 linhas do PostgREST **em silêncio** — o
+ * embed traz cada baixa como uma linha a mais do mesmo orçamento, e
  * `.limit(N)` não vence o `db-max-rows`. **Não existe `saldoDoTitulo` no
  * cliente.**
  *
