@@ -14,3 +14,4 @@ export * from './insightProativo';
 export * from './ativo';
 export * from './titulo';
 export * from './fornecedor';
+export * from './faturaDeCartao';

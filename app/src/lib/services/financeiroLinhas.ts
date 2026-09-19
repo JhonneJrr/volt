@@ -1,0 +1,242 @@
+import type {
+  Baixa,
+  Conciliacao,
+  Conta,
+  FaturaDeCartao,
+  LinhaBaixa,
+  LinhaConciliacao,
+  LinhaFaturaDeCartao,
+  LinhaTituloEmAberto,
+  ResultadoDeBaixa,
+  TituloEmAberto,
+  UUID,
+} from '../../types';
+
+/**
+ * LINHA CRUA → DOMÍNIO, da fase Contas (setor 12). Módulo PURO — SEM
+ * `import { supabase }` — de propósito: é aqui que mora TODA conversão de
+ * `numeric` dos serviços de `titulos.ts`, `conciliacao.ts`, `financeiro.ts`,
+ * `transferencias.ts` e `faturasDeCartao.ts`, e ele roda no projeto `unit`
+ * (Node puro), onde os serviços não rodam (`import.meta.env`). Molde da
+ * separação de `services/suporteErros.ts`.
+ *
+ * 🔴 CONVENÇÃO NUMERIC (`types/database.ts:793-794`): coluna `numeric` lida
+ * por `select` direto de tabela ou view chega do PostgREST como STRING
+ * (`'1000.00'`). `'1000.00' + 1` é `'1000.001'` — concatenação, sem erro. O
+ * `Number()` acontece AQUI, no serviço, e a tela só vê o domínio.
+ * Retorno de RPC em `jsonb` já vem `number`, e o de `returns table` segue a
+ * mesma regra do `select`; `Number()` é idempotente, então TODO retorno passa
+ * por ele — nenhum serviço decide caso a caso.
+ *
+ * ⚠️ Nenhuma SOMA nasce aqui. As agregações e a view entregam o número pronto;
+ * o que sobra neste arquivo é conversão de tipo.
+ *
+ * As listas de colunas (`COLUNAS_*`) e de campos lidos (`CAMPOS_*`) moram aqui
+ * para o teste de paridade (`tests/servicos-paridade-banco.spec.ts`) poder
+ * compará-las com o banco REAL (PGlite com as migrations): coluna com nome
+ * errado vira 400/PGRST204 em produção e passa em toda suíte de rede mockada.
+ */
+
+// ── As colunas dos `select` diretos ──────────────────────────────────────────
+
+/** `public.titulos_em_aberto` (0068, bloco 8C) — a view inteira, coluna por coluna. */
+export const COLUNAS_TITULO_EM_ABERTO =
+  'id, espaco_id, setor_id, conta_id, tipo, data, descricao, valor, saldo, efetivada, fornecedor_id, transferencia_id' as const;
+
+/** `public.titulo_baixas` (0067, bloco 1). */
+export const COLUNAS_BAIXA =
+  'id, espaco_id, transacao_id, data_baixa, valor_principal, juros, multa, desconto, conta_id, origem, fitid, criado_por, criado_em' as const;
+
+/** `public.conciliacoes` (0068, bloco 4). */
+export const COLUNAS_CONCILIACAO =
+  'id, espaco_id, conta_id, data_referencia, saldo_do_banco, saldo_do_sistema, fechada_em, fechada_por, criado_em' as const;
+
+/** `public.fornecedores` (0068, bloco 8A) — sem `numeric`, nada a converter. */
+export const COLUNAS_FORNECEDOR =
+  'id, espaco_id, nome, documento, email, telefone, observacoes, ativo, criado_em' as const;
+
+/** `public.fatura_de_cartao` (0068, bloco 7). */
+export const COLUNAS_FATURA_DE_CARTAO =
+  'id, espaco_id, conta_id, fechamento, vencimento, total, paga_em, transferencia_id, criado_em' as const;
+
+// ── Os campos lidos das agregações `returns table` (0068, bloco 8B) ──────────
+
+/** As colunas de saída de `posicao_de_caixa` que `mapearContaNaPosicao` lê. */
+export const CAMPOS_POSICAO_DE_CAIXA = [
+  'conta_id', 'nome', 'tipo', 'saldo_efetivado', 'saldo_projetado', 'entra_no_total',
+] as const;
+
+/** As colunas de saída de `titulos_por_faixa` que `mapearFaixaDeTitulos` lê. */
+export const CAMPOS_TITULOS_POR_FAIXA = ['faixa', 'quantidade', 'total'] as const;
+
+/** As colunas de saída de `projecao_de_caixa` que `mapearSemanaDeCaixa` lê. */
+export const CAMPOS_PROJECAO_DE_CAIXA = [
+  'semana_inicio', 'entradas', 'saidas', 'saldo_acumulado',
+] as const;
+
+/**
+ * As chaves de `jsonb_build_object` que cada mapeador de retorno jsonb lê. O
+ * teste de paridade procura cada uma no CORPO da função (`pg_proc.prosrc`).
+ * `pagar_fatura_de_cartao` devolve o jsonb de `transferir_entre_contas` sem
+ * tocá-lo (`return v_r`), por isso as chaves são as da transferência.
+ */
+export const CHAVES_RESULTADO_DE_BAIXA = ['baixa_id', 'saldo_restante', 'efetivada'] as const;
+export const CHAVES_RESULTADO_DE_ESTORNO = ['saldo_restante', 'efetivada'] as const;
+export const CHAVES_FECHAMENTO_DE_CONCILIACAO = ['diferenca', 'fechada_em'] as const;
+export const CHAVES_TRANSFERENCIA = ['transferencia_id', 'saida_id', 'entrada_id'] as const;
+
+// ── Os tipos de linha crua das agregações ────────────────────────────────────
+
+type Linha<K extends readonly string[]> = { [C in K[number]]: unknown };
+
+/** Linha crua de `posicao_de_caixa`. Só os campos de `CAMPOS_POSICAO_DE_CAIXA` são legíveis. */
+export type LinhaPosicaoDeCaixa = Linha<typeof CAMPOS_POSICAO_DE_CAIXA>;
+export type LinhaTitulosPorFaixa = Linha<typeof CAMPOS_TITULOS_POR_FAIXA>;
+export type LinhaProjecaoDeCaixa = Linha<typeof CAMPOS_PROJECAO_DE_CAIXA>;
+
+// ── Os tipos de domínio das agregações ───────────────────────────────────────
+
+/** Uma conta na posição de caixa (`12.5`, bloco 1 da tela de Contas). */
+export interface ContaNaPosicao {
+  contaId: UUID;
+  nome: string;
+  tipo: Conta['tipo'];
+  /** Saldo do que JÁ andou (efetivado até hoje no calendário do espaço). */
+  saldoEfetivado: number;
+  /** Saldo contando também o que está pendente. */
+  saldoProjetado: number;
+  /** `incluir_no_saldo_geral` da conta — decide se ela entra no total do topo. */
+  entraNoTotal: boolean;
+}
+
+/** Um balde de vencimento (`12.1`/`12.3`) — já somado NO BANCO, sobre o SALDO. */
+export interface FaixaDeTitulos {
+  faixa: string;
+  quantidade: number;
+  total: number;
+}
+
+/** Uma semana do fluxo de caixa projetado (`12.5`). */
+export interface SemanaDeCaixa {
+  semanaInicio: string;
+  entradas: number;
+  saidas: number;
+  saldoAcumulado: number;
+}
+
+/** O retorno de `fechar_conciliacao` (0068, bloco 6). */
+export interface FechamentoDeConciliacao {
+  /** Saldo do banco − saldo do sistema, recalculado no fechamento. */
+  diferenca: number;
+  fechadaEm: string;
+}
+
+/** O retorno de `transferir_entre_contas` e de `pagar_fatura_de_cartao` (0068, bloco 8). */
+export interface ResultadoDeTransferencia {
+  transferenciaId: UUID;
+  saidaId: UUID;
+  entradaId: UUID;
+}
+
+// ── Os mapeadores ────────────────────────────────────────────────────────────
+
+/** A linha da view `titulos_em_aberto` → domínio. `valor` e `saldo` chegam string. */
+export function mapearTituloEmAberto(linha: LinhaTituloEmAberto): TituloEmAberto {
+  return {
+    id: linha.id,
+    espaco_id: linha.espaco_id,
+    setor_id: linha.setor_id,
+    conta_id: linha.conta_id,
+    tipo: linha.tipo,
+    data: linha.data,
+    descricao: linha.descricao,
+    valor: Number(linha.valor),
+    //  O saldo vem PRONTO da view (`saldo_do_titulo`, no banco). Isto é
+    //  conversão de tipo, não conta.
+    saldo: Number(linha.saldo),
+    efetivada: linha.efetivada,
+    fornecedor_id: linha.fornecedor_id,
+    transferencia_id: linha.transferencia_id,
+  };
+}
+
+/** A linha de `titulo_baixas` → domínio. Os quatro `numeric` chegam string. */
+export function mapearBaixa(linha: LinhaBaixa): Baixa {
+  return {
+    ...linha,
+    valor_principal: Number(linha.valor_principal),
+    juros: Number(linha.juros),
+    multa: Number(linha.multa),
+    desconto: Number(linha.desconto),
+  };
+}
+
+/** A linha de `conciliacoes` → domínio. Os dois saldos chegam string. */
+export function mapearConciliacao(linha: LinhaConciliacao): Conciliacao {
+  return {
+    ...linha,
+    saldo_do_banco: Number(linha.saldo_do_banco),
+    saldo_do_sistema: Number(linha.saldo_do_sistema),
+  };
+}
+
+/** A linha de `fatura_de_cartao` → domínio. `total` chega string. */
+export function mapearFaturaDeCartao(linha: LinhaFaturaDeCartao): FaturaDeCartao {
+  return { ...linha, total: Number(linha.total) };
+}
+
+export function mapearContaNaPosicao(l: LinhaPosicaoDeCaixa): ContaNaPosicao {
+  return {
+    contaId: String(l.conta_id),
+    nome: String(l.nome),
+    tipo: String(l.tipo) as Conta['tipo'],
+    saldoEfetivado: Number(l.saldo_efetivado),
+    saldoProjetado: Number(l.saldo_projetado),
+    entraNoTotal: l.entra_no_total === true,
+  };
+}
+
+export function mapearFaixaDeTitulos(l: LinhaTitulosPorFaixa): FaixaDeTitulos {
+  return { faixa: String(l.faixa), quantidade: Number(l.quantidade), total: Number(l.total) };
+}
+
+export function mapearSemanaDeCaixa(l: LinhaProjecaoDeCaixa): SemanaDeCaixa {
+  return {
+    semanaInicio: String(l.semana_inicio),
+    entradas: Number(l.entradas),
+    saidas: Number(l.saidas),
+    saldoAcumulado: Number(l.saldo_acumulado),
+  };
+}
+
+/**
+ * O jsonb de `baixar_titulo`/`estornar_baixa` (0067, bloco 3) → domínio.
+ *
+ * 🔴 NÃO se sintetiza valor de face aqui. Quem precisa dos dois números relê a
+ * view: num título que já teve baixa parcial antes, `valor + saldo_restante`
+ * devolve um face MENOR que o real, e ele iria para o cache sem erro nenhum.
+ */
+export function mapearResultadoDeBaixa(retorno: unknown): ResultadoDeBaixa {
+  const r = (retorno ?? {}) as Record<string, unknown>;
+  const resultado: ResultadoDeBaixa = {
+    saldo_restante: Number(r.saldo_restante),
+    efetivada: r.efetivada === true,
+  };
+  //  `baixa_id` só existe na baixa; no estorno a chave nem vem.
+  if (typeof r.baixa_id === 'string') resultado.baixa_id = r.baixa_id;
+  return resultado;
+}
+
+export function mapearFechamentoDeConciliacao(retorno: unknown): FechamentoDeConciliacao {
+  const r = (retorno ?? {}) as Record<string, unknown>;
+  return { diferenca: Number(r.diferenca), fechadaEm: String(r.fechada_em) };
+}
+
+export function mapearTransferencia(retorno: unknown): ResultadoDeTransferencia {
+  const r = (retorno ?? {}) as Record<string, unknown>;
+  return {
+    transferenciaId: String(r.transferencia_id),
+    saidaId: String(r.saida_id),
+    entradaId: String(r.entrada_id),
+  };
+}

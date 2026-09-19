@@ -1,0 +1,378 @@
+import { readFileSync } from 'node:fs';
+import type { PGlite } from '@electric-sql/pglite';
+import { expect, test } from 'playwright/test';
+import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
+import { baixarDireto, semearTitulo } from './helpers/financeiro-fabricas';
+import {
+  CAMPOS_POSICAO_DE_CAIXA,
+  CAMPOS_PROJECAO_DE_CAIXA,
+  CAMPOS_TITULOS_POR_FAIXA,
+  CHAVES_FECHAMENTO_DE_CONCILIACAO,
+  CHAVES_RESULTADO_DE_BAIXA,
+  CHAVES_RESULTADO_DE_ESTORNO,
+  CHAVES_TRANSFERENCIA,
+  COLUNAS_BAIXA,
+  COLUNAS_CONCILIACAO,
+  COLUNAS_FATURA_DE_CARTAO,
+  COLUNAS_FORNECEDOR,
+  COLUNAS_TITULO_EM_ABERTO,
+  mapearBaixa,
+  mapearConciliacao,
+  mapearContaNaPosicao,
+  mapearFaixaDeTitulos,
+  mapearFaturaDeCartao,
+  mapearFechamentoDeConciliacao,
+  mapearResultadoDeBaixa,
+  mapearSemanaDeCaixa,
+  mapearTituloEmAberto,
+  mapearTransferencia,
+} from '../src/lib/services/financeiroLinhas';
+import type {
+  LinhaPosicaoDeCaixa,
+  LinhaProjecaoDeCaixa,
+  LinhaTitulosPorFaixa,
+} from '../src/lib/services/financeiroLinhas';
+import type { LinhaBaixa, LinhaTituloEmAberto } from '../src/types';
+
+/**
+ * PARIDADE DOS SERVICOS DA FASE CONTAS COM O BANCO REAL (T15, R2 e R3).
+ *
+ * 🔴 Uma chave `p_xxx` errada numa chamada `supabase.rpc(...)` vira 404/PGRST202
+ * em PRODUCAO e passa em toda suite de rede mockada (o mock responde a
+ * qualquer corpo). Uma coluna errada num `select` vira 400/PGRST204, pelo
+ * mesmo caminho. Este arquivo compara o que os servicos MANDAM e LEEM com o
+ * que as funcoes e tabelas REAIS tem -- o PGlite com TODAS as migrations do
+ * disco, lido em `pg_proc` e `information_schema`, nunca uma lista digitada.
+ *
+ * O que vem do servico: as chaves passadas a cada `supabase.rpc` sao
+ * extraidas da FONTE (os servicos importam `../supabase` e nao rodam no Node);
+ * as colunas lidas vem das constantes EXPORTADAS de `financeiroLinhas.ts`, que
+ * e o que os servicos de fato usam (o `tsc` amarra os mapeadores a elas).
+ *
+ * E a CONVERSAO numeric -> number e provada de verdade: primeiro com a string
+ * que o PostgREST entrega, depois com a linha que o banco REAL devolve.
+ */
+const SERVICOS = [
+  'titulos', 'conciliacao', 'financeiro', 'transferencias', 'faturasDeCartao',
+] as const;
+const FONTES = Object.fromEntries(
+  SERVICOS.map((s) => [s, readFileSync(new URL(`../src/lib/services/${s}.ts`, import.meta.url), 'utf8')]),
+) as Record<(typeof SERVICOS)[number], string>;
+
+/** As RPCs que a Onda C chama -- a lista que o extrator tem de achar, nem mais nem menos. */
+const RPCS_ESPERADAS = [
+  'abrir_conciliacao', 'baixar_titulo', 'estornar_baixa', 'fechar_conciliacao',
+  'gerar_fatura_de_cartao', 'pagar_fatura_de_cartao', 'posicao_de_caixa',
+  'projecao_de_caixa', 'titulos_por_faixa', 'transferir_entre_contas',
+];
+
+interface ChamadaRpc { servico: string; nome: string; chaves: string[] }
+
+/**
+ * Cada `supabase.rpc('<nome>', { ... })` da fonte, com as chaves do objeto de
+ * argumentos. O objeto e recortado por contagem de chaves `{}` e os
+ * comentarios `//` saem antes -- um comentario que cite `p_xxx:` nao e chave.
+ */
+function chamadasRpc(servico: string, fonte: string): ChamadaRpc[] {
+  const chamadas: ChamadaRpc[] = [];
+  const re = /supabase\.rpc\(\s*'(\w+)'\s*(,|\))/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(fonte)) !== null) {
+    const nome = m[1];
+    if (m[2] === ')') {
+      chamadas.push({ servico, nome, chaves: [] });
+      continue;
+    }
+    const abre = fonte.indexOf('{', re.lastIndex);
+    let prof = 0;
+    let fim = abre;
+    for (; fim < fonte.length; fim += 1) {
+      if (fonte[fim] === '{') prof += 1;
+      if (fonte[fim] === '}') prof -= 1;
+      if (prof === 0) break;
+    }
+    const objeto = fonte.slice(abre, fim + 1).replace(/\/\/.*$/gm, '');
+    const chaves = [...objeto.matchAll(/[{,]\s*(\w+)\s*:/g)].map((c) => c[1]);
+    chamadas.push({ servico, nome, chaves });
+  }
+  return chamadas;
+}
+
+const CHAMADAS = SERVICOS.flatMap((s) => chamadasRpc(s, FONTES[s]));
+
+interface AssinaturaReal {
+  nome: string;
+  entradas: string[];
+  obrigatorias: string[];
+  saidas: string[];
+  retorno: string;
+  conjunto: boolean;
+  corpo: string;
+}
+
+async function assinaturas(db: PGlite, nomes: string[]): Promise<Map<string, AssinaturaReal[]>> {
+  const { rows } = await db.query<{
+    proname: string; nomes: string[] | null; modos: string[] | null;
+    pronargs: number; pronargdefaults: number; retorno: string; proretset: boolean; prosrc: string;
+  }>(
+    `select p.proname, p.proargnames::text[] as nomes, p.proargmodes::text[] as modos,
+            p.pronargs::int as pronargs, p.pronargdefaults::int as pronargdefaults,
+            p.prorettype::regtype::text as retorno, p.proretset, p.prosrc
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = any($1::text[])`,
+    [nomes],
+  );
+  const mapa = new Map<string, AssinaturaReal[]>();
+  for (const r of rows) {
+    const todos = r.nomes ?? [];
+    const modos = r.modos ?? todos.map(() => 'i');
+    const entradas = todos.filter((_, i) => ['i', 'b', 'v'].includes(modos[i]));
+    const saidas = todos.filter((_, i) => ['o', 'b', 't'].includes(modos[i]));
+    const lista = mapa.get(r.proname) ?? [];
+    lista.push({
+      nome: r.proname,
+      entradas,
+      obrigatorias: entradas.slice(0, r.pronargs - r.pronargdefaults),
+      saidas,
+      retorno: r.retorno,
+      conjunto: r.proretset,
+      corpo: r.prosrc,
+    });
+    mapa.set(r.proname, lista);
+  }
+  return mapa;
+}
+
+test.describe.configure({ mode: 'serial', timeout: 240_000 });
+
+let db: PGlite;
+let reais: Map<string, AssinaturaReal[]>;
+
+test.beforeAll(async () => {
+  db = await bancoComMigrationsReais();
+  reais = await assinaturas(db, RPCS_ESPERADAS);
+});
+
+test.afterAll(async () => {
+  await db?.close();
+});
+
+test('o extrator acha EXATAMENTE as RPCs da Onda C na fonte dos servicos', () => {
+  // ANCORA POSITIVA: sem isto, um extrator quebrado (zero chamadas) passaria
+  // em todos os testes de paridade abaixo por vacuidade.
+  const nomes = [...new Set(CHAMADAS.map((c) => c.nome))].sort();
+  expect(nomes).toEqual(RPCS_ESPERADAS);
+  const total = SERVICOS.reduce((n, s) => n + (FONTES[s].match(/supabase\.rpc\(/g)?.length ?? 0), 0);
+  expect(CHAMADAS.length).toBe(total);
+  // E a extracao pega chave de verdade (baixar_titulo manda nove).
+  const baixar = CHAMADAS.find((c) => c.nome === 'baixar_titulo');
+  expect(baixar?.chaves).toEqual([
+    'p_transacao', 'p_valor', 'p_data', 'p_conta', 'p_juros', 'p_multa', 'p_desconto', 'p_origem', 'p_fitid',
+  ]);
+});
+
+test('R3: toda chave passada existe como parametro de ENTRADA, e toda obrigatoria e passada', () => {
+  for (const c of CHAMADAS) {
+    const candidatas = reais.get(c.nome) ?? [];
+    // UMA funcao com este nome no banco: sobrecarga faria o PostgREST escolher
+    // pela lista de chaves, e o teste abaixo compararia com a errada.
+    expect(candidatas.length, `public.${c.nome} existe e e unica`).toBe(1);
+    const real = candidatas[0];
+    expect(real.entradas.length, `${c.nome} tem parametros`).toBeGreaterThan(0);
+    for (const chave of c.chaves) {
+      expect(real.entradas, `${c.servico}: ${c.nome} recebe ${chave}`).toContain(chave);
+    }
+    for (const obrigatoria of real.obrigatorias) {
+      expect(c.chaves, `${c.servico}: ${c.nome} manda a obrigatoria ${obrigatoria}`).toContain(obrigatoria);
+    }
+  }
+});
+
+test('R3: as agregacoes `returns table` devolvem as colunas que o servico le', () => {
+  const lidas: Record<string, readonly string[]> = {
+    posicao_de_caixa: CAMPOS_POSICAO_DE_CAIXA,
+    titulos_por_faixa: CAMPOS_TITULOS_POR_FAIXA,
+    projecao_de_caixa: CAMPOS_PROJECAO_DE_CAIXA,
+  };
+  for (const [nome, campos] of Object.entries(lidas)) {
+    const [real] = reais.get(nome) ?? [];
+    expect(real, `public.${nome} existe`).toBeDefined();
+    expect(real.conjunto, `${nome} e setof`).toBe(true);
+    expect(real.saidas.length, `${nome} tem colunas de saida`).toBeGreaterThan(0);
+    for (const campo of campos) {
+      expect(real.saidas, `${nome} devolve ${campo}`).toContain(campo);
+    }
+  }
+});
+
+test('R3: os retornos jsonb tem as chaves que os mapeadores leem, no CORPO real da funcao', () => {
+  const casos: Array<[string, string, readonly string[]]> = [
+    ['baixar_titulo', 'baixar_titulo', CHAVES_RESULTADO_DE_BAIXA],
+    ['estornar_baixa', 'estornar_baixa', CHAVES_RESULTADO_DE_ESTORNO],
+    ['fechar_conciliacao', 'fechar_conciliacao', CHAVES_FECHAMENTO_DE_CONCILIACAO],
+    ['transferir_entre_contas', 'transferir_entre_contas', CHAVES_TRANSFERENCIA],
+    //  `pagar_fatura_de_cartao` devolve o jsonb da transferencia intacto.
+    ['pagar_fatura_de_cartao', 'transferir_entre_contas', CHAVES_TRANSFERENCIA],
+  ];
+  for (const [funcao, dono, chaves] of casos) {
+    const [real] = reais.get(funcao) ?? [];
+    expect(real.retorno, `${funcao} devolve jsonb`).toBe('jsonb');
+    const [corpo] = reais.get(dono) ?? [];
+    expect(corpo.corpo, `${dono} monta jsonb`).toContain('jsonb_build_object(');
+    for (const chave of chaves) {
+      expect(corpo.corpo, `${dono} monta a chave ${chave}`).toContain(`'${chave}'`);
+    }
+  }
+  const [pagar] = reais.get('pagar_fatura_de_cartao') ?? [];
+  expect(pagar.corpo).toContain('public.transferir_entre_contas(');
+  expect(pagar.corpo).toContain('return v_r;');
+  // As duas escalares devolvem o id.
+  for (const nome of ['abrir_conciliacao', 'gerar_fatura_de_cartao']) {
+    expect((reais.get(nome) ?? [])[0]?.retorno, `${nome} devolve uuid`).toBe('uuid');
+  }
+});
+
+test('R3: toda coluna dos `select` diretos existe na tabela ou view real', async () => {
+  const casos: Array<[string, string]> = [
+    ['titulos_em_aberto', COLUNAS_TITULO_EM_ABERTO],
+    ['titulo_baixas', COLUNAS_BAIXA],
+    ['conciliacoes', COLUNAS_CONCILIACAO],
+    ['fornecedores', COLUNAS_FORNECEDOR],
+    ['fatura_de_cartao', COLUNAS_FATURA_DE_CARTAO],
+  ];
+  for (const [relacao, colunas] of casos) {
+    const { rows } = await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+        where table_schema = 'public' and table_name = $1`,
+      [relacao],
+    );
+    const reaisDaRelacao = rows.map((r) => r.column_name);
+    expect(reaisDaRelacao.length, `public.${relacao} existe`).toBeGreaterThan(0);
+    const pedidas = colunas.split(',').map((c) => c.trim());
+    expect(pedidas.length).toBeGreaterThan(3);
+    for (const coluna of pedidas) {
+      expect(reaisDaRelacao, `${relacao}.${coluna}`).toContain(coluna);
+    }
+  }
+});
+
+test('R2: a conversao -- string do PostgREST vira number, e number continua number', () => {
+  const linha: LinhaTituloEmAberto = {
+    id: 't1', espaco_id: 'e1', setor_id: null, conta_id: 'c1', tipo: 'entrada',
+    data: '2026-09-30', descricao: 'Mensalidade', valor: '1000.00', saldo: '700.00',
+    efetivada: false, fornecedor_id: null, transferencia_id: null,
+  };
+  const titulo = mapearTituloEmAberto(linha);
+  expect(titulo.valor).toBe(1000);
+  expect(titulo.saldo).toBe(700);
+  // O defeito que a conversao existe para impedir: string + number concatena.
+  expect(`${linha.saldo}` + 1).toBe('700.001');
+  expect(titulo.saldo + 1).toBe(701);
+  // Idempotente: o que ja chega number (jsonb) nao muda.
+  expect(mapearTituloEmAberto({ ...linha, valor: 1000, saldo: 700 }).saldo).toBe(700);
+
+  const baixa: LinhaBaixa = {
+    id: 'b1', espaco_id: 'e1', transacao_id: 't1', data_baixa: '2026-09-20',
+    valor_principal: '300.00', juros: '5.50', multa: '0.00', desconto: '10.00',
+    conta_id: 'c1', origem: 'manual', fitid: null, criado_por: null, criado_em: '',
+  };
+  expect(mapearBaixa(baixa)).toMatchObject({ valor_principal: 300, juros: 5.5, multa: 0, desconto: 10 });
+
+  expect(mapearConciliacao({
+    id: 'k', espaco_id: 'e', conta_id: 'c', data_referencia: '2026-09-15',
+    saldo_do_banco: '9000.00', saldo_do_sistema: '9200.00', fechada_em: null, fechada_por: null, criado_em: '',
+  })).toMatchObject({ saldo_do_banco: 9000, saldo_do_sistema: 9200 });
+
+  expect(mapearFaturaDeCartao({
+    id: 'f', espaco_id: 'e', conta_id: 'cc', fechamento: '2026-09-20', vencimento: '2026-09-28',
+    total: '1234.56', paga_em: null, transferencia_id: null, criado_em: '',
+  }).total).toBe(1234.56);
+
+  expect(mapearContaNaPosicao({
+    conta_id: 'c', nome: 'Banco', tipo: 'banco', saldo_efetivado: '1000.00',
+    saldo_projetado: '1700.00', entra_no_total: true,
+  })).toEqual({
+    contaId: 'c', nome: 'Banco', tipo: 'banco', saldoEfetivado: 1000, saldoProjetado: 1700, entraNoTotal: true,
+  });
+  expect(mapearFaixaDeTitulos({ faixa: 'a_vencer', quantidade: 2, total: '1000.00' }))
+    .toEqual({ faixa: 'a_vencer', quantidade: 2, total: 1000 });
+  expect(mapearSemanaDeCaixa({
+    semana_inicio: '2026-09-14', entradas: '1000.00', saidas: '500.00', saldo_acumulado: '9700.00',
+  })).toEqual({ semanaInicio: '2026-09-14', entradas: 1000, saidas: 500, saldoAcumulado: 9700 });
+
+  expect(mapearResultadoDeBaixa({ baixa_id: 'b1', saldo_restante: '700.00', efetivada: false }))
+    .toEqual({ baixa_id: 'b1', saldo_restante: 700, efetivada: false });
+  // O estorno nao traz `baixa_id` -- e a chave nao aparece inventada.
+  const estorno = mapearResultadoDeBaixa({ saldo_restante: 1000, efetivada: false });
+  expect(estorno.saldo_restante).toBe(1000);
+  expect(estorno).not.toHaveProperty('baixa_id');
+  expect(mapearFechamentoDeConciliacao({ diferenca: '-200.00', fechada_em: '2026-09-15T10:00:00Z' }))
+    .toEqual({ diferenca: -200, fechadaEm: '2026-09-15T10:00:00Z' });
+  expect(mapearTransferencia({ transferencia_id: 't', saida_id: 's', entrada_id: 'e' }))
+    .toEqual({ transferenciaId: 't', saidaId: 's', entradaId: 'e' });
+});
+
+test('R2: a linha que o banco REAL devolve pela view e pelas agregacoes vira numero certo', async () => {
+  //  Titulo de 1.000 com baixa de 300: o saldo da view tem de ser 700.
+  const c = await semearTitulo(db, 1000);
+  await baixarDireto(db, c, { principal: 300 });
+
+  const { cruaTitulo, cruaBaixa, posicao, faixas, semanas } = await comoUsuario(db, c.dono, async () => {
+    const t = await db.query<LinhaTituloEmAberto>(
+      `select ${COLUNAS_TITULO_EM_ABERTO} from public.titulos_em_aberto where id = $1`, [c.titulo],
+    );
+    const b = await db.query<LinhaBaixa>(
+      `select ${COLUNAS_BAIXA} from public.titulo_baixas where transacao_id = $1`, [c.titulo],
+    );
+    const p = await db.query<LinhaPosicaoDeCaixa>('select * from public.posicao_de_caixa($1)', [c.espaco]);
+    const f = await db.query<LinhaTitulosPorFaixa>(
+      `select * from public.titulos_por_faixa($1, 'entrada')`, [c.espaco],
+    );
+    const s = await db.query<LinhaProjecaoDeCaixa>('select * from public.projecao_de_caixa($1, 13)', [c.espaco]);
+    return { cruaTitulo: t.rows, cruaBaixa: b.rows, posicao: p.rows, faixas: f.rows, semanas: s.rows };
+  });
+
+  // MEDIDO: o banco entrega `numeric` como STRING (a mesma forma do PostgREST).
+  expect(cruaTitulo).toHaveLength(1);
+  expect(typeof cruaTitulo[0].saldo).toBe('string');
+  const titulo = mapearTituloEmAberto(cruaTitulo[0]);
+  expect(titulo.valor).toBe(1000);
+  expect(titulo.saldo).toBe(700);
+
+  expect(cruaBaixa).toHaveLength(1);
+  expect(mapearBaixa(cruaBaixa[0]).valor_principal).toBe(300);
+
+  //  As agregacoes: cada linha real, pelo mapeador, sai numero finito.
+  expect(posicao.length).toBeGreaterThan(0);
+  for (const l of posicao.map(mapearContaNaPosicao)) {
+    expect(Number.isFinite(l.saldoEfetivado)).toBe(true);
+    expect(Number.isFinite(l.saldoProjetado)).toBe(true);
+  }
+  const comTitulo = faixas.map(mapearFaixaDeTitulos).filter((f) => f.quantidade > 0);
+  expect(comTitulo).toHaveLength(1);
+  //  O balde soma o SALDO (700), nunca o face (1.000).
+  expect(comTitulo[0].total).toBe(700);
+  const projecao = semanas.map(mapearSemanaDeCaixa);
+  expect(projecao).toHaveLength(13);
+  for (const s of projecao) expect(Number.isFinite(s.saldoAcumulado)).toBe(true);
+});
+
+test('R4: `baixar_titulo` resolve a data nula com hoje_no_espaco -- a baixa nunca fica sem data', async () => {
+  const [real] = reais.get('baixar_titulo') ?? [];
+  // O corpo REAL faz o coalesce que torna `p_data: null` legitimo.
+  expect(real.corpo).toMatch(/coalesce\(p_data,\s*public\.hoje_no_espaco\(v_espaco\)\)/);
+  // E o `p_data` NAO tem default: o servico tem de manda-lo, mesmo nulo.
+  expect(real.obrigatorias).toContain('p_data');
+
+  //  Prova de comportamento: nulo vira uma data concreta, gravada.
+  const c = await semearTitulo(db, 500);
+  const r = await comoUsuario(db, c.dono, () =>
+    db.query<{ r: string }>(`select public.baixar_titulo($1, 100::numeric, null, $2)::text as r`, [c.titulo, c.conta]),
+  );
+  const resultado = mapearResultadoDeBaixa(JSON.parse(r.rows[0].r));
+  expect(resultado.saldo_restante).toBe(400);
+  const { rows } = await db.query<{ d: string | null }>(
+    'select data_baixa::text as d from public.titulo_baixas where id = $1', [resultado.baixa_id],
+  );
+  expect(rows[0].d).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});

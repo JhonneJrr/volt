@@ -22,6 +22,9 @@ import type { AtualizarMeta, Meta, NovaMeta } from './meta';
 import type { AtualizarOrcamento, NovoOrcamento, Orcamento } from './orcamento';
 import type { AtualizarPerfil, Perfil } from './perfil';
 import type { AtualizarTransacao, NovaTransacao, Transacao } from './transacao';
+import type { LinhaBaixa, LinhaConciliacao, LinhaTituloEmAberto } from './titulo';
+import type { Fornecedor, FornecedorInput } from './fornecedor';
+import type { LinhaFaturaDeCartao } from './faturaDeCartao';
 // A união dos verbos e a dos escopos vêm de `lib/permissoes.ts` — a MESMA lista
 // que a tela lê. Repetir os literais aqui criaria uma segunda declaração do
 // vocabulário, e `app/tests/permissoes.spec.ts` deixaria de saber distinguir
@@ -1250,6 +1253,55 @@ type PreviaDeVencimentosRetorno = Record<
   { primeira_resposta_vence_em: DataHoraISO; resolucao_vence_em: DataHoraISO }
 >;
 
+// ── Contas, setor 12 (migrations 0067 e 0068) ─────────────────────────────
+// `titulo_baixas` (0067), `conciliacoes` e `fatura_de_cartao` (0068) são
+// SELADAS: `Insert`/`Update: never`, só as RPCs escrevem. `fornecedores` (0068)
+// é CRUD comum sob policy. As linhas cruas (`Linha*`) têm os `numeric` como
+// `number | string` -- quem converte é `lib/services/financeiroLinhas.ts`.
+
+/**
+ * `interface` NÃO satisfaz o `Record<string, unknown>` que o `GenericTable` do
+ * supabase-js exige de `Row`/`Insert` (interface não tem assinatura de índice
+ * implícita). MEDIDO na T15: com as interfaces de `titulo.ts`/`fornecedor.ts`
+ * cruas aqui, o `Database` inteiro degenerou e TODO `.from()`/`.rpc()` do app
+ * virou `never` no `tsc`. O tipo mapeado copia os campos para um tipo-literal,
+ * que satisfaz — e continua sendo o MESMO conjunto de campos.
+ */
+type ComoLinha<T> = { [K in keyof T]: T[K] };
+
+/** O jsonb de `baixar_titulo` (0067, bloco 3) -- montado por `jsonb_build_object`, então `number`. */
+type BaixarTituloRetorno = { baixa_id: string; saldo_restante: number; efetivada: boolean };
+
+/** O jsonb de `estornar_baixa` (0067, bloco 3) -- sem `baixa_id`. */
+type EstornarBaixaRetorno = { saldo_restante: number; efetivada: boolean };
+
+/** O jsonb de `fechar_conciliacao` (0068, bloco 6). */
+type FecharConciliacaoRetorno = { diferenca: number; fechada_em: DataHoraISO };
+
+/** O jsonb de `transferir_entre_contas` (0068, bloco 8) -- e também o de `pagar_fatura_de_cartao`, que o devolve intacto. */
+type TransferenciaRetorno = { transferencia_id: UUID; saida_id: UUID; entrada_id: UUID };
+
+/** Uma linha de `posicao_de_caixa` (`returns table`, 0068 bloco 8B) -- `numeric` como `number | string`. */
+type PosicaoDeCaixaRetorno = {
+  conta_id: UUID;
+  nome: string;
+  tipo: Conta['tipo'];
+  saldo_efetivado: number | string;
+  saldo_projetado: number | string;
+  entra_no_total: boolean;
+};
+
+/** Uma linha de `titulos_por_faixa` (`returns table`, 0068 bloco 8B). */
+type TitulosPorFaixaRetorno = { faixa: string; quantidade: number; total: number | string };
+
+/** Uma linha de `projecao_de_caixa` (`returns table`, 0068 bloco 8B). */
+type ProjecaoDeCaixaRetorno = {
+  semana_inicio: DataISO;
+  entradas: number | string;
+  saidas: number | string;
+  saldo_acumulado: number | string;
+};
+
 /**
  * Descrição do schema `public` do Supabase, escrita à mão como fundação para
  * `createClient<Database>(...)`.
@@ -1895,8 +1947,25 @@ export interface Database {
         };
         Relationships: [];
       };
+      // ── Contas, setor 12 (0067/0068) ─────────────────────────────────────
+      // 0067 -- o livro de baixas. SELADA: só `baixar_titulo`/`estornar_baixa`.
+      titulo_baixas: { Row: ComoLinha<LinhaBaixa>; Insert: never; Update: never; Relationships: [] };
+      // 0068 -- conciliação bancária. SELADA: só `abrir_`/`fechar_conciliacao`.
+      conciliacoes: { Row: ComoLinha<LinhaConciliacao>; Insert: never; Update: never; Relationships: [] };
+      // 0068 -- fatura do cartão. SELADA: só `gerar_`/`pagar_fatura_de_cartao`.
+      fatura_de_cartao: { Row: ComoLinha<LinhaFaturaDeCartao>; Insert: never; Update: never; Relationships: [] };
+      // 0068 -- fornecedores: CRUD comum sob policy (barreira = espaço).
+      fornecedores: {
+        Row: ComoLinha<Fornecedor>;
+        Insert: ComoLinha<FornecedorInput & { espaco_id: string }>;
+        Update: Partial<FornecedorInput>;
+        Relationships: [];
+      };
     };
     Views: {
+      // 0068 bloco 8C -- o título com o SALDO ao lado. `security_invoker`: a
+      // RLS de `transacoes` vale para quem lê. Só-leitura (grant de select).
+      titulos_em_aberto: { Row: ComoLinha<LinhaTituloEmAberto>; Relationships: [] };
       // 0064 -- a FILA. `security_invoker`: a RLS de `chamados` vale para quem lê.
       chamados_com_sla: {
         Row: LinhaChamado & {
@@ -2441,6 +2510,71 @@ export interface Database {
       horas_a_faturar: {
         Args: { p_espaco: string };
         Returns: HorasAFaturarRetorno;
+      };
+      // ── Contas, setor 12 (0067/0068) ────────────────────────────────────────
+      /**
+       * 12.1/12.3 (0067) -- registra uma baixa. 🔴 `p_data` nulo = hoje no
+       * calendário do ESPAÇO, resolvido pelo banco (`coalesce(p_data,
+       * hoje_no_espaco(...))`); o cliente nunca manda `new Date()`.
+       */
+      baixar_titulo: {
+        Args: {
+          p_transacao: string;
+          p_valor: number;
+          p_data: string | null;
+          p_conta: string;
+          p_juros?: number;
+          p_multa?: number;
+          p_desconto?: number;
+          p_origem?: string;
+          p_fitid?: string | null;
+        };
+        Returns: BaixarTituloRetorno;
+      };
+      /** 12.1/12.3 (0067) -- desfaz uma baixa pelo id da BAIXA. Conciliação fechada recusa com 55000. */
+      estornar_baixa: {
+        Args: { p_baixa: string };
+        Returns: EstornarBaixaRetorno;
+      };
+      /** 12.4 (0068) -- abre a conciliação de uma conta numa data. Devolve o `id`. */
+      abrir_conciliacao: {
+        Args: { p_conta: string; p_data: string; p_saldo_banco: number };
+        Returns: string;
+      };
+      /** 12.4 (0068) -- recalcula o saldo do sistema e fecha. Não se refaz. */
+      fechar_conciliacao: {
+        Args: { p_conciliacao: string };
+        Returns: FecharConciliacaoRetorno;
+      };
+      /** 12.5 (0068) -- gera (ou devolve) a fatura do ciclo do cartão. Devolve o `id`. */
+      gerar_fatura_de_cartao: {
+        Args: { p_conta: string; p_referencia: string };
+        Returns: string;
+      };
+      /** 12.5 (0068) -- transferência entre contas: as duas pernas nascem juntas. */
+      transferir_entre_contas: {
+        Args: { p_origem: string; p_destino: string; p_valor: number; p_data: string; p_descricao: string };
+        Returns: TransferenciaRetorno;
+      };
+      /** 12.5 (0068) -- paga a fatura como transferência E carimba `paga_em`. O valor é o `total` lido no banco. */
+      pagar_fatura_de_cartao: {
+        Args: { p_fatura: string; p_conta_origem: string; p_data: string };
+        Returns: TransferenciaRetorno;
+      };
+      /** 12.5 (0068, bloco 8B) -- saldo efetivado e projetado por conta. */
+      posicao_de_caixa: {
+        Args: { p_espaco: string };
+        Returns: PosicaoDeCaixaRetorno[];
+      };
+      /** 12.1/12.3 (0068, bloco 8B) -- os baldes de vencimento, somados sobre o SALDO. */
+      titulos_por_faixa: {
+        Args: { p_espaco: string; p_tipo: Transacao['tipo'] };
+        Returns: TitulosPorFaixaRetorno[];
+      };
+      /** 12.5 (0068, bloco 8B) -- fluxo de caixa projetado, 1 a 104 semanas. */
+      projecao_de_caixa: {
+        Args: { p_espaco: string; p_semanas: number };
+        Returns: ProjecaoDeCaixaRetorno[];
       };
     };
     Enums: {
