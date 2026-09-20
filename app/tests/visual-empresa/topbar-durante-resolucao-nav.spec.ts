@@ -31,10 +31,19 @@
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real.
  */
 import { expect, test } from 'playwright/test';
+import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
 const EMPRESA_ID = 'empresa-topbar-resolucao-nav';
+
+/**
+ * O tamanho final da nav, DERIVADO de `itensParaNav` (T23 da fase Contas) e
+ * nunca cravado: a absorcao de Pendencias pela tela unica de Contas (16/09)
+ * tirou um item da barra e o `14` escrito a mao aqui virou falso no mesmo dia.
+ * A RPC deste teste devolve a empresa, entao a lista e a COM Hierarquia.
+ */
+const ITENS_DA_NAV = itensParaNav(true).length;
 
 test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funcional assim que a RPC responde', async ({
   page,
@@ -91,11 +100,11 @@ test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funci
   // ── Libera o portão: a RPC responde, a janela fecha ───────────────────────
   abrirPortao();
 
-  // A navegação nasce no tamanho final (14 itens: `espacos_onde_posso` devolveu
-  // a empresa, então "Hierarquia" entra) — âncora positiva de que o app saiu
-  // da janela de resolução e chegou ao estado normal.
+  // A navegação nasce no tamanho final (`espacos_onde_posso` devolveu a
+  // empresa, então "Hierarquia" entra) — âncora positiva de que o app saiu da
+  // janela de resolução e chegou ao estado normal.
   const nav = page.locator('[data-nav-empresa]');
-  await expect(nav.locator('a')).toHaveCount(14);
+  await expect(nav.locator('a')).toHaveCount(ITENS_DA_NAV);
   await expect(nav.getByRole('link', { name: 'Contratos' })).toBeVisible();
 
   // E o botão "Abrir navegação" voltou — desta vez de verdade: clicar nele

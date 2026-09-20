@@ -18,8 +18,18 @@
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real.
  */
 import { expect, test } from 'playwright/test';
+import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+
+// As duas contagens DERIVADAS de `itensParaNav` (T23 da fase Contas), nunca
+// cravadas: a absorcao de Pendencias pela tela unica de Contas (16/09) tirou um
+// item da barra e todo numero escrito a mao aqui virou falso no mesmo dia.
+// Derivar e o conserto que sobrevive a proxima absorcao -- e o que este arquivo
+// prova continua sendo a DIFERENCA de um item entre ter e nao ter o verbo, com
+// as ancoras positivas de rotulo logo abaixo de cada contagem.
+const ITENS_SEM_HIERARQUIA = itensParaNav(false).length;
+const ITENS_COM_HIERARQUIA = itensParaNav(true).length;
 
 const UID = 'usuario-nav-permissao';
 const EMPRESA_ID = 'empresa-nav-permissao';
@@ -62,13 +72,15 @@ async function prepararRede(
   return registro;
 }
 
-test('RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — 13 itens, não 14', async ({ page }) => {
+test(`RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — ${ITENS_SEM_HIERARQUIA} itens, não ${ITENS_COM_HIERARQUIA}`, async ({
+  page,
+}) => {
   await prepararRede(page, { podeGerirPessoas: false });
 
   await page.goto('/empresa');
   await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(13);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_SEM_HIERARQUIA);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toHaveCount(0);
@@ -94,7 +106,7 @@ test('RPC devolve [] (sem gerir_pessoas): deep link em /empresa/pessoas redireci
   expect(rede.chamouMembros, 'a guarda deixou a tela montar e disparar rede antes de redirecionar').toBe(false);
 });
 
-test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 14 itens, e a tela abre', async ({
+test(`RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — ${ITENS_COM_HIERARQUIA} itens, e a tela abre`, async ({
   page,
 }) => {
   await prepararRede(page, { podeGerirPessoas: true });
@@ -102,13 +114,13 @@ test('RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — 14 i
   await page.goto('/empresa/pessoas');
 
   await expect(page).toHaveURL(/\/empresa\/pessoas$/);
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_COM_HIERARQUIA);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
-  // Âncora POSITIVA (§10.2 T8): sem ela, `toHaveCount(14)` passaria com
-  // qualquer 14º item -- não necessariamente "Faturamento".
+  // Âncora POSITIVA (§10.2 T8): sem ela, a contagem passaria com qualquer
+  // último item -- não necessariamente "Faturamento".
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
-  // Âncora POSITIVA da fase Suporte: sem ela `toHaveCount(14)` passaria com
-  // qualquer 14o item.
+  // Âncora POSITIVA da fase Suporte: sem ela a contagem passaria com qualquer
+  // último item.
   await expect(page.getByRole('link', { name: 'Suporte' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible();

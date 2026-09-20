@@ -18,12 +18,23 @@
  */
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
+import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest, temOverflowHorizontal } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { conteudoForaDaTela, medirAlvosTocaveis } from '../visual/helpers/piso';
 
 const RAIZ = '[data-primeira-pessoa]';
 const PREVIEW = '/__preview/empresa-primeira-pessoa';
+
+/**
+ * A ancora "o app por tras da camada FUNCIONA" conta os links da nav -- e o
+ * numero vem DERIVADO de `itensParaNav`, nunca cravado (T23 da fase Contas). A
+ * absorcao de Pendencias pela tela unica de Contas (16/09) tirou um item da
+ * barra e todo `14` escrito a mao aqui virou falso no mesmo dia. A conta desta
+ * suite e DONA da empresa (ver `interceptarRest` de `espacos_onde_posso` em
+ * `prepararEmpresa`), entao a lista e a COM Hierarquia.
+ */
+const ITENS_DA_NAV = itensParaNav(true).length;
 
 /** Os dois controles da camada, com o texto exato que a pessoa lê. */
 const AGORA_NAO = 'Agora não';
@@ -194,8 +205,8 @@ async function prepararEmpresa(page: Page, metadados: Record<string, unknown>): 
   // conta desta suíte é o admin que ACABOU de criar a própria empresa, ou
   // seja, é DONO dela (o ramo que curto-circuita a RPC). Sem este mock, o
   // catch-all `[]` do `beforeEach` faria a RPC dizer "não pode", e a nav
-  // cairia para 13 itens (fase Suporte, 14/09) — quebrando as âncoras
-  // `toHaveCount(14)` abaixo por um motivo que esta suíte não está testando.
+  // perderia um item (fase Suporte, 14/09) — quebrando as âncoras de
+  // `ITENS_DA_NAV` abaixo por um motivo que esta suíte não está testando.
   await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
   await injetarSessaoFake(page, UID, metadados);
 }
@@ -231,7 +242,7 @@ test('a marca abre a camada UMA vez: fechar apaga a marca, e a próxima visita n
   await page.goto('/empresa');
 
   // A camada está por cima de um app que FUNCIONA — não sobre um estado de erro.
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.locator(RAIZ)).toBeVisible();
   await expect(page.locator(RAIZ)).toContainText('Torres Consultoria');
@@ -249,7 +260,7 @@ test('a marca abre a camada UMA vez: fechar apaga a marca, e a próxima visita n
 
   // E a próxima visita de verdade, não só o `localStorage`.
   await page.reload();
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   await expect(page.locator(RAIZ), 'a camada voltou na segunda visita').toHaveCount(0);
 });
@@ -262,7 +273,7 @@ test('sem marca nenhuma a camada não aparece — o caso de TODA visita que não
 
   await page.goto('/empresa');
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(14);
+  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_DA_NAV);
   await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
   // Par positivo do MESMO seletor: o teste acima, onde ele acha a camada.
   await expect(page.locator(RAIZ)).toHaveCount(0);
