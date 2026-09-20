@@ -33,7 +33,7 @@ import { DialogoDePagamentoDeFatura } from '../components/financeiro/DialogoDePa
 import { ANCORA_DOS_TITULOS, ehAbaDeTitulos } from '../destinoDeTitulo';
 import type { AbaDeTitulos } from '../destinoDeTitulo';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
-import type { Conta, ContaInput } from '../../../types';
+import type { Conta, ContaInput, TipoTransacao } from '../../../types';
 
 /**
  * O índice de blocos do mockup aprovado
@@ -187,9 +187,11 @@ export function ContasPage() {
   //  dinheiro saem por `escrita.atualizarCampos`, cujo tipo
   //  (`CamposDoLancamento`) não tem `valor` — é o compilador, e não a
   //  disciplina de quem edita, que impede o face de voltar por esta fresta.
-  function aoEditarInline(id: string, campos: Partial<NovoGastoInput>) {
-    const { pendente: _pendente, valor: _valor, ...resto } = campos;
-    if (Object.keys(resto).length > 0) escrita.atualizarCampos(id, resto);
+  //  🔴 A3: o TIPO também saiu daqui (o banco deriva o sinal das baixas do `tipo`
+  //  do título) — vai por `aoCorrigirTipo`. `TitulosPorFaixa` já não o manda, e
+  //  `CamposDoLancamento` não o aceita: se voltar, o `tsc` não compila.
+  function aoEditarInline(id: string, campos: Omit<Partial<NovoGastoInput>, 'valor' | 'tipo' | 'pendente'>) {
+    if (Object.keys(campos).length > 0) escrita.atualizarCampos(id, campos);
   }
 
   //  🔴 C1: corrigir o valor de FACE é escrita de dinheiro. Passa pela porta
@@ -203,6 +205,19 @@ export function ContasPage() {
       valorAtual: t.valor,
       saldoAtual: t.saldo,
       novoValor,
+    });
+    if ('motivo' in desfecho) avisar.erro(desfecho.motivo);
+  }
+
+  //  🔴 A3: trocar entrada/saída é escrita de dinheiro. A porta RELÊ o saldo na
+  //  hora de gravar (nunca o da tela), recusa título com baixa e confere o período
+  //  conciliado da conta do título na DATA DELE.
+  async function aoCorrigirTipo(t: { id: string; conta_id: string; data: string }, novoTipo: TipoTransacao) {
+    const desfecho = await escrita.corrigirTipo({
+      transacaoId: t.id,
+      contaId: t.conta_id,
+      data: t.data,
+      novoTipo,
     });
     if ('motivo' in desfecho) avisar.erro(desfecho.motivo);
   }
@@ -329,11 +344,15 @@ export function ContasPage() {
           aoDesconferir={aoDesconferir}
           aoEditarInline={aoEditarInline}
           aoCorrigirFace={aoCorrigirFace}
+          aoCorrigirTipo={aoCorrigirTipo}
           aoRegistrarBaixa={(id) => mudarParametro('baixa', id)}
-          //  As TRÊS chaves que esta linha pode ocupar: baixa, estorno e
-          //  correção de face. Uma só desabilita a linha inteira.
+          //  As QUATRO chaves que esta linha pode ocupar: baixa, estorno,
+          //  correção de face e troca de tipo. Uma só desabilita a linha inteira.
           tituloOcupado={(id) =>
-            escrita.ocupado(`baixa:${id}`) || escrita.ocupado(`estorno:${id}`) || escrita.ocupado(`face:${id}`)
+            escrita.ocupado(`baixa:${id}`) ||
+            escrita.ocupado(`estorno:${id}`) ||
+            escrita.ocupado(`face:${id}`) ||
+            escrita.ocupado(`tipo:${id}`)
           }
         />
       </Bloco>

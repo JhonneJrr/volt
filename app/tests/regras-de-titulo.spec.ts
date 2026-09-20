@@ -2,11 +2,16 @@ import { expect, test } from 'playwright/test';
 import {
   MOTIVO_FACE_COM_BAIXA,
   MOTIVO_FACE_SEM_SALDO,
+  MOTIVO_SEM_SALDO,
+  MOTIVO_TIPO_COM_BAIXA,
   avaliarCorrecaoDeFace,
+  avaliarCorrecaoDeTipo,
   faceEhEditavel,
   jaBaixadoDoTitulo,
   motivoDeTituloDeCartao,
   motivoDoFaceTravado,
+  motivoDoTipoTravado,
+  tipoEhTrocavel,
 } from '../src/lib/regrasDeTitulo';
 
 /**
@@ -107,4 +112,83 @@ test('rodada 2: motivoDoFaceTravado e a regra unica das duas listas, e "nao sei"
   //  Titulo LIQUIDADO (a view devolve com saldo 0) tambem fica travado: ele tem
   //  baixa, e corrigir o face dele mexeria em dinheiro que ja andou.
   expect(motivoDoFaceTravado(1000, 0)).toBe(MOTIVO_FACE_COM_BAIXA);
+});
+
+// ── A4 (revisao externa): a regra do face era fail-OPEN com saldo desconhecido ──
+
+test('A4: saldo (ou face) NAO FINITO recusa a correcao do face -- "nao sei" nunca autoriza', () => {
+  //  ANCORA POSITIVA: com o saldo conhecido e sem baixa, a MESMA correcao passa
+  //  -- a recusa abaixo e do "nao sei", nao do numero novo.
+  expect(avaliarCorrecaoDeFace({ valorAtual: 1000, saldoAtual: 1000, novoValor: 200 })).toEqual({ permitido: true });
+
+  //  A sentinela que `LancamentosPage` passa quando a view nao devolveu a linha.
+  //  Medido: `Math.max(0, NaN)` e NaN, e `novo < NaN` e `NaN > 0` sao falsos --
+  //  a funcao devolvia `permitido: true`.
+  const semSaldo = avaliarCorrecaoDeFace({ valorAtual: 1000, saldoAtual: Number.NaN, novoValor: 200 });
+  expect(semSaldo.permitido).toBe(false);
+  if (!semSaldo.permitido) expect(semSaldo.motivo).toContain('ainda não sei quanto já foi baixado');
+
+  //  As outras formas do mesmo "nao sei": face desconhecido e infinito.
+  for (const [valorAtual, saldoAtual] of [
+    [Number.NaN, 1000],
+    [1000, Number.POSITIVE_INFINITY],
+    [Number.NEGATIVE_INFINITY, 1000],
+  ] as const) {
+    const v = avaliarCorrecaoDeFace({ valorAtual, saldoAtual, novoValor: 200 });
+    expect(v.permitido, `face ${valorAtual} saldo ${saldoAtual}`).toBe(false);
+    if (!v.permitido) expect(v.motivo).toContain('ainda não sei quanto já foi baixado');
+  }
+});
+
+test('A4: as irmas do face tratam "nao sei" como "nao sei", e nao como "tem baixa"', () => {
+  //  ANCORA POSITIVA: sem baixa, a celula abre.
+  expect(faceEhEditavel(1000, 1000)).toBe(true);
+  expect(motivoDoFaceTravado(1000, 1000)).toBeNull();
+  //  NaN nao abre a celula, e o motivo e o de saldo desconhecido (antes dava
+  //  "ja tem baixa" -- travava por acidente e com a frase errada).
+  expect(faceEhEditavel(1000, Number.NaN)).toBe(false);
+  expect(motivoDoFaceTravado(1000, Number.NaN)).toBe(MOTIVO_SEM_SALDO);
+  expect(motivoDoFaceTravado(Number.NaN, 1000)).toBe(MOTIVO_SEM_SALDO);
+  expect(MOTIVO_FACE_SEM_SALDO).toBe(MOTIVO_SEM_SALDO);
+});
+
+// ── A3 (revisao externa): o TIPO de titulo com baixa nao se troca ────────────
+
+test('A3: o tipo so e trocavel enquanto o titulo NAO tem baixa -- e "nao sei" FECHA', () => {
+  //  ANCORA POSITIVA: sem baixa, o botao existe e a porta libera.
+  expect(motivoDoTipoTravado(1000, 1000)).toBeNull();
+  expect(tipoEhTrocavel(1000, 1000)).toBe(true);
+  expect(avaliarCorrecaoDeTipo({ valorAtual: 1000, saldoAtual: 1000 })).toEqual({ permitido: true });
+
+  //  Com QUALQUER baixa (ate de um centavo) trava, com o motivo de dominio.
+  expect(motivoDoTipoTravado(1000, 700)).toBe(MOTIVO_TIPO_COM_BAIXA);
+  expect(motivoDoTipoTravado(1000, 999.99)).toBe(MOTIVO_TIPO_COM_BAIXA);
+  const comBaixa = avaliarCorrecaoDeTipo({ valorAtual: 1000, saldoAtual: 700 });
+  expect(comBaixa.permitido).toBe(false);
+  if (!comBaixa.permitido) expect(comBaixa.motivo).toContain(MOTIVO_TIPO_COM_BAIXA);
+
+  //  Titulo LIQUIDADO (saldo 0) tem baixa: trava.
+  expect(motivoDoTipoTravado(1000, 0)).toBe(MOTIVO_TIPO_COM_BAIXA);
+  //  Saldo MAIOR que o face e dado incoerente: para o sinal das baixas, tambem trava.
+  expect(motivoDoTipoTravado(1000, 1200)).toBe(MOTIVO_TIPO_COM_BAIXA);
+  //  Centavo quebrado: 0.1 + 0.2 em float nao engana a comparacao (centavos inteiros).
+  expect(tipoEhTrocavel(0.3, 0.1 + 0.2)).toBe(true);
+});
+
+test('A3: saldo desconhecido (undefined, NaN, infinito) recusa a troca de tipo -- fail-closed', () => {
+  //  ANCORA POSITIVA: o mesmo titulo, com saldo conhecido e sem baixa, libera.
+  expect(motivoDoTipoTravado(1000, 1000)).toBeNull();
+  expect(motivoDoTipoTravado(1000, undefined)).toBe(MOTIVO_SEM_SALDO);
+  expect(motivoDoTipoTravado(1000, Number.NaN)).toBe(MOTIVO_SEM_SALDO);
+  expect(motivoDoTipoTravado(Number.NaN, 1000)).toBe(MOTIVO_SEM_SALDO);
+  expect(tipoEhTrocavel(1000, undefined)).toBe(false);
+  expect(tipoEhTrocavel(1000, Number.NaN)).toBe(false);
+
+  //  A PORTA nao deixa NaN passar: recusa com a frase de "nao sei".
+  for (const saldoAtual of [Number.NaN, Number.POSITIVE_INFINITY]) {
+    const v = avaliarCorrecaoDeTipo({ valorAtual: 1000, saldoAtual });
+    expect(v.permitido, `saldo ${saldoAtual}`).toBe(false);
+    if (!v.permitido) expect(v.motivo).toContain('ainda não sei quanto já foi baixado');
+  }
+  expect(avaliarCorrecaoDeTipo({ valorAtual: Number.NaN, saldoAtual: 1000 }).permitido).toBe(false);
 });

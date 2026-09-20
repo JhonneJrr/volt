@@ -486,6 +486,18 @@ test('trocar tipo e pendência de um lançamento existente pelos controles inlin
       body: JSON.stringify([SAIDA_EXISTENTE]),
     });
   });
+  //  🔴 A3 da revisao externa: o botao de tipo so abre para quem a view diz que
+  //  NAO tem baixa (`saldo === valor`), e a porta RELE esse saldo na hora de
+  //  gravar. Sem este mock a resposta e "nao sei" e o botao fecha (fail-closed),
+  //  que e o certo -- mesma licao do valor de face em `planilha-viva.spec.ts`.
+  await interceptarTitulosEmAberto(page, [
+    { id: 'seed-saida', tipo: 'saida', data: '2026-08-05', descricao: 'Material de escritório', valor: 90, efetivada: true },
+  ]);
+  //  E a troca de tipo passa pela guarda de periodo conciliado (fail-closed: sem
+  //  conseguir ler as conciliacoes da conta, recusa). Nenhuma conciliacao fechada.
+  await page.route('**/rest/v1/conciliacoes*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
 
   await page.goto('/__preview/empresa-lancamentos');
   // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta

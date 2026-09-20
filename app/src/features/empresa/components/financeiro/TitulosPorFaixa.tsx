@@ -13,7 +13,7 @@ import {
   useTitulosPorFaixa,
 } from '../../../../lib/hooks';
 import { podeBaixarTitulo, podeEditarTransacao } from '../../../../lib/permissoes';
-import type { TituloEmAberto, Transacao } from '../../../../types';
+import type { TipoTransacao, TituloEmAberto, Transacao } from '../../../../types';
 import type { NovoGastoInput } from '../../../gastos/useGastosData';
 import { FaixaDeAging } from '../FaixaDeAging';
 import { ListaDeLancamentos } from '../ListaDeLancamentos';
@@ -65,6 +65,12 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
  * levava o saldo a negativo, e não há rede no banco: os gatilhos da 0067 moram
  * em `titulo_baixas`, não em `transacoes`.
  *
+ * 🔴 A3 (revisão externa): o botão de TIPO tem o mesmo terceiro gate. O banco
+ * deriva o sinal de TODAS as baixas do `tipo` atual do título (`0068`), então
+ * trocar entrada por saída num título com baixa inverte dinheiro que já andou.
+ * `ListaDeLancamentos` fecha o botão (`motivoDoTipoTravado`) e a troca sai por
+ * `aoCorrigirTipo` — porta guardada, que RELÊ o saldo na hora de gravar.
+ *
  * Erro nunca vira R$ 0: um totalizador cuja RPC falhou diz "indisponível".
  */
 
@@ -84,13 +90,22 @@ export interface TitulosPorFaixaProps {
   aoBaixar: (t: { id: string; conta_id: string; saldo: number }) => void;
   /** M1: o estorno também precisa da CONTA — ele passa pela porta guardada. */
   aoDesconferir: (t: { id: string; conta_id: string }) => void;
-  aoEditarInline: (id: string, campos: Partial<NovoGastoInput>) => void;
+  /**
+   * Só o que NÃO é dinheiro: `valor` (face), `tipo` (sinal das baixas) e
+   * `pendente` (baixa/estorno) saem daqui por TIPO, e vão por portas próprias.
+   */
+  aoEditarInline: (id: string, campos: Omit<Partial<NovoGastoInput>, 'valor' | 'tipo' | 'pendente'>) => void;
   /**
    * 🔴 C1: a correção do VALOR DE FACE não é edição de lançamento — muda o
    * saldo do título. Sai por esta porta separada, com a linha da view inteira,
    * para a página conferir a regra de domínio e o período conciliado.
    */
   aoCorrigirFace: (t: TituloEmAberto, novoValor: number) => void;
+  /**
+   * 🔴 A3: a troca de entrada/saída também move dinheiro (o banco deriva o sinal
+   * das baixas do `tipo` do título). Porta separada, com a linha da view inteira.
+   */
+  aoCorrigirTipo: (t: TituloEmAberto, novoTipo: TipoTransacao) => void;
   /** T22 rodada 1 (I4): abre o `DialogoDeBaixa` (`?baixa=<id>`) — baixa parcial, juros, multa, desconto. */
   aoRegistrarBaixa?: (id: string) => void;
   /** Rodada 3: a baixa deste título está em andamento — Conferir, interruptor e "Registrar baixa…" ficam desabilitados. */
@@ -140,6 +155,7 @@ export function TitulosPorFaixa({
   aoDesconferir,
   aoEditarInline,
   aoCorrigirFace,
+  aoCorrigirTipo,
   aoRegistrarBaixa,
   tituloOcupado,
 }: TitulosPorFaixaProps) {
@@ -201,12 +217,18 @@ export function TitulosPorFaixa({
   //  nem o período conciliado da conta.
   const edicaoInline = {
     aoEditar: (id: string, campos: Partial<NovoGastoInput>) => {
-      const { pendente, valor, ...resto } = campos;
+      const { pendente, valor, tipo, ...resto } = campos;
       const daView = tituloPorId.get(id);
       if (pendente === false) baixar(id);
       else if (pendente === true && daView) aoDesconferir({ id: daView.id, conta_id: daView.conta_id });
       if (valor !== undefined && daView) aoCorrigirFace(daView, valor);
-      if (Object.keys(resto).length > 0) aoEditarInline(id, resto);
+      if (tipo !== undefined && daView) aoCorrigirTipo(daView, tipo);
+      //  🔴 A3: a categoria que ACOMPANHA a troca de tipo (o botão limpa as duas
+      //  no mesmo gesto) vai no PATCH da própria porta do tipo; mandá-la de novo
+      //  por `aoEditarInline` seria um segundo PATCH, fora da guarda.
+      const { categoria_id: _categoriaDoTipo, ...restoSemCategoria } = resto;
+      const paraAtualizar = tipo !== undefined ? restoSemCategoria : resto;
+      if (Object.keys(paraAtualizar).length > 0) aoEditarInline(id, paraAtualizar);
     },
   };
 

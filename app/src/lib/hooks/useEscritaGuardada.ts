@@ -3,17 +3,34 @@ import { useBaixarTitulo, useDesconferirTitulo } from './useTitulos';
 import { useAtualizarTransacao } from './useTransacoes';
 import { usePagarFaturaDeCartao, useTransferirEntreContas } from './useTransferencias';
 import { useGuardaDePeriodoFechado } from './useGuardaDePeriodoFechado';
-import { avaliarCorrecaoDeFace } from '../regrasDeTitulo';
+import { useEspacoAtivo } from '../espacoAtivoContexto';
+import { listarSaldosDeTitulos } from '../services/titulos';
+import { avaliarCorrecaoDeFace, avaliarCorrecaoDeTipo } from '../regrasDeTitulo';
 import type { MovimentoNaConta } from '../guardaDePeriodoFechado';
-import type { AtualizarTransacao, BaixaInput, DataISO, UUID } from '../../types';
+import type { AtualizarTransacao, BaixaInput, DataISO, TipoTransacao, UUID } from '../../types';
 
 /**
- * Os campos do LANÇAMENTO que NÃO movem dinheiro. 🔴 `valor` está fora por
- * TIPO, não por disciplina: é o compilador que impede uma tela de gravar o face
- * por esta porta (C da rodada 2). Quem corrige o face chama `corrigirFace`, que
- * conhece o saldo e a guarda de período.
+ * Os campos do LANÇAMENTO que NÃO movem dinheiro. 🔴 `valor` e `tipo` estão
+ * fora por TIPO, não por disciplina: é o compilador que impede uma tela de
+ * gravar o face (C da rodada 2) ou trocar entrada/saída (A3 da revisão externa)
+ * por esta porta. O banco deriva o sinal de toda baixa do `tipo` do título, então
+ * `tipo` mexe em dinheiro tanto quanto `valor`. Quem corrige o face chama
+ * `corrigirFace`, e quem troca o tipo chama `corrigirTipo` — os dois conhecem o
+ * saldo e a guarda de período.
  */
-export type CamposDoLancamento = Omit<AtualizarTransacao, 'valor'>;
+export type CamposDoLancamento = Omit<AtualizarTransacao, 'valor' | 'tipo'>;
+
+/**
+ * A regra de domínio recusou DENTRO de `executar` (depois da guarda, na releitura
+ * do saldo). Carrega a frase para a tela; `executar` a devolve como `motivo`.
+ */
+class RecusaDeDominio extends Error {
+  motivo: string;
+  constructor(motivo: string) {
+    super(motivo);
+    this.motivo = motivo;
+  }
+}
 
 /**
  * A ÚNICA PORTA DE ESCRITA QUE MOVE DINHEIRO na fase Contas (T22 rodada 3).
@@ -51,6 +68,7 @@ export type DesfechoDaEscrita =
   | { ok: false; ignorado: true };
 
 export function useEscritaGuardada(contaIds: ReadonlyArray<string | null | undefined>) {
+  const { espacoId } = useEspacoAtivo();
   const guarda = useGuardaDePeriodoFechado(contaIds);
   const baixarM = useBaixarTitulo();
   const estornarM = useDesconferirTitulo();
@@ -75,6 +93,7 @@ export function useEscritaGuardada(contaIds: ReadonlyArray<string | null | undef
       await mutar();
       return { ok: true };
     } catch (erro) {
+      if (erro instanceof RecusaDeDominio) return { ok: false, motivo: erro.motivo };
       return { ok: false, erro };
     } finally {
       travas.current.delete(chave);
@@ -126,14 +145,51 @@ export function useEscritaGuardada(contaIds: ReadonlyArray<string | null | undef
       );
     },
     /**
+     * TROCA DE ENTRADA/SAÍDA do título (A3 da revisão externa). O banco calcula
+     * o sinal de TODAS as baixas pelo `tipo` ATUAL do título (`0068`,
+     * `saldo_efetivado_da_conta`): trocar o tipo de um título com baixa de R$ 300
+     * inverte +300 em −300 retroativamente, inclusive em período conciliado
+     * fechado. Ruling: mesma regra do face — título com baixa NÃO troca de tipo.
+     *
+     * 🔴 O SALDO É RELIDO AQUI, dentro da porta, na hora de gravar (depois da
+     * guarda de período, colado na mutação), e não recebido de quem chama: vale
+     * para os dois chamadores (Contas e Lançamentos), e nenhum cache de tela
+     * decide sobre dinheiro que outro membro pode ter baixado no meio. Releitura
+     * que falha, ou que não devolve a linha, é "não sei" — e "não sei" recusa.
+     *
+     * A categoria sai JUNTO, no mesmo PATCH: a escolhida pertence ao outro
+     * conjunto (despesa × receita), e deixá-la sobreviver à troca foi o achado
+     * #3 da revisão final.
+     */
+    corrigirTipo: (p: { transacaoId: UUID; contaId: string; data: DataISO; novoTipo: TipoTransacao }) =>
+      executar(`tipo:${p.transacaoId}`, [{ contaId: p.contaId, data: p.data }], async () => {
+        let valorAtual = Number.NaN;
+        let saldoAtual = Number.NaN;
+        try {
+          if (espacoId !== null) {
+            const linha = (await listarSaldosDeTitulos(espacoId as UUID, [p.transacaoId])).get(p.transacaoId);
+            if (linha) {
+              valorAtual = linha.valor;
+              saldoAtual = linha.saldo;
+            }
+          }
+        } catch {
+          //  Releitura que falhou = não sei o saldo: fica `NaN` e a regra recusa.
+        }
+        const veredito = avaliarCorrecaoDeTipo({ valorAtual, saldoAtual });
+        if (!veredito.permitido) throw new RecusaDeDominio(veredito.motivo);
+        await corrigirM.mutateAsync({ id: p.transacaoId, alteracoes: { tipo: p.novoTipo, categoria_id: null } });
+      }),
+    /**
      * Os campos do lançamento que NÃO são dinheiro (descrição, data de
-     * vencimento, tipo, categoria) — o resto da edição inline do bloco 2.
+     * vencimento, categoria) — o resto da edição inline do bloco 2.
      *
      * Não passa pela guarda de período de propósito, e a razão é o TIPO: sem
-     * `valor`, nenhuma destas colunas muda quanto se deve nem quanto andou. Ela
+     * `valor` e sem `tipo`, nenhuma destas colunas muda quanto se deve, quanto
+     * andou nem o sinal do que andou. Ela
      * mora aqui para que `features/empresa` não precise mais importar
      * `useAtualizarTransacao` — é o import que o tripwire da rodada 2 recusa, e
-     * é `CamposDoLancamento` que impede o face de voltar por esta fresta.
+     * é `CamposDoLancamento` que impede o face e o tipo de voltarem por esta fresta.
      *
      * ⚠️ Vale para o bloco 2, que desenha só título PENDENTE: ali `data` é o
      * VENCIMENTO, não o dia em que o dinheiro andou.

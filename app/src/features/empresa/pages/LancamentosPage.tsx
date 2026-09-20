@@ -17,7 +17,7 @@ import { ID_LINHA_RAPIDA_DESCRICAO, LinhaRapidaLancamento } from '../components/
 import { DrawerDetalhes } from '../components/DrawerDetalhes';
 import { removerNota, subirNota } from '../../../lib/services/anexos';
 import { RotuloDeMicroprocesso } from '../components/RotuloDeMicroprocesso';
-import type { Transacao } from '../../../types';
+import type { TipoTransacao, Transacao } from '../../../types';
 
 /**
  * Divide o mês em quinzenas pelo DIA (1–15 / 16–fim) — o mesmo corte que
@@ -330,12 +330,33 @@ export function LancamentosPage() {
     if ('motivo' in desfecho) avisar.erro(desfecho.motivo);
   }
 
+  //  🔴 A3 (revisão externa): trocar entrada/saída também é escrita de dinheiro —
+  //  o banco deriva o sinal de TODAS as baixas do `tipo` atual do título. Sai pela
+  //  porta guardada, que RELÊ o saldo dentro dela (o desenho aqui só esconde o
+  //  botão): nada de `tipo` por `editarGasto`.
+  async function corrigirTipo(atual: Transacao, novoTipo: TipoTransacao) {
+    const desfecho = await escrita.corrigirTipo({
+      transacaoId: atual.id,
+      contaId: atual.conta_id,
+      data: atual.data,
+      novoTipo,
+    });
+    if ('motivo' in desfecho) avisar.erro(desfecho.motivo);
+  }
+
   function editarCampo(id: string, campos: Partial<NovoGastoInput>) {
     const atual = listaFiltrada.find((t) => t.id === id);
     if (!atual) return;
-    //  O FACE sai por outra porta; o resto segue por `editarGasto`.
-    const { valor, ...resto } = campos;
+    //  O FACE e o TIPO saem por outras portas; o resto segue por `editarGasto`.
+    const { valor, tipo, ...resto } = campos;
     if (valor !== undefined) void corrigirFace(atual, valor);
+    if (tipo !== undefined) {
+      void corrigirTipo(atual, tipo);
+      //  A categoria que acompanha a troca de tipo (o botão limpa as duas no
+      //  mesmo gesto) vai no PATCH da própria porta; um segundo PATCH por
+      //  `editarGasto` reenviaria o face do cache, fora de qualquer guarda.
+      delete resto.categoria_id;
+    }
     if (Object.keys(resto).length === 0) return;
     editarGasto(id, {
       conta_id: atual.conta_id,

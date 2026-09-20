@@ -12,6 +12,10 @@
  * M6 — o extrato CONGELAVA o instante na montagem, e na virada do dia seguia
  *      cortando em ontem enquanto o bloco 1 (apurado no banco a cada pedido) ja
  *      era de hoje: divergencia falsa entre os dois.
+ * A3 — (revisao externa) trocar entrada/saida de titulo COM baixa nao tinha
+ *      trava: o banco deriva o sinal de TODAS as baixas do `tipo` atual do
+ *      titulo, entao a troca invertia dinheiro que ja andou, ate em periodo
+ *      conciliado. Mesma ruling do face: com baixa, nao troca.
  *
  * Mesma rede mockada dos outros specs da fase (`helpers/contasMock`): sessao
  * falsa, `bloquearRestNaoMockado` primeiro, `numeric` como string.
@@ -257,4 +261,131 @@ test('M6: a aba aberta na virada do dia passa a cortar o extrato no dia NOVO do 
   // O corte acompanha; e nada de divergencia falsa contra o bloco 1.
   await expect(corte).toHaveAttribute('datetime', '2026-09-17');
   await expect(extrato.locator('[data-extrato-diverge-do-bloco-1]')).toHaveCount(0);
+});
+
+// ── A3 (revisao externa): o TIPO de titulo com baixa nao se troca ────────────
+
+/**
+ * A releitura do saldo que a PORTA guardada faz na hora de gravar
+ * (`listarSaldosDeTitulos` -> `id=in.(...)`), com o estado mudavel NO MEIO da
+ * sessao. Os outros pedidos da view seguem para o mock de `montar`
+ * (`route.fallback()`). Devolve os ids pedidos, para provar que a releitura
+ * aconteceu.
+ */
+async function controlarAReleituraDoSaldo(page: Page, estado: () => 'igual' | 'baixado' | 'sumiu') {
+  const releituras: string[] = [];
+  await page.route('**/rest/v1/titulos_em_aberto*', async (r) => {
+    const id = new URL(r.request().url()).searchParams.get('id') ?? '';
+    if (!id.startsWith('in.(')) return r.fallback();
+    releituras.push(id);
+    const agora = estado();
+    if (agora === 'igual') return r.fallback();
+    const corpo =
+      agora === 'sumiu'
+        ? []
+        : [{
+            id: 'p2', espaco_id: EMPRESA, setor_id: null, conta_id: 'c1', tipo: 'entrada', data: '2026-09-12',
+            descricao: 'Venda de setembro', valor: '500.00', saldo: '200.00', efetivada: false,
+            fornecedor_id: null, transferencia_id: null,
+          }];
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(corpo) });
+  });
+  return releituras;
+}
+
+test('A3: o tipo de titulo SEM baixa troca pela porta guardada; o de titulo COM baixa e so leitura, com o motivo', async ({ page }) => {
+  await montar(page);
+  const patches = await registrarPatchDeTransacao(page);
+  const releituras = await controlarAReleituraDoSaldo(page, () => 'igual');
+  await page.goto('/empresa/contas?aba=conferir');
+
+  const bloco = page.locator('[data-bloco="titulos"]');
+  const semBaixa = bloco.locator('li[data-id="p2"]');
+  const comBaixa = bloco.locator('li[data-id="p1"]');
+  // ANCORA POSITIVA: as duas linhas montaram, cada uma pelo SEU saldo.
+  await expect(semBaixa.locator('[data-saldo]')).toHaveText('+ R$ 500,00');
+  await expect(comBaixa.locator('[data-saldo]')).toHaveText('− R$ 300,00');
+
+  //  O titulo COM baixa (face 400, saldo 300) nao tem botao de tipo: tem o icone
+  //  fechado e o motivo, em texto de dominio.
+  await expect(comBaixa.getByRole('button', { name: /Marcar como/ })).toHaveCount(0);
+  await expect(comBaixa.locator('[data-tipo-fechado]')).toHaveCount(1);
+  await expect(comBaixa.locator('[data-tipo-travado]')).toContainText('já tem baixa; estorne antes de trocar entrada e saída');
+
+  //  O titulo SEM baixa (entrada) tem o botao, e ele grava -- pela porta, que
+  //  RELEU o saldo antes (e a releitura bate com a tela, entao passa).
+  const botao = semBaixa.getByRole('button', { name: 'Marcar como saída' });
+  await expect(botao).toHaveCount(1);
+  await botao.click();
+  await expect.poll(() => patches.length).toBe(1);
+  //  UM PATCH so, com o tipo e a categoria limpa JUNTOS -- nada de segundo PATCH
+  //  pelo CRUD generico, e nada de `valor`.
+  await page.waitForTimeout(300);
+  expect(patches).toEqual([{ tipo: 'saida', categoria_id: null }]);
+  expect(releituras.length).toBeGreaterThanOrEqual(1);
+  expect(releituras.every((r) => r === 'in.(p2)')).toBe(true);
+});
+
+test('A3: baixa que entrou DEPOIS do desenho -- a porta relê o saldo e RECUSA a troca de tipo', async ({ page }) => {
+  await montar(page);
+  const patches = await registrarPatchDeTransacao(page);
+  //  A corrida real: quando a pagina desenhou, `p2` nao tinha baixa (o botao
+  //  abriu); no meio, outro membro baixou R$ 300,00 (saldo 200 de face 500).
+  let jaBaixaram = false;
+  const releituras = await controlarAReleituraDoSaldo(page, () => (jaBaixaram ? 'baixado' : 'igual'));
+  await page.goto('/empresa/contas?aba=receber');
+
+  const linha = page.locator('[data-bloco="titulos"] li[data-id="p2"]');
+  // ANCORA POSITIVA: o botao foi oferecido, com o saldo da tela.
+  await expect(linha.locator('[data-saldo]')).toHaveText('+ R$ 500,00');
+  const botao = linha.getByRole('button', { name: 'Marcar como saída' });
+  await expect(botao).toHaveCount(1);
+
+  jaBaixaram = true;
+  await botao.click();
+
+  //  A recusa vem com a frase de dominio, a partir da releitura...
+  await expect(page.getByRole('alert').filter({ hasText: 'já tem baixa; estorne antes de trocar entrada e saída' })).toBeVisible();
+  expect(releituras).toEqual(['in.(p2)']);
+  //  ...e NADA foi gravado.
+  await page.waitForTimeout(300);
+  expect(patches).toEqual([]);
+});
+
+test('A3: saldo DESCONHECIDO na hora de gravar (a view nao devolveu a linha) -- a porta recusa, nao adivinha', async ({ page }) => {
+  await montar(page);
+  const patches = await registrarPatchDeTransacao(page);
+  let sumiu = false;
+  await controlarAReleituraDoSaldo(page, () => (sumiu ? 'sumiu' : 'igual'));
+  await page.goto('/empresa/contas?aba=receber');
+
+  const linha = page.locator('[data-bloco="titulos"] li[data-id="p2"]');
+  // ANCORA POSITIVA: o botao existe enquanto o saldo e conhecido.
+  const botao = linha.getByRole('button', { name: 'Marcar como saída' });
+  await expect(botao).toHaveCount(1);
+
+  sumiu = true;
+  await botao.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'ainda não sei quanto já foi baixado' })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(patches).toEqual([]);
+});
+
+test('A3: trocar o tipo de titulo em periodo CONCILIADO e recusado pela guarda -- e nao grava', async ({ page }) => {
+  //  A conta `c1` esta fechada ate 15/09 e `p2` vence em 12/09: trocar o tipo
+  //  inverteria o sinal de um periodo ja conferido.
+  await montar(page, { conciliacoes: [fechada('c1', '2026-09-15')] });
+  const patches = await registrarPatchDeTransacao(page);
+  await page.goto('/empresa/contas?aba=receber');
+
+  const linha = page.locator('[data-bloco="titulos"] li[data-id="p2"]');
+  // ANCORA POSITIVA: o botao existe (o titulo nao tem baixa)...
+  const botao = linha.getByRole('button', { name: 'Marcar como saída' });
+  await expect(botao).toHaveCount(1);
+  await botao.click();
+
+  // ...e a guarda recusou, com a frase de dominio.
+  await expect(page.getByRole('alert').filter({ hasText: 'foi fechada até 15/09' })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(patches).toEqual([]);
 });

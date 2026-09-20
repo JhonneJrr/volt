@@ -5,7 +5,7 @@ import { ArrowDownCircle, ArrowUpCircle, Check, CheckCircle2, Clock, Info, Paper
 import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
 import { agruparPorDia } from '../../gastos/components/ListaGastos';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
-import { MOTIVO_FACE_SEM_SALDO, motivoDoFaceTravado } from '../../../lib/regrasDeTitulo';
+import { MOTIVO_SEM_SALDO, motivoDoFaceTravado, motivoDoTipoTravado } from '../../../lib/regrasDeTitulo';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { subirNota } from '../../../lib/services/anexos';
@@ -37,6 +37,11 @@ export interface AcaoDeLinha {
  * Aqui a regra deixa de depender de alguém lembrar: uma tela nova que passe
  * `edicaoInline` sem `guardaDoFace` **não compila**. Regex não pega isso; o
  * compilador pega.
+ *
+ * 🔴 A3 (revisão externa): o MESMO saldo governa o botão de TIPO. O banco
+ * deriva o sinal de toda baixa do `tipo` atual do título; trocá-lo com baixa
+ * inverte dinheiro que já andou. Por isso `guardaDoFace` decide as duas células
+ * (face e tipo), e a troca em si sai por `corrigirTipo` da porta guardada.
  */
 export interface GuardaDoFace {
   /**
@@ -471,7 +476,17 @@ export function ListaDeLancamentos({
                 //  (fail-closed), mas em SILÊNCIO — a linha fica igual a uma
                 //  linha sem permissão de editar, em vez de piscar um aviso que
                 //  se desfaz sozinho um instante depois.
-                const explicaTrava = faceTravado !== null && faceTravado !== MOTIVO_FACE_SEM_SALDO;
+                const explicaTrava = faceTravado !== null && faceTravado !== MOTIVO_SEM_SALDO;
+                //  🔴 A3 (revisão externa): o TIPO segue a mesma regra do face, pelo
+                //  mesmo motivo — o banco deriva o sinal de TODAS as baixas do `tipo`
+                //  atual do título, e trocá-lo com baixa inverte dinheiro que já
+                //  andou. `null` = o botão existe; senão ele fecha, e a linha diz
+                //  por quê (só quando a pessoa pode resolver: "não sei o saldo"
+                //  fecha em silêncio visual, com o motivo no tooltip).
+                const tipoTravado = edicaoInline
+                  ? motivoDoTipoTravado(t.valor, guardaDoFace?.saldoDe(t))
+                  : null;
+                const explicaTipo = tipoTravado !== null && tipoTravado !== MOTIVO_SEM_SALDO;
                 return (
                   <li
                     key={t.id}
@@ -637,35 +652,58 @@ export function ListaDeLancamentos({
                               coluna dedicada da linha rápida de criação; um
                               controle de 44px em vez de dois cobre o mesmo
                               piso tocável gastando metade do espaço. */}
-                          <button
-                            type="button"
-                            aria-label={ehEntrada ? 'Marcar como saída' : 'Marcar como entrada'}
-                            onClick={() =>
-                              // A categoria escolhida pertence ao outro conjunto
-                              // (despesa × receita) -- mesma cautela de
-                              // `LinhaRapidaLancamento.trocarTipo`: limpa
-                              // `categoria_id` na MESMA edição, nunca deixa a
-                              // categoria antiga sobreviver à troca de tipo
-                              // (achado #3 da revisão final).
-                              edicaoInline.aoEditar(t.id, {
-                                tipo: ehEntrada ? 'saida' : 'entrada',
-                                categoria_id: null,
-                              })
-                            }
-                            className={cn(
-                              'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',
-                              'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-                              ehEntrada
-                                ? 'border-transparent bg-positive-soft text-positive'
-                                : 'border-transparent bg-negative-soft text-negative',
-                            )}
-                          >
-                            {ehEntrada ? (
-                              <ArrowUpCircle size={18} aria-hidden />
-                            ) : (
-                              <ArrowDownCircle size={18} aria-hidden />
-                            )}
-                          </button>
+                          {tipoTravado === null ? (
+                            <button
+                              type="button"
+                              aria-label={ehEntrada ? 'Marcar como saída' : 'Marcar como entrada'}
+                              onClick={() =>
+                                // A categoria escolhida pertence ao outro conjunto
+                                // (despesa × receita) -- mesma cautela de
+                                // `LinhaRapidaLancamento.trocarTipo`: limpa
+                                // `categoria_id` na MESMA edição, nunca deixa a
+                                // categoria antiga sobreviver à troca de tipo
+                                // (achado #3 da revisão final).
+                                edicaoInline.aoEditar(t.id, {
+                                  tipo: ehEntrada ? 'saida' : 'entrada',
+                                  categoria_id: null,
+                                })
+                              }
+                              className={cn(
+                                'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border',
+                                'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                                ehEntrada
+                                  ? 'border-transparent bg-positive-soft text-positive'
+                                  : 'border-transparent bg-negative-soft text-negative',
+                              )}
+                            >
+                              {ehEntrada ? (
+                                <ArrowUpCircle size={18} aria-hidden />
+                              ) : (
+                                <ArrowDownCircle size={18} aria-hidden />
+                              )}
+                            </button>
+                          ) : (
+                            //  Fechado: o mesmo ícone, sem ser botão (não há o que
+                            //  clicar). O motivo vai no tooltip e no nome acessível.
+                            <span
+                              role="img"
+                              data-tipo-fechado
+                              aria-label={`${ehEntrada ? 'Entrada' : 'Saída'} — ${tipoTravado}`}
+                              title={tipoTravado}
+                              className={cn(
+                                'flex h-11 w-11 shrink-0 items-center justify-center rounded-control border opacity-60',
+                                ehEntrada
+                                  ? 'border-transparent bg-positive-soft text-positive'
+                                  : 'border-transparent bg-negative-soft text-negative',
+                              )}
+                            >
+                              {ehEntrada ? (
+                                <ArrowUpCircle size={18} aria-hidden />
+                              ) : (
+                                <ArrowDownCircle size={18} aria-hidden />
+                              )}
+                            </span>
+                          )}
                           </>
                           ) : null}
                           {interruptor ? (
@@ -696,6 +734,11 @@ export function ListaDeLancamentos({
                           </>
                           ) : null}
                         </div>
+                      ) : null}
+                      {explicaTipo ? (
+                        <span data-tipo-travado className="max-w-56 text-right text-xs text-text-muted">
+                          tipo: {tipoTravado}
+                        </span>
                       ) : null}
                       {!modoTitulo && t.origem !== 'manual' ? (
                         <Badge variant="neutral" className="py-0.5">

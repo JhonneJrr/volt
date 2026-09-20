@@ -425,6 +425,12 @@ for (const tema of ['claro', 'escuro'] as const) {
     await page.route('**/rest/v1/transacoes*', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([ENTRADA_LANCAMENTOS]) }),
     );
+    //  A3 da revisao externa: o botao de tipo so abre para quem a view diz que
+    //  NAO tem baixa. Sem esta linha da view a resposta e "nao sei", o botao fecha
+    //  (fail-closed) e o cracha que este teste mede deixa de existir.
+    await interceptarTitulosEmAberto(page, [
+      { id: ENTRADA_LANCAMENTOS.id, tipo: 'entrada', data: ENTRADA_LANCAMENTOS.data, descricao: 'Consultoria de agosto', valor: 1200, efetivada: true },
+    ]);
 
     await page.goto('/__preview/empresa-lancamentos');
     await expect(page.locator('[data-lancamentos]')).toBeVisible();
