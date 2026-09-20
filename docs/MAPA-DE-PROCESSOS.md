@@ -29,7 +29,7 @@ estados que ele espera e a "saída principal" que a tela precisa entregar.
 | **Lançamentos** | 7 | `13.1` lançamentos contábeis | Escrituração |
 | **Orçamento por centro de custo** | 8–9 | **`2.1` orçamento por centro** · `2.2` rateio de custos fixos · `15.2` aprovação orçamentária | Orçado por centro |
 | **Metas** | 10–11 | `1.2` definição de metas e budget | Metas e budget |
-| **Contas** 🟡 | fase 5, Task 8 | `12.4` conciliação bancária · `12.5` fluxo de caixa | Onde o dinheiro está — nav marca a aba `emDesenvolvimento` (medido 15/09) |
+| **Contas** ✅ | fase 5, Task 8 · **fase Contas (setor 12), 16–20/09** | `12.1` contas a receber · `12.3` contas a pagar · `12.4` conciliação bancária · `12.5` fluxo de caixa | Onde o dinheiro está — tela única de seis blocos que absorveu "Pendências"; o LED `emDesenvolvimento` da nav foi apagado em 20/09 (medido) |
 | **Análises** ✅ | fase 5, Tasks 15–16 | `2.5` forecast e previsibilidade · `2.6` análise orçado x realizado · `2.4` rentabilidade por contrato (só o rótulo, calculado por setor — medido 15/09) | Tendência na janela de 3/6/12 meses |
 | **Hierarquia** ✅ | fase 2B, publicada | `14.2` cadastro e cargo · `3.1` **matriz de alçadas** · `3.5` controle de acessos · `14.6` avaliação e desligamento | Alçadas e conformidade |
 | **Consultor** | — (Edge Function no ar) | `1.5` análise de resultado mensal · `2.5` forecast | Leitura do resultado |
@@ -81,7 +81,7 @@ autoria; ver retrato medido em 15/09 abaixo).
 - **11. Fiscal** *(tributos e NFS-e)* → NFS-e e tributos apurados
   `11.1` parametrização fiscal ✅ · `11.2` cálculo de tributos ✅ · `11.3` retenções na fonte ✅ · `11.4` emissão da NFS-e 🚫 (exige certificado digital e credencial de cada município) · `11.5` escrituração e apuração ❌ (apuração é por período e depende de `13.3`, fechamento mensal, que não existe) · `11.6` obrigações acessórias 🚫 (entrega a órgão público com layout, prazo e certificado próprios)
 - **12. Financeiro** *(CR, CP e caixa)* → baixa e caixa conciliado
-  `12.1` contas a receber ✅ · `12.2` régua de cobrança ❌ (fatura vencida não dispara lembrete, juros nem multa) · `12.3` contas a pagar 🟡 (falta título a pagar com fornecedor e origem) · `12.4` conciliação bancária 🟡 (baixa manual, sem comparar contra extrato) · `12.5` fluxo de caixa ✅ · `12.6` tratativa de inadimplência 🟡 (só faixas de aging, sem renegociação/bloqueio/juros)
+  `12.1` contas a receber ✅ (saldo real pelo livro `titulo_baixas`, baixa parcial e estorno — fase Contas, `0067`, em produção desde 17/09) · `12.2` régua de cobrança ❌ (fatura vencida não dispara lembrete, juros nem multa; exige agendador) · `12.3` contas a pagar ✅ (título a pagar com fornecedor e origem — `fornecedores` e `transacoes.fornecedor_id`, `0068`) · `12.4` conciliação bancária ✅ (extrato OFX 1.x/2.x e CSV lidos no navegador, dedup de `FITID` por índice único no banco, abrir/fechar conciliação sob o verbo `conciliar_banco` — `0068`) · `12.5` fluxo de caixa ✅ (posição de caixa, aging e projeção de 13 semanas apuradas no banco, mais cartão de crédito com fatura por ciclo fechado) · `12.6` tratativa de inadimplência 🟡 (só faixas de aging, sem renegociação/bloqueio/juros)
 - **13. Contabilidade** *(escrituração)* → resultado contábil
   `13.1` lançamentos contábeis 🟡 (lançamentos gerenciais de caixa por categoria/setor, sem partidas dobradas) · `13.2` conciliação contábil ❌ (nada no código) · `13.3` fechamento mensal ❌ (nada no código) · `13.4` balancete e balanço ❌ (nada no código) · `13.5` provisões e depreciação ❌ (nada no código) · `13.6` obrigações societárias ❌ (nada no código)
 
@@ -122,21 +122,26 @@ logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 | **9** Renovação e CS | 🟡 1 de 7 parcial, 6 não cobertos | só o aviso de vencimento a 90 dias (`9.3`); sem monitoramento, health score, diagnóstico, proposta, upsell ou registro de churn |
 | **10** Faturamento | ✅ 5 de 5 cobertos (`10.6` fora) | fatura, título a receber, pro rata, void e nota de crédito (`0059`/`0060`) — **em produção desde 07/09**; `10.6` (envio) fora por decisão do dono |
 | **11** Fiscal | 🟡 3 de 4 cobertos (`11.4`/`11.6` fora), 1 não coberto | parametrização, cálculo de tributos e retenções na fonte (`0061`/`0062`) — **em produção desde 14/09**; `11.5` depende do fechamento mensal, que não existe |
-| **12** Financeiro | 🟡 2 de 6 cobertos, 3 parciais, 1 não coberto | contas a receber e fluxo de caixa; contas a pagar, conciliação e inadimplência parciais; sem régua de cobrança |
+| **12** Financeiro | 🟡 **4 de 6 cobertos, 1 parcial, 1 não coberto** (re-medido em 20/09) | contas a receber e a pagar pelo saldo real, conciliação contra extrato OFX/CSV e fluxo de caixa com projeção de 13 semanas (`0066`/`0067`/`0068`, **em produção desde 17–18/09**); inadimplência só com faixas de aging; sem régua de cobrança |
 | **13** Contabilidade | ❌ 1 de 6 parcial, 5 não cobertos | só lançamentos gerenciais de caixa, sem partidas dobradas; sem conciliação, fechamento, balancete, provisões ou obrigações societárias |
 | **14** Pessoas e RH | 🟡 1 de 6 coberto, 2 parciais, 3 não cobertos | cadastro e cargo; recrutamento e desligamento parciais; sem custo-hora, capacidade nem folha |
 | **15** Compras | ❌ 0 de 6 cobertos | nada — sem requisição, cotação, pedido ao fornecedor ou título a pagar |
 | **16** TI e infraestrutura | 🚫 fora de escopo | fora de escopo por decisão do dono |
 | **17** Jurídico | 🚫 fora de escopo | fora de escopo por decisão do dono |
 
-**Placar (15/09/2026):** dos 108 microprocessos — 35 cobertos, 20 parciais, 6
-prontos sem publicar (Suporte), 32 não cobertos, 15 fora por motivo. Cobertura
-(coberto + pronto) sobre os 93 microprocessos que valem (108 − 15 fora): **41
-de 93 = 44%**. Por setor, pelo critério medido (completo = todos os
-microprocessos que valem estão cobertos): **2 completos** (5 Vendas, 10
-Faturamento), **1 pronto sem publicar** (8 Suporte), **11 parciais** (1, 2, 3,
-4, 6, 7, 9, 11, 12, 13, 14), **1 zerado** (15 Compras), **2 fora de escopo**
-(16 TI, 17 Jurídico) — soma 17 setores.
+**Placar (15/09/2026, com o setor 12 re-medido em 20/09):** dos 108
+microprocessos — **37 cobertos, 18 parciais**, 6 prontos sem publicar
+(Suporte), 32 não cobertos, 15 fora por motivo. Cobertura (coberto + pronto)
+sobre os 93 microprocessos que valem (108 − 15 fora): **43 de 93 = 46%**. Por
+setor, pelo critério medido (completo = todos os microprocessos que valem estão
+cobertos): **2 completos** (5 Vendas, 10 Faturamento), **1 pronto sem publicar**
+(8 Suporte), **11 parciais** (1, 2, 3, 4, 6, 7, 9, 11, 12, 13, 14), **1 zerado**
+(15 Compras), **2 fora de escopo** (16 TI, 17 Jurídico) — soma 17 setores.
+
+⚠️ **A única linha re-medida em 20/09 foi a do setor 12** (fecho da fase
+Contas: `12.3` e `12.4` saíram de 🟡 para ✅, daí +2 cobertos e −2 parciais).
+As demais linhas continuam com a medição de 15/09, HEAD `7879418` — **o setor
+12 continua parcial**, porque `12.2` e o miolo do `12.6` seguem sem produtor.
 
 **A ordem da fila** (decisão do dono em 03/09): ~~Contratos~~ → ~~Faturamento~~ →
 ~~Fiscal~~ → Suporte — implementado (fase 1), sem publicar → Renovação e CS.
@@ -157,17 +162,44 @@ para dois momentos concretos:
 2. **Ao priorizar depois da demo**, a pergunta deixa de ser "que tela falta?" e
    passa a ser "que microprocesso o cliente executa hoje na mão?".
 
-⚠️ **A frase "cobrimos o 12 inteiro" ENVELHECEU — corrigido na revisão da
-Task 12 (23/08), CRÍTICO.** Ela foi escrita antes de medir. A Dívida 19
-(`docs/ROADMAP-EMPRESA.md`) prova que, do setor 12, `12.1`/`12.3`/`12.6` não
-têm produtor (nada grava `efetivada: false`), `12.2` (régua de cobrança) não
-existe, e `12.4` é declaradamente reduzida (`ConferenciaPage.tsx`: baixa
-manual, sem comparar contra extrato). **Só `12.5` (fluxo de caixa) roda de
-verdade** — e mesmo ele com os cartões "a pagar"/"a receber" zerados no
-Painel. A frase certa, e a que `docs/ROTEIRO-DEMO-2508.md` usa: "o 12 na
-leitura: caixa e conferência manual, com apuração pela DRE (`2.3`) — o
-ciclo de contas a pagar e receber ainda depende de um passo de faturamento
-que está no roadmap."
+⚠️ **A frase "cobrimos o 12 inteiro" ENVELHECEU — escrita antes de medir
+(23/08), corrigida em 20/09 (fecho da fase Contas).**
+
+🔴 **O que mudou desde 23/08, e por quê.** O alerta de 23/08 dizia que, do
+setor 12, `12.1`/`12.3`/`12.6` não tinham produtor porque *"nada grava
+`efetivada: false`"*, que `12.4` era baixa manual sem extrato
+(`ConferenciaPage.tsx`) e que **só `12.5` rodava de verdade**. Isso deixou de
+ser verdade em **duas** datas:
+
+1. **07/09**, com a fase Faturamento no ar: `10.4` emissão da fatura passou a
+   gravar título a receber pendente, e a partir daí `12.1` tem produtor de
+   verdade — foi o que a **linha 84** deste mesmo arquivo já registrava (`12.1`
+   ✅) enquanto este bloco seguia dizendo o contrário. O bloco ficou **treze
+   dias contradizendo a tabela dele mesmo**; fica aqui como registro de que
+   retrato datado precisa de data e de revisão, não de apagamento silencioso.
+2. **17–18/09**, com a fase **Contas** aplicada em produção (migrations `0066`,
+   `0067` e `0068`) e publicada em `origin/master`. A tela `/empresa/contas`
+   absorveu a antiga "Pendências" e `ConferenciaPage.tsx` deixou de ser a
+   fronteira do `12.4`.
+
+**O retrato de 20/09, com a fase Contas EM PRODUÇÃO** (as três migrations
+aplicadas — não é mais promessa, é o que está no ar):
+
+| Microprocesso | Estado | O que existe de verdade |
+|---|---|---|
+| `12.1` contas a receber | ✅ | título a receber pelo **saldo real** (`valor − Σ principal − Σ desconto`, livro `titulo_baixas`), baixa parcial, estorno de baixa e a view `titulos_em_aberto` |
+| `12.2` régua de cobrança | ❌ | fora desta fase — sem agendador, lembrete automático não existe |
+| `12.3` contas a pagar | ✅ | título a pagar com **fornecedor** (tabela própria, `0068`) e origem, pelo mesmo livro de baixas |
+| `12.4` conciliação bancária | ✅ | importação de extrato **OFX (1.x SGML e 2.x XML) e CSV**, dedup por `FITID` com índice único no banco, conciliação com abrir/fechar sob o verbo `conciliar_banco` |
+| `12.5` fluxo de caixa | ✅ | posição de caixa, aging e **projeção de 13 semanas** apuradas no banco (`posicao_de_caixa`, `titulos_por_faixa`, `projecao_de_caixa`), mais cartão de crédito com fatura por ciclo fechado |
+| `12.6` tratativa de inadimplência | 🟡 | só faixas de aging — sem renegociação, bloqueio ou juros automáticos; fora desta fase |
+
+⚠️ **O que a fase Contas NÃO entregou, e por isso o setor 12 continua
+parcial:** `12.2` inteiro e o miolo do `12.6`. Os dois dependem de agendador,
+que este sistema não tem (mesma família da dívida **236** e do `10.6`).
+A frase honesta para demonstração passou a ser: *"o 12 na operação — receber,
+pagar, conciliar contra extrato e projetar caixa; a régua de cobrança
+automática e a tratativa de inadimplência ainda não."*
 
 ### Divergências corrigidas em 15/09
 
@@ -205,6 +237,11 @@ direito de cada linha:
 - **Aba Contas ✅ × nav em desenvolvimento** — o mapa marcava a aba Contas como
   ✅ (atendendo `12.4`/`12.5`) → o código mostra que a aba Contas está marcada
   `emDesenvolvimento` na navegação (`itensDeNavegacao.ts:89`).
+  ⚠️ **Fechada em 20/09:** o LED `emDesenvolvimento` foi apagado no fecho da
+  fase Contas (commit `86d81d1`), depois de o defeito que o justificava — a
+  linha rápida de Lançamentos sem seletor de conta — ser consertado. A aba
+  agora atende `12.1`, `12.3`, `12.4` e `12.5`; a linha da tabela lá em cima
+  já reflete isso.
 
 ---
 

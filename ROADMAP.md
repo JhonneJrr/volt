@@ -94,11 +94,14 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 >
 > **Em 20/09:** a fase **Contas (setor 12)** — saldo do título, conciliação
 > bancária, cartão de crédito com fatura e a fusão de "Contas" com
-> "Pendências" — foi publicada em `origin/master` (`700f768`), com as
-> migrations `0066`/`0067`/`0068` já aplicadas em produção. **A fase NÃO está
-> fechada:** faltam a T25 (provas da spec) e a T26 (portão de fecho e
-> documentação) antes de considerá-la encerrada. Detalhe, com as migrations e
-> o que ainda falta: `docs/ROADMAP-EMPRESA.md`, seção "Da fase Contas".
+> "Pendências" — está **FECHADA**, com o portão medido verde. As Ondas A a D
+> estão publicadas em `origin/master` (`700f768`) e as migrations
+> `0066`/`0067`/`0068` já aplicadas em produção; os commits da **T25** e o
+> desta documentação seguem **retidos no worktree**, sem push, à espera da
+> sua palavra. Detalhe — portão medido, as 26 tarefas com o commit de cada
+> uma, e as dívidas **245 a 257**: `docs/ROADMAP-EMPRESA.md`, seção "Da fase
+> Contas". O que sobrou para você decidir ou fazer:
+> `docs/PENDENTE-DO-DONO.md`, itens **67 a 78**.
 >
 > ⚠️ **A entrada 21 da linha do tempo, mais abaixo, está DESATUALIZADA**: ela diz
 > que `consultar-cnpj`, `verificar-cpf` e a `consultor-ia` corrigida não subiram.

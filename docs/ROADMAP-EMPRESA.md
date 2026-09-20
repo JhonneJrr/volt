@@ -2971,7 +2971,7 @@ sozinha.
 | 228-A | 🔴 **Achada ao escrever o plano:** `cliente_documentos` já existia (da `0055`) — a premissa da spec ("clientes não tem documento") estava desatualizada. Decisão: nenhuma coluna de documento em `clientes`; PF x PJ sai de `cliente_documentos.tipo`; cliente sem documento é fail-closed; a dívida 78 continua fechada |
 | 228-B | 🔴 **Achada ao escrever o plano:** o `grant insert` de coluna de `clientes` não estava na spec (§4.12 só tinha `update`) — sem ele, criar cliente com dados fiscais levaria `42501`. Lacuna de spec preenchida pelo plano |
 | 228-C | ⚠️ **Achada na T7:** módulo com `import { supabase }` no topo **não pode ser importado por teste unit de Node** (`import.meta.env` estoura fora do Vite) — e por isso `traduzirErroDeFatura` tinha cobertura zero. O tradutor fiscal foi extraído para `services/fiscalErros.ts`. **Vale varrer `services/` inteiro** por outros tradutores no mesmo buraco |
-| 228-D | 🔴 **Achada no portão de fecho (T13):** `visual-empresa/gasto-por-setor-grafico.spec.ts:37` falha, e **não estava documentada** — provada pré-existente por medição contra `origin/master`, sem nenhuma linha desta fase |
+| 228-D | ✅ **NÃO REPRODUZ — medida em 20/09, no portão de fecho da fase Contas.** Era: *"`visual-empresa/gasto-por-setor-grafico.spec.ts:37` falha, e não estava documentada — provada pré-existente por medição contra `origin/master`"*. Hoje esse teste **passa** (6,2s), e a outra falha que a dívida carregava (`eixo-saida-entrada.spec.ts:155`) **não é mais um teste**: os quatro daquele arquivo começam nas linhas 160/346/400/452 e passam. `visual-empresa` fechou **612 de 612**. Quem reabrir precisa de citação nova — a antiga não aponta para nada |
 | 228-E | ⚠️ **Minor diferido da T4** (`progress.md:249-254`): nulo do regime tratado de dois jeitos opostos DENTRO de `calcular_tributos_da_fatura` — a guarda 14 usa `is distinct from` (`0062_fiscal.sql:1000`, fail-closed) e o bloco dos retidos usa `<>` (`:1173`/`:1169-1181`), onde regime nulo faz IRRF/CSRF **sumirem da lista de candidatos em silêncio**. Hoje inalcançável (a coluna é `not null`), mas a linha composta de `row(...)::parametros_fiscais` **não carrega o `not null` da tabela** |
 | 228-F | ⚠️ **Minor diferido da T1** (`progress.md:112-114`): unidades irmãs em escalas diferentes — `retidoAMaior` devolve CENTAVOS e `liquidoPrevisto` devolve REAIS, como o brief manda, mas só o docblock de `retidoAMaior` diz a escala; o de `liquidoPrevisto` não. Risco real de mistura de unidade em quem mexer nessas duas puras depois |
 | 228-G | ⚠️ **Minor diferido da T11** (`progress.md:694-696`): o `return` de `AddClienteDialog.tsx` tem **381 linhas**, com a escolha do modo numa cadeia de ternários de quatro níveis (`:719-730`) — o trecho de mais consequência de segurança do arquivo, e o que menos se lê de cima para baixo |
@@ -3101,11 +3101,51 @@ lidos no HEAD `8a8a076` (texto completo no topo do plano):
 
 ## Da fase Contas — o saldo do título, a fatura de cartão e a fusão com Pendências (16/09)
 
-**Estado: IMPLEMENTADA (Ondas A a D) e PUBLICADA até a Onda D. A FASE NÃO ESTÁ
-FECHADA.** Faltam **T25** (as sete provas da spec §13.3 e o teste de fumaça) e
-**T26** (portão de fecho e documentação, inclusive a revisão final do branch
-inteiro) — é por aí que a próxima sessão retoma. `origin/master` está em
-`700f768` (fast-forward, sem merge).
+**Estado: FECHADA em 20/09**, com o portão medido verde (tabela abaixo). As
+27 tarefas do plano rodaram (T1 a T26, mais a T12-bis); as migrations `0066`, `0067` e `0068` estão
+**aplicadas em produção**; as Ondas A a D estão publicadas em `origin/master`
+(`700f768`, fast-forward, sem merge) e os dois commits da **T25** mais o
+commit desta documentação seguem **retidos no worktree**, à espera da palavra
+do dono para o push.
+
+### O portão de fecho, medido em 20/09 (HEAD `af7b58d`)
+
+Cada projeto rodou **sozinho**, em primeiro plano, nunca dois Playwright ao
+mesmo tempo e nunca junto do `build`.
+
+| Verificação | Resultado medido | Tempo |
+|---|---|---|
+| `npm run lint` | **exit 0** · 46 avisos, **zero `jsx-a11y`** — todos pré-existentes (`exhaustive-deps`, `only-export-components`, dois `no-unused-vars` em `tests/mes-ativo-estado.spec.ts`) | — |
+| `npm run build` | **exit 0** (`check:csp && tsc -b && vite build` + PWA) | — |
+| `npx playwright test --project=unit` | **1423 passed, 0 failed**, exit 0 | 22,1 min |
+| `npx playwright test --project=visual` | **220 passed, 2 skipped, 0 failed**, exit 0 — número obtido com `--workers=1` (ver a nota da contenção) | 10,4 min |
+| `npx playwright test --project=visual-empresa` | **612 passed, 0 failed**, exit 0 | 12,3 min |
+
+🔴 **A dívida `228-D` NÃO REPRODUZ — e uma das duas falhas que ela nomeia já
+nem existe mais.** O fecho da fase Suporte deu por pré-existentes duas falhas
+de `visual-empresa`: `gasto-por-setor-grafico.spec.ts:37` e
+`eixo-saida-entrada.spec.ts:155`. Medido aqui: a primeira **passou**
+(`gasto-por-setor-grafico.spec.ts:37`, 6,2s); a segunda **não é mais um
+teste** — os quatro testes de `eixo-saida-entrada.spec.ts` começam hoje nas
+linhas `160`, `346`, `400` e `452`, e os quatro passaram. Nenhuma falha ficou
+de pé em `visual-empresa`: **612 de 612**. A `228-D` pode ser fechada como
+"não reproduz, medida em 20/09 com o arquivo já deslocado"; quem a reabrir
+precisa de uma linha nova, porque a citação antiga não aponta mais para nada.
+
+⚠️ **A contenção apareceu de novo no projeto `visual`, e a assinatura foi o
+alvo móvel.** Com o paralelismo padrão, duas rodadas seguidas deram **218
+passed, 2 failed** cada uma — mas com **pares de falhas diferentes**:
+`mare.spec.ts:305` + `onboarding.spec.ts:182` na primeira,
+`mare.spec.ts:305` + `nota-fiscal.spec.ts:317` na segunda. Os três arquivos
+rodaram **verdes isolados** (`mare` 14 passed, `onboarding` 21 passed,
+`nota-fiscal` 13 passed), e o erro de `mare:305` é literal —
+`locator.scrollIntoViewIfNeeded: Test timeout of 30000ms exceeded … element
+is not stable`, isto é, animação que não assenta sob CPU disputada; isolado o
+mesmo teste leva **20,7s**, a um passo do teto de 30s. Com `--workers=1` o
+projeto inteiro fechou **220/220**. **Nada disto é regressão desta fase**, e
+o registro fica porque a lição é reincidente: no `visual`, falha que depende
+de tempo é contenção até prova em contrário, e **o número confiável deste
+projeto sai com um worker**.
 
 Fecha, do setor **12 — Contas**: `12.1` (contas a receber, agora pelo saldo
 real, não pelo valor de face), `12.3` (contas a pagar, idem), `12.4`
@@ -3120,7 +3160,7 @@ doze defeitos críticos de duas auditorias corrigidos) ·
 Plano: `docs/superpowers/plans/2026-09-16-contas-fase1.md` (27 tarefas em
 cinco ondas) · Ledger: `.superpowers/sdd/2026-09-16-contas-fase1/progress.md` ·
 Relatórios por tarefa: `.superpowers/sdd/2026-09-16-contas-fase1/task-*-report.md` ·
-Commits: `35bbef4..700f768` (`git log --oneline 35bbef4..700f768`).
+Commits: `35bbef4..af7b58d` (`git log --oneline 35bbef4..af7b58d`).
 
 ### Em produção
 
@@ -3184,36 +3224,146 @@ migration própria (`0068`), não como emenda da `0067`.
   (o brief chegou a cravar um total de teste com o valor de face errado; o
   teste foi reescrito com o saldo certo, e o motivo está no comentário).
 
-### O que falta (T25, T26 e a revisão final)
+### A T25 — as provas da spec §13.3, e o que a medição mudou
 
-- **T25** — as sete provas da spec §13.3 (a rede de testes que prova o
-  desenho ponta a ponta, ainda não escritas como suíte própria) e o teste de
-  fumaça de browser da fase.
-- **T26** — o portão de fecho (a suíte completa rodando limpa, isolada) e o
-  catálogo formal de dívidas desta fase, consolidado a partir das
-  preocupações que cada tarefa já registrou (resumidas abaixo).
-- A **revisão final do branch inteiro**, no padrão que Fiscal e Suporte já
-  passaram (achados de compilação, verificações de ausência, dívidas
-  renumeradas). Ainda não rodou para Contas.
-- O dono mandou **pausar** depois de publicar a Onda D (20/09); nada disto
-  foi cortado, só adiado para a próxima sessão.
+A T25 fechou a rede de testes da fase, e **a medição mudou o escopo dela**:
+das sete provas que a spec §13.3 pedia, **seis já existiam** (com arquivo e
+linha, listadas no `task-25-report.md`) e **uma faltava** — a dedup de `FITID`
+**no banco**. O brief da tarefa dava cinco delas por faltando; escrevê-las ao
+pé da letra teria duplicado cinco testes de PGlite, que envelhecem em paralelo
+até discordarem. Foram escritos **dois** arquivos:
 
-### Preocupações que as tarefas já registraram (a consolidar formalmente na T26)
+| Commit | O quê |
+|---|---|
+| `c72e7da` | `app/tests/migration-0067-dedup-ofx.spec.ts` — a segunda importação do mesmo `FITID` na mesma conta é recusada com `23505` citando `uq_titulo_baixas_fitid`, com a âncora que distingue (o **mesmo** `FITID` em **outra** conta passa) e a perna das baixas manuais (`fitid` nulo) que convivem |
+| `af7b58d` | `app/tests/visual-empresa/contas-fumaca.spec.ts` — **um** teste de fumaça de browser, sem simular ponteiro: os seis blocos do mockup na ordem, o LED de "em desenvolvimento" ausente, e os números vindo do banco mockado (`transacoes` vazia de propósito: soma no navegador daria R$ 0,00) |
 
-Os relatórios de tarefa (`task-21-report.md` a `task-24-report.md`) e o
-ledger já nomeiam, entre outras: a guarda de conciliação fechada e de data
-futura em `baixar_titulo`/`transferir_entre_contas` que hoje existe **só na
-tela**; `gerar_fatura_de_cartao` aceitando ciclo já pago sem erro e não
-percebendo sobreposição quando o dia de fechamento muda; conciliação fechada
-e fatura paga sem desfazer; baixa de compra de cartão contra o próprio cartão
-sumindo da projeção mas continuando devida na fatura; compra lançada depois
-da fatura paga ficando fora das duas faturas; quem só tem `editar_proprio`
-sem a edição da própria linha no bloco de títulos (a view não projeta
-`criado_por`); os itens do mockup deixados de fora (cenários e janela de 30
-dias no fluxo, barra de limite do cartão); `titulo_baixas` fora da publicação
-do Realtime; e o teto de 1.000 linhas do PostgREST na lista de títulos e no
-extrato (fronteira com a Escala 1). Os itens que exigem decisão ou ação do
-dono estão em `docs/PENDENTE-DO-DONO.md`.
+🔴 **O décimo segundo verde falso do projeto foi pego pela própria sonda, na
+T25.** O segundo teste do arquivo de dedup prometia a **forma** do índice
+("o índice é PARCIAL") e não a enxergava: no Postgres **dois NULLs já são
+distintos num índice único**, então apagar o `where fitid is not null` não muda
+comportamento nenhum e o teste seguia verde. Ele foi reescrito para prometer o
+**comportamento**. A regra que fica: **promessa sobre a FORMA de um objeto de
+banco precisa de sonda que mexa naquela forma específica** — quebrar o objeto
+inteiro não basta.
+
+### A semântica de `p_data` nulo em `baixar_titulo`
+
+É a única perna de contrato da `0067` que vale ler antes de mexer no fluxo de
+baixa: **`p_data` é o único parâmetro opcional da RPC**, e a data nula resolve
+para `hoje_no_espaco(espaco)` **dentro** da função
+(`supabase/migrations/0067_contas.sql:326`), não no cliente. O motivo está
+escrito no corpo (`:307-313`): `hoje_no_espaco` está **revogada de
+`authenticated`** desde a `0064`, então o cliente não pode chamá-la; sem essa
+perna, ou a decisão de "um clique" da spec §6.3 seria impossível, ou a tela
+mandaria `new Date()` — o fuso do **navegador** — e a data da baixa mentiria
+sobre quando o dinheiro andou. **Nunca contornar isso mandando data do
+cliente.**
+
+⚠️ **Correção de fato:** essa perna entrou na `0067` pela **T4** (commit
+`ad85289`, 14 linhas), **antes** de a `0067` ir a produção e virar imutável
+(`81256d2`). O brief da T26 a atribuía à T23 e a chamava de "emenda da Onda D
+ao banco" — não é: o commit da T23 (`c423b1a`) tocou **um único arquivo de
+teste**, e a **Onda D não mudou migration nenhuma**. Conferido com
+`git log -- supabase/migrations/` nos intervalos `b0411b3..700f768` (a Onda D
+inteira) e `700f768..af7b58d` (a T25): os dois voltam **vazios**.
+
+### As 27 tarefas e o commit de fecho de cada uma
+
+Lista do ledger (`progress.md`, linhas `Task N: complete`). Onde a tarefa teve
+várias rodadas, o intervalo cobre todas.
+
+| Tarefa | Commits |
+|---|---|
+| T1 verbos da `0066` | `46b839a..8c231eb` |
+| T2 livro de baixas e selagem | `8c231eb..b9ae94c` |
+| T3 `saldo_do_titulo` e as quatro pernas de contenção | `8d1cbc0..1ab8bde` |
+| T4 `baixar_titulo` e `estornar_baixa` | `1ab8bde..ad85289` |
+| T5 as três republicações ensinadas a ler saldo | `ad85289..6f8649c` |
+| T6 os dois verbos na tela de cargos | `66a4b26` (junto da T13) |
+| T7 `conciliacoes` (bloco 4 da `0068`) | `81256d2..6f72e19` |
+| T8 RPCs de conciliação (bloco 6) | `6f72e19..de1b848` |
+| T9 ciclo do cartão e `fatura_de_cartao` (bloco 7) | `f8b6f92..d87c12b` |
+| T10 transferência entre contas e o grant fino (bloco 8) | `d87c12b..398631d` |
+| T11 `fornecedores` e `transacoes.fornecedor_id` | `398631d..33699f4` |
+| T12 as três agregações (bloco 8B) | `54ea863`, `7122c5a`, `8e0103f`, `cf3d228` |
+| T12-bis view `titulos_em_aberto` (bloco 8C) | `f5ad502`, `0fa5447` |
+| T13 bloco M das asserções e a concessão aos Admins | `66a4b26` |
+| T14 tipos de título, baixa, conciliação e fornecedor | `60552e4`, `95a22bb` |
+| T15 services da fase | `b29cf83`, `6e632d8`, `e836ff7` |
+| T16 hooks e invalidação; saldo em vez de face no Painel | `93ca57c`, `b186f71` |
+| T17 leitor OFX (1.x SGML e 2.x XML) | `3b28401`, `b10432b` |
+| T18 leitor CSV e a identidade sintética `csv:` | `1f65533`, `d0e1759` |
+| T19 regra de casamento da conciliação | `b0411b3` |
+| T20 as cinco amarras de Pendências como tripwire | `188767c`, `b1f93b6`, `d5d2fa2` |
+| T21 blocos 1, 2 e 3 da tela | `01302c4..330c6fa` (9 commits) |
+| T22 blocos 4, 5 e 6 e os diálogos | `151c9a7..56c1297` (9 commits) |
+| T23 a absorção de Pendências | `c423b1a`, `b10a28b`, `0a90068` |
+| T24 seletor de conta na linha rápida e o LED apagado | `8cd9946`, `86d81d1`, `487803d` |
+| T25 as provas de §13.3 e o teste de fumaça | `c72e7da`, `af7b58d` |
+| T26 portão de fecho e documentação | esta seção |
+
+⚠️ **O portão da Onda D (T20–T24) custou uma sessão inteira em triagem**, e o
+relatório dela está em `.superpowers/sdd/2026-09-16-contas-fase1/portao-onda-d-report.md`:
+das **34 falhas de arquivo, 31 eram contenção e 3 eram reais** — as três com a
+mesma causa, contagem de itens da nav cravada à mão que a T23 não atualizou
+quando "Pendências" saiu da barra (commit `700f768`, contagens agora derivadas
+de `itensParaNav`). 🔴 **A contenção foi fabricada pelo próprio executor do
+portão**, que entregava fatias de seis arquivos de browser a um Vite frio; ele
+foi corrigido para listar pelo Playwright e rodar **um arquivo por vez com um
+worker**. É a terceira vez que a barra é absorvida e a terceira vez que
+contagem cravada quebra.
+
+### As verificações de ausência do portão — e a que NÃO ficou vazia
+
+Quatro buscas que só significam alguma coisa com âncora positiva ao lado. As
+duas âncoras: `ContasPage` aparece **sete vezes** em `src/routes/router.tsx`
+(inclusive `{ path: paths.empresaContas, element: <ContasPage /> }`) e
+`hoje_no_espaco` aparece **duas vezes** na `0067` — as duas buscas voltam
+cheias, então o vazio das de baixo quer dizer alguma coisa.
+
+| Busca | Resultado medido |
+|---|---|
+| `PendenciasPage` em `src/` e `tests/` | **Vazio no que importa.** O arquivo `src/features/empresa/pages/PendenciasPage.tsx` **não existe** e `src/routes/` não o cita. Os ~30 acertos restantes são **comentário e docblock** ("de `PendenciasPage.tsx`", contando de onde o código veio) mais o próprio tripwire que afere a ausência (`tests/rede-da-absorcao.spec.ts:359-382`, que tira os comentários antes de medir). ⚠️ **A busca crua do brief não serve de portão** — ela acerta o comentário; quem mede é o tripwire |
+| `emDesenvolvimento: true` em `src/` | **Vazio.** O LED foi apagado na T24 |
+| `@playwright/test` em `src/` e `tests/` | **Vazio no que importa** — o único acerto é o comentário de `tests/exemplo.spec.ts:2` que diz exatamente que o pacote **não** está instalado |
+| `current_date` na `0066` e na `0067` | 🔴 **NÃO ficou vazio.** Dois acertos na `0067`: `:324` é comentário (*"nunca `current_date`"*), mas **`:1660` é código vivo**, dentro de `emitir_credito_de_fatura`. Virou a **dívida 257** |
+
+### Dívidas 245 a 257 — as da fase, e onde cada uma foi medida
+
+A numeração continua de `244-J` (fecho da fase Suporte). As seis primeiras
+vêm da spec e do plano; as demais são achados da execução, com a fonte ao
+lado. Os itens que exigem **decisão ou ação do dono** não estão aqui: estão em
+`docs/PENDENTE-DO-DONO.md`, itens 67 a 78.
+
+| # | Dívida |
+|---|---|
+| 245 | O **mockup aprovado não desenha o bloco 2** (títulos por faixa / aging). O mockup precede a decisão de absorver Pendências; o bloco foi construído **na gramática do mockup**, sem comp aprovado — o dono valida à mão (spec §6, linhas 237-250) |
+| 246 | O mockup traz **Transferência como bloco próprio**; o plano a fixou como **diálogo** (`DialogoDeTransferencia`). Divergência resolvida por decisão do plano, não do dono (spec §6, mesma nota) |
+| 247 | 🔴 **Medido no fecho, e é pior do que estava escrito:** não existe `rollback/0066_down.sql`, `0067_down.sql` nem `0068_down.sql` — a série de rollbacks do repo **para na `0064`**. As três migrations desta fase estão em produção **sem caminho de volta escrito**, e portanto também sem teste (é a dívida 69 do projeto, agravada) |
+| 248 | As **~65 outras ocorrências** de `efetivada`/`valor` nos 25 arquivos **não foram varridas** (spec §15). O que esta fase converteu para saldo foi a projeção de fim de mês, o aging do Painel e a Agenda de Vencimentos; o resto do app continua lendo valor de face |
+| 249 | `12.2` (régua de cobrança) e `12.6` (tratativa de inadimplência) seguem **fora** — sem agendador, lembrete automático não existe. É a mesma família da dívida **236** |
+| 250 | 🔴 **A Escala 1 continua dona da paginação geral, mas estas três agregações são desta fase** (`posicao_de_caixa`, `titulos_por_faixa`, `projecao_de_caixa`) — **a Escala 1 não deve recriá-las**; combinar antes de começar (spec §6.7, linhas 348-350) |
+| 251 | `titulo_baixas.conta_id` (`0067_contas.sql:65`) é FK **simples**, com `espaco_id` ao lado **sem amarração**. A `0067` é imutável, então o conserto é `alter table ... add constraint` em migration futura, **precedido de varredura por linha já torta**; o `uq_contas_espaco_id` da `0068` já deixa isso barato (ledger, T7) |
+| 252 | O docblock de `permissoes.ts` (seção *"Por que este conjunto e não os dez do mockup"*, ~linha 42) **ficou desatualizado**: ele ainda descreve `Conciliar banco` como checkbox **sem mecanismo nenhum**, e o mecanismo chegou na `0068` (ledger, T6) |
+| 253 | A prova de `55000` com texto de domínio **ganharia com as negativas** `not.toBe('23001')` / `not.toBe('23503')` nos três caminhos. Hoje `republicacoes:150` usa `CODIGOS_FK` (que cobre os dois) e `rpc-conciliacao:252` afere só `55000` + `/concilia/i`. Não é buraco — um `55000` nunca é um `23503` —, é a blindagem que a spec pede literalmente (`task-25-report.md`, preocupação 4) |
+| 254 | O teste de fumaça afere `R$ 300,00` com `.first()` dentro do bloco de títulos: se o mock mudar e outro título passar a valer 300, ele fica verde por motivo errado. A ancoragem forte de saldo × face é de `contas-blocos-1-2-3.spec.ts`, e o docblock diz isso (`task-25-report.md`, preocupação 5) |
+| 255 | **Os testes não são typecheckados pelo `build`** — `tsconfig.app.json` inclui só `src`, então erro de tipo em spec só aparece quando o spec roda. Achado no portão da Onda D; vale para o repo inteiro, não só para esta fase |
+| 256 | Parqueados da re-revisão da T23: a rolagem até a âncora **não tem teste com o bloco em estado de erro** (`isPending` vira `false` no erro, por leitura), e a **URL perde o hash ao trocar de aba** (desejável, para não rolar de novo — mas não está provado) |
+| 257 | 🔴 **Achada na verificação de ausência do portão desta T26:** `0067_contas.sql:1660` usa **`current_date`**, dentro de `emitir_credito_de_fatura`, na data da transação de devolução. Não é regressão — o trecho veio **intacto** da versão viva (`0060_faturamento.sql:1822` → `0062_fiscal.sql:3245`), e republicar fiel era o contrato da T5 —, mas a `0067` agora **carrega** esse `current_date` em produção, e `current_date` é o fuso da **sessão** (UTC em produção): uma devolução emitida depois das 21h de Brasília nasce datada do dia seguinte. É a mesma família da dívida **244-C** e da **226**. O conserto é migration futura que troque por `hoje_no_espaco(v_espaco)`, na mesma disciplina que `baixar_titulo` já segue |
+
+⚠️ **As dívidas que mudam o comportamento de quem codar depois, e não se
+resumem numa linha genérica:** **250** — quem retomar a **Escala 1** precisa
+saber que as três agregações desta fase já existem e não devem ser recriadas
+nem substituídas por soma no cliente; **247** — as três migrações estão em
+produção sem rollback escrito, então qualquer conserto sobre elas é
+`alter table` para a frente, nunca desfazer; **248** — ler `valor` cru em
+qualquer tela de dinheiro volta a mentir sobre um título com baixa parcial, e
+a porta certa é a view `titulos_em_aberto` ou uma das três agregações; e
+**251** — a porta hoje é segura (a tabela é **selada** e a RPC compara cada
+campo contra o `espaco_id` real do título, lido do banco), mas a **rede de
+integridade do schema não existe**; quem escrever a próxima migration que
+toque `titulo_baixas` não deve supor que o banco garante a coerência.
 
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 

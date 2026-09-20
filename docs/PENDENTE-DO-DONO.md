@@ -197,8 +197,22 @@ ninguém.
 
 **O que fazer:** antes de escrever a primeira migration da fase A da
 campanha Controladoria (que também parte de `origin/master`), combinar com
-quem for implementar qual número de migration vem depois de `0064` — as
-duas fases não podem nascer chamando o mesmo `00NN`.
+quem for implementar qual número de migration vem depois — as duas fases não
+podem nascer chamando o mesmo `00NN`.
+
+🔴 **A resposta medida em 20/09, que esta linha já não tinha:** a fase
+**Contas** ocupou a `0066` (`0066_verbos_financeiros.sql`), a `0067`
+(`0067_contas.sql`) e a `0068` (`0068_contas_fase2.sql`) — **as três já
+APLICADAS em produção** (17/09 as duas primeiras, 18/09 a terceira) e
+publicadas. Logo **a campanha Controladoria começa em `0069`**, e isso
+precisa ser dito a quem implementa, porque nenhuma das duas frentes "sabe"
+da outra sozinha. A `0065` ficou **vaga** e continua livre: nenhum worktree
+a escreveu.
+
+⚠️ **Esta linha já dizia `0068` para a Controladoria, e a T7 da fase Contas
+ocupou a `0068`.** Duas `0068_*.sql` diferentes chegando na mesma produção é
+o defeito silencioso clássico — o número foi corrigido aqui, em 20/09, com a
+migration já aplicada como prova.
 
 **Por que só você:** é decisão de ordem entre duas frentes de trabalho, não
 de código — nenhuma das duas fases "sabe" da outra sozinha.
@@ -476,12 +490,18 @@ mudar uma linha.
 
 ---
 
-## Da fase Contas (setor 12) — aberta, T25/T26 ainda não rodaram
+## Da fase Contas (setor 12) — FECHADA em 20/09
 
-> A fase não está fechada (falta T25 e T26 — ver `docs/ROADMAP-EMPRESA.md`,
-> seção "Da fase Contas"). Os itens abaixo já estão registrados nos
+> A fase está **fechada** (T25 e T26 rodaram; portão medido verde — ver
+> `docs/ROADMAP-EMPRESA.md`, seção "Da fase Contas"). As migrations `0066`,
+> `0067` e `0068` já estão **aplicadas em produção** (17–18/09) e a fase está
+> publicada em `origin/master`. Os itens abaixo já estão registrados nos
 > relatórios de tarefa e no ledger; entram aqui porque exigem decisão ou ação
 > do dono, não conserto de código.
+>
+> ⚠️ **Não existe item "aplicar a `0066`/`0067`" nesta lista** — as duas (e a
+> `0068`) foram aplicadas antes do fecho, e item feito não fica aqui. O
+> registro de como foram aplicadas está no `ROADMAP-EMPRESA.md`.
 
 ### 67. 🔴 As guardas de data futura e de período conciliado fechado existem só na tela
 
@@ -667,6 +687,52 @@ agente pode revogar ou rotacionar por você.
 que o tenha visto, com o mesmo alcance que ele tinha no dia do vazamento.
 
 **Detalhe:** `docs/ROADMAP-EMPRESA.md`, PARTE 7, item 3.
+
+### 77. 🔴 Marcar `baixar_titulo` e `conciliar_banco` nos cargos que não são o Admin
+
+**O que fazer:** em `/empresa/cargos`, marcar os dois verbos novos nos cargos
+que devem dar baixa em título e conciliar extrato. A `0068` já concedeu os
+dois ao cargo **nível 1 protegido** de todo espaço, na mesma transação que
+os criou (senão o verbo nasceria inalcançável por omissão, como aconteceu
+com o `editar_alheio`) — mas **só a esse cargo**.
+
+**Por que só você:** é configuração do cliente, não decisão da fase — quem
+pode baixar título e fechar conciliação numa empresa é escolha do Admin
+daquela empresa. Mesma família dos itens **24** (`faturar`/
+`creditar_fatura`), **38** (`parametrizar_fiscal`/`gerir_clientes`), **53**
+(`atender_chamados`/`gerir_suporte`) e **4** (`editar_alheio`).
+
+**Custo de não fazer:** só o cargo nível 1 consegue dar baixa e conciliar;
+todo o resto da empresa **vê a tela de Contas** e recebe `42501` ao tentar
+conferir um título ou fechar uma conciliação.
+
+**Detalhe:** `supabase/migrations/0068_contas_fase2.sql:2028-2036` (os dois
+`update` por verbo, `where nivel = 1 and protegido`); a guarda em
+`0067_contas.sql:340` e `:403`.
+
+### 78. Em 360px o documento rola na horizontal por causa da pílula da topbar
+
+**O que fazer:** decidir se a **pílula de ações da topbar** do
+`AppShellEmpresa` deve encolher, quebrar ou virar menu em telas estreitas —
+hoje ela é o que faz o documento inteiro rolar na horizontal em **360px de
+largura**. É dívida **pré-existente**, anterior à fase Contas: nenhum bloco
+da tela de Contas transborda (cada um foi medido e cabe na janela), e o
+índice rola por dentro **de propósito**, como no mockup aprovado.
+
+**Por que só você:** mexer na topbar do shell alcança **todas as telas do
+Volt Empresa**, não só Contas — é decisão de desenho de escopo geral, da
+mesma família da dívida 9 (contraste do `--text-muted`), que também espera
+uma janela sua.
+
+**Custo de não fazer:** em celular estreito o usuário esbarra numa rolagem
+lateral que não leva a lugar nenhum, em qualquer aba da empresa.
+
+**Detalhe:** medido e documentado em
+`app/tests/visual-empresa/contas-tela-unica.spec.ts:211-214` — o teste afere
+**por elemento**, não pelo documento, exatamente porque a medição do
+documento ficaria vermelha por esta dívida. Registrada no ledger da fase
+(`.superpowers/sdd/2026-09-16-contas-fase1/progress.md`, última linha) e
+levantada pela revisão da T25.
 
 ---
 
