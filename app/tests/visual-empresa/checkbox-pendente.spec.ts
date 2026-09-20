@@ -104,6 +104,19 @@ function filtrarPorQuery(url: URL, itens: Transacao[]): Transacao[] {
 }
 
 async function mockarDependenciasDeLancamentos(page: import('playwright/test').Page) {
+  //  O fuso do calendario padrao do espaco (`calendarios_expediente.fuso`, a
+  //  coluna que `hoje_no_espaco` le). Entrou com a revisao final do branch da
+  //  fase Contas (I2): o bloco 2 e a agenda de vencimentos classificam as
+  //  linhas pelo HOJE DO ESPACO, como o bloco 1 e o extrato -- sem este mock a
+  //  leitura falha e o bloco fica no estado de ERRO (fail-closed), sem linha
+  //  nenhuma. `.maybeSingle()` pede OBJETO, nao array.
+  await page.route('**/rest/v1/calendarios_expediente*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ fuso: 'America/Sao_Paulo' }),
+    }),
+  );
   await page.route('**/rest/v1/categorias*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CATEGORIA]) }),
   );

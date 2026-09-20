@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import { formatBRL, numeroParaMascara, parseValorBRL } from '../../../../lib/format';
+import { motivoDeTituloDeCartao } from '../../../../lib/regrasDeTitulo';
 import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
 import type { BaixaInput, TituloEmAberto } from '../../../../types';
 
@@ -15,6 +16,12 @@ import type { BaixaInput, TituloEmAberto } from '../../../../types';
  * `conta_id` prontos do banco. O valor sugerido é o SALDO — nunca o face:
  * num título com baixa parcial, o face estoura a perna 4 do gatilho da 0067
  * (`22023`) e, pior, sugere pagar de novo o que já foi pago.
+ *
+ * 🔴 COMPRA DE CARTÃO NÃO ABRE AQUI (C2 da revisão final): ela não se paga
+ * sozinha, se paga pela FATURA. O diálogo mostra a frase de domínio e o botão
+ * fica desabilitado — antes ele oferecia escolher o Banco como destino, e o
+ * dinheiro saía duas vezes (aqui e no pagamento da fatura, que transfere o
+ * total dela).
  *
  * O MODELO (`saldo_do_titulo`, 0067): principal e DESCONTO abatem o saldo;
  * JUROS e MULTA não — são receita/despesa acessória e só mudam o que anda na
@@ -74,6 +81,13 @@ export function DialogoDeBaixa({
     () => (contas.data ?? []).filter((c) => !c.arquivada && c.tipo !== 'cartao'),
     [contas.data],
   );
+  //  🔴 C2 da revisão final: e CARTÃO TAMBÉM NÃO É ORIGEM. Compra no cartão não
+  //  se paga sozinha — ela entra na fatura, e a fatura soma as compras do ciclo.
+  //  Baixar a compra contra o Banco (o caminho que este diálogo oferecia)
+  //  tirava o dinheiro DUAS vezes: aqui e no pagamento da fatura. O diálogo
+  //  recusa o título inteiro, não só o destino.
+  const contaDoTitulo = (contas.data ?? []).find((c) => c.id === titulo?.conta_id);
+  const ehCompraDeCartao = titulo !== null && contaDoTitulo?.tipo === 'cartao';
 
   //  O pai monta este componente com `key` = id do título: o estado nasce do
   //  título certo, sem efeito de sincronização.
@@ -171,13 +185,22 @@ export function DialogoDeBaixa({
           <Button variant="secondary" fullWidth onClick={onFechar}>
             Cancelar
           </Button>
-          <Button type="submit" form={formId} fullWidth disabled={enviando || emEnvio || !titulo || hoje === null}>
+          <Button
+            type="submit"
+            form={formId}
+            fullWidth
+            disabled={enviando || emEnvio || !titulo || ehCompraDeCartao || hoje === null}
+          >
             Registrar baixa
           </Button>
         </div>
       }
     >
-      {titulo ? (
+      {ehCompraDeCartao ? (
+        <p role="alert" data-baixa-de-cartao className="text-sm text-text-secondary">
+          {motivoDeTituloDeCartao(contaDoTitulo?.nome ?? '')}
+        </p>
+      ) : titulo ? (
         <form id={formId} onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-3 rounded-glass-sm bg-surface-sunken p-3">
             <div>

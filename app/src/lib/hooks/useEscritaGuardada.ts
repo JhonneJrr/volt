@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
-import { useBaixarTitulo } from './useTitulos';
+import { useBaixarTitulo, useDesconferirTitulo } from './useTitulos';
+import { useAtualizarTransacao } from './useTransacoes';
 import { usePagarFaturaDeCartao, useTransferirEntreContas } from './useTransferencias';
 import { useGuardaDePeriodoFechado } from './useGuardaDePeriodoFechado';
+import { avaliarCorrecaoDeFace } from '../regrasDeTitulo';
 import type { MovimentoNaConta } from '../guardaDePeriodoFechado';
 import type { BaixaInput, DataISO, UUID } from '../../types';
 
@@ -9,12 +11,18 @@ import type { BaixaInput, DataISO, UUID } from '../../types';
  * A ÚNICA PORTA DE ESCRITA QUE MOVE DINHEIRO na fase Contas (T22 rodada 3).
  *
  * 🔴 Regra estrutural: `app/src/features` NÃO importa `useBaixarTitulo`,
- * `useTransferirEntreContas` nem `usePagarFaturaDeCartao` — importa ESTE hook,
- * cujas funções `baixar`/`transferir`/`pagarFatura` já passam pela guarda de
- * período conciliado (`useGuardaDePeriodoFechado`, com `conferir` assíncrono e
- * fail-closed). O tripwire de `tests/guarda-de-periodo-fechado.spec.ts` falha
- * se uma feature importar os três hooks direto: não há como escrever dinheiro
- * da tela sem passar pela guarda, e a checagem mora num ponto só.
+ * `useDesconferirTitulo`, `useTransferirEntreContas` nem
+ * `usePagarFaturaDeCartao` — importa ESTE hook, cujas funções
+ * `baixar`/`estornar`/`corrigirFace`/`transferir`/`pagarFatura` já passam pela
+ * guarda de período conciliado (`useGuardaDePeriodoFechado`, com `conferir`
+ * assíncrono e fail-closed). O tripwire de
+ * `tests/guarda-de-periodo-fechado.spec.ts` falha se uma feature importar os
+ * quatro hooks direto: não há como escrever dinheiro da tela sem passar pela
+ * guarda, e a checagem mora num ponto só.
+ *
+ * REVISÃO FINAL DO BRANCH: `estornar` (M1) e `corrigirFace` (C1) entraram aqui
+ * porque estavam FORA — o estorno sem trava de duplo clique, e a edição inline
+ * do valor de face gravando `transacoes.valor` sem guarda nenhuma.
  *
  * 🔴 DUPLO CLIQUE: cada operação tem uma CHAVE (o id do título, o FITID, a
  * fatura, "transferencia"). A trava é um `ref` marcado de forma SÍNCRONA no
@@ -37,6 +45,8 @@ export type DesfechoDaEscrita =
 export function useEscritaGuardada(contaIds: ReadonlyArray<string | null | undefined>) {
   const guarda = useGuardaDePeriodoFechado(contaIds);
   const baixarM = useBaixarTitulo();
+  const estornarM = useDesconferirTitulo();
+  const corrigirM = useAtualizarTransacao();
   const transferirM = useTransferirEntreContas();
   const pagarM = usePagarFaturaDeCartao();
 
@@ -68,6 +78,45 @@ export function useEscritaGuardada(contaIds: ReadonlyArray<string | null | undef
     /** Baixa de título (Conferir, interruptor, diálogo, sugestão). Chave padrão: o id do título. */
     baixar: (input: BaixaInput, chave: string = `baixa:${input.transacaoId}`) =>
       executar(chave, [{ contaId: input.contaId, data: input.data }], () => baixarM.mutateAsync(input)),
+    /**
+     * ESTORNO da última baixa (desmarcar a pendência na linha) — M1 da revisão
+     * final. Antes saía por fora desta porta e sem trava: dois cliques no mesmo
+     * tique estornavam DUAS baixas.
+     *
+     * A data conferida é o HOJE DO ESPAÇO (`data: null`), porque é hoje que o
+     * dinheiro volta a sair desta conta. A data da BAIXA revertida quem confere
+     * é o banco: `estornar_baixa` já recusa baixa dentro de período fechado
+     * (0068) — aqui a guarda é a da conta, não a substituta daquela.
+     */
+    estornar: (p: { transacaoId: UUID; contaId: string }) =>
+      executar(`estorno:${p.transacaoId}`, [{ contaId: p.contaId, data: null }], () =>
+        estornarM.mutateAsync(p.transacaoId),
+      ),
+    /**
+     * CORREÇÃO DO VALOR DE FACE do título (C1 da revisão final): a edição
+     * inline de `transacoes.valor` no bloco 2, que gravava direto e sem guarda
+     * nenhuma.
+     *
+     * Duas conferências, nesta ordem: a regra de domínio
+     * (`avaliarCorrecaoDeFace` — nunca abaixo do já baixado, nunca em título
+     * com baixa) e a guarda de período conciliado sobre a conta do título na
+     * DATA DELE, porque mudar o face muda o saldo de um período que pode estar
+     * fechado.
+     */
+    corrigirFace: async (p: {
+      transacaoId: UUID;
+      contaId: string;
+      data: DataISO;
+      valorAtual: number;
+      saldoAtual: number;
+      novoValor: number;
+    }): Promise<DesfechoDaEscrita> => {
+      const veredito = avaliarCorrecaoDeFace(p);
+      if (!veredito.permitido) return { ok: false, motivo: veredito.motivo };
+      return executar(`face:${p.transacaoId}`, [{ contaId: p.contaId, data: p.data }], () =>
+        corrigirM.mutateAsync({ id: p.transacaoId, alteracoes: { valor: p.novoValor } }),
+      );
+    },
     /** Transferência: as DUAS contas passam pela guarda. */
     transferir: (p: { origemId: UUID; destinoId: UUID; valor: number; data: DataISO; descricao: string }) =>
       executar(

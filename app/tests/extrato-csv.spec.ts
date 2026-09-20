@@ -270,10 +270,18 @@ test('12.4 (rodada 1): duas linhas identicas reordenadas geram o MESMO CONJUNTO 
   const conjuntoOriginal = [...linhasOriginal.map((l) => l.fitid)].sort();
   const conjuntoReordenado = [...linhasReordenado.map((l) => l.fitid)].sort();
   expect(conjuntoReordenado).toEqual(conjuntoOriginal);
-  //  ANCORA POSITIVA: os dois conjuntos tem o mesmo TAMANHO que o numero de
-  //  linhas do arquivo -- nenhuma baixa foi perdida nem duplicada so por
-  //  causa da reordenacao (um bug de reordenacao tanto poderia colidir dois
-  //  fitids -- perdendo uma linha -- quanto criar um sufixo a mais).
-  expect(conjuntoReordenado.length).toBe(linhasReordenado.length);
+  //  🔴 M4 da revisao final: a ancora daqui era `conjuntoReordenado.length`
+  //  contra `linhasReordenado.length` -- e `conjunto` E o `map` das linhas, os
+  //  dois tamanhos sao o MESMO numero por construcao e a assercao nunca podia
+  //  falhar. A colisao de FITID que ela dizia pegar so aparece no conjunto de
+  //  valores UNICOS: duas linhas identicas que recebessem o mesmo fitid
+  //  virariam UMA baixa so, e e isso que este `Set` mede.
+  expect(new Set(conjuntoReordenado).size).toBe(linhasReordenado.length);
+  expect(new Set(conjuntoOriginal).size).toBe(linhasOriginal.length);
+  //  E as duas linhas identicas do arquivo de fato geram fitids DIFERENTES
+  //  (senao o `Set` acima teria tamanho 2 e o teste nao provaria nada).
+  const daBeta = linhasReordenado.filter((l) => l.descricao.includes('BETA')).map((l) => l.fitid);
+  expect(daBeta).toHaveLength(2);
+  expect(daBeta[0]).not.toBe(daBeta[1]);
   expect(linhasReordenado).toHaveLength(3);
 });

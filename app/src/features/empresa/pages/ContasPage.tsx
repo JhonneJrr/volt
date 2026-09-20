@@ -6,7 +6,6 @@ import {
   useAtualizarTransacao,
   useContas,
   useCriarConta,
-  useDesconferirTitulo,
   useFaturasDeCartao,
   useEscritaGuardada,
   useMeuVinculo,
@@ -17,6 +16,7 @@ import {
   useTitulosPorFaixa,
 } from '../../../lib/hooks';
 import { podeBaixarTitulo, podeMoverEntreContas } from '../../../lib/permissoes';
+import { motivoDeTituloDeCartao } from '../../../lib/regrasDeTitulo';
 import { avisar } from '../../../lib/avisos';
 import { AddContaDialog } from '../../ajustes/components/AddContaDialog';
 import { ExcluirDialog } from '../../ajustes/components/ExcluirDialog';
@@ -117,7 +117,16 @@ export function ContasPage() {
   //  por chave segura o duplo clique. A página não importa os hooks de
   //  mutação: o tripwire de `tests/guarda-de-periodo-fechado.spec.ts` recusa
   //  esse import em `features/`.
-  const escrita = useEscritaGuardada((contas.data ?? []).filter((c) => !c.arquivada).map((c) => c.id));
+  //
+  //  🔴 M2 da revisão final: a lista é de TODAS as contas, arquivada inclusive.
+  //  Arquivar tira a conta das listas, não do passado — um título lançado nela
+  //  continua na view e continua ganhando "Conferir".
+  //  ⚠️ MEDIDO: com a lista filtrada o "Conferir" NÃO travava — `conferir()` é
+  //  assíncrono e busca as conciliações da conta do movimento, esteja ela
+  //  pré-carregada ou não. O que faltava era a leitura SÍNCRONA `avaliar()` —
+  //  a que DESENHA (esconde botão, mostra motivo) — conhecer a conta: sem a
+  //  pré-carga ela responde "Ainda conferindo as conciliações…" para sempre.
+  const escrita = useEscritaGuardada((contas.data ?? []).map((c) => c.id));
 
   // 🔴 spec §6.3: "Conferir" NÃO grava `efetivada: true`. É uma BAIXA TOTAL, e
   // continua sendo UM CLIQUE porque os três dados têm padrão honesto:
@@ -125,13 +134,23 @@ export function ContasPage() {
   //   data  = `null`: `baixar_titulo` resolve o hoje DO ESPAÇO no banco (0067,
   //           bloco 3 — provado nos dois sentidos em `migration-0067-conferir`);
   //   conta = `conta_id` da mesma linha.
-  // Título cuja conta é CARTÃO (ou sem conta conhecida) não tem destino honesto
+  // 🔴 C2 da revisão final: título cuja conta é CARTÃO NÃO SE BAIXA. Compra no
+  // cartão se paga pela FATURA (o modelo de mercado) — a fatura da 0068 soma as
+  // compras do ciclo, e baixar a compra contra o Banco faria o dinheiro sair
+  // duas vezes: uma na baixa, outra no pagamento da fatura. O "Conferir" recusa
+  // com a frase de domínio; antes desta correção ele abria o diálogo, que
+  // oferecia justamente o caminho errado.
+  // Título SEM conta conhecida (a conta sumiu da lista) não tem destino honesto
   // para o dinheiro: abre o `DialogoDeBaixa` para a pessoa escolher a conta.
   // Quem quiser juros, multa, desconto, outra conta ou outra data também abre
   // o diálogo (`?baixa=<id>`, "Registrar baixa" na linha).
   async function aoBaixar(t: { id: string; conta_id: string; saldo: number }) {
     const contaDoTitulo = (contas.data ?? []).find((c) => c.id === t.conta_id);
-    if (!contaDoTitulo || contaDoTitulo.tipo === 'cartao') {
+    if (contaDoTitulo?.tipo === 'cartao') {
+      avisar.erro(motivoDeTituloDeCartao(contaDoTitulo.nome));
+      return;
+    }
+    if (!contaDoTitulo) {
       mudarParametro('baixa', t.id);
       return;
     }
@@ -148,21 +167,43 @@ export function ContasPage() {
   // DESMARCAR é ESTORNO (§9), nunca `efetivada: false` na mão — isso deixaria
   // a linha "pendente" com dinheiro registrado embaixo. `estornar_baixa`
   // recebe o id da BAIXA e a tela só conhece o do TÍTULO: quem faz a ponte é
-  // `useDesconferirTitulo`, que recusa com frase de gente quando há mais de
-  // uma baixa (adivinhar qual estornar seria apagar dinheiro por sorteio).
-  const desconferir = useDesconferirTitulo();
-  function aoDesconferir(id: string) {
-    desconferir.mutate(id);
+  // `estornarUltimaBaixa` (`lib/services/titulos.ts`), que recusa com frase de
+  // gente quando há mais de uma baixa (adivinhar qual estornar seria apagar
+  // dinheiro por sorteio).
+  //
+  // 🔴 M1 da revisão final: ele sai pela MESMA porta da baixa (`escrita.estornar`).
+  // Estava fora dela — sem guarda de período e, pior, sem trava: dois cliques no
+  // mesmo tique estornavam duas baixas. O tripwire agora conhece o hook também.
+  async function aoDesconferir(t: { id: string; conta_id: string }) {
+    const desfecho = await escrita.estornar({ transacaoId: t.id, contaId: t.conta_id });
+    if ('motivo' in desfecho) avisar.erro(desfecho.motivo);
   }
 
-  //  Só os campos do lançamento (descrição, data, valor, tipo): a pendência já
-  //  foi desviada para baixa/estorno dentro de `TitulosPorFaixa`, e nunca vira
-  //  `efetivada` gravado direto.
+  //  Só os campos do lançamento (descrição, data, tipo): a pendência já foi
+  //  desviada para baixa/estorno dentro de `TitulosPorFaixa`, e nunca vira
+  //  `efetivada` gravado direto. O VALOR DE FACE também sai daqui (C1): ele
+  //  muda o saldo do título e vai pela porta guardada, logo abaixo.
   const atualizarTransacao = useAtualizarTransacao();
   function aoEditarInline(id: string, campos: Partial<NovoGastoInput>) {
     const resto = { ...campos };
     delete resto.pendente;
+    delete resto.valor;
     if (Object.keys(resto).length > 0) atualizarTransacao.mutate({ id, alteracoes: resto });
+  }
+
+  //  🔴 C1: corrigir o valor de FACE é escrita de dinheiro. Passa pela porta
+  //  única, que recusa face abaixo do já baixado e confere o período conciliado
+  //  da conta do título NA DATA DELE.
+  async function aoCorrigirFace(t: { id: string; conta_id: string; data: string; valor: number; saldo: number }, novoValor: number) {
+    const desfecho = await escrita.corrigirFace({
+      transacaoId: t.id,
+      contaId: t.conta_id,
+      data: t.data,
+      valorAtual: t.valor,
+      saldoAtual: t.saldo,
+      novoValor,
+    });
+    if ('motivo' in desfecho) avisar.erro(desfecho.motivo);
   }
 
   // ── Os três diálogos, com o estado de sub-visão na URL ────────────────────
@@ -286,8 +327,13 @@ export function ContasPage() {
           aoBaixar={aoBaixar}
           aoDesconferir={aoDesconferir}
           aoEditarInline={aoEditarInline}
+          aoCorrigirFace={aoCorrigirFace}
           aoRegistrarBaixa={(id) => mudarParametro('baixa', id)}
-          tituloOcupado={(id) => escrita.ocupado(`baixa:${id}`)}
+          //  As TRÊS chaves que esta linha pode ocupar: baixa, estorno e
+          //  correção de face. Uma só desabilita a linha inteira.
+          tituloOcupado={(id) =>
+            escrita.ocupado(`baixa:${id}`) || escrita.ocupado(`estorno:${id}`) || escrita.ocupado(`face:${id}`)
+          }
         />
       </Bloco>
 

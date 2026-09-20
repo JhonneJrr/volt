@@ -10,11 +10,18 @@ import type { UUID } from '../../types';
 /**
  * A guarda de período conciliado, pronta para a tela (T22 rodada 2).
  *
- * - `conferir(movimentos)` — a PORTA de escrita. Assíncrona: garante as
- *   conciliações de cada conta no cache (`ensureQueryData`, a MESMA chave de
- *   `useConciliacoes`) e só então avalia. Quem move dinheiro chama `conferir`
- *   ANTES da mutação e não escreve se `permitido` for falso. Erro ao ler as
- *   conciliações bloqueia (fail-closed).
+ * - `conferir(movimentos)` — a PORTA de escrita. Assíncrona: BUSCA as
+ *   conciliações de cada conta (`fetchQuery` com `staleTime: 0`, a MESMA chave
+ *   de `useConciliacoes`) e só então avalia. Quem move dinheiro chama
+ *   `conferir` ANTES da mutação e não escreve se `permitido` for falso. Erro ao
+ *   ler as conciliações bloqueia (fail-closed).
+ *
+ *   🔴 I3 da revisão final: era `ensureQueryData`, que DEVOLVE O CACHE sem ir
+ *   ao banco quando já há dado. `conciliacoes` está fora do Realtime e a
+ *   consulta tem `refetchOnWindowFocus: false` — um fechamento feito por outro
+ *   membro ficava invisível até a pessoa recarregar a página, e a guarda
+ *   liberava a escrita num período já travado. `fetchQuery` com `staleTime: 0`
+ *   vai ao banco a cada decisão: a guarda decide sobre o que o banco diz AGORA.
  * - `avaliar(movimentos)` — síncrona, sobre o que já está no cache, para
  *   DESENHAR (esconder um botão, mostrar o motivo numa linha). Conta ainda não
  *   carregada bloqueia com `aguardando`.
@@ -52,9 +59,12 @@ export function useGuardaDePeriodoFechado(contaIds: ReadonlyArray<string | null 
     const frescas = new Map<string, EstadoDasConciliacoes>();
     for (const id of new Set(movimentos.map((m) => m.contaId).filter((c) => c !== ''))) {
       try {
-        const lista = await qc.ensureQueryData({
+        const lista = await qc.fetchQuery({
           queryKey: [...CHAVE_CONCILIACAO, id],
           queryFn: () => listarConciliacoes(id as UUID),
+          //  Sempre fresco: o cache serve para DESENHAR (`avaliar`), nunca para
+          //  decidir uma escrita.
+          staleTime: 0,
         });
         frescas.set(id, { estado: 'pronto', lista });
       } catch {

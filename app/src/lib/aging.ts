@@ -118,7 +118,7 @@ export type FaixaApurada<T> = Faixa<T> & { quantidade: number };
  * são no máximo dez linhas já agregadas, não títulos.
  *
  * 🔴 Título com SALDO ZERADO não entra em faixa nenhuma: a RPC filtra
- * `where p.saldo > 0` (0068:1475) — "título com saldo zerado não é
+ * `where p.saldo > 0` (0068:1479) — "título com saldo zerado não é
  * pendência" —, e a view `titulos_em_aberto` ainda devolve o título recém-
  * liquidado com `saldo = 0` enquanto a pessoa olha a tela. O cliente segue a
  * MESMA régua, senão a faixa listaria uma linha que o total do banco não conta.

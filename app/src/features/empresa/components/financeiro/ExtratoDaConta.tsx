@@ -2,7 +2,6 @@ import { useId, useMemo, useState } from 'react';
 import { CalendarClock, CheckCircle2, Clock } from 'lucide-react';
 import { CLASSE_SELECT_VIDRO, GlassCard, Input, cn } from '../../../../components/ui';
 import { formatBRL, formatDiaMes } from '../../../../lib/format';
-import { hojeNoFuso } from '../../../../lib/hojeNoEspaco';
 import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
 import {
   conferirComOBanco,
@@ -18,6 +17,7 @@ import {
   useContas,
   useExtratoDaConta,
   useFusoDoEspaco,
+  useHojeDoEspaco,
   usePosicaoDeCaixa,
   useSaldoEfetivadoDaConta,
   useSetores,
@@ -60,7 +60,8 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
  *
  * 🔴 O "HOJE" É O DO ESPAÇO (rodada 3), não o de São Paulo fixo: o fuso do
  * calendário padrão (`calendarios_expediente.fuso`, a coluna que
- * `hoje_no_espaco` lê) vai para `hojeNoFuso` (`lib/hojeNoEspaco.ts`), com
+ * `hoje_no_espaco` lê) vai para `hojeNoFuso` (`lib/hojeNoEspaco.ts`) por
+ * `useHojeDoEspaco` — que reconfere o instante na virada do dia (M6) —, com
  * paridade provada contra a função SQL em `tests/hoje-no-espaco-paridade.spec.ts`.
  * E, por cima, o CRUZAMENTO: quando o corte é hoje, o saldo final tem de ser o
  * efetivado da mesma conta em `posicao_de_caixa` (bloco 1). Se divergirem, a
@@ -111,21 +112,19 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
   const contaAtual = escolhida ?? contasAtivas[0]?.id ?? null;
   const nomeDaConta = contasAtivas.find((c) => c.id === contaAtual)?.nome ?? '';
 
-  //  O instante é o da montagem (o `now()` do banco é o do pedido); o DIA sai
-  //  do fuso do espaço. Enquanto o fuso não chega, o extrato está carregando.
+  //  O DIA sai do fuso do espaço. Enquanto o fuso não chega, o extrato está
+  //  carregando; fuso que o ICU do navegador não conhece vira ERRO de tela,
+  //  nunca um dia inventado.
+  //
+  //  🔴 M6 da revisão final: era um `useState(() => new Date())` — o instante
+  //  CONGELAVA na montagem. Uma aba aberta na virada do dia seguia cortando o
+  //  extrato em ontem enquanto `posicao_de_caixa` (que o banco apura a cada
+  //  pedido) já era de hoje, e o cruzamento acusava divergência falsa.
+  //  `useHojeDoEspaco` reconfere o instante no foco, na volta da aba e a cada
+  //  minuto, e só troca quando o DIA do espaço mudou.
   const fuso = useFusoDoEspaco();
   const posicao = usePosicaoDeCaixa();
-  const [instante] = useState(() => new Date());
-  //  Fuso que o ICU do navegador não conhece faz `Intl` lançar: vira ERRO de
-  //  tela (`fusoInvalido`), nunca um dia inventado.
-  const { hojeISO, fusoInvalido } = useMemo(() => {
-    if (!fuso.isSuccess) return { hojeISO: null, fusoInvalido: false };
-    try {
-      return { hojeISO: hojeNoFuso(fuso.data, instante), fusoInvalido: false };
-    } catch {
-      return { hojeISO: null, fusoInvalido: true };
-    }
-  }, [fuso.isSuccess, fuso.data, instante]);
+  const { hoje: hojeISO, isError: fusoInvalido } = useHojeDoEspaco();
   //  Sem o hoje do espaço ainda, a janela usa uma data-sentinela e as consultas
   //  ficam desligadas (`contaParaConsultar` nula) — nada é pedido com o dia errado.
   const janela = useMemo(() => janelaDoPeriodo(periodo, hojeISO ?? '1970-01-01'), [periodo, hojeISO]);

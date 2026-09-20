@@ -3,9 +3,15 @@ import type { ReactNode } from 'react';
 import { GlassCard, cn } from '../../../../components/ui';
 import { distribuirNasFaixasDoBanco } from '../../../../lib/aging';
 import type { BaldeDoBanco, FaixaApurada } from '../../../../lib/aging';
-import { formatBRL, hojeBrasilISO } from '../../../../lib/format';
+import { formatBRL } from '../../../../lib/format';
 import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
-import { useMeuVinculo, useSetores, useTitulosEmAberto, useTitulosPorFaixa } from '../../../../lib/hooks';
+import {
+  useHojeDoEspaco,
+  useMeuVinculo,
+  useSetores,
+  useTitulosEmAberto,
+  useTitulosPorFaixa,
+} from '../../../../lib/hooks';
 import { podeBaixarTitulo, podeEditarTransacao } from '../../../../lib/permissoes';
 import type { TituloEmAberto, Transacao } from '../../../../types';
 import type { NovoGastoInput } from '../../../gastos/useGastosData';
@@ -52,6 +58,13 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
  *   continuam por `podeEditarTransacao`. A view não projeta `criado_por`,
  *   então ali o autor com só `editar_proprio` fica sem edição (fail-closed).
  *
+ * 🔴 C1 da revisão final: a célula do VALOR DE FACE tem um TERCEIRO gate, de
+ * domínio — só é editável enquanto o título não tiver baixa (`faceEhEditavel`,
+ * `lib/regrasDeTitulo.ts`), e a gravação sai por `aoCorrigirFace`, que a página
+ * manda pela porta guardada. Gravar o face por cima de um título com baixa
+ * levava o saldo a negativo, e não há rede no banco: os gatilhos da 0067 moram
+ * em `titulo_baixas`, não em `transacoes`.
+ *
  * Erro nunca vira R$ 0: um totalizador cuja RPC falhou diz "indisponível".
  */
 
@@ -69,8 +82,15 @@ export interface TitulosPorFaixaProps {
   /** 🔴 Os três campos vêm da VIEW: o "Conferir" de um clique (spec §6.3)
    *  baixa o SALDO na CONTA do próprio título. */
   aoBaixar: (t: { id: string; conta_id: string; saldo: number }) => void;
-  aoDesconferir: (id: string) => void;
+  /** M1: o estorno também precisa da CONTA — ele passa pela porta guardada. */
+  aoDesconferir: (t: { id: string; conta_id: string }) => void;
   aoEditarInline: (id: string, campos: Partial<NovoGastoInput>) => void;
+  /**
+   * 🔴 C1: a correção do VALOR DE FACE não é edição de lançamento — muda o
+   * saldo do título. Sai por esta porta separada, com a linha da view inteira,
+   * para a página conferir a regra de domínio e o período conciliado.
+   */
+  aoCorrigirFace: (t: TituloEmAberto, novoValor: number) => void;
   /** T22 rodada 1 (I4): abre o `DialogoDeBaixa` (`?baixa=<id>`) — baixa parcial, juros, multa, desconto. */
   aoRegistrarBaixa?: (id: string) => void;
   /** Rodada 3: a baixa deste título está em andamento — Conferir, interruptor e "Registrar baixa…" ficam desabilitados. */
@@ -119,6 +139,7 @@ export function TitulosPorFaixa({
   aoBaixar,
   aoDesconferir,
   aoEditarInline,
+  aoCorrigirFace,
   aoRegistrarBaixa,
   tituloOcupado,
 }: TitulosPorFaixaProps) {
@@ -168,16 +189,27 @@ export function TitulosPorFaixa({
   //  O interruptor de pendência da linha é o MESMO gesto do "Conferir" (spec
   //  §6.3): marcar como pago = baixa total; voltar a pendente = estorno. Os
   //  outros campos seguem como edição do lançamento.
+  //  🔴 C1: `valor` (o FACE) sai do pacote de edição de lançamento e vai para
+  //  `aoCorrigirFace`, com a LINHA DA VIEW — é ela que carrega `saldo` e
+  //  `conta_id`, sem os quais não dá para conferir "nunca abaixo do já baixado"
+  //  nem o período conciliado da conta.
   const edicaoInline = {
     aoEditar: (id: string, campos: Partial<NovoGastoInput>) => {
-      const { pendente, ...resto } = campos;
+      const { pendente, valor, ...resto } = campos;
+      const daView = tituloPorId.get(id);
       if (pendente === false) baixar(id);
-      else if (pendente === true) aoDesconferir(id);
+      else if (pendente === true && daView) aoDesconferir({ id: daView.id, conta_id: daView.conta_id });
+      if (valor !== undefined && daView) aoCorrigirFace(daView, valor);
       if (Object.keys(resto).length > 0) aoEditarInline(id, resto);
     },
   };
 
-  const hojeISO = useMemo(hojeBrasilISO, []);
+  //  🔴 I2 da revisão final: o HOJE DO ESPAÇO, como no bloco 1 e no extrato —
+  //  nunca `hojeBrasilISO()`. Os TOTAIS de cada faixa vêm da RPC, que classifica
+  //  por `hoje_no_espaco` (`0068`); classificar as LINHAS pelo hoje de São Paulo
+  //  punha, num espaço fora de SP, a linha numa faixa e o total do banco noutra.
+  const { hoje, isPending: hojePendente, isError: hojeFalhou } = useHojeDoEspaco();
+  const hojeISO = hoje ?? '1970-01-01';
   const paineis = useMemo(() => {
     const pagar = titulosAPagar.data ?? [];
     const receber = titulosAReceber.data ?? [];
@@ -196,14 +228,16 @@ export function TitulosPorFaixa({
     };
   }, [titulosAPagar.data, titulosAReceber.data, faixasAPagar.data, faixasAReceber.data, hojeISO]);
 
+  //  Sem o hoje do espaço não dá para dizer em que faixa uma linha cai: o bloco
+  //  fica CARREGANDO (e ERRO se o fuso não resolve), nunca com a faixa de 1970.
   const estado = {
     pagar: {
-      carregando: faixasAPagar.isPending || titulosAPagar.isPending,
-      erro: faixasAPagar.isError || titulosAPagar.isError,
+      carregando: faixasAPagar.isPending || titulosAPagar.isPending || hojePendente,
+      erro: faixasAPagar.isError || titulosAPagar.isError || hojeFalhou,
     },
     receber: {
-      carregando: faixasAReceber.isPending || titulosAReceber.isPending,
-      erro: faixasAReceber.isError || titulosAReceber.isError,
+      carregando: faixasAReceber.isPending || titulosAReceber.isPending || hojePendente,
+      erro: faixasAReceber.isError || titulosAReceber.isError || hojeFalhou,
     },
   };
   const estadoDaAba =

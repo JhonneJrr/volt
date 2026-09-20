@@ -192,27 +192,44 @@ test('I2: baixa com data dentro de conciliacao FECHADA da conta de destino e rec
   expect(chamadas[0]).toMatchObject({ p_data: '2026-09-16', p_conta: 'c1' });
 });
 
-test('I3: o destino da baixa NUNCA e cartao, e titulo de cartao comeca sem destino', async ({ page }) => {
-  await montar(page, { contas: [CAIXA, ITAU, CARTAO], titulos: [COMPRA_NO_CARTAO] });
-  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
-  await page.goto('/empresa/contas?aba=pagar&baixa=p4');
+test('I3: o destino da baixa NUNCA e cartao -- cartao e passivo, nao caixa', async ({ page }) => {
+  //  Titulo NORMAL (`p1`, conta `c1`) num espaco que TEM cartao: a lista de
+  //  destinos oferece as contas de caixa e nunca o cartao.
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas?aba=pagar&baixa=p1');
   const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
   const conta = dialogo.getByLabel('Conta');
   // ANCORA POSITIVA: as contas de caixa estao la...
   await expect(conta.locator('option[value="c1"]')).toHaveCount(1);
   await expect(conta.locator('option[value="c2"]')).toHaveCount(1);
-  // ...o cartao nao, e o titulo de cartao comeca com o destino VAZIO.
+  // ...e o cartao nao.
   await expect(conta.locator('option[value="cc"]')).toHaveCount(0);
-  await expect(conta).toHaveValue('');
-  await dialogo.getByRole('button', { name: 'Registrar baixa' }).press('Enter');
-  await expect(dialogo.getByRole('alert')).toContainText('Escolha a conta');
+  await expect(conta).toHaveValue('c1');
+});
+
+/**
+ * 🔴 C2 da revisao final. Ate aqui, o diálogo aceitava baixar a compra do
+ * cartao contra o Banco -- e a fatura do cartao soma o valor de FACE das
+ * compras do ciclo (`0068`), entao o mesmo dinheiro saia DUAS vezes: uma na
+ * baixa e outra no pagamento da fatura, que transfere o total dela.
+ * Modelo de mercado: compra de cartao se paga PELA FATURA.
+ */
+test('C2: o dialogo RECUSA titulo de cartao e manda pagar pela fatura', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO], titulos: [COMPRA_NO_CARTAO] });
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar&baixa=p4');
+  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
+  // ANCORA POSITIVA: o dialogo abriu para ESTE titulo...
+  await expect(dialogo).toContainText('Compra no cartão');
+  // ...e diz, em texto de dominio, que o caminho e a fatura.
+  const recusa = dialogo.locator('[data-baixa-de-cartao]');
+  await expect(recusa).toContainText('Cartão Empresa');
+  await expect(recusa).toContainText('fatura');
+  // O formulario nem existe: nao ha destino para escolher, nem botao ativo.
+  await expect(dialogo.getByLabel('Conta')).toHaveCount(0);
+  await expect(dialogo.getByRole('button', { name: 'Registrar baixa' })).toBeDisabled();
+  await page.waitForTimeout(300);
   expect(chamadas).toEqual([]);
-  await conta.selectOption('c2');
-  // O botao espera a conferencia das conciliacoes da conta escolhida (I2).
-  await expect(dialogo.getByRole('button', { name: 'Registrar baixa' })).toBeEnabled();
-  await dialogo.getByRole('button', { name: 'Registrar baixa' }).press('Enter');
-  await expect.poll(() => chamadas.length).toBe(1);
-  expect(chamadas[0]).toMatchObject({ p_transacao: 'p4', p_conta: 'c2', p_valor: 120 });
 });
 
 test('I4: o Conferir de um clique chama baixar_titulo com o SALDO, data nula e a conta do titulo -- nunca PATCH', async ({ page }) => {
@@ -235,14 +252,20 @@ test('I4: o Conferir de um clique chama baixar_titulo com o SALDO, data nula e a
   expect(escritas).toEqual([]);
 });
 
-test('I4: Conferir de titulo de CARTAO nao baixa direto -- abre o dialogo para escolher a conta', async ({ page }) => {
+test('C2: o Conferir de titulo de CARTAO recusa e manda pagar pela fatura -- nao abre o dialogo', async ({ page }) => {
   await montar(page, { contas: [CAIXA, ITAU, CARTAO], titulos: [COMPRA_NO_CARTAO] });
   const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
   await page.goto('/empresa/contas?aba=pagar');
-  await page.locator('[data-bloco="titulos"] li[data-id="p4"]').getByRole('button', { name: 'Conferir' }).press('Enter');
-  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
-  await expect(dialogo).toContainText('Compra no cartão'); // ancora
-  await expect(page).toHaveURL(/baixa=p4/);
+  const linha = page.locator('[data-bloco="titulos"] li[data-id="p4"]');
+  // ANCORA POSITIVA: a linha do titulo de cartao montou, com o saldo.
+  await expect(linha.locator('[data-saldo]')).toHaveText('− R$ 120,00');
+  await linha.getByRole('button', { name: 'Conferir' }).press('Enter');
+  //  O aviso de dominio aparece...
+  await expect(page.getByRole('alert').filter({ hasText: 'entra na fatura do cartão' })).toBeVisible();
+  //  ...e NEM a baixa saiu, NEM o dialogo abriu (era ele que oferecia o caminho
+  //  errado: baixar a compra contra o Banco).
+  await expect(page).not.toHaveURL(/baixa=p4/);
+  await expect(page.getByRole('dialog', { name: 'Dar baixa' })).toHaveCount(0);
   expect(chamadas).toEqual([]);
 });
 

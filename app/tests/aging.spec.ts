@@ -107,7 +107,7 @@ test('distribuirNasFaixasDoBanco devolve em semFaixa o item cuja faixa o banco n
   expect(r.semFaixa.map((i) => i.id)).toEqual(['b']);
 });
 
-test('distribuirNasFaixasDoBanco deixa de fora o titulo de saldo zerado -- a mesma regua da RPC (0068:1475)', () => {
+test('distribuirNasFaixasDoBanco deixa de fora o titulo de saldo zerado -- a mesma regua da RPC (0068:1479)', () => {
   const r = distribuirNasFaixasDoBanco(
     [{ faixa: 'a_vencer', quantidade: 1, total: 50 }],
     [

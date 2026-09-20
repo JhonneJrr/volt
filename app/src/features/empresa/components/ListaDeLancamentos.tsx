@@ -5,6 +5,7 @@ import { ArrowDownCircle, ArrowUpCircle, Check, CheckCircle2, Clock, Info, Paper
 import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
 import { agruparPorDia } from '../../gastos/components/ListaGastos';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
+import { MOTIVO_FACE_COM_BAIXA, faceEhEditavel } from '../../../lib/regrasDeTitulo';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { subirNota } from '../../../lib/services/anexos';
@@ -126,8 +127,12 @@ export interface ListaDeLancamentosProps {
    * valor de face: um título de R$ 300 com R$ 100 já baixados deve R$ 200, e
    * é isso que "a pagar" quer dizer (spec §4.2). Quando a baixa foi parcial a
    * linha diz o face ao lado ("de R$ 300,00"), para ninguém achar que o título
-   * encolheu. A célula EDITÁVEL continua sendo o face — é a coluna que o
-   * UPDATE grava —, e por isso ganha o rótulo "Valor de face" e o saldo ao lado.
+   * encolheu.
+   *
+   * 🔴 C1 da revisão final: a célula EDITÁVEL do face existe SÓ enquanto o
+   * título não tem baixa (`faceEhEditavel`). Com baixa, o face vira texto e a
+   * linha diz por quê — corrigi-lo ali mudaria o saldo de dinheiro que já
+   * andou, e o saldo pode ir a negativo sem nenhum erro do banco.
    *
    * 🔴 NENHUMA SOMA DE LINHA: o total de cada dia some, e o rodapé mostra
    * `total` — o número que o BANCO apurou (`titulos_por_faixa`). Somar os
@@ -498,6 +503,12 @@ export function ListaDeLancamentos({
                       {modoTitulo ? (
                         // T21: o número da linha é o SALDO; o face é secundário
                         // (e é ele que a célula editável grava).
+                        //
+                        // 🔴 C1 da revisão final: a célula do face só existe
+                        // enquanto o título NÃO tem baixa. Com baixa, corrigir o
+                        // face muda o saldo por baixo do dinheiro que já andou —
+                        // e o banco não tem rede nenhuma contra isso. Aí ela vira
+                        // texto, com o motivo em linguagem de gente ao lado.
                         <>
                           <span
                             data-saldo
@@ -505,7 +516,7 @@ export function ListaDeLancamentos({
                           >
                             {ehEntrada ? '+' : '−'} {formatBRL(modoTitulo.saldoDe(t))}
                           </span>
-                          {edicaoInline ? (
+                          {edicaoInline && faceEhEditavel(t.valor, modoTitulo.saldoDe(t)) ? (
                             <span className="num font-dado flex items-center gap-1 text-xs text-text-secondary">
                               <span aria-hidden>face</span>
                               <span className="min-w-24 [&>input]:w-24">
@@ -518,7 +529,13 @@ export function ListaDeLancamentos({
                               </span>
                             </span>
                           ) : modoTitulo.saldoDe(t) < t.valor ? (
-                            <span className="num font-dado text-xs text-text-secondary">de {formatBRL(t.valor)}</span>
+                            <span
+                              data-face-travada={edicaoInline ? '' : undefined}
+                              className="flex flex-wrap items-baseline justify-end gap-x-1 text-xs text-text-secondary"
+                            >
+                              <span className="num font-dado">de {formatBRL(t.valor)}</span>
+                              {edicaoInline ? <span className="text-text-muted">· {MOTIVO_FACE_COM_BAIXA}</span> : null}
+                            </span>
                           ) : null}
                         </>
                       ) : edicaoInline ? (

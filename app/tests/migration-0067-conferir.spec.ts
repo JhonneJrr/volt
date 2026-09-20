@@ -37,12 +37,23 @@ test('12.1: baixa com data EXPLICITA respeita a data mandada', async () => {
   await db.close();
 });
 
+/**
+ * 🔴 I1 da revisao final -- o 13o verde falso. A versao anterior deste teste
+ * afirmava "usa hoje_no_espaco, NUNCA current_date" com DOIS oraculos que eram
+ * a MESMA data: o fuso da sessao do PGlite e o do espaco davam o mesmo dia, e
+ * trocar a funcao por `current_date` no corpo da 0067 continuaria passando.
+ *
+ * O conserto e o molde da irma `hoje-no-espaco-paridade.spec.ts:73-74`: FORCAR
+ * os dois a discordarem e AFIRMAR que discordam antes de comparar. Espaco em
+ * Pacific/Kiritimati (UTC+14) e sessao em Etc/GMT+12 (UTC-12) estao 26 horas
+ * separados -- o dia do espaco e o `current_date` da sessao nao coincidem em
+ * NENHUM instante do dia, entao a rodada nao depende da hora em que roda.
+ */
 test('12.1: baixa com data NULA usa hoje_no_espaco, NUNCA current_date da sessao', async () => {
   const db = await bancoComMigrationsReais();
   const c = await semearTituloComCargos(db);
-  // Pacific/Kiritimati (UTC+14): um fuso em que "hoje" difere do dia UTC da
-  // sessao na maior parte do dia.
   await calendarioPadrao(db, c.espaco, 'Pacific/Kiritimati');
+  await db.exec("set time zone 'Etc/GMT+12'");
   const { rows: fuso } = await db.query<{ f: string }>(
     'select fuso as f from public.calendarios_expediente where espaco_id = $1 and padrao',
     [c.espaco],
@@ -54,14 +65,22 @@ test('12.1: baixa com data NULA usa hoje_no_espaco, NUNCA current_date da sessao
   });
   const linhas = await dataDaBaixa(db, c.titulo);
   expect(linhas).toHaveLength(1); // ancora positiva: data nula NAO e erro
-  const { rows: esperado } = await db.query<{ d: string }>(
-    `select to_char(public.hoje_no_espaco($1), 'YYYY-MM-DD') as d`,
+
+  //  Os DOIS oraculos, lidos no MESMO comando: o dia do espaco e o dia da
+  //  sessao. O terceiro (`now() at time zone` com o fuso escrito a mao) prova
+  //  que `hoje_no_espaco` de fato le o fuso do calendario padrao.
+  const { rows: o } = await db.query<{ espaco: string; sessao: string; noFuso: string }>(
+    `select to_char(public.hoje_no_espaco($1), 'YYYY-MM-DD') as espaco,
+            to_char(current_date, 'YYYY-MM-DD') as sessao,
+            to_char((pg_catalog.now() at time zone 'Pacific/Kiritimati')::date, 'YYYY-MM-DD') as "noFuso"`,
     [c.espaco],
   );
-  const { rows: noFuso } = await db.query<{ d: string }>(
-    `select to_char((pg_catalog.now() at time zone 'Pacific/Kiritimati')::date, 'YYYY-MM-DD') as d`,
-  );
-  expect(linhas[0].d).toBe(esperado[0].d);
-  expect(linhas[0].d).toBe(noFuso[0].d);
+  //  🔴 A ANCORA QUE FALTAVA: os dois oraculos DIFEREM nesta rodada. Sem ela,
+  //  "a data e a do espaco" e "a data e a da sessao" eram a mesma afirmacao.
+  expect(o[0].espaco, 'o dia do espaco e o da sessao tem de diferir').not.toBe(o[0].sessao);
+  expect(o[0].espaco).toBe(o[0].noFuso);
+  //  E so ENTAO: a baixa pegou o dia do ESPACO, nao o da sessao.
+  expect(linhas[0].d).toBe(o[0].espaco);
+  expect(linhas[0].d).not.toBe(o[0].sessao);
   await db.close();
 });

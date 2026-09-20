@@ -53,6 +53,15 @@ test('12.4: importar um OFX gera SUGESTAO -- a baixa so sai com a confirmacao, u
   await expect(sugestao).toHaveAttribute('data-confianca', 'exata');
   const confirmar = sugestao.getByRole('button', { name: /Confirmar baixa/ });
   await expect(confirmar).toBeVisible();
+  //  M8 da revisao final: o PLACAR era um gancho orfao (`data-placar` sem
+  //  nenhum teste). Ele conta a MESMA importacao: 1 linha no arquivo, 1 com
+  //  titulo sugerido, 0 ja conciliadas, 0 sem par.
+  const placar = painel.locator('[data-placar]');
+  await expect(placar).toContainText('Com título sugerido');
+  await expect(placar.getByRole('term').filter({ hasText: 'Com título sugerido' }).locator('xpath=following-sibling::dd[1]')).toHaveText('1');
+  await expect(placar.getByRole('term').filter({ hasText: 'Já conciliadas' }).locator('xpath=following-sibling::dd[1]')).toHaveText('0');
+  await expect(placar.getByRole('term').filter({ hasText: 'Sem par' }).locator('xpath=following-sibling::dd[1]')).toHaveText('0');
+  await expect(placar.getByRole('term').filter({ hasText: 'No arquivo' }).locator('xpath=following-sibling::dd[1]')).toHaveText('1');
   // 🔴 Importar NAO baixou nada (spec §7): a lista de chamadas esta vazia com a sugestao na tela.
   expect(baixas).toEqual([]);
 

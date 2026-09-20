@@ -337,7 +337,7 @@ test('12.1/12.3: faixa com total do banco e ZERO linhas nunca diz "nada em abert
   await expect(bloco).not.toContainText('Nenhuma conta em aberto');
 });
 
-test('12.1/12.3: titulo pendente de saldo ZERADO nao entra em faixa (a mesma regua da RPC, 0068:1475)', async ({ page }) => {
+test('12.1/12.3: titulo pendente de saldo ZERADO nao entra em faixa (a mesma regua da RPC, 0068:1479)', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-16T10:42:00.000Z'));
   await montar(page);
   await mockarPendentes(page);
@@ -515,6 +515,12 @@ test('12.4: o extrato mostra o dinheiro que andou -- a baixa na data dela, com j
   await expect(agendado).toHaveCount(1);
   await expect(agendado).toContainText('Debito agendado');
   await expect(agendado).toContainText('Agendada');
+  //  M8 da revisao final: `data-secao-agendados` era um gancho ORFAO. A secao
+  //  existe, e o agendado esta DENTRO dela -- separado do corpo do saldo final.
+  const secaoAgendados = extrato.locator('[data-secao-agendados]');
+  await expect(secaoAgendados).toContainText('fora do saldo final');
+  await expect(secaoAgendados.locator('[data-linha-extrato]')).toHaveCount(1);
+  await expect(secaoAgendados.locator('[data-linha-extrato]')).toHaveAttribute('data-situacao', 'agendada');
   // As contagens, lista por lista.
   await expect(extrato.locator('[data-contagem-movimentos]')).toContainText('Movimentos: 2 de 2 · agendados: 1 de 1');
   await expect(extrato.locator('[data-contagem-pendentes]')).toContainText('Pendentes: 2 de 2');

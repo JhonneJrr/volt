@@ -21,7 +21,7 @@ import type { Baixa, OrigemTransacao, TituloEmAberto, UUID } from '../types';
  *
  * O PENDENTE da conta é outra seção ("a realizar"), sempre pelo SALDO da view
  * `titulos_em_aberto` — nunca o face. Saldo zerado não é pendência (mesma
- * regra de `titulos_por_faixa`, 0068:1475).
+ * regra de `titulos_por_faixa`, 0068:1479).
  */
 
 export interface LinhaDoExtrato {
@@ -127,7 +127,7 @@ export function montarExtrato(entrada: {
 
 /**
  * Os títulos PENDENTES da conta, pelo SALDO, com vencimento na janela. Saldo
- * zerado fica de fora — `titulos_por_faixa` filtra `saldo > 0` (0068:1475), e o
+ * zerado fica de fora — `titulos_por_faixa` filtra `saldo > 0` (0068:1479), e o
  * extrato segue a mesma régua para os dois não discordarem.
  */
 export function pendentesDaConta(

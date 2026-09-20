@@ -1,8 +1,8 @@
-import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '../../../../components/ui';
 import { diasAteVencer, seloDeVencimento } from '../../../../lib/aging';
-import { formatBRL, hojeBrasilISO, paraData } from '../../../../lib/format';
+import { formatBRL, paraData } from '../../../../lib/format';
+import { useHojeDoEspaco } from '../../../../lib/hooks';
 import { destinoDeTitulo } from '../../destinoDeTitulo';
 import type { TituloEmAberto } from '../../../../types';
 
@@ -36,10 +36,19 @@ export interface AgendaVencimentosProps {
  * para a pessoa não achar que o título encolheu.
  */
 export function AgendaVencimentos({ titulos }: AgendaVencimentosProps) {
-  // `hojeBrasilISO()` muda por segundo (fuso de São Paulo) -- computado uma
-  // vez por render é suficiente aqui; a agenda não precisa reagir à
-  // passagem do relógio dentro da MESMA sessão.
-  const hojeISO = useMemo(hojeBrasilISO, []);
+  // 🔴 I2 da revisão final: o hoje é o DO ESPAÇO (o fuso do calendário padrão,
+  // a mesma coluna que `hoje_no_espaco` lê), nunca o de São Paulo fixo. Num
+  // espaço fora de SP o selo dizia "venceu há 1d" para o que vence hoje.
+  // `useHojeDoEspaco` também reconfere na virada do dia.
+  const { hoje: hojeISO, isError: hojeFalhou } = useHojeDoEspaco();
+
+  if (hojeISO === null) {
+    return (
+      <p className="text-sm text-text-muted">
+        {hojeFalhou ? 'Não consegui saber o dia de hoje desta empresa.' : 'Apurando os vencimentos…'}
+      </p>
+    );
+  }
 
   if (titulos.length === 0) {
     return <p className="text-sm text-text-muted">Nenhum título em aberto.</p>;

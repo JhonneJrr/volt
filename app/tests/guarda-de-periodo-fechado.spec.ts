@@ -80,11 +80,18 @@ const RAIZ = fileURLToPath(new URL('../src/features', import.meta.url));
 /**
  * Rodada 3: a regra e ESTRUTURAL, por import. A tela so move dinheiro pela
  * porta `useEscritaGuardada` (lib), que ja passa pela guarda; nenhum arquivo
- * de `app/src/features` pode sequer MENCIONAR os tres hooks de mutacao. A
+ * de `app/src/features` pode sequer MENCIONAR os hooks de mutacao. A
  * versao "o arquivo tambem usa a guarda" tinha furo: um `.mutate` novo sem
  * guarda passava em arquivo que usava a guarda em outro ponto.
+ *
+ * 🔴 M1 da revisao final: `useDesconferirTitulo` entrou na lista. O ESTORNO
+ * e movimento de dinheiro igual a baixa (devolve o dinheiro a conta), e
+ * `ContasPage` o chamava direto -- fora da guarda e sem trava de duplo clique.
+ * O tripwire so cobria os tres hooks originais, entao a saida por ele nao
+ * acendeu luz nenhuma por uma fase inteira.
  */
-const HOOKS_DE_MUTACAO = /\b(useBaixarTitulo|useTransferirEntreContas|usePagarFaturaDeCartao)\b/;
+const HOOKS_DE_MUTACAO =
+  /\b(useBaixarTitulo|useDesconferirTitulo|useTransferirEntreContas|usePagarFaturaDeCartao)\b/;
 
 test('TRIPWIRE: nenhuma feature usa os hooks de mutacao de dinheiro -- so a porta useEscritaGuardada', () => {
   const todos = arquivos(RAIZ);

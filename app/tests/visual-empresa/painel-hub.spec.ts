@@ -138,6 +138,18 @@ async function mockarTransacoes(
         .filter((t) => !t.efetivada)
         .map((t) => ({ id: t.id, tipo: t.tipo, data: t.data, valor: t.valor, descricao: t.descricao })),
   );
+  //  O fuso do calendario padrao do espaco (`calendarios_expediente.fuso`, a
+  //  coluna que `hoje_no_espaco` le). Entrou com a revisao final do branch da
+  //  fase Contas (I2): a agenda de vencimentos passou a classificar pelo HOJE
+  //  DO ESPACO, como o bloco 1 e o extrato, em vez do hoje de Sao Paulo fixo.
+  //  `.maybeSingle()` pede OBJETO, nao array.
+  await page.route('**/rest/v1/calendarios_expediente*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ fuso: 'America/Sao_Paulo' }),
+    }),
+  );
   await page.route('**/rest/v1/transacoes*', async (route) => {
     const url = new URL(route.request().url());
     const tipo = url.searchParams.get('tipo');
