@@ -734,6 +734,43 @@ documento ficaria vermelha por esta dívida. Registrada no ledger da fase
 (`.superpowers/sdd/2026-09-16-contas-fase1/progress.md`, última linha) e
 levantada pela revisão da T25.
 
+### 79. 🔴 O banco não trava o valor nem o tipo de um título que já tem baixa
+
+**O que fazer:** decidir se entra uma **migration nova (`0069`)** com um
+gatilho em `transacoes` que recuse, quando o título já tem baixa:
+(a) trocar `tipo` (entrada ↔ saída) e (b) baixar `valor` abaixo do que já foi
+baixado. Hoje as duas travas existem **só no app** (`lib/regrasDeTitulo.ts` e
+`corrigirFace` / `corrigirTipo` em `useEscritaGuardada`); o banco concede
+`update` de todas as colunas de `transacoes` exceto `transferencia_id`
+(`0068_contas_fase2.sql:1934-1944`) e não tem gatilho de `update` nessas duas
+colunas.
+
+**Por que só você:** é migration em produção e muda o contrato de escrita de
+`transacoes` para **todos** os clientes do banco, inclusive o app Pessoal, que
+grava `valor` legitimamente. Precisa de decisão sobre o alcance do gatilho.
+
+**Custo de não fazer:** uma chamada direta à API (sem passar pelo app) ainda
+inverte dinheiro já movimentado. O banco calcula o sinal de toda baixa pelo
+`tipo` **atual** do título (`0068:206`): trocar o tipo de uma entrada com baixa
+de R$ 300 vira −R$ 300 retroativamente, inclusive em período conciliado
+fechado. Baixar o `valor` abaixo do já baixado deixa o saldo negativo e o título
+some das faixas.
+
+**Detalhe:** achado do Codex em 20/09 (`~/.claude/scripts/saidas/codex-a3-a4-contas.md`),
+confirmado por leitura do código. Quatro pontos irmãos, todos **fora do app
+empresa ou estreitos**, ficam junto deste item:
+- **Corrida em Contas:** a edição do valor usa o saldo já desenhado na tela, sem
+  reler (`ContasPage.tsx`, `aoCorrigirFace`); exige dois operadores ao mesmo
+  tempo. Em Lançamentos o saldo é relido.
+- **Reenvio do valor:** em Lançamentos, editar só a descrição reenvia o `valor`
+  em cache pelo `editarGasto` (idempotente, mas sobrescreve um valor mais novo
+  se a lista estiver velha). Alcança o app Pessoal.
+- **Consultor:** `useConsultor.ts:339` grava `alteracoes.valor` fora da porta,
+  no shell pessoal. Vira a mesma porta dos fundos se um dia apontar para uma
+  empresa.
+- **Janela residual:** entre reler o saldo e gravar ainda há uma janela curta,
+  a mesma do `corrigirFace` em Lançamentos. Só o gatilho no banco a fecha.
+
 ---
 
 ## Dívidas graves que continuam abertas
